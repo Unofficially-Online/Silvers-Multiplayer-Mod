@@ -14,7 +14,10 @@
  *   far                 the children of the sector's other zones within RSM_FAR_M of the camera (a child of the sector
  *                       that is no zone counts as one object);
  *   near                the children of the camera's chain members below the zone (the own ship's parts, a room's people);
- *   shot                the bullets the Move wrapper noted in this step (lockstep_render_shots.h's notes).
+ *   shot                the bullets the Move wrapper noted in this step (lockstep_render_shots.h's notes) in the camera's
+ *                       zone or in another zone of its sector, within RSM_FAR_M of the camera (shots_out: the others. With
+ *                       players far apart half of a session's bullets fly in a sector this PC does not draw; counted as
+ *                       standing still they made the class's share meaningless, 4 Dec).
  * The step's sample (a step frame's slot 10 entry, before any display layer, after rdisp_sample and before rshot_sample
  * takes the notes): each object's simulated pose in its cached parent (the pose block of the bank slot 10 reads) against
  * the previous step's (same object, runtime ID and parent): its step, translation and rotation; an object moves when its
@@ -40,7 +43,7 @@
 #define RSM_HASH (1u<<RSM_HASH_BITS)
 #define RSM_ZONES 4096u
 #define RSM_NEAR_PER 256u
-#define RSM_FAR_M 40000.0
+#define RSM_FAR_M 30000.0                /* the display layers' reach (RDISP_FAR_M): farther objects are not moved between the steps, by design */
 #define RSM_FAR_ZONE_M 400000.0          /* a zone whose origin is farther than this is not walked */
 #define RSM_TRACK 384u
 #define RSM_BINS 33u
@@ -72,7 +75,7 @@ static uint64_t rsm_seq,rsm_frames[3],rsm_measured,rsm_clock_stalls,rsm_tick=UIN
 static int rsm_have_last;
 static double rsm_last_d,rsm_adv_sum;
 static int64_t rsm_last_qpc;
-static uint64_t rsm_samples,rsm_sample_fail,rsm_no_zone,rsm_capped,rsm_reparented,rsm_bank_changed,rsm_zones_seen,rsm_zones_far;
+static uint64_t rsm_samples,rsm_sample_fail,rsm_no_zone,rsm_capped,rsm_reparented,rsm_bank_changed,rsm_zones_seen,rsm_zones_far,rsm_shots_out;
 static uint64_t rsm_sample_us,rsm_sample_us_sum,rsm_sample_us_max,rsm_frame_us,rsm_frame_us_sum,rsm_frame_us_max,rsm_frame_calls;
 static void rsm_reset(void) {rsm_valid=0;rsm_cam.valid=0;rsm_cam.drawn_valid=0;rsm_count[0]=rsm_count[1]=0;rsm_have_last=0;}
 /* gate.render_smooth(on): a measurement, armed at any time. */
@@ -132,7 +135,7 @@ static void rsm_add(unsigned next,unsigned *n,unsigned char *object,unsigned cha
             }
         } else if(q->id==o->id) ++rsm_reparented;
     }
-    if((o->moving || o->turning) && rsm_tracked[cat]<RSM_TRACK && (cat!=RSM_FAR || (o->dist>0 && o->dist<RSM_FAR_M))) {o->tracked=1;++rsm_tracked[cat];}
+    if((o->moving || o->turning) && rsm_tracked[cat]<RSM_TRACK && ((cat!=RSM_FAR && cat!=RSM_SHOT) || (o->dist>0 && o->dist<RSM_FAR_M))) {o->tracked=1;++rsm_tracked[cat];}
     rsm_insert(next,*n);++*n;
 }
 static int rsm_children(unsigned char *object,unsigned char **begin,uint64_t *count,uint64_t cap) {
@@ -182,7 +185,13 @@ static void rsm_sample(void) {
     for(unsigned c=0;c<rshot_note_count;c++) {
         unsigned char *object=rshot_notes[c],*parent=NULL;uint64_t id=0;
         if(!sample_read(object+RDISP_ID,&id,8) || rshot_live(id)!=object || rradar_vt(object)!=RSHOT_VTABLE || !sample_read(rdisp_vc(object,bank),&parent,8)) continue;
-        rsm_add(next,&n,object,NULL,RSM_SHOT,parent==zone?&zxf:NULL);
+        rdisp_xf pxf;const rdisp_xf *xf=&zxf;
+        if(parent!=zone) {   /* a bullet of another zone: of this sector, else out of the picture */
+            unsigned char *above=NULL;
+            if(!parent || !sector || !sample_read(rdisp_vc(parent,bank),&above,8) || above!=sector || !rsm_pose_of(parent,&pxf)) {++rsm_shots_out;continue;}
+            xf=&pxf;
+        }
+        rsm_add(next,&n,object,NULL,RSM_SHOT,xf);
     }
     /* the sector's zones and their children */
     if(sector && rsm_children(sector,&begin,&kids,RSM_ZONES)) {
@@ -299,14 +308,15 @@ static int rsm_status(char *out,size_t capacity,unsigned part) {
     if(!part) {
         int n=snprintf(out,capacity,
             "armed=%d valid=%d frames=%llu/%llu/%llu measured=%llu clock_stalls=%llu adv_sum_x1000=%.0f samples=%llu sample_fail=%llu no_zone=%llu "
-            "objs=%u objs_max=%u tracked=%u/%u/%u/%u capped=%llu reparented=%llu bank_changed=%llu zones=%llu/%llu sample_us=%llu/%llu/%llu frame_us=%llu/%llu/%llu",
+            "objs=%u objs_max=%u tracked=%u/%u/%u/%u capped=%llu reparented=%llu bank_changed=%llu zones=%llu/%llu sample_us=%llu/%llu/%llu frame_us=%llu/%llu/%llu shots_out=%llu",
             rsm_armed,rsm_valid,(unsigned long long)rsm_frames[0],(unsigned long long)rsm_frames[1],(unsigned long long)rsm_frames[2],
             (unsigned long long)rsm_measured,(unsigned long long)rsm_clock_stalls,rsm_adv_sum*1000.0,(unsigned long long)rsm_samples,
             (unsigned long long)rsm_sample_fail,(unsigned long long)rsm_no_zone,rsm_count[rsm_gen],rsm_objs_max,
             rsm_tracked[RSM_ZONE],rsm_tracked[RSM_FAR],rsm_tracked[RSM_NEAR],rsm_tracked[RSM_SHOT],(unsigned long long)rsm_capped,
             (unsigned long long)rsm_reparented,(unsigned long long)rsm_bank_changed,(unsigned long long)rsm_zones_seen,(unsigned long long)rsm_zones_far,
             (unsigned long long)rsm_sample_us,(unsigned long long)(rsm_samples?rsm_sample_us_sum/rsm_samples:0),(unsigned long long)rsm_sample_us_max,
-            (unsigned long long)rsm_frame_us,(unsigned long long)(rsm_frame_calls?rsm_frame_us_sum/rsm_frame_calls:0),(unsigned long long)rsm_frame_us_max);
+            (unsigned long long)rsm_frame_us,(unsigned long long)(rsm_frame_calls?rsm_frame_us_sum/rsm_frame_calls:0),(unsigned long long)rsm_frame_us_max,
+            (unsigned long long)rsm_shots_out);
         return n>0 && (size_t)n<capacity?n:0;
     }
     rsm_cat *k=&rsm_cats[part-1];

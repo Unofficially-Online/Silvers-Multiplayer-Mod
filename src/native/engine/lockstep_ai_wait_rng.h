@@ -50,7 +50,9 @@
  * stop gives the entry back through world_wait_restore. Exclusive with the
  * selected-Wait RNG experiment (world_wait_rng_config). */
 #define AI_WAIT_DOMAIN 0x58344c4149574149ULL /* "X4LAIWAI" */
-#define AI_WAIT_TABLE 32768u
+/* 262144: a busy save restores ~28,000 Waits in its load tick (a friend's 38-hour save, 4 Dec 2026): 32768 slots with
+ * 256 linear probes ran out (table_full, stop 88 at load). Only the slots used in a tick are cleared at the next. */
+#define AI_WAIT_TABLE 262144u
 #define AI_WAIT_PROBES 256u
 #define AI_WAIT_RING 32768u
 #define AI_WAIT_NAMES 1024u
@@ -63,6 +65,7 @@ typedef struct {
 static volatile LONG ai_wait_active;
 static int ai_wait_armed,ai_wait_restored,ai_wait_shared;
 static ai_wait_slot_t ai_wait_slots[AI_WAIT_TABLE];
+static uint32_t ai_wait_used_index[AI_WAIT_TABLE],ai_wait_used_count;   /* the slots claimed in ai_wait_slots_tick */
 static ai_wait_name_t ai_wait_names[AI_WAIT_NAMES];
 static ai_wait_row_t ai_wait_ring[AI_WAIT_RING];
 static uint64_t ai_wait_slots_tick=UINT64_MAX,ai_wait_last_tick=UINT64_MAX,ai_wait_last,ai_wait_draws,ai_wait_keyset,ai_wait_drawset,
@@ -75,11 +78,18 @@ static uint64_t *(*ai_wait_word)(void)=interrupt_rng;
 
 /* Per-tick (owner, stream, start) ordinal; 0 when the bounded table is exhausted. */
 static uint64_t ai_wait_ordinal(uint64_t tick,uint64_t owner,uint64_t stream,uint64_t start) {
-    if(ai_wait_slots_tick!=tick) {memset(ai_wait_slots,0,sizeof(ai_wait_slots));ai_wait_slots_tick=tick;}
+    if(ai_wait_slots_tick!=tick) {
+        for(uint32_t i=0;i<ai_wait_used_count && i<AI_WAIT_TABLE;i++) memset(&ai_wait_slots[ai_wait_used_index[i]],0,sizeof(ai_wait_slot_t));
+        ai_wait_used_count=0;ai_wait_slots_tick=tick;
+    }
     unsigned first=(unsigned)(lockstep_mix(owner^lockstep_mix(stream^lockstep_mix(start)))&(AI_WAIT_TABLE-1));
     for(unsigned n=0;n<AI_WAIT_PROBES;n++) {
         ai_wait_slot_t *s=&ai_wait_slots[(first+n)&(AI_WAIT_TABLE-1)];
-        if(!s->used) {s->used=1;s->tick=tick;s->owner=owner;s->stream=stream;s->start=start;s->count=1;return 1;}
+        if(!s->used) {
+            s->used=1;s->tick=tick;s->owner=owner;s->stream=stream;s->start=start;s->count=1;
+            if(ai_wait_used_count<AI_WAIT_TABLE) ai_wait_used_index[ai_wait_used_count++]=(first+n)&(AI_WAIT_TABLE-1);
+            return 1;
+        }
         if(s->owner==owner && s->stream==stream && s->start==start) return ++s->count;
     }
     return 0;

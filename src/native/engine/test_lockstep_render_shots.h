@@ -83,6 +83,7 @@ static void test_rs_reset(int mode) {
     rshot_elsewhere=rshot_no_block=rshot_first=rshot_moved=rshot_snaps=rshot_reparented=rshot_frames=rshot_swapped=0;
     rshot_restores=rshot_stale=rshot_gone=rshot_clamped=rshot_own=rshot_probe=rshot_probe_refused=rshot_full=rshot_foreign=rshot_nested=0;
     rshot_lead_last=rshot_lead_max=rshot_disp_max=0;test_rs_foreign=0;
+    rshot_bend_rule=0;rshot_bent=0;rshot_bend_last=rshot_bend_max=0;   /* test_render_shots_bend turns it on */
 }
 /* The own ship drawn ahead by the predictor of slot 3: its simulated pose moved by ahead (as opred_present_enter leaves it). */
 static void test_rs_present(double ahead_x) {
@@ -213,6 +214,128 @@ static void test_render_shots(void) {
          "time in slot 10, put back by compare-and-swap (extrapolate, interpolate, clamped at the first sample, slot 3's own "
          "shots leaving the drawn guns, motion only, gone, stale, dead, not a bullet, snap, re-identified, noted twice, stage 3 "
          "missing, foreign fails closed, exception unwind, nesting, the 5 m probe through rdisp_override, arming, status) PASS");
+}
+/* A shot at the own ship meets it where it is drawn (native_gate_render_shots_bend): the weight along flights, then the bullet
+ * drawn on the fake engine for slots 1, 2, 3 and 8: none at the gun, the whole lead at its closest approach; the own ship's
+ * shot, the rule off, another player's client and travel drive's lead draw it as before. */
+static void test_render_shots_bend(void) {
+    /* The weight: 30 steps from the gun, head on; then past the ship. */
+    double last=-1;
+    for(unsigned age=0;age<=40;age++) {
+        const double rel[3]={0,0,100.0*(30.0-age)},vel[3]={0,0,-100.0},w=rshot_bend_weight(rel,vel,age,45.0);
+        assert(w>=last && w<=1.0 && (last<0 || w-last<0.034) && fabs(w-(age<30?age/30.0:1.0))<1e-12);last=w;
+    }
+    {   /* how near it passes; how long the lead is */
+        const double vel[3]={0,0,-100};
+        const double at[][2]={{0,1},{100,1},{250,0.5},{400,0},{5000,0}},by[][2]={{0,1},{300,1},{350,0.5},{400,0},{1300,0}};
+        for(unsigned i=0;i<5;i++) {const double rel[3]={at[i][0],0,0};assert(fabs(rshot_bend_weight(rel,vel,10,45)-at[i][1])<1e-12);}
+        for(unsigned i=0;i<5;i++) {const double rel[3]={0,0,0};assert(fabs(rshot_bend_weight(rel,vel,10,by[i][0])-by[i][1])<1e-12);}
+    }
+    for(unsigned age=0;age<=40;age++) {   /* a wingman's shot, flying away from beside us: never */
+        const double rel[3]={30,0,50.0+100.0*age},vel[3]={0,0,100};assert(rshot_bend_weight(rel,vel,age,45)==0);
+    }
+    {const double rel[3]={0,0,100},still[3]={0,0,0},vel[3]={0,0,-10},bad[3]={NAN,0,0};
+     assert(rshot_bend_weight(rel,still,5,45)==0 && rshot_bend_weight(rel,vel,-1,45)==0 && rshot_bend_weight(bad,vel,5,45)==0 && rshot_bend_weight(rel,vel,5,NAN)==0);}
+    /* On the fake engine. */
+    unsigned saved_hz=gate_tick_hz,saved_fps=rf_fps,saved_count=pilot_slot_count,saved_slot=stats.slot;int saved_mode=render_rng_mode;uint64_t saved_issued=stats.issued;
+    unsigned char *saved_registry=*(unsigned char**)(X4P(RSHOT_REGISTRY));pilot_slot saved_slots[PILOT_SLOTS];memcpy(saved_slots,pilot_slots,sizeof(saved_slots));
+    gate_tick_hz=30;rf_fps=60;stats.active=1;render_rng_mode=RENDER_RNG_SPLIT;rf_ready_flag=1;rdisp_is_a_override=test_rd_is_a;
+    static const unsigned slots[]={1,2,3,8};
+    for(unsigned k=0;k<4;k++) {
+        const unsigned me=slots[k],j=me-1,all=(1u<<TRS_OWN)|(1u<<TRS_OTHER);
+        test_rd_engine();test_rd_reset(RDISP_OFF,RDISP_EXTRAPOLATE);test_rs_engine();test_rs_reset(RSHOT_LEAD);
+        memset(pilot_slots,0,sizeof(pilot_slots));pilot_slot_count=8;pilot_slots[j].object=test_rd_objects[TRD_SHIP];stats.slot=me;rshot_bend_rule=1;
+        double part=-1;
+        for(unsigned n=1;n<=16;n++) {   /* TRS_OTHER comes past the ship: its closest approach about step 9, 80 m off */
+            test_rs_step(9+n,n,all);
+            if(n<2) continue;
+            for(unsigned half=0;half<2;half++) {
+                const double s=0.25+0.5*half;float f[16];memcpy(f,test_rd_blocks[TRD_SHIP],64);f[0]+=12.0f;f[1]+=40.0f;
+                memcpy(opred_blocks[j],test_rd_blocks[TRD_SHIP],RDISP_BLOCK_BYTES);memcpy(opred_blocks[j],f,64);
+                unsigned char *volatile *slot=(unsigned char *volatile *)(test_rd_vc(TRD_SHIP)+RDISP_VC_BLOCK);
+                *slot=(unsigned char*)opred_blocks[j];opred_open=1;opred_open_at[j]=slot;opred_open_saved[j]=test_rd_blocks[TRD_SHIP];opred_open_object[j]=test_rd_objects[TRD_SHIP];
+                const uint64_t bent=rshot_bent;test_rs_render(s);
+                const double lead[3]={12.0-30.0*s,40,0},vel[3]={test_rs_v[TRS_OTHER][0]-30,test_rs_v[TRS_OTHER][1],test_rs_v[TRS_OTHER][2]};
+                double rel[3],shift[3];const double ship[3]={100+30*(n+s),0,50};
+                for(unsigned i=0;i<3;i++) rel[i]=test_rs_base[TRS_OTHER][i]+(n+s)*test_rs_v[TRS_OTHER][i]-ship[i];
+                const double w=rshot_bend_weight(rel,vel,(double)(n-1)+s,rdisp_norm3(lead));
+                for(unsigned i=0;i<3;i++) shift[i]=w*lead[i];
+                assert(test_rs_drawn_at(TRS_OTHER,n+s,shift,1e-4) && rshot_bent==bent+(w>0));
+                assert(w+1e-9>=part);part=w;   /* grows along the flight */
+                {   /* the own shot: its fading lead, never bent */
+                    const double age=((double)(n-1)+s)/30.0,fade=exp(-age/RSHOT_TAU),own[3]={fade*lead[0],fade*lead[1],0};
+                    assert(test_rs_drawn_at(TRS_OWN,n+s,own,1e-4));
+                }
+                if(half && n==9) {   /* the rule off; another player's client (its own ship is elsewhere): as simulated */
+                    rshot_bend_rule=0;test_rs_render(s);assert(test_rs_drawn_at(TRS_OTHER,n+s,NULL,1e-5));rshot_bend_rule=1;
+                    stats.slot=me==8?1:8;test_rs_render(s);assert(test_rs_drawn_at(TRS_OTHER,n+s,NULL,1e-5));stats.slot=me;
+                    const int mode=rshot_mode;rshot_mode=RSHOT_MOTION;test_rs_render(s);assert(test_rs_drawn_at(TRS_OTHER,n+s,NULL,1e-5));rshot_mode=mode;
+                    opred_blocks[j][0]+=600.0f;test_rs_render(s);assert(test_rs_drawn_at(TRS_OTHER,n+s,NULL,1e-5));   /* travel drive's lead */
+                }
+                test_rd_follow_unswap();assert(test_rs_engine_blocks() && rshot_check());
+            }
+        }
+        assert(part>0.5 && rshot_bent && rshot_bend_max>20);
+        char text[2400];assert(rshot_status(text,sizeof(text)) && strstr(text," bend=1 bent=") && strlen(text)<1500);
+    }
+    assert(rshot_bend_set(0,0) && !rshot_bend_rule && rshot_bend_set(0,1) && !rshot_bend_set(1,1) && !rshot_bend_set(2,0) && rshot_bend_set(1,0) && rshot_bend_rule);
+    rshot_armed=0;rshot_note_count=0;rshot_active=0;rshot_mode=RSHOT_OFF;rshot_stage="off";rshot_why="-";rshot_failures=0;rshot_reset();
+    test_rd_follow_unswap();test_rd_follow_counters();opred_stage="off";
+    test_rd_reset(RDISP_OFF,RDISP_OFF);rdisp_armed=0;rdisp_active=0;rdisp_stage="off";rdisp_is_a_override=NULL;
+    rf_ready_flag=0;rf_gap_first=rf_interval=rf_estimate=rf_frame_start=0;
+    *(unsigned char**)(X4P(RDISP_UNIVERSE))=NULL;*(uint32_t*)(X4P(RDISP_VIEW_INDEX))=0;*(unsigned char**)(X4P(RSHOT_REGISTRY))=saved_registry;
+    memcpy(pilot_slots,saved_slots,sizeof(saved_slots));pilot_slot_count=saved_count;stats.slot=saved_slot;
+    gate_tick_hz=saved_hz;rf_fps=saved_fps;render_rng_mode=saved_mode;stats.issued=saved_issued;stats.active=0;
+    render_rng_calls=render_rng_steps=render_rng_unknown=render_rng_ids=0;render_rng_frame=UINT64_MAX;rf_slot10_r_us=rf_slot10_step_us=rf_slot10_r_calls=0;
+    puts("render shots bend: a shot at the own ship drawn to meet it, from its gun on, for slots 1, 2, 3 and 8; not the own ship's, "
+         "one flying away, one far off, another player's client, travel drive or with the rule off PASS");
+}
+/* A bullet of another zone in stage 3's reach (rdisp_sample_far, lockstep_render_display.h): sampled in its own zone and
+ * drawn moving; a bullet of a zone out of reach stays as simulated; without the wide sample the camera's zone only. */
+static unsigned test_rsw_failed;
+static void test_rsw_fail(int line,const char *what) {
+    ++test_rsw_failed;
+    printf("render shots wide FAILED line %d: %s\n  samples=%llu count=%u elsewhere=%llu far_shots=%llu first=%llu moved=%llu frames=%llu swapped=%llu restores=%llu reparented=%llu far=%u/%u\n",line,what,
+        (unsigned long long)rshot_samples,rshot_count[rshot_gen],(unsigned long long)rshot_elsewhere,(unsigned long long)rdisp_far_shots,(unsigned long long)rshot_first,
+        (unsigned long long)rshot_moved,(unsigned long long)rshot_frames,(unsigned long long)rshot_swapped,(unsigned long long)rshot_restores,(unsigned long long)rshot_reparented,
+        rdisp_far_count,rdisp_far_items);
+    fflush(stdout);
+}
+#define TRSW_CHECK(c) do {if(!(c)) test_rsw_fail(__LINE__,#c);} while(0)
+static void test_render_shots_far(void) {
+    unsigned saved_hz=gate_tick_hz,saved_fps=rf_fps,saved_count=pilot_slot_count;int saved_mode=render_rng_mode,saved_wide=rdisp_wide_on;uint64_t saved_issued=stats.issued;
+    unsigned char *saved_registry=*(unsigned char**)(X4P(RSHOT_REGISTRY));pilot_slot saved_slots[PILOT_SLOTS];memcpy(saved_slots,pilot_slots,sizeof(saved_slots));
+    gate_tick_hz=30;rf_fps=60;stats.active=1;render_rng_mode=RENDER_RNG_SPLIT;rf_ready_flag=1;rdisp_is_a_override=test_rw_is_a;rdisp_wide_on=1;
+    test_rd_engine();test_rw_engine();test_rd_reset(RDISP_OFF,RDISP_EXTRAPOLATE);test_rs_engine();test_rs_reset(RSHOT_MOTION);rdisp_far_shots=0;
+    *(unsigned char**)test_rs_vc(TRS_FAR)=test_rw_objects[TRF_ZONE];*(unsigned char**)test_rs_vc(TRS_NEW)=test_rw_objects[TRF_ZONE_AWAY];
+    const unsigned all=(1u<<TRS_OWN)|(1u<<TRS_FAR)|(1u<<TRS_NEW);
+    test_rw_world(1);test_rs_step(10,1,all);
+    TRSW_CHECK(rshot_samples==1 && rshot_count[rshot_gen]==2 && rshot_elsewhere==1 && rdisp_far_shots==1 && rshot_first==2);
+    test_rw_world(2);test_rs_step(11,2,all);
+    TRSW_CHECK(rshot_count[rshot_gen]==2 && rshot_moved==2 && rshot_elsewhere==2 && rdisp_far_shots==2 && test_rs_engine_blocks());
+    int k=rshot_lookup(rshot_gen,test_rs_bullets[TRS_FAR]);TRSW_CHECK(k>=0 && rshot_items[rshot_gen][k].zone==test_rw_objects[TRF_ZONE] && rshot_items[rshot_gen][k].motion);
+    test_rs_render(0.5);
+    TRSW_CHECK(rshot_frames==1 && rshot_swapped==2 && rshot_restores==2 && test_rs_drawn_at(TRS_FAR,2.5,NULL,1e-5) && test_rs_drawn_at(TRS_OWN,2.5,NULL,1e-5));
+    TRSW_CHECK(test_rs_seen[TRS_NEW]==test_rs_poses[TRS_NEW] && test_rs_engine_blocks() && rshot_check());
+    /* A change of zone between two steps (now the camera's): another zone's coordinates give no motion. */
+    *(unsigned char**)test_rs_vc(TRS_FAR)=test_rd_objects[TRD_ZONE];
+    uint64_t reparented=rshot_reparented;test_rw_world(3);test_rs_step(12,3,all);k=rshot_lookup(rshot_gen,test_rs_bullets[TRS_FAR]);
+    TRSW_CHECK(rshot_reparented==reparented+1 && k>=0 && !rshot_items[rshot_gen][k].motion && rshot_items[rshot_gen][k].zone==test_rd_objects[TRD_ZONE]);
+    *(unsigned char**)test_rs_vc(TRS_FAR)=test_rw_objects[TRF_ZONE];
+    /* Stage 3 without the wide sample: the camera's zone only. */
+    rdisp_wide_on=0;const uint64_t elsewhere=rshot_elsewhere;test_rw_world(4);test_rs_step(13,4,all);
+    TRSW_CHECK(rshot_count[rshot_gen]==1 && rshot_elsewhere==elsewhere+2 && rdisp_far_shots==2);
+    rdisp_wide_on=saved_wide;rdisp_far_shots=0;
+    rshot_armed=0;rshot_note_count=0;rshot_active=0;rshot_mode=RSHOT_OFF;rshot_stage="off";rshot_why="-";rshot_failures=0;rshot_reset();
+    test_rd_reset(RDISP_OFF,RDISP_OFF);rdisp_armed=0;rdisp_active=0;rdisp_stage="off";rdisp_is_a_override=NULL;
+    rf_ready_flag=0;rf_gap_first=rf_interval=rf_estimate=rf_frame_start=0;
+    *(unsigned char**)(X4P(RDISP_UNIVERSE))=NULL;*(uint32_t*)(X4P(RDISP_VIEW_INDEX))=0;*(unsigned char**)(X4P(RSHOT_REGISTRY))=saved_registry;
+    memcpy(pilot_slots,saved_slots,sizeof(saved_slots));pilot_slot_count=saved_count;
+    gate_tick_hz=saved_hz;rf_fps=saved_fps;render_rng_mode=saved_mode;stats.issued=saved_issued;stats.active=0;
+    render_rng_calls=render_rng_steps=render_rng_unknown=render_rng_ids=0;render_rng_frame=UINT64_MAX;rf_slot10_r_us=rf_slot10_step_us=rf_slot10_r_calls=0;
+    assert(!test_rsw_failed);
+    puts("render shots: a bullet of another zone in reach sampled in its own zone and drawn moving, one of a zone out of reach "
+         "left alone, a change of zone, the camera's zone only without the wide sample PASS");
 }
 static void test_render_shots_native_image(const char *path) {
     unsigned char *prior=image;int saved=rshot_pins_checked;

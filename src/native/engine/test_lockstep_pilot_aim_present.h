@@ -40,7 +40,56 @@ static float *test_paimp_lead(void *gun,float *out,void *target,void *space) {
     (void)gun;(void)target;(void)space;++test_paimp_lead_calls;memcpy(out,test_paimp_lead_point,12);out[3]=0.0f;return out;
 }
 static void test_paimp_set_joints(unsigned s,float yaw,float pitch) {memcpy(test_paimp_joints[s][0]+0x08,&yaw,4);memcpy(test_paimp_joints[s][1]+0x08,&pitch,4);}
+/* The dots: X4's point 800 m ahead of the simulated gun, which looks along z; the drawn one is 45 m on and looks along x. */
+static void test_paimp_place(void *gun,float *out,void *space) {(void)gun;(void)space;out[0]=3.0f;out[1]=2.0f;out[2]=800.0f;out[3]=7.0f;}
+static void test_paimp_gtr(void *gun,float *t,double now,void *space,unsigned char flag) {
+    (void)gun;(void)space;assert(!flag && isfinite(now));memset(t,0,64);t[4]=t[9]=t[14]=1.0f;
+}
+static void test_paimp_drawn(void *gun,float *t,void *space,uint64_t flag) {
+    (void)gun;(void)space;assert(!flag);memset(t,0,64);t[0]=45.0f;t[6]=-1.0f;t[9]=1.0f;t[12]=1.0f;   /* x row (0,0,-1), z row (1,0,0) */
+}
+static int test_paimp_no_time(double *now) {(void)now;return 0;}
+static int test_paimp_time(double *now) {*now=12.5;return 1;}
+static void test_paimp_dots(void) {
+    const paimp_fns saved=paimp_fn;const pstk_fns saved_pstk=pstk_fn;const DWORD saved_thread=ui_thread;const int saved_armed=paimp_armed;
+    const LONG saved_slot=render_rng_in_slot;int (*saved_now)(double *)=pfire_now;unsigned char gun[16],space[16];float p[4];
+    paimp_fn.place=test_paimp_place;paimp_fn.gtr=test_paimp_gtr;pstk_fn.transform=test_paimp_drawn;pfire_now=test_paimp_time;
+    ui_thread=GetCurrentThreadId();paimp_armed=1;render_rng_in_slot=1;paimp_dots=paimp_dots_refused=0;paimp_dot_sum=paimp_dot_max=0;
+    paimp_dot(gun,p,space);   /* as far ahead of the drawn gun, along where that looks */
+    assert(p[0]==845.0f && p[1]==2.0f && p[2]==-3.0f && p[3]==7.0f && paimp_dots==1 && fabs(paimp_dot_max-sqrt(842.0*842.0+803.0*803.0))<1e-3);
+    render_rng_in_slot=0;paimp_dot(gun,p,space);assert(p[2]==800.0f);render_rng_in_slot=1;   /* outside slot 10: X4's */
+    ui_thread=GetCurrentThreadId()+1;paimp_dot(gun,p,space);assert(p[2]==800.0f);ui_thread=GetCurrentThreadId();
+    paimp_armed=0;paimp_dot(gun,p,space);assert(p[2]==800.0f);paimp_armed=1;
+    paimp_dot(gun,p,NULL);assert(p[2]==800.0f);
+    pfire_now=test_paimp_no_time;paimp_dot(gun,p,space);assert(p[2]==800.0f && paimp_dots==1 && paimp_dots_refused==1);
+    paimp_fn=saved;pstk_fn=saved_pstk;ui_thread=saved_thread;paimp_armed=saved_armed;render_rng_in_slot=saved_slot;pfire_now=saved_now;
+    paimp_dots=paimp_dots_refused=0;paimp_dot_sum=paimp_dot_max=0;
+}
+/* The cursor between two steps: a point 500 m out follows the ray from straight ahead to 1% aside, 5 m; X4's ray is asked for
+ * the slot's own player and ship. A scripted aim, a ray that fails: the step's sample. */
+static float test_paimp_ray_at[3];static void *test_paimp_ray_player,*test_paimp_ray_ship;
+static void test_paimp_ray(void *player,float *out,void *ship,uint64_t flag) {
+    assert(!flag);test_paimp_ray_player=player;test_paimp_ray_ship=ship;memcpy(out,test_paimp_ray_at,12);out[3]=0.0f;
+}
+static void test_paimp_cursor(void) {
+    const pstk_fns saved=pstk_fn;const pilot_slot slot=pilot_slots[2];unsigned char *const player=pslots[3].player;const __typeof__(paimp_sample) sample=paimp_sample;
+    const int armed=paimp_armed,script=paim_script_on;unsigned (*own)(void)=paimp_own_override;static _Alignas(16) unsigned char ship[16],who[16];
+    const float aim[3]={0.0f,0.0f,500.0f};const int forced=pstk_focus_forced;pstk_focus_forced=1;
+    pstk_fn.ray=test_paimp_ray;pilot_slots[2].object=ship;pslots[3].player=who;paimp_armed=1;paim_script_on=0;paimp_own_override=test_paimp_own_slot;test_paimp_own=3;
+    test_paimp_ray_at[0]=test_paimp_ray_at[1]=0.0f;test_paimp_ray_at[2]=PAIMP_RAY;
+    paimp_note_sample(3,aim,3);
+    assert(paimp_sample.ray_ok && test_paimp_ray_ship==ship && test_paimp_ray_player==who && paimp_sample.now[2]==500.0f);
+    test_paimp_ray_at[0]=0.01f*PAIMP_RAY;const uint64_t moved=paimp_refreshed;paimp_refresh(3);
+    assert(fabsf(paimp_sample.now[0]-5.0f)<1e-3f && paimp_sample.now[2]==500.0f && paimp_refreshed==moved+1);
+    pstk_focus_forced=-1;paimp_refresh(3);assert(paimp_sample.now[0]==0.0f);pstk_focus_forced=1;   /* without the focus */
+    assert(paimp_sample.point[0]==0.0f && paimp_sample.point[2]==500.0f);   /* the step's sample stays */
+    test_paimp_ray_at[1]=NAN;paimp_refresh(3);assert(paimp_sample.now[0]==0.0f && paimp_sample.now[1]==0.0f);test_paimp_ray_at[1]=0.0f;
+    paim_script_on=1;paimp_note_sample(3,aim,3);assert(!paimp_sample.ray_ok);paimp_refresh(3);assert(paimp_sample.now[0]==0.0f && paimp_sample.now[2]==500.0f);
+    pstk_fn=saved;pilot_slots[2]=slot;pslots[3].player=player;paimp_sample=sample;paimp_armed=armed;paim_script_on=script;paimp_own_override=own;paimp_refreshed=0;pstk_focus_forced=forced;
+}
 static void test_pilot_aim_present(void) {
+    test_paimp_dots();
+    test_paimp_cursor();
     /* the world: slot k's ship, gun and player at (k*5000,0,0), unturned; its target 1 km ahead (slot 1: X; 2: Y; 3: X too) */
     static _Alignas(16) unsigned char ships[3][0x80],players[3][0x80],guns[3][0x400],targets[2][0x80],controllers[3][0x100],universe[0x300];
     static unsigned char other_controller[0x100];
@@ -197,6 +246,9 @@ static void test_pilot_aim_present_native_image(const char *path) {
     assert(entry==base+x4_rva(PAIMP_VALUE_THUNK) || entry==(uint64_t)(uintptr_t)X4B(view,PAIMP_VALUE_THUNK));
     memcpy(&offset,X4B(view,PAIMP_VBT_OFFSET),4);assert(offset==(int32_t)PAIMP_VALUE_AT);
     assert(X4B(view,0x81d7aau)[0]==0xe8);memcpy(&rel,X4B(view,0x81d7abu),4);assert(X4REL(0x81d7afu,rel)==PAIMP_MUZZLE);   /* 81d700: the dot's muzzle frame */
+    assert(X4B(view,PAIMP_DOT_CALL)[0]==0xe8);memcpy(&rel,X4B(view,PAIMP_DOT_CALL+1u),4);assert(X4REL(PAIMP_DOT_CALL+5u,rel)==PAIMP_DOT_PLACE);   /* the dot's draw */
+    assert((((uintptr_t)X4B(view,PAIMP_DOT_CALL)+1u)&63u)<=60u);   /* its distance within one cache line: one atomic write */
+    assert(hash_ok(X4B(view,PAIMP_GTR),0x40u,GSW_GTR_SHA));
     assert(X4B(view,0x4de5c5u)[0]==0xe8);memcpy(&rel,X4B(view,0x4de5c6u),4);assert(X4REL(0x4de5cau,rel)==PAIMP_LEAD);     /* the HUD's lead (4de590) */
     static const unsigned char state_call[6]={0xff,0x90,0x10,0x01,0x00,0x00};
     assert(!memcmp(X4B(view,PAIMP_STATE_RETURN)-6u,state_call,6));

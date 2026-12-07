@@ -86,7 +86,7 @@
  <add sel="//cue[@name='LoseCover']/actions/do_else/do_if[@value='player.entity.coverowner']" pos="after">
   <do_if value="global.$X4LAN_Players? and not (event.param == 'LoseCover' and event.param3)">
    <do_for_each name="$X4LAN_P" in="global.$X4LAN_Players">
-    <do_if value="$X4LAN_P != player.entity and $X4LAN_P.coverowner and @$X4LAN_P.object == $Object">
+    <do_if value="$X4LAN_P != player.entity and @$X4LAN_P.coverowner and @$X4LAN_P.object == $Object">
      <do_if value="$Object.isplayerowned or (event.name == 'event_object_changed_true_owner' and event.param2 == faction.player)">
       <set_value name="$X4LAN_Say" exact="[1505, null]"/>
       <include_actions ref="X4LAN_CoverSay"/>

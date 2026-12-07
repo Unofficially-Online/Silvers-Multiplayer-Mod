@@ -13,6 +13,95 @@ static void test_aj_job(void *payload,void *scratch) {
 static int test_aj_queue(void *mgr,void *cb,void *payload,unsigned cat,unsigned prio) {
     (void)mgr;(void)cb;(void)payload;assert(cat==1 && prio==0);++test_aj_queued;return 7;
 }
+/* Deferred area jobs: a body that reads the job's stream, writes a result into its query and posts on its sector as the
+ * native body does (a reference taken for the post and let go after it); the thunk's cleanup; PostEventDeferred. */
+static unsigned test_aj_bodies,test_aj_cleanups,test_aj_inline,test_aj_posts,test_aj_sector_releases;
+static void *test_aj_posted[4];static double test_aj_post_time;
+static __attribute__((aligned(16))) unsigned char test_aj_sector[0x60];
+static unsigned char test_aj_event[4][0x20];
+static void test_aj_sector_release(void *self) {assert(self==test_aj_sector+0x38);++test_aj_sector_releases;}
+static void *test_aj_sector_vtable[1]={(void*)test_aj_sector_release};
+static unsigned char *test_aj_body_tls;static unsigned test_aj_next_event;
+static void test_aj_body(void *query) {
+    ++test_aj_bodies;uint64_t rng;memcpy(&rng,test_aj_body_tls+0x318,8);
+    unsigned char *q=query;q[0x38]=1;memcpy(q+0x40,&rng,8);
+    InterlockedIncrement((volatile LONG*)(test_aj_sector+0x40));
+    areaj_post(test_aj_sector,test_aj_event[test_aj_next_event++&3],0.0);
+    areaj_sector_release(test_aj_sector);
+}
+static void test_aj_thunk(void *payload,void *scratch) {
+    void *body=NULL;memcpy(&body,(unsigned char*)payload+8,8);(void)scratch;
+    if(body==(void*)areaj_noop) ++test_aj_cleanups;else ++test_aj_inline;
+}
+static void test_aj_post(void *sector,void *event,double time) {
+    assert(sector==test_aj_sector);if(test_aj_posts<4) test_aj_posted[test_aj_posts]=event;test_aj_post_time=time;++test_aj_posts;
+}
+static unsigned char test_aj_copy[4][AREAJ_PAYLOAD];static unsigned test_aj_copies;
+static int test_aj_defer_queue(void *mgr,void *cb,void *payload,unsigned cat,unsigned prio) {
+    (void)mgr;assert(cb==(void*)areaj_bg && cat==1 && !prio && test_aj_copies<4);memcpy(test_aj_copy[test_aj_copies++],payload,AREAJ_PAYLOAD);return 3;
+}
+static areaj_job *test_aj_job_of(unsigned i) {areaj_job *j=NULL;memcpy(&j,test_aj_copy[i],8);return j;}
+static void test_aj_finish(areaj_job *j,unsigned char *tls) {test_aj_body_tls=tls;const int ok=areaj_exec(j,tls);InterlockedExchange(&j->state,ok?AREAJ_DONE:AREAJ_FAILED);}
+static unsigned char *test_aj_late_tls;static areaj_job *test_aj_late;
+static DWORD WINAPI test_aj_late_thread(LPVOID unused) {(void)unused;Sleep(30);test_aj_finish(test_aj_late,test_aj_late_tls);return 0;}
+static void test_area_jobs_defer(unsigned char *tls) {
+    static unsigned char query[4][0x80],object[0x20];void *payload[0x13];memset(payload,0,sizeof(payload));
+    const DWORD saved_ui=ui_thread;const uint32_t saved_active=stats.active;const int saved_phase=boot_phase;
+    ui_thread=GetCurrentThreadId();stats.active=1;boot_phase=3;
+    memset(test_aj_sector,0,sizeof(test_aj_sector));void *vt=test_aj_sector_vtable;memcpy(test_aj_sector+0x38,&vt,8);
+    *(LONG*)(test_aj_sector+0x40)=1;*(LONG*)(test_aj_sector+0x44)=2;
+    for(unsigned i=0;i<AREAJ_SITES;i++) {areaj_sites[i].installed=1;areaj_sites[i].inlined=0;}
+    areaj_defer_on=1;areaj_post_installed=1;areaj_tick=UINT64_MAX;areaj_win_from=areaj_win_to=0;areaj_row_head=areaj_row_tail=0;
+    areaj_body_test=test_aj_body;areaj_job_test=test_aj_thunk;areaj_post_test=test_aj_post;test_aj_copies=0;test_aj_next_event=0;
+    areaj_deferred=areaj_released=areaj_waits=areaj_window_inline=0;areaj_posts_kept=0;
+    #define AJ_ASK(q) (payload[0]=(q),payload[1]=X4P(areaj_sites[0].body),areaj_queue_impl(test_aj_defer_queue,tls,NULL,X4P(areaj_sites[0].thunk),payload,1,0))
+    /* The request queues the job (nothing runs on the asking thread) and takes its place in the tick. */
+    stats.issued=100;assert(AJ_ASK(query[0])==0 && test_aj_copies==1 && !test_aj_bodies && !areaj_sites[0].inlined && areaj_in_flight()==1);
+    areaj_job *a=test_aj_job_of(0);assert(a->tick==100 && a->ordinal==1 && a->release==100+AREAJ_DEFER_TICKS && a->key==lockstep_seed(AREAJ_DOMAIN,100,1,0,0,0));
+    assert(areaj_release(129,50) && !test_aj_posts && areaj_in_flight()==1);   /* not due yet */
+    /* On the job thread: the request's stream, the result in the query, the post kept (with a reference), X4's thunk for the
+     * cleanup only, the thread's TLS back. */
+    const uint64_t rng=0x1234567890abcdefULL;memcpy(tls+0x318,&rng,8);
+    test_aj_finish(a,tls);
+    uint64_t seen;memcpy(&seen,query[0]+0x40,8);assert(seen==a->key && test_aj_bodies==1 && test_aj_cleanups==1 && !test_aj_inline);
+    assert(!test_aj_posts && areaj_posts_kept==1 && a->posted && *(LONG*)(test_aj_sector+0x40)==2 && a->hash==areaj_result_hash(query[0]));
+    assert(!memcmp(tls+0x318,&rng,8) && a->state==AREAJ_DONE);
+    /* Due at the request + 30: posted on the gate's tick, the reference let go, one row. */
+    assert(areaj_release(130,50) && test_aj_posts==1 && test_aj_posted[0]==test_aj_event[0] && !test_aj_post_time);
+    assert(*(LONG*)(test_aj_sector+0x40)==1 && !test_aj_sector_releases && !areaj_in_flight() && areaj_released==1);
+    char row[512];assert(areaj_row_next(row,sizeof(row)) && !strncmp(row,"tick=100 ordinal=1 release=130 at=130 ",38) && strstr(row," posted=1 failed=0 ") && strstr(row," q=01"));
+    assert(!areaj_row_next(row,sizeof(row)));
+    /* Two jobs of one tick post in request order; a job still running is waited for. */
+    stats.issued=200;assert(AJ_ASK(query[1])==0 && AJ_ASK(query[2])==0 && test_aj_copies==3);
+    areaj_job *b=test_aj_job_of(1),*c=test_aj_job_of(2);assert(b->ordinal==1 && c->ordinal==2);
+    test_aj_finish(c,tls);test_aj_late=b;test_aj_late_tls=tls;
+    HANDLE late=CreateThread(NULL,0,test_aj_late_thread,NULL,0,NULL);assert(late);
+    assert(areaj_release(230,5000) && test_aj_posts==3 && test_aj_posted[1]==test_aj_event[2] && test_aj_posted[2]==test_aj_event[1]);
+    WaitForSingleObject(late,5000);CloseHandle(late);assert(areaj_waits==1 && areaj_released==3);
+    while(areaj_row_next(row,sizeof(row))) {}
+    /* A save at 310 armed at 300: the job in flight is released at 304, requests from 304 to 310 run at once, later ones
+     * are deferred again. */
+    test_aj_copies=0;stats.issued=300;assert(AJ_ASK(query[0])==0);areaj_job *d=test_aj_job_of(0);assert(d->release==330);
+    areaj_window_at(310,300);assert(areaj_win_from==304 && areaj_win_to==310 && d->release==304);
+    stats.issued=305;assert(AJ_ASK(query[1])==0 && test_aj_copies==1 && test_aj_inline==1 && areaj_sites[0].inlined==1 && areaj_window_inline==1);
+    stats.issued=311;assert(AJ_ASK(query[2])==0 && test_aj_copies==2 && test_aj_job_of(1)->release==311+AREAJ_DEFER_TICKS);
+    test_aj_finish(d,tls);test_aj_finish(test_aj_job_of(1),tls);
+    assert(areaj_release(304,50) && test_aj_posts==4 && areaj_in_flight()==1);
+    assert(areaj_release(341,50) && test_aj_posts==5 && !areaj_in_flight());
+    /* A job that never ends stops the gate at its release; outside an admitted frame a request runs at once. */
+    test_aj_copies=0;stats.issued=400;assert(AJ_ASK(query[3])==0);
+    assert(!areaj_release(430,20) && !strcmp(areaj_defer_why,"join_timeout"));
+    InterlockedExchange(&test_aj_job_of(0)->state,AREAJ_FREE);areaj_defer_why="-";
+    boot_phase=2;assert(AJ_ASK(query[3])==0 && test_aj_copies==1 && test_aj_inline==2);boot_phase=3;
+    char out[512];assert(areaj_status(out,sizeof(out))>0 && strstr(out," defer=1:1:- deferred=6 released=5 in_flight=0 waits=1:"));
+    #undef AJ_ASK
+    while(areaj_row_next(row,sizeof(row))) {}
+    for(unsigned i=0;i<AREAJ_SITES;i++) {areaj_sites[i].installed=0;areaj_sites[i].inlined=0;}
+    areaj_defer_on=areaj_post_installed=0;areaj_body_test=NULL;areaj_job_test=NULL;areaj_post_test=NULL;areaj_tick=UINT64_MAX;
+    areaj_win_from=areaj_win_to=0;areaj_deferred=areaj_released=areaj_waits=areaj_wait_us=areaj_wait_max_us=areaj_window_inline=0;
+    areaj_posts_kept=0;areaj_forwarded=areaj_failed=0;(void)object;
+    ui_thread=saved_ui;stats.active=saved_active;boot_phase=saved_phase;
+}
 static void test_area_jobs(void) {
     static unsigned char object[0x20],tls[0x400];void *payload[5];
     const uint64_t time=0x401c772015d867c4ULL,previous=0x401c660f04c756b3ULL,rng=0x1234567890abcdefULL;const uint32_t view=1;
@@ -45,8 +134,10 @@ static void test_area_jobs(void) {
     areaj_sites[2].installed=1;
     assert(areaj_queue_impl(test_aj_queue,NULL,NULL,X4P(areaj_sites[2].thunk),payload,1,0)==7 && test_aj_queued==5);
     assert(test_aj_jobs==4 && areaj_forwarded==5 && !areaj_failed);
-    char out[200];assert(areaj_status(out,sizeof(out))>0 && !strcmp(out,"installed=3/3 why=- inlined=1/1/2 forwarded=5 failed=0"));
+    char out[512];assert(areaj_status(out,sizeof(out))>0 && !strncmp(out,"installed=3/3 why=- inlined=1/1/2 forwarded=5 failed=0 defer=0:0:- ",55));
     #undef AJ_CALL
     for(unsigned i=0;i<AREAJ_SITES;i++) {areaj_sites[i].installed=0;areaj_sites[i].inlined=0;}
-    areaj_job_test=NULL;areaj_tick=UINT64_MAX;areaj_forwarded=areaj_failed=0;stats.issued=saved_issued;
+    areaj_job_test=NULL;areaj_tick=UINT64_MAX;areaj_forwarded=areaj_failed=0;
+    test_area_jobs_defer(tls);
+    stats.issued=saved_issued;
 }

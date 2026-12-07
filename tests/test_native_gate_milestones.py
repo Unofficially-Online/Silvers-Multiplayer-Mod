@@ -173,7 +173,7 @@ class WatchTests(unittest.TestCase):
                           match.find('conditions/event_object_signalled').get('param')), ('player.galaxy', "'x4lan_owners_match'"))
         actions = match.find('actions')
         self.assertEqual([(a.tag, a.get('name'), a.get('exact')) for a in actions.findall('set_value')],
-                         [('set_value', '$cue', 'event.param2'), ('set_value', '$slot', '0')])
+                         [('set_value', '$cue', 'event.param2'), ('set_value', '$slot', '0'), ('set_value', '$above', '0')])
         have = actions.find('do_if')
         self.assertEqual(have.get('value'), 'md.$X4LAN_Owners? and md.$X4LAN_OwnerSlots? and typeof $cue == datatype.cue')
         up = have.find('do_all')
@@ -182,9 +182,10 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(step.get('value'), '$slot == 0 and typeof $cue == datatype.cue')
         self.assertEqual(step.find('set_value').attrib, {'name': '$at', 'exact': 'md.$X4LAN_Owners.indexof.{$cue}'})
         self.assertEqual(step.find('do_if').get('value'), '$at gt 0')
-        self.assertEqual(step.find('do_if/set_value').attrib, {'name': '$slot', 'exact': '@md.$X4LAN_OwnerSlots.{$at}'})
+        self.assertEqual([v.attrib for v in step.findall('do_if/set_value')], [{'name': '$slot', 'exact': '@md.$X4LAN_OwnerSlots.{$at}'},
+                                                                               {'name': '$above', 'exact': '$up - 1'}])
         self.assertEqual(step.find('do_else/set_value').attrib, {'name': '$cue', 'exact': '$cue.parent'})
-        self.assertEqual(actions.find('raise_lua_event').attrib, {'name': "'X4LAN_Milestones.Match'", 'param': "'%s:%s'.[event.param3, $slot]"})
+        self.assertEqual(actions.find('raise_lua_event').attrib, {'name': "'X4LAN_Milestones.Match'", 'param': "'%s:%s:%s'.[event.param3, $slot, $above]"})
         self.assertEqual(list(actions)[-1].tag, 'raise_lua_event')   # answered for every ask, matched or not
 
     def test_config_lines(self):
@@ -216,15 +217,34 @@ class ContinueBlockTests(unittest.TestCase):
         line, = milestones.continue_lines({'continue': self.block(research=['research_radioreceiver'])})
         self.assertEqual(line, "X4LAN_CONFIG.native_gate_continue = {name='terran_cadet-M1-slot2',slots={[2]={inventory="
                                "{{'software_scannerobjectmk3',1}},blueprints={},research={'research_radioreceiver'}}}}")
+        line, = milestones.continue_lines({'continue': dict(self.block(), missions=[1, 2, 0, 8])})   # whose each saved mission is
+        self.assertTrue(line.endswith(',missions={1,2,0,8}}'), line)
+        for bad in ('1', [9], [-1], [True], [1.0]):
+            with self.assertRaisesRegex(milestones.MilestoneError, 'missions'):
+                milestones.check_continue(dict(self.block(), missions=bad))
         line, = milestones.continue_lines({'continue': self.block(active=[3, 'plot'])})
         self.assertIn("research={},active={3,'plot'}}", line)
+        line, = milestones.continue_lines({'continue': self.block(post='gunnercontrol')})   # saved at a secondary post
+        self.assertIn("research={},post='gunnercontrol'}}", line)
+        foot = {'room': '0' * 11 + '3eaa7', 'x': 1, 'y': 0.25, 'z': -1.5, 'fx': 0.5, 'fz': -0.5}
+        line, = milestones.continue_lines({'continue': self.block(foot=foot)})   # saved on foot
+        self.assertIn("foot={room='000000000003eaa7',x=1.0,y=0.25,z=-1.5,fx=0.5,fz=-0.5}", line)
+        line, = milestones.continue_lines({'continue': self.block(foot=dict(foot, post='gunnercontrol'))})   # at a post aboard another ship
+        self.assertIn("fz=-0.5,post='gunnercontrol'}", line)
+        line, = milestones.continue_lines({'continue': self.block(suit='')})   # in its suit, no ship to go home to
+        self.assertIn("suit=''", line)
+        for bad in ({'foot': dict(foot, room="x'}")}, {'foot': dict(foot, x='1')}, {'foot': dict(foot, x=float('inf'))}, {'foot': dict(foot, fx=2)},
+                    {'foot': dict(foot, more=1)}, {'foot': dict(foot, post="x'}")}, {'foot': dict(foot, post=3)}, {'foot': {}}, {'suit': "x'}--"}, {'suit': 3}, {'foot': foot, 'suit': ''}):
+            with self.assertRaises(milestones.MilestoneError):
+                milestones.continue_lines({'continue': self.block(**bad)})
         self.assertEqual(milestones.continue_lines({'slots': {}}), [])
 
     def test_what_a_host_could_put_into_a_joiners_config_is_refused(self):
         for slot in ({'inventory': [{'ware': "x'}os.exit()--", 'amount': 1}]}, {'inventory': [{'ware': 'a', 'amount': 0}]},
                      {'inventory': [{'ware': 'a', 'amount': 1.5}]}, {'research': ['a b']}, {'blueprints': [1]},
                      {'inventory': [{'ware': 'a', 'amount': 1}, {'ware': 'a', 'amount': 2}]}, {'active': [0, 'plot']},
-                     {'active': [1, "x'}--"]}, {'active': [1.5, 'plot']}, {'active': 'plot'}):
+                     {'active': [1, "x'}--"]}, {'active': [1.5, 'plot']}, {'active': 'plot'}, {'post': "x'}--"},
+                     {'post': 'Gunner'}, {'post': 3}, {'post': 'a' * 41}):
             with self.assertRaises(milestones.MilestoneError, msg=slot):
                 milestones.continue_lines({'continue': self.block(**slot)})
         with self.assertRaises(milestones.MilestoneError):

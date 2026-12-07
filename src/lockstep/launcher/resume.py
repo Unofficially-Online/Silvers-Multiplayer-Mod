@@ -141,12 +141,15 @@ def overlay_command(recipe, save, session_json, gate_dll, out, minutes=None, set
     """build_play_overlay.py's arguments: the first session's recipe on the resumed save. Its Lua guard's names, plus any
     of `held` (this build's play defaults, build_play_overlay.PLAY_LUA_BLOCK) it lacks: a recipe from before LoadGame was
     held would otherwise let a player load a save into a running session."""
+    from .session import game_minutes
     names = [n for n in recipe['lua_block'].split(',') if n]
     names += [n for n in held if n not in names]
     cmd = ['--snapshot', str(save), '--gate-dll', str(gate_dll), '--out', str(out), '--players', str(recipe['players']),
-           '--mode', recipe['mode'], '--minutes', repr(recipe['minutes'] if minutes is None else minutes),
+           '--mode', recipe['mode'], '--minutes', repr(game_minutes(recipe['minutes']) if minutes is None else minutes),
            '--lua-block', ','.join(names), '--session', str(session_json),
            '--save-every', repr(recipe.get('save_every', 0) if save_every is None else save_every)]
+    if recipe.get('seta'):
+        cmd += ['--seta', recipe['seta']]   # the session's SETA rule (an older recipe: its sets or the default)
     if recipe['full_logs']:
         cmd.append('--full-logs')
     if recipe.get('mixed_platform'):

@@ -155,7 +155,7 @@ static int lua_pilot_absent_restore(lua_State *L) {
 }
 static int lua_pilot_inputs_status(lua_State *L) {
     static char out[16384];   /* stock, slots, presentation, death and foot rows together can pass 4 KiB (nil then) */
-    int n=accept_ui()?pilot_status(out,sizeof(out)):0;
+    out[0]=0;int n=srow_done("pilot_inputs_status",out,sizeof(out),accept_ui()?pilot_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* Every piloting module's stage and why in one short line, for the probe's STOP path: a status row is not written
@@ -391,7 +391,7 @@ static int lua_computer_forward(lua_State *L) {p_lua_pushnumber(L,p_lua_tonumber
 /* gate.player_sound_status(): the player sound package in one row (PLAYER_SOUND): the sound's entry and source, the
  * computer's forward, the tick check's why (stop 221). */
 static int lua_player_sound_status(lua_State *L) {
-    char out[512];int n=snprintf(out,sizeof(out),"why=%s installed=%d",psnd_why,psnd_installed());
+    char out[2048];out[0]=0;int n=snprintf(out,sizeof(out),"why=%s installed=%d",psnd_why,psnd_installed());
     if(n>0 && (size_t)n<sizeof(out)) {const int more=pres_sound_status(out+n,sizeof(out)-(size_t)n);n=more?n+more:0;}
     if(n>0 && (size_t)n<sizeof(out)) {const int more=pres_source_status(out+n,sizeof(out)-(size_t)n);n=more?n+more:0;}
     if(n>0 && (size_t)n<sizeof(out)) {const int more=pvehk_computer_status(out+n,sizeof(out)-(size_t)n);n=more?n+more:0;}
@@ -399,13 +399,14 @@ static int lua_player_sound_status(lua_State *L) {
     if(n>0 && (size_t)n<sizeof(out)) {const int more=psctx_status(out+n,sizeof(out)-(size_t)n);n=more?n+more:0;}
     if(n>0 && (size_t)n<sizeof(out)) {const int more=sopen_status(out+n,sizeof(out)-(size_t)n);n=more?n+more:0;}
     if(n>0 && (size_t)n+24<sizeof(out)) n+=snprintf(out+n,sizeof(out)-(size_t)n," context_why=%s",psctx_check_why);
+    n=srow_done("player_sound_status",out,sizeof(out),n);
     if(n>0 && (size_t)n<sizeof(out)) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* gate.cutscene_ready(): a cutscene is ready 2.0 s of game time after the first pass that sees it
  * (lockstep_cutscene_ready.h, stop reason 170). Before the first tick, with serial pathing. */
 static int lua_cutscene_ready(lua_State *L) {p_lua_pushnumber(L,accept_ui() && cr_arm());return 1;}
 static int lua_cutscene_ready_status(lua_State *L) {
-    char out[256];int n=accept_ui()?cr_status(out,sizeof(out)):0;
+    char out[256];out[0]=0;int n=srow_done("cutscene_ready_status",out,sizeof(out),accept_ui()?cr_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushlstring(L,cr_stage,strlen(cr_stage));return 1;
 }
 /* gate.cutscene_ready_row(): the next posted cutscene (tick= id= key=), nil when none. */
@@ -631,6 +632,71 @@ static int lua_pilot_foot_place(lua_State *L) {
     if(!isfinite(m[12]) || !isfinite(m[14])) return 3;
     p_lua_pushnumber(L,m[12]);p_lua_pushnumber(L,m[14]);return 5;
 }
+/* gate.pilot_slot_post(slot): the name of the secondary control post a slot 2..N sits at ('gunnercontrol', ...), else nil
+ * (the save's SAVE_SLOT row post=). Simulation state. gate.pilot_slot_start_post(slot, name): a continued session's slot 2..N
+ * saved at that post takes its first seat there (lockstep_pilot_slots.h pslot_start_post); before its first seat; 1 kept. */
+static int lua_pilot_slot_post(lua_State *L) {
+    double slot=p_lua_tonumber(L,1);char name[PSLOT_POST_NAME_MAX+1];
+    if(accept_ui() && isfinite(slot) && floor(slot)==slot && slot>=2 && slot<=PILOT_SLOTS) {
+        const unsigned k=(unsigned)slot;
+        if(pslots[k].seated && pslots[k].at_post && !pslots[k].aboard && pslot_post_name(pslots[k].at_post,name,sizeof(name))) {   /* aboard another ship: not yet (its own ship's seat at a continue) */p_lua_pushlstring(L,name,strlen(name));return 1;}
+    }
+    p_lua_pushnil(L);return 1;
+}
+static int lua_pilot_slot_start_post(lua_State *L) {
+    double slot=p_lua_tonumber(L,1);const char *name=p_lua_tolstring(L,2,NULL);int ok=0;
+    if(accept_ui() && isfinite(slot) && floor(slot)==slot && slot>=2 && slot<=PILOT_SLOTS && name && *name && strlen(name)<=PSLOT_POST_NAME_MAX &&
+       !pslots[(unsigned)slot].seated) {
+        ok=*name>='a' && *name<='z';for(const char *c=name;*c;c++) if(!((*c>='a' && *c<='z') || (*c>='0' && *c<='9') || *c=='_')) ok=0;
+        if(ok) {memcpy(pslot_start_post[(unsigned)slot],name,strlen(name)+1);}
+    }
+    p_lua_pushnumber(L,ok);return 1;
+}
+/* gate.pilot_slot_aboard(slot): for a slot 2..N at a secondary post aboard another ship, the post's name and the runtime ID of
+ * the room it is in, else nil (the save's SAVE_SLOT row aboard=). Simulation state. */
+static int lua_pilot_slot_aboard(lua_State *L) {
+    const double slot=p_lua_tonumber(L,1);char name[PSLOT_POST_NAME_MAX+1];uint64_t room=0;
+    if(accept_ui() && isfinite(slot) && floor(slot)==slot && slot>=2 && slot<=PILOT_SLOTS) {
+        const pslot_slot *s=&pslots[(unsigned)slot];
+        if(s->seated && s->at_post && s->aboard && s->walk_room && read_local(s->walk_room+8,&room,8) && room && room<(1ULL<<53) &&
+           pslot_post_name(s->at_post,name,sizeof(name))) {p_lua_pushlstring(L,name,strlen(name));p_lua_pushnumber(L,(double)room);return 2;}
+    }
+    p_lua_pushnil(L);return 1;
+}
+/* gate.pilot_slot_start_foot(slot, room, x, y, z, forward x, forward z[, post]), gate.pilot_slot_start_suit(slot, home): a continued session's slot
+ * 2..N saved on foot in that room (post: at that secondary post of the ship there), or out in the suit that is its hull (lockstep_pilot_start.h). room, home: saved IDs, 16
+ * hex digits (home '': none). Before its first seat, with the modules that do it armed; 1 kept. */
+static int pstart_hex(const char *text,uint64_t *out) {
+    uint64_t v=0;unsigned n=0;
+    for(;text && text[n] && n<17;n++) {
+        const char c=text[n];
+        if(!((c>='0' && c<='9') || (c>='a' && c<='f'))) return 0;
+        v=v<<4|(unsigned)(c<='9'?c-'0':c-'a'+10);
+    }
+    *out=v;return n==16 && v;
+}
+static unsigned pstart_lua_slot(lua_State *L) {
+    const double slot=p_lua_tonumber(L,1);
+    if(!accept_ui() || !pdeath_armed || !pfslot_armed || !isfinite(slot) || floor(slot)!=slot || slot<2 || slot>PILOT_SLOTS) return 0;
+    return pslots[(unsigned)slot].seated || pstart[(unsigned)slot].kind?0:(unsigned)slot;
+}
+static int lua_pilot_slot_start_foot(lua_State *L) {
+    const unsigned k=pstart_lua_slot(L);const char *room=p_lua_tolstring(L,2,NULL),*post=p_lua_tolstring(L,8,NULL);
+    pstart_slot p={PSTART_FOOT,0,{0},{0}};int ok=k && pstart_hex(room,&p.id);
+    if(post && *post) {
+        if(strlen(post)>PSLOT_POST_NAME_MAX || !(*post>='a' && *post<='z')) ok=0;
+        else for(size_t i=0;post[i];i++) {if(!((post[i]>='a' && post[i]<='z') || (post[i]>='0' && post[i]<='9') || post[i]=='_')) ok=0;p.post[i]=post[i];}
+    }
+    for(unsigned i=0;i<5;i++) {const double v=p_lua_tonumber(L,(int)i+3);if(!isfinite(v) || fabs(v)>(i<3?100000.0:1.0)) ok=0;else p.place[i]=(float)v;}
+    if(ok) pstart[k]=p;
+    p_lua_pushnumber(L,ok);return 1;
+}
+static int lua_pilot_slot_start_suit(lua_State *L) {
+    const unsigned k=pstart_lua_slot(L);const char *home=p_lua_tolstring(L,2,NULL);pstart_slot p={PSTART_SUIT,0,{0},{0}};
+    const int ok=k && home && (!*home || pstart_hex(home,&p.id));
+    if(ok) pstart[k]=p;
+    p_lua_pushnumber(L,ok);return 1;
+}
 static int lua_pilot_foot_walking(lua_State *L) {
     double slot=p_lua_tonumber(L,1);int walking=0;
     if(accept_ui() && isfinite(slot) && floor(slot)==slot && slot>=1 && slot<=PILOT_SLOTS) {
@@ -676,7 +742,7 @@ static int lua_pilot_suit_wares(lua_State *L) {
     p_lua_pushlstring(L,l.macro,strlen(l.macro));p_lua_pushlstring(L,text,n);return 2;
 }
 static int lua_pilot_death_status(lua_State *L) {
-    char out[2048];int n=accept_ui() && pdeath_armed?pdeath_status(out,sizeof(out)):0;
+    char out[8192];out[0]=0;int n=srow_done("pilot_death_status",out,sizeof(out),accept_ui() && pdeath_armed?pdeath_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* gate.pilot_present_diff(): once after the start, what a player's presence set on a ship (PILOT_PRESENT_DIFF). */
@@ -722,6 +788,31 @@ static int lua_pilot_stock_capture(lua_State *L) {
     }
     pilot_hex(record,length,hex);p_lua_pushlstring(L,hex,2*length);return 1;
 }
+/* gate.pilot_early(on): records and UI events applied in the step their inputs arrive in (lockstep_pilot_early.h), so the
+ * relay may plan the pilot delay k+1; before the start, afterwards the same value only. gate.pilot_early_status(). */
+static int lua_pilot_early(lua_State *L) {
+    const double on=p_lua_tonumber(L,1);
+    p_lua_pushnumber(L,(on==0 || on==1) && pearly_configure(on==1));return 1;
+}
+/* gate.pilot_fresh(1|0): the steering cursor read again right before its report (lockstep_pilot_fresh.h), on by itself. */
+static int lua_pilot_fresh(lua_State *L) {
+    const double on=p_lua_tonumber(L,1);const int ok=accept_ui() && (on==0.0 || on==1.0);
+    if(ok) pfresh_on=on==1.0;
+    p_lua_pushnumber(L,ok);return 1;
+}
+/* gate.input_times_status(): where an own input's time went since the last call (lockstep_input_times.h). */
+static int lua_input_times_status(lua_State *L) {
+    char out[640];out[0]=0;int n=itime_status(out,sizeof(out),pilot_delay);
+    if(n>0) {const int more=pfresh_status(out+n,sizeof(out)-(size_t)n);n+=more;}
+    n=srow_done("input_times_status",out,sizeof(out),n);
+    if(n>0) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);
+    return 1;
+}
+static int lua_pilot_early_status(lua_State *L) {
+    char out[640];out[0]=0;const int n=srow_done("pilot_early_status",out,sizeof(out),pearly_status(out,sizeof(out)));
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);
+    return 1;
+}
 /* gate.pilot_stock_apply(slot, hex): stage an admitted stock record (every client). */
 static int lua_pilot_stock_apply(lua_State *L) {
     double slot=p_lua_tonumber(L,1);size_t length=0;const char *text=p_lua_tolstring(L,2,&length);
@@ -731,9 +822,26 @@ static int lua_pilot_stock_apply(lua_State *L) {
     if(!ok && pnat_armed && pnat_mode==PNAT_MODE_STOCK) InterlockedIncrement64(&pilot_failures);
     p_lua_pushnumber(L,ok);return 1;
 }
+/* gate.pilot_settings_held(): how many control settings were put back to the session's value (lockstep_pilot_stock.h) and
+ * the last one's name. gate.pilot_settings_poke(i): test only, turns held setting i (from 0) over on this client; its name, or nil. */
+static int lua_pilot_settings_held(lua_State *L) {p_lua_pushnumber(L,(double)pstk_held_back);p_lua_pushlstring(L,pstk_held_last,strlen(pstk_held_last));return 2;}
+static int lua_pilot_settings_poke(lua_State *L) {
+    const double i=p_lua_tonumber(L,1);const char *name=NULL;
+    if(isfinite(i) && floor(i)==i && i>=0 && i<PSTK_HELD && accept_ui() && stats.active && boot_phase==3) name=pstk_settings_poke((unsigned)i);
+    if(!name) return 0;
+    p_lua_pushlstring(L,name,strlen(name));return 1;
+}
 /* gate.pilot_stock_inject(kind, id, value): scripted input of the capturing client,
  * kind 'action' | 'state' | 'range', id of the replay set, value 0|1 (state) or a
  * range value; recorded in this tick's record as if X4 had dispatched it. */
+/* gate.pilot_stock_cursor(yaw, pitch, roll), test only: this client's next record carries these as its mouse steering (what X4's
+ * d88a10 would give), so a recorded mouse path flies without a mouse. 1 taken, 0 not. */
+static int lua_pilot_stock_cursor(lua_State *L) {
+    float v[3];int ok=accept_ui() && stats.active && boot_phase==3 && pstk_capturing;
+    for(int i=0;i<3;i++) {const double d=p_lua_tonumber(L,i+1);v[i]=(float)d;ok=ok && isfinite(d) && fabs(d)<=1.0;}
+    if(ok) {memcpy(pstk_cursor_script,v,sizeof(v));pstk_cursor_scripted=1;}
+    p_lua_pushnumber(L,ok);return 1;
+}
 static int lua_pilot_stock_inject(lua_State *L) {
     size_t length=0;const char *kind=p_lua_tolstring(L,1,&length);double id=p_lua_tonumber(L,2),value=p_lua_tonumber(L,3);
     unsigned k=kind && !strcmp(kind,"action")?PSTK_ACTION:kind && !strcmp(kind,"state")?PSTK_STATE:kind && !strcmp(kind,"range")?PSTK_RANGE:PSTK_KINDS;
@@ -848,6 +956,43 @@ static int lua_pilot_magnet(lua_State *L) {
     char out[192];int n=accept_ui()?pmag_text(out,sizeof(out)):0;
     if(n) {const int m=snprintf(out+n,sizeof(out)-(size_t)n," notices=%lld/%lld/%lld",(long long)pmag_own,(long long)pmag_kept,(long long)pmag_plain);
            n=m>0 && (size_t)(n+m)<sizeof(out)?n+m:0;}
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+}
+/* gate.pilot_input_bank(): a test reading of the flight input bank as X4's flight control reads it at this moment, nothing
+ * written (highway_laps' controls check, tick by tick: was a slot's stick applied?). In a scoped op on client k the bank is
+ * slot k's (pres_enter copies its store over X4's), elsewhere X4's own player's. Text:
+ *   flight=F ap=A keys=K ramp=Y/P/R rot=Y/P/R lock=S/T scope=W
+ * F the flight control byte 0x2f4b828 (the stick steers only with it); A 1 while the autopilot target 0x2f4b7d8 is set (the
+ * autopilot steers, the stick does nothing: stock); K the digital steering states 2..5 as X4's state handler 0xd870b0 stored
+ * them at 0x2f4b7e8..0x2f4b7eb (in the slot's scope: the replayed record's keys); ramp the key ramps 0x2f4b72c..0x2f4b734,
+ * rot the processed yaw, pitch and roll 0x2f4b750..0x2f4b758 (what d95180 hands on); S/T X4's steering and throttle input
+ * locks 0x38f4dc9 / 0x38f4c31 (MD lock_flight_steering_input / lock_all_flight_input: the state handler drops a steering
+ * state while S is set); W pres:K in client K's presentation scope, sim:K in a slot's simulation scope, - outside.
+ * nil before the image base. */
+#define PIB_FLIGHT 0x2f4b828u
+#define PIB_AUTOPILOT 0x2f4b7d8u
+#define PIB_KEYS 0x2f4b7e8u   /* states 2..5: four bytes */
+#define PIB_RAMP 0x2f4b72cu   /* three floats */
+#define PIB_ROT 0x2f4b750u    /* three floats */
+#define PIB_STEER_LOCK 0x38f4dc9u
+#define PIB_THROTTLE_LOCK 0x38f4c31u
+static int pib_text(char *out,size_t capacity) {
+    if(!pnat_base) return 0;
+    unsigned char flight=0,keys[4]={0},steer_lock=0,throttle_lock=0;uint64_t autopilot=0;float ramp[3]={0},rot[3]={0};
+    if(!read_local(X4B(pnat_base,PIB_FLIGHT),&flight,1) || !read_local(X4B(pnat_base,PIB_AUTOPILOT),&autopilot,8) ||
+       !read_local(X4B(pnat_base,PIB_KEYS),keys,4) || !read_local(X4B(pnat_base,PIB_RAMP),ramp,12) ||
+       !read_local(X4B(pnat_base,PIB_ROT),rot,12) || !read_local(X4B(pnat_base,PIB_STEER_LOCK),&steer_lock,1) ||
+       !read_local(X4B(pnat_base,PIB_THROTTLE_LOCK),&throttle_lock,1)) return 0;
+    char scope[16]="-";
+    if(pres_open) snprintf(scope,sizeof(scope),"pres:%u",pres_slot);
+    else if(pstk_scope_slot) snprintf(scope,sizeof(scope),"sim:%u",pstk_scope_slot);
+    const int n=snprintf(out,capacity,"flight=%u ap=%u keys=%02x%02x%02x%02x ramp=%.3f/%.3f/%.3f rot=%.3f/%.3f/%.3f lock=%u/%u scope=%s",
+        (unsigned)flight,autopilot?1u:0u,keys[0],keys[1],keys[2],keys[3],(double)ramp[0],(double)ramp[1],(double)ramp[2],
+        (double)rot[0],(double)rot[1],(double)rot[2],(unsigned)steer_lock,(unsigned)throttle_lock,scope);
+    return n>0 && (size_t)n<capacity?n:0;
+}
+static int lua_pilot_input_bank(lua_State *L) {
+    char out[224];int n=accept_ui()?pib_text(out,sizeof(out)):0;
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* gate.pilot_stock_frame(): PSTOCK_1:tick:events:record hash:flight:settings for the digest,

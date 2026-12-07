@@ -66,7 +66,7 @@
  * so it is no degraded counter (4 Dec: a player in a field got an ERROR
  * DEGRADED row a second from the old name 'unmapped', 110 a step at 60 Hz).
  * sort_us=sum/longest: the time of the sort and its settle, summed over the
- * steps, and the longest step's (the row is bound to 640 bytes with its prefix). Neighbour group indices are
+ * steps, and the longest step's (the row is bound to 768 bytes with its prefix). Neighbour group indices are
  * remapped with them. The scan then processes and applies the groups in that
  * order, so a station sees exactly the zones that sort before its own (and its
  * own), the same on every client, and its applies and posts follow that order.
@@ -290,31 +290,135 @@ static int gwide_remap(unsigned char *groups,unsigned n,const uint32_t *map) {
     }
     return 1;
 }
-/* One sector entry: plan the order, permute in place, keep what the settle needs. 1 done, 0 failure. */
-static int gwide_sort_record(uintptr_t record) {
+/* A sector's plan, kept (4 Dec: the sort was 0.9 ms of a 57 ms step in the 2-client battle, read_local 0.44 for two reads
+ * a zone, the identity lookups 0.45, for ~2,500 zones of which a handful change in a step). Per sector entry (by its index
+ * in the worker's vector): the zones' runtime IDs in address order, their keys and classes, the permutation, the moved and
+ * unnamed counts. A sort whose runtime IDs equal the kept ones, and whose zones without a saved ID still have the key and
+ * class they had, takes the kept permutation: the same order, counters and order hash as the full plan, which sorts those
+ * keys. A saved ID is a pure function of the runtime ID while the identity table is sealed (lockstep_world_identity.h);
+ * the plans are used only then and dropped when the seal, the table or its count is another. A created ID comes and goes
+ * with the created table: those zones and the unnamed ones are asked again whenever world_identity_generation() is not
+ * the plan's (the table changes only between frames, main thread, the MoveWorker joined). The runtime IDs are read in one guarded pass (a zone
+ * pointer, then its +8) instead of two read_local calls a zone; an unreadable one fails the sort as before. */
+#define GWIDE_PLANS 8192u
+#define GWIDE_PLAN_POOL 131072u
+typedef struct {uint32_t first,cap,n,moved,unnamed;uint64_t generation;} gwide_plan_t;
+static gwide_plan_t gwide_plans[GWIDE_PLANS];
+static uint64_t gwide_plan_runtime[GWIDE_PLAN_POOL],gwide_plan_key[GWIDE_PLAN_POOL],gwide_now_runtime[GWIDE_SORT_SCRATCH];
+static uint32_t gwide_plan_perm[GWIDE_PLAN_POOL],gwide_plan_used;
+static uint8_t gwide_plan_class[GWIDE_PLAN_POOL];
+static int64_t gwide_plan_epoch,gwide_plan_count;static const void *gwide_plan_table;
+static uint64_t gwide_plan_hits,gwide_plan_misses,gwide_plan_flushes,gwide_plan_asks,gwide_plan_generation;
+static int gwide_plan_on=1;
+static uint64_t (*gwide_key_test)(uint64_t runtime,unsigned *klass);   /* tests: world_identity_key */
+static void gwide_plan_flush(void) {memset(gwide_plans,0,sizeof(gwide_plans));gwide_plan_used=0;++gwide_plan_flushes;}
+/* 1: the kept plans may answer (the identity table is sealed and the one they were made with). The other platform's gate
+ * has its own identity table without a seal generation: no plans there, every sort plans every sector as before. */
+static int gwide_plan_usable(void) {
+#ifdef GWIDE_OWN_PLATFORM
+    return 0;
+#else
+    if(!gwide_plan_on || !world_identity_sealed) return 0;
+    const int64_t epoch=(int64_t)world_id_epoch,count=(int64_t)world_identity_count;const void *table=world_identities;
+    if(!epoch) return 0;
+    if(epoch!=gwide_plan_epoch || count!=gwide_plan_count || table!=gwide_plan_table) {
+        gwide_plan_flush();gwide_plan_epoch=epoch;gwide_plan_count=count;gwide_plan_table=table;
+    }
+    gwide_plan_generation=world_key_portable()?world_identity_generation()+1u:0;   /* 0: no created keys at all */
+    return 1;
+#endif
+}
+#ifndef GWIDE_OWN_PLATFORM
+static int gwide_gather_raw(const unsigned char *groups,unsigned n,uint64_t *out) {
+    for(unsigned i=0;i<n;i++) {
+        const unsigned char *zone;memcpy(&zone,groups+(size_t)i*GWIDE_GROUP,8);
+        if(!zone) return 0;
+        memcpy(&out[i],zone+8,8);
+        if(!out[i]) return 0;
+    }
+    return 1;
+}
+/* Through an opaque pointer: clang's __try covers faults only inside calls (as sample_read). */
+static int (*volatile gwide_gather_fn)(const unsigned char *,unsigned,uint64_t *)=gwide_gather_raw;
+static int gwide_gather(const unsigned char *groups,unsigned n,uint64_t *out) {
+    int ok=0;
+    __try {ok=gwide_gather_fn(groups,n,out);}
+    __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION || GetExceptionCode()==EXCEPTION_GUARD_PAGE?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {ok=0;}
+    return ok;
+}
+#else
+/* The other platform's gate: its guarded reads, a zone at a time (not compiled or run with the plans, 4 Dec). */
+static int gwide_gather(const unsigned char *groups,unsigned n,uint64_t *out) {
+    for(unsigned i=0;i<n;i++) {
+        const unsigned char *zone=NULL;
+        if(!read_local(groups+(size_t)i*GWIDE_GROUP,&zone,8) || !zone || !read_local(zone+8,&out[i],8) || !out[i]) return 0;
+    }
+    return 1;
+}
+#endif
+static uint64_t gwide_key_of(uint64_t runtime,unsigned *klass) {
+    uint64_t key=gwide_key_test?gwide_key_test(runtime,klass):world_identity_key(runtime,klass);
+    if(!key) {key=runtime;*klass=WORLD_KEY_NONE;}
+    return key;
+}
+/* One sector entry: plan the order (or take the kept plan), permute in place, keep what the settle needs. 1 done, 0 failure.
+ * index: the entry's place in the worker's vector; plans: gwide_plan_usable's answer for this sort. */
+static int gwide_sort_record(uintptr_t record,unsigned index,int plans) {
     uintptr_t g[2];
     if(!gwide_vector((const void*)(record+8),GWIDE_GROUP,GWIDE_GROUPS_MAX,g)) return 0;
     unsigned n=(unsigned)((g[1]-g[0])/GWIDE_GROUP);unsigned char *groups=(unsigned char*)g[0];
     if(n<2) return 1;
     if(n>GWIDE_SORT_SCRATCH || gwide_sorted_count==GWIDE_SORT_SECTORS || gwide_perm_used+n>GWIDE_SORT_GROUPS) {gwide_stage="sort_capacity";return 0;}
     uint32_t *perm=gwide_perm+gwide_perm_used;
-    for(unsigned i=0;i<n;i++) {
-        const unsigned char *zone=NULL;uint64_t runtime=0;unsigned klass=WORLD_KEY_NONE;
-        if(!read_local(groups+(size_t)i*GWIDE_GROUP,&zone,8) || !zone || !read_local(zone+8,&runtime,8) || !runtime) {gwide_stage="sort_zone";return 0;}
-        uint64_t key=world_identity_key(runtime,&klass);
-        if(!key) {key=runtime;klass=WORLD_KEY_NONE;++gwide_unmapped;++gwide_unnamed_now;}
-        gwide_keys[i]=key;gwide_classes[i]=(uint8_t)klass;perm[i]=i;
+    if(!gwide_gather(groups,n,gwide_now_runtime)) {gwide_stage="sort_zone";return 0;}
+    gwide_plan_t *plan=plans && index<GWIDE_PLANS?&gwide_plans[index]:NULL;
+    unsigned moved=0;int kept=0;
+    if(plan && plan->n==n && !memcmp(gwide_plan_runtime+plan->first,gwide_now_runtime,(size_t)n*8)) {
+        const uint64_t *keys=gwide_plan_key+plan->first;const uint8_t *classes=gwide_plan_class+plan->first;
+        kept=1;
+        if(plan->generation!=gwide_plan_generation) {
+            for(unsigned i=0;i<n && kept;i++) if(classes[i]!=WORLD_KEY_SAVED) {
+                unsigned klass=WORLD_KEY_NONE;const uint64_t key=gwide_key_of(gwide_now_runtime[i],&klass);
+                ++gwide_plan_asks;
+                if(key!=keys[i] || klass!=classes[i]) kept=0;
+            }
+            if(kept) plan->generation=gwide_plan_generation;
+        }
+        if(kept) {
+            memcpy(perm,gwide_plan_perm+plan->first,(size_t)n*4);
+            for(unsigned i=0;i<n;i++)
+                if(classes[perm[i]]!=WORLD_KEY_NONE) gwide_order_hash=(gwide_order_hash^((uint64_t)classes[perm[i]]<<62^keys[perm[i]]))*0x100000001b3ULL;
+            gwide_unmapped+=plan->unnamed;gwide_unnamed_now+=plan->unnamed;moved=plan->moved;++gwide_plan_hits;
+        }
     }
-    for(unsigned i=1;i<n;i++) { /* stable insertion sort: perm[new]=old */
-        uint32_t v=perm[i];unsigned j=i;
-        while(j && gwide_before(v,perm[j-1])) {perm[j]=perm[j-1];--j;}
-        perm[j]=v;
-    }
-    unsigned moved=0;
-    for(unsigned i=0;i<n;i++) {
-        if(i && !gwide_before(perm[i-1],perm[i])) {gwide_stage="sort_collision";return 0;}
-        if(gwide_classes[perm[i]]!=WORLD_KEY_NONE) gwide_order_hash=(gwide_order_hash^((uint64_t)gwide_classes[perm[i]]<<62^gwide_keys[perm[i]]))*0x100000001b3ULL;
-        if(perm[i]!=i) ++moved;
+    if(!kept) {
+        unsigned unnamed=0;
+        if(plan) {plan->n=0;++gwide_plan_misses;}
+        for(unsigned i=0;i<n;i++) {
+            unsigned klass=WORLD_KEY_NONE;
+            gwide_keys[i]=gwide_key_of(gwide_now_runtime[i],&klass);gwide_classes[i]=(uint8_t)klass;perm[i]=i;
+            if(klass==WORLD_KEY_NONE) ++unnamed;
+        }
+        gwide_unmapped+=unnamed;gwide_unnamed_now+=unnamed;
+        for(unsigned i=1;i<n;i++) { /* stable insertion sort: perm[new]=old */
+            uint32_t v=perm[i];unsigned j=i;
+            while(j && gwide_before(v,perm[j-1])) {perm[j]=perm[j-1];--j;}
+            perm[j]=v;
+        }
+        for(unsigned i=0;i<n;i++) {
+            if(i && !gwide_before(perm[i-1],perm[i])) {gwide_stage="sort_collision";return 0;}
+            if(gwide_classes[perm[i]]!=WORLD_KEY_NONE) gwide_order_hash=(gwide_order_hash^((uint64_t)gwide_classes[perm[i]]<<62^gwide_keys[perm[i]]))*0x100000001b3ULL;
+            if(perm[i]!=i) ++moved;
+        }
+        if(plan) {
+            if(plan->cap<n) {
+                if(gwide_plan_used+n>GWIDE_PLAN_POOL) gwide_plan_flush();   /* every plan goes; they come back as their sectors sort */
+                plan->first=gwide_plan_used;plan->cap=n;gwide_plan_used+=n;
+            }
+            memcpy(gwide_plan_runtime+plan->first,gwide_now_runtime,(size_t)n*8);memcpy(gwide_plan_key+plan->first,gwide_keys,(size_t)n*8);
+            memcpy(gwide_plan_class+plan->first,gwide_classes,n);memcpy(gwide_plan_perm+plan->first,perm,(size_t)n*4);
+            plan->moved=moved;plan->unnamed=unnamed;plan->generation=gwide_plan_generation;plan->n=n;
+        }
     }
     if(!moved) return 1;
     for(unsigned i=0;i<n;i++) gwide_rank[perm[i]]=i;
@@ -325,6 +429,9 @@ static int gwide_sort_record(uintptr_t record) {
     gwide_sorted_t *t=&gwide_sorted[gwide_sorted_count++];t->record=record;t->begin=g[0];t->end=g[1];t->zones=zones;t->first=gwide_perm_used;t->count=n;
     gwide_perm_used+=n;gwide_moved+=moved;++gwide_sectors;return 1;
 }
+/* native_gate_gravidar_scanned (lockstep_gravidar_players.h; NULL: not armed): marks, of the worker's count sector entries, at
+ * least those the kicked pass scans. 1: the others keep their address order this step; 0: every entry is sorted. */
+static int (*gwide_scan_marks)(unsigned char *w,unsigned count,unsigned char *marks);
 /* MoveWorker, inside the gated publish with the ready lock held (the kicked pass waits at 0x10ae24c). */
 static int gwide_sort_apply(unsigned char *w) {
     uintptr_t records[2];int ok=0;uint64_t started=gwide_qpc();
@@ -332,7 +439,10 @@ static int gwide_sort_apply(unsigned char *w) {
     gwide_sorted_count=gwide_perm_used=0;gwide_permuted=1; /* partial work is settled too */
     gwide_unnamed_now=0;
     if(gwide_vector(w+GWIDE_SECTORS,GWIDE_RECORD,GWIDE_RECORDS_MAX,records)) {
-        ok=1;for(uintptr_t r=records[0];r<records[1] && ok;r+=GWIDE_RECORD) ok=gwide_sort_record(r);
+        static unsigned char marks[GWIDE_SORT_SECTORS];
+        const int plans=gwide_plan_usable();unsigned index=0;const unsigned count=(unsigned)((records[1]-records[0])/GWIDE_RECORD);
+        const int some=gwide_scan_marks && count<=GWIDE_SORT_SECTORS && gwide_scan_marks(w,count,marks);
+        ok=1;for(uintptr_t r=records[0];r<records[1] && ok;r+=GWIDE_RECORD,index++) if(!some || marks[index]) ok=gwide_sort_record(r,index,plans);
     } else gwide_stage="sort_read";
     if(ok) ++gwide_sorts;
     LeaveCriticalSection((CRITICAL_SECTION*)(w+GWIDE_LIST_LOCK));
@@ -398,6 +508,7 @@ static int gwide_arm(int mode,int gated) {
     gwide_pending=gwide_last=0;gwide_record=NULL;gwide_hint=0;gwide_calls=gwide_kept=gwide_entries=gwide_flushes=gwide_direct=gwide_max=gwide_late=0;gwide_failures=0;
     gwide_sorted_count=gwide_perm_used=0;gwide_permuted=0;gwide_sorts=gwide_settles=gwide_moved=gwide_sectors=gwide_unmapped=0;gwide_order_hash=0;
     gwide_unnamed_now=gwide_sort_qpc=gwide_step_qpc=gwide_step_qpc_max=0;
+    gwide_plan_flush();gwide_plan_hits=gwide_plan_misses=gwide_plan_flushes=gwide_plan_asks=0;
     gwide_mode=mode;InterlockedExchange(&gwide_active,1);
     if(mode==GWIDE_MODE_WIDE && !gwide_swap(gwide_original_rel,gwide_patched_rel)) {InterlockedExchange(&gwide_active,0);gwide_mode=GWIDE_MODE_OFF;gwide_stage="swap";return 0;}
     gwide_installed=mode==GWIDE_MODE_WIDE;gwide_armed=1;gwide_restored=0;gwide_stage="armed";return 1;
@@ -424,13 +535,14 @@ static int gwide_status(char *out,size_t cap) {
     uint64_t longest=gwide_qpc_us(gwide_step_qpc_max);
     int n=snprintf(out,cap,"mode=%s armed=%d installed=%d active=%ld restored=%d calls=%llu kept=%llu entries=%llu direct=%llu flushes=%llu late=%llu "
         "max=%llu pending=%u sorts=%llu settles=%llu sectors=%llu moved=%llu unnamed=%llu order=%016llx permuted=%d stage=%s failures=%lld "
-        "unnamed_now=%u sort_us=%llu/%u",
+        "unnamed_now=%u sort_us=%llu/%u plans=%llu/%llu asks=%llu",
         gwide_mode==GWIDE_MODE_WIDE?"wide":gwide_mode==GWIDE_MODE_SORT?"sort":"off",gwide_armed,gwide_installed,gwide_active,gwide_restored,
         (unsigned long long)gwide_calls,(unsigned long long)gwide_kept,(unsigned long long)gwide_entries,(unsigned long long)gwide_direct,
         (unsigned long long)gwide_flushes,(unsigned long long)gwide_late,(unsigned long long)gwide_max,gwide_pending,(unsigned long long)gwide_sorts,
         (unsigned long long)gwide_settles,(unsigned long long)gwide_sectors,(unsigned long long)gwide_moved,(unsigned long long)gwide_unmapped,
         (unsigned long long)gwide_order_hash,gwide_permuted,gwide_stage,(long long)gwide_failures,
         (unsigned)(gwide_unnamed_now>UINT_MAX?UINT_MAX:gwide_unnamed_now),(unsigned long long)gwide_qpc_us(gwide_sort_qpc),
-        (unsigned)(longest>UINT_MAX?UINT_MAX:longest));
+        (unsigned)(longest>UINT_MAX?UINT_MAX:longest),(unsigned long long)gwide_plan_hits,(unsigned long long)gwide_plan_misses,
+        (unsigned long long)gwide_plan_asks);
     return n>0 && (size_t)n<cap?n:0;
 }

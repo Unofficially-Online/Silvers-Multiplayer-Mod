@@ -26,8 +26,15 @@
  * (slot_ship_unresolved). Status adopted_ships=.
  * Refused (stop 91, join_resume=<why>), not carried yet: a slot dead, stranded, in its suit or respawning at T
  * (death_at_T); missiles shooting at T (missiles_at_T); a gun the simulation holds at T (fire_foreign); slot 1 or a slot k
- * on foot at T (foot_at_T); a module armed on one side only (modules_armed). */
-#define PJOIN_M5_VERSION 1u
+ * on foot at T (foot_at_T); a module armed on one side only (modules_armed).
+ * Secondary control posts (version 2, 5 Dec 2026): slot 1 at a post at T (PFOOT_POST: X4's own player, loaded at its post
+ * from the save) and a slot k at one (seated without a controller, lockstep_pilot_foot_slots.h pfslot_sit_post) are carried,
+ * not refused. m5 holds each slot's post by name: a seated slot's (at_post), an unseated slot's pending first seat at a post
+ * (a continued session's, lockstep_pilot_slots.h pslot_start_post). The joiner takes them all as its pending first seats
+ * before R1 (the session's state at T, not its config's), so R1 seats a slot at its post untaken (only the construct's IDs
+ * replayed: the post's seat takes no controller) and an absent slot keeps its pending post for its handover seat; R3 starts
+ * slot 1 at its post as take+1 does (pfoot_post_start, the native install on the post's ship without a controller). */
+#define PJOIN_M5_VERSION 3u   /* 3 (6 Dec 2026): what a continued session's slots still start at (pstart) */
 typedef struct {uint32_t leased,count,empty;int32_t group;uint64_t runtime[PFIRE_GUNS];unsigned char flag[PFIRE_GUNS],foreign[PFIRE_GUNS];} pjoin_fire_tx;
 typedef struct {
     uint32_t version,armed;   /* armed: 1 death, 2 fire, 4 foot, 8 foot slots, 16 UI replay, 32 hit claims (native) */
@@ -38,10 +45,13 @@ typedef struct {
     pjoin_fire_tx fire[PILOT_SLOTS];
     uint32_t q_count,q_applied[PILOT_SLOTS];
     uirep_q_alias q[UIREP_Q_ALIASES];
+    pstart_slot start[PILOT_SLOTS];   /* [k-1]: slot k's start place still pending (an absent slot's; lockstep_pilot_start.h) */
+    char post[PILOT_SLOTS][PSLOT_POST_NAME_MAX+1];   /* [k-1]: slot k's post by name ('' none; slot 1's: foot_state) */
 } pjoin_m5;
 static pjoin_m5 pjoin_m5_rx;
 static unsigned char pjoin_dh_rx[2][512];
 static int pjoin_m5_seen,pjoin_dh_seen;
+static uint32_t pjoin_m5_foot_state(void) {return pjoin_m5_seen?pjoin_m5_rx.foot_state:PFOOT_SEATED;}
 static uirep_staged pjoin_ui_ring[PILOT_SLOTS][UIREP_RING];
 static uint64_t pjoin_hit_tick[HIT_RING];
 static unsigned pjoin_hit_count[HIT_RING];
@@ -61,6 +71,12 @@ static void pjoin_m5_pack(pjoin_m5 *m) {
     m->death_released=pdeath_released;m->death_retired=pdeath_retired;
     m->foot_state=pfoot_armed?pfoot_state:PFOOT_SEATED;
     for(unsigned k=2;pfslot_armed && k<=PILOT_SLOTS;k++) if(pfslots[k].walking) m->walking|=1u<<(k-1);
+    for(unsigned k=2;k<=PILOT_SLOTS;k++) if(pslots[k].aboard) m->walking|=1u<<(k-1);   /* at a post of another ship: not carried yet (foot_at_T) */
+    for(unsigned k=2;k<=PILOT_SLOTS;k++) {
+        if(pslots[k].seated) {if(pslots[k].at_post && !pslot_post_name(pslots[k].at_post,m->post[k-1],sizeof(m->post[k-1]))) m->post[k-1][0]=0;}
+        else memcpy(m->post[k-1],pslot_start_post[k],sizeof(m->post[k-1]));
+    }
+    for(unsigned k=2;k<=PILOT_SLOTS;k++) {m->start[k-1].kind=pstart[k].kind;m->start[k-1].id=pstart[k].id;memcpy(m->start[k-1].place,pstart[k].place,sizeof(pstart[k].place));memcpy(m->start[k-1].post,pstart[k].post,sizeof(pstart[k].post));}
     for(unsigned i=0;i<PILOT_SLOTS;i++) {
         m->runtime[i]=pilot_slots[i].runtime;memcpy(&m->death[i],&pdeath_slots[i],sizeof(pdeath_slot));
         if(pfire_missiles[i].shooting) m->missiles|=1u<<i;
@@ -163,7 +179,14 @@ static int pjoin_m5_check(void) {
         pjoin_ship_adopt|=1u<<i;
     }
     if(m->missiles) return pjoin_m5_refuse("missiles_at_T");
-    if(m->foot_state!=PFOOT_SEATED || m->walking) return pjoin_m5_refuse("foot_at_T");
+    if((m->foot_state!=PFOOT_SEATED && m->foot_state!=PFOOT_POST) || m->walking) return pjoin_m5_refuse("foot_at_T");
+    for(unsigned k=2;k<=PILOT_SLOTS;k++) {   /* each slot's post by name: a lower-case word that ends inside its field */
+        const char *name=m->post[k-1];size_t n=0;
+        while(n<sizeof(m->post[k-1]) && name[n]) {if(!((name[n]>='a' && name[n]<='z') || (name[n]>='0' && name[n]<='9') || name[n]=='_')) return pjoin_m5_refuse("post_name");n++;}
+        if(n>=sizeof(m->post[k-1]) || (n && !(name[0]>='a' && name[0]<='z'))) return pjoin_m5_refuse("post_name");
+        if(n && !pslot_post_index(name)) return pjoin_m5_refuse("post_unknown");
+    }
+    for(unsigned k=2;k<=PILOT_SLOTS;k++) if(m->start[k-1].kind>PSTART_SUIT || m->start[k-1].post[PSLOT_POST_NAME_MAX]) return pjoin_m5_refuse("start_kind");
     memset(pjoin_fire_rx,0,sizeof(pjoin_fire_rx));
     for(unsigned i=0;pfire_armed && i<PILOT_SLOTS;i++) {
         const pjoin_fire_tx *x=&m->fire[i];pfire_slot *f=&pjoin_fire_rx[i];
@@ -179,6 +202,9 @@ static int pjoin_m5_check(void) {
     }
     for(unsigned i=0;i<HIT_RING;i++)
         if(pjoin_hit_count[i] && hit_stage_tick[i]==pjoin_hit_tick[i] && pjoin_hit_count[i]+hit_stage_count[i]>HIT_STAGED_MAX) return pjoin_m5_refuse("hit_ring");
+    /* every slot's post as the session has it at T: the pending first seats here (R1, the handover seats) */
+    for(unsigned k=2;k<=PILOT_SLOTS;k++) memcpy(pslot_start_post[k],m->post[k-1],sizeof(pslot_start_post[k]));
+    for(unsigned k=2;k<=PILOT_SLOTS;k++) pstart[k]=m->start[k-1];
     return 1;
 }
 /* The joiner, after the checks and before R1: each slot whose ship is not the window's takes the session's (header). */

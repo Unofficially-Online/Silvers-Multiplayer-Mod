@@ -28,13 +28,16 @@
  * GameRender::Move (0x121c225 -> 0x983382 -> 0xe19901 -> 0xdbc8c7 -> 0xdc8d62 / 0xdcaaf7), in render scope on client 1 and
  * in player 2's presentation scope on client 2, 2 or 3 a tick, on other zones on each (client 2's: 0x510be, the Erlking's,
  * at 6,017); the only other client-local call was a kind 7 of a UI-made local component (UI slot 6).
+ * [Corrected 6 Dec, static: the sector's own request is 0xdc8d5d and a highway's 0xdc99da, flags 9; 0xdcaa90's parent of
+ * class 0x28 is a docking bay: its two requests are for a docked ship.]
  * Here: AddCacheSpecification's entry (its first instruction, mov [rsp+0x20],r9d, on a trampoline of a private near
  * page, then 0x3d5185). A kind 8 call on the frame thread in a client-local scope (view_ui_scope: the presentation scope,
  * the client's own view calls, the dispatch of presentation ids, render slot 10, UI slot 6, a camera event) does not add
  * the specification: the component's list and counts stay as the simulation keeps them on every client. Every other
  * call is X4's (a call of another kind passes at once: about 60 a tick are the simulation's).
  * What it costs: the map shows a far object at the pose the simulation last published for it (a sector's own
- * specifications publish it while the sector has attention), not refreshed for the map alone.
+ * specifications publish it while the sector has attention), not refreshed for the map alone. lockstep_map_fresh.h gives
+ * the refresh back, on every client alike: the sectors and highways refused here are noted for it (mspec_note).
  * 'observe' counts the same calls and lets them through.
  * Fail closed: the entry is pinned (its 0x2be bytes) and checked at every arm; the hook is checked every gate tick
  * (lost: stop reason 255) and restored at stop.
@@ -57,6 +60,33 @@ static volatile LONG64 mspec_calls,mspec_views,mspec_local,mspec_refused,mspec_s
 static volatile LONG64 mspec_last;            /* tick << 8 | scope of the last local kind 8 call */
 static mspec_fn mspec_original_test;          /* tests: X4's function */
 static unsigned (*mspec_scope_test)(void);    /* tests: the scope */
+/* What this client's map and radar asked for (frame thread; lockstep_map_fresh.h sends it). */
+#define MSPEC_MAP_FLAGS 9u             /* the cached parent and the pose */
+#define MSPEC_MAP_TRUNCATION 0x49u     /* class 'object': nothing below an object */
+#define MSPEC_CLASS_SECTOR 0x58u
+#define MSPEC_CLASS_HIGHWAY 0x33u
+#define MSPEC_WANTS 64u
+typedef struct {uint64_t runtime,tick;} mspec_want;
+static mspec_want mspec_wants[MSPEC_WANTS];
+static volatile LONG64 mspec_asked_sector,mspec_asked_highway,mspec_asked_other,mspec_wants_full;
+static unsigned (*mspec_class_test)(const void *component);   /* tests */
+static unsigned mspec_class(unsigned char *component) {
+    if(mspec_class_test) return mspec_class_test(component);
+    return tz_is_class(component,MSPEC_CLASS_SECTOR)?MSPEC_CLASS_SECTOR:tz_is_class(component,MSPEC_CLASS_HIGHWAY)?MSPEC_CLASS_HIGHWAY:0u;
+}
+static void mspec_note(unsigned char *component,uint32_t flags,uint32_t truncation) {
+    uint64_t runtime=0;const unsigned klass=component && flags==MSPEC_MAP_FLAGS && truncation==MSPEC_MAP_TRUNCATION?mspec_class(component):0u;
+    InterlockedIncrement64(klass==MSPEC_CLASS_SECTOR?&mspec_asked_sector:klass==MSPEC_CLASS_HIGHWAY?&mspec_asked_highway:&mspec_asked_other);
+    if(!klass || !read_local(component+8,&runtime,8) || !runtime) return;
+    mspec_want *oldest=&mspec_wants[0];
+    for(unsigned i=0;i<MSPEC_WANTS;i++) {
+        mspec_want *w=&mspec_wants[i];
+        if(w->runtime==runtime) {w->tick=stats.issued;return;}
+        if(w->tick<oldest->tick || (!w->runtime && oldest->runtime)) oldest=w;
+    }
+    if(oldest->runtime && oldest->tick+30u>=stats.issued) {InterlockedIncrement64(&mspec_wants_full);return;}   /* every place is recent */
+    oldest->runtime=runtime;oldest->tick=stats.issued;
+}
 /* 1: the call runs X4's function (the simulation's, another kind, or 'observe'). Only a kind 8 call asks for the scope (a
  * stack walk outside the flagged scopes): the simulation's own calls, about 60 a tick, pass at once. */
 static int mspec_decide(uint32_t kind) {
@@ -72,7 +102,7 @@ static int mspec_decide(uint32_t kind) {
     return 0;
 }
 static __attribute__((noinline)) void mspec_add(void *component,uint32_t kind,const uint32_t *flags,uint32_t truncation,double interval) {
-    if(!mspec_decide(kind)) return;
+    if(!mspec_decide(kind)) {mspec_note(component,flags?*flags:0u,truncation);return;}
     mspec_fn original=mspec_original_test?mspec_original_test:(mspec_fn)(void *)(mspec_page+MSPEC_TRAMPOLINE);
     original(component,kind,flags,truncation,interval);
 }

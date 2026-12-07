@@ -51,6 +51,9 @@ static request_owner request_owners[12];
 
 static int request_admit(void) {
     int admitted=0;
+    /* path_lean: a module that is not installed (or is closing) admits nothing, and the locked test below says the same;
+     * every pathing thread took this lock exclusively twice per agent to learn it. Installed: the locked test decides. */
+    if(lean_mode && (!*(volatile int *)&request_installed || *(volatile int *)&request_closing)) return 0;
     AcquireSRWLockExclusive(&request_admission_lock);
     if(request_installed && !request_closing && stats.active && boot_phase==3) {
         ++request_open;if(request_open>request_peak) request_peak=request_open;admitted=1;

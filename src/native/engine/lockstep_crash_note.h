@@ -32,6 +32,31 @@ static PVOID crash_note_vectored;
  * thread, CRASH_FIRST_CHANCE_OUTSIDE at ntdll.dll+20191). Those would use up the outside budget that is kept for a real
  * crash; an exception the thread does not handle still reaches crash_note_filter. 0: none. */
 static volatile LONG crash_note_quiet;
+/* From a world teardown on (crash_note_teardown: kept once the flag of lockstep_mass_traffic.h mt_world_going was seen by
+ * this handler, the step watch or the region camera): the first CRASH_NOTE_AFTER first-chance exceptions of any kind, in
+ * any module, handled or not, as 'CRASH_FIRST_CHANCE_AFTER', a budget of their own (5 Dec: the leaver's X4 ended with 574
+ * 4-15 s after Exit to main menu; the gate's two first-chance lines were read faults its own __try handled, and nothing
+ * named the end). A debugger's notices (thread names, debug strings) and stack growth are none. And 'EXIT_NOTE
+ * what=process_exit' when the process ends by ExitProcess (DllMain's process detach, lockstep_gate.c): the thread that asked
+ * and its chain, the teardown flag, whose last-chance filter is set; none at an end means TerminateProcess or a fail-fast.
+ * Each arm (the start menu's UI loads the probe again) puts the gate's last-chance filter back if another took its place
+ * (CRASH_FILTER line), X4's kept as the previous one. */
+static int mt_world_going(void);
+#define CRASH_NOTE_AFTER 12u
+static volatile LONG crash_note_teardown,crash_note_after_count;
+static volatile LONG crash_note_left;   /* the gate stopped because X4 ends the game (lockstep_leave.h): the teardown that follows is the session's */
+static char crash_note_after_line[2048];
+static int crash_note_after_kind(DWORD code) {
+    return code!=0x406D1388u && code!=0x40010006u && code!=0x4001000Au && code!=EXCEPTION_GUARD_PAGE;
+}
+/* Only a teardown of a session's world counts (the gate active and past its first tick: Exit to main menu), not the start
+ * menu's at the session's own load (5 Dec, leavefix2: active at tick 0, the samples and lines all went there). */
+static int crash_note_teardown_seen(void) {
+    if(InterlockedCompareExchange(&crash_note_teardown,0,0)) return 1;
+    if((!InterlockedCompareExchange((volatile LONG *)&stats.active,0,0) && !InterlockedCompareExchange(&crash_note_left,0,0)) ||
+       !stats.issued || !mt_world_going()) return 0;
+    InterlockedExchange(&crash_note_teardown,1);return 1;
+}
 static void crash_note_where(uintptr_t at,char *out,size_t capacity) {
     uintptr_t base=(uintptr_t)image;HMODULE module=NULL;WCHAR name[MAX_PATH];
     if(base && at>=base && X4RB(base,at)<VPL_IMAGE_SPAN) {snprintf(out,capacity,"%llx",(unsigned long long)(X4RB(base,at)));return;}
@@ -87,6 +112,14 @@ static LONG WINAPI crash_note_filter(EXCEPTION_POINTERS *info) {
  * it; nothing handled. */
 static LONG WINAPI crash_note_first_chance(EXCEPTION_POINTERS *info) {
     const EXCEPTION_RECORD *e=info?info->ExceptionRecord:NULL;uintptr_t base=(uintptr_t)image,at=e?(uintptr_t)e->ExceptionAddress:0;
+    if(e && crash_note_after_kind(e->ExceptionCode) && base && InterlockedCompareExchange(&crash_note_armed,0,0) && crash_note_teardown_seen()) {
+        const LONG quiet=InterlockedCompareExchange(&crash_note_quiet,0,0);
+        if((!quiet || (DWORD)quiet!=GetCurrentThreadId()) && (unsigned)InterlockedIncrement(&crash_note_after_count)<=CRASH_NOTE_AFTER) {
+            const int n=crash_note_text_as("CRASH_FIRST_CHANCE_AFTER",info,crash_note_after_line,sizeof(crash_note_after_line));
+            if(n) crash_note_write(crash_note_after_line,n);
+        }
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
     if(!e || e->ExceptionCode!=EXCEPTION_ACCESS_VIOLATION || !InterlockedCompareExchange(&crash_note_armed,0,0) || !base) return EXCEPTION_CONTINUE_SEARCH;
     const LONG quiet=InterlockedCompareExchange(&crash_note_quiet,0,0);
     if(quiet && (DWORD)quiet==GetCurrentThreadId()) return EXCEPTION_CONTINUE_SEARCH;
@@ -102,6 +135,23 @@ static LONG WINAPI crash_note_first_chance(EXCEPTION_POINTERS *info) {
     if(n) crash_note_write(crash_note_first_line,n);
     return EXCEPTION_CONTINUE_SEARCH;
 }
+/* The process ending by ExitProcess (DllMain, lockstep_gate.c): one EXIT_NOTE line with this thread's chain. */
+static int crash_note_exit_text(char *out,size_t capacity) {
+    CONTEXT c;RtlCaptureContext(&c);
+    EXCEPTION_RECORD r;memset(&r,0,sizeof(r));r.ExceptionAddress=(PVOID)(uintptr_t)c.Rip;
+    EXCEPTION_POINTERS info={&r,&c};
+    LPTOP_LEVEL_EXCEPTION_FILTER now=SetUnhandledExceptionFilter(crash_note_filter);SetUnhandledExceptionFilter(now);
+    DWORD code=0;GetExitCodeProcess(GetCurrentProcess(),&code);
+    char label[128];
+    snprintf(label,sizeof(label),"EXIT_NOTE what=process_exit exit_code=%lu teardown=%d filter=%s",(unsigned long)code,crash_note_teardown_seen(),
+             now==crash_note_filter?"gate":now && now==crash_note_previous?"x4":now?"other":"none");
+    return crash_note_text_as(label,&info,out,capacity);
+}
+static void crash_note_process_exit(void) {
+    if(!InterlockedCompareExchange(&crash_note_armed,0,0)) return;
+    const int n=crash_note_exit_text(crash_note_line,sizeof(crash_note_line));
+    if(n) crash_note_write(crash_note_line,n);
+}
 /* gate.crash_note(note, log): the note file and (optional) the debug log, as UTF-8 paths. */
 static int crash_note_arm(const char *note,const char *log) {
     if(!note || !*note || !MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,note,-1,crash_note_path[0],MAX_PATH)) return 0;
@@ -111,6 +161,15 @@ static int crash_note_arm(const char *note,const char *log) {
         LPTOP_LEVEL_EXCEPTION_FILTER previous=SetUnhandledExceptionFilter(crash_note_filter);
         if(previous!=crash_note_filter) crash_note_previous=previous;   /* a UI reload arms again: keep X4's */
         if(!crash_note_vectored) crash_note_vectored=AddVectoredExceptionHandler(1,crash_note_first_chance);
+    } else {   /* a UI reload: the gate's filter back if another took its place, that one kept as the previous */
+        LPTOP_LEVEL_EXCEPTION_FILTER previous=SetUnhandledExceptionFilter(crash_note_filter);
+        if(previous!=crash_note_filter) {
+            char line[200];
+            const int n=snprintf(line,sizeof(line),"[X4LAN] NATIVE_GATE CRASH_FILTER tick=%llu replaced_by=%s teardown=%d\r\n",
+                                 (unsigned long long)stats.issued,previous==crash_note_previous?"x4":previous?"other":"none",crash_note_teardown_seen());
+            if(n>0 && (size_t)n<sizeof(line)) crash_note_write(line,n);
+            if(previous) crash_note_previous=previous;
+        }
     }
     return 1;
 }

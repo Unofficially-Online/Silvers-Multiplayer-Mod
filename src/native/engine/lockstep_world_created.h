@@ -398,10 +398,21 @@ static void created_row(unsigned kind,uint32_t tick,uint64_t id,uint64_t parent,
     if(object && created_macro(object,r->macro,&ignored)<0) strcpy(r->macro,"?");
     InterlockedExchange64(&created_row_cursor,index+1);
 }
-/* Destroyed identities leave the table; capture rows keep them as absent. */
+/* Destroyed identities leave the table; capture rows keep them as absent. The sweep reads every live object's ID, a cache miss
+ * each (0.55 ms of a busy step's 0.65, 6 Dec), so it asks for a batch of them at a time: the misses overlap, the entries are
+ * judged one by one in the table's order as ever. */
+#define CREATED_SWEEP_BATCH 16u
 static void created_sweep(uint64_t tick,world_hash_find_fn find,void *map) {
     for(unsigned i=0;i<created_live_count;) {
-        if(created_present(find,map,created_live[i].runtime,NULL)) {++i;continue;}
+        unsigned char *object[CREATED_SWEEP_BATCH];unsigned n=created_live_count-i,k=0;
+        if(n>CREATED_SWEEP_BATCH) n=CREATED_SWEEP_BATCH;
+        for(unsigned j=0;j<n;j++) {object[j]=find(map,created_live[i+j].runtime,4);if(object[j]) __builtin_prefetch(object[j]+8);}
+        for(;k<n;k++) {   /* created_present's answer */
+            uint64_t id=0;
+            if(!object[k] || !created_read(object[k]+8,&id,8) || id!=created_live[i+k].runtime) break;
+        }
+        i+=k;
+        if(k==n) continue;
         created_fold(tick,created_live[i].created,2);created_row(CREATED_ROW_RETIRE,(uint32_t)tick,created_live[i].created,0,0,0,0,NULL);
         ++created_retired;created_live_remove(i);
     }

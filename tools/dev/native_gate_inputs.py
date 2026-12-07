@@ -4,7 +4,9 @@ Independent implementation of input_mux_decode/encode and hit_payload_decode/enc
 src/native/engine/lockstep_hit_claims.h; tests cross-check it against the Lua mirror
 (tools/dev/native_gate_inputs_core.lua) and, opt-in, against the C functions themselves.
 Report: reports/LOCKSTEP-INPUT-MUX-20261029.txt. The chat section (kind 0x43, native_gate_chat_core.lua) is presentation
-only (PRESENTATION): never in the multiplexer's receipt.
+only (PRESENTATION): never in the multiplexer's receipt. The save section (kind 0x56 'V', 9 bytes: version 1, the periodic
+save's tick u32 LE, this client's X4 save call in ms u32 LE; tools/dev/native_gate_probe.lua) feeds the periodic saves'
+interval (native_gate_save_adapt).
 
     python tools/dev/native_gate_inputs.py decode 4d0101...
     python tools/dev/native_gate_inputs.py encode --pilot 01... --orders 50...
@@ -20,21 +22,23 @@ PILOT_BYTES, PILOT_VERSION = 28, 1
 HIT_BYTES, HIT_VERSION, HITS_MAX, HIT_WINDOW = 26, 1, 8, 8
 INCOMING, OUTGOING = 1, 2
 KIND = {'pilot': 0x01, 'chat': 0x43, 'hits': 0x48, 'join': 0x4a, 'navmesh': 0x4e, 'octree': 0x4f, 'orders': 0x50, 'stock': 0x53,
-        'ui': 0x55, 'ffi': 0x58, 'hybrid': 0x59}
-SECTIONS = ('pilot', 'chat', 'hits', 'join', 'navmesh', 'octree', 'orders', 'stock', 'ui', 'ffi', 'hybrid')     # wire order
+        'ui': 0x55, 'save': 0x56, 'ffi': 0x58, 'hybrid': 0x59, 'mapview': 0x5a}
+SECTIONS = ('pilot', 'chat', 'hits', 'join', 'navmesh', 'octree', 'orders', 'stock', 'ui', 'save', 'ffi', 'hybrid', 'mapview')     # wire order
 # Default local packing order: hot join records first (rare, small, and a join waits for them), then stock, the UI events
 # and the relayed UI calls; a chat part after every input of the simulation; navmesh, octree and hybrid wait.
-PRIORITY = ('join', 'stock', 'ui', 'ffi', 'pilot', 'orders', 'hits', 'chat', 'navmesh', 'octree', 'hybrid')
+PRIORITY = ('join', 'save', 'stock', 'ui', 'ffi', 'pilot', 'orders', 'hits', 'chat', 'navmesh', 'octree', 'mapview', 'hybrid')
 # Presentation-only sections: never in the multiplexer's receipt (the digest data); skipped by a client that has not
 # registered them (every other unregistered section refuses the slot's blob).
 PRESENTATION = frozenset(('chat',))
-NO_LEGACY = frozenset(('hits', 'navmesh', 'octree', 'stock', 'ui', 'ffi', 'hybrid', 'join', 'chat'))   # sections without a legacy form
+NO_LEGACY = frozenset(('hits', 'navmesh', 'octree', 'stock', 'ui', 'ffi', 'hybrid', 'join', 'chat', 'save', 'mapview'))   # sections without a legacy form
 FFI_VERSION = 1                                               # lockstep_ui_exports.h relayed FFI calls
-STOCK_VERSION = 4                                             # lockstep_pilot_stock.h record version byte
+STOCK_VERSION = 5                                             # lockstep_pilot_stock.h record version byte
 UI_VERSION = 1                                                # lockstep_ui_replay.h section version byte
 HYBRID_VERSION = 1                                            # lockstep_hybrid.h record version byte
 JOIN_VERSION = 1                                              # hot join record version byte (native_gate_join.py)
 CHAT_VERSION = 1                                              # chat part version byte (native_gate_chat_core.lua)
+SAVE_VERSION, SAVE_BYTES = 1, 9                               # periodic save report (native_gate_probe.lua, native_gate_save_adapt)
+MAPVIEW_VERSION, MAPVIEW_OP, MAPVIEW_MAX = 1, 6, 25            # the map's changes (native_gate_map_fresh_core.lua)
 OCTREE_BYTES = 20                                     # lockstep_nav_octree.h 'agreed' report
 NAVMESH_BYTES = 4                                     # lockstep_nav_mesh.h 'agreed' release report (u32 LE take tick)
 HEX = re.compile(r'(?:[0-9a-f]{2})*')
@@ -49,6 +53,10 @@ def _bytes(text):
     if not isinstance(text, str) or not HEX.fullmatch(text):
         raise Refused('encoding')
     return bytes.fromhex(text)
+
+
+def _mapview_ok(b):
+    return MAPVIEW_OP < len(b) <= MAPVIEW_MAX and (len(b) - 1) % MAPVIEW_OP == 0 and b[0] == MAPVIEW_VERSION
 
 
 def decode(text):
@@ -122,6 +130,14 @@ def decode(text):
             if payload[0] != CHAT_VERSION:
                 raise Refused('chat_version')
             out['chat'] = payload.hex()
+        elif kind == KIND['save']:
+            if length != SAVE_BYTES or payload[0] != SAVE_VERSION:
+                raise Refused('save_length')
+            out['save'] = payload.hex()
+        elif kind == KIND['mapview']:
+            if not _mapview_ok(payload):
+                raise Refused('mapview_length')
+            out['mapview'] = payload.hex()
         else:
             raise Refused('kind')
         last = kind
@@ -157,6 +173,10 @@ def check_section(name, text):
         raise Refused('join_version')
     if name == 'chat' and b[0] != CHAT_VERSION:
         raise Refused('chat_version')
+    if name == 'save' and (len(b) != SAVE_BYTES or b[0] != SAVE_VERSION):
+        raise Refused('save_length')
+    if name == 'mapview' and not _mapview_ok(b):
+        raise Refused('mapview_length')
     if name not in KIND:
         raise Refused('kind')
 

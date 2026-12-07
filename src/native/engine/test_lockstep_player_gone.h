@@ -75,6 +75,7 @@ static void test_player_gone_image(const char *path) {
     /* Tampering before a call or in it refuses. */
     X4P(pgone_sites[0]-0x10u)[0]^=1;assert(pgone_site_state(0)==-1);X4P(pgone_sites[0]-0x10u)[0]^=1;
     X4P(pgone_sites[3]+2)[0]^=1;assert(pgone_site_state(3)==-1);X4P(pgone_sites[3]+2)[0]^=1;assert(pgone_site_state(3)==0);
+    leave_pin=0;assert(leave_pinned());leave_pin=0;   /* lockstep_leave.h: the game client, its module and the module's state in X4's code */
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;pgone_stubs=prior_stubs;
     puts("player gone: the four flush calls, the teardown's singleton clear and updates, 0x719e90's unchecked read verified");
 }

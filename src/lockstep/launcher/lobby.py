@@ -35,7 +35,7 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import extension, game, instance, profile, session, steam
+from . import extension, game, instance, profile, session, steam, timelines
 
 LOBBY_LUA = session.ROOT / 'tools/dev/native_gate_lobby.lua'
 LOBBY_UI = 'ui/native_gate_lobby.lua'
@@ -142,18 +142,21 @@ def lobby_config(files, show=False, server=False, netplay=False, single=False, p
 
 
 def session_config(overlay, files, slot, port, token, clients, profile_id, arm_at, relay_host, adaptive=None, window=None,
-                   chat_name=None):
+                   chat_name=None, timelines='', hosted_rows=False):
     """config.lua of the session: what x4ls play/join install for this client, and the lobby's mark that it is on.
     adaptive: the relay's window is planned from measured round trips (None: session.adaptive_window of the overlay, as
     a relay on a player's PC decides it; the master's relay says so in its start).
-    chat_name: this player's name in the chat (x4ls lobby --chat-name; without it the name the profile kept)."""
+    chat_name: this player's name in the chat (x4ls lobby --chat-name; without it the name the profile kept).
+    timelines: this player's own Timelines progress (timelines.own_line: a player path reads its own profile).
+    hosted_rows: a release's hosted game, with the thinner log (session.log_rows_line)."""
     if adaptive is None:
         adaptive = session.adaptive_window(overlay)
     name = f'X4LAN_CONFIG.native_gate_chat_name = {lua_string(chat_name)}\n' if chat_name else ''
     return (extension.config_text(overlay, slot, port, token, clients, profile_id=profile_id,
                                   config_tail=session.client_tail(arm_at, relay_host=relay_host, adaptive=adaptive,
                                                                   window=window))
-            + f'X4LAN_CONFIG.lobby = {{files = {lua_list(files)}, session = true}}\n' + name)
+            + f'X4LAN_CONFIG.lobby = {{files = {lua_list(files)}, session = true}}\n' + name + (timelines or '')
+            + (session.log_rows_line(overlay) if hosted_rows else ''))
 
 
 def lua_string(text):
@@ -442,7 +445,7 @@ def start_label(start, sector, near=True):
 def picker_view(recipe, status, restart):
     """What the page shows while nothing is asked, from the session and the server's status: (lines, state fields).
     `restart`: the line that says what X4 does after a choice (it differs between a Steam-started X4 and the lobby's)."""
-    players = f'{recipe["players"]} players, {recipe.get("mode", "coop")}, {recipe.get("minutes", "?"):g} minutes'
+    players = f'{recipe["players"]} players, {recipe.get("mode", "coop")}{session.length_text(recipe)}'
     s = status
     if not s or not s.get('drop_in'):   # every player is there at the start (or the server does not answer)
         return None, {}
@@ -783,7 +786,7 @@ def lane_in_use(state, lane, log=print):
         return True
     for view in record.get('views', []):
         if Path(view).exists():
-            game.remove_view(view)
+            game.remove_view_unless_held(view, log)
     profile.unstage(profile.PROFILES[lane - 1])
     state_file.unlink(missing_ok=True)
     log(f'lobby: cleared what an earlier start left on lane {lane}')
@@ -792,8 +795,10 @@ def lane_in_use(state, lane, log=print):
 
 def free_lane(state, lanes, log=print):
     """The first lane with no running lobby and no game view of another tool or folder."""
+    held = profile.running_profiles()   # a hot join of this PC plays slot k on profile k: that lane's profile is taken
     for lane in range(1, len(profile.PROFILES) + 1):
-        if not lane_in_use(state, lane, log) and not (Path(lanes) / f'c{lane}').exists():
+        if (not lane_in_use(state, lane, log) and not (Path(lanes) / f'c{lane}').exists()
+                and profile.PROFILES[lane - 1] not in held):
             return lane
     raise SystemExit('every lane is in use: close an X4 window that was started for multiplayer')
 
@@ -905,7 +910,7 @@ def lobby_run(o: LobbyOptions, log=print):
         log(f'lobby: X4 pid {proc.pid}, profile {profile_id}, view {view}; choose Multiplayer in its main menu')
         session.wait_for_log(profile.profile_dir(profile_id) / f'x4ls-c{o.lane}.log', 'Entering startmenu', proc, 240)
         log(f'lobby: released {instance.release_instance_mutex(proc.pid)} instance mutex handle(s)')
-        idle = (f'{clients} players, {recipe.get("mode", "coop")}, {recipe.get("minutes", "?"):g} minutes',
+        idle = (f'{clients} players, {recipe.get("mode", "coop")}{session.length_text(recipe)}',
                 # no address on the page (a video or stream shows it): the kit's server.json has it
                 f'The kit\'s server. Choose Join: the game loads when {clients} players are here.' if server
                 else 'Host a game, or copy the host\'s invite code and join.')
@@ -1052,7 +1057,8 @@ def lobby_run(o: LobbyOptions, log=print):
                              args=(peer[0], server, kit, profile.profile_dir(profile_id) / 'save', game_id, slot, log)).start()
         elif peer:
             peer[0].sock.close()
-        text = session_config(o.overlay, files, slot, port, token, clients, profile_id, arm_at, relay_host)
+        text = session_config(o.overlay, files, slot, port, token, clients, profile_id, arm_at, relay_host,
+                              timelines=timelines.own_line(log))
         write_atomic(target / 'ui/config.lua', text)
         installed = run_dir / f'client{o.lane}' / 'installed'
         installed.mkdir(parents=True, exist_ok=True)

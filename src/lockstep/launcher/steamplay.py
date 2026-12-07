@@ -40,7 +40,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import game, lobby, netjoin, netkit, netplay, netprep, steamlib
+from . import game, lobby, netjoin, netkit, netplay, netprep, session, steamlib
 
 PREFIX = '\\\\.\\pipe\\'
 HIDDEN = 0x08000000   # CREATE_NO_WINDOW
@@ -284,7 +284,7 @@ class Helper:
 
     def idle_view(self):
         """What the page shows while nothing is asked: (lines, fields) from the session and the server's last status."""
-        players = f'{self.recipe["players"]} players, {self.recipe.get("mode", "coop")}, {self.recipe.get("minutes", "?"):g} minutes'
+        players = f'{self.recipe["players"]} players, {self.recipe.get("mode", "coop")}{session.length_text(self.recipe)}'
         lines, fields = lobby.picker_view(self.recipe, self.server, 'X4 closes and starts again in its multiplayer profile.')
         if not lines:   # every player is there at the start (or the server does not answer)
             return (players, 'Join closes X4 and starts it again in its multiplayer profile, already joined.'), {}

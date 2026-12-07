@@ -43,6 +43,7 @@ assert(hulls==nil or (type(hulls)=='number' and hulls%1==0 and hulls>=1 and hull
 local fixed=cfg.native_gate_snapshot_fixed~=false and assert(package.loadlib('./extensions/x4_lan_lab/native/x4lan_fixedtick_64.dll','luaopen_x4lan_fixedtick'))() or nil
 local owner,spawned,ready,refreshed,saving,done,inspecting,nearby
 local hulls_raised,hulls_count,save_wait,save_why
+local own_seat_asked   -- game time of the last seat click of player 1's own hull (below)
 -- Optional: a start whose player stands on a station beside a ship its start docks there (native_gate_session_start.py
 -- base form 'seat'): the overlay's generated MD X4LAN_SessionSeat seats the player in that ship (X4's teleport_player)
 -- before the fixture is spawned beside the station. The value is that ship's macro.
@@ -271,6 +272,29 @@ local function frame()
    AddUITriggeredEvent('X4LAN_SessionHulls','Create',{count=hulls});return
   end
   if hulls_count==nil then
+   -- player 1's own hull (native_gate_snapshot_player_hull, new-session --hull 1): teleport_player puts the player aboard
+   -- a capital ship's bridge but not at its helm (live 5 Dec, a carrier); the seat's own action then, as a person's click
+   -- on the pilot's seat (the mission bot's seat finder, native_gate_bot_ship_find.lua), every 2 game seconds
+   local time=C.GetCurrentGameTime()
+   if cfg.native_gate_snapshot_player_hull==true and X4LAN_MISSION_BOT and X4LAN_MISSION_BOT.ship_seat and
+      (not own_seat_asked or time>=own_seat_asked+2) then
+    own_seat_asked=time
+    local M=X4LAN_MISSION_BOT
+    for _,line in ipairs({'UniverseID GetPlayerOccupiedShipID(void);','UniverseID GetPlayerID(void);',
+      'UniverseID GetContextByClass(UniverseID componentid, const char* classname, bool includeself);'}) do pcall(ffi.cdef,line) end
+    local function plain(v) return tostring(v):match('(%d+)') or '0' end
+    if tonumber(C.GetPlayerOccupiedShipID())==0 then
+     local ship=C.GetContextByClass(C.GetPlayerID(),'ship',false)
+     if tonumber(ship)~=0 then
+      local ctx={C=C,tools={},plain=plain,u64=function(id) return ffi.new('UniverseID',ConvertStringTo64Bit(plain(id))) end,
+       word=function(v) return (tostring(v):gsub('%s+','_')) end}
+      local ok,seat=pcall(M.ship_seat,ctx,plain(ship))
+      local done=ok and seat and C.PerformCompSlotPlayerAction(seat.slot,seat.id)
+      log('OWN_SEAT_TRY ship='..plain(ship)..' seat='..tostring(ok and seat and seat.position)..' done='..tostring(done)..
+       (ok and '' or ' error='..tostring(seat)))
+     end
+    end
+   end
    waiting('hulls','Create asked for '..hulls..'; no Ready yet')
    return
   end

@@ -10,6 +10,7 @@ the installation are not linked. Removal unlinks; it never follows a junction.
 import gzip
 import hashlib
 import os
+import subprocess
 from pathlib import Path
 import re
 import stat
@@ -291,14 +292,23 @@ def leave_out_for(save, game, log=print):
     save uses an official DLC this PC does not run (X4 would drop what that DLC brought: another world too). () when
     the file is no X4 save or names no DLCs."""
     used = save_dlcs(save) if save else None
+    return leave_out_used(used, game, Path(save).name if save else '', log)
+
+
+def leave_out_used(used, game, name, log=print):
+    """leave_out_for with the session's DLCs given ({DLC id: version}, a play recipe's 'dlcs'; None: unknown, nothing left
+    out). An early hot joiner starts X4 before the join save exists (a stand-in file, hotjoin.EarlyJoin): it takes the
+    session's set from the host overlay's recipe. Run d7, 5 Dec 2026: without it the joiner ran ego_dlc_mini_01 and
+    _mini_02, which the session's save was made without, and its load made their two clusters and ten story NPCs (358
+    objects the session did not have, the digest apart from the first tick)."""
     if used is None:
         return ()
     missing, extra, _ = dlc_mismatch(used, installed_dlcs(game))
     if missing:
-        raise SystemExit(f'{Path(save).name} was made with DLC this PC does not run: {dlc_names(missing)} (installed? '
+        raise SystemExit(f'{name} was made with DLC this PC does not run: {dlc_names(missing)} (installed? '
                          f'left out by {DLC_OFF_ENV}?); X4 would load it without them, another world')
     if extra:
-        log(f'{Path(save).name} was made without {dlc_names(extra)}: this session\'s X4 leave them out')
+        log(f'{name} was made without {dlc_names(extra)}: this session\'s X4 leave them out')
     return tuple(extra)
 
 
@@ -338,6 +348,52 @@ def _remove_owned(path):
         else:
             os.unlink(entry)
     os.rmdir(path)
+
+
+def x4_executables():
+    """[(pid, executable path)] of every running X4.exe on this PC (Windows: Win32_Process; elsewhere /proc's exe link)."""
+    found = []
+    try:
+        if os.name == 'nt':
+            out = subprocess.run(['powershell', '-NoProfile', '-Command',
+                                  "Get-CimInstance Win32_Process -Filter \"Name='X4.exe'\" | ForEach-Object { '{0}|{1}' -f $_.ProcessId, $_.ExecutablePath }"],
+                                 capture_output=True, text=True, timeout=60,
+                                 creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).stdout
+            for line in out.splitlines():
+                pid, _, path = line.partition('|')
+                if pid.strip().isdigit() and path.strip():
+                    found.append((int(pid), path.strip()))
+        else:
+            for entry in Path('/proc').iterdir():
+                if entry.name.isdigit():
+                    try:
+                        exe = os.readlink(entry / 'exe')
+                    except OSError:
+                        continue
+                    if os.path.basename(exe) in ('X4.exe', 'X4'):
+                        found.append((int(entry.name), exe))
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return found
+
+
+def view_holders(view, running=None):
+    """pids of running X4 processes started from inside this view (another session's game: a lobby must not remove its
+    view, 5 Dec: a second joiner's lobby on lane 2 removed the view of the first joiner's live game). running: the
+    [(pid, path)] list to look in (default x4_executables())."""
+    base = os.path.normcase(os.path.abspath(str(view))).rstrip('\\/') + os.sep
+    return [pid for pid, path in (x4_executables() if running is None else running)
+            if os.path.normcase(os.path.abspath(path)).startswith(base)]
+
+
+def remove_view_unless_held(view, log=print, running=None):
+    """remove_view, unless a running X4 holds the view (view_holders): then it stays and the log says so. True: removed."""
+    holders = view_holders(view, running)
+    if holders:
+        log(f'{view} is in use by a running X4 (pid {", ".join(map(str, holders))}) of another session: left as it is')
+        return False
+    remove_view(view)
+    return True
 
 
 def remove_view(view):

@@ -16,7 +16,12 @@ Compressed package (optional, same protocol): j<T>.x4join.gz is the gzip of j<T>
 package of a late join: two thirds of it are zero bytes). A host that has it offers it before the raw package; the
 identity stays the raw name and the raw SHA-256 the relay announced: the joiner checks the unpacked bytes against it
 (fetch_package). offered() asks for a name at an offset past any file: NO|offset means offered, NO|name not (yet); no
-bytes cross. A host without the .gz (an older launcher, a server that only stores the raw files) is served raw."""
+bytes cross. A host without the .gz (an older launcher, a server that only stores the raw files) is served raw.
+
+Session record (optional, same protocol): session.json, the session's shape as the host runs it ({"window": k or null,
+"clients": n, "tick_hz": hz}): a hot joiner reads it before it asks for the join and takes the host's measured window
+(x4ls join without --window), which its config must match or the admission refuses it (session_shape). A host without it
+(an older launcher) is NO|name: the joiner keeps its own."""
 import hashlib
 import hmac
 from pathlib import Path
@@ -28,7 +33,8 @@ import threading
 import time
 
 PROTOCOL = 1
-NAME = re.compile(r'j\d{1,7}\.(?:xml\.gz|x4join(?:\.gz)?)')
+NAME = re.compile(r'j\d{1,7}\.(?:xml\.gz|x4join(?:\.gz)?)|session\.json')
+SESSION_NAME = 'session.json'   # the session record (the module text)
 PROBE_OFFSET = 1 << 62   # offered(): past the end of any file
 GZ_LEVEL = 1             # fast: 192 MB in about a second, 30 MB out (level 6: 27 MB in 2.7 s)
 HEX64 = re.compile(r'[0-9a-f]{64}')
@@ -327,3 +333,25 @@ def fetch(host, port, token, slot, name, dest, expect_sha=None, retries=5, progr
         except (OSError, ValueError) as error:
             last = FetchError(f'{name}: {error}')
     raise last or FetchError(f'{name}: no attempt left')
+
+
+def write_session(path, window, clients, tick_hz):
+    """The host's session record (the module text) at path, for FileService.offer(SESSION_NAME, path)."""
+    import json
+    Path(path).write_text(json.dumps({'window': window, 'clients': clients, 'tick_hz': tick_hz}, sort_keys=True) + '\n',
+                          encoding='utf-8')
+    return Path(path)
+
+
+def fetch_session(host, port, token, slot, folder, timeout=TIMEOUT_S):
+    """The host's session record as a dict, None when the host offers none (an older launcher) or it cannot be read."""
+    import json
+    try:
+        if not offered(host, port, token, slot, SESSION_NAME, timeout=timeout):
+            return None
+        dest = Path(folder) / SESSION_NAME
+        fetch(host, port, token, slot, SESSION_NAME, dest, retries=2, timeout=timeout, offer_wait_s=0)
+        data = json.loads(dest.read_text(encoding='utf-8'))
+    except (FetchError, OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None

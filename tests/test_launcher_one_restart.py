@@ -20,6 +20,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lockstep.launcher import lobby, netkit, netlobby, netplay, steamplay  # noqa: E402
 import netplay_fakes as fakes  # noqa: E402
 
+# A player path reads the player's own Timelines progress (timelines.own_line); these tests read no real profile.
+_NO_OWN_PROGRESS = mock.patch.object(netlobby.timelines, 'own_line', return_value='')
+
+
+def setUpModule():
+    _NO_OWN_PROGRESS.start()
+
+
+def tearDownModule():
+    _NO_OWN_PROGRESS.stop()
+
 MASTER_URL = 'http://master.example.org:47100'
 
 

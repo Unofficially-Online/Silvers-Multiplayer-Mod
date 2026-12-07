@@ -64,6 +64,7 @@ static int gate_wire_send(const char *data,size_t n) {
     if(!size) {if(!wcg.stop) wcg.stop=WCG_STOP_INVALID;return -1;}
     return (int)send(connection,(const char*)wcg_out,(int)size,0);
 }
+static __attribute__((unused)) int gate_wire_sealed(void) {return wcg.armed;}
 static size_t wcg_decimal(const char *s,size_t n,uint64_t *out) {
     size_t i=0;uint64_t v=0;
     for(;i<n && s[i]>='0' && s[i]<='9';i++) {

@@ -17,7 +17,16 @@ static unsigned dynamic_ship_count;
 static volatile LONG64 registry_failures;
 static SRWLOCK registry_lock=SRWLOCK_INIT;
 static volatile LONG registry_observing;
-static int registry_is_observing(void) {return InterlockedCompareExchange(&registry_observing,0,0)!=0;}
+/* path_lean (native_gate_path_lean, 5 Dec): the gate's own cost per agent inside the parallel pathing pass, taken out
+ * where it buys nothing (profile of 5 Dec: a quarter of each pathing thread's agent updates). Nothing of the
+ * simulation is involved, so it is a client's own choice. 0 off, 1 on, 2 check (the old values computed beside the new
+ * ones and compared: lean_hint_bad). With it:
+ *   - this flag is read plainly (it was a locked compare-exchange on a shared word, by eight threads for every agent);
+ *   - request_admit looks before it locks (lockstep_request.h);
+ *   - an agent's identity comes from the pass's key stage instead of a second guarded read and lookup
+ *     (lockstep_actor_all.h, lockstep_path_parallel.h). */
+static int lean_mode;static volatile LONG64 lean_hint_bad;
+static int registry_is_observing(void) {return lean_mode?*(volatile LONG *)&registry_observing!=0:InterlockedCompareExchange(&registry_observing,0,0)!=0;}
 enum registry_update_kind {REGISTRY_SHIP=1,REGISTRY_NAV,REGISTRY_AGENT,REGISTRY_FLIGHT,REGISTRY_SPLINE,
     REGISTRY_AI,REGISTRY_ATTENTION,REGISTRY_SHAPE,REGISTRY_RADAR,REGISTRY_GRAVIDAR,
     REGISTRY_WEAPON,REGISTRY_DAMAGE,REGISTRY_DEATH,REGISTRY_MASS,REGISTRY_VELOCITY,REGISTRY_CONTACT,REGISTRY_PARAMS};

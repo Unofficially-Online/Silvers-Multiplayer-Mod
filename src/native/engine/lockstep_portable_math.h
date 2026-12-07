@@ -112,20 +112,25 @@ typedef LONG (NTAPI *pmath_next_thread_fn)(HANDLE,HANDLE,ACCESS_MASK,ULONG,ULONG
 static HANDLE pmath_frozen[PMATH_MAX_THREADS];
 static DWORD pmath_frozen_ids[PMATH_MAX_THREADS];
 static unsigned pmath_frozen_count;
-static void pmath_thaw(void) {
+static void pmath_resume(void) {
     for(unsigned i=0;i<pmath_frozen_count;i++) {ResumeThread(pmath_frozen[i]);CloseHandle(pmath_frozen[i]);}
     pmath_frozen_count=0;
 }
+/* Every thread running again, and the page-protection lock pmath_freeze took left (lockstep_code_protect.h). */
+static void pmath_thaw(void) {pmath_resume();cprot_leave();}
 static int pmath_is_frozen(DWORD id) {
     for(unsigned i=0;i<pmath_frozen_count;i++) if(pmath_frozen_ids[i]==id) return 1;
     return 0;
 }
 /* Suspend every other thread of the process; passes repeat until one finds no thread it
- * had not suspended yet (threads created meanwhile). 0 leaves nothing suspended. */
+ * had not suspended yet (threads created meanwhile). 0 leaves nothing suspended. 1 holds the page-protection lock
+ * (lockstep_code_protect.h) until pmath_thaw: taken before the first suspend, so no suspended thread holds it while
+ * this one writes code. */
 static int pmath_freeze(void) {
     static pmath_next_thread_fn next;
     if(!next) next=(pmath_next_thread_fn)(void *)GetProcAddress(GetModuleHandleW(L"ntdll.dll"),"NtGetNextThread");
     if(!next) return 0;
+    cprot_enter();
     DWORD self=GetCurrentThreadId();pmath_frozen_count=0;
     for(unsigned pass=0;pass<16;pass++) {
         HANDLE cursor=NULL,found;int kept=0;unsigned added=0;
@@ -134,7 +139,7 @@ static int pmath_freeze(void) {
             cursor=found;kept=0;
             DWORD id=GetThreadId(found);
             if(!id || id==self || pmath_is_frozen(id)) continue;
-            if(pmath_frozen_count>=PMATH_MAX_THREADS) {CloseHandle(cursor);pmath_thaw();return 0;}
+            if(pmath_frozen_count>=PMATH_MAX_THREADS) {CloseHandle(cursor);pmath_thaw();return 0;}   /* thaw: the lock left too */
             if(SuspendThread(found)==(DWORD)-1) continue; /* exiting */
             pmath_frozen[pmath_frozen_count]=found;pmath_frozen_ids[pmath_frozen_count++]=id;kept=1;++added;
         }

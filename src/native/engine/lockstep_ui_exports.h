@@ -265,6 +265,7 @@ static int ux_arm_using(unsigned char *base,size_t size) {
         if(names[i]>=size || ordinals[i]>=nfunctions) {ux_stage="names";return 0;}
         const char *name=(const char*)base+names[i];uint32_t rva=functions[ordinals[i]];
         if(ux_is_query(name) || !rva || rva>=size || !ux_code_rva(base,rva)) continue;
+        if(!strcmp(name,"SetUserData")) continue;   /* the userdata view's own entry (lockstep_userdata.h) */
         if(n>=UX_MAX) {ux_stage="capacity";return 0;}
         ux_slot[n]=ordinals[i];ux_original[n]=rva;ux_name[n]=name;ux_target[n]=base+rva;++n;
     }

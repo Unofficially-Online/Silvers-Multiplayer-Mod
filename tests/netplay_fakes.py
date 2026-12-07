@@ -92,7 +92,7 @@ class FakeMaster:
                                'host_ticket': secrets.token_hex(16), 'files': {}, 'state': 'lobby', 'stamp': 1,
                                'players': [{'slot': 1, 'ready': True, 'host': True}], 'tickets': {}, 'start': None,
                                'open_slots': tuple(open_slots), 'send_join': [], 'gamestart': gamestart,
-                               'adaptive': adaptive, 'host_starts': host_starts, 'away': []}
+                               'adaptive': adaptive, 'pings': pings, 'host_starts': host_starts, 'away': []}
         game = self.games[game_id]
         return {'game_id': game_id, 'code': code, 'secret': game['secret'], 'host_ticket': game['host_ticket'], 'slot': 1}
 
@@ -344,7 +344,7 @@ SAFE_SETS = ["native_gate_render_motion='interpolate'", 'native_gate_pilot_windo
 
 def recipe_for(players, save_sha, dll_sha, session=None, open_slots=()):
     return {'kind': 'x4ls-play-recipe', 'version': 1, 'role': 'session', 'players': players, 'mode': 'coop',
-            'minutes': 40.0, 'full_logs': False, 'lua_block': 'Pause,Unpause,SaveGame', 'set': list(SAFE_SETS),
+            'minutes': 4660.0, 'full_logs': False, 'lua_block': 'Pause,Unpause,SaveGame', 'set': list(SAFE_SETS),
             'open': list(open_slots),
             'join_mode': 'report', 'window': [40, 72040], 'gate_dll_sha': dll_sha, 'snapshot_sha': save_sha,
             'session': session, 'mixed_platform': False, 'save_every': 10.0}

@@ -93,6 +93,7 @@ static void test_engine_rng_native_image(const char *path) {
     /* The refresh call routed by the motion watch does not change the pins. */
     int32_t d;memcpy(&d,X4P(0xea1d9b),4);int32_t other=d+0x1000;memcpy(X4P(0xea1d9b),&other,4);assert(erng_pins());memcpy(X4P(0xea1d9b),&d,4);
     assert(erng_pins());
+    test_engine_event_image();   /* test_lockstep_engine_event.h */
     erng_page=saved_page;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;
     puts("engine refresh draw site, pins, ship register and listener verified");

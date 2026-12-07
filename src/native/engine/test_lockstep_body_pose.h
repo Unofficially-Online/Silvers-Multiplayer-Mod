@@ -7,6 +7,7 @@
  * test_lockstep_path_transforms.h (its fixtures). */
 static void test_bpose_counts_reset(void) {
     bpose_calls=bpose_outside=bpose_trivial=bpose_other=bpose_diverted=bpose_differs=bpose_failures=bpose_rows=bpose_dropped=bpose_tick_rows=0;
+    bpose_active_differs=0;for(unsigned i=0;i<BPOSE_SITES;i++) bpose_site_diverted[i]=bpose_site_differs[i]=0;
 }
 static void test_body_pose(void) {
     int saved_active=stats.active,saved_phase=boot_phase,owned_identities=!world_identities;uint64_t saved_issued=stats.issued;
@@ -18,7 +19,7 @@ static void test_body_pose(void) {
     const double now=90.25;tls[BPOSE_TLS_INIT]=1;memcpy(tls+BPOSE_TLS_TIME,&now,8);
     unsigned char *wreck=(unsigned char*)&test_ptf_parts[2],*zone=(unsigned char*)&test_ptf_parts[1],*part=(unsigned char*)&test_ptf_parts[4];
     float m[16]={1,2,3,0, 1,0,0,0, 0,1,0,0, 0,0,1,0};
-    #define BPOSE_CALL(a,b,flag,mw,t) bpose_call_using(a,m,b,flag,mw,t,test_ptf_native,test_ptf_gtr)
+    #define BPOSE_CALL(a,b,flag,mw,t) bpose_call_using(BPOSE_SITE_CREATE,a,m,b,flag,mw,t,test_ptf_native,test_ptf_gtr)
     stats.active=1;boot_phase=3;stats.issued=2492;bpose_mode=BPOSE_SIM;
     /* Not armed: native. */
     InterlockedExchange(&bpose_active,0);
@@ -74,6 +75,62 @@ static void test_body_pose(void) {
     assert(bpose_status(out,sizeof(out))>0 && strstr(out,"mode=sim installed=0 restored=0 stage=compose calls=") &&
            strstr(out," other=1 diverted=5 differs=5 rows=5 dropped=1 failures=0 time=4056900000000000"));
     assert(!bpose_status(out,40));
+    /* The greeting site (an NPC's test of the player in its frame, 0x6c579d): whichever player object X4's test holds
+     * (slot 3's and slot 8's here, parts 3 and 5 standing in; the NPC part 2) is composed at the MoveWorker's game time,
+     * not from the published view (the native result, 5, as client 1's render left it): every client the same answer. */
+    {
+        unsigned char *npc=wreck,*slot3=(unsigned char*)&test_ptf_parts[3],*slot8=(unsigned char*)&test_ptf_parts[5];
+        const LONG64 rows0=bpose_rows,diverted0=bpose_site_diverted[BPOSE_SITE_CREATE];
+        test_ptf_native_value=5.0f;unsigned gtr0=test_ptf_gtr_calls;
+        float g[16]={1,0,0,0, 1,0,0,0, 0,1,0,0, 0,0,1,0};
+        assert(bpose_call_using(BPOSE_SITE_GREET,slot3,g,npc,0,1,tls,test_ptf_native,test_ptf_gtr)==g && g[0]==101.0f);
+        assert(test_ptf_gtr_a==slot3 && test_ptf_gtr_b==npc && test_ptf_gtr_time==now && test_ptf_gtr_calls==gtr0+1);
+        g[0]=1.0f;assert(bpose_call_using(BPOSE_SITE_GREET,slot8,g,npc,0,1,tls,test_ptf_native,test_ptf_gtr)==g && g[0]==101.0f && test_ptf_gtr_a==slot8);
+        assert(bpose_site_diverted[BPOSE_SITE_GREET]==2 && bpose_site_differs[BPOSE_SITE_GREET]==2 &&
+               bpose_site_diverted[BPOSE_SITE_CREATE]==diverted0 && bpose_rows==rows0+2);
+        assert(bpose_row_text((uint64_t)rows0,out,sizeof(out))>0 && strstr(out,"kind=sim a=000000000013e75f/0/1 b=0000000000176ad5/0/0 ") &&
+               strstr(out," site=greet"));
+        /* the same answer on a client whose view holds the player elsewhere (native 9): the diverted pose does not move */
+        test_ptf_native_value=9.0f;g[0]=1.0f;assert(bpose_call_using(BPOSE_SITE_GREET,slot3,g,npc,0,1,tls,test_ptf_native,test_ptf_gtr)==g && g[0]==101.0f);
+        /* another thread: native, rowed as the greeting's */
+        g[0]=1.0f;assert(bpose_call_using(BPOSE_SITE_GREET,slot8,g,npc,0,0,tls,test_ptf_native,test_ptf_gtr)==(void*)0x77 && g[0]==9.0f);
+        assert(bpose_row_text((uint64_t)bpose_rows-1,out,sizeof(out))>0 && strstr(out,"kind=other ") && strstr(out," site=greet"));
+        assert(bpose_status(out,sizeof(out))>0 && strstr(out," sites=create:5/5,greet:3/3,npc:0/0"));
+        /* the NPC-to-NPC branch's call (0x6c5c90): another NPC of the room in this NPC's frame, the same composition */
+        unsigned char *other=(unsigned char*)&test_ptf_parts[3];
+        test_ptf_native_value=9.0f;g[0]=1.0f;
+        assert(bpose_call_using(BPOSE_SITE_NPC,other,g,npc,0,1,tls,test_ptf_native,test_ptf_gtr)==g && g[0]==101.0f && test_ptf_gtr_a==other);
+        assert(bpose_site_diverted[BPOSE_SITE_NPC]==1 && bpose_site_differs[BPOSE_SITE_NPC]==1);
+        assert(bpose_row_text((uint64_t)bpose_rows-1,out,sizeof(out))>0 && strstr(out,"kind=sim ") && strstr(out," site=npc"));
+        /* a greeting site's call within BPOSE_NEAR whose two answers agree: a row all the same (kind=near, both matrices,
+         * for the comparison between clients); a far one that agrees: none; the create site: none */
+        const LONG64 r1=bpose_rows;test_ptf_native_value=5.0f;g[0]=-95.0f;
+        assert(bpose_call_using(BPOSE_SITE_NPC,other,g,npc,0,1,tls,test_ptf_native,test_ptf_gtr)==g && g[0]==5.0f && bpose_rows==r1+1);
+        assert(bpose_row_text((uint64_t)r1,out,sizeof(out))>0 && strstr(out,"kind=near ") && strstr(out," sim=0000a040") &&
+               strstr(out," native=0000a040") && strstr(out," site=npc"));
+        test_ptf_native_value=105.0f;g[0]=5.0f;
+        assert(bpose_call_using(BPOSE_SITE_GREET,slot3,g,npc,0,1,tls,test_ptf_native,test_ptf_gtr)==g && g[0]==105.0f && bpose_rows==r1+1);
+        test_ptf_native_value=5.0f;g[0]=-95.0f;
+        assert(bpose_call_using(BPOSE_SITE_CREATE,slot3,g,npc,0,1,tls,test_ptf_native,test_ptf_gtr)==g && g[0]==5.0f && bpose_rows==r1+1);
+        assert(bpose_status(out,sizeof(out))>0 && strstr(out," sites=create:6/5,greet:4/3,npc:2/1"));
+        /* the npc site compares the other's published active bit (in the bank TLS+0x314 picks: 0x38f4ee0's on the MoveWorker,
+         * else 0x38f4eb4's) with its live byte +0xd1; the player's site compares nothing */
+        uint32_t banks[2],word=0x10000u,view=1,one=1,none=0;unsigned char live=other[BPOSE_LIVE_ACTIVE];uint32_t words[2];
+        memcpy(&banks[0],X4P(BPOSE_VIEW_MOVEWORKER),4);memcpy(&banks[1],X4P(BPOSE_VIEW_FRAME),4);
+        memcpy(&words[0],other+BPOSE_VIEW_WORD,4);memcpy(&words[1],other+BPOSE_VIEW_WORD+0x80,4);
+        memcpy(X4P(BPOSE_VIEW_MOVEWORKER),&one,4);memcpy(X4P(BPOSE_VIEW_FRAME),&none,4);memcpy(tls+PTF_TLS_VIEW,&view,4);
+        memcpy(other+BPOSE_VIEW_WORD+0x80,&word,4);memcpy(other+BPOSE_VIEW_WORD,&none,4);other[BPOSE_LIVE_ACTIVE]=1;
+        bpose_active_differs=0;
+        assert(bpose_call_using(BPOSE_SITE_NPC,other,g,npc,0,1,tls,test_ptf_native,test_ptf_gtr)==g && !bpose_active_differs);   /* bank 1's bit and the byte set */
+        other[BPOSE_LIVE_ACTIVE]=0;assert(bpose_call_using(BPOSE_SITE_NPC,other,g,npc,0,1,tls,test_ptf_native,test_ptf_gtr)==g && bpose_active_differs==1);
+        view=0;memcpy(tls+PTF_TLS_VIEW,&view,4);   /* bank 0: its bit and the byte clear */
+        assert(bpose_call_using(BPOSE_SITE_NPC,other,g,npc,0,1,tls,test_ptf_native,test_ptf_gtr)==g && bpose_active_differs==1);
+        other[BPOSE_LIVE_ACTIVE]=1;assert(bpose_call_using(BPOSE_SITE_NPC,other,g,npc,0,1,tls,test_ptf_native,test_ptf_gtr)==g && bpose_active_differs==2);
+        assert(bpose_call_using(BPOSE_SITE_GREET,other,g,npc,0,1,tls,test_ptf_native,test_ptf_gtr)==g && bpose_active_differs==2);
+        assert(bpose_status(out,sizeof(out))>0 && strstr(out," active=0 active_differs=2"));
+        other[BPOSE_LIVE_ACTIVE]=live;memcpy(other+BPOSE_VIEW_WORD,&words[0],4);memcpy(other+BPOSE_VIEW_WORD+0x80,&words[1],4);
+        memcpy(X4P(BPOSE_VIEW_MOVEWORKER),&banks[0],4);memcpy(X4P(BPOSE_VIEW_FRAME),&banks[1],4);
+    }
     #undef BPOSE_CALL
     InterlockedExchange(&bpose_active,0);bpose_mode=BPOSE_OFF;bpose_ring=saved_ring;bpose_stage="idle";test_bpose_counts_reset();bpose_last_time=0;
     stats.active=saved_active;boot_phase=saved_phase;stats.issued=saved_issued;
@@ -89,6 +146,26 @@ static void test_body_pose_native_image(const char *path) {
     /* The site is CreateBody's view-cache branch: xor r9d,r9d; mov r8,rdi; lea rdx,[rsp+0x90]; mov rcx,r12; call 0x3dde10. */
     {static const unsigned char setup[16]={0x45,0x33,0xc9,0x4c,0x8b,0xc7,0x48,0x8d,0x94,0x24,0x90,0,0,0,0x49,0x8b};
      assert(!memcmp(X4P(BPOSE_SITE)-0x11,setup,sizeof(setup)) && X4P(BPOSE_SITE)[0]==0xe8);}
+    /* The greeting site: xor r9d,r9d; mov r8,r15 (the NPC); lea rdx,[rbp]; call 0x3dde10 (rcx: X4's player); the test is
+     * NPC::Move's call at 0x6bc6f9 and posts at once at 0x6c5985 (PostEvent 0x99a3f0). */
+    {static const unsigned char setup[10]={0x45,0x33,0xc9,0x4d,0x8b,0xc7,0x48,0x8d,0x55,0x00};int32_t rel;
+     assert(!memcmp(X4P(BPOSE_GREET_SITE)-10,setup,sizeof(setup)) && X4P(BPOSE_GREET_SITE)[0]==0xe8 && BPOSE_GREET_CALL==BPOSE_GREET_SITE-10);
+     memcpy(&rel,X4P(BPOSE_GREET_SITE)+1,4);assert(X4REL(BPOSE_GREET_SITE+5,rel)==PTF_HIER);
+     memcpy(&rel,X4P(0x6bc6f9u)+1,4);assert(X4P(0x6bc6f9u)[0]==0xe8 && X4REL(0x6bc6feu,rel)==BPOSE_GREET);
+     memcpy(&rel,X4P(0x6c5985u)+1,4);assert(X4P(0x6c5985u)[0]==0xe8 && X4REL(0x6c598au,rel)==0x99a3f0u);}
+    /* The NPC-to-NPC site: the other NPC's published flags (test [rax+rdi+0x11c],0x10000) and +0x4fa first, then xor r9d,r9d;
+     * mov r8,r15 (this NPC); lea rdx,[rbp-0x70]; mov rcx,rdi (the other); call 0x3dde10; its post at 0x6c5ea8. */
+    {static const unsigned char setup[13]={0x45,0x33,0xc9,0x4d,0x8b,0xc7,0x48,0x8d,0x55,0x90,0x48,0x8b,0xcf};int32_t rel;
+     static const unsigned char flags[11]={0xf7,0x84,0x38,0x1c,0x01,0x00,0x00,0x00,0x00,0x01,0x00};
+     assert(!memcmp(X4P(BPOSE_NPC_SITE)-13,setup,sizeof(setup)) && X4P(BPOSE_NPC_SITE)[0]==0xe8 && BPOSE_NPC_CALL==BPOSE_NPC_SITE-13);
+     assert(!memcmp(X4P(0x6c5c3fu),flags,sizeof(flags)) && bpose_active_state()==0);
+     /* the ten bytes after the opcode lie in one 16-byte block, the je follows */
+     assert(X4P(BPOSE_ACTIVE)[-1]==0xf7 && X4P(BPOSE_ACTIVE)[BPOSE_ACTIVE_SIZE]==0x0f && X4P(BPOSE_ACTIVE)[BPOSE_ACTIVE_SIZE+1]==0x84);
+     assert(((uintptr_t)X4P(BPOSE_ACTIVE)&~(uintptr_t)15)==((uintptr_t)(X4P(BPOSE_ACTIVE)+BPOSE_ACTIVE_SIZE-1)&~(uintptr_t)15));
+     memcpy(&rel,X4P(BPOSE_NPC_SITE)+1,4);assert(X4REL(BPOSE_NPC_SITE+5,rel)==PTF_HIER);
+     memcpy(&rel,X4P(0x6c5ea8u)+1,4);assert(X4P(0x6c5ea8u)[0]==0xe8 && X4REL(0x6c5eadu,rel)==0x99a3f0u);}
+    unsigned char npc_call[BPOSE_NPC_CALL_SIZE];memcpy(npc_call,X4P(BPOSE_NPC_CALL),sizeof(npc_call));
+    unsigned char greet[BPOSE_GREET_HEAD_SIZE+0x110];memcpy(greet,X4P(BPOSE_GREET),sizeof(greet));
     /* Refused: not the UI thread before the first admitted frame, a mode. */
     stats.active=1;stats.issued=0;boot_mode=1;boot_phase=1;ui_thread=GetCurrentThreadId();
     assert(!bpose_arm(BPOSE_SIM) && !strcmp(bpose_stage,"state"));boot_phase=0;
@@ -98,13 +175,28 @@ static void test_body_pose_native_image(const char *path) {
     X4P(BPOSE_CREATE+0x100)[0]^=1;assert(!bpose_arm(BPOSE_SIM) && !strcmp(bpose_stage,"pins"));X4P(BPOSE_CREATE+0x100)[0]^=1;
     X4P(PTF_GTR+0x40)[0]^=1;assert(!bpose_arm(BPOSE_SIM) && !strcmp(bpose_stage,"pins"));X4P(PTF_GTR+0x40)[0]^=1;
     X4P(BPOSE_SITE+1)[0]^=1;assert(!bpose_arm(BPOSE_SIM) && !strcmp(bpose_stage,"site"));X4P(BPOSE_SITE+1)[0]^=1;
-    assert(!bpose_installed && !bpose_done);
+    X4P(BPOSE_GREET+0x40)[0]^=1;assert(!bpose_arm(BPOSE_SIM) && !strcmp(bpose_stage,"pins"));X4P(BPOSE_GREET+0x40)[0]^=1;
+    X4P(BPOSE_GREET_CALL+0x18)[0]^=1;assert(!bpose_arm(BPOSE_SIM) && !strcmp(bpose_stage,"pins"));X4P(BPOSE_GREET_CALL+0x18)[0]^=1;
+    X4P(BPOSE_GREET_SITE+1)[0]^=1;assert(!bpose_arm(BPOSE_SIM) && !strcmp(bpose_stage,"site"));X4P(BPOSE_GREET_SITE+1)[0]^=1;
+    X4P(BPOSE_NPC_CALL+0x18)[0]^=1;assert(!bpose_arm(BPOSE_SIM) && !strcmp(bpose_stage,"pins"));X4P(BPOSE_NPC_CALL+0x18)[0]^=1;
+    X4P(BPOSE_NPC_SITE+1)[0]^=1;assert(!bpose_arm(BPOSE_SIM) && !strcmp(bpose_stage,"site"));X4P(BPOSE_NPC_SITE+1)[0]^=1;
+    X4P(BPOSE_ACTIVE)[3]^=1;assert(!bpose_arm(BPOSE_SIM) && !strcmp(bpose_stage,"site"));X4P(BPOSE_ACTIVE)[3]^=1;
+    assert(!bpose_installed && !bpose_done && bpose_site_state()==0);
     /* Armed: the call goes to the stub, other readers see the file's bytes. */
     assert(bpose_arm(BPOSE_SIM) && bpose_installed && bpose_done && bpose_owned() && bpose_check() && !strcmp(bpose_stage,"armed"));
     assert(bpose_arm(BPOSE_SIM) && !bpose_arm(BPOSE_OBSERVE)); /* a reloaded UI state: only the same mode */
-    {int32_t d;memcpy(&d,X4P(BPOSE_SITE)+1,4);assert(bpose_site_state()==1 && X4P(BPOSE_SITE)+5+d==bpose_page);}
+    {int32_t d;memcpy(&d,X4P(BPOSE_SITE)+1,4);assert(bpose_site_state()==1 && X4P(BPOSE_SITE)+5+d==bpose_page);
+     memcpy(&d,X4P(BPOSE_GREET_SITE)+1,4);assert(X4P(BPOSE_GREET_SITE)+5+d==bpose_page+0x10 && bpose_site_state_at(BPOSE_SITE_GREET)==1);
+     memcpy(&d,X4P(BPOSE_NPC_SITE)+1,4);assert(X4P(BPOSE_NPC_SITE)+5+d==bpose_page+0x20 && bpose_site_state_at(BPOSE_SITE_NPC)==1);}
+    /* The view word test reads the live byte; other readers see X4's. */
+    {unsigned char view[BPOSE_ACTIVE_SIZE];assert(bpose_active_done && bpose_active_state()==1 && !memcmp(X4P(BPOSE_ACTIVE),bpose_active_patched,BPOSE_ACTIVE_SIZE) &&
+     read_local(X4P(BPOSE_ACTIVE),view,sizeof(view)) && !memcmp(view,bpose_active_original,sizeof(view)));}
+    {unsigned char view[BPOSE_NPC_CALL_SIZE];assert(memcmp(X4P(BPOSE_NPC_CALL),npc_call,sizeof(npc_call)) &&
+     read_local(X4P(BPOSE_NPC_CALL),view,sizeof(view)) && !memcmp(view,npc_call,sizeof(view)));}
     assert(memcmp(X4P(BPOSE_CREATE),create,sizeof(create)) && hash_ok(X4P(BPOSE_CREATE),BPOSE_CREATE_SIZE,BPOSE_CREATE_SHA) && bpose_pinned());
     {unsigned char view[BPOSE_CREATE_SIZE];assert(read_local(X4P(BPOSE_CREATE),view,sizeof(view)) && !memcmp(view,create,sizeof(view)));}
+    assert(memcmp(X4P(BPOSE_GREET),greet,sizeof(greet)) && hash_ok(X4P(BPOSE_GREET_CALL),BPOSE_GREET_CALL_SIZE,BPOSE_GREET_CALL_SHA));
+    {unsigned char view[sizeof(greet)];assert(read_local(X4P(BPOSE_GREET),view,sizeof(view)) && !memcmp(view,greet,sizeof(view)));}
     /* The stub, entered on the MoveWorker in an admitted frame, runs the real GetTransformRelativeTo over the fake
      * components at the thread's game time: the zone's child (one link) and the wreck's part (two links). */
     test_ptf_world();test_bpose_counts_reset();
@@ -121,6 +213,17 @@ static void test_body_pose_native_image(const char *path) {
      assert(stub(part,n,zone,0)==n && test_ptf_locals==2 && n[0]==80.0f && n[1]==160.0f && n[2]==240.0f);}
     assert(bpose_diverted==2 && bpose_calls==2 && bpose_differs==2 && bpose_rows==2 && !bpose_failures && bpose_last_time==now);
     {char row[1024];assert(bpose_row_text(0,row,sizeof(row))>0 && strstr(row,"kind=sim ") && strstr(row," sim=0000f841") && strstr(row," native=00000000"));}
+    /* The greeting's stub: the same composition, counted as the greeting's. */
+    {ptf_hier_fn greet_stub=(ptf_hier_fn)(void*)(bpose_page+0x10);
+     __declspec(align(16)) float m[16]={1,2,3,0, 1,0,0,0, 0,1,0,0, 0,0,1,0};test_ptf_locals=0;test_ptf_seen_time=0;
+     assert(greet_stub(wreck,m,zone,0)==m && test_ptf_locals==1 && test_ptf_seen_time==now && m[0]==31.0f);
+     assert(bpose_site_diverted[BPOSE_SITE_GREET]==1 && bpose_site_diverted[BPOSE_SITE_CREATE]==2 && bpose_diverted==3);
+     char row[1024];assert(bpose_row_text(2,row,sizeof(row))>0 && strstr(row," site=greet"));}
+    /* ...and the NPC-to-NPC branch's stub, counted as its own. */
+    {ptf_hier_fn npc_stub=(ptf_hier_fn)(void*)(bpose_page+0x20);
+     __declspec(align(16)) float m[16]={1,2,3,0, 1,0,0,0, 0,1,0,0, 0,0,1,0};test_ptf_locals=0;
+     assert(npc_stub(wreck,m,zone,0)==m && test_ptf_locals==1 && m[0]==31.0f && bpose_site_diverted[BPOSE_SITE_NPC]==1 && bpose_diverted==4);
+     char row[1024];assert(bpose_row_text(3,row,sizeof(row))>0 && strstr(row," site=npc"));}
     /* Another thread gets the native call. */
     ui_thread=GetCurrentThreadId()+1;
     {float m[16]={0};test_ptf_native_value=4.0f;assert(stub(wreck,m,zone,0)==(void*)0x77 && m[0]==4.0f && bpose_other==1);}
@@ -132,7 +235,24 @@ static void test_body_pose_native_image(const char *path) {
     bpose_restore();assert(bpose_installed && bpose_done && !strcmp(bpose_stage,"restore_foreign"));
     memcpy(X4P(BPOSE_SITE)+1,keep,4);bpose_restore();bpose_failures=0;
     assert(!bpose_installed && bpose_restored && !bpose_done && !memcmp(X4P(BPOSE_CREATE),create,sizeof(create)) && !bpose_on() && bpose_site_state()==0);
-    char out[512];assert(bpose_status(out,sizeof(out))>0 && strstr(out,"mode=sim installed=0 restored=1 stage=restored"));
+    assert(!memcmp(X4P(BPOSE_GREET),greet,sizeof(greet)));
+    /* Armed again, a changed greeting site alone: not owned, the tick check stops; restore leaves that site, the other
+     * goes back; once the site is ours again, restored. */
+    stats.issued=0;boot_phase=0;bpose_restored=0;assert(bpose_arm(BPOSE_SIM) && bpose_owned());
+    memcpy(keep,X4P(BPOSE_GREET_SITE)+1,4);X4P(BPOSE_GREET_SITE+1)[0]^=1;
+    assert(!bpose_owned() && !bpose_check() && !strcmp(bpose_stage,"site_changed"));
+    bpose_restore();assert(bpose_installed && !strcmp(bpose_stage,"restore_foreign") && bpose_site_state_at(BPOSE_SITE_CREATE)==0);
+    memcpy(X4P(BPOSE_GREET_SITE)+1,keep,4);bpose_restore();bpose_failures=0;
+    assert(!bpose_installed && bpose_restored && bpose_site_state()==0 && !memcmp(X4P(BPOSE_GREET),greet,sizeof(greet)) &&
+           !memcmp(X4P(BPOSE_NPC_CALL),npc_call,sizeof(npc_call)));
+    char out[1024];assert(bpose_status(out,sizeof(out))>0 && strstr(out,"mode=sim installed=0 restored=1 stage=restored") && strstr(out," active=0 "));
+    /* The view word test: 'observe' leaves it alone; 'sim' owns it, a change of it stops the gate, restore puts X4's back. */
+    assert(!bpose_active_done && bpose_active_state()==0);
+    bpose_restored=0;assert(bpose_arm(BPOSE_OBSERVE) && bpose_site_state()==1 && bpose_active_state()==0 && !bpose_active_done && bpose_owned());
+    bpose_restore();assert(!bpose_installed && bpose_site_state()==0);
+    bpose_restored=0;assert(bpose_arm(BPOSE_SIM) && bpose_active_state()==1 && bpose_owned());
+    X4P(BPOSE_ACTIVE)[3]^=1;assert(!bpose_owned() && !bpose_check());X4P(BPOSE_ACTIVE)[3]^=1;bpose_failures=0;assert(bpose_owned());
+    bpose_restore();assert(!bpose_installed && bpose_site_state()==0 && bpose_active_state()==0 && !bpose_active_done);
     test_bpose_counts_reset();bpose_mode=BPOSE_OFF;bpose_restored=0;bpose_stage="idle";bpose_last_time=0;
     if(bpose_page) {VirtualFree(bpose_page,0,MEM_RELEASE);bpose_page=NULL;}
     stats.active=saved_active;stats.issued=saved_issued;ui_thread=saved_ui;boot_mode=saved_boot;boot_phase=saved_phase;

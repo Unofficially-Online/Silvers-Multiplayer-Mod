@@ -628,3 +628,9 @@ static int predict_raw(unsigned slot,char *out,size_t capacity) {
     if(n>0 && (size_t)n<capacity) ++predict_raw_rows;
     return n>0 && (size_t)n<capacity?n:0;
 }
+/* The dynamic step rate (lockstep_tick_rate.h) switched: the models' largest changes per step to the new step (new dt / old dt). */
+static __attribute__((unused)) void predict_rate_switched(unsigned from_hz,unsigned to_hz) {
+    if(!from_hz || !to_hz || from_hz==to_hz) return;
+    const double f=(double)from_hz/(double)to_hz;
+    for(unsigned s=0;s<PILOT_SLOTS;s++) for(unsigned i=0;i<PREDICT_AXES;i++) {predict_slots[s].model.up[i]*=f;predict_slots[s].model.down[i]*=f;}
+}

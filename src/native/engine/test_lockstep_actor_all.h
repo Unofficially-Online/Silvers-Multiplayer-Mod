@@ -182,6 +182,30 @@ static void test_aa_agent_paths(void) {
     static test_aa_ship_t stranger;test_aa_make(&stranger,0xbeef);
     actor_all_agent_execute(test_aa_agent,stranger.agent,NULL,1.0f/60.0f,8.0,0,&word);
     assert(test_aa_seen[1]==0x99 && test_aa_field(ACTOR_ALL_AGENT,AA_UNMAPPED)==1);
+    {
+        /* path_lean: an identity handed over for the agent whose update follows keys it without a lookup; for another
+         * agent, or with the switch off, the lookup runs as before; check mode computes both and takes the old one where
+         * they differ (counted). The stranger has no identity of its own: a hand-over keys it, check mode refuses. */
+        unsigned char *object=NULL;unsigned klass=0;
+        assert(actor_all_read((unsigned char*)test_aa_ships[0].agent+ACTOR_ALL_AGENT_OBJECT,&object,8));
+        const uint64_t id=actor_all_identity(object,&klass);assert(id==0x601);
+        const uint64_t keyed=lockstep_seed(ACTOR_ALL_AGENT_DOMAIN_TEST,31,0x601,test_aa_fbits(1.0f/60.0f),0,test_aa_bits(8.0));
+        test_aa_inner=NULL;
+        actor_all_agent_execute(test_aa_agent,test_aa_ships[0].agent,NULL,1.0f/60.0f,8.0,0,&word);assert(test_aa_seen[1]==keyed);
+        actor_all_hint_agent=stranger.agent;actor_all_hint_id=id;actor_all_hint_klass=klass;
+        uint64_t natural=word;   /* an agent without identity sees the natural word as it stands */
+        actor_all_agent_execute(test_aa_agent,stranger.agent,NULL,1.0f/60.0f,8.0,0,&word);assert(test_aa_seen[1]==natural);   /* off: not used */
+        lean_mode=1;
+        actor_all_agent_execute(test_aa_agent,stranger.agent,NULL,1.0f/60.0f,8.0,0,&word);assert(test_aa_seen[1]==keyed);  /* handed over: keyed */
+        actor_all_agent_execute(test_aa_agent,test_aa_ships[0].agent,NULL,1.0f/60.0f,8.0,0,&word);assert(test_aa_seen[1]==keyed); /* another agent: its own lookup */
+        lean_mode=2;natural=word;
+        actor_all_agent_execute(test_aa_agent,stranger.agent,NULL,1.0f/60.0f,8.0,0,&word);assert(test_aa_seen[1]==natural && lean_hint_bad==1);
+        actor_all_hint_agent=test_aa_ships[0].agent;
+        actor_all_agent_execute(test_aa_agent,test_aa_ships[0].agent,NULL,1.0f/60.0f,8.0,0,&word);assert(test_aa_seen[1]==keyed && lean_hint_bad==1);
+        actor_all_hint_agent=NULL;lean_mode=0;lean_hint_bad=0;
+        /* The observing flag and the request module's admission answer the same with and without the switch. */
+        const int observing=registry_is_observing();lean_mode=1;assert(registry_is_observing()==observing);lean_mode=0;
+    }
     /* Status: bounded, per path, with the last frame's sums. */
     actor_all_frame(31);char status[3072];int n=actor_all_status(status,sizeof(status));
     assert(n>0 && strstr(status,"armed=1 frames=3 last_tick=31 ") && strstr(status," agent_keyed=") && strstr(status," weapon_keyset="));

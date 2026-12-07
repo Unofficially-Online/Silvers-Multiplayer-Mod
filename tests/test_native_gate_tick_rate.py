@@ -1,0 +1,482 @@
+"""The dynamic step rate, relay side (tools/dev/native_gate_tick_rate.py, native_gate_relay.py --tick-dynamic): the schedule
+and its clock, the policy (down, up, hysteresis, behind, holds), and whole sessions of simulated clients over protocols 4
+and 5 that follow the permits' rate entries the way lockstep_tick_rate.h does, with every step checked by the relay. No game."""
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT/'tools/dev'))
+import native_gate_relay as relay  # noqa: E402
+import native_gate_adaptive as adaptive  # noqa: E402
+import native_gate_tick_rate as tick_rate  # noqa: E402
+TOKEN = 'a'*32
+FINE = tuple(range(20, 61))          # every integer rate (the tickrates branch)
+COARSE = (35, 30, 25, 20)
+
+
+def addr(slot):
+    return ('127.0.0.1', 10000+slot)
+
+
+class ScheduleTests(unittest.TestCase):
+    def test_rate_and_elapsed_follow_the_entries(self):
+        s = tick_rate.RateSchedule(30)
+        self.assertEqual((s.epoch, s.rate_at(0), s.rate_at(500), s.field(0)), (0, 30, 30, ''))
+        self.assertEqual(s.elapsed(90), 90/30)
+        self.assertEqual(s.add(101, 25), (1, 101, 25))
+        self.assertEqual(s.add(301, 28), (2, 301, 28))
+        with self.assertRaises(ValueError):
+            s.add(301, 30)
+        self.assertEqual([s.rate_at(t) for t in (1, 100, 101, 300, 301, 10**6)], [30, 30, 25, 25, 28, 28])
+        self.assertEqual((s.field(1), s.field(2)), ('~1.101.25', '~2.301.28'))
+        total = 0.0
+        for t in range(1, 1001):
+            total += 1/s.rate_at(t)
+            self.assertAlmostEqual(s.elapsed(t), total, delta=1e-9)
+
+    def test_an_entry_comes_before_any_client_can_run_its_step(self):
+        """A client runs up to a whole forwarding window past the permits it holds: the announcement must lie beyond it."""
+        self.assertGreater(tick_rate.LEAD, adaptive.FORWARD_MAX)
+        gate = (ROOT/'src/native/engine/lockstep_tick_rate.h').read_text()
+        self.assertIn(f'#define TRATE_LEAD {tick_rate.LEAD}u', gate)
+
+    def test_hours_of_changing_rates_keep_an_honest_clock_inside_the_check(self):
+        """X4 adds 1/hz to its clock step by step, rounding each time; the relay sums the schedule. Four hours, a change a minute."""
+        s, real, start, tick = tick_rate.RateSchedule(30), 1234.567, 1234.567, 0
+        for minute in range(240):
+            hz = 23+minute*7 % 13
+            if tick:
+                s.add(tick+1, hz)
+            hz = s.rate_at(tick+1)
+            for _ in range(60*hz):
+                tick += 1
+                real += 1/hz
+            self.assertTrue(relay.elapsed_real_equal([real, real], [start, start], tick, hz, s.elapsed(tick)), minute)
+        self.assertFalse(relay.elapsed_real_equal([real+1/30], [start], tick, hz, s.elapsed(tick)))
+
+    def test_range_and_load_parsing(self):
+        self.assertEqual(tick_rate.parse_range('20:35', relay.TICK_RATES), (20, 35))
+        for bad in ('35:20', '20', '20:61', '19:35', 'a:b', '20:35:40'):
+            with self.assertRaises(ValueError):
+                tick_rate.parse_range(bad, relay.TICK_RATES)
+        f = f'NGLOAD|1|{TOKEN}|3|900|31000|30|40000|30|3500'.split('|')
+        self.assertEqual(tick_rate.parse_load(f), (3, 900, 31000, 30, 40000, 30, 3500))
+        for bad in (f'NGLOAD|2|{TOKEN}|3|900|31000|30|40000|30|0', f'NGLOAD|1|{TOKEN}|3|900|31000|0|40000|30|0',
+                    f'NGLOAD|1|{TOKEN}|3|900|031000|30|40000|30|0', f'NGLOAD|1|{TOKEN}|3|900|31000|30|40000|30',
+                    f'NGLOAD|1|{TOKEN}|3|900|-1|30|40000|30|0'):
+            self.assertIsNone(tick_rate.parse_load(bad.split('|')))
+
+
+class Room:
+    """A session in real time against the policy: each PC's work per step (ms, a function of the time), what an extra frame
+    costs it, and the entry's way (about 28 steps until every client runs it)."""
+    def __init__(self, policy, hz, work, frame_ms=4.0, seed=7, noise=0.0, net=None):
+        import random
+        self.p, self.hz, self.work, self.frame, self.net = policy, hz, work, frame_ms, net
+        self.random, self.noise = random.Random(seed), noise
+        self.now, self.pending, self.changes, self.slow_s = 0.0, None, [], 0.0
+
+    def run(self, seconds):
+        end = self.now+seconds
+        while self.now < end:
+            self.now += 0.5
+            if self.pending and self.now >= self.pending[0]:
+                self.hz, self.pending = self.pending[1], None
+            made = self.hz
+            for slot, work in self.work.items():
+                ms = work(self.now)*(1+self.random.uniform(-self.noise, self.noise))
+                made = min(made, 1000/ms)
+                self.p.load(slot, self.now, 0, int(1000*ms), 15, int(1300*ms), self.hz, int(1000*self.frame))
+            self.slow_s += 0.5 if made < 0.97*self.hz else 0.0
+            target = self.p.decide(self.now, self.hz, tuple(self.work), measured_hz=made, net_max_hz=self.net, rates=FINE,
+                                   blocked=self.pending is not None)
+            if target is not None:
+                self.changes.append((self.now, self.hz, target, self.p.last['why']))
+                self.pending = (self.now+28/made, target)
+        return self.hz
+
+
+class PolicyTests(unittest.TestCase):
+    def test_the_measured_game_of_6_dec_runs_at_real_time_with_extra_frames(self):
+        """35 steps a second, 36 ms of work on player 2: 0.75 of real time and no extra frame. Down in two seconds, and it stays."""
+        r = Room(tick_rate.RatePolicy(20, 60), 35, {1: lambda t: 24.0, 2: lambda t: 35.5})
+        r.run(2.5)
+        self.assertLessEqual(r.hz, 28)
+        hz = r.run(60)
+        self.assertIn(hz, (23, 24, 25))
+        self.assertLess(hz*(35.5+4.0*0.95), 1000)                    # real time with an extra frame a step
+        self.assertLess(r.slow_s, 4.0)
+        self.assertEqual((r.p.last['slot'], r.p.last['limit']), (2, 'a'))
+        n = len(r.changes)
+        r.run(600)
+        self.assertEqual(len(r.changes), n)
+
+    def test_heavy_and_light_again(self):
+        r = Room(tick_rate.RatePolicy(20, 60), 25, {1: lambda t: 12.0, 2: lambda t: 38.0 if 120 <= t < 180 else 16.0}, noise=0.05)
+        up = r.run(119.5)
+        self.assertGreaterEqual(up, 42)                               # 16 ms and one frame of 4: 47 a second at 95 %
+        low = r.run(6)
+        self.assertLessEqual(low, 28)
+        r.run(30)
+        self.assertLessEqual(r.hz, 25)
+        self.assertGreaterEqual(r.run(90), 40)
+        self.assertLess(r.slow_s, 8.0)
+
+    def test_it_does_not_hunt(self):
+        """A quarter of an hour of a load that wanders by a tenth: a handful of changes, the game at full speed."""
+        for seed in range(6):
+            for ms in (18.0, 24.0, 30.0, 36.0):
+                r = Room(tick_rate.RatePolicy(20, 60), 25, {1: lambda t: ms, 2: lambda t: ms}, noise=0.1, seed=seed)
+                r.run(60)
+                n, slow, hz = len(r.changes), r.slow_s, r.hz
+                r.run(900)
+                self.assertLessEqual(len(r.changes)-n, 8, (seed, ms, r.changes[n:]))
+                self.assertLess(r.slow_s-slow, 15, (seed, ms))
+                self.assertLessEqual(abs(r.hz-hz), 5, (seed, ms))
+
+    def test_a_hitch_moves_nothing(self):
+        p = tick_rate.RatePolicy(20, 60)
+        r = Room(p, 30, {1: lambda t: 24.0})
+        r.run(60)
+        hz, n = r.hz, len(r.changes)
+        for _ in range(6):   # 400 ms in one step of each window of 15: 24 ms otherwise
+            r.now += 0.5
+            p.load(1, r.now, 0, (14*24000+400000)//15, 15, 400000, hz, 4000)
+            self.assertIsNone(p.decide(r.now, hz, (1,), rates=FINE))
+        self.assertEqual(len(r.changes), n)
+
+    def test_the_range_the_network_and_blocked(self):
+        self.assertEqual(Room(tick_rate.RatePolicy(20, 60), 25, {1: lambda t: 5.0}).run(120), 60)
+        self.assertEqual(Room(tick_rate.RatePolicy(20, 60), 25, {1: lambda t: 200.0}).run(60), 20)
+        r = Room(tick_rate.RatePolicy(20, 60), 25, {1: lambda t: 5.0}, net=32.9)
+        self.assertEqual((r.run(120), r.p.last['limit']), (32, 'b'))
+        self.assertEqual(Room(tick_rate.RatePolicy(30, 30), 30, {1: lambda t: 50.0}).run(60), 30)
+        q = tick_rate.RatePolicy(20, 60)
+        q.decide(0.0, 30, (1,), rates=FINE)
+        for t in range(1, 20):
+            q.load(1, t/2, 0, 80000, 15, 80000, 30, 4000)
+            self.assertIsNone(q.decide(t/2, 30, (1,), rates=FINE, blocked=True))
+        with self.assertRaises(ValueError):
+            tick_rate.RatePolicy(20, 35, keep=0.8, up=0.9)
+
+    def test_an_expensive_frame_holds_no_step_back_further(self):
+        """A graphics card at its limit (30 ms a picture): the steps make room for two of 6 ms, not for two of 30."""
+        self.assertGreaterEqual(Room(tick_rate.RatePolicy(20, 60), 25, {1: lambda t: 15.0}, frame_ms=30.0).run(120), 32)
+        self.assertGreaterEqual(Room(tick_rate.RatePolicy(20, 60), 25, {1: lambda t: 25.0}, frame_ms=0.0).run(120), 37)   # it draws none
+
+    def test_behind_without_loads_steps_down_and_stale_or_other_rate_loads_do_not_count(self):
+        p = tick_rate.RatePolicy(20, 60)
+        got = [p.decide(t/2, 30, (1, 2), measured_hz=26.0, rates=FINE) for t in range(0, 4)]
+        self.assertEqual(got, [None, None, None, 26])
+        self.assertEqual(p.last['why'], 'behind')
+        q = tick_rate.RatePolicy(20, 60)
+        for t in range(0, 20):
+            q.load(1, t/2, 0, 5000, 15, 5000, 25, 3000)
+            q.load(2, t/2, 0, 5000, 15, 5000, 25, 3000)   # measured at another rate
+            self.assertIsNone(q.decide(t/2, 30, (1, 2), rates=FINE))
+        self.assertIsNone(q.rows(20.0, 25, (1, 2)))   # stale
+
+
+class Client:
+    """A simulated client: reports each step with game and real time advanced by 1/rate, where the rate comes from the
+    permits' entries as lockstep_tick_rate.h applies them (adopted when the next epoch, switched at its step)."""
+    def __init__(self, slot, base, version, clients, k, offset=0.0):
+        self.slot, self.base, self.version, self.clients, self.k = slot, base, version, clients, k
+        self.game, self.real = 20.0, 5.0+offset
+        self.entries, self.held = {}, set()
+        self.epoch = 0
+        self.switched = []
+
+    def rate(self, tick):
+        hz = self.base
+        for e in sorted(self.entries):
+            start, h = self.entries[e]
+            if start <= tick:
+                hz = h
+        return hz
+
+    def report(self, tick):
+        g, r = struct.pack('>d', self.game).hex(), struct.pack('>d', self.real).hex()
+        fields = ['NGSTATE', str(self.version), TOKEN, str(self.slot), str(tick), g, r, 'b'*64, str(self.clients)]
+        fields += [str(self.k), ''] if self.version == 4 else ['1', '']
+        return '|'.join(fields).encode()
+
+    def permit(self, text, completed):
+        f = text.split('|')
+        window = f[5] if f[1] == '4' else f[8]
+        if '~' in window:
+            e, start, hz = (int(v) for v in window.split('~')[1].split('.'))
+            if e in self.entries:
+                assert self.entries[e] == (start, hz), 'a different copy'
+            else:
+                assert e == self.epoch+1, f'epoch {e} after {self.epoch}'
+                assert start > completed, f'entry at {start} after step {completed}'
+                self.entries[e] = (start, hz)
+                self.epoch = e
+        self.held.add(int(f[4]))
+
+    def step(self, tick):
+        """Runs step tick (its permit held): game and real time advance by its dt."""
+        assert tick in self.held, f'slot {self.slot} has no permit for {tick}'
+        hz = self.rate(tick)
+        if hz != self.rate(tick-1):
+            self.switched.append((tick, hz))
+        self.game += 1/hz
+        self.real += 1/hz
+
+
+def session(barrier, clients, busy_ms, steps, version, k, base=30):
+    """Runs a session: every client reports, takes its permits, steps; slot 2's load comes from busy_ms(tick) (ms), the
+    others are light. The relay's clock advances by each step's dt."""
+    cs = {s: Client(s, base, version, clients, k, offset=0.25*s) for s in range(1, clients+1)}
+    now, out_all = 0.0, []
+    for tick in range(0, steps):
+        for s, c in cs.items():
+            out = barrier.receive(c.report(tick), addr(s), now)
+            out_all += out
+            for a, p in out:
+                p = p.decode()
+                if p.startswith('NGGO|'):
+                    cs[a[1]-10000].permit(p, tick)
+        out_all += barrier.poll(now) if hasattr(barrier, 'poll') else []
+        for a, p in out_all:
+            p = p.decode()
+            if p.startswith('NGGO|'):
+                cs[a[1]-10000].permit(p, tick)
+        out_all = []
+        assert not barrier.failed, barrier.failed
+        dt = 1/cs[1].rate(tick+1)
+        now += dt
+        if tick and tick % 15 == 0:
+            for s, c in cs.items():
+                ms = busy_ms(tick) if s == 2 else 4.0
+                load = f'NGLOAD|1|{TOKEN}|{s}|{tick}|{int(ms*1000)}|15|{int(ms*1000)}|{c.rate(tick)}|3000'.encode()
+                barrier.receive(load, addr(s), now)
+        barrier.rate_poll(now)
+        if tick+1 < steps and (version == 4 or barrier.schedule.entries):
+            for c in cs.values():
+                c.step(tick+1)
+    return cs
+
+
+class SessionTests(unittest.TestCase):
+    def check_session(self, barrier, clients, version, k):
+        barrier.enable_tick_dynamic(20, 35, settle_s=1.0)
+        # Heavy for the first 30 s of steps, then light: one step down (or more), then up again.
+        heavy = lambda tick: 45.0 if tick < 700 else 8.0
+        cs = session(barrier, clients, heavy, 2600, version, k)
+        self.assertFalse(barrier.failed)
+        changes = barrier.rate_changes
+        self.assertTrue(any(c['hz'] < c['from'] for c in changes), changes)
+        self.assertTrue(any(c['hz'] > c['from'] for c in changes), changes)
+        for c in changes:
+            self.assertGreaterEqual(c['start'], c['permitted']+1+tick_rate.LEAD)
+            self.assertTrue(0.65*c['from'] <= c['hz'] <= 1.2*c['from'], c)
+        # Every client switched at the same steps, those of the schedule.
+        expected = [(start, hz) for _, start, hz in barrier.rate.entries if start < 2600]
+        for c in cs.values():
+            self.assertEqual(c.switched, expected)
+        self.assertTrue(any('NATIVE_GATE RATE epoch=1 ' in n for n in barrier.take_notices()))
+        summary = barrier.summary()
+        self.assertEqual(summary['tick_rate']['base'], 30)
+        self.assertEqual(len(summary['tick_rate']['schedule']), len(changes))
+        return cs
+
+    def test_protocol_4_relay_and_clients_switch_together_down_then_up(self):
+        b = relay.Barrier(TOKEN, ticks=4000, hold_tick=99, hold_seconds=0, relative_real=True, clients=3, lookahead=2, tick_hz=30)
+        self.check_session(b, 3, 4, 2)
+
+    def test_protocol_4_with_a_stand_in_puts_the_mask_before_the_rate(self):
+        b = relay.DropBarrier(TOKEN, ticks=4000, hold_tick=99, hold_seconds=0, relative_real=True, clients=3, lookahead=2, tick_hz=30,
+                              stand_in=(3,))
+        b.enable_tick_dynamic(20, 35)
+        b.rate.add(40, 25)
+        b.states = {t: {s: {'game': 0, 'real': 0, 'digest': 'b'*64, 'blob': ''} for s in (1, 2, 3)} for t in range(0, 40)}
+        b.version = 4
+        text = b.packet('NGGO', 1, 20).decode()
+        self.assertIn('|20|2/04~1.40.25|', text)
+
+    def test_protocol_5_carries_the_entry_after_the_mask(self):
+        b = adaptive.AdaptiveBarrier(TOKEN, ticks=4000, hold_tick=99, hold_seconds=0, relative_real=True, clients=2, kmax=4, tick_hz=30,
+                                     samples=2)
+        b.schedule.add(0, 2, 3)
+        b.plan_at, b.next_policy = 0.0, 10**9
+        b.enable_tick_dynamic(20, 35)
+        b.rate.add(50, 28)
+        b.meta[10] = (None, 1, 0)
+        self.assertIn('|00~1.50.28|', b.packet('NGGO', 1, 10).decode())
+        self.assertEqual(b.packet('NGGO', 1, 10), b.packet('NGGO', 1, 10))
+        b.rate.add(90, 30)
+        self.assertIn('|00~1.50.28|', b.packet('NGGO', 1, 10).decode())   # frozen with the permit
+        b.meta[11] = (None, 1, 0)
+        self.assertIn('|00~2.90.30|', b.packet('NGGO', 1, 11).decode())
+        self.assertEqual(b.rate_net_max(), None)   # no round trips measured
+
+    def test_protocol_5_relay_and_clients_switch_together_down_then_up(self):
+        """The default session's wire: the real adaptive relay measures and plans, then 2,600 steps with a heavy third."""
+        b = adaptive.AdaptiveBarrier(TOKEN, ticks=4000, hold_tick=9999, hold_seconds=0, relative_real=True, clients=2, kmax=8, tick_hz=30,
+                                     samples=2, changes=True)
+        b.enable_tick_dynamic(20, 35)
+        cs = {s: Client(s, 30, 5, 2, 0, offset=0.25*s) for s in (1, 2)}
+        now, steps, pings = 0.0, 2600, []
+
+        def take(out, tick):
+            for a, p in out:
+                slot, text = a[1]-10000, p.decode()
+                if text.startswith('NGGO|'):
+                    cs[slot].permit(text, tick)
+                elif text.startswith('NGPING|'):
+                    pings.append((now+0.15, slot, text.split('|')[4]))     # a 150 ms round trip
+
+        def answer(tick):
+            for item in [x for x in pings if x[0] <= now]:
+                pings.remove(item)
+                take(b.receive(f'NGPONG|5|{TOKEN}|{item[1]}|{item[2]}|0'.encode(), addr(item[1]), now), tick)
+
+        def report(slot, tick):
+            c = cs[slot]
+            f = c.report(tick).decode().split('|')
+            f[9] = '0' if tick == 0 else str(len(b.schedule))
+            return b.receive('|'.join(f).encode(), addr(slot), now)
+        for s in cs:
+            take(report(s, 0), 0)
+        while not b.schedule.entries and now < 10:
+            now += 0.01
+            answer(0)
+            take(b.poll(now), 0)
+        self.assertTrue(b.schedule.entries, 'no plan')
+        take(b.advance(now), 0)
+        for tick in range(1, steps):
+            for c in cs.values():
+                c.step(tick)
+            now += 1/cs[1].rate(tick)
+            answer(tick)
+            for s in cs:
+                take(report(s, tick), tick)
+            take(b.poll(now), tick)
+            if tick % 15 == 0:
+                for s, c in cs.items():
+                    us = int(1000*(45.0 if s == 2 and tick < 700 else 8.0))
+                    b.receive(f'NGLOAD|1|{TOKEN}|{s}|{tick}|{us}|15|{us}|{c.rate(tick)}|3000'.encode(), addr(s), now)
+            b.rate_poll(now)
+            self.assertFalse(b.failed, b.failed)
+        rates = [c['hz'] for c in b.rate_changes]
+        self.assertLessEqual(min(rates), 21)                       # 45 ms a step and extra frames
+        self.assertGreater(rates[-1], min(rates))
+        expected = [(start, hz) for _, start, hz in b.rate.entries if start < steps]
+        self.assertGreaterEqual(len(expected), 3)
+        for c in cs.values():
+            self.assertEqual(c.switched, expected)
+
+    def test_a_client_that_misses_the_switch_is_caught_by_the_clock_check(self):
+        b = relay.Barrier(TOKEN, ticks=200, hold_tick=99, hold_seconds=0, relative_real=True, clients=2, lookahead=1, tick_hz=30)
+        b.enable_tick_dynamic(20, 35)
+        b.rate.add(20, 25)
+        cs = {s: Client(s, 30, 4, 2, 1, offset=s) for s in (1, 2)}
+        for tick in range(0, 30):
+            for s, c in cs.items():
+                b.receive(c.report(tick), addr(s), 0.0)
+            if b.failed:
+                break
+            for s, c in cs.items():
+                c.held.add(tick+1)
+                if s == 1:
+                    c.entries[1] = (20, 25)
+                c.step(tick+1)
+        self.assertEqual(b.failed, 'native_dt_mismatch_player_2_tick_20')
+
+    def test_loads_only_from_the_slots_report_address(self):
+        b = relay.Barrier(TOKEN, ticks=200, hold_tick=99, hold_seconds=0, relative_real=True, clients=2, lookahead=1, tick_hz=30)
+        b.enable_tick_dynamic(20, 35)
+        c = Client(1, 30, 4, 2, 1)
+        b.receive(c.report(0), addr(1), 0.0)
+        b.receive(f'NGLOAD|1|{TOKEN}|1|0|9000|30|9000|30|0'.encode(), ('127.0.0.1', 999), 0.0)
+        b.receive(f'NGLOAD|1|{"b"*32}|1|0|9000|30|9000|30|0'.encode(), addr(1), 0.0)
+        self.assertEqual(b.rate_policy.loads, {})
+        b.receive(f'NGLOAD|1|{TOKEN}|1|0|9000|30|9000|30|0'.encode(), addr(1), 0.0)
+        self.assertEqual(b.rate_policy.loads[1]['busy_us'], 9000)
+
+    def test_no_entry_before_every_played_slot_sent_a_load(self):
+        """A gate without the dynamic rate (an older release, Linux) sends none: its permits must never carry the field."""
+        b = relay.Barrier(TOKEN, ticks=4000, hold_tick=99, hold_seconds=0, relative_real=True, clients=2, lookahead=2, tick_hz=30)
+        b.enable_tick_dynamic(20, 35)
+        b.released, b.version = 200, 4
+        b.peers = {1: addr(1), 2: addr(2)}
+        for t in range(0, 12):
+            now = float(t)
+            b.receive(f'NGLOAD|1|{TOKEN}|1|{t}|60000|30|60000|30|0'.encode(), addr(1), now)
+            b.rate_poll(now)
+        self.assertEqual(b.rate.entries, [])          # slot 2 sent none, though slot 1 cannot hold the rate
+        for t in range(12, 20):
+            for s in (1, 2):
+                b.receive(f'NGLOAD|1|{TOKEN}|{s}|{t}|60000|30|60000|30|0'.encode(), addr(s), float(t))
+            b.rate_poll(float(t))
+        self.assertTrue(b.rate.entries)
+
+    def test_a_join_save_is_never_the_step_before_a_pending_switch(self):
+        import native_gate_join as join
+
+        class Rows:
+            slots, absent, lookahead = (1, 2), {2}, 2
+            rate = tick_rate.RateSchedule(30)
+
+            def next_standin_tick(self):
+                return 100
+
+            def schedule(self, *a):
+                self.placed = a
+        b = Rows()
+        c = join.JoinCoordinator(b, 2, '0'*16, lead=30, savers=[1])
+        c.start(0.0)
+        plain = c.save_tick
+        b.rate.add(plain+1, 28)
+        c.state = 'idle'
+        c.start(0.0)
+        self.assertEqual(c.save_tick, plain+1)
+
+    def test_the_plan_of_the_input_window(self):
+        """Protocol 5 plans k for the whole session: for 25 a second at least, a short one for a faster game too."""
+        def plan(rtt, hz, hi=60, dynamic=True):
+            b = adaptive.AdaptiveBarrier(TOKEN, ticks=4000, hold_tick=99, hold_seconds=0, relative_real=True, clients=2, kmax=8, tick_hz=hz)
+            if dynamic:
+                b.enable_tick_dynamic(20, hi)
+                b.rate_plan_hz = max(hz, tick_rate.PLAN_HZ)
+            k = b.plan_k(rtt)
+            self.assertEqual((b.frame_ms, b.target_hz), (1000.0/hz, hz))
+            return k
+        self.assertEqual([plan(202.7, hz, dynamic=False) for hz in (25, 35)], [6, 8])
+        self.assertEqual([plan(202.7, hz) for hz in (20, 25, 30, 35)], [6, 6, 7, 8])
+        self.assertEqual([plan(20, 25), plan(20, 25, hi=30), plan(100, 25)], [2, 1, 4])
+
+    def test_the_players_panel_names_the_rate_and_who_sets_it(self):
+        b = relay.Barrier(TOKEN, ticks=200, hold_tick=99, hold_seconds=0, relative_real=True, clients=2, lookahead=1, tick_hz=30)
+        self.assertEqual(len(b.sync_text(1).split(b'|')), 12)
+        b.enable_tick_dynamic(20, 60)
+        self.assertTrue(b.sync_text(1).endswith(b'||30:0:d'))
+        b.rate_policy.last = {'slot': 2, 'limit': 'a'}
+        self.assertTrue(b.sync_text(1).endswith(b'||30:2:a'))
+
+    def test_refusals(self):
+        with self.assertRaises(ValueError):
+            relay.Barrier(TOKEN, clients=2, lookahead=0, tick_hz=30).enable_tick_dynamic(20, 35)
+        with self.assertRaises(ValueError):
+            relay.Barrier(TOKEN, clients=2, lookahead=2, tick_hz=30, peer_window=1).enable_tick_dynamic(20, 35)
+        with self.assertRaises(ValueError):
+            relay.Barrier(TOKEN, clients=2, lookahead=2, tick_hz=40).enable_tick_dynamic(20, 35)
+        b = relay.Barrier(TOKEN, clients=2, lookahead=2, tick_hz=30)
+        self.assertEqual((b.rate_field(5), b.rate_at(9), b.rate_elapsed(30)), ('', 30, 1.0))   # off: the fixed wire
+
+    def test_cli_refuses_bad_ranges(self):
+        for extra in (['--tick-dynamic', '35:20'], ['--tick-dynamic', '20:35', '--tick-hz', '40'], ['--tick-dynamic', '20:35'],
+                      ['--tick-dynamic-busy', '0.9:0.8'], ['--tick-dynamic-plan', '35']):
+            run = subprocess.run([sys.executable, str(ROOT/'tools/dev/native_gate_relay.py'), '--port', '0', '--token', TOKEN, '--report',
+                                  str(ROOT/'.local/never.json'), *extra], capture_output=True, text=True, timeout=60)
+            self.assertNotEqual(run.returncode, 0, extra)
+            self.assertIn('tick-dynamic', run.stderr, extra)
+
+
+if __name__ == '__main__':
+    unittest.main()

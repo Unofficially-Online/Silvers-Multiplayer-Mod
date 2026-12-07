@@ -114,12 +114,24 @@ Two ways a replay family takes a guard entry over:
                            TransportPlayerToTarget (the transporter menu: a zone target, "Use Spacesuit", of a walking
                            slot 2..N is op 0x08 with the airlock's class on its own ship; slot 1's is op 0x08 with
                            the command's own class 0x2c49cb8, applied by X4's export; anything else refused).
+                           TeleportPlayerTo (the docked menu's "Go to Ship", PlatformUndockMenu: a ship of the player
+                           faction docked at the same station, another player's included): for slot 1 on foot and a
+                           walking slot 2..N, allowcontrolling false and instant true only, op 0x08 with the class
+                           0x2ba9890 (U::TeleportEvent's vtable), the ship's reference, force in the index byte, the
+                           name "ship"; applied by X4's export, slot 1 canonical, slot k inside its scope, whose
+                           TeleportEvent lockstep_pilot_teleport.h applies as a walk into that ship's room (G3).
+                           Slot 1's seat on another player's ship: a secondary post while on foot is its seat event
+                           as on its own ship (no adoption window; lockstep_pilot_foot.h PFOOT_POST there), the
+                           pilot's seat stays refused.
                            A station's control panel (U::HackPanelAction 0x2b45600): for slot 1 and a walking slot
                            2..N at a panel whose type is a hack, X4's own execute runs on the capturing client (it
                            only opens the question); StartControlPanelHack (the question's Yes) is op 0x08 with that
                            class, the panel's reference and connection name followed by the type's id (length,
                            bytes), applied by X4's export, slot 1 canonical, slot k inside its scope (its player,
                            its inventory, its memory of hacked panels); the access panels stay refused.
+                           A placed bomb's menu (U::TriggerBombAction 0x2abafb0, TriggerAllBombsAction 0x2abc200,
+                           DefuseBombAction 0x2b65e58, DetachBombAction 0x2abc2a0): op 0x08 with the class, applied by
+                           X4's own perform as X4's player, slot 1 canonical, slot k inside its scope only.
                            Slot 1's seat (class 0x2b45548) at the apply: the action's own check 0x35b400 reads the
                            client's crosshair, so it is answered yes on every client through a copy of that one
                            action object's vtable for the length of the call (0x35b400 and 0x35b8a0 pinned; the
@@ -251,6 +263,15 @@ function's entry, must agree with its owner first)
              player test                                        present_transit, slots 2..N)     ptran_gate_test): X4's answer
                                                                                                    unchanged; slot k's ship noted
                                                                                                    for its own client's scope
+  0x1def5a   may this docked ship go into its container's       lockstep_dock_store.h dks_rule   call re-pointed (own page near
+  0x416407   internal storage, 0x418250: the interact menu,     (native_gate_dock_store, every   the image): X4's answer; no for a
+  0x416674   the two pad searches, a pad others wait for, Ship  client)                          ship with any player aboard, a pad
+  0x418ca4   slots 9 (two) and 93, the scripts' request, a                                         a slot on foot stands on; at the
+  0x7cd805   module whose bays go                                                                  pad searches the ship a player
+  0x7cd8c5                                                                                         flew last
+  0x7ce1cf
+  0x7d2d43
+  0x8104e4
   0x5edf47   a superhighway's player through the camera         lockstep_highway_players.h hwp_  call re-pointed (own page near
   0x5ee8ce   anchor's controllable 0x9f9da0: HighwayScene       rule_* (native_gate_highway_     the image, the context's
   0x5ec5cc   slots 674 / 684, HighwayBooster slot 870, the      players, every client)           registers into r8 / r9 / rdx):
@@ -286,6 +307,10 @@ function's entry, must agree with its owner first)
              13, attack my current target                       every client)                    rule): X4's answer, or for a
                                                                                                    turret on a seated slot 2..N
                                                                                                    ship that slot's soft target
+  0x4f0d7b   the ship update 0x4f0bc0: call 0x4ef380 (the       lockstep_turret_boot.h           call re-pointed (own page near
+             weapon-mode update; its only call)                  tboot_update (native_gate_       the image, jmp to the rule):
+                                                                 turret_boot, every client)       skipped before the first
+                                                                                                  admitted step, X4's after
   0xb0607f   the five weapon readers of the HUD (GetPrimaryWeapon, lockstep_hud_weapons.h hudw_    call re-pointed (own page near
   0xb06c9f   GetSecondaryWeapon, GetWeaponDetails, ...2, ...3):   primary / hudw_secondary         the image, jmp to the rule): X4's
   0xb07fd9   call 0x81d530 (primary) or 0x81d590 (secondary),     (native_gate_hud_weapons,        test, and for its no under another
@@ -294,6 +319,11 @@ function's entry, must agree with its owner first)
   0xb08480                                                                                         rule: active when in the active
   0xb08949                                                                                         group of X4's player's occupied
   0xb08950                                                                                         ship (presentation only)
+  0x2b611f8  U::BombLauncher's vtable slot 674 (Move, 0x849440): lockstep_pilot_bomb.h pbomb_   8 bytes (the slot, not code): for
+             Weapon::Move, whose shot asks the PlayerBombLauncher-  move (native_gate_pilot_bomb,  a slot's launcher X4's Move in
+             ShootController (slot 14 0x7e5c20: bytes 0x38f072e/f), every client, frame thread)  the slot's scope with its trigger,
+             then the detonation by bytes 0x38f0730/1 (0x710970)                                  secondary trigger and camera pick
+                                                                                                   of the tick; else X4's Move
   0x1a2370   GetObjectCoverAbilityFaction, IsPlayerCoverable,     lockstep_cover_slots.h           E9 -> the module's own page near
   0x1b3560   CanPlayerActivateCoverAbility, GetPlayerCoverFaction (native_gate_cover_slots)       the image, the head moved to a
   0x177680   (their entries): the cover readers of client k's UI                                  trampoline (one displacement at
@@ -403,6 +433,10 @@ Modules (define, owner):
   145 TRR_STOP_REASON           lockstep_transition_rows.h (was 144, shared with the tempzone order)
   146 WX_STOP_REASON            linux/gate_warp_exit.h (native_gate_warp_exit, Linux gate only: the gate exit sum in the
                                 Windows order; whys entry_changed, block_changed)
+  147 UDV_STOP_REASON           lockstep_userdata.h (native_gate_userdata_view, a default: the profile userdata as one
+                                canonical table, the UI's own writes local; an export table entry of GetUserData,
+                                GetUserDataSigned or SetUserData no longer holds our jump at a gate tick. The arming
+                                refuses: not_started, late_or_thread, pins, exports, profile, page, patch)
   150 GWIDE_STOP_REASON         lockstep_gravidar_wide.h
   151 EVENT_RNG_STOP_REASON     lockstep_event_rng.h; Linux port LINUX_EVENT_RNG_STOP_REASON
   152 BRNG_STOP_REASON          lockstep_build_rng.h; Linux port LINUX_BUILD_RNG_STOP_REASON
@@ -440,7 +474,7 @@ Modules (define, owner):
   178 CR_STOP_REASON            lockstep_cutscene_ready.h
   179 FR_STOP_REASON            lockstep_fp_redirect.h
   180 PTF_STOP_REASON           lockstep_path_transforms.h
-  181 BPOSE_STOP_REASON         lockstep_body_pose.h
+  181 BPOSE_STOP_REASON         lockstep_body_pose.h (CreateBody's pose; the NPC greetings' poses and active bit)
   182 RF_STOP_REASON            lockstep_render_frames.h
   183 RDISP_STOP_REASON         lockstep_render_display.h (render stages 2/3: camera, motion)
   184 OPRED_STOP_REASON         lockstep_own_predict.h (own-ship prediction)
@@ -690,7 +724,26 @@ Modules (define, owner):
                                 plays only on the client of the slot it is about, slot k's space music on client k,
                                 the collect sound on the collector's client; a hooked site lost. The arming refuses:
                                 late, no_image, pins, page, protect, music_entry, collect_site; status LOCAL_AUDIO)
-  free: 109, 116-119, 122-129, 147-149, 227, 232, 233, 235.
+  257 TBOOT_STOP_REASON         lockstep_turret_boot.h (native_gate_turret_boot, a default: no turret weapon-mode update
+                                before the first admitted step; the call at 0x4f0d7b no longer ours; why site_lost. The
+                                pins refuse the arming: pins; a page or CAS failure: page, site; status TURRET_BOOT)
+  258 PBOMB_STOP_REASON         lockstep_pilot_bomb.h (native_gate_pilot_bomb, a default: U::BombLauncher's Move (vtable
+                                slot 674, 0x849440) runs for each slot's launcher in that slot's scope with the slot's
+                                trigger, secondary trigger and camera pick of the tick (PSTK_FLAG_PICK); the vtable slot
+                                lost, or a slot scope not left. The arming refuses: late, stock, pins, slot; status
+                                PILOT_BOMB)
+  259 AREAJ_STOP_REASON         lockstep_area_jobs.h (native_gate_area_jobs_defer, a default: the area job runs on X4's
+                                job thread and its post is made at the request + 30 ticks; a job that has not ended
+                                AREAJ_JOIN_MS after its post tick; why join_timeout. The arming refuses: post_site, page,
+                                page_far, page_protect, post_write; status AREA_JOBS defer=)
+  232 TRATE_STOP_REASON         lockstep_tick_rate.h (native_gate_tick_dynamic, a default: the step rate changes at an agreed
+                                step; a permit's rate entry this client cannot follow; why not_armed, entry_invalid,
+                                entry_copy, epoch, in_flight, entry_late, missed, join_rate, dt_word; status TICK_DYNAMIC,
+                                row TICK_RATE)
+  233 DKS_STOP_REASON           lockstep_dock_store.h (native_gate_dock_store, a default: one of its nine calls of 0x418250 no
+                                longer ours; why site_lost. The pins refuse the arming: pins; a page or CAS failure: page,
+                                site; status DOCK_STORE)
+  free: 109, 116-119, 122-129, 148-149, 227, 235.
 Not stop reasons although named *_STOP*: PSLOT_STOP_WAIT (a wait count),
 PFIRE_STOP, PNAT_STOP_IN_MENU, PNAT_FULL_STOP (flags, 0).
 Renumbered on 1 November 2026 (integration): region camera 130 -> 165, speak
@@ -717,11 +770,17 @@ tick). Mirrors: tools/dev/native_gate_inputs_core.lua K.KIND, tools/dev/native_g
   0x50  orders    native_gate_player_orders                        player orders v1 (alone: legacy form)
   0x53  stock     lockstep_pilot_stock.h                           stock piloting record (version byte 3)
   0x55  ui        lockstep_ui_replay.h                             UI replay events (version byte 1)
+  0x56  save      native_gate_probe.lua (native_gate_save_adapt)   periodic save report (9 bytes: version 1, the save's tick
+                                                                   u32 LE, this client's X4 save call in ms u32 LE; once
+                                                                   per save): the periodic saves' interval
   0x58  ffi       lockstep_ui_exports.h                            relayed UI calls v1 (version byte 1): records of
                   (native_gate_ffi_relay_core.lua)                 an export index and its arguments; index 0xffff a
                                                                    Lua global by name, tagged arguments
   0x59  hybrid    lockstep_hybrid.h (native_gate_hybrid)           hybrid sector record (version byte 1): state tick,
                                                                    sector key, movers, digest, round-robin poses
+  0x5a  mapview   native_gate_map_fresh_core.lua                   the sectors and highways a player's map shows, changes only:
+                  (native_gate_map_fresh)                          version byte 1, then 1..4 of 6 bytes (1 add or 0 remove, the
+                                                                   runtime ID, 5 bytes little endian)
   free: every other value; a new kind needs the C container, both mirrors and their tests in the same commit.
 
 6. MD UI EVENT SCREENS, IDENTITY STEP KINDS AND SESSION-SAVE CUES (names, not numbers; one owner each)

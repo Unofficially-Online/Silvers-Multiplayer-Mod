@@ -120,7 +120,7 @@ class Helper(unittest.TestCase):
 
     def test_join_restarts_x4_for_the_session(self):
         self.assertIn("phase = 'idle'", self.state())
-        self.assertIn('2 players, coop, 40 minutes', self.state())
+        self.assertIn("'2 players, coop'", self.state())   # its recipe's 40 minutes are no limit (session.game_minutes)
         self.assertIn("phase = 'restart'", self.state('join'))     # the page quits X4 on this
         self.assertIn("phase = 'restart'", self.state())
         time.sleep(0.5)
@@ -203,7 +203,7 @@ class Helper(unittest.TestCase):
         rows = [g.drawn[i] for i in range(1, len(g.drawn) + 1)]
         self.assertEqual([r.id for r in rows][6:], ['line', 'x4lan_lobby_join', 'x4lan_lobby_cancel'])
         frames(40)
-        self.assertEqual(rows[0].name(), '2 players, coop, 40 minutes')
+        self.assertEqual(rows[0].name(), '2 players, coop')
         self.assertTrue(rows[7].selectable())
         rows[7].callback()                                         # Join: the helper sees the open of <pipe>-join
         self.assertEqual(self.helper.phase, 'restart')

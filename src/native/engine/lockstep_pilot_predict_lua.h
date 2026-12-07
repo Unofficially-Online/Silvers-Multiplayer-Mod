@@ -25,7 +25,7 @@ static int lua_pilot_predict_frame(lua_State *L) {
     p_lua_pushnil(L);p_lua_pushlstring(L,why,strlen(why));return 2;
 }
 static int lua_pilot_predict_status(lua_State *L) {
-    char out[16384];int n=accept_ui() && predict_armed?predict_status(out,sizeof(out)):0;
+    char out[16384];out[0]=0;int n=srow_done("pilot_predict_status",out,sizeof(out),accept_ui() && predict_armed?predict_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_pilot_predict_raw(lua_State *L) {

@@ -808,7 +808,7 @@ static int lua_pilot_aim_script(lua_State *L) {
     p_lua_pushnumber(L,ok);return 1;
 }
 static int lua_pilot_aim_status(lua_State *L) {
-    char out[1536];int n=paim_status(out,sizeof(out));
+    char out[1536];out[0]=0;int n=srow_done("pilot_aim_status",out,sizeof(out),paim_status(out,sizeof(out)));
     if(n>(int)sizeof(out)-1) n=(int)sizeof(out)-1;
     p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;
 }

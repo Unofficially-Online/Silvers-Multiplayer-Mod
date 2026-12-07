@@ -124,6 +124,9 @@
 #define JOIN_SAVE_GAME 0x3d196f0u
 #define JOIN_SAVE_COUNTDOWN 0x3d198a8u
 #define JOIN_SAVE_MODIFIED 0x31c20c7u
+/* X4's compresssaves option (a byte the config parser 0x121ec9e sets; GameClass::Save reads it at 0x9f0f3b to write
+ * .xml.gz, else .xml). The join save runs with it 0: the writer thread compresses (join_save_gzip). */
+#define JOIN_SAVE_COMPRESS 0x2f4b9bdu
 #define JOIN_CTX_LIST 0x6cf2808u        /* AI::g_AIScriptContextList head: the first AIScriptContext */
 #define JOIN_CTX_TAIL 0x6cf2de0u        /* its tail: the last one */
 #define JOIN_CTX_PREV 0xb0u
@@ -167,7 +170,7 @@
 enum {JOIN_SEC_GATE=1,JOIN_SEC_IDS,JOIN_SEC_WAKE,JOIN_SEC_WAKEVEC,JOIN_SEC_MDHEAP,JOIN_SEC_MODULES,JOIN_SEC_CTX,JOIN_SEC_LUA,
       JOIN_SEC_HEALTH,JOIN_SEC_POSE,JOIN_SEC_SHIELD,JOIN_SEC_NAV,JOIN_SEC_ATTN,JOIN_SEC_KEYS,JOIN_SEC_PATH,JOIN_SEC_REGION,JOIN_SEC_FLIGHT,JOIN_SEC_SPLINE,
       JOIN_SEC_AGENT,JOIN_SEC_ROUTE,JOIN_SEC_PARAM,JOIN_SEC_DOCK,JOIN_SEC_STEER,JOIN_SEC_STEERPT,JOIN_SEC_SOLVER,JOIN_SEC_BULLET,
-      JOIN_SEC_GRAV,JOIN_SEC_GRAVC,JOIN_SEC_GRAVS,JOIN_SEC_SPLM,JOIN_SEC_SPLME,JOIN_SEC_SPLMSEG,JOIN_SEC_GRAVN,JOIN_SEC_GRAVP,JOIN_SEC_GRAVQ,JOIN_SEC_JOBE,JOIN_SEC_EVQT,JOIN_SEC_GRAVD,JOIN_SEC_VIEWK,JOIN_SEC_VIEWKC,JOIN_SEC_VIEWF,JOIN_SEC_VIEWP,JOIN_SEC_SHOOT,JOIN_SEC_ATTK,JOIN_SEC_LIVEF,JOIN_SEC_SPEC,JOIN_SEC_NAVC,JOIN_SEC_JOBS,JOIN_SEC_GONE,JOIN_SEC_BODY,JOIN_SEC_BUPD,JOIN_SEC_LDC,JOIN_SEC_NAVT,JOIN_SEC_NMESH,JOIN_SEC_NOCT,JOIN_SEC_AGTT,JOIN_SEC_AGCB,JOIN_SEC_PBNK,JOIN_SEC_PEND,JOIN_SEC_GRAVB,JOIN_SEC_VIEWL,JOIN_SEC_IKV,JOIN_SEC_RCNT,JOIN_SEC_ECOS,JOIN_SEC_SHPW,JOIN_SEC_TRDN,JOIN_SEC_NPCA,JOIN_SEC_JOBG,JOIN_SEC_CODE,JOIN_SEC_ENGR,JOIN_SEC_SHGR,JOIN_SEC_BNDS,JOIN_SEC_OMGS,JOIN_SEC_RESV,JOIN_SEC_PCSV,JOIN_SEC_CONN,JOIN_SEC_WARP,JOIN_SEC_ARES,JOIN_SEC_LSTN,JOIN_SEC_UNDK,JOIN_SEC_SRCS,JOIN_SEC_FOBJ,JOIN_SEC_CUEI,JOIN_SEC_ANIS,JOIN_SEC_ANIL,JOIN_SEC_ZREF,JOIN_SEC_SREF,JOIN_SEC_PMOD,JOIN_SEC_NEED,JOIN_SEC_ACCT,JOIN_SEC_KIDS,JOIN_SEC_DOOR,JOIN_SEC_DRON,JOIN_SEC_REFP,JOIN_SEC_SPWN,JOIN_SEC_DKEY,JOIN_SEC_DEFR,JOIN_SEC_BCLK,JOIN_SEC_HWCF};
+      JOIN_SEC_GRAV,JOIN_SEC_GRAVC,JOIN_SEC_GRAVS,JOIN_SEC_SPLM,JOIN_SEC_SPLME,JOIN_SEC_SPLMSEG,JOIN_SEC_GRAVN,JOIN_SEC_GRAVP,JOIN_SEC_GRAVQ,JOIN_SEC_JOBE,JOIN_SEC_EVQT,JOIN_SEC_GRAVD,JOIN_SEC_VIEWK,JOIN_SEC_VIEWKC,JOIN_SEC_VIEWF,JOIN_SEC_VIEWP,JOIN_SEC_SHOOT,JOIN_SEC_ATTK,JOIN_SEC_LIVEF,JOIN_SEC_SPEC,JOIN_SEC_NAVC,JOIN_SEC_JOBS,JOIN_SEC_GONE,JOIN_SEC_BODY,JOIN_SEC_BUPD,JOIN_SEC_LDC,JOIN_SEC_NAVT,JOIN_SEC_NMESH,JOIN_SEC_NOCT,JOIN_SEC_AGTT,JOIN_SEC_AGCB,JOIN_SEC_PBNK,JOIN_SEC_PEND,JOIN_SEC_GRAVB,JOIN_SEC_VIEWL,JOIN_SEC_IKV,JOIN_SEC_RCNT,JOIN_SEC_ECOS,JOIN_SEC_SHPW,JOIN_SEC_TRDN,JOIN_SEC_NPCA,JOIN_SEC_JOBG,JOIN_SEC_CODE,JOIN_SEC_ENGR,JOIN_SEC_SHGR,JOIN_SEC_BNDS,JOIN_SEC_OMGS,JOIN_SEC_RESV,JOIN_SEC_PCSV,JOIN_SEC_CONN,JOIN_SEC_WARP,JOIN_SEC_ARES,JOIN_SEC_LSTN,JOIN_SEC_UNDK,JOIN_SEC_SRCS,JOIN_SEC_FOBJ,JOIN_SEC_CUEI,JOIN_SEC_ANIS,JOIN_SEC_ANIL,JOIN_SEC_ZREF,JOIN_SEC_SREF,JOIN_SEC_PMOD,JOIN_SEC_NEED,JOIN_SEC_ACCT,JOIN_SEC_KIDS,JOIN_SEC_DOOR,JOIN_SEC_DRON,JOIN_SEC_REFP,JOIN_SEC_SPWN,JOIN_SEC_DKEY,JOIN_SEC_DEFR,JOIN_SEC_BCLK,JOIN_SEC_HWCF,JOIN_SEC_TURT,JOIN_SEC_SMOV,JOIN_SEC_BAYF};
 /* Package versions: 1 (sections GATE..LUA), 2 (and the world side table HEALTH, POSE: lockstep_join_world.h), 3 (and SHIELD,
  * NAV, ATTN, KEYS: the shield groups' other census fields, flying ships' navigation state, every object's attention level and
  * due, the gate's first-call key tables; J1 j1-12, report 1.7), 4 (and PATH, REGION: the pathing manager's agent batches and
@@ -184,7 +187,7 @@ enum {JOIN_SEC_GATE=1,JOIN_SEC_IDS,JOIN_SEC_WAKE,JOIN_SEC_WAKEVEC,JOIN_SEC_MDHEA
  * the Gravidar zone groups' neighbour lists, which X4 builds when a zone is added: j1-37).
  * A version 11, 10, 9, 8, 7, 6, 5, 4, 3, 2 or 1 package is still read; a strict joiner refuses it (package_v11 ... package_v1). */
 #define JOIN_PACKAGE_VERSION 13u
-#define JOIN_SECTIONS(version) ((version)>=13?99u:(version)>=12?35u:(version)>=11?29u:(version)>=10?26u:(version)>=9?24u:(version)>=8?22u:(version)>=7?20u:(version)>=6?19u:(version)>=5?18u:(version)>=4?16u:(version)>=3?14u:\
+#define JOIN_SECTIONS(version) ((version)>=13?102u:(version)>=12?35u:(version)>=11?29u:(version)>=10?26u:(version)>=9?24u:(version)>=8?22u:(version)>=7?20u:(version)>=6?19u:(version)>=5?18u:(version)>=4?16u:(version)>=3?14u:\
                                 (version)>=2?10u:8u)
 /* FAILED/ABORT reasons, shared with native_gate_join.py REASONS and native_gate_join_core.lua. */
 enum {JOIN_WHY_NONE,JOIN_WHY_NOT_ARMED,JOIN_WHY_NOT_POSSIBLE,JOIN_WHY_SAVE_FAILED,JOIN_WHY_FILE_MISSING,JOIN_WHY_CAPTURE,
@@ -479,8 +482,11 @@ typedef struct {uint64_t last;uint32_t flags,len;char cursor[JOIN_JOBE_CURSOR];}
  * UpdateEngineParametersEvents up to 8 s apart, 1,457 UpdateBuildEvents of the joiner's own. One record per event: the source as a
  * portable ID (0 with UNMAPPED), the class (vtable RVA), its type ID (slot 1), its place among the source's events, the time (bits);
  * sorted by (portable, class, time, place). */
-/* RUNTIME: a source without a portable ID (a sector) by its runtime ID, which the joiner's load keeps; UNMAPPED: none at all. */
-enum {JOIN_EVQT_UNMAPPED=1u,JOIN_EVQT_RUNTIME=2u};
+/* RUNTIME: a source without a portable ID (a sector) by its runtime ID, which the joiner's load keeps; UNMAPPED: none at all.
+ * PAYLOAD (4 Dec): a second record of an NPCCreatedEvent naming the event's NPC (event +0x18, its runtime ID) instead of its
+ * source, which is the universe's one event source for every NPC (g_Universe+0x228, 0x6bf946): the joiner's boot hold keeps
+ * the session's NPC created events by it (join_npc_event_session). Never with UNMAPPED. */
+enum {JOIN_EVQT_UNMAPPED=1u,JOIN_EVQT_RUNTIME=2u,JOIN_EVQT_PAYLOAD=4u};
 typedef struct {uint64_t portable;uint32_t cls,type,index,flags;uint64_t time;} join_evqt_rec;
 /* GRAVD (version 13, report 1.17): every ship's cached parent in both views of the component view cache (object+0xe0+view*0x80, +0):
  * the radar's gather drops objects whose cached parent is an internal dock (StaticObjectCheckerByIsCachedDockedInternally, Ship slot
@@ -792,6 +798,20 @@ typedef struct {uint64_t id,over_tick;uint32_t motion,slot;uint64_t start,whole;
 #define JOIN_HWCF_MAX 256u
 typedef struct {uint64_t portable;uint16_t index,count;uint32_t frac;} join_hwcf_rec;
 static int join_hwcf_shape(const join_hwcf_rec *r,uint32_t n);   /* lockstep_join_world.h */
+/* TURT (v13, section 100; 5 Dec): every weapon's next weapon-mode update time (+0x360, a double), by portable ID: the ship's update
+ * 0x4f0bc0 calls 0x4ef380 for its weapons, which returns while +0x360 lies ahead and else sets it to now + 1 + a draw of the
+ * thread's word; the save keeps no such time (friendsaves, 5 Dec: a hot joiner's turrets fell due on other ticks than the
+ * session's and moved the ships' keyed words). By portable ID, each once (lockstep_join_world.h). */
+typedef struct {uint64_t portable;double next;} join_turt_rec;
+/* SMOV (v13, section 101; 5 Dec): a drifting wreck's parts' static movement controllers: every object whose controller (+0x200) is a
+ * U::StaticMovementController under a parent whose controller is a U::LinearDecelerationController, by portable ID, with the
+ * controller's transform (+0x10, 64 bytes). Runs d9 and d10: the joiner's load left the engine of a laser tower wreck without the
+ * static controller the session's had (its cockpit and weapon got theirs), the one object of 532525 apart at T+1 and the navmesh
+ * apart from T+28 (lockstep_join_world.h). By portable ID, each once. */
+typedef struct {uint64_t portable;unsigned char xf[64];} join_smov_rec;
+/* BAYF (v13, section 102; 5 Dec): a docking bay's flag +0x36c where it is not 1, by portable ID (lockstep_join_world.h): the save
+ * keeps no such field and a load leaves every bay at 1; the undock queue's serve asks for it. By portable ID, each once. */
+typedef struct {uint64_t portable;uint32_t flag,pad;} join_bayf_rec;
 /* PCSV (v13, section 75): every PlayerController's own motion solver (the controller+0x3b0 .. +0x1930f, built by 0xd47ac0 like an
  * Agent's), by the ship's portable ID, in SOLVER's record (kind PSLOT_VTABLE; lockstep_join_world.h). */
 /* OMGS (v13, section 73): each steering ship's two OmegaSwitched controllers (Agent+0xf80's +0xa0c8 and +0x16398), the object
@@ -803,7 +823,7 @@ typedef struct {uint64_t portable;uint32_t which,pad;unsigned char data[JOIN_OMG
 _Static_assert(sizeof(join_splm_rec)==1264 && sizeof(join_splme_rec)==192 && sizeof(join_gravn_rec)==32 && sizeof(join_gravp_rec)==80 &&
                sizeof(join_gravq_rec)==48 && sizeof(join_jobe_rec)==128 && sizeof(join_evqt_rec)==32 &&
                sizeof(join_gravd_rec)==24 && sizeof(join_viewk_rec)==24 && sizeof(join_viewkc_rec)==24 &&
-               sizeof(join_viewf_rec)==24 && sizeof(join_viewp_rec)==72 && sizeof(join_shoot_rec)==104 && sizeof(join_attk_rec)==48 && sizeof(join_livef_rec)==16 && sizeof(join_spec_rec)==40 && sizeof(join_navc_rec)==104 && sizeof(join_jobs_rec)==24 && sizeof(join_gone_rec)==8 && sizeof(join_body_rec)==208 && sizeof(join_bupd_rec)==16 && sizeof(join_ldc_rec)==128 && sizeof(join_navt_rec)==128 && sizeof(join_nmesh_rec)==8 && sizeof(join_noct_rec)==40 && sizeof(join_agtt_rec)==32 && sizeof(join_agcb_rec)==1032 && sizeof(join_pbnk_rec)==376 && sizeof(join_pend_rec)==16 && sizeof(join_gravb_rec)==24 && sizeof(join_viewl_rec)==16 && sizeof(join_ikv_rec)==40 && sizeof(join_rcnt_rec)==16 && sizeof(join_ecos_rec)==24 && sizeof(join_shpw_rec)==56 && sizeof(join_trdn_rec)==16 && sizeof(join_npca_rec)==64 && sizeof(join_jobg_rec)==16 && sizeof(join_code_rec)==8 && sizeof(join_engr_rec)==40 && sizeof(join_shgr_rec)==40 && sizeof(join_bnds_rec)==216 && sizeof(join_omgs_rec)==8776 && sizeof(join_resv_rec)==144 && sizeof(join_conn_rec)==32 && sizeof(join_warp_rec)==88 && sizeof(join_ares_rec)==224 && sizeof(join_lstn_rec)==40 && sizeof(join_undk_rec)==224 && sizeof(join_srcs_rec)==40 && sizeof(join_fobj_rec)==32 && sizeof(join_cuei_rec)==16 && sizeof(join_anis_rec)==136 && sizeof(join_anil_rec)==32 && sizeof(join_zref_rec)==24 && sizeof(join_sref_rec)==56 && sizeof(join_pmod_rec)==24 && sizeof(join_need_rec)==24 && sizeof(join_acct_rec)==16 && sizeof(join_kids_rec)==24 && sizeof(join_door_rec)==16 && sizeof(join_dron_rec)==24 && sizeof(join_refp_rec)==40 && sizeof(join_spwn_rec)==40 && sizeof(join_dkey_rec)==16 && sizeof(join_defr_rec)==72 && sizeof(join_bclk_rec)==40 && sizeof(join_hwcf_rec)==16,
+               sizeof(join_viewf_rec)==24 && sizeof(join_viewp_rec)==72 && sizeof(join_shoot_rec)==104 && sizeof(join_attk_rec)==48 && sizeof(join_livef_rec)==16 && sizeof(join_spec_rec)==40 && sizeof(join_navc_rec)==104 && sizeof(join_jobs_rec)==24 && sizeof(join_gone_rec)==8 && sizeof(join_body_rec)==208 && sizeof(join_bupd_rec)==16 && sizeof(join_ldc_rec)==128 && sizeof(join_navt_rec)==128 && sizeof(join_nmesh_rec)==8 && sizeof(join_noct_rec)==40 && sizeof(join_agtt_rec)==32 && sizeof(join_agcb_rec)==1032 && sizeof(join_pbnk_rec)==376 && sizeof(join_pend_rec)==16 && sizeof(join_gravb_rec)==24 && sizeof(join_viewl_rec)==16 && sizeof(join_ikv_rec)==40 && sizeof(join_rcnt_rec)==16 && sizeof(join_ecos_rec)==24 && sizeof(join_shpw_rec)==56 && sizeof(join_trdn_rec)==16 && sizeof(join_npca_rec)==64 && sizeof(join_jobg_rec)==16 && sizeof(join_code_rec)==8 && sizeof(join_engr_rec)==40 && sizeof(join_shgr_rec)==40 && sizeof(join_bnds_rec)==216 && sizeof(join_omgs_rec)==8776 && sizeof(join_resv_rec)==144 && sizeof(join_conn_rec)==32 && sizeof(join_warp_rec)==88 && sizeof(join_ares_rec)==224 && sizeof(join_lstn_rec)==40 && sizeof(join_undk_rec)==224 && sizeof(join_srcs_rec)==40 && sizeof(join_fobj_rec)==32 && sizeof(join_cuei_rec)==16 && sizeof(join_anis_rec)==136 && sizeof(join_anil_rec)==32 && sizeof(join_zref_rec)==24 && sizeof(join_sref_rec)==56 && sizeof(join_pmod_rec)==24 && sizeof(join_need_rec)==24 && sizeof(join_acct_rec)==16 && sizeof(join_kids_rec)==24 && sizeof(join_door_rec)==16 && sizeof(join_dron_rec)==24 && sizeof(join_refp_rec)==40 && sizeof(join_spwn_rec)==40 && sizeof(join_dkey_rec)==16 && sizeof(join_defr_rec)==72 && sizeof(join_bclk_rec)==40 && sizeof(join_hwcf_rec)==16 && sizeof(join_turt_rec)==16 && sizeof(join_bayf_rec)==16 && sizeof(join_smov_rec)==72,
                "join v12 record layout (native_gate_join.py)");
 typedef struct {
     uint64_t tick,game,real;uint32_t wire_version,clients,lookahead,tick_hz,slot,md_seq;uint64_t rid_next,created_generation;
@@ -835,7 +855,7 @@ typedef struct {
     join_solver_rec *solver;uint32_t nsolver;join_bullet_rec *bullet;uint32_t nbullet; /* version 10 */
     join_grav_rec *grav;uint32_t ngrav;join_gravc_rec *gravc;uint32_t ngravc;join_gravs_rec *gravs;uint32_t ngravs;   /* version 11 */
     join_splm_rec *splm;uint32_t nsplm;join_splme_rec *splme;uint32_t nsplme;join_spline_rec *splmseg;uint32_t nsplmseg;   /* version 12 */
-    join_gravn_rec *gravn;uint32_t ngravn;join_gravp_rec *gravp;uint32_t ngravp;join_gravq_rec *gravq;uint32_t ngravq;join_jobe_rec *jobe;uint32_t njobe;join_evqt_rec *evqt;uint32_t nevqt;join_gravd_rec *gravd;uint32_t ngravd;join_viewk_rec *viewk;uint32_t nviewk;join_viewkc_rec *viewkc;uint32_t nviewkc;join_viewf_rec *viewf;uint32_t nviewf;join_viewp_rec *viewp;uint32_t nviewp;join_shoot_rec *shoot;uint32_t nshoot;join_attk_rec *attk;uint32_t nattk;join_livef_rec *livef;uint32_t nlivef;join_spec_rec *spec;uint32_t nspec;join_navc_rec *navc;uint32_t nnavc;join_jobs_rec *jobs;uint32_t njobs;join_gone_rec *gone;uint32_t ngone;join_body_rec *body;uint32_t nbody;join_bupd_rec *bupd;uint32_t nbupd;join_ldc_rec *ldc;uint32_t nldc;join_navt_rec *navt;uint32_t nnavt;join_nmesh_rec *nmesh;uint32_t nnmesh;join_noct_rec *noct;uint32_t nnoct;join_agtt_rec *agtt;uint32_t nagtt;join_agcb_rec *agcb;uint32_t nagcb;join_pbnk_rec *pbnk;uint32_t npbnk;join_pend_rec *pend;uint32_t npend;join_gravb_rec *gravb;uint32_t ngravb;join_viewl_rec *viewl;uint32_t nviewl;join_ikv_rec *ikv;uint32_t nikv;join_rcnt_rec *rcnt;uint32_t nrcnt;join_ecos_rec *ecos;uint32_t necos;join_shpw_rec *shpw;uint32_t nshpw;join_trdn_rec *trdn;uint32_t ntrdn;join_npca_rec *npca;uint32_t nnpca;join_jobg_rec *jobg;uint32_t njobg;join_code_rec *code;uint32_t ncode;join_engr_rec *engr;uint32_t nengr;join_shgr_rec *shgr;uint32_t nshgr;join_bnds_rec *bnds;uint32_t nbnds;join_omgs_rec *omgs;uint32_t nomgs;join_resv_rec *resv;uint32_t nresv;join_solver_rec *pcsv;uint32_t npcsv;join_conn_rec *conn;uint32_t nconn;join_warp_rec *warp;uint32_t nwarp;join_ares_rec *ares;uint32_t nares;join_lstn_rec *lstn;uint32_t nlstn;join_undk_rec *undk;uint32_t nundk;join_srcs_rec *srcs;uint32_t nsrcs;join_fobj_rec *fobj;uint32_t nfobj;join_cuei_rec *cuei;uint32_t ncuei;join_anis_rec *anis;uint32_t nanis;join_anil_rec *anil;uint32_t nanil;join_zref_rec *zref;uint32_t nzref;join_sref_rec *sref;uint32_t nsref;join_pmod_rec *pmod;uint32_t npmod;join_need_rec *need;uint32_t nneed;join_acct_rec *acct;uint32_t nacct;join_kids_rec *kids;uint32_t nkids;join_door_rec *door;uint32_t ndoor;join_dron_rec *dron;uint32_t ndron;join_refp_rec *refp;uint32_t nrefp;join_spwn_rec *spwn;uint32_t nspwn;join_dkey_rec *dkey;uint32_t ndkey;join_defr_rec *defr;uint32_t ndefr;join_bclk_rec *bclk;uint32_t nbclk;join_hwcf_rec *hwcf;uint32_t nhwcf;
+    join_gravn_rec *gravn;uint32_t ngravn;join_gravp_rec *gravp;uint32_t ngravp;join_gravq_rec *gravq;uint32_t ngravq;join_jobe_rec *jobe;uint32_t njobe;join_evqt_rec *evqt;uint32_t nevqt;join_gravd_rec *gravd;uint32_t ngravd;join_viewk_rec *viewk;uint32_t nviewk;join_viewkc_rec *viewkc;uint32_t nviewkc;join_viewf_rec *viewf;uint32_t nviewf;join_viewp_rec *viewp;uint32_t nviewp;join_shoot_rec *shoot;uint32_t nshoot;join_attk_rec *attk;uint32_t nattk;join_livef_rec *livef;uint32_t nlivef;join_spec_rec *spec;uint32_t nspec;join_navc_rec *navc;uint32_t nnavc;join_jobs_rec *jobs;uint32_t njobs;join_gone_rec *gone;uint32_t ngone;join_body_rec *body;uint32_t nbody;join_bupd_rec *bupd;uint32_t nbupd;join_ldc_rec *ldc;uint32_t nldc;join_navt_rec *navt;uint32_t nnavt;join_nmesh_rec *nmesh;uint32_t nnmesh;join_noct_rec *noct;uint32_t nnoct;join_agtt_rec *agtt;uint32_t nagtt;join_agcb_rec *agcb;uint32_t nagcb;join_pbnk_rec *pbnk;uint32_t npbnk;join_pend_rec *pend;uint32_t npend;join_gravb_rec *gravb;uint32_t ngravb;join_viewl_rec *viewl;uint32_t nviewl;join_ikv_rec *ikv;uint32_t nikv;join_rcnt_rec *rcnt;uint32_t nrcnt;join_ecos_rec *ecos;uint32_t necos;join_shpw_rec *shpw;uint32_t nshpw;join_trdn_rec *trdn;uint32_t ntrdn;join_npca_rec *npca;uint32_t nnpca;join_jobg_rec *jobg;uint32_t njobg;join_code_rec *code;uint32_t ncode;join_engr_rec *engr;uint32_t nengr;join_shgr_rec *shgr;uint32_t nshgr;join_bnds_rec *bnds;uint32_t nbnds;join_omgs_rec *omgs;uint32_t nomgs;join_resv_rec *resv;uint32_t nresv;join_solver_rec *pcsv;uint32_t npcsv;join_conn_rec *conn;uint32_t nconn;join_warp_rec *warp;uint32_t nwarp;join_ares_rec *ares;uint32_t nares;join_lstn_rec *lstn;uint32_t nlstn;join_undk_rec *undk;uint32_t nundk;join_srcs_rec *srcs;uint32_t nsrcs;join_fobj_rec *fobj;uint32_t nfobj;join_cuei_rec *cuei;uint32_t ncuei;join_anis_rec *anis;uint32_t nanis;join_anil_rec *anil;uint32_t nanil;join_zref_rec *zref;uint32_t nzref;join_sref_rec *sref;uint32_t nsref;join_pmod_rec *pmod;uint32_t npmod;join_need_rec *need;uint32_t nneed;join_acct_rec *acct;uint32_t nacct;join_kids_rec *kids;uint32_t nkids;join_door_rec *door;uint32_t ndoor;join_dron_rec *dron;uint32_t ndron;join_refp_rec *refp;uint32_t nrefp;join_spwn_rec *spwn;uint32_t nspwn;join_dkey_rec *dkey;uint32_t ndkey;join_defr_rec *defr;uint32_t ndefr;join_bclk_rec *bclk;uint32_t nbclk;join_hwcf_rec *hwcf;uint32_t nhwcf;join_turt_rec *turt;uint32_t nturt;join_smov_rec *smov;uint32_t nsmov;join_bayf_rec *bayf;uint32_t nbayf;
     unsigned char save_sha[32];uint64_t save_bytes;uint32_t flags,version;
 } join_tables;
 /* The engine as the module sees it; tests build a synthetic one. */
@@ -862,7 +882,7 @@ static struct {
     int state,mode;unsigned why,slot_k,mask;uint64_t tick;char name[24];WCHAR folder[MAX_PATH];uintptr_t mw_tls;
     unsigned char package_sha[32],portable[16],save_sha[32];uint64_t save_bytes,package_bytes,save_us,capture_us;
     unsigned modified_cleared,possible;char detail[320];char *lua;size_t lua_len;uint32_t nlua;unsigned char fixture[12];
-    uint32_t health,pose,shield,nav,attn,keys,path,region,flight,spline,agent,route,param,dock,steer,steerpt,solver,bullet,grav,gravc,gravs,splm,splme,splmseg,gravn,gravp,gravq,jobe,evqt,gravd,viewk,viewkc,viewf,viewp,shoot,attk,livef,spec,navc,jobs,gone,body,bupd,ldc,navt,nmesh,noct,agtt,agcb,pbnk,pend,gravb,viewl,ikv,rcnt,ecos,shpw,trdn,npca,jobg,code,engr,shgr,bnds,omgs,resv,pcsv,conn,warp,ares,lstn,undk,srcs,fobj,anis,anil,zref,sref,pmod,need,acct,kids,door,dron,refp,spwn,dkey,defr,bclk,hwcf;   /* the world side table at the last capture */
+    uint32_t health,pose,shield,nav,attn,keys,path,region,flight,spline,agent,route,param,dock,steer,steerpt,solver,bullet,grav,gravc,gravs,splm,splme,splmseg,gravn,gravp,gravq,jobe,evqt,gravd,viewk,viewkc,viewf,viewp,shoot,attk,livef,spec,navc,jobs,gone,body,bupd,ldc,navt,nmesh,noct,agtt,agcb,pbnk,pend,gravb,viewl,ikv,rcnt,ecos,shpw,trdn,npca,jobg,code,engr,shgr,bnds,omgs,resv,pcsv,conn,warp,ares,lstn,undk,srcs,fobj,anis,anil,zref,sref,pmod,need,acct,kids,door,dron,refp,spwn,dkey,defr,bclk,hwcf,turt,smov,bayf;   /* the world side table at the last capture */
     uint32_t solver_over,bullet_fault;                                         /* dormant solvers past the cap, bullets not readable */
     uint32_t solver_mapped;                                                    /* version 12: solver qwords that were addresses of this process */
     uint32_t gravq_global,gravq_busy;                                          /* GRAVQ: entries in the event queue at T (not carried), worker not idle */
@@ -978,7 +998,7 @@ static int join_grow(void **items,uint32_t *count,uint32_t *cap,size_t size) {
 static void join_tables_free(join_tables *t) {
     free(t->ctx);free(t->wake);free(t->vec);free(t->md);free(t->ids);free(t->modules);free(t->lua);free(t->health);free(t->pose);
     free(t->shield);free(t->nav);free(t->attn);free(t->keys);free(t->path);free(t->region);free(t->flight);free(t->spline);free(t->agent);
-    free(t->route);free(t->param);free(t->dock);free(t->steer);free(t->steerpt);free(t->solver);free(t->bullet);free(t->grav);free(t->gravc);free(t->gravs);free(t->splm);free(t->splme);free(t->splmseg);free(t->gravn);free(t->gravp);free(t->gravq);free(t->jobe);free(t->evqt);free(t->gravd);free(t->viewk);free(t->viewkc);free(t->viewf);free(t->viewp);free(t->shoot);free(t->attk);free(t->livef);free(t->spec);free(t->navc);free(t->jobs);free(t->gone);free(t->body);free(t->bupd);free(t->ldc);free(t->navt);free(t->nmesh);free(t->noct);free(t->agtt);free(t->agcb);free(t->pbnk);free(t->pend);free(t->gravb);free(t->viewl);free(t->ikv);free(t->rcnt);free(t->ecos);free(t->shpw);free(t->trdn);free(t->npca);free(t->jobg);free(t->code);free(t->engr);free(t->shgr);free(t->bnds);free(t->omgs);free(t->resv);free(t->pcsv);free(t->conn);free(t->warp);free(t->ares);free(t->lstn);free(t->undk);free(t->srcs);free(t->fobj);free(t->cuei);free(t->anis);free(t->anil);free(t->zref);free(t->sref);free(t->pmod);free(t->need);free(t->acct);free(t->kids);free(t->door);free(t->dron);free(t->refp);free(t->spwn);free(t->dkey);free(t->defr);free(t->bclk);free(t->hwcf);memset(t,0,sizeof(*t));
+    free(t->route);free(t->param);free(t->dock);free(t->steer);free(t->steerpt);free(t->solver);free(t->bullet);free(t->grav);free(t->gravc);free(t->gravs);free(t->splm);free(t->splme);free(t->splmseg);free(t->gravn);free(t->gravp);free(t->gravq);free(t->jobe);free(t->evqt);free(t->gravd);free(t->viewk);free(t->viewkc);free(t->viewf);free(t->viewp);free(t->shoot);free(t->attk);free(t->livef);free(t->spec);free(t->navc);free(t->jobs);free(t->gone);free(t->body);free(t->bupd);free(t->ldc);free(t->navt);free(t->nmesh);free(t->noct);free(t->agtt);free(t->agcb);free(t->pbnk);free(t->pend);free(t->gravb);free(t->viewl);free(t->ikv);free(t->rcnt);free(t->ecos);free(t->shpw);free(t->trdn);free(t->npca);free(t->jobg);free(t->code);free(t->engr);free(t->shgr);free(t->bnds);free(t->omgs);free(t->resv);free(t->pcsv);free(t->conn);free(t->warp);free(t->ares);free(t->lstn);free(t->undk);free(t->srcs);free(t->fobj);free(t->cuei);free(t->anis);free(t->anil);free(t->zref);free(t->sref);free(t->pmod);free(t->need);free(t->acct);free(t->kids);free(t->door);free(t->dron);free(t->refp);free(t->spwn);free(t->dkey);free(t->defr);free(t->bclk);free(t->hwcf);free(t->turt);free(t->smov);free(t->bayf);memset(t,0,sizeof(*t));
 }
 static uint64_t join_bits(double v) {uint64_t b;memcpy(&b,&v,8);return b;}
 static double join_double(uint64_t b) {double v;memcpy(&v,&b,8);return v;}
@@ -1646,6 +1666,9 @@ static int join_package_build(join_tables *t,join_buf *b) {
     join_section(b,JOIN_SEC_DEFR,t->ndefr,t->defr,(uint64_t)t->ndefr*sizeof(*t->defr));
     join_section(b,JOIN_SEC_BCLK,t->nbclk,t->bclk,(uint64_t)t->nbclk*sizeof(*t->bclk));
     join_section(b,JOIN_SEC_HWCF,t->nhwcf,t->hwcf,(uint64_t)t->nhwcf*sizeof(*t->hwcf));
+    join_section(b,JOIN_SEC_TURT,t->nturt,t->turt,(uint64_t)t->nturt*sizeof(*t->turt));
+    join_section(b,JOIN_SEC_SMOV,t->nsmov,t->smov,(uint64_t)t->nsmov*sizeof(*t->smov));
+    join_section(b,JOIN_SEC_BAYF,t->nbayf,t->bayf,(uint64_t)t->nbayf*sizeof(*t->bayf));
     unsigned char sha[32];if(!b->failed) {lockstep_sha256(b->data,b->size,sha);join_put(b,sha,32);}
     return !b->failed;
 }
@@ -1661,9 +1684,9 @@ static int join_package_parse(const unsigned char *data,size_t size,join_tables 
     uint32_t version,count,slot,flags;uint64_t tick,game,real,reserved;*why="package_magic";
     memcpy(&version,data+8,4);memcpy(&count,data+12,4);memcpy(&tick,data+16,8);memcpy(&game,data+24,8);memcpy(&real,data+32,8);
     memcpy(&slot,data+80,4);memcpy(&flags,data+84,4);memcpy(&reserved,data+88,8);
-    if(memcmp(data,"X4MPJN01",8) || version<1 || version>JOIN_PACKAGE_VERSION || reserved || count>99) return 0;
+    if(memcmp(data,"X4MPJN01",8) || version<1 || version>JOIN_PACKAGE_VERSION || reserved || count>102) return 0;
     memcpy(t->save_sha,data+40,32);memcpy(&t->save_bytes,data+72,8);t->flags=flags;t->version=version;
-    const uint32_t last=version>=13?JOIN_SEC_HWCF:version>=12?JOIN_SEC_GRAVQ:version>=11?JOIN_SEC_GRAVS:version>=10?JOIN_SEC_BULLET:version>=9?JOIN_SEC_STEERPT:version>=8?JOIN_SEC_DOCK:version>=7?JOIN_SEC_ROUTE:version>=6?JOIN_SEC_AGENT:version>=5?JOIN_SEC_SPLINE:version>=4?JOIN_SEC_REGION:version>=3?JOIN_SEC_KEYS:
+    const uint32_t last=version>=13?JOIN_SEC_BAYF:version>=12?JOIN_SEC_GRAVQ:version>=11?JOIN_SEC_GRAVS:version>=10?JOIN_SEC_BULLET:version>=9?JOIN_SEC_STEERPT:version>=8?JOIN_SEC_DOCK:version>=7?JOIN_SEC_ROUTE:version>=6?JOIN_SEC_AGENT:version>=5?JOIN_SEC_SPLINE:version>=4?JOIN_SEC_REGION:version>=3?JOIN_SEC_KEYS:
                         version>=2?JOIN_SEC_POSE:JOIN_SEC_LUA;
     size_t at=96,end=size-32;unsigned __int128 seen=0;   /* 128 bits: section kinds reach 64 (version 13, ECOS) */
     for(uint32_t s=0;s<count;s++) {
@@ -1683,7 +1706,7 @@ static int join_package_parse(const unsigned char *data,size_t size,join_tables 
                                      sizeof(join_splm_rec),sizeof(join_splme_rec),sizeof(join_spline_rec),sizeof(join_gravn_rec),
                                      sizeof(join_gravp_rec),sizeof(join_gravq_rec),
                                      sizeof(join_jobe_rec),sizeof(join_evqt_rec),sizeof(join_gravd_rec),sizeof(join_viewk_rec),
-                                     sizeof(join_viewkc_rec),sizeof(join_viewf_rec),sizeof(join_viewp_rec),sizeof(join_shoot_rec),sizeof(join_attk_rec),sizeof(join_livef_rec),sizeof(join_spec_rec),sizeof(join_navc_rec),sizeof(join_jobs_rec),sizeof(join_gone_rec),sizeof(join_body_rec),sizeof(join_bupd_rec),sizeof(join_ldc_rec),sizeof(join_navt_rec),sizeof(join_nmesh_rec),sizeof(join_noct_rec),sizeof(join_agtt_rec),sizeof(join_agcb_rec),sizeof(join_pbnk_rec),sizeof(join_pend_rec),sizeof(join_gravb_rec),sizeof(join_viewl_rec),sizeof(join_ikv_rec),sizeof(join_rcnt_rec),sizeof(join_ecos_rec),sizeof(join_shpw_rec),sizeof(join_trdn_rec),sizeof(join_npca_rec),sizeof(join_jobg_rec),sizeof(join_code_rec),sizeof(join_engr_rec),sizeof(join_shgr_rec),sizeof(join_bnds_rec),sizeof(join_omgs_rec),sizeof(join_resv_rec),sizeof(join_solver_rec),sizeof(join_conn_rec),sizeof(join_warp_rec),sizeof(join_ares_rec),sizeof(join_lstn_rec),sizeof(join_undk_rec),sizeof(join_srcs_rec),sizeof(join_fobj_rec),sizeof(join_cuei_rec),sizeof(join_anis_rec),sizeof(join_anil_rec),sizeof(join_zref_rec),sizeof(join_sref_rec),sizeof(join_pmod_rec),sizeof(join_need_rec),sizeof(join_acct_rec),sizeof(join_kids_rec),sizeof(join_door_rec),sizeof(join_dron_rec),sizeof(join_refp_rec),sizeof(join_spwn_rec),sizeof(join_dkey_rec),sizeof(join_defr_rec),sizeof(join_bclk_rec),sizeof(join_hwcf_rec)};
+                                     sizeof(join_viewkc_rec),sizeof(join_viewf_rec),sizeof(join_viewp_rec),sizeof(join_shoot_rec),sizeof(join_attk_rec),sizeof(join_livef_rec),sizeof(join_spec_rec),sizeof(join_navc_rec),sizeof(join_jobs_rec),sizeof(join_gone_rec),sizeof(join_body_rec),sizeof(join_bupd_rec),sizeof(join_ldc_rec),sizeof(join_navt_rec),sizeof(join_nmesh_rec),sizeof(join_noct_rec),sizeof(join_agtt_rec),sizeof(join_agcb_rec),sizeof(join_pbnk_rec),sizeof(join_pend_rec),sizeof(join_gravb_rec),sizeof(join_viewl_rec),sizeof(join_ikv_rec),sizeof(join_rcnt_rec),sizeof(join_ecos_rec),sizeof(join_shpw_rec),sizeof(join_trdn_rec),sizeof(join_npca_rec),sizeof(join_jobg_rec),sizeof(join_code_rec),sizeof(join_engr_rec),sizeof(join_shgr_rec),sizeof(join_bnds_rec),sizeof(join_omgs_rec),sizeof(join_resv_rec),sizeof(join_solver_rec),sizeof(join_conn_rec),sizeof(join_warp_rec),sizeof(join_ares_rec),sizeof(join_lstn_rec),sizeof(join_undk_rec),sizeof(join_srcs_rec),sizeof(join_fobj_rec),sizeof(join_cuei_rec),sizeof(join_anis_rec),sizeof(join_anil_rec),sizeof(join_zref_rec),sizeof(join_sref_rec),sizeof(join_pmod_rec),sizeof(join_need_rec),sizeof(join_acct_rec),sizeof(join_kids_rec),sizeof(join_door_rec),sizeof(join_dron_rec),sizeof(join_refp_rec),sizeof(join_spwn_rec),sizeof(join_dkey_rec),sizeof(join_defr_rec),sizeof(join_bclk_rec),sizeof(join_hwcf_rec),sizeof(join_turt_rec),sizeof(join_smov_rec),sizeof(join_bayf_rec)};
         *why="section_shape";
         if(kind==JOIN_SEC_MODULES || kind==JOIN_SEC_LUA) {
             uint32_t lines=0;for(uint64_t i=0;i<bytes;i++) {if(payload[i]=='\n') ++lines;else if(payload[i]<32 || payload[i]>126) return 0;}
@@ -1793,6 +1816,9 @@ static int join_package_parse(const unsigned char *data,size_t size,join_tables 
             else if(kind==JOIN_SEC_DEFR) {t->defr=copy;t->ndefr=n;}
             else if(kind==JOIN_SEC_BCLK) {t->bclk=copy;t->nbclk=n;}
             else if(kind==JOIN_SEC_HWCF) {t->hwcf=copy;t->nhwcf=n;}
+            else if(kind==JOIN_SEC_TURT) {t->turt=copy;t->nturt=n;}
+            else if(kind==JOIN_SEC_SMOV) {t->smov=copy;t->nsmov=n;}
+            else if(kind==JOIN_SEC_BAYF) {t->bayf=copy;t->nbayf=n;}
             else {t->ctx=copy;t->nctx=n;}
         }
         at+=48+(size_t)bytes;
@@ -1809,7 +1835,7 @@ static int join_package_parse(const unsigned char *data,size_t size,join_tables 
     if(version>=10 && ((seen>>JOIN_SEC_SOLVER&3u)!=3u)) return 0;                               /* v10: SOLVER, BULLET */
     if(version>=11 && ((seen>>JOIN_SEC_GRAV&7u)!=7u)) return 0;                                 /* v11: GRAV, GRAVC, GRAVS */
     if(version>=12 && ((seen>>JOIN_SEC_SPLM&63u)!=63u)) return 0;                               /* v12: SPLM .. GRAVQ */
-    if(version>=13 && (uint64_t)(seen>>JOIN_SEC_JOBE)!=UINT64_MAX) return 0;     /* v13: JOBE .. HWCF, all sixty-four */
+    if(version>=13 && (seen>>JOIN_SEC_JOBE)!=(((unsigned __int128)1<<(JOIN_SEC_BAYF-JOIN_SEC_JOBE+1))-1u)) return 0;   /* v13: JOBE .. BAYF, all 67 */
     *why="world_order";   /* the world records sorted by portable ID, each once (the admission's identity lookups rely on it) */
     for(uint32_t i=1;i<t->nhealth;i++) if(t->health[i].portable<=t->health[i-1].portable) return 0;
     for(uint32_t i=1;i<t->npose;i++) if(t->pose[i].portable<=t->pose[i-1].portable) return 0;
@@ -2020,6 +2046,12 @@ static int join_package_parse(const unsigned char *data,size_t size,join_tables 
         if(!r->id || slot>=BCLK_ENTRIES || (i && (r[-1].slot&0x7fffffffu)>=slot)) {*why="bclk_shape";return 0;}
     }
     if(version>=13 && !join_hwcf_shape(t->hwcf,t->nhwcf)) {*why="hwcf_shape";return 0;}
+    if(version>=13) for(uint32_t i=0;i<t->nturt;i++)   /* TURT: by portable ID, each once */
+        if(!t->turt[i].portable || (i && t->turt[i-1].portable>=t->turt[i].portable)) {*why="turt_shape";return 0;}
+    if(version>=13) for(uint32_t i=0;i<t->nsmov;i++)   /* SMOV: by portable ID, each once */
+        if(!t->smov[i].portable || (i && t->smov[i-1].portable>=t->smov[i].portable)) {*why="smov_shape";return 0;}
+    if(version>=13) for(uint32_t i=0;i<t->nbayf;i++)   /* BAYF: by portable ID, each once, a flag byte */
+        if(!t->bayf[i].portable || t->bayf[i].flag>255u || t->bayf[i].pad || (i && t->bayf[i-1].portable>=t->bayf[i].portable)) {*why="bayf_shape";return 0;}
     if(version>=13) for(uint32_t i=0;i<t->ndefr;i++) {   /* DEFR: in list order; a trade's arrival or a unit's return, nothing else set */
         const join_defr_rec *r=&t->defr[i];
         const int trade=r->flags==JOIN_DEFR_TRADE && r->cls==JOIN_DEFR_ARRIVED && !r->word && (r->seller || r->buyer);
@@ -2095,12 +2127,33 @@ static int join_package_parse(const unsigned char *data,size_t size,join_tables 
 static int join_wide(const char *utf8,WCHAR *out,size_t cap) {
     int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,utf8,-1,out,(int)cap);return n>0 && (size_t)n<cap;
 }
+/* A save file's SHA-256, on the thread that made the save (the step waits for it). BCrypt's SHA-256 (SHA-NI where the CPU
+ * has it, ~0.2 s for 343 MB) when it opens, the portable one otherwise: a raw periodic save is ~340 MB of XML, and the
+ * portable routine held the step 4.2-5.3 s for each one on the second test PC (4 Dec), longer than the compression the raw
+ * save leaves out. */
 static int join_file_sha(const WCHAR *path,unsigned char sha[32],uint64_t *bytes) {
-    HANDLE f=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
+    HANDLE f=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL|FILE_FLAG_SEQUENTIAL_SCAN,NULL);
     if(f==INVALID_HANDLE_VALUE) return 0;
-    lockstep_sha256_ctx c;lockstep_sha256_init(&c);unsigned char *buffer=malloc(1u<<20);DWORD got=0;int ok=buffer!=NULL;*bytes=0;
-    while(ok) {if(!ReadFile(f,buffer,1u<<20,&got,NULL)) {ok=0;break;} if(!got) break;lockstep_sha256_update(&c,buffer,got);*bytes+=got;}
-    free(buffer);CloseHandle(f);if(ok) lockstep_sha256_final(&c,sha);return ok;
+    BCRYPT_ALG_HANDLE algorithm=NULL;BCRYPT_HASH_HANDLE hash=NULL;
+    if(BCryptOpenAlgorithmProvider(&algorithm,BCRYPT_SHA256_ALGORITHM,NULL,0)<0) algorithm=NULL;
+    if(algorithm && BCryptCreateHash(algorithm,&hash,NULL,0,NULL,0,0)<0) hash=NULL;
+    lockstep_sha256_ctx c;lockstep_sha256_init(&c);
+    const DWORD chunk=4u<<20;unsigned char *buffer=malloc(chunk);DWORD got=0;int ok=buffer!=NULL;*bytes=0;
+    while(ok) {
+        if(!ReadFile(f,buffer,chunk,&got,NULL)) {ok=0;break;}
+        if(!got) break;
+        if(hash) ok=BCryptHashData(hash,buffer,got,0)>=0;
+        else lockstep_sha256_update(&c,buffer,got);
+        *bytes+=got;
+    }
+    free(buffer);CloseHandle(f);
+    if(ok) {
+        if(hash) ok=BCryptFinishHash(hash,sha,32,0)>=0;
+        else lockstep_sha256_final(&c,sha);
+    }
+    if(hash) BCryptDestroyHash(hash);
+    if(algorithm) BCryptCloseAlgorithmProvider(algorithm,0);
+    return ok;
 }
 static int join_file_read(const WCHAR *path,unsigned char **data,size_t *size) {
     HANDLE f=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
@@ -2521,6 +2574,40 @@ static unsigned char *join_tls_block(void) {
 #include "lockstep_join_precise.h"   /* the join save at full precision (native_gate_join_precise) */
 #include "lockstep_join_ids.h"       /* the joiner's saved objects at the session's runtime IDs (native_gate_join_ids) */
 #include "lockstep_join_sref.h"      /* script positions and rotations exact through a join (native_gate_join_sref) */
+/* X4's deflate level for one save call (native_gate_save_level for the periodic, milestone and player saves,
+ * lockstep_periodic_save.h; native_gate_join_save_level for the hot-join save). X4 writes a save through zlib 1.2.11's gz
+ * layer: gz_init 0x12d2cc0 is deflateInit2_'s only caller and asks for the default level, which deflateInit2_ picks by
+ * 'cmp edx,-1; mov esi,6; cmovne esi,edx' (0x12d52b6, 11 bytes). For one save call those bytes are 'mov esi,L' and a
+ * 6-byte nop, and they are back right after it (the gz stream is opened, written and closed inside the call). The file
+ * is a standard .xml.gz either way (inflate reads every level). Bytes that are not the expected ones: X4's own level. */
+#define PSAVE_LEVEL_AT 0x12d52b6u
+static const unsigned char psave_level_form[11]={0x83,0xfa,0xff,0xbe,0x06,0x00,0x00,0x00,0x0f,0x45,0xf2};
+static unsigned char *psave_level_test;   /* tests: their own 11 bytes (written without VirtualProtect) */
+static unsigned char *psave_level_site(void) {
+    if(psave_level_test) return memcmp(psave_level_test,psave_level_form,11)?NULL:psave_level_test;
+    if(!image) return NULL;
+    unsigned char *const at=(unsigned char *)X4P(PSAVE_LEVEL_AT);
+    return memcmp(at,psave_level_form,11)?NULL:at;
+}
+static int psave_level_write(unsigned char *at,const unsigned char *bytes) {
+    DWORD old;
+    if(at!=psave_level_test && !VirtualProtect(at,11,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    memcpy(at,bytes,11);
+    if(at!=psave_level_test) {VirtualProtect(at,11,old,&old);FlushInstructionCache(GetCurrentProcess(),at,11);}
+    return 1;
+}
+/* Level 1-9 for the next save call: the written site (give it to save_level_end after the call), or NULL: no level (0),
+ * or the bytes are not the expected ones or could not be written (counted in *missing). */
+static unsigned char *save_level_begin(int level,unsigned *saves,unsigned *missing) {
+    if(level<1 || level>9) return NULL;
+    unsigned char *const site=psave_level_site();
+    const unsigned char mine[11]={0xbe,(unsigned char)level,0,0,0,0x66,0x0f,0x1f,0x44,0x00,0x00};
+    if(!site || !psave_level_write(site,mine)) {++*missing;return NULL;}
+    ++*saves;return site;
+}
+static void save_level_end(unsigned char *site) {if(site) psave_level_write(site,psave_level_form);}
+/* The hot-join save's level (gate.join_save_level, native_gate_join_save_level; 0: X4's own) and its counts. */
+static int join_save_level;static unsigned join_level_saves,join_level_missing;
 /* The engine save with the MoveWorker's clock, view and RNG word (worker: its TLS block) on this thread; 1 saved. */
 static int join_save_with_tls(const char *file,const char *name,uintptr_t worker_tls) {
     unsigned char *mine=join_tls_block(),*worker=(unsigned char *)worker_tls,saved_time[8],saved_view[4],saved_rng[8];
@@ -2538,10 +2625,18 @@ static int join_save_with_tls(const char *file,const char *name,uintptr_t worker
         if(swap) {memcpy(mine+0x300,saved_time,8);memcpy(mine+0x314,saved_view,4);memcpy(mine+0x318,saved_rng,8);}
         if(precise) {join_fmt_thread=0;join_fmt_restore();}
         if(sref) join_sref_save_end(ok!=0);
+        pstk_hold_ms=GetTickCount64();   /* a save holds this client's step on purpose: no stall mark for it (lockstep_pilot_stock.h) */
     }
     return ok!=0;
 }
 static int join_save_with_worker_tls(const char *file,const char *name) {return join_save_with_tls(file,name,join_cap.mw_tls);}
+/* The hot-join save at its level (save_level_begin): the capture's call. */
+static int join_save_leveled(const char *file,const char *name) {
+    unsigned char *const site=save_level_begin(join_save_level,&join_level_saves,&join_level_missing);
+    const int saved=join_save_with_worker_tls(file,name);
+    save_level_end(site);
+    return saved;
+}
 
 /* ---- module audit ---- */
 typedef struct {const char *name;int armed;const char *status;} join_module;
@@ -2841,25 +2936,70 @@ static void join_shape_reset(uint64_t completed) {
                                        (unsigned long long)completed,held,join_shape_resets,join_shape_joiner);
     if(n>0) crash_note_write(row,n<(int)sizeof(row)?n:(int)sizeof(row)-1);
 }
+#include "lockstep_deflate.h"   /* the join save's gzip on the writer thread */
 /* The package's build, write and SHA-256 off the frame (JOIN_WRITING): with the 192 MB package of a late join they held
  * every client for about 3.3 s after the save and the capture (fj2, 23 Nov: write and hash ~1.9 s; fje6: build 1.4 s).
  * The build reads only the captured tables (join_package_build); the worker owns them and the buffer and frees both; the
  * step boundary takes its result (join_writer_poll). Its partings at T=6147 and 6186 were the join-tick class of those
  * ticks (fjx5: the build in the frame parted at 6147 on the same ship), not the worker. */
-typedef struct {WCHAR path[MAX_PATH];unsigned char *data;size_t size;unsigned char sha[32];volatile LONG done;
-                join_tables t;int has_tables;} join_write_job;
+typedef struct {WCHAR path[MAX_PATH],raw[MAX_PATH],gz[MAX_PATH];unsigned char *data;size_t size;unsigned char sha[32];volatile LONG done;
+                join_tables t;int has_tables,has_raw;unsigned char portable[16],save_sha[32];uint64_t save_bytes;} join_write_job;
 static join_write_job join_writer;
 /* Where the saver's stop goes (status cap_ms=): the engine save, the side tables, the identities, the gone rows, the
- * fixture, the world side table, the hand-off to the worker; write_ms= the worker's build, write and hash after it. */
+ * fixture, the world side table, the hand-off to the worker; write_ms= the worker's gzip of the save, build, write and hash
+ * after it (gzip_ms= of it the gzip). */
 static uint64_t join_cap_phase_us[7];
 static HANDLE join_writer_thread;
 static uint64_t join_write_us;   /* the worker's write and hash, for the status line */
+static uint64_t join_gzip_us;    /* of it, the save's compression (gzip_ms=) */
+/* The join save as X4 wrote it without compression (raw, .xml) -> gz (.xml.gz), the raw file removed: the SHA-256 and size of
+ * the .xml.gz, the file the joiner fetches and loads. Half the processors (2..8 threads, normal priority: lockstep_deflate.h gzd_thread). */
+/* The raw save's delete, off the SAVED record's path (4 Dec, the second test PC, run d4): DeleteFileW of the 359 MB XML X4
+ * had just written took 62 s there (the real-time scanner reads the file before its delete completes; on the same file the
+ * read took 4.6 s, the write, flush and rename of the .xml.gz milliseconds). The writer deleted it before the package, so
+ * SAVED came 90 s after T, the joiner's gap grew by 2,700 ticks and the relay refused the join (pause_too_long; run d3:
+ * timeout:no_saved_record). A thread of its own deletes it now, at the lowest priority; the join needs only the .xml.gz. A
+ * delete that has not finished when X4 closes leaves the file in mpjoin\, which the game's save list does not show. */
+static volatile LONG join_raw_deletes,join_raw_deletes_done;
+static DWORD WINAPI join_raw_delete_main(void *arg) {
+    SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_LOWEST);
+    if(DeleteFileW((const WCHAR *)arg)) InterlockedIncrement(&join_raw_deletes_done);
+    free(arg);return 0;
+}
+static void join_raw_delete_later(const WCHAR *raw) {
+    const size_t n=(wcslen(raw)+1u)*sizeof(WCHAR);WCHAR *copy=malloc(n);
+    if(!copy) return;   /* the file stays: no failure */
+    memcpy(copy,raw,n);InterlockedIncrement(&join_raw_deletes);
+    HANDLE h=CreateThread(NULL,0,join_raw_delete_main,copy,0,NULL);
+    if(h) CloseHandle(h);else free(copy);
+}
+static int join_save_gzip(const WCHAR *raw,const WCHAR *gz,unsigned char sha[32],uint64_t *bytes) {
+    unsigned char *data=NULL;size_t size=0;gzd_out z;SYSTEM_INFO si;GetSystemInfo(&si);
+    unsigned threads=si.dwNumberOfProcessors/2u;
+    if(threads<2u) threads=2u;
+    if(threads>8u) threads=8u;
+    if(!join_file_read(raw,&data,&size)) return 0;
+    const int packed=gzd_gzip(data,size,threads,&z);
+    free(data);
+    if(!packed) {free(z.data);return 0;}
+    lockstep_sha256(z.data,z.size,sha);*bytes=z.size;
+    const int ok=join_file_write(gz,z.data,z.size);
+    free(z.data);
+    if(ok) join_raw_delete_later(raw);   /* the join needs only the .xml.gz; a raw file that stays is no failure */
+    return ok;
+}
 static DWORD WINAPI join_write_main(void *arg) {
     join_write_job *j=arg;LARGE_INTEGER a,b,f;QueryPerformanceFrequency(&f);QueryPerformanceCounter(&a);
     int ok=1;
-    if(j->has_tables) {
+    if(j->has_raw) {   /* the save first: the package's header holds its SHA-256 */
+        ok=join_save_gzip(j->raw,j->gz,j->save_sha,&j->save_bytes);
+        if(ok && j->has_tables) {memcpy(j->t.save_sha,j->save_sha,32);j->t.save_bytes=j->save_bytes;}
+        QueryPerformanceCounter(&b);join_gzip_us=f.QuadPart?(uint64_t)((b.QuadPart-a.QuadPart)*1000000/f.QuadPart):0;
+    }
+    if(ok && j->has_tables) {
         join_buf out={0};
-        ok=join_package_build(&j->t,&out);
+        ok=join_package_build(&j->t,&out);   /* computes the portable key into t.gate.portable */
+        memcpy(j->portable,j->t.gate.portable,16);
         join_tables_free(&j->t);j->has_tables=0;
         if(ok) {j->data=out.data;j->size=out.size;} else free(out.data);
     }
@@ -2868,11 +3008,12 @@ static DWORD WINAPI join_write_main(void *arg) {
     QueryPerformanceCounter(&b);join_write_us=f.QuadPart?(uint64_t)((b.QuadPart-a.QuadPart)*1000000/f.QuadPart):0;
     InterlockedExchange(&j->done,ok?1:-1);return 0;
 }
-/* Hand the captured tables to the worker (it builds, writes and hashes the package); 0 when no thread could start (the
- * caller then does all of it in the frame and still owns the tables). */
-static int join_writer_start(const WCHAR *path,join_tables *t) {
-    if(join_writer_thread || wcslen(path)>=MAX_PATH) return 0;
+/* Hand the captured tables to the worker (it compresses the raw save when there is one, then builds, writes and hashes the
+ * package); 0 when no thread could start (the caller then does all of it in the frame and still owns the tables). */
+static int join_writer_start(const WCHAR *path,join_tables *t,const WCHAR *raw,const WCHAR *gz) {
+    if(join_writer_thread || wcslen(path)>=MAX_PATH || (raw && (wcslen(raw)>=MAX_PATH || wcslen(gz)>=MAX_PATH))) return 0;
     memset(&join_writer,0,sizeof(join_writer));wcscpy(join_writer.path,path);join_writer.t=*t;join_writer.has_tables=1;
+    if(raw) {wcscpy(join_writer.raw,raw);wcscpy(join_writer.gz,gz);join_writer.has_raw=1;}
     join_writer_thread=CreateThread(NULL,0,join_write_main,&join_writer,0,NULL);
     if(!join_writer_thread) {memset(&join_writer,0,sizeof(join_writer));return 0;}
     memset(t,0,sizeof(*t));return 1;
@@ -2881,7 +3022,8 @@ static void join_writer_poll(void) {
     if(join_cap.state!=JOIN_WRITING || !join_writer_thread || !InterlockedCompareExchange(&join_writer.done,0,0)) return;
     WaitForSingleObject(join_writer_thread,INFINITE);CloseHandle(join_writer_thread);join_writer_thread=NULL;
     const int ok=join_writer.done==1;
-    if(ok) {memcpy(join_cap.package_sha,join_writer.sha,32);join_cap.package_bytes=join_writer.size;}
+    if(ok) {memcpy(join_cap.package_sha,join_writer.sha,32);join_cap.package_bytes=join_writer.size;memcpy(join_cap.portable,join_writer.portable,16);}
+    if(ok && join_writer.has_raw) {memcpy(join_cap.save_sha,join_writer.save_sha,32);join_cap.save_bytes=join_writer.save_bytes;}
     free(join_writer.data);join_writer.data=NULL;
     if(ok) join_cap.state=JOIN_DONE;else join_fail_cap(JOIN_WHY_PACKAGE_WRITE,"write");
 }
@@ -2898,7 +3040,12 @@ static int join_orders_pending(char *why,size_t cap) {
 }
 static void join_boundary(uint64_t completed) {
     join_writer_poll();
-    if(join_shape_hold_on && !join_shape_joiner && join_shape_at) {   /* a session client: step T refreshes all, step T+1 none */
+    /* A session client: step T refreshes all, step T+1 none. A joiner is one too for a later join's T, once it plays (run t2,
+     * 5 Dec: the playing first joiner skipped the forget at T-1 and the hold at T of the second join's SAVE_AT, the session's
+     * other clients did both, and it parted from them at T+1 = 11245; the headless server proof p1 the same at 9307 after a
+     * busy SAVE_AT at 9306). */
+    const int shape_session=!join_shape_joiner || (join_rx.based && join_shape_at>join_rx.t.gate.tick+1u);
+    if(join_shape_hold_on && shape_session && join_shape_at) {
         if(completed+1u==join_shape_at) {
             const unsigned held=join_shape_forget();
             char row[160];const int n=snprintf(row,sizeof(row),"[X4LAN] NATIVE_GATE JOIN_SHAPE_RESET tick=%llu forgotten=%u resets=%u joiner=0 early=1\r\n",
@@ -2946,18 +3093,31 @@ static void join_boundary(uint64_t completed) {
     if(*(volatile unsigned char *)(X4P(JOIN_SAVE_MODIFIED))) {*(volatile unsigned char *)(X4P(JOIN_SAVE_MODIFIED))=0;join_cap.modified_cleared=1;}
     char file[48],title[48];snprintf(file,sizeof(file),"mpjoin\\%s",join_cap.name);snprintf(title,sizeof(title),"MP join %llu",(unsigned long long)completed);
     join_cuei_bp_arm();
-    int saved=join_save_with_worker_tls(file,title);
+    /* Two ways to write it (5 Dec): 0, the default: X4 writes it without compression and the writer thread gzips it
+     * (join_save_gzip; run d5: X4's save 2.07 s, the gzip 3.4 s off the step, 33.9 MB); native_gate_join_save_level>0
+     * (contrib/ferrite-saveadapt): X4 compresses at that deflate level (join_save_leveled; run d8 at level 1: 2.81 s, 48.3 MB). */
+    int saved;
+    if(join_save_level>0) saved=join_save_leveled(file,title);
+    else {
+        /* X4 writes the join save without compression (its zlib took about 3 s of the stop on a late game); the writer thread
+         * compresses it (join_save_gzip). The option byte is X4's again right after the save. */
+        volatile unsigned char *compress=(volatile unsigned char *)X4P(JOIN_SAVE_COMPRESS);const unsigned char compress_was=*compress;
+        if(compress_was==1) *compress=0;
+        saved=join_save_with_worker_tls(file,title);
+        if(compress_was==1) *compress=1;
+    }
     join_cuei_bp_disarm();
     QueryPerformanceCounter(&t1);join_cap.save_us=(uint64_t)((t1.QuadPart-t0.QuadPart)*1000000/f.QuadPart);
     memset(join_cap_phase_us,0,sizeof(join_cap_phase_us));join_cap_phase_us[0]=join_cap.save_us;
     LARGE_INTEGER tp=t1;
 #define JOIN_CAP_PHASE(i) do {LARGE_INTEGER now_;QueryPerformanceCounter(&now_);join_cap_phase_us[i]=(uint64_t)((now_.QuadPart-tp.QuadPart)*1000000/f.QuadPart);tp=now_;} while(0)
     if(!saved) {join_tables_free(&t);join_fail_cap(JOIN_WHY_SAVE_FAILED,"engine_save");return;}
-    int found=0;
-    for(int gz=1;gz>=0 && !found;gz--) {
-        if(_snwprintf(path,MAX_PATH,L"%ls\\%hs.%ls",dir,join_cap.name,gz?L"xml.gz":L"xml")<0) break;
-        found=join_file_sha(path,t.save_sha,&t.save_bytes);
-    }
+    /* The plain .xml (the usual case): its SHA-256 is the .xml.gz's, which the writer thread makes. Else X4's own .xml.gz. */
+    WCHAR raw[MAX_PATH],gz[MAX_PATH];int found=0,has_raw=0;
+    if(_snwprintf(raw,MAX_PATH,L"%ls\\%hs.xml",dir,join_cap.name)<0 || _snwprintf(gz,MAX_PATH,L"%ls\\%hs.xml.gz",dir,join_cap.name)<0)
+        {join_tables_free(&t);join_fail_cap(JOIN_WHY_FILE_MISSING,"save_file");return;}
+    if(GetFileAttributesW(raw)!=INVALID_FILE_ATTRIBUTES) found=has_raw=1;
+    else found=join_file_sha(gz,t.save_sha,&t.save_bytes);
     if(!found) {join_tables_free(&t);join_fail_cap(JOIN_WHY_FILE_MISSING,"save_file");return;}
     memcpy(join_cap.save_sha,t.save_sha,32);join_cap.save_bytes=t.save_bytes;
     {
@@ -2982,21 +3142,27 @@ static void join_boundary(uint64_t completed) {
     join_cap.path=t.npath;join_cap.region=t.nregion;join_cap.flight=t.nflight;join_cap.spline=t.nspline;join_cap.agent=t.nagent;
     join_cap.route=t.nroute;join_cap.param=t.nparam;join_cap.dock=t.ndock;join_cap.steer=t.nsteer;join_cap.steerpt=t.nsteerpt;
     join_cap.solver=t.nsolver;join_cap.bullet=t.nbullet;join_cap.grav=t.ngrav;join_cap.gravc=t.ngravc;join_cap.gravs=t.ngravs;
-    join_cap.splm=t.nsplm;join_cap.splme=t.nsplme;join_cap.splmseg=t.nsplmseg;join_cap.gravn=t.ngravn;join_cap.gravp=t.ngravp;join_cap.gravq=t.ngravq;join_cap.jobe=t.njobe;join_cap.evqt=t.nevqt;join_cap.gravd=t.ngravd;join_cap.viewk=t.nviewk;join_cap.viewkc=t.nviewkc;join_cap.viewf=t.nviewf;join_cap.viewp=t.nviewp;join_cap.shoot=t.nshoot;join_cap.attk=t.nattk;join_cap.livef=t.nlivef;join_cap.spec=t.nspec;join_cap.navc=t.nnavc;join_cap.jobs=t.njobs;join_cap.gone=t.ngone;join_cap.body=t.nbody;join_cap.bupd=t.nbupd;join_cap.ldc=t.nldc;join_cap.navt=t.nnavt;join_cap.nmesh=t.nnmesh;join_cap.noct=t.nnoct;join_cap.agtt=t.nagtt;join_cap.agcb=t.nagcb;join_cap.pbnk=t.npbnk;join_cap.pend=t.npend;join_cap.gravb=t.ngravb;join_cap.viewl=t.nviewl;join_cap.ikv=t.nikv;join_cap.rcnt=t.nrcnt;join_cap.ecos=t.necos;join_cap.shpw=t.nshpw;join_cap.trdn=t.ntrdn;join_cap.npca=t.nnpca;join_cap.jobg=t.njobg;join_cap.code=t.ncode;join_cap.engr=t.nengr;join_cap.shgr=t.nshgr;join_cap.bnds=t.nbnds;join_cap.omgs=t.nomgs;join_cap.resv=t.nresv;join_cap.pcsv=t.npcsv;join_cap.conn=t.nconn;join_cap.warp=t.nwarp;join_cap.ares=t.nares;join_cap.lstn=t.nlstn;join_cap.undk=t.nundk;join_cap.srcs=t.nsrcs;join_cap.fobj=t.nfobj;join_cap.anis=t.nanis;join_cap.anil=t.nanil;join_cap.zref=t.nzref;join_cap.sref=t.nsref;join_cap.pmod=t.npmod;join_cap.need=t.nneed;join_cap.acct=t.nacct;join_cap.kids=t.nkids;join_cap.door=t.ndoor;join_cap.dron=t.ndron;join_cap.refp=t.nrefp;join_cap.spwn=t.nspwn;join_cap.dkey=t.ndkey;join_cap.defr=t.ndefr;join_cap.bclk=t.nbclk;join_cap.hwcf=t.nhwcf;
+    join_cap.splm=t.nsplm;join_cap.splme=t.nsplme;join_cap.splmseg=t.nsplmseg;join_cap.gravn=t.ngravn;join_cap.gravp=t.ngravp;join_cap.gravq=t.ngravq;join_cap.jobe=t.njobe;join_cap.evqt=t.nevqt;join_cap.gravd=t.ngravd;join_cap.viewk=t.nviewk;join_cap.viewkc=t.nviewkc;join_cap.viewf=t.nviewf;join_cap.viewp=t.nviewp;join_cap.shoot=t.nshoot;join_cap.attk=t.nattk;join_cap.livef=t.nlivef;join_cap.spec=t.nspec;join_cap.navc=t.nnavc;join_cap.jobs=t.njobs;join_cap.gone=t.ngone;join_cap.body=t.nbody;join_cap.bupd=t.nbupd;join_cap.ldc=t.nldc;join_cap.navt=t.nnavt;join_cap.nmesh=t.nnmesh;join_cap.noct=t.nnoct;join_cap.agtt=t.nagtt;join_cap.agcb=t.nagcb;join_cap.pbnk=t.npbnk;join_cap.pend=t.npend;join_cap.gravb=t.ngravb;join_cap.viewl=t.nviewl;join_cap.ikv=t.nikv;join_cap.rcnt=t.nrcnt;join_cap.ecos=t.necos;join_cap.shpw=t.nshpw;join_cap.trdn=t.ntrdn;join_cap.npca=t.nnpca;join_cap.jobg=t.njobg;join_cap.code=t.ncode;join_cap.engr=t.nengr;join_cap.shgr=t.nshgr;join_cap.bnds=t.nbnds;join_cap.omgs=t.nomgs;join_cap.resv=t.nresv;join_cap.pcsv=t.npcsv;join_cap.conn=t.nconn;join_cap.warp=t.nwarp;join_cap.ares=t.nares;join_cap.lstn=t.nlstn;join_cap.undk=t.nundk;join_cap.srcs=t.nsrcs;join_cap.fobj=t.nfobj;join_cap.anis=t.nanis;join_cap.anil=t.nanil;join_cap.zref=t.nzref;join_cap.sref=t.nsref;join_cap.pmod=t.npmod;join_cap.need=t.nneed;join_cap.acct=t.nacct;join_cap.kids=t.nkids;join_cap.door=t.ndoor;join_cap.dron=t.ndron;join_cap.refp=t.nrefp;join_cap.spwn=t.nspwn;join_cap.dkey=t.ndkey;join_cap.defr=t.ndefr;join_cap.bclk=t.nbclk;join_cap.hwcf=t.nhwcf;join_cap.turt=t.nturt;join_cap.smov=t.nsmov;join_cap.bayf=t.nbayf;
     JOIN_CAP_PHASE(5);
     QueryPerformanceCounter(&t2);t.gate.save_us=join_cap.save_us;t.gate.capture_us=(uint64_t)((t2.QuadPart-t1.QuadPart)*1000000/f.QuadPart);
-    /* The portable key (the SAVED record's) here; the package itself is built by the worker (join_package_build computes the
-     * same key again from the same tables). */
-    if(t.version!=JOIN_PACKAGE_VERSION || !join_portable(&t,t.gate.portable)) {join_tables_free(&t);join_fail_cap(JOIN_WHY_PACKAGE_WRITE,"build");return;}
+    /* The portable key (the SAVED record's) is the worker's: join_package_build computes it from the tables (0.3 s in the
+     * frame on a late game, 3 Dec). */
+    if(t.version!=JOIN_PACKAGE_VERSION) {join_tables_free(&t);join_fail_cap(JOIN_WHY_PACKAGE_WRITE,"build");return;}
     if(_snwprintf(path,MAX_PATH,L"%ls\\%hs.x4join",dir,join_cap.name)<0)
         {join_tables_free(&t);join_fail_cap(JOIN_WHY_PACKAGE_WRITE,"write");return;}
-    memcpy(join_cap.portable,t.gate.portable,16);join_cap.capture_us=t.gate.capture_us;
-    if(join_writer_start(path,&t)) join_cap.state=JOIN_WRITING;   /* the SAVED record follows once the file is complete */
+    join_cap.capture_us=t.gate.capture_us;
+    InterlockedExchange(&world_record_full_next,1);   /* the T+1 census whole (world_record_write), as the joiner's first */
+    if(join_writer_start(path,&t,has_raw?raw:NULL,gz)) join_cap.state=JOIN_WRITING;   /* the SAVED record follows once the files are complete */
     else {
+        if(has_raw) {
+            if(!join_save_gzip(raw,gz,t.save_sha,&t.save_bytes)) {join_tables_free(&t);join_fail_cap(JOIN_WHY_PACKAGE_WRITE,"gzip");return;}
+            memcpy(join_cap.save_sha,t.save_sha,32);join_cap.save_bytes=t.save_bytes;
+        }
         join_buf b={0};
         if(!join_package_build(&t,&b)) {free(b.data);join_tables_free(&t);join_fail_cap(JOIN_WHY_PACKAGE_WRITE,"build");return;}
         if(!join_file_write(path,b.data,b.size)) {free(b.data);join_tables_free(&t);join_fail_cap(JOIN_WHY_PACKAGE_WRITE,"write");return;}
-        lockstep_sha256(b.data,b.size,join_cap.package_sha);join_cap.package_bytes=b.size;join_cap.state=JOIN_DONE;free(b.data);
+        lockstep_sha256(b.data,b.size,join_cap.package_sha);join_cap.package_bytes=b.size;memcpy(join_cap.portable,t.gate.portable,16);
+        join_cap.state=JOIN_DONE;free(b.data);
     }
     JOIN_CAP_PHASE(6);
 #undef JOIN_CAP_PHASE
@@ -3574,19 +3740,26 @@ static void join_bootev_classes(void) {
     double now;memcpy(&now,&join_rx.t.gate.game,8);join_bootev_nclasses=0;
     for(uint32_t i=0;i<join_rx.t.nevqt;i++) {
         const join_evqt_rec *r=&join_rx.t.evqt[i];double t;memcpy(&t,&r->time,8);unsigned k=0;
-        if(!r->cls || t>now+1e-9 || join_evqt_is_rebuilt(r->cls)) continue;
+        if(!r->cls || (r->flags&JOIN_EVQT_PAYLOAD) || t>now+1e-9 || join_evqt_is_rebuilt(r->cls)) continue;
         while(k<join_bootev_nclasses && join_bootev_class[k]!=r->cls) ++k;
         if(k==join_bootev_nclasses && k<JOIN_BOOTEV_CLASSES) join_bootev_class[join_bootev_nclasses++]=r->cls;
     }
 }
+/* native_gate_join_hold_all_events (runs d14..d17, 5 Dec; with native_gate_join_bootev_session): the hold keeps every due event of
+ * any class, not only of the classes the session had due at T, and the session filter gives back only what the session had due.
+ * d16/d17: a docking bay's load posted an open-fence TriggerAnimationEvent due at the load's time; where its class was held (the
+ * session had others due, d16) the repost opened the fence at T+1, where it was not (d17) the boot pass opened it before the
+ * admission; either way the bay's fence listener asked for a nav mesh rebuild at T+27 that the session never asked for. */
+static int join_bootev_all;
 static int join_bootev_held_class(uintptr_t vt) {
+    if(join_bootev_all) return vt>=(uintptr_t)image && X4R(vt)<JOIN_FLIGHT_IMAGE;   /* any of X4's classes (never a stand-in) */
     for(unsigned k=0;k<join_bootev_nclasses;k++) if(vt==(uintptr_t)X4P(join_bootev_class[k])) return 1;
     return 0;
 }
 /* Every due event of a held class swapped for a stand-in and kept. */
 static void join_bootev_stash(void) {
     double now;memcpy(&now,&join_rx.t.gate.game,8);uint64_t count=0;unsigned char *node=NULL;
-    if(!join_bootev_nclasses || !join_read(join_evq_at(JOIN_EVQ_COUNT),&count,8) || !count || !join_read(join_evq_at(JOIN_EVQ_LEFT),&node,8)) return;
+    if((!join_bootev_nclasses && !join_bootev_all) || !join_read(join_evq_at(JOIN_EVQ_COUNT),&count,8) || !count || !join_read(join_evq_at(JOIN_EVQ_LEFT),&node,8)) return;
     for(uint64_t i=0;i<count && i<200000u && node;i++,node=join_evq_next(node)) {
         double key=0;unsigned char *src=NULL,*q=NULL,*e=NULL;uint64_t n=0;
         if(!join_read(node+0x20,&key,8) || key>now+1e-9) break;   /* the schedule by its sources' next times */
@@ -3642,9 +3815,37 @@ static int join_evqt_session_due(uint64_t portable,uint32_t cls,double now) {
     while(lo<hi) {uint32_t mid=lo+(hi-lo)/2;if(join_rx.t.evqt[mid].portable<portable) lo=mid+1; else hi=mid;}
     for(uint32_t i=lo;i<join_rx.t.nevqt && join_rx.t.evqt[i].portable==portable;i++) {
         double t;memcpy(&t,&join_rx.t.evqt[i].time,8);
-        if(join_rx.t.evqt[i].cls==cls && t<=now+1e-9) return 1;
+        if(join_rx.t.evqt[i].cls==cls && !(join_rx.t.evqt[i].flags&JOIN_EVQT_PAYLOAD) && t<=now+1e-9) return 1;
     }
     return 0;
+}
+/* The NPC created events the session had due at T, by their NPC (EVQT PAYLOAD records, sorted by portable like the rest): a
+ * PAYLOAD record of that class due at T whose value is the NPC's portable ID (or, flagged RUNTIME, its runtime ID). */
+static int join_evqt_payload_due(uint64_t value,int runtime,double now) {
+    uint32_t lo=0,hi=join_rx.t.nevqt;
+    if(!value) return 0;
+    while(lo<hi) {uint32_t mid=lo+(hi-lo)/2;if(join_rx.t.evqt[mid].portable<value) lo=mid+1; else hi=mid;}
+    for(uint32_t i=lo;i<join_rx.t.nevqt && join_rx.t.evqt[i].portable==value;i++) {
+        const join_evqt_rec *r=&join_rx.t.evqt[i];double t;memcpy(&t,&r->time,8);
+        if((r->flags&JOIN_EVQT_PAYLOAD) && !(r->flags&JOIN_EVQT_RUNTIME)==!runtime && r->cls==JOIN_NPC_CREATED_EVENT && t<=now+1e-9) return 1;
+    }
+    return 0;
+}
+static uint32_t join_npc_payloads(double now) {   /* 0: a saver without PAYLOAD records (the hold re-posts as before) */
+    uint32_t n=0;
+    for(uint32_t i=0;i<join_rx.t.nevqt;i++) {
+        const join_evqt_rec *r=&join_rx.t.evqt[i];double t;memcpy(&t,&r->time,8);
+        if((r->flags&JOIN_EVQT_PAYLOAD) && r->cls==JOIN_NPC_CREATED_EVENT && t<=now+1e-9) ++n;
+    }
+    return n;
+}
+static int join_npc_event_is(const unsigned char *event) {
+    uintptr_t vt=0;return event && join_read(event,&vt,8) && vt>=(uintptr_t)image && X4R(vt)==JOIN_NPC_CREATED_EVENT;
+}
+static int join_npc_event_session(const unsigned char *event,double now) {
+    uint64_t npc=0;unsigned klass=0;
+    if(!event || !join_read(event+JOIN_NPC_CREATED_NPC,&npc,8) || !npc) return 0;
+    return join_evqt_payload_due(join_key(npc,&klass),0,now) || join_evqt_payload_due(npc,1,now);
 }
 static uint64_t join_attn_events_drop(int count_only,uint64_t *kept) {
     double now;memcpy(&now,&join_rx.t.gate.game,8);uint64_t count=0,out=0;unsigned char *node=NULL;
@@ -3786,9 +3987,16 @@ static int join_bootev_session_on;static uint32_t join_bootev_session_dropped;
  * Dispatch as unpaired; at T+1 the re-posted events found $StateMachine set, and the session's NPC start of T+2 had no
  * counterpart). With the option a joiner's MD cues do not hear event_npc_created (keyword 1455) from the package's load to the
  * admission (script_rng_cue_event skips the check); the held event of T, re-posted, starts the machine at T+1 as on the session.
- * Egosoft's own note on that cue: the event should not fire for NPCs created by a load. Status npc_mute=on:skipped. */
+ * Egosoft's own note on that cue: the event should not fire for NPCs created by a load.
+ * And at the admission (4 Dec, the second test PC, run d4, T=7669): the boot hold keeps a class whole, and the session had one
+ * NPCCreatedEvent due at T (an NPC made in step T), so the hold re-posted every one of the load's (one per loaded NPC, all from the
+ * universe's one event source, which is why bootev_session's (source, class) key cannot tell them apart) and the joiner's MD at
+ * T+1 started NPC_State_Machines for an NPC the session's did not (30 cue keys twice against once: the digest apart from T+1,
+ * the relay's digest_mismatch first=7670). With the option the repost keeps an NPC created event only when the session's EVQT
+ * names its NPC (PAYLOAD records, lockstep_join_world.h join_capture_evqt); the others are destroyed unheard. A saver without
+ * PAYLOAD records leaves the repost as it was. Status npc_mute=on:skipped:dropped. */
 #define JOIN_NPC_CREATED_KEYWORD 1455
-static int join_mute_load_npcs_on;
+static int join_mute_load_npcs_on;static uint32_t join_npc_dropped;
 /* native_gate_join_hold_fire (ca21, 9 Nov): a joiner's weapons make no shot between the package's load and the admission
  * (wfire_hold, lockstep_weapon_fire.h; needs native_gate_weapon_fire_rng, whose slot 998 entries it acts in). The joiner has
  * not stepped at the admission, so a shot of its loading frames is one the session never made: its bullet stays in the world
@@ -3837,8 +4045,12 @@ static uint32_t join_rcnt_kept_refs(unsigned char *object,double now) {
 }
 /* After the admission: the kept events back to their sources at their times (the pass of T+1 delivers them). */
 static void join_bootev_repost(void) {
-    double now;memcpy(&now,&join_rx.t.gate.game,8);join_bootev_session_dropped=0;join_bootev_released=0;
+    double now;memcpy(&now,&join_rx.t.gate.game,8);join_bootev_session_dropped=0;join_bootev_released=0;join_npc_dropped=0;
+    const uint32_t npc_payloads=join_mute_load_npcs_on?join_npc_payloads(now):0u;
     for(uint32_t i=0;i<join_bootev_n;i++) {
+        if(npc_payloads && join_npc_event_is(join_bootev_items[i].event) && !join_npc_event_session(join_bootev_items[i].event,now)) {
+            join_event_destroy(join_bootev_items[i].event);++join_npc_dropped;continue;   /* a load's own NPC created event */
+        }
         if(join_bootev_session_on && !join_bootev_session_keep(join_bootev_items[i].source,join_bootev_items[i].event,now)) {
             join_event_destroy(join_bootev_items[i].event);++join_bootev_session_dropped;continue;
         }
@@ -3951,17 +4163,26 @@ static int join_load(const char *path,const char *sha_hex,int mode) {
     if(strcmp(hex,sha_hex)) {free(data);return join_fail_rx(JOIN_WHY_MISMATCH,"package_sha_announced");}
     join_tables t;int ok=join_package_parse(data,size,&t,&why);free(data);
     if(!ok) {join_tables_free(&t);return join_fail_rx(JOIN_WHY_MISMATCH,why);}
-    if(t.gate.clients!=wire_clients || t.gate.lookahead!=wire_lookahead || t.gate.tick_hz!=gate_tick_hz || t.gate.wire_version!=wire_version)
+    /* The dynamic step rate (lockstep_tick_rate.h): the package holds the rate of step T, any rate of this client's range. */
+    const int join_rate_ok=t.gate.tick_hz==gate_tick_hz || (trate_armed && gate_tick_hz_valid(t.gate.tick_hz) && t.gate.tick_hz>=trate_min && t.gate.tick_hz<=trate_max);
+    if(t.gate.clients!=wire_clients || t.gate.lookahead!=wire_lookahead || !join_rate_ok || t.gate.wire_version!=wire_version)
         {join_tables_free(&t);return join_fail_rx(JOIN_WHY_MISMATCH,"session_shape");}
     if((t.flags&1u) && mode==JOIN_STRICT) {join_tables_free(&t);return join_fail_rx(JOIN_WHY_UNSUPPORTED,"diagnostic_package");}
     if(join_version_refused(&t,mode)) {const char *old=join_version_name(t.version);join_tables_free(&t);return join_fail_rx(JOIN_WHY_MISMATCH,old);}
     if(!join_pins_pristine()) {join_tables_free(&t);char why[48];snprintf(why,sizeof(why),"pins:%s",join_pins_why);return join_fail_rx(JOIN_WHY_CAPTURE,why);}
     {char refused[64];if(join_config_refused(&t,refused,sizeof(refused))) {join_tables_free(&t);return join_fail_rx(JOIN_WHY_MISMATCH,refused);}}
+    if(trate_armed) {   /* the session's rate at T, then any entry the permits carry (trate_fresh) */
+        if(t.gate.tick_hz!=gate_tick_hz) {
+            if(dt_installed && !trate_dt_write(t.gate.tick_hz)) {join_tables_free(&t);return join_fail_rx(JOIN_WHY_CAPTURE,"tick_rate");}
+            gate_tick_hz=t.gate.tick_hz;
+        }
+        trate_fresh=1;
+    }
     join_rx.t=t;join_rx.mode=mode;join_rx.handover=UINT64_MAX;
     if(!join_idmap_build()) {join_tables_free(&join_rx.t);return join_fail_rx(JOIN_WHY_MISMATCH,"idmap");}
     if(join_rx.t.version>=13 && !join_jobinit_install()) {join_tables_free(&join_rx.t);return join_fail_rx(JOIN_WHY_CAPTURE,"jobinit_site");}
     if(join_rx.t.version>=13 && join_bootev_on) join_bootev_classes();
-    if(join_rx.t.version>=13 && join_bootev_on && join_bootev_nclasses && !join_bootev_install())
+    if(join_rx.t.version>=13 && join_bootev_on && (join_bootev_nclasses || join_bootev_all) && !join_bootev_install())
         {join_jobinit_restore();join_tables_free(&join_rx.t);return join_fail_rx(JOIN_WHY_CAPTURE,"bootev_site");}
     if(join_rx.t.version>=13 && join_precise_on) {   /* the join save's full-precision numbers, read exactly by the load */
         if(!join_parse_install()) {join_bootev_restore();join_jobinit_restore();join_tables_free(&join_rx.t);return join_fail_rx(JOIN_WHY_CAPTURE,"parse_site");}
@@ -3995,7 +4216,7 @@ static const char *join_own(uint64_t source,const char *proposal) {
 static int join_unsealed_ok(uint64_t source) {return join_rx.based && source<join_rx.handover;}
 static int join_handover(uint64_t tick) {
     if(!join_rx.based || tick<=join_rx.t.gate.tick || join_rx.handover!=UINT64_MAX) return 0;
-    join_rx.handover=tick;return 1;
+    join_rx.handover=tick;noct_join_replay_until=tick;return 1;
 }
 /* Admission helpers (main thread, MoveWorker idle). Each returns 0 only for a strict refusal. */
 typedef struct {join_ctx_rec key;uintptr_t ctx;uint32_t count;} join_ctx_slot;
@@ -4396,6 +4617,44 @@ static int join_admit_rid(void) {
     LeaveCriticalSection(lock);
     return ok || join_rx.mode!=JOIN_STRICT?1:join_fail_rx(JOIN_WHY_MISMATCH,why);
 }
+/* The session's absent-slot state at T (the package's Lua line pilot_absent=..., lockstep_pilot_inputs.h pilot_absent_state),
+ * restored natively at the admission. Run t2 (5 Dec, second test PC, two joiners): the second joiner was admitted at T=11244
+ * while the first played since H=9346, and stopped in its first step (reason 155, stock_absent_record) on slot 2's record: the
+ * probe restores its Lua lines only in its first frame after T+1 was issued, after the gate had already replayed T+1's records
+ * with slot 2 still absent from the start. The probe's restore afterwards writes the same values. 1: restored, nothing to
+ * restore ('-', no line, no pilot modules armed); 0: the session's state refused. */
+static uint64_t join_pilot_absent_restored,join_mpp_restored,join_mpp_refused;
+/* The package's Lua line of a provider ("name=text"): its text and length, NULL when there is none. */
+static const char *join_lua_line(const char *name,size_t *length) {
+    const char *lua=join_rx.t.lua;const size_t len=join_rx.t.lua_len,klen=strlen(name);
+    for(size_t at=0;lua && at<len;) {
+        size_t end=at;while(end<len && lua[end]!='\n') ++end;
+        if(end-at>klen && lua[at+klen]=='=' && !memcmp(lua+at,name,klen)) {*length=end-at-klen-1u;return lua+at+klen+1u;}
+        at=end+1u;
+    }
+    return NULL;
+}
+static int join_admit_pilot_absent(void) {
+    size_t n=0;const char *line=pilot_absent?join_lua_line("pilot_absent",&n):NULL;
+    if(!line) return 1;
+    char text[512];
+    if(n>=sizeof(text)) return 0;
+    memcpy(text,line,n);text[n]=0;
+    if(!strcmp(text,"-")) return 1;
+    if(!pilot_absent_restore(text)) return 0;
+    ++join_pilot_absent_restored;return 1;
+}
+/* The session's missions-per-player table at T (the package's Lua line missions_per_player, lockstep_mission_owners.h), restored
+ * natively at the admission for the same reason as pilot_absent: the probe's restore comes after step T+1, whose claims (a
+ * playing earlier joiner's) are counted by then and make it refuse (the headless server proof p2, 6 Dec). The probe's restore
+ * of the same text then answers 1; a table the admission could not restore is left to it (it refuses as before). */
+static int join_mpp_admit_on=1;   /* gate.join_mpp_admit(0): left to the probe's restore, as before 6 Dec (an A/B switch) */
+static void join_admit_mpp(void) {
+    if(!join_mpp_admit_on) return;
+    size_t n=0;const char *line=mpp_armed?join_lua_line("missions_per_player",&n):NULL;
+    if(!line) return;
+    if(mpp_restore_table(line,n)) {mpp_admitted_hash=mpp_text_hash(line,n);++join_mpp_restored;} else ++join_mpp_refused;
+}
 /* At the admission (boot phase 3, main thread): clocks, AI, MD, allocator, tick base. 0 stops (strict). */
 /* Set by a layer that rebuilds or releases objects the join save holds in another form (the lockstep session's pilot layer: a
  * loaded PlayerController): called at the admission on the main thread right before the runtime ID skip, while the joiner's
@@ -4411,7 +4670,8 @@ static int join_admit(void) {
     InterlockedExchange(&script_rng_mute_keyword,0);   /* native_gate_join_mute_load_npcs: MD hears NPC events again */
     InterlockedExchange(&wfire_hold,0);   /* native_gate_join_hold_fire: the weapons shoot again, from T+1 on */
     InterlockedExchange(&bullet_hold,0);  /* native_gate_join_hold_bullets: the bullets fly again, from T+1 on */
-    join_rx.admitted=1;join_jobinit_restore();join_bootev_restore();   /* Init and the boot event passes ran in the load (version 13) */
+    join_rx.admitted=1;noct_join_replay_until=UINT64_MAX;join_jobinit_restore();join_bootev_restore();   /* Init and the boot event passes ran in the load (version 13) */
+    InterlockedExchange(&world_record_full_next,1);   /* its first census (T+1) whole, as the saver's (world_record_write) */
     InterlockedExchange(&join_parse_on,0);join_parse_restore();   /* the load is over: the parser native again */
     join_sref_load_end();
     if(join_rx.created_failures || InterlockedCompareExchange64(&join_rx.mapped_saved,0,0)+InterlockedCompareExchange64(&join_rx.mapped_created,0,0)<
@@ -4437,6 +4697,8 @@ static int join_admit(void) {
     join_admit_cid();join_admit_unpaused();join_admit_nmesh();
     join_admit_flight_generations();
     join_bootev_repost();   /* the events of T the boot passes kept (native_gate_join_hold_boot_events) */
+    if(!join_admit_pilot_absent()) return join_fail_rx(JOIN_WHY_CAPTURE,"pilot_absent");
+    join_admit_mpp();   /* the missions-per-player table, before step T+1's claims */
     join_ai_watch_dump('j',join_rx.t.gate.tick);join_job_watch_dump('j');   /* diagnostic (native_gate_join_watch) */
     stats.issued=stats.completed=stats.report_tick=join_rx.t.gate.tick;stats.game=want;stats.real=want_real;previous_game=want;
     if(join_admit_passes && !join_admit_passes(join_rx.t.gate.tick)) return join_fail_rx(JOIN_WHY_CAPTURE,"passes");
@@ -4471,15 +4733,15 @@ static int join_status(char *out,size_t cap) {
         (unsigned long long)(join_cap_phase_us[3]/1000),(unsigned long long)(join_cap_phase_us[4]/1000),(unsigned long long)(join_cap_phase_us[5]/1000),
         (unsigned long long)(join_cap_phase_us[6]/1000));
     char cap_world[256];jcw_text(cap_world,sizeof(cap_world));
-    int n=snprintf(out,cap,"state=%s tick=%llu k=%u mask=%u why=%u detail=%s save_bytes=%llu package_bytes=%llu save_us=%llu capture_us=%llu"
-        " cap_ms=%s write_ms=%llu cap_world=%s"
+    int n=snprintf(out,cap,"state=%s tick=%llu k=%u mask=%u why=%u detail=%s save_bytes=%llu package_bytes=%llu save_us=%llu save_level=%d:%u:%u capture_us=%llu"
+        " cap_ms=%s write_ms=%llu gzip_ms=%llu raw_del=%ld/%ld cap_world=%s"
         " package=%s portable=%s modified_cleared=%u possible=%u joiner=%d mode=%d based=%d handover=%lld imported=%lld saved=%lld"
         " created=%lld unmapped=%lld created_failures=%lld ctx_missing=%llu ctx_extra=%llu ctx_ambiguous=%llu wake_erased=%llu"
         " wake_applied=%llu wake_missing=%llu vec_applied=%llu vec_missing=%llu mask_cleared=%llu md_applied=%llu md_missing=%llu md_extra=%llu"
         " md_ambiguous=%llu md_activation_fixed=%llu md_activation_far=%llu md_diff=%llu:%llu:%llu:%llu unpaired_rows=%u clock_fixed=%llu"
         " clock_delta=%.9g rid_skipped=%llu rx_tick=%llu rx_save_sha=%s rx_why=%u rx_detail=%s failures=%lld pins=%s patched=%u:%s armed_kept=%u"
         " fixture=%s rx_fixture=%s world_cap=%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u rx_version=%u health=%llu:%llu:%llu:%llu:%llu:%llu pose=%llu:%llu:%llu:%llu"
-        " shield=%llu:%llu:%llu:%llu:%llu:%llu nav=%llu:%llu:%llu:%llu:%llu nav_fields=%s attn=%llu:%llu:%llu:%llu:%llu attn_high=%llu:%s attn_set=%d:%llu:%llu:%llu:%llu:%llu:%llu attn_set_refused=%llu attn_states=%d:%llu:%llu:%llu:%llu:%llu:%llu attn_leave=%d:%llu:%llu:%llu attn_arrive=%d:%llu:%llu:%llu shape_hold=%d:%llu:%llu:%llu shoot_far=%d:%llu bootev_session=%d:%u npc_mute=%d:%lld cue_ids=%d:%lld:%lld:%lld cuei=%u:%u:%u:%u:%ld hold_fire=%d:%lld bootev_released=%u grav_dead=%d:%u:%llu gravp_late=%llu attn_set_loaded=%llu body_make=%d:%llu:%lld:%lld anis=%d:%llu:%llu:%llu:%llu:%llu:%llu anis_cap=%u anis_kinds=%llu:%llu:%llu:%llu:%llu anis_shape=%s anis_state=%d:%llu:%llu:%llu:%llu:%llu anis_why=%llu:%llu:%llu:%llu:%llu anil=%llu:%llu:%llu:%llu anil_cap=%u zref=%d:%llu:%llu:%llu:%llu:%llu:%llu zref_cap=%u sref=%d:%u:%llu/%llu:%llu/%llu:%llu:%llu:%llu sref_cap=%u pmod=%d:%llu:%llu:%llu pmod_cap=%u need=%d:%llu:%llu:%llu:%llu:%llu:%llu need_cap=%u acct=%d:%llu:%llu:%llu:%llu acct_cap=%u kids=%d:%llu:%llu:%llu:%llu kids_cap=%u door=%d:%llu:%llu:%llu door_cap=%u dron=%d:%llu:%llu:%llu dron_cap=%u refp=%d:%llu:%llu:%llu:%llu refp_cap=%u spwn=%d:%llu:%llu:%llu:%llu spwn_cap=%u dkey=%d:%llu:%llu:%llu:%llu dkey_cap=%u defr=%d:%llu:%llu:%llu:%llu defr_cap=%u:%u:%u:%x bclk=%d:%llu:%llu bclk_cap=%u hwcf=%d:%llu:%llu:%llu:%llu:%llu:%llu:%s hwcf_cap=%u:%u bullets=%llu:%llu:%llu:%llu:%llu:%llu bullet_hold=%d:%lld keep_stamps=%d:%llu:%u:%llu:%llu:%llu:%llu:%lld:%lld rcnt_held=%llu:%llu"
+        " shield=%llu:%llu:%llu:%llu:%llu:%llu nav=%llu:%llu:%llu:%llu:%llu nav_fields=%s attn=%llu:%llu:%llu:%llu:%llu attn_high=%llu:%s attn_set=%d:%llu:%llu:%llu:%llu:%llu:%llu attn_set_refused=%llu attn_states=%d:%llu:%llu:%llu:%llu:%llu:%llu attn_leave=%d:%llu:%llu:%llu attn_arrive=%d:%llu:%llu:%llu shape_hold=%d:%llu:%llu:%llu shoot_far=%d:%llu bootev_session=%d:%u npc_mute=%d:%lld:%u cue_ids=%d:%lld:%lld:%lld cuei=%u:%u:%u:%u:%ld hold_fire=%d:%lld bootev_released=%u grav_dead=%d:%u:%llu gravp_late=%llu attn_set_loaded=%llu body_make=%d:%llu:%lld:%lld anis=%d:%llu:%llu:%llu:%llu:%llu:%llu anis_cap=%u anis_kinds=%llu:%llu:%llu:%llu:%llu anis_shape=%s anis_state=%d:%llu:%llu:%llu:%llu:%llu anis_why=%llu:%llu:%llu:%llu:%llu anil=%llu:%llu:%llu:%llu anil_cap=%u zref=%d:%llu:%llu:%llu:%llu:%llu:%llu zref_cap=%u sref=%d:%u:%llu/%llu:%llu/%llu:%llu:%llu:%llu sref_cap=%u pmod=%d:%llu:%llu:%llu pmod_cap=%u need=%d:%llu:%llu:%llu:%llu:%llu:%llu need_cap=%u acct=%d:%llu:%llu:%llu:%llu acct_cap=%u kids=%d:%llu:%llu:%llu:%llu kids_cap=%u door=%d:%llu:%llu:%llu door_cap=%u dron=%d:%llu:%llu:%llu dron_cap=%u refp=%d:%llu:%llu:%llu:%llu refp_cap=%u spwn=%d:%llu:%llu:%llu:%llu spwn_cap=%u dkey=%d:%llu:%llu:%llu:%llu dkey_cap=%u defr=%d:%llu:%llu:%llu:%llu defr_cap=%u:%u:%u:%x bclk=%d:%llu:%llu bclk_cap=%u hwcf=%d:%llu:%llu:%llu:%llu:%llu:%llu:%s hwcf_cap=%u:%u turt=%llu:%llu:%llu:%u smov=%llu:%llu:%llu:%llu:%llu:%u:%s bayf=%llu:%llu:%llu:%u anit=%d:%llu:%llu:%llu:%llu:%llu:%llu bullets=%llu:%llu:%llu:%llu:%llu:%llu bullet_hold=%d:%lld keep_stamps=%d:%llu:%u:%llu:%llu:%llu:%llu:%lld:%lld rcnt_held=%llu:%llu pilot_absent_restored=%llu mpp_admit=%llu:%llu"
         " keys=%llu:%llu:%llu:%llu:%llu:%llu:%llu:%llu:%llu created_extra=%llu:%llu path=%llu:%llu:%llu:%llu:%llu:%llu:%llu"
         " region=%llu:%llu:%llu:%llu flight=%llu:%llu:%llu:%llu:%llu:%llu:%llu:%llu:%llu agent=%llu:%llu:%llu:%llu:%llu agent_fields=%s"
         " route=%llu:%llu:%llu:%llu:%llu:%llu:%llu param=%llu:%llu:%llu:%llu:%llu:%llu:%llu:%llu:%llu dock=%llu:%llu:%llu:%llu:%llu"
@@ -4488,7 +4750,7 @@ static int join_status(char *out,size_t cap) {
         " grav_cap=%u:%u:%u splm=%llu:%llu:%llu:%llu:%llu:%llu:%llu:%llu gravn=%llu:%llu:%llu:%llu solver_heap=%llu gravp=%llu:%llu:%llu:%llu:%llu solver_mapped=%u gravq=%llu:%llu:%llu:%llu:%llu:%llu gravq_cap=%u:%u:%u jobe=%llu:%llu:%016llx:%llu:%llu jobinit=%lld:%lld:%d:%u:%u bootev=%lld:%lld:%d:%d:%u:%u:%u jobe_cap=%u evq=%u:%u:%u:%u:%s evq_rx=%u:%u:%u:%u:%s evqt=%llu:%llu:%llu:%llu:%llu evqt_cap=%u gravd=%llu:%llu:%llu:%llu gravd_cap=%u gravp_restore=%llu:%llu:%llu:%u gravp_moved=%llu gravp_moved_pose=%llu gravp_first=%llu:%llu:%llu:%llu:%llu gravp_settled=%d:%llu:%llu:%llu gravd_keep=%u:%llu:%llu:%llu viewp=%llu:%llu:%llu viewp_cap=%u shoot=%llu:%llu:%llu:%llu shoot_cap=%u shoot_time=%llu:%llu shoot_late=%llu:%llu attk=%llu:%llu:%llu:%llu:%llu attk_cap=%u livef=%llu:%llu:%llu livef_cap=%u spec=%llu:%llu:%llu:%llu:%llu spec_added=%llu spec_cap=%u navc=%llu:%llu:%llu navc_cap=%u jobs=%llu:%llu:%llu:%llu:%llu jobs_cap=%u precise=%lld:%lld:%lld:%lld:%lld:%lld ids=%s gone=%u:%u:%u:%u left_out=%u body=%llu:%llu:%llu:%llu:%llu:%llu:%llu body_cap=%u bupd=%llu:%llu:%llu:%llu bupd_cap=%u ldc=%llu:%llu:%llu:%llu ldc_cap=%u navt=%llu:%llu:%llu navt_cap=%u cid=%llx:%llx unpaused=%llx:%llx nmesh=%d:%llu nmesh_cap=%u noct=%d:%llu:%llu:%llu:%llu:%llu noct_cap=%u agtt=%llu:%llu:%llu agtt_cap=%u agcb=%llu:%llu:%llu agcb_cap=%u pbnk=%llu:%llu:%llu:%llu pbnk_cap=%u pend=%d:%llu:%llu:%llu:%llu pend_cap=%u gravb=%llu:%llu:%llu:%llu gravb_cap=%u viewl=%d:%llu:%llu:%llu:%llu:%llu viewl_cap=%u ikv=%llu:%llu:%llu:%llu ikv_cap=%u ikv_refused=%s rcnt=%d:%llu:%llu:%llu:%llu rcnt_cap=%u ecos=%d:%llu:%llu:%llu ecos_cap=%u shpw=%d:%llu:%llu:%llu shpw_cap=%u trdn=%d:%llu:%llu:%llu trdn_cap=%u npca=%d:%llu:%llu:%llu:%llu:%llu:%llu npca_cap=%u jobg=%d:%llu:%llu:%llu jobg_cap=%u code=%d:%u:%x:%x:%x:%x code_cap=%u code_resume=%u engr=%d:%llu:%llu:%llu engr_cap=%u shgr=%d:%llu:%llu:%llu:%u:%llu:%llu:%llu shgr_cap=%u bnds=%d:%llu:%llu:%llu bnds_cap=%u omgs=%d:%llu:%llu:%llu omgs_cap=%u omgs_vec=%llu:%llu:%llu:%llu resv=%d:%llu:%llu:%llu:%llu resv_cap=%u pcsv=%d:%llu:%llu:%llu:%llu pcsv_cap=%u conn=%d:%llu:%llu:%llu:%llu:%llu conn_cap=%u warp=%d:%llu:%llu:%llu:%llu warp_cap=%u ares=%d:%llu:%llu:%llu:%llu ares_cap=%u lstn=%d:%llu:%llu:%llu:%llu:%llu:%llu lstn_cap=%u undk=%d:%llu:%llu:%llu:%llu undk_cap=%u srcs=%d:%llu:%llu:%llu:%llu:%llu:%llu:%llu srcs_cap=%u fobj=%d:%llu:%llu:%llu:%llu:%llu:%llu fobj_cap=%u join_bp=%x:%d:%llu:%llx:%llx:%llx:%llx:%s pord=%d:%lld:%llu:%s pord_s=%lld:%s gravn_kept=%d:%llu jobw=%d:%llu viewk=%llu:%llu:%llu:%llu:%llu:%llu viewk_cap=%u:%u viewf=%llu:%llu:%llu:%llu:%llu viewf_cap=%u",
         states[join_cap.state],(unsigned long long)join_cap.tick,join_cap.slot_k,join_cap.mask,join_cap.why,join_cap.detail[0]?join_cap.detail:"-",
         (unsigned long long)join_cap.save_bytes,(unsigned long long)join_cap.package_bytes,(unsigned long long)join_cap.save_us,
-        (unsigned long long)join_cap.capture_us,cap_ms,(unsigned long long)(join_write_us/1000),cap_world,pkg,port,join_cap.modified_cleared,join_cap.possible,join_rx.loaded,join_rx.mode,join_rx.based,
+        join_save_level,join_level_saves,join_level_missing,(unsigned long long)join_cap.capture_us,cap_ms,(unsigned long long)(join_write_us/1000),(unsigned long long)(join_gzip_us/1000),(long)join_raw_deletes_done,(long)join_raw_deletes,cap_world,pkg,port,join_cap.modified_cleared,join_cap.possible,join_rx.loaded,join_rx.mode,join_rx.based,
         join_rx.handover==UINT64_MAX?-1LL:(long long)join_rx.handover,(long long)join_rx.imported,(long long)join_rx.mapped_saved,
         (long long)join_rx.mapped_created,(long long)join_rx.unmapped,(long long)join_rx.created_failures,
         (unsigned long long)join_rx.ctx_missing,(unsigned long long)join_rx.ctx_extra,(unsigned long long)join_rx.ctx_ambiguous,
@@ -4523,7 +4785,7 @@ static int join_status(char *out,size_t cap) {
         join_attn_arrive_on,(unsigned long long)join_attn_arrive_calls,(unsigned long long)join_attn_arrive_loaded,(unsigned long long)join_attn_arrive_drift,
         join_shape_hold_on,(unsigned long long)join_shape_hold_calls,(unsigned long long)join_shape_hold_forced,(unsigned long long)join_shape_hold_held,
         join_shoot_far_on,(unsigned long long)join_shoot_far_written,join_bootev_session_on,join_bootev_session_dropped,join_mute_load_npcs_on,
-        (long long)InterlockedCompareExchange64(&script_rng_muted,0,0),join_cue_ids_on,
+        (long long)InterlockedCompareExchange64(&script_rng_muted,0,0),join_npc_dropped,join_cue_ids_on,
         (long long)InterlockedCompareExchange64(&join_cue_ids_placed,0,0),(long long)InterlockedCompareExchange64(&join_cue_ids_refused,0,0),
         (long long)InterlockedCompareExchange64(&join_cue_ids_noid,0,0),join_cuei_cap,join_cuei_seen,join_cuei_other,join_rx.t.ncuei,(long)InterlockedCompareExchange(&join_cuei_bp_state,0,0),
         join_hold_fire_on,(long long)InterlockedCompareExchange64(&wfire_held,0,0),join_bootev_released,
@@ -4561,14 +4823,18 @@ static int join_status(char *out,size_t cap) {
         join_bclk_on,(unsigned long long)join_bclk_written,(unsigned long long)join_bclk_own,join_cap.bclk,
         join_hwcf_on,(unsigned long long)join_hwcf_highways,(unsigned long long)join_hwcf_equal,(unsigned long long)join_hwcf_rewritten,
         (unsigned long long)join_hwcf_built,(unsigned long long)join_hwcf_destroyed,(unsigned long long)join_hwcf_missing,join_hwcf_why,
-        join_cap.hwcf,join_hwcf_unread,
+        join_cap.hwcf,join_hwcf_unread,(unsigned long long)join_turt_written,(unsigned long long)join_turt_equal,
+        (unsigned long long)join_turt_missing,join_cap.turt,(unsigned long long)join_smov_created,(unsigned long long)join_smov_written,
+        (unsigned long long)join_smov_equal,(unsigned long long)join_smov_other,(unsigned long long)join_smov_missing,join_cap.smov,join_smov_why,(unsigned long long)join_bayf_written,(unsigned long long)join_bayf_equal,(unsigned long long)join_bayf_missing,join_cap.bayf,
+        join_anit_on,(unsigned long long)join_anit_sources,(unsigned long long)join_anit_equal,(unsigned long long)join_anit_removed,
+        (unsigned long long)join_anit_dropped,(unsigned long long)join_anit_made,(unsigned long long)join_anit_other,
         (unsigned long long)join_bul_session,(unsigned long long)join_bul_own,(unsigned long long)join_bul_paired,(unsigned long long)join_bul_missing,
         (unsigned long long)join_bul_extra,(unsigned long long)join_bul_apart,
         join_hold_bullets_on,(long long)InterlockedCompareExchange64(&bullet_held,0,0),
         join_ks_on,(unsigned long long)join_ks_listed,join_ks_n,(unsigned long long)join_ks_pending,(unsigned long long)join_ks_spec,
         (unsigned long long)join_ks_missing,(unsigned long long)join_ks_over,
         (long long)InterlockedCompareExchange64(&join_ks_seen,0,0),(long long)InterlockedCompareExchange64(&join_ks_kept,0,0),
-        (unsigned long long)join_rcnt_held_objects,(unsigned long long)join_rcnt_held_refs,
+        (unsigned long long)join_rcnt_held_objects,(unsigned long long)join_rcnt_held_refs,(unsigned long long)join_pilot_absent_restored,(unsigned long long)join_mpp_restored,(unsigned long long)join_mpp_refused,
         (unsigned long long)join_rx.keys_applied[JOIN_KEYS_ATTENTION_ALL],(unsigned long long)join_rx.keys_applied[JOIN_KEYS_NAV_PROBE],
         (unsigned long long)join_rx.keys_applied[JOIN_KEYS_NAV_PARAMS],(unsigned long long)join_rx.keys_applied[JOIN_KEYS_ATTENTION_ACTOR],
         (unsigned long long)join_rx.keys_applied[JOIN_KEYS_NAV_ACTOR],(unsigned long long)join_rx.keys_known,(unsigned long long)join_rx.keys_unarmed,

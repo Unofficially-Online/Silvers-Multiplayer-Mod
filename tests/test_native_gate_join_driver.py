@@ -580,7 +580,7 @@ class Overlays(unittest.TestCase):
             self.assertIn(f'--join-session {root/"handoff.json"}', notes)
             joined = (root/'joiner/ui/config.lua.append').read_text()
             sha = handoff['package_sha']
-            self.assertIn(f"X4LAN_CONFIG.native_gate_join = {{save = 'strict', joiner = {{package = './extensions/x4_lan_lab/native/join.x4join', "
+            self.assertIn(f"X4LAN_CONFIG.native_gate_join = {{save = 'report', joiner = {{package = './extensions/x4_lan_lab/native/join.x4join', "
                           f"sha = '{sha}', mode = 'report'}}, absent = {{3}}}}", joined.splitlines())
             self.assertEqual(json.loads((root/'joiner/x4lane-join.json').read_text())['absent'], [3])
             self.assertIn(f'X4LAN_CONFIG.native_gate_snapshot_sha = "{handoff["save_sha"]}"', joined.splitlines())
@@ -670,6 +670,7 @@ class Overlays(unittest.TestCase):
             self.assertIn('native_gate_join_dron', overlays.JOIN_DEFAULT_ON)    # hq106: pending and user drone modes, a miner's mode at 6120
             self.assertIn('native_gate_join_refp', overlays.JOIN_DEFAULT_ON)    # hq115: reference prices to the hundredth
             self.assertIn('native_gate_join_spwn', overlays.JOIN_DEFAULT_ON)    # hq124: a wreck's field and resource area
+            self.assertIn('native_gate_join_zref', overlays.JOIN_DEFAULT_ON)    # game 748c0d97 (3 Dec): the joiner's load killed four empty temp zones the session kept
             self.assertIn('native_gate_join_bclk', overlays.JOIN_DEFAULT_ON)    # hq164: seated pilots' animations restarted by the load
             self.assertIn('native_gate_join_defr', overlays.JOIN_DEFAULT_ON)    # hq152: drone flights that landed at T
             self.assertIn('native_gate_join_anis', overlays.JOIN_DEFAULT_ON)         # hjs4a: the far wharf's bays, the nav mesh receipt

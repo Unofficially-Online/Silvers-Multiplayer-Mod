@@ -337,6 +337,146 @@
        HOSTILE_ENGAGE the first time a ship attacks the slot's ship and HOSTILE_ACTS the first time its action is on it
        (after= seconds since the setup), HOSTILE_HIT the slot ship's hits by them, HOSTILE_SLOT its hull and shield when
        they changed; for 300 s. -->
+  <!-- Test only (the suitrepair action test; canonical: in every client's plan at the same tick, by the replay op 'repair').
+       Repair targets of slot $k's own in front of its suit, and one row of what they hold:
+         ship     an own cargo drone without a pilot called $a, $d m ahead of the suit, $m hull points short of its maximum;
+         station  an own station (X4's scenario_spacesuit_station plan) 2.5 km ahead of the suit, one module $m points
+                  short, the suit put 10 m off that module facing it (one aimed surface ray: the suit's place in the
+                  module's space, two heights);
+         leak     a data leak on that station's surface at 95 % hull (as X4's spacesuit scenario sets its leaks, so one repair
+                  completes it), the suit put 8 m off it facing it (the same aimed ray as the leak's, a larger height);
+         probe    REPAIR_PROBE: the slot's targets' hull now (ship, module, leak). -->
+  <cue name="RepairFixture" instantiate="true" namespace="this">
+   <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'Repair'"/></conditions>
+   <actions>
+    <set_value name="$K" exact="event.param3.$k"/>
+    <set_value name="$Suit" exact="event.param3.$n"/>
+    <set_value name="$Step" exact="event.param3.$s"/>
+    <do_if value="not @global.$X4LAN_Repair">
+     <set_value name="global.$X4LAN_Repair" exact="table[]"/>
+    </do_if>
+    <do_if value="not global.$X4LAN_Repair.{$K}?">
+     <set_value name="global.$X4LAN_Repair.{$K}" exact="table[$ship=null, $station=null, $module=null, $leak=null]"/>
+    </do_if>
+    <set_value name="$T" exact="global.$X4LAN_Repair.{$K}"/>
+    <do_if value="$Step == 'ship' and @$Suit.isoperational">
+     <transform_position name="$At" refposition="$Suit.position" refrotation="$Suit.rotation">
+      <position x="0m" y="0m" z="(if event.param3.$d? then event.param3.$d else 12) * 1m"/>
+     </transform_position>
+     <create_ship name="$Ship" macro="macro.ship_gen_xs_cargodrone_empty_01_a_macro" zone="$Suit.zone">
+      <owner exact="faction.player" overridenpc="true"/>
+      <position value="$At"/>
+     </create_ship>
+     <do_if value="$Ship">
+      <set_object_name object="$Ship" name="event.param3.$a"/>
+      <set_object_hull object="$Ship" exact="100 - 100 * event.param3.$m / $Ship.maxhull"/>
+      <set_value name="$T.$ship" exact="$Ship"/>
+     </do_if>
+     <debug_text text="'[X4LAN] REPAIR_FIX step=ship k=%s suit=%s ship=%s hull=%s max=%s time=%s'.[$K, @$Suit.idcode, @$Ship.idcode, @$Ship.hull, @$Ship.maxhull, player.age]"/>
+    </do_if>
+    <do_elseif value="$Step == 'station' and @$Suit.isoperational">
+     <transform_position name="$At" refposition="$Suit.position" refrotation="$Suit.rotation">
+      <position x="0m" y="0m" z="2500m"/>
+     </transform_position>
+     <create_station name="$Station" macro="macro.station_gen_factory_base_01_macro" constructionplan="'scenario_spacesuit_station'" owner="faction.player" zone="$Suit.zone" state="componentstate.operational">
+      <position value="$At"/>
+     </create_station>
+     <set_value name="$Module" exact="null"/>
+     <do_if value="$Station">
+      <set_object_name object="$Station" name="event.param3.$a"/>
+      <set_value name="$T.$station" exact="$Station"/>
+      <find_object_component name="$Modules" object="$Station" class="class.module" multiple="true"/>
+      <do_all exact="$Modules.count" counter="$i">
+       <do_if value="not $Module and $Modules.{$i}.maxhull gt event.param3.$m * 4">
+        <set_value name="$Module" exact="$Modules.{$i}"/>
+       </do_if>
+      </do_all>
+     </do_if>
+     <set_value name="$Near" exact="null"/>
+     <do_if value="$Module">
+      <set_object_hull object="$Module" exact="100 - 100 * event.param3.$m / $Module.maxhull"/>
+      <set_value name="$T.$module" exact="$Module"/>
+      <!-- live 5 Dec (the solo run): one ray that may snap to a neighbour put the suit 1.6 km off the module; now two rays
+           aimed alike and kept to the module itself (as X4's cinematic camera asks a module's surface): the point, then
+           10 m off it along its normal; the suit looks at the point -->
+      <create_position name="$From" space="$Module" object="$Suit"/>
+      <find_object_surface posname="$Hit" object="$Module" space="$Suit.zone" height="0.5m" tolerateneighbour="false">
+       <position value="$From"/>
+      </find_object_surface>
+      <find_object_surface posname="$Near" object="$Module" space="$Suit.zone" height="10m" tolerateneighbour="false">
+       <position value="$From"/>
+      </find_object_surface>
+     </do_if>
+     <do_if value="@$Near and @$Hit">
+      <create_orientation name="$Look" orientation="look_at" refposition="$Hit">
+       <position value="$Near"/>
+      </create_orientation>
+      <warp object="$Suit" zone="$Suit.zone">
+       <position value="$Near"/>
+       <rotation value="$Look"/>
+      </warp>
+     </do_if>
+     <create_position name="$SuitNow" space="$Suit.zone" object="$Suit"/>
+     <debug_text text="'[X4LAN] REPAIR_FIX step=station k=%s suit=%s station=%s modules=%s module=%s hull=%s max=%s hit=%s near=%s suit_at=%s time=%s'.[$K, @$Suit.idcode, @$Station.idcode, @$Modules.count, @$Module.macro.id, @$Module.hull, @$Module.maxhull, @$Hit, @$Near, $SuitNow, player.age]"/>
+    </do_elseif>
+    <do_elseif value="$Step == 'leak' and @$Suit.isoperational and @$T.$station.isoperational">
+     <set_value name="$Station" exact="$T.$station"/>
+     <set_value name="$Surface" exact="null"/>
+     <set_value name="$Near" exact="null"/>
+     <set_value name="$Leak" exact="null"/>
+     <create_position name="$From" space="$Station" object="$Suit"/>
+     <find_object_surface posname="$Surface" rotname="$SurfaceRot" object="$Station" tolerateneighbour="false"
+                          height="macro.dataleak_s_standard_01_macro.boundingbox.max.y - macro.dataleak_s_standard_01_macro.boundingbox.center.y">
+      <position value="$From"/>
+     </find_object_surface>
+     <do_if value="@$Surface">
+      <create_signal_leak name="$Leak" macro="macro.dataleak_s_standard_01_macro" type="signalleaktype.data" object="$Station">
+       <position value="$Surface"/>
+       <rotation value="$SurfaceRot"/>
+      </create_signal_leak>
+     </do_if>
+     <do_if value="$Leak">
+      <set_object_hull object="$Leak" exact="95"/>
+      <set_value name="$T.$leak" exact="$Leak"/>
+      <!-- live 5 Dec (the solo run): a second ray with a larger height landed 49 m from the leak, out of the beam's 25 m; now 8 m
+           from the leak on the line to where the suit was (the leak faces it: its ray came from there) -->
+      <create_position name="$LeakAt" space="$Suit.zone" object="$Leak"/>
+      <create_position name="$SuitAt" space="$Suit.zone" object="$Suit"/>
+      <set_value name="$Gap" exact="$Leak.distanceto.{$Suit}"/>
+      <do_if value="$Gap gt 8m">
+       <set_value name="$Near" exact="position.[$LeakAt.x + ($SuitAt.x - $LeakAt.x) * 8m / $Gap, $LeakAt.y + ($SuitAt.y - $LeakAt.y) * 8m / $Gap, $LeakAt.z + ($SuitAt.z - $LeakAt.z) * 8m / $Gap]"/>
+      </do_if>
+     </do_if>
+     <do_if value="$Leak and @$Near">
+      <create_orientation name="$Look" orientation="look_at" refobject="$Leak">
+       <position value="$Near" space="$Suit.zone"/>
+      </create_orientation>
+      <warp object="$Suit" zone="$Suit.zone">
+       <position value="$Near"/>
+       <rotation value="$Look"/>
+      </warp>
+     </do_if>
+     <debug_text text="'[X4LAN] REPAIR_FIX step=leak k=%s suit=%s station=%s leak=%s hull=%s max=%s gap=%s near=%s distance=%s time=%s'.[$K, @$Suit.idcode, @$Station.idcode, $Leak, @$Leak.hull, @$Leak.maxhull, @$Gap, @$Near, @$Leak.distanceto.{$Suit}, player.age]"/>
+    </do_elseif>
+    <do_elseif value="$Step == 'probe'">
+     <debug_text text="'[X4LAN] REPAIR_PROBE k=%s ship=%s module=%s leak=%s leak_exists=%s time=%s'.[$K, @$T.$ship.hull, @$T.$module.hull, @$T.$leak.hull, @$T.$leak.exists, player.age]"/>
+    </do_elseif>
+   </actions>
+  </cue>
+  <!-- Test only (the suitrepair action test): X4's own notices of a repair, as the player that did it: a signal leak
+       repaired (U::SignalLeakRepairedEvent, its leak and the object it sat on) and a repaired object (U::DestructibleRepairedEvent),
+       with that player's name and the suit it is in (lockstep_pilot_death.h pvehk_did tells slot k's player in its scope). -->
+  <cue name="RepairEvents" instantiate="true" namespace="this">
+   <conditions>
+    <check_any>
+     <event_player_repaired_signal_leak/>
+     <event_player_repaired_object/>
+    </check_any>
+   </conditions>
+   <actions>
+    <debug_text text="'[X4LAN] REPAIR_EVENT name=%s player=%s suit=%s param=%s param2=%s time=%s'.[event.name, @player.entity.knownname, @player.occupiedship.idcode, @event.param.idcode, @event.param2.idcode, player.age]"/>
+   </actions>
+  </cue>
   <cue name="Hostile" instantiate="true" namespace="this">
    <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'Hostile'"/></conditions>
    <actions>
@@ -937,6 +1077,11 @@
     <set_value name="$Rooms" exact="[]"/>
     <set_value name="$Wps" exact="[]"/>
     <set_value name="$R" exact="@$E.room"/>
+    <!-- a ship's docking bay the player stands in (a carrier's S pad, dockingbay_arg_s_01): no room, its own transporter
+         and NPC stand place are the bay's (live s15, 5 Dec: room=dockingbay_arg_s_01_macro, nothing found) -->
+    <do_if value="@$R.exists and not @$R.isclass.room">
+     <append_to_list name="$Rooms" exact="$R"/>
+    </do_if>
     <do_while value="@$R.isclass.room and $Rooms.count lt 12">
      <append_to_list name="$Rooms" exact="$R"/>
      <do_if value="@$R.dynamicinterior.exists">
@@ -976,7 +1121,7 @@
     <set_value name="$K" exact="event.param3.$slot"/>
     <set_value name="$E" exact="@global.$X4LAN_Players.{$K}"/>
     <set_value name="$Room" exact="@$E.room"/>
-    <set_value name="$Station" exact="@$E.station"/>
+    <set_value name="$Station" exact="if @$E.station.exists then $E.station else @$E.container"/>
     <set_value name="$Wps" exact="[]"/>
     <set_value name="$Rooms" exact="[]"/>
     <do_if value="@$Room.exists and @$Station.exists">
@@ -2499,6 +2644,141 @@
     </do_else>
    </actions>
   </cue>
+  <!-- Test only (known_obj): a gate's way made known to the player faction, as flying it once does: the gate, its
+       sector and cluster with the sector's highways and their entry gates, and the same on the gate's exit side. X4's
+       own autopilot from the map plans over known gates and highways only: in a save whose player knows one sector it
+       has no path to the next (plain X4, 5 Dec: estimate -1, the ship stops 2 km beside the gate). -->
+  <cue name="MtKnown" instantiate="true" namespace="this">
+   <conditions><event_object_signalled object="player.galaxy" param="'x4lan_known'"/></conditions>
+   <actions>
+    <set_value name="$Target" exact="event.param2"/>
+    <set_value name="$Count" exact="0"/>
+    <do_if value="@$Target.exists">
+     <set_value name="$Ends" exact="[$Target]"/>
+     <do_if value="@$Target.exit.exists"><append_to_list name="$Ends" exact="$Target.exit"/></do_if>
+     <do_all exact="$Ends.count" counter="$e">
+      <set_value name="$End" exact="$Ends.{$e}"/>
+      <set_known object="$End" known="true"/>
+      <set_known object="$End.cluster" known="true"/>
+      <set_known object="$End.sector" known="true"/>
+      <find_highway name="$Highways" space="$End.sector" multiple="true"/>
+      <do_all exact="$Highways.count" counter="$h">
+       <set_known object="$Highways.{$h}" known="true"/>
+      </do_all>
+      <find_highway_entry_gate name="$Entries" space="$End.sector" multiple="true"/>
+      <do_all exact="$Entries.count" counter="$h">
+       <set_known object="$Entries.{$h}" known="true"/>
+      </do_all>
+      <find_highway_exit_gate name="$Exits" space="$End.sector" multiple="true"/>
+      <do_all exact="$Exits.count" counter="$h">
+       <set_known object="$Exits.{$h}" known="true"/>
+      </do_all>
+      <set_value name="$Count" exact="$Count + 3 + $Highways.count + $Entries.count + $Exits.count"/>
+     </do_all>
+     <debug_text text="'[X4LAN] MT_KNOWN target=%s macro=%s sector=%s exit=%s exitsector=%s made_known=%s known=%s/%s/%s time=%s'.[$Target, $Target.macro, @$Target.sector.macro.id, @$Target.exit, @$Target.exit.sector.macro.id, $Count, $Target.isknown, @$Target.sector.isknown, @$Target.exit.sector.isknown, player.age]"/>
+    </do_if>
+    <do_else>
+     <debug_text text="'[X4LAN] MT_KNOWN target=gone time=%s'.[player.age]"/>
+    </do_else>
+   </actions>
+  </cue>
+  <!-- Test only (action_tests.py pickup): what a player picked up, as X4 tells its player (MD's event_player_collected_*:
+       the stock notices and missions listen for these); player.entity is the player whose event it is. -->
+  <cue name="MtCollected" instantiate="true" namespace="this">
+   <conditions>
+    <check_any>
+     <event_player_collected_ammo/>
+     <event_player_collected_ware/>
+     <event_player_collected_data/>
+     <event_player_owned_collected_resource/>
+    </check_any>
+   </conditions>
+   <actions>
+    <debug_text text="'[X4LAN] MT_COLLECTED event=%s player=%s ship=%s param=%s param2=%s time=%s'.[event.name, player.entity, @player.ship, @event.param, @event.param2, player.age]"/>
+   </actions>
+  </cue>
+  <!-- Test only (action_tests.py pickup, drop_goto): the player's ship put param2 metres behind the nearest ware container
+       its gravidar sees (a drop of its own), looking at it, in the container's frame. -->
+  <cue name="MtGotoDrop" instantiate="true" namespace="this">
+   <conditions><event_object_signalled object="player.galaxy" param="'x4lan_goto_drop'"/></conditions>
+   <actions>
+    <set_value name="$Ship" exact="player.ship"/>
+    <set_value name="$Drop" exact="null"/>
+    <do_if value="@$Ship.exists">
+     <find_gravidar_contact name="$Drops" object="$Ship" class="class.collectablewares" multiple="true"/>
+     <do_all exact="$Drops.count" counter="$i">
+      <do_if value="not $Drop or $Drops.{$i}.distanceto.{$Ship} lt $Drop.distanceto.{$Ship}">
+       <set_value name="$Drop" exact="$Drops.{$i}"/>
+      </do_if>
+     </do_all>
+    </do_if>
+    <do_if value="$Drop">
+     <create_position name="$Spot" space="$Drop.zone" object="$Drop" value="position.[0m, 0m, 0m - event.param2 * 1m]"/>
+     <create_position name="$DPos" space="$Drop.zone" object="$Drop"/>
+     <create_orientation name="$Look" orientation="look_at" refposition="$DPos">
+      <position value="$Spot"/>
+     </create_orientation>
+     <warp object="$Ship" zone="$Drop.zone">
+      <position value="$Spot"/>
+      <rotation value="$Look"/>
+     </warp>
+    </do_if>
+    <debug_text text="'[X4LAN] MT_GOTO_DROP player=%s ship=%s drop=%s wares=%s distance=%s time=%s'.[player.entity, @$Ship, $Drop, @$Drop.wares.list, @$Drop.distanceto.{$Ship}, player.age]"/>
+   </actions>
+  </cue>
+  <!-- Test only (action_tests.py encounter, edge_goto): the player's ship put param2 km beyond its sector's core, in
+       the direction param3 (degrees about the sector's y axis), looking outwards: a zone change outside the core, as
+       md/encounters.xml's PlayerChangedZone_v2 asks. -->
+  <cue name="MtGotoEdge" instantiate="true" namespace="this">
+   <conditions><event_object_signalled object="player.galaxy" param="'x4lan_goto_edge'"/></conditions>
+   <actions>
+    <set_value name="$Ship" exact="player.ship"/>
+    <do_if value="@$Ship.sector">
+     <set_value name="$Sector" exact="$Ship.sector"/>
+     <set_value name="$Core" exact="$Sector.coreposition"/>
+     <set_value name="$R" exact="$Sector.coresize / 2 + event.param2 * 1km"/>
+     <set_value name="$A" exact="(event.param3)deg"/>
+     <set_value name="$Spot" exact="position.[$Core.x + $R * sin($A), $Core.y, $Core.z + $R * cos($A)]"/>
+     <set_value name="$Out" exact="position.[$Core.x + ($R + 10km) * sin($A), $Core.y, $Core.z + ($R + 10km) * cos($A)]"/>
+     <create_orientation name="$Look" orientation="look_at" refposition="$Out">
+      <position value="$Spot"/>
+     </create_orientation>
+     <warp object="$Ship" sector="$Sector">
+      <position value="$Spot"/>
+      <rotation value="$Look"/>
+     </warp>
+     <debug_text text="'[X4LAN] MT_GOTO_EDGE player=%s ship=%s sector=%s coresize=%s r=%s angle=%s time=%s'.[player.entity, $Ship, $Sector.macro.id, $Sector.coresize, $R, event.param3, player.age]"/>
+    </do_if>
+   </actions>
+  </cue>
+  <!-- Test only (action_tests.py encounter): every encounter position md/encounters.xml signals, the player and ship it is
+       for (native_gate_encounter_players.xml's hand-over; player 1's ship without it), then 20 s later the encounter
+       ships within 40 km of that place. -->
+  <cue name="MtEncounterSeen" instantiate="true" namespace="this">
+   <conditions><event_cue_signalled cue="md.Encounters.NewEncounterPosition"/></conditions>
+   <actions>
+    <set_value name="$Ship" exact="if @md.Encounters.Manager.$X4LAN_Ship.exists then md.Encounters.Manager.$X4LAN_Ship else player.ship"/>
+    <create_position name="$At" object="$Ship" value="event.param" space="$Ship.sector"/>
+    <debug_text text="'[X4LAN] MT_ENCOUNTER_AT player=%s ship=%s sector=%s pos=%s time=%s'.[@md.Encounters.Manager.$X4LAN_Player, $Ship, $Ship.sector.macro.id, event.param, player.age]"/>
+   </actions>
+   <cues>
+    <cue name="MtEncounterSeen_Ships">
+     <delay exact="20s"/>
+     <actions>
+      <find_ship name="$Near" space="$Ship.sector" multiple="true">
+       <match_distance space="$Ship.sector" value="$At" max="40km"/>
+      </find_ship>
+      <set_value name="$Met" exact="[]"/>
+      <do_all exact="$Near.count" counter="$i">
+       <do_if value="$Near.{$i}.isencountership">
+        <append_to_list name="$Met" exact="$Near.{$i}"/>
+       </do_if>
+      </do_all>
+      <debug_text text="'[X4LAN] MT_ENCOUNTER_SHIPS ship=%s encounter_ships=%s ids=%s time=%s'.[$Ship, $Met.count, $Met, player.age]"/>
+     </actions>
+    </cue>
+   </cues>
+  </cue>
   <cue name="MtGoto" instantiate="true" namespace="this">
    <conditions><event_object_signalled object="player.galaxy" param="'x4lan_goto'"/></conditions>
    <actions>
@@ -2997,6 +3277,128 @@
     </cue>
    </cues>
   </cue>
+  <!-- The coverage part (action_tests.py Triggers, part cover), each in the frame of the ping (its player's scope):
+       ping 400 + k: a research for the player faction (one per slot) and a wall of ownerless scouts without shields
+       at 1 % hull 75 m ahead of the player's ship, for its guns; ping 500 + k: a data leak of the nearest station
+       where the ship is, and the ship 40 m back from it, facing it, for the scan mode. -->
+  <cue name="TrigC_Kill" instantiate="true" namespace="this">
+   <conditions><event_ui_triggered screen="'X4LAN_Audit'" control="'Ping'"/><check_value value="event.param3 ge 400 and event.param3 lt 500"/></conditions>
+   <actions>
+    <set_value name="$K" exact="event.param3 - 400"/>
+    <set_value name="$Ship" exact="player.occupiedship"/>
+    <do_if value="$K ge 1 and $K le 8"><add_research ware="[ware.research_mod_engine_mk1, ware.research_mod_weapon_mk1, ware.research_mod_shield_mk1, ware.research_mod_ship_mk1, ware.research_module_storage, ware.research_module_dock, ware.research_module_defence, ware.research_module_habitation].{$K}"/></do_if>
+    <set_value name="$Made" exact="0"/>
+    <do_if value="@$Ship.exists">
+     <do_all exact="3" counter="$I">
+      <do_all exact="3" counter="$J">
+       <transform_position name="$At" refposition="$Ship.position" refrotation="$Ship.rotation">
+        <position x="($I - 2) * 25m" y="($J - 2) * 25m" z="75m"/>
+       </transform_position>
+       <create_ship name="$One" macro="macro.ship_arg_s_scout_01_a_macro" zone="$Ship.zone">
+        <owner exact="faction.ownerless"/>
+        <position value="$At"/>
+       </create_ship>
+       <do_if value="$One">
+        <set_object_shield object="$One" exact="0"/>
+        <set_object_hull object="$One" exact="1"/>
+        <set_value name="$Made" operation="add"/>
+       </do_if>
+      </do_all>
+     </do_all>
+    </do_if>
+    <debug_text text="'[X4LAN] TRIG_COVER step=kill k=%s player=%s ship=%s made=%s sector=%s time=%s'.[$K, player.entity, @$Ship, $Made, @player.sector, player.age]"/>
+   </actions>
+  </cue>
+  <cue name="TrigC_Leak" instantiate="true" namespace="this">
+   <conditions><event_ui_triggered screen="'X4LAN_Audit'" control="'Ping'"/><check_value value="event.param3 ge 500 and event.param3 lt 600"/></conditions>
+   <actions>
+    <set_value name="$K" exact="event.param3 - 500"/>
+    <set_value name="$Ship" exact="player.occupiedship"/>
+    <set_value name="$Station" exact="null"/>
+    <set_value name="$Leak" exact="null"/>
+    <do_if value="@$Ship.exists">
+     <find_station name="$Stations" space="$Ship.sector" multiple="true"/>
+     <do_all exact="$Stations.count" counter="$i">
+      <do_if value="not $Station or $Stations.{$i}.distanceto.{$Ship} lt $Station.distanceto.{$Ship}">
+       <set_value name="$Station" exact="$Stations.{$i}"/>
+      </do_if>
+     </do_all>
+    </do_if>
+    <!-- as X4 places its own data leaks (md.Signal_Leaks PlaceDataLeakOnSurface): on the station's surface (the side that
+         faces the ship), the leak's floor on it; then the ship 60 m off that spot in the ship's zone, facing the leak -->
+    <set_value name="$Surface" exact="null"/>
+    <set_value name="$Near" exact="null"/>
+    <set_value name="$Close" exact="null"/>
+    <do_if value="$Station and $Station.distanceto.{$Ship} lt 20km">
+     <create_position name="$From" space="$Station" object="$Ship"/>
+     <find_object_surface posname="$Surface" rotname="$SurfaceRot" object="$Station" tolerateneighbour="false"
+                          height="macro.dataleak_s_standard_01_macro.boundingbox.max.y - macro.dataleak_s_standard_01_macro.boundingbox.center.y">
+      <position value="$From"/>
+      <offsetrotation pitch="-90deg"/>
+      <match surfaceelement="false"><match class="class.room" negate="true"/></match>
+     </find_object_surface>
+     <!-- run 20261205-035852: that gave nothing at 5 km for all three stations (physics ready, in zone); the game's own
+          call aims at a module (the component slot's): here a second try as plain as the action allows -->
+     <set_value name="$Try" exact="1"/>
+     <do_if value="not @$Surface">
+      <!-- aimed from the ship but without the neighbour and room filters: the same ray again gives the place 15 m out -->
+      <set_value name="$Try" exact="2"/>
+      <find_object_surface posname="$Surface" rotname="$SurfaceRot" object="$Station" height="macro.dataleak_s_standard_01_macro.boundingbox.max.y - macro.dataleak_s_standard_01_macro.boundingbox.center.y">
+       <position value="$From"/>
+      </find_object_surface>
+     </do_if>
+     <do_if value="not @$Surface">
+      <!-- run 20261205-080621: unaimed, each call takes its own ray (the 15 m place of a second call lay elsewhere) -->
+      <set_value name="$Try" exact="3"/>
+      <find_object_surface posname="$Surface" rotname="$SurfaceRot" object="$Station"
+                           height="macro.dataleak_s_standard_01_macro.boundingbox.max.y - macro.dataleak_s_standard_01_macro.boundingbox.center.y"/>
+     </do_if>
+    </do_if>
+    <do_if value="@$Surface">
+     <create_signal_leak name="$Leak" macro="macro.dataleak_s_standard_01_macro" type="signalleaktype.data" object="$Station">
+      <position value="$Surface"/>
+      <rotation value="$SurfaceRot"/>
+     </create_signal_leak>
+     <!-- the ship right at the leak: 15 m off the same surface point along its normal (the same surface ray as the
+          leak's, a larger height), facing the leak. X4's leak range (libraries/parameters.xml environmentobject
+          crosshair: 10 m min, 40 m mid, 100 m max; the crosshair area 70 % of the screen at 10 m, 10 % at 100 m). Else
+          40 m from the leak on the line to where the ship is ((X4's tutorial: close, and in the crosshair), md/scenario_tutorials.xml) (run 20261205-042805: the surface from the ship gave no
+          place for two of three, and the leak stood 4 to 6 km off the ship, out of the scan's reach) -->
+     <do_if value="$Leak and $Try == 2">
+      <find_object_surface posname="$Close" object="$Station" space="$Ship.zone" height="15m">
+       <position value="$From"/>
+      </find_object_surface>
+     </do_if>
+     <do_elseif value="$Leak and $Try == 1">
+      <find_object_surface posname="$Close" object="$Station" space="$Ship.zone" height="15m" tolerateneighbour="false">
+       <position value="$From"/>
+       <match surfaceelement="false"><match class="class.room" negate="true"/></match>
+      </find_object_surface>
+     </do_elseif>
+     <do_if value="$Leak and not @$Close">
+      <create_position name="$LeakAt" space="$Ship.zone" object="$Leak"/>
+      <create_position name="$ShipAt" space="$Ship.zone" object="$Ship"/>
+      <set_value name="$Gap" exact="$Leak.distanceto.{$Ship}"/>
+      <do_if value="$Gap gt 100m">
+       <set_value name="$Near" exact="position.[$LeakAt.x + ($ShipAt.x - $LeakAt.x) * 40m / $Gap, $LeakAt.y + ($ShipAt.y - $LeakAt.y) * 40m / $Gap, $LeakAt.z + ($ShipAt.z - $LeakAt.z) * 40m / $Gap]"/>
+      </do_if>
+     </do_if>
+     <do_if value="@$Close">
+      <set_value name="$Near" exact="$Close"/>
+     </do_if>
+     <do_if value="$Leak and @$Near">
+      <create_orientation name="$Look" orientation="look_at" refobject="$Leak">
+       <position value="$Near" space="$Ship.zone"/>
+      </create_orientation>
+      <warp object="$Ship" zone="$Ship.zone">
+       <position value="$Near"/>
+       <rotation value="$Look"/>
+      </warp>
+     </do_if>
+    </do_if>
+    <debug_text text="'[X4LAN] TRIG_COVER step=leak k=%s player=%s ship=%s station=%s leak=%s distance=%s surface=%s try=%s near=%s close=%s station_distance=%s physics=%s attention=%s sector=%s time=%s'.[$K, player.entity, @$Ship, $Station, $Leak, @$Leak.distanceto.{$Ship}, @$Surface, @$Try, @$Near, @$Close, @$Station.distanceto.{$Ship}, @$Station.isphysicsready, @$Station.attention, @player.sector, player.age]"/>
+   </actions>
+  </cue>
   <!-- (c) chains: slot k's ping (300 + k) starts an instance in this script nobody owns; its later steps, a LIB_Generic
        approach step with the library's default object and a poll of player.*, bind the player of the ping's frame
        (the starter): slot k's with native_gate_shared_chains, player 1 without it. The step stays after it succeeds
@@ -3333,19 +3735,6 @@
      </actions>
     </cue>
    </cues>
-  </cue>
-  <!-- The player's ship as each client's HUD knows it (native_gate_hud_ship_refresh, the probe's pilot_view.hud_ship_changed).
-       X4's HUD attaches the radar (monitors.lua: SetRadarRenderTarget2 walks up from the player to its ship), the crosshair
-       and the weapon panel to the player's ship once, when they are set up: at the load, before a client presents its own
-       slot's player. Client 2's radar then showed slot 1's ship (user report, 9 Nov). The stock event for "the player's
-       ship changed" makes both stock scripts set themselves up again; raised on every client at the same tick, each
-       client's UI handles it for the player it presents. -->
-  <cue name="HudShipChanged" instantiate="true">
-   <conditions><event_ui_triggered screen="'X4LAN_Hud'" control="'ShipChanged'"/></conditions>
-   <actions>
-    <raise_lua_event name="'teleportSucceeded'"/>
-    <debug_text text="'[X4LAN] HUD_SHIP_CHANGED_MD why=%s time=%s'.[event.param3, player.age]"/>
-   </actions>
   </cue>
   <!-- An open slot's start money in coop (native_gate_join_start_money, the probe's pilot_view.join_money). The identity plan
        applies every slot's kit at the setup tick, also for slots nobody has taken yet, and in coop the wallet is shared: the

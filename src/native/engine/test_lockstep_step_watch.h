@@ -13,6 +13,9 @@ static void test_swatch_read(const char *path,char *out,size_t capacity) {
 static unsigned test_swatch_count(const char *text,const char *what) {
     unsigned n=0;for(const char *c=text;(c=strstr(c,what));c++) ++n;return n;
 }
+/* The threshold here: far above any stall of a busy PC, so a poll that must not sample cannot be late enough to. Twice
+ * the threshold is reached by halving it. */
+#define TEST_SWATCH_MS 60000u
 /* The stretch began ms ago. */
 static void test_swatch_back(unsigned ms) {
     LARGE_INTEGER now,f;QueryPerformanceCounter(&now);QueryPerformanceFrequency(&f);
@@ -38,7 +41,7 @@ static void test_step_watch(void) {
     swatch_memory=(swatch_memory_fn)(void *)GetProcAddress(kernel,"K32GetProcessMemoryInfo");
     swatch_query=(swatch_query_fn)(void *)GetProcAddress(GetModuleHandleW(L"ntdll.dll"),"NtQueryInformationThread");
     assert(swatch_memory && swatch_query);
-    test_swatch_reset();swatch_threshold_ms=SWATCH_PERIOD_MS;
+    test_swatch_reset();swatch_threshold_ms=TEST_SWATCH_MS;
     main_thread=main_id;ui_thread=ui_id;boot_mode=0;boot_phase=3;stats.issued=8161;
     /* The marks: X4's frame has the main thread while the original runs, the gate has it again after. */
     test_swatch_seen_since=0;gate_original_once(test_swatch_original,NULL,1);
@@ -47,7 +50,7 @@ static void test_step_watch(void) {
     swatch_wait();assert(!InterlockedCompareExchange64(&swatch_since,0,0));swatch_waited();
     assert(InterlockedCompareExchange64(&swatch_since,0,0) && InterlockedCompareExchange(&swatch_where,0,0)==SWATCH_GATE && swatch_loading==1);
     /* Gate not active (or before the first step, or a joiner's boot): nothing, however long X4 holds the thread. */
-    stats.active=0;test_swatch_back(5000);swatch_poll();assert(!swatch_open && !swatch_hangs);
+    stats.active=0;test_swatch_back(2*TEST_SWATCH_MS);swatch_poll();assert(!swatch_open && !swatch_hangs);
     stats.active=1;stats.issued=0;swatch_poll();assert(!swatch_open && !swatch_hangs);
     stats.issued=8161;boot_mode=1;boot_phase=1;swatch_poll();assert(!swatch_open && !swatch_hangs);
     boot_mode=0;boot_phase=3;
@@ -55,7 +58,7 @@ static void test_step_watch(void) {
     InterlockedExchange64(&swatch_since,0);swatch_poll();assert(!swatch_open && swatch_have_base && swatch_module_count>2);
     test_swatch_back(10);swatch_poll();assert(!swatch_open && !swatch_hangs);
     /* A stretch of the threshold: STEP_HANG sample 1 with both stacks, the figures and the wall clock. */
-    test_swatch_back(SWATCH_PERIOD_MS+20);swatch_poll();
+    test_swatch_back(TEST_SWATCH_MS+20);swatch_poll();
     assert(swatch_open && swatch_hangs==1 && swatch_logged==1 && swatch_lines==1 && swatch_open_samples==1 && swatch_samples==2);
     test_swatch_read(note,text,sizeof(text));
     assert(test_swatch_count(text,"[X4LAN] NATIVE_GATE STEP_HANG tick=8161 ms=")==1 && strstr(text," sample=1 at=20") && strstr(text,"Z where=frame loading=0 teardown=0 held=0 "));
@@ -69,17 +72,17 @@ static void test_step_watch(void) {
     }
     /* No second sample before twice the threshold; at it, sample 2 (the same stretch: its start is unchanged). */
     swatch_poll();assert(swatch_open_samples==1 && swatch_lines==1);
-    Sleep(SWATCH_PERIOD_MS+10);swatch_poll();assert(swatch_open_samples==2 && swatch_lines==2);
+    swatch_threshold_ms=TEST_SWATCH_MS/2;swatch_poll();assert(swatch_open_samples==2 && swatch_lines==2);swatch_threshold_ms=TEST_SWATCH_MS;
     test_swatch_read(note,text,sizeof(text));assert(strstr(text," sample=2 at="));
     /* The gate has the thread again: STEP_HANG_END with the samples, the hang's length and how it ended. */
     swatch_wait();swatch_poll();assert(!swatch_open && swatch_lines==3);
     test_swatch_read(note,text,sizeof(text));
     assert(test_swatch_count(text,"[X4LAN] NATIVE_GATE STEP_HANG_END tick=8161 ms=")==1 && strstr(text," samples=2 at=20") && strstr(text,"Z ended=wait\r\n"));
-    assert(swatch_longest_ms>=2*SWATCH_PERIOD_MS);
+    assert(swatch_longest_ms>=TEST_SWATCH_MS);
     /* X4's world teardown and held passes are named; a gate stop ends the hang. */
     *(uint32_t*)(X4P(MT_APP_FLAGS))=MT_TEARDOWN;mt_region.held=1;
     InterlockedExchange64(&swatch_since,0);swatch_poll();
-    test_swatch_back(SWATCH_PERIOD_MS+20);InterlockedExchange(&swatch_where,SWATCH_LOOP);swatch_poll();
+    test_swatch_back(TEST_SWATCH_MS+20);InterlockedExchange(&swatch_where,SWATCH_LOOP);swatch_poll();
     assert(swatch_open && swatch_hangs==2 && swatch_lines==4);
     test_swatch_read(note,text,sizeof(text));assert(strstr(text," where=loop loading=0 teardown=1 held=2 "));
     *(uint32_t*)(X4P(MT_APP_FLAGS))=0;mt_region.held=0;
@@ -88,17 +91,17 @@ static void test_step_watch(void) {
     stats.active=1;
     /* A thread the watch cannot open is named, never sampled: frame=none. */
     ui_thread=0;swatch_threads[1].id=0;if(swatch_threads[1].handle) CloseHandle(swatch_threads[1].handle);swatch_threads[1].handle=NULL;
-    InterlockedExchange64(&swatch_since,0);swatch_poll();test_swatch_back(SWATCH_PERIOD_MS+20);swatch_poll();
+    InterlockedExchange64(&swatch_since,0);swatch_poll();test_swatch_back(TEST_SWATCH_MS+20);swatch_poll();
     test_swatch_read(note,text,sizeof(text));assert(strstr(text," frame=none\r\n") && swatch_lines==6);
     swatch_mark(SWATCH_GATE,0);swatch_poll();assert(swatch_lines==7);   /* the next stretch (the frame came back to the gate) */
     test_swatch_read(note,text,sizeof(text));assert(test_swatch_count(text,"Z ended=gate\r\n")==1);
     ui_thread=ui_id;
     /* Past SWATCH_HANGS hangs: counted, no lines. */
     swatch_hangs=SWATCH_HANGS;const LONG64 lines=swatch_lines;
-    InterlockedExchange64(&swatch_since,0);swatch_poll();test_swatch_back(SWATCH_PERIOD_MS+20);swatch_poll();
+    InterlockedExchange64(&swatch_since,0);swatch_poll();test_swatch_back(TEST_SWATCH_MS+20);swatch_poll();
     assert(swatch_open && swatch_hangs==SWATCH_HANGS+1 && swatch_lines==lines);
     swatch_wait();swatch_poll();assert(!swatch_open && swatch_lines==lines);
-    {   char status[384],want[64];snprintf(want,sizeof(want),"armed=0 threshold_ms=250 hangs=%u ",SWATCH_HANGS+1);
+    {   char status[384],want[64];snprintf(want,sizeof(want),"armed=0 threshold_ms=60000 hangs=%u ",SWATCH_HANGS+1);
         assert(swatch_status(status,sizeof(status)) && strstr(status,want) && strstr(status," faults=0 "));}
     assert(!crash_note_quiet);   /* quiet only while the watch reads */
     {   /* A walk that faults (live 4 Dec: a stale frame of a thread that ran on) ends there, counted. Here the return

@@ -65,22 +65,29 @@ static unsigned char test_pstk_weapon_aim(unsigned char *region,float *out) {
     pstk_aim_fn fn=*(pstk_aim_fn*)(region+PSTK_SHOOT_VTABLE+8*PSTK_AIM_SLOT);float second[4];
     return fn(test_pnat_controller,out,second,test_pstk_zone,test_pnat_ship,NULL,1.5f,-2.5f,1,0,1,0,1);
 }
+/* d88a10's body as the own-ship mapping sees it: the steering mode and the toggle at its call. */
+static unsigned char *test_pstk_steer_region,*test_pstk_steer_player;static unsigned test_pstk_steer_seen;
+static void test_pstk_steer_cursor(void *controller) {
+    (void)controller;test_pstk_steer_seen=0x10000u|(unsigned)test_pstk_steer_region[0x2f4b787]<<8|test_pstk_steer_player[0x6ab0];
+}
 static void test_pstk_codec(void) {
     pstk_record r,d;unsigned char b[PSTK_BYTES_MAX];
     memset(&r,0,sizeof(r));r.flags=PSTK_FLAG_ACTIVE|PSTK_FLAG_CURSOR;r.capture16=0x0102;r.cursor[0]=0.5f;r.cursor[2]=-1.0f;r.count=3;
     r.events[0]=(pstk_event){PSTK_SPACE,8,1};r.events[1]=(pstk_event){PSTK_STATE,0x11,1};r.events[2]=(pstk_event){PSTK_RANGE,4,test_pstk_bits(0.75f)};
     unsigned n=pstk_encode(&r,b);
-    assert(n==PSTK_HEAD+3*PSTK_EVENT && b[0]==4 && b[1]==3 && b[2]==2 && b[3]==1 && b[42]==3 && b[43]==8 && b[44]==0xc0 && b[45]==1);
+    assert(n==PSTK_HEAD+3*PSTK_EVENT && b[0]==PSTK_VERSION && b[1]==3 && b[2]==2 && b[3]==1 && b[42]==3 && b[43]==8 && b[44]==0xc0 && b[45]==1);
     assert(pstk_decode(b,n,&d) && d.count==3 && d.capture16==0x0102 && d.cursor[0]==0.5f && d.cursor[2]==-1.0f &&
            d.events[1].kind==PSTK_STATE && d.events[1].id==0x11 && d.events[1].value==1 && d.events[2].value==test_pstk_bits(0.75f));
     /* The wire test vector of tests/test_native_gate_inputs.py (STOCK). */
     memset(&r,0,sizeof(r));r.flags=PSTK_FLAG_ACTIVE;r.capture16=0x0102;r.count=1;r.events[0]=(pstk_event){PSTK_STATE,0x11,1};
     n=pstk_encode(&r,b);char hex[2*PSTK_BYTES_MAX+1];pilot_hex(b,n,hex);
-    assert(!strcmp(hex,"04010201" "000000000000000000000000" "000000000000000000000000" "00" "00000000000000000000000000" "01" "1140" "01000000"));
-    /* Refusals: version, flags, count/length, id, values, SPACE id, non-replay id, cursor and aim bits without their flag. */
+    assert(!strcmp(hex,"05010201" "000000000000000000000000" "000000000000000000000000" "00" "00000000000000000000000000" "01" "1140" "01000000"));
+    /* Refusals: version, count/length, id, values, SPACE id, non-replay id, cursor and aim bits without their flag (the
+     * flags byte has no unknown bit left: the stall mark decodes). */
     unsigned char c[PSTK_BYTES_MAX];
     memcpy(c,b,n);c[0]=2;assert(!pstk_decode(c,n,&d));
-    memcpy(c,b,n);c[1]=64;assert(!pstk_decode(c,n,&d));
+    assert(PSTK_FLAGS_KNOWN==0xffu);   /* every bit of the flags byte has a meaning (the pick 64, the stall mark 128) */
+    memcpy(c,b,n);c[1]=(unsigned char)(b[1]|PSTK_FLAG_HITCH);assert(pstk_decode(c,n,&d) && (d.flags&PSTK_FLAG_HITCH));
     memcpy(c,b,n);assert(!pstk_decode(c,n-1,&d));c[42]=32;assert(!pstk_decode(c,n,&d));
     memcpy(c,b,n);c[43]=0x00;c[44]=0x42;assert(!pstk_decode(c,n,&d));                 /* state id 512 */
     memcpy(c,b,n);c[45]=2;assert(!pstk_decode(c,n,&d));                                 /* state value 2 */
@@ -322,6 +329,20 @@ static void test_pilot_stock(void) {
             paim_armed=armed;paim_manual_override=NULL;paim_assist_override=0;}
         memset(test_pnat_player+0x6c60,0,0x40);}
     assert(pstk_capture(8,again,&length2,&why) && length2==length && !memcmp(again,rec,length) && !pstk_build.count); /* idempotent per tick */
+    {   /* The stall mark (SETA armed only): a capture a second or more after the last one, no save of this client between;
+         * the record carries it and decodes with it. */
+        const int seta_was=seta_armed;const ULONGLONG cap_was=pstk_capture_ms,hold_was=pstk_hold_ms;const LONG64 hitches=pstk_hitches;
+        seta_armed=0;pstk_capture_ms=0;pstk_hold_ms=0;
+        assert(!pstk_hitch_mark(1000) && pstk_capture_ms==1000 && !pstk_hitch_mark(5000));   /* unarmed: never */
+        seta_armed=1;pstk_capture_ms=0;
+        assert(!pstk_hitch_mark(1000));                                                      /* the first capture */
+        assert(!pstk_hitch_mark(1999) && pstk_hitch_mark(2999)==PSTK_FLAG_HITCH && pstk_hitches==hitches+1);
+        pstk_hold_ms=3500;assert(!pstk_hitch_mark(4500) && pstk_hitches==hitches+1);          /* a save of its own in the gap */
+        assert(pstk_hitch_mark(5600)==PSTK_FLAG_HITCH);                                     /* the save was before this gap */
+        unsigned char marked[PSTK_BYTES_MAX];memcpy(marked,rec,length);marked[1]|=PSTK_FLAG_HITCH;pstk_record m;
+        assert(pstk_decode(marked,length,&m) && (m.flags&PSTK_FLAG_HITCH));
+        marked[1]|=PSTK_FLAG_PICK;assert(!pstk_decode(marked,length,&m));                    /* a flag without its bytes refused */
+        seta_armed=seta_was;pstk_capture_ms=cap_was;pstk_hold_ms=hold_was;}
     pstk_record r;int decoded=pstk_decode(rec,length,&r);
     assert(decoded && r.events[0].kind==PSTK_SPACE && r.events[1].id==0x11 && r.events[2].kind==PSTK_RANGE &&
         r.events[3].id==0x12f && r.events[4].id==0xd && r.cursor[0]==0.25f && r.aim[0]==90.0f && r.aim[1]==-20.0f && r.aim[2]==20.0f &&
@@ -397,6 +418,95 @@ static void test_pilot_stock(void) {
     region[0x2f4b9bf]^=1;assert(pstk_settings_using(region)!=fp);region[0x2f4b9bf]^=1;
     test_pstk_curve_scale=2.0f;assert(pstk_settings_using(region)!=fp);test_pstk_curve_scale=1.0f;
     input[0x912c]=1;assert(pstk_settings_using(region)!=fp);input[0x912c]=0;assert(pstk_settings_using(region)==fp);
+    /* Every one of them held: a changed value goes back to the session's, with its name; the same again nothing. */
+    {   const LONG live=pnat_live;unsigned char *was_base=pnat_base;pnat_live=1;pnat_base=region;
+        pstk_held_set=0;pstk_held_back=0;pstk_held_last="-";assert(!pstk_settings_poke(0));
+        pstk_settings_after_ui();assert(!pstk_held_set);                         /* nothing to hold before the first step */
+        pstk_settings_hold(region);assert(pstk_held_set && !pstk_held_back && pstk_settings_using(region)==fp);
+        for(unsigned i=0;i<PSTK_HELD;i++) {
+            const char *name=pstk_settings_poke(i);assert(name && !strcmp(name,pstk_held_names[i]) && pstk_settings_using(region)!=fp);
+            if(i&1) pstk_settings_after_ui();else pstk_settings_hold(region);
+            assert(pstk_settings_using(region)==fp && pstk_held_back==(LONG64)i+1 && !strcmp(pstk_held_last,name));
+            pstk_settings_hold(region);assert(pstk_held_back==(LONG64)i+1);
+        }
+        assert(!pstk_settings_poke(PSTK_HELD));
+        pnat_live=0;region[0x2f4b9bf]^=1;pstk_settings_after_ui();assert(pstk_settings_using(region)!=fp);region[0x2f4b9bf]^=1;   /* no session: X4's own */
+        pnat_live=live;pnat_base=was_base;pstk_held_set=0;pstk_held_back=0;pstk_held_last="-";
+    }
+    /* A pad's steering axis (0x15, 0x16): recorded as the yaw or roll axis X4's handler makes of it, nothing run here. */
+    {   static const unsigned char yaw[2][2][2]={{{1,1},{0,0}},{{0,1},{1,0}}};   /* primary is yaw: [adaptive][toggle][mode] */
+        for(unsigned a=0;a<2;a++) for(unsigned t=0;t<2;t++) for(unsigned m=0;m<2;m++) {
+            assert(pstk_axis_of(0x15,(int)a,(unsigned char)t,(unsigned char)m)==(yaw[a][t][m]?1u:3u));
+            assert(pstk_axis_of(0x16,(int)a,(unsigned char)t,(unsigned char)m)==(yaw[a][t][m]?3u:1u));
+        }
+        const unsigned slot=pstk_capture_slot,scope=pstk_scope_slot;const int capturing=pstk_capturing,forced=pstk_focus_forced;
+        const LONG live=pnat_live;unsigned char *map=input+0x63e0,*player=pnat_player(),*was_input=pnat_input,bank[0x30];
+        memcpy(bank,region+0x2f4b720,sizeof(bank));
+        pstk_scope_slot=0;pstk_capturing=1;pstk_capture_slot=1;pstk_focus_forced=1;pnat_live=1;pnat_input=input;
+        memset(input+0x6340,0,0x40);memset(input+0x9129,0,3);region[0x2f4b787]=0;if(player) player[0x6ab0]=0;
+        memset(pstk_axis_drives,0,sizeof(pstk_axis_drives));memset(&pstk_build,0,sizeof(pstk_build));test_pstk_call_count=0;
+        pnat_dispatch_range(map,0x15,0.5f);pnat_dispatch_range(map,0x16,-0.25f);
+        assert(pstk_build.count==2 && pstk_build.events[0].kind==PSTK_RANGE && pstk_build.events[0].id==1 && pstk_build.events[0].value==test_pstk_bits(0.5f) &&
+               pstk_build.events[1].id==3 && pstk_build.events[1].value==test_pstk_bits(-0.25f));
+        assert(!test_pstk_call_count && !memcmp(bank,region+0x2f4b720,sizeof(bank)));   /* no handler ran, the bank is as it was */
+        /* adaptive, the ship's mode changes under the held stick: the axis it left gets a 0, the other one the value */
+        input[0x9129]=1;memset(&pstk_build,0,sizeof(pstk_build));pstk_axis_drives[1]=0;
+        pnat_dispatch_range(map,0x15,0.5f);
+        assert(pstk_build.count==2 && pstk_build.events[0].id==1 && !pstk_build.events[0].value && pstk_build.events[1].id==3);
+        memset(&pstk_build,0,sizeof(pstk_build));pnat_dispatch_range(map,0x15,0.0f);      /* let go: the axis it drives */
+        assert(pstk_build.count==1 && pstk_build.events[0].id==3 && !pstk_build.events[0].value);
+        /* both ranges change places: no 0 for an axis the other range drives */
+        pstk_axis_drives[0]=3;pstk_axis_drives[1]=3;region[0x2f4b787]=1;memset(&pstk_build,0,sizeof(pstk_build));
+        pnat_dispatch_range(map,0x15,0.5f);assert(pstk_build.count==1 && pstk_build.events[0].id==1);
+        /* inverted yaw (X4's set, a small tree), for that axis alone; +0x912b counts as adaptive */
+        {   unsigned char nodes[3][0x40];memset(nodes,0,sizeof(nodes));
+            *(int*)(nodes[0]+0x1c)=2;*(int*)(nodes[1]+0x1c)=1;*(int*)(nodes[2]+0x1c)=5;
+            *(void**)(nodes[0]+8)=nodes[1];*(void**)(nodes[0]+0x10)=nodes[2];*(void**)(input+0x6348)=nodes[0];
+            assert(pstk_axis_inverted(input,1) && pstk_axis_inverted(input,2) && pstk_axis_inverted(input,5) && !pstk_axis_inverted(input,3) && !pstk_axis_inverted(input,6));
+            memset(&pstk_build,0,sizeof(pstk_build));pnat_dispatch_range(map,0x15,0.5f);pnat_dispatch_range(map,0x15,0.0f);
+            assert(pstk_build.events[0].value==test_pstk_bits(-0.5f) && pstk_build.events[1].id==1 && !pstk_build.events[1].value);
+            input[0x9129]=0;input[0x912b]=1;region[0x2f4b787]=0;memset(&pstk_build,0,sizeof(pstk_build));pstk_axis_drives[0]=3;
+            pnat_dispatch_range(map,0x15,0.5f);assert(pstk_build.count==1 && pstk_build.events[0].id==3 && pstk_build.events[0].value==test_pstk_bits(0.5f));
+            *(void**)(input+0x6348)=NULL;input[0x912b]=0;
+        }
+        /* without the focus only a release goes out; a client that does not capture records nothing */
+        pstk_focus_forced=-1;memset(&pstk_build,0,sizeof(pstk_build));pstk_axis_drives[0]=1;
+        pnat_dispatch_range(map,0x15,0.5f);assert(!pstk_build.count);
+        pnat_dispatch_range(map,0x15,0.0f);assert(pstk_build.count==1 && pstk_build.events[0].id==1);
+        pstk_capturing=0;pnat_dispatch_range(map,0x15,0.0f);assert(pstk_build.count==1);pstk_capturing=1;
+        /* the scripted axis comes in at the range dispatcher, with the focus; not a number, nothing */
+        memset(&pstk_build,0,sizeof(pstk_build));pstk_range_entry=pnat_dispatch_range;
+        assert(pstk_inject(PSTK_RANGE,0x15,test_pstk_bits(0.75f)) && pstk_build.count==1 && pstk_build.events[0].id==1 && pstk_focus_forced==-1);
+        assert(!pstk_inject(PSTK_RANGE,0x15,0x7fc00000u) && pstk_build.count==1);pstk_range_entry=NULL;pstk_focus_forced=1;
+        /* a record with the pad's own ids is refused: they never go on the wire */
+        {pstk_record r;unsigned char b[PSTK_BYTES_MAX];memset(&r,0,sizeof(r));r.count=1;r.events[0]=(pstk_event){PSTK_RANGE,0x15,0};unsigned n=pstk_encode(&r,b);assert(!pstk_decode(b,n,&r));}
+        /* players 2, 3 and 8: their own ship's mode, not player 1's; the same for the mouse's d88a10 in the canonical update */
+        static const unsigned slots[]={2,3,8};
+        for(unsigned i=0;i<3;i++) {
+            const unsigned k=slots[i];static pslot_slot keep;keep=pslots[k];unsigned char mode=9;
+            pslots[k].seated=1;pslots[k].length=pslot_store_init(pslots[k].store);
+            unsigned at=0;for(unsigned j=0;vpl_regions[j].offset!=0x2f4b787u || vpl_regions[j].base!=VPL_BASE_IMAGE;j++)
+                if(vpl_regions[j].base==VPL_BASE_IMAGE && (PSLOT_CLASSES>>vpl_regions[j].cls&1u)) at+=vpl_regions[j].size;
+            pslots[k].store[at]=1;pslots[k].player=NULL;pstk_capture_slot=k;region[0x2f4b787]=0;input[0x9129]=1;
+            assert(pslot_bank_u8(k,0x2f4b787u,&mode) && mode==1 && !pslot_bank_u8(k,0x10u,&mode) && !pslot_bank_u8(1,0x2f4b787u,&mode));
+            memset(&pstk_build,0,sizeof(pstk_build));memset(pstk_axis_drives,0,sizeof(pstk_axis_drives));
+            pnat_dispatch_range(map,0x15,0.5f);assert(pstk_build.count==1 && pstk_build.events[0].id==1);   /* player 1's mode would say roll */
+            if(player) {
+                void (*original)(void*)=pnat_fn.cursor_original;const LONG64 own=pstk_cursor_own;
+                test_pstk_steer_region=region;test_pstk_steer_player=player;pnat_fn.cursor_original=test_pstk_steer_cursor;player[0x6ab0]=1;
+                test_pstk_steer_seen=0;pstk_scope_slot=0;pstk_cursor(controller);
+                assert(test_pstk_steer_seen==0x10100 && pstk_cursor_own==own+1 && !region[0x2f4b787] && player[0x6ab0]==1);   /* mode 1, toggle 0; put back */
+                test_pstk_steer_seen=0;pstk_scope_slot=k;pstk_cursor(controller);assert(test_pstk_steer_seen==0x10001);       /* its own scope: untouched */
+                pstk_scope_slot=0;pstk_capture_slot=1;test_pstk_steer_seen=0;pstk_cursor(controller);assert(test_pstk_steer_seen==0x10001);
+                pnat_fn.cursor_original=original;player[0x6ab0]=0;
+            }
+            pslots[k].seated=0;pstk_capture_slot=k;assert(!pslot_bank_u8(k,0x2f4b787u,&mode));pslots[k]=keep;
+        }
+        char st[4096];assert(pstk_status(st,sizeof(st))>0 && strstr(st," axis="));
+        memset(input+0x9129,0,3);region[0x2f4b787]=0;memset(&pstk_build,0,sizeof(pstk_build));memset(pstk_axis_drives,0,sizeof(pstk_axis_drives));
+        pstk_cursor_live_set=0;pstk_capture_slot=slot;pstk_scope_slot=scope;pstk_capturing=capturing;pstk_focus_forced=forced;pnat_live=live;pnat_input=was_input;
+        memcpy(region+0x2f4b720,bank,sizeof(bank));
+    }
     /* No canonical update in a tick (slot 1 on foot): this client's own slot's scope takes the device's cursor, another
      * slot's scope never, and not again once the tick has one. */
     {   const unsigned slot=pstk_capture_slot,scope=pstk_scope_slot;const int set=pstk_cursor_live_set,capturing=pstk_capturing;float keep[3];
@@ -454,6 +564,25 @@ static void test_pilot_stock(void) {
     for(unsigned i=0;i<PNAT_PATCH_COUNT;i++) assert(!memcmp(region+pnat_patches[i].rva,pnat_patches[i].expected,16));
     assert(pnat_pass(42,controller,test_pnat_refresh,counter,contexts,flight,pnat_authority_stock) && !pilot_controls_owned);
     assert(pnat_status(text,sizeof(text)) && strstr(text," mode=stock ") && strstr(text," stock=replay slot=1 "));
+    {   /* gate.pilot_input_bank: the bank as X4's flight control reads it now, nothing written (highway_laps' trace) */
+        char bank[224];const LONG saved_open=pres_open;const unsigned saved_pres=pres_slot,saved_scope=pstk_scope_slot;
+        unsigned char keep[0x300];memcpy(keep,region+0x2f4b720u,sizeof(keep));
+        const unsigned char keep_locks[2]={region[PIB_STEER_LOCK],region[PIB_THROTTLE_LOCK]};
+        memset(region+0x2f4b720u,0,sizeof(keep));region[PIB_STEER_LOCK]=0;region[PIB_THROTTLE_LOCK]=0;pres_open=0;pstk_scope_slot=0;
+        assert(pib_text(bank,sizeof(bank))>0 && !strcmp(bank,"flight=0 ap=0 keys=00000000 ramp=0.000/0.000/0.000 "
+               "rot=0.000/0.000/0.000 lock=0/0 scope=-"));
+        region[PIB_FLIGHT]=1;*(uint64_t*)(region+PIB_AUTOPILOT)=0x1234;region[PIB_KEYS]=1;region[PIB_KEYS+2]=1;   /* states 2 and 4 held */
+        {const float ramp[3]={0.25f,-0.5f,0},rot[3]={0.125f,-1.0f,0.75f};memcpy(region+PIB_RAMP,ramp,12);memcpy(region+PIB_ROT,rot,12);}
+        region[PIB_STEER_LOCK]=1;pres_open=1;pres_slot=3;
+        assert(pib_text(bank,sizeof(bank))>0 && !strcmp(bank,"flight=1 ap=1 keys=01000100 ramp=0.250/-0.500/0.000 "
+               "rot=0.125/-1.000/0.750 lock=1/0 scope=pres:3"));
+        pres_open=0;pstk_scope_slot=8;region[PIB_THROTTLE_LOCK]=1;*(uint64_t*)(region+PIB_AUTOPILOT)=0;
+        assert(pib_text(bank,sizeof(bank))>0 && strstr(bank," ap=0 ") && strstr(bank," lock=1/1 scope=sim:8"));
+        assert(pib_text(bank,40)==0);   /* a buffer too short: nothing */
+        unsigned char *const base=pnat_base;pnat_base=NULL;assert(pib_text(bank,sizeof(bank))==0);pnat_base=base;
+        memcpy(region+0x2f4b720u,keep,sizeof(keep));region[PIB_STEER_LOCK]=keep_locks[0];region[PIB_THROTTLE_LOCK]=keep_locks[1];
+        pres_open=saved_open;pres_slot=saved_pres;pstk_scope_slot=saved_scope;
+    }
     {   /* the magnet key's replay: X4's handler for this client's own key, for another state and for another handler; the
          * restated case only with its pins (none in this image: X4's handler, counted plain) */
         void *handler=(void*)X4B(pnat_base,PMAG_HANDLER);const unsigned saved_scope=pstk_scope_slot,saved_capture=pstk_capture_slot;
@@ -546,6 +675,22 @@ static void test_pilot_stock_image(const char *path) {
      for(unsigned i=0;i<2;i++) {int32_t rel;assert(test_pnat_file_bytes(f,sections,count,calls[i][0],5,bytes) && bytes[0]==0xe8);
                                 memcpy(&rel,bytes+1,4);assert(X4REL(calls[i][0]+5u,rel)==calls[i][1]);}}
     assert(test_pnat_file_bytes(f,sections,count,PMAG_SET,sizeof(pmag_set_head),bytes) && !memcmp(bytes,pmag_set_head,sizeof(pmag_set_head)));
+    /* gate.pilot_input_bank's keys and lock: X4's state handler 0xd870b0 takes the steering states 2..5 through its jump
+     * table (index id-2: the byte table 0xd87b90, the image-relative dword table 0xd87b28) to four cases, each
+     * cmp byte [rip+lock],0; jne; mov byte [rip+key],dil, the lock 0x38f4dc9 and the keys 0x2f4b7e8..0x2f4b7eb, in this
+     * image's build (the hotfix moves the lock by -18 and the handler's code: each address mapped, none by distance). */
+    {static const unsigned cases[4]={0xd870feu,0xd87117u,0xd87130u,0xd87149u};
+     for(unsigned i=0;i<4;i++) {
+        unsigned char index=0;uint32_t target=0;int32_t rel;
+        assert(test_pnat_file_bytes(f,sections,count,0xd87b90u+i,1,&index) && index==i);
+        assert(test_pnat_file_bytes(f,sections,count,0xd87b28u+4u*index,4,bytes));memcpy(&target,bytes,4);
+        assert(target==x4_rva(cases[i]));
+        assert(test_pnat_file_bytes(f,sections,count,cases[i],20,bytes));
+        assert(bytes[0]==0x80 && bytes[1]==0x3d && bytes[6]==0x00 && bytes[7]==0x0f && bytes[8]==0x85);
+        memcpy(&rel,bytes+2,4);assert(X4REL(cases[i]+7u,rel)==PIB_STEER_LOCK);
+        assert(bytes[13]==0x40 && bytes[14]==0x88 && bytes[15]==0x3d);
+        memcpy(&rel,bytes+16,4);assert(X4REL(cases[i]+20u,rel)==PIB_KEYS+i);
+     }}
     fclose(f);
     printf("pinned native image pilot stock verified (%u functions, d88710 call order, aim slot and call site, view sites)\n",pins);
 }

@@ -50,6 +50,8 @@ STATE = ("return {stamp = 7, phase = 'session', lines = {'You are player 2 of 2.
 class MpMenu(unittest.TestCase):
     def run_block(self, setup=SETUP, cfg_extra=''):
         lua = LuaRuntime()
+        # the probe's session clock in start-rate steps (ticklog.save_clock): the step at a fixed rate, unless a test moves it
+        lua.execute('ticklog = {save_clock = function(tick) return clock or tick end}')
         lua.execute(setup + cfg_extra)
         install, state, line, leave, tick = lua.execute(
             BLOCK + '\nreturn mp_menu.install, mp_menu, mp_menu.line, mp_menu.leave, mp_menu.tick')
@@ -155,7 +157,7 @@ class MpMenu(unittest.TestCase):
         again while that voice plays on; gate.sound_census every 6 frames; other sounds are not counted."""
         lua, *_ = self.run_block(cfg_extra="""
 cfg.native_gate_sound_watch = {'ui_notification_player_alert_07'}
-ticklog = {write = function(text) logs[#logs+1] = text end}
+ticklog.write = function(text) logs[#logs+1] = text end
 census = ''
 gate.sound_census = function(max) return census end
 """)
@@ -204,6 +206,9 @@ gate.sound_census = function(max) return census end
         self.assertEqual([r.id for r in rows], ['header'] * 5 + ['line', 'x4lan_mp_leave'])   # the stock rows replaced
         self.assertEqual(rows[0].name(), 'You are player 2 of 2')
         self.assertEqual(line(2), 'Step 1830 (game time 1:01)')
+        lua.execute('clock = 2745')   # the step rate went down (native_gate_tick_dynamic): the same steps took longer
+        self.assertEqual(line(2), 'Step 1830 (game time 1:31)')
+        lua.execute('clock = nil')
         self.assertTrue(line(3).startswith('In the session'))
         self.assertEqual(line(4), 'Connection: relay')   # the connection's kind, never the relay's address
         g.menu.displayOptions(g.menu.currentOption)   # a refresh draws the page again
@@ -255,7 +260,7 @@ local fakeffi = {cdef = function() end, C = {IsGamePaused = function() return pa
 local real_require = require
 require = function(name) if name == 'ffi' then return fakeffi end return real_require(name) end
 X4LAN_NATIVE_GATE_DEFAULTS = {notice = function(text) notices[#notices+1] = text end}
-ticklog = {}
+ticklog = {save_clock = function(tick) return tick end}
 """
 
 

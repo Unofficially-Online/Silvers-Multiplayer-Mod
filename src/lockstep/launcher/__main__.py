@@ -1,6 +1,7 @@
 """x4ls command line: doctor, session, play, join, starts, new-session, resume, continue, snapshot, triage, clean, steam-fix, master."""
 import argparse
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -65,7 +66,7 @@ def main(argv=None):
     s.add_argument('--overlay', type=Path, required=True, help='built gate overlay directory')
     s.add_argument('--snapshot', type=Path, help='native .xml.gz save the overlay was built for')
     s.add_argument('--ticks', type=int, default=1800)
-    s.add_argument('--tick-hz', type=int, choices=(60, 40, 30, 20), help="default: the overlay's native_gate_tick_hz")
+    s.add_argument('--tick-hz', type=int, choices=range(20, 61), metavar='20..60', help="default: the overlay's native_gate_tick_hz")
     s.add_argument('--observe', action='store_true', help='keep running through desyncs and record them')
     s.add_argument('--lookahead', type=int, default=0)
     s.add_argument('--net-delay', type=float, default=None, metavar='MS',
@@ -285,6 +286,8 @@ def main(argv=None):
     ns.add_argument('--base-start', required=True, metavar='GAMESTART', help='the session start (slot 1; x4ls starts: session-base=yes)')
     ns.add_argument('--players', type=int, default=2)
     ns.add_argument('--mode', choices=('coop', 'factions'), default='coop')
+    ns.add_argument('--seta', choices=('all', 'majority', 'host', 'off'),
+                    help="SETA by vote, the session's rule (build_play_overlay.py --seta; default all)")
     ns.add_argument('--start', action='append', default=[], metavar='K=GAMESTART',
                     help="slot K's own start (x4ls starts: player-start=yes); every other slot starts in the session start's "
                          'own ship beside slot 1 (its ship, place and kit)')
@@ -303,6 +306,12 @@ def main(argv=None):
                     help="slots whose start ship keeps an NPC pilot. The default is none, as a stock start's own ship: with one, "
                          'that pilot appears in the seat when the player gets up')
     ns.add_argument('--unpiloted', default='', metavar='K[,K...]', help='the default for every slot now; accepted for older scripts')
+    ns.add_argument('--hull', action='append', default=[], metavar='K=MACRO[@LOADOUT]',
+                    help="slot K's ship is MACRO (with the library loadout LOADOUT, else bare) at its start's place, in place of "
+                         "its start's own ship (tests: a ship whose consoles a player can take, e.g. 2=ship_gen_m_yacht_01_a_macro, "
+                         'its gunner post); 1=MACRO: player 1 is put at the helm of such a ship made beside its start ship '
+                         '(a base start that begins in space), e.g. a carrier: '
+                         '1=ship_arg_xl_carrier_01_b_macro@story_paranid_buccaneer_flagship_carrier')
     ns.add_argument('--plot', action='append', default=[], metavar='K=PLOT[,PLOT]',
                     help="slot K runs its own copy of a stock plot, as its own player (hq: the player headquarters plot; "
                          "hq_ready: the same begun with the headquarters there, the mentor in it and research unlocked, as a "
@@ -435,8 +444,9 @@ def main(argv=None):
             plots={k: [p for p in v.split(',') if p] for k, v in slots(args.plot, '--plot').items()},
             unpiloted=tuple(int(k) for k in args.unpiloted.split(',') if k.strip()),
             piloted=tuple(int(k) for k in args.piloted.split(',') if k.strip()),
+            hulls={k: tuple(v.split('@', 1)) for k, v in slots(args.hull, '--hull').items()},
             sets=args.set, game=args.game, lanes=args.lanes, timeout=args.timeout, steam_fix=args.steam_fix,
-            display=args.display, focus=not args.no_focus, fixture_ships=args.fixture_ships))
+            display=args.display, focus=not args.no_focus, fixture_ships=args.fixture_ships, seta=args.seta or ''))
         print(json.dumps(result, indent=2))
         return 0
     if args.command == 'snapshot':
@@ -477,6 +487,12 @@ def main(argv=None):
     width, height = (int(v) for v in args.size.lower().split('x'))
     if args.command == 'host':
         return netcli.run_lobby(netcli.lobby_options(args, width, height, netcli.host_request(args)))
+    if args.command == 'server':
+        request = netcli.server_request(args, os.environ)
+        drawn = f'draws 1 step of every {args.draw}' if args.draw else 'draws nothing'
+        print(f'x4ls server: slot 1 here (parked, {drawn}), {args.slots - 1} drop-in slot(s), coop'
+              + (f', input window for players up to {args.ping_target} ms' if args.ping_target else ''), flush=True)
+        return netcli.run_lobby(netcli.lobby_options(args, width, height, request))
     if args.command == 'join' and netcli.is_netplay_join(args):
         return netcli.run_lobby(netcli.lobby_options(args, width, height, netcli.join_request(args)))
     if args.command == 'join' and not args.overlay:

@@ -6,6 +6,8 @@ static void test_mrng_original(void *self) {
     (void)self;test_mrng_seen=*test_mrng_word;
     for(unsigned i=0;i<test_mrng_draws;i++) {uint64_t s=*test_mrng_word*0x5851f42d4c957f2dULL+0x14057b7ef767814fULL;*test_mrng_word=(s>>30)|(s<<34);}
 }
+static uint64_t test_mrng_body_npc,test_mrng_body_alt;
+static void test_mrng_original_body(void *self) {(void)self;test_mrng_body_npc=bclk_npc;test_mrng_body_alt=bclk_alt;}
 static double test_bclk_time,test_bclk_x4_elapsed,test_bclk_x4_remaining;
 static double test_bclk_now(void) {return test_bclk_time;}
 static double test_bclk_x4(unsigned which,void *self,uint64_t character,uint64_t motion) {
@@ -103,10 +105,34 @@ static void test_move_rng(void) {
         {char status[512];assert(mrng_status(status,sizeof(status))>0 && strstr(status," outside=0/1"));}
         bclk_clock_on=0;memset(bclk_chars,0,sizeof(bclk_chars));bclk_ambiguous=0;
     }
+    /* A body without a portable ID (3 Dec): its Move keys the clock by its runtime ID, so its first play is noted;
+     * in a later Move, with a portable ID, the note is found under the runtime key and moved to the portable ID. */
+    {   unsigned char body[16];const uint64_t runtime=0x4242,alt=BCLK_RUNTIME_TAG|0x4242,motion=0x0000000700000010ULL,character=0x000000043f007efaULL;
+        double elapsed=0,whole=0;memset(body,0,sizeof(body));memcpy(body+8,&runtime,8);
+        stats.active=1;boot_phase=3;stats.issued=600;ui_thread=GetCurrentThreadId();mrng_active=1;mrng_tick=UINT64_MAX;word=0x99;
+        mrng_run(0,test_mrng_original_body,&word,body);
+        assert(test_mrng_body_npc==alt && test_mrng_body_alt==alt && !bclk_alt && !bclk_inside && word==0x99);
+        mrng_run(1,test_mrng_original_body,&word,body);assert(test_mrng_body_alt==0);   /* a signal leak has no body */
+        bclk_now_override=test_bclk_now;memset(bclk_entries,0,sizeof(bclk_entries));memset(bclk_chars,0,sizeof(bclk_chars));
+        bclk_answers=bclk_runtime_plays=bclk_rekeyed=bclk_ambiguous=0;bclk_clock_on=1;
+        bclk_inside=1;bclk_npc=alt;bclk_alt=alt;
+        bclk_played(NULL,character,motion,0,1);assert(bclk_runtime_plays==1 && bclk_entry(alt,bclk_motion_key(motion),0));   /* counted */
+        bclk_entry_t *noted=bclk_entry(alt,bclk_motion_key(motion),0);noted->start=20.0;noted->whole=3.6;   /* as a started play notes it */
+        bclk_asked(character);
+        stats.issued=601;bclk_npc=0x800258e538def452ULL;test_bclk_time=20.0333;   /* its next Move, with its portable ID */
+        bclk_asked(character);assert(!bclk_ambiguous && bclk_char_npc(character)==0x800258e538def452ULL);
+        assert(bclk_clock(motion,&elapsed,&whole) && fabs(elapsed-0.0333)<1e-9 && whole==3.6 && bclk_rekeyed==1);
+        assert(!bclk_entry(alt,bclk_motion_key(motion),0) && bclk_entry(0x800258e538def452ULL,bclk_motion_key(motion),0));
+        assert(bclk_clock(motion,&elapsed,&whole) && bclk_rekeyed==1);   /* moved once */
+        bclk_npc=0x800258e538def453ULL;bclk_alt=BCLK_RUNTIME_TAG|0x4243;assert(!bclk_clock(motion,&elapsed,&whole));   /* another body: none */
+        {char status[512];assert(mrng_status(status,sizeof(status))>0 && strstr(status," runtime=1/1"));}
+        bclk_inside=0;bclk_npc=0;bclk_alt=0;bclk_clock_on=0;bclk_now_override=NULL;memset(bclk_entries,0,sizeof(bclk_entries));
+        memset(bclk_chars,0,sizeof(bclk_chars));bclk_answers=bclk_runtime_plays=bclk_rekeyed=bclk_ambiguous=bclk_plays=0;
+    }
     /* Arming: a zero image (no pins) refuses and installs nothing. */
     stats.issued=0;boot_phase=0;assert(!mrng_arm() && !mrng_installed);
     mrng_active=0;memset((void*)mrng_calls,0,sizeof(mrng_calls));memset((void*)mrng_drew,0,sizeof(mrng_drew));memset((void*)mrng_draws,0,sizeof(mrng_draws));
     mrng_unkeyed=mrng_foreign=mrng_unknown=mrng_failures=0;mrng_tick=UINT64_MAX;mrng_stage="idle";
     stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;boot_phase=saved_phase;
-    puts("move RNG: a keyed word per tick, object and class, the caller's word untouched, pass-through cases, arming refusal PASS");
+    puts("move RNG: a keyed word per tick, object and class, the caller's word untouched, pass-through cases, a body's clock under its runtime key until it has a portable ID, arming refusal PASS");
 }

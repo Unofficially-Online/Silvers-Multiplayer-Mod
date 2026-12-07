@@ -37,6 +37,17 @@ class Profiles(unittest.TestCase):
             first = lr.first_profile_for((45850, 45851), solo)
             self.assertEqual(lr.ALL_PROFILES[(first + solo - 1) % len(lr.ALL_PROFILES)], 45850)
 
+    def test_a_joiner_of_slot_k_takes_its_slots_first_profile(self):
+        # x4ls join --slot K runs client K (t2, 5 Dec: a slot-3 joiner on big-d took 45859, the closed big-e's)
+        self.assertEqual(lr.join_slot(['join', '--relay', '127.0.0.1:1', '--slot', '3', '--window', '6']), 3)
+        self.assertIsNone(lr.join_slot(['play', '--clients', '3']))
+        self.assertIsNone(lr.join_slot(['join', '--relay', '127.0.0.1:1']))
+        self.assertIsNone(lr.join_slot(['join', '--slot']))
+        # the job's profile K, or its last past them: client 3 on big-d's second; client 2 beside its host keeps the second
+        for profiles, slot, want in (((45857, 45858), 3, 45858), ((45855, 45856), 2, 45856), ((45857,), 3, 45857)):
+            first = lr.first_profile_for(lr.job_profiles(profiles, slot), slot)
+            self.assertEqual(lr.ALL_PROFILES[(first + slot - 1) % len(lr.ALL_PROFILES)], want)
+
     def test_the_runner_and_the_launcher_list_the_same_profiles(self):
         launcher = (Path(lr.__file__).resolve().parents[2] / 'src/lockstep/launcher/profile.py').read_text(encoding='utf-8')
         self.assertEqual(lr.tree_profile_list(launcher), lr.ALL_PROFILES)
@@ -181,6 +192,34 @@ class Parsers(unittest.TestCase):
                  {'pid': 2, 'cmd': '"C:\\Program Files (x86)\\Steam\\steamapps\\common\\X4 Foundations\\X4.exe"'},
                  {'pid': 3, 'cmd': None}]
         self.assertEqual([p['pid'] for p in lr.foreign_x4(procs, ['C:/x4ls-lanes-bench', 'C:\\x4mp\\rk22'])], [2, 3])
+        # another job's lanes that merely begin with ours are foreign (5 Dec: bare prefixes)
+        procs.append({'pid': 4, 'cmd': '"C:\\x4ls-lanes-bench-2\\c1\\X4.exe" -personalfolderid 45851'})
+        self.assertEqual([p['pid'] for p in lr.foreign_x4(procs, ['C:/x4ls-lanes-bench'])], [2, 3, 4])
+
+    def test_names_folder_takes_whole_components_only(self):
+        """5 Dec: a kill aimed at a bare path prefix stops every run whose lanes begin with it."""
+        self.assertTrue(lr.names_folder('C:\\x4ls-lanes\\c1\\X4.exe', 'C:/x4ls-lanes'))
+        self.assertTrue(lr.names_folder('"C:\\X4LS-LANES" --x', 'c:\\x4ls-lanes\\'))
+        self.assertTrue(lr.names_folder('py x4ls.py play --lanes C:/x4ls-lanes', 'C:\\x4ls-lanes'))
+        self.assertTrue(lr.names_folder("--lanes 'C:\\x4ls-lanes'", 'C:\\x4ls-lanes'))
+        self.assertFalse(lr.names_folder('C:\\x4ls-lanes-x4-a\\c1\\X4.exe', 'C:\\x4ls-lanes'))
+        self.assertFalse(lr.names_folder('C:\\x4ls-lanes2\\c1\\X4.exe', 'C:\\x4ls-lanes'))
+        self.assertTrue(lr.names_folder('C:\\x4ls-lanes-x4-a\\c1 C:\\x4ls-lanes\\c2', 'C:\\x4ls-lanes'))   # a later naming counts
+        self.assertFalse(lr.names_folder('anything', ''))
+        self.assertFalse(lr.names_folder(None, 'C:\\x4ls-lanes'))
+
+    def test_the_stop_script_matches_whole_components(self):
+        import re
+        script = lr.stop_script(['C:\\x4ls-lanes-big-a', 'C:\\x4mp\\t\\jobs\\*-big-a*', None])
+        self.assertIn('-match', script)
+        self.assertNotIn('-like', script)
+        lanes, jobs = lr.ps_folder_pattern('C:\\x4ls-lanes-big-a'), lr.ps_folder_pattern('C:\\x4mp\\t\\jobs\\*-big-a*')
+        self.assertIn("'" + lanes.replace("'", "''") + "'", script)
+        self.assertTrue(re.search(lanes, '"C:\\x4ls-lanes-big-a\\c1\\X4.exe" -personalfolderid 45850'))
+        self.assertTrue(re.search(lanes, 'python x4ls.py play --lanes c:/X4LS-LANES-BIG-A'.replace('/', '\\')))
+        self.assertFalse(re.search(lanes, '"C:\\x4ls-lanes-big-a-2\\c1\\X4.exe"'))          # the slot's next lanes
+        self.assertTrue(re.search(jobs, 'remote C:\\x4mp\\t\\jobs\\play-2c-20261205-041334-big-aleave0254\\job.json'))
+        self.assertFalse(re.search(jobs, 'remote C:\\x4mp\\t\\jobs\\play-2c-20261205-041334-big-b\\job.json'))
 
     def test_memory_need(self):
         self.assertEqual(lr.memory_need(25, 2, 12), '')

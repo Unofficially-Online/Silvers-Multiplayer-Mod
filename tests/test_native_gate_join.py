@@ -5,6 +5,7 @@ The simulated clients keep a rolling world state: state(t) = sha256(state(t-1) |
 state. A joiner starts from a saver's state at T (the package) and must then report exactly the session's digests,
 so the relay's replay is checked end to end: every permit the joiner gets equals the one the session got."""
 import hashlib
+import re
 import importlib.util
 import json
 from pathlib import Path
@@ -43,10 +44,13 @@ class Client:
         self.tick, self.state = tick, state
         self.permits, self.applied, self.reports = {}, [], {}
         self.save_at, self.saved, self.handover, self.stopped = None, None, None, None
+        self.save_ats = []                    # (tick applied, save tick) of every SAVE_AT for this client
         self.packages = saver_packages if saver_packages is not None else {}
         self.joined_from = joined_from        # the save tick a joiner loaded (its first report is the boot report)
         self.inputs = {}                      # tick -> own blob to propose (tests put pilot-like records here)
         self.fail_save, self.failed = None, None   # a FAILED reason code instead of the save
+        self.saved_delay = 0                   # ticks between the save and its SAVED record (the writer thread's gzip and write)
+        self.early_busy = False                # its next SAVE_AT is answered busy at once, before T (its gate still writes)
         self.portable_salt = b''               # a saver whose package content differs from the others'
         self.clock = 0.0                       # this process's own real clock base (--relative-real compares elapsed time)
 
@@ -56,10 +60,11 @@ class Client:
         return hashlib.sha256(self.state).hexdigest() if self.tick else BOOT
 
     def proposal(self):
-        if self.failed and not self.failed.get('announced') and self.tick > self.failed['tick']:
+        if self.failed and not self.failed.get('announced') and (self.tick > self.failed['tick'] or self.failed.get('early')):
             self.failed['announced'] = True
-            return join.record_blob(join.encode_record(join.OP_FAILED, self.failed['k'], self.failed['tick'], reason=self.fail_save))
-        if self.saved and not self.saved.get('announced') and self.tick > self.saved['tick']:
+            return join.record_blob(join.encode_record(join.OP_FAILED, self.failed['k'], self.failed['tick'],
+                                                       reason=self.failed.get('reason', self.fail_save)))
+        if self.saved and not self.saved.get('announced') and self.tick > self.saved['tick']+self.saved_delay:
             self.saved['announced'] = True
             return join.record_blob(join.encode_record(join.OP_SAVED, self.saved['k'], self.saved['tick'], size=1234,
                                                        package=self.saved['package'], portable=self.saved['portable']))
@@ -100,7 +105,12 @@ class Client:
             if not record:
                 continue
             if record['op'] == 'save_at' and record['mask'] >> (self.slot-1) & 1:
+                if self.early_busy:
+                    self.early_busy = False
+                    self.failed = {'k': record['slot'], 'tick': record['tick'], 'early': True, 'reason': join.REASON_CODES['busy']}
+                    continue
                 self.save_at = (record['slot'], record['tick'])
+                self.save_ats.append((nxt, record['tick']))
             if record['op'] == 'handover':
                 self.handover = record['tick']
         if self.handover == nxt:
@@ -109,7 +119,7 @@ class Client:
         self.applied.append((nxt, tuple(blobs)))
         if self.save_at and self.save_at[1] == self.tick and self.fail_save and not self.failed:
             self.failed = {'k': self.save_at[0], 'tick': self.tick}
-        elif self.save_at and self.save_at[1] == self.tick and not self.saved:
+        elif self.save_at and self.save_at[1] == self.tick and (not self.saved or self.saved['tick'] != self.tick):
             k, t = self.save_at
             package = hashlib.sha256(f'{self.slot}|{t}'.encode()).digest()
             portable = hashlib.sha256(self.state+self.portable_salt).digest()[:16]
@@ -474,7 +484,7 @@ def golden_v13():
             join.SEC_HWCF: [(0x2001, 0, 2, 0x3f2f68c8), (0x2001, 1, 2, 0x3f800000), (0x2005, 0, 0, 0)]}
 
 
-GOLDEN_SHA = '9dce781e7f5b06ebcf405ac16b4db1422f77f6b029117dff1aaffb0546fd25ef'   # 3 Dec: a BCLK note with the observed bit
+GOLDEN_SHA = '106900b9b1f80248fca6514f40b51f0726bc62c99a92ff8e153e91f352bc6a88'   # 5 Dec: TURT, SMOV and BAYF (sections 100..102, empty)
 GOLDEN_SHA_V12 = '67459b50e3057be54939b69aae43c7fc8ba426523b78274f70eb2702beaff7ef'   # a version 12 package (before JOBE)
 GOLDEN_SHA_V11 = 'f0874152607c013ff72febfbf675b20f64b391fb5a9d431795bd302fc0964e7f'   # a version 11 package (before SPLM..GRAVP)
 GOLDEN_SHA_V10 = '1a324e00b49dbc814f757c26ad28741675b7d8e0b9df120c63d52594724e27bd'   # a version 10 package (before GRAV, GRAVC, GRAVS)
@@ -500,7 +510,7 @@ class Package(unittest.TestCase):
                                        'spline': 2, 'agent': 2, 'route': 3, 'param': 2, 'dock': 1, 'steer': 1, 'steerpt': 1, 'solver': 1,
                                        'bullet': 2, 'grav': 2, 'gravc': 3, 'gravs': 4, 'splm': 1, 'splme': 1,
                                        'splmseg': 4, 'gravn': 3, 'gravp': 3, 'gravq': 3, 'jobe': 1, 'evqt': 3, 'gravd': 2,
-                                       'viewk': 2, 'viewkc': 2, 'viewf': 2, 'viewp': 1, 'shoot': 1, 'attk': 1, 'livef': 1, 'spec': 2, 'navc': 1, 'jobs': 1, 'gone': 2, 'body': 1, 'bupd': 2, 'ldc': 1, 'navt': 1, 'nmesh': 4, 'noct': 4, 'agtt': 2, 'agcb': 1, 'pbnk': 1, 'pend': 2, 'gravb': 2, 'viewl': 2, 'ikv': 2, 'rcnt': 1, 'ecos': 1, 'shpw': 1, 'trdn': 1, 'npca': 1, 'jobg': 1, 'code': 1, 'engr': 1, 'shgr': 1, 'bnds': 1, 'omgs': 1, 'resv': 1, 'pcsv': 1, 'conn': 1, 'warp': 1, 'ares': 1, 'lstn': 1, 'undk': 1, 'srcs': 1, 'fobj': 1, 'cuei': 1, 'anis': 1, 'anil': 1, 'zref': 2, 'sref': 2, 'pmod': 2, 'need': 3, 'acct': 2, 'kids': 2, 'door': 2, 'dron': 2, 'refp': 2, 'spwn': 1, 'dkey': 2, 'defr': 2, 'bclk': 2, 'hwcf': 3})
+                                       'viewk': 2, 'viewkc': 2, 'viewf': 2, 'viewp': 1, 'shoot': 1, 'attk': 1, 'livef': 1, 'spec': 2, 'navc': 1, 'jobs': 1, 'gone': 2, 'body': 1, 'bupd': 2, 'ldc': 1, 'navt': 1, 'nmesh': 4, 'noct': 4, 'agtt': 2, 'agcb': 1, 'pbnk': 1, 'pend': 2, 'gravb': 2, 'viewl': 2, 'ikv': 2, 'rcnt': 1, 'ecos': 1, 'shpw': 1, 'trdn': 1, 'npca': 1, 'jobg': 1, 'code': 1, 'engr': 1, 'shgr': 1, 'bnds': 1, 'omgs': 1, 'resv': 1, 'pcsv': 1, 'conn': 1, 'warp': 1, 'ares': 1, 'lstn': 1, 'undk': 1, 'srcs': 1, 'fobj': 1, 'cuei': 1, 'anis': 1, 'anil': 1, 'zref': 2, 'sref': 2, 'pmod': 2, 'need': 3, 'acct': 2, 'kids': 2, 'door': 2, 'dron': 2, 'refp': 2, 'spwn': 1, 'dkey': 2, 'defr': 2, 'bclk': 2, 'hwcf': 3, 'turt': 0, 'smov': 0, 'bayf': 0})
         self.assertEqual(s['version'], 13)
         self.assertEqual(s['save_sha'], bytes(range(32)).hex())
         # The MD heap enters the portable digest in pop order (time, then seq) and without its seq.
@@ -593,6 +603,23 @@ class Package(unittest.TestCase):
         # The reader: records out of order, a key of an unknown table, an actor key without its actor.
         gate = dict(v3['sections']['gate'])
         base = {join.SEC_IDS: v3['sections']['ids']}
+        # TURT (5 Dec): every weapon's next weapon-mode update time by portable ID, each once; read back as written.
+        turt = [(0x2001, 7.0), (0x2003, 12.5)]
+        # BAYF (5 Dec): a docking bay's flag +0x36c where it is not 1, by portable ID, each once, a byte, pad 0.
+        bayf = [(0x2001, 0, 0), (0x2004, 2, 0)]
+        self.assertEqual(join.read_package(join.write_package(gate, {**base, join.SEC_BAYF: bayf}))['sections']['bayf'], bayf)
+        for records in ([bayf[1], bayf[0]], [bayf[0], bayf[0]], [(0, 0, 0)], [(0x2001, 256, 0)], [(0x2001, 0, 1)]):
+            with self.subTest(bayf=records), self.assertRaisesRegex(join.JoinError, 'bayf_shape'):
+                join.read_package(join.write_package(gate, {**base, join.SEC_BAYF: records}))
+        smov = [(0x2001, bytes(range(64))), (0x2004, bytes(64))]
+        self.assertEqual(join.read_package(join.write_package(gate, {**base, join.SEC_SMOV: smov}))['sections']['smov'], smov)
+        for records in ([smov[1], smov[0]], [smov[0], smov[0]], [(0, bytes(64))]):
+            with self.subTest(smov=records), self.assertRaisesRegex(join.JoinError, 'smov_shape'):
+                join.read_package(join.write_package(gate, {**base, join.SEC_SMOV: records}))
+        self.assertEqual(join.read_package(join.write_package(gate, {**base, join.SEC_TURT: turt}))['sections']['turt'], turt)
+        for records in ([(0x2003, 12.5), (0x2001, 7.0)], [(0x2001, 7.0), (0x2001, 8.0)], [(0, 1.0)]):
+            with self.subTest(turt=records), self.assertRaisesRegex(join.JoinError, 'turt_shape'):
+                join.read_package(join.write_package(gate, {**base, join.SEC_TURT: records}))
         for kind, records, reason in ((join.SEC_ATTN, list(reversed(expected[join.SEC_ATTN])), 'world_order'),
                                       (join.SEC_KEYS, list(reversed(expected[join.SEC_KEYS])), 'world_order'),
                                       (join.SEC_KEYS, [(0x2001, 6, 0)], 'keys_shape'),
@@ -1072,17 +1099,21 @@ class Package(unittest.TestCase):
         # Version 13 (report 1.17): JOBE after GRAVQ, in the digest whole; the reader refuses its shape faults and a version 12 header
         # with it.
         v13 = join.read_package(golden())
-        self.assertEqual((v13['sha'], v13['header']['version'], v13['header']['sections']), (GOLDEN_SHA, 13, 99))
+        self.assertEqual((v13['sha'], v13['header']['version'], v13['header']['sections']), (GOLDEN_SHA, 13, 102))
         self.assertEqual(join.portable_text(v13['sections']).splitlines()[-1].split('|')[:2], ['JOBE', '1'])   # EVQT: not in the digest
         other = dict(v13['sections']);other['evqt'] = []
         self.assertEqual(join.portable_digest(other), join.portable_digest(v13['sections']))
         ev = golden_v13()[join.SEC_EVQT]
         self.assertEqual(v13['sections']['evqt'], ev)
         self.assertTrue(join.evqt_shape(ev) and join.evqt_shape([]))
-        for bad in ([ev[1], ev[0], ev[2]], [ev[0], ev[2], ev[1]], [ev[0][:4]+(0,)+ev[0][5:]]+ev[1:], [ev[0], ev[1][:4]+(4,)+ev[1][5:], ev[2]],
+        for bad in ([ev[1], ev[0], ev[2]], [ev[0], ev[2], ev[1]], [ev[0][:4]+(0,)+ev[0][5:]]+ev[1:], [ev[0], ev[1][:4]+(8,)+ev[1][5:], ev[2]],
                     [ev[0], ev[1][:4]+(join.EVQT_UNMAPPED | join.EVQT_RUNTIME,)+ev[1][5:], ev[2]]):
             self.assertFalse(join.evqt_shape(bad))
         self.assertTrue(join.evqt_shape([ev[0], ev[1][:4]+(join.EVQT_RUNTIME,)+ev[1][5:], ev[2]]))   # a source by its runtime ID
+        self.assertTrue(join.evqt_shape([ev[0], ev[1][:4]+(join.EVQT_PAYLOAD,)+ev[1][5:], ev[2]]))   # an NPC created event's NPC
+        self.assertTrue(join.evqt_shape([ev[0], ev[1][:4]+(join.EVQT_PAYLOAD | join.EVQT_RUNTIME,)+ev[1][5:], ev[2]]))
+        for flags in (join.EVQT_PAYLOAD | join.EVQT_UNMAPPED, 8):
+            self.assertFalse(join.evqt_shape([ev[0], ev[1][:4]+(flags,)+ev[1][5:], ev[2]]))
         d = golden_v13()[join.SEC_GRAVD]
         self.assertEqual(v13['sections']['gravd'], d)
         self.assertTrue(join.gravd_shape(d) and join.gravd_shape([]))
@@ -1543,8 +1574,8 @@ class Relay(unittest.TestCase):
         self.assertLessEqual(net.relay.released-net.joiner.tick, 5+net.relay.lookahead+1)
 
     def test_a_joiner_that_does_not_gain_is_handed_over_once_its_rate_is_known(self):
-        # Waiting for the catch-up limit only grows the pause: the session outruns such a joiner.
-        net = Network(ticks=4000, catchup_limit=60.0, max_pause=60.0, handover_gap=5)
+        # Waiting for the catch-up limit only grows the pause: the session outruns such a joiner (without the catch-up pace).
+        net = Network(ticks=4000, catchup_limit=60.0, max_pause=60.0, handover_gap=5, catchup_pace=0)
         j = self._loaded_late(net, 100)
         while j.state == 'catching_up':
             net.round(joiner_steps=1)
@@ -1554,6 +1585,49 @@ class Relay(unittest.TestCase):
         self.assertGreaterEqual(waited, join.RATE_SETTLE_S)
         self.assertLess(waited, join.RATE_SETTLE_S+1.0)
         self.assertIn('why=not_gaining', net.notices[-1])
+
+    def test_a_joiner_that_does_not_gain_slows_the_session_instead_of_a_pause(self):
+        # Game 748c0d97 (3 Dec): joiner 29.7/s, session 29.2/s, the handover paused everyone 170 s. With the catch-up pace the
+        # relay holds the session's releases below the joiner's rate: the joiner gains, its handover comes at the gap.
+        net = Network(ticks=8000, catchup_limit=60.0, max_pause=60.0, handover_gap=5)
+        j = self._loaded_late(net, 300)
+        while j.state == 'catching_up' and j.pace is None:
+            net.round(joiner_steps=1)                       # the session's own rate: it does not gain
+        self.assertEqual(j.state, 'catching_up', j.failure)
+        self.assertGreaterEqual(j.pace, 0.5*HZ)
+        self.assertLess(j.pace, HZ/(1+join.CONVERGE_MARGIN))
+        self.assertTrue(any(' pace steps_per_s=' in n for n in net.notices), net.notices[-3:])
+        start, released = net.now, net.relay.released
+        for _ in range(3*HZ):
+            net.round(joiner_steps=1)
+        self.assertAlmostEqual((net.relay.released-released)/(net.now-start), j.pace, delta=1.5)   # the session at the pace
+        rounds = 0
+        while j.state == 'catching_up' and rounds < 20000:
+            net.round(joiner_steps=1)
+            rounds += 1
+        self.assertEqual(j.state, 'handover', (j.failure, net.notices[-3:]))
+        self.assertEqual(j.decision, 'gap')
+        self.assertIsNone(j.pace)                           # the session's own pace again up to H
+        self.assertIn('why=gap', net.notices[-1])
+        self.assertIn('expected_pause_s=0.0', net.notices[-1])
+        self.assertIn('paced_steps_per_s=', net.notices[-1])
+        self.assertLessEqual(net.relay.released-net.joiner.tick, 5+net.relay.lookahead+1)
+        for _ in range(60):
+            net.round(joiner_steps=1)
+        self.assertEqual(j.state, 'joined', (j.failure, net.notices[-3:]))
+
+    def test_a_joiner_slower_than_the_pace_floor_gets_the_pause(self):
+        # A third of the session's rate: no pace at half the tick rate would let it gain, so the handover pause as before.
+        net = Network(ticks=4000, catchup_limit=60.0, max_pause=600.0, handover_gap=5)
+        j = self._loaded_late(net, 100)
+        rounds = 0
+        while j.state == 'catching_up' and rounds < 5000:
+            net.round(joiner_steps=1 if rounds % 3 == 0 else 0)
+            rounds += 1
+        self.assertEqual(j.state, 'handover', j.failure)
+        self.assertIsNone(j.pace)
+        self.assertEqual(j.decision, 'not_gaining')
+        self.assertFalse(any(' pace steps_per_s=' in n for n in net.notices))
 
     def test_a_joiner_too_slow_to_arrive_within_the_converge_limit_waits_for_the_catchup_limit(self):
         # 1.1 x: a 1000-tick gap takes about 330 s; with a converge limit of 30 s the catch-up limit hands it over.
@@ -1597,6 +1671,30 @@ class Relay(unittest.TestCase):
             net.round()
         self.assertEqual((net.relay.join.state, net.relay.join.failure), ('failed', 'saver_disagree'))
 
+    def test_every_present_slot_saves_and_the_joiner_loads_a_file_saver(self):
+        # 5 Dec, a headless server game: only slot 1 saved at 9157 and slot 2 (a joiner of before) parted at 9158, X4's save
+        # changing the saving client's world. The given savers are the ones whose files the joiner fetches; every other present
+        # slot saves too, and the join is ready once the given ones sent SAVED (slot 2, another PC, may be slow).
+        net = Network(savers=[1])
+        for _ in range(40):
+            net.round()
+        save_tick = int(net.request()[6])
+        self.assertEqual((net.relay.join.savers, net.relay.join.file_savers), ([1, 2], [1]))
+        net.live[2].saved_delay = 10**9
+        while net.relay.join.state == 'queued' and net.relay.released < save_tick+30*HZ:
+            net.round()
+        self.assertEqual((net.relay.join.state, net.relay.join.saver), ('saved', 1), net.notices[-3:])
+        # a present saver whose world differs still refuses the join
+        net = Network(savers=[1])
+        for _ in range(40):
+            net.round()
+        net.request()
+        net.live[1].saved_delay = 3*HZ
+        net.live[2].portable_salt = b'a saver whose side table differs'
+        while net.relay.join.state == 'queued':
+            net.round()
+        self.assertEqual((net.relay.join.state, net.relay.join.failure), ('failed', 'saver_disagree'))
+
     def test_failed_save_record_refuses_the_join(self):
         net = Network()
         for _ in range(40):
@@ -1607,6 +1705,37 @@ class Relay(unittest.TestCase):
         for _ in range(save_tick+5-net.relay.released):
             net.round()
         self.assertEqual((net.relay.join.state, net.relay.join.failure), ('failed', 'not_possible:slot_2'))
+
+    def test_a_slow_saver_writer_is_waited_for(self):
+        # The SAVED record follows the writer thread's gzip and package write, some seconds of session ticks after T
+        with mock.patch.object(join, 'SAVED_WAIT_S', 10):
+            net = Network()
+            for _ in range(40):
+                net.round()
+            save_tick = int(net.request()[6])
+            for saver in (net.live[1], net.live[2]):
+                saver.saved_delay = 6*HZ
+            while net.relay.join.state == 'queued' and net.relay.released < save_tick+30*HZ:
+                net.round()
+        self.assertEqual(net.relay.join.state, 'saved', net.notices[-3:])
+        self.assertGreater(net.relay.released, save_tick+6*HZ)
+
+    def test_a_saver_that_never_sends_saved_fails_the_join_after_the_wait(self):
+        with mock.patch.object(join, 'SAVED_WAIT_S', 5):
+            net = Network()
+            for _ in range(40):
+                net.round()
+            save_tick = int(net.request()[6])
+            for saver in (net.live[1], net.live[2]):
+                saver.saved_delay = 10**9
+            while net.relay.join.state == 'queued' and net.relay.released < save_tick+30*HZ:
+                net.round()
+        self.assertEqual((net.relay.join.state, net.relay.join.failure), ('failed', 'timeout:no_saved_record'))
+        self.assertGreater(net.relay.released, save_tick+5*HZ)
+
+    def test_the_saved_wait_covers_a_busy_saver(self):
+        # 4 Dec run d3: the save's gzip on a PC busy with seven X4 took 95 s; 30 s failed that join
+        self.assertGreaterEqual(join.SAVED_WAIT_S, 95)
 
     def test_busy_saver_is_asked_again_at_a_later_tick(self):
         # lockstep_join.h declines a save as busy when Path orders are queued at T (they run at T+1 and are not in the
@@ -1632,6 +1761,28 @@ class Relay(unittest.TestCase):
                 break
         self.assertEqual(j.state, 'joined', (j.failure, net.notices[-5:]))
         self.assertEqual(net.joiner.joined_from, j.save_tick)   # the joiner loaded the later save
+
+    def test_a_busy_before_t_waits_for_t_and_the_other_savers_records(self):
+        # The headless server proof p3b (6 Dec): slot 2, still writing its last package, answered busy for 7004 at 6981; the
+        # relay placed 7012 at once while 7004 was armed on slot 1, whose probe refused the second park and stopped
+        net = Network()
+        for _ in range(40):
+            net.round()
+        net.live[2].early_busy = True
+        net.live[1].saved_delay = 50                      # slot 1 saves at the first T and writes for 50 ticks
+        first = int(net.request()[6])
+        while net.relay.join.state == 'queued' and net.relay.released < first+600:
+            net.round()
+        j = net.relay.join
+        self.assertEqual((j.state, j.busy_retries), ('saved', 1), net.notices[-5:])
+        busy = next(i for i, n in enumerate(net.notices) if 'busy slot=2' in n)
+        self.assertLess(int(re.search(r' at=(\d+)', net.notices[busy]).group(1)), first)   # answered before T
+        placed = int(re.search(r'placed=(\d+)', next(n for n in net.notices[busy:] if 'queued save_tick=' in n)).group(1))
+        self.assertGreater(placed, first+50)              # after T and after slot 1's record of it
+        for client in net.live.values():                  # no client held two SAVE_ATs: each came after the one before
+            for (_, t0), (at1, _) in zip(client.save_ats, client.save_ats[1:]):
+                self.assertGreater(at1, t0)
+        self.assertEqual({r['tick'] for r in j.saved.values()}, {j.save_tick})
 
     def test_saver_busy_every_time_fails_after_the_retries(self):
         net = Network()
@@ -1790,6 +1941,29 @@ class Rejoin(unittest.TestCase):
         self.assertEqual(net.relay.dropped, {3: first})
         self.assertEqual(len(net.relay.drops), 2)
         self.assertIsNone(net.relay.failed)
+
+    def test_a_client_that_left_is_dropped_at_once_and_may_join_again(self):
+        net = Network(absent=(), k=1, ticks=600, barrier=dict(self.DROP, stall_drop_ms=60000))
+        for _ in range(30):
+            net.round()
+        left = net.live.pop(3)
+        self.assertEqual(net.relay.receive(f'NGLEAVE|1|{TOKEN}|3|6'.encode(), left.address, net.now), [])
+        for _ in range(10):
+            net.round()
+        self.assertEqual(net.relay.dropped, {3: left.tick})
+        self.assertEqual(net.relay.left, {})                # its slot is free for another process
+        net.relay.receive(f'NGLEAVE|1|{TOKEN}|3|6'.encode(), left.address, net.now)   # a late copy
+        self.assertEqual(net.relay.left, {})
+        self.assertGreater(net.relay.released, left.tick+5)
+        # A slot the session may not drop is waited for, left or not.
+        net = Network(absent=(), k=1, ticks=600, barrier=self.DROP)
+        for _ in range(30):
+            net.round()
+        left = net.live.pop(2)
+        net.relay.receive(f'NGLEAVE|1|{TOKEN}|2|6'.encode(), left.address, net.now)
+        for _ in range(75):
+            net.round()
+        self.assertEqual((net.relay.dropped, net.relay.released), ({}, left.tick-1))
 
     def test_a_slot_that_may_not_be_dropped_is_waited_for(self):
         net = Network(absent=(), k=1, ticks=600, barrier=self.DROP)

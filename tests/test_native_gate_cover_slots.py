@@ -235,7 +235,7 @@ class ManagerPatchTests(unittest.TestCase):
         guard = off[0]
         self.assertEqual(guard.get('value'), "global.$X4LAN_Players? and not (event.param == 'LoseCover' and event.param3)")
         aboard = guard.find('do_for_each/do_if')
-        self.assertEqual(aboard.get('value'), '$X4LAN_P != player.entity and $X4LAN_P.coverowner and @$X4LAN_P.object == $Object')
+        self.assertEqual(aboard.get('value'), '$X4LAN_P != player.entity and @$X4LAN_P.coverowner and @$X4LAN_P.object == $Object')
         owned = aboard.find('do_if')   # the stock test of the ship being the player's, as for player 1
         self.assertEqual(owned.get('value'), "$Object.isplayerowned or (event.name == 'event_object_changed_true_owner' and event.param2 == faction.player)")
         self.assertEqual(owned.find('set_value').get('exact'), '[1505, null]')

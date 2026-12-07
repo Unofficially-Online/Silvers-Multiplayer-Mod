@@ -102,11 +102,11 @@ class ClaimTests(unittest.TestCase):
     def test_every_claim_is_an_inventoried_ffi_entry_no_other_family_covers(self):
         rows = claims()
         self.assertEqual(len(rows), int(len(re.findall(r'^\s*\{"\w+",UIREP_FAMILY_', BUILD_H, re.M))))
-        self.assertEqual(len(rows), 31)   # 29 + the station plan commit and CancelConstruction (test_native_gate_ui_construct.py)
+        self.assertEqual(len(rows), 38)   # 29 + the station plan commit and CancelConstruction (test_native_gate_ui_construct.py) + 7 boarding
         for c in rows:
             entry = inv.INVENTORY.get(('ffi', c['name']))
             self.assertIsNotNone(entry, c['name'])
-            self.assertIn(entry[1], ('build', 'assets', 'trade'), c['name'])
+            self.assertIn(entry[1], ('build', 'assets', 'trade', 'conflict') if 'Boarding' in c['name'] else ('build', 'assets', 'trade'), c['name'])
             self.assertEqual(entry[2], 0, c['name'])
         names = {c['name'] for c in rows}
         # Stay refused (report: the new NPC is read at once; the build method is the trade family's; a delivery's trade deal ID).
@@ -120,7 +120,8 @@ class ClaimTests(unittest.TestCase):
         text = FFI_H.read_text(encoding='utf-8', errors='replace')
         letters = {'UniverseID': 'IiBQ', 'BuildTaskID': 'tu', 'NPCSeed': 'u', 'int64_t': 'u', 'bool': 'bk', 'const char*': 'sz',
                    'UIPosRot': 'P', 'Coord3D': 'C', 'UILoadout2': 'L', 'CrewTransferInfo2': 'T', 'AddBuildTask6Container*': 'X',
-                   'GenericActor': 'G', 'NPCSeed*': 'N', 'CrewTransferContainer*': 'R', 'uint32_t': 'n'}
+                   'GenericActor': 'G', 'NPCSeed*': 'N', 'CrewTransferContainer*': 'R', 'uint32_t': 'nu',
+                   'uint32_t*': 'W', 'int32_t*': 'w'}
         returns = {'void': 'VOID', 'bool': 'BOOL', 'BuildTaskID': 'U64', 'UniverseID': 'U64', 'const char*': 'REASON',
                    'UICrewExchangeResult': 'STRUCT_REASON'}
         for c in claims():
@@ -143,8 +144,10 @@ class ClaimTests(unittest.TestCase):
                     continue
                 self.assertIn(letter, letters[ptype], f"{c['name']} {param}")
                 self.assertEqual(letter == 'k', pname == 'checkonly', f"{c['name']} {param}")
-                if letter == 'n':
-                    self.assertIn(spec[i-1], 'NR', c['name'])
+                if letter == 'n':   # the count right after its array, or after the 32-bit arrays that share it
+                    self.assertTrue(spec[i-1] in 'NR' or spec[i-1] in 'Ww' and pname.startswith('num'), c['name'])
+                if letter in 'Ww':
+                    self.assertIn('n', spec[i:], c['name'])
             if c['pred'] == 'CHECK':
                 self.assertIn('k', spec, c['name'])
 

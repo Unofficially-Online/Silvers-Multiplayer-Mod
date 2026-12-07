@@ -156,6 +156,9 @@ static void path_det_early(path_det_refresh_fn refresh,unsigned char *tls,unsign
 /* The batches as walked: list order, batch sizes and cursor positions by saved ID. It must
  * agree between clients for native_gate_path_budget, whose decision follows exactly these. */
 static uint64_t path_det_walk_hash;
+/* lockstep_path_stamp.h walks the batches while the pass runs: the cursor the pass leaves in a batch (NULL: the batch's own
+ * stays). Not set (NULL) for the walk after the join. */
+static unsigned char *(*path_det_cursor_after)(const unsigned char *batch);
 static volatile LONG64 path_det_failures;
 static const char *path_det_stage="idle";
 static uint64_t path_det_fnv(uint64_t hash,const void *data,size_t size) {
@@ -163,6 +166,14 @@ static uint64_t path_det_fnv(uint64_t hash,const void *data,size_t size) {
     for(size_t i=0;i<size;i++) {hash^=p[i];hash*=0x100000001b3ULL;}
     return hash;
 }
+/* The order and stamp hashes of the walk, one word at a time (FNV-1a's step over 64-bit words): the same fields as the
+ * byte-wise path_det_fnv, a twentieth of the multiplies (0.08 ms a step of the walk on the battle profile, 5 Dec). The
+ * values differ from the byte-wise ones, so the Windows status says hash_v=2; the Linux gate (PATH_DET_OWN_PLATFORM) keeps
+ * the byte-wise hash (no hash_v), and a comparison of the two rows sees the field differ. */
+#ifndef PATH_DET_OWN_PLATFORM
+#define PATH_DET_HASH_V 2
+static uint64_t path_det_mix(uint64_t hash,uint64_t word) {hash^=word;hash*=0x100000001b3ULL;return hash^(hash>>29);}
+#endif
 static __attribute__((unused)) int path_det_item_order(const void *a,const void *b) {   /* the reference order (tests) */
     const path_det_item *p=a,*q=b;
     if(p->klass!=q->klass) return p->klass<q->klass?-1:1;
@@ -226,13 +237,27 @@ static void path_det_sort_items(path_det_item *items,unsigned n) {
  * generation. Entries are rewritten on every walk; nothing is trusted blindly.
  * saved/klass hold the portable key and its WORLD_KEY_* class; the generation
  * also changes with the created table (world_identity_generation). */
-typedef struct {unsigned char *node,*agent,*object,*controller;uint64_t runtime,saved;uint16_t admitted,klass;uint32_t gen;} path_det_member;
+typedef struct {unsigned char *node,*agent,*object,*controller;uint64_t runtime,saved;uint16_t admitted,klass;uint32_t gen;
+    uint8_t sealed_miss;} path_det_member;   /* sealed_miss: the saved table had no key for runtime, asked after its seal */
 static path_det_member path_det_seq[PATH_DET_CAPACITY];
 static unsigned path_det_seq_count,path_det_cache_count,path_det_gen=1;
 static int path_det_seq_valid,path_det_items_valid;
 static unsigned char *path_det_seq_manager;
 static const void *path_det_id_table;static LONG64 path_det_id_count=-1;static uint64_t path_det_id_created;
 static uint64_t path_det_reuses,path_det_rebuilds,path_det_lookups,path_det_id_hits;
+/* native_gate_path_det_fast (a session default, 1; 2 = check): the walk's cheaper equal-result steps (5 Dec).
+ *  - A member the saved table did not know after its seal is asked only for its created key in a new generation (the
+ *    saved table never changes after the seal: lockstep_world_identity.h); the full lookup (saved table, then created)
+ *    stays for every other member. The travel snapshot's walk (lockstep_travel_snapshot.h) shares path_det_saved and
+ *    its members keep their sealed miss the same way. Counted: created_only (asked the created table alone, both walks).
+ *  - The walk's refreshes call X4's original through NAV_LOCAL_HOLD's trampoline when its hook would run it unchanged
+ *    (nrw_walk_refresh: installed, no watch window, the walk's thread in none of the hold's phases at the walk's start
+ *    and end). Counted: direct (frames that did), scope_changed (a phase opened during a direct walk).
+ * Check mode (2): every created-only answer is compared with the full lookup (check_keys, key_mismatches; a mismatch
+ * takes the full answer) and the refreshes go through the hook (the hold's phase is still tested at the walk's start
+ * and end: direct_would). */
+static volatile LONG path_det_fast;
+static uint64_t path_det_created_only,path_det_check_keys,path_det_key_mismatches,path_det_direct,path_det_direct_would,path_det_scope_changed;
 static uint64_t path_det_collect_us,path_det_sort_us,path_det_refresh_us,path_det_total_us,path_det_max_total_us;
 static uint64_t path_det_elapsed_us(LARGE_INTEGER from,LARGE_INTEGER to) {
     LARGE_INTEGER f;QueryPerformanceFrequency(&f);
@@ -248,10 +273,27 @@ static void path_det_id_epoch(const void **table,LONG64 *count,uint64_t *created
  * so a runtime ID that had a saved ID keeps it. Created keys and misses (a miss may turn created) are reused only
  * within their generation. */
 static uint64_t path_det_saved(const path_det_member *e,unsigned gen,const unsigned char *agent,const unsigned char *object,uint64_t runtime,
-                               unsigned *klass,uint64_t *lookups,uint64_t *hits) {
-    if(e->agent==agent && e->object==object && e->runtime==runtime &&
-       (e->gen==gen || (e->klass==WORLD_KEY_SAVED && e->saved && world_identity_sealed))) {++*hits;*klass=e->klass;return e->saved;}
-    ++*lookups;return world_identity_key(runtime,klass);
+                               unsigned *klass,uint64_t *lookups,uint64_t *hits,uint8_t *sealed_miss) {
+    const int same=e->agent==agent && e->object==object && e->runtime==runtime;
+    if(same && (e->gen==gen || (e->klass==WORLD_KEY_SAVED && e->saved && world_identity_sealed))) {
+        ++*hits;*klass=e->klass;*sealed_miss=e->sealed_miss;return e->saved;
+    }
+    ++*lookups;
+    /* The saved table said no for this runtime after its seal: it still says no (path_det_fast). */
+    if(same && e->sealed_miss && path_det_fast && world_identity_sealed) {
+        uint64_t id=0;unsigned k=WORLD_KEY_NONE;
+        if(runtime && world_key_portable() && (id=created_lookup(runtime))) k=WORLD_KEY_CREATED;else id=0;
+        ++path_det_created_only;
+        if(path_det_fast==2) {
+            unsigned full_klass;const uint64_t full=world_identity_key(runtime,&full_klass);++path_det_check_keys;
+            if(full!=id || full_klass!=k) {++path_det_key_mismatches;id=full;k=full_klass;}
+        }
+        *klass=k;*sealed_miss=k!=WORLD_KEY_SAVED;return id;
+    }
+    const int sealed=world_identity_sealed!=0;
+    const uint64_t id=world_identity_key(runtime,klass);
+    *sealed_miss=(uint8_t)(sealed && *klass!=WORLD_KEY_SAVED);
+    return id;
 }
 /* Pinned layout (RunPass 0xeae3c0, UpdateBatch, AssignAgentToBatch 0xeaf2b0):
  * vectors +0x180 and +0x198 of 0x20-byte batches, member count at +8 and a
@@ -270,7 +312,8 @@ static int path_det_walk(unsigned char *manager,const unsigned char *nav_vtable,
             if(end<begin || (uintptr_t)(end-begin)%0x20) {ok=0;break;}
             for(unsigned char *batch=begin;batch<end && ok;batch+=0x20) {
                 uint64_t members=*(uint64_t*)(batch+8);unsigned char *sentinel=*(unsigned char**)(batch+0x10),*node;
-                const unsigned char *cursor=*(unsigned char**)(batch+0x18);
+                const unsigned char *cursor=*(unsigned char**)(batch+0x18),*after=path_det_cursor_after?path_det_cursor_after(batch):NULL;
+                if(after) cursor=after;
                 if(!sentinel || members>PATH_DET_CAPACITY) {ok=0;break;}
                 node=*(unsigned char**)(sentinel+8);
                 walk=(walk+members)*0x9e3779b97f4a7c15ULL;walk^=walk>>29;
@@ -288,9 +331,9 @@ static int path_det_walk(unsigned char *manager,const unsigned char *nav_vtable,
                        *(unsigned char**)(controller+PATH_DET_NAV_AGENT)==agent && *(unsigned char**)(controller+PATH_DET_NAV_SLOTS)==agent+PATH_DET_AGENT_SLOTS &&
                        (id=*(uint64_t*)(object+8))) {admitted=1;if(*(const unsigned char**)controller!=nav_vtable) ++players;}
                     path_det_member *e=&path_det_seq[k];
-                    uint64_t saved=0;unsigned klass=WORLD_KEY_NONE;
+                    uint64_t saved=0;unsigned klass=WORLD_KEY_NONE;uint8_t sealed_miss=0;
                     if(admitted) {
-                        saved=path_det_saved(e,path_det_gen,agent,object,id,&klass,&path_det_lookups,&path_det_id_hits);
+                        saved=path_det_saved(e,path_det_gen,agent,object,id,&klass,&path_det_lookups,&path_det_id_hits,&sealed_miss);
                         if(!saved) ++missing;else if(klass==WORLD_KEY_CREATED) ++made;
                     } else ++skip;
                     /* The same member with the same key as in the previous walk (a generation change alone keeps the
@@ -298,7 +341,7 @@ static int path_det_walk(unsigned char *manager,const unsigned char *nav_vtable,
                     if(unchanged && (k>=previous || e->node!=node || e->agent!=agent || e->object!=object || e->controller!=controller ||
                        e->runtime!=id || e->admitted!=admitted || e->saved!=saved || e->klass!=klass)) unchanged=0;
                     e->node=node;e->agent=agent;e->object=object;e->controller=controller;e->runtime=id;e->saved=saved;
-                    e->admitted=(uint16_t)admitted;e->klass=(uint16_t)klass;e->gen=path_det_gen;
+                    e->admitted=(uint16_t)admitted;e->klass=(uint16_t)klass;e->gen=path_det_gen;e->sealed_miss=sealed_miss;
                     walk=(walk^saved^(uint64_t)(node==cursor))*0x9e3779b97f4a7c15ULL;walk^=walk>>29;
                     ++k;
                 }
@@ -378,11 +421,19 @@ static int path_det_refresh_frame(path_det_refresh_fn refresh,path_det_sync_fn s
                 uint64_t when;memcpy(&when,c+0xc0,8);uint32_t after=*(volatile uint32_t*)(c+0xc8);double t;memcpy(&t,&when,8);
                 if(cursor==bank) ++current;else if(after==bank && t==now) ++stamped;else ++stale;
                 if(path_det_items[i].klass!=PATH_DET_LOCAL) { /* Only portable keys are comparable across clients. */
+#ifdef PATH_DET_HASH_V
+                    order=path_det_mix(order,path_det_items[i].id);
+#else
                     order=path_det_fnv(order,&path_det_items[i].id,8);
+#endif
                     /* Hash the stamp relative to the live bank: the physical phase may differ
                      * between clients and the engine treats the two banks symmetrically. */
                     uint32_t relation=after==bank?0:after==2?2:1;
+#ifdef PATH_DET_HASH_V
+                    stamp=path_det_mix(path_det_mix(path_det_mix(stamp,path_det_items[i].id),when),relation);
+#else
                     stamp=path_det_fnv(path_det_fnv(path_det_fnv(stamp,&path_det_items[i].id,8),&when,8),&relation,4);
+#endif
                 }
             }
             path_det_stamped+=stamped;path_det_current+=current;path_det_stale+=stale;path_det_skipped+=skipped;path_det_restamped+=restamped;
@@ -398,12 +449,17 @@ static int path_det_refresh_frame(path_det_refresh_fn refresh,path_det_sync_fn s
     return ok;
 }
 #ifndef PATH_DET_OWN_PLATFORM
+static void *nrw_walk_refresh(void);   /* lockstep_nav_refresh_watch.h: X4's original when the hold's hook would run it unchanged */
 static int path_det_frame(unsigned char *manager) {
     void **slots=*(void***)((unsigned char*)NtCurrentTeb()+0x58);
     if(!slots || !slots[0]) {path_det_stage="tls";return 0;}
     path_det_walk_thread=GetCurrentThreadId();InterlockedExchange(&path_det_walking,1);
-    const int ok=path_det_refresh_frame((path_det_refresh_fn)(X4P(PATH_DET_REFRESH)),(path_det_sync_fn)(X4P(PATH_DET_SYNC)),
+    path_det_refresh_fn refresh=(path_det_refresh_fn)(X4P(PATH_DET_REFRESH));
+    void *direct=path_det_fast?nrw_walk_refresh():NULL;
+    if(direct) {if(path_det_fast==2) ++path_det_direct_would;else {refresh=(path_det_refresh_fn)direct;++path_det_direct;}}
+    const int ok=path_det_refresh_frame(refresh,(path_det_sync_fn)(X4P(PATH_DET_SYNC)),
         manager,(unsigned char*)slots[0],X4P(PATH_DET_NAV_VTABLE),(const volatile uint32_t*)(X4P(PATH_DET_READ_BANK)));
+    if(direct && !nrw_walk_refresh()) ++path_det_scope_changed;   /* a phase of the hold opened during the walk */
     InterlockedExchange(&path_det_walking,0);return ok;
 }
 #endif
@@ -465,6 +521,13 @@ static int path_det_restamp_arm(void) {
     if(!path_det_armed || !(path_det_mask&PATH_DET_REFRESH_BIT) || !stats.active || stats.issued || GetCurrentThreadId()!=ui_thread) return 0;
     InterlockedExchange(&path_det_restamp,1);return 1;
 }
+/* gate.path_determinism_fast(mode): native_gate_path_det_fast (1 on, 2 check), armed like the restamp. Again: the same mode. */
+static int path_det_fast_arm(unsigned mode) {
+    if(mode<1 || mode>2) return 0;
+    if(path_det_fast) return (unsigned)path_det_fast==mode;
+    if(!path_det_armed || !(path_det_mask&PATH_DET_REFRESH_BIT) || !stats.active || stats.issued || GetCurrentThreadId()!=ui_thread) return 0;
+    InterlockedExchange(&path_det_fast,(LONG)mode);return 1;
+}
 /* gate.path_determinism_early(every, count): the test switch, armed like the restamp. */
 static int path_det_early_arm(unsigned every,unsigned count) {
     if(!every || every>100000u || !count || count>64u) return 0;
@@ -488,7 +551,11 @@ static int path_det_status(char *out,size_t capacity) {
         path_det_early_every,path_det_early_count,(unsigned long long)path_det_early_calls,(unsigned long long)path_det_early_refreshed);
 #ifndef PATH_DET_OWN_PLATFORM
     if(n>0 && (size_t)n<capacity) {   /* the players walked (the file's top, "The hotfix's players"), whole or not at all */
-        const int m=snprintf(out+n,capacity-(size_t)n," players=%u/%llu",path_det_players_last,(unsigned long long)path_det_players_total);
+        const int m=snprintf(out+n,capacity-(size_t)n," players=%u/%llu hash_v=%d fast=%ld created_only=%llu check_keys=%llu key_mismatches=%llu"
+            " direct=%llu direct_would=%llu scope_changed=%llu",path_det_players_last,(unsigned long long)path_det_players_total,PATH_DET_HASH_V,
+            path_det_fast,(unsigned long long)path_det_created_only,(unsigned long long)path_det_check_keys,
+            (unsigned long long)path_det_key_mismatches,(unsigned long long)path_det_direct,(unsigned long long)path_det_direct_would,
+            (unsigned long long)path_det_scope_changed);
         if(m>0 && (size_t)m<capacity-(size_t)n) n+=m;else out[n]=0;
     }
 #endif

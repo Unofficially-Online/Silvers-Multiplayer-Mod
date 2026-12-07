@@ -52,32 +52,57 @@ inside a component of class `0x6d` that answers `0x33`.
 - Conditions 5 and 6 read state of the client's own UI.
 - One player's activity sets the speed of the whole universe, which every player shares.
 
-## The rule: SETA when everybody asks
+## The rule: SETA by vote, the host's choice
 
-**Each player asks with X4's own SETA key, and SETA runs when every player in the session asks; then it runs for
-everybody.** A request is the player's SETA activity: the key, the map's hotkey and the docked menu work as in single
-player, and the cockpit and the HUD show the activity. The session's speed goes to 6x only while every present player's
-activity is SETA. Any player who turns it off, or whom X4's own conditions interrupt (attacked, enemies firing, left the
-seat, docking computer...), ends it for everybody at once; the others' requests stay, so they only wait for that
-player to press SETA again.
+**Each player votes with X4's own SETA key, and SETA runs for everybody when the session's rule is met.** A vote is the
+player's SETA activity: the key, the map's hotkey and the docked menu work as in single player, and the cockpit and the
+HUD show the activity. The rule is the host's choice when the game is hosted (the Multiplayer page's SETA row; HOST's
+field `seta=`; `build_play_overlay.py --seta`, `x4ls new-session --seta`); it is part of the session's config, the same
+on every client and on a drop-in joiner (the play recipe carries it), and in the per-tick receipt, so a client with
+another rule parts at the first tick:
 
-Every player's HUD says what is going on (an info line, at each change and every 10 s while it lasts):
+- `all` (the default): every present player votes;
+- `majority`: more than half of the present players vote;
+- `host`: the host alone decides (the other players' votes do not count; any of them still cancels, below);
+- `off`: SETA is not armed; the key is refused with an info line, as before 0.25.2 (and always in a session with Linux
+  PCs, whose gate has no SETA).
 
-- `SETA: waiting for Mara, Tobi` - somebody asked, these players have not;
-- `SETA 6x` - running;
-- `SETA off: Tobi stopped asking - waiting for Tobi` - a player's request ended: the SETA key, or X4 ending the
-  activity (the autopilot's travel drive takes it, below);
-- `SETA stopped: Mara is under fire` (X4's reason code in words: has no SETA, left the controls, was hit, is under
-  fire, stopped the ship, ...) - an interruption.
+A slot that is present but nobody plays (a parked host, `native_gate_parked` / `X4LS_PARKED`; later a server slot,
+`native_gate_seta_skip = {K, ...}`) never votes: no rule counts it, none of its X4 conditions cancels, and the host that
+decides under `host` is the lowest present slot that plays.
 
-Why this rule and not the others:
+**A cancel ends every vote, in every rule.** Each SETA activity stops in the step's frame, and every player votes again:
 
-- **Host decides** would let one player skip time while another is in a dogfight, docking or reading a mission
-  briefing. Time is shared; so is the decision.
-- **Majority vote** has the same problem for the outvoted player.
-- **Unanimity** is what SETA means in single player: nothing is happening, skip ahead. Each player keeps a veto, and
-  X4's own interruptions work for each player as they do alone. Waiting for the last player is the cost, and the HUD
-  names who that is.
+- while SETA runs: a voter pressing SETA again (X4's own 0.5 s ramp down), X4 interrupting any voter (its conditions
+  below, the STOP key, game over), and under `majority` and `host` any other player X4 says is in danger (hit, under
+  fire: reasons 7 and 10; its other reasons are the voter's business);
+- at any time: a player joining or leaving (the input stream's presence, the same tick everywhere), a stall (below), and
+  the first step of a session whose save holds votes (a resume or a continue starts at 1x with no votes).
+
+While players are still waiting, a vote taken back only withdraws that vote, and X4 interrupting a voter only ends that
+vote (its activity), as in single player.
+
+**A stall.** Each client marks its stock record of a tick (`PSTK_FLAG_HITCH`, an input like the keys) when it captured it
+a second or more of wall time after its previous one, with no save of its own between (a periodic, milestone, player or
+join save holds every client on purpose). The record reaches every client before that tick runs, so every client
+cancels at the same tick. A slow PC stands still; so does every PC that waits for it or for a late packet, so one stall
+marks every record of its tick. The bound is the relay's own stall report (1 s).
+
+Every player's HUD says what is going on (an info line and the chat box, at each change and every 10 s while it waits):
+
+- `SETA: 2 of 3 voted, all needed - waiting for Tobi` / `SETA: 1 of 3 voted, 2 needed (majority)` /
+  `SETA: 1 of 3 voted, the host decides - waiting for Mara`;
+- `SETA 6x (all voted)` / `SETA 6x (2 of 3 voted, majority)` / `SETA 6x (the host's choice)` - running;
+- `SETA stopped: Tobi is under fire - every vote cleared` (X4's reason code in words: has no SETA, left the controls,
+  was hit, is under fire, stopped the ship, ...), `... Tobi turned it off ...`, `... Ren joined ...`, `... Ren left ...`,
+  `... a player's PC fell behind ...`, `SETA: the votes in the save were cleared`;
+- the Multiplayer page names the rule (`SETA: all players vote`, `SETA: a majority votes`, `SETA: the host decides`,
+  `SETA off`).
+
+Why `all` is the default: it is what SETA means in single player (nothing is happening, skip ahead); each player keeps a
+veto, and X4's own interruptions work for each player as they do alone. `majority` and `host` let a group skip time
+without waiting for the last player; X4's danger checks for every player and anyone's own SETA key still stop it for
+everybody, and every cancel clears every vote, so nobody's old vote starts SETA again later.
 
 ## Mechanics: a larger game step, not more steps
 
@@ -158,10 +183,11 @@ client. The census compares the same objects as before.
 - **Missions:** MD timers, delays and the economy run on game time, the same step everywhere.
 - **Hot join** (drop-in, off by default): the speed is not in a join package. A join capture at a tick where SETA is not
   at rest (speed 1, no ramp) is refused (`why=seta`, loud); a joiner starts at rest. A new player is present from its
-  handover on and has not asked, so SETA ends at once when the handover comes. The activity is the player's own field
+  handover on, which is a cancel: every vote ends. The joiner's overlay has the session's rule (the recipe). The activity is the player's own field
   and comes with the save.
-- **Periodic saves and resume:** the speed is not saved; a resumed session starts at rest, and the players' SETA
-  activities (in the save) engage it again with the ramp, the same on every client.
+- **Periodic saves and resume:** the speed is not saved, and a save is no stall (every client holds for it on purpose).
+  A resumed or continued session starts at rest, and its first step ends the votes the save holds (the players' SETA
+  activities), the same on every client.
 - **Adaptive input delay:** counted in ticks and wall time, which SETA does not change.
 - **Pause** stays refused in a session. **Reduced speed mode** (accessibility) is a session setting (`gamespeed` is not
   imported); the gate refuses SETA while it is on.

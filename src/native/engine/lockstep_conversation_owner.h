@@ -21,6 +21,14 @@
  *            mpp_generate): the conditions of MD's conversation cues see P_k, and the instances they make are slot k's,
  *            so their later frames run in slot k's scope by the frame rule. A dispatch that is inside slot k's scope
  *            already only opens the generation; inside another scope it runs as it is (counted).
+ *   ends     X4 posts the finished event when the conversation ends as a due event (0x1176a40: PostEvent without the
+ *            immediate flag, on the actor and on the conversation manager) and delivers it at the next pass of due
+ *            events, after the frame's release had ended the ownership: its listeners ran outside every scope, and a
+ *            script nobody owns saw player 1 at every player's conversation end (trigger audit of 4 Dec, gap 4: all
+ *            three players' ends with player.entity = P1; started and next_section were right, they are immediate).
+ *            With native_gate_conversation_ends (a session default) the release keeps the owner as the ended one for
+ *            CVO_ENDED ticks, and a finished event's dispatch in that time runs as the ended owner's (the rule above),
+ *            before a new owner's. The ended owner rides the join state. Status ends=on/slot/tick/dispatches.
  * The start itself is the Lua core's: slot k's replayed StartConversationFromMenu signals the galaxy inside slot k's scope
  * with the generation open, and our MD cue ConversationStartSlot (native_gate_ui_replay.xml) runs start_conversation there.
  * Not here: the dialog on the owner's screen only (every client still shows it), a conversation MD starts from a frame
@@ -31,6 +39,8 @@
 #define CVO_DISPATCH_SLOT 2u
 #define CVO_GRACE 150u
 #define CVO_IDLE 1
+#define CVO_FINISHED 3u   /* cvo_events' finished event */
+#define CVO_ENDED 2u      /* ticks after the release in which a finished event is the ended owner's */
 static const struct {unsigned vtable,type,dispatch;const char *name;} cvo_events[CVO_EVENTS]={
     {0x2ba7f30u,0x7c7610u,0x9c6df0u,"started"},{0x2ba7e18u,0x7c7ba0u,0x9c7040u,"next_section"},
     {0x2ba7e88u,0x5be920u,0x9c7410u,"returned"},{0x2ba7e50u,0x7c8470u,0x9c7680u,"finished"}};
@@ -39,6 +49,10 @@ static int cvo_armed,cvo_installed;
 static unsigned cvo_owner;
 static uint64_t cvo_owner_tick;
 static int cvo_owner_left_idle;
+static int cvo_ends_on;           /* native_gate_conversation_ends */
+static unsigned cvo_ended;        /* the owner the last release ended, and that release's tick */
+static uint64_t cvo_ended_tick;
+static volatile LONG64 cvo_ended_dispatches;
 static cvo_dispatch_fn cvo_original[CVO_EVENTS];
 static int (*cvo_state)(int *,int *);   /* the manager's state and whether it holds a conversation (tests replace it) */
 static volatile LONG64 cvo_taken,cvo_busy,cvo_released,cvo_expired,cvo_dispatches,cvo_scoped,cvo_inside,cvo_unscoped,cvo_leave_failed,cvo_refused;
@@ -51,7 +65,10 @@ static int cvo_idle(void) {
 static unsigned cvo_frame(uint64_t tick) {
     if(!cvo_armed || !cvo_owner) return 0;
     if(!cvo_idle()) {cvo_owner_left_idle=1;return cvo_owner;}
-    if(cvo_owner_left_idle) {cvo_owner=0;cvo_owner_left_idle=0;InterlockedIncrement64(&cvo_released);}
+    if(cvo_owner_left_idle) {
+        if(cvo_ends_on) {cvo_ended=cvo_owner;cvo_ended_tick=tick;}   /* its finished event comes in the next pass */
+        cvo_owner=0;cvo_owner_left_idle=0;InterlockedIncrement64(&cvo_released);
+    }
     else if(tick>cvo_owner_tick+CVO_GRACE) {cvo_owner=0;InterlockedIncrement64(&cvo_expired);}
     return cvo_owner;
 }
@@ -71,7 +88,10 @@ static int cvo_may(unsigned slot) {
 }
 /* One conversation event to one listener. */
 static uint64_t cvo_dispatch(unsigned i,void *event,void *listener,void *source,double time) {
-    const unsigned k=cvo_armed?cvo_owner:0;int entered=0,opened=0;
+    unsigned k=cvo_armed?cvo_owner:0;int entered=0,opened=0;
+    if(cvo_armed && cvo_ends_on && i==CVO_FINISHED && cvo_ended && stats.issued<=cvo_ended_tick+CVO_ENDED) {   /* the ended one */
+        k=cvo_ended;InterlockedIncrement64(&cvo_ended_dispatches);
+    }
     InterlockedIncrement64(&cvo_dispatches);
     if(k>=2 && GetCurrentThreadId()==ui_thread) {
         if(pstk_scope_slot==k) {
@@ -114,7 +134,7 @@ static int cvo_intact_at(const unsigned char *at) {
 static void cvo_restore_at(unsigned char *at) {
     if(!cvo_installed) return;
     for(unsigned i=CVO_EVENTS;i-->0;) cvo_swap(at,i,(void*)cvo_wrappers[i],(void*)cvo_original[i]);
-    cvo_installed=0;cvo_owner=0;
+    cvo_installed=0;cvo_owner=0;cvo_ended=0;
 }
 static int cvo_install_at(unsigned char *at) {
     for(unsigned i=0;i<CVO_EVENTS;i++) {
@@ -238,17 +258,21 @@ static int cvo_check(void) {
     if(cvo_installed && cvo_intact_at(image) && cvo_screen_intact() && cvc_intact()) return 1;
     cvo_why="slot_changed";return 0;
 }
-/* Hot join: "v1|owner:tick:left_idle". */
+/* Hot join: "v2|owner:tick:left_idle:ended:ended_tick" ("v1|owner:tick:left_idle": nothing ended). */
 static int cvo_join_state(char *out,size_t cap) {
-    int n=snprintf(out,cap,"v1|%u:%llu:%d",cvo_owner,(unsigned long long)cvo_owner_tick,cvo_owner_left_idle);
+    int n=snprintf(out,cap,"v2|%u:%llu:%d:%u:%llu",cvo_owner,(unsigned long long)cvo_owner_tick,cvo_owner_left_idle,
+                   cvo_ended,(unsigned long long)cvo_ended_tick);
     return n>0 && (size_t)n<cap?n:0;
 }
 static int cvo_join_restore(const char *text,size_t length) {
-    char copy[64];unsigned owner=0,left=0;unsigned long long tick=0;char end=0;
+    char copy[64];unsigned owner=0,left=0,ended=0;unsigned long long tick=0,ended_tick=0;char end=0;
     if(!cvo_armed || length<4 || length>=sizeof(copy)) return 0;
     memcpy(copy,text,length);copy[length]=0;
-    if(sscanf(copy,"v1|%u:%llu:%u%c",&owner,&tick,&left,&end)!=3 || owner>PILOT_SLOTS || left>1) return 0;
-    cvo_owner=owner;cvo_owner_tick=tick;cvo_owner_left_idle=(int)left;return 1;
+    if(!strncmp(copy,"v2|",3)) {
+        if(sscanf(copy,"v2|%u:%llu:%u:%u:%llu%c",&owner,&tick,&left,&ended,&ended_tick,&end)!=5 || ended>PILOT_SLOTS) return 0;
+    } else if(sscanf(copy,"v1|%u:%llu:%u%c",&owner,&tick,&left,&end)!=3) return 0;
+    if(owner>PILOT_SLOTS || left>1) return 0;
+    cvo_owner=owner;cvo_owner_tick=tick;cvo_owner_left_idle=(int)left;cvo_ended=ended;cvo_ended_tick=ended_tick;return 1;
 }
 static int cvo_status(char *out,size_t cap) {
     int state=-1,current=0;if(cvo_state) cvo_state(&state,&current);
@@ -260,5 +284,12 @@ static int cvo_status(char *out,size_t cap) {
         cvo_dialog_installed,cvo_menu_installed?"menu":"menu_absent",(long long)cvo_dialogs_shown,(long long)cvo_dialogs_hidden,
         (long long)cvo_menus_shown,(long long)cvo_menus_hidden,(unsigned long long)cvo_menu_vtable_rva,
         cvc_installed,(long long)cvc_kept,(long long)cvc_refused,(long long)cvc_passed,cvc_why);
+    if(n>0 && (size_t)n<cap) n+=snprintf(out+n,cap-(size_t)n," ends=%d/%u/%llu/%lld",cvo_ends_on,cvo_ended,
+                                         (unsigned long long)cvo_ended_tick,(long long)cvo_ended_dispatches);
     return n>0 && (size_t)n<cap?n:0;
+}
+/* gate.conversation_ends(1): after gate.conversation_owner(1), before the first tick (native_gate_conversation_ends). */
+static int cvo_ends_arm(void) {
+    if(!cvo_armed || stats.issued || GetCurrentThreadId()!=ui_thread) return 0;
+    cvo_ended=0;cvo_ended_dispatches=0;cvo_ends_on=1;return 1;
 }

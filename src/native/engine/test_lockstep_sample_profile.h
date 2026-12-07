@@ -112,6 +112,18 @@ static void test_sample_profile(void) {
         assert(n>0 && strstr(row,"dur_us=14000 ") && strstr(row,"samples=3 ") && strstr(row," top=5000:2,6000s:1,"));
         char want[64];snprintf(want,sizeof(want),"marks=%s:2,%s:2,",sprof_marks[0].label,sprof_marks[1].label);assert(strstr(row,want));
         assert(sprof_spike_row(row,sizeof(row))==0);   /* the 2 ms windows: no row */
+        /* Stacks: each top key keeps the stack of its first sample (X4 9.00 RVAs, unknown code as ?). */
+        const uint64_t c=b+200*ms;
+        sprof_note_stack[0]=((uint64_t)SPROF_STK_X4<<32)|0x5010u;sprof_note_stack[1]=((uint64_t)SPROF_STK_X4<<32)|0x77e9u;
+        sprof_note_stack[2]=(uint64_t)SPROF_STK_NONE<<32;sprof_note_depth=3;
+        sprof_spike_note(1,c,c,1u,0x5000u);
+        sprof_note_stack[1]=((uint64_t)SPROF_STK_X4<<32)|0x88aau;sprof_note_depth=2;
+        sprof_spike_note(1,c,c+6*ms,1u,0x5000u);
+        sprof_note_stack[0]=((uint64_t)SPROF_STK_X4<<32)|0x6001u;sprof_note_depth=1;
+        sprof_spike_note(1,c,c+12*ms,1u,SPROF_SITE|0x6000u);
+        sprof_note_depth=0;sprof_spike_note(0,0,c+14*ms,0,0);
+        n=sprof_spike_row(row,sizeof(row));
+        assert(n>0 && strstr(row," top=5000:2,6000s:1, stack0=5010,77e9,?, stack1=6001,") && !strstr(row,"88aa"));
         sprof_spike_us=0;sprof_win_start=0;sprof_win_n=0;
     }
     /* PATH_JOIN rows: the last join's parts from the threshold on. */

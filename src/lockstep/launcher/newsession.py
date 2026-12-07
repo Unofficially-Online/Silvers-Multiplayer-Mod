@@ -72,6 +72,7 @@ class NewSessionOptions:
     plots: dict = field(default_factory=dict)    # slot -> [plot ids] it runs as its own copy (native_gate_plot_copies.py: hq)
     unpiloted: tuple = ()                        # every slot's start ship has no NPC pilot now; kept for older scripts
     piloted: tuple = ()                          # slots whose start ship keeps an NPC pilot (the form before)
+    hulls: dict = field(default_factory=dict)    # slot -> (ship macro, library loadout) in place of its start's own ship
     minutes: float = 40
     open: str = ''                               # build_play_overlay.py --open (hot-joinable slots)
     sets: list = field(default_factory=list)
@@ -83,6 +84,7 @@ class NewSessionOptions:
     display: int | None = None                   # the capture client's window on this monitor (1 = primary)
     focus: bool = True                           # False: that window never keeps the keyboard focus or the cursor
     fixture_ships: bool = False                  # True: slots without --start fly fixture ships (the form before 24 Nov)
+    seta: str = ''                               # build_play_overlay.py --seta: the session's SETA rule ('': its default, all)
 
 
 def own_starts(o, cat, log=print):
@@ -119,7 +121,7 @@ def new_session(o, log=print):
         cat = catalog(o.game, o.cache, log)
         starts, omit = own_starts(o, cat, log)
         spec = session_start.build_spec(cat, o.base_start, o.players, o.mode, starts, omit,
-                                        story=o.story, unpiloted=o.unpiloted, piloted=o.piloted)
+                                        story=o.story, unpiloted=o.unpiloted, piloted=o.piloted, hulls=o.hulls)
         if o.plots:
             install = Path(o.game) if o.game else game.find_install()
             session_start.add_plots(spec, o.plots, gamedata.unpack(install, o.cache or gamedata.default_cache(), log))
@@ -164,7 +166,7 @@ def new_session(o, log=print):
     (out / 'session.json').write_text(json.dumps(registered, indent=1, sort_keys=True) + '\n', encoding='utf-8')
     cmd = [sys.executable, str(ROOT / 'tools/build_play_overlay.py'), '--snapshot', str(save), '--gate-dll', str(o.gate_dll),
            '--out', str(out / 'overlay'), '--players', str(o.players), '--mode', o.mode, '--minutes', repr(o.minutes),
-           '--session', str(out / 'session.json')] + (['--open', o.open] if o.open else [])
+           '--session', str(out / 'session.json')] + (['--open', o.open] if o.open else []) + (['--seta', o.seta] if o.seta else [])
     for item in o.sets:
         cmd += ['--set', item]
     result = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)

@@ -48,7 +48,7 @@ class RecipeTests(unittest.TestCase):
     def test_recipes_the_relay_cannot_serve(self):
         bad = [(b'not json', 2, ()), (b'[]', 2, ()), (recipe(players=3), 2, ()), (recipe(open_slots=[2]), 2, ()),
                (recipe(window=(40, 1 << 24)), 2, ()), (recipe(window=(50, 50)), 2, ()),
-               (recipe(sets=['native_gate_tick_hz=45']), 2, ()),
+               (recipe(sets=['native_gate_tick_hz=61']), 2, ()),
                (recipe(open_slots=[2], sets=['native_gate_lookahead=adaptive']), 2, (2,)),
                (recipe(sets=['native_gate_lookahead=0']), 2, ()), (recipe(sets=['native_gate_wire_crypto=true']), 2, ()),
                (recipe(sets=['native_gate_peer_window=2']), 2, ()), (recipe(sets=[7]), 2, ()),

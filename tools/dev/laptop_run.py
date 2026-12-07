@@ -283,6 +283,26 @@ def first_profile_for(profiles, solo=None, order=None):
     return index
 
 
+def join_slot(extra):
+    """The session slot of an `x4ls join ... --slot K` command line (its client K), else None."""
+    argv = list(extra or [])
+    if not argv or argv[0] != 'join' or '--slot' not in argv:
+        return None
+    at = argv.index('--slot')
+    try:
+        slot = int(argv[at + 1])
+    except (IndexError, ValueError):
+        return None
+    return slot if slot >= 1 else None
+
+
+def job_profiles(profiles, slot):
+    """The profiles a job's X4 take: all of them, or for a joiner's client `slot` its one profile, the job's profile `slot`
+    or its last one past them (a slot-2 joiner beside its host on one slot: the slot's second; a slot-3 joiner alone on
+    another slot: that slot's last)."""
+    return (profiles[min(slot, len(profiles)) - 1],) if slot else tuple(profiles)
+
+
 def tree_profile_list(text):
     """The launcher's ALL_PROFILES in the text of a tree's src/lockstep/launcher/profile.py; None when it has none."""
     found = TREE_PROFILES.search(text or '')
@@ -694,7 +714,7 @@ def foreign_x4(processes, mine, shared=False):
     out = []
     for p in processes or []:
         cmd = (p.get('cmd') or '').replace('/', '\\').lower()
-        if any(m in cmd for m in marks) or (shared and '\\x4ls-lanes' in cmd):
+        if marks_match(cmd, marks) or (shared and '\\x4ls-lanes' in cmd):
             continue
         out.append(p)
     return out
@@ -1311,10 +1331,43 @@ def watchdog_due(history, floor_gb, samples=3):
     return len(tail) >= samples and all(v is not None and v < floor_gb for v in tail)
 
 
+def names_folder(text, folder):
+    """text (any case, either separator) names folder as a whole path component: the folder followed by a separator, a
+    quote, white space or the end. C:\\x4ls-lanes is named by C:\\x4ls-lanes\\c1\\X4.exe and by '--lanes C:\\x4ls-lanes',
+    never by C:\\x4ls-lanes-x4-a\\c1\\X4.exe (another run's lanes: 5 Dec, a kill aimed at a bare prefix stops them all)."""
+    want = str(folder or '').replace('/', '\\').rstrip('\\').lower()
+    text = str(text or '').replace('/', '\\').lower()
+    if not want:
+        return False
+    at = text.find(want)
+    while at >= 0:
+        end = at + len(want)
+        if end == len(text) or text[end] in '\\"\'' or text[end].isspace():
+            return True
+        at = text.find(want, at + 1)
+    return False
+
+
 def marks_match(cmd, marks):
     """A command line (lowercase, backslashes) names one of the job's marks as a folder: C:\\x4ls-lanes-bench matches
     C:\\x4ls-lanes-bench\\c1\\X4.exe, not C:\\x4ls-lanes-bench-2\\c1\\X4.exe (another job's lanes)."""
-    return any(m and ((m.rstrip('\\') + '\\') in cmd or cmd.endswith(m.rstrip('\\'))) for m in marks)
+    return any(m and names_folder(cmd, m) for m in marks)
+
+
+def stop_script(marks):
+    """The PowerShell that stops a job's processes there: every process whose command line names one of the marks as a
+    whole path component (ps_folder_pattern). Before 5 Dec it matched '*mark*', so the lanes C:\\x4ls-lanes-big-a also
+    stopped a job on C:\\x4ls-lanes-big-a-2 (the next free lanes of that slot)."""
+    return ('$marks = @(%s); Get-CimInstance Win32_Process | Where-Object { $c = $_.CommandLine; $c -and ($marks | Where-Object { $c -match $_ }) } | '
+            'ForEach-Object { "stop pid " + $_.ProcessId + " " + $_.Name; Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }'
+            % ', '.join(ps_literal(ps_folder_pattern(m)) for m in marks if m))
+
+
+def ps_folder_pattern(mark):
+    """A .NET regular expression for PowerShell's -match: the mark as a whole path component (names_folder's rule). A '*'
+    in the mark (the shared machine's jobs folder pattern) stands for any characters of one component."""
+    escaped = '[^\\\\"\\s]*'.join(re.escape(part) for part in str(mark).replace('/', '\\').rstrip('\\').split('*'))
+    return '(?i)' + escaped + '(?=[\\\\"\'\\s]|$)'
 
 
 class Samplers:
@@ -1635,7 +1688,7 @@ def vanilla_main(spec, job):
     shots = job / 'shots'
     shots.mkdir(exist_ok=True)
     say = lambda text: print(time.strftime('%H:%M:%S ') + text, flush=True)   # noqa: E731
-    install = game.find_install()
+    install = Path(spec['game']) if spec.get('game') else game.find_install()   # --game, or the machine's (a PC without Steam's X4)
     game.verify_exe(install)
     view, pid_profile = Path(spec['view']), int(spec['profile'])
     if view.exists():
@@ -1650,6 +1703,14 @@ def vanilla_main(spec, job):
     say('view %s of %s: extensions %s' % (view, install, ', '.join(extensions)))
     if any(not e.startswith('ego_dlc_') for e in extensions):
         raise SystemExit('the view has extensions besides the official DLCs: %s' % extensions)
+    if spec.get('extension'):      # a control: plain X4 with one test script of ours (MD only), still no probe and no gate
+        source = Path(spec['extension'])
+        files = sorted(str(p.relative_to(source)).replace(chr(92), '/') for p in source.rglob('*') if p.is_file())
+        if 'content.xml' not in files or any(f != 'content.xml' and not (f.startswith('md/') and f.endswith('.xml')) for f in files):
+            raise SystemExit('--extension takes content.xml and md/*.xml only (no ui, no native code): %s' % files)
+        shutil.copytree(source, view / 'extensions' / source.name)
+        extensions.append(source.name)
+        say('test extension %s in the view: %s' % (source.name, ', '.join(files)))
     width, height = (int(v) for v in spec.get('size', '960x540').split('x'))
     if reuse:                                          # profile.prepare would wipe it: the same three files written over instead
         profile.refuse_in_use(pid_profile)
@@ -1803,7 +1864,7 @@ def remote_main(args):
         os.chdir(spec['tree'])
         if spec.get('first') is not None:
             text = (Path(spec['tree']) / 'src' / 'lockstep' / 'launcher' / 'profile.py').read_text(encoding='utf-8', errors='replace')
-            first, length = tree_first_profile(spec['profiles'], spec['first'].get('solo'), text)
+            first, length = tree_first_profile(spec['first'].get('profiles') or spec['profiles'], spec['first'].get('solo'), text)
             if spec['kind'] == 'release_check' and '--first-profile' in spec['argv']:
                 spec['argv'][spec['argv'].index('--first-profile') + 1] = str(first)
             else:
@@ -2212,10 +2273,7 @@ class Laptop:
             if not self.args.locks:
                 raise SystemExit('on a shared machine stop needs --slot')
             marks = [self.args.lanes, win(self.base, 'jobs') + '\\*-' + '-'.join(self.args.locks) + '*']
-        script = ('$marks = @(%s); Get-CimInstance Win32_Process | Where-Object { $c = $_.CommandLine; $c -and ($marks | Where-Object { $c -like ("*" + $_ + "*") }) } | '
-                  'ForEach-Object { "stop pid " + $_.ProcessId + " " + $_.Name; Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }'
-                  % ', '.join(ps_literal(m) for m in marks))
-        print(self.r.ps(script, check=False).rstrip())
+        print(self.r.ps(stop_script(marks), check=False).rstrip())
         if job_dir:
             self.rescue_logs(job_dir)
         # the stopped session is still recorded in the tree (x4ls refuses the next one there until x4ls clean): clean it,
@@ -2420,6 +2478,8 @@ def main(argv=None):
     common(p)
     job_options(p)
     p.add_argument('--snapshot', required=True, help='the save there to load (e.g. the session-save.xml.gz a perf run continued)')
+    p.add_argument('--env', action='append', default=[], metavar='KEY=VALUE',
+                   help='environment of the plain X4 job there (e.g. X4LS_DLC_OFF=ego_dlc_mini_02: the same DLCs as the mod runs)')
     p.add_argument('--profile', type=int, default=45854, help='a disposable profile never used there (default 45854)')
     p.add_argument('--view', help='a new game view there (default C:\\x4ls-lanes-vanilla-<time>\\c1)')
     p.add_argument('--minutes', type=float, default=6)
@@ -2429,6 +2489,8 @@ def main(argv=None):
     p.add_argument('--size', default='960x540')
     p.add_argument('--seed', type=int, default=276944566)
     p.add_argument('--reuse-profile', action='store_true', help='a profile used before: its config, content and save_009 written over')
+    p.add_argument('--extension', help='a test extension of ours there (a folder with content.xml and md/*.xml only) copied into the new '
+                                       'view: plain X4 with one test script, as before no probe and no gate')
     p = sub.add_parser('stop', help="this tool's processes there: by the tree's and the lanes' path in the command line")
     common(p)
     p = sub.add_parser('summary', help='the figures of fetched jobs (no ssh)')
@@ -2474,10 +2536,15 @@ def main(argv=None):
     if takes_lanes and args.lanes == args.lanes_default:
         args.lanes = laptop.free_lanes(args.lanes)   # the default only: lanes named by the caller are used as given
     if args.command == 'x4ls':
-        env = {'X4LS_FIRST_PROFILE': str(first_profile_for(args.profiles))}
+        # x4ls join --slot K runs client K, which takes the launcher profile X4LS_FIRST_PROFILE + K - 1: the index is set so
+        # that it is the job's profile K, or its last one past them (t2, 5 Dec: a slot-3 joiner on big-d ran on 45859, the
+        # closed big-e's; a slot-2 joiner beside its host on one slot keeps the slot's second profile)
+        solo = join_slot(args.extra)
+        profiles = job_profiles(args.profiles, solo)
+        env = {'X4LS_FIRST_PROFILE': str(first_profile_for(profiles, solo))}
         env.update(env_items(args.env))
         # the driver rechecks the index against the pushed tree's launcher list, unless the caller named it
-        first = None if any(item.startswith('X4LS_FIRST_PROFILE=') for item in args.env) else {'solo': None}
+        first = None if any(item.startswith('X4LS_FIRST_PROFILE=') for item in args.env) else {'solo': solo, 'profiles': list(profiles)}
         if not args.full_render:
             env = client_config_env(args.cfg, env)
         env = beside_env(args.cfg, env)
@@ -2492,8 +2559,8 @@ def main(argv=None):
         view = args.view or 'C:\\x4ls-lanes-vanilla-%s\\c1' % time.strftime('%Y%m%d-%H%M%S')
         extra = {'snapshot': args.snapshot, 'profile': args.profile, 'view': view, 'minutes': args.minutes, 'settle_s': args.settle_s,
                  'load': args.load, 'interactive_s': args.interactive_s, 'size': args.size, 'seed': args.seed, 'marks': [view],
-                 'reuse_profile': args.reuse_profile}
-        return laptop.job('vanilla', [], 1, 'vanilla', extra=extra)
+                 'reuse_profile': args.reuse_profile, 'extension': args.extension, 'game': args.game}
+        return laptop.job('vanilla', [], 1, 'vanilla', extra=extra, env=dict(e.split('=', 1) for e in args.env) or None)
     if args.command == 'perf':
         names = [line.strip() for line in laptop.r.ps('Get-ChildItem -LiteralPath %s -Name' % ps_literal(win(laptop.base, 'save'))).splitlines() if line.strip()]
         save_file = args.save_file or pick_save(names)

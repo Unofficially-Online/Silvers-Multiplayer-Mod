@@ -351,7 +351,7 @@ def digest(path):
 
 
 def snapshot_header(path):
-    """Read-only: savegame start/seed/build and the player's ship and sector."""
+    """Read-only: savegame start/seed/build and the player's ship (the spacesuit it is out in) and sector."""
     info, player, stack = {}, None, []
     with gzip.open(path, 'rb') as source:
         for event, element in ET.iterparse(source, events=('start', 'end')):
@@ -361,7 +361,7 @@ def snapshot_header(path):
                     info = {k: element.get(k) for k in ('start', 'seed', 'version', 'build', 'time')}
                 if element.tag == 'component' and element.get('class') == 'player':
                     components = [s for s in stack if s.tag == 'component']
-                    ship = next((s for s in reversed(components) if (s.get('class') or '').startswith('ship_')), None)
+                    ship = next((s for s in reversed(components) if (s.get('class') or '').startswith('ship_') or s.get('class') == 'spacesuit'), None)
                     sector = next((s for s in reversed(components) if s.get('class') == 'sector'), None)
                     if ship is None or not re.fullmatch(r'\[0x[0-9a-f]{1,16}\]', ship.get('id', '')):
                         raise ValueError('snapshot player is not inside a ship')

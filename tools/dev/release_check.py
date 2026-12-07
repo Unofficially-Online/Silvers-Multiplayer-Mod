@@ -63,6 +63,12 @@ What each check is (docs/PLAYTEST.md "Release check"):
              by hand through the Asteroid Belt's jump gate into Getsu Fune, then on the autopilot); FAIL on any difference
              between what player 1 got and what player 2 got (explore_diff.py: sector, zone and cluster known, the HUD's
              name, stations known, the legs). Results in .local/release-check/results/explore-<time>/.
+  leave      a player leaves from X4's Escape menu while the other plays on (action_tests.py 'leave' on the cadet
+             session): player 2 put into another cluster, Escape, the options menu's Exit to main menu; PASS when its X4
+             reached the start menu and still runs, wrote no crash line, the HUD's state ended with the module, and player
+             1 stayed in sync to the end (every row of the action test's report). 5 Dec: on rc3 the leaver's X4 ended with
+             574 after the world's teardown in three runs of three, and no check of this tool saw it. Results in
+             .local/release-check/results/leave-<time>/.
   death      the chat's death lines (native_gate_chat.lua M.death_frame) from real deaths on the cadet session: player 2's
              ship is put in Windfall IV with Xenon heavy fighters ahead of it and its hull lowered, then player 1's,
              then player 2's (respawned) in Avarice I as Tides of Avarice's Tide comes (the test op tide at the start);
@@ -1031,6 +1037,22 @@ def live_logs(first_profile, slots):
     return {k: launcher_profile.documents() / str(profile_of(first_profile, k)) / ('x4ls-c%d.log' % k) for k in slots}
 
 
+def names_folder(text, folder):
+    """text (any case, either separator) names folder as a whole path component: the folder followed by a separator, a
+    quote, white space or the end (laptop_run.names_folder's rule): C:/x4ls-lanes is never named by C:/x4ls-lanes-x4-a."""
+    want = str(folder or '').replace('/', '\\').rstrip('\\').lower()
+    text = str(text or '').replace('/', '\\').lower()
+    if not want:
+        return False
+    at = text.find(want)
+    while at >= 0:
+        end = at + len(want)
+        if end == len(text) or text[end] in '\\"\'' or text[end].isspace():
+            return True
+        at = text.find(want, at + 1)
+    return False
+
+
 def clear_stale_state(repo, log=print):
     """A launcher state file a killed run left in that checkout (x4ls play then refuses: 'a previous session is still
     recorded'): removed with its views when none of its processes runs any more; True when the checkout is free."""
@@ -1042,9 +1064,18 @@ def clear_stale_state(repo, log=print):
         data = json.loads(state.read_text(encoding='utf-8'))
     except (ImportError, OSError, ValueError):
         return False
+    # A run whose launcher still runs is live, not stale: nothing of it is touched (5 Dec, friendsaves p4a: a test of this
+    # tool called play() on the checkout itself while a plain x4ls play of that checkout ran; this function stopped that
+    # session's X4, both exited with code 15 at once). The launcher records its pid ('launcher', session.py and the lobbies).
+    launcher = data.get('launcher')
+    if launcher and psutil.pid_exists(int(launcher)):
+        log('%s: its launcher (pid %s) still runs: a live session, left alone' % (state, launcher))
+        return False
     # a relay or X4 of that run still going after its launcher was stopped: this checkout's own (its path or the run's
-    # views in the command line), so it is stopped; any other process with a recorded pid keeps the state
+    # views in the command line, each a whole path component), so it is stopped; any other process with a recorded pid
+    # (the pid used again since) keeps the state
     live = []
+    ours = [str(Path(repo))] + [str(Path(v)) for v in data.get('views') or []]
     for pid in list(data.get('pids') or []) + [data.get('relay_pid')]:
         if pid and psutil.pid_exists(int(pid)):
             try:
@@ -1052,9 +1083,7 @@ def clear_stale_state(repo, log=print):
                 text = ' '.join(proc.cmdline()) + ' ' + (proc.exe() or '')
             except (psutil.Error, OSError):
                 continue
-            ours = [str(Path(repo))] + [str(Path(v)) for v in data.get('views') or []]
-            same = lambda s: s.replace(chr(92), '/').lower()      # noqa: E731  (either separator, any case)
-            if not any(same(o) in same(text) for o in ours):
+            if not any(names_folder(text, o) for o in ours):
                 return False
             live.append(proc)
     for proc in live:
@@ -1108,7 +1137,7 @@ def suites_in(repo):
             cwd = (proc.cwd() or '').lower()
         except (psutil.Error, OSError):
             continue
-        if cwd == tree or cwd.startswith(tree + os.sep) or tree in cmd.replace('/', os.sep).lower():
+        if cwd == tree or cwd.startswith(tree + os.sep) or names_folder(cmd, tree):   # a whole component: not X4-Multiplayer-a2
             out.append(proc.info['pid'])
     return out
 
@@ -1143,6 +1172,12 @@ def play_once(repo, overlay, snapshot, lane, name, first_profile, clients=None, 
     launcher collects the logs as at the session's end; so does the timeout."""
     repo = Path(repo)
     timeout = timeout or RUN_LIMIT        # a run never waits for ever (its X4 are closed at the limit)
+    # a refused run touches nothing: the profiles first, before the tree's state (5 Dec: the test of this refusal ran on the
+    # checkout itself and clear_stale_state stopped the live session recorded there)
+    used = [profile_of(first_profile, k) for k in ([solo] if solo else range(1, clients + 1))]
+    held = set(allowed) if allowed else {45855, 45856, 45857, 45858}
+    if any(p not in held for p in used):
+        raise RuntimeError('refused: profiles %s, outside the held slots %s' % (used, sorted(held)))
     wait_for_suites(repo, log)            # a suite from this tree would stop the session (code 15)
     clear_stale_state(repo, log)
     runs = repo / '.local/runs'
@@ -1160,10 +1195,6 @@ def play_once(repo, overlay, snapshot, lane, name, first_profile, clients=None, 
     FOCUS_HOLD.unlink(missing_ok=True)   # (a hold left by a stopped run)
     if allowed:                       # its slots are held (C:/x4ls-locks): other X4 on other slots are no reason to refuse
         env['X4LS_BESIDE'] = '1'
-    used = [profile_of(first_profile, k) for k in ([solo] if solo else range(1, clients + 1))]
-    allowed = set(allowed) if allowed else {45855, 45856, 45857, 45858}
-    if any(p not in allowed for p in used):
-        raise RuntimeError('refused: profiles %s, outside the held slots %s' % (used, sorted(allowed)))
     log('%s: %s, profiles %s' % (name, 'solo %d' % solo if solo else '%d clients' % clients, ','.join(map(str, used))))
     with open(host_log, 'w', encoding='utf-8') as out:
         out.write('$ ' + ' '.join(map(str, cmd)) + '\n')
@@ -3003,6 +3034,44 @@ def cmd_explore(args):
     return diff.returncode
 
 
+def cmd_leave(args):
+    """A player leaves the game from X4's Escape menu while the other plays on (action_tests.py 'leave' on the cadet session:
+    player 2 in another cluster, Escape, Exit to main menu). FAIL on a FAIL row of the action test's report (its X4 not at the
+    start menu, a crash line, the stayer out of sync) or a failed run."""
+    runner = Runner(args)
+    dll, commit = parse_dll(args.gate_dll)
+    repo = checkout(commit)
+    session = SESSIONS / ('cadet-2p-%s' % (commit or 'here')[:8])
+    name = 'leave-%s' % time.strftime('%Y%m%d-%H%M%S')
+    out = WORK / 'results' / name
+    out.mkdir(parents=True, exist_ok=True)
+
+    def body(lock):
+        if not (session / 'session.json').exists():
+            fresh_session(repo, dll, 2, session, args.minutes, display=args.display, lanes=args.lanes)
+        first = runner.locks.index if lock else args.first_profile
+        if first is None:
+            raise SystemExit('without --locks give --first-profile (the index of the profiles your slots own)')
+        cmd = [sys.executable, str(repo / 'tools/dev/action_tests.py'), 'run', 'leave', '--snapshot', str(session / 'session-save.xml.gz'),
+               '--session', str(session / 'session.json'), '--gate-dll', str(dll), '--first-profile', str(first), '--lanes', str(runner.lane),
+               '--display', str(args.display or 3)] + [x for s in args.set for x in ('--set', s)]
+        done = subprocess.run(cmd, cwd=repo, capture_output=True, text=True)
+        (out / 'leave.txt').write_text(done.stdout + done.stderr, encoding='utf-8')
+        runner.log('leave: exit %d' % done.returncode)
+        return done.returncode
+    code = runner.held('two', body)
+    verdict = leave_verdict(code, (out / 'leave.txt').read_text(encoding='utf-8', errors='replace'))
+    print('leave: %s (%s)' % (verdict, out))
+    return 0 if verdict == 'PASS' else 1
+
+
+def leave_verdict(code, text):
+    """PASS only when the action test ended 0 and its report holds no FAIL row (a row: 'name  FAIL  ...')."""
+    if code != 0 or re.search(r'^\S+\s+FAIL\b', text, re.M):
+        return 'FAIL'
+    return 'PASS' if re.search(r'^\S+\s+ok\b', text, re.M) else 'FAIL'
+
+
 def cmd_colours(args):
     """Every other player in its own colour on the cadet session, with screenshots. One queue line holds the slots for
     both: the session's capture (one X4, made once per player count) and the run."""
@@ -3612,6 +3681,10 @@ def main(argv=None):
     explore.add_argument('--gate-dll', required=True)
     explore.add_argument('--minutes', type=float, default=6)
     common(explore)
+    leave = sub.add_parser('leave', help="player 2 leaves from X4's Escape menu (Exit to main menu) while player 1 plays on")
+    leave.add_argument('--gate-dll', required=True)
+    leave.add_argument('--minutes', type=float, default=6, help='of the cadet session made for it')
+    common(leave)
     death = sub.add_parser('death', help="the chat's death lines: player 2 and player 1 killed by Xenon fighters, player 2 by the Tide")
     death.add_argument('--gate-dll', required=True)
     death.add_argument('--players', type=int, default=2)
@@ -3622,7 +3695,7 @@ def main(argv=None):
     sys.path.insert(0, str(DEV))
     import render_parity
     render_parity.add_run_args(render)
-    every = sub.add_parser('all', help='perf, missions, satellite, story and render')
+    every = sub.add_parser('all', help='perf, missions, satellite, story, leave and render')
     every.add_argument('--candidate', required=True)
     every.add_argument('--baseline', action='append', default=[])
     every.add_argument('--players', type=int, default=2)
@@ -3633,7 +3706,7 @@ def main(argv=None):
     every.add_argument('--ablate-repeat', type=int, default=1)
     every.add_argument('--sample-ms', type=int, default=0)
     every.add_argument('--offer', default='Defenders')
-    every.add_argument('--skip-checks', default='', help='comma separated: perf, missions, satellite, story, render')
+    every.add_argument('--skip-checks', default='', help='comma separated: perf, missions, satellite, story, leave, render')
     continued(every)
     common(every)
     logs = sub.add_parser('perf-logs', help='two client logs compared (no X4)')
@@ -3669,7 +3742,7 @@ def main(argv=None):
         sat_minutes = 20
         perf_minutes = args.minutes
         code = 0
-        for name in ('perf', 'missions', 'satellite', 'story', 'render'):
+        for name in ('perf', 'missions', 'satellite', 'story', 'leave', 'render'):
             if name in args.skip_checks:
                 continue
             args.minutes = perf_minutes if name == 'perf' else 14 if name == 'missions' else 60 if name == 'story' else sat_minutes
@@ -3677,7 +3750,8 @@ def main(argv=None):
                 for key, value in (('slots', '2,1'), ('mode', 'factions'), ('net_delay', 150), ('to_sector', STORY_SECTOR), ('census_every', 600)):
                     if getattr(args, key, None) is None:
                         setattr(args, key, value)
-            fn = {'perf': cmd_perf, 'missions': cmd_missions, 'satellite': cmd_satellite, 'story': cmd_story, 'render': render_check}[name]
+            fn = {'perf': cmd_perf, 'missions': cmd_missions, 'satellite': cmd_satellite, 'story': cmd_story, 'leave': cmd_leave,
+                  'render': render_check}[name]
             print('\n######## %s' % name, flush=True)
             try:
                 code = max(code, fn(args))
@@ -3688,7 +3762,8 @@ def main(argv=None):
     if args.command == 'render':
         import render_parity
         return render_parity.cmd_run(args)
-    return {'perf': cmd_perf, 'missions': cmd_missions, 'satellite': cmd_satellite, 'story': cmd_story, 'chat': cmd_chat, 'colours': cmd_colours, 'companies': cmd_companies, 'death': cmd_death, 'explore': cmd_explore}[args.command](args)
+    return {'perf': cmd_perf, 'missions': cmd_missions, 'satellite': cmd_satellite, 'story': cmd_story, 'chat': cmd_chat, 'colours': cmd_colours, 'companies': cmd_companies, 'death': cmd_death, 'explore': cmd_explore,
+            'leave': cmd_leave}[args.command](args)
 
 
 def render_check(args):

@@ -135,7 +135,10 @@ static int pjoin_rebuild_slot(unsigned k) {
      * the session's take() allocation stays an unused slot here (set mode never hands a slot out twice). */
     unsigned char *ship=pilot_slots[k-1].resolved?pilot_slots[k-1].object:NULL;
     const int adopt=ship && pslot_controller_has(ship,PSLOT_CONTROLLER_CLASS,NULL)==1;
-    const unsigned n=adopt?r->range[PJOIN_CONSTRUCT][1]-r->range[PJOIN_CONSTRUCT][0]:r->n;
+    /* At a secondary post at T (m5's post, pslot_start_post): the seat there takes no controller, so only the construct's
+     * IDs as well; the session's own take allocations (its pilot seat before the post) stay unused slots here. */
+    const int post=pslot_start_post[k][0]!=0;
+    const unsigned n=adopt || post?r->range[PJOIN_CONSTRUCT][1]-r->range[PJOIN_CONSTRUCT][0]:r->n;
     if(!n || n>r->n) {pjoin_resume_why="rebuild_count";return 0;}
     if(!join_ids_replay(r->ids,n)) {pjoin_resume_why="rebuild_ids_arm";return 0;}
     pslot_adopt=adopt;pchair_hold=1;phelm_hold=1;   /* the save holds this seat's chair and NPC pilot state: no chair post, no signal */
@@ -150,6 +153,7 @@ static int pjoin_rebuild_slot(unsigned k) {
         pjoin_resume_why=pjoin_why_text;return 0;
     }
     if(adopt && !(pjoin_adopted>>(k-1)&1u)) {pjoin_resume_why="rebuild_adopt";return 0;}
+    if(post && !pslots[k].at_post) {pjoin_resume_why="rebuild_post";return 0;}
     if(!pjoin_created_keys(k,n)) {pjoin_resume_why="rebuild_created";return 0;}
     return 1;
 }
@@ -313,6 +317,7 @@ static int pjoin_m5_complete(uint64_t t);
 static int pjoin_m5_check(void);
 static int pjoin_m5_adopt_ships(void);
 static void pjoin_m5_apply(void);
+static uint32_t pjoin_m5_foot_state(void);   /* slot 1's foot state at T as m5 carried it */
 /* A seat's store holds X4's control banks (pslot_store_init: the image-base regions of PSLOT_CLASSES, in table order); a region
  * marked pointer (environment_zone: the zone d95180 compares) is a process address, which travels as the zone's portable ID
  * (w1v: the session's raw pointer crashed the joiner's d9a478). to_portable 1: pointer -> portable (the saver); 0: back to the
@@ -505,8 +510,13 @@ static int pjoin_resume(uint64_t tick,unsigned char *controller) {
         if(!pfbody_kill_install()) {pjoin_resume_why="body_kill_install";return 0;}
         pfbody_mask=0;pfbody_parked=1;pfbody_seated_since=0;memset(pfbody_back,0,sizeof(pfbody_back));pfbody_stage="parked";
     }
-    /* R3 */
-    if(pnat_armed && !pnat_install(controller)) {pjoin_resume_why="native_install";return 0;}
+    /* R3; slot 1 at a secondary post at T (m5 foot_state PFOOT_POST): as take+1 starts there (lockstep_pilot_native.h), X4's
+     * player loaded at its post of the stock slot's ship, no PlayerController, the install on that ship */
+    if(pnat_armed && pjoin_m5_foot_state()==PFOOT_POST) {
+        unsigned char *ship=pstk_slot && pstk_slot<=pilot_slot_count?pilot_slots[pstk_slot-1].object:NULL;
+        if(!pfoot_post_start(tick,controller,ship)) {pjoin_resume_why="post_start";return 0;}
+        if(!pnat_install_on(NULL,ship)) {pjoin_resume_why="native_install";return 0;}
+    } else if(pnat_armed && !pnat_install(controller)) {pjoin_resume_why="native_install";return 0;}
     pjoin_stock_unpack();
     pjoin_pctl_unpack(1);   /* X4's own controller, now pnat_controller */
     pnat_stage="live";

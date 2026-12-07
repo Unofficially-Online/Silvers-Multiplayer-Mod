@@ -60,6 +60,11 @@
  * HUD reads another ship's guns (live fire-S: digest mismatch from a few ticks after a burst until the next
  * one). So the receipt step calls it for every leased gun, on every client, at the frame's game time,
  * before it reads them: the state no longer depends on who asked.
+ * Which guns (6 Dec): with the UI replay's weapon family the lease follows the active group's contents at every
+ * path_release (pfire_follow), as X4 does when a gun comes into or leaves the active group (0x4e62b0 / 0x4e6030): a gun
+ * that left is let go, a new one (a refit, the ship menu's group boxes) is taken, the others shoot on. Before, only a
+ * change of the active group's number took the guns again: after a refit of all of them none shot. The groups are
+ * simulation state, the same on every client at the tick. Status follow=taken/left.
  * Whose shot it is (24 Nov, friendly fire): the arm also installs lockstep_pilot_attack.h, so an attack by slot k's ship
  * is posted on slot k's player as X4 posts the player's (event_player_attacked_object: the relation loss, the warning, the
  * police), not handed to the attacked object as an NPC's; its status follows this one (attacks=). */
@@ -131,7 +136,7 @@ static unsigned pfire_script_mask;   /* PFIRE_SCRIPT: bit s-1 = slot s fires; 0 
 static unsigned pfire_stock_mask;
 static uint64_t pfire_frames,pfire_tick,pfire_triggered,pfire_lease_waits,pfire_installs,pfire_replaced_at_lease,pfire_cleared,
     pfire_receipt_tick,pfire_receipt,pfire_replaced_by_sim,pfire_retaken,pfire_retake_waits,pfire_trigger_restored,pfire_guns_lost,
-    pfire_let_go,pfire_relets;
+    pfire_let_go,pfire_relets,pfire_follow_taken,pfire_follow_left;
 /* The last replacement seen: tick, slot (1-based), gun index, class, local. */
 static uint64_t pfire_last_tick;
 static unsigned pfire_last_slot,pfire_last_gun;
@@ -191,6 +196,9 @@ static unsigned pfire_collect_in(unsigned char *ship,pfire_gun out[PFIRE_GUNS],u
     for(unsigned char *at=ids[0];at<ids[1] && n<PFIRE_GUNS;at+=8) {
         uint64_t runtime=0;unsigned char *gun;
         if(!read_local(at,&runtime,8) || !(gun=pfire_find(runtime)) || !pfire_is(gun,vtable) || !pfire_under(gun,ship)) continue;
+        unsigned twice=0;
+        while(twice<n && out[twice].runtime!=runtime) ++twice;
+        if(twice<n) continue;   /* X4's SetWeaponGroup lists a weapon again when it is asked twice */
         out[n].object=gun;out[n].runtime=runtime;out[n].controller=NULL;out[n].flag=out[n].foreign=0;++n;
     }
     return n;
@@ -216,6 +224,19 @@ static void pfire_look(unsigned slot,unsigned char *ship) {
     pfire_why[slot-1].found=1;pfire_why[slot-1].under=(unsigned char)pfire_under(gun,ship);
     if(read_local(gun,&vtable,8) && vtable) pfire_why[slot-1].vtable=(uint32_t)(X4R(vtable));
 }
+/* One gun's controller becomes our Mindless with its trigger clear. 0: not X4's answer. */
+static int pfire_take(pfire_gun *g) {
+    unsigned char *gun=g->object,*controller=NULL;
+    if(!read_local(gun+PFIRE_CONTROLLER,&controller,8)) return 0;
+    if(controller && !pfire_is(controller,PFIRE_MINDLESS_VTABLE)) {
+        ((pfire_shoot_fn)(X4P(PFIRE_STOP)))(gun);++pfire_replaced_at_lease; /* deletes the foreign controller */
+        if(!read_local(gun+PFIRE_CONTROLLER,&controller,8) || controller) return 0;
+    }
+    if(!controller) {((pfire_shoot_fn)(X4P(PFIRE_START)))(gun);++pfire_installs;}
+    if(!read_local(gun+PFIRE_CONTROLLER,&controller,8) || !pfire_is(controller,PFIRE_MINDLESS_VTABLE) ||
+       !pfire_write_byte(controller+PFIRE_FLAG,0)) return 0;
+    g->controller=controller;return 1;
+}
 /* Lease one slot's guns; a gun that is firing waits (identical on every client). */
 static int pfire_lease(pfire_slot *f,unsigned char *ship) {
     pfire_gun found[PFIRE_GUNS];unsigned n=pfire_collect(ship,found);
@@ -226,18 +247,7 @@ static int pfire_lease(pfire_slot *f,unsigned char *ship) {
         if(!read_local(found[i].object+PFIRE_FIRING,&firing,1)) return 0;
         if(firing) {++pfire_lease_waits;return 1;}
     }
-    for(unsigned i=0;i<n;i++) {
-        unsigned char *gun=found[i].object,*controller=NULL;
-        if(!read_local(gun+PFIRE_CONTROLLER,&controller,8)) return 0;
-        if(controller && !pfire_is(controller,PFIRE_MINDLESS_VTABLE)) {
-            ((pfire_shoot_fn)(X4P(PFIRE_STOP)))(gun);++pfire_replaced_at_lease; /* deletes the foreign controller */
-            if(!read_local(gun+PFIRE_CONTROLLER,&controller,8) || controller) return 0;
-        }
-        if(!controller) {((pfire_shoot_fn)(X4P(PFIRE_START)))(gun);++pfire_installs;}
-        if(!read_local(gun+PFIRE_CONTROLLER,&controller,8) || !pfire_is(controller,PFIRE_MINDLESS_VTABLE) ||
-           !pfire_write_byte(controller+PFIRE_FLAG,0)) return 0;
-        found[i].controller=controller;
-    }
+    for(unsigned i=0;i<n;i++) if(!pfire_take(&found[i])) return 0;
     memcpy(f->guns,found,sizeof(found));f->count=n;f->leased=1;return 1;
 }
 static const char *pfire_class(const unsigned char *controller) {
@@ -316,6 +326,34 @@ static int pfire_end(const pilot_slot *s,pfire_slot *f,unsigned slot) {
     }
     return 1;
 }
+/* A leased slot's guns as its active group holds them now: one that left is let go (its trigger cleared if it is still
+ * ours; one that is gone counts as lost, as pfire_hold's), a new one is taken after the others (firing: a later tick). */
+static int pfire_follow(pfire_slot *f,unsigned char *ship) {
+    pfire_gun found[PFIRE_GUNS];const unsigned n=pfire_collect(ship,found);
+    for(unsigned g=0;g<f->count;) {
+        pfire_gun *gun=&f->guns[g];unsigned at=0;unsigned char *controller=NULL;
+        while(at<n && found[at].runtime!=gun->runtime) ++at;
+        if(at<n) {++g;continue;}
+        if(pfire_find(gun->runtime)!=gun->object) ++pfire_guns_lost;
+        else {
+            if(!read_local(gun->object+PFIRE_CONTROLLER,&controller,8)) return 0;
+            if(gun->flag && !gun->foreign && controller==gun->controller && pfire_is(controller,PFIRE_MINDLESS_VTABLE) &&
+               !pfire_write_byte(controller+PFIRE_FLAG,0)) return 0;
+            ++pfire_follow_left;
+        }
+        memmove(gun,gun+1,(size_t)(f->count-g-1)*sizeof(*gun));--f->count;
+    }
+    for(unsigned i=0;i<n && f->count<PFIRE_GUNS;i++) {
+        unsigned g=0;unsigned char firing=0;
+        while(g<f->count && f->guns[g].runtime!=found[i].runtime) ++g;
+        if(g<f->count) continue;
+        if(!read_local(found[i].object+PFIRE_FIRING,&firing,1)) return 0;
+        if(firing) {++pfire_lease_waits;continue;}
+        if(!pfire_take(&found[i])) return 0;
+        f->guns[f->count++]=found[i];++pfire_follow_taken;
+    }
+    return 1;
+}
 /* Missiles of one slot this tick (end: the window is over or the session stops: whatever shoots stops). */
 static void pfire_missiles_stop(pfire_missile_slot *m) {
     for(unsigned l=0;l<m->count;l++)
@@ -366,7 +404,7 @@ static int pfire_before_release(void) {
             f->leased=0;f->count=0;++pfire_relets;
             if(!pfire_lease(f,s->object)) {pfire_stage="lease";return 0;}
             if(!f->leased) continue;
-        }
+        } else if((uirep_families&UIREP_FAMILY_WEAPONS) && !pfire_follow(f,s->object)) {pfire_stage="follow";return 0;}
         unsigned char want=pfire_wanted(s,i+1,tick);
         if(!pfire_hold(s,f,i+1,want)) return 0;
         if(want) ++pfire_triggered;
@@ -451,14 +489,14 @@ static int pfire_arm(int mode) {
 static int pfire_status(char *out,size_t capacity) {
     int n=snprintf(out,capacity,"mode=%s armed=%d frames=%llu tick=%llu triggered=%llu installs=%llu replaced_at_lease=%llu lease_waits=%llu "
         "replaced_by_sim=%llu retaken=%llu retake_waits=%llu trigger_restored=%llu guns_lost=%llu let_go=%llu relets=%llu "
-        "missiles=%llu/%llu/%llu/%llu "
+        "follow=%llu/%llu missiles=%llu/%llu/%llu/%llu "
         "last_replaced=t%llu/s%u/g%u/%s/%s cleared=%llu firing=%u receipt=%016llx stage=%s failures=%lld",
         pfire_mode==PFIRE_RECORD?"record":pfire_mode==PFIRE_SCRIPT?"script":"off",
         pfire_armed,(unsigned long long)pfire_frames,(unsigned long long)pfire_tick,(unsigned long long)pfire_triggered,
         (unsigned long long)pfire_installs,(unsigned long long)pfire_replaced_at_lease,(unsigned long long)pfire_lease_waits,
         (unsigned long long)pfire_replaced_by_sim,(unsigned long long)pfire_retaken,(unsigned long long)pfire_retake_waits,
         (unsigned long long)pfire_trigger_restored,(unsigned long long)pfire_guns_lost,(unsigned long long)pfire_let_go,
-        (unsigned long long)pfire_relets,(unsigned long long)pfire_missile_starts,(unsigned long long)pfire_missile_stops,
+        (unsigned long long)pfire_relets,(unsigned long long)pfire_follow_taken,(unsigned long long)pfire_follow_left,(unsigned long long)pfire_missile_starts,(unsigned long long)pfire_missile_stops,
         (unsigned long long)pfire_missile_empty,(unsigned long long)pfire_missile_no_target,(unsigned long long)pfire_last_tick,pfire_last_slot,pfire_last_gun,pfire_last_class,pfire_last_local?"local":"sim",
         (unsigned long long)pfire_cleared,pfire_frame_firing,(unsigned long long)pfire_receipt,pfire_stage,(long long)pfire_failures);
     for(unsigned i=0;n>0 && (size_t)n<capacity && i<pilot_slot_count;i++)

@@ -25,7 +25,18 @@
  *     yet (copy on read). A copy is always taken before the pass's first write to its unit (a writer files its copy before
  *     it writes; a reader keeps a copy filed before its own), so every reader of a window sees the same.
  * The copies live in a side table keyed by (ID, unit), emptied at the next window; the Gravidar pass's own reads are
- * unchanged. A copy that cannot be made stops the gate (gravidar_failures, reason 62). Status: GRAVIDAR_OVERLAP. */
+ * unchanged. A copy that cannot be made stops the gate (gravidar_failures, reason 62). Status: GRAVIDAR_OVERLAP.
+ * Watch (diagnostic, counted only): what the statics above rest on, checked live.
+ *   - Census: the lookup's entry (0x10b2dc0, all 36 callers) jumps to gshadow_entry_hook, which runs X4's lookup through a
+ *     trampoline (its first instruction, then on at +5; the refresh's own calls take the trampoline directly). Inside an
+ *     open window, a lookup by any other caller on any thread but the Gravidar thread (told by its TLS slot 0) is counted
+ *     by caller (9.00 RVA) and thread class, and whether it found an active unit: foreign= / foreign_active= / callers=.
+ *     Such a reader reads a unit live, beside the pass (as 'pass' did). The active vtable is set only by its constructor
+ *     0x10ac0c0, called only from 0x10b2820 after a lookup (0x10b2854): a unit made active, or retired (0x10b2820,
+ *     0x10b2d60), inside a window shows here with its thread.
+ *   - Verify: every GSHADOW_VERIFY_EVERY-th window, after the Gravidar join (both passes over), each unit copied on read
+ *     only (no copy on write, before or after the window's close) that is still its ID's unit is read again and compared
+ *     with its copy (time +0xa8, contacts): a difference is a writer the hooks miss (missed=, first ID). */
 #define GSHADOW_READ_SITE 0xeaf85bu     /* E8 -> 0x10b2dc0 (worker, id), the bucket lock held; returns to 0xeaf860 */
 #define GSHADOW_LOOKUP 0x10b2dc0u
 #define GSHADOW_CREATE_SITE 0x10b2b93u  /* mov dword [rsp+0x20],0x10 opening the create path: rsi node, r13 worker, r14 object */
@@ -35,7 +46,11 @@
 #define GSHADOW_READ_STUB 0x00u          /* jmp [rip]: gshadow_lookup */
 #define GSHADOW_CREATE_STUB 0x40u        /* called from the create site: gshadow_replacing(node's unit, worker, object) */
 #define GSHADOW_CREATE_STUB_SIZE 39u
-#define GSHADOW_CODE 0x80u
+#define GSHADOW_ENTRY_STUB 0x80u         /* jmp [rip]: gshadow_entry_hook (the lookup's entry, the census) */
+#define GSHADOW_TRAMPOLINE 0xa0u         /* mov [rsp+8],rbx; jmp [rip]: X4's lookup at +5 */
+#define GSHADOW_CODE 0xc0u
+#define GSHADOW_CENSUS 64u               /* power of two */
+#define GSHADOW_VERIFY_EVERY 4u
 #define GSHADOW_BUCKETS 16384u
 #define GSHADOW_CHUNK (4u<<20)
 #define GSHADOW_IDS_MAX (1u<<20)         /* contacts of one unit beyond this: refused (a damaged vector) */
@@ -45,6 +60,7 @@ typedef struct gshadow_entry {
     uint64_t id;void *unit;   /* a copy: (ID, unit); a pin: (ID, NULL), the unit in pinned */
     void *pinned;
     uint64_t count;double time[3];
+    volatile LONG written;unsigned pad;   /* a copy on write took it, or the pass wrote the unit after the close */
     uint64_t ids[];
 } gshadow_entry;
 typedef struct {uint32_t gen,pad;gshadow_entry *head;} gshadow_bucket;
@@ -52,6 +68,7 @@ typedef struct gshadow_chunk {struct gshadow_chunk *next;size_t used,size,pad;} 
 _Static_assert(sizeof(gshadow_chunk)==32,"gshadow chunk header");
 typedef struct {_Alignas(16) unsigned char unit[0xc0];int ready;} gshadow_standin_t;
 static const unsigned char gshadow_create_original[8]={0xc7,0x44,0x24,0x20,0x10,0,0,0};
+static const unsigned char gshadow_entry_head[5]={0x48,0x89,0x5c,0x24,0x08};   /* the lookup's first instruction: mov [rsp+8],rbx */
 static gshadow_bucket *gshadow_table;
 static uint32_t gshadow_gen;
 static gshadow_chunk *gshadow_chunks,*gshadow_chunk_now;
@@ -59,9 +76,15 @@ static SRWLOCK gshadow_lock=SRWLOCK_INIT;
 static volatile LONG gshadow_open,gshadow_active,gshadow_patched;
 static int gshadow_installed,gshadow_restored;
 static unsigned char *gshadow_page;
-static unsigned char *gshadow_read_at,*gshadow_create_at;   /* the two sites in the running image (set before the first patch) */
+static unsigned char *gshadow_read_at,*gshadow_create_at,*gshadow_entry_at;   /* the sites in the running image (set before the first patch) */
 static const char *gshadow_stage="off";
-static gshadow_lookup_fn gshadow_original;   /* X4's lookup (tests: a stand-in) */
+static gshadow_lookup_fn gshadow_original;   /* X4's lookup past the census: the trampoline (tests: a stand-in) */
+static gshadow_lookup_fn gshadow_entry_next; /* what the census entry runs: the trampoline (tests: a stand-in) */
+static void *gshadow_gthread;                /* the Gravidar thread's TLS slot 0 (gravidar_find_slot), NULL: not found */
+typedef struct {volatile LONG64 key,calls,active;} gshadow_census_t;   /* key: (rva << 3 | thread class) + 1 */
+static gshadow_census_t gshadow_census[GSHADOW_CENSUS];
+static volatile LONG64 gshadow_entry_calls,gshadow_own,gshadow_foreign,gshadow_foreign_active,gshadow_census_full;
+static uint64_t gshadow_verifies,gshadow_verified,gshadow_missed,gshadow_missed_id,gshadow_verify_us,gshadow_verify_gone;
 static void *gshadow_active_vt;              /* X4's active unit vtable (tests: a stand-in) */
 static uint64_t gshadow_windows,gshadow_entries,gshadow_ids,gshadow_max_entries,gshadow_max_ids,gshadow_chunk_count;
 static volatile LONG64 gshadow_lookups,gshadow_shadowed,gshadow_cors,gshadow_cows,gshadow_replaced,gshadow_pins,gshadow_failures;
@@ -131,7 +154,7 @@ static const gshadow_entry *gshadow_snap(uint64_t id,void *unit,volatile LONG64 
     AcquireSRWLockExclusive(&gshadow_lock);
     e=gshadow_find(id,unit);
     if(!e && (e=gshadow_alloc(sizeof(gshadow_entry)+n*8))) {
-        e->id=id;e->unit=unit;e->pinned=NULL;e->count=n;memcpy(e->time,time,24);if(n) memcpy(e->ids,gshadow_scratch,n*8);
+        e->id=id;e->unit=unit;e->pinned=NULL;e->count=n;memcpy(e->time,time,24);e->written=0;e->pad=0;if(n) memcpy(e->ids,gshadow_scratch,n*8);
         gshadow_link(e);gshadow_ids+=n;if(gshadow_ids>gshadow_max_ids) gshadow_max_ids=gshadow_ids;
         InterlockedIncrement64(counter);
     }
@@ -143,7 +166,7 @@ static int gshadow_pin(uint64_t id,void *unit) {
     AcquireSRWLockExclusive(&gshadow_lock);
     gshadow_entry *e=gshadow_find(id,NULL);
     if(!e && (e=gshadow_alloc(sizeof(gshadow_entry)))) {
-        e->id=id;e->unit=NULL;e->pinned=unit;e->count=0;memset(e->time,0,sizeof(e->time));gshadow_link(e);InterlockedIncrement64(&gshadow_pins);
+        e->id=id;e->unit=NULL;e->pinned=unit;e->count=0;memset(e->time,0,sizeof(e->time));e->written=0;e->pad=0;gshadow_link(e);InterlockedIncrement64(&gshadow_pins);
     }
     ReleaseSRWLockExclusive(&gshadow_lock);
     return e!=NULL;
@@ -190,16 +213,24 @@ static void gshadow_replacing(void *old,void *worker,void *object) {
     }
     gshadow_leave();
 }
-/* Slot 7 (gravidar_unit), before the unit is written. */
+/* Slot 7 (gravidar_unit), before the unit is written. After the window's close (the pass goes on past the pathing join)
+ * a copy of the unit is only marked written, for the verify. */
+static volatile LONG gshadow_marking;   /* from a window's close to the next open: the verify's marks */
+static void gshadow_mark(uint64_t id,void *unit) {
+    AcquireSRWLockShared(&gshadow_lock);gshadow_entry *e=gshadow_find(id,unit);if(e) InterlockedExchange(&e->written,1);
+    ReleaseSRWLockShared(&gshadow_lock);
+}
 static void gshadow_cow(void *unit) {
-    if(!gshadow_enter()) return;
     uint64_t id;memcpy(&id,(const unsigned char*)unit+8,8);
-    if(!gshadow_snap(id,unit,&gshadow_cows)) gshadow_fail();
+    if(!gshadow_enter()) {if(*(volatile LONG*)&gshadow_marking) gshadow_mark(id,unit);return;}
+    const gshadow_entry *e=gshadow_snap(id,unit,&gshadow_cows);
+    if(!e) gshadow_fail();else InterlockedExchange(&((gshadow_entry*)e)->written,1);
     gshadow_leave();
 }
 /* At the publish, the Gravidar thread held at Run's first lock: a new, empty table. */
 static void gshadow_window_open(void) {
     if(!gshadow_installed) return;
+    InterlockedExchange(&gshadow_marking,0);
     AcquireSRWLockExclusive(&gshadow_lock);
     if(!++gshadow_gen) gshadow_gen=1;
     gshadow_chunk_now=NULL;gshadow_entries=gshadow_ids=0;
@@ -208,8 +239,59 @@ static void gshadow_window_open(void) {
 }
 /* At the pathing join (gravidar_hold_end): no reader is left; the hooks pass through once those inside have left. */
 static void gshadow_window_close(void) {
-    if(!InterlockedExchange(&gshadow_open,0)) return;
+    if(!*(volatile LONG*)&gshadow_open) return;
+    InterlockedExchange(&gshadow_marking,1);   /* before the close: a write after it is marked */
+    InterlockedExchange(&gshadow_open,0);
     for(unsigned spins=0;InterlockedCompareExchange(&gshadow_active,0,0);spins++) {if(spins<4096) YieldProcessor();else SwitchToThread();}
+}
+/* The census (an open window): a lookup by another caller than the refresh, on another thread than the Gravidar thread. */
+static int gshadow_on_gthread(void) {
+    if(!gshadow_gthread) return 0;
+    void **slots=(void**)__readgsqword(0x58);
+    return slots && slots[0]==gshadow_gthread;
+}
+static void gshadow_note(uintptr_t caller,const void *unit) {
+    InterlockedIncrement64(&gshadow_entry_calls);
+    if(gshadow_on_gthread()) {InterlockedIncrement64(&gshadow_own);return;}
+    void *vt=NULL;if(unit) memcpy(&vt,unit,8);
+    const int active=unit && vt==gshadow_active_vt;
+    InterlockedIncrement64(&gshadow_foreign);if(active) InterlockedIncrement64(&gshadow_foreign_active);
+    const uint64_t rva=image && caller>=(uintptr_t)image && caller<(uintptr_t)X4P(0x6fa9000u)?(uint64_t)X4R(caller):0xffffffffu;
+    const LONG64 key=(LONG64)((rva<<3)|path_thread_class())+1;
+    unsigned h=(unsigned)((rva*0x9e3779b1u)>>7)&(GSHADOW_CENSUS-1u);
+    for(unsigned probe=0;probe<GSHADOW_CENSUS;probe++,h=(h+1u)&(GSHADOW_CENSUS-1u)) {
+        const LONG64 seen=InterlockedCompareExchange64(&gshadow_census[h].key,key,0);
+        if(seen==0 || seen==key) {InterlockedIncrement64(&gshadow_census[h].calls);if(active) InterlockedIncrement64(&gshadow_census[h].active);return;}
+    }
+    InterlockedIncrement64(&gshadow_census_full);
+}
+/* The lookup's entry (jumped to from 0x10b2dc0: X4's caller's return address is this function's). */
+static __attribute__((noinline)) void *gshadow_entry_hook(void *worker,uint64_t id) {
+    const uintptr_t caller=(uintptr_t)__builtin_return_address(0);
+    void *unit=gshadow_entry_next(worker,id);
+    if(*(volatile LONG*)&gshadow_open) gshadow_note(caller,unit);
+    return unit;
+}
+/* After the Gravidar join (MoveWorker; both passes over, the next window not open): each copy on read only whose unit is
+ * still its ID's unit, read again and compared. */
+static void gshadow_verify(void *worker) {
+    if(!gshadow_installed || !worker || !gshadow_windows || gshadow_windows%GSHADOW_VERIFY_EVERY || *(volatile LONG*)&gshadow_open) return;
+    LARGE_INTEGER a,b,f;QueryPerformanceCounter(&a);++gshadow_verifies;
+    AcquireSRWLockShared(&gshadow_lock);
+    for(unsigned i=0;i<GSHADOW_BUCKETS;i++) {
+        const gshadow_bucket *bucket=&gshadow_table[i];if(bucket->gen!=gshadow_gen) continue;
+        for(const gshadow_entry *e=bucket->head;e;e=e->next) {
+            if(!e->unit || e->written || gshadow_find(e->id,NULL)) continue;   /* written, or replaced (pinned) */
+            if(gshadow_original(worker,e->id)!=e->unit) {++gshadow_verify_gone;continue;}
+            double time[3];uint64_t n=0;
+            if(!gshadow_capture(e->unit,time,&n)) {++gshadow_missed;if(!gshadow_missed_id) gshadow_missed_id=e->id;continue;}
+            ++gshadow_verified;
+            if(n!=e->count || memcmp(time,e->time,8) || (n && memcmp(gshadow_scratch,e->ids,n*8))) {++gshadow_missed;if(!gshadow_missed_id) gshadow_missed_id=e->id;}
+        }
+    }
+    ReleaseSRWLockShared(&gshadow_lock);
+    QueryPerformanceCounter(&b);QueryPerformanceFrequency(&f);
+    if(f.QuadPart) gshadow_verify_us+=(uint64_t)((b.QuadPart-a.QuadPart)*1000000/f.QuadPart);
 }
 /* The stub page: the lookup's jump, the create path's call (its frame described for the unwinder). */
 static void gshadow_code(unsigned char *out) {
@@ -222,12 +304,17 @@ static void gshadow_code(unsigned char *out) {
     /* call rax; add rsp,0x28; mov dword [rsp+0x28],0x10 (the displaced instruction, in the maker's frame); ret */
     static const unsigned char tail[15]={0xff,0xd0,0x48,0x83,0xc4,0x28,0xc7,0x44,0x24,0x28,0x10,0,0,0,0xc3};
     unsigned char *c=out+GSHADOW_CREATE_STUB;memcpy(c,head,16);memcpy(c+16,&replacing,8);memcpy(c+24,tail,15);
+    void *entry=(void*)gshadow_entry_hook,*back=X4P(GSHADOW_LOOKUP)+5;
+    memcpy(out+GSHADOW_ENTRY_STUB,jump,6);memcpy(out+GSHADOW_ENTRY_STUB+6,&entry,8);
+    memcpy(out+GSHADOW_TRAMPOLINE,gshadow_entry_head,5);memcpy(out+GSHADOW_TRAMPOLINE+5,jump,6);memcpy(out+GSHADOW_TRAMPOLINE+11,&back,8);
 }
-_Static_assert(GSHADOW_CREATE_STUB+16+8+15==GSHADOW_CREATE_STUB+GSHADOW_CREATE_STUB_SIZE && GSHADOW_CREATE_STUB+GSHADOW_CREATE_STUB_SIZE<=GSHADOW_CODE,"gshadow stub layout");
+_Static_assert(GSHADOW_CREATE_STUB+16+8+15==GSHADOW_CREATE_STUB+GSHADOW_CREATE_STUB_SIZE && GSHADOW_CREATE_STUB+GSHADOW_CREATE_STUB_SIZE<=GSHADOW_ENTRY_STUB &&
+    GSHADOW_ENTRY_STUB+14<=GSHADOW_TRAMPOLINE && GSHADOW_TRAMPOLINE+19<=GSHADOW_CODE,"gshadow stub layout");
 static int gshadow_page_ok(void) {unsigned char want[GSHADOW_CODE];if(!gshadow_page) return 0;gshadow_code(want);return !memcmp(gshadow_page,want,GSHADOW_CODE);}
 static int gshadow_reach(const unsigned char *page) {
-    const intptr_t a=(intptr_t)page-(intptr_t)(X4P(GSHADOW_READ_SITE)+5),b=(intptr_t)page-(intptr_t)(X4P(GSHADOW_CREATE_SITE)+5);
-    return a>INT32_MIN+0x2000 && a<INT32_MAX-0x2000 && b>INT32_MIN+0x2000 && b<INT32_MAX-0x2000;
+    const intptr_t a=(intptr_t)page-(intptr_t)(X4P(GSHADOW_READ_SITE)+5),b=(intptr_t)page-(intptr_t)(X4P(GSHADOW_CREATE_SITE)+5),
+        c=(intptr_t)page-(intptr_t)(X4P(GSHADOW_LOOKUP)+5);
+    return a>INT32_MIN+0x2000 && a<INT32_MAX-0x2000 && b>INT32_MIN+0x2000 && b<INT32_MAX-0x2000 && c>INT32_MIN+0x2000 && c<INT32_MAX-0x2000;
 }
 static unsigned char *gshadow_alloc_near(void) {
     const uintptr_t at=(uintptr_t)(X4P(GSHADOW_READ_SITE))&~(uintptr_t)65535;
@@ -263,29 +350,36 @@ static void gshadow_create_bytes(int ours,unsigned char out[8]) {
     const int32_t d=(int32_t)((intptr_t)(gshadow_page+GSHADOW_CREATE_STUB)-(intptr_t)(X4P(GSHADOW_CREATE_SITE)+5));
     out[0]=0xe8;memcpy(out+1,&d,4);out[5]=0x0f;out[6]=0x1f;out[7]=0x00;   /* call; nop dword [rax] */
 }
-/* 0: X4's bytes at both sites; 1: ours at both; -1: anything else. */
+static void gshadow_entry_bytes(int ours,unsigned char out[5]) {
+    if(!ours) {memcpy(out,gshadow_entry_head,5);return;}
+    const int32_t d=(int32_t)((intptr_t)(gshadow_page+GSHADOW_ENTRY_STUB)-(intptr_t)(X4P(GSHADOW_LOOKUP)+5));
+    out[0]=0xe9;memcpy(out+1,&d,4);   /* jmp */
+}
+/* 0: X4's bytes at the three sites; 1: ours at all three; -1: anything else. */
 static int gshadow_sites_state(void) {
-    unsigned char r[5],c[8],want_r[4],want_c[8];
-    memcpy(r,X4P(GSHADOW_READ_SITE),5);memcpy(c,X4P(GSHADOW_CREATE_SITE),8);
+    unsigned char r[5],c[8],e[5],want_r[4],want_c[8],want_e[5];
+    memcpy(r,X4P(GSHADOW_READ_SITE),5);memcpy(c,X4P(GSHADOW_CREATE_SITE),8);memcpy(e,X4P(GSHADOW_LOOKUP),5);
     if(r[0]!=0xe8) return -1;
-    gshadow_read_bytes(0,want_r);gshadow_create_bytes(0,want_c);
-    if(!memcmp(r+1,want_r,4) && !memcmp(c,want_c,8)) return 0;
+    gshadow_read_bytes(0,want_r);gshadow_create_bytes(0,want_c);gshadow_entry_bytes(0,want_e);
+    if(!memcmp(r+1,want_r,4) && !memcmp(c,want_c,8) && !memcmp(e,want_e,5)) return 0;
     if(!gshadow_page || !gshadow_reach(gshadow_page)) return -1;
-    gshadow_read_bytes(1,want_r);gshadow_create_bytes(1,want_c);
-    return !memcmp(r+1,want_r,4) && !memcmp(c,want_c,8)?1:-1;
+    gshadow_read_bytes(1,want_r);gshadow_create_bytes(1,want_c);gshadow_entry_bytes(1,want_e);
+    return !memcmp(r+1,want_r,4) && !memcmp(c,want_c,8) && !memcmp(e,want_e,5)?1:-1;
 }
 /* hash_ok and read_local see X4's bytes at the two sites (the refresh's pin 0xeaf660 and the maker's 0x10b2aa0 hold them). */
 static int gshadow_overlaps(const void *source,size_t bytes) {
     if(!*(volatile LONG*)&gshadow_patched || !source || !bytes) return 0;
     const unsigned char *s=source;
-    return (gshadow_read_at+1<s+bytes && gshadow_read_at+5>s) || (gshadow_create_at<s+bytes && gshadow_create_at+8>s);
+    return (gshadow_read_at+1<s+bytes && gshadow_read_at+5>s) || (gshadow_create_at<s+bytes && gshadow_create_at+8>s) ||
+        (gshadow_entry_at<s+bytes && gshadow_entry_at+5>s);
 }
 static void gshadow_unpatch_copy(const void *source,void *copy,size_t bytes) {
     if(!gshadow_overlaps(source,bytes)) return;
-    unsigned char r[4],c[8];gshadow_read_bytes(0,r);gshadow_create_bytes(0,c);
+    unsigned char r[4],c[8],e[5];gshadow_read_bytes(0,r);gshadow_create_bytes(0,c);gshadow_entry_bytes(0,e);
     const unsigned char *s=source;
     for(unsigned j=0;j<4;j++) {const unsigned char *p=gshadow_read_at+1+j;if(p>=s && p<s+bytes) ((unsigned char*)copy)[p-s]=r[j];}
     for(unsigned j=0;j<8;j++) {const unsigned char *p=gshadow_create_at+j;if(p>=s && p<s+bytes) ((unsigned char*)copy)[p-s]=c[j];}
+    for(unsigned j=0;j<5;j++) {const unsigned char *p=gshadow_entry_at+j;if(p>=s && p<s+bytes) ((unsigned char*)copy)[p-s]=e[j];}
 }
 /* The code the copies stand on: the refresh (its lookup, slot 2 call, unit lock and reads), its contacts copy, the lookup,
  * the maker, the list apply's flag writer, and the scan with its list apply (gwide_pinned). Run, PublishResults and slot 7
@@ -303,14 +397,17 @@ static int gshadow_vtable_ok(void) {
     const unsigned char *slot2=NULL;memcpy(&slot2,X4P(GSHADOW_ACTIVE_VT)+0x10,8);
     return slot2==X4P(GSHADOW_ALWAYS_TRUE) && !memcmp(slot2,"\xb0\x01\xc3",3);
 }
+/* In: the census entry, the refresh's call, the create path; out in the reverse order. */
 static int gshadow_patch(int ours) {
-    unsigned char r0[4],r1[4],c0[8],c1[8];gshadow_read_bytes(0,r0);gshadow_read_bytes(1,r1);gshadow_create_bytes(0,c0);gshadow_create_bytes(1,c1);
+    unsigned char r0[4],r1[4],c0[8],c1[8],e0[5],e1[5];
+    gshadow_read_bytes(0,r0);gshadow_read_bytes(1,r1);gshadow_create_bytes(0,c0);gshadow_create_bytes(1,c1);gshadow_entry_bytes(0,e0);gshadow_entry_bytes(1,e1);
     if(ours) {
-        if(!view_cas_bytes(GSHADOW_READ_SITE+1,r0,r1,4)) return 0;
-        if(!view_cas_bytes(GSHADOW_CREATE_SITE,c0,c1,8)) {view_cas_bytes(GSHADOW_READ_SITE+1,r1,r0,4);return 0;}
+        if(!view_cas_bytes(GSHADOW_LOOKUP,e0,e1,5)) return 0;
+        if(!view_cas_bytes(GSHADOW_READ_SITE+1,r0,r1,4)) {view_cas_bytes(GSHADOW_LOOKUP,e1,e0,5);return 0;}
+        if(!view_cas_bytes(GSHADOW_CREATE_SITE,c0,c1,8)) {view_cas_bytes(GSHADOW_READ_SITE+1,r1,r0,4);view_cas_bytes(GSHADOW_LOOKUP,e1,e0,5);return 0;}
         return 1;
     }
-    return view_cas_bytes(GSHADOW_CREATE_SITE,c1,c0,8) && view_cas_bytes(GSHADOW_READ_SITE+1,r1,r0,4);
+    return view_cas_bytes(GSHADOW_CREATE_SITE,c1,c0,8) && view_cas_bytes(GSHADOW_READ_SITE+1,r1,r0,4) && view_cas_bytes(GSHADOW_LOOKUP,e1,e0,5);
 }
 /* gravidar_overlap_arm('shadow'): before the first admitted frame, on the frame thread, with the Gravidar hooks in. */
 static int gshadow_install(void) {
@@ -323,8 +420,9 @@ static int gshadow_install(void) {
     if(!gshadow_page) gshadow_page=gshadow_alloc_near();
     if(!gshadow_table || !gshadow_page) {gshadow_stage="memory";return 0;}
     if(!gshadow_write_page() || !gshadow_unwind()) {gshadow_stage="stub";return 0;}
-    gshadow_original=(gshadow_lookup_fn)(void*)X4P(GSHADOW_LOOKUP);gshadow_active_vt=X4P(GSHADOW_ACTIVE_VT);
-    gshadow_read_at=X4P(GSHADOW_READ_SITE);gshadow_create_at=X4P(GSHADOW_CREATE_SITE);
+    gshadow_original=gshadow_entry_next=(gshadow_lookup_fn)(void*)(gshadow_page+GSHADOW_TRAMPOLINE);gshadow_active_vt=X4P(GSHADOW_ACTIVE_VT);
+    gshadow_read_at=X4P(GSHADOW_READ_SITE);gshadow_create_at=X4P(GSHADOW_CREATE_SITE);gshadow_entry_at=X4P(GSHADOW_LOOKUP);
+    if(!gshadow_gthread) gshadow_gthread=gravidar_thread_slot?gravidar_thread_slot:gravidar_find_slot();   /* NULL: the Gravidar thread's own lookups count as foreign (gthread=0) */
     InterlockedExchange(&gshadow_patched,1);
     if(!gshadow_patch(1)) {InterlockedExchange(&gshadow_patched,0);gshadow_stage="cas";return 0;}
     gshadow_installed=1;gshadow_restored=0;gshadow_stage="armed";return 1;
@@ -337,9 +435,25 @@ static void gshadow_restore(void) {
 static int gshadow_owned(void) {return !gshadow_installed || (gshadow_sites_state()==1 && gshadow_page_ok());}
 static int gshadow_status(char *out,size_t capacity) {
     int n=snprintf(out,capacity," shadow=%d windows=%llu lookups=%lld shadowed=%lld cors=%lld cows=%lld replaced=%lld pins=%lld "
-        "max_entries=%llu max_ids=%llu chunks=%llu shadow_failures=%lld stage=%s",gshadow_installed,(unsigned long long)gshadow_windows,
+        "max_entries=%llu max_ids=%llu chunks=%llu shadow_failures=%lld stage=%s entry_calls=%lld own=%lld gthread=%d foreign=%lld "
+        "foreign_active=%lld census_full=%lld verifies=%llu verified=%llu gone=%llu missed=%llu missed_id=%llx verify_us=%llu callers=",
+        gshadow_installed,(unsigned long long)gshadow_windows,
         (long long)gshadow_lookups,(long long)gshadow_shadowed,(long long)gshadow_cors,(long long)gshadow_cows,(long long)gshadow_replaced,
         (long long)gshadow_pins,(unsigned long long)gshadow_max_entries,(unsigned long long)gshadow_max_ids,(unsigned long long)gshadow_chunk_count,
-        (long long)gshadow_failures,gshadow_stage);
-    return n>0 && (size_t)n<capacity?n:0;
+        (long long)gshadow_failures,gshadow_stage,(long long)gshadow_entry_calls,(long long)gshadow_own,gshadow_gthread!=NULL,(long long)gshadow_foreign,
+        (long long)gshadow_foreign_active,(long long)gshadow_census_full,(unsigned long long)gshadow_verifies,(unsigned long long)gshadow_verified,
+        (unsigned long long)gshadow_verify_gone,(unsigned long long)gshadow_missed,(unsigned long long)gshadow_missed_id,(unsigned long long)gshadow_verify_us);
+    if(n<=0 || (size_t)n>=capacity) return 0;
+    /* the census: caller (9.00 RVA):thread class:calls:active, up to the room left */
+    unsigned shown=0;
+    for(unsigned i=0;i<GSHADOW_CENSUS;i++) {
+        const LONG64 key=InterlockedCompareExchange64(&gshadow_census[i].key,0,0);if(!key) continue;
+        const uint64_t k=(uint64_t)key-1;
+        const int m=snprintf(out+n,capacity-(size_t)n,"%s%llx:%s:%lld:%lld",shown?",":"",(unsigned long long)(k>>3),path_thread_name((unsigned)(k&7)),
+            (long long)gshadow_census[i].calls,(long long)gshadow_census[i].active);
+        if(m<=0 || (size_t)m>=capacity-(size_t)n-1) break;
+        n+=m;++shown;
+    }
+    if(!shown && (size_t)n+1<capacity) {out[n++]='-';out[n]=0;}
+    return n;
 }

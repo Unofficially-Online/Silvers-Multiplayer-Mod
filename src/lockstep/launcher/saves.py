@@ -20,12 +20,25 @@ clients' file hashes and the session it belongs to (session.json, spec.json, the
     who asked, the name they typed and the menu's save file.
 The last two are one file each (the save of the lowest client of this PC; every client's SHA-256 is in the sidecar) and
 never pruned. A remote PC's clients are not seen here.
+
+Raw saves (native_gate_save_raw, opt-in; the session default is X4's own compression at level 1, native_gate_save_level): the gate writes these saves without X4's compression (its deflate was
+nearly all of the ~3 s step a save held), so a client's row names mpsave/s<T>.xml and the XML's SHA-256. The file is
+collected and checked as it is, then gzipped here on one background thread at low priority (Gzipper: CPU, I/O and memory
+priority lowered), off every client's step: <name>.xml.gz beside it, then the .xml goes. Its sidecar then names the .gz
+with the .gz's SHA-256 and size (what x4ls continue checks the file against) and keeps the gate's hash of the XML as
+xml_sha256 (what the clients' hashes are). A run's end waits for the gzips still running (Collector.finish). The hot-join
+save (save/mpjoin) is X4's compressed save, not one of these.
 """
+import gzip
 import hashlib
 import json
+import os
 from pathlib import Path
+import queue
 import re
 import secrets
+import sys
+import threading
 import time
 from urllib.parse import unquote
 
@@ -38,7 +51,7 @@ MILESTONE_SAVED = re.compile(r'NATIVE_GATE MILESTONE_SAVE saved name=([a-z][a-z0
 PLAYER_SAVED = re.compile(r'NATIVE_GATE PLAYER_SAVE saved name=([A-Za-z0-9_-]{1,40}-t\d+) tick=(\d+) file=(\S+) '
                           r'bytes=(\d+) sha256=([0-9a-f]{64}) ms=(\d+) slot=([1-8]) save=([A-Za-z0-9_]{1,32})')
 SAVE_SLOT = re.compile(r'NATIVE_GATE SAVE_SLOT name=(\S+) tick=(\d+) slot=([1-8]) player=(\S+) ship=(\S+) walking=([01]) '
-                       r'inventory=(\S+) research=(\S+)(?: active=(\S+))?(?: chat=(\S+))?')
+                       r'inventory=(\S+) research=(\S+)(?: active=(\S+))?(?: chat=(\S+))?(?: post=([a-z][a-z0-9_]{0,39}|-))?(?: aboard=([a-z][a-z0-9_]{0,39}:\d+|-))?')
 ACTIVE = re.compile(r'([1-9]\d{0,4}):([A-Za-z0-9_]{1,40}|-)')   # slot k's active mission: its place in the list and its type
 MILESTONE_REACHED = re.compile(r'NATIVE_GATE MILESTONE reached name=(\S+) age=(\S+) due=(\d+) save=(\S+)')
 MILESTONE_NAME = re.compile(r'([a-z][a-z0-9_]{0,31})-M(\d{1,3})-slot([1-8])')
@@ -134,6 +147,105 @@ def sha256(path):
     return digest.hexdigest()
 
 
+def _low_priority():
+    """The calling thread at background priority (Windows: THREAD_MODE_BACKGROUND_BEGIN, lowering its CPU, I/O and memory
+    priority; elsewhere nice 19 for this thread). Best effort."""
+    try:
+        if sys.platform == 'win32':
+            import ctypes
+            kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+            kernel.GetCurrentThread.restype = ctypes.c_void_p
+            kernel.SetThreadPriority.argtypes = [ctypes.c_void_p, ctypes.c_int]
+            kernel.SetThreadPriority(kernel.GetCurrentThread(), 0x00010000)
+        else:
+            os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 19)
+    except (OSError, AttributeError, ValueError):
+        pass
+
+
+class _Hashing:
+    """A file object that hashes and counts what is written through it."""
+
+    def __init__(self, f):
+        self.f, self.digest, self.bytes = f, hashlib.sha256(), 0
+
+    def write(self, data):
+        self.digest.update(data)
+        self.bytes += len(data)
+        return self.f.write(data)
+
+    def flush(self):
+        self.f.flush()
+
+
+def gzip_save(path, level=6):
+    """<name>.xml -> <name>.xml.gz beside it (written as .part, synced, renamed), then the .xml goes. Returns (gz path,
+    its SHA-256, its size)."""
+    path = Path(path)
+    target = path.with_name(path.name + '.gz')
+    part = path.with_name(path.name + '.gz.part')
+    with open(path, 'rb') as source, open(part, 'wb') as raw:
+        out = _Hashing(raw)
+        with gzip.GzipFile(filename='', fileobj=out, mode='wb', compresslevel=level, mtime=0) as z:
+            for block in iter(lambda: source.read(1 << 20), b''):
+                z.write(block)
+        raw.flush()
+        os.fsync(raw.fileno())
+    os.replace(part, target)
+    try:
+        path.unlink()
+    except OSError:
+        pass
+    return target, out.digest.hexdigest(), out.bytes
+
+
+class Gzipper:
+    """Raw saves gzipped one at a time on a background thread at low priority (gzip_save). add() queues a file with a
+    tag; results() hands back (tag, xml path, gz path or None, sha256, bytes, error) for the files done since the last
+    call; busy() counts the files queued or running."""
+
+    def __init__(self, level=6, work=gzip_save):
+        self.level, self.work = level, work
+        self.jobs, self.lock, self.done, self.count, self.thread = queue.Queue(), threading.Lock(), [], 0, None
+
+    def add(self, path, tag):
+        with self.lock:
+            self.count += 1
+            if self.thread is None:
+                self.thread = threading.Thread(target=self.run, name='x4ls-gzip', daemon=True)
+                self.thread.start()
+        self.jobs.put((Path(path), tag))
+
+    def run(self):
+        _low_priority()
+        while True:
+            path, tag = self.jobs.get()
+            try:
+                gz, sha, size = self.work(path, self.level)
+                result = (tag, path, gz, sha, size, None)
+            except (OSError, EOFError, ValueError) as error:
+                result = (tag, path, None, None, None, str(error))
+            with self.lock:
+                self.done.append(result)
+                self.count -= 1
+
+    def busy(self):
+        with self.lock:
+            return self.count
+
+    def results(self):
+        with self.lock:
+            out, self.done = self.done, []
+        return out
+
+    def wait(self, timeout):
+        """Until nothing is queued or running, or timeout seconds; True when idle."""
+        end = time.monotonic() + timeout
+        while self.busy() and time.monotonic() < end:
+            time.sleep(0.2)
+        return not self.busy()
+
+
 def keep_ticks(ticks, keep, first_desync=None):
     """Which of the saved ticks stay (see the module text)."""
     ticks = sorted(set(ticks))
@@ -156,17 +268,25 @@ class Collector:
         self.milestones, self.milestone_pending = {}, []   # name -> what its sidecar says; saves to collect (both kinds)
         self.players = {}                                  # a person's saves: name -> what its sidecar says
         self.slot_rows, self.reached = {}, {}              # (client, name, tick) -> {slot: row}; name -> reached row
+        self.zipper = Gzipper()                            # raw saves (.xml) gzipped off the steps
+
+    def zipping(self):
+        """Raw saves still being gzipped."""
+        return self.zipper.busy()
 
     def milestone_line(self, client, line, save_folder):
         """A milestone or person's save row of a client's log, or a save's slot row (see the module text); True when it was one."""
         match = SAVE_SLOT.search(line)
         if match:
-            name, tick, slot, player, ship, walking, inventory, research, active, chat = match.groups()
+            name, tick, slot, player, ship, walking, inventory, research, active, chat, post, aboard = match.groups()
             place = ACTIVE.fullmatch(active or '')
             self.slot_rows.setdefault((client, name, int(tick)), {})[int(slot)] = {
                 'player': hex_id(player), 'ship': hex_id(ship), 'walking': walking == '1',
                 'inventory': None if inventory == '-' else wares(inventory), 'research': wares(research, amounts=False),
-                'active': [int(place.group(1)), place.group(2)] if place else None, 'chat': chat_name(chat)}
+                'active': [int(place.group(1)), place.group(2)] if place else None, 'chat': chat_name(chat),
+                'post': post if post and post != '-' else None}   # at a secondary control post (gunner, ...): its name
+            if aboard and aboard != '-':   # ...of another ship than its own: the post and the room there
+                self.slot_rows[(client, name, int(tick))][int(slot)]['aboard'] = {'post': aboard.split(':')[0], 'room': hex_id(aboard.split(':')[1])}
             return True
         match = MILESTONE_REACHED.search(line)
         if match:
@@ -230,9 +350,14 @@ class Collector:
                 else:
                     self.log(f"client {item['client']}: milestone save {item['name']} not collected ({error})")
                 continue
+            if keep:
+                record.pop('file_sha256', None)
+                record.pop('file_bytes', None)
             self.write_sidecar(item['name'], item['kind'])
             self.log(f"{'save' if item['kind'] == 'player' else 'milestone'} {item['name']} (tick {item['tick']}), client {item['client']}: "
                      + (f'kept as {target.name}' if keep else 'its hash noted') + ('' if ok else ", SHA-256 DIFFERS from the gate's"))
+            if keep and target.name.endswith('.xml'):
+                self.zipper.add(target, (item['kind'], item['name'], item['client']))
         self.milestone_pending = waiting
 
     def sidecar(self, kind, name, rows, client, tick, file, sha, size, verified, clients=None):
@@ -250,8 +375,10 @@ class Collector:
     def write_sidecar(self, name, kind='milestone'):
         record = (self.players if kind == 'player' else self.milestones)[name]
         kept = record['clients'][str(record['client'])]
-        data = self.sidecar(kind, name, name, record['client'], record['tick'], record.get('file'), kept['sha256'], kept['bytes'],
-                            kept['verified'], record['clients'])
+        data = self.sidecar(kind, name, name, record['client'], record['tick'], record.get('file'), record.get('file_sha256') or kept['sha256'],
+                            record.get('file_bytes') or kept['bytes'], kept['verified'], record['clients'])
+        if record.get('file_sha256'):   # gzipped here: the file's hash; the gate's (the XML's) beside it
+            data.update(xml_sha256=kept['sha256'], xml_bytes=kept['bytes'])
         if kind == 'player':
             data.update(slot=record['asked_by'], asked_by=record['asked_by'], save_file=record['save_file'],
                         save_name=name.rsplit('-t', 1)[0])
@@ -326,14 +453,65 @@ class Collector:
                 json.dumps(data, indent=1, sort_keys=True) + '\n', encoding='utf-8')
             self.log(f"save of tick {item['tick']} (minute {record['minute']:g}), client {item['client']}: {target.name}, "
                      f"{record['bytes'] / 1e6:.1f} MB, written in {item['ms'] / 1000:.1f} s" + ('' if ok else ', SHA-256 DIFFERS from the gate\'s'))
+            if target.name.endswith('.xml'):
+                self.zipper.add(target, ('periodic', item['tick'], item['client']))
         self.pending = waiting
+        self.zip_poll()
         self.prune(first_desync)
+
+    def zip_poll(self):
+        """The raw saves gzipped since the last look: each kept save now names its .gz (the sidecar with the .gz's hash and
+        size, the gate's XML hash as xml_sha256; a line in saves.jsonl); one pruned meanwhile goes with its .gz."""
+        for tag, xml, gz, sha, size, error in self.zipper.results():
+            if error:
+                if tag[0] != 'periodic' or self.kept.get(tag[1], {}).get(tag[2]) == xml:   # not one pruned meanwhile
+                    self.log(f'{xml.name}: not gzipped ({error}); kept as it is')
+                continue
+            if tag[0] == 'periodic':
+                _, tick, client = tag
+                if self.kept.get(tick, {}).get(client) != xml:
+                    try:
+                        gz.unlink()
+                    except OSError:
+                        pass
+                    continue
+                self.kept[tick][client] = gz
+                sidecar = gz.with_name(NAME.sub(lambda m: f'c{m.group(1)}-t{m.group(2)}.json', gz.name))
+                try:
+                    data = json.loads(sidecar.read_text(encoding='utf-8'))
+                    data.update(file=gz.name, xml_sha256=data.get('xml_sha256') or data.get('sha256'),
+                                xml_bytes=data.get('xml_bytes') or data.get('bytes'), sha256=sha, bytes=size)
+                    sidecar.write_text(json.dumps(data, indent=1, sort_keys=True) + '\n', encoding='utf-8')
+                except (OSError, ValueError) as failure:
+                    self.log(f'{sidecar.name}: not updated for {gz.name} ({failure})')
+                with (self.folder / 'saves.jsonl').open('a', encoding='utf-8') as index:
+                    index.write(json.dumps({'tick': tick, 'client': client, 'file': gz.name, 'gzip_of': xml.name, 'sha256': sha,
+                                            'bytes': size, 'collected': time.strftime('%Y-%m-%d %H:%M:%S')}, sort_keys=True) + '\n')
+                self.log(f'save of tick {tick}, client {client}: gzipped to {gz.name}, {size / 1e6:.1f} MB')
+                continue
+            kind, name, client = tag
+            record = (self.players if kind == 'player' else self.milestones).get(name)
+            if not record or record.get('file') != xml.name or record.get('client') != client:
+                continue   # another client's file took its place meanwhile: its own gzip follows
+            record.update(file=gz.name, file_sha256=sha, file_bytes=size)
+            self.write_sidecar(name, kind)
+            self.log(f"{'save' if kind == 'player' else 'milestone'} {name}: gzipped to {gz.name}, {size / 1e6:.1f} MB")
+
+    def finish(self, timeout=600):
+        """At the run's end: the gzips still running finished (at most timeout seconds; a save not gzipped by then stays a
+        valid .xml with its sidecar) and noted."""
+        if self.zipper.busy():
+            self.log(f'gzipping {self.zipper.busy()} save(s) before the run ends')
+            if not self.zipper.wait(timeout):
+                self.log(f'{self.zipper.busy()} save(s) not gzipped in {timeout} s: they stay .xml')
+        self.zip_poll()
 
     def prune(self, first_desync=None):
         stay = keep_ticks(self.kept, self.keep, first_desync)
         for tick in sorted(set(self.kept) - stay):
             for path in self.kept.pop(tick).values():
-                for one in (path, path.with_name(NAME.sub(lambda m: f'c{m.group(1)}-t{m.group(2)}.json', path.name))):
+                for one in (path, path.with_name(NAME.sub(lambda m: f'c{m.group(1)}-t{m.group(2)}.json', path.name)),
+                            path.with_name(path.name + '.gz') if path.name.endswith('.xml') else path):
                     try:
                         one.unlink()
                     except OSError:

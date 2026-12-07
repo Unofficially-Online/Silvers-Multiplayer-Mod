@@ -296,6 +296,7 @@ static int mt_join_pass(mt_pass *p,uint64_t tick,unsigned timeout_ms,int parked)
             if(elapsed>=timeout_ms) {mt_sample(p,elapsed);return mt_fail(p==&mt_region?"region_pass":"pass");}
             if(!sampled && elapsed>=MT_STALL_MS) {mt_sample(p,elapsed);sampled=1;}
             gate_wait_pause(&t0);
+            rmid_draw_due(0);   /* the join's wait is where a long step's midstep picture falls due (lockstep_render_midstep.h) */
         } while(!*(volatile unsigned char*)(task+p->ready));
     }
     QueryPerformanceCounter(&t1);
@@ -483,9 +484,11 @@ static int mt_quit_state(void) {
     if(mt_page && d==mt_disp_to(MT_QUIT_SITE,mt_page+8*MT_SITES)) return 1;
     return -1;
 }
+static void leave_tell(unsigned reason);   /* lockstep_leave.h */
 /* The shutdown's WaitForSingleObject(the MoveWorker's thread, INFINITE). Another thread's call passes through. */
 static DWORD WINAPI mt_quit_wait(HANDLE handle,DWORD milliseconds) {
     if(GetCurrentThreadId()!=main_thread) return WaitForSingleObject(handle,milliseconds);
+    leave_tell(6u);   /* the window went: no frame of the gate's follows, the others need not wait for this player */
     ++mt_quit_waits;const uint64_t gave=mt_teardown_gives;const ULONGLONG start=GetTickCount64();DWORD result;
     for(;;) {
         mt_teardown_watch();

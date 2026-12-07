@@ -237,8 +237,11 @@ static unwind_entry_t *unwind_entry_of(const void *fn) {
     if(p<lo || p>=lo+sizeof(unwind_entries) || (size_t)(p-lo)%sizeof(unwind_entry_t)) return NULL;
     return (unwind_entry_t*)(uintptr_t)p;
 }
+/* The kept unwinds' generation (below, "the walk"): an entry added or dropped starts a new one. */
+static volatile LONG unwind_fast_epoch=1;
+static void unwind_fast_new_epoch(void) {InterlockedIncrement(&unwind_fast_epoch);}
 static void unwind_drop_locked(unwind_entry_t *e) {
-    if(e->added) {RtlDeleteFunctionTable(&e->fn);e->added=0;}
+    if(e->added) {RtlDeleteFunctionTable(&e->fn);e->added=0;unwind_fast_new_epoch();}
 }
 /* An entry for the stub at [begin, begin+size) (a stub page's code, already written): site = the image RVA it is jumped to
  * from (it runs in that function's frame; codes of X4's at the site) or 0 (it is called), ops = its own frame in order.
@@ -289,7 +292,7 @@ static unwind_entry_t *unwind_stub_add_in(const unsigned char *base,const char *
     e->fn.BeginAddress=(DWORD)((uintptr_t)begin-low);e->fn.EndAddress=(DWORD)((uintptr_t)begin+size-low);e->fn.UnwindData=(DWORD)((uintptr_t)at-low);
     InterlockedExchange64(&e->crossed,0);InterlockedExchange64(&e->odd,0);
     if(!RtlAddFunctionTable(&e->fn,1,e->base)) {ReleaseSRWLockExclusive(&unwind_lock);unwind_why="add";return NULL;}
-    e->added=1;
+    e->added=1;unwind_fast_new_epoch();
     ReleaseSRWLockExclusive(&unwind_lock);
     DWORD64 found_base=0,last_base=0;
     if(RtlLookupFunctionEntry((DWORD64)(uintptr_t)begin,&found_base,NULL)!=&e->fn || found_base!=e->base ||
@@ -361,28 +364,234 @@ static PRUNTIME_FUNCTION unwind_lookup(DWORD64 pc,DWORD64 *base) {
     return RtlLookupFunctionEntry(pc,base,NULL);
 }
 /* ---- the walk ---- */
-/* RtlCaptureStackBackTrace's contract (frames[0] = the caller's return address into its own function, after skip frames)
- * through the registered stub pages. */
-static __attribute__((noinline)) USHORT unwind_capture(ULONG skip,ULONG capacity,void **frames,PULONG hash) {
-    CONTEXT c;RtlCaptureContext(&c);
+/* A frame's unwind, kept per return address (4 Dec; the walks were 3.7 ms of an 57 ms step in the 2-client battle: 1.8 ms
+ * view_ui_scope's, 1.4 ms the animation clock's context). A walk's frames are return addresses, so each stands after its
+ * function's prologue, and what RtlVirtualUnwind does there is the same every time: rsp grows by the frame's size, rip
+ * is the word below the new rsp, and each nonvolatile register it restores comes from a fixed place of the frame (the
+ * unwind codes, or the epilogue at the address, which the unwinder runs instead and which undoes the same frame). The first
+ * full unwind of an address is kept as that recipe: the size, and where each restored register was read, as
+ * RtlVirtualUnwind's context pointers report it; the next walks apply it without the function lookup and the unwinder.
+ * Kept only where the recipe is certain:
+ * - code that stays: X4's image (its function table), the gate's own module, and the gate's registered stubs (an entry
+ *   added or dropped starts a new generation: every recipe is learned again);
+ * - a function with a frame register (its unwind information, chained parents included, names one) holds only while that
+ *   register is as far from rsp as when it was learned (a frame with a dynamic allocation: the full unwind);
+ * - the 32 bytes at the address are the ones learned (the unwinder reads them for its epilogue test: a patch written or
+ *   taken back there later means the full unwind and a new recipe);
+ * - the recipe, applied to the registers before the unwind, gives exactly what RtlVirtualUnwind gave (checked when it is
+ *   learned), the return address was read below the new rsp, and no other register changed.
+ * Everything else takes the full unwind as before (the thread's first frames in kernel32 and ntdll, other modules, an
+ * address seen for the first time). unwind_fast_mode: 0 off; 1 on, every 256th walk also done in full and compared; 2
+ * every walk compared (native_gate_unwind_fast='verify'). A difference counts (fast_failures: an ERROR row through the
+ * degraded watch), gives the full walk's frames and turns the recipes off for the session. Status: fast=mode hits=
+ * (frames by recipe) misses= (frames by the full unwind) learned= verified= (walks compared) fast_failures=. */
+#define UNWIND_FAST_SLOTS 8192u   /* a power of two */
+#define UNWIND_FAST_PROBES 4u
+#define UNWIND_FAST_CODE 32u
+#define UNWIND_FAST_REGS 8u
+typedef struct {
+    volatile LONG seq;            /* odd while a writer fills it */
+    LONG epoch;                   /* the stub generation it was learned in */
+    uint64_t rip;                 /* 0: empty */
+    int32_t d;                    /* rsp after = rsp + d; rip after = the word at rsp + d - 8 */
+    int32_t guard_delta;          /* guard != 0xff: holds while that register - rsp is this */
+    int32_t off[UNWIND_FAST_REGS];/* a restored register's place, from rsp */
+    unsigned char mask,guard;
+    unwind_entry_t *e;            /* a stub of ours: crossed/odd are counted as the full walk counts them */
+    volatile LONG64 memo;         /* e: (the rip above << 1) | its plausibility, the last one asked */
+    unsigned char code[UNWIND_FAST_CODE];
+} unwind_fast_t;
+static unwind_fast_t unwind_fast[UNWIND_FAST_SLOTS];
+static volatile LONG unwind_fast_mode=1;
+static volatile LONG64 unwind_fast_hits,unwind_fast_misses,unwind_fast_learned,unwind_fast_verified,unwind_fast_failures;
+static const unsigned char unwind_fast_reg[UNWIND_FAST_REGS]={UW_RBX,UW_RBP,UW_RSI,UW_RDI,UW_R12,UW_R13,UW_R14,UW_R15};
+static DWORD64 unwind_own_base,unwind_own_span;static volatile LONG unwind_own_state;   /* the gate's own module */
+static DWORD64 *unwind_fast_at(CONTEXT *c,unsigned i) {
+    switch(i) {case 0:return &c->Rbx;case 1:return &c->Rbp;case 2:return &c->Rsi;case 3:return &c->Rdi;
+               case 4:return &c->R12;case 5:return &c->R13;case 6:return &c->R14;default:return &c->R15;}
+}
+static int unwind_fast_index(unsigned reg) {
+    for(unsigned i=0;i<UNWIND_FAST_REGS;i++) if(unwind_fast_reg[i]==reg) return (int)i;
+    return -1;
+}
+static void unwind_own_prepare(void) {
+    if(InterlockedCompareExchange(&unwind_own_state,3,0)!=0) return;
+    MEMORY_BASIC_INFORMATION m;IMAGE_DOS_HEADER dos;IMAGE_NT_HEADERS64 nt;
+    if(VirtualQuery((const void*)(uintptr_t)unwind_own_prepare,&m,sizeof(m)) && m.AllocationBase &&
+       read_local(m.AllocationBase,&dos,sizeof(dos)) && dos.e_magic==IMAGE_DOS_SIGNATURE &&
+       read_local((const unsigned char*)m.AllocationBase+dos.e_lfanew,&nt,sizeof(nt)) && nt.Signature==IMAGE_NT_SIGNATURE) {
+        unwind_own_base=(DWORD64)(uintptr_t)m.AllocationBase;unwind_own_span=nt.OptionalHeader.SizeOfImage;
+        MemoryBarrier();InterlockedExchange(&unwind_own_state,1);
+    } else InterlockedExchange(&unwind_own_state,2);
+}
+/* The frame register the function's unwind information names (its chained parents' too): 0 none, 1..15 the register,
+ * -1 not readable, two different ones, or a form this module does not keep. */
+static int unwind_fast_frame_register(DWORD64 base,const RUNTIME_FUNCTION *f) {
+    RUNTIME_FUNCTION at=*f;int reg=0;
+    for(unsigned level=0;level<32;level++) {
+        unsigned char head[4];
+        if((at.UnwindData&1u) || !read_local((const void*)(uintptr_t)(base+at.UnwindData),head,4)) return -1;
+        const unsigned version=head[0]&7,flags=head[0]>>3,count=head[2];
+        if(version!=1 && version!=2) return -1;
+        if(head[3]&15) {if(reg && reg!=(head[3]&15)) return -1;reg=head[3]&15;}
+        if(!(flags&UNW_FLAG_CHAININFO)) return reg;
+        if(!read_local((const void*)(uintptr_t)(base+at.UnwindData+4u+2u*((count+1u)&~1u)),&at,sizeof(at))) return -1;
+    }
+    return -1;
+}
+static unwind_fast_t *unwind_fast_slot(DWORD64 rip,unsigned probe) {
+    return &unwind_fast[(unsigned)(((rip*0x9e3779b97f4a7c15ull)>>40)+probe)&(UNWIND_FAST_SLOTS-1u)];
+}
+/* The recipe of rip into *out: 1 found (this generation's), 0 none. */
+static int unwind_fast_find(DWORD64 rip,LONG epoch,unwind_fast_t *out,unwind_fast_t **where) {
+    for(unsigned probe=0;probe<UNWIND_FAST_PROBES;probe++) {
+        unwind_fast_t *r=unwind_fast_slot(rip,probe);
+        const LONG s=r->seq;
+        if(s&1) continue;
+        if(r->rip!=rip) {if(!r->rip) return 0;continue;}
+        memcpy(out,r,sizeof(*out));
+        if(r->seq!=s || out->rip!=rip) continue;
+        if(out->epoch!=epoch) continue;
+        *where=r;return 1;
+    }
+    return 0;
+}
+/* After a full unwind of rip (registers before: sp, regs; after: c; what it read: ptrs): keep its recipe if it is certain. */
+static void unwind_fast_learn(DWORD64 rip,DWORD64 sp,const DWORD64 *regs,CONTEXT *c,const KNONVOLATILE_CONTEXT_POINTERS *ptrs,DWORD64 base,
+                              const RUNTIME_FUNCTION *f,unwind_entry_t *e,DWORD64 high,LONG epoch) {
+    unwind_fast_t n;memset(&n,0,sizeof(n));
+    if(!unwind_own_state) unwind_own_prepare();
+    /* code that stays, with the bytes the unwinder may read at rip inside it */
+    if(e) {if(((uintptr_t)rip&0xfffu)>0x1000u-UNWIND_FAST_CODE) return;}
+    else if(unwind_x4_state==1 && base==unwind_x4_base) {if(rip-base+UNWIND_FAST_CODE>unwind_x4_span) return;}
+    else if(unwind_own_state==1 && base==unwind_own_base) {if(rip-base+UNWIND_FAST_CODE>unwind_own_span) return;}
+    else return;
+    const int frame=unwind_fast_frame_register(base,f);
+    if(frame<0 || frame==UW_RSP) return;
+    n.guard=0xff;
+    if(frame) {
+        const int g=unwind_fast_index((unsigned)frame);
+        if(g<0) return;
+        const int64_t delta=(int64_t)(regs[g]-sp);
+        if(delta<INT32_MIN || delta>INT32_MAX) return;
+        n.guard=(unsigned char)g;n.guard_delta=(int32_t)delta;
+    }
+    if(c->Rsp<sp+8 || c->Rsp-sp>0x7fffffffu || c->Rsp>high || *(const DWORD64*)(uintptr_t)(c->Rsp-8)!=c->Rip) return;
+    n.d=(int32_t)(c->Rsp-sp);
+    for(unsigned reg=0;reg<16;reg++) {
+        const DWORD64 *from=ptrs->IntegerContext[reg];
+        const int i=unwind_fast_index(reg);
+        if(!from) {if(i>=0 && *unwind_fast_at(c,(unsigned)i)!=regs[i]) return;continue;}   /* changed, from nowhere */
+        const DWORD64 at=(DWORD64)(uintptr_t)from;
+        if(i<0 || at<sp || at+8>high || at-sp>0x7fffffffu || *from!=*unwind_fast_at(c,(unsigned)i)) return;
+        n.mask|=(unsigned char)(1u<<i);n.off[i]=(int32_t)(at-sp);
+    }
+    memcpy(n.code,(const void*)(uintptr_t)rip,UNWIND_FAST_CODE);   /* the memory itself, as the unwinder reads it (inside the walk's __try) */
+    n.rip=rip;n.epoch=epoch;n.e=e;
+    unwind_fast_t *slot=NULL;
+    for(unsigned probe=0;probe<UNWIND_FAST_PROBES && !slot;probe++) {
+        unwind_fast_t *r=unwind_fast_slot(rip,probe);
+        if(r->seq&1) continue;
+        if(r->rip==rip) {
+            if(r->epoch==epoch && !memcmp(r->code,n.code,UNWIND_FAST_CODE)) return;   /* kept: a frame register elsewhere this time */
+            slot=r;
+        } else if(!r->rip || r->epoch!=epoch) slot=r;
+    }
+    if(!slot) return;
+    const LONG s=slot->seq;
+    if((s&1) || InterlockedCompareExchange(&slot->seq,s+1,s)!=s) return;
+    slot->rip=0;slot->epoch=n.epoch;slot->d=n.d;slot->guard_delta=n.guard_delta;memcpy(slot->off,n.off,sizeof(n.off));slot->mask=n.mask;slot->guard=n.guard;
+    slot->e=n.e;slot->memo=0;memcpy(slot->code,n.code,UNWIND_FAST_CODE);slot->rip=rip;
+    InterlockedExchange(&slot->seq,s+2);
+    InterlockedIncrement64(&unwind_fast_learned);
+}
+/* One walk from *c (the caller's context). fast: the kept recipes; quiet: the comparison's walk, which counts nothing. */
+static USHORT unwind_walk(CONTEXT *c,ULONG skip,ULONG capacity,void **frames,int fast,int quiet) {
     const NT_TIB *tib=(const NT_TIB*)NtCurrentTeb();
     const DWORD64 low=(DWORD64)(uintptr_t)tib->StackLimit,high=(DWORD64)(uintptr_t)tib->StackBase;
-    volatile USHORT n=0;ULONG frame=0;
-    if(capacity>0xfffe) capacity=0xfffe;
-    InterlockedIncrement64(&unwind_captures);
+    volatile USHORT n=0;ULONG frame=0;volatile LONG hits=0,misses=0;
+    const LONG epoch=unwind_fast_epoch;
     __try {
         for(unsigned depth=0;n<capacity && depth<UNWIND_DEPTH+skip;depth++) {
-            DWORD64 base=0;PRUNTIME_FUNCTION f=unwind_lookup(c.Rip,&base);
+            const DWORD64 sp=c->Rsp,rip=c->Rip;unwind_entry_t *e=NULL;
+            unwind_fast_t r,*where=NULL;
+            if(fast && unwind_fast_find(rip,epoch,&r,&where) &&
+               (r.guard==0xff || (int64_t)(*unwind_fast_at(c,r.guard)-sp)==(int64_t)r.guard_delta) &&
+               sp>=low && sp+(DWORD64)r.d<=high && !memcmp((const void*)(uintptr_t)rip,r.code,UNWIND_FAST_CODE)) {
+                int ok=1;
+                for(unsigned i=0;i<UNWIND_FAST_REGS && ok;i++) if((r.mask>>i&1u) && sp+(DWORD64)r.off[i]+8>high) ok=0;
+                if(ok) {
+                    for(unsigned i=0;i<UNWIND_FAST_REGS;i++) if(r.mask>>i&1u) *unwind_fast_at(c,i)=*(const DWORD64*)(uintptr_t)(sp+(DWORD64)r.off[i]);
+                    c->Rsp=sp+(DWORD64)r.d;c->Rip=*(const DWORD64*)(uintptr_t)(c->Rsp-8);
+                    ++hits;e=r.e;
+                    if(e && !quiet) {
+                        InterlockedIncrement64(&e->crossed);
+                        if(c->Rip) {
+                            const LONG64 memo=where->memo;int plausible;
+                            if((DWORD64)(memo>>1)==c->Rip && memo) plausible=(int)(memo&1);
+                            else {plausible=unwind_return_plausible(e,c->Rip);InterlockedExchange64(&where->memo,(LONG64)(c->Rip<<1|(DWORD64)(plausible!=0)));}
+                            if(!plausible) InterlockedIncrement64(&e->odd);
+                        }
+                    }
+                    if(!c->Rip || c->Rsp<=sp || c->Rsp<low || c->Rsp>=high) break;
+                    if(frame++>=skip) frames[n++]=(void*)(uintptr_t)c->Rip;
+                    continue;
+                }
+            }
+            DWORD64 base=0;PRUNTIME_FUNCTION f=unwind_lookup(rip,&base);
             if(!f) break;
-            const DWORD64 sp=c.Rsp;PVOID data=NULL;DWORD64 establisher=0;
-            RtlVirtualUnwind(UNW_FLAG_NHANDLER,base,c.Rip,f,&c,&data,&establisher,NULL);
-            unwind_entry_t *e=unwind_entry_of(f);
-            if(e) {InterlockedIncrement64(&e->crossed);if(c.Rip && !unwind_return_plausible(e,c.Rip)) InterlockedIncrement64(&e->odd);}
-            if(!c.Rip || c.Rsp<=sp || c.Rsp<low || c.Rsp>=high) break;
-            if(frame++>=skip) frames[n++]=(void*)(uintptr_t)c.Rip;
+            PVOID data=NULL;DWORD64 establisher=0;KNONVOLATILE_CONTEXT_POINTERS ptrs;DWORD64 regs[UNWIND_FAST_REGS];
+            memset(&ptrs,0,sizeof(ptrs));
+            for(unsigned i=0;i<UNWIND_FAST_REGS;i++) regs[i]=*unwind_fast_at(c,i);
+            RtlVirtualUnwind(UNW_FLAG_NHANDLER,base,rip,f,c,&data,&establisher,&ptrs);
+            ++misses;
+            e=unwind_entry_of(f);
+            if(e && !quiet) {InterlockedIncrement64(&e->crossed);if(c->Rip && !unwind_return_plausible(e,c->Rip)) InterlockedIncrement64(&e->odd);}
+            if(!c->Rip || c->Rsp<=sp || c->Rsp<low || c->Rsp>=high) break;
+            if(fast && sp>=low) unwind_fast_learn(rip,sp,regs,c,&ptrs,base,f,e,high,epoch);
+            if(frame++>=skip) frames[n++]=(void*)(uintptr_t)c->Rip;
         }
-    } __except(EXCEPTION_EXECUTE_HANDLER) {InterlockedIncrement64(&unwind_faults);}
+    } __except(EXCEPTION_EXECUTE_HANDLER) {if(!quiet) InterlockedIncrement64(&unwind_faults);}
+    if(fast && !quiet) {if(hits) InterlockedExchangeAdd64(&unwind_fast_hits,hits);if(misses) InterlockedExchangeAdd64(&unwind_fast_misses,misses);}
+    return n;
+}
+/* RtlCaptureStackBackTrace's contract (frames[0] = the caller's return address into its own function, after skip frames)
+ * through the registered stub pages. */
+/* The walks' time, measured: processor ticks summed over every capture of every thread (two reads of the counter a walk),
+ * as microseconds in the status row (walk_us) by the counter's rate since the first capture. */
+static volatile LONG64 unwind_walk_tsc;
+static volatile LONG unwind_clock_state;static uint64_t unwind_clock_tsc0;static LARGE_INTEGER unwind_clock_qpc0;
+static uint64_t unwind_walk_us(void) {
+    if(unwind_clock_state!=2) return 0;
+    LARGE_INTEGER now,f;QueryPerformanceCounter(&now);QueryPerformanceFrequency(&f);
+    const uint64_t ticks=(uint64_t)__builtin_ia32_rdtsc()-unwind_clock_tsc0;
+    const double us=f.QuadPart>0?(double)(now.QuadPart-unwind_clock_qpc0.QuadPart)*1000000.0/(double)f.QuadPart:0;
+    if(us<1000.0 || !ticks) return 0;
+    return (uint64_t)((double)(uint64_t)unwind_walk_tsc*us/(double)ticks);
+}
+static __attribute__((noinline)) USHORT unwind_capture(ULONG skip,ULONG capacity,void **frames,PULONG hash) {
+    CONTEXT c;RtlCaptureContext(&c);
+    const uint64_t started=(uint64_t)__builtin_ia32_rdtsc();
+    if(!unwind_clock_state && !InterlockedCompareExchange(&unwind_clock_state,1,0)) {
+        QueryPerformanceCounter(&unwind_clock_qpc0);unwind_clock_tsc0=started;MemoryBarrier();InterlockedExchange(&unwind_clock_state,2);
+    }
+    if(capacity>0xfffe) capacity=0xfffe;
+    const LONG64 count=InterlockedIncrement64(&unwind_captures);
+    const LONG mode=unwind_fast_mode;
+    USHORT n;
+    if(mode && (mode==2 || !(count&255))) {
+        CONTEXT again=c;void *full[UNWIND_DEPTH];
+        const ULONG compared=capacity<UNWIND_DEPTH?capacity:UNWIND_DEPTH;
+        n=unwind_walk(&c,skip,capacity,frames,1,0);
+        const USHORT m=unwind_walk(&again,skip,compared,full,0,1);
+        InterlockedIncrement64(&unwind_fast_verified);
+        if(capacity<=UNWIND_DEPTH && (m!=n || memcmp(full,frames,(size_t)n*sizeof(void*)))) {
+            InterlockedIncrement64(&unwind_fast_failures);InterlockedExchange(&unwind_fast_mode,0);
+            n=m;memcpy(frames,full,(size_t)m*sizeof(void*));
+        }
+    } else n=unwind_walk(&c,skip,capacity,frames,mode!=0,0);
     if(hash) {ULONG h=0;for(USHORT i=0;i<n;i++) h+=(ULONG)(uintptr_t)frames[i];*hash=h;}
+    InterlockedExchangeAdd64(&unwind_walk_tsc,(LONG64)((uint64_t)__builtin_ia32_rdtsc()-started));
     return n;
 }
 /* ---- native_gate_unwind_compare: the old walk beside the new one ---- */
@@ -406,8 +615,11 @@ static void unwind_compare_note(unsigned test,int longer,uint32_t old_answer,uin
 static int unwind_status(char *out,size_t capacity) {
     LONG64 crossed=0,odd=0;unsigned added=0;
     for(LONG i=0;i<unwind_entry_count;i++) {crossed+=unwind_entries[i].crossed;odd+=unwind_entries[i].odd;added+=unwind_entries[i].added!=0;}
-    int n=snprintf(out,capacity,"entries=%u captures=%lld crossed=%lld odd=%lld faults=%lld frameless=%lld why=%s",added,(long long)unwind_captures,
-                   (long long)crossed,(long long)odd,(long long)unwind_faults,(long long)unwind_frameless,unwind_why);
+    int n=snprintf(out,capacity,"entries=%u captures=%lld crossed=%lld odd=%lld faults=%lld frameless=%lld why=%s fast=%ld hits=%lld misses=%lld "
+                   "learned=%lld verified=%lld fast_failures=%lld walk_us=%llu",added,(long long)unwind_captures,
+                   (long long)crossed,(long long)odd,(long long)unwind_faults,(long long)unwind_frameless,unwind_why,(long)unwind_fast_mode,
+                   (long long)unwind_fast_hits,(long long)unwind_fast_misses,(long long)unwind_fast_learned,(long long)unwind_fast_verified,
+                   (long long)unwind_fast_failures,(unsigned long long)unwind_walk_us());
     if(n>0 && InterlockedCompareExchange(&unwind_compare_on,0,0))
         for(unsigned t=0;t<UNWIND_TESTS && n>0 && (size_t)n<capacity;t++)
             n+=snprintf(out+n,capacity-(size_t)n," %s=%lld/%lld/%lld",unwind_test_names[t],(long long)unwind_compared[t],(long long)unwind_longer[t],

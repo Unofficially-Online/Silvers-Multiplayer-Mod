@@ -28,6 +28,87 @@ static unsigned char test_uics_original_seat(void *container,unsigned index) {
 /* The census's find (lockstep_world_hash.h): a mapped object that is dead is not there. */
 static unsigned char test_census_object[0x100];
 static void *test_census_find(void *map,uint64_t id,unsigned mode) {(void)map;(void)mode;return id==7?test_census_object:NULL;}
+/* "Go to Ship" (header, go to): X4's export as far as this module sees it (the ship, the three flags, the scope it ran in). */
+static unsigned test_uics_teleports,test_uics_teleport_scope;static uint64_t test_uics_teleport_ship;static unsigned char test_uics_teleport_flags[3];
+static unsigned char test_uics_teleport(uint64_t ship,unsigned char allow,unsigned char instant,unsigned char force) {
+    ++test_uics_teleports;test_uics_teleport_ship=ship;test_uics_teleport_scope=pstk_scope_slot;
+    test_uics_teleport_flags[0]=allow;test_uics_teleport_flags[1]=instant;test_uics_teleport_flags[2]=force;return 1;
+}
+static int test_uics_seated_answer;
+static int test_uics_seated(void) {return test_uics_seated_answer;}
+static void test_ui_compslot_goto(void) {
+    static unsigned char p1[0x10],fpc[2][0x10];
+    unsigned char *const was_p1=pslot_p1;
+    const int armed=uics_armed,farmed=pfslot_armed,capturing=pstk_capturing,tarmed=ptele_armed,tinstalled=ptele_installed,tfailed=ptele_failed;
+    const unsigned slot=pstk_capture_slot,scope=pstk_scope_slot,was_index=uics_teleport_index;
+    const int walking3=pfslots[3].walking,walking8=pfslots[8].walking;unsigned char *const fpc3=pfslots[3].fpc,*const fpc8=pfslots[8].fpc;
+    const LONG64 stale=uics_stale,applied=uics_applied,refused=uics_refused;
+    pslot_p1=p1;pfslot_armed=1;pstk_capturing=1;ptele_armed=1;ptele_installed=1;ptele_failed=0;
+    pfslots[3].fpc=fpc[0];pfslots[8].fpc=fpc[1];
+    uics_canon_seated_test=test_uics_seated;uics_teleport_test=test_uics_teleport;
+    uics_goto_captured=uics_goto_refused=uics_goto_applied=uics_goto_stale=0;
+    /* the verdict table names the class for every slot; the event's shape is the generic one (reference, force, class, "ship") */
+    assert(uics_verdict(1,UICS_CLASS_TELEPORT) && uics_verdict(3,UICS_CLASS_TELEPORT) && uics_verdict(8,UICS_CLASS_TELEPORT));
+    {   unsigned char data[UIREP_REF+6+4];const char *why="-";unsigned n=0;
+        uirep_put_ref(data,0x77);n=UIREP_REF;data[n++]=1;
+        for(unsigned i=0;i<4;i++) data[n++]=(unsigned char)(UICS_CLASS_TELEPORT>>(8*i));
+        data[n++]=4;memcpy(data+n,UICS_TELEPORT_NAME,4);n+=4;assert(n==sizeof(data));
+        uics_armed=1;assert(uics_event_ok(1,UICS_OP,data,n,&why) && uics_event_ok(3,UICS_OP,data,n,&why) && uics_event_ok(8,UICS_OP,data,n,&why));
+        why="-";assert(!uics_event_ok(3,UICS_OP,data,n+1,&why) && !strcmp(why,"ui_compslot"));
+    }
+    /* who may: slot 1 on foot (X4's player at no control position), slot k walking with the teleport module live */
+    test_uics_seated_answer=0;assert(uics_goto_may(1,1) && uics_goto_may(1,0));
+    test_uics_seated_answer=1;assert(!uics_goto_may(1,1) && !uics_goto_may(1,0));
+    test_uics_seated_answer=0;pslot_p1=NULL;assert(!uics_goto_may(1,0));pslot_p1=p1;
+    for(unsigned k=3;k<=8;k+=5) {
+        pfslots[k].walking=1;
+        pstk_capture_slot=k;assert(uics_goto_may(k,1) && uics_goto_may(k,0));
+        pstk_capture_slot=k==3?8:3;assert(!uics_goto_may(k,1) && uics_goto_may(k,0));   /* the capture asks this client's own slot */
+        pstk_capture_slot=k;
+        ptele_installed=0;assert(!uics_goto_may(k,1) && !uics_goto_may(k,0));ptele_installed=1;
+        ptele_failed=1;assert(!uics_goto_may(k,0));ptele_failed=0;
+        ptele_armed=0;assert(!uics_goto_may(k,0));ptele_armed=1;
+        pfslots[k].walking=0;assert(!uics_goto_may(k,1) && !uics_goto_may(k,0));        /* seated: "Undock", not "Go to Ship" */
+    }
+    assert(!uics_goto_may(0,0) && !uics_goto_may(PILOT_SLOTS+1,0));
+    /* the claim: not armed or another entry is not this module's; outside a capture refused */
+    {   uint64_t frame[12]={0},ret=7;
+        frame[4]=0x77;frame[3]=0;frame[2]=1;frame[1]=1;   /* rcx ship, dl allowcontrolling, r8b instant, r9b force */
+        uics_armed=0;uics_teleport_index=12;assert(!uics_teleport_decide(12,frame,&ret) && !ret);
+        uics_armed=1;assert(!uics_teleport_decide(11,frame,&ret));
+        pstk_capturing=0;pstk_capture_slot=1;ret=7;(void)uics_teleport_decide(12,frame,&ret);
+        assert(!ret && !uics_goto_captured && uics_goto_refused==1 && uics_last==UICS_CLASS_TELEPORT);
+        pstk_capturing=1;
+    }
+    /* the apply: slot 1 canonical, X4's export with allowcontrolling false and instant true, force as captured */
+    test_uics_teleports=0;pstk_scope_slot=0;const char *why="-";
+    assert(uics_goto_run(1,0x77,1,&why) && test_uics_teleports==1 && test_uics_teleport_ship==0x77 && !test_uics_teleport_scope &&
+           !test_uics_teleport_flags[0] && test_uics_teleport_flags[1]==1 && test_uics_teleport_flags[2]==1 && uics_goto_applied==1);
+    test_uics_seated_answer=1;assert(uics_goto_run(1,0x77,0,&why) && test_uics_teleports==1 && uics_goto_stale==1);   /* sits by then */
+    test_uics_seated_answer=0;
+    /* slots 3 and 8: in their own scope while walking; outside it, in another slot's, or seated by then: nothing (stale) */
+    for(unsigned k=3;k<=8;k+=5) {
+        const unsigned before=test_uics_teleports;const LONG64 st=uics_goto_stale,ap=uics_goto_applied;
+        pfslots[k].walking=1;
+        pstk_scope_slot=0;assert(uics_goto_run(k,0x88,0,&why) && test_uics_teleports==before && uics_goto_stale==st+1);
+        pstk_scope_slot=k==3?8:3;assert(uics_goto_run(k,0x88,0,&why) && test_uics_teleports==before && uics_goto_stale==st+2);
+        pstk_scope_slot=k;assert(uics_goto_run(k,0x88,0,&why) && test_uics_teleports==before+1 && test_uics_teleport_scope==k &&
+                                 test_uics_teleport_ship==0x88 && !test_uics_teleport_flags[0] && test_uics_teleport_flags[1]==1 &&
+                                 !test_uics_teleport_flags[2] && uics_goto_applied==ap+1);
+        pfslots[k].walking=0;assert(uics_goto_run(k,0x88,0,&why) && test_uics_teleports==before+1 && uics_goto_stale==st+3);
+    }
+    /* no export (the entry not claimed): stale */
+    uics_teleport_test=NULL;uics_teleport_index=UINT_MAX;pstk_scope_slot=0;
+    {const LONG64 st=uics_goto_stale;assert(uics_goto_run(1,0x77,0,&why) && uics_goto_stale==st+1);}
+    {char out[512];assert(uics_status(out,sizeof(out))>0 && strstr(out," goto=0:0:1:"));}
+    uics_canon_seated_test=NULL;
+    pslot_p1=was_p1;uics_armed=armed;pfslot_armed=farmed;pstk_capturing=capturing;ptele_armed=tarmed;ptele_installed=tinstalled;ptele_failed=tfailed;
+    pstk_capture_slot=slot;pstk_scope_slot=scope;uics_teleport_index=was_index;
+    pfslots[3].walking=walking3;pfslots[8].walking=walking8;pfslots[3].fpc=fpc3;pfslots[8].fpc=fpc8;
+    uics_goto_captured=uics_goto_refused=uics_goto_applied=uics_goto_stale=0;
+    InterlockedExchange64(&uics_stale,stale);InterlockedExchange64(&uics_applied,applied);InterlockedExchange64(&uics_refused,refused);
+    puts("ui compslot: Go to Ship (TeleportPlayerTo) for slots 1, 3 and 8: who may, the claim's refusals, the event's shape, the apply in the slot's scope PASS");
+}
 static void test_ui_compslot(void) {
     {   const world_hash_find_fn raw=world_hash_find_raw;const uint64_t skipped=world_hash_dead_skipped;
         memset(test_census_object,0,sizeof(test_census_object));world_hash_find_raw=test_census_find;
@@ -38,6 +119,16 @@ static void test_ui_compslot(void) {
     }
     static _Alignas(16) unsigned char region[0x100],single[0x40],multi[0x40],action[3][0x20];static unsigned char *vector[2];
     unsigned char *saved_base=pnat_base;
+    /* slot 1 at a post of another player's ship (header, post aboard): a secondary post's control position while X4's player
+     * stands; the pilot's seat, no position, or seated already: not */
+    {   const int pilot=313,seen=uics_seen_position;
+        uics_pilot_position_test=pilot;uics_post_seated_test=test_uics_seated;test_uics_seated_answer=0;
+        uics_seen_position=249;assert(uics_post_aboard_ok());
+        test_uics_seated_answer=1;assert(!uics_post_aboard_ok());test_uics_seated_answer=0;
+        uics_seen_position=pilot;assert(!uics_post_aboard_ok());
+        uics_seen_position=0;assert(!uics_post_aboard_ok());
+        uics_post_seated_test=NULL;uics_pilot_position_test=0;uics_seen_position=seen;
+    }
     memset(single,0,sizeof(single));memset(multi,0,sizeof(multi));memset(action,0,sizeof(action));
     pnat_base=region;
     void *vt;unsigned char *p;
@@ -107,7 +198,10 @@ static void test_ui_compslot(void) {
         pslots[2].ship=ship;pfslot_armed=1;pstk_capturing=1;pstk_capture_slot=2;pfslots[2].walking=1;
         assert(uics_slot_seat(2,UICS_CLASS_CONTROL,seat) && !uics_slot_seat(2,UICS_CLASS_AIRLOCK,seat) && !uics_slot_seat(2,UICS_CLASS_CONTROL,other) &&
                !uics_slot_seat(1,UICS_CLASS_CONTROL,seat));
-        pfslots[2].walking=0;assert(!uics_slot_seat(2,UICS_CLASS_CONTROL,seat));
+        assert(!uics_seat_term(2,UICS_CLASS_CONTROL,seat) && !strcmp(uics_seat_term(2,UICS_CLASS_AIRLOCK,seat),"class") && !strcmp(uics_seat_term(1,UICS_CLASS_CONTROL,seat),"class"));
+        pfslots[2].walking=0;assert(!uics_slot_seat(2,UICS_CLASS_CONTROL,seat) && !strcmp(uics_seat_term(2,UICS_CLASS_CONTROL,seat),"not_walking"));
+        /* a refused seat click's row names the term (UI_GUARD_REFUSED args=), without the row's separators */
+        uics_seat_note("not_walking",2,seat);assert(!strncmp(uiguard_detail,"seat/not_walking/pos",20) && !strpbrk(uiguard_detail,",:"));uiguard_detail[0]=0;
         /* the seat's click in the slot's record: GET_UP marked PFOOT_SEAT_CLICK (the key itself does nothing on foot) */
         {   const LONG live=pnat_live;const pstk_record build=pstk_build;memset(&pstk_build,0,sizeof(pstk_build));
             pnat_live=0;assert(!uics_seat_record() && !pstk_build.count);
@@ -167,6 +261,19 @@ static void test_ui_compslot(void) {
     assert(uics_call(UICS_APPLY,0x1234,"con_x",1,0x30) && uics_ran && test_uics_originals[1]==1 && test_uics_last_index==1);
     assert(uics_call(UICS_APPLY,0x1234,"con_x",0,0x30) && !uics_ran && uics_seen==0x20 && test_uics_originals[1]==1);
     assert(uics_call(UICS_APPLY,0x1234,"con_x",5,0x30) && !uics_ran && !uics_seen && test_uics_originals[1]==1);
+    /* a placed bomb's actions (header, the bomb classes): every slot may use them; slot k's apply performs in its scope only */
+    {   const uint32_t bombs[4]={UICS_CLASS_BOMB_TRIGGER,UICS_CLASS_BOMB_TRIGGER_ALL,UICS_CLASS_BOMB_DEFUSE,UICS_CLASS_BOMB_DETACH};
+        for(unsigned i=0;i<4;i++) assert(uics_is_bomb(bombs[i]) && uics_verdict(1,bombs[i]) && uics_verdict(3,bombs[i]) && uics_verdict(8,bombs[i]));
+        assert(!uics_is_bomb(UICS_CLASS_HACK) && !uics_is_bomb(0x2abc340u));   /* the second DetachBombAction (no execute) stays out */
+        const unsigned scope=pstk_scope_slot;const LONG64 applied=uics_bomb_applied,stale=uics_bomb_stale;const char *why="-";
+        const unsigned performed=test_uics_originals[1];
+        pstk_scope_slot=0;assert(uics_bomb_run(3,0x1234,"con_x",1,0x30,&why) && test_uics_originals[1]==performed && uics_bomb_stale==stale+1);
+        pstk_scope_slot=3;assert(uics_bomb_run(3,0x1234,"con_x",1,0x30,&why) && test_uics_originals[1]==performed+1 && uics_bomb_applied==applied+1);
+        pstk_scope_slot=8;assert(uics_bomb_run(3,0x1234,"con_x",1,0x30,&why) && test_uics_originals[1]==performed+1);   /* another slot's scope */
+        assert(uics_bomb_run(8,0x1234,"con_x",0,0x30,&why) && test_uics_originals[1]==performed+1 && uics_bomb_stale==stale+3);   /* gone: stale */
+        pstk_scope_slot=scope;InterlockedExchange64(&uics_bomb_applied,applied);InterlockedExchange64(&uics_bomb_stale,stale);
+        test_uics_originals[1]=performed;
+    }
     /* another thread's call during a peek passes: the mode is this thread's */
     {const DWORD mine=uics_thread;InterlockedExchange(&uics_mode,UICS_PEEK);uics_thread=mine+1;
      assert(uics_perform_single(single,0)==1 && test_uics_originals[0]==2);InterlockedExchange(&uics_mode,UICS_PASS);uics_thread=mine;}
@@ -193,6 +300,22 @@ static void test_ui_compslot(void) {
         {const LONG64 refused=uics_refused,instant=uics_instant;ret=7;(void)uics_action_decide(5,frame,&ret);   /* no lua_State, no capture: refused */
          assert(!ret && uics_refused==refused+1 && uics_instant==instant+1);InterlockedExchange64(&uics_refused,refused);InterlockedExchange64(&uics_instant,instant);}
         uics_armed=armed;uics_action_index=was;
+    }
+    /* a person on foot (talk): the first person action around a comm action, slot 1 or any walking slot; taken once */
+    {   static _Alignas(16) unsigned char person[0x20],comm[0x20],other[0x20];void *q;
+        q=region+UICS_CLASS_PERSON;memcpy(person,&q,8);q=comm;memcpy(person+8,&q,8);
+        q=region+UICS_CLASS_COMM;memcpy(comm,&q,8);q=region+UICS_CLASS_HACK;memcpy(other,&q,8);
+        uics_talk=0;uics_talks=uics_talks_taken=0;assert(!uics_talk_take());
+        for(unsigned k=1;k<=PILOT_SLOTS;k++) {
+            assert(uics_talk_click(k,k>=2,UICS_CLASS_PERSON,person,0x1000u+k) && uics_talk_take()==0x1000u+k && !uics_talk_take());
+            if(k>=2) assert(!uics_talk_click(k,0,UICS_CLASS_PERSON,person,0x1000u+k));   /* seated */
+        }
+        assert(uics_talks==(LONG64)PILOT_SLOTS && uics_talks_taken==(LONG64)PILOT_SLOTS);
+        assert(!uics_talk_click(0,1,UICS_CLASS_PERSON,person,5) && !uics_talk_click(PILOT_SLOTS+1,1,UICS_CLASS_PERSON,person,5));
+        assert(!uics_talk_click(2,1,UICS_CLASS_HACK,person,5) && !uics_talk_click(2,1,UICS_CLASS_PERSON,NULL,5) && !uics_talk_click(2,1,UICS_CLASS_PERSON,person,0));
+        q=other;memcpy(person+8,&q,8);assert(!uics_talk_click(2,1,UICS_CLASS_PERSON,person,5));   /* around another action: refused */
+        q=NULL;memcpy(person+8,&q,8);assert(!uics_talk_click(2,1,UICS_CLASS_PERSON,person,5) && !uics_talk_take());
+        uics_talks=uics_talks_taken=0;
     }
     /* the transporter room's terminal: a walking slot 2..N at any transporter (its own ship's, a station's); the
      * menu's spacesuit target (a zone) is refused outside a capture and for another entry is not this module's */
@@ -247,7 +370,8 @@ static void test_ui_compslot(void) {
         InterlockedExchange64(&uics_hack_refused,refused);
         uics_ishack_test=NULL;pfslot_armed=farmed;pfslots[2].walking=fwalking;pfslots[3].walking=fwalking3;pstk_capturing=capturing;pstk_capture_slot=slot;uics_armed=armed;uics_hack_index=was;
     }
-    {char out[400];assert(uics_status(out,sizeof(out)) && strstr(out," compslot=") && strstr(out," last=") && strstr(out," seat=") && strstr(out," instant=") && strstr(out," terminal=") && strstr(out," hack="));}
+    test_ui_compslot_goto();
+    {char out[512];assert(uics_status(out,sizeof(out)) && strstr(out," goto=") && strstr(out," compslot=") && strstr(out," last=") && strstr(out," seat=") && strstr(out," instant=") && strstr(out," terminal=") && strstr(out," hack=") && strstr(out," bombs="));}
     uics_perform_test[0]=uics_perform_test[1]=NULL;uics_export_test=NULL;uics_seen=uics_expected=0;uics_ran=0;
     InterlockedExchange64(&uics_passed,passed);pnat_base=saved_base;
     puts("ui compslot: the action's class from a single and a multi container, peek and apply through the perform hooks, the event's shape, the click and the own seat of slots 2..N, a control panel's question and hack event PASS");

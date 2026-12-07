@@ -62,6 +62,28 @@ class Rows(unittest.TestCase):
                          "{{1,'rc_look'},{2,'input','state',13,1,true,0.5,'it\\'s'}}")
 
 
+class Leave(unittest.TestCase):
+    """The 'leave' check (5 Dec: the leaver's X4 ended with 574 after Exit to main menu, three runs of three on rc3)."""
+    REPORT = ('running   ok   no X4 exited\n'
+              "menu_2    ok   player 2's Escape: shown=OptionsMenu\n"
+              "menu_up_2 ok   player 2's X4 at the start menu after Exit\n")
+
+    def test_pass_only_with_every_row_ok(self):
+        self.assertEqual(rc.leave_verdict(0, self.REPORT), 'PASS')
+        failed = self.REPORT.replace('menu_up_2 ok ', 'menu_up_2 FAIL ')
+        self.assertEqual(rc.leave_verdict(0, failed), 'FAIL')
+        self.assertEqual(rc.leave_verdict(1, self.REPORT), 'FAIL')
+        self.assertEqual(rc.leave_verdict(0, 'the overlay was not built'), 'FAIL')   # no report at all
+
+    def test_in_all_and_its_own_command(self):
+        text = (ROOT / 'tools/dev/release_check.py').read_text(encoding='utf-8')
+        self.assertIn("for name in ('perf', 'missions', 'satellite', 'story', 'leave', 'render'):", text)
+        self.assertIn("'leave': cmd_leave", text)
+        with mock.patch.object(rc, 'cmd_leave', return_value=0) as leave:
+            self.assertEqual(rc.main(['leave', '--gate-dll', 'x.dll']), 0)
+        self.assertEqual(leave.call_args[0][0].gate_dll, 'x.dll')
+
+
 class Plans(unittest.TestCase):
     def test_perf_plan_repeats_one_minute_of_flight(self):
         plan = rc.perf_plan(300 + 3 * 1800)
@@ -94,9 +116,25 @@ class Plans(unittest.TestCase):
         self.assertEqual([rc.profile_of(rc.CLIENTS_FIRST, k) for k in (1, 2, 3)], [45855, 45856, 45857])
         self.assertEqual(rc.lock_profiles(['x4-a', 'x4-b', 'x4-c']), {45855, 45856, 45857, 45858, 45850, 45851})
 
-    def test_play_refuses_profiles_outside_the_held_slots(self):
-        with self.assertRaises(RuntimeError):         # client 1 at index 0 is 45850: not x4-a's or x4-b's
-            rc.play(ROOT, 'o', 's', rc.Lane(), 'x', 0, solo=1, log=lambda s: None)
+    def test_play_refuses_profiles_outside_the_held_slots_and_touches_nothing(self):
+        """5 Dec, friendsaves p4a: this test called play() on the checkout itself while a plain x4ls play of that checkout
+        ran; play_once cleared the 'stale' state before refusing the profiles and stopped that session (both X4 exited
+        with code 15). Now the refusal comes first, on a tree of its own, and a live session recorded there survives it."""
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            tree = Path(d) / 'tree-refused'
+            state = tree / '.local/x4ls/session.json'
+            state.parent.mkdir(parents=True)
+            client = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)', str(tree / 'lanes/c1')])
+            try:
+                state.write_text(json.dumps({'views': [str(tree / 'lanes/c1')], 'pids': [client.pid], 'relay_pid': None}))
+                with self.assertRaises(RuntimeError):         # client 1 at index 0 is 45850: not x4-a's or x4-b's
+                    rc.play(tree, 'o', 's', rc.Lane(), 'x', 0, solo=1, log=lambda s: None)
+                self.assertIsNone(client.poll())
+                self.assertTrue(state.exists())
+            finally:
+                client.kill()
+                client.wait(10)
 
 
 class Perf(unittest.TestCase):
@@ -948,6 +986,49 @@ class StaleState(unittest.TestCase):
             finally:
                 if relay.poll() is None:
                     relay.kill()
+
+    def test_a_live_session_is_never_stopped(self):
+        """Its launcher still runs (the 'launcher' pid of the state): a live session, nothing of it touched (5 Dec,
+        friendsaves p4a: both X4 of a running session stopped with code 15)."""
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            state = Path(d) / '.local/x4ls/session.json'
+            state.parent.mkdir(parents=True)
+            client = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)', str(Path(d) / 'lanes/c1')])
+            try:
+                state.write_text(json.dumps({'views': [], 'pids': [client.pid], 'relay_pid': None, 'launcher': os.getpid()}))
+                said = []
+                self.assertFalse(rc.clear_stale_state(d, log=said.append))
+                self.assertIsNone(client.poll())
+                self.assertTrue(state.exists())
+                self.assertIn('a live session, left alone', said[0])
+            finally:
+                client.kill()
+                client.wait(10)
+
+    def test_a_pid_of_another_checkout_with_the_same_beginning_is_kept(self):
+        """A recorded pid used again by a process of another tree whose path only begins with this one's: not this run's,
+        the state stays and nothing is stopped (whole path components, 5 Dec)."""
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            tree = Path(d) / 'X4-Multiplayer-a'
+            state = tree / '.local/x4ls/session.json'
+            state.parent.mkdir(parents=True)
+            other = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)', str(Path(d) / 'X4-Multiplayer-a2' / 'x')])
+            try:
+                state.write_text(json.dumps({'views': [], 'pids': [other.pid], 'relay_pid': None}))
+                self.assertFalse(rc.clear_stale_state(tree, log=lambda s: None))
+                self.assertIsNone(other.poll())
+                self.assertTrue(state.exists())
+            finally:
+                other.kill()
+                other.wait(10)
+
+    def test_names_folder(self):
+        self.assertTrue(rc.names_folder('python x.py C:\\t\\X4-Multiplayer-a\\tests', 'C:/t/X4-Multiplayer-a'))
+        self.assertTrue(rc.names_folder('"C:/T/x4-multiplayer-a"', 'C:\\t\\X4-Multiplayer-a'))
+        self.assertFalse(rc.names_folder('python x.py C:\\t\\X4-Multiplayer-a2\\tests', 'C:/t/X4-Multiplayer-a'))
+        self.assertFalse(rc.names_folder('', ''))
 
 
 class Limits(unittest.TestCase):

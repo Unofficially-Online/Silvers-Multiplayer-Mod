@@ -188,7 +188,7 @@ static void test_dt(void) {
     assert(site_ok(site_named(LX_SITE_DT))); /* pinned in its original form */
     restore_dt();assert(dt_restored && !dt_installed && dt_state()==DT_ORIGINAL);
     /* Another rate: the load reads a read-only double 1/30 of this gate within rel32 reach. */
-    assert(!gate_tick_configure(25,1,0) && !gate_tick_configure(30.5,1,0) && !gate_tick_configure(30,2,0) && gate_tick_hz==60);
+    assert(!gate_tick_configure(61,1,0) && !gate_tick_configure(19,1,0) && !gate_tick_configure(30.5,1,0) && !gate_tick_configure(30,2,0) && gate_tick_hz==60);
     assert(gate_tick_configure(30,0,0) && gate_tick_hz==30 && gate_tick_dt()==1.0/30.0);
     assert(install_dt() && dt_state()==DT_FIXED && dt_own && *dt_own==1.0/30.0);
     load=dt_fixed_load();memcpy(&disp,(unsigned char*)&load+4,4);

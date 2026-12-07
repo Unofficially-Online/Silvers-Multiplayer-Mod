@@ -39,6 +39,7 @@ static DWORD WINAPI test_module_path(HMODULE module,LPWSTR path,DWORD size) {
 #define FlushInstructionCache test_flush_api
 #define GetModuleFileNameW test_module_path
 #define ReadProcessMemory test_read_api
+#define X4LAN_GATE_TEST   /* compile only what these tests reach (lockstep_gate.c) */
 #include "lockstep_gate.c"
 #undef ReadProcessMemory
 #undef VirtualProtect

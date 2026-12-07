@@ -90,6 +90,7 @@ typedef struct {ppar_node *head;uint64_t size;} ppar_list;
 typedef struct {
     unsigned char *batch,*start,*cursor_after;   /* its walk's first node; the cursor UpdateBatch leaves (NULL: unchanged) */
     uint64_t members,hash,chain;uint32_t first,count,unmapped_first;unsigned ordinal;
+    unsigned char third;   /* lockstep_path_pass.h: a batch of flight model kind 3 (the vector +0x198) */
 } ppar_job;
 typedef struct {
     unsigned char *agent,*node;ppar_list list;uint32_t next;uint16_t batch;unsigned char cheap,mapped;
@@ -97,8 +98,8 @@ typedef struct {
 typedef struct {uint32_t first,last,count,pad;} ppar_group;
 typedef struct {unsigned char *agent;uint32_t task,epoch;} ppar_slot;
 typedef struct {volatile LONG next,done,refs;volatile LONG total;volatile LONG64 pass;
-                volatile LONG phase,key_next,key_done,key_chunks,key_fault;} __attribute__((aligned(64))) ppar_token;
-enum {PPAR_PHASE_KEYS=1,PPAR_PHASE_GROUPS=2};
+                volatile LONG phase,key_next,key_done,key_chunks,key_fault,own,tail_next,tail_done,tail_chunks;} __attribute__((aligned(64))) ppar_token;
+enum {PPAR_PHASE_KEYS=1,PPAR_PHASE_GROUPS=2,PPAR_PHASE_TAIL=3};
 #define PPAR_KEY_CHUNK 512u              /* tasks per claimed piece of the key stage */
 static unsigned ppar_key_chunk=PPAR_KEY_CHUNK;   /* tests: smaller pieces */
 static ppar_job ppar_jobs[PPAR_MAX_BATCHES];
@@ -114,7 +115,8 @@ static unsigned char *ppar_page;                /* +0: the wait's pointer (ppar_
 static uint64_t ppar_wait_original,ppar_wait_patched;
 static float ppar_dt;static double ppar_time;
 static volatile LONG64 ppar_failures,ppar_helper_starts,ppar_helper_late,ppar_helper_groups,ppar_own_groups,ppar_queue_refused;
-static volatile LONG64 ppar_job_us_acc;
+static volatile LONG64 ppar_job_us_acc,ppar_hints;
+static uint32_t *ppar_klass;   /* path_lean: the class the key stage found with ppar_ids[i] (UINT32_MAX: not handed over) */
 static uint64_t ppar_passes,ppar_batches,ppar_last_pass_us,ppar_last_job_us,ppar_last_walk_us,ppar_last_splice_us,ppar_last_wait_us;
 static uint64_t ppar_sum_pass_us,ppar_sum_job_us,ppar_sum_walk_us,ppar_sum_splice_us,ppar_sum_wait_us,ppar_max_pass_us;
 static uint64_t ppar_last_lists_us,ppar_last_keys_us,ppar_last_groups_us,ppar_sum_lists_us,ppar_sum_keys_us,ppar_sum_groups_us;
@@ -122,6 +124,13 @@ static uint64_t ppar_last_hash,ppar_last_unmapped,ppar_last_members,ppar_last_jo
 static uint32_t ppar_last_groups,ppar_last_largest;
 static unsigned ppar_last_helpers,ppar_no_token;
 static const char *ppar_stage="idle";
+/* lockstep_path_pass.h (native_gate_path_pass): RunPass's own walks over every agent in this pass's stages. ppass_manager: not
+ * NULL while the pass being run is that module's, called under the manager's write lock. */
+static unsigned char *ppass_manager;static uint64_t ppass_tail_us,ppass_sum_tail_us;
+static void ppass_agent(ppar_task *k);static int ppass_stage_enter(uint64_t *saved);static void ppass_stage_leave(uint64_t saved);
+static int ppass_keyed(int fault);static int ppass_tail_range(uint32_t lo,uint32_t hi);static void ppass_upgrade(unsigned char *l);
+static int ppass_owned(void);
+static HANDLE ppar_lists_event;   /* lockstep_path_stamp.h (NULL: not armed): set once a pass's batches are laid out */
 static ppar_agent_fn ppar_agent_override;          /* tests only: replaces the agent update */
 static unsigned char *(*ppar_tls_override)(void); /* tests only: the calling thread's TLS block */
 static int (*ppar_queue_override)(void *,void *,void *,unsigned,unsigned); /* tests only: replaces QueueJob */
@@ -146,7 +155,8 @@ static int ppar_tables(void) {
     ppar_map=VirtualAlloc(NULL,sizeof(*ppar_map)*PPAR_MAP,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
     ppar_ids=VirtualAlloc(NULL,sizeof(*ppar_ids)*PPAR_MAX_TASKS,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
     ppar_leaders=VirtualAlloc(NULL,sizeof(*ppar_leaders)*PPAR_MAX_TASKS,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
-    if(!ppar_tasks || !ppar_task_heads || !ppar_parent || !ppar_groups || !ppar_map || !ppar_ids || !ppar_leaders) return 0;
+    ppar_klass=VirtualAlloc(NULL,sizeof(*ppar_klass)*PPAR_MAX_TASKS,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
+    if(!ppar_tasks || !ppar_task_heads || !ppar_parent || !ppar_groups || !ppar_map || !ppar_ids || !ppar_leaders || !ppar_klass) return 0;
     ppar_root_group=ppar_parent+PPAR_MAX_TASKS;ppar_schedule=ppar_parent+2*PPAR_MAX_TASKS;
     return 1;
 }
@@ -269,11 +279,12 @@ static int ppar_keys_range(uint32_t lo,uint32_t hi) {
             }
             if(s>=lo+3u*PPAR_LOOK) {
                 const uint32_t i=s-3u*PPAR_LOOK,r=i&(4*PPAR_LOOK-1u);
-                ppar_task *k=&ppar_tasks[i];unsigned klass;
+                ppar_task *k=&ppar_tasks[i];unsigned klass=0;
                 uint64_t id=ppar_identity_override?ppar_identity_override(k->agent):ring_runtime[r]?world_identity_key(ring_runtime[r],&klass):0;
-                k->mapped=id!=0;ppar_ids[i]=id;
+                k->mapped=id!=0;ppar_ids[i]=id;ppar_klass[i]=ppar_identity_override?UINT32_MAX:klass;   /* path_lean: no hand-over of a test's stand-in ID */
                 ppar_leaders[i]=ring_begin[r]?ring_begin[r][0]:NULL;
                 ppar_node *h=&ppar_task_heads[i];h->next=h->prev=h;k->list.head=h;k->list.size=0;
+                if(ppass_manager) ppass_agent(k);
             }
         }
     } __except(EXCEPTION_EXECUTE_HANDLER) {ok=0;}
@@ -281,12 +292,25 @@ static int ppar_keys_range(uint32_t lo,uint32_t hi) {
 }
 /* Claim pieces of the key stage of t's pass until none is left (the pathing thread and every helper that starts in time). */
 static void ppar_keys_work(ppar_token *t) {
+    uint64_t saved=0;const int own=InterlockedCompareExchange(&t->own,0,0)!=0;
+    if(own && !ppass_stage_enter(&saved)) return;   /* no TLS block: the other threads take the pieces */
     for(;;) {
         LONG c=InterlockedIncrement(&t->key_next)-1;
         if(c>=InterlockedCompareExchange(&t->key_chunks,0,0)) break;
         const uint32_t lo=(uint32_t)c*ppar_key_chunk,hi=lo+ppar_key_chunk<ppar_ntasks?lo+ppar_key_chunk:ppar_ntasks;
         if(!ppar_keys_range(lo,hi)) InterlockedExchange(&t->key_fault,1);
         InterlockedIncrement(&t->key_done);
+    }
+    if(own) ppass_stage_leave(saved);
+}
+/* lockstep_path_pass.h's last stage: every agent's count once every update is over (claimed like the key stage's pieces). */
+static void ppar_tail_work(ppar_token *t) {
+    for(;;) {
+        LONG c=InterlockedIncrement(&t->tail_next)-1;
+        if(c>=InterlockedCompareExchange(&t->tail_chunks,0,0)) break;
+        const uint32_t lo=(uint32_t)c*ppar_key_chunk,hi=lo+ppar_key_chunk<ppar_ntasks?lo+ppar_key_chunk:ppar_ntasks;
+        if(!ppass_tail_range(lo,hi)) ppar_fail("pass_tail");
+        InterlockedIncrement(&t->tail_done);
     }
 }
 /* 3. On the pathing thread once every piece is done: the map in task order (an agent in two batches keeps its first task;
@@ -348,6 +372,7 @@ static void ppar_run_group(const ppar_group *G,unsigned char *tls) {
     uint64_t saved_time,saved_previous,saved_rng,zero=0;uint32_t saved_view,zero_view=0;
     memcpy(&saved_time,tls+0x300,8);memcpy(&saved_previous,tls+0x328,8);memcpy(&saved_rng,tls+0x318,8);memcpy(&saved_view,tls+0x314,4);
     ppar_agent_fn update=ppar_agent_override?ppar_agent_override:agent_installed?agent_update:(ppar_agent_fn)(void*)(X4P(PPAR_AGENT_UPDATE));
+    LONG64 hinted=0;
     __try {
         /* The inline mode's JobThread context: no synced game time, the published view. */
         memcpy(tls+0x300,&zero,8);memcpy(tls+0x328,&zero,8);memcpy(tls+0x314,&zero_view,4);
@@ -358,12 +383,16 @@ static void ppar_run_group(const ppar_group *G,unsigned char *tls) {
             const int carries=!k->mapped || !actor_all_on();
             uint64_t word=carries?j->chain:lockstep_seed(TRAVEL_DOMAIN,stats.issued,j->ordinal,0,0,0);
             memcpy(tls+0x318,&word,8);
+            if(lean_mode && k->mapped && ppar_klass[i]!=UINT32_MAX) {actor_all_hint_agent=k->agent;actor_all_hint_id=ppar_ids[i];actor_all_hint_klass=ppar_klass[i];++hinted;}
             update(k->agent,&k->list,ppar_dt,ppar_time,k->cheap);
+            actor_all_hint_agent=NULL;
             if(carries) memcpy(&j->chain,tls+0x318,8);
         }
     } __finally {
+        actor_all_hint_agent=NULL;
         memcpy(tls+0x300,&saved_time,8);memcpy(tls+0x328,&saved_previous,8);memcpy(tls+0x314,&saved_view,4);memcpy(tls+0x318,&saved_rng,8);
     }
+    if(hinted) InterlockedExchangeAdd64(&ppar_hints,hinted);   /* once per group: no shared counter per agent */
 }
 /* Take groups of t's pass until none is left; the groups this thread ran. */
 static unsigned ppar_work(ppar_token *t) {
@@ -388,6 +417,10 @@ static void ppar_helper(void *arg) {
         if(spins<256) YieldProcessor();else SwitchToThread();
     }
     unsigned ran=ppar_work(t);
+    if(InterlockedCompareExchange(&t->own,0,0)) {
+        for(unsigned spins=0;InterlockedCompareExchange(&t->phase,0,0)!=PPAR_PHASE_TAIL;spins++) {if(spins<256) YieldProcessor();else SwitchToThread();}
+        ppar_tail_work(t);
+    }
     if(ran) InterlockedExchangeAdd64(&ppar_helper_groups,ran);else InterlockedIncrement64(&ppar_helper_late);
     InterlockedDecrement(&t->refs);
 }
@@ -420,6 +453,7 @@ static int ppar_walk_check(void) {
             for(uint32_t i=0;i<j->count;i++) {
                 if(node==sentinel) node=*(unsigned char**)(sentinel+8);
                 const ppar_task *k=&ppar_tasks[j->first+i];
+                if(i+16<j->count) __builtin_prefetch(k[16].node);   /* where the walk is due in 16 steps (6 Dec: the chain's misses, up to 1 ms of 19,800 agents) */
                 if(node!=k->node || *(unsigned char**)(node+0x10)!=k->agent) {ok=0;break;}
                 node=*(unsigned char**)(node+8);
             }
@@ -481,17 +515,24 @@ static void ppar_run_inline(unsigned char *manager,unsigned n) {
     ppar_last_tick=stats.issued;++ppar_passes;ppar_batches+=n;
 }
 /* RunPass's barrier wait, on the pathing thread, the manager's lock left: run the recorded pass, then wait as X4 does. */
+static int ppar_pass(unsigned char *manager);
 static void ppar_run_pass(void) {
     unsigned n=ppar_count;ppar_pass_open=0;ppar_count=0;ppar_pass_batches=n;
     if(!n) return;
-    unsigned char *manager=*(unsigned char**)(X4P(PPAR_MANAGER));
+    ppar_pass(*(unsigned char**)(X4P(PPAR_MANAGER)));
+}
+/* The pass over ppar_jobs' ppar_pass_batches batches. lockstep_path_pass.h's (ppass_manager): 0 when it did not run (nothing
+ * updated, the write lock still held), else 1 with the write lock held again. */
+static int ppar_pass(unsigned char *manager) {
+    const unsigned n=ppar_pass_batches;const int own_pass=ppass_manager!=NULL;
     LARGE_INTEGER t0,t1,t2,t3,t4;QueryPerformanceCounter(&t0);
     memcpy(&ppar_dt,manager+PPAR_M_DT,4);memcpy(&ppar_time,manager+PPAR_M_TIME,8);
-    if(!ppar_tables() || !ppar_walk_lists()) {ppar_run_inline(manager,n);return;}
+    if(!ppar_tables() || !ppar_walk_lists()) {if(own_pass) return 0;ppar_run_inline(manager,n);return 1;}
     /* The helpers are queued before the key stage, so they share it; groups follow once the pathing thread built them. */
     ppar_token *t=ppar_token_take();
     InterlockedExchange(&t->next,0);InterlockedExchange(&t->done,0);InterlockedExchange(&t->total,0);
     InterlockedExchange(&t->key_next,0);InterlockedExchange(&t->key_done,0);InterlockedExchange(&t->key_fault,0);
+    InterlockedExchange(&t->tail_next,0);InterlockedExchange(&t->tail_done,0);InterlockedExchange(&t->tail_chunks,0);InterlockedExchange(&t->own,own_pass);
     const LONG chunks=(LONG)((ppar_ntasks+ppar_key_chunk-1u)/ppar_key_chunk);
     InterlockedExchange(&t->key_chunks,chunks);InterlockedExchange64(&t->pass,(LONG64)ppar_passes+1);
     InterlockedExchange64(&ppar_job_us_acc,0);
@@ -508,16 +549,21 @@ static void ppar_run_pass(void) {
         if(r<0) {InterlockedDecrement(&t->refs);InterlockedIncrement64(&ppar_queue_refused);break;}
         ++queued;
     }
+    if(!own_pass && ppar_lists_event) SetEvent(ppar_lists_event);
     LARGE_INTEGER k0,k1;QueryPerformanceCounter(&k0);
     ppar_keys_work(t);
     for(unsigned spins=0;InterlockedCompareExchange(&t->key_done,0,0)<chunks;spins++) {if(spins<256) YieldProcessor();else SwitchToThread();}
     QueryPerformanceCounter(&k1);ppar_last_keys_us=ppar_us(k0,k1);ppar_sum_keys_us+=ppar_last_keys_us;
-    if(InterlockedCompareExchange(&t->key_fault,0,0) || !ppar_walk_finish()) {
-        /* Release the helpers with nothing to do, then the pass as the inline mode runs it. */
-        if(InterlockedCompareExchange(&t->key_fault,0,0)) ppar_stage="keys_fault";
-        MemoryBarrier();InterlockedExchange(&t->phase,PPAR_PHASE_GROUPS);InterlockedDecrement(&t->refs);
-        ppar_last_helpers=queued;ppar_run_inline(manager,n);return;
+    const int fault=InterlockedCompareExchange(&t->key_fault,0,0)!=0;
+    if((own_pass && !ppass_keyed(fault)) || fault || !ppar_walk_finish()) {   /* the groups are always built: the last is never an own pass's */
+        /* Release the helpers with nothing to do, then the pass as the inline mode runs it (an own pass: as X4 does). */
+        if(fault) ppar_stage="keys_fault";
+        MemoryBarrier();InterlockedExchange(&t->phase,own_pass?PPAR_PHASE_TAIL:PPAR_PHASE_GROUPS);InterlockedDecrement(&t->refs);
+        ppar_last_helpers=queued;
+        if(own_pass) return 0;
+        ppar_run_inline(manager,n);return 1;
     }
+    if(own_pass && ppar_lists_event) SetEvent(ppar_lists_event);   /* no agent moves to another batch any more */
     ppar_make_schedule(ppar_order);
     QueryPerformanceCounter(&t1);
     ppar_readers_enter();
@@ -533,7 +579,15 @@ static void ppar_run_pass(void) {
     if(!ppar_walk_check()) ppar_fail("batch_changed");
     ppar_splice_all();
     for(unsigned b=0;b<n;b++) if(ppar_jobs[b].cursor_after) *(unsigned char**)(ppar_jobs[b].batch+0x18)=ppar_jobs[b].cursor_after;
-    ppar_barrier(manager,n);
+    if(!own_pass) ppar_barrier(manager,n);
+    else {
+        LARGE_INTEGER u0,u1;QueryPerformanceCounter(&u0);
+        ppass_upgrade(manager+0x40u);   /* RunPass's write lock for its last walk; left by ppass_run */
+        InterlockedExchange(&t->tail_chunks,chunks);MemoryBarrier();InterlockedExchange(&t->phase,PPAR_PHASE_TAIL);
+        ppar_tail_work(t);
+        for(unsigned spins=0;InterlockedCompareExchange(&t->tail_done,0,0)<chunks;spins++) {if(spins<256) YieldProcessor();else SwitchToThread();}
+        QueryPerformanceCounter(&u1);ppass_tail_us=ppar_us(u0,u1);ppass_sum_tail_us+=ppass_tail_us;
+    }
     InterlockedDecrement(&t->refs);
     QueryPerformanceCounter(&t4);
     ppar_last_helpers=queued;
@@ -545,6 +599,7 @@ static void ppar_run_pass(void) {
     /* The travel module's join timing (lockstep_gate.c path_release): head to the dispatch, span of the tasks, job time. */
     travel_tick=stats.issued;travel_first_qpc=(uint64_t)t1.QuadPart;travel_last_qpc=(uint64_t)t4.QuadPart;travel_last_us=ppar_last_job_us;
     if(ppar_last_job_us>travel_max_us) travel_max_us=ppar_last_job_us;
+    return 1;
 }
 static DWORD WINAPI ppar_wait(HANDLE handle,DWORD milliseconds) {
     if(ppar_pass_open) ppar_run_pass();
@@ -602,6 +657,7 @@ static int ppar_check(void) {
     if(!ppar_installed) return 1;
     if(InterlockedCompareExchange64(&ppar_failures,0,0)) return 0;
     if(!ppar_owned()) {ppar_fail("site_changed");return 0;}
+    if(!ppass_owned()) {ppar_fail("pass_site");return 0;}   /* lockstep_path_pass.h */
     return 1;
 }
 static void ppar_restore(void) {
@@ -650,7 +706,7 @@ static int ppar_status(char *out,size_t capacity) {
         "max_pass_us=%llu queued=%u joined=%llu sum_pass_us=%llu sum_job_us=%llu sum_walk_us=%llu sum_splice_us=%llu sum_wait_us=%llu "
         "own_groups=%lld helper_groups=%lld helper_starts=%lld helper_late=%lld queue_refused=%lld no_token=%u order_hash=%016llx "
         "inline=%llu lists_us=%llu keys_us=%llu groups_us=%llu sum_lists_us=%llu sum_keys_us=%llu sum_groups_us=%llu restored=%d stage=%s "
-        "failures=%lld",
+        "lean=%d hints=%lld hint_bad=%lld failures=%lld",
         ppar_active,ppar_installed,ppar_wait_installed,ppar_helpers,ppar_order_names[ppar_order>=0 && ppar_order<3?ppar_order:0],
         (unsigned long long)ppar_last_tick,(unsigned long long)ppar_passes,(unsigned long long)ppar_batches,
         ppar_ntasks,ppar_last_groups,ppar_last_largest,(unsigned long long)ppar_last_members,(unsigned long long)ppar_last_unmapped,
@@ -662,6 +718,7 @@ static int ppar_status(char *out,size_t capacity) {
         (long long)ppar_helper_starts,(long long)ppar_helper_late,(long long)ppar_queue_refused,ppar_no_token,
         (unsigned long long)ppar_last_hash,(unsigned long long)ppar_inline_passes,(unsigned long long)ppar_last_lists_us,
         (unsigned long long)ppar_last_keys_us,(unsigned long long)ppar_last_groups_us,(unsigned long long)ppar_sum_lists_us,
-        (unsigned long long)ppar_sum_keys_us,(unsigned long long)ppar_sum_groups_us,ppar_restored,ppar_stage,(long long)ppar_failures);
+        (unsigned long long)ppar_sum_keys_us,(unsigned long long)ppar_sum_groups_us,ppar_restored,ppar_stage,
+        lean_mode,(long long)ppar_hints,(long long)lean_hint_bad,(long long)(ppar_failures+lean_hint_bad));
     return n>0 && (size_t)n<capacity?n:0;
 }

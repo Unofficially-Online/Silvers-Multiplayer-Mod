@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sys
 import tempfile
@@ -24,9 +25,10 @@ def saved_row(client, tick, body):
             f'bytes={len(body)} sha256={hashlib.sha256(body).hexdigest()} ms=2600 at={tick + 1}')
 
 
-def slot_row(tick, slot, player, ship, inventory='-', walking=0, active=None):
+def slot_row(tick, slot, player, ship, inventory='-', walking=0, active=None, post=None):
     return (f'[X4LAN] NATIVE_GATE SAVE_SLOT name={NAME} tick={tick} slot={slot} player={player} ship={ship} walking={walking} '
-            f'inventory={inventory} research=-' + (f' active={active}' if active else '') + f' at={tick - 25}')
+            f'inventory={inventory} research=-' + (f' active={active}' if active else '') +
+            (f' chat=- post={post}' if post else '') + f' at={tick - 25}')
 
 
 class CollectorTests(unittest.TestCase):
@@ -62,7 +64,8 @@ class CollectorTests(unittest.TestCase):
             self.assertTrue(self.keeper.line(client, '[X4LAN] NATIVE_GATE MILESTONE reached name=terran_cadet-M1-slot2 age=10 due=481 save=541 at=301',
                                              self.profiles[client]))
             self.assertTrue(self.keeper.line(client, slot_row(541, 1, 501, 1001), self.profiles[client]))
-            self.assertTrue(self.keeper.line(client, slot_row(541, 2, 502, 1002, 'software_scannerobjectmk3:1,weapon_x:3', active='3:plot'),
+            self.assertTrue(self.keeper.line(client, slot_row(541, 2, 502, 1002, 'software_scannerobjectmk3:1,weapon_x:3', active='3:plot',
+                                                              post='gunnercontrol'),
                                              self.profiles[client]))
             (self.profiles[client] / 'mpsave/s541.xml.gz').write_bytes(bodies[client])
             self.assertTrue(self.keeper.line(client, saved_row(client, 541, bodies[client]), self.profiles[client]))
@@ -79,7 +82,9 @@ class CollectorTests(unittest.TestCase):
         self.assertTrue(all(c['verified'] for c in data['clients'].values()))
         self.assertEqual(data['slots']['2'], {'player': f'{502:016x}', 'ship': f'{1002:016x}', 'walking': False, 'research': [],
                                               'inventory': [{'ware': 'software_scannerobjectmk3', 'amount': 1}, {'ware': 'weapon_x', 'amount': 3}],
-                                              'active': [3, 'plot'], 'chat': None})   # its active mission: the 3rd of the list, a plot
+                                              'active': [3, 'plot'], 'chat': None,   # its active mission: the 3rd of the list, a plot
+                                              'post': 'gunnercontrol'})               # saved at the gunner post
+        self.assertIsNone(data['slots']['1']['post'])
         self.assertIsNone(data['slots']['1']['inventory'])   # slot 1: X4's own player, kept in the save itself
         self.assertIsNone(data['slots']['1']['active'])      # ...and its active mission (the manager's own)
         self.assertEqual(data['session'], self.context['session'])
@@ -87,6 +92,26 @@ class CollectorTests(unittest.TestCase):
         self.assertIn('cadet part 1', data['title'])
         self.assertEqual(self.keeper.summary()['milestones'], [NAME])
         self.assertEqual(self.keeper.summary()['ticks'], [])   # never among the periodic saves (never pruned)
+
+    def test_a_raw_milestone_save_is_gzipped_and_continues_from_the_gz(self):
+        # native_gate_save_raw: s<T>.xml and the XML's hash; the kept file is gzipped, its sidecar names the .gz with the .gz's
+        # hash (what x4ls continue checks) and keeps every client's XML hash.
+        body = b'<savegame>world at the milestone</savegame>'
+        for client in (1, 2):
+            (self.profiles[client] / 'mpsave/s541.xml').write_bytes(body)
+            row = saved_row(client, 541, body).replace('file=mpsave/s541.xml.gz', 'file=mpsave/s541.xml')
+            self.assertTrue(self.keeper.line(client, row, self.profiles[client]))
+        self.keeper.poll()
+        self.keeper.finish(30)
+        folder = Path(self.dir.name) / 'run/saves/milestones'
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), [NAME + '.json', NAME + '.xml.gz'])
+        gz = folder / f'{NAME}.xml.gz'
+        self.assertEqual(gzip.decompress(gz.read_bytes()), body)
+        data = json.loads((folder / f'{NAME}.json').read_text())
+        self.assertEqual((data['file'], data['sha256'], data['bytes']), (gz.name, hashlib.sha256(gz.read_bytes()).hexdigest(), gz.stat().st_size))
+        self.assertEqual(data['xml_sha256'], hashlib.sha256(body).hexdigest())
+        self.assertEqual({c['sha256'] for c in data['clients'].values()}, {hashlib.sha256(body).hexdigest()})
+        self.assertEqual(milestone.sha256(gz), data['sha256'])   # x4ls continue's check of the file against its sidecar
 
     def test_a_file_the_gate_did_not_announce_is_said(self):
         (self.profiles[1] / 'mpsave/s541.xml.gz').write_bytes(b'other bytes')
@@ -276,12 +301,25 @@ class ContinueTests(unittest.TestCase):
         self.assertEqual(block['slots'], {'2': {'inventory': [{'ware': 'weapon_x', 'amount': 4}],   # the probe's row wins
                                                 'active': [2, 'plot']}})                           # its active mission again
         self.assertNotIn('refs', block)                               # no script held a player in a cue: nothing to repoint
+        self.assertNotIn('post', block['slots']['2'])                 # not at a post: nothing to seat there
         self.assertEqual(session['snapshot']['sha256'], hashlib.sha256((self.root / 'new/session-save.xml.gz').read_bytes()).hexdigest())
         cmd = calls[0]
         self.assertEqual(cmd[cmd.index('--session') + 1], str(self.root / 'new/session.json'))
         self.assertEqual(cmd[cmd.index('--snapshot') + 1], str(self.root / 'new/session-save.xml.gz'))
         state = json.loads((self.root / 'new/continued-from.json').read_text())
         self.assertEqual((state['kept_player'], state['removed_players']), ('0000000000069539', ['0000000000160455']))
+
+    def test_a_slot_saved_at_a_post_takes_its_first_seat_there(self):
+        slots = {'1': {'player': '0000000000069539', 'ship': '0000000000069534', 'walking': False, 'inventory': None, 'research': [],
+                       'post': None},
+                 '2': {'player': '0000000000160455', 'ship': '000000000003ce11', 'walking': False, 'inventory': [], 'research': [],
+                       'post': 'gunnercontrol'}}
+        result, _ = self.prepare(self.milestone(slots=slots))
+        self.assertEqual(result['outcome'], 'ready')
+        session = json.loads((self.root / 'new/session.json').read_text())
+        self.assertEqual(session['continue']['slots']['2'].get('post'), 'gunnercontrol')
+        line = next(x for x in __import__('native_gate_milestones').continue_lines(session) if 'native_gate_continue' in x)
+        self.assertIn("post='gunnercontrol'", line)
 
     def test_every_players_ship_starts_at_rest(self):
         # rk9, 24 Nov: player 2's ship was saved in travel mode at full speed and flew on into the void at once
@@ -347,6 +385,7 @@ class ContinueTests(unittest.TestCase):
                                                                                '$X4LAN_RefWant', '$X4LAN_RefShips'])
         refs = json.loads((self.root / 'new/session.json').read_text())['continue']['refs']
         self.assertEqual((refs['vars'], refs['slots'], refs['entries'], refs['ships']), (['$Player', '$CurrentPlayerShip'], [2], 2, 0))
+        self.assertEqual(json.loads((self.root / 'new/session.json').read_text())['continue']['missions'], [])
         rows = (self.root / 'new/player-refs.txt').read_text().splitlines()
         self.assertEqual(rows[-1], 'PLAYER_REFS findings=2 other:save=1 removed:md=1 own=0 ours=0')
         self.assertTrue(any(line.startswith('player references: PLAYER_REFS findings=2') for line in logs), logs)
@@ -356,17 +395,19 @@ class ContinueTests(unittest.TestCase):
                        'inventory': [{'ware': 'weapon_gen_spacesuit_repairlaser_01_mk1', 'amount': 1}], 'research': [],
                        'active': [4, 'plot']}}
 
-    def test_a_player_out_in_the_spacesuit_sits_in_the_ship_it_left_again(self):
+    def test_a_player_out_in_the_spacesuit_is_in_it_again(self):
+        # 6 Dec 2026, the user: a save resumes every player exactly where they were (until then: in the ship the suit left).
         # live 3 Dec 2026 (0.25.2): "slot 2: ship 00000000001968fd is not a ship of the save (spacesuit)", a cadet milestone
         # saved while player 2 repaired a satellite in his suit (synthetic save of that shape, no X4)
         result, _ = self.prepare(self.milestone(save_text(2, slot2_suit=True), slots=self.SUIT_ROWS))
         self.assertEqual(result['outcome'], 'ready')
         session = json.loads((self.root / 'new/session.json').read_text())
-        self.assertEqual(session['hulls'], {'2': '000000000003ce11'})          # the ship the suit left (lastcontrolled)
+        self.assertEqual(session['hulls'], {'2': '00000000001968fd'})          # the suit itself
         self.assertEqual((session['slots']['2']['ship'], session['slots']['2']['sector']),
                          ('ship_ter_s_fighter_01_a_macro', 'cluster_23_sector001_macro'))
         self.assertEqual(session['continue']['slots']['2'],
-                         {'inventory': [{'ware': 'weapon_gen_spacesuit_repairlaser_01_mk1', 'amount': 1}], 'active': [4, 'plot']})
+                         {'inventory': [{'ware': 'weapon_gen_spacesuit_repairlaser_01_mk1', 'amount': 1}], 'active': [4, 'plot'],
+                          'suit': '000000000003ce11'})                         # the ship it left (lastcontrolled): its way home
         with gzip.open(self.root / 'new/session-save.xml.gz', 'rt') as f:
             text = f.read()
         ET.fromstring(text)
@@ -380,21 +421,123 @@ class ContinueTests(unittest.TestCase):
         self.assertNotIn('<linear z="-41.5"/>', text)                         # the ship it left starts at rest
         self.assertIn('<movement forceposition="0" class="navigation">', text)
         state = json.loads((self.root / 'new/continued-from.json').read_text())
-        self.assertEqual(state['slots']['2']['suit'], '00000000001968fd')
+        self.assertEqual((state['slots']['2']['suit'], state['slots']['2']['home']), ('00000000001968fd', '000000000003ce11'))
         self.assertIn('000000000003ce11', state['flight']['ships'])
 
-    def test_a_suit_without_its_ship_falls_back_to_the_start_ship_or_is_refused(self):
+    def test_a_suit_without_its_ship_names_the_start_ship_or_none(self):
         # no lastcontrolled: the slot's ship of the session's start, when it is in the save and the players'
         first = dict(json.loads(json.dumps(FIRST)), hulls={'2': '000000000003ce11'})
         self.prepare(self.milestone(save_text(2, slot2_suit=True, left=None), slots=self.SUIT_ROWS, session=first))
-        self.assertEqual(json.loads((self.root / 'new/session.json').read_text())['hulls'], {'2': '000000000003ce11'})
+        session = json.loads((self.root / 'new/session.json').read_text())
+        self.assertEqual((session['hulls'], session['continue']['slots']['2']['suit']), ({'2': '00000000001968fd'}, '000000000003ce11'))
         # neither: the ship it left is X4's own player's (another slot's) and the start's ship is not in the save
+        for left in ('[0x69534]', None):   # in its suit all the same, with no ship to go home to
+            self.setUp()
+            self.prepare(self.milestone(save_text(2, slot2_suit=True, left=left), slots=self.SUIT_ROWS))
+            session = json.loads((self.root / 'new/session.json').read_text())
+            self.assertEqual((session['hulls'], session['continue']['slots']['2']['suit']), ({'2': '00000000001968fd'}, ''))
+
+    @staticmethod
+    def figure(k, time, walks, room, x='1.5', yaw='1.5707963', px=None):
+        values = {'$slot': k, '$walks': walks, '$room': room, '$body': '[0x9]', '$polls': 7, '$yaw': yaw, '$x': x, '$y': '0.25', '$z': '-2', '$px': px}
+        return [f'<cue id="9" state="complete" time="{time}">', '<vars>'] + [
+            f'<value name="{n}" type="x" value="{v}"/>' if v not in (None, 0) else f'<value name="{n}" type="x"/>' for n, v in values.items()
+            if n != '$px' or v is not None] + ['</vars>', '</cue>']
+
+    def walking(self, *figures, room='[0x69538]'):
+        """Slot 2 walking at the save (its player object parked: not in it), with those figures in our MD."""
+        text = save_text(1).replace('<script id="313" name="X4LAN_UiReplay">\n', '<script id="313" name="X4LAN_UiReplay">\n'
+                                    + ''.join(line + '\n' for f in figures for line in f))
+        rows = json.loads(json.dumps(self.SUIT_ROWS))
+        rows['2'].update(ship='000000000003ce11', walking=True)
+        return self.milestone(text, slots=rows)
+
+    def test_a_player_on_foot_stands_where_it_stood(self):
+        # 6 Dec 2026, the user: saved standing in the ship he had claimed, he sat in his own fighter again. The room here is a
+        # cockpit of another ship; the newest figure of the slot counts, and the player's last place over the figure's last aim
+        path = self.walking(self.figure(1, 5, 1, '[0x3ce18]'), self.figure(2, 820.7, 1, '[0x69538]', px='1.25'), self.figure(2, 18.1, 1, '[0x3ce18]'))
+        self.prepare(path)
+        session = json.loads((self.root / 'new/session.json').read_text())
+        self.assertEqual(session['hulls'], {'2': '000000000003ce11'})          # its own ship stays its ship
+        self.assertEqual(session['continue']['slots']['2']['foot'],
+                         {'room': '0000000000069538', 'x': 1.25, 'y': 0.25, 'z': -2.0, 'fx': 1.0, 'fz': 0.0})
+        line, = milestone.tools()[1].continue_lines(session)
+        self.assertIn("foot={room='0000000000069538',x=1.25,y=0.25,z=-2.0,fx=1.0,fz=0.0}", line)
+
+    def aboard(self, *figures):
+        path = self.walking(*figures)
+        sidecar = path.with_name(NAME + '.json')
+        data = json.loads(sidecar.read_text())
+        data['slots']['2'].update(walking=False, aboard={'post': 'gunnercontrol', 'room': '0000000000069538'})
+        sidecar.write_text(json.dumps(data))
+        return path
+
+    def test_a_player_at_a_post_aboard_another_ship_is_there_again(self):
+        # the figure's last place in that room; none there (a figure elsewhere, or none): the post needs no place
+        for figures, x in (((self.figure(2, 9, 0, '[0x69538]', px='1.25'),), 1.25), ((self.figure(2, 9, 0, '[0x3ce18]'),), 0.0), ((), 0.0)):
+            self.setUp()
+            self.prepare(self.aboard(*figures))
+            session = json.loads((self.root / 'new/session.json').read_text())
+            foot = session['continue']['slots']['2']['foot']
+            self.assertEqual((session['hulls'], foot['room'], foot['post'], foot['x']), ({'2': '000000000003ce11'}, '0000000000069538', 'gunnercontrol', x))
+
+    def test_the_slot_row_of_a_post_aboard_another_ship(self):
+        line = (f'[X4LAN] NATIVE_GATE SAVE_SLOT name={NAME} tick=541 slot=2 player=1 ship=2 walking=0 inventory=none research=- '
+                                     'active=- chat=- post=- aboard=gunnercontrol:256679 at=516')
+        match = saves.SAVE_SLOT.search(line)
+        self.assertEqual(match.groups()[-2:], ('-', 'gunnercontrol:256679'))
+        self.assertEqual(saves.SAVE_SLOT.search(line.replace(' aboard=gunnercontrol:256679', '')).groups()[-2:], ('-', None))   # an older row
+
+    def test_a_save_with_player_1_on_foot_continues_the_one_before_it(self):
+        rows = json.loads(json.dumps(self.SUIT_ROWS))
+        rows['1']['walking'], rows['2']['ship'] = True, '000000000003ce11'
+        game = {'id': '0123456789abcdef', 'played_ticks': 7200, 'tick_hz': 60}
+        with self.assertRaisesRegex(SystemExit, 'player 1 was on foot at this save.*no earlier save of this game'):
+            self.prepare(self.milestone(slots=rows, game=game))
         self.setUp()
-        with self.assertRaisesRegex(SystemExit, 'slot 2: player 2 was out in the spacesuit 00000000001968fd'):
-            self.prepare(self.milestone(save_text(2, slot2_suit=True, left='[0x69534]'), slots=self.SUIT_ROWS))
-        self.setUp()
-        with self.assertRaisesRegex(SystemExit, 'out in the spacesuit'):
-            self.prepare(self.milestone(save_text(2, slot2_suit=True, left=None), slots=self.SUIT_ROWS))
+        path = self.milestone(game=dict(game, played_ticks=3600))                    # the newest that can: this one
+        good = path.with_name('good-t3600.xml.gz')
+        path.rename(good)
+        data = json.loads(path.with_name(NAME + '.json').read_text())
+        for name, change in (('good-t3600', {}), ('other-t5000', {'game': dict(game, id='f' * 16, played_ticks=5000)}),   # another game
+                             ('later-t9000', {'game': dict(game, played_ticks=9000)}),                                     # after it
+                             ('foot-t6000', {'game': dict(game, played_ticks=6000), 'slots': rows}),                       # on foot too
+                             ('lost-t7000', {'game': dict(game, played_ticks=7000), 'file': 'gone.xml.gz'})):              # its file is gone
+            path.with_name(name + '.json').write_text(json.dumps({**data, 'file': good.name, 'name': name, **change}))
+        logs = []
+        result, _ = self.prepare(self.milestone(slots=rows, game=game), log=logs.append)
+        self.assertEqual((result['outcome'], result['milestone']), ('ready', 'good-t3600'))
+        self.assertTrue(any('player 1 was on foot' in line and 'Continuing good-t3600.xml.gz instead, saved 1.0 minutes of play earlier' in line
+                            for line in logs), logs)
+
+    def test_the_saved_figures_end_and_the_save_keeps_its_lines(self):
+        # live 6 Dec: a saved figure of player 2 went on as player 1's and stood in player 1's cockpit, one more per continue
+        other = ['<cue id="8" time="3">', '<vars>', '<value name="$slot" type="x" value="2"/>', '<value name="$walks" type="x" value="1"/>', '</vars>', '</cue>']
+        path = self.walking(self.figure(1, 5, 0, None), self.figure(2, 18.1, 1, '[0x3ce18]'), self.figure(2, 820.7, 1, '[0x69538]'), other)
+        with gzip.open(path, 'rb') as f:
+            before = f.read().splitlines(keepends=True)
+        after = list(milestone.figures_off(before))
+        self.assertEqual(len(after), len(before))                             # the player references' edits count lines
+        changed = [(a, b) for a, b in zip(before, after) if a != b]
+        self.assertEqual(len(changed), 5)                                     # three $slot, two $walks (one has none)
+        for a, b in changed:
+            self.assertRegex(a, rb'name="\$(slot|walks)"')
+            self.assertEqual(b, a.replace(re.search(rb' value="[^"]*"', a).group(0), b''))
+        self.prepare(path)
+        with gzip.open(self.root / 'new/session-save.xml.gz', 'rt') as f:
+            text = f.read()
+        ET.fromstring(text)
+        self.assertEqual(text.count('<value name="$slot" type="x" value="2"/>'), 1)   # another cue's stays
+        self.assertEqual(json.loads((self.root / 'new/session.json').read_text())['continue']['slots']['2']['foot']['room'], '0000000000069538')
+
+    def test_a_player_on_foot_without_a_place_sits_in_its_ship(self):
+        for figures in ((), (self.figure(2, 9, 0, '[0x69538]'),), (self.figure(2, 9, 1, None),),   # none; seated by then; no room
+                        (self.figure(2, 9, 1, '[0xdead]'),), (self.figure(2, 9, 1, '[0x69534]'),)):   # a room not in the save; a ship
+            self.setUp()
+            logs = []
+            self.prepare(self.walking(*figures), log=logs.append)
+            self.assertNotIn('foot', json.loads((self.root / 'new/session.json').read_text())['continue']['slots']['2'])
+            self.assertTrue(any('no place in the save: seated again' in line for line in logs), logs)
 
     def test_a_periodic_save_with_its_sidecar_continues(self):
         """x4ls play writes a sidecar beside every periodic save (the rows the probe wrote when it armed): x4ls continue --save."""

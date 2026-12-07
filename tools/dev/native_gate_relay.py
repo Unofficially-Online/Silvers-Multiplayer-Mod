@@ -1,5 +1,6 @@
 """Loopback coordinator for opt-in native FrameTick gates; no engine memory access."""
 import argparse
+from collections import deque
 import hmac
 import importlib.util
 import heapq
@@ -7,6 +8,7 @@ import json
 import math
 from pathlib import Path
 import random
+import re
 import signal
 import socket
 import struct
@@ -30,10 +32,19 @@ LOOKAHEAD_MAX = 8
 # peer sockets' addresses once every client opted in (NGPHELLO). k + M <= LOOKAHEAD_MAX.
 PEER_VERSION = 1
 # native_gate_tick_hz (src/native/engine/lockstep_tick.h).
-TICK_RATES = (60, 40, 30, 20)
+TICK_RATES = tuple(range(20, 61))   # any whole rate 20..60 (lockstep_tick.h)
 # SETA (src/native/engine/lockstep_seta.h, docs/SETA.md): a step advances the game time by dt * speed, speed 1 .. 6 (X4's
 # own SETA factor); the real time always by dt. Every client's game time stays equal (the clock check below).
 SETA_FACTOR_MAX = 6.0
+
+
+def _tick_rate():
+    """tools/dev/native_gate_tick_rate.py (the dynamic step rate), imported when a relay or a test asks for it."""
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import native_gate_tick_rate
+    return native_gate_tick_rate
 
 
 def step_mismatch(row, before, tick_hz, real=True):
@@ -46,6 +57,20 @@ def step_mismatch(row, before, tick_hz, real=True):
     if not dt-1e-8 <= row['game']-before['game'] <= SETA_FACTOR_MAX*dt+1e-8:
         return True
     return real and not (row.get('standin') or before.get('standin')) and abs(row['real']-before['real']-dt) > 1e-8
+
+
+def elapsed_real_equal(now, start, tick, tick_hz, expected=None):
+    """--relative-real: every slot's real clock ran tick steps of 1/hz from its admission (now, start: the slots' clocks
+    at `tick` and at tick 0, in one order); expected: their time instead of tick/hz (the dynamic step rate). X4 adds 1/hz to the clock each step, and each addition rounds by up to half
+    the clock's last place, mostly the same way: from 1e-8 s at the start the room grows by one last place a step (two
+    clocks' roundings), 8e-8 s after 85 minutes at 30 Hz. With 1e-8 alone an honest clock was out at tick 152,875 there
+    (4 Dec: an adaptive game ended so). A client at another rate is out by a whole step's difference at once."""
+    room = 1e-8 + tick*math.ulp(max(max(map(abs, now)), max(map(abs, start))))
+    elapsed = [a-b for a, b in zip(now, start)]
+    expected = tick/tick_hz if expected is None else expected
+    return all(abs(elapsed[0]-t) <= room and abs(t-expected) <= room for t in elapsed)
+
+
 HEX = frozenset('0123456789abcdef')
 # Observe mode: while digests keep differing, repeat the DESYNC notice at most
 # once per this many ticks (a real desync usually differs on every later tick).
@@ -54,10 +79,11 @@ DESYNC_REPEAT = 600
 
 # --sync-status (docs/NETPLAY.md "Sync view"): once a second every client gets the relay's verdict, presentation only
 # (the gate keeps it for the in-session page and the overlay; nothing of the simulation reads it):
-#   NGSYNC|1|<token>|<slot>|<compared>|<mismatches>|<first>|<diverged>|<digests>|<rtt>|<k>|<pilot>
+#   NGSYNC|1|<token>|<slot>|<compared>|<mismatches>|<first>|<diverged>|<digests>|<rtt>|<k>|<pilot>[|<held>]
 # compared: the last tick whose reports the relay compared ('-' none yet); first: the first differing tick ('-');
 # diverged: 1 while the digests differ now; digests: 'slot:first 8 hex' of every compared client at that tick; rtt:
-# 'slot:ms' (protocol 5's round trips, '' otherwise); k, pilot: protocol 5's window and pilot delay ('-' otherwise).
+# 'slot:ms' (protocol 5's round trips, '' otherwise); k, pilot: protocol 5's window and pilot delay ('-' otherwise);
+# held (6 Dec): 'slot:permille', how much of the last seconds the game waited for that slot (PaceWatch.shares).
 # Old gates ignore a datagram they do not know (protocols 4 and 5), and the relay sends it only with --sync-status.
 SYNC_VERSION = 1
 SYNC_EVERY_S = 1.0
@@ -66,6 +92,9 @@ SYNC_EVERY_S = 1.0
 # the end, indented while it holds at most REPORT_INDENT_TICKS ticks (the C encoder only writes unindented JSON: about
 # 4x faster on the 15 MB report of 3 Dec).
 CHECKPOINT_STATES = 3
+# A journaled play session (--keep-going) keeps the rows of its last HISTORY_TICKS ticks in memory (Barrier.prune): the 40
+# minutes at 30 Hz a whole game had before, so a game of many hours takes no more memory, and its last report no longer.
+HISTORY_TICKS = 72000
 CHECKPOINT_MISMATCHES = 1000     # a split game's mismatch ticks (one per tick once split): the first ones and a count
 SETTLED_MARGIN = 256             # ticks this far below the released one no longer change (counted once, settled_count)
 
@@ -88,6 +117,88 @@ def settled_count(owner, key, mapping, keep, released, margin=SETTLED_MARGIN):
             count += 1
     return count
 REPORT_LIGHT_S = 10
+# The most room the input journal of a play session (--keep-going) takes on the disk, in megabytes (--journal-mb): its start
+# gets nearly all of it, so about 27 hours of two players at 30 Hz can be replayed from the game's start.
+JOURNAL_MB = 2048
+JOURNAL_LATE_MB = 128            # a later part, at most
+
+
+class InputJournal:
+    """--input-journal FILE: one line a released tick. room 0: one file, however long (tests, census runs). Else a game of
+    many hours takes at most `room` bytes on the disk, in up to four files (three late ones of an eighth of the room or
+    JOURNAL_LATE_MB, the start the rest):
+      FILE            the game's start (what journal_replay.py needs, and the whole of a short game, as ever),
+      FILE-late1, -2  the ticks since: the newest whole part or more, written in turn (NAME-late1.jsonl),
+      FILE-desync     the late part with the first desync, kept once when its turn to be overwritten comes.
+    Its ticks before the late parts are nowhere any more; the first desync of a game, its start and its end always are.
+    A write that fails then (a full disk) ends the journal, not the game."""
+
+    def __init__(self, path, room=0):
+        self.path, self.room = Path(path), room
+        self.late_bytes = min(room//8, JOURNAL_LATE_MB << 20)
+        self.start_bytes = room-3*self.late_bytes
+        for old in (self.late(1), self.late(2), self.desync()):
+            old.unlink(missing_ok=True)
+        self.file, self.size, self.turn, self.parts, self.failed = self.path.open('w', encoding='ascii', newline='\n'), 0, 0, {}, None
+        self.notices = []
+
+    def late(self, turn):
+        return self.path.with_name(f'{self.path.stem}-late{turn}{self.path.suffix}')
+
+    def desync(self):
+        return self.path.with_name(f'{self.path.stem}-desync{self.path.suffix}')
+
+    def write(self, tick, line, first_mismatch=None):
+        if self.failed:
+            return
+        try:
+            if self.room and self.size and self.size+len(line) > (self.late_bytes if self.turn else self.start_bytes):
+                self.rotate(tick, first_mismatch)
+            self.file.write(line)
+            self.size += len(line)
+            if self.turn:
+                self.parts[self.turn][1] = tick
+        except (OSError, ValueError) as error:
+            self.fail(error)
+
+    def rotate(self, tick, first_mismatch):
+        self.file.close()
+        turn = 2 if self.turn == 1 else 1
+        held = self.parts.get(turn)
+        if held and first_mismatch is not None and held[0] <= first_mismatch <= held[1] and not self.desync().exists():
+            self.late(turn).replace(self.desync())
+        self.file = self.late(turn).open('w', encoding='ascii', newline='\n')
+        self.turn, self.size, self.parts[turn] = turn, 0, [tick, tick]
+        self.notices.append(f'NATIVE_GATE RELAY JOURNAL part=late{turn} from={tick}')
+
+    def flush(self):
+        if not self.failed:
+            try: self.file.flush()
+            except (OSError, ValueError) as error: self.fail(error)
+
+    def fail(self, error):
+        if not self.room:
+            raise error   # a test's whole record: without it the run proves nothing
+        self.failed = error
+        self.notices.append(f'NATIVE_GATE RELAY JOURNAL stopped: {error}')
+        self.close()
+
+    def close(self):
+        try: self.file.close()
+        except OSError: pass
+
+
+def journal_files(path):
+    """The files of an input journal that exist, oldest ticks first (InputJournal): the start, then the later parts."""
+    path = Path(path)
+    found = []
+    for part in (path, *(path.with_name(f'{path.stem}-{name}{path.suffix}') for name in ('desync', 'late1', 'late2'))):
+        if part.is_file():
+            with part.open(encoding='ascii') as lines:
+                first = re.match(r'\{"tick":(\d+),', lines.readline())
+            if first or part == path:
+                found.append((int(first[1]) if first else -1, part))
+    return [part for _, part in sorted(found)]
 REPORT_INDENT_TICKS = 20000
 
 
@@ -201,7 +312,7 @@ class Barrier:
         if lookahead and live_inputs:
             raise ValueError('live inputs carry protocol 2 commands; lookahead needs protocol 4')
         if tick_hz not in TICK_RATES:
-            raise ValueError('tick rate must be 60, 40, 30 or 20')
+            raise ValueError('tick rate must be a whole number from 20 to 60')
         if peer_window is not None and (type(peer_window) is not int or not lookahead or not 0 <= peer_window <= LOOKAHEAD_MAX-lookahead):
             raise ValueError('peer window needs lookahead k >= 1 and 0 <= window <= 8-k')
         # native_gate_tick_hz of every client: each tick advances game and real time by 1/hz.
@@ -245,10 +356,149 @@ class Barrier:
         # (NATIVE_GATE CLOCK_SPLIT, the first of a run and every DESYNC_REPEAT ticks while it lasts) and a row of
         # clock_splits instead of the end of the session. Off: such a split stops everyone, as before.
         self.keep_going = False
+        self.kept_from, self.pruned_common = 0, 0   # prune(): ticks before kept_from are gone; the complete ones among them
         self.clock_splits = []     # [tick, failure name] per split tick (the first name of the tick)
         self.last_clock_notice = None
+        # The dynamic step rate (--tick-dynamic, enable_tick_dynamic; native_gate_tick_rate.py): None = the fixed rate.
+        # tick_hz then follows the rate of the newest released step; tick_hz_base is the session's start rate.
+        self.tick_hz_base = tick_hz
+        self.rate = self.rate_policy = None
+        self.rate_meta = {}        # permit -> the rate epoch it was issued under (its field, the same on every resend)
+        self.rate_marks = []       # (time, released) of the policy's last looks: the session's release rate
+        self.rate_changes = []
+        self.left = {}             # slot -> the stop reason its gate gave (NGLEAVE): it reports no more
+
+    # ---- the dynamic step rate (native_gate_tick_rate.py) ----
+    def enable_tick_dynamic(self, lo, hi, **policy):
+        """--tick-dynamic MIN:MAX: protocols 4 and 5 without peer links or live inputs; the start rate inside the range."""
+        tick_rate = _tick_rate()
+        if not self.lookahead or self.peer_window is not None or self.live_inputs:
+            raise ValueError('--tick-dynamic needs protocol 4 or 5 (--lookahead K) without --peer-window or --live-inputs')
+        if lo not in TICK_RATES or hi not in TICK_RATES or not lo <= self.tick_hz_base <= hi:
+            raise ValueError('--tick-dynamic MIN:MAX must hold the start rate (--tick-hz) within two valid rates')
+        self.rate = tick_rate.RateSchedule(self.tick_hz_base)
+        self.rate_policy = tick_rate.RatePolicy(lo, hi, **policy)
+
+    def rate_at(self, tick):
+        return self.rate.rate_at(tick) if self.rate else self.tick_hz_base
+
+    def rate_elapsed(self, tick):
+        return self.rate.elapsed(tick) if self.rate else tick/self.tick_hz_base
+
+    def rate_field(self, permit):
+        """The permit's rate field (~E.N.H after the window; '' before the first entry and without --tick-dynamic)."""
+        if not self.rate:
+            return ''
+        return self.rate.field(self.rate_meta.setdefault(permit, self.rate.epoch))
+
+    def rate_load(self, data, address, now):
+        """NGLOAD|1|<token>|<slot>|...: a client's load, from the slot's own report address only. Never answered."""
+        if not self.rate or len(data) > 176:
+            return []
+        tick_rate = _tick_rate()
+        try:
+            f = data.decode('ascii').split('|')
+        except UnicodeError:
+            return []
+        if len(f) < 3 or not hmac.compare_digest(f[2], self.token):
+            return []
+        load = tick_rate.parse_load(f)
+        if load and load[0] in self.slots and self.peers.get(load[0]) == address:
+            self.rate_policy.load(load[0], now, *load[1:])
+        return []
+
+    def leave(self, data, address):
+        """NGLEAVE|1|<token>|<slot>|<reason>: a client's gate stopped for good (its player quit, left, or its gate stopped), from the
+        slot's own report address only (lockstep_leave.h). With a stall drop the slot is dropped as soon as the others wait for
+        it, not after the bound. Never answered; a client sends it more than once."""
+        if len(data) > 96:
+            return []
+        try:
+            f = data.decode('ascii').split('|')
+        except UnicodeError:
+            return []
+        if len(f) != 5 or f[1] != '1' or not hmac.compare_digest(f[2], self.token) or not f[3].isdigit() or not f[4].isdigit():
+            return []
+        slot = int(f[3])
+        if slot in self.slots and slot not in self.left and self.peers.get(slot) == address and not self.failed and not self.done:
+            self.left[slot] = int(f[4])
+            self.notices.append(f'NATIVE_GATE LEFT slot={slot} reason={self.left[slot]} released={self.released} at={self.wall_at()}')
+        return []
+
+    def rate_slots(self):
+        """The slots whose load counts (subclasses leave out stand-ins and dropped or absent slots)."""
+        return self.slots
+
+    def rate_blocked(self):
+        """No change now: the session's first steps, a played slot that never sent a load (a gate without the dynamic rate, or a joiner just in), an
+        entry not yet in force everywhere, a hot join running (JoinBarrier)."""
+        if self.released < _tick_rate().START_STEPS or not all(s in self.rate_policy.loads for s in self.rate_slots()):
+            return True
+        if self.rate.entries and self.released < self.rate.entries[-1][1]:
+            return True
+        join = getattr(self, 'join', None)
+        return bool(join) and getattr(join, 'state', 'idle') not in ('idle', 'joined', 'failed')
+
+    def rate_net_max(self):
+        """The highest rate the input window covers (protocol 5 overrides); None: no bound."""
+        return None
+
+    def rate_poll(self, now):
+        """The policy's look (between datagrams): a new entry from the next permit plus LEAD steps on."""
+        if not self.rate or self.failed or self.done or self.released < 1:
+            return []
+        tick_rate = _tick_rate()
+        measured = None
+        while len(self.rate_marks) > 1 and now-self.rate_marks[1][0] >= tick_rate.BEHIND_S:
+            self.rate_marks.pop(0)
+        since = max([self.rate_marks[0][0]] + [self.released_at.get(start, now) for _, start, _ in self.rate.entries[-1:]]) if self.rate_marks else now
+        if now-since >= tick_rate.BEHIND_S:
+            # The session's release rate over the last BEHIND_S at one rate, without the pauses in it (a release more than PAUSE_S
+            # after the one before: a save, a load, a join, a PC's stall): a pause is no rate. The slots' loads leave those out too.
+            first, times = self.rate_marks[0][1], self.released_at
+            gaps = [times[t]-times[t-1] for t in range(max(first, 1), self.released+1) if t in times and t-1 in times]
+            pauses = [g for g in gaps if g > tick_rate.PAUSE_S]
+            spent = now-self.rate_marks[0][0]-sum(pauses)
+            if spent >= tick_rate.BEHIND_S/2:
+                measured = (self.released-first-len(pauses))/spent
+        hz = self.rate_at(self.released)
+        before = self.rate_policy.next_at
+        target = self.rate_policy.decide(now, hz, self.rate_slots(), measured_hz=measured, net_max_hz=self.rate_net_max(),
+                                         rates=TICK_RATES, blocked=self.rate_blocked())
+        if self.rate_policy.next_at != before:
+            self.rate_marks.append((now, self.released))
+        if target is None or target == hz:
+            return []
+        start = self.permitted()+1+tick_rate.LEAD
+        epoch, start, target = self.rate.add(start, target)
+        last = self.rate_policy.last or {}
+        change = {'epoch': epoch, 'start': start, 'from': hz, 'hz': target, 'why': last.get('why'), 'slot': last.get('slot'),
+                  'busy_ms': last.get('busy_ms'), 'frame_ms': last.get('frame_ms'), 'share': last.get('share'), 'room_hz': last.get('room_hz'),
+                  'measured_hz': last.get('measured_hz'), 'released': self.released, 'permitted': self.permitted(), 'at': round(now, 3)}
+        self.rate_changes.append(change)
+        self.notices.append(f'NATIVE_GATE RATE epoch={epoch} from={start} hz={hz}->{target} why={change["why"]} '
+                            f'slot={change["slot"] if change["slot"] is not None else "-"} busy_ms={change["busy_ms"]} '
+                            f'frame_ms={change["frame_ms"]} share={change["share"]} room_hz={change["room_hz"]} measured_hz={change["measured_hz"]} '
+                            f'released={self.released} permitted={self.permitted()}')
+        return []
+
+    def rate_note(self):
+        """The players' panel (NGSYNC): <hz>:<slot>:<limit>, the rate now, the PC with the least room (0: unknown) and what
+        holds the rate there (native_gate_tick_rate.RatePolicy.last: a a PC, b the connection, c the range's top, d it rises)."""
+        last = self.rate_policy.last or {}
+        return f'{self.rate_at(self.released)}:{last.get("slot") or 0}:{last.get("limit") or "d"}'
+
+    def rate_summary(self):
+        if not self.rate:
+            return {}
+        return {'tick_rate': {'base': self.tick_hz_base, 'now': self.tick_hz, 'schedule': self.rate.summary(),
+                              'changes': self.rate_changes, 'policy': self.rate_policy.summary()}}
 
     def receive(self, data, address, now):
+        if data.startswith(b'NGLOAD|'):
+            return self.rate_load(data, address, now)
+        if data.startswith(b'NGLEAVE|'):
+            return self.leave(data, address)
         if self.live_inputs and data.startswith((b'NGCMD|', b'NGPOLL|')):
             return self.live_inputs.receive(data, address) if not self.done and not self.failed else []
         if data.startswith(b'NGPHELLO|'):
@@ -276,7 +526,7 @@ class Barrier:
                     return []
                 mismatch = mismatch or int(f[9]) != self.lookahead
             slot, tick = int(f[3]), int(f[4])
-            if slot not in self.slots or not 0 <= tick <= self.limit or tick > self.accepted():
+            if slot not in self.slots or not self.kept_from <= tick <= self.limit or tick > self.accepted():
                 return []
             if any(len(value) != size or any(c not in '0123456789abcdef' for c in value)
                    for value, size in ((f[5], 16), (f[6], 16), (f[7], 64))):
@@ -410,8 +660,10 @@ class Barrier:
         rows = self.states[tick]
         split = None
         if tick > 0:
+            if self.rate:
+                self.tick_hz = self.rate_at(tick)
             for s in self.slots:
-                if step_mismatch(rows[s], self.states[tick-1][s], self.tick_hz, not self.relative_real):
+                if step_mismatch(rows[s], self.states[tick-1][s], self.rate_at(tick), not self.relative_real):
                     split = split or f'native_dt_mismatch_player_{s}_tick_{tick}'
                     if not self.keep_going:
                         self.failed = f'native_dt_mismatch_player_{s}_tick_{tick}'
@@ -436,8 +688,8 @@ class Barrier:
         if self.relative_real:
             # Loading duration is process-local. Keep raw clocks as evidence
             # and require the same elapsed real ticks from the admission point.
-            elapsed = [rows[s]['real']-self.states[0][s]['real'] for s in self.slots]
-            real_equal = all(abs(elapsed[0]-t) <= 1e-8 for t in elapsed) and all(abs(t-tick/self.tick_hz) <= 1e-8 for t in elapsed)
+            real_equal = elapsed_real_equal([rows[s]['real'] for s in self.slots], [self.states[0][s]['real'] for s in self.slots],
+                                            tick, self.rate_at(tick), self.rate_elapsed(tick))
         if not self.failed and (any(rows[s]['game'] != rows[1]['game'] for s in self.slots) or not real_equal):
             split = split or f'native_clock_mismatch_tick_{tick}'
             if not self.keep_going:
@@ -461,7 +713,8 @@ class Barrier:
             # The window k, then every client's proposal sealed with tick-1-k
             # (none before tick 0): the exact blobs each client applies at tick.
             source = tick-1-self.lookahead
-            data += f'|{self.lookahead}'+''.join('|'+(self.states[source][s]['blob'] if source >= 0 else '') for s in self.slots)
+            data += f'|{self.lookahead}{self.rate_field(tick)}'+''.join('|'+(self.states[source][s]['blob'] if source >= 0 else '')
+                                                                       for s in self.slots)
         return data.encode('ascii')
 
     def status(self, now):
@@ -474,6 +727,7 @@ class Barrier:
                 **({'keep_going': True, 'clock_splits': len(self.clock_splits),
                     'first_clock_split': self.clock_splits[0][0] if self.clock_splits else None} if self.keep_going else {}),
                 **({'lookahead': self.lookahead, 'permitted': self.permitted()} if self.lookahead else {}),
+                **({'tick_hz': self.tick_hz, 'tick_rate_epoch': self.rate.epoch} if self.rate else {}),
                 **self.peer_summary()}
 
     # ---- --sync-status ----
@@ -496,6 +750,12 @@ class Barrier:
                   ','.join(f'{s}:{d}' for s, d in sorted(digests.items())),
                   ','.join(f'{s}:{int(round(ms))}' for s, ms in sorted(rtt.items()) if ms is not None),
                   '-' if k is None else str(k), '-' if pilot is None else str(pilot)]
+        held = getattr(self, 'sync_held', None)
+        rate = getattr(self, 'rate', None)
+        if held is not None or rate:
+            fields.append(','.join(f'{s}:{share}' for s, share in sorted((held or {}).items())))
+        if rate:
+            fields.append(self.rate_note())
         return '|'.join(fields).encode('ascii')
 
     def sync_packets(self, now, every=SYNC_EVERY_S):
@@ -503,8 +763,30 @@ class Barrier:
         if getattr(self, 'compared', None) is None or now - getattr(self, 'sync_at', float('-inf')) < every:
             return []
         self.sync_at = now
+        shares = getattr(self, 'held_shares', None)   # the relay's loop sets it (PaceWatch.shares)
+        self.sync_held = shares(now) if shares else None
         gone = getattr(self, 'dropped', {}) or {}
         return [(self.peers[s], self.sync_text(s)) for s in self.slots if s in self.peers and s not in gone]
+
+    def prune(self, upto):
+        """Forget the ticks more than HISTORY_TICKS below the released one, of those up to `upto` (the last one written to
+        the journal). Tick 0 (the clock check's origin), the hold tick's times and the ticks
+        around the first desync (the report's) stay. No client can be that far back: its reports of a forgotten tick are
+        not answered (kept_from)."""
+        first = self.mismatches[0] if self.mismatches else None
+        while self.kept_from <= min(upto, self.released-HISTORY_TICKS):
+            self.forget(self.kept_from, first is not None and abs(self.kept_from-first) <= CHECKPOINT_STATES)
+            self.kept_from += 1
+
+    def forget(self, tick, keep_rows):
+        if tick and not keep_rows:
+            self.pruned_common += len(self.states.pop(tick, ())) == self.clients
+        self.slot_arrivals.pop(tick, None)
+        if not keep_rows:
+            self.rate_meta.pop(tick, None)   # the dynamic step rate: a forgotten step's permit is never sent again
+        if tick != self.hold_tick:
+            self.arrivals.pop(tick, None)
+            self.released_at.pop(tick, None)
 
     def take_notices(self):
         notices, self.notices = self.notices, []
@@ -522,7 +804,7 @@ class Barrier:
             return self.light_summary()
         common = [tick for tick, rows in self.states.items() if len(rows) == self.clients]
         return {'scope': 'native FrameTick gate and declared state subset',
-                'protocol_version': self.version, 'clients': self.clients, 'tick_hz': self.tick_hz,
+                'protocol_version': self.version, 'clients': self.clients, 'tick_hz': self.tick_hz, **self.rate_summary(),
                 'real_time_domain': 'elapsed from snapshot admission' if self.relative_real else 'absolute',
                 'verdict': 'fail' if self.failed else 'diverged' if self.mismatches else 'pass' if self.done else 'incomplete',
                 'failure': self.failed, 'common_ticks': common,
@@ -540,7 +822,8 @@ class Barrier:
                 # Protocol 4 only: the permit window; released_at then names the
                 # tick whose reports released the permit for tick+1+lookahead.
                 **({'lookahead': self.lookahead} if self.lookahead else {}),
-                'common_tick_count': len(common),
+                'common_tick_count': len(common)+self.pruned_common,
+                **({'history_from': self.kept_from} if self.kept_from else {}),   # earlier ticks: the journal's parts (prune)
                 **self.peer_summary()}
 
     def light_summary(self):
@@ -552,7 +835,7 @@ class Barrier:
         if first is not None:
             keep.update(range(first-CHECKPOINT_STATES, first+CHECKPOINT_STATES+1))
         return {'scope': 'native FrameTick gate and declared state subset',
-                'protocol_version': self.version, 'clients': self.clients, 'tick_hz': self.tick_hz,
+                'protocol_version': self.version, 'clients': self.clients, 'tick_hz': self.tick_hz, **self.rate_summary(),
                 'real_time_domain': 'elapsed from snapshot admission' if self.relative_real else 'absolute',
                 'verdict': 'fail' if self.failed else 'diverged' if self.mismatches else 'pass' if self.done else 'incomplete',
                 'failure': self.failed, 'observe': self.observe,
@@ -613,6 +896,9 @@ class DropBarrier(Barrier):
     def live(self):
         return [s for s in self.slots if s not in self.dropped]
 
+    def rate_slots(self):
+        return self.live()
+
     def mask(self, source):
         return sum(1 << (s-1) for s, first in self.dropped.items() if source >= first)
 
@@ -624,7 +910,7 @@ class DropBarrier(Barrier):
         if not mask:
             return data
         head = f'NGGO|4|{self.token}|{slot}|{tick}|{self.lookahead}'.encode('ascii')
-        assert data.startswith(head+b'|')
+        assert data.startswith(head+b'|') or data.startswith(head+b'~')   # the mask comes before a rate field
         return head+f'/{mask:02x}'.encode('ascii')+data[len(head):]
 
     def receive(self, data, address, now):
@@ -690,10 +976,11 @@ class DropBarrier(Barrier):
                 at = self.wall_at()
                 self.stalls.append({'slot': s, 'tick': tick, 'reported_ms': round(1000*waited, 1), 'at': at})
                 self.notices.append(f'NATIVE_GATE STALL slot={s} tick={tick} waited_ms={1000*waited:.0f} at={at}')
-        if waited < self.stall_drop:
+        gone = [s for s in missing if waited >= self.stall_drop or s in self.left]   # (left: NGLEAVE, no wait)
+        if not gone:
             return []
         out = []
-        for s in missing:
+        for s in gone:
             self.dropped[s] = tick
             at = self.wall_at()
             self.drops.append({'slot': s, 'tick': tick, 'waited_ms': round(1000*waited, 1), 'at': at})
@@ -776,7 +1063,9 @@ class PaceWatch:
         every PACE_S: the steps released, their intervals, slips (intervals over 50 and 100 ms) and per slot the time
         the releases waited for its report after every other one (MS) in N releases.
 
-    A slow PC shows as held time growing for its slot; a hitch names its kind. Notices are text rows only."""
+    A slow PC shows as held time growing for its slot; a hitch names its kind. Notices are text rows only.
+    shares() is the same held time over the last SHARE_S, for the players' own panel (NGSYNC's held field)."""
+    SHARE_S = 5.0
     HITCH_S = 0.5
     PACE_S = 60.0
     EVERY_SHARE = 0.6        # 'every': each slot at least this share of the gap late
@@ -792,6 +1081,8 @@ class PaceWatch:
         self.hitches = 0
         self.records = [] if keep else None   # keep: each HITCH and PACE as a dict too (tools/dev/relay_hitches.py)
         self.slots = set()                    # the slots whose reports the last tick had
+        self.recent = deque()                 # (release time, slot, seconds held) of the last SHARE_S
+        self.began = None
 
     def note_busy(self, start, end):
         """The relay's loop did something slow from start to end (its clock): a hitch then is the relay's."""
@@ -803,6 +1094,8 @@ class PaceWatch:
     def feed(self, tick, released, arrived):
         if released is None:
             return
+        if self.began is None:
+            self.began = released
         if self.window is None:
             self.window = {'start': released, 'first': tick, 'gaps': [], 'held': {}, 'holds': {}}
         if self.last is not None and tick == self.last[0]+1:
@@ -815,12 +1108,33 @@ class PaceWatch:
                 held = at - max(order[-2][1], before)
                 self.window['held'][slot] = self.window['held'].get(slot, 0.0) + held
                 self.window['holds'][slot] = self.window['holds'].get(slot, 0) + 1
+                self.recent.append((released, slot, held))
             if gap >= self.hitch_s and order:
                 self.hitch(tick, gap, before, order, sorted(self.slots - set(arrived)))
         self.slots = set(arrived)
         self.last = (tick, released)
+        while self.recent and self.recent[0][0] < released - self.SHARE_S:
+            self.recent.popleft()
         if released - self.window['start'] >= self.pace_s:
             self.pace(released)
+
+    def shares(self, now, arrived=()):
+        """{slot: permille} of the last SHARE_S the game waited for that slot's report after every other one's. arrived:
+        the slots whose report of the next step is in: while that step is late, the others among the players hold it
+        (not when none has come: every PC pauses, or the relay itself)."""
+        if self.last is None:
+            return {}
+        held = dict.fromkeys(self.slots, 0.0)
+        for at, slot, seconds in self.recent:
+            if at >= now - self.SHARE_S:
+                held[slot] = held.get(slot, 0.0) + seconds
+        late = now - self.last[1]
+        missing = self.slots - set(arrived)
+        if late > 1.2*self.step_s and missing and missing != self.slots:
+            for slot in missing:
+                held[slot] += late
+        span = max(self.step_s, min(self.SHARE_S, now - self.began))
+        return {slot: min(1000, int(round(1000*seconds/span))) for slot, seconds in held.items()}
 
     def hitch(self, tick, gap, before, order, gone=()):
         late = {slot: at - before for slot, at in order}
@@ -946,13 +1260,27 @@ def main():
                    help='peer links extension 1 (default off): accept reports up to M ticks past the newest permit and, once '
                         'every client opted in, give each client the peer socket addresses of all (players then learn each '
                         "other's IP addresses). Needs --lookahead K >= 1 and K+M <= 8")
-    p.add_argument('--tick-hz', type=int, default=60, choices=TICK_RATES,
+    p.add_argument('--tick-hz', type=int, default=60, choices=TICK_RATES, metavar='20..60',
                    help="the clients' native_gate_tick_hz; the timestep and relative-real checks use 1/hz")
+    rate = p.add_argument_group('dynamic step rate (tools/dev/native_gate_tick_rate.py, src/native/engine/lockstep_tick_rate.h)')
+    rate.add_argument('--tick-dynamic', default='', metavar='MIN:MAX',
+                      help="the step rate follows the slowest client's load within MIN..MAX Hz (--tick-hz is the start rate); "
+                           'protocols 4 and 5, not with --peer-window, --live-inputs or --wire-crypto (default off)')
+    rate.add_argument('--tick-dynamic-busy', default='', metavar='KEEP:UP',
+                      help='shares of a step the slowest client may be busy, its extra frames included: the rate falls above KEEP, '
+                           'and rises to one that stays within UP (default 0.98:0.95; lower values are a test knob)')
+    rate.add_argument('--tick-dynamic-settle', default='', metavar='DOWN:UP:S',
+                      help='policy intervals (0.5 s) in a row before a step down and a step up, and seconds after a change (default 2:6:1)')
+    rate.add_argument('--tick-dynamic-plan', type=int, default=0, metavar='HZ',
+                      help='protocol 5: the step rate the input delay is planned for (default: the start rate, at least 25)')
     p.add_argument('--input-journal', type=Path, metavar='FILE',
                    help='append every released tick (its reports: digests, clocks, inputs) as one JSON line, flushed before '
                         'its permits leave. The full --report is then written every 60 s and at the end instead of before each '
                         'release that carries inputs: that rewrite grows with the run (7 ms at 600 ticks, about 1 ms more per '
                         '100 ticks) and every pilot record is an input')
+    p.add_argument('--journal-mb', type=int, metavar='MB',
+                   help=f'the most room the input journal takes on the disk, in megabytes (InputJournal); 0: one '
+                        f'file without a limit. Default: {JOURNAL_MB} with --keep-going, else 0')
     p.add_argument('--latency-ms', type=float, default=0, metavar='MS',
                    help='test only: an added round trip for every client (half before a datagram is read, half before a '
                         'reply leaves), to try internet latency with all clients on one PC; 0 (default) adds nothing')
@@ -989,6 +1317,12 @@ def main():
                           'link): room for --adaptive-changes to raise k (default 0)')
     adaptive.add_argument('--adaptive-pilot-max', type=int, default=30, metavar='P',
                           help='the plan\'s pilot delay at most P (never below k+2; default 30)')
+    adaptive.add_argument('--adaptive-early', action='store_true',
+                          help='pilot delay k+1 instead of k+2 when every client applies its inputs in the step they arrive in '
+                          '(native_gate_pilot_early)')
+    adaptive.add_argument('--adaptive-delay', action='store_true',
+                          help='the input delay follows the step rate and the round trips, once every client said it can (needs '
+                               '--adaptive-early; src/native/engine/lockstep_pilot_early.h)')
     adaptive.add_argument('--adaptive-raise-settle', type=int, default=1, metavar='N',
                           help='with --adaptive-changes: raise k only after N policy intervals in a row wanted it (default 1)')
     adaptive.add_argument('--adaptive-changes', action='store_true',
@@ -1001,10 +1335,16 @@ def main():
                                'session, run again from its start; X4 needs X4LAN_REPLAY_INPUTS=1) and compare the digests with it')
     adaptive.add_argument('--replay-absent', default='', metavar='K[,K...]',
                           help='with --replay-journal: slots no client plays (served from the journal, never awaited)')
+    adaptive.add_argument('--replay-log', type=Path, metavar='FILE',
+                          help="with --replay-journal: the recorded game's relay.log, for its step rates and input delays (a game at "
+                               'the automatic step rate)')
     adaptive.add_argument('--replay-plan', default='', metavar='K:PILOT',
                           help="with --replay-journal: the recorded plan (the relay log's PLAN k and pilot_delay)")
+    adaptive.add_argument('--adaptive-forward-window', type=int, default=16, metavar='W',
+                          help='with --adaptive-forward: how many steps a client may run past the newest confirmed one, k included '
+                               '(8..16, default 16; a client of an older release keeps the session at 8)')
     adaptive.add_argument('--adaptive-forward', action='store_true',
-                          help='forward the proposal of every report to the other clients at once (NGFWD): clients run up to 8-k ticks '
+                          help='forward the proposal of every report to the other clients at once (NGFWD): clients run up to W-k ticks '
                           'past their permits on them, and the plan covers the slowest pair of players instead of the round '
                           'trip of each (docs/LOCKSTEP-NSLOT-WIRE.txt FORWARDING); no --adaptive-changes with it')
     adaptive.add_argument('--stall-report-ms', type=float, default=1000, metavar='MS',
@@ -1055,6 +1395,10 @@ def main():
     join.add_argument('--join-converge-limit', type=float, default=600, metavar='S',
                       help='a joiner that gains on the session catches up without any pause while its expected arrival lies within '
                            'this many seconds of its first report (default 600; 0: only --join-catchup-limit, as before)')
+    join.add_argument('--join-catchup-pace', type=float, default=0.5, metavar='F',
+                      help='a joiner that does not gain on the session: the session is slowed (to no less than F of its tick '
+                           'rate) until the joiner is within --join-handover-gap, instead of a pause for the whole gap at the '
+                           'handover (default 0.5; 0: the pause, as before)')
     join.add_argument('--join-observe', action='store_true',
                       help='DIAGNOSTIC (default off): a joiner whose declared digest differs before its handover is counted and '
                            'noticed instead of stopped (game and real time stay exact), so the handover runs while the join is not '
@@ -1157,6 +1501,9 @@ def main():
                 p.error('--replay-journal needs --replay-plan K:PILOT')
             replay = {'journal': load_journal(args.replay_journal), 'plan': (k, pilot),
                       'absent': [int(v) for v in args.replay_absent.split(',') if v.strip()]}
+            if args.replay_log:
+                from native_gate_adaptive import recorded_changes
+                replay['recorded'], replay['follow'] = recorded_changes(args.replay_log.read_text(encoding='utf-8', errors='replace'))
             print(f'NATIVE_GATE RELAY REPLAY journal={args.replay_journal.name} ticks={len(replay["journal"])} plan={k}:{pilot}', flush=True)
             if args.adaptive_forward:   # the permits carry the journal's proposals, never the live ones a forwarded copy holds
                 print('NATIVE_GATE RELAY REPLAY forward=off (a replay serves the journal: no forwarded copies)', flush=True)
@@ -1173,7 +1520,7 @@ def main():
                                       interval_seconds=args.adaptive_interval, stall_report_ms=args.stall_report_ms,
                                       stall_drop_ms=args.stall_drop_ms, slack=args.adaptive_slack,
                                       pilot_max=args.adaptive_pilot_max, raise_settle=args.adaptive_raise_settle,
-                                      forward=args.adaptive_forward)
+                                      forward=args.adaptive_forward, forward_max=args.adaptive_forward_window, early=args.adaptive_early, delay=args.adaptive_delay)
         except ValueError as error: p.error(f'--adaptive: {error}')
     elif args.join:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -1189,7 +1536,7 @@ def main():
                                   join_options={'lead': args.join_lead, 'handover_gap': args.join_handover_gap,
                                                 'handover_lead': args.join_handover_lead, 'max_pause': args.join_max_pause,
                                                 'catchup_limit': args.join_catchup_limit, 'joiner_timeout': args.join_joiner_timeout,
-                                                'converge_limit': args.join_converge_limit,
+                                                'converge_limit': args.join_converge_limit, 'catchup_pace': args.join_catchup_pace,
                                                 'savers': savers or None, 'observe': args.join_observe,
                                                 'save_at': args.join_save_at or None})
         except ValueError as error: p.error(f'--join: {error}')
@@ -1211,6 +1558,27 @@ def main():
         barrier = Barrier(args.token, args.ticks, args.hold_tick, args.hold_seconds, relative_real=args.relative_real, live_inputs=args.live_inputs,
                           observe=args.observe, clients=args.clients, remote=bool(allowed), lookahead=args.lookahead, tick_hz=args.tick_hz,
                           peer_window=args.peer_window)
+    if args.tick_dynamic:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        tick_rate = _tick_rate()
+        if args.wire_crypto: p.error('--tick-dynamic with --wire-crypto: not built')
+        if args.replay_journal: p.error('--tick-dynamic with --replay-journal: a replay keeps the recorded fixed rate')
+        try:
+            lo, hi = tick_rate.parse_range(args.tick_dynamic, TICK_RATES)
+            policy = {}
+            if args.tick_dynamic_busy:
+                policy['keep'], policy['up'] = (float(v) for v in args.tick_dynamic_busy.split(':'))
+            if args.tick_dynamic_settle:
+                down, up, seconds = args.tick_dynamic_settle.split(':')
+                policy.update(down_settle=int(down), up_settle=int(up), settle_s=float(seconds))
+            barrier.enable_tick_dynamic(lo, hi, **policy)
+            barrier.rate_plan_hz = min(hi, args.tick_dynamic_plan or max(args.tick_hz, tick_rate.PLAN_HZ))
+        except ValueError as error: p.error(f'--tick-dynamic: {error}')
+        print(f'NATIVE_GATE RELAY TICK_DYNAMIC min={lo} max={hi} start={args.tick_hz} lead={tick_rate.LEAD} '
+              f'busy={barrier.rate_policy.keep:g}:{barrier.rate_policy.up:g} plan={barrier.rate_plan_hz} '
+              f'settle={barrier.rate_policy.down_settle}:{barrier.rate_policy.up_settle}:{barrier.rate_policy.settle_s:g}', flush=True)
+    elif args.tick_dynamic_busy or args.tick_dynamic_settle or args.tick_dynamic_plan:
+        p.error('--tick-dynamic-busy, --tick-dynamic-settle and --tick-dynamic-plan need --tick-dynamic')
     if args.keep_going:
         barrier.keep_going = True
         print('NATIVE_GATE RELAY KEEP_GOING observe=1 clock_splits=notice', flush=True)
@@ -1235,6 +1603,7 @@ def main():
             return json.dumps(summary, indent=2)+'\n'
         return json.dumps(summary, separators=(',', ':'))+'\n'
     pace = PaceWatch(args.tick_hz)
+    barrier.held_shares = lambda now: pace.shares(now, barrier.slot_arrivals.get(barrier.released+1, ()))
     full_written = [False]   # the full report of the end (done, failure) is on disk
 
     def write_report(light):
@@ -1267,7 +1636,8 @@ def main():
     write_status(time.perf_counter())
     # --input-journal: the proposals a permit releases are durable before it is sent, one
     # line per tick, without rewriting the history; the full report becomes a checkpoint.
-    journal = args.input_journal.open('w', encoding='ascii') if args.input_journal else None
+    journal_mb = args.journal_mb if args.journal_mb is not None else JOURNAL_MB if args.keep_going else 0
+    journal = InputJournal(args.input_journal, journal_mb << 20) if args.input_journal else None
     journaled = -1
     # Without a journal the full report is the only record: rewritten once a second. With one, a light checkpoint every
     # REPORT_LIGHT_S (its cost does not grow with the game) and the full report at the end.
@@ -1342,6 +1712,9 @@ def main():
                 if wire.failure and not barrier.failed:
                     barrier.failed = wire.failure
                     print(f'NATIVE_GATE WIRE_CRYPTO failure={wire.failure}', flush=True)
+            if barrier.rate:   # the dynamic step rate's policy (a new entry rides the next permits; notices only)
+                replies += barrier.rate_poll(time.perf_counter())
+                pace.step_s = 1/barrier.tick_hz
             if data is not None:
                 replies += barrier.receive(data, address, time.perf_counter())
             elif not replies and not direct and not barrier.notices and (barrier.released, barrier.failed, barrier.done) == last:
@@ -1361,9 +1734,14 @@ def main():
                     line = {'tick': tick, 'released_at': round(barrier.released_at.get(tick, 0), 6), 'rows': barrier.states.get(tick, {}),
                             'arrived': {s: round(at, 6) for s, at in barrier.slot_arrivals.get(tick, {}).items()}}
                     if wire: line['sigs'] = wire.journal_sigs(tick)  # every released record stays verifiable
-                    journal.write(json.dumps(line, separators=(',', ':'))+'\n')
+                    journal.write(tick, json.dumps(line, separators=(',', ':'))+'\n', barrier.mismatches[0] if barrier.mismatches else None)
                 journal.flush()
+                for notice in journal.notices:
+                    print(notice, flush=True)
+                journal.notices.clear()
                 journaled = barrier.released
+                if barrier.keep_going:
+                    barrier.prune(min(journaled, fed))   # (fed: the pace rows read the ticks before)
             elif command_release and not journal:
                 if write_report(False):
                     last_report = time.perf_counter()

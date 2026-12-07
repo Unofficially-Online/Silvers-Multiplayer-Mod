@@ -12,6 +12,7 @@ static struct {
     topr_controls k[2];double u[2][OPRED_CHANNELS],v[2][6],kick[2][6],push[2];predict_pose pose[2];
     unsigned char staged[2][PSTK_RING][PSTK_BYTES_MAX];unsigned staged_length[2][PSTK_RING];
     unsigned render_overwrite,render_throw,render_calls,render_seen[2],check_writes;float render_floats[2][32];int render_owned[2];
+    unsigned frozen;                    /* frozen: slot 1's block keeps its floats (the ship stands) */
     unsigned stale;float held[2][32];   /* stale: slot 1's block keeps the previous step's floats on even ticks (a highway's samples) */
 } topr;
 static unsigned char topr_ship[2][0x300],topr_respawn[0x300],topr_zone[2][16];
@@ -114,7 +115,7 @@ static void topr_tick(uint64_t T) {
             topr_apply(&topr.k[s],&r);e->present=0;
         }
         topr_commands(s);topr_respond(s);topr_write_bank(s);topr_write_block(s);
-        if(!s && topr.stale && !(T%2)) {memcpy(topr_block[0][0],topr.held[0],sizeof(topr.held[0]));memcpy(topr_block[0][1],topr.held[1],sizeof(topr.held[1]));}
+        if(!s && (topr.frozen || (topr.stale && !(T%2)))) {memcpy(topr_block[0][0],topr.held[0],sizeof(topr.held[0]));memcpy(topr_block[0][1],topr.held[1],sizeof(topr.held[1]));}
         else if(!s) {memcpy(topr.held[0],topr_block[0][0],sizeof(topr.held[0]));memcpy(topr.held[1],topr_block[0][1],sizeof(topr.held[1]));}
     }
     for(unsigned s=0;s<2;s++) { /* capture at T */
@@ -353,11 +354,11 @@ static void test_opred_observe(void) {
     assert(opred_mean(&other->ang[PREDICT_MODEL])<opred_mean(&other->ang[PREDICT_DEAD]));
     char text[8192];
     assert(opred_row(text,sizeof(text)) && !strncmp(text,"tick=1200 h=3 s1=3/",19) && strstr(text," s2=3/"));
-    { /* the own slot's raw part: 7 channels; 6 rates; 6 lead; flight on; 7 ranges; states; cursor */
+    { /* the own slot's raw part: 7 channels; 6 rates; 6 lead; flight on; 7 ranges; states; cursor; autopilot; sample */
         const char *raw=strstr(text," raw=");unsigned groups=0,commas=0;
         assert(raw && !strstr(raw+1," raw="));
         for(const char *c=raw+1;*c && *c!=' ';c++) {if(*c==';') ++groups;if(*c==',') ++commas;}
-        assert(groups==6 && commas==6+5+5+6+2);
+        assert(groups==8 && commas==6+5+5+6+2);
     }
     assert(opred_status(text,sizeof(text)) && strstr(text,"mode=observe armed=1 horizon=3 cap=10 delay=3 tau_ms=150 others=1") &&
            strstr(text," s1: own=1 samples=1200") && strstr(text,"resets=read:0,parent:0,jump:0,ship:0,dead:0") && strstr(text," lead="));
@@ -390,8 +391,11 @@ static void test_opred_observe(void) {
     const uint64_t capped1=own->capped;topr_tick(T++);
     assert(own->capped==capped1 && own->clear[2]>=11 && own->lead_now_pos>330.0);   /* free: the whole lead */
     uintptr_t station=(uintptr_t)X4P(0x2b764d8u);rdisp_item *it=&rdisp_items[rdisp_gen][0];memset(it,0,sizeof(*it));
-    it->object=(unsigned char*)&station;for(unsigned k=0;k<3;k++) it->pose[k]=(float)own->sim.p[k];it->pose[0]+=8000.0f;
+    it->object=(unsigned char*)&station;it->parent=rdisp_zone;for(unsigned k=0;k<3;k++) it->pose[k]=(float)own->sim.p[k];it->pose[0]+=8000.0f;   /* the zone's own child */
     rdisp_item_count[rdisp_gen]=1;
+    /* Another zone's child at that place (stage 3 wide samples those too): other coordinates, no obstacle here. */
+    it->parent=(unsigned char*)&station;{const uint64_t free0=(uint64_t)own->clear[2];topr_tick(T++);assert(!own->clear[1] && (uint64_t)own->clear[2]==free0+1 && own->capped==capped1);}
+    it->parent=rdisp_zone;
     const double before=own->cap;topr_tick(T++);
     assert(own->clear[1]==1 && own->cap<before && before-own->cap<0.5*7200.0*PREDICT_DT+1.0);   /* comes down by half a step at most */
     for(unsigned i=0;i<10;i++) topr_tick(T++);
@@ -424,7 +428,9 @@ static void test_opred_observe(void) {
     topr.pose[0].p[0]+=5000.0;topr_tick(T++);assert(own->resets[OPRED_RESET_JUMP]==1 && own->h_eff==0 && !own->have_end);
     for(unsigned i=0;i<6;i++) topr_tick(T++);
     assert(own->h_eff==3.0 && own->resets[OPRED_RESET_JUMP]==1);
+    opred_zones_rule=0;   /* as before 6 Dec; test_opred_zones has the rest */
     topr_view(topr_ship[0],topr_zone[1],topr_block[0][0],topr_block[0][1]);topr_tick(T++);assert(own->resets[OPRED_RESET_PARENT]==1);
+    opred_zones_rule=1;
     void *none=NULL;memcpy(topr_ship[0]+PREDICT_VIEW_CACHE+PREDICT_VIEW_BLOCK,&none,8);topr_tick(T++);
     assert(own->resets[OPRED_RESET_READ]==1 && !own->ready);
     topr_view(topr_ship[0],topr_zone[1],topr_block[0][0],topr_block[0][1]);topr_tick(T++);assert(own->ready && own->resets[OPRED_RESET_PARENT]==1);
@@ -479,6 +485,162 @@ static void test_opred_highway(void) {
     topr_teardown();
     *(unsigned*)(X4P(PREDICT_VIEW_INDEX))=saved_view;stats.slot=saved_slot;stats.issued=saved_issued;stats.active=saved_active;
     memcpy(X4P(0x2f4b750),saved_bank,sizeof(saved_bank));pnat_base=saved_pnat;
+}
+/* A ship that stops dead (hand test, 6 Dec): its block holds one pose from here on. The first repeat may be a late sample and
+ * is continued; from the second on it stands: no rate, no more 'stale' samples, the drawn ship stays. And a single repeat at
+ * the same speed is still one (as test_opred_highway's). */
+static void test_opred_stopped(void) {
+    unsigned saved_view=*(unsigned*)(X4P(PREDICT_VIEW_INDEX)),saved_slot=stats.slot;uint64_t saved_issued=stats.issued;int saved_active=stats.active;
+    unsigned char saved_bank[0xe0];memcpy(saved_bank,X4P(0x2f4b750),sizeof(saved_bank));unsigned char *saved_pnat=pnat_base;
+    static const double speeds[]={60.0,400.0,2357.0};
+    for(unsigned k=0;k<sizeof(speeds)/sizeof(*speeds);k++) {
+        topr_setup(OPRED_OBSERVE,0);
+        uint64_t T=1;
+        for(;T<=1150;T++) topr_tick(T);
+        const opred_slot *own=&opred_slots[0];
+        topr.v[0][0]=topr.v[0][1]=topr.v[0][3]=topr.v[0][4]=topr.v[0][5]=0;topr.v[0][2]=speeds[k];topr.push[0]=0;
+        for(unsigned i=0;i<4;i++) topr_tick(T++);
+        if(own->ring[(T-1)%OPRED_RING].rates[2]*PREDICT_DT<=OPRED_STALE_MOTION) {topr_teardown();continue;}
+        /* one repeat, then moving on: continued, not a stop */
+        uint64_t stale=own->stale,stopped=own->stopped;
+        topr.frozen=1;topr_tick(T++);topr.frozen=0;topr_tick(T++);topr_tick(T++);
+        assert(own->stale==stale+1 && own->stopped==stopped && own->ring[(T-1)%OPRED_RING].rates[2]>0);
+        /* it stops dead */
+        stale=own->stale;topr.frozen=1;topr_tick(T++);
+        assert(own->stale==stale+1 && own->stopped==stopped && own->ring[(T-1)%OPRED_RING].rates[2]>0);
+        const uint64_t jumps=own->resets[OPRED_RESET_JUMP];uint64_t snaps=0;double swing=0,last=0;
+        for(unsigned i=0;i<160;i++) {
+            topr_tick(T++);
+            const opred_entry *e=&own->ring[(T-1)%OPRED_RING];
+            for(unsigned a=0;a<OPRED_AXES;a++) assert(fabs(e->rates[a])<1e-2);          /* at rest from the second repeat on */
+            if(i==0) snaps=own->snaps;
+            if(i>60) {const double d=fabs(own->display.p[2]-last);if(d>swing) swing=d;}
+            last=own->display.p[2];
+        }
+        printf("own predict stop dead at %.0f m/s: stale %llu stopped %llu snaps after it %llu, drawn step while it stands %.3f m at most\n",speeds[k],
+            (unsigned long long)(own->stale-stale),(unsigned long long)(own->stopped-stopped),(unsigned long long)(own->snaps-snaps),swing);
+        assert(own->stale==stale+1 && own->stopped==stopped+1 && own->resets[OPRED_RESET_JUMP]==jumps && own->snaps-snaps<=1 && swing<0.05);
+        topr_teardown();
+        topr.frozen=0;
+    }
+    {   /* native_gate_own_predict_stop = false: as before, the stop is never taken as one */
+        topr_setup(OPRED_OBSERVE,0);opred_stop_rule=0;uint64_t T=1;
+        for(;T<=1150;T++) topr_tick(T);
+        const opred_slot *own=&opred_slots[0];
+        topr.v[0][0]=topr.v[0][1]=topr.v[0][3]=topr.v[0][4]=topr.v[0][5]=0;topr.v[0][2]=2357.0;topr.push[0]=0;
+        for(unsigned i=0;i<4;i++) topr_tick(T++);
+        topr.frozen=1;for(unsigned i=0;i<20;i++) topr_tick(T++);
+        assert(!own->stopped && own->stale);
+        opred_stop_rule=1;topr_teardown();topr.frozen=0;
+    }
+    *(unsigned*)(X4P(PREDICT_VIEW_INDEX))=saved_view;stats.slot=saved_slot;stats.issued=saved_issued;stats.active=saved_active;
+    memcpy(X4P(0x2f4b750),saved_bank,sizeof(saved_bank));pnat_base=saved_pnat;
+}
+/* The choice of the turn model (native_gate_own_predict_turns): a step of slot ring T at this rate, its h-step prediction off by
+ * e (the axis model, the rate model, constant velocity), scored as the module does. */
+static void topr_choice_step(opred_slot *p,uint64_t T,double rate,double e_axis,double e_rate,double e_held,unsigned autopilot) {
+    const double e[3]={e_axis,e_rate,e_held};opred_entry *now=&p->ring[T%OPRED_RING];
+    memset(now,0,sizeof(*now));now->tick=T;now->valid=now->rates_valid=1;now->autopilot=autopilot;
+    for(unsigned i=0;i<OPRED_AXES;i++) now->rates[i]=rate;
+    const opred_entry *made=&p->ring[(T-opred_horizon)%OPRED_RING];
+    if(made->tick!=T-opred_horizon) return;
+    double actual=0;for(uint64_t t=T-opred_horizon+1;t<=T;t++) actual+=p->ring[t%OPRED_RING].rates[0]*PREDICT_DT;
+    now->predicted=now->disp_valid=1;now->made=T-opred_horizon;
+    for(unsigned k=0;k<3;k++) for(unsigned i=0;i<OPRED_AXES;i++) now->disp[k][i]=actual+e[k];
+    opred_rate_score(p,now);
+}
+static void test_opred_choice(void) {
+    static opred_slot s;const unsigned saved_horizon=opred_horizon;const int saved_armed=opred_armed,saved_stop=opred_stop_rule,saved_turns=opred_turns_rule;
+    opred_horizon=10;opred_armed=0;
+    for(unsigned turns=0;turns<2;turns++) {
+        memset(&s,0,sizeof(s));assert(opred_feel(1,(int)turns,1,1));
+        for(unsigned i=0;i<OPRED_AXES;i++) {opred_rate_reset(&s.rate[i]);s.rate[i].steady=s.rate[i].fitted=OPRED_READY;}
+        opred_rate *yaw=&s.rate[4];uint64_t T=100;
+        /* Turning by hand: the rate model is the best; it draws every axis. */
+        for(unsigned n=0;n<400;n++,T++) topr_choice_step(&s,T,0.3*sin(0.2*(double)T),0.05,0.005,0.03,0);
+        for(unsigned i=0;i<OPRED_AXES;i++) assert(opred_rate_use(&s.rate[i]));
+        /* A minute straight: only noise, and by it a held rate is the best. The turn keeps its model; before, it lost it. */
+        uint64_t checks=yaw->checks;
+        for(unsigned n=0;n<opred_horizon+2;n++,T++) topr_choice_step(&s,T,0,2e-4,1e-4,1e-6,0);
+        checks=yaw->checks;
+        for(unsigned n=0;n<2100;n++,T++) topr_choice_step(&s,T,0,2e-4,1e-4,1e-6,0);
+        for(unsigned i=3;i<OPRED_AXES;i++) assert(opred_rate_use(&s.rate[i])==(int)turns);
+        assert(turns?yaw->checks==checks:yaw->checks==checks+2100);
+        assert(!opred_rate_use(&s.rate[2]));   /* the speed axes choose as ever */
+        /* Models that differ are told apart without a turn too. */
+        topr_choice_step(&s,T,0,2e-4,1e-4,4e-3,0);++T;assert(yaw->checks>checks);
+        for(unsigned n=0;n<400;n++,T++) topr_choice_step(&s,T,0.3*sin(0.2*(double)T),0.05,0.005,0.03,0);
+        assert(opred_rate_use(yaw));
+        /* The autopilot turns with the stick at rest: the rate model is the worst there. It is not drawn, and the hand keeps its
+         * own choice; a prediction across the switch scores in neither. */
+        checks=yaw->checks+yaw->ap_checks;
+        for(unsigned n=0;n<opred_horizon;n++,T++) topr_choice_step(&s,T,0.3*sin(0.2*(double)T),0.02,0.06,0.01,1);
+        assert(yaw->checks+yaw->ap_checks==(turns?checks:checks+opred_horizon));
+        for(unsigned n=0;n<400;n++,T++) topr_choice_step(&s,T,0.3*sin(0.2*(double)T),0.02,0.06,0.01,1);
+        yaw->ap=turns;assert(!opred_rate_use(yaw));
+        yaw->ap=0;assert(opred_rate_use(yaw)==(int)turns && yaw->ap_checks==(turns?400u:0u));
+    }
+    /* Whose autopilot: slot 1's from the bank, slots 2..N from their stores (slots 2, 3 and 8), none of an empty seat. */
+    unsigned char *saved_base=pnat_base;uint64_t saved_target,target=0x1234,none=0;pnat_base=image;
+    memcpy(&saved_target,X4P(OPRED_BANK_AUTOPILOT),8);
+    memcpy(X4P(OPRED_BANK_AUTOPILOT),&target,8);assert(opred_autopilot(1)==1);memcpy(X4P(OPRED_BANK_AUTOPILOT),&none,8);assert(opred_autopilot(1)==0);
+    memcpy(X4P(OPRED_BANK_AUTOPILOT),&saved_target,8);pnat_base=saved_base;
+    const int at=opred_store_offset(OPRED_BANK_AUTOPILOT,8);assert(at>=0 && (unsigned)at+8u<=VPL_BLOCK_MAX);
+    static const unsigned slots[]={2,3,8};
+    for(unsigned k=0;k<3;k++) {
+        unsigned char kept[8];const unsigned slot=slots[k];__typeof__(pslots[slot].seated) seated=pslots[slot].seated;
+        memcpy(kept,pslots[slot].store+at,8);pslots[slot].seated=1;
+        memcpy(pslots[slot].store+at,&target,8);assert(opred_autopilot(slot)==1);memcpy(pslots[slot].store+at,&none,8);assert(opred_autopilot(slot)==0);
+        pslots[slot].seated=0;assert(opred_autopilot(slot)==2);
+        memcpy(pslots[slot].store+at,kept,8);pslots[slot].seated=seated;
+    }
+    /* The keys: before the arm any value, afterwards the same only. */
+    assert(opred_feel(0,0,0,0) && !opred_stop_rule && !opred_turns_rule && !opred_zones_rule && !opred_smooth_rule);
+    assert(opred_feel(1,0,1,1) && !opred_feel(2,0,1,1) && !opred_feel(1,-1,1,1) && !opred_feel(1,0,2,1) && !opred_feel(1,0,1,3));
+    opred_armed=1;assert(opred_feel(1,0,1,1) && !opred_feel(1,1,1,1) && !opred_feel(0,0,1,1) && !opred_feel(1,0,0,1) && !opred_feel(1,0,1,0));
+    opred_armed=0;assert(opred_feel(1,1,1,1));
+    opred_armed=saved_armed;opred_horizon=saved_horizon;opred_stop_rule=saved_stop;opred_turns_rule=saved_turns;
+    puts("own predict choice: the turn model kept through straight flight, the autopilot's scores apart, slots 1, 2, 3 and 8, keys tests PASS");
+}
+/* A zone border at speed (hand test, 6 Dec): X4 hangs the ship in the next zone, its pose in other coordinates. The lead is
+ * kept, whatever the turn; with the rule off, or too slow for a border, it starts over. The second border: back again. */
+static void test_opred_zones(void) {
+    unsigned saved_view=*(unsigned*)(X4P(PREDICT_VIEW_INDEX)),saved_slot=stats.slot;uint64_t saved_issued=stats.issued;int saved_active=stats.active;
+    unsigned char saved_bank[0xe0];memcpy(saved_bank,X4P(0x2f4b750),sizeof(saved_bank));unsigned char *saved_pnat=pnat_base;
+    for(unsigned rule=0;rule<2;rule++) {
+        topr_setup(OPRED_OBSERVE,1);opred_zones_rule=(int)rule;   /* from tick 1010 on both ships fly at 300 m/s and turn */
+        uint64_t T=1;for(;T<=1010;T++) topr_tick(T);
+        for(unsigned border=0;border<2;border++) {
+            for(unsigned s=0;s<2;s++) {   /* the own ship, then another player's */
+                opred_slot *p=&opred_slots[s];
+                for(unsigned i=0;i<200 && !(p->h_eff==3.0 && p->ring[(T-1)%OPRED_RING].rates[2]>2.0*OPRED_CARRY_MIN);i++) topr_tick(T++);
+                assert(p->h_eff==3.0 && p->ring[(T-1)%OPRED_RING].rates[2]>2.0*OPRED_CARRY_MIN);
+                double rates[OPRED_AXES];memcpy(rates,p->ring[(T-1)%OPRED_RING].rates,sizeof(rates));
+                const double lead=p->lead_now_pos;const uint64_t resets=p->resets[OPRED_RESET_PARENT],snaps=p->snaps,distrusts=p->distrusts,carried=p->carried;
+                topr.pose[s].p[0]+=border?-61000.0:61000.0;topr.pose[s].p[2]+=border?17000.0:-17000.0;
+                topr_view(topr_ship[s],topr_zone[border?0:1],topr_block[s][0],topr_block[s][1]);topr_tick(T++);
+                const opred_entry *e=&p->ring[(T-1)%OPRED_RING];
+                if(!rule) {assert(p->resets[OPRED_RESET_PARENT]==resets+1 && p->carried==carried && p->h_eff<3.0 && p->lead_now_pos<0.5*lead);continue;}
+                assert(p->resets[OPRED_RESET_PARENT]==resets && p->carried==carried+1 && p->ready && p->h_eff==3.0 && e->rates_valid);
+                for(unsigned i=0;i<OPRED_AXES;i++) assert(fabs(e->rates[i]-rates[i])<1e-3*(1.0+fabs(rates[i])));   /* the same motion, turning too */
+                assert(fabs(p->lead_now_pos-lead)<0.1*lead && !e->predicted);
+                for(unsigned i=0;i<12;i++) {topr_tick(T++);assert(p->h_eff==3.0 && p->lead_now_pos>0.5*lead);}
+                assert(p->snaps==snaps && p->distrusts==distrusts && p->resets[OPRED_RESET_JUMP]==0);
+            }
+        }
+        if(rule) {   /* nearly at rest: a dock, not a border */
+            opred_slot *p=&opred_slots[0];const uint64_t resets=p->resets[OPRED_RESET_PARENT],carried=p->carried;
+            memset(topr.v[0],0,sizeof(topr.v[0]));memset(topr.u[0],0,sizeof(topr.u[0]));for(unsigned i=0;i<3;i++) topr_tick(T++);
+            const double *v=p->ring[(T-1)%OPRED_RING].rates;assert(sqrt(predict_dot3(v,v))<OPRED_CARRY_MIN);
+            topr_view(topr_ship[0],topr_zone[1],topr_block[0][0],topr_block[0][1]);topr_tick(T++);
+            assert(p->resets[OPRED_RESET_PARENT]==resets+1 && p->carried==carried);
+        }
+        topr_teardown();
+    }
+    opred_zones_rule=1;
+    *(unsigned*)(X4P(PREDICT_VIEW_INDEX))=saved_view;stats.slot=saved_slot;stats.issued=saved_issued;stats.active=saved_active;
+    memcpy(X4P(0x2f4b750),saved_bank,sizeof(saved_bank));pnat_base=saved_pnat;
+    puts("own predict zones: the lead kept over a zone border, own and other ships, a reset with the rule off or at a dock tests PASS");
 }
 static void test_opred_present(void) {
     unsigned saved_view=*(unsigned*)(X4P(PREDICT_VIEW_INDEX)),saved_slot=stats.slot;uint64_t saved_issued=stats.issued;int saved_active=stats.active;
@@ -641,6 +803,6 @@ static void test_opred_widths(void) {
     opred_present_stale=opred_present_previous=opred_present_thread=0;pilot_slot_count=saved_count;
 }
 static void test_own_predict(void) {
-    test_opred_features();test_opred_models();test_opred_rate();test_opred_observe();test_opred_highway();test_opred_present();test_opred_arming();test_opred_widths();
+    test_opred_features();test_opred_models();test_opred_rate();test_opred_observe();test_opred_highway();test_opred_stopped();test_opred_choice();test_opred_zones();test_opred_present();test_opred_arming();test_opred_widths();
     printf("own predict features/command and response models/observe end to end/correction policy/reset causes/present swap/arming/widths tests PASS\n");
 }

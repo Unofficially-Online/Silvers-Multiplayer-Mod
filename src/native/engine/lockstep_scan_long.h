@@ -138,8 +138,8 @@ static int scl_arm(void) {
 }
 static void scl_stop(void) {scl_armed=0;memset(scl_slots,0,sizeof(scl_slots));}
 static int scl_status(char *out,size_t capacity) {
-    char slots[PILOT_SLOTS*8+2]="-";int k=0;
-    for(unsigned i=0;i<PILOT_SLOTS && i<pilot_slot_count;i++)
+    char slots[PILOT_SLOTS*48+2]="-";int k=0;   /* a slot's text at its format's widest is 45 bytes; the append never passes the end */
+    for(unsigned i=0;i<PILOT_SLOTS && i<pilot_slot_count && (size_t)k+48<=sizeof(slots);i++)
         k+=snprintf(slots+k,sizeof(slots)-(size_t)k,"%s%u:%d%d%d",i?",":"",i+1,scl_mode_on(i+1),scl_slots[i].held,scl_slots[i].charging);
     int n=snprintf(out,capacity,"armed=%d slots=%s starts=%llu sends=%llu lost=%llu cancelled=%llu refused=%llu no_resource=%llu last=%llu/%.4f why=%s",
         scl_armed,slots,(unsigned long long)scl_starts,(unsigned long long)scl_sends,(unsigned long long)scl_lost,(unsigned long long)scl_cancelled,

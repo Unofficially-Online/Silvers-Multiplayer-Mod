@@ -245,9 +245,35 @@ static void swatch_close(const char *ended) {
     }
     swatch_open=0;swatch_open_samples=0;swatch_have_base=0;
 }
+/* After a world teardown (X4's Exit to main menu; the crash note's teardown, seen by this poll as well): one
+ * TEARDOWN_SAMPLE line per poll with the main and the UI thread's stacks, whether the gate still runs or not, up to
+ * SWATCH_TEARDOWN_SAMPLES (20 s). 5 Dec: the leaver's X4 ended with 574 4-15 s after the teardown, the gate stopped and
+ * nothing written; the last lines say where its threads were. */
+#define SWATCH_TEARDOWN_SAMPLES 80u
+static unsigned swatch_teardown_samples;
+static int64_t swatch_teardown_since;
+static char swatch_teardown_stacks[2][1400];
+static void swatch_teardown_poll(void) {
+    LARGE_INTEGER now;QueryPerformanceCounter(&now);
+    if(!swatch_teardown_since) {
+        if(!crash_note_teardown_seen()) return;
+        swatch_teardown_since=now.QuadPart;
+    }
+    if(swatch_teardown_samples>=SWATCH_TEARDOWN_SAMPLES || !InterlockedCompareExchange(&crash_note_armed,0,0)) return;
+    swatch_follow(&swatch_threads[0],main_thread);swatch_follow(&swatch_threads[1],ui_thread);
+    swatch_stack(&swatch_threads[0],swatch_teardown_stacks[0],sizeof(swatch_teardown_stacks[0]));
+    swatch_stack(&swatch_threads[1],swatch_teardown_stacks[1],sizeof(swatch_teardown_stacks[1]));
+    char at[40];swatch_wall(at,sizeof(at));
+    const int n=snprintf(swatch_line,sizeof(swatch_line),"[X4LAN] NATIVE_GATE TEARDOWN_SAMPLE n=%u ms=%llu at=%s flag=%d active=%d main=%s frame=%s\r\n",
+                         swatch_teardown_samples+1,(unsigned long long)swatch_ms(swatch_teardown_since,now.QuadPart),at,mt_world_going(),
+                         (int)InterlockedCompareExchange((volatile LONG *)&stats.active,0,0),swatch_teardown_stacks[0],swatch_teardown_stacks[1]);
+    if(n>0 && (size_t)n<sizeof(swatch_line)) swatch_write(swatch_line,n);
+    ++swatch_teardown_samples;
+}
 /* One poll of the watch thread. */
 static void swatch_poll(void) {
     InterlockedIncrement64(&swatch_polls);
+    swatch_teardown_poll();
     const int active=InterlockedCompareExchange((volatile LONG *)&stats.active,0,0) && stats.issued && !(boot_mode && boot_phase<3);
     if(active && !swatch_was_active) swatch_modules_take();   /* a gate start: the modules of the loaded game */
     swatch_was_active=active;

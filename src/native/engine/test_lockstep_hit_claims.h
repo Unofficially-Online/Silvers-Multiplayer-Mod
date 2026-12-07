@@ -77,6 +77,28 @@ static void test_hit_mux(void) {
         with.ui=ui;with.ui_len=sizeof(ui);n=input_mux_encode(&with,built,sizeof(built));
         assert(built[2]==INPUT_KIND_CHAT && built[2+2+sizeof(chat)]==INPUT_KIND_UI && input_mux_decode(built,n,&out,&why) && out.chat_len==sizeof(chat) && out.ui_len==sizeof(ui));
         built[4]=2;assert(!input_mux_decode(built,n,&out,&why) && !strcmp(why,"chat_version"));}
+    /* The periodic save report (native_gate_save_adapt): a container alone, between the UI events and the relayed calls,
+     * exactly 9 bytes, its version checked. */
+    {   static const unsigned char save[INPUT_SAVE_BYTES]={INPUT_SAVE_VERSION,0x50,0x46,0,0,0x7a,0x1e,0,0},ui[]={INPUT_UI_VERSION,1},
+            ffi[]={INPUT_FFI_VERSION,0};
+        unsigned char built[48];input_sections with;memset(&with,0,sizeof(with));with.save=save;with.save_len=sizeof(save);
+        size_t n=input_mux_encode(&with,built,sizeof(built));
+        assert(n==2+2+sizeof(save) && built[2]==INPUT_KIND_SAVE && input_mux_decode(built,n,&out,&why) && out.save_len==sizeof(save) && !memcmp(out.save,save,sizeof(save)));
+        with.ui=ui;with.ui_len=sizeof(ui);with.ffi=ffi;with.ffi_len=sizeof(ffi);n=input_mux_encode(&with,built,sizeof(built));
+        assert(built[2]==INPUT_KIND_UI && built[2+2+sizeof(ui)]==INPUT_KIND_SAVE && built[2+2+sizeof(ui)+2+sizeof(save)]==INPUT_KIND_FFI);
+        assert(input_mux_decode(built,n,&out,&why) && out.save_len==sizeof(save) && out.ui_len==sizeof(ui) && out.ffi_len==sizeof(ffi));
+        built[2+2+sizeof(ui)+2]=2;assert(!input_mux_decode(built,n,&out,&why) && !strcmp(why,"save_length"));
+        with.save_len=8;assert(!input_mux_encode(&with,built,sizeof(built)));}
+    /* The map's changes (native_gate_map_fresh): a container alone, 1 to 4 changes of 6 bytes, its version checked. */
+    {   static const unsigned char view[INPUT_MAPVIEW_MAX+INPUT_MAPVIEW_OP]={INPUT_MAPVIEW_VERSION,1,0x7b};
+        unsigned char built[48];input_sections with;memset(&with,0,sizeof(with));with.mapview=view;
+        for(unsigned ops=1;ops<=4;ops++) {
+            with.mapview_len=1+ops*INPUT_MAPVIEW_OP;const size_t n=input_mux_encode(&with,built,sizeof(built));
+            assert(n==4+with.mapview_len && built[2]==INPUT_KIND_MAPVIEW && input_mux_decode(built,n,&out,&why) && out.mapview_len==with.mapview_len);
+            built[4]=2;assert(!input_mux_decode(built,n,&out,&why) && !strcmp(why,"mapview_length"));
+        }
+        with.mapview_len=1;assert(!input_mux_encode(&with,built,sizeof(built)));
+        with.mapview_len=1+5*INPUT_MAPVIEW_OP;assert(!input_mux_encode(&with,built,sizeof(built)));}
     assert(!input_mux_decode(pilot,PILOT_RECORD_BYTES-1,&out,&why) && !strcmp(why,"pilot_length"));
     assert(input_mux_decode(orders,sizeof(orders),&out,&why) && out.orders==orders && out.orders_len==sizeof(orders));
     /* Legacy forms are their own canonical encoding. */

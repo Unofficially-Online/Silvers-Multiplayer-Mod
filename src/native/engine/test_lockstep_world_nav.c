@@ -1,4 +1,5 @@
 /* Owned-memory reads and actual-image data pins only. Never executes X4 code. */
+#define X4LAN_GATE_TEST   /* compile only what these tests reach (lockstep_gate.c) */
 #include "lockstep_gate.c"
 #ifdef NDEBUG
 #undef NDEBUG

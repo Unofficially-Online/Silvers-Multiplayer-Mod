@@ -45,6 +45,9 @@
 #define SINIT_STOP_REASON 254u
 #define SINIT_CATS 8u
 #define SINIT_CHECK_PER_TICK 16u
+#ifndef SINIT_OWNED_DUE
+#define SINIT_OWNED_DUE 1   /* the gate: its check turns (lockstep_gate.c check_turn); all 2,299 sites are read */
+#endif
 #define SINIT_MEASURE_FILL 0xa5u
 #define SINIT_MEASURE_ROWS 2048u
 #define SINIT_MEASURE_PER_SITE 4u
@@ -326,7 +329,7 @@ static void sinit_measure_tick(void) {
 }
 /* Main-thread tick check; any failure stops the gate with reason 254. */
 static int sinit_check(void) {
-    if(!sinit_owned()) {sinit_stage="site_changed";InterlockedIncrement64(&sinit_failures);return 0;}
+    if(SINIT_OWNED_DUE && !sinit_owned()) {sinit_stage="site_changed";InterlockedIncrement64(&sinit_failures);return 0;}
     for(unsigned k=0;k<SINIT_CHECK_PER_TICK;k++) {
         const unsigned i=sinit_check_at++%SINIT_SITES;
         if(!sinit_pin_ok(i)) {sinit_stage="block_changed";InterlockedIncrement64(&sinit_failures);return 0;}

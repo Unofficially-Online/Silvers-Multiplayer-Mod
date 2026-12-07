@@ -139,7 +139,8 @@ late_menu = menu
 Menus = {{name = 'MapMenu'}}
 """
 
-START_ROWS = ['header', 'x4lan_lobby_public', 'x4lan_lobby_players', 'x4lan_lobby_dropin', 'x4lan_lobby_company', 'x4lan_lobby_name',
+START_ROWS = ['header', 'x4lan_lobby_public', 'x4lan_lobby_players', 'x4lan_lobby_dropin', 'x4lan_lobby_company', 'x4lan_lobby_seta',
+              'x4lan_lobby_name',
               'x4lan_lobby_host', 'header', 'x4lan_lobby_code', 'x4lan_lobby_joincode', 'x4lan_lobby_join',
               'header', 'x4lan_lobby_browse', 'x4lan_lobby_game_none', 'header', 'x4lan_lobby_lan_none']
 LINES = ['header'] * 6 + ['line']
@@ -788,11 +789,13 @@ end
 """)
         self.state(lua, "{stamp = 1, phase = 'idle', lines = {}}")
         self.open(g)
-        self.assertEqual(self.ids(g), LINES + [i for i in START_ROWS if i not in ('x4lan_lobby_players', 'x4lan_lobby_dropin', 'x4lan_lobby_company')]
+        self.assertEqual(self.ids(g), LINES + [i for i in START_ROWS if i not in ('x4lan_lobby_players', 'x4lan_lobby_dropin', 'x4lan_lobby_company',
+                                                                             'x4lan_lobby_seta')]
                          + REPORT_ROWS)
         self.assertTrue(any('DRAW_ERROR x4lan_lobby_players' in t for t in self.logs(g)))
         self.assertTrue(any('DRAW_ERROR x4lan_lobby_dropin' in t for t in self.logs(g)))
         self.assertTrue(any('DRAW_ERROR x4lan_lobby_company' in t for t in self.logs(g)))
+        self.assertTrue(any('DRAW_ERROR x4lan_lobby_seta' in t for t in self.logs(g)))
         # a state that breaks the rows: the lines are drawn
         lua.execute("X4LAN_LOBBY.state = setmetatable({phase = 'idle'}, {__index = function(_, key) error('bad state ' .. key) end})")
         self.open(g)

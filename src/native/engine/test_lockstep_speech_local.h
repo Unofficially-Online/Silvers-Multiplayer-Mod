@@ -4,6 +4,8 @@ static int test_spl_catching_up(void) {return test_spl_catching;}
 static int test_spl_is_a(void *p,int klass) {return klass==0x58 && ((unsigned char*)p)[0x200]==0x58;}
 static int test_spl_next_seen;
 static void test_spl_next(void *data) {(void)data;test_spl_next_seen=spl_muted;}   /* the mute state the line's sound start finds */
+static uint16_t test_spl_site_seen;
+static void test_spl_next_site(void *data) {(void)data;test_spl_site_seen=speak_mute_site();}   /* the site the line's sound start finds */
 static unsigned char test_spl_option_value=1,test_spl_entity[0x20];
 static unsigned char test_spl_option(void *config,const char *key,unsigned char fallback) {(void)config;(void)key;(void)fallback;return test_spl_option_value;}
 static void *test_spl_speaker(void *player,void **out) {*out=player?test_spl_entity:NULL;return out;}
@@ -70,6 +72,27 @@ static void test_speech_local(void) {
      spl_owner_enter(1);assert(!spl_muted && spl_owner_depth==1);spl_owner_leave();   /* its own mission's line */
      stats.slot=2;assert(spl_frame()==1);
      assert(spl_status((char[320]){0},320)>0);}
+    /* The lazy site (the four SpeakNextLine calls hooked, spl_lazy): an owned frame changes the answer and not the site; a
+     * line that starts takes the answer onto the site, the outermost frame's end after it and the probe's frame put the
+     * step's answer back; a noted speaker's line outside every frame gets its owner's answer and the step's right after. */
+    {   static unsigned char sp[0x40];const uint64_t id=0x99;memcpy(sp+8,&id,8);memset(spl_speakers,0,sizeof(spl_speakers));
+        assert(stats.slot==2 && spl_muted==1 && speak_mute_site()==SPEAK_MUTE_PATCHED);
+        spl_lazy=1;spl_next_original=test_spl_next_site;const uint64_t toggles=spl_toggles,flips=spl_flips;
+        spl_owner_enter(2);assert(!spl_muted && speak_mute_site()==SPEAK_MUTE_PATCHED && spl_toggles==toggles && spl_flips==flips+1);
+        spl_owner_enter(2);spl_owner_leave();spl_owner_leave();assert(spl_muted==1 && spl_toggles==toggles && spl_flips==flips+2);
+        spl_owner_enter(2);spl_next(sp);assert(test_spl_site_seen==SPEAK_MUTE_ORIGINAL && spl_toggles==toggles+1);   /* the frame's answer */
+        spl_next(sp);assert(test_spl_site_seen==SPEAK_MUTE_ORIGINAL && spl_toggles==toggles+1);
+        spl_owner_leave();assert(spl_muted==1 && speak_mute_site()==SPEAK_MUTE_PATCHED && spl_toggles==toggles+2);
+        spl_owner_enter(3);spl_next(sp);assert(test_spl_site_seen==SPEAK_MUTE_PATCHED && spl_toggles==toggles+2);spl_owner_leave();
+        assert(spl_site(0) && speak_mute_site()==SPEAK_MUTE_ORIGINAL && spl_muted==1);                              /* a site left behind */
+        assert(spl_frame()==1 && speak_mute_site()==SPEAK_MUTE_PATCHED && spl_toggles==toggles+4);                   /* the probe's frame */
+        spl_speaker_note(id,2,SPL_KIND_READOUT);spl_next(sp);
+        assert(test_spl_site_seen==SPEAK_MUTE_ORIGINAL && spl_muted==1 && speak_mute_site()==SPEAK_MUTE_PATCHED && spl_toggles==toggles+6);
+        /* the four calls going: the site holds the answer again, and changes go to it at once */
+        spl_lazy=0;spl_owner_enter(2);assert(speak_mute_site()==SPEAK_MUTE_ORIGINAL);spl_owner_leave();assert(speak_mute_site()==SPEAK_MUTE_PATCHED);
+        spl_next_original=NULL;memset(spl_speakers,0,sizeof(spl_speakers));
+        {char status[512];assert(spl_status(status,sizeof(status))>0 && strstr(status," lazy=0 site_muted=1 flips="));}
+    }
     /* The target readout: the option check notes the player's speaker (by its ID) for the scope's slot (slot 1 outside
      * every scope) when the option is on; that speaker's next line is voiced on that slot's client only, the step's
      * answer back after it; another speaker is nobody's. */

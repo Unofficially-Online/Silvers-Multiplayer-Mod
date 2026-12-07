@@ -212,10 +212,22 @@ static void actor_all_ship_execute(actor_all_ship_fn original,void *self,uint64_
 }
 /* Pathing Agent update, any thread, no fixture match. */
 typedef void (*actor_all_agent_fn)(void *,void *,float,double,unsigned char);
+/* path_lean: the identity of the agent whose update follows on this thread, as the parallel pathing pass's key stage
+ * found it in the same pass (the same read of the object's runtime ID and the same lookup; the simulation is parked in
+ * between). Set and cleared around each update by ppar_run_group. */
+static __thread const void *actor_all_hint_agent;static __thread uint64_t actor_all_hint_id;static __thread unsigned actor_all_hint_klass;
 static void actor_all_agent_execute(actor_all_agent_fn original,void *self,void *commands,float dt,double time,unsigned char cheap,uint64_t *rng) {
-    int timed=actor_all_timed();uint64_t t0=timed?__builtin_ia32_rdtsc():0;unsigned klass;unsigned char *object=NULL;
+    int timed=actor_all_timed();uint64_t t0=timed?__builtin_ia32_rdtsc():0;unsigned klass=0;unsigned char *object=NULL;
     if(actor_all_agent_depth) {actor_all_count(ACTOR_ALL_AGENT,AA_NESTED);original(self,commands,dt,time,cheap);return;}
-    uint64_t id=rng && actor_all_read((unsigned char*)self+ACTOR_ALL_AGENT_OBJECT,&object,8)?actor_all_identity(object,&klass):0;
+    uint64_t id;
+    if(rng && lean_mode && actor_all_hint_agent==self && actor_all_hint_id) {
+        id=actor_all_hint_id;klass=actor_all_hint_klass;
+        if(lean_mode==2) {   /* check: the old way beside it; a difference is counted and the old value used */
+            unsigned fresh_klass=0;
+            const uint64_t fresh=actor_all_read((unsigned char*)self+ACTOR_ALL_AGENT_OBJECT,&object,8)?actor_all_identity(object,&fresh_klass):0;
+            if(fresh!=id || (fresh && fresh_klass!=klass)) {InterlockedIncrement64(&lean_hint_bad);id=fresh;klass=fresh_klass;}
+        }
+    } else id=rng && actor_all_read((unsigned char*)self+ACTOR_ALL_AGENT_OBJECT,&object,8)?actor_all_identity(object,&klass):0;
     if(!id) {actor_all_count(ACTOR_ALL_AGENT,AA_UNMAPPED);original(self,commands,dt,time,cheap);return;}
     uint32_t dt_bits;uint64_t time_bits;memcpy(&dt_bits,&dt,4);memcpy(&time_bits,&time,8);
     actor_all_scope c;actor_all_open(&c,ACTOR_ALL_AGENT,rng,actor_all_key(ACTOR_ALL_AGENT,stats.issued,id,dt_bits,0,time_bits),id,klass,t0,timed);

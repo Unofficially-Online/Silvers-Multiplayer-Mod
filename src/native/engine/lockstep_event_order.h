@@ -238,6 +238,7 @@ static uint64_t event_order_find(const unsigned char *batch,uint64_t count,const
 static int (*event_order_scope_enter)(void *source);
 static void (*event_order_scope_leave)(int scope);
 static void (*event_order_scope_forward)(int scope,void *event,double time);   /* inside that scope, after the delivery */
+static void (*event_order_catch_up)(void *source);   /* before a delivery, outside every scope (lockstep_anim_clock.h: the owner's units) */
 static void event_order_deliver_with(event_order_deliver_fn native,unsigned char *batch,const volatile uint64_t *count_slot,
                                      void *source,void *event,double time) {
     /* After any failure the remaining calls stay native until the gate stops (80). */
@@ -254,6 +255,7 @@ static void event_order_deliver_with(event_order_deliver_fn native,unsigned char
     event_order_marks[j].event=NULL;event_order_next=j+1;
     double due;memcpy(&due,&e.time,8);
     if(e.source) {
+        if(event_order_catch_up) event_order_catch_up(e.source);
         const int scope=event_order_scope_enter?event_order_scope_enter(e.source):0;
         event_rng_deliver(native,e.source,e.event,due); /* native unless native_gate_event_rng is armed */
         if(scope && event_order_scope_forward) event_order_scope_forward(scope,e.event,due);

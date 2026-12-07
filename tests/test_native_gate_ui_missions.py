@@ -311,6 +311,101 @@ class ConversationTests(unittest.TestCase):
         self.assertEqual([p[2][:2] for p in uirep.values(g.pushed)], ['01', '07', '05'])
         self.assertEqual(uirep.values(g.stock_calls), [])                              # nothing ran on the capturing client
 
+    # The calls X4's menu helper makes when a menu closes (helper.lua closeMenu: UnsuspendConversation before every result;
+    # CancelConversation or ReturnFromMenu from a menu opened while anybody talked). 6 Dec, the user's game: player 2's
+    # Comm showed "another player is in a conversation" each time, and then worked.
+    OTHER = 'Multiplayer: another player is in a conversation - nothing happened.'
+    RUNNING = 'Multiplayer: another conversation is running - nothing happened.'
+
+    def status_session(self, slot, owner, manager='1.0'):
+        """gate.conversation_owner_status as lockstep_conversation_owner.h writes it, and may / take by its rules."""
+        lua, g = self.owner_session(slot)
+        lua.execute(r"""
+          CONV_OWNER,CONV_MANAGER=%d,'%s'
+          gate.conversation_owner_status=function() return 'armed=1 why=- owner='..CONV_OWNER..' since=0 left_idle=0 manager='..CONV_MANAGER..' taken=0 busy=0 refused=0' end
+          gate.conversation_owner_may=function(k) owner_calls[#owner_calls+1]='may:'..k
+            if CONV_OWNER~=0 then return CONV_OWNER==k and 1 or 0 end
+            return k==1 and 1 or 0 end
+          gate.conversation_owner_take=function(k) owner_calls[#owner_calls+1]='take:'..k;return CONV_OWNER==0 and CONV_MANAGER=='1.0' and 1 or 0 end
+          LOCAL=1;S.tick=100
+        """ % (owner, manager))
+        return lua, g
+
+    def refusals(self, g):
+        return [l for l in uirep.values(g.logs) if l.startswith('UI_REPLAY_REFUSED')]
+
+    def test_a_comm_of_player_k_is_silent_and_captured(self):
+        for slot in (2, 3, 8):
+            lua, g = self.status_session(slot, 0)
+            before = lua.eval('S.refused')
+            lua.execute("env.UnsuspendConversation();env.StartConversationFromMenu('default',make_id('100'),make_id('200'))")   # the helper's order
+            self.assertEqual([p[2][:2] for p in uirep.values(g.pushed)], ['01'])
+            self.assertEqual((uirep.values(g.notices), self.refusals(g), uirep.values(g.owner_calls)), ([], [], []))   # not counted as refused either
+            self.assertEqual((lua.eval('S.refused'), lua.eval('S.conv_routine')), (before, 1))
+            self.assertEqual(uirep.values(g.stock_calls), [])           # the manager is simulation: never run on one client
+
+    def test_the_owners_calls_are_captured_and_replayed_in_its_scope(self):
+        for slot in (2, 3, 8):
+            lua, g = self.status_session(slot, slot, '4.1')
+            lua.execute('env.UnsuspendConversation();env.ReturnFromMenu();env.UnsuspendConversation();env.CancelConversation()')
+            pushed = uirep.values(g.pushed)
+            self.assertEqual([p[2] for p in pushed], ['0600', '0400', '0600', '0500'])
+            self.assertEqual((uirep.values(g.notices), self.refusals(g)), ([], []))
+            lua.execute(f"LOCAL=0;DUE={{[110]='{slot}:73:0600;{slot}:73:0400'}};S.apply(110)")
+            self.assertEqual(uirep.values(g.stock_calls), [f'scope:{slot}', 'UnsuspendConversation:', f'unscope:{slot}', f'scope:{slot}', 'ReturnFromMenu:', f'unscope:{slot}'])
+
+    def test_player_1_is_as_before_with_nobody_talking(self):
+        lua, g = self.status_session(1, 0)
+        lua.execute('env.UnsuspendConversation();env.CancelConversation()')
+        self.assertEqual([p[2] for p in uirep.values(g.pushed)], ['0600', '0500'])
+        self.assertEqual((uirep.values(g.notices), self.refusals(g)), ([], []))
+
+    def test_closing_a_menu_while_another_player_talks_says_nothing(self):
+        for slot, owner in ((1, 2), (2, 1), (3, 2), (8, 3)):
+            lua, g = self.status_session(slot, owner, '4.1')
+            lua.execute('env.UnsuspendConversation();env.CancelConversation();env.UnsuspendConversation();env.ReturnFromMenu()')
+            self.assertEqual((uirep.values(g.pushed), uirep.values(g.notices), self.refusals(g), uirep.values(g.stock_calls)), ([], [], [], []))
+
+    def test_an_answer_to_another_players_conversation_is_still_refused_aloud(self):
+        for name, args in (('SelectDialogOption', '1'), ('SelectBackOption', ''), ('ProceedFromMenu', "'x'")):
+            lua, g = self.status_session(2, 1, '4.1')
+            lua.execute(f'env.{name}({args})')
+            self.assertEqual((uirep.values(g.pushed), uirep.values(g.notices)), ([], ['100:' + self.OTHER]))
+            self.assertEqual(self.refusals(g), [f'UI_REPLAY_REFUSED what={name} why=slot'])
+
+    def test_a_scripts_conversation_is_refused_aloud_to_players_2_and_up(self):
+        for slot in (2, 3, 8):                                          # nobody owns it and it runs: the player may have meant it
+            lua, g = self.status_session(slot, 0, '4.1')
+            lua.execute('env.UnsuspendConversation()')
+            self.assertEqual(uirep.values(g.notices), [])
+            lua.execute('env.CancelConversation()')
+            self.assertEqual(uirep.values(g.notices), ['100:' + self.OTHER])
+        lua, g = self.status_session(2, 0, '1.0')                       # nobody talks at all: as X4 for its own player
+        lua.execute('env.CancelConversation();env.ReturnFromMenu()')
+        self.assertEqual((uirep.values(g.notices), self.refusals(g)), ([], []))
+
+    def test_without_the_status_the_calls_are_refused_as_before(self):
+        lua, g = self.status_session(2, 1, '4.1')
+        for broken in ('gate.conversation_owner_status=nil', "gate.conversation_owner_status=function() error('x') end", "gate.conversation_owner_status=function() return '' end"):
+            lua.execute(broken + ';logs_at=#logs;env.UnsuspendConversation()')
+            self.assertEqual(uirep.values(g.logs)[-1], 'UI_REPLAY_REFUSED what=UnsuspendConversation why=slot')
+
+    def test_the_player_whose_start_found_the_conversation_taken_is_told(self):
+        for slot in (1, 2, 3, 8):
+            owner = 2 if slot != 2 else 1
+            for client in (slot, 4):                                    # its own client, and somebody else's
+                lua, g = self.status_session(client, owner, '4.1')
+                start = '01' + self.start_hex(lua, "'default',make_id('100')")
+                lua.execute(f"LOCAL=0;DUE={{[110]='{slot}:73:{start}'}};S.apply(110)")
+                self.assertEqual(uirep.values(g.results)[-1], '110:0')
+                self.assertEqual(uirep.values(g.notices), ['100:' + self.OTHER] if client == slot else [])
+                self.assertIsNone(g.FAILED)
+        for owner, text in ((3, []), (0, ['100:' + self.RUNNING])):     # its own already (a double click); a script's
+            lua, g = self.status_session(3, owner, '4.1')
+            start = '01' + self.start_hex(lua, "'default',make_id('100')")
+            lua.execute(f"LOCAL=0;DUE={{[110]='3:73:{start}'}};S.apply(110)")
+            self.assertEqual(uirep.values(g.notices), text)
+
     def test_slot_k_start_is_signalled_in_its_scope_with_the_generation_open(self):
         for client in (1, 2):
             lua, g = self.owner_session(client)
@@ -713,6 +808,90 @@ class MissionsPerPlayerProbeTests(ProbeTests):
             c, calls, logs = go({2: {'active': [4, 'upkeep']}}, prelude=prelude)
             self.assertTrue(any('CONTINUE_ACTIVE_FAILED' in line and why in line for line in c.errors()), logs[-3:])
 
+    def test_a_continued_session_shows_each_slots_active_mission_on_its_hud(self):
+        # User, 6 Dec (save 001-t72920, player 2 in chapter 5 of its story): after the load the HUD's mission panel is left
+        # with X4's one saved active mission, player 1's first one, as X4 tells the panel of a change only from its own
+        # SetActiveMission and the gate's table (mpp_active_set) does not call it. So each slot's is made active once more by
+        # X4's call, in its scope, 20 ticks into the pilot window (40): the gate's value to none, then the run.
+        shown = PROBE_MPP + r'''
+          gate.mpp_first=function(name) return name==nil and 'first=2/0 owned=2' or 1 end
+          gate.mpp_owner=function(text) return ({['12']=2,['15']=3,['16']=8})[text] or 1 end
+          gate.mpp_claim=function() return 1 end
+          active_now={}
+          gate.mpp_active_set=function(k,id)
+            active_now[k]=id~='0' and id or nil
+            mpp_calls[#mpp_calls+1]='active:'..k..':'..id..'@'..state.issued;return 1
+          end
+          gate.mpp_state=function()
+            local out={}
+            for k=2,8 do if active_now[k] then out[#out+1]=k..':'..string.format('%x',tonumber(active_now[k])) end end
+            return 'v2||'..table.concat(out,',')
+          end
+          gate.mpp_scope=function(k) return NO_SCOPE==k and 0 or 1 end
+          gate.mpp_unscope=function() return 1 end
+          bypassed=0
+          gate.ui_replay_bypass=function(on) bypassed=on end
+          gate.ui_missions_cue_ref=function(id) return GONE~=id and string.format('%024x',tonumber(id)) or nil end
+          gate.ui_missions_run=function(k,hex)
+            assert(bypassed==1 and not active_now[k],'outside the bypass, or the mission still active')
+            mpp_calls[#mpp_calls+1]='run:'..k..':'..hex..'@'..state.issued
+            if RUN_REFUSE then return 1,'SetActiveMission('..tonumber(hex:sub(3),16)..')=0' end
+            active_now[k]=tostring(tonumber(hex:sub(3),16))
+            return 1,'SetActiveMission('..active_now[k]..')=1'
+          end
+          GetNumMissions=function() return state.issued>0 and 6 or 0 end
+          GetMissionDetails=function(i) if i<=6 then return 10+i,'mission '..(10+i),'',0,'','plot' end end
+          match_asks={}
+          require('ffi').C.GetPlayerGalaxyID=function() return 77 end
+          SignalObject=function(object,name,value,ask) if name=='x4lan_owners_match' then match_asks[#match_asks+1]=ask end end
+        '''
+
+        def go(prelude='', clients=2, **extra):
+            slots = {k: {'active': [i, 'plot']} for k, i in ((2, 2), (3, 5), (8, 6)) if k <= clients}
+            c = self.client(2, prelude=shown + prelude, native_gate_continue={'name': 'c1-t3600', 'slots': slots}, **dict(
+                dict(native_gate_missions_per_player=True, native_gate_script_rng='key', native_gate_plot_owned=[['Story_Yaki_P2', 2]]), **extra))
+            c.lua.execute("registered['X4LAN_Milestones.OwnersEnd'](nil,0);X4LAN_CONFIG.native_gate_clients=%d;X4LAN_CONFIG.native_gate_pilot_window={40,100000}" % clients)
+            for tick in range(1, 64):
+                c.tick(tick, ['', ''])
+                if tick == 2:
+                    c.lua.execute("for _,j in ipairs(match_asks) do registered['X4LAN_Milestones.Match'](nil,j..':0') end")
+            return c, [call for call in c.values('mpp_calls') if call.startswith(('active', 'run'))], c.values('logs')
+
+        c, calls, logs = go()
+        ref = {k: '02' + '%024x' % m for k, m in ((2, 12), (3, 15), (8, 16))}
+        self.assertEqual(c.errors(), [], logs[-3:])
+        self.assertEqual(calls, ['active:2:12@32', 'active:2:0@60', 'run:2:%s@60' % ref[2]])   # once
+        self.assertTrue(any('CONTINUE_ACTIVE_SHOWN name=c1-t3600 tick=60 slots=2:12:set' in line for line in logs), logs[-3:])
+        # every slot 2..8, each its own
+        c, calls, logs = go(clients=8)
+        self.assertEqual([call for call in calls if call.startswith('run')], ['run:%d:%s@60' % (k, ref[k]) for k in (2, 3, 8)])
+        # what X4 would not take leaves the gate's value as it was, and is said on screen
+        for prelude, why, runs in (("RUN_REFUSE=true", 'refused:SetActiveMission(12)=0', 1), ("NO_SCOPE=2", 'no_scope', 0), ("GONE='12'", 'gone', 0)):
+            c, calls, logs = go(prelude)
+            self.assertEqual(len([call for call in calls if call.startswith('run')]), runs)
+            self.assertEqual(c.lua.eval('active_now[2]'), '12', why)
+            self.assertTrue(any('CONTINUE_ACTIVE_FAILED' in line and '2:12:' + why in line for line in c.errors()), logs[-3:])
+
+    def test_every_hud_is_told_of_the_active_mission_once(self):
+        # lockstep_hud_events.h: a player 2..N without an active mission (and a late joiner) had player 1's on its HUD. Told on
+        # every client at one tick: 24 into the window (38 at the earliest, behind a continue's active missions of 32).
+        told = PROBE_MPP + r'''
+          gate.hud_mission=function() mpp_calls[#mpp_calls+1]='hud@'..state.issued;return HUD_REFUSE and 0 or 1 end
+          gate.hud_event_status=function() return 'why=x' end
+        '''
+        for slot in (1, 2):
+            for prelude, done in (('', 1), ('HUD_REFUSE=true', 0)):
+                c = self.client(slot, prelude=told + prelude, native_gate_missions_per_player=True, native_gate_script_rng='key')
+                for tick in range(1, 60):
+                    c.tick(tick, ['', ''])
+                self.assertEqual(c.errors(), [])
+                self.assertEqual([call for call in c.values('mpp_calls') if call.startswith('hud')], ['hud@38'])
+                self.assertTrue(any('HUD_MISSION tick=38 why=window told=%d why=x' % done in line for line in c.values('logs')))
+        c = self.client(2, prelude=told, native_gate_missions_per_player=False)
+        for tick in range(1, 60):
+            c.tick(tick, ['', ''])
+        self.assertFalse(any(call.startswith('hud') for call in c.values('mpp_calls')))
+
     def test_a_client_lists_its_own_missions(self):
         # Missions 11 (slot 1's), 12 (slot 2's), 13 (nobody's: e.g. a client's own guidance) in X4's list; the menus' two
         # readers answer the own slot's and nobody's, by index among those.
@@ -901,6 +1080,163 @@ class BuilderTests(unittest.TestCase):
             self.assertIn("'md/native_gate_ui_replay.xml'", source)   # the guard's overlay test covers the copy; the condition names ours too
             players = (ROOT/'tools/dev/native_gate_players.py').read_text(encoding='utf-8')
             self.assertIn("{'events', 'missions', 'conversation'} & set(args.ui_replay.split(','))", players)
+
+
+class HireMapTests(unittest.TestCase):
+    """"Work somewhere else" on a crew page (6 Dec, the user's game, T12533): the map opens in its hire mode with a crew member's
+    seed among its parameters, our capture of that opening raised "invalid runtime component ID" inside X4's menu helper,
+    and the helper was left with a map neither open nor closed. Now the seed stays out of the captured event, no capture
+    raises whatever it is handed, and the confirm (buttonHire's 'signal' branch, AssignHiredActor) is not taken for a
+    conversation's hire. Mocked exports: the calls and the rows, not the game."""
+
+    SLOTS = (1, 2, 3, 8)
+    # X4's ConvertIDTo64Bit answers with a Lua number: a seed's is 1.2e+19, no ID's digits. BAD: values that are no ID.
+    SEED = r"""
+      seeds={}
+      local convert=env.ConvertIDTo64Bit
+      env.ConvertIDTo64Bit=function(u) local s=seeds[u];if type(s)=='function' then return s() end;if s~=nil then return s end;return convert(u) end
+      function seed(value) local u=newproxy(true);seeds[u]=value;return u end
+      PERSON=seed(12345678901234567890)
+      BAD={{'number',seed(12345678901234567890)},{'negative',seed(-5)},{'raises',seed(function() error('ConvertIDTo64Bit(): invalid id.') end)},
+           {'nothing',seed(function() return nil end)},{'int64',ffi.new('int64_t',-5)}}
+      -- helper.lua's showMenuCallback, the part that matters: the marks, the event, then the menu's own opening
+      function show(menu)
+        if menu.shown then return 'dead' end
+        menu.shown=true
+        env.AddUITriggeredEvent(menu.name,'',menu.param)
+        menu.drawn=true
+        return 'drawn'
+      end
+    """
+
+    def session(self, slot):
+        lua, g = uirep.client()
+        lua.execute(MOCK)
+        lua.execute(ConversationTests.OWNER)
+        lua.execute(self.SEED)
+        lua.execute(f"missions_session({slot},{MASK},{{mpp=true,conv_slots=true,galaxy=function() return make_id('777') end,menus=function() return MENUS end}});LOCAL=1;S.tick=100")
+        return lua, g
+
+    def refusals(self, g):
+        return [l for l in uirep.values(g.logs) if l.startswith('UI_REPLAY_REFUSED')]
+
+    def test_the_hire_map_of_a_crew_member_opens_and_its_opening_is_captured(self):
+        for slot in self.SLOTS:
+            lua, g = self.session(slot)
+            lua.execute("MAP={name='MapMenu',param={0,0,true,make_id('100'),nil,'hire',{'signal',make_id('100'),0,PERSON}}};answer=show(MAP)")
+            self.assertEqual((g.answer, self.refusals(g)), ('drawn', []))
+            self.assertTrue(lua.eval("MAP.param[7][4]==PERSON"))                # the menu's own parameters as they were
+            pushed = uirep.values(g.pushed)
+            self.assertEqual((len(pushed), pushed[0][1]), (1, 0x47))
+            lua.execute("ARGS,N=X4LAN_UI_REPLAY_CORE.decode_call(pushed[1][2]:sub(3),S.ctx)")
+            self.assertEqual((g.N, g.ARGS[1], g.ARGS[2]), (3, 'MapMenu', ''))
+            self.assertEqual(lua.eval("ids[ARGS[3][4]]..','..ARGS[3][6]..','..ARGS[3][7][1]..','..ids[ARGS[3][7][2]]..','..ARGS[3][7][3]..','..tostring(ARGS[3][7][4])"),
+                             '100,hire,signal,100,0,nil')
+            for client in (1, slot):                                            # and replayed, everywhere
+                lua2, g2 = self.session(client)
+                lua2.execute(f"LOCAL=0;DUE={{[110]='{slot}:71:{pushed[0][2]}'}};S.apply(110)")
+                self.assertIn('AddUITriggeredEvent:MapMenu/', uirep.values(g2.stock_calls))
+                self.assertEqual((uirep.values(g2.results), g2.FAILED), (['110:1'], None))
+
+    def test_the_hire_map_of_a_person_who_is_there_is_captured_whole(self):
+        for slot in self.SLOTS:
+            lua, g = self.session(slot)
+            lua.execute("MAP={name='MapMenu',param={0,0,true,make_id('100'),nil,'hire',{'signal',make_id('200'),0}}};answer=show(MAP)")
+            self.assertEqual((g.answer, self.refusals(g), len(uirep.values(g.pushed))), ('drawn', [], 1))
+            lua.execute("ARGS=X4LAN_UI_REPLAY_CORE.decode_call(pushed[1][2]:sub(3),S.ctx)")
+            self.assertEqual(lua.eval("ids[ARGS[3][7][2]]"), '200')
+
+    def test_only_the_hire_maps_seed_is_left_out(self):
+        lua, g = self.session(2)
+        for call in ("'MapMenu','',{0,0,true,make_id('100'),nil,'sellships',{1,2,3,4}}", "'MapMenu','menu_close',{[6]='hire',[7]={[4]=4}}",
+                     "'OtherMenu','',{[6]='hire',[7]={[4]=4}}"):
+            lua.execute(f"pushed={{}};env.AddUITriggeredEvent({call});ARGS=X4LAN_UI_REPLAY_CORE.decode_call(pushed[1][2]:sub(3),S.ctx)")
+            self.assertEqual(lua.eval('ARGS[3][7][4]'), 4, call)
+        lua.execute("pushed={};env.AddUITriggeredEvent('MapMenu','');env.AddUITriggeredEvent('MapMenu','',nil);env.AddUITriggeredEvent('MapMenu','',{0,0,true,nil,nil,'hire'})")
+        self.assertEqual(len(uirep.values(g.pushed)), 3)
+
+    def test_a_value_that_is_no_id_is_named_and_the_menu_goes_on(self):
+        for slot in self.SLOTS:
+            lua, g = self.session(slot)
+            for i in range(1, lua.eval('#BAD') + 1):
+                lua.execute(f"logs={{}};kind=BAD[{i}][1];M={{name='Menu'..kind,param={{0,0,{{BAD[{i}][2]}}}}}};answer=show(M)")
+                self.assertEqual((g.answer, uirep.values(g.pushed)), ('drawn', []), g.kind)
+
+    def test_the_row_names_the_call_the_value_and_its_type(self):
+        lua, g = self.session(2)
+        lua.execute("env.AddUITriggeredEvent('SomeMenu','',{PERSON})")
+        self.assertRegex(self.refusals(g)[-1], r"^UI_REPLAY_REFUSED what=AddUITriggeredEvent why=bad_id\(userdata:userdata: \S+->number:1\.23\S*e\+19\) args=SomeMenu/$")
+        lua.execute("env.SignalObject(make_id('100'),'x',ffi.new('int64_t',-5))")
+        self.assertEqual(self.refusals(g)[-1], 'UI_REPLAY_REFUSED what=SignalObject why=bad_id(cdata:-5LL) args=x')
+        # a component nobody else knows is what it was before
+        lua.execute("env.SignalObject(make_id('777'),'x')")
+        self.assertEqual(self.refusals(g)[-1], 'UI_REPLAY_REFUSED what=SignalObject why=unmapped args=x')
+
+    def test_a_comm_with_a_crew_member_is_refused_without_raising(self):
+        for slot in self.SLOTS:
+            lua, g = self.session(slot)
+            lua.execute("env.StartConversationFromMenu('default',{make_id('100'),PERSON})")
+            self.assertTrue(self.refusals(g)[-1].startswith('UI_REPLAY_REFUSED what=StartConversationFromMenu why=bad_id('))
+            self.assertEqual((uirep.values(g.pushed), uirep.values(g.stock_calls)), ([], []))
+
+    def test_no_capture_raises_whatever_goes_wrong_in_it(self):
+        for slot in self.SLOTS:
+            lua, g = self.session(slot)
+            lua.execute("gate.ui_replay_ref=function() error('boom') end;M={name='MapMenu',param={0,0,true,make_id('100')}};answer=show(M)")
+            self.assertEqual(g.answer, 'drawn')
+            self.assertRegex(self.refusals(g)[-1], r"^UI_REPLAY_REFUSED what=AddUITriggeredEvent why=error\(.*boom\) args=MapMenu/$")
+        lua, g = uirep.client()                                                 # the orders family's calls
+        lua.execute(self.SEED + "S=new_session({mask=4+128})")
+        lua.execute("gate.ui_replay_queue_seen=function() return 0 end")
+        for i in range(1, lua.eval('#BAD') + 1):
+            self.assertEqual(lua.eval(f"env.CreateOrder(make_id('100'),'MoveWait',{{BAD[{i}][2]}})"), 0)
+            lua.execute(f"env.SetOrderParam(make_id('100'),1,2,nil,BAD[{i}][2]);env.CreateOrder(BAD[{i}][2],'MoveWait',{{}})")
+        self.assertEqual(uirep.values(g.pushed), [])
+
+    # MapMenu.buttonHire, its two ways: the crew page's ('signal': the confirm alone) and a conversation's (the fee, the answer).
+    BUTTON = r"""
+      made={}
+      C.AssignHiredActor=function(actor,target,post,role,check) made[#made+1]='assign:'..tostring(actor)..':'..tostring(target)..':'..tostring(post)..':'..tostring(role)..':'..tostring(check) end
+      function button()
+        MAP={name='MapMenu',mode='hire'}
+        MAP.buttonHire=function()
+          if MAP.modeparam[1]=='signal' then C.AssignHiredActor('person',7001,nil,'service',false)
+          else env.ProceedFromMenu(MAP.modeparam[1],{make_id('200'),'service',false}) end
+          return 'hired'
+        end
+        MENUS={MAP};S.wrap_hire_menus()
+      end
+    """
+
+    def button_session(self, slot, owner, manager='1.0'):
+        lua, g = self.session(slot)
+        lua.execute(r"""
+          gate.conversation_owner_status=function() return 'armed=1 why=- owner=%d since=0 left_idle=0 manager=%s taken=0' end
+          gate.conversation_owner_may=function(k) if %d~=0 then return k==%d and 1 or 0 end;return k==1 and 1 or 0 end
+        """ % (owner, manager, owner, owner))
+        lua.execute(self.BUTTON + 'button()')
+        return lua, g
+
+    def test_the_confirm_for_a_crew_member_goes_through_for_every_player(self):
+        for slot in self.SLOTS:
+            for owner in (0, 1, 2):                                             # nobody talks, or somebody does
+                lua, g = self.button_session(slot, owner, '4.1' if owner else '1.0')
+                lua.execute("MAP.modeparam={'signal',make_id('100'),0,PERSON};answer=MAP.buttonHire()")
+                self.assertEqual((g.answer, uirep.values(g.made)), ('hired', ['assign:person:7001:nil:service:false']))
+                self.assertEqual((uirep.values(g.notices), self.refusals(g)), ([], []))
+                self.assertIn('UI_MISSIONS_HIRE_SIGNAL tick=100 menu=MapMenu.buttonHire', uirep.values(g.logs))
+
+    def test_a_conversations_hire_stays_its_owners(self):
+        for params in ("{'g_hire',make_id('100'),1}", "{'signal',make_id('100'),1}", '{}', 'nil'):
+            lua, g = self.button_session(2, 1, '4.1')
+            lua.execute(f'MAP.modeparam={params};answer=MAP.buttonHire()')
+            self.assertIsNone(g.answer, params)
+            self.assertEqual((uirep.values(g.made), uirep.values(g.pushed)), ([], []))
+            self.assertIn('UI_REPLAY_REFUSED what=MapMenu.buttonHire why=slot', self.refusals(g))
+        for slot in (2, 3, 8):
+            lua, g = self.button_session(slot, slot, '4.1')
+            lua.execute("MAP.modeparam={'g_hire',make_id('100'),1};answer=MAP.buttonHire()")
+            self.assertEqual((g.answer, len(uirep.values(g.pushed))), ('hired', 1))
 
 
 class FixtureTests(unittest.TestCase):

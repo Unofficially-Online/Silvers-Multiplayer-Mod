@@ -55,7 +55,9 @@ static int lua_traffic_active_state(lua_State *L) {
 /* gate.traffic_quiet_at(T): a present client's quiet traffic window for the join saving after T (lockstep_mass_traffic.h). */
 static int lua_traffic_quiet_at(lua_State *L) {
     const double t=p_lua_tonumber(L,1);
-    p_lua_pushnumber(L,accept_ui() && isfinite(t) && floor(t)==t && t>0 && mt_quiet_at((uint64_t)t,stats.issued));return 1;
+    const int ok=accept_ui() && isfinite(t) && floor(t)==t && t>0 && mt_quiet_at((uint64_t)t,stats.issued);
+    if(ok) areaj_window_at((uint64_t)t,stats.issued);   /* the hot join's save holds no area job in flight (lockstep_area_jobs.h) */
+    p_lua_pushnumber(L,ok);return 1;
 }
 /* gate.traffic_pass_status(): the traffic pass status in full (diagnostic; the region status holds a cut copy). */
 static int lua_traffic_pass_status(lua_State *L) {
@@ -73,6 +75,12 @@ static int lua_join_lua_state(lua_State *L) {
 static int lua_join_evq_dump(lua_State *L) {join_evq_dump_on=p_lua_tonumber(L,1)!=0.0;p_lua_pushnumber(L,1);return 1;}
 /* gate.join_hold_boot_events(on): a version 13 joiner holds its boot event passes until its admission (before join_load). */
 static int lua_join_hold_boot_events(lua_State *L) {join_bootev_on=p_lua_tonumber(L,1)!=0.0;p_lua_pushnumber(L,1);return 1;}
+/* gate.join_save_level(L): the hot-join save at X4's deflate level L (1-9; 0: X4's own); returns the level kept
+ * (save_level_begin in lockstep_join.h; native_gate_join_save_level, a session default). */
+static int lua_join_save_level(lua_State *L) {
+    const double v=p_lua_tonumber(L,1);
+    join_save_level=isfinite(v) && floor(v)==v && v>=1 && v<=9?(int)v:0;p_lua_pushnumber(L,join_save_level);return 1;
+}
 /* gate.join_precise(on): a saver writes its join save at full precision, a version 13 joiner reads it exactly (lockstep_join_precise.h). */
 static int lua_join_precise(lua_State *L) {join_precise_on=p_lua_tonumber(L,1)!=0.0;p_lua_pushnumber(L,1);return 1;}
 /* gate.join_ids(on): a joiner's saved objects take the session's runtime IDs in its load (lockstep_join_ids.h). */
@@ -114,6 +122,14 @@ static int lua_join_engr(lua_State *L) {join_engr_on=p_lua_tonumber(L,1)!=0.0;p_
 static int lua_join_resv(lua_State *L) {join_resv_on=p_lua_tonumber(L,1)!=0.0;p_lua_pushnumber(L,1);return 1;}
 /* gate.join_zref(on): a joiner's zone reference table is made the session's (ZREF, default off). */
 static int lua_join_zref(lua_State *L) {join_zref_on=p_lua_tonumber(L,1)!=0.0;p_lua_pushnumber(L,1);return 1;}
+/* gate.join_capture_threads(n): a saver's world side table on at most n worker threads (0: all on the main thread; unset:
+ * half the processors, at most JCW_POOL_MAX; lockstep_join_world.h). Before the first join save only (it makes the pool). */
+static int lua_join_capture_threads(lua_State *L) {
+    const double n=p_lua_tonumber(L,1);
+    const int ok=n>=0.0 && n<=(double)JCW_POOL_MAX && n==(double)(unsigned)n && !jcw_pool_n;
+    if(ok) jcw_pool_want=(unsigned)n;
+    p_lua_pushnumber(L,ok?1:0);return 1;
+}
 /* gate.join_sref(on): script positions and rotations keep the session's bits through a join (SREF, lockstep_join_sref.h). */
 static int lua_join_sref(lua_State *L) {join_sref_on=p_lua_tonumber(L,1)!=0.0;p_lua_pushnumber(L,1);return 1;}
 /* gate.join_pmod(on): a joiner's processing modules take the session's due times (PMOD, lockstep_join_world.h). */
@@ -202,6 +218,12 @@ static int lua_join_mute_load_npcs(lua_State *L) {join_mute_load_npcs_on=p_lua_t
 /* gate.join_cue_ids(on): a joiner's loaded MD cue instances take the IDs their save names (before gate.join_load). */
 static int lua_join_cue_ids(lua_State *L) {join_cue_ids_on=p_lua_tonumber(L,1)!=0.0;p_lua_pushnumber(L,1);return 1;}
 static int lua_join_bootev_session(lua_State *L) {join_bootev_session_on=p_lua_tonumber(L,1)!=0.0;p_lua_pushnumber(L,1);return 1;}
+/* gate.join_hold_all_events(on): the boot hold keeps due events of every class (with the session filter: lockstep_join.h). */
+static int lua_join_hold_all_events(lua_State *L) {join_bootev_all=p_lua_tonumber(L,1)!=0.0;p_lua_pushnumber(L,1);return 1;}
+/* gate.join_anit(on): the session's pending animation ticks and their listeners at the admission (lockstep_join_world.h ANIT). */
+static int lua_join_anit(lua_State *L) {join_anit_on=p_lua_tonumber(L,1)!=0.0;p_lua_pushnumber(L,1);return 1;}
+/* gate.join_mpp_admit(on): the admission restores the missions-per-player table (lockstep_join.h join_admit_mpp; default on). */
+static int lua_join_mpp_admit(lua_State *L) {join_mpp_admit_on=p_lua_tonumber(L,1)!=0.0;p_lua_pushnumber(L,1);return 1;}
 /* gate.join_gravn_extra(on): GRAVN keeps the joiner's extra zone groups in the neighbour lists it writes (default off). */
 static int lua_join_gravn_extra(lua_State *L) {join_gravn_extra_on=p_lua_tonumber(L,1)!=0.0;p_lua_pushnumber(L,1);return 1;}
 /* gate.join_shgr(on): a joiner takes the session's containers' shield recharge groups (SHGR, default off). */

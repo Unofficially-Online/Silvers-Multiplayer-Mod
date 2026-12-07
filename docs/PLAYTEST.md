@@ -103,7 +103,7 @@ python tools/x4ls.py play --overlay .local/overlays/play-1 --snapshot <the same 
 **The Multiplayer session page:** Escape, then "Multiplayer session" (above Settings).
 
 - It shows which player you are, the step and game time, whether you are still in the session, and the relay.
-- Leave takes you out cleanly: the others play on after 15 s, and your game pauses with Back to the Multiplayer page
+- Leave takes you out cleanly: the others play on at once, and your game pauses with Back to the Multiplayer page
   and Quit X4.
 - When the session ends on its own (a check of the mod stopped it, the connection was lost, the session ended for
   everyone), the game pauses and this page opens by itself and says so in plain words, with the same two ways out; the
@@ -269,6 +269,35 @@ as high as that player rose, starting at the tick the jumper's own camera rose, 
 (clients 1 / 2), in sync at all 4,428 ticks. `walk_trace.py` lists each jump (`jumps`: steps in the air, the player's
 rise, the figure's lift); `RENDER_FOOT ... jump=` counts floors, samples in the air, frames drawn lifted and the highest
 lift (mm).
+
+**Walking answers your keys at once** (3 Dec, the live 3-player game over the relay at 133 ms input delay: on foot every
+key and every mouse turn showed that late). Your client now draws your walking view where your own inputs take it, not
+where the simulation has it yet (`native_gate_foot_predict`, 'present', on by default; `false` turns it off; 'observe'
+measures without drawing; lockstep_foot_predict.h). The simulation stays lockstep and never sees it: only the camera
+your client draws moves ahead, in the step frame and the frames between the steps, and it is put back exactly where it
+was before the next step. From your own inputs not yet applied (the stock records your client captured), it replays
+X4's walking rules over the simulated view: the mouse look, the turn and look keys, walk, back, strafe, run (a double
+tap of forward, the run key, the run toggle), slow walk, crouch, both axes at once. The gains, speeds and how fast the
+walk speeds up are learned from your own walk as you go (nothing is drawn ahead until they explain it: the first
+seconds of a session's walking show the old view); stairs and ramps follow the floor's slope as you walked it. As your
+inputs land the view eases back to the simulation over about 120 ms (a jump of more than 2.5 m or 1.2 rad is taken at
+once). A short key turn is learned tick by tick (how far X4 turns after each tick a turn key is held, and after it is
+let go). A wall or a push stands the prediction down at once, for 10 steps, without costing readiness: held keys that
+gain no speed along them for 3 steps (a wall), or a speed well above anything the keys and the walk ever gave (a lift,
+a push); each step's prediction counts towards readiness only 10 steps later, once no such guard came. Never across a transporter, a room change, a placement or a seat: there the view is the simulation's until the
+walk has run a few steps again. Not predicted: the crouch's eye going down, a jump's rise, what the crosshair names.
+`FOOT_PREDICT` in the client log says what ran (the lag found, the lead in steps, readiness, the learned walk, the
+prediction error and the corrections, `lat_disp_ticks` / `lat_sim_ticks`: steps from a movement key to motion on screen
+and in the simulation); `native_gate_foot_predict_rows = true` writes a row per walking step. Tested in C with a
+synthetic walker of X4's rules (test_lockstep_foot_predict.h) and in one live two-client run (3 Dec, X4 9.00, 150 ms,
+the players walking at stations in different clusters, action_tests rooms --apart): in sync to the end; a walk key moved
+the view 0.2 steps after it was pressed against 8 steps in the simulation, the drawn place 12 mm from where the
+simulation later was (mean, 8 steps ahead); open then: key turns not drawn ahead, and 16 jumps of the view (up to
+1.2 m) at walls and when backing out of a docked ship. Three live runs of 4 Dec, the same test with the turn tables,
+the snap limits and the guards (both X4 builds; the readiness rule came after them): in sync to the end (11,044 to 11,175 ticks each); no jump of the view; player 1's key turns drawn
+ahead in 458 of 519 walking steps with the turn keys held, corrections 0.1 mrad on average; the walk's error while
+ahead 10 mm on average (95 % within 62 mm, at most 210 mm; 44 / 213 / 632 mm on 3 Dec); a walk key moved the view
+0.2 steps after the press against 8 steps in the simulation. It was then walked by hand in a station.
 
 **Your own figure is not in your crosshair** (27 Nov: in the rooms test player 2's click at the transporter opened no
 menu: its crosshair had named its own stand-in figure, "Talk" with the figure's panel, standing in front of it after the
@@ -481,9 +510,9 @@ at 7 captures. Screenshots: `.local/release-check/results/death-2p-*` of the bra
 | The worlds differ (desync) | nothing | runs on | `desyncs.log`: `DESYNC tick=N`, `RESYNC` when equal again |
 | A client's clock or step splits | nothing | runs on | `desyncs.log`: `CLOCK_SPLIT` |
 | An action the session does not share | an info line | runs on | `errors.log` |
-| A probe error or a gate stop on one client | "the session stopped - ..." on that client, which then plays on alone | the others wait up to 15 s (`--stall-drop`), then the relay drops it and they go on; its ship stops answering | `errors.log` (`ERROR`, `STOP reason=N`), `desyncs.log` (`STALL`, `DROP`) |
-| An X4 window is closed or X4 crashes | - | as above | `errors.log` (`X4 exited`), `clientK/x4lan-crash.txt` after a crash (`EXIT_NOTE` lines there tell what the gate did at the quit; no crash) |
-| One client's X4 freezes 2 s or longer | the others wait; after 15 s as above | as above when it lasts | `desyncs.log` (`STALL`, `DROP`, each with `at=` UTC), `clientK/x4lan-crash.txt` (`STEP_HANG` lines: where, stacks, memory, I/O, CPU) |
+| A probe error or a gate stop on one client | "the session stopped - ..." on that client, which then plays on alone | the stopped gate tells the relay (`LEFT` in `relay.log`), which drops it and the others go on at once; its ship stops answering | `errors.log` (`ERROR`, `STOP reason=N`), `desyncs.log` (`STALL`, `DROP`) |
+| A player quits (Quit, Exit to main menu, the window closed), or X4 crashes | - | quits: as above; crashes: the others wait up to 15 s (`--stall-drop`), then the relay drops it and they go on | `errors.log` (`X4 exited`), `clientK/x4lan-crash.txt` after a crash (`EXIT_NOTE` lines there tell what the gate did at the quit; no crash) |
+| One client's X4 freezes 2 s or longer | the others wait; after 15 s they go on without it | dropped when it lasts | `desyncs.log` (`STALL`, `DROP`, each with `at=` UTC), `clientK/x4lan-crash.txt` (`STEP_HANG` lines: where, stacks, memory, I/O, CPU) |
 
 Nothing in this table ends the session for the clients that are still in it. In smoke play-sB (8 Nov), client 2's
 X4 was killed at tick 2017; the relay reported the stall at 2031 and dropped it 15 s later, and client 1 played on to
@@ -791,24 +820,62 @@ other sessions' clients beside them; late joins at T about 6,000, 200 s into a s
   second) beside the raw package; the joiner takes it when offered and checks the unpacked bytes against the raw SHA-256
   the relay announced, else it fetches the raw file (an older host, a server that stores only raw files).
 - **The saver writes the package off the frame.** The package's build, write and hash (about 2 s of the stop for 192 MB)
-  run on a worker thread; the SAVED record follows once the file is complete (the relay waits up to 30 s past the lead for it). The
-  rest of the stop is X4's own save (about 3 s) and the capture of the side tables; `JOIN_SAVER_TIMES` in the saver's log
-  breaks it down (`cap_ms`: engine save/tables/identities/gone/fixture/world/build).
+  run on a worker thread; the SAVED record follows once the file is complete (the relay waits up to 120 s past the lead for it). The
+  rest of the stop is X4's own save and the capture of the side tables; `JOIN_SAVER_TIMES` in the saver's log
+  breaks it down (`cap_ms`: engine save/tables/identities/gone/fixture/world/build; `write_ms` the worker, `gzip_ms` of it
+  the save's compression).
+- **The join save's stop, cut down (4 Dec).** In game 748c0d97 (3 Dec, a late discover game) the join save held every
+  client 11.5 s: X4's save 4.1 s, the world side table 6.7 s (about 45 sections, each a pass over the 330,000
+  identities, one after the other, and the object walk, 1 s), the portable key 0.3 s. Now the world side table's
+  sections run on a pool of worker threads (half the processors, at most 8) while the main thread walks the objects; the
+  sections that take X4's own locks (GRAV, ZREF) and the ones that read them stay on the main thread, and every section
+  writes its own arrays, sorted by their keys, so the package is the same bytes whichever thread made them
+  (`native_gate_join_capture_threads=0` runs them all on the main thread). X4 writes the join save without compression
+  (the gate clears its compresssaves byte for that one save) and the worker thread gzips it (`lockstep_deflate.h`, the
+  project's own encoder, about a tenth of the XML), hashes it and only then builds the package, whose header holds the
+  save's SHA-256; the portable key is the worker's too. Two X4 of a discover session on this PC beside other agents'
+  X4, joins at T=7336 and 7333: the stop at T 5.0 s (X4's save 3.83 s, the side tables 1.1 s, of it the world 0.92-0.95
+  s), then the census of T+1 0.8-1.1 s as a stop of its own; the gzip took 5.0-5.2 s on the worker while the session
+  played. The same with `native_gate_join_capture_threads=0` (T=7461): world 6.7 s, stop 11.4 s. Each join save the
+  relay has to ask again (`busy`, X4 held path orders at T) costs every client that census, 0.7-1.0 s.
+- **A busy saver's gzip (4 Dec).** The second test PC with seven X4 on it (the merge with p2-all, T=7710): the stop at T
+  4.47 s (X4's raw save 3.14 s, the side tables 1.25 s), but `gzip_ms` was 95 s. The SAVED record came 1,979 ticks after
+  T and the relay had given the join up at T+1,035 (`timeout:no_saved_record`, then a 30 s wait). The relay waits 120 s
+  now. The first guess, the helper threads' below-normal priority, was wrong: with them at normal priority (run d4, T=7669,
+  stop 3.79 s) `gzip_ms` was 94.7 s again and SAVED came about 90 s after T. The time is the raw file's delete: deleting
+  the 359 MB XML X4 had just written took 62 s on that PC, inside `gzip_ms` and before the package. A thread of its own
+  deletes the raw file now, at the lowest priority, after the .xml.gz is in place (`raw_del=done/started` in
+  `JOIN_SAVER_TIMES`); a raw file that stays is no failure.
+- **X4's own save is the floor.** A sampler on the saver (j3: the saving thread suspended about every 2 ms over the
+  3.8 s save, its instruction pointer and stack read): 71 % X4's own code with no function over 5 %, about 10 % waiting
+  on X4's writer queue (0x12419c0: a full queue waits for the thread that drains it), 5 % X4's critical sections,
+  8.5 % the gate (the full-precision number hook and SREF's reference notes). A stop under 2 s needs X4's save itself to be faster; not found. Whether X4
+  compressing the save itself costs more than the 3.83 s written raw (game 748c0d97: 4.07 s compressed, another load)
+  is not measured on one PC.
 - **No pause for a joiner that gains.** The relay measures the joiner's steps over 10 s. One that steps at least 5 % faster
   than the session catches up with no pause at all, past `--join-catchup-limit` too, as long as it arrives within
   `--join-converge-limit` (600 s). One that does not gain is handed over as soon as its rate is known (10 s into the
   catch-up), because every further second of catch-up only lengthens the stop. The handover row says why (`why=gap`
   caught up, `not_gaining`, or `limit`).
+- **A joiner that does not gain slows the session down instead (4 Dec).** In game 748c0d97 both PCs were bound by the
+  simulation step (the joiner 29.7 steps a second, the session 29.2), so the joiner never gained and the handover paused
+  everyone for the whole gap: 5,042 ticks, 170 s (the files through the master about 77 s, X4's load about 100 s). Now the
+  relay holds the session's releases to a pace (`NATIVE_GATE JOIN ... pace steps_per_s= joiner_rate= gap=
+  expected_catch_up_s=`) below the joiner's rate, never under `--join-catchup-pace` (0.5) of the tick rate, the fastest
+  pace that brings the joiner within the handover gap by `--join-catchup-limit` and in any case within
+  `--join-converge-limit`: the session plays on in slow motion while the joiner closes the gap, and the handover comes
+  at the gap with no pause (`why=gap ... paced_steps_per_s=`). A joiner slower than half the tick rate gets the pause as
+  before; `--join-catchup-pace 0` turns the pace off.
 - **Joins at some ticks parted** (relay digest from the handover on; the census motion domain from T+1), in the old order
   as in the new, each time by one medium ship in low attention. Joins from tick 6,183 of the test session: fixed
   (24 Nov: a ship drifting on a linear controller at T took the save's rounded start rotation; the package now carries it,
   fjf1 equal). Joins at T=6140..6147: fixed (25 Nov: X4 held a path order for a ship, queued during step T to run at
   T+1, which the save does not contain; the saver now declines a save while such orders are queued and the relay asks
   again a few ticks later, each try about a second, with no pause: fjn6/fjn7 equal; reports/LOCKSTEP-FAST-JOIN-20261123.txt).
-- **Why one PC still stops at the handover.** Both X4 are bound by the simulation step (about 31-35 ms on this PC with
+- **Why one PC stopped at the handover.** Both X4 are bound by the simulation step (about 31-35 ms on this PC with
   other clients beside them; drawing is about 1 ms of it, waiting for permits 0.1 ms), so a joiner on the same PC steps no
-  faster than the session and the handover stop is its gap over its rate. A joiner on its own PC that steps faster than
-  the session needs joins with no handover stop; that two-PC case is not measured yet.
+  faster than the session and the handover stop was its gap over its rate. Since 4 Dec the catch-up pace above turns that
+  stop into slower play.
 
 What a joiner sees and hears (10 Nov, after a player's report of a flashing screen and of the host's combat chatter
 on the joiner):
@@ -1003,6 +1070,50 @@ python tools/x4ls.py new-session --base-start x4ep1_gamestart_discover --players
   (hq32, hq37, hq39). The first form wrote the session's count over the joiner's own; it now never lowers a
   count and leaves the joiner's own extra entries alone. hq42 ran with that and stopped all the same, so the
   cause is not shown to be the table, and not ruled out: a reason more to leave the option off.
+- A join default since 4 Dec (`native_gate_join_zref` in the join defaults, `tools/dev/native_gate_join_overlays.py`):
+  in game 748c0d97 (3 Dec, a late join at T=6003 of a discover game) the first census split after the join, at 7200,
+  was four empty temporary zones that the joiner's load had killed and the session kept: this class. The stops of
+  hq38/hq42 were before the radar and the side tables of the 18 Nov and later fixes. With it (4 Dec, j1 and j3, joins
+  at T=7336 and 7333 of a discover session whose open slot 2 starts in a fight far from the host): the census at T+1
+  equal in all four roots, the digests equal up to 7627. At 7627 the joiner alone makes an asteroid
+  (`RUNTIME_IDS_ROW`: the keys 4de06e2c, U::Regions::ResourceObjectField::vfunc21, and 0941217b/38edc60f, the
+  asteroid's own two) in a temporary zone of slot 2's sector (cluster_47_sector001) where a Paranid M miner works; the
+  session makes the same three at 8359. Not followed further: which field state the joiner's load gives its own.
+- The NPC created events of the joiner's load (4 Dec, run d4 on the second test PC, the merge with p2-all, join at
+  T=7669): the digest apart from T+1 in the world part only (pilot, identity, input equal), so 7627's asteroid could not
+  show. The rows of shared runtime IDs at 7670: the joiner made 30 cue keys of NPC_State_Machines (TRANSITION_move_to,
+  STATE_idle, ChangeState, STATE_shiptrader, ...) twice where the session made them once. The boot event hold keeps a
+  whole event class when the session had one of it due at T, and the session had one NPCCreatedEvent due (an NPC made in
+  step T); every NPC created event comes from the universe's one event source, so the hold re-posted all of the load's
+  (one per loaded NPC), and `native_gate_join_bootev_session`'s (source, class) key cannot tell them apart either. The
+  saver now writes a second EVQT record per NPC created event that names the event's NPC (flag PAYLOAD, the NPC's key or
+  runtime ID), and with `native_gate_join_mute_load_npcs` (a join default) the joiner's repost keeps only the NPC created
+  events whose NPC the session had due at T; the others are destroyed unheard (`npc_mute=on:skipped:dropped`). Synthetic
+  tests only so far (test_lockstep_join.h); the live check is owed.
+- The DLCs of an early joiner (5 Dec, run d7 on the second test PC, the rc3 base, join at T=7814): the joiner had 358
+  objects the session did not have, all made by its load: cluster_730 (Third Redemption, ego_dlc_mini_01) with 335
+  objects, cluster_740 with 13, and ten story NPCs. The session's save was made without ego_dlc_mini_01 and _mini_02 and
+  the host's view leaves them out, but an early hot joiner starts X4 before the join save exists (a stand-in file), so
+  its view linked every installed DLC and X4 added both while it loaded the join save. The play recipe now records the
+  session save's DLCs (dlcs) and the early joiner leaves out the rest. Run d8 (T=7758): no extra objects, 532504 on both.
+- The host's window (5 Dec): x4ls join takes the host's measured window from the host's session record (session.json
+  through the join file service); a different --window is refused before X4 starts. Without it the admission refused
+  the join as session_shape.
+- One engine at T+1 (5 Dec, run d9, T=7825): a full census record of T+1 on saver and joiner (x4lan-census-f.txt, the
+  first capture a joiner records) named exactly one object of 532525 apart: the engine of a ShipSmall built between
+  5400 and 7200, whose movement controller the session's census names and the joiner's does not (flag 8). Every other
+  engine agrees. Then the navmesh part from T+28, the runtime IDs from T+2705. The k file beside the full record
+  (x4lan-census-k.txt: each moving object's controller vtable, 0 none) is for the next run; the cause is open.
+- A steering model's two constructor draws (5 Dec, friendsaves' 3-X4 session p6d): two savers' packages differed in
+  STEER only, 55 ships, model +0x33c..+0x343 (azimuth and polar, drawn from the thread's RNG when the model was built at
+  each client's load) while the present clients stayed in step. The record carries zeros there and the joiner keeps its
+  own draws.
+- The weapons' next weapon-mode update times (5 Dec, TURT, section 100): a ship's update calls 0x4ef380 for its weapons,
+  which sets +0x360 = now + 1 + a draw once the time has passed; the save keeps no +0x360, so a joiner's weapons fell due
+  on other ticks than the session's (friendsaves). The package carries each weapon's +0x360 by portable ID and the
+  admission writes it. Synthetic tests only so far.
+- The join save's level (5 Dec, savez's native_gate_join_save_level): at level 1 (run d8) X4's join save took 2.81 s and
+  48.3 MB against 2.07 s and 33.9 MB for the raw save the writer thread gzips (d5); the raw save is the default.
 - Other ends of a late join in these runs, none looked into: in hq45 the joiner stopped itself eight ticks after
   its join with the pathing budget check (stop reason 79), and hq44 ended at the same point; in hq43 it was
   dropped for falling behind when both sides saved every 600 ticks. None of the night's late joins reached a
@@ -3781,6 +3892,33 @@ pinned install, hotfix = Steam 634655 with X4_BUILD unmapped=0):
   11,149 ticks). The hotfix run's runtime ID word was a tick apart at 47 ticks (equal totals, world equal): two station
   NPCs' meet-and-greet (NPC::Move 0x6c5690 -> 'meetandgreet' -> md.NPC_UseCases) a tick later on client 2, the station
   people's class, not this change.
+- 5 Dec, the stuck guided walk of `rooms --apart` looked at (rc3 base, 7 runs of 7 alike, and the NPC greeting test's
+  run): it is not a rig fault and not that bay. Player 2's own body walks (41.7 m to 19.7 m from the booth's stand place)
+  and stops at the wall, because it walks straight: its guide figure left no trail. The figure gets X4's NPC walk
+  (`start_actor_walk`, X4's check says walkable, 46.0 m), drops to the floor, shifts 0.4 m and then stands at the same
+  coordinates until the rig gives up. With both players at CZF-533 (`rooms`, same tree, same hour) player 1's figure
+  walks from that very bay (same start coordinates, same target) and player 2's from the next one; both chains complete.
+  Attention is not the difference: the figure, its room and its player's room are `inroom` and the station `nearby` in
+  the run where it walks and in the run where it stands (a diagnostic field added to FOOT_AVATAR_HELD for these two
+  runs only). The interior's nav mesh is built in both. What differs is player 1: an NPC walk does not go on in a
+  station that X4's own player is not at. Open: where X4 tests that (not read in the image yet), and whether the
+  station's people stand still around a lone player 2+ as the figure does (probable, not measured).
+  **Found and fixed the same day** (`lockstep_pilot_foot_agent.h`; the read-only crowd watch, `native_gate_crowd_watch`,
+  told it apart): X4 tests nothing of the kind. The crowd was stepped with the step's dt and X4's own moveAlongSurface,
+  asked again with the update's inputs, moved the agent; but the update's corridor move was handed an npos at the
+  corridor's own place with player 2's feet height. Player 2's U::Player wrote it: Player::Move (0x71325d) writes the
+  player's feet into the crowd agent at its index (Entity +0x420) of the walkable it stands in, and a slot's player
+  changes rooms by the gate's upward pointer, never by X4's ConnectTo, so its index stayed the one from its ship's
+  crowd. On the dock that index named another entity's agent: player 2's own figure where X4 made no station people
+  (player 1 elsewhere: `md/npc_instantiation.xml` works for player 1's sector only), a station NPC otherwise (dragged
+  along with player 2, unnoticed). Now before each Move of a slot's player its index must name its own agent where it
+  stands, else ConnectTo's part (the old agent out, index -1, X4's Move asks for one there). Live (pinned 9.00, 150 ms,
+  two clients on one PC): `rooms --apart` player 2's figure walks and player 2 reaches the pad at tick 5,405 (failed in
+  every earlier run); `rooms --apart --room "Traders' Corner"` completes for both players; `rooms` unchanged; all in
+  sync to 18,044. The default `rooms --apart` still fails at "targets": alone at CZF-533 the transporter offers no
+  Security Office, because the station's offices are made by the same npc_instantiation pipeline as its people
+  (P1_ONLY_CONTENT.md L1). Fixed the same evening (native_gate_npc_spaces.xml): the default `rooms --apart` completes for
+  both players (player 2 travels to CZF-533's Security Office), in sync 18,044 ticks.
 - Not done: the 0.25.1 gate as a live control (it refuses the newer probe's ui_frames); the user's host log is the
   failure's record. Open from the gates agent: a jump gate pass after both players were teleported back into the sector
   they had left through it.
@@ -4178,9 +4316,15 @@ So, between the publish and the pathing join:
   copy); the copy is made at the unit's first read, or before its first write (slot 7), or before the maker replaces it (then
   the old unit is pinned as the ID's unit for the rest of the window and not read again);
 - the copies live in a side table keyed by (ID, unit), emptied at the next window; a copy that cannot be made stops the gate
-  (reason 62).
+  (reason 62);
+- watch (diagnostic, counted only, in `GRAVIDAR_OVERLAP`): the lookup's entry jumps to a census that counts every other
+  caller's lookup inside a window by caller (9.00 RVA) and thread class, and whether it found an active unit (`foreign=`,
+  `foreign_active=`, `callers=`): such a reader reads live beside the pass. Every fourth window, after the Gravidar join,
+  each unit copied on read only and still its ID's unit is read again and compared with its copy (`verified=`, `missed=`,
+  `missed_id=`): a difference is a writer the hooks miss (or one after the window's close, which the refresh never saw:
+  an upper bound).
 
-Proofs (live, DLL 3831c42b8; 150 ms; the second test PC):
+Proofs (live, DLL 3831c42b8, before the watch; 150 ms; the second test PC):
 - The 4-player battle capture (save_009, plan4, the capture where 'pass' split at 3600 and 4160-4220 and perf6's 'unit' at
   5983), 4 clients, all 'shadow', 9.00, 6,599 ticks (radarpar u4sh, run 20261204-210126): in sync, the censuses of 1800, 3600
   and 5400 equal, 0 digest mismatches; 2,420,442 shadowed lookups on every client, 0 failures, no replace inside a window.
@@ -4191,7 +4335,8 @@ Proofs (live, DLL 3831c42b8; 150 ms; the second test PC):
 
 Every client of a session takes the same value (where the previous pass's events reach the queue moves with it); a mixed
 Windows/Linux session keeps it off (`MIXED_PLATFORM_WINDOWS_SETS`). Open: the steps-per-second A/B (off vs 'shadow', the
-same slots back to back; deferred until after 0.25.3-rc2); a hot join with it on; the 4-player cross-PC run.
+same slots back to back; deferred until after 0.25.3-rc2); the watch's live counts; a hot join with it on; the 4-player
+cross-PC run.
 
 ## Another player's fire turned the UI: an effect's camera shake on the chain (29-30 Nov; three clients on one PC)
 
@@ -4420,6 +4565,26 @@ without the look), relations unchanged; npc2_h4n (the map open, never moved; bef
 sectors) in sync through 7,601 too, so that split was the same writer: an open map's own requests. Runs on one PC
 through the proof tree (this branch with contrib/ferrite-117-four merged, for the plans), the PC's queue and slot locks.
 
+## The map showed far ships where they had been (6 Dec, hand test; written, not yet built or run in X4)
+
+The user: the map had a ship where it was not. Likely cause: the cost of
+`native_gate_map_specs` above. Read in X4 9.00's code, not measured on that ship: away from the players X4 publishes an
+object's pose when it is attached to a zone and not again before the next zone, so a ship that came through a gate stays
+drawn at the gate. In single player the map itself fills that gap, one request per sector and highway it draws.
+
+`native_gate_map_fresh` (a session default; `lockstep_map_fresh.h`, `native_gate_map_fresh_core.lua`): the block stays, and
+the request travels. Each client sends the sectors and highways its map and radar asked for in the last second (changes
+only, input section 'mapview', at most 25 bytes a step); every client adds X4's own refresh for all players' places at
+the same tick, every second tick (one request publishes in two steps). At most 16 places a player and 48 at a time,
+more take turns. A leaving or joining player's list is emptied; a joiner takes the lists in its package; nothing is
+refreshed from a join's SAVE_AT until ten ticks after its save. X4's radar then sees the fresh positions too, on every
+client, as in single player with the map open.
+
+To measure it: `native_gate_map_fresh_rows = N` logs, on every client every N ticks, how far the drawn positions in those
+sectors are from the simulated ones (`MAP_FRESH_ROW objects= moved= over_1km= mean_m= worst_m=`), with
+`native_gate_map_fresh = 'observe'` for the same session without the refresh. Status `MAP_FRESH places=<per slot> all=
+refreshes= missing= hold= refusals= mode=` and `MAP_FRESH_GATE added= missing= faults= asked=sector:,highway:,other:,full:`.
+
 ## What players 2..N hear: the fights beside them, through an open cockpit, footsteps that end (2 Dec; one X4 on x4-d)
 
 The user's player 2 of 1 Dec: "weapons feel quieter from other ships", "audio feels a bit different". render_parity's
@@ -4638,6 +4803,82 @@ Proof (gate build-ka1, sha256 49a70797; tools/dev/action_tests.py, two clients a
   player 2's in its scope). Open: X4's own events of player 1 that name nobody (its money notice after a reward, its
   kill frames) are frames of nobody's as before; in coop the wallet is one, so its money notice shows on every client.
 
+## Timelines rewards per player (5 Dec; two clients on the second test PC)
+
+In single player X4 gives the main game rewards for the Timelines scenarios a profile has finished: an abandoned ship
+per scenario in a fixed sector (claim it: 5 paint mods, its research, its blueprints), a lockbox for the Khaak battle,
+and sectors that open (President's End; Hatikvah's Faith, Nopileos' Memorial and Matrix #101; the epilogue's Kaori
+sectors), plus the racing trophy in the headquarters' office. A multiplayer client runs in a launcher profile, so until
+now nobody's progress reached a session. Now every player gets what its own profile earned (`native_gate_timelines`, on
+by default; tools/dev/native_gate_timelines.py has the model):
+
+- **Each player's own progress.** The player's launcher reads the reward keys of its own profile's `userdata.xml`, read
+  only (docs/LAUNCHER.md "Own settings", `timelines.py`), into its own client config. A few seconds into the game (45
+  ticks into the pilot window; for a joiner 45 ticks after its handover) that client tells the session once, as its own
+  click through the UI replay's events family: `SignalObject(galaxy, 'x4lan_timelines', id, {slot*100+faction, A, B,
+  epoch})` (the twelve ratings as decimal digits of A and B). Every client runs it at the same tick, so every client
+  holds the same table for every slot. Rows: `TIMELINES_ARMED`, `TIMELINES_ANNOUNCE_SENT` on the client, then
+  `TIMELINES_ANNOUNCE` on every client.
+- **Identity.** The chat name's key (`n` + FNV-1a 64 of the name in lower case), or `s<slot>` for a player who kept the
+  default name. Two players with the same name in one session never share records: the second gets its own, `d<slot>`
+  + the session's epoch (8 hex of the session token's digest; a continued game has a new token).
+- **Each player's own copies.** Our MD (our own text; X4's macros, sectors, wares and text ids by name):
+  X4LAN_Timelines keeps a record per identity (copies made, claimed, researched) and X4LAN_TimelinesP<k> is slot k's
+  by its name (`gate.mpp_first`, as the slot relays and cover lines: `TIMELINES_SLOTS_ARMED`), so its frames run as
+  player k on every client, also after a continue or a join. P<k> makes player k's own ABANDONED copy of each reward
+  it is entitled to: ownerless, without a pilot, its paint, at a safe position near X4's place (copies of two players
+  stand apart), held at 33..66 % hull as X4 holds it, the Sapporo with its Khaak guard when it first comes into a live
+  view, and the Khaak cache (a wreck and a lockbox) per entitled player. Rows `TIMELINES_SPAWN`, `TIMELINES_BEGIN`.
+- **Claims (X4's rule).** P<k> watches only player k's copies, for X4's condition: the copy goes to player k's faction.
+  Then player k gets 5 paint mods, a racer's limited blueprint key, the research (shown once player k's faction has
+  its headquarters' research: the shared one in coop and for player 1, player k's own copy of the headquarters plot in
+  factions mode) and the blueprints once it is researched. Coop: whoever claims player k's copy, the company gets the
+  ship and player k the rewards (X4 rewards the player faction getting the ship, not who boarded it). Factions: another
+  company that takes player k's copy gets the ship and no reward, as an NPC capture in X4. Row `TIMELINES_CLAIM`,
+  `TIMELINES_RESEARCH`.
+- **Notifications on the owner's client only:** the unlock list, the claim and the cache are `show_notification`s in
+  player k's frames (lockstep_md_presentation.h). X4 writes a mail for each; a mail is in the save and would reach
+  every player, so none is written.
+- **World unlocks** open when ANY player's table has them: X4's own waiting cue is forced
+  (`md.Setup_DLC_Timelines.PresidentsEnd_Unlock`, `M0Battle_Unlock`, `Epilogue_Unlock`, `Setup_Racing_Trophy` for a
+  race at 5 stars), so X4's own actions run, none copied. Row `TIMELINES_WORLD`.
+- **No duplicates.** A continued game (new epoch) or a hot join announces again: only what that identity has no copy of
+  is made, its unclaimed copies are watched again from its current slot's script (the old slot's script lets go,
+  `TIMELINES_RELEASE`), and research of copies claimed before resumes. The records are our MD's state, in every save and
+  every join save.
+- **The profile userdata, one table of the session** (`native_gate_userdata_view`, on by default, Windows gate;
+  lockstep_userdata.h). X4 keeps a profile's userdata (unlocks, Timelines progress, the stats MD counts for custom
+  starts) in the profile, and each client's X4 had its own: a joiner lacked the keys the session's MD had written
+  (story_hq_signal_leak), a menu's write reached MD on one client only. Now, before the load, every key moves into the
+  client's own UI shadow and out of X4's documents, so the canonical table starts empty everywhere and holds what MD
+  writes (X4's own writes, alike on every client). The menus' SetUserData stays on its client (chat read marks,
+  `*_ui_read`, ...) and their reads see the shadow first. Of the keys menus write, MD reads three
+  (`tutorial_started_from`, `timelines_player_character_macro` at a tutorial's end, `timelines_hub_player_isfemale`
+  in the Timelines hub), only in game starts a session cannot host; a write of one is counted (`sim_writes`,
+  `last_sim` in `USERDATA_VIEW`). A joiner's documents become the saver's at its admission (the join package's
+  `userdata` state), before its first tick. Rows `USERDATA_VIEW_ARMED`, `USERDATA_VIEW_RESTORED`; stop reason 147 if a
+  hooked export table entry changes. The Timelines keys are never in the canonical table, so X4's own static reward
+  cues see no value on any client.
+- **Live (5 Dec, tl2, e4cd829e9, the second test PC, two clients, X4 9.00, 150 ms, players warped apart):** in sync
+  for all 18,040 ticks (10 game minutes), 0 errors, 0 drops, 0.98x real time. Test ratings (`X4LS_TEST_TIMELINES`):
+  slot 1 protect_object 3, race_1 4, presidents_end_1 1, escort_1 1; slot 2 escort_1 2, khaak_boss_battle 1, race_1 1.
+  Both announces were applied on both clients at tick 92 with the same ratings; X4's PresidentsEnd_Unlock was forced;
+  slot 1 got the Cutlass (Heretic's End), the Elite Sport (CEO's Doubt) and a Xenon F (Nopileos' Fortune), slot 2 its
+  own Elite Sport and Xenon F beside slot 1's and the Khaak cache (Black Hole Sun IV), the same ships with the same
+  codes and positions on both clients; the test claim of slot 2's Xenon F at tick 1540 ran P2's claim (`TIMELINES_CLAIM
+  slot=2 ... owner=<player faction>`). Owner-only: client 1 skipped slot 2's two notifications and client 2 slot 1's one
+  (`OWNER_PRESENTATION ... by=` show_notification). The userdata view: moved=2 at the arming on both, the canonical
+  store 3/0 on both for the whole game, no MD error. Not read in that run: the paint mods in player 2's inventory and
+  the research (no headquarters in that session). tl1 before it found MD's rule that a text key of a table starts with
+  '$' (fixed) and had a test plan for client 1 only (the session's own desync, not the feature's).
+- **Not covered yet:** Boso Ta's research lines (spoken in X4's own cue), the Timelines hub's own notifications (a
+  Timelines game start, not hostable), a player who leaves and joins again in another slot of the same session (counted
+  as a second player with that name: its own records).
+- Tests (synthetic): tests/test_native_gate_timelines.py (the announce in LuaJIT, the call through the real UI replay
+  codec within one event, the generated MD, the records across a game, a continue, a hot join and a duplicate name, the
+  probe's wiring; with `X4LAN_GAMEDATA` the table against the installed game's facts, read only),
+  tests/test_launcher_timelines.py.
+
 ## Not yet
 
 - **Two PCs: built and run on one PC through the LAN address, not yet between two PCs.** See "Two PCs" above.
@@ -4651,9 +4892,15 @@ Proof (gate build-ka1, sha256 49a70797; tools/dev/action_tests.py, two clients a
     the controls at once. The HUD's brackets and lead marks were still placed for the simulated camera, so while you
     steered they all slid off their targets in the same direction. They are now placed for the camera the picture is
     drawn with (`native_gate_own_predict_hud`, a default). Player 2's radar showed player 1's surroundings, because
-    X4 attaches the radar to the player's ship once at load; each client now re-attaches its radar, crosshair and
-    weapon panel to its own ship 10 ticks into the session, after a respawn and after a hot join
-    (`native_gate_hud_ship_refresh`, a default). hud3: two clients, 900 ticks, 0 desyncs.
+    X4 attaches the radar to the player's ship once at load (`native_gate_hud_ship_refresh`, a default; its first form,
+    an MD event, never reached X4's scripts: 6 Dec below).
+  - The weapon panel of players 2 and up (6 Dec, user report: guns bought at a wharf shot but were not shown). X4's HUD
+    script counts the weapons only when X4 tells it, and X4 tells it of player 1's ship. The panel of players 2 and up
+    showed player 1's number of guns from the load and kept the old ones after a refit until they stood up and sat down
+    again. Now their own client looks three times a second and tells its own HUD (`UI_HUD_EVENT` rows): at the load, after a refit,
+    a group change, another ship (`lockstep_hud_events.h`). Also: guns that came into the active weapon group without a
+    change of the group's number did not shoot (a refit that replaced all of them); now they do
+    (`PILOT_FIRE_STATUS follow=`). Tested on X4's image and with mocks, not yet in a live run.
   - Markers, second pass, and target lock (9 Nov, after a played session). The picture is not drawn at the predicted
     pose itself: with other ships drawn between the last two steps, every frame is drawn up to one step behind it
     (the step's frame at -1, the frame between two steps at about -0.5). The markers now aim at the mean of the

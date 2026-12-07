@@ -33,8 +33,7 @@ and wins over the import at every start, per setting: the newest change of each 
   bound in single player dropped a sensitivity changed in multiplayer);
 - never for SESSION_CONFIG, FORCED or SESSION_PARAMS: those stay the session's, and a change to one of them in a
   multiplayer game is noted (held) for the launcher's log and the multiplayer page's notice, also when the import did
-  not write it (a SESSION_PARAMS line X4 adds when the player turns the option over: until 4 Dec the import took it out
-  again in silence: on 3 Dec a player's changed settings did not stick, adaptive mouse steering).
+  not write it (a SESSION_PARAMS line X4 adds when the player turns the option over).
 A setting the own config lacks but the multiplayer config has also stays (as before). Nothing is ever written to the
 player's own profile.
 """
@@ -107,11 +106,15 @@ FORCED = {'autosave': 'false', 'uisafemode': 'false', 'stopshipinmenu': 'false'}
 # res_height until the player picks a resolution, so most own configs lack them.
 BASE_WINDOW = frozenset({'fullscreen', 'borderless', 'res_width', 'res_height', 'antialiasing', 'vsync', 'confinemouse'})
 
-# inputmap.xml <config><param name=...> entries that stay the session's (taken out: X4's default then). These enter the
-# stock control path's settings fingerprint (probes of 1 Dec, docs/LAUNCHER.md "Own settings"): adaptive steering, yaw
-# into roll and the three roll inversions shape how a replayed stick or mouse input turns the ship on every client.
-# The other inverted axes (yaw, pitch, throttle, strafe, on foot), the sensitivities and the dead zone do not.
-SESSION_PARAMS = frozenset({'stick_steering_adaptive', 'mouse_steering_adaptive', 'yaw_into_roll',
+# inputmap.xml <config><param name=...> entries that stay the session's (taken out: X4's default then). Yaw into roll and
+# the three roll inversions enter the stock control path's settings fingerprint (probes of 1 Dec, docs/LAUNCHER.md "Own
+# settings"): they shape how a replayed input turns the ship on every client. Adaptive joystick steering (input+0x9129) does
+# not, but chooses which of two axes the simulation reads (d88151, d881b0).
+# The inverted sideways mouse (input+0x905b) and the throttle axis' mode (+0x8e20) are in it too; the probes left them out.
+# The other inverted axes (yaw, pitch, throttle, strafe, on foot), the sensitivities and the dead zone do not, nor does
+# adaptive mouse steering (each player's own since 6 Dec): X4 reads it (input+0x912a) only where the mouse becomes yaw or
+# roll (d88a10 and the axes it alone reads), which runs for the record on the player's own PC; the others replay the result.
+SESSION_PARAMS = frozenset({'stick_steering_adaptive', 'yaw_into_roll', 'invert_mouse_yaw', 'bidirectionalthrottle',
                             'invert_steering_roll', 'invert_mouse_roll', 'invert_direct_mouse_steering_roll'})
 
 
@@ -127,7 +130,8 @@ HELD_NAMES = {'autosave': 'Autosave', 'autosaveintervalfactor': 'Autosave interv
               'togglemouselook': 'Toggle mouse look', 'gamepadmode': 'Gamepad mode', 'improvedcontrollermode': 'Controller mode',
               'fpusecameraforward': 'First person: camera forward', 'orderqueue': 'Order queue',
               # SESSION_PARAMS (inputmap.xml)
-              'mouse_steering_adaptive': 'Adaptive mouse steering', 'stick_steering_adaptive': 'Adaptive joystick steering',
+              'stick_steering_adaptive': 'Adaptive joystick steering',
+              'invert_mouse_yaw': 'Invert mouse yaw', 'bidirectionalthrottle': 'Bidirectional throttle',
               'yaw_into_roll': 'Yaw into roll', 'invert_steering_roll': 'Invert roll',
               'invert_mouse_roll': 'Invert mouse roll', 'invert_direct_mouse_steering_roll': 'Invert direct mouse steering roll'}
 # Session settings X4 writes into a config by itself (its upgrade of a config without configversion sets effectdistance

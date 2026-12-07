@@ -104,7 +104,7 @@ static int world_action_phase(world_queue_phase_sample *s,void *tls) {
     ULONGLONG now=GetTickCount64();int ok=world_queue_phase_read(read_local,tls,s);
     s->main=GetCurrentThreadId()==main_thread;s->elapsed=now>=boot_started?now-boot_started:UINT64_MAX;
     s->eligible=ok&&boot_mode&&boot_phase==2&&!stats.issued&&GetCurrentThreadId()==ui_thread&&!s->main&&s->view==1&&
-        s->elapsed<=120000&&s->tls_time==s->game&&s->game==s->saved&&
+        s->elapsed<=boot_limit_ms()&&s->tls_time==s->game&&s->game==s->saved&&
         ((s->app_flags==0x26&&s->vbi_loading==1)||(s->app_flags==0x20&&s->vbi_loading==0));
     return s->eligible;
 }

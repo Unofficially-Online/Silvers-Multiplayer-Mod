@@ -605,7 +605,7 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(dict(g.X4LAN_UI_REPLAY_CORE.SCOPED), {'obj_dist': True, 'body_look': True, 'interact_on': True, 'interact_rows': True, 'interact_click': True, 'company_look': True, 'fleet_look': True, 'build_look': True, 'account': True, 'ap_toggle': True, 'seat_take': True, 'hud_weapons': True, 'target_slot': True, 'target_obj': True, 'target_none': True, 'target_home': True, 'dock_home': True, 'suit_home': True, 'suit_to': True, 'dock_named': True, 'guidance_slot': True, 'guidance_end': True, 'guidance_set': True, 'guidance_look': True, 'guidance_pos': True, 'guidance_asteroid': True, 'course_look': True, 'inv_read': True, 'inv_drop': True,
                                                                   'foot_where': True, 'transport_list': True, 'transport_to': True, 'transport_named': True, 'inv_research_seen': True, 'inv_research_hqs': True,
                                                                   # the shops' and the control panels' clicks (reps, itemtrader, hack)
-                                                                  'trader_pick': True, 'trader_look': True, 'itemtrader_buy': True, 'itemtrader_sell': True, 'suit_launcher': True, 'bombs_look': True, 'inv_total': True,
+                                                                  'trader_pick': True, 'trader_look': True, 'itemtrader_buy': True, 'itemtrader_sell': True, 'suit_launcher': True, 'suit_weapon': True, 'bombs_look': True, 'inv_total': True,
                                                                   'panel_find': True, 'hack_yes': True,
                                                                   # the aim HUD as this client shows it (aim_look: the assist icon, the weapon range)
                                                                   'aim_look': True,
@@ -613,8 +613,10 @@ class SessionTests(unittest.TestCase):
                                                                   'crosshair_look': True,
                                                                   # the highway laps' legs (highway_legs: this client's own course, autopilot and controls)
                                                                   'highway_legs': True,
+                                                                  # each player's suit and its suit wares (the suitkit scenario)
+                                                                  'suit_kit': True, 'inv_kit': True,
                                                                   # a person's sit-down on foot (seat_look: this client's own look and click)
-                                                                  'seat_look': True, 'seat_menu': True,
+                                                                  'seat_look': True, 'seat_menu': True, 'transport_aboard': True, 'goto_ship': True,
                                                                   # the HUD's top level bar and Back (the Ship Interactions scenario)
                                                                   'toplevel_tab': True, 'menu_back': True,
                                                                   # the wingmate's test: this client's own HUD colours (escort_colour)
@@ -624,7 +626,7 @@ class SessionTests(unittest.TestCase):
                                                                   # the cover's reading and clicks of this client's own docked menu
                                                                   'cover_ui': True, 'cover_button': True, 'stance_set': True,
                                                                   # the mission sweep's look at this client's own player
-                                                                  'own_look': True, 'mode_look': True, 'seta_look': True, 'seta_set': True, 'ap_named': True,
+                                                                  'own_look': True, 'mode_look': True, 'hud_look': True, 'seta_look': True, 'seta_set': True, 'ap_named': True,
                                                                   # this client's own flight input (the apsteer test)
                                                                   'steer_look': True, 'steer_set': True,
                                                                   # this client's own player's station and drops (action tests empire, magnet)
@@ -1118,6 +1120,390 @@ class BlockedMenuTests(unittest.TestCase):
             self.assertEqual(values(lua.globals().stock), expect, open_entries)
 
 
+    BLOCKED = {'InteractMenu': ('buttonFormationShape', 'buttonTriggerSyncPoint', 'buttonAssignFleetUnitCommander', 'buttonChangeFleetUnitAssignment'),
+               'MapMenu': ('buttonReleaseSyncPoint', 'dropdownBehaviourFormation', 'dropdownNewSyncPoint')}
+
+    def test_a_blocked_entry_tells_the_player_once_a_second(self):
+        source = PROBE[PROBE.index('-- Sandbox order block (native_gate_pilot_block_orders)'):PROBE.index('-- The pilot section of the input multiplexer')]
+        lua = LuaRuntime(unpack_returned_tuples=True)
+        lua.execute('''logs={};told={};NOW=10;pilot_view={};function log(s) logs[#logs+1]=s end
+          function GetCurRealTime() return NOW end
+          ffi={cdef=function() end,C={ShowInfoLine=function(text) told[#told+1]=text end}}''' + '\n' + source + '''
+          local function entry() return 1 end
+          Menus={{name='InteractMenu',buttonFormationShape=entry,orderNew=entry},{name='MapMenu',hotkey=entry}}
+          block_orders()
+          for _=1,5 do Menus[1].buttonFormationShape() end
+          NOW=11.5;Menus[1].orderNew();NOW=20;Menus[2].hotkey('INPUT_ACTION_ADDON_DETAILMONITOR_SETA')
+        ''')
+        self.assertEqual(values(lua.globals().told), ['Multiplayer: The formation shape is not shared between the players yet - nothing happened.',
+                                                      'Multiplayer: This is not shared between the players yet - nothing happened.',
+                                                      'Multiplayer: This is not shared between the players yet - nothing happened.'])
+        self.assertEqual(sum('PILOT_ORDER_BLOCKED' in l for l in values(lua.globals().logs)), 7)
+
+    @unittest.skipUnless((ROOT.parent/'x4-re/gamelua/08/ui/addons/ego_interactmenu/menu_interactmenu.lua').is_file(), 'x4-re stock UI scripts not at hand')
+    def test_every_order_entry_of_the_stock_menus_is_open_or_a_known_block(self):
+        """With the session's families, against X4's own scripts: an entry the block would refuse is open, or one of BLOCKED."""
+        lua, g = client()
+        names = [k for k in lua.eval('X4LAN_UI_REPLAY_CORE.FAMILY').keys()]
+        mask = sum(lua.eval('X4LAN_UI_REPLAY_CORE.FAMILY')[k] for k in names)
+        opened = set(lua.eval('X4LAN_UI_REPLAY_CORE.unblocked')(mask).keys())
+        build = (ROOT/'tools/dev/native_gate_ui_build_core.lua').read_text(encoding='utf-8')
+        opened |= set(re.findall(r"\['((?:Interact|Map)Menu\.\w+)'\]=\{", build[build.index('K.UNBLOCK={'):build.index('K.GUARDS={')]))
+        block = PROBE[PROBE.index('local ORDER_BLOCK={'):PROBE.index('local ORDER_LOCAL=')]
+        harmless = {'MapMenu.orderAmountHelper', 'InteractMenu.orderIconText'}
+        for menu, path in (('InteractMenu', 'ego_interactmenu/menu_interactmenu.lua'), ('MapMenu', 'ego_detailmonitor/menu_map.lua')):
+            text = (ROOT.parent/'x4-re/gamelua/08/ui/addons'/path).read_text(encoding='utf-8', errors='replace')
+            functions = set(re.findall(r'^function menu\.(\w+)\(', text, re.M))
+            listed = set(re.findall(r"'(\w+)'", re.search(menu + r'=\{(.*?)\}', block, re.S).group(1)))
+            refused = {n for n in functions if (n in listed or re.match('order[A-Z]', n)) and menu + '.' + n not in opened | harmless}
+            self.assertEqual(refused, set(self.BLOCKED[menu]))
+
+    def test_the_entries_of_several_families_open_with_all_of_them(self):
+        lua, g = client()
+        K = lua.eval('X4LAN_UI_REPLAY_CORE')
+        orders, queue, faction = 4, 128, 32768
+        for entry in ('InteractMenu.buttonRemoveAllOrders', 'InteractMenu.orderRemove'):
+            self.assertTrue(K.unblocked(orders + queue + faction)[entry])
+            for mask in (orders + queue, orders + faction, queue + faction, 0):
+                self.assertIsNone(K.unblocked(mask)[entry], (entry, mask))
+        self.assertTrue(K.unblocked(queue)['MapMenu.buttonDeleteAllOrders'])
+        self.assertTrue(K.unblocked(1)['InteractMenu.buttonTravelMode'])
+
+
+class OrderTests(unittest.TestCase):
+    """"Remove All Orders" for many ships (S.spread_orders) and the info line of an order that did nothing. Mocked calls."""
+
+    def session(self, own_slot):
+        lua, g = client()
+        lua.execute('''
+          calls={};told={};QUEUED=0;SCOPE=false;MARK=1
+          gate.ui_replay_status=function() return 'ui_replay=live waits=0 queued='..QUEUED..' staged=0' end
+          C.GetNumOrders=function(ship) return ship=='big' and 60 or 4 end
+          IM={name='InteractMenu',selectedplayerships={}}
+          -- X4's shape: the target, then every selected ship (menu_interactmenu.lua buttonRemoveAllOrders)
+          function IM.orderRemove(ship,default,assignment,dock)
+            if ship=='bad' then error('no ship') end
+            QUEUED=QUEUED+10;calls[#calls+1]=ship..':'..tostring(default)..':'..tostring(assignment)..':'..tostring(dock)..':'..tostring(SCOPE)..':'..MARK end
+          function IM.buttonRemoveAllOrders(...) IM.orderRemove(IM.target,...);for _,s in ipairs(IM.selectedplayerships) do IM.orderRemove(s,...) end end
+          function make(own_slot)
+            return X4LAN_UI_REPLAY_CORE.session({gate=gate,C=C,env=env,log=log,mask=4+128+(FACTION and 32768 or 0),slot_ships=function() return {} end,own_slot=own_slot,
+              present=function(on) SCOPE=on;return true end,local_mark=function(on) MARK=on end,
+              menus=function() return {IM} end,notify=function(text) told[#told+1]=text end})
+          end
+        ''')
+        lua.execute('S=make(%d);S.unblocked["InteractMenu.orderRemove"]=true;S.wrap_order_remove();S.wrap_order_remove()' % own_slot)
+        return lua, g
+
+    def test_one_ship_goes_at_the_click(self):
+        for slot in (1, 2, 3, 8):
+            lua, g = self.session(slot)
+            lua.execute("IM.target='s1';IM.buttonRemoveAllOrders(true,true);S.spread_orders(1)")
+            self.assertEqual(values(g.calls), ['s1:true:true:nil:false:1'])
+
+    def test_many_ships_go_in_order_as_the_queue_empties_and_none_is_lost(self):
+        for slot in (1, 2, 3, 8):
+            lua, g = self.session(slot)
+            lua.execute('''IM.target='s1';for i=2,12 do IM.selectedplayerships[#IM.selectedplayerships+1]='s'..i end
+              IM.buttonRemoveAllOrders(true,true,nil);at_click=#calls
+              worst=QUEUED;for t=1,60 do QUEUED=math.max(0,QUEUED-10);S.spread_orders(t);worst=math.max(worst,QUEUED) end''')
+            self.assertEqual(g.at_click, 4)
+            self.assertEqual([c.split(':')[0] for c in values(g.calls)], ['s%d' % i for i in range(1, 13)])
+            self.assertLessEqual(g.worst, 64)
+            # the later ones run as a click does: a slot 2..N's in its presentation scope, all outside the probe's mark
+            self.assertEqual(values(g.calls)[-1], 's12:true:true:nil:%s:0' % ('true' if slot >= 2 else 'false'))
+            self.assertEqual((g.SCOPE, g.MARK), (False, 1))
+            self.assertEqual([l for l in values(g.logs) if 'SPREAD' in l], ['UI_REPLAY_SPREAD tick=%d ships=8' % int([l for l in values(g.logs) if 'SPREAD' in l][0].split('tick=')[1].split()[0])])
+
+    def test_a_ship_with_more_orders_than_room_and_one_that_fails_hold_up_nothing(self):
+        lua, g = self.session(2)
+        lua.execute('''IM.target='s1';IM.selectedplayerships={'big','bad','s2'};IM.buttonRemoveAllOrders(true,true)
+          for t=1,30 do QUEUED=math.max(0,QUEUED-10);S.spread_orders(t) end''')
+        self.assertEqual([c.split(':')[0] for c in values(g.calls)], ['s1', 'big', 's2'])
+        self.assertEqual((g.SCOPE, g.MARK), (False, 1))
+
+    def test_an_order_that_did_nothing_says_so(self):
+        for slot in (1, 2, 3, 8):
+            lua, g = self.session(slot)
+            lua.execute('''
+              S.tick=100;S.tell_order('slot_ship');S.tell_order('slot_ship');S.tick=250;S.tell_order('queue_full');S.tick=400;S.tell_order('EnableOrder gone')
+              S.tick=600;S.tell_order('unmapped');DUE={[700]='%d:68:ab01;%d:68:ab02',[900]='%d:68:ab03'}
+              gate.ui_replay_queue_run=function(s,hex) return 0,'EnableOrder slot_ship' end
+              S.tick=700;S.apply(700);own=#told;S.tick=900;S.apply(900)''' % (slot, slot, slot % 8 + 1))
+            self.assertEqual(values(g.told), ['Multiplayer: a ship that a player flies takes no orders - nothing happened.',
+                                              'Multiplayer: too many orders at once, some were not sent - give them again for the rest.',
+                                              'Multiplayer: that ship is gone - nothing happened.',
+                                              'Multiplayer: this order could not be sent (unmapped).',
+                                              'Multiplayer: a ship that a player flies takes no orders - nothing happened.'])
+            self.assertEqual(g.own, 5)          # this player's own refused order, once; another player's: nothing here
+
+
+class OrderDragTests(unittest.TestCase):
+    """Dragging an order on the map (K.order_drag): X4's menu in stock's shape (its drag branch writes every frame), the map's
+    position and the ships' queues given by the test. Mocked: the calls that go out, not what the map shows."""
+
+    def session(self, own_slot=2):
+        lua, g = client()
+        lua.execute('''
+          calls={};NOW=0;MOUSE={0,0};AT={77,10,0,10};QUEUES={[500]={'MoveWait','Attack','MoveWait'}};LOOP={false,1};PILOT=true;OWN=1;LATE=0
+          env.getElapsedTime=function() return NOW end;env.GetCurRealTime=function() return NOW end
+          env.GetLocalMousePosition=function() return MOUSE[1],MOUSE[2] end
+          env.Helper={comparePositions=function(a,b,d) return (a[1]-b[1])^2+(a[2]-b[2])^2>d*d end}
+          env.ConvertStringTo64Bit=function(s) return s end;env.ConvertStringToLuaID=function(s) return 'L'..s end
+          env.ConvertIDTo64Bit=function(id) return tonumber((tostring(id):gsub('L',''))) end
+          env.GetComponentData=function(id,what) return PILOT end
+          env.GetOrderParams=function(id,idx) return {{type='position',value={'L70',{1,2,3}}}} end
+          local function show(v) if type(v)=='table' then return v[1]..'@'..table.concat(v[2],',') end return tostring(v) end
+          env.SetOrderParam=function(id,idx,param,list,value) calls[#calls+1]='param:'..id..':'..tostring(idx)..':'..param..':'..show(value) end
+          C.GetPlayerOccupiedShipID=function() return OWN end
+          C.IsOrderSelectableFor=function(def,ship) return SELECTABLE~=false end
+          C.CreateOrder=function(ship,def,default) calls[#calls+1]='create:'..ship..':'..def;return #QUEUES[ship]+1 end   -- what the replay predicts
+          C.AdjustOrder=function(ship,a,b,enabled) calls[#calls+1]='adjust:'..ship..':'..a..'>'..b..':'..tostring(enabled);return true end
+          C.SetCurrentLoopOrder=function(ship,i) calls[#calls+1]='loop:'..ship..':'..i end
+          natives={position=function(map,adaptive,sector,at) asked=tostring(adaptive)..':'..tostring(sector)..':'..table.concat(at,',');if AT then return unpack(AT) end end,
+            queue=function(ship) return QUEUES[ship] end,loop=function() return unpack(LOOP) end}
+          MAP={name='MapMenu',holomap=9,orderdefbyid={MoveWait={loopable=true}}}
+          function MAP.onUpdate()
+            frames=(frames or 0)+1
+            if MAP.orderdrag then calls[#calls+1]='STOCK' end
+            if MAP.intersectordrag and not MAP.intersectordrag.isclick then calls[#calls+1]='DEFENCE' end
+            if CLOSE then CLOSE=nil;MAP.cleanup() end
+            if FAIL then error('stock failed') end
+          end
+          function MAP.onRenderTargetMouseUp(modified)
+            if MAP.orderdrag then if not MAP.orderdrag.isclick then calls[#calls+1]='STOCKUP' end;MAP.orderdrag=nil
+            elseif MAP.intersectordrag then if not MAP.intersectordrag.isclick then calls[#calls+1]='DEFENCE' end;MAP.intersectordrag=nil
+            else calls[#calls+1]='UP' end
+          end
+          function MAP.cleanup() MAP.orderdrag=nil;MAP.intersectordrag=nil;MAP.holomap=0;calls[#calls+1]='CLEANUP' end
+          function MAP.slidercellStorageWarePriceOverride(container,ware,side,value) calls[#calls+1]='price:'..container..':'..ware..':'..tostring(side)..':'..value end
+          function down(index,bend,def)
+            MAP.leftdown={time=NOW,position={MOUSE[1],MOUSE[2]}}
+            MAP.orderdrag={component=500,order={queueidx=index,enabled=true},orderdefid=bend and 'MoveWait' or def or 'MoveWait',isintermediate=bend or false,isclick=true}
+          end
+          -- one frame, 25 ms on, the mouse (and the map's place under it) at x; x nil: where it is; false: off the map
+          function frame(x)
+            NOW=NOW+0.025
+            if x then MOUSE={x,0};AT={77,x,0,10} elseif x==false then AT=nil end
+            MAP.onUpdate()
+          end
+          function up() MAP.onRenderTargetMouseUp() end
+          function make(own_slot)
+            return X4LAN_UI_REPLAY_CORE.session({gate=gate,C=C,env=env,log=log,mask=3,slot_ships=function() return {} end,own_slot=own_slot})
+          end
+          D=X4LAN_UI_REPLAY_CORE.order_drag({env=env,C=C,menus=function() return {{name='x'},MAP} end,log=log,natives=natives})
+          D.wrap();D.wrap()
+        ''')
+        return lua, g
+
+    def rows(self, g):
+        return [l for l in values(g.logs) if l.startswith('UI_ORDER_DRAG ')]
+
+    def test_the_place_goes_out_a_few_times_a_second_and_once_at_the_end(self):
+        lua, g = self.session()
+        lua.execute('down(1);frame(0);frame(0);for x=1,80 do frame(x*10) end;before=#calls;up();after=calls[#calls];frame();frame()')
+        calls = values(g.calls)
+        self.assertNotIn('STOCK', calls)
+        self.assertNotIn('STOCKUP', calls)
+        self.assertTrue(all(c.startswith('param:L500:1:1:L77@') for c in calls), calls)
+        self.assertLessEqual(len(calls), 12)                # 80 frames, 2 s: X4 alone writes 80
+        self.assertGreaterEqual(len(calls), 9)
+        self.assertEqual(g.after, 'param:L500:1:1:L77@800,0,10')
+        self.assertEqual(calls[-1], g.after)                # nothing after the release
+        self.assertIsNone(lua.eval('MAP.orderdrag'))
+        self.assertEqual(self.rows(g), ['UI_ORDER_DRAG order=MoveWait end=released number=1 placed=true'])
+        self.assertEqual(lua.eval('frames'), 84)            # X4's own frame ran every time
+
+    def test_a_click_and_a_drag_that_does_not_move_write_nothing(self):
+        lua, g = self.session()
+        lua.execute('down(1);frame(0);frame(2);up();frame()')
+        self.assertEqual((values(g.calls), self.rows(g)), ([], []))
+        lua.execute('down(1);for i=1,40 do frame(2) end;up()')      # held half a second and let go where it was
+        self.assertEqual(values(g.calls), [])
+        lua.execute('up()')                                          # no drag: X4's own
+        self.assertEqual(values(g.calls), ['UP'])
+
+    def test_its_own_order_whatever_the_mouse_passes_and_as_the_queue_moves_on(self):
+        lua, g = self.session()
+        # number 3 of three; while it is held, X4 would go on with the marker under the mouse (number 1); two orders end
+        lua.execute('''down(3);frame(0);frame(20);frame(40);MAP.orderdrag.order.queueidx=1;for x=3,12 do frame(x*20) end
+          QUEUES[500]={'Attack','MoveWait'};for x=13,22 do frame(x*20) end
+          QUEUES[500]={'MoveWait'};for x=23,40 do frame(x*20) end;up()''')
+        numbers = [c.split(':')[2] for c in values(g.calls)]
+        self.assertEqual(sorted(set(numbers)), ['1', '2', '3'])
+        self.assertEqual(numbers, sorted(numbers, reverse=True))
+        self.assertEqual(values(g.calls)[-1], 'param:L500:1:1:L77@800,0,10')
+
+    def test_the_order_ends_or_the_ship_goes_while_it_is_dragged(self):
+        for change, why in (("QUEUES[500]={'Attack','MoveWait'}", 'order_ended'), ('QUEUES[500]={}', 'order_ended'), ('QUEUES[500]=nil', 'gone')):
+            lua, g = self.session()
+            lua.execute('down(1);frame(0);for x=1,10 do frame(x*20) end;n=#calls;' + change + ';for x=11,30 do frame(x*20) end;up()')
+            self.assertEqual(len(values(g.calls)), g.n, change)
+            self.assertEqual(self.rows(g), ['UI_ORDER_DRAG order=MoveWait end=released number=1 stopped=' + why])
+
+    def test_let_go_off_the_map_and_the_map_closed(self):
+        lua, g = self.session()
+        lua.execute('down(1);frame(0);for x=1,9 do frame(x*20) end;for i=1,5 do frame(false) end;up()')
+        self.assertEqual(values(g.calls)[-1], 'param:L500:1:1:L77@180,0,10')     # the last place on the map
+        lua, g = self.session()
+        lua.execute('down(1);frame(0);for x=1,9 do frame(x*20) end;MAP.cleanup()')
+        self.assertEqual(values(g.calls)[-2:], ['param:L500:1:1:L77@180,0,10', 'CLEANUP'])
+        self.assertEqual(self.rows(g)[0].split()[2], 'end=closed')
+        # closed inside X4's own frame: not brought back
+        lua, g = self.session()
+        lua.execute('down(1);frame(0);frame(20);CLOSE=true;frame(40);n=#calls;frame(60);frame(80)')
+        self.assertIsNone(lua.eval('MAP.orderdrag'))
+        self.assertEqual(len(values(g.calls)), g.n)
+
+    def test_the_own_ship_and_one_without_a_pilot_stay(self):
+        for setup in ('OWN=500', 'PILOT=nil'):
+            lua, g = self.session()
+            lua.execute(setup + ';down(1);frame(0);for x=1,20 do frame(x*20) end;up()')
+            self.assertEqual(values(g.calls), [], setup)
+
+    def test_bending_the_line_makes_one_order_and_moves_that_one(self):
+        lua, g = self.session()
+        lua.execute('down(2,true);frame(0);frame(20);made=#calls;for x=2,11 do frame(x*20) end')     # the replay has not made it yet
+        self.assertEqual(values(g.calls)[:4], ['create:500:MoveWait', 'param:L500:4:1:L77@20,0,10', 'param:L500:4:5:true', 'adjust:500:4>2:true'])
+        self.assertEqual(g.made, 4)
+        lua.execute("QUEUES[500]={'MoveWait','MoveWait','Attack','MoveWait'};for x=12,30 do frame(x*20) end;up()")
+        calls = values(g.calls)
+        self.assertEqual(sum(c.startswith('create') for c in calls), 1)
+        self.assertTrue(all(c.startswith('param:L500:2:1:') for c in calls[4:]), calls)
+        self.assertEqual(calls[-1], 'param:L500:2:1:L77@600,0,10')
+        # in front of a default order with nothing queued: the new order, never the default one
+        lua, g = self.session()
+        lua.execute('QUEUES[500]={};down(0,true);frame(0);for x=1,20 do frame(x*20) end;up()')
+        calls = values(g.calls)
+        self.assertEqual(calls[3], 'adjust:500:1>1:true')
+        self.assertTrue(all(c.startswith('param:L500:1:') for c in calls if c.startswith('param')), calls)
+        # no place under the mouse yet, then one; a ship that takes no such order; a looped queue
+        lua, g = self.session()
+        lua.execute('down(1,true);frame(0);MOUSE={50,0};AT=nil;MAP.onUpdate();n=#calls;frame(60);up()')
+        self.assertEqual((g.n, values(g.calls)[0]), (0, 'create:500:MoveWait'))
+        lua, g = self.session()
+        lua.execute('SELECTABLE=false;down(1,true);frame(0);for x=1,9 do frame(x*20) end;up()')
+        self.assertEqual(values(g.calls), [])
+        lua, g = self.session()
+        lua.execute('LOOP={true,2};down(2,true);frame(0);frame(20);up()')
+        self.assertIn('loop:500:2', values(g.calls))
+
+    def test_a_default_orders_place(self):
+        lua, g = self.session()
+        lua.execute("down(0,false,'ProtectPosition');frame(0);for x=1,9 do frame(x*20) end;up()")
+        self.assertEqual(values(g.calls)[-1], 'param:L500:default:1:L77@180,0,10')
+
+    MARKER = '''shown={};cleared=0;SENT=0;DONE=0;TAKEN=1
+      local set=env.SetOrderParam
+      env.SetOrderParam=function(...) SENT=SENT+1;return set(...) end
+      DGATE={order_drag_arm=function() return 1,'-' end,order_drag=function(ship,number,at,x,y,z)
+        if not ship then cleared=cleared+1;shown[#shown+1]='-';return 0,0 end
+        shown[#shown+1]=ship..':'..number..':'..at..':'..x..','..y..','..z;return TAKEN,0 end}
+      D=X4LAN_UI_REPLAY_CORE.order_drag({env=env,C=C,menus=function() return {MAP} end,log=log,natives=natives,gate=DGATE,params=function() return SENT,DONE end})
+      D.wrap()'''
+
+    def test_the_marker_follows_the_mouse_here_and_one_place_is_sent(self):
+        lua, g = self.session()
+        lua.execute(self.MARKER + '''
+          down(1);frame(0);frame(0);for x=1,80 do frame(x*10) end;n=#calls;frames_shown=#shown;up();after=#shown
+          for i=1,10 do frame() end;flying=#shown
+          DONE=1;frame();frame();once=cleared;for i=1,10 do frame() end''')
+        self.assertEqual((g.n, values(g.calls)), (0, ['param:L500:1:1:L77@800,0,10']))      # nothing on the way
+        shown = values(g.shown)
+        self.assertGreaterEqual(g.frames_shown, 75)                                         # every frame
+        self.assertEqual(shown[g.frames_shown - 1], '500:1:77:800,0,10')
+        self.assertEqual(g.flying, g.after)                                                 # held there while it is on its way
+        self.assertEqual(g.once, 0)                                                         # ...and a moment after it arrived
+        self.assertEqual((g.cleared, shown[-1]), (1, '-'))
+        self.assertIn('UI_ORDER_DRAG_ARMED marker=own', values(g.logs))
+
+    def test_the_marker_goes_back_to_x4_whenever_the_drag_ends_otherwise(self):
+        for end in ('for i=1,100 do frame() end', 'MAP.cleanup()', 'down(2);frame(900);frame(950)'):      # never applied (2 s); closed; the next drag
+            lua, g = self.session()
+            lua.execute(self.MARKER + ';down(1);frame(0);for x=1,20 do frame(x*20) end;up();frame();before=cleared;' + end)
+            self.assertEqual((g.before, g.cleared), (0, 1), end)
+        for change in ('QUEUES[500]=nil', "QUEUES[500]={'Attack','MoveWait'}"):              # the ship or the order gone: nothing held
+            lua, g = self.session()
+            lua.execute(self.MARKER + ';down(1);frame(0);for x=1,20 do frame(x*20) end;' + change + ';for x=21,30 do frame(x*20) end;up()')
+            self.assertEqual((g.cleared, values(g.calls)), (1, []), change)
+        lua, g = self.session()                                                             # closed in the middle: the last place, then X4's
+        lua.execute(self.MARKER + ';down(1);frame(0);for x=1,20 do frame(x*20) end;MAP.cleanup()')
+        self.assertEqual((values(g.calls), g.cleared), (['param:L500:1:1:L77@400,0,10', 'CLEANUP'], 1))
+        lua, g = self.session()                                                             # a click: never drawn, nothing to take back
+        lua.execute(self.MARKER + ';down(1);frame(0);frame(2);up();frame()')
+        self.assertEqual((values(g.shown), g.cleared), ([], 0))
+
+    def test_a_marker_x4_does_not_draw_goes_out_on_the_way_as_before(self):
+        lua, g = self.session()
+        lua.execute(self.MARKER + ';TAKEN=0;down(1);frame(0);for x=1,40 do frame(x*20) end;n=#calls;up()')
+        self.assertGreaterEqual(g.n, 4)
+        self.assertEqual(g.cleared, 0)
+        # the line bent: the order is made at once, drawn when the queue has it, its place sent at the end
+        lua, g = self.session()
+        lua.execute(self.MARKER + ''';down(2,true);frame(0);frame(20);made=#calls;early=#shown
+          QUEUES[500]={'MoveWait','MoveWait','Attack','MoveWait'};for x=2,30 do frame(x*20) end;n=#calls;up()''')
+        self.assertEqual((g.made, g.early, g.n), (4, 0, 4))
+        self.assertEqual(values(g.calls)[-1], 'param:L500:2:1:L77@600,0,10')
+        self.assertTrue(values(g.shown)[-1].startswith('500:2:77:600'))
+        # moved while the new order was still on its way, then held still: the place it has is sent
+        lua, g = self.session()
+        lua.execute(self.MARKER + ''';down(2,true);frame(0);frame(20);frame(300);QUEUES[500]={'MoveWait','MoveWait','Attack','MoveWait'};for i=1,9 do frame() end;up()''')
+        self.assertEqual(values(g.calls)[-1], 'param:L500:2:1:L77@300,0,10')
+
+    def test_the_session_counts_its_own_parameters(self):
+        lua, g = client()
+        lua.execute('''gate.ui_replay_queue_seen=function() return 0 end;gate.ui_replay_queue_index=function(slot,ctl,idx) return idx end
+          S=new_session({mask=4+128,own_slot=2});env.SetOrderParam(make_id('100'),1,1,nil,true);sent=S.params_sent
+          hex=pushed[1][2] or pushed[1][3];DUE={[50]='2:69:'..pushed[1][2]..';1:69:'..pushed[1][2]};S.apply(50)''')
+        self.assertEqual((g.sent, lua.eval('S.params_applied')), (1, 1))         # another player's is none of this client's
+
+    def test_a_position_defence_asks_once_and_a_price_slider_rests_first(self):
+        lua, g = self.session()
+        lua.execute("MAP.leftdown={time=NOW,position={0,0}};MAP.intersectordrag={component=500,group=1,isclick=true};for x=1,20 do frame(x*20) end;n=#calls;up()")
+        self.assertEqual((g.n, values(g.calls)), (0, ['DEFENCE']))
+        lua, g = self.session()
+        lua.execute("for v=1,20 do MAP.slidercellStorageWarePriceOverride('st','ore',true,v);frame() end;n=#calls;for i=1,12 do frame() end")
+        self.assertEqual((g.n, values(g.calls)), (0, ['price:st:ore:true:20']))
+        lua.execute("MAP.slidercellStorageWarePriceOverride('st','ice',false,7);MAP.cleanup()")
+        self.assertEqual(values(g.calls)[1:], ['price:st:ice:false:7', 'CLEANUP'])
+
+    def test_an_error_of_the_stock_frame_goes_on_and_the_drag_with_it(self):
+        lua, g = self.session()
+        lua.execute("down(1);frame(0);frame(20);FAIL=true;OK,WHY=pcall(frame,40);FAIL=nil;held=MAP.orderdrag~=nil;for x=3,9 do frame(x*20) end;up()")
+        self.assertFalse(g.OK)
+        self.assertIn('stock failed', str(g.WHY))
+        self.assertTrue(g.held)
+        self.assertEqual(values(g.calls)[-1], 'param:L500:1:1:L77@180,0,10')
+
+    def test_the_order_is_found_again_in_a_changed_queue(self):
+        lua, g = self.session()
+        follow = lua.eval('function(old,new,i) local function list(s) local t={};for w in s:gmatch("%S+") do t[#t+1]=w end return t end return X4LAN_UI_REPLAY_CORE.drag_follow(list(old),list(new),i) end')
+        for old, new, index, want in (('m m m', 'm m m', 2, 2), ('m m m', 'm m', 1, None), ('m m m', 'm m', 3, 2), ('m a m', 'a m', 3, 2), ('m a m', 'm', 2, None),
+                                      ('m a', 'm a x', 2, 2), ('m a', 'f m a', 2, 3), ('m a', 'm x', 2, None), ('m', '', 1, None), ('m m', 'm m m', 2, 2)):
+            self.assertEqual(follow(old, new, index), want, (old, new, index))
+
+    def test_every_slot_with_the_queue_family_and_x4s_own_without_the_exports(self):
+        for slot in (1, 2, 3, 8):
+            lua, g = client()
+            lua.execute('''K=X4LAN_UI_REPLAY_CORE;function make(natives)
+              return K.session({gate=gate,C=C,env=env,log=log,mask=4+128,slot_ships=function() return {} end,own_slot=%d,menus=function() return {} end,drag_natives=natives}) end
+              A=make({});K.drag_natives=function() return nil,'restricted' end;B=make(nil)''' % slot)
+            self.assertTrue(lua.eval('A.order_drag~=nil and B.order_drag==nil'))
+            self.assertIn('UI_ORDER_DRAG_OFF why=restricted', values(g.logs))
+
+    @unittest.skipUnless((ROOT.parent/'x4-re/gamelua/08/ui/addons/ego_detailmonitor/menu_map.lua').is_file(), 'x4-re stock UI scripts not at hand')
+    def test_the_stock_drag_is_the_one_taken_over(self):
+        """Read against X4's map: the drag's record is used by its frame, its mouse button and its cleanup only, and the orders
+        it can drag are the ones listed here."""
+        text = (ROOT.parent/'x4-re/gamelua/08/ui/addons/ego_detailmonitor/menu_map.lua').read_text(encoding='utf-8', errors='replace')
+        functions = re.findall(r'^function menu\.(\w+)\((?:.*?)^end', text, re.S | re.M)
+        bodies = {m.group(1): m.group(0) for m in re.finditer(r'^function menu\.(\w+)\(.*?^end', text, re.S | re.M)}
+        self.assertEqual({n for n, b in bodies.items() if 'menu.orderdrag' in b}, {'onUpdate', 'onRenderTargetMouseDown', 'onRenderTargetMouseUp', 'cleanup'})
+        self.assertEqual({n for n, b in bodies.items() if 'menu.intersectordrag' in b}, {'onUpdate', 'onRenderTargetMouseDown', 'onRenderTargetMouseUp', 'cleanup'})
+        block = re.search(r'orderDragSupport = \{(.*?)\n\t\},', text, re.S).group(1)
+        lua, g = client()
+        self.assertEqual({k: int(v) for k, v in re.findall(r'\["(\w+)"\]\s*= (\d+)', block)}, dict(lua.eval('X4LAN_UI_REPLAY_CORE.DRAG_PARAM').items()))
+
+
 class WireTests(unittest.TestCase):
     SECTION = '01640001' + '01020100'
 
@@ -1125,7 +1511,7 @@ class WireTests(unittest.TestCase):
         blob = ref.encode({'ui': self.SECTION})
         self.assertEqual(blob, '4d01' + '55' + '08' + self.SECTION)
         self.assertEqual(ref.decode(blob), {'ui': self.SECTION})
-        stock = '04' + '01' + '0201' + '00' * 38 + '00'
+        stock = '05' + '01' + '0201' + '00' * 38 + '00'
         both = ref.encode({'stock': stock, 'ui': self.SECTION})
         self.assertEqual(ref.decode(both), {'stock': stock, 'ui': self.SECTION})
         self.assertTrue(both.startswith('4d0153'))     # ascending kinds: stock before ui
@@ -1148,7 +1534,7 @@ class WireTests(unittest.TestCase):
         lua.execute('''
           M=X4LAN_INPUT_MUX_CORE.mux(function() end)
           budget=nil
-          M.register('stock','stock',{proposal=function() return '04'..string.rep('00',228) end})
+          M.register('stock','stock',{proposal=function() return '05'..string.rep('00',228) end})
           M.register('ui','ui',{proposal=function(tick,b) budget=b;return nil end})
           blob=M.proposal(1)
         ''')
@@ -1404,7 +1790,7 @@ class PlayerColoursTests(unittest.TestCase):
               {connected=true,posID=4,onScreen=true,targetSystem=off,rectangleNormalElement=rect,minRectangleSize=20,connectionName=''}}}}  -- went off screen: the step's
           local f=assert(loadstring(CHUNK,'=x4lan_hud_boxes'))
           setfenv(f,TS) f()
-          N,SUM,MAX=TS.X4LAN_BOXES()
+          local r={TS.X4LAN_BOXES()} N,SUM,MAX,ELEMENT,EX,EY=r[1],r[2],r[3],r[10] and r[10].name,r[11],r[12]
           BOX={ATTR[box]['position.x'],ATTR[box]['position.y']}
           ICONP={ATTR[icon]['position.x'],ATTR[icon]['position.y']}
           UL={ATTR[corners.ul]['position.x'],ATTR[corners.ul]['position.y']}
@@ -1420,6 +1806,7 @@ class PlayerColoursTests(unittest.TestCase):
         self.assertEqual(tuple(lua.eval('KEPT')[i] for i in (1, 2)), (1, 2))
         self.assertAlmostEqual(lua.eval("SUM"), (30 * 30 + 4 * 4) ** 0.5 + 6.0)
         self.assertAlmostEqual(lua.eval('MAX'), (30 * 30 + 4 * 4) ** 0.5)
+        self.assertEqual((lua.eval('ELEMENT'), lua.eval('EX'), lua.eval('EY')), ('box', 130, 46))   # for the gate's measurement
         # the biggest box's screen jitter: its per-frame motion 10 then 20 (the frame before set the start)
         lua.execute("""
           PROJ[1]={140,46,true,40,30} local a={TS.X4LAN_BOXES()} J1={a[4],a[5],a[6]}
@@ -1443,6 +1830,46 @@ class PlayerColoursTests(unittest.TestCase):
         # the worldspace (VR) mode: nothing
         lua.execute("TS.X4LAN_BOX_PRIVATE.useWorldSpacePositions=true SETS=0 N2=TS.X4LAN_BOXES()")
         self.assertEqual((lua.eval('N2'), lua.eval('SETS')), (0, 0))
+
+    def test_the_boxes_chunk_moves_what_hangs_on_the_target_with_its_box(self):
+        lua, g = client()
+        lua.execute("""
+          ATTR={}
+          local function el(x,y) local e={} ATTR[e]={['position.x']=x,['position.y']=y} return e end
+          BOX,EDGE,AIM,RING,WAY,DECOY=el(100,50),el(900,0),el(112,58),el(100,50),el(50,25),el(7,7)
+          NORMAL,SOFT,MISSION={ul=el(-21,16)},{ul=el(-25,20)},{ul=el(-21,16)}   -- the target's bracket 4 further out (its animation)
+          ON={[1]=true}
+          TS={ipairs=ipairs,pairs=pairs,tostring=tostring,type=type,
+            config={maxRectangleScreenSize=500,rectangleSizeCorrection=2,targetBracketElements={{element='ul',positionid='upperleft',xDir=-1,yDir=1}}},
+            GetUIElementRectangleScreenPosition=function() return 200,100,0.5,true,44,34 end,
+            GetUIElementScreenPosition=function(pos) return 880,30,0.5,ON[pos] or false end,
+            getAttribute=function(e,k) return ATTR[e][k] end,
+            setAttribute=function(e,k,v) ATTR[e][k]=v end,
+            getElement=function(name,parent) return parent[name] end,
+            X4LAN_BOX_PRIVATE={reservationSize=16,useWorldSpacePositions=false,aimTargetElementActive=true,aimTargetElementMode='inrange',
+              aimElement=AIM,missileLocksEnabled=true,missileLock={{state='locking',targetElement=RING,lockElement=WAY},
+                {state='locked',targetElement=DECOY,lockElement=DECOY},{state='inactive',targetElement=el(100,50),lockElement=el(0,0)}},
+              targetElements={
+                {connected=true,posID=1,onScreen=true,softtarget=true,targetSystem=BOX,rectangleNormalElement=NORMAL,rectangleTargetElement=SOFT,
+                 rectangleMissionElement=MISSION,minRectangleSize=20,connectionName='x'},
+                {connected=true,posID=2,onScreen=false,targetSystem=EDGE}}}}
+          local f=assert(loadstring(X4LAN_UI_REPLAY_CORE.hud_boxes_chunk(),'=x4lan_hud_boxes'))
+          setfenv(f,TS) f() N=TS.X4LAN_BOXES()
+          AT=function(e) return ATTR[e]['position.x']..','..ATTR[e]['position.y'] end
+        """)
+        at = lambda name: lua.eval(f'AT({name})')
+        self.assertEqual(lua.eval('N'), 2)
+        self.assertEqual(at('BOX'), '200,100')
+        self.assertEqual(at('AIM'), '212,108')                    # the lead marker keeps its place beside the box
+        self.assertEqual(at('RING'), '200,100')                   # the missile lock's ring on the target
+        self.assertEqual(at('WAY'), '100,50')                     # and the one half way there
+        self.assertEqual(at('DECOY'), '7,7')                      # a lock on a countermeasure: the step's
+        self.assertEqual((at('NORMAL.ul'), at('MISSION.ul')), ('-23,18', '-23,18'))
+        self.assertEqual(at('SOFT.ul'), '-27,22')                 # the target's bracket keeps its animation's distance
+        self.assertEqual(at('EDGE'), '880,30')                    # off screen: along the edge
+        # it comes on screen between two steps: the step's own update changes its mode first
+        lua.execute("ON[2]=true ATTR[EDGE]['position.x']=1 TS.X4LAN_BOXES()")
+        self.assertEqual(at('EDGE'), '1,30')
 
     def test_the_chunk_gives_the_target_system_an_entry_per_code(self):
         lua, g = client()
@@ -1587,6 +2014,376 @@ class UndockWatchTests(unittest.TestCase):
         for own_slot, event in ((1, True), (2, False)):
             lua, g = self.session(own_slot, event)
             self.watch(lua, g, ((10, True), (11, False)))
+            self.assertEqual(values(g.calls), [])
+
+
+
+class HudWatchTests(unittest.TestCase):
+    """A slot 2..N's own HUD told of its ship and weapons (S.hud_watch, K.hud_look; lockstep_hud_events.h). Mocked readers and
+    gate: which event at which look, not X4's scripts."""
+
+    def session(self, own_slot=2, extra=''):
+        lua, g = client()
+        lua.execute('''
+          calls={};FLIGHT=true;ANSWER=1
+          W={ship=700,slots=4,primary={},secondary={},turretslots=2,turrets={},group=1,group2=1,group1=1}
+          local M={GetPlayerOccupiedShipID=function() return W.ship end,GetNumWeaponSlots=function() return W.slots end,
+            GetNumPrimaryWeapons=function() return #W.primary end,GetNumSecondaryWeapons=function() return #W.secondary end,
+            GetNumTurretSlots=function() return W.turretslots end,GetNumTurrets=function() return #W.turrets end,
+            GetActivePrimaryWeaponGroup=function() return W.group end,GetActiveSecondaryWeaponGroup=function() return W.group2 end,
+            GetDefensibleActiveWeaponGroup=function(ship,primary) assert(ship=='one');return W.group1 end,
+            GetWeaponDetails3=function(i,secondary) local n=(secondary and W.secondary or W.primary)[i];return {icon=n,usesAmmo=secondary,mode=0,maxclip=0} end,
+            GetTurret=function(i) return {icon=W.turrets[i],usesAmmo=false} end}
+          DECLARED=0
+          function make(own_slot,look)
+            gate.hud_event=function(kind) calls[#calls+1]='event:'..kind;return ANSWER end
+            gate.hud_event_status=function() return 'why=ui' end
+            return X4LAN_UI_REPLAY_CORE.session({gate=gate,C=C,env=env,log=log,mask=7,slot_ships=function() return {} end,own_slot=own_slot,
+              present=function(on) calls[#calls+1]='present:'..tostring(on);return PRESENT~=false end,
+              local_mark=function(on) calls[#calls+1]='mark:'..on end,
+              hud_weapons=look and {C=M,ffi={cdef=function() DECLARED=DECLARED+1;error('declared already') end,string=tostring},
+                flight=function() return FLIGHT end,ship1=function() return 'one' end} or nil})
+          end
+          function look(tick) calls={};S.hud_watch(tick);local e={};for _,c in ipairs(calls) do if c:match('^event') then e[#e+1]=c end end;return table.concat(e,' ') end
+        ''')
+        lua.execute('S=make(%d,%s)' % (own_slot, 'false' if extra == 'off' else 'true'))
+        return lua, g
+
+    def rows(self, g):
+        return [l for l in values(g.logs) if l.startswith('UI_HUD_EVENT')]
+
+    def test_the_load_a_refit_groups_and_another_ship(self):
+        for slot in (2, 3, 8):
+            lua, g = self.session(slot)
+            look = g.look
+            self.assertEqual(look(10), 'event:2')                                     # the first look: the load, a join
+            self.assertEqual(values(g.calls), ['present:true', 'mark:0', 'mark:1', 'present:false', 'event:2'])
+            self.assertEqual([look(11), look(20)], ['', ''])                          # between two looks, and nothing new
+            self.assertEqual(values(lua.eval('(function() calls={};S.hud_watch(25);return calls end)()')), [])
+            lua.execute("W.primary={'beam','beam','pulse'}")
+            self.assertEqual([look(30), look(40)], ['event:1', ''])                   # a refit
+            lua.execute("W.primary={'beam','beam','plasma'}")
+            self.assertEqual([look(50), look(60)], ['event:1', ''])                   # as many, another kind
+            for change in ('W.group=4', 'W.group2=2', 'W.group1=3', "W.turrets={'flak'}", "W.secondary={'torpedo'}", 'W.primary={}'):
+                lua.execute(change)
+                self.assertEqual([look(70), look(80)], ['event:1', ''], change)
+            lua.execute('W.ship=701')                                                 # a suit, a claimed ship, a respawn
+            self.assertEqual([look(90), look(100)], ['event:2', ''])
+            self.assertTrue(all(' slot=%d ' % slot in row for row in self.rows(g)))
+            self.assertEqual(len(self.rows(g)), 10)
+            self.assertEqual(g.DECLARED, len(values(lua.eval('X4LAN_UI_REPLAY_CORE.HUD_CDEF'))))   # once
+
+    def test_another_ship_without_flight_control_never_takes_the_crosshair_down(self):
+        lua, g = self.session()
+        lua.execute('FLIGHT=false')
+        self.assertEqual(g.look(10), 'event:1')
+        lua.execute('W.ship=701')
+        self.assertEqual(g.look(20), 'event:1')
+        lua.execute('FLIGHT=true')
+        self.assertEqual(g.look(30), '')
+
+    def test_no_ship_waits_and_a_refusal_is_told_again(self):
+        lua, g = self.session()
+        lua.execute('W.ship=0')
+        self.assertEqual(g.look(10), '')
+        lua.execute('W.ship=700;ANSWER=0')
+        self.assertEqual([g.look(20), g.look(30)], ['event:2', 'event:2'])
+        self.assertEqual(self.rows(g), ['UI_HUD_EVENT tick=20 slot=2 why=ship refused why=ui'])    # once
+        lua.execute('ANSWER=1')
+        self.assertEqual([g.look(40), g.look(50)], ['event:2', ''])
+
+    def test_a_reader_x4_refuses_leaves_the_rest(self):
+        lua, g = self.session()
+        lua.execute("W.turrets=setmetatable({'a'},{__index=function() error('restricted') end})")
+        lua.execute("W.primary={'beam'}")
+        self.assertEqual(g.look(10), 'event:2')
+        lua.execute("W.primary={'pulse'}")
+        self.assertEqual(g.look(20), 'event:1')
+
+    def test_client_one_no_scope_and_a_session_without_it_do_nothing(self):
+        for slot, extra, present in ((1, '', True), (2, 'off', True), (2, '', False)):
+            lua, g = self.session(slot, extra)
+            g.PRESENT = present
+            self.assertEqual(g.look(10), '')
+
+
+class PostWatchTests(unittest.TestCase):
+    """A slot 2..N at a secondary post of its ship (S.post_watch; lockstep_pilot_foot_slots.h): X4's docked menu opened on the
+    tick its own post becomes a secondary one (gunner, engineering, ...), closed on the tick it leaves the post, both in the
+    client's presentation scope outside the probe's mark; the pilot's post and no post are not secondary; slot 1 and a
+    session without the read do nothing. Mocked exports: the calls and the rows, not the game."""
+
+    def session(self, own_slot=2, read=True):
+        lua, g = client()
+        lua.execute('''
+          calls={};POST=''
+          env.OpenMenu=function(name,param,param2) calls[#calls+1]='open:'..name end
+          DOCKED={name='DockedMenu',frame=true,close=function() calls[#calls+1]='close:DockedMenu' end}
+          env.Menus={DOCKED}
+          function make(own_slot,read)
+            return X4LAN_UI_REPLAY_CORE.session({gate=gate,C=C,env=env,log=log,mask=7,slot_ships=function() return {} end,own_slot=own_slot,
+              present=function(on) calls[#calls+1]='present:'..tostring(on);return true end,
+              local_mark=function(on) calls[#calls+1]='mark:'..on end,
+              own_post=read and function() return POST end or nil})
+          end
+        ''')
+        lua.execute('S=make(%d,%s)' % (own_slot, 'true' if read else 'false'))
+        return lua, g
+
+    def watch(self, lua, g, states):
+        for tick, post in states:
+            g.POST = post
+            lua.execute('S.post_watch(%d)' % tick)
+
+    def test_opened_at_a_secondary_post_and_closed_when_it_leaves(self):
+        lua, g = self.session()
+        self.watch(lua, g, ((10, 'pilotcontrol'), (11, ''), (12, 'gunnercontrol'), (13, 'gunnercontrol'), (14, ''), (15, 'pilotcontrol'),
+                            (16, 'engineeringcontrol')))
+        calls = values(g.calls)
+        self.assertEqual([c for c in calls if c.startswith(('open:', 'close:'))], ['open:DockedMenu', 'close:DockedMenu', 'open:DockedMenu'])
+        at = calls.index('open:DockedMenu')
+        self.assertEqual(calls[at - 2:at + 3], ['present:true', 'mark:0', 'open:DockedMenu', 'mark:1', 'present:false'])
+        self.assertEqual(calls.count('present:true'), calls.count('present:false'))
+        self.assertEqual([l for l in values(g.logs) if l.startswith('UI_REPLAY_POST')],
+                         ['UI_REPLAY_POST tick=12 slot=2 post=gunnercontrol opened', 'UI_REPLAY_POST tick=14 slot=2 post= closed',
+                          'UI_REPLAY_POST tick=16 slot=2 post=engineeringcontrol opened'])
+
+    def test_slot_one_and_a_session_without_the_read_do_nothing(self):
+        for own_slot, read in ((1, True), (2, False)):
+            lua, g = self.session(own_slot, read)
+            self.watch(lua, g, ((10, 'gunnercontrol'), (11, '')))
+            self.assertEqual(values(g.calls), [])
+
+
+class GetUpWatchTests(unittest.TestCase):
+    """The dock menu of a slot 2..N that gets up (S.getup_watch): its own close, once per stand-up, in the client's presentation
+    scope outside the probe's mark, so the helper's question is this player's and the close's event is captured; another
+    slot's stand-up, slot 1, a shut menu: nothing. The menu's close here is stock's shape (helper.lua's close: the event,
+    then the top level menu if the player's ship is not docked); player 1 flies throughout. Mocked: not the game."""
+
+    def session(self, own_slot=2):
+        lua, g = client()
+        lua.execute('''
+          calls={};SCOPE=false;MARK=1;PRESENT=true;WALKS={}
+          gate.pilot_foot_walking=function(k) return WALKS[k] and 1 or 0 end
+          -- the ship "the player" occupies: in the scope this slot's (none on foot), outside it player 1's, in flight
+          function occupied() if not SCOPE then return 'p1' end if WALKS[OWN] then return nil end return 'own' end
+          DOCK={name='DockedMenu',shown=true}
+          function DOCK.close()
+            calls[#calls+1]='close:'..(SCOPE and 'scope' or 'probe')..':'..MARK
+            local ship=occupied()
+            if ship=='p1' then calls[#calls+1]='open:TopLevelMenu' end
+            DOCK.shown=nil
+            if FAIL then error('no close') end
+          end
+          env.Menus={{name='MapMenu'},DOCK}
+          function make(own_slot)
+            OWN=own_slot
+            return X4LAN_UI_REPLAY_CORE.session({gate=gate,C=C,env=env,log=log,mask=7,slot_ships=function() return {} end,own_slot=own_slot,
+              present=function(on) if on then if PRESENT then SCOPE=true end return PRESENT end SCOPE=false;return true end,
+              local_mark=function(on) MARK=on end})
+          end
+        ''')
+        lua.execute('S=make(%d)' % own_slot)
+        return lua, g
+
+    def rows(self, g):
+        return [l for l in values(g.logs) if l.startswith('UI_REPLAY_GETUP')]
+
+    def test_closed_once_per_stand_up_in_the_slots_own_scope(self):
+        for slot in (2, 3, 8):
+            lua, g = self.session(slot)
+            lua.execute('for t=1,5 do S.getup_watch(t) end')
+            self.assertEqual(values(g.calls), [])                       # seated
+            lua.execute('WALKS[%d]=true;for t=6,20 do S.getup_watch(t) end' % slot)
+            self.assertEqual(values(g.calls), ['close:scope:0'])        # no top level menu: its own player occupies no ship
+            self.assertEqual(self.rows(g), ['UI_REPLAY_GETUP tick=6 slot=%d closed' % slot])
+            self.assertEqual((g.SCOPE, g.MARK), (False, 1))
+            lua.execute('DOCK.shown=true;for t=21,25 do S.getup_watch(t) end')
+            self.assertEqual(len(values(g.calls)), 1)                   # walking on: a menu it opened on foot stays
+            lua.execute('WALKS[%d]=nil;S.getup_watch(26);WALKS[%d]=true;S.getup_watch(27)' % (slot, slot))
+            self.assertEqual(self.rows(g)[1:], ['UI_REPLAY_GETUP tick=27 slot=%d closed' % slot])
+
+    def test_nothing_for_another_slot_slot_one_or_a_shut_menu(self):
+        lua, g = self.session()
+        lua.execute('WALKS[1]=true;WALKS[3]=true;S.getup_watch(1)')
+        self.assertEqual(values(g.calls), [])
+        lua, g = self.session(1)
+        lua.execute('WALKS[1]=true;S.getup_watch(1)')
+        self.assertEqual(values(g.calls), [])
+        lua, g = self.session()
+        lua.execute('DOCK.shown=nil;WALKS[2]=true;S.getup_watch(1)')
+        self.assertEqual((values(g.calls), self.rows(g)), ([], []))
+
+    def test_it_waits_for_the_scope_and_a_failed_close_puts_both_back(self):
+        lua, g = self.session()
+        lua.execute('PRESENT=false;WALKS[2]=true;S.getup_watch(1)')
+        self.assertEqual(values(g.calls), [])
+        lua.execute('PRESENT=true;FAIL=true;S.getup_watch(2);S.getup_watch(3)')
+        self.assertEqual(values(g.calls), ['close:scope:0'])
+        self.assertEqual((g.SCOPE, g.MARK), (False, 1))
+        self.assertTrue(self.rows(g)[0].startswith('UI_REPLAY_GETUP tick=2 slot=2 error:'))
+
+
+class SeatWatchTests(unittest.TestCase):
+    """X4's menu of a seat for a slot 2..N (S.seat_watch): the dock menu in a docked ship, else the HUD's top level menu, opened
+    once, 15 ticks after the ship its own player occupies changed, in the client's presentation scope outside the probe's
+    mark; at the first reading only the dock menu; never on foot, at a secondary post, over a menu (the top level menu is
+    none for the dock menu) or undocking; slot 1 and a session without the read do nothing. Mocked exports: the calls and
+    the rows, not the game (what comes on the screen is a live question)."""
+
+    def session(self, own_slot=2, read=True):
+        lua, g = client()
+        lua.execute('''
+          calls={};SHIP='100';DOCKED=false;POST=''
+          env.OpenMenu=function(name,param,param2) calls[#calls+1]='open:'..name..':'..#param..':'..tostring(param2) end
+          TOP={name='TopLevelMenu'};MAP={name='MapMenu'};DOCK={name='DockedMenu'};env.Menus={TOP,MAP,DOCK}
+          env.Helper=env.Helper or {}
+          function make(own_slot,read)
+            return X4LAN_UI_REPLAY_CORE.session({gate=gate,C=C,env=env,log=log,mask=7,slot_ships=function() return {} end,own_slot=own_slot,
+              present=function(on) calls[#calls+1]='present:'..tostring(on);return true end,
+              local_mark=function(on) calls[#calls+1]='mark:'..on end,
+              own_docked=function() return DOCKED end,own_post=function() return POST end,
+              own_ship=read and function() if SHIP=='bad' then error('no read') end return SHIP end or nil})
+          end
+        ''')
+        lua.execute('S=make(%d,%s)' % (own_slot, 'true' if read else 'false'))
+        return lua, g
+
+    def run_ticks(self, lua, g, first, last, ship):
+        g.SHIP = ship
+        for tick in range(first, last + 1):
+            lua.execute('S.seat_watch(%d)' % tick)
+
+    def opens(self, g):
+        return [c for c in values(g.calls) if c.startswith('open:')]
+
+    def rows(self, g):
+        return [l for l in values(g.logs) if l.startswith('UI_REPLAY_SEAT')]
+
+    def test_opened_once_after_a_suit_exit_and_again_back_in_the_seat(self):
+        for slot in (2, 3, 8):
+            lua, g = self.session(slot)
+            self.run_ticks(lua, g, 1, 40, '100')        # in its ship from the start: X4's UI is as it is
+            self.run_ticks(lua, g, 41, 60, '0')         # on foot
+            self.assertEqual(self.opens(g), [])
+            self.run_ticks(lua, g, 61, 75, '200')       # its suit: settling
+            self.assertEqual(self.opens(g), [])
+            self.run_ticks(lua, g, 76, 120, '200')
+            self.assertEqual(self.opens(g), ['open:TopLevelMenu:2:nil'])
+            calls = values(g.calls)
+            at = calls.index('open:TopLevelMenu:2:nil')
+            self.assertEqual(calls[at - 2:at + 3], ['present:true', 'mark:0', 'open:TopLevelMenu:2:nil', 'mark:1', 'present:false'])
+            self.run_ticks(lua, g, 121, 130, '0')
+            self.run_ticks(lua, g, 131, 180, '100')
+            calls = values(g.calls)
+            self.assertEqual(len(self.opens(g)), 2)
+            self.assertEqual(calls.count('present:true'), calls.count('present:false'))
+            self.assertEqual(self.rows(g), ['UI_REPLAY_SEAT tick=76 slot=%d ship=200 opened:TopLevelMenu' % slot,
+                                            'UI_REPLAY_SEAT tick=146 slot=%d ship=100 opened:TopLevelMenu' % slot])
+
+    def test_the_dock_menu_at_every_sit_down_in_a_docked_ship(self):
+        for slot in (2, 3, 8):
+            lua, g = self.session(slot)
+            self.run_ticks(lua, g, 1, 40, '100')        # flies; docks (X4 opens the menu itself); walks out and back, twice
+            lua.execute('DOCKED=true')
+            self.run_ticks(lua, g, 41, 80, '100')
+            self.assertEqual(self.opens(g), [])
+            lua.execute('DOCKED=nil')                   # on foot the read answers nil
+            self.run_ticks(lua, g, 81, 100, '0')
+            lua.execute('DOCKED=true;TOP.shown=true')   # the top level menu is no reason to leave it shut (X4 closes it)
+            self.run_ticks(lua, g, 101, 115, '100')
+            self.assertEqual(self.opens(g), [])
+            self.run_ticks(lua, g, 116, 150, '100')
+            self.assertEqual(self.opens(g), ['open:DockedMenu:2:nil'])
+            calls = values(g.calls)
+            at = calls.index('open:DockedMenu:2:nil')
+            self.assertEqual(calls[at - 2:at + 3], ['present:true', 'mark:0', 'open:DockedMenu:2:nil', 'mark:1', 'present:false'])
+            self.run_ticks(lua, g, 151, 160, '0')
+            lua.execute('TOP.shown=nil')
+            self.run_ticks(lua, g, 161, 220, '100')
+            self.assertEqual(self.opens(g), ['open:DockedMenu:2:nil'] * 2)
+            self.assertEqual(self.rows(g), ['UI_REPLAY_SEAT tick=%d slot=%d ship=100 opened:DockedMenu' % (tick, slot) for tick in (116, 176)])
+            lua.execute('DOCKED=false')                 # undocks in the seat: nothing more
+            self.run_ticks(lua, g, 221, 300, '100')
+            self.assertEqual(len(self.opens(g)), 2)
+
+    def test_the_dock_menu_at_a_start_or_load_in_a_docked_seat(self):
+        lua, g = self.session()
+        lua.execute('DOCKED=true')
+        self.run_ticks(lua, g, 36, 100, '100')
+        self.assertEqual(self.rows(g), ['UI_REPLAY_SEAT tick=51 slot=2 ship=100 opened:DockedMenu'])
+        self.assertEqual(self.opens(g), ['open:DockedMenu:2:nil'])
+        lua, g = self.session()                         # X4 had opened it already
+        lua.execute('DOCKED=true;DOCK.shown=true')
+        self.run_ticks(lua, g, 36, 100, '100')
+        self.assertEqual((self.opens(g), self.rows(g)), ([], ['UI_REPLAY_SEAT tick=51 slot=2 ship=100 menu:DockedMenu']))
+        lua, g = self.session()                         # in flight, with and without a menu: X4's UI is as it is
+        self.run_ticks(lua, g, 36, 100, '100')
+        self.assertEqual((self.opens(g), self.rows(g)), ([], []))
+        lua, g = self.session()                         # on foot at the start, then its docked seat
+        self.run_ticks(lua, g, 36, 100, '0')
+        lua.execute('DOCKED=true')
+        self.run_ticks(lua, g, 101, 130, '100')
+        self.assertEqual(self.opens(g), ['open:DockedMenu:2:nil'])
+
+    def test_no_dock_menu_at_a_post_over_a_menu_or_undocking(self):
+        for setup, why in (("POST='gunnercontrol'", 'post'), ("POST='navigationcontrol'", 'post'), ('MAP.shown=true', 'menu:MapMenu'),
+                           ('DOCK.shown=true', 'menu:DockedMenu'), ('env.Helper.isPlayerUndocking=true', 'undocking')):
+            lua, g = self.session()
+            self.run_ticks(lua, g, 1, 5, '0')
+            lua.execute('DOCKED=true;' + setup)
+            self.run_ticks(lua, g, 6, 60, '100')
+            self.assertEqual((self.opens(g), self.rows(g)), ([], ['UI_REPLAY_SEAT tick=21 slot=2 ship=100 ' + why]), setup)
+        lua, g = self.session()                         # undocked before it settled: the top level menu's question
+        self.run_ticks(lua, g, 1, 5, '0')
+        lua.execute('DOCKED=true')
+        self.run_ticks(lua, g, 6, 15, '100')
+        lua.execute('DOCKED=false')
+        self.run_ticks(lua, g, 16, 60, '100')
+        self.assertEqual(self.opens(g), ['open:TopLevelMenu:2:nil'])
+
+    def test_the_dock_menus_own_question_passes_it(self):
+        """Through the wrapper that keeps player 1's dock menu off this client (core.docked_menu, armed before the session):
+        its question is this client's own player's, so a docked seat's open reaches X4's OpenMenu."""
+        lua, g = self.session()
+        lua.execute('D=X4LAN_UI_REPLAY_CORE.docked_menu(env,{present=function() return false end,log=log,own=function() return DOCKED end})')
+        self.run_ticks(lua, g, 1, 5, '0')
+        lua.execute('DOCKED=true')
+        self.run_ticks(lua, g, 6, 60, '100')
+        self.assertEqual(self.opens(g), ['open:DockedMenu:2:nil'])
+        self.assertEqual(lua.eval('D.passed..":"..D.kept'), '1:0')
+
+    def test_no_top_level_menu_unread_at_a_post_or_over_a_menu(self):
+        for setup, why in (('DOCKED=nil', 'unread'), ("POST='gunnercontrol'", 'post'),
+                           ('MAP.shown=true', 'menu:MapMenu'), ('TOP.shown=true', 'menu:TopLevelMenu')):
+            lua, g = self.session()
+            self.run_ticks(lua, g, 1, 2, '100')
+            lua.execute(setup)
+            self.run_ticks(lua, g, 3, 60, '200')
+            self.assertEqual(self.opens(g), [], setup)
+            self.assertEqual(self.rows(g), ['UI_REPLAY_SEAT tick=18 slot=2 ship=200 ' + why])
+        lua, g = self.session()                         # a minimized menu is none, the pilot's post is none
+        self.run_ticks(lua, g, 1, 2, '100')
+        lua.execute("MAP.shown=true;MAP.minimized=true;POST='pilotcontrol'")
+        self.run_ticks(lua, g, 3, 60, '200')
+        self.assertEqual(len(self.opens(g)), 1)
+
+    def test_a_short_stay_and_a_failed_read_open_nothing(self):
+        lua, g = self.session()
+        self.run_ticks(lua, g, 1, 5, '100')
+        self.run_ticks(lua, g, 6, 12, '200')
+        self.run_ticks(lua, g, 13, 60, '0')             # on foot again before it settled
+        self.run_ticks(lua, g, 61, 70, 'bad')
+        calls = values(g.calls)
+        self.assertEqual((self.opens(g), self.rows(g)), ([], []))
+        self.assertEqual(calls.count('present:true'), calls.count('present:false'))
+
+    def test_slot_one_and_a_session_without_the_read_do_nothing(self):
+        for own_slot, read in ((1, True), (2, False)):
+            lua, g = self.session(own_slot, read)
+            self.run_ticks(lua, g, 1, 5, '100')
+            self.run_ticks(lua, g, 6, 60, '200')
             self.assertEqual(values(g.calls), [])
 
 
@@ -2209,3 +3006,52 @@ X4LAN_CONFIG.native_gate_clients = @X4LANE_CLIENTS@
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class GotoShipTests(unittest.TestCase):
+    """K.goto_ship: the docked menu's "Go to Ship" as a person clicks it (the PlatformUndockMenu's row, then its select)."""
+    MENU = r'''
+      current={}
+      calls={}
+      menu={name='PlatformUndockMenu',shown=SHOWN,defaulttable='t1',rowDataMap={t1={[1]=111ULL,[2]=222ULL}}}
+      -- Helper's row callback: the current row, then the menu's own handler
+      menu.rowChanged=function(uitable,row) current[uitable]=row;menu.onRowChanged(row,menu.rowDataMap[uitable][row],uitable) end
+      menu.onRowChanged=function(row,data,uitable) if uitable==menu.defaulttable then menu.destination=data end
+        -- the frame update re-reads the destination from the current row (menu.updateShipStatus)
+        menu.destination=menu.rowDataMap.t1[current.t1 or 1] end
+      menu.teleport=function() calls[#calls+1]='teleport:'..tostring(menu.destination) end
+      menu.onSelectElement=function() menu.teleport() end
+      dock={name='DockedMenu',shown=DOCK,buttonGoToShip=function() calls[#calls+1]='button' end}
+      tools={env={SelectRow=function(t,row) calls[#calls+1]='select:'..t..':'..row end,
+                  OpenMenu=function(name) calls[#calls+1]='open:'..name end},
+             gate={pilot_ship=function(slot) return slot==3 and 222 or 111 end},
+             menu=function(name) if name=='PlatformUndockMenu' then return menu end;if name=='DockedMenu' then return dock end end}
+    '''
+
+    def run_op(self, shown, dock, slot):
+        lua = LuaRuntime(unpack_returned_tuples=True)
+        lua.execute(CORE)
+        lua.execute(self.MENU.replace('SHOWN', shown).replace('DOCK', dock))
+        row = lua.eval('X4LAN_UI_REPLAY_CORE.goto_ship(tools,%d)' % slot)
+        return row, list(lua.globals().calls.values())
+
+    def test_the_menu_opens_by_the_docked_menus_button_else_as_that_button_opens_it(self):
+        row, calls = self.run_op('false', 'true', 3)
+        self.assertEqual((row, calls), ('goto_ship result=opened via=dock_menu ship=222', ['button']))
+        row, calls = self.run_op('false', 'false', 3)
+        self.assertEqual((row, calls), ('goto_ship result=opened via=open_menu ship=222', ['open:PlatformUndockMenu']))
+
+    def test_the_row_is_picked_as_a_click_and_stays_picked_through_the_menus_own_reread(self):
+        row, calls = self.run_op('true', 'false', 3)
+        self.assertTrue(row.startswith('goto_ship result=sent ship=222 to=222 row=2'), row)
+        self.assertEqual(calls, ['select:t1:2', 'teleport:222ULL'])
+        row, calls = self.run_op('true', 'false', 1)
+        self.assertTrue(row.startswith('goto_ship result=sent ship=111 to=111 row=1'), row)
+
+    def test_a_ship_the_menu_does_not_list(self):
+        lua = LuaRuntime(unpack_returned_tuples=True)
+        lua.execute(CORE)
+        lua.execute(self.MENU.replace('SHOWN', 'true').replace('DOCK', 'false'))
+        lua.execute('tools.gate.pilot_ship=function() return 333 end')
+        row = lua.eval('X4LAN_UI_REPLAY_CORE.goto_ship(tools,2)')
+        self.assertEqual(row, 'goto_ship result=not_listed ship=333 listed=2 rows=111,222')

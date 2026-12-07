@@ -187,9 +187,13 @@ static unsigned animl_local_context(void) {
     const unsigned scope=animl_scope_test?animl_scope_test():view_ui_scope();
     if(scope==VIEW_UI_RENDER || scope==VIEW_UI_CAMERA) return scope;
     if(scope!=VIEW_UI_NONE || !animl_cache_rule) return 0;
+    const unsigned quick=animl_capture_test?0u:scf_quick(1u);   /* SCF_Q_CACHE (lockstep_scope_flags.h): no cache build is active here */
+    if(quick==1u) return 0;
     void *frames[ANIML_FRAMES];
     const USHORT got=animl_capture_test?animl_capture_test(frames,ANIML_FRAMES):unwind_capture(0,ANIML_FRAMES,frames,NULL);
-    return animl_under_cache(frames,got)?VIEW_UI_SCOPES:0;
+    const int under=animl_under_cache(frames,got);
+    if(quick==2u) scf_compare(1u,(unsigned)under,0u);
+    return under?VIEW_UI_SCOPES:0;
 }
 /* 1: served by X4's function; 0: held (the listeners keep waiting). */
 static int animl_serve_impl(animl_fn original,unsigned char *controller,void *state) {

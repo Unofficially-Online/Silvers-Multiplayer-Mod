@@ -347,3 +347,59 @@ static void test_path_det_player_orders(void) {
            "bytes off); walked, a reader before the walk and one after the swap take the same passes at the same steps; "
            "skipped, the client without the early reader takes each pass a step earlier; the restamp keeps the stamps equal PASS\n");
 }
+/* native_gate_path_det_fast (synthetic): a member the sealed saved table did not know is asked only for its created key
+ * in a new generation; check mode compares that answer with the full lookup (and takes the full one on a mismatch); the
+ * walk's refreshes go straight to X4's original only when the hold's hook would run them unchanged. */
+static void test_path_det_fast(void) {
+    static world_identity_entry identities[WORLD_IDENTITY_CAPACITY];
+    world_identity_entry *prior=world_identities;const LONG64 prior_count=world_identity_count;const LONG prior_sealed=world_identity_sealed;
+    const LONG prior_fast=path_det_fast;
+    /* Runtime IDs of their own (the sealed lookups cache per thread: no other test asks these). 7021 is in the table, 7020 not. */
+    memset(identities,0,sizeof(identities));world_identities=identities;world_identity_count=0;world_identity_sealed=0;
+    assert(world_identity_record(7021,979));world_identity_sealed=1;
+    static unsigned char agent[16],object[16];path_det_member e;memset(&e,0,sizeof(e));
+    unsigned klass=9;uint64_t lookups=0,hits=0;uint8_t miss=7;
+    path_det_created_only=path_det_check_keys=path_det_key_mismatches=0;
+    /* First ask (fast on): runtime 7020 is not in the sealed table: a miss known after the seal. */
+    path_det_fast=1;
+    assert(path_det_saved(&e,1,agent,object,7020,&klass,&lookups,&hits,&miss)==0 && klass==WORLD_KEY_NONE && miss==1 && lookups==1 && !hits);
+    e.agent=agent;e.object=object;e.runtime=7020;e.saved=0;e.klass=WORLD_KEY_NONE;e.gen=1;e.sealed_miss=miss;
+    /* Same generation: reused as before. */
+    assert(path_det_saved(&e,1,agent,object,7020,&klass,&lookups,&hits,&miss)==0 && hits==1 && lookups==1 && miss==1);
+    /* A new generation: the created table alone (portable keys off here: none), no saved-table probe. */
+    assert(path_det_saved(&e,2,agent,object,7020,&klass,&lookups,&hits,&miss)==0 && klass==WORLD_KEY_NONE && miss==1);
+    assert(lookups==2 && path_det_created_only==1 && !path_det_check_keys);
+    /* Check mode: the full lookup beside it; equal here. */
+    path_det_fast=2;
+    assert(path_det_saved(&e,3,agent,object,7020,&klass,&lookups,&hits,&miss)==0 && path_det_check_keys==1 && !path_det_key_mismatches);
+    /* A mismatch (impossible in a game: a sealed miss stays a miss; forced here by marking 7021, which the table holds) takes
+     * the full answer and is counted. */
+    e.runtime=7021;e.sealed_miss=1;e.gen=3;
+    assert(path_det_saved(&e,4,agent,object,7021,&klass,&lookups,&hits,&miss)==979 && klass==WORLD_KEY_SAVED && !miss);
+    assert(path_det_key_mismatches==1 && path_det_check_keys==2);
+    /* Off: the full lookup as before (no created-only ask). */
+    path_det_fast=0;const uint64_t before=path_det_created_only;e.runtime=7020;e.sealed_miss=1;e.gen=4;
+    assert(path_det_saved(&e,5,agent,object,7020,&klass,&lookups,&hits,&miss)==0 && path_det_created_only==before && miss==1);
+    /* Another member (other object) is never taken as a sealed miss. */
+    path_det_fast=1;static unsigned char object2[16];
+    assert(path_det_saved(&e,6,agent,object2,7020,&klass,&lookups,&hits,&miss)==0 && path_det_created_only==before && miss==1);
+    world_identities=prior;world_identity_count=prior_count;world_identity_sealed=prior_sealed;
+    /* The walk's refresh: X4's original through the trampoline only with the hook installed, no watch window and none of
+     * the hold's phases open on the walk's thread. */
+    static unsigned char page[NRW_CODE];unsigned char *const prior_page=nrw_page;const int prior_installed=nrw_installed;
+    const LONG prior_watching=nrw_watching,prior_nlh=nlh_on;const DWORD prior_ui=ui_thread;const LONG prior_pres=pres_open;
+    nrw_page=page;nrw_installed=1;nrw_watching=0;nlh_on=1;ui_thread=GetCurrentThreadId();pres_open=0;
+    assert(nrw_walk_refresh()==page+NRW_TRAMP);
+    pres_open=1;assert(!nrw_walk_refresh());pres_open=0;          /* a presentation scope open: the hook decides */
+    nrw_watching=1;assert(!nrw_walk_refresh());nrw_watching=0;    /* the watch records every call: the hook */
+    nrw_installed=0;assert(!nrw_walk_refresh());nrw_installed=1;  /* no hook: the entry is X4's own */
+    nlh_on=0;pres_open=1;assert(nrw_walk_refresh()==page+NRW_TRAMP);   /* the hold off: no phase test */
+    nrw_page=prior_page;nrw_installed=prior_installed;nrw_watching=prior_watching;nlh_on=prior_nlh;ui_thread=prior_ui;pres_open=prior_pres;
+    path_det_fast=prior_fast;
+    /* The word hash: the same fields, its own values (hash_v=2); order-sensitive. */
+    assert(path_det_mix(path_det_mix(1,2),3)!=path_det_mix(path_det_mix(1,3),2));
+    char status[1400];assert(path_det_status(status,sizeof(status)) && strstr(status," hash_v=2 fast="));
+    printf("path determinism fast: a sealed miss asks the created table alone, check mode compares with the full lookup and "
+           "takes it on a mismatch; the walk's refresh goes to X4's original only when the hold's hook would run it unchanged; "
+           "the word hash is order-sensitive and versioned PASS\n");
+}

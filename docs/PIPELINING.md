@@ -142,6 +142,13 @@ The handshake:
   what=pass_given` line in the crash note for each give (`quit_site=`, `quit_waits=`, `quit_gives=` in the row).
   The gate's own waits (the relay, a stall) see the close the player asked for while the gate holds the main thread
   (closed_window: WM_QUIT, WM_CLOSE, WM_SYSCOMMAND SC_CLOSE, the close button's click, Alt+F4) and stop with reason 6.
+- Quit and Exit to main menu (lockstep_leave.h; 7 Dec: player 2's X4 crashed after Quit): X4 marks its running module
+  ended (the game client [0x6cf1520]+0x2a0, the module's +0x70 = 2 or 3), and the next frame's GameClient::Move tears
+  the world down; the frames after it still come through the gate. The gate's frame hook asks for that mark first
+  (and, as a fallback, whether the world went already) and stops with reason 6 before anything of it touches the
+  world; `EXIT_NOTE what=left` in the crash note. The crash was this client's own music (lockstep_local_audio.h, players
+  2..N only) read from its freed player. Every stop of a playing gate tells the relay (NGLEAVE), which drops the slot
+  once the others wait for it.
 - The world's teardown with players 2..N (lockstep_player_gone.h, with the crash note): 0x8d5090 releases the
   universe's player singleton (0x8d5152) before its last two updates of the objects (0x8e7c90). Players 2..N are
   U::Player objects that outlive it, and their member flushes hand what they collected to 0x719e90 with the gone
@@ -481,3 +488,225 @@ present to a cadence a frame behind, the 'small presentation buffer'), which mov
 In the proof's quiet and wharf scenes the two clients differ by role, not by clock (client 1, the one with spare time,
 drew 7% more render-only frames, whose offsets clamp at the gap's end: stalls 8.6% against 1.7%), so a same-take A/B of
 two clients compares like with like only where neither waits for the other.
+
+
+## Frames and steps (4 Dec)
+
+**How a picture comes about.** The simulation steps at the tick rate (30 Hz) or slower; a picture is built by VBI slot 10 on
+the MoveWorker and drawn by the main thread. Three kinds of picture exist:
+
+| picture | built | drawn | when there is one |
+| --- | --- | --- | --- |
+| step frame | the step's own slot 10, at the end of the step | by the next FrameTick, after the gate's work for that step (the joins, the digest, the permit, the pace hold) | every step |
+| render-only frame | a FrameTick with dt = 0: slot 10 alone (`lockstep_render_frames.h`) | by the same FrameTick | between two steps, while the next step is not due or its permit is missing |
+| midstep frame | one more slot 10 at the pathing join, at the start of the MoveWorker's step (`lockstep_render_midstep.h`) | by the main thread, beside the step, at its due time | once a step, by the rule below |
+
+So what a PC shows depends on how its own work for a step compares with the step period of the session:
+
+- **Spare time** (a light scene, or a PC that waits for a slower one): render-only frames fill the gap up to the frame cap.
+- **On time, busy** (the step takes about the tick): the step frame and the midstep frame, two pictures per step.
+- **Behind and holding the session back** (its own work is the whole period): before 4 Dec one picture per step, the frame
+  rate equal to the step rate (measured on the second test PC, 3 clients, the far-apart battle: 11.3 steps/s, 11 to 15
+  pictures a second, the midstep skipped in 96% of the steps).
+
+Between two steps nothing in the world moves by itself: every picture after the step's own would show the same world again.
+The display layers move things for the length of slot 10 and put everything back before it returns:
+
+| layer | what it moves | since |
+| --- | --- | --- |
+| stage 2 (`native_gate_render_camera`) | the player camera, the walking camera | Nov |
+| stage 3 (`native_gate_render_motion`) | the children of the camera's zone (ships, stations, drops) | Nov |
+| own-ship prediction | the own ship, ahead of the simulation | Nov |
+| bullets (`native_gate_render_shots`) | bullets of the camera's zone | 24 Nov |
+| foot (`native_gate_render_foot`) | the other players' figures | 26 Nov |
+| radar, HUD boxes, UI frames | the radar's turn, target boxes, the map and menus | Nov, 1-2 Dec |
+| stage 3 wide (`native_gate_render_wide` = true; off in the gate since 5 Dec, see "The wide stage and the runtime-ID word") | ships and bullets of the sector's other zones within 30 km of the camera; the children of the camera's own chain: the people of the room a player walks in, the turrets of the ship it flies | 4 Dec |
+
+Not moved between the steps: limbs and animations (X4's character and animation update, slot 8, runs in step frames only:
+a walking figure's body moves on, its stride does not), particle effects and engine trails, objects farther than 30 km,
+objects of other sectors.
+
+**The pacing** (`native_gate_render_pacing`, `lockstep_render_frames.h`, `lockstep_render_midstep.h`):
+
+- The frame cap is the least of `native_gate_render_fps` (240), X4's own frame limit and the display's refresh rate; 60
+  while the game window is not the foreground window.
+- 'even' (the gate's): a render-only frame is drawn for the time its picture is shown; the midstep is presented in the
+  middle of the hole it fills, counted from the presentation of its step's picture. Below the tick rate one step's motion
+  is spread over the steps' measured period (`rmid_unit`, RENDER_MIDSTEP `unit_us`), not over the tick: before, the whole
+  step's motion was drawn in the first 33 ms and the rest of the period stood still.
+- The midstep while the session is behind: a PC that waits for a slower one draws it out of its wait (its own work, the
+  midstep and 1 ms within 85% of the session's step period: `slack_frames`). The PC that holds the session back draws
+  none: its midstep's slot 10 runs on the MoveWorker inside the step, and that PC has no wait to take it from, so every
+  such picture is step time for the whole session.
+- 'front' (an option, not the gate's pacing): 'even', and the window in front draws the midstep on the PC that holds the
+  session back too, while its preparation costs at most 8% of the step period (`front_frames`); a window that is not in
+  front then draws no midstep while behind. It came from the user's test of 'even' on 4 Dec (two clients on one PC: the
+  window in front was the slower client and drew one picture per step). Measured in the far-apart battle below: twice
+  the pictures on the slow client for 6.5% of the step rate. The step rate comes first, so it is not the default.
+- The pass stride's phases: with `native_gate_pass_stride` 2 the traffic and region passes run every second tick and their
+  join can be most of that step's period (the far-apart battle: about 100 ms with the passes, 40 without). The step
+  period and the display unit are kept per phase of the stride, the step that begins takes its own phase's and the
+  render-only frames of the gap after it the next one's (RENDER_MIDSTEP `phases`, `period_ph_us`). With one mean (70 ms)
+  a short step's midstep came 5 ms before the next picture and a long step's at a third of its hole.
+- A step that ends before its midstep picture is due hands g_semSimDone to the main loop at once; the picture stays
+  flipped and the gate's waits on the main thread draw it at its due time (the pass join, the permit wait), at the latest
+  before the next FrameTick (`deferred=drawn/forced early`). Before, the main thread slept until the due time with the
+  step's report unsent (22 to 35% of the midsteps in the far-apart battle).
+- No extra frame starts beside a running traffic or region pass (`rf_pass_running`; RENDER_FRAMES `pass_live`, expected
+  0): the frames' places already rule it out (a render-only frame after the gate tick's join with the kicks held, a
+  midstep inside the next step before its kick). Why it matters: X4 code a frame runs may ask live objects for their
+  transforms, and U::PlayerController's transform at a time (vtable slot 6, 0xd8a680) keeps a time-keyed map (+0x2a0)
+  that it reads, inserts into (0xe7bc20) and clears (0xe4d8b0) without a lock; the gate's pass hooks reach that map
+  through GetTransformRelativeTo (the 4 Dec crash in MassTrafficUpdateTask). The main thread's part of an extra frame is
+  FrameTick's own flip and draw only: no transform calls.
+- 'frames': the midstep while behind whatever it costs (a measurement). 'classic': everything as before 4 Dec (the A/B).
+
+**The measurement** (`native_gate_render_smooth_watch`, `lockstep_render_smooth.h`, reads only; `tools/dev/render_smooth.py`).
+At each step's slot 10 it samples the simulated pose of the camera, the camera zone's children, the other zones' children
+within 30 km (the layers' reach), the children of the camera's chain and the step's bullets of the camera's sector within that reach; in every slot 10 call it reads the pose each is
+drawn with (through the pose block slot 10 reads, the display layers' swaps included). Per class (RENDER_SMOOTH_CAT):
+objects that moved in the step, the share of frames in which a moving object was drawn where the frame before drew it
+(`still`), the share of a step each frame shows (a histogram), the judder against the display clock, the largest jump in
+metres and milliradians.
+
+**Measured (4 Dec, live, the second test PC, 2 clients on one PC, 150 ms round trip, pinned 9.00, the players in different
+sectors; ticks 1500 to 6300 of the far-apart battle; `.local` runs b3 / a3, DLL of the afternoon without the phases and the
+deferred draw).** Both runs in sync to their last tick 6341 (no desync, no error rows, no drops); the world, runtime-ID,
+sample and identity digests of the two runs are equal at all 90 digest rows (their inputs differ, so the input-dependent
+ones do not compare).
+
+| | before ('classic', 60 cap, camera zone only) | 'front' + stage 3 wide |
+| --- | --- | --- |
+| steps a second | 14.25 | 13.32 (-6.5%) |
+| pictures a second, client 1 / client 2 | 21.4 / 14.6 | 26.6 / 26.3 |
+| pictures per step | 1.50 / 1.02 | 2.00 / 1.97 |
+| present interval p50 (p99 100 ms in both) | 35.5 / 47.2 ms | 36.2 / 37.8 ms |
+| midstep frames of 6,342 steps | 701 / 780 | 6,032 / 6,003 |
+| camera zone's objects: judder (steps, rms) | 0.343 / 0.232 | 0.284 / 0.097 |
+| other zones' objects in reach: share of object-frames standing still | 35.2% / 2.1% | 10.0% / 4.2% |
+| camera turn: judder | 1.265 | 0.829 |
+| largest jump of a camera zone object in one picture | 98 m / 126 m | 93 m / 125 m |
+
+What the numbers say. The step rate of that battle is set by the PCs' own work (a step's own work 33 to 63 ms, and every
+second tick the traffic and region passes' join, about 60 ms), so both clients are "behind and holding the session back".
+Before, the slower client drew one picture per step. With 'front' both draw two, and the step rate falls by 6.5%: the
+midstep's slot 10 on the MoveWorker (3.2 to 4.0 ms a step with the measurement's sampling, about 2.5 without) and, in that
+DLL, a main-thread sleep to the picture's due time in a quarter to a third of the steps (gone since). The largest jumps
+are single objects at their creation or a zone change, not the frame-to-frame motion (p50 of a step's share per picture:
+0.97 -> 0.5).
+
+**Measured, the final DLL (4 Dec evening, live, this PC, 2 clients on one PC, 150 ms round trip, pinned 9.00; the highway
+scene `action_tests.py run localhw`: each player rides a local highway end to end in its own cluster, player 2 with the map
+open; ticks 900 to 5400; the measurement's sampling on in all three runs; single runs one after the other).** The scene
+runs behind on that PC (about 20 steps a second). The window of client 2 was recorded from the moment its map opened
+(`--capture`, the window only, a hash per delivered picture).
+
+| | before ('classic', 60 cap, camera zone only) | the defaults ('even', stage 3 wide) | the option 'front' |
+| --- | --- | --- | --- |
+| steps a second | 21.25 | 22.20 | 19.20 |
+| pictures a second, client 1 / client 2 (the gate's count) | 25.2 / 22.5 | 28.9 / 24.9 | 40.6 / 38.8 |
+| different pictures a second in the recorded window (client 2) | 22.2 | 24.2 | 37.5 |
+| time between two different pictures in the window, p50 / p90 | 33 / 67 ms | 33 / 67 ms | 17 / 33 ms |
+| midstep frames | 255 / 224 | 560 / 436 | 5,281 / 5,302 |
+| other zones' objects in reach: share of object-frames standing still | 15.9% / 7.2% | 0.2% / 0.1% | 0.4% / 0.3% |
+| camera turn: judder (steps, rms) | 2.00 / 2.12 | 1.86 / 2.04 | 1.15 / 1.19 |
+| extra frames started beside a running pass (`pass_live`) | 0 | 0 | 0 |
+| in sync | all 5,867 ticks | all 5,430 ticks (see below) | all 5,739 ticks |
+
+The defaults cost no steps there and take the standing still out of the other zones' objects; the pictures a second rise
+only a little, because a PC that is behind draws one picture per step under 'even'. 'front' draws two and the window shows
+it (37.5 against 22 to 24 different pictures a second), for 10 to 14% of the steps in that scene: an option. The gate's
+count and the recording agree within a picture a second (the recording starts later in the run). The run of the defaults
+ended at tick 5430 with a crash of client 2 on a thread of X4's passes (access violation at 0xe7bcc0, the insert into a
+player controller's pose map): the call path of the pose race that the pose copy of the pass hooks closes, a change this
+tree's base did not hold yet. One crash in three runs says nothing about whether the extra frames make that race likelier.
+
+**Measured on the rc3 base (5 Dec, live, the second test PC, 2 clients per run, 150 ms round trip, pinned 9.00, the
+players in different clusters; this tree merged on rc3, DLL ce639c76).** Each row is one pair of runs side by side on two
+slots of that PC, started 20 s apart, so both saw the same load from the other sessions there. That matters: the same run
+alone moved between 21 and 27 steps a second that night with the PC's other work, so single runs one after the other
+compare nothing. "Before" is the 60 cap, 'classic' pacing and the camera zone only; "the defaults" is what the gate does
+by itself ('even', stage 3 wide; a 240 Hz display assumed, the test windows have none).
+
+| scene (ticks counted) | | before | the defaults |
+| --- | --- | --- | --- |
+| far-apart battle (1500 to 6341), the measurement off | steps a second | 20.75 | 21.12 |
+| | pictures a second, client 1 / client 2 | 25.5 / 20.8 | 26.2 / 21.3 |
+| | midstep frames / render-only frames, client 1 | 0 / 1,137 | 27 / 1,150 |
+| walking, `action_tests.py run rooms --apart` (900 to 18041), first pair | steps a second | 26.82 | 26.00 (-3.1%) |
+| | pictures a second, client 1 / client 2 | 31.1 / 33.6 | 29.5 / 36.7 |
+| | other zones' objects in reach, client 2: share of object-frames standing still | 13.5% | 0.0% |
+| | the same objects: judder (steps, rms) | 0.263 | 0.030 |
+| walking, second pair (an hour and a half later) | steps a second | 26.05 | 25.55 (-1.9%) |
+| | pictures a second, client 1 / client 2 | 27.4 / 32.6 | 26.7 / 35.3 |
+| | other zones' objects in reach, client 2: share of object-frames standing still | 16.3% | 0.1% |
+| | the same objects: judder (steps, rms) | 0.287 | 0.045 |
+| local highways, the map open, `run localhw` (900 to 10841) | steps a second | 27.71 | 27.80 |
+| | pictures a second, client 1 / client 2 | 51.5 / 49.6 | 54.4 / 52.5 |
+| | midstep frames / render-only frames, client 1 | 7,691 / 900 | 5,550 / 4,026 |
+| | other zones' objects in reach: share of object-frames standing still | 37.0% / 35.3% | 0.2% / 0.3% |
+| | the same objects: judder (steps, rms) | 0.440 / 0.432 | 0.240 / 0.180 |
+
+All ten runs of the five pairs, and five single runs of the same trees, stayed in sync to their last tick (6,341,
+18,041 and 10,841 ticks): no desync, no drop, no error row, `pass_live` 0 on every client, no status row cut. The walking
+and highway runs' own reports agree: the readings both clients took are the same, and the world, records and inputs agree
+at every tick logged.
+
+What the numbers say. The defaults' gain is in what moves between two steps: the ships of the sector's other zones no
+longer stand still for a third of the pictures. The number of pictures rises by 2 to 6% in the battle and on the highway
+and the step rate is not touched there. Walking is the one scene with a cost: 3.1% and 1.9% of the steps in two pairs,
+with the slower client (client 1, in the other cluster's station) drawing about one picture a second fewer and client 2
+about three more. Which part of the defaults costs it was not separated. A candidate is stage 3 wide's own walk: on
+client 1 it went through 61 zones a step and found nothing within its 30 km (RENDER_WIDE `walked`, `items=0`), work
+without a picture gained; a list of the zones in reach kept for some steps would take it away (not built). In that
+walking scenario player 2's scripted walk does not reach the transporter pad in any run (before and defaults alike);
+player 1's chain completes. That is not the pacing (see docs/PLAYTEST.md).
+
+The fourth pair was 'front' against the defaults in the battle: 25.15 against 25.37 steps a second and 32.2 / 25.8
+against 32.5 / 27.7 pictures a second. On that PC the midstep's preparation cost more than the rule's 8% of the step
+period, so 'front' drew 66 and 75 of its pictures in 6,341 steps: the pair says nothing for or against it. The numbers
+that do are the two tables above (twice the pictures for 6.5% and for 10 to 14% of the steps).
+
+**The wide stage and the runtime-ID word (5 Dec; cause found 6 Dec: not the wide stage).** On 5 Dec `action_tests.py run rooms
+--apart` had the two clients' runtime-ID word apart on 65 ticks from 12,289 with the wide stage on and the cap at 240, and not with
+either off, so the stage went off in the gate. The runs with it off were no controls: their worlds had parted from the others'
+by tick 200 (other inputs), and the greeting that split never happened in them.
+
+The cause is in X4's character code (`lockstep_character_play.h`, "What a body draws for its looks"): the last block of
+BodyClass::Move starts a small idle animation on a person and draws the time of the next one from the person's random word of
+the tick, only while a distance that the person's drawing writes is under 8 m, so each client decides by itself. NPC::Move
+then draws the time of that person's next greeting test from the same word. One draw more on one client moves the tests to
+other ticks there, unseen until one ends in a greeting: then the greeting's cues take their runtime IDs on other ticks.
+The "in sync" of a run says little about it; the greeting tests that ran on one client only do (BODY_POSE_ROW).
+
+| rooms --apart, 2 clients, 150 ms, 9.00 (live, 6 Dec) | greeting tests on one client only | greeting-time and animation-pick draws that differ | runtime IDs apart |
+| --- | --- | --- | --- |
+| wide on, rc3 10328c078 (wa1) | 230 | not watched | 9 ticks |
+| wide off, rc3 10328c078 (wo1) | 60 | not watched | 0 |
+| wide on, meetpose f4f7997f9, the fix off (gx0, 17,686 ticks) | 16 | 17 Moves, 2 people | 0 |
+| wide on, meetpose f4f7997f9, the fix on (gx1, 17,280 ticks) | 0 | 0 of 42,636 | 0 |
+
+In gx1 one client alone drew a look right before a greeting time three times: both clients then drew the same time. In gx0
+they did not. The stage stays off (`native_gate_render_wide = true` asks for it) until its gain is measured again; the tables
+above that say "the defaults" were measured with it on.
+
+**Where more pictures could come from (not built).** On a PC that holds the session back a step's period has two parts
+(the rc2 proof run of 4 Dec, 3 clients, the far-apart battle, 11.3 steps a second, per step): the MoveWorker's step, 44 ms,
+and the wait for the traffic and region passes, 43 ms in the mean (17 ms the median, 91 ms the 90th percentile: the
+passes run every second tick). In that wait the main thread and the MoveWorker do nothing and the screen holds one
+picture. Every picture the gate can build today is one more slot 10 on the MoveWorker with the display layers' pose
+swaps, which must not run beside the passes or beside the step, so on such a PC it is step time (the 'front' numbers).
+Two ways around it, both open:
+
+- Slot 10 in the passes' wait. It needs proof that nothing a pass thread reads is among the poses the layers swap for
+  the length of slot 10. Since the pose copy of 4 Dec the pass threads no longer ask the view points; the other reads
+  (zones, lanes, field stores, X4's own code in the two tasks) are not audited. A miss is a desync, so not without that
+  audit.
+- The last picture drawn again with a turned camera, on the main thread, render data only (no simulation state at
+  all, so no desync risk). Read from the 9.00 image on 4 Dec, not tried: every render camera has a block that slot 10
+  writes (0x983a00, 0xf414c0, copied to the camera object +0x10; the projection at object +0x150) and that the draw
+  reads on the main thread (0xf8e740: per instance (M V) x projection); the view matrix itself is baked into every
+  instance by slot 10. A rotation folded into the projection of the main view's cameras before 0xf9ff40 would turn the
+  picture. To draw one buffer twice the per-view clear after a draw (0xf89fc0 at 0xfa0133) has to wait for the last
+  draw. Known costs: holes at the screen's edge (slot 10 culls for the unturned camera), the shadow and monitor
+  cameras must stay, temporal anti-aliasing and motion vectors, the HUD does not turn.

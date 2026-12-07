@@ -802,6 +802,24 @@ static int join_steer_write(unsigned char *at,const join_steer_range *r,unsigned
     return changed;
 }
 static int join_steer_zero(const unsigned char *p,size_t n) {for(size_t i=0;i<n;i++) if(p[i]) return 0;return 1;}
+/* The model's two constructor draws (+0x33c azimuth, +0x340 polar: the thread's RNG when the model was built, keyed for fixture
+ * actors only, lockstep_flight.h) are each process's own: friendsaves' 3-X4 session (5 Dec, p6d, every client loaded the session's
+ * save) had two savers' packages apart in exactly these 8 bytes for 55 ships (saver_disagree at T=2500) while the present clients
+ * stayed in step. The record holds zeros there and the admission leaves the joiner's own draws (as each present client has its own). */
+#define JOIN_STEER_LOCAL 0x33cu
+#define JOIN_STEER_LOCAL_LEN 8u
+static int join_steer_packed_at(unsigned at) {   /* model byte `at`'s place among the carried bytes, -1: not carried */
+    unsigned o=0;
+    for(unsigned i=0;i<JOIN_STEER_NRANGES;i++) {
+        const join_steer_range *r=&join_steer_ranges[i];
+        if(at>=r->at && at<(unsigned)r->at+r->len) {
+            if(!r->vectors) return (int)(o+(at-r->at));
+            const unsigned k=at-r->at;return k%16u<12u?(int)(o+k/16u*12u+k%16u):-1;
+        }
+        o+=r->vectors?r->len/16u*12u:r->len;
+    }
+    return -1;
+}
 /* A STEERPT point record as ROUTE's points are (join_route_shape), list 2. */
 static int join_steer_point_shape(const join_route_rec *p,uint64_t portable,uint32_t index) {
     static const unsigned char zero[0x40];
@@ -909,6 +927,7 @@ static int join_capture_steer(join_tables *t,const unsigned char *agent,const un
     unsigned char *owner=NULL,*behaviour=NULL;uint64_t id=0,n=0,room=0;uintptr_t v[3],job=0,vtable=0;uint32_t np=0;
     if(!join_read(model+JOIN_FLIGHT_OWNER,&owner,8) || owner!=agent || !join_steer_read(model,join_steer_ranges,JOIN_STEER_NRANGES,r.model))
         return join_note("steer,id=%llx,check=model",(unsigned long long)portable);
+    {const int p=join_steer_packed_at(JOIN_STEER_LOCAL);if(p>=0) memset(r.model+p,0,JOIN_STEER_LOCAL_LEN);}   /* each process's own */
     if(!join_read(model+JOIN_STEER_IDS_AT0,&id,8)) return join_note("steer,id=%llx,check=ids",(unsigned long long)portable);
     r.ref[0]=join_route_portable(id,&r.flags,0);
     if(!join_read(model+JOIN_STEER_IDS_AT1,&id,8)) return join_note("steer,id=%llx,check=ids",(unsigned long long)portable);
@@ -1360,17 +1379,52 @@ static int join_mapped_os(uint64_t q) {
     join_mapped_lo=(uintptr_t)m.BaseAddress;join_mapped_hi=join_mapped_lo+m.RegionSize;return 1;
 }
 static int (*join_mapped)(uint64_t)=join_mapped_os;
+/* Under Wine (Proton) the process's own heap lies below 4 GiB too. vpsproton vp-j1 (6 Dec): a Proton server's solver +0x81c8 (the JPM
+ * controllers' vector, j1-39's) held begin 0x0273fe70, which JOIN_HEAPISH let ride raw; the Windows joiner's solver destructor
+ * (0xd83a40, from the spline model's step releasing the steering solver, 0xe967c0) freed it at T+1237: SMem's free 0x14dbee0 read
+ * the segment header 0x273000c (c0000005). So a Wine saver also marks a qword at 64 KiB .. 4 GiB that can be a block's address
+ * (join_low_heapish) in committed private memory of this process (not an image or a file view: Wine's own DLLs lie there); a
+ * Windows saver keeps the old rule (a
+ * float over a zero high word is a value there, and drivers map private memory below 4 GiB). join_low_heap: -1 not asked yet. */
+static int join_low_heap=-1;
+static int join_low_heap_on(void) {
+    if(join_low_heap<0) {HMODULE nt=GetModuleHandleW(L"ntdll.dll");join_low_heap=nt && GetProcAddress(nt,"wine_get_version")?1:0;}
+    return join_low_heap;
+}
+static uint64_t join_private_lo,join_private_hi;   /* the last committed private region found below 4 GiB (one solver's capture) */
+static int join_mapped_private_os(uint64_t q) {
+    if(q>=join_private_lo && q<join_private_hi) return 1;
+    MEMORY_BASIC_INFORMATION m;
+    if(!VirtualQuery((const void *)(uintptr_t)q,&m,sizeof(m)) || m.State!=MEM_COMMIT || m.Type!=MEM_PRIVATE || !m.Protect ||
+       (m.Protect&(PAGE_NOACCESS|PAGE_GUARD)))
+        return 0;
+    join_private_lo=(uintptr_t)m.BaseAddress;join_private_hi=join_private_lo+m.RegionSize;return 1;
+}
+static int (*join_mapped_low)(uint64_t)=join_mapped_private_os;
+/* A low qword that can be a heap block's address: 8-aligned, 64 KiB .. 4 GiB, not 64 KiB-aligned (a block lies behind its segment's
+ * or heap's header) and not packed flags (every byte 0 or 1). vp-j1's Proton solvers held 284 such qwords besides the one vector:
+ * 0x10000 361 times, 0x1000000, 0x10100, 0x1010100 (constants and flag bytes); the vector itself 0x273fe70, 0x273fe70, 0x273fe78. */
+static int join_low_heapish(uint64_t q) {
+    if(q<0x10000u || q>=0x100000000ull || (q&7u) || !(q&0xffffu)) return 0;
+    for(uint64_t v=q;v;v>>=8) if((v&0xffu)>1u) return 1;
+    return 0;
+}
 /* A solver block's bytes into r: its pointers into itself or the image made relative and listed, every address of this process's
- * memory marked JOIN_SOLVER_HEAP (version 12); JOIN_SOLVER_OVERFLOW and the bytes raw when the list does not fit. 0: unreadable. */
+ * memory marked JOIN_SOLVER_HEAP (version 12; below 4 GiB too under Wine); JOIN_SOLVER_OVERFLOW and the bytes raw when the list does
+ * not fit. 0: unreadable. */
 static int join_solver_fill(join_solver_rec *r,const unsigned char *solver) {
     if(!join_read(solver,r->data,JOIN_SOLVER_BYTES)) return 0;
     const uint32_t count=join_relative(r->data,JOIN_SOLVER_BYTES,(uintptr_t)solver,r->pointer,JOIN_SOLVER_POINTERS);
     if(count>JOIN_SOLVER_POINTERS) {r->flags|=JOIN_SOLVER_OVERFLOW;memset(r->pointer,0,sizeof(r->pointer));join_read(solver,r->data,JOIN_SOLVER_BYTES);}
     else {
-        r->pointers=count;join_mapped_lo=join_mapped_hi=0;
-        for(unsigned at=0;at+8u<=JOIN_SOLVER_BYTES;at+=8) {   /* the list's qwords are offsets and RVAs now, below 4 GiB */
+        r->pointers=count;join_mapped_lo=join_mapped_hi=join_private_lo=join_private_hi=0;
+        const int low=join_low_heap_on();uint32_t k=0;
+        for(unsigned at=0;at+8u<=JOIN_SOLVER_BYTES;at+=8) {
+            if(k<count && (r->pointer[k]>>1)*8u==at) {++k;continue;}   /* a listed qword: an offset or an RVA now, not an address */
             uint64_t q;memcpy(&q,r->data+at,8);
-            if(JOIN_HEAPISH(q) && join_mapped(q)) {q=JOIN_SOLVER_HEAP;memcpy(r->data+at,&q,8);++join_cap.solver_mapped;}
+            if((JOIN_HEAPISH(q) && join_mapped(q)) || (low && join_low_heapish(q) && join_mapped_low(q))) {
+                q=JOIN_SOLVER_HEAP;memcpy(r->data+at,&q,8);++join_cap.solver_mapped;
+            }
         }
     }
     return 1;
@@ -2261,6 +2315,10 @@ static const uint32_t join_evqt_rebuilt[]={0x2baf650u /* UpdateEngineParametersE
  * up; the save holds it whole and both loads keep it, so the joiner's is left [hq114: removed and never posted, it was gone on
  * the joiner]. A source is an object when its runtime ID (+8) looks up to itself. */
 #define JOIN_EVQT_KILLCHECK 0x2a36518u
+/* U::NPCCreatedEvent (vtable 0x2baa930; built at 0x6bf99c: 0x20 bytes, +0x18 the NPC's runtime ID) and posted to the universe's
+ * event source g_Universe+0x228 (0x6bf946..0x6bf9de) at the thread's game time: one source for every NPC. */
+#define JOIN_NPC_CREATED_EVENT 0x2baa930u
+#define JOIN_NPC_CREATED_NPC 0x18u
 static int join_evqt_source_is_object(unsigned char *source) {
     uint64_t runtime=0;return source && join_read(source+8,&runtime,8) && runtime && join_object(runtime)==source;
 }
@@ -2290,6 +2348,39 @@ static int join_evqt_cmp(const void *a,const void *b) {
     if(x->time!=y->time) {double p,q;memcpy(&p,&x->time,8);memcpy(&q,&y->time,8);return p<q?-1:p>q?1:(x->time<y->time?-1:1);}
     return x->index<y->index?-1:x->index>y->index;
 }
+/* ANIT (runs d14..d17, 5 Dec): a fence or cockpit animation state entered with a listener waiting for it gives the listener a
+ * pending U::AnimationTickedEvent (0x1169a90: the listener registered on the part's owner for type 19, the event posted at now plus
+ * the stage's remaining time); its handler asks for the owner's nav mesh rebuild (DockingBayFenceStateListener 0x116e660) and
+ * deletes the listener. A load makes neither, and its docked-ship fences made one of their own: the joiner asked for a station's
+ * rebuild at T+27 that the session never asked for, and missed the session's at T+4 on the neighbour bay (d17). The capture writes,
+ * beside each tick's EVQT record, a PAYLOAD record naming the listener it goes to: class (vtable RVA), type 19, index the
+ * listener's flag (+0x20), the tick's source and time; the k-th tick of a source pairs with its k-th fence or cockpit listener of
+ * type 19 (both in posting order). */
+#define JOIN_ANIT_EVENT 0x2c80470u        /* U::AnimationTickedEvent, 0x48 bytes */
+#define JOIN_ANIT_TYPE 19u
+#define JOIN_ANIT_SIZE 0x48u
+#define JOIN_ANIT_LISTENER_FLAG 0x20u
+#define JOIN_ANIT_FENCE_VT 0x2c7a628u     /* U::Animation::DockingBayFenceStateListener */
+#define JOIN_ANIT_COCKPIT_VT 0x2c78290u   /* U::Animation::CockpitStateListener */
+static int join_lstn_table(unsigned char *o,uintptr_t v[2]);   /* below (LSTN) */
+static int join_lstn_entry(uintptr_t p,uint32_t *type,uintptr_t lv[2]);
+static int join_anit_class(uint32_t rva) {return rva==JOIN_ANIT_FENCE_VT || rva==JOIN_ANIT_COCKPIT_VT;}
+/* A source's fence and cockpit listeners of type 19 in order (at most cap); their count. */
+static uint32_t join_anit_listeners(unsigned char *source,unsigned char **out,uint32_t cap) {
+    uintptr_t v[2],lv[2]={0,0};uint32_t n=0;
+    if(!source || !join_lstn_table(source,v)) return 0;
+    for(uintptr_t p=v[0];p<v[1];p+=0x28u) {
+        uint32_t type=0;
+        if(!join_lstn_entry(p,&type,lv) || type!=JOIN_ANIT_TYPE) continue;
+        for(uintptr_t q=lv[0];q<lv[1] && n<cap;q+=8u) {
+            unsigned char *l=NULL;uintptr_t vt=0;
+            if(join_read((void *)q,&l,8) && l && join_read(l,&vt,8) && vt>=(uintptr_t)image && X4R(vt)<JOIN_FLIGHT_IMAGE &&
+               join_anit_class((uint32_t)X4R(vt))) out[n++]=l;
+        }
+        break;
+    }
+    return n;
+}
 static int64_t join_pord_walk(int drop,uint32_t *v,uint32_t *n);   /* lockstep_join.h (PORD) */
 static int64_t join_pord_saver;static uint32_t join_pord_svt[4],join_pord_svtn[4];
 static void join_capture_evqt(join_tables *t) {
@@ -2301,20 +2392,41 @@ static void join_capture_evqt(join_tables *t) {
         if(!join_read(node+0x28,&src,8) || !src || !join_read(src+8,&runtime,8) || !join_read(src+0x20,&q,8) || !q || !join_read(q+0x28,&n,8) ||
            !join_read(q+0x20,&e,8)) {++join_cap.evq_fault;continue;}
         const uint64_t key=runtime?join_key(runtime,&klass):0;
+        uint32_t ticks=0,nheard=0;unsigned char *heard[8];int heard_read=0;
         for(uint32_t k=0;k<n && k<4096u && e;k++,e=join_evq_next(e)) {
             unsigned char *ev=NULL;uintptr_t v=0;join_evqt_rec r;memset(&r,0,sizeof(r));
             if(!join_read(e+0x28,&ev,8) || !ev || !join_read(ev,&v,8) || !join_read(e+0x20,&r.time,8)) {++join_cap.evq_fault;break;}
             r.portable=key?key:runtime;r.flags=key?0u:runtime?JOIN_EVQT_RUNTIME:JOIN_EVQT_UNMAPPED;r.index=k;
             r.cls=v>=(uintptr_t)image && X4R(v)<JOIN_FLIGHT_IMAGE?(uint32_t)(X4R(v)):0u;r.type=join_evqt_type(r.cls);
             if(t->nevqt>=JOIN_EVQT_MAX || !JOIN_PUSH(t->evqt,t->nevqt,cap,r)) {++join_cap.evq_fault;return;}
+#ifndef JOIN_OWN_PLATFORM
+            uint64_t npc=0;   /* PAYLOAD: an NPC created event's NPC, as its own record (the source is every NPC's) */
+            if(r.cls==JOIN_NPC_CREATED_EVENT && join_read(ev+JOIN_NPC_CREATED_NPC,&npc,8) && npc) {
+                const uint64_t npc_key=join_key(npc,&klass);join_evqt_rec p=r;
+                p.portable=npc_key?npc_key:npc;p.flags=JOIN_EVQT_PAYLOAD|(npc_key?0u:JOIN_EVQT_RUNTIME);
+                if(t->nevqt>=JOIN_EVQT_MAX || !JOIN_PUSH(t->evqt,t->nevqt,cap,p)) {++join_cap.evq_fault;return;}
+            }
+#endif
+            if(r.cls==JOIN_ANIT_EVENT && !(r.flags&JOIN_EVQT_UNMAPPED)) {   /* ANIT: the listener this tick goes to */
+                if(!heard_read) {nheard=join_anit_listeners(src,heard,8u);heard_read=1;}
+                if(ticks<nheard) {
+                    uintptr_t lvt=0;unsigned char flag=0;join_evqt_rec p=r;
+                    if(join_read(heard[ticks],&lvt,8) && join_read(heard[ticks]+JOIN_ANIT_LISTENER_FLAG,&flag,1)) {
+                        p.cls=(uint32_t)X4R(lvt);p.type=JOIN_ANIT_TYPE;p.index=flag;p.flags|=JOIN_EVQT_PAYLOAD;
+                        if(t->nevqt>=JOIN_EVQT_MAX || !JOIN_PUSH(t->evqt,t->nevqt,cap,p)) {++join_cap.evq_fault;return;}
+                    }
+                }
+                ++ticks;
+            }
         }
     }
     if(t->nevqt>1) qsort(t->evqt,t->nevqt,sizeof(*t->evqt),join_evqt_cmp);
 }
-/* Sorted by (portable, class, time, place), known flags, a portable source exactly without UNMAPPED. */
+/* Sorted by (portable, class, time, place), known flags, a portable source exactly without UNMAPPED, PAYLOAD never UNMAPPED. */
 static int join_evqt_shape(const join_evqt_rec *v,uint32_t n) {
     for(uint32_t i=0;i<n;i++) {
-        if((v[i].flags&~(JOIN_EVQT_UNMAPPED|JOIN_EVQT_RUNTIME)) || (v[i].flags&JOIN_EVQT_UNMAPPED && v[i].flags&JOIN_EVQT_RUNTIME) ||
+        if((v[i].flags&~(JOIN_EVQT_UNMAPPED|JOIN_EVQT_RUNTIME|JOIN_EVQT_PAYLOAD)) ||
+           (v[i].flags&JOIN_EVQT_UNMAPPED && v[i].flags&(JOIN_EVQT_RUNTIME|JOIN_EVQT_PAYLOAD)) ||
            !v[i].portable!=!!(v[i].flags&JOIN_EVQT_UNMAPPED) || (i && join_evqt_cmp(&v[i-1],&v[i])>0)) return 0;
     }
     return 1;
@@ -3885,8 +3997,34 @@ static void join_watch_dump(char side,uint64_t tick) {
     if(at) crash_note_write(out,(int)at);
     free(out);
 }
+/* JOIN_BAYS (diagnostic, with native_gate_join_watch; joinhold2 t1/d15, the undock queue): every DockingBay (0x2ad9ca0) of an ID
+ * table whose undock state is not the idle one, at the saver's capture (side s) and the joiner's admission (side j): its state
+ * +0x368 (1 idle; the save writes it unless 1, 0x534370), the flag +0x36c (set where an undock is granted, 0x417a40, and the queue's
+ * serve 0x418bc0 asks for it through 0x418250; no save field), +0x2c5 and the reservation time +0x370 (the suitable-dock filter
+ * 0x5338b0 reads both), and the parent's runtime ID. Read only. */
+#define JOIN_BAYS_VT 0x2ad9ca0u
+static void join_bays_dump(const join_tables *ids,char side,uint64_t tick) {
+    if(!join_watch.n || !ids) return;
+    const size_t cap=1u<<18;char *out=malloc(cap);size_t at=0;unsigned rows=0,bays=0;if(!out) return;
+    for(uint32_t i=0;i<ids->nids;i++) {
+        unsigned char *o=ids->ids[i].portable?join_object(ids->ids[i].runtime):NULL,*parent=NULL;uintptr_t vt=0;
+        uint32_t state=0;unsigned char flag=0,off=0;double until=0;uint64_t pid=0;
+        if(!o || !join_read(o,&vt,8) || vt!=(uintptr_t)X4P(JOIN_BAYS_VT)) continue;
+        ++bays;
+        if(!join_read(o+0x368,&state,4) || !join_read(o+0x36c,&flag,1) || !join_read(o+0x2c5,&off,1) || !join_read(o+0x370,&until,8)) continue;
+        if(state==1u && !flag && !off && until==0.0) continue;
+        if(join_read(o+0x70,&parent,8) && parent) (void)join_read(parent+8,&pid,8);
+        if(at+160u>=cap) {crash_note_write(out,(int)at);at=0;}
+        at+=(size_t)snprintf(out+at,cap-at,"[X4LAN] NATIVE_GATE JOIN_BAYS side=%c tick=%llu id=%016llx state=%u flag=%u off=%u until=%.6f parent=%llx\r\n",
+                             side,(unsigned long long)tick,(unsigned long long)ids->ids[i].portable,state,flag,off,until,(unsigned long long)pid);
+        ++rows;
+    }
+    at+=(size_t)snprintf(out+at,cap-at,"[X4LAN] NATIVE_GATE JOIN_BAYS_SUM side=%c tick=%llu bays=%u rows=%u\r\n",side,(unsigned long long)tick,bays,rows);
+    crash_note_write(out,(int)at);free(out);
+}
 /* The saver: the watched objects' runtime IDs from its ID table, then the rows of T. */
 static void join_watch_session(const join_tables *t,uint64_t tick) {
+    join_bays_dump(t,'s',tick);   /* diagnostic */
     if(!join_watch.n) return;
     for(unsigned i=0;i<join_watch.n;i++) {
         join_watch.runtime[i]=0;
@@ -4930,6 +5068,192 @@ static void join_admit_engr(const join_tables *s,const join_tables *mine) {
         changed|=join_poke((uintptr_t)(o+0x338),&r->travel_time,8);
         changed|=join_poke((uintptr_t)(o+0x330),&r->travel_factor,4);
         if(changed) ++join_engr_written; else ++join_engr_equal;
+    }
+}
+/* TURT (v13, section 100): every weapon's next weapon-mode update time. The ship's update 0x4f0bc0 walks its class-7 children
+ * (weapons, turrets) and calls 0x4ef380 for each, which returns while the weapon's +0x360 lies ahead and else sets +0x360 = now + 1
+ * + FloatState(the thread's word, 0.5) (0x4ef3ef); the save keeps no +0x360, so a joiner's weapons start with the time they were
+ * built with and fall due on other ticks than the session's (friendsaves, 5 Dec: at tick 1 of a loaded save every turret's time
+ * already differed; lockstep_turret_boot.h holds the boot's updates, a hot joiner was left open). The capture takes +0x360 of every
+ * weapon of SHOOT's family (the five weapon vtables) with a portable ID; the admission writes the session's where it differs.
+ * Status turt=written:equal:missing:captured. */
+#define JOIN_TURT_NEXT 0x360u
+static uint64_t join_turt_written,join_turt_equal,join_turt_missing;
+static int join_turt_cmp(const void *a,const void *b) {
+    uint64_t x=((const join_turt_rec *)a)->portable,y=((const join_turt_rec *)b)->portable;return x<y?-1:x>y;
+}
+static void join_capture_turt(join_tables *t) {
+    uint32_t cap=0;
+    for(uint32_t i=0;i<t->nids;i++) {
+        if(!t->ids[i].portable) continue;
+        unsigned char *o=join_object(t->ids[i].runtime);join_turt_rec r;
+        if(!o || !join_shoot_rva(o,join_shoot_weapon_vt,5u)) continue;
+        memset(&r,0,sizeof(r));r.portable=t->ids[i].portable;
+        if(!join_read(o+JOIN_TURT_NEXT,&r.next,8)) continue;
+        if(!JOIN_PUSH(t->turt,t->nturt,cap,r)) return;
+    }
+    if(t->nturt>1) qsort(t->turt,t->nturt,sizeof(*t->turt),join_turt_cmp);
+    {uint32_t k=0;for(uint32_t i=0;i<t->nturt;i++) {if(k && t->turt[k-1].portable==t->turt[i].portable) continue;t->turt[k++]=t->turt[i];}t->nturt=k;}
+}
+static void join_admit_turt(const join_tables *s,const join_tables *mine) {
+    join_turt_written=join_turt_equal=join_turt_missing=0;
+    for(uint32_t i=0;i<s->nturt;i++) {
+        const join_turt_rec *r=&s->turt[i];unsigned char *o=join_object(join_runtime_of(mine,r->portable));
+        if(!o || !join_shoot_rva(o,join_shoot_weapon_vt,5u)) {++join_turt_missing;continue;}
+        if(join_poke((uintptr_t)(o+JOIN_TURT_NEXT),&r->next,8)) ++join_turt_written; else ++join_turt_equal;
+    }
+}
+/* BAYF (v13, section 102): a docking bay's flag +0x36c. Runs t1 and d15 (5 Dec, the second test PC): the joiner's undock queue
+ * parted from the session's (t1: an AI script's request_undocking granted at once on the session at T+383 and queued on the
+ * joiner; d15: a carrier's queued fighter cleared to a pad at T+1 on the joiner only). The flag is set where an undock is granted
+ * (0x417a40 from its argument, the queue's serve 0x418bc0, 0x416220, 0x543980), cleared and set again by the dock of a ship into
+ * the bay (0x534990, with a delayed event 0x1a6), and the queue's serve asks for it before it takes a queued ship for the bay
+ * (0x418250: the bay's state outside 3..6 and the flag or the caller's own); the save has no such field (0x534370 writes the
+ * state +0x368 only) and a load leaves every bay at 1. Run t3b (JOIN_BAYS, T=4692): 29 of 56336 bays at 0 on the session, all 1
+ * on the joiner, every other field equal. The capture lists every DockingBay (0x2ad9ca0) whose flag is not 1; the admission
+ * writes the session's flag there. Status bayf=written:equal:missing:captured. */
+#define JOIN_BAYF_FLAG 0x36cu
+static uint64_t join_bayf_written,join_bayf_equal,join_bayf_missing;
+static void join_capture_bayf(join_tables *t) {
+    uint32_t cap=0;
+    for(uint32_t i=0;i<t->nids;i++) {
+        if(!t->ids[i].portable) continue;
+        unsigned char *o=join_object(t->ids[i].runtime);uintptr_t vt=0;unsigned char flag=1;
+        if(!o || !join_read(o,&vt,8) || vt!=(uintptr_t)X4P(JOIN_BAYS_VT) || !join_read(o+JOIN_BAYF_FLAG,&flag,1) || flag==1u) continue;
+        join_bayf_rec r={t->ids[i].portable,flag,0};
+        if(!JOIN_PUSH(t->bayf,t->nbayf,cap,r)) return;
+    }
+    if(t->nbayf>1) qsort(t->bayf,t->nbayf,sizeof(*t->bayf),join_turt_cmp);   /* the portable ID leads both records */
+    {uint32_t k=0;for(uint32_t i=0;i<t->nbayf;i++) {if(k && t->bayf[k-1].portable==t->bayf[i].portable) continue;t->bayf[k++]=t->bayf[i];}t->nbayf=k;}
+}
+static void join_admit_bayf(const join_tables *s,const join_tables *mine) {
+    join_bayf_written=join_bayf_equal=join_bayf_missing=0;
+    for(uint32_t i=0;i<s->nbayf;i++) {
+        const join_bayf_rec *r=&s->bayf[i];unsigned char *o=join_object(join_runtime_of(mine,r->portable));uintptr_t vt=0;
+        if(!o || !join_read(o,&vt,8) || vt!=(uintptr_t)X4P(JOIN_BAYS_VT)) {++join_bayf_missing;continue;}
+        const unsigned char flag=(unsigned char)r->flag;
+        if(join_poke((uintptr_t)(o+JOIN_BAYF_FLAG),&flag,1)) ++join_bayf_written; else ++join_bayf_equal;
+    }
+}
+/* SMOV (v13, section 101): a drifting wreck's parts' static movement controllers. Runs d9 and d10 (5 Dec, the second test PC): the
+ * one object of 532525 apart at a join's T+1 was the engine of a laser tower wreck (ship_gen_s_lasertower_01_a_macro, state="wreck",
+ * drifting under a U::LinearDecelerationController; in d10 the only such wreck of the save's 1365 laser towers). On the session the
+ * engine held a U::StaticMovementController (the census's k file: 0x2a34b38) as its cockpit and weapon did; the save writes the
+ * engine with <offset default="1"/> only and the joiner's load left it without a controller (k: 0), the cockpit and the weapon
+ * with theirs. The navmesh part followed from T+28. Run d13: the same for a live laser tower deployed mid-session (its parent's
+ * controller the navigation one): towers built during the session hold a static controller on their engine_gen_xs_static_macro
+ * engine, a load gives none. The capture takes every object whose controller is static and that is an engine (U::Engine, about
+ * 21500 of them) or a part under a parent whose controller is a linear deceleration, with the controller's transform (+0x10, 64
+ * bytes). The admission writes the transform where
+ * the joiner's object has a static controller, and where it has none builds one as X4 builds it (0x6bb2d0, 0x117fe3: 0x60 bytes from
+ * SMem 0x14b7140 aligned 16; +8 the vbtable 0x2a34cf8, +0x50 the virtual base's vtable 0x2a34938, +0 0x2a34970; then the virtual base
+ * (vbtable +4: 0x48, so +0x50) 0x2a34b00, +0 0x2a34b38, the virtual base 0x2a34cc8; the transform +0x10..+0x4f) and hands it to the
+ * object's own setter (vtable slot 0x19e8, the call 0x118084: controller, 1, 0), nudged off the identity the setter drops (below),
+ * the session's transform written after. Pins: the allocator's head and the constructor
+ * 0x6bb2d0 (its stores of the same vtables); refused: no write, smov_why. Status smov=created:written:equal:other:missing:captured:why. */
+#define JOIN_SMOV_CTL 0x200u
+#define JOIN_SMOV_XF 0x10u
+#define JOIN_SMOV_STATIC_VT 0x2a34b38u     /* U::StaticMovementController */
+#define JOIN_SMOV_LINDEC_VT 0x2c3f5f0u     /* U::LinearDecelerationController */
+#define JOIN_SMOV_ALLOC 0x14b7140u
+#define JOIN_SMOV_CTOR 0x6bb2d0u
+#define JOIN_SMOV_VBTABLE 0x2a34cf8u
+#define JOIN_SMOV_VBOFF 0x2a34cfcu      /* the vbtable's +4: the virtual base's offset (0x48) */
+#define JOIN_SMOV_VB0 0x2a34938u
+#define JOIN_SMOV_VT0 0x2a34970u
+#define JOIN_SMOV_VB1 0x2a34b00u
+#define JOIN_SMOV_VB2 0x2a34cc8u
+#define JOIN_SMOV_SETTER 0x19e8u
+typedef void *(*join_smov_alloc_fn)(size_t,uintptr_t,uintptr_t,uintptr_t,unsigned);
+typedef void (*join_smov_set_fn)(void *,void *,char,void *);
+static struct {join_smov_alloc_fn alloc;int pinned;} join_smov_fn;   /* tests */
+static uint64_t join_smov_created,join_smov_written,join_smov_equal,join_smov_other,join_smov_missing;
+static const char *join_smov_why="-";static char join_smov_why_text[48];
+#define JOIN_SMOV_PART_FLAG 0xd0u      /* the setter refuses a part with this byte set while the game runs (0x745e47) */
+#define JOIN_SMOV_RUNNING 0x2f4b9bcu   /* the byte that turns the setter's checks on (0 while a save loads: 0x745e2d) */
+static int join_smov_cmp(const void *a,const void *b) {
+    uint64_t x=((const join_smov_rec *)a)->portable,y=((const join_smov_rec *)b)->portable;return x<y?-1:x>y;
+}
+static int join_smov_kind(const unsigned char *o,uint32_t rva) {   /* o's controller is of the vtable rva */
+    unsigned char *c=NULL;uintptr_t vt=0;
+    return o && join_read(o+JOIN_SMOV_CTL,&c,8) && c && join_read(c,&vt,8) && vt==(uintptr_t)X4P(rva);
+}
+static void join_capture_smov(join_tables *t) {
+    uint32_t cap=0;
+    for(uint32_t i=0;i<t->nids;i++) {
+        if(!t->ids[i].portable) continue;
+        unsigned char *o=join_object(t->ids[i].runtime),*parent=NULL,*c=NULL;join_smov_rec r;uintptr_t vt=0;
+        if(!join_smov_kind(o,JOIN_SMOV_STATIC_VT) || !join_read(o+JOIN_SMOV_CTL,&c,8) || !join_read(o,&vt,8)) continue;
+        /* every engine with a static controller (d13: a live laser tower deployed mid-session, its engine_gen_xs_static_macro's
+         * controller made when it was built, none after a load), and every part under a decelerating wreck (d10) */
+        if(vt!=(uintptr_t)X4P(JOIN_ENGR_VTABLE) && (!join_read(o+JOIN_PARENT,&parent,8) || !join_smov_kind(parent,JOIN_SMOV_LINDEC_VT))) continue;
+        memset(&r,0,sizeof(r));r.portable=t->ids[i].portable;
+        if(!join_read(c+JOIN_SMOV_XF,r.xf,sizeof(r.xf))) continue;
+        if(!JOIN_PUSH(t->smov,t->nsmov,cap,r)) return;
+    }
+    if(t->nsmov>1) qsort(t->smov,t->nsmov,sizeof(*t->smov),join_smov_cmp);
+    {uint32_t k=0;for(uint32_t i=0;i<t->nsmov;i++) {if(k && t->smov[k-1].portable==t->smov[i].portable) continue;t->smov[k++]=t->smov[i];}t->nsmov=k;}
+}
+static int join_smov_pins(void) {
+    static int done,ok;
+    if(join_smov_fn.pinned) return 1;   /* a test's own allocator */
+    if(!done) {
+        done=1;int32_t off=0;
+        ok=hash_ok(X4P(JOIN_SMOV_ALLOC),0x40,"c4f2b09fc3f68e4e1d7c8b4e8abe7bfea677b0331eb1a26fb413a91abe45283d") &&
+           hash_ok(X4P(JOIN_SMOV_CTOR),0x5f,"b1e05839626003a52edc51651cbccd4810d41757f4f5114346dd53c381a4b113") &&
+           join_read(X4P(JOIN_SMOV_VBOFF),&off,4) && off==0x48;
+        if(ok) join_smov_fn.alloc=(join_smov_alloc_fn)(void *)(X4P(JOIN_SMOV_ALLOC));
+    }
+    return ok;
+}
+/* A static movement controller holding xf, as X4 builds one (the module text); NULL: no memory. */
+static unsigned char *join_smov_make(const unsigned char *xf) {
+    unsigned char *p=join_smov_fn.alloc?(unsigned char *)join_smov_fn.alloc(0x60,0,0,0,0x10):NULL;uintptr_t v;
+    if(!p) return NULL;
+    memset(p,0,0x60);
+    v=(uintptr_t)X4P(JOIN_SMOV_VBTABLE);memcpy(p+8,&v,8);
+    v=(uintptr_t)X4P(JOIN_SMOV_VB0);memcpy(p+0x50,&v,8);
+    v=(uintptr_t)X4P(JOIN_SMOV_VT0);memcpy(p,&v,8);
+    v=(uintptr_t)X4P(JOIN_SMOV_VB1);memcpy(p+0x50,&v,8);
+    v=(uintptr_t)X4P(JOIN_SMOV_STATIC_VT);memcpy(p,&v,8);
+    v=(uintptr_t)X4P(JOIN_SMOV_VB2);memcpy(p+0x50,&v,8);
+    memcpy(p+JOIN_SMOV_XF,xf,64);
+    return p;
+}
+static void join_admit_smov(const join_tables *s,const join_tables *mine) {
+    join_smov_created=join_smov_written=join_smov_equal=join_smov_other=join_smov_missing=0;join_smov_why="-";
+    for(uint32_t i=0;i<s->nsmov;i++) {
+        const join_smov_rec *r=&s->smov[i];unsigned char *o=join_object(join_runtime_of(mine,r->portable)),*c=NULL;
+        if(!o || !join_read(o+JOIN_SMOV_CTL,&c,8)) {++join_smov_missing;continue;}
+        if(c) {
+            if(!join_smov_kind(o,JOIN_SMOV_STATIC_VT)) {++join_smov_other;continue;}   /* another kind: not ours to replace */
+            if(join_poke((uintptr_t)(c+JOIN_SMOV_XF),r->xf,64)) ++join_smov_written; else ++join_smov_equal;
+            continue;
+        }
+        if(!join_smov_pins()) {join_smov_why="pins";++join_smov_other;continue;}
+        uintptr_t vt=0;join_smov_set_fn set=NULL;
+        if(!join_read(o,&vt,8) || !vt || !join_read((void *)(vt+JOIN_SMOV_SETTER),&set,8) || !set) {join_smov_why="setter";++join_smov_other;continue;}
+        /* X4's setter drops a static controller at the identity (0x745ece: the controller of class 0x29 whose position is zero and
+         * whose rotation is the identity is destroyed, the part keeps none; d11: why=not_set). The session's wreck engine holds
+         * one all the same (made before the wreck set its transform). So the controller goes in with its position x at 1e-20
+         * where it is 0, through the setter's own bookkeeping, and the session's transform is written into it right after. */
+        unsigned char xf[64];float x;memcpy(xf,r->xf,64);memcpy(&x,xf,4);
+        if(x==0.0f) {const float nudge=1e-20f;memcpy(xf,&nudge,4);}
+        unsigned char *made=join_smov_make(xf);
+        if(!made) {join_smov_why="memory";++join_smov_other;continue;}
+        /* d12: still unset with the nudge. While the game runs (0x2f4b9bc set) the setter refuses a part whose +0xd0 is set
+         * (0x745e47, as the load's own installs never are: its checks are off then); the wreck engine's controller dates from
+         * before the wreck. So +0xd0 goes to 0 around the call (main thread, the admission) and back right after. */
+        unsigned char flag=0,running=0,zero=0;join_read(o+JOIN_SMOV_PART_FLAG,&flag,1);join_read(X4P(JOIN_SMOV_RUNNING),&running,1);
+        if(flag) join_poke((uintptr_t)(o+JOIN_SMOV_PART_FLAG),&zero,1);
+        set(o,made,1,NULL);
+        if(flag) join_poke((uintptr_t)(o+JOIN_SMOV_PART_FLAG),&flag,1);
+        unsigned char *now=NULL;
+        if(join_read(o+JOIN_SMOV_CTL,&now,8) && now==made) {join_poke((uintptr_t)(made+JOIN_SMOV_XF),r->xf,64);++join_smov_created;}
+        else {
+            snprintf(join_smov_why_text,sizeof(join_smov_why_text),"not_set:d0=%02x:run=%02x",flag,running);
+            join_smov_why=join_smov_why_text;++join_smov_other;
+        }
     }
 }
 /* BNDS (v13, section 72; the admission opt-in, native_gate_join_bnds): every station's bounding structs [F: j1-258 .. j1-266, J1's
@@ -7580,12 +7904,22 @@ static void jcw_text(char *out,size_t cap) {
     }
     if(!at) snprintf(out,cap,"-");
 }
-static int join_capture_world(join_tables *t,double now) {
-    jcw_begin();
-    join_agtt_capn=0;join_ares_capn=0;join_undk_capn=0;join_agcb_capn=0;join_pbnk_capn=0;join_pcsv_capn=0;
-    uint32_t ntcap=0,bupdcap=0,bodycap=0,hcap=0,pcap=0,scap=0,ncap=0,acap=0,gcap=0,fcap=0,lcap=0,agcap=0,rcap=0,pacap=0,dcap=0,stcap=0,stpcap=0,socap=0,bcap=0;join_t1_reset();
+/* BUPD's class test per vtable, once a capture (world_class_words hashes the class stub with BCrypt: once an object, it was a
+ * good part of the walk's 971 ms on a late game, 3 Dec). The main thread's walk only. */
+static struct {uintptr_t vtable;int bupd;} join_bupd_seen[512];
+static unsigned join_bupd_seen_n;
+static int join_bupd_class_once(uintptr_t vtable) {
+    for(unsigned i=0;i<join_bupd_seen_n;i++) if(join_bupd_seen[i].vtable==vtable) return join_bupd_seen[i].bupd;
+    const int bupd=join_bupd_class(vtable);
+    if(join_bupd_seen_n<512u) {join_bupd_seen[join_bupd_seen_n].vtable=vtable;join_bupd_seen[join_bupd_seen_n++].bupd=bupd;}
+    return bupd;
+}
+/* The object walk and the sorts of what it found (the main thread, beside the workers' sections). */
+static int join_capture_objects(join_tables *t,double now) {
+    join_agtt_capn=0;join_ares_capn=0;join_undk_capn=0;join_agcb_capn=0;join_pbnk_capn=0;join_pcsv_capn=0;join_bupd_seen_n=0;
+    uint32_t ntcap=0,bupdcap=0,bodycap=0,hcap=0,pcap=0,scap=0,ncap=0,acap=0,gcap=0,fcap=0,lcap=0,agcap=0,rcap=0,pacap=0,dcap=0,stcap=0,stpcap=0,socap=0;join_t1_reset();
     join_splm_mcap=join_splm_ecap=join_splm_scap=0;
-    join_solver_dormant=0;join_cap.solver_over=0;join_cap.solver_mapped=0;join_cap.bullet_fault=0;join_cap.bullet_blocks=0;join_cap.bullet_live=0;join_cap.bullet_unkeyed=0;
+    join_solver_dormant=0;join_cap.solver_over=0;join_cap.solver_mapped=0;
     for(uint32_t i=0;i<t->nids;i++) {
         const join_id_rec *id=&t->ids[i];unsigned char *object=join_object(id->runtime);uintptr_t vtable=0;
         if(!object) continue;
@@ -7593,7 +7927,7 @@ static int join_capture_world(join_tables *t,double now) {
         if(vtable==(uintptr_t)(X4P(JOIN_REGION_VTABLE)) && !join_capture_region(t,object,id->portable,&gcap)) return 0;
         unsigned classes=world_class_flags(vtable);
         if(classes&0x80000000u) continue;
-        if(join_bupd_class(vtable)) {   /* BUPD: its last build update */
+        if(join_bupd_class_once(vtable)) {   /* BUPD: its last build update */
             join_bupd_rec u={id->portable,0};
             if(!join_read(object+JOIN_BUPD_FIELD,&u.last,8)) return join_note("bupd,id=%llx",(unsigned long long)id->portable);
             if(!JOIN_PUSH(t->bupd,t->nbupd,bupdcap,u)) return join_note("memory");
@@ -7711,62 +8045,112 @@ static int join_capture_world(join_tables *t,double now) {
     if(t->nsteerpt) qsort(t->steerpt,t->nsteerpt,sizeof(*t->steerpt),join_route_cmp);  /* (portable, index): kind and list constant */
     if(t->nsolver) qsort(t->solver,t->nsolver,sizeof(*t->solver),join_solver_cmp);
     JCW_MARK(sorts);
-    join_capture_bullets(t,&bcap); JCW_MARK(bullets);   /* version 10 */
-    join_capture_grav(t); JCW_MARK(grav);            /* version 11 */
-    join_capture_jobe(t); JCW_MARK(jobe);            /* version 12 */
-    join_capture_evq_census(now); JCW_MARK(evq_census);    /* census only */
-    join_capture_evqt(t); JCW_MARK(evqt);            /* version 13 */
-    join_capture_gravd(t); JCW_MARK(gravd);           /* version 13 */
-    join_capture_gravb(t); JCW_MARK(gravb);           /* version 13 */
-    join_capture_viewl(t); JCW_MARK(viewl);           /* version 13 */
-    join_capture_ikv(t); JCW_MARK(ikv);             /* version 13 */
-    join_capture_anis(t); JCW_MARK(anis);            /* version 13 */
-    join_capture_rcnt(t); JCW_MARK(rcnt);            /* version 13 */
-    join_capture_ecos(t); JCW_MARK(ecos);            /* version 13 */
-    join_capture_shpw(t); JCW_MARK(shpw);            /* version 13 */
-    join_capture_trdn(t); JCW_MARK(trdn);            /* version 13 */
-    join_capture_npca(t); JCW_MARK(npca);            /* version 13 */
-    join_capture_code(t); JCW_MARK(code);            /* version 13 */
-    join_capture_engr(t); JCW_MARK(engr);            /* version 13 */
-    join_capture_shgr(t); JCW_MARK(shgr);            /* version 13 */
-    join_capture_bnds(t); JCW_MARK(bnds);            /* version 13 */
-    join_capture_resv(t); JCW_MARK(resv);            /* version 13: the zones' space reservations */
-    join_capture_zref(t); JCW_MARK(zref);            /* version 13: the zone reference table */
-    join_capture_sref(t); JCW_MARK(sref);            /* version 13: the script values the join save's <ref> writers were given */
-    join_capture_conn(t); JCW_MARK(conn);            /* version 13: the NPCs' connected connections */
-    join_capture_warp(t); JCW_MARK(warp);            /* version 13: the pending warps' destinations */
-    join_capture_lstn(t); JCW_MARK(lstn);            /* version 13: the script listeners' order per event source and type */
-    join_capture_srcs(t); JCW_MARK(srcs);            /* version 13: the listeners' sources */
-    join_capture_fobj(t); JCW_MARK(fobj);            /* version 13: the region fields' spawned-object lists */
-    join_capture_pmod(t); JCW_MARK(pmod);            /* version 13: the processing modules' due times */
-    join_capture_need(t); JCW_MARK(need);            /* version 13: the containers' resource needs */
-    join_capture_acct(t); JCW_MARK(acct);            /* version 13: the containers' accounts */
-    join_capture_kids(t); JCW_MARK(kids);            /* version 13: the order of the children the session made */
-    join_capture_door(t); JCW_MARK(door);            /* version 13: the containers whose dock doors are not set up */
-    join_capture_dkey(t); JCW_MARK(dkey);            /* version 13: the keys of the dock door maps that are not empty */
-    join_capture_defr(t); JCW_MARK(defr);            /* version 13: the posts the frame's last workers left on the deferred list */
-    join_capture_bclk(t); JCW_MARK(bclk);            /* version 13: the body clock's notes of the people's running animations */
-    join_capture_hwcf(t); JCW_MARK(hwcf);            /* version 13: every highway's access points */
-    join_capture_dron(t); JCW_MARK(dron);            /* version 13: the pending and user drone modes */
-    join_capture_refp(t); JCW_MARK(refp);            /* version 13: the price lists to the hundredth */
-    join_capture_spwn(t); JCW_MARK(spwn);            /* version 13: where field-spawned objects came from */
+    return 1;
+}
+/* ---- the sections beside the walk (4 Dec: the world side table held the saver 6.7 s of 11.5 s, game 748c0d97) ----
+ * An audit of every section (4 Dec): the sections after the walk read only t->ids and write their own t-> arrays and
+ * counters; none reads another's. So a pool of worker threads runs them while the main thread walks the objects. On the
+ * main thread stay: the walk and its sorts (its scratch buffers, the class caches, the dormant solver cap in id order),
+ * GRAV (it takes X4's own critical sections) with JOBE after it (GRAV's fault counter) and VIEWK (GRAV's id buffer), ZREF
+ * (X4's lock 0x3949be8), and after the workers have finished the sorts of PCSV, OMGS, SPLM and BULLET, the diagnostic watch
+ * (it suspends threads), KEYS and PATH. Chained on one worker: EVQ census then EVQT, LSTN then SRCS (join_ctx_check), JOBS
+ * then JOBG (join_jobs_node). Every result is the sequential capture's: each section's arrays are its own and sorted by
+ * their keys, whichever thread made them. The pool's threads are made once and kept (each takes one of the world identity
+ * caches' slabs, lockstep_world_identity.h); a batch wakes each of them once and ends when all of them are back. */
+#define JCW_POOL_MAX 8u
+#define JCW_CHAIN 2u
+typedef struct {const char *name;void (*f[JCW_CHAIN])(join_tables *);} jcw_task;
+static double jcw_now;
+static uint32_t jcw_bullet_cap;
+static void jcw_bullets(join_tables *t) {jcw_bullet_cap=0;join_capture_bullets(t,&jcw_bullet_cap);}
+static void jcw_evq_census(join_tables *t) {(void)t;join_capture_evq_census(jcw_now);}
+static const jcw_task jcw_tasks[]={
+    {"lstn",{join_capture_lstn,join_capture_srcs}},{"attk",{join_capture_attk}},{"livef",{join_capture_livef}},
+    {"kids",{join_capture_kids}},{"viewf",{join_capture_viewf}},{"jobs",{join_capture_jobs,join_capture_jobg}},
+    {"bullets",{jcw_bullets}},{"evq",{jcw_evq_census,join_capture_evqt}},{"gravd",{join_capture_gravd}},
+    {"gravb",{join_capture_gravb}},{"viewl",{join_capture_viewl}},{"ikv",{join_capture_ikv}},{"anis",{join_capture_anis}},
+    {"rcnt",{join_capture_rcnt}},{"ecos",{join_capture_ecos}},{"shpw",{join_capture_shpw}},{"trdn",{join_capture_trdn}},
+    {"npca",{join_capture_npca}},{"code",{join_capture_code}},{"engr",{join_capture_engr}},{"shgr",{join_capture_shgr}},
+    {"bnds",{join_capture_bnds}},{"resv",{join_capture_resv}},{"sref",{join_capture_sref}},{"conn",{join_capture_conn}},
+    {"warp",{join_capture_warp}},{"fobj",{join_capture_fobj}},{"pmod",{join_capture_pmod}},{"need",{join_capture_need}},
+    {"acct",{join_capture_acct}},{"door",{join_capture_door}},{"dkey",{join_capture_dkey}},{"defr",{join_capture_defr}},
+    {"bclk",{join_capture_bclk}},{"hwcf",{join_capture_hwcf}},{"dron",{join_capture_dron}},{"refp",{join_capture_refp}},
+    {"spwn",{join_capture_spwn}},{"pend",{join_capture_pend}},{"viewp",{join_capture_viewp}},{"shoot",{join_capture_shoot}},
+    {"spec",{join_capture_spec}},{"navc",{join_capture_navc}},{"ldc",{join_capture_ldc}},{"nmesh",{join_capture_nmesh}},
+    {"noct",{join_capture_noct}},{"turt",{join_capture_turt}},{"smov",{join_capture_smov}},{"bayf",{join_capture_bayf}},
+};
+#define JCW_TASKS (sizeof(jcw_tasks)/sizeof(jcw_tasks[0]))
+static unsigned jcw_pool_want=JCW_POOL_MAX;   /* the most worker threads (half the processors at most); 0: all on the main thread (native_gate_join_capture_threads) */
+static unsigned jcw_pool_n;
+static HANDLE jcw_go[JCW_POOL_MAX],jcw_done;
+static volatile LONG jcw_next,jcw_out;
+static join_tables *jcw_t;
+static uint64_t jcw_task_us[JCW_TASKS];
+static void jcw_drain(void) {
+    LARGE_INTEGER f;QueryPerformanceFrequency(&f);
+    for(;;) {
+        const LONG k=InterlockedIncrement(&jcw_next)-1;
+        if(k<0 || (size_t)k>=JCW_TASKS) return;
+        LARGE_INTEGER a,b;QueryPerformanceCounter(&a);
+        for(unsigned i=0;i<JCW_CHAIN && jcw_tasks[k].f[i];i++) jcw_tasks[k].f[i](jcw_t);
+        QueryPerformanceCounter(&b);jcw_task_us[k]=f.QuadPart?(uint64_t)((b.QuadPart-a.QuadPart)*1000000/f.QuadPart):0;
+    }
+}
+static DWORD WINAPI jcw_thread(void *arg) {
+    HANDLE go=arg;
+    for(;;) {
+        if(WaitForSingleObject(go,INFINITE)!=WAIT_OBJECT_0) return 0;
+        jcw_drain();
+        if(!InterlockedDecrement(&jcw_out)) SetEvent(jcw_done);
+    }
+}
+static void jcw_pool_make(void) {
+    if(jcw_pool_n || !jcw_pool_want) return;
+    SYSTEM_INFO si;GetSystemInfo(&si);
+    unsigned n=si.dwNumberOfProcessors/2u;
+    if(n>jcw_pool_want) n=jcw_pool_want;
+    if(n>JCW_POOL_MAX) n=JCW_POOL_MAX;
+    if(!jcw_done) jcw_done=CreateEventW(NULL,FALSE,FALSE,NULL);
+    if(!jcw_done) return;
+    for(unsigned i=0;i<n;i++) {
+        HANDLE go=CreateEventW(NULL,FALSE,FALSE,NULL);
+        HANDLE h=go?CreateThread(NULL,4u<<20,jcw_thread,go,STACK_SIZE_PARAM_IS_A_RESERVATION,NULL):NULL;
+        if(!h) {if(go) CloseHandle(go);break;}
+        CloseHandle(h);jcw_go[jcw_pool_n++]=go;
+    }
+}
+/* Wake the pool on the sections; the caller walks the objects meanwhile and then calls jcw_finish. */
+static void jcw_start(join_tables *t) {
+    jcw_t=t;memset(jcw_task_us,0,sizeof(jcw_task_us));
+    InterlockedExchange(&jcw_next,0);
+    jcw_pool_make();
+    InterlockedExchange(&jcw_out,(LONG)jcw_pool_n);
+    if(jcw_pool_n) ResetEvent(jcw_done);
+    for(unsigned i=0;i<jcw_pool_n;i++) SetEvent(jcw_go[i]);
+}
+/* The main thread takes what is left, then waits until every worker is back. */
+static void jcw_finish(void) {
+    jcw_drain();
+    if(jcw_pool_n) WaitForSingleObject(jcw_done,INFINITE);
+    JCW_MARK(workers);   /* the main thread's own share and its wait */
+    for(size_t k=0;k<JCW_TASKS && jcw_n<JCW_MAX;k++) {jcw_name[jcw_n]=jcw_tasks[k].name;jcw_us[jcw_n++]=jcw_task_us[k];}
+}
+static int join_capture_world(join_tables *t,double now) {
+    jcw_begin();jcw_now=now;
+    join_cap.bullet_fault=0;join_cap.bullet_blocks=0;join_cap.bullet_live=0;join_cap.bullet_unkeyed=0;
+    jcw_start(t);
+    const int walked=join_capture_objects(t,now);
+    if(walked) {   /* the main thread's sections */
+        join_capture_grav(t); JCW_MARK(grav);            /* version 11 */
+        join_capture_jobe(t); JCW_MARK(jobe);            /* version 12 */
+        join_capture_zref(t); JCW_MARK(zref);            /* version 13: the zone reference table */
+        join_capture_viewk(t); JCW_MARK(viewk);           /* version 13 */
+    }
+    jcw_finish();   /* always: the workers write into t */
+    if(!walked) return 0;
     if(t->npcsv>1) qsort(t->pcsv,t->npcsv,sizeof(*t->pcsv),join_solver_cmp);   /* version 13: the PlayerControllers' solvers */
     for(uint32_t i=1;i<t->npcsv;i++) if(t->pcsv[i].portable==t->pcsv[i-1].portable) return join_note("pcsv_duplicate,id=%llx",(unsigned long long)t->pcsv[i].portable);
     join_sort_omgs(t);               /* version 13: OMGS, taken in the FLIGHT walk */
-    join_capture_viewk(t); JCW_MARK(viewk);           /* version 13 */
-    join_capture_viewf(t); JCW_MARK(viewf);           /* version 13 */
-    join_capture_pend(t); JCW_MARK(pend);            /* version 13 */
-    join_capture_viewp(t); JCW_MARK(viewp);           /* version 13 */
-    join_capture_shoot(t); JCW_MARK(shoot);           /* version 13 */
-    join_capture_attk(t); JCW_MARK(attk);            /* version 13 */
-    join_capture_livef(t); JCW_MARK(livef);           /* version 13 */
-    join_capture_spec(t); JCW_MARK(spec);            /* version 13 */
-    join_capture_navc(t); JCW_MARK(navc);            /* version 13 */
-    join_capture_ldc(t); JCW_MARK(ldc);             /* version 13 */
-    join_capture_nmesh(t); JCW_MARK(nmesh);           /* version 13 */
-    join_capture_noct(t); JCW_MARK(noct);            /* version 13 */
-    join_capture_jobs(t); JCW_MARK(jobs);            /* version 13 */
-    join_capture_jobg(t); JCW_MARK(jobg);            /* version 13 */
     join_watch_session(t,t->gate.tick);   /* diagnostic (native_gate_join_watch) */
     if(t->nsplm) qsort(t->splm,t->nsplm,sizeof(*t->splm),join_splm_cmp);            /* version 12 */
     if(t->nsplme) qsort(t->splme,t->nsplme,sizeof(*t->splme),join_splme_cmp);
@@ -8322,8 +8706,71 @@ static int join_admit_shield(const join_tables *s,const join_tables *mine) {
 }
 /* The joiner's own created identities that the package does not name: made by its load (loaded=0) or loaded from the save
  * without a session key (loaded=1, the import's unmapped set). */
+typedef struct {uint64_t runtime,portable,root;unsigned char *object,*attach;uintptr_t vtable;} join_extra_rec;
+typedef struct {uint64_t root;uint32_t n,at;} join_extra_group;
+static int join_extra_root_cmp(const void *a,const void *b) {
+    const join_extra_rec *x=a,*y=b;return x->root<y->root?-1:x->root>y->root?1:x->runtime<y->runtime?-1:x->runtime>y->runtime;
+}
+static int join_extra_group_cmp(const void *a,const void *b) {   /* the largest first, then by root */
+    const join_extra_group *x=a,*y=b;return x->n>y->n?-1:x->n<y->n?1:x->root<y->root?-1:x->root>y->root;
+}
+static const char *join_extra_macro(const unsigned char *object,char *out) {
+    memset(out,0,JOIN_BULLET_MACRO);   /* join_bullet_macro writes the name's bytes only (d7: the rows ran on into stale bytes) */
+    return object && join_bullet_macro(object,out)?out:"-";   /* a component's macro (+0x60), as a bullet's */
+}
+/* Where the extra identities are (run d5, 4 Dec: 354 at T+1, a docking bay, a connection module and an NPC in the three samples):
+ * each one's root is its highest ancestor that is extra too (parent +0x70), its attach the root's parent, an object the session
+ * has. Rows: the classes counted (created_classes) and the largest groups by root (created_root), with both macros and the
+ * attach's key. */
+static void join_extra_rows(join_extra_rec *x,uint32_t n) {
+    for(uint32_t i=0;i<n;i++) {
+        unsigned char *p=x[i].object,*parent=NULL;uint64_t root=x[i].runtime;
+        for(unsigned guard=0;p && guard<64;guard++) {
+            uint64_t id=0;parent=NULL;
+            if(!join_read(p+JOIN_PARENT,&parent,8) || !parent || !join_read(parent+8,&id,8)) {parent=NULL;break;}
+            uint32_t lo=0,hi=n;int found=0;
+            while(lo<hi && !found) {uint32_t mid=(lo+hi)/2;if(x[mid].runtime==id) found=1;else if(x[mid].runtime<id) lo=mid+1;else hi=mid;}
+            if(!found) break;
+            p=parent;root=id;
+        }
+        x[i].root=root;x[i].attach=parent;
+    }
+    {   uintptr_t vt[12];uint32_t count[12],nvt=0,other=0;char row[400];int at;
+        for(uint32_t i=0;i<n;i++) {
+            uint32_t k=0;while(k<nvt && vt[k]!=x[i].vtable) ++k;
+            if(k==nvt) {if(nvt==12) {++other;continue;}vt[nvt]=x[i].vtable;count[nvt++]=0;}
+            ++count[k];
+        }
+        at=snprintf(row,sizeof(row),"created_classes n=%u",n);
+        for(uint32_t k=0;k<nvt && at>0 && (size_t)at<sizeof(row);k++)
+            at+=snprintf(row+at,sizeof(row)-(size_t)at," %llx:%u",(unsigned long long)(vt[k]>=(uintptr_t)image?X4R(vt[k]):vt[k]),count[k]);
+        if(other && at>0 && (size_t)at<sizeof(row)) snprintf(row+at,sizeof(row)-(size_t)at," other:%u",other);
+        if(join_rx.nrows<JOIN_ROWS) {memcpy(join_rx.rows[join_rx.nrows],row,sizeof(row));++join_rx.nrows;}
+    }
+    qsort(x,n,sizeof(*x),join_extra_root_cmp);
+    join_extra_group *g=malloc(n*sizeof(*g));uint32_t ng=0;
+    if(!g) return;
+    for(uint32_t i=0;i<n;i++) {
+        if(ng && g[ng-1].root==x[i].root) {++g[ng-1].n;continue;}
+        g[ng].root=x[i].root;g[ng].n=1;g[ng].at=i;++ng;
+    }
+    qsort(g,ng,sizeof(*g),join_extra_group_cmp);
+    for(uint32_t k=0;k<ng && k<10u && join_rx.nrows<JOIN_ROWS;k++) {
+        const join_extra_rec *r=&x[g[k].at];const join_extra_rec *top=r;
+        for(uint32_t i=g[k].at;i<g[k].at+g[k].n;i++) if(x[i].runtime==g[k].root) top=&x[i];
+        uintptr_t avt=0;uint64_t aid=0,akey=0;unsigned klass=0;char m1[JOIN_BULLET_MACRO],m2[JOIN_BULLET_MACRO];
+        if(top->attach) {join_read(top->attach,&avt,8);join_read(top->attach+8,&aid,8);akey=aid?join_key(aid,&klass):0;}
+        snprintf(join_rx.rows[join_rx.nrows++],sizeof(join_rx.rows[0]),
+                 "created_root runtime=%llx id=%016llx vtable=%llx macro=%s n=%u groups=%u attach=%016llx attach_runtime=%llx attach_vtable=%llx attach_macro=%s",
+                 (unsigned long long)g[k].root,(unsigned long long)top->portable,
+                 (unsigned long long)(top->vtable>=(uintptr_t)image?X4R(top->vtable):top->vtable),join_extra_macro(top->object,m1),g[k].n,ng,
+                 (unsigned long long)akey,(unsigned long long)aid,(unsigned long long)(avt>=(uintptr_t)image?X4R(avt):avt),
+                 join_extra_macro(top->attach,m2));
+    }
+    free(g);
+}
 static int join_admit_created(const join_tables *s,const join_tables *mine) {
-    uint64_t *keys=NULL;uint32_t n=0;unsigned rows=0;
+    uint64_t *keys=NULL;uint32_t n=0;unsigned rows=0;join_extra_rec *extra=NULL;uint32_t nextra=0,extra_cap=0;int extra_ok=1;
     for(uint32_t i=0;i<s->nids;i++) n+=s->ids[i].klass==WORLD_KEY_CREATED;
     if(n && !(keys=malloc(n*sizeof(*keys)))) return join_fail_rx(JOIN_WHY_CAPTURE,"memory");
     n=0;for(uint32_t i=0;i<s->nids;i++) if(s->ids[i].klass==WORLD_KEY_CREATED) keys[n++]=s->ids[i].portable;
@@ -8336,13 +8783,20 @@ static int join_admit_created(const join_tables *s,const join_tables *mine) {
         int loaded=join_unmapped_has(m->runtime);unsigned char *object=join_object(m->runtime);uintptr_t vtable=0;
         if(object) join_read(object,&vtable,8);
         ++join_rx.created_extra;join_rx.created_extra_loaded+=(uint64_t)loaded;
+        if(extra_ok && nextra==extra_cap) {   /* for join_extra_rows; without memory only its rows are missing */
+            join_extra_rec *grown=realloc(extra,(extra_cap?extra_cap*2u:256u)*sizeof(*extra));
+            if(grown) {extra=grown;extra_cap=extra_cap?extra_cap*2u:256u;} else extra_ok=0;
+        }
+        if(extra_ok) {extra[nextra].runtime=m->runtime;extra[nextra].portable=m->portable;extra[nextra].root=0;extra[nextra].object=object;
+                      extra[nextra].attach=NULL;extra[nextra].vtable=vtable;++nextra;}
         if(rows<3 && join_rx.nrows<JOIN_ROWS) {
             ++rows;snprintf(join_rx.rows[join_rx.nrows++],sizeof(join_rx.rows[0]),"created side=joiner id=%016llx runtime=%llx vtable=%llx loaded=%d",
                             (unsigned long long)m->portable,(unsigned long long)m->runtime,
                             (unsigned long long)(vtable>=(uintptr_t)image?X4R(vtable):vtable),loaded);
         }
     }
-    free(keys);return 1;
+    if(nextra && extra_ok) {qsort(extra,nextra,sizeof(*extra),join_u64_cmp);join_extra_rows(extra,nextra);}
+    free(extra);free(keys);return 1;
 }
 /* The joiner: REGION. */
 static int join_admit_region(const join_tables *s,const join_tables *mine) {
@@ -8948,7 +9402,9 @@ static int join_admit_steer(const join_tables *s,const join_tables *mine) {
                 ++join_rx.steer_rebuilt;
             }
         }
-        int changed=join_steer_write(model,join_steer_ranges,JOIN_STEER_NRANGES,r->model);
+        unsigned char carried[JOIN_STEER_MODEL];memcpy(carried,r->model,sizeof(carried));
+        {const int p=join_steer_packed_at(JOIN_STEER_LOCAL);if(p>=0) join_read(model+JOIN_STEER_LOCAL,carried+p,JOIN_STEER_LOCAL_LEN);}   /* its own draws */
+        int changed=join_steer_write(model,join_steer_ranges,JOIN_STEER_NRANGES,carried);
         if(id_ok) {changed|=join_poke((uintptr_t)model+JOIN_STEER_IDS_AT0,&ids[0],8);changed|=join_poke((uintptr_t)model+JOIN_STEER_IDS_AT1,&ids[1],8);}
         else {
             ++join_rx.steer_unmapped;
@@ -9573,6 +10029,7 @@ static void join_admit_evqt(const join_tables *s,const join_tables *mine) {
     for(uint32_t j=0;j<np;j++) {join_evqt_remove((void *)src[j],(int)type[j],-1.0);++join_rx.evqt_removed;}
     for(uint32_t i=0;i<s->nevqt;i++) {
         const join_evqt_rec *r=&s->evqt[i];
+        if(r->flags&JOIN_EVQT_PAYLOAD) continue;   /* an NPC created event's NPC: the boot hold reads it (join_npc_event_session) */
         if(!join_evqt_is_rebuilt(r->cls) || !r->type) {++join_rx.evqt_other;continue;}
         unsigned char *object=(r->flags&JOIN_EVQT_UNMAPPED)?NULL:(r->flags&JOIN_EVQT_RUNTIME)?join_object(r->portable):
                               join_object(join_runtime_of(mine,r->portable));
@@ -9586,6 +10043,191 @@ static void join_admit_evqt(const join_tables *s,const join_tables *mine) {
         join_evqt_post(object,ev,time,0);++join_rx.evqt_posted;
     }
 }
+/* ANIT at the admission (native_gate_join_anit): per keyed source, the joiner's pending ticks against the session's by time. Where
+ * they differ, and every session tick there has its listener record and a part whose unit is in the state that listener waits for
+ * (ANIS gave the session's states before), the joiner's ticks go (the engine's removal of type 19 on the source) with its fence and
+ * cockpit listeners of type 19 (off the source, then deleted as their handler deletes them), and each session tick is made as
+ * 0x1169a90 makes it: the listener (its constructor: the source, the flag), registered for type 19 on the source (the source's
+ * refusal slot, the flush, the type's vector, the append), the event (vtable; +0x18 the key of the state the listener waits for,
+ * its slot 0x11b0; +0x20 the part template's name: its +0x140 object's slot 2, else the default name, the string through the copy
+ * 0xd2310) posted at the session's time. Otherwise the source stays as it is (other). Status anit=on:sources:equal:removed:dropped:
+ * made:other. */
+#define JOIN_ANIT_DEFAULT_NAME 0x31c0fb0u
+#define JOIN_ANIT_STRING_COPY 0xd2310u
+#define JOIN_ANIT_STATE_KEY 0x11b0u
+static int join_anit_on;
+static uint64_t join_anit_sources,join_anit_equal,join_anit_removed,join_anit_dropped,join_anit_made,join_anit_other;
+#ifndef JOIN_OWN_PLATFORM
+static unsigned char *join_anit_make_native(uint32_t cls,unsigned char *target,unsigned flag) {
+    unsigned char *l=(unsigned char *)join_fobj_alloc_native(0x28);
+    if(!l) return NULL;
+    ((void *(*)(void *,void *,unsigned char))(void *)(X4P(cls==JOIN_ANIT_FENCE_VT?JOIN_ANIL_FENCE_CTOR:JOIN_ANIL_COCKPIT_CTOR)))(l,target,(unsigned char)flag);
+    return l;
+}
+static void join_anit_delete_native(unsigned char *l) {void **vt=*(void ***)l;((void (*)(void *,int))vt[0])(l,1);}
+static uint64_t join_anit_key_native(unsigned char *l) {
+    void **vt=*(void ***)l;const uint64_t *k=((const uint64_t *(*)(void *))vt[JOIN_ANIT_STATE_KEY/8u])(l);uint64_t key=0;
+    return k && join_read(k,&key,8)?key:0;
+}
+static void join_anit_name_native(unsigned char *seq,unsigned char *event) {
+    uintptr_t tmpl=0,named=0;const unsigned char *name=X4P(JOIN_ANIT_DEFAULT_NAME);
+    if(join_read(seq+0x48,&tmpl,8) && tmpl && join_read((unsigned char *)tmpl+0x140,&named,8) && named) {
+        void **vt=*(void ***)named;name=((const unsigned char *(*)(void *))vt[2])((void *)named);
+    }
+    memcpy(event+0x20,name,8);
+    ((void (*)(void *,const void *))(void *)(X4P(JOIN_ANIT_STRING_COPY)))(event+0x28,name+8);
+}
+static unsigned char *(*join_anit_make)(uint32_t,unsigned char *,unsigned)=join_anit_make_native;   /* tests replace them */
+static void (*join_anit_delete)(unsigned char *)=join_anit_delete_native;
+static uint64_t (*join_anit_key)(unsigned char *)=join_anit_key_native;
+static void (*join_anit_name)(unsigned char *,unsigned char *)=join_anit_name_native;
+#endif
+/* The session's ticks and the joiner's, both sorted by (portable, time): the portables whose times differ (at most cap) and, in
+ * *equal, the count of those alike. */
+static uint32_t join_anit_plan(const join_evqt_rec *s,uint32_t ns,const join_evqt_rec *j,uint32_t nj,uint64_t *out,uint32_t cap,uint64_t *equal) {
+    uint32_t a=0,c=0,n=0;
+    while(a<ns || c<nj) {
+        const uint64_t p=a<ns && (c>=nj || s[a].portable<=j[c].portable)?s[a].portable:j[c].portable;
+        uint32_t a1=a,c1=c;
+        while(a1<ns && s[a1].portable==p) ++a1;
+        while(c1<nj && j[c1].portable==p) ++c1;
+        int same=a1-a==c1-c;
+        for(uint32_t k=0;same && k<a1-a;k++) same=s[a+k].time==j[c+k].time;
+        if(same) ++*equal; else if(n<cap) out[n++]=p;
+        a=a1;c=c1;
+    }
+    return n;
+}
+/* The session's listener record of a tick (a keyed source's PAYLOAD record of type 19 at that time, a known class); NULL: none. */
+static const join_evqt_rec *join_anit_partner(const join_tables *s,uint64_t portable,uint64_t time) {
+    uint32_t lo=0,hi=s->nevqt;
+    while(lo<hi) {uint32_t mid=lo+(hi-lo)/2;if(s->evqt[mid].portable<portable) lo=mid+1; else hi=mid;}
+    for(uint32_t i=lo;i<s->nevqt && s->evqt[i].portable==portable;i++) {
+        const join_evqt_rec *r=&s->evqt[i];
+        if(r->flags==JOIN_EVQT_PAYLOAD && r->type==JOIN_ANIT_TYPE && r->time==time && join_anit_class(r->cls)) return r;
+    }
+    return NULL;
+}
+#ifndef JOIN_OWN_PLATFORM
+typedef struct {uint64_t key;unsigned char *seq;} join_anit_find;
+static void join_anit_find_one(void *ctx,uint32_t part,unsigned char *seq) {
+    join_anit_find *f=(join_anit_find *)ctx;join_anis_rec r;unsigned char *unit=NULL,*now=NULL,*state;(void)part;
+    if(f->seq || !join_anis_read_unit(seq,&r,&unit) || !unit) return;
+    if((state=join_anis_state_of(unit,f->key)) && join_read(unit+0x28,&now,8) && now==state) f->seq=seq;
+}
+static void join_admit_anit(const join_tables *s,const join_tables *mine) {
+    join_anit_sources=join_anit_equal=join_anit_removed=join_anit_dropped=join_anit_made=join_anit_other=0;
+    if(!join_anit_on) return;
+    enum {CAP=8192};static join_evqt_rec st[CAP],jt[CAP];static uint64_t diff[CAP];uint32_t ns=0,nj=0;
+    for(uint32_t i=0;i<s->nevqt && ns<CAP;i++) if(s->evqt[i].cls==JOIN_ANIT_EVENT && !s->evqt[i].flags) st[ns++]=s->evqt[i];
+    uint64_t count=0;unsigned char *node=NULL;
+    if(join_read(join_evq_at(JOIN_EVQ_COUNT),&count,8) && count && join_read(join_evq_at(JOIN_EVQ_LEFT),&node,8))
+        for(uint64_t i=0;i<count && i<200000u && node && nj<CAP;i++,node=join_evq_next(node)) {
+            unsigned char *src=NULL,*q=NULL,*e=NULL;uint64_t m=0;
+            if(!join_read(node+0x28,&src,8) || !src || !join_read(src+0x20,&q,8) || !q || !join_read(q+0x28,&m,8) || !join_read(q+0x20,&e,8)) continue;
+            const uint64_t portable=join_srcs_portable(src);
+            for(uint32_t k=0;k<m && k<4096u && e && nj<CAP;k++,e=join_evq_next(e)) {
+                unsigned char *ev=NULL;uintptr_t v=0;join_evqt_rec r;memset(&r,0,sizeof(r));
+                if(!join_read(e+0x28,&ev,8) || !ev || !join_read(ev,&v,8) || !join_read(e+0x20,&r.time,8)) break;
+                if(v!=(uintptr_t)X4P(JOIN_ANIT_EVENT)) continue;
+                if(!portable) {++join_anit_other;continue;}
+                r.portable=portable;r.cls=JOIN_ANIT_EVENT;r.index=k;jt[nj++]=r;
+            }
+        }
+    if(nj>1) qsort(jt,nj,sizeof(*jt),join_evqt_cmp);
+    const uint32_t nd=join_anit_plan(st,ns,jt,nj,diff,CAP,&join_anit_equal);
+    for(uint32_t d=0;d<nd;d++) {
+        const uint64_t portable=diff[d];unsigned char *o=join_object(join_runtime_of(mine,portable));
+        ++join_anit_sources;
+        if(!o) {++join_anit_other;continue;}
+        unsigned char *made[8],*seqs[8];uint64_t keys[8],times[8];uint32_t nm=0;int ok=1;
+        for(uint32_t i=0;i<ns && ok;i++) {
+            if(st[i].portable!=portable) continue;
+            const join_evqt_rec *pr=join_anit_partner(s,portable,st[i].time);
+            unsigned char *l=pr && nm<8u?join_anit_make(pr->cls,o,pr->index):NULL;
+            if(!l) {ok=0;break;}
+            join_anit_find f={join_anit_key(l),NULL};
+            if(f.key) (void)join_anis_walk(o,join_anit_find_one,&f);
+            made[nm]=l;keys[nm]=f.key;seqs[nm]=f.seq;times[nm]=st[i].time;++nm;
+            if(!f.key || !f.seq) ok=0;
+        }
+        if(!ok) {for(uint32_t k=0;k<nm;k++) join_anit_delete(made[k]);++join_anit_other;continue;}
+        uint32_t own=0;
+        for(uint32_t k=0;k<nj;k++) own+=jt[k].portable==portable;
+        if(own) {join_evqt_remove(o,(int)JOIN_ANIT_TYPE,-1.0);join_anit_removed+=own;}
+        {unsigned char *ls[8];const uint32_t nl=join_anit_listeners(o,ls,8u);
+         for(uint32_t k=0;k<nl;k++) {join_srcs_drop(o,ls[k]);join_anit_delete(ls[k]);++join_anit_dropped;}}
+        for(uint32_t k=0;k<nm;k++) {
+            if(!join_srcs_register(o,JOIN_ANIT_TYPE,made[k])) {join_anit_delete(made[k]);++join_anit_other;continue;}
+            unsigned char *ev=(unsigned char *)join_fobj_alloc(JOIN_ANIT_SIZE);
+            if(!ev) {++join_anit_other;continue;}   /* the listener stays registered, as one whose tick went */
+            const uintptr_t vt=(uintptr_t)X4P(JOIN_ANIT_EVENT);double t;
+            memset(ev,0,JOIN_ANIT_SIZE);memcpy(ev,&vt,8);memcpy(ev+0x18,&keys[k],8);join_anit_name(seqs[k],ev);
+            memcpy(&t,&times[k],8);join_evqt_post(o,ev,t,1);++join_anit_made;
+        }
+    }
+}
+#endif
+/* JOIN_EVQT_DIFF (diagnostic, every version 13 admission, after EVQT): the joiner's pending events against the session's records
+ * by (source, class, time). Runs d14 and d15 (5 Dec): the joiner asked for a station's nav mesh rebuild 27 ticks after T (its bay's
+ * fence listener, DockingBayFenceStateListener) where the session asked at T+268, after the bay's trigger event; which pending
+ * events of the classes left to the load differ shows here. One line per admission to the crash note: per class (at most 24) the
+ * session's alone and the joiner's alone, then JOIN_EVQT_ODD lines for the first JOIN_EVQT_ODD differences (side s: the session's
+ * record the joiner lacks, j: the joiner's event the session had not). */
+#define JOIN_EVQT_ODD 48u
+#ifndef JOIN_OWN_PLATFORM
+static void (*join_evqt_diff_write)(const char *,int)=crash_note_write;   /* tests replace it */
+static void join_evqt_diff_note(const join_tables *s) {
+    enum {CAP=200000};join_evqt_rec *own=NULL;uint32_t n=0,cap=0;
+    uint64_t count=0;unsigned char *node=NULL;
+    if(join_read(join_evq_at(JOIN_EVQ_COUNT),&count,8) && count && join_read(join_evq_at(JOIN_EVQ_LEFT),&node,8))
+        for(uint64_t i=0;i<count && i<200000u && node;i++,node=join_evq_next(node)) {
+            unsigned char *src=NULL,*q=NULL,*e=NULL;uint64_t m=0,runtime=0;unsigned klass;
+            if(!join_read(node+0x28,&src,8) || !src || !join_read(src+8,&runtime,8) || !join_read(src+0x20,&q,8) || !q ||
+               !join_read(q+0x28,&m,8) || !join_read(q+0x20,&e,8)) continue;
+            const uint64_t key=runtime?join_key(runtime,&klass):0;
+            for(uint32_t k=0;k<m && k<4096u && e;k++,e=join_evq_next(e)) {
+                unsigned char *ev=NULL;uintptr_t v=0;join_evqt_rec r;memset(&r,0,sizeof(r));
+                if(!join_read(e+0x28,&ev,8) || !ev || !join_read(ev,&v,8) || !join_read(e+0x20,&r.time,8)) break;
+                r.portable=key?key:runtime;r.flags=key?0u:runtime?JOIN_EVQT_RUNTIME:JOIN_EVQT_UNMAPPED;r.index=k;
+                r.cls=v>=(uintptr_t)image && X4R(v)<JOIN_FLIGHT_IMAGE?(uint32_t)(X4R(v)):0u;r.type=join_evqt_type(r.cls);
+                if(n>=CAP || !JOIN_PUSH(own,n,cap,r)) break;
+            }
+        }
+    if(n>1) qsort(own,n,sizeof(*own),join_evqt_cmp);
+    struct {uint32_t cls;uint64_t s,j;} by[24];unsigned nby=0;uint64_t other_s=0,other_j=0,same=0;
+    char odd[JOIN_EVQT_ODD][160];unsigned nodd=0;
+    uint32_t a=0,c=0;
+    while(a<s->nevqt || c<n) {
+        const join_evqt_rec *x=a<s->nevqt?&s->evqt[a]:NULL,*y=c<n?&own[c]:NULL;
+        if(x && (x->flags&JOIN_EVQT_PAYLOAD)) {++a;continue;}
+        int d;   /* <0 the session's alone, >0 the joiner's alone, 0 both */
+        if(!x) d=1;else if(!y) d=-1;
+        else if(x->portable!=y->portable) d=x->portable<y->portable?-1:1;
+        else if(x->cls!=y->cls) d=x->cls<y->cls?-1:1;
+        else if(x->time!=y->time) {double p,q;memcpy(&p,&x->time,8);memcpy(&q,&y->time,8);d=p<q?-1:p>q?1:(x->time<y->time?-1:1);}
+        else d=0;
+        if(!d) {++same;++a;++c;continue;}
+        const join_evqt_rec *r=d<0?x:y;unsigned k=0;
+        while(k<nby && by[k].cls!=r->cls) ++k;
+        if(k==nby && nby<24u) {by[nby].cls=r->cls;by[nby].s=by[nby].j=0;++nby;}
+        if(k<nby) {if(d<0) ++by[k].s;else ++by[k].j;} else if(d<0) ++other_s;else ++other_j;
+        if(nodd<JOIN_EVQT_ODD) {
+            double t;memcpy(&t,&r->time,8);
+            snprintf(odd[nodd++],sizeof(odd[0]),"[X4LAN] NATIVE_GATE JOIN_EVQT_ODD side=%c id=%016llx flags=%x cls=%x type=%u index=%u time=%.6f\r\n",
+                     d<0?'s':'j',(unsigned long long)r->portable,r->flags,r->cls,r->type,r->index,t);
+        }
+        if(d<0) ++a;else ++c;
+    }
+    char out[2048];size_t at=(size_t)snprintf(out,sizeof(out),"[X4LAN] NATIVE_GATE JOIN_EVQT_DIFF session=%u joiner=%u same=%llu other=%llu:%llu",
+                                              s->nevqt,n,(unsigned long long)same,(unsigned long long)other_s,(unsigned long long)other_j);
+    for(unsigned k=0;k<nby && at+48<sizeof(out);k++)
+        at+=(size_t)snprintf(out+at,sizeof(out)-at," %x:%llu:%llu",by[k].cls,(unsigned long long)by[k].s,(unsigned long long)by[k].j);
+    at+=(size_t)snprintf(out+at,sizeof(out)-at,"\r\n");join_evqt_diff_write(out,(int)at);
+    for(unsigned k=0;k<nodd;k++) join_evqt_diff_write(odd[k],(int)strlen(odd[k]));
+    free(own);
+}
+#endif
 /* The components whose views keep the joiner's own words: every one the session had in flight and all its ancestors (the
  * publication goes down from them), as sorted object pointers. */
 static unsigned char **join_viewf_keep;static uint32_t join_viewf_nkeep,join_viewf_keep_cap;
@@ -9867,6 +10509,9 @@ static int join_admit_world(void) {
     if(s->version>=13) join_admit_npca(s,&mine);    /* the NPCs' activation (opt-in) */
     if(s->version>=13) join_admit_code(s);          /* the object code counter (opt-in) */
     if(s->version>=13) join_admit_engr(s,&mine);    /* the engines' boost ramps (opt-in) */
+    if(s->version>=13) join_admit_turt(s,&mine);    /* the weapons' next weapon-mode update times */
+    if(s->version>=13) join_admit_bayf(s,&mine);    /* the docking bays' flags +0x36c (the undock queue) */
+    if(s->version>=13) join_admit_smov(s,&mine);    /* the drifting wrecks' parts' static movement controllers */
     if(s->version>=13) join_admit_shgr(s,&mine);    /* the containers' shield recharge groups (opt-in) */
     if(s->version>=13) join_admit_bnds(s,&mine);    /* the stations' bounding structs (opt-in) */
     if(s->version>=13) join_admit_resv(s,&mine);    /* the zones' space reservations' boxes and expiries (opt-in) */
@@ -9878,6 +10523,10 @@ static int join_admit_world(void) {
     if(s->version>=13) join_admit_rcnt(s,&mine);    /* the created ships' and bays' reference counts (opt-in, experiment) */
     if(s->version>=12) join_admit_splm(s,&mine);    /* the spline models' routes */
     if(s->version>=13) join_admit_evqt(s,&mine);   /* version 13: the pending events of the rebuilt classes, the session's */
+#ifndef JOIN_OWN_PLATFORM
+    if(s->version>=13) join_admit_anit(s,&mine);   /* the session's pending animation ticks and their listeners (opt-in) */
+    if(s->version>=13) join_evqt_diff_note(s);     /* diagnostic: what still differs (crash note) */
+#endif
     if(s->version>=13 && s->ngravd && !(join_view_skip&8u)) {   /* version 13: every ship's cached parent in both views as the session's (the radar's docked filter) */
         const uint32_t cur=join_view_index();
         for(uint32_t i=0;i<s->ngravd;i++) {
@@ -9924,6 +10573,7 @@ static int join_admit_world(void) {
     if(s->version>=13) join_gravd_keep_build(s,&mine); /* and the ships' cached parents to hold through the load's publications */
     for(unsigned i=0;i<join_watch.n;i++) join_watch.runtime[i]=join_watch_runtime(s,&mine,join_watch.portable[i]);   /* diagnostic */
     join_watch_dump('j',s->gate.tick);
+    join_bays_dump(&mine,'j',s->gate.tick);   /* diagnostic */
     if(s->version>=13 && s->njobe) {   /* version 13: the job engine's schedule (main thread, phase 3: its update does not run) */
         unsigned char *e=join_jobe_engine();join_jobe_rec own;
         if(!e || !join_jobe_read(e,&own)) ++join_rx.jobe_missing;

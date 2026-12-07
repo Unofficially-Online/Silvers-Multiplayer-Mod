@@ -334,9 +334,84 @@ static void test_adaptive_forward(void) {
     ad_fwd(1,0,"01");assert(!adapt_fwd_received && !adapt_take(3));
     adapt_forward=1;ad_fwd(1,0,"01");ad_fwd(3,0,"");adapt_entries[1]=(adapt_entry){20,4,4};adapt_epoch=2;assert(!adapt_take(3));
     adapt_epoch=1;assert(adapt_take(3)==1);
+    {   /* The delay follows the rate (lockstep_pilot_early.h): a longer lag from 20 on leaves step 23 without inputs; run on no
+         * permit, and its permit must be a gap too. Then step 24 on the copies of 20. */
+        const adapt_entry longer={20,4,4};
+        for(int wrong=0;wrong<2;wrong++) {
+            adapt_reset();lookahead_reset();adapt_forward=1;adapt_entries[0]=(adapt_entry){0,3,3};adapt_entries[1]=longer;adapt_epoch=2;adapt_follows=1;
+            adapt_final=21;adapt_cursor=20;stats.completed=22;for(uint64_t c=6;c<=22;c++) ad_seal(c,"");
+            assert(adapt_fwd_window()==5 && adapt_held(23) && adapt_take(23)==1 && !adapt_source_set && adapt_cursor==20 && adapt_gaps==1 && !blob_inputs[0][0]);
+            stats.completed=23;ad_seal(23,"");
+            ad_permit_text(text,sizeof(text),2,23,!wrong,wrong?19:0,2,&longer,0,none);
+            if(wrong) {assert(ad_receive(text)==ADAPT_STOP_FORWARD);continue;}
+            assert(!ad_receive(text) && adapt_fwd_checked==1);
+            assert(!adapt_held(24));ad_fwd(1,20,"");ad_fwd(3,20,"");assert(adapt_held(24) && adapt_take(24)==1 && adapt_source==20 && adapt_cursor==21);
+        }
+        adapt_reset();lookahead_reset();adapt_forward=1;adapt_entries[0]=plan;adapt_epoch=1;stats.completed=2;
+        for(uint64_t c=0;c<=2;c++) ad_seal(c,"");
+        ad_fwd(1,0,"01");ad_fwd(3,0,"");assert(adapt_take(3)==1);
+    }
     char status[512];assert(adapt_status(status,sizeof(status))>0 && strstr(status," forward=6 ") && strstr(status," fwd_runs=1 "));
     adapt_forward=0;adapt_reset();lookahead_reset();stats.completed=0;
     printf("adaptive forwarding: copies, window, permit check (114), twice (115), off and changes PASS\n");
+}
+/* The wider forwarding window (NGFWDW), slots 1, 3 and 8 of 8: granted up to GATE_FORWARD_MAX and never narrower; m = W-k
+ * ticks run on copies without one permit, the next one waits; then every permit, oldest first, still finds its report and its
+ * run in the rings (a ring too short would refuse it or check another tick's). While waiting every unconfirmed report goes
+ * out again, the oldest too. */
+static void test_adaptive_forward_wide(void) {
+    static const unsigned slots[3]={1,3,8};
+    for(unsigned q=0;q<3;q++) {
+        const unsigned slot=slots[q],k=2,m=GATE_FORWARD_MAX-k;
+        strcpy(secret,AD_TOKEN);stats.slot=slot;wire_version=3;wire_clients=8;wire_adaptive=1;adapt_kmax=8;wire_lookahead=8;
+        adapt_reset();lookahead_reset();stats.completed=0;stats.issued=0;adapt_forward=1;
+        char text[GATE_PERMIT_MAX];const char *none[]={"","","","","","","",""};
+        const adapt_entry plan={0,k+1,k+2};
+        for(uint64_t t=1;t<=k;t++) {   /* the gap permits bring the plan */
+            ad_seal(t-1,"");stats.completed=t-1;
+            ad_permit_text(text,sizeof(text),slot,t,1,0,1,&plan,0,none);assert(!ad_receive(text) && adapt_take(t)==1);
+        }
+        stats.completed=k;ad_seal(k,"");
+        assert(adapt_final==k && adapt_fwd_window()==GATE_LOOKAHEAD_MAX-k);
+        const unsigned other=slot==8?1u:8u;
+        const struct {unsigned to,value,top;} grants[]={{other,16,8},{slot,17,8},{slot,0,8},{slot,16,16},{slot,12,16},{slot,8,16}};
+        for(unsigned i=0;i<6;i++) {
+            int n=snprintf(text,sizeof(text),"NGFWDW|5|%s|%u|%u",AD_TOKEN,grants[i].to,grants[i].value);
+            assert(!adapt_datagram(text,n,0) && adapt_fwd_top==grants[i].top);
+        }
+        assert(adapt_fwd_window()==m);
+        char blobs[GATE_FORWARD_MAX+8][8][8];
+        for(uint64_t t=k+1;t<=k+m;t++) {
+            const uint64_t c=t-k-1;
+            for(unsigned s=1;s<=8;s++) {
+                snprintf(blobs[c][s-1],8,"%s",s==slot?"":c%3?"":"0a");
+                if(s==slot) continue;
+                int n=snprintf(text,sizeof(text),"NGFWD|5|%s|%u|%u|%llu|%s",AD_TOKEN,slot,s,(unsigned long long)c,blobs[c][s-1]);
+                assert(!adapt_fwd_receive(text,(size_t)n));
+            }
+            assert(adapt_take(t)==1 && adapt_final==k);
+            stats.completed=t;ad_seal(t,"");
+        }
+        assert(adapt_fwd_runs==m);
+        const uint64_t next=k+m+1,c=next-k-1;
+        for(unsigned s=1;s<=8;s++) if(s!=slot) {
+            int n=snprintf(text,sizeof(text),"NGFWD|5|%s|%u|%u|%llu|",AD_TOKEN,slot,s,(unsigned long long)c);assert(!adapt_fwd_receive(text,(size_t)n));
+        }
+        assert(!adapt_take(next));                                              /* m past F: it waits */
+        const uint64_t before=adapt_resends;
+        adapt_resend(stats.completed,GetTickCount64()+LOOKAHEAD_RESEND_MS);
+        assert(adapt_resends-before==stats.completed+1);                         /* 0..16: the oldest report's permit is the one missing */
+        for(uint64_t t=k+1;t<=k+m;t++) {
+            const uint64_t src=t-k-1;const char *b[8];for(unsigned s=0;s<8;s++) b[s]=blobs[src][s];
+            ad_permit_text(text,sizeof(text),slot,t,0,src,1,&plan,0,b);assert(!ad_receive(text) && adapt_final==t);
+        }
+        assert(adapt_fwd_checked==m && adapt_take(next)==1);
+        const uint64_t confirmed=adapt_resends;
+        adapt_resend(stats.completed,GetTickCount64()+1000000u);
+        assert(adapt_resends-confirmed==k+1);                                    /* only what no permit has answered */
+    }
+    adapt_forward=0;adapt_reset();lookahead_reset();stats.completed=0;wire_clients=3;stats.slot=2;
+    printf("adaptive forwarding, window 16: granted, %u ticks on copies and their permits, resends, slots 1, 3, 8 PASS\n",GATE_FORWARD_MAX-2u);
 }
 static void test_adaptive_lua(void) {
     assert(!used && wire_version==2 && !wire_lookahead && !wire_adaptive);
@@ -380,7 +455,7 @@ static void test_adaptive_lua(void) {
     char status[512];assert(adapt_status(status,sizeof(status)) && strstr(status,"adaptive kmax=2 epoch=0 k=-1"));
 }
 static void test_adaptive(void) {
-    test_adaptive_forward();
+    test_adaptive_forward();test_adaptive_forward_wide();
     gate_stats saved=stats;char saved_secret[sizeof(secret)];memcpy(saved_secret,secret,sizeof(secret));
     test_adaptive_schedule();test_adaptive_permits();test_adaptive_walk();test_adaptive_pilot();test_adaptive_socket();
     stats=saved;memcpy(secret,saved_secret,sizeof(secret));

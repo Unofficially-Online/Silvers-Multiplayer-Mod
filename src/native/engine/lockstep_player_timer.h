@@ -79,6 +79,8 @@ static void (*pt_slot_leave)(unsigned k);
 static unsigned (*pt_slot_parked)(void *self,void **out,unsigned capacity);
 /* ...and pt_slot_drive runs, before such a player's Move, what X4's per-object driver (748120) runs before it. */
 static void (*pt_slot_drive)(void *self,double now);
+/* lockstep_pilot_foot_agent.h: right after pt_slot_enter opened slot k's scope, before its Move: its crowd agent's index is its own. */
+static void (*pt_slot_agent)(unsigned k,void *self);
 /* lockstep_hazard_check.h: before and after every call of a player's Move on the UI thread while the gate is active,
  * the hazard check's and its warning click's deadlines on the tick grid (tick: the admitted tick, 0 outside one; index:
  * the object's place in this module's table, 0 when it has none). */
@@ -129,6 +131,7 @@ static void pt_run_one(pt_fn original,void *self,const unsigned char *tls) {
     {   const unsigned scoped=pt_slot_enter?pt_slot_enter(self):0;
         /* its draws and its body's animation clock as an NPC's (lockstep_move_rng.h); a slot's player has no
          * portable ID: its place in this module's table stands for it (the players' Moves come in slot order) */
+        if(scoped && pt_slot_agent) pt_slot_agent(scoped,self);
         uint64_t stand_in=0;unsigned index=0;
         for(unsigned i=0;i<pt_object_count;i++) if(pt_objects[i]==self) {stand_in=0xf1a7e00000000000ULL|(i+1u);index=i+1u;break;}
         if(hazard) hazard_before(self,stats.issued,index);

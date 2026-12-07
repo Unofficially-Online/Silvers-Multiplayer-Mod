@@ -1067,8 +1067,9 @@ static unsigned uirep_call_length(const uirep_call_spec *c,const unsigned char *
     }
     return at;
 }
+static void scf_frame_top(void);   /* lockstep_scope_flags.h: the frame thread's scope flags count from such an entry */
 static void uirep_ui_move(void *self) {
-    if(InterlockedIncrement(&uirep_ui_depth)==1) uicons_cid_ui(1);   /* the station editor's ID draws stay local (lockstep_ui_construct.h) */
+    if(InterlockedIncrement(&uirep_ui_depth)==1) {uicons_cid_ui(1);scf_frame_top();}   /* the station editor's ID draws stay local (lockstep_ui_construct.h) */
     __try {uirep_fn.ui_move(self);}
     __finally {if(!InterlockedDecrement(&uirep_ui_depth)) uicons_cid_ui(0);}
 }
@@ -1167,6 +1168,11 @@ static int uirep_stage(unsigned slot,const unsigned char *bytes,unsigned length,
     uint64_t back=(uint16_t)(now-capture16);
     if(back>now) {*why="ui_tick";return 0;}
     uint64_t capture=now-back,apply=capture+pilot_delay;
+    if(pilot_early && capture && apply==now) {   /* lockstep_pilot_early.h staged it at this step's start: the same bytes, or refused */
+        const uirep_staged *done=&uirep_ring[slot-1][apply%UIREP_RING];
+        if(done->tick==apply && done->length==length && !memcmp(done->bytes,bytes,length)) return 1;
+        *why="ui_early";return 0;
+    }
     if(!capture || capture<pstk_capture_start || apply<=now || apply>=now+UIREP_RING) {*why="ui_late";return 0;}
     if(!pilot_slot_present(slot,capture)) {*why="ui_absent";return 0;}   /* a stand-in row carries none (hot join) */
     uirep_staged *e=&uirep_ring[slot-1][apply%UIREP_RING];

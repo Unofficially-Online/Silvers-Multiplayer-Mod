@@ -451,6 +451,45 @@ static void test_view_scenes(void) {
         test_vsc_place(1,1);fpc[0x81]=0;vsc_fpc_rescene(fpc);assert(*(void**)(wrapper+8)==fa);fpc[0x81]=1;   /* no character yet */
         InterlockedExchange(&vsc_active,0);vsc_fpc_rescene(fpc);assert(*(void**)(wrapper+8)==fa);InterlockedExchange(&vsc_active,1);
         vsc_fpc_rescene(NULL);
+        /* X4's answer in slot 2's scope (g_Universe+0x230 is P_2 there; 6 Dec): asked for a zone of view point 1's sector X4
+         * answers none, or its B: A, as outside the scope, no table scene for it, and view point 1's walking character stays in
+         * A. For P_2's own sector X4 answers A: not A, the table's scene. Outside a scope, and in slot 1's, X4's answer stays. */
+        {
+            const unsigned saved_scope=pstk_scope_slot;unsigned char *const saved_player=pslots[2].player;pslots[2].player=NULL;
+            test_vsc_fresh(fa);test_vsc_world();test_vsc_views(0,1,0,0);vsc_latch_home(500,test_vsc_sectors[0]);
+            unsigned char *const s2=vsc_entries[0].scene;assert(vsc_entries[0].sector==test_vsc_sectors[1] && !vsc_entries[1].sector);
+            {void *anchor=test_vsc_zones[0];memcpy(fa+0x40,&anchor,8);memcpy(fa+0x20,&sys_a,8);}
+            vsc_ask_count=vsc_ask_read=0;vsc_scoped_home=vsc_scoped_other=0;const uint64_t lazy=vsc_lazy,assigns=vsc_assigns,none_before=vsc_lazy_none;
+            pstk_scope_slot=2;test_vsc_native_answer=NULL;
+            assert(vsc_zone_scene(test_vsc_zones[0])==fa && vsc_highway_scene(test_vsc_zones[0])==fa && vsc_scoped_home==2);
+            test_vsc_native_answer=s2;assert(vsc_zone_scene(test_vsc_zones[0])==fa && vsc_scoped_home==3);       /* X4's B */
+            test_vsc_native_answer=fa;assert(vsc_zone_scene(test_vsc_zones[0])==fa && vsc_scoped_home==3);       /* A already */
+            assert(vsc_zone_scene(test_vsc_zones[1])==s2);                                                        /* the table's first */
+            assert(vsc_lazy==lazy && vsc_assigns==assigns && vsc_lazy_none==none_before && !vsc_entries[1].sector && !vsc_scoped_other);
+            /* view point 1's walker, its update asked in that scope: it stays where its ship's bodies are */
+            {void *p=test_vsc_ships[0],*s=fa;memcpy(fpc+0x70,&p,8);memcpy(wrapper+8,&s,8);memcpy(character+0x18,&sys_a,8);fpc[0x81]=1;}
+            const LONG64 walked=vsc_fpc_moved;test_vsc_native_answer=NULL;vsc_fpc_rescene(fpc);
+            assert(vsc_fpc_moved==walked && *(void**)(wrapper+8)==fa && vsc_scene_of(test_vsc_zones[0])==fa);
+            /* P_2 has gone to sector 4, which the table does not hold yet: X4's A (P_2's sector) is not the answer, a table scene is */
+            test_vsc_place(1,4);test_vsc_native_answer=fa;
+            void *const made=vsc_zone_scene(test_vsc_zones[4]);
+            assert(made && made!=fa && made!=s2 && vsc_scoped_other==1 && vsc_lazy==lazy+1 && vsc_lazy_none==none_before+1);
+            assert(!vsc_scene_of(test_vsc_zones[3]) && vsc_scoped_other==2);                                       /* nobody there: none */
+            /* slot 1's scope number and no scope: X4's own answer, as before */
+            for(unsigned k=0;k<2;k++) {pstk_scope_slot=k;test_vsc_native_answer=fa;assert(vsc_zone_scene(test_vsc_zones[0])==fa && vsc_scene_of(test_vsc_zones[0])==fa);}
+            assert(vsc_scoped_home>=3 && vsc_scoped_other==2);
+            /* view point 1 unreadable: X4's answer stays */
+            pstk_scope_slot=2;{const uint64_t id=view_ids[0],home=vsc_scoped_home;view_ids[0]=id+1;test_vsc_native_answer=(void*)0x1234;
+             assert(vsc_zone_scene(test_vsc_zones[0])==(void*)0x1234 && vsc_scoped_home==home);view_ids[0]=id;}
+            {char text[512];vsc_status(text,sizeof(text));assert(strstr(text,",scoped:"));}
+            /* the rows: one per kind and sector (the test's sectors all have ID 0) however often it was asked, read once */
+            {static char rows[VSC_ASK_ROWS*400];
+             assert(vsc_ask_count==2 && vsc_asks[0].home==1 && !strcmp(vsc_asks[0].native,"none") && vsc_asks[1].home==0 && !strcmp(vsc_asks[1].native,"A"));
+             assert(vsc_ask_text(rows,sizeof(rows))>0 && strstr(rows,"VIEW_SCENE_ASK tick=") && strstr(rows," slot=2 kind=home x4=none ") && strstr(rows," kind=other x4=A ") && strstr(rows," cue=- chain="));
+             assert(!vsc_ask_text(rows,sizeof(rows)) && !rows[0]);
+             assert(vsc_ask_text(rows,64)==0);vsc_ask_count=vsc_ask_read=0;}
+            pstk_scope_slot=saved_scope;pslots[2].player=saved_player;vsc_scoped_home=vsc_scoped_other=0;test_vsc_native_answer=NULL;test_vsc_fresh(fa);test_vsc_world();
+        }
         /* The frame stub, run: rsi = the FPC; rbx = its character's scene, A's global when it has none (or no scene). */
         {
             unsigned char *code=VirtualAlloc(NULL,0x1000,MEM_COMMIT|MEM_RESERVE,PAGE_EXECUTE_READWRITE);assert(code);

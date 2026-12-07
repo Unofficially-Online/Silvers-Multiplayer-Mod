@@ -256,7 +256,7 @@ def main():
     p.add_argument('--coverage', type=int, metavar='TICKS', help='which listed functions run in ticks 1..TICKS (diagnostic; needs --coverage-list)')
     p.add_argument('--coverage-list', type=Path, help='the function list (Linux virtual addresses or X4.exe image RVAs, one per line), copied next to the gate as coverage.txt')
     p.add_argument('--coverage-from', type=int, metavar='TICK', help='--coverage marks the list at tick TICK instead of tick 1 (1..TICKS)')
-    p.add_argument('--tick-hz', type=int, choices=(60, 40, 30, 20),
+    p.add_argument('--tick-hz', type=int, choices=range(20, 61), metavar='20..60',
                    help='native_gate_tick_hz: simulation steps per second (the relay needs the same --tick-hz; the session defaults use 30)')
     p.add_argument('--worker-layout', type=int, choices=range(4, 33), metavar='W',
                    help='native_gate_worker_layout: pathing batches and Jolt jobs laid out as for W job threads (the session defaults: 30; needs --serial-pathing)')
@@ -1179,8 +1179,11 @@ X4LAN_CONFIG.slot = "@X4LANE_SLOT@"
             if not again or again[0] < 2 or again[-1] > 8 or set(again) & listed:
                 p.error('--join-rejoin needs slots 2..8, none of them absent (slot 1 is never dropped and rejoined)')
             rejoin = f", rejoin = {{{', '.join(map(str, again))}}}"
+        # A joiner saves too once it plays (every present slot saves at a later join's SAVE_AT): in its own join mode, the
+        # session's (run t1, 5 Dec: a joiner left at 'strict' refused the second joiner's save, reason unsupported_module).
+        save = args.join or (args.join_mode if args.join_package or args.join_early else 'strict')
         with (args.out/'ui/config.lua.append').open('a') as config:
-            config.write(f"X4LAN_CONFIG.native_gate_join = {{save = '{args.join or 'strict'}'{joiner}{absent}{rejoin}}}\n")
+            config.write(f"X4LAN_CONFIG.native_gate_join = {{save = '{save}'{joiner}{absent}{rejoin}}}\n")
     elif args.join_package_sha or args.join_mode != 'strict' or args.join_absent or args.join_rejoin or args.join_early:
         p.error('--join-package-sha, --join-mode, --join-absent and --join-rejoin need --join or --join-package')
     if args.attention_all:

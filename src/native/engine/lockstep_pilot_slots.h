@@ -91,6 +91,10 @@ typedef struct {
     int walking;                           /* on foot (lockstep_pilot_foot_slots.h): seated for the scope, no controller */
     unsigned char *walk_room;              /* on foot in another room than its seat's (lockstep_pilot_foot_body.h): P_k's parent there */
     int docked,dock_checked;               /* in its seat in a docked ship (pslot_ctl_end): seated for the scope, no controller */
+    int at_post;                           /* at a secondary control post of its ship (lockstep_pilot_foot_slots.h): its control
+                                            * position, with docked set (seated, no controller); 0 none */
+    unsigned char *aboard;                 /* at_post on another ship of its faction (another player's: several players on one
+                                            * ship, lockstep_pilot_foot_slots.h pfslot_sit_post_aboard); NULL its own */
     /* After a ship's death (lockstep_pilot_death.h): the first seat's store for the next seat,
      * and the controllers that stayed with their dying ships under this vtable copy. */
     unsigned char first[VPL_BLOCK_MAX];
@@ -361,6 +365,19 @@ static uint32_t pslot_bank_fnv(const pslot_slot *s) {
     }
     return 0;
 }
+/* One byte of slot k's stored bank by its RVA, 0 when slot k has no seat or the layout does not hold it. */
+static int pslot_bank_u8(unsigned slot,unsigned rva,unsigned char *out) {
+    unsigned n=0;
+    if(slot<2 || slot>PILOT_SLOTS || !pslots[slot].seated) return 0;
+    for(unsigned i=0;i<VPL_REGION_COUNT;i++) {
+        const vpl_region *r=&vpl_regions[i];
+        if(r->base!=VPL_BASE_IMAGE || !(PSLOT_CLASSES>>r->cls&1u)) continue;
+        if(r->offset<=rva && rva<r->offset+r->size && n+r->size<=pslots[slot].length) {*out=pslots[slot].store[n+(rva-r->offset)];return 1;}
+        n+=r->size;
+    }
+    return 0;
+}
+static unsigned char *pslot_own_player(unsigned slot) {return slot>=2 && slot<=PILOT_SLOTS?pslots[slot].player:NULL;}
 static uint64_t pslot_hash(void) {
     uint64_t h=0xcbf29ce484222325ULL;
     for(unsigned i=0;i<VPL_REGION_COUNT;i++) {
@@ -956,6 +973,43 @@ static void pslot_unseat_player(pslot_slot *s) {
  * (lockstep_pilot_foot_slots.h) has it. The suit's way into a ship (lockstep_pilot_teleport.h, the board) seats a slot
  * so in the ship it left and stands it up at once: X4 puts its own player on foot there, never at the controls. */
 static int pslot_seat_untaken;
+/* The control positions by name (5 Dec 2026, secondary posts): X4's table of their names, the pointer at 0x6cf1600, a vector
+ * at +0x40..+0x48 of 32-byte strings (+0x10 the length, +0x18 the capacity: from 16 on a pointer at +0); a position is its
+ * index (GetPlayerCurrentControlGroup 0x1a4310 reads names[player +0x6ab8]). Read only. */
+#define PSLOT_POST_NAMES 0x6cf1600u
+#define PSLOT_POST_NAME_MAX 40u
+static int pslot_post_name(int index,char *out,size_t capacity) {
+    unsigned char *table=NULL,*begin=NULL,*end=NULL,*entry;const unsigned char *text;uint64_t length=0,room=0;
+    if(index<=0 || !pnat_base || !read_local(X4B(pnat_base,PSLOT_POST_NAMES),&table,8) || !table || !read_local(table+0x40,&begin,8) ||
+       !read_local(table+0x48,&end,8) || !begin || end<begin || (uint64_t)(end-begin)/32u<=(uint64_t)index) return 0;
+    entry=begin+32u*(size_t)index;text=entry;
+    if(!read_local(entry+0x10,&length,8) || !read_local(entry+0x18,&room,8) || !length || length>=capacity || length>PSLOT_POST_NAME_MAX) return 0;
+    if(room>=0x10 && !read_local(entry,&text,8)) return 0;
+    if(!read_local(text,out,(size_t)length)) return 0;
+    out[length]=0;
+    if(!(out[0]>='a' && out[0]<='z')) return 0;
+    for(uint64_t i=0;i<length;i++) if(!((out[i]>='a' && out[i]<='z') || (out[i]>='0' && out[i]<='9') || out[i]=='_')) return 0;
+    return 1;
+}
+static int pslot_post_index(const char *name) {
+    unsigned char *table=NULL,*begin=NULL,*end=NULL;char here[PSLOT_POST_NAME_MAX+1];
+    if(!name || !*name || !pnat_base || !read_local(X4B(pnat_base,PSLOT_POST_NAMES),&table,8) || !table || !read_local(table+0x40,&begin,8) ||
+       !read_local(table+0x48,&end,8) || !begin || end<begin || (uint64_t)(end-begin)/32u>4096u) return 0;
+    for(int i=1;begin+32u*(size_t)i<end;i++) if(pslot_post_name(i,here,sizeof(here)) && !strcmp(here,name)) return i;
+    return 0;
+}
+/* A continued session's slot that was saved at a secondary post (the save's SAVE_SLOT row post=, gate.pilot_slot_start_post):
+ * its first seat is at that post, as its sit-down there leaves it (lockstep_pilot_foot_slots.h pfslot_sit_post): untaken
+ * (seated, docked set, no controller), the position the post's. Used once. */
+static char pslot_start_post[PILOT_SLOTS+1][PSLOT_POST_NAME_MAX+1];
+/* A continued session's slot 2..N saved on foot or out in its spacesuit (lockstep_pilot_start.h): where it starts. id: the
+ * saved ID of the room it stood in, or of the ship its suit left (0: none); place: x, y, z there, then the x
+ * and z of its forward axis (from the config: no client computes them). Used once. */
+enum {PSTART_NONE,PSTART_FOOT,PSTART_SUIT};
+typedef struct {uint32_t kind;uint64_t id;float place[5];char post[PSLOT_POST_NAME_MAX+1];} pstart_slot;   /* post: on foot, then at that post of the ship there */
+static pstart_slot pstart[PILOT_SLOTS+1];
+static int phelm_board;   /* lockstep_pilot_helm.h: a seat that is stood up at once */
+static volatile LONG64 pslot_start_posts;
 static volatile LONG64 pslot_untaken_seats;
 static int pslot_seat_ship(unsigned k,unsigned char *ship) {
     pslot_slot *s=&pslots[k];
@@ -1042,7 +1096,7 @@ static int pslot_seat_ship(unsigned k,unsigned char *ship) {
     }
     if(InterlockedCompareExchangePointer((void*volatile*)controller,&s->vt.slots[0],X4B(pnat_base,PSLOT_VTABLE))!=(void*)(X4B(pnat_base,PSLOT_VTABLE)))
         return pslot_fail("controller_vtable");
-    s->seated=1;s->released=0;s->docked=0;s->dock_checked=0;
+    s->seated=1;s->released=0;s->docked=0;s->dock_checked=0;s->at_post=0;s->aboard=NULL;
     return 1;
 }
 /* Every seat of a slot in a ship that is docked or stored (lockstep_pilot_foot_slots.h pfslot_seat_docked: by X4's own
@@ -1057,10 +1111,19 @@ static int pslot_seat(unsigned k) {
     pslot_slot *s=&pslots[k];pilot_slot *ps=&pilot_slots[k-1];
     if(!s->player) return pslot_fail("no_player");
     if(!ps->resolved || !ps->object || ps->player) return pslot_fail("ship_unresolved");
+    int post=0;
+    if(pslot_start_post[k][0]) {   /* a continued session's slot saved at a secondary post: its first seat there, untaken */
+        if(!(post=pslot_post_index(pslot_start_post[k]))) return pslot_fail("start_post");
+        pslot_start_post[k][0]=0;pslot_seat_untaken=1;
+    }
+    const int foot=pstart[k].kind==PSTART_FOOT;   /* saved on foot: untaken as the board's seat, stood up in the window (lockstep_pilot_start.h) */
+    if(foot) {pslot_seat_untaken=1;phelm_board=1;}
     if(!pslot_seat_untaken && pfslot_armed && pfslot_seat_docked(ps->object)) {pslot_seat_untaken=1;InterlockedIncrement64(&pslot_docked_seats);}
     pjoin_mark(k,PJOIN_SEAT,0);
     const int ok=pslot_seat_ship(k,ps->object);
     pjoin_mark(k,PJOIN_SEAT,1);
+    if(foot) phelm_board=0;
+    if(ok && post) {memcpy(s->player+0x6ab8,&post,4);s->at_post=post;InterlockedIncrement64(&pslot_start_posts);}
     return ok;
 }
 static unsigned char *pslot_alloc_page(void) {
@@ -1113,6 +1176,11 @@ static int phud_installed,phud_state=-1;            /* the own slot's last repla
 static void *phud_listeners[2][PHUD_LISTENERS];      /* [0] stopped, [1] started */
 static volatile LONG64 phud_seen,phud_kept,phud_delivered,phud_faults;
 static phud_dispatch_fn phud_original[2];            /* the two dispatch functions (tests set their own) */
+/* The last PHUD_RECENT deliveries (diagnostic, status hud_last=: started 1 / stopped 0 @ the tick it was delivered at,
+ * newest first): which edge the client's HUD got last and when, beside the ship change event of the same tick. */
+#define PHUD_RECENT 4u
+static struct {unsigned which;uint64_t tick;} phud_recent[PHUD_RECENT];
+static unsigned phud_recent_n;
 static int phud_is_ui(unsigned which,void *listener) {
     void *vtable=NULL;
     return listener && pnat_base && read_local(listener,&vtable,8) && vtable==(void*)(X4B(pnat_base,(which?PHUD_STARTED_UI:PHUD_STOPPED_UI)));
@@ -1122,6 +1190,7 @@ static void phud_call(unsigned which,void *listener,double now) {
     __try {(*(phud_handler_fn**)listener)[which?PHUD_STARTED_HANDLER:PHUD_STOPPED_HANDLER](listener,NULL,now,NULL);}
     __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
     InterlockedIncrement64(fault?&phud_faults:&phud_delivered);
+    phud_recent[phud_recent_n%PHUD_RECENT].which=which;phud_recent[phud_recent_n%PHUD_RECENT].tick=stats.issued;++phud_recent_n;
 }
 static void phud_dispatch(unsigned which,void *event,void *listener,void *source,double time) {
     if(pstk_capture_slot>=2 && phud_is_ui(which,listener)) {
@@ -1141,11 +1210,8 @@ static void phud_dispatch(unsigned which,void *event,void *listener,void *source
 }
 static void phud_started(void *event,void *listener,void *source,double time) {phud_dispatch(1,event,listener,source,time);}
 static void phud_stopped(void *event,void *listener,void *source,double time) {phud_dispatch(0,event,listener,source,time);}
-/* This client's own slot's replayed SPACE edge (lockstep_pilot_stock.h): its HUD's listeners of that class. */
-static void phud_edge(unsigned slot,unsigned char active,double now) {
-    if(slot<2 || slot!=pstk_capture_slot) return;
-    const unsigned which=active?1u:0u;
-    phud_state=(int)which;
+/* The noted listeners of one class get their own typed handler called. */
+static void phud_deliver(unsigned which,double now) {
     if(!phud_installed) return;
     for(unsigned i=0;i<PHUD_LISTENERS;i++) {
         void *listener=phud_listeners[which][i];
@@ -1153,6 +1219,13 @@ static void phud_edge(unsigned slot,unsigned char active,double now) {
         if(!phud_is_ui(which,listener)) {phud_listeners[which][i]=NULL;continue;}   /* gone (a UI reload) */
         phud_call(which,listener,now);
     }
+}
+/* This client's own slot's replayed SPACE edge (lockstep_pilot_stock.h): its HUD's listeners of that class. */
+static void phud_edge(unsigned slot,unsigned char active,double now) {
+    if(slot<2 || slot!=pstk_capture_slot) return;
+    const unsigned which=active?1u:0u;
+    phud_state=(int)which;
+    phud_deliver(which,now);
 }
 static int phud_install(void) {
     if(phud_installed) return 1;
@@ -1246,6 +1319,7 @@ static void prat_reset(void);
 static void prat_pass(void);
 static void amw_pass(uint64_t tick);   /* lockstep_mission_waypoint.h */
 static void ofd_pass(uint64_t tick);   /* lockstep_offer_discovery.h */
+static void eev_pass(uint64_t tick,uint64_t take);   /* lockstep_engine_event.h */
 static int prat_status(char *out,size_t capacity,int n);
 static int pslot_hook_install(void) {
     if(pslot_hook_installed) return 1;
@@ -1358,7 +1432,7 @@ static int pslot_release(unsigned k) {
     pslot_slot *s=&pslots[k];
     if(!s->seated) return 1;
     /* On foot (lockstep_pilot_foot_slots.h): its controller went at the stand-up; only the seat's pointers go back. */
-    if(s->walking || s->docked) {pslot_unseat_player(s);s->seated=0;s->released=1;s->walking=0;s->docked=0;return 1;}   /* docked: X4 took it at the dock */
+    if(s->walking || s->docked) {pslot_unseat_player(s);s->seated=0;s->released=1;s->walking=0;s->docked=0;s->at_post=0;s->aboard=NULL;return 1;}   /* docked: X4 took it at the dock */
     void **vtable=NULL,*release=NULL;int fault=0;
     if(!read_local(s->ship,&vtable,8) || !vtable || !read_local(vtable+PSLOT_RELEASE,&release,8) || release!=(void*)pslot_fn.release)
         return pslot_fail("release_vtable");
@@ -1384,7 +1458,7 @@ static void pslot_retire(unsigned k) {
     if(k>=2 && k<=PILOT_SLOTS) pslot_post_drop(k,&pslots[k]);   /* a held pilot post entry goes back with the seat */
     pslot_slot *s=&pslots[k];
     s->retired[s->retired_next++%PSLOT_RETIRED]=s->controller;
-    s->controller=NULL;s->seated=0;s->released=1;s->docked=0;
+    s->controller=NULL;s->seated=0;s->released=1;s->docked=0;s->at_post=0;s->aboard=NULL;
     pslot_unseat_player(s);
     s->room=NULL;
 }
@@ -1469,6 +1543,7 @@ static int pslot_pass(uint64_t tick) {
         prat_pass();   /* a seated slot's room below inroom: X4 recomputes it (lockstep_pilot_room_attention.h) */
         amw_pass(tick);   /* every player's mission waypoint from its simulation active mission (lockstep_mission_waypoint.h) */
         ofd_pass(tick);   /* every player's mission offers discovered, the same on every client (lockstep_offer_discovery.h) */
+        eev_pass(tick,take);   /* ships whose engine-parameter refresh was lost get it back (lockstep_engine_event.h) */
         pslot_stage="live";return 1;
     }
     if(tick==pilot_stop+1) return pslot_release_all();
@@ -1546,12 +1621,12 @@ __attribute__((unused)) static void *vpl_slot_controller(unsigned k) {return k>=
 __attribute__((unused)) static int vpl_slot_seated(unsigned k) {return k>=2 && k<=PILOT_SLOTS && pslots[k].seated;}
 static int pslot_status(char *out,size_t capacity) {
     int n=snprintf(out,capacity," slots=%s slots_why=%s slots_mask=%x hook=%d updates=%lld/%lld routes=%lld/%lld/%lld canonical_gone=%lld"
-        " seat_live=%d:%lld:%lld first_stores=%d:%lld:%lld post=%d:%lld:%lld:%lld:%lld:%lld bare=%lld",
+        " seat_live=%d:%lld:%lld first_stores=%d:%lld:%lld post=%d:%lld:%lld:%lld:%lld:%lld bare=%lld start_posts=%lld",
         pslot_stage,pslot_why,pslot_mask,pslot_hook_installed,(long long)pslot_updates,(long long)pslot_hook_calls,(long long)pslot_route_hits[0],
         (long long)pslot_route_hits[1],(long long)pslot_route_hits[2],(long long)pslot_canonical_gone,
         pslot_seat_live_pose,(long long)pslot_seat_live_seats,(long long)pslot_seat_live_cleared,pslot_first_stores,(long long)pslot_first_absent,
         (long long)pslot_take_flags,pslot_post_on,(long long)pslot_post_swaps,(long long)pslot_post_same,(long long)pslot_post_taken,
-        (long long)pslot_post_unreadable,(long long)pslot_post_lost,(long long)pilot_bare);
+        (long long)pslot_post_unreadable,(long long)pslot_post_lost,(long long)pilot_bare,(long long)pslot_start_posts);
     /* each slot's last resolve: "-" resolved, else where it stopped; behind a slash what a bare hull lacked */
     for(unsigned i=0;n>0 && (size_t)n<capacity && i<pilot_slot_count && i<PILOT_SLOTS;i++)
         n+=snprintf(out+n,capacity-(size_t)n,"%s%u:%s%s%s",i?",":" resolve=",i+1,pilot_slots[i].why?pilot_slots[i].why:"?",
@@ -1580,6 +1655,16 @@ static int pslot_status(char *out,size_t capacity) {
             (long long)pslot_ctl_ends_inside):-1;
         if(more<0) return 0;
         n+=more;}
+    {   /* the HUD's last deliveries, newest first (diagnostic) and the own slot's last edge (-1 none) */
+        int more=n>0 && (size_t)n<capacity?snprintf(out+n,capacity-(size_t)n," hud_last=%d",phud_state):-1;
+        if(more<0) return 0;
+        n+=more;
+        for(unsigned i=0;i<PHUD_RECENT && i<phud_recent_n;i++) {
+            const unsigned at=(phud_recent_n-1u-i)%PHUD_RECENT;
+            more=(size_t)n<capacity?snprintf(out+n,capacity-(size_t)n,",%u@%llu",phud_recent[at].which,(unsigned long long)phud_recent[at].tick):-1;
+            if(more<0) return 0;
+            n+=more;
+        }}
     {   /* failed leaves / the last one's check ('-' passed) / its slot / for a parent check: the parent's ID and the seat's; seats
          * that ended with P_k kept under the parent X4 holds it in */
         int more=n>0 && (size_t)n<capacity?snprintf(out+n,capacity-(size_t)n," leave=%lld/%s/%u/%llx/%llx unseat_kept=%lld",(long long)pslot_leave_fails,

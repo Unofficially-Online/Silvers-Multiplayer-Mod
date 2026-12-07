@@ -123,6 +123,25 @@
  * Now no native scene, or a native B the table does not hold, makes the sector's table scene at once (vsc_lazy_scene, as
  * for a pinned A: a view point in the sector, a free scene, not in a presentation scope; lazyb=B/none in the status),
  * the scene the latch then keeps for it. (A first fix on X4's B alone did nothing in this case: lazyb stayed 0.)
+ * X4's answer inside a slot's scope (6 Dec; live with the hand test's DLL: player 1, standing in its fighter, fell through
+ * the cockpit's floor and was put back every 52 ticks). X4's slot 943 (0x83fe70) answers A for the sector of the player at
+ * g_Universe+0x230, and in slot k's scope (pslot_enter) that is P_k. So whatever asked in P_k's scope for a zone of player
+ * 1's sector while P_k was in another got 'no scene', and the rule above then made that sector, where view point 1 is, a
+ * table scene of its own: everything made there before stayed in A, everything after went into the table's, player 1's
+ * walking character with it (vsc_fpc_rescene), and the two do not collide. (Seen: slots 2/1, lazyb 0/2, between ticks 260
+ * and 320, where player 2's story copy made its wingmate; player 2 had been put into another cluster at 140.) The other way
+ * round A was answered for P_k's own sector while the table did not hold it yet. Now the answer in a slot's scope is what X4
+ * gives outside it: A for view point 1's sector, none where X4 answered A for P_k's (then the lazy rule above). The scope is
+ * the simulation's, the same on every client. Status scoped:<view point 1's sector given A>/<P_k's sector not given A>.
+ * Rows VIEW_SCENE_ASK (with the MPP_NOTICE rows): the first ask of each kind, slot, sector and script cue: the tick, the slot,
+ * home (view point 1's sector) or other (P_k's), what X4 answered, the zone, its sector and P_k's sector by ID, the cue
+ * whose action asked (-: none known) and the callers inside X4.exe, 9.00 RVAs, innermost first.
+ * Live, one pair of runs (6 Dec, two clients, hotfix X4; action_tests scenesplit --leave warp: player 2 warped out of Mars at
+ * tick 100). Both: at tick 191 player 2's story copy (GS_Terran1, Setup_Wingmate) made a ship in Mars, the script's create
+ * action asking for its bodies' scene (0x51bbfc) in slot 2's scope, X4: none. With the rows alone Mars got its second scene:
+ * player 1 fell through its floor 44 times in 1,144 steps on foot, player 2's shots and its ship went through player 1's.
+ * With this rule (scoped:3/0) no second scene, no fall, the shots hit and the ships collided. Both in sync to 9,044.
+ * What it takes in a game: a script of player k's making something near player 1 while player k is in another sector.
  * Not here: a sector that has A because view point 1 was alone in it, which another view point
  * then enters and view point 1 leaves in the same tick. Traffic and highway parameters still
  * answer for two sectors (uncovered= in the status). */
@@ -156,6 +175,7 @@ static uint64_t vsc_steps,vsc_moves,vsc_rebases,vsc_assigns,vsc_releases,vsc_ear
 /* Scene A while it is pinned to a sector view point 1 left (sector NULL: X4's own, with view point 1). */
 static vsc_entry_t vsc_a;
 static uint64_t vsc_pins,vsc_unpins,vsc_lazy,vsc_keeps,vsc_anchor_skips;
+static uint64_t vsc_scoped_home,vsc_scoped_other;                   /* X4's answers in a slot's scope put right (head) */
 static int vsc_anchor_latch=1;   /* native_gate_view_scenes_anchor: 1 'latch' (A on the latch), 0 'native' (X4's camera call) */
 static uint64_t vsc_anchor_camera,vsc_anchor_home;
 static uint64_t vsc_pins_latch,vsc_pins_ask,vsc_anchor_ask;   /* 'latch': A pinned at the latch, at slot 943's question; A moved at it (head) */
@@ -380,6 +400,52 @@ static int vsc_a_pin_ask(void *sector) {
     }
     return 0;
 }
+/* X4's answer for a zone of `sector` as it would be outside the slot scope it was asked in (head); outside one: as it is. */
+#define VSC_ASK_ROWS 24u
+#define VSC_ASK_FRAMES 12u
+typedef struct {uint64_t tick,zone,sector,own;unsigned scope,home,frames;const char *native;char cue[56];uint32_t rva[VSC_ASK_FRAMES];} vsc_ask;
+static vsc_ask vsc_asks[VSC_ASK_ROWS];
+static unsigned vsc_ask_count,vsc_ask_read;                         /* rows noted, rows read (the probe) */
+static uint64_t vsc_id_of(const void *object) {uint64_t id=0;return object && read_local((const unsigned char*)object+8,&id,8)?id:0;}
+/* A diagnostic, reads only: the first ask of each kind, slot, sector and cue, then nothing. Frame thread (a slot's scope). */
+static void vsc_ask_note(void *zone,void *sector,void *scene,unsigned home) {
+    const char *const cue=script_rng_current && script_rng_current->id.name[0]?script_rng_current->id.name:"-";
+    const uint64_t id=vsc_id_of(sector);
+    for(unsigned i=0;i<vsc_ask_count;i++)
+        if(vsc_asks[i].scope==pstk_scope_slot && vsc_asks[i].home==home && vsc_asks[i].sector==id && !strncmp(vsc_asks[i].cue,cue,sizeof(vsc_asks[i].cue)-1)) return;
+    if(vsc_ask_count>=VSC_ASK_ROWS) return;
+    vsc_ask *const r=&vsc_asks[vsc_ask_count];memset(r,0,sizeof(*r));
+    r->tick=stats.issued;r->scope=pstk_scope_slot;r->home=home;r->zone=vsc_id_of(zone);r->sector=id;
+    r->native=!scene?"none":scene==vsc_a.scene?"A":scene==vsc_entries[0].scene?"B":"other";
+    unsigned char *const player=pstk_scope_slot<=PILOT_SLOTS?pslots[pstk_scope_slot].player:NULL;
+    r->own=player?vsc_id_of(rc_ancestor(player,0x58)):0;
+    snprintf(r->cue,sizeof(r->cue),"%s",cue);
+    void *at[40];const USHORT got=image?unwind_capture(0,40,at,NULL):0;
+    for(unsigned i=0;i<got && r->frames<VSC_ASK_FRAMES;i++)
+        if((unsigned char*)at[i]>=image && (unsigned char*)at[i]<X4P(0x1bc0000u)) r->rva[r->frames++]=(uint32_t)(X4R((uintptr_t)at[i]));
+    MemoryBarrier();++vsc_ask_count;
+}
+/* The rows not read yet as lines, for gate.mpp_notice_rows. */
+static int vsc_ask_text(char *out,size_t capacity) {
+    size_t n=0;out[0]=0;
+    while(vsc_ask_read<vsc_ask_count && n+360<capacity) {
+        const vsc_ask *const r=&vsc_asks[vsc_ask_read++];
+        n+=(size_t)snprintf(out+n,capacity-n,"VIEW_SCENE_ASK tick=%llu slot=%u kind=%s x4=%s zone=%llx sector=%llx own_sector=%llx cue=%s chain=",(unsigned long long)r->tick,r->scope,
+            r->home?"home":"other",r->native,(unsigned long long)r->zone,(unsigned long long)r->sector,(unsigned long long)r->own,r->cue);
+        for(unsigned i=0;i<r->frames;i++) n+=(size_t)snprintf(out+n,capacity-n,"%s%x",i?",":"",r->rva[i]);
+        n+=(size_t)snprintf(out+n,capacity-n,"%s\n",r->frames?"":"-");
+    }
+    return (int)n;
+}
+static void *vsc_unscoped(void *zone,void *sector,void *scene) {
+    if(pstk_scope_slot<2 || !sector || !vsc_a.scene || !view_count || !vsc_read_ok(view_points[0],view_ids[0])) return scene;
+    if(rc_ancestor(view_points[0],0x58)==sector) {
+        if(scene!=vsc_a.scene) {++vsc_scoped_home;vsc_ask_note(zone,sector,scene,1);}
+        return vsc_a.scene;
+    }
+    if(scene==vsc_a.scene) {++vsc_scoped_other;vsc_ask_note(zone,sector,scene,0);return NULL;}
+    return scene;
+}
 /* Slot 943: the table, pinned A, then the native answer; a native B the table does not hold is no scene, and a
  * native A while A is pinned to another sector is a table scene made now, or none. */
 static void *vsc_answer(void *zone,vsc_zone_fn native) {
@@ -388,7 +454,7 @@ static void *vsc_answer(void *zone,vsc_zone_fn native) {
     for(unsigned k=0;sector && k<VSC_ENTRIES;k++) if(vsc_entries[k].sector==sector) return vsc_entries[k].scene;
     void *const pinned=vsc_a.sector;
     if(sector && pinned==sector) return vsc_a.scene;
-    void *scene=native(zone);
+    void *scene=vsc_unscoped(zone,sector,native(zone));
     /* No scene from X4, or its B, for a sector the table does not hold yet: a table scene now when a view point is in it
      * (head: a view point's re-parent raises its new zone's chain, and everything under it, before the latch), else none. */
     if(!scene || scene==vsc_entries[0].scene) {
@@ -407,7 +473,7 @@ static void *vsc_scene_of(void *zone) {
     if(!sector) return NULL;
     for(unsigned k=0;k<VSC_ENTRIES;k++) if(vsc_entries[k].sector==sector) return vsc_entries[k].scene;
     if(vsc_a.sector) return vsc_a.sector==sector?vsc_a.scene:NULL;
-    void *const scene=(vsc_zone_native?vsc_zone_native:(vsc_zone_fn)(void *)(X4P(VSC_ZONE)))(zone);
+    void *const scene=vsc_unscoped(zone,sector,(vsc_zone_native?vsc_zone_native:(vsc_zone_fn)(void *)(X4P(VSC_ZONE)))(zone));
     return scene && scene==vsc_a.scene?scene:NULL;
 }
 /* Before a walking update (lockstep_pilot_foot_slots.h, X4's own FPC and each walking slot's in its scope): the FPC's
@@ -485,12 +551,13 @@ static void vsc_status(char *out,size_t capacity) {
         void *zone=NULL;anchors[k]=0;
         if(vsc_entries[k].scene && read_local((unsigned char*)vsc_entries[k].scene+0x40,&zone,8) && zone) read_local((unsigned char*)zone+8,&anchors[k],8);
     }
-    snprintf(out,capacity,"%d,slots:%u/%u/%u,anchors:%llx/%llx/%llx,steps:%llu,moves:%llu,rebases:%llu,assigns:%llu,releases:%llu,early:%llu,blocked:%llu/%u,follows:%llu,pre:%llu/%llu,a:%u/%llu/%llu/%llu/%llu/%llu,anchor:%s/%llu/%llu,pin:%llu/%llu/%llu,fpc:%lld/%lld/%lld,lazyb:%llu/%llu",(int)vsc_active,
+    snprintf(out,capacity,"%d,slots:%u/%u/%u,anchors:%llx/%llx/%llx,steps:%llu,moves:%llu,rebases:%llu,assigns:%llu,releases:%llu,early:%llu,blocked:%llu/%u,follows:%llu,pre:%llu/%llu,a:%u/%llu/%llu/%llu/%llu/%llu,anchor:%s/%llu/%llu,pin:%llu/%llu/%llu,fpc:%lld/%lld/%lld,lazyb:%llu/%llu,scoped:%llu/%llu",(int)vsc_active,
         vsc_entries[0].sector?vsc_entries[0].view+1u:0u,vsc_entries[1].sector?vsc_entries[1].view+1u:0u,vsc_entries[2].sector?vsc_entries[2].view+1u:0u,
         (unsigned long long)anchors[0],(unsigned long long)anchors[1],(unsigned long long)anchors[2],(unsigned long long)vsc_steps,(unsigned long long)vsc_moves,
         (unsigned long long)vsc_rebases,(unsigned long long)vsc_assigns,(unsigned long long)vsc_releases,(unsigned long long)vsc_early,(unsigned long long)vsc_blocked_ticks,vsc_blocked_now,
         (unsigned long long)vsc_follows,(unsigned long long)vsc_pre,(unsigned long long)view_refresh_holds,vsc_a.sector?vsc_a.view+1u:0u,(unsigned long long)vsc_pins,(unsigned long long)vsc_unpins,
         (unsigned long long)vsc_lazy,(unsigned long long)vsc_keeps,(unsigned long long)vsc_anchor_skips,vsc_anchor_latch?"latch":"native",
         (unsigned long long)vsc_anchor_camera,(unsigned long long)vsc_anchor_home,(unsigned long long)vsc_pins_latch,(unsigned long long)vsc_pins_ask,(unsigned long long)vsc_anchor_ask,
-        (long long)vsc_fpc_moved,(long long)vsc_fpc_inner,(long long)vsc_fpc_none,(unsigned long long)vsc_lazy_b,(unsigned long long)vsc_lazy_none);
+        (long long)vsc_fpc_moved,(long long)vsc_fpc_inner,(long long)vsc_fpc_none,(unsigned long long)vsc_lazy_b,(unsigned long long)vsc_lazy_none,
+        (unsigned long long)vsc_scoped_home,(unsigned long long)vsc_scoped_other);
 }

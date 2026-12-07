@@ -219,6 +219,8 @@ static void test_ui_replay(void) {
     assert(uirep_stage(2,section,length,101,&why) && uirep_stage(2,section,length,101,&why) && uirep_staged_count==1);
     section[11]=0;assert(!uirep_stage(2,section,length,101,&why) && !strcmp(why,"ui_conflict"));section[11]=1;
     assert(!uirep_stage(2,section,length,103,&why) && !strcmp(why,"ui_late"));                   /* apply tick == now */
+    /* native_gate_pilot_early: the gate staged it at this step's start; the probe's copy is the same, or refused. */
+    pilot_early=1;assert(uirep_stage(2,section,length,103,&why));section[11]=0;assert(!uirep_stage(2,section,length,103,&why) && !strcmp(why,"ui_early"));section[11]=1;pilot_early=0;
     {unsigned char early[UIREP_SECTION_MAX];memcpy(early,section,length);early[1]=40;assert(!uirep_stage(2,early,length,41,&why) && !strcmp(why,"ui_late"));} /* before the capture window */
     /* Slot 2's seat for the apply. */
     {uint64_t id=0x5001;memcpy(test_uirep_ship+UIREP_ID,&id,8);}

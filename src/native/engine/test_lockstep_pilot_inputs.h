@@ -287,6 +287,16 @@ static void test_pilot_inputs(void) {
     pilot_controls_release(test_pilot_refresh,&test_pilot_counter,1);assert(!test_pilot_counter && test_pilot_contexts && test_pilot_flight);
     static unsigned char stuck=1;
     assert(!pilot_controls_take(test_pilot_refresh,&test_pilot_counter,&stuck,1) && !test_pilot_counter && !pilot_controls_owned);
+    /* Another slot's seat asked for the contexts in its own scope: they stand (flight control on) while this client's byte
+     * says no request. The take withdraws them all the same (the byte turned first), so take+1 finds flight control off;
+     * a retake after a lost share alike. */
+    test_pilot_counter=0;test_pilot_enabled=1;test_pilot_contexts=0;test_pilot_flight=1;
+    assert(pilot_controls_take(test_pilot_refresh,&test_pilot_counter,&test_pilot_contexts,1) && test_pilot_counter==1 && !test_pilot_contexts && !test_pilot_flight);
+    test_pilot_flight=1;test_pilot_counter=0;pilot_controls_retakes=0;
+    assert(pilot_controls_check(test_pilot_refresh,&test_pilot_counter,&test_pilot_contexts,&test_pilot_flight,NULL,NULL,0)==0);   /* flight on: fails closed */
+    test_pilot_flight=0;assert(pilot_controls_check(test_pilot_refresh,&test_pilot_counter,&test_pilot_contexts,&test_pilot_flight,NULL,NULL,0) &&
+                               test_pilot_counter==1 && pilot_controls_retakes==1 && !test_pilot_contexts);
+    pilot_controls_release(test_pilot_refresh,&test_pilot_counter,1);pilot_controls_owned=0;test_pilot_counter=0;
     pilot_controls_retakes=pilot_controls_refreshes=pilot_controls_ui_passes=pilot_neutral=0;pilot_controls_authority=2;
     memset(X4P(REQUEST_RVA),0,8);
     /* The shared dispatch routes to the pilot only while it owns the entry. A

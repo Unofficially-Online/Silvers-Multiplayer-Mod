@@ -4,6 +4,7 @@ static void *test_tls(void);
 static int test_read(const void*,void*,size_t);
 #define WP_NATIVE_READER test_read
 #define WP_NATIVE_TLS_READER test_tls
+#define X4LAN_GATE_TEST   /* compile only what these tests reach (lockstep_gate.c) */
 #include "lockstep_gate.c"
 #ifdef NDEBUG
 #undef NDEBUG
@@ -98,8 +99,12 @@ static void load_image(const char *path){
     memcpy(X4P(0x60000),X4P(0x34e4e0),36);
 }
 static unsigned protect_calls,flush_calls,inject_protect,inject_flush,persistent,stop_after;
+/* The test's system: its injected refusals are the system's, so it calls the system's VirtualProtect, below the gate's
+ * page-protection wrapper (lockstep_code_protect.h), as the refusals it stands for would come from there. */
 static BOOL WINAPI test_protect(LPVOID address,SIZE_T size,DWORD permission,PDWORD old){
-    ++protect_calls;if(inject_protect&&permission!=PAGE_EXECUTE_READWRITE){if(!persistent)inject_protect=0;return FALSE;}return VirtualProtect(address,size,permission,old);
+    static BOOL (WINAPI *system_protect)(LPVOID,SIZE_T,DWORD,PDWORD);
+    if(!system_protect)system_protect=(BOOL (WINAPI *)(LPVOID,SIZE_T,DWORD,PDWORD))(void (*)(void))GetProcAddress(GetModuleHandleA("kernel32.dll"),"VirtualProtect");
+    ++protect_calls;if(inject_protect&&permission!=PAGE_EXECUTE_READWRITE){if(!persistent)inject_protect=0;return FALSE;}return system_protect(address,size,permission,old);
 }
 static BOOL WINAPI test_flush(HANDLE process,LPCVOID address,SIZE_T size){++flush_calls;if(inject_flush){if(!persistent)inject_flush=0;return FALSE;}return FlushInstructionCache(process,address,size);}
 static world_values_swap_result test_swap(unsigned i,unsigned __int128 expected,unsigned __int128 desired){world_values_swap_result r=wp_swap_with(i,expected,desired,test_protect,test_flush);if(stop_after==i+1)stats.active=0;return r;}

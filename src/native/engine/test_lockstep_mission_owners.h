@@ -34,6 +34,8 @@ static void test_mission_faction(void) {
     test_mpp_cell_value=NULL;assert(!mpp_faction_enter(2) && !test_mpp_cell_value && !mpp_faction_open);   /* no player faction yet */
     mpp_faction_of=of;mpp_faction_cell=cell;mpp_faction_swaps=mpp_faction_same=mpp_faction_changed=0;
 }
+static unsigned char *tmo_claim_tree;
+static unsigned char *tmo_claim_cue(uint64_t id) {return id==0x900u?tmo_claim_tree:NULL;}
 static void test_mission_owners(void) {
     test_mission_faction();
     _Alignas(16) static unsigned char cues[8][0x200];
@@ -64,6 +66,16 @@ static void test_mission_owners(void) {
     pstk_scope_slot=2;{unsigned c=mpp_frame_enter(subsub);assert(c==MPP_FRAME_OWNED && mpp_inside==1);mpp_frame_leave(c);}           /* already in slot 2's scope */
     pstk_scope_slot=3;assert(!mpp_frame_enter(mission) && mpp_conflicts==1);       /* another slot's scope */
     pstk_scope_slot=0;pslots[2].player=NULL;assert(!mpp_frame_enter(sub) && mpp_refused==1 && mpp_frames==3 && !mpp_entered);
+    /* a player made and not seated yet (take-2, or a late one's enrolment - 2): the same, and no refused entry stops the session */
+    {   static unsigned char made[64];const unsigned late[3]={2,3,8};const LONG64 fails=pnat_async_failures,refusals=pslot_refusals;const int failed=pslot_failed;
+        for(unsigned i=0;i<3;i++) {
+            const unsigned k=late[i],length=pslots[k].length;unsigned char *const was=pslots[k].player;
+            mpp_claim_id(k,0x1615a0);pslots[k].player=made;pslots[k].length=0;
+            assert(!mpp_frame_enter(sub) && mpp_refused==2+(LONG64)i && !mpp_entered && !pstk_scope_slot);
+            assert(pslot_failed==failed && pslot_refusals==refusals && pnat_async_failures==fails);
+            pslots[k].player=was;pslots[k].length=length;
+        }
+        mpp_claim_id(2,0x1615a0);mpp_refused=1;mpp_frames=3;}
     assert(!mpp_frame_enter(notcue) && mpp_frames==3);
     /* AI frames of a slot's own entities: the player itself, a child of it (the ship computer); others as they were */
     {   _Alignas(16) static unsigned char contexts[4][0x200],entities[2][0x100],players[2][0x100];
@@ -152,6 +164,18 @@ static void test_mission_owners(void) {
         pstk_scope_slot=3;assert(!mpp_frame_enter(sub) && !mpp_depth1 && !mpp_show_slot());   /* inside another slot's scope: as it is */
         pstk_scope_slot=2;mpp_depth=1;assert(mpp_show_slot()==2);mpp_depth=0;assert(!mpp_show_slot());
         pstk_scope_slot=scope;mpp_count=0;}
+    /* the claim of a mission's root, some parents above its cue (a continued game's owners) */
+    {   static unsigned char tree[3][0x200];uintptr_t vt=(uintptr_t)(X4P(SCRIPT_RNG_CUE_VT));
+        for(unsigned i=0;i<3;i++) {uint64_t id=0x900u+i;uintptr_t up=i<2?(uintptr_t)tree[i+1]:0;memcpy(tree[i],&vt,8);memcpy(tree[i]+MPP_CUE_ID,&id,8);memcpy(tree[i]+MPP_CUE_PARENT,&up,8);}
+        tmo_claim_tree=tree[0];mpp_claim_cue=tmo_claim_cue;mpp_armed=1;mpp_count=0;
+        const LONG64 gone=mpp_claim_gone;
+        assert(mpp_claim_up(8,0x900,2) && mpp_count==1 && mpp_owner_of(0x902)==8 && mpp_slot_of(tree[0])==8 && mpp_slot_of(tree[2])==8);
+        assert(mpp_claim_up(2,0x900,0) && mpp_slot_of(tree[0])==2 && mpp_slot_of(tree[1])==8);   /* the nearest owner */
+        assert(!mpp_claim_up(2,0x900,3) && !mpp_claim_up(2,0x999,0) && mpp_claim_gone==gone+2);  /* past the root; no such cue */
+        assert(!mpp_claim_up(0,0x900,0) && !mpp_claim_up(PILOT_SLOTS+1,0x900,0) && !mpp_claim_up(2,0x900,MPP_DEPTH));
+        memset(tree[1],0,8);assert(!mpp_claim_up(3,0x900,1) && mpp_count==2);                    /* the parent is no cue */
+        mpp_armed=0;assert(!mpp_claim_up(2,0x900,0));
+        mpp_armed=1;mpp_count=0;mpp_claim_cue=NULL;mpp_claim_gone=gone;}
     /* The active mission per slot: a planted manager with three missions (IDs 0x51, 0x52, 0x53), slot 1's active one 0x52. */
     {   static _Alignas(16) unsigned char manager[0x400],list[UIMIS_MISSION_SIZE*3];
         unsigned char *const base=pnat_base;uint64_t kept=0;void *m=manager;uint64_t v;
@@ -469,6 +493,15 @@ static void test_mission_owners(void) {
         }
         mpp_count=0;assert(mpp_restore("v2||",4) && !mpp_count);
         assert(mpp_restore("v2||2:5",7) && mpp_active[2]==5);memset(mpp_active,0,sizeof(mpp_active));
+        /* A joiner's admission restores the package's line natively (before step T+1's claims); the probe's restore of the same
+         * text afterwards answers 1 once, whatever T+1 claimed (the headless server proof p2, 6 Dec). */
+        {   char *lua_was=join_rx.t.lua;const size_t len_was=join_rx.t.lua_len;const uint64_t r0=join_mpp_restored;
+            static char lua[128];snprintf(lua,sizeof(lua),"chat=x\nmissions_per_player=v2|2:1615a0|3:77\ntraffic=v1|-\n");
+            mpp_count=0;join_rx.t.lua=lua;join_rx.t.lua_len=strlen(lua);
+            join_admit_mpp();assert(join_mpp_restored==r0+1 && mpp_count==1 && mpp_active[3]==0x77);
+            mpp_claim_id(2,0x1615c0);   /* a claim of step T+1 */
+            assert(mpp_restore("v2|2:1615a0|3:77",16) && mpp_count==2 && !mpp_restore("v2|2:1615a0|3:77",16));
+            join_rx.t.lua=lua_was;join_rx.t.lua_len=len_was;mpp_count=0;memset(mpp_active,0,sizeof(mpp_active));}
         mpp_armed=0;assert(!mpp_restore("v2||",4));}
     /* a plot the others run as copies is player 1's own: its cues (a static cue, an instance through its static cue) are
      * named by their script; other scripts and an unreadable cue are not */
@@ -617,6 +650,36 @@ static void test_mission_owners(void) {
         memset(cue+MPP_EVENT_PARAM_KIND,0,0x10);
         {char text[2048];assert(mpp_status(text,sizeof(text))>0 && strstr(text," notices=1/") && strstr(text,"/3/2 place=") && strstr(text," placetree="));}
         pstk_scope_slot=0;mpp_notice_scoped=mpp_notice_param=0;
+        /* groups (native_gate_shared_groups): an event frame of any other script nobody owns whose object is player 2's
+         * ship or player 2 is slot 2's (its scope; the instances it makes), with the notices' rule off too; player 1's
+         * ship, nobody's ship, a value that is no component, the parameter or the open scope alone, and the switch off
+         * are as before; outside every scope the scope is asked for (here refused, counted) */
+        {   const LONG64 refused=mpp_refused;
+            mpp_notices_on=0;mpp_groups_on=1;mpp_group_frames=0;mpp_count=0;mpp_depth=0;
+            TMO_EVENT(foreign,0x7002);pstk_scope_slot=2;
+            {const unsigned c=mpp_frame_enter(foreign);
+             assert(c==(MPP_FRAME_OWNED|MPP_FRAME_NOTICE) && mpp_show_slot()==2 && mpp_notice_open==2 && mpp_group_frames==1 && mpp_depth==1);
+             mpp_created_root(made);assert(mpp_owner_of(0x5550003)==2);mpp_frame_leave(c);assert(!mpp_depth && !mpp_notice_open);}
+            {const unsigned c=mpp_frame_enter(made);assert(c==MPP_FRAME_OWNED && mpp_depth==1);mpp_frame_leave(c);}   /* the instance: slot 2's */
+            TMO_EVENT(foreign,0x7012);
+            {const unsigned c=mpp_frame_enter(foreign);assert(c==(MPP_FRAME_OWNED|MPP_FRAME_NOTICE) && mpp_group_frames==2);mpp_frame_leave(c);}
+            pstk_scope_slot=0;{unsigned char *const kept=pslots[2].player;pslots[2].player=NULL;
+             TMO_EVENT(foreign,0x7002);assert(!mpp_frame_enter(foreign) && mpp_refused==refused+1 && mpp_group_frames==3 && !mpp_notice_depth);
+             pslots[2].player=kept;}
+            TMO_EVENT(foreign,0x7001);assert(!mpp_frame_enter(foreign) && mpp_group_frames==3);             /* player 1's ship */
+            TMO_EVENT(foreign,0x7003);assert(!mpp_frame_enter(foreign) && mpp_group_frames==3);             /* nobody's ship */
+            pstk_scope_slot=2;kind=2;memcpy(foreign+MPP_EVENT_OBJECT_KIND,&kind,4);
+            assert(!mpp_frame_enter(foreign) && mpp_group_frames==3);                                      /* the scope alone */
+            {uint32_t pk=MPP_VALUE_COMPONENT;uint64_t pv=0x7002;memcpy(foreign+MPP_EVENT_PARAM_KIND,&pk,4);memcpy(foreign+MPP_EVENT_PARAM,&pv,8);}
+            pstk_scope_slot=0;assert(!mpp_frame_enter(foreign) && mpp_group_frames==3);                   /* the parameter alone */
+            memset(foreign+MPP_EVENT_PARAM_KIND,0,0x10);
+            TMO_EVENT(cue,0x7001);assert(!mpp_frame_enter(cue) && mpp_group_frames==3);                  /* a notice script, notices off: player 1's ship */
+            TMO_EVENT(cue,0x7002);pstk_scope_slot=2;
+            {const unsigned c=mpp_frame_enter(cue);assert(c==(MPP_FRAME_OWNED|MPP_FRAME_NOTICE) && mpp_group_frames==4);mpp_frame_leave(c);}   /* ...player 2's: the groups' rule */
+            mpp_notices_on=1;{const unsigned c=mpp_frame_enter(cue);assert(c==(MPP_FRAME_OWNED|MPP_FRAME_NOTICE) && mpp_group_frames==4);mpp_frame_leave(c);}   /* notices on: theirs */
+            {char text[4096];assert(mpp_status(text,sizeof(text))>0 && strstr(text," groups=1/4"));}
+            mpp_groups_on=0;TMO_EVENT(foreign,0x7002);assert(!mpp_frame_enter(foreign) && mpp_group_frames==4);   /* off */
+            mpp_group_frames=0;pstk_scope_slot=0;mpp_count=0;mpp_notices_on=1;}
 #undef TMO_EVENT
         memcpy(pilot_slots,slots_was,sizeof(pilot_slots));pslots[2].ship=ship_was;pslot_p1=p1_was;ui_thread=thread_was;
         script_rng_current=current_was;mpp_notices_on=0;mpp_count=0;mpp_depth=mpp_depth1=0;pstk_scope_slot=scope;

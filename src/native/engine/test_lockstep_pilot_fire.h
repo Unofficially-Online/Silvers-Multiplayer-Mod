@@ -248,6 +248,53 @@ static void test_pilot_fire(void) {
         assert(pfire_before_release() && pfire_relets==1 && pfire_slots[0].guns[0].runtime==0xc3);
         uirep_families=saved_families;pfire_relets=0;
     }
+    /* The active group's contents change under the same number (a refit, the ship menu's boxes), slots 2, 3 and 8: a new gun
+     * is taken while the others shoot on (firing: a later tick), one listed twice is one gun, one that leaves is let go
+     * with its trigger cleared, all of them replaced at once shoot the same tick, an emptied group takes guns again. */
+    {   static const unsigned test_slots[3]={2,3,8};static unsigned char ships[3][0x800],guns[3][4][0x400],groups[3][0x18];static uint64_t ids[3][4];
+        const unsigned saved_families=uirep_families;
+        test_pfire_object_count=0;test_pfire_controller_count=0;
+        pfire_follow_taken=pfire_follow_left=pfire_guns_lost=pfire_lease_waits=0;
+        for(unsigned t=0;t<3;t++) {
+            const unsigned k=test_slots[t]-1,base=0x1000u*(t+1);unsigned char *const ship=ships[t];
+            test_pfire_object_count=0;test_pfire_controller_count=0;memset(test_pfire_controllers,0,sizeof(test_pfire_controllers));
+            test_pfire_object(ship,base,0x7777,zone);
+            for(unsigned g=0;g<4;g++) test_pfire_object(guns[t][g],base+1+g,PFIRE_WEAPON_VTABLE,ship);
+            unsigned char *gb=groups[t],*ge=groups[t]+0x18;memcpy(ship+PFIRE_GROUPS,&gb,8);memcpy(ship+PFIRE_GROUPS+8,&ge,8);
+            uint64_t *a=ids[t],*e=ids[t]+1;memcpy(groups[t],&a,8);memcpy(groups[t]+8,&e,8);ids[t][0]=base+1;
+            pfire_mode=PFIRE_RECORD;memset(pfire_slots,0,sizeof(pfire_slots));memset(pilot_slots,0,sizeof(pilot_slots));
+            pilot_slot_count=8;pilot_start=100;pilot_stop=200;
+            pilot_slots[k]=(pilot_slot){.saved=0x60+k,.object=ship,.resolved=1,.driving=1};pilot_slots[k].record.buttons=1;
+            uirep_families=UIREP_FAMILY_WEAPONS;pfire_slot *const f=&pfire_slots[k];
+            stats.issued=pilot_frame_tick=100;assert(pfire_before_release() && f->count==1 && pfire_follow_taken==5*t);
+            unsigned char *const c1=*(unsigned char**)(guns[t][0]+PFIRE_CONTROLLER);assert(c1[PFIRE_FLAG]==1);
+            /* two more, one of them listed twice, one firing */
+            ids[t][1]=base+2;ids[t][2]=base+3;ids[t][3]=base+2;e=ids[t]+4;memcpy(groups[t]+8,&e,8);guns[t][2][PFIRE_FIRING]=1;
+            stats.issued=pilot_frame_tick=101;assert(pfire_before_release() && f->count==2 && f->guns[1].runtime==base+2 && pfire_lease_waits==t+1);
+            unsigned char *const c2=*(unsigned char**)(guns[t][1]+PFIRE_CONTROLLER);
+            assert(c2 && c2[PFIRE_FLAG]==1 && c1[PFIRE_FLAG]==1 && *(unsigned char**)(guns[t][0]+PFIRE_CONTROLLER)==c1 && !*(void**)(guns[t][2]+PFIRE_CONTROLLER));
+            guns[t][2][PFIRE_FIRING]=0;stats.issued=pilot_frame_tick=102;assert(pfire_before_release() && f->count==3 && pfire_follow_taken==5*t+2);
+            /* the first leaves (it still exists): its trigger clear, the others shoot on */
+            ids[t][0]=base+3;e=ids[t]+2;memcpy(groups[t]+8,&e,8);
+            stats.issued=pilot_frame_tick=103;assert(pfire_before_release() && f->count==2 && !c1[PFIRE_FLAG] && c2[PFIRE_FLAG]==1 && pfire_follow_left==3*t+1);
+            /* without the weapon family nothing follows */
+            uirep_families=0;ids[t][1]=base+1;stats.issued=pilot_frame_tick=104;assert(pfire_before_release() && f->count==2 && f->guns[0].runtime==base+2);
+            uirep_families=UIREP_FAMILY_WEAPONS;
+            /* a refit: both guns gone, two others in their place */
+            for(unsigned o=0;o<test_pfire_object_count;o++) if(test_pfire_objects[o].runtime==base+2 || test_pfire_objects[o].runtime==base+3) test_pfire_objects[o].runtime=0;
+            ids[t][0]=base+1;ids[t][1]=base+4;
+            stats.issued=pilot_frame_tick=105;assert(pfire_before_release() && f->leased && f->count==2 && f->guns[0].runtime==base+1 && f->guns[1].runtime==base+4);
+            unsigned char *const c4=*(unsigned char**)(guns[t][3]+PFIRE_CONTROLLER);
+            assert(c1[PFIRE_FLAG]==1 && c4 && c4[PFIRE_FLAG]==1 && pfire_guns_lost==2*t+2 && pfire_follow_taken==5*t+4);
+            /* an emptied group, then a gun again; another slot's lease is untouched */
+            e=ids[t];memcpy(groups[t]+8,&e,8);stats.issued=pilot_frame_tick=106;assert(pfire_before_release() && f->leased && !f->count && !c1[PFIRE_FLAG] && !c4[PFIRE_FLAG]);
+            e=ids[t]+1;memcpy(groups[t]+8,&e,8);stats.issued=pilot_frame_tick=107;assert(pfire_before_release() && f->count==1 && c1[PFIRE_FLAG]==1 && pfire_follow_left==3*t+3 && pfire_follow_taken==5*t+5);
+            for(unsigned o=0;o<8;o++) assert(o==k || (!pfire_slots[o].leased && !pfire_slots[o].count));
+        }
+        static char status[4096];assert(pfire_status(status,sizeof(status)) && strstr(status," follow=15/9 "));
+        uirep_families=saved_families;pfire_follow_taken=pfire_follow_left=pfire_guns_lost=pfire_lease_waits=0;
+        test_pfire_object_count=0;memset(test_pfire_controllers,0,sizeof(test_pfire_controllers));test_pfire_controller_count=0;
+    }
     /* The missile family: slot 2's active secondary group, its launchers only, shoots at slot 2's soft target while the
      * record holds the secondary trigger; a new target re-aims, a release, a group without launchers, the window end. */
     {   static unsigned char ship5[0x800],ml1[0x400],ml2[0x400],gun6[0x400],target1[0x400],target2[0x400],player2[0x7000],groups5[2][0x18];

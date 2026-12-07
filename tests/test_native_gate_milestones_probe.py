@@ -49,6 +49,7 @@ class MilestoneProbeTests(unittest.TestCase):
           gate.mpp_claim=function(k,id) claims[#claims+1]=k..':'..id;return 1 end
           gate.mpp_status=function() return 'armed=1 owners=3 hash=00000000000000aa claims=3 gone=0' end
           gate.mpp_state=function() return mpp_state_text end   -- the gate's table line: claims | slots 2..N's active missions
+          stand_in=gate   -- tests add to it
           inventory={software_scannerobjectmk3={amount=1},weapon_gen_spacesuit_repairlaser_01_mk1={amount=1}}
           GetPlayerInventory=function() return inventory end
           added={};AddInventory=function(_,ware,n) added[#added+1]=ware..'='..n;inventory[ware]={amount=n} end
@@ -87,9 +88,9 @@ class MilestoneProbeTests(unittest.TestCase):
         slot2 = self.rows('SAVE_SLOT name=terran_cadet-M1-slot2 tick=541 slot=2')
         self.assertEqual(len(slot2), 1)
         self.assertIn('player=502 ship=1002 walking=0 inventory=software_scannerobjectmk3:1,weapon_gen_spacesuit_repairlaser_01_mk1:1', slot2[0])
-        self.assertIn(' active=2:plot chat=- at=516', slot2[0])   # chat: no chat in this probe (no name to keep)
+        self.assertIn(' active=2:plot chat=- post=- aboard=- at=516', slot2[0])   # chat: no chat in this probe (no name to keep)
         self.assertTrue(self.rows('SAVE_SLOT name=terran_cadet-M1-slot2 tick=541 slot=1 player=501 ship=1001 walking=0 inventory=- '))
-        self.assertTrue(self.rows('SAVE_SLOT name=terran_cadet-M1-slot2 tick=541 slot=1')[0].endswith('active=- chat=- at=516'))
+        self.assertTrue(self.rows('SAVE_SLOT name=terran_cadet-M1-slot2 tick=541 slot=1')[0].endswith('active=- chat=- post=- aboard=- at=516'))
         self.assertTrue(self.rows('SAVE_OWNERS name=terran_cadet-M1-slot2 tick=541 kept=unavailable'))   # no UI replay here
         self.assertTrue(self.rows('MILESTONE_SAVE armed name=terran_cadet-M1-slot2 tick=541 at=516'))
         self.to(541)
@@ -197,6 +198,47 @@ class MilestoneProbeTests(unittest.TestCase):
         self.start()
         # the info line (after the load: a defaults table there would be the defaults module's)
         self.lua.execute("X4LAN_NATIVE_GATE_DEFAULTS={pending={},notice=function(text) notices[#notices+1]=text end}")
+
+    def test_a_raw_persons_save_is_armed_raw_and_named_as_the_gate_wrote_it(self):
+        """native_gate_save_raw: the person's save is armed with X4's compression off (save_arm's fourth argument 1) and
+        its PLAYER_SAVE row names the gate's file, s<T>.xml (synthetic: a stand-in gate)."""
+        self.player_session()
+        self.lua.execute("""X4LAN_CONFIG.native_gate_save_raw=true;local gate=package.loadlib('gate')()
+          gate.save_arm=function(tick,folder,drop,raw) calls[#calls+1]=table.concat({tick,folder,drop,raw},',');save_text='armed|'..tick..'|0|-|0|-';return 1 end
+          gate.save_file=function() return 'mpsave/s361.xml' end""")
+        self.to(100)
+        self.lua.execute("SaveGame('save_003','My save #3')")
+        self.lua.execute("events['X4LAN_Saves.Request'](nil,'2|save_003|My_save__3');events['X4LAN_Saves.RequestTime'](nil,10)")
+        self.to(361)
+        self.assertEqual(list(self.lua.globals().calls.values()), ['361,fake/45841/save,0,1'])
+        self.lua.execute("save_text='done|361" + DONE + "'")
+        self.to(362)
+        self.assertTrue(self.rows('PLAYER_SAVE saved name=My_save__3-t361 tick=361 file=mpsave/s361.xml bytes=1234 sha256=' + 'ab' * 32))
+
+    def test_a_persons_save_row_waits_for_the_hash_on_the_gates_thread(self):
+        """A gate that hashes the file on a job thread: the arming says 'saved' at T+1 and the save leaves the queue there
+        (the same tick on every client); the PLAYER_SAVE row, the notice and the page's 'saved' wait for
+        gate.save_result(T) to say done (synthetic: a stand-in gate)."""
+        self.player_session()
+        self.lua.execute("""local gate=package.loadlib('gate')();jobs={}
+          gate.save_result=function(T) if T then return jobs[T] or ('idle|'..T..'|0|-|0|-') end return save_text end
+          gate.save_file=function(T) return T==361 and 'mpsave/s361.xml' or nil end""")
+        self.to(100)
+        self.lua.execute("X4LAN_MP_SAVES.mp_save({100,'mp_save','Before the gate'})")
+        self.lua.execute("events['X4LAN_Saves.Request'](nil,'2|save|Before_the_gate');events['X4LAN_Saves.RequestTime'](nil,10)")
+        self.to(361)
+        self.lua.execute("save_text='saved|361|0|-|2500|-';jobs[361]='hashing|361|0|-|2500|-'")
+        self.to(400)
+        self.assertFalse(self.rows('PLAYER_SAVE saved'))
+        self.assertFalse(self.rows('ERROR'))
+        self.assertEqual(self.lua.eval("X4LAN_MP_SAVES.mp_save_look()"), 'can=true autosave=off mine=Before_the_gate:saving')
+        self.lua.execute("jobs[361]='done|361" + DONE + "'")
+        self.to(401)
+        self.assertTrue(self.rows('PLAYER_SAVE saved name=Before_the_gate-t361 tick=361 file=mpsave/s361.xml bytes=1234 sha256=' + 'ab' * 32 +
+                                  ' ms=2500 slot=2 save=save at=401'), self.rows('PLAYER_SAVE'))
+        self.assertEqual(len(self.rows('PLAYER_SAVE saved')), 1)
+        self.assertEqual(self.lua.eval("X4LAN_MP_SAVES.mp_save_look()"), 'can=true autosave=off mine=Before_the_gate:saved')
+        self.assertFalse(self.rows('ERROR'))
 
     def test_a_persons_save_from_the_menu_is_a_save_of_the_session(self):
         self.player_session()
@@ -306,8 +348,19 @@ class MilestoneProbeTests(unittest.TestCase):
         self.start()
         self.to(270)
         rows = self.rows('SAVE_SLOT name=periodic-t300 tick=300')
-        self.assertTrue(any(' slot=1 ' in r and ' chat=Ana at=' in r for r in rows), rows)
-        self.assertTrue(any(' slot=2 ' in r and ' chat=Tobi%20Kurz at=' in r for r in rows), rows)
+        self.assertTrue(any(' slot=1 ' in r and ' chat=Ana post=- aboard=- at=' in r for r in rows), rows)
+        self.assertTrue(any(' slot=2 ' in r and ' chat=Tobi%20Kurz post=- aboard=- at=' in r for r in rows), rows)
+
+    def test_a_saves_slot_rows_name_a_slots_post(self):
+        """SAVE_SLOT post=: the secondary control post a slot 2..N sits at (gate.pilot_slot_post), '-' for none; slot 1's
+        is X4's own player's, in the save itself."""
+        self.lua.execute("X4LAN_CONFIG.native_gate_milestones={save=true,watch={}};X4LAN_CONFIG.native_gate_save_every=300;"
+                         "stand_in.pilot_slot_post=function(k) assert(k>=2);if k==2 then return 'gunnercontrol' end end")
+        self.start()
+        self.to(270)
+        rows = self.rows('SAVE_SLOT name=periodic-t300 tick=300')
+        self.assertTrue(any(' slot=1 ' in r and ' post=- aboard=- at=' in r for r in rows), rows)
+        self.assertTrue(any(' slot=2 ' in r and ' post=gunnercontrol aboard=- at=' in r for r in rows), rows)
 
     def test_bad_config_is_refused_at_load(self):
         for value in ("{save=true}", "{save=1,watch={{'a',1,2}}}", "{save=true,watch={{'a b',1,2}}}", "{save=true,watch={{'a',1,9}}}"):
@@ -340,6 +393,96 @@ class MilestoneProbeTests(unittest.TestCase):
         self.assertEqual(list(self.lua.globals().added.values()), ['weapon_x=2'])
         self.assertTrue(self.rows('CONTINUE_INVENTORY name=terran_cadet-M1-slot2 tick=48 slot=2 wares=1 applied=1 now=weapon_x=2'))
         self.assertFalse(self.rows('ERROR'))
+
+    def test_a_continued_slot_saved_at_a_post_takes_its_first_seat_there(self):
+        self.lua.execute("starts={};stand_in.pilot_slot_start_post=function(k,name) starts[#starts+1]=k..':'..name;return 1 end;"
+                         "X4LAN_CONFIG.native_gate_continue={name='c1-t3600',slots={[2]={post='gunnercontrol'}}};"
+                         "X4LAN_CONFIG.native_gate_pilot_window={40,4000}")
+        self.lua.execute(SOURCE)   # the load: checked, not handed yet (no gate thread then)
+        self.assertEqual(list(self.lua.globals().starts.values()), [])
+        self.start()               # the first tick
+        self.assertEqual(list(self.lua.globals().starts.values()), ['2:gunnercontrol'])
+        self.assertTrue(self.rows('CONTINUE_POST slot=2 post=gunnercontrol given=1 at=1'))
+        self.to(40)
+        self.assertEqual(len(self.lua.globals().starts), 1)   # once
+        self.assertFalse(self.rows('ERROR CONTINUE_POST'))
+        for refused in ("post='Gunner'", "post=3", "post='a b'", "post='1st'"):
+            self.setUp()
+            self.lua.execute("X4LAN_CONFIG.native_gate_continue={name='c1-t3600',slots={[2]={" + refused + "}}}")
+            with self.assertRaisesRegex(LuaError, 'native_gate_continue: the post of slot 2'):
+                self.lua.execute(SOURCE)
+        self.setUp()   # the gate refuses (its slot already seated, a build without it): loud
+        self.lua.execute("stand_in.pilot_slot_start_post=function() return 0 end;"
+                         "X4LAN_CONFIG.native_gate_continue={name='c1-t3600',slots={[2]={post='gunnercontrol'}}};"
+                         "X4LAN_CONFIG.native_gate_pilot_window={40,4000}")
+        self.start()
+        self.assertTrue(self.rows('ERROR CONTINUE_POST refused slot=2 post=gunnercontrol at=1'))
+
+    def test_a_saves_slot_rows_name_a_post_aboard_another_ship(self):
+        self.lua.execute("X4LAN_CONFIG.native_gate_milestones={save=true,watch={}};X4LAN_CONFIG.native_gate_save_every=300;"
+                         "stand_in.pilot_slot_aboard=function(k) if k==2 then return 'gunnercontrol',256679 end end")
+        self.start()
+        self.to(270)
+        rows = self.rows('SAVE_SLOT name=periodic-t300 tick=300')
+        self.assertTrue(any(' slot=2 ' in r and ' post=- aboard=gunnercontrol:256679 at=270' in r for r in rows), rows)
+        self.assertTrue(any(' slot=1 ' in r and ' aboard=- at=270' in r for r in rows), rows)
+
+    def test_a_periodic_save_waits_while_player_1_is_on_foot(self):
+        # no session starts from a save with player 1 on foot: inside the save's 30 ticks it waits, all of them: it is left out
+        self.lua.execute("X4LAN_CONFIG.native_gate_milestones={save=true,watch={}};X4LAN_CONFIG.native_gate_save_every=300;"
+                         "walks=true;stand_in.pilot_foot_walking=function(k) return k==1 and walks and 1 or 0 end")
+        self.start()
+        self.to(285)
+        self.assertEqual(list(self.lua.globals().calls.values()), [])
+        self.assertEqual(len(self.rows('PERIODIC_SAVE waits tick=300 for=player1_on_foot at=270')), 1)   # said once
+        self.assertFalse(self.rows('SAVE_SLOT name=periodic-t300'))
+        self.lua.execute('walks=false')
+        self.to(286)
+        self.assertEqual(list(self.lua.globals().calls.values()), ['300,fake/45841/save,0'])
+
+    def test_a_continued_slot_saved_on_foot_or_in_its_suit_starts_there(self):
+        config = ("X4LAN_CONFIG.native_gate_continue={name='c1-t3600',slots={[2]={foot={room='000000000003eaa7',x=1.5,y=0.25,z=-2.0,fx=1.0,fz=0.0}},"
+                  "[3]={suit='000000000003ce11'},[4]={suit=''}}};X4LAN_CONFIG.native_gate_pilot_window={40,4000}")
+        self.lua.execute("starts={};stand_in.pilot_slot_start_foot=function(...) starts[#starts+1]='foot:'..table.concat({...},':');return 1 end;"
+                         "stand_in.pilot_slot_start_suit=function(k,home) starts[#starts+1]='suit:'..k..':'..home;return 1 end;" + config)
+        self.start()
+        self.assertEqual(sorted(self.lua.globals().starts.values()),
+                         ['foot:2:000000000003eaa7:1.5:0.25:-2:1:0:', 'suit:3:000000000003ce11', 'suit:4:'])
+        self.assertTrue(self.rows('CONTINUE_PLACE slot=2 foot room=000000000003eaa7 given=1 at=1'))
+        self.assertTrue(self.rows('CONTINUE_PLACE slot=4 suit home=- given=1 at=1'))
+        self.to(40)
+        self.assertEqual(len(self.lua.globals().starts), 3)   # once
+        self.assertFalse(self.rows('ERROR CONTINUE_PLACE'))
+        for refused in ("foot={room='x',x=1,y=1,z=1,fx=1,fz=0}", "foot={room='000000000003eaa7',x=1}", "foot=3", "suit='x'", "suit=3",
+                        "foot={room='000000000003eaa7',x=1,y=1,z=1,fx=1,fz=0,post='a b'}"):
+            self.setUp()
+            self.lua.execute("X4LAN_CONFIG.native_gate_continue={name='c1-t3600',slots={[2]={" + refused + "}}}")
+            with self.assertRaisesRegex(LuaError, 'native_gate_continue: the (place|suit) of slot 2'):
+                self.lua.execute(SOURCE)
+        self.setUp()   # a gate that refuses, or one without it: loud
+        self.lua.execute("stand_in.pilot_slot_start_foot=function() return 0 end;" + config)
+        self.start()
+        self.assertTrue(self.rows('ERROR CONTINUE_PLACE refused slot=2 foot room=000000000003eaa7 at=1'))
+
+    def test_an_open_slots_saved_inventory_waits_for_its_handover(self):
+        """A continued game with slot 2 open (hot join): no player of its own at the window's tick 8, so its saved inventory
+        goes to it twelve ticks after its handover (every client), not refused at 48."""
+        self.lua.execute("X4LAN_CONFIG.native_gate_continue={name='c1-t3600',slots={[2]={inventory={{'weapon_x',2}}},[3]={inventory={{'weapon_y',1}}}}};"
+                         "X4LAN_CONFIG.native_gate_pilot_window={40,4000}")
+        self.start()
+        self.lua.execute('X4LAN_CONFIG.native_gate_join={absent={2}}')   # (after the load: this stand-in has no join core)
+        self.to(48)
+        self.assertEqual(list(self.lua.globals().added.values()), ['weapon_y=1'])   # slot 3 there from the start; slot 2 open
+        self.assertFalse(self.rows('CONTINUE_INVENTORY_REFUSED'))
+        self.lua.execute('X4LAN_CONTINUE_HANDOVER(2,300)')
+        self.to(311)
+        self.assertEqual(len(self.lua.globals().added), 1)
+        self.to(312)
+        self.assertEqual(list(self.lua.globals().added.values()), ['weapon_y=1', 'weapon_x=2'])
+        self.assertTrue(self.rows('CONTINUE_INVENTORY name=c1-t3600 tick=312 slot=2 wares=1 applied=1'))
+        self.lua.execute('X4LAN_CONTINUE_HANDOVER(3,400)')   # a slot not open at the start (a rejoin): nothing again
+        self.to(420)
+        self.assertEqual(len(self.lua.globals().added), 2)
 
     def test_a_cue_without_an_id_is_counted_not_loud(self):
         # what X4 sends for a cue (live, 24 Nov): nil, or its bare name; neither can be claimed
@@ -385,6 +528,91 @@ class MilestoneProbeTests(unittest.TestCase):
         self.to(32)
         self.assertTrue(self.rows('ERROR SAVE_OWNERS_FAILED restored name=c1-t36000 heard=0 of=0 claimed=0 refused=0 unreadable=0 '
                                   'missions=1/0 ask_failed=1'))
+
+    def test_the_saved_missions_are_checked_at_the_load_and_a_loss_is_said(self):
+        # What X4 really answers (save 001-t72920, live 6 Dec): an ended cue comes back as 0 or '<invalid>', a living one as
+        # its bare name, never as an ID; so the MD's table alone claims nothing. x4ls continue says whose each saved mission is.
+        # Missions 21 (player 1's), 22 (player 2's), 23 (player 8's), 24 (nobody's); owners: what the gate answers by then.
+        def go(owners, missions='1,2,8,0', count=4, refuse=False):
+            self.setUp()
+            self.lua.execute("X4LAN_CONFIG.native_gate_continue={name='c1-t3600',missions={%s}};notices={};"
+                             "GetNumMissions=function() return %d end;GetMissionDetails=function(i) return 20+i,'m','',0,'','plot' end;"
+                             "owners={%s};stand_in.mpp_owner=function(id) return owners[id] or 0 end;"
+                             "stand_in.mpp_claim=function(k,id) claims[#claims+1]=k..':'..id;owners[id]=k;return %d end"
+                             % (missions, count, owners, 0 if refuse else 1))
+            self.start()
+            self.to(2)
+            self.lua.execute("for _,v in ipairs({0,'<invalid>','Avatar'}) do events['X4LAN_Milestones.Owner2'](nil,v) end;"
+                             "events['X4LAN_Milestones.OwnersEnd'](nil,3);for j=1,%d do events['X4LAN_Milestones.Match'](nil,j..':0') end" % count)
+            self.to(32)
+            return list(self.lua.globals().claims.values())
+
+        right = "['21']=1,['22']=2,['23']=8"
+        self.assertEqual(go(right), [])
+        self.assertTrue(self.rows('CONTINUE_MISSIONS name=c1-t3600 tick=32 saved=4 found=4 right=4 given=0 wrong=-'))
+        self.assertTrue(any('heard=3 of=3 claimed=0 refused=0 unreadable=1' in row and 'ended=2' in row for row in self.rows('restored')))
+        # left nobody's by the load: each its player's again, also player 8's
+        self.assertEqual(go("['21']=1"), ['2:22', '8:23'])
+        self.assertTrue(self.rows('CONTINUE_MISSIONS name=c1-t3600 tick=32 saved=4 found=4 right=2 given=2 wrong=-'))
+        # loud: refused, another player's, and a mission that the load lost
+        for case, why in (((right.replace(",['22']=2", ''), '1,2,8,0', 4, True), 'given=0 wrong=2:2:0'),
+                          ((right.replace("['22']=2", "['22']=1"),), 'right=3 given=0 wrong=2:2:1'),
+                          ((right, '1,2,8,0', 3), 'saved=4 found=3 right=3 given=0 wrong=4:0:nil')):
+            go(*case)
+            [row] = self.rows('ERROR CONTINUE_MISSIONS_FAILED name=c1-t3600')
+            self.assertIn(why, row)
+        # a session made before x4ls continue told it: no check
+        go(right, missions='').clear()
+        self.setUp()
+        self.lua.execute("X4LAN_CONFIG.native_gate_continue={name='c1-t3600'}")
+        self.start()
+        self.to(33)
+        self.assertFalse(self.rows('CONTINUE_MISSIONS'))
+
+    def test_the_offers_are_asked_too_and_claimed_for_their_players(self):
+        # save Working_Save-t14545: four of player 2's offers were nobody's after the load (no mission of the list names them)
+        self.lua.execute("X4LAN_CONFIG.native_gate_continue={name='c1-t3600'};GetNumMissions=function() return 1 end;"
+                         "GetMissionDetails=function() return 21,'m','',0,'','plot' end;"
+                         "local f=require('ffi');f.new=function() return {} end;"
+                         "f.C.GetNumCurrentMissionOffers=function(board) return board and 2 or 3 end;"
+                         "f.C.GetCurrentMissionOffers=function(list,n,board) local ids=board and {'31ULL','32ULL'} or {'31ULL','32ULL','33ULL'};"
+                         "for i,id in ipairs(ids) do list[i-1]=id end return #ids end")
+        self.start()
+        self.to(2)
+        self.assertTrue(any('asked=4' in row and 'offers=3' in row for row in self.rows('SAVE_OWNERS match')))
+        self.lua.execute("events['X4LAN_Milestones.OwnersEnd'](nil,0);for _,m in ipairs({'1:0','1001:0','1002:2','1003:8'}) do "
+                         "events['X4LAN_Milestones.Match'](nil,m) end")
+        self.to(32)
+        self.assertEqual(list(self.lua.globals().claims.values()), ['2:32', '8:33'])
+        self.assertTrue(any('mission_unowned=1' in row and 'offers=3 offer_claimed=2' in row for row in self.rows('restored')))
+
+    def test_a_mission_whose_saved_owner_is_its_root_claims_the_root(self):
+        # the MD says how many parents up the saved cue is: the gate claims that one (its whole tree); a gate without
+        # it, or one that refuses, the mission's own cue as before
+        for gate, want in (("stand_in.mpp_claim_up=function(k,id,up) claims[#claims+1]='up:'..k..':'..id..':'..up;return 1 end", ['up:2:22:4', '8:23']),
+                           ("stand_in.mpp_claim_up=function() return 0 end", ['2:22', '8:23']), ('', ['2:22', '8:23'])):
+            self.setUp()
+            self.lua.execute("X4LAN_CONFIG.native_gate_continue={name='c1-t3600'};GetNumMissions=function() return 3 end;"
+                             "GetMissionDetails=function(i) return 20+i,'m','',0,'','plot' end;" + gate)
+            self.start()
+            self.to(2)
+            self.lua.execute("events['X4LAN_Milestones.OwnersEnd'](nil,0);for _,m in ipairs({'1:0:0','2:2:4','3:8:0'}) do "
+                             "events['X4LAN_Milestones.Match'](nil,m) end")
+            self.to(32)
+            self.assertEqual(list(self.lua.globals().claims.values()), want)
+            self.assertTrue(any('mission_claimed=2 mission_refused=0' in row and '2:2:22:1:up4,3:8:23:1' in row for row in self.rows('restored')))
+
+    def test_a_save_leaves_the_owners_of_ended_cues_out(self):
+        self.lua.execute("X4LAN_CONFIG.native_gate_milestones={save=true,watch={}};X4LAN_CONFIG.native_gate_save_every=300")
+        self.start()
+        source = SOURCE[SOURCE.index(' function M.snapshot('):SOURCE.index(" -- The preparation of every save")]
+        self.lua.execute("sent={};told={};local M={signal=function(name,id) sent[#sent+1]=name..':'..tostring(id);return 'signalled' end};"
+                         "local ticklog={write=function(t) told[#told+1]=t end,loud=function(k,t) told[#told+1]='ERROR '..t end};"
+                         "local pilot_view={ui_replay={galaxy_signal=true}};"
+                         "local gate={mpp_state=function() return 'v2|2:20,2:21,8:22|' end,ui_missions_cue_ref=function(id) return id~='33' and 'ref' or nil end};"
+                         + source + " M.snapshot('a',300,270)")
+        self.assertEqual(list(self.lua.globals().sent.values()), ['x4lan_owners_reset:nil', 'x4lan_owner_2:ID:32', 'x4lan_owner_8:ID:34'])
+        self.assertEqual(list(self.lua.globals().told.values()), ['SAVE_OWNERS name=a tick=300 reset=signalled kept=2 failed=0 ended=1 at=270'])
 
     def test_a_continued_session_says_when_owners_are_missing(self):
         self.lua.execute("X4LAN_CONFIG.native_gate_continue={name='terran_cadet-M1-slot2'}")

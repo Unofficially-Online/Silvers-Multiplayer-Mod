@@ -339,9 +339,22 @@ static uint64_t cplay_play(void *self,uint64_t character,uint64_t motion,uint64_
 typedef void *(*cplay_lookup_fn)(void *self,void **out,uint64_t key,uint64_t a4,uint64_t a5,uint64_t a6);
 static int cplay_lookup_installed;
 static volatile LONG64 cplay_lookup_absent,cplay_lookup_loaded;
+/* Client-local lookups pass (6 Dec, spikes; ON, native_gate_character_view_loads = true restores the loads, an A/B switch).
+ * The s15 runs x8/x9 (3 clients, 150 ms): tick 1961/1962 took 157-169 ms on client 1 alone, so on every client: 73
+ * synchronous character loads, 106-109 ms of them from 39 lookups in the render scope (view_ui_scope() = render; GameRender
+ * on the stack: 37b01f <- 382dec <- 6bf40a <- 3e6c2e <- 751d69, no asking body), while player 1 docked at CZF-533 and its
+ * view reached the station's people. What the render asks for is this client's presentation: the other clients never
+ * ask, so the load there cannot be what keeps the simulation the same, and the simulation's own lookups (scope none)
+ * still load before they answer. In a client-local scope a lookup that X4 answers none (it queued the character on its
+ * loader, GetAssetIntern(.., 0, 1)) now returns that answer, as stock X4 does while its loader has not finished: the
+ * person is drawn once the file is in. Status view=on:passed. */
+static int cplay_view_pass=1;
+static uint64_t cplay_view_passed;
+static unsigned (*cplay_view_scope_override)(void);   /* tests only */
 static uint64_t cplay_lookup_missed_key,cplay_lookup_missed_tick=UINT64_MAX;
-static void *cplay_lookup(void *self,void **out,uint64_t key,uint64_t a4,uint64_t a5,uint64_t a6) {
-    const cplay_lookup_fn original=(cplay_lookup_fn)(void *)(X4P(CPLAY_LOOKUP));
+/* Testable core: the original and the loader as arguments (NULL: the engine's, read only when a load may follow). */
+static void *cplay_lookup_with(cplay_lookup_fn original,const sorder_loader *native_loader,void *self,void **out,uint64_t key,uint64_t a4,
+                               uint64_t a5,uint64_t a6) {
     const int live=out && cplay_mode==CPLAY_SYNC && cplay_live(),level=live?cplay_asker_level():CPLAY_LEVEL_NONE;
     if(live && cplay_level_far(level)) {*out=NULL;++cplay_near_masked_lookups;return (void *)out;}   /* none, on every client */
     void *result=original(self,out,key,a4,a5,a6);
@@ -349,8 +362,9 @@ static void *cplay_lookup(void *self,void **out,uint64_t key,uint64_t a4,uint64_
     if(!out || *out || cplay_mode!=CPLAY_SYNC || !cplay_live()) return result;
     if(cplay_noload) {cplay_noload_add(key);return result;}
     if(cplay_lookup_missed_tick==stats.issued && cplay_lookup_missed_key==key) return result;
-    const sorder_loader loader=sorder_native_loader();
+    const sorder_loader loader=native_loader?*native_loader:sorder_native_loader();
     if(cplay_residency(&loader,key)!=CPLAY_ABSENT) return result;
+    if(cplay_view_pass && (cplay_view_scope_override?cplay_view_scope_override():view_ui_scope())!=VIEW_UI_NONE) {++cplay_view_passed;return result;}
     uint32_t us=0;
     InterlockedIncrement64(&cplay_lookup_absent);++cplay_level_absent[cplay_level_index(level)];
     const int got=cplay_load(&loader,key,CPLAY_WAIT_MS,&us,!cplay_near);
@@ -367,6 +381,9 @@ static void *cplay_lookup(void *self,void **out,uint64_t key,uint64_t a4,uint64_
     if(got>0) {InterlockedIncrement64(&cplay_lookup_loaded);return original(self,out,key,a4,a5,a6);}
     cplay_lookup_missed_key=key;cplay_lookup_missed_tick=stats.issued;
     return result;
+}
+static void *cplay_lookup(void *self,void **out,uint64_t key,uint64_t a4,uint64_t a5,uint64_t a6) {
+    return cplay_lookup_with((cplay_lookup_fn)(void *)(X4P(CPLAY_LOOKUP)),NULL,self,out,key,a4,a5,a6);
 }
 /* Main thread, every tick of an admitted session (the MoveWorker joined): every CPLAY_KEEP_TICKS the kept keys asked for. */
 static void cplay_keep_frame_with(const sorder_loader *loader,uint64_t tick) {
@@ -418,6 +435,135 @@ static void cplay_lookup_install(int on) {
     if(InterlockedCompareExchangePointer((void *volatile *)(X4P(CPLAY_LOOKUP_SLOT)),to,from)==from) cplay_lookup_installed=on;
     VirtualProtect(X4P(CPLAY_LOOKUP_SLOT),8,old,&ignored);
 }
+/* ---- What a body draws for its looks leaves the simulation's word alone (6 Dec, 'sync' only; rooms --apart, fx0 / fx1, gx1 / gx0) ----
+ * The runtime-ID word of two clients parted in short bursts (5 Dec: 65 ticks from 12,289, put down to wide drawing then; rc3 wa1,
+ * fx1: 9 ticks from 15,972): two people greeted each other on other ticks on each client. Named by a write breakpoint on
+ * the word inside every NPC's Move (lockstep_draw_watch.h): the last block of BodyClass::Move 0x380dd0 (0x382514..0x382959), after
+ * the body's animation picks and before NPC::Move's draw of the next greeting test's time (+0x5d8, 0x6bc6d7). For a body at
+ * attention 9 or more it starts a small animation of its own now and then (0x37c2f0 -> slot 18 of the character manager) and draws
+ * the time of the next one (0x382716 -> 0x14de000, stored at the body's state +0x160). It does so only while the float +0x60 of the
+ * character instance's data (instance +0x110 -> +0x230) is below 8.0 (0x38257a), and only the body's DRAWING writes that
+ * float (0x382a70: 0x3838f2, 0x383a95): each client's own camera decides. One draw more on one client moves the greeting
+ * test of that person to another tick there, unseen until a test ends in a greeting.
+ * Slot 18 also starts the lipsync of a speaking character (0x37c640), and draws when the motion is not loaded yet (the queue
+ * 0x12a4d20, 0x12a4e76): that too is each client's own.
+ * Here: slot 18 (its vtable entry) and the call at 0x382716 (its rel32, to a stub on a private page) run with the thread's word
+ * set to one derived from it and from the tick, and the word is put back afterwards, also when an exception unwinds. What
+ * they start and when is each client's own look, as in stock X4; what the simulation draws next no longer depends on it. Admitted
+ * frames on the simulation thread; everything else passes through. No other module's pin covers the call's four bytes.
+ * Status apart=armed:overlay calls/drew:idle calls (the calls are a client's own numbers). Stop reason 188. */
+#define CPLAY_OVERLAY 0x12a0290u            /* slot 18: an animation beside the body's own */
+#define CPLAY_OVERLAY_SLOT (CPLAY_VTABLE+18u*8u)
+#define CPLAY_IDLE_BLOCK 0x3826feu          /* ...call 0x14de000; ...mov [state+0x160], the next time */
+#define CPLAY_IDLE_BLOCK_SIZE 0x3du
+#define CPLAY_IDLE_BLOCK_SHA "d958a52e61c635a6d8bdd438f2b4201a1f92df4d5bb9df45296ecd03fd64b097"
+#define CPLAY_IDLE_SITE 0x382716u           /* call 0x14de000 */
+#define CPLAY_IDLE_DRAW 0x14de000u          /* double(double mean): an exponential draw from TLS+0x318 */
+#define CPLAY_APART_DOMAIN 0x58344c4c4f4f4b53ULL /* "X4LLOOKS" */
+typedef uint64_t (*cplay_overlay_fn)(void *,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
+typedef double (*cplay_idle_fn)(double);
+static int cplay_apart;                     /* both in place */
+static unsigned char *cplay_idle_page;      /* jmp [rip] -> cplay_idle */
+static uint64_t cplay_overlay_calls,cplay_overlay_drew,cplay_idle_calls;
+/* The word for the call, derived from the caller's: the same on every client that makes the call. */
+static uint64_t cplay_apart_seed(uint64_t caller,unsigned kind) {return lockstep_seed(CPLAY_APART_DOMAIN,stats.issued,caller,kind,0,0);}
+static int cplay_apart_live(const uint64_t *word) {return word && cplay_mode==CPLAY_SYNC && cplay_live();}
+/* Testable cores: the original and the thread's word as arguments. */
+static uint64_t cplay_overlay_with(cplay_overlay_fn original,uint64_t *word,void *self,const uint64_t a[8]) {
+    if(!cplay_apart_live(word)) return original(self,a[0],a[1],a[2],a[3],a[4],a[5],a[6],a[7]);
+    const uint64_t caller=*word,seed=cplay_apart_seed(caller,0);
+    volatile uint64_t result=0;
+    ++cplay_overlay_calls;*word=seed;
+    __try {result=original(self,a[0],a[1],a[2],a[3],a[4],a[5],a[6],a[7]);}
+    __finally {if(*word!=seed) ++cplay_overlay_drew;*word=caller;}
+    return result;
+}
+static double cplay_idle_with(cplay_idle_fn original,uint64_t *word,double mean) {
+    if(!cplay_apart_live(word)) return original(mean);
+    const uint64_t caller=*word;
+    volatile double result=0;
+    ++cplay_idle_calls;*word=cplay_apart_seed(caller,1);
+    __try {result=original(mean);}
+    __finally {*word=caller;}
+    return result;
+}
+static uint64_t cplay_overlay(void *self,uint64_t a1,uint64_t a2,uint64_t a3,uint64_t a4,uint64_t a5,uint64_t a6,uint64_t a7,uint64_t a8) {
+    const uint64_t a[8]={a1,a2,a3,a4,a5,a6,a7,a8};   /* the two doubles are on the stack: passed on bit for bit */
+    return cplay_overlay_with((cplay_overlay_fn)(void *)(X4P(CPLAY_OVERLAY)),interrupt_rng(),self,a);
+}
+static double cplay_idle(double mean) {return cplay_idle_with((cplay_idle_fn)(void *)(X4P(CPLAY_IDLE_DRAW)),interrupt_rng(),mean);}
+static void cplay_idle_stub(unsigned char *p) {
+    static const unsigned char jump[6]={0xff,0x25,0,0,0,0};void *to=(void *)cplay_idle;memcpy(p,jump,6);memcpy(p+6,&to,8);
+}
+static int32_t cplay_idle_rel(const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(X4P(CPLAY_IDLE_SITE)+5));}
+/* The call: 0 X4's, 1 ours, -1 anything else. */
+static int cplay_idle_state(void) {
+    unsigned char now[5];int32_t d;
+    if(!read_local(X4P(CPLAY_IDLE_SITE),now,5) || now[0]!=0xe8) return -1;
+    memcpy(&d,now+1,4);
+    if(d==cplay_idle_rel(X4P(CPLAY_IDLE_DRAW))) return 0;
+    return cplay_idle_page && d==cplay_idle_rel(cplay_idle_page)?1:-1;
+}
+/* The block around the call (our displacement read as X4's), the draw and slot 18. */
+static int cplay_apart_pins(void) {
+    unsigned char copy[CPLAY_IDLE_BLOCK_SIZE];
+    if(cplay_idle_state()<0 || !read_local(X4P(CPLAY_IDLE_BLOCK),copy,CPLAY_IDLE_BLOCK_SIZE)) return 0;
+    const int32_t d=cplay_idle_rel(X4P(CPLAY_IDLE_DRAW));memcpy(copy+(CPLAY_IDLE_SITE-CPLAY_IDLE_BLOCK)+1,&d,4);
+    return hash_ok(copy,CPLAY_IDLE_BLOCK_SIZE,CPLAY_IDLE_BLOCK_SHA) &&
+           hash_ok(X4P(CPLAY_IDLE_DRAW),0x5fu,"cca73587dce4c90d126c16cd16ffaec2174c462efd5b9acba378ca5e5ceeabd5") &&
+           hash_ok(X4P(CPLAY_OVERLAY),0xb6u,"b3f408963cba30530f611b218a74cd4496f8c5622750d0f458a357e13dae4e52");
+}
+static unsigned char *cplay_idle_alloc(void) {
+    const uintptr_t at=(uintptr_t)(X4P(CPLAY_IDLE_SITE))&~(uintptr_t)65535;
+    for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
+        for(int sign=-1;sign<=1;sign+=2) {
+            unsigned char *p=VirtualAlloc((void *)(sign<0?at-distance:at+distance),0x1000,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
+            if(!p) continue;
+            const intptr_t d=(intptr_t)p-(intptr_t)(X4P(CPLAY_IDLE_SITE)+5);
+            if(d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000) return p;
+            VirtualFree(p,0,MEM_RELEASE);
+        }
+    return NULL;
+}
+static int cplay_idle_cas(const void *expected,const void *value) {
+    const int32_t e=cplay_idle_rel(expected),v=cplay_idle_rel(value);unsigned char eb[4],vb[4];memcpy(eb,&e,4);memcpy(vb,&v,4);
+    return view_cas_bytes(CPLAY_IDLE_SITE+1,eb,vb,4);
+}
+static int cplay_overlay_swap(void *expected,void *value) {
+    DWORD old,ignored;if(!VirtualProtect(X4P(CPLAY_OVERLAY_SLOT),8,PAGE_READWRITE,&old)) return 0;
+    void *actual=InterlockedCompareExchangePointer((void *volatile *)(X4P(CPLAY_OVERLAY_SLOT)),value,expected);
+    VirtualProtect(X4P(CPLAY_OVERLAY_SLOT),8,old,&ignored);return actual==expected;
+}
+/* Both back to X4's; a value of someone else's stays. 1 when neither is ours any more. */
+static int cplay_apart_restore(void) {
+    if(!cplay_apart) return 1;
+    int all=1;
+    if(cplay_idle_state()==1 && !cplay_idle_cas(cplay_idle_page,X4P(CPLAY_IDLE_DRAW))) all=0;
+    if(*(void *volatile *)(X4P(CPLAY_OVERLAY_SLOT))==(void *)cplay_overlay && !cplay_overlay_swap((void *)cplay_overlay,X4P(CPLAY_OVERLAY))) all=0;
+    if(all) cplay_apart=0;
+    return all;
+}
+/* Before the first admitted frame (cplay_arm): both or none. */
+static int cplay_apart_install(void) {
+    DWORD old,ignored;
+    if(cplay_apart) return 1;
+    if(!cplay_apart_pins() || cplay_idle_state()!=0 || *(void *volatile *)(X4P(CPLAY_OVERLAY_SLOT))!=(void *)(X4P(CPLAY_OVERLAY))) return 0;
+    if(!cplay_idle_page) cplay_idle_page=cplay_idle_alloc();
+    if(!cplay_idle_page || !VirtualProtect(cplay_idle_page,0x1000,PAGE_READWRITE,&old)) return 0;
+    cplay_idle_stub(cplay_idle_page);
+    if(!VirtualProtect(cplay_idle_page,0x1000,PAGE_EXECUTE_READ,&ignored)) return 0;
+    FlushInstructionCache(GetCurrentProcess(),cplay_idle_page,0x1000);
+    cplay_overlay_calls=cplay_overlay_drew=cplay_idle_calls=0;
+    if(!cplay_overlay_swap(X4P(CPLAY_OVERLAY),(void *)cplay_overlay)) return 0;
+    if(!cplay_idle_cas(X4P(CPLAY_IDLE_DRAW),cplay_idle_page)) {cplay_overlay_swap((void *)cplay_overlay,X4P(CPLAY_OVERLAY));return 0;}
+    cplay_apart=1;return 1;
+}
+static int cplay_apart_owned(void) {
+    unsigned char want[14];
+    if(!cplay_apart) return 1;
+    cplay_idle_stub(want);
+    return cplay_idle_state()==1 && !memcmp(cplay_idle_page,want,sizeof(want)) && *(void *volatile *)(X4P(CPLAY_OVERLAY_SLOT))==(void *)cplay_overlay;
+}
 static int cplay_pins_ok(void) {
     for(unsigned i=0;i<sizeof(cplay_pins)/sizeof(*cplay_pins);i++) if(!hash_ok(X4P(cplay_pins[i].rva),cplay_pins[i].size,cplay_pins[i].sha)) return 0;
     return 1;
@@ -438,11 +584,12 @@ static int cplay_arm(int mode) {
     if(!cplay_pins_ok()) {cplay_stage="pins";return 0;}
     if(!cplay_object_ok()) {cplay_stage="object";return 0;}
     if(*(void *volatile *)(X4P(CPLAY_SLOT))!=(void *)(X4P(CPLAY_PLAY))) {cplay_stage="slot";return 0;}
+    if(mode==CPLAY_SYNC && !cplay_apart_install()) {cplay_stage="apart";return 0;}
     cplay_failures=cplay_rows=cplay_foreign=0;
     cplay_calls=cplay_frame_calls=cplay_native=cplay_resident=cplay_absent=cplay_invalid=cplay_loads=cplay_unloaded=0;
     cplay_load_us=cplay_load_max_us=cplay_keyed=cplay_declined=cplay_draws=cplay_uncounted=cplay_overflow=0;
     cplay_tick=UINT64_MAX;cplay_pair_count=0;cplay_caller_count=0;cplay_mode=mode;cplay_restored=0;
-    if(!cplay_swap(X4P(CPLAY_PLAY),(void *)cplay_play)) {cplay_stage="swap";cplay_mode=CPLAY_OFF;return 0;}
+    if(!cplay_swap(X4P(CPLAY_PLAY),(void *)cplay_play)) {cplay_apart_restore();cplay_stage="swap";cplay_mode=CPLAY_OFF;return 0;}
     cplay_installed=1;cplay_stage="armed";
     cplay_lookup_absent=cplay_lookup_loaded=0;cplay_lookup_missed_tick=UINT64_MAX;
     if(mode==CPLAY_SYNC) cplay_lookup_install(1);   /* not there (another value in the entry): the plays work as before */
@@ -451,19 +598,20 @@ static int cplay_arm(int mode) {
 }
 static int cplay_owned(void) {
     if(cplay_activate_installed && *(void *volatile *)(X4P(CPLAY_NPC_VTABLE)+CPLAY_ACTIVATE_SLOT)!=(void *)cplay_activate) return 0;
-    return !cplay_installed || *(void *volatile *)(X4P(CPLAY_SLOT))==(void *)cplay_play;
+    return cplay_apart_owned() && (!cplay_installed || *(void *volatile *)(X4P(CPLAY_SLOT))==(void *)cplay_play);
 }
 /* Main-thread tick check; any failure stops the gate with reason 188. */
 static int cplay_check(void) {
     if(InterlockedCompareExchange64(&cplay_failures,0,0)) return 0;
-    const char *why=!cplay_owned()?"slot_changed":!cplay_object_ok()?"object_changed":!cplay_pins_ok()?"block_changed":NULL;
+    const char *why=!cplay_owned()?"slot_changed":!cplay_object_ok()?"object_changed":!cplay_pins_ok() || (cplay_apart && !cplay_apart_pins())?"block_changed":NULL;
     return why?cplay_fail(why):1;
 }
 static void cplay_restore(void) {
     cplay_activate_install(0);
     cplay_lookup_install(0);
+    const int apart=cplay_apart_restore();
     if(!cplay_installed) return;
-    if(cplay_swap((void *)cplay_play,X4P(CPLAY_PLAY))) {cplay_installed=0;cplay_restored=1;} /* a foreign value stays */
+    if(cplay_swap((void *)cplay_play,X4P(CPLAY_PLAY)) && apart) {cplay_installed=0;cplay_restored=1;} /* a foreign value stays */
 }
 static const char *cplay_mode_name(void) {return cplay_mode==CPLAY_SYNC?"sync":cplay_mode==CPLAY_OBSERVE?"observe":"off";}
 static int cplay_row_text(uint64_t index,char *out,size_t cap) {
@@ -489,7 +637,7 @@ static int cplay_status(char *out,size_t cap) {
     char absent[280],resident[280];cplay_levels_text(cplay_level_absent,absent,sizeof(absent));cplay_levels_text(cplay_level_resident,resident,sizeof(resident));
     int n=snprintf(out,cap,"mode=%s installed=%d frame=%llu calls=%llu frame_calls=%llu native=%llu foreign=%lld resident=%llu absent=%llu "
         "invalid=%llu loads=%llu unloaded=%llu load_us=%llu max_load_us=%llu keyed=%llu declined=%llu draws=%llu uncounted=%llu overflow=%llu "
-        "rows=%lld restored=%d stage=%s failures=%lld lookup=%d/%lld/%lld keep=%d:%u:%llu:%llu noload=%u:%u near=%d:%llu:%llu activate=%d:%llu:%d absent=%s resident=%s absent_scope=%llu,%llu,%llu,%llu,%llu,%llu,%llu",cplay_mode_name(),cplay_installed,(unsigned long long)stats.issued,
+        "rows=%lld restored=%d stage=%s failures=%lld lookup=%d/%lld/%lld keep=%d:%u:%llu:%llu noload=%u:%u near=%d:%llu:%llu activate=%d:%llu:%d absent=%s resident=%s absent_scope=%llu,%llu,%llu,%llu,%llu,%llu,%llu view=%d:%llu apart=%d:%llu/%llu:%llu",cplay_mode_name(),cplay_installed,(unsigned long long)stats.issued,
         (unsigned long long)cplay_calls,(unsigned long long)(cplay_tick==stats.issued?cplay_frame_calls:0),(unsigned long long)cplay_native,
         (long long)cplay_foreign,(unsigned long long)cplay_resident,(unsigned long long)cplay_absent,(unsigned long long)cplay_invalid,
         (unsigned long long)cplay_loads,(unsigned long long)cplay_unloaded,(unsigned long long)cplay_load_us,(unsigned long long)cplay_load_max_us,
@@ -501,6 +649,7 @@ static int cplay_status(char *out,size_t cap) {
         (unsigned long long)cplay_activations,cplay_near_activation,absent,resident,
         (unsigned long long)cplay_scope_absent[0],(unsigned long long)cplay_scope_absent[1],(unsigned long long)cplay_scope_absent[2],
         (unsigned long long)cplay_scope_absent[3],(unsigned long long)cplay_scope_absent[4],(unsigned long long)cplay_scope_absent[5],
-        (unsigned long long)cplay_scope_absent[6]);
+        (unsigned long long)cplay_scope_absent[6],cplay_view_pass,(unsigned long long)cplay_view_passed,
+        cplay_apart,(unsigned long long)cplay_overlay_calls,(unsigned long long)cplay_overlay_drew,(unsigned long long)cplay_idle_calls);
     return n>0 && (size_t)n<cap?n:0;
 }

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<content id="x4mp_plain_control" name="X4MP plain control" description="Test only: one MD script that places the player ship and starts X4's autopilot; no UI code, no native code" author="X4 lockstep" version="100" date="2026-12-05" save="false">
+  <dependency version="900" />
+</content>

@@ -14,15 +14,20 @@ static int lua_adaptive_forward(lua_State *L) {
     return 1;
 }
 static int lua_adaptive_status(lua_State *L) {
-    char out[512];int n=adapt_status(out,sizeof(out));
+    char out[768];int n=adapt_status(out,sizeof(out));
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);
     return 1;
 }
 /* gate.adaptive_plan() -> pilot delay, lag and entries held once the plan arrived (with the first permits, before
  * the first gated step); nil before. The probe re-arms the pilot records with this delay after a UI reload. */
+#ifdef ADAPT_WITH_PILOT
+#define ADAPT_PILOT_NOW pilot_delay   /* what the pilot modules are armed with now (the delay follows the step rate) */
+#else
+#define ADAPT_PILOT_NOW adapt_e(adapt_epoch-1)->pilot
+#endif
 static int lua_adaptive_plan(lua_State *L) {
     if(!wire_adaptive || !adapt_epoch) {p_lua_pushnil(L);return 1;}
-    p_lua_pushnumber(L,adapt_entries[0].pilot);p_lua_pushnumber(L,adapt_entries[0].lag);p_lua_pushnumber(L,adapt_epoch);
+    p_lua_pushnumber(L,adapt_follows?ADAPT_PILOT_NOW:adapt_entries[0].pilot);p_lua_pushnumber(L,adapt_follows?adapt_e(adapt_epoch-1)->lag:adapt_entries[0].lag);p_lua_pushnumber(L,adapt_epoch);
     return 3;
 }
 /* gate.poll() fields of protocol 5 (after s.inputs): s.adaptive = schedule entries held; s.lookahead = the window of the
@@ -37,6 +42,6 @@ static void adapt_push(lua_State *L) {
     int quiet=adapt_quiet(stats.issued);
     p_lua_pushnumber(L,quiet);p_lua_setfield(L,-2,"quiet");
     if(!quiet) {p_lua_pushnumber(L,adapt_lag(stats.issued));p_lua_setfield(L,-2,"lag");}
-    p_lua_pushnumber(L,adapt_entries[0].pilot);p_lua_setfield(L,-2,"pilot_delay");
+    p_lua_pushnumber(L,adapt_follows?adapt_e(adapt_epoch-1)->pilot:adapt_entries[0].pilot);p_lua_setfield(L,-2,"pilot_delay");
     p_lua_pushnumber(L,adapt_mask);p_lua_setfield(L,-2,"dropped");
 }

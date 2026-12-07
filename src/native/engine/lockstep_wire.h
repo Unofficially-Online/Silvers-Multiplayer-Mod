@@ -28,6 +28,8 @@ static int gate_permit_inputs(const char *reply,const char *prefix,unsigned slot
 /* Protocol 4 (lockstep_lookahead.h): the protocol 3 input wire with a permit
  * window of 1..GATE_LOOKAHEAD_MAX ticks; matches LOOKAHEAD_MAX in the relay. */
 #define GATE_LOOKAHEAD_MAX 8u
+/* Relay forwarding (lockstep_adaptive.h): the widest window k+m a client runs on forwarded copies; FORWARD_MAX in the relay. */
+#define GATE_FORWARD_MAX 16u
 static inline int gate_blob_span(const char *s,size_t n) {
     if(!s || n>GATE_BLOB_HEX_MAX || n%2) return 0;
     for(size_t i=0;i<n;i++) if(!((s[i]>='0'&&s[i]<='9')||(s[i]>='a'&&s[i]<='f'))) return 0;

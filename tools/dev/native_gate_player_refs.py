@@ -73,6 +73,7 @@ SCRIPT_LINE = re.compile(rb'^\s*<script id="\d+" name="([^"]+)"[^>]*?(/?)>')
 ENTITY = re.compile(rb'^\s*<entity id="\[0x([0-9a-f]{1,16})\]"')
 COMPONENT = re.compile(rb'^\s*<component\b([^>]*?)(/?)>')
 MISSION = re.compile(rb'^\s*<mission id="(\d+)"')
+OFFER = re.compile(rb'^\s*<offer id="(\d+)"')
 OBJ = re.compile(rb'\[0x([0-9a-f]{1,16})\]')
 POOLED = ('list', 'table', 'group')
 
@@ -110,6 +111,7 @@ class Scan:
 
     def __init__(self):
         self.md, self.ai, self.missions = [], [], []
+        self.accepted, self.offers = [], []   # the cues of the mission manager's missions and offers, in its order
         self.parent, self.names, self.script_of = {}, {}, {}
         self.md_vars = {}             # md-level variables: name -> (type, value)
         self.md_vars_line = None      # the md-level <vars> line (None: the save has none)
@@ -263,6 +265,10 @@ def scan(save, objects):
             if text.startswith(b'<mission '):
                 m = MISSION.match(text)
                 mission = m.group(1).decode() if m else None
+                if mission:
+                    s.accepted.append(mission)
+            elif text.startswith(b'<offer ') and OFFER.match(text):
+                s.offers.append(OFFER.match(text).group(1).decode())
             if mission and b'[0x' in text:
                 for found in OBJ.findall(text):
                     obj = int(found, 16)
@@ -313,6 +319,13 @@ def owner(s, cue, table, scripts):
     if m:
         return int(m.group(1)), 'script'
     return None, '-'
+
+
+def mission_owners(s, scripts, first=()):
+    """[slot] of the save's missions in the mission manager's order, 0 nobody's: the owner table's, else the script's (a
+    slot's own, or in first: the stock scripts that are player 1's in this session). The probe checks a load by it."""
+    table, names = owner_table(s), dict({name: 1 for name in first}, **scripts)
+    return [owner(s, cue, table, names)[0] or 0 for cue in s.accepted]
 
 
 def cue_path(s, cue):

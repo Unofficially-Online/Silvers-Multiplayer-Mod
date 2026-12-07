@@ -178,6 +178,9 @@ SEC_SOLVER, SEC_BULLET = 25, 26
 SEC_GRAV, SEC_GRAVC, SEC_GRAVS = 27, 28, 29
 SEC_SPLM, SEC_SPLME, SEC_SPLMSEG, SEC_GRAVN, SEC_GRAVP, SEC_GRAVQ, SEC_JOBE, SEC_EVQT, SEC_GRAVD = 30, 31, 32, 33, 34, 35, 36, 37, 38
 SEC_VIEWK, SEC_VIEWKC, SEC_VIEWF, SEC_VIEWP, SEC_SHOOT, SEC_ATTK, SEC_LIVEF, SEC_SPEC, SEC_NAVC, SEC_JOBS, SEC_GONE, SEC_BODY, SEC_BUPD, SEC_LDC, SEC_NAVT, SEC_NMESH, SEC_NOCT, SEC_AGTT, SEC_AGCB, SEC_PBNK, SEC_PEND, SEC_GRAVB, SEC_VIEWL, SEC_IKV, SEC_RCNT, SEC_ECOS, SEC_SHPW, SEC_TRDN, SEC_NPCA, SEC_JOBG, SEC_CODE, SEC_ENGR, SEC_SHGR, SEC_BNDS, SEC_OMGS, SEC_RESV, SEC_PCSV, SEC_CONN, SEC_WARP, SEC_ARES, SEC_LSTN, SEC_UNDK, SEC_SRCS, SEC_FOBJ, SEC_CUEI, SEC_ANIS, SEC_ANIL, SEC_ZREF, SEC_SREF, SEC_PMOD, SEC_NEED, SEC_ACCT, SEC_KIDS, SEC_DOOR, SEC_DRON, SEC_REFP, SEC_SPWN, SEC_DKEY, SEC_DEFR, SEC_BCLK, SEC_HWCF = 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99
+SEC_TURT = 100   # v13: every weapon's next weapon-mode update time (lockstep_join.h join_turt_rec)
+SEC_SMOV = 101   # v13: a drifting wreck's parts' static movement controllers (lockstep_join.h join_smov_rec)
+SEC_BAYF = 102   # v13: a docking bay's flag +0x36c where it is not 1 (lockstep_join.h join_bayf_rec)
 SECTION_NAMES = {SEC_GATE: 'gate', SEC_IDS: 'ids', SEC_WAKE: 'wake', SEC_WAKEVEC: 'wakevec', SEC_MDHEAP: 'mdheap',
                  SEC_MODULES: 'modules', SEC_CTX: 'ctx', SEC_LUA: 'lua', SEC_HEALTH: 'health', SEC_POSE: 'pose',
                  SEC_SHIELD: 'shield', SEC_NAV: 'nav', SEC_ATTN: 'attn', SEC_KEYS: 'keys', SEC_PATH: 'path', SEC_REGION: 'region',
@@ -186,7 +189,7 @@ SECTION_NAMES = {SEC_GATE: 'gate', SEC_IDS: 'ids', SEC_WAKE: 'wake', SEC_WAKEVEC
                  SEC_GRAV: 'grav', SEC_GRAVC: 'gravc', SEC_GRAVS: 'gravs', SEC_SPLM: 'splm', SEC_SPLME: 'splme',
                  SEC_SPLMSEG: 'splmseg', SEC_GRAVN: 'gravn', SEC_GRAVP: 'gravp',
                  SEC_GRAVQ: 'gravq', SEC_JOBE: 'jobe',
-                 SEC_EVQT: 'evqt', SEC_GRAVD: 'gravd', SEC_VIEWK: 'viewk', SEC_VIEWKC: 'viewkc', SEC_VIEWF: 'viewf', SEC_VIEWP: 'viewp', SEC_SHOOT: 'shoot', SEC_ATTK: 'attk', SEC_LIVEF: 'livef', SEC_SPEC: 'spec', SEC_NAVC: 'navc', SEC_JOBS: 'jobs', SEC_GONE: 'gone', SEC_BODY: 'body', SEC_BUPD: 'bupd', SEC_LDC: 'ldc', SEC_NAVT: 'navt', SEC_NMESH: 'nmesh', SEC_NOCT: 'noct', SEC_AGTT: 'agtt', SEC_AGCB: 'agcb', SEC_PBNK: 'pbnk', SEC_PEND: 'pend', SEC_GRAVB: 'gravb', SEC_VIEWL: 'viewl', SEC_IKV: 'ikv', SEC_RCNT: 'rcnt', SEC_ECOS: 'ecos', SEC_SHPW: 'shpw', SEC_TRDN: 'trdn', SEC_NPCA: 'npca', SEC_JOBG: 'jobg', SEC_CODE: 'code', SEC_ENGR: 'engr', SEC_SHGR: 'shgr', SEC_BNDS: 'bnds', SEC_OMGS: 'omgs', SEC_RESV: 'resv', SEC_PCSV: 'pcsv', SEC_CONN: 'conn', SEC_WARP: 'warp', SEC_ARES: 'ares', SEC_LSTN: 'lstn', SEC_UNDK: 'undk', SEC_SRCS: 'srcs', SEC_FOBJ: 'fobj', SEC_CUEI: 'cuei', SEC_ANIS: 'anis', SEC_ANIL: 'anil', SEC_ZREF: 'zref', SEC_SREF: 'sref', SEC_PMOD: 'pmod', SEC_NEED: 'need', SEC_ACCT: 'acct', SEC_KIDS: 'kids', SEC_DOOR: 'door', SEC_DRON: 'dron', SEC_REFP: 'refp', SEC_SPWN: 'spwn', SEC_DKEY: 'dkey', SEC_DEFR: 'defr', SEC_BCLK: 'bclk', SEC_HWCF: 'hwcf'}
+                 SEC_EVQT: 'evqt', SEC_GRAVD: 'gravd', SEC_VIEWK: 'viewk', SEC_VIEWKC: 'viewkc', SEC_VIEWF: 'viewf', SEC_VIEWP: 'viewp', SEC_SHOOT: 'shoot', SEC_ATTK: 'attk', SEC_LIVEF: 'livef', SEC_SPEC: 'spec', SEC_NAVC: 'navc', SEC_JOBS: 'jobs', SEC_GONE: 'gone', SEC_BODY: 'body', SEC_BUPD: 'bupd', SEC_LDC: 'ldc', SEC_NAVT: 'navt', SEC_NMESH: 'nmesh', SEC_NOCT: 'noct', SEC_AGTT: 'agtt', SEC_AGCB: 'agcb', SEC_PBNK: 'pbnk', SEC_PEND: 'pend', SEC_GRAVB: 'gravb', SEC_VIEWL: 'viewl', SEC_IKV: 'ikv', SEC_RCNT: 'rcnt', SEC_ECOS: 'ecos', SEC_SHPW: 'shpw', SEC_TRDN: 'trdn', SEC_NPCA: 'npca', SEC_JOBG: 'jobg', SEC_CODE: 'code', SEC_ENGR: 'engr', SEC_SHGR: 'shgr', SEC_BNDS: 'bnds', SEC_OMGS: 'omgs', SEC_RESV: 'resv', SEC_PCSV: 'pcsv', SEC_CONN: 'conn', SEC_WARP: 'warp', SEC_ARES: 'ares', SEC_LSTN: 'lstn', SEC_UNDK: 'undk', SEC_SRCS: 'srcs', SEC_FOBJ: 'fobj', SEC_CUEI: 'cuei', SEC_ANIS: 'anis', SEC_ANIL: 'anil', SEC_ZREF: 'zref', SEC_SREF: 'sref', SEC_PMOD: 'pmod', SEC_NEED: 'need', SEC_ACCT: 'acct', SEC_KIDS: 'kids', SEC_DOOR: 'door', SEC_DRON: 'dron', SEC_REFP: 'refp', SEC_SPWN: 'spwn', SEC_DKEY: 'dkey', SEC_DEFR: 'defr', SEC_BCLK: 'bclk', SEC_HWCF: 'hwcf', SEC_TURT: 'turt', SEC_SMOV: 'smov', SEC_BAYF: 'bayf'}
 WORLD_SECTIONS = (SEC_HEALTH, SEC_POSE)         # version 2 and later, always both
 WORLD3_SECTIONS = (SEC_SHIELD, SEC_NAV, SEC_ATTN, SEC_KEYS)   # version 3, always all four
 WORLD4_SECTIONS = (SEC_PATH, SEC_REGION)                      # version 4, always both
@@ -199,9 +202,9 @@ WORLD10_SECTIONS = (SEC_SOLVER, SEC_BULLET)                   # version 10, alwa
 WORLD11_SECTIONS = (SEC_GRAV, SEC_GRAVC, SEC_GRAVS)           # version 11, always all three
 WORLD12_SECTIONS = (SEC_SPLM, SEC_SPLME, SEC_SPLMSEG, SEC_GRAVN, SEC_GRAVP, SEC_GRAVQ)   # version 12, always all six
 WORLD13_SECTIONS = (SEC_JOBE, SEC_EVQT, SEC_GRAVD, SEC_VIEWK, SEC_VIEWKC, SEC_VIEWF, SEC_VIEWP, SEC_SHOOT, SEC_ATTK,
-                    SEC_LIVEF, SEC_SPEC, SEC_NAVC, SEC_JOBS, SEC_GONE, SEC_BODY, SEC_BUPD, SEC_LDC, SEC_NAVT, SEC_NMESH, SEC_NOCT, SEC_AGTT, SEC_AGCB, SEC_PBNK, SEC_PEND, SEC_GRAVB, SEC_VIEWL, SEC_IKV, SEC_RCNT, SEC_ECOS, SEC_SHPW, SEC_TRDN, SEC_NPCA, SEC_JOBG, SEC_CODE, SEC_ENGR, SEC_SHGR, SEC_BNDS, SEC_OMGS, SEC_RESV, SEC_PCSV, SEC_CONN, SEC_WARP, SEC_ARES, SEC_LSTN, SEC_UNDK, SEC_SRCS, SEC_FOBJ, SEC_CUEI, SEC_ANIS, SEC_ANIL, SEC_ZREF, SEC_SREF, SEC_PMOD, SEC_NEED, SEC_ACCT, SEC_KIDS, SEC_DOOR, SEC_DRON, SEC_REFP, SEC_SPWN, SEC_DKEY, SEC_DEFR, SEC_BCLK, SEC_HWCF)   # version 13, all sixty-four
+                    SEC_LIVEF, SEC_SPEC, SEC_NAVC, SEC_JOBS, SEC_GONE, SEC_BODY, SEC_BUPD, SEC_LDC, SEC_NAVT, SEC_NMESH, SEC_NOCT, SEC_AGTT, SEC_AGCB, SEC_PBNK, SEC_PEND, SEC_GRAVB, SEC_VIEWL, SEC_IKV, SEC_RCNT, SEC_ECOS, SEC_SHPW, SEC_TRDN, SEC_NPCA, SEC_JOBG, SEC_CODE, SEC_ENGR, SEC_SHGR, SEC_BNDS, SEC_OMGS, SEC_RESV, SEC_PCSV, SEC_CONN, SEC_WARP, SEC_ARES, SEC_LSTN, SEC_UNDK, SEC_SRCS, SEC_FOBJ, SEC_CUEI, SEC_ANIS, SEC_ANIL, SEC_ZREF, SEC_SREF, SEC_PMOD, SEC_NEED, SEC_ACCT, SEC_KIDS, SEC_DOOR, SEC_DRON, SEC_REFP, SEC_SPWN, SEC_DKEY, SEC_DEFR, SEC_BCLK, SEC_HWCF, SEC_TURT, SEC_SMOV, SEC_BAYF)   # version 13, all sixty-four
 LAST_SECTION = {1: SEC_LUA, 2: SEC_POSE, 3: SEC_KEYS, 4: SEC_REGION, 5: SEC_SPLINE, 6: SEC_AGENT, 7: SEC_ROUTE, 8: SEC_DOCK, 9: SEC_STEERPT,
-                10: SEC_BULLET, 11: SEC_GRAVS, 12: SEC_GRAVQ, 13: SEC_HWCF}
+                10: SEC_BULLET, 11: SEC_GRAVS, 12: SEC_GRAVQ, 13: SEC_BAYF}
 TEXT_SECTIONS = (SEC_MODULES, SEC_LUA)          # newline-terminated printable lines; count = lines
 # Fixed record shapes (lockstep_join.h join_*_rec). GATE is one 256-byte record; MODULES and LUA (the probe's own state
 # providers, native_gate_join_core.lua) are text (count = lines).
@@ -276,6 +279,8 @@ DOCK_VT, UNDOCK_VT, DOCK_VECTORS = 0x2c3fdc0, 0x2c3e568, 14
 # kind ROUTE_POINT, list STEER_LIST, sorted by (portable, index).
 STEER = struct.Struct('<QII2Q2IHHI592s96s96s')
 STEER_VT, STEER_MODEL, STEER_STATE, STEER_LIST = 0x2c4e9c8, 592, 96, 2
+# model +0x33c..+0x343 (the constructor's two draws, each process's own: friendsaves p6d, 5 Dec) are carried as zeros since
+# lockstep_join_world.h JOIN_STEER_LOCAL; the joiner keeps its own. Older savers' packages may differ there (saver_disagree).
 STEER_UNMAPPED, STEER_UNCARRIED0, STEER_UNCARRIED1, STEER_POINTS, STEER_JOB = 3, 4, 8, 16, 32
 STEER_RANGES = ((0x20, 0x40, 1), (0x68, 8, 0), (0xa8, 12, 0), (0xb8, 0x60, 0), (0x120, 0xa0, 1), (0x1c0, 8, 0), (0x1d0, 0x20, 0),
                 (0x1f0, 0x80, 1), (0x270, 4, 0), (0x280, 0x80, 1), (0x330, 0x14, 0), (0x350, 0x10, 1), (0x378, 9, 0),
@@ -358,6 +363,7 @@ JOBE = struct.Struct('<QII%ds' % JOBE_CURSOR)
 EVQT = struct.Struct('<QIIIIQ')   # EVQT: source portable, class RVA, type ID, place, flags, time bits
 EVQT_UNMAPPED = 1
 EVQT_RUNTIME = 2   # a source without a portable ID by its runtime ID
+EVQT_PAYLOAD = 4   # an NPCCreatedEvent's NPC instead of its source (lockstep_join.h JOIN_EVQT_PAYLOAD), never UNMAPPED
 GRAVD = struct.Struct('<QQII')   # GRAVD: ship, cached parent (portable IDs), view (relative), flags NONE/UNMAPPED
 GRAVD_NONE, GRAVD_UNMAPPED = 1, 2
 VIEWK = struct.Struct('<QIIII')   # VIEWK: component, view (relative), flags UNMAPPED/UNREAD, the view flags, the children count
@@ -439,6 +445,9 @@ assert BCLK.size == 40
 BCLK_ENTRIES = 4096
 BCLK_OBSERVED = 0x80000000   # the slot word's top bit: a note the body clock took from X4's answers (native_gate_body_clock_observe)
 BCLK_SLOT = 0x7fffffff
+TURT = struct.Struct('<Qd')     # TURT: a weapon's next weapon-mode update time (+0x360)
+BAYF = struct.Struct('<QII')     # BAYF: a docking bay's flag +0x36c (a byte), pad 0
+SMOV = struct.Struct('<Q64s')   # SMOV: a drifting wreck's part: its static movement controller's transform (+0x10, 64 bytes)
 HWCF = struct.Struct('<QHHI')   # HWCF: a highway's access point: highway, index, the list's count, fraction (float bits)
 assert HWCF.size == 16
 HWCF_MAX = 256
@@ -448,7 +457,7 @@ RECORDS = {SEC_IDS: IDS, SEC_CTX: CTX, SEC_WAKE: WAKE, SEC_WAKEVEC: WAKEVEC, SEC
            SEC_FLIGHT: FLIGHT, SEC_SPLINE: SPLINE, SEC_AGENT: AGENT, SEC_ROUTE: ROUTE, SEC_PARAM: PARAM, SEC_DOCK: DOCK,
            SEC_STEER: STEER, SEC_STEERPT: ROUTE, SEC_SOLVER: SOLVER, SEC_BULLET: BULLET, SEC_GRAV: GRAV, SEC_GRAVC: GRAVC,
            SEC_GRAVS: GRAVS, SEC_SPLM: SPLM, SEC_SPLME: SPLME, SEC_SPLMSEG: SPLINE, SEC_GRAVN: GRAVN,
-           SEC_GRAVP: GRAVP, SEC_GRAVQ: GRAVQ, SEC_JOBE: JOBE, SEC_EVQT: EVQT, SEC_GRAVD: GRAVD, SEC_VIEWK: VIEWK, SEC_VIEWKC: VIEWKC, SEC_VIEWF: VIEWF, SEC_VIEWP: VIEWP, SEC_SHOOT: SHOOT, SEC_ATTK: ATTK, SEC_LIVEF: LIVEF, SEC_SPEC: SPEC, SEC_NAVC: NAVC, SEC_JOBS: JOBS, SEC_GONE: GONE, SEC_BODY: BODY, SEC_BUPD: BUPD, SEC_LDC: LDC, SEC_NAVT: NAVT, SEC_NMESH: NMESH, SEC_NOCT: NOCT, SEC_AGTT: AGTT, SEC_AGCB: AGCB, SEC_PBNK: PBNK, SEC_PEND: PEND, SEC_GRAVB: GRAVB, SEC_VIEWL: VIEWL, SEC_IKV: IKV, SEC_RCNT: RCNT, SEC_ECOS: ECOS, SEC_SHPW: SHPW, SEC_TRDN: TRDN, SEC_NPCA: NPCA, SEC_JOBG: JOBG, SEC_CODE: CODE, SEC_ENGR: ENGR, SEC_SHGR: SHGR, SEC_BNDS: BNDS, SEC_OMGS: OMGS, SEC_RESV: RESV, SEC_PCSV: SOLVER, SEC_CONN: CONN, SEC_WARP: WARP, SEC_ARES: ARES, SEC_LSTN: LSTN, SEC_UNDK: UNDK, SEC_SRCS: SRCS, SEC_FOBJ: FOBJ, SEC_CUEI: CUEI, SEC_ANIS: ANIS, SEC_ANIL: ANIL, SEC_ZREF: ZREF, SEC_SREF: SREF, SEC_PMOD: PMOD, SEC_NEED: NEED, SEC_ACCT: ACCT, SEC_KIDS: KIDS, SEC_DOOR: DOOR, SEC_DRON: DRON, SEC_REFP: REFP, SEC_SPWN: SPWN, SEC_DKEY: DKEY, SEC_DEFR: DEFR, SEC_BCLK: BCLK, SEC_HWCF: HWCF}
+           SEC_GRAVP: GRAVP, SEC_GRAVQ: GRAVQ, SEC_JOBE: JOBE, SEC_EVQT: EVQT, SEC_GRAVD: GRAVD, SEC_VIEWK: VIEWK, SEC_VIEWKC: VIEWKC, SEC_VIEWF: VIEWF, SEC_VIEWP: VIEWP, SEC_SHOOT: SHOOT, SEC_ATTK: ATTK, SEC_LIVEF: LIVEF, SEC_SPEC: SPEC, SEC_NAVC: NAVC, SEC_JOBS: JOBS, SEC_GONE: GONE, SEC_BODY: BODY, SEC_BUPD: BUPD, SEC_LDC: LDC, SEC_NAVT: NAVT, SEC_NMESH: NMESH, SEC_NOCT: NOCT, SEC_AGTT: AGTT, SEC_AGCB: AGCB, SEC_PBNK: PBNK, SEC_PEND: PEND, SEC_GRAVB: GRAVB, SEC_VIEWL: VIEWL, SEC_IKV: IKV, SEC_RCNT: RCNT, SEC_ECOS: ECOS, SEC_SHPW: SHPW, SEC_TRDN: TRDN, SEC_NPCA: NPCA, SEC_JOBG: JOBG, SEC_CODE: CODE, SEC_ENGR: ENGR, SEC_SHGR: SHGR, SEC_BNDS: BNDS, SEC_OMGS: OMGS, SEC_RESV: RESV, SEC_PCSV: SOLVER, SEC_CONN: CONN, SEC_WARP: WARP, SEC_ARES: ARES, SEC_LSTN: LSTN, SEC_UNDK: UNDK, SEC_SRCS: SRCS, SEC_FOBJ: FOBJ, SEC_CUEI: CUEI, SEC_ANIS: ANIS, SEC_ANIL: ANIL, SEC_ZREF: ZREF, SEC_SREF: SREF, SEC_PMOD: PMOD, SEC_NEED: NEED, SEC_ACCT: ACCT, SEC_KIDS: KIDS, SEC_DOOR: DOOR, SEC_DRON: DRON, SEC_REFP: REFP, SEC_SPWN: SPWN, SEC_DKEY: DKEY, SEC_DEFR: DEFR, SEC_BCLK: BCLK, SEC_HWCF: HWCF, SEC_TURT: TURT, SEC_SMOV: SMOV, SEC_BAYF: BAYF}
 GATE_FIELDS = ('tick', 'game', 'real', 'wire_version', 'clients', 'lookahead', 'tick_hz', 'slot', 'md_seq', 'rid_next',
                'created_generation', 'created_live', 'identities', 'ctx_count', 'wake_count', 'vec_index', 'vec0', 'vec1',
                'md_count', 'md_void', 'md_release', 'md_queued', 'unsupported', 'digest', 'portable', 'save_us',
@@ -810,9 +819,10 @@ def _evqt_key(r):
 
 
 def evqt_shape(evqt):
-    """lockstep_join_world.h join_evqt_shape: sorted by (portable, class, time, place), flags UNMAPPED only, exactly without a source."""
+    """lockstep_join_world.h join_evqt_shape: sorted by (portable, class, time, place), known flags, UNMAPPED exactly without a
+    source and never with RUNTIME or PAYLOAD."""
     for i, r in enumerate(evqt):
-        if (r[4] & ~(EVQT_UNMAPPED | EVQT_RUNTIME) or (r[4] & EVQT_UNMAPPED and r[4] & EVQT_RUNTIME)
+        if (r[4] & ~(EVQT_UNMAPPED | EVQT_RUNTIME | EVQT_PAYLOAD) or (r[4] & EVQT_UNMAPPED and r[4] & (EVQT_RUNTIME | EVQT_PAYLOAD))
                 or (not r[0]) != bool(r[4] & EVQT_UNMAPPED) or (i and _evqt_key(evqt[i-1]) > _evqt_key(r))):
             return False
     return True
@@ -929,7 +939,7 @@ def read_package(data):
     if hashlib.sha256(data[:-32]).digest() != data[-32:]:
         raise JoinError('package_sha')
     magic, version, count, tick, game, real, save_sha, save_bytes, slot, flags, reserved = HEADER.unpack_from(data)
-    if magic != MAGIC or version not in PACKAGE_VERSIONS or reserved or count > 99:
+    if magic != MAGIC or version not in PACKAGE_VERSIONS or reserved or count > 102:
         raise JoinError('package_magic')
     header = {'tick': tick, 'game': game, 'real': real, 'save_sha': save_sha.hex(), 'save_bytes': save_bytes, 'slot': slot,
               'flags': flags, 'sections': count, 'version': version}
@@ -1140,6 +1150,13 @@ def read_package(data):
     bclk = sections.get('bclk', [])   # BCLK: a person's note, in slot order, each slot in the table
     if version >= 13 and any(not r[0] or r[3] & BCLK_SLOT >= BCLK_ENTRIES or (i and bclk[i-1][3] & BCLK_SLOT >= r[3] & BCLK_SLOT) for i, r in enumerate(bclk)):
         raise JoinError('bclk_shape')
+    if version >= 13 and any(not r[0] or (i and sections['turt'][i-1][0] >= r[0]) for i, r in enumerate(sections.get('turt', []))):
+        raise JoinError('turt_shape')
+    if version >= 13 and any(not r[0] or (i and sections['smov'][i-1][0] >= r[0]) for i, r in enumerate(sections.get('smov', []))):
+        raise JoinError('smov_shape')
+    if version >= 13 and any(not r[0] or r[1] > 255 or r[2] or (i and sections['bayf'][i-1][0] >= r[0])
+                             for i, r in enumerate(sections.get('bayf', []))):
+        raise JoinError('bayf_shape')
     if version >= 13 and not hwcf_shape(sections.get('hwcf', [])):
         raise JoinError('hwcf_shape')
     defr = sections.get('defr', [])   # DEFR: in list order; a trade's arrival or a unit's return, nothing else set
@@ -1382,7 +1399,7 @@ def world_differences(left, right, samples=8):
     out = {}
     for name in ('health', 'pose', 'shield', 'nav', 'attn', 'keys', 'path', 'region', 'flight', 'spline', 'agent', 'route', 'param',
                  'dock', 'steer', 'steerpt', 'solver', 'bullet', 'grav', 'gravc', 'gravs', 'splm', 'splme', 'splmseg', 'gravn',
-                 'gravp', 'gravq', 'jobe', 'evqt', 'gravd', 'viewk', 'viewkc', 'viewf', 'viewp', 'shoot', 'attk', 'livef', 'spec', 'navc', 'jobs', 'gone', 'body', 'bupd', 'ldc', 'navt', 'nmesh', 'noct', 'agtt', 'agcb', 'pbnk', 'pend', 'gravb', 'viewl', 'ikv', 'rcnt', 'ecos', 'shpw', 'trdn', 'npca', 'jobg', 'code', 'engr', 'shgr', 'bnds', 'omgs', 'resv', 'pcsv', 'conn'):
+                 'gravp', 'gravq', 'jobe', 'evqt', 'gravd', 'viewk', 'viewkc', 'viewf', 'viewp', 'shoot', 'attk', 'livef', 'spec', 'navc', 'jobs', 'gone', 'body', 'bupd', 'ldc', 'navt', 'nmesh', 'noct', 'agtt', 'agcb', 'pbnk', 'pend', 'gravb', 'viewl', 'ikv', 'rcnt', 'ecos', 'shpw', 'trdn', 'npca', 'jobg', 'code', 'engr', 'shgr', 'bnds', 'omgs', 'resv', 'pcsv', 'conn', 'turt', 'smov', 'bayf'):
         if name not in left and name not in right:
             continue
         key = (lambda r: (r[1] << 64) | r[0]) if name == 'keys' else (lambda r: r[0])   # KEYS by (table, key)
@@ -1491,11 +1508,15 @@ def catch_up_seconds(gap_ticks, live_hz, joiner_steps_per_second):
     return math.inf if margin <= 0 else gap_ticks/margin
 
 
-SAVED_WAIT_S = 30           # a saver's SAVED record: at most this long after T plus the lead (the package's write)
+SAVED_WAIT_S = 120          # a saver's SAVED record: at most this long after T plus the lead (the save's gzip and the
+                           # package's write on the saver's writer thread: 1-7 s on an idle PC; 95 s on a PC busy with
+                           # seven X4, 4 Dec runs d3/d4, when 30 s failed the join: the raw file's delete took 62 s of it)
 RATE_WINDOW_S = 10.0       # the joiner's rate: its reports of the last 10 s
 RATE_SETTLE_S = 10.0       # a rate is trusted after 10 s of catch-up (the first steps after a load are slow)
 CONVERGE_MARGIN = 0.05     # gaining: at least 5 % faster than the session
 CONVERGE_LIMIT_S = 600.0   # the longest catch-up a gaining joiner is given before the pause (--join-converge-limit)
+CATCHUP_PACE = 0.5         # a joiner that does not gain: the session is slowed to no less than this share of its tick rate
+                           # until the joiner is near (--join-catchup-pace; 0: none, the whole gap is paused for at H)
 BUSY_RETRIES = 20          # a saver's FAILED busy (X4's own save pending, Path orders queued at T: lockstep_join.h): the save
                            # is asked again at a later tick, up to this many times, before the join fails
 
@@ -1529,7 +1550,8 @@ class JoinCoordinator:
     placed, waiting for the save tick and the savers' SAVED records), saved (package known, the joiner boots),
     catching_up (the joiner replays), handover (H announced), joined, failed."""
     def __init__(self, barrier, slot, nonce, lead=30, handover_gap=60, handover_lead=8, max_pause=60.0, catchup_limit=300.0,
-                 joiner_timeout=900.0, savers=None, observe=False, save_at=None, converge_limit=CONVERGE_LIMIT_S):
+                 joiner_timeout=900.0, savers=None, observe=False, save_at=None, converge_limit=CONVERGE_LIMIT_S,
+                 catchup_pace=CATCHUP_PACE):
         self.b, self.slot, self.nonce = barrier, slot, nonce
         # --join-save-at (diagnostic, default off): the save tick no earlier than this one, so a test lands on a chosen T
         # (the T+2 class of 9 Nov: the session is the same run to run, T is not: the joiner's start moves it by 30 ticks).
@@ -1543,10 +1565,21 @@ class JoinCoordinator:
         # A joiner that gains on the session is never paused for: it catches up for as long as its expected arrival at the
         # handover gap lies within converge_limit seconds of its first report (0: the catch-up limit alone, as before).
         self.converge_limit = converge_limit
+        # Game 748c0d97 (3 Dec): the joiner stepped 29.7/s, the session 29.2/s (both sim-bound at about 31 ms a step: a
+        # joiner never out-steps a session that runs at its own limit), so the handover paused everyone 170 s for the whole
+        # gap. Instead the relay now holds the session's releases to a pace below the joiner's rate (pace, steps a second)
+        # until the joiner is within --join-handover-gap: the same lost time, spread as slow motion instead of a freeze.
+        self.catchup_pace, self.pace, self.pace_anchor = catchup_pace, None, None
         present = [s for s in barrier.slots if s not in barrier.absent]
-        self.savers = sorted(savers) if savers else present
-        if not self.savers or any(s not in present for s in self.savers):
+        # Every present slot saves at T (5 Dec, a headless server game: the relay asked only slot 1 to save at 9157 and slot 2, a
+        # joiner of before that did not save, parted at 9158: X4's save changes the world of the client that saves). The given
+        # savers are the ones whose files the joiner can fetch (x4ls play: the host's own slots, whose profiles its file service
+        # reads): the joiner loads the first of them, and the join is ready once they have all sent SAVED; the others save too
+        # and their SAVED records are compared as they come (a different portable key: saver_disagree, as before).
+        self.file_savers = sorted(savers) if savers else present
+        if not self.file_savers or any(s not in present for s in self.file_savers):
             raise ValueError('savers must be present slots')
+        self.savers = self.file_savers+[s for s in present if s not in self.file_savers]
         self.state, self.failure, self.save_tick, self.handover = 'idle', None, None, None
         self.saved = {}            # saver slot -> SAVED record
         self.saver = None          # the slot whose files the joiner loads
@@ -1554,6 +1587,8 @@ class JoinCoordinator:
         self.catchup_started = None   # the first report's time (progress keeps the reports of the last RATE_WINDOW_S)
         self.decision = None          # why the handover was placed: gap (caught up), not_gaining or limit
         self.busy_retries = 0         # SAVE_ATs asked again after a saver's FAILED busy
+        self.retry_after = None       # a busy's save tick: the next SAVE_AT waits until it has passed (retry_due)
+        self.retry_answered = set()   # the savers whose record of that tick came in
         self.address, self.last_seen, self.notices = None, None, []
 
     def notice(self, text):
@@ -1563,6 +1598,7 @@ class JoinCoordinator:
         if self.state in ('failed', 'joined'):
             return
         before, self.state, self.failure = self.state, 'failed', reason
+        self.pace = self.pace_anchor = None
         self.notice(f'failed reason={reason} state={before}')
         if before in ('queued', 'saved', 'catching_up', 'handover'):
             self.b.schedule(self.slot, encode_record(OP_ABORT, self.slot, max(self.b.released, 0),
@@ -1576,13 +1612,38 @@ class JoinCoordinator:
         client (permit P+1+k) and for its probe to arm the gate before step T ends."""
         placed = self.b.next_standin_tick()
         self.save_tick = max(placed+1+self.b.lookahead+self.lead, self.save_at or 0)
+        # The dynamic step rate (native_gate_tick_rate.py): the package holds the rate of step T, and the joiner's admission
+        # takes step T+1's time from it, so T+1 is never the first step of a pending rate entry.
+        rate = getattr(self.b, 'rate', None)
+        if rate and any(start == self.save_tick+1 for _, start, _ in rate.entries[-1:]):
+            self.save_tick += 1
         mask = sum(1 << (s-1) for s in self.savers)
         self.b.schedule(self.slot, encode_record(OP_SAVE_AT, self.slot, self.save_tick, mask=mask, nonce=int(self.nonce, 16)), placed)
         self.state, self.started = 'queued', now
         self.notice(f'queued save_tick={self.save_tick} placed={placed} savers={",".join(map(str, self.savers))}')
 
+    def retry_due(self, now):
+        """After a busy: the next SAVE_AT once the busy's save tick has passed and every saver's record of it came in, or
+        that record's wait is over. The headless server proof p3b (6 Dec): a saver still writing its package of 6965 answered
+        busy for 7004 at 6981, before T; the relay placed 7012 at once, while 7004 was armed on the others, and the server's
+        probe refused the second cockpit park (the session stopped). A SAVE_AT placed after the old T reaches every client
+        once it has passed it; a saver's record of it means its writer is done, so the next SAVE_AT finds it free and the
+        savers save together (one still writing answers busy again, and its world would part from those that saved)."""
+        old = self.retry_after
+        if old is None or self.state != 'queued':
+            return
+        waited = self.b.released > old+self.b.lookahead+4*self.lead+SAVED_WAIT_S*self.b.tick_hz
+        if self.b.next_standin_tick() > old and (waited or all(s in self.retry_answered for s in self.savers)):
+            self.retry_after, self.retry_answered = None, set()
+            self.start(now)
+
     def saver_record(self, slot, record, tick, now):
         """A JOIN record in a present client's own blob (released rows only)."""
+        if self.retry_after is not None:   # waiting for the busy's save tick: its records are counted, nothing else
+            if record['slot'] == self.slot and record['tick'] == self.retry_after and slot in self.savers:
+                self.retry_answered.add(slot)
+                self.retry_due(now)
+            return
         if record['slot'] != self.slot or record['tick'] != self.save_tick or self.state != 'queued':
             return
         if slot not in self.savers or slot in self.saved:
@@ -1595,7 +1656,8 @@ class JoinCoordinator:
                 self.busy_retries += 1
                 self.saved.clear()
                 self.notice(f'busy slot={slot} save_tick={self.save_tick} retry={self.busy_retries} at={tick}')
-                self.start(now)
+                self.retry_after, self.retry_answered = self.save_tick, {slot}
+                self.retry_due(now)
                 return
             self.fail(f'{record["reason"]}:slot_{slot}', now)
             return
@@ -1604,18 +1666,20 @@ class JoinCoordinator:
         self.saved[slot] = record
         self.notice(f'saved slot={slot} tick={self.save_tick} bytes={record["bytes"]} package={record["package"]} '
                     f'portable={record["portable"]} at={tick}')
-        if len(self.saved) == len(self.savers):
-            if len({r['portable'] for r in self.saved.values()}) != 1:
-                self.fail('saver_disagree', now)
-                return
-            self.saver, self.state = self.savers[0], 'saved'
+        if len({r['portable'] for r in self.saved.values()}) != 1:
+            self.fail('saver_disagree', now)
+            return
+        if self.state == 'queued' and all(s in self.saved for s in self.file_savers):
+            self.saver, self.state = self.file_savers[0], 'saved'
             self.notice(f'ready saver={self.saver} package={self.saved[self.saver]["package"]}')
 
     def poll(self, now):
         # The savers write and hash the package off the frame (lockstep_join.h JOIN_WRITING): their SAVED records may come
         # some seconds after T while the session steps on, so the wait counts SAVED_WAIT_S on top of the lead.
-        if (self.state == 'queued' and self.b.released > self.save_tick+self.b.lookahead+4*self.lead+SAVED_WAIT_S*self.b.tick_hz
-                and len(self.saved) < len(self.savers)):
+        self.retry_due(now)
+        if (self.state == 'queued' and self.retry_after is None
+                and self.b.released > self.save_tick+self.b.lookahead+4*self.lead+SAVED_WAIT_S*self.b.tick_hz
+                and any(s not in self.saved for s in self.file_savers)):
             self.fail('timeout:no_saved_record', now)
         if self.state in ('saved', 'catching_up', 'handover') and self.last_seen is not None and now-self.last_seen > self.joiner_timeout:
             self.fail('joiner_lost', now)
@@ -1696,6 +1760,36 @@ class JoinCoordinator:
         (t0, k0), (t1, k1) = self.progress[0], self.progress[-1]
         return (k1-k0)/(t1-t0)
 
+    def release_due(self, tick, now):
+        """Under a catch-up pace: may the session's tick be released now? (Always without one.)"""
+        if self.pace is None or self.state != 'catching_up' or self.pace_anchor is None:
+            return True
+        t0, k0 = self.pace_anchor
+        return tick <= k0 or now >= t0+(tick-k0)/self.pace
+
+    def set_pace(self, pace, now, gap, rate):
+        if self.pace is not None and abs(pace-self.pace) < 0.05:
+            return
+        self.pace, self.pace_anchor = pace, (now, self.b.released)
+        expected = (gap-self.handover_gap)/(rate-pace) if rate > pace else math.inf
+        self.notice(f'pace steps_per_s={pace:.1f} joiner_rate={rate:.1f} gap={gap} expected_catch_up_s={expected:.0f}')
+
+    def catchup_pace_for(self, gap, rate, waited):
+        """The session pace (steps a second) under which a joiner stepping rate closes gap: the fastest one that brings it
+        within --join-handover-gap by --join-catchup-limit, never above rate less the gaining margin nor below
+        --join-catchup-pace of the tick rate; None when even that floor does not bring it within --join-converge-limit
+        (the pause at H then, as before)."""
+        hz = self.b.tick_hz
+        floor, top = self.catchup_pace*hz, min(hz, rate/(1+CONVERGE_MARGIN))
+        if not self.catchup_pace or top <= floor:
+            return None
+        remaining = max(self.catchup_limit-waited, RATE_SETTLE_S)
+        pace = max(floor, min(top, rate-(gap-self.handover_gap)/remaining))
+        limit = self.converge_limit or self.catchup_limit
+        if waited+(gap-self.handover_gap)/(rate-pace) > limit:
+            return None
+        return pace
+
     def consider_handover(self, now):
         """Where the catch-up ends. A joiner within --join-handover-gap is handed over at once and nobody waits. A joiner
         that gains on the session (its rate above the session's by CONVERGE_MARGIN) keeps catching up while its expected
@@ -1703,12 +1797,13 @@ class JoinCoordinator:
         over as soon as its rate is known (RATE_SETTLE_S): from then on every second of catch-up only adds the session's
         lead to the pause at H (the pause is the gap over the joiner's rate, and the gap grows while the session outruns
         it). Past --join-catchup-limit a joiner that gains too slowly is handed over too. The pause at H stays bounded by
-        --join-max-pause (refused above it)."""
+        --join-max-pause (refused above it). A joiner that does not gain but steps faster than --join-catchup-pace of the tick
+        rate slows the session instead (catchup_pace_for): it then gains, and its handover comes at the gap without a pause."""
         if self.handover is not None or self.joiner_tick is None:
             return
         gap = self.b.released-self.joiner_tick
         lead = self.b.lookahead+1+self.handover_lead
-        rate, hz = self.rate(), self.b.tick_hz
+        rate, hz = self.rate(), (self.pace or self.b.tick_hz)
         # Since the catch-up began (not progress[0]: that list keeps only the recent reports, so a joiner no faster than the
         # session would never reach --join-catchup-limit and never be handed over; rj2, rj3).
         waited = now-(self.catchup_started if self.catchup_started is not None else now)
@@ -1718,6 +1813,9 @@ class JoinCoordinator:
             decision = 'gap'
         elif gaining and self.converge_limit and waited+(gap-self.handover_gap)/(rate-hz) <= self.converge_limit:
             return                                          # it arrives in time: no pause for anyone
+        elif measured and (pace := self.catchup_pace_for(gap, rate, waited)) is not None and (self.pace is None or pace < self.pace):
+            self.set_pace(pace, now, gap, rate)             # it does not gain at this pace: the session slows down
+            return
         elif waited < self.catchup_limit and not (measured and not gaining):
             return
         elif self.converge_limit and not measured and rate > hz*(1+CONVERGE_MARGIN):
@@ -1735,12 +1833,13 @@ class JoinCoordinator:
             return
         placed = self.b.next_standin_tick()
         self.handover = placed+lead
+        paced, self.pace, self.pace_anchor = self.pace, None, None   # the session's own pace again up to H
         self.b.schedule(self.slot, encode_record(OP_HANDOVER, self.slot, self.handover), placed)
         self.b.handover_at(self.slot, self.handover)
         self.state, self.decision = 'handover', decision
         self.notice(f'handover tick={self.handover} placed={placed} gap={gap} joiner_rate={rate:.1f} '
                     f'expected_pause_s={0.0 if gap <= self.handover_gap and rate > hz else pause:.1f} why={decision} '
-                    f'catch_up_s={waited:.1f}')
+                    f'catch_up_s={waited:.1f}'+(f' paced_steps_per_s={paced:.1f}' if paced else ''))
 
     def joined(self, now):
         self.state = 'joined'
@@ -1831,6 +1930,10 @@ class JoinBarrier(_barrier_base()):
         self.filled = max(self.filled, tick)
         return True
 
+    def rate_slots(self):
+        """The dynamic step rate's loads (native_gate_relay.Barrier.rate_poll): the slots played now."""
+        return [s for s in self.slots if s not in self.absent and s not in getattr(self, 'dropped', {})]
+
     # -- the barrier --
     def receive(self, data, address, now):
         if data.startswith(b'NGJOIN|'):
@@ -1873,6 +1976,8 @@ class JoinBarrier(_barrier_base()):
                 return out+[(self.peers[s], self.packet('NGSTOP', s, tick)) for s in live]
             if tick == self.hold_tick and now-self.arrivals.get(tick, now) < self.hold_seconds:
                 break
+            if self.join and not self.join.release_due(tick, now):
+                break                                       # the catch-up pace (JoinCoordinator.set_pace)
             self.released = tick
             self.released_at[tick] = now
             out += [(self.peers[s], self.packet('NGGO', s, permit)) for permit in self.unlocked(tick) for s in live]
@@ -1881,7 +1986,7 @@ class JoinBarrier(_barrier_base()):
     def replay_permit(self, slot, permit):
         """The session's own permit of this tick for slot (its rows; None while not released)."""
         source = permit-1-self.lookahead
-        if source > self.released:
+        if source > self.released or 0 < source < self.kept_from:   # (kept_from: forgotten, Barrier.prune)
             return None
         return self.packet('NGGO', slot, permit)
 
@@ -1909,7 +2014,8 @@ class JoinBarrier(_barrier_base()):
             self.join.poll(now)
             self.notices += self.join.notices
             self.join.notices = []
-        return self.poll_stall(now) if self.stall_drop else []
+        out = self.advance(now) if self.join and self.join.pace is not None else []   # ticks the pace held
+        return out+(self.poll_stall(now) if self.stall_drop else [])
 
     # -- drops (roadmap 15) --
     def droppable(self, slot):
@@ -1942,11 +2048,10 @@ class JoinBarrier(_barrier_base()):
                 self.stalls.append({'slot': s, 'tick': tick, 'reported_ms': round(1000*waited, 1), 'at': at})
                 self.notices.append(f'NATIVE_GATE STALL slot={s} tick={tick} waited_ms={1000*waited:.0f}'
                                     f'{"" if self.droppable(s) else " droppable=0"} at={at}')
-        if waited < self.stall_drop:
-            return []
         out, dropped = [], False
         for s in missing:
-            if self.droppable(s) and not self.handover_waits(s, now, waited):
+            due = s in self.left or (waited >= self.stall_drop and not self.handover_waits(s, now, waited))   # (left: NGLEAVE, no wait)
+            if due and self.droppable(s):
                 out += self.drop(s, tick, now, waited)
                 dropped = True
         return out+self.advance(now) if dropped else []
@@ -1964,6 +2069,7 @@ class JoinBarrier(_barrier_base()):
         """Slot's rows are stand-ins from tick, the first it did not report; that row carries ABORT(slot, dropped)."""
         ref = min(s for s in self.slots if s not in self.standing(tick) and s != slot)
         self.dropped[slot] = tick
+        self.left.pop(slot, None)               # (a rejoiner is a client of its own)
         record = {'slot': slot, 'tick': tick, 'waited_ms': round(1000*waited, 1), 'at': self.wall_at()}
         base = self.states.get(0, {})
         if slot in base and ref in base and base[slot]['real'] != base[ref]['real']:

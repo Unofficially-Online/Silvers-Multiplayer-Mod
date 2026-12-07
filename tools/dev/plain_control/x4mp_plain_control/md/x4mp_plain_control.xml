@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Test only (5 Dec 2026): plain X4's own autopilot from the highway scenarios' start place, without the probe and the
+     gate (tools/dev/laptop_run.py vanilla with its options extension = this folder and load = "enter;enter;enter": the first Enter
+     closes X4's notice of a modified game). The player ship is put 3 km in front of the jump gate TSW-812 of Argon Prime
+     (saved ID 0x733 of snapshot 005) in the gate's own frame, as native_gate_ui_replay.xml MtGoto places it; 3 s later
+     X4's autopilot is started on the gate GHY-298 of Hatikvah's Choice I (0x77a), first as the map starts it (known gates
+     only), and 55 s later, if the ship is still in Argon Prime, from the same place with useunknown. Rows [X4MPCTL]:
+     at (once a second: the ship in the gate's frame, sector position, zone, speed, activity), target_set (X4's next
+     waypoint and its estimate, -1 = no path), deactivated, zone, activity.
+     Result of 5 Dec (9.00): try 1 has no path (the save's player knows Argon Prime alone) and stops 2 km beside the gate,
+     exactly as the mod's players did; try 2 joins the local highway, jumps and rides. One cue with stages: a cue's
+     sub-cues wake when its conditions are met, before its delay has passed. -->
+<mdscript name="X4MP_PlainControl" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
+ <cues>
+  <cue name="Start" namespace="this">
+   <conditions>
+    <check_any>
+     <event_game_loaded/>
+     <event_game_started/>
+    </check_any>
+   </conditions>
+   <actions>
+    <set_value name="$Stage" exact="0"/>
+    <set_value name="$Next" exact="player.age + 15s"/>
+    <debug_text text="'[X4MPCTL] start ms=%s'.[(player.age / 1ms)i]"/>
+   </actions>
+   <cues>
+    <cue name="Watch" instantiate="true" checkinterval="1s">
+     <conditions><check_value value="player.ship and Start.$Stage?"/></conditions>
+     <actions>
+      <do_if value="Start.$Stage == 0 and player.age ge Start.$Next">
+       <set_value name="Start.$Stage" exact="-1"/>
+       <set_value name="Start.$Gate" exact="null"/>
+       <set_value name="Start.$Target" exact="null"/>
+       <find_gate name="$Gates" space="player.galaxy" multiple="true"/>
+       <do_all exact="$Gates.count" counter="$i">
+        <do_if value="@$Gates.{$i}.idcode == 'TSW-812'"><set_value name="Start.$Gate" exact="$Gates.{$i}"/></do_if>
+        <do_if value="@$Gates.{$i}.idcode == 'GHY-298'"><set_value name="Start.$Target" exact="$Gates.{$i}"/></do_if>
+       </do_all>
+       <debug_text text="'[X4MPCTL] setup ms=%s gates=%s gate=%s target=%s ship=%s shipsector=%s'.[(player.age / 1ms)i, $Gates.count, @Start.$Gate.idcode, @Start.$Target.idcode, @player.ship.macro.id, @player.ship.sector.macro.id]"/>
+       <do_if value="player.ship and Start.$Gate and Start.$Target">
+        <create_position name="$GPos" space="Start.$Gate.sector" object="Start.$Gate"/>
+        <debug_text text="'[X4MPCTL] gate ms=%s code=%s zone=%s sector=%s pos=%s,%s,%s exit=%s exitsector=%s active=%s targetzone=%s targetsector=%s targetexit=%s'.[(player.age / 1ms)i, Start.$Gate.idcode, @Start.$Gate.zone.macro.id, @Start.$Gate.sector.macro.id, ($GPos.x / 1m)i, ($GPos.y / 1m)i, ($GPos.z / 1m)i, @Start.$Gate.exit.idcode, @Start.$Gate.exit.sector.macro.id, @Start.$Gate.isactive, @Start.$Target.zone.macro.id, @Start.$Target.sector.macro.id, @Start.$Target.exit.sector.macro.id]"/>
+        <find_highway_entry_gate name="$Entries" space="Start.$Gate.sector" multiple="true"/>
+        <do_all exact="$Entries.count" counter="$i">
+         <create_position name="$EPos" space="Start.$Gate" object="$Entries.{$i}"/>
+         <debug_text text="'[X4MPCTL] entry ms=%s n=%s rel=%s,%s,%s d=%s zone=%s highway=%s'.[(player.age / 1ms)i, $i, ($EPos.x / 1m)i, ($EPos.y / 1m)i, ($EPos.z / 1m)i, ($Entries.{$i}.distanceto.{Start.$Gate} / 1m)i, @$Entries.{$i}.zone.macro.id, @$Entries.{$i}.highway.macro.id]"/>
+        </do_all>
+        <create_position name="$TPos" space="Start.$Gate.zone" object="Start.$Gate"/>
+        <create_position name="$Spot" space="Start.$Gate.zone" object="Start.$Gate" value="position.[0m, 0m, -3000m]"/>
+        <create_orientation name="$Look" orientation="look_at" refposition="$TPos">
+         <position value="$Spot"/>
+        </create_orientation>
+        <set_value name="Start.$Spot" exact="$Spot"/>
+        <set_value name="Start.$Look" exact="$Look"/>
+        <warp object="player.ship" zone="Start.$Gate.zone">
+         <position value="Start.$Spot"/>
+         <rotation value="Start.$Look"/>
+        </warp>
+        <set_value name="Start.$Stage" exact="1"/>
+        <set_value name="Start.$Next" exact="player.age + 3s"/>
+        <debug_text text="'[X4MPCTL] placed ms=%s distance=%s'.[(player.age / 1ms)i, (player.ship.distanceto.{Start.$Gate} / 1m)i]"/>
+       </do_if>
+      </do_if>
+      <do_elseif value="Start.$Stage == 1 and player.age ge Start.$Next">
+       <start_player_autopilot destination="Start.$Target"/>
+       <set_value name="Start.$Stage" exact="2"/>
+       <set_value name="Start.$Next" exact="player.age + 55s"/>
+       <debug_text text="'[X4MPCTL] go ms=%s try=1 useunknown=default ap=%s'.[(player.age / 1ms)i, player.autopilottarget != null]"/>
+      </do_elseif>
+      <do_elseif value="Start.$Stage == 2 and player.age ge Start.$Next">
+       <do_if value="player.ship.sector == Start.$Gate.sector">
+        <debug_text text="'[X4MPCTL] again ms=%s still in the start sector: placed again, try=2 with useunknown'.[(player.age / 1ms)i]"/>
+        <stop_player_autopilot speak="false"/>
+        <warp object="player.ship" zone="Start.$Gate.zone">
+         <position value="Start.$Spot"/>
+         <rotation value="Start.$Look"/>
+        </warp>
+        <set_value name="Start.$Stage" exact="3"/>
+        <set_value name="Start.$Next" exact="player.age + 3s"/>
+       </do_if>
+       <do_else>
+        <debug_text text="'[X4MPCTL] again ms=%s not needed: sector=%s'.[(player.age / 1ms)i, @player.ship.sector.macro.id]"/>
+        <set_value name="Start.$Stage" exact="9"/>
+       </do_else>
+      </do_elseif>
+      <do_elseif value="Start.$Stage == 3 and player.age ge Start.$Next">
+       <start_player_autopilot destination="Start.$Target" useunknown="true"/>
+       <set_value name="Start.$Stage" exact="4"/>
+       <debug_text text="'[X4MPCTL] go ms=%s try=2 useunknown=true ap=%s'.[(player.age / 1ms)i, player.autopilottarget != null]"/>
+      </do_elseif>
+      <do_if value="Start.$Stage ge 1">
+       <set_value name="$rel" exact="'other'"/>
+       <set_value name="$where" exact="'none'"/>
+       <do_if value="player.ship.sector">
+        <create_position name="$p" space="player.ship.sector" object="player.ship"/>
+        <set_value name="$where" exact="'%s,%s,%s'.[($p.x / 1m)i, ($p.y / 1m)i, ($p.z / 1m)i]"/>
+        <do_if value="player.ship.sector == Start.$Gate.sector">
+         <create_position name="$r" space="Start.$Gate" object="player.ship"/>
+         <set_value name="$rel" exact="'%s,%s,%s'.[($r.x / 1m)i, ($r.y / 1m)i, ($r.z / 1m)i]"/>
+        </do_if>
+       </do_if>
+       <debug_text text="'[X4MPCTL] at ms=%s rel=%s d=%s sector=%s pos=%s zone=%s local=%s speed=%s activity=%s ap=%s'.[(player.age / 1ms)i, $rel, (player.ship.distanceto.{Start.$Gate} / 1m)i, @player.ship.sector.macro.id, $where, @player.ship.zone.macro.id, @player.ship.zone.islocalhighway, (player.ship.speed / 1m)i, player.activity, player.autopilottarget != null]"/>
+      </do_if>
+     </actions>
+    </cue>
+    <cue name="TargetSet" instantiate="true">
+     <conditions><event_autopilot_target_set/></conditions>
+     <actions>
+      <set_value name="$nextrel" exact="'other'"/>
+      <do_if value="Start.$Stage ge 1 and @event.param2.sector == Start.$Gate.sector">
+       <create_position name="$n" space="Start.$Gate" object="event.param2"/>
+       <set_value name="$nextrel" exact="'%s,%s,%s'.[($n.x / 1m)i, ($n.y / 1m)i, ($n.z / 1m)i]"/>
+      </do_if>
+      <debug_text text="'[X4MPCTL] target_set ms=%s target=%s/%s/%s next=%s/%s/%s nextclass=%s nextzone=%s nextrel=%s estimate=%s'.[(player.age / 1ms)i, @event.param.idcode, @event.param.macro.id, @event.param.sector.macro.id, @event.param2.idcode, @event.param2.macro.id, @event.param2.sector.macro.id, @event.param2.class, @event.param2.zone.macro.id, $nextrel, event.param3]"/>
+     </actions>
+    </cue>
+    <cue name="Deactivated" instantiate="true">
+     <conditions><event_autopilot_deactivated/></conditions>
+     <actions>
+      <debug_text text="'[X4MPCTL] deactivated ms=%s sector=%s zone=%s speed=%s'.[(player.age / 1ms)i, @player.ship.sector.macro.id, @player.ship.zone.macro.id, if player.ship then (player.ship.speed / 1m)i else -1]"/>
+     </actions>
+    </cue>
+    <cue name="Zone" instantiate="true">
+     <conditions><event_object_changed_zone object="player.entity"/></conditions>
+     <actions>
+      <debug_text text="'[X4MPCTL] zone ms=%s from=%s to=%s tolocal=%s tosuper=%s sector=%s activity=%s'.[(player.age / 1ms)i, @event.param2.macro.id, @event.param.macro.id, @event.param.islocalhighway, @event.param.issuperhighway, @player.ship.sector.macro.id, player.activity]"/>
+     </actions>
+    </cue>
+    <cue name="Activity" instantiate="true">
+     <conditions>
+      <check_any>
+       <event_object_signalled object="player.entity" param="'startactivity'"/>
+       <event_object_signalled object="player.entity" param="'stopactivity'"/>
+      </check_any>
+     </conditions>
+     <actions>
+      <debug_text text="'[X4MPCTL] activity ms=%s signal=%s value=%s now=%s speed=%s'.[(player.age / 1ms)i, event.param, event.param2, player.activity, if player.ship then (player.ship.speed / 1m)i else -1]"/>
+     </actions>
+    </cue>
+   </cues>
+  </cue>
+ </cues>
+</mdscript>

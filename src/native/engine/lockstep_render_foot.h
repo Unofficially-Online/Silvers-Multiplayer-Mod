@@ -282,6 +282,9 @@ static int rfoot_own_landing(void) {
     if(landed) ++rfoot_landings;
     return landed;
 }
+/* This client's own player in the air (1), on the ground (0) or unknown (-1), as rfoot_own_landing read it at this step (the
+ * own walk's prediction, lockstep_foot_predict.h: a jump's or a fall's vertical is not walked along the floor). */
+static int rfoot_own_air(void) {return rfoot_own_ground==0?1:rfoot_own_ground==1?0:-1;}
 /* ---- the step's sample (step frame, slot 10 entry, after rshot_sample) ---- */
 static void rfoot_sample(void) {
     rfoot_window=0;
@@ -445,12 +448,19 @@ static const char *rfoot_mode_name(int mode) {
 }
 /* gate.render_foot(mode): 'move' or 'follow' after gate.render_motion and gate.render_camera, 'observe' after the render RNG split; before
  * the start, afterwards the same value only. Reads no engine memory; the gate's first tick checks the pins (rfoot_check). */
+/* Stage 3's question (rdisp_claimed, lockstep_render_display.h): a named figure is this layer's to draw. */
+static int rfoot_claims(uint64_t id) {
+    if(!id) return 0;
+    for(unsigned k=1;k<=PILOT_SLOTS;k++) if((uint64_t)InterlockedCompareExchange64(&rfoot_ids[k],0,0)==id) return 1;
+    return 0;
+}
 static int rfoot_arm(int mode,int started) {
     if(mode!=RFOOT_MOVE && mode!=RFOOT_FOLLOW && mode!=RFOOT_OBSERVE && mode!=RFOOT_CYCLE) return 0;
     if(started) return rfoot_armed && rfoot_mode==mode;
     if((mode!=RFOOT_OBSERVE && (!rdisp_motion_mode || !rdisp_camera_mode)) || rfoot_pins_checked<0) {rfoot_stage="refused";return 0;}
     rfoot_mode=mode;rfoot_armed=1;rfoot_pending=1;rfoot_restored=1;rfoot_stage="pending";rfoot_why="-";rfoot_failures=0;
     memset(rfoot_items,0,sizeof(rfoot_items));memset(rfoot_floor_room,0,sizeof(rfoot_floor_room));rdisp_walk_on=mode!=RFOOT_OBSERVE;
+    if(mode!=RFOOT_OBSERVE) rdisp_claimed=rfoot_claims;
     InterlockedExchange(&rfoot_active,0);return 1;
 }
 /* gate.render_foot_rows(): the per-frame trace, after gate.render_foot. */

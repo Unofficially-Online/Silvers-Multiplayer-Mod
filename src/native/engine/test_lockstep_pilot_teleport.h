@@ -112,6 +112,11 @@ static void test_ptele_notice(void *owner,unsigned action,unsigned kind,unsigned
 /* X4's answer at the window's first seat (rk10): slot 2's fighter docked (a continue of a save made at a pad), slot 3's not. */
 static int test_ptele_first_docked=1;
 static int test_ptele_seat_docked(const unsigned char *ship) {return test_ptele_first_docked && ship==test_pslot3_ship[0];}
+static uint64_t test_ptele_reverse(uint64_t saved) {return saved==0x3eaa7u?0x22fcc2u:saved==0x3ce11u?0x7002u:0;}   /* the bridge's, slot 3's home's */
+static unsigned char *test_ptele_left;
+static unsigned char *test_ptele_dock_left(unsigned char *ship) {(void)ship;return test_ptele_left;}
+static unsigned char test_ptele_isa_bay(void *c,int cls) {(void)c;return cls==0x28;}
+static unsigned char test_ptele_isa_none(void *c,int cls) {(void)c;(void)cls;return 0;}
 static void test_pilot_teleport_slots(unsigned char *region,unsigned char *p1) {
     const uint64_t saved_issued=stats.issued,saved_start=pilot_start,saved_stop=pilot_stop;const unsigned saved_slot=stats.slot,saved_mode=pnat_mode,saved_mask=pfbody_mask;
     const int saved_bodies=pfbody_armed,saved_events=pvehk_events_on,saved_death=pdeath_armed;
@@ -269,6 +274,24 @@ static void test_pilot_teleport_slots(unsigned char *region,unsigned char *p1) {
     {   pslot_slot *x=&pslots[2];const LONG64 inside=pfslot_dock_inside,sits=pfslot_dock_sits;
         int (*const docked_test)(const unsigned char*)=pfslot_ship_docked_test;pfslot_ship_docked_test=NULL;   /* X4's answer, not a test's */
         assert(pfslot_ship_inside(x->ship) && !pfslot_ship_inside(test_ptele_carrier));
+        {   /* A dock connection X4 left on a ship (a user's save of 6 Dec: slot 2 could not move): a ship out in its zone is not
+             * docked by it, at its first seat or later, whichever slot's it is; under a docking bay it is, as X4 says. */
+            static unsigned char bay[0x90],zone[0x90];static void *bay_vt[0x11e8/8+1],*zone_vt[0x11e8/8+1];
+            static unsigned char ships[PILOT_SLOTS+1][0x400];const LONG64 left=pfslot_dock_leftovers;LONG64 n=0;const int poll=pvehk_poll_on;
+            bay_vt[0x11e8/8]=(void*)test_ptele_isa_bay;zone_vt[0x11e8/8]=(void*)test_ptele_isa_none;
+            *(void**)bay=bay_vt;*(void**)zone=zone_vt;pfslot_dock_test=test_ptele_dock_left;pvehk_poll_on=1;
+            for(unsigned k=2;k<=PILOT_SLOTS;k++) {
+                unsigned char *ship=ships[k];
+                *(void**)(ship+0x70)=zone;test_ptele_left=bay;
+                assert(!pfslot_seat_docked(ship) && !pfslot_ship_docked(ship));n+=2;assert(pfslot_dock_leftovers==left+n);
+                *(void**)(ship+0x70)=NULL;assert(!pfslot_seat_docked(ship));++n;       /* no parent at all */
+                *(void**)(bay+0x70)=zone;*(void**)(ship+0x70)=bay;
+                assert(pfslot_seat_docked(ship) && pfslot_ship_docked(ship));              /* on the pad */
+                test_ptele_left=NULL;assert(!pfslot_seat_docked(ship) && !pfslot_ship_docked(ship));   /* X4 says no */
+                assert(pfslot_dock_leftovers==left+n);
+            }
+            pfslot_dock_test=NULL;pvehk_poll_on=poll;
+        }
         test_ptele_post_count=0;
         assert(pslot_enter(2) && pfslot_sit_down(2) && pslot_leave(2));
         assert(!x->walking && !pfslots[2].walking && x->docked && !x->controller && *(void**)(P2+0x70)==x->room && !x->walk_room &&
@@ -366,7 +389,7 @@ static void test_pilot_teleport_slots(unsigned char *region,unsigned char *p1) {
         }
         {const char *e=pdeath_take_events();assert(e && strstr(e,"board:2") && strstr(e,"board:3"));}
         {char row[4096];assert(ptele_status(row,sizeof(row)) && strstr(row," board=2/2/0"));}
-        {char row[1024];assert(pdeath_status(row,sizeof(row)) && strstr(row," enter=") );}
+        {char row[4096];assert(pdeath_status(row,sizeof(row)) && strstr(row," enter=") );}
         /* The claim chain's seat: slot 2 on foot in a ship it just claimed (X4 put it there as above), the ship it left
          * elsewhere. Unclaimed, an NPC's: nothing (no seat for it there). Claimed, its faction's: the seat changes in the
          * pass outside every scope: the walk ended, seated in the claimed ship (docked: the docked seat, no take), the slot's
@@ -384,6 +407,46 @@ static void test_pilot_teleport_slots(unsigned char *region,unsigned char *p1) {
             for(unsigned k=2;k<=3;k++) {*(void**)(pslots[k].player+0x70)=test_ptele_claim_room;pslots[k].walk_room=test_ptele_claim_room;}
             const LONG64 foreign=pfslot_foreign,reseats=pfslot_reseats;
             assert(pfslot_ship_here(2)==test_ptele_claim && !pfslot_may_sit(2,test_ptele_claim));
+            /* The click on that ship's pilot's seat in the capture (lockstep_ui_compslot.h uics_slot_seat, 6 Dec): unclaimed
+             * refused; claimed, a seat click (the record's pilot position, or none read), for slot 2 and for slots 3 and 8
+             * standing there alike; a gunner's post of it as before. Not while seated, not for slot 1. */
+            int claim_pilot=0;memcpy(&claim_pilot,pnat_base+PSLOT_PILOT_POSITION,4);
+            const int cap_armed=pfslot_armed,cap_capturing=pstk_capturing,cap_seen=uics_seen_position;const unsigned cap_slot=pstk_capture_slot;
+            pfslot_armed=1;pstk_capturing=1;
+            {   const pslot_slot s8=pslots[8];const pfslot_slot f8=pfslots[8];const unsigned count=pilot_slot_count;const pilot_slot p8=pilot_slots[7];
+                pslots[8]=pslots[3];pfslots[8].walking=1;memset(&pilot_slots[7],0,sizeof(pilot_slots[7]));   /* slot 8 stands where slot 3 does (the check only) */
+                if(pilot_slot_count<8) pilot_slot_count=8;
+                const unsigned slots[]={2,3,8};
+                for(unsigned i=0;i<3;i++) {
+                    const unsigned k=slots[i];pstk_capture_slot=k;
+                    test_ptele_claimed=0;uics_seen_position=claim_pilot;
+                    assert(!uics_slot_seat(k,UICS_CLASS_CONTROL,test_ptele_claim_room));
+                    test_ptele_claimed=1;
+                    assert(uics_slot_seat(k,UICS_CLASS_CONTROL,test_ptele_claim_room) && !uics_slot_seat(k,UICS_CLASS_AIRLOCK,test_ptele_claim_room));
+                    uics_seen_position=0;assert(uics_slot_seat(k,UICS_CLASS_CONTROL,test_ptele_claim_room));
+                    uics_seen_position=claim_pilot+7;assert(uics_slot_seat(k,UICS_CLASS_CONTROL,test_ptele_claim_room));   /* a post */
+                    uics_seen_position=claim_pilot;pdeath_armed=0;assert(!uics_slot_seat(k,UICS_CLASS_CONTROL,test_ptele_claim_room));pdeath_armed=1;
+                    /* The click runs inside client k's presentation scope, where X4's player 1 points at slot k's room
+                     * (lockstep_pilot_present.h pres_enter): asked is player 1's own place. Until then every such click was
+                     * refused as if player 1 were aboard (live hand test 6 Dec). Player 1 really aboard: refused, in the
+                     * scope and outside it. */
+                    {   unsigned char *const p1_was=pslot_p1,*const place_was=pres_parent_saved;void *const at_was=*(void**)(p1+0x70);
+                        assert(!pres_open);
+                        pslot_p1=p1;*(void**)(p1+0x70)=test_ptele_claim_room;pres_parent_saved=test_ptele_home_room[0];InterlockedExchange(&pres_open,1);
+                        assert(!uics_seat_term(k,UICS_CLASS_CONTROL,test_ptele_claim_room) && pfslot_may_sit(k,test_ptele_claim));
+                        pres_parent_saved=test_ptele_claim_room;
+                        assert(!strcmp(uics_seat_term(k,UICS_CLASS_CONTROL,test_ptele_claim_room),"p1_aboard") && !pfslot_may_sit(k,test_ptele_claim));
+                        InterlockedExchange(&pres_open,0);pres_parent_saved=test_ptele_home_room[0];
+                        assert(!strcmp(uics_seat_term(k,UICS_CLASS_CONTROL,test_ptele_claim_room),"p1_aboard"));
+                        test_ptele_claimed=0;assert(!strcmp(uics_seat_term(k,UICS_CLASS_CONTROL,test_ptele_claim_room),"owner"));test_ptele_claimed=1;
+                        *(void**)(p1+0x70)=at_was;pslot_p1=p1_was;pres_parent_saved=place_was;
+                    }
+                    const int w=pfslots[k].walking;pfslots[k].walking=0;assert(!uics_slot_seat(k,UICS_CLASS_CONTROL,test_ptele_claim_room));pfslots[k].walking=w;
+                }
+                pstk_capture_slot=1;assert(!uics_slot_seat(1,UICS_CLASS_CONTROL,test_ptele_claim_room));
+                pslots[8]=s8;pfslots[8]=f8;pilot_slot_count=count;pilot_slots[7]=p8;
+            }
+            pfslot_armed=cap_armed;pstk_capturing=cap_capturing;pstk_capture_slot=cap_slot;uics_seen_position=cap_seen;test_ptele_claimed=0;
             assert(pslot_enter(2) && pfslot_sit_down(2) && pslot_leave(2) && pslots[2].walking && !pfslots[2].reseat && pfslot_foreign==foreign+1);
             test_ptele_claimed=1;
             assert(pslot_enter(2) && pfslot_sit_down(2) && pslot_leave(2) && pslots[2].walking && pfslots[2].reseat==test_ptele_claim);
@@ -393,8 +456,36 @@ static void test_pilot_teleport_slots(unsigned char *region,unsigned char *p1) {
                    *(void**)(P2+0x70)==test_ptele_claim_room && pilot_slots[1].runtime==0x9001u && pilot_slots[1].object==test_ptele_claim &&
                    !*(void**)(test_ptele_claim+0x200) && test_pslot_singleton()==p1 && !pstk_scope_slot);
             assert(pfslot_ship_here(3)==test_ptele_claim && !pfslot_may_sit(3,test_ptele_claim));   /* slot 2's ship now */
+            /* slot 1's seat click there is refused (lockstep_ui_compslot.h: another player's ship) */
+            assert(uics_other_slot_seat(test_ptele_claim_room) && !uics_other_slot_seat(NULL));
             assert(pslot_enter(3) && pfslot_sit_down(3) && pslot_leave(3) && pslots[3].walking && !pfslots[3].reseat && pfslot_foreign==foreign+2);
             {char row[4096];assert(pfslot_status(row,sizeof(row)) && strstr(row," reseat="));}
+            /* Several players on one ship: slot 3 on foot in slot 2's ship sits at its gunner's post (another player's ship of
+             * its faction): aboard, its own ship and slot ship kept, P_3 in that ship's room, no take; released, the post
+             * and the ship go with the seat. A post of a ship of another faction: nothing (counted foreign). */
+            {   const pslot_slot gwas=pslots[3];const pfslot_slot fwas=pfslots[3];int pilot=0,pos_was=0;
+                memcpy(&pilot,pnat_base+PSLOT_PILOT_POSITION,4);const int gunner=pilot+7;memcpy(&pos_was,pslots[3].player+PFSLOT_POSITION,4);
+                const unsigned char seat_was=pfslots[3].fpc?pfslots[3].fpc[PFSLOT_FPC_SEAT]:0,flag_was=pslots[3].player[PFOOT_PLAYER_FLAG];
+                const unsigned char active_was=X4B(pnat_base,PFOOT_ACTIVE)[0];
+                unsigned char *own=pslots[3].ship;const uint64_t own_rt=pilot_slots[2].runtime;const LONG64 sits=pfslot_aboard_sits,f2=pfslot_foreign;
+                assert(pfslot_may_post(3,test_ptele_claim) && !pfslot_may_post(3,own));
+                test_ptele_claimed=0;   /* another faction's ship: no post for this slot there */
+                assert(pslot_enter(3) && pfslot_sit_down_at(3,gunner) && pslot_leave(3) && pslots[3].walking && !pslots[3].aboard && pfslot_foreign==f2+1);
+                test_ptele_claimed=1;
+                assert(pslot_enter(3) && pfslot_sit_down_at(3,gunner) && pslot_leave(3));
+                pslot_slot *g=&pslots[3];int at=0;memcpy(&at,g->player+PFSLOT_POSITION,4);
+                assert(g->seated && g->at_post==gunner && g->aboard==test_ptele_claim && g->docked && !g->controller && !g->walking &&
+                       !pfslots[3].walking && at==gunner && g->ship==own && pilot_slots[2].runtime==own_rt &&
+                       *(void**)(g->player+0x70)==test_ptele_claim_room && pfslot_aboard_sits==sits+1);
+                {char row[4096];assert(pfslot_status(row,sizeof(row)) && strstr(row," aboard="));}
+                /* No body back at the seat's room while aboard (6 Dec, 185 body_parent): P_3 stays parked in that ship's room. */
+                assert(!pfbody_seat_ok(3));
+                g->aboard=NULL;const int seat_ok=pfbody_seat_ok(3);g->aboard=test_ptele_claim;
+                assert(seat_ok==((pslot_mask>>2&1u) && !g->roomless && g->room && !pilot_slots[2].dead));
+                assert(pslot_release(3) && !g->seated && !g->at_post && !g->aboard);
+                pslots[3]=gwas;pfslots[3]=fwas;memcpy(pslots[3].player+PFSLOT_POSITION,&pos_was,4);
+                if(pfslots[3].fpc) pfslots[3].fpc[PFSLOT_FPC_SEAT]=seat_was;
+                pslots[3].player[PFOOT_PLAYER_FLAG]=flag_was;X4B(pnat_base,PFOOT_ACTIVE)[0]=active_was;pfslot_aboard_sits=sits;pfslot_foreign=f2;}
             /* back for the blocks below: slot 2 on foot on the bridge again (its seat the fighter again below), slot 3 too */
             assert(pslot_release(2) && !pslots[2].seated);
             pilot_slots[1].resolved=1;pilot_slots[1].object=test_ptele_home[0];pilot_slots[1].runtime=0x7001u;pilot_slots[1].renewed=1;
@@ -407,6 +498,74 @@ static void test_pilot_teleport_slots(unsigned char *region,unsigned char *p1) {
         }
         /* Nothing due: the pass does nothing more (X4 asks again where it still wants to). */
         assert(pvehk_pass(2,take+6) && pslots[2].walking && pslots[2].ship==test_ptele_home[0]);
+        /* A continued session's slots where they were saved (lockstep_pilot_start.h). Slot 2 on foot on the bridge: its first seat
+         * in its own ship is untaken and no body's, its controls are left alone, and in the window it stands at the saved
+         * place in that room. A room that is not there: the seat stays. Slot 3 in its suit: out, with the ship it left. */
+        {   pslot_slot *x=&pslots[2];pdeath_slot *d=&pdeath_slots[2];float m[16];
+            const pstart_slot foot={PSTART_FOOT,0x3eaa7u,{1.5f,0.25f,-2.0f,1.0f,0.0f},{0}},gone={PSTART_FOOT,0xdeadu,{0},{0}},suit={PSTART_SUIT,0x3ce11u,{0},{0}};
+            pstart_posrot(foot.place,m);
+            assert(m[0]==1.5f && m[1]==0.25f && m[2]==-2.0f && m[4]==0.0f && m[6]==-1.0f && m[9]==1.0f && m[12]==1.0f && m[14]==0.0f);
+            pstart_reverse_test=test_ptele_reverse;test_ptele_ids[4]=0x22fcc2u;test_ptele_objects[4]=bridge;(void)pdeath_take_events();
+            for(unsigned pass=0;pass<2;pass++) {   /* the room gone, then there */
+                assert(pslot_release(2) && !x->seated);pfslots[2].walking=0;
+                pilot_slots[1].resolved=1;pilot_slots[1].object=test_ptele_home[0];pilot_slots[1].runtime=0x7001u;pilot_slots[1].renewed=1;
+                pstart[2]=pass?foot:gone;
+                assert(pslot_seat(2) && x->seated && x->docked && !x->controller && !x->walking && !phelm_board && !pfbody_seat_ok(2));
+                assert(pfslot_undocked() && x->docked && !x->controller);
+                assert(pstart_pass(2,pilot_start+PSTART_LAG-1) && !x->walking && pstart[2].kind==PSTART_FOOT);
+                test_ptele_room_count=test_ptele_post_count=0;
+                const pfbody_mark_fn mark_was=pfbody_mark;const unsigned char placed_was=P2[PFBODY_PLACED],ship_was=test_ptele_home[0][PFBODY_PLACED];
+                pfbody_mark=test_pfbody_mark;P2[PFBODY_PLACED]=0;test_ptele_home[0][PFBODY_PLACED]=1;
+                assert(pstart_pass(2,pilot_start+PSTART_LAG) && !pstart[2].kind && !pstk_scope_slot && test_pslot_singleton()==p1);
+                assert(P2[PFBODY_PLACED]==pass);   /* on foot: in the universe for X4 and MD */
+                pfbody_mark=mark_was;P2[PFBODY_PLACED]=placed_was;test_ptele_home[0][PFBODY_PLACED]=ship_was;
+                const char *e=pdeath_take_events();
+                if(!pass) {assert(e && strstr(e,"nostart:2") && !x->walking && x->docked && !test_ptele_room_count && x->ship==test_ptele_home[0]);continue;}
+                assert(e && strstr(e,"board:2") && x->walking && pfslots[2].walking && !x->docked && !x->controller && x->ship==test_ptele_home[0]);
+                assert(x->walk_room==bridge && pslot_at(x)==bridge && *(void**)(P2+0x70)==bridge && test_ptele_room_count==1 &&
+                       test_ptele_room_calls[0].self==P2 && test_ptele_room_calls[0].room==bridge && test_ptele_room_calls[0].scope==2);
+            }
+            assert(pstart_pass(2,pilot_start+PSTART_LAG+1) && x->walking);   /* nothing more */
+            /* At a post aboard: on foot there, then at that post of the ship around it in the same step (its own ship stays its
+             * ship); a post this X4 does not have, the pilot's, or a ship of another faction: it stands there. */
+            {   static unsigned char table[0x60],names[3][32];void *begin=names,*end=names+3,*at=table,*was=NULL;int pilot=0;
+                memset(names,0,sizeof(names));memcpy(names[1],"pilotcontrol",12);*(uint64_t*)(names[1]+0x10)=12;*(uint64_t*)(names[1]+0x18)=15;
+                memcpy(names[2],"gunnercontrol",13);*(uint64_t*)(names[2]+0x10)=13;*(uint64_t*)(names[2]+0x18)=15;
+                memcpy(table+0x40,&begin,8);memcpy(table+0x48,&end,8);
+                memcpy(&was,pnat_base+PSLOT_POST_NAMES,8);memcpy(pnat_base+PSLOT_POST_NAMES,&at,8);
+                memcpy(&pilot,pnat_base+PSLOT_PILOT_POSITION,4);{const int one=1;memcpy(pnat_base+PSLOT_PILOT_POSITION,&one,4);}
+                pfslot_owner_test=test_ptele_owner;
+                const char *const posts[]={"nosuchpost","pilotcontrol","gunnercontrol"};
+                for(unsigned i=0;i<3;i++) {
+                    const LONG64 sits=pfslot_aboard_sits;
+                    assert(pslot_release(2));pfslots[2].walking=0;
+                    pilot_slots[1].resolved=1;pilot_slots[1].object=test_ptele_home[0];pilot_slots[1].runtime=0x7001u;pilot_slots[1].renewed=1;
+                    pstart[2]=foot;memcpy(pstart[2].post,posts[i],strlen(posts[i])+1);
+                    void *const dock=*(void**)(test_ptele_home[0]+0x70);memset(test_ptele_home[0]+0x70,0,8);   /* its own ship not under this one */
+                    test_ptele_room_count=test_ptele_post_count=0;
+                    assert(pslot_seat(2) && pstart_pass(2,pilot_start+PSTART_LAG) && !pstart[2].kind && x->ship==test_ptele_home[0] && pslot_at(x)==bridge);
+                    if(i<2) assert(x->walking && !x->at_post && !x->aboard && pfslot_aboard_sits==sits);
+                    else assert(!x->walking && !pfslots[2].walking && x->docked && x->at_post==2 && x->aboard==test_ptele_carrier && pfslot_aboard_sits==sits+1 && !pfbody_seat_ok(2));
+                    memcpy(test_ptele_home[0]+0x70,&dock,8);
+                }
+                /* back on foot on the bridge for what follows */
+                assert(pslot_release(2));pfslots[2].walking=0;pfslot_owner_test=NULL;
+                pilot_slots[1].resolved=1;pilot_slots[1].object=test_ptele_home[0];pilot_slots[1].runtime=0x7001u;pilot_slots[1].renewed=1;
+                pstart[2]=foot;test_ptele_room_count=test_ptele_post_count=0;
+                assert(pslot_seat(2) && pstart_pass(2,pilot_start+PSTART_LAG) && x->walking);
+                memcpy(pnat_base+PSLOT_POST_NAMES,&was,8);memcpy(pnat_base+PSLOT_PILOT_POSITION,&pilot,4);(void)pdeath_take_events();
+            }
+            {   unsigned char *const ship=pslots[3].ship;void *was=NULL,*const suit_vt=X4B(pnat_base,PVEH_SUIT_VTABLE);const pdeath_slot d_was=*d;
+                memcpy(&was,ship,8);memset(d,0,sizeof(*d));
+                pstart[3]=suit;assert(pstart_pass(3,take+2) && !d->out && !pstart[3].kind);   /* no suit: its seat stays */
+                memcpy(ship,&suit_vt,8);
+                pstart[3]=suit;assert(pstart_pass(3,take+2) && d->out==2 && d->home==0x7002u && !pstart[3].kind);
+                memcpy(ship,&was,8);*d=d_was;memset(&pvehk_watch[2],0,sizeof(pvehk_watch[2]));
+                const char *e=pdeath_take_events();assert(e && strstr(e,"nostart:3") && strstr(e,"suited:3"));
+            }
+            pilot_slots[1].dead=1;pstart[2]=foot;assert(pstart_pass(2,pilot_start+PSTART_LAG) && !pstart[2].kind);pilot_slots[1].dead=0;
+            pstart_reverse_test=NULL;test_ptele_ids[4]=0;test_ptele_objects[4]=NULL;
+        }
         /* GET_UP on the bridge: slot 2 sits down in the ship it left, stored in the transport: the docked seat, no take. */
         {   int (*const docked_test)(const unsigned char*)=pfslot_ship_docked_test;pfslot_ship_docked_test=NULL;
             assert(pslot_enter(2) && pfslot_sit_down(2) && pslot_leave(2));

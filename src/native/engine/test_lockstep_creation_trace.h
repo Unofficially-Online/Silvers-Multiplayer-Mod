@@ -115,7 +115,7 @@ static unsigned test_creation_api_failure,test_creation_protect_calls;
 static BOOL WINAPI test_creation_protect(LPVOID address,SIZE_T size,DWORD protection,PDWORD prior) {
     ++test_creation_protect_calls;
     if(test_creation_api_failure==1 && test_creation_protect_calls==2)return FALSE;
-    return VirtualProtect(address,size,protection,prior);
+    return test_system_protect(address,size,protection,prior);   /* the system's: this hook stands for it */
 }
 static BOOL WINAPI test_creation_flush(HANDLE process,LPCVOID address,SIZE_T size) {
     return test_creation_api_failure==2?FALSE:FlushInstructionCache(process,address,size);

@@ -592,7 +592,7 @@ class MirrorTests(unittest.TestCase):
     def test_the_bodies_park_around_every_get_up(self):
         # Live footlook: bodies + slot 1's get-up ended both X4s; every body leaves the tree in the pass of any get-up.
         native = (ENGINE/'lockstep_pilot_native.h').read_text(encoding='utf-8')
-        after_replay = native.split('if(!pstk_frame(tick,&why)) return pnat_fail(why);', 1)[1]
+        after_replay = native.split('!pstk_frame(tick,&why)) return pnat_fail(why);', 1)[1]
         self.assertLess(after_replay.index('pfbody_guard(tick)'), after_replay.index('pslot_replay(tick)'))
         self.assertIn('pfoot_state!=PFOOT_SEATED', BODY_H)
         self.assertIn('pfslot_getup_due(tick)', BODY_H)

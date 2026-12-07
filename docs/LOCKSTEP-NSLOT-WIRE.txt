@@ -282,7 +282,12 @@ Stalls. --stall-report-ms (1000): NATIVE_GATE STALL slot=S tick=T when the
 others have waited that long for S's report of the next tick (also in the
 report's adaptive.stalls). --stall-drop-ms (0 = never): past it the relay drops
 S from that tick: its later blobs are empty, the mask names it, digests are
-compared among the others, it gets NGDROP; the others go on. Slot-bound inputs
+compared among the others, it gets NGDROP; the others go on. A client that stops
+for good says so, three copies of
+  NGLEAVE|1|<token>|<slot>|<reason>  (protocols 3 to 5, from its report address;
+    reason: its gate's stop reason, 6 when its X4 quits; never answered)
+and with a drop bound the relay drops it as soon as the others wait for it
+(NATIVE_GATE LEFT, then DROP), not after the bound. Slot-bound inputs
 (pilot records of S's ship) then miss and stop the session (91) until drop and
 rejoin (roadmap D15) give a dropped slot's ship a defined state.
 
@@ -435,10 +440,14 @@ Messages (protocol 5 relay port):
   NGFWDON|5|<token>|<slot>|1        client -> relay with its tick 0 report (and every resend of it): this client runs on
                                     copies. The relay plans from the pairs only when every client said so before the
                                     plan; otherwise as plain protocol 5 (k from each round trip), nothing forwarded.
+                                    Beside it NGFWDON|5|<token>|<slot>|16: the widest window W = k+m this client can run.
+  NGFWDW|5|<token>|<slot>|<W>       relay -> client beside its pings (6 December 2026): run up to W. Sent when every
+                                    client named one before the plan; a relay or client of an older release knows
+                                    neither, and W stays 8. Relay --adaptive-forward-window 8..16 (default 16).
   NGFWD|5|<token>|<to>|<from>|<tick>|<blob>   relay -> every other client still in the session, at the report's first
                                     arrival and again with each resend of it; never a dropped slot's from its drop on.
 Plan: k = the window for the slowest pair's path, half of each one's p90 round trip summed ((r_i + r_j)/2 + margin +
-frame); no slack (no raises: the relay makes no schedule change while forwarding); m = 8 - k. The relay takes reports up
+frame); no slack (no raises: the relay makes no schedule change while forwarding); m = W - k. The relay takes reports up
 to m ticks past its newest permit.
 Client rules (lockstep_adaptive.h): with one schedule entry, a tick T whose permit is not held runs on copies when T is
 the apply tick of the next source c (T = c + lag), T <= F + m (F: the newest tick whose permit, and every earlier one, it
@@ -454,6 +463,28 @@ forwarding lag does not, and in the first live pair (200 ms) the near client wai
 (1,311 late render frames in 3,000 steps against 159; its drawn turn jerked). When a step's inputs are first held after
 its pace deadline (the render-only gap waited for them), the origin moves once by the difference plus 2 ms; the rate
 stays 1/hz. FRAME_TIMING: pace_slips= pace_slipped_us= pace_rebases=.
+
+DYNAMIC STEP RATE: PROTOCOLS 4 AND 5 (6 DECEMBER 2026, ON BY DEFAULT, WINDOWS GATE)
+The session's step rate (native_gate_tick_hz, dt = 1/hz) changes during play: the relay decides from the clients' load and
+every client switches dt at the same step (src/native/engine/lockstep_tick_rate.h, tools/dev/native_gate_tick_rate.py).
+Switch: client native_gate_tick_dynamic = 'MIN:MAX' (default '20:35'; false: one rate), relay --tick-dynamic MIN:MAX; both
+widen the range to hold the start rate. Not with peer links, wire crypto, protocol 3 or the Linux gate.
+A permit carries the newest rate entry the relay held when it issued it, ~E.N.H (epoch from 1, first step, rate), after
+the window (protocol 4: k~E.N.H, k/<mask>~E.N.H) or the mask (protocol 5: mm~E.N.H); none before the first entry: then the
+wire is a fixed rate's, byte for byte. A resent permit carries what it carried first.
+  NGLOAD|1|<token>|<slot>|<tick>|<mean busy us>|<steps>|<max busy us>|<hz>|<frame us>   client -> relay twice a second: the
+                                    steps' own work (period less pace hold, permit wait and midstep). Never answered;
+                                    advisory: nothing of the simulation reads it.
+Relay: N >= the newest permit + 21, past every step a client may run ahead on (16); the next entry only once every client
+reported step N; none while a join runs, and none before every played slot has sent an NGLOAD (a gate that cannot read the
+field sends none, so it never gets one). Every step's real time is checked against the schedule.
+Client: the next epoch is adopted when its step lies past its last one; a held epoch must be the same; anything else stops
+(232). A joiner takes step T's rate from its package and the first entry it sees in any epoch.
+<frame us> is what one more drawn frame takes on that client (0: it draws none): the relay leaves room for one or more.
+The input delay may follow the rate (relay --adaptive-delay with --adaptive-early; protocol 5):
+  NGDELAY|5|<token>|<slot>|1   client -> relay beside its tick 0 report: it can (as NGEARLY)
+Then every schedule entry's pilot delay is its lag, and an entry may change both, also while the clients forward; its first
+changed tick lies 20 steps past the newest permit (lockstep_pilot_early.h, "follows").
 
 PEER LINKS: EXTENSION 1 OVER PROTOCOL 4 (1 NOVEMBER 2026, OPT-IN)
 Why: with the relay alone, every client's own report makes the relay round

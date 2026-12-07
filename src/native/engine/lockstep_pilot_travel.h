@@ -35,6 +35,14 @@
  * routine runs where X4 runs it: the same on every client, and the activity is in the pilot receipt (PUIREP).
  * Not covered: md/modes.xml's sounds and cockpit tint for a travel start of slot k (the adapter's, as for slot k's key);
  * the Linux gate (no twin: a mixed session leaves this off).
+ * The cruise (6 Dec hand test: player 2 opened the map at 2,224 m/s out of travel and its ship came down to 290 m/s by the
+ * time it closed, five seconds later; player 1's throttle was at 0): a menu over manual flight hands the ship to its Agent
+ * (0xd9c250: steering model 6, behaviour 0x28, U::Path::PlayerAutoPilotBehaviour), whose slot 17 0xed0a60 gives the player's
+ * Agent (+0xf79) its speed: the forward key's input 0x2f4b790, else the throttle 0x2f4b760, times the Agent's top speed
+ * +0x364. The pathing pass calls it, where those globals are player 1's: slot k's ship flew at player 1's throttle. Slot 5
+ * 0xed09f0 (does the ship roll level) reads player 1's roll input and assist likewise. Both vtable entries go through a rule
+ * here: for slot k's ship the same answer from slot k's own values (its store, which no scope holds while the frame thread
+ * waits for the pass); any other ship, or slot k's own scope open: X4's.
  * Pins (refuse the arming): the three routines, the player test, the two thunks and a block around each site, the sites'
  * calls as X4's. Installed before the snapshot load (nothing runs them then); every gate tick checks the sites (stop 238,
  * why site_lost); the stop restores them. Status PILOT_TRAVEL. */
@@ -91,7 +99,9 @@ static const struct {unsigned rva,size;const char *sha;} ptrv_fn_pins[]={
     {PTRV_PLAYER_SHIP,0x80u,"96315d9de27d35313ebffdbd4a99dec44c819a850762d8b01b9d720000606718"},
     {PTRV_POST_NOW,807u,"5ca12a5d17041238645af6d6028c718bb3714cc53e9dd6963769d51827087c0d"},   /* the posts' PostEvent */
     {0x6d0f10u,0x48u,"bed221d50ca1413af479eeccca2a0ba5a7bf9b0fce763dd7c25674417627e072"},   /* the two event thunks */
-    {0x6d0a70u,0x0du,"c06b9a134d2de5ffd098e0297fb5b4dfbc22d28cb1aea568af3fa3700913e91e"}};
+    {0x6d0a70u,0x0du,"c06b9a134d2de5ffd098e0297fb5b4dfbc22d28cb1aea568af3fa3700913e91e"},
+    {0xed0a60u,0xafu,"6e3f62d881e9286fda6c9810fff0e9c6ab3a275bee2ae61d9a9873c3b8423d9c"},   /* the cruise: speed, roll */
+    {0xed09f0u,0x6bu,"53b77c2e6436a1ed471cd13b843597a59f45a2af38717f479acfe9e589650c53"}};
 typedef uintptr_t (*ptrv_fn)(void *ship,double duration);   /* the disrupt reads xmm1; the others ignore it */
 static int ptrv_armed,ptrv_installed;
 static const char *ptrv_why="-",*ptrv_check_why="-";
@@ -231,6 +241,76 @@ static void ptrv_bytes(unsigned i,const unsigned char *to,unsigned char out[6]) 
     else {out[0]=s->op==PTRV_OP_CALL?0xe8:0xe9;memcpy(out+1,&rel,4);out[5]=0;}
 }
 static void ptrv_original(unsigned i,unsigned char out[6]) {ptrv_bytes(i,X4P(ptrv_sites[i].target),out);}
+/* ---- the cruise under a menu ('The cruise' in the header) ---- */
+#define PTRV_CRUISE_SPEED 0xed0a60u       /* U::Path::PlayerAutoPilotBehaviour slot 17: (this, float[8]) -> 0 */
+#define PTRV_CRUISE_SPEED_ENTRY 0x2c51b20u
+#define PTRV_CRUISE_ROLL 0xed09f0u        /* slot 5: (this) -> whether the ship rolls level */
+#define PTRV_CRUISE_ROLL_ENTRY 0x2c51ac0u
+#define PTRV_CRUISE_OWN 0xf79u            /* Agent: flown by a player */
+#define PTRV_CRUISE_SHIP 0xef0u           /* Agent: its ship */
+#define PTRV_CRUISE_TOP 0x364u            /* Agent: top speed now */
+#define PTRV_CRUISE_ROLL_INPUT 0x2f4b758u
+#define PTRV_CRUISE_THROTTLE 0x2f4b760u
+#define PTRV_CRUISE_FORWARD 0x2f4b790u
+#define PTRV_CRUISE_AUTOROLL 0x2f4b9beu   /* the user option, the session's on every client */
+static volatile LONG64 ptrv_cruise_calls,ptrv_cruise_slots;
+static int ptrv_cruise_done;
+static uintptr_t (*ptrv_cruise_test)(unsigned rva,void *self,float *speed);
+/* The slot 2..N whose ship this behaviour flies (0: X4's own answer holds), its Agent. */
+static unsigned ptrv_cruise_slot(unsigned char *self,unsigned char **agent_out) {
+    unsigned char *model=NULL,*agent=NULL,*ship=NULL,own=0;
+    if(!ptrv_installed || !read_local(self+8,&model,8) || !model || !read_local(model+0x10,&agent,8) || !agent ||
+       !read_local(agent+PTRV_CRUISE_OWN,&own,1) || !own || !read_local(agent+PTRV_CRUISE_SHIP,&ship,8)) return 0;
+    const unsigned k=ptrv_slot_of(ship);
+    if(!k || pstk_scope_slot==k) return 0;
+    *agent_out=agent;return k;
+}
+static uintptr_t ptrv_cruise_original(unsigned rva,unsigned char *self,float *speed) {
+    if(ptrv_cruise_test) return ptrv_cruise_test(rva,self,speed);
+    return ((uintptr_t(*)(void*,float*))(void*)(X4P(rva)))(self,speed);
+}
+/* speed: the linear velocity wanted so far (x y z and a fourth), the angular one (+0x10): X4 scales both down to the
+ * cruise speed, then adds it ahead. */
+static uintptr_t ptrv_cruise_speed(unsigned char *self,float *speed) {
+    unsigned char *agent=NULL;float ahead=0.0f,throttle=0.0f,top=0.0f;
+    InterlockedIncrement64(&ptrv_cruise_calls);
+    const unsigned k=ptrv_cruise_slot(self,&agent);
+    if(!k || !uirep_store_read(&pslots[k],PTRV_CRUISE_FORWARD,&ahead,4) || !uirep_store_read(&pslots[k],PTRV_CRUISE_THROTTLE,&throttle,4) ||
+       !read_local(agent+PTRV_CRUISE_TOP,&top,4)) return ptrv_cruise_original(PTRV_CRUISE_SPEED,self,speed);
+    InterlockedIncrement64(&ptrv_cruise_slots);
+    if(fabsf(ahead)<0.0001f) ahead=throttle;
+    ahead*=top;
+    const float square=speed[0]*speed[0]+(speed[1]*speed[1]+speed[2]*speed[2]),length=sqrtf(square);
+    if(length>=0.0001f && length>ahead) {const float scale=ahead/length;for(unsigned i=0;i<8;i++) speed[i]*=scale;}
+    speed[2]+=ahead;
+    return 0;
+}
+static uintptr_t ptrv_cruise_roll(unsigned char *self,float *unused) {
+    unsigned char *agent=NULL,option=0;float roll=0.0f;
+    InterlockedIncrement64(&ptrv_cruise_calls);
+    const unsigned k=ptrv_cruise_slot(self,&agent);
+    if(!k || !uirep_store_read(&pslots[k],PTRV_CRUISE_ROLL_INPUT,&roll,4)) return ptrv_cruise_original(PTRV_CRUISE_ROLL,self,unused);
+    InterlockedIncrement64(&ptrv_cruise_slots);
+    return fabsf(roll)<0.0001f && pslots[k].assist[1] && read_local(X4P(PTRV_CRUISE_AUTOROLL),&option,1) && option;
+}
+static int ptrv_cruise_install(void) {
+    if(!script_rng_slot_swap(PTRV_CRUISE_SPEED_ENTRY,X4P(PTRV_CRUISE_SPEED),(void*)ptrv_cruise_speed)) return 0;
+    if(!script_rng_slot_swap(PTRV_CRUISE_ROLL_ENTRY,X4P(PTRV_CRUISE_ROLL),(void*)ptrv_cruise_roll)) {
+        (void)script_rng_slot_swap(PTRV_CRUISE_SPEED_ENTRY,(void*)ptrv_cruise_speed,X4P(PTRV_CRUISE_SPEED));return 0;
+    }
+    ptrv_cruise_done=1;return 1;
+}
+static void ptrv_cruise_restore(void) {
+    if(!ptrv_cruise_done) return;
+    const int a=script_rng_slot_swap(PTRV_CRUISE_SPEED_ENTRY,(void*)ptrv_cruise_speed,X4P(PTRV_CRUISE_SPEED));
+    const int b=script_rng_slot_swap(PTRV_CRUISE_ROLL_ENTRY,(void*)ptrv_cruise_roll,X4P(PTRV_CRUISE_ROLL));
+    if(!a || !b) ptrv_why="restore";
+    ptrv_cruise_done=0;
+}
+static int ptrv_cruise_owned(void) {
+    return !ptrv_cruise_done || (*(void*volatile*)(X4P(PTRV_CRUISE_SPEED_ENTRY))==(void*)ptrv_cruise_speed &&
+                                 *(void*volatile*)(X4P(PTRV_CRUISE_ROLL_ENTRY))==(void*)ptrv_cruise_roll);
+}
 /* jmp [rip]; abs64 rule */
 static void ptrv_write_trampoline(unsigned char *p,unsigned i) {p[0]=0xff;p[1]=0x25;memset(p+2,0,4);memcpy(p+6,&ptrv_rules[i],8);}
 static int ptrv_pins(void) {
@@ -263,6 +343,7 @@ static unsigned char *ptrv_alloc_page(void) {
 static void ptrv_uninstall(void) {
     if(!ptrv_installed) return;
     ptrv_installed=0;   /* the rules call X4's routines as they are from here on */
+    ptrv_cruise_restore();
     for(unsigned i=0;i<PTRV_SITES;i++) {
         unsigned char original[6];ptrv_original(i,original);
         if(!view_cas_bytes(ptrv_sites[i].site,ptrv_patched[i],original,ptrv_length(i))) ptrv_why="restore";
@@ -287,10 +368,12 @@ static int ptrv_install(void) {
             ptrv_installed=0;ptrv_why="site";return 0;
         }
     }
+    if(!ptrv_cruise_install()) {ptrv_uninstall();ptrv_why="cruise";return 0;}
     return 1;
 }
 static int ptrv_check(void) {
     if(!ptrv_installed) return 1;
+    if(!ptrv_cruise_owned()) {if(!strcmp(ptrv_check_why,"-")) ptrv_check_why="cruise_lost";return 0;}
     for(unsigned i=0;i<PTRV_SITES;i++) {
         unsigned char now[6];
         if(!read_local(X4P(ptrv_sites[i].site),now,ptrv_length(i)) || memcmp(now,ptrv_patched[i],ptrv_length(i))) {
@@ -310,11 +393,12 @@ static int ptrv_arm(void) {
 }
 static int ptrv_status(char *out,size_t capacity) {
     int n=snprintf(out,capacity,"installed=%d calls=%lld/%lld/%lld/%lld slot=%lld/%lld/%lld scoped=%lld/%lld/%lld inside=%lld busy=%lld "
-        "refused=%lld stops=%lld told=%lld activity=%lld deferred=%lld resumed=%lld why=%s check=%s last=",ptrv_installed,(long long)ptrv_calls[0],(long long)ptrv_calls[1],(long long)ptrv_calls[2],
+        "refused=%lld stops=%lld told=%lld activity=%lld deferred=%lld resumed=%lld cruise=%lld/%lld why=%s check=%s last=",ptrv_installed,(long long)ptrv_calls[0],(long long)ptrv_calls[1],(long long)ptrv_calls[2],
         (long long)ptrv_calls[3],
         (long long)ptrv_slot_calls[0],(long long)ptrv_slot_calls[1],(long long)ptrv_slot_calls[2],(long long)ptrv_scoped[0],(long long)ptrv_scoped[1],
         (long long)ptrv_scoped[2],(long long)ptrv_inside,(long long)ptrv_busy,(long long)ptrv_refused,(long long)ptrv_stops,(long long)ptrv_told,
-        (long long)uirep_activity_told,(long long)uirep_travel_deferred,(long long)ptrv_resumed,ptrv_why,ptrv_check_why);
+        (long long)uirep_activity_told,(long long)uirep_travel_deferred,(long long)ptrv_resumed,
+        (long long)ptrv_cruise_slots,(long long)ptrv_cruise_calls,ptrv_why,ptrv_check_why);
     const LONG64 count=ptrv_row_count,first=count>(LONG64)PTRV_ROWS?count-(LONG64)PTRV_ROWS:0;
     for(LONG64 j=first;n>0 && (size_t)n<capacity && j<count;j++) {   /* tick:site:slot:activity before>after:mode */
         const ptrv_row *r=&ptrv_rows[(uint64_t)j%PTRV_ROWS];

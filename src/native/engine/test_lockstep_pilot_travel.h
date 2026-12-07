@@ -37,7 +37,58 @@ static void tptrv_activity_tell(unsigned k,const unsigned char *event) {tptrv_te
 static void tptrv_setter(void *player,int activity) {
     if(activity!=7) memcpy((unsigned char*)player+UIREP_PLAYER_ACTIVITY,&activity,4);   /* 7: the setter refuses it */
 }
+/* The cruise under a menu: slots 2, 3 and 8 fly at their own throttle, player 1's whatever it is; the forward key before
+ * the throttle; a wanted velocity above the cruise scaled down with its turn; other ships, slot 1's, an AI's Agent, the
+ * slot's own scope and off: X4's. */
+static unsigned tcru_calls,tcru_rva;
+static uintptr_t tcru_original(unsigned rva,void *self,float *speed) {(void)self;(void)speed;++tcru_calls;tcru_rva=rva;return 0x77u;}
+static void tcru_store(unsigned k,unsigned rva,float value) {
+    unsigned n=0;
+    for(unsigned i=0;i<VPL_REGION_COUNT;i++) {
+        const vpl_region *q=&vpl_regions[i];
+        if(q->base!=VPL_BASE_IMAGE || !(PSLOT_CLASSES>>q->cls&1u)) continue;
+        if(rva>=q->offset && rva+4<=q->offset+q->size) {memcpy(pslots[k].store+n+(rva-q->offset),&value,4);return;}
+        n+=q->size;
+    }
+    assert(0);
+}
+static int tcru_near(float a,float b) {return fabsf(a-b)<=1e-4f*(1.0f+fabsf(b));}
+static void test_pilot_cruise(void) {
+    static unsigned char agent[0x1000],model[0x40],self[0x20],ships[PILOT_SLOTS+1][0x40];unsigned char *p;
+    static pslot_slot kept[PILOT_SLOTS+1];memcpy(kept,pslots,sizeof(kept));const unsigned scope_was=pstk_scope_slot;const int installed_was=ptrv_installed;
+    memset(pslots,0,sizeof(pslots));memset(tptrv_ships,0,sizeof(tptrv_ships));pstk_scope_slot=0;
+    for(unsigned k=2;k<=PILOT_SLOTS;k++) {tptrv_ships[k]=ships[k];pslots[k].length=VPL_BLOCK_MAX;tcru_store(k,PTRV_CRUISE_THROTTLE,0.1f*(float)k);}
+    ptrv_slot_ship_test=tptrv_slot;ptrv_cruise_test=tcru_original;ptrv_installed=1;ptrv_cruise_calls=ptrv_cruise_slots=0;
+    p=model;memcpy(self+8,&p,8);p=agent;memcpy(model+0x10,&p,8);agent[PTRV_CRUISE_OWN]=1;
+    {const float top=400.0f;memcpy(agent+PTRV_CRUISE_TOP,&top,4);}
+    const unsigned slots[3]={2,3,8};
+    for(unsigned j=0;j<3;j++) {
+        const unsigned k=slots[j];const float cruise=40.0f*(float)k;
+        p=ships[k];memcpy(agent+PTRV_CRUISE_SHIP,&p,8);tcru_calls=0;
+        float v[8]={0};   /* nothing wanted: straight ahead at its own throttle */
+        assert(!ptrv_cruise_speed(self,v) && !tcru_calls && tcru_near(v[2],cruise) && !v[0] && !v[1] && !v[4]);
+        float w[8]={0,3000.0f,4000.0f,0,0.5f,0,0,0};   /* 5,000 wanted: scaled to the cruise, its turn too, the cruise ahead */
+        ptrv_cruise_speed(self,w);
+        assert(tcru_near(w[1],0.6f*cruise) && tcru_near(w[2],0.8f*cruise+cruise) && tcru_near(w[4],0.5f*cruise/5000.0f));
+        float small[8]={1.0f,0,0,0,0.5f,0,0,0};ptrv_cruise_speed(self,small);assert(small[0]==1.0f && small[4]==0.5f && tcru_near(small[2],cruise));
+        tcru_store(k,PTRV_CRUISE_FORWARD,1.0f);   /* the forward key: full ahead */
+        memset(v,0,sizeof(v));ptrv_cruise_speed(self,v);assert(tcru_near(v[2],400.0f));
+        tcru_store(k,PTRV_CRUISE_FORWARD,0.0f);
+        tcru_store(k,PTRV_CRUISE_ROLL_INPUT,0.5f);pslots[k].assist[1]=1;assert(!ptrv_cruise_roll(self,NULL) && !tcru_calls);   /* it rolls by hand */
+        tcru_store(k,PTRV_CRUISE_ROLL_INPUT,0.0f);pslots[k].assist[1]=0;assert(!ptrv_cruise_roll(self,NULL) && !tcru_calls);   /* assist off */
+        pstk_scope_slot=k;assert(ptrv_cruise_speed(self,v)==0x77u && tcru_calls==1 && tcru_rva==PTRV_CRUISE_SPEED);pstk_scope_slot=0;
+    }
+    tcru_calls=0;float v[8]={0};
+    agent[PTRV_CRUISE_OWN]=0;ptrv_cruise_speed(self,v);agent[PTRV_CRUISE_OWN]=1;   /* an AI's Agent */
+    p=ships[1];memcpy(agent+PTRV_CRUISE_SHIP,&p,8);ptrv_cruise_speed(self,v);       /* slot 1's ship */
+    p=ships[2];memcpy(agent+PTRV_CRUISE_SHIP,&p,8);ptrv_installed=0;ptrv_cruise_speed(self,v);assert(ptrv_cruise_roll(self,NULL)==0x77u);
+    assert(tcru_calls==4 && tcru_rva==PTRV_CRUISE_ROLL && !v[2] && ptrv_cruise_slots==3*6 && ptrv_cruise_calls==3*7+4);
+    ptrv_installed=installed_was;ptrv_slot_ship_test=NULL;ptrv_cruise_test=NULL;ptrv_cruise_calls=ptrv_cruise_slots=0;
+    memcpy(pslots,kept,sizeof(kept));pstk_scope_slot=scope_was;
+    printf("pilot cruise: slots 2, 3 and 8 under a menu at their own throttle, the forward key, the roll, X4's for the rest PASS\n");
+}
 static void test_pilot_travel(void) {
+    test_pilot_cruise();
     static unsigned char players[PILOT_SLOTS+1][0x6b00],ships[PILOT_SLOTS+1][0x100],npc[0x100];
     pslot_slot kept[PILOT_SLOTS+1];memcpy(kept,pslots,sizeof(kept));const unsigned scope_was=pstk_scope_slot;
     for(unsigned k=0;k<=PILOT_SLOTS;k++) {memset(&pslots[k],0,sizeof(pslots[k]));memset(players[k],0,sizeof(players[k]));pslots[k].player=players[k];}
@@ -142,14 +193,17 @@ static void test_pilot_travel(void) {
                             strstr(row," inside=3 busy=3 refused=3 stops=3 told=3 activity=") && strstr(row," why=- check=- last=") && strstr(row,":0:8:0>1:S"));}
     /* the sites on a region of the image's shape: ours by CAS (a call, a jump, a conditional jump to the trampoline), the
      * trampolines (the rule), the tick check, X4's bytes back, a site that is not X4's refused */
-    {   unsigned char *const block=VirtualAlloc(NULL,0xe00000,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);assert(block);
+    {   unsigned char *const block=VirtualAlloc(NULL,0x2900000,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);assert(block);
         unsigned char *const region=block-0x440000u,*const saved_image=image,*const saved_page=ptrv_page;
         image=region;ptrv_page=NULL;ptrv_installed=0;ptrv_check_why="-";ptrv_why="-";
         for(unsigned i=0;i<PTRV_SITES;i++) {
-            assert(ptrv_sites[i].site>=0x440000u && ptrv_sites[i].site+6<=0x440000u+0xe00000u);
+            assert(ptrv_sites[i].site>=0x440000u && ptrv_sites[i].site+6<=0x440000u+0x2900000u);
             unsigned char o[6];ptrv_original(i,o);memcpy(region+ptrv_sites[i].site,o,ptrv_length(i));
         }
-        assert(ptrv_install() && ptrv_installed && ptrv_check());
+        void **const speed_entry=(void**)(void*)(region+PTRV_CRUISE_SPEED_ENTRY),**const roll_entry=(void**)(void*)(region+PTRV_CRUISE_ROLL_ENTRY);
+        *speed_entry=region+PTRV_CRUISE_SPEED;*roll_entry=region+PTRV_CRUISE_ROLL;
+        assert(ptrv_install() && ptrv_installed && ptrv_check() && *speed_entry==(void*)ptrv_cruise_speed && *roll_entry==(void*)ptrv_cruise_roll);
+        *roll_entry=NULL;assert(!ptrv_check() && !strcmp(ptrv_check_why,"cruise_lost"));*roll_entry=(void*)ptrv_cruise_roll;ptrv_check_why="-";
         for(unsigned i=0;i<PTRV_SITES;i++) {
             const unsigned char *at=region+ptrv_sites[i].site;const unsigned n=ptrv_length(i);int32_t rel;memcpy(&rel,at+n-4,4);
             const unsigned char *t=at+n+rel;void *to=NULL;
@@ -158,7 +212,10 @@ static void test_pilot_travel(void) {
         }
         region[ptrv_sites[0].site+2]^=1;assert(!ptrv_check() && !strcmp(ptrv_check_why,"site_lost"));region[ptrv_sites[0].site+2]^=1;ptrv_check_why="-";
         assert(ptrv_check());
-        ptrv_uninstall();assert(!ptrv_installed);
+        ptrv_uninstall();assert(!ptrv_installed && *speed_entry==region+PTRV_CRUISE_SPEED && *roll_entry==region+PTRV_CRUISE_ROLL);
+        *roll_entry=NULL;assert(!ptrv_install() && !ptrv_installed && !strcmp(ptrv_why,"cruise") && *speed_entry==region+PTRV_CRUISE_SPEED);   /* not X4's */
+        for(unsigned i=0;i<PTRV_SITES;i++) {unsigned char o[6];ptrv_original(i,o);assert(!memcmp(region+ptrv_sites[i].site,o,ptrv_length(i)));}
+        *roll_entry=region+PTRV_CRUISE_ROLL;
         for(unsigned i=0;i<PTRV_SITES;i++) {unsigned char o[6];ptrv_original(i,o);assert(!memcmp(region+ptrv_sites[i].site,o,ptrv_length(i)));}
         region[ptrv_sites[5].site]=0xcc;ptrv_why="-";assert(!ptrv_install() && !ptrv_installed && !strcmp(ptrv_why,"site"));
         for(unsigned i=0;i<PTRV_SITES;i++) if(i!=5) {unsigned char o[6];ptrv_original(i,o);assert(!memcmp(region+ptrv_sites[i].site,o,ptrv_length(i)));}
@@ -195,6 +252,9 @@ static void test_pilot_travel_image(const char *path) {
         {0x6d9634u,5,{0xe8,0xf7,0x3c,0x32,0x00}}};                 /* the disrupt's StopPlayerActivity 0x9fd330 */
     for(unsigned i=0;i<sizeof(tests)/sizeof(*tests);i++)
         assert(test_pnat_file_bytes(f,sections,count,tests[i].rva,tests[i].size,bytes) && !memcmp(bytes,tests[i].code,tests[i].size));
+    /* U::Path::PlayerAutoPilotBehaviour's slots 5 and 17 are the two pinned functions */
+    {uint64_t at=0;assert(test_pnat_file_bytes(f,sections,count,PTRV_CRUISE_SPEED_ENTRY,8,(unsigned char*)&at) && x4_rva900((uint32_t)(at-nt.OptionalHeader.ImageBase))==PTRV_CRUISE_SPEED);
+     assert(test_pnat_file_bytes(f,sections,count,PTRV_CRUISE_ROLL_ENTRY,8,(unsigned char*)&at) && x4_rva900((uint32_t)(at-nt.OptionalHeader.ImageBase))==PTRV_CRUISE_ROLL);}
     fclose(f);
     printf("pilot travel image: pins, the 11 calls of the travel routines, their 4 posts on the player and the player tests PASS\n");
 }

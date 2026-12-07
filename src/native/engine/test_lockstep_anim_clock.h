@@ -48,12 +48,114 @@ static void test_anim_clock_contexts(void) {
         pres_open=0;test_animc_scope_value=VIEW_UI_NONE;assert(!animc_context());pres_open=1;test_animc_scope_value=VIEW_UI_PRESENT;
         ui_thread=su+1;assert(!animc_context());ui_thread=GetCurrentThreadId();
         test_animc_scope_value=VIEW_UI_RENDER;assert(animc_context()==VIEW_UI_RENDER);   /* animl's answer first */
-        {char out[256];assert(animc_status(out,sizeof(out))>0 && strstr(out," present=1 "));}
+        {char out[512];assert(animc_status(out,sizeof(out))>0 && strstr(out," present=1 "));}
         ui_thread=su;pres_open=sp;render_rng_in_slot=sr2;animc_present_render=sw;animc_local_test=sl;
     }
     animl_installed=0;assert(!animl_local_context());
     animl_installed=si;animl_cache_rule=sr;animl_scope_test=ss;animl_capture_test=sc;pnat_base=sb;
     puts("animation clock contexts: render, camera and cache builds held; a player's presentation, UI, view and dispatch not; with the present switch the render pass inside a presentation scope PASS");
+}
+/* The catch-up before a due event (a docking bay's or a production module's event-driven SequenceControlUnits sampled at the
+ * game time in the simulation; not in what a client draws, not other owners, not units of quiet definitions or other control
+ * units) and the keyed pick (the thread's word seeded by site, owner key, sequence index and game time for the call, put back
+ * after; no key: native). No X4 code runs. */
+static uint32_t test_animc_class_of(const void *object) {return object?*(const uint32_t*)object:0;}
+static unsigned test_animc_samples;static void *test_animc_sampled;static double test_animc_sample_t;
+static void test_animc_sample(void *sequence,double t) {++test_animc_samples;test_animc_sampled=sequence;test_animc_sample_t=t;}
+static uint64_t test_animc_word;static uint64_t *test_animc_word_fn(void) {return &test_animc_word;}
+static uint64_t test_animc_key_value;static unsigned test_animc_key_class;
+static uint64_t test_animc_key(uint64_t id,unsigned *klass) {(void)id;*klass=test_animc_key_class;return test_animc_key_value;}
+static uint64_t test_animc_pick_seen;static void *test_animc_pick_native(void *targets) {test_animc_pick_seen=test_animc_word;test_animc_word^=0x55;return targets;}
+static void test_anim_clock_catch_up(void) {
+    double *(*sn)(void)=animc_now;uint32_t (*sc)(const void*)=animc_class;unsigned char *(*so)(uint64_t)=animc_owner_test;
+    uint64_t *(*sw)(void)=event_rng_word;unsigned (*sl)(void)=animc_local_test;const int si=animc_installed,sr=animc_local_rule;
+    const uint64_t sis=stats.issued;
+    animc_now=test_animc_now;test_animc_have_time=1;test_animc_time=250.25;animc_class=test_animc_class_of;
+    animc_sample_test=test_animc_sample;animc_local_test=test_animc_local;test_local=0;
+    animc_installed=1;animc_local_rule=3;stats.issued=7;
+    memset(animc_definitions,0,sizeof(animc_definitions));animc_definition_count=0;
+    /* a definition that takes events (a triggered transition, 0x1fc) and one that does not */
+    static uint64_t trg[2];static __declspec(align(16)) unsigned char tr[0x90],quiet_tr[0x90],st[0x40],qst[0x40];
+    memset(tr,0,sizeof(tr));memset(quiet_tr,0,sizeof(quiet_tr));void *tb=&trg[0],*te=&trg[1];memcpy(tr+0x58,&tb,8);memcpy(tr+0x60,&te,8);
+    void *f=tr,*l=tr+0x90;memcpy(st+0x30,&f,8);memcpy(st+0x38,&l,8);f=quiet_tr;l=quiet_tr+0x90;memcpy(qst+0x30,&f,8);memcpy(qst+0x38,&l,8);
+    static void *takes_states[1],*takes_def[2],*quiet_states[1],*quiet_def[2];
+    takes_states[0]=st;takes_def[0]=&takes_states[0];takes_def[1]=&takes_states[1];
+    quiet_states[0]=qst;quiet_def[0]=&quiet_states[0];quiet_def[1]=&quiet_states[1];
+    /* units: {class, ...} with the definition at +0x38 */
+    static __declspec(align(16)) unsigned char u_takes[0x60],u_quiet[0x60],u_other[0x60];
+    memset(u_takes,0,sizeof(u_takes));memset(u_quiet,0,sizeof(u_quiet));memset(u_other,0,sizeof(u_other));
+    *(uint32_t*)u_takes=ANIMC_UNIT_VT;*(uint32_t*)u_quiet=ANIMC_UNIT_VT;*(uint32_t*)u_other=0x2c80470u;
+    void *dp=takes_def;memcpy(u_takes+0x38,&dp,8);memcpy(u_other+0x38,&dp,8);dp=quiet_def;memcpy(u_quiet+0x38,&dp,8);
+    /* three sequences of an owner: the unit at +0x50 */
+    static __declspec(align(16)) unsigned char seqs[3*ANIMC_SEQUENCE],source[0x210];static unsigned char *vec[8];memset(vec,0,sizeof(vec));
+    memset(seqs,0,sizeof(seqs));memset(source,0,sizeof(source));
+    void *up=u_quiet;memcpy(seqs+0*ANIMC_SEQUENCE+ANIMC_SEQ_UNIT,&up,8);up=u_takes;memcpy(seqs+1*ANIMC_SEQUENCE+ANIMC_SEQ_UNIT,&up,8);
+    up=u_other;memcpy(seqs+2*ANIMC_SEQUENCE+ANIMC_SEQ_UNIT,&up,8);
+    vec[0]=seqs;vec[1]=seqs+sizeof(seqs);void *vp=vec;memcpy(source+ANIMC_SEQUENCES,&vp,8);
+    animc_catchups=animc_caught=0;
+    *(uint32_t*)source=ANIMC_DOCK_VT;animc_catch_up(source);
+    assert(animc_catchups==1 && animc_caught==1 && test_animc_samples==1 && test_animc_sampled==seqs+ANIMC_SEQUENCE && test_animc_sample_t==250.25);
+    *(uint32_t*)source=ANIMC_PRODUCTION_VT;animc_catch_up(source);assert(animc_caught==2 && test_animc_samples==2);
+    *(uint32_t*)source=0x2b26a78u;animc_catch_up(source);assert(animc_catchups==2 && test_animc_samples==2);   /* a room: not */
+    *(uint32_t*)source=ANIMC_DOCK_VT;test_local=1;animc_catch_up(source);assert(test_animc_samples==2);test_local=0;   /* drawn */
+    animc_local_rule=1;animc_catch_up(source);assert(test_animc_samples==2);animc_local_rule=3;   /* rule 'any' */
+    stats.issued=0;animc_catch_up(source);assert(test_animc_samples==2);stats.issued=7;           /* before the first tick */
+    test_animc_have_time=0;animc_catch_up(source);assert(test_animc_samples==2);test_animc_have_time=1;
+    vec[1]=seqs+sizeof(seqs)-1;animc_catch_up(source);assert(test_animc_samples==2);vec[1]=seqs+sizeof(seqs);   /* torn vector */
+    /* a part's animation set ([animations+0x30], 0x40 bytes, on at +0x30 bit 0): its two vectors (+0, +0x18) too; off: not */
+    {   static __declspec(align(16)) unsigned char set[ANIMC_SET],pseq[ANIMC_SEQUENCE];memset(set,0,sizeof(set));memset(pseq,0,sizeof(pseq));
+        void *pu=u_takes;memcpy(pseq+ANIMC_SEQ_UNIT,&pu,8);unsigned char *pb=pseq,*pe=pseq+ANIMC_SEQUENCE;
+        memcpy(set+0x18,&pb,8);memcpy(set+0x20,&pe,8);set[0x30]=1;
+        vec[6]=set;vec[7]=set+ANIMC_SET;   /* +0x30 / +0x38 of the animations */
+        animc_catch_up(source);assert(test_animc_samples==4 && test_animc_sampled==pseq);   /* own sequence, then the set's */
+        set[0x30]=0;animc_catch_up(source);assert(test_animc_samples==5 && test_animc_sampled==seqs+ANIMC_SEQUENCE);
+        vec[6]=vec[7]=NULL;
+    }
+    /* the pick: keyed by site, owner key, index and time; the word back after; no key or local class: native */
+    {   static unsigned char owner[0x210];memset(owner,0,sizeof(owner));memcpy(owner+ANIMC_SEQUENCES,&vp,8);
+        void *sq=seqs+ANIMC_SEQUENCE;memcpy(u_takes+8,&sq,8);const uint64_t oid=0x1234;memcpy(seqs+ANIMC_SEQUENCE+ANIMC_SEQ_OWNER,&oid,8);
+        test_animc_owner=owner;animc_owner_test=test_animc_owner_find;event_rng_word=test_animc_word_fn;
+        animc_key_test=test_animc_key;test_animc_key_value=0x665ad;test_animc_key_class=WORLD_KEY_SAVED;animc_pick_native_test=test_animc_pick_native;
+        animc_picks=animc_picks_local=0;test_animc_word=0xabcdef;
+        uint64_t tbits;memcpy(&tbits,&test_animc_time,8);
+        void *targets=(void*)0x77;
+        assert(animc_pick_a(targets,u_takes)==targets && test_animc_word==0xabcdef);
+        assert(test_animc_pick_seen==lockstep_seed(ANIMC_PICK_DOMAIN,1,0x665ad,WORLD_KEY_SAVED,1,tbits));
+        assert(animc_pick_b(targets,u_takes)==targets && test_animc_pick_seen==lockstep_seed(ANIMC_PICK_DOMAIN,2,0x665ad,WORLD_KEY_SAVED,1,tbits));
+        test_animc_key_class=WORLD_KEY_NONE;assert(animc_pick_a(targets,u_takes)==targets && test_animc_pick_seen==0xabcdef && test_animc_word==(0xabcdefull^0x55));
+        assert(animc_picks==3 && animc_picks_local==1);
+        test_animc_key_class=WORLD_KEY_SAVED;test_animc_owner=NULL;test_animc_word=1;animc_pick_a(targets,u_takes);   /* owner gone: index 0xffff */
+        assert(test_animc_pick_seen==lockstep_seed(ANIMC_PICK_DOMAIN,1,0x665ad,WORLD_KEY_SAVED,0xffff,tbits) && test_animc_word==1);
+        animc_key_test=NULL;animc_pick_native_test=NULL;event_rng_word=sw;animc_owner_test=so;test_animc_owner=NULL;
+    }
+    /* the self-loop fast-forward: the start moved by the sample's own additions to the iteration t falls in; not for another
+     * next state, waiting listeners, a drawing pick, or one step */
+    {   static __declspec(align(16)) unsigned char fu[0x60],fst[0x40],ftr[0x90],fseq[ANIMC_SEQUENCE],stg0[0xb0],stg1[0xb0];
+        memset(fu,0,sizeof(fu));memset(fst,0,sizeof(fst));memset(ftr,0,sizeof(ftr));memset(fseq,0,sizeof(fseq));
+        const float l0=0.5f,l1=0.25f;memcpy(stg0+0xa0,&l0,4);memcpy(stg1+0xa0,&l1,4);
+        void *cp=fst,*f1=ftr,*f2=ftr+0x90;memcpy(fu+0x28,&cp,8);memcpy(fu+ANIMC_UNIT_NEXT,&cp,8);memcpy(fst+0x30,&f1,8);memcpy(fst+0x38,&f2,8);
+        const int64_t cnt=2,inl=4;const double st=10.0;memcpy(fseq+8,&st,8);memcpy(fseq+0x38,&cnt,8);memcpy(fseq+0x30,&inl,8);
+        void *s0=stg0,*s1=stg1;memcpy(fseq+0x10,&s0,8);memcpy(fseq+0x18,&s1,8);
+        double expect=st;for(int k=0;k<4;k++) {expect=(double)l0+expect;expect=(double)l1+expect;}
+        animc_forwarded=animc_loops_skipped=0;
+        animc_fast_forward(fseq,fu,13.0);double got,c;memcpy(&got,fseq+8,8);memcpy(&c,fseq+ANIMC_SEQ_CACHED_TIME,8);
+        assert(got==expect && got==13.0 && c==-1.0 && animc_forwarded==1 && animc_loops_skipped==4);
+        memcpy(fseq+8,&st,8);animc_fast_forward(fseq,fu,11.0);assert(animc_forwarded==1);   /* one step only: native */
+        void *other=fu;memcpy(fu+ANIMC_UNIT_NEXT,&other,8);animc_fast_forward(fseq,fu,13.0);assert(animc_forwarded==1);memcpy(fu+ANIMC_UNIT_NEXT,&cp,8);
+        static void *waiter[1];void *wb2=&waiter[0],*we2=&waiter[1];memcpy(fu+ANIMC_UNIT_WAIT_BEGIN,&wb2,8);memcpy(fu+ANIMC_UNIT_WAIT_END,&we2,8);
+        animc_fast_forward(fseq,fu,13.0);assert(animc_forwarded==1);memset(fu+ANIMC_UNIT_WAIT_BEGIN,0,16);
+        const int32_t weighted[2]={4,3};memcpy(ftr+0x40,weighted,8);animc_fast_forward(fseq,fu,13.0);assert(animc_forwarded==1);
+        const int32_t single[2]={4,1};memcpy(ftr+0x40,single,8);animc_fast_forward(fseq,fu,13.0);assert(animc_forwarded==2);   /* weight 1: no draw */
+        animc_forwarded=animc_loops_skipped=0;
+    }
+    /* the pick stub: mov rdx,rdi; mov rax,handler; jmp rax */
+    {   unsigned char stub[32];void *h=(void*)0x1122334455667788ull;assert(animc_write_pick_stub(stub,h)==15);
+        assert(stub[0]==0x48 && stub[1]==0x89 && stub[2]==0xfa && stub[3]==0x48 && stub[4]==0xb8 && !memcmp(stub+5,&h,8) && stub[13]==0xff && stub[14]==0xe0);
+    }
+    memset(animc_definitions,0,sizeof(animc_definitions));animc_definition_count=0;
+    animc_sample_test=NULL;animc_now=sn;animc_class=sc;animc_local_test=sl;animc_installed=si;animc_local_rule=sr;stats.issued=sis;
+    animc_catchups=animc_caught=animc_picks=animc_picks_local=0;
+    puts("animation clock catch-up: a bay's and a production module's event-driven units sampled at the game time before a due event, in the simulation only; keyed next-state picks, the word back after PASS");
 }
 static double test_animc_game(void) {return test_animc_game_time;}
 static void test_anim_clock(void) {
@@ -136,12 +238,11 @@ static void test_anim_clock(void) {
             memset(takes,0,sizeof(takes));memset(none_take,0,sizeof(none_take));
             void *tb=&triggers[0],*te=&triggers[1],*yb=&types[0],*ye=&types[2];
             memcpy(takes+0x90+0x58,&tb,8);memcpy(takes+0x90+0x60,&te,8);memcpy(takes+0x90+0x70,&yb,8);memcpy(takes+0x90+0x78,&ye,8);
-            memcpy(none_take+0x58,&tb,8);memcpy(none_take+0x60,&te,8);                  /* triggers, no event types */
             memcpy(none_take+0x90+0x70,&yb,8);memcpy(none_take+0x90+0x78,&ye,8);         /* event types, no triggers */
             static unsigned char state_a[0x40],state_b[0x40],state_c[0x40];
             const uint64_t gun_key=0x7ce2e88a3457435dULL;memcpy(state_c,&gun_key,8);
             void *f=takes,*l=takes+2*0x90;memcpy(state_a+0x30,&f,8);memcpy(state_a+0x38,&l,8);
-            f=none_take;l=none_take+2*0x90;memcpy(state_b+0x30,&f,8);memcpy(state_b+0x38,&l,8);
+            f=none_take+0x90;l=none_take+2*0x90;memcpy(state_b+0x30,&f,8);memcpy(state_b+0x38,&l,8);   /* one transition: types, no triggers */
             static void *events_states[2],*quiet_states[2],*events_def[2],*quiet_def[2];
             events_states[0]=state_c;events_states[1]=state_a;quiet_states[0]=state_c;quiet_states[1]=state_b;
             events_def[0]=&events_states[0];events_def[1]=&events_states[2];quiet_def[0]=&quiet_states[0];quiet_def[1]=&quiet_states[2];
@@ -161,6 +262,10 @@ static void test_anim_clock(void) {
             test_local=0;assert(!animc_local_hold(su,seq_fn,NULL));test_local=1;          /* the simulation's own sample */
             /* every weapon class holds; another owner, an owner the registry does not know or no owner ID: passed */
             for(unsigned i=0;i<ANIMC_WEAPONS;i++) {void *vt=X4P(animc_weapon_vt[i]);memcpy(turret,&vt,8);assert(animc_local_hold(su,seq_fn,NULL)==2);}
+            {void *vt=X4P(ANIMC_DOCK_VT);memcpy(turret,&vt,8);assert(animc_local_hold(su,seq_fn,NULL)==2 && held->passed==0);}       /* a docking bay holds */
+            {void *vt=X4P(ANIMC_PRODUCTION_VT);memcpy(turret,&vt,8);assert(animc_local_hold(su,seq_fn,NULL)==2 && held->passed==0);} /* a production module holds */
+            {void *vt=X4P(0x2b26a78u);memcpy(turret,&vt,8);assert(!animc_local_hold(su,seq_fn,NULL) && held->passed==1);}             /* a room passes */
+            held->passed=0;animc_events_passed-=1;   /* the room's pass: the status counts below stay as they were */
             memcpy(turret,&turret_vt,8);
             test_animc_owner=module;assert(!animc_local_hold(su,seq_fn,NULL) && held->passed==1 && held->owner_vt==0x2b40000u);
             test_animc_owner=NULL;assert(!animc_local_hold(su,seq_fn,NULL) && held->passed==2 && held->owner_vt==0);
@@ -171,6 +276,15 @@ static void test_anim_clock(void) {
              assert(animc_definition_row_text(0,row,sizeof(row))>0);
              assert(!strcmp(row,"index=0 states=2 first=7ce2e88a3457435d takes=1 types=2:86,1fc owner=2b40000 weapon=0 holds=0 passed=4"));}
             memcpy(su+0x38,&q,8);assert(!animc_local_hold(su,seq_fn,NULL) && animc_definition_count==2);   /* takes no event */
+            /* a state with two transitions without triggers: Attach registers the second one (and 0x1fc), so it takes events */
+            {   static __declspec(align(16)) unsigned char two[2*0x90],st2[0x40];static void *two_states[1],*two_def[2];
+                memset(two,0,sizeof(two));memcpy(two+0x90+0x70,&yb,8);memcpy(two+0x90+0x78,&ye,8);
+                void *f3=two,*l3=two+2*0x90;memcpy(st2+0x30,&f3,8);memcpy(st2+0x38,&l3,8);
+                two_states[0]=st2;two_def[0]=&two_states[0];two_def[1]=&two_states[1];void *t3=two_def;memcpy(su+0x38,&t3,8);
+                animc_definition_t *tw=NULL;assert(animc_local_hold(su,seq_fn,&tw)==2 && tw && tw->takes && tw->type_count==2 && animc_definition_count==3);
+                /* back to two kept definitions for the counts below */
+                memset(tw,0,sizeof(*tw));animc_definition_count=2;memcpy(su+0x38,&q,8);
+            }
             memcpy(su+0x38,&nothing,8);assert(!animc_local_hold(su,seq_fn,NULL));
             /* A definition's memory taken by another (other {begin, end} at the same address): read again, its counts from zero. */
             {   static void *moved_states[2];moved_states[0]=state_c;moved_states[1]=state_b;
@@ -186,7 +300,17 @@ static void test_anim_clock(void) {
             assert((animc_advance(su,sequence,seq_fn,test_animc_bits(99.0))&0xff)==0 && animc_local==2 && animc_local_events==1 && test_animc_calls==calls_now);
             assert(held->holds==holds_before+1);
             memcpy(&cached,sequence+0x68,8);assert(isinf(cached));
-            {char out[384];assert(animc_status(out,sizeof(out))>0 && strstr(out," local=2 events=1 passed=4 rule=events ") && strstr(out," defs=2 weapons=1 "));}
+            {char out[512];assert(animc_status(out,sizeof(out))>0 && strstr(out," local=2 events=1 passed=4 rule=events ") && strstr(out," defs=2 weapons=1 "));}
+            /* A transition with triggers and no event type of its own: Attach registers the unit for 0x1fc (TriggerAnimationEvent)
+             * all the same, so the definition takes events (the docking bays' detail units, x3): held under a turret, types 1fc. */
+            {   static __declspec(align(16)) unsigned char trig_only[0x90],state_t[0x40];static void *trig_states[1],*trig_def[2];
+                memset(trig_only,0,sizeof(trig_only));memcpy(trig_only+0x58,&tb,8);memcpy(trig_only+0x60,&te,8);
+                void *f2=trig_only,*l2=trig_only+0x90;memcpy(state_t+0x30,&f2,8);memcpy(state_t+0x38,&l2,8);
+                trig_states[0]=state_t;trig_def[0]=&trig_states[0];trig_def[1]=&trig_states[1];void *t2=trig_def;
+                memcpy(su+0x38,&t2,8);animc_definition_t *tk=NULL;
+                assert(animc_local_hold(su,seq_fn,&tk)==2 && tk && tk->takes && tk->type_count==1 && tk->types[0]==ANIMC_TRIGGER_EVENT);
+                memcpy(su+0x38,&d,8);
+            }
             /* the table: 4,096 slots by address, filled to 7/8; a full table still answers (not kept) */
             {   static void *many_defs[ANIMC_DEFINITIONS][2];memset(animc_definitions,0,sizeof(animc_definitions));animc_definition_count=0;
                 unsigned kept=0;
@@ -222,7 +346,7 @@ static void test_anim_clock(void) {
         stats.issued=5;assert(!animc_arm(1) && !strcmp(animc_why,"late"));
         stats.issued=si;stats.active=sa;boot_mode=sb;boot_phase=sp;ui_thread=su;animc_why="-";
     }
-    {char out[256];assert(animc_status(out,sizeof(out))>0 && strstr(out,"installed=0 calls=8 earlier=1 later=2 same=1 native=3 held=1 "));}
+    {char out[512];assert(animc_status(out,sizeof(out))>0 && strstr(out,"installed=0 calls=8 earlier=1 later=2 same=1 native=3 held=1 "));}
     animc_installed=saved_installed;animc_now=saved_now;animc_game=saved_game;animc_calls=animc_earlier=animc_later=animc_same=animc_native=animc_held=0;
     printf("animation clock: the advance at the end of the finished stages, the thread's time back; held samples uncached; a client's own sample of a unit with waiting listeners held; stub, refusals PASS\n");
 }
@@ -265,6 +389,21 @@ static void test_anim_clock_image(const char *path) {
             const uint32_t td=*(uint32_t*)(X4P(col)+12);
             assert(*(uint32_t*)(X4P(col))==1 && *(uint32_t*)(X4P(col)+4)==0 && !strcmp((const char*)X4P(td)+16,names[i]));
         }
+        /* and a docking bay's (U::DockingBay, primary: offset 0); the locator and the name are the running build's RVAs */
+        const uint64_t col=*(uint64_t*)(X4P(ANIMC_DOCK_VT)-8)-0x140000000ull;
+        const uint32_t td=*(uint32_t*)(image+col+12);
+        assert(*(uint32_t*)(image+col)==1 && *(uint32_t*)(image+col+4)==0 && !strcmp((const char*)image+td+16,".?AVDockingBay@U@@"));
+        /* the catch-up's other owner and the control unit it samples */
+        static const struct {uint32_t vt;const char *name;} more[2]={{ANIMC_PRODUCTION_VT,".?AVProductionModule@U@@"},
+            {ANIMC_UNIT_VT,".?AVSequenceControlUnit@Animation@U@@"}};
+        for(unsigned i=0;i<2;i++) {
+            const uint64_t c2=*(uint64_t*)(X4P(more[i].vt)-8)-0x140000000ull;const uint32_t t2=*(uint32_t*)(image+c2+12);
+            assert(*(uint32_t*)(image+c2)==1 && *(uint32_t*)(image+c2+4)==0 && !strcmp((const char*)image+t2+16,more[i].name));
+        }
+        /* the two pick calls of 0x1169dd0 are X4's (e8 to the pick) with the unit in rdi */
+        {unsigned char b[5];assert(animc_pick_site_native(0,b) && animc_pick_site_native(1,b));}
+        /* the sequence loader and the sample take the sequence first (mov ... ,[rcx+0x48] / the sample's own pins) */
+        assert(*X4P(ANIMC_SEQ_LOAD)==0x40 || *X4P(ANIMC_SEQ_LOAD)==0x48);
     }
     /* The hold's test of a waiting listener's state: 0x1169a90 asks each listener's slot 0x11b0 and compares the state's first
      * word with the new state's (cmp [r12],rcx); slot 6 takes the next state from [unit+0x30]. */

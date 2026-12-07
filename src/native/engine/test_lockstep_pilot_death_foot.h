@@ -420,7 +420,7 @@ static void test_pilot_death_foot_block(unsigned char *region,unsigned char *inp
         *(uint64_t*)(test_pslot_ship2+8)=0x2006;test_pdeath_ids[2]=0x2006;
         assert(pdeath_suit_ship(2,0x2006) && pdeath_pass(141+PDEATH_SUIT_LAG,controller) && d2->out==2 && d2->home==0x2005 && !f->walking && !s->walking &&
                s->seated && s->controller==test_pslot_c2 && s->runtime==0x2006 && !pilot_slots[1].dead && !pdeath_dead && !d2->lost && test_pdf_events("suited:2"));
-        {char row[1024];assert(pdeath_status(row,sizeof(row)) && strstr(row,"/out2") && strstr(row," airlock=1/0"));}
+        {char row[4096];assert(pdeath_status(row,sizeof(row)) && strstr(row,"/out2") && strstr(row," airlock=1/0"));}
         /* 147: flying its suit, not at home: nothing; its GET_UP is consumed and void, its dock keys are X4's own (not
          * consumed, the tick noted, counted), whatever the range. 148: the suit under its home ship: out of the suit (killed as X4 kills its
          * player's old suit), seated in the ship it left. */
@@ -444,7 +444,7 @@ static void test_pilot_death_foot_block(unsigned char *region,unsigned char *inp
             assert(!(pfbody_mask&2u) && test_pfbody_calls==1 && !test_pfbody_target && pfbody_kill_late==late+1 && pfbody_disconnects==offs+1 &&
                    test_pfbody_removed==removed && !test_pslot_p2[PFBODY_LIFECYCLE]);
             InterlockedExchange64(&pfbody_kill_late,late);InterlockedExchange64(&pfbody_disconnects,offs);}
-        {char row[1024];assert(pdeath_status(row,sizeof(row)) && !strstr(row,"/out") && strstr(row," airlock=1/1/3") && !pvehk_suited(2) && !pvehk_range(2,10.0));}
+        {char row[4096];assert(pdeath_status(row,sizeof(row)) && !strstr(row,"/out") && strstr(row," airlock=1/1/3") && !pvehk_suited(2) && !pvehk_range(2,10.0));}
         *(void**)(test_pslot_ship2+0x70)=parent_was;test_pdeath_ids[2]=0;memset(&pstk_build,0,sizeof(pstk_build));
         /* again; a key within range is no way home any more (the suit not docked anywhere: still out), the docked suit is */
         test_pdf_frame(149,1,PFOOT_GET_UP);assert(pslot_replay(149) && f->walking);
@@ -503,7 +503,7 @@ static void test_pilot_death_foot_block(unsigned char *region,unsigned char *inp
         assert(pdeath_pass(149+PDEATH_SUIT_LAG+3,controller) && !d2->out && !d2->dock_tick && !d2->arrive && s->seated &&
                s->runtime==0x2005 && test_pdeath_kills==kills+2 && test_pdf_events("home:2"));
         *(void**)(test_pslot_ship2+0x70)=NULL;
-        {char row[1024];assert(pdeath_status(row,sizeof(row)) && strstr(row," enter=") && strstr(row," fade="));}
+        {char row[4096];assert(pdeath_status(row,sizeof(row)) && strstr(row," enter=") && strstr(row," fade="));}
         /* the fade of an exit or an entry: shown where the action runs for this client's own slot (outside a scope:
          * slot 1), left out elsewhere with the same answer */
         {   const pvehk_fade_fn was=pvehk_fade_original;const unsigned own=pstk_capture_slot,scope=pstk_scope_slot;
@@ -619,7 +619,7 @@ static void test_pilot_death_foot_block(unsigned char *region,unsigned char *inp
             *(uint64_t*)(test_pslot_ship2+8)=0x2009;test_pdeath_ids[2]=0x2009;
             assert(pdeath_pass(174,controller) && test_pdf_aboard_asked==2 && !d2->out && !d2->home && !d2->arrive && s->seated && s->runtime==0x2009 && test_pdeath_kills==kills2+1 &&
                    pvehk_aboards==aboards+1 && pvehk_enters_else==elsewhere+1 && pvehk_homes==homes && !pilot_slots[1].dead && test_pdf_events("aboard:2"));
-            {char row[1024];snprintf(want,sizeof(want)," enter=%d/%lld/%lld/%lld/",pvehk_enter_installed,(long long)pvehk_enters,(long long)pvehk_enters_else,
+            {char row[4096];snprintf(want,sizeof(want)," enter=%d/%lld/%lld/%lld/",pvehk_enter_installed,(long long)pvehk_enters,(long long)pvehk_enters_else,
                                      (long long)pvehk_aboards);
              assert(pdeath_status(row,sizeof(row)) && strstr(row,want) && !strstr(row,"/out"));}
             assert(pdeath_pass(175,controller) && s->runtime==0x2009 && test_pdf_events(NULL));   /* seated there from now on */
@@ -902,7 +902,7 @@ static void test_psuit_slots(void) {
     }
     assert(psuit_lists==lists+3 && psuit_launchers==launchers+3 && psuit_faults==faults);
     {char row[4096];snprintf(row,sizeof(row),"suitkit=%llu/%llu/%u",(unsigned long long)psuit_lists,(unsigned long long)psuit_launchers,psuit_faults);
-     char status[4096];assert(pdeath_status(status,sizeof(status)) && strstr(status,row));}
+     char status[4096];assert(pdeath_status(status,sizeof(status)) && strstr(status,row) && strlen(status)<8192);   /* the Lua status row's buffer (lockstep_pilot_inputs_lua.h: 8192 in rc3, perfdraw) */}
     /* refused: a slot without a player, slot 1 (X4's own), the functions off, a ware without a readable id, a suit without
      * weapons (no call), a player without a suit macro */
     {   psuit_list l;
@@ -919,9 +919,36 @@ static void test_psuit_slots(void) {
         psuit_fn.ammo=NULL;assert(!psuit_ammo(3,test_psuit_suits[0].b));
         assert(psuit_lists==lists+3 && psuit_faults==faults);
     }
+    /* Each suit from its own player's things alone: three different inventories make three different lists, and a change
+     * of one player's inventory changes that player's list and no other's (the user, 4 Dec: every player has an inventory
+     * of its own). Slot 2 loses its launcher, mines and software; then slot 3 gains a laser like slot 2's. */
+    {   enum {TEXT=PSUIT_WARES*(PSUIT_ID+12)};psuit_list l;static char was[3][TEXT],now[TEXT];
+        static const char *slot2_less="engine_gen_spacesuit_01_mk1:1,engine_gen_spacesuit_01_mk2:1,weapon_gen_spacesuit_laser_01_mk1:1,"
+                                      "weapon_gen_spacesuit_repairlaser_01_mk1:1";
+        static const char *slot3_more="engine_gen_spacesuit_01_mk1:2,weapon_gen_spacesuit_demolition_01_mk1:1,weapon_gen_spacesuit_laser_01_mk1:1";
+        psuit_fn.fill=test_psuit_fill;psuit_fn.ammo=test_psuit_ammo;   /* back on after the refusals above */
+        for(unsigned i=0;i<3;i++) {
+            test_psuit_grows=test_psuit_releases=0;
+            assert(psuit_wares(slots[i],&l) && psuit_text(&l,was[i],TEXT) && !strcmp(was[i],want_wares[i]));
+        }
+        assert(strcmp(was[0],was[1]) && strcmp(was[0],was[2]) && strcmp(was[1],was[2]));
+        const unsigned held2=test_psuit_held[2],held3=test_psuit_held[3];
+        test_psuit_held[2]=4;   /* its EMP bombs, laser, engine and repair laser stay */
+        for(unsigned i=0;i<3;i++) {
+            test_psuit_grows=test_psuit_releases=0;
+            assert(psuit_wares(slots[i],&l) && psuit_text(&l,now,TEXT) && !strcmp(now,i?was[i]:slot2_less) && test_psuit_releases==test_psuit_grows);
+        }
+        test_psuit_inventory[3][3].ware=laser;test_psuit_inventory[3][3].count=1;test_psuit_held[3]=4;
+        for(unsigned i=0;i<3;i++) {
+            test_psuit_grows=test_psuit_releases=0;
+            assert(psuit_wares(slots[i],&l) && psuit_text(&l,now,TEXT) && !strcmp(now,i==0?slot2_less:i==1?slot3_more:was[2]));
+        }
+        test_psuit_held[2]=held2;test_psuit_held[3]=held3;
+        assert(psuit_faults==faults);
+    }
     psuit_fn=fn_was;pvehk_fn=groups_was;psuit_lists=lists;psuit_launchers=launchers;psuit_faults=faults;memcpy(pslots,kept,sizeof(kept));
     printf("pilot suit equipment (X4's eject: the suit macro and the loadout wares of each slot's own player, the launchers' bombs "
-           "through X4's ammunition step): slots 2, 3, 8 PASS\n");
+           "through X4's ammunition step; three inventories, three lists, one player's change no other's): slots 2, 3, 8 PASS\n");
 }
 
 /* The seating's menu and the conversation of now (lockstep_pilot_death.h pvehk_menu): a seat change of slot k with another

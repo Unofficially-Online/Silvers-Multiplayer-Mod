@@ -62,11 +62,19 @@ static int ref_refresh_frame(path_det_refresh_fn refresh,path_det_sync_fn sync,u
                 uint64_t when;memcpy(&when,c+0xc0,8);uint32_t after=*(volatile uint32_t*)(c+0xc8);double t;memcpy(&t,&when,8);
                 if(cursor==bank) ++current;else if(after==bank && t==now) ++stamped;else ++stale;
                 if(!(ref_pd_items[i].id>>63)) { /* Only portable keys are comparable across clients. */
+#ifdef PATH_DET_HASH_V   /* the hash of this build (hash_v=2: 64-bit words); the reference's walk is unchanged */
+                    order=path_det_mix(order,ref_pd_items[i].id);
+#else
                     order=path_det_fnv(order,&ref_pd_items[i].id,8);
+#endif
                     /* Hash the stamp relative to the live bank: the physical phase may differ
                      * between clients and the engine treats the two banks symmetrically. */
                     uint32_t relation=after==bank?0:after==2?2:1;
+#ifdef PATH_DET_HASH_V
+                    stamp=path_det_mix(path_det_mix(path_det_mix(stamp,ref_pd_items[i].id),when),relation);
+#else
                     stamp=path_det_fnv(path_det_fnv(path_det_fnv(stamp,&ref_pd_items[i].id,8),&when,8),&relation,4);
+#endif
                 }
             }
             ref_stamped+=stamped;ref_current+=current;ref_stale+=stale;ref_skipped+=skipped;

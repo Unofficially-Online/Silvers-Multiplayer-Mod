@@ -284,6 +284,16 @@ static __attribute__((noinline)) uint64_t nrw_hook(void *nav,void *a2,void *a3,v
     }
     return result;
 }
+/* The path determinism walk's refresh (lockstep_path_determinism.h path_det_frame, native_gate_path_det_fast): X4's original
+ * through the trampoline when the hook would run the walk's calls unchanged: the hook installed (the hold alone), no watch
+ * window (which records every call), and the walk's thread in none of the hold's phases (nlh_scope, read once at the walk's
+ * start and once at its end). The store counter and owner skip the walk's own calls already (nst_walk_call). NULL: the
+ * entry, as before. */
+static void *nrw_walk_refresh(void) {
+    if(!nrw_installed || !nrw_page || nrw_watching) return NULL;
+    if(nlh_on && nlh_scope()!=NLH_NONE) return NULL;
+    return nrw_page+NRW_TRAMP;
+}
 /* ---- the page and the entry (lockstep_safe_pos_order.h's scheme) ---- */
 static void nrw_code(unsigned char out[NRW_CODE]) {
     memset(out,0xcc,NRW_CODE);

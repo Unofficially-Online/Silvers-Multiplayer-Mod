@@ -150,7 +150,7 @@ class SectionTests(unittest.TestCase):
             M[k]=X4LAN_INPUT_MUX_CORE.mux(function(t) table.insert(logs[k],t) end)
             -- a simulation section of every slot beside the chat: 60 bytes every tick (stock-sized)
             M[k].register('stock','stock',{apply=function(tick,inputs) return 'STOCK|'..tick..'|'..table.concat(inputs,',') end,
-              proposal=function(tick) return '04'..string.rep('ab',59) end})
+              proposal=function(tick) return '05'..string.rep('ab',59) end})
             M[k].register('chat','chat',C[k])
           end
           blobs={}
@@ -211,7 +211,7 @@ class SectionTests(unittest.TestCase):
           for k=1,3 do
             M[k]=X4LAN_INPUT_MUX_CORE.mux(function() end)
             M[k].register('stock','stock',{apply=function(tick,inputs) return 'STOCK|'..tick..'|'..table.concat(inputs,',') end,
-              proposal=function(tick) return '04'..string.rep('ab',59) end})
+              proposal=function(tick) return '05'..string.rep('ab',59) end})
           end''')
         without = self.run_ticks(1, 6)
         self.assertEqual(with_chat, without)
@@ -235,7 +235,7 @@ class SectionTests(unittest.TestCase):
         lua.execute('''
           for k=1,3 do
             M[k]=X4LAN_INPUT_MUX_CORE.mux(function() end)
-            M[k].register('stock','stock',{apply=function() return nil end,proposal=function(tick) return tick<=3 and '04'..string.rep('ab',230) or '04ab' end})
+            M[k].register('stock','stock',{apply=function() return nil end,proposal=function(tick) return tick<=3 and '05'..string.rep('ab',230) or '05ab' end})
             M[k].register('chat','chat',C[k])
           end
           C[1].say('say','waiting','A')''')

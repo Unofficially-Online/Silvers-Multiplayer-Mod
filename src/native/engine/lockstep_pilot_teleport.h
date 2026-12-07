@@ -276,7 +276,7 @@ static int ptele_board(unsigned k) {
     if(!pslot_enter(k)) {pdeath_why="board_scope";return 0;}
     const int stood=pfslot_stand(k,now,0,NULL);
     if(stood) {
-        x->docked=0;
+        x->docked=0;x->at_post=0;x->aboard=NULL;
         *(unsigned char *volatile*)(x->player+0x70)=room;x->walk_room=room==x->room?NULL:room;
         __try {ptele_room_handler(x->player,x->player,now,room,t->board_place,1,1);}   /* X4's own: P_k in that room, the place */
         __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}

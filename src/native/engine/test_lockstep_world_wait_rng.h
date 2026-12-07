@@ -100,7 +100,7 @@ static void test_world_wait_rng(void) {
         if(kind==4) *(unsigned*)(X4P(0x6adf9fc))=0x24;
         if(kind==5) *(unsigned*)(self+0xb0)=8; /* explicit seed */
         if(kind==6) ++world_wait_selected[0].version;
-        if(kind==7) boot_started=GetTickCount64()-120001;
+        if(kind==7) boot_started=GetTickCount64()-BOOT_LIMIT_MS-1;
         if(kind==8) world_wait_restoring=1;
         if(kind==9) world_wait_count=WORLD_WAIT_MAX;
         if(kind==10) test_wwr_mode=9;

@@ -69,6 +69,8 @@ static void tub_describe(const uibuild_claim *c,const uint64_t a[UIBUILD_ARGS],c
         }
         case 'G':{const uibuild_actor *g=(const uibuild_actor*)(uintptr_t)v;tub_cat(out,cap,"G%llx/%llx/%llx;",(unsigned long long)g->entity,(unsigned long long)g->personcontrollable,(unsigned long long)g->seed);break;}
         case 'N':{const uint64_t *s=(const uint64_t*)(uintptr_t)v;uint32_t n=(uint32_t)a[i+1];tub_cat(out,cap,"N%u:",n);for(uint32_t e=0;e<n;e++) tub_cat(out,cap,"%llx,",(unsigned long long)s[e]);tub_cat(out,cap,";");break;}
+        case 'W':case 'w':{const uint32_t *x=(const uint32_t*)(uintptr_t)v;const char *at=strchr(c->spec+i,'n');uint32_t n=at?(uint32_t)a[at-c->spec]:0;
+            tub_cat(out,cap,"%c%u:",c->spec[i],n);for(uint32_t e=0;e<n;e++) tub_cat(out,cap,"%u,",x[e]);tub_cat(out,cap,";");break;}
         case 'R':{const uibuild_xfer *x=(const uibuild_xfer*)(uintptr_t)v;uint32_t n=(uint32_t)a[i+1];tub_cat(out,cap,"R%u:",n);
             for(uint32_t e=0;e<n;e++) tub_cat(out,cap,"%s/%llx/%u,",tub_s(x[e].role),(unsigned long long)x[e].seed,x[e].amount);tub_cat(out,cap,";");break;}
         default:break;
@@ -92,11 +94,13 @@ static uint64_t tub_record(unsigned claim,uint64_t a0,uint64_t a1,uint64_t a2,ui
     {return tub_record(n,a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11);}
 TUB(0) TUB(1) TUB(2) TUB(3) TUB(4) TUB(5) TUB(6) TUB(8) TUB(9) TUB(10) TUB(11) TUB(12) TUB(13) TUB(14) TUB(15) TUB(16) TUB(17)
 TUB(18) TUB(19) TUB(20) TUB(21) TUB(22) TUB(23) TUB(24) TUB(25) TUB(26) TUB(27) TUB(28) TUB(29) TUB(30)
+TUB(31) TUB(32) TUB(33) TUB(34) TUB(35) TUB(36) TUB(37)
 static void tub_float(uint64_t station,float v) {assert(station==0x7001);tub_level=v;++tub_level_calls;++tub_calls[7];}
 static void *const tub_fns[]={(void*)tub_fn_0,(void*)tub_fn_1,(void*)tub_fn_2,(void*)tub_fn_3,(void*)tub_fn_4,(void*)tub_fn_5,(void*)tub_fn_6,(void*)tub_float,
     (void*)tub_fn_8,(void*)tub_fn_9,(void*)tub_fn_10,(void*)tub_fn_11,(void*)tub_fn_12,(void*)tub_fn_13,(void*)tub_fn_14,(void*)tub_fn_15,(void*)tub_fn_16,
     (void*)tub_fn_17,(void*)tub_fn_18,(void*)tub_fn_19,(void*)tub_fn_20,(void*)tub_fn_21,(void*)tub_fn_22,(void*)tub_fn_23,(void*)tub_fn_24,(void*)tub_fn_25,
-    (void*)tub_fn_26,(void*)tub_fn_27,(void*)tub_fn_28,(void*)tub_fn_29,(void*)tub_fn_30};
+    (void*)tub_fn_26,(void*)tub_fn_27,(void*)tub_fn_28,(void*)tub_fn_29,(void*)tub_fn_30,
+    (void*)tub_fn_31,(void*)tub_fn_32,(void*)tub_fn_33,(void*)tub_fn_34,(void*)tub_fn_35,(void*)tub_fn_36,(void*)tub_fn_37};
 _Static_assert(sizeof(tub_fns)/sizeof(*tub_fns)==UIBUILD_CLAIMS,"a stand-in per claim");
 /* The plot's size and centre at the apply (GetBuildPlotSize, GetBuildPlotCenterOffset). */
 static float tub_plot_size[3]={7000,8000,9000},tub_plot_center[3]={1,2,3};
@@ -140,6 +144,9 @@ typedef unsigned char (*tub_take_fn)(uint64_t,unsigned char,unsigned char);
 typedef unsigned char (*tub_mod_fn)(uint64_t,const char*);
 typedef unsigned char (*tub_paint_fn)(uint64_t,const char*,unsigned char);
 typedef void (*tub_dismantle_fn)(uint64_t);
+typedef unsigned char (*tub_board_op_fn)(uint64_t,const char*,uint32_t,uint32_t);
+typedef unsigned char (*tub_board_attacker_fn)(uint64_t,uint64_t,const char*,const char*,uint32_t*,int32_t*,uint32_t);
+typedef unsigned char (*tub_board_start_fn)(uint64_t,const char*);
 /* The parts this client queued, in order (the wire's), then the queue is empty. */
 typedef struct {unsigned op,length;unsigned char data[UIREP_EVENT_MAX];} tub_event;
 static tub_event tub_wire[UIREP_QUEUE];static unsigned tub_wire_count;
@@ -336,6 +343,32 @@ static void test_ui_build(void) {
     assert(!strcmp(tub_seen[tub_claim("PerformCrewExchange2")],expected_ex) && !strcmp(tub_seen[tub_claim("AssignHiredActor")],expected_as) &&
         !strcmp(tub_seen[tub_claim("ReassignPeople")],expected_re));
     assert(strstr(tub_rows,"PerformCrewExchange2=ok|AssignHiredActor=ok|ReassignPeople|TakeShipFromInternalStorage=1|done|"));
+    /* ---- boarding (the map's boarding context): the operation, an attacker with its marines per tier (two arrays, one
+     * count after both), the start; captured, every client runs the same calls with the same arrays ---- */
+    {   tub_reset_counts();tub_capture_phase(1);
+        uint32_t amounts[3]={2,1,0};int32_t skills[3]={20,40,60};
+        assert(((tub_board_op_fn)tub_entry("CreateBoardingOperation"))(0x7001,"player",30,60)==1);
+        assert(((tub_board_attacker_fn)tub_entry("AddAttackerToBoardingOperation"))(0x7001,0x7002,"player","boardingaction",amounts,skills,3)==1);
+        assert(((tub_board_start_fn)tub_entry("StartBoardingOperation"))(0x7001,"player")==1);
+        assert(uibuild_open_records==3 && !tub_calls[tub_claim("CreateBoardingOperation")] && !tub_calls[tub_claim("StartBoardingOperation")]);
+        tub_capture_phase(0);
+        static char want_create[8192],want_add[8192],want_start[8192];
+        ((tub_board_op_fn)tub_fns[tub_claim("CreateBoardingOperation")])(0x7001,"player",30,60);memcpy(want_create,tub_seen[tub_claim("CreateBoardingOperation")],sizeof(want_create));
+        ((tub_board_attacker_fn)tub_fns[tub_claim("AddAttackerToBoardingOperation")])(0x7001,0x7002,"player","boardingaction",amounts,skills,3);
+        memcpy(want_add,tub_seen[tub_claim("AddAttackerToBoardingOperation")],sizeof(want_add));
+        ((tub_board_start_fn)tub_fns[tub_claim("StartBoardingOperation")])(0x7001,"player");memcpy(want_start,tub_seen[tub_claim("StartBoardingOperation")],sizeof(want_start));
+        assert(strstr(want_create,"7001;'player';1e;3c;") && strstr(want_add,"7001;7002;'player';'boardingaction';W3:2,1,0,;w3:20,40,60,;") &&
+               strstr(want_start,"7001;'player';"));
+        tub_reset_counts();assert(uibuild_flush("test"));tub_take_queue();memset(uibuild_rx_slot,0,sizeof(uibuild_rx_slot));
+        assert(tub_apply(1,506,NULL,NULL)==1);
+        assert(!strcmp(tub_seen[tub_claim("CreateBoardingOperation")],want_create) && !strcmp(tub_seen[tub_claim("AddAttackerToBoardingOperation")],want_add) &&
+               !strcmp(tub_seen[tub_claim("StartBoardingOperation")],want_start));
+        assert(strstr(tub_rows,"CreateBoardingOperation=1|AddAttackerToBoardingOperation=1|StartBoardingOperation=1|done|"));
+        /* an attacker with no marines: empty arrays and a 0 count */
+        tub_reset_counts();tub_capture_phase(1);
+        assert(((tub_board_attacker_fn)tub_entry("UpdateAttackerOfBoardingOperation"))(0x7001,0x7002,"player","boardingaction",NULL,NULL,0)==1);
+        tub_capture_phase(0);assert(uibuild_flush("test"));tub_take_queue();memset(uibuild_rx_slot,0,sizeof(uibuild_rx_slot));tub_reset_counts();
+        assert(tub_apply(1,507,NULL,NULL)==1 && strstr(tub_seen[tub_claim("UpdateAttackerOfBoardingOperation")],"W0:;w0:;"));}
     /* ---- slot rules: mods from the inventory, slot 1 only; factions mode, slot 1 only ---- */
     pstk_capture_slot=2;tub_reset_counts();tub_capture_phase(1);
     assert(((tub_mod_fn)tub_entry("InstallWeaponMod"))(0x7002,"mod_weapon_damage_01_mk1")==0 && !uibuild_open_records);
@@ -373,7 +406,8 @@ static void test_ui_build(void) {
     uibuild_factions=0;
     /* own companies: a ship's purchase, upgrade, repair and sale run in the slot's faction scope, as station construction
      * does; crew, storage and the claim of a ship stay slot 1's in factions mode */
-    {static const char *const scoped[]={"AddBuildTask6","SetBuildTaskTransferredMoney","SellPlayerShip",UIBUILD_PLAN_CLAIM,"RemoveBuildStorage"};
+    {static const char *const scoped[]={"AddBuildTask6","SetBuildTaskTransferredMoney","SellPlayerShip",UIBUILD_PLAN_CLAIM,"RemoveBuildStorage",
+        "CreateBoardingOperation","AddAttackerToBoardingOperation","StartBoardingOperation","AbortBoardingOperation"};
      static const char *const not_scoped[]={"ClaimShip","PerformCrewExchange2","PutShipIntoStorage","InstallShipMod"};
      for(unsigned i=0;i<sizeof(scoped)/sizeof(*scoped);i++) {int found=0;
         for(unsigned c=0;c<UIBUILD_CLAIMS;c++) if(!strcmp(uibuild_claims[c].name,scoped[i])) {found=1;assert(uibuild_claim_scoped(&uibuild_claims[c]));}

@@ -157,6 +157,47 @@ static void test_pilot_join_modules(void) {
     pfire_missiles[2].shooting=1;
     assert(pjoin_tables_state(text,sizeof(text),40)>0 && pjoin_tables_parse(text) && !pjoin_m5_check() && !strcmp(pjoin_resume_why,"missiles_at_T"));
     pfire_missiles[2].shooting=0;
+    /* Secondary control posts (version 2): slot 1 at a post at T and a slot k at one travel, a walking one still refuses. m5
+     * holds each slot's post by name: a seated slot's own (at_post), an unseated slot's pending first seat (pslot_start_post);
+     * the joiner's check takes them all as its pending first seats, over its config's; a name this client's table does not
+     * have, or a malformed one, refuses. */
+    {   static pslot_slot saved_slots[PILOT_SLOTS+1];static char saved_start[PILOT_SLOTS+1][PSLOT_POST_NAME_MAX+1];
+        static unsigned char table[0x60],names[3][32];
+        memcpy(saved_slots,pslots,sizeof(pslots));memcpy(saved_start,pslot_start_post,sizeof(saved_start));
+        const int saved_foot_armed=pfoot_armed;pfoot_armed=1;
+        unsigned char *const saved_base=pnat_base,*const base=VirtualAlloc(NULL,0x6d00000u,MEM_RESERVE,PAGE_NOACCESS);
+        assert(base && VirtualAlloc(base+(PSLOT_POST_NAMES&~0xfffu),0x1000,MEM_COMMIT,PAGE_READWRITE));pnat_base=base;
+        memset(names,0,sizeof(names));memcpy(names[1],"aipilot",7);*(uint64_t*)(names[1]+0x10)=7;*(uint64_t*)(names[1]+0x18)=15;
+        memcpy(names[2],"gunnercontrol",13);*(uint64_t*)(names[2]+0x10)=13;*(uint64_t*)(names[2]+0x18)=15;
+        {void *begin=names,*end=names+3,*at=table;memcpy(table+0x40,&begin,8);memcpy(table+0x48,&end,8);memcpy(base+PSLOT_POST_NAMES,&at,8);}
+        memset(pslots,0,sizeof(pslots));memset(pslot_start_post,0,sizeof(pslot_start_post));
+        pslots[2].seated=1;                                                    /* at its pilot's seat */
+        pslots[3].seated=1;pslots[3].docked=1;pslots[3].at_post=2;             /* at the gunner's post */
+        memcpy(pslot_start_post[4],"aipilot",8);                               /* absent, its first seat at a post pending */
+        pstart[4]=(pstart_slot){PSTART_FOOT,0x3eaa7u,{1.5f,0.25f,-2.0f,1.0f,0.0f},"gunnercontrol"};   /* ...and slot 5's start on foot and in its suit (version 3) */
+        pstart[5]=(pstart_slot){PSTART_SUIT,0x3ce11u,{0},{0}};
+        pfoot_state=PFOOT_POST;                                                /* slot 1 at a post */
+        assert(pjoin_tables_state(text,sizeof(text),40)>0);
+        memset(pslot_start_post,0,sizeof(pslot_start_post));memcpy(pslot_start_post[2],"gunnercontrol",14);   /* the joiner's config */
+        memset(pstart,0,sizeof(pstart));pstart[2].kind=PSTART_SUIT;
+        pjoin_resume_why="-";
+        assert(pjoin_tables_parse(text) && pjoin_m5_check() && pjoin_m5_foot_state()==PFOOT_POST);
+        assert(!pslot_start_post[2][0] && !strcmp(pslot_start_post[3],"gunnercontrol") && !strcmp(pslot_start_post[4],"aipilot"));
+        assert(!pstart[2].kind && pstart[4].kind==PSTART_FOOT && pstart[4].id==0x3eaa7u && pstart[4].place[0]==1.5f && pstart[4].place[3]==1.0f && !strcmp(pstart[4].post,"gunnercontrol") &&
+               pstart[5].kind==PSTART_SUIT && pstart[5].id==0x3ce11u);
+        pjoin_m5_rx.start[4].kind=PSTART_SUIT+1;assert(!pjoin_m5_check() && !strcmp(pjoin_resume_why,"start_kind"));memset(pstart,0,sizeof(pstart));
+        pfoot_state=PFOOT_WALKING;
+        assert(pjoin_tables_state(text,sizeof(text),40)>0 && pjoin_tables_parse(text) && !pjoin_m5_check() && !strcmp(pjoin_resume_why,"foot_at_T"));
+        pfoot_state=PFOOT_SEATED;
+        assert(pjoin_tables_state(text,sizeof(text),40)>0);
+        *(uint64_t*)(names[2]+0x10)=6;   /* this client's table: no gunnercontrol */
+        assert(pjoin_tables_parse(text) && !pjoin_m5_check() && !strcmp(pjoin_resume_why,"post_unknown"));
+        *(uint64_t*)(names[2]+0x10)=13;
+        pjoin_m5_rx.post[2][0]='G';assert(!pjoin_m5_check() && !strcmp(pjoin_resume_why,"post_name"));
+        memset(pjoin_m5_rx.post[2],'a',sizeof(pjoin_m5_rx.post[2]));assert(!pjoin_m5_check() && !strcmp(pjoin_resume_why,"post_name"));   /* unended */
+        memcpy(pslots,saved_slots,sizeof(pslots));memcpy(pslot_start_post,saved_start,sizeof(saved_start));
+        pnat_base=saved_base;VirtualFree(base,0,MEM_RELEASE);pfoot_state=PFOOT_SEATED;pfoot_armed=saved_foot_armed;pjoin_resume_why="-";
+        assert(pjoin_tables_state(text,sizeof(text),40)>0);}
     /* Malformed R5 entries refuse the parse by name. */
     assert(pjoin_tables_state(text,sizeof(text),40)>0);
     {const size_t n=strlen(text);strcat(text,"|ur9_0=0");assert(!pjoin_tables_parse(text) && !strcmp(pjoin_resume_why,"state_ui"));text[n]=0;}

@@ -1,10 +1,12 @@
 """Periodic saves: the play overlay's --save-every and x4ls play's collection (tools/build_play_overlay.py,
 src/lockstep/launcher/saves.py). Synthetic: files and log rows made here, no X4."""
+import gzip
 import hashlib
 import json
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -15,8 +17,8 @@ import build_play_overlay  # noqa: E402
 from lockstep.launcher import saves  # noqa: E402
 
 
-def row(tick, body, ms=2800):
-    return (f'[=ERROR=] 12.3 [X4LAN] NATIVE_GATE PERIODIC_SAVE saved tick={tick} file=mpsave/s{tick}.xml.gz bytes={len(body)} '
+def row(tick, body, ms=2800, ext='xml.gz'):
+    return (f'[=ERROR=] 12.3 [X4LAN] NATIVE_GATE PERIODIC_SAVE saved tick={tick} file=mpsave/s{tick}.{ext} bytes={len(body)} '
             f'sha256={hashlib.sha256(body).hexdigest()} ms={ms} at={tick + 1}')
 
 
@@ -44,10 +46,71 @@ class CollectorTests(unittest.TestCase):
         self.log = []
         self.keeper = saves.Collector(root / 'run/saves', keep=2, tick_hz=30, log=self.log.append)
 
-    def save(self, client, tick, body=None):
+    def save(self, client, tick, body=None, ext='xml.gz'):
         body = body or f'world {tick} client {client}'.encode()
-        (self.profiles[client] / f'mpsave/s{tick}.xml.gz').write_bytes(body)
-        self.assertTrue(self.keeper.line(client, row(tick, body), self.profiles[client]))
+        (self.profiles[client] / f'mpsave/s{tick}.{ext}').write_bytes(body)
+        self.assertTrue(self.keeper.line(client, row(tick, body, ext=ext), self.profiles[client]))
+        return body
+
+    def test_a_raw_save_is_gzipped_off_the_step_and_its_sidecar_names_the_gz(self):
+        # native_gate_save_raw: the gate's row names s<T>.xml and the XML's hash; collected and checked as it is, then gzipped.
+        body = b'<savegame>' + b'x' * 200000 + b'</savegame>'
+        self.save(1, 18000, body, ext='xml')
+        self.keeper.poll()
+        self.keeper.finish(30)
+        folder = Path(self.dir.name) / 'run/saves'
+        self.assertEqual(self.names(), ['c1-t18000.xml.gz'])
+        gz = folder / 'c1-t18000.xml.gz'
+        self.assertEqual(gzip.decompress(gz.read_bytes()), body)
+        data = json.loads((folder / 'c1-t18000.json').read_text())
+        self.assertEqual((data['file'], data['sha256'], data['bytes']), (gz.name, hashlib.sha256(gz.read_bytes()).hexdigest(), gz.stat().st_size))
+        self.assertEqual((data['xml_sha256'], data['xml_bytes'], data['verified']), (hashlib.sha256(body).hexdigest(), len(body), True))
+        index = [json.loads(line) for line in (folder / 'saves.jsonl').read_text().splitlines()]
+        self.assertEqual([r['file'] for r in index], ['c1-t18000.xml', 'c1-t18000.xml.gz'])
+        self.assertEqual(index[1]['gzip_of'], 'c1-t18000.xml')
+        self.assertEqual(self.keeper.summary()['files'], ['c1-t18000.xml.gz'])
+        self.assertTrue(any('gzipped to c1-t18000.xml.gz' in line for line in self.log))
+        self.assertEqual(self.keeper.zipping(), 0)
+
+    def test_a_raw_save_pruned_while_it_is_gzipped_goes_with_its_gz(self):
+        held = threading.Event()
+
+        def work(path, level):
+            held.wait(10)
+            return saves.gzip_save(path, level)
+        self.keeper.zipper = saves.Gzipper(work=work)
+        for tick in (18000, 36000):
+            self.save(1, tick, ext='xml')
+        self.keeper.poll()
+        self.assertEqual(self.keeper.zipping(), 2)
+        self.save(1, 54000, ext='xml')
+        self.keeper.poll()   # keep=2: tick 18000 pruned while its gzip waits (its .xml still open there or not yet)
+        held.set()
+        self.keeper.finish(30)
+        self.assertEqual(self.names(), ['c1-t36000.xml.gz', 'c1-t54000.xml.gz'])
+
+    def test_a_save_that_cannot_be_gzipped_stays_as_it_is(self):
+        def work(path, level):
+            raise OSError('disk full')
+        self.keeper.zipper = saves.Gzipper(work=work)
+        self.save(1, 18000, ext='xml')
+        self.keeper.poll()
+        self.keeper.finish(10)
+        self.assertEqual(self.names(), ['c1-t18000.xml'])
+        self.assertTrue(any('not gzipped (disk full)' in line for line in self.log))
+
+    def test_the_gzip_runs_at_low_priority_on_its_own_thread(self):
+        seen = {}
+
+        def work(path, level):
+            seen['thread'] = threading.current_thread().name
+            return saves.gzip_save(path, level)
+        self.keeper.zipper = saves.Gzipper(work=work)
+        with mock.patch.object(saves, '_low_priority', side_effect=lambda: seen.setdefault('low', threading.current_thread().name)):
+            self.save(1, 18000, ext='xml')
+            self.keeper.poll()
+            self.keeper.finish(30)
+        self.assertEqual(seen, {'thread': 'x4ls-gzip', 'low': 'x4ls-gzip'})
 
     def names(self):
         """The kept saves; each has its sidecar beside it (x4ls continue --save), pruned with it."""

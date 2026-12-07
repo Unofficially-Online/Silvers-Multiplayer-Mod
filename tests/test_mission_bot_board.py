@@ -235,9 +235,9 @@ class BoardApproachTests(unittest.TestCase):
         self.assertIn('action=board_hull_60_shield=0_goal=50', lua.eval('reading(20)'))
         lua.execute("PROPS['777'].hullpercent=49")
         row = lua.eval('reading(30)')
-        self.assertIn('action=board_start=uncaptured_approach=verylow/20_insertion=medium/50_follow', row)
+        self.assertIn('action=board_start_stock_create=true_add=true_start=true_approach=verylow/20_insertion=medium/50_try=1', row)
         self.assertEqual(calls(g, 'aim'), ['aim:2:1', 'aim:0:0'])
-        self.assertEqual(calls(g, 'create'), [])           # the boarding context's calls are not captured
+        self.assertEqual(calls(g, 'create'), ['create:777ULL:player:20:50'])   # the boarding context's calls, captured
 
     def test_a_hull_that_does_not_fall_brings_the_close_in_and_then_the_start_without_any_cheat(self):
         lua, g = bot(BOARD_WORLD, subtype='board', dist=1000.0, marines=30)
@@ -247,7 +247,7 @@ class BoardApproachTests(unittest.TestCase):
         lua.eval('reading(50)')                     # the guns with the close-in: two readings without progress
         row = lua.eval('reading(60)')
         # every way had its tries: the start takes the risk the hull passes, no cheat on the mission's target
-        self.assertIn('action=board_start=uncaptured_approach=verylow/20_insertion=veryhigh/100_follow', row)
+        self.assertIn('action=board_start_stock_create=true_add=true_start=true_approach=verylow/20_insertion=veryhigh/100_try=1', row)
         self.assertNotIn('assisted', row)
         self.assertEqual(calls(g, 'cheat:Hull'), [])
         self.assertEqual(calls(g, 'aim')[-1], 'aim:0:0')
@@ -268,7 +268,7 @@ class BoardApproachTests(unittest.TestCase):
         self.assertIn('way=cheat_assisted_wait', lua.eval('reading(70)'))
         self.assertEqual(calls(g, 'cheat:Hull'), ['cheat:Hull:777:50'])     # once
         lua.execute("PROPS['777'].hullpercent=50")
-        expected = 'action=board_start=uncaptured_approach=verylow/20_insertion=medium/50_follow_start_assisted '
+        expected = 'action=board_start_stock_create=true_add=true_start=true_approach=verylow/20_insertion=medium/50_try=1_assisted '
         self.assertIn(expected, lua.eval('reading(80)'))
 
     def test_the_turrets_stop_once_the_hull_is_down_to_the_goal(self):
@@ -278,7 +278,7 @@ class BoardApproachTests(unittest.TestCase):
         lua.execute("PROPS['4001'].working=false")
         lua.execute("PROPS['777'].hullpercent=45")              # missed shots took the hull down
         row = lua.eval('reading(20)')
-        self.assertIn('action=board_start=uncaptured_approach=high/80_insertion=medium/50', row)
+        self.assertIn('action=board_start_stock_create=true_add=true_start=true_approach=high/80_insertion=medium/50', row)
         self.assertEqual(calls(g, 'aim')[-1], 'aim:0:0')
 
 
@@ -292,6 +292,7 @@ class BoardStartTests(unittest.TestCase):
 
     def test_uncaptured_it_holds_by_the_ship_guns_off_and_names_the_risks(self):
         lua, g = self.ready()
+        lua.execute('X4LAN_MISSION_BOT.BOARD_STOCK_CAPTURED=false')   # a gate without the boarding claims
         set_turrets(lua, True, True, False, False, False)          # the hull is low already: 2 of 5 left working
         row = lua.eval('reading(10)')
         expected = 'action=board_start=uncaptured_approach=medium/50_insertion=medium/50_follow_start objective'
@@ -320,6 +321,7 @@ class BoardStartTests(unittest.TestCase):
 
     def test_the_md_stopgap_raises_its_cue_only_when_turned_on(self):
         lua, g = self.ready()
+        lua.execute('X4LAN_MISSION_BOT.BOARD_STOCK_CAPTURED=false')   # a gate without the boarding claims
         self.assertIn('board_start=uncaptured', lua.eval('reading(10)'))
         lua.execute('X4LAN_MISSION_BOT.BOARD_MD_START=true')
         self.assertIn('action=board_start_md_approach=verylow/20_insertion=medium/50_try=1', lua.eval('reading(20)'))

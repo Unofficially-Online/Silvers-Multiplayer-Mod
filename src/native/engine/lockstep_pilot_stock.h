@@ -67,8 +67,11 @@
  * slot's record per slot, pstk_frame keeps slot k's record of the tick and the
  * slot scope replays it (pstk_slot_replay) with slot k's player as the singleton
  * and slot k's bank; d88a10's outputs and the view answer per scope. */
+#include "lockstep_input_times.h"   /* where an input's time goes (INPUT_TIMES) */
 #define PSTK_STOP_REASON 155u
-#define PSTK_VERSION 4u   /* 4 (24 Nov): the steering byte's assist bit also with the manual bit (lockstep_pilot_aim.h) */
+#define PSTK_VERSION 5u   /* 4 (24 Nov): the steering byte's assist bit also with the manual bit (lockstep_pilot_aim.h); 5 (5 Dec):
+                             the camera pick of a tick with the primary trigger (PSTK_FLAG_PICK, lockstep_pilot_bomb.h) and the stall
+                             mark (PSTK_FLAG_HITCH, lockstep_seta.h) */
 #define PSTK_HEAD 43u
 #define PSTK_EVENT 6u
 #define PSTK_EVENTS_MAX 31u
@@ -79,7 +82,16 @@
 #define PSTK_FLAG_VIEW 8u     /* the view of this frame: cockpit/floating bits, FOV factor, soft target */
 #define PSTK_FLAG_FIRE 16u    /* primary fire held (only with native_gate_pilot_fire, lockstep_pilot_fire.h) */
 #define PSTK_FLAG_FIRE2 32u   /* secondary fire held (missiles: pilot fire and the UI replay's missile family) */
-#define PSTK_FLAGS_KNOWN (PSTK_FLAG_ACTIVE|PSTK_FLAG_CURSOR|PSTK_FLAG_AIM|PSTK_FLAG_VIEW|PSTK_FLAG_FIRE|PSTK_FLAG_FIRE2)
+#define PSTK_FLAG_PICK 64u    /* the capturing player's camera pick, after the events: a tick with the primary trigger, whose
+                                bomb launcher aims and throws by it (lockstep_pilot_bomb.h) */
+#define PSTK_FLAG_HITCH 128u  /* this client's capture came PSTK_HITCH_MS or more of wall time after its previous one, no save of
+                               * its own between (with SETA armed: the session stood still here, which cancels SETA for
+                               * everybody at the record's apply tick, lockstep_seta.h); 128, since the pick has 64 */
+#define PSTK_FLAGS_KNOWN (PSTK_FLAG_ACTIVE|PSTK_FLAG_CURSOR|PSTK_FLAG_AIM|PSTK_FLAG_VIEW|PSTK_FLAG_FIRE|PSTK_FLAG_FIRE2|PSTK_FLAG_PICK|\
+                          PSTK_FLAG_HITCH)   /* every bit of the flags byte */
+#define PSTK_PICK 44u         /* the pick: the component's portable ID (8), the point (16), the vector (16), the distance (4) */
+#define PSTK_PICK_EVENTS_MAX ((PSTK_BYTES_MAX-PSTK_HEAD-PSTK_PICK)/PSTK_EVENT)   /* 23: a record with its pick stays in its blob */
+#define PSTK_HITCH_MS 1000u   /* the relay's own stall report bound (native_gate_relay.py --stall-report-ms) */
 #define PSTK_SHOOT_VTABLE 0x2b7d1a8u  /* U::PlayerShootController */
 #define PSTK_AIM_SLOT 21u
 #define PSTK_AIM_RVA 0x7e8650u        /* PlayerShootController::vfunc21 */
@@ -91,7 +103,9 @@ enum {PSTK_ACTION=0,PSTK_STATE=1,PSTK_RANGE=2,PSTK_SPACE=3,PSTK_KINDS=4};
 enum {PSTK_LOCAL=0,PSTK_REPLAY=1,PSTK_REFUSE=2};
 typedef struct {unsigned char kind;uint16_t id;uint32_t value;} pstk_event; /* state/space 0|1, range float bits, action 0 */
 typedef struct {unsigned char flags;uint16_t capture16;float cursor[3];float aim[3];unsigned char steer,view;float fov;uint64_t target;
-    unsigned count;pstk_event events[PSTK_EVENTS_MAX];} pstk_record;
+    unsigned count;pstk_event events[PSTK_EVENTS_MAX];
+    uint64_t pick;float pick_point[4],pick_vector[4],pick_distance;   /* PSTK_FLAG_PICK */
+    unsigned char has_ledger;uint32_t ledger;} pstk_record;           /* lockstep_pilot_early.h */
 typedef struct {uint64_t tick;unsigned length,present;unsigned char bytes[PSTK_BYTES_MAX];} pstk_staged;
 typedef struct {uint64_t capture,apply;unsigned length,used;unsigned char bytes[PSTK_BYTES_MAX];} pstk_local;
 typedef void (*pstk_handoff_fn)(void *,char);   /* d9c590(controller, authority) */
@@ -119,6 +133,7 @@ static volatile LONG pstk_replay_phase;         /* 1 while the gate's frame repl
 static pstk_record pstk_build;                  /* the tick being captured */
 static float pstk_cursor_live[3];
 static int pstk_cursor_live_set,pstk_local_active=-1;
+static float pstk_cursor_script[3];static int pstk_cursor_scripted;   /* test only: the next record's mouse steering (gate.pilot_stock_cursor) */
 static pstk_staged pstk_ring[PILOT_SLOTS][PSTK_RING];
 /* Slots 2..N: this tick's record, replayed in the slot's scope after the canonical update. */
 typedef struct {uint64_t tick,hash;pstk_record r;unsigned flight,flight_known;} pstk_slot_frame;
@@ -132,6 +147,9 @@ static volatile LONG64 pstk_recorded,pstk_dropped,pstk_replayed,pstk_records,pst
     pstk_cursor_unfocused,pstk_aim_unfocused,pstk_local_unfocused; /* the focus rule's drops: cursor frames, aim samples, local ids */
 /* Aim: the replayed sample of this tick, the vtable slot, counters. */
 static int pfire_armed;       /* lockstep_pilot_fire.h */
+static int pbomb_installed;    /* lockstep_pilot_bomb.h: the bomb launchers by each slot's record */
+static int pbomb_capture_pick(pstk_record *r);
+static volatile LONG64 pbomb_pick_crowded;
 static int pstk_focused(void);
 static int pstk_aim_take(float aim[3],unsigned char *steer);   /* the focus rule's aim */
 /* Gun aim per player (lockstep_pilot_aim.h): every stock slot's record carries its aim; byte 28 bit 1 = manual aim,
@@ -142,6 +160,14 @@ static int paim_armed,paim_script_fire;   /* the second: a scripted primary trig
 static int paim_take(unsigned slot,float aim[3],unsigned char *steer);
 /* The trigger of the record applied at each slot's last tick (native_gate_pilot_fire). */
 static uint64_t pstk_fire_tick[PILOT_SLOTS];
+/* Each slot's camera pick of the tick being replayed (PSTK_FLAG_PICK; lockstep_pilot_bomb.h): tick, portable ID (0 none). */
+typedef struct {uint64_t tick,pick;float point[4],vector[4],distance;} pstk_pick_state;
+static pstk_pick_state pstk_picks[PILOT_SLOTS];
+static void pstk_pick_replay(unsigned slot,uint64_t tick,const pstk_record *r) {
+    if(slot<1 || slot>PILOT_SLOTS) return;
+    pstk_pick_state *p=&pstk_picks[slot-1];memset(p,0,sizeof(*p));p->tick=tick;
+    if(r && (r->flags&PSTK_FLAG_PICK)) {p->pick=r->pick;memcpy(p->point,r->pick_point,16);memcpy(p->vector,r->pick_vector,16);p->distance=r->pick_distance;}
+}
 static unsigned char pstk_fire_on[PILOT_SLOTS],pstk_fire2_on[PILOT_SLOTS];
 static int pstk_fire2_scripted;   /* gate.ui_replay_missile_hold: a scripted secondary trigger for runs without people */
 static int pstk_focused(void);
@@ -176,7 +202,19 @@ static void uirep_target_sweep(const unsigned char *player);   /* lockstep_ui_re
  * refused for 2..N: the host's SETA ran for both players (0.23.0 report). With lockstep_seta.h the key rides the record
  * for every slot like the travel key; the activity is each player's request and the gate sets the speed. */
 static int seta_armed;   /* lockstep_seta.h */
+/* The stall mark (PSTK_FLAG_HITCH): the wall time of this client's last capture, and of its last save (lockstep_join.h
+ * join_save_with_tls: a periodic, milestone, player or join save holds every client's step on purpose). */
+static ULONGLONG pstk_capture_ms,pstk_hold_ms;static volatile LONG64 pstk_hitches;
+/* The stall mark of a capture at wall time now (SETA armed): a second or more since this client's last capture, no save of
+ * its own in between; the capture's time noted. */
+static unsigned char pstk_hitch_mark(ULONGLONG now) {
+    const int hitch=seta_armed && pstk_capture_ms && now-pstk_capture_ms>=PSTK_HITCH_MS && pstk_hold_ms<pstk_capture_ms;
+    pstk_capture_ms=now;
+    if(hitch) InterlockedIncrement64(&pstk_hitches);
+    return hitch?(unsigned char)PSTK_FLAG_HITCH:0u;
+}
 static int seta_may_start(const unsigned char *player);   /* lockstep_seta.h: md/modes.xml's test for slots 2..N */
+static int seta_frame_text(char *out,size_t capacity);    /* lockstep_seta.h: the receipt's SETA part (nothing unarmed) */
 static const uint16_t pstk_replay_actions[]={0x7b,0x12f,0x131,0xdd,0x105,0x148};
 static const uint16_t pstk_replay_states[]={2,3,4,5,6,7,8,9,0xd,0xe,0xf,0x10,0x11,0x12,0x13,0x5a,0x70,0x71,0x72,0x73,0x74,0x75,0x76,0x77,0x50,0x85};
 static const uint16_t pstk_replay_ranges[]={1,2,3,4,5,6,0xa};
@@ -312,7 +350,8 @@ static int pstk_handler_ok(const void *handler) {
  * 30..33 FOV factor float32, 34..41 soft target u64 (portable ID, 1 = unportable,
  * 0 = none; all zero without the view flag) | 42 event count n (0..31) | then n
  * events of 6 bytes: u16 kind<<14|id (id < 512), u32 value (action 0, but GET_UP 0 the key or
- * PFOOT_SEAT_CLICK a slot 2..N's click on its own seat; state and SPACE 0|1, range float32 bits, finite). */
+ * PFOOT_SEAT_CLICK a slot 2..N's click on its own seat, with the seat's control position plus one above the low byte
+ * (0: the pilot's seat; lockstep_ui_compslot.h uics_seat_record); state and SPACE 0|1, range float32 bits, finite). */
 static unsigned pstk_encode(const pstk_record *r,unsigned char *out) {
     out[0]=PSTK_VERSION;out[1]=r->flags;out[2]=(unsigned char)r->capture16;out[3]=(unsigned char)(r->capture16>>8);
     for(unsigned i=0;i<3;i++) {uint32_t v;memcpy(&v,&r->cursor[i],4);for(unsigned b=0;b<4;b++) out[4+4*i+b]=(unsigned char)(v>>(8*b));}
@@ -326,11 +365,28 @@ static unsigned pstk_encode(const pstk_record *r,unsigned char *out) {
         e[0]=(unsigned char)head;e[1]=(unsigned char)(head>>8);
         for(unsigned b=0;b<4;b++) e[2+b]=(unsigned char)(r->events[i].value>>(8*b));
     }
-    return PSTK_HEAD+PSTK_EVENT*r->count;
+    unsigned n=PSTK_HEAD+PSTK_EVENT*r->count;
+    if(r->flags&PSTK_FLAG_PICK) {   /* after the events: ID, point, vector, distance (little endian) */
+        for(unsigned b=0;b<8;b++) out[n+b]=(unsigned char)(r->pick>>(8*b));
+        for(unsigned i=0;i<9;i++) {
+            uint32_t v;const float *f=i<4?&r->pick_point[i]:i<8?&r->pick_vector[i-4]:&r->pick_distance;memcpy(&v,f,4);
+            for(unsigned b=0;b<4;b++) out[n+8+4*i+b]=(unsigned char)(v>>(8*b));
+        }
+        n+=PSTK_PICK;
+    }
+    if(r->has_ledger && n+4u<=PSTK_BYTES_MAX) {   /* lockstep_pilot_early.h: what the sender had replayed at the capture tick */
+        out[42]|=0x80u;for(unsigned b=0;b<4;b++) out[n+b]=(unsigned char)(r->ledger>>(8*b));
+        n+=4u;
+    }
+    return n;
 }
 static int pstk_decode(const unsigned char *in,unsigned length,pstk_record *r) {
-    if(length<PSTK_HEAD || in[0]!=PSTK_VERSION || (in[1]&~PSTK_FLAGS_KNOWN) || in[42]>PSTK_EVENTS_MAX || length!=PSTK_HEAD+PSTK_EVENT*in[42]) return 0;
-    memset(r,0,sizeof(*r));r->flags=in[1];r->capture16=(uint16_t)(in[2]|in[3]<<8);r->count=in[42];r->steer=in[28];r->view=in[29];
+    if(length<PSTK_HEAD || in[0]!=PSTK_VERSION || (in[1]&~PSTK_FLAGS_KNOWN)) return 0;
+    const unsigned ledger=pilot_early && (in[42]&0x80u)?4u:0u,events=ledger?in[42]&0x7fu:in[42];   /* the top bit only with pilot_early */
+    if(events>PSTK_EVENTS_MAX) return 0;
+    if(length!=PSTK_HEAD+PSTK_EVENT*events+((in[1]&PSTK_FLAG_PICK)?PSTK_PICK:0u)+ledger || ((in[1]&PSTK_FLAG_PICK) && events>PSTK_PICK_EVENTS_MAX)) return 0;
+    memset(r,0,sizeof(*r));r->flags=in[1];r->capture16=(uint16_t)(in[2]|in[3]<<8);r->count=events;r->steer=in[28];r->view=in[29];
+    if(ledger) {r->has_ledger=1;for(unsigned b=0;b<4;b++) r->ledger|=(uint32_t)in[length-4u+b]<<(8*b);}
     {uint32_t v=0;for(unsigned b=0;b<4;b++) v|=(uint32_t)in[30+b]<<(8*b);memcpy(&r->fov,&v,4);}
     for(unsigned b=0;b<8;b++) r->target|=(uint64_t)in[34+b]<<(8*b);
     if(r->flags&PSTK_FLAG_VIEW) {if(r->view>3 || !isfinite(r->fov)) return 0;}
@@ -350,11 +406,22 @@ static int pstk_decode(const unsigned char *in,unsigned length,pstk_record *r) {
         for(unsigned b=0;b<4;b++) v|=(uint32_t)e[2+b]<<(8*b);
         pstk_event *x=&r->events[i];x->kind=(unsigned char)(head>>14);x->id=(uint16_t)(head&0x3fff);x->value=v;
         if(x->id>=512) return 0;
-        if(x->kind==PSTK_ACTION && v && (x->id!=PFOOT_GET_UP || v!=PFOOT_SEAT_CLICK)) return 0;
+        if(x->kind==PSTK_ACTION && v && (x->id!=PFOOT_GET_UP || (v&0xffu)!=PFOOT_SEAT_CLICK)) return 0;
         if((x->kind==PSTK_STATE || x->kind==PSTK_SPACE) && v>1) return 0;
         if(x->kind==PSTK_SPACE && x->id!=8 && !(pfoot_armed && x->id==PFOOT_CONTEXT)) return 0;
         if(x->kind==PSTK_RANGE) {float f;memcpy(&f,&v,4);if(!isfinite(f)) return 0;}
         if(x->kind!=PSTK_SPACE && pstk_verdict(x->kind,x->id)!=PSTK_REPLAY) return 0;
+    }
+    if(r->flags&PSTK_FLAG_PICK) {   /* only with the primary trigger; a component, finite numbers, a distance X4 calls a pick (>= 0) */
+        const unsigned char *at=in+PSTK_HEAD+PSTK_EVENT*r->count;
+        if(!(r->flags&PSTK_FLAG_FIRE)) return 0;
+        for(unsigned b=0;b<8;b++) r->pick|=(uint64_t)at[b]<<(8*b);
+        for(unsigned i=0;i<9;i++) {
+            uint32_t v=0;for(unsigned b=0;b<4;b++) v|=(uint32_t)at[8+4*i+b]<<(8*b);
+            float *f=i<4?&r->pick_point[i]:i<8?&r->pick_vector[i-4]:&r->pick_distance;memcpy(f,&v,4);
+            if(!isfinite(*f)) return 0;
+        }
+        if(!r->pick || !(r->pick_distance>=0.0f)) return 0;
     }
     return 1;
 }
@@ -424,6 +491,7 @@ static int pstk_capture(uint64_t tick,unsigned char out[PSTK_BYTES_MAX],unsigned
      * filled the local ring 62 ticks after the end and stopped the session). */
     if(pilot_stop && tick+pilot_delay>pilot_stop) {*why="not_live";return 0;}
     pstk_build.capture16=(uint16_t)tick;pstk_build.flags=pstk_local_active==1?PSTK_FLAG_ACTIVE:0;
+    if(pstk_cursor_scripted) {memcpy(pstk_cursor_live,pstk_cursor_script,sizeof(pstk_cursor_live));pstk_cursor_live_set=1;pstk_cursor_scripted=0;}
     if(pstk_cursor_live_set) {pstk_build.flags|=PSTK_FLAG_CURSOR;memcpy(pstk_build.cursor,pstk_cursor_live,sizeof(pstk_cursor_live));}
     else memset(pstk_build.cursor,0,sizeof(pstk_build.cursor));
     /* The aim is slot 1's only (the local crosshair is the canonical player's) unless lockstep_pilot_aim.h is armed: then
@@ -432,16 +500,25 @@ static int pstk_capture(uint64_t tick,unsigned char out[PSTK_BYTES_MAX],unsigned
     int own_dead=pstk_capture_slot>=1 && pstk_capture_slot<=PILOT_SLOTS && pilot_slots[pstk_capture_slot-1].dead;
     if(pfire_armed && (((pnat_fire_buttons()&1) && pstk_focused()) || paim_script_fire)) pstk_build.flags|=PSTK_FLAG_FIRE;
     if(pstk_fire2_held()) pstk_build.flags|=PSTK_FLAG_FIRE2;
+    /* With the trigger, the camera pick the capturing player's bomb launcher aims and throws by (lockstep_pilot_bomb.h);
+     * a tick with more events than leave room for it goes without (its launcher sees no pick then, counted). */
+    if((pstk_build.flags&PSTK_FLAG_FIRE) && !own_dead && pbomb_installed) {
+        if(pstk_build.count<=PSTK_PICK_EVENTS_MAX) {if(pbomb_capture_pick(&pstk_build)) pstk_build.flags|=PSTK_FLAG_PICK;}
+        else InterlockedIncrement64(&pbomb_pick_crowded);
+    }
     const int aims=(pstk_capture_slot==1 || paim_armed) && !own_dead;
     const int aim=aims?paim_take(pstk_capture_slot,pstk_build.aim,&pstk_build.steer):0;
     if(aim>0) {pstk_build.flags|=PSTK_FLAG_AIM;InterlockedIncrement64(&pstk_aim_samples);}
     else {memset(pstk_build.aim,0,sizeof(pstk_build.aim));pstk_build.steer=0;if(!aim && aims) InterlockedIncrement64(&pstk_aim_sample_failures);}
     if(!own_dead && pview_sample(&pstk_build.view,&pstk_build.fov,&pstk_build.target)) pstk_build.flags|=PSTK_FLAG_VIEW;
     else {pstk_build.view=0;pstk_build.fov=0.0f;pstk_build.target=0;}
+    pstk_build.flags|=pstk_hitch_mark(GetTickCount64());
+    pstk_build.has_ledger=(unsigned char)pearly_ledger_at(tick,&pstk_build.ledger);
     *length=pstk_encode(&pstk_build,out);
     memset(&pstk_build,0,sizeof(pstk_build));pstk_cursor_live_set=0;
     if(l->used && l->apply>pstk_frame_tick) {*why="local_ring_full";return 0;}
-    l->capture=tick;l->apply=tick+pilot_delay;l->length=*length;l->used=1;memcpy(l->bytes,out,*length);
+    itime_mark(ITIME_CAPTURE,tick);
+    l->capture=tick;l->apply=tick+pilot_delay_for(tick);l->length=*length;l->used=1;memcpy(l->bytes,out,*length);
     return 1;
 }
 /* Staging from the wire (every client): the capture tick plus the agreed delay is the
@@ -454,6 +531,10 @@ static int pstk_stage(unsigned slot,const unsigned char *bytes,unsigned length,u
     uint64_t back=(uint16_t)(now-r.capture16);
     if(back>now) return 0;
     uint64_t capture=now-back,apply=capture+pilot_delay;
+    if(pilot_early && capture && apply==now) {   /* the gate staged (and replayed) it at this step's start: the same bytes, or refused */
+        const pstk_staged *done=&pstk_ring[slot-1][apply%PSTK_RING];
+        return done->tick==apply && done->length==length && !memcmp(done->bytes,bytes,length);
+    }
     if(!capture || capture<pstk_capture_start || apply<=now || apply>=now+PSTK_RING) return 0;
     if(!pilot_slot_present(slot,capture)) return 0;   /* an absent slot's row is a stand-in: never a record (hot join) */
     if(pstk_capturing && slot==pstk_capture_slot && !adapt_replay) for(unsigned i=0;i<PSTK_RING;i++) {   /* journal replay: the recorded player's */
@@ -468,21 +549,69 @@ static int pstk_stage(unsigned slot,const unsigned char *bytes,unsigned length,u
 }
 /* Settings the stock path reads that are user options; the response curve is
  * sampled through its own evaluator (its points live on the heap). */
+static const unsigned pstk_options[]={0x2f4b9be,0x2f4b9bf,0x2f4b9c0,0x2f4b9c1,0x2f4b9c2,0x2f4b9c3,0x2f4b9c4,0x2f4b9c5,0x2f4b9c6,0x2f4b9c7,
+    0x2f4b9cc,0x38f52d7,0x38f52d8};  /* ... boost toggle, force shooting at cursor (7e8e60) */
+static const unsigned pstk_input_fields[]={0x8e20,0x905b,0x905c,0x912c,0x912d,0x912e,0x912f};
+static const struct {unsigned offset,size;} pstk_config_fields[]={{0x68,4},{0x6c,4},{0x80,8},{0x88,8},{0x90,4},{0x94,4},
+    {0xc8,4},{0x294,4}};  /* ..., aim assist angle and range (7e8650) */
+static int pstk_settings_objects(unsigned char *base,unsigned char **input,unsigned char **config) {
+    *input=*config=NULL;
+    return sample_read(X4B(base,0x6cf1560),input,8) && *input && sample_read(X4B(base,0x6cf1538),config,8) && *config;
+}
+/* The session's value of each of them, held (6 Dec). They are in every step's receipt, so a player who turned one over in
+ * X4's options menu in a game left the others' session at that step (and most of them change how the ships fly). Their
+ * values at the session's first replayed step stay: a different one is put back as soon as X4's UI has run (pres_ui_move)
+ * and before every step's receipt and replay, so no step reads it. The menu and the player's config.xml keep what the
+ * player chose; the probe says that multiplayer keeps it the same for every player (held=), and the launcher says so at
+ * the next start. Not held: the points of the mouse response curve (on the heap; the receipt samples them). */
+enum {PSTK_HELD=PSTK_COUNT(pstk_options)+PSTK_COUNT(pstk_input_fields)+PSTK_COUNT(pstk_config_fields)};
+static const char *const pstk_held_names[]={"Auto roll","Stop ship in menus","Aim assist","Aim assist","Aim assist","Aim assist","Aim assist",
+    "Aim assist","Aim assist","Aim assist","Collision avoidance","Toggle boost","Shoot at the cursor",
+    "Throttle axis","Inverted steering","Inverted steering","Yaw into roll","Yaw into roll","Yaw into roll","Yaw into roll",
+    "Control settings","Control settings","Control settings","Control settings","Control settings","Control settings","Aim assist","Aim assist"};
+_Static_assert(sizeof(pstk_held_names)/sizeof(*pstk_held_names)==PSTK_HELD,"a name per held setting");
+static unsigned char pstk_held_values[PSTK_HELD][8];
+static int pstk_held_set;
+static volatile LONG64 pstk_held_back;                    /* values put back */
+static const char *pstk_held_last="-";                   /* the last one's name */
+static unsigned pstk_held_field(unsigned char *base,unsigned char *input,unsigned char *config,unsigned i,unsigned char **at) {
+    if(i<PSTK_COUNT(pstk_options)) {*at=(unsigned char*)X4B(base,pstk_options[i]);return 1;}
+    i-=PSTK_COUNT(pstk_options);
+    if(i<PSTK_COUNT(pstk_input_fields)) {*at=input+pstk_input_fields[i];return 1;}
+    i-=PSTK_COUNT(pstk_input_fields);
+    *at=config+pstk_config_fields[i].offset;return pstk_config_fields[i].size;
+}
+static void pstk_settings_hold(unsigned char *base) {
+    unsigned char *input,*config,*at,now[8];
+    if(!pstk_settings_objects(base,&input,&config)) return;
+    for(unsigned i=0;i<PSTK_HELD;i++) {
+        const unsigned size=pstk_held_field(base,input,config,i,&at);
+        if(!sample_read(at,now,size)) {if(!pstk_held_set) return;continue;}
+        if(!pstk_held_set) memcpy(pstk_held_values[i],now,size);
+        else if(memcmp(pstk_held_values[i],now,size)) {
+            memcpy(at,pstk_held_values[i],size);pstk_held_last=pstk_held_names[i];InterlockedIncrement64(&pstk_held_back);
+        }
+    }
+    pstk_held_set=1;
+}
+/* X4's UI has run in this frame (pres_ui_move): what its options menu changed goes back before anything else reads it. */
+static void pstk_settings_after_ui(void) {if(pnat_is_live() && pnat_mode==PNAT_MODE_STOCK && pstk_held_set) pstk_settings_hold(pnat_base);}
+/* Test only (gate.pilot_settings_poke): turn held setting i over on this client, as a menu would; its name, NULL past the last. */
+static const char *pstk_settings_poke(unsigned i) {
+    unsigned char *input,*config,*at;
+    if(i>=PSTK_HELD || !pstk_held_set || !pnat_is_live() || !pstk_settings_objects(pnat_base,&input,&config)) return NULL;
+    pstk_held_field(pnat_base,input,config,i,&at);at[0]^=1;return pstk_held_names[i];
+}
 static uint64_t pstk_settings_using(unsigned char *base) {
-    unsigned char *input=NULL,*config=NULL,bytes[64];unsigned n=0;
+    unsigned char *input,*config,bytes[64];unsigned n=0;
     uint64_t h=0xcbf29ce484222325ULL;
-    static const unsigned options[]={0x2f4b9be,0x2f4b9bf,0x2f4b9c0,0x2f4b9c1,0x2f4b9c2,0x2f4b9c3,0x2f4b9c4,0x2f4b9c5,0x2f4b9c6,0x2f4b9c7,
-        0x2f4b9cc,0x38f52d7,0x38f52d8};  /* ... boost toggle, force shooting at cursor (7e8e60) */
-    for(unsigned i=0;i<PSTK_COUNT(options);i++) if(!sample_read(X4B(base,options[i]),&bytes[n++],1)) return 0;
-    if(!sample_read(X4B(base,0x6cf1560),&input,8) || !input || !sample_read(X4B(base,0x6cf1538),&config,8) || !config) return 0;
-    static const unsigned input_fields[]={0x8e20,0x905b,0x905c,0x912c,0x912d,0x912e,0x912f};
-    for(unsigned i=0;i<PSTK_COUNT(input_fields);i++) if(!sample_read(input+input_fields[i],&bytes[n++],1)) return 0;
+    for(unsigned i=0;i<PSTK_COUNT(pstk_options);i++) if(!sample_read(X4B(base,pstk_options[i]),&bytes[n++],1)) return 0;
+    if(!pstk_settings_objects(base,&input,&config)) return 0;
+    for(unsigned i=0;i<PSTK_COUNT(pstk_input_fields);i++) if(!sample_read(input+pstk_input_fields[i],&bytes[n++],1)) return 0;
     h=pstk_fnv(bytes,n,h);
-    static const struct {unsigned offset,size;} config_fields[]={{0x68,4},{0x6c,4},{0x80,8},{0x88,8},{0x90,4},{0x94,4},
-        {0xc8,4},{0x294,4}};  /* ..., aim assist angle and range (7e8650) */
-    for(unsigned i=0;i<PSTK_COUNT(config_fields);i++) {
-        if(!sample_read(config+config_fields[i].offset,bytes,config_fields[i].size)) return 0;
-        h=pstk_fnv(bytes,config_fields[i].size,h);
+    for(unsigned i=0;i<PSTK_COUNT(pstk_config_fields);i++) {
+        if(!sample_read(config+pstk_config_fields[i].offset,bytes,pstk_config_fields[i].size)) return 0;
+        h=pstk_fnv(bytes,pstk_config_fields[i].size,h);
     }
     static const float samples[]={0.0f,0.1f,0.25f,0.5f,0.75f,1.0f};
     for(unsigned i=0;pstk_fn.curve && i<PSTK_COUNT(samples);i++) {
@@ -530,6 +659,7 @@ static int pstk_replay_handlers_ok(unsigned char *map,const pstk_event *x) {
     return 1;
 }
 static int pres_local_enter(void);static void pres_local_leave(int entered); /* lockstep_pilot_present.h */
+static int pslot_bank_u8(unsigned slot,unsigned rva,unsigned char *out);static unsigned char *pslot_own_player(unsigned slot); /* lockstep_pilot_slots.h */
 static void pdeath_note(const pstk_event *x);                                /* lockstep_pilot_death.h */
 static unsigned pres_slot;static int pres_has_seat(void);
 /* Two windows on one PC: keyboard and mouse only reach the window with the focus, a pad may reach both.
@@ -620,12 +750,69 @@ static void pstk_dispatch_split(unsigned char *map,int id,uint32_t value) {
         if(pstk_record_event(PSTK_RANGE,(unsigned)id,value)) InterlockedIncrement64(&pfoot_split_recorded);
     }
 }
+/* The steering axis a pad sends (6 Dec). X4's default pad steers sideways with the range STEERING_PRIMARY 0x15 (0x16 is
+ * STEERING_SECONDARY), and X4's handler d87f70 makes it the yaw or the roll axis: d88151 / d881b0 pick one, d87c10 (yaw)
+ * or d87d00 (roll) negate it when the range set at input+0x6340 holds that axis (inverted) and write 2f4b720 / 2f4b728,
+ * which d95180 flies the ship with. Neither id was recorded, so it ran on the player's own PC alone: player 1's ship turned
+ * there and on no other client, and a player 2..N's write went with its presentation scope. Now the player's own client
+ * makes the same choice and records the axis it gives (STEERING_YAW 1 or STEERING_ROLL 3, whose cases of d87f70 take the
+ * value as it is), so every client replays it like any other axis and needs nothing of this player's settings.
+ *   the choice  primary is yaw and secondary roll, the other way round with the player's axis toggle (player+0x6ab0); with
+ *               adaptive joystick steering (input+0x9129, or +0x912b) primary is roll when the ship's steering mode
+ *               2f4b787 (d8dfa2, from the ship's turn rates) equals the toggle, else yaw, and secondary the other.
+ * Slot k's mode is its stored bank's and its toggle its own player's: the bank in the image is player 1's ship's.
+ * When the choice changes under a held stick the axis it drove gets a 0, unless the other range drives it now. */
+#define PSTK_AXIS_PRIMARY 0x15
+#define PSTK_AXIS_SECONDARY 0x16
+#define PSTK_AXIS_YAW 1u
+#define PSTK_AXIS_ROLL 3u
+#define PSTK_STEER_MODE 0x2f4b787u
+#define PSTK_STEER_TOGGLE 0x6ab0u       /* U::Player */
+#define PSTK_STEER_INVERTED 0x6340u     /* the input object: the set of inverted ranges (nodes: left +8, right +0x10, id +0x1c) */
+static unsigned char pstk_axis_drives[2];
+static volatile LONG64 pstk_axis_recorded,pstk_axis_zeroed,pstk_cursor_own;   /* _own: cursor calls that had the own slot's mode or toggle in place of player 1's other one */
+static unsigned pstk_axis_of(int id,int adaptive,unsigned char toggle,unsigned char mode) {
+    const int yaw=adaptive?mode!=toggle:!toggle;
+    return yaw==(id==PSTK_AXIS_PRIMARY)?PSTK_AXIS_YAW:PSTK_AXIS_ROLL;
+}
+static int pstk_axis_inverted(const unsigned char *input,int axis) {
+    unsigned char *node=NULL;int id=0,found=0;
+    if(!read_local(input+PSTK_STEER_INVERTED+8,&node,8)) return 0;
+    for(unsigned steps=0;node && steps<64;steps++) {
+        if(!read_local(node+0x1c,&id,4)) return 0;
+        if(id==axis) found=1;
+        if(!read_local(node+(id<axis?0x10:8),&node,8)) return found;
+    }
+    return found;
+}
+/* Slot's own steering mode and axis toggle (player 1's: the image's bank and X4's player). */
+static void pstk_steer_own(unsigned slot,unsigned char *mode,unsigned char *toggle) {
+    unsigned char *player=slot>=2?pslot_own_player(slot):pnat_player();
+    if(slot<2 || !pslot_bank_u8(slot,PSTK_STEER_MODE,mode)) *mode=*PNAT_U8(PSTK_STEER_MODE);
+    if(!player || !read_local(player+PSTK_STEER_TOGGLE,toggle,1)) *toggle=0;
+}
+static void pstk_axis_dispatch(int id,uint32_t value) {
+    unsigned char *input=NULL,adaptive[3]={0},mode=0,toggle=0;float f;memcpy(&f,&value,4);
+    if(!pstk_capturing) {InterlockedIncrement64(&pstk_dropped);return;}
+    if(!isfinite(f) || !read_local(X4B(pnat_base,PNAT_INPUT),&input,8) || !input || !read_local(input+0x9129,adaptive,3)) {
+        InterlockedIncrement64(&pstk_dropped);return;
+    }
+    if(pstk_engages(PSTK_RANGE,value) && !pstk_focused()) {InterlockedIncrement64(&pstk_unfocused);return;}
+    pstk_steer_own(pstk_capture_slot,&mode,&toggle);
+    const unsigned i=id==PSTK_AXIS_SECONDARY,axis=pstk_axis_of(id,adaptive[0] || adaptive[2],toggle,mode),was=pstk_axis_drives[i];
+    if(was && was!=axis && pstk_axis_drives[!i]!=was && pstk_record_event(PSTK_RANGE,was,0)) InterlockedIncrement64(&pstk_axis_zeroed);
+    pstk_axis_drives[i]=(unsigned char)axis;
+    if(f!=0.0f && pstk_axis_inverted(input,(int)axis)) f=-f;
+    memcpy(&value,&f,4);
+    if(pstk_record_event(PSTK_RANGE,axis,f==0.0f?0:value)) InterlockedIncrement64(&pstk_axis_recorded);
+}
 /* A dispatch on this client: presentation ids run (on a presenting client as its own slot's
  * player: the camera, target and menu handlers read the singleton), replay ids are recorded (the
  * capturing client) or dropped, refused ids are logged. map = 1255xx0's argument. */
 static void pstk_dispatch(unsigned kind,unsigned char *map,int id,uint32_t value) {
     if(pfoot_armed && pnat_is_live() && pfoot_id(kind,id)==PFOOT_SPLIT_ID) {pstk_dispatch_split(map,id,value);return;}
     if(pnat_is_live() && mfs_key_replayed(kind,id)) {(void)mfs_key_local(map,id,0);return;}   /* a cutscene's key */
+    if(kind==PSTK_RANGE && (id==PSTK_AXIS_PRIMARY || id==PSTK_AXIS_SECONDARY) && pnat_is_live()) {pstk_axis_dispatch(id,value);return;}
     unsigned verdict=pnat_is_live()?pstk_verdict_slot(kind,id,pstk_capturing?pstk_capture_slot:1):PSTK_LOCAL;
     if(verdict==PSTK_LOCAL) {
         if(pstk_engages(kind,value) && !pstk_focused()) {InterlockedIncrement64(&pstk_local_unfocused);return;}   /* focus rule, a release runs */
@@ -645,7 +832,8 @@ static void pstk_dispatch(unsigned kind,unsigned char *map,int id,uint32_t value
         pnat_refuse(kind,id,shown);return;
     }
     if(pstk_capturing && pstk_engages(kind,value) && !pstk_focused()) {InterlockedIncrement64(&pstk_unfocused);return;}
-    if(pstk_capturing) pstk_record_event(kind,(unsigned)id,value);else InterlockedIncrement64(&pstk_dropped);
+    if(pstk_capturing) {itime_mark(ITIME_KEYS,stats.issued);pstk_record_event(kind,(unsigned)id,value);}
+    else InterlockedIncrement64(&pstk_dropped);
 }
 /* SPACE on this client: only the input object's side of d88710 (mouse steering
  * save/restore, 9062/9064 as d9c590/d9c250 leave them) and the context refresh;
@@ -752,14 +940,34 @@ static void pstk_space_replay(unsigned char active,double now) {pstk_space_repla
  * runs (with flight control for its own call on the capturing client while its
  * own controls are active but the replayed state is still off), the capturing
  * client keeps its outputs for the record, and every client's d95180 then reads
- * the replayed values of this tick (zero before the first replayed record). */
-static void pstk_cursor(void *controller) {
-    InterlockedIncrement64(&pstk_cursor_calls);
+ * the replayed values of this tick (zero before the first replayed record).
+ * With adaptive mouse steering d88a10 asks the ship's steering mode and the player's axis toggle whether the sideways mouse
+ * is yaw or roll (PSTK_STEER_MODE above): on the client of slot 2..N the canonical call has player 1's, so for the length of
+ * the body it gets its own slot's. Nothing of this call but the record is kept. */
+static void pfresh_note(void *controller);   /* lockstep_pilot_fresh.h */
+static void pstk_cursor_run(void *controller,unsigned scope) {
     volatile unsigned char *flight=PNAT_U8(PNAT_FLIGHT);unsigned char was=*flight;
-    unsigned scope=pstk_scope_slot;
     int window=pstk_capturing && pstk_local_active==1 && !was && !scope;
     if(window) *flight=1;
-    __try {pnat_fn.cursor_original(controller);} __finally {if(window) *flight=was;}
+    unsigned char *player=NULL,mode=0,toggle=0,mode_was=0,toggle_was=0;
+    const int own=pstk_capturing && pstk_capture_slot>=2 && !scope && pslot_bank_u8(pstk_capture_slot,PSTK_STEER_MODE,&mode) &&
+        (player=pnat_player())!=NULL && read_local(player+PSTK_STEER_TOGGLE,&toggle_was,1);
+    if(own) {
+        pstk_steer_own(pstk_capture_slot,&mode,&toggle);
+        mode_was=*PNAT_U8(PSTK_STEER_MODE);*PNAT_U8(PSTK_STEER_MODE)=mode;player[PSTK_STEER_TOGGLE]=toggle;
+        if(mode!=mode_was || toggle!=toggle_was) InterlockedIncrement64(&pstk_cursor_own);
+    }
+    __try {pnat_fn.cursor_original(controller);}
+    __finally {
+        if(window) *flight=was;
+        if(own) {*PNAT_U8(PSTK_STEER_MODE)=mode_was;player[PSTK_STEER_TOGGLE]=toggle_was;}
+    }
+}
+static void pstk_cursor(void *controller) {
+    InterlockedIncrement64(&pstk_cursor_calls);
+    unsigned scope=pstk_scope_slot;
+    pstk_cursor_run(controller,scope);
+    if(!scope) pfresh_note(controller);
     volatile float *out=PNAT_F32(0x2f4b738);
     /* The local device is read in the canonical update only (the slot scopes run on stored banks). */
     /* ...with the focus only: without it the record's cursor is neutral (the focus rule, pstk_aim_take). */
@@ -770,7 +978,7 @@ static void pstk_cursor(void *controller) {
     if(pstk_capturing && (!scope || (scope==pstk_capture_slot && !pstk_cursor_live_set))) {
         const int focused=pstk_focused();
         for(unsigned i=0;i<3;i++) pstk_cursor_live[i]=focused?out[i]:0.0f;
-        pstk_cursor_live_set=1;
+        pstk_cursor_live_set=1;itime_mark(ITIME_MOUSE,stats.issued);
         if(!focused) InterlockedIncrement64(&pstk_cursor_unfocused);
     }
     int replay;const float *source;
@@ -820,7 +1028,19 @@ static unsigned char pstk_aim(void *controller,float *first,float *second,void *
 }
 /* Scripted input for the capturing client (smokes without a human): one control id
  * of the replay set, recorded as if X4 had dispatched it. */
+static void (*pstk_range_entry)(unsigned char *map,int id,float value);   /* tests: in place of X4's 1255ee0 */
 static int pstk_inject(unsigned kind,unsigned id,uint32_t value) {
+    /* A pad's steering axis goes in where X4's own input does: the range dispatcher, whose entry is this gate's. */
+    if(kind==PSTK_RANGE && (id==PSTK_AXIS_PRIMARY || id==PSTK_AXIS_SECONDARY)) {
+        float f;memcpy(&f,&value,4);
+        if(!pstk_capturing || !pnat_is_live() || !pnat_input || !isfinite(f)) return 0;
+        const int forced=pstk_focus_forced;const LONG64 before=pstk_axis_recorded;
+        pstk_focus_forced=1;
+        (pstk_range_entry?pstk_range_entry:(void(*)(unsigned char*,int,float))(X4B(pnat_base,0x1255ee0u)))(pnat_input+0x63e0,(int)id,f);
+        pstk_focus_forced=forced;
+        if(pstk_axis_recorded==before) return 0;
+        InterlockedIncrement64(&pstk_injected);return 1;
+    }
     if(!pstk_capturing || !pnat_is_live() || kind>PSTK_RANGE || pstk_verdict_slot(kind,(int)id,pstk_capture_slot)!=PSTK_REPLAY) return 0;
     if(kind==PSTK_ACTION && value) return 0;
     if(kind==PSTK_STATE && value>1) return 0;
@@ -838,7 +1058,8 @@ static struct {unsigned kind,id;uint32_t value;} pstk_local_queue[PSTK_LOCAL_QUE
 static unsigned pstk_local_queued;
 static int pstk_local_press(unsigned kind,unsigned id,uint32_t value) {
     if(!pnat_is_live() || GetCurrentThreadId()!=ui_thread || kind>PSTK_RANGE || id>=512 || pstk_local_queued>=PSTK_LOCAL_QUEUE) return 0;
-    if(pstk_verdict_slot(kind,(int)id,pstk_capturing?pstk_capture_slot:1)!=PSTK_LOCAL && !mfs_key_replayed(kind,(int)id)) return 0;
+    if(pstk_verdict_slot(kind,(int)id,pstk_capturing?pstk_capture_slot:1)!=PSTK_LOCAL && !mfs_key_replayed(kind,(int)id) &&
+       !(pfoot_armed && pfoot_id(kind,(int)id)==PFOOT_SPLIT_ID)) return 0;   /* mouse look: split in the drain (below) */
     if((kind==PSTK_ACTION && value) || (kind==PSTK_STATE && value>1)) return 0;
     if(kind==PSTK_RANGE) {float f;memcpy(&f,&value,4);if(!isfinite(f)) return 0;}
     pstk_local_queue[pstk_local_queued].kind=kind;pstk_local_queue[pstk_local_queued].id=id;pstk_local_queue[pstk_local_queued].value=value;
@@ -854,14 +1075,29 @@ static void pstk_local_drain(void) {
         if(mfs_key_replayed(pstk_local_queue[i].kind,(int)pstk_local_queue[i].id)) {   /* a cutscene's key, as this client's own */
             (void)mfs_key_local(pnat_input+0x63e0,(int)pstk_local_queue[i].id,1);InterlockedIncrement64(&pstk_local_pressed);continue;
         }
+        /* A mouse look (MOUSELOOK_YAW/PITCH 7/8) goes the way a person's does (pstk_dispatch): with slot 1 or this client's
+         * own slot walking, the camera's handlers here and the value recorded for the walking one in the replay
+         * (pstk_dispatch_split), the window's focus and the device state taken as a person's at the controls (the live
+         * station walk of 4 Dec parted for four ticks under a person's fast mouse look); seated, the camera's handlers. */
+        if(pfoot_armed && pfoot_id(pstk_local_queue[i].kind,(int)pstk_local_queue[i].id)==PFOOT_SPLIT_ID) {
+            const int focus=pstk_focus_forced;pstk_focus_forced=1;pfoot_look_scripted=1;
+            pstk_dispatch_split(pnat_input+0x63e0,(int)pstk_local_queue[i].id,pstk_local_queue[i].value);
+            pstk_focus_forced=focus;pfoot_look_scripted=0;
+            InterlockedIncrement64(&pstk_local_pressed);continue;
+        }
         pstk_local_note(pstk_local_queue[i].kind,(int)pstk_local_queue[i].id,1);
         pstk_local_run(pstk_local_queue[i].kind,pnat_input+0x63e0,(int)pstk_local_queue[i].id,pstk_local_queue[i].value);
         InterlockedIncrement64(&pstk_local_pressed);
     }
 }
+/* A step without a record (pilot_held, the delay that follows the step rate): the slot's last one without its events. The
+ * last records are the same on every client (a joiner's never: protocol 5 has none). */
+static pstk_record pstk_last_record[PILOT_SLOTS];
+static void pstk_hold_record(unsigned slot,pstk_record *r) {*r=pstk_last_record[slot-1];r->count=0;r->has_ledger=0;r->flags&=(unsigned char)~PSTK_FLAG_HITCH;}
 /* Replay of this tick's record (every client, path_release, before the pass). */
 static int pstk_frame(uint64_t tick,const char **why) {
     pstk_frame_tick=tick;pstk_frame_events=0;pstk_frame_hash=0;
+    pstk_settings_hold(pnat_base);
     if(!(pstk_settings=pstk_settings_using(pnat_base))) {*why="stock_settings";return 0;}
     if(tick<pstk_first_apply || tick>pilot_stop) return 1;
     pstk_staged *e=&pstk_ring[0][tick%PSTK_RING];pstk_record r;double now=0;
@@ -878,14 +1114,16 @@ static int pstk_frame(uint64_t tick,const char **why) {
             for(unsigned i=0;i<q.count;i++) pstk_replay_walk(map+0x40*q.events[i].kind,q.events[i].kind,q.events[i].id,q.events[i].value);
             pstk_frame_events=q.count;
         }
-        pview_replay(1,tick,0,0,0.0f,0);pstk_fire_tick[0]=tick;pstk_fire_on[0]=0;pstk_fire2_on[0]=0;
+        pview_replay(1,tick,0,0,0.0f,0);pstk_fire_tick[0]=tick;pstk_fire_on[0]=0;pstk_fire2_on[0]=0;pstk_pick_replay(1,tick,NULL);
         InterlockedIncrement64(&pilot_drop_skips);
         if(pfoot_armed) pfoot_frame();
         pstk_frame_hash=0;
     }
-    else if(!e->present || e->tick!=tick) {*why="stock_missing";return 0;}
+    else if(!pilot_held && (!e->present || e->tick!=tick)) {*why="stock_missing";return 0;}
     if(!silent1) {
-        if(!pstk_decode(e->bytes,e->length,&r) || r.capture16!=(uint16_t)(tick-pilot_delay)) {*why="stock_delay_mismatch";return 0;}
+        if(pilot_held) pstk_hold_record(1,&r);
+        else if(!pstk_decode(e->bytes,e->length,&r) || r.capture16!=(uint16_t)(tick-pilot_delay)) {*why="stock_delay_mismatch";return 0;}
+        else pstk_last_record[0]=r;
         if(!pnat_input || !pnat_fn.time(&now)) {*why="stock_time";return 0;}
         if(pilot_slots[0].dead) { /* consumed and ignored: its hash stays in the declared state, cursor and aim stay neutral */
             pview_replay(1,tick,0,0,0.0f,0);
@@ -909,11 +1147,12 @@ static int pstk_frame(uint64_t tick,const char **why) {
             pstk_aim_tick=tick;
             pview_replay(1,tick,(r.flags&PSTK_FLAG_VIEW)!=0,r.view,r.fov,r.target);
             pstk_fire_tick[0]=tick;pstk_fire_on[0]=(r.flags&PSTK_FLAG_FIRE)!=0;pstk_fire2_on[0]=(r.flags&PSTK_FLAG_FIRE2)!=0;
+            pstk_pick_replay(1,tick,&r);
             pstk_cursor_tick=tick;pstk_frame_events=r.count;
         }
         if(pfoot_armed) pfoot_frame();
-        pstk_frame_hash=pstk_fnv(e->bytes,e->length,PSTK_DOMAIN);
-        e->present=0;InterlockedIncrement64(&pstk_records);
+        pstk_frame_hash=pilot_held?0:pstk_fnv(e->bytes,e->length,PSTK_DOMAIN);
+        if(!pilot_held) {e->present=0;InterlockedIncrement64(&pstk_records);}
     }
     /* Slots 2..N: staged here, replayed in their scopes after the canonical update (lockstep_pilot_slots.h). */
     for(unsigned k=2;k<=PILOT_SLOTS;k++) {
@@ -929,23 +1168,28 @@ static int pstk_frame(uint64_t tick,const char **why) {
                 for(unsigned i=0;i<f->r.count;i++) if(!pstk_replay_handlers_ok(map,&f->r.events[i])) {*why="stock_foreign_handler";return 0;}
                 f->tick=tick;f->hash=0;
             }
-            pview_replay(k,tick,0,0,0.0f,0);pstk_fire_tick[k-1]=tick;pstk_fire_on[k-1]=0;pstk_fire2_on[k-1]=0;
+            pview_replay(k,tick,0,0,0.0f,0);pstk_fire_tick[k-1]=tick;pstk_fire_on[k-1]=0;pstk_fire2_on[k-1]=0;pstk_pick_replay(k,tick,NULL);
             InterlockedIncrement64(tick>=pilot_delay && pilot_slot_dropped(k,tick-pilot_delay)?&pilot_drop_skips:&pilot_absent_skips);continue;
         }
-        if(!s->present || s->tick!=tick) {*why="stock_missing_slot";return 0;}
-        if(!pstk_decode(s->bytes,s->length,&q) || q.capture16!=(uint16_t)(tick-pilot_delay) || !pstk_slot_record_ok(&q,k)) {
-            *why="stock_delay_mismatch";return 0;
+        if(pilot_held) pstk_hold_record(k,&q);
+        else {
+            if(!s->present || s->tick!=tick) {*why="stock_missing_slot";return 0;}
+            if(!pstk_decode(s->bytes,s->length,&q) || q.capture16!=(uint16_t)(tick-pilot_delay) || !pstk_slot_record_ok(&q,k)) {
+                *why="stock_delay_mismatch";return 0;
+            }
+            pstk_last_record[k-1]=q;
         }
         for(unsigned i=0;i<q.count;i++) {
             pstk_event *x=&q.events[i];
             if(x->kind==PSTK_SPACE) continue;
             if(!pstk_replay_handlers_ok(map,x)) {*why="stock_foreign_handler";return 0;}
         }
-        f->tick=tick;f->r=q;f->hash=pstk_fnv(s->bytes,s->length,PSTK_DOMAIN+k);s->present=0;
+        f->tick=tick;f->r=q;f->hash=pilot_held?0:pstk_fnv(s->bytes,s->length,PSTK_DOMAIN+k);if(!pilot_held) s->present=0;
         /* A dead slot's record is consumed the same way: pslot_replay skips it (not seated). */
         int dead=pilot_slots[k-1].dead!=0;
         pview_replay(k,tick,!dead && (q.flags&PSTK_FLAG_VIEW)!=0,q.view,q.fov,q.target);
         pstk_fire_tick[k-1]=tick;pstk_fire_on[k-1]=!dead && (q.flags&PSTK_FLAG_FIRE)!=0;pstk_fire2_on[k-1]=!dead && (q.flags&PSTK_FLAG_FIRE2)!=0;
+        pstk_pick_replay(k,tick,dead?NULL:&q);
         InterlockedIncrement64(&pstk_records);
     }
     return 1;
@@ -1002,6 +1246,11 @@ static int pstk_frame_text(char *out,size_t capacity) {
         if(more<0) return 0;
         n+=more;
     }
+    if(n>0 && (size_t)n<capacity) { /* the session's SETA rule and state (lockstep_seta.h): a client with another rule parts at once */
+        int more=seta_frame_text(out+n,capacity-(size_t)n);
+        if(more<0) return 0;
+        n+=more;
+    }
     return n>0 && (size_t)n<capacity?n:0;
 }
 static int pdeath_status(char *out,size_t capacity);                       /* lockstep_pilot_death.h */
@@ -1014,7 +1263,7 @@ static int pstk_status(char *out,size_t capacity) {
     int n=snprintf(out,capacity," stock=%s slot=%u slots=%x flight=%u/%u capture_start=%llu first_apply=%llu recorded=%lld dropped=%lld "
         "replayed=%lld records=%lld staged=%lld space=%lld/%lld cursor=%lld injected=%lld unfocused=%lld overflows=%lld max_events=%lld settings=%016llx "
         "aim=%d/%lld/%lld/%lld/%lld/%lld/%lld local_keys=%s local_ranges=%lld local_pressed=%lld releases=%lld/%lld "
-        "unfocused_drops=%lld/%lld/%lld menu_hold=%d/%lld/%lld",
+        "unfocused_drops=%lld/%lld/%lld menu_hold=%d/%lld/%lld axis=%lld/%lld/%lld held=%lld",
         pstk_capturing?"capture":"replay",pstk_capturing?pstk_capture_slot:pstk_slot,pstk_slot_mask,pstk_flight,pstk_flight_known,
         (unsigned long long)pstk_capture_start,
         (unsigned long long)pstk_first_apply,(long long)pstk_recorded,(long long)pstk_dropped,(long long)pstk_replayed,(long long)pstk_records,
@@ -1023,7 +1272,8 @@ static int pstk_status(char *out,size_t capacity) {
         pstk_aim_installed,(long long)pstk_aim_calls,(long long)pstk_aim_replaced,(long long)pstk_aim_neutral,(long long)pstk_aim_samples,
         (long long)pstk_aim_sample_failures,(long long)pstk_aim_foreign,keys,(long long)pstk_local_ranges,(long long)pstk_local_pressed,
         (long long)pstk_releases,(long long)pstk_released_events,(long long)pstk_cursor_unfocused,(long long)pstk_aim_unfocused,
-        (long long)pstk_local_unfocused,pstk_menu_hold_on,(long long)pstk_menu_holds,(long long)pstk_menu_hold_ends);
+        (long long)pstk_local_unfocused,pstk_menu_hold_on,(long long)pstk_menu_holds,(long long)pstk_menu_hold_ends,
+        (long long)pstk_axis_recorded,(long long)pstk_axis_zeroed,(long long)pstk_cursor_own,(long long)pstk_held_back);
     if(n<=0 || (size_t)n>=capacity) return 0;
     int more=pview_status(out+n,capacity-(size_t)n);
     if(!more) return 0;

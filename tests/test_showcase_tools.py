@@ -140,5 +140,21 @@ class Cut(unittest.TestCase):
             cut.shot_filter({'kind': 'nope', 'seconds': 1}, 1920, 1080, False)
 
 
+class OwnProcesses(unittest.TestCase):
+    """kill_own stops the processes lane_processes names: the take's lanes as a whole path component (5 Dec: a kill aimed
+    at a bare prefix stopped every run whose lanes began with it)."""
+
+    def test_only_the_takes_own_lanes(self):
+        import windows
+        rows = [{'ProcessId': 1, 'Name': 'X4.exe', 'ExecutablePath': 'C:\\x4ls-lanes-showcase\\c1\\X4.exe', 'CommandLine': ''},
+                {'ProcessId': 2, 'Name': 'X4.exe', 'ExecutablePath': 'C:\\x4ls-lanes-showcase-2\\c1\\X4.exe', 'CommandLine': ''},
+                {'ProcessId': 3, 'Name': 'python.exe', 'ExecutablePath': 'C:\\py\\python.exe',
+                 'CommandLine': 'python tools/x4ls.py play --lanes C:/x4ls-lanes-showcase --clients 2'},
+                {'ProcessId': 4, 'Name': 'python.exe', 'ExecutablePath': 'C:\\py\\python.exe',
+                 'CommandLine': 'python tools/x4ls.py play --lanes C:/x4ls-lanes-showcase2'},
+                {'ProcessId': 5, 'Name': 'X4.exe', 'ExecutablePath': None, 'CommandLine': None}]
+        self.assertEqual([r['ProcessId'] for r in windows.lane_processes('C:/x4ls-lanes-showcase', rows)], [1, 3])
+
+
 if __name__ == '__main__':
     unittest.main()

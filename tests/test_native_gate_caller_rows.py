@@ -31,7 +31,7 @@ def run(mode, tables):
     """The lines written for each {tick: [row, ...]} in order, with native_gate_runtime_ids_caller_rows = mode."""
     lua = LuaRuntime(unpack_returned_tuples=True)
     lua.execute('cfg={};lines={};ticklog={};rows_now={}')
-    lua.execute('function ticklog.slow_due(tick) return tick%300==0 end')   # the probe without status phases
+    lua.execute('function ticklog.callers_due(tick) return tick%300==0 end')   # the probe without status phases
     lua.execute('function ticklog.slow_log(text) lines[#lines+1]=text end')
     if mode is not None:
         lua.globals().cfg.native_gate_runtime_ids_caller_rows = mode

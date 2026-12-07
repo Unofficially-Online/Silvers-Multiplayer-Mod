@@ -49,6 +49,7 @@ class RenderPacingProbeTests(unittest.TestCase):
     def test_modes_and_the_background_cap_reach_the_gate_before_the_boot(self):
         for keys, call in (("X4LAN_CONFIG.native_gate_render_pacing='classic'", 'pacing:classic:0:0'),
                            ("X4LAN_CONFIG.native_gate_render_pacing='frames'", 'pacing:frames:0:0'),
+                           ("X4LAN_CONFIG.native_gate_render_pacing='front'", 'pacing:front:0:0'),
                            ("X4LAN_CONFIG.native_gate_render_pacing='even';X4LAN_CONFIG.native_gate_render_background_fps=240", 'pacing:even:240:0'),
                            ('X4LAN_CONFIG.native_gate_render_background_fps=120', 'pacing:even:120:0'),
                            ('X4LAN_CONFIG.native_gate_render_display_test=144', 'pacing:even:0:144')):
@@ -91,6 +92,57 @@ class RenderPacingProbeTests(unittest.TestCase):
         self.assertTrue(any(line.endswith('RENDER_SMOOTH_ARMED') for line in self.logs()))
 
 
+class RenderFarProbeTests(unittest.TestCase):
+    """native_gate_render_wide (stage 3 beyond the camera's zone): absent the gate is not asked (its own: off since 5 Dec); a boolean
+    reaches it before the boot, on top of stage 3; a refusal or an older gate never starts."""
+    setUp = probe.SnapshotProbeTests.setUp
+    start = RenderPacingProbeTests.start
+    logs = RenderPacingProbeTests.logs
+    order = RenderPacingProbeTests.order
+    FAR = "\ngate.render_motion=function(mode) order[#order+1]='motion:'..mode;return 1 end\ngate.render_wide=function(on) order[#order+1]='far:'..on;return far_refused and 0 or 1 end\n"
+    MOTION = FPS+"X4LAN_CONFIG.native_gate_render_motion='extrapolate';"
+
+    def test_absent_the_gate_is_not_asked(self):
+        self.start(self.MOTION+self.FAR+"gate.render_wide=function() error('not configured') end")
+        self.assertEqual(self.lua.globals().loads, 1)
+        self.assertFalse(any('RENDER_WIDE_ARMED' in line for line in self.logs()))
+
+    def test_both_values_reach_the_gate_before_the_boot(self):
+        for value, call in (('true', 'far:1'), ('false', 'far:0')):
+            self.setUp()
+            self.start(self.MOTION+'X4LAN_CONFIG.native_gate_render_wide='+value+self.FAR)
+            self.assertEqual(self.lua.globals().loads, 1, value)
+            self.assertLess(self.order().index(call), self.order().index('boot'), value)
+            self.assertTrue(any(line.endswith('RENDER_WIDE_ARMED on='+call[-1]) for line in self.logs()), value)
+
+    def test_a_refusal_an_older_gate_or_a_bad_value_never_starts(self):
+        for extra in (self.MOTION+'X4LAN_CONFIG.native_gate_render_wide=false;far_refused=true'+self.FAR,
+                      self.MOTION+'X4LAN_CONFIG.native_gate_render_wide=false'+self.FAR+'gate.render_wide=nil'):
+            self.setUp()
+            self.start(extra)
+            self.assertEqual(self.lua.globals().loads, 0, extra)
+            self.assertTrue(any('REFUSED render_wide=0' in line for line in self.logs()), extra)
+        for broken in (self.MOTION+"X4LAN_CONFIG.native_gate_render_wide='on'"+self.FAR, FPS+'X4LAN_CONFIG.native_gate_render_wide=true'+self.FAR):
+            self.setUp()
+            self.start(broken)
+            self.assertEqual(self.lua.globals().boots, 0, broken)
+            self.assertFalse(any(step.startswith('far:') for step in self.order()), broken)
+            self.assertTrue(any('ERROR' in line and 'native_gate_render_wide' in line for line in self.logs()), broken)
+
+    def test_the_option_rule_and_the_defaults_entry(self):
+        base = RenderPacingOptionTests.BASE+"X4LAN_CONFIG.native_gate_render_motion = 'extrapolate'\n"
+
+        def failures(text):
+            return [f for f in options.check(text)[1] if 'render_wide' in f['rule']]
+        for line in ('native_gate_render_wide = true', 'native_gate_render_wide = false'):
+            self.assertEqual(failures(base+f'X4LAN_CONFIG.{line}\n'), [], line)
+        self.assertEqual(len(failures(base+"X4LAN_CONFIG.native_gate_render_wide = 'near'\n")), 1)
+        self.assertEqual(len(failures(RenderPacingOptionTests.BASE+'X4LAN_CONFIG.native_gate_render_wide = false\n')), 1)
+        text = (ROOT / 'tools/dev/native_gate_defaults.lua').read_text(encoding='utf-8')
+        self.assertIn("{'native_gate_render_wide',", text)
+        self.assertNotIn("{'native_gate_render_wide',true", text)   # a tuning key, never a session key (the gate's own: off since 5 Dec)
+
+
 class RenderSmoothRowTests(unittest.TestCase):
     setUp = probe.StatusStrideTests.setUp
     run_ticks = probe.StatusStrideTests.run_ticks
@@ -120,6 +172,7 @@ class RenderPacingOptionTests(unittest.TestCase):
 
     def test_values_and_prerequisites(self):
         for line in ("native_gate_render_pacing = 'even'", "native_gate_render_pacing = 'classic'", "native_gate_render_pacing = 'frames'",
+                     "native_gate_render_pacing = 'front'",
                      'native_gate_render_background_fps = 240', 'native_gate_render_background_fps = 0', 'native_gate_render_smooth_watch = true',
                      'native_gate_render_display_test = 144',
                      'native_gate_render_smooth_watch = false'):
@@ -133,11 +186,11 @@ class RenderPacingOptionTests(unittest.TestCase):
 
     def test_the_rules_read_the_gate_and_probe_values(self):
         source = (ROOT/'src/native/engine/lockstep_render_frames.h').read_text()
-        for needle in ('enum {RF_PACING_CLASSIC,RF_PACING_EVEN,RF_PACING_FRAMES};', '#define RF_BACKGROUND_FPS 60u', 'static int rf_pacing=RF_PACING_EVEN;'):
+        for needle in ('enum {RF_PACING_CLASSIC,RF_PACING_EVEN,RF_PACING_FRAMES,RF_PACING_FRONT};', '#define RF_BACKGROUND_FPS 60u', 'static int rf_pacing=RF_PACING_EVEN;'):
             self.assertIn(needle, source)
-        self.assertIn("(pacing=='even' or pacing=='classic' or pacing=='frames')", probe.SOURCE)
+        self.assertIn("(pacing=='even' or pacing=='classic' or pacing=='frames' or pacing=='front')", probe.SOURCE)
         binding = (ROOT/'src/native/engine/lockstep_render_display_lua.h').read_text()
-        for mode in ('"even",4', '"classic",7', '"frames",6'):
+        for mode in ('"even",4', '"classic",7', '"frames",6', '"front",5'):
             self.assertIn(mode, binding)
 
     def test_the_defaults_list_the_keys(self):

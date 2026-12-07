@@ -101,10 +101,50 @@
  *             (lockstep_pilot_present.h pres_foot_enter), so client k's possible test and target monitor see slot k's
  *             wares. Not covered: the memory of panels slot k hacked is P_k's, which no save and no join package holds
  *             (a joiner's P_k forgets them); client k's possible test reads slot 1's memory.
+ *   go to     another ship docked at the same station (several players on one ship, G3, 5 Dec 2026). The docked menu's
+ *             "Go to Ship" (menu_docked.lua, offered to a player on foot) and the undock key on foot with more than one
+ *             ship there open the PlatformUndockMenu (menu_platformundock.lua): the ships of the player faction docked at
+ *             the station the player stands in, and for the one picked the export TeleportPlayerTo(ship, allowcontrolling
+ *             false, instant true, force true) [F 2019c0, its guard entry pinned 9.00]: the universe's player
+ *             (Universe+0x230) and the ship (1551c0) into Player::TeleportTo 7154b0(player, ship, allowcontrolling, instant,
+ *             0, force, now, NULL, NULL, 0) (the undock key's own call, lockstep_pilot_teleport.h). For instant it posts
+ *             the U::TeleportEvent with the place 7143c0 picks (the ship's bridge or cockpit transporter), on foot, not
+ *             into control; force skips the player's own tests (0xcca590, 715080). In coop every player's ship is the
+ *             player faction's, so the menu lists another player's docked ship as well: X4's way aboard it. The guard
+ *             refused the export (group flight), and the transporter lists offer no other docked ship (live s13/s14, 5 Dec).
+ *             Its entry is claimed: a call with allowcontrolling false and instant true by a player on foot (slot 1: X4's
+ *             player holds no control position; slot k: walking, with the teleport module live) becomes this module's
+ *             event: the class UICS_CLASS_TELEPORT, the ship's reference, force in the index byte, the name "ship". The
+ *             apply is X4's export through the guard's trampoline, slot 1 canonical, slot k inside its scope (its player is
+ *             X4's player there), so X4's TeleportTo tests and places the same on every client; slot 1's event is X4's
+ *             own handler, slot k's reaches lockstep_pilot_teleport.h's entry (ptele_apply: P_k into that room as a walk,
+ *             X4's place, MD's notices). A slot that sits by then (slot 1 at a control position, slot k not walking) does
+ *             nothing on any client (stale). Never the pilot seat (allowcontrolling true is refused; the owner's priority
+ *             on another player's pilot seat is G6). Refused and named in goto=: a seated caller (the docked menu shows
+ *             "Undock" there, not "Go to Ship"), the map's remote teleport (instant false: X4's fade and delayed path,
+ *             not covered) and a call that may seat the player.
+ *   post aboard slot 1 at a secondary post (gunner, engineering, ...) of another player's ship (5 Dec 2026): slots 2..N
+ *             sit there through lockstep_pilot_foot_slots.h pfslot_sit_post_aboard; slot 1's seat on such a ship was refused
+ *             outright. Now its click on a seat whose control position (the action's +0x1c) is not the pilot's, while X4's
+ *             player stands (no control position), is captured as any seat of slot 1 and applied by X4's own perform on
+ *             every client (header, crosshair): X4 seats its player at the post (716670), as at a post of its own ship. The
+ *             apply gives no adoption window (pveh_allow): slot 1's ship stays its own, and the walking pass takes X4's
+ *             player at a post of a slot's ship as at a post (lockstep_pilot_foot.h pfoot_post_other, PFOOT_POST); a
+ *             PlayerController there would stop the session as before (foot_controller). The pilot's seat of another
+ *             player's ship stays refused for slot 1 (other_seats=). Status posts_aboard=<applied>.
+ *   talk      a person, pointed at on foot (6 Dec 2026, the user as player 2: clicking a person did nothing; 17 clicks refused
+ *             by the guard, class 2ae9150). [F 9.00] U::Entity's action list (55d9b0) is one instant action, U::FirstPersonAction
+ *             (vtable 0x2ae9150), around a U::CommAction (its +8; vtable 0x2ae91f0), whose execute (358bd0) asks the
+ *             conversation manager for the conversation "default" with that person: the interact menu's Comm without the
+ *             menu. Captured as that: the person's ID is kept here and the Lua core takes it in its frame
+ *             (gate.ui_compslot_talk) and calls StartConversationFromMenu('default', person) as this player's click, which
+ *             the conversation family replays for any slot (lockstep_conversation_owner.h). Slot 1, and a walking slot 2..N.
+ *             Another player's stand-in figure has nothing to say: the core leaves it alone. Status talk=<clicks>:<taken>.
  * Status UI_REPLAY rows: compslot=on:claimed:captured:refused:applied:stale:passed last=<class RVA of the last peek>
  * seat=<clicks of slots 2..N on their own seat>:<slot 1's seat applies with the check answered>:<as X4 has it>
  * instant=<PerformAction calls decided here> terminal=<claimed>:<menus opened by X4's own>:<spacesuit asked through
- * the menu> hack=<claimed>:<question menus opened>:<refused>:<hacks captured>:<applied>:<stale>. */
+ * the menu> hack=<claimed>:<question menus opened>:<refused>:<hacks captured>:<applied>:<stale>
+ * goto=<claimed>:<captured>:<refused>:<applied>:<stale>. */
 #define UICS_SINGLE_PERFORM 0x3508e0u
 #define UICS_MULTI_PERFORM 0x350d60u
 #define UICS_NAME_MAX 60u
@@ -136,6 +176,9 @@ typedef struct {uint32_t klass;unsigned slots;const char *name;} uics_verdict_ro
 #define UICS_CLASS_CONTROL 0x2b45548u
 #define UICS_CLASS_TRANSPORTER 0x2b45a38u /* U::ActivateTransporterRoomAction: its execute opens the transporter menu */
 #define UICS_CLASS_TRANSPORT 0x2c49cb8u   /* U::TransportPlayerToTargetAction: the menu's command (slot 1's event) */
+#define UICS_CLASS_TELEPORT 0x2ba9890u    /* the event's class for TeleportPlayerTo (header, go to): U::TeleportEvent's vtable,
+                                           * the event X4's TeleportTo posts; no action has it, so no peek can name it */
+#define UICS_TELEPORT_NAME "ship"         /* the event's connection name for it */
 /* A station's control panel (header, hack): U::HackPanelAction, its execute (vtable +0x10, 362b40) and the export the
  * question asks (StartControlPanelHack); GetControlPanelInfo answers whether a panel's type is a hack (its ishack: the
  * same flag of the panel type's definition the execute tests before it opens the question). */
@@ -149,13 +192,33 @@ typedef struct {uint32_t klass;unsigned slots;const char *name;} uics_verdict_ro
 #define UICS_PANEL_ISHACK 0x2cu           /* ControlPanelInfo (the Lua FFI's): type, name, desc, hackeddesc, price, numrequiredwares, ishack, hacked, ... */
 #define UICS_PANEL_INFO_BYTES 0x40u
 #define UICS_TYPE_MAX 40u                 /* a control panel type's id ("hack_shieldgenerators") */
+#define UICS_CLASS_PERSON 0x2ae9150u       /* U::FirstPersonAction: a person's one action on foot (header, talk) */
+#define UICS_CLASS_COMM 0x2ae91f0u         /* U::CommAction: what it holds at +8 */
 #define UICS_ZONE_CLASS 0x6d              /* a zone: the transporter menu's spacesuit target (IsClass, vtable +0x11e8) */
 #define UICS_TRANSPORT_NAME "transporter" /* the event's connection name for a spacesuit asked through the menu */
+/* A placed bomb's interact menu [F 9.00: U::Bomb's action list 0x848460]: detonate it (U::TriggerBombAction, execute 0x359380:
+ * the bomb's detonation with the universe's player as the one who sets it off), every bomb of the player (U::TriggerAllBombsAction,
+ * 0x359640: 0x710970 on the universe's player's list +0x6a40, as its secondary trigger), defuse it (U::DefuseBombAction, 0x359ac0:
+ * the universe's player's), detach it (U::DetachBombAction, 0x358fc0). In a session they were refused (no verdict row). Each acts
+ * as X4's player: slot 1's canonically, slot k's in its scope (its player is X4's player there), on every client at the same
+ * tick (uics_run); the suit's launcher throws the bombs (lockstep_pilot_bomb.h). */
+#define UICS_CLASS_BOMB_TRIGGER 0x2abafb0u
+#define UICS_CLASS_BOMB_TRIGGER_ALL 0x2abc200u
+#define UICS_CLASS_BOMB_DEFUSE 0x2b65e58u
+#define UICS_CLASS_BOMB_DETACH 0x2abc2a0u
+static int uics_is_bomb(uint32_t klass) {
+    return klass==UICS_CLASS_BOMB_TRIGGER || klass==UICS_CLASS_BOMB_TRIGGER_ALL || klass==UICS_CLASS_BOMB_DEFUSE || klass==UICS_CLASS_BOMB_DETACH;
+}
 static const uics_verdict_row uics_verdicts[]={
     {UICS_CLASS_AIRLOCK,UICS_SLOT_ONE|UICS_SLOT_OTHERS,"CycleAirlockAction"},
     {UICS_CLASS_CONTROL,UICS_SLOT_ONE,"ControlPositionAction"},
     {UICS_CLASS_TRANSPORT,UICS_SLOT_ONE|UICS_SLOT_OTHERS,"TransportPlayerToTargetAction"},   /* a slot 2..N: a place only (uics_run) */
-    {UICS_CLASS_HACK,UICS_SLOT_ONE|UICS_SLOT_OTHERS,"HackPanelAction"}};   /* the question's Yes only (header, hack) */
+    {UICS_CLASS_HACK,UICS_SLOT_ONE|UICS_SLOT_OTHERS,"HackPanelAction"},   /* the question's Yes only (header, hack) */
+    {UICS_CLASS_TELEPORT,UICS_SLOT_ONE|UICS_SLOT_OTHERS,"TeleportPlayerTo"},   /* on foot, instant, never the seat (header, go to) */
+    {UICS_CLASS_BOMB_TRIGGER,UICS_SLOT_ONE|UICS_SLOT_OTHERS,"TriggerBombAction"},          /* a placed bomb's menu: as the */
+    {UICS_CLASS_BOMB_TRIGGER_ALL,UICS_SLOT_ONE|UICS_SLOT_OTHERS,"TriggerAllBombsAction"},  /* slot's player (uics_run) */
+    {UICS_CLASS_BOMB_DEFUSE,UICS_SLOT_ONE|UICS_SLOT_OTHERS,"DefuseBombAction"},
+    {UICS_CLASS_BOMB_DETACH,UICS_SLOT_ONE|UICS_SLOT_OTHERS,"DetachBombAction"}};
 #define UICS_VERDICTS (sizeof(uics_verdicts)/sizeof(*uics_verdicts))
 typedef struct {uint64_t component;const char *connection;} uics_slot_arg;
 typedef unsigned char (*uics_export_fn)(const uics_slot_arg *,uint32_t);
@@ -165,6 +228,8 @@ static unsigned uics_index=UINT_MAX;
 static volatile LONG uics_mode;
 static DWORD uics_thread;
 static uint32_t uics_seen,uics_expected;
+static int uics_seen_position;   /* a peeked U::ControlPositionAction's control position (+0x1c, 716670's), else 0 */
+#define UICS_ACTION_POSITION 0x1cu
 static int uics_ran;
 static volatile LONG64 uics_captured,uics_refused,uics_applied,uics_stale,uics_passed,uics_peeks,uics_faults;
 static uint32_t uics_last;
@@ -180,6 +245,12 @@ static double (*uics_lua_number)(void *L,int index);                            
 static unsigned uics_hack_index=UINT_MAX;                /* the guard's entry of StartControlPanelHack, when claimed */
 static void (*uics_hack_test)(const void *,const char *);   /* tests: in place of the guard's trampoline of StartControlPanelHack */
 static int (*uics_ishack_test)(uint64_t,const char *);      /* tests: in place of X4's GetControlPanelInfo */
+/* "Go to Ship" (header, go to): the guard's entry of TeleportPlayerTo when claimed, the export's stand-in for tests. */
+typedef unsigned char (*uics_teleport_fn)(uint64_t ship,unsigned char allowcontrolling,unsigned char instant,unsigned char force);
+static unsigned uics_teleport_index=UINT_MAX;
+static uics_teleport_fn uics_teleport_test;
+static int (*uics_canon_seated_test)(void);       /* tests: in place of pfslot_canon_seated (X4's player sits) */
+static volatile LONG64 uics_goto_captured,uics_goto_refused,uics_goto_applied,uics_goto_stale;
 static void *(*uics_panel_info_fn)(void *,const void *);    /* 18ad60 (out, slot), with the execute pinned */
 static int uics_hack_pinned;
 static volatile LONG64 uics_hack_menus,uics_hack_refused,uics_hack_captured,uics_hack_applied,uics_hack_stale;
@@ -206,10 +277,53 @@ static int uics_under(const unsigned char *component,const unsigned char *ship) 
     }
     return 0;
 }
-/* Slot k's click is on a seat of its own ship while it walks: its sit-down (header, seat). */
-static int uics_slot_seat(unsigned k,uint32_t klass,const unsigned char *component) {
-    if(klass!=UICS_CLASS_CONTROL || k<2 || k>PILOT_SLOTS || !pfslot_own_walking()) return 0;
-    return uics_under(component,pslots[k].ship);
+/* Slot k's click is on a seat of its own ship while it walks: its sit-down (header, seat). Or on a seat of another ship
+ * of its faction it stands in: a secondary post's (several players on one ship, lockstep_pilot_foot_slots.h
+ * pfslot_may_post), or the pilot's seat of a ship it may sit in (pfslot_may_sit: a ship it just claimed with the suit's
+ * repair laser or by boarding, nobody else's; X4's own player takes the controls there, the replay reseats the slot,
+ * pfslot_reseat). Until 6 Dec that pilot's seat was refused here, so the claim chain's reseat had no click to come from
+ * (live hand test 6 Dec: player 2 could not sit down in the ship it had claimed). Another player's ship stays refused
+ * (pfslot_may_sit: no other slot's ship, player 1 not in it). */
+static const char *uics_seat_term(unsigned k,uint32_t klass,const unsigned char *component) {   /* NULL: a seat click; else why not */
+    if(klass!=UICS_CLASS_CONTROL || k<2 || k>PILOT_SLOTS) return "class";
+    if(!pfslot_own_walking()) return "not_walking";
+    if(uics_under(component,pslots[k].ship)) return NULL;
+    int pilot=0;unsigned char *here=pfslot_ship_here(k);
+    if(!here) return "no_ship_here";
+    if(!uics_under(component,here)) return "elsewhere";
+    if(!read_local(X4B(pnat_base,PSLOT_PILOT_POSITION),&pilot,4) || !pilot) return "pilot_position";
+    if(!uics_seen_position || uics_seen_position==pilot) return pdeath_armed?pfslot_sit_term(k,here):"death_off";
+    return pfslot_may_post(k,here)?NULL:"post";
+}
+__attribute__((unused)) static int uics_slot_seat(unsigned k,uint32_t klass,const unsigned char *component) {return !uics_seat_term(k,klass,component);}   /* tests */
+/* A refused seat click names its term in the guard's row (UI_GUARD_REFUSED args=seat/<term>/pos<the action's control
+ * position>.<the pilot's>/here<the ship around the slot>/at<the clicked component>). */
+static void uics_seat_note(const char *term,unsigned k,const unsigned char *component) {
+    int pilot=0;uint64_t here=0,at=0;unsigned char *ship=k>=2 && k<=PILOT_SLOTS?pfslot_ship_here(k):NULL;
+    if(pnat_base) (void)read_local(X4B(pnat_base,PSLOT_PILOT_POSITION),&pilot,4);
+    if(ship) (void)read_local(ship+8,&here,8);
+    if(component) (void)read_local(component+8,&at,8);
+    snprintf(uiguard_detail,sizeof(uiguard_detail),"seat/%s/pos%d.%d/here%llx/at%llx",term,uics_seen_position,pilot,(unsigned long long)here,(unsigned long long)at);
+}
+/* The seat is on a ship a slot 2..N has as its own (its controlled ship or its seat's). */
+static volatile LONG64 uics_other_seats;
+static int uics_other_slot_seat(const unsigned char *component) {
+    unsigned char *ship=component?pfslot_ship_of((unsigned char*)component):NULL;
+    if(!ship) return 0;
+    for(unsigned j=2;j<=PILOT_SLOTS && j<=pilot_slot_count;j++)
+        if((pilot_slots[j-1].resolved && pilot_slots[j-1].object==ship) || (pslots[j].seated && pslots[j].ship==ship)) return 1;
+    return 0;
+}
+/* Slot 1's seat on another player's ship (header, post aboard): the peeked action's control position is a secondary post
+ * (not the pilot's) and X4's player is on foot. */
+static volatile LONG64 uics_posts_aboard;
+static int (*uics_post_seated_test)(void);   /* tests: in place of pfslot_canon_seated */
+static int uics_pilot_position_test;          /* tests: the pilot's control position in place of X4's */
+static int uics_post_aboard_ok(void) {
+    int pilot=uics_pilot_position_test;
+    if(!pilot && (!pnat_base || !read_local(X4B(pnat_base,PSLOT_PILOT_POSITION),&pilot,4))) return 0;
+    if(!uics_seen_position || !pilot || uics_seen_position==pilot) return 0;
+    return !(uics_post_seated_test?uics_post_seated_test():pfslot_canon_seated());
 }
 /* Slot k's click is on an airlock of its own ship while it walks and may leave (header, airlock). */
 static int uics_slot_airlock(unsigned k,uint32_t klass,const unsigned char *component) {
@@ -228,12 +342,13 @@ static unsigned char *uics_action(unsigned char *container,unsigned index,int mu
     return action;
 }
 /* The class of the action a container would perform for index: its vtable's RVA; 0 unreadable or none. */
-static uint32_t uics_class(unsigned char *container,unsigned index,int multi) {
-    unsigned char *action=uics_action(container,index,multi);void *vtable=NULL;
+static uint32_t uics_action_class(unsigned char *action) {
+    void *vtable=NULL;
     if(!action || !read_local(action,&vtable,8) || !pnat_base || (unsigned char *)vtable<pnat_base ||
        (uintptr_t)(X4RB(pnat_base,(unsigned char *)vtable))>0xffffffffu) return 0;
     return (uint32_t)(X4RB(pnat_base,(unsigned char *)vtable));
 }
+static uint32_t uics_class(unsigned char *container,unsigned index,int multi) {return uics_action_class(uics_action(container,index,multi));}
 /* The action gets its own vtable back (after the call; again after a fault, from uics_call). */
 static void uics_shadow_restore(void) {
     unsigned char *const action=uics_shadow_action;uint64_t *now=NULL;
@@ -263,6 +378,8 @@ static unsigned char uics_perform(unsigned which,unsigned char *container,unsign
     if(mode==UICS_PASS || GetCurrentThreadId()!=uics_thread) {InterlockedIncrement64(&uics_passed);return original(container,index);}
     const uint32_t klass=uics_class(container,index,(int)which);
     uics_seen=klass;
+    {unsigned char *action=klass==UICS_CLASS_CONTROL?uics_action(container,index,(int)which):NULL;int position=0;
+     uics_seen_position=action && read_local(action+UICS_ACTION_POSITION,&position,4) && position>0 && position<0xffffff?position:0;}
     if(mode==UICS_PEEK) return 0;                       /* asked, not done */
     if(!klass || klass!=uics_expected) return 0;        /* another action now: nothing on any client */
     uics_ran=1;
@@ -275,7 +392,7 @@ static int uics_call(LONG mode,uint64_t component,const char *connection,uint32_
     uics_export_fn f=uics_export_test?uics_export_test:(uics_index<UIGUARD_MAX?(uics_export_fn)uiguard_tramp[uics_index]:NULL);
     const uics_slot_arg slot={component,connection};int fault=0;
     if(!f) return 0;
-    uics_thread=GetCurrentThreadId();uics_seen=0;uics_expected=expected;uics_ran=0;
+    uics_thread=GetCurrentThreadId();uics_seen=0;uics_seen_position=0;uics_expected=expected;uics_ran=0;
     InterlockedExchange(&uics_mode,mode);
     __try {(void)f(&slot,index);}
     __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
@@ -289,19 +406,33 @@ static int uics_refuse(unsigned index,uint64_t *ret) {
     InterlockedIncrement64(&uics_refused);*ret=0;
     return index<uiguard_count && uiguard_selected(&uiguard_tab[index])?0:1;
 }
-/* Slot k's click on its own seat into its stock record (header, seat): GET_UP marked as the seat's, never the key. */
-static int uics_seat_record(void) {return pnat_is_live() && pstk_record_event(PSTK_ACTION,PFOOT_GET_UP,PFOOT_SEAT_CLICK);}
+/* Slot k's click on its own seat into its stock record (header, seat): GET_UP marked as the seat's, never the key; the
+ * value carries the seat's control position (the action's +0x1c, plus one, above the low byte; 0: the pilot's seat as
+ * before), so a secondary post's seat sits the slot at that post (lockstep_pilot_foot_slots.h pfslot_sit_down). */
+static int uics_seat_record(void) {
+    return pnat_is_live() && pstk_record_event(PSTK_ACTION,PFOOT_GET_UP,PFOOT_SEAT_CLICK|((uint32_t)(uics_seen_position?uics_seen_position+1:0)<<8));
+}
 /* What a peeked action of this client's slot becomes: slot k's own seat its sit-down, an allowed class the event. `ok` is
  * the caller's answer for "done" (the export's true; the Lua function's no results). */
 static int uics_capture(unsigned index,uint64_t *ret,uint64_t ok,uint64_t component_id,const char *name,size_t length,unsigned action,uint32_t klass) {
     uics_last=klass;
-    if(pstk_capture_slot>=2 && uics_slot_seat(pstk_capture_slot,klass,uirep_component(component_id))) {
-        if(!uics_seat_record()) return uics_refuse(index,ret);
-        InterlockedIncrement64(&uics_seat_clicks);*ret=ok;return 1;
+    if(pstk_capture_slot>=2 && klass==UICS_CLASS_CONTROL) {
+        const unsigned char *component=uirep_component(component_id);
+        const char *term=uics_seat_term(pstk_capture_slot,klass,component);
+        if(!term && uics_seat_record()) {uiguard_detail[0]=0;InterlockedIncrement64(&uics_seat_clicks);*ret=ok;return 1;}
+        uics_seat_note(term?term:"record",pstk_capture_slot,component);
+        return uics_refuse(index,ret);   /* no other verdict of this class for a slot 2..N */
     }
     if(!uics_verdict(pstk_capture_slot,klass)) return uics_refuse(index,ret);
+    /* Slot 1 (X4's own player) on a seat of another player's ship: a secondary post while it is on foot is X4's own
+     * ControlPositionAction (header, post aboard); the pilot's seat there stays refused (X4 does not see slot k's player as
+     * that ship's pilot, and the seat would adopt slot k's ship; the owner's priority is G6). */
+    if(pstk_capture_slot==1 && klass==UICS_CLASS_CONTROL && uics_other_slot_seat(uirep_component(component_id)) && !uics_post_aboard_ok()) {
+        InterlockedIncrement64(&uics_other_seats);return uics_refuse(index,ret);
+    }
     /* A slot 2..N: its ship's airlock class, or the transporter's command to a place (uics_transport_decide). */
-    if(pstk_capture_slot>=2 && klass!=UICS_CLASS_TRANSPORT && !uics_slot_airlock(pstk_capture_slot,klass,uirep_component(component_id))) return uics_refuse(index,ret);
+    if(pstk_capture_slot>=2 && klass!=UICS_CLASS_TRANSPORT && !uics_is_bomb(klass) &&
+       !uics_slot_airlock(pstk_capture_slot,klass,uirep_component(component_id))) return uics_refuse(index,ret);
     if(!length || length>UICS_NAME_MAX || action>255u) return uics_refuse(index,ret);
     unsigned char data[UIREP_REF+1+4+1+UICS_NAME_MAX];unsigned n=0;
     uirep_put_ref(data,component_id);n=UIREP_REF;
@@ -362,14 +493,31 @@ static int uics_hack_question(uint64_t component,const char *connection) {
     if(uics_hack_may(pstk_capture_slot) && uics_name(connection,name) && uics_panel_ishack(component,name)) return 1;
     InterlockedIncrement64(&uics_hack_refused);return 0;
 }
+/* A person clicked on foot (header, talk): kept for the Lua core's frame. The last click of a frame counts. */
+static uint64_t uics_talk;
+static volatile LONG64 uics_talks,uics_talks_taken;
+static int uics_talk_click(unsigned slot,int walking,uint32_t klass,unsigned char *action,uint64_t person) {
+    unsigned char *inner=NULL;
+    if(klass!=UICS_CLASS_PERSON || !person || !action || !(slot==1 || (slot>=2 && slot<=PILOT_SLOTS && walking))) return 0;
+    if(!read_local(action+8,&inner,8) || !inner || uics_action_class(inner)!=UICS_CLASS_COMM) return 0;
+    uics_talk=person;InterlockedIncrement64(&uics_talks);return 1;
+}
+static uint64_t uics_talk_take(void) {
+    const uint64_t person=uics_talk;
+    uics_talk=0;
+    if(person) InterlockedIncrement64(&uics_talks_taken);
+    return person;
+}
 /* The Lua global PerformAction(messageID, n) of the target system (header, instant): frame argument 0 is the lua_State. */
 static int uics_action_decide(unsigned index,const uint64_t *frame,uint64_t *ret) {
     *ret=0;
     if(!uics_armed || index!=uics_action_index) return 0;
     void *L=(void *)(uintptr_t)uiguard_arg(frame,0);char name[UICS_NAME_MAX+1];
     InterlockedIncrement64(&uics_instant);
+    snprintf(uiguard_detail,sizeof(uiguard_detail),"action/state");   /* how far a refused call came (the guard's row) */
     if(!uirep_capture_now() || !pstk_capturing || !L || !uics_lua_number || !uics_message_fn || !uics_details_fn) return uics_refuse(index,ret);
     const double id=uics_lua_number(L,1),number=uics_lua_number(L,2);
+    snprintf(uiguard_detail,sizeof(uiguard_detail),"action/message");
     if(!(id>=1.0 && id<4294967296.0) || !(number>=1.0 && number<=256.0)) return uics_refuse(index,ret);
     unsigned char *message=NULL,*container=NULL;uics_message_details details;int fault=0;
     memset(&details,0,sizeof(details));
@@ -378,9 +526,16 @@ static int uics_action_decide(unsigned index,const uint64_t *frame,uint64_t *ret
     if(fault) {InterlockedIncrement64(&uics_faults);return uics_refuse(index,ret);}
     if(!message || !details.component || !read_local(message+UICS_MESSAGE_CONTAINER,&container,8) || !container) return uics_refuse(index,ret);
     const int kind=uics_container_kind(container);const unsigned action=(unsigned)number-1u;
-    if(kind<0) return uics_refuse(index,ret);
+    if(kind<0) {snprintf(uiguard_detail,sizeof(uiguard_detail),"action/container");return uics_refuse(index,ret);}
     InterlockedIncrement64(&uics_peeks);
     const uint32_t klass=uics_class(container,action,kind);
+    snprintf(uiguard_detail,sizeof(uiguard_detail),"action/class%x",klass);
+    {unsigned char *act=klass==UICS_CLASS_CONTROL?uics_action(container,action,kind):NULL;int position=0;   /* as the peek notes it */
+     uics_seen_position=act && read_local(act+UICS_ACTION_POSITION,&position,4) && position>0 && position<0xffffff?position:0;}
+    if(klass==UICS_CLASS_PERSON) {
+        uics_last=klass;
+        return uics_talk_click(pstk_capture_slot,pstk_capture_slot>=2 && pfslot_own_walking(),klass,uics_action(container,action,kind),details.component)?1:uics_refuse(index,ret);
+    }
     if(klass==UICS_CLASS_HACK && !uics_hack_question(details.component,details.connection)) {uics_last=klass;return uics_refuse(index,ret);}
     if(klass==UICS_CLASS_HACK || uics_slot_terminal(pstk_capture_slot,klass,uirep_component(details.component))) {   /* the menu: X4's own, this client's UI */
         int (*original)(void *)=uics_lua_original?uics_lua_original:(index<UIGUARD_MAX?(int(*)(void *))uiguard_tramp[index]:NULL);int results=0;
@@ -425,6 +580,48 @@ static int uics_transport_decide(unsigned index,const uint64_t *frame,uint64_t *
         return uics_refuse(index,ret);
     InterlockedIncrement64(&uics_transports);
     return uics_capture(index,ret,0,pslots[k].runtime,UICS_TRANSPORT_NAME,sizeof(UICS_TRANSPORT_NAME)-1,0,UICS_CLASS_AIRLOCK);
+}
+/* ---- "Go to Ship" (header, go to) ---- */
+/* X4's own player holds a control position (slot 1 sits). */
+static int uics_canon_seated(void) {return uics_canon_seated_test?uics_canon_seated_test():pfslot_canon_seated();}
+/* May slot k's player go to another ship this way now: on foot (slot 1: X4's player at no control position; slot k: walking,
+ * the teleport module live, whose entry puts P_k into the ship's room). The capture asks it of this client's slot, the
+ * apply of the event's slot (the same simulation state on every client). */
+static int uics_goto_may(unsigned k,int capture) {
+    if(k==1) return pslot_p1 && !uics_canon_seated();
+    if(k<2 || k>PILOT_SLOTS || !ptele_armed || !ptele_installed || ptele_failed) return 0;
+    return capture?pfslot_own_walking():pfslot_walking_fpc(k)!=NULL;
+}
+/* The export's call (header, go to): TeleportPlayerTo(UniverseID ship, bool allowcontrolling, bool instant, bool force). */
+static int uics_teleport_decide(unsigned index,const uint64_t *frame,uint64_t *ret) {
+    *ret=0;
+    if(!uics_armed || index!=uics_teleport_index) return 0;
+    const uint64_t ship=uiguard_arg(frame,0);
+    const unsigned char allow=(unsigned char)uiguard_arg(frame,1),instant=(unsigned char)uiguard_arg(frame,2),force=(unsigned char)uiguard_arg(frame,3);
+    uics_last=UICS_CLASS_TELEPORT;
+    if(!uirep_capture_now() || !pstk_capturing || !ship || allow || !instant || !uics_goto_may(pstk_capture_slot,1)) {
+        InterlockedIncrement64(&uics_goto_refused);return uics_refuse(index,ret);
+    }
+    unsigned char data[UIREP_REF+6+sizeof(UICS_TELEPORT_NAME)-1];unsigned n=0;
+    uirep_put_ref(data,ship);n=UIREP_REF;
+    data[n++]=force?1u:0u;
+    for(unsigned i=0;i<4;i++) data[n++]=(unsigned char)(UICS_CLASS_TELEPORT>>(8*i));
+    data[n++]=(unsigned char)(sizeof(UICS_TELEPORT_NAME)-1);memcpy(data+n,UICS_TELEPORT_NAME,sizeof(UICS_TELEPORT_NAME)-1);n+=(unsigned)(sizeof(UICS_TELEPORT_NAME)-1);
+    if(!uirep_push(UICS_OP,data,n)) {InterlockedIncrement64(&uics_goto_refused);return uics_refuse(index,ret);}
+    InterlockedIncrement64(&uics_captured);InterlockedIncrement64(&uics_goto_captured);*ret=1;return 1;
+}
+/* The apply (header, go to): X4's export, slot 1 canonical, slot k inside its scope; a slot that sits by then: stale. */
+static int uics_goto_run(unsigned slot,uint64_t runtime,unsigned char force,const char **why) {
+    uics_teleport_fn go=uics_teleport_test?uics_teleport_test:(uics_teleport_index<UIGUARD_MAX?(uics_teleport_fn)uiguard_tramp[uics_teleport_index]:NULL);
+    int fault=0;
+    if(!go || !uics_goto_may(slot,0) || (slot>=2 && pstk_scope_slot!=slot)) {
+        InterlockedIncrement64(&uics_stale);InterlockedIncrement64(&uics_goto_stale);return 1;
+    }
+    __try {(void)go(runtime,0,1,force?1:0);}
+    __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
+    if(fault) {InterlockedIncrement64(&uics_faults);*why="ui_compslot_fault";return 0;}
+    InterlockedIncrement64(&uics_applied);InterlockedIncrement64(&uics_goto_applied);
+    return 1;
 }
 static int uics_claim_decide(unsigned index,const uint64_t *frame,uint64_t *ret) {
     *ret=0;
@@ -492,6 +689,14 @@ static int uics_event_ok(unsigned slot,unsigned op,const unsigned char *data,uns
     return 1;
 }
 /* The apply: slot 1 canonical, slot k in its scope (uirep_run_native). */
+/* A placed bomb's action of slot k: X4's own perform as slot k's player, in its scope only (outside it: nothing anywhere). */
+static volatile LONG64 uics_bomb_applied,uics_bomb_stale;
+static int uics_bomb_run(unsigned slot,uint64_t runtime,const char *name,unsigned action,uint32_t klass,const char **why) {
+    if(pstk_scope_slot!=slot) {InterlockedIncrement64(&uics_stale);InterlockedIncrement64(&uics_bomb_stale);return 1;}
+    if(!uics_call(UICS_APPLY,runtime,name,action,klass)) {*why="ui_compslot_fault";return 0;}
+    InterlockedIncrement64(uics_ran?&uics_applied:&uics_stale);InterlockedIncrement64(uics_ran?&uics_bomb_applied:&uics_bomb_stale);
+    return 1;
+}
 static int uics_run(unsigned slot,const unsigned char *data,const char **why) {
     uint64_t runtime=0;unsigned char *component=NULL;char name[UICS_NAME_MAX+1];uint32_t klass=0;
     const int resolved=uirep_resolve(data,&runtime,&component);
@@ -515,6 +720,7 @@ static int uics_run(unsigned slot,const unsigned char *data,const char **why) {
         InterlockedIncrement64(&uics_applied);InterlockedIncrement64(&uics_hack_applied);
         return 1;
     }
+    if(klass==UICS_CLASS_TELEPORT) return uics_goto_run(slot,runtime,data[UIREP_REF],why);   /* "Go to Ship" (header, go to) */
     if(slot>=2 && klass==UICS_CLASS_TRANSPORT) {
         /* A walking slot's travel to a place: X4's own export in the slot's scope (its player is X4's player there),
          * the event it posts is noted as the slot's (lockstep_pilot_foot_transport.h). Never a zone: a slot's
@@ -530,6 +736,7 @@ static int uics_run(unsigned slot,const unsigned char *data,const char **why) {
         InterlockedIncrement64(&uics_applied);
         return 1;
     }
+    if(slot>=2 && uics_is_bomb(klass)) return uics_bomb_run(slot,runtime,name,data[UIREP_REF],klass,why);
     if(slot>=2) {   /* never X4's action for another player than its own: the slot's way out is the death module's */
         InterlockedIncrement64(uics_slot_airlock(slot,klass,component) && pvehk_ask(slot,stats.issued)?&uics_applied:&uics_stale);
         return 1;
@@ -551,6 +758,9 @@ static int uics_run(unsigned slot,const unsigned char *data,const char **why) {
     if(!uics_call(UICS_APPLY,runtime,name,data[UIREP_REF],klass)) {*why="ui_compslot_fault";return 0;}
     InterlockedIncrement64(uics_ran?&uics_applied:&uics_stale);
     /* Slot 1's player is about to be in another vehicle: the walking pass may adopt it (lockstep_pilot_death.h). */
+    /* ...except at a post of another player's ship (header, post aboard): no new ship for slot 1 there; its own stays its
+     * own and the walking pass knows the post (lockstep_pilot_foot.h pfoot_post_other). */
+    if(uics_ran && slot==1 && klass==UICS_CLASS_CONTROL && uics_other_slot_seat(component)) {InterlockedIncrement64(&uics_posts_aboard);return 1;}
     if(uics_ran && slot==1 && (klass==UICS_CLASS_AIRLOCK || klass==UICS_CLASS_CONTROL)) pveh_allow(stats.issued);
     return 1;
 }
@@ -578,6 +788,12 @@ static int uics_arm(void) {
         if(uiguard_tab[i].kind==UIGUARD_FFI && uiguard_tab[i].name && !strcmp(uiguard_tab[i].name,"TransportPlayerToTarget")) {uics_transport_index=i;break;}
     if(uics_transport_index!=UINT_MAX && !uiguard_claim(uics_transport_index,uics_transport_decide)) uics_transport_index=UINT_MAX;
     uics_menus=uics_transports=0;
+    /* "Go to Ship" (header, go to). */
+    uics_teleport_index=UINT_MAX;
+    for(unsigned i=0;i<uiguard_count && i<UIGUARD_MAX;i++)
+        if(uiguard_tab[i].kind==UIGUARD_FFI && uiguard_tab[i].name && !strcmp(uiguard_tab[i].name,"TeleportPlayerTo")) {uics_teleport_index=i;break;}
+    if(uics_teleport_index!=UINT_MAX && !uiguard_claim(uics_teleport_index,uics_teleport_decide)) uics_teleport_index=UINT_MAX;
+    uics_goto_captured=uics_goto_refused=uics_goto_applied=uics_goto_stale=0;
     /* A station's control panel (header, hack): the question's Yes, with the execute and the panel query pinned. */
     uics_hack_index=UINT_MAX;
     uics_hack_pinned=pnat_base && hash_ok(X4B(pnat_base,UICS_HACK_EXECUTE),UICS_HACK_EXECUTE_SIZE,UICS_HACK_EXECUTE_SHA) &&
@@ -587,22 +803,28 @@ static int uics_arm(void) {
         for(unsigned i=0;i<uiguard_count && i<UIGUARD_MAX;i++)
             if(uiguard_tab[i].kind==UIGUARD_FFI && uiguard_tab[i].name && !strcmp(uiguard_tab[i].name,"StartControlPanelHack")) {uics_hack_index=i;break;}
     if(uics_hack_index!=UINT_MAX && !uiguard_claim(uics_hack_index,uics_hack_decide)) uics_hack_index=UINT_MAX;
-    uics_hack_menus=uics_hack_refused=uics_hack_captured=uics_hack_applied=uics_hack_stale=0;
+    uics_hack_menus=uics_hack_refused=uics_hack_captured=uics_hack_applied=uics_hack_stale=0;uics_bomb_applied=uics_bomb_stale=0;
     /* Slot 1's seat at the apply (header, crosshair). */
     uics_seat_pinned=pnat_base && hash_ok(X4B(pnat_base,UICS_CONTROL_POSSIBLE),UICS_CONTROL_POSSIBLE_SIZE,UICS_CONTROL_POSSIBLE_SHA) &&
         hash_ok(X4B(pnat_base,UICS_CONTROL_EXECUTE),UICS_CONTROL_EXECUTE_SIZE,UICS_CONTROL_EXECUTE_SHA);
     uics_seat_forced=uics_seat_plain=0;uics_shadow_action=NULL;
-    uics_captured=uics_refused=uics_applied=uics_stale=uics_passed=uics_peeks=uics_faults=0;uics_last=0;uics_seat_clicks=0;uics_instant=0;
+    uics_captured=uics_refused=uics_applied=uics_stale=uics_passed=uics_peeks=uics_faults=0;uics_last=0;uics_seat_clicks=0;uics_instant=0;uics_talk=0;uics_talks=uics_talks_taken=0;
     InterlockedExchange(&uics_mode,UICS_PASS);uics_on=1;uics_armed=1;return 1;
 }
 static int uics_status(char *out,size_t capacity) {
-    int n=snprintf(out,capacity," compslot=%d:%d:%lld:%lld:%lld:%lld:%lld last=%x seat=%lld:%lld:%lld instant=%d:%lld terminal=%d:%lld:%lld hack=%d:%lld:%lld:%lld:%lld:%lld",uics_on,
+    int n=snprintf(out,capacity," compslot=%d:%d:%lld:%lld:%lld:%lld:%lld last=%x seat=%lld:%lld:%lld instant=%d:%lld terminal=%d:%lld:%lld hack=%d:%lld:%lld:%lld:%lld:%lld bombs=%lld:%lld other_seats=%lld",uics_on,
         uics_index<UIGUARD_MAX && uiguard_claimed[uics_index] && uiguard_claim_by[uics_index]==uics_claim_decide,(long long)uics_captured,
         (long long)uics_refused,(long long)uics_applied,(long long)uics_stale,(long long)uics_passed,uics_last,(long long)uics_seat_clicks,(long long)uics_seat_forced,(long long)uics_seat_plain,
         uics_action_index<UIGUARD_MAX && uiguard_claimed[uics_action_index] && uiguard_claim_by[uics_action_index]==uics_action_decide,(long long)uics_instant,
         uics_transport_index<UIGUARD_MAX && uiguard_claimed[uics_transport_index] && uiguard_claim_by[uics_transport_index]==uics_transport_decide,
         (long long)uics_menus,(long long)uics_transports,
         uics_hack_index<UIGUARD_MAX && uiguard_claimed[uics_hack_index] && uiguard_claim_by[uics_hack_index]==uics_hack_decide,
-        (long long)uics_hack_menus,(long long)uics_hack_refused,(long long)uics_hack_captured,(long long)uics_hack_applied,(long long)uics_hack_stale);
+        (long long)uics_hack_menus,(long long)uics_hack_refused,(long long)uics_hack_captured,(long long)uics_hack_applied,(long long)uics_hack_stale,
+        (long long)uics_bomb_applied,(long long)uics_bomb_stale,(long long)uics_other_seats);
+    if(n>0 && (size_t)n<capacity)
+        n+=snprintf(out+n,capacity-(size_t)n," goto=%d:%lld:%lld:%lld:%lld",
+            uics_teleport_index<UIGUARD_MAX && uiguard_claimed[uics_teleport_index] && uiguard_claim_by[uics_teleport_index]==uics_teleport_decide,
+            (long long)uics_goto_captured,(long long)uics_goto_refused,(long long)uics_goto_applied,(long long)uics_goto_stale);
+    if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," posts_aboard=%lld talk=%lld:%lld",(long long)uics_posts_aboard,(long long)uics_talks,(long long)uics_talks_taken);
     return n>0 && (size_t)n<capacity?n:0;
 }

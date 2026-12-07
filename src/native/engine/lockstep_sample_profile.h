@@ -107,6 +107,7 @@ static volatile uint64_t sprof_retargets;
  * samples taken while its pass ran (the task's ready byte clear), which is the time the gate tick's join waits for.
  * The function answers the thread's id (0: not known yet, no sample) and whether its pass runs. */
 static DWORD (*volatile sprof_other)(int *busy);
+static uint64_t sprof_other_started;   /* the sampler thread's: when the other thread's current pass was first seen busy (spikes) */
 /* Follow ui_thread: snapshot boot adopts the in-game MoveWorker as ui_thread at the first
  * admitted frame (accept_ui), after the probe armed on the loading thread. On the sampler
  * thread, with nothing suspended: a handle and the TEB (ThreadBasicInformation) of the new id. */
@@ -283,18 +284,49 @@ static void sprof_tally(const uintptr_t *pcs,unsigned n,int why,int step,uint64_
  * window's length (its first sample to its last plus a period), per mark how many of its samples were inside it, and its
  * three most frequent innermost X4 functions or call sites. The window's samples wait in a buffer of the sampler
  * thread; a short window's are dropped. The rows go through a ring the UI thread drains (gate.sample_spike()). Reads
- * only, like the sampler. */
+ * only, like the sampler. With native_gate_sample_profile_thread (region, traffic) a window is one pass of that thread
+ * (from the first sample that finds it busy to the last), so a slow pass the gate's join waits for gets its row. */
 #define SPROF_SPIKE_SAMPLES 8192u
 #define SPROF_SPIKE_RING 128u
-typedef struct {uint64_t tick,us;uint32_t samples,lost;uint32_t marks[64];uint32_t top[3],top_n[3];} sprof_spike;
+/* Stacks (6 Dec, spikes): per top key the stack of the window's first sample with that key, innermost first, at most
+ * SPROF_SPIKE_FRAMES frames: X4 frames as 9.00 RVAs (the leaf's pc, then return addresses), this DLL's as g:RVA, another
+ * module's as name:RVA, code in no module as ?. Row fields stack0= (all frames), stack1= and stack2= (the first
+ * SPROF_SPIKE_FRAMES_MORE): who called the hot code, which the innermost X4 function alone does not say. */
+#define SPROF_SPIKE_FRAMES 24u
+#define SPROF_SPIKE_FRAMES_MORE 12u
+#define SPROF_STK_X4 0xfffeu
+#define SPROF_STK_NONE 0xffffu
+typedef struct {uint64_t tick,us;uint32_t samples,lost;uint32_t marks[64];uint32_t top[3],top_n[3];
+                uint64_t stack[3][SPROF_SPIKE_FRAMES];uint8_t depth[3];} sprof_spike;
 static uint64_t sprof_spike_us;                       /* 0: off */
 static uint64_t sprof_win_start,sprof_win_tick,sprof_win_last;
 static uint32_t sprof_win_n,sprof_win_lost;
 static uint64_t sprof_win_seen[SPROF_SPIKE_SAMPLES];
 static uint32_t sprof_win_inner[SPROF_SPIKE_SAMPLES];
+static uint64_t sprof_win_stack[SPROF_SPIKE_SAMPLES][SPROF_SPIKE_FRAMES];
+static uint8_t sprof_win_depth[SPROF_SPIKE_SAMPLES];
+static uint32_t sprof_win_order[SPROF_SPIKE_SAMPLES];
+/* The sample being noted (sprof_sample sets it before sprof_spike_note): frame codes (module index << 32) | RVA, the
+ * index SPROF_STK_X4 for X4 (9.00 RVA), SPROF_STK_NONE for code in no module. */
+static uint64_t sprof_note_stack[SPROF_SPIKE_FRAMES];
+static unsigned sprof_note_depth;
+static unsigned sprof_stack_encode(const uintptr_t *pcs,unsigned n,uint64_t *out) {
+    unsigned d=0;
+    for(unsigned i=0;i<n && d<SPROF_SPIKE_FRAMES;i++) {
+        const unsigned m=sprof_module_of(pcs[i]);
+        if(m==UINT_MAX) out[d++]=(uint64_t)SPROF_STK_NONE<<32;
+        else if(m==sprof_x4) out[d++]=((uint64_t)SPROF_STK_X4<<32)|sprof_rva900((uint32_t)(pcs[i]-sprof_modules[m].base));
+        else out[d++]=((uint64_t)m<<32)|(uint32_t)(pcs[i]-sprof_modules[m].base);
+    }
+    return d;
+}
 static sprof_spike sprof_spikes[SPROF_SPIKE_RING];
 static volatile LONG64 sprof_spike_head,sprof_spike_tail,sprof_spike_dropped,sprof_spike_windows;
-static int sprof_u32_order(const void *a,const void *b) {uint32_t x=*(const uint32_t*)a,y=*(const uint32_t*)b;return x<y?-1:x>y;}
+static const uint32_t *sprof_order_keys;   /* sprof_index_order's keys (the sampler thread's only) */
+static int sprof_index_order(const void *a,const void *b) {   /* sample indexes by key, then index */
+    const uint32_t i=*(const uint32_t*)a,j=*(const uint32_t*)b,x=sprof_order_keys[i],y=sprof_order_keys[j];
+    return x!=y?(x<y?-1:1):(i<j?-1:i>j);
+}
 static void sprof_spike_close(void) {
     if(!sprof_win_start) return;
     LARGE_INTEGER f;QueryPerformanceFrequency(&f);
@@ -307,13 +339,19 @@ static void sprof_spike_close(void) {
             sprof_spike *s=&sprof_spikes[head%SPROF_SPIKE_RING];memset(s,0,sizeof(*s));
             s->tick=sprof_win_tick;s->us=us;s->samples=sprof_win_n;s->lost=sprof_win_lost;
             for(uint32_t i=0;i<sprof_win_n;i++) for(unsigned k=0;k<SPROF_MARKS && k<64;k++) if((sprof_win_seen[i]>>k)&1u) ++s->marks[k];
-            qsort(sprof_win_inner,sprof_win_n,sizeof(uint32_t),sprof_u32_order);
+            for(uint32_t i=0;i<sprof_win_n;i++) sprof_win_order[i]=i;
+            sprof_order_keys=sprof_win_inner;qsort(sprof_win_order,sprof_win_n,sizeof(uint32_t),sprof_index_order);
             for(uint32_t i=0;i<sprof_win_n;) {
-                uint32_t j=i;while(j<sprof_win_n && sprof_win_inner[j]==sprof_win_inner[i]) ++j;
-                const uint32_t c=j-i,key=sprof_win_inner[i];
+                uint32_t j=i;const uint32_t key=sprof_win_inner[sprof_win_order[i]];
+                while(j<sprof_win_n && sprof_win_inner[sprof_win_order[j]]==key) ++j;
+                const uint32_t c=j-i,first=sprof_win_order[i];   /* the stable order: the key's first sample */
                 if(key) for(unsigned t=0;t<3;t++) if(c>s->top_n[t]) {
-                    for(unsigned u=2;u>t;u--) {s->top[u]=s->top[u-1];s->top_n[u]=s->top_n[u-1];}
-                    s->top[t]=key;s->top_n[t]=c;break;
+                    for(unsigned u=2;u>t;u--) {
+                        s->top[u]=s->top[u-1];s->top_n[u]=s->top_n[u-1];s->depth[u]=s->depth[u-1];
+                        memcpy(s->stack[u],s->stack[u-1],sizeof(s->stack[u]));
+                    }
+                    s->top[t]=key;s->top_n[t]=c;s->depth[t]=sprof_win_depth[first];
+                    memcpy(s->stack[t],sprof_win_stack[first],sizeof(s->stack[t]));break;
                 }
                 i=j;
             }
@@ -327,9 +365,28 @@ static void sprof_spike_note(int step,uint64_t started,uint64_t now,uint64_t see
     if(sprof_win_start && (!step || started!=sprof_win_start)) sprof_spike_close();
     if(!step || !started) return;
     if(!sprof_win_start) {sprof_win_start=started;sprof_win_tick=stats.issued;}
-    if(sprof_win_n<SPROF_SPIKE_SAMPLES) {sprof_win_seen[sprof_win_n]=seen;sprof_win_inner[sprof_win_n]=inner;++sprof_win_n;}
+    if(sprof_win_n<SPROF_SPIKE_SAMPLES) {
+        sprof_win_seen[sprof_win_n]=seen;sprof_win_inner[sprof_win_n]=inner;
+        const unsigned d=sprof_note_depth<SPROF_SPIKE_FRAMES?sprof_note_depth:SPROF_SPIKE_FRAMES;
+        sprof_win_depth[sprof_win_n]=(uint8_t)d;memcpy(sprof_win_stack[sprof_win_n],sprof_note_stack,d*sizeof(uint64_t));
+        ++sprof_win_n;
+    }
     else ++sprof_win_lost;
     sprof_win_last=now;
+}
+/* A module's file name without its folder and extension, at most 15 characters (UI thread; '' when unknown). */
+static const char *sprof_module_name(unsigned index) {
+    static char names[SPROF_MODULES][16];static uint8_t named[SPROF_MODULES];
+    if(index>=sprof_module_count || index>=SPROF_MODULES) return "m";
+    if(!named[index]) {
+        char path[MAX_PATH];DWORD got=GetModuleFileNameA((HMODULE)sprof_modules[index].base,path,MAX_PATH);
+        const char *base=path;if(!got || got>=MAX_PATH) {path[0]=0;got=0;}
+        for(DWORD i=0;i<got;i++) if(path[i]=='\\' || path[i]=='/') base=path+i+1;
+        unsigned k=0;for(;base[k] && base[k]!='.' && k<15;k++) names[index][k]=base[k];
+        names[index][k]=0;if(!k) {names[index][0]='m';names[index][1]=0;}
+        named[index]=1;
+    }
+    return names[index];
 }
 /* The next spike row (UI thread), 0 when none waits. */
 static int sprof_spike_row(char *out,size_t capacity) {
@@ -343,6 +400,17 @@ static int sprof_spike_row(char *out,size_t capacity) {
     if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," top=");
     for(unsigned t=0;t<3 && n>0 && (size_t)n<capacity;t++) if(s->top_n[t])
         n+=snprintf(out+n,capacity-(size_t)n,"%x%s:%u,",s->top[t]&~SPROF_SITE,(s->top[t]&SPROF_SITE)?"s":"",s->top_n[t]);
+    for(unsigned t=0;t<3 && n>0 && (size_t)n<capacity;t++) if(s->top_n[t] && s->depth[t]) {
+        n+=snprintf(out+n,capacity-(size_t)n," stack%u=",t);
+        const unsigned d=t?(s->depth[t]<SPROF_SPIKE_FRAMES_MORE?s->depth[t]:SPROF_SPIKE_FRAMES_MORE):s->depth[t];
+        for(unsigned i=0;i<d && n>0 && (size_t)n<capacity;i++) {
+            const unsigned m=(unsigned)(s->stack[t][i]>>32);const uint32_t rva=(uint32_t)s->stack[t][i];
+            if(m==SPROF_STK_X4) n+=snprintf(out+n,capacity-(size_t)n,"%x,",rva);
+            else if(m==SPROF_STK_NONE) n+=snprintf(out+n,capacity-(size_t)n,"?,");
+            else if(m==sprof_self) n+=snprintf(out+n,capacity-(size_t)n,"g:%x,",rva);
+            else n+=snprintf(out+n,capacity-(size_t)n,"%s:%x,",sprof_module_name(m),rva);
+        }
+    }
     InterlockedExchange64(&sprof_spike_tail,tail+1);
     return n>0 && (size_t)n<capacity?n:0;
 }
@@ -354,6 +422,10 @@ static void sprof_sample(int busy) {
     memset(&sprof_context,0,sizeof(sprof_context));sprof_context.ContextFlags=CONTEXT_FULL;
     if(GetThreadContext(sprof_target,&sprof_context)) {
         started=(uint64_t)gate_sim_started.QuadPart;step=busy<0?started!=0:busy;
+        if(busy>=0) {   /* another thread's pass: its spike window is the pass itself (busy from its first sample on) */
+            if(!busy) sprof_other_started=0;else if(!sprof_other_started) sprof_other_started=(uint64_t)a.QuadPart;
+            started=sprof_other_started;
+        }
         __try {
             const uintptr_t lo=*(volatile uintptr_t *)(sprof_teb+0x10),hi=*(volatile uintptr_t *)(sprof_teb+0x08); /* NT_TIB StackLimit, StackBase */
             n=sprof_walk(&sprof_context,lo,hi,sprof_pcs,SPROF_DEPTH,&why);
@@ -365,6 +437,7 @@ static void sprof_sample(int busy) {
     sprof_pause_us+=us;if(us>sprof_pause_max_us) sprof_pause_max_us=us;
     uint64_t seen;uint32_t inner;
     sprof_tally(sprof_pcs,n,why,step,&seen,&inner);
+    sprof_note_depth=sprof_spike_us && step?sprof_stack_encode(sprof_pcs,n,sprof_note_stack):0u;
     sprof_spike_note(step,started,(uint64_t)a.QuadPart,seen,inner);
 }
 static DWORD WINAPI sprof_main(LPVOID unused) {

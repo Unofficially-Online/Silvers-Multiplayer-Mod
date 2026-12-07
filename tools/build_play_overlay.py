@@ -139,10 +139,17 @@ MIXED_PLATFORM_WINDOWS_SETS = ('native_gate_actor_rng_ml=false',  # the Linux al
                                'native_gate_hazard_check=false',  # no Linux twin of lockstep_hazard_check.h
                                'native_gate_seta=false',          # no Linux twin of lockstep_seta.h: the Linux gate keeps speed 1
                                'native_gate_mission_waypoint=false',  # no Linux twin of lockstep_mission_waypoint.h
+                               'native_gate_engine_event=false',  # no Linux twin of lockstep_engine_event.h
                                'native_gate_offer_discovery=false',  # no Linux twin of lockstep_offer_discovery.h
                                'native_gate_shared_chains=false',  # no Linux twin (lockstep_pilot_death.h chains)
+                               'native_gate_shared_groups=false',  # no Linux twin (lockstep_mission_owners.h groups)
+                               'native_gate_conversation_ends=false',  # no Linux twin (lockstep_conversation_owner.h ends)
+                               'native_gate_shared_kinds=false',  # no Linux twin (lockstep_pilot_death.h pvehk_now)
+                               'native_gate_faction_notices=false',  # no Linux twin (lockstep_faction_notices.h)
                                'native_gate_ship_bodies=false',   # no Linux twin of lockstep_ship_bodies.h
                                'native_gate_gate_sweep=false',    # no Linux twin of lockstep_gate_sweep.h
+                               'native_gate_area_jobs_defer=false',  # no Linux twin (lockstep_area_jobs.h's deferred area job)
+                               'native_gate_tick_dynamic=false',  # no Linux twin (lockstep_tick_rate.h: the Linux gate keeps one rate)
                                'native_gate_faction_discover=false',  # no Linux twin (lockstep_faction_present.h fpres_discover)
                                # No Linux twin either; it only chooses the threads (the simulation of the inline mode
                                # exactly), so it is off here because the Linux gate cannot arm it, not to keep the two sides
@@ -150,8 +157,18 @@ MIXED_PLATFORM_WINDOWS_SETS = ('native_gate_actor_rng_ml=false',  # the Linux al
                                'native_gate_path_parallel=false',
                                # The Gravidar pass beside the pathing pass ('shadow') moves where its events reach the queue: the
                                # Linux gate (no twin) runs it where the serial pass does, so the Windows side must too.
-                               'native_gate_gravidar_overlap=false')
+                               'native_gate_gravidar_overlap=false',
+                               'native_gate_gravidar_players=false')   # needs the overlap; no Linux twin
 NL = chr(10)
+
+
+def save_dlcs(snapshot):
+    """{DLC id: version} the save was made with (lockstep.launcher.game.save_dlcs), None when it names none or is no X4 save
+    (an early hot joiner's stand-in file)."""
+    if str(ROOT / 'src') not in sys.path:
+        sys.path.insert(0, str(ROOT / 'src'))
+    from lockstep.launcher import game
+    return game.save_dlcs(snapshot)
 
 
 def sha256(path):
@@ -185,7 +202,7 @@ def read_recipe(overlay):
           all(isinstance(s, str) for s in data['set']) and isinstance(data.get('open'), list) and
           all(type(k) is int and 2 <= k <= data['players'] for k in data['open']) and data.get('join_mode') in ('report', 'strict')
           and isinstance(data.get('lua_block'), str) and isinstance(data.get('full_logs'), bool) and
-          isinstance(data.get('gate_dll_sha'), str))
+          isinstance(data.get('gate_dll_sha'), str) and data.get('seta', 'all') in SETA_RULES)
     if not ok:
         raise SystemExit(f'{path}: not a play recipe')
     return data
@@ -203,6 +220,32 @@ def save_every_ticks(minutes, mixed_platform, opened):
     if minutes and ticks < 300:
         raise SystemExit('--save-every: at least 10 seconds (300 ticks)')
     return ticks
+
+
+SETA_RULES = ('all', 'majority', 'host', 'off')   # --seta: who has to vote (lockstep_seta.h, docs/SETA.md)
+
+
+def seta_rule(rule, mixed_platform, sets):
+    """--seta as the session's rule: the host's choice, 'all' by default ('off' in a session with Linux PCs, whose gate has
+    no SETA). A --set of native_gate_seta beside --seta is refused (one source for the rule)."""
+    if any(item.replace(' ', '').startswith('native_gate_seta=') for item in sets):
+        if rule is not None:
+            raise SystemExit('--seta and --set native_gate_seta=...: give the rule once')
+        return None
+    if rule is None:
+        return 'off' if mixed_platform else 'all'
+    if rule not in SETA_RULES:
+        raise SystemExit(f"--seta: one of {', '.join(SETA_RULES)}")
+    if mixed_platform and rule != 'off':
+        raise SystemExit('--seta with --mixed-platform: the Linux gate has no SETA (off only)')
+    return rule
+
+
+def seta_set(rule):
+    """The config line of a rule (None: none; 'all' is the default and needs none)."""
+    if rule in (None, 'all'):
+        return []
+    return ['native_gate_seta=false' if rule == 'off' else f"native_gate_seta='{rule}'"]
 
 
 def milestone_saves(mixed_platform, opened):
@@ -224,6 +267,8 @@ def joiner_command(recipe, snapshot, gate_dll, out, package, package_sha, sessio
         cmd.append('--full-logs')
     if recipe.get('mixed_platform'):
         cmd.append('--mixed-platform')
+    if recipe.get('seta'):
+        cmd += ['--seta', recipe['seta']]   # the session's SETA rule (an older recipe: its sets or the default)
     if session:
         cmd += ['--session', str(session)]
     for item in recipe['set']:
@@ -355,6 +400,9 @@ def main(argv=None):
                    help="the joiner's overlay before its join files exist (x4ls join: X4 starts while the session saves): "
                         '--snapshot is a stand-in, the probe waits in the start menu for the staged save and package '
                         '(hotjoin.stage_early checks them against this overlay as --join-package does)')
+    p.add_argument('--seta', choices=SETA_RULES,
+                   help="SETA by vote, the host's rule: all players (default), a majority, the host alone (slot 1), or off "
+                        '(default off with --mixed-platform); every client and joiner gets it from the recipe')
     p.add_argument('--mixed-platform', action='store_true',
                    help='a session with Windows and Linux PCs: the strict float recomputes of Option B on every client '
                         '(native_gate_fp_redirect, _solver, _drones); give it to every PC of the session')
@@ -389,6 +437,8 @@ def main(argv=None):
     if args.coverage and args.coverage_from:
         coverage += ['--coverage-from', str(args.coverage_from)]
     join_base, sets = [], list(args.set)
+    rule = seta_rule(args.seta, args.mixed_platform, sets)
+    sets += seta_set(rule)
     # every client's plan holds every canonical op (a fixture) at the same tick with the same arguments, or nothing is
     # built (tools/dev/native_gate_ui_replay_plans.py)
     sys.path.insert(0, str(DEV))
@@ -477,8 +527,13 @@ def main(argv=None):
               'window': [WINDOW_START, end], 'gate_dll_sha': sha256(out / 'native/x4lan_gate_64.dll'),
               'snapshot_sha': sha256(args.snapshot), 'session': session_data, 'mixed_platform': args.mixed_platform,
               'save_every': save_ticks / (60 * TICK_HZ)}
+    if rule:
+        recipe['seta'] = rule
     if args.ships:
         recipe['ships'] = args.ships
+    dlcs = save_dlcs(args.snapshot)
+    if dlcs is not None:   # the official DLCs the session's world was made with: an early hot joiner's view (session.join)
+        recipe['dlcs'] = dlcs
     (out / RECIPE).write_text(json.dumps(recipe, indent=1, sort_keys=True) + NL, encoding='utf-8')
     sys.path.insert(0, str(DEV))
     import native_gate_scenarios

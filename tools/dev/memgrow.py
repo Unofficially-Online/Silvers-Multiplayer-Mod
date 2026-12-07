@@ -278,7 +278,7 @@ class Sampler(threading.Thread):
         import psutil
         found = {}
         for p in psutil.process_iter(['pid', 'name', 'exe']):
-            if (p.info.get('name') or '').lower() == 'x4.exe' and (p.info.get('exe') or '').lower().startswith(self.folder):
+            if (p.info.get('name') or '').lower() == 'x4.exe' and lanes_process(p.info, self.folder, x4_only=True):
                 found[p.pid] = p
         return found
 
@@ -351,14 +351,22 @@ def release_locks(slots):
             shutil.rmtree(LOCKS / s, ignore_errors=True)
 
 
+def lanes_process(info, lanes, x4_only=False):
+    """A process of this run: its image under the lanes folder (x4_only=False: or a Python whose command line names that
+    folder, its launcher), the folder a whole path component (laptop_run.names_folder). 5 Dec: the bare prefix
+    'exe.startswith(lanes)' made a kill aimed at C:/x4ls-lanes stop every run on C:/x4ls-lanes-<anything> as well."""
+    from laptop_run import names_folder
+    if names_folder(info.get('exe') or '', lanes):
+        return True
+    cmd = ' '.join(info.get('cmdline') or [])
+    return not x4_only and 'python' in (info.get('name') or '').lower() and names_folder(cmd, lanes)
+
+
 def kill_lanes(lanes, x4_only=False):
-    """This run's X4 (x4_only=False: and its launcher), by its lanes path only."""
+    """This run's X4 (x4_only=False: and its launcher), by its lanes path only (lanes_process)."""
     import psutil
-    lanes = str(lanes).lower().replace('/', '\\')
     for p in psutil.process_iter(['pid', 'name', 'exe', 'cmdline']):
-        exe = (p.info.get('exe') or '').lower()
-        cmd = ' '.join(p.info.get('cmdline') or []).lower().replace('/', '\\')
-        if exe.startswith(lanes) or (not x4_only and lanes in cmd and 'python' in (p.info.get('name') or '').lower()):
+        if lanes_process(p.info, lanes, x4_only):
             try:
                 p.kill()
             except psutil.Error:

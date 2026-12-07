@@ -331,6 +331,13 @@ def ids_sets(sets):
 #                                  number as the ID and was wrong: hj31). hj32, 9 Nov, T=701, a mission accepted before the
 #                                  join: digest 0 at the handover, the joiner's active mission reads the session's ID, an
 #                                  accept after the handover applied on both sides, equal owners to 5440, 0 desyncs.
+#   native_gate_join_bootev_session the boot hold gives back only the kept events whose source and class the session had due
+#                                  at T; with native_gate_join_hold_all_events the hold keeps due events of every class, so the
+#                                  load's own (open-fence triggers of bays with docked ships: the T+27 nav mesh request of
+#                                  d14..d17, 5 Dec) are destroyed unheard. d18: 23,031 dropped, digest equal T+1..10799
+#   native_gate_join_anit          the session's pending animation ticks with their fence/cockpit listeners, the joiner's own
+#                                  removed (ANIT, EVQT PAYLOAD records; d17: the session's T+4 fence tick on a bay). d19 with
+#                                  all three, T=7764: digest 0 at the handover (13321), every census to 16200 equal
 # Off by default: SHPW and specdrop (negative), PEND (no gain measured).
 JOIN_DEFAULT_ON = ('native_gate_join_rcnt', 'native_gate_join_trdn', 'native_gate_join_passes_admit', 'native_gate_join_pctl',
                    'native_gate_join_ecos', 'native_gate_join_jobg', 'native_gate_join_engr',
@@ -338,12 +345,13 @@ JOIN_DEFAULT_ON = ('native_gate_join_rcnt', 'native_gate_join_trdn', 'native_gat
                    'native_gate_join_hold_boot_events', 'native_gate_join_resv', 'native_gate_join_pcsv',
                    'native_gate_join_gravn_extra', 'native_gate_join_conn', 'native_gate_join_porders', 'native_gate_join_attn_set',
                    'native_gate_join_ares', 'native_gate_join_warp', 'native_gate_join_undk', 'native_gate_join_srcs',
-                   'native_gate_join_fobj', 'native_gate_join_lstn', 'native_gate_join_gravp_settled', 'native_gate_join_sref', 'native_gate_join_pmod', 'native_gate_join_need', 'native_gate_join_acct', 'native_gate_join_kids', 'native_gate_join_door', 'native_gate_join_dron', 'native_gate_join_shgr', 'native_gate_join_refp', 'native_gate_join_spwn', 'native_gate_join_defr', 'native_gate_join_bclk', 'native_gate_join_hwcf',
+                   'native_gate_join_fobj', 'native_gate_join_lstn', 'native_gate_join_gravp_settled', 'native_gate_join_sref', 'native_gate_join_pmod', 'native_gate_join_need', 'native_gate_join_acct', 'native_gate_join_kids', 'native_gate_join_door', 'native_gate_join_dron', 'native_gate_join_shgr', 'native_gate_join_refp', 'native_gate_join_spwn', 'native_gate_join_defr', 'native_gate_join_bclk', 'native_gate_join_hwcf', 'native_gate_join_zref',
                    'native_gate_join_mute_load_npcs', 'native_gate_join_hold_fire', 'native_gate_join_cue_ids',
                    'native_gate_join_grav_dead', 'native_gate_join_body_make', 'native_gate_join_viewl',
                    'native_gate_join_anis', 'native_gate_join_anis_state', 'native_gate_join_hold_bullets',
                    'native_gate_join_keep_stamps', 'native_gate_join_attn_leave', 'native_gate_join_shape_hold',
-                   'native_gate_join_attn_arrive')
+                   'native_gate_join_attn_arrive', 'native_gate_join_bootev_session', 'native_gate_join_hold_all_events',
+                   'native_gate_join_anit')
 
 
 def default_sets(sets):

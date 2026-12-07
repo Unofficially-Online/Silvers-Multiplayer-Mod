@@ -29,7 +29,7 @@ def run(executable,case):
                         sock.sendto(packet,endpoint)
             except BaseException as error:worker_errors.append(repr(error))
         worker=threading.Thread(target=peer);worker.start()
-        try:result=subprocess.run([str(executable),str(sock.getsockname()[1]),str(case)],capture_output=True,text=True,timeout=15)
+        try:result=subprocess.run([str(executable),str(sock.getsockname()[1]),str(case)],capture_output=True,text=True,timeout=1200)   # a pool build may be paused for 15 minutes
         finally:stop.set();worker.join(2)
     if worker.is_alive() or worker_errors:raise AssertionError(f'peer failure {worker_errors}')
     if result.returncode:raise AssertionError(f'case{case} exit{result.returncode}: {result.stdout}\n{result.stderr}\n{json.dumps(d.summary())[:1600]}')

@@ -86,7 +86,20 @@
  * pass (no PlayerController, flight control the replayed SPACE state) with the player in its seat; a get-up goes on
  * to leaving and walking, and a PlayerController on slot 1's ship again (the undocking's end) is adopted as after a
  * sit-down. Like leaving and walking it counts as off the controls for everyone who asks pfoot_walking(). */
-enum {PFOOT_SEATED=0,PFOOT_LEAVING=1,PFOOT_WALKING=2,PFOOT_DOCKED=3};
+/* PFOOT_POST: slot 1 sits at a secondary control post of its ship (gunner, engineering, navigation, comms, defence and
+ * the other consoles: Player +0x6ab8 neither the pilot position 0x395cdb0 nor none 0x6d113d0). X4 gives such a player no
+ * PlayerController (the ship is its pilot's) and opens the docked menu itself (menu_docked.lua / helper.lua: a control
+ * post other than "pilotcontrol" is a secondary post), whose share holds the controls. Seen 5 Dec 2026, a friend's save
+ * made at its yacht's gunner post: X4's player had no PlayerController, its parents the cockpit and the ship. As docked:
+ * the pass is the walking pass (no PlayerController, flight control the replayed SPACE state) with the player at its post;
+ * the docked menu's Get Up goes on to leaving and walking; a PlayerController on slot 1's ship again (the pilot seat taken)
+ * is adopted as after a sit-down; a walking player that X4 seats at a post (the console's control position action) is
+ * at a post again. A session or a resume from a save made at a post starts in this state (pfoot_post_start, at take+1). */
+enum {PFOOT_SEATED=0,PFOOT_LEAVING=1,PFOOT_WALKING=2,PFOOT_DOCKED=3,PFOOT_POST=4};
+#define PFOOT_POSITION 0x6ab8u            /* Player: control position */
+#define PFOOT_PILOT_POSITION 0x395cdb0u   /* the pilot control position (runtime) */
+#define PFOOT_POSITION_NONE 0x6d113d0u    /* the control position of a player that stands (716e20) */
+#define PFOOT_POST_DEPTH 4u               /* player -> cockpit / room (-> bridge) -> ship */
 #define PFOOT_DOCK_VTABLE 0x2c3fdc0u      /* U::DockMovementController (lockstep_dock.h) */
 #define PFOOT_UNDOCK_VTABLE 0x2c3e568u    /* the undocking's */
 enum {PFOOT_NONE=0,PFOOT_WALK_ID=1,PFOOT_SPLIT_ID=2,PFOOT_REFUSE_ID=3};
@@ -173,6 +186,44 @@ static void pfoot_replay_state(void *handler,int id,unsigned char active) {
 /* Slot 1 off its seat (a replayed GET_UP X4 may have taken, or walking): X4 then skips d95180 (9fe2b4) and slot 1's ship has
  * no player aim; lockstep_pilot_slots.h updates slots 2..N the frame after, pstk_aim answers X4's own. */
 static int pfoot_walking(void) {return pfoot_armed && pfoot_state!=PFOOT_SEATED;}
+/* Slot 1 seated somewhere it does not fly from: docked in its seat, or at a secondary post. */
+static int pfoot_seated_off_controls(void) {return pfoot_state==PFOOT_DOCKED || pfoot_state==PFOOT_POST;}
+static volatile LONG64 pfoot_posts,pfoot_post_leaves;
+static const unsigned char *(*pfoot_post_player_test)(void);   /* tests: in place of X4's player */
+/* X4's player at a secondary post of `ship` (a parent within PFOOT_POST_DEPTH). Simulation state only. */
+static int pfoot_post_aboard(const unsigned char *player,const unsigned char *ship) {
+    int position=0,pilot=0,none=0;const unsigned char *p=NULL;
+    if(!player || !ship || !pnat_base || !read_local(player+PFOOT_POSITION,&position,4) ||
+       !read_local(X4B(pnat_base,PFOOT_PILOT_POSITION),&pilot,4) || !read_local(X4B(pnat_base,PFOOT_POSITION_NONE),&none,4)) return 0;
+    if(!position || position==pilot || position==none) return 0;
+    if(!read_local(player+0x70,&p,8)) return 0;
+    for(unsigned d=0;p && d<PFOOT_POST_DEPTH;d++) {
+        if(p==ship) return 1;
+        const unsigned char *up=NULL;
+        if(!read_local(p+0x70,&up,8) || up==p) break;
+        p=up;
+    }
+    return 0;
+}
+static const unsigned char *pfoot_post_player(void) {return pfoot_post_player_test?pfoot_post_player_test():pnat_player();}
+/* Several players on one ship (5 Dec 2026): X4's player at a secondary post of another player's ship (the ship a slot 2..N
+ * flies), where X4's console action seats it (lockstep_ui_compslot.h, header "post aboard"): at a post as on slot 1's own
+ * ship; slot 1's own ship stays its ship. Any other ship's post: not this (it walks, as before). */
+static volatile LONG64 pfoot_posts_other;
+static int pfoot_post_other(const unsigned char *player) {
+    for(unsigned j=2;j<=pilot_slot_count && j<=PILOT_SLOTS;j++) {
+        const pilot_slot *s=&pilot_slots[j-1];
+        if(s->resolved && s->object && !s->dead && pfoot_post_aboard(player,s->object)) return 1;
+    }
+    return 0;
+}
+static int pfoot_at_post(const unsigned char *player,const unsigned char *ship) {return pfoot_post_aboard(player,ship) || pfoot_post_other(player);}
+/* take+1 (lockstep_pilot_native.h): the stock slot's ship has no PlayerController of X4's player because that player sits
+ * at a secondary post of it (a save made there): the session starts at the post. 1 = PFOOT_POST taken. */
+static int pfoot_post_start(uint64_t tick,const unsigned char *controller,const unsigned char *ship) {
+    if(!pfoot_armed || controller || !ship || !pfoot_post_aboard(pfoot_post_player(),ship)) return 0;
+    pfoot_state=PFOOT_POST;pfoot_transition_tick=tick;pfoot_stage="post";InterlockedIncrement64(&pfoot_posts);return 1;
+}
 /* The ship's movement controller is X4's docking or undocking one: what took a docking ship's PlayerController. */
 static volatile LONG64 pfoot_docks;
 static int (*pfoot_ship_docks_test)(const unsigned char *ship);   /* tests: in place of the read */
@@ -212,11 +263,11 @@ static uint64_t pfoot_bank_hash(void) {
 }
 /* The tick's receipt part (after the replay): hashed while slot 1 walks or its context is on. */
 static void pfoot_frame(void) {
-    pfoot_frame_flag=(unsigned char)(pfoot_state|(pfoot_on?4u:0u));
+    pfoot_frame_flag=(unsigned char)((pfoot_state&3u)|(pfoot_on?4u:0u)|(pfoot_state==PFOOT_POST?8u:0u));
     pfoot_frame_hash=(pfoot_on || pfoot_state!=PFOOT_SEATED)?pfoot_bank_hash():0;
 }
 static int pfoot_frame_text(char *out,size_t capacity) {
-    int n=snprintf(out,capacity,"|W%u.%u:%016llx",pfoot_frame_flag&3u,(pfoot_frame_flag>>2)&1u,(unsigned long long)pfoot_frame_hash);
+    int n=snprintf(out,capacity,"|W%u.%u:%016llx",(pfoot_frame_flag&3u)|((pfoot_frame_flag>>1)&4u),(pfoot_frame_flag>>2)&1u,(unsigned long long)pfoot_frame_hash);
     return n>0 && (size_t)n<capacity?n:0;
 }
 
@@ -249,7 +300,10 @@ static void pfoot_note_replay(unsigned kind,unsigned id,uint64_t tick) {
     if(!pfoot_armed) return;
     if(kind==0u && id==PFOOT_GET_UP) {
         InterlockedIncrement64(&pfoot_getups_replayed);
-        if(pfoot_state==PFOOT_SEATED || pfoot_state==PFOOT_DOCKED) {pfoot_state=PFOOT_LEAVING;pfoot_leave_tick=tick;pfoot_transition_tick=tick;}
+        if(pfoot_state==PFOOT_SEATED || pfoot_seated_off_controls()) {
+            if(pfoot_state==PFOOT_POST) InterlockedIncrement64(&pfoot_post_leaves);
+            pfoot_state=PFOOT_LEAVING;pfoot_leave_tick=tick;pfoot_transition_tick=tick;
+        }
     }
     if(kind==2u && pfoot_id(kind,(int)id)==PFOOT_SPLIT_ID) InterlockedIncrement64(&pfoot_split_replayed);
 }
@@ -656,6 +710,7 @@ static inline uint64_t pfoot_look_word(uint64_t word) {
 static unsigned char *pfoot_look_site;              /* the image's site, a test's; NULL: no patch (tests without one) */
 static int pfoot_look_patched;
 static volatile LONG64 pfoot_look_held;
+static int pfoot_look_scripted;   /* a scripted mouse look of this client (pstk_local_drain): stands for a person's device */
 static int pfoot_look_swap(uint64_t expected,uint64_t value) {
     DWORD old,ignored;
     if(!pfoot_look_site || !VirtualProtect(pfoot_look_site,8,PAGE_EXECUTE_READWRITE,&old)) return 0;
@@ -692,7 +747,7 @@ static int pfoot_look_device(void) {
 }
 /* The capture of a mouse look value on the walker's own client: 0 = this client's device state would not take it. */
 static int pfoot_look_record(void) {
-    if(!pfoot_look_patched || pfoot_look_device()) return 1;
+    if(!pfoot_look_patched || pfoot_look_scripted || pfoot_look_device()) return 1;
     InterlockedIncrement64(&pfoot_look_held);return 0;
 }
 
@@ -720,7 +775,16 @@ static int pfoot_check(uint64_t tick,unsigned char *controller,unsigned char **p
     if(!controller) {
         /* Walking: flight control is the replayed SPACE state once its edge (capture + delay) is through. */
         if(tick>pfoot_transition_tick+PFOOT_GRACE && flight!=replayed_flight) {pfoot_fail("foot_flight_drift");return -1;}
-        InterlockedIncrement64(&pfoot_walk_passes);pfoot_stage=pfoot_state==PFOOT_DOCKED?"docked":"walking";
+        /* At a post and walking follow X4's control position (simulation state): a walking player X4 seated at a secondary
+         * post of slot 1's ship (the console's control position action) is at the post; a player at a post that X4 stood
+         * up without a replayed GET_UP walks. */
+        if(pfoot_state==PFOOT_WALKING && pfoot_at_post(pfoot_post_player(),pnat_ship_now)) {
+            pfoot_state=PFOOT_POST;pfoot_transition_tick=tick;InterlockedIncrement64(&pfoot_posts);
+            if(!pfoot_post_aboard(pfoot_post_player(),pnat_ship_now)) InterlockedIncrement64(&pfoot_posts_other);
+        } else if(pfoot_state==PFOOT_POST && !pfoot_at_post(pfoot_post_player(),pnat_ship_now)) {
+            pfoot_state=PFOOT_WALKING;pfoot_transition_tick=tick;InterlockedIncrement64(&pfoot_post_leaves);
+        }
+        InterlockedIncrement64(&pfoot_walk_passes);pfoot_stage=pfoot_state==PFOOT_DOCKED?"docked":pfoot_state==PFOOT_POST?"post":"walking";
         return 1;
     }
     /* A PlayerController again: slot 1 sat down in its own ship (adopted), X4 put its player into another vehicle where one
@@ -920,6 +984,7 @@ static int pfoot_status(char *out,size_t capacity) {
                                               (long long)pfoot_k1_getup_asked,(long long)pfoot_k1_getup_withdrawn,(long long)pfoot_k1_getup_unreadable,
                                               (long long)pfoot_k1_manager_fixed,(long long)pfoot_k1_manager_faults,(long long)pfoot_k1_unlocked,
                                               (long long)pfoot_k1_undock_changed,(long long)pfoot_k1_undock_faults,(long long)pfoot_k1_undock_stale);
+    if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," posts=%lld/%lld/%lld",(long long)pfoot_posts,(long long)pfoot_post_leaves,(long long)pfoot_posts_other);
     if(n>0 && (size_t)n<capacity && pfoot_armed && (pfoot_state!=PFOOT_SEATED || pfoot_on)) {
         int d=pfoot_diag(out+n,capacity-(size_t)n);if(d>0) n+=d;
     }

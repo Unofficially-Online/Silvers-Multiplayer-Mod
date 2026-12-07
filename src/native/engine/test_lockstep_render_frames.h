@@ -113,6 +113,18 @@ static void test_rf_frame(void) {
     assert(rf_render(test_rf_frametick,NULL,0,1,rf_freq()/1000*2)==RF_STARTED && test_rf_calls==2 && test_rf_seen_masked && rf_holds==2);
     assert(rf_late==1 && rf_late_us_max==2000 && rf_gap_frames==2);
     assert(rf_after_frame());
+    {   /* A frame that hung for 200 ms leaves the estimate usable; one past every gap comes down while no frame is drawn. */
+        const int64_t kept=rf_estimate,start=rf_frame_start,five=rf_freq()/200;
+        const uint64_t steps=rf_steps,last=rf_last_gap,most=rf_max_gap,gap=rf_gap_frames;uint64_t hist[5];memcpy(hist,rf_hist,sizeof(hist));const unsigned fps=rf_fps;
+        rf_estimate=five;rf_frame_start=rf_qpc()-rf_freq()/5;assert(rf_after_frame() && rf_estimate>five && rf_estimate<=five+five/4);
+        rf_fps=60;rf_gap_frames=0;rf_estimate=rf_freq()*31/1000;unsigned n=0;
+        while(rf_estimate>rf_freq()*8/1000 && n<500) {rf_step_counted();++n;}
+        assert(n>20 && n<120);
+        for(n=0;n<1000;n++) rf_step_counted();
+        assert(rf_estimate>=rf_freq()*29/10000 && rf_estimate<=rf_freq()*3/1000);
+        rf_gap_frames=1;rf_estimate=five;rf_step_counted();assert(rf_estimate==five);   /* drawn and measured: as measured */
+        rf_estimate=kept;rf_frame_start=start;rf_steps=steps;rf_last_gap=last;rf_max_gap=most;rf_gap_frames=gap;memcpy(rf_hist,hist,sizeof(hist));rf_fps=fps;
+    }
     /* The step: holds back (MoveWorker parked), table back, then counted with the gap's frames. */
     assert(rf_close_gap() && !rf_gap && !rf_masked && test_rf_table_original());
     assert(test_rf_traffic[MT_READY]==1 && test_rf_region[MT_REGION_READY]==1 && !mt_traffic.held && !mt_region.held);
@@ -151,10 +163,16 @@ static void test_rf_frame(void) {
     test_rf_reset();*(double*)(X4P(RF_DT_WORD))=0.25;assert(!rf_dt_zero_set() && *(double*)(X4P(RF_DT_WORD))==0.25 && !rf_dt_zero);
     /* Not a render-only frame: the pathing kick releases as before (the gate's own path is off here). */
     test_rf_reset();
+    /* A running pass (synced, not held, ready byte 0) is seen; a held one, a parked one and an unsynced one are not. */
+    const int test_rf_mode0=mt_traffic.mode,test_rf_mode1=mt_region.mode,test_rf_held0=mt_traffic.held,test_rf_held1=mt_region.held;mt_traffic.held=mt_region.held=0;mt_traffic.mode=mt_region.mode=MT_SYNC;test_rf_traffic[MT_READY]=1;test_rf_region[MT_REGION_READY]=1;assert(!rf_pass_running());
+    test_rf_region[MT_REGION_READY]=0;assert(rf_pass_running());
+    mt_region.held=1;assert(!rf_pass_running());mt_region.held=0;
+    mt_region.mode=MT_OFF;assert(!rf_pass_running());mt_region.mode=MT_SYNC;test_rf_region[MT_REGION_READY]=1;
+    test_rf_traffic[MT_READY]=0;assert(rf_pass_running());test_rf_traffic[MT_READY]=1;assert(!rf_pass_running());mt_traffic.mode=test_rf_mode0;mt_region.mode=test_rf_mode1;mt_traffic.held=test_rf_held0;mt_region.held=test_rf_held1;
     /* Status and split lines. */
     rf_steps=3;rf_frames=3;rf_hist[1]=3;rf_last_gap=1;rf_slot10_step_us=4100;gate_sim_us=22000;rf_period_us=16000;
     char out[768];assert(rf_status(out,sizeof(out)) && strstr(out,"fps=60 ") && strstr(out,"per_step_x100=200 ") && strstr(out,"hist=0/3/0/0/0 ") &&
-                         strstr(out,"restored=1") && strlen(out)<700);
+                         strstr(out,"restored=1 pass_live=0") && strlen(out)<700);
     assert(rf_split(out,sizeof(out)) && !strcmp(out,"slot10_us=4100 sim_rest_us=17900 rframes=1 rframe_us=16000"));
     assert(!rf_status(out,64) && !rf_split(out,16));
     gate_sim_us=0;test_rf_reset();test_rf_engine_done();CloseHandle(semaphore);rf_fps=0;rf_stage="off";

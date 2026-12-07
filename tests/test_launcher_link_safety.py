@@ -210,6 +210,33 @@ class DlcSets(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, 'Cradle of Humanity'):
             game.leave_out_for(terran, self.root / 'game', said.append)
 
+    def test_an_early_joiner_takes_the_sessions_dlcs_from_the_host_recipe(self):
+        """Run d7, 5 Dec 2026: an early hot joiner starts X4 before the join save exists (a stand-in file), so its view
+        linked every installed DLC; the session's save had no ego_dlc_mini_01/_02 and the joiner's load made their two
+        clusters and ten story NPCs. session.join gives leave_out_used the host recipe's 'dlcs' instead."""
+        self.enterContext(mock.patch.object(game, 'NOT_IN_VIEWS', frozenset({'ego_dlc_ventures'})))
+        extensions = self.root / 'game/extensions'
+        for name in ('ego_dlc_split', 'ego_dlc_boron', 'ego_dlc_mini_01', 'ego_dlc_mini_02'):
+            (extensions / name).mkdir(parents=True)
+            (extensions / name / 'content.xml').write_text(f'<content id="{name}" version="900">', encoding='utf-8')
+        said = []
+        session = {'ego_dlc_split': '900', 'ego_dlc_boron': '900'}
+        self.assertEqual(game.leave_out_used(session, self.root / 'game', 'the session', said.append),
+                         ('ego_dlc_mini_01', 'ego_dlc_mini_02'))
+        self.assertEqual(said, ['the session was made without Hyperion Pack, Envoy Pack: this session\'s X4 leave them out'])
+        self.assertEqual(game.leave_out_used(None, self.root / 'game', 'the session', said.append), ())   # an older recipe
+        with self.assertRaisesRegex(SystemExit, 'Cradle of Humanity'):
+            game.leave_out_used({'ego_dlc_split': '900', 'ego_dlc_terran': '900'}, self.root / 'game', 'the session')
+        # the recipe's set is the save's own: build_play_overlay.save_dlcs, None for an early joiner's stand-in
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+        import build_play_overlay
+        save = self.root / 'without-minis.xml'
+        save.write_text(save_text('<patch extension="ego_dlc_split" version="900" name="Split Vendetta"/>\n'
+                                  '<patch extension="ego_dlc_boron" version="900" name="Kingdom End"/>\n'), encoding='utf-8')
+        self.assertEqual(build_play_overlay.save_dlcs(save), session)
+        (self.root / 'standin.bin').write_bytes(hotjoin.EARLY_STANDIN)
+        self.assertIsNone(build_play_overlay.save_dlcs(self.root / 'standin.bin'))
+
     def test_mismatch_names_missing_extra_and_other_versions(self):
         used = {'ego_dlc_split': '900', 'ego_dlc_boron': '900', 'ego_dlc_terran': '900'}
         self.assertEqual(game.dlc_mismatch(used, dict(used)), ([], [], []))

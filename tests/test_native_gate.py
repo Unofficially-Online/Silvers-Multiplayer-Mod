@@ -1,6 +1,9 @@
+import collections
 import contextlib
 import io
+import itertools
 import json
+import sys
 import tempfile
 from unittest import mock
 import hashlib
@@ -142,9 +145,51 @@ class NativeBarrierTests(unittest.TestCase):
             self.send(b, 1, 0, 0);self.send(b, 2, 0, 0)
             self.send(b, 1, 1, 1, delta=1/client_hz-1/60);self.send(b, 2, 1, 1, delta=1/client_hz-1/60)
             self.assertEqual(b.failed, 'native_dt_mismatch_player_2_tick_1')
-        for bad in (0, 25, 120, '30', None):
+        for bad in (0, 19, 61, 120, '30', None):
             with self.assertRaises(ValueError):
                 module.Barrier(TOKEN, tick_hz=bad)
+
+    def test_ten_hours_of_the_summed_real_clock_pass_at_every_rate(self):
+        """X4's real clock is a sum of rounded steps, so it leaves tick/hz by more than 1e-8 s within hours (that ended an
+        adaptive game at tick 152,875 on 4 Dec). Every relay barrier takes 11 hours of it at every rate, two clients booted
+        at different times; one client a step ahead still ends the session, after 11 hours too."""
+        sys.path.insert(0, str(ROOT/'tools/dev'))
+        self.addCleanup(sys.path.remove, str(ROOT/'tools/dev'))
+        import native_gate_adaptive
+        import native_gate_join
+        kinds = (lambda: module.Barrier(TOKEN, relative_real=True), lambda: module.DropBarrier(TOKEN, relative_real=True, lookahead=1, stall_drop_ms=15000),
+                 lambda: native_gate_join.JoinBarrier(TOKEN, relative_real=True, lookahead=1),
+                 lambda: native_gate_adaptive.AdaptiveBarrier(TOKEN, relative_real=True, kmax=8))
+        starts, past = {1: 97.123456789, 2: 431.7712345}, 0
+        row = lambda game, real: {'game': game, 'real': real, 'digest': 'b'*64, 'blob': ''}
+        for hz in range(20, 61):
+            clocks, dt, hour = dict(starts), 1/hz, 3600*hz
+            for tick in range(hour, 11*hour+1, hour):
+                before = {}
+                for s in clocks:
+                    before[s], clocks[s] = collections.deque(
+                        itertools.accumulate(itertools.repeat(dt, hour), initial=clocks[s]), maxlen=2)
+                past += any(abs(clocks[s]-starts[s]-tick/hz) > 1e-8 for s in clocks)
+                for kind in kinds:
+                    for ahead in (0.0, dt):
+                        b = kind()
+                        b.tick_hz = b.tick_hz_base = hz
+                        b.states = {0: {s: row(7.0, starts[s]) for s in starts}, tick-1: {s: row(50.0, before[s]) for s in starts},
+                                    tick: {s: row(50.0+dt, clocks[s]+(ahead if s == 2 else 0)) for s in starts}}
+                        b.check(tick)
+                        self.assertEqual(b.failed, f'native_clock_mismatch_tick_{tick}' if ahead else None, (hz, tick, type(b).__name__))
+        self.assertGreater(past, 300)   # 41 rates * 11 hours: the old bound ended most of these
+
+    def test_another_rate_is_seen_at_the_first_step_and_a_slow_drift_later(self):
+        starts = (97.123456789, 431.7712345)
+        for hz in range(20, 61):
+            for other in range(20, 61):
+                self.assertEqual(module.elapsed_real_equal([s+1/other for s in starts], starts, 1, hz), other == hz)
+            tick = 10*3600*hz
+            self.assertTrue(module.elapsed_real_equal([s+36000 for s in starts], starts, tick, hz))
+            for off in (2e-4, -2e-4):
+                self.assertFalse(module.elapsed_real_equal([starts[0]+36000, starts[1]+36000+off], starts, tick, hz))
+                self.assertFalse(module.elapsed_real_equal([s+36000+off for s in starts], starts, tick, hz))
 
     def test_seta_steps_pass_and_the_real_step_still_catches_another_rate(self):
         """SETA (lockstep_seta.h): a step advances the game time by dt * speed, speed 1..6, the real time by dt. The relay

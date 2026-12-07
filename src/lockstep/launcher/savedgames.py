@@ -76,7 +76,7 @@ def collected_time(data, path):
 
 def entry(sidecar):
     """One save as the list shows it, from its sidecar; None when it is not one that can be continued (no file, another
-    format, a session with open slots)."""
+    format, a session with open slots, player 1 on foot)."""
     sidecar = Path(sidecar)
     try:
         data = json.loads(sidecar.read_text(encoding='utf-8'))
@@ -94,6 +94,9 @@ def entry(sidecar):
     session = data.get('session') if isinstance(data.get('session'), dict) else {}
     recipe = data.get('recipe') if isinstance(data.get('recipe'), dict) else {}
     if recipe.get('open') or not session.get('players'):
+        return None
+    slots = data.get('slots') if isinstance(data.get('slots'), dict) else {}
+    if (slots.get('1') if isinstance(slots.get('1'), dict) else {}).get('walking'):   # player 1 on foot: no session starts from it yet
         return None
     game = data.get('game') if isinstance(data.get('game'), dict) else {}
     run = data.get('run') or next((p.parent for p in sidecar.parents if p.name == 'saves'), sidecar.parent)

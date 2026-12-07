@@ -72,7 +72,7 @@ static int world_queue_early_context(const world_queue_phase_sample *s,ULONGLONG
     AcquireSRWLockShared(&world_queue_lock);
     int ok=world_queue_phase_verified && world_queue_enabled && !world_queue_restoring && stats.active &&
         world_trace_early && boot_mode && boot_phase==2 && !stats.issued && GetCurrentThreadId()==ui_thread &&
-        now>=boot_started && now-boot_started<=120000 && s->status==1 && s->view==1;
+        now>=boot_started && now-boot_started<=boot_limit_ms() && s->status==1 && s->view==1;
     ReleaseSRWLockShared(&world_queue_lock);return ok;
 }
 /* Optional pure NPC ownership predicate. Root wires this after both headers.

@@ -50,6 +50,27 @@ class ProbeTests(unittest.TestCase):
         self.assertEqual((runtime.globals().armed, runtime.globals().armed_mode), (1, 'sort'))
         self.assertTrue(any(line.endswith('GRAVIDAR_WIDE_ARMED mode=sort') for line in runtime.globals().logs.values()))
 
+    def test_the_kept_plans_switch_reaches_the_gate_only_when_given(self):
+        mock = "plans_calls=0;gate.gravidar_wide_plans=function(...) assert(select('#',...)==1);plans=...;plans_calls=plans_calls+1;return plans_native or 1 end;"
+        sort = "X4LAN_CONFIG.native_gate_gravidar_wide='sort';"
+        for config, expected in ((sort, (0, None)), (sort+'X4LAN_CONFIG.native_gate_gravidar_plans=false', (1, 0)),
+                                 (sort+'X4LAN_CONFIG.native_gate_gravidar_plans=true', (1, 1))):
+            with self.subTest(config=config):
+                runtime = lua(mock+config)
+                runtime.execute(watch.PROBE)
+                runtime.execute('update();update();update()')
+                self.assertEqual((runtime.globals().plans_calls, runtime.globals().plans), expected)
+                logs = list(runtime.globals().logs.values())
+                self.assertEqual(any('GRAVIDAR_PLANS_ARMED on=' in line for line in logs), expected[0] == 1)
+                self.assertFalse(any('refused' in line for line in logs), logs[-5:])
+        for config in (sort+'X4LAN_CONFIG.native_gate_gravidar_plans=0', sort+'X4LAN_CONFIG.native_gate_gravidar_plans=false;plans_native=0',
+                       sort+'X4LAN_CONFIG.native_gate_gravidar_plans=false;gate.gravidar_wide_plans=nil'):
+            with self.subTest(config=config):
+                runtime = lua(mock+config)
+                runtime.execute(watch.PROBE)
+                runtime.execute('update();update();update()')
+                self.assertTrue(any('Gravidar plans refused' in line for line in runtime.globals().logs.values()), config)
+
     def test_refusals(self):
         for config in ("X4LAN_CONFIG.native_gate_gravidar_wide='observe'", 'wide_native=0', 'gate.gravidar_wide_status=nil',
                        "X4LAN_CONFIG.native_gate_gravidar_wide='sort';X4LAN_CONFIG.native_gate_radar_serial=nil;X4LAN_CONFIG.native_gate_gravidar_key_all=nil",

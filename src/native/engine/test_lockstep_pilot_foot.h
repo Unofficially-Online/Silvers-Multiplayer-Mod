@@ -4,6 +4,9 @@
  * click refused, the docked menu's GetUp claimed into the record (slot 1) or refused (slots 2..N), the walking pass
  * without a PlayerController, the flight check's grace, adoption when slot 1 sits down again, the receipt's walking bank,
  * the schedule's install/intact/uninstall and every fail-closed path with stop reason 185. */
+/* The post tests' X4 player (pfoot_post_player_test). */
+static const unsigned char *test_pfoot_post_player;
+static const unsigned char *test_pfoot_post_player_fn(void) {return test_pfoot_post_player;}
 static unsigned char test_pfoot_on_original;
 /* The context vector of a client with a loaded world: X4's GameClient::Init entry and the loaded player's FPC entry. */
 static void *test_pfoot_vector[8];
@@ -256,9 +259,79 @@ static void test_pilot_foot(void) {
         pfoot_ship_docks_test=NULL;pfoot_state=state;pnat_controller=held;pfoot_transition_tick=transition;pfoot_stage=stage;
         pfoot_failed=0;pfoot_why="-";pfoot_getups_replayed=getups;pfoot_walk_passes=walks;pfoot_adopted=adopted;pfoot_leave_tick=leave;
     }
+    /* A secondary post (PFOOT_POST; 5 Dec, a save made at a yacht's gunner post): the start at take+1 with no PlayerController
+     * and X4's player at a post of the stock slot's ship, refused with a PlayerController, at the pilot position, standing,
+     * or aboard another ship; the walking pass at the post (flight control the replayed state); the docked menu's Get Up
+     * leaves and walks; a walking player X4 seats at a post is at the post; one X4 stands up walks; the pilot seat taken (a
+     * PlayerController on slot 1's ship) is adopted. */
+    {   static unsigned char player[0x6c00],cockpit[0x100],other[0x100];
+        const int state=pfoot_state;unsigned char *held=pnat_controller;const uint64_t transition=pfoot_transition_tick,leave=pfoot_leave_tick;
+        const char *stage=pfoot_stage;const LONG64 posts=pfoot_posts,leaves=pfoot_post_leaves,adopted=pfoot_adopted,getups=pfoot_getups_replayed,
+            walks=pfoot_walk_passes;
+        int pilot_was=0,none_was=0;memcpy(&pilot_was,pnat_base+PFOOT_PILOT_POSITION,4);memcpy(&none_was,pnat_base+PFOOT_POSITION_NONE,4);
+        memset(player,0,sizeof(player));memset(cockpit,0,sizeof(cockpit));memset(other,0,sizeof(other));
+        const int pilot=313,none=-7,gunner=249;memcpy(pnat_base+PFOOT_PILOT_POSITION,&pilot,4);memcpy(pnat_base+PFOOT_POSITION_NONE,&none,4);
+        unsigned char *up=cockpit;memcpy(player+0x70,&up,8);up=pnat_ship;memcpy(cockpit+0x70,&up,8);
+        memcpy(player+PFOOT_POSITION,&gunner,4);test_pfoot_post_player=player;pfoot_post_player_test=test_pfoot_post_player_fn;
+        pfoot_state=PFOOT_SEATED;pnat_controller=NULL;
+        assert(!pfoot_post_start(36,controller,pnat_ship) && pfoot_state==PFOOT_SEATED);   /* X4's PlayerController: no post */
+        memcpy(player+PFOOT_POSITION,&pilot,4);assert(!pfoot_post_start(36,NULL,pnat_ship) && pfoot_state==PFOOT_SEATED);
+        memcpy(player+PFOOT_POSITION,&none,4);assert(!pfoot_post_start(36,NULL,pnat_ship) && pfoot_state==PFOOT_SEATED);
+        memcpy(player+PFOOT_POSITION,&gunner,4);assert(!pfoot_post_start(36,NULL,other) && pfoot_state==PFOOT_SEATED);
+        assert(pfoot_post_start(37,NULL,pnat_ship) && pfoot_state==PFOOT_POST && pfoot_posts==posts+1 && pfoot_walking() &&
+               pfoot_seated_off_controls() && !strcmp(pfoot_stage,"post") && pfoot_transition_tick==37);
+        assert(pfoot_check(38,NULL,&pnat_controller,pnat_ship,0,0)==1 && pfoot_state==PFOOT_POST && !strcmp(pfoot_stage,"post") && !pnat_controller);
+        assert(pfoot_check(38+PFOOT_GRACE,NULL,&pnat_controller,pnat_ship,1,0)<0 && !strcmp(pfoot_why,"foot_flight_drift"));
+        pfoot_failed=0;pfoot_why="-";
+        pfoot_note_replay(0u,PFOOT_GET_UP,60);assert(pfoot_state==PFOOT_LEAVING && pfoot_leave_tick==60 && pfoot_post_leaves==leaves+1);
+        memcpy(player+PFOOT_POSITION,&none,4);
+        assert(pfoot_check(61,NULL,&pnat_controller,pnat_ship,0,0)==1 && pfoot_state==PFOOT_WALKING && !strcmp(pfoot_stage,"walking"));
+        memcpy(player+PFOOT_POSITION,&gunner,4);
+        assert(pfoot_check(70,NULL,&pnat_controller,pnat_ship,0,0)==1 && pfoot_state==PFOOT_POST && pfoot_posts==posts+2 && pfoot_transition_tick==70);
+        memcpy(player+PFOOT_POSITION,&none,4);
+        assert(pfoot_check(80,NULL,&pnat_controller,pnat_ship,0,0)==1 && pfoot_state==PFOOT_WALKING && pfoot_post_leaves==leaves+2);
+        unsigned char *ship_was=NULL;memcpy(&ship_was,cockpit+0x70,8);
+        up=other;memcpy(cockpit+0x70,&up,8);memcpy(player+PFOOT_POSITION,&gunner,4);   /* a post of another ship: still walking */
+        assert(pfoot_check(85,NULL,&pnat_controller,pnat_ship,0,0)==1 && pfoot_state==PFOOT_WALKING);
+        /* ...unless that ship is another player's (slots 3 and 8 fly it): at a post there too, slot 1's ship kept; a
+         * dead slot's ship is none */
+        for(unsigned k=3;k<=8;k+=5) {
+            const pilot_slot was=pilot_slots[k-1];const unsigned count=pilot_slot_count;const LONG64 other_posts=pfoot_posts_other,p0=pfoot_posts;
+            unsigned char *const ship1=pnat_ship;
+            pilot_slot_count=8;pilot_slots[k-1].resolved=1;pilot_slots[k-1].object=other;pilot_slots[k-1].dead=1;
+            assert(pfoot_check(86,NULL,&pnat_controller,pnat_ship,0,0)==1 && pfoot_state==PFOOT_WALKING);
+            pilot_slots[k-1].dead=0;
+            assert(pfoot_check(87,NULL,&pnat_controller,pnat_ship,0,0)==1 && pfoot_state==PFOOT_POST && pfoot_posts==p0+1 &&
+                   pfoot_posts_other==other_posts+1 && pnat_ship==ship1 && !pnat_controller);
+            memcpy(player+PFOOT_POSITION,&none,4);   /* stood up there: walks */
+            assert(pfoot_check(88,NULL,&pnat_controller,pnat_ship,0,0)==1 && pfoot_state==PFOOT_WALKING);
+            memcpy(player+PFOOT_POSITION,&gunner,4);
+            pilot_slots[k-1]=was;pilot_slot_count=count;pfoot_posts_other=other_posts;pfoot_posts=p0;pfoot_post_leaves=leaves+2;
+        }
+        memcpy(cockpit+0x70,&ship_was,8);
+        assert(pfoot_check(90,NULL,&pnat_controller,pnat_ship,0,0)==1 && pfoot_state==PFOOT_POST);
+        assert(pfoot_check(100,controller,&pnat_controller,pnat_ship,0,0)==0 && pfoot_state==PFOOT_SEATED && pnat_controller==controller &&
+               pfoot_adopted==adopted+1);
+        pfoot_post_player_test=NULL;test_pfoot_post_player=NULL;
+        memcpy(pnat_base+PFOOT_PILOT_POSITION,&pilot_was,4);memcpy(pnat_base+PFOOT_POSITION_NONE,&none_was,4);
+        pfoot_state=state;pnat_controller=held;pfoot_transition_tick=transition;pfoot_leave_tick=leave;pfoot_stage=stage;pfoot_failed=0;pfoot_why="-";
+        pfoot_posts=posts;pfoot_post_leaves=leaves;pfoot_adopted=adopted;pfoot_getups_replayed=getups;pfoot_walk_passes=walks;
+    }
     /* While walking: mouselook stays split; the context swap must stay intact; the guard must stay armed. */
     test_pstk_call_count=0;pfoot_local_fp=0;
     stats.issued=39;pnat_dispatch_range(map,7,-0.25f);assert(test_pstk_count('c')==1 && !test_pstk_count('y') && pfoot_split_local==2);   /* pfoot_on */
+    /* A scripted local mouse look (input_local: pstk_local_press, the pass's drain) takes a person's path: the camera here,
+     * the value recorded for the walking handler in the replay, the window's focus and the device state as a person's. */
+    {const LONG64 pressed=pstk_local_pressed,recorded=pfoot_split_recorded,held=pfoot_look_held;const unsigned count=pstk_build.count;
+     const int focus=pstk_focus_forced;float f=0.5f;uint32_t bits;memcpy(&bits,&f,4);pstk_focus_forced=-1;pstk_local_queued=0;
+     unsigned char *const input_was=pnat_input;pnat_input=input;
+     assert(pstk_local_press(PSTK_RANGE,7,bits) && pstk_local_queued==1);
+     pstk_local_drain();
+     assert(test_pstk_count('c')==2 && !test_pstk_count('y') && pfoot_split_local==3 && pfoot_split_recorded==recorded+1 &&
+            pstk_build.count==count+1 && pstk_build.events[count].kind==PSTK_RANGE && pstk_build.events[count].id==7 &&
+            pstk_build.events[count].value==bits && pstk_local_pressed==pressed+1 && pfoot_look_held==held && !pfoot_look_scripted &&
+            pstk_focus_forced==-1 && !pstk_local_queued);
+     pstk_focus_forced=focus;pnat_input=input_was;}
     memset(&pstk_build,0,sizeof(pstk_build));
     /* An FPC constructed during the session pushes one more entry: swapped at the next pass, counted. */
     test_pfoot_vector[5]=(void*)test_pfoot_context_original;p=test_pfoot_vector+6;memcpy(input+0x18,&p,8);

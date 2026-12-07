@@ -150,6 +150,15 @@ static void test_ai_wait(void) {
     for(unsigned i=0;i<AI_WAIT_TABLE;i++) {ai_wait_slots[i].used=1;ai_wait_slots[i].owner=~(uint64_t)i;}
     ai_wait_slots_tick=0;word=5;test_aw_call(&word,importer);
     assert(test_aw_seen==5 && ai_wait_table_full==1 && ai_wait_failures==4 && !ai_wait_keyed);
+    /* A busy save's load tick: 60,000 distinct Waits all get ordinals (32768 slots ran out at ~28,000, 4 Dec 2026),
+     * a repeated key counts on, and the next tick starts every key at 1 again (only the claimed slots are cleared). */
+    test_aw_reset();
+    for(uint64_t i=0;i<60000;i++) assert(ai_wait_ordinal(7,0x80000+i,0x1234,i*3)==1);
+    assert(ai_wait_ordinal(7,0x80000+59999,0x1234,59999*3)==2 && ai_wait_used_count==60000);
+    assert(ai_wait_ordinal(8,0x80000+59999,0x1234,59999*3)==1 && ai_wait_used_count==1);
+    for(uint64_t i=0;i<60000;i++) assert(ai_wait_ordinal(9,0x80000+i,0x1234,i*3)==1);
+    assert(ai_wait_ordinal(9,0x80000,0x1234,0)==2);
+    test_aw_reset();
 
     /* Inside the Wait observer (disabled or selected): one original call, keyed,
      * and the observer sees the caller's word unchanged across the call. */

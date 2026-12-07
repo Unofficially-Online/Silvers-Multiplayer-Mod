@@ -28,11 +28,15 @@
  * from the slowest pair of players through it, not from each one's round trip, and sends every report's proposal on at
  * once: NGFWD|5|<token>|<to>|<from>|<tick>|<blob>. With a fixed plan (one entry) a client whose next tick's permit has
  * not come runs that tick on the copies (its own proposal from its own report) when the tick is the apply tick of the
- * next source and at most m = 8-k ticks past F, the newest tick whose permit (and every earlier one) arrived. The
+ * next source and at most m = W-k ticks past F, the newest tick whose permit (and every earlier one) arrived. The
  * permits still come and confirm every such tick: one that names other inputs stops the session (114), and so do two
- * different copies of one proposal (115). Gap ticks, a schedule change and a dropped slot's ticks run on permits only. */
+ * different copies of one proposal (115). Gap ticks, a schedule change and a dropped slot's ticks run on permits only.
+ * The dynamic step rate (lockstep_tick_rate.h): a permit may carry the relay's newest rate entry after the mask as
+ * <mask>~E.N.H (none before the first entry); trate_note checks it (stop 232). */
 #define LOCKSTEP_ADAPTIVE 1
-#define ADAPT_ENTRIES 32u
+#define ADAPT_ENTRIES 32u               /* the newest entries kept (a ring by epoch-1); a schedule of one pilot delay has at most these */
+#define ADAPT_EPOCH_MAX 1000000u
+#define ADAPT_LOOK 8u                   /* entries a tick near now can be governed by */
 #define ADAPT_STOP_PLAN 190u
 #define ADAPT_STOP_SOURCE 191u
 #define ADAPT_STOP_QUIET 192u
@@ -51,6 +55,9 @@ static int wire_adaptive;                /* gate.lookahead_adaptive(kmax): proto
 static unsigned adapt_kmax;              /* largest window this client follows (rings hold kmax+1) */
 static unsigned adapt_epoch,adapt_mask;  /* entries held; dropped slots so far */
 static adapt_entry adapt_entries[ADAPT_ENTRIES];
+static int adapt_follows;                /* an entry changed the pilot delay with the lag (lockstep_pilot_early.h "follows") */
+static adapt_entry *adapt_e(unsigned i) {return &adapt_entries[i%ADAPT_ENTRIES];}
+static unsigned adapt_e0(void) {return adapt_epoch>ADAPT_LOOK?adapt_epoch-ADAPT_LOOK:0;}
 static uint64_t adapt_cursor;            /* the next non-quiet proposal tick a permit must carry */
 static uint64_t adapt_source;int adapt_source_set; /* the last taken permit's proposal tick (s.inputs_tick) */
 static adapt_permit adapt_permits[LOOKAHEAD_RING];
@@ -58,8 +65,16 @@ static char adapt_scratch[GATE_CLIENTS_MAX][GATE_BLOB_HEX_MAX+1];
 static LARGE_INTEGER adapt_empty;        /* when the socket was last found empty */
 /* Forwarding: the copies by proposal tick (have: bit per slot), the ticks run on them (checked against their permits), F. */
 typedef struct {uint64_t source;unsigned have,used;char blobs[GATE_CLIENTS_MAX][GATE_BLOB_HEX_MAX+1];} adapt_fwd;
-typedef struct {uint64_t tick,source;unsigned used,mask;char blobs[GATE_CLIENTS_MAX][GATE_BLOB_HEX_MAX+1];} adapt_run;
+typedef struct {uint64_t tick,source;unsigned used,mask;int gap;char blobs[GATE_CLIENTS_MAX][GATE_BLOB_HEX_MAX+1];} adapt_run;
 static int adapt_forward;                /* gate.adaptive_forward(1) */
+/* W = k+m, the forwarding window: 8, or what the relay grants (NGFWDW|5|<token>|<slot>|<W> beside its pings, W up to
+ * GATE_FORWARD_MAX) once every client said it can (a second NGFWDON naming GATE_FORWARD_MAX; a relay or a client of an
+ * older release knows neither, and the window stays 8). The permits confirm a tick only after every player's report made
+ * its way to the relay and back, so with 8 a player more than eight steps of round trip away held everybody's steps: in
+ * the simulation (tests/test_native_gate_adaptive.py) pings of 20 and 250 ms gave 29 steps a second at 35 Hz, 20 and 200
+ * ms 42 at 60 Hz; with 16 both run at full rate. It only says how far a client may run ahead of the confirmations: the
+ * inputs of every tick, and so the world, are the same. */
+static unsigned adapt_fwd_top=GATE_LOOKAHEAD_MAX;
 static adapt_fwd adapt_fwds[ADAPT_FWD_RING];
 static adapt_run adapt_runs[LOOKAHEAD_RING];
 static uint64_t adapt_conf[LOOKAHEAD_RING]; /* tick+1 of a confirmed tick (its permit taken or matched) */
@@ -74,11 +89,11 @@ static const char *adapt_why="none";
 static int adapt_replay;static uint64_t adapt_replay_own;
 static void adapt_reset(void) {
     memset(adapt_entries,0,sizeof(adapt_entries));memset(adapt_permits,0,sizeof(adapt_permits));
-    adapt_epoch=adapt_mask=0;adapt_cursor=adapt_source=0;adapt_source_set=0;
+    adapt_epoch=adapt_mask=0;adapt_follows=0;adapt_cursor=adapt_source=0;adapt_source_set=0;
     adapt_pings=adapt_gaps=adapt_ready=adapt_idle=adapt_resends=adapt_stale=adapt_duplicates=adapt_ahead_max=0;
     adapt_why="none";QueryPerformanceCounter(&adapt_empty);
     memset(adapt_fwds,0,sizeof(adapt_fwds));memset(adapt_runs,0,sizeof(adapt_runs));memset(adapt_conf,0,sizeof(adapt_conf));
-    adapt_final=0;adapt_fwd_runs=adapt_fwd_checked=adapt_fwd_received=adapt_fwd_dupes=adapt_fwd_stale=adapt_fwd_hellos=0;
+    adapt_final=0;adapt_fwd_top=GATE_LOOKAHEAD_MAX;adapt_fwd_runs=adapt_fwd_checked=adapt_fwd_received=adapt_fwd_dupes=adapt_fwd_stale=adapt_fwd_hellos=0;
 }
 /* ---- forwarding ---- */
 static void adapt_confirm(uint64_t tick) {
@@ -88,14 +103,23 @@ static void adapt_confirm(uint64_t tick) {
 }
 /* m: how far past F a tick may run on copies (the relay takes reports that far past its newest permit). */
 static uint64_t adapt_fwd_window(void) {
-    if(!adapt_forward || adapt_epoch!=1) return 0;
-    const unsigned k=adapt_entries[0].lag-1;
-    return k<GATE_LOOKAHEAD_MAX?GATE_LOOKAHEAD_MAX-k:0;
+    if(!adapt_forward || !adapt_epoch || (adapt_epoch!=1 && !adapt_follows)) return 0;
+    unsigned k=adapt_e(adapt_epoch-1)->lag-1;   /* the rings hold k+1+m reports: the longer lag of a change */
+    if(adapt_epoch>1 && adapt_e(adapt_epoch-2)->lag-1>k) k=adapt_e(adapt_epoch-2)->lag-1;
+    return k<adapt_fwd_top?adapt_fwd_top-k:0;
 }
-/* Whether tick want can run on copies now; out (when given): its inputs in slot order. */
+static unsigned adapt_lag(uint64_t c);
+/* Whether tick want can run on copies now (1; 2: a gap of the schedule, no inputs); out (when given): its inputs in slot
+ * order. An entry not heard yet governs none of these ticks: the relay announces one beyond the window. */
 static int adapt_fwd_ready(uint64_t want,char out[][GATE_BLOB_HEX_MAX+1]) {
     const uint64_t m=adapt_fwd_window(),c=adapt_cursor;
-    if(!m || c+adapt_entries[0].lag!=want || want>adapt_final+m) return 0;
+    if(!m || want>adapt_final+m) return 0;
+    const uint64_t apply=c+adapt_lag(c);
+    if(apply>want && adapt_epoch>1 && want>1 && c) {
+        if(out) for(unsigned i=0;i<wire_clients;i++) out[i][0]=0;
+        return 2;
+    }
+    if(apply!=want) return 0;
     const lookahead_report *r=&lookahead_reports[c%LOOKAHEAD_RING];
     const adapt_fwd *f=&adapt_fwds[c%ADAPT_FWD_RING];
     if(!r->used || r->tick!=c) return 0;
@@ -134,20 +158,30 @@ static unsigned adapt_fwd_receive(const char *reply,size_t length) {
 /* NGFWDON|5|<token>|<slot>|1 beside the tick 0 report (a forwarding relay plans from the pairs only when every client said so). */
 static void adapt_fwd_hello(void) {
     char hello[96];
+#ifdef ADAPT_WITH_PILOT
+    if(pilot_early) {   /* a plan with the pilot delay k+1 is fine here (lockstep_pilot_early.h): also before the plan only */
+        int m=snprintf(hello,sizeof(hello),"NGEARLY|5|%s|%u|1",secret,stats.slot);
+        if(m>0 && (size_t)m<sizeof(hello)) gate_wire_send(hello,(size_t)m);
+        m=snprintf(hello,sizeof(hello),"NGDELAY|5|%s|%u|1",secret,stats.slot);   /* and one that follows the step rate */
+        if(m>0 && (size_t)m<sizeof(hello)) gate_wire_send(hello,(size_t)m);
+    }
+#endif
     if(!adapt_forward) return;
     int n=snprintf(hello,sizeof(hello),"NGFWDON|5|%s|%u|1",secret,stats.slot);
     if(n>0 && (size_t)n<sizeof(hello)) {gate_wire_send(hello,(size_t)n);++adapt_fwd_hellos;}
+    n=snprintf(hello,sizeof(hello),"NGFWDON|5|%s|%u|%u",secret,stats.slot,GATE_FORWARD_MAX);   /* the widest window this client can run */
+    if(n>0 && (size_t)n<sizeof(hello)) gate_wire_send(hello,(size_t)n);
 }
 /* ---- the schedule (tools/dev/native_gate_adaptive.py Schedule) ---- */
 static unsigned adapt_lag(uint64_t c) {
-    unsigned lag=adapt_entries[0].lag;
-    for(unsigned i=1;i<adapt_epoch;i++) if(adapt_entries[i].start<=c) lag=adapt_entries[i].lag;
+    const unsigned first=adapt_e0();unsigned lag=adapt_e(first)->lag;
+    for(unsigned i=first+1;i<adapt_epoch;i++) if(adapt_e(i)->start<=c) lag=adapt_e(i)->lag;
     return lag;
 }
 static int adapt_quiet(uint64_t c) {
-    for(unsigned i=1;i<adapt_epoch;i++) {
-        unsigned before=adapt_entries[i-1].lag,lag=adapt_entries[i].lag;
-        if(lag<before && c<adapt_entries[i].start && c+(before-lag)>=adapt_entries[i].start) return 1;
+    for(unsigned i=adapt_e0()+1;i<adapt_epoch;i++) {
+        unsigned before=adapt_e(i-1)->lag,lag=adapt_e(i)->lag;
+        if(lag<before && c<adapt_e(i)->start && c+(before-lag)>=adapt_e(i)->start) return 1;
     }
     return 0;
 }
@@ -158,15 +192,32 @@ static uint64_t adapt_next_source(uint64_t c) {
 /* The earliest proposal tick entry i changes (its start, or its first quiet tick); 0 for the plan. */
 static uint64_t adapt_first_affected(unsigned i) {
     if(!i) return 0;
-    unsigned before=adapt_entries[i-1].lag,lag=adapt_entries[i].lag;
-    return adapt_entries[i].start-(lag<before?before-lag:0);
+    unsigned before=adapt_e(i-1)->lag,lag=adapt_e(i)->lag;
+    return adapt_e(i)->start-(lag<before?before-lag:0);
 }
-/* Whether e may follow the entries held (Schedule.valid). */
+/* Whether e may follow the entries held (Schedule.valid). The pilot delay is above the lag, or with native_gate_pilot_early
+ * (lockstep_pilot_early.h) at least the lag. */
+#ifdef ADAPT_WITH_PILOT
+static unsigned adapt_pilot_min(unsigned lag) {return pilot_early?lag:lag+1;}
+#else
+static unsigned adapt_pilot_min(unsigned lag) {return lag+1;}
+#endif
+/* The delay follows the step rate: every record applies in the step its inputs arrive in, before and after. */
+#ifdef ADAPT_WITH_PILOT
+static int adapt_pilot_armed(void);
+static int adapt_may_follow(const adapt_entry *before,const adapt_entry *e) {
+    return pilot_early && before->pilot==before->lag && e->pilot==e->lag && adapt_pilot_armed() && !predict_armed && pearly_ready();
+}
+#else
+static int adapt_may_follow(const adapt_entry *before,const adapt_entry *e) {(void)before;(void)e;return 0;}
+#endif
 static int adapt_entry_valid(const adapt_entry *e) {
-    if(e->lag<1 || e->lag>adapt_kmax+1 || e->pilot<e->lag+1 || e->pilot>ADAPT_PILOT_MAX) return 0;
+    if(e->lag<1 || e->lag>adapt_kmax+1 || e->pilot<adapt_pilot_min(e->lag) || e->pilot>ADAPT_PILOT_MAX) return 0;
     if(!adapt_epoch) return e->start==0;
-    const adapt_entry *p=&adapt_entries[adapt_epoch-1];
-    if(adapt_epoch>=ADAPT_ENTRIES || e->pilot!=adapt_entries[0].pilot || e->lag==p->lag) return 0;
+    const adapt_entry *p=adapt_e(adapt_epoch-1);
+    if(e->lag==p->lag) return 0;
+    if(e->pilot!=p->pilot) {if(adapt_epoch>=ADAPT_EPOCH_MAX || !adapt_may_follow(p,e)) return 0;}
+    else if(adapt_epoch>=ADAPT_ENTRIES) return 0;
     uint64_t quiet=p->lag>e->lag?p->lag-e->lag:0;
     return e->start>p->start+quiet;
 }
@@ -176,6 +227,7 @@ static int adapt_pilot_armed(void) {return pilot_armed && pilot_source==PILOT_SO
 static int adapt_pilot_adopt(const adapt_entry *plan) {
     if(!adapt_pilot_armed()) return 1;            /* no wire pilot records: the delay is not used */
     if(predict_armed || stats.issued) return 0;   /* the prediction horizon is the armed delay */
+    if(plan->pilot<plan->lag+1 && !pearly_ready()) return 0;   /* lockstep_pilot_early.h stages stock records only */
     if(!pilot_config_valid(pilot_slot_count,pilot_source,plan->pilot,pilot_start,pilot_stop,pilot_suppress) ||
        !pilot_delay_covers(PILOT_SOURCE_WIRE,plan->pilot,plan->lag-1)) return 0;
     pilot_delay=plan->pilot;opred_delay_adopted();return 1;
@@ -187,14 +239,22 @@ static int adapt_pilot_adopt(const adapt_entry *plan) {(void)plan;return 1;}
 /* A new entry from a permit (receive time). 0, or the stop reason. */
 static unsigned adapt_adopt(const adapt_entry *e,uint64_t completed) {
     if(!adapt_entry_valid(e)) {adapt_why="entry_refused";return ADAPT_STOP_PLAN;}
-    adapt_entries[adapt_epoch]=*e;  /* counted below, once accepted */
+    const adapt_entry held=*adapt_e(adapt_epoch);
+    *adapt_e(adapt_epoch)=*e;  /* counted below, once accepted */
     if(adapt_epoch) {
+        const int follows=e->pilot!=adapt_e(adapt_epoch-1)->pilot;
         /* Ahead of every tick it changes: this client has not sealed one of them. */
         uint64_t first=adapt_first_affected(adapt_epoch);
-        if(first<=completed) {adapt_why="entry_late";return ADAPT_STOP_PLAN;}
+        if(first<=completed) {*adapt_e(adapt_epoch)=held;adapt_why="entry_late";return ADAPT_STOP_PLAN;}
         /* Wire pilot records keep the plan's delay: a quiet tick would leave one of their apply ticks without a record. */
-        if(adapt_pilot_armed() && first<e->start) {adapt_why="pilot_quiet";return ADAPT_STOP_PILOT;}
+        if(adapt_pilot_armed() && first<e->start && !follows) {adapt_why="pilot_quiet";return ADAPT_STOP_PILOT;}
     } else if(!adapt_pilot_adopt(e)) {adapt_why="pilot_delay";return ADAPT_STOP_PILOT;}
+    if(adapt_epoch && e->pilot!=adapt_e(adapt_epoch-1)->pilot) {
+        adapt_follows=1;
+#ifdef ADAPT_WITH_PILOT
+        pilot_delay_of=adapt_lag;   /* from here a record's delay is its proposal's lag */
+#endif
+    }
     ++adapt_epoch;
     if(adapt_epoch==1) wire_lookahead=e->lag-1;
     return 0;
@@ -228,7 +288,10 @@ static unsigned adapt_permit_receive(const char *reply,size_t length,uint64_t co
     at+=n;if(at>=length || reply[at++]!=':' || !(n=lookahead_decimal(reply+at,length-at,&pilot))) return 0;
     at+=n;if(at>=length || reply[at++]!='|' || !(n=adapt_hex2(reply+at,length-at,&mask))) return 0;
     at+=n;
-    if(at>=length || reply[at]!='|' || lag>GATE_LOOKAHEAD_MAX+1 || pilot>ADAPT_PILOT_MAX || epoch>ADAPT_ENTRIES) return 0;
+    trate_entry rate;const int rate_n=trate_field(reply+at,length-at,&rate);   /* ~E.N.H after the mask (lockstep_tick_rate.h) */
+    if(rate_n<0) return 0;
+    at+=(size_t)rate_n;
+    if(at>=length || reply[at]!='|' || lag>GATE_LOOKAHEAD_MAX+1 || pilot>ADAPT_PILOT_MAX || epoch>ADAPT_EPOCH_MAX) return 0;
     const adapt_run *ran=&adapt_runs[tick%LOOKAHEAD_RING];
     const int late=tick<=completed && adapt_forward && ran->used && ran->tick==tick;   /* a tick run on copies: checked below */
     if(tick<=completed && !late) {++adapt_stale;return 0;}
@@ -240,7 +303,7 @@ static unsigned adapt_permit_receive(const char *reply,size_t length,uint64_t co
         own=r->blob;
         if(adapt_replay) own=gate_proposal_any;
     }
-    char prefix[160];
+    char prefix[224];
     if(at>=sizeof(prefix)) return 0;
     memcpy(prefix,reply,at);prefix[at]=0;
     int ok=gate_permit_blobs(reply,length,prefix,stats.slot,wire_clients,own,adapt_scratch);
@@ -254,15 +317,18 @@ static unsigned adapt_permit_receive(const char *reply,size_t length,uint64_t co
     if(mask>>(stats.slot-1)&1u) {adapt_why="dropped";return ADAPT_STOP_DROPPED;}
     for(unsigned i=0;i<wire_clients;i++)
         if(adapt_scratch[i][0] && (gap || (mask>>i&1u))) {adapt_why=gap?"gap_inputs":"dropped_inputs";return LOOKAHEAD_STOP_AHEAD;}
+    /* The rate entry, also for a tick run on forwarded copies: its first carrier can come after such a tick, its step lies
+     * at least TRATE_LEAD steps past that permit (more than the forwarding window). */
+    if(trate_note(&rate,completed)) {adapt_why="tick_rate";return TRATE_STOP_REASON;}
     adapt_entry e={start,(unsigned)lag,(unsigned)pilot};
     if(!epoch || epoch>adapt_epoch+1) {adapt_why="epoch";return ADAPT_STOP_PLAN;}
     if(epoch==adapt_epoch+1) {unsigned reason=adapt_adopt(&e,completed);if(reason) return reason;}
-    else {
-        const adapt_entry *held=&adapt_entries[epoch-1];
+    else if(adapt_epoch-epoch<ADAPT_ENTRIES) {
+        const adapt_entry *held=adapt_e((unsigned)epoch-1);
         if(held->start!=e.start || held->lag!=e.lag || held->pilot!=e.pilot) {adapt_why="entry_copy";return ADAPT_STOP_PLAN;}
     }
     if(late) {   /* the permit of a tick run on forwarded copies: the same source and inputs, or the session stops */
-        int same=!gap && ran->source==source && ran->mask==mask;
+        int same=ran->gap==gap && (gap || ran->source==source) && ran->mask==mask;
         for(unsigned i=0;same && i<wire_clients;i++) same=!strcmp(ran->blobs[i],adapt_scratch[i]);
         if(!same) {adapt_why="forward_differs";return ADAPT_STOP_FORWARD;}
         adapt_runs[tick%LOOKAHEAD_RING].used=0;++adapt_fwd_checked;adapt_confirm(tick);
@@ -278,6 +344,7 @@ static unsigned adapt_permit_receive(const char *reply,size_t length,uint64_t co
     }
     p->tick=tick;p->used=1;p->gap=gap;p->source=gap?0:source;p->epoch=(unsigned)epoch;p->mask=mask;p->entry=e;
     for(unsigned i=0;i<wire_clients;i++) memcpy(p->blobs[i],adapt_scratch[i],strlen(adapt_scratch[i])+1);
+    if(!gap) itime_mark(ITIME_PERMIT,source);
     if(tick-completed>adapt_ahead_max) adapt_ahead_max=tick-completed;
     return 0;
 }
@@ -287,8 +354,9 @@ static unsigned adapt_take(uint64_t tick) {
     if((!p->used || p->tick!=tick) && adapt_fwd_ready(tick,NULL)) {   /* no permit yet: the forwarded copies */
         adapt_run *r=&adapt_runs[tick%LOOKAHEAD_RING];
         adapt_fwd_ready(tick,r->blobs);
-        r->tick=tick;r->source=adapt_cursor;r->mask=adapt_mask;r->used=1;
+        r->tick=tick;r->source=adapt_cursor;r->mask=adapt_mask;r->used=1;r->gap=adapt_fwd_ready(tick,NULL)==2;
         for(unsigned i=0;i<wire_clients;i++) memcpy(blob_inputs[i],r->blobs[i],strlen(r->blobs[i])+1);
+        if(r->gap) {r->source=0;adapt_source_set=0;++adapt_gaps;++adapt_fwd_runs;return 1;}
         adapt_fwds[adapt_cursor%ADAPT_FWD_RING].used=0;
         adapt_source=adapt_cursor;adapt_source_set=1;
         wire_lookahead=adapt_lag(adapt_cursor)-1;
@@ -329,6 +397,10 @@ static unsigned adapt_datagram(char *reply,int count,uint64_t held_us) {
     if(sync_view_receive(reply,(size_t)count)) return 0;   /* the relay's sync view: presentation only */
     if(adapt_matches(reply,(size_t)count,"NGSTOP",&value)) return value<=stats.completed?1u:0u;
     if(!strncmp(reply,"NGFWD|5|",8)) return adapt_fwd_receive(reply,(size_t)count);
+    if(adapt_matches(reply,(size_t)count,"NGFWDW",&value)) {   /* the relay's grant: wider only, within this client's rings */
+        if(adapt_forward && value>adapt_fwd_top && value<=GATE_FORWARD_MAX) adapt_fwd_top=(unsigned)value;
+        return 0;
+    }
     if(adapt_matches(reply,(size_t)count,"NGDROP",&value)) {adapt_why="dropped";return ADAPT_STOP_DROPPED;}
     if(adapt_matches(reply,(size_t)count,"NGPING",&value)) {
         char pong[128];
@@ -354,7 +426,12 @@ static unsigned adapt_drain(char *reply,size_t capacity) {
     return 0;
 }
 static void adapt_resend(uint64_t completed,ULONGLONG now) {
-    for(uint64_t t=completed>adapt_kmax?completed-adapt_kmax:0;t<=completed;t++) {
+    /* Every report whose permit has not come. Forwarding: that is from F-k on (the permit of F+1 waits for that report), up
+     * to the whole window back; without it the window's kmax. */
+    const unsigned span=adapt_fwd_window()?adapt_fwd_top:adapt_kmax,k=adapt_epoch?(adapt_epoch>1 && adapt_e(adapt_epoch-2)->lag>adapt_e(adapt_epoch-1)->lag?adapt_e(adapt_epoch-2)->lag:adapt_e(adapt_epoch-1)->lag)-1:0;
+    uint64_t t=completed>span?completed-span:0;
+    if(adapt_fwd_window() && adapt_final>k && t<adapt_final-k) t=adapt_final-k;
+    for(;t<=completed;t++) {
         lookahead_report *r=&lookahead_reports[t%LOOKAHEAD_RING];
         if(r->used && r->tick==t && now-r->sent>=LOOKAHEAD_RESEND_MS) {lookahead_send(r,now);++adapt_resends;if(!t) adapt_fwd_hello();}
     }
@@ -401,6 +478,7 @@ static unsigned adapt_frame(const char *packet,size_t length,char *reply,size_t 
     unsigned quiet=adapt_quiet_check();
     if(quiet) return quiet;
     if(!lookahead_seal(stats.completed,packet,length,blob_proposal)) return 56;
+    itime_mark(ITIME_SEND,stats.completed);
     lookahead_send_new(stats.completed,GetTickCount64());
     if(!stats.completed) adapt_fwd_hello();
     return adapt_wait(reply,capacity);
@@ -423,14 +501,14 @@ static int adapt_configure(unsigned kmax) {
     return 1;
 }
 static int adapt_status(char *out,size_t capacity) {
-    const adapt_entry *e=adapt_epoch?&adapt_entries[adapt_epoch-1]:NULL;
+    const adapt_entry *e=adapt_epoch?adapt_e(adapt_epoch-1):NULL;
     int n=snprintf(out,capacity,"adaptive kmax=%u epoch=%u k=%d lag=%u pilot=%u start=%llu cursor=%llu mask=%02x gaps=%llu pings=%llu ready=%llu "
-        "ahead_max=%llu idle=%llu resends=%llu stale=%llu duplicates=%llu forward=%d final=%llu fwd_runs=%llu fwd_checked=%llu "
+        "ahead_max=%llu idle=%llu resends=%llu stale=%llu duplicates=%llu forward=%d window=%u final=%llu fwd_runs=%llu fwd_checked=%llu "
         "fwd_received=%llu fwd_dupes=%llu fwd_stale=%llu why=%s replay=%d/%llu",adapt_kmax,adapt_epoch,e?(int)e->lag-1:-1,e?e->lag:0u,
         e?e->pilot:0u,(unsigned long long)(e?e->start:0),(unsigned long long)adapt_cursor,adapt_mask,(unsigned long long)adapt_gaps,
         (unsigned long long)adapt_pings,(unsigned long long)adapt_ready,(unsigned long long)adapt_ahead_max,(unsigned long long)adapt_idle,
         (unsigned long long)adapt_resends,(unsigned long long)adapt_stale,(unsigned long long)adapt_duplicates,adapt_forward?(int)adapt_fwd_window():-1,
-        (unsigned long long)adapt_final,(unsigned long long)adapt_fwd_runs,(unsigned long long)adapt_fwd_checked,(unsigned long long)adapt_fwd_received,
+        adapt_fwd_top,(unsigned long long)adapt_final,(unsigned long long)adapt_fwd_runs,(unsigned long long)adapt_fwd_checked,(unsigned long long)adapt_fwd_received,
         (unsigned long long)adapt_fwd_dupes,(unsigned long long)adapt_fwd_stale,adapt_why,
         adapt_replay,(unsigned long long)adapt_replay_own);
     return n>0 && (size_t)n<capacity?n:0;

@@ -149,6 +149,25 @@ class PaceWatchTests(unittest.TestCase):
         watch.feed(16, t+15.0, {1: t+0.03, 3: t+0.02})                  # slot 2 stopped answering: dropped after 15 s
         self.assertIn('kind=drop held_by=2 late=1:+30,2:+15000,3:+20', watch.take_notices()[0])
 
+    def test_the_shares_of_the_last_seconds_for_the_players_panel(self):
+        watch = relay.PaceWatch(30)
+        self.assertEqual(watch.shares(100.0), {})
+        t = self.feed_steady(watch, 0, 60, 100.0)
+        self.assertEqual(watch.shares(t), {1: 0, 2: 0, 3: 0})
+        for tick in range(60, 260):                                    # slot 3 takes 50 ms a step, the others 25: 10 s
+            t += 0.05
+            watch.feed(tick, t, {1: t-0.03, 2: t-0.025, 3: t})
+        shares = watch.shares(t)
+        self.assertEqual((shares[1], shares[2]), (0, 0))
+        self.assertTrue(490 <= shares[3] <= 510, shares)              # half of the last 5 s was waiting for slot 3
+        t = self.feed_steady(watch, 260, 200, t)                       # 6.6 s later it is over
+        self.assertEqual(watch.shares(t), {1: 0, 2: 0, 3: 0})
+        # a step that is late now: whose report is missing holds it; nobody when no report has come
+        self.assertEqual(watch.shares(t+2.5, arrived={1: t, 3: t}), {1: 0, 2: 500, 3: 0})
+        self.assertEqual(watch.shares(t+2.5, arrived={}), {1: 0, 2: 0, 3: 0})
+        self.assertEqual(watch.shares(t+60, arrived={1: t, 3: t})[2], 1000)
+        self.assertEqual(len(watch.recent), 0)
+
     def test_pace_row_names_the_slow_slot(self):
         """3 Dec 21:26: slot 3's X4 needed 46-54 ms a step; the others waited for it in most releases."""
         watch = relay.PaceWatch(30, pace_s=10)

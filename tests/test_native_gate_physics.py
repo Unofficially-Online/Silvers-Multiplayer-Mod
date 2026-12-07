@@ -32,6 +32,7 @@ MOCKS = '''
   gate.shape_order=function(mode) order[#order+1]='shape:'..tostring(mode);return shape_native or 1 end
   gate.shape_order_status=function() return 'installed=1 moves=0 stage=armed' end
   gate.shape_order_row=function(i) if i<1 then return 'index='..i..' tick=1 from=8 to=0 children=9' end end
+  gate.shape_keep=function(on) order[#order+1]='shape_keep:'..tostring(on);return 1 end
   gate.nav_octree=function(mode,delay,snap) order[#order+1]='octree:'..tostring(mode)..':'..tostring(delay)..':'..tostring(snap);return octree_native or 1 end
   gate.nav_octree_status=function() return 'mode=sync installed=1 builds=0 stage=armed' end
   gate.nav_octree_row=function(i) if i<2 then return 'index='..i..' tick=1 key=80000f09105ebb8a klass=1 flag='..i..' joined=1 us=5' end end

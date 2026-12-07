@@ -68,7 +68,11 @@ end
 -- result() -> 'state|T|k|bytes|package|portable|why|detail' (gate.join_result), handover(k,H), optional abort(k) (the
 -- absent slot's records end: gate.pilot_abort), optional save_at(k,T,mask) (every client but a joiner, saver or not: the
 -- pilot layer takes the cockpit bodies off around the save at T on all of them), joiner (true for a client that loaded a
--- join package; it applies no SAVE_AT).
+-- join package; it applies no SAVE_AT of the save it loaded), optional joiner_base() (the tick T of that save; nil or 0: not
+-- known yet). With joiner_base a joiner applies every later SAVE_AT as the session's other clients do: it saves when in the
+-- mask and its save_at step runs (5 Dec, a headless server game: slot 2, a joiner handed over at 3313, applied no SAVE_AT of the
+-- second join at 9157 and parted at 9158; without the step its traffic, shapes, cockpit bodies and nav builds stayed as they
+-- were while every other client set them for the save).
 function K.client(o)
  assert(integer(o.slot,1,8) and type(o.log)=='function' and type(o.arm)=='function' and type(o.result)=='function' and
   type(o.handover)=='function','join client needs slot, log, arm, result and handover')
@@ -90,8 +94,10 @@ function K.client(o)
       local mine=math.floor(r.mask/2^(o.slot-1))%2==1
       o.log(string.format('JOIN_SAVE_AT tick=%d k=%d save_tick=%d mask=%d nonce=%s mine=%d',tick,r.slot,r.tick,r.mask,r.nonce,mine and 1 or 0))
       C.save_ticks[r.tick]=true
-      if o.save_at and not o.joiner then o.save_at(r.slot,r.tick,r.mask) end
-      if mine and not o.joiner then
+      local skip=o.joiner
+      if skip and o.joiner_base then local b=o.joiner_base();skip=not b or b<=0 or r.tick<=b end   -- the save it loaded, or before
+      if o.save_at and not skip then o.save_at(r.slot,r.tick,r.mask) end
+      if mine and not skip then
        if C.armed then
         C.outbox={op='failed',slot=r.slot,tick=r.tick,reason='busy'}
        elseif r.tick<=tick+1 or not o.arm(r.tick,r.slot,r.mask) then

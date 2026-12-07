@@ -9,6 +9,7 @@ import struct
 from collections import Counter
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parent))
+from native_gate_relay import elapsed_real_equal
 from native_world_evidence import evidence as world_hash_evidence,configured_watches,configured_schema,join_capture_ticks
 from native_world_trace import evidence as world_trace_evidence
 from native_world_queue import evidence as world_queue_evidence
@@ -1629,8 +1630,8 @@ def validate(run, scope):
             continue
         real_equal = a['real'] == b['real']
         if barrier.get('real_time_domain') == 'elapsed from snapshot admission':
-            elapsed = [states[tick][s]['real']-states[0][s]['real'] for s in ('1', '2')]
-            real_equal = abs(elapsed[0]-elapsed[1]) <= 1e-8 and all(abs(t-tick/60) <= 1e-8 for t in elapsed)
+            real_equal = elapsed_real_equal([states[tick][s]['real'] for s in ('1', '2')], [states[0][s]['real'] for s in ('1', '2')],
+                                            tick, tick_hz)
         if a['game'] != b['game'] or not real_equal:
             errors.append(f'peer clocks differ at {tick}')
         if a['digest'] != b['digest']:

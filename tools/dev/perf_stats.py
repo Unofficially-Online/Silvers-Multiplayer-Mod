@@ -145,7 +145,8 @@ class Sampler(threading.Thread):
     def find(self):
         import psutil
         for p in psutil.process_iter(['pid', 'name', 'exe']):
-            if (p.info.get('name') or '').lower() == 'x4.exe' and (p.info.get('exe') or '').lower().startswith(self.folder):
+            # the lanes folder a whole path component: not another run's lanes that only begin with it (5 Dec)
+            if (p.info.get('name') or '').lower() == 'x4.exe' and lr.names_folder(p.info.get('exe') or '', self.folder):
                 if p.pid not in self.procs:
                     try:
                         self.procs[p.pid] = (p, Reader(p.pid), lr.module_size(p.pid, lr.X4Clock(p.pid).base))

@@ -195,23 +195,40 @@ class OwnSettingsTest(unittest.TestCase):
         self.assertEqual(ownsettings.last_held, [])              # X4's config upgrade writes these (0x121d130)
 
     def test_a_session_param_changed_in_multiplayer_is_said_not_dropped_in_silence(self):
-        """3 Dec 2026, a player's changed settings did not stick: the player turned adaptive mouse steering off in a
-        game, X4 added its line to inputmap.xml, and every start took it out again without a word (the log even said
-        'changed in multiplayer'). It stays the session's (the replayed control path reads it), and now says so."""
+        """The player turns adaptive joystick steering off in a game, X4 adds its line to inputmap.xml: it stays the
+        session's (the replayed control path reads it), and the next start says so."""
         path = self.prepare()
         deadzone = '    <param name="deadzone" value="20"/>\n'
         self.play_and_change(path, inputmap=OWN_INPUTMAP.replace(
-            deadzone, deadzone + '    <param name="mouse_steering_adaptive" value="false"/>\n'))
+            deadzone, deadzone + '    <param name="stick_steering_adaptive" value="false"/>\n'))
         path = self.prepare()
         got = (path / 'inputmap.xml').read_text(encoding='utf-8')
-        self.assertNotIn('mouse_steering_adaptive', got)
+        self.assertNotIn('stick_steering_adaptive', got)
         self.assertEqual(got, OWN_INPUTMAP)
         self.assertIn('inputmap.xml (own profile)', profile.last_note)            # nothing else changed there
-        self.assertIn('kept the same for every player (not changed): mouse_steering_adaptive', profile.last_note)
-        self.assertIn('Adaptive mouse steering', ownsettings.held_notice())
+        self.assertIn('kept the same for every player (not changed): stick_steering_adaptive', profile.last_note)
+        self.assertIn('Adaptive joystick steering', ownsettings.held_notice())
         self.play_and_change(path)                                               # the next game leaves it alone
         self.prepare()
         self.assertEqual(ownsettings.last_held, [])
+
+    def test_adaptive_mouse_steering_is_the_players_own(self):
+        """6 Dec 2026: the own profile's value comes over, and a change made in a game stays (3 Dec, "I keep changing
+        settings but it doesn't stick": every start took the line out, so X4's default, on, always held)."""
+        name, deadzone = 'mouse_steering_adaptive', '    <param name="deadzone" value="20"/>\n'
+        value = lambda path: ownsettings.map_params((path / 'inputmap.xml').read_bytes()).get(name)
+        own = lambda v: OWN_INPUTMAP.replace(deadzone, deadzone + f'    <param name="{name}" value="{v}"/>\n')
+        for v in ('false', 'true'):
+            (self.own / 'inputmap.xml').write_text(own(v), encoding='utf-8')
+            path = self.prepare()
+            self.assertEqual((value(path), (path / 'inputmap.xml').read_text(encoding='utf-8')), (v, own(v)))
+            self.assertEqual(ownsettings.last_held, [])
+        self.play_and_change(path, inputmap=own('false'))        # turned off in a game, the own profile has it on
+        path = self.prepare()
+        self.assertEqual((value(path), ownsettings.last_held), ('false', []))
+        self.play_and_change(path)
+        self.assertEqual(value(self.prepare()), 'false')         # and at the start after
+        self.assertEqual((self.own / 'inputmap.xml').read_text(encoding='utf-8'), own('true'))
 
     def test_inputmap_settings_are_kept_per_setting(self):
         """The newest change of each inputmap setting wins, from either profile: a param and a key changed in a game,
@@ -248,7 +265,7 @@ class OwnSettingsTest(unittest.TestCase):
         """The record of 0.25.2 (an inputmap file kept whole while the own one is unchanged) becomes per setting."""
         path = self.prepare()
         mp = (OWN_INPUTMAP.replace('F9', 'F10').replace('"deadzone" value="20"', '"deadzone" value="15"')
-              .replace('  </config>', '    <param name="mouse_steering_adaptive" value="false"/>\n  </config>'))
+              .replace('  </config>', '    <param name="stick_steering_adaptive" value="false"/>\n  </config>'))
         stamp = json.loads((path / ownsettings.STAMP).read_text(encoding='utf-8'))
         own_digest = ownsettings.digest((self.own / 'inputmap.xml').read_bytes())
         stamp['inputmaps'] = {'inputmap.xml': {'wrote': 'feedfeedfeedfeed', 'own': own_digest}}
@@ -261,8 +278,8 @@ class OwnSettingsTest(unittest.TestCase):
         text = (path / 'inputmap.xml').read_text(encoding='utf-8')
         self.assertIn('F10', text)
         self.assertEqual(ownsettings.map_params(text.encode())['deadzone'], '15')
-        self.assertNotIn('mouse_steering_adaptive', text)
-        self.assertEqual(ownsettings.last_held, ['mouse_steering_adaptive'])
+        self.assertNotIn('stick_steering_adaptive', text)
+        self.assertEqual(ownsettings.last_held, ['stick_steering_adaptive'])
         overrides = json.loads((path / ownsettings.OVERRIDES).read_text(encoding='utf-8'))
         self.assertEqual(list(overrides['bindings']), ['inputmap.xml'])
         self.assertEqual(overrides['params']['inputmap.xml']['deadzone']['value'], '15')
@@ -435,12 +452,14 @@ class OwnSettingsTest(unittest.TestCase):
     def test_steering_shape_params_stay_x4s_default(self):
         deadzone = '    <param name="deadzone" value="20"/>\n'
         text = OWN_INPUTMAP.replace(deadzone, deadzone + '    <param name="stick_steering_adaptive" value="true"/>\n'
-                                    '    <param name="yaw_into_roll" value="2"/>\n')
+                                    '    <param name="yaw_into_roll" value="2"/>\n'
+                                    '    <param name="invert_mouse_yaw" value="true"/>\n'
+                                    '    <param name="bidirectionalthrottle" value="false"/>\n')
         self.assertNotEqual(text, OWN_INPUTMAP)
         (self.own / 'inputmap.xml').write_text(text, encoding='utf-8')
         got = (self.prepare() / 'inputmap.xml').read_text(encoding='utf-8')
-        self.assertEqual(got, OWN_INPUTMAP)      # those two lines out, the rest byte for byte the player's
-        self.assertEqual(ownsettings.SESSION_PARAMS, {'stick_steering_adaptive', 'mouse_steering_adaptive', 'yaw_into_roll',
+        self.assertEqual(got, OWN_INPUTMAP)      # those lines out, the rest byte for byte the player's
+        self.assertEqual(ownsettings.SESSION_PARAMS, {'stick_steering_adaptive', 'yaw_into_roll', 'invert_mouse_yaw', 'bidirectionalthrottle',
                                                       'invert_steering_roll', 'invert_mouse_roll',
                                                       'invert_direct_mouse_steering_roll'})
         self.assertIn('invert_steering_pitch', got)              # yaw and pitch inversion come over

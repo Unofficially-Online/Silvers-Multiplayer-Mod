@@ -95,10 +95,11 @@ static int tsnap_copy_agent(unsigned char *agent,unsigned k,uint64_t *agents,uin
     if(runtime) {
         if(k<PATH_DET_CAPACITY) {
             path_det_member *e=&tsnap_seq[k];
-            saved=path_det_saved(e,tsnap_gen,agent,object,runtime,&klass,&tsnap_lookups,&tsnap_id_hits);
-            e->agent=agent;e->object=object;e->runtime=runtime;e->saved=saved;e->klass=(uint16_t)klass;e->gen=tsnap_gen;
+            uint8_t sealed_miss=0;   /* path_det_saved's sealed miss (native_gate_path_det_fast): the created table alone next time */
+            saved=path_det_saved(e,tsnap_gen,agent,object,runtime,&klass,&tsnap_lookups,&tsnap_id_hits,&sealed_miss);
+            e->agent=agent;e->object=object;e->runtime=runtime;e->saved=saved;e->klass=(uint16_t)klass;e->gen=tsnap_gen;e->sealed_miss=sealed_miss;
         } else {++tsnap_lookups;saved=world_identity_key(runtime,&klass);}
-    } else if(k<PATH_DET_CAPACITY) {tsnap_seq[k].agent=agent;tsnap_seq[k].object=object;tsnap_seq[k].runtime=0;tsnap_seq[k].gen=0;}
+    } else if(k<PATH_DET_CAPACITY) {tsnap_seq[k].agent=agent;tsnap_seq[k].object=object;tsnap_seq[k].runtime=0;tsnap_seq[k].gen=0;tsnap_seq[k].sealed_miss=0;}
     if(klass==WORLD_KEY_CREATED) {*hash+=lockstep_mix(lockstep_mix(saved)+(flag!=0));++tsnap_walk_created;}
     else if(saved) *hash+=lockstep_mix(saved*2+(flag!=0));
     else {++*unmapped;*unmapped_flagged+=flag!=0;}

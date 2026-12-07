@@ -128,6 +128,26 @@ class Client(unittest.TestCase):
         self.assertEqual(list(self.g.armed.values()), [])
         self.assertIsNone(other.proposal(601, 480))
 
+    def test_a_joiner_saves_at_later_joins(self):
+        # 5 Dec, a headless server game: slot 2, handed over at 3313, applied no SAVE_AT of the next join (9157) and parted at
+        # 9158. With joiner_base a joiner skips only the save it loaded (T and before); later SAVE_ATs it applies like the others.
+        self.lua.execute('''
+          saves={}
+          function make_based(slot,base)
+            return X4LAN_JOIN_CORE.client{slot=slot,joiner=true,joiner_base=function() return base end,
+              log=function(t) logs[#logs+1]=t end,arm=function(t,k,mask) armed[#armed+1]=t..'/'..k..'/'..mask;return true end,
+              save_at=function(k,t,mask) saves[#saves+1]=k..'@'..t end,
+              result=function() return result end,handover=function(k,h) handed[#handed+1]=k..'@'..h end}
+          end''')
+        c = self.g.make_based(2, 3312)
+        c.apply(3300, self.inputs('', '', join.encode_record(join.OP_SAVE_AT, 3, 3312, mask=1, nonce=1)), 3)   # its own join's
+        self.assertEqual((list(self.g.saves.values()), list(self.g.armed.values())), ([], []))
+        c.apply(9100, self.inputs('', '', join.encode_record(join.OP_SAVE_AT, 3, 9157, mask=3, nonce=2)), 3)   # the next join's
+        self.assertEqual((list(self.g.saves.values()), list(self.g.armed.values())), (['3@9157'], ['9157/3/3']))
+        unknown = self.g.make_based(2, 0)                                   # base not known yet: as before, nothing applied
+        unknown.apply(9100, self.inputs('', '', join.encode_record(join.OP_SAVE_AT, 3, 9157, mask=3, nonce=3)), 3)
+        self.assertEqual(len(list(self.g.armed.values())), 1)
+
     def test_records_outside_their_slot_are_refused(self):
         c = self.g.make(1)
         c.apply(560, self.inputs('', join.encode_record(join.OP_HANDOVER, 3, 700), ''), 3)       # control in slot 2's blob

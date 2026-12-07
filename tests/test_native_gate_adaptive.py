@@ -65,7 +65,7 @@ def pong_all(b, out, now):
         b.receive(f'NGPONG|5|{TOKEN}|{slot}|{nonce}|0'.encode(), address(slot), now)
 
 
-def measured_barrier(clients=2, rtt=0.0, polls=10, hello=False, **kw):
+def measured_barrier(clients=2, rtt=0.0, polls=10, hello=False, early_hello=(), **kw):
     """A barrier whose tick 0 reports are in and whose plan is made after polls pings per slot of round trip rtt (s);
     hello: every client also said NGFWDON (forwarding)."""
     kw.setdefault('hold_tick', 10**6)
@@ -76,6 +76,8 @@ def measured_barrier(clients=2, rtt=0.0, polls=10, hello=False, **kw):
         b.receive(state(s, 0, clients=clients), address(s), now)
         if hello:
             b.receive(f'NGFWDON|5|{TOKEN}|{s}|1'.encode(), address(s), now)
+        if s in early_hello:
+            b.receive(f'NGEARLY|5|{TOKEN}|{s}|1'.encode(), address(s), now)
     out = []
     for _ in range(polls):
         pings = b.poll(now)
@@ -85,6 +87,62 @@ def measured_barrier(clients=2, rtt=0.0, polls=10, hello=False, **kw):
         now += .021
     out += b.poll(now)
     return b, out, now
+
+
+class EarlyTests(unittest.TestCase):
+    """--adaptive-early: the pilot delay k+1 when every client applies its inputs in the step they arrive in
+    (native_gate_pilot_early, src/native/engine/lockstep_pilot_early.h). The window k is the same with or without it."""
+
+    def plan(self, **kw):
+        return measured_barrier(rtt=.1, kmax=8, **kw)[0].schedule.entries[0]
+
+    def test_one_step_less_only_when_the_relay_and_every_client_have_it(self):
+        self.assertEqual(self.plan(), (0, 5, 6))
+        self.assertEqual(self.plan(early=True), (0, 5, 6))                                 # no client said so
+        self.assertEqual(self.plan(early=True, early_hello=(1,)), (0, 5, 6))               # one of them not
+        self.assertEqual(self.plan(early_hello=(1, 2)), (0, 5, 6))                         # the relay not
+        self.assertEqual(self.plan(early=True, early_hello=(1, 2)), (0, 5, 5))
+        self.assertEqual(self.plan(early=True, early_hello=(1, 2), hello=True, forward=True), (0, 5, 5))
+        b = measured_barrier(rtt=.1, kmax=8, early=True, early_hello=(1, 2))[0]
+        self.assertTrue(any(n.startswith('NATIVE_GATE PLAN') and n.endswith(' early=1') for n in b.take_notices()))
+
+    def test_a_hello_counts_from_the_slots_own_address_before_the_plan(self):
+        b = measured_barrier(rtt=.1, kmax=8, early=True, early_hello=(1,))[0]
+        b.receive(f'NGEARLY|5|{TOKEN}|2|1'.encode(), address(2), 99.0)                     # after the plan
+        self.assertEqual((b.early_on, b.schedule.entries[0][2]), ({1}, 6))
+        c = adaptive.AdaptiveBarrier(TOKEN, clients=2, early=True)
+        c.receive(state(1, 0), address(1), 0.0)
+        for text in (f'NGEARLY|5|{TOKEN}|1|1', f'NGEARLY|5|{TOKEN}|1|0', f'NGEARLY|4|{TOKEN}|1|1', f'NGEARLY|5|{TOKEN}|3|1'):
+            c.receive(text.encode(), address(2), 0.0)
+        self.assertEqual(c.early_on, set())
+        c.receive(f'NGEARLY|5|{TOKEN}|1|1'.encode(), address(1), 0.0)
+        self.assertEqual(c.early_on, {1})
+
+    def test_the_slack_and_the_maximum_stay(self):
+        b = adaptive.AdaptiveBarrier(TOKEN, clients=2, kmax=8, tick_hz=30, slack=1, pilot_max=10)
+        b.schedule.early = True
+        self.assertEqual([b.plan_pilot(7, 200.0), b.plan_pilot(7, 215.0), b.plan_pilot(8, None), b.plan_pilot(1, 10.0)], [8, 9, 10, 2])
+
+    def test_the_schedule_never_lets_the_lag_pass_the_delay(self):
+        s = adaptive.Schedule(early=True)
+        self.assertFalse(s.valid(0, 5, 4))
+        s.add(0, 5, 5)
+        self.assertFalse(s.valid(10, 6, 5))
+        self.assertFalse(adaptive.Schedule().valid(0, 5, 5))
+
+    def test_no_record_is_late_or_applied_twice_over_a_jittery_link(self):
+        for seed in range(3):
+            rng = random.Random(seed)
+            one_way = lambda s, now: .04+rng.uniform(0, .03)
+            sim = AdaptiveSession(ticks=500, kmax=8, seed=seed, up=one_way, down=one_way, loss=.02, pilot='fixed')
+            sim.early = sim.barrier.schedule.early = True
+            sim.barrier.early, sim.barrier.early_on = True, {1, 2}
+            for client in sim.clients.values():
+                client.schedule.early = True
+            sim.run()
+            start, lag, pilot = sim.barrier.schedule.entries[0]
+            self.assertEqual(pilot, lag)
+            self.assertEqual((sim.late, sim.barrier.summary()['verdict']), ([], 'pass'))
 
 
 class SyncStatusTests(unittest.TestCase):
@@ -106,6 +164,17 @@ class SyncStatusTests(unittest.TestCase):
         self.assertTrue(f[10].isdigit() and f[11].isdigit())                  # the window k and the pilot delay
         self.assertEqual(b.sync_packets(now+0.5), [])                         # once a second
         self.assertEqual(len(b.sync_packets(now+1.0)), 2)
+
+    def test_the_share_of_waiting_per_player_rides_along(self):
+        b, _, now = measured_barrier(rtt=0.04)
+        b.held_shares = lambda at: {2: 413, 1: 0}
+        f = b.sync_packets(now+5)[0][1].decode().split('|')
+        self.assertEqual((len(f), f[12]), (13, '1:0,2:413'))
+        b.held_shares = lambda at: {}
+        self.assertEqual(b.sync_packets(now+9)[0][1].decode().split('|')[12:], [''])
+        text = '|'.join(f[4:])
+        self.assertLess(len(text), 400)                                       # lockstep_sync_view.h SYNC_VIEW_TEXT_MAX
+        self.assertRegex(text, r'^[|,:0-9a-f-]*$')                            # and its characters
 
     def test_a_split_says_since_when_and_how_often(self):
         b = relay.Barrier(TOKEN, ticks=20, hold_tick=99, observe=True, tick_hz=30)
@@ -286,6 +355,33 @@ class JournalReplayTests(unittest.TestCase):
         self.assertTrue(any(n.startswith('NATIVE_GATE REPLAY_DIFFERS tick=1 slot=2') for n in b.notices))
         self.assertEqual(b.summary()['replay']['first_differs'], {'2': 1})
 
+    def test_a_recorded_games_rates_and_delays_are_announced_again(self):
+        """--replay-log: a game at the automatic step rate, whose input delay followed it: each change in its recorded permit."""
+        log = chr(10).join(('NATIVE_GATE PLAN epoch=1 k=2 lag=3 pilot_delay=3 rtt_p90_ms=50.0 early=1 follow=1',
+                            'NATIVE_GATE RATE epoch=1 from=27 hz=25->27 why=up slot=2 busy_ms=24.17 released=3 permitted=6',
+                            'NATIVE_GATE DELAY epoch=2 from=28 steps=3->4 hz=27 ms=148 path_ms=50.0 released=4 permitted=7'))
+        changes, follow = adaptive.recorded_changes(log)
+        self.assertEqual((changes, follow), ([(6, 'RATE', 27, 27), (7, 'DELAY', 28, 4)], True))
+        journal = {t: {s: {'blob': '4d%02x' % (t % 256), 'digest': 'a'*64} for s in (1, 2)} for t in range(60)}
+        b = adaptive.JournalReplayBarrier(TOKEN, journal, (2, 3), recorded=changes, follow=follow, ticks=59, clients=2, kmax=8, tick_hz=25,
+                                          observe=True)
+        b.enable_tick_dynamic(20, 60)
+        b.measure_from = 0.0
+        sent = {}
+        for tick in range(9):
+            for s in (1, 2):
+                for _, data in b.receive(state(s, tick, epoch=0 if not tick else len(b.schedule), digest='a'*64, hz=25), ('127.0.0.1', s), float(tick)):
+                    f = data.decode().split('|')
+                    if f[0] == 'NGGO':
+                        sent[int(f[4])] = f
+            b.rate_poll(float(tick))
+            if b.failed:
+                break
+        self.assertEqual(b.schedule.entries, [(0, 3, 3), (28, 4, 4)])
+        self.assertEqual(b.rate.entries, [(1, 27, 27)])
+        self.assertEqual([sent[t][8] for t in (6, 7, 8)], ['00', '00~1.27.27', '00~1.27.27'])
+        self.assertEqual([sent[t][6:8] for t in (7, 8)], [['1', '0:3:3'], ['2', '28:4:4']])
+
     def test_a_replay_never_forwards(self):
         """The launcher's default relay options carry --adaptive-forward; a replay's permits are the journal's, so no copies."""
         b = adaptive.JournalReplayBarrier(TOKEN, self.journal(), (2, 5), ticks=20, clients=2, kmax=8, tick_hz=30, forward=True)
@@ -306,8 +402,11 @@ class JournalReplayTests(unittest.TestCase):
             adaptive.JournalReplayBarrier(TOKEN, self.journal(), (2, 5), absent=(1, 2), ticks=20, clients=2, kmax=8, tick_hz=30)
 
     def test_plan_bounds(self):
+        # k+1: a recorded session of native_gate_pilot_early (EarlyTests); the clients of any other refuse the plan (stop 190)
+        self.assertTrue(adaptive.JournalReplayBarrier(TOKEN, self.journal(), (2, 3), ticks=20, clients=2, kmax=8, tick_hz=30).schedule.early)
+        self.assertFalse(adaptive.JournalReplayBarrier(TOKEN, self.journal(), (2, 4), ticks=20, clients=2, kmax=8, tick_hz=30).schedule.early)
         with self.assertRaises(ValueError):
-            adaptive.JournalReplayBarrier(TOKEN, self.journal(), (2, 3), ticks=20, clients=2, kmax=8, tick_hz=30)
+            adaptive.JournalReplayBarrier(TOKEN, self.journal(), (2, 2), ticks=20, clients=2, kmax=8, tick_hz=30)
         with self.assertRaises(ValueError):
             adaptive.JournalReplayBarrier(TOKEN, self.journal(), (9, 12), ticks=20, clients=2, kmax=8, tick_hz=30)
 
@@ -318,7 +417,8 @@ class Client:
     def __init__(self, sim, slot, kmax):
         self.sim, self.slot, self.kmax = sim, slot, kmax
         self.completed, self.cursor, self.mask = 0, 0, 0
-        self.schedule = adaptive.Schedule()
+        self.schedule = adaptive.Schedule(early=sim.follow)
+        self.schedule.follow = sim.follow
         self.held, self.sent, self.sealed = {}, {}, {}
         self.waiting, self.stopped, self.running = None, None, False
         self.inbox = []                                       # pings read at the next drain
@@ -331,6 +431,7 @@ class Client:
         # earlier one this client holds or checked.
         self.fwd, self.ran, self.confirmed, self.final = {}, {}, set(), 0
         self.fwd_runs = self.fwd_checked = 0
+        self.window = relay.LOOKAHEAD_MAX                     # k+m, wider once the relay said so (NGFWDW)
 
     def fail(self, reason):
         self.stopped = self.stopped or reason
@@ -347,7 +448,7 @@ class Client:
         if self.sim.orders(self.slot, c):
             items.append(f'02{self.slot:02x}{c+lag:06x}')                      # orders: delay = lag at the proposal
         if self.sim.pilot:
-            pilot = lag+1 if self.sim.pilot == 'schedule' else self.schedule.entries[0][2]
+            pilot = lag if self.sim.follow else lag+1 if self.sim.pilot == 'schedule' else self.schedule.entries[0][2]
             items.append(f'03{self.slot:02x}{c:06x}{c+pilot:06x}')
         return ''.join(items)
 
@@ -364,11 +465,16 @@ class Client:
         self.sealed[c] = blob
         packet = state(self.slot, c, blob=blob, clients=self.sim.n, epoch=len(self.schedule), digest=self.sim.digest(self.slot, c))
         self.sent[c] = [packet, now]
-        for old in [t for t in self.sent if t < c-self.kmax]:
+        for old in [t for t in self.sent if t < c-max(self.kmax, self.window)]:
             del self.sent[old]
         self.sim.to_relay(self.slot, packet, now)
+        if c == 0 and self.sim.follow:
+            for kind in ('NGEARLY', 'NGDELAY'):
+                self.sim.push(now+.05+self.sim.up(self.slot, now), 'relay', self.slot, f'{kind}|5|{TOKEN}|{self.slot}|1'.encode())   # never lost: said again with tick 0
         if c == 0 and self.sim.forward:
             self.sim.to_relay(self.slot, f'NGFWDON|5|{TOKEN}|{self.slot}|1'.encode(), now)
+            if self.slot not in self.sim.old:
+                self.sim.to_relay(self.slot, f'NGFWDON|5|{TOKEN}|{self.slot}|{adaptive.FORWARD_MAX}'.encode(), now)
         self.drain(now)
         self.try_run(now)
 
@@ -391,6 +497,10 @@ class Client:
             return
         if f[0] in ('NGSTOP', 'NGDROP'):
             return self.fail(f[0])
+        if f[0] == 'NGFWDW':
+            if self.slot not in self.sim.old:
+                self.window = max(self.window, min(int(f[4]), adaptive.FORWARD_MAX))
+            return
         if f[0] == 'NGFWD':
             if self.sim.forward:
                 sender, source, blob = int(f[4]), int(f[5]), f[6]
@@ -443,11 +553,15 @@ class Client:
 
     def forward_ready(self, want):
         """The inputs of want from forwarded copies (own proposal from its own report), or None: a fixed plan, want the apply
-        tick of the next source, at most m = 8-k past F, every other active slot's copy held."""
-        if not self.sim.forward or len(self.schedule) != 1 or self.schedule.apply(self.cursor) != want:
+        tick of the next source, at most m = W-k past F, every other active slot's copy held."""
+        if not self.sim.forward or not self.schedule.entries or (len(self.schedule) != 1 and not self.sim.follow):
             return None
-        lag = self.schedule.entries[0][1]
-        if want > self.final+relay.LOOKAHEAD_MAX-(lag-1) or self.cursor not in self.sealed:
+        lag = max(lag for _, lag, _ in self.schedule.entries[-2:])
+        if want > self.final+self.window-(lag-1):
+            return None
+        if len(self.schedule) > 1 and self.schedule.apply(self.cursor) > want:
+            return ['']*self.sim.n                              # a gap of the schedule
+        if self.schedule.apply(self.cursor) != want or self.cursor not in self.sealed:
             return None
         have, blobs = self.fwd.get(self.cursor, {}), []
         for s in range(1, self.sim.n+1):
@@ -466,7 +580,7 @@ class Client:
             return
         want = self.completed+1
         if want not in self.held and (forwarded := self.forward_ready(want)) is not None:
-            source = self.cursor
+            source = self.cursor if self.schedule.apply(self.cursor) == want else None
             self.held[want] = (source, 1, self.mask, forwarded)
             self.ran[want] = (source, tuple(forwarded))
             self.fwd_runs += 1
@@ -497,7 +611,8 @@ class Client:
                     if item[2] < want: self.sim.late.append(('order', self.slot, want, item))
                     self.staged_orders.setdefault(item[2], []).append(item)
                 elif item[0] == '03':
-                    if item[3] <= want: self.sim.late.append(('pilot', self.slot, want, item))
+                    if self.sim.follow and item[3] != want: self.sim.late.append(('pilot_step', self.slot, want, item))
+                    if item[3] < want+(0 if self.sim.early else 1): self.sim.late.append(('pilot', self.slot, want, item))
                     staged = self.staged_pilot.setdefault(item[1], {})
                     if item[3] in staged: self.sim.late.append(('pilot_twice', self.slot, item))
                     staged[item[3]] = item[2]
@@ -532,11 +647,14 @@ class AdaptiveSession:
     """
 
     def __init__(self, clients=2, ticks=400, kmax=4, frame=lambda s, t: FRAME, up=None, down=None, loss=0.0, seed=1,
-                 pilot=None, makes=None, orders=None, crash=None, digest=None, timeout=60.0, **barrier):
+                 pilot=None, makes=None, orders=None, crash=None, digest=None, timeout=60.0, old=(), **barrier):
         self.n, self.ticks, self.frame, self.loss, self.pilot = clients, ticks, frame, loss, pilot
+        self.follow = bool(barrier.get('delay'))   # the delay follows the rate and the round trips
+        self.early = self.follow              # inputs applied in the step they arrive in (native_gate_pilot_early)
         self.up = up or (lambda s, now: .0005)
         self.down = down or (lambda s, now: .0005)
         self.rng = random.Random(seed)
+        self.old = set(old)                                    # slots of a release that knows the 8-step window only
         self.makes = makes or (lambda s, c: (c*7+s) % 5 == 0)
         self.orders = orders or (lambda s, c: (c+s) % 11 == 0)
         self.crash, self.digest, self.timeout = crash or {}, digest or (lambda s, t: 'b'*64), timeout
@@ -640,6 +758,64 @@ class AdaptiveSimulationTests(unittest.TestCase):
             self.assert_exact(sim)
             self.assertEqual({c.stopped for c in sim.clients.values()}, {'NGSTOP'})
 
+    def paced(self, pings, hz, **kw):
+        """Steps a second of a forwarding session at hz with these round trips (ms). The model runs at 30 Hz, so every time
+        is scaled by hz/30 (the pings, the plan's margin) and the rate back."""
+        x = hz/30
+        way = lambda s, now: x*pings[s-1]/2000
+        sim = AdaptiveSession(clients=len(pings), ticks=700, kmax=8, up=way, down=way, forward=True, margin_ms=10*x, **kw).run()
+        self.assertEqual(sim.barrier.summary()['verdict'], 'pass')
+        self.assert_exact(sim)
+        self.assertEqual({c.stopped for c in sim.clients.values()}, {'NGSTOP'})
+        return x*sim.rate(1), sim
+
+    def test_a_far_player_no_longer_slows_the_steps_of_a_near_one(self):
+        """A client waits once it is a whole window past the newest step every player's report confirmed. With 8 steps a far
+        player's round trip to the relay held everybody; with 16 both run at the session's rate, the input lag the same."""
+        for pings, hz, slow in (((20, 60, 120, 250), 35, 30), ((20, 250), 35, 30), ((20, 150), 60, 54), ((20, 200), 60, 43)):
+            with self.subTest(pings=pings, hz=hz):
+                eight, narrow = self.paced(pings, hz, forward_max=8)
+                sixteen, wide = self.paced(pings, hz)
+                self.assertLess(eight, slow)
+                self.assertGreater(sixteen, hz-0.5)
+                self.assertEqual(narrow.barrier.schedule.entries, wide.barrier.schedule.entries)
+                self.assertEqual((narrow.barrier.fwd_total, wide.barrier.fwd_total), (8, 16))
+                self.assertIn(' window=16 ', ' '.join(wide.notices))
+
+    def test_players_who_are_all_far_are_held_by_the_input_window_instead(self):
+        """What the wider window does not change: pings that are equal and large meet the input window's own maximum (k = 8)."""
+        for pings, hz in (((250, 250), 35), ((200, 200), 60)):
+            eight, _ = self.paced(pings, hz, forward_max=8)
+            sixteen, sim = self.paced(pings, hz)
+            self.assertEqual(sim.barrier.schedule.entries[0][1]-1, 8)
+            self.assertAlmostEqual(eight, sixteen, delta=0.5)
+            self.assertLess(sixteen, hz-2)
+
+    def test_a_client_of_an_older_release_keeps_the_window_at_eight(self):
+        rate, sim = self.paced((20, 250), 35, old=(2,))
+        self.assertEqual((sim.barrier.fwd_total, [c.window for c in sim.clients.values()]), (8, [8, 8]))
+        self.assertLess(rate, 30)
+
+    def test_the_wide_window_holds_with_lost_datagrams(self):
+        way = lambda s, now: .0117 if s == 1 else .146     # 20 and 250 ms at 35 steps a second
+        sim = AdaptiveSession(ticks=700, kmax=8, up=way, down=way, loss=.03, seed=7, forward=True).run()
+        self.assertEqual(sim.barrier.summary()['verdict'], 'pass')
+        self.assert_exact(sim)
+        self.assertEqual(sim.barrier.fwd_total, 16)
+
+    def test_the_window_is_granted_before_the_plan_only_and_to_the_reporting_address(self):
+        b = adaptive.AdaptiveBarrier(TOKEN, clients=2, kmax=8, tick_hz=30, forward=True)
+        b.receive(state(1, 0), address(1), 0.0)
+        b.receive(f'NGFWDON|5|{TOKEN}|1|16'.encode(), address(2), 0.0)
+        b.receive(f'NGFWDON|5|{TOKEN}|2|16'.encode(), address(2), 0.0)     # no report from slot 2 yet
+        b.receive(f'NGFWDON|5|{TOKEN}|1|016'.encode(), address(1), 0.0)
+        self.assertEqual(b.fwd_can, {})
+        b.receive(f'NGFWDON|5|{TOKEN}|1|16'.encode(), address(1), 0.0)
+        self.assertEqual(b.fwd_can, {1: 16})
+        for bad in (7, 17, 16.0):
+            with self.assertRaises(ValueError):
+                adaptive.AdaptiveBarrier(TOKEN, clients=2, kmax=8, forward=True, forward_max=bad)
+
     def test_forwarding_halves_the_input_lag_of_a_relay_at_one_player(self):
         # The 3 Dec internet game: the relay on player 1's PC, player 2 about 200 ms round trip away. Without forwarding every
         # proposal makes its sender's round trip before its permit: k=7 (lag 8). With it a proposal only goes from its sender
@@ -666,7 +842,7 @@ class AdaptiveSimulationTests(unittest.TestCase):
         self.assertTrue(all(c >= r-12 for r, c in zip(runs, checked)), results)   # and their permits confirm them
         # (the player beside the relay mostly has its permit first: its partner's report reaches the relay one way earlier)
         summary = sim.barrier.summary()['adaptive']
-        self.assertEqual(summary['forward'], 4)
+        self.assertEqual(summary['forward'], 12)                  # the window of 16, less k
         self.assertGreater(summary['forwarded'], 1000)
 
     def test_forwarding_keeps_inputs_exact_under_jitter_and_loss(self):
@@ -676,6 +852,43 @@ class AdaptiveSimulationTests(unittest.TestCase):
         self.assertEqual(sim.barrier.summary()['verdict'], 'pass')
         self.assert_exact(sim)
         self.assertEqual([c.stopped for c in sim.clients.values()], ['NGSTOP', 'NGSTOP'])
+
+    def test_the_delay_follows_the_connection_and_every_input_stays_exact(self):
+        """--adaptive-delay with forwarding: the round trip 100 ms, 240, then 60; also with jitter and loss, and one near player."""
+        for name, pings, jitter, loss in (('equal', (1, 1), 0, 0), ('one near', (.2, 1), 0, 0), ('jitter', (1, 1, .5), .02, 0), ('loss', (1, .6), .01, .02)):
+            rng = random.Random(5)
+
+            def way(s, now):
+                ms = 100 if now < 20 else 240 if now < 50 else 60
+                if now > 1 and rng.random() < loss:
+                    return 10**6                              # lost (after the hellos)
+                return pings[s-1]*ms/2000+rng.uniform(0, jitter if now > 1 else 0)
+            sim = AdaptiveSession(clients=len(pings), ticks=2700, kmax=8, up=way, down=way, forward=True, early=True, delay=True,
+                                  pilot='fixed').run()
+            self.assertEqual(sim.barrier.summary()['verdict'], 'pass', (name, sim.barrier.failed, [c.stopped for c in sim.clients.values()]))
+            self.assertTrue(sim.barrier.schedule.follow)
+            self.assert_exact(sim)
+            lags = [lag for _, lag, _ in sim.barrier.schedule.entries]
+            self.assertGreater(max(lags), lags[0], name)
+            self.assertLess(lags[-1], max(lags), name)
+            self.assertLess(len(lags), 14, (name, lags))
+            self.assertTrue(all(pilot == lag for _, lag, pilot in sim.barrier.schedule.entries))
+            self.assertGreater(sum(c.fwd_checked for c in sim.clients.values()), 0, (name, sim.barrier.forward_window(), sim.barrier.fwd_on))
+            self.assertGreater(sim.rate(1), 26.5 if not loss else 24, name)
+
+    def test_the_delay_follows_the_step_rate(self):
+        b = measured_barrier(rtt=.1, hello=True, early_hello=(1, 2), early=True, delay=True, forward=True, kmax=8)[0] if False else None
+        s = adaptive.Schedule(early=True)
+        s.follow = True
+        s.add(0, 8, 8)
+        s.add(200, 6, 6)
+        s.add(300, 7, 7)
+        self.assertEqual([c for c in range(190, 310) if s.quiet(c)], [198, 199])
+        applied = [c+s.lag(c) for c in range(150, 350) if not s.quiet(c)]
+        self.assertEqual(applied[:applied.index(205)+2], list(range(158, 207)))   # no step without a record where it got shorter
+        self.assertEqual(sorted(set(range(206, 350))-set(applied)), [306])        # one where it got longer
+        self.assertFalse(s.valid(400, 6, 7))                                      # the delay is the lag
+        self.assertTrue(s.valid(400, 6, 6))
 
     def test_slack_only_near_the_planned_limit(self):
         # The 3 Dec game: k=7 covers 223 ms. Round trips up to 200 ms at the samples' upper end leave the slack out (pilot
@@ -803,6 +1016,24 @@ class AdaptiveSimulationTests(unittest.TestCase):
         self.assertEqual(sim.barrier.dropped, {})
         self.assertEqual({sim.clients[s].stopped for s in (1, 3)}, {'timeout'})
         self.assertEqual(len(sim.barrier.stalls), 1)
+
+    def test_a_client_that_left_is_dropped_without_the_wait(self):
+        for bound, dropped in ((15000, {2: 4}), (0, {})):           # (no drop bound: everyone waits, as before)
+            b, _, now = measured_barrier(clients=3, kmax=2, stall_report_ms=100, stall_drop_ms=bound)
+            for tick in range(1, 4):
+                for s in (1, 2, 3):
+                    b.receive(state(s, tick, clients=3, epoch=1), address(s), now)
+            self.assertEqual(b.receive(f'NGLEAVE|1|{TOKEN}|2|6'.encode(), address(1), now), [])
+            self.assertEqual(b.left, {})                            # from the slot's own address only
+            self.assertEqual(b.receive(f'NGLEAVE|1|{TOKEN}|2|6'.encode(), address(2), now), [])
+            b.poll(now)
+            self.assertEqual((b.left, b.dropped), ({2: 6}, {}))
+            b.receive(state(1, 4, clients=3, epoch=1), address(1), now)
+            b.receive(state(3, 4, clients=3, epoch=1), address(3), now)
+            out = b.poll(now+.01)
+            self.assertEqual(b.dropped, dropped)
+            self.assertEqual(sorted((s, int(p.split('|')[4])) for s, p in kinds(out, 'NGGO')), [(1, 6), (3, 6)] if dropped else [])
+            self.assertTrue(any(n.startswith('NATIVE_GATE LEFT slot=2 reason=6 ') for n in b.take_notices()))
 
     def test_a_late_client_rejoining_after_its_drop_is_told_so(self):
         b, _, now = measured_barrier(clients=3, kmax=2, stall_report_ms=100, stall_drop_ms=300)

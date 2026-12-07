@@ -156,7 +156,7 @@ static int wp_guard_read(wp_scope *s,wp_guard *out) {
        !wp_u64(s,(uintptr_t)(X4P(0x3d19790)),q+17)) goto phase;
     q[14]=wp_q(tls);q[18]=wp_q(tls+24);d[6]=wp_d(tls+20);d[7]=wp_control();d[8]=wp_x87();
     ULONGLONG now=GetTickCount64();
-    if(!boot_mode||boot_phase!=2||stats.issued||now<boot_started||now-boot_started>120000||
+    if(!boot_mode||boot_phase!=2||stats.issued||now<boot_started||now-boot_started>boot_limit_ms()||
        !(boot_options&281474976710656ULL)||!npc_provenance_enabled||GetCurrentThreadId()!=ui_thread||GetCurrentThreadId()==main_thread||
        d[6]!=1||q[14]!=q[15]||q[15]!=q[17]||!wp_finite64(q[14])||!wp_finite64(q[16])||
        !((d[4]==0x20&&!d[5])||(d[4]==0x26&&d[5]==1))||d[2]||

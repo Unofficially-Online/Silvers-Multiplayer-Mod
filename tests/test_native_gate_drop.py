@@ -104,6 +104,38 @@ class DropBarrierTests(unittest.TestCase):
         run_ticks(b, range(4, 41), 5.0, slots=(2, 3))
         self.assertTrue(b.done and not b.failed and not b.mismatches)
 
+    def test_a_client_that_left_is_dropped_as_soon_as_the_others_wait_for_it(self):
+        b = make()
+        b.wall = lambda: 1796383925.1239
+        run_ticks(b, range(0, 5), 0.0)
+        leave = f'NGLEAVE|1|{TOKEN}|3|6'.encode()
+        for data, at in ((leave, addr(2)), (leave, ('10.0.0.9', 10003)), (leave.replace(b'a'*32, b'c'*32), addr(3)),
+                         (f'NGLEAVE|2|{TOKEN}|3|6'.encode(), addr(3)), (f'NGLEAVE|1|{TOKEN}|9|6'.encode(), addr(3)),
+                         (f'NGLEAVE|1|{TOKEN}|x|6'.encode(), addr(3)), (leave+b'|1', addr(3)), (leave+b'0'*80, addr(3)), (leave+b'\xff', addr(3))):
+            self.assertEqual(b.receive(data, at, 1.0), [])
+        self.assertEqual((b.left, b.take_notices()), ({}, []))      # not its own, or malformed
+        for _ in range(3):                                         # the copies
+            self.assertEqual(b.receive(leave, addr(3), 1.0), [])
+        self.assertEqual(b.left, {3: 6})
+        self.assertEqual(b.take_notices(), ['NATIVE_GATE LEFT slot=3 reason=6 released=4 at=2026-12-04T11:32:05.123Z'])
+        self.assertEqual((b.poll(1.0), b.dropped), ([], {}))       # nobody waits for it yet
+        send(b, 1, 5, 1.1, '0105');send(b, 2, 5, 1.1, '0205')
+        got = decoded(b.poll(1.1))
+        self.assertEqual(got, [(3, f'NGDROP|4|{TOKEN}|3|5')]+[(s, f'NGGO|4|{TOKEN}|{s}|7|1/04|0105|0205|') for s in (1, 2)])
+        self.assertEqual(b.take_notices(), ['NATIVE_GATE DROP slot=3 tick=5 waited_ms=0 remaining=1,2 at=2026-12-04T11:32:05.123Z'])
+        run_ticks(b, range(6, 41), 5.0, slots=(1, 2))
+        self.assertTrue(b.done and not b.failed and not b.mismatches)
+
+    def test_a_slow_client_is_not_dropped_with_the_one_that_left(self):
+        b = make()
+        run_ticks(b, range(0, 5), 0.0)
+        b.receive(f'NGLEAVE|1|{TOKEN}|3|6'.encode(), addr(3), 1.0)
+        send(b, 1, 5, 1.0)
+        b.poll(1.5)
+        self.assertEqual(b.dropped, {3: 5})                        # slot 2 has its full bound
+        send(b, 2, 5, 2.0)
+        self.assertEqual((b.released, b.dropped), (5, {3: 5}))
+
     def test_nobody_is_dropped_while_every_live_client_is_missing(self):
         b = make()
         run_ticks(b, range(0, 3), 0.0)

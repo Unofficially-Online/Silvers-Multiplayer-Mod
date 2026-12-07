@@ -12,7 +12,7 @@ static int lua_render_display_rows(lua_State *L) {
     p_lua_pushnumber(L,ok);return 1;
 }
 static int lua_render_display_status(lua_State *L) {
-    char out[2048];int n=accept_ui()?rdisp_status(out,sizeof(out)):0;
+    char out[2048];out[0]=0;int n=srow_done("render_display_status",out,sizeof(out),accept_ui()?rdisp_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* The row at the cursor (or the oldest kept) and the next cursor; nil when there is none yet. */
@@ -29,15 +29,20 @@ static int lua_render_radar(lua_State *L) {
     p_lua_pushnumber(L,rradar_arm(rradar_mode_of(mode,length),used));return 1;
 }
 static int lua_render_radar_status(lua_State *L) {
-    char out[1600];int n=accept_ui()?rradar_status(out,sizeof(out)):0;
+    char out[1600];out[0]=0;int n=srow_done("render_radar_status",out,sizeof(out),accept_ui()?rradar_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_render_shots(lua_State *L) {
     size_t length=0;const char *mode=p_lua_tolstring(L,1,&length);
     p_lua_pushnumber(L,rshot_arm(rshot_mode_of(mode,length),used));return 1;
 }
+/* gate.render_shots_bend(0|1): shots at the own ship meet it where it is drawn; before gate.render_shots. */
+static int lua_render_shots_bend(lua_State *L) {
+    const double on=p_lua_tonumber(L,1);
+    p_lua_pushnumber(L,(on==0 || on==1) && rshot_bend_set((int)on,used));return 1;
+}
 static int lua_render_shots_status(lua_State *L) {
-    char out[1600];int n=accept_ui()?rshot_status(out,sizeof(out)):0;
+    char out[2400];out[0]=0;int n=srow_done("render_shots_status",out,sizeof(out),accept_ui()?rshot_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* gate.render_clock(mode) 'gap' | 'steady' (lockstep_render_display.h, the display clock). */
@@ -45,23 +50,41 @@ static int lua_render_clock(lua_State *L) {
     size_t length=0;const char *mode=p_lua_tolstring(L,1,&length);
     p_lua_pushnumber(L,rdisp_clock_arm(rdisp_clock_of(mode,length),used));return 1;
 }
-/* gate.render_pacing(mode[, background fps[, display Hz]]) 'even' | 'classic' | 'frames' (lockstep_render_frames.h): how
+/* gate.render_pacing(mode[, background fps[, display Hz]]) 'even' | 'classic' | 'frames' | 'front' (lockstep_render_frames.h): how
  * the extra frames are placed and capped; the second argument is the cap while the window is not the foreground one (0:
  * the gate's), the third a test's display (0: the real one). */
 static int lua_render_pacing(lua_State *L) {
     size_t length=0;const char *mode=p_lua_tolstring(L,1,&length);const double background=p_lua_tonumber(L,2),display=p_lua_tonumber(L,3);
     const int m=!mode?-1:length==4 && !memcmp(mode,"even",4)?RF_PACING_EVEN:length==7 && !memcmp(mode,"classic",7)?RF_PACING_CLASSIC:
-        length==6 && !memcmp(mode,"frames",6)?RF_PACING_FRAMES:-1;
+        length==6 && !memcmp(mode,"frames",6)?RF_PACING_FRAMES:length==5 && !memcmp(mode,"front",5)?RF_PACING_FRONT:-1;
     p_lua_pushnumber(L,m>=0 && rf_pacing_arm(m,background,display,used));return 1;
+}
+/* gate.render_wide(on), gate.render_wide_status() (lockstep_render_display.h, stage 3 beyond the camera's zone: on in the gate). */
+static int lua_render_wide(lua_State *L) {
+    const double on=p_lua_tonumber(L,1);
+    p_lua_pushnumber(L,(on==0 || on==1) && rdisp_wide_arm((int)on,used));return 1;
+}
+static int lua_render_wide_status(lua_State *L) {
+    char out[512];out[0]=0;int n=srow_done("render_wide_status",out,sizeof(out),accept_ui()?rdisp_wide_status(out,sizeof(out)):0);
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* gate.render_smooth(on), gate.render_smooth_status(part) (lockstep_render_smooth.h, a diagnostic: reads only). */
 static int lua_render_smooth(lua_State *L) {
     const double on=p_lua_tonumber(L,1);
     p_lua_pushnumber(L,(on==0 || on==1) && rsm_arm((int)on));return 1;
 }
+/* gate.crowd_watch(on), gate.crowd_watch_status() (lockstep_crowd_watch.h, a diagnostic: reads only). */
+static int lua_crowd_watch(lua_State *L) {
+    const double on=p_lua_tonumber(L,1);
+    p_lua_pushnumber(L,(on==0 || on==1) && cwatch_arm((int)on));return 1;   /* armed before the boot: no UI thread yet (as render_smooth) */
+}
+static int lua_crowd_watch_status(lua_State *L) {
+    char out[2048];out[0]=0;int n=srow_done("crowd_watch_status",out,sizeof(out),accept_ui()?cwatch_status(out,sizeof(out)):0);
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+}
 static int lua_render_smooth_status(lua_State *L) {
-    char out[1024];const double part=p_lua_tonumber(L,1);
-    int n=accept_ui() && part>=0 && part<=RSM_CATS && floor(part)==part?rsm_status(out,sizeof(out),(unsigned)part):0;
+    char out[1024];const double part=p_lua_tonumber(L,1);out[0]=0;
+    int n=srow_done("render_smooth_status",out,sizeof(out),accept_ui() && part>=0 && part<=RSM_CATS && floor(part)==part?rsm_status(out,sizeof(out),(unsigned)part):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* gate.render_foot(mode) 'move' | 'observe', gate.render_foot_rows(), gate.render_foot_figure(slot, id),
@@ -78,7 +101,7 @@ static int lua_render_foot_figure(lua_State *L) {
     return 1;
 }
 static int lua_render_foot_status(lua_State *L) {
-    char out[1600];int n=accept_ui()?rfoot_status(out,sizeof(out)):0;
+    char out[1600];out[0]=0;int n=srow_done("render_foot_status",out,sizeof(out),accept_ui()?rfoot_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_render_foot_row(lua_State *L) {

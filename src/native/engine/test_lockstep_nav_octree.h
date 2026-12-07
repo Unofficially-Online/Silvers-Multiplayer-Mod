@@ -253,7 +253,8 @@ static void test_nav_octree_agreed(void) {
     assert(world_identities);world_identity_count=0;world_identity_sealed=0;
     assert(world_identity_record(0xa01,0x300) && world_identity_record(0xa02,0x100) && world_identity_record(0xa03,0x200) &&
            world_identity_record(0xa05,0x500) && world_identity_record(0xb01,0x700) && world_identity_record(0xb02,0x600) &&
-           world_identity_record(0xa06,0x800) && world_identity_record(0xb03,0x900));
+           world_identity_record(0xa06,0x800) && world_identity_record(0xb03,0x900) &&
+           world_identity_record(0xb04,0xa00));   /* 0xb04: the hot join catch-up case below */
     stats.active=1;boot_phase=3;ui_thread=GetCurrentThreadId();wire_version=3;wire_clients=3;
     memset(test_nd_cache,0,sizeof(test_nd_cache));InitializeCriticalSection((CRITICAL_SECTION *)(test_nd_cache+0x30));
     InitializeCriticalSection((CRITICAL_SECTION *)(test_nd_cache+0x2e0));
@@ -339,6 +340,7 @@ static void test_nav_octree_agreed(void) {
      * inline first and it shows. */
     {
         static test_nd_object b3={NULL,0xb03};char replay_status[2048];
+        noct_join_replay_until=0;   /* the join tests' admission left a joiner's bound (no handover there) */
         const uint64_t published=noct_published;
         stats.issued=34;assert(noct_join_with(test_nd_cache,test_nd_build,34,1000) && noct_published==published && noct_shown_index==7);
         noct_request_with(test_nd_request,test_nd_cache,0xb03,0);
@@ -352,6 +354,26 @@ static void test_nav_octree_agreed(void) {
         assert(noct_status(replay_status,sizeof(replay_status)) && strstr(replay_status," replay_inline=1:0:"));
         adapt_replay=0;noct_replay_inline=noct_replay_unbuilt=noct_replay_inline_us=0;
         assert(noct_status(replay_status,sizeof(replay_status)) && !strstr(replay_status,"replay_inline="));
+    }
+    /* Hot join catch-up (noct_join_replay_until, run d18): from the admission until the handover the joiner replays the
+     * session's reports, so an index agreed before its own build is built inline first as in a journal replay */
+    {
+        static test_nd_object b4={NULL,0xb04};
+        const uint64_t published=noct_published,next=noct_next_index;
+        stats.issued=38;assert(noct_join_with(test_nd_cache,test_nd_build,38,1000));
+        noct_request_with(test_nd_request,test_nd_cache,0xb04,0);
+        stats.issued=39;assert(noct_join_with(test_nd_cache,test_nd_build,39,1000));
+        if(noct_next_index!=next+1u || noct_entry(next)->key!=0xb04*2) fprintf(stderr,"noct catch-up test: next %llu -> %llu key %llx\n",
+            (unsigned long long)next,(unsigned long long)noct_next_index,(unsigned long long)noct_entry(next)->key);
+        assert(noct_next_index==next+1u && noct_entry(next)->key==0xb04*2);
+        {char rep[48];snprintf(rep,sizeof(rep),"%02x00000000000000000000000000000000000000",(unsigned)(next+1u));
+         char reports[160];snprintf(reports,sizeof(reports),"%s,%s,%s",rep,rep,rep);
+         assert(noct_agree_text(40,3,reports,0,receipt,sizeof(receipt)) && noct_agreed_total==next+1u);}
+        const unsigned builds=test_nd_builds;noct_join_replay_until=UINT64_MAX;
+        stats.issued=40;assert(noct_join_with(test_nd_cache,test_nd_build,40,1000) && test_nd_builds==builds+1);
+        assert(noct_replay_inline==1 && noct_published==published+1 && noct_shown_index==next+1u);
+        stats.issued=41;assert(test_nd_lookup(&b4,0,0)==*test_nd_slot(0xb04*2));
+        noct_join_replay_until=0;noct_replay_inline=noct_replay_unbuilt=noct_replay_inline_us=0;
     }
     /* The gate's mask: slots the relay stands in for at the blobs' proposal tick (tick-1-k). Slot 3 dropped from proposal
      * 40, slot 8 absent (never handed over), slot 2 playing: tick 41 (k=0) carries proposal 40. */

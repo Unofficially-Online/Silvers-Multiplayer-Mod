@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Encounters around every player (docs/P1_ONLY_CONTENT.md L4; a session default: this patch ships with md/setup.xml's
+     player groups, tools/dev/native_gate_player_groups.xml, and their naming of the players).
+
+     X4's encounters (md/encounters.xml: a lone plunderer, resource scouts, miners, Xenon and Kha'ak fighters) start when
+     a ship of global.$PlayerContainerGroup changes zone outside its sector's core (PlayerChangedZone_v2): if after half
+     a second that ship is player.container, an encounter position ahead of it is signalled (NewEncounterPosition) and
+     each encounter's lead ship may be warped to it (Standard_WarpShips: around player.ship in player.sector) and, for
+     the hostile ones, set on player.ship. The check runs in a frame nobody owns, where player.* is player 1: a zone
+     change of player 2's ship failed player.container (the group holds every player's ship since the player groups),
+     so no encounter ever came near players 2..N, and a headless server's humans, all of them players 2+, would meet none.
+     Here the zone change is the player's whose container the ship is: player 1 or one of the slots' players the probe
+     names on every client at the same ticks (event 'Players' of the screen X4LAN_PlayerGroups, every 5 s), minus a
+     headless server's own player (event 'Server', native_gate_server_slot). That player's ship takes the place of
+     player.ship (and its sector of player.sector) in the check, in Standard_WarpShips and in the encounters (each
+     encounter keeps it as $X4LAN_Ship; the ship is handed over in Manager.$X4LAN_Ship, which each encounter's check reads
+     after its own 1..50 ms delay). The cooldown (Manager.$NextCheckTime: 20..40 s after the start, 120..180 s after an
+     encounter position) is each player's own (Manager.$X4LAN_Next, keyed by the player; until it has one, player 1
+     keeps the stock one and another player has none: the stock one moves with every player's encounter). The sector's core is the ship's own sector's. Everything reads the named list and simulation state: the
+     same on every client. Until the probe has named the players, and in a game without the gate, only player 1's ship
+     passes, with player 1's ship and sector: the stock behaviour.
+     Our own lines only; the stock script is patched in memory by X4's own diff loading, never on disk. -->
+<diff>
+ <add sel="/mdscript/cues/cue[@name='Manager']/cues">
+  <cue name="X4LAN_EncServer" instantiate="true">
+   <conditions><event_ui_triggered screen="'X4LAN_PlayerGroups'" control="'Server'"/></conditions>
+   <actions>
+    <set_value name="global.$X4LAN_EncServer" exact="event.param3"/>
+   </actions>
+  </cue>
+  <cue name="X4LAN_EncNamed" instantiate="true">
+   <conditions><event_ui_triggered screen="'X4LAN_PlayerGroups'" control="'Players'"/></conditions>
+   <actions>
+    <set_value name="global.$X4LAN_EncNamed" exact="event.param3"/>
+   </actions>
+  </cue>
+ </add>
+ <add sel="/mdscript/cues/cue[@name='NewEncounterPosition']/actions">
+  <do_if value="@Manager.$X4LAN_Player.exists and typeof Manager.$X4LAN_Next == datatype.table">
+   <set_value name="Manager.$X4LAN_Next.{Manager.$X4LAN_Player}" exact="Manager.$NextCheckTime"/>
+  </do_if>
+ </add>
+ <remove sel="/mdscript/cues/cue[@name='Manager']/cues/cue[@name='PlayerChangedZone_Wrapper']/cues/cue[@name='PlayerChangedZone_v2']/conditions/check_age"/>
+ <replace sel="/mdscript/cues/cue[@name='Manager']/cues/cue[@name='PlayerChangedZone_Wrapper']/cues/cue[@name='PlayerChangedZone_v2']/conditions/check_value[3]/@value">event.object.sector and (event.object.distanceto.[event.object.sector, event.object.sector.coreposition] gt (event.object.sector.coresize / 2))</replace>
+ <add sel="/mdscript/cues/cue[@name='Manager']/cues/cue[@name='PlayerChangedZone_Wrapper']/cues/cue[@name='PlayerChangedZone_v2']/actions[1]">
+  <set_value name="$X4LAN_Player" exact="null"/>
+  <set_value name="$X4LAN_L" exact="[player.entity]"/>
+  <do_all exact="@global.$X4LAN_EncNamed.count" counter="$X4LAN_I">
+   <append_to_list name="$X4LAN_L" exact="global.$X4LAN_EncNamed.{$X4LAN_I}"/>
+  </do_all>
+  <do_all exact="$X4LAN_L.count" counter="$X4LAN_I">
+   <set_value name="$X4LAN_E" exact="$X4LAN_L.{$X4LAN_I}"/>
+   <do_if value="not $X4LAN_Player and @$X4LAN_E.exists and $X4LAN_E != @global.$X4LAN_EncServer and @$X4LAN_E.container == $playership">
+    <set_value name="$X4LAN_Player" exact="$X4LAN_E"/>
+   </do_if>
+  </do_all>
+  <do_if value="typeof Manager.$X4LAN_Next != datatype.table">
+   <set_value name="Manager.$X4LAN_Next" exact="table[]"/>
+  </do_if>
+  <do_if value="not $X4LAN_Player or player.age lt (if Manager.$X4LAN_Next.{$X4LAN_Player}? then Manager.$X4LAN_Next.{$X4LAN_Player} else (if $X4LAN_Player == player.entity then Manager.$NextCheckTime else 0s))">
+   <set_value name="$playership" exact="null"/>
+  </do_if>
+  <remove_value name="$X4LAN_L"/>
+  <remove_value name="$X4LAN_I"/>
+  <remove_value name="$X4LAN_E"/>
+ </add>
+ <replace sel="/mdscript/cues/cue[@name='Manager']/cues/cue[@name='PlayerChangedZone_Wrapper']/cues/cue[@name='PlayerChangedZone_v2']/actions[2]/do_if/@value">$playership and @$X4LAN_Player.exists and ($playership == $X4LAN_Player.container) and $playership.sector</replace>
+ <add sel="/mdscript/cues/cue[@name='Manager']/cues/cue[@name='PlayerChangedZone_Wrapper']/cues/cue[@name='PlayerChangedZone_v2']/actions[2]/do_if/do_if/do_if/signal_cue_instantly" pos="before">
+  <set_value name="Manager.$X4LAN_Ship" exact="$playership"/>
+  <set_value name="Manager.$X4LAN_Player" exact="$X4LAN_Player"/>
+ </add>
+ <add sel="/mdscript/cues/cue[@name='Lone_Plunderer']/cues/cue[@name='Lone_Plunderer_New_Encounter_Check']/actions" pos="prepend">
+  <set_value name="$X4LAN_Ship" exact="if @Manager.$X4LAN_Ship.exists then Manager.$X4LAN_Ship else player.ship"/>
+ </add>
+ <add sel="/mdscript/cues/cue[@name='Resource_Scout_Low']/cues/cue[@name='Resource_Scout_Low_New_Encounter_Check']/actions" pos="prepend">
+  <set_value name="$X4LAN_Ship" exact="if @Manager.$X4LAN_Ship.exists then Manager.$X4LAN_Ship else player.ship"/>
+ </add>
+ <add sel="/mdscript/cues/cue[@name='Lone_Miner']/cues/cue[@name='Lone_Miner_New_Encounter_Check']/actions" pos="prepend">
+  <set_value name="$X4LAN_Ship" exact="if @Manager.$X4LAN_Ship.exists then Manager.$X4LAN_Ship else player.ship"/>
+ </add>
+ <add sel="/mdscript/cues/cue[@name='Mining_Group_Small']/cues/cue[@name='Mining_Group_Small_New_Encounter_Check']/actions" pos="prepend">
+  <set_value name="$X4LAN_Ship" exact="if @Manager.$X4LAN_Ship.exists then Manager.$X4LAN_Ship else player.ship"/>
+ </add>
+ <add sel="/mdscript/cues/cue[@name='Mining_Group_Large']/cues/cue[@name='Mining_Group_Large_New_Encounter_Check']/actions" pos="prepend">
+  <set_value name="$X4LAN_Ship" exact="if @Manager.$X4LAN_Ship.exists then Manager.$X4LAN_Ship else player.ship"/>
+ </add>
+ <add sel="/mdscript/cues/cue[@name='Xenon_S_Lone']/cues/cue[@name='Xenon_S_Lone_New_Encounter_Check']/actions" pos="prepend">
+  <set_value name="$X4LAN_Ship" exact="if @Manager.$X4LAN_Ship.exists then Manager.$X4LAN_Ship else player.ship"/>
+ </add>
+ <add sel="/mdscript/cues/cue[@name='Xenon_S_Group']/cues/cue[@name='Xenon_S_Group_New_Encounter_Check']/actions" pos="prepend">
+  <set_value name="$X4LAN_Ship" exact="if @Manager.$X4LAN_Ship.exists then Manager.$X4LAN_Ship else player.ship"/>
+ </add>
+ <add sel="/mdscript/cues/cue[@name='Khaak_S_Lone']/cues/cue[@name='Khaak_S_Lone_New_Encounter_Check']/actions" pos="prepend">
+  <set_value name="$X4LAN_Ship" exact="if @Manager.$X4LAN_Ship.exists then Manager.$X4LAN_Ship else player.ship"/>
+ </add>
+ <add sel="/mdscript/cues/cue[@name='Khaak_S_Group']/cues/cue[@name='Khaak_S_Group_New_Encounter_Check']/actions" pos="prepend">
+  <set_value name="$X4LAN_Ship" exact="if @Manager.$X4LAN_Ship.exists then Manager.$X4LAN_Ship else player.ship"/>
+ </add>
+ <replace sel="/mdscript/cues/cue[@name='Manager']/cues/library[@name='Standard_WarpShips']/actions/create_position/@object">$X4LAN_Ship</replace>
+ <replace sel="/mdscript/cues/cue[@name='Manager']/cues/library[@name='Standard_WarpShips']/actions/create_position/@space">$X4LAN_Ship.sector</replace>
+ <replace sel="/mdscript/cues/cue[@name='Manager']/cues/library[@name='Standard_WarpShips']/actions/warp/@sector">$X4LAN_Ship.sector</replace>
+ <replace sel="/mdscript/cues/cue[@name='Manager']/cues/library[@name='Standard_WarpShips']/actions/do_all/do_if/warp/@sector">$X4LAN_Ship.sector</replace>
+ <replace sel="/mdscript/cues/cue[@name='Lone_Plunderer']/cues/cue[@name='Lone_Plunderer_New_Encounter_Check']/actions/do_if[1]/do_if/do_if/@value">($LeadShip.sector != $X4LAN_Ship.sector or $LeadShip.distanceto.{$X4LAN_Ship} gt 200km) and $LeadShip.order.state != orderstate.critical</replace>
+ <replace sel="/mdscript/cues/cue[@name='Lone_Plunderer']/cues/cue[@name='Lone_Plunderer_New_Encounter_Check']/actions/do_if[1]/do_if/do_if/do_if/@value">$X4LAN_Ship.sector.owner != faction.xenon</replace>
+ <replace sel="/mdscript/cues/cue[@name='Lone_Plunderer']/cues/cue[@name='Lone_Plunderer_New_Encounter_Check']/actions/do_if[1]/do_if/do_if/do_if/do_if/@chance">(1.0f - ($X4LAN_Ship.sector.security / 2)) * 100</replace>
+ <replace sel="/mdscript/cues/cue[@name='Lone_Plunderer']/cues/cue[@name='Lone_Plunderer_New_Encounter_Check']/cues/cue[@name='Lone_Plunderer_New_Encounter_Check_Wait']/cues/cue[@name='Lone_Plunderer_New_Encounter_Warped']/actions/do_if[1]/@value">@$X4LAN_Ship.exists</replace>
+ <replace sel="/mdscript/cues/cue[@name='Lone_Plunderer']/cues/cue[@name='Lone_Plunderer_New_Encounter_Check']/cues/cue[@name='Lone_Plunderer_New_Encounter_Check_Wait']/cues/cue[@name='Lone_Plunderer_New_Encounter_Warped']/actions/do_elseif/edit_order_param[1]/@value">$X4LAN_Ship.sector</replace>
+ <replace sel="/mdscript/cues/cue[@name='Lone_Plunderer']/cues/cue[@name='Lone_Plunderer_New_Encounter_Check']/cues/cue[@name='Lone_Plunderer_New_Encounter_Check_Wait']/cues/cue[@name='Lone_Plunderer_New_Encounter_Warped']/actions/do_if[2]/add_relation_boost/@otherobject">$X4LAN_Ship</replace>
+ <replace sel="/mdscript/cues/cue[@name='Lone_Plunderer']/cues/cue[@name='Lone_Plunderer_New_Encounter_Check']/cues/cue[@name='Lone_Plunderer_New_Encounter_Check_Wait']/cues/cue[@name='Lone_Plunderer_New_Encounter_Warped']/actions/do_if[2]/create_order/param[1]/@value">$X4LAN_Ship</replace>
+ <replace sel="/mdscript/cues/cue[@name='Resource_Scout_Low']/cues/cue[@name='Resource_Scout_Low_New_Encounter_Check']/actions/do_if[1]/do_if/do_if/@value">($LeadShip.sector != $X4LAN_Ship.sector or $LeadShip.distanceto.{$X4LAN_Ship} gt 200km) and $LeadShip.order.state != orderstate.critical</replace>
+ <replace sel="/mdscript/cues/cue[@name='Resource_Scout_Low']/cues/cue[@name='Resource_Scout_Low_New_Encounter_Check']/actions/do_if[1]/do_if/do_if/do_if/@value">$X4LAN_Ship.sector.owner != faction.xenon</replace>
+ <replace sel="/mdscript/cues/cue[@name='Resource_Scout_Low']/cues/cue[@name='Resource_Scout_Low_New_Encounter_Check']/actions/do_if[1]/do_if/do_if/do_if/find_closest_resource/@refobject">$X4LAN_Ship</replace>
+ <replace sel="/mdscript/cues/cue[@name='Resource_Scout_Low']/cues/cue[@name='Resource_Scout_Low_New_Encounter_Check']/actions/do_if[1]/do_if/do_if/do_if/find_closest_resource/refposition/@object">$X4LAN_Ship</replace>
+ <replace sel="/mdscript/cues/cue[@name='Lone_Miner']/cues/cue[@name='Lone_Miner_New_Encounter_Check']/actions/do_if[1]/do_if/do_if/@value">($LeadShip.sector != $X4LAN_Ship.sector or $LeadShip.distanceto.{$X4LAN_Ship} gt 200km) and $LeadShip.order.state != orderstate.critical</replace>
+ <replace sel="/mdscript/cues/cue[@name='Lone_Miner']/cues/cue[@name='Lone_Miner_New_Encounter_Check']/actions/do_if[1]/do_if/do_if/do_if/@value">$X4LAN_Ship.sector.owner != faction.xenon</replace>
+ <replace sel="/mdscript/cues/cue[@name='Lone_Miner']/cues/cue[@name='Lone_Miner_New_Encounter_Check']/actions/do_if[1]/do_if/do_if/do_if/find_closest_resource/@refobject">$X4LAN_Ship</replace>
+ <replace sel="/mdscript/cues/cue[@name='Lone_Miner']/cues/cue[@name='Lone_Miner_New_Encounter_Check']/actions/do_if[1]/do_if/do_if/do_if/find_closest_resource/refposition/@object">$X4LAN_Ship</replace>
+ <replace sel="/mdscript/cues/cue[@name='Mining_Group_Small']/cues/cue[@name='Mining_Group_Small_New_Encounter_Check']/actions/do_if[1]/do_if/do_if/@value">($LeadShip.sector != $X4LAN_Ship.sector or $LeadShip.distanceto.{$X4LAN_Ship} gt 200km) and $LeadShip.order.state != orderstate.critical</replace>
+ <replace sel="/mdscript/cues/cue[@name='Mining_Group_Small']/cues/cue[@name='Mining_Group_Small_New_Encounter_Check']/actions/do_if[1]/do_if/do_if/do_if/@value">$X4LAN_Ship.sector.owner != faction.xenon</replace>
+ <replace sel="/mdscript/cues/cue[@name='Mining_Group_Small']/cues/cue[@name='Mining_Group_Small_New_Encounter_Check']/actions/do_if[1]/do_if/do_if/do_if/find_closest_resource/@refobject">$X4LAN_Ship</replace>
+ <replace sel="/mdscript/cues/cue[@name='Mining_Group_Small']/cues/cue[@name='Mining_Group_Small_New_Encounter_Check']/actions/do_if[1]/do_if/do_if/do_if/find_closest_resource/refposition/@object">$X4LAN_Ship</replace>
+ <replace sel="/mdscript/cues/cue[@name='Mining_Group_Large']/cues/cue[@name='Mining_Group_Large_New_Encounter_Check']/actions/do_if[1]/do_if/do_if/@value">($LeadShip.sector != $X4LAN_Ship.sector or $LeadShip.distanceto.{$X4LAN_Ship} gt 200km) and $LeadShip.order.state != orderstate.critical</replace>
+ <replace sel="/mdscript/cues/cue[@name='Mining_Group_Large']/cues/cue[@name='Mining_Group_Large_New_Encounter_Check']/actions/do_if[1]/do_if/do_if/do_if/@value">$X4LAN_Ship.sector.owner != faction.xenon</replace>
+ <replace sel="/mdscript/cues/cue[@name='Mining_Group_Large']/cues/cue[@name='Mining_Group_Large_New_Encounter_Check']/actions/do_if[1]/do_if/do_if/do_if/find_closest_resource/@refobject">$X4LAN_Ship</replace>
+ <replace sel="/mdscript/cues/cue[@name='Mining_Group_Large']/cues/cue[@name='Mining_Group_Large_New_Encounter_Check']/actions/do_if[1]/do_if/do_if/do_if/find_closest_resource/refposition/@object">$X4LAN_Ship</replace>
+ <replace sel="/mdscript/cues/cue[@name='Xenon_S_Lone']/cues/cue[@name='Xenon_S_Lone_New_Encounter_Check']/actions/do_if[1]/do_if/do_if/@value">($LeadShip.sector != $X4LAN_Ship.sector or $LeadShip.distanceto.{$X4LAN_Ship} gt 200km) and $LeadShip.order.state != orderstate.critical</replace>
+ <replace sel="/mdscript/cues/cue[@name='Xenon_S_Lone']/cues/cue[@name='Xenon_S_Lone_New_Encounter_Check']/actions/do_if[1]/do_if/do_if/do_if/@chance">(1.0f - ($X4LAN_Ship.sector.security / 2)) * 100</replace>
+ <replace sel="/mdscript/cues/cue[@name='Xenon_S_Lone']/cues/cue[@name='Xenon_S_Lone_New_Encounter_Check']/cues/cue[@name='Xenon_S_Lone_New_Encounter_Check_Wait']/cues/cue[@name='Xenon_S_Lone_New_Encounter_Warped']/actions/do_any/create_order/param[1]/@value">$X4LAN_Ship</replace>
+ <replace sel="/mdscript/cues/cue[@name='Xenon_S_Group']/cues/cue[@name='Xenon_S_Group_New_Encounter_Check']/actions/do_if[1]/do_if/do_if/@value">($LeadShip.sector != $X4LAN_Ship.sector or $LeadShip.distanceto.{$X4LAN_Ship} gt 200km) and $LeadShip.order.state != orderstate.critical</replace>
+ <replace sel="/mdscript/cues/cue[@name='Xenon_S_Group']/cues/cue[@name='Xenon_S_Group_New_Encounter_Check']/actions/do_if[1]/do_if/do_if/do_if/@chance">(1.0f - ($X4LAN_Ship.sector.security / 2)) * 100</replace>
+ <replace sel="/mdscript/cues/cue[@name='Xenon_S_Group']/cues/cue[@name='Xenon_S_Group_New_Encounter_Check']/cues/cue[@name='Xenon_S_Group_New_Encounter_Check_Wait']/cues/cue[@name='Xenon_S_Group_New_Encounter_Warped']/actions/do_any/create_order/param[1]/@value">$X4LAN_Ship</replace>
+ <replace sel="/mdscript/cues/cue[@name='Khaak_S_Lone']/cues/cue[@name='Khaak_S_Lone_New_Encounter_Check']/actions/do_if[1]/do_if/do_if/@value">($LeadShip.sector != $X4LAN_Ship.sector or $LeadShip.distanceto.{$X4LAN_Ship} gt 200km) and $LeadShip.order.state != orderstate.critical</replace>
+ <replace sel="/mdscript/cues/cue[@name='Khaak_S_Lone']/cues/cue[@name='Khaak_S_Lone_New_Encounter_Check']/actions/do_if[1]/do_if/do_if/do_if/@chance">(1.0f - ($X4LAN_Ship.sector.security / 2)) * 100</replace>
+ <replace sel="/mdscript/cues/cue[@name='Khaak_S_Lone']/cues/cue[@name='Khaak_S_Lone_New_Encounter_Check']/cues/cue[@name='Khaak_S_Lone_New_Encounter_Check_Wait']/cues/cue[@name='Khaak_S_Lone_New_Encounter_Warped']/actions/do_any/create_order/param[1]/@value">$X4LAN_Ship</replace>
+ <replace sel="/mdscript/cues/cue[@name='Khaak_S_Group']/cues/cue[@name='Khaak_S_Group_New_Encounter_Check']/actions/do_if[1]/do_if/do_if/@value">($LeadShip.sector != $X4LAN_Ship.sector or $LeadShip.distanceto.{$X4LAN_Ship} gt 200km) and $LeadShip.order.state != orderstate.critical</replace>
+ <replace sel="/mdscript/cues/cue[@name='Khaak_S_Group']/cues/cue[@name='Khaak_S_Group_New_Encounter_Check']/actions/do_if[1]/do_if/do_if/do_if/@chance">(1.0f - ($X4LAN_Ship.sector.security / 2)) * 100</replace>
+ <replace sel="/mdscript/cues/cue[@name='Khaak_S_Group']/cues/cue[@name='Khaak_S_Group_New_Encounter_Check']/cues/cue[@name='Khaak_S_Group_New_Encounter_Check_Wait']/cues/cue[@name='Khaak_S_Group_New_Encounter_Warped']/actions/do_any/create_order/param[1]/@value">$X4LAN_Ship</replace>
+</diff>

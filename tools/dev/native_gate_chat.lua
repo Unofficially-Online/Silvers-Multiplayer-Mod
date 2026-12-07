@@ -213,6 +213,18 @@ function M.set_name(name)
  X4LAN_CHAT_SAVED.name=name
  return true
 end
+-- /flight: this player's own ship drawn by X4's own flight or by the older prediction, in the running game (lockstep_own_solver.h).
+-- '/flight new', '/flight old', or '/flight' for the other one. Nobody else's game changes.
+function M.flight(which)
+ local draw=M.gate and M.gate.own_solver_draw
+ local ok,now=pcall(function() return draw and draw(-1) end)
+ if not ok or type(now)~='number' then M.notice('This game has only one way to draw your ship.');return false,'flight' end
+ which=tostring(which or ''):lower()
+ local to=which=='new' and 1 or which=='old' and 0 or 1-now
+ now=draw(to)
+ M.notice(now==1 and 'Your ship: the new flight. /flight old for the other one.' or 'Your ship: the old flight. /flight new for the other one.')
+ return true,'flight'
+end
 -- What the edit box sends: a line, or a command.
 function M.submit(text)
  text=K.clean(text)
@@ -222,6 +234,7 @@ function M.submit(text)
  command=command:lower()
  if command=='me' then return M.say('me',rest) end
  if command=='name' or command=='nick' then return M.set_name(rest) end
+ if command=='flight' then return M.flight(rest) end
  if command=='help' or command=='?' or command=='' then
   M.notice('Chat: Enter sends, Esc closes. /me <action>, /name <your name>.')
   return true,'help'
@@ -556,6 +569,7 @@ function M.poll_drops()
   local bit=2^(k-1)
   if math.floor(mask/bit)%2==1 and not M.dropped[k] then
    M.dropped[k]=true
+   if type(X4LAN_STATUS_ROWS)=='function' then pcall(X4LAN_STATUS_ROWS,'drop') end   -- the probe's kept module statuses
    if not M.left[k] and k~=M.slot then M.notice(name_of(k)..' dropped out of the game.','text_lowlight','dropped') end
   end
  end
@@ -591,7 +605,7 @@ function M.poll_delay()
  else
   text,epoch=M.delay_text(nil,cfg.native_gate_tick_hz,cfg.native_gate_lookahead,cfg.native_gate_pilot_delay or 3)
  end
- if text and epoch~=M.delay_epoch then
+ if text and epoch~=M.delay_epoch and not (M.delay_epoch and cfg.native_gate_tick_dynamic) then   -- one that follows the step rate: said once
   M.delay_epoch=epoch
   M.notice(text,'text_lowlight','delay')
  end

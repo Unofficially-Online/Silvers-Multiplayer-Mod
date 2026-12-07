@@ -67,7 +67,7 @@ static DWORD WINAPI test_world_trace_worker(void *context) {
 }
 static void test_world_trace(void) {
     test_world_trace_queues();
-    unsigned char object[0x208]={0},controller[0xe0]={0},agent[0xf20]={0};
+    unsigned char object[0x208]={0},controller[0xe0]={0},agent[0x1000]={0};   /* the queue test writes up to +0xf78 */
     unsigned char model[0x3a0]={0},tls[0x320]={0},manager[0x220]={0};
     *(uint64_t*)(object+8)=700;*(void**)(object+0x200)=controller;
     *(void**)controller=X4P(0x2c51158);*(void**)(controller+0x28)=object;

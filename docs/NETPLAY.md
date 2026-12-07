@@ -837,6 +837,26 @@ in-session page for a drop-in joiner (its X4 is hot_join's, without the netplay 
 (`can_ready`); the in-session page's requests from a Steam-started X4 while the game runs (ignored); the host's LEAVE
 keeps its relay running for the others until the session ends.
 
+### Headless server (`x4ls server`, 5 Dec)
+
+`x4ls server --slots N [--draw K] [--ping-target MS] [--name NAME] [--public]` is `x4ls host` unattended for a PC that only
+holds the game: its X4 is slot 1, parked (`X4LS_PARKED=1:K`, docs/LAUNCHER.md "A parked host": one step of every K drawn,
+default 30; 0 for a PC without a GPU on software Vulkan), and slots 2..N are drop-in slots (`HOST|p|1+(N-1)|name`, coop
+only: in factions mode slot 1 would hold X4's own player faction). A host with drop-in slots alone starts at once, so the
+game runs from the start and players join it while it runs, on the master's relay as every drop-in game.
+- **Server slot.** Its session's recipe carries `native_gate_server_slot = 1` (netkit: `X4LS_SERVER_SLOT`, the session kept
+  under `host-...-srv1-...`), so every joiner's overlay has the same line; the probe names it (`SERVER_SLOT slot=1`). The
+  rules every player agrees on (SETA) are to leave that slot out (the SETA side is its own work).
+- **Input window.** Drop-in games keep k=1 (above: a measured k=6 parted a joiner at T+1 on 1 Dec), so each tick waits a
+  full round trip (about 0.36x at 150 ms). `--ping-target MS` (opt-in) asks the master for its measured drop-in window
+  with every relay site's ping raised to MS (`netplay.server_pings`; k=7 at 200 ms): the server alone would measure only
+  itself. To be the default once the T+1 join split is fixed.
+- **Measured (5 Dec, two desktops, 150 ms):** the parked host's own step was 35.8 ms in a far-apart battle (players 43-44
+  ms) and 22.2 ms in quiet space (players 25-26), 1.2-1.7 cores, about 9 GB private: it does not hold a session back.
+  Software Vulkan on Windows (Mesa 26.0.8 lavapipe by `VK_ICD_FILENAMES`) ran it in sync; Mesa 26.3.1 crashed X4 at start.
+- Open: direct mode (the relay and the join files on the server itself), slot reuse after a player leaves (the relay's
+  `--rejoin`), periodic saves and continue with open slots, start/stop as a service, admin commands.
+
 ### The start of a hosted game (26 Nov)
 
 The host chooses the game's start on the Host form (Start); every player of that game starts in it (coop): slot 1 is
@@ -973,7 +993,7 @@ simulation, the wire or the declared state reads it.
 - **The verdict is the relay's.** The relay compares every client's declared digest of every step anyway; with
   `--sync-status` (set by `session.relay_command` for protocols 4 and 5, so for every play session and every master
   relay) it sends every client once a second
-  `NGSYNC|1|<token>|<slot>|<compared>|<mismatches>|<first>|<diverged>|<digests>|<rtt>|<k>|<pilot>`: the last compared
+  `NGSYNC|1|<token>|<slot>|<compared>|<mismatches>|<first>|<diverged>|<digests>|<rtt>|<k>|<pilot>|<held>|<rate>` (rate with the automatic step rate only: `<hz>:<slot>:<why>`): the last compared
   step, the mismatch count, the first differing step, whether they differ now, every client's first 8 hex digits of
   that step's digest, the protocol 5 round trips (p90, ms) and the window k and pilot delay. Not with `--wire-crypto`
   (the view then says "sync unknown"). Older gates ignore the datagram (protocols 4 and 5 drop what they do not know).
@@ -1012,6 +1032,15 @@ simulation, the wire or the declared state reads it.
   once now (`M.ffi_lib`, the probe's top), the info line's FFI too (`native_gate_defaults.lua`), and
   `tests/test_native_gate_syncview.py` checks 100,000 frames and the per-frame code. `SYNCVIEW_STATUS` (once a minute)
   has the frames, their rate, the ctype table's fill (`ctypes=`, steady from row to row) and who holds the layer.
+- **Performance (6 Dec, the box only).** Steps a second against the target, how many times real time, the window's
+  pictures a second; whom the game waits for; the last minute's worst step with a mark per second (`.` fine, `:` over 1.5
+  steps' time, `#` over 3); per player the ping and how much of the last 5 s the game waited for it; the input delay in ms;
+  and this PC's step in ms by part, the biggest first, adding up to the whole step. All from counters that exist anyway
+  (`gate.frame_timing`, `render_split`, `travel_determinism_status`, `gravidar_overlap_status`, `render_frames_status`;
+  what each means: the comment over `M.HISTORY`), each a second's mean, and read only while the box is on.
+  `SYNCVIEW_STATUS perf_us=` is the box's own cost per UI frame. Scripts, physics and X4's menus are one part until the
+  stack sampler feeds the box. A player's share of waiting is the relay's (`PaceWatch.shares`, NGSYNC's last field
+  `slot:permille`); a relay without it leaves that column out. Another player's own step time is not on the wire.
 - **Deploy (master):** the master's relays get `--sync-status` from `session.relay_command` once the master runs this
   commit; nothing else changes for older releases.
 
@@ -1449,7 +1478,8 @@ encoder) every 60 s inside its receive loop. The report grew with the game (54 M
 every 10 s (`REPORT_LIGHT_S`) with the verdict, the mismatch fields (the first 1000 mismatch ticks and their count),
 `common_tick_count`, the states of the 3 ticks around the first desync and of the last 3 released ticks, the adaptive
 plan without its per-tick permits, and `checkpoint: {light: true, released, left_out}`. Its size does not grow with the
-game. The input journal holds every released tick. The full report (as before, unindented above 20,000 ticks) is written
+game. The input journal holds the game's start, its newest ticks and its first desync (`InputJournal`: at most 2 GB,
+128 MB on the master). The full report (as before, unindented above 20,000 ticks) is written
 once at the end: at done or failure, and also when the relay is stopped by SIGTERM (the master's `RelayGame.stop`
 sends SIGTERM and waits up to 30 s before it kills). A report write of 100 ms or more prints `NATIVE_GATE RELAY BUSY
 what=report light=0|1 ms=N released=T`. Readers of the report that count ticks use `common_tick_count` (session.py);
@@ -1491,8 +1521,13 @@ on the hung threads) and are no crash for the automatic reports. Expected ones, 
 
 **What else froze the 3 Dec games (not fixed by this):**
 - Saves: X4's own save (360 MB of XML, 32 MB gzipped) took 2.9 to 3.5 s on every PC at the same tick. Affected: the
-  periodic save every 18,000 ticks, the milestone saves and a player's own save. Lead: X4's uncompressed-save option
-  with the gzip done after it, off the step.
+  periodic save every 18,000 ticks, the milestone saves and a player's own save. Since 4 Dec (rc3) X4 compresses
+  these at deflate level 1 (`native_gate_save_level`, a session default; X4 compresses on one thread the step waits
+  for) and the file's hash runs on a thread of its own (docs/LAUNCHER.md "Raw saves" and "Save level"). Writing them
+  without compression (`native_gate_save_raw`) is an option. On big worlds X4's writer still holds every client for
+  seconds per save. The periodic saves' interval therefore stretches so that their holds stay under 2% of the play
+  time (`native_gate_save_adapt`, docs/LAUNCHER.md "Save interval"). The hot-join save also uses level 1
+  (`native_gate_join_save_level`).
 - One slow PC: with every PC's step cost near the 33 ms of a 30 Hz tick, the slowest PC sets the pace. Late in game 2
   the step cost on one PC was 46 to 64 ms, so the game ran at 17 to 20 steps/s and every client's frames followed.
 

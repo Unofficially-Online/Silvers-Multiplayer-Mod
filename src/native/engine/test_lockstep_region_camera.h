@@ -246,6 +246,11 @@ static void test_rc_pages(void) {
     assert(rc_page && rc_stubs);
     memset(rc_page,0,RC_PAGE_SIZE);rc_page_slots();assert(rc_page_slots_ok() && rc_write_stubs() && rc_stubs_owned());
 }
+/* vfunc876's soft target call as X4 makes it: the ship in rsi (the stub moves it into rcx), the result's place in rdx. */
+__attribute__((naked)) static void **test_xs_target_stub(__attribute__((unused)) void *stub,__attribute__((unused)) void *ship,__attribute__((unused)) void **out) {
+    __asm__ volatile("pushq %rsi; subq $0x20, %rsp; movq %rcx, %rax; movq %rdx, %rsi; movq %r8, %rdx; xorl %ecx, %ecx; callq *%rax; "
+        "addq $0x20, %rsp; popq %rsi; retq");
+}
 static void test_region_camera(void) {
     uint64_t saved_issued=stats.issued;DWORD saved_ui=ui_thread;uint32_t saved_active=stats.active;int saved_boot=boot_mode,saved_phase=boot_phase;
     int saved_view=view_installed,saved_region=mt_region.mode,saved_traffic=mt_traffic.mode;unsigned saved_latched=view_latched,saved_count=view_count;
@@ -331,7 +336,7 @@ static void test_region_camera(void) {
 #define TEST_FA_HAS(x) do {int found=0;for(unsigned a=0;a<rows;a++) found|=rc_field_addresses[a].rva==(x);assert(found);} while(0)
         for(unsigned i=57;i<RC_CALLS;i++) {TEST_FA_HAS(rc_calls[i].rva);TEST_FA_HAS(rc_calls[i].target);}
         for(unsigned i=0;i<RC_JUMPS;i++) if(rc_jumps[i].group==RC_REGION_SIM) {TEST_FA_HAS(rc_jumps[i].rva);TEST_FA_HAS(rc_jumps[i].resume);}
-        for(unsigned p=0;p<RC_PINS;p++) if(rc_pins[p].group==RC_FIELD_STORES || rc_pins[p].group==RC_REGION_SIM) TEST_FA_HAS(rc_pins[p].rva);
+        for(unsigned p=0;p<RC_PINS;p++) if(rc_pins[p].group==RC_FIELD_STORES || rc_pins[p].group==RC_REGION_SIM || rc_pins[p].group==RC_FIELD_SCAN) TEST_FA_HAS(rc_pins[p].rva);
         TEST_FA_HAS(RC_FILL_MANAGER);TEST_FA_HAS(RC_FILL_RADII);TEST_FA_HAS(RC_VIEW_INDEX);TEST_FA_HAS(RC_VIEW_INDEX_ALT);TEST_FA_HAS(RC_FV_FACTOR);
         TEST_FA_HAS(RCF_ZONE_SECTOR_FOUND);TEST_FA_HAS(RCF_ZONE_SECTOR_NONE);TEST_FA_HAS(RCF_ZONE_SECTOR_UNTESTED);TEST_FA_HAS(RCF_VECTOR_INSERT);
 #undef TEST_FA_HAS
@@ -351,6 +356,22 @@ static void test_region_camera(void) {
         assert(site<RC_SITES && rc_sites[site].group==RC_EFFECTS && !rc_sites[site].object && rc_site_target(site)==RC_SETTINGS);
         int32_t d;memcpy(&d,X4P(rc_sites[site].rva)+3,4);const unsigned char *settings=*(unsigned char *const *)(X4P(rc_sites[site].rva)+7+d);
         float distance=0;memcpy(&distance,settings+0x24,4);assert(settings==rc_page+RC_SETTINGS_SHADOW && distance==RC_EFFECT_DISTANCE);
+    }
+    /* The load window: the arm holds X4's own field at the session's value and keeps the player's, the install gives it
+     * back (not over a value the menu set meanwhile); unreadable settings refuse. */
+    {
+        void *const saved_settings=*(void **)(X4P(RC_SETTINGS));static __declspec(align(16)) unsigned char fake_settings[0x40];
+        float now=0;const float own=0.3f,menu=0.8f;memset(fake_settings,0,sizeof(fake_settings));memcpy(fake_settings+0x24,&own,4);
+        *(void **)(X4P(RC_SETTINGS))=NULL;assert(!rc_effect_hold() && !rc_effect_held);
+        *(void **)(X4P(RC_SETTINGS))=fake_settings+1;assert(!rc_effect_hold() && !rc_effect_held);
+        *(void **)(X4P(RC_SETTINGS))=fake_settings;
+        assert(rc_effect_hold() && rc_effect_held && rc_effect_own==own);memcpy(&now,fake_settings+0x24,4);assert(now==RC_EFFECT_DISTANCE);
+        assert(rc_effect_hold() && rc_effect_own==own); /* the rerun after the loading-UI reload keeps the first value */
+        rc_effect_give_back();memcpy(&now,fake_settings+0x24,4);assert(!rc_effect_held && now==own);
+        rc_effect_give_back();memcpy(&now,fake_settings+0x24,4);assert(now==own);
+        assert(rc_effect_hold());memcpy(fake_settings+0x24,&menu,4); /* the slider while held */
+        rc_effect_give_back();memcpy(&now,fake_settings+0x24,4);assert(!rc_effect_held && now==menu);
+        *(void **)(X4P(RC_SETTINGS))=saved_settings;
     }
     X4P(rc_sites[5].rva+1)[0]^=0x40;assert(rc_site_state(5)<0 && !rc_owned());
     assert(!rc_remove_patches() && rc_site_done[5] && !rc_site_done[0] && !rc_call_done[0]);
@@ -960,7 +981,9 @@ static void test_region_camera(void) {
             void *found=(void*)0x55;rc_xs_targets=0;
             assert(rc_xs_target(test_rcp_part_b,&found)==&found && found==test_rcp_part_b && rc_xs_targets==1);
             test_vpl_targets[1]=0;found=(void*)0x55;assert(rc_xs_target(test_rcp_part_b,&found)==&found && !found);
-            assert(((void **(*)(void *,void **))(void *)rc_stub(RC_XS_TARGET_CALL))(test_rcp_part_b,&found)==&found && !found);
+            assert(test_xs_target_stub(rc_stub(RC_XS_TARGET_CALL),test_rcp_part_b,&found)==&found && !found);
+            test_vpl_targets[1]=0x176a99;assert(test_xs_target_stub(rc_stub(RC_XS_TARGET_CALL),test_rcp_part_b,&found)==&found && found==test_rcp_part_b);
+            test_vpl_targets[1]=0;found=NULL;
             assert(rc_xs_external()==1);test_vpl_external_flags[1]=0;assert(rc_xs_external()==0);test_vpl_external_flags[1]=1;
             assert(rc_xs_distance(test_rcp_part_b)==110.0f); /* slot 1's ship_b, in sector_b */
             test_vpl_external_flags[1]=0;assert(rc_xs_distance(test_rcp_part_b)==3.0e38f);test_vpl_external_flags[1]=1;
@@ -1414,7 +1437,18 @@ static void test_rc_field_fill(void) {
     rc_fill_view=0;EnterCriticalSection((CRITICAL_SECTION *)(test_ff_entry[0]+0x8f0));rc_fill_render_refresh(test_ff_entry[0]);LeaveCriticalSection((CRITICAL_SECTION *)(test_ff_entry[0]+0x8f0));assert(test_ff_refreshes==1);
     /* Status: the mode and the counters. */
     char status[3072];const unsigned saved_armed=rc_armed_groups;
-    rc_armed_groups=1u<<RC_FIELD_FILL;rc_fill_view=1;assert(rc_status(status,sizeof(status))>0 && strstr(status," field_fill=view,frames:4,cells:8,nodes:10,spawned:6 "));
+    /* Records clearly out of reach, by their place now: position + drift * age against every point, a margin kept. */
+    {
+        unsigned char record[0x80]={0};const float pos[3]={1000,0,0},drift[3]={10,0,0};const double placed=5;
+        memcpy(record,pos,12);memcpy(record+0x40,drift,12);memcpy(record+0x60,&placed,8);
+        const float one[1][3]={{0,0,0}},two[2][3]={{0,0,0},{1500,0,0}};
+        assert(rc_fill_far(record,5.0,one,1,900.0f*900.0f) && !rc_fill_far(record,5.0,one,1,1000.0f*1000.0f) && !rc_fill_far(record,5.0,one,1,999.9f*999.9f));
+        assert(rc_fill_far(record,25.0,one,1,1100.0f*1100.0f) && !rc_fill_far(record,25.0,one,1,1200.0f*1200.0f));   /* drifted to 1200 */
+        assert(!rc_fill_far(record,25.0,two,2,400.0f*400.0f) && rc_fill_far(record,25.0,two,2,250.0f*250.0f) && !rc_fill_far(record,25.0,two,0,1.0f));
+        const float nan=(float)(0.0/(placed-5.0));memcpy(record,&nan,4);assert(!rc_fill_far(record,5.0,one,1,1.0f));
+        assert(!rc_fill_far_bad && !rc_fill_far_off);
+    }
+    rc_armed_groups=1u<<RC_FIELD_FILL;rc_fill_view=1;assert(rc_status(status,sizeof(status))>0 && strstr(status," field_fill=view,frames:4,cells:8,nodes:10,spawned:6,far_bad:0 "));
     rc_fill_view=0;assert(rc_status(status,sizeof(status))>0 && strstr(status," field_fill=block,frames:4,"));
     rc_armed_groups=0;assert(rc_status(status,sizeof(status))>0 && strstr(status," field_fill=off "));
     rc_armed_groups=saved_armed;
@@ -1652,7 +1686,7 @@ static void test_rc_region_sim_views(void) {
 #undef TEST_RS_GTR
     puts("region sim: live parents with X4's reference, the position from the simulation, cached answers counted, extra view points; field views: kept near another view point, highways, threads, status verified");
 }
-/* field_stores (2 Dec): fake stores of one level (key 2.0f) with three entries each, X4's functions replaced. */
+/* field_stores (2 Dec): fake stores of one level (key 2, an int32) with three entries each, X4's functions replaced. */
 static unsigned char *test_fs_made[8];static unsigned test_fs_new_calls,test_fs_unload_calls,test_fs_pass_calls,test_fs_gen_calls,test_fs_out_calls,test_fs_removed_calls;
 static void *test_fs_passes[16];static void *test_fs_views[16];static void *test_fs_excluded[8];static unsigned test_fs_exclusions;
 static void *test_fs_returned_store;static int test_fs_return_answer;
@@ -1662,7 +1696,7 @@ static unsigned char *test_fs_entry(unsigned char *store,unsigned i) {return *(u
 static void test_fs_build(unsigned char *store) {
     unsigned char *const level=calloc(1,0x40),*const entries=calloc(3,RC_FS_ENTRY);assert(level && entries);
     *(void **)store=store;*(void **)(store+8)=level;*(void **)(store+0x20)=level;*(uint64_t *)(store+0x28)=1;
-    *(void **)level=store;const float key=2.0f;memcpy(level+0x20,&key,4);
+    *(void **)level=store;const int32_t key=2;memcpy(level+0x20,&key,4);   /* an int32, as 0xeead5c reads it */
     *(void **)(level+0x28)=entries;*(void **)(level+0x30)=entries+3*RC_FS_ENTRY;
     for(int i=0;i<3;i++) {int32_t xyz[3]={i,0,0};memcpy(entries+(unsigned)i*RC_FS_ENTRY,xyz,12);}
 }
@@ -1681,11 +1715,11 @@ static void test_fs_native_pass(void *store) {
     test_fs_passes[test_fs_pass_calls%16]=store;test_fs_views[test_fs_pass_calls%16]=rc_rsim_view;++test_fs_pass_calls;
     void *const cluster=rc_rsim_view==test_rs_vp2?test_fs_vp2_cluster:test_fs_cluster_a;
     uint64_t id;memcpy(&id,(unsigned char *)cluster+8,8);rc_fs_cluster_id=id;memcpy((unsigned char *)store+0x58,&id,8);
-    for(unsigned i=0;i<3;i++) rc_fs_generate(test_fs_entry(store,i),NULL,NULL,NULL,NULL,0x40000000u,0);
+    for(unsigned i=0;i<3;i++) rc_fs_generate(test_fs_entry(store,i),NULL,NULL,NULL,NULL,2u,0);
 }
 /* X4's generation: content (a zone) for every entry it is asked for. */
 static uint64_t test_fs_generate_native(void *entry,void *centre,void *list,void *sector,void *regions,uint32_t size,unsigned char flag) {
-    (void)centre;(void)list;(void)sector;(void)regions;(void)flag;assert(size==0x40000000u);++test_fs_gen_calls;
+    (void)centre;(void)list;(void)sector;(void)regions;(void)flag;assert(size==2u);++test_fs_gen_calls;
     *(void **)((unsigned char *)entry+0x8e0)=(void *)0x5eed;return 7;
 }
 static void test_fs_exclude_native(void *store,void *a,void *b,void *c,int32_t size,float *position,void *d) {
@@ -1761,8 +1795,8 @@ static void test_rc_field_stores(void) {
     *(void **)(test_fs_entry(manager+0x60,1)+0x8e0)=NULL;*(void **)(test_fs_entry(rc_fs_store[1],1)+0x8e0)=(void *)0x5eed;
     test_fs_gen_calls=0;const LONG64 skips=rc_fs_skips;
     rc_fs_current=0;rc_fs_table();rc_fs_cluster_id=0xc1a;
-    assert(!rc_fs_generate(test_fs_entry(manager+0x60,1),NULL,NULL,NULL,NULL,0x40000000u,0) && rc_fs_skips==skips+1 && !test_fs_gen_calls);
-    rc_fs_current=1;assert(rc_fs_generate(test_fs_entry(rc_fs_store[1],1),NULL,NULL,NULL,NULL,0x40000000u,0)==7 && test_fs_gen_calls==1); /* its own: generated */
+    assert(!rc_fs_generate(test_fs_entry(manager+0x60,1),NULL,NULL,NULL,NULL,2u,0) && rc_fs_skips==skips+1 && !test_fs_gen_calls);
+    rc_fs_current=1;assert(rc_fs_generate(test_fs_entry(rc_fs_store[1],1),NULL,NULL,NULL,NULL,2u,0)==7 && test_fs_gen_calls==1); /* its own: generated */
     rc_fs_current=0;
     /* The exclusion goes to every store of the generating holder: both in cluster a, then only X4's for b's... */
     test_fs_exclusions=0;rc_fs_cluster_id=0xc1a;*(uint64_t *)(rc_fs_store[1]+0x58)=0xc1a;*(uint64_t *)(manager+0x60+0x58)=0xc1a;
@@ -1774,15 +1808,29 @@ static void test_rc_field_stores(void) {
     test_fs_return_answer=1;assert(rc_fs_return(manager+0x60,NULL,NULL,test_fs_cluster_a)==1 && test_fs_returned_store==rc_fs_store[1] && rc_fs_returns==1);
     test_fs_return_answer=0;assert(!rc_fs_return(manager+0x60,NULL,NULL,test_fs_cluster_a) && rc_fs_returns==1);
     assert(!rc_fs_return(manager+0x60,NULL,NULL,test_fs_cluster_b) && test_fs_returned_store==rc_fs_store[1]); /* no store holds b: not asked */
-    /* With the field: the store whose cell holding the object has content first (level 2.0: cells 4 km; the object at
-     * 9000 m in cluster a lies in cell 2), X4's store's cell without content left alone. */
+    /* With the field: the store whose cell holding the object has content first (level 2: cells 4 km; the object at
+     * 9000 m in cluster a lies in cell 2), X4's store's cell without content left alone. The level is an int32 in the
+     * radii row and in the store's level key. */
     {
-        static float rows[5]={5000,0,0,1000,2.0f};static void *pair[2];pair[0]=rows;pair[1]=rows+5;
+        static float rows[5]={5000,0,0,1000,0};static void *pair[2];pair[0]=rows;pair[1]=rows+5;
+        {const int32_t two=2;memcpy(rows+4,&two,4);}
         void *const saved_radii=*(void **)(X4P(RC_FILL_RADII));*(void **)(X4P(RC_FILL_RADII))=pair;
         test_rs_field_vt[0x20/8]=(void *)test_rs_value;*(void **)test_rs_field=test_rs_field_vt;rc_gtr_native=test_rs_gtr;
         *(void **)(test_fs_entry(manager+0x60,2)+0x8e0)=NULL;*(void **)(test_fs_entry(rc_fs_store[1],2)+0x8e0)=(void *)0x5eed;
         test_fs_return_answer=1;test_fs_returned_store=NULL;const LONG64 returns=rc_fs_returns;
         assert(rc_fs_return(manager+0x60,test_rs_field,test_rs_object,test_fs_cluster_a)==1 && test_fs_returned_store==rc_fs_store[1] && rc_fs_returns==returns+1);
+        {
+            /* The cell is found by the row's level and no other: level 2 holds the object at 9000 m (cell 2 of 4 km
+             * cells), level 5 is no level of this store, and the bits of the float 2.0 are no level either (what the
+             * code compared until 5 Dec). A row of another level leaves the choice to X4's order. */
+            const float at[3]={9000.0f,0,0},out[3]={30000.0f,0,0};const float as_float=2.0f;int32_t float_bits;memcpy(&float_bits,&as_float,4);
+            assert(rc_fill_chunk((unsigned char *)test_rs_field)==2);
+            assert(rc_fs_holds(rc_fs_store[1],2,at)==1 && !rc_fs_holds(rc_fs_store[1],2,out) && !rc_fs_holds(rc_fs_store[1],5,at) && !rc_fs_holds(rc_fs_store[1],float_bits,at) &&
+                   !rc_fs_holds(manager+0x60,2,at));
+            const int32_t five=5,two=2;memcpy(rows+4,&five,4);
+            assert(rc_fill_chunk((unsigned char *)test_rs_field)==5 && !rc_fs_holds(rc_fs_store[1],rc_fill_chunk((unsigned char *)test_rs_field),at));
+            memcpy(rows+4,&two,4);
+        }
         /* Neither holds it with content: X4's order (X4's store asked first). */
         *(void **)(test_fs_entry(rc_fs_store[1],2)+0x8e0)=NULL;test_fs_returned_store=NULL;
         assert(rc_fs_return(manager+0x60,test_rs_field,test_rs_object,test_fs_cluster_a)==1 && test_fs_returned_store==rc_fs_store[1]);
@@ -2407,6 +2455,68 @@ static void test_region_camera_native_image(const char *path) {
     /* Crystal pass: the distance (object rdi, player camera rdx) against xmm7, then the respawn call 0x9082c0 when farther. */
     assert(!memcmp(X4P(0x73f6a0),"\x48\x8b\xcf",3) && !memcmp(X4P(0x73f6a8),"\x0f\x2f\xc7\x76\x0f",5) && X4P(0x73f6b7)[0]==0xe8 &&
            X4REL(0x73f6bcu,*(int32_t*)(X4P(0x73f6b8)))==0x9082c0u);
+    /* quiet_cells: the constants of 0xee7290's box and near tests where its code loads them (2000 s, 1000 s, 1000 s *
+     * 1.7320508), and the unit rows its transform starts from (0xee742a..0xee744d). The walk itself is pinned. */
+    {float k;static const float unit[12]={1,0,0,0, 0,1,0,0, 0,0,1,0};
+     memcpy(&k,X4P(0x2cbee18u),4);assert(k==2000.0f && *(int32_t*)(X4P(0xee73d2))==X4D(0x2cbee18u,0xee73d6u));
+     memcpy(&k,X4P(0x2cbedf8u),4);assert(k==1000.0f && *(int32_t*)(X4P(0xee73ec))==X4D(0x2cbedf8u,0xee73f0u));
+     memcpy(&k,X4P(0x2cbe7e0u),4);assert(k==1.7320508f && *(int32_t*)(X4P(0xee73f9))==X4D(0x2cbe7e0u,0xee73fdu));
+     assert(!memcmp(X4P(0x22c01d0u),unit,48) && *(int32_t*)(X4P(0xee742d))==X4D(0x22c01d0u,0xee7431u));
+     assert(!memcmp(X4P(0xee7776),"\x0f\x97\x85\xa0\x08\x00\x00",7) && !memcmp(X4P(0xee76d8),"\x39\x48\x10",3));}   /* seta [rbp+0x8a0]; cmp [rax+0x10], ecx */
+    /* A region store's level and a radii row's level are int32: the pass reads the key into r13d and converts it
+     * (0xeead5c mov r13d, [rax+0x20]; 0xeeae29 movd xmm2, r13d; cvtdq2ps), the record return reads the row's into
+     * r15d and finds the level by a signed compare (0xeed792 mov r15d, [rax+0x10]; 0xeed7a6 cmp [rax+0x20], r15d; jl),
+     * the generation compares the row's with its level argument (0xee76d8 cmp [rax+0x10], ecx). */
+    assert(!memcmp(X4P(0xeead5c),"\x44\x8b\x68\x20",4) && !memcmp(X4P(0xeeae29),"\x66\x41\x0f\x6e\xd5\x0f\x5b\xd2",8) &&
+           !memcmp(X4P(0xeed792),"\x44\x8b\x78\x10",4) && !memcmp(X4P(0xeed7a6),"\x44\x39\x78\x20\x7c",5) && !memcmp(X4P(0xee76d8),"\x39\x48\x10",3));
+    /* field_scan: the loop keeps its counter in [rsp+0x58], its chain state in [rbp+0xa0] and [rbp+0x78], the candidate's own
+     * state in [rsp+0x50] (the draws' argument), the count in [rbp-0x70]; the density's caller tests |density| against 0.0001;
+     * the tail steps the counter and loads the chain state. The classes the scan reads, by the functions in their vtables'
+     * slots (not relocated here: the preferred base): the cylinder, sphere and box boundaries (slot 6) with their shapes
+     * (slot 1), the spline tube (slot 6); a field's offset (slot 20) and its answer for an arrival (slot 27). */
+    assert(!memcmp(X4P(0xee917a),"\x89\x7c\x24\x58\x83\x7d\x90\x00",8) && !memcmp(X4P(0xee9188),"\x48\x8b\x45\x78",4));
+    assert(!memcmp(X4P(0xee91ab),"\x48\xc1\xc8\x1e\x48\x89\x85\xa0\x00\x00\x00\x48\x89\x45\x78\x48\x89\x44\x24\x50",20));
+    assert(!memcmp(X4P(0xee92f5),"\x48\x8d\x95\x50\x04\x00\x00\x48\x8b\xcb\xe8",11) && X4REL(0xee9304u,*(int32_t*)(X4P(0xee9300)))==RCF_REGION_DENSITY);
+    assert(X4REL(0xee9320u,*(int32_t*)(X4P(0xee931c)))==0x2cbe0acu && !memcmp(X4P(0xee9320),"\x41\x0f\x2f\xca\x0f\x82",6) &&
+           X4REL(0xee932au,*(int32_t*)(X4P(0xee9326)))==RCF_SCAN_TAIL);
+    assert(!memcmp(X4P(RCF_SCAN_TAIL),"\x8b\x44\x24\x58\xff\xc0\x89\x44\x24\x58\x3b\x45\x90",13) &&
+           !memcmp(X4P(0xee9e08),"\x48\x8b\x85\xa0\x00\x00\x00\x0f\x82",9) && X4REL(0xee9e15u,*(int32_t*)(X4P(0xee9e11)))==0xee9190u);
+    assert(!memcmp(X4P(RCF_SCAN_FIELD_LOAD)+9,"\x4c\x8b\x6d\xe0",4) && !memcmp(X4P(0xee92d7),"\x49\x8b\x5d\x10\x49\x8b\x45\x00\x49\x8b\xcd\xff\x90\xa0\x00\x00\x00",17));
+    assert(!memcmp(X4P(0xee923d),"\x80\xbd\xb0\x08\x00\x00\x00",7) && !memcmp(X4P(0xee9246),"\x49\x8b\x45\x00\x49\x8b\xcd\xff\x90\xd8\x00\x00\x00",13));
+    /* A spline tube asks the box at its +0x128 through slot 1 (add rcx, 0x128; mov rax, [rcx]; call [rax+8]); outside
+     * it the answer is no (test al, al; je; xor al, al), inside it the answer is the group's at its +0x70 (mov rax,
+     * [rdi+0x70]; lea rcx, [rdi+0x70]; ...; jmp [rax+8]). The group (0x96e800): excluding shapes [+0x20, +0x28),
+     * including ones [+8, +0x10), rows at +0x50..+0x70, offset at +0x40; each element's shape at its +8, asked
+     * through slot 1. */
+    /* The capsule test's ends: t = v.d / d.d; below 0 or above 1.0 the point is outside (xorps xmm0, xmm0; divss
+     * xmm4, xmm2; comiss xmm4, xmm0; jb out; comiss xmm4, [1.0]; ja out). The rows of the scan's grid rely on it. */
+    assert(!memcmp(X4P(0x9714a7),"\x0f\x57\xc0\xf3\x0f\x5e\xe2\x0f\x2f\xe0\x72\x40\x0f\x2f\x25",15) && X4P(0x9714b3)[7]==0x77);
+    {float one;memcpy(&one,X4P(0x2cbe5d4u),4);assert(one==1.0f && *(int32_t*)(X4P(0x9714b6))==X4D(0x2cbe5d4u,0x9714bau));}
+    assert(!memcmp(X4P(0x972890),"\x48\x81\xc1\x28\x01\x00\x00\x48\x8b\x01\xff\x50\x08",13));
+    assert(!memcmp(X4P(0x97289d),"\x84\xc0\x74\x19\x48\x8b\x47\x70\x48\x8d\x4f\x70\x48\x8b\xd3\x48\x8b\x5c\x24\x30\x48\x83\xc4\x20\x5f\x48\xff\x60\x08"
+                                 "\x48\x8b\x5c\x24\x30\x32\xc0\x48\x83\xc4\x20\x5f\xc3",42));
+    assert(!memcmp(X4P(0x96e80f),"\x48\x8b\x59\x20\x48\x8b\xf9\x48\x8b\x71\x28",11) && !memcmp(X4P(0x96e82d),"\x0f\x10\x51\x70\x0f\x10\x69\x50\x0f\x10\x59\x60",12) &&
+           !memcmp(X4P(0x96e859),"\x0f\x5c\x71\x40",4) && !memcmp(X4P(0x96e8af),"\x48\x8b\x5f\x08\x48\x8b\x7f\x10",8));
+    assert(!memcmp(X4P(0x96e890),"\x48\x8b\x0b\x48\x8d\x54\x24\x20\x48\x83\xc1\x08\x48\x8b\x01\xff\x50\x08",18) &&
+           !memcmp(X4P(0x96e8c0),"\x48\x8b\x0b\x48\x8d\x54\x24\x20\x48\x83\xc1\x08\x48\x8b\x01\xff\x50\x08",18));
+    {
+        static const struct {unsigned vtable,slot,function;} slots[]={
+            {0x2b18348u,6,RCF_SHAPE_CONTAINS},{0x2b18418u,1,RCF_CAPSULE_TEST},   /* CylinderBoundary, its shape */
+            {0x2b18438u,6,RCF_TUBE_CONTAINS},{0x2bafe28u,1,RCF_GROUP_TEST},      /* SplineTubeBoundary, its group of capsules (+0x70) */
+            {0x2b45dd8u,6,RCF_SHAPE_CONTAINS},{0x2b45db8u,1,RCF_SPHERE_TEST},    /* SphereBoundary, its shape */
+            {0x2b88e70u,6,RCF_SHAPE_CONTAINS},{0x2b88f40u,1,RCF_BOX_TEST},       /* BoxBoundary, its shape */
+            {0x2c4bc78u,20,RCF_FIELD_OFFSET_OWN},{0x2c4bc78u,27,RCF_FIELD_TRUE}, /* AsteroidField */
+            {0x2c4ba90u,20,RCF_FIELD_OFFSET_OWN},{0x2c4ba90u,27,RCF_FIELD_TRUE}, /* DebrisField */
+            {0x2c4be60u,20,RCF_FIELD_OFFSET_OWN},{0x2c4be60u,27,RCF_FIELD_TRUE}, /* ObjectField */
+            {0x2c4af20u,20,RCF_FIELD_OFFSET_OWN},{0x2c4af20u,27,RCF_FIELD_TRUE}, /* ResourceObjectField */
+            {0x2c4c048u,20,RCF_FIELD_OFFSET_OWN},{0x2c4c048u,27,RCF_FIELD_FALSE},/* PositionalField */
+            {0x2c4c7e8u,20,RCF_FIELD_OFFSET_FOG},{0x2c4c7e8u,27,RCF_FIELD_FALSE},  /* VolumetricFogField */
+            {0x2c4c9d0u,20,RCF_FIELD_OFFSET_CLOUD},{0x2c4c9d0u,27,RCF_FIELD_FALSE},/* VolumetricCloudField */
+            {0x2c4cda0u,20,RCF_FIELD_OFFSET_NONE},{0x2c4cda0u,27,RCF_FIELD_FALSE}};   /* Field */
+        for(unsigned i=0;i<sizeof(slots)/sizeof(*slots);i++)
+            assert(*(uint64_t *)(X4P(slots[i].vtable)+slots[i].slot*8u)==0x140000000ull+x4_rva(slots[i].function));
+        float c;memcpy(&c,X4P(0x2cbe008),4);assert(c==2.3283064e-10f);   /* the draws' 2^-32 */
+    }
     /* Tampering in a pinned block or a site's opcode refuses. */
     for(unsigned p=0;p<RC_PINS;p++) {unsigned at=rc_pins[p].rva+rc_pins[p].size/2;X4P(at)[0]^=1;assert(!rc_pins_ok(1u<<rc_pins[p].group));X4P(at)[0]^=1;}
     for(unsigned i=0;i<RC_SITES;i++) {X4P(rc_sites[i].rva+1)[0]^=0x40;assert(rc_site_state(i)<0 && !rc_pins_ok(1u<<rc_sites[i].group));X4P(rc_sites[i].rva+1)[0]^=0x40;}
@@ -2419,18 +2529,26 @@ static void test_region_camera_native_image(const char *path) {
     int saved_view=view_installed,saved_region=mt_region.mode,saved_traffic=mt_traffic.mode;unsigned saved_latched=view_latched,saved_count=view_count;
     int saved_mt=mt_installed;LONG64 saved_waits=mt_worker_waits,saved_wakes=mt_worker_wakes;
     stats.active=1;stats.issued=0;ui_thread=GetCurrentThreadId();boot_mode=1;boot_phase=0;view_installed=1;mt_region.mode=MT_SYNC;mt_traffic.mode=MT_SYNC;mt_installed=1;
+    /* X4's settings object as the loader leaves it, with a player's own effect distance of 0.3 (the load window: the arm
+     * holds the session's 0.5 in X4's field, the install gives the player's back). */
+    void *const saved_settings=*(void **)(X4P(RC_SETTINGS));static __declspec(align(16)) unsigned char native_settings[0x40];
+    float effect_now=0;const float effect_own=0.3f;
+    memset(native_settings,0,sizeof(native_settings));memcpy(native_settings+0x24,&effect_own,4);*(void **)(X4P(RC_SETTINGS))=native_settings;
     assert(rc_arm(RC_REGION) && rc_arm(RC_FIELDS) && rc_arm(RC_TRAFFIC) && rc_arm(RC_EFFECTS) && rc_arm(RC_EFFECT_ROWS) && rc_arm(RC_HIGHWAY) && rc_arm(RC_SCENES) &&
            rc_arm(RC_CONTEXT) && rc_arm(RC_POLICY) && rc_policy && rc_arm(RC_SHAPE_REFRESH) && rc_arm(RC_MINING) && rc_arm(RC_XS) && rc_arm(RC_PROBE) &&
-           rc_arm(RC_HIGHWAY_ROWS) && rc_arm(RC_HIGHWAY_SPEED) && rc_arm(RC_SOUND) && rc_arm(RC_VIEW_SCENES) && rc_arm(RC_FIELD_FILL) && rc_arm(RC_TRAFFIC_VIEWS) && rc_arm(RC_TRAFFIC_ROWS) && rc_arm(RC_TRAFFIC_PASS) && (rc_rsim=rc_fill_views=1,rc_arm(RC_FIELD_STORES)) && rc_arm(RC_REGION_SIM) && rc_arm(RC_EFFECT_VIEWS) && rc_effect_views && vsc_armed && rc_installed && !rc_patched && rc_page && rc_stubs &&
+           rc_arm(RC_HIGHWAY_ROWS) && rc_arm(RC_HIGHWAY_SPEED) && rc_arm(RC_SOUND) && rc_arm(RC_VIEW_SCENES) && rc_arm(RC_FIELD_FILL) && rc_arm(RC_TRAFFIC_VIEWS) && rc_arm(RC_TRAFFIC_ROWS) && rc_arm(RC_TRAFFIC_PASS) && (rc_rsim=rc_fill_views=1,rc_arm(RC_FIELD_STORES)) && rc_arm(RC_REGION_SIM) && rc_arm(RC_EFFECT_VIEWS) && rc_effect_views && rc_arm(RC_FIELD_SCAN) && rc_arm(RC_QUIET_CELLS) && vsc_armed && rc_installed && !rc_patched && rc_page && rc_stubs &&
            rc_armed_groups==(1u<<RC_GROUPS)-1);
     for(unsigned i=0;i<RC_SITES;i++) assert(rc_site_state(i)==0); /* nothing written before the first admitted frame */
     assert(view_refresh_hold==vsc_refresh_hold && vsc_refresh_hold());   /* the latch's refresh held until the zone slot is ours */
     join_rx.based=1;join_rx.t.gate.tick=14;assert(!vsc_refresh_hold());join_rx.based=0;join_rx.t.gate.tick=0;   /* not a hot joiner's */
+    memcpy(&effect_now,native_settings+0x24,4);assert(rc_effect_held && rc_effect_own==effect_own && effect_now==RC_EFFECT_DISTANCE);
     void *slots[2];memcpy(slots,rc_page,16);assert(slots[0]==rc_page+RC_MANAGER && slots[1]==rc_page+RC_SHADOW && !*rc_manager_camera() && rc_stubs_owned());
     assert(rc_arm(RC_FIELDS)); /* identical rerun */
     view_latched=0;view_count=0;stats.issued=1;assert(rc_frame(1) && !rc_patched && rc_native_frames==1);
+    memcpy(&effect_now,native_settings+0x24,4);assert(rc_effect_held && effect_now==RC_EFFECT_DISTANCE); /* held until the install */
     mt_worker_waits=mt_worker_wakes+1;assert(rc_join_point(1) && rc_installed_groups==(1u<<RC_GROUPS)-1 && rc_patched && rc_install_tick==1); /* no task: idle */
     assert(!vsc_refresh_hold());
+    memcpy(&effect_now,native_settings+0x24,4);assert(!rc_effect_held && effect_now==effect_own); /* the player's own, the site on the stand-in */
     assert(mt_pins_ok()); /* the mass traffic pin over Zone::Move reads traffic_rows's calls as the originals */
     for(unsigned i=0;i<RC_SITES;i++) assert(rc_site_state(i)==rc_site_ours(i) && (rc_sites[i].object?2:1)==rc_site_ours(i));
     for(unsigned i=0;i<RC_CALLS;i++) assert(rc_call_state(i)==1);
@@ -2441,6 +2559,7 @@ static void test_region_camera_native_image(const char *path) {
     assert(vsc_installed && vsc_owned() && *(void**)(X4P(VSC_ZONE_SLOT))==(void*)vsc_zone_scene);
     rc_restore();assert(rc_restored && !rc_installed && !rc_patched && rc_pins_ok((1u<<RC_GROUPS)-1));rc_policy=0;
     assert(!vsc_installed && !vsc_armed && !vsc_active && vsc_slots_native() && !view_refresh_hold && !view_before_refresh);
+    memcpy(&effect_now,native_settings+0x24,4);assert(!rc_effect_held && effect_now==effect_own);*(void **)(X4P(RC_SETTINGS))=saved_settings;
     for(unsigned i=0;i<RC_SITES;i++) assert(rc_site_state(i)==0);
     for(unsigned i=0;i<RC_CALLS;i++) assert(rc_call_state(i)==0);
     for(unsigned i=0;i<RC_JUMPS;i++) assert(rc_jump_state(i)==0);

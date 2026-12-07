@@ -15,7 +15,9 @@
 --     (lockstep_ui_replay.h, version byte 1), 0x58 'X' relayed UI FFI calls (lockstep_ui_exports.h,
 --     version byte 1, then records: length u8, export index u16, encoded arguments), 0x59 'Y' hybrid
 --     sector record (lockstep_hybrid.h, native_gate_hybrid, version byte 1), 0x43 'C' chat between the players
---     (native_gate_chat_core.lua, version byte 1: presentation only, see K.PRESENTATION)
+--     (native_gate_chat_core.lua, version byte 1: presentation only, see K.PRESENTATION), 0x56 'V' periodic save report
+--     (9 bytes: version 1, the save's tick u32 LE, this client's X4 save call in ms u32 LE; native_gate_save_adapt), 0x5a 'Z' the sectors a player's map shows
+--     (native_gate_map_fresh_core.lua: version byte 1, then 1..4 changes of 6 bytes)
 -- A container holding only a channel that has a legacy form is refused: one encoding per content.
 X4LAN_INPUT_MUX_CORE={}
 local K=X4LAN_INPUT_MUX_CORE
@@ -25,14 +27,16 @@ K.MAX_HEX=2*K.MAX_BYTES
 K.PILOT_BYTES,K.PILOT_VERSION=28,1
 K.HIT_BYTES,K.HIT_VERSION,K.HITS_MAX,K.HIT_WINDOW=26,1,8,8
 K.INCOMING,K.OUTGOING=1,2
-K.KIND={pilot=0x01,chat=0x43,hits=0x48,join=0x4a,navmesh=0x4e,octree=0x4f,orders=0x50,stock=0x53,ui=0x55,ffi=0x58,hybrid=0x59}
-K.SECTIONS={'pilot','chat','hits','join','navmesh','octree','orders','stock','ui','ffi','hybrid'}   -- wire order (ascending kind)
-K.PRIORITY={'join','stock','ui','ffi','pilot','orders','hits','chat','navmesh','octree','hybrid'}   -- default packing order (hot join records
-                                                              -- first: rare, small, a join waits for them; stock flies a slot;
+K.KIND={pilot=0x01,chat=0x43,hits=0x48,join=0x4a,navmesh=0x4e,octree=0x4f,orders=0x50,stock=0x53,ui=0x55,save=0x56,ffi=0x58,hybrid=0x59,mapview=0x5a}
+K.SECTIONS={'pilot','chat','hits','join','navmesh','octree','orders','stock','ui','save','ffi','hybrid','mapview'}   -- wire order (ascending kind)
+K.PRIORITY={'join','save','stock','ui','ffi','pilot','orders','hits','chat','navmesh','octree','mapview','hybrid'}   -- default packing order (hot join records
+                                                              -- first: rare, small, a join waits for them; a save report (9 bytes,
+                                                              -- once per periodic save) after them; stock flies a slot;
                                                               -- relayed UI calls follow the UI events; a chat part (at most 52
                                                               -- bytes, only while a line is sent) after every input of the
                                                               -- simulation; the nav mesh report (6 bytes with its header, only
-                                                              -- while a build waits for agreement), octree and the hybrid record, which shrinks to its
+                                                              -- while a build waits for agreement), octree, the map's changes (at most 27 bytes, only when the list
+                                                              -- changes) and the hybrid record, which shrinks to its
                                                               -- budget, take the room left)
 -- Presentation-only sections: their payload never reaches the simulation and never the declared state. The multiplexer
 -- hands them to their adapter but leaves them out of its receipt (the digest data): a tick's receipt is byte for byte the
@@ -40,19 +44,22 @@ K.PRIORITY={'join','stock','ui','ffi','pilot','orders','hits','chat','navmesh','
 -- applied as usual); every other unregistered section refuses the whole blob.
 K.PRESENTATION={chat=true}
 K.FFI_VERSION=1
-K.STOCK_VERSION=4
+K.STOCK_VERSION=5
 K.UI_VERSION=1
 K.HYBRID_VERSION=1
 K.JOIN_VERSION=1
 K.CHAT_VERSION=1
+K.SAVE_VERSION,K.SAVE_BYTES=1,9
 K.OCTREE_BYTES=20
 K.NAVMESH_BYTES=4
+K.MAPVIEW_VERSION,K.MAPVIEW_OP,K.MAPVIEW_MAX=1,6,25
 K.ZERO=string.rep('0',16)
 
 local function hex_ok(h) return type(h)=='string' and #h%2==0 and not h:find('[^0-9a-f]') end
 local function byte(h,i) return tonumber(h:sub(2*i-1,2*i),16) end   -- 1-based byte index
 local function integer(v,lo,hi) return type(v)=='number' and v==math.floor(v) and v>=lo and v<=hi end
 K.integer=integer
+local function mapview_ok(hex) local n=#hex/2;return n>K.MAPVIEW_OP and n<=K.MAPVIEW_MAX and (n-1)%K.MAPVIEW_OP==0 and byte(hex,1)==K.MAPVIEW_VERSION end
 local function id_ok(id) return type(id)=='string' and #id==16 and not id:find('[^0-9a-f]') and id~=K.ZERO end
 
 -- Blob (lowercase hex) -> {pilot=hex,hits=hex,orders=hex} (absent sections nil) or nil,reason.
@@ -109,10 +116,16 @@ function K.decode(hex)
   elseif kind==K.KIND.chat then
    if byte(hex,at)~=K.CHAT_VERSION then return nil,'chat_version' end
    out.chat=payload
+  elseif kind==K.KIND.save then
+   if length~=K.SAVE_BYTES or byte(hex,at)~=K.SAVE_VERSION then return nil,'save_length' end
+   out.save=payload
+  elseif kind==K.KIND.mapview then
+   if not mapview_ok(payload) then return nil,'mapview_length' end
+   out.mapview=payload
   else return nil,'kind' end
   last=kind;count=count+1;at=at+length
  end
- if count==0 or (count==1 and not out.hits and not out.navmesh and not out.octree and not out.stock and not out.ui and not out.ffi and not out.hybrid and not out.join and not out.chat) then return nil,'noncanonical' end
+ if count==0 or (count==1 and not out.hits and not out.navmesh and not out.octree and not out.stock and not out.ui and not out.ffi and not out.hybrid and not out.join and not out.chat and not out.save and not out.mapview) then return nil,'noncanonical' end
  return out
 end
 -- Shape of one section payload as the decoder requires it.
@@ -129,6 +142,8 @@ function K.section_ok(name,hex)
  if name=='hybrid' then return byte(hex,1)==K.HYBRID_VERSION,'hybrid_version' end
  if name=='join' then return byte(hex,1)==K.JOIN_VERSION,'join_version' end
  if name=='chat' then return byte(hex,1)==K.CHAT_VERSION,'chat_version' end
+ if name=='save' then return #hex==2*K.SAVE_BYTES and byte(hex,1)==K.SAVE_VERSION,'save_length' end
+ if name=='mapview' then return mapview_ok(hex),'mapview_length' end
  return false,'kind'
 end
 -- Sections -> canonical blob ('' when empty) or nil,reason. encode(decode(x)) == x for every valid x.
@@ -142,7 +157,7 @@ function K.encode(sections)
   count=count+1
  end
  if count==0 then return '' end
- if count==1 and not sections.hits and not sections.navmesh and not sections.octree and not sections.stock and not sections.ui and not sections.ffi and not sections.hybrid and not sections.join and not sections.chat then
+ if count==1 and not sections.hits and not sections.navmesh and not sections.octree and not sections.stock and not sections.ui and not sections.ffi and not sections.hybrid and not sections.join and not sections.chat and not sections.save and not sections.mapview then
   local hex=sections.pilot or sections.orders
   if #hex>K.MAX_HEX then return nil,'too_long' end
   return hex
@@ -163,7 +178,7 @@ function K.size(sections)
  local count,bytes=0,0
  for _,hex in pairs(sections) do count=count+1;bytes=bytes+#hex/2 end
  if count==0 then return 0 end
- if count==1 and not sections.hits and not sections.navmesh and not sections.octree and not sections.stock and not sections.ui and not sections.ffi and not sections.hybrid and not sections.join and not sections.chat then return bytes end
+ if count==1 and not sections.hits and not sections.navmesh and not sections.octree and not sections.stock and not sections.ui and not sections.ffi and not sections.hybrid and not sections.join and not sections.chat and not sections.save and not sections.mapview then return bytes end
  return 2+2*count+bytes
 end
 
@@ -252,7 +267,7 @@ function K.mux(log)
  -- may be listed too, otherwise it follows ui; hybrid may be listed too, otherwise it comes after
  -- everything else.
  function M.set_priority(list)
-  assert(type(list)=='table' and #list>=#K.PRIORITY-8 and #list<=#K.PRIORITY,'input priority lists pilot, orders and hits once each')
+  assert(type(list)=='table' and #list>=#K.PRIORITY-10 and #list<=#K.PRIORITY,'input priority lists pilot, orders and hits once each')
   local seen,out={},{}
   for _,name in ipairs(list) do
    assert(K.KIND[name] and not seen[name],'input priority lists pilot, orders and hits once each');seen[name]=true;out[#out+1]=name
@@ -264,6 +279,7 @@ function K.mux(log)
    if not placed then out[#out+1]='navmesh' end
   end
   if not seen.octree then out[#out+1]='octree' end
+  if not seen.mapview then out[#out+1]='mapview' end
   if not seen.hybrid then out[#out+1]='hybrid' end
   if not seen.stock then table.insert(out,1,'stock') end
   if not seen.ui then
@@ -272,6 +288,8 @@ function K.mux(log)
   if not seen.ffi then
    for i,name in ipairs(out) do if name=='ui' then table.insert(out,i+1,'ffi');break end end
   end
+  -- A periodic save report may be listed too; unlisted it is offered first (9 bytes, once per save).
+  if not seen.save then table.insert(out,1,'save') end
   -- Hot join records may be listed too; unlisted they are offered first (rare and small; a join waits for them).
   if not seen.join then table.insert(out,1,'join') end
   -- Chat may be listed too; unlisted it follows the hit claims (after every input of the simulation).

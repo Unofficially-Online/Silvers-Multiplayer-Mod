@@ -120,6 +120,15 @@ class RefsTests(unittest.TestCase):
         findings, counts = refs.judge(s, objects, removed, SCRIPTS, P[1])
         return save, s, findings, counts
 
+    def test_the_owners_of_the_saves_missions_and_offers(self):
+        # in the mission manager's order: the owner table (cue 72 under the claimed 71; its 999 is a cue that had ended, as
+        # X4 saves it), a slot's own script, a stock script that is player 1's here, and nobody's
+        text = save_text().replace('<missions>\n', '<missions>\n<offer id="50" name="x"/>\n<mission id="81" active="1"/>\n<mission id="90"/>\n<mission id="95"/>\n')
+        _, s, _, _ = self.judged(text)
+        self.assertEqual((s.accepted, s.offers), (['81', '90', '95', '72'], ['50']))
+        self.assertEqual(refs.mission_owners(s, SCRIPTS, ('Story_Terran_Prelude', 'GS_Terran1_P2')), [2, 1, 0, 3])
+        self.assertEqual(refs.owner(s, '50', refs.owner_table(s), SCRIPTS), (3, 'table'))
+
     def test_the_check_names_every_reference_that_is_not_its_holders_own(self):
         _, s, findings, counts = self.judged()
         self.assertEqual(sorted(s.players), [P[1], P[2], P[3], P[8]])

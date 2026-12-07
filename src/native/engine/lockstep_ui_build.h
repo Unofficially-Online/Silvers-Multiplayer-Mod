@@ -63,7 +63,9 @@ enum {UIBUILD_SLOTS_ANY=0,UIBUILD_SLOTS_INVENTORY,UIBUILD_SLOTS_INVENTORY_ARG};
  * bits, b a byte, s string, z string or NULL, f float in a register, F float on the stack, P UIPosRot*, C Coord3D*,
  * L UILoadout2*, T CrewTransferInfo2*, X AddBuildTask6Container* or NULL, G GenericActor*, N NPCSeed* with its count
  * next (n), R CrewTransferContainer* with its count next (n), k the check-only flag (0 at the apply), Q a holomap: its
- * construction plan, carried whole (lockstep_ui_construct.h; the apply runs the commit there, not X4's entry). */
+ * construction plan, carried whole (lockstep_ui_construct.h; the apply runs the commit there, not X4's entry), W a uint32_t
+ * array and w an int32_t array whose count is the next n of the spec (the boarding's marines per tier: two arrays, one
+ * count after both). */
 typedef struct {const char *name;unsigned family;const char *spec;unsigned char ret,pred,slots,arg;const char *after;} uibuild_claim;
 static const uibuild_claim uibuild_claims[]={
     /* ship building, upgrade, repair at shipyards, wharfs and equipment docks (menu_ship_configuration.lua buttonConfirm) */
@@ -104,6 +106,18 @@ static const uibuild_claim uibuild_claims[]={
      * plan commit (Q: the holomap's construction plan, carried whole), cancelling a construction (interact menu, user question) */
     {"SetConstructionSequenceFromConstructionMap",UIREP_FAMILY_BUILD,"IQ",UIBUILD_RET_VOID,UIBUILD_PRED_VOID,UIBUILD_SLOTS_ANY,0,NULL},
     {"CancelConstruction",UIREP_FAMILY_BUILD,"Iu",UIBUILD_RET_BOOL,UIBUILD_PRED_TRUE,UIBUILD_SLOTS_ANY,0,NULL},
+    /* boarding (menu_map.lua's boarding context: buttonUpdateBoardingOperation, addShipToBoardingOperation, the abort; 5 Dec
+     * 2026: nobody's boarding was captured, the guard refused these in its conflict group): the operation on a target for a
+     * boarder faction, its attackers (a ship and its marines per tier), its start. The faction is the call's: "player" in
+     * coop; in factions mode the calls run in the slot's faction scope, where X4's player faction is the slot's own. A
+     * boarding ship that is another player's is refused (uibuild_other_ship), as any claim on another player's ship. */
+    {"CreateBoardingOperation",UIREP_FAMILY_ASSETS,"Isuu",UIBUILD_RET_BOOL,UIBUILD_PRED_TRUE,UIBUILD_SLOTS_ANY,0,NULL},
+    {"UpdateBoardingOperation",UIREP_FAMILY_ASSETS,"Isuu",UIBUILD_RET_BOOL,UIBUILD_PRED_TRUE,UIBUILD_SLOTS_ANY,0,NULL},
+    {"AddAttackerToBoardingOperation",UIREP_FAMILY_ASSETS,"IIssWwn",UIBUILD_RET_BOOL,UIBUILD_PRED_TRUE,UIBUILD_SLOTS_ANY,0,NULL},
+    {"UpdateAttackerOfBoardingOperation",UIREP_FAMILY_ASSETS,"IIssWwn",UIBUILD_RET_BOOL,UIBUILD_PRED_TRUE,UIBUILD_SLOTS_ANY,0,NULL},
+    {"RemoveAttackerFromBoardingOperation",UIREP_FAMILY_ASSETS,"I",UIBUILD_RET_BOOL,UIBUILD_PRED_TRUE,UIBUILD_SLOTS_ANY,0,NULL},
+    {"StartBoardingOperation",UIREP_FAMILY_ASSETS,"Is",UIBUILD_RET_BOOL,UIBUILD_PRED_TRUE,UIBUILD_SLOTS_ANY,0,NULL},
+    {"AbortBoardingOperation",UIREP_FAMILY_ASSETS,"Is",UIBUILD_RET_BOOL,UIBUILD_PRED_TRUE,UIBUILD_SLOTS_ANY,0,NULL},
 };
 #define UIBUILD_CLAIMS (sizeof(uibuild_claims)/sizeof(*uibuild_claims))
 #define UIBUILD_PLAN_CLAIM "SetConstructionSequenceFromConstructionMap"
@@ -113,7 +127,9 @@ static const uibuild_claim uibuild_claims[]={
  * ship's sale (own companies, 30 Nov: player 2's company could not buy or sell a ship): X4 builds the ship for the
  * slot's faction from its account, and sells only a ship that faction owns. Every other claim stays slot 1's there. */
 static const char *const uibuild_scoped_names[]={UIBUILD_PLAN_CLAIM,"CancelConstruction","SetStationModuleLoadoutLevel","ReserveBuildPlot",
-    "ExtendBuildPlot","PayBuildPlotSize","RemoveBuildPlot2","RemoveBuildStorage","AddBuildTask6","SetBuildTaskTransferredMoney","SellPlayerShip"};
+    "ExtendBuildPlot","PayBuildPlotSize","RemoveBuildPlot2","RemoveBuildStorage","AddBuildTask6","SetBuildTaskTransferredMoney","SellPlayerShip",
+    "CreateBoardingOperation","UpdateBoardingOperation","AddAttackerToBoardingOperation","UpdateAttackerOfBoardingOperation",
+    "RemoveAttackerFromBoardingOperation","StartBoardingOperation","AbortBoardingOperation"};
 static int uibuild_claim_scoped(const uibuild_claim *c) {
     for(unsigned i=0;i<sizeof(uibuild_scoped_names)/sizeof(*uibuild_scoped_names);i++) if(!strcmp(c->name,uibuild_scoped_names[i])) return 1;
     return 0;
@@ -383,6 +399,13 @@ static int uibuild_encode(const uibuild_claim *c,const uint64_t *frame,uibuild_w
         case 'N': {
             unsigned n=uibuild_count(uiguard_arg(frame,i+1),w);uibuild_u16(w,n);
             for(unsigned e=0;e<n && !w->why;e++) {uint64_t seed=0;if(uibuild_read((const uint64_t*)(uintptr_t)a+e,&seed,8,w)) uibuild_u64(w,seed);}
+            break;
+        }
+        case 'W':case 'w': {   /* 32-bit values; the count is the spec's next n */
+            const char *at=strchr(spec+i,'n');
+            if(!at) {w->why="spec";break;}
+            unsigned n=uibuild_count(uiguard_arg(frame,(unsigned)(at-spec)),w);uibuild_u16(w,n);
+            for(unsigned e=0;e<n && !w->why;e++) {uint32_t v=0;if(uibuild_read((const uint32_t*)(uintptr_t)a+e,&v,4,w)) uibuild_u32(w,v);}
             break;
         }
         case 'R': {
@@ -668,6 +691,7 @@ static void *uibuild_gtypeids(uibuild_reader *r,uint32_t *count) {
 static int uicons_gplan(uibuild_reader *r);   /* lockstep_ui_construct.h: into uicons_rx_plan */
 static int uibuild_decode(const uibuild_claim *c,uibuild_reader *r,unsigned record,uint64_t a[UIBUILD_ARGS],uint32_t *float_bits,int *gone) {
     static __attribute__((aligned(16))) unsigned char hidden[64];
+    unsigned arrays_seen=0;   /* W/w: the n slots a count was set in */
     for(unsigned i=0;c->spec[i] && !r->why;i++) {
         switch(c->spec[i]) {
         case 'h':a[i]=(uint64_t)(uintptr_t)hidden;memset(hidden,0,sizeof(hidden));break;
@@ -742,6 +766,19 @@ static int uibuild_decode(const uibuild_claim *c,uibuild_reader *r,unsigned reco
                 if(r->run && x) x[e]=d;
             }
             a[i]=(uint64_t)(uintptr_t)(r->run?x:NULL);if(c->spec[i+1]=='n') a[i+1]=n;else if(!r->why) r->why="spec";
+            break;
+        }
+        case 'W':case 'w': {   /* the spec's next n takes the count; every array before it must have the same */
+            const char *at=strchr(c->spec+i,'n');unsigned n=uibuild_g16(r);uint32_t *v=n?uibuild_alloc(r,4*n):NULL;
+            if(!at && !r->why) r->why="spec";
+            if(n>UIBUILD_ARRAY_MAX && !r->why) r->why="array";
+            for(unsigned e=0;e<n && !r->why;e++) {uint32_t x=uibuild_g32(r);if(r->run && v) v[e]=x;}
+            if(!r->why) {
+                const unsigned k=(unsigned)(at-c->spec);
+                if(arrays_seen&(1u<<k)) {if(a[k]!=n) r->why="array";}
+                else {a[k]=n;arrays_seen|=1u<<k;}
+            }
+            a[i]=(uint64_t)(uintptr_t)(r->run?v:NULL);
             break;
         }
         default:r->why="spec";break;

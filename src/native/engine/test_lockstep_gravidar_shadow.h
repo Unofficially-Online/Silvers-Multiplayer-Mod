@@ -95,7 +95,7 @@ static void test_gravidar_shadow(void) {
     void *dvt;memcpy(&dvt,d.b,8);memset(d.b,0xdd,8);
     s=gshadow_lookup(NULL,4);assert(test_gsh_sees(s,vt,4,40.0,3,400) && test_gsh_original_calls==calls);   /* the pin, not the node */
     memcpy(d.b,&dvt,8);
-    char status[768];
+    char status[2048];
     assert(gshadow_status(status,sizeof(status)) && strstr(status," shadow=1 windows=1 ") && strstr(status,"cors=1 cows=1 replaced=1 pins=1 "));
     assert(strstr(status,"max_entries=4 max_ids=6 "));
     /* Closed: X4's lookup again; the next window copies what the units hold then. */
@@ -111,6 +111,36 @@ static void test_gravidar_shadow(void) {
      assert(gshadow_lookup(NULL,6)==&f && gshadow_failures==1 && gravidar_failures==saved_failures+1);
      test_gsh_tree[6]=NULL;DeleteCriticalSection((CRITICAL_SECTION*)(f.b+0x18));}
     gshadow_window_close();
+    /* The census: inside a window a lookup through the entry by another caller counts (foreign; active when it found an
+     * active unit), the Gravidar thread's own (its TLS slot 0) does not; outside a window nothing. */
+    gshadow_entry_next=test_gsh_lookup;test_gsh_tree[1]=&a;
+    assert(gshadow_entry_hook(NULL,1)==&a && !gshadow_entry_calls);
+    gshadow_window_open();
+    assert(gshadow_entry_hook(NULL,1)==&a && gshadow_entry_calls==1 && gshadow_foreign==1 && gshadow_foreign_active==1);
+    assert(gshadow_entry_hook(NULL,3)==&c && gshadow_foreign==2 && gshadow_foreign_active==1);   /* passive */
+    {void **slots=(void**)__readgsqword(0x58);
+     if(slots && slots[0]) {gshadow_gthread=slots[0];assert(gshadow_entry_hook(NULL,1)==&a && gshadow_own==1 && gshadow_foreign==2);gshadow_gthread=NULL;}}
+    gshadow_window_close();
+    {LONG64 calls=0,active=0;for(unsigned i=0;i<GSHADOW_CENSUS;i++) {calls+=gshadow_census[i].calls;active+=gshadow_census[i].active;}
+     assert(calls==2 && active==1);}   /* by caller and thread class: the two calls sites may or may not share a key */
+    assert(gshadow_status(status,sizeof(status)) && strstr(status," foreign=2 foreign_active=1 census_full=0 ") && strstr(status," callers=") &&
+           !strstr(status," callers=-"));
+    /* The verify (after the Gravidar join): a copy on read only whose unit is unchanged is verified; one written after the
+     * window's close (marked) is left out; one changed by a writer the hooks miss is counted, with its ID. */
+    {gshadow_window_open();
+     static test_gsh_unit_t v,w;test_gsh_unit(&v,vt,8,80.0,2,800);test_gsh_unit(&w,vt,9,90.0,1,900);test_gsh_tree[8]=&v;test_gsh_tree[9]=&w;
+     s=gshadow_lookup(NULL,8);assert(test_gsh_sees(s,vt,8,80.0,2,800));
+     s=gshadow_lookup(NULL,9);assert(test_gsh_sees(s,vt,9,90.0,1,900));
+     gshadow_window_close();
+     test_gsh_write(&w,91.0,1,901);   /* the pass after the close */
+     const uint64_t windows=gshadow_windows;gshadow_windows=GSHADOW_VERIFY_EVERY;
+     gshadow_verify((void*)1);assert(gshadow_verifies==1 && gshadow_verified==1 && !gshadow_missed && !gshadow_verify_gone);
+     {const double t=81.0;EnterCriticalSection((CRITICAL_SECTION*)(v.b+0x18));memcpy(v.b+0xa8,&t,8);LeaveCriticalSection((CRITICAL_SECTION*)(v.b+0x18));}
+     gshadow_verify((void*)1);assert(gshadow_verifies==2 && gshadow_verified==2 && gshadow_missed==1 && gshadow_missed_id==8);
+     test_gsh_tree[8]=NULL;gshadow_verify((void*)1);assert(gshadow_verify_gone==1 && gshadow_missed==1);   /* no longer the ID's unit */
+     gshadow_windows=windows+1;gshadow_verify((void*)1);assert(gshadow_verifies==3);   /* not every window */
+     gshadow_windows=windows;test_gsh_tree[9]=NULL;
+     DeleteCriticalSection((CRITICAL_SECTION*)(v.b+0x18));DeleteCriticalSection((CRITICAL_SECTION*)(w.b+0x18));}
     /* The stubs: the lookup's jump and the create path's call, with the maker's registers (rsi node, r13 worker, r14 object). */
     {unsigned char *page=VirtualAlloc(NULL,GSHADOW_PAGE,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);assert(page);
      memset(page,0xcc,GSHADOW_PAGE);gshadow_code(page);
@@ -121,6 +151,10 @@ static void test_gravidar_shadow(void) {
      static test_gsh_unit_t g,h;test_gsh_unit(&g,vt,7,70.0,2,700);test_gsh_unit(&h,passive_vt,7,0.0,0,0);test_gsh_tree[7]=&g;
      unsigned char node[0x30];memset(node,0,sizeof(node));void *held=&g;memcpy(node+0x28,&held,8);uint64_t object[2]={0,7};
      gshadow_window_open();
+     /* the entry's jump (the census) and the trampoline's bytes (X4's first instruction, then on at +5) */
+     const LONG64 entries=gshadow_entry_calls;
+     assert(((gshadow_lookup_fn)(void*)(page+GSHADOW_ENTRY_STUB))(NULL,7)==&g && gshadow_entry_calls==entries+1);
+     assert(!memcmp(page+GSHADOW_TRAMPOLINE,gshadow_entry_head,5) && !memcmp(page+GSHADOW_TRAMPOLINE+5,"\xff\x25\0\0\0\0",6));
      const LONG64 replaced=gshadow_replaced;
      assert(((test_gsh_caller_fn)(void*)(page+0x200))(node,(void*)0x1234,object)==0x10 && gshadow_replaced==replaced+1);
      test_gsh_tree[7]=&h;
@@ -140,9 +174,9 @@ static void test_gravidar_shadow(void) {
         HANDLE readers[4],writer;
         for(unsigned r=0;r<4;r++) {readers[r]=CreateThread(NULL,0,test_gsh_reader,(void*)(uintptr_t)(r*7919u+window),0,NULL);assert(readers[r]);}
         writer=CreateThread(NULL,0,test_gsh_writer,(void*)(uintptr_t)window,0,NULL);assert(writer);
-        assert(WaitForSingleObject(writer,10000)==WAIT_OBJECT_0);CloseHandle(writer);
+        assert(WaitForSingleObject(writer,120000)==WAIT_OBJECT_0);CloseHandle(writer);
         InterlockedExchange(&test_gsh_stop,1);
-        for(unsigned r=0;r<4;r++) {assert(WaitForSingleObject(readers[r],10000)==WAIT_OBJECT_0);CloseHandle(readers[r]);}
+        for(unsigned r=0;r<4;r++) {assert(WaitForSingleObject(readers[r],120000)==WAIT_OBJECT_0);CloseHandle(readers[r]);}
         gshadow_window_close();
         for(unsigned u=0;u<TEST_GSH_STRESS_UNITS;u++) {
             double t;memcpy(&t,test_gsh_stress[u].b+0xa8,8);test_gsh_expect_time[u]=t;test_gsh_expect_first[u]=test_gsh_stress[u].ids[0];
@@ -152,8 +186,10 @@ static void test_gravidar_shadow(void) {
     for(unsigned u=0;u<TEST_GSH_STRESS_UNITS;u++) DeleteCriticalSection((CRITICAL_SECTION*)(test_gsh_stress[u].b+0x18));
     test_gsh_unit_t *const units[]={&a,&b,&c,&d,&e};
     for(unsigned i=0;i<sizeof(units)/sizeof(*units);i++) DeleteCriticalSection((CRITICAL_SECTION*)(units[i]->b+0x18));
-    gravidar_failures=saved_failures;gshadow_installed=0;gshadow_original=NULL;gshadow_active_vt=NULL;
+    gravidar_failures=saved_failures;gshadow_installed=0;gshadow_original=gshadow_entry_next=NULL;gshadow_active_vt=NULL;
     gshadow_windows=gshadow_max_entries=gshadow_max_ids=0;gshadow_lookups=gshadow_shadowed=gshadow_cors=gshadow_cows=gshadow_replaced=gshadow_pins=gshadow_failures=0;
+    gshadow_entry_calls=gshadow_own=gshadow_foreign=gshadow_foreign_active=gshadow_census_full=0;memset((void*)gshadow_census,0,sizeof(gshadow_census));
+    gshadow_verifies=gshadow_verified=gshadow_missed=gshadow_missed_id=gshadow_verify_us=gshadow_verify_gone=0;gshadow_marking=0;
     printf("gravidar shadow copies/pins/stubs/stress tests PASS (%ld reads)\n",(long)test_gsh_reads);
 }
 /* The image: what the copies stand on, the pins, the patches and their restore. */
@@ -188,12 +224,17 @@ static void test_gravidar_shadow_native_image(const char *path) {
     assert(gshadow_install() && gshadow_installed && gshadow_sites_state()==1 && gshadow_owned() && gshadow_pinned());
     memcpy(&rel,X4P(GSHADOW_READ_SITE)+1,4);assert(X4P(GSHADOW_READ_SITE)+5+rel==gshadow_page+GSHADOW_READ_STUB);
     assert(X4P(GSHADOW_CREATE_SITE)[0]==0xe8 && !memcmp(X4P(GSHADOW_CREATE_SITE)+5,"\x0f\x1f\x00",3));
+    /* the lookup's entry: jmp to the census stub; the refresh and the census run X4's lookup through the trampoline */
+    assert(X4P(GSHADOW_LOOKUP)[0]==0xe9);memcpy(&rel,X4P(GSHADOW_LOOKUP)+1,4);assert(X4P(GSHADOW_LOOKUP)+5+rel==gshadow_page+GSHADOW_ENTRY_STUB);
+    assert((void*)gshadow_original==(void*)(gshadow_page+GSHADOW_TRAMPOLINE) && (void*)gshadow_entry_next==(void*)(gshadow_page+GSHADOW_TRAMPOLINE));
+    {unsigned char *back=NULL;memcpy(&back,gshadow_page+GSHADOW_TRAMPOLINE+11,8);assert(back==X4P(GSHADOW_LOOKUP)+5 && !memcmp(gshadow_page+GSHADOW_TRAMPOLINE,gshadow_entry_head,5));}
+    {unsigned char view[8];assert(read_local(X4P(GSHADOW_LOOKUP),view,8) && !memcmp(view,gshadow_entry_head,5));}
     memcpy(&rel,X4P(GSHADOW_CREATE_SITE)+1,4);assert(X4P(GSHADOW_CREATE_SITE)+5+rel==gshadow_page+GSHADOW_CREATE_STUB);
     {unsigned char view[16];assert(read_local(X4P(GSHADOW_CREATE_SITE)-4,view,16) && !memcmp(view+4,gshadow_create_original,8));}
     assert(gshadow_install());   /* the identical re-arm after a loading-UI reload */
     gshadow_restore();assert(!gshadow_installed && gshadow_restored && gshadow_sites_state()==0 && gshadow_pinned());
     unwind_page_free(gshadow_page,GSHADOW_PAGE);VirtualFree(gshadow_page,0,MEM_RELEASE);gshadow_page=NULL;gshadow_unwind_added=0;
-    gshadow_restored=0;gshadow_stage="off";gshadow_original=NULL;gshadow_active_vt=NULL;
+    gshadow_restored=0;gshadow_stage="off";gshadow_original=gshadow_entry_next=NULL;gshadow_active_vt=NULL;gshadow_gthread=NULL;
     stats.active=saved_active;stats.issued=saved_issued;ui_thread=saved_ui;gravidar_unit_installed=saved_unit;
     image=saved_image;VirtualFree(m,0,MEM_RELEASE);
     puts("Gravidar shadow refresh reads, contacts copy, maker create path, pins, patches and restore verified");

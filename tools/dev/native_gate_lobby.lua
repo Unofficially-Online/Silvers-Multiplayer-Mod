@@ -686,6 +686,7 @@ function UI.session_page(ftable, info)
       return 'The session has ended.'
     end
     return 'In the game. You are player ' .. tostring(info.slot) .. ' of ' .. tostring(info.clients) .. '.'
+      .. (type(info.seta) == 'string' and (' ' .. info.seta .. '.') or '')   -- the session's SETA rule (the probe's words)
   end
   local row = ftable:addRow(false, {fixed = true})
   UI.text(row, 2, cols - 1, status, 'status', nil, 'The game shares every step with the other players. Desyncs are '
@@ -782,7 +783,7 @@ local MAX_STARTS_SHOWN = 20               -- the Start dropdown's options at mos
 -- form: what the player chose or typed on the page; it outlives redraws (X4 draws the page anew for every state).
 -- form.start: the start chosen in the Start dropdown (a gamestart id of state.host_starts); nil: the state's default.
 local form = {public = false, players = MIN_PLAYERS, open = 0, name = '', code = '', start = nil, company = 'shared',
-  report_note = '', report_names = false, saves = {}}
+  seta = 'all', report_note = '', report_names = false, saves = {}}
 -- The form's Company: one company the players share (coop) or a company of each player's own (factions mode); HOST's
 -- last field company=shared|own (netplay.parse_host).
 local COMPANY_CHOICES = {
@@ -802,6 +803,18 @@ local lobby = {
   -- choice out (DROP_IN_OFF), and HOST never carries slots. Every drop-in path stays as it was: true turns them on again.
   drop_in = false,
 }
+-- The form's SETA: who has to vote before the game runs at SETA speed for everybody (lockstep_seta.h, docs/SETA.md);
+-- HOST's field seta=<rule> (netplay.parse_host), none for 'all' (the default). Fields of the lobby table: the page's main
+-- chunk is at LuaJIT's 200 locals.
+lobby.SETA_CHOICES = {
+  {id = 'all', text = 'SETA: all players vote', icon = '', displayremoveoption = false},
+  {id = 'majority', text = 'SETA: a majority votes', icon = '', displayremoveoption = false},
+  {id = 'host', text = 'SETA: the host decides', icon = '', displayremoveoption = false},
+  {id = 'off', text = 'SETA off', icon = '', displayremoveoption = false},
+}
+lobby.SETA_RULE_IDS = {all = true, majority = true, host = true, off = true}
+lobby.SETA_TIP = 'Each player presses SETA to vote; the game runs at SETA speed for everybody when the rule is met. '
+  .. 'Anyone pressing SETA again, danger to any player, a player joining or leaving, or a stall stops it and clears every vote.'
 X4LAN_LOBBY = lobby   -- tests reach it
 local DROP_IN_OFF = 'Drop-in joins are turned off in this version while we fix them'
 local function drop_in_on()
@@ -1343,7 +1356,8 @@ local function host()
   end
   local start = chosen_start()   -- HOST|...|<name>|<start> once the launcher listed the starts; without: its default
   local company = form.company == 'own' and '|company=own' or ''   -- shared: no field (the launcher's default, coop)
-  request('HOST|' .. public .. '|' .. players .. '|' .. name .. (start and ('|' .. start.id) or '') .. company)
+  local seta = (form.seta ~= 'all' and lobby.SETA_RULE_IDS[form.seta]) and ('|seta=' .. form.seta) or ''   -- all: no field
+  request('HOST|' .. public .. '|' .. players .. '|' .. name .. (start and ('|' .. start.id) or '') .. company .. seta)
 end
 
 local function join_typed()
@@ -1699,6 +1713,10 @@ local function host_rows(rows)
   end
   rows[#rows + 1] = {id = 'x4lan_lobby_company', name = 'Company', valuetype = 'dropdown', value = company_value,
     callback = choose_company, selectable = free, mouseOverText = COMPANY_TIP}
+  rows[#rows + 1] = {id = 'x4lan_lobby_seta', name = 'SETA', valuetype = 'dropdown',
+    value = function() return lobby.SETA_CHOICES, form.seta end,
+    callback = function(_, choice) if lobby.SETA_RULE_IDS[choice] then form.seta = choice end end,
+    selectable = free, mouseOverText = lobby.SETA_TIP}
   rows[#rows + 1] = {
     id = 'x4lan_lobby_name',
     name = 'Game name',
@@ -2600,6 +2618,13 @@ local function forms_table(form_table, width)
       form.company = id
     end
   end, free(), COMPANY_TIP)
+  row = form_table:addRow({id = 'x4lan_lobby_seta'}, {})
+  UI.text(row, 1, 1, 'SETA', free() and 'label' or 'inactive', nil, lobby.SETA_TIP)
+  UI.dropdown(row, 2, 3, lobby.SETA_CHOICES, form.seta, function(id)
+    if lobby.SETA_RULE_IDS[id] then
+      form.seta = id
+    end
+  end, free(), lobby.SETA_TIP)
   row = form_table:addRow({id = 'x4lan_lobby_public'}, {})
   UI.text(row, 1, 1, 'Visibility', free() and 'label' or 'inactive', nil, VISIBILITY_TIP)
   UI.dropdown(row, 2, 3, VISIBILITY_CHOICES, form.public and 'public' or 'private', function(id)

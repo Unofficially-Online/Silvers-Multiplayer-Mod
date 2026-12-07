@@ -24,10 +24,12 @@ SKIP = {'lockstep_ui_exports.h', 'lockstep_unwind.h', 'lockstep_thunk_unwind.h',
 IMAGE_ALIASES = ['pnat_base', 'pcov_base', 'cr_base', 'mfs_base', 'mdv_base', 'vcam_base', 'vev_base', 'image_base', 'x4_base']
 ALIASES = ['image'] + IMAGE_ALIASES
 # Operands that stay the running build's RVAs: the pin table is keyed by them (hash_ok), the coverage check reads the
-# running file's sections, job_rng's slot index is a heap offset.
-KEEP = {'lockstep_gate.c': ('(const unsigned char*)data', 'address'), 'lockstep_job_rng.h': ('s',)}
-# Forward uses that stay: the image's own extent in hash_ok, the macro itself.
-KEEP_FORWARD = {'lockstep_gate.c': ('x4_builds[x4_build].image_size',)}
+# running file's sections, job_rng's slot index is a heap offset, the userdata view's export table entries are the loader's.
+KEEP = {'lockstep_gate.c': ('(const unsigned char*)data', 'address'), 'lockstep_job_rng.h': ('s',),
+        'lockstep_userdata.h': ('stub',)}   # an export table entry holds the loader's RVA of our jump
+# Forward uses that stay: the image's own extent in hash_ok, the coverage check's .text from the running image's section
+# table (cov_in_text), the macro itself.
+KEEP_FORWARD = {'lockstep_gate.c': ('x4_builds[x4_build].image_size', 'sec[i].VirtualAddress')}
 
 
 IDENT = re.compile(r'[A-Za-z_]\w*')

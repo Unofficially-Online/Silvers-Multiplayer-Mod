@@ -777,6 +777,31 @@ class ShipBoardTests(unittest.TestCase):
         self.assertIn('position=aipilot_connection=con_pilot', lua.eval('reading(40)'))
         self.assertEqual(calls(g, 'seat'), ['seat:9100:con_pilot:5'])
 
+    def test_a_named_post_takes_that_posts_seat_and_none_without_one(self):
+        lua, g = self.seated_in_cockpit()
+        # the room has a gunner's position, the cockpit 9100 the pilot's: no post named takes the pilot's seat (as before); the
+        # gunner named takes the gunner's seat (the test op seat_menu 'gunner': back to a yacht's gunner post); a post the ship
+        # does not have finds nothing
+        lua.execute(r"""
+          SHIP.cockpit=9100
+          POSITIONS={['9001/Connection01']='gunner',['9100/con_pilot']='aipilot'}
+          local count=C.GetNumCompSlotPlayerActions
+          C.GetNumCompSlotPlayerActions=function(slot)
+            local key=tostring(tonumber(slot.component))..'/'..ffi.string(slot.connection)
+            if POSITIONS[key] then
+              return #SEAT_TYPES
+            end
+            return count(slot)
+          end
+          local find=X4LAN_MISSION_BOT.ship_seat
+          X4LAN_MISSION_BOT.ship_seat=function(ctx,ship,want) SEAT_CTX=ctx;SEAT_SHIP=ship;return find(ctx,ship,want) end""")
+        self.assertIn('position=aipilot_connection=con_pilot', lua.eval('reading(40)'))
+        seat = lua.eval("X4LAN_MISSION_BOT.ship_seat(SEAT_CTX,SEAT_SHIP,'gunner')")
+        self.assertEqual((seat['connection'], seat['position']), ('Connection01', 'gunner'))
+        self.assertIsNone(lua.eval("X4LAN_MISSION_BOT.ship_seat(SEAT_CTX,SEAT_SHIP,'engineering')"))
+        seat = lua.eval("X4LAN_MISSION_BOT.ship_seat(SEAT_CTX,SEAT_SHIP)")
+        self.assertEqual((seat['connection'], seat['position']), ('con_pilot', 'aipilot'))
+
     def test_no_control_position_in_the_cockpit_names_it_and_performs_nothing(self):
         lua, g = self.seated_in_cockpit()
         lua.execute('POSITIONS={}')

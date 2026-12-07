@@ -148,7 +148,7 @@ static int world_wait_phase(world_queue_phase_sample *s,void *tls) {
     s->main=GetCurrentThreadId()==main_thread;s->elapsed=now>=boot_started?now-boot_started:UINT64_MAX;
     /* No UI-thread assumption: exact importer caller is the observed scope.
      * Loading indicators are retained, not interpreted as an in-Load proof. */
-    s->eligible=ok && boot_mode && boot_phase==2 && !stats.issued && s->elapsed<=120000;return s->eligible;
+    s->eligible=ok && boot_mode && boot_phase==2 && !stats.issued && s->elapsed<=boot_limit_ms();return s->eligible;
 }
 #include "lockstep_world_wait_rng.h"
 #include "lockstep_ai_wait_rng.h"

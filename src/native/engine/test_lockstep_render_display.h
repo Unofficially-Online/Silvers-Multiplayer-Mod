@@ -12,7 +12,8 @@ static rdisp_xf test_rd_c,test_rd_s,test_rd_z,test_rd_q,test_rd_o;
 /* What the fake slot 10 saw. */
 static unsigned char *test_rd_seen_block[TRD_COUNT];
 static float test_rd_seen_pose[TRD_COUNT][16],test_rd_seen_entries[4][16];
-static int test_rd_foreign_block,test_rd_foreign_entry,test_rd_throw;
+static int test_rd_foreign_block,test_rd_foreign_entry,test_rd_throw,test_rd_switch;   /* test_rd_switch: X4 rebuilds the player camera's bank in slot 10 */
+static void test_rd_switch_view(void);
 static unsigned test_rd_calls;
 static unsigned char *test_rd_vc(unsigned which) {return test_rd_objects[which]+RDISP_VC+TRD_BANK*RDISP_VC_STRIDE;}
 static int test_rd_is_a(void *object,int cls) {return cls==RDISP_ZONE_CLASS && object==test_rd_objects[TRD_ZONE];}
@@ -63,6 +64,57 @@ static void test_rd_engine(void) {
     unsigned char **children=(unsigned char**)(test_rd_vc(TRD_ZONE)+RDISP_VC_CHILDREN);children[0]=(unsigned char*)test_rd_children;children[1]=(unsigned char*)(test_rd_children+4);
     memset(test_rd_camera+RDISP_EYE,0x33,RDISP_EYE_BYTES);
 }
+/* Stage 3 beyond the camera's zone (rdisp_sample_far): the sector's children are the camera's zone, a thing of its own
+ * that is no zone, a zone 5 km from the camera (a ship that moves near its origin, one 40 km out) and a zone 400 km off
+ * (a ship that moves). */
+enum {TRF_ZONE,TRF_SHIP,TRF_BEYOND,TRF_ZONE_AWAY,TRF_AWAY_SHIP,TRF_TURRET,TRF_COUNT};   /* TRF_TURRET: a part of the own ship (the camera's anchor) */
+static __declspec(align(16)) unsigned char test_rw_objects[TRF_COUNT][0x200],test_rw_blocks[TRF_COUNT][RDISP_BLOCK_BYTES];
+static unsigned char *test_rw_sector_children[4],*test_rw_zone_children[2],*test_rw_away_children[1],*test_rw_ship_children[2],*test_rw_seen[TRF_COUNT];
+static int test_rw_claims(uint64_t id) {return id==0x2000+TRF_TURRET;}
+static float test_rw_seen_pose[TRF_COUNT][16];
+static int test_rw_on;
+static unsigned char *test_rw_vc(unsigned which) {return test_rw_objects[which]+RDISP_VC+TRD_BANK*RDISP_VC_STRIDE;}
+static int test_rw_is_a(void *object,int cls) {
+    return cls==RDISP_ZONE_CLASS && (object==test_rd_objects[TRD_ZONE] || object==test_rw_objects[TRF_ZONE] || object==test_rw_objects[TRF_ZONE_AWAY]);
+}
+static void test_rw_pose(unsigned which,double n,rdisp_xf *x) {
+    if(which==TRF_ZONE) test_rd_xf(x,1,0.4,6000,2000,3000);
+    else if(which==TRF_ZONE_AWAY) test_rd_xf(x,1,0,400000,0,0);
+    else if(which==TRF_SHIP) test_rd_xf(x,2,0.03*n,100+25*n,-5*n,40);
+    else if(which==TRF_BEYOND) test_rd_xf(x,0,0.02*n,40000+25*n,0,0);
+    else if(which==TRF_TURRET) test_rd_xf(x,1,0.1*n,2,3,4);
+    else test_rd_xf(x,0,0.02*n,10*n,0,0);
+}
+static void test_rw_world(double n) {
+    for(unsigned i=0;i<TRF_COUNT;i++) {rdisp_xf x;float f[16];test_rw_pose(i,n,&x);test_rd_floats(&x,f);memcpy(test_rw_blocks[i],f,64);}
+}
+static void test_rw_vector(unsigned char *vc,unsigned char **begin,unsigned count) {
+    unsigned char **children=(unsigned char**)(vc+RDISP_VC_CHILDREN);children[0]=(unsigned char*)begin;children[1]=(unsigned char*)(begin+count);
+}
+/* After test_rd_engine. */
+static void test_rw_engine(void) {
+    memset(test_rw_objects,0,sizeof(test_rw_objects));memset(test_rw_blocks,0,sizeof(test_rw_blocks));
+    unsigned char *parents[TRF_COUNT]={test_rd_objects[TRD_SECTOR],test_rw_objects[TRF_ZONE],test_rw_objects[TRF_ZONE],test_rd_objects[TRD_SECTOR],
+        test_rw_objects[TRF_ZONE_AWAY],test_rd_objects[TRD_SHIP]};
+    for(unsigned i=0;i<TRF_COUNT;i++) {
+        *(uint64_t*)(test_rw_objects[i]+RDISP_ID)=0x2000+i;
+        *(unsigned char**)test_rw_vc(i)=parents[i];*(unsigned char**)(test_rw_vc(i)+RDISP_VC_BLOCK)=test_rw_blocks[i];
+        memset(test_rw_blocks[i]+0x40,0x5a,RDISP_BLOCK_BYTES-0x40);
+    }
+    test_rw_sector_children[0]=test_rd_objects[TRD_ZONE];test_rw_sector_children[1]=test_rd_objects[TRD_ELSEWHERE];
+    test_rw_sector_children[2]=test_rw_objects[TRF_ZONE];test_rw_sector_children[3]=test_rw_objects[TRF_ZONE_AWAY];
+    test_rw_vector(test_rd_vc(TRD_SECTOR),test_rw_sector_children,4);
+    test_rw_zone_children[0]=test_rw_objects[TRF_SHIP];test_rw_zone_children[1]=test_rw_objects[TRF_BEYOND];
+    test_rw_vector(test_rw_vc(TRF_ZONE),test_rw_zone_children,2);
+    test_rw_away_children[0]=test_rw_objects[TRF_AWAY_SHIP];test_rw_vector(test_rw_vc(TRF_ZONE_AWAY),test_rw_away_children,1);
+    /* The own ship's children: its turret, and (never a child in X4; the walk must skip a chain member) the zone. */
+    test_rw_ship_children[0]=test_rw_objects[TRF_TURRET];test_rw_ship_children[1]=test_rd_objects[TRD_ZONE];
+    test_rw_vector(test_rd_vc(TRD_SHIP),test_rw_ship_children,2);
+}
+static int test_rw_engine_blocks(void) {
+    for(unsigned i=0;i<TRF_COUNT;i++) if(*(unsigned char**)(test_rw_vc(i)+RDISP_VC_BLOCK)!=test_rw_blocks[i]) return 0;
+    return 1;
+}
 /* A second camera of the universe's list (a cutscene's: the comm monitor's camera in a caller's cockpit), anchored in
  * test_rd_cut_anchor: its bank as the refill writes it, what the fake slot 10 saw of it, a foreign write into it. */
 static __declspec(align(16)) unsigned char test_rd_cut[0x900];
@@ -84,9 +136,15 @@ static void test_rd_original(void *self) {
         assert(!memcmp(test_rd_seen_block[i]+0x40,test_rd_blocks[i]+0x40,RDISP_BLOCK_BYTES-0x40));
     }
     for(unsigned i=0;i<4;i++) memcpy(test_rd_seen_entries[i],test_rd_entry(i),64);
+    if(test_rw_on) for(unsigned i=0;i<TRF_COUNT;i++) {
+        test_rw_seen[i]=*(unsigned char**)(test_rw_vc(i)+RDISP_VC_BLOCK);
+        assert(!((uintptr_t)test_rw_seen[i]&15));memcpy(test_rw_seen_pose[i],test_rw_seen[i],64);
+        assert(!memcmp(test_rw_seen[i]+0x40,test_rw_blocks[i]+0x40,RDISP_BLOCK_BYTES-0x40));
+    }
     memset(test_rd_camera+RDISP_EYE,0xab,RDISP_EYE_BYTES);   /* the render's eye, from the bank */
     if(test_rd_foreign_block) *(unsigned char**)(test_rd_vc(TRD_OTHER)+RDISP_VC_BLOCK)=test_rd_predicted;
     if(test_rd_foreign_entry) test_rd_entry(2)[0]+=1.0f;
+    if(test_rd_switch) test_rd_switch_view();
     if(test_rd_throw) RaiseException(0xe0525232,0,0,NULL);
 }
 /* Slot 10 that touches no fake object (the native-image boot point). */
@@ -313,8 +371,9 @@ static void test_rd_flow(void) {
            *(unsigned char**)(test_rd_vc(TRD_OTHER)+RDISP_VC_BLOCK)==test_rd_predicted);
     *(unsigned char**)(test_rd_vc(TRD_OTHER)+RDISP_VC_BLOCK)=test_rd_blocks[TRD_OTHER];rdisp_failures=0;rdisp_why="-";rdisp_stage="live";
     test_rd_foreign_entry=1;memcpy(before[2],test_rd_entry(2),64);test_rd_render(0.5);test_rd_foreign_entry=0;
-    assert(!rdisp_check() && !strcmp(rdisp_why,"camera_foreign") && memcmp(test_rd_entry(2),before[2],64) && test_rd_engine_blocks());
-    rdisp_failures=0;rdisp_why="-";
+    /* ...the bank: X4's own (a view change), counted, the whole bank left, the session goes on. */
+    assert(rdisp_check() && !strcmp(rdisp_why,"-") && rdisp_foreign==2 && memcmp(test_rd_entry(2),before[2],64) && test_rd_engine_blocks());
+    assert(!rdisp_cam_open_count && !rdisp_eye_open);
     /* Nested entry. */
     rdisp_window=1;rdisp_open=1;assert(!rdisp_enter() && rdisp_nested==1 && !rdisp_check());rdisp_open=0;rdisp_failures=0;rdisp_why="-";
     /* Interpolate: the step frame draws the previous step, render-only frames half way; the camera likewise. */
@@ -343,6 +402,92 @@ static void test_rd_flow(void) {
     gate_tick_hz=saved_hz;rf_fps=saved_fps;render_rng_mode=saved_mode;stats.issued=saved_issued;stats.active=0;
     render_rng_calls=render_rng_steps=render_rng_unknown=render_rng_ids=0;render_rng_frame=UINT64_MAX;rf_slot10_r_us=rf_slot10_step_us=rf_slot10_r_calls=0;
 }
+/* Stage 3 beyond the camera's zone: the near zone's ship is an item of its own zone and is drawn moving, the ship 40 km
+ * out, the zone 400 km off and its ship are left alone; off (native_gate_render_wide=false): the camera's zone only; a
+ * change of zone is one step without motion; the arming. */
+static unsigned test_rw_failed;
+static void test_rw_fail(int line,const char *what) {
+    ++test_rw_failed;
+    printf("render wide FAILED line %d: %s\n  items=%u far=%u/%u near=%u walked=%llu beyond=%llu capped=%llu no_sector=%llu swapped=%llu restores=%llu claimed=%llu reparented=%llu\n",line,what,
+        rdisp_item_count[rdisp_gen],rdisp_far_count,rdisp_far_items,rdisp_near_items,(unsigned long long)rdisp_far_walked,(unsigned long long)rdisp_far_beyond,
+        (unsigned long long)rdisp_far_capped,(unsigned long long)rdisp_far_no_sector,(unsigned long long)rdisp_swapped,(unsigned long long)rdisp_restores,
+        (unsigned long long)rdisp_claimed_n,(unsigned long long)rdisp_reparented);
+    for(unsigned i=0;i<rdisp_item_count[rdisp_gen];i++) {const rdisp_item *it=&rdisp_items[rdisp_gen][i];printf("  item %u id=%llx motion=%d moved=%d snap=%d\n",i,(unsigned long long)it->id,it->motion,it->moved,it->snap);}
+    fflush(stdout);
+}
+#define TRW_CHECK(c) do {if(!(c)) test_rw_fail(__LINE__,#c);} while(0)
+static void test_rd_far_step(uint64_t tick,double n) {test_rw_world(n);test_rd_step(tick,n);}
+static void test_rd_far(void) {
+    unsigned saved_hz=gate_tick_hz,saved_fps=rf_fps;int saved_mode=render_rng_mode,saved_far=rdisp_wide_on,saved_used=used;uint64_t saved_issued=stats.issued;
+    int (*saved_claimed)(uint64_t)=rdisp_claimed;rdisp_claimed=NULL;rdisp_claimed_n=0;rdisp_near_items_max=rdisp_near_capped=0;
+    gate_tick_hz=30;rf_fps=60;stats.active=1;render_rng_mode=RENDER_RNG_SPLIT;rf_ready_flag=1;rdisp_is_a_override=test_rw_is_a;
+    /* The arming: before the start either way, after it only what it is. */
+    TRW_CHECK(rdisp_wide_on==0 && rdisp_wide_arm(1,0) && rdisp_wide_on==1 &&   /* the gate's own: off (5 Dec) */
+              rdisp_wide_arm(0,0) && !rdisp_wide_on && rdisp_wide_arm(0,1) && !rdisp_wide_arm(1,1) && !rdisp_wide_arm(2,0) && rdisp_wide_arm(1,0) && rdisp_wide_on==1);
+    test_rd_engine();test_rw_engine();test_rd_reset(RDISP_EXTRAPOLATE,RDISP_EXTRAPOLATE);test_rw_on=1;
+    rdisp_far_samples=rdisp_far_zones_max=rdisp_far_items_max=rdisp_far_walked=rdisp_far_capped=rdisp_far_beyond=rdisp_far_no_sector=rdisp_far_shots=0;
+    test_rd_far_step(10,1);
+    TRW_CHECK(rdisp_item_count[rdisp_gen]==5 && rdisp_far_count==1 && rdisp_far_items==1 && rdisp_far_samples==1 && rdisp_far_walked==1 && rdisp_far_beyond==1);
+    TRW_CHECK(rdisp_near_items==1 && !rdisp_near_capped);
+    TRW_CHECK(rdisp_far_list[0].zone==test_rw_objects[TRF_ZONE] && rdisp_far_zone(test_rw_objects[TRF_ZONE]) && !rdisp_far_zone(test_rd_objects[TRD_ZONE]) &&
+           !rdisp_far_zone(test_rw_objects[TRF_ZONE_AWAY]) && !rdisp_far_capped && !rdisp_far_no_sector && !rdisp_items_partial);
+    test_rd_far_step(11,2);
+    int k=rdisp_lookup(rdisp_gen,test_rw_objects[TRF_SHIP]),t=rdisp_lookup(rdisp_gen,test_rw_objects[TRF_TURRET]);
+    TRW_CHECK(k==4 && rdisp_items[rdisp_gen][k].moved && rdisp_items[rdisp_gen][k].parent==test_rw_objects[TRF_ZONE] && rdisp_items[rdisp_gen][1].moved);
+    TRW_CHECK(t==3 && rdisp_items[rdisp_gen][t].moved && rdisp_items[rdisp_gen][t].parent==test_rd_objects[TRD_SHIP] && rdisp_lookup(rdisp_gen,test_rd_objects[TRD_ZONE])<0);
+    TRW_CHECK(rdisp_lookup(rdisp_gen,test_rw_objects[TRF_BEYOND])<0 && rdisp_lookup(rdisp_gen,test_rw_objects[TRF_AWAY_SHIP])<0 &&
+           rdisp_lookup(rdisp_gen,test_rw_objects[TRF_ZONE])<0 && rdisp_lookup(rdisp_gen,test_rd_objects[TRD_ELSEWHERE])<0);
+    TRW_CHECK(test_rw_seen[TRF_SHIP]==test_rw_blocks[TRF_SHIP] && test_rw_seen[TRF_TURRET]==test_rw_blocks[TRF_TURRET]);   /* extrapolate: the step frame as simulated */
+    /* A render-only frame half a step on: the near zone's ship drawn advanced in its own zone, everything else of the far world as it is. */
+    test_rd_render(0.5);
+    rdisp_xf x,o,s,c;test_rw_pose(TRF_SHIP,2.5,&x);test_rd_poses(2.5,&c,&s,&o);
+    TRW_CHECK(test_rw_seen[TRF_SHIP]!=test_rw_blocks[TRF_SHIP] && test_rd_near(test_rw_seen_pose[TRF_SHIP],&x,1e-5));
+    test_rw_pose(TRF_TURRET,2.5,&x);   /* the own ship's turret: turned on in the ship */
+    TRW_CHECK(test_rw_seen[TRF_TURRET]!=test_rw_blocks[TRF_TURRET] && test_rd_near(test_rw_seen_pose[TRF_TURRET],&x,1e-5));
+    TRW_CHECK(test_rw_seen[TRF_BEYOND]==test_rw_blocks[TRF_BEYOND] && test_rw_seen[TRF_ZONE]==test_rw_blocks[TRF_ZONE] &&
+           test_rw_seen[TRF_ZONE_AWAY]==test_rw_blocks[TRF_ZONE_AWAY] && test_rw_seen[TRF_AWAY_SHIP]==test_rw_blocks[TRF_AWAY_SHIP]);
+    TRW_CHECK(test_rd_seen_block[TRD_OTHER]!=test_rd_blocks[TRD_OTHER] && test_rd_near(test_rd_seen_pose[TRD_OTHER],&o,1e-5));
+    TRW_CHECK(test_rd_engine_blocks() && test_rw_engine_blocks() && rdisp_swapped==4 && rdisp_restores==4 && rdisp_check() && !rdisp_open && !rdisp_swap_count);
+    /* Another display layer's component (the foot layer's figures): left to it. */
+    rdisp_claimed=test_rw_claims;test_rd_render(0.5);rdisp_claimed=NULL;
+    TRW_CHECK(rdisp_claimed_n==1 && test_rw_seen[TRF_TURRET]==test_rw_blocks[TRF_TURRET] && test_rw_seen[TRF_SHIP]!=test_rw_blocks[TRF_SHIP] && rdisp_swapped==7 &&
+           test_rw_engine_blocks() && rdisp_check());
+    char text[512];
+    TRW_CHECK(rdisp_wide_status(text,sizeof(text)) && strstr(text,"on=1 zones=1 zones_max=1 items=1 items_max=1 samples=2 walked=2 beyond=2 capped=0 no_sector=0 ") &&
+           strstr(text," near=1 near_max=1 near_capped=0 claimed=1") &&
+           !rdisp_wide_status(text,16));
+    /* A change of zone (the ship now a child of the camera's zone): one step without motion, then its motion there. */
+    uint64_t reparented=rdisp_reparented;
+    *(unsigned char**)test_rw_vc(TRF_SHIP)=test_rd_objects[TRD_ZONE];test_rd_children[4]=test_rw_objects[TRF_SHIP];
+    test_rw_vector(test_rd_vc(TRD_ZONE),test_rd_children,5);test_rw_vector(test_rw_vc(TRF_ZONE),test_rw_zone_children+1,1);
+    test_rd_far_step(12,3);k=rdisp_lookup(rdisp_gen,test_rw_objects[TRF_SHIP]);
+    TRW_CHECK(rdisp_reparented==reparented+1 && k>=0 && !rdisp_items[rdisp_gen][k].moved && !rdisp_items[rdisp_gen][k].motion &&
+           rdisp_items[rdisp_gen][k].parent==test_rd_objects[TRD_ZONE] && rdisp_far_items==0 && rdisp_far_count==1);
+    test_rd_render(0.5);TRW_CHECK(test_rw_seen[TRF_SHIP]==test_rw_blocks[TRF_SHIP] && test_rd_seen_block[TRD_OTHER]!=test_rd_blocks[TRD_OTHER]);
+    test_rd_far_step(13,4);k=rdisp_lookup(rdisp_gen,test_rw_objects[TRF_SHIP]);TRW_CHECK(k>=0 && rdisp_items[rdisp_gen][k].moved);
+    /* Interpolate: the step frame draws the far ship one step back, a render-only frame half way. */
+    test_rd_engine();test_rw_engine();test_rd_reset(RDISP_INTERPOLATE,RDISP_INTERPOLATE);
+    test_rd_far_step(20,1);test_rd_far_step(21,2);test_rw_pose(TRF_SHIP,1,&x);
+    TRW_CHECK(test_rw_seen[TRF_SHIP]!=test_rw_blocks[TRF_SHIP] && test_rd_near(test_rw_seen_pose[TRF_SHIP],&x,1e-5) && test_rw_engine_blocks());
+    test_rd_render(0.5);test_rw_pose(TRF_SHIP,1.5,&x);
+    TRW_CHECK(test_rd_near(test_rw_seen_pose[TRF_SHIP],&x,1e-5) && test_rd_engine_blocks() && test_rw_engine_blocks() && rdisp_check());
+    /* Off: the camera's zone only, as before. */
+    rdisp_wide_on=0;test_rd_engine();test_rw_engine();test_rd_reset(RDISP_EXTRAPOLATE,RDISP_EXTRAPOLATE);
+    test_rd_far_step(30,1);test_rd_far_step(31,2);test_rd_render(0.5);
+    TRW_CHECK(!rdisp_near_items && test_rw_seen[TRF_TURRET]==test_rw_blocks[TRF_TURRET]);
+    TRW_CHECK(rdisp_item_count[rdisp_gen]==3 && !rdisp_far_count && !rdisp_far_items && test_rw_seen[TRF_SHIP]==test_rw_blocks[TRF_SHIP] &&
+           test_rd_seen_block[TRD_OTHER]!=test_rd_blocks[TRD_OTHER] && rdisp_swapped==2 && test_rw_engine_blocks() && rdisp_check());
+    TRW_CHECK(rdisp_wide_status(text,sizeof(text)) && strstr(text,"on=0 zones=0 "));
+    rdisp_wide_on=saved_far;test_rw_on=0;used=saved_used;rdisp_claimed=saved_claimed;rdisp_claimed_n=0;rdisp_near_items=0;rdisp_near_items_max=rdisp_near_capped=0;
+    rdisp_armed=0;rdisp_active=0;rdisp_camera_mode=rdisp_motion_mode=RDISP_OFF;rdisp_stage="off";rdisp_rows_on=0;rdisp_is_a_override=NULL;
+    rdisp_cam_reset();rdisp_items_reset();rf_ready_flag=0;rf_gap_first=rf_interval=rf_estimate=rf_frame_start=0;
+    rdisp_far_samples=rdisp_far_zones_max=rdisp_far_items_max=rdisp_far_walked=rdisp_far_capped=rdisp_far_beyond=rdisp_far_no_sector=rdisp_far_shots=0;
+    *(unsigned char**)(X4P(RDISP_UNIVERSE))=NULL;*(uint32_t*)(X4P(RDISP_VIEW_INDEX))=0;
+    gate_tick_hz=saved_hz;rf_fps=saved_fps;render_rng_mode=saved_mode;stats.issued=saved_issued;stats.active=0;
+    render_rng_calls=render_rng_steps=render_rng_unknown=render_rng_ids=0;render_rng_frame=UINT64_MAX;rf_slot10_r_us=rf_slot10_step_us=rf_slot10_r_calls=0;
+    render_rng_failures=0;render_rng_stage="idle";
+    assert(!test_rw_failed);
+}
 /* The camera follows the presented own ship (rdisp_follow_enter), here with render-only frames off as the session defaults
  * run: the predictor's swap left as opred_present_enter leaves it, slot 10 through the real wrapper. */
 static void test_rd_follow_swap(const rdisp_xf *predicted) {
@@ -358,7 +503,52 @@ static void test_rd_follow_unswap(void) {
 }
 static void test_rd_follow_counters(void) {
     opred_follow_written=opred_follow_restored=opred_follow_eye=opred_follow_rdisp=opred_follow_outside=0;
-    opred_follow_parent=opred_follow_table=opred_follow_cached=0;opred_failures=0;opred_stage="live";
+    opred_follow_parent=opred_follow_table=opred_follow_cached=opred_follow_replaced=0;opred_failures=0;opred_stage="live";
+}
+/* X4 rebuilds the player camera's bank inside slot 10 (a view change): 1 the poses, 2 the table moved to the heap, 3 fewer
+ * entries, 4 another anchor and key, 5 another camera, 6 one entry the gate did not write. */
+static __declspec(align(16)) unsigned char test_rd_heap[16*RDISP_ENTRY],test_rd_camera2[0x900];
+static unsigned char *test_rd_bank(void) {return test_rd_camera+RDISP_TABLE+TRD_BANK*RDISP_TABLE_STRIDE;}
+static void test_rd_switch_view(void) {
+    unsigned char *table=test_rd_bank();
+    if(test_rd_switch==1) for(unsigned i=0;i<4;i++) test_rd_entry(i)[0]+=7.0f;
+    else if(test_rd_switch==2) {memcpy(test_rd_heap,table+RDISP_TABLE_ENTRIES,4*RDISP_ENTRY);*(uint64_t*)(table+RDISP_TABLE_CAPACITY)=16;*(unsigned char**)(table+RDISP_TABLE_ENTRIES)=test_rd_heap;}
+    else if(test_rd_switch==3) *(uint64_t*)(table+RDISP_TABLE_COUNT)=3;
+    else if(test_rd_switch==4) {*(unsigned char**)table=test_rd_objects[TRD_OTHER];*(unsigned char**)(table+RDISP_TABLE_ENTRIES+RDISP_ENTRY)=test_rd_objects[TRD_OTHER];}
+    else if(test_rd_switch==5) *(unsigned char**)(test_rd_universe+RDISP_CAMERA)=test_rd_camera2;
+    else if(test_rd_switch==6) test_rd_entry(1)[1]+=3.0f;
+}
+/* The hand test of 6 Dec: client 2 presses the external view while its own ship (slot 2) is presented. */
+static void test_rd_follow_view_change(const rdisp_xf *predicted) {
+    static unsigned char bank[sizeof(test_rd_camera)],after[sizeof(test_rd_camera)];
+    uint64_t cameras=*(uint64_t*)(test_rd_universe+RDISP_CAMERA_LIST_COUNT);
+    *(uint64_t*)(test_rd_universe+RDISP_CAMERA_LIST_COUNT)=0;memcpy(bank,test_rd_camera,sizeof(bank));
+    for(int render=0;render<2;render++) for(int kind=1;kind<=6;kind++) {
+        test_rd_follow_counters();test_rd_follow_unswap();test_rd_follow_swap(predicted);
+        memcpy(opred_blocks[1],opred_blocks[0],sizeof(opred_blocks[1]));*opred_open_at[0]=(unsigned char*)opred_blocks[1];
+        opred_open_at[1]=opred_open_at[0];opred_open_object[1]=opred_open_object[0];opred_open_at[0]=NULL;opred_open_object[0]=NULL;
+        if(render) test_rd_timing(0.5);
+        test_rd_switch=kind;test_rd_slot10(render);test_rd_switch=0;
+        assert(opred_follow_written==1 && !opred_follow_restored && opred_follow_replaced==1 && !opred_follow_eye && !rfol_open && !rfol_eye_open);
+        assert(!opred_failures && !strcmp(opred_stage,"live"));      /* the session goes on (opred_check_live) */
+        /* X4's bank and eye exactly as slot 10 left them: nothing of the old view written into them, or through the old pointers. */
+        memcpy(after,bank,sizeof(after));memcpy(after+RDISP_TABLE,test_rd_camera+RDISP_TABLE,2*RDISP_TABLE_STRIDE);memset(after+RDISP_EYE,0xab,RDISP_EYE_BYTES);
+        assert(!memcmp(after,test_rd_camera,sizeof(after)));
+        if(kind!=2) for(unsigned i=0;i<4;i++) {
+            float want[16];memcpy(want,test_rd_seen_entries[i],64);
+            if(kind==1) want[0]+=7.0f;
+            if(kind==6 && i==1) want[1]+=3.0f;
+            assert(!memcmp(test_rd_entry(i),want,64));
+        } else for(unsigned i=0;i<4;i++) assert(!memcmp(test_rd_heap+i*RDISP_ENTRY+RDISP_ENTRY_POSE,test_rd_seen_entries[i],64));
+        /* The next call, the bank refilled by X4: predicted and put back as ever. */
+        memcpy(test_rd_camera,bank,sizeof(bank));*(unsigned char**)(test_rd_universe+RDISP_CAMERA)=test_rd_camera;
+        test_rd_slot10(0);
+        assert(opred_follow_written==2 && opred_follow_restored==1 && opred_follow_replaced==1 && !opred_failures);
+        assert(memcmp(test_rd_seen_entries[2],bank+(test_rd_bank()-test_rd_camera)+RDISP_TABLE_ENTRIES+2*RDISP_ENTRY+RDISP_ENTRY_POSE,64));
+        assert(!memcmp(test_rd_bank(),bank+(test_rd_bank()-test_rd_camera),RDISP_TABLE_STRIDE));
+        memcpy(test_rd_camera,bank,sizeof(bank));
+    }
+    *(uint64_t*)(test_rd_universe+RDISP_CAMERA_LIST_COUNT)=cameras;test_rd_follow_unswap();test_rd_follow_counters();
 }
 static void test_rd_follow(void) {
     unsigned saved_hz=gate_tick_hz,saved_fps=rf_fps;int saved_mode=render_rng_mode;uint64_t saved_issued=stats.issued;
@@ -420,10 +610,11 @@ static void test_rd_follow(void) {
     assert(opred_follow_table==1 && opred_follow_written==written);*(unsigned char**)(test_rd_universe+RDISP_CAMERA)=test_rd_camera;
     for(unsigned i=0;i<4;i++) assert(!memcmp(test_rd_entry(i),before[i],64));
     assert(!opred_failures && test_rd_calls==7);
-    /* Fail closed: a foreign write into a followed entry stays and stops the gate (184). */
+    /* X4 rewrites a followed entry in slot 10: the bank stays X4's, counted, no failure (stop 184 until 6 Dec). */
     test_rd_foreign_entry=1;test_rd_slot10(0);test_rd_foreign_entry=0;
-    assert(opred_failures==1 && !strcmp(opred_stage,"follow_foreign") && memcmp(test_rd_entry(2),before[2],64) && !rfol_open);
-    memcpy(test_rd_entry(2),before[2],64);test_rd_follow_counters();
+    assert(!opred_failures && opred_follow_replaced==1 && memcmp(test_rd_entry(2),before[2],64) && !rfol_open);
+    for(unsigned i=0;i<4;i++) memcpy(test_rd_entry(i),before[i],64);
+    test_rd_follow_view_change(&predicted);test_rd_follow_swap(&predicted);
     /* An exception in slot 10: the wrapper's __finally puts the bank back. */
     test_rd_throw=1;assert(test_rd_slot10_throwing());test_rd_throw=0;
     for(unsigned i=0;i<4;i++) assert(!memcmp(test_rd_entry(i),before[i],64));
@@ -486,7 +677,7 @@ static void test_rd_others(void) {
     /* A foreign write into a followed entry: it stays, counted, the gate goes on (X4's own bank). */
     for(unsigned i=0;i<4;i++) memcpy(before[i],test_rd_cut_entry(i),64);
     test_rd_cut_foreign=1;test_rd_render(0.5);test_rd_cut_foreign=0;
-    assert(rdisp_oth_foreign==1 && rdisp_oth_written==2 && memcmp(test_rd_cut_entry(2),before[2],64) && !memcmp(test_rd_cut_entry(3),before[3],64));
+    assert(rdisp_oth_foreign==1 && rdisp_oth_written==2 && memcmp(test_rd_cut_entry(2),before[2],64) && !memcmp(test_rd_cut_entry(3),test_rd_cut_seen[3],64));
     assert(!rdisp_failures && rdisp_check());
     test_rd_cut_bank(&test_rd_o);
     /* An exception in slot 10: the wrapper's __finally puts the bank back. */
@@ -672,13 +863,15 @@ static void test_rd_smooth(void) {
     rdisp_clock_mode=RDISP_CLOCK_GAP;rdisp_clock_valid=0;rdisp_clock_resets=0;rdisp_auto_behind=0;rdisp_auto_switches=0;rdisp_smooth_p=0;
 }
 static void test_render_display(void) {
-    test_rd_math();test_rd_offset();test_rd_arm();test_rd_boot_point();test_rd_flow();test_rd_follow();test_rd_others();test_rd_clock();test_rd_smooth();test_rd_pace();
+    test_rd_math();test_rd_offset();test_rd_arm();test_rd_boot_point();test_rd_flow();test_rd_far();test_rd_follow();test_rd_others();test_rd_clock();test_rd_smooth();test_rd_pace();
     puts("render display: pose arithmetic, display offset, arming (through the Lua binding before the start, image NULL: no engine "
          "read; pins on the first tick), the boot point (no camera, empty bank), extrapolate and interpolate on fake engine memory "
          "through the render wrapper (objects swapped and restored, the camera bank following camera and own ship, predictor swap and "
          "override, stale, snap, re-identified, foreign writes fail closed, exception unwind, nesting), the bank following a "
          "predictor's swap in every frame without render frames (step and render-only, eye, skip after stage 2/3, outside the "
-         "chain, parent, no bank, foreign, unwind, nesting) PASS");
+         "chain, parent, no bank, foreign, unwind, nesting), stage 3 beyond the camera's zone (a near zone's ship drawn moving in "
+         "its own zone, 40 km out and a zone 400 km off left alone, a change of zone, interpolate, off, arming) and below it (the "
+         "own ship's turret turned on in the ship, a chain member skipped, another layer's component left to it) PASS");
 }
 static void test_render_display_native_image(const char *path) {
     unsigned char *prior=image;int saved=rdisp_pins_checked;

@@ -1,5 +1,6 @@
 /* Actual production writer helpers over owned memory and typed synthetic
  * originals. Real Windows SEH, no X4 instruction or hook installation. */
+#define X4LAN_GATE_TEST   /* compile only what these tests reach (lockstep_gate.c) */
 #include "lockstep_gate.c"
 #ifdef NDEBUG
 #undef NDEBUG

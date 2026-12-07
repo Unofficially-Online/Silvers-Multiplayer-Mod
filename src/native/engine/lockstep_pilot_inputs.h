@@ -72,6 +72,11 @@ static pilot_slot pilot_slots[PILOT_SLOTS];
 static pilot_staged pilot_ring[PILOT_RING];
 static pilot_local pilot_locals[PILOT_LOCAL_RING];
 static unsigned pilot_slot_count,pilot_source,pilot_delay,pilot_suppress;
+/* The delay that follows the step rate (lockstep_pilot_early.h "follows"): pilot_delay is then that of the record this step
+ * applies; a record captured now may have another (pilot_delay_for), and a step may have none (pilot_held). */
+static unsigned (*pilot_delay_of)(uint64_t capture);   /* NULL: pilot_delay for every record */
+static int pilot_held;
+static __attribute__((unused)) unsigned pilot_delay_for(uint64_t capture) {return pilot_delay_of?pilot_delay_of(capture):pilot_delay;}
 static uint64_t pilot_start,pilot_stop,pilot_frames,pilot_frame_tick,pilot_original_word,pilot_patched_word;
 static int pilot_armed,pilot_installed,pilot_restored,pilot_controls_owned,pilot_capture_checked,pilot_suppress_checked;
 static uint32_t pilot_controls_base,pilot_controls_seen;
@@ -385,9 +390,16 @@ static int pilot_config_valid(unsigned count,unsigned source,unsigned delay,uint
     return source==PILOT_SOURCE_WIRE && delay>=PILOT_DELAY_MIN && delay<=PILOT_DELAY_MAX && start>delay;
 }
 /* A wire record captured at c arrives with the permit for c+1+k (protocol 4
- * window k, 0 for protocol 3) and must be staged before its apply tick c+delay. */
+ * window k, 0 for protocol 3) and must be staged before its apply tick c+delay; with native_gate_pilot_early
+ * (lockstep_pilot_early.h) before that tick's replay, so delay k+1 is enough. */
+static int pilot_early;
+static int pearly_stage(uint64_t tick,const char **why);
+static void pearly_note(uint64_t tick);
+static void pearly_delay(uint64_t tick);
+static int pearly_ledger_at(uint64_t tick,uint32_t *out);
+static int pearly_ready(void);
 static int pilot_delay_covers(unsigned source,unsigned delay,unsigned lookahead) {
-    return source!=PILOT_SOURCE_WIRE || delay>=PILOT_DELAY_MIN+lookahead;
+    return source!=PILOT_SOURCE_WIRE || delay>=PILOT_DELAY_MIN-(pilot_early?1u:0u)+lookahead;
 }
 static volatile LONG64 pilot_highway_ticks;static uint64_t pilot_highway_first;static unsigned pilot_highway_slot;   /* resolves as highway traffic */
 static int pilot_arm(const char *manifest,unsigned source,unsigned delay,uint64_t start,uint64_t stop,unsigned suppress) {
@@ -407,6 +419,7 @@ static int pilot_arm(const char *manifest,unsigned source,unsigned delay,uint64_
     pilot_dropped=0;memset(pilot_drop_from,0,sizeof(pilot_drop_from));pilot_drop_skips=0;pilot_highway_ticks=0;pilot_highway_first=0;pilot_highway_slot=0;
     for(unsigned i=0;i<count;i++) pilot_slots[i].saved=saved[i];
     pilot_slot_count=count;pilot_source=source;pilot_delay=delay;pilot_start=start;pilot_stop=stop;pilot_suppress=suppress;
+    pilot_delay_of=NULL;pilot_held=0;
     pilot_armed=1;pilot_stage="armed";return 1;
 }
 /* Saved IDs map one way only: the single runtime ID with that saved ID (0 none or several); after the seal from the sorted
@@ -530,10 +543,22 @@ static int pilot_frame_records(uint64_t tick) {
  * mod does not use. Every pass checks flight control and the authority
  * predicate d8dd50: only a pass in which the PlayerController would move the
  * ship fails closed. A lost share (count 0) is taken again at once. */
+/* With a share held, d9cc30 withdraws the PlayerController's requests (SPACE 8, SHIP 0xf, FLIGHT 0x10, requester 6, through
+ * 0x1252850, a no-op for a request that is not there) only when its byte 0x2f4b829 says they are requested. Another slot's
+ * seat in its own scope (lockstep_pilot_slots.h: the slot's store holds that byte and the count) runs X4's take of control,
+ * whose d9cdb0 asks for the same three contexts in this process's input object while the byte this client restores says
+ * no request: the refresh then left them standing and the SPACE callback turned flight control on in the next input
+ * update. Seen 5 Dec 2026, a friend's save with player 1 at its yacht's gunner post (no SPACE requests of its own): slot
+ * 2's seat at take-1 asked for them, the take found the byte 0 and take+1 failed closed with flight control 1 (stop 155
+ * authority_lost, park base 1 seen 2 flight 1), in every run, also with the take moved to tick 96. So the byte is turned
+ * first and the refresh withdraws whatever requests of requester 6 stand, as for a share taken with them requested. */
+static void pilot_controls_withdraw(pilot_refresh_fn refresh,const unsigned char *contexts,int present) {
+    *(volatile unsigned char*)contexts=1;refresh((char)(present!=0));
+}
 static int pilot_controls_take(pilot_refresh_fn refresh,uint32_t *counter,const unsigned char *contexts,int present) {
     uint32_t count=0;unsigned char requested=1;
     if(pilot_controls_owned || !refresh || !read_local(counter,&count,4) || count==UINT32_MAX) return 0;
-    *(volatile uint32_t*)counter=count+1;refresh((char)(present!=0)); /* the native view pattern, once */
+    *(volatile uint32_t*)counter=count+1;pilot_controls_withdraw(refresh,contexts,present); /* the native view pattern, once */
     if(!read_local(counter,&pilot_controls_seen,4) || pilot_controls_seen!=count+1 || !read_local(contexts,&requested,1) || requested) {
         *(volatile uint32_t*)counter=count;refresh((char)(present!=0));return 0;
     }
@@ -548,7 +573,7 @@ static int pilot_controls_check(pilot_refresh_fn refresh,uint32_t *counter,const
     pilot_controls_seen=count;pilot_controls_contexts=requested;pilot_controls_flight=control;pilot_controls_present=present;
     if(control) return 0;                                      /* flight control is back: the controller owns motion */
     if(!count) {                                               /* a foreign path removed our share: take it again */
-        *(volatile uint32_t*)counter=1;refresh((char)(present!=0));InterlockedIncrement64(&pilot_controls_retakes);
+        *(volatile uint32_t*)counter=1;pilot_controls_withdraw(refresh,contexts,present);InterlockedIncrement64(&pilot_controls_retakes);
         if(!read_local(counter,&count,4) || !count || !read_local(contexts,&requested,1)) return 0;
         pilot_controls_seen=count;pilot_controls_contexts=requested;pilot_controls_base=0;
     }

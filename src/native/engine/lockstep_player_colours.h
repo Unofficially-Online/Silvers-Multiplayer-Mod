@@ -346,4 +346,4 @@ static int lua_player_colours_set(lua_State *L) {
     size_t size=0;const char *text=p_lua_tolstring(L,1,&size);
     p_lua_pushnumber(L,accept_ui() && pcol_armed && text && size<PCOL_MAX*24u && pcol_set_text(text));return 1;
 }
-static int lua_player_colours_status(lua_State *L) {char out[320];int n=pcol_status(out,sizeof(out));p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;}
+static int lua_player_colours_status(lua_State *L) {char out[320];out[0]=0;int n=srow_done("player_colours_status",out,sizeof(out),pcol_status(out,sizeof(out)));p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;}

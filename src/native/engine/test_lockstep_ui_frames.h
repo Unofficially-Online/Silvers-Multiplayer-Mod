@@ -216,6 +216,7 @@ static void test_ui_frames(void) {
 static void test_ui_frames_native_image(const char *path) {
     unsigned char *prior=image;int saved=uif_pins_checked;__typeof__(uif_fn) saved_fn=uif_fn;const char *saved_stage=uif_stage,*saved_why=uif_why;
     image=test_pmath_map(path);uif_pins_checked=0;memset(&uif_fn,0,sizeof(uif_fn));assert(uif_pins());
+    hbox_pins_checked=0;assert(hbox_pins());hbox_pins_checked=0;memset(&hbox_fn,0,sizeof(hbox_fn));   /* lockstep_hud_boxes.h: X4's scene update and camera pre-pass */
     assert(uif_fn.menu_shown==(uif_menu_fn)(void*)(X4P(UIF_MENU_SHOWN)) && uif_fn.refill==(uif_refill_fn)(void*)(X4P(UIF_REFILL)));
     int32_t d;
     /* The holomap's Move: X4's real time, the step against +0x2c8, +0x2c8 = real time at its end, then Positional::Move. */

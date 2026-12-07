@@ -872,7 +872,9 @@ end
 -- control position>, possible}, or nil. A slot is a seat when X4 names a control position for it
 -- (GetCompSlotControlPosition, as the target monitor reads it); a pilot's position ('aipilot') wins over another one.
 -- When the read cannot be asked at all, a slot whose action type names a seat counts.
-function M.ship_seat(ctx,ship_digits)
+-- want (optional): a control position's name part ('gunner', 'engineering', ...): that post's seat, nil when the ship has none;
+-- without it the pilot's seat first, else another seat.
+function M.ship_seat(ctx,ship_digits,want)
  M.ship_declare()
  local other
  for _,component in ipairs(seat_components(ctx,ship_digits)) do
@@ -886,13 +888,16 @@ function M.ship_seat(ctx,ship_digits)
      -- the table keeps the connection's text alive while the slot points at it
      local seat={slot=slot,id=action.id,type=action.type,connection=connection,position=position or '?',
       possible=action.possible}
-     if position==nil or position:lower():find('pilot',1,true) then
+     if want then
+      if position and position:lower():find(want,1,true) then return seat end
+     elseif position==nil or position:lower():find('pilot',1,true) then
       return seat
+     else
+      other=other or seat
      end
-     other=other or seat
     end
    end
   end
  end
- return other
+ return not want and other or nil
 end

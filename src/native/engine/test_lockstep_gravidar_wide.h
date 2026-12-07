@@ -118,8 +118,8 @@ static void test_gravidar_wide(void) {
     gwide_armed=gwide_installed=gwide_restored=INT32_MIN;gwide_calls=gwide_kept=gwide_entries=gwide_flushes=gwide_direct=gwide_max=gwide_late=UINT64_MAX;
     gwide_pending=UINT_MAX;gwide_failures=INT64_MIN;gwide_stage="sort_neighbours";InterlockedExchange(&gwide_active,(LONG)(-2147483647-1));
     gwide_sorts=gwide_settles=gwide_sectors=gwide_moved=gwide_unmapped=gwide_order_hash=UINT64_MAX;gwide_permuted=INT32_MIN;gwide_mode=GWIDE_MODE_WIDE;
-    gwide_unnamed_now=gwide_sort_qpc=gwide_step_qpc_max=UINT64_MAX;
-    char status[640];int n=gwide_status(status,sizeof(status));assert(n>0 && n+strlen("[X4LAN] NATIVE_GATE GRAVIDAR_WIDE_STOP \n")<640);
+    gwide_unnamed_now=gwide_sort_qpc=gwide_step_qpc_max=gwide_plan_hits=gwide_plan_misses=gwide_plan_asks=UINT64_MAX;
+    char status[768];int n=gwide_status(status,sizeof(status));gwide_plan_hits=gwide_plan_misses=gwide_plan_asks=0;assert(n>0 && n+strlen("[X4LAN] NATIVE_GATE GRAVIDAR_WIDE_STOP \n")<768);
     gwide_sorts=gwide_settles=gwide_sectors=gwide_moved=gwide_unmapped=gwide_order_hash=0;gwide_permuted=0;gwide_mode=GWIDE_MODE_OFF;
     gwide_unnamed_now=gwide_sort_qpc=gwide_step_qpc_max=0;
     gwide_armed=gwide_installed=gwide_restored=0;InterlockedExchange(&gwide_active,0);test_gwide_world();gwide_stage="idle";gwide_apply_override=NULL;
@@ -171,6 +171,19 @@ static void test_gsort_world(void) {
 }
 static void *test_gsort_zone(unsigned group) {return *(void**)(test_gsort_groups+group*GWIDE_GROUP);}
 static uint64_t test_gsort_neighbour(unsigned group,unsigned i) {uint64_t *list=*(uint64_t**)(test_gsort_groups+group*GWIDE_GROUP+0x38);return list[i];}
+static int test_gsort_created;static unsigned test_gsort_key_calls;
+static uint64_t test_gsort_created_key(uint64_t runtime,unsigned *klass) {
+    ++test_gsort_key_calls;
+    const uint64_t saved=world_identity_lookup(runtime);
+    if(saved) {*klass=WORLD_KEY_SAVED;return saved;}
+    if(runtime==0x902 && test_gsort_created) {*klass=WORLD_KEY_CREATED;return 0x8000000000000001ULL;}
+    *klass=WORLD_KEY_NONE;return 0;
+}
+static unsigned test_gsort_mark;
+static int test_gsort_marks(unsigned char *w,unsigned count,unsigned char *marks) {
+    (void)w;assert(count==3);if(test_gsort_mark==UINT_MAX) return 0;
+    memset(marks,0,count);marks[test_gsort_mark]=1;return 1;
+}
 static void test_gravidar_wide_sort(void) {
     world_identity_entry *prior=world_identities;unsigned prior_count=world_identity_count;LONG prior_sealed=world_identity_sealed;
     world_identities=VirtualAlloc(NULL,sizeof(*world_identities)*WORLD_IDENTITY_CAPACITY,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
@@ -225,15 +238,74 @@ static void test_gravidar_wide_sort(void) {
     __try {gwide_publish(worker,0);} __except(GetExceptionCode()==0xe0475745u?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {caught=1;}
     test_gsort_throw=0;assert(caught && gwide_failures==1 && !strcmp(gwide_stage,"sort_exception") && !gwide_permuted);
     CRITICAL_SECTION *ready=(CRITICAL_SECTION*)(test_gwide_worker+GWIDE_READY_LOCK);assert(!ready->RecursionCount);
+    /* native_gate_gravidar_scanned: only the marked sectors are permuted and put back (A left out, then C alone left out). */
+    test_gsort_world();gwide_failures=0;gwide_scan_marks=test_gsort_marks;test_gsort_mark=2;{const uint64_t sorted=gwide_sectors;gwide_publish(worker,0);
+    assert(gwide_permuted && !gwide_failures && gwide_sectors==sorted && test_gsort_zone(0)==test_gsort_zones[0] && test_gsort_neighbour(0,0)==1 && gwide_settle());
+    test_gsort_mark=0;gwide_order_hash=0;gwide_publish(worker,0);assert(gwide_sectors==sorted+1 && test_gsort_zone(0)==test_gsort_zones[1] && gwide_settle());
+    assert(test_gsort_zone(0)==test_gsort_zones[0] && test_gsort_neighbour(0,0)==1 && test_gsort_neighbour(0,1)==2);
+    test_gsort_mark=UINT_MAX;gwide_order_hash=0;gwide_publish(worker,0);assert(gwide_order_hash==order && gwide_settle());}   /* not known: every sector */
+    gwide_scan_marks=NULL;
     /* Restore (stop) settles a permuted worker. */
     test_gsort_world();gwide_failures=0;gwide_publish(worker,0);assert(gwide_permuted);
     gwide_armed=1;gwide_installed=0;gwide_restore();assert(!gwide_permuted && gwide_restored && !gwide_active && test_gsort_zone(0)==test_gsort_zones[0]);
+    /* The kept plans (only while the identity table is sealed): until here the table was open and no plan was made. */
+    assert(!gwide_plan_hits && !gwide_plan_misses);
+    {const LONG64 prior_epoch=world_id_epoch,prior_generation=world_created_generation;const LONG prior_portable=world_portable_created;
+     gwide_key_test=test_gsort_created_key;test_gsort_created=0;world_portable_created=1;
+     test_gsort_world();gwide_failures=0;gwide_restored=0;gwide_mode=GWIDE_MODE_SORT;InterlockedExchange(&gwide_active,1);
+     world_identity_sealed=1;InterlockedExchange64(&world_id_epoch,0x7fffffff00000007LL);gwide_plan_flush();
+     gwide_sorts=gwide_settles=gwide_sectors=gwide_moved=gwide_unmapped=gwide_order_hash=0;
+     /* the first sort makes the plans of A and C (B has one zone); the second takes them: the same order, counts and digest part */
+     gwide_publish(worker,0);
+     assert(gwide_plan_misses==2 && !gwide_plan_hits && gwide_moved==4 && gwide_unmapped==1 && gwide_unnamed_now==1 && gwide_order_hash==order && !gwide_failures);
+     assert(test_gsort_zone(0)==test_gsort_zones[1] && test_gsort_zone(1)==test_gsort_zones[0] && test_gsort_zone(2)==test_gsort_zones[3] &&
+            test_gsort_zone(3)==test_gsort_zones[2]);
+     assert(gwide_settle() && test_gsort_zone(0)==test_gsort_zones[0]);
+     {const unsigned calls=test_gsort_key_calls;gwide_order_hash=0;gwide_publish(worker,0);
+      assert(test_gsort_key_calls==calls && !gwide_plan_asks);}   /* no table changed: nothing is asked */
+     assert(gwide_plan_misses==2 && gwide_plan_hits==2 && gwide_moved==8 && gwide_unmapped==2 && gwide_unnamed_now==1 && gwide_order_hash==order && gwide_sectors==2);
+     assert(test_gsort_zone(0)==test_gsort_zones[1] && test_gsort_zone(1)==test_gsort_zones[0] && test_gsort_zone(2)==test_gsort_zones[3] &&
+            test_gsort_zone(3)==test_gsort_zones[2] && test_gsort_neighbour(0,0)==1 && test_gsort_neighbour(1,1)==3 && test_gsort_neighbour(3,1)==2);
+     assert(gwide_settle() && test_gsort_zone(0)==test_gsort_zones[0] && test_gsort_neighbour(0,0)==1 && test_gsort_neighbour(0,1)==2);
+     /* the created table changed, the zones' keys did not: the unnamed zone is asked again, the plans hold */
+     InterlockedIncrement64(&world_created_generation);gwide_order_hash=0;gwide_publish(worker,0);
+     assert(gwide_plan_misses==2 && gwide_plan_hits==4 && gwide_plan_asks==1 && gwide_unnamed_now==1 && gwide_order_hash==order && gwide_settle());
+     gwide_publish(worker,0);assert(gwide_plan_hits==6 && gwide_plan_asks==1 && gwide_settle());
+     gwide_unmapped=2;
+     /* the unnamed zone gets a created ID (the created table changed): A is planned again, C's plan holds */
+     test_gsort_created=1;InterlockedIncrement64(&world_created_generation);gwide_order_hash=0;gwide_publish(worker,0);
+     assert(gwide_plan_misses==3 && gwide_plan_hits==7 && gwide_unnamed_now==0 && gwide_unmapped==2 && gwide_order_hash!=order && gwide_order_hash);
+     assert(test_gsort_zone(3)==test_gsort_zones[2] && gwide_settle());   /* created sorts after the saved ones: the same place */
+     gwide_order_hash=0;gwide_publish(worker,0);assert(gwide_plan_misses==3 && gwide_plan_hits==9 && gwide_unnamed_now==0 && gwide_settle());
+     /* and loses it again */
+     test_gsort_created=0;InterlockedIncrement64(&world_created_generation);gwide_order_hash=0;gwide_publish(worker,0);
+     assert(gwide_plan_misses==4 && gwide_plan_hits==10 && gwide_unnamed_now==1 && gwide_order_hash==order && gwide_settle());
+     /* another object at a zone's address (its runtime ID is another): planned again, the new order */
+     {const uint64_t other=0x906;memcpy(test_gsort_zones[3]+8,&other,8);}
+     gwide_publish(worker,0);
+     assert(gwide_plan_misses==5 && gwide_plan_hits==11 && !gwide_failures);
+     assert(test_gsort_zone(0)==test_gsort_zones[3] && test_gsort_zone(1)==test_gsort_zones[1] && test_gsort_zone(2)==test_gsort_zones[0] &&
+            test_gsort_zone(3)==test_gsort_zones[2] && gwide_settle());
+     {char row[768];assert(gwide_status(row,sizeof(row))>0 && strstr(row," plans=11/5 asks=3"));}
+     /* a zone that cannot be read fails the sort as before */
+     {void *bad=(void*)(uintptr_t)0x10;memcpy(test_gsort_groups+5*GWIDE_GROUP,&bad,8);}
+     gwide_publish(worker,0);assert(gwide_failures==1 && !strcmp(gwide_stage,"sort_zone") && gwide_plan_hits==12 && gwide_settle());
+     test_gsort_world();gwide_failures=0;
+     /* the identity table sealed anew: every plan is dropped; an open table: no plan is used or made */
+     {const uint64_t flushes=gwide_plan_flushes;InterlockedExchange64(&world_id_epoch,0x7fffffff00000008LL);gwide_publish(worker,0);
+      assert(gwide_plan_flushes==flushes+1);}
+     assert(gwide_plan_misses==7 && gwide_plan_hits==12 && gwide_settle());
+     world_identity_sealed=0;gwide_order_hash=0;gwide_publish(worker,0);
+     assert(gwide_plan_misses==7 && gwide_plan_hits==12 && gwide_order_hash==order && gwide_settle() && !gwide_failures);
+     InterlockedExchange64(&world_id_epoch,prior_epoch);gwide_plan_flush();gwide_plan_hits=gwide_plan_misses=gwide_plan_flushes=gwide_plan_asks=0;
+     gwide_key_test=NULL;world_portable_created=prior_portable;InterlockedExchange64(&world_created_generation,prior_generation);
+     InterlockedExchange(&gwide_active,0);}
     gwide_armed=gwide_restored=0;gwide_mode=GWIDE_MODE_OFF;gwide_inner=NULL;gwide_failures=0;gwide_stage="idle";
     gwide_sorts=gwide_settles=gwide_sectors=gwide_moved=gwide_unmapped=gwide_order_hash=0;
     DeleteCriticalSection((CRITICAL_SECTION*)(test_gwide_worker+GWIDE_LIST_LOCK));DeleteCriticalSection((CRITICAL_SECTION*)(test_gwide_worker+GWIDE_READY_LOCK));
     memset(test_gwide_worker,0,sizeof(test_gwide_worker));memcpy(X4P(GWIDE_WORKER),&saved_worker,8);
     VirtualFree(world_identities,0,MEM_RELEASE);world_identities=prior;world_identity_count=prior_count;world_identity_sealed=prior_sealed;
-    printf("Gravidar sorted zone groups: pass-through/lock held/portable order/neighbours/settle/busy/changed/unsettled/collision/exception/restore tests PASS\n");
+    printf("Gravidar sorted zone groups: pass-through/lock held/portable order/neighbours/settle/busy/changed/unsettled/collision/exception/restore/kept plans tests PASS\n");
 }
 /* With the X4 9.00 executable: the scan's two list applies (near rdx=group+0x08 at
  * 0x10b3ce4, wide rdx=group+0x20 at 0x10b3cf1, both to 0x10b5410), the group stride

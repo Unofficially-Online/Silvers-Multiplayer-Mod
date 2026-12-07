@@ -374,6 +374,11 @@ POLL = (('Sector', 'player.sector'), ('Zone', 'player.zone'), ('Room', 'player.r
 # the way a stock mission's reward or step does (a synthetic trigger; the event's post is X4's).
 DEED_WARE = 'inv_securitydecryptionsystem'
 DEED_BLUEPRINTS = ('module_gen_conn_observationdeck_01', 'module_gen_conn_observationdeck_02', 'module_gen_conn_observationdeck_03')
+# the coverage part (action_tests.py Triggers --part cover): one research per slot (a new unlock for the player faction
+# each time), and the size of the wall of targets in front of a slot's ship
+COVER_RESEARCH = ('research_mod_engine_mk1', 'research_mod_weapon_mk1', 'research_mod_shield_mk1', 'research_mod_ship_mk1',
+                  'research_module_storage', 'research_module_dock', 'research_module_defence', 'research_module_habitation')
+COVER_WALL = 3
 
 
 def md_listener(tree, name, bind, conditions):
@@ -479,6 +484,7 @@ def md_setup(indent):
 
 def md_block(tree, indent):
     pad = lambda text: ''.join(indent + line + '\n' for line in text.rstrip('\n').split('\n'))
+    research = ', '.join('ware.' + w for w in COVER_RESEARCH)
     if tree == 'owned':
         # only in a fixture with keep: other tests' fixtures (no keep) never start these listeners and handlers
         body = pad('<cue name="TrigOwned" onfail="cancel">\n <conditions><check_value value="$Keep"/></conditions>\n <cues>\n' +
@@ -511,6 +517,69 @@ def md_block(tree, indent):
             '''   <actions><debug_text text="'[X4LAN] TRIG_HANDLER tree=global lib=ApproachObject_Handler owner=none player=%s object=%s target=%s sector=%s time=%s'.[player.entity, @TrigG_Approach.$ApproachObject, $Loc, @player.sector, player.age]"/></actions>\n'''
             '  </cue>\n'
             ' </cues>\n'
+            '</cue>\n'
+            '<!-- The coverage part (action_tests.py Triggers, part cover), each in the frame of the ping (its player\'s scope):\n'
+            '     ping 400 + k: a research for the player faction (one per slot) and a wall of ownerless scouts without shields\n'
+            '     at 1 % hull 75 m ahead of the player\'s ship, for its guns; ping 500 + k: a data leak of the nearest station\n'
+            '     where the ship is, and the ship 40 m back from it, facing it, for the scan mode. -->\n'
+            '<cue name="TrigC_Kill" instantiate="true" namespace="this">\n'
+            ''' <conditions><event_ui_triggered screen="'X4LAN_Audit'" control="'Ping'"/><check_value value="event.param3 ge 400 and event.param3 lt 500"/></conditions>\n'''
+            ' <actions>\n'
+            '  <set_value name="$K" exact="event.param3 - 400"/>\n'
+            '  <set_value name="$Ship" exact="player.occupiedship"/>\n'
+            f'  <do_if value="$K ge 1 and $K le {len(COVER_RESEARCH)}"><add_research ware="[{research}].{{$K}}"/></do_if>\n'
+            '  <set_value name="$Made" exact="0"/>\n'
+            '  <do_if value="@$Ship.exists">\n'
+            f'   <do_all exact="{COVER_WALL}" counter="$I">\n'
+            f'    <do_all exact="{COVER_WALL}" counter="$J">\n'
+            '     <transform_position name="$At" refposition="$Ship.position" refrotation="$Ship.rotation">\n'
+            f'      <position x="($I - {(COVER_WALL + 1) // 2}) * 25m" y="($J - {(COVER_WALL + 1) // 2}) * 25m" z="75m"/>\n'
+            '     </transform_position>\n'
+            '     <create_ship name="$One" macro="macro.ship_arg_s_scout_01_a_macro" zone="$Ship.zone">\n'
+            '      <owner exact="faction.ownerless"/>\n'
+            '      <position value="$At"/>\n'
+            '     </create_ship>\n'
+            '     <do_if value="$One">\n'
+            '      <set_object_shield object="$One" exact="0"/>\n'
+            '      <set_object_hull object="$One" exact="1"/>\n'
+            '      <set_value name="$Made" operation="add"/>\n'
+            '     </do_if>\n'
+            '    </do_all>\n'
+            '   </do_all>\n'
+            '  </do_if>\n'
+            '''  <debug_text text="'[X4LAN] TRIG_COVER step=kill k=%s player=%s ship=%s made=%s sector=%s time=%s'.[$K, player.entity, @$Ship, $Made, @player.sector, player.age]"/>\n'''
+            ' </actions>\n'
+            '</cue>\n'
+            '<cue name="TrigC_Leak" instantiate="true" namespace="this">\n'
+            ''' <conditions><event_ui_triggered screen="'X4LAN_Audit'" control="'Ping'"/><check_value value="event.param3 ge 500 and event.param3 lt 600"/></conditions>\n'''
+            ' <actions>\n'
+            '  <set_value name="$K" exact="event.param3 - 500"/>\n'
+            '  <set_value name="$Ship" exact="player.occupiedship"/>\n'
+            '  <set_value name="$Station" exact="null"/>\n'
+            '  <set_value name="$Leak" exact="null"/>\n'
+            '  <do_if value="@$Ship.exists">\n'
+            '   <find_station name="$Stations" space="$Ship.sector" multiple="true"/>\n'
+            '   <do_all exact="$Stations.count" counter="$i">\n'
+            '    <do_if value="not $Station or $Stations.{$i}.distanceto.{$Ship} lt $Station.distanceto.{$Ship}">\n'
+            '     <set_value name="$Station" exact="$Stations.{$i}"/>\n'
+            '    </do_if>\n'
+            '   </do_all>\n'
+            '  </do_if>\n'
+            '  <do_if value="$Station and $Station.distanceto.{$Ship} lt 20km">\n'
+            '   <create_position name="$There" space="$Station" object="$Ship"/>\n'
+            '   <create_signal_leak name="$Leak" macro="macro.dataleak_s_standard_01_macro" type="signalleaktype.data" object="$Station">\n'
+            '    <position value="$There"/>\n'
+            '   </create_signal_leak>\n'
+            '   <transform_position name="$Back" refposition="$Ship.position" refrotation="$Ship.rotation">\n'
+            '    <position z="-40m"/>\n'
+            '   </transform_position>\n'
+            '   <warp object="$Ship" zone="$Ship.zone">\n'
+            '    <position value="$Back"/>\n'
+            '    <rotation value="$Ship.rotation"/>\n'
+            '   </warp>\n'
+            '  </do_if>\n'
+            '''  <debug_text text="'[X4LAN] TRIG_COVER step=leak k=%s player=%s ship=%s station=%s leak=%s distance=%s sector=%s time=%s'.[$K, player.entity, @$Ship, $Station, $Leak, @$Leak.distanceto.{$Ship}, @player.sector, player.age]"/>\n'''
+            ' </actions>\n'
             '</cue>\n'
             '<!-- (c) chains: slot k\'s ping (300 + k) starts an instance in this script nobody owns; its later steps, a LIB_Generic\n'
             '     approach step with the library\'s default object and a poll of player.*, bind the player of the ping\'s frame\n'

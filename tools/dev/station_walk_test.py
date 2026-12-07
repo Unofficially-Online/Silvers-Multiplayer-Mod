@@ -178,7 +178,7 @@ def lua(value):
     if isinstance(value, bool):
         return 'true' if value else 'false'
     if isinstance(value, str):
-        return "'" + value + "'"
+        return "'" + value.replace('\\', '\\\\').replace("'", "\\'") + "'"   # a room such as Traders' Corner
     return str(value)
 
 

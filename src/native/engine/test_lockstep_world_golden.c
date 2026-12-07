@@ -5,6 +5,7 @@
  *   test_world_golden.exe X4.exe [out.txt]
  * Needs the pinned X4.exe for the layout pins the capture verifies; the file is read into
  * owned memory, never executed. Objects live in owned memory. */
+#define X4LAN_GATE_TEST   /* compile only what these tests reach (lockstep_gate.c) */
 #include "lockstep_gate.c"
 #ifdef NDEBUG
 #undef NDEBUG
@@ -104,6 +105,30 @@ static void record_checks(unsigned schema,const wscen_layout *layout) {
     TEST(got==length && !memcmp(back,record,length));
     remove(path);
     char status[256];TEST(world_record_status(status,sizeof(status))>0 && strstr(status,"keep=2 writes=") && strstr(status,"stage=written"));
+    /* A full record (a join's T+1, run d8): every object into <prefix>f.txt, the slot's file untouched, the request used up. */
+    {   const unsigned total=world_hash_count+world_hash_created_count;
+        InterlockedExchange(&world_record_full_next,1);
+        TEST(world_record_write(5) && world_record_last_rows==total);
+        world_record_join();TEST(!strcmp(world_record_stage,"written") && !InterlockedCompareExchange(&world_record_full_next,0,0));
+        snprintf(path,sizeof(path),"%sf.txt",prefix);
+        static char whole[1u<<21];f=fopen(path,"rb");TEST(f);const size_t all=fread(whole,1,sizeof(whole),f);fclose(f);
+        char headf[512];snprintf(headf,sizeof(headf),"WORLD_RECORD_1 tick=5 objects=%u changed=%u rows=%u state=%s\n",total,
+                                 world_hash_changes,total,world_hash_state);
+        TEST(all==strlen(headf)+(size_t)total*WORLD_RECORD_ROW && !strncmp(whole,headf,strlen(headf)));
+        for(unsigned i=0;i<total;i++) {char want[WORLD_RECORD_ROW];world_record_row(world_hash_item_at(i),want);
+                                       TEST(!memcmp(whole+strlen(headf)+(size_t)i*WORLD_RECORD_ROW,want,WORLD_RECORD_ROW));}
+        remove(path);
+        /* and its k file: "saved type ctl" for every object with a movement class (ctl: the controller's vtable RVA, 0 none) */
+        unsigned moving=0;for(unsigned i=0;i<total;i++) moving+=(world_hash_item_at(i)->flags&4u)!=0;
+        snprintf(path,sizeof(path),"%sk.txt",prefix);
+        f=fopen(path,"rb");TEST(f);const size_t kinds=fread(whole,1,sizeof(whole),f);fclose(f);
+        TEST(kinds==(size_t)moving*35u);
+        for(unsigned i=0,row=0;i<total;i++) {const world_hash_item *it=world_hash_item_at(i);if(!(it->flags&4u)) continue;
+            char want[40];snprintf(want,sizeof(want),"%016llx %08x %08x\n",(unsigned long long)it->saved,it->type,it->ctl);
+            TEST(!memcmp(whole+(size_t)row*35u,want,35));++row;}
+        remove(path);
+        TEST(world_record_status(status,sizeof(status))>0 && strstr(status," full=1:0"));
+        world_record_full_writes=0;}
     world_record_keep=0;world_record_prefix[0]=0;world_record_stage="off";
 }
 static void spread_checks(unsigned schema,const wscen_layout *layout) {

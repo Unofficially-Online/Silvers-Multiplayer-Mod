@@ -22,9 +22,22 @@
  * the simulation's own thread, canonical state, so no line is being started while the site changes), by a 16-bit CAS. A
  * site that holds neither value is a failure of the speak timer's (its tick check stops, 139). An unseated slot (dead, in
  * a suit, walking) keeps the last answer. Not covered: lines X4 would speak for another player's own surroundings (never
- * started: the scripts ask about slot 1), other sounds of the replay (positional, at slot 1's camera until the handover). */
+ * started: the scripts ask about slot 1), other sounds of the replay (positional, at slot 1's camera until the handover).
+ *
+ * The site, lazily (6 Dec, battleprof). Every change of the site is a CAS between two VirtualProtect calls and a
+ * FlushInstructionCache on X4's image: about 160 us on a desktop test PC. An owned MD frame of another slot's cue changes the
+ * answer twice (enter, leave), and a busy save runs a few of those every step: 6.4 changes a step, 1.0-1.1 ms of the
+ * simulation thread's step in a friend's busy save (the sampler's gate:code_protect <- speak_site_swap). The site matters
+ * only while SpeakNextLine 0x561330 runs (the je lies inside it, 0x561330..0x561a0b), and X4 calls that function from
+ * four places only (no other reference in the image), which spl_lines_install hooks (spl_next). So once those four are in
+ * place (spl_lazy), spl_muted is the answer and spl_site_muted what the site holds: the frames change the answer alone,
+ * and the site takes the answer where a line starts (spl_next), at an owned frame's end after such a start, and once per
+ * step in the probe's frame. A line on the simulation's thread finds the same value as before; the voice is a sound, never
+ * simulation state. Without the four hooks (a session of one, a refused pin) every change goes to the site at once, as
+ * before. Status: toggles = the site's changes, flips = the answer's, lazy. */
 static int spl_armed,spl_muted;
-static uint64_t spl_frames,spl_toggles,spl_catchup,spl_far,spl_near,spl_unknown;
+static int spl_site_muted,spl_lazy;
+static uint64_t spl_frames,spl_toggles,spl_catchup,spl_far,spl_near,spl_unknown,spl_flips;
 static unsigned spl_owner_depth;   /* owned MD frames on the stack now */
 static int spl_owner_before;       /* the step's answer the outermost of them found */
 static uint64_t spl_owner_frames,spl_owner_played,spl_owner_muted;
@@ -54,12 +67,19 @@ static int spl_want(void) {
     if(mine!=theirs) {++spl_far;return 1;}
     ++spl_near;return 0;
 }
-static int spl_set(int mute) {
-    if(mute==spl_muted) return 1;
+/* The site to this answer (the CAS); a value that is neither is the speak timer's failure. */
+static int spl_site(int mute) {
+    if(mute==spl_site_muted) return 1;
     if(!speak_site_swap(SPEAK_MUTE_SITE,mute?SPEAK_MUTE_ORIGINAL:SPEAK_MUTE_PATCHED,mute?SPEAK_MUTE_PATCHED:SPEAK_MUTE_ORIGINAL)) {
         spl_stage="cas";speak_timer_stage="mute_site";InterlockedIncrement64(&speak_timer_failures);return 0;
     }
-    spl_muted=mute;++spl_toggles;return 1;
+    spl_site_muted=mute;++spl_toggles;return 1;
+}
+/* The answer; without the lazy site the site with it at once. */
+static int spl_set(int mute) {
+    if(mute==spl_muted) return 1;
+    if(!spl_lazy && !spl_site(mute)) return 0;
+    spl_muted=mute;++spl_flips;return 1;
 }
 /* An MD frame of a cue slot k owns starts (the frame rule, on the simulation's thread): the lines it starts are slot k's. */
 static void spl_owner_enter(unsigned k) {
@@ -73,7 +93,7 @@ static void spl_owner_enter(unsigned k) {
 /* ...and ends: the step's answer is back. */
 static void spl_owner_leave(void) {
     if(!spl_owner_depth || --spl_owner_depth) return;
-    if(spl_armed) (void)spl_set(spl_owner_before);
+    if(spl_armed) {(void)spl_set(spl_owner_before);if(spl_lazy) (void)spl_site(spl_muted);}   /* lazy: only after a line started in it */
 }
 /* A player's own computer voice: the target readout. X4 reads the name of a newly selected target aloud (the game option
  * speaktargetname; U::Player's 0x705b80 queues the line on the speaker 0x703ac0 finds among the player's children, call
@@ -538,6 +558,7 @@ static void spl_next(void *data) {
     const unsigned owner=here?spl_speaker_owner(data):0;
     if(!owner) {
         if(!here) {next(data);return;}
+        if(spl_lazy) (void)spl_site(spl_muted);   /* the answer of the frame this line starts in */
         const unsigned at=spl_row(1,data,NULL,0,spl_muted);spl_started_note(data,spl_muted);
         next(data);spl_start_answer(at,data);return;
     }
@@ -545,9 +566,10 @@ static void spl_next(void *data) {
     const unsigned at=spl_row(1,data,NULL,owner,mute);spl_started_note(data,mute);
     InterlockedIncrement64(mute?&spl_lines_muted:&spl_lines_played);
     (void)spl_set(mute);
+    if(spl_lazy) (void)spl_site(spl_muted);
     next(data);
     spl_start_answer(at,data);
-    if(spl_armed) (void)spl_set(before);
+    if(spl_armed) {(void)spl_set(before);if(spl_lazy && !spl_owner_depth) (void)spl_site(spl_muted);}
 }
 /* Where a line ends (rows only): U::EntitySpeakData::OnSpeakFinished 0x562590 (this, interrupted) is reached from the
  * 0.05 s ticker at the line's deadline (start + duration on the unpaused clock), from a request that ends the speaker's
@@ -657,7 +679,9 @@ static void spl_lines_install(void) {
         speak_timer_sites[done].rva=spl_next_sites[done];speak_timer_sites[done].original[0]=0xe8;memcpy(speak_timer_sites[done].original+1,&rel,4);
         memcpy(speak_timer_sites[done].patched,spl_next_patched[done],5);speak_timer_sites[done].on=1;
     }
-    if(done==4 && pres_site_install(SPL_OPTION_SITE,SPL_OPTION,SPL_OPTION_STUB,(void*)spl_option,spl_option_patched)) {spl_lines_installed=1;return;}
+    if(done==4 && pres_site_install(SPL_OPTION_SITE,SPL_OPTION,SPL_OPTION_STUB,(void*)spl_option,spl_option_patched)) {
+        spl_lines_installed=1;spl_lazy=1;return;   /* every call of SpeakNextLine through spl_next: the site lazily */
+    }
     while(done) {--done;if(pres_site_uninstall(spl_next_sites[done],SPL_NEXT,spl_next_patched[done])) speak_timer_sites[done].on=0;}
 }
 static void spl_lines_restore(void) {
@@ -668,6 +692,7 @@ static void spl_lines_restore(void) {
     spl_queue_restore();
     spl_pick_restore();
     if(!spl_lines_installed) return;
+    if(spl_lazy) {spl_lazy=0;(void)spl_site(spl_muted);}   /* the site holds the answer again before the four calls go */
     int ok=pres_site_uninstall(SPL_OPTION_SITE,SPL_OPTION,spl_option_patched);
     for(unsigned i=0;i<4;i++) {
         if(pres_site_uninstall(spl_next_sites[i],SPL_NEXT,spl_next_patched[i])) speak_timer_sites[i].on=0;
@@ -681,7 +706,7 @@ static int spl_arm(void) {
     if(spl_armed) return stats.active!=0;
     if(!stats.active || GetCurrentThreadId()!=ui_thread || !speak_timer_installed || !speak_timer_patched) {spl_stage="refused";return 0;}
     if(speak_mute_site()!=SPEAK_MUTE_ORIGINAL) {spl_stage="site";return 0;}
-    spl_frames=spl_toggles=spl_catchup=spl_far=spl_near=spl_unknown=0;spl_muted=0;spl_armed=1;spl_stage="armed";
+    spl_frames=spl_toggles=spl_catchup=spl_far=spl_near=spl_unknown=spl_flips=0;spl_muted=spl_site_muted=spl_lazy=0;spl_armed=1;spl_stage="armed";
     spl_owner_depth=0;spl_owner_before=0;spl_owner_frames=spl_owner_played=spl_owner_muted=0;
     spl_lines_tried=0;spl_speaker_next=0;memset(spl_speakers,0,sizeof(spl_speakers));spl_cues_noted=spl_cues_cleared=0;return 1;
 }
@@ -696,18 +721,20 @@ static int spl_frame(void) {
         if(spl_owner_depth) spl_owner_before=want;   /* never inside an owned frame in the probe's frame; kept right if it were */
         else (void)spl_set(want);
     }
+    if(spl_lazy && !spl_owner_depth) (void)spl_site(spl_muted);   /* the step's answer on the site between the steps */
     return spl_muted;
 }
 /* Stop: the site back before the speak timer's own restore. A foreign value stays. */
 static void spl_restore(void) {
     spl_lines_restore();
     if(!spl_armed) return;
-    if(spl_muted && speak_site_swap(SPEAK_MUTE_SITE,SPEAK_MUTE_PATCHED,SPEAK_MUTE_ORIGINAL)) spl_muted=0;
-    spl_armed=0;spl_owner_depth=0;spl_stage="restored";
+    if(spl_site_muted && speak_site_swap(SPEAK_MUTE_SITE,SPEAK_MUTE_PATCHED,SPEAK_MUTE_ORIGINAL)) spl_site_muted=0;
+    if(!spl_site_muted) spl_muted=0;
+    spl_lazy=0;spl_armed=0;spl_owner_depth=0;spl_stage="restored";
 }
 static int spl_status(char *out,size_t capacity) {
     int n=snprintf(out,capacity,"armed=%d muted=%d site=%04x frames=%llu toggles=%llu catchup=%llu far=%llu near=%llu unknown=%llu stage=%s "
-        "owned=%llu/%llu/%llu lines=%d/%lld/%lld/%lld cues=%d/%lld/%lld subtitles=%d/%lld cut=%d/%lld/%lld/%lld/%lld finish=%d/%lld durs=%lld first=%d/%lld/%lld/%lld",
+        "owned=%llu/%llu/%llu lines=%d/%lld/%lld/%lld cues=%d/%lld/%lld subtitles=%d/%lld cut=%d/%lld/%lld/%lld/%lld finish=%d/%lld durs=%lld first=%d/%lld/%lld/%lld lazy=%d site_muted=%d flips=%llu",
         spl_armed,spl_muted,speak_mute_site(),(unsigned long long)spl_frames,(unsigned long long)spl_toggles,(unsigned long long)spl_catchup,
         (unsigned long long)spl_far,(unsigned long long)spl_near,(unsigned long long)spl_unknown,spl_stage,
         (unsigned long long)spl_owner_frames,(unsigned long long)spl_owner_played,(unsigned long long)spl_owner_muted,
@@ -715,6 +742,7 @@ static int spl_status(char *out,size_t capacity) {
         spl_queue_installed,(long long)spl_cues_noted,(long long)spl_cues_cleared,spl_pick_installed,(long long)spl_pick_hidden,
         spl_cut_installed,(long long)spl_cut_calls,(long long)spl_cut_ended,(long long)spl_cut_none,(long long)spl_cut_plain,
         spl_finish_installed,(long long)spl_finish_calls,(long long)spl_dur_changes,
-        spl_first_installed,(long long)spl_first_same_n,(long long)spl_first_other,(long long)spl_first_plain);
+        spl_first_installed,(long long)spl_first_same_n,(long long)spl_first_other,(long long)spl_first_plain,
+        spl_lazy,spl_site_muted,(unsigned long long)spl_flips);
     return n>0 && (size_t)n<capacity?n:0;
 }

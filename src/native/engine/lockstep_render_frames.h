@@ -58,6 +58,8 @@
 #define RF_LOADING 0x130u              /* g_VbiTable: loading */
 #define RF_PARK_MS 5000u
 #define RF_MARGIN_US 1000u
+#define RF_ESTIMATE_MIN_US 3000          /* a frame's estimate fades to this while no frame is drawn (and measured) */
+#define RF_ESTIMATE_FADE 64
 #define RF_STARTED 0x10000u            /* rf_admit: a render-only frame ran, the gap is open */
 enum {RF_PLAN_STEP,RF_PLAN_RENDER};
 /* What the gate knows when it plans (performance counter units): the permit for the next step,
@@ -86,7 +88,7 @@ static int rf_plan(const rf_plan_in *in,int64_t *at,int *late) {
  * 'classic': as before 4 Dec (the A/B): the cap is native_gate_render_fps and X4's own limit, a render-only frame is
  * drawn for its start + max(interval, estimate), the midstep from its step's FrameTick start at half the period.
  * 'frames': 'even', and the midstep also on the PC that holds the session back (frames before steps; a measurement). */
-enum {RF_PACING_CLASSIC,RF_PACING_EVEN,RF_PACING_FRAMES};
+enum {RF_PACING_CLASSIC,RF_PACING_EVEN,RF_PACING_FRAMES,RF_PACING_FRONT};   /* 'front': 'even' with the front window's midstep on the PC that holds the session back (an option: it costs steps; lockstep_render_midstep.h) */
 #define RF_BACKGROUND_FPS 60u
 #define RF_REFRESH_MIN 50u               /* a display that reports less (0, 1, a remote session's) sets no cap */
 #define RF_REFRESH_MS 2000u
@@ -172,7 +174,7 @@ static void rf_display_look(void) {
  * third argument is a test's (native_gate_render_display_test): the display's refresh rate to assume, the window taken
  * as the foreground one (a test client on a shared test PC is neither in front nor on the display a player has). */
 static int rf_pacing_arm(int mode,double background,double display,int started) {
-    if(mode!=RF_PACING_CLASSIC && mode!=RF_PACING_EVEN && mode!=RF_PACING_FRAMES) return 0;
+    if(mode!=RF_PACING_CLASSIC && mode!=RF_PACING_EVEN && mode!=RF_PACING_FRAMES && mode!=RF_PACING_FRONT) return 0;
     if(!isfinite(background) || floor(background)!=background || background<0 || background>RF_FPS_MAX) return 0;
     if(!isfinite(display) || floor(display)!=display || display<0 || display>1000 || (display>0 && display<RF_REFRESH_MIN)) return 0;
     const unsigned b=background>0?(unsigned)background:RF_BACKGROUND_FPS;
@@ -255,6 +257,21 @@ static int rf_mask_restore(void) {
     }
     if(ok) {rf_masked=0;rf_masked_count=0;}
     return ok;
+}
+/* A synced pass that runs right now (not held, its ready byte 0). No extra frame starts beside one: the X4 code a frame
+ * runs (slot 10, the map and UI pass) may ask live objects for their transforms, and U::PlayerController's transform at a
+ * time (its vtable slot 6, 0xd8a680) keeps a time-keyed map (+0x2a0: lookup, insert 0xe7bc20 and clear 0xe4d8b0 without a
+ * lock) that the gate's pass hooks reach through GetTransformRelativeTo (the 4 Dec crash in MassTrafficUpdateTask); the
+ * display layers also swap pose blocks in the view bank the passes read. The frames' places rule it out (a render-only
+ * frame after the gate tick's join with the kicks held, a midstep inside the next step before its kick); this is the
+ * check at both: such a frame is not drawn, and the look is counted (pass_live, expected 0). */
+static uint64_t rf_pass_live;
+static int rf_pass_running(void) {
+    for(int i=0;i<2;i++) {
+        mt_pass *p=i?&mt_region:&mt_traffic;unsigned char *task;
+        if(p->mode==MT_SYNC && !p->held && (task=mt_task(p)) && !mt_ready(p,task)) return 1;
+    }
+    return 0;
 }
 /* ---- the pass holds (MoveWorker parked in its frame-start wait, passes joined) ---- */
 static void rf_hold(void) {
@@ -345,7 +362,9 @@ static int rf_after_frame(void) {
     InterlockedExchange(&rf_frame_open,0);
     int64_t now=rf_qpc(),period=now-rf_frame_start;
     rf_period_us=rf_us(period);rf_period_sum_us+=rf_period_us;if(rf_period_us>rf_period_max_us) rf_period_max_us=rf_period_us;
-    rf_estimate=rf_estimate?(7*rf_estimate+period)/8:period;
+    /* A frame that hung (a load, another window) counts as three of the usual ones: one of 200 ms put the estimate past every
+     * gap, no frame was drawn in one any more, and so none was ever measured again (the user's game, 6 Dec: 31 ms for good). */
+    rf_estimate=rf_estimate?(7*rf_estimate+(period>3*rf_estimate?3*rf_estimate:period))/8:period;
     uint64_t game,real,unpaused;
     memcpy(&game,X4P(GAME_RVA),8);memcpy(&real,X4P(REAL_RVA),8);memcpy(&unpaused,X4P(RF_UNPAUSED),8);
     if(game!=rf_game_bits || real!=rf_real_bits || unpaused!=rf_unpaused_bits) return rf_fail("time_moved");
@@ -402,6 +421,7 @@ static unsigned rf_admit(tick_fn original,void *frame,unsigned char loading,char
         ULONGLONG ms=GetTickCount64();
         if(closed_window()) return 6;
         if(ms-rf_gap_started>timeout_ms) return 7;
+        rmid_draw_due(0);   /* a midstep picture whose step ended before its due time (lockstep_render_midstep.h) */
         unsigned reason=rf_wire_drain(reply,capacity);
         if(reason) return reason;
         /* As the waits (lookahead_wait, adapt_wait): only while the step's permit is missing. With it held, the window's
@@ -418,6 +438,8 @@ static unsigned rf_admit(tick_fn original,void *frame,unsigned char loading,char
         int plan=rf_plan(&in,&at,&late);
         if(plan==RF_PLAN_STEP) {gate_pace_inputs_at=rf_inputs_at;return rf_wire_take(want);}
         if(at>now) {swatch_wait();rf_poll(at);swatch_waited();continue;}   /* lockstep_step_watch.h: a wait, never a hang */
+        /* A gap opens only with both passes parked (rf_pass_running); inside a gap they are held. */
+        if(!rf_gap && rf_pass_running()) {++rf_pass_live;swatch_wait();rf_poll(now+rf_freq()/2000);swatch_waited();continue;}
         rf_plan_due=in.due;
         return rf_render(original,frame,loading,late,at+in.estimate-in.due);
     }
@@ -430,6 +452,7 @@ static unsigned rf_boundary(tick_fn original,void *frame,unsigned char loading,c
     if(!rf_ready() || join_catching_up()) {++rf_not_ready;return wire_adaptive?adapt_frame(packet,length,reply,capacity):lookahead_frame(packet,length,reply,capacity);}
     if(wire_adaptive) {unsigned quiet=adapt_quiet_check();if(quiet) return quiet;}
     if(!lookahead_seal(stats.completed,packet,length,blob_proposal)) return 56;
+    itime_mark(ITIME_SEND,stats.completed);
     lookahead_send_new(stats.completed,GetTickCount64());
     rf_interval=rf_frame_interval();
     if(!rf_estimate) rf_estimate=rf_interval/2; /* until the first frame is measured */
@@ -444,7 +467,9 @@ static unsigned rf_boundary(tick_fn original,void *frame,unsigned char loading,c
 static void rf_step_counted(void) {
     if(!rf_fps) return;
     ++rf_steps;rf_last_gap=rf_gap_frames;if(rf_gap_frames>rf_max_gap) rf_max_gap=rf_gap_frames;
-    ++rf_hist[rf_gap_frames<4?rf_gap_frames:4];rf_gap_frames=0;
+    ++rf_hist[rf_gap_frames<4?rf_gap_frames:4];
+    if(!rf_gap_frames && rf_estimate>(int64_t)RF_ESTIMATE_MIN_US*rf_freq()/1000000) rf_estimate-=rf_estimate/RF_ESTIMATE_FADE;   /* none drawn: tried again in time */
+    rf_gap_frames=0;
 }
 static int rf_status(char *out,size_t capacity) {
     uint64_t total=rf_steps+rf_frames;
@@ -452,8 +477,8 @@ static int rf_status(char *out,size_t capacity) {
         "fps=%u eff_fps=%u x4_limit=%u pacing=%s refresh=%u focused=%u background=%u ready=%d missing=%s stage=%s why=%s steps=%llu rframes=%llu per_step_x100=%llu "
         "hist=%llu/%llu/%llu/%llu/%llu last_gap=%llu max_gap=%llu period_us=%llu mean_period_us=%llu max_period_us=%llu "
         "main_us=%llu mw_us=%llu mw_frames=%llu slot10_r_us=%llu slot10_step_us=%llu est_us=%llu interval_us=%llu "
-        "late=%llu late_us_max=%llu not_ready=%llu holds=%llu masked=%u failures=%lld restored=%d",
-        rf_fps,rf_eff_fps,rf_x4_limit,rf_pacing==RF_PACING_CLASSIC?"classic":rf_pacing==RF_PACING_FRAMES?"frames":"even",rf_refresh,rf_focused,rf_background_fps,
+        "late=%llu late_us_max=%llu not_ready=%llu holds=%llu masked=%u failures=%lld restored=%d pass_live=%llu",
+        rf_fps,rf_eff_fps,rf_x4_limit,rf_pacing==RF_PACING_CLASSIC?"classic":rf_pacing==RF_PACING_FRAMES?"frames":rf_pacing==RF_PACING_FRONT?"front":"even",rf_refresh,rf_focused,rf_background_fps,
         strcmp(rf_missing,"-")==0,rf_missing,rf_stage,rf_why,
         (unsigned long long)rf_steps,(unsigned long long)rf_frames,(unsigned long long)(rf_steps?total*100/rf_steps:0),
         (unsigned long long)rf_hist[0],(unsigned long long)rf_hist[1],(unsigned long long)rf_hist[2],(unsigned long long)rf_hist[3],(unsigned long long)rf_hist[4],
@@ -462,7 +487,7 @@ static int rf_status(char *out,size_t capacity) {
         (unsigned long long)rf_main_us,(unsigned long long)rf_mw_us,(unsigned long long)rf_mw_frames,
         (unsigned long long)rf_slot10_r_us,(unsigned long long)rf_slot10_step_us,(unsigned long long)rf_us(rf_estimate),(unsigned long long)rf_us(rf_interval),
         (unsigned long long)rf_late,(unsigned long long)rf_late_us_max,(unsigned long long)rf_not_ready,(unsigned long long)rf_holds,rf_masked_count,
-        (long long)rf_failures,rf_restored);
+        (long long)rf_failures,rf_restored,(unsigned long long)rf_pass_live);
     return n>0 && (size_t)n<capacity?n:0;
 }
 /* The split of the last step's MoveWorker frame (sim_us): slot 10 (render preparation: UI, character

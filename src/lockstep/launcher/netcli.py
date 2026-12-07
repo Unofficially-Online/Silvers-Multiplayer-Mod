@@ -76,6 +76,21 @@ def add_parsers(sub):
     host.add_argument('--public', action='store_true', help='list the game publicly and announce it on the LAN')
     add_netplay_options(host)
     add_lobby_options(host)
+    server = sub.add_parser('server', help='a headless server: x4ls host unattended, this X4 is slot 1 and parked (draws '
+                                           '1 step of every --draw), every other slot is a drop-in slot (docs/NETPLAY.md '
+                                           '"Headless server")')
+    server.add_argument('--slots', type=int, default=4, metavar='N',
+                        help='slots of the game, the server\'s own slot 1 included: 2..8 (default 4: 3 players)')
+    server.add_argument('--draw', type=int, default=SERVER_DRAW_DEFAULT, metavar='N',
+                        help=f'the server draws one step of every N (default {SERVER_DRAW_DEFAULT}: one frame a second); '
+                             '0: none (a PC without a GPU: software Vulkan)')
+    server.add_argument('--ping-target', type=int, default=0, metavar='MS',
+                        help='opt-in: plan the fixed input window for players up to MS round trip (the master\'s drop-in '
+                             'window for that ping, k=7 at 200 ms); default: the drop-in window of today (k=1)')
+    server.add_argument('--name', default='', help='the game\'s name in the public list (at most 40 bytes)')
+    server.add_argument('--public', action='store_true', help='list the game publicly and announce it on the LAN')
+    add_netplay_options(server)
+    add_lobby_options(server)
     saved = sub.add_parser('saved-games', help="this PC's saved multiplayer games (the page's Continue a game); no X4")
     saved.add_argument('--runs', type=Path, help='the runs folder (default: the kit\'s .local/runs)')
     saved.add_argument('--all', action='store_true', help='every save of every game (autosaves, named saves, milestones), '
@@ -139,6 +154,33 @@ def host_request(args):
     if start and getattr(args, 'milestone', None):
         raise SystemExit('--base-start and --milestone: a continued game keeps the start it was saved with')
     return f'HOST|{public}|{players}|{netplay.clean_name(args.name)}' + (f'|{start}' if start else '')
+
+
+SERVER_DRAW_DEFAULT = 30
+PING_TARGET_MAX = netplay.SERVER_PING_TARGET_MAX
+
+
+def server_request(args, environ):
+    """x4ls server: its HOST request (slot 1 = this X4, slots 2..N drop-in, coop) and the environment it runs with:
+    X4LS_PARKED=1:<draw> (session.parked_tail: only slot 1 acts on it) and X4LS_SERVER_PING_TARGET (nethost: the
+    drop-in window asked for that ping). environ is changed in place (this process and the X4 it starts)."""
+    if not 2 <= args.slots <= netplay.PLAYERS_MAX:
+        raise SystemExit(f'--slots must be 2..{netplay.PLAYERS_MAX} (the server\'s slot 1 included)')
+    if not 0 <= args.draw <= 3600:
+        raise SystemExit('--draw must be 0..3600 steps per drawn frame (0: none)')
+    if args.ping_target and not 0 < args.ping_target <= PING_TARGET_MAX:
+        raise SystemExit(f'--ping-target must be 1..{PING_TARGET_MAX} ms')
+    if args.mode == 'factions':
+        raise SystemExit('x4ls server hosts coop games only: in factions mode slot 1 would hold X4\'s own player faction '
+                         '(HQ, terraforming) with nobody playing it')
+    args.mode, args.players, args.drop_in = 'coop', 1, args.slots - 1
+    environ['X4LS_PARKED'] = f'1:{args.draw}'
+    environ['X4LS_SERVER_SLOT'] = '1'   # netkit: the session's recipe carries native_gate_server_slot = 1
+    if args.ping_target:
+        environ['X4LS_SERVER_PING_TARGET'] = str(args.ping_target)
+    else:
+        environ.pop('X4LS_SERVER_PING_TARGET', None)
+    return host_request(args)
 
 
 def lobby_options(args, width, height, request):

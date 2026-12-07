@@ -31,7 +31,7 @@ static int lua_own_throttle_speed(lua_State *L) {
     return 5;
 }
 static int lua_own_throttle_status(lua_State *L) {
-    char out[2048];int n=othr_status(out,sizeof(out));
+    char out[2048];out[0]=0;int n=srow_done("own_throttle_status",out,sizeof(out),othr_status(out,sizeof(out)));
     if(n>0) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);
     return 1;
 }

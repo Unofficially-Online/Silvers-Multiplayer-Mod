@@ -103,6 +103,7 @@ class Request:
     name: str = ''          # HOST|...: the game's name as the host typed it
     start: str = ''         # HOST|...: the game's start (a gamestart id), every player's; '' the launcher's default
     mode: str = ''          # HOST|...: 'coop' (one shared company), 'factions' (every player's own); '' the launcher's default
+    seta: str = ''          # HOST|...: SETA by vote, the session's rule ('all', 'majority', 'host', 'off'); '' the default (all)
     text: str = ''          # JOINCODE: what was typed or pasted (a join code, an invite code, addresses)
     game_id: str = ''       # JOINGAME
     index: int = 0          # JOINLAN: the row of the state's lan list, from 1
@@ -126,12 +127,16 @@ def clean_name(text):
 
 COMPANY_FIELDS = {'company=shared': 'coop', 'company=own': 'factions'}   # HOST's last field: the session's mode
 COMPANY_FIELD = {mode: text for text, mode in COMPANY_FIELDS.items()}
+SETA_RULES = ('all', 'majority', 'host', 'off')   # HOST's seta=<rule>: who votes SETA in (lockstep_seta.h, docs/SETA.md)
+SETA_FIELDS = {f'seta={rule}': rule for rule in SETA_RULES}
 
 
 def parse_host(fields):
-    """HOST|<public 0/1>|<players>[+<drop-in slots>]|<name>[|<start>][|company=shared|own] without its kind; None when a
-    field is wrong. company: one shared company for the players (coop) or a company of each player's own (factions
-    mode: own money, ships, stations, research and relations); without it the launcher's default (coop).
+    """HOST|<public 0/1>|<players>[+<drop-in slots>]|<name>[|<start>][|company=shared|own][|seta=<rule>] without its kind;
+    None when a field is wrong. company: one shared company for the players (coop) or a company of each player's own
+    (factions mode: own money, ships, stations, research and relations); without it the launcher's default (coop).
+    seta: SETA by vote, the session's rule (all players, a majority, the host alone, or off); without it all. The two
+    key fields may come in either order.
     Without drop-in slots players is 2..8; with them (1..7 more slots, joined while the game runs) the game may start
     with the host alone, and players + slots is at most 8. start: the gamestart every player starts in (hoststarts.py);
     a request without it (an older page's) hosts the launcher's default start. The page's names have no '|' (typed
@@ -140,10 +145,13 @@ def parse_host(fields):
     parts = fields.split('|', 2)
     if len(parts) != 3:
         return None
-    mode = ''
-    head, bar, last = parts[2].rpartition('|')
-    if bar and last.strip() in COMPANY_FIELDS:
-        mode, parts[2] = COMPANY_FIELDS[last.strip()], head
+    mode = seta = ''
+    for _ in range(2):   # the key fields at the end, in either order
+        head, bar, last = parts[2].rpartition('|')
+        if bar and last.strip() in COMPANY_FIELDS and not mode:
+            mode, parts[2] = COMPANY_FIELDS[last.strip()], head
+        elif bar and last.strip() in SETA_FIELDS and not seta:
+            seta, parts[2] = SETA_FIELDS[last.strip()], head
     named, bar, last = parts[2].rpartition('|')
     start = last.strip() if bar and START_ID.fullmatch(last.strip()) else ''
     name = named if start else parts[2]
@@ -155,7 +163,8 @@ def parse_host(fields):
     extra = int(open_text) if plus else 0
     if not host_counts_valid(players, extra):
         return None
-    return Request('HOST', public=public_text == '1', players=players, open=extra, name=clean_name(name), start=start, mode=mode)
+    return Request('HOST', public=public_text == '1', players=players, open=extra, name=clean_name(name), start=start, mode=mode,
+                   seta=seta)
 
 
 def parse_continue(fields):
@@ -245,7 +254,8 @@ def request_text(request):
         extra = f'+{request.open}' if request.open else ''
         start = f'|{request.start}' if request.start else ''
         company = f'|{COMPANY_FIELD[request.mode]}' if request.mode in COMPANY_FIELD else ''
-        return f'HOST|{public}|{request.players}{extra}|{clean_name(request.name)}{start}{company}'
+        seta = f'|seta={request.seta}' if request.seta in SETA_RULES else ''
+        return f'HOST|{public}|{request.players}{extra}|{clean_name(request.name)}{start}{company}{seta}'
     if request.kind == 'CONTINUE':
         return f'CONTINUE|{1 if request.public else 0}|{request.save}|{clean_name(request.name)}'
     if request.kind == 'JOINCODE':
@@ -270,7 +280,8 @@ def describe(request):
     a typed code are what the player typed)."""
     if request.kind == 'HOST' and request.players:
         return (f'HOST players={request.players} drop-in={request.open} public={int(request.public)} '
-                f'start={request.start or "(default)"} company={request.mode or "(default)"} name={request.name!r}')
+                f'start={request.start or "(default)"} company={request.mode or "(default)"} '
+                + (f'seta={request.seta} ' if request.seta else '') + f'name={request.name!r}')
     if request.kind == 'CONTINUE':
         return f'CONTINUE save={request.save} public={int(request.public)} name={request.name!r}'
     if request.kind == 'JOINCODE':
@@ -2289,3 +2300,19 @@ def firewall_allowed(executable=None, rules_text=None):
         if fields.get('enabled', '').lower() == 'yes' and fields.get('action', '').lower() == 'allow':
             return True
     return False
+
+
+SERVER_PING_TARGET_MAX = 400   # session.window_for_rtt caps k at ADAPTIVE_KMAX (8: 236 ms at 30 Hz) anyway
+
+
+def server_pings(pings, environ=None):
+    """The relay-site pings a server's game registers (nethost): each measured round trip raised to
+    X4LS_SERVER_PING_TARGET, so the master's drop-in window (session.window_for_rtt of the slowest ping) covers players
+    up to that ping; with no site measured, the master's default site gets it. None: not a server with a ping target
+    (the pings and the window stay as they are)."""
+    text = ((os.environ if environ is None else environ).get('X4LS_SERVER_PING_TARGET') or '').strip()
+    if not text.isdigit() or not 0 < int(text) <= SERVER_PING_TARGET_MAX:
+        return None
+    target = int(text)
+    raised = {region: max(float(ms), target) for region, ms in (pings or {}).items()}
+    return raised or {'local': target}

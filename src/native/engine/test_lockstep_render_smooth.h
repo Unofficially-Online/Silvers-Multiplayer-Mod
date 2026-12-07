@@ -66,6 +66,7 @@ static void test_rsm_flow(int motion) {
     unsigned saved_hz=gate_tick_hz,saved_fps=rf_fps;int saved_mode=render_rng_mode;uint64_t saved_issued=stats.issued;
     gate_tick_hz=30;rf_fps=60;stats.active=1;render_rng_mode=RENDER_RNG_SPLIT;rf_ready_flag=1;rdisp_is_a_override=test_rsm_is_a;
     const int64_t saved_unit=InterlockedExchange64(&rmid_unit,0),saved_due=rf_plan_due;rf_plan_due=0;
+    const int saved_wide=rdisp_wide_on;rdisp_wide_on=0;   /* stage 3 of the camera's zone alone: what no layer moves stands still (the measurement's own cases) */
     test_rsm_engine();test_rd_reset(motion?RDISP_EXTRAPOLATE:RDISP_OFF,motion?RDISP_EXTRAPOLATE:RDISP_OFF);
     if(!motion) {rdisp_armed=0;rdisp_active=0;}
     TRSM_CHECK(!rsm_arm(2) && rsm_arm(0) && rsm_arm(1) && rsm_armed);rsm_tick=UINT64_MAX;rsm_seq=0;
@@ -120,7 +121,7 @@ static void test_rsm_flow(int motion) {
     *(unsigned char**)(X4P(RDISP_UNIVERSE))=test_rd_universe;
     TRSM_CHECK(rsm_arm(0));uint64_t samples=rsm_samples,seq=rsm_seq;test_rsm_step(22,5);test_rd_render(0.5);TRSM_CHECK(rsm_samples==samples && rsm_seq==seq);
     rdisp_restore();rdisp_armed=0;rdisp_active=0;rdisp_camera_mode=rdisp_motion_mode=RDISP_OFF;rdisp_stage="off";rdisp_is_a_override=NULL;
-    rdisp_cam_reset();rdisp_items_reset();rf_ready_flag=0;rf_gap_first=rf_interval=rf_estimate=rf_frame_start=0;
+    rdisp_cam_reset();rdisp_items_reset();rf_ready_flag=0;rf_gap_first=rf_interval=rf_estimate=rf_frame_start=0;rdisp_wide_on=saved_wide;
     *(unsigned char**)(X4P(RDISP_UNIVERSE))=NULL;*(uint32_t*)(X4P(RDISP_VIEW_INDEX))=0;
     gate_tick_hz=saved_hz;rf_fps=saved_fps;render_rng_mode=saved_mode;stats.issued=saved_issued;stats.active=0;
     InterlockedExchange64(&rmid_unit,saved_unit);rf_plan_due=saved_due;
@@ -136,8 +137,9 @@ static void test_rsm_pacing(void) {
     assert(rf_cap(240,0,144,0,60,RF_PACING_FRAMES)==60);
     /* The arm: before the start any mode, afterwards the same values only. */
     assert(rf_pacing==RF_PACING_EVEN && rf_background_fps==RF_BACKGROUND_FPS);
-    assert(!rf_pacing_arm(3,0,0,0) && !rf_pacing_arm(-1,0,0,0) && !rf_pacing_arm(RF_PACING_EVEN,-1,0,0) && !rf_pacing_arm(RF_PACING_EVEN,60.5,0,0) && !rf_pacing_arm(RF_PACING_EVEN,361,0,0));
+    assert(!rf_pacing_arm(RF_PACING_FRONT+1,0,0,0) && !rf_pacing_arm(-1,0,0,0) && !rf_pacing_arm(RF_PACING_EVEN,-1,0,0) && !rf_pacing_arm(RF_PACING_EVEN,60.5,0,0) && !rf_pacing_arm(RF_PACING_EVEN,361,0,0));
     assert(!rf_pacing_arm(RF_PACING_EVEN,0,30,0) && !rf_pacing_arm(RF_PACING_EVEN,0,59.9,0) && !rf_pacing_arm(RF_PACING_EVEN,0,1001,0));
+    assert(rf_pacing_arm(RF_PACING_FRONT,0,0,0) && rf_pacing==RF_PACING_FRONT && !rf_pacing_arm(RF_PACING_FRONT+1,0,0,0));
     assert(rf_pacing_arm(RF_PACING_FRAMES,120,0,0) && rf_pacing==RF_PACING_FRAMES && rf_background_fps==120 && !rf_refresh_test);
     assert(rf_pacing_arm(RF_PACING_FRAMES,120,0,1) && !rf_pacing_arm(RF_PACING_EVEN,120,0,1) && !rf_pacing_arm(RF_PACING_FRAMES,0,0,1) && !rf_pacing_arm(RF_PACING_FRAMES,120,144,1));
     /* A test's display: that refresh rate, the window taken as the foreground one, whatever the real display. */
@@ -184,6 +186,32 @@ static void test_rsm_pacing(void) {
         rmid_step_begin(t+3*step+9*step);assert(InterlockedCompareExchange64(&rmid_unit,0,0)==3*step && rmid_busy_notes==s_notes+1);
         rf_pacing=RF_PACING_CLASSIC;rmid_step_begin(t+15*step);assert(InterlockedCompareExchange64(&rmid_unit,0,0)==3*step && rmid_busy_notes==s_notes+1);
         rf_pacing=RF_PACING_EVEN;
+        {   /* The pass stride's phases (2: a step with the passes' join, a step without): each keeps its own period and
+             * unit; the step that begins takes its phase's, the render-only frames of its gap the next one's. */
+            const unsigned s_stride=mt_stride,s_wn=rmid_window_n,s_wat=rmid_window_at,s_wsize=rmid_window_size;const uint64_t s_index=rmid_step_index,s_wsum=rmid_window_sum_us,s_lastgap=rf_last_gap;
+            const int64_t s_est=rmid_estimate,s_int=rf_interval,s_due=rmid_due,s_wmean=InterlockedCompareExchange64(&rmid_window_mean_us,0,0);
+            uint64_t s_window[RMID_RATE_MAX];memcpy(s_window,rmid_window,sizeof(s_window));rf_last_gap=0;
+            mt_stride=2;rmid_step_index=0;memset(rmid_period_ph,0,sizeof(rmid_period_ph));memset(rmid_unit_ph,0,sizeof(rmid_unit_ph));
+            InterlockedExchange64(&rmid_unit,0);rmid_last_step_start=0;
+            int64_t pa=t;rmid_step_begin(pa);                                  /* step 1 begins (phase 1) */
+            for(unsigned i=0;i<6;i++) {pa+=(i&1)?3*step:step+step/2;rmid_step_begin(pa);}   /* phase 1 lasts 1.5 ticks, phase 0 lasts 3 */
+            assert(rmid_period_ph[1]==step+step/2 && rmid_period_ph[0]==3*step && rmid_unit_ph[1]==step+step/2 && rmid_unit_ph[0]==3*step);
+            /* step 7 begins: phase 1 */
+            assert(rmid_step_index==7 && InterlockedCompareExchange64(&rmid_unit,0,0)==step+step/2 && InterlockedCompareExchange64(&rmid_period_cur,0,0)==step+step/2);
+            assert(InterlockedCompareExchange64(&rmid_unit_gap,0,0)==3*step && rdisp_unit(step)==step+step/2 && rdisp_unit_gap(step)==3*step);
+            rmid_step_start=pa;rmid_estimate=2*ms;rf_interval=f/240;InterlockedExchange64(&rmid_busy_mean_us,0);
+            assert(rmid_due_plan(pa+3*ms) && rmid_due==pa+(step+step/2)/2 && fabs(rmid_s-0.5)<1e-3);   /* the middle of a short step */
+            pa+=step+step/2;rmid_step_begin(pa);rmid_step_start=pa;InterlockedExchange64(&rmid_busy_mean_us,0);   /* step 8: phase 0 */
+            assert(InterlockedCompareExchange64(&rmid_unit,0,0)==3*step && InterlockedCompareExchange64(&rmid_unit_gap,0,0)==step+step/2);
+            assert(rmid_due_plan(pa+3*ms) && rmid_due==pa+3*step/2 && fabs(rmid_s-0.5)<1e-3);          /* the middle of a long one */
+            /* no stride: one mean as before, no gap unit */
+            mt_stride=1;pa+=3*step;rmid_step_begin(pa);
+            assert(!InterlockedCompareExchange64(&rmid_period_cur,0,0) && !InterlockedCompareExchange64(&rmid_unit_gap,0,0) && rdisp_unit_gap(step)==rdisp_unit(step));
+            mt_stride=s_stride;rmid_step_index=s_index;memset(rmid_period_ph,0,sizeof(rmid_period_ph));memset(rmid_unit_ph,0,sizeof(rmid_unit_ph));
+            rmid_estimate=s_est;rf_interval=s_int;rmid_due=s_due;rf_last_gap=s_lastgap;memcpy(rmid_window,s_window,sizeof(s_window));
+            rmid_window_n=s_wn;rmid_window_at=s_wat;rmid_window_size=s_wsize;rmid_window_sum_us=s_wsum;InterlockedExchange64(&rmid_window_mean_us,s_wmean);
+            InterlockedExchange64(&rmid_period_cur,0);InterlockedExchange64(&rmid_unit_gap,0);
+        }
         InterlockedExchange64(&rmid_unit,s_unit);rmid_last_step_start=s_last;rmid_step_start=s_start;rmid_period=s_period;
         InterlockedExchange64(&rmid_busy_us,s_b);InterlockedExchange64(&rmid_busy_mean_us,s_bm);rmid_busy_notes=s_notes;
     }
@@ -196,20 +224,35 @@ static void test_rsm_pacing(void) {
 static void test_rsm_midstep(void) {
     const char *why="-";
     /* On time: the old rule whatever the pacing. */
-    assert(rmid_fits_paced(31000,33333,34000,2400,RF_PACING_EVEN,&why) && !strcmp(why,"-"));
-    assert(!rmid_fits_paced(41700,33333,34000,2400,RF_PACING_EVEN,&why) && !strcmp(why,"budget"));
+    assert(rmid_fits_paced(31000,33333,34000,2400,RF_PACING_FRONT,&why) && !strcmp(why,"-"));
+    assert(!rmid_fits_paced(41700,33333,34000,2400,RF_PACING_FRONT,&why) && !strcmp(why,"budget"));
     /* Behind: 'classic' skips; 'even' draws on a PC whose own work and the midstep fit in 85% of the session's period. */
     why="-";assert(!rmid_fits_paced(20000,33333,50000,2400,RF_PACING_CLASSIC,&why) && !strcmp(why,"behind"));
+    why="-";assert(rmid_fits_paced(20000,33333,50000,2400,RF_PACING_FRONT,&why) && !strcmp(why,"slack"));
+    why="-";assert(!rmid_fits_paced(45000,33333,50000,2400,RF_PACING_EVEN,&why) && !strcmp(why,"behind"));  /* the PC that holds the session back */
+    why="-";assert(rmid_fits_paced(38500,33333,50000,0,RF_PACING_FRONT,&why) && !strcmp(why,"slack"));        /* no cost measured: 3 ms */
     why="-";assert(rmid_fits_paced(20000,33333,50000,2400,RF_PACING_EVEN,&why) && !strcmp(why,"slack"));
-    why="-";assert(!rmid_fits_paced(45000,33333,50000,2400,RF_PACING_EVEN,&why) && !strcmp(why,"behind"));   /* the PC that holds the session back */
-    why="-";assert(rmid_fits_paced(38500,33333,50000,0,RF_PACING_EVEN,&why) && !strcmp(why,"slack"));        /* no cost measured: 3 ms */
     why="-";assert(!rmid_fits_paced(38501,33333,50000,0,RF_PACING_EVEN,&why) && !strcmp(why,"behind"));
-    why="-";assert(!rmid_fits_paced(0,33333,50000,2400,RF_PACING_EVEN,&why) && !strcmp(why,"behind"));       /* its work unknown */
+    why="-";assert(!rmid_fits_paced(0,33333,50000,2400,RF_PACING_FRONT,&why) && !strcmp(why,"behind"));       /* its work unknown */
+    /* 'front' is the window in front: the midstep also on the PC that holds the session back, within 8% of the step period. */
+    why="-";assert(rmid_fits_paced(45000,33333,50000,2400,RF_PACING_FRONT,&why) && !strcmp(why,"front"));
+    why="-";assert(rmid_fits_paced(38501,33333,50000,0,RF_PACING_FRONT,&why) && !strcmp(why,"front"));        /* 3 ms of 50 */
+    why="-";assert(rmid_fits_paced(48000,33333,50000,4000,RF_PACING_FRONT,&why) && !strcmp(why,"front"));     /* 8% */
+    why="-";assert(!rmid_fits_paced(48000,33333,50000,4001,RF_PACING_FRONT,&why) && !strcmp(why,"behind"));
+    why="-";assert(!rmid_fits_paced(34000,33333,36000,0,RF_PACING_FRONT,&why) && !strcmp(why,"behind"));      /* 3 ms of 36: 8.3% */
+    why="-";assert(rmid_fits_paced(70000,33333,72000,2000,RF_PACING_FRONT,&why) && !strcmp(why,"front"));     /* the user's test, 14 steps a second */
+    why="-";assert(!rmid_fits_paced(270000,33333,280000,2400,RF_PACING_FRONT,&why) && !strcmp(why,"behind")); /* a stall step */
+    why="-";assert(rmid_fits_paced(31000,33333,34000,2400,RF_PACING_EVEN,&why) && !strcmp(why,"-"));
+    /* A window that is not in front: no midstep while behind under 'front'; the other pacings as they are. */
+    assert(rmid_pacing_for(RF_PACING_FRONT,1)==RF_PACING_FRONT && rmid_pacing_for(RF_PACING_FRONT,0)==RF_PACING_CLASSIC && rmid_pacing_for(RF_PACING_EVEN,0)==RF_PACING_EVEN &&
+           rmid_pacing_for(RF_PACING_FRAMES,0)==RF_PACING_FRAMES && rmid_pacing_for(RF_PACING_CLASSIC,1)==RF_PACING_CLASSIC);
+    why="-";assert(!rmid_fits_paced(20000,33333,50000,2400,rmid_pacing_for(RF_PACING_FRONT,0),&why) && !strcmp(why,"behind"));
+    why="-";assert(rmid_fits_paced(31000,33333,34000,2400,rmid_pacing_for(RF_PACING_FRONT,0),&why) && !strcmp(why,"-"));
     /* 'frames': drawn while behind, a stall step of 2.5 ticks apart. */
     why="-";assert(rmid_fits_paced(45000,33333,50000,2400,RF_PACING_FRAMES,&why) && !strcmp(why,"frames"));
     why="-";assert(rmid_fits_paced(84000,33333,90000,2400,RF_PACING_FRAMES,&why) && !strcmp(why,"frames"));
     why="-";assert(!rmid_fits_paced(270000,33333,90000,2400,RF_PACING_FRAMES,&why) && !strcmp(why,"budget"));
-    assert(rmid_fits_paced(0,0,0,0,RF_PACING_EVEN,&why));
+    assert(rmid_fits_paced(0,0,0,0,RF_PACING_FRONT,&why));
     /* The place and the anchor. */
     unsigned saved_hz=gate_tick_hz;const int64_t s_interval=rf_interval,s_estimate=rf_estimate,s_first=rf_gap_first,s_period=rmid_period,s_unit=InterlockedCompareExchange64(&rmid_unit,0,0);const uint64_t s_gap=rf_last_gap;
     const int64_t s_busy=InterlockedCompareExchange64(&rmid_busy_mean_us,0,0);

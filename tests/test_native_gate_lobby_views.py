@@ -191,7 +191,10 @@ class Views(unittest.TestCase):
         drawn = self.show(lua, g, state_of(preview('idle-host-starts')))
         self.clean(g)
         dropdowns = drawn.of_type('dropdown')
-        start, company, visibility, players, drop_in = dropdowns
+        start, company, seta, visibility, players, drop_in = dropdowns
+        self.assertEqual([o.text for o in fake.lua_list(seta.options)],
+                         ['SETA: all players vote', 'SETA: a majority votes', 'SETA: the host decides', 'SETA off'])
+        self.assertEqual(g.props_of(seta.properties).startOption, 'all')
         self.assertEqual([o.text for o in fake.lua_list(company.options)], ['Shared company', 'Own companies'])
         self.assertEqual(g.props_of(company.properties).startOption, 'shared')
         self.assertEqual([o.text for o in fake.lua_list(start.options)], ['Fight', 'Trade', 'Discover'])
@@ -209,6 +212,15 @@ class Views(unittest.TestCase):
         company.handlers.onDropDownConfirmed(None, 'own')           # every player its own company: factions mode
         drawn.press('Host the game')
         self.assertEqual(self.requests(g)[-1], 'HOST|1|5+3|Friday night|x4ep1_gamestart_trade|company=own')
+        seta.handlers.onDropDownConfirmed(None, 'majority')         # SETA by a majority's vote: the session's rule
+        drawn.press('Host the game')
+        self.assertEqual(self.requests(g)[-1], 'HOST|1|5+3|Friday night|x4ep1_gamestart_trade|company=own|seta=majority')
+        seta.handlers.onDropDownConfirmed(None, 'fast')             # not a rule: kept as it was
+        drawn.press('Host the game')
+        self.assertEqual(self.requests(g)[-1], 'HOST|1|5+3|Friday night|x4ep1_gamestart_trade|company=own|seta=majority')
+        seta.handlers.onDropDownConfirmed(None, 'all')              # the default: no field
+        drawn.press('Host the game')
+        self.assertEqual(self.requests(g)[-1], 'HOST|1|5+3|Friday night|x4ep1_gamestart_trade|company=own')
         self.assertTrue(g.X4LAN_LOBBY.redraw_next)                   # the counts are drawn again at the next frame
         summary = [t for t in drawn.texts() if t.startswith('Up to')]
         self.assertEqual(summary, ['Up to 8 players: 5 load together, 3 more join while the game runs.'])
@@ -224,7 +236,7 @@ class Views(unittest.TestCase):
         lua, g = self.start(extra=MODULES)
         drawn = self.show(lua, g, state_of(preview('idle-host-starts')))
         self.clean(g)
-        start, company, visibility, players, drop_in = drawn.of_type('dropdown')
+        start, company, seta, visibility, players, drop_in = drawn.of_type('dropdown')
         props = g.props_of(drop_in.properties)
         self.assertEqual((bool(props.active), props.startOption, props.mouseOverText), (False, '0', 'Drop-in joins are turned off in this version while we fix them'))
         self.assertEqual([o.id for o in fake.lua_list(players.options)], [str(k) for k in range(2, 9)])
@@ -253,7 +265,7 @@ class Views(unittest.TestCase):
         self.assertNotIn('not drawn', texts)
         drawn.press('Continue')
         self.assertEqual(self.requests(g)[-1], 'CONTINUE|0|0123456789abcdef|Friday coop')
-        drawn.of_type('dropdown')[1].handlers.onDropDownConfirmed(None, 'public')   # the Host form's Visibility (no Start here)
+        drawn.of_type('dropdown')[2].handlers.onDropDownConfirmed(None, 'public')   # the Host form's Visibility (no Start here; Company, SETA)
         drawn.of_type('editbox')[1].handlers.onTextChanged(None, 'Saturday')
         drawn.press('Continue')
         self.assertEqual(self.requests(g)[-1], 'CONTINUE|1|0123456789abcdef|Saturday')
@@ -691,6 +703,7 @@ clock = 100
 function getElapsedTime() return clock end
 function DebugError(text) requests[#requests + 1] = text end
 function log(text) logs[#logs + 1] = text end
+ticklog = {save_clock = function(tick) return tick end}   -- the probe's session clock, at a fixed rate
 gate = {poll = function() return {active = active, issued = 1830} end, stop = function() stops = stops + 1 active = 0 return true end}
 clients = 3
 function loadfile(path)
@@ -725,7 +738,7 @@ class SessionPage(unittest.TestCase):
         self.assertEqual(fake.lua_list(g.widget_errors), [])
         self.assertEqual(fake.lua_list(g.drawn), [])          # no stock rows: the parts drew the page
         texts = drawn.texts()
-        for text in ('In the game. You are player 2 of 3.', 'Join code', 'K7QX-3FNA', 'Players', 'Host', 'You',
+        for text in ('In the game. You are player 2 of 3. SETA off.', 'Join code', 'K7QX-3FNA', 'Players', 'Host', 'You',
                      'Connection', 'Through the X4 Online server', '82 ms', 'Playing for', '1:01'):
             self.assertIn(text, texts)
         for word in ('Relay 127.0.0.1', 'Step 1830', 'desyncs.log'):   # mouse-overs now
@@ -773,7 +786,7 @@ class SessionPage(unittest.TestCase):
         g.files['./extensions/x4_lan_lab/lobby/state.lua'] = launcher_lobby.state_text(3, 'session', [], code='K7QX-3FNA')
         lua.execute("""cfg = {slot = 'p2', native_gate_tick_hz = 30, host = '127.0.0.1', port = 47000, lobby = {files = {}, session = true}}
           asked = {}; status = {can = true, autosave = 10}
-          ticklog = {save_status = function() return status end,
+          ticklog = {save_clock = function(tick) return tick end, save_status = function() return status end,
                      save_request = function(file, name, from) asked[#asked + 1] = file .. '/' .. name .. '/' .. from return true end}""")
         install = lua.execute(MP_BLOCK + '\nreturn mp_menu.install')
         install()

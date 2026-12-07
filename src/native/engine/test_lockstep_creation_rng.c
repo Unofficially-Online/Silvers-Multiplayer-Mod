@@ -1,5 +1,6 @@
 /* Production scope executors over a pinned image and owned memory. Native
  * engine instructions never execute. Assertions remain active at -O2. */
+#define X4LAN_GATE_TEST   /* compile only what these tests reach (lockstep_gate.c) */
 #include "lockstep_gate.c"
 #ifdef NDEBUG
 #undef NDEBUG

@@ -15,14 +15,18 @@ Everything here is used only with native_gate_relay.py --adaptive. Protocols 1-4
 import collections
 import hmac
 import math
+import re
 import struct
 
-from native_gate_relay import Barrier, blob_valid, canonical, LOOKAHEAD_MAX, settled_count, STATE_MAX, step_mismatch
+from native_gate_relay import Barrier, blob_valid, canonical, LOOKAHEAD_MAX, settled_count, STATE_MAX, step_mismatch, elapsed_real_equal
 
 VERSION = 5
 PILOT_DELAY_MAX = 30     # PILOT_DELAY_MAX in src/native/engine/lockstep_pilot_inputs.h
-ENTRIES_MAX = 32         # ADAPT_ENTRIES in src/native/engine/lockstep_adaptive.h
+ENTRIES_MAX = 32         # ADAPT_ENTRIES in src/native/engine/lockstep_adaptive.h: a schedule whose pilot delay stays
+FOLLOW_MAX = 10**6       # ADAPT_EPOCH_MAX: one whose delay follows the step rate (--adaptive-delay)
+LOOK = 8                 # ADAPT_LOOK: the entries looked at around a tick
 NONCE_MAX = 10**12
+FORWARD_MAX = 16         # GATE_FORWARD_MAX in src/native/engine/lockstep_wire.h: the widest forwarding window k+m
 PING_EXPIRY = 5.0        # seconds an unanswered ping is remembered
 HELD_MAX_US = 10**9      # largest hold a pong may name
 HEX = frozenset('0123456789abcdef')
@@ -34,6 +38,16 @@ def percentile(values, fraction):
     return ordered[max(0, min(len(ordered)-1, math.ceil(fraction*len(ordered))-1))]
 
 
+def _lead():
+    from native_gate_tick_rate import LEAD
+    return LEAD
+
+
+def _start_steps():
+    from native_gate_tick_rate import START_STEPS
+    return START_STEPS
+
+
 class Schedule:
     """The agreed input lag per proposal tick: entries (start, lag, pilot); entry 1 is the plan (start 0).
 
@@ -43,9 +57,12 @@ class Schedule:
     proposal there and no permit carries them. Over the other ticks the apply tick rises by exactly one
     per tick, so nothing is lost, duplicated or applied before it was sealed; a gap only adds ticks.
     pilot is the pilot record delay (record captured at c applies at c+pilot, staged one tick before),
-    so lag <= pilot-1 always.
+    so lag <= pilot-1 always; with early (every client applies records in the step they arrive in,
+    src/native/engine/lockstep_pilot_early.h) lag <= pilot. With follow (--adaptive-delay) pilot is the lag in every entry: the
+    delay changes with it (the module's header, "follows").
     """
-    def __init__(self, entries=()):
+    def __init__(self, entries=(), early=False):
+        self.early, self.follow = bool(early), False
         self.entries = []
         for entry in entries:
             self.add(*entry)
@@ -55,11 +72,14 @@ class Schedule:
 
     def valid(self, start, lag, pilot, kmax=LOOKAHEAD_MAX):
         """Whether (start, lag, pilot) may follow the current entries."""
-        if not all(type(v) is int for v in (start, lag, pilot)) or not 1 <= lag <= kmax+1 or not lag+1 <= pilot <= PILOT_DELAY_MAX:
+        if not all(type(v) is int for v in (start, lag, pilot)) or not 1 <= lag <= kmax+1 or not lag+(0 if self.early else 1) <= pilot <= PILOT_DELAY_MAX:
             return False
         if not self.entries:
             return start == 0
-        if len(self.entries) >= ENTRIES_MAX or pilot != self.entries[0][2]:
+        if self.follow:
+            if len(self.entries) >= FOLLOW_MAX or pilot != lag:
+                return False
+        elif len(self.entries) >= ENTRIES_MAX or pilot != self.entries[0][2]:
             return False                      # the pilot delay is the plan's (lockstep_adaptive.h: ADAPT_STOP_PILOT)
         previous = self.entries[-1]
         return lag != previous[1] and start-max(0, previous[1]-lag) > previous[0]
@@ -76,17 +96,17 @@ class Schedule:
 
     def entry_at(self, c):
         """Index of the entry governing proposal tick c (the last one starting at or before c)."""
-        index = 0
-        for i, (start, _, _) in enumerate(self.entries):
-            if start <= c:
-                index = i
-        return index
+        for i in range(len(self.entries)-1, 0, -1):
+            if self.entries[i][0] <= c:
+                return i
+        return 0
 
     def lag(self, c):
         return self.entries[self.entry_at(c)][1]
 
     def quiet(self, c):
-        for i in range(1, len(self.entries)):
+        at = self.entry_at(c) if self.entries else 0
+        for i in range(at+1, min(at+1+LOOK, len(self.entries))):
             start, lag, _ = self.entries[i]
             if start-max(0, self.entries[i-1][1]-lag) <= c < start:
                 return True
@@ -150,7 +170,7 @@ class AdaptiveBarrier(Barrier):
                  clients=2, remote=False, kmax=4, kmin=1, tick_hz=60, target_hz=None, samples=8, margin_ms=10.0,
                  measure_seconds=5.0, measure_ping_ms=20.0, session_ping_ms=200.0, changes=False, decrease=False,
                  headroom=0, interval_seconds=2.0, settle=3, stall_report_ms=1000.0, stall_drop_ms=0.0, slack=0,
-                 pilot_max=PILOT_DELAY_MAX, raise_settle=1, forward=False):
+                 pilot_max=PILOT_DELAY_MAX, raise_settle=1, forward=False, forward_max=FORWARD_MAX, early=False, delay=False):
         if type(kmax) is not int or not 1 <= kmax <= LOOKAHEAD_MAX:
             raise ValueError('adaptive window maximum must be 1..8')
         if type(kmin) is not int or not 1 <= kmin <= kmax:
@@ -175,6 +195,7 @@ class AdaptiveBarrier(Barrier):
                          clients=clients, remote=remote, lookahead=kmax, tick_hz=tick_hz)
         self.kmin, self.kmax = kmin, kmax
         self.frame_ms = 1000.0/tick_hz
+        self.target_explicit = target_hz is not None   # without --adaptive-target-hz the target follows the step rate
         self.target_hz = target_hz or tick_hz
         if not isinstance(self.target_hz, (int, float)) or not 0 < self.target_hz <= tick_hz:
             raise ValueError('adaptive target rate must be 0 < target <= tick rate')
@@ -186,7 +207,20 @@ class AdaptiveBarrier(Barrier):
         # the other clients (NGFWD); a client runs a tick on them up to forward_window() ticks past its newest permit, so its
         # input lag only covers the players' pair latency through the relay, not its own round trip.
         self.forward, self.forwarded = bool(forward), 0
+        # The window W = k+m: 8, or at the plan the widest one every client said it can run (NGFWDON|5|<token>|<slot>|<W>, sent
+        # beside the '1' of every release) up to forward_max; the clients hear it beside the pings (NGFWDW). A client waits
+        # when it is W steps past the newest tick confirmed by every report, so W steps must cover the slowest round trip.
+        if type(forward_max) is not int or not LOOKAHEAD_MAX <= forward_max <= FORWARD_MAX:
+            raise ValueError('the forwarding window must be 8..16')
+        self.forward_max, self.fwd_total, self.fwd_can = forward_max, LOOKAHEAD_MAX, {}
         self.fwd_on = set()                   # slots whose client said it runs on forwarded copies (NGFWDON|5|<token>|<slot>|1 with its tick 0)
+        # --adaptive-early: the pilot delay k+1 instead of k+2, when every client said before the plan that it applies records
+        # in the step they arrive in (NGEARLY|5|<token>|<slot>|1 with its tick 0 report; lockstep_pilot_early.h).
+        self.early, self.early_on = bool(early), set()
+        # --adaptive-delay: the delay follows the step rate (and the round trips): with --adaptive-early and once every client
+        # said it can (NGDELAY, as NGEARLY), a change of the lag is a change of the pilot delay (delay_policy).
+        self.delay, self.delay_on = bool(delay), set()
+        self.delay_at, self.delay_runs, self.delay_hz, self.delay_from = 0.0, 0, None, None
         # Hysteresis for raises: k goes up only after raise_settle policy intervals in a row wanted it (one ping
         # wobble is no reason; lowering already waits `settle` intervals and is off with pilot records).
         if type(raise_settle) is not int or not 1 <= raise_settle <= 30:
@@ -204,6 +238,7 @@ class AdaptiveBarrier(Barrier):
         self.next_permit, self.cursor = 1, 0  # next permit to issue; next non-quiet proposal tick to carry
         self.meta = {}                        # permit T -> (source or None, epoch, mask): identical on every resend
         self.released_by = {}                 # report tick -> permits it released
+        self.pruned_gaps = 0                  # permits without a source among those forget() dropped
         self.measure_from = None              # when every tick 0 report was in
         self.plan_at = None
         self.announced = []                   # (epoch, at, released tick, highest permit, start, lag, pilot, rtt)
@@ -221,11 +256,17 @@ class AdaptiveBarrier(Barrier):
         return min(self.limit, self.next_permit-1)
 
     def forward_window(self):
-        """m: how far past its newest permit a forwarding client may run (and report): the rest of the 8-tick window above
-        the plan's k (the client's rings hold k+1+m <= LOOKAHEAD_MAX+1 reports). 0 without forwarding or before the plan."""
+        """m: how far past its newest permit a forwarding client may run (and report): the rest of the window W (fwd_total)
+        above the plan's k (the client's rings hold k+1+m <= W+1 reports). 0 without forwarding or before the plan."""
         if not self.forward or not self.schedule.entries or not set(self.active()) <= self.fwd_on:
             return 0
-        return max(0, LOOKAHEAD_MAX-(self.schedule.entries[0][1]-1))
+        return max(0, self.fwd_total-(max(lag for _, lag, _ in self.schedule.entries[-2:])-1))
+
+    def report_window(self):
+        """How far past the newest permit a report may come: the forwarding window; with a delay that follows the rate the whole
+        of it, as a client may not have heard of the entry that shortens it."""
+        m = self.forward_window()
+        return self.fwd_total if m and self.schedule.follow else m
 
     def forward_out(self, slot, tick, blob):
         """NGFWD|5|<token>|<to>|<from>|<tick>|<blob>: slot's sealed proposal of tick for every other client still in the session
@@ -246,8 +287,27 @@ class AdaptiveBarrier(Barrier):
                 return []
             if f[0] == 'NGPONG':
                 return self.pong(f, address, now)
+            if f[0] == 'NGEARLY':
+                # NGEARLY|5|<token>|<slot>|1: as NGFWDON.
+                if len(f) == 5 and f[1] == '5' and f[4] == '1' and canonical(f[3]) and int(f[3]) in self.slots and self.peers.get(int(f[3])) == address:
+                    if not self.schedule.entries:
+                        self.early_on.add(int(f[3]))
+                return []
+            if f[0] == 'NGDELAY':
+                if len(f) == 5 and f[1] == '5' and f[4] == '1' and canonical(f[3]) and int(f[3]) in self.slots and self.peers.get(int(f[3])) == address:
+                    if not self.schedule.entries:
+                        self.delay_on.add(int(f[3]))
+                return []
+            if f[0] == 'NGLOAD':
+                return self.rate_load(data, address, now)
+            if f[0] == 'NGLEAVE':
+                return self.leave(data, address)
             if f[0] == 'NGFWDON':
-                # NGFWDON|5|<token>|<slot>|1: from the slot's report address; counts only before the plan.
+                # NGFWDON|5|<token>|<slot>|1 (and |<W>: the widest window it can run): from the slot's report address, before the plan.
+                if len(f) == 5 and f[1] == '5' and f[4] != '1' and canonical(f[3]) and canonical(f[4]):
+                    if int(f[3]) in self.slots and self.peers.get(int(f[3])) == address and not self.schedule.entries:
+                        self.fwd_can[int(f[3])] = int(f[4])
+                    return []
                 if len(f) == 5 and f[1] == '5' and f[4] == '1' and canonical(f[3]) and int(f[3]) in self.slots and self.peers.get(int(f[3])) == address:
                     if not self.schedule.entries:
                         self.fwd_on.add(int(f[3]))
@@ -270,7 +330,7 @@ class AdaptiveBarrier(Barrier):
             if len(f) != 11 or f[8] != str(self.clients) or not blob_valid(f[10]) or not all(canonical(v) for v in (f[3], f[4], f[9])):
                 return []
             slot, tick, epoch = int(f[3]), int(f[4]), int(f[9])
-            if slot not in self.slots or not 0 <= tick <= self.limit or tick > self.permitted()+self.forward_window() or epoch > ENTRIES_MAX:
+            if slot not in self.slots or not self.kept_from <= tick <= self.limit or tick > self.permitted()+self.report_window() or epoch > (FOLLOW_MAX if self.schedule.follow else ENTRIES_MAX):
                 return []
             if any(len(value) != size or any(c not in HEX for c in value) for value, size in ((f[5], 16), (f[6], 16), (f[7], 64))):
                 return []
@@ -340,7 +400,7 @@ class AdaptiveBarrier(Barrier):
             rows = self.states[source]
             blobs = [rows[s]['blob'] if s in rows and not (mask >> (s-1)) & 1 else '' for s in self.slots]
         return (f'NGGO|5|{self.token}|{slot}|{tick}|{"-" if source is None else source}|{epoch}|{self.schedule.text(epoch-1)}|'
-                f'{mask:02x}|'+'|'.join(blobs)).encode('ascii')
+                f'{mask:02x}{self.rate_field(tick)}|'+'|'.join(blobs)).encode('ascii')
 
     # ---- releases ---------------------------------------------------------------------------------
     def complete(self, tick):
@@ -396,9 +456,14 @@ class AdaptiveBarrier(Barrier):
         """Timestep, digest and clock checks of one complete tick among the slots still in the session."""
         slots = self.active(tick)
         rows, first = self.states[tick], slots[0]
+        if self.rate and self.rate_at(tick) != self.tick_hz:   # the dynamic step rate: the window plans at the step's rate
+            self.tick_hz = self.rate_at(tick)
+            self.frame_ms = 1000.0/self.tick_hz
+            if not self.target_explicit:
+                self.target_hz = self.tick_hz
         if tick > 0:
             for s in slots:
-                if step_mismatch(rows[s], self.states[tick-1][s], self.tick_hz, not self.relative_real):
+                if step_mismatch(rows[s], self.states[tick-1][s], self.rate_at(tick), not self.relative_real):
                     self.failed = f'native_dt_mismatch_player_{s}_tick_{tick}'
         differing = [s for s in slots if rows[s]['digest'] != rows[first]['digest']]
         self.note_compared(tick, rows, slots)
@@ -419,10 +484,26 @@ class AdaptiveBarrier(Barrier):
             self.notices.append(f'NATIVE_GATE RESYNC tick={tick} mismatches={len(self.mismatches)}')
         real_equal = all(rows[s]['real'] == rows[first]['real'] for s in slots)
         if self.relative_real:
-            elapsed = [rows[s]['real']-self.states[0][s]['real'] for s in slots]
-            real_equal = all(abs(elapsed[0]-t) <= 1e-8 for t in elapsed) and all(abs(t-tick/self.tick_hz) <= 1e-8 for t in elapsed)
+            real_equal = elapsed_real_equal([rows[s]['real'] for s in slots], [self.states[0][s]['real'] for s in slots], tick,
+                                            self.rate_at(tick), self.rate_elapsed(tick))
         if not self.failed and (any(rows[s]['game'] != rows[first]['game'] for s in slots) or not real_equal):
             self.failed = f'native_clock_mismatch_tick_{tick}'
+
+    # ---- the dynamic step rate (native_gate_tick_rate.py) ----
+    def rate_slots(self):
+        return self.active()
+
+    def rate_net_max(self):
+        """The highest rate whose steps window k still covers: (rtt + margin) <= k steps, rtt the slowest p90 at the upper end
+        of its samples (forwarding: the slowest pair's path). None before the plan or without samples."""
+        if not self.schedule.entries:
+            return None
+        k = self.kmax if self.schedule.follow else self.schedule.entries[-1][1]-1
+        pair = self.pair_trip() if self.forward_window() else None
+        rtt = pair if pair is not None else self.round_trip(which='upper')
+        if rtt is None or rtt+self.margin_ms <= 0:
+            return None
+        return 1000.0*k/(rtt+self.margin_ms)
 
     # ---- measurement and plan ---------------------------------------------------------------------
     def measured(self, now):
@@ -457,18 +538,37 @@ class AdaptiveBarrier(Barrier):
         covered = (k+1)*1000.0/self.target_hz-self.margin_ms-self.frame_ms
         return upper > covered-self.frame_ms/2
 
-    def pair_trip(self):
+    def pair_trip(self, since=None):
         """Forwarding: the slowest pair's path, one client's proposal to the relay and on to the other (ms): half of each
         one's p90 round trip; None without two measured clients."""
-        p90 = {s: percentile(v, .9) for s in self.active() for v in (self.rtt.values(s),) if v}
+        p90 = {s: percentile(v, .9) for s in self.active() for v in (self.rtt.values(s, since),) if v}
         pairs = [(p90[i]+p90[j])/2 for i in p90 for j in p90 if i < j]
         return max(pairs) if pairs else None
+
+    def plan_k(self, rtt):
+        """The plan's window. It lasts the session, so with the dynamic step rate it is also the highest rate the session can
+        reach (rate_net_max): planned for rate_plan_hz (the start rate, at least 25) instead of the start rate; a short one
+        (k <= 4) one step longer when the range's top needs it. Every step of it is input delay at every rate."""
+        if not self.rate or self.target_explicit or self.schedule.follow:   # follow: the window moves with the rate
+            return self.wanted_k(rtt)
+        kept = self.frame_ms, self.target_hz
+
+        def at(hz):
+            self.frame_ms, self.target_hz = 1000.0/hz, hz
+            return self.wanted_k(rtt)
+        k, most = at(getattr(self, 'rate_plan_hz', None) or self.tick_hz), at(self.rate_policy.hi)
+        self.frame_ms, self.target_hz = kept
+        return min(most, k+1) if k <= 4 else k
 
     def plan(self, now):
         rtt = self.round_trip()
         # Forwarding only when every client runs on copies: one that does not needs its own round trip covered.
         pair = self.pair_trip() if self.forward and set(self.active()) <= self.fwd_on else None
-        k = self.wanted_k(rtt if pair is None else pair)
+        self.schedule.early = self.early and set(self.active()) <= self.early_on
+        self.schedule.follow = bool(self.delay and self.schedule.early and not self.headroom and set(self.active()) <= self.delay_on)
+        k = self.plan_k(rtt if pair is None else pair)
+        if pair is not None:
+            self.fwd_total = max(LOOKAHEAD_MAX, min([self.forward_max]+[self.fwd_can.get(s, LOOKAHEAD_MAX) for s in self.active()]))
         pilot = self.plan_pilot(k, self.round_trip(which='upper'))
         self.schedule.add(0, k+1, pilot, self.kmax)
         self.plan_at = now
@@ -476,20 +576,23 @@ class AdaptiveBarrier(Barrier):
         self.announced.append({'epoch': 1, 'at': round(now, 6), 'released': -1, 'permitted': 0, 'start': 0, 'lag': k+1,
                                'k': k, 'pilot': pilot, 'rtt_ms': round(rtt, 3), **({'pair_ms': round(pair, 3)} if pair is not None else {})})
         rows = ' '.join(f's{s}={self.rtt.summary(s)["p90"]}' for s in self.active())
-        fwd = f' forward={self.forward_window()} pair_ms={pair:.3f}' if pair is not None else ''
+        fwd = f' forward={self.forward_window()} window={self.fwd_total} pair_ms={pair:.3f}' if pair is not None else ''
         self.notices.append(f'NATIVE_GATE PLAN epoch=1 k={k} lag={k+1} pilot_delay={pilot} rtt_p90_ms={rtt:.3f} {rows} '
-                            f'measure_ms={1000*(now-self.measure_from):.0f}'+fwd)
+                            f'measure_ms={1000*(now-self.measure_from):.0f}'+fwd+(' early=1' if self.schedule.early else '')+(' follow=1' if self.schedule.follow else ''))
 
     def plan_pilot(self, k, upper=None):
         """The plan's pilot delay for window k: k+2+headroom, plus the slack when the link needs more than the smallest
         window (an internet game: room to raise k later without a lower pilot delay), within the pilot maximum (never
         below k+2). A LAN plan (k = kmin) has no slack: it keeps the fixed window's delay."""
-        pilot = k+2+self.headroom+(self.slack if k > self.kmin and not self.forward and self.slack_needed(k, upper) else 0)
-        return max(k+2, min(pilot, self.pilot_max))
+        least = k+(1 if self.schedule.early else 2)   # early: records apply in the step they arrive in
+        pilot = least+self.headroom+(self.slack if k > self.kmin and not self.forward and self.slack_needed(k, upper) else 0)
+        return max(least, min(pilot, self.pilot_max))
 
     def policy(self, now):
         """Opt-in changes during the session: one entry in flight, acknowledged by every client first. Never while the
         clients run on forwarded copies: they may be m ticks past the permits that would announce it."""
+        if self.schedule.follow:
+            return self.delay_policy(now)
         if not self.changes or self.failed or self.done or self.plan_at is None or now < self.next_policy or self.forward_window():
             return
         since, self.next_policy = now-self.interval, now+self.interval
@@ -501,16 +604,17 @@ class AdaptiveBarrier(Barrier):
             return
         start, lag, pilot = self.schedule.entries[-1]
         current = lag-1
+        top = pilot-(1 if self.schedule.early else 2)   # the largest window the plan's pilot delay covers
         # Raise on the low end of each sample's range, lower on the high end: a pong that waited for a frame
         # moves neither, and the two ends keep about a frame of hysteresis between raising and lowering.
-        if min(self.wanted_k(low), pilot-2) > current:
-            k, rtt = min(self.wanted_k(low), pilot-2), low
+        if min(self.wanted_k(low), top) > current:
+            k, rtt = min(self.wanted_k(low), top), low
             self.lower_runs = 0
             self.raise_runs += 1
             if self.raise_runs < self.raise_settle:
                 return
-        elif min(self.wanted_k(high), pilot-2) < current and self.decrease:
-            k, rtt = min(self.wanted_k(high), pilot-2), high
+        elif min(self.wanted_k(high), top) < current and self.decrease:
+            k, rtt = min(self.wanted_k(high), top), high
             self.lower_runs += 1
             if self.lower_runs < self.settle:
                 return
@@ -528,6 +632,49 @@ class AdaptiveBarrier(Barrier):
                                'start': new_start, 'lag': k+1, 'k': k, 'pilot': pilot, 'rtt_ms': round(rtt, 3)})
         self.notices.append(f'NATIVE_GATE SCHEDULE epoch={epoch+1} from={new_start} k={current}->{k} lag={k+1} '
                             f'quiet={max(0, current-k)} gaps={max(0, k-current)} rtt_p90_ms={rtt:.3f} permitted={self.next_permit-1}')
+
+    def delay_policy(self, now):
+        """The delay follows the step rate: the fewest steps that cover the round trips (forwarding: the slowest pair's path) at the
+        newest announced rate; at once after a rate change, for a changed connection after three looks (one a second) in a
+        row. One entry in flight, known to every client before the first tick it changes: LEAD steps past the newest permit, more
+        than a client runs ahead on forwarded copies."""
+        if self.failed or self.done or self.plan_at is None or self.released < _start_steps():
+            return
+        if self.delay_from is None:           # the round trips while the game loaded say nothing (dr3, 6 Dec: 483 ms for 200)
+            self.delay_from = now
+        if now-self.delay_from < 3:
+            return
+        hz = self.rate.entries[-1][2] if self.rate and self.rate.entries else self.tick_hz
+        fresh = hz != self.delay_hz
+        if not fresh and now < self.delay_at:
+            return
+        self.delay_at = now+1.0
+        start, lag, _ = self.schedule.entries[-1]
+        if start > self.released or any(self.epochs[s] < len(self.schedule) for s in self.active()):
+            return
+        since = max(now-10, self.delay_from)
+        trip = self.pair_trip(since) if self.forward_window() else self.round_trip(since)
+        if trip is None:
+            return
+        current, steps = lag-1, hz*(trip+self.margin_ms)/1000.0
+        # About a tenth of a step apart: no change back and forth on a connection that lies between two windows.
+        k = max(math.ceil(steps-0.05), min(current, math.ceil(steps+0.1)))
+        k = max(self.kmin, min(self.kmax, k))
+        if k == current:
+            self.delay_hz, self.delay_runs = hz, 0
+            return
+        self.delay_runs += 1
+        if not fresh and self.delay_runs < 3:
+            return
+        self.delay_hz, self.delay_runs = hz, 0
+        new_start = self.next_permit+_lead()+max(0, current-k)
+        if not self.schedule.valid(new_start, k+1, k+1, self.kmax):
+            return
+        self.schedule.add(new_start, k+1, k+1, self.kmax)
+        self.announced.append({'epoch': len(self.schedule), 'at': round(now, 6), 'released': self.released, 'permitted': self.next_permit-1,
+                               'start': new_start, 'lag': k+1, 'k': k, 'pilot': k+1, 'rtt_ms': round(trip, 3), 'hz': hz})
+        self.notices.append(f'NATIVE_GATE DELAY epoch={len(self.schedule)} from={new_start} steps={lag}->{k+1} hz={hz} '
+                            f'ms={1000*(k+1)/hz:.0f} path_ms={trip:.1f} released={self.released} permitted={self.next_permit-1}')
 
     # ---- stalls -----------------------------------------------------------------------------------
     def stalled(self, now):
@@ -550,8 +697,9 @@ class AdaptiveBarrier(Barrier):
                 at = self.wall_at()   # UTC (native_gate_relay.Barrier.wall)
                 self.stalls.append({'slot': s, 'tick': tick, 'reported_ms': round(1000*waited, 1), 'at': at})
                 self.notices.append(f'NATIVE_GATE STALL slot={s} tick={tick} waited_ms={1000*waited:.0f} at={at}')
-        if self.stall_drop and waited >= self.stall_drop and tick > 0 and self.schedule.entries:
-            for s in missing:
+        gone = [s for s in missing if waited >= self.stall_drop or s in self.left] if self.stall_drop else []   # (left: NGLEAVE, no wait)
+        if gone and tick > 0 and self.schedule.entries:
+            for s in gone:
                 self.dropped[s] = tick
                 self.notices.append(f'NATIVE_GATE DROP slot={s} tick={tick} waited_ms={1000*waited:.0f} '
                                     f'remaining={",".join(map(str, self.active())) or "none"} at={self.wall_at()}')
@@ -578,6 +726,8 @@ class AdaptiveBarrier(Barrier):
                 self.pings[self.nonce] = (s, now)
                 self.next_ping[s] = now+interval
                 out.append((self.peers[s], f'NGPING|5|{self.token}|{s}|{self.nonce}'.encode('ascii')))
+                if self.fwd_total > LOOKAHEAD_MAX and self.forward_window():
+                    out.append((self.peers[s], f'NGFWDW|5|{self.token}|{s}|{self.fwd_total}'.encode('ascii')))
         self.policy(now)
         out += self.stall(now)
         out += self.advance(now)
@@ -596,10 +746,16 @@ class AdaptiveBarrier(Barrier):
         return out
 
     # ---- reports ----------------------------------------------------------------------------------
+    def forget(self, tick, keep_rows):
+        super().forget(tick, keep_rows)
+        self.released_by.pop(tick, None)
+        meta = self.meta.pop(tick, None)
+        self.pruned_gaps += meta is not None and meta[0] is None
+
     def adaptive_summary(self, light=False):
         # light: counted once per settled tick (relay.settled_count), not over the whole game at each checkpoint
         gaps = (settled_count(self, '_gap_counted', self.meta, lambda m: m[0] is None, self.released) if light else
-                sum(1 for source, _, _ in self.meta.values() if source is None))
+                self.pruned_gaps+sum(1 for source, _, _ in self.meta.values() if source is None))
         return {'protocol': VERSION, 'kmin': self.kmin, 'kmax': self.kmax, 'target_hz': self.target_hz, 'margin_ms': self.margin_ms,
                 'headroom': self.headroom, 'slack': self.slack, 'pilot_max': self.pilot_max, 'changes': self.changes,
             'decrease': self.decrease,
@@ -608,7 +764,8 @@ class AdaptiveBarrier(Barrier):
                 'acknowledged': dict(self.epochs), 'stalls': self.stalls, 'dropped': dict(self.dropped),
                 'pongs': self.pongs, 'late_pongs': self.late_pongs,
                 'gap_permits': gaps,
-                'forward': self.forward_window() if self.forward else None, 'forwarded': self.forwarded}
+                'forward': self.forward_window() if self.forward else None, 'forward_window': self.fwd_total if self.forward else None,
+                'forwarded': self.forwarded}
 
     def sync_extra(self):
         entry = self.schedule.entries[-1] if self.schedule.entries else None
@@ -632,6 +789,21 @@ class AdaptiveBarrier(Barrier):
         return summary
 
 
+CHANGE = re.compile(r'NATIVE_GATE (RATE|DELAY) epoch=\d+ from=(\d+) (?:hz|steps)=\d+->(\d+) .*permitted=(\d+)')
+PLAN = re.compile(r'NATIVE_GATE PLAN epoch=1 .* follow=1')
+
+
+def recorded_changes(relay_log):
+    """(changes, follow) of a game's relay log, for JournalReplayBarrier: its step rates and input delays, in order."""
+    out, follow = [], False
+    for line in relay_log.splitlines():
+        follow = follow or bool(PLAN.search(line))
+        m = CHANGE.search(line)
+        if m:
+            out.append((int(m.group(4)), m.group(1), int(m.group(2)), int(m.group(3))))
+    return out, follow
+
+
 class JournalReplayBarrier(AdaptiveBarrier):
     """Test only (native_gate_relay.py --adaptive --replay-journal FILE --replay-plan K:PILOT): rerun a recorded protocol 5
     session from its own start. Every permit carries the journal's proposals of its source tick for every slot (the recorded
@@ -640,9 +812,11 @@ class JournalReplayBarrier(AdaptiveBarrier):
     (window k, pilot delay) instead of a measured one, so every input applies at its recorded tick. Each complete tick is also
     compared with the journal's digests of the same slots: REPLAY_DIFFERS names the first tick at which a client's digest is
     not the recorded one (the rerun left the recorded session), REPLAY_EQUAL_TO the last tick it still was, every 1800 ticks.
-    Clients compare with each other as in any session (DESYNC)."""
+    Clients compare with each other as in any session (DESYNC).
+    recorded (--replay-log, recorded_changes): a game whose step rate and input delay changed; each change is announced again
+    in the permit it was announced in."""
 
-    def __init__(self, token, journal, plan, absent=(), **kw):
+    def __init__(self, token, journal, plan, absent=(), recorded=(), follow=False, **kw):
         # never forwarding (extension 2): the permits carry the journal's proposals, and a forwarded copy would hold the live
         # one of its sender, so a client running on it would stop (114) at the permit
         super().__init__(token, **dict(kw, forward=False))
@@ -652,8 +826,11 @@ class JournalReplayBarrier(AdaptiveBarrier):
         if not self.absent < set(self.slots):
             raise ValueError('replay absent slots must be slots of the session and leave one played')
         k, pilot = plan
-        if type(k) is not int or type(pilot) is not int or not 1 <= k <= self.kmax or not k+2 <= pilot <= PILOT_DELAY_MAX:
-            raise ValueError('replay plan must be K:PILOT with 1 <= K <= the window maximum and K+2 <= PILOT <= 30')
+        if type(k) is not int or type(pilot) is not int or not 1 <= k <= self.kmax or not k+1 <= pilot <= PILOT_DELAY_MAX:
+            raise ValueError('replay plan must be K:PILOT with 1 <= K <= the window maximum and K+1 <= PILOT <= 30')
+        self.schedule.early = pilot == k+1    # a session of native_gate_pilot_early
+        self.schedule.follow = bool(follow)
+        self.recorded = list(recorded)        # (permitted, 'RATE', start, hz) or (permitted, 'DELAY', start, lag), in order
         self.journal, self.replay_plan = journal, (k, pilot)
         self.replay_first = {}                # slot -> first tick whose digest is not the journal's
         self.replay_checked = -1
@@ -677,6 +854,19 @@ class JournalReplayBarrier(AdaptiveBarrier):
     def policy(self, now):
         return                                # the recorded plan stays
 
+    def rate_poll(self, now):
+        return []                             # and the recorded step rates
+
+    def issue(self, tick, now):
+        while self.recorded and self.next_permit-1 >= self.recorded[0][0]:
+            _, kind, start, value = self.recorded.pop(0)
+            if kind == 'DELAY':
+                self.schedule.add(start, value, value, self.kmax)
+            elif self.rate:
+                self.rate.add(start, value)
+            self.notices.append(f'NATIVE_GATE {kind} from={start} to={value} permitted={self.next_permit-1} replay=journal')
+        return super().issue(tick, now)
+
     def packet(self, kind, slot, tick):
         if kind != 'NGGO':
             return super().packet(kind, slot, tick)
@@ -690,7 +880,7 @@ class JournalReplayBarrier(AdaptiveBarrier):
                 recorded = {}
             blobs = [recorded[s].get('blob', '') if s in recorded and not (mask >> (s-1)) & 1 else '' for s in self.slots]
         return (f'NGGO|5|{self.token}|{slot}|{tick}|{"-" if source is None else source}|{epoch}|{self.schedule.text(epoch-1)}|'
-                f'{mask:02x}|'+'|'.join(blobs)).encode('ascii')
+                f'{mask:02x}{self.rate_field(tick)}|'+'|'.join(blobs)).encode('ascii')
 
     def check(self, tick):
         super().check(tick)

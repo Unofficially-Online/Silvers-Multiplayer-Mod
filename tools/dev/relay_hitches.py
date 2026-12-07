@@ -27,7 +27,7 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from native_gate_relay import PaceWatch  # noqa: E402
+from native_gate_relay import PaceWatch, journal_files  # noqa: E402
 
 SAVE = re.compile(r'NATIVE_GATE (PERIODIC_SAVE|MILESTONE_SAVE|PLAYER_SAVE) saved (?:name=(\S+) )?tick=(\d+) .*?\bms=(\d+)')
 MIDSTEP = re.compile(r'NATIVE_GATE RENDER_MIDSTEP tick=(\d+) .*?\bbusy_us=(\d+) busy_mean_us=(\d+)')
@@ -61,16 +61,17 @@ def find_files(run):
 def releases(path):
     """(tick, released_at, {slot: arrived}) of every released tick, in order, and the tick rate."""
     if path.name.startswith('native-inputs'):
-        rows = []
-        with open_text(path) as lines:
-            for line in lines:
-                try:
-                    row = json.loads(line)
-                except ValueError:
-                    continue                    # the last line of a relay that was killed while writing
-                rows.append((int(row['tick']), row.get('released_at'),
-                             {int(s): at for s, at in (row.get('arrived') or {}).items()}))
-        return rows, HZ
+        rows = {}
+        for part in journal_files(path) if path.name == 'native-inputs.jsonl' else [path]:   # a long game's later parts too
+            with open_text(part) as lines:
+                for line in lines:
+                    try:
+                        row = json.loads(line)
+                    except ValueError:
+                        continue                    # the last line of a relay that was killed while writing
+                    tick = int(row['tick'])
+                    rows[tick] = (tick, row.get('released_at'), {int(s): at for s, at in (row.get('arrived') or {}).items()})
+        return [rows[tick] for tick in sorted(rows)], HZ
     with open_text(path) as text:
         data = json.load(text)
     if (data.get('checkpoint') or {}).get('light') or 'released_at' not in data:

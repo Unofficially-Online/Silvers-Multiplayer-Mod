@@ -37,7 +37,7 @@ static void test_conversation_owner(void) {
     assert(cvo_take(3,700) && cvo_frame(700+CVO_GRACE)==3 && cvo_frame(701+CVO_GRACE)==0 && cvo_expired==1);
     assert(cvo_take(1,900) && cvo_may(1) && !cvo_may(2));                                /* slot 1 takes too */
     /* the join state */
-    {char text[64];int n=cvo_join_state(text,sizeof(text));assert(n>0 && !strcmp(text,"v1|1:900:0"));
+    {char text[64];int n=cvo_join_state(text,sizeof(text));assert(n>0 && !strcmp(text,"v2|1:900:0:0:0"));
      cvo_owner=0;assert(cvo_join_restore(text,(size_t)n) && cvo_owner==1 && cvo_owner_tick==900 && !cvo_owner_left_idle);
      assert(cvo_join_restore("v1|2:1234:1",11) && cvo_owner==2 && cvo_owner_tick==1234 && cvo_owner_left_idle==1);
      assert(!cvo_join_restore("v2|2:1:1",8) && !cvo_join_restore("v1|9:1:0",8) && !cvo_join_restore("v1|2:1:2",8) && !cvo_join_restore("v1|2:1:0x",9) &&
@@ -71,6 +71,33 @@ static void test_conversation_owner(void) {
         {uintptr_t bad=1;memcpy(region+cvo_events[3].vtable+8,&bad,8);assert(!cvo_pins(region,(uintptr_t)region));}
     }
     {char text[768];cvo_owner=2;cvo_owner_tick=77;assert(cvo_status(text,sizeof(text))>0 && strstr(text,"armed=1") && strstr(text,"owner=2 since=77") && strstr(text,"dispatches=6"));}
+    /* ends (native_gate_conversation_ends): X4 delivers the finished event as a due event, after the frame's release;
+     * in the CVO_ENDED ticks after it that event is the ended owner's (here inside slot 3's scope: its generation), before
+     * a new owner's; another event, a later tick and the switch off as before; the join state carries it */
+    {   const uint64_t issued=stats.issued;
+        for(unsigned i=0;i<CVO_EVENTS;i++) cvo_original[i]=tcvo_original;   /* the region's install above left its fake slots */
+        cvo_owner=0;cvo_owner_left_idle=0;cvo_ends_on=0;cvo_ended=0;cvo_ended_dispatches=0;tcvo_state_value=1;tcvo_current_value=0;
+        assert(cvo_take(2,1000));tcvo_state_value=4;tcvo_current_value=1;assert(cvo_frame(1001)==2);
+        tcvo_state_value=1;tcvo_current_value=0;assert(cvo_frame(1050)==0 && !cvo_ended);                  /* off: nothing kept */
+        assert(cvo_ends_arm() && cvo_ends_on);
+        assert(cvo_take(3,1100));tcvo_state_value=4;tcvo_current_value=1;assert(cvo_frame(1101)==3 && !cvo_ended);
+        tcvo_state_value=1;tcvo_current_value=0;assert(cvo_frame(1150)==0 && cvo_ended==3 && cvo_ended_tick==1150);
+        mpp_generating=0;pstk_scope_slot=3;stats.issued=1151;
+        assert(cvo_wrappers[CVO_FINISHED]((void*)1,(void*)2,(void*)3,8.0)==15 && tcvo_generating_seen==3 && cvo_ended_dispatches==1 && !mpp_generating);
+        assert(cvo_wrappers[1]((void*)1,(void*)2,(void*)3,8.0)==15 && !tcvo_generating_seen && cvo_ended_dispatches==1);   /* next_section: nobody's */
+        cvo_owner=2;                                                                         /* a new owner already: still the ended one's */
+        assert(cvo_wrappers[CVO_FINISHED]((void*)1,(void*)2,(void*)3,8.0)==15 && tcvo_generating_seen==3 && cvo_ended_dispatches==2);
+        cvo_owner=0;stats.issued=1150+CVO_ENDED+1;                                           /* too late: X4's own */
+        assert(cvo_wrappers[CVO_FINISHED]((void*)1,(void*)2,(void*)3,8.0)==15 && !tcvo_generating_seen && cvo_ended_dispatches==2);
+        cvo_ends_on=0;stats.issued=1151;
+        assert(cvo_wrappers[CVO_FINISHED]((void*)1,(void*)2,(void*)3,8.0)==15 && !tcvo_generating_seen && cvo_ended_dispatches==2);
+        cvo_ends_on=1;pstk_scope_slot=0;
+        {char text[64];int n=cvo_join_state(text,sizeof(text));assert(n>0 && !strcmp(text,"v2|0:1100:0:3:1150"));
+         cvo_ended=0;cvo_ended_tick=0;assert(cvo_join_restore(text,(size_t)n) && cvo_ended==3 && cvo_ended_tick==1150 && !cvo_owner);
+         assert(!cvo_join_restore("v2|0:0:0:9:1",12) && !cvo_join_restore("v2|0:0:0:1",10) && !cvo_join_restore("v2|0:0:0:1:5x",13) && cvo_ended==3);
+         {char st[768];assert(cvo_status(st,sizeof(st))>0 && strstr(st," ends=1/3/1150/2"));}
+         assert(cvo_join_restore("v1|0:0:0",8) && !cvo_ended && !cvo_ended_tick);}
+        cvo_ends_on=0;cvo_ended=0;cvo_ended_dispatches=0;stats.issued=issued;tcvo_state_value=1;tcvo_current_value=0;}
     /* the event check the capture (gate.ui_missions_push) and the apply ask: slot 2's start passes with owners armed, not
      * without (the first live run, crew --conversations of 19 Nov, was refused at the push: it asked for slot 1 alone);
      * the answer to a ship's question too, with owners (it takes the conversation that follows for its slot), not without */

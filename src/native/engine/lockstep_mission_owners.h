@@ -200,13 +200,25 @@ static int mpp_script_is_first(const unsigned char *cue) {
  * 1's object, and only player 1's modes reach them (slot k's mode keys run X4's StartActivity in slot k's scope, which the
  * UI replay's adapter answers without MD). So a Modes frame is slot 1's: its set_cockpit_tint, play_sound and the
  * instance's later frames (Modes.Start's Start_Wait, ModeCharged, Cleanup) show on client 1 only
- * (lockstep_md_presentation.h); set_player_activity and every other action run everywhere as before. */
+ * (lockstep_md_presentation.h); set_player_activity and every other action run everywhere as before.
+ * Every other script too, for slots 2..N (native_gate_shared_groups, a session default; trigger audit of 4 Dec, gap 5):
+ * md.Setup's player groups hold every player's ships, so a script nobody owns that listens on them (event_object_docked,
+ * _undocked, _attacked, _killed_object, _incoming_missile ... with group="global.$PlayerOccupiedShipGroup" and the
+ * like) heard player 2's ship, but its frame was player 1's (outside every scope: player.entity, player.occupiedship and
+ * the steps it started were player 1's). Now an event frame of a cue nobody owns, in any script but the forward's
+ * denied ones (mpp_script_denied: one player space or per-client state), whose event.object is the ship (or player, or
+ * ship computer) of slot k >= 2, is slot k's frame by the notices' rule: slot k's scope, and the root instances it makes
+ * are slot k's. Only the object names the player there (not the parameter, not the open scope); player 1's ship and
+ * every frame of an owned cue are as before. Status groups=on/frames. */
 #define MPP_EVENT_OBJECT_KIND 0x20u   /* the cue's event record (script RNG: SR_CUE reads it at +0x18): event.object's kind */
 #define MPP_EVENT_OBJECT 0x28u        /* ...and its value: a component's ID */
 #define MPP_VALUE_COMPONENT 10u
 #define MPP_NOTICE_SCRIPTS 3u
 static const char *const mpp_notice_names[MPP_NOTICE_SCRIPTS]={"Notifications","NPC_UseCases","Modes"};
 static int mpp_notices_on;
+static int mpp_groups_on;                 /* native_gate_shared_groups: the rule in every script, slots 2..N, by the object */
+static volatile LONG64 mpp_group_frames;
+static int mpp_script_denied(const unsigned char *cue);
 static unsigned mpp_notice_open,mpp_notice_depth;   /* the slot of the notice frames on the MD stack now, and how many */
 static uintptr_t mpp_notice_scripts[MPP_NOTICE_SCRIPTS],mpp_notice_not[64];
 static volatile LONG64 mpp_notice_frames,mpp_notice_claims,mpp_notice_forwarded;
@@ -244,6 +256,12 @@ static unsigned mpp_slot_by_id(uint64_t id) {
 #define MPP_EVENT_PARAM_KIND 0x30u   /* ...the record's next typed value: event.param's kind */
 #define MPP_EVENT_PARAM 0x38u        /* ...and its value */
 static volatile LONG64 mpp_notice_scoped,mpp_notice_param;
+/* A frame of another script than the notices': slot k >= 2 whose ship or player its event's object is, 0 none. */
+static unsigned mpp_group_slot(const unsigned char *cue,uint64_t id) {
+    const unsigned k=mpp_slot_by_id(id);
+    if(k<2 || k>PILOT_SLOTS || mpp_script_denied(cue)) return 0;
+    InterlockedIncrement64(&mpp_group_frames);return k;
+}
 static unsigned mpp_notice_slot(const unsigned char *cue) {
     const script_rng_frame *const f=script_rng_current;uint32_t kind=0;uint64_t id=0,param=0;uintptr_t vt=0;
     if(!f || f->source!=SR_CUE || !cue || !sample_read(cue,&vt,8) || vt!=(uintptr_t)(X4P(SCRIPT_RNG_CUE_VT))) return 0;
@@ -252,7 +270,7 @@ static unsigned mpp_notice_slot(const unsigned char *cue) {
     uint32_t param_kind=0;
     const int by_param=sample_read(cue+MPP_EVENT_PARAM_KIND,&param_kind,4) && param_kind==MPP_VALUE_COMPONENT && sample_read(cue+MPP_EVENT_PARAM,&param,8) && param;
     if(!named && !by_param && (scope<2 || scope>PILOT_SLOTS)) return 0;
-    if(!mpp_notice_script(cue)) return 0;
+    if(!mpp_notices_on || !mpp_notice_script(cue)) return named && mpp_groups_on?mpp_group_slot(cue,id):0u;
     unsigned k=named?mpp_slot_by_id(id):0u;
     if(k==1 && pvehk_forward_slot>=2 && pstk_scope_slot==pvehk_forward_slot) {k=pvehk_forward_slot;InterlockedIncrement64(&mpp_notice_forwarded);}
     /* the event's object names nobody, its parameter a player's ship or player: X4's event_player_owned_attacked_object
@@ -316,6 +334,22 @@ static int mpp_claim(unsigned k,uint64_t cue_id) {
     if(!mpp_armed || k<1 || k>PILOT_SLOTS) return 0;
     if(!uimis_cue(cue_id)) {InterlockedIncrement64(&mpp_claim_gone);return 0;}
     return mpp_claim_id(k,cue_id);
+}
+/* The claim of the cue `up` parents above this one. A continued game's owners: the saved table held a generated mission's
+ * root (mpp_created_root), and Lua knows only the mission's or offer's own cue; the MD, which has the table, says how far
+ * up it is. Claimed at the mission alone, the rest of its tree (a chain's next mission) would run as player 1's. */
+static unsigned char *(*mpp_claim_cue)(uint64_t)=NULL;   /* tests */
+static int mpp_claim_up(unsigned k,uint64_t cue_id,unsigned up) {
+    if(!mpp_armed || k<1 || k>PILOT_SLOTS || up>=MPP_DEPTH) return 0;
+    unsigned char *cue=mpp_claim_cue?mpp_claim_cue(cue_id):(unsigned char*)uimis_cue(cue_id);
+    for(unsigned i=0;cue && i<up;i++) {
+        unsigned char *parent=NULL;uintptr_t vt=0;
+        if(!sample_read(cue+MPP_CUE_PARENT,&parent,8) || !parent || !sample_read(parent,&vt,8) || vt!=(uintptr_t)(X4P(SCRIPT_RNG_CUE_VT))) parent=NULL;
+        cue=parent;
+    }
+    uint64_t id=0;
+    if(!cue || !sample_read(cue+MPP_CUE_ID,&id,8) || !id) {InterlockedIncrement64(&mpp_claim_gone);return 0;}
+    return mpp_claim_id(k,id);
 }
 /* ---- a place event's first player (lockstep_pilot_death.h pvehk_place) ----
  * The scripts nobody owns hear slot k's sector, zone and cluster changes inside slot k's scope. What such an event starts
@@ -749,7 +783,7 @@ static unsigned mpp_frame_enter_owner(void *cue) {
     if(mpp_once_count) mpp_once_check(cue);   /* a first player's static cue that waits again is nobody's again */
     if(mpp_story_slot) mpp_story_frame(cue,scope);
     unsigned k=mpp_count || mpp_first_count?mpp_slot_of(cue):0u,notice=0,tree=0;
-    if(!k && mpp_notices_on && (k=mpp_notice_slot(cue))!=0) {notice=MPP_FRAME_NOTICE;mpp_notice_row(cue,k);}   /* a notice about a player's ship */
+    if(!k && (mpp_notices_on || mpp_groups_on) && (k=mpp_notice_slot(cue))!=0) {notice=MPP_FRAME_NOTICE;mpp_notice_row(cue,k);}   /* a notice about a player's ship */
     if(!k && mpp_place_slot && cue==mpp_place_cue && scope==mpp_place_slot) {k=scope;tree=MPP_FRAME_TREE;InterlockedIncrement64(&mpp_place_frames);}   /* slot k's place event */
     if(!k && pvehk_place1_open && !scope && !mpp_tree_slot && mpp_is_cue(cue) && !mpp_place_denied(cue)) {   /* player 1's own */
         k=1;tree=MPP_FRAME_TREE;InterlockedIncrement64(&mpp_place1_frames);
@@ -775,7 +809,11 @@ static unsigned mpp_frame_enter_owner(void *cue) {
         return MPP_FRAME_OWNED|notice|extra|(mpp_faction_enter(k)?MPP_FRAME_FACTION:0u);
     }
     if(scope) {InterlockedIncrement64(&mpp_conflicts);return extra;}
-    if(!pslots[k].player || !pslot_scope_begin(k,&pslots[k],"mission")) {InterlockedIncrement64(&mpp_refused);return extra;}
+    /* No player of slot k yet, or one made and not seated (no store to enter): the frame runs outside every scope, as the AI
+     * frames below do. The pass makes the player at take-2 (a late one's at its enrolment - 2) and seats it one step later;
+     * a frame of slot k's between those two passes asked for a scope that could not open, and the session stopped (161).
+     * Both are the session's ticks, so every client decides alike; a joiner makes and seats the others in one call. */
+    if(!pslots[k].player || !pslots[k].length || !pslot_scope_begin(k,&pslots[k],"mission")) {InterlockedIncrement64(&mpp_refused);return extra;}
     InterlockedIncrement64(&mpp_entered);++mpp_depth;spl_owner_enter(k);
     if(notice) mpp_notice_enter(k);
     return k|MPP_FRAME_OWNED|notice|extra|(mpp_faction_enter(k)?MPP_FRAME_FACTION:0u);
@@ -1100,7 +1138,20 @@ static int mpp_parse_list(const char *text,size_t *at,size_t length,unsigned fir
 /* A joiner's table and active missions from the saver's line, armed and still empty: 1 restored, 0 refused (malformed, a
  * slot out of range, an ID 0 or repeated, more than the table holds; nothing is kept then). The cues need not be resolvable
  * here: the IDs are the session's (the package's runtime IDs). */
+/* A joiner's admission restores the table natively (lockstep_join.h join_admit_mpp: the probe's restore comes in its first frame
+ * after T+1 was issued, when step T+1's claims are already counted; the headless server proof p2, 6 Dec: the second joiner
+ * refused its table with a playing first joiner's claims made at T+1). The probe's restore of that same text answers 1. */
+static uint64_t mpp_admitted_hash;
+static uint64_t mpp_text_hash(const char *text,size_t length) {
+    uint64_t h=0xcbf29ce484222325ull;for(size_t i=0;i<length;i++) {h^=(unsigned char)text[i];h*=0x100000001b3ull;}
+    return h|1u;
+}
+static int mpp_restore_table(const char *text,size_t length);
 static int mpp_restore(const char *text,size_t length) {
+    if(mpp_admitted_hash && text && mpp_text_hash(text,length)==mpp_admitted_hash) {mpp_admitted_hash=0;return 1;}
+    return mpp_restore_table(text,length);
+}
+static int mpp_restore_table(const char *text,size_t length) {
     if(!mpp_armed || mpp_count || mpp_active_open || !text || length<4 || memcmp(text,"v2|",3)) return 0;
     for(unsigned k=2;k<=PILOT_SLOTS;k++) if(mpp_active[k]) return 0;
     static mpp_owner_rec rows[MPP_OWNERS];mpp_owner_rec active[PILOT_SLOTS];size_t at=3;
@@ -1146,6 +1197,7 @@ static int mpp_arm(void) {
     memset(mpp_place_scripts_denied,0,sizeof(mpp_place_scripts_denied));memset(mpp_place_scripts_allowed,0,sizeof(mpp_place_scripts_allowed));
     mpp_armed=1;return 1;
 }
+static int fnot_status(char *out,size_t capacity);   /* lockstep_faction_notices.h */
 static int mpp_status(char *out,size_t cap) {
     int n=snprintf(out,cap,"armed=%d owners=%u hash=%016llx claims=%lld gone=%lld full=%lld frames=%lld entered=%lld inside=%lld "
         "conflicts=%lld refused=%lld calls=%lld call_refused=%lld leave_failed=%lld active=%llx/%llx/%llx swaps=%lld active_gone=%lld "
@@ -1170,6 +1222,9 @@ static int mpp_status(char *out,size_t cap) {
     if(n>0 && (size_t)n<cap) n+=amw_status(out+n,cap-(size_t)n);
     if(n>0 && (size_t)n<cap) n+=ofd_status(out+n,cap-(size_t)n);
     if(n>0 && (size_t)n<cap) n+=snprintf(out+n,cap-(size_t)n," chains=%d/%lld",pvehk_chains_on,(long long)pvehk_chain_calls);
+    if(n>0 && (size_t)n<cap) n+=pvehk_kinds_status(out+n,cap-(size_t)n);
+    if(n>0 && (size_t)n<cap) n+=fnot_status(out+n,cap-(size_t)n);
+    if(n>0 && (size_t)n<cap) n+=snprintf(out+n,cap-(size_t)n," groups=%d/%lld",mpp_groups_on,(long long)mpp_group_frames);
     return n;
 }
 #include "lockstep_mission_waypoint.h"   /* player.activemissionwaypoint from each player's simulation active mission */

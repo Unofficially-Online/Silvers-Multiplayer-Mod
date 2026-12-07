@@ -20,13 +20,12 @@
 --      player's ship within 2 km of the target's hull), pre_infiltration the hull to the operation's threshold,
 --      infiltration and internalfight the guns off by the ship while the marines cut in and fight.
 --
--- NOT CAPTURED: step 3's calls. CreateBoardingOperation, AddAttackerToBoardingOperation and StartBoardingOperation (and
--- Update-, UpdateAttackerOf-, RemoveAttackerFrom- and AbortBoardingOperation) are in the UI guard's conflict group, and
--- no replay family covers or claims them (src/native/engine/lockstep_ui_guard_table.h: covered 0; lockstep_ui_build.h
--- uibuild_claims and lockstep_ui_inventory.h uiinv_calls do not list them; they are no Lua global of K.GLOBALS). With the
--- default guard X4 refuses them on the client that makes them; without it they would change that client's world alone.
--- So the rule makes them only when M.BOARD_STOCK_CAPTURED says the gate captures them (a shared change); until then
--- step 3 answers board_start=uncaptured and the bot holds by the disabled ship with its guns off.
+-- CAPTURED (5 Dec 2026): step 3's calls. CreateBoardingOperation, AddAttackerToBoardingOperation and StartBoardingOperation
+-- (and Update-, UpdateAttackerOf-, RemoveAttackerFrom- and AbortBoardingOperation) are claims of the UI replay's assets
+-- family (lockstep_ui_build.h uibuild_claims): captured on the client that makes them, run by every client at the apply,
+-- in factions mode in the slot's faction scope. Before that the guard refused them in its conflict group, and the rule
+-- answered board_start=uncaptured and held by the disabled ship with its guns off; M.BOARD_STOCK_CAPTURED=false brings
+-- that form back (a gate without the claims).
 -- STOPGAP, OFF: M.BOARD_MD_START raises the cue BotBoardStart of native_gate_bot_board.xml instead (a UI event of the
 -- bot, captured as its cheats are), which makes the same operation with X4's own MD actions on every client in this
 -- player's scope. It is no person's call and none of the cheats the rules allow, so it waits for the coordinator.
@@ -131,7 +130,7 @@ M.BOARD_RISKS={
  {name='high',threshold=80},
  {name='veryhigh',threshold=100},
 }
-M.BOARD_STOCK_CAPTURED=false   -- true once the gate captures the boarding context's calls (see the header)
+M.BOARD_STOCK_CAPTURED=true    -- the gate captures the boarding context's calls (lockstep_ui_build.h, 5 Dec 2026)
 M.BOARD_MD_START=false         -- the stopgap (see the header): off until the coordinator turns it on
 M.BOARD_MD_CONTROL='BotBoardStart'     -- its control of the screen X4LAN_UiReplay (native_gate_bot_board.xml)
 
@@ -606,8 +605,8 @@ local function disable_step(ctx,plan,subject)
 end
 
 -- The boarding context's calls (menu_map buttonUpdateBoardingOperation, addShipToBoardingOperation): the operation with
--- both thresholds, the own ship with every marine of every tier, the start. NOT CAPTURED (see the header): made only
--- when M.BOARD_STOCK_CAPTURED says the gate captures them.
+-- both thresholds, the own ship with every marine of every tier, the start. Captured (see the header): made while
+-- M.BOARD_STOCK_CAPTURED says the gate captures them.
 local function stock_start(ctx,subject,approach,insertion)
  local tiers=M.board_marines(ctx)
  local count=math.max(#tiers,1)

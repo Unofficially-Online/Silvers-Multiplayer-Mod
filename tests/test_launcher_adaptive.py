@@ -105,6 +105,15 @@ class SidesTests(unittest.TestCase):
                 self.assertEqual('--adaptive-forward' in session.adaptive_relay_args(), on)
                 self.assertEqual('X4LAN_CONFIG.native_gate_adaptive_forward = true' in session.adaptive_tail(), on)
 
+    def test_early_inputs_are_on_unless_turned_off(self):
+        """X4LS_PILOT_EARLY=0: the relay's --adaptive-early and the clients' native_gate_pilot_early always together."""
+        self.assertTrue(session.early_switch({}) and session.early_switch({'X4LS_PILOT_EARLY': '1'}))
+        self.assertFalse(session.early_switch({'X4LS_PILOT_EARLY': '0'}))
+        for on in (True, False):
+            with mock.patch.object(session, 'PILOT_EARLY', on):
+                self.assertEqual('--adaptive-early' in session.adaptive_relay_args(), on)
+                self.assertEqual('X4LAN_CONFIG.native_gate_pilot_early = true' in session.adaptive_tail(), on)
+
     def test_the_clients_config_takes_the_window_after_the_overlays(self):
         tail = session.client_tail(123, relay_host='127.0.0.1', adaptive=True)
         self.assertIn("X4LAN_CONFIG.native_gate_lookahead = 'adaptive'", tail)

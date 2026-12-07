@@ -246,10 +246,15 @@ static int pfbody_disconnect_slot_as(unsigned k,int place) {
 }
 static int pfbody_disconnect_slot(unsigned k) {return pfbody_disconnect_slot_as(k,0);}
 /* A seat a body sits at: slot k alive and seated in its own ship's cockpit room, not walking (a dead slot, one in its
- * suit, a stranded one and a roomless seat have none). */
+ * suit, a stranded one and a roomless seat have none). A slot at a post aboard another ship (lockstep_pilot_foot_slots.h
+ * pfslot_sit_post_aboard) has none either: its player stays in the room of that ship it walked to, not under its seat's
+ * room, so it stays parked there as while it walked (its Move still runs, pfbody_move_parked) until it gets up. Until
+ * 6 Dec its body was put back after PFBODY_SETTLE ticks and the parent check stopped the session (185 body_parent: live
+ * hand test 6 Dec, player 2 at the gunner's post of the ship it had claimed). */
 static int pfbody_seat_ok(unsigned k) {
     const pslot_slot *s=&pslots[k];
-    return (pslot_mask>>(k-1)&1u) && s->seated && !s->walking && !s->roomless && s->room && s->player && !pilot_slots[k-1].dead;
+    if(pstart[k].kind==PSTART_FOOT) return 0;   /* about to stand where it was saved (lockstep_pilot_start.h) */
+    return (pslot_mask>>(k-1)&1u) && s->seated && !s->walking && !s->aboard && !s->roomless && s->room && s->player && !pilot_slots[k-1].dead;
 }
 /* lockstep_pilot_death.h, before it ends slot k's seat: the body off its room (if the kill guard could not take it). */
 static int pfbody_release_slot(unsigned k) {
@@ -362,7 +367,7 @@ static int pfbody_pass(uint64_t tick,int phase) {
  * player and its children (the ship computer that runs the autopilot script) get no updates from X4: with the bodies
  * parked for as long as player 1 sat docked, player 2's autopilot took its target and never flew (16 Nov). */
 static int pfbody_someone_up(uint64_t tick) {
-    return (pfoot_armed && pfoot_state!=PFOOT_SEATED && pfoot_state!=PFOOT_DOCKED) || pfslot_any_walking() || pfslot_getup_due(tick);
+    return (pfoot_armed && pfoot_state!=PFOOT_SEATED && pfoot_state!=PFOOT_DOCKED && pfoot_state!=PFOOT_POST) || pfslot_any_walking() || pfslot_getup_due(tick);
 }
 /* After this tick's replay of slot 1 and the staging of slots 2..N, before their replay and before X4's event phase
  * (pnat_pass, live): every body off the tree while anyone is up; back after PFBODY_SETTLE ticks of everyone seated. */
@@ -608,11 +613,22 @@ static void pftr_install(int on);
 static int pfdoor_installed;
 static volatile LONG64 pfdoor_asks,pfdoor_slot_asks,pfdoor_opened,pfdoor_other_room,pfdoor_far;
 static void pfdoor_install(int on);
+/* lockstep_pilot_foot_agent.h: a slot's player keeps its own crowd agent (its index follows the gate's room changes). */
+static int pfagent_installed;
+static volatile LONG64 pfagent_checks,pfagent_kept,pfagent_stale,pfagent_foreign,pfagent_removed,pfagent_none,pfagent_faults;
+static void pfagent_install(int on);
+/* lockstep_pilot_foot_people.h: people have the crosshair's body while any slot walks, as while X4's own player does. */
+static int pfppl_installed;
+static volatile LONG64 pfppl_changes;
+static volatile unsigned char pfppl_cell;
+static void pfppl_install(int on);
 static void pfbody_moves_install(int on) {
     pt_slot_enter=on?pfbody_move_enter:NULL;pt_slot_leave=on?pfbody_move_leave:NULL;pt_slot_parked=on?pfbody_move_parked:NULL;
     pfbody_room_install(on);pt_slot_drive=on && pfbody_room_installed?pfbody_move_drive:NULL;
     pftr_install(on);
     pfdoor_install(on && pfbody_room_installed);
+    pfagent_install(on && pfbody_room_installed);
+    pfppl_install(on && pfbody_room_installed);
 }
 static void pfbody_restore(void) {
     pfbody_moves_install(0);
@@ -669,7 +685,7 @@ static int pfbody_arm(void) {
     return pfbody_arm_using();
 }
 static int pfbody_status(char *out,size_t capacity) {
-    int n=snprintf(out,capacity," bodies=%s bodies_why=%s bodies_mask=%x connects=%lld/%lld body_checks=%lld parks=%lld/%lld returns=%lld kill=%d/%lld/%lld/%lld roomless=%lld held=%lld placed=%lld/%lld moves=%lld/%lld/%lld drive=%d/%lld/%lld room=%lld/%lld/%lld/%lld/%lld attn=%d travel=%d/%lld/%lld/%lld/%lld doors=%d/%lld/%lld/%lld/%lld/%lld park_attn=%d/%d/%d/%lld",
+    int n=snprintf(out,capacity," bodies=%s bodies_why=%s bodies_mask=%x connects=%lld/%lld body_checks=%lld parks=%lld/%lld returns=%lld kill=%d/%lld/%lld/%lld roomless=%lld held=%lld placed=%lld/%lld moves=%lld/%lld/%lld drive=%d/%lld/%lld room=%lld/%lld/%lld/%lld/%lld attn=%d travel=%d/%lld/%lld/%lld/%lld doors=%d/%lld/%lld/%lld/%lld/%lld park_attn=%d/%d/%d/%lld agent=%d/%lld/%lld/%lld/%lld/%lld/%lld/%lld people=%d/%d/%lld",
         pfbody_stage,pfbody_why,pfbody_mask,(long long)pfbody_connects,(long long)pfbody_disconnects,(long long)pfbody_checks,(long long)pfbody_parks,
         (long long)pfbody_unparks,(long long)pfbody_returns,pfbody_kill_installed,(long long)pfbody_kill_off,(long long)pfbody_kill_spared,(long long)pfbody_kill_late,(long long)pfbody_roomless,
         (long long)pfbody_held,(long long)pfbody_marks,(long long)pfbody_unmarks,
@@ -678,6 +694,8 @@ static int pfbody_status(char *out,size_t capacity) {
         (long long)pfbody_rooms_moved,(long long)pfbody_rooms_home,(long long)pfbody_room_notices,pfbody_drive_attention,
         pftr_installed,(long long)pftr_notes,(long long)pftr_carried,(long long)pftr_skipped,(long long)pftr_idle,
         pfdoor_installed,(long long)pfdoor_asks,(long long)pfdoor_slot_asks,(long long)pfdoor_opened,(long long)pfdoor_other_room,(long long)pfdoor_far,
-        pfbody_park_levels[0],pfbody_park_levels[1],pfbody_park_levels[2],(long long)pfbody_park_attentions);
+        pfbody_park_levels[0],pfbody_park_levels[1],pfbody_park_levels[2],(long long)pfbody_park_attentions,
+        pfagent_installed,(long long)pfagent_checks,(long long)pfagent_kept,(long long)pfagent_stale,(long long)pfagent_foreign,(long long)pfagent_removed,(long long)pfagent_none,(long long)pfagent_faults,
+        pfppl_installed,(int)pfppl_cell,(long long)pfppl_changes);
     return n>0 && (size_t)n<capacity?n:0;
 }

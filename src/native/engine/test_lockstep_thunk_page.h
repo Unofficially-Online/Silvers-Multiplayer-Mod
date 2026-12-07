@@ -65,10 +65,12 @@ static void test_thunk_native_image(void) {
     }
     assert(!thunk_slot_ready(1) && !thunk_bytes_match(4096,frozen,1) && !thunk_bytes_match(0,frozen,4097) &&
            !thunk_bytes_match(0,NULL,1) && !thunk_bytes_match(0,frozen,0));
+    /* Another hand's protection (the system's VirtualProtect, past the gate's own wrapper, which never takes the right to
+     * run from this page): the page is no longer the published one. */
     DWORD protections[]={PAGE_READWRITE,PAGE_EXECUTE_READWRITE,PAGE_READONLY,PAGE_NOACCESS,PAGE_EXECUTE_READ|PAGE_GUARD};
     for(unsigned i=0;i<sizeof(protections)/sizeof(*protections);i++) {
-        DWORD old;assert(VirtualProtect(thunk,4096,protections[i],&old));assert(!thunk_slot_ready(0));
-        assert(VirtualProtect(thunk,4096,PAGE_EXECUTE_READ,&old));
+        DWORD old;assert(test_system_protect(thunk,4096,protections[i],&old));assert(!thunk_slot_ready(0));
+        assert(test_system_protect(thunk,4096,PAGE_EXECUTE_READ,&old));
     }
     unsigned char *base=thunk;thunk=base+16;assert(!thunk_page_rx(thunk));thunk=base;
     assert(!memcmp(frozen,thunk,sizeof(frozen)) && *(uint64_t*)(X4P(WORD_RVA))==main_word);

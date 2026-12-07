@@ -725,6 +725,20 @@ static int mpp_script_denied(const unsigned char *cue);   /* ...the same scripts
 static void mpp_place_call(unsigned k,const unsigned char *cue);static void mpp_place_fired(unsigned k,const unsigned char *cue,uint32_t before);
 static void mpp_once_check(const unsigned char *cue);
 static int pvehk_place_mode;   /* the forward hands over a place event of slot k's player now (pvehk_place_forward) */
+/* The object form's event.object (pvehk_objcond_check below, native_gate_shared_kinds): the cue's event the call
+ * checks now (the cue's +0x18: its type, then event.object's value), player 1's object's ID it matched on and the ID
+ * of slot k's counterpart that becomes event.object; NULL / 0 outside such a call. */
+#define PVEHK_CUE_EVENT 0x18u
+static int pvehk_objcond_installed;
+static unsigned char *pvehk_object_event;
+static uint64_t pvehk_object_from,pvehk_object_to;
+static void pvehk_object_aim(unsigned k,unsigned char *cue,unsigned char *first,unsigned char *own) {
+    unsigned char *const twin=own?own:(first==pslot_p1?pslots[k].player:NULL);
+    uint64_t from=0,to=0;
+    pvehk_object_event=NULL;pvehk_object_from=pvehk_object_to=0;
+    if(!pvehk_objcond_installed || !twin || !read_local(first+8,&from,8) || !read_local(twin+8,&to,8) || !from || !to || from==to) return;
+    pvehk_object_event=cue+PVEHK_CUE_EVENT;pvehk_object_from=from;pvehk_object_to=to;
+}
 static volatile LONG64 pvehk_place_denied;
 /* tests: in place of X4's lookup (then no registration check) and of the cue's owner */
 static unsigned char *(*pvehk_forward_lookup_test)(void *source,unsigned type);
@@ -734,6 +748,8 @@ static void pvehk_place_install(void); /* below: a slot's player's sector, zone 
 static int pvehk_forward_arm(void) {
     pvehk_forward_on=pnat_base && hash_ok(X4B(pnat_base,PVEHK_FWD_LOOKUP),PVEHK_FWD_LOOKUP_SIZE,PVEHK_FWD_LOOKUP_SHA) &&
         hash_ok(X4B(pnat_base,PVEHK_FWD_LISTENS),PVEHK_FWD_LISTENS_SIZE,PVEHK_FWD_LISTENS_SHA);
+    /* the slots' near page may not exist yet before the first tick (its other users take it at their first pass) */
+    if(pvehk_forward_on && !pslot_page) pslot_page=pslot_alloc_page();
     if(pvehk_forward_on) {pvehk_due_install();pvehk_place_install();}
     return pvehk_forward_on;
 }
@@ -788,7 +804,14 @@ static void pvehk_forward_from(unsigned k,unsigned char *first,unsigned char *ow
              * with player 1 as the source only the object form ran). Each call can match one form only.
              * Either way the event is slot k's (a notice it starts is slot k's: pvehk_forward_slot). */
             const unsigned outer=pvehk_forward_slot;pvehk_forward_slot=k;
-            if(!once) ((void(*)(void*,void*,double,unsigned,void*))cv[4])(cue,first,now,type,event);
+            if(!once) {
+                /* the event is slot k's: once the cue's object condition matched player 1's object, event.object is
+                 * slot k's counterpart (P_k, or its ship computer), as it is in the player form (pvehk_objcond_check) */
+                unsigned char *const outer_event=pvehk_object_event;const uint64_t outer_from=pvehk_object_from,outer_to=pvehk_object_to;
+                pvehk_object_aim(k,cue,first,own);
+                ((void(*)(void*,void*,double,unsigned,void*))cv[4])(cue,first,now,type,event);
+                pvehk_object_event=outer_event;pvehk_object_from=outer_from;pvehk_object_to=outer_to;
+            }
             if(own && (once || pvehk_forward_lookup_test || ((unsigned char(*)(void*,void*,unsigned))(void*)(X4B(pnat_base,PVEHK_FWD_LISTENS)))(first,cue,type)))
                 ((void(*)(void*,void*,double,unsigned,void*))cv[4])(cue,own,now,type,event);
             pvehk_forward_slot=outer;
@@ -796,7 +819,7 @@ static void pvehk_forward_from(unsigned k,unsigned char *first,unsigned char *ow
         }
     }
     __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {
-        pvehk_forward_on=0;pvehk_forward_slot=0;mpp_place_call(0,NULL);
+        pvehk_forward_on=0;pvehk_forward_slot=0;mpp_place_call(0,NULL);pvehk_object_event=NULL;
     }
 }
 /* A slot's player's event: to player 1's object's listeners, in both forms. */
@@ -1353,7 +1376,16 @@ static void pvehk_bar_hide(void **holder) {pvehk_bar_call(holder,pvehk_bar_hide_
  * three instructions before it from 0xd9cc01 (call 0xd8dd50, the authority test, whose answer is the take's second
  * argument; movzx edx,al; mov rcx,rbx) become a call of a stub that makes both of X4's calls and a short jump past
  * the take (0xd9cc11). Installed, checked and restored with the bar. Status bar=... hold=installed/own/kept/steer
- * input=a.m.n.d.x.f.g (this client's bytes). */
+ * input=a.m.n.d.x.f.g (this client's bytes).
+ * The hand-over at the autopilot's stop (native_gate_autopilot_handover, a session default): the take's second argument
+ * says whether the Agent flew the ship; with it X4 takes the Agent's flight control model off (model 0) and gives the
+ * manual flight its place and velocity, as at every menu's end. AutopilotStop asks (0xd8dd50) only after it has cleared
+ * the autopilot word, so with the flight control on the answer is no and the autopilot's spline model stays on the Agent:
+ * it flies its old course unseen in X4's pathing banks (the place is put right every step, the velocity never), and the
+ * next autopilot start takes its velocity. Live 6 Dec: the user's ship at 3,646 m/s went to 0 in one step; plain X4's own
+ * player the same (2,703 to 0, the autopilot stopped by its key and 25 s by hand before). Here the stop of an autopilot
+ * (this site runs for no other) hands over, for every player alike at the step of the stop; on a highway X4's answer
+ * stays (X4 makes no hand-over there at a menu's end either). Status handover=on/done. */
 #define PVEHK_HOLD_RELEASE 0xd9ca77u         /* call 0xd9c250 (the flight control's release) in the HUD's autopilot on */
 #define PVEHK_HOLD_STOP 0xd9cc01u            /* call 0xd8dd50; movzx edx,al; mov rcx,rbx; call 0xd9c590 (the take), to 0xd9cc11 */
 #define PVEHK_HOLD_RELEASE_FN 0xd9c250u
@@ -1371,6 +1403,8 @@ static uint64_t (*pvehk_hold_release_fn)(void*);
 static uint64_t (*pvehk_hold_take_fn)(void*,unsigned char);
 static unsigned char (*pvehk_hold_authority_fn)(void*);
 static volatile LONG64 pvehk_hold_own,pvehk_hold_kept,pvehk_hold_steer;
+static int pvehk_handover_on;static volatile LONG64 pvehk_handovers;
+static const unsigned char *pvehk_handover_highway_test;   /* tests: in place of the highway byte */
 /* X4's call; another player's leaves this client's flight input switch as it found it. */
 static uint64_t pvehk_hold_call(void *controller,unsigned char flight,int take) {
     volatile unsigned char *const input=pnat_input;
@@ -1386,7 +1420,16 @@ static uint64_t pvehk_hold_call(void *controller,unsigned char flight,int take) 
 static uint64_t pvehk_hold_release(void *controller) {return pvehk_hold_call(controller,0,0);}
 static uint64_t pvehk_hold_take(void *controller,unsigned char flight) {return pvehk_hold_call(controller,flight,1);}
 /* At 0xd9cc01 (rcx = rbx = the PlayerController): X4's authority test, then its take with that answer. */
-static uint64_t pvehk_hold_stop(void *controller) {return pvehk_hold_take(controller,pvehk_hold_authority_fn(controller));}
+static uint64_t pvehk_hold_stop(void *controller) {
+    unsigned char flown=pvehk_hold_authority_fn(controller);
+    if(!flown && pvehk_handover_on && !(pvehk_handover_highway_test?*pvehk_handover_highway_test:*PNAT_U8(PNAT_HIGHWAY))) {flown=1;InterlockedIncrement64(&pvehk_handovers);}
+    return pvehk_hold_take(controller,flown);
+}
+/* gate.autopilot_handover(1): before the first tick, the stop's site ours by then or at the seats' start. */
+static int pvehk_handover_arm(void) {
+    if(!stats.active || stats.issued) return 0;
+    pvehk_handover_on=1;return 1;
+}
 /* The stop's site: the stub (a jump to the wrapper) first, then call stub; jmp short past the take, by CAS. 1 done. */
 static uint32_t pvehk_hold_target(unsigned site) {int32_t rel;memcpy(&rel,X4B(pnat_base,site)+1,4);return X4REL(site+5u,rel);}
 static int pvehk_hold_stop_install(void) {
@@ -1564,8 +1607,8 @@ static int pvehk_computer_status(char *out,size_t capacity) {
         (long long)pvehk_bar_shown,(long long)pvehk_bar_hidden,(long long)pvehk_bar_kept);
     if(n<=0 || (size_t)n>=capacity) return 0;
     char input[40];if(!pvehk_input_text(input,sizeof(input))) strcpy(input,"-");
-    const int m=snprintf(out+n,capacity-(size_t)n," hold=%d/%lld/%lld/%lld input=%s",pvehk_hold_installed,(long long)pvehk_hold_own,
-                         (long long)pvehk_hold_kept,(long long)pvehk_hold_steer,input);
+    const int m=snprintf(out+n,capacity-(size_t)n," hold=%d/%lld/%lld/%lld handover=%d/%lld input=%s",pvehk_hold_installed,(long long)pvehk_hold_own,
+                         (long long)pvehk_hold_kept,(long long)pvehk_hold_steer,pvehk_handover_on,(long long)pvehk_handovers,input);
     return m>0 && (size_t)m<capacity-(size_t)n?n+m:0;
 }
 /* ---- a slot's player's sector, zone and cluster changes for the scripts nobody owns (with native_gate_shared_listeners) ----
@@ -1744,6 +1787,145 @@ static int pvehk_place_status(char *out,size_t capacity) {
         (long long)pvehk_place_body,(long long)pvehk_place_forwarded,(long long)pvehk_place_unscoped,(long long)pvehk_place_denied,(long long)pvehk_place1_posts);
     return n>0 && (size_t)n<capacity?n:0;
 }
+/* ---- What X4 posts at once on a slot's player, for the scripts nobody owns (native_gate_shared_kinds, a session default) ----
+ * The trigger audit of 4 Dec (reports/TRIGGER-AUDIT-20261204.md, gaps 2 and 3, run 20261204-170506): four kinds reached
+ * the listeners that the scripts nobody owns keep on player 1's object only when they were player 1's (owned missions
+ * heard them for players 1..3): event_object_signalled on player.entity (U::ObjectSignalledEvent; md signal_objects,
+ * Scripts::SignalObjectsAction 0xbc39c0, and X4's own signals), event_inventory_added / _removed (U::InventoryWaresAdded
+ * / RemovedEvent, posted on the entity whose inventory changed: 0x558cd0, 0x558f9b, 0x559362, 0x559593) and
+ * event_player_relation_changed (U::RelationChangedEvent; MD's handler 0xcb5620 answers it for the universe's player).
+ * X4 posts them with EventSource::PostEvent 0x99a3f0 and the immediate flag: delivered at once (0x99c470) to the
+ * source's own listeners, never through the due events that the gate's delivery forwards, so a post on P_k reached P_k's
+ * listeners alone (slot k's missions and copies). PostEvent's immediate path ends in one call, 0x99a514:
+ * 0x99c740(source, event, entry, time, 1), which hands the event to the source's observers and frees it. That call is
+ * answered (stub on the slots' near page): on the frame thread, for an event of these four kinds whose source is slot
+ * k's player (k = 2..N), the event goes to player 1's listeners nobody owns first (pvehk_forward: both forms, the chains
+ * of pvehk_forward_from), inside slot k's scope (opened when none is open and P_k is where its seat or walk says, as
+ * the place forward does; another slot's scope open: not handed over, counted), then X4's call runs unchanged. X4's own
+ * delivery to P_k's listeners has run already, as with the place events. None of the forward's other sites posts these.
+ * And event.object: MD's handler of an event stores event.object = the source's ID in the cue (+0x20 type 0xa, +0x28 the
+ * ID; 0xcb7590 for a signal) and then checks the cue's conditions; an object condition (Scripts::ObjectEventCondition,
+ * vtable 0x2c09c50, slot 3 = 0xc51c00) holds the object it registered on (player 1's, for a script nobody owns) and
+ * passes only when event.object is it, so the forward's object form called with player 1's object as the source, and the
+ * cue saw event.object = player 1's entity for every player's event (gap 2: event_object_changed_sector / _zone on
+ * player.entity; scripts that use event.object or test it against player.entity failed for players 2..N). The slot is
+ * answered: inside the forward's object-form call of a cue (pvehk_object_aim), once that cue's object condition passed on
+ * player 1's object, event.object becomes slot k's counterpart (P_k; P_k's ship computer for the computer's forward), so
+ * the later conditions and the actions see slot k's. Any other check (another cue, another value) is X4's unchanged.
+ * Status in mpp_status: kinds=now/objcond/forwarded/unscoped/rewritten. */
+#define PVEHK_NOW_SITE 0x99a514u        /* PostEvent's immediate path: call 0x99c740 */
+#define PVEHK_NOW_QUEUE 0x99c740u       /* the observers' hand-over; frees an immediate event */
+#define PVEHK_NOW_STUB 0x560u           /* on the slots' near page (0x560..0x57f free; 0xcc0 is the autopilot hold's since 4 Dec) */
+#define PVEHK_NOW_PIN 0x99a3f0u         /* EventSource::PostEvent */
+#define PVEHK_NOW_PIN_SIZE 0x327u
+#define PVEHK_NOW_PIN_SHA "5ca12a5d17041238645af6d6028c718bb3714cc53e9dd6963769d51827087c0d"
+#define PVEHK_NOW_KINDS 4u
+static const unsigned pvehk_now_kinds[PVEHK_NOW_KINDS]={0x2ba7018u,0x2ba6d40u,0x2ba7328u,0x2ba8198u};   /* ObjectSignalled,
+                                                                    InventoryWaresAdded, InventoryWaresRemoved, RelationChanged */
+#define PVEHK_OBJCOND_VT 0x2c09c50u     /* Scripts::ObjectEventCondition::vftable */
+#define PVEHK_OBJCOND_SLOT 3u
+#define PVEHK_OBJCOND_CHECK 0xc51c00u   /* its check(condition, cue's event, values, context) */
+#define PVEHK_OBJCOND_CHECK_SIZE 0xe7u
+#define PVEHK_OBJCOND_CHECK_SHA "203f0930653cce3ce623b786b99447545954ad2469009318f4ed4826081c7ab2"
+#define PVEHK_VALUE_COMPONENT 0xau      /* an MD value's type: a component, its ID at +8 */
+typedef void (*pvehk_now_fn)(void*,void*,void*,double,unsigned char);
+typedef unsigned char (*pvehk_objcond_fn)(void*,unsigned char*,void*,void*);
+static unsigned char pvehk_now_patched[5];
+static int pvehk_now_installed;
+static volatile LONG64 pvehk_now_forwarded,pvehk_now_unscoped,pvehk_object_rewritten;
+/* tests: in place of X4's call and of X4's check */
+static pvehk_now_fn pvehk_now_queue_test;
+static pvehk_objcond_fn pvehk_objcond_check_test;
+static int pvehk_now_kind(const unsigned char *event) {
+    void *vt=NULL;
+    if(!event || !read_local(event,&vt,8) || !vt) return 0;
+    for(unsigned i=0;i<PVEHK_NOW_KINDS;i++) if(vt==(void*)(X4B(pnat_base,pvehk_now_kinds[i]))) return 1;
+    return 0;
+}
+static void pvehk_now_queue(unsigned char *source,unsigned char *event,void *entry,double time,unsigned char flag) {
+    if(pvehk_now_installed && pvehk_forward_on && source && pslot_p1 && source!=pslot_p1 && GetCurrentThreadId()==ui_thread &&
+       pvehk_now_kind(event)) {
+        for(unsigned k=2;k<=PILOT_SLOTS;k++) {
+            if(pslots[k].player!=source) continue;
+            const int entered=pvehk_place_enter(k);
+            if(pstk_scope_slot==k) {pvehk_forward(k,event,time);InterlockedIncrement64(&pvehk_now_forwarded);}
+            else InterlockedIncrement64(&pvehk_now_unscoped);
+            if(entered) (void)pslot_leave(k);
+            break;
+        }
+    }
+    (pvehk_now_queue_test?pvehk_now_queue_test:(pvehk_now_fn)(void*)(X4B(pnat_base,PVEHK_NOW_QUEUE)))(source,event,entry,time,flag);
+}
+static unsigned char pvehk_objcond_check(void *condition,unsigned char *event,void *values,void *context) {
+    const unsigned char answer=(pvehk_objcond_check_test?pvehk_objcond_check_test:
+        (pvehk_objcond_fn)(void*)(X4B(pnat_base,PVEHK_OBJCOND_CHECK)))(condition,event,values,context);
+    if(answer && event && event==pvehk_object_event && pvehk_object_to && GetCurrentThreadId()==ui_thread) {
+        uint32_t type=0;uint64_t id=0;
+        if(read_local(event+8,&type,4) && type==PVEHK_VALUE_COMPONENT && read_local(event+0x10,&id,8) && id==pvehk_object_from) {
+            memcpy(event+0x10,&pvehk_object_to,8);InterlockedIncrement64(&pvehk_object_rewritten);
+        }
+    }
+    return answer;
+}
+static int pvehk_objcond_swap(void *expected,void *value) {
+    unsigned char *const slot=X4B(pnat_base,PVEHK_OBJCOND_VT)+8u*PVEHK_OBJCOND_SLOT;DWORD old,ignored;
+    if(!VirtualProtect(slot,8,PAGE_READWRITE,&old)) return 0;
+    const LONG64 was=InterlockedCompareExchange64((volatile LONG64*)slot,(LONG64)(uintptr_t)value,(LONG64)(uintptr_t)expected);
+    VirtualProtect(slot,8,old,&ignored);
+    return was==(LONG64)(uintptr_t)expected;
+}
+static const char *pvehk_kinds_why="off";   /* why gate.shared_kinds(1) refused (the probe's ERROR row), "-" armed */
+static void pvehk_now_install(void) {
+    if(pvehk_now_installed) return;
+    if(!pvehk_forward_on) {pvehk_kinds_why="forward";return;}
+    if(!pslot_page && !(pslot_page=pslot_alloc_page())) {pvehk_kinds_why="page";return;}   /* before the first tick: maybe not taken yet */
+    if(!hash_ok(X4B(pnat_base,PVEHK_NOW_PIN),PVEHK_NOW_PIN_SIZE,PVEHK_NOW_PIN_SHA)) {pvehk_kinds_why="post_pin";return;}
+    if(pres_site_install(PVEHK_NOW_SITE,PVEHK_NOW_QUEUE,PVEHK_NOW_STUB,(void*)pvehk_now_queue,pvehk_now_patched)) pvehk_now_installed=1;
+    else pvehk_kinds_why=X4B(pnat_base,PVEHK_NOW_SITE)[0]!=0xe8?"post_site_not_call":"post_site";
+}
+/* While the call is ours, another module's pin over PostEvent (view events, the events' pin, join) reads X4's own bytes
+ * (fp_patch_view in lockstep_gate.c): the live run of 5 Dec 02:57 had the view events refuse PostEvent's pin ("why=post")
+ * once the kinds' call was written into it. */
+static int pvehk_now_overlaps(const void *source,size_t bytes) {
+    const unsigned char *s=source,*p;
+    if(!pvehk_now_installed || !pnat_base) return 0;
+    p=X4B(pnat_base,PVEHK_NOW_SITE);return p<s+bytes && p+5>s;
+}
+static void pvehk_now_unpatch_copy(const void *source,void *copy,size_t bytes) {
+    if(!pvehk_now_overlaps(source,bytes)) return;
+    const unsigned char *s=source,*p=X4B(pnat_base,PVEHK_NOW_SITE);
+    unsigned char original[5]={0xe8,0,0,0,0};
+    const int32_t rel=(int32_t)((intptr_t)(X4B(pnat_base,PVEHK_NOW_QUEUE))-(intptr_t)(p+5));memcpy(original+1,&rel,4);
+    for(unsigned j=0;j<5;j++) if(p+j>=s && p+j<s+bytes) ((unsigned char*)copy)[p+j-s]=original[j];
+}
+static void pvehk_now_restore(void) {
+    if(pvehk_now_installed && pres_site_uninstall(PVEHK_NOW_SITE,PVEHK_NOW_QUEUE,pvehk_now_patched)) pvehk_now_installed=0;
+}
+static void pvehk_objcond_install(void) {
+    if(pvehk_objcond_installed) return;
+    if(!pvehk_forward_on) {pvehk_kinds_why="forward";return;}
+    if(!hash_ok(X4B(pnat_base,PVEHK_OBJCOND_CHECK),PVEHK_OBJCOND_CHECK_SIZE,PVEHK_OBJCOND_CHECK_SHA)) {pvehk_kinds_why="condition_pin";return;}
+    if(pvehk_objcond_swap(X4B(pnat_base,PVEHK_OBJCOND_CHECK),(void*)pvehk_objcond_check)) pvehk_objcond_installed=1;
+    else pvehk_kinds_why="condition_slot";
+}
+static void pvehk_objcond_restore(void) {
+    if(pvehk_objcond_installed && pvehk_objcond_swap((void*)pvehk_objcond_check,X4B(pnat_base,PVEHK_OBJCOND_CHECK))) pvehk_objcond_installed=0;
+    pvehk_object_event=NULL;
+}
+/* gate.shared_kinds(1): before the first tick, with the forward armed (native_gate_shared_kinds); 1: both are ours. */
+static int pvehk_kinds_arm(void) {
+    if(!pvehk_forward_on) {pvehk_kinds_why="forward";return 0;}
+    if(!stats.active || stats.issued) {pvehk_kinds_why="not_before_first_tick";return 0;}
+    if(GetCurrentThreadId()!=ui_thread) {pvehk_kinds_why="thread";return 0;}
+    pvehk_now_install();pvehk_objcond_install();
+    if(pvehk_now_installed && pvehk_objcond_installed) {pvehk_kinds_why="-";return 1;}
+    pvehk_now_restore();pvehk_objcond_restore();return 0;
+}
+static int pvehk_kinds_status(char *out,size_t capacity) {
+    const int n=snprintf(out,capacity," kinds=%d/%d/%lld/%lld/%lld",pvehk_now_installed,pvehk_objcond_installed,(long long)pvehk_now_forwarded,
+                         (long long)pvehk_now_unscoped,(long long)pvehk_object_rewritten);
+    return n>0 && (size_t)n<capacity?n:0;
+}
 static void pvehk_event_post(unsigned char *player,unsigned vtable,uint64_t was,uint64_t is,double now) {
     if(!was || !is || was==is) return;
     pvehk_event_raw(player,vtable,PVEHK_EVENT_SIZE,was,is,now);
@@ -1801,6 +1983,7 @@ static void pvehk_enter_restore(void) {
     if(pres_site_uninstall(PVEHK_ENTER_SITE_FRAME,PVEHK_ENTER,pvehk_enter_patched[0]) &&
        pres_site_uninstall(PVEHK_ENTER_SITE_KEY,PVEHK_ENTER,pvehk_enter_patched[1])) pvehk_enter_installed=0;
 }
+static void pkup_install(void);static void pkup_restore(void);static int pkup_status(char *out,size_t capacity);   /* lockstep_pilot_collect.h */
 static int pdeath_guard_install(void) {
     if(pdeath_guard_installed) return 1;
     if(!pslot_page && !(pslot_page=pslot_alloc_page())) return 0;
@@ -1814,6 +1997,7 @@ static int pdeath_guard_install(void) {
     pvehk_menu_install();    /* the menu of a seat change: on the client whose player it is */
     pvehk_zone_install();    /* a flying slot's reference frame: its own environment zone */
     pvehk_did_install();     /* what a slot's ship did (kill, repair, collect, defuse): told to that slot's player */
+    pkup_install();          /* what a slot's ship picks up (deployables): X4's handler in that slot's scope */
     pvehk_scan_install();    /* a slot's player's scan and unlock progress: inside its scope */
     pvehk_scan_posts_install();   /* ...and its posts also to the scripts nobody owns */
     pvehk_computer_install();     /* a slot's ship computer's autopilot signals also to the scripts nobody owns (after the UI replay's pins) */
@@ -1823,10 +2007,13 @@ static void pdeath_restore(void) {
     event_order_scope_enter=NULL;event_order_scope_leave=NULL;event_order_scope_forward=NULL;
     pvehk_due_restore();
     pvehk_place_restore();
+    pvehk_now_restore();
+    pvehk_objcond_restore();
     pvehk_computer_restore();
     pvehk_scan_posts_restore();
     pvehk_scan_restore();
     pvehk_did_restore();
+    pkup_restore();
     pvehk_zone_restore();
     pvehk_menu_restore();
     pvehk_fade_restore();
@@ -1895,7 +2082,7 @@ static int pdeath_die(unsigned k,uint64_t tick) {
 /* The slot is not aboard its ship: slot 1 off its seat with no PlayerController (X4 stood its player up; a player
  * who was aboard sits in the eject's suit, which has one), slot k walking (lockstep_pilot_foot_slots.h). */
 static int pdeath_off_seat(unsigned k,const unsigned char *controller) {
-    if(k==1) return pfoot_armed && pfoot_state!=PFOOT_SEATED && pfoot_state!=PFOOT_DOCKED && !controller;   /* docked: aboard, in its seat */
+    if(k==1) return pfoot_armed && pfoot_state!=PFOOT_SEATED && pfoot_state!=PFOOT_DOCKED && pfoot_state!=PFOOT_POST && !controller;   /* docked or at a post: aboard, in its seat */
     return pslots[k].seated && pslots[k].walking;
 }
 /* Its ship went while the slot was off its seat: the loss of an asset, not a death (header). */
@@ -2674,6 +2861,7 @@ static int pvehk_taken(unsigned k,uint64_t tick) {
     d->out=0;d->home=0;d->suit=0;d->ask=d->ranged=0;d->dock_tick=0;++pvehk_homes;++pvehk_taken_in;
     return 1;
 }
+static int pstart_pass(unsigned k,uint64_t tick);   /* lockstep_pilot_start.h */
 /* First thing in a pass, before the pieces that rely on the slot ships. */
 static int pdeath_pass(uint64_t tick,unsigned char *controller) {
     uint64_t take=pilot_start-PILOT_SUPPRESS_LEAD;
@@ -2688,6 +2876,15 @@ static int pdeath_pass(uint64_t tick,unsigned char *controller) {
         if(!pilot_slot_enrolled(k,tick) || (pilot_slot_absent(k) && !pslots[k].seated && !pilot_slots[k-1].dead)) continue;
         pilot_slot *s=&pilot_slots[k-1];pdeath_slot *d=&pdeath_slots[k-1];
         pvehk_watch_row(k,tick);
+        /* A session from a save with X4's player out in its own suit: slot 1 is in it from the start, as after an eject (its
+         * way into a ship is pveh_left's; without this that stopped the session as a changed controller). */
+        if(k==1 && tick==take+2 && !pveh_in_suit && !s->dead && !d->lost && controller && pnat_ship) {
+            void *vtable=NULL;unsigned char *flown=NULL;
+            if(read_local(controller+0x28,&flown,8) && flown==pnat_ship && read_local(pnat_ship,&vtable,8) && vtable==(void*)(X4B(pnat_base,PVEH_SUIT_VTABLE))) {
+                pveh_in_suit=1;pdeath_event("suit1",1);pvehk_watch_start(1,pnat_ship,tick);
+            }
+        }
+        if(k>=2 && pstart[k].kind && !pstart_pass(k,tick)) return 0;
         if(k==1 && pveh_left(s,d,tick,controller)) continue;   /* out of its spacesuit by a teleport into a ship: no death */
         if(k==1 && d->lost && !s->dead && !controller && pveh_aboard_until && tick<=pveh_aboard_until) (void)pveh_aboard(s,d);   /* ...and on foot in a ship by now */
         /* X4's entry check, where its own player's byte keeps it off: a slot in its suit. (A slot's ship at its dock is
@@ -2773,6 +2970,7 @@ static int pdeath_status(char *out,size_t capacity) {
                                               pvehk_did_sites[PVEHK_DID_LEAK].installed,(long long)pvehk_did_sites[PVEHK_DID_LEAK].told,
                                               pvehk_did_installed(),(int)PVEHK_DID_SITES,pvehk_did_told());
     if(n>0 && (size_t)n<capacity) n+=pvehk_did_seen(out+n,capacity-(size_t)n);
+    if(n>0 && (size_t)n<capacity) {const int more=pkup_status(out+n,capacity-(size_t)n);if(!more) return 0;n+=more;}
     if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," due=%d/%lld/%s shared=%d/%lld/%lld/%lld/%lld",pvehk_due_installed,(long long)pvehk_due_batched,pvehk_due_why,pvehk_forward_on,(long long)pvehk_forward_events,
                                               (long long)pvehk_forward_calls,(long long)pvehk_forward_owned,(long long)pvehk_forward_over);
     if(n>0 && (size_t)n<capacity) {const int more=pvehk_computer_status(out+n,capacity-(size_t)n);if(!more) return 0;n+=more;}

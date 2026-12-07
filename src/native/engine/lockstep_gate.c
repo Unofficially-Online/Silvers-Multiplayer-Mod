@@ -12,8 +12,13 @@
 #include <string.h>
 #include <math.h>
 #include "lockstep_mem_count.h"   /* first: the counting malloc/free/VirtualAlloc wrappers */
+#include "lockstep_code_protect.h" /* then every VirtualProtect: a page that runs code keeps that right, writers counted per page */
 #include "lockstep_wire.h"
+#ifdef X4LAN_GATE_TEST   /* a test program: what its tests do not reach is dropped before the optimizer */
+#define GATE_EXPORT __attribute__((unused)) static
+#else
 #define GATE_EXPORT __declspec(dllexport)
+#endif
 
 #define CALL_RVA 0x12ae9d2u
 #define WORD_RVA 0x12ae9d0u
@@ -58,6 +63,17 @@ static DWORD ui_thread, main_thread;
 static unsigned timeout_ms;
 static int installed, used;
 static unsigned gate_check_stride=1;   /* gate.check_stride: measurement only */
+/* Check turns (gate.check_turns, native_gate_check_turns; docs/OVERHEAD.md "Check turns"): the ten modules whose per-tick
+ * checks read the most code (0.45 of the 0.62 ms of all checks on 9.00, 1.2 of 1.75 on the hotfix before its address memo)
+ * check it at every gate_check_turns-th gate tick, each at another one; N ticks is half a second at 30 Hz with 16. Every
+ * other check, every module's failure counter and gate_sites_owned (every module's own hook sites) stay on every tick. */
+#define GATE_CHECK_TURNS 16u
+enum {CHECK_TURN_SINIT,CHECK_TURN_TZ,CHECK_TURN_VIEW,CHECK_TURN_MT,CHECK_TURN_RC,CHECK_TURN_XRCP,CHECK_TURN_OC,CHECK_TURN_SORDER,
+      CHECK_TURN_NOCT,CHECK_TURN_NMESH,CHECK_TURN_COUNT};
+static unsigned gate_check_turns=GATE_CHECK_TURNS;
+static uint64_t gate_check_calls;      /* gate ticks with checks (also before the first step and in render-only frames) */
+static int check_turn(unsigned k) {return gate_check_turns<=1 || (gate_check_calls+k)%gate_check_turns==0;}
+#define SINIT_OWNED_DUE check_turn(CHECK_TURN_SINIT)   /* lockstep_solver_init.h: its 2,299 sites, its windows 16 a tick as before */
 static double previous_game;
 static unsigned __int128 path_original, path_patched;
 static int path_installed, path_restored;
@@ -85,13 +101,32 @@ static const char *path_thread_name(unsigned c) {
 static int boot_mode, boot_phase, boot_adopted, dt_installed, dt_restored;
 static uint64_t saved_dt_bits, fixed_dt_bits;
 static ULONGLONG boot_started;
+/* The longest a client may take from its gate start to the end of the save load (local relay; the portable wire has its
+ * own startup bound). 120 s was too short for busy saves: a 38-hour and a 338-hour save took longer on a loaded PC
+ * (4 Dec 2026). boot_limit_ms() is the bound in force (the portable wire's own when it is on): the gate stops at the
+ * first boot frame past it (reason 26), and the load-time keying modules (world_wait, world_queue, world_action,
+ * world_position) take it as their elapsed bound beside boot phase 2 with no step issued. A call past the bound is
+ * always followed by that stop, so the clock alone never decides whether a load-time call is keyed. */
+#define BOOT_LIMIT_MS 600000ULL
+static ULONGLONG boot_limit_ms(void);
+/* The first steps after a load: a busy save's first Gravidar pass makes every contact at once and took over 1 s on a
+ * 38-hour save (4 Dec 2026); the step waits allow FIRST_STEP_WAIT_MS there, their normal bounds after. */
+#define FIRST_STEPS 300u
+#define FIRST_STEP_WAIT_MS 30000u
+/* A hot joiner's first steps follow its own load (its steps count from its save tick T): the same allowance from T on (a
+ * busy save's joiner, live 5 Dec: stop 62, the first Gravidar pass after its load timed out at T+1). */
+#define STEP_WAIT_MS(normal) (stats.issued<join_tick_base()+FIRST_STEPS?FIRST_STEP_WAIT_MS:(unsigned)(normal))
 static uint64_t boot_options;
 static unsigned remote_port;
 /* Relay address in network order; loopback unless the probe sets a remote
  * relay (native_gate_relay_host) before the gate starts. */
 static uint32_t relay_address;
 #include "lockstep_gate_common.h"
+#include "lockstep_status_row.h"   /* a status row that does not fit: cut, marked, counted, never nil */
 #include "lockstep_unwind.h"
+/* The dynamic step rate's switch (lockstep_tick_rate.h): the presentation modules' hook, below gate_step. */
+static void gate_rate_switched(unsigned from,unsigned to);
+#define TRATE_SWITCHED(from,to) gate_rate_switched(from,to)
 #include "lockstep_tick.h"
 /* Render-only frames (lockstep_render_frames.h, after the frame hook's helpers): set by the main
  * thread for one render-only FrameTick, read by the MoveWorker's pathing kick and the render wrapper. */
@@ -105,6 +140,7 @@ static void rf_restore(void);
 static volatile LONG rmid_open;
 static volatile LONG64 rmid_period;   /* the steps' period, a moving mean (QPC units; the main thread writes; lockstep_render_midstep.h) */
 static volatile LONG64 rmid_unit;   /* the display clock's step unit under 'even' pacing: a fast mean of the step periods (QPC units, 0 none; the main thread writes) */
+static volatile LONG64 rmid_unit_gap;   /* the same for the render-only frames of the gap that follows the running step: the next step's phase of the pass stride (0: rmid_unit) */
 static volatile LONG64 rmid_window_mean_us;   /* the last second's mean step period (us; 0 until it has enough; lockstep_render_midstep.h) */
 static double rmid_s;
 static int64_t rmid_present;
@@ -117,12 +153,14 @@ static void rmid_present_mark(int kind);
 static void uif_step_note(void);
 static void uif_restore(void);
 static void rmid_step_begin(int64_t at);
+static void rmid_draw_due(int force);   /* a midstep picture whose step ended before its due time: drawn by the gate's waits (main thread) */
 static void rdisp_restore(void);
 /* The own-ship predictor's clearance test of the camera zone's large objects (lockstep_render_display.h). */
 static int rdisp_clear_of(const unsigned char *zone,const void *self,const double at[3],double lead);
 static void rradar_restore(void);
 static void rshot_restore(void);
 static void rfoot_restore(void);
+static void fpred_restore(void);   /* lockstep_foot_predict.h */
 /* The floating-point modules' code patches (lockstep_exact_reciprocal.h windows, the
  * lockstep_portable_math.h and lockstep_decimal.h entry jumps): while one is in place,
  * code reads through hash_ok, read_local and sample_read see the original bytes, so other
@@ -291,6 +329,13 @@ static int install_dt(void) {
     }
     dt_installed=1;return 1;
 }
+/* The dynamic step rate (lockstep_tick_rate.h): the dt word from 1/old to 1/hz by compare-and-swap, only while it is ours. */
+static int trate_dt_write(unsigned hz) {
+    if(!dt_installed || !gate_tick_hz_valid(hz)) return 0;
+    double d=1.0/(double)hz;uint64_t bits;memcpy(&bits,&d,8);
+    if((uint64_t)InterlockedCompareExchange64((volatile LONG64*)(X4P(0x6adfc60)),(LONG64)bits,(LONG64)fixed_dt_bits)!=fixed_dt_bits) return 0;
+    fixed_dt_bits=bits;return 1;
+}
 static int boot_next(int phase,int loading) {
     if(phase==1 && loading) return 2;
     if(phase==2 && !loading) return 3;
@@ -421,6 +466,7 @@ static int pslot_vtable_is_copy(uintptr_t vtable);
 #include "lockstep_portable_windows.h"
 #include "lockstep_rotation_win.h"
 #include "lockstep_portable_transport.h"
+static ULONGLONG boot_limit_ms(void) {return portable_wire_enabled?portable_wire_startup_ms:BOOT_LIMIT_MS;}
 #include "lockstep_transition.h"
 #include "lockstep_player_origin_native.h"
 static int world_nav_live_prefixes(void) {
@@ -472,18 +518,25 @@ static int world_nav_live_prefixes(void) {
 #include "lockstep_pilot_foot_body.h"   /* slots 2..N in the world tree at their seats (native_gate_pilot_foot_bodies) */
 #include "lockstep_pilot_foot_transport.h"   /* slots 2..N take X4's transporter (with the bodies' room change) */
 #include "lockstep_foot_figure.h"      /* a client does not draw its own stand-in figure */
+#include "lockstep_crowd_watch.h"      /* a diagnostic: what X4's crowd does with that figure while a script walks it */
 #include "lockstep_ui_holds.h"         /* a client's UI holds no temporary component in the simulation (native_gate_ui_holds) */
 #include "lockstep_view_events.h"      /* a client's view key raises no view event in the simulation (native_gate_view_events) */
 #include "lockstep_pilot_foot_slots.h"  /* slots 2..N get up and walk (native_gate_pilot_foot_slots) */
 #include "lockstep_pilot_helm.h"        /* the ship's NPC pilot at their seats, as at X4's own (native_gate_pilot_helm) */
 #include "lockstep_pilot_foot_doors.h"  /* X4's doors open for slots 2..N on foot (with the bodies' room change) */
+#include "lockstep_pilot_foot_agent.h"  /* a slot's player keeps its own crowd agent through the gate's room changes */
+#include "lockstep_pilot_foot_people.h" /* people can be pointed at and clicked by slots 2..N on foot (with the bodies' room change) */
 #include "lockstep_pilot_teleport.h"   /* X4's move of a player on foot to its ship's bridge, for slots 2..N (native_gate_pilot_teleport) */
+#include "lockstep_pilot_start.h"      /* a continued session's slots where they were saved: on foot, in a suit */
 #include "lockstep_pilot_join.h"        /* a join save inside the window: the bodies off around it, P_k's IDs (W3) */
 #include "lockstep_own_predict.h"
+#include "lockstep_own_solver.h"   /* the own ship flown ahead by X4's own solver on a private copy (native_gate_own_solver, observe only) */
 #include "lockstep_crash_note.h"
 #include "lockstep_player_gone.h"   /* no player flush into X4's gone player at the world's teardown (with the crash note) */
 #include "lockstep_cutscene_ready.h"
 #include "lockstep_ui_replay.h"
+#include "lockstep_pilot_early.h"   /* records and UI events applied in the step their inputs arrive in (native_gate_pilot_early) */
+#include "lockstep_pilot_fresh.h"   /* the steering cursor read again right before its report (native_gate_pilot_fresh) */
 #include "lockstep_scan_long.h"   /* long-range scan for every slot */
 #include "lockstep_scan_mode.h"   /* scan mode for every slot */
 #include "lockstep_seta.h"        /* SETA for every player: the speed when everybody asks (native_gate_seta) */
@@ -492,22 +545,27 @@ static int world_nav_live_prefixes(void) {
 #include "lockstep_view_points.h"
 #include "lockstep_input_feedback.h"   /* X4's input feedback for the player whose input it is (with native_gate_speech_local) */
 #include "lockstep_highway_players.h"   /* every player's own superhighway (native_gate_highway_players) */
+#include "lockstep_dock_store.h"        /* a docked ship with any player aboard stays on its pad (native_gate_dock_store) */
 #include "lockstep_pilot_travel.h"      /* players 2..N's travel drive tells its player (native_gate_pilot_travel) */
 #include "lockstep_ship_bodies.h"       /* ships have physics bodies near every player (native_gate_ship_bodies) */
 #include "lockstep_gate_sweep.h"        /* a ship that passes a gate or accelerator between two steps goes through (native_gate_gate_sweep) */
 #include "lockstep_turret_assist.h"    /* a player 2..N ship's turrets in "attack my target" take that player's target (native_gate_turret_assist) */
+#include "lockstep_turret_boot.h"      /* no turret weapon-mode update before the first admitted step (native_gate_turret_boot) */
 #include "lockstep_hud_weapons.h"      /* the HUD weapon panel's active weapons by X4's group rule for every player (native_gate_hud_weapons) */
+#include "lockstep_pilot_bomb.h"       /* the suit's bomb launcher of every player by its record (native_gate_pilot_bomb) */
 #include "lockstep_anim_clock.h"       /* an animation sequence goes on when its stages ended, on every client (native_gate_anim_clock) */
 #include "lockstep_cover_slots.h"       /* every player's cover (disguise) and ship stance (native_gate_cover_slots) */
 #include "lockstep_anim_listeners.h"   /* an animation's waiting listeners are served by the simulation only (native_gate_anim_listeners) */
 #include "lockstep_map_specs.h"         /* a client's map and radar ask the simulation for no view-cache publication of their own (native_gate_map_specs) */
 #include "lockstep_local_audio.h"       /* music and the collect sound of this client's own player, not player 1's (native_gate_local_audio) */
+#include "lockstep_pilot_collect.h"     /* what a slot's ship picks up (deployables) in its scope (with lockstep_pilot_death.h's notices) */
 #include "lockstep_fpc_base.h"          /* the canonical player's eye base is its seat on every client, not each client's camera (native_gate_fpc_base) */
 #include "lockstep_undock_screen.h"   /* an undock's UI events on the undocking player's screen only (native_gate_undock_screen) */
 #include "lockstep_tempzone_local.h"  /* a temporary zone is the simulation's: no zone made, no use stamped for one client's display (native_gate_tempzone_local) */
 #include "lockstep_faction_present.h"  /* a player's own faction as the player faction in its own menus and HUD (native_gate_faction_present) */
 #include "lockstep_company_accounts.h"  /* own companies: a player's own company keeps its ships' income as player 1's does (native_gate_company_accounts) */
 #include "lockstep_escort_present.h"   /* a ship that protects a player's own ship drawn in the player's colour on that player's client (native_gate_escort_present) */
+#include "lockstep_order_drag.h"       /* an order dragged on the map drawn at its player's mouse, on that client (with the UI replay core's drag) */
 #include "lockstep_hybrid.h"       /* hybrid sectors, slice H1 (native_gate_hybrid, default off) */
 #include "lockstep_sample_profile.h"
 #include "lockstep_attention_census.h"   /* what the universe holds at each attention level, and where (native_gate_attention_census, a count) */
@@ -518,11 +576,13 @@ static int world_nav_live_prefixes(void) {
 #include "lockstep_weapon_fire.h"
 #include "lockstep_engine_rng.h"
 #include "lockstep_pilot_attack.h"   /* slot k's attacks are its player's (armed with the fire lease, stop 240) */
+#include "lockstep_faction_notices.h"   /* a company notice about player k's ship or company is player k's */
 #include "lockstep_build_rng.h"
 #include "lockstep_ui_cargo.h"
 #include "lockstep_supply_rows.h"
 #include "lockstep_ui_lazy.h"
 #include "lockstep_ui_exports.h"
+#include "lockstep_userdata.h"   /* the profile userdata: one canonical table, the UI's writes local (native_gate_userdata_view) */
 #include "lockstep_supply_wants.h"
 #include "lockstep_loadout_order.h"
 #include "lockstep_order_canon.h"
@@ -531,6 +591,7 @@ static int world_nav_live_prefixes(void) {
 #include "lockstep_build_rows.h"
 #include "lockstep_economy_load.h"
 #include "lockstep_motion_watch.h"
+#include "lockstep_engine_event.h"   /* a ship keeps its engine-parameter refresh when its controls change hands (native_gate_engine_event) */
 #include "lockstep_wreck_watch.h"
 /* The Linear step trace (lockstep_step_trace.h; diagnostic, Option B evidence E2). */
 #define ST_SLOT 0x2c4f680u /* slot 14 of U::Path::LinearFlightControlModel's vtable 0x2c4f610 */
@@ -614,7 +675,20 @@ static uintptr_t cov_pages[COV_PAGES];
 static DWORD cov_page_old[COV_PAGES];
 static unsigned cov_page_count;
 static PVOID cov_veh;
-static int cov_in_text(uintptr_t address) {return address>=(uintptr_t)X4P(0x1000u) && address<(uintptr_t)X4P(0x1000u)+0x1bbf70cu;} /* .text */
+/* .text of the running image, from its own section table. Until 5 Dec the end was X4P(0x1000)+0x1bbf70c, 9.00's .text
+ * size: the hotfix's .text is 0x1bbf87c bytes, so its last 0x170 bytes counted as outside (a base plus a 9.00 distance). */
+static const unsigned char *cov_text_image;static uintptr_t cov_text_lo,cov_text_hi;
+static int cov_in_text(uintptr_t address) {
+    if(cov_text_image!=image) {
+        const IMAGE_NT_HEADERS64 *nt=(const IMAGE_NT_HEADERS64*)(X4P(((const IMAGE_DOS_HEADER*)image)->e_lfanew));
+        const IMAGE_SECTION_HEADER *sec=IMAGE_FIRST_SECTION(nt);cov_text_lo=cov_text_hi=0;
+        for(unsigned i=0;i<nt->FileHeader.NumberOfSections;i++) if(!memcmp(sec[i].Name,".text",6)) {
+            cov_text_lo=(uintptr_t)image+sec[i].VirtualAddress;cov_text_hi=cov_text_lo+sec[i].Misc.VirtualSize;break;
+        }
+        cov_text_image=image;
+    }
+    return address>=cov_text_lo && address<cov_text_hi;
+}
 static void cov_flush(uintptr_t address) {FlushInstructionCache(GetCurrentProcess(),(void*)address,1);}
 static int cov_page_open(uintptr_t address) {
     const uintptr_t page=address&~(uintptr_t)0xfff;DWORD old;
@@ -674,21 +748,32 @@ static int cov_load(void) {
 #include "lockstep_portable_math.h"
 #include "lockstep_safe_pos_order.h"
 #include "lockstep_nav_refresh_watch.h"
+#include "lockstep_path_pass.h"    /* RunPass's own walks over every agent on the pathing pass's threads (native_gate_path_pass, default off) */
+#include "lockstep_path_stamp.h"   /* the navigation stamps' walk beside the waits for the pathing and radar passes (native_gate_path_stamp, a default) */
+#include "lockstep_gravidar_players.h"   /* every player's sector in every radar pass (native_gate_gravidar_players, default off) */
+#include "lockstep_gravidar_turn.h"      /* the radar's turn through the sectors without a player, slower (native_gate_gravidar_turn, default off) */
 #include "lockstep_impulse.h"
 #include "lockstep_spline_calc_watch.h"
 #include "lockstep_nav_search.h"   /* the nav graph search stops after a count of its steps, not of its time (native_gate_nav_search) */
 #include "lockstep_exact_reciprocal.h"
 #include "lockstep_fp_env.h"
+#include "lockstep_near_solver.h"   /* a measurement: AI ships flown ahead by X4's solver on our own thread (native_gate_own_solver_near) */
 #include "lockstep_decimal.h"
 #include "lockstep_path_budget.h"
 #include "lockstep_worker_layout.h"   /* every client lays out the pathing batches and Jolt's concurrency as for W workers (native_gate_worker_layout) */
 #include "lockstep_path_transforms.h"
 #include "lockstep_body_pose.h"
+#include "lockstep_map_fresh.h"     /* the places every player's map shows, refreshed on every client alike (native_gate_map_fresh) */
+#include "lockstep_radar_walk.h"       /* the radar scan finds its objects with the next ones already fetched (native_gate_radar_walk) */
+#include "lockstep_texture_find.h"     /* the UI finds a texture where it found it last (native_gate_texture_find) */
+#include "lockstep_traffic_signal.h"   /* no signal of a reader lock nobody waits for (native_gate_traffic_signal) */
+#include "lockstep_scope_flags.h"   /* the frame thread's scope flags: fewer stack walks, the same answers (native_gate_scope_flags, a default) */
 static int pcol_overlaps(const void *source,size_t bytes);static void pcol_unpatch_copy(const void *source,void *copy,size_t bytes);   /* lockstep_player_colours.h */
 static int fp_patch_overlaps(const void *source,size_t bytes) {
-    return xrcp_overlaps(source,bytes) || pcol_overlaps(source,bytes) || pmath_overlaps(source,bytes) || spo_overlaps(source,bytes) || nrw_overlaps(source,bytes) || wai_overlaps(source,bytes) || scw_overlaps(source,bytes) || navs_overlaps(source,bytes) || pdec_overlaps(source,bytes) || pbud_overlaps(source,bytes) || ptf_overlaps(source,bytes) || bpose_overlaps(source,bytes) ||
-        stc_overlaps(source,bytes) || fr_len_overlaps(source,bytes) || cov_overlaps(source,bytes) || sinit_overlaps(source,bytes) || ppar_overlaps(source,bytes) ||
-        seta_overlaps(source,bytes) || park_overlaps(source,bytes) || gshadow_overlaps(source,bytes);
+    return osolv_overlaps(source,bytes) || nsolv_overlaps(source,bytes) || xrcp_overlaps(source,bytes) || pcol_overlaps(source,bytes) || pmath_overlaps(source,bytes) || spo_overlaps(source,bytes) || nrw_overlaps(source,bytes) || wai_overlaps(source,bytes) || scw_overlaps(source,bytes) || navs_overlaps(source,bytes) || pdec_overlaps(source,bytes) || pbud_overlaps(source,bytes) || ptf_overlaps(source,bytes) || bpose_overlaps(source,bytes) ||
+        stc_overlaps(source,bytes) || fr_len_overlaps(source,bytes) || cov_overlaps(source,bytes) || sinit_overlaps(source,bytes) || ppar_overlaps(source,bytes) || ppass_overlaps(source,bytes) ||
+        seta_overlaps(source,bytes) || park_overlaps(source,bytes) || gshadow_overlaps(source,bytes) || gplay_overlaps(source,bytes) || gturn_overlaps(source,bytes) ||
+        pvehk_now_overlaps(source,bytes) || fnot_overlaps(source,bytes) || scf_overlaps(source,bytes) || tsig_overlaps(source,bytes) || rwalk_overlaps(source,bytes) || txf_overlaps(source,bytes);
 }
 /* Every site the unpatchers below put back lies inside X4's image (image + an RVA of the pinned build, whose
  * SizeOfImage verify() checks), so a read wholly outside it (heap objects: nearly every read_local and sample_read,
@@ -735,9 +820,10 @@ static void fp_patch_view(const void *source,void *copy,size_t bytes) {
         const unsigned char *lo,*hi;fp_view_span(&lo,&hi);
         if((const unsigned char*)source>=hi || (const unsigned char*)source+bytes<=lo) {cov_unpatch_copy(source,copy,bytes);return;}
     }
-    xrcp_unpatch_copy(source,copy,bytes);pcol_unpatch_copy(source,copy,bytes);pmath_unpatch_copy(source,copy,bytes);spo_unpatch_copy(source,copy,bytes);nrw_unpatch_copy(source,copy,bytes);wai_unpatch_copy(source,copy,bytes);scw_unpatch_copy(source,copy,bytes);navs_unpatch_copy(source,copy,bytes);pdec_unpatch_copy(source,copy,bytes);pbud_unpatch_copy(source,copy,bytes);ptf_unpatch_copy(source,copy,bytes);bpose_unpatch_copy(source,copy,bytes);
-    stc_unpatch_copy(source,copy,bytes);fr_len_unpatch_copy(source,copy,bytes);cov_unpatch_copy(source,copy,bytes);sinit_unpatch_copy(source,copy,bytes);ppar_unpatch_copy(source,copy,bytes);
-    seta_unpatch_copy(source,copy,bytes);park_unpatch_copy(source,copy,bytes);gshadow_unpatch_copy(source,copy,bytes);
+    osolv_unpatch_copy(source,copy,bytes);nsolv_unpatch_copy(source,copy,bytes);xrcp_unpatch_copy(source,copy,bytes);pcol_unpatch_copy(source,copy,bytes);pmath_unpatch_copy(source,copy,bytes);spo_unpatch_copy(source,copy,bytes);nrw_unpatch_copy(source,copy,bytes);wai_unpatch_copy(source,copy,bytes);scw_unpatch_copy(source,copy,bytes);navs_unpatch_copy(source,copy,bytes);pdec_unpatch_copy(source,copy,bytes);pbud_unpatch_copy(source,copy,bytes);ptf_unpatch_copy(source,copy,bytes);bpose_unpatch_copy(source,copy,bytes);
+    stc_unpatch_copy(source,copy,bytes);fr_len_unpatch_copy(source,copy,bytes);cov_unpatch_copy(source,copy,bytes);sinit_unpatch_copy(source,copy,bytes);ppar_unpatch_copy(source,copy,bytes);ppass_unpatch_copy(source,copy,bytes);
+    seta_unpatch_copy(source,copy,bytes);park_unpatch_copy(source,copy,bytes);gshadow_unpatch_copy(source,copy,bytes);gplay_unpatch_copy(source,copy,bytes);gturn_unpatch_copy(source,copy,bytes);
+    pvehk_now_unpatch_copy(source,copy,bytes);fnot_unpatch_copy(source,copy,bytes);scf_unpatch_copy(source,copy,bytes);tsig_unpatch_copy(source,copy,bytes);rwalk_unpatch_copy(source,copy,bytes);txf_unpatch_copy(source,copy,bytes);
 }
 static void close_connection(void) {
     peer_close();
@@ -747,7 +833,7 @@ static void close_connection(void) {
 static int gate_sites_owned(void) {
     return !(*(uint64_t*)(X4P(WORD_RVA))!=patched_word || (path_installed && *(unsigned __int128*)(X4P(0xef4610))!=path_patched) || !travel_owned() || !ppar_owned() || !tsnap_owned() || !pilot_owned() ||
        (ship_installed && *(void**)(X4P(SHIP_ENTRY))!=(void*)ship_move) || !ship_ml_owned() ||
-       !weapon_owned() || !bullet_owned() || !bullet_cadence_owned() || !speak_timer_owned() || !cr_owned() || !nav_cadence_owned() || !nav_player_owned() || !ss_owned() || !pt_owned() || !wr_owned() || !iorder_owned() || !gshadow_owned() || !corient_owned() || !trr_owned() || !tz_owned() || !gwide_owned() || !view_owned() || !mt_owned() || !rc_owned() || !wfire_owned() || !motion_order_owned() || !wreck_owned() || !ptrace_owned() || !border_owned() || !sorder_owned() || !cplay_owned() || !erng_owned() || !brng_owned() || !uic_owned() || !spr_owned() || !ul_owned() || !noct_owned() || !nmesh_owned() || !pmath_owned() || !spo_owned() || !nrw_owned() || !wai_owned() || !scw_owned() || !navs_owned() || !xrcp_owned() || !fpenv_owned() || !pdec_owned() || !pbud_owned() || !ptf_owned() || !bpose_owned() || !sw_owned() || !ll_owned() || !oc_owned() || !po_owned() || !ma_owned() || !br_owned() || !eco_owned() ||
+       !weapon_owned() || !bullet_owned() || !bullet_cadence_owned() || !speak_timer_owned() || !cr_owned() || !nav_cadence_owned() || !nav_player_owned() || !ss_owned() || !pt_owned() || !wr_owned() || !iorder_owned() || !gshadow_owned() || !gplay_owned() || !gturn_owned() || !corient_owned() || !trr_owned() || !tz_owned() || !gwide_owned() || !view_owned() || !mt_owned() || !rc_owned() || !wfire_owned() || !motion_order_owned() || !wreck_owned() || !ptrace_owned() || !border_owned() || !sorder_owned() || !cplay_owned() || !erng_owned() || !eev_owned() || !brng_owned() || !uic_owned() || !spr_owned() || !ul_owned() || !noct_owned() || !nmesh_owned() || !pmath_owned() || !spo_owned() || !nrw_owned() || !wai_owned() || !scw_owned() || !navs_owned() || !xrcp_owned() || !fpenv_owned() || !pdec_owned() || !pbud_owned() || !ptf_owned() || !bpose_owned() || !sw_owned() || !ll_owned() || !oc_owned() || !po_owned() || !ma_owned() || !br_owned() || !eco_owned() ||
        (attention_installed && *(uint64_t*)(X4P(ATTENTION_ENTRY))!=attention_patched_word) ||
        (mass_installed && *(uint64_t*)(X4P(MASS_ENTRY))!=mass_patched_word) ||
        (death_installed && *(void**)(X4P(DEATH_ENTRY))!=(void*)death_listener) ||
@@ -807,6 +893,8 @@ static const char *gate_sites_unowned(void) {
     if(!wr_owned()) return "!wr_owned()";
     if(!iorder_owned()) return "!iorder_owned()";
     if(!gshadow_owned()) return "!gshadow_owned()";
+    if(!gplay_owned()) return "!gplay_owned()";
+    if(!gturn_owned()) return "!gturn_owned()";
     if(!sinit_owned()) return "!sinit_owned()";
     if(!corient_owned()) return "!corient_owned()";
     if(!trr_owned()) return "!trr_owned()";
@@ -822,6 +910,7 @@ static const char *gate_sites_unowned(void) {
     if(!border_owned()) return "!border_owned()";
     if(!sorder_owned()) return "!sorder_owned()";
     if(!erng_owned()) return "!erng_owned()";
+    if(!eev_owned()) return "!eev_owned()";
     if(!brng_owned()) return "!brng_owned()";
     if(!uic_owned()) return "!uic_owned()";
     if(!spr_owned()) return "!spr_owned()";
@@ -904,7 +993,9 @@ static void join_fmt_restore(void);       /* lockstep_join_precise.h: the full-p
 static void join_parse_restore(void);
 static void join_sref_restore(void);      /* lockstep_join_sref.h: the <ref> writers' and readers' calls */
 static void join_ids_restore(void);        /* lockstep_join_ids.h */
+#include "lockstep_leave.h"   /* X4 ends the game: the gate stops first, and the relay hears that the player left */
 static void finish(unsigned reason) {
+    leave_tell(reason);   /* first: the connection and the active flag are still there */
     cov_unmark(); /* first: every coverage mark and page back before any other restore changes a page */
     timer_resolution_restore();
     sprof_restore(); /* reads only: the sampler ends before anything is restored under it */
@@ -933,6 +1024,7 @@ static void finish(unsigned reason) {
     uif_restore();  /* the UI in the extra frames: nothing new (a pass in progress ends in its own __finally) */
     rdisp_restore(); /* display transforms: nothing new; an open slot 10 call restores in its __finally */
     rradar_restore();rshot_restore();rfoot_restore(); /* the radar camera, the bullets and the people on foot likewise */
+    fpred_restore(); /* the own walk's prediction: nothing drawn any more */
     render_rng_restore();
     camera_perturb_restore();
     camoff_restore();
@@ -942,13 +1034,17 @@ static void finish(unsigned reason) {
     rc_restore();
     wfire_restore();
     erng_restore();
+    eev_restore();
     brng_restore();
     hwp_uninstall();
+    dks_uninstall();
     ptrv_uninstall();
     sbody_uninstall();
     gsw_uninstall();
     tast_uninstall();
+    tboot_uninstall();
     hudw_uninstall();
+    pbomb_uninstall();
     animc_uninstall();
     pcov_uninstall();
     uic_restore();
@@ -959,6 +1055,7 @@ static void finish(unsigned reason) {
     bdw_restore();
     hlw_restore();
     ux_restore();
+    udv_restore();
     spo_restore();
     nrw_restore();
     wai_restore();
@@ -969,9 +1066,15 @@ static void finish(unsigned reason) {
     fpenv_restore();
     pdec_restore();
     pbud_restore();
+    scf_restore();
+    tsig_restore();
+    rwalk_restore();
+    txf_restore();
     wlay_restore();
     ptf_restore();
     bpose_restore();
+    nsolv_restore();
+    osolv_restore();
     sw_restore();
     ll_restore();
     oc_restore();
@@ -999,6 +1102,7 @@ static void finish(unsigned reason) {
     hitn_restore(); /* the call site goes back before the claims' slot ships are released */
     pfire_restore(); /* triggers still ours are cleared */
     patk_restore(); /* the attacked-event decision back to X4's */
+    fnot_restore(); /* the faction notices' questions and posts back to X4's */
     pilot_restore(); /* Before the shared request entry's observer restore. */
     request_restore();
     solver_restore();
@@ -1076,6 +1180,7 @@ static void finish(unsigned reason) {
     if(path_installed) {path_restored=swap_path(path_patched,path_original);if(path_restored) path_installed=0;}
     if(installed) {stats.restored=swap_word(patched_word,original_word);if(stats.restored) installed=0;}
     path_det_restore();if(path_det_budget_applied) stats.restored=0;
+    pstamp_restore();ppass_restore();if(ppass_installed) stats.restored=0;
     ppar_restore();if(ppar_installed) stats.restored=0;
     travel_restore();if(travel_installed) stats.restored=0;
     tsnap_restore();if(tsnap_installed) stats.restored=0;
@@ -1101,21 +1206,24 @@ static void finish(unsigned reason) {
     if(view_installed) stats.restored=0;
     if(st_installed || st_chain_installed) stats.restored=0;
     if(ptf_installed) stats.restored=0;
-    if(bpose_installed) stats.restored=0;
+    if(bpose_installed || osolv_installed || nsolv_installed) stats.restored=0;
     if(fr_installed) stats.restored=0;
     if(rmid_installed) stats.restored=0;
     if(mt_installed) stats.restored=0;
     if(rc_installed) stats.restored=0;
     if(wfire_installed) stats.restored=0;
     if(erng_installed) stats.restored=0;
+    if(eev_installed) stats.restored=0;
     if(patk_installed) stats.restored=0;
     if(brng_installed) stats.restored=0;
     if(hwp_installed) stats.restored=0;
+    if(dks_installed) stats.restored=0;
     if(ptrv_installed) stats.restored=0;
     if(sbody_installed) stats.restored=0;
     if(gsw_installed) stats.restored=0;
     if(tast_installed) stats.restored=0;
     if(hudw_installed) stats.restored=0;
+    if(pbomb_installed) stats.restored=0;
     if(animc_installed) stats.restored=0;
     if(animld_installed) stats.restored=0;
     if(prng_installed) stats.restored=0;
@@ -1161,6 +1269,7 @@ static void finish(unsigned reason) {
     }
 }
 static void gate_original_once(tick_fn original,void *frame,unsigned char loading) {
+    rmid_draw_due(1);   /* this FrameTick flips the lists: a midstep picture still waiting for its due time is drawn first */
     sclock_frame();   /* lockstep_speech_clock.h: the unpaused clock's start, right before tick 1's frame */
     if(gd_enabled && boot_phase==3) {gd_original(original,frame,loading);return;}
     int counted=portable_native_configured && boot_phase==3,claimed=0;
@@ -1227,11 +1336,11 @@ static BOOL WINAPI path_release(HANDLE semaphore,LONG count,LPLONG previous) {
     if(gwide_mode==GWIDE_MODE_SORT) {gwide_inner=publish;publish=gwide_publish;} /* census-zone: zone groups in portable order for the pass */
     /* native_gate_gravidar_overlap (lockstep_gravidar.h): 'early' publishes here, 'pass' right before the pathing release; the
      * pass joined after the pathing join either way. */
-    if(valid && gravidar_pending && !gravidar_join(*(void**)(X4P(0x6cf1650)),1000)) {InterlockedIncrement64(&gravidar_failures);finish(62);}
+    if(valid && gravidar_pending && !gravidar_join(*(void**)(X4P(0x6cf1650)),STEP_WAIT_MS(1000))) {InterlockedIncrement64(&gravidar_failures);finish(62);}
     const LONG grav_mode=valid && gravidar_installed?InterlockedCompareExchange(&gravidar_overlap,0,0):GRAVIDAR_OVERLAP_OFF;
     const int grav_overlap=grav_mode!=GRAVIDAR_OVERLAP_OFF;
-    if(valid && gravidar_installed && !GRAVIDAR_OVERLAP_AT_PASS(grav_mode) && !(grav_overlap?gravidar_kick(publish,*(void**)(X4P(0x6cf1650)),1000):
-        gravidar_frame(publish,*(void**)(X4P(0x6cf1650)),1000))) {InterlockedIncrement64(&gravidar_failures);finish(62);}
+    if(valid && gravidar_installed && !GRAVIDAR_OVERLAP_AT_PASS(grav_mode) && !(grav_overlap?gravidar_kick(publish,*(void**)(X4P(0x6cf1650)),STEP_WAIT_MS(1000)):
+        gravidar_frame(publish,*(void**)(X4P(0x6cf1650)),STEP_WAIT_MS(1000)))) {InterlockedIncrement64(&gravidar_failures);finish(62);}
     QueryPerformanceCounter(&pre_at[3]);
     /* The pass is joined: put the Gravidar zone groups, then the sector list, back into address order. */
     if(!grav_overlap && valid && stats.active && gwide_permuted && !gwide_settle()) finish(GWIDE_STOP_REASON);
@@ -1268,12 +1377,18 @@ static BOOL WINAPI path_release(HANDLE semaphore,LONG count,LPLONG previous) {
     }
     QueryPerformanceCounter(&pre_at[6]);
     /* SPLINE_PHASE (lockstep_spline_calc_watch.h): the routes requested since the last join, before the pass. */
-    if(valid && stats.active && !scw_phase_drain(0)) {finish(SCW_STOP_REASON);return ReleaseSemaphore(semaphore,count,previous);}
-    /* native_gate_gravidar_overlap = 'pass': the Gravidar publish after every pre-release module and the route drain, so its
-     * pass runs beside the pathing pass alone (joined after the pathing join below). */
-    if(valid && stats.active && GRAVIDAR_OVERLAP_AT_PASS(grav_mode) && !gravidar_pass_kick(grav_mode,publish,*(void**)(X4P(0x6cf1650)),1000)) {
+    /* native_gate_gravidar_first (lockstep_gravidar.h): the publish of the next block, before this drain. */
+    const int grav_first=InterlockedCompareExchange(&gravidar_first,0,0) && GRAVIDAR_OVERLAP_AT_PASS(grav_mode);
+    if(valid && stats.active && grav_first && !gravidar_pass_kick(grav_mode,publish,*(void**)(X4P(0x6cf1650)),STEP_WAIT_MS(1000))) {
         InterlockedIncrement64(&gravidar_failures);finish(62);
     }
+    if(valid && stats.active && !scw_phase_drain(0)) {gravidar_hold_end();finish(SCW_STOP_REASON);return ReleaseSemaphore(semaphore,count,previous);}
+    /* native_gate_gravidar_overlap = 'pass': the Gravidar publish after every pre-release module and the route drain, so its
+     * pass runs beside the pathing pass alone (joined after the pathing join below). */
+    if(valid && stats.active && !grav_first && GRAVIDAR_OVERLAP_AT_PASS(grav_mode) && !gravidar_pass_kick(grav_mode,publish,*(void**)(X4P(0x6cf1650)),STEP_WAIT_MS(1000))) {
+        InterlockedIncrement64(&gravidar_failures);finish(62);
+    }
+    pstamp_before_release();   /* lockstep_path_stamp.h */
     if(valid && (path_options&1)) InterlockedExchange(&path_pass_open,1);
     QueryPerformanceCounter(&join_released);pre_at[TRAVEL_PRE_PARTS]=join_released;
     BOOL result=ReleaseSemaphore(semaphore,count,previous);
@@ -1289,16 +1404,17 @@ static BOOL WINAPI path_release(HANDLE semaphore,LONG count,LPLONG previous) {
     }
     if(!(path_options&1)) {gravidar_hold_end();return result;}
     HANDLE done=*(HANDLE*)(manager+0x10);
-    DWORD waited=WaitForSingleObject(done,5000);
+    DWORD waited=pstamp_wait(manager,X4P(PATH_DET_NAV_VTABLE),done,STEP_WAIT_MS(5000));   /* the stamps' list is made in the wait */
     QueryPerformanceCounter(&join_joined);
     gravidar_hold_end();   /* 'after' (lockstep_gravidar.h): the Gravidar pass starts now */
     if(waited!=WAIT_OBJECT_0) {finish(23);return result;}
     LONG prior=-1;
     if(!ReleaseSemaphore(done,1,&prior)||prior!=0) {finish(24);return result;}
     ++path_joins;InterlockedExchange(&path_pass_open,0);
+    if((path_det_mask&PATH_DET_REFRESH_BIT) && stats.active) pstamp_joined(manager,X4P(PATH_DET_NAV_VTABLE));   /* the plain stamps, beside the radar pass */
     /* The overlapped Gravidar pass (lockstep_gravidar.h), before anything else of the frame: then its settles. */
     if(gravidar_pending || (grav_mode==GRAVIDAR_OVERLAP_BEFORE && stats.active)) {
-        if(!gravidar_join(*(void**)(X4P(0x6cf1650)),1000)) {InterlockedIncrement64(&gravidar_failures);finish(62);}
+        if(!gravidar_join(*(void**)(X4P(0x6cf1650)),STEP_WAIT_MS(1000))) {InterlockedIncrement64(&gravidar_failures);finish(62);}
         if(stats.active && gwide_permuted && !gwide_settle()) finish(GWIDE_STOP_REASON);
         if(stats.active && ai_sched_armed && !ai_sched_settle()) {InterlockedIncrement64(&ai_sched_failures);finish(84);}
         QueryPerformanceCounter(&join_joined);
@@ -1315,7 +1431,7 @@ static BOOL WINAPI path_release(HANDLE semaphore,LONG count,LPLONG previous) {
     if(stats.active && !tz_after_join()) {InterlockedIncrement64(&tz_failures);finish(TZ_STOP_REASON);}
     QueryPerformanceCounter(&post_at[3]);
     /* The pass is joined; its batch lists stay unchanged until the next release. */
-    if((path_det_mask&PATH_DET_REFRESH_BIT) && stats.active && !path_det_frame(manager)) {
+    if((path_det_mask&PATH_DET_REFRESH_BIT) && stats.active && !pstamp_frame(manager)) {
         InterlockedIncrement64(&path_det_failures);finish(79);
     }
     QueryPerformanceCounter(&post_at[4]);
@@ -1358,9 +1474,33 @@ static int closed_window(void) {
 #include "lockstep_render_radar.h"
 #include "lockstep_render_shots.h"
 #include "lockstep_render_foot.h"
+#include "lockstep_foot_predict.h"  /* the own walk answers its keys and the mouse at once (native_gate_foot_predict) */
 #include "lockstep_render_midstep.h"
 #include "lockstep_render_smooth.h"   /* what moves on screen frame by frame (native_gate_render_smooth_watch, a diagnostic) */
 #include "lockstep_ui_frames.h"     /* the map and the fullscreen menus in every drawn frame (native_gate_ui_frames) */
+/* The dynamic step rate switched (lockstep_tick_rate.h trate_step, main thread, before the step's FrameTick): the
+ * presentation's step-based state to the new step. The display clock's means (step period, units of the pass stride's
+ * phases) scale by the ratio of the periods, so the render-only frames' offsets keep their place in the step; the
+ * own-ship and pilot prediction models take the new step's size. Nothing of the simulation: dt and the rate are
+ * already the new ones on every client. */
+static void gate_rate_switched(unsigned from,unsigned to) {
+    if(!from || !to) return;
+    for(int i=0;i<3;i++) {
+        volatile LONG64 *v=i==0?&rmid_period:i==1?&rmid_unit:&rmid_unit_gap;
+        const int64_t was=InterlockedCompareExchange64(v,0,0);
+        if(was>0) InterlockedExchange64(v,was*(int64_t)from/(int64_t)to);
+    }
+    for(unsigned i=0;i<RMID_PHASES;i++) {rmid_period_ph[i]=rmid_period_ph[i]*(int64_t)from/(int64_t)to;rmid_unit_ph[i]=rmid_unit_ph[i]*(int64_t)from/(int64_t)to;}
+    {const int64_t cur=InterlockedCompareExchange64(&rmid_period_cur,0,0);if(cur>0) InterlockedExchange64(&rmid_period_cur,cur*(int64_t)from/(int64_t)to);}
+    opred_rate_switched(from,to);predict_rate_switched(from,to);
+}
+/* The dynamic step rate's load: what one more drawn frame takes here (us): the larger of a render-only frame's time with the
+ * planner's margin and a midstep's, measured; 0 on a client that draws none. */
+static uint64_t gate_rate_frame_us(void) {
+    if(!rf_fps || park_armed || !InterlockedCompareExchange(&rf_ready_flag,0,0)) return 0;
+    const uint64_t gap=rf_frames && rf_estimate>0?rf_us(rf_estimate)+RF_MARGIN_US:0,mid=rmid_estimate>0?rf_us(rmid_estimate):0;
+    return gap>mid?gap:mid?mid:RMID_COST_US;
+}
 /* An admitted step from the permit on: the pace hold, FrameTick with dt = 1/hz, the timing. */
 static void gate_step(tick_fn original,void *frame,unsigned char loading,LARGE_INTEGER ft_begin) {
     LARGE_INTEGER ft_permit,ft_end;
@@ -1370,9 +1510,29 @@ static void gate_step(tick_fn original,void *frame,unsigned char loading,LARGE_I
      * holds nothing, so it closes the gap as fast as its PC steps (paced, it could never gain on the session, and the handover
      * paused everyone for as long as its load took: 70 s in hjs4). The pace starts anew at its handover. */
     if(stats.active) {if(join_catching_up()) gate_pace.origin=0; else gate_pace_wait();}
+    /* The dynamic step rate (lockstep_tick_rate.h): an entry for this step switches dt, the rate and the pace schedule now,
+     * after the hold of the old rate's last step and before anything of this step reads the rate. */
+    if(stats.active && trate_armed) {
+        LARGE_INTEGER f;QueryPerformanceFrequency(&f);
+        unsigned reason=trate_step(stats.issued,f.QuadPart);
+        if(reason) {finish(reason);gate_original_once(original,frame,loading);return;}
+        trate_count();
+        if(trate_test_due(stats.issued)) {   /* test load (native_gate_tick_test_load): busy time on the main thread */
+            LARGE_INTEGER a,b;QueryPerformanceCounter(&a);
+            do {YieldProcessor();QueryPerformanceCounter(&b);} while((b.QuadPart-a.QuadPart)*1000<(int64_t)trate_test_ms*f.QuadPart);
+            ++trate_test_steps;
+        }
+    }
     QueryPerformanceCounter(&ft_permit);
+    itime_start();   /* lockstep_input_times.h */
     if(rf_fps) rf_last_start=ft_permit.QuadPart;
     rmid_step_begin(ft_permit.QuadPart);
+    if(stats.active && trate_armed && !join_catching_up()) {
+        LARGE_INTEGER f;QueryPerformanceFrequency(&f);
+        trate_load_note(ft_permit.QuadPart,f.QuadPart,gate_pace_us+ft_wait+rmid_last_mid_us);
+        char load[176];int n=trate_load_report(load,sizeof(load),ft_permit.QuadPart,f.QuadPart,secret,stats.slot,stats.issued,gate_rate_frame_us());
+        if(n>0) gate_wire_send(load,(size_t)n);
+    }
     gsw_tick();   /* lockstep_gate_sweep.h: crossings no step touched, handed to X4 at the step's start */
     InterlockedExchange64(&scw_frame_qpc,ft_permit.QuadPart);InterlockedExchange(&scw_frame_open,1);   /* lockstep_spline_calc_watch.h */
     if(stats.active) seta_step(stats.issued);   /* the speed of this step, before its FrameTick (lockstep_seta.h) */
@@ -1417,9 +1577,11 @@ __attribute__((unused)) static int join_package_line(const char *name,char *out,
 static void gate_tick_body(void *frame,unsigned char loading) {
     tick_fn original=(tick_fn)(X4P(TICK_RVA));
     if(!stats.active) {gate_original_once(original,frame,loading);return;}
+    if(leave_due()) {finish(LEAVE_STOP_REASON);gate_original_once(original,frame,loading);return;}   /* X4 ends the game: before anything touches its world */
     LARGE_INTEGER ft_entry,ft_mark;QueryPerformanceCounter(&ft_entry);
     /* Measurement only (gate.check_stride, native_gate_overhead_off): the modules' per-tick checks on every Nth tick. */
     const int checks_due=gate_check_stride==1 || (gate_check_stride && stats.issued%gate_check_stride==0);
+    ++gate_check_calls;
     if(checks_due) {
     if(radar_installed && radar_failures) {finish(60);gate_original_once(original,frame,loading);return;}
     if(gravidar_installed && gravidar_failures) {finish(62);gate_original_once(original,frame,loading);return;}
@@ -1486,29 +1648,33 @@ static void gate_tick_body(void *frame,unsigned char loading) {
     if(psctx_armed_any() && !psctx_check()) {finish(PSCTX_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(ptran_installed && !ptran_check()) {finish(PTRAN_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(trr_installed && !trr_check()) {finish(TRR_STOP_REASON);gate_original_once(original,frame,loading);return;}
-    if(tz_installed && !tz_check()) {finish(TZ_STOP_REASON);gate_original_once(original,frame,loading);return;}
+    if(tz_installed && (check_turn(CHECK_TURN_TZ) || tz_failures) && !tz_check()) {finish(TZ_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(gwide_active && !gwide_check()) {finish(GWIDE_STOP_REASON);gate_original_once(original,frame,loading);return;}
-    if(view_installed && !view_check()) {finish(97);gate_original_once(original,frame,loading);return;}
+    if(view_installed && (check_turn(CHECK_TURN_VIEW) || view_failures) && !view_check()) {finish(97);gate_original_once(original,frame,loading);return;}
     if(hyb_armed && !hyb_check()) {finish(HYB_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(camoff_applied && !camoff_check()) {finish(98);gate_original_once(original,frame,loading);return;}
     if(camfol_applied && !camfol_check()) {finish(CAMFOL_STOP_REASON);gate_original_once(original,frame,loading);return;}
-    if(mt_installed && !mt_check()) {finish(MT_STOP_REASON);gate_original_once(original,frame,loading);return;}
-    if(rc_installed && !rc_check()) {finish(rc_stop_reason());gate_original_once(original,frame,loading);return;}
+    if(mt_installed && (check_turn(CHECK_TURN_MT) || mt_failures) && !mt_check()) {finish(MT_STOP_REASON);gate_original_once(original,frame,loading);return;}
+    if(rc_installed && (check_turn(CHECK_TURN_RC) || rc_failures) && !rc_check()) {finish(rc_stop_reason());gate_original_once(original,frame,loading);return;}
     if(wfire_installed && !wfire_check()) {finish(WFIRE_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(erng_installed && !erng_check()) {finish(ERNG_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(brng_installed && !brng_check()) {finish(BRNG_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(hwp_installed && !hwp_check()) {finish(HWP_STOP_REASON);gate_original_once(original,frame,loading);return;}
+    if(dks_installed && !dks_check()) {finish(DKS_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(ptrv_installed && !ptrv_check()) {finish(PTRV_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(sbody_installed && !sbody_check()) {finish(SBODY_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(gsw_installed && !gsw_check()) {finish(GSW_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(tast_installed && !tast_check()) {finish(TAST_STOP_REASON);gate_original_once(original,frame,loading);return;}
+    if(tboot_installed && !tboot_check()) {finish(TBOOT_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(hudw_installed && !hudw_check()) {finish(HUDW_STOP_REASON);gate_original_once(original,frame,loading);return;}
+    if(pbomb_installed && !pbomb_check()) {finish(PBOMB_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(animc_installed && !animc_check()) {finish(ANIMC_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(pcov_installed && !pcov_check()) {finish(PCOV_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(uic_installed && !uic_check()) {finish(UIC_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(spr_installed && !spr_check()) {finish(SPR_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(ul_installed && !ul_check()) {finish(UL_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(ux_installed && !ux_check()) {finish(UX_STOP_REASON);gate_original_once(original,frame,loading);return;}
+    if(udv_installed && !udv_check()) {finish(UDV_STOP_REASON);gate_original_once(original,frame,loading);return;}
     }
     bw_tick();
     if(checks_due) {
@@ -1518,15 +1684,19 @@ static void gate_tick_body(void *frame,unsigned char loading) {
     if(wai_installed && !wai_check()) {finish(WAI_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(scw_installed && !scw_check()) {finish(SCW_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(navs_installed && !navs_check()) {finish(NAVS_STOP_REASON);gate_original_once(original,frame,loading);return;}
-    if(xrcp_installed && !xrcp_check()) {finish(XRCP_STOP_REASON);gate_original_once(original,frame,loading);return;}
+    if(xrcp_installed && (check_turn(CHECK_TURN_XRCP) || xrcp_failures) && !xrcp_check()) {finish(XRCP_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(fpenv_installed && !fpenv_tick(stats.issued)) {finish(FPENV_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(pdec_installed && !pdec_check()) {finish(PDEC_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(pbud_installed && !pbud_check()) {finish(PBUD_STOP_REASON);gate_original_once(original,frame,loading);return;}
+    scf_check();   /* no stop: a changed entry only ends the flags' use (failures=) */
+    tsig_check();   /* no stop either: nothing simulated depends on these calls */
+    rwalk_check();   /* nor here: whoever walks, the radar finds the same */
+    txf_check();     /* nor here: the picture alone */
     if(ptf_installed && !ptf_check()) {finish(PTF_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(bpose_installed && !bpose_check()) {finish(BPOSE_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(sw_installed && !sw_check()) {finish(SW_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(ll_installed && !ll_check()) {finish(LL_STOP_REASON);gate_original_once(original,frame,loading);return;}
-    if(oc_installed && !oc_check()) {finish(OC_STOP_REASON);gate_original_once(original,frame,loading);return;}
+    if(oc_installed && (check_turn(CHECK_TURN_OC) || oc_failures) && !oc_check()) {finish(OC_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(po_installed && !po_check()) {finish(PO_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(ma_installed && !ma_check()) {finish(MA_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(eco_installed && !eco_check()) {finish(ECO_STOP_REASON);gate_original_once(original,frame,loading);return;}
@@ -1536,13 +1706,15 @@ static void gate_tick_body(void *frame,unsigned char loading) {
     }
     if(ptrace_installed && !ptrace_check()) {finish(PTRACE_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(border_installed && !border_check()) {finish(BORDER_STOP_REASON);gate_original_once(original,frame,loading);return;}
-    if(sorder_installed && !sorder_check()) {finish(SORDER_STOP_REASON);gate_original_once(original,frame,loading);return;}
+    if(sorder_installed && (check_turn(CHECK_TURN_SORDER) || sorder_failures || sorder_cur.pending) && !sorder_check()) {finish(SORDER_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(cplay_installed && !cplay_check()) {finish(CPLAY_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(cplay_installed) cplay_keep_frame(stats.issued);   /* native_gate_character_keep (default off): loaded assets kept resident */
+    /* native_gate_area_jobs_defer: the area jobs due now posted, in request order (lockstep_area_jobs.h) */
+    if((areaj_defer_on || areaj_in_flight()) && !areaj_release(stats.issued,AREAJ_JOIN_MS)) {finish(AREAJ_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(animld_installed && !animld_check()) {finish(ANIMLD_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(prng_installed && !prng_check()) {finish(PRNG_STOP_REASON);gate_original_once(original,frame,loading);return;}
-    if(noct_installed && !noct_check()) {finish(NOCT_STOP_REASON);gate_original_once(original,frame,loading);return;}
-    if(nmesh_installed && !nmesh_check()) {finish(NMESH_STOP_REASON);gate_original_once(original,frame,loading);return;}
+    if(noct_installed && (check_turn(CHECK_TURN_NOCT) || noct_failures) && !noct_check()) {finish(NOCT_STOP_REASON);gate_original_once(original,frame,loading);return;}
+    if(nmesh_installed && (check_turn(CHECK_TURN_NMESH) || nmesh_failures) && !nmesh_check()) {finish(NMESH_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(!predict_check_live()) {finish(PREDICT_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(!rdisp_check()) {finish(RDISP_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(!rradar_check()) {finish(RRADAR_STOP_REASON);gate_original_once(original,frame,loading);return;}
@@ -1563,7 +1735,7 @@ static void gate_tick_body(void *frame,unsigned char loading) {
     if(snapshot_configured && (snapshot_failures || (stats.issued>=join_tick_base()+4 && snapshot_enrolled!=12))) {finish(74);gate_original_once(original,frame,loading);return;}
     if(boot_mode && boot_phase<3) {
         join_boot_frame();   /* hot join: the joiner's job engine stays off until its admission (lockstep_join.h) */
-        unsigned boot_timeout=portable_wire_enabled?portable_wire_startup_ms:120000;
+        ULONGLONG boot_timeout=boot_limit_ms();
         if(thread!=main_thread || GetTickCount64()-boot_started>boot_timeout) {finish(26);gate_original_once(original,frame,loading);return;}
         boot_phase=boot_next(boot_phase,loading || (table && *(int*)((unsigned char*)table+0x130)));
         if(boot_phase<3) {
@@ -1639,6 +1811,7 @@ static void gate_tick_body(void *frame,unsigned char loading) {
     if(wcg.armed && (portable_wire_enabled || gd_enabled)) {finish(WCG_STOP_INVALID);gate_original_once(original,frame,loading);return;}
     if(portable_wire_enabled) {portable_transport_tick(original,frame,loading);return;}
     if(gd_enabled) {gd_tick(original,frame,loading);return;}
+    pfresh_seal(stats.completed,blob_proposal);   /* lockstep_pilot_fresh.h: the step is over, its report not written yet */
     static char packet[GATE_STATE_MAX],reply[GATE_PERMIT_MAX];uint64_t gamebits,realbits;
     memcpy(&gamebits,&stats.game,8);memcpy(&realbits,&stats.real,8);
     int length=wire_adaptive?
@@ -1783,6 +1956,7 @@ static int lua_start(lua_State *L) {
 }
 #include "lockstep_gate_lua_wire.h"
 #include "lockstep_adaptive_lua.h"
+#include "lockstep_tick_rate_lua.h"   /* gate.tick_dynamic, tick_test_load, tick_dynamic_status, tick_now */
 static int boot_option_mask_valid(double options) {
     return isfinite(options) && options>=0 && options<=9007199254740991.0 && floor(options)==options &&
         !((uint64_t)options & ~(1125899906842623ULL|SOLVER_OPTION|REGISTRY_MD_BIT|REQUEST_OPTION));
@@ -1862,7 +2036,7 @@ static int lua_thread_rng(lua_State *L) {
 static int lua_gravidar_key(lua_State *L) {p_lua_pushnumber(L,gravidar_key_arm());return 1;}
 static int lua_gravidar_time(lua_State *L) {p_lua_pushnumber(L,gravidar_time_arm());return 1;}
 static int lua_gravidar_key_status(lua_State *L) {
-    char out[384];int n=accept_ui()?gravidar_key_status(out,sizeof(out)):0;
+    char out[1536];out[0]=0;int n=srow_done("gravidar_key_status",out,sizeof(out),accept_ui()?gravidar_key_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* Read-only Gravidar has_scanned contact changes (native_gate_gravidar_posts), rides the unit keying. */
@@ -1883,7 +2057,7 @@ static int lua_gravidar_posts_probe(lua_State *L) {
     p_lua_pushnumber(L,ok);return 1;
 }
 static int lua_gravidar_posts_status(lua_State *L) {
-    char out[448];int n=accept_ui()?gpost_status(out,sizeof(out)):0;
+    char out[448];out[0]=0;int n=srow_done("gravidar_posts_status",out,sizeof(out),accept_ui()?gpost_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* native_gate_gravidar_wide: 'wide' (wide-range units applied after the sector's last pair check) or 'sort' (zone groups in portable order). */
@@ -1893,8 +2067,14 @@ static int lua_gravidar_wide(lua_State *L) {
     p_lua_pushnumber(L,value!=GWIDE_MODE_OFF && gwide_arm(value,gravidar_installed));return 1;
 }
 static int lua_gravidar_wide_status(lua_State *L) {
-    char out[640];int n=accept_ui()?gwide_status(out,sizeof(out)):0;
+    char out[768];out[0]=0;int n=srow_done("gravidar_wide_status",out,sizeof(out),accept_ui()?gwide_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+}
+/* native_gate_gravidar_plans: 0 every sort plans every sector anew (measurement), 1 the kept plans (the gate's own value). */
+static int lua_gravidar_wide_plans(lua_State *L) {
+    const double n=p_lua_tonumber(L,1);const int ok=accept_ui() && (n==0 || n==1);
+    if(ok) {gwide_plan_on=(int)n;gwide_plan_flush();}
+    p_lua_pushnumber(L,ok);return 1;
 }
 static int lua_gravidar_post_row(lua_State *L) {
     double index=p_lua_tonumber(L,1);static char out[4608];int n=0;
@@ -1937,6 +2117,7 @@ static int lua_memory_status(lua_State *L) {
 #include "lockstep_render_midstep_lua.h"
 #include "lockstep_ui_frames_lua.h"
 #include "lockstep_render_display_lua.h"
+#include "lockstep_foot_predict_lua.h"
 static int lua_timer_resolution(lua_State *L) {
     double ms=p_lua_tonumber(L,1);
     p_lua_pushnumber(L,isfinite(ms) && ms>=1 && ms<=15 && floor(ms)==ms && timer_resolution_arm((unsigned)ms));return 1;
@@ -1969,7 +2150,7 @@ static int lua_ai_schedule(lua_State *L) {
     p_lua_pushnumber(L,isfinite(mask) && mask>=1 && mask<=7 && floor(mask)==mask && ai_sched_arm((unsigned)mask));return 1;
 }
 static int lua_ai_schedule_status(lua_State *L) {
-    char out[1024];int n=accept_ui()?ai_sched_status(out,sizeof(out)):0;
+    char out[1024];out[0]=0;int n=srow_done("ai_schedule_status",out,sizeof(out),accept_ui()?ai_sched_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_ai_schedule_fallbacks(lua_State *L) {
@@ -1977,13 +2158,18 @@ static int lua_ai_schedule_fallbacks(lua_State *L) {
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_path_determinism_restamp(lua_State *L) {p_lua_pushnumber(L,path_det_restamp_arm());return 1;}
+/* gate.path_determinism_fast(mode): native_gate_path_det_fast (1 on, 2 check; lockstep_path_determinism.h). */
+static int lua_path_determinism_fast(lua_State *L) {
+    const double mode=p_lua_tonumber(L,1);
+    p_lua_pushnumber(L,isfinite(mode) && (mode==1 || mode==2)?path_det_fast_arm((unsigned)mode):0);return 1;
+}
 static int lua_path_determinism_early(lua_State *L) {
     const double every=p_lua_tonumber(L,1),count=p_lua_tonumber(L,2);
     p_lua_pushnumber(L,isfinite(every) && isfinite(count) && every>=1 && count>=1 && every<=100000 && count<=64 &&
         floor(every)==every && floor(count)==count && path_det_early_arm((unsigned)every,(unsigned)count));return 1;
 }
 static int lua_path_determinism_status(lua_State *L) {
-    char out[1024];int n=accept_ui()?path_det_status(out,sizeof(out)):0;
+    char out[3200];out[0]=0;int n=srow_done("path_determinism_status",out,sizeof(out),accept_ui()?path_det_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_travel_determinism(lua_State *L) {p_lua_pushnumber(L,travel_arm());return 1;}
@@ -1994,7 +2180,7 @@ static int lua_render_rng_split(lua_State *L) {
     p_lua_pushnumber(L,m!=RENDER_RNG_OFF && render_rng_arm(m));return 1;
 }
 static int lua_render_rng_split_status(lua_State *L) {
-    char out[640];int n=accept_ui()?render_rng_status(out,sizeof(out)):0;
+    char out[640];out[0]=0;int n=srow_done("render_rng_split_status",out,sizeof(out),accept_ui()?render_rng_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_bullet_cadence(lua_State *L) {
@@ -2004,24 +2190,25 @@ static int lua_bullet_cadence(lua_State *L) {
     p_lua_pushnumber(L,m!=BULLET_CADENCE_OFF && bullet_cadence_arm(m));return 1;
 }
 static int lua_bullet_cadence_status(lua_State *L) {
-    char out[768];int n=accept_ui()?bullet_cadence_status(out,sizeof(out)):0;
+    char out[768];out[0]=0;int n=srow_done("bullet_cadence_status",out,sizeof(out),accept_ui()?bullet_cadence_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_speak_timer(lua_State *L) {p_lua_pushnumber(L,speak_timer_arm());return 1;}
 static int lua_speech_clock(lua_State *L) {p_lua_pushnumber(L,sclock_arm());return 1;}
 static int lua_speech_clock_status(lua_State *L) {
-    char out[256];int n=accept_ui()?sclock_status(out,sizeof(out)):0;
+    char out[256];out[0]=0;int n=srow_done("speech_clock_status",out,sizeof(out),accept_ui()?sclock_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_speak_timer_status(lua_State *L) {
-    char out[256];int n=accept_ui()?speak_timer_status(out,sizeof(out)):0;
+    char out[256];out[0]=0;int n=srow_done("speak_timer_status",out,sizeof(out),accept_ui()?speak_timer_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_speech_local(lua_State *L) {p_lua_pushnumber(L,spl_arm());return 1;}
 static int lua_speech_local_frame(lua_State *L) {p_lua_pushnumber(L,accept_ui()?spl_frame():0);return 1;}
 static int lua_speech_local_status(lua_State *L) {
-    char out[768];int n=accept_ui()?spl_status(out,sizeof(out)):0;
-    if(n) {const int m=ifb_status(out+n,sizeof(out)-(size_t)n);n=m>0?n+m:0;}   /* the input feedback's (lockstep_input_feedback.h) */
+    char out[2048];out[0]=0;int n=accept_ui()?spl_status(out,sizeof(out)):0;
+    if(n>0 && (size_t)n<sizeof(out)) {const int m=ifb_status(out+n,sizeof(out)-(size_t)n);n=m>0?n+m:0;}   /* the input feedback's (lockstep_input_feedback.h) */
+    n=srow_done("speech_local_status",out,sizeof(out),n);   /* after both parts: the second one not fitting is a cut too, not nil */
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* gate.speech_local_rows(): the SPEECH_REQUEST / SPEECH_START rows since the last call, one per line; nil when none. */
@@ -2207,7 +2394,12 @@ static int lua_solver_init_status(lua_State *L) {
 /* gate.island_order(): the velocity solve's contact sort keyed alike on every client (lockstep_island_order.h); 1, 0 refused. */
 static int lua_island_order(lua_State *L) {p_lua_pushnumber(L,iorder_arm());return 1;}
 static int lua_island_order_status(lua_State *L) {
-    char out[384];int n=accept_ui()?iorder_status(out,sizeof(out)):0;
+    char out[384];out[0]=0;int n=srow_done("island_order_status",out,sizeof(out),accept_ui()?iorder_status(out,sizeof(out)):0);
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+}
+/* gate.code_protect_status(): the page-protection counts (lockstep_code_protect.h; the probe's CODE_PROTECT_STOP). */
+static int lua_code_protect_status(lua_State *L) {
+    char out[768];int n=accept_ui()?code_protect_status(out,sizeof(out)):0;
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* Stack walks through the stub pages (lockstep_unwind.h). gate.unwind_status(): the walker's counts and the entries;
@@ -2215,7 +2407,7 @@ static int lua_island_order_status(lua_State *L) {
  * decided on RtlCaptureStackBackTrace's walk (1); gate.unwind_audit(): native_gate_unwind_audit, the executable private
  * regions now (their number); gate.unwind_audit_row(i): row i (from 0) of them, nil past the last. */
 static int lua_unwind_status(lua_State *L) {
-    char out[512];int n=accept_ui()?unwind_status(out,sizeof(out)):0;
+    char out[512];out[0]=0;int n=srow_done("unwind_status",out,sizeof(out),accept_ui()?unwind_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_unwind_row(lua_State *L) {
@@ -2226,6 +2418,13 @@ static int lua_unwind_row(lua_State *L) {
 static int lua_unwind_compare(lua_State *L) {
     if(!accept_ui()) {p_lua_pushnumber(L,0);return 1;}
     InterlockedExchange(&unwind_compare_on,1);p_lua_pushnumber(L,1);return 1;
+}
+/* gate.unwind_fast(n): the kept unwinds (lockstep_unwind.h): 0 off (every frame by the full unwind), 1 on with every 256th
+ * walk compared (the gate's own value), 2 every walk compared (native_gate_unwind_fast='verify'). 1 taken. */
+static int lua_unwind_fast(lua_State *L) {
+    const double n=p_lua_tonumber(L,1);const int ok=accept_ui() && (n==0 || n==1 || n==2);
+    if(ok) InterlockedExchange(&unwind_fast_mode,(LONG)n);
+    p_lua_pushnumber(L,ok);return 1;
 }
 static int lua_unwind_audit(lua_State *L) {p_lua_pushnumber(L,accept_ui()?unwind_audit_scan():0);return 1;}
 static int lua_unwind_audit_row(lua_State *L) {
@@ -2241,7 +2440,7 @@ static int lua_contact_orient(lua_State *L) {
     p_lua_pushnumber(L,m!=CORIENT_OFF && corient_arm(m));return 1;
 }
 static int lua_contact_orient_status(lua_State *L) {
-    char out[384];int n=accept_ui()?corient_status(out,sizeof(out)):0;
+    char out[1536];out[0]=0;int n=srow_done("contact_orient_status",out,sizeof(out),accept_ui()?corient_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* gate.constraint_diag(): CONSTRAINT rows of the fixture's contact constraints (lockstep_constraint_trace.h); 1, 0 refused.
@@ -2340,7 +2539,7 @@ static int lua_constraint_status(lua_State *L) {
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_warp_rng_status(lua_State *L) {
-    char out[640];int n=accept_ui()?wr_status(out,sizeof(out)):0;
+    char out[640];out[0]=0;int n=srow_done("warp_rng_status",out,sizeof(out),accept_ui()?wr_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_transition_rows(lua_State *L) {p_lua_pushnumber(L,trr_arm());return 1;}
@@ -2370,9 +2569,9 @@ static int lua_tempzone_live(lua_State *L) {
 }
 static int lua_tempzone_order_status(lua_State *L) {
     char out[1536];   /* with the live and record fields: about 1150 characters at the widest values */
-    int n=0;
+    int n=0;out[0]=0;
     if(accept_ui()) {
-        n=tz_status(out,sizeof(out));
+        n=srow_done("tempzone_order_status",out,sizeof(out),tz_status(out,sizeof(out)));
     }
     if(n) {
         p_lua_pushlstring(L,out,(size_t)n);
@@ -2396,15 +2595,15 @@ static int lua_warp_rng_row(lua_State *L) {
  * client; UI thread, before the first admitted frame, after player_timer). */
 static int lua_hazard_check(lua_State *L) {p_lua_pushnumber(L,hzc_arm());return 1;}
 static int lua_hazard_check_status(lua_State *L) {
-    char out[1024];int n=accept_ui()?hzc_status(out,sizeof(out)):0;
+    char out[1024];out[0]=0;int n=srow_done("hazard_check_status",out,sizeof(out),accept_ui()?hzc_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_player_timer_status(lua_State *L) {
-    char out[512];int n=accept_ui()?pt_status(out,sizeof(out)):0;
+    char out[512];out[0]=0;int n=srow_done("player_timer_status",out,sizeof(out),accept_ui()?pt_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_ship_sound_rng_status(lua_State *L) {
-    char out[512];int n=accept_ui()?ss_status(out,sizeof(out)):0;
+    char out[512];out[0]=0;int n=srow_done("ship_sound_rng_status",out,sizeof(out),accept_ui()?ss_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* gate.move_rng(1): the station people's and the signal leaks' Moves on their own RNG word (lockstep_move_rng.h). */
@@ -2461,17 +2660,39 @@ static int lua_fpc_base(lua_State *L) {
     p_lua_pushnumber(L,accept_ui() && (mode==1 || mode==2) && fpcb_arm((int)mode));return 1;
 }
 static int lua_fpc_base_status(lua_State *L) {
-    char out[320];int n=accept_ui()?fpcb_status(out,sizeof(out)):0;
+    char out[320];out[0]=0;int n=srow_done("fpc_base_status",out,sizeof(out),accept_ui()?fpcb_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* gate.local_audio(1): music and the collect sound of this client's own player (lockstep_local_audio.h). */
 static int lua_local_audio(lua_State *L) {p_lua_pushnumber(L,p_lua_tonumber(L,1)==1.0 && accept_ui() && laud_arm());return 1;}
 static int lua_local_audio_status(lua_State *L) {
-    char out[320];int n=accept_ui()?laud_status(out,sizeof(out)):0;
+    char out[320];out[0]=0;int n=srow_done("local_audio_status",out,sizeof(out),accept_ui()?laud_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_map_specs_status(lua_State *L) {
-    char out[320];int n=accept_ui()?mspec_status(out,sizeof(out)):0;
+    char out[1280];out[0]=0;int n=srow_done("map_specs_status",out,sizeof(out),accept_ui()?mspec_status(out,sizeof(out)):0);
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+}
+/* lockstep_map_fresh.h: gate.map_fresh_wants() what this client's map asked for (ten hex digits each, ','); gate.map_fresh_add(id)
+ * X4's refresh of a place (1; 0 it is not here); gate.map_fresh_row(id) the diagnostic's row; the status. */
+static uint64_t mfresh_arg(lua_State *L) {
+    const double v=p_lua_tonumber(L,1);
+    return accept_ui() && isfinite(v) && v>=1 && v<1099511627776.0 && floor(v)==v?(uint64_t)v:0;
+}
+static int lua_map_fresh_wants(lua_State *L) {
+    char out[1024];
+    if(accept_ui() && mfresh_wants(out,sizeof(out))) p_lua_pushlstring(L,out,strlen(out));else p_lua_pushnil(L);return 1;
+}
+static int lua_map_fresh_add(lua_State *L) {
+    const uint64_t id=mfresh_arg(L);
+    p_lua_pushnumber(L,id && mfresh_add(id));return 1;
+}
+static int lua_map_fresh_row(lua_State *L) {
+    const uint64_t id=mfresh_arg(L);char out[320];int n=id?mfresh_row(id,out,sizeof(out)):0;
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+}
+static int lua_map_fresh_status(lua_State *L) {
+    char out[320];out[0]=0;int n=srow_done("map_fresh_status",out,sizeof(out),accept_ui()?mfresh_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* gate.view_events(1): a client's view key raises no view event in the simulation (lockstep_view_events.h). */
@@ -2480,15 +2701,15 @@ static int lua_view_events(lua_State *L) {
     p_lua_pushnumber(L,accept_ui() && on==1 && vev_arm());return 1;
 }
 static int lua_view_events_status(lua_State *L) {
-    char out[192];int n=accept_ui()?vev_status(out,sizeof(out)):0;
+    char out[192];out[0]=0;int n=srow_done("view_events_status",out,sizeof(out),accept_ui()?vev_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_ui_holds_status(lua_State *L) {
-    char out[192];int n=accept_ui()?uih_status(out,sizeof(out)):0;
+    char out[192];out[0]=0;int n=srow_done("ui_holds_status",out,sizeof(out),accept_ui()?uih_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_move_rng_status(lua_State *L) {
-    char out[512];int n=accept_ui()?mrng_status(out,sizeof(out)):0;
+    char out[2048];out[0]=0;int n=srow_done("move_rng_status",out,sizeof(out),accept_ui()?mrng_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_command_order(lua_State *L) {
@@ -2498,7 +2719,7 @@ static int lua_command_order(lua_State *L) {
 }
 static int lua_command_order_rows(lua_State *L) {p_lua_pushnumber(L,co_trace_arm());return 1;}
 static int lua_command_order_status(lua_State *L) {
-    char out[1024];int n=accept_ui()?co_status(out,sizeof(out)):0;
+    char out[1024];out[0]=0;int n=srow_done("command_order_status",out,sizeof(out),accept_ui()?co_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_command_order_row(lua_State *L) {
@@ -2507,16 +2728,16 @@ static int lua_command_order_row(lua_State *L) {
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_nav_player_status(lua_State *L) {
-    char out[512];int n=accept_ui()?nav_player_status(out,sizeof(out)):0;
+    char out[512];out[0]=0;int n=srow_done("nav_player_status",out,sizeof(out),accept_ui()?nav_player_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_attention_all(lua_State *L) {p_lua_pushnumber(L,attention_all_arm());return 1;}
 static int lua_attention_all_status(lua_State *L) {
-    char out[512];int n=accept_ui()?attention_all_status(out,sizeof(out)):0;
+    char out[512];out[0]=0;int n=srow_done("attention_all_status",out,sizeof(out),accept_ui()?attention_all_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_nav_cadence_status(lua_State *L) {
-    char out[1536];int n=accept_ui()?nav_cadence_status(out,sizeof(out)):0;
+    char out[6144];out[0]=0;int n=srow_done("nav_cadence_status",out,sizeof(out),accept_ui()?nav_cadence_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_view_points(lua_State *L) {
@@ -2539,29 +2760,36 @@ static int lua_view_points_triggers(lua_State *L) {
 /* gate.scan_long(1): native_gate_scan_long, lockstep_scan_long.h. */
 static int lua_scan_long(lua_State *L) {p_lua_pushnumber(L,p_lua_tonumber(L,1)==1.0 && accept_ui() && scl_arm());return 1;}
 static int lua_scan_long_status(lua_State *L) {
-    char text[384];int n=scl_status(text,sizeof(text));
+    char text[1536];text[0]=0;int n=srow_done("scan_long_status",text,sizeof(text),scl_status(text,sizeof(text)));
     if(n>0) p_lua_pushlstring(L,text,(size_t)n);else p_lua_pushnil(L);
     return 1;
 }
 /* gate.scan_mode(1): native_gate_scan_mode, lockstep_scan_mode.h. */
 static int lua_scan_mode(lua_State *L) {p_lua_pushnumber(L,p_lua_tonumber(L,1)==1.0 && accept_ui() && scm_arm());return 1;}
-/* gate.seta(1): native_gate_seta, lockstep_seta.h (docs/SETA.md). */
-static int lua_seta(lua_State *L) {p_lua_pushnumber(L,p_lua_tonumber(L,1)==1.0 && accept_ui() && seta_arm());return 1;}
+/* gate.seta(rule[, skip]): native_gate_seta, lockstep_seta.h (docs/SETA.md); rule 1 all, 2 majority, 3 host, 4 off; skip:
+ * the slots present that never vote (bit k-1: a parked host, a server slot). */
+static int lua_seta(lua_State *L) {
+    const double rule=p_lua_tonumber(L,1),skip=p_lua_tonumber(L,2);
+    p_lua_pushnumber(L,rule>=1.0 && rule<=4.0 && floor(rule)==rule && skip>=0.0 && skip<(double)(1u<<PILOT_SLOTS) && floor(skip)==skip &&
+        accept_ui() && seta_arm((int)rule,(unsigned)skip));return 1;
+}
 /* gate.parked(N): native_gate_parked, lockstep_parked.h. N = 0: no picture; N >= 1: one step of every N is drawn.
  * Armed before the boot as gate.render_frames is (no UI thread yet: 4 Dec, the first live run refused here). */
 static int lua_parked(lua_State *L) {p_lua_pushnumber(L,park_configure(p_lua_tonumber(L,1),used));return 1;}
 static int lua_parked_status(lua_State *L) {
-    char text[256];int n=park_status(text,sizeof(text));
+    char text[256];text[0]=0;int n=srow_done("parked_status",text,sizeof(text),park_status(text,sizeof(text)));
     if(n>0) p_lua_pushlstring(L,text,(size_t)n);else p_lua_pushnil(L);
     return 1;
 }
 static int lua_seta_status(lua_State *L) {
-    char text[768];int n=seta_status(text,sizeof(text));
+    char text[768];text[0]=0;int n=srow_done("seta_status",text,sizeof(text),seta_status(text,sizeof(text)));
     if(n>0) p_lua_pushlstring(L,text,(size_t)n);else p_lua_pushnil(L);
     return 1;
 }
 /* gate.seta_state(): the speed of this step, running (0/1), the present / asking / held slots (masks, bit k-1), the last
- * interruption's slot, reason and tick, the game time, the game seconds run at another speed than 1; nil unarmed. Read in
+ * interruption's slot, reason and tick, the game time, the game seconds run at another speed than 1, the session's rule
+ * (1 all, 2 majority, 3 host, 4 off), the last cancel's cause (lockstep_seta.h SETA_CAUSE_*), its slots and tick, the
+ * starts refused (the rule off, or X4's conditions), the slots that never vote; nil unarmed. Read in
  * the frame (the boundary that wrote them is the main thread's, the MoveWorker joined). */
 static int lua_seta_state(lua_State *L) {
     if(!seta_armed) {p_lua_pushnil(L);return 1;}
@@ -2569,10 +2797,12 @@ static int lua_seta_state(lua_State *L) {
     p_lua_pushnumber(L,seta_speed);p_lua_pushnumber(L,seta_engaged);p_lua_pushnumber(L,seta_present_mask);
     p_lua_pushnumber(L,seta_request_mask);p_lua_pushnumber(L,seta_veto);p_lua_pushnumber(L,(double)seta_last_slot);
     p_lua_pushnumber(L,(double)seta_last_reason);p_lua_pushnumber(L,(double)seta_last_tick);p_lua_pushnumber(L,game);
-    p_lua_pushnumber(L,seta_game_fast);return 10;
+    p_lua_pushnumber(L,seta_game_fast);p_lua_pushnumber(L,seta_rule);p_lua_pushnumber(L,seta_cause);
+    p_lua_pushnumber(L,seta_cause_mask);p_lua_pushnumber(L,(double)seta_cause_tick);p_lua_pushnumber(L,(double)seta_refused);
+    p_lua_pushnumber(L,seta_skip);return 16;
 }
 static int lua_scan_mode_status(lua_State *L) {
-    char text[512];int n=scm_status(text,sizeof(text));
+    char text[2048];text[0]=0;int n=srow_done("scan_mode_status",text,sizeof(text),scm_status(text,sizeof(text)));
     if(n>0) p_lua_pushlstring(L,text,(size_t)n);else p_lua_pushnil(L);
     return 1;
 }
@@ -2609,9 +2839,10 @@ static int lua_view_cameras_animated(lua_State *L) {
     p_lua_pushnumber(L,ok);return 1;
 }
 static int lua_view_cameras_status(lua_State *L) {
-    char text[512];int n=0;
+    char text[512];int n=0;text[0]=0;
     if(view_lock_ready) {EnterCriticalSection(&view_lock);n=vcam_status(text,sizeof(text));LeaveCriticalSection(&view_lock);}
     else n=vcam_status(text,sizeof(text));
+    n=srow_done("view_cameras_status",text,sizeof(text),n);
     if(n>0) p_lua_pushlstring(L,text,(size_t)n);else p_lua_pushnil(L);
     return 1;
 }
@@ -2643,7 +2874,7 @@ static int lua_sample_profile(lua_State *L) {
     p_lua_pushnumber(L,isfinite(ms) && ms>=1 && ms<=50 && floor(ms)==ms && sprof_arm((unsigned)ms));return 1;
 }
 static int lua_sample_profile_status(lua_State *L) {
-    char out[768];int n=accept_ui()?sprof_status(out,sizeof(out)):0;
+    char out[768];out[0]=0;int n=srow_done("sample_profile_status",out,sizeof(out),accept_ui()?sprof_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* gate.path_join_row(min_us): the last pathing join's parts when it took at least min_us, else nil (PATH_JOIN rows). */
@@ -2659,7 +2890,7 @@ static int lua_sample_spike_ms(lua_State *L) {
     p_lua_pushnumber(L,ok);return 1;
 }
 static int lua_sample_spike(lua_State *L) {
-    char out[1024];int n=accept_ui()?sprof_spike_row(out,sizeof(out)):0;
+    char out[2048];int n=accept_ui()?sprof_spike_row(out,sizeof(out)):0;
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_sample_profile_row(lua_State *L) {
@@ -2741,7 +2972,7 @@ static int lua_hybrid_inside(lua_State *L) {
     p_lua_pushnumber(L,object && hyb_inside(object)!=0);return 1;
 }
 static int lua_hybrid_status(lua_State *L) {
-    char out[1536];int n=accept_ui()?hyb_status(out,sizeof(out)):0;
+    char out[1536];out[0]=0;int n=srow_done("hybrid_status",out,sizeof(out),accept_ui()?hyb_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_view_points_row(lua_State *L) {
@@ -2750,7 +2981,7 @@ static int lua_view_points_row(lua_State *L) {
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_view_points_status(lua_State *L) {
-    char out[2048];int n=accept_ui()?view_status(out,sizeof(out)):0;
+    char out[2048];out[0]=0;int n=srow_done("view_points_status",out,sizeof(out),accept_ui()?view_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* gate.fast_reads(): native_gate_fast_reads, see read_local. */
@@ -2759,6 +2990,13 @@ static int lua_view_points_status(lua_State *L) {
 static int lua_check_stride(lua_State *L) {
     double n=p_lua_tonumber(L,1);int ok=!used && isfinite(n) && floor(n)==n && n>=0 && n<=1000000;
     if(ok) gate_check_stride=(unsigned)n;
+    p_lua_pushnumber(L,ok);return 1;
+}
+/* gate.check_turns(N), 1..64 (native_gate_check_turns; 16 without a call): the heavy checks at every Nth gate tick. 1: at
+ * every tick, as before 6 Dec (the measurement's "before"). */
+static int lua_check_turns(lua_State *L) {
+    double n=p_lua_tonumber(L,1);int ok=isfinite(n) && floor(n)==n && n>=1 && n<=64 && (!used || n==gate_check_turns);   /* the same again after a UI reload */
+    if(ok) gate_check_turns=(unsigned)n;
     p_lua_pushnumber(L,ok);return 1;
 }
 static int lua_fast_reads(lua_State *L) {(void)L;read_local_fast=1;p_lua_pushnumber(L,1);return 1;}
@@ -2775,11 +3013,25 @@ static int lua_worker_layout(lua_State *L) {
         isfinite(pc) && (pc==0 || (pc>=WLAY_MIN && pc<=WLAY_MAX)) && floor(pc)==pc;
     p_lua_pushnumber(L,ok && wlay_arm((unsigned)w,(unsigned)pc));return 1;
 }
+/* gate.status_rows_status(): the status rows cut at their buffers (lockstep_status_row.h). */
+static int lua_status_rows_status(lua_State *L) {
+    char out[1536];const int n=srow_status(out,sizeof(out));
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+}
 static int lua_worker_layout_status(lua_State *L) {
-    char out[320];int n=wlay_status(out,sizeof(out));p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;
+    char out[320];out[0]=0;int n=srow_done("worker_layout_status",out,sizeof(out),wlay_status(out,sizeof(out)));p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;
+}
+/* gate.scope_flags(1 | 2): native_gate_scope_flags, lockstep_scope_flags.h (2: 'verify'); gate.scope_flags_status(). */
+static int lua_scope_flags(lua_State *L) {
+    double n=p_lua_tonumber(L,1);
+    p_lua_pushnumber(L,accept_ui() && (n==1 || n==2) && scf_arm((int)n));return 1;
+}
+static int lua_scope_flags_status(lua_State *L) {
+    char out[512];out[0]=0;int n=srow_done("scope_flags_status",out,sizeof(out),scf_status(out,sizeof(out)));
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_path_budget_status(lua_State *L) {
-    char out[160];int n=accept_ui()?pbud_status(out,sizeof(out)):0;
+    char out[160];out[0]=0;int n=srow_done("path_budget_status",out,sizeof(out),accept_ui()?pbud_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* gate.path_transforms('sim'|'observe'): native_gate_path_transforms, lockstep_path_transforms.h. */
@@ -2792,7 +3044,7 @@ static int lua_path_transforms(lua_State *L) {
     p_lua_pushnumber(L,m!=PTF_OFF && window && ptf_arm(m));return 1;
 }
 static int lua_path_transforms_status(lua_State *L) {
-    char out[768];int n=accept_ui()?ptf_status(out,sizeof(out)):0;
+    char out[768];out[0]=0;int n=srow_done("path_transforms_status",out,sizeof(out),accept_ui()?ptf_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* gate.path_transforms_dock_rows(): native_gate_path_transforms_dock_rows, before gate.path_transforms (1 armed). */
@@ -2816,7 +3068,7 @@ static int lua_body_pose(lua_State *L) {
     p_lua_pushnumber(L,m!=BPOSE_OFF && bpose_arm(m));return 1;
 }
 static int lua_body_pose_status(lua_State *L) {
-    char out[512];int n=accept_ui()?bpose_status(out,sizeof(out)):0;
+    char out[1024];out[0]=0;int n=srow_done("body_pose_status",out,sizeof(out),accept_ui()?bpose_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_body_pose_row(lua_State *L) {
@@ -2831,6 +3083,24 @@ static int lua_pass_stride(lua_State *L) {
 }
 /* gate.region_pass_start(): native_gate_region_pass_start, lockstep_mass_traffic.h. */
 static int lua_region_pass_start(lua_State *L) {p_lua_pushnumber(L,mt_region_own_arm());return 1;}
+/* gate.texture_find(): native_gate_texture_find, lockstep_texture_find.h; gate.texture_find_status(). */
+static int lua_texture_find(lua_State *L) {p_lua_pushnumber(L,accept_ui() && txf_arm());return 1;}
+static int lua_texture_find_status(lua_State *L) {
+    char out[256];out[0]=0;int n=srow_done("texture_find_status",out,sizeof(out),txf_status(out,sizeof(out)));
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+}
+/* gate.radar_walk(1 on | 2 check): native_gate_radar_walk, lockstep_radar_walk.h; gate.radar_walk_status(). */
+static int lua_radar_walk(lua_State *L) {const double m=p_lua_tonumber(L,1);p_lua_pushnumber(L,accept_ui() && (m==1 || m==2) && rwalk_arm((int)m));return 1;}
+static int lua_radar_walk_status(lua_State *L) {
+    char out[512];out[0]=0;int n=srow_done("radar_walk_status",out,sizeof(out),rwalk_status(out,sizeof(out)));
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+}
+/* gate.traffic_signal(): native_gate_traffic_signal, lockstep_traffic_signal.h; gate.traffic_signal_status(). */
+static int lua_traffic_signal(lua_State *L) {p_lua_pushnumber(L,accept_ui() && tsig_arm());return 1;}
+static int lua_traffic_signal_status(lua_State *L) {
+    char out[256];out[0]=0;int n=srow_done("traffic_signal_status",out,sizeof(out),tsig_status(out,sizeof(out)));
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+}
 static int lua_mass_traffic(lua_State *L) {
     size_t length=0;const char *mode=p_lua_tolstring(L,1,&length);
     int m=mode && length==4 && !memcmp(mode,"sync",4)?MT_SYNC:
@@ -2842,6 +3112,23 @@ static int lua_region_camera(lua_State *L) {
     if(mode && length==19 && !memcmp(mode,"field_stores_reader",19)) { /* region_reader: the pass as one view cache reader */
         const int armed=(rc_armed_groups&(1u<<RC_FIELD_STORES))!=0;
         if(armed) rc_fs_reader=1;
+        p_lua_pushnumber(L,armed);return 1;
+    }
+    /* quiet_cells (lockstep_quiet_cells.h): 'quiet_cells' does not ask X4 for an entry it would leave as it is,
+     * 'quiet_cells_check' asks and compares. A re-arm must ask for the mode armed first. */
+    if(mode && ((length==11 && !memcmp(mode,"quiet_cells",11)) || (length==17 && !memcmp(mode,"quiet_cells_check",17)))) {
+        const int wanted=length==11?QC_SKIP:QC_CHECK;
+        if((rc_armed_groups&(1u<<RC_QUIET_CELLS)) && qc_mode!=wanted) {p_lua_pushnumber(L,0);return 1;}
+        const int armed=rc_arm(RC_QUIET_CELLS);
+        if(armed) qc_mode=wanted;
+        p_lua_pushnumber(L,armed);return 1;
+    }
+    /* field_scan (lockstep_field_scan.h): 'field_scan' skips, 'field_scan_check' compares only. A re-arm must ask for the mode armed first. */
+    if(mode && ((length==10 && !memcmp(mode,"field_scan",10)) || (length==16 && !memcmp(mode,"field_scan_check",16)))) {
+        const int wanted=length==10?FSC_SKIP:FSC_CHECK;
+        if((rc_armed_groups&(1u<<RC_FIELD_SCAN)) && fsc_mode!=wanted) {p_lua_pushnumber(L,0);return 1;}
+        const int armed=rc_arm(RC_FIELD_SCAN);
+        if(armed) fsc_mode=wanted;
         p_lua_pushnumber(L,armed);return 1;
     }
     int group=mode && length==4 && !memcmp(mode,"view",4)?RC_REGION:mode && length==3 && !memcmp(mode,"sim",3)?RC_REGION:
@@ -2910,6 +3197,14 @@ static int lua_view_points_max(lua_State *L) {p_lua_pushnumber(L,VIEW_MAX);retur
  * gate.mpp_claim(slot, decimal cue ID) for slot k's replayed accept; gate.mpp_scope(slot)/gate.mpp_unscope(slot) around
  * slot k's replayed Lua call; gate.mpp_status(). */
 static int lua_missions_per_player(lua_State *L) {p_lua_pushnumber(L,p_lua_tonumber(L,1)==1.0 && accept_ui() && mpp_arm());return 1;}
+/* gate.mpp_claim_up(slot, decimal cue ID, up): the claim of the cue `up` parents above it (0: itself). */
+static int lua_mpp_claim_up(lua_State *L) {
+    const double slot=p_lua_tonumber(L,1),up=p_lua_tonumber(L,3);const char *text=p_lua_tolstring(L,2,NULL);char *end=NULL;uint64_t id=0;
+    if(text) id=strtoull(text,&end,10);
+    p_lua_pushnumber(L,accept_ui() && isfinite(slot) && slot>=1 && slot<=PILOT_SLOTS && floor(slot)==slot && isfinite(up) && up>=0 && up<MPP_DEPTH &&
+                       floor(up)==up && text && end && !*end && id && mpp_claim_up((unsigned)slot,id,(unsigned)up));
+    return 1;
+}
 static int lua_mpp_claim(lua_State *L) {
     const double slot=p_lua_tonumber(L,1);const char *text=p_lua_tolstring(L,2,NULL);char *end=NULL;uint64_t id=0;
     if(text) id=strtoull(text,&end,10);
@@ -2995,13 +3290,25 @@ static int lua_md_media(lua_State *L) {p_lua_pushnumber(L,p_lua_tonumber(L,1)==1
 /* lockstep_pilot_death.h pvehk_forward: gate.shared_listeners(1) before the first tick. */
 /* lockstep_area_jobs.h: gate.area_jobs(1) once the pilot modules are armed, gate.area_jobs_status(). */
 static int lua_area_jobs(lua_State *L) {p_lua_pushnumber(L,p_lua_tonumber(L,1)==1.0 && accept_ui() && areaj_arm());return 1;}
-static int lua_area_jobs_status(lua_State *L) {char out[160];int n=areaj_status(out,sizeof(out));p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;}
+/* gate.area_jobs_defer(on): native_gate_area_jobs_defer (a session default): 1 set; gate.area_jobs_row(): the next AREA_JOB_ROW or nil. */
+static int lua_area_jobs_defer(lua_State *L) {double on=p_lua_tonumber(L,1);p_lua_pushnumber(L,accept_ui() && areaj_defer_set(on!=0.0));return 1;}
+/* gate.area_jobs_slow(ms): test only, every deferred area job of this client sleeps ms on its job thread first. */
+static int lua_area_jobs_slow(lua_State *L) {
+    double ms=p_lua_tonumber(L,1);int ok=accept_ui() && isfinite(ms) && ms>=0 && ms<=20000 && floor(ms)==ms;
+    if(ok) areaj_slow_ms=(unsigned)ms;
+    p_lua_pushnumber(L,ok);return 1;
+}
+static int lua_area_jobs_row(lua_State *L) {
+    char out[512];int n=accept_ui()?areaj_row_next(out,sizeof(out)):0;
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+}
+static int lua_area_jobs_status(lua_State *L) {char out[512];int n=areaj_status(out,sizeof(out));p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;}
 /* lockstep_anim_listeners.h: gate.anim_listeners(1) once the pilot modules are armed, gate.anim_listeners_status(). */
 static int lua_anim_listeners(lua_State *L) {
     double mode=p_lua_tonumber(L,1);   /* 1: the scopes and cache builds, 2: the scopes only ('scopes') */
     p_lua_pushnumber(L,(mode==1.0 || mode==2.0) && accept_ui() && animl_arm(mode==1.0));return 1;
 }
-static int lua_anim_listeners_status(lua_State *L) {char out[240];int n=animl_status(out,sizeof(out));p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;}
+static int lua_anim_listeners_status(lua_State *L) {char out[1024];out[0]=0;int n=srow_done("anim_listeners_status",out,sizeof(out),animl_status(out,sizeof(out)));p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;}
 /* gate.anim_watch(runtime, ...): the objects whose animations' set-states become ANIM_SET_ROWs (lockstep_anim_listeners.h, up to
  * eight; none: off); the count watched. gate.anim_watch_row(i): row i, nil when not there yet. Diagnostic. */
 static int lua_anim_watch(lua_State *L) {
@@ -3022,10 +3329,10 @@ static int lua_anim_listeners_row(lua_State *L) {
 }
 /* lockstep_undock_screen.h: gate.undock_screen(1) once the pilot modules are armed, gate.undock_screen_status(). */
 static int lua_undock_screen(lua_State *L) {p_lua_pushnumber(L,p_lua_tonumber(L,1)==1.0 && accept_ui() && udscr_arm());return 1;}
-static int lua_undock_screen_status(lua_State *L) {char out[160];int n=udscr_status(out,sizeof(out));p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;}
+static int lua_undock_screen_status(lua_State *L) {char out[320];out[0]=0;int n=srow_done("undock_screen_status",out,sizeof(out),udscr_status(out,sizeof(out)));p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;}
 /* lockstep_zone_pending.h: gate.zone_pending(1) once the pilot modules are armed, gate.zone_pending_status(). */
 static int lua_zone_pending(lua_State *L) {p_lua_pushnumber(L,p_lua_tonumber(L,1)==1.0 && accept_ui() && zpend_arm());return 1;}
-static int lua_zone_pending_status(lua_State *L) {char out[160];int n=zpend_status(out,sizeof(out));p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;}
+static int lua_zone_pending_status(lua_State *L) {char out[1024];out[0]=0;int n=srow_done("zone_pending_status",out,sizeof(out),zpend_status(out,sizeof(out)));p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;}
 /* lockstep_faction_present.h: gate.faction_present(1) once the presentation and the trade family are armed,
  * gate.faction_present_status(), gate.faction_present_open(): 1 while this client's own faction stands in the player
  * faction's place (the Lua cores then name their own faction "player", as the stock menus do). */
@@ -3035,11 +3342,11 @@ static int lua_faction_discover(lua_State *L) {
     const int on=p_lua_tonumber(L,1)==1.0 && accept_ui() && fpres_armed;if(on) fpres_discover_on=1;p_lua_pushnumber(L,on);return 1;
 }
 static int lua_faction_present(lua_State *L) {p_lua_pushnumber(L,p_lua_tonumber(L,1)==1.0 && accept_ui() && fpres_arm());return 1;}
-static int lua_faction_present_status(lua_State *L) {char out[240];int n=fpres_status(out,sizeof(out));p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;}
+static int lua_faction_present_status(lua_State *L) {char out[1024];out[0]=0;int n=srow_done("faction_present_status",out,sizeof(out),fpres_status(out,sizeof(out)));p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;}
 static int lua_faction_present_open(lua_State *L) {p_lua_pushnumber(L,fpres_open && GetCurrentThreadId()==ui_thread);return 1;}
 /* lockstep_company_accounts.h: gate.company_accounts(1) before the first tick; gate.company_accounts_status(). */
 static int lua_company_accounts(lua_State *L) {p_lua_pushnumber(L,p_lua_tonumber(L,1)==1.0 && accept_ui() && cacc_arm());return 1;}
-static int lua_company_accounts_status(lua_State *L) {char out[200];int n=cacc_status(out,sizeof(out));p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;}
+static int lua_company_accounts_status(lua_State *L) {char out[200];out[0]=0;int n=srow_done("company_accounts_status",out,sizeof(out),cacc_status(out,sizeof(out)));p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;}
 /* lockstep_escort_present.h: gate.escort_present(1) arms the two colour hooks; gate.escort_present_set('id,id,...') is this
  * client's escort set (its own player's protectors, decimal runtime IDs, at most ESC_MAX; '' clears it); its status. */
 static int lua_escort_present(lua_State *L) {p_lua_pushnumber(L,p_lua_tonumber(L,1)==1.0 && accept_ui() && esc_arm());return 1;}
@@ -3054,20 +3361,46 @@ static int lua_escort_present_set(lua_State *L) {
     }
     p_lua_pushnumber(L,ok && esc_set(ids,n));return 1;
 }
-static int lua_escort_present_status(lua_State *L) {char out[160];int n=esc_status(out,sizeof(out));p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;}
+static int lua_escort_present_status(lua_State *L) {char out[160];out[0]=0;int n=srow_done("escort_present_status",out,sizeof(out),esc_status(out,sizeof(out)));p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;}
+/* lockstep_order_drag.h: gate.order_drag_arm(); gate.order_drag(ship, number, component, x, y, z): 1 drawn there from now on,
+ * 0 not; gate.order_drag() takes it back. Answers how often the map has drawn one (second result). */
+static int lua_order_drag_arm(lua_State *L) {p_lua_pushnumber(L,accept_ui() && odrag_arm());p_lua_pushlstring(L,odrag_why,strlen(odrag_why));return 2;}
+static int lua_order_drag(lua_State *L) {
+    const double ship=p_lua_tonumber(L,1),index=p_lua_tonumber(L,2),at=p_lua_tonumber(L,3);
+    float place[3];int taken=0,fine=accept_ui();
+    for(int i=0;i<3;i++) {const double v=p_lua_tonumber(L,4+i);if(!isfinite(v) || fabs(v)>1e9) fine=0;place[i]=fine?(float)v:0.0f;}
+    if(!fine || !(ship>=1 && ship<9007199254740992.0 && at>=1 && at<9007199254740992.0 && index>=0 && index<100000 && floor(index)==index)) odrag_clear();
+    else taken=odrag_set((uint64_t)ship,(unsigned)index,(uint64_t)at,place);
+    p_lua_pushnumber(L,taken);p_lua_pushnumber(L,(double)odrag_drawn);return 2;
+}
 /* lockstep_swarm_seed.h: gate.swarm_seed(1), gate.swarm_seed_status(). */
 static int lua_swarm_seed(lua_State *L) {p_lua_pushnumber(L,p_lua_tonumber(L,1)==1.0 && accept_ui() && swseed_arm());return 1;}
-static int lua_swarm_seed_status(lua_State *L) {char out[96];int n=swseed_status(out,sizeof(out));p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;}
+static int lua_swarm_seed_status(lua_State *L) {char out[96];out[0]=0;int n=srow_done("swarm_seed_status",out,sizeof(out),swseed_status(out,sizeof(out)));p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;}
 static int lua_shared_listeners(lua_State *L) {p_lua_pushnumber(L,p_lua_tonumber(L,1)==1.0 && accept_ui() && pvehk_forward_arm());return 1;}
 /* gate.shared_chains(1): after gate.shared_listeners(1); what slot k's forwarded event starts is slot k's. */
+/* gate.autopilot_handover(1): an autopilot's stop hands the ship back to manual flight (lockstep_pilot_death.h); before the first tick. */
+static int lua_autopilot_handover(lua_State *L) {p_lua_pushnumber(L,p_lua_tonumber(L,1)==1.0 && accept_ui() && pvehk_handover_arm());return 1;}
 static int lua_shared_chains(lua_State *L) {p_lua_pushnumber(L,p_lua_tonumber(L,1)==1.0 && accept_ui() && pvehk_chains_arm());return 1;}
+/* gate.shared_kinds(1): after gate.shared_listeners(1); the four kinds X4 posts at once on a slot's player, and event.object. */
+static int lua_shared_kinds(lua_State *L) {
+    const int ok=p_lua_tonumber(L,1)==1.0 && accept_ui() && pvehk_kinds_arm();
+    p_lua_pushnumber(L,ok);if(ok) return 1;
+    p_lua_pushlstring(L,pvehk_kinds_why,strlen(pvehk_kinds_why));return 2;   /* why it refused */
+}
+/* gate.faction_notices(1): after gate.shared_listeners(1), at the session's start (before the first tick); a company
+ * notice about player k's ship, or in factions mode about its company, is player k's (lockstep_faction_notices.h). */
+static int lua_faction_notices(lua_State *L) {
+    const int ok=p_lua_tonumber(L,1)==1.0 && accept_ui() && fnot_arm();
+    p_lua_pushnumber(L,ok);if(ok) return 1;
+    p_lua_pushlstring(L,fnot_stage,strlen(fnot_stage));return 2;   /* why it refused */
+}
 static int lua_md_media_frame(lua_State *L) {
     int n=0;if(accept_ui()) {n=mdv_frame();(void)mfs_frame();}   /* lockstep_md_fullscreen.h installs and keeps its table here too */
     p_lua_pushnumber(L,n);return 1;
 }
 /* lockstep_md_fullscreen.h: gate.md_fullscreen(1) after gate.md_media(1), before the first tick; its status row. */
 static int lua_md_fullscreen(lua_State *L) {p_lua_pushnumber(L,p_lua_tonumber(L,1)==1.0 && accept_ui() && mfs_arm());return 1;}
-static int lua_md_fullscreen_status(lua_State *L) {char out[400];int n=mfs_status(out,sizeof(out));p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;}
+static int lua_md_fullscreen_status(lua_State *L) {char out[1600];out[0]=0;int n=srow_done("md_fullscreen_status",out,sizeof(out),mfs_status(out,sizeof(out)));p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;}
 /* gate.md_media_answer(sequence): the apply of a captured answer (1 raised, 0 gone); gate.md_media_question(): the
  * interaction ID of the live notification that asks something on this client, 0 none (the scripted tests' click). */
 static int lua_md_media_answer(lua_State *L) {
@@ -3075,7 +3408,7 @@ static int lua_md_media_answer(lua_State *L) {
     p_lua_pushnumber(L,accept_ui() && seq>=1.0 && seq<=4294967295.0 && floor(seq)==seq?mdv_answer((unsigned)seq):0);return 1;
 }
 static int lua_md_media_question(lua_State *L) {p_lua_pushnumber(L,accept_ui()?mdv_question():0);return 1;}
-static int lua_md_media_status(lua_State *L) {char out[400];int n=mdv_status(out,sizeof(out));p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;}
+static int lua_md_media_status(lua_State *L) {char out[1600];out[0]=0;int n=srow_done("md_media_status",out,sizeof(out),mdv_status(out,sizeof(out)));p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;}
 /* gate.md_menu_state(1): MD's player.isinfullscreenmenu answers false on every client while the session runs. */
 static int lua_md_menu_state(lua_State *L) {p_lua_pushnumber(L,p_lua_tonumber(L,1)==1.0 && accept_ui() && mdm_arm());return 1;}
 static int lua_md_menu_state_status(lua_State *L) {char out[96];int n=mdm_status(out,sizeof(out));p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;}
@@ -3093,6 +3426,13 @@ static int lua_mpp_notices(lua_State *L) {
     if(ok) mpp_notices_on=p_lua_tonumber(L,1)==1.0;
     p_lua_pushnumber(L,ok);return 1;
 }
+/* gate.shared_groups(1|0): an event about slot k's ship (k >= 2) reaches a script nobody owns in slot k's frame (before
+ * the first tick; lockstep_mission_owners.h mpp_group_slot). 1 = set. */
+static int lua_shared_groups(lua_State *L) {
+    const int ok=accept_ui() && mpp_armed && !stats.issued;
+    if(ok) {mpp_groups_on=p_lua_tonumber(L,1)==1.0;mpp_group_frames=0;}
+    p_lua_pushnumber(L,ok);return 1;
+}
 /* gate.mpp_waypoint(1): player.activemissionwaypoint from each player's simulation active mission in script frames
  * (before the first tick, after the arming; lockstep_mission_waypoint.h). 1 = the property's call is ours. */
 static int lua_mpp_waypoint(lua_State *L) {
@@ -3107,7 +3447,8 @@ static int lua_mpp_discovery(lua_State *L) {
 }
 /* gate.mpp_notice_rows(): the MPP_NOTICE rows since the last call, one per line; nil when none. */
 static int lua_mpp_notice_rows(lua_State *L) {
-    static char out[MPP_NOTICE_ROWS*160+16];int n=accept_ui()?mpp_notice_rows_text(out,sizeof(out)):0;
+    static char out[MPP_NOTICE_ROWS*160+16+VSC_ASK_ROWS*400];int n=accept_ui()?mpp_notice_rows_text(out,MPP_NOTICE_ROWS*160+16):0;
+    if(n>=0 && accept_ui()) n+=vsc_ask_text(out+n,sizeof(out)-(size_t)n);   /* lockstep_view_scenes.h: VIEW_SCENE_ASK rows */
     if(n>0) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* Hot join: gate.mpp_state() the table as one line (nil without room), gate.mpp_restore(text) a joiner's table (1 restored). */
@@ -3133,6 +3474,8 @@ static int lua_mpp_active_set(lua_State *L) {
  * ours any more; gate.conversation_owner_take(slot) at the apply of slot's replayed start (1 taken, 0 busy);
  * gate.conversation_owner_may(slot); gate.conversation_owner_status(); hot join: _state() / _restore(text). */
 static int lua_conversation_owner(lua_State *L) {p_lua_pushnumber(L,p_lua_tonumber(L,1)==1.0 && accept_ui() && cvo_arm());return 1;}
+/* gate.conversation_ends(1): a finished event in the ticks after its owner's release is that owner's. */
+static int lua_conversation_ends(lua_State *L) {p_lua_pushnumber(L,p_lua_tonumber(L,1)==1.0 && accept_ui() && cvo_ends_arm());return 1;}
 static int lua_conversation_owner_frame(lua_State *L) {
     const int ok=accept_ui() && cvo_check();
     p_lua_pushnumber(L,ok?(double)cvo_frame(stats.issued):-1.0);return 1;
@@ -3162,10 +3505,16 @@ static int lua_region_camera_frame(lua_State *L) {
 }
 static int lua_weapon_fire_rng(lua_State *L) {p_lua_pushnumber(L,wfire_arm());return 1;}
 static int lua_weapon_fire_rng_status(lua_State *L) {
-    char out[512];int n=accept_ui()?wfire_status(out,sizeof(out)):0;
+    char out[1024];out[0]=0;int n=srow_done("weapon_fire_rng_status",out,sizeof(out),accept_ui()?wfire_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_engine_refresh_rng(lua_State *L) {p_lua_pushnumber(L,erng_arm());return 1;}
+/* gate.engine_event(1): a ship keeps its engine-parameter refresh when its controls change hands (after the refresh's arming,
+ * before the first tick; lockstep_engine_event.h). 1 = the site is ours. */
+static int lua_engine_event(lua_State *L) {
+    const int ok=accept_ui() && erng_installed && !stats.issued && p_lua_tonumber(L,1)==1.0 && eev_install();
+    p_lua_pushnumber(L,ok);return 1;
+}
 /* portable_math(): the CRT math entries and sin/cos helpers to src/native/portable_math (lockstep_portable_math.h). */
 static int lua_portable_math(lua_State *L) {p_lua_pushnumber(L,pmath_arm());return 1;}
 static int lua_portable_math_status(lua_State *L) {
@@ -3190,7 +3539,7 @@ static int lua_nav_local_hold_rows(lua_State *L) {
     if(n) p_lua_pushlstring(L,out,n);else p_lua_pushnil(L);return 1;
 }
 static int lua_nav_local_hold_status(lua_State *L) {
-    char out[400];int n=accept_ui()?nlh_status(out,sizeof(out)):0;
+    char out[400];out[0]=0;int n=srow_done("nav_local_hold_status",out,sizeof(out),accept_ui()?nlh_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* nav_stores(mask): NAV_STORES counts (1), their batched split (2), the store owner (4): only the walk's thread stores a
@@ -3200,7 +3549,7 @@ static int lua_nav_stores(lua_State *L) {
     const double m=p_lua_tonumber(L,1);p_lua_pushnumber(L,m>=1 && m<=7 && floor(m)==m && nst_arm((unsigned)m));return 1;
 }
 static int lua_nav_stores_status(lua_State *L) {
-    char out[300];int n=accept_ui()?nst_status(out,sizeof(out)):0;
+    char out[300];out[0]=0;int n=srow_done("nav_stores_status",out,sizeof(out),accept_ui()?nst_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_nav_stores_rows(lua_State *L) {
@@ -3317,6 +3666,12 @@ static int lua_highway_players_status(lua_State *L) {
     char out[512];int n=accept_ui()?hwp_status(out,sizeof(out)):0;
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
+/* dock_store(observe): a docked ship with any player aboard stays on its pad (lockstep_dock_store.h); before the load, 1 armed. */
+static int lua_dock_store(lua_State *L) {p_lua_pushnumber(L,accept_ui() && dks_arm(p_lua_tonumber(L,1)==1));return 1;}
+static int lua_dock_store_status(lua_State *L) {
+    char out[512];int n=accept_ui()?dks_status(out,sizeof(out)):0;
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+}
 /* pilot_travel(): players 2..N's travel drive tells its player (lockstep_pilot_travel.h); before the load, 1 armed. */
 static int lua_pilot_travel(lua_State *L) {p_lua_pushnumber(L,accept_ui() && ptrv_arm());return 1;}
 static int lua_pilot_travel_status(lua_State *L) {
@@ -3343,9 +3698,29 @@ static int lua_turret_assist_status(lua_State *L) {
     char out[320];int n=accept_ui()?tast_status(out,sizeof(out)):0;
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
+/* turret_boot(): no turret weapon-mode update before the first admitted step (lockstep_turret_boot.h); before the load,
+ * 1 armed. */
+static int lua_turret_boot(lua_State *L) {p_lua_pushnumber(L,accept_ui() && tboot_arm());return 1;}
+static int lua_turret_boot_status(lua_State *L) {
+    char out[256];int n=accept_ui()?tboot_status(out,sizeof(out)):0;
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+}
 /* hud_weapons(): the HUD weapon panel's active weapons by X4's group rule for the player the HUD presents
  * (lockstep_hud_weapons.h); in a session, 1 armed. */
 static int lua_hud_weapons(lua_State *L) {p_lua_pushnumber(L,accept_ui() && hudw_arm());return 1;}
+/* pilot_bomb(): the suit's bomb launcher of every player by its record (lockstep_pilot_bomb.h); in a session with the stock
+ * piloting, 1 armed. pilot_bomb_status(): its row. */
+static int lua_pilot_bomb(lua_State *L) {p_lua_pushnumber(L,accept_ui() && pbomb_arm());return 1;}
+/* pilot_bomb_script(1|0): test only, this client's captures without a pick take its soft target as one (lockstep_pilot_bomb.h). */
+static int lua_pilot_bomb_script(lua_State *L) {
+    const double on=p_lua_tonumber(L,1);const int ok=accept_ui() && pbomb_installed && (on==0.0 || on==1.0);
+    if(ok) pbomb_script=on==1.0;
+    p_lua_pushnumber(L,ok);return 1;
+}
+static int lua_pilot_bomb_status(lua_State *L) {
+    char out[2048];out[0]=0;int n=srow_done("pilot_bomb_status",out,sizeof(out),accept_ui()?pbomb_status(out,sizeof(out)):0);
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+}
 /* anim_clock(): animation sequences go on at the time their stages ended (lockstep_anim_clock.h); before the load, 1 armed. */
 /* anim_clock([rule]): nil the default (a client's own sample of a unit with waiting listeners held), 'ends' the clock alone,
  * 'events' also a client's own sample of a unit whose state machine takes events. */
@@ -3362,7 +3737,7 @@ static int lua_anim_clock_present(lua_State *L) {
     if(ok) animc_present_render=on==1.0;
     p_lua_pushnumber(L,ok);return 1;
 }
-static int lua_anim_clock_status(lua_State *L) {char out[384];int n=accept_ui()?animc_status(out,sizeof(out)):0;p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;}
+static int lua_anim_clock_status(lua_State *L) {char out[1024];out[0]=0;int n=srow_done("anim_clock_status",out,sizeof(out),accept_ui()?animc_status(out,sizeof(out)):0);p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;}
 static int lua_anim_clock_hold_row(lua_State *L) {
     double index=p_lua_tonumber(L,1);char out[384];int n=0;
     if(accept_ui() && isfinite(index) && index>=0 && index<9007199254740992.0 && floor(index)==index) n=animc_hold_row_text((uint64_t)index,out,sizeof(out));
@@ -3375,7 +3750,7 @@ static int lua_anim_clock_def_row(lua_State *L) {
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_hud_weapons_status(lua_State *L) {
-    char out[384];int n=accept_ui()?hudw_status(out,sizeof(out)):0;
+    char out[1536];out[0]=0;int n=srow_done("hud_weapons_status",out,sizeof(out),accept_ui()?hudw_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* cover_slots(): every player's cover and ship stance (lockstep_cover_slots.h); before the load, 1 armed.
@@ -3636,8 +4011,21 @@ static int lua_ui_exports_block(lua_State *L) {
     size_t length=0;const char *name=p_lua_tolstring(L,1,&length);
     p_lua_pushnumber(L,name && ux_installed && ux_mark_block(name,length));return 1;
 }
+/* The userdata view (lockstep_userdata.h): gate.userdata_view(1) arms it (UI thread, before the snapshot load);
+ * gate.userdata_status(); gate.userdata_state() a saver's documents for the join package; gate.userdata_restore(text) a
+ * joiner's documents become those (before its first tick). */
+static int lua_userdata_view(lua_State *L) {p_lua_pushnumber(L,p_lua_tonumber(L,1)==1.0 && accept_ui() && udv_arm());return 1;}
+static int lua_userdata_status(lua_State *L) {char out[768];int n=accept_ui()?udv_status(out,sizeof(out)):0;p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;}
+static int lua_userdata_state(lua_State *L) {
+    static char out[UDV_STATE_MAX];int n=accept_ui() && udv_armed?udv_state(out,sizeof(out)):0;
+    if(n>0) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+}
+static int lua_userdata_restore(lua_State *L) {
+    size_t length=0;const char *text=p_lua_tolstring(L,1,&length);
+    p_lua_pushnumber(L,accept_ui() && udv_armed && text && strlen(text)==length && udv_restore_state(text));return 1;
+}
 static int lua_ui_exports_status(lua_State *L) {
-    char out[384];int n=accept_ui()?ux_status(out,sizeof(out)):0;
+    char out[1536];out[0]=0;int n=srow_done("ui_exports_status",out,sizeof(out),accept_ui()?ux_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_ui_exports_row(lua_State *L) {
@@ -3653,11 +4041,11 @@ static int lua_ui_exports_relay(lua_State *L) {
 }
 /* gate.ui_lazy_callers(): simulation calls per call site (UI_LAZY_CALLERS). */
 static int lua_ui_lazy_callers(lua_State *L) {
-    static char out[65536];int n=accept_ui()?ul_callers_text(out,sizeof(out)):0;
+    static char out[65536];out[0]=0;int n=srow_done("ui_lazy_callers",out,sizeof(out),accept_ui()?ul_callers_text(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_ui_lazy_status(lua_State *L) {
-    char out[384];int n=accept_ui()?ul_status(out,sizeof(out)):0;
+    char out[1536];out[0]=0;int n=srow_done("ui_lazy_status",out,sizeof(out),accept_ui()?ul_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_ui_lazy_row(lua_State *L) {
@@ -3666,7 +4054,7 @@ static int lua_ui_lazy_row(lua_State *L) {
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_ui_cargo_status(lua_State *L) {
-    char out[512];int n=accept_ui()?uic_status(out,sizeof(out)):0;
+    char out[512];out[0]=0;int n=srow_done("ui_cargo_status",out,sizeof(out),accept_ui()?uic_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_ui_cargo_row(lua_State *L) {
@@ -3679,7 +4067,8 @@ static int lua_build_rng_status(lua_State *L) {
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_engine_refresh_rng_status(lua_State *L) {
-    char out[256];int n=accept_ui()?erng_status(out,sizeof(out)):0;
+    char out[512];int n=accept_ui()?erng_status(out,sizeof(out)):0;
+    if(n>0) n+=eev_status(out+n,sizeof(out)-(size_t)n);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* physics_trace(rows): rows = the last tick with body/contact rows (0: step rows only). */
@@ -3701,7 +4090,7 @@ static int lua_physics_trace_from(lua_State *L) {
 /* physics_trace_saved(): PHYSICS_BODY rows for saved bodies too (after physics_trace with rows >= 1). */
 static int lua_physics_trace_saved(lua_State *L) {p_lua_pushnumber(L,ptrace_saved_arm());return 1;}
 static int lua_physics_trace_status(lua_State *L) {
-    char out[512];int n=accept_ui()?ptrace_status(out,sizeof(out)):0;
+    char out[2048];out[0]=0;int n=srow_done("physics_trace_status",out,sizeof(out),accept_ui()?ptrace_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* physics_trace_row(kind, index, final): kind 0 step, 1 body, 2 contact, 3 child; body,
@@ -3718,7 +4107,7 @@ static int lua_body_order(lua_State *L) {
     p_lua_pushnumber(L,m!=BORDER_OFF && border_arm(m));return 1;
 }
 static int lua_body_order_status(lua_State *L) {
-    char out[512];int n=accept_ui()?border_status(out,sizeof(out)):0;
+    char out[2048];out[0]=0;int n=srow_done("body_order_status",out,sizeof(out),accept_ui()?border_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* shape_order(mode): 'place' (true), 'wait' or 'sync'. */
@@ -3728,8 +4117,10 @@ static int lua_shape_order(lua_State *L) {
           mode && length==4 && !memcmp(mode,"sync",4)?SORDER_SYNC:SORDER_OFF;
     p_lua_pushnumber(L,m!=SORDER_OFF && sorder_arm(m));return 1;
 }
+/* shape_keep(on): native_gate_shape_keep (lockstep_shape_order.h): 1 set. */
+static int lua_shape_keep(lua_State *L) {double on=p_lua_tonumber(L,1);p_lua_pushnumber(L,accept_ui() && sorder_keep(on!=0.0));return 1;}
 static int lua_shape_order_status(lua_State *L) {
-    char out[1024];int n=accept_ui()?sorder_status(out,sizeof(out)):0;
+    char out[1536];out[0]=0;int n=srow_done("shape_order_status",out,sizeof(out),accept_ui()?sorder_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_shape_order_row(lua_State *L) {
@@ -3751,8 +4142,11 @@ static int lua_character_near(lua_State *L) {double level=p_lua_tonumber(L,1);p_
 static int lua_character_near_activation(lua_State *L) {double level=p_lua_tonumber(L,1);p_lua_pushnumber(L,accept_ui() && cplay_near_activation_set(level));return 1;}
 /* character_play_noload(on): native_gate_character_play_noload (measurement only): 1 set. */
 static int lua_character_play_noload(lua_State *L) {double on=p_lua_tonumber(L,1);cplay_noload=accept_ui() && on!=0.0;p_lua_pushnumber(L,accept_ui()?1:0);return 1;}
+/* character_view_loads(on): native_gate_character_view_loads (lockstep_character_play.h, an A/B switch): 1 the client-local
+ * lookups load again as the simulation's do (before 6 Dec), 0 they pass (the default). */
+static int lua_character_view_loads(lua_State *L) {double on=p_lua_tonumber(L,1);if(accept_ui()) cplay_view_pass=on==0.0;p_lua_pushnumber(L,accept_ui()?1:0);return 1;}
 static int lua_character_play_status(lua_State *L) {
-    char out[1024];int n=accept_ui()?cplay_status(out,sizeof(out)):0;
+    char out[4096];out[0]=0;int n=srow_done("character_play_status",out,sizeof(out),accept_ui()?cplay_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_character_play_row(lua_State *L) {
@@ -3780,7 +4174,7 @@ static int lua_present_rng_row(lua_State *L) {
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_present_rng_status(lua_State *L) {
-    char out[384];int n=accept_ui()?prng_status(out,sizeof(out)):0;
+    char out[1536];out[0]=0;int n=srow_done("present_rng_status",out,sizeof(out),accept_ui()?prng_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_anim_load(lua_State *L) {
@@ -3789,7 +4183,7 @@ static int lua_anim_load(lua_State *L) {
     p_lua_pushnumber(L,m!=ANIMLD_OFF && accept_ui() && animld_arm(m));return 1;
 }
 static int lua_anim_load_status(lua_State *L) {
-    char out[1024];int n=accept_ui()?animld_status(out,sizeof(out)):0;
+    char out[1024];out[0]=0;int n=srow_done("anim_load_status",out,sizeof(out),accept_ui()?animld_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_anim_load_row(lua_State *L) {
@@ -3807,7 +4201,7 @@ static int lua_nav_octree(lua_State *L) {
     p_lua_pushnumber(L,m!=NOCT_OFF && (m!=NOCT_DEADLINE || ticks) && (snapshot==0 || snapshot==1) && noct_arm(m,ticks,snapshot==1));return 1;
 }
 static int lua_nav_octree_status(lua_State *L) {
-    char out[1536];int n=accept_ui()?noct_status(out,sizeof(out)):0;
+    char out[6144];out[0]=0;int n=srow_done("nav_octree_status",out,sizeof(out),accept_ui()?noct_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* nav_octree_report(): this client's 'octree' input section (40 hex), nil when every index is shown. */
@@ -3917,7 +4311,7 @@ static int lua_nav_mesh_window(lua_State *L) {
     p_lua_pushnumber(L,isfinite(n) && floor(n)==n && n>=1.0 && n<=1e9 && nmesh_window_at((uint64_t)n)?1.0:0.0);return 1;
 }
 static int lua_nav_mesh_status(lua_State *L) {
-    char out[2048];int n=accept_ui()?nmesh_status(out,sizeof(out)):0;
+    char out[8192];out[0]=0;int n=srow_done("nav_mesh_status",out,sizeof(out),accept_ui()?nmesh_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* nav_mesh_frame(): the receipt for the declared state ('sync'), nil otherwise. */
@@ -3961,8 +4355,16 @@ static int lua_region_camera_highway_row(lua_State *L) {
     int n=isfinite(index) && index>=0 && index<9007199254740992.0 && floor(index)==index?rc_hw_row((uint64_t)index,out,sizeof(out)):0;
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
+static int lua_quiet_cells_status(lua_State *L) {
+    char out[1024];out[0]=0;int n=srow_done("quiet_cells_status",out,sizeof(out),accept_ui()?qc_status(out,sizeof(out)):0);
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+}
+static int lua_field_scan_status(lua_State *L) {
+    char out[1536];out[0]=0;int n=srow_done("field_scan_status",out,sizeof(out),accept_ui()?fsc_status(out,sizeof(out)):0);
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+}
 static int lua_region_camera_status(lua_State *L) {
-    char out[3072];int n=accept_ui()?rc_status(out,sizeof(out)):0;
+    char out[8192];out[0]=0;int n=srow_done("region_camera_status",out,sizeof(out),accept_ui()?rc_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* gravidar_digest(rows): rows = 0 (or none) for digests only, else the ticks with every unit change as a row. */
@@ -3975,7 +4377,7 @@ static int lua_gravidar_digest_frame(lua_State *L) {
 /* gravidar_deadlines(): sector factor-pass deadlines and keyed draws, unit times at admission. Before loading. */
 static int lua_gravidar_deadlines(lua_State *L) {p_lua_pushnumber(L,gdl_arm());return 1;}
 static int lua_gravidar_deadlines_status(lua_State *L) {
-    char out[1536];int n=accept_ui()?gdl_status(out,sizeof(out)):0;
+    char out[1536];out[0]=0;int n=srow_done("gravidar_deadlines_status",out,sizeof(out),accept_ui()?gdl_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_gravidar_digest_row(lua_State *L) {
@@ -3991,7 +4393,7 @@ static int lua_region_pass(lua_State *L) {
     p_lua_pushnumber(L,m!=MT_OFF && mt_region_arm(m));return 1;
 }
 static int lua_region_pass_status(lua_State *L) {
-    char out[1024];int n=accept_ui()?mt_region_status(out,sizeof(out)):0;
+    char out[1024];out[0]=0;int n=srow_done("region_pass_status",out,sizeof(out),accept_ui()?mt_region_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* gate.sample_profile_thread(name): the sampler follows the region ('region') or the mass traffic ('traffic') thread
@@ -4015,7 +4417,7 @@ static int lua_sample_profile_thread(lua_State *L) {
     p_lua_pushnumber(L,name && n<16 && sprof_thread_arm(name));return 1;
 }
 static int lua_mass_traffic_status(lua_State *L) {
-    char out[1024];int n=accept_ui()?mt_status(out,sizeof(out)):0;
+    char out[1024];out[0]=0;int n=srow_done("mass_traffic_status",out,sizeof(out),accept_ui()?mt_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_camera_offset(lua_State *L) {
@@ -4039,11 +4441,11 @@ static int lua_camera_anchor_keys(lua_State *L) {
     p_lua_pushnumber(L,ok && camfol_keys_set(keys));return 1;
 }
 static int lua_camera_anchor_status(lua_State *L) {
-    char out[768];int n=accept_ui()?camfol_status(out,sizeof(out)):0;
+    char out[768];out[0]=0;int n=srow_done("camera_anchor_status",out,sizeof(out),accept_ui()?camfol_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_camera_offset_status(lua_State *L) {
-    char out[768];int n=accept_ui()?camoff_status(out,sizeof(out)):0;
+    char out[768];out[0]=0;int n=srow_done("camera_offset_status",out,sizeof(out),accept_ui()?camoff_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_camera_perturb(lua_State *L) {
@@ -4051,12 +4453,12 @@ static int lua_camera_perturb(lua_State *L) {
     p_lua_pushnumber(L,isfinite(tick) && tick>=1 && tick<9007199254740992.0 && floor(tick)==tick && camera_perturb_apply((uint64_t)tick));return 1;
 }
 static int lua_camera_perturb_status(lua_State *L) {
-    char out[384];int n=accept_ui()?camera_perturb_status(out,sizeof(out)):0;
+    char out[384];out[0]=0;int n=srow_done("camera_perturb_status",out,sizeof(out),accept_ui()?camera_perturb_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_travel_snapshot(lua_State *L) {p_lua_pushnumber(L,tsnap_arm());return 1;}
 static int lua_travel_snapshot_status(lua_State *L) {
-    char out[640];int n=accept_ui()?tsnap_status(out,sizeof(out)):0;
+    char out[2560];out[0]=0;int n=srow_done("travel_snapshot_status",out,sizeof(out),accept_ui()?tsnap_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* gate.path_parallel(H, order): native_gate_path_parallel, lockstep_path_parallel.h; order 'size' (default), 'forward',
@@ -4065,25 +4467,65 @@ static int lua_path_parallel(lua_State *L) {
     double h=p_lua_tonumber(L,1);size_t length=0;const char *o=p_lua_tolstring(L,2,&length);
     int order=!o || (length==4 && !memcmp(o,"size",4))?PPAR_ORDER_SIZE:length==7 && !memcmp(o,"forward",7)?PPAR_ORDER_FORWARD:
         length==7 && !memcmp(o,"reverse",7)?PPAR_ORDER_REVERSE:-1;
-    int ok=accept_ui() && isfinite(h) && h>=0 && h<=PPAR_MAX_HELPERS && floor(h)==h && order>=0;
-    p_lua_pushnumber(L,ok && ppar_arm((unsigned)h,order));return 1;
+    /* The third argument: path_lean (lockstep_registry.h), 'lean' or 'check'; absent: off. */
+    size_t lean_length=0;const char *lean=p_lua_tolstring(L,3,&lean_length);
+    const int mode=lean && lean_length==4 && !memcmp(lean,"lean",4)?1:lean && lean_length==5 && !memcmp(lean,"check",5)?2:lean?-1:0;
+    /* The fourth: native_gate_path_stamp (lockstep_path_stamp.h), 'stamp' or 'check'; absent: off. */
+    size_t stamp_length=0;const char *stamp=p_lua_tolstring(L,4,&stamp_length);
+    const int pstamp=stamp && stamp_length==5 && !memcmp(stamp,"stamp",5)?PSTAMP_ON:stamp && stamp_length==5 && !memcmp(stamp,"check",5)?PSTAMP_CHECK:stamp?-1:0;
+    int ok=accept_ui() && isfinite(h) && h>=0 && h<=PPAR_MAX_HELPERS && floor(h)==h && order>=0 && mode>=0 && pstamp>=0;
+    /* The fifth: native_gate_path_pass (lockstep_path_pass.h), 'own' or 'check'; absent: off. */
+    size_t pass_length=0;const char *pass=p_lua_tolstring(L,5,&pass_length);
+    const int own=pass && pass_length==3 && !memcmp(pass,"own",3)?1:pass && pass_length==5 && !memcmp(pass,"check",5)?2:pass?-1:0;
+    const double from=p_lua_tonumber(L,6);   /* the sixth: the step from which 'check' turns into 'own' (a test); absent: never */
+    ok=ok && own>=0 && isfinite(from) && from>=0 && from<=1e9 && floor(from)==from && ppar_arm((unsigned)h,order) && (!pstamp || pstamp_arm(pstamp)) && (!own || ppass_arm(own));
+    if(ok) {lean_mode=mode;ppass_from=(uint64_t)from;}
+    p_lua_pushnumber(L,ok);return 1;
 }
 static int lua_path_parallel_status(lua_State *L) {
-    char out[1536];int n=accept_ui()?ppar_status(out,sizeof(out)):0;
+    char out[1536];out[0]=0;int n=srow_done("path_parallel_status",out,sizeof(out),accept_ui()?ppar_status(out,sizeof(out)):0);
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+}
+static int lua_path_pass_status(lua_State *L) {
+    char out[1024];out[0]=0;int n=srow_done("path_pass_status",out,sizeof(out),accept_ui()?ppass_status(out,sizeof(out)):0);
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+}
+static int lua_path_stamp_status(lua_State *L) {
+    char out[1024];out[0]=0;int n=srow_done("path_stamp_status",out,sizeof(out),accept_ui()?pstamp_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* gate.gravidar_overlap([mode]): native_gate_gravidar_overlap, lockstep_gravidar.h ('early', the default, 'pass', 'before',
  * 'after' or 'shadow'); before the first admitted frame. */
 static int lua_gravidar_overlap(lua_State *L) {
     size_t length=0;const char *text=p_lua_tolstring(L,1,&length);
-    p_lua_pushnumber(L,accept_ui() && gravidar_overlap_arm(gravidar_overlap_mode_of(text,length)));return 1;
+    size_t first_length=0;const char *first=p_lua_tolstring(L,2,&first_length);   /* 'first': native_gate_gravidar_first */
+    int ok=accept_ui() && (!first || (first_length==5 && !memcmp(first,"first",5))) && gravidar_overlap_arm(gravidar_overlap_mode_of(text,length));
+    if(ok && first) ok=gravidar_first_arm();
+    p_lua_pushnumber(L,ok);return 1;
+}
+/* gate.gravidar_players(): native_gate_gravidar_players (lockstep_gravidar_players.h), after the overlap is armed. */
+static int lua_gravidar_players(lua_State *L) {   /* (N): the measurement's period in ticks, absent or 0: always on */
+    const double every=p_lua_tonumber(L,1);
+    p_lua_pushnumber(L,accept_ui() && isfinite(every) && every>=0 && every<=100000 && floor(every)==every && gplay_arm((unsigned)every));return 1;
+}
+static int lua_gravidar_scanned(lua_State *L) {   /* native_gate_gravidar_scanned (lockstep_gravidar_players.h) */
+    p_lua_pushnumber(L,accept_ui() && gscan_arm());return 1;
+}
+static int lua_gravidar_turn(lua_State *L) {   /* native_gate_gravidar_turn (lockstep_gravidar_turn.h): (divisor[, the measurement's period]) */
+    const double divisor=p_lua_tonumber(L,1),every=p_lua_tonumber(L,2);
+    p_lua_pushnumber(L,accept_ui() && (divisor==20 || divisor==40) && isfinite(every) && every>=0 && every<=100000 && floor(every)==every &&
+        gturn_arm((unsigned)divisor,(unsigned)every));return 1;
+}
+static int lua_gravidar_players_status(lua_State *L) {
+    char out[512];out[0]=0;int n=srow_done("gravidar_players_status",out,sizeof(out),accept_ui()?gplay_status(out,sizeof(out)):0);
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_gravidar_overlap_status(lua_State *L) {
-    char out[768];int n=accept_ui()?gravidar_overlap_status(out,sizeof(out)):0;
+    char out[2048];out[0]=0;int n=srow_done("gravidar_overlap_status",out,sizeof(out),accept_ui()?gravidar_overlap_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_travel_determinism_status(lua_State *L) {
-    char out[2048];int n=accept_ui()?travel_status(out,sizeof(out)):0;
+    char out[2048];out[0]=0;int n=srow_done("travel_determinism_status",out,sizeof(out),accept_ui()?travel_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_job_rng(lua_State *L) {
@@ -4093,7 +4535,7 @@ static int lua_job_rng(lua_State *L) {
     p_lua_pushnumber(L,m>=0 && job_rng_arm(m));return 1;
 }
 static int lua_job_rng_status(lua_State *L) {
-    char out[768];int n=accept_ui()?job_rng_status(out,sizeof(out)):0;
+    char out[768];out[0]=0;int n=srow_done("job_rng_status",out,sizeof(out),accept_ui()?job_rng_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_job_rng_row(lua_State *L) {
@@ -4113,7 +4555,7 @@ static int lua_event_rng(lua_State *L) {
     p_lua_pushnumber(L,m>0 && window && event_rng_arm(m,event_order_armed && event_order_installed));return 1;
 }
 static int lua_event_rng_status(lua_State *L) {
-    char out[768];int n=accept_ui()?event_rng_status(out,sizeof(out)):0;
+    char out[768];out[0]=0;int n=srow_done("event_rng_status",out,sizeof(out),accept_ui()?event_rng_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_event_rng_row(lua_State *L) {
@@ -4123,7 +4565,7 @@ static int lua_event_rng_row(lua_State *L) {
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_event_order_status(lua_State *L) {
-    char out[768];int n=accept_ui()?event_order_status(out,sizeof(out)):0;
+    char out[768];out[0]=0;int n=srow_done("event_order_status",out,sizeof(out),accept_ui()?event_order_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* gate.event_rows(ticks[, from]): rows for from <= issued <= from+ticks (from 0: 1..ticks). */
@@ -4148,7 +4590,7 @@ static int lua_script_rng(lua_State *L) {
         script_rng_arm(m,(unsigned)mask,rows==1,(unsigned)options));return 1;
 }
 static int lua_script_rng_status(lua_State *L) {
-    char out[2560];int n=accept_ui()?script_rng_status(out,sizeof(out)):0;
+    char out[2560];out[0]=0;int n=srow_done("script_rng_status",out,sizeof(out),accept_ui()?script_rng_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_script_rng_row(lua_State *L) {
@@ -4159,17 +4601,17 @@ static int lua_script_rng_row(lua_State *L) {
 }
 static int lua_md_timed_rng(lua_State *L) {p_lua_pushnumber(L,md_timed_arm());return 1;}
 static int lua_md_timed_rng_status(lua_State *L) {
-    char out[384];int n=accept_ui()?md_timed_status(out,sizeof(out)):0;
+    char out[384];out[0]=0;int n=srow_done("md_timed_rng_status",out,sizeof(out),accept_ui()?md_timed_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_boot_hold(lua_State *L) {p_lua_pushnumber(L,boot_hold_arm());return 1;}
 static int lua_boot_hold_status(lua_State *L) {
-    char out[512];int n=accept_ui()?boot_hold_status(out,sizeof(out)):0;
+    char out[512];out[0]=0;int n=srow_done("boot_hold_status",out,sizeof(out),accept_ui()?boot_hold_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_md_resume_rng(lua_State *L) {p_lua_pushnumber(L,md_resume_arm());return 1;}
 static int lua_md_resume_rng_status(lua_State *L) {
-    char out[768];int n=accept_ui()?md_resume_status(out,sizeof(out)):0;
+    char out[768];out[0]=0;int n=srow_done("md_resume_rng_status",out,sizeof(out),accept_ui()?md_resume_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_md_resume_rng_row(lua_State *L) {
@@ -4183,7 +4625,7 @@ static int lua_find_order(lua_State *L) {
     p_lua_pushnumber(L,isfinite(mode) && (mode==FIND_ORDER_OBSERVE || mode==FIND_ORDER_SORT)?find_order_arm((int)mode):0);return 1;
 }
 static int lua_find_order_status(lua_State *L) {
-    char out[1024];int n=accept_ui()?find_order_status(out,sizeof(out)):0;
+    char out[1024];out[0]=0;int n=srow_done("find_order_status",out,sizeof(out),accept_ui()?find_order_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_find_order_row(lua_State *L) {
@@ -4198,7 +4640,7 @@ static int lua_region_rng(lua_State *L) {
     p_lua_pushnumber(L,(mode==0.0 || mode==1.0)?region_rng_arm(mode==1.0?REGION_RNG_KEY:REGION_RNG_OBSERVE):0);return 1;
 }
 static int lua_region_rng_status(lua_State *L) {
-    char out[1536];int n=accept_ui()?region_rng_status(out,sizeof(out)):0;
+    char out[1536];out[0]=0;int n=srow_done("region_rng_status",out,sizeof(out),accept_ui()?region_rng_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_region_rng_row(lua_State *L) {
@@ -4214,7 +4656,7 @@ static int lua_spawn_rng(lua_State *L) {
     p_lua_pushnumber(L,(mode==0.0 || mode==1.0)?spawn_rng_arm(mode==1.0?SPAWN_RNG_KEY:SPAWN_RNG_OBSERVE):0);return 1;
 }
 static int lua_spawn_rng_status(lua_State *L) {
-    char out[512];int n=accept_ui()?spawn_rng_status(out,sizeof(out)):0;
+    char out[512];out[0]=0;int n=srow_done("spawn_rng_status",out,sizeof(out),accept_ui()?spawn_rng_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_spawn_rng_row(lua_State *L) {
@@ -4225,7 +4667,7 @@ static int lua_spawn_rng_row(lua_State *L) {
 }
 static int lua_ai_wait_rng(lua_State *L) {p_lua_pushnumber(L,ai_wait_arm());return 1;}
 static int lua_ai_wait_rng_status(lua_State *L) {
-    char out[1024];int n=accept_ui()?ai_wait_status(out,sizeof(out)):0;
+    char out[1024];out[0]=0;int n=srow_done("ai_wait_rng_status",out,sizeof(out),accept_ui()?ai_wait_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_ai_wait_rng_row(lua_State *L) {
@@ -5175,7 +5617,7 @@ static int lua_interrupt_fault_row(lua_State *L) {
 /* economy_load_rng(): the economy schedule each container gets from the save, keyed (lockstep_economy_load.h). */
 static int lua_economy_load_rng(lua_State *L) {p_lua_pushnumber(L,eco_arm());return 1;}
 static int lua_economy_load_rng_status(lua_State *L) {
-    char out[384];int n=accept_ui()?eco_status(out,sizeof(out)):0;
+    char out[384];out[0]=0;int n=srow_done("economy_load_rng_status",out,sizeof(out),accept_ui()?eco_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* build_rows(): who gets built, in the order it is decided (lockstep_build_rows.h). */
@@ -5251,23 +5693,48 @@ static int lua_mode_tint(lua_State *L) {
     p_lua_pushnumber(L,isfinite(a) && floor(a)==a && a>=0 && a<MTINT_MODES?mtint_apply((int)a):0);return 1;
 }
 static int lua_mode_tint_look(lua_State *L) {char out[256];int n=mtint_look(out,sizeof(out));p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;}
+#include "lockstep_hud_events.h"   /* X4's HUD scripts set up again for a player 2..N on its own screen (gate.hud_event) */
+/* gate.hud_event(kind): 1 weaponGroupChanged, 2 teleportSucceeded; 1 queued. gate.hud_event_status(): the counts. */
+static int lua_hud_event(lua_State *L) {
+    const double kind=p_lua_tonumber(L,1);
+    p_lua_pushnumber(L,kind==1 || kind==2?hudev_raise((int)kind):0);return 1;
+}
+/* gate.hud_mission(): X4's HUD looks at the active mission again (lockstep_hud_events.h); 1 told. Every client, one tick. */
+static int lua_hud_mission(lua_State *L) {p_lua_pushnumber(L,accept_ui()?hudev_mission():0);return 1;}
+static int lua_hud_event_status(lua_State *L) {char out[160];int n=hudev_status(out,sizeof(out));p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;}
 #include "lockstep_hud_boxes.h"   /* the HUD's boxes moved to every drawn frame's projections (native_gate_hud_boxes) */
 #include "lockstep_pilot_aim.h"         /* gun aim per player: each slot's manual aim on its leased guns (native_gate_pilot_aim) */
 #include "lockstep_pilot_aim_present.h" /* this client's own guns drawn at its latest aim (native_gate_pilot_aim_present) */
 #include "lockstep_own_predict_lua.h"
+#include "lockstep_own_solver_lua.h"
 #include "lockstep_own_throttle_lua.h"
 #include "lockstep_virtual_players_lua.h"
 #include "lockstep_hit_native_lua.h"
 #include "lockstep_join_lua.h"       /* hot join (lockstep_join.h) */
-/* gate.save_arm(T, save_folder[, drop]) / gate.save_result(): lockstep_periodic_save.h (native_gate_save_every). */
+/* gate.save_arm(T, save_folder[, drop[, raw[, level]]]): lockstep_periodic_save.h (native_gate_save_every; raw 1: without X4's
+ * compression; level 1-9: X4's deflate level for the save). */
 static int lua_save_arm(lua_State *L) {
-    const double tick=p_lua_tonumber(L,1),drop=p_lua_tonumber(L,3);const char *folder=p_lua_tolstring(L,2,NULL);int ok=0;
+    const double tick=p_lua_tonumber(L,1),drop=p_lua_tonumber(L,3),raw=p_lua_tonumber(L,4),level=p_lua_tonumber(L,5);
+    const char *folder=p_lua_tolstring(L,2,NULL);int ok=0;
     if(isfinite(tick) && floor(tick)==tick && tick>0 && tick<=4294967295.0 && (!isfinite(drop) || (floor(drop)==drop && drop>=0 && drop<tick)))
-        ok=psave_arm((uint64_t)tick,folder,isfinite(drop)?(uint64_t)drop:0);
+        ok=psave_arm((uint64_t)tick,folder,isfinite(drop)?(uint64_t)drop:0,isfinite(raw) && raw==1,
+                     isfinite(level) && floor(level)==level && level>=1 && level<=9?(int)level:0);
+    if(ok) areaj_window_at((uint64_t)tick,stats.issued);   /* no area job in flight over the save (lockstep_area_jobs.h) */
     p_lua_pushnumber(L,ok);return 1;
 }
+/* gate.save_file([T]) / gate.save_result([T]): save T's (T absent: the last arming's result, the newest file); the file
+ * relative to the save folder once its hash is done, nil before (lockstep_periodic_save.h). */
+static uint64_t lua_save_tick(lua_State *L) {
+    const double t=p_lua_tonumber(L,1);
+    return isfinite(t) && floor(t)==t && t>0 && t<=4294967295.0?(uint64_t)t:0;
+}
+static int lua_save_file(lua_State *L) {
+    char out[64];size_t n=accept_ui()?psave_file(lua_save_tick(L),out,sizeof(out)):0;
+    if(n) p_lua_pushlstring(L,out,n);else p_lua_pushnil(L);
+    return 1;
+}
 static int lua_save_result(lua_State *L) {
-    char out[256];size_t n=accept_ui()?psave_result(out,sizeof(out)):0;
+    char out[256];size_t n=accept_ui()?psave_result(lua_save_tick(L),out,sizeof(out)):0;
     if(n) p_lua_pushlstring(L,out,n);else p_lua_pushnil(L);
     return 1;
 }
@@ -5435,7 +5902,7 @@ static int lua_world_nav_hash(lua_State *L) {
     p_lua_pushlstring(L,out,strlen(out));return 1;
 }
 static int lua_world_nav_status(lua_State *L) {
-    char out[256];int n=accept_ui()?world_nav_status(out,sizeof(out)):0;
+    char out[256];out[0]=0;int n=srow_done("world_nav_status",out,sizeof(out),accept_ui()?world_nav_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* gate.world_static(tick): WORLD_STATIC rows at that tick's capture (diagnostic; up to 8 ticks; lockstep_world_hash.h). */
@@ -5512,7 +5979,7 @@ static int lua_actor_rng_all(lua_State *L) {p_lua_pushnumber(L,actor_all_arm());
 /* gate.actor_rng_ml(): medium and large ships' Move in the all-ship scope too (lockstep_ship.h); after actor_rng_all. */
 static int lua_actor_rng_ml(lua_State *L) {p_lua_pushnumber(L,accept_ui() && ship_ml_arm());return 1;}
 static int lua_actor_rng_ml_status(lua_State *L) {
-    char out[256];int n=accept_ui()?ship_ml_status(out,sizeof(out)):0;
+    char out[256];out[0]=0;int n=srow_done("actor_rng_ml_status",out,sizeof(out),accept_ui()?ship_ml_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* Scope rows: after the all-ship RNG is armed, before the first admitted frame. */
@@ -5527,7 +5994,7 @@ static int lua_actor_rng_row(lua_State *L) {
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_actor_rng_all_status(lua_State *L) {
-    char out[3072];int n=accept_ui()?actor_all_status(out,sizeof(out)):0;
+    char out[3072];out[0]=0;int n=srow_done("actor_rng_all_status",out,sizeof(out),accept_ui()?actor_all_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* runtime_ids(base): right before LoadGame; base 0 observes (lockstep_runtime_ids.h). */
@@ -5540,8 +6007,8 @@ static int lua_runtime_ids_local(lua_State *L) {p_lua_pushnumber(L,accept_ui() &
 /* runtime_ids_ui_elements(): right after runtime_ids_local; a U::UIElement's attention change takes local IDs. */
 static int lua_runtime_ids_ui_elements(lua_State *L) {p_lua_pushnumber(L,accept_ui() && rid_ui_elements_arm());return 1;}
 static int lua_runtime_ids_ui_elements_status(lua_State *L) {
-    char out[96];const int n=snprintf(out,sizeof(out),"on=%d allocs=%lld misses=%lld",rid_ui_elements_on,
-        (long long)InterlockedCompareExchange64(&rid_ui_element_allocs,0,0),(long long)InterlockedCompareExchange64(&rid_ui_element_misses,0,0));
+    char out[96];out[0]=0;const int n=srow_done("runtime_ids_ui_elements_status",out,sizeof(out),snprintf(out,sizeof(out),"on=%d allocs=%lld misses=%lld",rid_ui_elements_on,
+        (long long)InterlockedCompareExchange64(&rid_ui_element_allocs,0,0),(long long)InterlockedCompareExchange64(&rid_ui_element_misses,0,0)));
     if(n>0 && (size_t)n<sizeof(out)) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* guidance_local(): right after runtime_ids_local; what this client's guidance runs in the simulation takes
@@ -5552,7 +6019,7 @@ static int lua_guidance_local(lua_State *L) {p_lua_pushnumber(L,accept_ui() && g
  * how many GetZoneAt answers of this client's own handed the sector back, and the last one's sector (a runtime ID). */
 static int lua_tempzone_local(lua_State *L) {p_lua_pushnumber(L,p_lua_tonumber(L,1)==1.0 && accept_ui() && tzl_arm());return 1;}
 static int lua_tempzone_local_status(lua_State *L) {
-    char out[320];int n=accept_ui()?tzl_status(out,sizeof(out)):0;
+    char out[1280];out[0]=0;int n=srow_done("tempzone_local_status",out,sizeof(out),accept_ui()?tzl_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_tempzone_local_course(lua_State *L) {
@@ -5560,7 +6027,7 @@ static int lua_tempzone_local_course(lua_State *L) {
     p_lua_pushnumber(L,(double)(uint64_t)InterlockedCompareExchange64(&tzl_course_sector,0,0));return 2;
 }
 static int lua_guidance_local_status(lua_State *L) {
-    char out[256];int n=accept_ui()?glocal_status(out,sizeof(out)):0;
+    char out[256];out[0]=0;int n=srow_done("guidance_local_status",out,sizeof(out),accept_ui()?glocal_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* runtime_ids_probe(1|0): around the probe's own frame, which runs in slot 6 and is not the view. */
@@ -5572,7 +6039,7 @@ static int lua_runtime_ids_probe(lua_State *L) {
     return 0;
 }
 static int lua_runtime_ids_status(lua_State *L) {
-    char out[900];int n=accept_ui()?rid_status(out,sizeof(out)):0;
+    char out[900];out[0]=0;int n=srow_done("runtime_ids_status",out,sizeof(out),accept_ui()?rid_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_runtime_ids_word(lua_State *L) {
@@ -5620,7 +6087,7 @@ static int lua_death_all_row(lua_State *L) {
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_death_all_status(lua_State *L) {
-    char out[256];int n=accept_ui()?death_all_status(out,sizeof(out)):0;
+    char out[256];out[0]=0;int n=srow_done("death_all_status",out,sizeof(out),accept_ui()?death_all_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_runtime_ids_removes(lua_State *L) {p_lua_pushnumber(L,accept_ui() && rid_removes_arm());return 1;}
@@ -5630,7 +6097,7 @@ static int lua_runtime_ids_remove_row(lua_State *L) {
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_created_identities_status(lua_State *L) {
-    char out[1024];int n=accept_ui()?created_status(out,sizeof(out)):0;
+    char out[4096];out[0]=0;int n=srow_done("created_identities_status",out,sizeof(out),accept_ui()?created_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_created_row(lua_State *L) {
@@ -6040,7 +6507,7 @@ static int lua_attention(lua_State *L) {
 }
 #include "lockstep_portable_windows_lua.h"
 #include "lockstep_rotation_win_lua.h"
-__declspec(dllexport) int luaopen_x4lan_gate(lua_State *L) {
+GATE_EXPORT int luaopen_x4lan_gate(lua_State *L) {
     HMODULE runtime=GetModuleHandleW(L"lua51_64.dll");if(!runtime) return 0;
     x4_select_running();
 #define RESOLVE(name) p_##name=(void*)GetProcAddress(runtime,#name);if(!p_##name) return 0
@@ -6052,21 +6519,23 @@ __declspec(dllexport) int luaopen_x4lan_gate(lua_State *L) {
     p_lua_createtable(L,0,4);
 #define METHOD(name) p_lua_pushcclosure(L,lua_##name,0);p_lua_setfield(L,-2,#name)
     METHOD(sha256);METHOD(x4_build);
-    METHOD(start);METHOD(report);METHOD(poll);METHOD(ui_key);METHOD(ui_key_map);METHOD(stop);METHOD(actor);METHOD(boot);METHOD(load_requested);METHOD(frame_timing);METHOD(memory_status);METHOD(qpc_us);METHOD(timer_resolution);METHOD(timer_resolution_status);METHOD(full_speed);METHOD(boot_rng_anchor);METHOD(boot_rng_anchor_status);METHOD(path_determinism);METHOD(path_determinism_status);METHOD(path_determinism_restamp);METHOD(path_determinism_early);METHOD(travel_determinism);METHOD(travel_determinism_status);METHOD(path_parallel);METHOD(path_parallel_status);METHOD(gravidar_overlap);METHOD(gravidar_overlap_status);METHOD(ai_schedule);METHOD(ai_schedule_status);METHOD(ai_schedule_fallbacks);METHOD(thread_rng);METHOD(event_order);METHOD(event_order_status);METHOD(event_rows);METHOD(event_order_row);METHOD(script_rng);METHOD(script_rng_status);METHOD(script_rng_row);METHOD(md_timed_rng);METHOD(md_timed_rng_status);METHOD(boot_hold);METHOD(boot_hold_status);METHOD(md_resume_rng);METHOD(md_resume_rng_status);METHOD(md_resume_rng_row);METHOD(ai_wait_rng);METHOD(ai_wait_rng_status);METHOD(ai_wait_rng_row);METHOD(gravidar_key);METHOD(gravidar_time);METHOD(gravidar_key_status);METHOD(gravidar_watch);METHOD(gravidar_watch_row);METHOD(gravidar_watch_set);METHOD(gravidar_watch_status);METHOD(gravidar_posts);METHOD(gravidar_posts_probe);METHOD(gravidar_posts_status);METHOD(gravidar_post_row);METHOD(gravidar_wide);METHOD(gravidar_wide_status);METHOD(job_rng);METHOD(job_rng_status);METHOD(job_rng_row);METHOD(flight);METHOD(avoidance);METHOD(ai);METHOD(agent);METHOD(ship);METHOD(travel_snapshot);METHOD(travel_snapshot_status);METHOD(event_rng);METHOD(event_rng_status);METHOD(event_rng_row);
+    METHOD(hud_event);METHOD(hud_event_status);METHOD(hud_mission);METHOD(mpp_claim_up);
+    METHOD(start);METHOD(report);METHOD(poll);METHOD(ui_key);METHOD(ui_key_map);METHOD(stop);METHOD(actor);METHOD(boot);METHOD(load_requested);METHOD(frame_timing);METHOD(memory_status);METHOD(qpc_us);METHOD(timer_resolution);METHOD(timer_resolution_status);METHOD(full_speed);METHOD(boot_rng_anchor);METHOD(boot_rng_anchor_status);METHOD(path_determinism);METHOD(path_determinism_status);METHOD(path_determinism_restamp);METHOD(path_determinism_fast);METHOD(path_determinism_early);METHOD(travel_determinism);METHOD(travel_determinism_status);METHOD(path_parallel);METHOD(path_parallel_status);METHOD(path_stamp_status);METHOD(path_pass_status);METHOD(gravidar_overlap);METHOD(gravidar_overlap_status);METHOD(gravidar_players);METHOD(gravidar_players_status);METHOD(gravidar_scanned);METHOD(gravidar_turn);METHOD(ai_schedule);METHOD(ai_schedule_status);METHOD(ai_schedule_fallbacks);METHOD(thread_rng);METHOD(event_order);METHOD(event_order_status);METHOD(event_rows);METHOD(event_order_row);METHOD(script_rng);METHOD(script_rng_status);METHOD(script_rng_row);METHOD(md_timed_rng);METHOD(md_timed_rng_status);METHOD(boot_hold);METHOD(boot_hold_status);METHOD(md_resume_rng);METHOD(md_resume_rng_status);METHOD(md_resume_rng_row);METHOD(ai_wait_rng);METHOD(ai_wait_rng_status);METHOD(ai_wait_rng_row);METHOD(gravidar_key);METHOD(gravidar_time);METHOD(gravidar_key_status);METHOD(gravidar_watch);METHOD(gravidar_watch_row);METHOD(gravidar_watch_set);METHOD(gravidar_watch_status);METHOD(gravidar_posts);METHOD(gravidar_posts_probe);METHOD(gravidar_posts_status);METHOD(gravidar_post_row);METHOD(gravidar_wide);METHOD(gravidar_wide_status);METHOD(job_rng);METHOD(job_rng_status);METHOD(job_rng_row);METHOD(flight);METHOD(avoidance);METHOD(ai);METHOD(agent);METHOD(ship);METHOD(travel_snapshot);METHOD(travel_snapshot_status);METHOD(event_rng);METHOD(event_rng_status);METHOD(event_rng_row);
     METHOD(render_rng_split);METHOD(render_rng_split_status);METHOD(camera_perturb);METHOD(camera_perturb_status);
-    METHOD(bullet_cadence);METHOD(bullet_cadence_status);METHOD(speak_timer);METHOD(speak_timer_status);METHOD(speech_local);METHOD(speech_local_frame);METHOD(speech_local_status);METHOD(speech_local_rows);METHOD(speech_clock);METHOD(speech_clock_status);METHOD(world_hash_shields);METHOD(world_hash_shields_status);METHOD(nav_cadence);METHOD(nav_cadence_status);METHOD(nav_cadence_row);METHOD(nav_cadence_watch);METHOD(nav_probe_init);METHOD(draw_watch_add);METHOD(draw_watch_frame);METHOD(draw_watch_frame_end);METHOD(draw_watch);METHOD(draw_watch_status);METHOD(draw_watch_row);METHOD(nav_params_init);METHOD(nav_player);METHOD(nav_player_status);METHOD(command_order);METHOD(command_order_status);METHOD(command_order_row);METHOD(attention_all);METHOD(attention_all_status);METHOD(command_order_rows);METHOD(ship_sound_rng);METHOD(ship_sound_rng_status);METHOD(draw_watch_stray);METHOD(player_timer);METHOD(player_timer_status);METHOD(hazard_check);METHOD(hazard_check_status);METHOD(warp_rng);METHOD(warp_rng_status);METHOD(warp_rng_row);METHOD(island_order);METHOD(island_order_status);METHOD(solver_init);METHOD(solver_init_status);METHOD(solver_init_row);METHOD(solver_init_site);METHOD(contact_orient);METHOD(contact_orient_status);METHOD(constraint_diag);METHOD(constraint);METHOD(constraint_clear);METHOD(constraint_status);METHOD(fit_rows);METHOD(fit_row);METHOD(fit_status);METHOD(bank_watch);METHOD(bank_watch_row);METHOD(bank_watch_status);METHOD(body_watch);METHOD(body_watch_row);METHOD(body_watch_status);METHOD(health_watch);METHOD(health_watch_tick);METHOD(health_watch_row);METHOD(health_watch_status);METHOD(transition_rows);METHOD(transition_rows_status);METHOD(transition_row);METHOD(tempzone_order);METHOD(tempzone_live);METHOD(tempzone_record);METHOD(tempzone_order_status);METHOD(tempzone_order_row);METHOD(unwind_status);METHOD(unwind_row);METHOD(unwind_compare);METHOD(unwind_audit);METHOD(unwind_audit_row);
-    METHOD(view_points);METHOD(view_present);METHOD(view_points_frame);METHOD(view_points_status);METHOD(view_points_rows);METHOD(view_points_row);METHOD(view_points_triggers);METHOD(view_cameras);METHOD(view_cameras_animated);METHOD(view_cameras_status);METHOD(scan_long);METHOD(scan_long_status);METHOD(scan_mode);METHOD(scan_mode_status);METHOD(seta);METHOD(seta_status);METHOD(seta_state);METHOD(scan_start);METHOD(scan_diag);METHOD(scan_trace);METHOD(view_points_ui);METHOD(view_points_source);METHOD(region_camera);METHOD(region_camera_frame);METHOD(region_camera_uncovered);METHOD(region_camera_standins);METHOD(view_points_max);METHOD(pilot_slots_registry);METHOD(missions_per_player);METHOD(mpp_claim);METHOD(mpp_scope);METHOD(mpp_unscope);METHOD(mpp_status);METHOD(mpp_sched);METHOD(mpp_owner);METHOD(mpp_generate);METHOD(mpp_story);METHOD(mpp_first);METHOD(md_presentation);METHOD(md_presentation_status);METHOD(md_media);METHOD(area_jobs);METHOD(area_jobs_status);METHOD(shared_listeners);METHOD(shared_chains);METHOD(md_media_frame);METHOD(md_media_status);METHOD(md_media_answer);METHOD(md_media_question);METHOD(md_menu_state);METHOD(md_menu_state_status);METHOD(mpp_state);METHOD(mpp_restore);METHOD(mpp_active_set);METHOD(conversation_owner);METHOD(conversation_owner_frame);METHOD(conversation_owner_take);METHOD(conversation_owner_may);METHOD(conversation_owner_status);METHOD(conversation_owner_state);METHOD(conversation_owner_restore);METHOD(mpp_ai_frames);METHOD(mpp_notices);METHOD(mpp_waypoint);METHOD(mpp_discovery);METHOD(mpp_notice_rows);METHOD(region_camera_status);METHOD(region_camera_effect_row);METHOD(region_camera_policy_rows);METHOD(region_camera_policy_row);METHOD(region_camera_highway_rows);METHOD(region_camera_highway_row);METHOD(weapon_fire_rng);METHOD(weapon_fire_rng_status);METHOD(motion_watch);METHOD(motion_watch_zone);METHOD(motion_watch_zone_xs);METHOD(motion_watch_digest);METHOD(motion_watch_doors);METHOD(motion_watch_door_row);METHOD(motion_watch_splines);METHOD(motion_watch_spline_every);METHOD(motion_watch_spline_row);METHOD(spline_join_all);METHOD(motion_watch_frame);METHOD(motion_watch_row);METHOD(motion_watch_status);METHOD(motion_watch_orders);METHOD(motion_watch_order_row);METHOD(motion_watch_target_row);METHOD(motion_watch_event_row);METHOD(motion_watch_refresh_row);METHOD(wreck_watch);METHOD(wreck_watch_frame);METHOD(wreck_watch_row);METHOD(wreck_watch_write_row);METHOD(wreck_watch_status);METHOD(engine_refresh_rng);METHOD(engine_refresh_rng_status);METHOD(build_rng);METHOD(highway_players);METHOD(highway_players_status);METHOD(pilot_travel);METHOD(pilot_travel_status);METHOD(ship_bodies);METHOD(ship_bodies_status);METHOD(gate_sweep);METHOD(gate_sweep_status);METHOD(turret_assist);METHOD(turret_assist_status);METHOD(build_rng_status);METHOD(ui_cargo);METHOD(ui_cargo_status);METHOD(ui_cargo_row);METHOD(supply_rows);METHOD(supply_rows_status);METHOD(supply_row);METHOD(ui_lazy);METHOD(ui_lazy_status);METHOD(ui_lazy_row);METHOD(portable_math);METHOD(portable_math_status);METHOD(safe_pos_order);METHOD(safe_pos_order_status);METHOD(safe_pos_dump);METHOD(nav_refresh_watch);METHOD(nav_refresh_watch_owner);METHOD(nav_refresh_watch_window);METHOD(nav_local_hold);METHOD(nav_local_hold_status);METHOD(nav_local_hold_rows);METHOD(nav_stores);METHOD(nav_stores_status);METHOD(nav_stores_rows);METHOD(impulse_diag);METHOD(impulse_status);METHOD(impulse);METHOD(ik_joints);METHOD(object_words);METHOD(body_look);METHOD(weapon_check);METHOD(nav_refresh_watch_status);METHOD(spline_calc_watch);METHOD(spline_calc_watch_status);METHOD(spline_phase);METHOD(route_queue_watch);METHOD(nav_search);METHOD(nav_search_watch);METHOD(nav_search_status);METHOD(spline_calc_delay);METHOD(exact_reciprocal);METHOD(exact_reciprocal_status);METHOD(fp_env);METHOD(fp_env_status);METHOD(decimal);METHOD(decimal_status);METHOD(supply_wants);METHOD(supply_wants_status);METHOD(supply_wants_row);METHOD(macro_arena);METHOD(macro_arena_status);METHOD(macro_arena_row);METHOD(pick_order);METHOD(pick_order_status);METHOD(pick_order_row);METHOD(order_canon);METHOD(order_canon_status);METHOD(order_canon_row);METHOD(address_order);METHOD(address_order_status);METHOD(address_order_row);METHOD(loadout_order);METHOD(loadout_order_status);METHOD(loadout_order_row);METHOD(step_trace);METHOD(step_trace_arm);METHOD(step_trace_status);METHOD(step_trace_row);METHOD(step_chain);METHOD(fp_redirect);METHOD(fp_redirect_watch);METHOD(fp_redirect_status);METHOD(fp_redirect_row);METHOD(coverage);METHOD(coverage_frame);METHOD(coverage_status);METHOD(coverage_row);METHOD(runtime_ids);METHOD(runtime_ids_local);METHOD(runtime_ids_probe);METHOD(runtime_ids_status);METHOD(runtime_ids_word);METHOD(runtime_ids_map_row);METHOD(runtime_ids_caller_row);METHOD(runtime_ids_rows);METHOD(runtime_ids_row);METHOD(runtime_ids_removes);METHOD(runtime_ids_remove_row);METHOD(death_all);METHOD(death_all_status);METHOD(death_all_row);METHOD(wreck_clock);METHOD(wreck_clock_row);METHOD(view_slots);METHOD(guidance_local);METHOD(tempzone_local);METHOD(tempzone_local_status);METHOD(tempzone_local_course);METHOD(guidance_local_status);METHOD(view_points_mask);METHOD(view_phantoms);METHOD(view_phantom_route);METHOD(hybrid);METHOD(hybrid_frame);METHOD(hybrid_proposal);METHOD(hybrid_apply);METHOD(hybrid_census);METHOD(hybrid_private);METHOD(hybrid_inside);METHOD(hybrid_status);METHOD(sample_profile);METHOD(sample_profile_status);METHOD(sample_profile_row);METHOD(sample_profile_thread);METHOD(attention_census);METHOD(attention_census_run);METHOD(attention_census_row);METHOD(sample_spike_ms);METHOD(sample_spike);METHOD(path_join_row);METHOD(fp_redirect_solver);METHOD(fp_redirect_drones);METHOD(fp_attack);METHOD(fp_attack_watch);METHOD(fp_attack_status);METHOD(fp_attack_row);METHOD(runtime_ids_ui_elements);METHOD(runtime_ids_ui_elements_status);METHOD(nav_probes);METHOD(swarm_seed);METHOD(swarm_seed_status);METHOD(zone_pending);METHOD(zone_pending_status);METHOD(anim_listeners);METHOD(anim_listeners_status);METHOD(anim_listeners_row);METHOD(anim_watch);METHOD(anim_watch_row);METHOD(undock_screen);METHOD(undock_screen_status);METHOD(company_accounts);METHOD(company_accounts_status);METHOD(faction_present);METHOD(faction_discover);METHOD(faction_present_status);METHOD(faction_present_open);METHOD(escort_present);METHOD(escort_present_set);METHOD(escort_present_status);METHOD(player_colours);METHOD(player_colours_set);METHOD(player_colours_status);METHOD(render_stats);METHOD(sound_census);METHOD(hud_boxes);METHOD(hud_boxes_status);METHOD(md_fullscreen);METHOD(md_fullscreen_status);METHOD(cover_slots);METHOD(cover_slots_status);METHOD(cover_slots_look);METHOD(hud_weapons);METHOD(hud_weapons_status);METHOD(anim_clock);METHOD(anim_clock_present);METHOD(anim_clock_status);METHOD(anim_clock_hold_row);METHOD(anim_clock_def_row);METHOD(mode_tint);METHOD(mode_tint_look);
+    METHOD(bullet_cadence);METHOD(bullet_cadence_status);METHOD(speak_timer);METHOD(speak_timer_status);METHOD(speech_local);METHOD(speech_local_frame);METHOD(speech_local_status);METHOD(speech_local_rows);METHOD(speech_clock);METHOD(speech_clock_status);METHOD(world_hash_shields);METHOD(world_hash_shields_status);METHOD(nav_cadence);METHOD(nav_cadence_status);METHOD(nav_cadence_row);METHOD(nav_cadence_watch);METHOD(nav_probe_init);METHOD(draw_watch_add);METHOD(draw_watch_frame);METHOD(draw_watch_frame_end);METHOD(draw_watch);METHOD(draw_watch_status);METHOD(draw_watch_row);METHOD(nav_params_init);METHOD(nav_player);METHOD(nav_player_status);METHOD(command_order);METHOD(command_order_status);METHOD(command_order_row);METHOD(attention_all);METHOD(attention_all_status);METHOD(command_order_rows);METHOD(ship_sound_rng);METHOD(ship_sound_rng_status);METHOD(draw_watch_stray);METHOD(player_timer);METHOD(player_timer_status);METHOD(hazard_check);METHOD(hazard_check_status);METHOD(warp_rng);METHOD(warp_rng_status);METHOD(warp_rng_row);METHOD(island_order);METHOD(island_order_status);METHOD(solver_init);METHOD(solver_init_status);METHOD(solver_init_row);METHOD(solver_init_site);METHOD(contact_orient);METHOD(contact_orient_status);METHOD(constraint_diag);METHOD(constraint);METHOD(constraint_clear);METHOD(constraint_status);METHOD(fit_rows);METHOD(fit_row);METHOD(fit_status);METHOD(bank_watch);METHOD(bank_watch_row);METHOD(bank_watch_status);METHOD(body_watch);METHOD(body_watch_row);METHOD(body_watch_status);METHOD(health_watch);METHOD(health_watch_tick);METHOD(health_watch_row);METHOD(health_watch_status);METHOD(transition_rows);METHOD(transition_rows_status);METHOD(transition_row);METHOD(tempzone_order);METHOD(tempzone_live);METHOD(tempzone_record);METHOD(tempzone_order_status);METHOD(tempzone_order_row);METHOD(unwind_status);METHOD(code_protect_status);METHOD(unwind_row);METHOD(unwind_compare);METHOD(unwind_fast);METHOD(scope_flags);METHOD(scope_flags_status);METHOD(gravidar_wide_plans);METHOD(unwind_audit);METHOD(unwind_audit_row);
+    METHOD(view_points);METHOD(view_present);METHOD(view_points_frame);METHOD(view_points_status);METHOD(view_points_rows);METHOD(view_points_row);METHOD(view_points_triggers);METHOD(view_cameras);METHOD(view_cameras_animated);METHOD(view_cameras_status);METHOD(scan_long);METHOD(scan_long_status);METHOD(scan_mode);METHOD(scan_mode_status);METHOD(seta);METHOD(seta_status);METHOD(seta_state);METHOD(scan_start);METHOD(scan_diag);METHOD(scan_trace);METHOD(view_points_ui);METHOD(view_points_source);METHOD(region_camera);METHOD(region_camera_frame);METHOD(region_camera_uncovered);METHOD(region_camera_standins);METHOD(view_points_max);METHOD(pilot_slots_registry);METHOD(missions_per_player);METHOD(mpp_claim);METHOD(mpp_scope);METHOD(mpp_unscope);METHOD(mpp_status);METHOD(mpp_sched);METHOD(mpp_owner);METHOD(mpp_generate);METHOD(mpp_story);METHOD(mpp_first);METHOD(md_presentation);METHOD(md_presentation_status);METHOD(md_media);METHOD(area_jobs);METHOD(area_jobs_status);METHOD(area_jobs_defer);METHOD(area_jobs_slow);METHOD(area_jobs_row);METHOD(shared_listeners);METHOD(autopilot_handover);METHOD(shared_chains);METHOD(shared_kinds);METHOD(faction_notices);METHOD(md_media_frame);METHOD(md_media_status);METHOD(md_media_answer);METHOD(md_media_question);METHOD(md_menu_state);METHOD(md_menu_state_status);METHOD(mpp_state);METHOD(mpp_restore);METHOD(mpp_active_set);METHOD(conversation_owner);METHOD(conversation_ends);METHOD(conversation_owner_frame);METHOD(conversation_owner_take);METHOD(conversation_owner_may);METHOD(conversation_owner_status);METHOD(conversation_owner_state);METHOD(conversation_owner_restore);METHOD(mpp_ai_frames);METHOD(mpp_notices);METHOD(shared_groups);METHOD(mpp_waypoint);METHOD(mpp_discovery);METHOD(mpp_notice_rows);METHOD(region_camera_status);METHOD(field_scan_status);METHOD(quiet_cells_status);METHOD(region_camera_effect_row);METHOD(region_camera_policy_rows);METHOD(region_camera_policy_row);METHOD(region_camera_highway_rows);METHOD(region_camera_highway_row);METHOD(weapon_fire_rng);METHOD(weapon_fire_rng_status);METHOD(motion_watch);METHOD(motion_watch_zone);METHOD(motion_watch_zone_xs);METHOD(motion_watch_digest);METHOD(motion_watch_doors);METHOD(motion_watch_door_row);METHOD(motion_watch_splines);METHOD(motion_watch_spline_every);METHOD(motion_watch_spline_row);METHOD(spline_join_all);METHOD(motion_watch_frame);METHOD(motion_watch_row);METHOD(motion_watch_status);METHOD(motion_watch_orders);METHOD(motion_watch_order_row);METHOD(motion_watch_target_row);METHOD(motion_watch_event_row);METHOD(motion_watch_refresh_row);METHOD(wreck_watch);METHOD(wreck_watch_frame);METHOD(wreck_watch_row);METHOD(wreck_watch_write_row);METHOD(wreck_watch_status);METHOD(engine_refresh_rng);METHOD(engine_refresh_rng_status);METHOD(build_rng);METHOD(highway_players);METHOD(highway_players_status);METHOD(pilot_travel);METHOD(pilot_travel_status);METHOD(ship_bodies);METHOD(ship_bodies_status);METHOD(gate_sweep);METHOD(gate_sweep_status);METHOD(turret_assist);METHOD(turret_assist_status);METHOD(turret_boot);METHOD(turret_boot_status);METHOD(dock_store);METHOD(dock_store_status);METHOD(build_rng_status);METHOD(ui_cargo);METHOD(ui_cargo_status);METHOD(ui_cargo_row);METHOD(supply_rows);METHOD(supply_rows_status);METHOD(supply_row);METHOD(ui_lazy);METHOD(ui_lazy_status);METHOD(ui_lazy_row);METHOD(portable_math);METHOD(portable_math_status);METHOD(safe_pos_order);METHOD(safe_pos_order_status);METHOD(safe_pos_dump);METHOD(nav_refresh_watch);METHOD(nav_refresh_watch_owner);METHOD(nav_refresh_watch_window);METHOD(nav_local_hold);METHOD(nav_local_hold_status);METHOD(nav_local_hold_rows);METHOD(nav_stores);METHOD(nav_stores_status);METHOD(nav_stores_rows);METHOD(impulse_diag);METHOD(impulse_status);METHOD(impulse);METHOD(ik_joints);METHOD(object_words);METHOD(body_look);METHOD(weapon_check);METHOD(nav_refresh_watch_status);METHOD(spline_calc_watch);METHOD(spline_calc_watch_status);METHOD(spline_phase);METHOD(route_queue_watch);METHOD(nav_search);METHOD(nav_search_watch);METHOD(nav_search_status);METHOD(spline_calc_delay);METHOD(exact_reciprocal);METHOD(exact_reciprocal_status);METHOD(fp_env);METHOD(fp_env_status);METHOD(decimal);METHOD(decimal_status);METHOD(supply_wants);METHOD(supply_wants_status);METHOD(supply_wants_row);METHOD(macro_arena);METHOD(macro_arena_status);METHOD(macro_arena_row);METHOD(pick_order);METHOD(pick_order_status);METHOD(pick_order_row);METHOD(order_canon);METHOD(order_canon_status);METHOD(order_canon_row);METHOD(address_order);METHOD(address_order_status);METHOD(address_order_row);METHOD(loadout_order);METHOD(loadout_order_status);METHOD(loadout_order_row);METHOD(step_trace);METHOD(step_trace_arm);METHOD(step_trace_status);METHOD(step_trace_row);METHOD(step_chain);METHOD(fp_redirect);METHOD(fp_redirect_watch);METHOD(fp_redirect_status);METHOD(fp_redirect_row);METHOD(coverage);METHOD(coverage_frame);METHOD(coverage_status);METHOD(coverage_row);METHOD(runtime_ids);METHOD(runtime_ids_local);METHOD(runtime_ids_probe);METHOD(runtime_ids_status);METHOD(runtime_ids_word);METHOD(runtime_ids_map_row);METHOD(runtime_ids_caller_row);METHOD(runtime_ids_rows);METHOD(runtime_ids_row);METHOD(runtime_ids_removes);METHOD(runtime_ids_remove_row);METHOD(death_all);METHOD(death_all_status);METHOD(death_all_row);METHOD(wreck_clock);METHOD(wreck_clock_row);METHOD(view_slots);METHOD(guidance_local);METHOD(tempzone_local);METHOD(tempzone_local_status);METHOD(tempzone_local_course);METHOD(guidance_local_status);METHOD(view_points_mask);METHOD(view_phantoms);METHOD(view_phantom_route);METHOD(hybrid);METHOD(hybrid_frame);METHOD(hybrid_proposal);METHOD(hybrid_apply);METHOD(hybrid_census);METHOD(hybrid_private);METHOD(hybrid_inside);METHOD(hybrid_status);METHOD(sample_profile);METHOD(sample_profile_status);METHOD(sample_profile_row);METHOD(sample_profile_thread);METHOD(attention_census);METHOD(attention_census_run);METHOD(attention_census_row);METHOD(sample_spike_ms);METHOD(sample_spike);METHOD(path_join_row);METHOD(fp_redirect_solver);METHOD(fp_redirect_drones);METHOD(fp_attack);METHOD(fp_attack_watch);METHOD(fp_attack_status);METHOD(fp_attack_row);METHOD(runtime_ids_ui_elements);METHOD(runtime_ids_ui_elements_status);METHOD(nav_probes);METHOD(swarm_seed);METHOD(swarm_seed_status);METHOD(zone_pending);METHOD(zone_pending_status);METHOD(anim_listeners);METHOD(anim_listeners_status);METHOD(anim_listeners_row);METHOD(anim_watch);METHOD(anim_watch_row);METHOD(undock_screen);METHOD(undock_screen_status);METHOD(company_accounts);METHOD(company_accounts_status);METHOD(faction_present);METHOD(faction_discover);METHOD(faction_present_status);METHOD(faction_present_open);METHOD(escort_present);METHOD(escort_present_set);METHOD(order_drag_arm);METHOD(order_drag);METHOD(escort_present_status);METHOD(player_colours);METHOD(player_colours_set);METHOD(player_colours_status);METHOD(render_stats);METHOD(sound_census);METHOD(hud_boxes);METHOD(hud_boxes_status);METHOD(md_fullscreen);METHOD(md_fullscreen_status);METHOD(cover_slots);METHOD(cover_slots_status);METHOD(cover_slots_look);METHOD(hud_weapons);METHOD(pilot_bomb);METHOD(pilot_bomb_script);METHOD(pilot_bomb_status);METHOD(hud_weapons_status);METHOD(anim_clock);METHOD(anim_clock_present);METHOD(anim_clock_status);METHOD(anim_clock_hold_row);METHOD(anim_clock_def_row);METHOD(mode_tint);METHOD(mode_tint_look);
+    METHOD(engine_event);
     METHOD(physics_trace);METHOD(physics_trace_status);METHOD(physics_trace_row);METHOD(body_order);METHOD(body_order_status);METHOD(body_order_row);METHOD(physics_trace_children);METHOD(physics_trace_saved);METHOD(physics_trace_from);
-    METHOD(shape_order);METHOD(shape_order_status);METHOD(shape_order_row);
-    METHOD(character_play);METHOD(character_play_status);METHOD(character_play_row);METHOD(character_keep);METHOD(character_near);METHOD(character_near_activation);METHOD(character_play_noload);
+    METHOD(shape_order);METHOD(shape_order_status);METHOD(shape_order_row);METHOD(shape_keep);
+    METHOD(character_play);METHOD(character_play_status);METHOD(character_play_row);METHOD(character_keep);METHOD(character_near);METHOD(character_near_activation);METHOD(character_play_noload);METHOD(character_view_loads);
     METHOD(anim_load);METHOD(anim_load_status);METHOD(anim_load_row);
     METHOD(present_rng);METHOD(present_rng_status);METHOD(present_rng_row);METHOD(present_rng_trace);
     METHOD(nav_octree);METHOD(nav_octree_status);METHOD(nav_octree_row);METHOD(nav_octree_report);METHOD(nav_octree_agree);METHOD(nav_octree_lookup_row);METHOD(nav_octree_sites);METHOD(nav_octree_sites_status);METHOD(nav_octree_site_row);METHOD(nav_mesh);METHOD(nav_mesh_window);METHOD(nav_mesh_report);METHOD(nav_mesh_agree);METHOD(nav_mesh_slow);METHOD(nav_mesh_status);METHOD(nav_mesh_frame);METHOD(nav_mesh_row);METHOD(nav_mesh_watch);METHOD(nav_mesh_req_row);METHOD(nav_mesh_geom_row);
     METHOD(camera_offset);METHOD(camera_offset_status);METHOD(camera_anchor);METHOD(camera_anchor_keys);METHOD(camera_anchor_status);
-    METHOD(ui_holds);METHOD(ui_holds_status);METHOD(view_events);METHOD(view_events_status);METHOD(map_specs);METHOD(map_specs_status);METHOD(local_audio);METHOD(local_audio_status);METHOD(fpc_base);METHOD(fpc_base_status);METHOD(foot_figure_own);METHOD(foot_figure_status);METHOD(move_rng);METHOD(move_rng_status);METHOD(move_rng_rows);METHOD(move_rng_row);METHOD(body_clock);METHOD(body_clock_observe);METHOD(body_clock_rows);METHOD(body_clock_row);
-    METHOD(mass_traffic);METHOD(mass_traffic_status);METHOD(region_pass);METHOD(region_pass_status);METHOD(region_pass_start);METHOD(gravidar_digest);METHOD(gravidar_digest_frame);METHOD(gravidar_digest_row);
+    METHOD(ui_holds);METHOD(ui_holds_status);METHOD(view_events);METHOD(view_events_status);METHOD(map_specs);METHOD(map_specs_status);METHOD(map_fresh_wants);METHOD(map_fresh_add);METHOD(map_fresh_row);METHOD(map_fresh_status);METHOD(local_audio);METHOD(local_audio_status);METHOD(fpc_base);METHOD(fpc_base_status);METHOD(foot_figure_own);METHOD(foot_figure_status);METHOD(move_rng);METHOD(move_rng_status);METHOD(move_rng_rows);METHOD(move_rng_row);METHOD(body_clock);METHOD(body_clock_observe);METHOD(body_clock_rows);METHOD(body_clock_row);
+    METHOD(mass_traffic);METHOD(mass_traffic_status);METHOD(region_pass);METHOD(region_pass_status);METHOD(region_pass_start);METHOD(texture_find);METHOD(texture_find_status);METHOD(radar_walk);METHOD(radar_walk_status);METHOD(traffic_signal);METHOD(traffic_signal_status);METHOD(gravidar_digest);METHOD(gravidar_digest_frame);METHOD(gravidar_digest_row);
     METHOD(gravidar_deadlines);METHOD(gravidar_deadlines_status);
-    METHOD(economy_load_rng);METHOD(economy_load_rng_status);METHOD(build_rows);METHOD(build_rows_status);METHOD(build_rows_row);METHOD(flight_faults);METHOD(flight_fault_row);METHOD(play_mode);METHOD(unowned);METHOD(ui_exports);METHOD(ui_lazy_callers);METHOD(ui_exports_status);METHOD(ui_exports_row);METHOD(ui_exports_relay);METHOD(ui_exports_block);METHOD(ui_exports_relay_kinds);METHOD(ui_exports_take);METHOD(ui_exports_name);METHOD(runtime_of);METHOD(key_of);METHOD(ui_exports_address);METHOD(observer_status);METHOD(npc_action_rows);METHOD(interrupt_faults);METHOD(interrupt_fault_row);METHOD(wire);METHOD(propose);METHOD(relay_host);METHOD(lookahead);METHOD(lookahead_status);METHOD(sync_view);METHOD(tick_rate);METHOD(fast_reads);METHOD(check_stride);METHOD(parked);METHOD(parked_status);METHOD(path_budget);METHOD(worker_layout);METHOD(worker_layout_status);METHOD(path_budget_status);METHOD(path_transforms);METHOD(path_transforms_status);METHOD(path_transforms_row);METHOD(path_transforms_dock_rows);METHOD(path_transforms_rows_all);METHOD(view_scenes_anchor);METHOD(body_pose);METHOD(body_pose_status);METHOD(body_pose_row);METHOD(pass_stride);METHOD(render_frames);METHOD(render_frames_status);METHOD(render_split);METHOD(lookahead_adaptive);METHOD(adaptive_forward);METHOD(adaptive_status);METHOD(adaptive_plan);METHOD(wire_crypto);METHOD(wire_crypto_status);METHOD(render_camera);METHOD(render_motion);METHOD(render_display_rows);METHOD(render_display_status);METHOD(render_display_row);METHOD(peer_links);METHOD(peer_status);
+    METHOD(status_rows_status);METHOD(economy_load_rng);METHOD(economy_load_rng_status);METHOD(build_rows);METHOD(build_rows_status);METHOD(build_rows_row);METHOD(flight_faults);METHOD(flight_fault_row);METHOD(play_mode);METHOD(unowned);METHOD(ui_exports);METHOD(ui_lazy_callers);METHOD(ui_exports_status);METHOD(userdata_view);METHOD(userdata_status);METHOD(userdata_state);METHOD(userdata_restore);METHOD(ui_exports_row);METHOD(ui_exports_relay);METHOD(ui_exports_block);METHOD(ui_exports_relay_kinds);METHOD(ui_exports_take);METHOD(ui_exports_name);METHOD(runtime_of);METHOD(key_of);METHOD(ui_exports_address);METHOD(observer_status);METHOD(npc_action_rows);METHOD(interrupt_faults);METHOD(interrupt_fault_row);METHOD(wire);METHOD(propose);METHOD(relay_host);METHOD(lookahead);METHOD(lookahead_status);METHOD(sync_view);METHOD(tick_rate);METHOD(tick_dynamic);METHOD(tick_test_load);METHOD(tick_dynamic_status);METHOD(tick_now);METHOD(fast_reads);METHOD(check_stride);METHOD(check_turns);METHOD(parked);METHOD(parked_status);METHOD(path_budget);METHOD(worker_layout);METHOD(worker_layout_status);METHOD(path_budget_status);METHOD(path_transforms);METHOD(path_transforms_status);METHOD(path_transforms_row);METHOD(path_transforms_dock_rows);METHOD(path_transforms_rows_all);METHOD(view_scenes_anchor);METHOD(body_pose);METHOD(body_pose_status);METHOD(body_pose_row);METHOD(pass_stride);METHOD(render_frames);METHOD(render_frames_status);METHOD(render_split);METHOD(lookahead_adaptive);METHOD(adaptive_forward);METHOD(adaptive_status);METHOD(adaptive_plan);METHOD(wire_crypto);METHOD(wire_crypto_status);METHOD(render_camera);METHOD(render_motion);METHOD(render_display_rows);METHOD(render_display_status);METHOD(render_display_row);METHOD(peer_links);METHOD(peer_status);
     METHOD(find_order);METHOD(find_order_status);METHOD(find_order_row);
     METHOD(region_rng);METHOD(region_rng_status);METHOD(region_rng_row);METHOD(spawn_rng);METHOD(spawn_rng_status);METHOD(spawn_rng_row);
     METHOD(register_weapon);METHOD(weapon);
@@ -6124,11 +6593,11 @@ __declspec(dllexport) int luaopen_x4lan_gate(lua_State *L) {
     METHOD(player_launch_enable);METHOD(player_launch_event);
     METHOD(pilot_inputs);METHOD(pilot_inputs_status);METHOD(pilot_why);METHOD(pilot_absent);METHOD(pilot_handover);METHOD(pilot_seat_live_pose);METHOD(pilot_present_walk_hud);METHOD(pilot_present_walk_camera);METHOD(pilot_present_hud_zone);METHOD(pilot_present_transit);METHOD(pilot_present_sound);METHOD(sound_source);METHOD(sound_play_scope);METHOD(ship_sound_context);METHOD(ship_sound_open);METHOD(computer_forward);METHOD(player_sound_status);METHOD(pilot_slots_post);METHOD(pilot_slots_room_attention);METHOD(pilot_first_stores);METHOD(pilot_abort);METHOD(pilot_absent_state);METHOD(pilot_slots_max);METHOD(pilot_absent_restore);METHOD(pilot_join_park_at);METHOD(pilot_players_state);METHOD(pilot_join_state);METHOD(pilot_join_in_window);METHOD(pilot_join_slotk_quats);METHOD(pilot_join_slotk_words);METHOD(pilot_dump);METHOD(join_passes_admit);METHOD(join_passes_status);METHOD(join_specdrop);METHOD(join_specdrop_status);METHOD(join_pctl);METHOD(join_pctl_state);METHOD(join_pctl_status);METHOD(pilot_join_status);METHOD(pilot_inputs_frame);METHOD(pilot_capture);METHOD(pilot_apply);METHOD(pilot_pending);METHOD(pilot_present_seat_camera);
     METHOD(pilot_device);METHOD(pilot_camera_follow);METHOD(pilot_camera);METHOD(pilot_camera_status);METHOD(pilot_ship);METHOD(pilot_native_capture);
-    METHOD(pilot_foot_walking);METHOD(pilot_foot_floor);METHOD(pilot_foot_place);
-    METHOD(pilot_native);METHOD(pilot_native_refusals);METHOD(pilot_stock);METHOD(pilot_stock_pins);METHOD(pilot_stock_callers);METHOD(pilot_present);METHOD(pilot_present_pause);METHOD(pilot_present_resume);METHOD(pilot_present_diff);METHOD(pilot_death);METHOD(pilot_foot);METHOD(pilot_foot_bodies);METHOD(pilot_foot_slots);METHOD(pilot_chair);METHOD(pilot_helm);METHOD(pilot_foot_settle);METHOD(pilot_foot_seed);METHOD(pilot_teleport);METHOD(pilot_teleport_frame);METHOD(pilot_death_frame);METHOD(pilot_death_cause);METHOD(pilot_death_ship);METHOD(pilot_death_suit);METHOD(pilot_death_home);METHOD(pilot_death_range);METHOD(pilot_death_out);METHOD(pilot_suit_wares);METHOD(crash_note);METHOD(step_watch);METHOD(step_watch_status);METHOD(arm_early);METHOD(cutscene_ready);METHOD(cutscene_ready_status);METHOD(cutscene_ready_row);METHOD(pilot_death_status);METHOD(pilot_stock_capture);METHOD(pilot_stock_apply);METHOD(pilot_stock_inject);METHOD(pilot_stock_local);METHOD(pilot_magnet);METHOD(pilot_stock_frame);
+    METHOD(pilot_foot_walking);METHOD(pilot_slot_post);METHOD(pilot_slot_start_post);METHOD(pilot_slot_start_foot);METHOD(pilot_slot_start_suit);METHOD(pilot_slot_aboard);METHOD(pilot_foot_floor);METHOD(pilot_foot_place);
+    METHOD(pilot_native);METHOD(pilot_native_refusals);METHOD(pilot_stock);METHOD(pilot_stock_pins);METHOD(pilot_settings_held);METHOD(pilot_settings_poke);METHOD(pilot_stock_callers);METHOD(pilot_present);METHOD(pilot_present_pause);METHOD(pilot_present_resume);METHOD(pilot_present_diff);METHOD(pilot_death);METHOD(pilot_foot);METHOD(pilot_foot_bodies);METHOD(pilot_foot_slots);METHOD(pilot_chair);METHOD(pilot_helm);METHOD(pilot_foot_settle);METHOD(pilot_foot_seed);METHOD(pilot_teleport);METHOD(pilot_teleport_frame);METHOD(pilot_death_frame);METHOD(pilot_death_cause);METHOD(pilot_death_ship);METHOD(pilot_death_suit);METHOD(pilot_death_home);METHOD(pilot_death_range);METHOD(pilot_death_out);METHOD(pilot_suit_wares);METHOD(crash_note);METHOD(step_watch);METHOD(step_watch_status);METHOD(arm_early);METHOD(cutscene_ready);METHOD(cutscene_ready_status);METHOD(cutscene_ready_row);METHOD(pilot_death_status);METHOD(pilot_stock_capture);METHOD(pilot_stock_apply);METHOD(pilot_stock_inject);METHOD(pilot_stock_local);METHOD(pilot_magnet);METHOD(pilot_input_bank);METHOD(pilot_stock_frame);
     METHOD(virtual_players);METHOD(virtual_players_status);METHOD(virtual_players_regions);METHOD(virtual_players_undeclared);METHOD(virtual_players_map);METHOD(virtual_players_hashes);METHOD(virtual_players_raw);METHOD(virtual_players_neighbours);
     METHOD(ui_replay);METHOD(ui_replay_pins);METHOD(ui_replay_take);METHOD(ui_replay_stage);METHOD(ui_replay_push);METHOD(ui_replay_ref);METHOD(ui_replay_resolve);METHOD(ui_replay_lua);METHOD(ui_replay_bypass);METHOD(ui_replay_result);METHOD(ui_replay_frame);METHOD(ui_replay_status);METHOD(ui_replay_refusals);METHOD(ui_replay_fail);METHOD(ui_replay_saved);METHOD(ui_replay_missile_hold);METHOD(ui_replay_queue_run);METHOD(ui_replay_queue_seen);METHOD(ui_replay_queue_index);METHOD(ui_replay_local);
-    METHOD(ui_guard);METHOD(ui_compslot);METHOD(ui_reload_hold);METHOD(ui_guard_pins);METHOD(ui_guard_status);METHOD(ui_guard_refusals);
+    METHOD(ui_guard);METHOD(ui_compslot);METHOD(ui_compslot_talk);METHOD(ui_reload_hold);METHOD(ui_guard_pins);METHOD(ui_guard_status);METHOD(ui_guard_refusals);
     METHOD(ui_build);METHOD(ui_build_add);METHOD(ui_build_flush);METHOD(ui_build_part);METHOD(ui_build_step);METHOD(ui_build_lua_done);METHOD(ui_build_frame);METHOD(ui_build_status);METHOD(ui_build_refusals);METHOD(ui_build_plan);
     METHOD(ui_missions);METHOD(ui_missions_push);METHOD(ui_missions_run);METHOD(ui_missions_cue_ref);METHOD(ui_missions_cue_resolve);METHOD(ui_missions_frame);METHOD(ui_missions_state);METHOD(ui_missions_status);METHOD(ui_missions_rows);
     METHOD(ui_trade_pins);METHOD(ui_trade_run);METHOD(ui_trade_subject);METHOD(ui_trade_scope);METHOD(ui_trade_scope_end);METHOD(ui_trade_money);METHOD(ui_trade_account);METHOD(ui_trade_frame);METHOD(ui_trade_status);
@@ -6136,9 +6605,11 @@ __declspec(dllexport) int luaopen_x4lan_gate(lua_State *L) {
     METHOD(ui_faction_pins);METHOD(ui_faction);METHOD(ui_faction_part);METHOD(ui_faction_run);METHOD(ui_faction_frame);METHOD(ui_faction_state);METHOD(ui_faction_status);METHOD(ui_faction_refusals);METHOD(ui_faction_view);
     METHOD(player_settings_pins);METHOD(player_settings);METHOD(player_settings_faction);METHOD(player_settings_state);METHOD(player_settings_status);METHOD(player_settings_themes);
     METHOD(pilot_predict);METHOD(pilot_predict_frame);METHOD(pilot_predict_status);METHOD(pilot_predict_raw);
-    METHOD(render_radar);METHOD(render_radar_status);METHOD(render_shots);METHOD(render_shots_status);METHOD(render_clock);METHOD(render_pacing);METHOD(render_smooth);METHOD(render_smooth_status);METHOD(render_midstep);METHOD(render_pace_status);METHOD(ui_frames);METHOD(ui_frames_status);METHOD(ui_frames_extra);METHOD(render_midstep_status);METHOD(render_present_status);
+    METHOD(render_radar);METHOD(render_radar_status);METHOD(render_shots);METHOD(render_shots_bend);METHOD(render_shots_status);METHOD(render_clock);METHOD(render_pacing);METHOD(render_smooth);METHOD(render_smooth_status);METHOD(crowd_watch);METHOD(crowd_watch_status);METHOD(render_wide);METHOD(render_wide_status);METHOD(render_midstep);METHOD(render_pace_status);METHOD(ui_frames);METHOD(ui_frames_status);METHOD(ui_frames_extra);METHOD(render_midstep_status);METHOD(render_present_status);
     METHOD(render_foot);METHOD(render_foot_rows);METHOD(render_foot_figure);METHOD(render_foot_status);METHOD(render_foot_row);
-    METHOD(own_predict);METHOD(own_predict_hud);METHOD(own_predict_hud_arm);METHOD(own_predict_hud_open);METHOD(own_predict_hud_status);METHOD(own_predict_frame);METHOD(own_predict_status);
+    METHOD(foot_predict);METHOD(foot_predict_rows);METHOD(foot_predict_status);METHOD(foot_predict_row);
+    METHOD(own_predict);METHOD(own_predict_feel);METHOD(own_predict_hud);METHOD(own_predict_hud_arm);METHOD(own_predict_hud_open);METHOD(own_predict_hud_status);METHOD(own_predict_frame);METHOD(own_predict_status);METHOD(pilot_early);METHOD(pilot_early_status);METHOD(pilot_fresh);METHOD(input_times_status);
+    METHOD(own_solver);METHOD(own_solver_frame);METHOD(own_solver_delta);METHOD(own_solver_dump);METHOD(own_solver_status);METHOD(own_solver_draw);METHOD(own_solver_near);METHOD(pilot_stock_cursor);
     METHOD(own_throttle_arm);METHOD(own_throttle_frame);METHOD(own_throttle_speed);METHOD(own_throttle_status);
     METHOD(hit_claims);METHOD(hit_claims_admit);METHOD(hit_claims_resolve);METHOD(hit_claims_proposal);METHOD(hit_claims_status);
     METHOD(input_mux);METHOD(input_split);METHOD(pilot_fire);METHOD(pilot_fire_stock);METHOD(pilot_aim);METHOD(pilot_aim_script);METHOD(pilot_aim_status);METHOD(pilot_aim_present);METHOD(pilot_aim_present_status);METHOD(pilot_fire_frame);METHOD(pilot_fire_guns);METHOD(pilot_fire_status);
@@ -6151,9 +6622,16 @@ __declspec(dllexport) int luaopen_x4lan_gate(lua_State *L) {
     METHOD(body);METHOD(body1_mass_census);
     METHOD(shape);METHOD(bullet);METHOD(bullet_clear);METHOD(death);METHOD(death_clear);METHOD(mass);METHOD(mass_clear);METHOD(attention);
     METHOD(shape_lifetime);METHOD(shape_lifetime_clear);
-    METHOD(save_arm);METHOD(save_result);
+    METHOD(save_arm);METHOD(save_result);METHOD(save_file);
     METHOD(research_per_faction);METHOD(research_status);METHOD(research_receipt);METHOD(research_list);
-    METHOD(join_t1_row);METHOD(join_arm);METHOD(join_result);METHOD(join_load);METHOD(join_handover);METHOD(join_base);METHOD(join_lua);METHOD(traffic_active_state);METHOD(traffic_active_restore);METHOD(traffic_pass_status);METHOD(traffic_quiet_at);METHOD(join_lua_state);METHOD(join_status);METHOD(join_evq_dump);METHOD(join_watch);METHOD(join_watch_span);METHOD(join_refwatch);METHOD(join_refwatch_from);METHOD(join_refwatch_peek);METHOD(join_refwatch_at);METHOD(join_shape_at);METHOD(join_hold_boot_events);METHOD(join_precise);METHOD(join_ids);METHOD(join_buildp);METHOD(join_view_skip);METHOD(join_viewf_write);METHOD(join_viewf_bits);METHOD(join_pend);METHOD(join_viewl);METHOD(join_rcnt);METHOD(join_ecos);METHOD(join_shpw);METHOD(join_shpw_words);METHOD(join_trdn);METHOD(join_npca);METHOD(join_jobg);METHOD(join_jobw);METHOD(join_code);METHOD(join_engr);METHOD(join_shgr);METHOD(join_resv);METHOD(join_zref);METHOD(join_sref);METHOD(join_pmod);METHOD(join_need);METHOD(join_acct);METHOD(join_kids);METHOD(join_door);METHOD(join_dron);METHOD(join_refp);METHOD(join_spwn);METHOD(join_defr);METHOD(join_bclk);METHOD(join_hwcf);METHOD(join_pcsv);METHOD(join_conn);METHOD(join_warp);METHOD(join_gravn_extra);METHOD(join_attn_set);METHOD(join_attn_states);METHOD(join_attn_leave);METHOD(join_attn_arrive);METHOD(join_shape_hold);METHOD(join_shoot_far);METHOD(join_bootev_session);METHOD(join_mute_load_npcs);METHOD(join_hold_fire);METHOD(join_hold_bullets);METHOD(join_keep_stamps);METHOD(join_grav_dead);METHOD(join_body_make);METHOD(join_anis);METHOD(join_anis_state);METHOD(join_cue_ids);METHOD(join_ares);METHOD(join_undk);METHOD(join_bp);METHOD(join_porders);METHOD(join_gravp_settled);METHOD(join_lstn);METHOD(join_fobj);METHOD(join_srcs);METHOD(join_agcb_nav);METHOD(join_rprt);METHOD(join_bnds);METHOD(join_omgs);METHOD(join_jobdump);METHOD(join_jobcnt_at);METHOD(join_unpaired);
+    METHOD(join_t1_row);METHOD(join_arm);METHOD(join_result);METHOD(join_load);METHOD(join_handover);METHOD(join_base);METHOD(join_lua);METHOD(traffic_active_state);METHOD(traffic_active_restore);METHOD(traffic_pass_status);METHOD(traffic_quiet_at);METHOD(join_lua_state);METHOD(join_status);METHOD(join_evq_dump);METHOD(join_watch);METHOD(join_watch_span);METHOD(join_refwatch);METHOD(join_refwatch_from);METHOD(join_refwatch_peek);METHOD(join_refwatch_at);METHOD(join_shape_at);METHOD(join_hold_boot_events);METHOD(join_precise);METHOD(join_ids);METHOD(join_buildp);METHOD(join_view_skip);METHOD(join_viewf_write);METHOD(join_viewf_bits);METHOD(join_pend);METHOD(join_viewl);METHOD(join_rcnt);METHOD(join_ecos);METHOD(join_shpw);METHOD(join_shpw_words);METHOD(join_trdn);METHOD(join_npca);METHOD(join_jobg);METHOD(join_jobw);METHOD(join_code);METHOD(join_engr);METHOD(join_shgr);METHOD(join_resv);METHOD(join_zref);METHOD(join_capture_threads);METHOD(join_save_level);METHOD(join_sref);METHOD(join_pmod);METHOD(join_need);METHOD(join_acct);METHOD(join_kids);METHOD(join_door);METHOD(join_dron);METHOD(join_refp);METHOD(join_spwn);METHOD(join_defr);METHOD(join_bclk);METHOD(join_hwcf);METHOD(join_pcsv);METHOD(join_conn);METHOD(join_warp);METHOD(join_gravn_extra);METHOD(join_attn_set);METHOD(join_attn_states);METHOD(join_attn_leave);METHOD(join_attn_arrive);METHOD(join_shape_hold);METHOD(join_shoot_far);METHOD(join_bootev_session);METHOD(join_hold_all_events);METHOD(join_anit);METHOD(join_mpp_admit);METHOD(join_mute_load_npcs);METHOD(join_hold_fire);METHOD(join_hold_bullets);METHOD(join_keep_stamps);METHOD(join_grav_dead);METHOD(join_body_make);METHOD(join_anis);METHOD(join_anis_state);METHOD(join_cue_ids);METHOD(join_ares);METHOD(join_undk);METHOD(join_bp);METHOD(join_porders);METHOD(join_gravp_settled);METHOD(join_lstn);METHOD(join_fobj);METHOD(join_srcs);METHOD(join_agcb_nav);METHOD(join_rprt);METHOD(join_bnds);METHOD(join_omgs);METHOD(join_jobdump);METHOD(join_jobcnt_at);METHOD(join_unpaired);
 #undef METHOD
     return 1;
+}
+/* The process ending by ExitProcess (reserved: not a FreeLibrary): the crash note's EXIT_NOTE what=process_exit with the
+ * asking thread's chain (lockstep_crash_note.h). Nothing else runs here. */
+BOOL WINAPI DllMain(HINSTANCE instance,DWORD reason,LPVOID reserved) {
+    (void)instance;
+    if(reason==DLL_PROCESS_DETACH && reserved) crash_note_process_exit();
+    return TRUE;
 }

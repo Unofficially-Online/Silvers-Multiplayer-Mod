@@ -1,0 +1,51 @@
+"""The probe's side of the held control settings (lockstep_pilot_stock.h pstk_settings_hold): the row, the notice and the
+test's poke. Synthetic: the function out of the probe under mocks, no X4."""
+from pathlib import Path
+import unittest
+from lupa.luajit21 import LuaRuntime
+
+SOURCE = (Path(__file__).resolve().parents[1] / 'tools/dev/native_gate_probe.lua').read_text(encoding='utf-8').replace('\r', '')
+
+
+class SettingsHeld(unittest.TestCase):
+    def lua(self, cfg='{}', gate='{pilot_settings_held=function() return count,"Auto roll" end,pilot_settings_poke=poke}'):
+        at = SOURCE.index('function ticklog.settings_options()')
+        body = SOURCE[at:SOURCE.index('\nlocal function pilot_frame', at)]
+        lua = LuaRuntime(unpack_returned_tuples=True)
+        lua.execute("count=0;rows={};told={};poked={};ticklog={write=function(t) rows[#rows+1]=t end,notice=function(t) told[#told+1]=t end}\n"
+                    "function poke(i) if i>2 then return nil end;poked[#poked+1]=i;count=count+1;return 'Setting '..i end\n"
+                    "eject=true;ffi={cdef=function() end,C={GetEmergencyEjectOption=function() return eject end,"
+                    "SetEmergencyEjectOption=function(v) eject=v end}}\n"      # no Speak Target Name there: left alone
+                    f"cfg={cfg};gate={gate}\n" + body)
+        self.out = lambda name: list(lua.globals()[name].values())
+        return lua
+
+    def test_a_value_put_back_is_a_row_and_a_notice_at_most_every_three_seconds(self):
+        lua = self.lua()
+        for tick, count in ((10, 0), (11, 1), (12, 1), (50, 2), (101, 3)):
+            lua.execute(f'count={count};ticklog.settings_held({tick})')
+        self.assertEqual(self.out('rows'), [f'SETTINGS_HELD tick={t} count={c} name=Auto roll' for t, c in ((11, 1), (50, 2), (101, 3))])
+        self.assertEqual(self.out('told'), ['Multiplayer keeps "Auto roll" the same for every player: not changed.'] * 2)
+
+    def test_the_poke_is_one_clients_and_ends_with_the_settings(self):
+        for slot, want in ((2, [0, 1, 2]), (1, [])):
+            lua = self.lua("{slot='p2',native_gate_settings_poke={slot=%d,from=100,every=30}}" % slot)
+            lua.execute('for tick=1,400 do ticklog.settings_held(tick) end')
+            self.assertEqual(self.out('poked'), want)
+
+    def test_emergency_eject_goes_back_too(self):
+        lua = self.lua()
+        lua.execute('ticklog.settings_held(5);eject=false;ticklog.settings_held(6);ticklog.settings_held(7)')
+        self.assertTrue(lua.globals().eject)
+        self.assertEqual(self.out('rows'), ['SETTINGS_HELD tick=6 count=1 name=Emergency eject'])
+        self.assertEqual(self.out('told'), ['Multiplayer keeps "Emergency eject" the same for every player: not changed.'])
+
+    def test_an_older_gate_and_the_frame_call(self):
+        lua = self.lua(gate='{}')
+        lua.execute('ticklog.settings_held(5)')
+        self.assertEqual(self.out('rows'), [])
+        self.assertIn("'pilot status unavailable')\n ticklog.settings_held(tick)\n", SOURCE)
+
+
+if __name__ == '__main__':
+    unittest.main()

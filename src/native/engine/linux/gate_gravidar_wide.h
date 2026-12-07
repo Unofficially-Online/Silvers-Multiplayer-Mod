@@ -53,7 +53,7 @@ static int lua_gravidar_wide(lua_State *L) {
     return 1;
 }
 static int lua_gravidar_wide_status(lua_State *L) {
-    char out[640];int n=accept_ui()?gwide_status(out,sizeof(out)):0;
+    char out[768];int n=accept_ui()?gwide_status(out,sizeof(out)):0;
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);
     return 1;
 }

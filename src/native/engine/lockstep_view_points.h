@@ -555,6 +555,10 @@ static unsigned view_ui_scope_of(const uint32_t *frames,unsigned n) {
     }
     return VIEW_UI_NONE;
 }
+/* lockstep_scope_flags.h: 1 when the frame thread is in no camera event, not in the render's Move and the UI's Move has
+ * its count, so the walk below could find none of the three bodies; 2: the same, and this walk is made and compared. */
+static unsigned scf_quick(unsigned query);
+static void scf_compare(unsigned query,unsigned walk,unsigned flags);
 /* Which client-local scope the frame thread is in (VIEW_UI_NONE: the simulation's own). */
 static unsigned view_ui_scope(void) {
     if(GetCurrentThreadId()!=ui_thread || view_refreshing) return VIEW_UI_NONE;
@@ -562,8 +566,11 @@ static unsigned view_ui_scope(void) {
     if(rid_scope_thread && rid_scope_thread==GetCurrentThreadId()) return VIEW_UI_VIEW;
     if(InterlockedCompareExchange(&uirep_dispatch_depth,0,0)>0) return VIEW_UI_DISPATCH;
     if(InterlockedCompareExchange(&render_rng_in_slot,0,0)) return VIEW_UI_RENDER;
+    const unsigned quick=view_ui_stack_override?0u:scf_quick(0u);   /* SCF_Q_VIEW */
+    if(quick==1u) return view_ui_scope_of(NULL,0);                  /* a stack with none of the bodies: the flags' part alone */
     uint32_t frames[VIEW_UI_STACK];const unsigned n=view_ui_stack(frames,VIEW_UI_STACK);
     const unsigned scope=view_ui_scope_of(frames,n);
+    if(quick==2u) scf_compare(0u,scope,view_ui_scope_of(NULL,0));
     if(InterlockedCompareExchange(&unwind_compare_on,0,0) && !view_ui_stack_override) {   /* native_gate_unwind_compare */
         void *raw[VIEW_UI_STACK];uint32_t old[VIEW_UI_STACK];
         const unsigned m=view_ui_rvas(raw,RtlCaptureStackBackTrace(0,VIEW_UI_STACK,raw,NULL),old);

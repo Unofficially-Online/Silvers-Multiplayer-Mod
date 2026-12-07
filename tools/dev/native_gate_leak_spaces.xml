@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Signal leaks around every player (docs/P1_ONLY_CONTENT.md L2; a session default: this patch ships with md/setup.xml's
+     player groups, tools/dev/native_gate_player_groups.xml, and its naming of the players).
+
+     X4's signal leak manager (md/signal_leaks.xml) keeps one "player space" like the NPC instantiation: $PlayerSpace,
+     player 1's sector, set again only at player 1's sector change (PlayerChangesSpace). The stations of that sector are
+     its objects ($SectorObjects); one at attention visible or more gets its leaks (GenerateSignalLeaks), and the objects
+     of a sector that is left are queued for cleanup two to three minutes later (PrepareLeakCleanup, ProcessCleanup). So
+     no station near players 2+ had a leak to scan.
+     Here the space holds every present player's sector, in slot order, each once: player 1's and those of the slots'
+     player entities the probe names on every client at the same ticks (event 'Players' of the screen X4LAN_PlayerGroups,
+     every 5 s), minus a headless server's own player (event 'Server', native_gate_server_slot; native_gate_npc_spaces.xml
+     keeps it) unless that leaves none. A naming that changes the spaces runs the stock PlayerChangesSpace again (its
+     own condition list gets one more signal): the objects of a sector no player is in any more are queued for the stock
+     cleanup, those of every player's sector are found and given leaks. A line [X4LAN] LEAK_SPACES names the spaces and
+     counts the objects and leaks whenever one of them changes at a naming. Everything reads the named list and
+     simulation state: the same on every client. Until the probe has named the players, and in a game without the gate,
+     every line here leaves the stock behaviour.
+     Our own lines only; the stock script is patched in memory by X4's own diff loading, never on disk. -->
+<diff>
+ <add sel="/mdscript/cues/cue[@name='Manager']/cues">
+  <cue name="X4LAN_LeakRefresh" instantiate="true">
+   <conditions><event_cue_signalled/></conditions>
+  </cue>
+  <cue name="X4LAN_LeakNamed" instantiate="true">
+   <conditions><event_ui_triggered screen="'X4LAN_PlayerGroups'" control="'Players'"/></conditions>
+   <actions>
+    <set_value name="$X4LAN_L" exact="[player.entity]"/>
+    <do_all exact="event.param3.count" counter="$X4LAN_I">
+     <append_to_list name="$X4LAN_L" exact="event.param3.{$X4LAN_I}"/>
+    </do_all>
+    <set_value name="$X4LAN_S" exact="[]"/>
+    <do_all exact="$X4LAN_L.count" counter="$X4LAN_I">
+     <set_value name="$X4LAN_E" exact="$X4LAN_L.{$X4LAN_I}"/>
+     <do_if value="@$X4LAN_E.exists and $X4LAN_E != @global.$X4LAN_ServerPlayer and @$X4LAN_E.sector and not $X4LAN_S.indexof.{$X4LAN_E.sector}">
+      <append_to_list name="$X4LAN_S" exact="$X4LAN_E.sector"/>
+     </do_if>
+    </do_all>
+    <set_value name="global.$X4LAN_LeakSpaces" exact="$X4LAN_S"/>
+    <set_value name="$X4LAN_Same" exact="$X4LAN_S.count == 0 or $X4LAN_S.count == $PlayerSpace.count"/>
+    <do_if value="$X4LAN_Same and $X4LAN_S.count">
+     <do_all exact="$X4LAN_S.count" counter="$X4LAN_I">
+      <do_if value="$X4LAN_S.{$X4LAN_I} != $PlayerSpace.{$X4LAN_I}">
+       <set_value name="$X4LAN_Same" exact="false"/>
+      </do_if>
+     </do_all>
+    </do_if>
+    <do_if value="not $X4LAN_Same">
+     <signal_cue_instantly cue="X4LAN_LeakRefresh"/>
+    </do_if>
+    <set_value name="$X4LAN_N" exact="'%s/%s/%s'.[$X4LAN_S.count, $SectorObjects.count, $Leaks.count]"/>
+    <do_if value="not $X4LAN_Same or $X4LAN_N != @$X4LAN_LeakShown">
+     <set_value name="$X4LAN_LeakShown" exact="$X4LAN_N"/>
+     <set_value name="$X4LAN_T" exact="''"/>
+     <do_all exact="$X4LAN_S.count" counter="$X4LAN_I">
+      <set_value name="$X4LAN_T" exact="$X4LAN_T + (if $X4LAN_I gt 1 then ',' else '') + $X4LAN_S.{$X4LAN_I}.macro.id"/>
+     </do_all>
+     <debug_text text="'[X4LAN] LEAK_SPACES spaces=%s objects=%s leaks=%s changed=%s time=%s'.[$X4LAN_T, $SectorObjects.count, $Leaks.count, not $X4LAN_Same, player.age]"/>
+     <remove_value name="$X4LAN_T"/>
+    </do_if>
+    <remove_value name="$X4LAN_L"/>
+    <remove_value name="$X4LAN_S"/>
+    <remove_value name="$X4LAN_E"/>
+    <remove_value name="$X4LAN_I"/>
+    <remove_value name="$X4LAN_N"/>
+    <remove_value name="$X4LAN_Same"/>
+   </actions>
+  </cue>
+ </add>
+ <add sel="/mdscript/cues/cue[@name='Manager']/cues/cue[@name='PlayerChangesSpace']/conditions/check_any">
+  <event_cue_signalled cue="X4LAN_LeakRefresh"/>
+ </add>
+ <replace sel="/mdscript/cues/cue[@name='Manager']/cues/cue[@name='PlayerChangesSpace']/actions/do_if/@value">player.sector or @global.$X4LAN_LeakSpaces.count</replace>
+ <replace sel="/mdscript/cues/cue[@name='Manager']/cues/cue[@name='PlayerChangesSpace']/actions/do_if/add_to_group/@object">if player.sector then player.sector else global.$X4LAN_LeakSpaces.{1}</replace>
+ <add sel="/mdscript/cues/cue[@name='Manager']/cues/cue[@name='PlayerChangesSpace']/actions/do_if/add_to_group" pos="after">
+  <do_if value="@global.$X4LAN_LeakSpaces.count">
+   <clear_group group="$PlayerSpace"/>
+   <do_all exact="global.$X4LAN_LeakSpaces.count" counter="$X4LAN_I">
+    <add_to_group groupname="$PlayerSpace" object="global.$X4LAN_LeakSpaces.{$X4LAN_I}"/>
+   </do_all>
+   <remove_value name="$X4LAN_I"/>
+  </do_if>
+ </add>
+ <add sel="/mdscript/cues/cue[@name='Manager']/cues/cue[@name='PlayerChangesSpace']/actions/do_if/find_station" pos="after">
+  <do_all exact="$PlayerSpace.count - 1" counter="$X4LAN_I">
+   <find_station groupname="$SectorObjects" append="true" multiple="true" excluded="$ExcludedObjects" checkoperational="false" space="$PlayerSpace.{$X4LAN_I + 1}">
+    <match owner="$ExcludedLeakFactions" negateownerfilter="true"/>
+   </find_station>
+  </do_all>
+  <remove_value name="$X4LAN_I"/>
+ </add>
+</diff>

@@ -16,7 +16,7 @@ import subprocess
 import sys
 import time
 
-from . import chatlog, extension, game, instance, ownsettings, profile, steam
+from . import chatlog, extension, game, instance, ownsettings, profile, steam, timelines
 from . import saves as periodic
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -38,6 +38,26 @@ PROBE_REFUSED = re.compile(r'NATIVE_GATE ERROR \[string "[^"]*native_gate_probe\
 # It used to run to end + 3: with a person holding the controls the last two ticks then differed and the summary said
 # desync for a game that had been in sync for its whole played window (9 Nov: window 40..3640, equal through 3641).
 PLAY_TAIL_TICKS = 1
+# A session's length is its pilot window, counted in steps (minutes at 30 a second, build_play_overlay.py): at its end the
+# relay stops every client. A hosted, continued or joined game has none to speak of: NO_LIMIT_MINUTES is the most the gate
+# takes (PILOT_TICK_MAX 8,388,607 steps: 77 hours at 30 Hz, 38 at 60). The sessions of releases up to 0.26 say
+# OLD_LIMIT_MINUTES, which only was the playtest kits' default: it counts as no limit.
+NO_LIMIT_MINUTES = 4660
+OLD_LIMIT_MINUTES = 40
+
+
+def game_minutes(minutes):
+    """The length of a game hosted or continued from a session of `minutes`: its own, the old default as no limit."""
+    return NO_LIMIT_MINUTES if minutes == OLD_LIMIT_MINUTES else minutes
+
+
+def length_text(recipe):
+    """', 20 minutes' for a session that ends by itself, '' for one without a limit (game_minutes)."""
+    minutes = recipe.get('minutes')
+    if not isinstance(minutes, (int, float)) or game_minutes(minutes) >= NO_LIMIT_MINUTES:
+        return ''
+    return f', {minutes:g} minutes'
+
 PLAY_NOTICE = re.compile(r'NATIVE_GATE (DESYNC|RESYNC|CLOCK_SPLIT|STALL|DROP) ')
 # The probe's session end (native_gate_probe.lua, mp_menu: docs/MULTIPLAYER-PAGE.md, "When the session ends"): that X4 is
 # paused on the ended page until its player chooses Quit X4 or Back to the Multiplayer page (SESSION_LEAVE to=page).
@@ -53,6 +73,7 @@ class Options:
     snapshot: Path | None = None
     ticks: int = 1800
     tick_hz: int | None = None  # default: the overlay's native_gate_tick_hz (60 when unset)
+    tick_dynamic: str | None = None  # the relay's --tick-dynamic MIN:MAX ('': a fixed rate); default: the overlay's
     observe: bool = False
     lookahead: int = 0
     timeout: int = 900
@@ -228,6 +249,22 @@ def overlay_tick_hz(overlay):
     return int(m.group(1)) if m else 60
 
 
+def tick_rate_tools():
+    sys.path.insert(0, str(ROOT / 'tools/dev'))
+    import native_gate_tick_rate
+    return native_gate_tick_rate
+
+
+def overlay_tick_dynamic(overlay, tick_hz):
+    """The relay's --tick-dynamic for a session of this overlay: its native_gate_tick_dynamic with the session defaults,
+    '' when it is off, or there is no lockstep session in it."""
+    try:
+        values = overlay_effective(overlay)
+        return tick_rate_tools().session_range(values.get('native_gate_tick_dynamic'), tick_hz)
+    except (OSError, ValueError):
+        return ''
+
+
 def overlay_effective(overlay, clients=2):
     """The overlay's config with the session defaults applied (tools/dev/native_gate_defaults.py): {key: Lua value text}."""
     sys.path.insert(0, str(ROOT / 'tools/dev'))
@@ -271,6 +308,14 @@ def forward_switch(environ):
 
 
 ADAPTIVE_FORWARD = forward_switch(os.environ)
+
+
+def early_switch(environ):
+    """Inputs applied in the step they arrive in (one step less input delay): on unless X4LS_PILOT_EARLY=0."""
+    return environ.get('X4LS_PILOT_EARLY', '1') != '0'
+
+
+PILOT_EARLY = early_switch(os.environ)
 # Overlay settings that need a fixed window (the probe refuses them with native_gate_lookahead = 'adaptive', or they are
 # protocol 3/4 only: hot join, wire crypto, peer links), and a mixed Windows/Linux session (no protocol 5 in the Linux gate).
 FIXED_WINDOW_KEYS = ('native_gate_lookahead', 'native_gate_lookahead_max', 'native_gate_pilot_delay',
@@ -352,7 +397,8 @@ def adaptive_tail():
     """The client config lines of an adaptive session (after the overlay's own, so they win)."""
     return (f"X4LAN_CONFIG.native_gate_lookahead = 'adaptive'\n"
             f'X4LAN_CONFIG.native_gate_lookahead_max = {ADAPTIVE_KMAX}\n'
-            + ('X4LAN_CONFIG.native_gate_adaptive_forward = true\n' if ADAPTIVE_FORWARD else ''))
+            + ('X4LAN_CONFIG.native_gate_adaptive_forward = true\n' if ADAPTIVE_FORWARD else '')
+            + ('X4LAN_CONFIG.native_gate_pilot_early = true\n' if PILOT_EARLY else ''))
 
 
 def adaptive_relay_args():
@@ -360,7 +406,9 @@ def adaptive_relay_args():
     refuse lowering), and the slack only where the link needs more than the LAN window."""
     return (['--lookahead', str(ADAPTIVE_KMAX), '--adaptive', '--adaptive-changes', '--adaptive-raise-settle', '2',
              '--adaptive-slack', str(ADAPTIVE_SLACK), '--adaptive-pilot-max', str(ADAPTIVE_PILOT_MAX)]
-            + (['--adaptive-forward'] if ADAPTIVE_FORWARD else []))
+            + (['--adaptive-forward'] if ADAPTIVE_FORWARD else [])
+            + (['--adaptive-early'] if PILOT_EARLY else [])
+            + (['--adaptive-delay'] if PILOT_EARLY and os.environ.get('X4LS_DELAY_FOLLOWS', '1') != '0' else []))
 
 
 # Test rigs (user, 1 Dec): every live multi-client test on one PC plays as over the internet, at a 150 ms round trip
@@ -427,6 +475,11 @@ def relay_command(o, port, token, run):
     tick_hz = o.tick_hz or overlay_tick_hz(o.overlay)
     if tick_hz != 60:
         cmd += ['--tick-hz', str(tick_hz)]
+    # The dynamic step rate (native_gate_tick_dynamic): protocols 4 and 5; not in a journal replay (its rate is the record's).
+    if (o.adaptive or o.lookahead) and not any(str(a).startswith(('--tick-dynamic', '--replay-journal')) for a in o.relay_args):
+        dynamic = overlay_tick_dynamic(o.overlay, tick_hz) if o.tick_dynamic is None else o.tick_dynamic
+        if dynamic:
+            cmd += ['--tick-dynamic', dynamic]
     if o.observe or o.play:
         cmd += ['--observe', '--status-file', str(run / 'desync-status.json')]
     if o.play:
@@ -521,6 +574,19 @@ def client_tail(arm_at=None, checkpoint_at=None, relay_host=None, adaptive=False
     elif window:
         tail += window_tail(window)
     return tail + test_desync_tail() + parked_tail()
+
+
+def log_rows_line(overlay):
+    """The config line of a client in a release's hosted game: the thinner log (native_gate_log_rows, docs/OVERHEAD.md).
+    '' when the session's own settings name the key (--set "native_gate_log_rows='full'": every player's log as in a test)
+    or this PC's X4LS_LOG_ROWS is full. Only the log differs, so one player's may be full alone."""
+    if os.environ.get('X4LS_LOG_ROWS', '').strip() == 'full':
+        return ''
+    try:
+        own = 'native_gate_log_rows' in (Path(overlay) / 'ui/config.lua.append').read_text(encoding='utf-8')
+    except OSError:
+        own = True
+    return '' if own else "X4LAN_CONFIG.native_gate_log_rows = 'hosted'\n"
 
 
 TEST_DESYNC = re.compile(r'([1-8]):(\d{1,7})(:world)?')
@@ -962,7 +1028,7 @@ def run(o: Options, log=print):
     if not local:
         raise SystemExit('--replay-absent leaves no client to start')
     port, token = o.port or free_udp_port(o.bind if opened else None), secrets.token_hex(16)
-    state = {'run': str(run_dir), 'views': [], 'pids': [], 'relay_pid': None}
+    state = {'run': str(run_dir), 'views': [], 'pids': [], 'relay_pid': None, 'launcher': os.getpid()}   # live while it runs
     save_state(o, state)
     clients, relay, relay_log, files, save_dirs = [], None, None, None, {}
     # Every client arms and loads at the same UTC second (native_gate_arm_at in the probe): after the load the
@@ -999,6 +1065,8 @@ def run(o: Options, log=print):
         if opened:
             from . import hotjoin, joinfiles
             files = joinfiles.FileService(token, o.bind, port, allow=o.allow_from, slots=opened).start()
+            files.offer(joinfiles.SESSION_NAME, joinfiles.write_session(run_dir / 'join-session.json', o.window, o.clients,
+                                                                        o.tick_hz or overlay_tick_hz(o.overlay)))   # a joiner's window
             save_dirs = {k: profile.profile_dir(profile.PROFILES[k - 1]) / 'save' for k in local}
             hosting = hotjoin.HostJoins(files, save_dirs, log)
             o.relay_hook = hosting.line
@@ -1016,6 +1084,7 @@ def run(o: Options, log=print):
             save_state(o, state)
             profile_id = profile.PROFILES[k - 1]
             tail = client_tail(arm_at, o.checkpoint_at, o.bind if remote else None, o.adaptive, o.window)
+            tail += timelines.test_line(k, log)   # a test client's Timelines progress (X4LS_TEST_TIMELINES), else none
             target = extension.compose(o.overlay, view / 'extensions', k, port, token, o.clients, profile_id=profile_id,
                                        config_tail=tail)
             installed = run_dir / f'client{k}' / 'installed'  # the census tools read the installed config here
@@ -1124,16 +1193,26 @@ def join(o: JoinOptions, log=print):
     extension.verify_overlay(o.overlay)
     install = Path(o.game) if o.game else game.find_install()
     game.verify_exe(install)
-    leave = game.leave_out_for(o.snapshot, install, log)   # the DLCs the session's save was made with, as on the host
+    if o.snapshot is None and o.early is not None:   # no join save yet: the session's DLCs from the host overlay's recipe
+        dlcs = o.early.recipe.get('dlcs')
+        if dlcs is None:
+            log('the host overlay names no DLCs (a recipe older than its dlcs field): this X4 runs every installed DLC, '
+                'and one the session lacks puts the joiner in another world from its first step')
+        leave = game.leave_out_used(dlcs, install, 'the session', log)
+    else:
+        leave = game.leave_out_for(o.snapshot, install, log)   # the DLCs the session's save was made with, as on the host
     if o.arm_at is not None and time.time() > o.arm_at - o.startup:
         raise SystemExit(f'the arm time is {round(o.arm_at - time.time())} s away, less than --startup {o.startup} s: '
                          'the host has to start again')
     lanes = Path(o.lanes) if o.lanes else Path(os.path.splitdrive(str(install))[0] + '\\x4ls-lanes')
     run_dir = o.run_dir or o.runs / (time.strftime('%Y%m%d-%H%M%S') + f'-join{o.slot}')
     run_dir.mkdir(parents=True, exist_ok=bool(o.run_dir))
-    state = {'run': str(run_dir), 'views': [], 'pids': [], 'relay_pid': None}
+    state = {'run': str(run_dir), 'views': [], 'pids': [], 'relay_pid': None, 'launcher': os.getpid()}   # live while it runs
     save_state(o, state)
-    view, profile_id, proc, result = lanes / f'c{o.slot}', profile.PROFILES[o.slot - 1], None, {'outcome': 'failed'}
+    # a hot join's view is hj<slot>, never a lobby lane's c<lane>: a second player's lobby on this PC takes lane views
+    # (5 Dec: lobby lane 2 and the first joiner's slot 2 shared c2); a slot that loads with the others keeps c<slot>
+    view = join_view(lanes, o.slot, o.arm_at)
+    profile_id, proc, result = profile.PROFILES[o.slot - 1], None, {'outcome': 'failed'}
     play = Options(clients=o.clients, overlay=o.overlay, snapshot=o.snapshot, tick_hz=o.tick_hz, width=o.width,
                    height=o.height, timeout=o.timeout, play=True, close_when_over=o.close_when_over,
                    ended_waits=o.player_closes,
@@ -1147,8 +1226,12 @@ def join(o: JoinOptions, log=print):
         game.create_view(install, view, leave_out=leave)
         state['views'].append(str(view))
         save_state(o, state)
+        # A player's own join (own settings: a drop-in or hot join from the lobby) tells its own Timelines progress; a
+        # test joiner the X4LS_TEST_TIMELINES ratings of its slot, if any (timelines.py).
+        progress = timelines.own_line(log) if o.own_settings is not None else timelines.test_line(o.slot, log)
         target = extension.compose(o.overlay, view / 'extensions', o.slot, int(port), o.token, o.clients, profile_id=profile_id,
-                                   config_tail=client_tail(o.arm_at, relay_host=host, adaptive=o.adaptive, window=o.window))
+                                   config_tail=client_tail(o.arm_at, relay_host=host, adaptive=o.adaptive, window=o.window)
+                                   + progress)
         installed = run_dir / f'client{o.slot}' / 'installed'
         installed.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(target / 'ui/config.lua', installed / 'x4_lan_lab-config.lua')
@@ -1195,6 +1278,12 @@ def join(o: JoinOptions, log=print):
     (run_dir / 'summary.json').write_text(json.dumps(result, indent=2) + '\n')
     log(f"{result['outcome']}: {run_dir}")
     return result
+
+
+def join_view(lanes, slot, arm_at=None):
+    """The game view of x4ls join's X4: hj<slot> for a hot join (no arm time), never a lobby lane's c<lane>, so a second
+    player's lobby on this PC cannot take or remove it; c<slot> for a slot that loads with the others (--arm-at)."""
+    return Path(lanes) / (f'hj{slot}' if arm_at is None else f'c{slot}')
 
 
 def join_running(o: JoinOptions, log=print):
@@ -1327,7 +1416,7 @@ def capture_once(out, gamestart, game_dir, lanes, timeout, runs, state_dir, log,
     run_dir.mkdir(parents=True, exist_ok=True)
     o = Options(clients=1, overlay=overlay, state=Path(state_dir))
     view, proc, log_name = lanes / 'capture', None, 'x4ls-capture.log'
-    state = {'run': str(run_dir), 'views': [], 'pids': [], 'relay_pid': None}
+    state = {'run': str(run_dir), 'views': [], 'pids': [], 'relay_pid': None, 'launcher': os.getpid()}   # live while it runs
     save_state(o, state)
     try:
         game.create_view(install, view)
@@ -1505,6 +1594,8 @@ def monitor_play(o, run_dir, relay, clients, log):
             for line in tails[k].lines():
                 scan(k, line)
                 chat.line(k, line)
+        keeper.poll(status.get('first_mismatch'))   # saves those rows announced
+        keeper.finish()                             # raw saves still being gzipped
         return {'outcome': 'played', 'ended': ended_text, 'seconds': round(time.time() - started), 'tick': status.get('tick'),
                 'session_ended': {f'client{k}': cause for k, cause in sorted(ended.items())}, 'to_page': bool(to_page),
                 'saves': keeper.summary(),
@@ -1581,7 +1672,7 @@ def monitor_play(o, run_dir, relay, clients, log):
                         errors.write(f'{stamp} client{k} X4 exited with {proc.returncode}\n')
                         errors.flush()
                         log(f'client {k}: X4 exited ({proc.returncode})' + ('' if over else '; the others play on'))
-                if keeper.pending or keeper.milestone_pending or (counts.get('desync') and keeper.frozen_before is None and keeper.kept):
+                if keeper.pending or keeper.milestone_pending or keeper.zipping() or (counts.get('desync') and keeper.frozen_before is None and keeper.kept):
                     keeper.poll(first_desync())
                 # a client paused on its ended page stays open for its player's choice (o.ended_waits)
                 waiting = [k for k, _, _ in clients if k in ended and k not in exited] if o.ended_waits and o.close_when_over else []

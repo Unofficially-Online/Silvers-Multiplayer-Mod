@@ -113,7 +113,7 @@ class FileServiceTests(unittest.TestCase):
         self.assertEqual(self.ask(b'GET / HTTP/1.0\r\n\r\n'), b'NO|request\n')
         self.assertEqual(self.ask(b'X' * 600), b'NO|request\n')
         with self.assertRaisesRegex(ValueError, 'not a join file name'):
-            self.service.offer('session.json', self.dir / 'j600.x4join')
+            self.service.offer('notes.json', self.dir / 'j600.x4join')   # session.json is the session record
         with self.assertRaisesRegex(ValueError, 'not the announced'):
             self.service.offer('j600.x4join', self.dir / 'j600.x4join', '1' * 64)
 
@@ -133,6 +133,30 @@ class FileServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(joinfiles.FetchError, 'not offered by the host within 1 s'):
             joinfiles.fetch('127.0.0.1', self.service.port, TOKEN, 3, 'j702.x4join', self.dir / 'never', retries=0, offer_wait_s=1)
         self.assertLess(time.monotonic() - start, 10)
+
+    def test_the_session_record_gives_a_joiner_the_hosts_window(self):
+        # friendsaves, 5 Dec 2026: a hot join without the host's --window failed at the admission (session_shape). The host
+        # offers its session record; a joiner without --window takes the window from it, a different one is refused before
+        # X4 starts, and a host without the record (an older launcher) leaves the window as given.
+        self.assertIsNone(joinfiles.fetch_session('127.0.0.1', self.service.port, TOKEN, 3, self.dir))   # not offered
+        self.assertIsNone(hotjoin.session_window('127.0.0.1', self.service.port, TOKEN, 3, None, self.dir))
+        self.assertEqual(hotjoin.session_window('127.0.0.1', self.service.port, TOKEN, 3, 4, self.dir), 4)
+        record = joinfiles.write_session(self.dir / 'join-session.json', 6, 2, 30)
+        self.service.offer(joinfiles.SESSION_NAME, record)
+        self.assertEqual(joinfiles.fetch_session('127.0.0.1', self.service.port, TOKEN, 3, self.dir / 'f'),
+                         {'window': 6, 'clients': 2, 'tick_hz': 30})
+        said = []
+        self.assertEqual(hotjoin.session_window('127.0.0.1', self.service.port, TOKEN, 3, None, self.dir, said.append), 6)
+        self.assertIn('measured window of 6', said[0])
+        self.assertEqual(hotjoin.session_window('127.0.0.1', self.service.port, TOKEN, 3, 6, self.dir), 6)
+        with self.assertRaisesRegex(SystemExit, "--window 4 is not the host's window 6"):
+            hotjoin.session_window('127.0.0.1', self.service.port, TOKEN, 3, 4, self.dir)
+        # a host without the record (an older launcher): a fresh service with only the package
+        other = joinfiles.FileService(TOKEN, '127.0.0.1', 0, slots=(3,)).start()
+        try:
+            self.assertEqual(hotjoin.session_window('127.0.0.1', other.port, TOKEN, 3, None, self.dir), None)
+        finally:
+            other.close()
 
     def test_address_filter(self):
         other = joinfiles.FileService(TOKEN, '127.0.0.1', 0)

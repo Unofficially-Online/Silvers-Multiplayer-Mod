@@ -21,12 +21,27 @@ def processes():
     return rows if isinstance(rows, list) else [rows]
 
 
+def names_folder(text, folder):
+    """text (any case, either separator) names folder as a whole path component: the folder followed by a separator, a
+    quote, white space or the end (tools/dev/laptop_run.py names_folder's rule)."""
+    want = str(folder or '').replace('/', BACKSLASH).rstrip(BACKSLASH).lower()
+    text = str(text or '').replace('/', BACKSLASH).lower()
+    if not want:
+        return False
+    at = text.find(want)
+    while at >= 0:
+        end = at + len(want)
+        if end == len(text) or text[end] in (BACKSLASH, '"', "'") or text[end].isspace():
+            return True
+        at = text.find(want, at + 1)
+    return False
+
+
 def lane_processes(lanes, rows=None):
-    """Every process whose image or command line names the lanes directory (for stopping one's own runs)."""
-    want = lanes.replace('/', BACKSLASH).rstrip(BACKSLASH).lower()
+    """Every process whose image or command line names the lanes directory as a whole path component (for stopping one's
+    own runs): never a run whose lanes only begin with the same letters (5 Dec, bare prefixes)."""
     return [row for row in (rows if rows is not None else processes())
-            if want in ((row.get('ExecutablePath') or '') + ' ' + (row.get('CommandLine') or ''))
-            .replace('/', BACKSLASH).lower()]
+            if names_folder((row.get('ExecutablePath') or '') + ' ' + (row.get('CommandLine') or ''), lanes)]
 
 
 def lane_clients(lanes):

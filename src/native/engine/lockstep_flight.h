@@ -145,8 +145,27 @@ static void flight_construct_observe(flight_random_fn random,void *result,void *
         InterlockedIncrement64((volatile LONG64*)&flight_ctor_calls);break;
     }
 }
+/* Every Steering model starts its wander alike on every client (6 Dec, the T2293 split of a user's game).
+ * The constructor draws two angles from its thread's RNG: azimuth +0x33c and polar +0x340. Only the wander 0xecc2d0 reads
+ * them (its callers: MineSteeringBehaviour 0xed7ba0 and RunAwayBehaviour 0xed76d0); each wandering step steers by them and
+ * then moves both by a draw. The models of a loaded save are built during the load, where no RNG is the session's, so every
+ * process had its own angles; the keyed ones above are for fixture actors alone, which a played session does not have.
+ * Seen: tracker mine 2b4fbf, whose save holds its navigation controller, woke at tick 2126 on both clients for the same
+ * target and flew two curves (angles 1.757/0.560 against 6.057/2.272 from tick 1 on, nothing else of the model apart); it
+ * ended 64, 572 or more ticks apart and once hit a station on one client only.
+ * So both start at 0 (straight ahead), whoever builds the model and when; X4's own two draws are still made, and the later
+ * ones are the Agent's keyed stream. A fixture actor gets its keyed angles after this. A hot joiner's model in mid-wander is
+ * the join's to carry (lockstep_join_world.h JOIN_STEER_LOCAL). */
+#define FLIGHT_WANDER 0x33cu
+static volatile LONG64 flight_wander_starts;
+static void flight_wander_start(unsigned char *model) {
+    if(!model || !stats.active) return;
+    memset(model+FLIGHT_WANDER,0,8);
+    InterlockedIncrement64(&flight_wander_starts);
+}
 static void *flight_construct(void *self,void *agent) {
     void *result=((flight_ctor_fn)(thunk+640))(self,agent);
+    flight_wander_start((unsigned char*)result);
     flight_construct_observe((flight_random_fn)(X4P(0x14ddc90)),result,self,agent);
     return result;
 }

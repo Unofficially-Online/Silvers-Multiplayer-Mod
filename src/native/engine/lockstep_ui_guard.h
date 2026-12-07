@@ -51,7 +51,7 @@ typedef struct {
 /* Rows name what a person's events call asked (the Lua C functions AddUITriggeredEvent and SignalObject). */
 enum {UIGUARD_ARGS_NONE=0,UIGUARD_ARGS_UI_EVENT=1,UIGUARD_ARGS_SIGNAL=2};
 #define UIGUARD_ARG_TEXT 20u
-#define UIGUARD_ARGS_TEXT (2u*UIGUARD_ARG_TEXT+2u)
+#define UIGUARD_ARGS_TEXT 96u   /* two arguments of UIGUARD_ARG_TEXT, or a claim's refusal (uiguard_detail) */
 _Static_assert(UIGUARD_ENTRIES<=UIGUARD_MAX,"ui guard table larger than its arrays");
 static const uiguard_entry *uiguard_tab=uiguard_table;
 static unsigned uiguard_count=UIGUARD_ENTRIES;
@@ -66,6 +66,9 @@ static volatile uint64_t uiguard_ret;
 static const char uiguard_empty[1]="";
 typedef struct {uint64_t tick;unsigned index;unsigned char ui_only;char args[UIGUARD_ARGS_TEXT];} uiguard_refusal;
 static uiguard_refusal uiguard_ring[UIGUARD_RING];
+/* Why a claim's handler refused this call (UI_GUARD_REFUSED args=, an entry without arguments of its own): set by the
+ * handler (lockstep_ui_compslot.h), empty none. No ',' or ':' in it (the row's separators). */
+static char uiguard_detail[UIGUARD_ARGS_TEXT];
 static unsigned uiguard_ring_head,uiguard_ring_tail;
 
 static int uiguard_selected(const uiguard_entry *e) {return (uiguard_groups>>e->group)&1u;}
@@ -159,11 +162,13 @@ static int uiguard_decide(uint64_t index,const uint64_t *frame) {
     if(!uiguard_live || uirep_stopped || InterlockedCompareExchange(&uirep_replaying,0,0) || InterlockedCompareExchange(&rid_probe_frame,0,0) ||
        !uirep_local_phase()) {InterlockedIncrement64(&uiguard_passed);return 0;}
     if(e->checkonly>=0 && (uiguard_arg(frame,(unsigned)e->checkonly)&0xffu)) {InterlockedIncrement64(&uiguard_queries);return 0;}
+    uiguard_detail[0]=0;
     {uiguard_claim_handler claim=index<UIGUARD_MAX && uiguard_claimed[index]?uiguard_claim_by[index]:NULL;uint64_t v=0;
      if(claim && claim((unsigned)index,frame,&v)) {uiguard_ret=v;return 1;}}
     if(!uiguard_selected(e)) {InterlockedIncrement64(&uiguard_passed);return 0;}   /* installed for a claim only */
     char args[UIGUARD_ARGS_TEXT];
     int ui_only=uiguard_args_of(uiguard_args_kind[index],(void*)(uintptr_t)uiguard_arg(frame,0),args);
+    if(args[0]=='-' && !args[1] && uiguard_detail[0]) memcpy(args,uiguard_detail,sizeof(args));
     if(ui_only) {   /* runs here, as X4's own; one row */
         InterlockedIncrement64(&uiguard_allowed);
         if(uiguard_ring_head-uiguard_ring_tail<UIGUARD_RING) {

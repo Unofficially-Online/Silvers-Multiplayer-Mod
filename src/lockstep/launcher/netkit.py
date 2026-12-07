@@ -41,7 +41,8 @@ LUA_NUMBER = re.compile(r'-?\d{1,12}(?:\.\d{1,12})?')
 LUA_NAME = re.compile(r'[A-Za-z_][A-Za-z0-9_]{0,63}')
 SET_VALUE_MAX = 400
 TABLE_DEPTH_MAX = 2
-MINUTES_MAX = 600
+MINUTES_MAX = session.NO_LIMIT_MINUTES   # a recipe's session length (the gate's bound)
+SAVE_EVERY_MAX = 600                     # ... and its periodic saves' interval, in minutes
 SESSION_MARKS = (('capture client pid', 0.15), ('saved: ', 0.7), (' play it with', 0.95))
 CAPTURE_TYPICAL_S = 180   # a capture's usual length (ns1: 2.5 minutes), for the progress between its marks
 SESSION_TIME_TEXT = 'about 2 minutes'   # what the page says a new session takes (rk16, 25 Nov: 1 min 55 s for 2 players)
@@ -245,7 +246,22 @@ def host_session_key(kit, players, mode, base_start, open_slots=()):
     dll = kit.gate_dll
     dll_part = sha256_file(dll)[:8] if dll else 'nogate'
     opened = f'-open{"_".join(map(str, sorted(open_slots)))}' if open_slots else ''
-    return f'host-{base_start}-{players}p{opened}-{mode}-{dll_part}-{HOST_SESSION_FORM}'
+    served = f'-srv{server_slot()}' if server_slot() else ''
+    starts = server_starts_args(players) if server_slot() else []
+    if starts:   # its own starts (X4LS_SERVER_STARTS): another session, kept apart
+        served += '-st' + hashlib.sha256(' '.join(starts).encode()).hexdigest()[:8]
+    sets = server_sets_args() if server_slot() else []
+    if sets:     # its own settings (X4LS_SERVER_SETS): another session too
+        served += '-se' + hashlib.sha256(' '.join(sets).encode()).hexdigest()[:8]
+    return f'host-{base_start}-{players}p{opened}{served}-{mode}-{dll_part}-{HOST_SESSION_FORM}'
+
+
+def server_slot(environ=None):
+    """x4ls server (X4LS_SERVER_SLOT, set by netcli.server_request): the headless server's slot, else 0. Its sessions
+    carry native_gate_server_slot in the recipe (new_session_command), so every joiner's overlay has the same line, and
+    are kept under their own key (host_session_key)."""
+    text = ((os.environ if environ is None else environ).get('X4LS_SERVER_SLOT') or '').strip()
+    return int(text) if text.isdigit() and 1 <= int(text) <= 8 else 0
 
 
 def cached_session(kit, players, mode=HOST_SESSION_MODE, base_start=HOST_SESSION_START, open_slots=(), story=None):
@@ -295,6 +311,41 @@ def start_story(base_start, game=None, cache=None, log=print, load=None):
     return bool(row['story'])
 
 
+SERVER_STARTS_ENV = 'X4LS_SERVER_STARTS'
+SERVER_START = re.compile(r'([2-8])=([A-Za-z0-9_]+)')
+
+
+def server_starts_args(players, environ=None):
+    """x4ls server's own starts for its drop-in slots (X4LS_SERVER_STARTS='K=GAMESTART,...', a test rig's: the headless proof
+    puts its two players in different sectors): new-session's --start K=<start> --omit K=world (the slot's start's own ship
+    only, as a hosted game's own_starts), slots 2..players; any other text refused."""
+    text = (os.environ if environ is None else environ).get(SERVER_STARTS_ENV, '').strip()
+    out = []
+    for item in filter(None, (part.strip() for part in text.split(','))):
+        m = SERVER_START.fullmatch(item)
+        if not m or int(m.group(1)) > players:
+            raise SystemExit(f'{SERVER_STARTS_ENV}: {item!r} is not K=GAMESTART for a slot 2..{players}')
+        out += ['--start', f'{m.group(1)}={m.group(2)}', '--omit', f'{m.group(1)}=world']
+    return out
+
+
+SERVER_SETS_ENV = 'X4LS_SERVER_SETS'
+SERVER_SET = re.compile(r'native_gate_[a-z0-9_]+=[^;]+')
+
+
+def server_sets_args(environ=None):
+    """x4ls server's own settings for its session (X4LS_SERVER_SETS='native_gate_KEY=LUA_VALUE;...', a test rig's: the headless
+    proof's per-tick digest parts past the join, an A/B switch): new-session's --set for each, in the recipe every client
+    plays, the joiners too; any other text refused."""
+    text = (os.environ if environ is None else environ).get(SERVER_SETS_ENV, '').strip()
+    out = []
+    for item in filter(None, (part.strip() for part in text.split(';'))):
+        if not SERVER_SET.fullmatch(item):
+            raise SystemExit(f'{SERVER_SETS_ENV}: {item!r} is not native_gate_KEY=LUA_VALUE')
+        out += ['--set', item]
+    return out
+
+
 def new_session_command(kit, players, mode, base_start, out, steam_fix=False, open_slots=(), game=None, lanes=None,
                         focus=True, display=None, gate_dll=None, story=False):
     """x4ls new-session for a hosted game: every slot starts in the session start's own ship; open slots (drop-in) start
@@ -305,9 +356,14 @@ def new_session_command(kit, players, mode, base_start, out, steam_fix=False, op
     display: its monitor. gate_dll: another file than the kit's own (make_release_kit.py, before the kit is written)."""
     command = [sys.executable, str(session.ROOT / 'tools' / 'x4ls.py'), 'new-session', '--base-start', base_start,
                '--players', str(players), '--mode', mode, '--gate-dll', str(Path(gate_dll or kit.gate_dll).resolve()),
+               '--minutes', str(session.NO_LIMIT_MINUTES),
                '--out', str(Path(out).resolve())]   # absolute: new-session runs in this checkout, not where the kit was named
     if open_slots:
         command += ['--open', ','.join(map(str, sorted(open_slots)))]
+    if server_slot():
+        command += ['--set', f'native_gate_server_slot={server_slot()}']   # x4ls server: the same line on every client
+        command += server_starts_args(players)
+        command += server_sets_args()
     if story and players > 1:
         command += ['--story', ','.join(str(k) for k in range(2, players + 1))]
     if game:
@@ -625,6 +681,7 @@ class FolderLock:
 
 def rebuild_session(kit, folder, log=print, run=None):
     recipe = validate_recipe(read_json(folder / SHIPPED_FOLDER / RECIPE))
+    recipe['minutes'] = session.game_minutes(recipe['minutes'])
     fresh = folder / 'overlay.new'
     for leftover in (fresh, folder / 'overlay.new.base', folder / 'overlay.old'):
         shutil.rmtree(leftover, ignore_errors=True)
@@ -912,7 +969,8 @@ def validate_recipe(data):
          and all(LUA_NAME.fullmatch(name.strip()) for name in data['lua_block'].split(',') if name.strip())),
         ('full_logs', isinstance(data.get('full_logs'), bool)),
         ('mixed_platform', isinstance(data.get('mixed_platform', False), bool)),
-        ('save_every', isinstance(data.get('save_every', 0), (int, float)) and 0 <= data.get('save_every', 0) <= MINUTES_MAX),
+        ('save_every', isinstance(data.get('save_every', 0), (int, float)) and 0 <= data.get('save_every', 0) <= SAVE_EVERY_MAX),
+        ('seta', data.get('seta', 'all') in SETA_RULES and not (data.get('mixed_platform') and data.get('seta', 'off') != 'off')),
         ('gate_dll_sha', isinstance(data.get('gate_dll_sha'), str) and bool(HEX64.fullmatch(data['gate_dll_sha']))),
         ('snapshot_sha', isinstance(data.get('snapshot_sha'), str) and bool(HEX64.fullmatch(data['snapshot_sha']))),
         ('session', data.get('session') is None or isinstance(data.get('session'), dict)),
@@ -960,11 +1018,69 @@ def overlay_arguments(recipe, save, gate_dll, out, session_json=None):
         arguments.append('--full-logs')
     if recipe.get('mixed_platform'):
         arguments.append('--mixed-platform')
+    if recipe.get('seta'):
+        arguments += ['--seta', recipe['seta']]   # the host's SETA rule (an older recipe: its sets or the default)
     if session_json:
         arguments += ['--session', str(session_json)]
     for item in recipe['set']:
         arguments += ['--set', item]
     return arguments
+
+
+SETA_RULES = ('all', 'majority', 'host', 'off')   # the host's SETA rule (build_play_overlay.py --seta)
+
+
+def session_seta(recipe):
+    """A recipe's SETA rule: its own, else what its overlay was built with by default."""
+    return recipe.get('seta') or ('off' if recipe.get('mixed_platform') else 'all')
+
+
+def session_with_seta(kit, files, rule, log=print, run=None):
+    """The session to host with the host's SETA rule: unchanged when its recipe has that rule ('' or None: the session's
+    own); else its overlay built again from its recipe with that rule (the session save, its capture and its cache key
+    stay: the rule is the overlay's config, never the capture's), in place of the old one."""
+    if not rule or rule == session_seta(files.recipe):
+        return files
+    if rule not in SETA_RULES:
+        raise KitError(f'SETA: no such rule {rule!r}')
+    log(f'netplay: the session\'s overlay is built again for SETA rule {rule}')
+    return session_changed(kit, files, {'seta': rule}, log, run)
+
+
+def session_unlimited(kit, files, log=print, run=None):
+    """The session to host without the 40-minute end of the sessions made by releases up to 0.26 (session.game_minutes):
+    unchanged when it has another length; else its overlay built again with no limit, so its recipe gives the joiners
+    and the master's relay the same. An overlay that cannot be built again is hosted as it is."""
+    minutes = session.game_minutes(files.recipe.get('minutes'))
+    if minutes == files.recipe.get('minutes'):
+        return files
+    log('netplay: the session\'s overlay is built again without its 40-minute limit')
+    try:
+        return session_changed(kit, files, {'minutes': minutes}, log, run)
+    except (KitError, OSError) as error:
+        log(f'netplay: the session keeps its 40-minute limit ({error})')
+        return files
+
+
+def session_changed(kit, files, changes, log=print, run=None):
+    """The session with its overlay built again from its recipe with `changes`, in place of the old one."""
+    recipe = dict(validate_recipe(dict(files.recipe)))
+    recipe.update(changes)
+    validate_recipe(recipe)   # (not 'majority' or 'host' with Linux PCs)
+    overlay = Path(files.overlay)
+    fresh, old = overlay.with_name(overlay.name + '.changed'), overlay.with_name(overlay.name + '.old')
+    for leftover in (fresh, fresh.with_name(fresh.name + '.base'), old):
+        shutil.rmtree(leftover, ignore_errors=True)
+    build_overlay(recipe, files.snapshot, kit.gate_dll, fresh, log=log, run=run)
+    shutil.rmtree(fresh.with_name(fresh.name + '.base'), ignore_errors=True)
+    overlay.rename(old)
+    try:
+        fresh.rename(overlay)
+    except OSError:
+        old.rename(overlay)   # the session keeps the overlay it had
+        raise
+    shutil.rmtree(old, ignore_errors=True)
+    return session_of_overlay(overlay, files.snapshot)
 
 
 def build_overlay(recipe, save, gate_dll, out, progress=None, log=print, run=None):

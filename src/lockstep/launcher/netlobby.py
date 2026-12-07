@@ -44,7 +44,7 @@ import threading
 import time
 
 from . import ownsettings
-from . import extension, game, hoststarts, instance, lobby, netkit, netplay, netprep, profile, session, steam
+from . import extension, game, hoststarts, instance, lobby, netkit, netplay, netprep, profile, session, steam, timelines
 
 PUMP_S = 0.2
 START_MENU_WAIT_S = 240
@@ -141,6 +141,7 @@ def install_page_only(extensions, show=False, single=False, pipe=None):
 
 class LobbyGame:
     """This lane's X4 (see the module text): started in its view and profile, started again with another session."""
+    hosted_rows = False   # a release's launcher: its games have the thinner log (session.log_rows_line)
 
     def __init__(self, o, install, view, lane, run_dir, record, save_record, log):
         self.o = o
@@ -314,7 +315,8 @@ class LobbyGame:
                 files = self.install_in_place(overlay, seed)
                 config = lobby.session_config(overlay, files, slot, port, token, clients, self.profile_id, None, relay_host,
                                               adaptive=False, window=window,   # a drop-in join: protocol 4 (hot join)
-                                              chat_name=getattr(self.o, 'chat_name', None))
+                                              chat_name=getattr(self.o, 'chat_name', None),
+                                              timelines=timelines.own_line(self.log), hosted_rows=self.hosted_rows)
                 lobby.write_atomic(self.target / 'ui' / 'config.lua', config)
             except (OSError, SystemExit) as error:
                 self.log(f'lobby: the drop-in join starts X4 again: {error}')
@@ -364,6 +366,10 @@ class LobbyGame:
         """The view made again, the extension installed (self.target, self.files), the profile wiped and staged, X4
         started: its process."""
         if self.view.exists():
+            holders = game.view_holders(self.view)
+            if holders:   # another session's live game on this lane's view (a hot join of the same PC): never removed
+                raise SystemExit(f'{self.view} is in use by a running X4 (pid {", ".join(map(str, holders))}) of another '
+                                 'session on this PC: start this lobby on another lane (--lane)')
             game.remove_view(self.view)
         self.leave = self.leave_out(form)
         game.create_view(self.install, self.view, leave_out=self.leave)
@@ -680,7 +686,7 @@ class LobbyBackend(netplay.Backend):
         lines = []
         if own is not None:
             recipe = own.recipe
-            lines.append(f'{own.players} players, {recipe.get("mode", "coop")}, {recipe.get("minutes", "?")} minutes.')
+            lines.append(f'{own.players} players, {recipe.get("mode", "coop")}{session.length_text(recipe)}.')
         lines.append(netplay.IDLE_LINES[0])
         held = ownsettings.held_notice()
         if held:
@@ -961,6 +967,7 @@ def run_once(o, log=print):
         finally:
             finish(o, lobby_game, run_dir, state_file, result, log)
         return result
+    lobby_game.hosted_rows = kit.kind == 'release'
     if kit.kind == 'release':   # an upgrade's installer set the sessions of the release before aside (host-*.kept)
         netkit.restore_kept_sessions(kit, log)
     backend = LobbyBackend(o, kit, lobby_game, run_dir, log)
@@ -1128,7 +1135,8 @@ def play_session(o, flow, lobby_game, start, relay, run_dir, log):
     wait_for_page(lobby_game, start.arm_at - PAGE_WAIT_MARGIN_S, log)
     text = lobby.session_config(start.overlay, lobby_game.files, start.slot, start.port, start.token, start.clients,
                                 lobby_game.profile_id, start.arm_at, start.relay_host, adaptive=start.adaptive,
-                                window=start.window, chat_name=getattr(o, 'chat_name', None))
+                                window=start.window, chat_name=getattr(o, 'chat_name', None),
+                                timelines=timelines.own_line(log), hosted_rows=getattr(lobby_game, 'hosted_rows', False))
     lobby.write_atomic(lobby_game.target / 'ui/config.lua', text)
     installed = run_dir / f'client{o.lane}' / 'installed'
     installed.mkdir(parents=True, exist_ok=True)
@@ -1234,7 +1242,7 @@ def finish(o, lobby_game, run_dir, state_file, result, log):
         except SystemExit as error:
             log(f'lobby: the profile was not collected: {error}')
         if lobby_game.view.exists():
-            game.remove_view(lobby_game.view)
+            game.remove_view_unless_held(lobby_game.view, log)
         from . import hotjoin   # a drop-in game's join saves (about 200 MB each) are the master's now
         hotjoin.remove_join_files({o.lane: profile.profile_dir(lobby_game.profile_id) / 'save'})
     state_file.unlink(missing_ok=True)

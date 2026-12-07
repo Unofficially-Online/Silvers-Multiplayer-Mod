@@ -25,6 +25,16 @@
  *                aim, the same on every client. Nothing is written: the simulation's joints are never touched;
  *   the icon     slot 34 asked by GetAimAssistState (0xb02450, the HUD's aim assist icon, slot 6) for one of this
  *                client's own guns: X4's lock rule on the sample now (paimp_locked_answer).
+ *   the dot      [R] X4 places it (81d700, called by the dot's draw 81bbc0 in slot 10) at the end of the gun's barrel ray by
+ *                0x3db8a0: the gun where it is SIMULATED, while the ship, its guns and the camera are drawn from the view
+ *                caches, where the own-ship prediction has them ahead by the input delay (350 ms at 7 steps and 20 a second).
+ *                So the dots trailed every turn (the user, 6 Dec: asked for the weapon dots to follow at once too). The
+ *                call goes through paimp_dot: X4's point, carried from the simulated gun's frame into the drawn gun's
+ *                (3dde10, the view caches), in every frame. dot=moved/metres mean/max/refused.
+ *   the cursor   the sample is the step's; between two steps the mouse moves on. Each slot 10 call asks X4's cursor ray (719750,
+ *                in the ship's frame; the mouse's place is current in every frame) and turns the sample by what the ray has
+ *                turned since the sample was taken (paimp_refresh; moved= how often). Not for a scripted aim, nor without the
+ *                focus. The step's own sample, which the record carries, stays as it is.
  * The gimbal is presented where X4's IK would put it for the aim, without the turn: X4's own gimbals turn at a limited rate
  * (0xe1f840), which the presentation skips. A gun whose joints are not of that shape (more than PAIMP_JOINTS, an unreadable
  * definition), whose solve does not converge, or without a fresh sample is drawn as simulated (counted).
@@ -36,6 +46,10 @@
 #define PAIMP_VBT_OFFSET 0x2c450c4u     /* the vbtable's offset of the IKValue */
 #define PAIMP_MUZZLE 0x81cb80u          /* (gun, out): the muzzle frame in the gun's frame (81d700's: the dot along its z row) */
 #define PAIMP_LEAD 0x815330u            /* (gun, out, target, space): X4's lead of the gun on the target (the HUD's marker) */
+#define PAIMP_DOT_CALL 0x81bc2eu        /* 81bbc0 (the dot's draw): its call of ... */
+#define PAIMP_DOT_PLACE 0x81d700u       /* (gun, out point, space): the dot's place (pinned by lockstep_pilot_aim.h) */
+#define PAIMP_DOT_STUB 0x8e0u           /* on the slots' near page */
+#define PAIMP_GTR 0x3db8a0u             /* U::Component::GetTransformRelativeTo (pinned by lockstep_gate_sweep.h) */
 #define PAIMP_STATE_RETURN 0xb02558u    /* GetAimAssistState after its slot 34 call at 0xb02552 */
 #define PAIMP_DEF 0x58u                 /* the component's definition (e20370: [owner]+0x58) */
 #define PAIMP_CHAINS 0x1c8u             /* ... its chains: a vector of {begin, end, cap} of joint definitions */
@@ -60,6 +74,8 @@ typedef struct {unsigned char *gun;unsigned count;int shown,locked;paimp_joint j
 typedef struct {
     float *(*muzzle)(void *,float *);                 /* 81cb80 */
     float *(*lead)(void *,float *,void *,void *);     /* 815330 */
+    void (*place)(void *,float *,void *);             /* 81d700 */
+    void (*gtr)(void *,float *,double,void *,unsigned char);   /* 3db8a0 */
 } paimp_fns;
 static paimp_fns paimp_fn;
 static paimp_gun paimp_guns[PFIRE_GUNS];
@@ -69,10 +85,15 @@ static int paimp_armed,paimp_installed,paimp_pins_checked;
 static const char *paimp_why="-";
 typedef float (*paimp_value_fn)(void *);
 static paimp_value_fn paimp_value_original;
-static struct {uint64_t tick;float point[3];unsigned char steer;int valid;} paimp_sample;
+/* point: as sampled; now: as the cursor is in this frame; ray: the cursor's ray when the sample was taken (ray_ok) */
+static struct {uint64_t tick;float point[3],now[3],ray[3];unsigned char steer;int valid,ray_ok;} paimp_sample;
+static uint64_t paimp_refreshed;
 static uint64_t paimp_frames,paimp_guns_seen,paimp_shown,paimp_locks,paimp_points,paimp_rest,paimp_stale,paimp_shape,paimp_unsolved,
     paimp_clamped,paimp_values,paimp_icons,paimp_icon_locks,paimp_samples;
 static float paimp_last_error=-1.0f;
+static int paimp_dot_installed;
+static uint64_t paimp_dots,paimp_dots_refused;
+static double paimp_dot_sum,paimp_dot_max;
 /* The first own gun of the last frame drawn: its presented and simulated joint values, its lock (the trace rows). */
 static struct {uint64_t tick;unsigned count;int locked;float shown[PAIMP_JOINTS],sim[PAIMP_JOINTS];} paimp_last;
 static char paimp_dofs_seen[160]="-";   /* the first own gun's joints as found: type:min:max */
@@ -90,10 +111,34 @@ static int paimp_pins(void) {
     return paimp_pins_checked>0;
 }
 static unsigned paimp_own(void) {return paimp_own_override?paimp_own_override():paim_own_slot();}
+/* X4's ray through the cursor, PAIMP_RAY long, in the slot's ship's frame. */
+#define PAIMP_RAY 100000.0f
+static int paimp_ray(unsigned slot,float out[3]) {
+    unsigned char *ship=slot>=1 && slot<=PILOT_SLOTS?pilot_slots[slot-1].object:NULL,*player=ship?(unsigned char*)uirep_slot_player(slot):NULL;
+    _Alignas(16) float p[4]={0.0f,0.0f,0.0f,0.0f};
+    if(!ship || !player || !pstk_fn.ray) return 0;
+    pstk_fn.ray(player,p,ship,0);
+    if(!isfinite(p[0]) || !isfinite(p[1]) || !isfinite(p[2])) return 0;
+    memcpy(out,p,12);return 1;
+}
+/* One slot 10 call: the sample where the cursor is now (the point keeps its distance). */
+static void paimp_refresh(unsigned slot) {
+    float ray[3];
+    if(!paimp_sample.ray_ok || !pstk_focused() || !paimp_ray(slot,ray)) {memcpy(paimp_sample.now,paimp_sample.point,12);return;}
+    const float share=sqrtf(paim_dot(paimp_sample.point,paimp_sample.point))/PAIMP_RAY;
+    int moved=0;
+    for(unsigned i=0;i<3;i++) {
+        const float d=ray[i]-paimp_sample.ray[i];
+        paimp_sample.now[i]=paimp_sample.point[i]+share*d;
+        if(fabsf(d)>PAIMP_RAY*1e-4f) moved=1;
+    }
+    if(moved) ++paimp_refreshed;
+}
 /* The capture (paim_take) of this client's own slot: its latest aim, as sampled. */
 static void paimp_note_sample(unsigned slot,const float aim[3],unsigned char steer) {
     if(!paimp_armed || slot!=paimp_own()) return;
-    memcpy(paimp_sample.point,aim,12);paimp_sample.steer=steer;paimp_sample.tick=stats.issued;paimp_sample.valid=1;++paimp_samples;
+    memcpy(paimp_sample.point,aim,12);memcpy(paimp_sample.now,aim,12);paimp_sample.ray_ok=!paim_script_on && paimp_ray(slot,paimp_sample.ray);
+    paimp_sample.steer=steer;paimp_sample.tick=stats.issued;paimp_sample.valid=1;++paimp_samples;
 }
 static int paimp_fresh(void) {
     return paimp_sample.valid && paimp_sample.tick<=stats.issued && stats.issued-paimp_sample.tick<=PAIMP_SAMPLE_AGE;
@@ -116,7 +161,7 @@ static int paimp_aim_now(unsigned slot,unsigned char *gun,void *space,float poin
     int aiming=0;
     paim_quiet=1;
     if(steer&PAIM_STEER_MANUAL) {
-        pstk_identity(t);pstk_fn.transform(ship,t,space,0);pstk_apply(t,paimp_sample.point,q);
+        pstk_identity(t);pstk_fn.transform(ship,t,space,0);pstk_apply(t,paimp_sample.now,q);
         if(isfinite(q[0]) && isfinite(q[1]) && isfinite(q[2])) {
             aiming=1;
             if(point) memcpy(point,q,12);
@@ -292,6 +337,7 @@ static int paimp_enter(void) {
     if(slot<1 || slot>PILOT_SLOTS || !pfire_slots[slot-1].leased) return 0;
     if(!paimp_fresh() || !(space=paimp_space(slot))) {++paimp_stale;return 0;}
     const pfire_slot *f=&pfire_slots[slot-1];
+    paimp_refresh(slot);
     paimp_active=1;
     for(unsigned i=0;i<f->count && i<PFIRE_GUNS;i++) {
         const pfire_gun *pg=&f->guns[i];
@@ -319,7 +365,44 @@ static int paimp_enter(void) {
 static void paimp_leave(int entered) {
     if(entered) {paimp_active=0;paimp_gun_count=0;}
 }
+/* The dot's place (81d700) for the dot's draw: X4's, then from the simulated gun's frame into the drawn gun's. */
+static void paimp_dot(void *gun,float *out,void *space) {
+    paimp_fn.place(gun,out,space);
+    _Alignas(16) float sim[16],drawn[16];float local[3],at[3];double now=0;
+    if(!paimp_armed || !gun || !space || !pstk_fn.transform || !paimp_fn.gtr || GetCurrentThreadId()!=ui_thread ||
+       !InterlockedCompareExchange(&render_rng_in_slot,0,0)) return;
+    if(!pfire_now(&now)) {++paimp_dots_refused;return;}
+    pstk_identity(sim);paimp_fn.gtr(gun,sim,now,space,0);
+    pstk_identity(drawn);pstk_fn.transform(gun,drawn,space,0);
+    const float d[3]={out[0]-sim[0],out[1]-sim[1],out[2]-sim[2]};
+    local[0]=paim_dot(d,sim+4);local[1]=paim_dot(d,sim+8);local[2]=paim_dot(d,sim+12);
+    for(unsigned i=0;i<3;i++) at[i]=local[0]*drawn[4+i]+local[1]*drawn[8+i]+local[2]*drawn[12+i]+drawn[i];
+    if(!isfinite(at[0]) || !isfinite(at[1]) || !isfinite(at[2])) {++paimp_dots_refused;return;}
+    const double m[3]={(double)at[0]-out[0],(double)at[1]-out[1],(double)at[2]-out[2]},moved=sqrt(m[0]*m[0]+m[1]*m[1]+m[2]*m[2]);
+    memcpy(out,at,12);
+    ++paimp_dots;paimp_dot_sum+=moved;if(moved>paimp_dot_max) paimp_dot_max=moved;
+}
+/* The call's 32-bit distance, one atomic write (the call lies over a 16-byte border, inside a cache line); only the frame
+ * thread, which this runs on, draws dots. */
+static int paimp_dot_site(int on) {
+    unsigned char *site=X4B(pnat_base,PAIMP_DOT_CALL);DWORD old,ignored;
+    if(paimp_dot_installed==on) return 1;
+    if(site[0]!=0xe8 || (!pslot_page && !(pslot_page=pslot_alloc_page()))) return 0;
+    const LONG stock=(LONG)((intptr_t)(X4B(pnat_base,PAIMP_DOT_PLACE))-(intptr_t)(site+5)),ours=(LONG)((intptr_t)(pslot_page+PAIMP_DOT_STUB)-(intptr_t)(site+5));
+    if(on) {
+        if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_EXECUTE_READWRITE,&old)) return 0;
+        pview_abs_jump(pslot_page+PAIMP_DOT_STUB,(void*)paimp_dot);
+        if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) return 0;
+        FlushInstructionCache(GetCurrentProcess(),pslot_page,PVIEW_PAGE);
+    }
+    if(!VirtualProtect(site,5,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    const int ok=InterlockedCompareExchange((volatile LONG*)(site+1),on?ours:stock,on?stock:ours)==(on?stock:ours);
+    VirtualProtect(site,5,old,&ignored);FlushInstructionCache(GetCurrentProcess(),site,5);
+    if(ok) paimp_dot_installed=on;
+    return ok;
+}
 static void paimp_uninstall(void) {
+    if(paimp_dot_installed) (void)paimp_dot_site(0);
     if(paimp_installed && pnat_swap8(X4B(pnat_base,PAIMP_VALUE_VTABLE)+PAIMP_VALUE_SLOT,(void*)paimp_value_get,(void*)(X4P(PAIMP_VALUE_THUNK)),1))
         paimp_installed=0;
 }
@@ -335,7 +418,12 @@ static int paimp_arm(int on) {
     if(!pnat_swap8(X4B(pnat_base,PAIMP_VALUE_VTABLE)+PAIMP_VALUE_SLOT,(void*)(X4P(PAIMP_VALUE_THUNK)),(void*)paimp_value_get,1)) {
         paimp_why="value_slot";return 0;
     }
-    paimp_installed=1;paimp_sample.valid=0;paimp_armed=1;paimp_why="armed";return 1;
+    paimp_installed=1;paimp_sample.valid=0;paimp_armed=1;paimp_why="armed";
+    paimp_fn.place=(void(*)(void*,float*,void*))(void*)(X4P(PAIMP_DOT_PLACE));
+    paimp_fn.gtr=(void(*)(void*,float*,double,void*,unsigned char))(void*)(X4P(PAIMP_GTR));
+    /* without it (the near page missing, X4's call not as it was) the dots stay at the simulated ship, as before */
+    if(!hash_ok(X4P(PAIMP_GTR),0x40u,GSW_GTR_SHA) || !paimp_dot_site(1)) paimp_why="armed_no_dots";
+    return 1;
 }
 static void paimp_restore(void) {
     paimp_uninstall();
@@ -349,6 +437,8 @@ static int paimp_status(char *out,size_t cap) {
         (unsigned long long)paimp_stale,(unsigned long long)paimp_shape,(unsigned long long)paimp_unsolved,(unsigned long long)paimp_clamped,
         (unsigned long long)paimp_values,(unsigned long long)paimp_icon_locks,(unsigned long long)paimp_icons,(double)paimp_last_error,
         paimp_dofs_seen);
+    if(n>0 && (size_t)n<cap) n+=snprintf(out+n,cap-(size_t)n," moved=%llu dot=%d/%llu/%.3g/%.3g/%llu",(unsigned long long)paimp_refreshed,paimp_dot_installed,(unsigned long long)paimp_dots,
+        paimp_dots?paimp_dot_sum/(double)paimp_dots:0.0,paimp_dot_max,(unsigned long long)paimp_dots_refused);
     /* last=<tick>:<lock>:<shown>/<simulated>,... (radians) */
     if(n>0 && (size_t)n<cap) n+=snprintf(out+n,cap-(size_t)n," last=%llu:%d",(unsigned long long)paimp_last.tick,paimp_last.locked);
     for(unsigned k=0;n>0 && (size_t)n<cap && k<paimp_last.count;k++)
@@ -361,7 +451,7 @@ static int lua_pilot_aim_present(lua_State *L) {
     p_lua_pushnumber(L,ok);p_lua_pushlstring(L,paimp_why,strlen(paimp_why));return 2;
 }
 static int lua_pilot_aim_present_status(lua_State *L) {
-    char out[768];int n=paimp_status(out,sizeof(out));
+    char out[2048];out[0]=0;int n=srow_done("pilot_aim_present_status",out,sizeof(out),paimp_status(out,sizeof(out)));
     if(n>(int)sizeof(out)-1) n=(int)sizeof(out)-1;
     p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;
 }

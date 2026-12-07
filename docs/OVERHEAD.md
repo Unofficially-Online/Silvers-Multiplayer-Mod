@@ -95,6 +95,205 @@ failed lookup as a named one's hit.
 - What grows in a field is X4's own work per region cell and the gate's waits for X4's passes (the region pass,
   the nav mesh builds), not this sort.
 
+### The sort's kept plans (`native_gate_gravidar_plans`)
+
+The sort read every zone of every sector list at every step (two guarded reads a zone) and asked the identity
+tables for its key: ~2,500 zones a step in the battle, 0.9 ms of the step in the sample of 3 Dec, to find the
+same order as the step before nearly every time. The gate keeps a sector's plan now: the zones' runtime IDs in
+address order, their keys and classes, the permutation and the counts. A sort whose runtime IDs equal the kept
+ones takes the kept permutation; the zones without a saved ID (the created and the unnamed ones) are asked
+again whenever the created table's generation is another, and the sector is planned anew when one of them
+answers differently. A saved ID belongs to its runtime ID for as long as the identity table is sealed; the plans
+are used only then and dropped when the table is sealed anew. The runtime IDs are read in one guarded pass. The
+order, the counters and the order digest are those of the full plan (the gate test compares them); the
+permutation, the neighbour remap, the settle and their checks are unchanged. The row has
+`plans=taken/made asks=N`; `native_gate_gravidar_plans=false` plans every sector at every step (the
+measurement's "before").
+
+In the two-player battle of 4 Dec (second test PC, 8,400 ticks): 153 sector plans taken a step, 0.4 made, about
+375 keys asked (the zones without a saved ID: the created table changes at every step of a battle); the sort and
+its settle take 0.69-0.71 ms a step, of which the permutation of ~1,600 groups in ~122 sector lists and its way
+back are the larger part. Both clients had the same order digest and the same plan counters at every row.
+
+The same head with the plans off against on, two runs side by side on the second test PC (4 Dec, the same battle,
+8,400 ticks, both in sync to the end): 0.76 and 0.77 ms a step off, 0.63 and 0.67 ms on. The plans save about
+0.1 ms of a step (15%); the permutation and the settle are the rest and are done at every step either way.
+
+## The gate's stack walks (`native_gate_unwind_fast`)
+
+Some hooks of the gate answer by who called: `view_ui_scope` (`lockstep_view_points.h`) is asked at every
+evaluation of an object's level on the frame thread that no flag has classified yet, and looks through up to 62
+frames for a camera event, the UI's Move or the render's Move; `animl_local_context`
+(`lockstep_anim_listeners.h`, the animation clock's caller) looks for the component cache build; a dozen others
+walk less often. Every walk went frame by frame through Windows' unwinder (the function table lookup and
+`RtlVirtualUnwind`). In the sampled two-player battle of 3 Dec the two callers above were 1.84 and 1.44 ms of a
+step, 3.3 of the 3.4 ms the gate's own code took.
+
+A flag set at each scope's entry would need an entry and an exit hook on every one of those X4 functions (the
+camera's body, two Move functions, the cache build), in hot code, and is only the same answer if every way out is
+hooked too. The walk stays; a frame got cheap instead (`lockstep_unwind.h`, "kept unwinds"):
+
+- What the unwinder does at a return address is fixed while the code there is the same: the frame's size and
+  where the caller's saved registers lie. The first walk through an address takes both from the unwinder's own
+  answer (its context pointers) and keeps them by the address, with 32 bytes of the code at it, the frame
+  register's distance from the stack pointer where the function has one, and the generation of the gate's own
+  stub entries.
+- A later walk applies the kept frame: a table lookup, the 32 bytes compared with the memory, the distance
+  compared, a few loads. Anything that does not match takes the unwinder for that frame, as before, and is
+  learned again. Only X4's image, the gate's own module and the gate's stubs are kept; every other module's frames
+  go through the unwinder every time.
+- The answers are the unwinder's by construction, and checked: every 256th walk is made both ways and compared.
+  A difference counts in `fast_failures` (the `UNWIND` status row; the degraded watch makes it an ERROR row),
+  the full walk's frames are the answer, and the kept unwinds are off for the rest of the session.
+  `native_gate_unwind_fast='verify'` compares every walk (tests), `false` switches them off (the measurement's
+  "before").
+- The `UNWIND` row is written on every status tick now: `captures`, `fast`, `hits` and `misses` (frames taken
+  from the table and from the unwinder), `learned`, `verified`, `fast_failures`, and `walk_us`, the time inside
+  the walks summed over every thread (processor ticks around each walk).
+
+Measured on 4 Dec (second test PC, X4 9.00, two players far apart in battles, 150 ms round trip, 8,400 ticks):
+
+| | walks a step | per walk | per step |
+|---|---:|---:|---:|
+| every walk made both ways (`'verify'`) | 1,950-1,970 | 2.35 us | 4.6 ms |
+| kept unwinds (the gate's own value) | 1,900-1,920 | 0.74-0.76 us | 1.41-1.45 ms |
+| the unwinder alone (`false`, the "before") | 1,900-1,920 | 1.48-1.49 us | 2.82-2.86 ms |
+
+The last two lines are one pair of runs side by side (the same head, `false` against the gate's own value, both
+in sync to tick 8399 with no error): the kept unwinds halve the walks, 1.4 ms of a step. Steps a second were
+14.4 without and 14.6-14.8 with them; with two runs sharing the PC that difference is inside the noise, the
+figures per walk are measured in the gate.
+
+- The verify run compared every walk: 14,944,138 on client 1 and 14,769,995 on client 2, `fast_failures=0`,
+  `faults=0`, in sync to the last tick, no error row.
+- 94% of the frames come from the table. 1.7 frames of a walk belong to other modules (the thread's start in the
+  system libraries, Lua) and go through the unwinder.
+- What is left is the number of walks, about 1,900 a step: the next section.
+
+### Fewer walks: the frame thread's scope flags (`native_gate_scope_flags`)
+
+A profile of the far-apart battle on rc3 (5 Dec, stack samples of the frame thread) had the walks at 1.25 ms of a
+step, kept unwinds and all, and 1.0 ms of that under the animation clock's context: it asks `view_ui_scope` (one
+walk of up to 62 frames) and then looks for a cache build (a second walk of 32) for every sequence it may hold. 90%
+of those samples had no `BuildCache` on the stack; not one view walk had a frame of the camera events' function.
+
+Both walks answer "is function F active on this thread", and a return address in F's body is on a thread's stack
+only while F is active there. The gate counts entries and exits instead (`lockstep_scope_flags.h`):
+
+- The camera events' function `0x97dff0`, `U::Component::BuildCache` and the render's `Move` get an entry jump to
+  a wrapper that counts up on the frame thread, calls X4's function through a trampoline and counts down when it
+  returns or an exception unwinds through it. Other threads pass through. The UI's `Move` has such a count already
+  (`uirep_ui_depth`, the replay's entry hook).
+- While the counts a question needs are zero, its walk could find nothing and is not made: the view scope is then
+  what its flags alone say (`view_ui_scope_of` with no frames), the cache question is "no". While one is not zero
+  the walk runs as before and decides, with its own frame limits. So the answers are the walk's by construction.
+- The counts start at the install, inside a frame. They are used from the first entry of the UI's `Move` on the
+  frame thread whose stack, walked to the thread's root, holds none of the three bodies (`ready=1`), and for that
+  thread alone.
+- Checked: every 256th spared walk is made anyway and compared; `native_gate_scope_flags='verify'` compares every
+  one. A difference, or a foreign change of one of the three entries (checked on every gate tick), counts in
+  `failures=` of the `SCOPE_FLAGS` row (an ERROR row through the degraded watch), the walk's answer is the one given,
+  and the flags are not used again in the session. Nothing here stops a session; a refusal at the arming is an ERROR
+  row and the walks go on.
+- The three entries are pinned by other modules too (the region camera, the animation listeners, the render split,
+  the join): their pins read X4's bytes through the gate's patch view, and the join takes the jump for one of ours.
+  `tests`: `test_lockstep_scope_flags.h` installs on a mapped X4.exe of either build and runs X4's own render `Move`
+  through the wrapper.
+
+A default (`native_gate_scope_flags=true`); `false` leaves the entries alone (the measurement's "before"). Left as
+walks: the created IDs' caller (`rid_frames_of`), the view rows' trigger and the UI's lazy queries, 0.2 ms a step
+together in that profile, and the clock's questions inside a cache build.
+
+Measured on 5 Dec (second test PC, X4 9.00, the two-player far-apart battle, 150 ms round trip, 8,400 ticks, two
+runs side by side in each round, all four in sync to tick 8399 with no error and the same ERROR rows as each other;
+client 1, client 2):
+
+| | walks a step | their time a step |
+|---|---:|---:|
+| flags off, round 1 | 1,993, 1,960 | 1.76, 1.72 ms |
+| flags off, round 2 | 2,043, 2,019 | 1.88, 1.86 ms |
+| flags on (the default) | 376, 386 | 0.42, 0.42 ms |
+
+- `'verify'` (round 1, beside the first off run): the view question was asked 7.28 and 7.17 million times and spared
+  all but 92 of them, the cache question 5.82 and 5.71 million times and spared 5.29 and 5.11 million (91% and 90%);
+  every spared one was walked and compared: `failures=0` on both clients. With the flags on, 28,449 + 20,644 and
+  28,006 + 19,973 of them were compared (every 256th), `failures=0`.
+- The flags were ready at tick 1 (the first entry of the UI's `Move`), `intact=1` to the end, `busy=0` at the install.
+- Entries counted in 8,360 ticks: `BuildCache` 83.9 million (10,000 a step), the render's `Move` 9,600 to 10,000,
+  the camera events' function 26. The wrapper's cost at 10,000 entries a step is not measurable beside the cache
+  build itself (1.7 ms a step in the profile).
+- So the walks cost 1.4 ms a step less (of 38 to 41 ms). The steps a second of the pair do not show it: 24.2 with
+  the flags against 24.8 without, because the two runs did not have the same machine. Every part of the step the
+  change cannot touch (the pin checks, the created IDs, the probe's pilot inputs, capture and digest) took 6 to 11%
+  longer in the run with the flags, and in round 1 the run that walked and compared everything was 0.2 ms a step
+  faster than the plain one beside it. A profile of the frame thread, or the pair again with the slots swapped,
+  would settle the wall time; the times above are measured inside the gate around each walk.
+
+## On the highways (`perfhw`, 5 Dec 2026)
+
+The highway scenarios (`action_tests.py highway_laps`, `perfhw`) never rode before 5 Dec: snapshot 005's player
+knows Argon Prime alone (1 sector of 152, no gate of 323), and X4's autopilot from the map plans over known gates
+and highways only. Plain X4 without the mod does the same from the same place
+(`tools/dev/plain_control/x4mp_plain_control`, run with `laptop_run.py vanilla --extension`): X4 reports no path
+(estimate -1), the ship flies off and stops 2 km beside the gate, at the spot where the mod's players 1 and 2
+stopped; with unknown gates allowed it joins the local highway, jumps and rides. The scenarios make their route
+known first now (script op `known_obj`), and `perfhw` rides on after an exit (`--rides-only`). Player 1 alone then
+rides as plain X4 does (the first ride 22 s after the start, 37 s in Hatikvah's Choice's highway).
+
+Two players, 150 ms round trip, X4 9.00, second test PC, 12,000 ticks, both runs side by side and in sync to the
+end with no error: player 2 jumps to Hatikvah's Choice I, rides its highway into Silent Witness I and then rides
+the ring highways and their gates on (in a highway from tick 1,121 to tick 9,483 at least, but for a moment at
+each change; measured over ticks 1,100 to 11,900); player 1 waits in Grand Exchange I. The same DLL with the kept unwinds and the kept sort plans off, and on:
+
+| per client (1, 2) | off | on |
+|---|---|---|
+| steps a second | 29.3, 28.6 | 28.9, 28.3 |
+| step: mean / p99 / max ms | 34.2, 35.0 / 110, 107 / 1,233, 1,214 | 34.7, 35.4 / 116, 110 / 1,644, 1,619 |
+| steps over 100 ms / over 250 ms, of 10,800 | 120, 118 / 7, 3 | 119, 119 / 8, 4 |
+| stack walks a step | 218, 366 | 218, 365 |
+| ... their time a step | 0.38, 0.51 ms | 0.23, 0.30 ms |
+| the radar sort a step | 0.83, 0.83 ms | 0.73, 0.73 ms |
+| the probe's frame, pin checks and created IDs | 4.1, 3.9 ms | 4.1, 4.0 ms |
+
+- The scene runs at the session's 30 steps a second on that PC, so steps a second say nothing here; the two
+  switches save 0.25 to 0.3 ms of a 34 ms step. The rider's client makes more stack walks than the waiting
+  one (366 against 218 a step).
+- The worst steps are not ours. The longest of each run (1.2 and 1.6 s, at another tick in each run, both clients
+  at the same tick) is the wait for the tick's inputs (`wait_us`), nothing inside the step. The next ones are X4's
+  simulation at the same ticks in both runs (5841: 330-430 ms, 7361: 240-430 ms, 4069: 240-270 ms) and one wait
+  for X4's region pass (7363: 245-270 ms): the rider's arrivals, the subject of the work on the arrival freeze.
+- The scenario's own hop model does not fit X4: X4's autopilot to a gate flies through it and ends on the other
+  side, where the ship drifts back into the ring highway and rides on without the autopilot (plain X4 does the
+  same). `highway_laps` waits for a stop in front of the gate and reports the long ride as `stuck`; for the
+  benchmark the endless ride is the load that was wanted.
+
+## The path determinism walk (`native_gate_path_det_fast`, 5 Dec 2026)
+
+**Profile.** 2 clients, battle session, stack samples. `path_det_frame` costs 1.29 ms a step:
+- the batch walk, 0.54
+- key lookups, 0.14
+- X4's own refresh work, 0.25
+- our loop, 0.15
+- `NAV_LOCAL_HOLD`'s hook on each refresh, 0.09
+- the order/stamp hash, 0.08
+
+**What `native_gate_path_det_fast` does** (on by default):
+- the walk calls X4's refresh directly (hook cost gone);
+- it asks only the created table for a member the sealed saved table did not know;
+- it hashes 64-bit words (`hash_v=2`).
+
+**Proof.** Check mode found 0 key mismatches in 1.09M checks, and both runs stayed in sync.
+
+**Gain.** Only about 0.06 ms a step: the key cache is positional (`path_det_seq[k]`), and the hash's samples are memory stalls.
+
+**Parked for later.**
+- **A runtime-keyed key cache.** A map runtime → (saved, class, created generation, sealed miss), shared by the travel
+  snapshot. It keeps its answers when the batch list shifts: the 33% of frames with a rebuild gave 24.9M full lookups in
+  pda. Expected about −0.15 ms a step; check mode compares every reused answer.
+- **Skipping the walk when the batches are unchanged** (up to 0.54 ms a step). It needs X4-side change signals: batch
+  assign/remove, controller replacement, runtime ID changes. Before trusting any signal, a check mode walks every frame
+  and compares.
+
 ## The log (`native_gate_row_detail`)
 
 A `DebugError` call is one write of X4's log, and X4 puts a separator line before and after it. The rows "written
@@ -116,6 +315,25 @@ them `shared=0`, the expected case), 32% X4's separator lines.
 Nothing of the comparison changes: every tick is sampled, hashed and reported, the census runs at its stride, and
 the desync report reads the same rows.
 
+Proof with the release rows (4 Dec, second test PC, two players far apart, 150 ms): a seeded desync
+(`X4LS_TEST_DESYNC=2:7000:world`) was named by the relay at tick 7000 for slot 2 at once; the census at 7200
+differed and named 2,893 objects (the capture at 5400 had agreed), and the kept `PRESENT_RNG` rows were written
+at the stop.
+
+### A hosted game's log (`native_gate_log_rows`)
+
+A client's log grew by about 117 MB an hour at 30 Hz (the 35 Hz hand test of 6 Dec, after its start): 76 MB module status
+rows every 60 steps, 20 MB `RUNTIME_IDS_CALLER`. In a release's hosted, continued and joined games the launcher sets
+`native_gate_log_rows = 'hosted'`: status rows every 240 steps, the caller table every 1800 (an estimated 45 MB an hour).
+
+- The status ticks between still ask every module. The rows of the last 8 such ticks are kept in memory and written after
+  one `STATUS_ROWS why= first= last= ticks=` line: before a stop or a failure, and once this client hears of a desync (the
+  relay's word, about a second later) or of a dropped player. So the rows before any of these are in the log as before.
+  From a desync or a drop every status tick is written for 1800 steps, and the caller table once; a stop writes the table
+  too. Only a crash of X4 itself loses the kept rows (up to 240 steps of them, where it was up to 60).
+- Every row again: `--set "native_gate_log_rows='full'"` in the session (every player), or `X4LS_LOG_ROWS=full` in one PC's
+  environment. `x4ls play`, hand tests and action tests never have the thinner log.
+
 ## A parked host (`native_gate_parked`, `X4LS_PARKED`)
 
 See docs/LAUNCHER.md "A parked host" for the switch. The gate's part is `lockstep_parked.h`:
@@ -134,6 +352,70 @@ See docs/LAUNCHER.md "A parked host" for the switch. The gate's part is `lockste
   guards around it (the render RNG split, the local runtime IDs) assume it, and skipping it on one client is a
   bigger step than leaving out a picture.
 
+Live on 4 Dec (second test PC, X4 9.00, two players far apart in battles, 150 ms, `X4LS_PARKED=1:30`, 8,400
+ticks): in sync to the last tick, no error row; `PARKED_STOP stage=restored stride=30 skipped=8123 drawn=280
+failures=0`.
+
+| | parked host (client 1) | the other client | client 1 without parking (run of the same scene) |
+|---|---:|---:|---:|
+| GPU, 3D engine | 0.4% | 3.1% | 2.9% |
+| GPU memory | 1.76 GB | 1.75 GB | 1.87 GB |
+| processor | 1.31 cores | 1.41 cores | 1.34 cores |
+| the frame's render part of a step | 0.8 ms | 6.6 ms | 6.8 ms |
+
+Parking frees the GPU. The processor saving is small in a battle: the simulation is the load there, and the
+MoveWorker's render preparation still runs (see above).
+
 The earlier start was a Vulkan layer that discards the draws of test clients (`VK_LAYER_X4MP_discard`, branch
 `contrib/ferrite-testpc`, not merged): X4 still records every pass on the CPU and the GPU does nothing. The gate's
 branch needs no layer and saves the CPU side as well; the two can be combined.
+
+## Arrival loads: keep and preload (`native_gate_shape_keep`, `native_gate_shape_preload`)
+
+The `sync` shape order loads a missing collision file synchronously on the MoveWorker. In `perfhw` most of the rider's
+arrival hitches are those loads. X4's cache drops a file once only the cache holds it (the collector 0xb2b90 in every
+Scene::Step), so the same files loaded again and again. Two players, 150 ms, 9.00, 12,000 ticks, mixed runs (one client
+with, one without), all in sync to the end:
+
+| run | client with | client without |
+|---|---|---|
+| mix1, keep | 1,330 loads, 0 repeats; 1.40 s after tick 600 in 34 windows of 60 ticks, worst 186 ms | 3,207 loads, 1,884 repeats; 2.47 s in 70 windows, worst 224 ms |
+| pre1, preload by asset type | 47,800 files of every kind queued, private 12.3 GB (9.6 without); loads slower | keep only |
+| pre2-pre4, preload filtered | nothing queued (refused) | keep only |
+
+- Keep (a session default, rc3) holds one reference on every collision file the builder asked for: a file loads
+  once a session, for about +60 MB private.
+- Preload (off; measurement key) would load every collision file in the background before it is needed. The builder's
+  keys are of X4's generic file type 15 (60,000 entries, 43,394 registered), and nothing found so far tells a
+  collision file from any other there: every registered entry has the same factory (+0x50; pre3: 43,394 of 43,394), and
+  the entry's +0x28 is not an MSVC std::string (pre4: every one of 59,856 reads refused). The count guard refused each
+  time, so pre2-pre4 cost nothing. What is left after keep is first visits: about 0.9-1.4 s of loads after tick 600 in
+  `perfhw`, worst windows 80-200 ms. A next try needs the file name of an entry (the loader's open call 0x14baa42
+  gets entry+0x28 and the factory object; read what it does with it), or the list of a sector's collision keys.
+
+## The mod's overhead after rc3's batch 30 (6 Dec 2026)
+
+Two real clients on the second test PC, the 62-ship battle (spawned by client 1 alone), X4's hotfix, 150 ms, in sync to the
+end (tick 12,640). Client 1's step is 36.4 ms: 1.9 the main thread's wait for the mass traffic and region passes, 6.6 the
+pathing pass and our work around it, 1.7 the radar, 4.3 our own code in many pieces, the largest the created IDs' sweep
+(0.6, main thread) and the census (0.4). Tools: an external stack sampler of the MoveWorker, and of the Gravidar, mass
+traffic and region threads.
+
+What the threads behind the waits do, ms per step:
+
+| Thread | busy | of it |
+|---|---|---|
+| mass traffic | 2.15 | 1.8 in SetEvent: X4's reader locks signal at every release, nobody waits |
+| region | 1.66 | 1.34 our own `rc_fs_generate` (quiet cells), 11,255 cells a pass against 37 regions each |
+| Gravidar | 5.1 | 2.4 walking the published objects for the radar ones (0x85dbe0: cache misses), 0.65 unit lookups, 0.7 the pair checks, 0.45 the applies, 0.3 poses |
+
+Much of our own code's time is memory X4 reads next anyway, so removing a hook does not save its whole share.
+
+### Check turns (`native_gate_check_turns`, 16 in the gate)
+
+Ten modules' checks read most of the code the gate compares each tick: the region camera's pins, the exact reciprocal's
+windows, the solver sites (2,299), view points, mass traffic, temp zones, order canon, shape order, nav octree, nav mesh.
+They run at every 16th gate tick, each at another one, so a change there still ends the session within about half a second.
+On every tick stay: every module's failure counter, all other checks, and `gate_sites_owned` (every module's own hook
+sites). 1 is the measurement's "before". In the run above, client 1 with 16 and client 2 with 1: the checks took 0.55 and
+1.16 ms a step.

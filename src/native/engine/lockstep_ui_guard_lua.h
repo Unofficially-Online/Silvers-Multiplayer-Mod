@@ -29,6 +29,14 @@ static int lua_ui_compslot(lua_State *L) {
     if(ok) return 1;
     p_lua_pushlstring(L,uirep_arm_why,strlen(uirep_arm_why));return 2;
 }
+/* gate.ui_compslot_talk(): the person this client's player clicked on foot since the last call (its runtime ID in decimal),
+ * nil none (lockstep_ui_compslot.h, talk). */
+static int lua_ui_compslot_talk(lua_State *L) {
+    char text[24];const uint64_t person=accept_ui() && uics_armed?uics_talk_take():0;
+    if(!person) {p_lua_pushnil(L);return 1;}
+    const int n=snprintf(text,sizeof(text),"%llu",(unsigned long long)person);
+    p_lua_pushlstring(L,text,(size_t)n);return 1;
+}
 /* gate.ui_reload_hold(): X4's UI reloads wait for the session's end (lockstep_ui_reload_hold.h). After gate.pilot_stock,
  * before the first admitted tick. 1, or 0 and the reason. */
 static int lua_ui_reload_hold(lua_State *L) {

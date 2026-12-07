@@ -154,6 +154,14 @@ static uint64_t prng_effect_with(uintptr_t back,void *a1,void *a2,void *a3,void 
             return result;
         }
     }
+    if(!live) {
+        /* outside admitted frames (the load): the effect's view objects take this client's own IDs (lockstep_runtime_ids.h
+         * rid_load_effect_depth) */
+        volatile uint64_t result=0;++rid_load_effect_depth;
+        __try {result=original(a1,a2,a3,a4,a5,a6,a7,a8,a9,a10);}
+        __finally {--rid_load_effect_depth;}
+        return result;
+    }
     if(!traced) return original(a1,a2,a3,a4,a5,a6,a7,a8,a9,a10);
     /* a traced call that keeps the word it found: what it found and what it drew from it */
     uint64_t *word=prng_word_test?prng_word_test():actor_all_tls_rng();

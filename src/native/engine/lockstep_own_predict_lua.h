@@ -19,6 +19,14 @@ static int lua_own_predict(lua_State *L) {
     if(ok) return 1;
     p_lua_pushlstring(L,why,strlen(why));return 2;
 }
+/* gate.own_predict_feel(stop, turns, zones, smooth), 0|1 each, before gate.own_predict (an identical rerun later succeeds): a
+ * ship that stops dead is drawn standing; the turn models scored on turning steps; the lead kept over a zone border; the drawn
+ * speed without jumps. Returns 1 or 0. */
+static int lua_own_predict_feel(lua_State *L) {
+    double v[4];int ok=accept_ui();
+    for(unsigned i=0;i<4;i++) {v[i]=p_lua_tonumber(L,(int)i+1);ok=ok && (v[i]==0 || v[i]==1);}
+    p_lua_pushnumber(L,ok && opred_feel((int)v[0],(int)v[1],(int)v[2],(int)v[3]));return 1;
+}
 static int lua_own_predict_frame(lua_State *L) {
     double tick=p_lua_tonumber(L,1);char out[2048];const char *why="ui";int n=0;
     if(accept_ui() && stats.active && boot_phase==3 && isfinite(tick) && floor(tick)==tick && tick>=1 && tick<9007199254740992.0 &&
@@ -51,6 +59,6 @@ static int lua_own_predict_hud_status(lua_State *L) {
     p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;
 }
 static int lua_own_predict_status(lua_State *L) {
-    char out[16384];int n=accept_ui() && opred_armed?opred_status(out,sizeof(out)):0;
+    char out[16384];out[0]=0;int n=srow_done("own_predict_status",out,sizeof(out),accept_ui() && opred_armed?opred_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }

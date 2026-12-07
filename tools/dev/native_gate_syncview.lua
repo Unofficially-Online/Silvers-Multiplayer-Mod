@@ -10,6 +10,7 @@
 --   window k 2  pilot 4   relay | direct | LAN (region)   (the connection's kind, never an address: M.mode_text)
 --   players: slot, name in the slot's colour, ping
 --   uptime 06:52   X4 Online 0.24.0 (gate 1a2b3c4d)
+-- The box (not the page) also has the performance: speed, whom the game waits for, where this PC's step goes (below).
 -- The box is off by default; native_gate_sync_view = {overlay = true} shows it from the start (showcase, streaming).
 -- The verdict is the relay's: it compares every client's digest of every step. A relay of an older release sends no
 -- sync view: "sync unknown (older relay)". Rows: SYNCVIEW_START, SYNCVIEW_SHOWN, SYNCVIEW_TOGGLE, SYNCVIEW_FRAME_ERROR,
@@ -28,7 +29,7 @@ M.VIEW_TYPE = 'syncview'
 M.FONT = 'Zekton bold fixed'   -- one width per character: digits stay in place from one frame to the next
 M.FONTSIZE = 9
 M.ROW_HEIGHT = 15
-M.WIDTH = 430                  -- 1080p pixels (Helper.scaleX scales them with X4's UI scale)
+M.WIDTH = 530                  -- 1080p pixels (Helper.scaleX scales them with X4's UI scale): about 73 characters
 M.MARGIN = 12
 M.REFRESH_S = 0.25             -- the view's numbers are read again this often
 M.STATUS_S = 60                -- a SYNCVIEW_STATUS row this often (real seconds)
@@ -82,6 +83,41 @@ local function pairs_of(text)
   return out
 end
 
+-- NGSYNC's held field ('1:0,2:413'): {slot = percent of the last seconds the game waited for that player}.
+function M.shares(text)
+  local out = {}
+  for slot, value in pairs(pairs_of(text)) do
+    out[slot] = (tonumber(value) or 0) / 10
+  end
+  return out
+end
+
+-- NGSYNC's rate field ('25:2:a', the dynamic step rate): {hz, slot (the PC with the least room), why (a that PC, b the
+-- connection, c the most allowed, d it rises)}.
+function M.rate_of(text)
+  local hz, slot, why = tostring(text or ''):match('^(%d+):(%d+):([a-d])$')
+  return hz and {hz = tonumber(hz), slot = tonumber(slot), why = why} or nil
+end
+
+-- What sets the step rate now, in words; nil without the dynamic step rate.
+function M.rate_text(view)
+  local rate = view.sync and view.sync.age <= M.STALE_S and view.sync.rate
+  if not rate then
+    return nil
+  end
+  local text = ''
+  if rate.why == 'a' and rate.slot == view.slot then
+    text = '   as fast as this PC can'
+  elseif rate.why == 'a' and rate.slot > 0 then
+    text = '   as fast as ' .. tostring(view.names and view.names[rate.slot] or ('player ' .. rate.slot)):sub(1, 24) .. "'s PC can"
+  elseif rate.why == 'b' then
+    text = '   as fast as the connection allows'
+  elseif rate.why == 'c' then
+    text = '   the most'
+  end
+  return rate.hz .. ' steps a second (automatic)' .. text
+end
+
 -- gate.sync_view()'s text ("age_ms=.. count=.. refused=.. view=<NGSYNC fields>") as a table, nil without one.
 function M.parse(text)
   if type(text) ~= 'string' then
@@ -105,7 +141,7 @@ function M.parse(text)
   end
   return {age = age / 1000, count = tonumber(text:match('count=(%d+)')), compared = tonumber(f[1]),
     mismatches = tonumber(f[2]) or 0, first = tonumber(f[3]), diverged = f[4] == '1', digests = pairs_of(f[5]), rtt = rtt,
-    k = tonumber(f[7]), pilot = tonumber(f[8])}
+    k = tonumber(f[7]), pilot = tonumber(f[8]), held = f[9] and M.shares(f[9]) or nil, rate = M.rate_of(f[10])}
 end
 
 -- The verdict line: (text, colour name).
@@ -216,6 +252,19 @@ function M.note_out(sync)
   log(string.format('SYNCVIEW_OUT first=%d compared=%s mismatches=%d diverged=%s digests=%s', sync.first,
     tostring(sync.compared or '-'), tonumber(sync.mismatches) or 0, tostring(sync.diverged == true),
     #digests > 0 and table.concat(digests, ',') or '-'))
+  if type(X4LAN_STATUS_ROWS) == 'function' then   -- the module statuses a hosted game's log left out until now (the probe)
+    pcall(X4LAN_STATUS_ROWS, 'desync')
+  end
+end
+
+function M.hz_now()   -- the step rate now (the dynamic step rate moves it: lockstep_tick_rate.h)
+  if M.cfg.native_gate_tick_dynamic and M.gate and type(M.gate.tick_now) == 'function' then
+    local ok, hz = pcall(M.gate.tick_now)
+    if ok and tonumber(hz) then
+      return tonumber(hz)
+    end
+  end
+  return tonumber(M.cfg.native_gate_tick_hz) or 60
 end
 
 function M.read()
@@ -238,7 +287,7 @@ function M.read()
   view.sync = M.parse(text)
   M.note_out(view.sync)
   view.step, view.game, view.slot, view.clients = step, game_time(), M.slot, M.clients
-  view.target = tonumber(M.cfg.native_gate_tick_hz) or 60
+  view.target = M.hz_now()
   view.uptime = t - (M.started_at or t)
   view.release = M.release
   local names = {}
@@ -258,6 +307,296 @@ function M.read()
   view.mode = M.mode_text(okn and network or nil)
   M.view = view
   return view
+end
+
+-- ---- performance (6 Dec, the Ctrl+Shift+S box only) ---------------------------------------------------------------
+-- What the game's speed is, whom it waits for and where this PC's step goes, in ms, the biggest part first. Everything
+-- here is read from counters the gate and the relay keep anyway, and only while the box is on (M.on): closed, it costs
+-- the one test of M.on in M.update. Open, one gate.frame_timing and one gate.render_split per step (the last step's
+-- values), and once a second the sums; every figure is a second's mean. M.perf.cost_us: what that takes per UI frame
+-- (SYNCVIEW_STATUS perf_us=), and it counts as the mod's own time.
+--
+-- The step, on the main thread (gate.frame_timing, lockstep_gate_timing.h): wait + pace + frame + outside = the wall time
+-- per step (what 1000 / steps a second says). Busy = frame + outside, of it:
+--   pre      the gate before the step: join (X4's traffic and region passes are waited for), the rest is ours
+--   sim      the MoveWorker's step: the pathing join (gate.travel_determinism_status sum_join_*, of its wait the end spent
+--            on the radar alone: gate.gravidar_overlap_status sum_wait_us), our Lua (M.probe_us), the render preparation
+--            (slot10_us), and all else X4 simulates, which only the stack sampler can split further
+--   other    busy - pre - sim: drawing and what runs beside nothing
+-- wait holds both the time kept free to run at the fixed rate and the wait for the other players (the in-between pictures
+-- are drawn in it: lockstep_render_frames.h rf_boundary), so it is split by the rate: what a step took beyond the longer
+-- of its slot (1000 / rate) and this PC's own work was spent on the others.
+-- Other players' own step times are not on the wire; the relay sends how long the game waited for each (NGSYNC held).
+M.HISTORY = 40                 -- seconds of the little graph
+M.WORST_S = 60                 -- the worst step is the last minute's
+M.SLOW_HELD = 8                -- % of the time waited for a player from which the box names it
+
+local function gate_text(name)
+  local f = M.gate and M.gate[name]
+  if type(f) ~= 'function' then
+    return nil
+  end
+  local ok, text = pcall(f)
+  return ok and type(text) == 'string' and text or nil
+end
+
+local function field(text, name)   -- ' name=123' (the leading space: 'wait_us' is not 'sum_wait_us')
+  return text and tonumber(text:match(' ' .. name .. '=(%-?%d+)')) or nil
+end
+
+function M.wall()   -- seconds of real time
+  local g = M.gate
+  if g and type(g.qpc_us) == 'function' then
+    local ok, us = pcall(g.qpc_us)
+    if ok and type(us) == 'number' then
+      return us / 1e6
+    end
+  end
+  return M.now()
+end
+
+function M.perf_reset()
+  M.perf = {n = 0, sim = 0, join = 0, slot10 = 0, probe = 0, self_us = 0, updates = 0, worst = 0, history = {}}
+  M.probe_us = nil
+end
+
+-- Every UI frame while the box is on: the last step's values, once per step.
+function M.perf_sample()
+  local p = M.perf
+  local text = gate_text('frame_timing')
+  if not text then
+    return
+  end
+  local frames, wait, frame, outside = text:match('^frames=(%d+) wait_us=(%d+) frame_us=(%d+) outside_us=(%d+)')
+  if not frames or frames == p.frames then
+    return
+  end
+  local first = p.frames == nil
+  p.frames, p.text = frames, text
+  if first then
+    return
+  end
+  p.n = p.n + 1
+  p.sim = p.sim + (field(text, 'sim_us') or 0)
+  p.join = p.join + (field(text, 'join_us') or 0)
+  local split = gate_text('render_split')
+  p.slot10 = p.slot10 + (tonumber(split and split:match('slot10_us=(%d+)')) or 0)
+  p.probe = p.probe + (tonumber(M.probe_us) or 0)
+  local step = tonumber(wait) + tonumber(frame) + tonumber(outside) + (field(text, 'pace_us') or 0)
+  if step > p.worst then
+    p.worst = step
+  end
+end
+
+local SUMS = {wait = 'sum_wait_us', frame = 'sum_frame_us', outside = 'sum_outside_us', pre = 'sum_pre_us', pace = 'sum_pace_us'}
+
+local function counters()
+  local text = M.perf.text
+  if not text then
+    return nil
+  end
+  local c = {steps = tonumber(M.perf.frames)}
+  for name, key in pairs(SUMS) do
+    c[name] = field(text, key)
+    if not c[name] then
+      return nil
+    end
+  end
+  local travel = gate_text('travel_determinism_status')
+  local a, b, d = field(travel, 'sum_join_pre_us'), field(travel, 'sum_join_wait_us'), field(travel, 'sum_join_post_us')
+  c.path = a and b and d and a + b + d or nil
+  c.radar = field(gate_text('gravidar_overlap_status'), 'sum_wait_us')
+  local rf = gate_text('render_frames_status')
+  local drawn, extra = field(rf, 'steps'), field(rf, 'rframes')
+  if drawn and extra and drawn > 0 then
+    c.pictures = drawn + extra + (field(gate_text('render_midstep_status'), 'draws') or 0)
+  end
+  return c
+end
+
+-- Once a second: the means since the last time (M.perf.now), nil while there are none.
+function M.perf_second()
+  local p, t = M.perf, M.wall()
+  if p.at and t - p.at < 1 and t >= p.at then
+    return
+  end
+  local c = counters()
+  local was, dt = p.was, p.at and t - p.at
+  p.at, p.was = t, c
+  local n, steps = p.n, c and was and c.steps - was.steps or 0
+  -- the box was hidden, the game stood (a load, a pause) or the counters began again: start over, show nothing false
+  if not c or not was or n < 1 or steps < 1 or dt > 10 then
+    p.n, p.sim, p.join, p.slot10, p.probe, p.self_us, p.updates, p.worst = 0, 0, 0, 0, 0, 0, 0, 0
+    if was and dt and dt <= 10 and p.now then
+      p.now.sps, p.now.fps = 0, nil
+    end
+    return
+  end
+  local function per(name)
+    local x = c[name] and was[name] and (c[name] - was[name]) / steps / 1000
+    return x and x >= 0 and x or nil
+  end
+  local function mean(name)
+    return p[name] / n / 1000
+  end
+  local hz = M.hz_now()
+  local slot = 1000 / hz
+  local now = {sps = steps / dt, hz = hz, slot = slot}
+  if c.pictures and was.pictures then
+    now.fps = (c.pictures - was.pictures) / dt
+  end
+  local busy = per('frame') + per('outside')
+  local idle = per('wait') + per('pace')
+  now.busy, now.total = busy, busy + idle
+  local others = math.max(0, math.min(idle, now.total - math.max(slot, busy)))
+  local joined = math.min(mean('join'), per('pre'))
+  local panel = p.updates > 0 and p.self_us / n / 1000 or 0
+  local mod = per('pre') - joined + mean('probe') + panel
+  local path, radar = per('path'), per('radar')
+  if path and radar then
+    radar = math.min(radar, path)
+    path = path - radar
+  end
+  local known = (path or 0) + (path and radar or 0) + mean('slot10') + mean('probe') + panel
+  local step = math.max(0, math.min(mean('sim'), busy - per('pre')))
+  local world = math.max(0, step - known)
+  local parts = {}
+  local function add(name, ms, quiet)
+    if ms then
+      parts[#parts + 1] = {name = name, ms = ms, quiet = quiet, at = #parts}
+    end
+  end
+  add('Ships, AI, scripts, physics, menus', world)
+  add('Ship pathfinding', path)
+  add('Radar', path and radar)
+  add('Preparing the picture', mean('slot10'))
+  add('Traffic and asteroid fields', joined)
+  add('X4 Online itself', mod)
+  add('Waiting for the other players', others, true)
+  add('Spare time at this speed', idle - others, true)
+  local sum = 0
+  for _, part in ipairs(parts) do
+    sum = sum + part.ms
+  end
+  add('Other (drawing, sound)', math.max(0, now.total - sum))
+  table.sort(parts, function(a, b)
+    if (a.quiet or false) ~= (b.quiet or false) then
+      return not a.quiet   -- the work first, then the waiting
+    end
+    if a.ms ~= b.ms then
+      return a.ms > b.ms
+    end
+    return a.at < b.at
+  end)
+  now.parts, now.others, now.idle = parts, others, idle
+  p.cost_us = p.updates > 0 and p.self_us / p.updates or nil
+  local h = p.history
+  h[#h + 1] = {t = t, ms = p.worst / 1000}
+  while #h > M.WORST_S do
+    table.remove(h, 1)
+  end
+  p.now = now
+  p.n, p.sim, p.join, p.slot10, p.probe, p.self_us, p.updates, p.worst = 0, 0, 0, 0, 0, 0, 0, 0
+  if not p.mem_at or t - p.mem_at >= 5 then
+    p.mem_at = t
+    local bytes = tonumber((gate_text('memory_status') or ''):match('^private=(%d+)'))
+    p.gb = bytes and bytes > 0 and bytes / 2 ^ 30 or nil
+  end
+end
+
+-- '.' a second whose worst step was fine, ':' a slow one (over 1.5 steps' time), '#' a stutter (over 3), newest last;
+-- and the worst of them all (ms, seconds ago).
+function M.perf_history()
+  local p = M.perf
+  local out, worst, at = {}, 0, nil
+  local slot = p.now and p.now.slot or 33
+  for i, second in ipairs(p.history) do
+    if second.ms >= worst then
+      worst, at = second.ms, second.t
+    end
+    if i > #p.history - M.HISTORY then
+      out[#out + 1] = second.ms > 3 * slot and '#' or second.ms > 1.5 * slot and ':' or '.'
+    end
+  end
+  return table.concat(out), worst, at and math.max(0, math.floor((p.at or at) - at)) or 0
+end
+
+-- Who sets the pace, in words: (text, colour name).
+function M.perf_verdict(view)
+  local now = M.perf.now
+  if now.sps < 0.5 then
+    return 'the game stands still', 'text_warning'
+  end
+  if now.sps >= 0.97 * now.hz then
+    return 'full speed', 'text_positive'
+  end
+  local held = view.sync and view.sync.age <= M.STALE_S and view.sync.held or nil
+  local slot, most
+  for s, share in pairs(held or {}) do
+    if not most or share > most or (share == most and s < slot) then
+      slot, most = s, share
+    end
+  end
+  if most and most >= M.SLOW_HELD then
+    if slot == view.slot then
+      return 'this PC is the slowest: the others wait for it', 'text_warning'
+    end
+    return 'waiting for ' .. tostring(view.names and view.names[slot] or ('Player ' .. slot)):sub(1, 24), 'text_warning'
+  end
+  if now.busy > now.slot then
+    return string.format('this PC needs %.0f ms a step, full speed allows %.0f', now.busy, now.slot), 'text_warning'
+  end
+  if now.others > 0.1 * now.total then
+    return 'waiting for the other players or the connection', 'text_warning'
+  end
+  return 'a little under full speed', 'text_normal'
+end
+
+-- The box's lines: the verdict, the performance, then the session's lines; M.lines alone until there are figures.
+function M.box_lines(view)
+  local lines = M.lines(view)
+  local now = M.perf and M.perf.now
+  if not now then
+    return lines
+  end
+  local out = {lines[1]}
+  local function row(label, text, colour, slot)
+    out[#out + 1] = {label = label, text = text, color = colour, slot = slot}
+  end
+  row('Speed', string.format('%.1f of %d steps/s   %.2fx real time%s', now.sps, now.hz, now.sps / now.hz,
+    now.fps and string.format('   %d fps', math.floor(now.fps + 0.5)) or ''))
+  local rate = M.rate_text(view)
+  if rate then
+    row('Rate', rate)
+  end
+  local text, colour = M.perf_verdict(view)
+  row('', text, colour)
+  local graph, worst, ago = M.perf_history()
+  row('Last min', string.format('%s  worst step %.0f ms, %d s ago', graph, worst, ago))
+  local sync = view.sync
+  local fresh = sync and sync.age <= M.STALE_S
+  for slot = 1, tonumber(view.clients) or 0 do
+    local ms, held = fresh and sync.rtt[slot], fresh and sync.held and sync.held[slot]
+    local name = type(view.names) == 'table' and view.names[slot] or ('Player ' .. slot)
+    row(slot == 1 and 'Players' or '', (string.format('%d %-16s %-12s %s', slot, tostring(name):sub(1, 16), ms and ('ping ' .. ms .. ' ms') or '',
+      held and string.format('game waited for it %d%%', math.floor(held + 0.5)) or ''):gsub('%s+$', '')), nil, slot)
+  end
+  local pilot = sync and sync.pilot or view.pilot
+  if pilot then
+    row('Input', string.format('%d ms from key to ship (%d steps)', math.floor(pilot * now.total + 0.5), pilot))   -- at today's step time
+  end
+  row('This PC', string.format('%.1f ms a step%s', now.total, M.perf.gb and string.format('   X4 uses %.1f GB', M.perf.gb) or ''))
+  for _, part in ipairs(now.parts) do
+    local bars = math.min(20, math.floor(20 * part.ms / math.max(now.total, 0.001) + 0.5))
+    row('', string.format('%-34s %5.1f %s', part.name, part.ms, string.rep('|', bars)), part.quiet and 'text_lowlight' or nil)
+  end
+  for i = 2, #lines do
+    local line = lines[i]
+    if not line.slot and line.label ~= 'Speed' then
+      out[#out + 1] = line.label == 'This PC' and {label = 'Mine', text = line.text, color = line.color} or line
+    end
+  end
+  return out
 end
 
 -- The connection in words, NEVER an address (0.25.1 showed the relay's IP here, so a stream of the box or the page showed
@@ -407,7 +746,8 @@ function M.row_color(i)
   return color(row and row.color or 'text_normal') or color('text_normal') or {r = 255, g = 255, b = 255, a = 100}
 end
 
-M.ROWS = 14   -- rows of the box (the lines of 8 players fit)
+M.MIN_ROWS = 14
+M.ROWS = M.MIN_ROWS   -- rows of the box: as many as its lines (M.fit_rows), at least these
 
 local function scaled(value)
   return (type(Helper) == 'table' and type(Helper.scaleX) == 'function') and Helper.scaleX(value) or value
@@ -579,12 +919,50 @@ function M.update()
   end
   M.frames = (M.frames or 0) + 1
   M.poll_key()
+  if not M.on then
+    M.perf = nil   -- closed: nothing is measured
+    return M.draw()
+  end
+  local g = M.gate
+  local clock = g and type(g.qpc_us) == 'function' and g.qpc_us or nil
+  local start = clock and clock()
+  if not M.perf then
+    M.perf_reset()
+  end
+  pcall(M.perf_sample)
+  pcall(M.perf_second)
+  M.draw()
+  if start and M.perf then
+    M.perf.self_us = M.perf.self_us + (clock() - start)
+    M.perf.updates = M.perf.updates + 1
+  end
+end
+
+-- The box as tall as its lines: one built for another count is built again.
+function M.fit_rows()
+  local rows = math.max(M.MIN_ROWS, M.rows and #M.rows or 0)
+  if rows ~= M.ROWS then
+    M.ROWS = rows
+    if M.shown then
+      M.hide()
+    end
+  end
+end
+
+-- The lines (every REFRESH_S) and the box, every frame.
+function M.draw()
   local t = M.now()
   if not M.read_at or t - M.read_at >= M.REFRESH_S then
     M.read_at = t
     pcall(M.read)
     if M.view then
-      M.rows = M.lines(M.view)
+      local ok, rows = pcall(M.box_lines, M.view)
+      M.rows = ok and rows or M.lines(M.view)
+      if not ok and not M.perf_failed then
+        M.perf_failed = true
+        log('SYNCVIEW_FRAME_ERROR performance ' .. tostring(rows))
+      end
+      M.fit_rows()
     end
     -- X4 reads a function cell when its frame is updated, not by itself: the shown box is updated whenever its lines
     -- changed (0.24.1 never did: its box kept the numbers of its first frame, live 2 Dec), as the chat does.
@@ -621,9 +999,10 @@ function M.status()
   local t = tonumber(M.now()) or 0
   local fps = M.status_at and t > M.status_at and (M.frames - (M.status_frames or 0)) / (t - M.status_at) or nil
   M.status_at, M.status_frames = t, M.frames
-  log(string.format('SYNCVIEW_STATUS frames=%d fps=%s ctypes=%s on=%s shown=%s shows=%d layer=%d:%s', M.frames,
+  log(string.format('SYNCVIEW_STATUS frames=%d fps=%s ctypes=%s on=%s shown=%s shows=%d layer=%d:%s%s', M.frames,
     fps and string.format('%.0f', fps) or '-', tostring(M.ctypes() or '-'), tostring(M.on == true),
-    tostring(M.shown == true), M.shows or 0, M.LAYER, layer_text()))
+    tostring(M.shown == true), M.shows or 0, M.LAYER, layer_text(),
+    M.perf and M.perf.cost_us and string.format(' perf_us=%.0f', M.perf.cost_us) or ''))
 end
 
 -- o: {cfg, gate, slot, clients, release, network = function() -> the lobby state's network}

@@ -80,7 +80,9 @@ class ClaimTests(unittest.TestCase):
         construction = {'SetConstructionSequenceFromConstructionMap', 'CancelConstruction', 'SetStationModuleLoadoutLevel',
                         'ReserveBuildPlot', 'ExtendBuildPlot', 'PayBuildPlotSize', 'RemoveBuildPlot2', 'RemoveBuildStorage'}
         ships = {'AddBuildTask6', 'SetBuildTaskTransferredMoney', 'SellPlayerShip'}   # own companies: buy, upgrade, repair, sell
-        self.assertEqual(scoped, construction | ships)
+        boarding = {'CreateBoardingOperation', 'UpdateBoardingOperation', 'AddAttackerToBoardingOperation', 'UpdateAttackerOfBoardingOperation',
+                    'RemoveAttackerFromBoardingOperation', 'StartBoardingOperation', 'AbortBoardingOperation'}   # the slot's own faction boards
+        self.assertEqual(scoped, construction | ships | boarding)
         claims = {c['name']: c for c in uib.claims()}
         self.assertTrue(scoped <= set(claims))
         self.assertTrue(all(claims[n]['family'] == 'build' and claims[n]['slots'] == 'ANY' for n in construction))

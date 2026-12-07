@@ -1,6 +1,7 @@
 /* Production observer, owned synthetic memory and executable ABI probes only.
  * Pinned EXE ranges are read into owned fixture memory; its registry resolver
  * executes only on synthetic pages. No game/module launch or file writes. */
+#define X4LAN_GATE_TEST   /* compile only what these tests reach (lockstep_gate.c) */
 #include "lockstep_gate.c"
 #ifdef NDEBUG
 #undef NDEBUG

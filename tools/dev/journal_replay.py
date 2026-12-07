@@ -59,6 +59,7 @@ def prepare(run, session, out, dll=None, sets=()):
     shutil.copytree(session / 'overlay', out / 'overlay')
     shutil.copy2(session / 'session-save.xml.gz', out / 'session-save.xml.gz')
     shutil.copy2(run / 'native-inputs.jsonl', out / 'journal.jsonl')
+    shutil.copy2(run / 'relay.log', out / 'recorded-relay.log')
     if dll:
         shutil.copy2(dll, out / 'overlay' / 'native' / 'x4lan_gate_64.dll')
     if sets:
@@ -77,7 +78,7 @@ def play_line(out, info, ticks=None):
     out = Path(out)
     return (f'X4LAN_REPLAY_INPUTS=1 python tools/x4ls.py play --overlay "{out / "overlay"}" --snapshot "{out / "session-save.xml.gz"}" '
             f'--clients {info["players"]} --net-delay 0 --ticks {ticks or info["last_tick"]} -- '
-            f'--replay-journal "{out / "journal.jsonl"}" --replay-plan {info["plan"]}')
+            f'--replay-journal "{out / "journal.jsonl"}" --replay-log "{out / "recorded-relay.log"}" --replay-plan {info["plan"]}')
 
 
 def main(argv=None):

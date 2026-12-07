@@ -323,6 +323,7 @@ static void test_crash_note(void) {
      * writes a CRASH_FIRST_CHANCE line, at most CRASH_NOTE_FIRST of them, and handles nothing; one elsewhere writes a
      * CRASH_FIRST_CHANCE_OUTSIDE line from its own budget. */
     {   unsigned char *saved_image=image;static unsigned char fake_image[64];void *saved_address=test_crash_record.ExceptionAddress;
+        __typeof__(stats.active) first_active=stats.active;stats.active=0;crash_note_teardown=0;   /* no session teardown here */
         image=fake_image;crash_note_first_count=crash_note_outside_count=0;test_crash_record.ExceptionAddress=fake_image+8;
         assert(crash_note_first_chance(&info)==EXCEPTION_CONTINUE_SEARCH && crash_note_first_count==1);
         test_crash_record.ExceptionAddress=(void*)(uintptr_t)0x10;
@@ -342,7 +343,41 @@ static void test_crash_note(void) {
         crash_note_quiet=(LONG)GetCurrentThreadId()+4;
         assert(crash_note_first_chance(&info)==EXCEPTION_CONTINUE_SEARCH && crash_note_outside_count==1);
         crash_note_quiet=0;
-        image=saved_image;test_crash_record.ExceptionAddress=saved_address;crash_note_first_count=crash_note_outside_count=0;}
+        image=saved_image;test_crash_record.ExceptionAddress=saved_address;crash_note_first_count=crash_note_outside_count=0;stats.active=first_active;}
+    /* From a world teardown on (appStateFlags & 8 seen once: kept after the flag is down): every first-chance exception but a
+     * thread name notice writes a CRASH_FIRST_CHANCE_AFTER line, CRASH_NOTE_AFTER at most, access violations too; none before
+     * a teardown was seen. The process-exit line (DllMain) names the teardown, the filter set and this thread's chain. A
+     * re-arm (the start menu's UI) puts the gate's filter back when another took its place and says so. */
+    if(image) {
+        uint32_t *flags=(uint32_t*)(X4P(MT_APP_FLAGS));const uint32_t kept_flags=*flags;const DWORD kept_code=test_crash_record.ExceptionCode;
+        __typeof__(stats.active) kept_active=stats.active;stats.active=0;
+        crash_note_after_count=0;crash_note_teardown=0;test_crash_record.ExceptionCode=0xc000001du;*flags=kept_flags&~MT_TEARDOWN;
+        assert(crash_note_first_chance(&info)==EXCEPTION_CONTINUE_SEARCH && !crash_note_after_count && !crash_note_teardown);
+        *flags=kept_flags|MT_TEARDOWN;   /* the start menu's world at a load: no session, not counted */
+        assert(crash_note_first_chance(&info)==EXCEPTION_CONTINUE_SEARCH && !crash_note_after_count && !crash_note_teardown);
+        stats.active=1;stats.issued=0;   /* the session's own load (active, tick 0): not counted either */
+        assert(crash_note_first_chance(&info)==EXCEPTION_CONTINUE_SEARCH && !crash_note_after_count && !crash_note_teardown);
+        stats.issued=1599;
+        assert(crash_note_first_chance(&info)==EXCEPTION_CONTINUE_SEARCH && crash_note_after_count==1 && crash_note_teardown);
+        *flags=kept_flags&~MT_TEARDOWN;   /* the teardown returned: still after it */
+        for(unsigned i=0;i<CRASH_NOTE_AFTER+1;i++) assert(crash_note_first_chance(&info)==EXCEPTION_CONTINUE_SEARCH);
+        test_crash_record.ExceptionCode=0x406d1388u;
+        assert(crash_note_first_chance(&info)==EXCEPTION_CONTINUE_SEARCH && crash_note_after_count==(LONG)CRASH_NOTE_AFTER+2);
+        char exit_line[2048];
+        assert(crash_note_exit_text(exit_line,sizeof(exit_line)) && strstr(exit_line,"NATIVE_GATE EXIT_NOTE what=process_exit exit_code=259 teardown=1 filter=gate tick=1599 ") &&
+               strstr(exit_line," chain="));
+        /* Another filter in the gate's place at a re-arm: back, the other kept, one CRASH_FILTER line. */
+        SetUnhandledExceptionFilter(test_crash_previous);assert(crash_note_arm(note,NULL) && crash_note_previous==test_crash_previous);
+        {LPTOP_LEVEL_EXCEPTION_FILTER now=SetUnhandledExceptionFilter(crash_note_filter);assert(now==crash_note_filter);}
+        assert(crash_note_arm(note,NULL));   /* ours already: no line */
+        *flags=kept_flags;test_crash_record.ExceptionCode=kept_code;crash_note_teardown=0;stats.active=kept_active;
+        FILE *f=fopen(note,"rb");char back[65536];size_t got=f?fread(back,1,sizeof(back)-1,f):0;if(f) fclose(f);back[got]=0;
+        unsigned lines=0;for(const char *c=back;(c=strstr(c,"CRASH_FIRST_CHANCE_AFTER tick=1599 code=c000001d at="));c++) ++lines;
+        assert(lines==CRASH_NOTE_AFTER && !strstr(back,"code=406d1388"));
+        lines=0;for(const char *c=back;(c=strstr(c,"NATIVE_GATE CRASH_FILTER tick=1599 replaced_by=x4 teardown=1"));c++) ++lines;
+        assert(lines==1);
+        crash_note_after_count=0;
+    }
     SetUnhandledExceptionFilter(kept);crash_note_armed=0;crash_note_entered=0;crash_note_previous=NULL;crash_note_path[0][0]=0;
     /* Through Lua, where the probe arms it: right after loading the gate, before gate.start names the UI thread
      * (build120 refused here: accept_ui). */
@@ -363,7 +398,7 @@ static void test_pslot_reset(void) {
     memset((void*)pslot_getter_out,0,sizeof(pslot_getter_out));memset((void*)pslot_getter_in,0,sizeof(pslot_getter_in));
     memset((void*)pslot_route_hits,0,sizeof(pslot_route_hits));pslot_updates=pslot_hook_calls=0;
     memset((void*)pslot_getter_render,0,sizeof(pslot_getter_render));pslot_callers=0;pslot_caller_tail=(unsigned)pslot_caller_head;pslot_caller_dropped=0;
-    test_pslot_assist_value=1;test_pslot_mode_value=0;render_rng_in_slot=0;
+    test_pslot_assist_value=1;test_pslot_mode_value=0;render_rng_in_slot=0;memset(pslot_start_post,0,sizeof(pslot_start_post));
 }
 /* X4's 3d8420 as the body stage uses it (lockstep_pilot_foot_body.h): with a target, ConnectTo at the player slot (the
  * parent becomes the target; mode 1 lands elsewhere, mode 2 faults); without one, off the parent. With what X4's parent
@@ -561,7 +596,22 @@ static void test_pilot_slots_absent(unsigned char *region,unsigned char *input,u
         pilot_from[2]=pilot_until[2]=pilot_enroll[2]=UINT64_MAX;
         assert(!pilot_absent_restore("1|2|-1,-1,-1|12,16,12|-1,-1,-1|-1,-1,-1|-1,-1,-1|-1,-1,-1|-1,-1,-1") && !pilot_absent_restore("1|4|5,-1,-1|12,16,12|-1,-1,-1|-1,-1,-1|-1,-1,-1|-1,-1,-1|-1,-1,-1") &&
                !pilot_absent_restore("1|4|-1,-1,-1|12,16,12") && pilot_from[2]==UINT64_MAX);
-        assert(pilot_absent_restore(state) && pilot_from[2]==12 && pilot_until[2]==16 && pilot_enroll[2]==12);}
+        assert(pilot_absent_restore(state) && pilot_from[2]==12 && pilot_until[2]==16 && pilot_enroll[2]==12);
+        /* The admission restores it natively from the package's Lua lines (t2: before the gate replays T+1, not in the
+         * probe's first frame); '-', no line or no text change nothing; a refused state stops the admission. */
+        char lua[640];const uint64_t restored=join_pilot_absent_restored;char *lua_was=join_rx.t.lua;const size_t len_was=join_rx.t.lua_len;
+        snprintf(lua,sizeof(lua),"chat=x\npilot_absent=%s\ntraffic=v1|-\n",state);
+        pilot_from[2]=pilot_until[2]=pilot_enroll[2]=UINT64_MAX;
+        join_rx.t.lua=lua;join_rx.t.lua_len=strlen(lua);
+        assert(join_admit_pilot_absent() && pilot_from[2]==12 && pilot_until[2]==16 && pilot_enroll[2]==12 && join_pilot_absent_restored==restored+1);
+        snprintf(lua,sizeof(lua),"chat=x\npilot_absent=-\n");join_rx.t.lua_len=strlen(lua);pilot_from[2]=UINT64_MAX;
+        assert(join_admit_pilot_absent() && pilot_from[2]==UINT64_MAX);
+        snprintf(lua,sizeof(lua),"pilot_absents=1|4\ntraffic=v1|-");join_rx.t.lua_len=strlen(lua);
+        assert(join_admit_pilot_absent() && pilot_from[2]==UINT64_MAX);
+        snprintf(lua,sizeof(lua),"pilot_absent=1|2|-1,-1,-1\n");join_rx.t.lua_len=strlen(lua);
+        assert(!join_admit_pilot_absent() && pilot_from[2]==UINT64_MAX && join_pilot_absent_restored==restored+1);
+        join_rx.t.lua=lua_was;join_rx.t.lua_len=len_was;
+        assert(pilot_absent_restore(state));}
     /* Dropped (protocols 4 and 5, roadmap D15): the permit with proposal 14 names slot 2 in its mask. At 16 every record
      * is there (captured at 13); at 17 slot 2 has none (captured at 14: refused, no own row): its frame of 17 is the release
      * (its held accelerate back to 0, then the stop action 0x7b), replayed once in its scope; from 18 it is neutral like an
@@ -1249,6 +1299,39 @@ static void test_pilot_slots(void) {
         assert(pslot_seat(2) && pslots[2].seated && pslots[2].roomless && pslots[2].room==test_pslot_ship2 && test_pslot_singleton()==p1);
         assert(pslot_release(2) && !pslots[2].seated && *(void**)test_pslot_c2==(void*)(pnat_base+PSLOT_VTABLE));
         test_pslot_parent=test_pslot_room;memcpy(test_pslot_ship2+0x200,&agent,8);memcpy(test_pslot_ship2+PSLOT_ROOM,&room,8);}
+    /* The control positions by name (X4's table at 0x6cf1600: +0x40..+0x48 32-byte strings, inline below 16 characters'
+     * room, else a pointer): a position's name and a name's position; the first entry and any past the end are none. A
+     * continued session's slot saved at a post (pslot_start_post, by name): its first seat at that post, untaken (seated,
+     * docked, no controller: the ship's own stays X4's), P_2's position the post's, the name used once; a name the table
+     * does not have: refused (start_post), nothing seated. */
+    {   static unsigned char table[0x60],names[4][32];static char longname[]="engineeringcontrol";
+        void *saved_table=NULL;memcpy(&saved_table,pnat_base+PSLOT_POST_NAMES,8);
+        memset(names,0,sizeof(names));memcpy(names[1],"aipilot",7);*(uint64_t*)(names[1]+0x10)=7;*(uint64_t*)(names[1]+0x18)=15;
+        memcpy(names[2],"gunnercontrol",13);*(uint64_t*)(names[2]+0x10)=13;*(uint64_t*)(names[2]+0x18)=15;
+        {char *heap=longname;memcpy(names[3],&heap,8);*(uint64_t*)(names[3]+0x10)=18;*(uint64_t*)(names[3]+0x18)=31;}
+        {void *begin=names,*end=names+4,*at=table;memset(table,0,sizeof(table));memcpy(table+0x40,&begin,8);memcpy(table+0x48,&end,8);
+         memcpy(pnat_base+PSLOT_POST_NAMES,&at,8);}
+        char name[PSLOT_POST_NAME_MAX+1];
+        assert(pslot_post_name(2,name,sizeof(name)) && !strcmp(name,"gunnercontrol"));
+        assert(pslot_post_name(3,name,sizeof(name)) && !strcmp(name,"engineeringcontrol"));
+        assert(!pslot_post_name(0,name,sizeof(name)) && !pslot_post_name(4,name,sizeof(name)) && !pslot_post_name(-1,name,sizeof(name)));
+        assert(!pslot_post_name(3,name,10));   /* no room */
+        assert(pslot_post_index("engineeringcontrol")==3 && pslot_post_index("gunnercontrol")==2 && !pslot_post_index("bridge") && !pslot_post_index(""));
+        void *agent=test_pslot_agent2,*room=test_pslot_room;const LONG64 starts=pslot_start_posts;
+        test_pslot_reset();assert(pslot_arm_using(3));pslots[2].player=p2;pslot_p1=p1;memset(p2+0x70,0,8);
+        memcpy(test_pslot_ship2+0x200,&agent,8);memcpy(test_pslot_ship2+PSLOT_ROOM,&room,8);test_pslot_parent=test_pslot_room;stats.issued=6;
+        memcpy(pslot_start_post[2],"gunnercontrol",14);
+        assert(pslot_seat(2) && pslots[2].seated && pslots[2].docked && pslots[2].dock_checked && !pslots[2].controller && pslots[2].at_post==2);
+        assert(*(int*)(p2+0x6ab8)==2 && !pslot_start_post[2][0] && pslot_start_posts==starts+1);
+        {char row[1024];assert(pslot_status(row,sizeof(row)) && strstr(row," start_posts="));}
+        assert(*(void**)test_pslot_c2==(void*)(pnat_base+PSLOT_VTABLE));   /* the ship's controller: X4's */
+        assert(pslot_release(2) && !pslots[2].seated && !pslots[2].at_post);
+        memset(p2+0x70,0,8);assert(pslot_seat(2) && pslots[2].controller==test_pslot_c2 && !pslots[2].at_post);   /* used once: the pilot's seat */
+        assert(pslot_release(2));
+        test_pslot_reset();assert(pslot_arm_using(3));pslots[2].player=p2;pslot_p1=p1;memset(p2+0x70,0,8);stats.issued=6;
+        memcpy(pslot_start_post[2],"bridge",7);
+        assert(!pslot_seat(2) && !strcmp(pslot_why,"start_post") && !pslots[2].seated && pslot_start_posts==starts+1);
+        memset(pslot_start_post,0,sizeof(pslot_start_post));memcpy(pnat_base+PSLOT_POST_NAMES,&saved_table,8);}
     /* Bodies (lockstep_pilot_foot_body.h): P_2 into its seat's room through X4's connect at the player slot, in its
      * scope; checked every live pass; off again before the seats' release (the upward pointer back); a connect that
      * lands elsewhere or faults, a roomless seat, a moved body: stop 185. The kill guard at KillRecursive from take-1 (before
@@ -1275,7 +1358,7 @@ static void test_pilot_slots(void) {
         /* The site no longer ours: stop. */
         region[PFBODY_KILL_SITE+1]^=1;assert(!pfbody_pass(20,1) && !strcmp(pfbody_why,"body_kill_lost"));region[PFBODY_KILL_SITE+1]^=1;
         pfbody_failed=0;pfoot_failed=0;pfbody_why="-";pfoot_why="-";pfbody_checks=2;pfbody_stage="live";
-        {char row[256];assert(pfbody_status(row,sizeof(row)) && strstr(row," bodies=live bodies_why=- bodies_mask=2 connects=1/0 body_checks=2"));}
+        {char row[512];assert(pfbody_status(row,sizeof(row)) && strstr(row," bodies=live bodies_why=- bodies_mask=2 connects=1/0 body_checks=2"));}
         {   /* A room change X4 asks for a slot's player that does not walk is held (it stays in its seat's room,
              * lockstep_pilot_foot_body.h); the controller step is only for a walking slot. */
             LONG64 held=pfbody_rooms_held,drives=pfbody_drives;uint64_t room[2]={0,0x1234};
@@ -1545,7 +1628,7 @@ static void test_pilot_slots(void) {
         {   LONG64 updates=s->updates,replays2=s->replays;
             assert(TEST_PDEATH_PASS(43,controller) && s->updates==updates+1 && s->replays==replays2);
             unsigned saved_present=pres_slot;pres_slot=2;assert(pres_has_seat());pres_slot=saved_present;
-            char row[1024];assert(pdeath_status(row,sizeof(row)) && strstr(row," dead=2 delay=5 suit=1 ") && strstr(row," d2=2/3/1/37/suit"));}
+            char row[4096];assert(pdeath_status(row,sizeof(row)) && strstr(row," dead=2 delay=5 suit=1 ") && strstr(row," d2=2/3/1/37/suit"));}
         /* An answer that never came on a client: named, not a silent difference. */
         {   pdeath_slot *d=&pdeath_slots[1];pdeath_slot kept=*d;d->in_suit=0;d->suit_tick=44;d->suit=0;
             assert(!pdeath_suit_pass(2,44) && !strcmp(pdeath_why,"suit_no_ship") && pdeath_failed);
@@ -1570,7 +1653,7 @@ static void test_pilot_slots(void) {
         {   void (*guard)(void)=(void(*)(void))(pslot_page+PDEATH_STUB);guard();
             assert(pdeath_game_overs==1 && pdeath_failed && pnat_failed && pilot_stop_reason()==PDEATH_STOP_REASON);
             assert(!TEST_PDEATH_PASS(58,controller) && !strcmp(pnat_stage,"player_killed"));
-            char row[1024];assert(pdeath_status(row,sizeof(row)) && strstr(row," death=failed death_why=player_killed dead=0 delay=5 suit=0 guard=1 game_overs=1 seats=1/1 d1=0/1/1/15 d2=0/3/2/37"));}
+            char row[4096];assert(pdeath_status(row,sizeof(row)) && strstr(row," death=failed death_why=player_killed dead=0 delay=5 suit=0 guard=1 game_overs=1 seats=1/1 d1=0/1/1/15 d2=0/3/2/37"));}
         /* At the end the call is X4's again. */
         pdeath_restore();
         {   int32_t call=(int32_t)((intptr_t)(region+PDEATH_GAME_OVER)-(intptr_t)(region+PDEATH_GAME_OVER_CALL+5));int32_t now;memcpy(&now,region+PDEATH_GAME_OVER_CALL+1,4);

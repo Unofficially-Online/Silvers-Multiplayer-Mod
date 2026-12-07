@@ -412,6 +412,7 @@ static void udscr_restore(void);   /* lockstep_undock_screen.h */
 static void fpres_restore(void);   /* lockstep_faction_present.h */
 static void cacc_restore(void);   /* lockstep_company_accounts.h */
 static void esc_restore(void);     /* lockstep_escort_present.h */
+static void odrag_restore(void);   /* lockstep_order_drag.h */
 static void pcol_restore(void);    /* lockstep_player_colours.h */
 static const char *pdeath_why;
 static int pfbody_armed;static const char *pfbody_why;static int pfbody_pass(uint64_t tick,int phase);static void pfbody_restore(void); /* lockstep_pilot_foot_body.h */
@@ -684,6 +685,7 @@ static int pnat_arm_stock_using(int capture,unsigned slots) {
     pnat_tables();pnat_mode=PNAT_MODE_STOCK;pnat_capture_requests=0;pstk_capturing=capture!=0;pstk_slot=1;pilot_stock_slots=slots;
     pstk_slot_mask=slots;pstk_capture_slot=capture?stats.slot:0;pstk_scope_slot=0;
     memset(&pstk_build,0,sizeof(pstk_build));memset(pstk_ring,0,sizeof(pstk_ring));memset(pstk_locals,0,sizeof(pstk_locals));
+    memset(pstk_axis_drives,0,sizeof(pstk_axis_drives));pstk_held_set=0;pstk_held_back=0;pstk_held_last="-";
     memset(pstk_held_states,0,sizeof(pstk_held_states));memset(pstk_held_ranges,0,sizeof(pstk_held_ranges));pstk_releases=pstk_released_events=0;
     memset(pstk_slot_frames,0,sizeof(pstk_slot_frames));
     pstk_capture_start=pstk_first_apply=pstk_cursor_tick=0;pstk_flight=0;pstk_flight_known=0;pstk_local_active=-1;pstk_cursor_live_set=0;
@@ -789,9 +791,12 @@ static void pnat_uninstall(void) {
 }
 /* At start-2 on the MoveWorker, controls parked by our share: everything is
  * installed inert, then switched on together. */
-static int pnat_install(unsigned char *controller) {
-    unsigned char *ship=NULL,*input=NULL;
-    if(pnat_installed || !controller || (pnat_base==image && !pnat_pins()) || !read_local(controller+0x28,&ship,8) || !ship ||
+/* `post_ship`: slot 1 starts at a secondary post of that ship (lockstep_pilot_foot.h PFOOT_POST, stock mode only): no
+ * PlayerController; the pass holds none and the ship is the stock slot's. */
+static int pnat_install_on(unsigned char *controller,unsigned char *post_ship) {
+    unsigned char *ship=post_ship,*input=NULL;
+    if(pnat_installed || (pnat_base==image && !pnat_pins()) || (post_ship?(controller || pnat_mode!=PNAT_MODE_STOCK):
+       (!controller || !read_local(controller+0x28,&ship,8))) || !ship ||
        !read_local(X4B(pnat_base,PNAT_INPUT),&input,8) || !input || pnat_vector_find(input,X4B(pnat_base,PNAT_SPACE_RVA),&pnat_vector_entry)!=1 ||
        pnat_vector_find(input,(void*)pnat_space,NULL)) {pnat_vector_entry=NULL;return 0;}
     void **vector_entry=pnat_vector_entry;pnat_vector_entry=NULL;
@@ -819,6 +824,7 @@ static int pnat_install(unsigned char *controller) {
     InterlockedExchange(&pnat_live,1);
     return 1;
 }
+static int pnat_install(unsigned char *controller) {return pnat_install_on(controller,NULL);}
 static int pnat_intact(void) {
     static void (*const routers[PNAT_SLOTS_ROUTED])(void)={pnat_vf6,pnat_vf7,pnat_vf10};
     for(unsigned i=0;pnat_routers_used() && i<PNAT_SLOTS_ROUTED;i++)
@@ -928,13 +934,19 @@ static int pnat_pass(uint64_t tick,unsigned char *controller,pilot_refresh_fn re
     }
     if(tick==take+1) {
         if(!pilot_controls_check(refresh,counter,contexts,flight,authority,controller,present)) return pnat_fail("authority_lost");
-        if(pnat_mode==PNAT_MODE_STOCK && (!pstk_slot || pstk_slot>pilot_slot_count || !pilot_slots[pstk_slot-1].player))
-            return pnat_fail("stock_slot_not_occupied"); /* the stock slot must be the ship every client sits in */
-        if(!pnat_install(controller)) return pnat_fail("native_install");
+        /* The stock slot must be the ship every client sits in: X4's player at its controls, or at a secondary post of it
+         * with no PlayerController (a save made at a gunner or another console post: lockstep_pilot_foot.h PFOOT_POST). */
+        unsigned char *post_ship=NULL;
+        if(pnat_mode==PNAT_MODE_STOCK && (!pstk_slot || pstk_slot>pilot_slot_count || !pilot_slots[pstk_slot-1].player)) {
+            if(!pstk_slot || pstk_slot>pilot_slot_count || !pilot_slots[pstk_slot-1].object ||
+               !pfoot_post_start(tick,controller,pilot_slots[pstk_slot-1].object)) return pnat_fail("stock_slot_not_occupied");
+            post_ship=pilot_slots[pstk_slot-1].object;
+        }
+        if(!pnat_install_on(post_ship?NULL:controller,post_ship)) return pnat_fail("native_install");
         if(pnat_mode==PNAT_MODE_STOCK && pfoot_armed && !pfoot_pass()) return pnat_fail(pfoot_why);   /* the FIRST_PERSON swap */
         if(!uirh_pass(tick)) return pnat_fail(uirh_why);   /* live from here: UI reloads wait for the stop */
         if(pnat_mode==PNAT_MODE_STOCK) { /* parked: flight control 0 on every client; records from this tick on */
-            pstk_flight=0;pstk_flight_known=1;pstk_capture_start=tick;pstk_first_apply=tick+pilot_delay;
+            pstk_flight=0;pstk_flight_known=1;pstk_capture_start=tick;pstk_first_apply=tick+pilot_delay_for(tick);
         }
         pilot_controls_release(refresh,counter,present); /* contexts come back; pnat_space answers SPACE */
         pnat_stage="live";return 1;
@@ -946,7 +958,8 @@ static int pnat_pass(uint64_t tick,unsigned char *controller,pilot_refresh_fn re
         if(pnat_mode==PNAT_MODE_STOCK) {
             const char *why="stock";
             InterlockedExchange(&pstk_replay_phase,1);   /* the replays below, slot 1's to the UI replay's (lockstep_input_feedback.h) */
-            if(!pstk_frame(tick,&why)) return pnat_fail(why);
+            pearly_delay(tick);
+            if(!pearly_stage(tick,&why) || !pstk_frame(tick,&why)) return pnat_fail(why);   /* pearly: lockstep_pilot_early.h */
             /* Bodies (lockstep_pilot_foot_body.h): off the tree before any get-up of this tick reaches X4 or a slot's scope. */
             if(pfbody_armed && !pfbody_guard(tick)) return pnat_fail(pfbody_why);
             if(scl_armed && tick>=pstk_first_apply) {double scan_now=0;if(pnat_fn.time(&scan_now)) scl_frame_slot(1,scan_now);}   /* slot 1's scan */
@@ -955,6 +968,8 @@ static int pnat_pass(uint64_t tick,unsigned char *controller,pilot_refresh_fn re
             if((pstk_slot_mask&~1u) && tick>=pstk_first_apply && !pslot_replay(tick)) return pnat_fail(pfoot_failed?pfoot_why:pslot_why);
             if(pfslot_armed) pfslot_frame();   /* slots 2..N on foot: this tick's receipt part */
             if(uirep_armed && !uirep_frame(tick,&why)) return pnat_fail(why);
+            pearly_note(tick);
+            if(pstk_capturing && tick>pilot_delay) itime_apply(tick-pilot_delay);   /* lockstep_input_times.h */
             InterlockedExchange(&pstk_replay_phase,0);
             pstk_local_drain(); /* scripted local keys (native_gate_pilot_local_script), after the replay */
         }
@@ -990,6 +1005,7 @@ static void pnat_restore(void) {
     fpres_restore();   /* lockstep_faction_present.h: the "known to" tail jumps, the same page */
     cacc_restore();    /* lockstep_company_accounts.h: its four call sites (a page of its own) */
     esc_restore();     /* lockstep_escort_present.h: the colour test's entry and the map colour's two calls */
+    odrag_restore();   /* lockstep_order_drag.h: the order location's entry */
     pcol_restore();    /* lockstep_player_colours.h: the relation answer's, getElapsedTime's and the map colour's entries */
     if(pnat_installed || pstk_aim_installed || pview_installed || pfoot_installed || uirh_patched) pnat_uninstall();
     if(pnat_installed) pnat_stage="restore_refused";

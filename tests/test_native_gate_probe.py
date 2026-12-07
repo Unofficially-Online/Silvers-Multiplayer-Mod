@@ -35,12 +35,13 @@ class SnapshotProbeTests(unittest.TestCase):
             self.assertEqual(self.lua.globals().reports,1)
             self.assertIn(f'WORLD_IMPORTED_{version}:1',self.lua.globals().hashed_data)
 
-    def test_seta_tells_every_player_who_it_waits_for_that_it_runs_and_who_stopped_it(self):
+    def test_seta_tells_every_player_the_votes_the_rule_that_it_runs_and_what_cancelled_it(self):
         """lockstep_seta.h: each tick the probe reads the session's SETA (gate.seta_state) and says each change in the chat
-        box and the info line: waiting for whom (again every 300 ticks), running, off by whom, stopped by whom and why."""
+        box and the info line: how many voted and what the session's rule needs (again every 300 ticks), running, and a
+        cancel's cause (every vote ends with it); 'off' answers a refused start."""
         self.lua.execute('''
           local gate=package.loadlib('gate')()
-          seta={1,0,3,0,0,0,0,0,100.0,0}
+          seta={1,0,3,0,0,0,0,0,100.0,0,1,0,0,0,0}
           gate.seta_state=function() return unpack(seta) end
           gate.seta_status=function() return 'armed=1' end
           X4LAN_CHAT={started=true,notices={},section={name_of=function(k) return ({'Mara','Tobi','Ren'})[k] end}}
@@ -51,28 +52,47 @@ class SnapshotProbeTests(unittest.TestCase):
         self.lua.execute('X4LAN_SETA_VIEW.armed=true')
         def tick(t, values):
             self.lua.execute('seta={%s};state.issued=%d;update()' % (values, t))
-        tick(1, '1,0,3,0,0,0,0,0,100.0,0')            # nobody asks: nothing to say
-        tick(2, '1,0,3,1,0,0,0,0,100.0,0')            # Mara asks
-        tick(3, '1,0,3,1,0,0,0,0,100.1,0')            # still waiting: said once
-        tick(303, '1,0,3,1,0,0,0,0,110.0,0')          # 300 ticks later: again
-        tick(304, '1.2,1,3,3,0,0,0,0,110.1,0')        # Tobi asks too: running
-        tick(305, '6,1,3,3,0,0,0,0,111.0,0')
-        tick(400, '1,0,3,1,2,2,10,399,130.0,0')       # Tobi under fire: stopped, Mara still asks, Tobi held
-        tick(401, '1,0,3,0,0,2,10,399,130.0,0')       # Mara turns hers off, Tobi's was ended: idle
-        tick(402, '1.1,1,3,3,0,2,10,399,130.1,0')     # both ask again: running
-        tick(403, '1,0,3,1,0,2,10,399,130.2,0')       # Tobi turns his off: Mara waits for him
-        tick(500, '6,1,3,3,0,2,10,399,140.0,0')       # both ask: running
-        tick(501, '6,1,3,3,0,2,12,501,140.2,0')       # one X4 check ends both requests in this frame (12: the one player controller)
-        tick(502, '1,0,3,0,0,2,12,501,140.3,0')       # the next step sees both off: one line naming both, no 'stopped asking'
+        # speed,engaged,present,requests,veto,last_slot,last_reason,last_tick,game,fast,rule,cause,cause_mask,cause_tick,refused
+        tick(1, '1,0,3,0,0,0,0,0,100.0,0,1,0,0,0,0')          # nobody votes: nothing to say
+        tick(2, '1,0,3,1,0,0,0,0,100.0,0,1,0,0,0,0')          # Mara votes
+        tick(3, '1,0,3,1,0,0,0,0,100.1,0,1,0,0,0,0')          # still waiting: said once
+        tick(303, '1,0,3,1,0,0,0,0,110.0,0,1,0,0,0,0')        # 300 ticks later: again
+        tick(304, '1.2,1,3,3,0,0,0,0,110.1,0,1,0,0,0,0')      # Tobi votes too: running
+        tick(305, '6,1,3,3,0,0,0,0,111.0,0,1,0,0,0,0')
+        tick(400, '1,0,3,3,3,2,10,399,130.0,0,1,1,2,400,0')   # Tobi under fire: a cancel, both votes held until they end
+        tick(401, '1,0,3,0,0,2,10,399,130.0,0,1,1,2,400,0')   # the votes ended: nothing more
+        tick(402, '1,0,3,1,0,2,10,399,130.1,0,1,1,2,400,0')   # Mara votes again
+        tick(403, '1.1,1,3,3,0,2,10,399,130.2,0,1,1,2,400,0') # both: running
+        tick(404, '5.9,0,3,1,1,2,10,399,130.3,0,1,2,2,404,0') # Tobi turns his off: a cancel
+        tick(405, '1.1,1,3,3,0,2,10,399,131.0,0,1,2,2,404,0') # both again
+        tick(500, '1,0,7,3,3,2,10,399,140.0,0,1,3,4,500,0')   # Ren joins: a cancel
+        tick(600, '1,0,7,1,0,2,10,399,141.0,0,2,3,4,500,0')   # majority: one of three
+        tick(601, '1.1,1,7,5,0,2,10,399,141.1,0,2,3,4,500,0') # two of three: running
+        tick(700, '1,0,7,2,0,2,10,399,150.0,0,3,2,1,690,0')   # host: Tobi votes, the host has not (a cancel at 690 said first)
+        tick(800, '1,0,7,0,0,2,10,399,160.0,0,4,2,1,690,0')   # off
+        tick(801, '1,0,7,0,0,2,10,399,160.1,0,4,2,1,690,1')   # a refused start
+        tick(900, '1,0,3,3,3,2,12,899,170.0,0,1,1,3,900,1')   # one X4 check ended both (12: the one player controller)
+        tick(1000, '1,0,3,0,0,2,12,899,180.0,0,1,6,3,1000,1') # a session whose save held votes
+        tick(1100, '1,0,7,4,0,2,12,899,190.0,0,3,6,3,1000,1,1')   # host, slot 1 parked (never votes): the host is Tobi
         notices = list(self.lua.globals().X4LAN_CHAT.notices.values())
-        self.assertEqual(notices, ['SETA: waiting for Tobi', 'SETA: waiting for Tobi', 'SETA 6x', 'SETA stopped: Tobi is under fire',
-                                   'SETA: waiting for Tobi', 'SETA off: Mara stopped asking', 'SETA 6x',
-                                   'SETA off: Tobi stopped asking - waiting for Tobi', 'SETA 6x', 'SETA stopped: Tobi was moved (Mara too)'])
-        self.assertIn('SETA_NOTICE tick=502 text=SETA stopped: Tobi was moved (Mara too)', chr(10).join(self.lua.globals().logs.values()))
+        self.assertEqual(notices, [
+            'SETA: 1 of 2 voted, all needed - waiting for Tobi', 'SETA: 1 of 2 voted, all needed - waiting for Tobi', 'SETA 6x (all voted)',
+            'SETA stopped: Tobi is under fire - every vote cleared', 'SETA: 1 of 2 voted, all needed - waiting for Tobi', 'SETA 6x (all voted)',
+            'SETA stopped: Tobi turned it off - every vote cleared', 'SETA 6x (all voted)', 'SETA stopped: Ren joined - every vote cleared',
+            'SETA: 1 of 3 voted, 2 needed (majority)', 'SETA 6x (2 of 3 voted, majority)',
+            'SETA stopped: Mara turned it off - every vote cleared', 'SETA: 1 of 3 voted, the host decides - waiting for Mara',
+            "SETA is off in this session (the host's setting)", 'SETA stopped: Tobi was moved (Mara too) - every vote cleared',
+            'SETA: the votes in the save were cleared', 'SETA: 1 of 2 voted, the host decides - waiting for Tobi'])
         logs = chr(10).join(self.lua.globals().logs.values())
-        self.assertIn('SETA_STATE tick=304 state=run speed=1.2000 engaged=1 present=3 requests=3 veto=0 waiting=0 game=110.100000', logs)
-        self.assertIn('SETA_NOTICE tick=400 text=SETA stopped: Tobi is under fire', logs)
+        self.assertIn('SETA_NOTICE tick=900 text=SETA stopped: Tobi was moved (Mara too) - every vote cleared', logs)
+        self.assertIn('SETA_STATE tick=304 state=run rule=1 speed=1.2000 engaged=1 present=3 requests=3 veto=0 voters=3 cause=0 game=110.100000', logs)
         self.assertEqual(self.lua.eval('X4LAN_SETA_VIEW.names(7)'), 'Mara, Tobi and Ren')
+        self.assertEqual([self.lua.eval('X4LAN_SETA_VIEW.rule_of(%s)' % v) for v in ('true', "'all'", "'majority'", "'host'", "'off'", "'x'")],
+                         [1, 1, 2, 3, 4, None])
+        # the slots that never vote: the parked host the launcher names on every client, the session's server slots
+        for cfg, mask in (('{_seta_parked_slot=1,native_gate_seta_skip={3,3,9}}', 5), ('{}', 0), ('{native_gate_seta_skip={2}}', 2),
+                          ('{native_gate_server_slot=1}', 1), ('{native_gate_server_slot=2,_seta_parked_slot=2}', 2)):
+            self.assertEqual(self.lua.eval('X4LAN_SETA_VIEW.skip_of(%s)' % cfg), mask, cfg)
 
     def test_play_mode_keeps_the_world_digest_and_skips_the_pages(self):
         self.lua.execute('''
@@ -248,6 +268,43 @@ class SnapshotProbeTests(unittest.TestCase):
             self.assertTrue(any('PATH_PARALLEL tick=1 armed=1 installed=1' in line for line in lines))
             self.assertFalse(any('ERROR' in line for line in lines))
 
+    def test_path_stamp_goes_with_path_parallel(self):
+        # lockstep_path_stamp.h: gate.path_parallel's fourth argument; _test leaves a slot without it, _check_test checks;
+        # PATH_STAMP on every admitted tick; a gate without the function arms the pathing module alone.
+        for slot, off, check, has, expect in (('p1', '2', '', True, 'nil:stamp:own'), ('p2', '2', '', True, 'nil:nil:nil'),
+                                              ('p2', '', '2', True, 'nil:check:own'), ('p1', '', '', False, 'nil:nil:nil')):
+            self.setUp()
+            self.lua.execute('''
+              X4LAN_CONFIG.native_gate_serial_pathing=true
+              X4LAN_CONFIG.native_gate_path_determinism=3
+              X4LAN_CONFIG.native_gate_travel_determinism=true
+              X4LAN_CONFIG.native_gate_path_budget=100
+              X4LAN_CONFIG.native_gate_path_parallel=7
+              X4LAN_CONFIG.native_gate_path_stamp=true
+              X4LAN_CONFIG.native_gate_path_pass=true
+              X4LAN_CONFIG.native_gate_path_pass_test={%s}
+              X4LAN_CONFIG.native_gate_path_stamp_test={%s}
+              X4LAN_CONFIG.native_gate_path_stamp_check_test={%s}
+              X4LAN_CONFIG.slot='%s'
+              local gate=package.loadlib('gate')();modes={}
+              gate.path_determinism=function() return 1 end
+              gate.path_determinism_status=function() return 'armed=1' end
+              gate.travel_determinism=function() return 1 end
+              gate.travel_determinism_status=function() return 'armed=1' end
+              gate.path_budget=function(n) return 1 end
+              gate.path_budget_status=function() return 'installed=1' end
+              gate.path_parallel=function(h,o,lean,stamp,pass) modes[#modes+1]=tostring(lean)..':'..tostring(stamp)..':'..tostring(pass);return 1 end
+              gate.path_parallel_status=function() return 'armed=1' end
+              if %s then gate.path_stamp_status=function() return 'mode=x failures=0' end;gate.path_pass_status=gate.path_stamp_status end
+            ''' % (off, off, check, slot, 'true' if has else 'false'))
+            self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
+            self.assertEqual(list(self.lua.globals().modes.values()), [expect])
+            self.lua.execute('state.boot_phase=3;state.issued=1;is_menu=false')
+            self.lua.execute(SOURCE);self.lua.execute('update()')
+            lines = list(self.lua.globals().logs.values())
+            self.assertEqual(any('PATH_STAMP tick=1 mode=x' in line for line in lines), has)
+            self.assertFalse(any('ERROR' in line for line in lines))
+
     def test_path_parallel_test_override_minus_one_runs_that_client_inline(self):
         # the mixed test: native_gate_path_parallel_test = {slot, -1} leaves that client on the inline mode
         for slot, expect in (('p1', ['7:size']), ('p2', [])):
@@ -298,6 +355,9 @@ class SnapshotProbeTests(unittest.TestCase):
         # two passes (diagnostic); 'shadow' runs them side by side, the pathing pass reading the radar as at the publish
         # (lockstep_gravidar_shadow.h); the test key takes slot/mode pairs.
         for config, slot, expect in (("X4LAN_CONFIG.native_gate_gravidar_overlap='pass'", 'p2', 'pass'),
+                                     ("X4LAN_CONFIG.native_gate_gravidar_overlap='shadow';X4LAN_CONFIG.native_gate_gravidar_first=true", 'p1', 'shadow:first'),
+                                     ("X4LAN_CONFIG.native_gate_gravidar_overlap='shadow';X4LAN_CONFIG.native_gate_gravidar_first=true;"
+                                      "X4LAN_CONFIG.native_gate_gravidar_first_test={2}", 'p2', 'shadow'),
                                      ('X4LAN_CONFIG.native_gate_gravidar_overlap=true', 'p1', 'early'),
                                      ("X4LAN_CONFIG.native_gate_gravidar_overlap_test={2,'pass'}", 'p2', 'pass'),
                                      ("X4LAN_CONFIG.native_gate_gravidar_overlap='pass';X4LAN_CONFIG.native_gate_gravidar_overlap_test={1,false}", 'p1', None),
@@ -314,13 +374,13 @@ class SnapshotProbeTests(unittest.TestCase):
               %s
               X4LAN_CONFIG.slot='%s'
               local gate=package.loadlib('gate')();overlap_mode='none'
-              gate.gravidar_overlap=function(mode) overlap_mode=mode;return 1 end
+              gate.gravidar_overlap=function(mode,first) overlap_mode=mode..(first and ':'..first or '');return 1 end
               gate.gravidar_overlap_status=function() return 'armed=2 mode=pass pending=0 kicks=0' end
             ''' % (config, slot))
             self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
             self.assertEqual(self.lua.globals().overlap_mode, expect or 'none', config)
             lines = list(self.lua.globals().logs.values())
-            self.assertEqual(any(('GRAVIDAR_OVERLAP_ARMED mode=%s' % expect) in line for line in lines), bool(expect), config)
+            self.assertEqual(any(('GRAVIDAR_OVERLAP_ARMED mode=%s' % (expect or '').split(':')[0]) in line for line in lines), bool(expect), config)
             self.assertFalse(any('CONFIG_REFUSED' in line for line in lines))
 
     def test_path_parallel_refuses_without_travel_determinism(self):
@@ -2702,7 +2762,7 @@ class SnapshotProbeTests(unittest.TestCase):
         # On a tick the status stride holds, log() would drop the row: it goes to the log directly.
         text=SOURCE.replace(chr(13),'')
         self.assertIn("if every then ticklog.write('RUNTIME_IDS_CALLER tick='..tick..' '..row) else ticklog.slow_log('RUNTIME_IDS_CALLER tick='..tick..' '..row) end",text)
-        self.assertIn('if (every and tick%every==0 or not every and ticklog.slow_due(tick))',text)
+        self.assertIn('if (every and tick%every==0 or not every and ticklog.callers_due(tick))',text)
 
     def test_runtime_ids_rows_arm_with_the_set_before_the_load_and_are_written_at_once(self):
         rows="gate.runtime_ids_rows=function() order[#order+1]='runtime_ids_rows';return 1 end;gate.runtime_ids_row=function() end;"
@@ -3231,6 +3291,25 @@ class SnapshotProbeTests(unittest.TestCase):
             self.assertEqual(self.lua.globals().loads,0)
             self.assertTrue(any('engine refresh rng refused' in line for line in self.lua.globals().logs.values()),config)
 
+    def test_engine_event_arms_behind_the_refresh_and_must_hold(self):
+        base = "X4LAN_CONFIG.native_gate_world_identities=true;X4LAN_CONFIG.native_gate_engine_refresh_rng=true;"
+        gate = """
+          local gate=package.loadlib('gate')();order={}
+          gate.engine_refresh_rng=function() order[#order+1]='rng';return 1 end
+          gate.engine_refresh_rng_status=function() return 'event=0/0/0 pins' end
+          gate.engine_event=function(on) assert(on==1);order[#order+1]='event';return native or 1 end
+        """
+        for config, loads, order in ((base + "X4LAN_CONFIG.native_gate_engine_event=true", 1, ['rng', 'event']),
+                                     (base + "X4LAN_CONFIG.native_gate_engine_event=false", 1, ['rng']),
+                                     (base + "X4LAN_CONFIG.native_gate_engine_event=1", 0, ['rng']),
+                                     (base + "X4LAN_CONFIG.native_gate_engine_event=true;native=0", 0, ['rng', 'event'])):
+            self.setUp()
+            self.lua.execute(config + gate)
+            self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
+            self.assertEqual(self.lua.globals().loads, loads, config)
+            self.assertEqual(list(self.lua.globals().order.values()), order, config)
+            self.assertEqual(any('native_gate_engine_event must be true' in line for line in self.lua.globals().logs.values()), not loads, config)
+
     def test_portable_math_arms_before_the_load_and_logs_at_stop(self):
         self.lua.execute("""
           X4LAN_CONFIG.native_gate_portable_math=true
@@ -3330,12 +3409,12 @@ class SnapshotProbeTests(unittest.TestCase):
         self.assertEqual(list(self.lua.globals().order.values())[0],'rate:30:0')
         self.setUp()
         self.lua.execute("""
-          X4LAN_CONFIG.native_gate_tick_hz=25
+          X4LAN_CONFIG.native_gate_tick_hz=61
           local gate=package.loadlib('gate')();gate.tick_rate=function() return 0 end
         """)
         self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
         self.assertEqual(self.lua.globals().loads,0)
-        self.assertTrue(any('REFUSED tick_hz=25' in line for line in self.lua.globals().logs.values()))
+        self.assertTrue(any('REFUSED tick_hz=61' in line for line in self.lua.globals().logs.values()))
         # no key: the gate never hears of it (old gates keep working)
         self.setUp()
         self.lua.execute("""
@@ -4033,6 +4112,138 @@ class SnapshotProbeTests(unittest.TestCase):
         ''')
         with self.assertRaisesRegex(LuaError,'native_gate_fork_save needs the Linux gate'):
             self.lua.execute(SOURCE)
+
+    def test_a_raw_save_is_armed_raw_and_its_row_names_the_gates_file(self):
+        """native_gate_save_raw: gate.save_arm's fourth argument 1 (X4's compression off for that save), and the
+        PERIODIC_SAVE row names the file gate.save_file says (s<T>.xml); without the key 0 and a gate without save_file
+        the .xml.gz as before (synthetic: a stand-in gate)."""
+        for raw, has_file, want_arg, want_file in ((True, True, '1', 'mpsave/s300.xml'), (None, True, '0', 'mpsave/s300.xml.gz'),
+                                                   (True, False, '1', 'mpsave/s300.xml.gz')):
+            self.setUp()
+            self.lua.execute('''
+              X4LAN_CONFIG.native_gate_save_every=300;X4LAN_CONFIG.native_gate_save_raw=%s
+              local gate=package.loadlib('gate')();calls={};save_text='idle|0|0|-|0|-'
+              gate.save_arm=function(tick,folder,drop,raw) calls[#calls+1]=table.concat({tick,folder,drop,raw},',');save_text='armed|'..tick..'|0|-|0|-';return 1 end
+              gate.save_result=function() return save_text end
+              if %s then gate.save_file=function() return save_text:match('^done') and ('mpsave/s300.'..(%s and 'xml' or 'xml.gz')) or nil end end
+            ''' % ('true' if raw else 'nil', 'true' if has_file else 'false', 'true' if raw else 'false'))
+            self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
+            self.lua.execute('state.boot_phase=3;state.issued=1;is_menu=false')
+            self.lua.execute(SOURCE);self.lua.execute('update();state.issued=270;update()')
+            self.assertEqual(list(self.lua.globals().calls.values()), ['300,fake/45841/save,0,' + want_arg])
+            self.lua.execute("save_text='done|300|1234|"+'ab'*32+"|400|-';state.issued=301;update()")
+            lines = [line for line in self.lua.globals().logs.values() if 'PERIODIC_SAVE saved' in line]
+            self.assertEqual(len(lines), 1)
+            self.assertIn(f'PERIODIC_SAVE saved tick=300 file={want_file} bytes=1234 sha256=' + 'ab'*32 + ' ms=400 at=301', lines[0])
+
+    def test_periodic_save_interval_adapts_to_the_hold(self):
+        """native_gate_save_adapt without the input wire (one client): after the save of tick T the next one is the first
+        multiple of N from T + hold/share on (60 Hz: a 300 ms hold at share 0.02 is 900 ticks), never sooner than N and
+        never later than most x N; the multiples in between are deferred rows (synthetic: a stand-in gate)."""
+        self.lua.execute('''
+          X4LAN_CONFIG.native_gate_save_every=300;X4LAN_CONFIG.native_gate_save_adapt=true
+          local gate=package.loadlib('gate')();calls={};last='idle|0|0|-|0|-';hold={[300]=300,[1200]=10,[1500]=100000}
+          gate.save_arm=function(tick) calls[#calls+1]=tick;last='done|'..tick..'|5|'..string.rep('ab',32)..'|'..(hold[tick] or 1)..'|-';return 1 end
+          gate.save_result=function() return last end
+        ''')
+        self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
+        self.lua.execute('state.boot_phase=3;state.issued=1;is_menu=false')
+        self.lua.execute(SOURCE);self.lua.execute('update()')
+        self.lua.execute('for t=270,3500 do state.issued=t;update() end')
+        # 300 (hold 300 ms: next 1200), 1200 (10 ms: the floor, 1500), 1500 (100 s: the ceiling, 6 x 300 = 1800 later: 3300).
+        self.assertEqual(list(self.lua.globals().calls.values()), [300, 1200, 1500, 3300])
+        lines = list(self.lua.globals().logs.values())
+        self.assertTrue(any('PERIODIC_SAVE_HOLD tick=300 slot=1 ms=300 at=301' in l for l in lines))
+        self.assertTrue(any('PERIODIC_SAVE_NEXT tick=300 hold_ms=300 interval=900 next=1200 every=300 share=0.02' in l for l in lines))
+        self.assertTrue(any('PERIODIC_SAVE_NEXT tick=1500 hold_ms=100000 interval=1800 next=3300' in l for l in lines))
+        self.assertEqual(sorted(int(l.split('deferred tick=')[1].split()[0]) for l in lines if 'PERIODIC_SAVE deferred' in l),
+                         [600, 900, 1800, 2100, 2400, 2700, 3000])
+        self.assertTrue(any('PERIODIC_SAVE deferred tick=600 next=1200' in l for l in lines))
+
+    def test_periodic_save_holds_travel_in_the_save_section(self):
+        """With the input wire every client sends its own hold in the 'save' section (version 1, T and ms as u32 LE) and
+        every client applies the same reports: the longest hold of the clients sets the next save (synthetic: the probe's
+        multiplexer adapter called directly, a stand-in gate)."""
+        self.lua.execute('''
+          X4LAN_CONFIG.native_gate_save_every=300;X4LAN_CONFIG.native_gate_save_adapt={share=0.05,most=4};X4LAN_CONFIG.native_gate_clients=2
+          local gate=package.loadlib('gate')();calls={};last='idle|0|0|-|0|-'
+          gate.save_arm=function(tick) calls[#calls+1]=tick;last='saved|'..tick..'|0|-|200|-';return 1 end
+          gate.save_result=function(T) if T then return 'done|'..T..'|5|'..string.rep('ab',32)..'|200|-' end return last end
+          gate.wire=function(version,clients) return (version==3 and clients==2) and 1 or 0 end
+          blobs={};gate.propose=function(tick,blob) if blob~='' then blobs[#blobs+1]=tick..':'..blob end return 1 end
+          gate.report=function(tick) reports=reports+1;state.report_tick=tick;return 1 end
+        ''')
+        self.lua.execute("providers={};X4LAN_JOIN_CORE={provide=function(name,save,restore) providers[name]={save=save,restore=restore} end}")
+        self.lua.execute(MUX);self.lua.execute(SOURCE)
+        self.lua.execute("save=X4LAN_NATIVE_INPUTS.sections.save.adapter")
+        self.lua.execute('update();update();update()')
+        self.lua.execute("state.boot_phase=3;state.issued=1;is_menu=false;state.wire_version=3;state.clients=2;state.inputs={'',''}")
+        self.lua.execute('for t=270,302 do state.issued=t;update() end')
+        self.assertEqual(list(self.lua.globals().calls.values()), [300])
+        # This client's report in its next blob, once: a container with the save section alone (01 | 300 | 200 ms).
+        self.assertEqual(list(self.lua.globals().blobs.values()), ['301:4d01' + '5609' + '01' + '2c010000' + 'c8000000'])
+        self.lua.execute("q=save.proposal(400,480)")
+        self.assertIsNone(self.lua.globals().q)
+        # Both clients' reports applied at tick 306: the other client's 900 ms (60 Hz, share 0.05: 1080 ticks -> next 1380).
+        self.lua.execute("r=save.apply(306,{'01'..'2c010000'..'c8000000','01'..'2c010000'..'84030000'},2,1)")
+        self.assertEqual(self.lua.globals().r, '1:300:200,2:300:900')
+        self.lua.execute('for t=307,1700 do state.issued=t;update() end')
+        self.assertEqual(list(self.lua.globals().calls.values()), [300, 1500])
+        lines = list(self.lua.globals().logs.values())
+        self.assertTrue(any('PERIODIC_SAVE_NEXT tick=300 hold_ms=900 interval=1080 next=1380' in l for l in lines))
+        self.assertTrue(any('INPUT_SECTION ARMED section=save owner=periodic_save' in l for l in lines))
+        # A joiner's package carries the state ('periodic_save' provider): the next allowed tick and the newest save's reports.
+        self.assertEqual(self.lua.eval('providers.periodic_save.save()'), '1380|300|1:200,2:900')   # the save of 1500's reports not applied here
+        self.lua.execute("providers.periodic_save.restore('2400|1500|1:7000')")
+        self.assertEqual(self.lua.eval('providers.periodic_save.save()'), '2400|1500|1:7000')
+
+    def test_periodic_save_passes_the_deflate_level(self):
+        """native_gate_save_level (a session default, 1): gate.save_arm's fifth argument, X4's deflate level for that save;
+        absent or not 1-9: 0, X4's own level; raw stays the fourth argument (synthetic: a stand-in gate)."""
+        for level, want in (('1', '0,1'), ('nil', '0,0'), ('12', '0,0')):
+            self.setUp()
+            self.lua.execute('''
+              X4LAN_CONFIG.native_gate_save_every=300;X4LAN_CONFIG.native_gate_save_level=%s
+              local gate=package.loadlib('gate')();calls={}
+              gate.save_arm=function(tick,folder,drop,raw,level) calls[#calls+1]=table.concat({tick,drop,raw,level},',');return 1 end
+              gate.save_result=function() return 'armed|300|0|-|0|-' end
+            ''' % level)
+            self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
+            self.lua.execute('state.boot_phase=3;state.issued=1;is_menu=false')
+            self.lua.execute(SOURCE);self.lua.execute('update();state.issued=270;update()')
+            self.assertEqual(list(self.lua.globals().calls.values()), ['300,0,' + want], level)
+
+    def test_periodic_save_rows_wait_for_the_hash_on_the_gates_thread(self):
+        """A gate that hashes the file on a job thread (lockstep_periodic_save.h): the arming says 'saved' at T+1 on every
+        client and the probe goes on from there (the next save armed, the older one dropped), while the PERIODIC_SAVE row
+        waits for gate.save_result(T) to say done; a hash not done 3600 ticks on is one ERROR row, no retry (synthetic: a
+        stand-in gate)."""
+        self.lua.execute('''
+          X4LAN_CONFIG.native_gate_save_every=300;X4LAN_CONFIG.native_gate_save_keep=2
+          local gate=package.loadlib('gate')();calls={};last='idle|0|0|-|0|-';jobs={};files={}
+          gate.save_arm=function(tick,folder,drop) calls[#calls+1]=tick..','..drop;last='saved|'..tick..'|0|-|2500|-';jobs[tick]='hashing|'..tick..'|0|-|2500|-';return 1 end
+          gate.save_result=function(T) if T then return jobs[T] or ('idle|'..T..'|0|-|0|-') end return last end
+          gate.save_file=function(T) return files[T] end
+        ''')
+        self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
+        self.lua.execute('state.boot_phase=3;state.issued=1;is_menu=false')
+        self.lua.execute(SOURCE);self.lua.execute('update()')
+        self.lua.execute('for t=270,575 do state.issued=t;update() end')
+        logs=lambda text: [line for line in self.lua.globals().logs.values() if text in line]
+        self.assertEqual(list(self.lua.globals().calls.values()),['300,0','600,0'])   # 600 armed while 300 still hashes
+        self.assertFalse(logs('PERIODIC_SAVE saved') or logs('FAILED'))
+        self.lua.execute("jobs[300]='done|300|1234|"+'ab'*32+"|2500|-';files[300]='mpsave/s300.xml';state.issued=576;update()")
+        self.assertEqual(len(logs('PERIODIC_SAVE saved')),1)
+        self.assertIn('PERIODIC_SAVE saved tick=300 file=mpsave/s300.xml bytes=1234 sha256='+'ab'*32+' ms=2500 at=576',logs('PERIODIC_SAVE saved')[0])
+        self.lua.execute('for t=577,880 do state.issued=t;update() end')
+        self.assertEqual(list(self.lua.globals().calls.values())[2],'900,300')   # made: 300 and 600, so 300 goes with 900
+        # 600's hash never ends here: one ERROR row 3600 ticks on, and the saves after it go on
+        self.lua.execute('for t=881,4200 do state.issued=t;update() end')
+        self.assertFalse(logs('PERIODIC_SAVE_FAILED'))
+        self.lua.execute('state.issued=4201;update()')
+        self.assertEqual([r for r in logs('PERIODIC_SAVE_FAILED') if 'tick=600' in r][0].split('PERIODIC_SAVE_FAILED ')[1],
+                         'tick=600 state=hashing why=- retry=0 at=4201')
+        self.assertEqual(len(logs('PERIODIC_SAVE_FAILED')),1)
 
     def test_periodic_save_arms_each_multiple_ahead_and_reports_each_save(self):
         """native_gate_save_every: gate.save_arm for the next multiple of N at most 30 ticks ahead (with the profile's save
@@ -6393,6 +6604,49 @@ class StatusStrideTests(unittest.TestCase):
     @staticmethod
     def ticks(lines, prefix):
         return [int(line.split(prefix+' tick=')[1].split()[0]) for line in lines if prefix+' tick=' in line]
+
+    HOSTED="X4LAN_CONFIG.native_gate_status_stride=60;X4LAN_CONFIG.native_gate_log_rows='hosted';"
+
+    def test_a_hosted_games_statuses_are_written_every_240th_tick_and_the_rest_before_a_stop(self):
+        full=self.ticks(self.run_ticks(620,'X4LAN_CONFIG.native_gate_status_stride=60'),'PATH_DETERMINISM')
+        state=[list(self.lua.globals()[name].values()) for name in ('hashes','digests')]
+        self.assertEqual(full,list(range(1,61))+list(range(120,601,60)))
+        self.setUp()
+        lines=self.run_ticks(620,self.HOSTED)
+        self.assertEqual([list(self.lua.globals()[name].values()) for name in ('hashes','digests')],state)  # only the log differs
+        self.assertEqual(self.ticks(lines,'PATH_DETERMINISM'),list(range(1,61))+[240,480])
+        self.assertEqual(self.ticks(lines,'RNG'),full)                         # the ticks' other rows as ever
+        lines=self.stop()
+        kept=next(i for i,line in enumerate(lines) if 'STATUS_ROWS why=stop first=120 last=600 ticks=7' in line)
+        stop=next(i for i,line in enumerate(lines) if 'NATIVE_GATE STOP slot=p1' in line)
+        self.assertEqual(self.ticks(lines[kept:stop],'PATH_DETERMINISM'),[120,180,300,360,420,540,600])
+        self.assertEqual(sorted(self.ticks(lines,'PATH_DETERMINISM')),full)    # every row of the full log
+
+    def test_a_hosted_game_writes_the_kept_statuses_at_a_desync_and_every_one_after_it(self):
+        self.run_ticks(330,self.HOSTED)
+        self.lua.execute("X4LAN_STATUS_ROWS('desync')")
+        lines=self.lines()
+        self.assertTrue(any('STATUS_ROWS why=desync first=120 last=300 ticks=3' in line for line in lines))
+        self.assertEqual(self.ticks(lines,'PATH_DETERMINISM')[-3:],[120,180,300])
+        self.lua.execute('for tick=331,2400 do state.issued=tick;update() end')
+        after=[t for t in self.ticks(self.lines(),'PATH_DETERMINISM') if t>300]
+        self.assertEqual(after,list(range(360,2101,60))+[2160,2400])           # 330+1800 on: thin again
+        self.lua.execute("X4LAN_STATUS_ROWS('drop')")
+        self.assertTrue(any('STATUS_ROWS why=drop first=2220 last=2340 ticks=3' in line for line in self.lines()))
+
+    def test_a_hosted_game_keeps_only_the_newest_statuses_and_a_failure_writes_them(self):
+        lines=self.run_ticks(1500,self.HOSTED+'fail_at=1500;')
+        kept=next(line for line in lines if 'STATUS_ROWS why=stop' in line)
+        self.assertIn('first=900 last=1500 ticks=8',kept)
+        self.assertLess(lines.index(kept),next(i for i,line in enumerate(lines) if 'ERROR' in line))
+
+    def test_the_log_key_is_checked_and_full_is_todays_log(self):
+        lines=self.run_ticks(130,"X4LAN_CONFIG.native_gate_status_stride=60;X4LAN_CONFIG.native_gate_log_rows='full'")
+        self.lua.execute("X4LAN_STATUS_ROWS('desync')")
+        self.assertEqual(self.ticks(self.lines(),'PATH_DETERMINISM'),list(range(1,61))+[120])
+        self.assertFalse(any('STATUS_ROWS' in line for line in self.lines()))
+        self.setUp();self.lua.execute("X4LAN_CONFIG.native_gate_log_rows='less'")
+        with self.assertRaisesRegex(Exception,'native_gate_log_rows'): self.lua.execute(SOURCE)
 
     def test_first_and_every_nth_tick_are_written_and_reports_are_unchanged(self):
         plain=self.run_ticks(8)

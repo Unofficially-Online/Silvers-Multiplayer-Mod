@@ -35,7 +35,9 @@ class HostJob(netplay.Job):
             if master is None:
                 raise netplay.JobFailed('Drop-in slots need the master server (it relays the game and keeps the join files).',
                                         note or 'Host without drop-in slots for a game on the local network.')
-        files = self.prepare(legacy)
+        files = netkit.session_unlimited(self.config.kit, self.prepare(legacy), self.flow.log)
+        if getattr(self.request, 'seta', '') and self.request.kind == 'HOST':   # the host's SETA rule: the overlay's config
+            files = netkit.session_with_seta(self.config.kit, files, self.request.seta, self.flow.log)
         players = files.players
         opened = drop_in(files)
         start_players = players - len(opened)
@@ -160,14 +162,22 @@ class HostJob(netplay.Job):
         lan = {'candidates': self.lan_candidates(), 'udp_port': port, 'tcp_port': tcp_port}
         self.check()
         self.show('preparing', 'Registering the game at the master server...', network=network)
+        pings = netplay.site_pings(master, self.net, self.flow.log)
+        # x4ls server --ping-target (opt-in): a drop-in game asks for the master's measured window (adaptive=True is that
+        # ask for a game with open slots, relays.recipe_settings 'measured'), with every site's ping raised to the target:
+        # the server alone measures only itself, its players come later and from farther away.
+        served = netplay.server_pings(pings) if opened else None
+        if served is not None:
+            self.flow.log(f'netplay: server game: drop-in window asked for players up to '
+                          f'{max(served.values()):g} ms (pings {served})')
         try:
             created = master.create_game(name, public, self.config.release, files.players, files.sha256,
                                          open_slots=opened, want='relay' if opened else 'auto',
                                          direct={'udp_port': port, 'tcp_port': tcp_port} if direct else None, lan=lan,
                                          # drop-in games keep k=1 (0.23): the measured window (k=6 at 150 ms) diverged a
                                          # joiner from T+1 in its first live run (1 Dec), so the host does not ask for it
-                                         adaptive=session.adaptive_window(files.overlay),
-                                         pings=netplay.site_pings(master, self.net, self.flow.log), **game_start_field(files),
+                                         adaptive=session.adaptive_window(files.overlay) or served is not None,
+                                         pings=served if served is not None else pings, **game_start_field(files),
                                          **({'slot_keys': self.slot_keys()} if self.slot_keys() else {}))
         except errors as error:
             raise netplay.JobFailed('The master server did not take the game:', netplay.error_why(error)) from None

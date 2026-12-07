@@ -142,6 +142,7 @@ static void test_shape_order(void) {
     assert(test_so_queue_calls==1 && test_so_request_calls==1 && sorder_loads==1 && sorder_requests==1 && sorder_load_us>0 && !sorder_failures);
     assert(sorder_request_with(test_so_request,&loader,test_so_cache,test_so_desc,0x28,0x30,(void*)8,(void*)9,5,6,7,1000)==0x5ab);
     assert(test_so_queue_calls==1 && sorder_cached_hits==1);
+    assert(sorder_files==1 && sorder_first_loads==1 && !sorder_repeat_loads && !sorder_held);   /* one file, asked for twice */
     uint64_t other=0x0000000700012346ULL;memcpy(test_so_desc+0x28,&other,8);assert(sorder_cached(test_so_cache,0x30,other)==0);
     uint64_t lower=0x0000000600012345ULL;assert(sorder_cached(test_so_cache,0x30,lower)==0);memcpy(test_so_desc+0x28,&key,8);
     /* The null key: the original's second key at desc+0x30 is loaded and waited for. */
@@ -193,6 +194,29 @@ static void test_shape_order(void) {
     boot_mode=0;sorder_request_with(test_so_request,&loader,test_so_cache,test_so_desc,0x28,0x30,(void*)8,(void*)9,5,6,7,20);
     boot_mode=1;boot_phase=1;sorder_request_with(test_so_request,&loader,test_so_cache,test_so_desc,0x28,0x30,(void*)8,(void*)9,5,6,7,20);
     assert(test_so_request_calls==4 && test_so_queue_calls==5 && sorder_boot_native==1);boot_phase=3;
+    /* Keep: the file the builder gets (cached or loaded) takes one more reference (count +8 of the node's file +0x28), once
+     * per file; a file collected without keep and loaded again counts as a repeat load. The layout check refuses keep on
+     * the zero image. */
+    assert(!sorder_keep(1) && !sorder_keep_on && sorder_keep(0));
+    static __attribute__((aligned(8))) unsigned char test_so_file[0x10];uint32_t refs=1;memcpy(test_so_file+8,&refs,4);
+    void *file_at=test_so_file;memcpy(test_so_node+0x28,&file_at,8);
+    uint64_t files0=sorder_files,first0=sorder_first_loads,repeat0=sorder_repeat_loads;
+    memset(test_so_cache+0x38,0,8);test_so_loader_delay=5;   /* collected (keep off): the next ask loads it again */
+    assert(sorder_request_with(test_so_request,&loader,test_so_cache,test_so_desc,0x28,0x30,(void*)8,(void*)9,5,6,7,1000)==0x5ab);
+    test_so_join();
+    assert(sorder_repeat_loads==repeat0+1 && sorder_first_loads==first0 && sorder_files==files0 && !sorder_held && !sorder_failures);
+    sorder_keep_on=1;
+    for(unsigned i=0;i<2;i++)
+        assert(sorder_request_with(test_so_request,&loader,test_so_cache,test_so_desc,0x28,0x30,(void*)8,(void*)9,5,6,7,1000)==0x5ab);
+    memcpy(&refs,test_so_file+8,4);assert(refs==2 && sorder_held==1 && !sorder_failures);   /* held once */
+    uint64_t fresh=0x0000000700012346ULL;memcpy(test_so_desc+0x28,&fresh,8);low=0x12346;memcpy(test_so_node+0x20,&low,4);
+    memset(test_so_cache+0x38,0,8);test_so_queue_key=fresh;   /* a new file: loaded, then held */
+    assert(sorder_request_with(test_so_request,&loader,test_so_cache,test_so_desc,0x28,0x30,(void*)8,(void*)9,5,6,7,1000)==0x5ab);
+    test_so_join();
+    memcpy(&refs,test_so_file+8,4);assert(refs==3 && sorder_held==2 && sorder_first_loads==first0+1 && sorder_files==files0+1);
+    char keep_status[1536];assert(sorder_status(keep_status,sizeof(keep_status)) && strstr(keep_status," keep=1 files=") && strstr(keep_status," held=2 held_full=0"));
+    memset(test_so_node+0x28,0,8);sorder_keep_on=0;test_so_queue_key=key;memcpy(test_so_desc+0x28,&key,8);low=0x12345;memcpy(test_so_node+0x20,&low,4);
+    memset(sorder_seen,0,sizeof(sorder_seen));sorder_files=sorder_first_loads=sorder_repeat_loads=sorder_held=sorder_held_full=0;
     CloseHandle(test_so_done);DeleteCriticalSection(&test_so_sync_lock);VirtualFree(test_so_manager,0,MEM_RELEASE);test_so_manager=NULL;
     /* Every mode: the apply's NotifyShapeChanged always asks for new mass properties (live frames only). */
     sorder_notify_with(test_so_notify,(void*)0x1d0,(void*)0x8,(void*)0x40,0xab00,1);
@@ -270,6 +294,14 @@ static void test_shape_order_native_image(const char *path) {
     /* The per-type table sizes are read-only data (types 7 and 8: 4000 entries). */
     assert(*(uint64_t*)(X4P(SORDER_ASSET_LIMITS)+7*8)==0xfa0 && *(uint64_t*)(X4P(SORDER_ASSET_LIMITS)+8*8)==0xfa0);
     X4P(0xb1d70)[0]^=1;assert(!sorder_pins_ok());X4P(0xb1d70)[0]^=1;sorder_mode=SORDER_WAIT;
+    /* Keep's layout: the collector 0xb2b90 is Scene::Step's (after the pre-pass, both maps) and the scene's end; it erases a
+     * node whose file's count (+8 of node+0x28) is 1. The shape lookup returns node+0x28; the builder takes a reference. */
+    assert(sorder_keep_layout_ok() && sorder_keep(1) && sorder_keep_on && sorder_keep(0) && !sorder_keep_on);
+    assert(X4P(0xba67a)[0]==0xe8 && X4REL(0xba67fu,*(int32_t*)(X4P(0xba67b)))==0xb2b90u && X4REL(0xba688u,*(int32_t*)(X4P(0xba684)))==0xb2b90u);
+    assert(!memcmp(X4P(0xba676),"\x48\x8d\x4b\x30",4) && !memcmp(X4P(0xba67f),"\x48\x8d\x4b\x70",4));
+    assert(X4REL(0xba669u,*(int32_t*)(X4P(0xba665)))==SORDER_CACHE);
+    assert(!memcmp(X4P(0xb2c38),"\x48\x8d\x51\x08\xb8\xff\xff\xff\xff\xf0\x0f\xc1\x02",13));   /* the erase drops the cache's reference */
+    X4P(SORDER_COLLECT+13)[0]^=1;assert(!sorder_keep_layout_ok() && !sorder_keep(1));X4P(SORDER_COLLECT+13)[0]^=1;
     /* The null key's second key at desc+0x30 (both lookups), loaded by 0xf522d0 through the same GetAssetIntern. */
     assert(!memcmp(X4P(0xb1d8e),"\x48\x8b\x5a\x30",4) && !memcmp(X4P(0xb20af),"\x48\x8b\x5a\x30",4));
     assert(X4P(0xf5233a)[0]==0xe8 && X4REL(0xf5233fu,*(int32_t*)(X4P(0xf5233b)))==SORDER_ASSET && !memcmp(X4P(0xf5231f),"\x48\x8b\x51\x30",4));

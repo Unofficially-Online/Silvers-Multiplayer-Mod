@@ -63,7 +63,7 @@ static int lua_hit_claims_proposal(lua_State *L) {
     return 1;
 }
 static int lua_hit_claims_status(lua_State *L) {
-    char out[2048];int n=accept_ui()?hitn_status(out,sizeof(out)):0;
+    char out[2048];out[0]=0;int n=srow_done("hit_claims_status",out,sizeof(out),accept_ui()?hitn_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* gate.pilot_fire(mode[, slots]): slots, a bit mask, limits 'script' to those slots (a test's shooter and target);
@@ -94,7 +94,7 @@ static int lua_pilot_fire_guns(lua_State *L) {
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_pilot_fire_status(lua_State *L) {
-    char out[1024];int n=accept_ui()?pfire_status(out,sizeof(out)):0;
+    char out[4096];out[0]=0;int n=srow_done("pilot_fire_status",out,sizeof(out),accept_ui()?pfire_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_input_mux(lua_State *L) {

@@ -234,6 +234,169 @@ class SyncView(unittest.TestCase):
         self.assertTrue(self.lua.eval('type(X4LAN_MP_UI.sync_rows)') == 'function')
 
 
+class Performance(unittest.TestCase):
+    """The box's performance part against a stand-in gate whose counters run like a real one's (lockstep_gate_timing.h,
+    lockstep_travel_determinism.h, lockstep_gravidar.h, lockstep_render_frames.h)."""
+    setUp = SyncView.setUp
+    HELD = '1195|0|-|0|1:3fa9c1d2,2:3fa9c1d2|1:38,2:41|2|4|'
+
+    GATE = """
+      calls = 0
+      load = {wait = 1000, frame = 6000, outside = 24000, pace = 0, pre = 3000, join = 1200, sim = 25000, path = 7000, radar = 2000,
+              slot10 = 1500, extra = 1}
+      sums = {frames = 1, wait = 0, frame = 0, outside = 0, pace = 0, pre = 0, path = 0, radar = 0, rframes = 0}
+      qpc = 0
+      gate.qpc_us = function() return qpc end
+      gate.frame_timing = function()
+        calls = calls + 1
+        return string.format('frames=%d wait_us=%d frame_us=%d outside_us=%d sum_wait_us=%d sum_frame_us=%d sum_outside_us=%d pre_us=%d '
+          .. 'created_us=500 join_us=%d sum_pre_us=%d reads=0 pace_us=%d sum_pace_us=%d pace_slips=0 pace_slipped_us=0 pace_rebases=0 '
+          .. 'sim_us=%d checks_us=600 capture_us=0 sum_checks_us=0 sum_capture_us=0 hash_calls=1 hash_kept=1 hash_hashed=1 hash_full=0',
+          sums.frames, load.wait, load.frame, load.outside, sums.wait, sums.frame, sums.outside, load.pre, load.join, sums.pre,
+          load.pace, sums.pace, load.sim)
+      end
+      gate.render_split = function() return 'slot10_us=' .. load.slot10 .. ' sim_rest_us=1 rframes=1 rframe_us=1' end
+      gate.travel_determinism_status = function() return 'armed=1 tick=1 join_pre_us=1 sum_join_pre_us=' .. sums.path ..
+        ' sum_join_wait_us=0 sum_join_post_us=0 sum_pass_us=9' end
+      gate.gravidar_overlap_status = function() return 'armed=5 mode=shadow pending=0 kicks=1 joins=1 wait_us=9 sum_wait_us=' .. sums.radar .. ' idle=0' end
+      gate.render_frames_status = function() return 'fps=240 eff_fps=60 steps=' .. sums.frames .. ' rframes=' .. sums.rframes .. ' x=1' end
+      gate.memory_status = function() return 'private=10737418240 ws=1' end
+      function steps(n)   -- n steps, the box's update once in each
+        for _ = 1, n do
+          sums.frames = sums.frames + 1
+          for _, k in ipairs({'wait', 'frame', 'outside', 'pace', 'pre', 'path', 'radar'}) do sums[k] = sums[k] + load[k] end
+          sums.rframes = sums.rframes + load.extra
+          qpc = qpc + load.wait + load.frame + load.outside + load.pace
+          clock = qpc / 1e6
+          poll = {issued = sums.frames}
+          X4LAN_SYNCVIEW.probe_us = 1000
+          X4LAN_SYNCVIEW.update()
+        end
+      end
+    """
+
+    def run_steps(self, n, text='1:0,2:0', **load):
+        self.lua.execute(self.GATE)
+        for key, value in load.items():
+            self.g.load[key] = value
+        self.g.sync_text = TOKEN_FREE + self.HELD + text
+        self.M.on = True
+        self.g.steps(n)
+        return [str(self.M.row_text(i)) for i in range(1, self.M.ROWS + 1)]
+
+    def parts(self):
+        return {str(p.name): round(p.ms, 3) for p in lua_list(self.M.perf.now.parts)}
+
+    def test_where_the_step_goes_adds_up_to_the_step(self):
+        self.run_steps(200)                              # 31 ms a step, 33.3 allowed at 30 Hz: full speed
+        parts = self.parts()
+        self.assertEqual(parts, {'Ships, AI, scripts, physics, menus': 15.5, 'Ship pathfinding': 5.0, 'Radar': 2.0,
+                                 'Preparing the picture': 1.5, 'Traffic and asteroid fields': 1.2, 'X4 Online itself': 2.8,
+                                 'Waiting for the other players': 0.0, 'Spare time at this speed': 1.0,
+                                 'Other (drawing, sound)': 2.0})
+        self.assertAlmostEqual(sum(parts.values()), 31.0, places=3)
+        names = [str(p.name) for p in lua_list(self.M.perf.now.parts)]
+        self.assertEqual(names[:3], ['Ships, AI, scripts, physics, menus', 'Ship pathfinding', 'X4 Online itself'])   # biggest first
+        self.assertEqual(names[-2:], ['Spare time at this speed', 'Waiting for the other players'])                    # the waiting last
+
+    def test_the_box_at_a_glance(self):
+        rows = self.run_steps(200, '1:20,2:413', wait=15000, pace=0)     # 45 ms a step: 22 steps/s, the wait is for player 2 (us)
+        rows = [r.rstrip() for r in rows]
+        self.assertEqual(rows[1], 'Speed    22.2 of 30 steps/s   0.74x real time   44 fps')
+        self.assertIn('this PC is the slowest: the others wait for it', rows[2])   # player 2 is this PC
+        self.assertRegex(rows[3], r'^Last min \.+  worst step 45 ms, \d s ago$')
+        self.assertEqual(rows[4], 'Players  1 Player 1         ping 38 ms   game waited for it 2%')
+        self.assertEqual(rows[5], '         2 Player 2         ping 41 ms   game waited for it 41%')
+        self.assertEqual(rows[6], 'Input    180 ms from key to ship (4 steps)')
+        self.assertEqual(rows[7], 'This PC  45.0 ms a step   X4 uses 10.0 GB')
+        # the step's slot is 33.3 ms: 3.3 of the 15 ms waited are this PC's own spare time, the rest is for the others
+        self.assertEqual((self.parts()['Waiting for the other players'], self.parts()['Spare time at this speed']), (11.667, 3.333))
+        self.assertLessEqual(max(map(len, rows)), 73)
+        self.assertEqual(self.M.ROWS, len(lua_list(self.M.rows)))                    # as tall as its lines, all shown
+        self.assertTrue(any('digest 3fa9c1d2' in r for r in rows))                   # the sync lines are still there
+
+    def test_the_verdict_names_the_player_the_game_waits_for(self):
+        for slot, held, want in ((1, '1:20,2:413', 'waiting for Player 2'), (3, '1:0,2:90,3:700', 'this PC is the slowest'),
+                                 (8, '1:0,8:20,5:500', 'waiting for Player 5'), (2, '1:10,2:20', 'this PC needs 40 ms a step'),
+                                 (2, '', 'this PC needs 40 ms a step')):
+            self.setUp()
+            self.lua.execute('X4LAN_SYNCVIEW.slot, X4LAN_SYNCVIEW.clients = %d, 8' % slot)
+            rows = self.run_steps(200, held, outside=34000)
+            self.assertIn(want, rows[2], (slot, held))
+            self.assertEqual(len([r for r in lua_list(self.M.rows) if r.slot]), 8)
+        self.setUp()
+        self.assertIn('waiting for the other players or the connection', self.run_steps(200, '', wait=30000)[2])
+        self.setUp()
+        self.assertIn('full speed', self.run_steps(200)[2])
+
+    def test_the_automatic_step_rate_and_who_sets_it(self):
+        for slot, rate, want in ((1, '25:2:a', "25 steps a second (automatic)   as fast as Player 2's PC can"),
+                                 (2, '25:2:a', '25 steps a second (automatic)   as fast as this PC can'),
+                                 (2, '32:1:b', '32 steps a second (automatic)   as fast as the connection allows'),
+                                 (2, '60:1:c', '60 steps a second (automatic)   the most'), (2, '28:1:d', '28 steps a second (automatic)')):
+            self.setUp()
+            self.lua.execute('X4LAN_SYNCVIEW.slot = %d; X4LAN_SYNCVIEW.cfg.native_gate_tick_dynamic = "20:60"; '
+                             'gate.tick_now = function() return 25, 1, 1, 1 end' % slot)
+            rows = [r.rstrip() for r in self.run_steps(200, '1:0,2:0|' + rate, outside=33000)]
+            self.assertEqual(rows[1], 'Speed    25.0 of 25 steps/s   1.00x real time   50 fps')
+            self.assertEqual(rows[2], 'Rate     ' + want)
+            self.assertIn('full speed', rows[3])
+        self.setUp()
+        self.assertNotIn('Rate', ''.join(self.run_steps(200, '1:0,2:0|')))
+
+    def test_a_stutter_shows_in_the_last_minute(self):
+        self.run_steps(100)
+        self.lua.execute('load.outside = 400000; steps(1); load.outside = 24000; steps(100)')
+        rows = [str(self.M.row_text(i)) for i in range(1, self.M.ROWS + 1)]
+        self.assertRegex(rows[3], r'^Last min \.+#\.+  worst step 407 ms, [1-4] s ago')
+        self.lua.execute('steps(2300)')                                             # 70 s later it is gone
+        self.assertNotIn('#', str(self.M.row_text(4)))
+        self.assertIn('worst step 31 ms', str(self.M.row_text(4)))
+
+    def test_closed_it_measures_nothing(self):
+        self.lua.execute(self.GATE)
+        self.lua.execute('steps(100)')
+        self.assertEqual(self.g.calls, 0)
+        self.assertIsNone(self.M.perf)
+        self.M.on = True
+        self.lua.execute('steps(100)')
+        self.assertEqual(self.g.calls, 100)                                         # open: once per step
+        self.assertIsNotNone(self.M.perf.now)
+        self.M.toggle('key')
+        self.lua.execute('steps(10)')
+        self.assertEqual(self.g.calls, 100)
+        self.assertIsNone(self.M.perf)
+
+    def test_the_figures_are_a_seconds_means_and_hold_still_between(self):
+        self.run_steps(100)
+        before = self.M.perf.now
+        self.lua.execute('load.outside = 90000; steps(3)')
+        self.assertTrue(self.lua.eval('function(a, b) return rawequal(a, b) end')(before, self.M.perf.now))
+
+    def test_a_game_that_stands_still_and_a_gate_without_the_counters(self):
+        self.run_steps(100)
+        self.lua.execute('for i = 1, 5 do qpc = qpc + 1100000; clock = qpc / 1e6; X4LAN_SYNCVIEW.update() end')
+        self.assertIn('the game stands still', str(self.M.row_text(3)))
+        self.lua.execute('for i = 1, 60 do qpc = qpc + 1100000; clock = qpc / 1e6; X4LAN_SYNCVIEW.update() end; steps(100)')
+        self.assertIn('full speed', str(self.M.row_text(3)))                        # it goes on
+        self.setUp()                                                                # no counters: the sync lines alone
+        self.M.on = True
+        self.lua.execute('for i = 1, 100 do clock = i / 30; X4LAN_SYNCVIEW.update() end')
+        self.assertTrue(self.M.shown)
+        self.assertEqual(self.M.ROWS, 14)
+        self.assertFalse([r for r in lua_list(self.g.logs) if 'FRAME_ERROR' in str(r)])
+        self.setUp()                                                                # an older relay: no share of waiting
+        self.lua.execute(self.GATE)
+        self.g.sync_text = TOKEN_FREE + '1195|0|-|0|1:3fa9c1d2,2:3fa9c1d2|1:38,2:41|2|4'
+        self.M.on = True
+        self.lua.execute('steps(100)')
+        self.assertFalse([r for r in lua_list(self.M.rows) if 'game waited' in str(r.text)])
+
+    def test_the_session_page_keeps_its_lines(self):
+        self.run_steps(100)
+        self.assertFalse([t for t in SyncView.texts(self) if 'ms a step' in t])
+
+
 class EveryFrame(unittest.TestCase):
     """The 2 Dec crash (showcase take dz_svtest4: X4 exited 0xC00000FD a minute into its start menu with the box on).
     0.24.1's overlay ran require('ffi') and ffi.cdef('bool IsStartmenu(void);') in every frame while it was on. Live on
@@ -318,6 +481,9 @@ class EveryFrame(unittest.TestCase):
         paths = {'probe frame()': body(probe, 'local function frame()', 'end'),
                  'probe onUpdate': body(probe, "SetScript('onUpdate',function()", 'end)'),
                  'sync view update': body(SYNCVIEW, 'function M.update()', 'end'),
+                 'sync view draw': body(SYNCVIEW, 'function M.draw()', 'end'),
+                 'sync view sample': body(SYNCVIEW, 'function M.perf_sample()', 'end'),
+                 'sync view second': body(SYNCVIEW, 'function M.perf_second()', 'end'),
                  'sync view in_game': body(SYNCVIEW, 'local function in_game()', 'end'),
                  'sync view status': body(SYNCVIEW, 'function M.status()', 'end'),
                  'chat update': body(chat, 'function M.update()', 'end'),

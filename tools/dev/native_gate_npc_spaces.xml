@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Station people and dynamic interiors around every player (docs/P1_ONLY_CONTENT.md L1; a session default: this patch
+     ships with md/setup.xml's player groups, tools/dev/native_gate_player_groups.xml, and its naming of the players).
+
+     X4's NPC instantiation (md/npc_instantiation.xml) keeps one "player space": $PlayerSpace, a group holding player 1's
+     sector (its zone in a highway), set again only at player 1's sector change. Every station and ship in it is tracked
+     while its attention is at least visible; a tracked object gets its people (InstantiateNPCs on its validated NPC
+     slots) and its dynamic interiors (the manager's office, the security office, the bar, the casino, ...); an object
+     that leaves the space or drops below visible loses them again (StopTrackingObject, RemoveNPCs). So a station only a
+     player 2+ stood at had no people and no offices: alone at CZF-533 its transporter offered no Security Office
+     (action_tests.py rooms, players apart, 5 Dec 2026), and a headless server's humans, all of them players 2+, would never see
+     any.
+     Here the space holds every present player's sector (zone in a highway), in slot order, each once: player 1's and
+     those of the slots' player entities the probe names on every client at the same ticks (event 'Players' of the
+     screen X4LAN_PlayerGroups, every 5 s), minus a headless server's own player (event 'Server', native_gate_server_slot)
+     unless that leaves none. A naming that changes the spaces runs the stock search again (FindObjects): objects in a
+     space no player is in any more go through the stock removal (their people and interiors despawn as for player 1),
+     objects in a new one are added. Player 1's own sector change still runs it at once. A line [X4LAN] NPC_SPACES counts the spaces and the objects after such a
+     change. Where the stock script asks
+     about "the player" to keep or place things it asks about every player: an object that holds a player is not removed
+     (OnRemoveLargeObject / OnRemoveSmallObject), an interior a player stands in is not removed on request (the seven
+     *_Remove cues), and the floor position of a placement is trusted in every player's sector, not only player 1's
+     (PlaceNPC_CheckNPC). Everything reads the named list and simulation state: the same on every client. Until the
+     probe has named the players, and in a game without the gate, every line here leaves the stock behaviour.
+     Our own lines only; the stock script is patched in memory by X4's own diff loading, never on disk. -->
+<diff>
+ <add sel="/mdscript/cues/cue[@name='Instantiation']/cues">
+  <library name="X4LAN_NPCSpaces">
+   <actions>
+    <set_value name="$X4LAN_L" exact="[player.entity]"/>
+    <do_all exact="@global.$X4LAN_NPCNamed.count" counter="$X4LAN_I">
+     <append_to_list name="$X4LAN_L" exact="global.$X4LAN_NPCNamed.{$X4LAN_I}"/>
+    </do_all>
+    <set_value name="$X4LAN_S" exact="[]"/>
+    <set_value name="$X4LAN_H" exact="[]"/>
+    <do_all exact="$X4LAN_L.count" counter="$X4LAN_I">
+     <set_value name="$X4LAN_E" exact="$X4LAN_L.{$X4LAN_I}"/>
+     <do_if value="@$X4LAN_E.exists and $X4LAN_E != @global.$X4LAN_ServerPlayer">
+      <set_value name="$X4LAN_P" exact="if $X4LAN_E.sector then $X4LAN_E.sector else @$X4LAN_E.zone"/>
+      <do_if value="$X4LAN_P and not $X4LAN_S.indexof.{$X4LAN_P}">
+       <append_to_list name="$X4LAN_S" exact="$X4LAN_P"/>
+      </do_if>
+      <set_value name="$X4LAN_C" exact="@$X4LAN_E.container"/>
+      <set_value name="$X4LAN_D" exact="0"/>
+      <do_while value="$X4LAN_C and $X4LAN_D lt 8">
+       <do_if value="not $X4LAN_H.indexof.{$X4LAN_C}">
+        <append_to_list name="$X4LAN_H" exact="$X4LAN_C"/>
+       </do_if>
+       <set_value name="$X4LAN_C" exact="@$X4LAN_C.container"/>
+       <set_value name="$X4LAN_D" operation="add"/>
+      </do_while>
+     </do_if>
+    </do_all>
+    <set_value name="global.$X4LAN_NPCSpaces" exact="$X4LAN_S"/>
+    <set_value name="global.$X4LAN_NPCHolders" exact="$X4LAN_H"/>
+    <remove_value name="$X4LAN_L"/>
+    <remove_value name="$X4LAN_S"/>
+    <remove_value name="$X4LAN_H"/>
+    <remove_value name="$X4LAN_I"/>
+    <remove_value name="$X4LAN_E"/>
+    <remove_value name="$X4LAN_P"/>
+    <remove_value name="$X4LAN_C"/>
+    <remove_value name="$X4LAN_D"/>
+   </actions>
+  </library>
+  <cue name="X4LAN_NPCServer" instantiate="true">
+   <conditions><event_ui_triggered screen="'X4LAN_PlayerGroups'" control="'Server'"/></conditions>
+   <actions>
+    <set_value name="global.$X4LAN_ServerPlayer" exact="event.param3"/>
+   </actions>
+  </cue>
+  <cue name="X4LAN_NPCNamed" instantiate="true">
+   <conditions><event_ui_triggered screen="'X4LAN_PlayerGroups'" control="'Players'"/></conditions>
+   <actions>
+    <set_value name="global.$X4LAN_NPCNamed" exact="event.param3"/>
+    <include_actions ref="X4LAN_NPCSpaces"/>
+    <set_value name="$X4LAN_Same" exact="global.$X4LAN_NPCSpaces.count == 0 or global.$X4LAN_NPCSpaces.count == $PlayerSpace.count"/>
+    <do_if value="$X4LAN_Same and global.$X4LAN_NPCSpaces.count">
+     <do_all exact="global.$X4LAN_NPCSpaces.count" counter="$X4LAN_I">
+      <do_if value="global.$X4LAN_NPCSpaces.{$X4LAN_I} != $PlayerSpace.{$X4LAN_I}">
+       <set_value name="$X4LAN_Same" exact="false"/>
+      </do_if>
+     </do_all>
+    </do_if>
+    <do_if value="not $X4LAN_Same">
+     <include_actions ref="FindObjects"/>
+     <debug_text text="'[X4LAN] NPC_SPACES spaces=%s large=%s small=%s tracked=%s time=%s'.[$PlayerSpace.count, $LargeObjects.count, $SmallObjects.count, $TrackedObjects.count, player.age]"/>
+    </do_if>
+    <remove_value name="$X4LAN_Same"/>
+    <remove_value name="$X4LAN_I"/>
+   </actions>
+  </cue>
+ </add>
+ <add sel="/mdscript/cues/cue[@name='Instantiation']/cues/library[@name='FindObjects']/actions/add_to_group" pos="after">
+  <do_if value="global.$X4LAN_NPCNamed?">
+   <include_actions ref="X4LAN_NPCSpaces"/>
+   <do_if value="global.$X4LAN_NPCSpaces.count">
+    <clear_group group="$PlayerSpace"/>
+    <do_all exact="global.$X4LAN_NPCSpaces.count" counter="$X4LAN_I">
+     <add_to_group groupname="$PlayerSpace" object="global.$X4LAN_NPCSpaces.{$X4LAN_I}"/>
+    </do_all>
+    <remove_value name="$X4LAN_I"/>
+   </do_if>
+  </do_if>
+ </add>
+ <add sel="/mdscript/cues/cue[@name='Instantiation']/cues/library[@name='FindObjects']/actions/find_object" pos="after">
+  <do_all exact="$PlayerSpace.count - 1" counter="$X4LAN_I">
+   <find_object groupname="$NewObjects" append="true" multiple="true" class="$ObjectClasses" excluded="$ExcludedObjects" masstraffic="false" checkoperational="false" recursive="true" space="$PlayerSpace.{$X4LAN_I + 1}"/>
+  </do_all>
+  <remove_value name="$X4LAN_I"/>
+ </add>
+ <replace sel="/mdscript/cues/cue[@name='Instantiation']/cues/cue[@name='RequestAddObject']/actions/do_if/@value">event.param.exists and (event.param.hascontext.{$PlayerSpace.{1}} or (global.$X4LAN_NPCNamed? and ($PlayerSpace.indexof.{@event.param.sector} or $PlayerSpace.indexof.{@event.param.zone}))) and not $ExcludedObjects.indexof.{event.param}</replace>
+ <replace sel="/mdscript/cues/cue[@name='Instantiation']/cues/cue[@name='OnRemoveLargeObject']/conditions/check_any/check_all/check_value[@value='player.container != event.param and player.entity.commoncontext.{event.param}.isclass.space']/@value">player.container != event.param and player.entity.commoncontext.{event.param}.isclass.space and not @global.$X4LAN_NPCHolders.indexof.{event.param}</replace>
+ <replace sel="/mdscript/cues/cue[@name='Instantiation']/cues/cue[@name='OnRemoveSmallObject']/conditions/check_any/check_all/check_value[@value='player.container != event.param and player.entity.commoncontext.{event.param}.isclass.space']/@value">player.container != event.param and player.entity.commoncontext.{event.param}.isclass.space and not @global.$X4LAN_NPCHolders.indexof.{event.param}</replace>
+ <replace sel="/mdscript/cues/cue[@name='Instantiation']/cues/cue[@name='PlaceManager']/cues/cue[@name='ReturnManager']/conditions/check_any/check_all/check_any/check_value/@value">not player.entity.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{1}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{2}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{3}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{4}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{5}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{6}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{7}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{8}.hascontext.{parent.$Interior}</replace>
+ <replace sel="/mdscript/cues/cue[@name='Instantiation']/cues/cue[@name='SecurityOffice']/cues/cue[@name='SecurityOffice_Remove']/conditions/check_any/check_all/check_any/check_value/@value">not player.entity.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{1}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{2}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{3}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{4}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{5}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{6}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{7}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{8}.hascontext.{parent.$Interior}</replace>
+ <replace sel="/mdscript/cues/cue[@name='Instantiation']/cues/cue[@name='InfrastructureOffice']/cues/cue[@name='InfrastructureOffice_Remove']/conditions/check_any/check_all/check_any/check_value/@value">not player.entity.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{1}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{2}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{3}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{4}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{5}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{6}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{7}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{8}.hascontext.{parent.$Interior}</replace>
+ <replace sel="/mdscript/cues/cue[@name='Instantiation']/cues/cue[@name='GamblingDen']/cues/cue[@name='GamblingDen_Remove']/conditions/check_any/check_all/check_any/check_value/@value">not player.entity.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{1}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{2}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{3}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{4}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{5}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{6}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{7}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{8}.hascontext.{parent.$Interior}</replace>
+ <replace sel="/mdscript/cues/cue[@name='Instantiation']/cues/cue[@name='Casino']/cues/cue[@name='Casino_Remove']/conditions/check_any/check_all/check_any/check_value/@value">not player.entity.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{1}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{2}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{3}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{4}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{5}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{6}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{7}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{8}.hascontext.{parent.$Interior}</replace>
+ <replace sel="/mdscript/cues/cue[@name='Instantiation']/cues/cue[@name='CrewquartersInterior']/cues/cue[@name='CrewquartersInterior_Remove']/conditions/check_any/check_all/check_any/check_value/@value">not player.entity.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{1}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{2}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{3}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{4}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{5}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{6}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{7}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{8}.hascontext.{parent.$Interior}</replace>
+ <replace sel="/mdscript/cues/cue[@name='Instantiation']/cues/cue[@name='BrigInterior']/cues/cue[@name='BrigInterior_Remove']/conditions/check_any/check_all/check_any/check_value/@value">not player.entity.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{1}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{2}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{3}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{4}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{5}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{6}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{7}.hascontext.{parent.$Interior} and not @global.$X4LAN_NPCNamed.{8}.hascontext.{parent.$Interior}</replace>
+ <replace sel="/mdscript/cues/cue[@name='PlaceNPC']/cues/library[@name='PlaceNPC_CheckNPC']/actions/do_if/do_if/do_elseif/do_if[@value='player.sector != $BestEntry.$location.sector']/@value">player.sector != $BestEntry.$location.sector and not @global.$X4LAN_NPCSpaces.indexof.{$BestEntry.$location.sector}</replace>
+</diff>

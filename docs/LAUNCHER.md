@@ -21,6 +21,7 @@ disposable profile.
 | `lobby --page-preview STATES.json [--shots DIR] [--display N]` | Test: X4 shows the Multiplayer page alone with each state of the file in turn (no flow, no network; `tools/dev/page_preview_states.json` has every phase but `session`), below normal priority and without taking the focus, a picture of the window per state into DIR, then closes. `--preview-pipe`: the page reads the states through named pipes of its own (prefix `x4mp-preview`) as a Steam-started page does from its helper, and its requests are logged; `tools/dev/page_preview_steam.json` has the Steam path's states and the in-session page. `--display N` also puts a normal lobby's window on that monitor |
 | `lobby ... --auto-start` | Test: a game hosted from this lobby (its `--request`, or what its page chose) starts by itself once every player has joined, as `x4ls host` does; without it the host's **Start** starts it (`tools/dev/netplay_live_check.py game` passes it) |
 | `host --players N [--name NAME] [--public]` | `lobby` with Host already chosen: the game at the master server (else on the LAN), its code on the clipboard |
+| `server --slots N [--draw K] [--ping-target MS]` | A headless server: `host` unattended, this X4 is slot 1 and parked, every other slot drops in (docs/NETPLAY.md "Headless server") |
 | `join --code CODE \| --address HOST[:PORT] \| --game-id ID` | `lobby` with that join already chosen (a join code, a long invite code, an address of the LAN, a VLAN or a VPN, a game of the public list) |
 | `games [--lan] [--json]` | The master server's public games (and with `--lan` the games announced on the LAN); no X4 |
 | `serve --overlay DIR --server-file server.json [--bind 0.0.0.0] [--runs DIR]` | The server of such a kit (Linux or Windows, Python only): admits the launchers that prove the kit's key, starts the relay when the overlay's player count has joined, stores the players' logs, then takes the next players |
@@ -211,6 +212,17 @@ capture X4.
   HUD display options, rumble, Tobii. `inputmap*.xml` (byte for byte but SESSION_PARAMS): key, mouse and
   joystick bindings, inverted yaw/pitch/throttle/strafe/on-foot axes, sensitivities, dead zone. Language follows Steam's (X4 takes it from Steam).
   Not copied: `userdata.xml` (unlocks and progress), `uidata.xml` (menu state), saves, construction plans, loadouts.
+- **Timelines progress (5 Dec, `timelines.py`).** Of the own `userdata.xml` only the keys of X4's main-game Timelines
+  rewards are read: `<scenario>_best_rating` of the eleven scenarios whose rewards the main game gives (Signal Strength,
+  Dragonfyre, the three races, Impeded Extraction, Antigone, The Fade, Omicron Lyrae, President's End, Brennan's
+  Trial) and `hub_a6s4_complete` (the epilogue). The file is opened for reading only (at most 4 MiB, no DTD or entity
+  expansion; test `test_own_profile_is_only_read`), nothing is copied into the multiplayer profile, and the ratings go
+  into this player's own client config only (`native_gate_timelines_own`, its line in `config.lua`). The game tells
+  them to the session (docs/PLAYTEST.md "Timelines rewards per player"). The log names the keys, never a path or id:
+  `timelines: own Timelines progress race_1=3, ...`. Player paths: `x4ls lobby` (its session, the netplay page's
+  session and a drop-in join in place) and a player's own hot join. `X4LS_TIMELINES=0` turns it off. Test lanes never
+  read an own profile: `X4LS_TEST_TIMELINES='1=race_1:3,escort_1:1;2=dragonfyre:2'` gives a test client ratings (the
+  short names), or `X4LS_TEST_OWN_PROFILE` names a test folder whose `userdata.xml` is read.
 - **The window as in the player's own X4 (4 Dec).** A player's import leaves the launcher base's window settings out
   (`ownsettings.BASE_WINDOW`: `fullscreen`, `borderless`, `res_width`, `res_height`, `antialiasing`, `vsync`,
   `confinemouse`; `profile.config_xml` writes a test client's windowed 1280x720): a setting the own `config.xml` lacks
@@ -234,8 +246,17 @@ capture X4.
   `stopshipinmenu`, `aimassist`, `collisionassist`, `toggleboost2`, `forceshootatcursor`, `emergencyeject`,
   `togglemouselook`, `gamepadmode`, `improvedcontrollermode`, `fpusecameraforward`, `orderqueue`; `configversion`.
   In `inputmap*.xml` (`ownsettings.SESSION_PARAMS`, their lines taken out): `stick_steering_adaptive`,
-  `mouse_steering_adaptive`, `yaw_into_roll`, `invert_steering_roll`, `invert_mouse_roll`,
-  `invert_direct_mouse_steering_roll` (the probes below).
+  `yaw_into_roll`, `invert_steering_roll`, `invert_mouse_roll`, `invert_direct_mouse_steering_roll` (the probes below);
+  since 6 Dec `invert_mouse_yaw` and `bidirectionalthrottle`, which the probes left out: X4's simulation reads both
+  (`input+0x905b`, `+0x8e20`) and they are in the fingerprint, so a player who had changed one was out of sync at once.
+- **Adaptive mouse steering is each player's own (6 Dec).** Until then `mouse_steering_adaptive` was taken out too, so X4's
+  default (on) held whatever the player had set: the sideways mouse rolled the ship instead of turning it whenever X4's
+  adaptive rule said so (whole hand-test games of 6 Dec). X4 reads the switch (`input+0x912a`) only where the mouse becomes
+  yaw or roll: in `d88a10`, and for two axes (`0x2f4b744`, `0x2f4b74c`) that only `d88a10` reads. `d88a10` runs for the record
+  on the player's own PC and the others replay its three results, so their own switch has no part in it. Live 6 Dec: player
+  2 switched it off in the options menu while player 1 had it on; the record changed from roll to yaw and the game stayed
+  in sync over the 3,600 steering steps after it. It is not in the settings fingerprint (the 1 Dec probe below turned it
+  over together with yaw into roll, which is).
 - **Detail settings (read from X4 9.00, 1 Dec; a player 2 saw less detail than in single player).** `lodfactor` comes
   over since 1 Dec: higher is more detail. `Lua::SetLODOption` stores it at `[0x6cf1910]+0x18` and derives
   `+0x1c = x^2 - 2.5x + 2` (0.25: 1.44, X4's 0.5: 1.0, 1.0: 0.5), and the only readers of either are the draw: the
@@ -248,7 +269,9 @@ capture X4.
   `lockstep_region_camera.h` 'effects'), so a different value is a desync (game 1c48af2a, 3 Dec: a player at 0.30
   against the host's 0.50 split at tick 30600). The options menu writes it at any time (the slider, a graphics
   preset, restoring the defaults), so since 3 Dec the gate's effects group gives the simulation's cull 0.5 whatever
-  the setting (`lockstep_region_camera.h` 'Effect distance'; status `effect_distance=simulation/own`); the player's
+  the setting, from its arm before the session's save loads (X4's field holds 0.5 until the install, then the
+  player's value again; 0.25.2 held it from tick 1 only) (`lockstep_region_camera.h` 'Effect distance'; status
+  `effect_distance=simulation/own`); the player's
   value stays in X4's settings and reaches nothing of the simulation. A player whose own `lodfactor` is below
   0.5 saw more detail in multiplayer until 1 Dec, not less; what thins out on player 2..N's screen far from player 1
   in one sector is the simulation's camera-centred content, which the session anchors at a view point
@@ -274,13 +297,15 @@ capture X4.
   The rest comes from the own profile as before; a setting only the multiplayer files have stays. Overrides belong to
   one own profile (another player's or source's start ignores them); 0.25.2's whole-file inputmap override is read
   as bindings plus params.
+  In the game itself the options the simulation reads (6 Dec: auto roll, stop ship in menus, aim assist, collision
+  avoidance, toggle boost, shoot at the cursor, the throttle axis, inverted steering, yaw into roll, emergency eject,
+  speak target name) go back to the session's value before the next step, with a notice on that player's screen
+  (`lockstep_pilot_stock.h` `pstk_settings_hold`, the probe's `settings_held`; rows `SETTINGS_HELD`).
   The session's settings stay enforced whatever was changed in a game (`SESSION_CONFIG`, `FORCED`, `SESSION_PARAMS`);
   a change to one of them is logged ("kept the same for every player (not changed): ...") and the multiplayer page says
   so under its first lines, with X4's names for them (`ownsettings.held_notice`), also when the start had not written
   it (X4 adds a `SESSION_PARAMS` line when the player turns it over, `X4_FILLS` apart: the session settings X4's own
-  config upgrade `0x121d130` writes). Live 3 Dec (a player found that changed settings did not stick): the player turned
-  adaptive mouse steering off in a game, X4 added `mouse_steering_adaptive` to inputmap.xml, and each start took it out
-  again without a word while the log said "inputmap.xml (changed in multiplayer)". A per-player value for these needs
+  config upgrade `0x121d130` writes). A per-player value for these needs
   the gate to replay each player's input with that player's values (`pstk_settings_using`); until then they are the
   session's.
   Until 3 Dec the own profile's value always won, so a change made in a game was gone at the next start (a player's
@@ -688,6 +713,62 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
   `native_gate_fork_save` does not stop the client but is Linux only) and with `--open` (not run with a join yet).
   Live, two clients, a save every 30 s: 16 saves, 15,880 ticks, no desync; `tools/dev/checkpoint_diff.py` on the
   two clients' saves of one tick shows view-local differences only (animation times near each player, listeners).
+- **Raw saves (4 Dec, `native_gate_save_raw`, opt-in since rc3).** X4 compresses a save while it writes it, inside
+  the step: `GameClass::Save` reads one compress byte (9.00 `0x2f4b9bd`, found from its reader `0x9f0f3a`). In the
+  3 Dec playtest that held every client for 2.9-3.5 s per save (a 360 MB save, 32 MB gzipped; `relay_hitches.py`).
+  The gate sets the byte to 0 just around its periodic, milestone and player saves and puts it back right after, so
+  X4 writes `mpsave/s<T>.xml` and the announced SHA-256 is that file's. `gate.save_file()` names the file that was
+  written. `x4ls play` gzips each collected save on a low-priority thread (`saves.Gzipper`: `.gz.part`, then a
+  rename, then the `.xml` is removed). The sidecar and `saves.jsonl` name the `.gz`, with the XML's hash as
+  `xml_sha256`, so `RUN/saves` holds `.xml.gz` files as before and `continue`/`resume` take them unchanged. A
+  pruned save still being gzipped is dropped quietly. At the end of the game, `x4ls play` waits for the gzips
+  (`Gzipper.finish`, up to 600 s). The hot-join save (`mpjoin/j<T>.xml.gz`) has its own routine and stays
+  compressed. Without the byte (another build) the save is written compressed as before; the save's row then names
+  a `.xml.gz` file. The file's SHA-256 is BCrypt's (`join_file_sha`: SHA-NI where the CPU has it, 343 MB in
+  0.19 s on a desktop test PC; the portable routine only when BCrypt does not open). Live (4 Dec, the second test
+  PC, two clients, periodic saves of a 340 MB world): compressed saves held the clients 3.6-3.9 s each; raw saves
+  hashed by the portable routine held them 6.5-8.4 s (the hash alone 4.2-5.3 s), which is why the hash is BCrypt's.
+  With BCrypt's hash on the step they still held 6.1-6.5 s against X4's own 2.3-2.7 s: the first read of a freshly
+  written 336 MB file is when the antivirus scans it (4.3 s for a new 328 MB file on this PC, 0.25 s read again;
+  0.03 s for the 28 MB `.xml.gz`). So the hash runs on a job thread of its own (`lockstep_periodic_save.h`):
+  `gate.save_result()` says `saved` at T+1 on every client that saved, and the probe arms the next save and orders
+  the milestone and player saves from that, the same tick everywhere; `gate.save_result(T)` is `hashing` until the
+  hash is done, and only then does the probe write the save's `saved` row (bytes, SHA-256), which is what `x4ls play`
+  collects, writes the sidecar from and offers to `continue`. A hash not done 3600 ticks on is an ERROR row.
+- **Save level (rc3, `native_gate_save_level`, 1 by default).** On a friend's busy save (8.00, ~700k objects, 136 MB
+  gzipped) each periodic save held both clients 13.4-13.9 s. X4 compresses a save on one job thread while the main
+  thread writes the XML. In that hold the compressor thread was 99% busy and the main thread waited for it 45% of the
+  time; process kernel time was 0.1 cores, so file I/O was not the cost (xsamp/xcpu, read only). X4's zlib (1.2.11)
+  picks the level in `deflateInit2_` (`0x12d52b6`: X4 asks for the default, 6). The gate makes that choice level 1
+  for the save's call alone and puts the bytes back right after it, as with the compress byte. The file stays a
+  standard `.xml.gz`, somewhat larger. Raw wins over a level. Other bytes there (another build): X4's own level,
+  counted. Measured on the second test PC (5 Dec, 2 clients, the same save, one run whose saves cycled the modes):
+  level 1 held both clients 7.8 s (185 MB), raw 7.7-7.9 s (1.08 GB of XML), level 6 13.9 s (136 MB). Raw is no faster
+  than level 1 because at level 1 the compressor keeps up with X4's writer. The remaining ~7.5 s is X4's own XML
+  writer on the main thread, so compressing in parallel blocks would gain nothing more.
+- **Hot-join save level (rc3, `native_gate_join_save_level`, 1 by default).** A saver's hot-join save uses the same
+  level-1 bytes for its call (`gate.join_save_level`, `save_level_begin` in `lockstep_join.h`). The present players'
+  freeze is X4's save, which shrinks the same way. The joiner reads the `.xml.gz` as before (inflate reads every
+  level); the file is about 36% larger, which costs the joiner some download time only. The capture's status shows
+  `save_level=L:saves:missing`.
+- **Save interval (rc3, `native_gate_save_adapt`, on by default).** On a big world each periodic save still holds
+  every client for X4's writer (7.8 s above). The periodic saves therefore keep their holds under 2% of the play
+  time. After the save of tick T, the next one is the first multiple of the interval N from T + hold/0.02 on. It is
+  never sooner than N (the session's or a player's choice) and never later than 6 x N. `hold` is the longest X4 save
+  call among the clients for that save.
+  - **Transport.** Each client sends its own save time once, in the input section `save` (kind 0x56, 9 bytes:
+    version, T, ms; `native_gate_inputs_core.lua`, `lockstep_hit_claims.h`, `tools/dev/native_gate_inputs.py`). So
+    every client applies the same reports at the same tick and arms the same saves.
+  - **Rows.** `PERIODIC_SAVE_HOLD` (each report), `PERIODIC_SAVE_NEXT` (when the next allowed tick moves),
+    `PERIODIC_SAVE deferred` (a multiple left out).
+  - **Hot join.** A joiner gets the state in its package (the `periodic_save` provider).
+  - **Not touched.** The player's own X4 autosave settings (X4's autosave stays off in a session, as before).
+  - **Examples.** At 10-minute saves, a 3 s save changes nothing (3 s / 0.02 is 2.5 minutes), and neither do the
+    friend's world's 7.8 s level-1 saves (6.5 minutes, 1.3% of the play time). Its 13.9 s level-6 saves would have
+    become one every 20 minutes. At 5-minute saves, the 7.8 s saves become one every 10 minutes.
+  - **Options.** `{share=0.05, most=4}` sets the share and the ceiling.
+  - **Tests.** All synthetic: the probe with a stand-in gate, the codecs in Lua, Python and C.
+  The raw saves with BCrypt's hash have not been run live yet.
 - **Resume from a periodic save.** `x4ls resume` (`src/lockstep/launcher/resume.py`) makes a new session whose world
   is such a save, so a split an hour into a session can be looked for from minutes before it. A periodic save is
   not a session start as it is: (1) it holds a player object per slot and X4 without the gate refuses it
@@ -738,9 +819,15 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
     Chosen over an MD table updated at each claim: the gate claims in C (a story's first frame, every root instance a
     slot's frame makes), where no MD runs, and only a save needs the table. **Open:** X4 hands a cue to Lua as nil and
     formats one as its bare name (live continue of a periodic save, 24 Nov: `first=2:string:Avatar:nil:0,...`), so the
-    probe cannot name a saved cue to the gate. Those entries are counted (`SAVE_OWNERS restored ... unreadable=N`) and
-    stay nobody's: a mission a player had taken from a shared script (a generic mission) is in every player's list
-    after a continue. The stories do not depend on it (below).
+    probe cannot name a saved cue to the gate (`SAVE_OWNERS restored ... unreadable=N`). Lua can name a cue to the MD,
+    so every accepted mission and every offer is asked of it by its ID (`x4lan_owners_match`) and claimed for the saved
+    owner of it or of its nearest ancestor; the stories do not depend on it (below). What stays nobody's: other cues a
+    player's frames had made (a scene with an NPC). Most entries are cues that had ended, which X4 saves as no object
+    (`ended=`; 167 of 174 in a save of 6 Dec); a save leaves them out since.
+  - **The missions are checked at the load** (6 Dec). `x4ls continue` reads from the save whose each accepted mission is
+    (the saved table, else its script; `continue.missions`, 0 nobody's). At tick 32 every one must be in the list and
+    that player's: one that is nobody's is claimed, anything else is `ERROR CONTINUE_MISSIONS_FAILED saved=N found=N
+    right=N given=N wrong=<place>:<slot>:<owner now>`, said on screen. The rows before it were in the log only.
   - **The stories are their slots' by name.** A continued session's overlay names each script of slot k's own (its plot
     copies `GS_Terran1_P<k>`/`Story_Yaki_P<k>`, a stock script it claimed) for slot k before the first tick
     (`native_gate_plot_owned = {{'<Script>',k},...}`, `gate.mpp_first(script, k)`, lockstep_mission_owners.h
@@ -764,6 +851,17 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
     each kept file (pruned with it). A save of an older build has no sidecar and no snapshot: `--session` and `--overlay`
     stand in; slot k's ship and inventory come from its saved player object (one per slot 2..N that sat in a ship), and
     the stories are their slots' by name (above); missions of other scripts a player had taken stay nobody's.
+  - **A player at a control post continues there** (5 Dec). Player 1 at the gunner's or another console's post of its
+    ship is X4's own player and the save has it there (the gate starts at the post, lockstep_pilot_foot.h PFOOT_POST). For
+    slot k, the save's `SAVE_SLOT` row names the post (`post=gunnercontrol`), the sidecar and the `continue` block keep it
+    (`post`), and the probe hands it to the gate before the first seat (`gate.pilot_slot_start_post`, row `CONTINUE_POST`):
+    slot k's first seat is at that post with no PlayerController, as when it sat down there, and its own client opens its
+    docked menu (the UI replay's post watch). A hot joiner gets every slot's post at T in the join package (R5 `m5`
+    version 2: slot 1 at its post, each slot k's post or pending first seat at one), not refused as on foot.
+  - **A continued game with an open slot** (5 Dec): the slot's saved inventory (and in factions mode its research and
+    blueprints) goes to it twelve (fourteen) ticks after its handover, on every client, instead of a refusal at the
+    window's tick 8 (it has no player of its own yet). A joiner past tick 8 gives nothing again at its first tick, and
+    past ticks 2 and 32 sends no owner dump and claims nothing: its package and save hold what the session did.
   - **What the copy leaves out besides players 2..N** (found in the first live continue, rk8, 24 Nov): the identity
     setup's MD state (`X4LAN_PlayerIdentity`: its step counter was the first session's, the continued session's step 1 was
     refused and both probes stopped at tick 20), and the player movement (`<movement ... class="player">`, X4's
@@ -808,6 +906,10 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
     them back before the first tick (`gate.mpp_restore`, as for a joiner), where X4's mission list is still empty: in
     rk21's three-player continue (27 Nov) the row said `missions=0 slots=2:saved_gone:-:-,3:saved_gone:-:-` and players
     2 and 3 had no active mission, no course and no Shift+A target all game.
+    That tells X4's UI nothing, and the HUD's mission panel reads the active mission when it is first drawn and at
+    X4's own update only, so it kept player 1's, the save's one, on player 2's screen (pictures, 6 Dec). So 20 ticks into the pilot
+    window (a late player: 20 ticks after its handover) each slot's is set once more by X4's SetActiveMission in that
+    slot's scope (`CONTINUE_ACTIVE_SHOWN ... slots=2:<id>:set`). Not covered: a player 2..N without an active mission.
   - **A person's save** (25 Nov, on in every session overlay). The menu's Save game (`SaveGame`, held by the Lua guard) and
     the quick save key (refused by the gate's input layer) become a save of the session by every client: the asking
     client raises the UI event `X4LAN_Saves`/`Request` {slot, file, name} as a click (the UI replay's events family runs
@@ -950,7 +1052,15 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
   mismatch, rerun, and report the first differing tick of each row family. On the 35,700 run
   it names the drone pilots' character macros directly.
 - **Journal replay of a live game (test only).** A played game cannot be rerun by triage (its inputs are people's).
-  Its relay's input journal (`RUN/native-inputs.jsonl`) holds every proposal of every slot, so a two-client session from
+  Only a desync inside the journal's first file can be replayed: `native-inputs.jsonl` is one unbroken record from step 0 for
+  its first 1.6 GB (about 27 hours of two players at 30 Hz, fewer with more players or a higher rate; 80 MB, under an hour
+  and a half, on the master, which deletes the journal with its game). Past that the journal keeps only the newest steps
+  and the part around the first desync (`-late1`, `-late2`, `-desync`), and the steps between are gone, so **a desync later
+  than that cannot be replayed from the start**. What it
+  still leaves: the step and the slots that parted (the relay), each client's per-object rows of its last eight world
+  captures (`census_record_diff.py` names the objects), the module statuses around it in the logs, everyone's inputs near
+  it, and the last saves before it.
+  Within that part the journal (`RUN/native-inputs.jsonl`) holds every proposal of every slot, so a two-client session from
   the game's own start save can take them instead: `x4ls play --overlay COPY --snapshot START --clients 2 --net-delay 0
   --ticks T -- --replay-journal RUN/native-inputs.jsonl --replay-plan K:PILOT` with `X4LAN_REPLAY_INPUTS=1` in the
   environment (X4 inherits it; the gate then takes its own slot's blob from the permit instead of stopping 56). The relay
@@ -958,7 +1068,8 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
   journal's proposals, and compares each step's digest with the recorded one: `REPLAY_DIFFERS tick=.. slot=..` names the
   first step a client leaves the live game, `REPLAY_STATUS` every 1800 ticks. The overlay copy is the game's kit overlay
   (the session folder of the kit) with diagnostic rows appended to `ui/config.lua.append` and its `x4lane-manifest.json`
-  written again; `tools/dev/journal_replay.py prepare RUN SESSION OUT [--dll DLL] [--set LINE]` makes that copy (the
+  written again; a game whose step rate changed (automatic) also needs `--replay-log RUN/relay.log`, which names each change
+  of its rate and input delay; `tools/dev/journal_replay.py prepare RUN SESSION OUT [--dll DLL] [--set LINE]` makes that copy (the
   originals are only read) and prints the play line with the recorded plan. One slot alone: `-- ... --replay-absent 1`
   serves slot 1's proposals from the journal without a client for it (no report of its awaited) and x4ls play starts
   only the other clients, so one X4 replays slot 2 (`X4LS_FIRST_PROFILE` picks its profile). What the people saw (an open

@@ -7,9 +7,19 @@
  * at each process's own boot time and the ramp interpolates it in float: the speed, and so the game time, would part.
  *
  * Here:
- *   the rule     SETA runs while every present player's activity is SETA (each player asks with X4's own key, the
- *                map's hotkey or the docked menu: the key rides the stock record like the travel key, slots 2..N get
- *                the activity from the UI replay's adapter), and then for everybody;
+ *   the rule     each player votes with X4's own key, the map's hotkey or the docked menu (the activity; the key rides
+ *                the stock record like the travel key, slots 2..N get the activity from the UI replay's adapter), and
+ *                SETA runs for everybody when the session's rule says so (native_gate_seta, the host's choice in the
+ *                session plan, the same on every client and in the receipt): 'all' present players (the default),
+ *                a 'majority' of them, the 'host' alone, or 'off' (every start refused: X4's "no SETA"); a parked
+ *                host or server slot (present, nobody plays it) never counts, and the host that decides is the lowest
+ *                present slot that plays;
+ *   cancels      a cancel ends every vote in every mode (each SETA activity stops in that step's frame): while SETA
+ *                runs, X4 interrupting any voter (its conditions, the STOP key, game over) or, under majority and
+ *                host, any player in danger (hit, under fire), and a voter turning it off (X4's 0.5 s ramp down; the
+ *                rest drop to 1 at once); at any time a player joining or leaving, a stall mark on a tick (a stock
+ *                record whose client stood still a second or more, PSTK_FLAG_HITCH), and the first step of a session
+ *                whose save holds votes;
  *   the speed    decided at every step boundary (main thread, the MoveWorker joined, before FrameTick) from what every
  *                client holds alike: the players' activities, their presence by the input stream
  *                (pilot_slot_silent), the interruptions the last frame noted; written into the speed word before
@@ -78,6 +88,21 @@ static unsigned seta_present_mask,seta_request_mask,seta_veto;
 static volatile LONG seta_cancel_mask;                       /* bit k-1: slot k interrupted in the last frame */
 static volatile LONG seta_last_slot,seta_last_reason;
 static volatile LONG64 seta_last_tick;
+/* The session's rule (native_gate_seta, the host's choice in the session plan, the same on every client): who has to ask. */
+enum {SETA_RULE_ALL=1,SETA_RULE_MAJORITY=2,SETA_RULE_HOST=3,SETA_RULE_OFF=4};
+static const char *const seta_rule_names[5]={"-","all","majority","host","off"};
+static int seta_rule=SETA_RULE_ALL;
+/* Slots present that never vote (bit k-1): a parked host (native_gate_parked, X4LS_PARKED: an X4 nobody plays) and a
+ * server slot; the session's (the launcher's line, the same on every client and in the receipt). They count for no rule
+ * and none of them is the host that decides: the host is the lowest present slot that is not one of them. */
+static unsigned seta_skip;
+/* Why the last cancel ended every vote (the HUD's line): X4 interrupted a player, a voter turned it off, a player joined or
+ * left, a client fell behind (the relay's stall), the session started with requests in its save. */
+enum {SETA_CAUSE_NONE,SETA_CAUSE_INTERRUPT,SETA_CAUSE_WITHDREW,SETA_CAUSE_JOINED,SETA_CAUSE_LEFT,SETA_CAUSE_STALL,SETA_CAUSE_START};
+static int seta_clear;                     /* decided at the boundary: every SETA activity ends in this step's frame */
+static int seta_cause;static unsigned seta_cause_mask;static uint64_t seta_cause_tick,seta_clears;
+static int (*seta_stall_test)(uint64_t t); /* tests: in place of the relay's stall mark */
+static int seta_stall_at(uint64_t t);      /* below: the release of tick t carried the relay's stall mark */
 static uint64_t seta_steps,seta_fast_steps,seta_engages,seta_drops,seta_forced,seta_ramps;
 static double seta_game_fast;                                /* game seconds the session ran at another speed than 1 */
 static volatile LONG64 seta_frames,seta_checks,seta_interrupts,seta_x4_cancels,seta_enters,seta_leaves,seta_refused,seta_cond_faults,seta_md_asks;
@@ -127,6 +152,7 @@ static int seta_conditions(void *player) {
  * conditions == 0, below): the adapter's start for slots 2..N (lockstep_ui_replay.h). */
 static int seta_may_start(const unsigned char *player) {
     if(!seta_armed || !player) return 0;
+    if(seta_rule==SETA_RULE_OFF) {InterlockedIncrement64(&seta_refused);return 0;}   /* the host switched SETA off */
     if(seta_conditions((void *)player)!=0) {InterlockedIncrement64(&seta_refused);return 0;}
     return 1;
 }
@@ -134,6 +160,7 @@ static int seta_may_start(const unsigned char *player) {
  * "not available"). */
 __attribute__((noinline)) static int seta_md_available(void *player,void *unused,unsigned char check) {
     (void)unused;(void)check;InterlockedIncrement64(&seta_md_asks);
+    if(seta_rule==SETA_RULE_OFF) {InterlockedIncrement64(&seta_refused);return 1;}   /* the host switched SETA off: "no SETA" */
     const int reason=seta_conditions(player);
     return reason<0?1:reason;
 }
@@ -145,6 +172,11 @@ static void seta_note(unsigned k,int reason) {
 }
 /* A requesting player's interruption: noted, and its activity ended as X4's cancel ends it (player 1: X4's activity
  * stop, md/modes.xml; players 2..N: the adapter's stop on its own player). */
+static void seta_stop_activity(unsigned k,void *player) {
+    if(seta_stop_test) {seta_stop_test(k,player);return;}
+    if(k==1) {if(uirep_fn.stop) uirep_fn.stop(NULL,SETA_ACT,1);else seta_fail("no_activity_stop");}   /* the UI replay's hooks are not in */
+    else uirep_set_activity(&pslots[k],0);
+}
 static void seta_interrupt(unsigned k,void *player,int reason) {
     seta_note(k,reason);
     if(seta_stop_test) {seta_stop_test(k,player);return;}
@@ -157,7 +189,18 @@ __attribute__((noinline)) static void seta_frame(void *player) {
     if(!seta_armed || !stats.active || !stats.issued || GetCurrentThreadId()!=ui_thread) return;
     const unsigned k=seta_slot_of(player);int activity=0;
     if(k==1 && !seta_engaged) seta_charged=0;
-    if(!k || !read_local((const unsigned char *)player+SETA_ACTIVITY,&activity,4) || activity!=SETA_ACT) return;
+    if(!k || !read_local((const unsigned char *)player+SETA_ACTIVITY,&activity,4)) return;
+    if(activity!=SETA_ACT) {
+        /* majority and host: a player who has not voted still ends a running SETA when X4 says it is in danger (hit, under
+         * fire: reasons 7 and 10); its other reasons (on foot, in a conversation...) are only the asking player's business */
+        if((seta_engaged || seta_speed!=1.0) && (seta_rule==SETA_RULE_MAJORITY || seta_rule==SETA_RULE_HOST) && !(seta_skip>>(k-1)&1u)) {
+            InterlockedIncrement64(&seta_checks);
+            const int reason=seta_conditions(player);
+            if(reason==7 || reason==10) seta_note(k,reason);
+        }
+        return;
+    }
+    if(seta_clear) {seta_stop_activity(k,player);return;}   /* a cancel ends every vote: this step's frame ends this one */
     /* X4's own step tells md/modes.xml once its ramp is done ('activitycharged': the cockpit tint stops pulsing); here for
      * player 1 (MD's player) once the session's SETA runs at full speed, in its Move as X4's step does. */
     if(k==1 && seta_engaged && seta_speed==SETA_FACTOR && !seta_charged) {
@@ -192,6 +235,18 @@ static void *seta_site_fn(unsigned i) {
 /* ---- the speed at the step boundary ---- */
 static void seta_ramp(uint64_t t,double to,uint64_t n) {seta_ramp_from=seta_speed;seta_ramp_to=to;seta_ramp_t0=t-1u;seta_ramp_n=n;++seta_ramps;}
 static void seta_word_write(double value) {memcpy(X4P(SPEED_RVA),&value,8);}
+static unsigned seta_count(unsigned mask) {unsigned n=0;for(;mask;mask&=mask-1u) ++n;return n;}
+/* The rule: whether these votes of the present players run SETA (the slots that never vote left out). */
+static int seta_wants(unsigned present,unsigned voters) {
+    const unsigned humans=present&~seta_skip,host=humans&(0u-humans);   /* host: the lowest present slot that plays */
+    voters&=humans;
+    switch(seta_rule) {
+    case SETA_RULE_ALL:return humans && voters==humans;
+    case SETA_RULE_MAJORITY:return humans && 2u*seta_count(voters)>seta_count(humans);
+    case SETA_RULE_HOST:return host && (voters&host);
+    default:return 0;
+    }
+}
 /* Main thread, the MoveWorker joined, before the FrameTick of the step of tick t (gate_step). */
 static void seta_step(uint64_t t) {
     if(!seta_armed) return;
@@ -203,15 +258,38 @@ static void seta_step(uint64_t t) {
         const unsigned char *p=seta_player(k);int a=0;
         if(p && read_local(p+SETA_ACTIVITY,&a,4) && a==SETA_ACT) requests|=1u<<(k-1);
     }
-    seta_veto=(seta_veto|cancels)&requests;   /* an interrupted request counts again once its activity was off */
-    const int want=present && (requests&present)==present && !(seta_veto&present);
-    const int forced=cancels!=0 || (seta_present_seen && present!=seta_present_mask);
-    if(want!=seta_engaged) {
-        seta_engaged=want;
-        if(want) {seta_ramp(t,SETA_FACTOR,seta_ticks(SETA_UP_S));++seta_engages;}
-        else if(forced) {seta_speed=1.0;seta_ramp_n=0;++seta_forced;}
-        else {seta_ramp(t,1.0,seta_ticks(SETA_DOWN_S));++seta_drops;}
-    } else if(!want && forced && seta_speed!=1.0) {seta_speed=1.0;seta_ramp_n=0;++seta_forced;}
+    seta_clear=0;
+    /* A cancel ends every vote (the session's rule, any mode): while SETA runs, X4's interruption of any player (its
+     * conditions, the STOP key, game over) or a voter turning it off; at any time a player joining or leaving, a client
+     * the relay saw fall behind, and the first step of a session whose save holds requests. Every SETA activity ends in
+     * this step's frame (seta_frame); the requests that are still on until then are held (veto). */
+    const int running=seta_engaged || seta_speed!=1.0;
+    const unsigned joined=seta_present_seen?present&~seta_present_mask:0u,left=seta_present_seen?seta_present_mask&~present:0u;
+    const unsigned withdrew=seta_engaged?seta_request_mask&present&~requests&~cancels&~seta_veto:0u;
+    int cause=SETA_CAUSE_NONE;unsigned who=0;
+    if(!seta_present_seen && t<=1u && requests) {cause=SETA_CAUSE_START;who=requests;}
+    else if(left) {cause=SETA_CAUSE_LEFT;who=left;}
+    else if(joined) {cause=SETA_CAUSE_JOINED;who=joined;}
+    else if(seta_stall_at(t)) {cause=SETA_CAUSE_STALL;who=0;}
+    else if(running && cancels) {cause=SETA_CAUSE_INTERRUPT;who=cancels;}
+    else if(withdrew) {cause=SETA_CAUSE_WITHDREW;who=withdrew;}
+    if(cause!=SETA_CAUSE_NONE && (running || requests)) {
+        seta_clear=1;++seta_clears;seta_veto|=requests;
+        seta_cause=cause;seta_cause_mask=who;seta_cause_tick=t;
+        if(running) {
+            seta_engaged=0;
+            if(cause==SETA_CAUSE_WITHDREW) {seta_ramp(t,1.0,seta_ticks(SETA_DOWN_S));++seta_drops;}   /* X4's own ramp down */
+            else {seta_speed=1.0;seta_ramp_n=0;++seta_forced;}                                       /* at once */
+        }
+    } else {
+        seta_veto=(seta_veto|cancels)&requests;   /* an interrupted request counts again once its activity was off */
+        const int want=seta_wants(present,requests&~seta_veto);
+        if(want!=seta_engaged) {
+            seta_engaged=want;
+            if(want) {seta_ramp(t,SETA_FACTOR,seta_ticks(SETA_UP_S));++seta_engages;}
+            else {seta_ramp(t,1.0,seta_ticks(SETA_DOWN_S));++seta_drops;}
+        }
+    }
     seta_present_mask=present;seta_present_seen=1;seta_request_mask=requests;
     if(seta_ramp_n) {
         const uint64_t i=t-seta_ramp_t0;
@@ -221,6 +299,20 @@ static void seta_step(uint64_t t) {
     seta_word_write(seta_speed);seta_written=seta_speed;gate_step_speed=seta_speed;
     ++seta_steps;
     if(seta_speed!=1.0) {++seta_fast_steps;seta_game_fast+=gate_step_dt();}
+}
+/* The stall mark on tick t: a stock record that applies at t says its client stood still a second or more since its last
+ * capture (PSTK_FLAG_HITCH, lockstep_pilot_stock.h; no save of its own between). A record is an input: every client
+ * holds the same records for t before its step (consumed entries keep their bytes), so every client cancels at t. A
+ * client that waits on another's report (a slow PC, a network stall) stands still too, so one stall marks every
+ * record of its tick; a save every client makes on purpose marks none. */
+static int seta_stall_at(uint64_t t) {
+    if(seta_stall_test) return seta_stall_test(t);
+    for(unsigned k=1;k<=PILOT_SLOTS;k++) {
+        if(!(pstk_slot_mask>>(k-1)&1u)) continue;
+        const pstk_staged *e=&pstk_ring[k-1][t%PSTK_RING];
+        if(e->tick==t && e->length>=2 && (e->bytes[1]&PSTK_FLAG_HITCH)) return 1;
+    }
+    return 0;
 }
 /* stop 3 (gate_sites_owned): the speed word as the gate left it (X4's own cancel may set normal speed in a frame). */
 static int seta_speed_ok(void) {
@@ -306,13 +398,15 @@ static void seta_unpatch_copy(const void *source,void *copy,size_t bytes) {
 static void seta_reset(void) {
     seta_speed=seta_written=seta_ramp_from=seta_ramp_to=1.0;seta_ramp_t0=seta_ramp_n=0;seta_engaged=seta_present_seen=0;
     seta_present_mask=seta_request_mask=seta_veto=0;seta_cancel_mask=0;seta_charged=0;seta_last_slot=seta_last_reason=0;seta_last_tick=0;
+    seta_clear=0;seta_cause=SETA_CAUSE_NONE;seta_cause_mask=0;seta_cause_tick=0;seta_clears=0;seta_skip=0;
     seta_steps=seta_fast_steps=seta_engages=seta_drops=seta_forced=seta_ramps=0;seta_game_fast=0;
     seta_frames=seta_checks=seta_interrupts=seta_x4_cancels=seta_enters=seta_leaves=seta_refused=seta_cond_faults=seta_md_asks=0;
     seta_failures=0;gate_step_speed=1.0;
 }
 /* gate.seta(1): after the stock slots and the UI replay, before the first tick, on the frame thread. */
-static int seta_arm(void) {
-    if(seta_armed) return stats.active!=0;   /* an identical re-arm after a loading-UI reload */
+static int seta_arm(int rule,unsigned skip) {
+    if(rule<SETA_RULE_ALL || rule>SETA_RULE_OFF || skip>>PILOT_SLOTS) {seta_why="rule";return 0;}
+    if(seta_armed) return stats.active!=0 && rule==seta_rule && skip==seta_skip;   /* an identical re-arm after a loading-UI reload */
     if(!stats.active || stats.issued || GetCurrentThreadId()!=ui_thread) {seta_why="late_or_thread";return 0;}
     /* (X4's activity stop, uirep_fn.stop, comes with the UI replay's hooks at their install, after the arming) */
     if(!pnat_armed || pnat_mode!=PNAT_MODE_STOCK || !uirep_armed || !(uirep_families&UIREP_FAMILY_TRAVEL)) {seta_why="needs_stock_and_travel";return 0;}
@@ -320,7 +414,7 @@ static int seta_arm(void) {
     double w=0;memcpy(&w,X4P(SPEED_RVA),8);
     if(w!=1.0 || *(volatile unsigned char *)(X4P(SETA_REDUCED_ON))) {seta_why="speed_not_normal";return 0;}
     if(!seta_pins()) {seta_why="pins";return 0;}
-    seta_reset();seta_why="armed";
+    seta_reset();seta_rule=rule;seta_skip=skip;seta_why="armed";
     if(!seta_install()) return 0;
     seta_armed=1;seta_restored=0;seta_why="-";return 1;
 }
@@ -340,15 +434,24 @@ static void seta_restore(void) {
     if(seta_armed && w==seta_written && w!=1.0) seta_word_write(1.0);
     seta_armed=0;seta_restored=1;gate_step_speed=1.0;
 }
+/* The per-tick receipt's part (pstk_frame_text): |V<rule>.<running>.<held mask>.<non-voting mask>; nothing when unarmed.
+ * The rule and the slots that never vote are the session's, never a client's own: a client that armed others differs at
+ * the first tick (the relay's desync). */
+static int seta_frame_text(char *out,size_t capacity) {
+    if(!seta_armed) return 0;
+    const int n=snprintf(out,capacity,"|V%d.%d.%x.%x",seta_rule,seta_engaged,seta_veto,seta_skip);
+    return n>0 && (size_t)n<capacity?n:-1;
+}
 static int seta_status(char *out,size_t capacity) {
-    int n=snprintf(out,capacity,"armed=%d speed=%.4f engaged=%d present=0x%x requests=0x%x veto=0x%x ramp=%llu steps=%llu fast=%llu "
+    int n=snprintf(out,capacity,"armed=%d rule=%s skip=0x%x speed=%.4f engaged=%d present=0x%x requests=0x%x veto=0x%x ramp=%llu steps=%llu fast=%llu "
         "game_fast=%.1f engages=%llu drops=%llu forced=%llu interrupts=%lld x4_cancels=%lld last=%ld:%ld@%lld frames=%lld checks=%lld "
-        "enters=%lld leaves=%lld refused=%lld md_asks=%lld cond_faults=%lld restored=%d why=%s failures=%lld",
-        seta_armed,seta_speed,seta_engaged,seta_present_mask,seta_request_mask,seta_veto,(unsigned long long)seta_ramp_n,
+        "enters=%lld leaves=%lld refused=%lld md_asks=%lld cond_faults=%lld clears=%llu cause=%d:0x%x@%llu restored=%d why=%s failures=%lld",
+        seta_armed,seta_rule_names[seta_rule>=1 && seta_rule<=4?seta_rule:0],seta_skip,seta_speed,seta_engaged,seta_present_mask,seta_request_mask,seta_veto,(unsigned long long)seta_ramp_n,
         (unsigned long long)seta_steps,(unsigned long long)seta_fast_steps,seta_game_fast,(unsigned long long)seta_engages,
         (unsigned long long)seta_drops,(unsigned long long)seta_forced,(long long)seta_interrupts,(long long)seta_x4_cancels,
         (long)seta_last_slot,(long)seta_last_reason,(long long)seta_last_tick,(long long)seta_frames,(long long)seta_checks,
-        (long long)seta_enters,(long long)seta_leaves,(long long)seta_refused,(long long)seta_md_asks,(long long)seta_cond_faults,seta_restored,seta_why,
+        (long long)seta_enters,(long long)seta_leaves,(long long)seta_refused,(long long)seta_md_asks,(long long)seta_cond_faults,
+        (unsigned long long)seta_clears,seta_cause,seta_cause_mask,(unsigned long long)seta_cause_tick,seta_restored,seta_why,
         (long long)seta_failures);
     return n>0 && (size_t)n<capacity?n:0;
 }

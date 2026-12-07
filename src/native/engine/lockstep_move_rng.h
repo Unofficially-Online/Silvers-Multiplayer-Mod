@@ -57,6 +57,9 @@ static uint32_t mrng_ordinal[MRNG_KINDS];
 static __thread uint64_t mrng_fallback;   /* the ID of an object without a portable one, when its caller has one for it */
 static mrng_fn mrng_original_override; /* tests only */
 static __thread uint64_t bclk_npc;       /* body clock rows (below): the NPC whose Move runs on this thread */
+static __thread uint64_t bclk_alt;       /* that body's runtime key (BCLK_RUNTIME_TAG, below); 0: none */
+#define BCLK_RUNTIME_TAG 0x5254000000000000ULL   /* "RT": a body keyed by its runtime ID (no portable ID yet) */
+#define BCLK_RUNTIME_MASK 0x0000ffffffffffffULL
 static __thread int bclk_inside;
 static __thread void *bclk_self;          /* lockstep_character_play.h's near rule: that NPC (or player) object */
 static __thread unsigned bclk_site;       /* its kind: 0 an NPC, MRNG_PLAYER a player */
@@ -85,11 +88,12 @@ static void mrng_run(unsigned site,mrng_fn original,uint64_t *rng,void *self) {
     const uint64_t saved=*rng,seed=lockstep_seed(MRNG_DOMAIN,stats.issued,id,site,ordinal,klass);
     *rng=seed;
     const int body=site!=1;   /* an NPC or a player: its body's clock is the simulation's inside this Move */
-    void *const outer_self=bclk_self;const unsigned outer_site=bclk_site;
-    if(body) {bclk_npc=id;bclk_inside=1;bclk_self=self;bclk_site=site;}
+    const uint64_t alt=runtime?BCLK_RUNTIME_TAG|(runtime&BCLK_RUNTIME_MASK):0;   /* a body without a portable ID: its runtime key */
+    void *const outer_self=bclk_self;const unsigned outer_site=bclk_site;const uint64_t outer_alt=bclk_alt;
+    if(body) {bclk_npc=id?id:alt;bclk_alt=alt;bclk_inside=1;bclk_self=self;bclk_site=site;}
     __try {original(self);}
     __finally {
-        if(body) {bclk_inside=0;bclk_self=outer_self;bclk_site=outer_site;}
+        if(body) {bclk_inside=0;bclk_self=outer_self;bclk_site=outer_site;bclk_alt=outer_alt;}
         const uint64_t exit=*rng;*rng=saved;
         const uint32_t draws=actor_all_steps(seed,exit);
         if(draws==UINT32_MAX) InterlockedIncrement64(&mrng_unknown);
@@ -104,7 +108,9 @@ static void mrng_run(unsigned site,mrng_fn original,uint64_t *rng,void *self) {
         if(AbnormalTermination()) InterlockedIncrement64(&mrng_failures);
     }
 }
+static void pfppl_refresh(void);   /* lockstep_pilot_foot_people.h */
 static __attribute__((noinline)) void mrng_npc(void *self) {
+    pfppl_refresh();
     mrng_run(0,mrng_original_override?mrng_original_override:(mrng_fn)(X4P(mrng_sites[0].target)),actor_all_tls_rng(),self);
 }
 /* lockstep_player_timer.h: a Player's Move in an admitted frame. fallback: an ID for a player without a portable one
@@ -223,6 +229,29 @@ static bclk_entry_t *bclk_entry(uint64_t id,uint32_t motion,int make) {
     if(!make) return NULL;
     oldest->id=id;oldest->motion=motion;oldest->used=1;oldest->start=0;oldest->whole=-1;oldest->over_tick=0;oldest->observed=0;oldest->seen=0;return oldest;
 }
+/* A body without a portable ID (3 Dec, the action test rooms --apart, a run on 9.00: two walking station people 'met' at
+ * 2,491 on client 1 and 2,492 on client 2, the meeting's cues a tick apart, as in p2fall's hotfix run). Station people built at
+ * 600 ran their first Move before their portable IDs were assigned in that tick: the Move's word was keyed by its ordinal,
+ * and its body's first play (motion 0x10, CHARACTER_PLAY_ROW npc=0) was not noted, because the clock keyed its notes by the
+ * portable ID only. That animation then ended by X4's own control, stepped by each client's camera: at 709 on client 1 and
+ * 708 on client 2 for person 800258e538def452 (8002589e304adc38: 713 / 712), and every later pick of theirs fell on other
+ * ticks (CHARACTER_PLAY_ROW, all run long). A pick draws from the Move's keyed word before NPC::Move draws the person's next
+ * meet check time (+0x5d8, 0x6bc699 / 0x6bc6d7), so the meet check ran on other ticks on the two clients, and the meeting
+ * with it. In another run (the same test, every play on the same tick on both clients) nothing parted.
+ * Here: such a body's Move keys the clock by its runtime ID (BCLK_RUNTIME_TAG | the ID; runtime IDs are the same on every
+ * client, lockstep_runtime_ids.h), so its first play is noted; in its later Moves, with a portable ID, a note it does not
+ * hold under that ID is looked up under its runtime key and moved to the portable ID (bclk_find). Status
+ * clock=.../runtime=plays noted under a runtime key/notes moved. */
+static volatile LONG64 bclk_runtime_plays,bclk_rekeyed;
+static bclk_entry_t *bclk_find(uint64_t npc,uint32_t motion) {
+    bclk_entry_t *e=bclk_entry(npc,motion,0);
+    if(e || !bclk_alt || bclk_alt==npc) return e;
+    bclk_entry_t *old=bclk_entry(bclk_alt,motion,0);
+    if(!old) return NULL;
+    const bclk_entry_t copy=*old;old->used=0;
+    e=bclk_entry(npc,motion,1);*e=copy;e->id=npc;e->used=1;
+    InterlockedIncrement64(&bclk_rekeyed);return e;
+}
 static void bclk_note_for(uint64_t npc,unsigned which,uint64_t motion,uint64_t value);
 /* A play outside its body's Move (27 Nov, the showcase's wharf take: two one-tick mismatches at 4,257 and 4,260). A station
  * person's motion 0x28 started at 4,210 from outside the person's NPC Move (the Move had asked about the motion before it,
@@ -245,6 +274,7 @@ static void bclk_char_note(uint64_t character,uint64_t npc) {
     for(unsigned n=0;n<16;n++) {
         unsigned at=(first+n)&(BCLK_CHARS-1u);
         if(bclk_chars[at].used && bclk_chars[at].character==key) {
+            if(bclk_alt && bclk_chars[at].npc==bclk_alt) bclk_chars[at].npc=npc;   /* the same body, now with its portable ID */
             if(bclk_chars[at].npc!=npc && bclk_chars[at].npc!=BCLK_AMBIGUOUS) {bclk_chars[at].npc=BCLK_AMBIGUOUS;InterlockedIncrement64(&bclk_ambiguous);}
             return;
         }
@@ -277,6 +307,7 @@ static void bclk_played(void *self,uint64_t character,uint64_t motion,int starte
     int outside=0;const uint64_t npc=bclk_play_npc(character,sim,&outside);
     if(!npc) return;
     InterlockedIncrement64(&bclk_plays);if(outside) InterlockedIncrement64(&bclk_outside);
+    if((npc&~BCLK_RUNTIME_MASK)==BCLK_RUNTIME_TAG) InterlockedIncrement64(&bclk_runtime_plays);
     bclk_entry_t *e=bclk_entry(npc,bclk_motion_key(motion),1);
     double now=0;e->whole=-1;e->over_tick=0;e->observed=0;
     if(!started || !bclk_now(&now)) return;
@@ -311,7 +342,7 @@ static void bclk_observe(void *self,uint64_t character,uint64_t motion) {
     double now=0;
     if(!InterlockedCompareExchange(&bclk_observe_on,0,0) || !InterlockedCompareExchange(&bclk_clock_on,0,0) || !bclk_inside || !bclk_npc ||
        GetCurrentThreadId()!=ui_thread || !bclk_now(&now)) return;
-    bclk_entry_t *e=bclk_entry(bclk_npc,bclk_motion_key(motion),0);
+    bclk_entry_t *e=bclk_find(bclk_npc,bclk_motion_key(motion));
     if(e && !e->observed) return;   /* a noted play (running, spent or without a control yet): as before */
     const double elapsed=bclk_x4(2,self,character,motion);
     if(!(elapsed>=0.0) || !isfinite(elapsed)) return;
@@ -330,7 +361,7 @@ static void bclk_observe(void *self,uint64_t character,uint64_t motion) {
 static int bclk_clock(uint64_t motion,double *elapsed,double *whole) {
     double now=0;
     if(!InterlockedCompareExchange(&bclk_clock_on,0,0) || !bclk_inside || !bclk_npc || GetCurrentThreadId()!=ui_thread) return 0;
-    bclk_entry_t *e=bclk_entry(bclk_npc,bclk_motion_key(motion),0);
+    bclk_entry_t *e=bclk_find(bclk_npc,bclk_motion_key(motion));
     if(e && e->observed && e->whole>0.0 && e->over_tick && stats.issued>e->over_tick) {   /* an observed note spent: over */
         *elapsed=*whole=e->whole;InterlockedIncrement64(&bclk_answers);return 1;
     }
@@ -378,7 +409,7 @@ static int bclk_arm(int rows,int clock) {
         for(unsigned i=0;i<3;i++) if(!hash_ok(X4P(bclk_targets[i]),0x20,bclk_shas[i])) return 0;
         for(unsigned i=0;i<3;i++) if(!script_rng_slot_swap(BCLK_VTABLE+(26u+i)*8u,X4P(bclk_targets[i]),bclk_wrapper(i))) return 0;
         bclk_installed=1;memset(bclk_entries,0,sizeof(bclk_entries));memset(bclk_chars,0,sizeof(bclk_chars));
-        bclk_plays=bclk_noted=bclk_answers=bclk_outside=bclk_ambiguous=bclk_observed=bclk_refined=0;
+        bclk_plays=bclk_noted=bclk_answers=bclk_outside=bclk_ambiguous=bclk_observed=bclk_refined=bclk_runtime_plays=bclk_rekeyed=0;
     }
     if(rows) {
         if(!bclk_ring) bclk_ring=VirtualAlloc(NULL,sizeof(bclk_row_t)*BCLK_ROWS,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
@@ -419,10 +450,10 @@ static void mrng_restore(void) {
 }
 static int mrng_status(char *out,size_t capacity) {
     int n=snprintf(out,capacity,"installed=%d npc=%lld/%lld/%lld leak=%lld/%lld/%lld player=%lld/%lld/%lld unkeyed=%lld foreign=%lld unknown=%lld restored=%d stage=%s failures=%lld "
-        "clock=%d/%lld/%lld/%lld outside=%lld/%lld observed=%d/%lld/%lld",
+        "clock=%d/%lld/%lld/%lld outside=%lld/%lld observed=%d/%lld/%lld runtime=%lld/%lld",
         mrng_installed,(long long)mrng_calls[0],(long long)mrng_drew[0],(long long)mrng_draws[0],(long long)mrng_calls[1],(long long)mrng_drew[1],
         (long long)mrng_draws[1],(long long)mrng_calls[2],(long long)mrng_drew[2],(long long)mrng_draws[2],(long long)mrng_unkeyed,(long long)mrng_foreign,(long long)mrng_unknown,mrng_restored,mrng_stage,(long long)mrng_failures,
         bclk_installed && bclk_clock_on,(long long)bclk_plays,(long long)bclk_noted,(long long)bclk_answers,(long long)bclk_outside,
-        (long long)bclk_ambiguous,(int)bclk_observe_on,(long long)bclk_observed,(long long)bclk_refined);
+        (long long)bclk_ambiguous,(int)bclk_observe_on,(long long)bclk_observed,(long long)bclk_refined,(long long)bclk_runtime_plays,(long long)bclk_rekeyed);
     return n>0 && (size_t)n<capacity?n:0;
 }

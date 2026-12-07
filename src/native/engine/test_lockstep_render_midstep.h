@@ -31,6 +31,8 @@ static void test_rmid_reset_state(void) {
     memset(rmid_presents,0,sizeof(rmid_presents));memset(rmid_hist,0,sizeof(rmid_hist));memset(rmid_hist_win,0,sizeof(rmid_hist_win));
     rmid_interval_max_us=rmid_interval_win_max_us=rmid_interval_n=rmid_interval_win_n=rmid_interval_sum_us=rmid_interval_win_sum_us=0;
     rmid_win_steps=rmid_win_frames=rmid_step_period_sum_us=rmid_step_period_n=rmid_step_period_max_us=0;rmid_last_present=rmid_last_step_start=0;rmid_period=0;InterlockedExchange64(&rmid_unit,0);
+    rmid_deferred=0;rmid_deferred_draws=rmid_deferred_forced=rmid_step_index=0;memset(rmid_period_ph,0,sizeof(rmid_period_ph));memset(rmid_unit_ph,0,sizeof(rmid_unit_ph));
+    InterlockedExchange64(&rmid_period_cur,0);InterlockedExchange64(&rmid_unit_gap,0);
     test_rmid_slot10_calls=test_rmid_flushes=test_rmid_resets=test_rmid_destroys=test_rmid_begins=test_rmid_draws_seen=test_rmid_presents_seen=0;
     rmid_busy_us=rmid_busy_mean_us=rmid_step_mid_us=rmid_window_mean_us=0;rmid_skip_budget=rmid_skip_behind=rmid_predict_us=rmid_busy_notes=0;
     memset(rmid_window,0,sizeof(rmid_window));rmid_window_sum_us=0;rmid_window_n=rmid_window_at=rmid_window_size=0;
@@ -184,8 +186,11 @@ static void test_rmid_handshake(void) {
     InterlockedExchange64(&rmid_busy_us,45000);InterlockedExchange64(&rmid_busy_mean_us,30000);rmid_estimate=rf_freq()*24/10000;
     stats.issued=144;rmid_step_start=rf_qpc();rmid_after_join();
     assert(rmid_skip_budget==1 && !strcmp(rmid_skip,"budget") && rmid_predict_us>=48300 && rmid_predict_us<=48500 && !test_rmid_slot10_calls);
+    /* (a window that is not in front; with the pacing 'front' the window in front draws it there: test_lockstep_render_smooth.h) */
+    const unsigned saved_focused=rf_focused;rf_focused=0;
     InterlockedExchange64(&rmid_busy_us,31000);InterlockedExchange64(&rmid_window_mean_us,35500);stats.issued=145;rmid_after_join();
     assert(rmid_skip_behind==1 && !strcmp(rmid_skip,"behind") && !test_rmid_slot10_calls);
+    rf_focused=saved_focused;
     InterlockedExchange64(&rmid_busy_us,0);InterlockedExchange64(&rmid_busy_mean_us,0);InterlockedExchange64(&rmid_window_mean_us,0);rmid_estimate=0;
     stats.issued=45;rmid_step_start=rf_qpc()-rf_freq()/40;rmid_after_join();assert(rmid_skip_late==1);   /* 25 ms into the step */
     /* The main thread parks in the main loop's wait. */
@@ -200,9 +205,29 @@ static void test_rmid_handshake(void) {
     assert(test_rmid_reset_arg==X4P(RMID_LISTS) && *(int32_t*)(X4P(RMID_LIST_INDEX))==1 && !*(uint32_t*)(test_rmid_frame+RMID_FRAME_FLAG));
     for(unsigned i=0;i<RMID_SCRATCH_BYTES;i++) assert(!X4P(RMID_SCRATCH+i)[0]);
     assert(fabs(rmid_s-0.5)<0.05 && rmid_mw_us>0 && !strcmp(rmid_stage,"running"));
-    /* The step ends before the draw is due: the draw first, at its due time, then g_semSimDone to the main loop. */
+    /* The step ends before the draw is due: g_semSimDone goes to the main loop at once (no sleep with the step's report
+     * unsent); the picture stays flipped and the gate's waits draw it at its due time, on the main thread only. */
     assert(ReleaseSemaphore(sem,1,NULL));
-    assert(WaitForSingleObject(main,5000)==WAIT_OBJECT_0 && test_rmid_main_result==0);
+    assert(WaitForSingleObject(main,5000)==WAIT_OBJECT_0 && test_rmid_main_result==0 && rmid_early_done==1);
+    if(rmid_deferred) {   /* (on a slow test machine the due time may have passed: then the wait drew it itself) */
+        assert(!rmid_draws && rmid_draw_pending && InterlockedCompareExchange(&rmid_state,0,0)==RMID_DRAWING);
+        const DWORD saved_main=main_thread;
+        main_thread=GetCurrentThreadId()+1;rmid_draw_due(1);assert(rmid_deferred && !rmid_draws);   /* another thread: nothing */
+        main_thread=GetCurrentThreadId();
+        while(rf_qpc()<rmid_due) Sleep(1);
+        rmid_draw_due(0);assert(!rmid_deferred && !rmid_draw_pending && rmid_deferred_draws==1 && !rmid_deferred_forced);
+        rmid_draw_due(1);assert(rmid_deferred_draws==1);   /* once */
+        main_thread=saved_main;
+    }
+    {   /* before a FrameTick the picture is drawn whatever the time (counted) */
+        const DWORD saved_main=main_thread;const int64_t saved_due=rmid_due;const uint64_t draws=rmid_draws;const LONG state=InterlockedCompareExchange(&rmid_state,0,0);
+        main_thread=GetCurrentThreadId();rmid_deferred=1;rmid_due=rf_qpc()+rf_freq();InterlockedExchange(&rmid_state,RMID_DRAWING);
+        rmid_draw_due(0);assert(rmid_deferred && rmid_draws==draws);
+        rmid_draw_due(1);assert(!rmid_deferred && rmid_draws==draws+1 && rmid_deferred_forced==1 && InterlockedCompareExchange(&rmid_state,0,0)==RMID_IDLE);
+        /* the counts of the one real picture back for the checks below */
+        rmid_draws=draws;rmid_due=saved_due;main_thread=saved_main;InterlockedExchange(&rmid_state,state);
+        --test_rmid_begins;--test_rmid_draws_seen;--test_rmid_presents_seen;--rmid_presents[RMID_PRESENT_MID];--*(uint32_t*)(test_rmid_frame+RMID_FRAME_COUNT);
+    }
     assert(test_rmid_begins==1 && test_rmid_draws_seen==1 && test_rmid_presents_seen==1 && rmid_draws==1 && rmid_early_done==1);
     assert(test_rmid_present_at>=rmid_due && rmid_presents[RMID_PRESENT_MID]==1 && *(uint32_t*)(test_rmid_frame+RMID_FRAME_COUNT)==1);
     assert(InterlockedCompareExchange(&rmid_state,0,0)==RMID_IDLE && rmid_wait_ready==1 && rmid_wait_done==1);

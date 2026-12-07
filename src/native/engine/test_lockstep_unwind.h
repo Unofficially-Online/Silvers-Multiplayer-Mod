@@ -17,6 +17,16 @@ static int test_unwind_reached(void *const *frames,USHORT got) {
     }
     return 0;
 }
+/* Two walks through the same functions: equal frames, but for a return address into the same function from another of
+ * its calls (the test calls the driver from several places). */
+static int test_unwind_alike(void *const *a,void *const *b,USHORT got) {
+    for(USHORT i=0;i<got;i++) if(a[i]!=b[i]) {
+        DWORD64 base_a=0,base_b=0;
+        PRUNTIME_FUNCTION fa=RtlLookupFunctionEntry((DWORD64)(uintptr_t)a[i],&base_a,NULL),fb=RtlLookupFunctionEntry((DWORD64)(uintptr_t)b[i],&base_b,NULL);
+        if(!fa || fa!=fb || base_a!=base_b) return 0;
+    }
+    return 1;
+}
 static int test_unwind_holds(void *const *frames,USHORT got,const unsigned char *lo,const unsigned char *hi) {
     for(USHORT i=0;i<got;i++) if((const unsigned char*)frames[i]>=lo && (const unsigned char*)frames[i]<hi) return 1;
     return 0;
@@ -184,6 +194,8 @@ static void test_unwind_lookup(void) {
 }
 static void test_unwind(void) {
     test_unwind_lookup();
+    const LONG prior_fast=unwind_fast_mode;InterlockedExchange(&unwind_fast_mode,2);   /* every walk below also in full, compared */
+    assert(!unwind_fast_failures);
     unsigned char *prior=image;const uint32_t prior_rva=unwind_pdata_rva,prior_size=unwind_pdata_size;
     /* the image and its stub page 1 MB past it in one reservation made here, so the page never depends on what earlier
      * tests left in the address space */
@@ -270,6 +282,40 @@ static void test_unwind(void) {
     assert(test_unwind_stub_calls(page,s1_size,(void*)test_unwind_handler,0x1005,0)==1);
     test_unwind_pushed=1u<<UW_RBX;assert(test_unwind_stub_calls(page+0x100,s2_size,(void*)test_unwind_handler,0x1205,0x30)==1);test_unwind_pushed=0;
     (void)s1_ret;
+    /* The kept unwinds: the same walks again take the stubs' and this program's frames by recipe (F and G, a test's
+     * table, stay with the full unwind), give the same frames and the same counts, every walk compared with the full one.
+     * T has a frame register: its recipe holds while rbp is as far from rsp as it was. */
+    {void *first[64];const LONG64 hits=unwind_fast_hits,verified=unwind_fast_verified,learned=unwind_fast_learned;
+     assert(learned>0 && unwind_fast_mode==2);
+     test_unwind_driver((void(*)(void))(fake+0x1000));const USHORT got=test_unwind_got;memcpy(first,test_unwind_frames,sizeof(first));
+     test_unwind_driver((void(*)(void))(fake+0x1000));
+     assert(got && test_unwind_got==got && test_unwind_alike(first,test_unwind_frames,got) && test_unwind_reached(test_unwind_frames,test_unwind_got));
+     assert(unwind_fast_hits>hits+4 && unwind_fast_verified==verified+2 && !unwind_fast_failures && e1->crossed==3 && !e1->odd);
+     test_unwind_driver((void(*)(void))(fake+0x1300));
+     assert(test_unwind_reached(test_unwind_frames,test_unwind_got) && e3->crossed==2 && !e3->odd && !unwind_fast_failures);
+     unsigned stub_recipes=0,guarded=0;unwind_fast_t *s1=NULL;
+     for(unsigned i=0;i<UNWIND_FAST_SLOTS;i++) {
+         unwind_fast_t *r=&unwind_fast[i];
+         if(!r->rip || r->epoch!=unwind_fast_epoch) continue;
+         assert(!(r->seq&1) && r->d>=8 && !memcmp(r->code,(const void*)(uintptr_t)r->rip,UNWIND_FAST_CODE));
+         if(r->e) ++stub_recipes;
+         if(r->e==e1) s1=r;
+         if(r->e==e3) {assert(r->guard==1);++guarded;}   /* rbp */
+         assert(!(r->rip>=(uintptr_t)fake && r->rip<(uintptr_t)fake+0x8000));   /* no recipe for a foreign table's code */
+     }
+     assert(stub_recipes>=2 && guarded==1 && s1 && s1->guard==0xff && s1->d==0x30+8+8 && s1->mask==1u<<3);   /* F's frame: rdi back from its push */
+     /* A recipe that is wrong (as a changed frame would make it): the comparison gives the full walk's frames, counts it
+      * and turns the recipes off. */
+     s1->d+=16;
+     test_unwind_driver((void(*)(void))(fake+0x1000));
+     assert(unwind_fast_failures==1 && unwind_fast_mode==0 && test_unwind_got==got && test_unwind_alike(first,test_unwind_frames,got));
+     const LONG64 off_hits=unwind_fast_hits;
+     test_unwind_driver((void(*)(void))(fake+0x1000));   /* off: the full unwind only */
+     assert(unwind_fast_hits==off_hits && test_unwind_got==got && test_unwind_alike(first,test_unwind_frames,got));
+     {char out[512];assert(unwind_status(out,sizeof(out))>0 && strstr(out," fast=0 hits=") && strstr(out," fast_failures=1 walk_us="));}
+     s1->d-=16;InterlockedExchange64(&unwind_fast_failures,0);InterlockedExchange(&unwind_fast_mode,2);
+     e1->crossed=1;e3->crossed=1;e1->odd=0;e3->odd=0;   /* as the rows below expect them (the wrong recipe's return was no call's) */
+    }
     /* T: called, its rsp at the call unknown to the walk (and rsp,-16): the frame register gives it; check it by the call. */
     /* Refusals: a frame register on both sides, an op out of order, a site without a function. */
     {static const unwind_op_t bad[]={UNWIND_ALLOC(5,0x28),UNWIND_PUSH(1,UW_RBX)};
@@ -284,11 +330,14 @@ static void test_unwind(void) {
      assert(r<unwind_audit_count && unwind_audit_regions[r].size==0x1000 && unwind_audit_row(row,out,sizeof(out))>0);
      memset(want_cover,"0123456789abcdefghijklmnopqrstuvwxyz"[(e1-unwind_entries)%36],8);want_cover[8]=0;
      const char *c=strstr(out," cover=");assert(strstr(out," at=0 bytes=48b8") && c && !strncmp(c+7,want_cover,8));}
-    unwind_page_free(page,0x1000);assert(!e1->added && !e2->added && !e3->added);
+    {const LONG epoch=unwind_fast_epoch;
+     unwind_page_free(page,0x1000);assert(!e1->added && !e2->added && !e3->added);
+     assert(unwind_fast_epoch==epoch+3);}   /* a new generation with every entry gone: no recipe of the freed page is used again */
     {DWORD64 b=0;assert(!RtlLookupFunctionEntry((DWORD64)(uintptr_t)page,&b,NULL));}
     assert(RtlDeleteFunctionTable(table));
     VirtualFree(span,0,MEM_RELEASE);   /* the image and the page */
     image=prior;unwind_pdata_rva=prior_rva;unwind_pdata_size=prior_size;unwind_why="-";
+    assert(!unwind_fast_failures);InterlockedExchange(&unwind_fast_mode,prior_fast);
     printf("unwind: walks through jumped-to and called stubs reach their caller with entries, stop at the page without; "
-           "RtlCaptureStackBackTrace %s at the page; frame codes flattened over a chain; refusals PASS\n",old_blind?"stops":"DOES NOT STOP");
+           "RtlCaptureStackBackTrace %s at the page; frame codes flattened over a chain; refusals; kept unwinds (the same frames and counts, a frame register's guard, a wrong recipe caught, a new generation per entry) PASS\n",old_blind?"stops":"DOES NOT STOP");
 }

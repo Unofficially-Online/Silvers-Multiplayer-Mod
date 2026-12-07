@@ -41,26 +41,57 @@ static const x4_segment *x4_segment_of(const x4_segment *rows,unsigned n,size_t 
     while(lo<hi) {unsigned mid=(lo+hi)/2;if(rows[mid].end<=rva) lo=mid+1;else hi=mid;}
     return lo<n && rows[lo].start<=rva && rva<rows[lo].end?&rows[lo]:NULL;
 }
+/* Memo of the map (6 Dec, battleprof). On a later build every X4P / X4R of every hook and check searched the build's
+ * segments (2,244 of them for the hotfix, about twelve steps): the patch-overlap tests of each pin check ask for dozens
+ * of addresses, and on the hotfix the per-tick checks cost 1.7 ms of the main thread's pre-step against 0.65 on 9.00
+ * (second test PC), the stack walks' and other hooks' lookups some more on the simulation's thread. An address is asked
+ * for again and again, and the map never changes: each answer found is kept in a direct-mapped word, the key (the
+ * build and the RVA, an image is below 2^27) in its high half and the mapped RVA in its low half, read and written as one
+ * aligned 64-bit word (atomic on x64; two threads that store one slot store answers of the map). A key is never 0 (an RVA
+ * below 0x1000 is not looked up), so an empty word never answers. An RVA the map does not hold is not kept: it is
+ * looked up and counted every time, as before. */
+#define X4_MEMO_WORDS 8192u   /* power of two */
+#define X4_MEMO_SLOT(key) (((uint32_t)(key)*0x9e3779b1u)>>19)   /* 13 bits */
+static volatile uint64_t x4_rva_memo[X4_MEMO_WORDS],x4_rva900_memo[X4_MEMO_WORDS];
+static inline uint32_t x4_memo_key(size_t rva) {return ((uint32_t)x4_build<<28)|(uint32_t)rva;}
 /* Below the first section (the PE headers) and past the image an RVA is the same in every build. */
-static size_t x4_rva_slow(size_t rva) {
+static __attribute__((noinline)) size_t x4_rva_miss(size_t rva) {
     const x4_build_info *b=&x4_builds[x4_build];
-    if(rva<0x1000u || rva>=b->image_size) return rva;
     const x4_segment *s=x4_segment_of(b->forward,b->rows,rva);
-    if(s) return (size_t)((int64_t)rva+s->delta);
+    if(s) {
+        const size_t mapped=(size_t)((int64_t)rva+s->delta);
+        const uint32_t key=x4_memo_key(rva);
+        if(mapped<=0xffffffffu) x4_rva_memo[X4_MEMO_SLOT(key)]=((uint64_t)key<<32)|(uint32_t)mapped;
+        return mapped;
+    }
     if(InterlockedIncrement(&x4_unmapped)==1) x4_unmapped_first=(uint32_t)rva;
     return rva;
+}
+static inline size_t x4_rva_slow(size_t rva) {
+    if(rva<0x1000u || rva>=x4_builds[x4_build].image_size) return rva;
+    const uint32_t key=x4_memo_key(rva);const uint64_t word=x4_rva_memo[X4_MEMO_SLOT(key)];
+    return (uint32_t)(word>>32)==key?(size_t)(uint32_t)word:x4_rva_miss(rva);
 }
 static inline size_t x4_rva(size_t rva) {return x4_build?x4_rva_slow(rva):rva;}
 /* The 9.00 RVA of a running build's RVA; one the 9.00 image has no counterpart of (code the update added) is
  * X4_NO_RVA, which no table of the gate holds. */
 #define X4_NO_RVA 0xfffffff0u
-static size_t x4_rva900_slow(size_t rva) {
+static __attribute__((noinline)) size_t x4_rva900_miss(size_t rva) {
     const x4_build_info *b=&x4_builds[x4_build];
-    if(rva<0x1000u || rva>=b->image_size) return rva;
     const x4_segment *s=x4_segment_of(b->back,b->rows,rva);
-    if(s) return (size_t)((int64_t)rva+s->delta);
+    if(s) {
+        const size_t mapped=(size_t)((int64_t)rva+s->delta);
+        const uint32_t key=x4_memo_key(rva);
+        if(mapped<=0xffffffffu) x4_rva900_memo[X4_MEMO_SLOT(key)]=((uint64_t)key<<32)|(uint32_t)mapped;
+        return mapped;
+    }
     if(InterlockedIncrement(&x4_unmapped_back)==1) x4_unmapped_back_first=(uint32_t)rva;
     return X4_NO_RVA;
+}
+static inline size_t x4_rva900_slow(size_t rva) {
+    if(rva<0x1000u || rva>=x4_builds[x4_build].image_size) return rva;
+    const uint32_t key=x4_memo_key(rva);const uint64_t word=x4_rva900_memo[X4_MEMO_SLOT(key)];
+    return (uint32_t)(word>>32)==key?(size_t)(uint32_t)word:x4_rva900_miss(rva);
 }
 static inline size_t x4_rva900(size_t rva) {return x4_build?x4_rva900_slow(rva):rva;}
 #define X4P(rva) (image+x4_rva((size_t)(rva)))

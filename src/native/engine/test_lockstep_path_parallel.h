@@ -161,6 +161,109 @@ static void test_ppar_pass(uint64_t tick,unsigned helpers,int order) {
     assert(!memcmp(tls+0x300,&time,8) && !memcmp(tls+0x328,&time,8) && !memcmp(tls+0x314,&view,4) && !memcmp(tls+0x318,&rng,8));
     assert(!ppar_pass_open && !ppar_count && !*(LONG*)(X4P(PPAR_READERS)));
 }
+/* lockstep_path_pass.h on the same world: RunPass's walks in the pass's stages. The stand-in for X4's 0xe8f020 counts its agent
+ * (+0xf58, once a pass, before any update), checks the thread's game time and posts an event for every fifth agent; the
+ * agents' updates must find every agent visited, and lengthen a path vector of their formation's leader, which the counts
+ * of the last stage must see. The world must be the inline mode's, the events ahead of it in ascending runtime ID, the
+ * counts every agent's, the lock free; a step the module cannot take goes to RunPass (a stand-in) with nothing updated. */
+static volatile LONG tpass_synced;static unsigned tpass_runpass,tpass_assigned,tpass_cleared;
+static int tpass_kind_three(void *model) {(void)model;return 3;}
+static int tpass_kind_one(void *model) {(void)model;return 1;}
+static void tpass_sync(void *agent,void *list_raw) {
+    unsigned b,i;test_ppar_where(agent,&b,&i);double time;memcpy(&time,test_ppar_tls_block+0x300,8);assert(time==123.5);
+    ++((unsigned char*)agent)[0xf58];InterlockedIncrement(&tpass_synced);
+    if((b*16+i)%5) return;
+    ppar_list *l=list_raw;ppar_node *n=calloc(1,sizeof(*n));assert(n);const uint64_t v=0xe000000ull|(b<<4)|i;memcpy(n->value,&v,8);
+    ppar_node *end=l->head;n->next=end;n->prev=end->prev;end->prev->next=n;end->prev=n;++l->size;
+}
+static void tpass_agent(void *agent,void *list,float dt,double time,unsigned char cheap) {
+    assert(tpass_synced==34 && ((unsigned char*)agent)[0xf58]==1);   /* every agent visited before the first update */
+    test_ppar_agent(agent,list,dt,time,cheap);
+    unsigned char *f=*(unsigned char**)((unsigned char*)agent+PPAR_FORMATION);
+    if(f) {unsigned char *leader=(*(unsigned char***)(f+PPAR_F_MEMBERS))[0];*(int64_t*)(leader+0x6b0)+=0x90;}   /* one thread per formation */
+}
+static void tpass_runpass_stub(void *manager) {
+    unsigned char *l=(unsigned char*)manager+PPASS_M_LOCK;
+    assert(!*(LONG*)l && !((CRITICAL_SECTION*)(l+8))->RecursionCount);   /* nothing held */
+    ++tpass_runpass;
+}
+static void tpass_assign(void *manager,void *agent) {(void)manager;assert(agent==(void*)0x1234);++tpass_assigned;}
+static void tpass_clear(void *list) {unsigned char *s=*(unsigned char**)((unsigned char*)list+8);*(unsigned char**)(s+8)=s;*(uint64_t*)list=0;++tpass_cleared;}
+static void test_path_pass(unsigned char *manager,const test_ppar_world *reference) {
+    static unsigned char contiguous[TEST_PPAR_BATCHES][0x20],sentinel[0x18],node[0x18],models[2][8];
+    static void *vt[2][16];vt[0][15]=(void*)tpass_kind_three;vt[1][15]=(void*)tpass_kind_one;
+    void *v=vt[0];memcpy(models[0],&v,8);v=vt[1];memcpy(models[1],&v,8);
+    unsigned char *lock=manager+PPASS_M_LOCK;static uint32_t bank=1;
+    HANDLE event=CreateEventW(NULL,TRUE,FALSE,NULL),lists=CreateEventW(NULL,FALSE,FALSE,NULL),prior_lists=ppar_lists_event;assert(event && lists);
+    *(LONG*)lock=0;InitializeCriticalSection((CRITICAL_SECTION*)(lock+8));*(HANDLE*)(lock+0x30)=event;ppar_lists_event=lists;
+    *(uint64_t*)(manager+PPASS_M_MAP+0x28)=34;*(unsigned char**)(manager+PPASS_M_NEW+8)=sentinel;*(unsigned char**)(sentinel+8)=sentinel;
+    *(unsigned char**)(manager+0x180)=contiguous[0];*(unsigned char**)(manager+0x188)=contiguous[3];
+    *(unsigned char**)(manager+0x198)=contiguous[3];*(unsigned char**)(manager+0x1a0)=contiguous[0]+sizeof(contiguous);
+    for(unsigned b=0;b<TEST_PPAR_BATCHES;b++) for(unsigned i=0;i<test_ppar_b[b].members;i++)
+        *(unsigned char**)(test_ppar_b[b].ships[i].agent+PPASS_MODEL)=b>=3?models[0]:i&1?models[1]:NULL;
+    ppass_agent_override=tpass_sync;ppass_runpass_override=tpass_runpass_stub;ppass_assign_override=tpass_assign;ppass_clear_override=tpass_clear;ppass_bank_override=&bank;
+    ppar_agent_override=tpass_agent;ppass_mode=1;ppar_order=PPAR_ORDER_SIZE;
+    const int prior_boot=boot_mode;boot_mode=1;
+    static const unsigned helpers[]={0,3,7,15};
+    for(unsigned r=0;r<sizeof(helpers)/sizeof(*helpers)+4;r++) {
+        const unsigned how=r<4?0:r-3;   /* 1: an agent in the wrong sort of batch; 2: a map of another size; 3: the tempzone slot; 4: late helpers */
+        ppar_key_chunk=r&1?3u:PPAR_KEY_CHUNK;test_ppar_reset();ppar_helpers=r<4?helpers[r]:4;stats.issued=40;
+        tpass_synced=0;test_ppar_calls=0;tpass_runpass=tpass_assigned=tpass_cleared=0;ResetEvent(lists);
+        for(unsigned b=0;b<TEST_PPAR_BATCHES;b++) {
+            memcpy(contiguous[b],test_ppar_b[b].batch,0x20);
+            for(unsigned i=0;i<test_ppar_b[b].members;i++) {
+                unsigned char *agent=test_ppar_b[b].ships[i].agent;agent[0xf58]=0;memset(agent+0x6a8,0,0x28);
+                *(int64_t*)(agent+0x6b0)=0x90*(b+1);*(int64_t*)(agent+0x6c8)=0x90*i;memset(agent+0xb90,0xee,8);memset(agent+0xb90+0x1a0,0xee,8);
+            }
+        }
+        if(r==1) {void *new_agent=(void*)0x1234;*(uint64_t*)(manager+PPASS_M_NEW)=1;memcpy(node+0x10,&new_agent,8);*(unsigned char**)(node+8)=sentinel;*(unsigned char**)(sentinel+8)=node;}
+        if(how==1) *(unsigned char**)(test_ppar_b[4].ships[2].agent+PPASS_MODEL)=models[1];
+        if(how==2) *(uint64_t*)(manager+PPASS_M_MAP+0x28)=35;
+        if(how==3) *(LONG*)(X4P(PPASS_SLOT))=1;
+        if(how==4) {test_ppar_hold=1;test_ppar_held_count=0;}
+        const uint64_t own=ppass_own,moved=ppass_moved,sizes=ppass_sizes,slot=ppass_slot,walk=ppass_walk;
+        const uint64_t time=0x4010000000000000ULL;memcpy(test_ppar_tls_block+0x300,&time,8);
+        ppass_run(manager);
+        if(how==4) {
+            test_ppar_hold=0;
+            for(unsigned i=0;i<test_ppar_held_count;i++) {HANDLE h=CreateThread(NULL,0,test_ppar_thread,test_ppar_held[i],0,NULL);assert(h);test_ppar_threads[test_ppar_thread_count++]=h;}
+            assert(test_ppar_held_count==4);test_ppar_held_count=0;
+        }
+        test_ppar_join_threads();
+        assert(!memcmp(test_ppar_tls_block+0x300,&time,8) && !ppass_manager && !ppar_failures && !*(LONG*)lock);
+        assert(!((CRITICAL_SECTION*)(lock+8))->RecursionCount);
+        for(unsigned b=0;b<TEST_PPAR_BATCHES;b++) memcpy(test_ppar_b[b].batch,contiguous[b],0x20);
+        test_ppar_world w;test_ppar_take(&w);
+        unsigned posted=0;uint64_t last=0;
+        while(posted<w.queued && w.queue[posted]>=0xe000000ull) {assert(w.queue[posted]>last);last=w.queue[posted++];}   /* ascending runtime ID = b, i */
+        const int ran=how==0 || how==4;
+        assert(posted==(how==2 || how==3?0u:5u));
+        if(ran) {
+            memmove(w.queue,w.queue+posted,sizeof(uint64_t)*(w.queued-posted));w.queued-=posted;
+            assert(test_ppar_same(&w,&reference[0]) && test_ppar_calls==34 && !tpass_runpass && ppass_own==own+1);
+            assert(WaitForSingleObject(lists,0)==WAIT_OBJECT_0 && tpass_assigned==(r==1) && tpass_cleared==(r==1));
+            for(unsigned b=0;b<TEST_PPAR_BATCHES;b++) for(unsigned i=0;i<test_ppar_b[b].members;i++) {
+                const unsigned char *agent=test_ppar_b[b].ships[i].agent;uint64_t count,other;memcpy(&count,agent+0xb90+0x1a0,8);memcpy(&other,agent+0xb90,8);
+                assert(count==ppass_count_of(agent) && count>=b+1+i && other==0xeeeeeeeeeeeeeeeeULL);   /* the write bank's alone */
+            }
+            uint64_t led;memcpy(&led,test_ppar_fmembers[0][0]+0xb90+0x1a0,8);assert(led==(3+1)+2+4);   /* four members each lengthened it */
+        } else {
+            assert(tpass_runpass==1 && !test_ppar_calls && w.queued==posted && ppass_own==own && WaitForSingleObject(lists,0)!=WAIT_OBJECT_0);
+            assert(ppass_moved==moved+(how==1) && ppass_sizes==sizes+(how==2) && ppass_slot==slot+(how==3) && ppass_walk==walk);
+        }
+        *(unsigned char**)(test_ppar_b[4].ships[2].agent+PPASS_MODEL)=models[0];*(uint64_t*)(manager+PPASS_M_MAP+0x28)=34;*(LONG*)(X4P(PPASS_SLOT))=0;
+        for(unsigned i=0;i<=PPAR_TOKENS;i++) assert(!ppar_tokens[i].refs);
+    }
+    stats.active=0;const uint64_t outside=ppass_outside;tpass_runpass=0;ppass_run(manager);assert(tpass_runpass==1 && ppass_outside==outside+1);stats.active=1;
+    char status[1024];assert(ppass_status(status,sizeof(status)) && strstr(status,"mode=own ") && strstr(status," moved=1 ") && strstr(status," failures=0"));
+    assert(!ppass_arm(3) && !ppass_arm(1) && !ppass_installed);
+    ppar_key_chunk=PPAR_KEY_CHUNK;ppar_agent_override=test_ppar_agent;ppass_mode=0;boot_mode=prior_boot;
+    ppass_agent_override=NULL;ppass_runpass_override=NULL;ppass_assign_override=NULL;ppass_clear_override=NULL;ppass_bank_override=NULL;
+    ppass_own=ppass_moved=ppass_sizes=ppass_slot=ppass_walk=ppass_outside=ppass_events_sum=ppass_new=0;ppass_stage="idle";
+    DeleteCriticalSection((CRITICAL_SECTION*)(lock+8));CloseHandle(event);CloseHandle(lists);ppar_lists_event=prior_lists;test_ppar_reset();
+    for(unsigned b=0;b<TEST_PPAR_BATCHES;b++) for(unsigned i=0;i<test_ppar_b[b].members;i++) *(unsigned char**)(test_ppar_b[b].ships[i].agent+PPASS_MODEL)=NULL;
+    printf("path pass: RunPass's walks in the stages, events, counts, lock, the steps left to RunPass, late helpers PASS\n");
+}
 static void test_path_parallel(void) {
     static test_ppar_batch batches[TEST_PPAR_BATCHES];static ppar_node queue_sentinel;
     test_ppar_b=batches;
@@ -226,6 +329,7 @@ static void test_path_parallel(void) {
         assert(ppar_last_helpers==(runs[r].helpers<33u?runs[r].helpers:33u));   /* at most one per other task */
     }
     ppar_key_chunk=PPAR_KEY_CHUNK;
+    test_path_pass(manager,reference);   /* lockstep_path_pass.h on this world */
     assert(test_ppar_peak>=2);   /* the helpers really ran groups at the same time */
     /* The largest-first schedule (a counting sort): every group once, by size, then by index. */
     {
@@ -323,4 +427,15 @@ static void test_path_parallel_image(const char *path) {
     ppar_page=NULL;ppar_restored=0;
     VirtualFree(image,0,MEM_RELEASE);image=prior;
     printf("path parallel native image tests PASS\n");
+    /* lockstep_path_pass.h: its pins and call site; patched on the copy, Run's and RunPass's pins still see X4's bytes. */
+    image=test_pmath_map(path);
+    assert(ppass_pins());
+    unsigned char *pass_page=ppass_page_near();assert(pass_page);ppass_page=pass_page;assert(ppass_prepare());
+    DWORD old;assert(VirtualProtect(X4P(PPASS_CALL),5,PAGE_EXECUTE_READWRITE,&old));
+    memcpy(X4P(PPASS_CALL),ppass_patched,5);ppass_installed=1;InterlockedExchange(&ppass_any,1);
+    int32_t call;memcpy(&call,X4P(PPASS_CALL)+1,4);assert(X4P(PPASS_CALL)+5+call==pass_page && ppass_owned() && ppass_pins());
+    X4P(PPASS_CALL)[4]^=1;assert(!ppass_owned());X4P(PPASS_CALL)[4]^=1;
+    InterlockedExchange(&ppass_any,0);ppass_installed=0;memcpy(X4P(PPASS_CALL),ppass_original,5);ppass_page=NULL;
+    VirtualFree(pass_page,0,MEM_RELEASE);VirtualFree(image,0,MEM_RELEASE);image=prior;
+    printf("path pass native image tests PASS\n");
 }

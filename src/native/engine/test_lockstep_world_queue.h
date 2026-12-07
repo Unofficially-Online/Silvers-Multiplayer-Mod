@@ -23,8 +23,13 @@ static void test_world_queue_phase(unsigned char *tls) {
     DWORD saved_ui=ui_thread;ULONGLONG saved_started=boot_started;
     world_queue_phase_verified=1;world_queue_enabled=1;world_trace_early=1;boot_mode=1;boot_phase=2;stats.issued=0;
     ui_thread=GetCurrentThreadId();boot_started=100;phase.view=1;
-    assert(world_queue_early_context(&phase,100) && world_queue_early_context(&phase,120100));
-    assert(!world_queue_early_context(&phase,99) && !world_queue_early_context(&phase,120101));
+    assert(world_queue_early_context(&phase,100) && world_queue_early_context(&phase,100+BOOT_LIMIT_MS));
+    assert(!world_queue_early_context(&phase,99) && !world_queue_early_context(&phase,101+BOOT_LIMIT_MS));
+    /* The bound in force is the gate's: the portable wire's startup bound when that is on (the gate stops past it). */
+    {unsigned saved_wire=portable_wire_enabled,saved_startup=portable_wire_startup_ms;assert(boot_limit_ms()==BOOT_LIMIT_MS);
+     portable_wire_enabled=1;portable_wire_startup_ms=900000;assert(boot_limit_ms()==900000);
+     assert(world_queue_early_context(&phase,100+900000) && !world_queue_early_context(&phase,101+900000));
+     portable_wire_enabled=saved_wire;portable_wire_startup_ms=saved_startup;}
     phase.vbi_loading=1;phase.app_flags=2;assert(world_queue_early_context(&phase,100));
     phase.vbi_loading=0;phase.app_flags=0;assert(world_queue_early_context(&phase,100)); /* either native interval */
     phase.view=0;assert(!world_queue_early_context(&phase,100));phase.view=1;
@@ -137,6 +142,10 @@ static void test_world_queue_typed(unsigned char *agent,unsigned char *tls) {
     world_queue_enqueue_observe(test_wq_enqueue,test_wq_manager,700,command,(uintptr_t)(X4P(0xeadfbe)),tls);
     world_queue_dispatch_observe(test_wq_dispatch_lifetime,command,agent,(uintptr_t)(X4P(0xeacf66)),tls);
     assert(world_queue_events[lifetime+1].errors&256);--*(uint64_t*)(world_trace_watches[0].object+8);
+    assert(!(world_queue_events[lifetime+1].errors&1));   /* the dispatcher's own return address; any other is an error */
+    LONG64 stranger=world_queue_count;
+    world_queue_dispatch_observe(test_wq_dispatch_unknown,command,agent,(uintptr_t)(X4P(0xeacf66))+1,tls);
+    assert(world_queue_count==stranger+1 && world_queue_events[stranger].errors&1 && !world_queue_events[stranger].receipt_valid);
     LONG64 retained=world_queue_count,dropped=world_queue_dropped;unsigned calls=test_wq_dispatch_calls;
     world_queue_count=WORLD_QUEUE_MAX;
     world_queue_dispatch_observe(test_wq_dispatch_unknown,command,agent,(uintptr_t)(X4P(0xeacf66)),tls);

@@ -208,9 +208,19 @@ static int gravidar_frame(gravidar_publish_fn original,void *worker,unsigned tim
 enum {GRAVIDAR_OVERLAP_OFF,GRAVIDAR_OVERLAP_EARLY,GRAVIDAR_OVERLAP_PASS,GRAVIDAR_OVERLAP_BEFORE,GRAVIDAR_OVERLAP_AFTER,GRAVIDAR_OVERLAP_SHADOW};
 #define GRAVIDAR_OVERLAP_AT_PASS(mode) ((mode)>=GRAVIDAR_OVERLAP_PASS && (mode)<=GRAVIDAR_OVERLAP_SHADOW)
 static int gshadow_install(void);static void gshadow_restore(void);static void gshadow_window_open(void);static void gshadow_window_close(void);
-static void gshadow_cow(void *unit);static int gshadow_status(char *out,size_t capacity);   /* lockstep_gravidar_shadow.h */
+static void gshadow_cow(void *unit);static int gshadow_status(char *out,size_t capacity);static void gshadow_verify(void *worker);   /* lockstep_gravidar_shadow.h */
+static int gscan_status(char *out,size_t capacity);static void gplay_kick(void *worker);static void gplay_done(void);static void gplay_restore(void);   /* lockstep_gravidar_players.h: every player's sector in every pass */
 static volatile LONG gravidar_overlap;
 static int gravidar_pending;   /* a kicked pass not joined yet (MoveWorker) */
+/* native_gate_gravidar_first (6 Dec, DEFAULT OFF): the modes that publish at the pass ('pass' .. 'shadow') publish before the
+ * route calculator's first drain (scw_phase_drain(0), 0.5 to 0.6 ms a step) instead of after it, still after every pre-release
+ * module. The radar pass then starts that much earlier, and it is what path_release waits for at its end on 60% of a battle's
+ * steps and 76% of a busy save's. What it newly runs beside is the route calculator alone, while the MoveWorker waits for it:
+ * its jobs (routes 0xec0cb0, steering paths 0xecc6f0) sweep query shapes through the physics under the physics' lock, search
+ * the nav graph and read the published view caches as a registered reader; the zone groups the radar sort permutes are the radar
+ * worker's own. In 'shadow' the window is open from here (a lookup of a radar unit by the calculator would show as foreign=).
+ * The previous radar pass's events reach the queue before the drain, which neither posts nor reads events. */
+static volatile LONG gravidar_first;
 static CRITICAL_SECTION *gravidar_held;   /* 'after': the worker lock held over the pathing pass (MoveWorker) */
 static uint64_t gravidar_overlap_kicks,gravidar_overlap_joins,gravidar_overlap_wait_us,gravidar_overlap_sum_wait_us,gravidar_overlap_idle;
 static int gravidar_kick(gravidar_publish_fn original,void *worker,unsigned timeout) {
@@ -233,6 +243,8 @@ static int gravidar_join(void *worker,unsigned timeout) {
     gravidar_overlap_wait_us=f.QuadPart?(uint64_t)((b.QuadPart-a.QuadPart)*1000000/f.QuadPart):0;
     gravidar_overlap_sum_wait_us+=gravidar_overlap_wait_us;gravidar_overlap_idle+=ready==1;
     gravidar_pending=0;InterlockedExchange(&gravidar_in_frame,0);++gravidar_overlap_joins;
+    if(ok) gplay_done();
+    if(ok) gshadow_verify(worker);   /* 'shadow': its copies against the units, both passes over (diagnostic) */
     return ok;
 }
 /* At the pass point (path_release): 'pass' kicks; 'before' kicks and joins; 'after' takes the worker lock once the worker
@@ -243,7 +255,7 @@ static int gravidar_pass_kick(int mode,gravidar_publish_fn original,void *worker
         if(!gravidar_wait(worker,timeout)) return 0;
         CRITICAL_SECTION *lock=(CRITICAL_SECTION*)((unsigned char*)worker+0x6960);EnterCriticalSection(lock);
         const int ok=gravidar_kick(original,worker,timeout);
-        if(ok) gshadow_window_open();
+        if(ok) {gplay_kick(worker);gshadow_window_open();}   /* the woken pass waits for this lock */
         LeaveCriticalSection(lock);
         return ok;
     }
@@ -277,6 +289,11 @@ static int gravidar_overlap_arm(int mode) {
     if(mode==GRAVIDAR_OVERLAP_SHADOW && !gshadow_install()) return 0;
     InterlockedExchange(&gravidar_overlap,mode);return 1;
 }
+/* With gate.gravidar_overlap(mode,'first'): after the mode is armed. */
+static int gravidar_first_arm(void) {
+    if(!GRAVIDAR_OVERLAP_AT_PASS(InterlockedCompareExchange(&gravidar_overlap,0,0)) || !stats.active || stats.issued) return 0;
+    InterlockedExchange(&gravidar_first,1);return 1;
+}
 static int gravidar_overlap_status(char *out,size_t capacity) {
     const LONG mode=InterlockedCompareExchange(&gravidar_overlap,0,0);
     int n=snprintf(out,capacity,"armed=%ld mode=%s pending=%d kicks=%llu joins=%llu wait_us=%llu sum_wait_us=%llu idle=%llu",
@@ -285,6 +302,8 @@ static int gravidar_overlap_status(char *out,size_t capacity) {
         (unsigned long long)gravidar_overlap_wait_us,(unsigned long long)gravidar_overlap_sum_wait_us,(unsigned long long)gravidar_overlap_idle);
     if(n<=0 || (size_t)n>=capacity) return 0;
     if(mode==GRAVIDAR_OVERLAP_SHADOW) {int m=gshadow_status(out+n,capacity-(size_t)n);if(!m) return 0;n+=m;}
+    {const int m=gscan_status(out+n,capacity-(size_t)n);if(m<0) return 0;n+=m;}
+    if(gravidar_first) {int m=snprintf(out+n,capacity-(size_t)n," first=1");if(m<=0 || (size_t)m>=capacity-(size_t)n) return 0;n+=m;}
     return n;
 }
 static uint64_t gravidar_boot_skipped,gravidar_boot_resets,gravidar_boot_drains;
@@ -539,7 +558,7 @@ static int gravidar_unit_swap(void *expected,void *value) {
     VirtualProtect(X4P(GRAVIDAR_UNIT_ENTRY),8,old,&ignored);return actual==expected;
 }
 static void gravidar_restore(void) {
-    gshadow_restore();   /* its sites first: its copies are made in the unit hook */
+    gplay_restore();gshadow_restore();   /* its sites first: its copies are made in the unit hook */
     int owned=gravidar_installed || gravidar_unit_installed;
     if(gravidar_installed && gravidar_swap(gravidar_patched_word,gravidar_original_word)) gravidar_installed=0;
     if(gravidar_unit_installed && gravidar_unit_swap((void*)gravidar_unit,X4P(GRAVIDAR_UNIT_APPLY))) gravidar_unit_installed=0;

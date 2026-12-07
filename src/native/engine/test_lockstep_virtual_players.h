@@ -295,6 +295,29 @@ static void test_vps_construct(void) {
     printf("virtual players construct spike tests PASS (restores, checks, %d refusals)\n",13);
     test_vpl_reset();
 }
+/* The image regions on every build the gate accepts (lockstep_build_table.h): the slots' exchange, hash and first block
+ * (lockstep_pilot_slots.h) and the presentation scope's copies (lockstep_pilot_present.h) take a region of the slots'
+ * classes as X4B(offset)+j, one block: in every build each such region's bytes keep one delta. Every byte of the other
+ * image regions is mapped (vpl_region_byte maps them one by one: on the hotfix option_autoroll_stopship and input_locks
+ * are globals moved apart). No byte is unmapped. */
+static void test_vpl_regions_every_build(void) {
+    const unsigned saved_build=x4_build;const LONG saved_unmapped=x4_unmapped;unsigned blocks=0,bytes=0,split=0;
+    for(unsigned b=0;b<X4_BUILDS;b++) {
+        x4_build=b;
+        for(unsigned i=0;i<VPL_REGION_COUNT;i++) {
+            const vpl_region *r=&vpl_regions[i];if(r->base!=VPL_BASE_IMAGE) continue;
+            const int64_t d0=(int64_t)x4_rva(r->offset)-(int64_t)r->offset;int whole=1;
+            for(unsigned j=0;j<r->size;j++) {const int64_t d=(int64_t)x4_rva(r->offset+j)-(int64_t)(r->offset+j);if(d!=d0) whole=0;++bytes;}
+            if(PSLOT_CLASSES>>r->cls&1u) {assert(whole);++blocks;}
+            else if(!whole) ++split;
+        }
+        assert(x4_unmapped==saved_unmapped);
+    }
+    x4_build=saved_build;
+    assert(blocks && (X4_BUILDS<2 || split));   /* the hotfix's two moved-apart regions are not the slots' classes */
+    printf("virtual players: image regions on %u builds: %u slot-class regions whole, %u bytes mapped, %u split regions mapped byte by byte PASS\n",
+           X4_BUILDS,blocks,bytes,split);
+}
 /* The fake image region is shared with the other tests: every page touched here
  * (all regions lie in the guard pages), the input pointer, the empty string and
  * the render flag pointer are put back. */

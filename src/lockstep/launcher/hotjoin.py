@@ -473,6 +473,27 @@ def early_join(o, slot, recipe, log=print):
                                             client_hook=o.client_hook, own_settings=o.own_settings), log)
 
 
+def session_window(host, port, token, slot, window, runs, log=print):
+    """The window this joiner runs: the host's measured one from its session record (joinfiles.SESSION_NAME) when
+    --window is not given; a different --window is refused here, before X4 starts (the admission would refuse it as
+    session_shape after the load: friendsaves, 5 Dec 2026). A host without the record (an older launcher): window as given."""
+    import tempfile
+    from . import joinfiles
+    Path(runs).mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=runs) as folder:
+        record = joinfiles.fetch_session(host, port, token, slot, folder)
+    host_window = record.get('window') if record else None
+    if host_window is None or type(host_window) is not int:
+        return window
+    if window is None:
+        log(f'join: the host runs a measured window of {host_window} (its session record): this joiner takes it')
+        return host_window
+    if window != host_window:
+        raise SystemExit(f"--window {window} is not the host's window {host_window}: leave --window out (the joiner takes the "
+                         "host's) or give the one the host's join line prints")
+    return window
+
+
 def hot_join(o, log=print):
     """x4ls join without --arm-at: request slot o.slot of the session at o.relay, fetch and verify its join files, build the
     joiner's overlay and play the slot on this PC (session.join with the join save as the snapshot and no arm time)."""
@@ -496,6 +517,7 @@ def hot_join(o, log=print):
     if session.x4_running() and not o.same_pc and o.running is None:
         raise SystemExit('X4 is running; close it first')
     port = int(port)
+    o.window = session_window(host, port, o.token, candidates[0], o.window, o.runs, log)
     session_data = recipe.get('session') or {}
     if o.early and len(candidates) == 1 and str(session_data.get('seed', '')).isdigit():
         return early_join(o, candidates[0], recipe, log)

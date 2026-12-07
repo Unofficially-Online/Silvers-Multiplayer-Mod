@@ -77,11 +77,11 @@ def bot_md_files(folder):
 
 
 BOT_MD_FILES = bot_md_files(LUA.parent)
-UI_FILES = ('ui/native_gate_defaults.lua', 'ui/native_gate_inputs_core.lua', 'ui/native_gate_player_identity_core.lua',
+UI_FILES = ('ui/native_gate_defaults.lua', 'ui/native_gate_inputs_core.lua', 'ui/native_gate_map_fresh_core.lua', 'ui/native_gate_player_identity_core.lua',
             'ui/native_gate_player_identity.lua', 'ui/native_gate_ui_replay_core.lua') + BOT_FILES + (
             'ui/native_gate_ui_build_core.lua', 'ui/native_gate_ui_inventory_core.lua',
             'ui/native_gate_fleet.lua', 'ui/native_gate_orders.lua', 'ui/native_gate_chat_core.lua', 'ui/native_gate_chat.lua',
-            'ui/native_gate_syncview.lua')
+            'ui/native_gate_syncview.lua', 'ui/native_gate_timelines.lua')
 MD_FILES = ('md/native_gate_battle.xml', 'md/native_gate_player_identity.xml', 'md/native_gate_ui_replay.xml',
             'md/native_gate_pilot_respawn.xml') + BOT_MD_FILES
 # Patches of stock MD scripts (X4's own diff loading: the overlay's file has the stock file's name; our lines only):
@@ -104,6 +104,12 @@ MD_FILES = ('md/native_gate_battle.xml', 'md/native_gate_player_identity.xml', '
 # is, its voice lines in that player's scope (native_gate_player_cover_manager.xml, with the player groups and
 # native_gate_cover_slots). And the generic missions manager counts its sector limit per player, each player's own
 # selection its own player's offers (native_gate_generic_offers.xml, with the player groups; #57).
+# And md/npc_instantiation.xml's player space holds every present player's sector, so stations and ships near players 2+
+# get their people and dynamic interiors (offices, bar, casino) as near player 1 (native_gate_npc_spaces.xml, with the player
+# groups' naming; docs/P1_ONLY_CONTENT.md L1), and md/signal_leaks.xml's the same, for the stations' signal leaks
+# (native_gate_leak_spaces.xml, L2). And md/encounters.xml's encounters (plunderers, scouts, miners, Xenon and Kha'ak
+# fighters) start around the player whose ship changed zone, each player with its own cooldown
+# (native_gate_encounter_players.xml, with the player groups' naming; L4).
 MD_PATCHES = {'md/playerreputation.xml': 'native_gate_quiet_playerreputation.xml',
               'md/notifications.xml': 'native_gate_quiet_notifications.xml',
               'md/tutorial_global.xml': 'native_gate_hint_timeout.xml',
@@ -118,7 +124,10 @@ MD_PATCHES = {'md/playerreputation.xml': 'native_gate_quiet_playerreputation.xml
               'aiscripts/masstraffic.watchdog.xml': 'native_gate_player_watchdog.xml',
               'aiscripts/masstraffic.police.xml': 'native_gate_player_police.xml',
               'md/cover.xml': 'native_gate_player_cover_manager.xml',
-              'md/genericmissions.xml': 'native_gate_generic_offers.xml'}
+              'md/genericmissions.xml': 'native_gate_generic_offers.xml',
+              'md/npc_instantiation.xml': 'native_gate_npc_spaces.xml',
+              'md/signal_leaks.xml': 'native_gate_leak_spaces.xml',
+              'md/encounters.xml': 'native_gate_encounter_players.xml'}
 
 # Per-slot MD scripts of the cover (lockstep_cover_slots.h, native_gate_cover_slots): X4LAN_CoverP<k> for slots 2..8, each
 # slot k's own by its name (the probe names it with gate.mpp_first(name, k) before the first tick), so its frames run in
@@ -176,6 +185,16 @@ def ship_cover_slots(out):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(cover_slot_md(k), encoding='utf-8')
     ship_slot_relays(out)
+    ship_timelines(out)
+
+
+def ship_timelines(out):
+    """The Timelines rewards' MD (native_gate_timelines.py): X4LAN_Timelines and each slot's X4LAN_TimelinesP<k>."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('native_gate_timelines', Path(__file__).with_name('native_gate_timelines.py'))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.ship(out)
 
 
 # Each player's own relay (lockstep_mission_owners.h mpp_first by name, native_gate_missions_per_player): X4LAN_SlotP<k>

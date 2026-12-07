@@ -378,7 +378,7 @@ static void transport_initialize(unsigned remote,const char *contract) {
     ui_thread=main_thread=GetCurrentThreadId();timeout_ms=current_case==TC_STARTUP_BUDGET?100:300;
     strcpy(secret,test_token);strcpy(proposal,"00000000");strcpy(inputs[0],proposal);strcpy(inputs[1],proposal);
     strcpy(portable_native_contract_text,contract);assert(portable_native_hex(contract,64,portable_native_contract));
-    unsigned startup=fixture_startup_override?fixture_startup_override:python_peer?5000:1000;
+    unsigned startup=fixture_startup_override?fixture_startup_override:python_peer?5000:current_case==TC_STARTUP_BUDGET?60000:1000;
     assert(!portable_transport_config(test_agent,64,999));
     assert(!portable_transport_config(test_agent,64,900001));
     assert(portable_transport_config(test_agent,64,startup));
@@ -517,7 +517,7 @@ static void run_transport_case(unsigned which,unsigned remote,const char *contra
         else if(which==TC_STARTUP_BUDGET) {
             assert(stats.issued==1 && stats.completed==1 && original_calls==2 && portable_native_failures==1);
             assert(!strcmp(portable_wire_stage,"peer_timeout") && first_original_at-fixture_started>=150);
-            assert(GetTickCount64()-first_original_at<700); /* later tick did not reuse startup allowance */
+            assert(GetTickCount64()-first_original_at<30000); /* later tick did not reuse startup allowance (60 s: a busy PC is not late) */
         }
         else if(which>=TC_UNPAUSED_AT_GO) {
             unsigned stopped=which==TC_UNPAUSED_AT_STOP || which==TC_SELECTORS_AT_STOP;
@@ -554,8 +554,9 @@ static void run_boot_watchdogs(void) {
         current_case=TC_GO;fixture_startup_override=600000;
         transport_initialize(9,contract);fixture_startup_override=0;
         owned_forwarder(TICK_RVA,(void*)transport_boot_original);
-        boot_phase=1;boot_started=GetTickCount64()-(which==1?600001:121000);
-        if(which==2) portable_wire_enabled=0; /* unchanged legacy 120s watchdog */
+        /* 0: 121 s into a 600 s portable startup bound (running); 1: past it; 2: the wire off, past the local bound */
+        boot_phase=1;boot_started=GetTickCount64()-(which==1?600001:which==2?BOOT_LIMIT_MS+1000:121000);
+        if(which==2) portable_wire_enabled=0; /* the local relay's watchdog, BOOT_LIMIT_MS */
         gate_tick(transport_table,1);
         assert(original_calls==1 && original_returned==1 && !portable_native_calls && !portable_native_returns && !stats.issued);
         if(!which) {

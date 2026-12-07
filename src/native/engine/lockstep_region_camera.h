@@ -232,6 +232,12 @@
  * a settings stand-in whose +0x24 is RC_EFFECT_DISTANCE (0.5, X4's value for a profile without the setting): the
  * simulation creates every client's effects at that one level, the player's own value stays in X4's settings (menu,
  * config) and no longer reaches the simulation. Status effect_distance=simulation/own.
+ * The load window: the site is in from the install, after the first admitted frame, but the session's save loads
+ * before that, and an effect made then keeps the visible distance of the player's own value (0.25.2 held the
+ * simulation from tick 1 only: the 0.30 replay of 1c48af2a still parted from the host at tick 9140). So the effects
+ * group's arm, which runs before the load, puts RC_EFFECT_DISTANCE into X4's own field and keeps the player's value
+ * (rc_effect_hold); the install gives it back once the site reads the stand-in, unless the menu set another value
+ * meanwhile, and rc_restore gives it back when the session ends before the install.
  * Policy rows (native_gate_viewpoint_policy_rows = ticks, diagnostic): one row
  * per policy decision while the tick is within the limit: tick, site (the
  * rc_sites index, 0x100 + call index for the camera-cluster/active-camera
@@ -596,7 +602,7 @@ static const unsigned rc_k_manager[VIEW_MAX]={RC_MANAGER,RC_MANAGER2,0x300u,0x50
 enum {RC_OFF,RC_VIEW};
 enum {RC_REGION,RC_FIELDS,RC_TRAFFIC,RC_EFFECTS,RC_EFFECT_ROWS,RC_HIGHWAY,RC_SCENES,RC_CONTEXT,RC_POLICY,RC_SHAPE_REFRESH,
       RC_MINING,RC_XS,RC_PROBE,RC_HIGHWAY_ROWS,RC_HIGHWAY_SPEED,RC_SOUND,RC_VIEW_SCENES,RC_FIELD_FILL,RC_TRAFFIC_VIEWS,RC_TRAFFIC_ROWS,RC_TRAFFIC_PASS,
-      RC_FIELD_STORES,RC_REGION_SIM,RC_EFFECT_VIEWS,RC_GROUPS};
+      RC_FIELD_STORES,RC_REGION_SIM,RC_EFFECT_VIEWS,RC_FIELD_SCAN,RC_QUIET_CELLS,RC_GROUPS};
 /* THE 9.00 ADDRESSES OF THE FIELDS WORK (2 Dec: region 'sim', region_sim, field_fill 'views', field_stores), one table
  * for a port to another X4 build: name, RVA in X4.exe 9.00 (SHA-256 19750a65...), what is there. The call, jump and pin
  * tables below and the code take these names; a port maps each row (and recomputes the pins' hashes). */
@@ -617,6 +623,10 @@ enum {RC_REGION,RC_FIELDS,RC_TRAFFIC,RC_EFFECTS,RC_EFFECT_ROWS,RC_HIGHWAY,RC_SCE
     X(EFFECT_DISTANCE_SITE, 0xee096du,  "0xee07c0: call 0x3e0e70(player, &point, region, 1, -, 0.0)") \
     X(CACHED_DISTANCE,      0x3e0e70u,  "GetCachedDistanceSqTo")     X(EFFECT_NEAR_BLOCK,    0xee0a40u,  "0xee07c0's near branch with rbx = the sector: 0x3dde10(-, -, rbx), FindZoneAt(rbx), CreateTempZone(rbx); rbx reloaded at 0xee0d59 (pinned, 0x320)") \
     X(GENERATE,             0xee7290u,  "an entry's generation (0xeea8a0 per entry)") \
+    X(QUIET_WALK,           0xee7368u,  "0xee7290 from its work list's reset through its walk of the cluster's regions to the test of the list (pinned, 0x547)") \
+    X(QUIET_BOUNDS,         0x7694b0u,  "a region's slot 0x1498: its bounds (half sizes, centre at +0x10) or the shared empty ones (pinned, 0x1b)") \
+    X(QUIET_TRANSFORM,      0x3dde10u,  "the transform of an object from its published cache: (object, &out, NULL, 0)") \
+    X(QUIET_LIST_LOCK,      0x3946a30u, "the lock of the regions' field lists (+0x288)") \
     X(ZONE_SECTOR_BLOCK,    0xee78d0u,  "0xee7290 from the entry's zone load (+0x8e0) to the sector test's end (pinned, 0x220)") \
     X(ZONE_SECTOR_SITE,     0xee799fu,  "0xee7290: test [rax+rsi+0x11c], 0x10000 (the cell zone's published cache)") \
     X(ZONE_SECTOR_WALK,     0xee79b0u,  "0xee7290: its cached parents walk to the class-0x58 ancestor") \
@@ -649,7 +659,27 @@ enum {RC_REGION,RC_FIELDS,RC_TRAFFIC,RC_EFFECTS,RC_EFFECT_ROWS,RC_HIGHWAY,RC_SCE
     X(RETURN_RECORD,        0xeed700u,  "an object's record back into the store cell holding it") \
     X(STORE_NEW,            0xeea060u,  "a store's construction (0x90 bytes)") \
     X(STORE_UNLOAD,         0xeeb530u,  "a store's unload: its entries reset, then its active list (+0x40) emptied") \
-    X(ENTRY_FIELD_OUT,      0xee66a0u,  "an entry's removal of one field")
+    X(ENTRY_FIELD_OUT,      0xee66a0u,  "an entry's removal of one field") \
+    X(SCAN_SETUP,           0xee908fu,  "0xee7290: the cell's centre and half extents into the candidate loop's registers and frame (pinned, 0xa1)") \
+    X(SCAN_LOOP,            0xee917au,  "0xee7290's candidate loop from its counter's reset through the density test (pinned, 0x1be)") \
+    X(SCAN_SITE,            0xee92ffu,  "0xee7290: call 0x768f40(region, &position), the stub takes the frame and the field (mov r8, rsp; mov r9, r13)") \
+    X(SCAN_TAIL,            0xee9ddfu,  "0xee7290: the loop's tail (the counter's step, the registers' reload, the chain state; pinned, 0x36)") \
+    X(SCAN_FIELD_LOAD,      0xee8a0du,  "0xee7290: the draws' range 2.0 into xmm12, the field from [rbp-0x20] into r13 (pinned, 0xd)") \
+    X(REGION_DENSITY,       0x768f40u,  "a region's density at a position: 1 without boundaries, 0 outside them, else the falloff") \
+    X(FALLOFF_CONTAINS,     0x96e910u,  "the boundaries' containment: in an excluding one 0, in an including one 1, else 0") \
+    X(TUBE_CONTAINS,        0x972880u,  "SplineTubeBoundary slot 6: the box around its spline (+0x128), inside it its group of capsules (+0x70)") \
+    X(GROUP_TEST,           0x96e800u,  "a tube's group of capsules, slot 1: in an excluding shape 0, in an including one 1, else 0 (pinned, 0x103)") \
+    X(SHAPE_CONTAINS,       0x5be660u,  "slot 6 of the cylinder, sphere and box boundaries: the shape at +8, its slot 1") \
+    X(CAPSULE_TEST,         0x971440u,  "a capsule shape's slot 1: a +8, b +0x18, radius +0x28") \
+    X(SPHERE_TEST,          0x970bd0u,  "a sphere shape's slot 1: centre +8, radius +0x18") \
+    X(BOX_TEST,             0x970170u,  "a box shape's slot 1") \
+    X(RNG_FLOAT,            0x14ddc90u, "Random::FloatState(&state, range): one step of the state, (float)(u32)state * 2^-32 * range") \
+    X(FIELD_OFFSET_OWN,     0xeda3b0u,  "a field's slot 20 (its offset): the object fields' own (+0x1170)") \
+    X(FIELD_OFFSET_NONE,    0xeda180u,  "a field's slot 20: the shared zero offset") \
+    X(FIELD_OFFSET_FOG,     0xeda970u,  "a field's slot 20: the volumetric fog field's own (+0x1190)") \
+    X(FIELD_OFFSET_CLOUD,   0xedaac0u,  "a field's slot 20: the volumetric cloud field's own (+0x11a0)") \
+    X(FIELD_TRUE,           0x09c980u,  "a field's slot 27 (candidates near an arrival left out): yes") \
+    X(FIELD_FALSE,          0x0b38c0u,  "a field's slot 27: no")
 /* The table's names as constants (one #define each, so tools/dev/x4_build_table.py finds the pins and RVAs they name). */
 #define RCF_MANAGER 0x6cf21e0u
 #define RCF_RADII 0x6cf2980u
@@ -668,6 +698,10 @@ enum {RC_REGION,RC_FIELDS,RC_TRAFFIC,RC_EFFECTS,RC_EFFECT_ROWS,RC_HIGHWAY,RC_SCE
 #define RCF_CACHED_DISTANCE 0x3e0e70u
 #define RCF_EFFECT_NEAR_BLOCK 0xee0a40u
 #define RCF_GENERATE 0xee7290u
+#define RCF_QUIET_WALK 0xee7368u
+#define RCF_QUIET_BOUNDS 0x7694b0u
+#define RCF_QUIET_TRANSFORM 0x3dde10u
+#define RCF_QUIET_LIST_LOCK 0x3946a30u
 #define RCF_ZONE_SECTOR_BLOCK 0xee78d0u
 #define RCF_ZONE_SECTOR_SITE 0xee799fu
 #define RCF_ZONE_SECTOR_WALK 0xee79b0u
@@ -701,8 +735,29 @@ enum {RC_REGION,RC_FIELDS,RC_TRAFFIC,RC_EFFECTS,RC_EFFECT_ROWS,RC_HIGHWAY,RC_SCE
 #define RCF_STORE_NEW 0xeea060u
 #define RCF_STORE_UNLOAD 0xeeb530u
 #define RCF_ENTRY_FIELD_OUT 0xee66a0u
+#define RCF_SCAN_SETUP 0xee908fu
+#define RCF_SCAN_LOOP 0xee917au
+#define RCF_SCAN_SITE 0xee92ffu
+#define RCF_SCAN_TAIL 0xee9ddfu
+#define RCF_SCAN_FIELD_LOAD 0xee8a0du
+#define RCF_REGION_DENSITY 0x768f40u
+#define RCF_FALLOFF_CONTAINS 0x96e910u
+#define RCF_TUBE_CONTAINS 0x972880u
+#define RCF_GROUP_TEST 0x96e800u
+#define RCF_SHAPE_CONTAINS 0x5be660u
+#define RCF_CAPSULE_TEST 0x971440u
+#define RCF_SPHERE_TEST 0x970bd0u
+#define RCF_BOX_TEST 0x970170u
+#define RCF_RNG_FLOAT 0x14ddc90u
+#define RCF_FIELD_OFFSET_OWN 0xeda3b0u
+#define RCF_FIELD_OFFSET_NONE 0xeda180u
+#define RCF_FIELD_OFFSET_FOG 0xeda970u
+#define RCF_FIELD_OFFSET_CLOUD 0xedaac0u
+#define RCF_FIELD_TRUE 0x09c980u
+#define RCF_FIELD_FALSE 0x0b38c0u
 #define RC_FA_ROW(name,rva,what) {#name,rva,what},
 static const struct {const char *name;unsigned rva;const char *what;} rc_field_addresses[]={RC_FA_TABLE(RC_FA_ROW)};
+#include "lockstep_field_scan.h"
 /* The object a policy site's thunk reads: none, r12 (component), r12 (mass traffic object: its zone), rdi (component). */
 enum {RC_OBJ_NONE,RC_OBJ_R12,RC_OBJ_R12_TRAFFIC,RC_OBJ_RDI};
 enum {RC_SLOT_MANAGER,RC_SLOT_UNIVERSE,RC_SLOT_MANAGER2,RC_SLOT_SETTINGS};
@@ -712,7 +767,8 @@ enum {RC_SLOT_MANAGER,RC_SLOT_UNIVERSE,RC_SLOT_MANAGER2,RC_SLOT_SETTINGS};
 #define RC_SETTINGS_SHADOW 0x40u
 #define RC_EFFECT_DISTANCE 0.5f   /* X4's own value for a profile without the setting (0x121efb7), every client's */
 #define RC_SITES 26u
-#define RC_CALLS 68u
+#define RC_CALLS 69u
+#define RC_SCAN_CALL 68u          /* 0xee92ff in 0xee7290's candidate loop: 0x768f40(region, &position) (field_scan) */
 #define RC_FILL_AREA_CALL 42u      /* 0xee6d32 in the refresh 0xee6a80: 0x78a690, a node's resource area */
 #define RC_FILL_REFRESH_CALL 43u   /* 0xeeb98a in the render pass 0xeeb650: the refresh 0xee6a80 */
 #define RC_VIEW_STEP_CALL 41u     /* 0x9fe48b in UniverseFrameUpdate: Scene::Step of B */
@@ -732,7 +788,7 @@ enum {RC_SLOT_MANAGER,RC_SLOT_UNIVERSE,RC_SLOT_MANAGER2,RC_SLOT_SETTINGS};
 #define RC_COLLECT_CALL 17u     /* 0x8ad25d in 0x8ad220: 0x8afaf0, the zone's objects with cached waypoints */
 #define RC_ZONE_TEST_CALL 12u   /* 0x83f26f in 0x83ef20: 0x3e35d0, component vs camera (view caches) */
 #define RC_LANE_CAMERA_CALL 13u /* 0x8ab419 in 0x8ab1e0: 0x979ef0, the camera in the frame zone (view caches) */
-#define RC_PINS 139u
+#define RC_PINS 161u
 #define RC_THUNK_SITES 10u
 #define RC_CONTEXT_CALL 11u /* index of SetParent's 0x97dff0 call in rc_calls */
 #define RC_EFFECT_ROW_RING 65536u
@@ -766,7 +822,7 @@ static const rc_site_t rc_sites[RC_SITES]={
     {0x82f224u,{0x48,0x8b,0x05},RC_SLOT_MANAGER,RC_TRAFFIC_VIEWS,RC_OBJ_NONE},
     {0x82f23cu,{0x48,0x8b,0x05},RC_SLOT_UNIVERSE,RC_TRAFFIC_VIEWS,RC_OBJ_NONE},
     {0xd715e0u,{0x48,0x8b,0x05},RC_SLOT_SETTINGS,RC_EFFECTS,RC_OBJ_NONE}};   /* the effect's visible distance: the settings (rax, +0x24 at 0xd715fe) */
-typedef struct {unsigned rva,target;unsigned char group,move[3];} rc_call_t;
+typedef struct {unsigned rva,target;unsigned char group,move[6];} rc_call_t;   /* move: one or two register moves of 3 bytes before the jump */
 /* e8 call sites (rva of the e8) and their original targets; stub i replaces call i.
  * move: three bytes the stub runs before its jump (the policy's object into a
  * free volatile register: mov r8, r12 / mov rcx, r12), none when zero. */
@@ -804,7 +860,8 @@ static const rc_call_t rc_calls[RC_CALLS]={{0xedc57au,0x9fc950u,RC_FIELDS,{0,0,0
     {RCF_FS_RUN_SITE,RCF_REGION_PASS,RC_FIELD_STORES,{0,0,0}},{RCF_FS_REMOVED_SITE,RCF_REMOVED_FIELDS,RC_FIELD_STORES,{0,0,0}},
     {RCF_FS_GENERATE_SITE,RCF_GENERATE,RC_FIELD_STORES,{0,0,0}},{RCF_FS_EXCLUDE_SITE,RCF_EXCLUDE,RC_FIELD_STORES,{0,0,0}},
     {RCF_FS_RETURN_SITE,RCF_RETURN_RECORD,RC_FIELD_STORES,{0,0,0}}, /* field_stores */
-    {RCF_EFFECT_DISTANCE_SITE,RCF_CACHED_DISTANCE,RC_REGION,{0,0,0}}}; /* region 'sim': EffectField::vfunc10's distance */
+    {RCF_EFFECT_DISTANCE_SITE,RCF_CACHED_DISTANCE,RC_REGION,{0,0,0}}, /* region 'sim': EffectField::vfunc10's distance */
+    {RCF_SCAN_SITE,RCF_REGION_DENSITY,RC_FIELD_SCAN,{0x49,0x89,0xe0,0x4d,0x89,0xe9}}}; /* field_scan: mov r8, rsp (the candidate loop's frame); mov r9, r13 (its field) */
 /* Jumps (7-byte instructions replaced by jmp rel32 + 66 90 into a thunk that resumes at a later address). */
 typedef struct {unsigned rva,resume;unsigned char original[7],group;} rc_jump_t;
 /* A jump site's original bytes as the running build has them (lockstep_builds.h X4EXPECT). */
@@ -980,9 +1037,36 @@ static const struct {unsigned rva,size;unsigned char group;const char *sha;} rc_
     {RCF_ZONE_REMOVED_BLOCK,0x2d0u,RC_REGION_SIM,"e73d09ba292895c0a9a381d57d54cb3b5b4e6d09acb67b48a6c2dd05a2811da7"},
     {RCF_ZONE_REMOVED_SKIP,0x30u,RC_REGION_SIM,"c916e4818df47cf14259c8bd4811bf7d02c9746d92ff67b7395c101328ec96d4"},
     /* effect_views: EffectField::vfunc10's near branch, where rbx (the sector the call leaves) makes the zone and the effect. */
-    {RCF_EFFECT_NEAR_BLOCK,0x320u,RC_EFFECT_VIEWS,"ffcaa6710cdf850bf57780a4e68417824ed9fe7984b3f8fa8d77ad8906fd1d35"}};
+    {RCF_EFFECT_NEAR_BLOCK,0x320u,RC_EFFECT_VIEWS,"ffcaa6710cdf850bf57780a4e68417824ed9fe7984b3f8fa8d77ad8906fd1d35"},
+    /* field_scan (lockstep_field_scan.h): the generation's frame, the candidate loop from its setup through the density
+     * test, its tail, and everything X4 runs for a candidate outside the boundaries: the draws, the density, the
+     * containment, the boundaries' tests, the field's two answers. */
+    {RCF_GENERATE,0x2du,RC_FIELD_SCAN,"6acae7f2b3ed9af5f1069726a23669313f5690a3b815b80d487f98757fb7842e"},
+    {RCF_SCAN_FIELD_LOAD,0xdu,RC_FIELD_SCAN,"c09bfc36f325efd5d83a14a932dfcfd16bdfc828c690a104f700037df93b6f0a"},
+    {RCF_SCAN_SETUP,0xa1u,RC_FIELD_SCAN,"be9f29d5c7dd8daff328814fe68cfe604480bacfc7faedfa5791ad6cfefc88a6"},
+    {RCF_SCAN_LOOP,0x1beu,RC_FIELD_SCAN,"f3182e46cff6b86bc9dea6bd3d7301aa5aa31b74d2b231d2edb1ad2ecb054d36"},
+    {RCF_SCAN_TAIL,0x36u,RC_FIELD_SCAN,"edbbae0f4df6dc6dfd134670a2db0f71f0cc393c53a5c1cc6e9771a302912b6a"},
+    {RCF_REGION_DENSITY,0x89u,RC_FIELD_SCAN,"f7cc570e4561e8964c52da6cdc9e2247659f7b5b9b2ee2e93d586f5f741f9687"},
+    {RCF_FALLOFF_CONTAINS,0x10fu,RC_FIELD_SCAN,"6555e47a7b9f1acb9d9ed9ff1c7c27481bf24a77221fc001e92ef15bd904abd9"},
+    {RCF_TUBE_CONTAINS,0x47u,RC_FIELD_SCAN,"e4e3928a307bf3d63a63f7538eba9a0b6b8072f10f20d06b37419477dd8f239b"},
+    {RCF_GROUP_TEST,0x103u,RC_FIELD_SCAN,"8a0c83aed49a956414de485bd689bbd05b228f66260ef674f1a020392d3bcec2"},
+    {RCF_SHAPE_CONTAINS,0xcu,RC_FIELD_SCAN,"7e789ee92c8165b1b1231e54c7671bae02d2b91f567d55c64ae50e7464a4609f"},
+    {RCF_CAPSULE_TEST,0xb6u,RC_FIELD_SCAN,"75b04c1191ba1a49649211130caa4a86fa249e1dc7a128b81adabd2c64a9a27f"},
+    {RCF_SPHERE_TEST,0x30u,RC_FIELD_SCAN,"51a3c39792b3cd5b9e9d70944e4fa962125ee17de6aa404deef7133de6cf4eb7"},
+    {RCF_BOX_TEST,0x7eu,RC_FIELD_SCAN,"559174e4886c341b761a5cd58c7ee90992470c8711c690f49c7e37b963150637"},
+    {RCF_RNG_FLOAT,0x78u,RC_FIELD_SCAN,"584854a7bdbf956043c7756157888674152bd0ffc0a307c00f29537332e8780e"},
+    {RCF_FIELD_OFFSET_OWN,0x8u,RC_FIELD_SCAN,"d3c2b3dff257501267af09ba89ef41d777b66c75c68cc0bbcdb4475c74da81c3"},
+    {RCF_FIELD_OFFSET_NONE,0x8u,RC_FIELD_SCAN,"fe6a0a558f18010c0459800522a4e2e276c98248ff845251ee0d1a61e1cb98bb"},
+    {RCF_FIELD_OFFSET_FOG,0x8u,RC_FIELD_SCAN,"2b1b60d61b4f548a6c131463f789e4c795ef25e2fa55b9e3948120e1631c2b17"},
+    {RCF_FIELD_OFFSET_CLOUD,0x8u,RC_FIELD_SCAN,"f9a1bafd46233a548901b9c64a9231487918421c117dd439b954b73aae42200a"},
+    {RCF_FIELD_TRUE,0x3u,RC_FIELD_SCAN,"e18aacce29affcdddaa5f641ac1ec12552e0fe9d066e6408941b1792818b8619"},
+    {RCF_FIELD_FALSE,0x3u,RC_FIELD_SCAN,"01cb47d078b4841b8408ec4fe278efa83115c6f6e101972987507d2b2b57dcf0"},
+    /* quiet_cells (lockstep_quiet_cells.h): 0xee7290's walk of the cluster's regions for an entry, from the reset of its
+     * work list to the test of that list, and the bounds getter it calls per region. */
+    {RCF_QUIET_WALK,0x547u,RC_QUIET_CELLS,"ab9d4193bf744e4b984aec20fcff6b434e8e78761147c350f5d8c7a121322fb1"},
+    {RCF_QUIET_BOUNDS,0x1bu,RC_QUIET_CELLS,"dbe61a15eeac04d8a15ad65e9ab72e27ddf4340a5df1384cd9f526fada43627d"}};
 static const char *const rc_group_names[RC_GROUPS]={"region","fields","traffic","effects","effect_rows","highway","scenes","context","policy",
-                                                     "shape_refresh","mining","xs_detail","camera_probe","highway_rows","highway_speed","sound_rng","view_scenes","field_fill","traffic_views","traffic_rows","traffic_pass","field_stores","region_sim","effect_views"};
+                                                     "shape_refresh","mining","xs_detail","camera_probe","highway_rows","highway_speed","sound_rng","view_scenes","field_fill","traffic_views","traffic_rows","traffic_pass","field_stores","region_sim","effect_views","field_scan","quiet_cells"};
 static int rc_mode,rc_installed,rc_restored,rc_patched;
 static unsigned rc_armed_groups,rc_installed_groups;
 static unsigned char *rc_page,*rc_stubs;
@@ -1034,6 +1118,27 @@ static float rc_own_effect_distance(void) {
     void *settings=NULL;float own=-1.0f;
     if(!read_local(X4P(RC_SETTINGS),&settings,8) || !settings || !read_local((unsigned char *)settings+0x24,&own,4) || !isfinite(own)) return -1.0f;
     return own;
+}
+/* The load window (header, Effect distance): from the effects group's arm until its install X4's own field holds
+ * RC_EFFECT_DISTANCE and the player's value waits in rc_effect_own. 0 when the settings cannot be read. */
+static float rc_effect_own=-1.0f;
+static int rc_effect_held;
+static int rc_effect_hold(void) {
+    if(rc_effect_held) return 1;
+    unsigned char *settings=NULL;float own=-1.0f;
+    if(!read_local(X4P(RC_SETTINGS),&settings,8) || !settings || ((uintptr_t)settings&3u) || !read_local(settings+0x24,&own,4) || !isfinite(own)) return 0;
+    const float fixed=RC_EFFECT_DISTANCE;LONG bits;memcpy(&bits,&fixed,4);
+    rc_effect_own=own;InterlockedExchange((volatile LONG *)(settings+0x24),bits);rc_effect_held=1;return 1;
+}
+/* The player's value back into X4's field, unless the menu wrote another one while it was held. */
+static void rc_effect_give_back(void) {
+    if(!rc_effect_held) return;
+    unsigned char *settings=NULL;
+    if(read_local(X4P(RC_SETTINGS),&settings,8) && settings && !((uintptr_t)settings&3u)) {
+        const float fixed=RC_EFFECT_DISTANCE;LONG held,own;memcpy(&held,&fixed,4);memcpy(&own,&rc_effect_own,4);
+        InterlockedCompareExchange((volatile LONG *)(settings+0x24),own,held);
+    }
+    rc_effect_held=0;
 }
 static unsigned char *rc_stub(unsigned i) {return rc_stubs+0x20u*i;}
 /* The thunk of policy site i (sites with an object, in table order); NULL for others. */
@@ -2423,10 +2528,30 @@ static void rc_fill_insert(const rc_fill_calls_t *c,unsigned char *field,void *c
     }
     LeaveCriticalSection((LPCRITICAL_SECTION)(field+0x20));
 }
+/* A record of a cell (+0x10 of its node: position, +0x40 its drift, +0x60 the time it was placed) that lies clearly out of every
+ * point's reach: its place in the cell's own axes is position + drift * age (0xee5b30, which then also turns the record's axes
+ * with two trigonometric calls and, for another zone, composes through the view caches; 0.25 ms of a busy step, 3,000 records).
+ * 0.2% of the squared radius is kept as a margin, metres against rounding of centimetres: anything nearer is X4's to place.
+ * Every 256th answer is compared with X4's; a difference ends the shortcut (field_fill's far: status) and X4 places them all. */
+static volatile LONG rc_fill_far_off;static volatile LONG64 rc_fill_fars,rc_fill_far_checked,rc_fill_far_bad;
+static int rc_fill_far(const unsigned char *record,double now,const float (*at)[3],unsigned n,float radius) {
+    float pos[3],drift[3];double placed;
+    memcpy(pos,record,12);memcpy(drift,record+0x40,12);memcpy(&placed,record+0x60,8);
+    const float age=(float)(now-placed),limit=radius*1.002f+1.0f;
+    for(unsigned k=0;k<3;k++) pos[k]+=age*drift[k];
+    for(unsigned k=0;k<n;k++) {
+        const float dx=pos[0]-at[k][0],dy=pos[1]-at[k][1],dz=pos[2]-at[k][2];
+        if(!(dx*dx+dy*dy+dz*dz>limit)) return 0;
+    }
+    return n!=0;
+}
 /* One tree node of an entry (key +0x20 the field, list +0x28, count +0x30): its nodes within the field's radius of any of
  * the n points (view point 1's, then with 'views' those of the other view points, all in view point 1's zone's axes). */
-static void rc_fill_field(const rc_fill_calls_t *c,unsigned char *cell,unsigned char *hit,void *zone,const float (*at)[3],unsigned n) {
+static void rc_fill_field(const rc_fill_calls_t *c,unsigned char *cell,unsigned char *hit,void *zone,const float (*at)[3],unsigned n,double now) {
     unsigned char *const field=*(unsigned char **)(hit+0x20);
+    /* An empty list has nothing to take, whatever the field says: its count lies beside the key, its head a cache miss away
+     * (6 Dec: 0.27 ms of a busy step was that miss, for some 500 cells' lists, nearly all of them empty). */
+    if(!*(uint64_t *)(hit+0x30)) return;
     if(!field || !((char (*)(void *))rc_fill_slot(field,0xd8))(field)) return;
     void *const *variants=((void *const *(*)(void *))rc_fill_slot(field,0xe8))(field);
     if(variants[0]==variants[1]) return;
@@ -2440,6 +2565,9 @@ static void rc_fill_field(const rc_fill_calls_t *c,unsigned char *cell,unsigned 
         next=*(unsigned char **)node;
         if(node[0x90]) continue;
         InterlockedIncrement64(&rc_fill_nodes);
+        /* only in the cell's own axes ('views'): another zone's are X4's to compose */
+        int far_away=zone==(void *)cell && !rc_fill_far_off && rc_fill_far(node+0x10,now,at,n,radius);
+        if(far_away && (InterlockedIncrement64(&rc_fill_fars)&255)) continue;
         __declspec(align(16)) float m[16];
         c->position(node+0x10,m,zone,cell,0);
         unsigned inside=0;
@@ -2447,6 +2575,7 @@ static void rc_fill_field(const rc_fill_calls_t *c,unsigned char *cell,unsigned 
             const float dx=m[0]-at[k][0],dy=m[1]-at[k][1],dz=m[2]-at[k][2];
             inside=dx*dx+dy*dy+dz*dz<=radius;
         }
+        if(far_away) {InterlockedIncrement64(&rc_fill_far_checked);if(inside) {InterlockedIncrement64(&rc_fill_far_bad);InterlockedExchange(&rc_fill_far_off,1);}}
         if(!inside) continue;
         rc_fill_insert(c,field,cell,node+0x10);
         unsigned char *const prev=*(unsigned char **)(node+8);
@@ -2580,8 +2709,8 @@ static int rc_fill_frame_tls(void *viewpoint,uint64_t tick,unsigned char *tls) {
                         __declspec(align(16)) float m[16];rc_gtr(vps[k],m,now,cell);
                         at[points][0]=m[0];at[points][1]=m[1];at[points][2]=m[2];++points;
                     }
-                    if(points) for(unsigned char *walk=*(unsigned char **)(entry+0x30);walk!=header;walk=rc_fill_next(walk)) rc_fill_field(&c,cell,walk,cell,(const float (*)[3])at,points);
-                } else for(unsigned char *walk=*(unsigned char **)(entry+0x30);walk!=header;walk=rc_fill_next(walk)) rc_fill_field(&c,cell,walk,zone,(const float (*)[3])at,points);
+                    if(points) for(unsigned char *walk=*(unsigned char **)(entry+0x30);walk!=header;walk=rc_fill_next(walk)) rc_fill_field(&c,cell,walk,cell,(const float (*)[3])at,points,now);
+                } else for(unsigned char *walk=*(unsigned char **)(entry+0x30);walk!=header;walk=rc_fill_next(walk)) rc_fill_field(&c,cell,walk,zone,(const float (*)[3])at,points,now);
             }
         }
         LeaveCriticalSection((LPCRITICAL_SECTION)(entry+0x8f0));
@@ -2730,10 +2859,12 @@ static void rc_fs_read(int enter) {
     if(rc_fs_reader_test) {rc_fs_reader_test(enter);return;}
     if(enter) ppar_readers_enter();else ppar_readers_leave();
 }
+static volatile LONG64 rc_fs_gave_way;   /* the pass's registration given up and taken again: what a pass read of the published caches is read again (quiet_cells) */
 static void rc_fs_reader_yield(void) {
     if(!rc_fs_reader_held) return;
     if(rc_fs_writer_test?!rc_fs_writer_test():!((CRITICAL_SECTION *)(X4P(PPAR_READERS_LOCK)))->OwningThread) return;
     rc_fs_read(0);rc_fs_read(1);InterlockedIncrement64(&rc_fs_reader_yields);
+    InterlockedIncrement64(&rc_fs_gave_way);
 }
 static volatile LONG64 rc_fs_made,rc_fs_passes,rc_fs_skips,rc_fs_returns,rc_fs_unloads,rc_fs_failed;
 static void *(*rc_fs_new_test)(void *);        /* tests only: in place of 0xeea060 */
@@ -2783,17 +2914,25 @@ static void rc_fs_table(void) {
         }
     }
 }
+#include "lockstep_quiet_cells.h"
 static uint64_t rc_fs_generate(void *entry,void *centre,void *list,void *sector,void *regions,uint32_t size,unsigned char flag) {
     InterlockedIncrement64(&rc_stub_calls[RC_FS_GENERATE_CALL]);
     rc_fs_reader_yield();
     rc_fs_generate_fn native=rc_fs_generate_test?rc_fs_generate_test:(rc_fs_generate_fn)(void *)(X4P(rc_calls[RC_FS_GENERATE_CALL].target));
     if(!rc_field_stores || !rc_fs_cells || !entry) return native(entry,centre,list,sector,regions,size,flag);
-    unsigned char *const e=entry;const uint64_t holder=rc_fs_cluster_id;
+    unsigned char *const e=entry;const uint64_t holder=rc_fs_cluster_id;uint64_t r=0;
+    /* quiet_cells: an entry X4's call would leave as it is is not asked ('check': asked, and compared). First of all: the answer
+     * of a quiet entry is 0 whoever holds its cell, and it needs the entry's first line alone (its zone lies 0x8e0 away). One
+     * without a field has no content to note below; one with fields goes on as ever. */
+    const int quiet=qc_mode==QC_SKIP && qc_generate(native,rc_fs_reader_held,entry,centre,list,sector,regions,size,flag,&r);
+    if(quiet && !*(uint64_t *)(e+QC_E_COUNT)) return 0;
     if(!*(void *volatile *)(e+0x8e0)) {
         rc_fs_cell_t *const c=rc_fs_slot(holder,size,(const int32_t *)e,0);
         if(c && c->owner>=0 && c->owner!=rc_fs_current) {InterlockedIncrement64(&rc_fs_skips);return 0;}
     }
-    const uint64_t r=native(entry,centre,list,sector,regions,size,flag);
+    if(quiet) {}
+    else if(qc_mode==QC_SKIP) r=native(entry,centre,list,sector,regions,size,flag);
+    else if(!qc_generate(native,rc_fs_reader_held,entry,centre,list,sector,regions,size,flag,&r)) r=native(entry,centre,list,sector,regions,size,flag);
     if(*(void *volatile *)(e+0x8e0)) {rc_fs_cell_t *const c=rc_fs_slot(holder,size,(const int32_t *)e,1);if(c && c->owner<0) c->owner=rc_fs_current;}
     return r;
 }
@@ -2806,21 +2945,25 @@ static void rc_fs_exclude(void *store,void *a,void *b,void *c,int32_t size,float
         if(other && (!s || rc_fs_owner[s]) && rc_fs_holder(other)==rc_fs_cluster_id) native(other,a,b,c,size,position,d);
     }
 }
-/* The level a field's objects are generated in (its radius row's chunk size, as 0xeed700 looks it up). */
-static float rc_fill_chunk(unsigned char *field) {
+/* The level a field's objects are generated in: its radii row's level, as 0xeed700 looks it up (0xeed780..0xeed792).
+ * The level is an int32 (mov r15d, [row+0x10]), and so is a store level's key (0xeead5c: mov r13d, [level+0x20], then
+ * cvtdq2ps; 0xeed7a6: cmp [level+0x20], r15d; jl). Read as floats until 5 Dec, both were denormals and every level
+ * came out as 0: rc_fs_holds never found a cell, and a returned record always went by X4's order. */
+static int32_t rc_fill_chunk(unsigned char *field) {
     const float value=((float (*)(void *))rc_fill_slot(field,0x20))(field);
     float *const *table=*(float *const *const *)(X4P(RC_FILL_RADII));
     const float *p=table[0];
     while(p!=table[1] && !(*p<=value)) p+=5;
     if(p==table[1]) p=table[1]-5;
-    return p[4];
+    int32_t level;memcpy(&level,p+4,4);
+    return level;
 }
 /* A store's entry of that level whose cell holds the position (its holder's axes, 0xeed700's test) has content. */
-static int rc_fs_holds(unsigned char *store,float chunk,const float *pos) {
+static int rc_fs_holds(unsigned char *store,int32_t chunk,const float *pos) {
     RC_FS_LEVELS(store,level) {
-        float key;memcpy(&key,level+0x20,4);
-        if((int)key!=(int)chunk) continue;
-        const float step=(float)(int)key*2000.0f,half=(float)(int)key*1000.0f;
+        int32_t key;memcpy(&key,level+0x20,4);
+        if(key!=chunk) continue;
+        const float step=(float)key*2000.0f,half=(float)key*1000.0f;
         unsigned char *const begin=*(unsigned char **)(level+0x28),*const end=*(unsigned char **)(level+0x30);
         for(unsigned char *e=begin;e && e<end;e+=RC_FS_ENTRY) {
             const int32_t *xyz=(const int32_t *)e;
@@ -2841,7 +2984,7 @@ static char rc_fs_return(void *store,void *field,void *object,void *cluster) {
      * take it into an entry it holds without content, the record lost), then X4's order. */
     if(field && object && id) {
         __declspec(align(16)) float pos[16];rc_gtr(object,pos,rc_thread_time(),cluster);
-        const float chunk=rc_fill_chunk((unsigned char *)field);
+        const int32_t chunk=rc_fill_chunk((unsigned char *)field);
         for(unsigned s=0;chunk>0 && s<VIEW_MAX;s++) {
             unsigned char *const holder=rc_fs_store_of(s);
             if(!holder || (s && !rc_fs_owner[s]) || rc_fs_holder(holder)!=id || !rc_fs_holds(holder,chunk,pos)) continue;
@@ -2937,6 +3080,7 @@ static void rc_fs_pass(void *store) {
     InterlockedIncrement64(&rc_stub_calls[RC_FS_RUN_CALL]);
     rc_fs_store_fn native=rc_fs_pass_test?rc_fs_pass_test:(rc_fs_store_fn)(void *)(X4P(rc_calls[RC_FS_RUN_CALL].target));
     rc_fs_current=0;rc_fs_cluster_id=0;
+    qc_new_pass();
     if(!rc_field_stores || !rc_rsim || !rc_standin(rc_manager_camera())) {native(store);return;}
     const int reader=rc_fs_reader;
     if(reader) rc_fs_read(1);
@@ -2949,6 +3093,7 @@ static void rc_fs_pass(void *store) {
         if(!p) {rc_fs_unload(i);continue;}
         if(!rc_fs_store[i] && !(rc_fs_store[i]=rc_fs_new())) continue;
         rc_fs_owner[i]=p;rc_fs_current=(int)i;rc_fs_cluster_id=0;rc_rsim_view=p;
+        qc_new_pass();
         native(rc_fs_store[i]);
         rc_rsim_view=NULL;rc_fs_current=0;InterlockedIncrement64(&rc_fs_passes);
     }
@@ -2986,6 +3131,7 @@ static int rc_install_group(unsigned g) {
         rc_jump_done[i]=1;
     }
     if(g==RC_VIEW_SCENES && !vsc_install()) return 0;
+    if(g==RC_EFFECTS) rc_effect_give_back(); /* the site reads the stand-in from here on */
     rc_installed_groups|=1u<<g;rc_patched=1;return 1;
 }
 /* Restore every site and call still ours; 1 when none is left patched. */
@@ -3050,11 +3196,11 @@ static void *rc_stub_target(unsigned i) {
                                    (void*)tp_place_a,(void*)tp_place_b,(void*)tp_filter_call,(void*)tp_draw,(void*)vsc_anchor_call,
                                    (void*)tq_arrive,(void*)rc_effect_camera,(void*)rc_rsim_sector,(void*)rc_rsim_cluster,(void*)rc_rsim_position,
                                    (void*)rc_fv_offset,(void*)rc_fv_gtr,(void*)rc_fs_pass,(void*)rc_fs_removed,(void*)rc_fs_generate,
-                                   (void*)rc_fs_exclude,(void*)rc_fs_return,(void*)rc_ev_entry};
+                                   (void*)rc_fs_exclude,(void*)rc_fs_return,(void*)rc_ev_entry,(void*)fsc_density};
     return i<RC_CALLS?targets[i]:NULL;
 }
 /* Bytes before the stub's jump: the call's move, if any. */
-static unsigned rc_stub_move(unsigned i) {return i<RC_CALLS && rc_calls[i].move[0]?3u:0u;}
+static unsigned rc_stub_move(unsigned i) {return i<RC_CALLS && rc_calls[i].move[0]?rc_calls[i].move[3]?6u:3u:0u;}
 static int rc_write_stubs(void) {
     DWORD old;if(!VirtualProtect(rc_stubs,RC_STUB_SIZE,PAGE_READWRITE,&old)) return 0;
     for(unsigned i=0;i<RC_CALLS;i++) {
@@ -3145,6 +3291,7 @@ static int rc_arm(int group) {
         rc_rsim=0;rc_rsim_view=NULL;rc_rsim_object=NULL;rc_rsim_parents=rc_rsim_moved=rc_rsim_effects=0;rc_rsim_max=0;rc_rsim_zone_calls=rc_rsim_zones=0;
         rc_effect_views=0;rc_ev_calls=rc_ev_moved=0;
         rc_fill_views=0;rc_fill_points=0;rc_fv_keeps=rc_fv_highways=rc_fv_foreign=0;rc_fv_highway=0;rc_fv_thread=0;
+        fsc_reset();qc_reset();
         rc_field_stores=0;rc_fs_reader=0;rc_fs_reader_held=0;rc_fs_reader_passes=rc_fs_reader_yields=0;rc_fs_current=0;rc_fs_cluster_id=0;rc_fs_made=rc_fs_passes=rc_fs_skips=rc_fs_returns=rc_fs_unloads=rc_fs_failed=rc_fs_relisted=0;
         rc_standins_max=2u;rc_standins_armed=0;rc_more=0;memset(rc_k_next,0,sizeof(rc_k_next));
         for(unsigned i=0;i<VIEW_MAX;i++) rc_vp_sector[i]=NULL;
@@ -3155,6 +3302,7 @@ static int rc_arm(int group) {
     if(group==RC_EFFECT_VIEWS) rc_effect_views=1;
     if(group==RC_VIEW_SCENES) {vsc_armed=1;view_before_refresh=vsc_before_refresh;view_refresh_hold=vsc_refresh_hold;}
     if(!rc_installed) {InterlockedExchange(&rc_gone,0);rc_universe=NULL;}   /* a new session's world */
+    if(group==RC_EFFECTS && !rc_effect_hold()) {rc_stage="settings";return 0;} /* before the session's load */
     rc_armed_groups|=1u<<group;rc_mode=RC_VIEW;rc_installed=1;rc_stage="armed";return 1;
 }
 /* native_gate_viewpoint_standins: how many view points the policy answers for (2..VIEW_MAX), before the first frame. */
@@ -3371,6 +3519,7 @@ static void rc_standins_off(void) {
 static void rc_restore(void) {
     if(!rc_installed) return;
     rc_pose_reset();   /* every ask to X4 again */
+    rc_effect_give_back(); /* a session that ends before the install */
     InterlockedExchange(&vsc_active,0); /* no more steps of C and D, whatever the patches do next */
     InterlockedExchange(&rc_shape_count,-1);
     rc_standins_off();
@@ -3383,12 +3532,12 @@ static void rc_restore(void) {
     rc_restored=1;rc_installed=0;rc_armed_groups=0;vsc_armed=0;view_before_refresh=NULL;view_refresh_hold=NULL;
 }
 static int rc_status(char *out,size_t capacity) {
-    char groups[288]="-",installed[288]="-",site_picks[240]="-",scenes[300]="0",fill[120]="off",rows[120]="off",pass[320];tp_status(pass,sizeof(pass));int a=0,b=0,c=0;uint32_t attempts=0,culls=0;
+    char groups[288]="-",installed[288]="-",site_picks[240]="-",scenes[420]="0",fill[160]="off",rows[120]="off",pass[320];tp_status(pass,sizeof(pass));int a=0,b=0,c=0;uint32_t attempts=0,culls=0;
     if(vsc_armed) vsc_status(scenes,sizeof(scenes));
     if(rc_armed_groups&(1u<<RC_TRAFFIC_ROWS)) snprintf(rows,sizeof(rows),"early:%llu,late:%llu,sim:%llu,outside:%llu",
         (unsigned long long)tq_early_count,(unsigned long long)tq_late_count,(unsigned long long)tq_sim_count,(unsigned long long)tq_outside_count);
-    if(rc_armed_groups&(1u<<RC_FIELD_FILL)) snprintf(fill,sizeof(fill),"%s,frames:%llu,cells:%llu,nodes:%llu,spawned:%llu",rc_fill_view?"view":"block",
-        (unsigned long long)rc_fill_frames,(unsigned long long)rc_fill_cells,(unsigned long long)rc_fill_nodes,(unsigned long long)rc_fill_spawned);
+    if(rc_armed_groups&(1u<<RC_FIELD_FILL)) snprintf(fill,sizeof(fill),"%s,frames:%llu,cells:%llu,nodes:%llu,spawned:%llu,far_bad:%llu",rc_fill_view?"view":"block",
+        (unsigned long long)rc_fill_frames,(unsigned long long)rc_fill_cells,(unsigned long long)rc_fill_nodes,(unsigned long long)rc_fill_spawned,(unsigned long long)rc_fill_far_bad);
     uint64_t walk[3]={0,0,0};for(unsigned k=1;k<=9;k++) for(unsigned t=0;t<3;t++) walk[t]+=(uint64_t)rc_probe_counts[k][t];
     for(unsigned i=0;i<RC_SITES;i++) if(rc_sites[i].object)
         c+=snprintf(site_picks+c,sizeof(site_picks)-(size_t)c,"%s%llu",c?"/":"",(unsigned long long)rc_site_picks[i]);
@@ -3430,12 +3579,12 @@ static int rc_status(char *out,size_t capacity) {
     if(n>0 && (size_t)n<capacity) {
         char early[24]="-";
         if(rc_early_tick!=UINT64_MAX) snprintf(early,sizeof(early),"%llu",(unsigned long long)rc_early_tick);
-        const float own_distance=rc_own_effect_distance();
+        const int held=rc_effect_held;const float own_distance=held?rc_effect_own:rc_own_effect_distance();
         const int more=snprintf(out+n,capacity-(size_t)n," effect_policy=%llu/%llu/%llu/%llu/%llu sound_early=%s/%llu effect_distance=%.2f/%.2f",
             (unsigned long long)rc_stub_calls[RC_EFFECT_CAMERA_CALL],
             (unsigned long long)rc_effect_policy_own,(unsigned long long)rc_effect_policy_standin,(unsigned long long)rc_effect_policy_near,
             (unsigned long long)rc_effect_policy_first,early,(unsigned long long)rc_early_waits,
-            (double)(rc_installed_groups&(1u<<RC_EFFECTS)?RC_EFFECT_DISTANCE:own_distance),(double)own_distance);
+            (double)(held || (rc_installed_groups&(1u<<RC_EFFECTS))?RC_EFFECT_DISTANCE:own_distance),(double)own_distance);
         n=more>0 && (size_t)(n+more)<capacity?n+more:-1;
     }
     if(n>0 && (size_t)n<capacity) {

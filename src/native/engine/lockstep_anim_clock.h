@@ -92,6 +92,27 @@
  * owner's class, and the holds (drawn samples of a weapon's unit) and passes (samples of a unit not owned by a weapon).
  * The kept definitions are a hash of 4,096 by address; a hit is checked against the definition's {begin, end} (a freed
  * definition's memory taken by another is read again).
+ * And docking bays (5 Dec, rc3 run s15 and its rerun x2, three clients, player 1 standing on foot on station CZF-533's
+ * dock): a docking bay's own parts are U::DockingBay units of event-driven definitions too, and the client whose player
+ * stands among them draws them close up. In x2 client 1's render and cache build stepped sixteen part units of bay 665ad
+ * into their loop state (ANIM_SET_ROW scope 4 and 7, state a785..) where clients 2 and 3 never sampled them; at 10,340 a
+ * docking ship's event reached the bay: the fence went f271.. -> 6d18.. (closed) on every client, and on client 1 alone
+ * the sixteen units took the event too, in the simulation (scope 0, 5947.. -> 2ee0.. each, through the event dispatch
+ * 0x9a1ae4). The s15 split is that kind of difference: client 1 alone ran a docking ship's dock range test otherwise at
+ * that station (14,901..14,960, dock_frame +14), its motion apart at the next census. A DockingBay hold (2384e19b1, with the
+ * verdict below) removed the difference, but the bay's pulsing pad and rail lights then stood still for the player on the
+ * pad (x4 against x5, pictures synced to ticks: moving pixels 83/220/172 -> 3/2/30). So bays (and production modules, whose
+ * units client 1 had also stepped alone: 665b7, 665e5) are not held: their units are caught up before each due event their
+ * owner gets (animc_catch_up below), and the steps' next-state picks are keyed, so whoever stepped a unit before, every
+ * client has it in the same state with the same registrations when the event arrives. Rooms and dock areas stay as they are.
+ * x8 (6 Dec): the catch-up still missed some of a bay's units (its fences at 7,640 and 8,780 took the event on client 1
+ * alone), so for now a docking bay's and a production module's event-driven units are held again (the lights' cost
+ * above) and the catch-up is off; the keyed picks and the verdict below stay.
+ * The verdict, corrected (x3, the same run with the bay hold): the sixteen units still took the event on client 1 alone. Their
+ * definition's transitions have triggers but list no event type at +0x70, so the verdict read them as taking no event; Attach
+ * (0x116a060) registers the unit's face for 0x1fc (TriggerAnimationEvent, the bay's open/close fence trigger) after every
+ * state with a triggered transition all the same (0x116a185, 0x116a1a4). A transition with triggers now makes the definition take
+ * events, and 0x1fc is among its types.
  * The render pass inside a presentation scope (native_gate_anim_clock_present, its own switch): client k's GameRender::Move
  * runs in its slot's presentation scope (lockstep_pilot_present.h, render_rng_in_slot set around it), where view_ui_scope
  * answers PRESENT and animl_local_context answers 0 (a player's own code: rooms, 27 Nov). Its samples are what client k
@@ -132,6 +153,7 @@ typedef unsigned char (*animc_unit_fn)(void *unit,unsigned char next,void *unuse
 #define ANIMC_STATE_TRANSITIONS 0x30u    /* a state's transitions {begin, end} (Attach 0x116a089) */
 #define ANIMC_TRANSITION 0x90u           /* one transition's size */
 #define ANIMC_TRANSITION_TRIGGERS 0x58u  /* its triggers {begin, end}: none, it is taken at once (Attach 0x116a0ba) */
+#define ANIMC_TRIGGER_EVENT 0x1fcu       /* the event type Attach registers for every transition with triggers (TriggerAnimationEvent) */
 #define ANIMC_TRANSITION_EVENTS 0x70u    /* the event types it registers the unit's face for, four bytes each (Attach 0x116a0cf) */
 #define ANIMC_DEFINITIONS 4096u          /* definitions whose verdict is kept (a hash by address) */
 #define ANIMC_DEF_TYPES 8u               /* event types a definition's row keeps */
@@ -139,12 +161,32 @@ typedef unsigned char (*animc_unit_fn)(void *unit,unsigned char next,void *unuse
 #define ANIMC_WEAPONS 5u
 /* U::Weapon, U::Turret, U::MissileTurret, U::MissileLauncher, U::BombLauncher: primary vtables (lockstep_join_world.h's SHOOT set) */
 static const uint32_t animc_weapon_vt[ANIMC_WEAPONS]={0x2b68278u,0x2b6e910u,0x2b00620u,0x2b02988u,0x2b5fce8u};
+/* U::DockingBay and U::ProductionModule: primary vtables, the owners whose units are caught up before an event (below) */
+#define ANIMC_DOCK_VT 0x2ad9ca0u
+#define ANIMC_PRODUCTION_VT 0x2b2e9c0u
+#define ANIMC_UNIT_VT 0x2c80090u          /* U::Animation::SequenceControlUnit's primary vtable */
+#define ANIMC_SEQUENCES 0x208u            /* a component's animations: [component+0x208] -> its sequences {begin, end}, 0x90 bytes each (Positional::vfunc622) */
+#define ANIMC_SEQUENCE 0x90u
+#define ANIMC_SETS 0x30u                  /* [component+0x208]+0x30: the parts' animation sets {begin, end} */
+#define ANIMC_SET 0x40u
+#define ANIMC_SEQ_UNIT 0x50u              /* a sequence's control unit (the sample's slot 6 call) */
+#define ANIMC_SEQ_ASSET 0x48u             /* its animation asset; +0x130 set once loaded (0x1165340, as vfunc622 asks first) */
+#define ANIMC_SEQ_LOAD 0x1165340u
+#define ANIMC_PICK 0x4759e0u              /* the weighted target pick (Random::I32 0x14ddf70 on the thread's word) */
+#define ANIMC_PICK_SITE_A 0x1169ec5u      /* 0x1169dd0's two calls of it, the unit in rdi */
+#define ANIMC_PICK_SITE_B 0x1169eefu
+#define ANIMC_PICK_STUB_A 0x80u
+#define ANIMC_PICK_STUB_B 0xa0u
+#define ANIMC_PICK_DOMAIN 0x58344c414e504b31ULL /* "X4LANPK1" */
 static unsigned animl_local_context(void);   /* lockstep_anim_listeners.h: what a client draws samples it (render, camera, cache build) */
 static int animc_armed,animc_installed;
 static const char *animc_why="-",*animc_check_why="-";
 static unsigned char *animc_page;
 static unsigned char animc_patched[5];
 static volatile LONG64 animc_calls,animc_earlier,animc_later,animc_same,animc_native,animc_held,animc_local,animc_local_events,animc_events_passed;
+static volatile LONG64 animc_catchups,animc_caught,animc_picks,animc_picks_local;
+static volatile LONG64 animc_forwarded,animc_loops_skipped;
+static int animc_catch_up_on;   /* the catch-up before due events (below); off while bays and production modules are held */
 static unsigned (*animc_local_test)(void);   /* tests: the context */
 static int animc_present_render;             /* native_gate_anim_clock_present: the render pass inside a presentation scope is drawn too */
 /* What a client draws, for the holds: animl_local_context's (render, camera, cache build), and with the switch the render pass
@@ -223,15 +265,20 @@ static int animc_definition_read(const unsigned char *definition,animc_definitio
            last<first || (size_t)(last-first)%ANIMC_TRANSITION || (size_t)(last-first)/ANIMC_TRANSITION>4096) return 0;
         if(at==begin && !read_local(state,&d->first_key,8)) return 0;
         d->states++;
+        int immediate=0;   /* a transition without triggers seen in this state (Attach's first one is taken at once) */
         for(const unsigned char *t=first;t<last;t+=ANIMC_TRANSITION) {
             uintptr_t words[4];
             if(!read_local(t+ANIMC_TRANSITION_TRIGGERS,words,16) || !read_local(t+ANIMC_TRANSITION_EVENTS,words+2,16)) return 0;
-            if(words[2]==words[3]) continue;
             if(words[3]<words[2] || (words[3]-words[2])%4 || (words[3]-words[2])/4>256) return 0;
-            if(words[0]!=words[1]) d->takes=1;
-            for(uintptr_t y=words[2];y<words[3];y+=4) {
-                uint32_t type=0;
-                if(!read_local((const void*)y,&type,4)) return 0;
+            /* As Attach 0x116a060 walks a state: a transition with triggers registers, and so does every transition without
+             * triggers after the state's first such (x7, 5 Dec: bay 665a3's fence closed on client 1 alone at 8,780). */
+            if(words[0]==words[1] && !immediate) {immediate=1;continue;}
+            d->takes=1;
+            /* Attach registers the transition's event types and, for any transition with triggers, 0x1fc (TriggerAnimationEvent,
+             * 0x116a185 and 0x116a1a4), also when the transition lists no type of its own (the docking bays note above). */
+            for(uintptr_t y=words[2];y<=words[3];y+=4) {
+                uint32_t type=ANIMC_TRIGGER_EVENT;
+                if(y<words[3] && !read_local((const void*)y,&type,4)) return 0;
                 unsigned i=0;while(i<d->type_count && i<ANIMC_DEF_TYPES && d->types[i]!=type) i++;
                 if(i==d->type_count) {if(d->type_count<ANIMC_DEF_TYPES) d->types[d->type_count]=type;d->type_count++;}
             }
@@ -291,16 +338,20 @@ static int animc_weapon_class(uint32_t vt) {
     for(unsigned i=0;i<ANIMC_WEAPONS;i++) if(vt==animc_weapon_vt[i]) return 1;
     return 0;
 }
-/* Whether 'events' holds a unit nobody waits on: its definition takes events and its owner is a weapon. *entry: the kept
- * definition (for its hold count), NULL when not kept. A unit of an event-driven definition whose owner is not a weapon
- * counts as passed. */
+/* The owners 'events' holds: a weapon, or a docking bay. */
+/* The owners 'events' holds: a weapon, a docking bay, a production module (the docking bays note above: the catch-up below
+ * did not yet reach every unit of a bay in x8, so the holds stay until it does; the catch-up is off: animc_catch_up_on). */
+static int animc_held_class(uint32_t vt) {return animc_weapon_class(vt) || vt==ANIMC_DOCK_VT || vt==ANIMC_PRODUCTION_VT;}
+/* Whether 'events' holds a unit nobody waits on: its definition takes events and its owner is a weapon or a docking bay.
+ * *entry: the kept definition (for its hold count), NULL when not kept. A unit of an event-driven definition with another
+ * owner counts as passed. */
 static int animc_event_driven(const void *unit,animc_definition_t **entry) {
     animc_definition_t spare,*d=animc_definition_entry(unit,&spare);
     if(entry) *entry=d && d!=&spare?d:NULL;
     if(!d || !d->takes) return 0;
     const uint32_t vt=animc_owner_vt(unit);
     if(d!=&spare) d->owner_vt=vt;
-    if(animc_weapon_class(vt)) return 1;
+    if(animc_held_class(vt)) return 1;
     if(d!=&spare) InterlockedIncrement64(&d->passed);
     InterlockedIncrement64(&animc_events_passed);
     return 0;
@@ -383,6 +434,145 @@ static uint64_t animc_advance(void *unit,unsigned char *sequence,uint64_t fn,uin
     __finally {*now=saved;}
     return r;
 }
+static uint64_t (*animc_key_test)(uint64_t id,unsigned *klass);   /* tests: in place of the world identities */
+/* The owner's portable key and the sequence's index among the owner's sequences (0xffff: not found) of a unit. 0 no key. */
+static uint64_t animc_unit_key(const void *unit,unsigned *klass,unsigned *index) {
+    unsigned char *sequence=NULL,*object=NULL,*vec=NULL,*begin=NULL,*end=NULL;uint64_t id=0;
+    *klass=WORLD_KEY_NONE;*index=0xffffu;
+    if(!unit || !read_local((const unsigned char*)unit+8,&sequence,8) || !sequence || !read_local(sequence+ANIMC_SEQ_OWNER,&id,8) || !id) return 0;
+    object=animc_owner_test?animc_owner_test(id):rshot_live(id);
+    if(object && read_local(object+ANIMC_SEQUENCES,&vec,8) && vec && read_local(vec,&begin,8) && read_local(vec+8,&end,8) &&
+       sequence>=begin && sequence<end && (size_t)(sequence-begin)%ANIMC_SEQUENCE==0) *index=(unsigned)((size_t)(sequence-begin)/ANIMC_SEQUENCE);
+    return animc_key_test?animc_key_test(id,klass):world_identity_key(id,klass);
+}
+/* The weighted pick of a unit's next state, keyed (both calls of 0x1169dd0, wherever the step runs: the simulation, a catch-up,
+ * a client's render): the thread's word is the seed of (site, the owner's key, the sequence's index, the game time of the step,
+ * which the clock above sets to the stages' end) for the call and put back after, so the pick is the same on every client and
+ * no other draw of the thread moves. A unit whose owner has no portable key draws natively (counted). */
+typedef void *(*animc_pick_fn)(void *targets);
+static void *(*animc_pick_native_test)(void *targets);   /* tests: in place of X4's pick */
+static void *animc_pick(void *targets,void *unit,unsigned site) {
+    const animc_pick_fn native=animc_pick_native_test?(animc_pick_fn)animc_pick_native_test:(animc_pick_fn)(void*)(X4P(ANIMC_PICK));
+    InterlockedIncrement64(&animc_picks);
+    unsigned klass,index;const uint64_t key=animc_unit_key(unit,&klass,&index);
+    uint64_t *word=event_rng_word();double *now=animc_now();
+    if(!key || klass==WORLD_KEY_NONE || !word || !now) {InterlockedIncrement64(&animc_picks_local);return native(targets);}
+    uint64_t bits;memcpy(&bits,now,8);
+    const uint64_t saved=*word;void *r=NULL;
+    __try {*word=lockstep_seed(ANIMC_PICK_DOMAIN,site,key,klass,index,bits);r=native(targets);}
+    __finally {*word=saved;}
+    return r;
+}
+static void *animc_pick_a(void *targets,void *unit) {return animc_pick(targets,unit,1);}
+static void *animc_pick_b(void *targets,void *unit) {return animc_pick(targets,unit,2);}
+/* Catch-up (x4 / x5 of 5 Dec, the display cost of holding a bay's parts): a client's render may step a docking bay's or a
+ * production module's event-driven units, which no other client samples, and the state a unit is in decides which events
+ * it takes (Attach registers the unit's face on its owner). So before a due event is delivered to such an owner (the event
+ * order's delivery, lockstep_event_order.h), every client samples each of the owner's event-driven SequenceControlUnits at
+ * the game time in the simulation (the sample 0x1165ee0, the asset loaded first as Positional::vfunc622 does): each unit is
+ * then in its clock state with that state's registrations on every client when the event arrives, whoever stepped it
+ * before, and a client's render steps them freely again (the parts keep moving on screen). The steps' picks are keyed
+ * (above). Not covered: an event posted for immediate delivery (PostEvent 0x99a3f0 dispatching at once, 0x99a4e8), which
+ * skips the due-event batch; PostEvent is pinned whole by other modules (view events, the join), so no site of it is ours.
+ * The anim watch's rows tell such a delivery by its frames (0x99a4ed instead of 0x99c3d6). */
+/* An object's primary vtable as a 9.00 RVA, 0 none. Tests replace it. */
+static uint32_t animc_class_native(const void *object) {
+    uintptr_t vt=0;
+    if(!object || !read_local(object,&vt,8) || vt<(uintptr_t)image || X4R(vt)>=0x6fa9000u) return 0;
+    return (uint32_t)(X4R(vt));
+}
+static uint32_t (*animc_class)(const void *object)=animc_class_native;
+typedef void *(*animc_sample_fn)(void *sequence,double t);
+typedef int (*animc_load_fn)(void *sequence);
+static void (*animc_sample_test)(void *sequence,double t);   /* tests: in place of X4's sample */
+/* Self-loop fast-forward (x7, 5 Dec: client 2, which had not drawn the bay, caught its loop units up through ~6,500 set-states
+ * in one tick, the step from ~29 to ~60 ms). A unit whose state's only transition, taken at once and without a draw (pick
+ * mode 0..2 or total weight 1), leads back to the state itself (the pending next state [unit+0x30] is the current one
+ * [unit+0x28]) and on which no listener waits only repeats that state: every native step sets the sequence's start to the end
+ * of its stages (the stage queue 0x1165930 consumes them and assigns the time, which the clock makes that end), and the
+ * set-state re-registers the same face for the same types. So the iterations wholly before t are skipped: the start is moved
+ * by the same additions the sample makes (each stage's float length added to a double, in queue order), to the start of the
+ * iteration t falls in, and the cached stage is dropped (+0x68 -1, +0x70 0, as the queue does). The sample then steps as
+ * natively from there. A client that drew the unit is already there (nothing to skip); the result is the same double on
+ * every client. Native when anything of it is unreadable or unusual (no stages, a zero length, more than 64 stages). */
+static void animc_fast_forward(unsigned char *sequence,void *unit,double t) {
+    unsigned char *cur=NULL,*next=NULL,*first=NULL,*last=NULL;void *wb=NULL,*we=NULL;uintptr_t trig[2]={0,0};int32_t pick[2]={0,0};
+    if(!read_local((unsigned char*)unit+0x28,&cur,8) || !cur || !read_local((unsigned char*)unit+ANIMC_UNIT_NEXT,&next,8) || next!=cur) return;
+    if(!read_local((unsigned char*)unit+ANIMC_UNIT_WAIT_BEGIN,&wb,8) || !read_local((unsigned char*)unit+ANIMC_UNIT_WAIT_END,&we,8) || wb!=we) return;
+    if(!read_local(cur+ANIMC_STATE_TRANSITIONS,&first,8) || !read_local(cur+ANIMC_STATE_TRANSITIONS+8,&last,8) || last-first!=ANIMC_TRANSITION) return;
+    if(!read_local(first+ANIMC_TRANSITION_TRIGGERS,trig,16) || trig[0]!=trig[1] || !read_local(first+0x40,pick,8)) return;
+    if(!(pick[0]>=0 && pick[0]<=2) && pick[1]>1) return;   /* a weighted pick that draws */
+    int64_t count=0,inline_mode=0;double start=0;
+    if(!read_local(sequence+8,&start,8) || !read_local(sequence+0x38,&count,8) || !read_local(sequence+0x30,&inline_mode,8) ||
+       count<1 || count>64 || !isfinite(start) || !(start<=t)) return;
+    unsigned char *const *stages=NULL;
+    if(inline_mode==4) stages=(unsigned char *const *)(sequence+0x10);else if(!read_local(sequence+0x10,&stages,8) || !stages) return;
+    float len[64];
+    for(int64_t i=0;i<count;i++) {unsigned char *stage=NULL;if(!read_local(&stages[i],&stage,8) || !stage || !read_local(stage+0xa0,&len[i],4) || !(len[i]>0.0f)) return;}
+    uint64_t n=0;double s=start;
+    for(;;) {
+        double e=s;for(int64_t i=0;i<count;i++) e=(double)len[i]+e;
+        if(!(e<=t) || !(e>s)) break;
+        s=e;if(++n>=10000000u) return;
+    }
+    if(n<2) return;   /* one step: as natively */
+    const double cached=-1.0;const uint64_t zero=0;
+    memcpy(sequence+8,&s,8);memcpy(sequence+ANIMC_SEQ_CACHED_TIME,&cached,8);memcpy(sequence+0x70,&zero,8);
+    InterlockedIncrement64(&animc_forwarded);InterlockedExchangeAdd64(&animc_loops_skipped,(LONG64)n);
+}
+/* One vector of sequences {begin, end} (0x90 bytes each): each event-driven SequenceControlUnit sampled at t. */
+static void animc_catch_up_vector(const unsigned char *at,double t) {
+    unsigned char *begin=NULL,*end=NULL;
+    if(!read_local(at,&begin,8) || !read_local(at+8,&end,8) || !begin || end<=begin || (size_t)(end-begin)%ANIMC_SEQUENCE ||
+       (size_t)(end-begin)/ANIMC_SEQUENCE>256) return;
+    for(unsigned char *sequence=begin;sequence<end;sequence+=ANIMC_SEQUENCE) {
+        void *unit=NULL;unsigned char *asset=NULL,loaded=0;
+        if(!read_local(sequence+ANIMC_SEQ_UNIT,&unit,8) || !unit || animc_class(unit)!=ANIMC_UNIT_VT) continue;
+        animc_definition_t spare,*d=animc_definition_entry(unit,&spare);
+        if(!d || !d->takes) continue;
+        if(animc_sample_test) {animc_sample_test(sequence,t);InterlockedIncrement64(&animc_caught);continue;}
+        if(!read_local(sequence+ANIMC_SEQ_ASSET,&asset,8) || !asset || !read_local(asset+0x130,&loaded,1)) continue;
+        if(!loaded) ((animc_load_fn)(void*)(X4P(ANIMC_SEQ_LOAD)))(sequence);
+        animc_fast_forward(sequence,unit,t);
+        ((animc_sample_fn)(void*)(X4P(ANIMC_SAMPLE)))(sequence,t);
+        InterlockedIncrement64(&animc_caught);
+    }
+}
+static void animc_catch_up(void *source) {
+    if(!animc_installed || animc_local_rule!=3 || !source || !stats.issued || animc_context()) return;
+    const uint32_t cls=animc_class(source);
+    if(cls!=ANIMC_DOCK_VT && cls!=ANIMC_PRODUCTION_VT) return;
+    unsigned char *animations=NULL,*sets=NULL,*sets_end=NULL;
+    if(!read_local((unsigned char*)source+ANIMC_SEQUENCES,&animations,8) || !animations) return;
+    double *now=animc_now();if(!now) return;
+    const double t=*now;
+    InterlockedIncrement64(&animc_catchups);
+    animc_catch_up_vector(animations,t);   /* the component's own sequences (Positional::vfunc622) */
+    /* its parts' animation sets ([animations+0x30], 0x40 bytes each, on when +0x30 bit 0; sequences at +0 and +0x18: the
+     * lights' colour and intensity, 0x116d670 / 0x116d4f0 from the light updates 0x74dc60, 0x74e360) */
+    if(!read_local(animations+ANIMC_SETS,&sets,8) || !read_local(animations+ANIMC_SETS+8,&sets_end,8) || !sets || sets_end<=sets ||
+       (size_t)(sets_end-sets)%ANIMC_SET || (size_t)(sets_end-sets)/ANIMC_SET>256) return;
+    for(unsigned char *set=sets;set<sets_end;set+=ANIMC_SET) {
+        unsigned char on=0;
+        if(!read_local(set+0x30,&on,1) || !(on&1)) continue;
+        animc_catch_up_vector(set,t);animc_catch_up_vector(set+0x18,t);
+    }
+}
+/* mov rdx,rdi; mov rax,handler; jmp rax (15 bytes): a pick call's stub, the unit as the handler's second argument. */
+static unsigned animc_write_pick_stub(unsigned char *p,const void *handler) {
+    unsigned n=0;p[n++]=0x48;p[n++]=0x89;p[n++]=0xfa;p[n++]=0x48;p[n++]=0xb8;memcpy(p+n,&handler,8);n+=8;p[n++]=0xff;p[n++]=0xe0;return n;
+}
+static unsigned char animc_pick_original[2][5],animc_pick_patched[2][5];
+static const unsigned animc_pick_sites[2]={ANIMC_PICK_SITE_A,ANIMC_PICK_SITE_B};
+/* A pick site's call as X4 has it: e8 rel32 to the pick (mapped). */
+static int animc_pick_site_native(unsigned i,unsigned char out[5]) {
+    const int32_t rel=(int32_t)((intptr_t)(X4P(ANIMC_PICK))-(intptr_t)(X4P(animc_pick_sites[i])+5));
+    out[0]=0xe8;memcpy(out+1,&rel,4);
+    /* the unit stays in rdi from 0x1169ded (mov rdi,rcx) through both calls */
+    static const unsigned char keep[3]={0x48,0x8b,0xf9};unsigned char held[3];
+    unsigned char now[5];return read_local(X4P(animc_pick_sites[i]),now,5) && !memcmp(now,out,5) &&
+        read_local(X4P(0x1169dedu),held,3) && !memcmp(held,keep,3);
+}
 /* movq r9,xmm1; mov r8,[rax+0x30]; mov rdx,rdi; mov r10,back; push r10; mov rax,animc_advance; jmp rax (36 bytes, no frame) */
 static unsigned animc_write_stub(unsigned char *p,const void *handler,const void *back) {
     static const unsigned char head[12]={0x66,0x49,0x0f,0x7e,0xc9, 0x4c,0x8b,0x40,0x30, 0x48,0x89,0xfa};
@@ -425,23 +615,42 @@ static int animc_install(void) {
     DWORD old,ignored;
     if(!VirtualProtect(animc_page,ANIMC_PAGE,PAGE_READWRITE,&old)) {animc_why="page";return 0;}
     memset(animc_page,0xcc,0x200);animc_write_stub(animc_page+ANIMC_STUB_AT,(const void*)animc_advance,X4P(ANIMC_BACK));
+    animc_write_pick_stub(animc_page+ANIMC_PICK_STUB_A,(const void*)animc_pick_a);animc_write_pick_stub(animc_page+ANIMC_PICK_STUB_B,(const void*)animc_pick_b);
     if(!VirtualProtect(animc_page,ANIMC_PAGE,PAGE_EXECUTE_READ,&ignored)) {animc_why="page";return 0;}
     FlushInstructionCache(GetCurrentProcess(),animc_page,ANIMC_PAGE);
     const int32_t rel=(int32_t)((intptr_t)(animc_page+ANIMC_STUB_AT)-(intptr_t)(X4P(ANIMC_SITE)+5));
     animc_patched[0]=0xe9;memcpy(animc_patched+1,&rel,4);
+    for(unsigned i=0;i<2;i++) {
+        if(!animc_pick_site_native(i,animc_pick_original[i])) {animc_why="pick_site";return 0;}
+        const int32_t prel=(int32_t)((intptr_t)(animc_page+(i?ANIMC_PICK_STUB_B:ANIMC_PICK_STUB_A))-(intptr_t)(X4P(animc_pick_sites[i])+5));
+        animc_pick_patched[i][0]=0xe8;memcpy(animc_pick_patched[i]+1,&prel,4);
+    }
+    /* The picks first (keyed wherever the step runs), then the clock's site. */
+    for(unsigned i=0;i<2;i++) if(!view_cas_bytes(animc_pick_sites[i],animc_pick_original[i],animc_pick_patched[i],5)) {
+        for(unsigned j=0;j<i;j++) (void)view_cas_bytes(animc_pick_sites[j],animc_pick_patched[j],animc_pick_original[j],5);
+        animc_why="pick_site";return 0;
+    }
     animc_installed=1;   /* before the site: a sample that reaches the stub already takes the end */
-    if(!view_cas_bytes(ANIMC_SITE,animc_site_original,animc_patched,5)) {animc_installed=0;animc_why="site";return 0;}
+    if(!view_cas_bytes(ANIMC_SITE,animc_site_original,animc_patched,5)) {
+        for(unsigned j=0;j<2;j++) (void)view_cas_bytes(animc_pick_sites[j],animc_pick_patched[j],animc_pick_original[j],5);
+        animc_installed=0;animc_why="site";return 0;
+    }
+    if(animc_local_rule==3 && animc_catch_up_on) event_order_catch_up=animc_catch_up;
     return 1;
 }
 static void animc_uninstall(void) {
     if(!animc_installed) return;
     if(!view_cas_bytes(ANIMC_SITE,animc_patched,animc_site_original,5)) {animc_why="restore";return;}
+    for(unsigned j=0;j<2;j++) if(!view_cas_bytes(animc_pick_sites[j],animc_pick_patched[j],animc_pick_original[j],5)) animc_why="restore";
+    if(event_order_catch_up==animc_catch_up) event_order_catch_up=NULL;
     animc_installed=0;   /* the stub stays on its page: a thread inside it finishes there */
 }
 /* Every gate tick (lockstep_gate.c, stop 249). */
 static int animc_check(void) {
     if(!animc_installed) return 1;
     unsigned char now[5];
+    for(unsigned i=0;i<2;i++)
+        if(!read_local(X4P(animc_pick_sites[i]),now,5) || memcmp(now,animc_pick_patched[i],5)) {if(!strcmp(animc_check_why,"-")) animc_check_why="pick_lost";return 0;}
     if(read_local(X4P(ANIMC_SITE),now,5) && !memcmp(now,animc_patched,5)) return 1;
     if(!strcmp(animc_check_why,"-")) animc_check_why="site_lost";
     return 0;
@@ -490,9 +699,11 @@ static int animc_status(char *out,size_t capacity) {
     AcquireSRWLockShared(&animc_definitions_lock);
     defs=animc_definition_count;for(unsigned i=0;i<defs;i++) weapons+=animc_weapon_class(animc_definitions[animc_definition_order[i]].owner_vt);
     ReleaseSRWLockShared(&animc_definitions_lock);
-    const int n=snprintf(out,capacity,"installed=%d calls=%lld earlier=%lld later=%lld same=%lld native=%lld held=%lld local=%lld events=%lld passed=%lld rule=%s present=%d defs=%u weapons=%u why=%s check=%s",
+    const int n=snprintf(out,capacity,"installed=%d calls=%lld earlier=%lld later=%lld same=%lld native=%lld held=%lld local=%lld events=%lld passed=%lld rule=%s present=%d defs=%u weapons=%u why=%s check=%s catchups=%lld caught=%lld picks=%lld picks_local=%lld forwarded=%lld skipped=%lld",
                          animc_installed,(long long)animc_calls,(long long)animc_earlier,(long long)animc_later,(long long)animc_same,
                          (long long)animc_native,(long long)animc_held,(long long)animc_local,(long long)animc_local_events,(long long)animc_events_passed,
-                         animc_local_rule==3?"events":animc_local_rule==2?"next":animc_local_rule?"any":"ends",animc_present_render,defs,weapons,animc_why,animc_check_why);
+                         animc_local_rule==3?"events":animc_local_rule==2?"next":animc_local_rule?"any":"ends",animc_present_render,defs,weapons,animc_why,animc_check_why,
+                         (long long)animc_catchups,(long long)animc_caught,(long long)animc_picks,(long long)animc_picks_local,
+                         (long long)animc_forwarded,(long long)animc_loops_skipped);
     return n>0 && (size_t)n<capacity?n:0;
 }

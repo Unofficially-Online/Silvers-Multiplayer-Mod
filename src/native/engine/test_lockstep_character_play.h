@@ -68,6 +68,15 @@ static uint64_t test_cp_activate_original(void *self,uint64_t a2,uint64_t a3,uin
     assert(cplay_lookup(test_cp_self,&out,TEST_CP_CHARACTER,0,0,1)==(void *)&out && !out);   /* far: none, X4 not asked */
     return 0x77;
 }
+/* Slot 15 as X4 answers it: the character's instance when resident, else none (the file queued on its loader). */
+static unsigned test_cp_lookups;
+static void *test_cp_lookup_original(void *self,void **out,uint64_t key,uint64_t a4,uint64_t a5,uint64_t a6) {
+    assert(self==test_cp_self && key==TEST_CP_CHARACTER && !a4 && !a5 && a6==1);
+    ++test_cp_lookups;void *instance=NULL;memcpy(&instance,test_cp_entries[0],8);*out=instance;return (void *)out;
+}
+static unsigned test_cp_scope_render(void) {return VIEW_UI_RENDER;}
+static unsigned test_cp_scope_none(void) {return VIEW_UI_NONE;}
+static unsigned test_cp_no_stack(uint32_t *frames,unsigned capacity) {(void)frames;(void)capacity;return 0;}
 static void test_cp_resident(int character,int motion) {
     void *a=character?(void *)(uintptr_t)0x1000:NULL,*b=motion?(void *)(uintptr_t)0x2000:NULL;
     memcpy(test_cp_entries[0],&a,8);memcpy(test_cp_entries[1],&b,8);
@@ -240,6 +249,26 @@ static void test_character_play(void) {
         memset(entry,0,8);memset(X4P(CPLAY_SLOT),0,8);cplay_activations=0;
         cplay_near_masked_plays=cplay_near_masked_lookups=0;test_cp_reset(CPLAY_SYNC);test_cp_resident(0,0);
     }
+    /* Client-local lookups (render, UI: native_gate_character_view_loads unset) pass with X4's answer and load nothing; the
+     * simulation's own lookups (scope none) still load and ask again; the A/B switch restores the render's loads. */
+    {   void *out=(void *)(uintptr_t)1;test_cp_reset(CPLAY_SYNC);test_cp_resident(0,0);test_cp_delay=1;test_cp_fill=1;
+        cplay_near=0;cplay_activating=NULL;bclk_inside=0;bclk_self=NULL;cplay_lookup_missed_tick=UINT64_MAX;stats.issued=80;
+        const LONG64 absent0=cplay_lookup_absent,loaded0=cplay_lookup_loaded;
+        cplay_view_scope_override=test_cp_scope_render;cplay_view_passed=0;view_ui_stack_override=test_cp_no_stack;
+        assert(cplay_lookup_with(test_cp_lookup_original,&loader,test_cp_self,&out,TEST_CP_CHARACTER,0,0,1)==(void *)&out && !out);
+        assert(test_cp_lookups==1 && !test_cp_queue_calls && cplay_view_passed==1 && cplay_lookup_absent==absent0);
+        cplay_view_scope_override=test_cp_scope_none;
+        assert(cplay_lookup_with(test_cp_lookup_original,&loader,test_cp_self,&out,TEST_CP_CHARACTER,0,0,1)==(void *)&out && out);
+        test_cp_join();
+        assert(test_cp_lookups==3 && test_cp_queue_calls==1 && cplay_view_passed==1 && cplay_lookup_loaded==loaded0+1);
+        test_cp_resident(0,0);test_cp_reset(CPLAY_SYNC);stats.issued=81;cplay_view_pass=0;cplay_view_scope_override=test_cp_scope_render;
+        out=(void *)(uintptr_t)1;
+        assert(cplay_lookup_with(test_cp_lookup_original,&loader,test_cp_self,&out,TEST_CP_CHARACTER,0,0,1)==(void *)&out && out);
+        test_cp_join();
+        assert(test_cp_queue_calls==1 && cplay_view_passed==1);
+        assert(cplay_status(text,sizeof(text)) && strstr(text," view=0:1"));
+        cplay_view_pass=1;cplay_view_scope_override=NULL;view_ui_stack_override=NULL;test_cp_lookups=0;test_cp_reset(CPLAY_SYNC);test_cp_resident(0,0);
+    }
     /* Rows evicted from the ring. */
     cplay_rows=CPLAY_RING+3;assert(cplay_row_text(1,text,sizeof(text)) && !strcmp(text,"index=1 evicted=1") && !cplay_row_text(CPLAY_RING+3,text,sizeof(text)));
     cplay_rows=0;
@@ -267,6 +296,51 @@ static void test_character_play(void) {
     stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;boot_mode=saved_boot;boot_phase=saved_phase;
     printf("character play: observe/sync race, loads, keys, pass-through, fail-closed, entry swap and keep-alive tests PASS\n");
 }
+/* A body's looks (slot 18, the idle animation's time): the caller's word is the same afterwards whether the call drew or not, so the
+ * next draw of the simulation (a greeting test's time) is too; arguments passed on; pass-through and unwinding. */
+static uint64_t *test_cpa_word,test_cpa_seen;static unsigned test_cpa_draws,test_cpa_throw;
+static uint64_t test_cpa_overlay(void *self,uint64_t a1,uint64_t a2,uint64_t a3,uint64_t a4,uint64_t a5,uint64_t a6,uint64_t a7,uint64_t a8) {
+    assert(self==test_cp_self && a1==11 && a2==12 && a3==13 && a4==14 && a5==15 && a6==16 && a7==0x4059000000000000ULL && a8==0xc000000000000000ULL);
+    test_cpa_seen=*test_cpa_word;for(unsigned i=0;i<test_cpa_draws;i++) *test_cpa_word=render_rng_step(*test_cpa_word);
+    if(test_cpa_throw) RaiseException(0xe0435032,0,0,NULL);
+    return 0x77;
+}
+static double test_cpa_idle(double mean) {test_cpa_seen=*test_cpa_word;*test_cpa_word=render_rng_step(*test_cpa_word);return mean*2.0;}
+static void test_character_play_apart(void) {
+    const uint64_t saved_issued=stats.issued;const DWORD saved_ui=ui_thread;const uint32_t saved_active=stats.active;const int saved_phase=boot_phase,saved_mode=cplay_mode,
+        saved_installed=cplay_installed;
+    const uint64_t a[8]={11,12,13,14,15,16,0x4059000000000000ULL,0xc000000000000000ULL};
+    uint64_t word=0x1234,after[3];test_cpa_word=&word;
+    stats.issued=4291;stats.active=1;boot_phase=3;ui_thread=GetCurrentThreadId();cplay_installed=1;cplay_failures=0;cplay_mode=CPLAY_SYNC;
+    cplay_overlay_calls=cplay_overlay_drew=cplay_idle_calls=0;
+    /* Three clients in one Move: the block not run at all; run with its motion loaded; run with it missing (four draws more). */
+    for(unsigned k=0;k<3;k++) {
+        word=0x1234;
+        if(k) {test_cpa_draws=k==2?3:0;assert(cplay_overlay_with(test_cpa_overlay,&word,test_cp_self,a)==0x77 && cplay_idle_with(test_cpa_idle,&word,5.0)==10.0);}
+        after[k]=render_rng_step(word);   /* the greeting test's time */
+    }
+    assert(after[0]==after[1] && after[1]==after[2] && cplay_overlay_calls==2 && cplay_overlay_drew==1 && cplay_idle_calls==2);
+    /* The call's own word: from the caller's and the tick, another for each of the two. */
+    word=0x1234;cplay_overlay_with(test_cpa_overlay,&word,test_cp_self,a);assert(test_cpa_seen==cplay_apart_seed(0x1234,0) && test_cpa_seen!=0x1234);
+    cplay_idle_with(test_cpa_idle,&word,1.0);assert(test_cpa_seen==cplay_apart_seed(0x1234,1) && test_cpa_seen!=cplay_apart_seed(0x1234,0));
+    stats.issued=4292;assert(cplay_apart_seed(0x1234,0)!=test_cpa_seen);
+    /* An exception through the call: the word goes back all the same. */
+    {int caught=0;test_cpa_throw=1;test_cpa_draws=2;__try {cplay_overlay_with(test_cpa_overlay,&word,test_cp_self,a);} __except(EXCEPTION_EXECUTE_HANDLER) {caught=1;}
+     test_cpa_throw=0;assert(caught && word==0x1234);}
+    /* X4's own word: 'observe', another thread, a boot frame, not installed, no word. */
+    const uint64_t calls=cplay_overlay_calls;test_cpa_draws=1;
+    #define TEST_CPA_NATIVE(set,undo) do {set;word=0x1234;cplay_overlay_with(test_cpa_overlay,&word,test_cp_self,a);assert(test_cpa_seen==0x1234 && word!=0x1234); \
+        word=0x1234;cplay_idle_with(test_cpa_idle,&word,1.0);assert(test_cpa_seen==0x1234 && word!=0x1234);undo;} while(0)
+    TEST_CPA_NATIVE(cplay_mode=CPLAY_OBSERVE,cplay_mode=CPLAY_SYNC);TEST_CPA_NATIVE(++ui_thread,--ui_thread);
+    TEST_CPA_NATIVE(boot_phase=2,boot_phase=3);TEST_CPA_NATIVE(cplay_installed=0,cplay_installed=1);
+    #undef TEST_CPA_NATIVE
+    assert(cplay_overlay_calls==calls);
+    unsigned char stub[14];cplay_idle_stub(stub);assert(stub[0]==0xff && stub[1]==0x25 && !stub[2] && !stub[5] && *(void **)(stub+6)==(void *)cplay_idle);
+    assert(!cplay_apart && cplay_apart_owned() && cplay_apart_restore());
+    cplay_overlay_calls=cplay_overlay_drew=cplay_idle_calls=0;
+    stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;boot_phase=saved_phase;cplay_mode=saved_mode;cplay_installed=saved_installed;
+    printf("character play: a body's looks draw apart from the simulation's word PASS\n");
+}
 static void test_character_play_native_image(const char *path) {
     FILE *file=fopen(path,"rb");assert(file);IMAGE_DOS_HEADER dos;IMAGE_NT_HEADERS64 nt;
     assert(fread(&dos,1,sizeof(dos),file)==sizeof(dos) && dos.e_magic==IMAGE_DOS_SIGNATURE && dos.e_lfanew>0 && dos.e_lfanew<4096);
@@ -283,6 +357,21 @@ static void test_character_play_native_image(const char *path) {
     }
     fclose(file);
     assert(cplay_pins_ok());
+    /* A body's looks: slot 18 in the vtable; the last block of BodyClass::Move asks the drawing's float against 8.0 and draws at the call. */
+    {   void *entry=X4P(CPLAY_OVERLAY);
+        assert(*(uint64_t *)(X4P(CPLAY_OVERLAY_SLOT))==0x140000000ULL+x4_rva(CPLAY_OVERLAY));memcpy(X4P(CPLAY_OVERLAY_SLOT),&entry,8);
+        assert(cplay_idle_state()==0 && cplay_apart_pins());
+        assert(!memcmp(X4P(0x382562),"\x48\x8b\x88\x30\x02\x00\x00",7) && !memcmp(X4P(0x38257a),"\x0f\x2f\x41\x60",4));   /* [data+0x230]; comiss 8.0,[+0x60] */
+        assert(!memcmp(X4P(0x382733),"\xf2\x0f\x11\x80\x60\x01\x00\x00",8));                                           /* the next time, [state+0x160] */
+        assert(X4P(0x14de025)[0]==0xe8 && X4REL(0x14de02au,*(int32_t*)(X4P(0x14de026)))==0x14ddc90u);                   /* the draw's FloatRange */
+        assert(X4P(0x6bc604)[0]==0xe8 && X4REL(0x6bc609u,*(int32_t*)(X4P(0x6bc605)))==0x380dd0u);                       /* NPC::Move: the body first... */
+        assert(X4P(0x6bc6d7)[0]==0xe8 && X4REL(0x6bc6dcu,*(int32_t*)(X4P(0x6bc6d8)))==0x14ddc90u);                       /* ...then the greeting test's time */
+        assert(cplay_apart_install() && cplay_apart && cplay_idle_state()==1 && cplay_apart_owned() && cplay_apart_pins() && cplay_apart_install());
+        assert(*(void **)(X4P(CPLAY_OVERLAY_SLOT))==(void *)cplay_overlay);
+        X4P(CPLAY_IDLE_BLOCK)[0]^=1;assert(!cplay_apart_pins());X4P(CPLAY_IDLE_BLOCK)[0]^=1;
+        X4P(CPLAY_IDLE_SITE)[2]^=1;assert(cplay_idle_state()==-1 && !cplay_apart_owned() && !cplay_apart_pins());X4P(CPLAY_IDLE_SITE)[2]^=1;
+        assert(cplay_apart_restore() && !cplay_apart && cplay_idle_state()==0 && *(void **)(X4P(CPLAY_OVERLAY_SLOT))==entry && cplay_apart_pins());
+        const uint64_t file=0x140000000ULL+x4_rva(CPLAY_OVERLAY);memcpy(X4P(CPLAY_OVERLAY_SLOT),&file,8);}
     /* The vtable: slot 15 gets the asset, slot 17 plays (preferred-base pointers in the file); the static initializer
      * 0x8f090 gives the manager object 0x31bf8d0 this vtable. */
     assert(*(uint64_t *)(X4P(CPLAY_VTABLE)+15u*8u)==0x140000000ULL+x4_rva(CPLAY_LOOKUP) && *(uint64_t *)(X4P(CPLAY_SLOT))==0x140000000ULL+x4_rva(CPLAY_PLAY));

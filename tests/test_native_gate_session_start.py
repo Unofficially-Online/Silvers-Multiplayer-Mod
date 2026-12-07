@@ -594,6 +594,71 @@ class StoryTests(unittest.TestCase):
             with self.assertRaises(session_start.SessionError):
                 session_start.story_slots({'2': {'story': story}, '3': {'story': story}})
 
+    def test_a_slot_hull_can_be_another_ship_with_a_library_loadout(self):
+        # --hull K=MACRO@LOADOUT (tests of a bridge's consoles, the secondary posts): slot K's ship is that macro at its start's
+        # place, made with the library loadout by name and none of the start ship's own entries; the other slots keep theirs;
+        # an unsafe macro or loadout name is refused like any hull's.
+        with tempfile.TemporaryDirectory() as d:
+            c = catalog_in(d)
+            args = (c, 'war_start', 3, 'coop', {2: 'alpha_start', 3: 'alpha_start'}, {2: 'inventory,reputation', 3: 'inventory,reputation'})
+            plain = session_start.build_spec(*args)
+            spec = session_start.build_spec(*args, hulls={2: ('ship_arg_l_destroyer_01_b_macro', 'story_paranid_buccaneer_flagship_destroyer')})
+            hull = spec['slots']['2']['hull']
+            self.assertEqual((hull['macro'], hull['loadout_ref'], hull['equipment'], hull['software'], hull['thrusters']),
+                             ('ship_arg_l_destroyer_01_b_macro', 'story_paranid_buccaneer_flagship_destroyer', [], [], []))
+            self.assertEqual({k: hull[k] for k in ('zone', 'sector', 'x', 'y', 'z')},
+                             {k: plain['slots']['2']['hull'][k] for k in ('zone', 'sector', 'x', 'y', 'z')})
+            self.assertEqual(spec['slots']['3'], plain['slots']['3'])
+            md = ET.fromstring(session_start.hulls_md(spec).split('-->', 1)[1])
+            ship = [s for s in md.findall('.//create_ship') if 'destroyer' in s.get('macro', '')][0]
+            self.assertEqual(ship.find('loadout').get('ref'), "'story_paranid_buccaneer_flagship_destroyer'")
+            level = session_start.build_spec(*args, hulls={2: ('ship_gen_m_yacht_01_a_macro', 'level_60')})   # X4's own loadout at a level
+            md = ET.fromstring(session_start.hulls_md(level).split('-->', 1)[1])
+            ship = [s for s in md.findall('.//create_ship') if 'yacht' in s.get('macro', '')][0]
+            self.assertEqual((ship.find('loadout').get('ref'), ship.find('loadout/level').get('exact')), (None, '0.60'))
+            schema = etree.XMLSchema(etree.parse(str(MD_XSD)))
+            path = Path(d) / 'hulls.xml'
+            path.write_text(session_start.hulls_md(level), encoding='utf-8')
+            self.assertTrue(schema.validate(etree.parse(str(path))), schema.error_log)
+            bare = session_start.build_spec(*args, hulls={2: ('ship_gen_m_yacht_01_a_macro',)})['slots']['2']['hull']   # no loadout: bare
+            self.assertEqual((bare['macro'], bare['equipment'], 'loadout_ref' in bare), ('ship_gen_m_yacht_01_a_macro', [], False))
+            for bad in (('ship x', 'loadout'), ('ship_arg_l_destroyer_01_b_macro', 'a;b')):
+                with self.assertRaises(session_start.SessionError):
+                    session_start.build_spec(*args, hulls={2: bad})
+
+    def test_player_one_can_be_put_at_the_helm_of_another_hull(self):
+        # --hull 1=MACRO@LOADOUT (several players on one ship: a carrier piloted by player 1): the hull is made beside the
+        # player's start ship, the player put at its helm by X4's teleport_player, and the capture answered only once the
+        # player pilots it (or -1 after 60 s); the MD validates against the game's schema; the slots' hulls are unchanged.
+        schema = etree.XMLSchema(etree.parse(str(MD_XSD)))
+        with tempfile.TemporaryDirectory() as d:
+            c = catalog_in(d)
+            args = (c, 'war_start', 2, 'coop', {2: 'alpha_start'}, {2: 'inventory,reputation'})
+            plain = session_start.build_spec(*args)
+            spec = session_start.build_spec(*args, hulls={1: ('ship_arg_xl_carrier_01_b_macro', 'story_paranid_buccaneer_flagship_carrier')})
+            self.assertEqual(spec['player_hull'], {'macro': 'ship_arg_xl_carrier_01_b_macro', 'seed': session_start.HULL_SEED + 1,
+                                                   'loadout_ref': 'story_paranid_buccaneer_flagship_carrier'})
+            self.assertEqual(spec['base_ship'], 'ship_arg_xl_carrier_01_b_macro')
+            self.assertEqual(spec['slots'], plain['slots'])
+            text = session_start.hulls_md(spec)
+            path = Path(d) / 'hulls.xml'
+            path.write_text(text, encoding='utf-8')
+            self.assertTrue(schema.validate(etree.parse(str(path))), schema.error_log)
+            md = ET.fromstring(text.split('-->', 1)[1])
+            own = [s for s in md.findall('.//create_ship') if 'carrier' in s.get('macro', '')][0]
+            self.assertEqual((own.get('zone'), own.find('loadout').get('ref'), own.find('safepos').get('value')),
+                             ('player.ship.zone', "'story_paranid_buccaneer_flagship_carrier'", 'player.ship.position'))
+            teleport = md.find('.//teleport_player')
+            self.assertEqual((teleport.get('object'), teleport.get('control'), teleport.get('instant')), ('$own', 'true', 'true'))
+            create = md.find('.//cue[@name="Create"]')
+            self.assertIsNone(create.find('actions/raise_lua_event'))   # the answer waits for the seat
+            self.assertIsNotNone(md.find('.//cue[@name="OwnSeated"]/actions/raise_lua_event'))
+            self.assertIsNotNone(md.find('.//cue[@name="OwnLate"]/delay'))
+            self.assertIsNotNone(ET.fromstring(session_start.hulls_md(plain).split('-->', 1)[1]).find('.//cue[@name="Create"]/actions/raise_lua_event'))
+            for bad in (('ship x',), ('ship_arg_xl_carrier_01_b_macro', 'a;b')):
+                with self.assertRaises(session_start.SessionError):
+                    session_start.build_spec(*args, hulls={1: bad})
+
     def test_a_hull_has_no_pilot_unless_named(self):
         # A stock start's own ship has no NPC pilot, and so has a session hull: no pilot and no order in the generated MD.
         # --piloted K keeps slot K's NPC pilot with its Wait order (the form before); --unpiloted K is what every hull is.

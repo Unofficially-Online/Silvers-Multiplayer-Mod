@@ -87,5 +87,26 @@ class RowsTests(unittest.TestCase):
             self.assertIn('+60.0 MB/min', out.getvalue())
 
 
+class KillLanes(unittest.TestCase):
+    """kill_lanes and the sampler take a process by its lanes folder as a whole path component (5 Dec: the bare prefix
+    'exe.startswith(lanes)' made a kill aimed at C:/x4ls-lanes stop every run on C:/x4ls-lanes-<anything>)."""
+
+    def test_whole_components_only(self):
+        lanes = 'C:/x4ls-lanes'
+        x4 = {'name': 'X4.exe', 'exe': 'C:\\x4ls-lanes\\c1\\X4.exe', 'cmdline': ['C:\\x4ls-lanes\\c1\\X4.exe']}
+        other = {'name': 'X4.exe', 'exe': 'C:\\x4ls-lanes-x4-a\\c1\\X4.exe', 'cmdline': ['C:\\x4ls-lanes-x4-a\\c1\\X4.exe']}
+        host = {'name': 'python.exe', 'exe': 'C:\\py\\python.exe', 'cmdline': ['python', 'tools/x4ls.py', 'play', '--lanes', 'C:/x4ls-lanes']}
+        other_host = {'name': 'python.exe', 'exe': 'C:\\py\\python.exe', 'cmdline': ['python', 'x4ls.py', '--lanes', 'C:/x4ls-lanes-x4-a']}
+        shell = {'name': 'bash.exe', 'exe': 'C:\\git\\bash.exe', 'cmdline': ['bash', '-c', 'ls C:/x4ls-lanes']}
+        self.assertTrue(memgrow.lanes_process(x4, lanes))
+        self.assertFalse(memgrow.lanes_process(other, lanes))
+        self.assertTrue(memgrow.lanes_process(host, lanes))
+        self.assertFalse(memgrow.lanes_process(host, lanes, x4_only=True))
+        self.assertFalse(memgrow.lanes_process(other_host, lanes))
+        self.assertFalse(memgrow.lanes_process(shell, lanes))                      # no python: never the launcher
+        self.assertTrue(memgrow.lanes_process(other, 'c:\\x4ls-lanes-x4-a\\', x4_only=True))
+        self.assertFalse(memgrow.lanes_process({'name': None, 'exe': None, 'cmdline': None}, lanes))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -103,7 +103,9 @@ static uintptr_t ai_sched_order_bounds[2],ai_sched_order_sectors[AI_SCHED_ORDER_
 static unsigned char ai_sched_order_copy[AI_SCHED_ORDER_CAP][32];
 
 /* Native round-robin arithmetic of 0x10aefd0..0x10af119. */
-static uint64_t ai_sched_step(uint64_t count) {uint64_t n=count/10;return n?n:1;}
+static uint64_t ai_sched_divisor=10;   /* lockstep_gravidar_turn.h: the last kicked pass's (X4's 10) */
+static int (*ai_sched_turn)(void);      /* that module's: the next pass's divisor, at the end of ai_sched_frame */
+static uint64_t ai_sched_step(uint64_t count) {uint64_t n=count/ai_sched_divisor;return n?n:1;}
 static uint64_t ai_sched_advance(uint64_t cursor,uint64_t count) {
     for(uint64_t i=ai_sched_step(count);i;i--) cursor=cursor+1<count?cursor+1:0;
     return cursor;
@@ -294,6 +296,7 @@ static int ai_sched_frame(void) {
     if(cursor!=expected) {++ai_sched_irregular;ai_sched_stage="irregular";return 0;}
     ai_sched_hash=ai_sched_fnv(ai_sched_fnv(ai_sched_fnv(ai_sched_fnv(ai_sched_hash,stats.issued),cursor),count),ai_sched_order_hash);
     ai_sched_cursor=cursor;ai_sched_count=count;ai_sched_pending=1;ai_sched_sample_tick=stats.issued;++ai_sched_samples;
+    if(ai_sched_turn && !ai_sched_turn()) {ai_sched_stage="turn";return 0;}
     ai_sched_stage="frame";return 1;
 }
 #ifdef AI_SCHED_OWN_PLATFORM

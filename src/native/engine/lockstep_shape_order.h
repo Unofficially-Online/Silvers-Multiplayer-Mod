@@ -121,6 +121,18 @@
  * most later ones parted at 1389 from it). So the pre-pass of each scene's first admitted step sets the flag (the
  * engine's own full sync, the one every re-anchor asks for), on every client at the session's first tick (a hot
  * joiner's first tick is not its present clients', so not there): scene_syncs= counts it.
+ * Keep (native_gate_shape_keep = true, a session default with 'sync'; 5 Dec, perfhw arrival hitches: 4,913 synchronous
+ * loads, 5.7 s, steps of 150-372 ms when a sector went to high attention). The cache holds one reference on each file
+ * object (node+0x28, intrusive count at +8; the builder takes one per built part, 0xc0e17); the collector 0xb2b90, called
+ * by every Scene::Step after its pre-pass (0xba67a/0xba683, under TryEnterCriticalSection) and when a scene goes
+ * (0xba297/0xba2a0), erases each node whose file's count is 1 (0xb2bd0..0xb2bde) and drops that reference. With keep
+ * the gate takes one more reference, under the cache's lock, on every file the builder asked for in a synchronous
+ * frame (found in the cache or loaded), once per file: the collector never erases it, so a file loads once a session.
+ * The two builder calls are the cache's only lookups (0xc0dca, 0xc0dc3), and in 'sync' a build's result does not
+ * depend on whether the file was cached, so keeping is a client's own choice (native_gate_shape_keep_slot: the mixed
+ * proof). The references are never given back (the process ends with the session). Counters (every 'sync'):
+ * files= distinct files asked for, first_loads= loads of a file not asked for before, repeat_loads= loads of one asked
+ * for before (what keep saves), held= references held, held_full= files past the table (not held).
  * SHAPE_ORDER status per tick, SHAPE_ORDER_ROW per moved child. Pins: the
  * apply 0xc7f30 and its caller 0xc7e30, AddShape, RemoveShape,
  * CalculateSubShapeBounds; with 'wait' the pre-pass, both ready-list
@@ -153,6 +165,13 @@
 #define SORDER_MAX_CHILDREN 65536u
 #define SORDER_RING 4096u
 #define SORDER_STUB_SIZE 0x1000u
+#define SORDER_COLLECT 0xb2bd0u   /* the collector 0xb2b90's test: the node's file (+0x28), its count (+8) compared with 1 */
+#define SORDER_FILE_NODE 0xb1e22u   /* the shape lookup's hit: the node's file at +0x28 */
+#define SORDER_FILE_REF 0xc0e17u   /* the builder's reference on the file it got: lock xadd [rdi+8],eax (eax=1) */
+#define SORDER_SEEN 65536u        /* distinct files a session (a power of two) */
+static const unsigned char sorder_collect_bytes[14]={0x48,0x8b,0x43,0x28,0x8b,0x48,0x08,0x48,0x8b,0x7b,0x10,0x83,0xf9,0x01};
+static const unsigned char sorder_file_node_bytes[4]={0x48,0x8b,0x7f,0x28};
+static const unsigned char sorder_file_ref_bytes[10]={0xb8,0x01,0x00,0x00,0x00,0xf0,0x0f,0xc1,0x47,0x08};
 static const struct {unsigned rva,target;} sorder_calls[SORDER_CALLS]={{0xc8044u,SORDER_REMOVE},{0xc8290u,SORDER_ADD},{0xba65du,SORDER_PREPASS},
     {0xc0dcau,SORDER_SHAPE_REQUEST},{0xc0dc3u,SORDER_MESH_REQUEST},{0xc7efeu,SORDER_NOTIFY}};
 enum {SORDER_OFF,SORDER_PLACE,SORDER_WAIT,SORDER_SYNC};
@@ -201,6 +220,12 @@ static uint64_t sorder_resident,sorder_invalid,sorder_unloaded,sorder_boot_moves
 static void *sorder_scenes_seen[SORDER_SCENES];
 static unsigned sorder_scenes_count;
 static uint64_t sorder_scene_syncs,sorder_sync_tick;
+/* Keep and the distinct-file counters: a set of the files the builder asked for (cache map in bit 32 of the entry,
+ * index and type as the cache compares them in the low 32; 0 empty), each with its flags. MoveWorker only. */
+static int sorder_keep_on;
+static uint64_t sorder_seen[SORDER_SEEN];
+static uint8_t sorder_seen_flags[SORDER_SEEN];   /* 1 asked for, 2 held */
+static uint64_t sorder_files,sorder_first_loads,sorder_repeat_loads,sorder_held,sorder_held_full;
 static int sorder_sync_tick_set;
 static const char *sorder_stage="idle";
 static int sorder_fail(const char *why) {sorder_stage=why;InterlockedIncrement64(&sorder_failures);return 0;}
@@ -281,8 +306,9 @@ static void sorder_prepass_with(sorder_pass_fn original,unsigned char *scene,uns
     ++sorder_waits;sorder_wait_passes+=passes;sorder_wait_us+=us;if(us>sorder_wait_max_us) sorder_wait_max_us=us;
 }
 /* Is the file of key in the cache map (lower bound by 24-bit index and byte 4,
- * as 0xb1d40 searches it)? Under the cache's own lock. -1: unreadable. */
-static int sorder_cached(unsigned char *cache,unsigned map,uint64_t key) {
+ * as 0xb1d40 searches it)? Under the cache's own lock; hold: also one more reference on the found file (its count at
+ * +8, as the builder takes one), so the collector keeps it. -1: unreadable. */
+static int sorder_lookup(unsigned char *cache,unsigned map,uint64_t key,int hold) {
     uint32_t want=(uint32_t)(((key>>32)&0xffu)<<24)+(uint32_t)(key&0xffffffu);int found=0;
     EnterCriticalSection((CRITICAL_SECTION *)cache);
     unsigned char *head=cache+map,*node=NULL,*best=head;
@@ -299,8 +325,51 @@ static int sorder_cached(unsigned char *cache,unsigned map,uint64_t key) {
         if(!created_read(best+0x20,&low,4) || !created_read(best+0x24,&gen,1)) found=-1;
         else found=!(want<((uint32_t)gen<<24)+(low&0xffffffu));
     }
+    if(found>0 && hold) {
+        unsigned char *file=NULL;uint32_t count=0;
+        if(!created_read(best+0x28,&file,8) || !file || !created_read(file+8,&count,4) || !count) found=-1;
+        else InterlockedIncrement((volatile LONG *)(file+8));
+    }
     LeaveCriticalSection((CRITICAL_SECTION *)cache);
     return found;
+}
+static int sorder_cached(unsigned char *cache,unsigned map,uint64_t key) {return sorder_lookup(cache,map,key,0);}
+/* The set's slot of a file (inserted when new; NULL when the table is full). */
+static uint8_t *sorder_seen_slot(unsigned map,uint64_t key) {
+    uint64_t entry=(1ull<<40)|((uint64_t)(map==0x70u)<<32)|(((key>>32)&0xffu)<<24)|(key&0xffffffu);
+    uint64_t h=entry*0x9e3779b97f4a7c15ull;
+    for(unsigned probe=0,at=(unsigned)(h>>48)&(SORDER_SEEN-1);probe<SORDER_SEEN;probe++,at=(at+1)&(SORDER_SEEN-1)) {
+        if(sorder_seen[at]==entry) return &sorder_seen_flags[at];
+        if(!sorder_seen[at]) {
+            if(sorder_files>=SORDER_SEEN*3/4) return NULL;   /* keep probes short */
+            sorder_seen[at]=entry;sorder_seen_flags[at]=0;++sorder_files;return &sorder_seen_flags[at];
+        }
+    }
+    return NULL;
+}
+/* A file the builder got in a synchronous frame (cached, or loaded just now): counted, and held once with keep. */
+static void sorder_note(unsigned char *cache,unsigned map,uint64_t key,int loaded) {
+    uint8_t *flags=sorder_seen_slot(map,key);
+    if(!flags) {if(loaded) ++sorder_first_loads;if(sorder_keep_on) ++sorder_held_full;return;}
+    if(loaded) {if(*flags&1u) ++sorder_repeat_loads;else ++sorder_first_loads;}
+    *flags|=1u;
+    if(sorder_keep_on && !(*flags&2u)) {
+        int held=sorder_lookup(cache,map,key,1);
+        if(held<0) sorder_fail("hold");
+        else if(held) {*flags|=2u;++sorder_held;}
+    }
+}
+/* native_gate_shape_keep, before or after arming: 1 on (references already held stay). */
+static int sorder_keep_layout_ok(void);
+static int sorder_keep(int on) {
+    if(on && !sorder_keep_layout_ok()) {sorder_keep_on=0;return 0;}
+    sorder_keep_on=on!=0;return 1;
+}
+/* The collector's test, the lookup's node field and the builder's reference: the layout keep relies on. */
+static int sorder_keep_layout_ok(void) {
+    return !memcmp(X4P(SORDER_COLLECT),X4EXPECT(SORDER_COLLECT,sorder_collect_bytes,sizeof(sorder_collect_bytes)),sizeof(sorder_collect_bytes)) &&
+           !memcmp(X4P(SORDER_FILE_NODE),X4EXPECT(SORDER_FILE_NODE,sorder_file_node_bytes,sizeof(sorder_file_node_bytes)),sizeof(sorder_file_node_bytes)) &&
+           !memcmp(X4P(SORDER_FILE_REF),X4EXPECT(SORDER_FILE_REF,sorder_file_ref_bytes,sizeof(sorder_file_ref_bytes)),sizeof(sorder_file_ref_bytes));
 }
 /* The asset manager's entry of key (0x58 bytes: asset +0, flags +0x20), or
  * NULL for a key GetAssetIntern rejects (type byte 1..15, index below the
@@ -340,7 +409,7 @@ static uint64_t sorder_request_with(sorder_request_fn original,const sorder_load
     if(mark==skip_gen && !((low^skip_low)&0xffffffu)) {++sorder_passed;return original(cache,desc,r8,r9,a5,a6,a7);}
     int cached=sorder_cached(cache,map,key);
     if(cached<0) {sorder_fail("cache");return original(cache,desc,r8,r9,a5,a6,a7);}
-    if(cached) {++sorder_cached_hits;return original(cache,desc,r8,r9,a5,a6,a7);}
+    if(cached) {++sorder_cached_hits;sorder_note(cache,map,key,0);return original(cache,desc,r8,r9,a5,a6,a7);}
     unsigned char *entry=loader->manager?sorder_entry(loader,key):NULL;void *asset=NULL;
     if(!entry) {++sorder_invalid;return original(cache,desc,r8,r9,a5,a6,a7);}  /* the original's own path (it logs the key) */
     if(!created_read(entry,&asset,8)) {sorder_fail("asset_entry");return original(cache,desc,r8,r9,a5,a6,a7);}
@@ -356,7 +425,7 @@ static uint64_t sorder_request_with(sorder_request_fn original,const sorder_load
     sorder_load_us+=us;if(us>sorder_load_max_us) sorder_load_max_us=us;
     cached=sorder_cached(cache,map,key);
     if(cached<0) sorder_fail("cache");
-    else if(cached) {++sorder_loads;if(boot_phase!=3) ++sorder_boot_loads;}
+    else if(cached) {++sorder_loads;if(boot_phase!=3) ++sorder_boot_loads;sorder_note(cache,map,key,1);}
     else ++sorder_unloaded;
     return original(cache,desc,r8,r9,a5,a6,a7);
 }
@@ -486,6 +555,7 @@ static int sorder_arm(int mode) {
     sorder_resident=sorder_invalid=sorder_unloaded=sorder_boot_moves=sorder_boot_forced=sorder_boot_loads=sorder_boot_native=0;
     memset(sorder_scenes_seen,0,sizeof(sorder_scenes_seen));sorder_scenes_count=0;sorder_scene_syncs=0;sorder_sync_tick_set=0;
     memset(&sorder_cur,0,sizeof(sorder_cur));sorder_restored=0;
+    memset(sorder_seen,0,sizeof(sorder_seen));sorder_files=sorder_first_loads=sorder_repeat_loads=sorder_held=sorder_held_full=0;
     for(unsigned i=SORDER_CALLS;i-->0;) { /* the removal last: every other call passes through until a removal is recorded */
         if(!sorder_call_used(i)) continue;
         if(!sorder_cas(i,sorder_rel_to(i,X4P(sorder_calls[i].target)),sorder_rel_to(i,sorder_stub(i)))) {sorder_unpatch();sorder_stage="cas";return 0;}
@@ -501,7 +571,8 @@ static int sorder_owned(void) {
 /* Main-thread tick check; any failure stops the gate with reason 135. */
 static int sorder_check(void) {
     if(InterlockedCompareExchange64(&sorder_failures,0,0)) return 0;
-    const char *why=!sorder_owned()?"site_changed":!sorder_pins_ok()?"block_changed":sorder_cur.pending?"removal_unpaired":NULL;
+    const char *why=!sorder_owned()?"site_changed":!sorder_pins_ok()?"block_changed":sorder_cur.pending?"removal_unpaired":
+                    sorder_mode==SORDER_SYNC && sorder_keep_on && !sorder_keep_layout_ok()?"keep_layout":NULL;
     return why?sorder_fail(why):1;
 }
 static void sorder_restore(void) {
@@ -521,7 +592,8 @@ static int sorder_status(char *out,size_t cap) {
     int n=snprintf(out,cap,"mode=%s installed=%d frame=%llu last_tick=%llu moves=%llu total_moves=%llu removals=%llu appends=%llu native=%llu rows=%lld "
         "waits=%llu wait_passes=%llu wait_us=%llu max_wait_us=%llu last_pending=%llu requests=%llu cached=%llu loads=%llu load_us=%llu "
         "max_load_us=%llu passed=%llu alt_keys=%llu resident=%llu invalid=%llu unloaded=%llu mass_forced=%llu boot_moves=%llu boot_forced=%llu "
-        "restored=%d stage=%s failures=%lld boot_loads=%llu boot_native=%llu scene_syncs=%llu",sorder_mode_name(),sorder_installed,
+        "restored=%d stage=%s failures=%lld boot_loads=%llu boot_native=%llu scene_syncs=%llu keep=%d files=%llu first_loads=%llu "
+        "repeat_loads=%llu held=%llu held_full=%llu",sorder_mode_name(),sorder_installed,
         (unsigned long long)stats.issued,(unsigned long long)(sorder_tick==UINT64_MAX?0:sorder_tick),
         (unsigned long long)sorder_frame_moves,(unsigned long long)sorder_moves,(unsigned long long)sorder_removals,(unsigned long long)sorder_appends,
         (unsigned long long)sorder_native,(long long)sorder_rows,(unsigned long long)sorder_waits,(unsigned long long)sorder_wait_passes,
@@ -530,6 +602,8 @@ static int sorder_status(char *out,size_t cap) {
         (unsigned long long)sorder_load_max_us,(unsigned long long)sorder_passed,(unsigned long long)sorder_alt_keys,
         (unsigned long long)sorder_resident,(unsigned long long)sorder_invalid,(unsigned long long)sorder_unloaded,
         (unsigned long long)sorder_mass_forced,(unsigned long long)sorder_boot_moves,(unsigned long long)sorder_boot_forced,sorder_restored,sorder_stage,
-        (long long)sorder_failures,(unsigned long long)sorder_boot_loads,(unsigned long long)sorder_boot_native,(unsigned long long)sorder_scene_syncs);
+        (long long)sorder_failures,(unsigned long long)sorder_boot_loads,(unsigned long long)sorder_boot_native,(unsigned long long)sorder_scene_syncs,
+        sorder_keep_on,(unsigned long long)sorder_files,(unsigned long long)sorder_first_loads,(unsigned long long)sorder_repeat_loads,
+        (unsigned long long)sorder_held,(unsigned long long)sorder_held_full);
     return n>0 && (size_t)n<cap?n:0;
 }

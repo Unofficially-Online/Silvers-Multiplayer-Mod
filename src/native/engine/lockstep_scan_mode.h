@@ -205,8 +205,8 @@ static int scm_arm(void) {
 }
 static void scm_stop(void) {scm_scan_off();scm_armed=0;memset(scm_ship,0,sizeof(scm_ship));}
 static int scm_status(char *out,size_t capacity) {
-    char slots[PILOT_SLOTS*24+2]="-";int k=0;
-    for(unsigned i=0;i<PILOT_SLOTS && i<pilot_slot_count;i++) {
+    char slots[PILOT_SLOTS*96+2]="-";int k=0;   /* a slot's text stays below 96 bytes (a float's %.2f at most 42); the append never passes the end */
+    for(unsigned i=0;i<PILOT_SLOTS && i<pilot_slot_count && (size_t)k+96<=sizeof(slots);i++) {
         const unsigned char *player=scm_armed?uirep_slot_player(i+1):NULL;void *target=NULL;float progress=0.0f;
         if(player) {read_local(player+SCM_TARGET,&target,8);read_local(player+SCM_PROGRESS,&progress,4);}
         k+=snprintf(slots+k,sizeof(slots)-(size_t)k,"%s%u:%d/%d/%.2f",i?",":"",i+1,scm_mode_on(i+1),target!=NULL,(double)(target?progress:0.0f));

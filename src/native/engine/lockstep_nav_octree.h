@@ -970,6 +970,11 @@ static int noct_agree_text(uint64_t tick,unsigned clients,const char *payloads,u
  * input receipt parted at 81). In a played game a client's own report tells only what it has built. So while replaying, an agreed
  * index whose record is still requested is built here first, inline, as the 'deadline' join builds a due record. */
 static int adapt_replay;   /* lockstep_adaptive.h */
+/* Hot join (run d18, 5 Dec): a joiner's catch-up replays the session's reports the same way, so an index the session agreed
+ * before the joiner's own build was done (key 0x6c323 at 9500: shown on the session, hidden for good on the joiner) stayed
+ * hidden; its lookup at 11615 asked for it again and the input receipt parted at 11616 (every run, d14..d18). From the
+ * admission until the handover such an index is built inline first too (lockstep_join.h sets the bound). */
+static uint64_t noct_join_replay_until;
 static uint64_t noct_replay_inline,noct_replay_unbuilt,noct_replay_inline_us;
 static void noct_replay_build(unsigned char *cache,noct_build_fn build,uint64_t tick) {
     static uint64_t keys[NOCT_DUE_MAX],gens[NOCT_DUE_MAX];unsigned n=0;
@@ -1199,7 +1204,7 @@ static int noct_join_with(unsigned char *cache,noct_build_fn build,uint64_t tick
     }
     if(noct_mode>=NOCT_DEADLINE) {EnterCriticalSection(&noct_lock);noct_look_flush(tick);LeaveCriticalSection(&noct_lock);}
     int ok=noct_mode==NOCT_SYNC?noct_drain(cache,timeout_ms,1,NULL):noct_mode==NOCT_DEADLINE?noct_deadline_join(cache,build,tick,timeout_ms):
-           (adapt_replay?(noct_replay_build(cache,build,tick),noct_agreed_join(cache,tick)):noct_agreed_join(cache,tick));
+           (adapt_replay || tick<noct_join_replay_until?(noct_replay_build(cache,build,tick),noct_agreed_join(cache,tick)):noct_agreed_join(cache,tick));
     QueryPerformanceCounter(&t1);QueryPerformanceFrequency(&frequency);uint64_t us=noct_us(t0,t1,frequency);
     if(!ok) return 0;
     /* max_join_us is the hitch of the frames: the one-time first drain is drain_us. */

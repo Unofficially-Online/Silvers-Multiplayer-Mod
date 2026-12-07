@@ -652,6 +652,22 @@ class DropIn(FlowCase):
         self.assertEqual((start.mode, start.late, start.relay), ('relay', False, None))
         self.assertEqual(game['name'], '1+1-player game')
 
+    def test_a_server_game_asks_for_the_window_of_its_ping_target(self):
+        # x4ls server --ping-target 200: the drop-in game asks for the master's measured window (adaptive=True) with every
+        # site's ping raised to the target; without the target it keeps today's k=1 (no ask, the measured pings as they are)
+        import os
+        base = self.root
+        for target, asked in (('200', True), ('', False)):
+            self.root = base / f'srv{target or 0}'
+            self.root.mkdir()
+            master = fakes.FakeMaster()
+            with mock.patch.dict(os.environ, {'X4LS_SERVER_PING_TARGET': target}),                     mock.patch.object(netplay, 'site_pings', return_value={'eu': 31.0}):
+                host, _ = self.drop_in_host(master, request='HOST|0|1+1|Srv')
+                self.assertIsNotNone(host.take_start(timeout=10), host.logs[-5:])
+            game = next(iter(master.games.values()))
+            self.assertEqual(game['adaptive'], asked, target)
+            self.assertEqual(game['pings'], {'eu': 200.0} if asked else {'eu': 31.0}, target)
+
     def test_the_host_sends_a_join_it_saved_to_the_master_compressed(self):
         import gzip
         master = fakes.FakeMaster()
@@ -1167,3 +1183,81 @@ class FirewallRules(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ServerCommand(unittest.TestCase):
+    """x4ls server (netcli.server_request): the HOST request and the environment of a headless server."""
+
+    def args(self, **kw):
+        import argparse
+        base = dict(slots=4, draw=30, ping_target=0, name='Srv', public=False, mode='', base_start='', continue_save=None,
+                    milestone=None)
+        base.update(kw)
+        return argparse.Namespace(**base)
+
+    def test_slot_1_is_the_parked_server_and_every_other_slot_drops_in(self):
+        from lockstep.launcher import netcli
+        env = {'X4LS_SERVER_PING_TARGET': 'stale'}
+        self.assertEqual(netcli.server_request(self.args(draw=0, public=True), env), 'HOST|1|1+3|Srv')
+        self.assertEqual(env, {'X4LS_PARKED': '1:0', 'X4LS_SERVER_SLOT': '1'})
+        env = {}
+        self.assertEqual(netcli.server_request(self.args(slots=2, ping_target=200), env), 'HOST|0|1+1|Srv')
+        self.assertEqual(env['X4LS_SERVER_PING_TARGET'], '200')
+        for bad in (dict(slots=1), dict(slots=9), dict(draw=-1), dict(ping_target=401), dict(mode='factions')):
+            with self.assertRaises(SystemExit, msg=str(bad)):
+                netcli.server_request(self.args(**bad), {})
+
+    def test_the_ping_target_raises_every_site(self):
+        self.assertIsNone(netplay.server_pings({'eu': 20}, {}))
+        self.assertEqual(netplay.server_pings({'eu': 20, 'us': 250}, {'X4LS_SERVER_PING_TARGET': '200'}),
+                         {'eu': 200.0, 'us': 250.0})
+        self.assertEqual(netplay.server_pings({}, {'X4LS_SERVER_PING_TARGET': '150'}), {'local': 150})
+        self.assertIsNone(netplay.server_pings({'eu': 20}, {'X4LS_SERVER_PING_TARGET': '900'}))
+
+    def test_a_server_session_carries_its_slot_for_every_client(self):
+        import os
+        kit = mock.Mock(gate_dll=None)
+        with mock.patch.dict(os.environ, {'X4LS_SERVER_SLOT': '1'}):
+            self.assertIn('-srv1-', netkit.host_session_key(kit, 4, 'coop', 'x4ep1_gamestart_discover', (2, 3, 4)))
+            command = netkit.new_session_command(kit, 4, 'coop', 'x4ep1_gamestart_discover', 'out', open_slots=(2, 3, 4),
+                                                 gate_dll='g.dll')
+        self.assertIn('native_gate_server_slot=1', command[command.index('--set') + 1])
+        with mock.patch.dict(os.environ, {'X4LS_SERVER_SLOT': ''}):
+            self.assertNotIn('-srv', netkit.host_session_key(kit, 4, 'coop', 'x4ep1_gamestart_discover', (2, 3, 4)))
+            self.assertNotIn('--set', netkit.new_session_command(kit, 4, 'coop', 'x4ep1_gamestart_discover', 'out',
+                                                                 gate_dll='g.dll'))
+
+    def test_a_server_gives_its_drop_in_slots_their_own_starts(self):
+        import os
+        kit = mock.Mock(gate_dll=None)
+        env = {'X4LS_SERVER_SLOT': '1', 'X4LS_SERVER_STARTS': '3=x4ep1_gamestart_fight'}
+        with mock.patch.dict(os.environ, env):
+            command = netkit.new_session_command(kit, 3, 'coop', 'x4ep1_gamestart_discover', 'out', open_slots=(2, 3),
+                                                 gate_dll='g.dll')
+            key = netkit.host_session_key(kit, 3, 'coop', 'x4ep1_gamestart_discover', (2, 3))
+        at = command.index('--start')
+        self.assertEqual(command[at:at + 4], ['--start', '3=x4ep1_gamestart_fight', '--omit', '3=world'])
+        with mock.patch.dict(os.environ, {'X4LS_SERVER_SLOT': '1', 'X4LS_SERVER_STARTS': ''}):
+            self.assertNotEqual(key, netkit.host_session_key(kit, 3, 'coop', 'x4ep1_gamestart_discover', (2, 3)))
+        for bad in ('1=x4ep1_gamestart_fight', '4=x4ep1_gamestart_fight', 'fight'):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                netkit.server_starts_args(3, {'X4LS_SERVER_STARTS': bad})
+        self.assertEqual(netkit.server_starts_args(3, {}), [])
+
+    def test_a_server_session_takes_its_own_settings(self):
+        import os
+        kit = mock.Mock(gate_dll=None)
+        env = {'X4LS_SERVER_SLOT': '1', 'X4LS_SERVER_SETS': 'native_gate_digest_parts={1,400000}; native_gate_join_mpp_admit=false'}
+        with mock.patch.dict(os.environ, env):
+            command = netkit.new_session_command(kit, 3, 'coop', 'x4ep1_gamestart_discover', 'out', open_slots=(2, 3),
+                                                 gate_dll='g.dll')
+            key = netkit.host_session_key(kit, 3, 'coop', 'x4ep1_gamestart_discover', (2, 3))
+        sets = [command[i + 1] for i, a in enumerate(command) if a == '--set']
+        self.assertEqual(sets, ['native_gate_server_slot=1', 'native_gate_digest_parts={1,400000}',
+                                'native_gate_join_mpp_admit=false'])
+        with mock.patch.dict(os.environ, {'X4LS_SERVER_SLOT': '1', 'X4LS_SERVER_SETS': ''}):
+            self.assertNotEqual(key, netkit.host_session_key(kit, 3, 'coop', 'x4ep1_gamestart_discover', (2, 3)))
+        for bad in ('digest_parts=1', 'native_gate_x', 'native_gate_X=1'):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                netkit.server_sets_args({'X4LS_SERVER_SETS': bad})
+        self.assertEqual(netkit.server_sets_args({}), [])

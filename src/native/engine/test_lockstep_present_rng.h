@@ -1,12 +1,12 @@
 /* native_gate_present_rng (lockstep_present_rng.h): a wrapped call runs with the thread's word set to a private word and puts
  * the caller's back, also through an exception; nested calls; other threads, boot frames and not installed pass through on
  * the caller's word; status. Native image: both entries' first instructions, the hull hit's and the attacked event's calls. */
-static uint64_t test_prng_word,test_prng_seen;static unsigned test_prng_calls,test_prng_nest,test_prng_throw;
+static uint64_t test_prng_word,test_prng_seen;static unsigned test_prng_calls,test_prng_nest,test_prng_throw,test_prng_depth_seen;
 static uint64_t *test_prng_word_fn(void) {return &test_prng_word;}
 static unsigned test_prng_scope_value;static unsigned test_prng_scope(void) {return test_prng_scope_value;}
 static uint64_t test_prng_effect_original(void *a1,void *a2,void *a3,void *a4,uint64_t a5,uint64_t a6,uint64_t a7,uint64_t a8,uint64_t a9,uint64_t a10) {
     (void)a2;(void)a3;(void)a4;(void)a6;(void)a7;(void)a8;(void)a9;(void)a10;
-    ++test_prng_calls;test_prng_seen=test_prng_word;
+    ++test_prng_calls;test_prng_seen=test_prng_word;test_prng_depth_seen=rid_load_effect_depth;
     test_prng_word=render_rng_step(render_rng_step(test_prng_word));   /* two draws on whatever word is the thread's */
     if(test_prng_nest) {test_prng_nest=0;prng_effect(a1,NULL,NULL,NULL,0,0,0,0,0,0);}
     if(test_prng_throw) RaiseException(0xe0505247,0,0,NULL);
@@ -62,6 +62,13 @@ static void test_present_rng(void) {
     {HANDLE t=CreateThread(NULL,0,test_prng_foreign,NULL,0,NULL);assert(t);WaitForSingleObject(t,2000);CloseHandle(t);}
     assert(prng_foreign==1 && prng_calls[1]==1);
     {char out[384];assert(prng_status(out,sizeof(out))>0 && strstr(out,"effect=9/9/18 combat=1/1/1 foreign=1"));}
+    /* Outside admitted frames (the load) an effect passes through on the caller's word, inside the runtime IDs' load-effect
+     * bracket (rid_load_effect_depth: 1 in the call, 0 after, also through an exception); nothing counted. */
+    boot_phase=2;test_prng_depth_seen=0;test_prng_word=0x1234;
+    assert(test_prng_effect_at_site((void*)(uintptr_t)0x100,5)==0x105 && test_prng_seen==0x1234 && test_prng_word!=0x1234 &&
+           test_prng_depth_seen==1 && !rid_load_effect_depth && prng_calls[0]==9);
+    test_prng_word=0x1234;test_prng_throw=1;assert(test_prng_throwing() && !rid_load_effect_depth && prng_failures==0);test_prng_throw=0;
+    test_prng_word=0x1234;boot_phase=3;
     /* a player with no music pick in mode 4 or 5: the check is left out, nothing is called and no word is swapped */
     {const unsigned calls=test_prng_calls;const uint64_t combats=prng_calls[1],word=test_prng_word;
      prng_unpicked_test=test_prng_unpicked_yes;prng_combat((void*)(uintptr_t)0x1000);

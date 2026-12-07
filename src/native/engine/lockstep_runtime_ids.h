@@ -187,6 +187,15 @@ static volatile LONG uirep_dispatch_depth; /* lockstep_pilot_inputs.h: the stock
 #endif
 static volatile LONG rid_local_on,rid_probe_frame;
 static volatile DWORD rid_scope_thread; /* the thread in a client-only view call, 0 none */
+/* Inside an effect call before the first admitted frame (lockstep_present_rng.h brackets X4's SpawnEffect 0xd73e00 outside
+ * admitted frames): the load's effects. Seen 4-5 Dec 2026, a friend's busy 38-hour save: the load's component walk restores
+ * damage effects (0x51aa10 -> 0x5227a0 -> SpawnEffect), and how many EffectObjects an effect makes depends on the client
+ * (its effect manager's budget and timers, its camera): one, two or three per client, so the shared head after the load
+ * parted by up to two in two of six runs (allocs 1925242/1925244, the RUNTIME_IDS digest apart from tick 1; the caller rows
+ * of a full-stack diagnostic named 3d2431 <- 0x7429c0 <- 0x8e1b44 <- 0x95bb77 <- SpawnEffect). Before the seal an allocation
+ * in such a call takes its full stack, and one the table routes to the view list after the seal (0x8e1b44 -> 0x7429c0, the
+ * EffectObject) takes this client's own ID already; every other load allocation stays on the shared list. */
+static _Thread_local unsigned rid_load_effect_depth;
 static int rid_local_built;
 static rid_local_t rid_local[RID_ROUTES],rid_local_now[RID_ROUTES];
 /* native_gate_join_attn_states: this thread's shared allocations take the joiner's load list (join_ids_route) during the admission's
@@ -664,7 +673,9 @@ static void rid_compare_route(const uint32_t *frames,unsigned count) {
     unwind_compare_note(UNWIND_TEST_RID,count>m,rid_site_route(old,m,probe),rid_site_route(frames,count,probe),stats.issued);
 }
 static unsigned rid_route_of(const uint32_t *frames,unsigned count) {
-    if(!InterlockedCompareExchange(&rid_local_on,0,0) || !rid_sealed) return RID_ROUTE_SHARED;
+    if(!InterlockedCompareExchange(&rid_local_on,0,0)) return RID_ROUTE_SHARED;
+    /* the load: a load effect's view object only (rid_load_effect_depth) */
+    if(!rid_sealed) return rid_load_effect_depth && rid_site_route(frames,count,0)==RID_ROUTE_VIEW?RID_ROUTE_VIEW:RID_ROUTE_SHARED;
     if(InterlockedCompareExchange(&pres_open,0,0) && GetCurrentThreadId()==ui_thread) return RID_ROUTE_UI;
     /* A presentation id this client dispatched (camera, menus, map): its own, presenting or not. */
     if(InterlockedCompareExchange(&uirep_dispatch_depth,0,0)>0 && GetCurrentThreadId()==ui_thread) return RID_ROUTE_UI;
@@ -790,7 +801,7 @@ static void rid_ai_name(char out[RID_CUE]) {
 /* The X4 return addresses of an allocation, innermost first (AssignNewID's caller is its return address); before the seal, a million of them, only that one. */
 static unsigned rid_frames_of(void *caller,uint32_t *frames) {
     const uintptr_t low=(uintptr_t)image,high=low+0x6fa9000u;unsigned n=0;
-    if(rid_sealed) {
+    if(rid_sealed || rid_load_effect_depth) {
         void *stack[RID_STACK];const USHORT got=unwind_capture(0,RID_STACK,stack,NULL);
         for(USHORT i=0;i<got;i++) if((uintptr_t)stack[i]>=low && (uintptr_t)stack[i]<high) frames[n++]=(uint32_t)(X4R(stack[i]));   /* 9.00 RVAs */
     } else if((uintptr_t)caller>=low && (uintptr_t)caller<high) frames[n++]=(uint32_t)(X4R(caller));

@@ -263,6 +263,21 @@ static void test_autopilot_hold(void) {
     assert(tphold_calls[2]==1 && tphold_calls[1]==6 && tphold_flight==0 && tphold_controller==ship && tphold_input[0x9062]==1 && pvehk_hold_kept==8);
     tphold_set(0,0);tphold_authority=1;pstk_scope_slot=8;(void)pvehk_hold_stop(ship);
     assert(tphold_calls[2]==2 && tphold_flight==1 && tphold_input[0x9062]==1 && tphold_input[0x9064]==1 && pvehk_hold_own==7);
+    /* the hand-over at the stop: X4's "no" becomes "the Agent flew it" for slots 1, 2, 3 and 8; X4's "yes" and a highway's
+     * answer stay; off: X4's answer */
+    {   const unsigned char off=0,on=1;const LONG64 own=pvehk_hold_own,kept=pvehk_hold_kept;const unsigned slots[4]={0,2,3,8};
+        const unsigned takes=tphold_calls[1],asks=tphold_calls[2];
+        pvehk_handover_on=1;pvehk_handovers=0;pvehk_handover_highway_test=&off;
+        for(unsigned j=0;j<4;j++) {
+            pstk_scope_slot=slots[j];
+            tphold_authority=0;assert(pvehk_hold_stop(ship)==0x5678 && tphold_flight==1 && pvehk_handovers==(LONG64)j+1);
+            tphold_authority=1;pvehk_hold_stop(ship);assert(tphold_flight==1 && pvehk_handovers==(LONG64)j+1);
+            pvehk_handover_highway_test=&on;tphold_authority=0;pvehk_hold_stop(ship);assert(!tphold_flight && pvehk_handovers==(LONG64)j+1);
+            pvehk_handover_highway_test=&off;pvehk_handover_on=0;pvehk_hold_stop(ship);assert(!tphold_flight && pvehk_handovers==(LONG64)j+1);
+            pvehk_handover_on=1;
+        }
+        pvehk_handover_on=0;pvehk_handovers=0;pvehk_handover_highway_test=NULL;pvehk_hold_own=own;pvehk_hold_kept=kept;
+        tphold_calls[1]=takes;tphold_calls[2]=asks;}
     /* a steering byte another player's routine changed: counted (not put back: X4 changes them with the cursor's calls) */
     tphold_set(1,1);tphold_input[0x9056]=1;tphold_steer=1;pstk_scope_slot=2;pvehk_hold_release(ship);tphold_steer=0;
     assert(tphold_input[0x9062]==1 && !tphold_input[0x9056] && pvehk_hold_steer==1 && pvehk_hold_kept==9);
@@ -424,7 +439,7 @@ static void test_player_sound_rules(void) {
         assert(pvehk_computer_slot_by_id(0x9102)==3);
         pslots[3].seated=0;assert(!pvehk_computer_slot_by_id(0x9102));pslots[3].seated=1;
         pvehk_computer_installed=0;assert(!mpp_slot_by_id(0x9101) && !mpp_slot_by_id(0x9100));
-        char status[160];assert(pvehk_computer_status(status,sizeof(status))>0 && !strncmp(status," computer=1/0/7/3/1/000/0/0 bar=0/0/0/0 hold=0/0/0/0 input=",59));
+        char status[160];assert(pvehk_computer_status(status,sizeof(status))>0 && !strncmp(status," computer=1/0/7/3/1/000/0/0 bar=0/0/0/0 hold=0/0/0/0 handover=0/0 input=",72));
         pvehk_forward_lookup_test=NULL;pvehk_forward_owner_test=NULL;pvehk_forward_on=on_was;pvehk_computer_fn=NULL;pvehk_computer_on=0;
         memcpy(X4P(SCRIPT_RNG_CUE_VT)+0x20,&slot_was,8);pvehk_computer_seen=pvehk_computer_forwarded=pvehk_computer_unscoped=0;}
     /* The sites on a region of the image's shape: each one ours by CAS, the stub on the near page, the tick check names

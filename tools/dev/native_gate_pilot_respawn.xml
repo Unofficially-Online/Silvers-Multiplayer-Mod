@@ -26,10 +26,18 @@
    <actions>
     <set_value name="$a" exact="event.param3"/>
     <set_value name="$ship" exact="$a.$object"/>
-    <do_if value="@$ship.isoperational and $ship.isclass.ship">
+    <!-- A player saved out in its spacesuit starts the continued session in it: what comes back after a death is the ship
+         it left (slot 1's, or a suit whose ship is gone: what the saved session noted). -->
+    <do_if value="@$ship.isclass.spacesuit and @$a.$home.isoperational">
+     <set_value name="$ship" exact="$a.$home"/>
+    </do_if>
+    <do_if value="@$ship.isclass.spacesuit and typeof @State.$slots.{'$s' + $a.$slotname} == datatype.table">
+     <debug_text text="'[X4LAN] PILOT_RESPAWN_NOTE slot=%s kept=suit macro=%s time=%s'.[$a.$slotname, @State.$slots.{'$s' + $a.$slotname}.$macro.id, player.age]"/>
+    </do_if>
+    <do_elseif value="@$ship.isoperational and $ship.isclass.ship">
      <set_value name="State.$slots.{'$s' + $a.$slotname}" exact="table[$macro=$ship.macro, $sector=$ship.sector, $owner=$ship.owner]"/>
      <debug_text text="'[X4LAN] PILOT_RESPAWN_NOTE slot=%s macro=%s sector=%s owner=%s time=%s'.[$a.$slotname, $ship.macro.id, $ship.sector.macro.id, $ship.owner.id, player.age]"/>
-    </do_if>
+    </do_elseif>
     <do_else>
      <debug_text text="'[X4LAN] PILOT_RESPAWN_NOTE slot=%s refused=ship_missing'.[$a.$slotname]"/>
     </do_else>
@@ -180,6 +188,10 @@
     <do_if value="@event.param3.$object.isclass.spacesuit">
      <set_object_min_hull object="event.param3.$object" exact="100"/>
      <pause_spacesuit_oxygen object="event.param3.$object"/>
+     <!-- the suit the slot is in now, for the Air cue (a continued session's was not built by the Suit cue) -->
+     <do_if value="typeof @State.$slots.{'$s' + event.param3.$slotname} == datatype.table">
+      <set_value name="State.$slots.{'$s' + event.param3.$slotname}.$suit" exact="event.param3.$object"/>
+     </do_if>
      <debug_text text="'[X4LAN] PILOT_RESPAWN_SUIT_AIR slot=%s time=%s'.[event.param3.$slotname, player.age]"/>
     </do_if>
     <do_else>

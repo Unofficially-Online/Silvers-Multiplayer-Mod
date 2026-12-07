@@ -421,8 +421,30 @@ static int pfslot_ship_inside(const unsigned char *ship) {
     }
     return 0;
 }
+/* X4's dock connection (7ced40) counts only while a docking bay is above the ship. X4 can leave the connection on a ship that
+ * has flown on (17 Nov: after an undocking), and saves it: a user's battle save (6 Dec, veryslow-t31143) had slot 2's ship out
+ * in its zone, still connected to a station's bay (<connection connection="docking">). Its first seat was the docked one, so
+ * it stood where it was for good, and a sit-down later in the game was docked again. */
+static unsigned char *(*pfslot_dock_test)(unsigned char *ship);   /* tests: in place of 7ced40 */
+static volatile LONG64 pfslot_dock_leftovers;
+static int pfslot_dock_held(unsigned char *ship) {
+    unsigned char *dock=NULL,*c=ship;int fault=0;
+    if(pfslot_dock_test) dock=pfslot_dock_test(ship);
+    else {
+        __try {(void)((void*(*)(void*,void**))(void*)(X4B(pnat_base,PVEHK_DOCKED)))(ship,(void**)&dock);}
+        __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
+    }
+    if(fault || !dock) return 0;
+    for(unsigned depth=0;depth<16;depth++) {
+        void **vt=NULL;unsigned char is=0;
+        if(!read_local(c+0x70,&c,8) || !c || !read_local(c,&vt,8) || !vt) break;
+        __try {is=((unsigned char(*)(void*,int))vt[0x11e8/8])(c,0x28);}
+        __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
+        if(fault || is) return 1;   /* unreadable: X4's own answer */
+    }
+    InterlockedIncrement64(&pfslot_dock_leftovers);return 0;
+}
 static int pfslot_ship_docked(unsigned char *ship) {
-    unsigned char *dock=NULL;int fault=0;
     if(pfslot_ship_docked_test) return pfslot_ship_docked_test(ship);
     if(!ship || !pnat_base) return 0;
     /* Its docking controller: docked or on the way in. Its undocking controller says nothing by itself: the ship
@@ -446,23 +468,18 @@ static int pfslot_ship_docked(unsigned char *ship) {
     }
     if(pfslot_ship_inside(ship)) {InterlockedIncrement64(&pfslot_dock_inside);return 1;}   /* stored in a carrier, or at a dock (header) */
     if(!pvehk_poll_on) return 1;   /* X4's answer cannot be asked on this image: a docked seat stays docked */
-    __try {(void)((void*(*)(void*,void**))(void*)(X4B(pnat_base,PVEHK_DOCKED)))(ship,(void**)&dock);}
-    __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
-    return !fault && dock!=NULL;
+    return pfslot_dock_held(ship);
 }
 /* A seat's question (lockstep_pilot_slots.h pslot_seat): docked or stored by X4's own answers only, the docking or
  * undocking controller, a container above the ship, or X4's dock connection (7ced40, pinned); where X4 cannot be asked,
  * not docked (pfslot_ship_docked keeps a docked seat docked then; a new seat takes, as before). */
 static int pfslot_seat_docked(unsigned char *ship) {
-    unsigned char *dock=NULL;int fault=0;
     if(pfslot_ship_docked_test) return pfslot_ship_docked_test(ship);
     if(!ship || !pnat_base) return 0;
     if(pfoot_ship_undocks(ship)) return pfslot_ship_docked(ship);   /* on its way out: X4's answer as the walking seat has it */
     if(pfoot_ship_docks(ship) || pfslot_ship_inside(ship)) return 1;
-    if(!pvehk_poll_on && !hash_ok(X4B(pnat_base,PVEHK_DOCKED),PVEHK_DOCKED_SIZE,PVEHK_DOCKED_SHA)) return 0;
-    __try {(void)((void*(*)(void*,void**))(void*)(X4B(pnat_base,PVEHK_DOCKED)))(ship,(void**)&dock);}
-    __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
-    return !fault && dock!=NULL;
+    if(!pfslot_dock_test && !pvehk_poll_on && !hash_ok(X4B(pnat_base,PVEHK_DOCKED),PVEHK_DOCKED_SIZE,PVEHK_DOCKED_SHA)) return 0;
+    return pfslot_dock_held(ship);
 }
 /* The seat's take (in scope k): a PlayerController for slot k's ship, under C_k's vtable copy. 1 taken, 2 the ship is
  * held by another controller (nothing taken), 0 failed. */
@@ -532,19 +549,32 @@ static unsigned char *pfslot_ship_here(unsigned k) {
     if(!here || here==s->ship || uics_under(s->ship,here)) return NULL;
     return here;
 }
-static int pfslot_may_sit(unsigned k,unsigned char *ship) {
+/* Where player 1 is: what its Player is under. Inside this client's presentation scope (lockstep_pilot_present.h pres_enter)
+ * that pointer is the room slot k stands in, for X4's UI, and player 1's own is kept aside. A click on client k runs in
+ * that scope (the capture, lockstep_ui_compslot.h uics_seat_term): read from the Player, player 1 was in every ship slot k
+ * asked about, and the pilot's seat of every ship it had claimed was refused (live hand test 6 Dec, 35 Hz). */
+static unsigned char *pfslot_p1_place(void) {
+    unsigned char *at=NULL;
+    if(!pslot_p1) return NULL;
+    if(InterlockedCompareExchange(&pres_open,0,0)) return pres_parent_saved;
+    return read_local(pslot_p1+0x70,&at,8)?at:NULL;
+}
+/* Why slot k may not sit down at that ship's controls (header): NULL it may, else the term (the click's row names it). */
+static const char *pfslot_sit_term(unsigned k,unsigned char *ship) {
     pslot_slot *s=&pslots[k];void **vtable=NULL,*take=NULL;unsigned char life=1;uint64_t id=0;
-    if(!ship || !s->ship || !read_local(ship+8,&id,8) || !id || !read_local(ship+PFBODY_LIFECYCLE,&life,1) || life) return 0;
-    if(!read_local(ship,&vtable,8) || !vtable || !read_local(vtable+PSLOT_TAKE,&take,8) || take!=(void*)pslot_fn.take) return 0;
-    if(pfslot_owner_test?!pfslot_owner_test(ship,s->ship):(!uitrade_owner(ship) || uitrade_owner(ship)!=uitrade_owner(s->ship))) return 0;
+    if(!ship || !s->ship || !read_local(ship+8,&id,8) || !id) return "no_ship";
+    if(!read_local(ship+PFBODY_LIFECYCLE,&life,1) || life) return "dying";
+    if(!read_local(ship,&vtable,8) || !vtable || !read_local(vtable+PSLOT_TAKE,&take,8) || take!=(void*)pslot_fn.take) return "take";
+    if(pfslot_owner_test?!pfslot_owner_test(ship,s->ship):(!uitrade_owner(ship) || uitrade_owner(ship)!=uitrade_owner(s->ship))) return "owner";
     for(unsigned j=1;j<=pilot_slot_count && j<=PILOT_SLOTS;j++) {
         if(j==k) continue;
-        if(pilot_slots[j-1].resolved && pilot_slots[j-1].runtime==id) return 0;
-        if(j>=2 && pslots[j].ship==ship) return 0;
+        if(pilot_slots[j-1].resolved && pilot_slots[j-1].runtime==id) return "slot_ship";
+        if(j>=2 && pslots[j].ship==ship) return "slot_seat";
     }
-    if(pslot_p1 && uics_under(pslot_p1,ship)) return 0;
-    return 1;
+    if(uics_under(pfslot_p1_place(),ship)) return "p1_aboard";
+    return NULL;
 }
+static int pfslot_may_sit(unsigned k,unsigned char *ship) {return !pfslot_sit_term(k,ship);}
 /* The seat's change (header), in the pass outside every scope: 1 done or nothing due, 0 failed. */
 static int pvehk_seat_as(unsigned k,uint64_t runtime,const char *event,int standing);   /* lockstep_pilot_death.h */
 static int pfslot_reseat(unsigned k) {
@@ -571,9 +601,56 @@ static int pfslot_reseat(unsigned k) {
 }
 static int phelm_sit(unsigned k);static void phelm_stand(unsigned k);static int phelm_status(char *out,size_t capacity);
 static int phelm_armed;   /* lockstep_pilot_helm.h (native_gate_pilot_helm); phelm_failed: lockstep_pilot_inputs.h */
-static int pfslot_sit_down(unsigned k) {
+/* A secondary post (5 Dec 2026, the posts of X4's gunner, engineering, navigation, comms, defence consoles): slot k's click
+ * on such a seat of its own ship (lockstep_ui_compslot.h: the action's control position in the record's value) sits it at
+ * that post as X4's ControlPositionAction does for its own player through 716670 (the position into +0x6ab8): the ship is
+ * its pilot's, so no take and no controller (as a docked seat: seated for the scope, docked set, the post its position;
+ * X4's docked menu then opens for the slot's own client, lockstep_pilot_inputs core.docked_menu). Get Up leaves it as from
+ * a docked seat. No helm signal (the NPC pilot keeps its chair) and no chair animation (the pilot's chair). */
+static volatile LONG64 pfslot_post_sits,pfslot_post_getups;
+static int pfslot_sit_post(unsigned k,int position) {
+    pslot_slot *s=&pslots[k];pfslot_slot *f=&pfslots[k];
+    pfbody_walk_home(k,1);   /* from another room: P_k under its seat's room again (the walk back is not replayed, W7) */
+    memcpy(s->player+PFSLOT_POSITION,&position,4);
+    f->fpc[PFSLOT_FPC_SEAT]=1;X4B(pnat_base,PFOOT_ACTIVE)[0]=0;s->player[PFOOT_PLAYER_FLAG]=0;
+    f->walking=0;s->walking=0;s->docked=1;s->dock_checked=1;s->at_post=position;
+    InterlockedIncrement64(&f->sat);InterlockedIncrement64(&pfslot_post_sits);
+    return 1;
+}
+/* Several players on one ship (5 Dec 2026, step 1): a secondary post of another ship of the slot's own faction (in coop
+ * every player's ship: another player's carrier, its gunner's or engineer's console while that player flies it). The
+ * slot sits there as at its own ship's post (pfslot_sit_post), with two differences: P_k stays in the room it walked to
+ * (that ship's bridge; no walk home to its own seat's room) and the seat records the ship (aboard). Its own ship stays
+ * its ship (pilot_slots: its controller, flight and death are that ship's); the pilot's seat of another player's ship
+ * stays refused (the take, the owner's priority: a later step). */
+static volatile LONG64 pfslot_aboard_sits;
+static int pfslot_may_post(unsigned k,unsigned char *ship) {
+    pslot_slot *s=&pslots[k];uint64_t id=0;unsigned char life=1;
+    if(!ship || !s->ship || ship==s->ship || !read_local(ship+8,&id,8) || !id || !read_local(ship+PFBODY_LIFECYCLE,&life,1) || life) return 0;
+    return pfslot_owner_test?pfslot_owner_test(ship,s->ship):(uitrade_owner(ship) && uitrade_owner(ship)==uitrade_owner(s->ship));
+}
+static int pfslot_sit_post_aboard(unsigned k,int position,unsigned char *ship) {
+    pslot_slot *s=&pslots[k];pfslot_slot *f=&pfslots[k];
+    memcpy(s->player+PFSLOT_POSITION,&position,4);
+    f->fpc[PFSLOT_FPC_SEAT]=1;X4B(pnat_base,PFOOT_ACTIVE)[0]=0;s->player[PFOOT_PLAYER_FLAG]=0;
+    f->walking=0;s->walking=0;s->docked=1;s->dock_checked=1;s->at_post=position;s->aboard=ship;
+    InterlockedIncrement64(&f->sat);InterlockedIncrement64(&pfslot_post_sits);InterlockedIncrement64(&pfslot_aboard_sits);
+    return 1;
+}
+static int pfslot_sit_down_at(unsigned k,int position);
+__attribute__((unused)) static int pfslot_sit_down(unsigned k) {return pfslot_sit_down_at(k,0);}   /* the pilot's seat (tests, teleport) */
+/* position: the clicked seat's control position (0: the pilot's seat, as before). */
+static int pfslot_sit_down_at(unsigned k,int position) {
     pslot_slot *s=&pslots[k];pfslot_slot *f=&pfslots[k];
     {   unsigned char *here=pfslot_ship_here(k);uint64_t id=0;   /* another ship than its seat's (above) */
+        if(here && position) {   /* a secondary post there: aboard, its own ship kept (above) */
+            int pilot=0;
+            if(!read_local(X4B(pnat_base,PSLOT_PILOT_POSITION),&pilot,4) || !pilot) return pfslot_fail("slot_pilot_position");
+            if(position!=pilot) {
+                if(!pfslot_may_post(k,here)) {InterlockedIncrement64(&f->ignored);InterlockedIncrement64(&pfslot_foreign);return 1;}
+                return pfslot_sit_post_aboard(k,position,here);
+            }
+        }
         if(here) {
             if(!pdeath_armed || !pfslot_may_sit(k,here) || !read_local(here+8,&id,8)) {InterlockedIncrement64(&f->ignored);InterlockedIncrement64(&pfslot_foreign);return 1;}
             f->reseat=here;f->reseat_id=id;return 1;   /* the seat changes in the pass (pfslot_reseat) */
@@ -581,6 +658,10 @@ static int pfslot_sit_down(unsigned k) {
     }
     /* X4's click on a seat its ship's NPC pilot holds: the NPC is told to leave and the player stays on foot until its
      * next sit-down (lockstep_pilot_helm.h; refused: a critical order). */
+    {   int pilot=0;
+        if(position && (!read_local(X4B(pnat_base,PSLOT_PILOT_POSITION),&pilot,4) || !pilot)) return pfslot_fail("slot_pilot_position");
+        if(position && position!=pilot) return pfslot_sit_post(k,position);
+    }
     if(!phelm_sit(k)) {if(phelm_failed) return 0;InterlockedIncrement64(&f->ignored);return 1;}
     pfbody_walk_home(k,1);   /* from another room: P_k under its seat's room again (the walk back is not replayed, W7) */
     if(pfslot_ship_docked(s->ship)) {   /* a docked ship's seat: no controller (header above) */
@@ -605,7 +686,7 @@ static int pfslot_sit_down(unsigned k) {
 static int pfslot_undocked(void) {
     for(unsigned k=2;k<=PILOT_SLOTS;k++) {
         pslot_slot *s=&pslots[k];
-        if(!s->seated || !s->docked || s->walking || !s->dock_checked || pilot_slots[k-1].dead || pfslot_ship_docked(s->ship)) continue;
+        if(!s->seated || !s->docked || s->at_post || s->walking || !s->dock_checked || pilot_slots[k-1].dead || pstart[k].kind==PSTART_FOOT || pfslot_ship_docked(s->ship)) continue;   /* a post: its pilot's ship */
         if(!pslot_enter(k)) return pfslot_fail("slot_undock_scope");
         const int taken=pfslot_take(k);
         if(taken==1) {s->docked=0;InterlockedIncrement64(&pfslot_dock_takes);}
@@ -732,11 +813,12 @@ static volatile LONG64 pfslot_walk_keys,pfslot_seat_clicks;   /* the key while w
 static int pfslot_get_up(unsigned k,double now,uint32_t value) {
     pslot_slot *s=k>=2 && k<=PILOT_SLOTS?&pslots[k]:NULL;pfslot_slot *f=s?&pfslots[k]:NULL;
     if(!s || !pfslot_armed || pstk_scope_slot!=k || !pslot_frame_thread()) return pfslot_fail("slot_scope");
-    if(value && value!=PFOOT_SEAT_CLICK) return pfslot_fail("slot_getup_value");
+    if(value && (value&0xffu)!=PFOOT_SEAT_CLICK) return pfslot_fail("slot_getup_value");
     InterlockedIncrement64(&f->getups);
-    if(value) {   /* its click on its own seat: the sit-down while it walks, nothing seated */
+    if(value) {   /* its click on its own seat: the sit-down while it walks, nothing seated; above the low byte the seat's
+                   * control position plus one (lockstep_ui_compslot.h uics_seat_record; 0: the pilot's seat) */
         InterlockedIncrement64(&pfslot_seat_clicks);
-        if(f->walking) return pfslot_sit_down(k);
+        if(f->walking) return pfslot_sit_down_at(k,(value>>8)?(int)(value>>8)-1:0);
         InterlockedIncrement64(&f->ignored);return 1;
     }
     if(f->walking) {InterlockedIncrement64(&f->ignored);InterlockedIncrement64(&pfslot_walk_keys);return 1;}   /* as X4's own player: nothing */
@@ -765,11 +847,13 @@ static int pfslot_get_up(unsigned k,double now,uint32_t value) {
         s->controller=NULL;
         if(fault) return pfslot_fail("slot_release_fault");
     }
-    phelm_stand(k);   /* 716e20's signal to the ship's NPC pilot: back to its chair (lockstep_pilot_helm.h) */
-    if(phelm_failed) return 0;
+    if(!s->aboard) {   /* another ship's post: its NPC pilot is none of this slot's */
+        phelm_stand(k);   /* 716e20's signal to the ship's NPC pilot: back to its chair (lockstep_pilot_helm.h) */
+        if(phelm_failed) return 0;
+    }
     int placed=0;
     if(!pfslot_stand(k,now,1,&placed)) return 0;
-    if(from_dock) {s->docked=0;InterlockedIncrement64(&pfslot_dock_getups);}
+    if(from_dock) {s->docked=0;InterlockedIncrement64(s->at_post?&pfslot_post_getups:&pfslot_dock_getups);s->at_post=0;s->aboard=NULL;}
     else pvehk_control(k,0);   /* MD: its player left the ship's controls */
     InterlockedIncrement64(placed?&f->placed:&f->unplaced);
     if(placed==2) InterlockedIncrement64(&f->tagged);
@@ -1047,10 +1131,15 @@ static int pfslot_status(char *out,size_t capacity) {
         (long long)pfslot_seeded,(long long)pfslot_unseeded,(long long)pfslot_settled,pfslot_settle_on,pfslot_seed_on,(long long)pfslot_seat_clicks,(long long)pfslot_walk_keys);
     {   unsigned docked=0;   /* docked seats (mask) / takes after an undocking / sit-downs and get-ups in a docked ship */
         for(unsigned k=2;k<=PILOT_SLOTS;k++) if(pslots[k].seated && pslots[k].docked) docked|=1u<<(k-1);
-        int more=n>0 && (size_t)n<capacity?snprintf(out+n,capacity-(size_t)n," docked=%x/%lld/%lld/%lld dock_inside=%lld reseat=%lld/%lld docked_seats=%lld",docked,(long long)pfslot_dock_takes,
-            (long long)pfslot_dock_sits,(long long)pfslot_dock_getups,(long long)pfslot_dock_inside,(long long)pfslot_reseats,(long long)pfslot_foreign,(long long)pslot_docked_seats):-1;   /* answers 'docked' for a ship inside a container */
+        int more=n>0 && (size_t)n<capacity?snprintf(out+n,capacity-(size_t)n," docked=%x/%lld/%lld/%lld dock_inside=%lld reseat=%lld/%lld docked_seats=%lld dock_left=%lld",docked,(long long)pfslot_dock_takes,
+            (long long)pfslot_dock_sits,(long long)pfslot_dock_getups,(long long)pfslot_dock_inside,(long long)pfslot_reseats,(long long)pfslot_foreign,(long long)pslot_docked_seats,(long long)pfslot_dock_leftovers):-1;   /* answers 'docked' for a ship inside a container */
         if(more<0) return 0;
         n+=more;
+        {   unsigned posts=0;   /* slots at a secondary post (mask) / sit-downs at a post / get-ups from one */
+            for(unsigned k=2;k<=PILOT_SLOTS;k++) if(pslots[k].seated && pslots[k].at_post) posts|=1u<<(k-1);
+            if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," posts=%x/%lld/%lld aboard=%lld",posts,(long long)pfslot_post_sits,
+                                                      (long long)pfslot_post_getups,(long long)pfslot_aboard_sits);
+        }
         /* per docked seat: its ship's controller (vtable RVA), X4's own answer about its dock, the one-time check */
         for(unsigned k=2;k<=PILOT_SLOTS && n>0 && (size_t)n<capacity;k++) if(pslots[k].seated && pslots[k].docked && pslots[k].ship && pnat_base) {
             unsigned char *c=NULL,*dock=NULL;void *vt=NULL;int fault=0;

@@ -7,6 +7,19 @@
  *       probe   diagnostic (the quick check): in every render-only frame one live bullet of the zone 5 m aside along its
  *               own x axis through rdisp_override, nothing else (a tracer that jumps sideways in a PrintWindow burst
  *               proves that X4 draws bullets from their view cache's pose block).
+ *   native_gate_render_shots_bend = true (default with 'lead') | false: a shot at the own ship meets it where it is drawn.
+ *       The own ship is drawn ahead of where it is simulated by the input delay (45 m at 157 m/s and 286 ms), and a bullet
+ *       that hits the simulated ship passed that far behind the drawn one. Drawn ahead like the ship, a bullet would be a
+ *       delay's flight out of its gun when first seen (714 m at 2,500 m/s: in a quarter of the recorded duel samples the
+ *       enemy was closer). So it is drawn in its own time and bent: shifted by a growing part of the own ship's lead, none at
+ *       its first sample (the gun), all of it at its closest approach to the simulated ship, from where it keeps it. It
+ *       meets the drawn ship in the moment of the hit, and one that misses by 20 m misses the drawn ship by 20 m. The part
+ *       (rshot_bend_weight) is age/(age + time to the closest approach), times how near it passes (all within
+ *       RSHOT_BEND_NEAR, none from RSHOT_BEND_FAR on), times how short the lead is (travel drive's is not bent to). None for
+ *       a shot whose closest approach was before its first sample (a wingman's flying away), for the own ship's shots and
+ *       outside the camera's zone. A hard dodge moves the lead and the bullets near the ship with it: they do hit, the
+ *       simulated ship has not dodged yet. Not covered: missiles, beams (no U::Bullet), X4's hit effects in the world.
+ *       Status bent=, bend_m=last/max.
  * Needs native_gate_render_motion (stage 3: its offset, its zone and its step sample) and the bullet Move wrapper
  * (lockstep_bullet.h, native_gate_bullet_rng or native_gate_bullet_diag).
  * Found 24 Nov (player 2: projectiles stutter). A U::Bullet (vtable 0x2c42ac8) moves only in its Move (vtable +0x1510,
@@ -49,9 +62,13 @@
 #define RSHOT_GAP 4u                     /* steps between two samples of a bullet that still give its motion */
 #define RSHOT_TAU 0.15                   /* s: how fast an own shot's lead fades */
 #define RSHOT_PROBE_M 5.0
+#define RSHOT_BEND_NEAR 100.0            /* m: a shot that passes the own ship this near is bent by the whole lead ... */
+#define RSHOT_BEND_FAR 400.0             /* ... and none from here on */
+#define RSHOT_BEND_LEAD 300.0            /* m: a lead up to this is bent to ... */
+#define RSHOT_BEND_LEAD_MAX 400.0        /* ... and none from here on */
 enum {RSHOT_OFF,RSHOT_LEAD,RSHOT_MOTION,RSHOT_PROBE};
 typedef struct {
-    unsigned char *object,*block;uint64_t id,tick,first;
+    unsigned char *object,*block,*zone;uint64_t id,tick,first;   /* zone: its cached parent at the sample */
     float pose[16];double dp[3],w[3];
     unsigned own;                        /* 1..PILOT_SLOTS: fired by that slot's ship; 0 */
     unsigned char motion,snap;
@@ -81,7 +98,8 @@ static uint64_t rshot_noted,rshot_notes_capped,rshot_samples,rshot_sample_skip,r
 static uint64_t rshot_elsewhere,rshot_no_block,rshot_first,rshot_moved,rshot_snaps,rshot_reparented,rshot_frames,rshot_swapped;
 static uint64_t rshot_restores,rshot_stale,rshot_gone,rshot_clamped,rshot_own,rshot_probe,rshot_probe_refused,rshot_full,rshot_foreign,rshot_nested;
 static uint64_t rshot_sample_us,rshot_sample_us_sum,rshot_sample_us_max,rshot_apply_us,rshot_apply_us_sum,rshot_apply_us_max;
-static double rshot_lead_last,rshot_lead_max,rshot_disp_max;
+static double rshot_lead_last,rshot_lead_max,rshot_disp_max,rshot_bend_last,rshot_bend_max;
+static uint64_t rshot_bent;static int rshot_bend_rule=1;   /* native_gate_render_shots_bend */
 static const struct {unsigned rva,size;const char *sha;} rshot_pin_table[]={
     {0xd4f090u,0x1acu,"1690c279aeac79136f9234dd4f6144e59e653bb06a3c6dc101d3b4b67b397a5f"},   /* U::Bullet Move */
     {0xced70u,0xb8u,"3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36"},     /* ComponentRegistry::Find */
@@ -184,15 +202,22 @@ static void rshot_sample(void) {
         if(!sample_read(object+RDISP_ID,&id,8) || rshot_live(id)!=object) {++rshot_dead;continue;}
         if(rradar_vt(object)!=RSHOT_VTABLE) {++rshot_not_bullet;continue;}
         unsigned char *vc=rdisp_vc(object,bank);
-        if(!sample_read(vc,&parent,8) || parent!=rdisp_zone) {++rshot_elsewhere;continue;}
+        /* The camera's zone, or another zone of the sector in stage 3's reach (rdisp_sample_far, 4 Dec: a fight a few
+         * kilometres off is in a zone of its own, and its bullets stood still between the steps). */
+        const rdisp_xf *zxf=NULL;
+        if(!sample_read(vc,&parent,8) || (parent!=rdisp_zone && !(zxf=rdisp_far_zone(parent)))) {++rshot_elsewhere;continue;}
         if(!sample_read(vc+RDISP_VC_BLOCK,&it->block,8) || !it->block || ((uintptr_t)it->block&15) || !sample_read(it->block,it->pose,64) ||
            !rdisp_finite(it->pose)) {++rshot_no_block;continue;}
-        it->object=object;it->id=id;it->tick=stats.issued;it->first=stats.issued;it->motion=it->snap=0;it->own=0;
+        if(zxf) {
+            if(!rdisp_far_within(zxf,it->pose,RDISP_FAR_M)) {++rshot_elsewhere;continue;}
+            ++rdisp_far_shots;
+        }
+        it->object=object;it->zone=parent;it->id=id;it->tick=stats.issued;it->first=stats.issued;it->motion=it->snap=0;it->own=0;
         memset(it->dp,0,sizeof(it->dp));memset(it->w,0,sizeof(it->w));
         int k=rshot_valid?rshot_lookup(rshot_gen,object):-1;
         if(k>=0) {
             const rshot_item *p=&rshot_items[rshot_gen][k];
-            if(p->id!=id) {++rshot_reparented;k=-1;}
+            if(p->id!=id || p->zone!=parent) {++rshot_reparented;k=-1;}   /* another zone: other coordinates, no motion from it */
             else {
                 it->first=p->first;it->own=p->own;
                 const uint64_t gap=stats.issued-p->tick;
@@ -212,16 +237,36 @@ static void rshot_sample(void) {
     QueryPerformanceCounter(&t1);
     rshot_sample_us=rf_us(t1.QuadPart-t0.QuadPart);rshot_sample_us_sum+=rshot_sample_us;if(rshot_sample_us>rshot_sample_us_max) rshot_sample_us_max=rshot_sample_us;
 }
+/* The part (0..1) of the own ship's lead (m) an incoming shot is drawn shifted by: rel and vel, its place and its motion a step
+ * against the simulated ship; age, the steps since its first sample. Continuous along its flight. */
+static double rshot_bend_weight(const double rel[3],const double vel[3],double age,double lead) {
+    const double vv=predict_dot3(vel,vel),tc=vv>1e-6?-predict_dot3(rel,vel)/vv:0.0;
+    if(!(vv>1e-6) || !(age>=0) || !isfinite(tc) || !(lead<RSHOT_BEND_LEAD_MAX)) return 0.0;
+    double part;
+    if(tc>0) part=age/(age+tc);
+    else if(-tc<=age) part=1.0;
+    else return 0.0;   /* its closest approach was before it was there: it flies away */
+    double miss[3];for(unsigned j=0;j<3;j++) miss[j]=rel[j]+tc*vel[j];
+    const double close_by=(RSHOT_BEND_FAR-rdisp_norm3(miss))/(RSHOT_BEND_FAR-RSHOT_BEND_NEAR),size=(RSHOT_BEND_LEAD_MAX-lead)/(RSHOT_BEND_LEAD_MAX-RSHOT_BEND_LEAD);
+    if(!(close_by>0)) return 0.0;
+    return part*(close_by<1?close_by:1.0)*(size<1?size:1.0);
+}
+/* gate.render_shots_bend(on): before gate.render_shots; afterwards the same value only. */
+static int rshot_bend_set(int on,int started) {
+    if(on!=0 && on!=1) return 0;
+    if(started) return rshot_bend_rule==on;
+    rshot_bend_rule=on;return 1;
+}
 /* A ship's lead over the world's timeline in this call: the drawn pose (the predictor's) minus the engine's advanced by s
  * along its step motion (stage 3's sample of it); 0 when that slot's ship is not drawn ahead in the camera's zone. */
-static int rshot_lead_of(unsigned own,double s,double lead[3]) {
+static int rshot_lead_at(unsigned own,double s,double lead[3],double at[3],double step[3]) {   /* at: its place in that timeline; step: its motion a step */
     const unsigned j=own-1;unsigned char *ship=j<PILOT_SLOTS?pilot_slots[j].object:NULL,*parent=NULL,*block=NULL;float sim[16];
     if(!opred_open || !ship || !opred_open_at[j] || opred_open_object[j]!=ship || !sample_read(rdisp_vc(ship,rdisp_bank),&parent,8) ||
        parent!=rdisp_zone || !sample_read((const void*)opred_open_at[j],&block,8) || block!=(unsigned char*)opred_blocks[j] ||
        !sample_read(opred_open_saved[j],sim,64) || !rdisp_finite(sim)) return 0;
     double dp[3]={0,0,0};int k=rdisp_items_valid?rdisp_lookup(rdisp_gen,ship):-1;
     if(k>=0 && rdisp_items[rdisp_gen][k].motion && !rdisp_items[rdisp_gen][k].snap) memcpy(dp,rdisp_items[rdisp_gen][k].dp,sizeof(dp));
-    for(unsigned i=0;i<3;i++) lead[i]=(double)opred_blocks[j][i]-((double)sim[i]+s*dp[i]);
+    for(unsigned i=0;i<3;i++) {step[i]=dp[i];at[i]=(double)sim[i]+s*dp[i];lead[i]=(double)opred_blocks[j][i]-at[i];}
     return isfinite(lead[0]) && isfinite(lead[1]) && isfinite(lead[2]) && rdisp_norm3(lead)<=RDISP_SNAP_POSITION;
 }
 static int rshot_swap_in(unsigned char *vc,unsigned char *engine,const float pose[16]) {
@@ -240,13 +285,16 @@ static int rshot_enter(void) {
     if(rshot_open) {++rshot_nested;rshot_fail("nested");return 0;}
     LARGE_INTEGER t0,t1;QueryPerformanceCounter(&t0);
     const double s=rshot_s;const unsigned count=rshot_count[rshot_gen];const rshot_item *items=rshot_items[rshot_gen];
-    double leads[PILOT_SLOTS][3];int lead_ok[PILOT_SLOTS];
-    for(unsigned j=0;j<PILOT_SLOTS;j++) lead_ok[j]=rshot_mode==RSHOT_LEAD && rshot_lead_of(j+1,s,leads[j]);
+    double leads[PILOT_SLOTS][3],at[PILOT_SLOTS][3],step[PILOT_SLOTS][3];int lead_ok[PILOT_SLOTS];
+    for(unsigned j=0;j<PILOT_SLOTS;j++) lead_ok[j]=rshot_mode==RSHOT_LEAD && rshot_lead_at(j+1,s,leads[j],at[j],step[j]);
+    const unsigned me=stats.slot>=1 && stats.slot<=PILOT_SLOTS?stats.slot:0;   /* the player this client draws for */
+    const int bends=rshot_bend_rule && me && lead_ok[me-1];const double my_lead=bends?rdisp_norm3(leads[me-1]):0.0;
     rshot_open_thread=GetCurrentThreadId();rshot_open=1;
     for(unsigned i=0;i<count;i++) {
         const rshot_item *it=&items[i];
-        const int lead=it->own && lead_ok[it->own-1];
-        if(!(it->motion && s!=0) && !lead) continue;
+        const int lead=it->own && it->zone==rdisp_zone && lead_ok[it->own-1];   /* the lead is in the camera zone's coordinates */
+        const int bend=bends && it->motion && it->own!=me && it->zone==rdisp_zone;
+        if(!(it->motion && s!=0) && !lead && !bend) continue;
         unsigned char *vc=rdisp_vc(it->object,rdisp_bank),*block=NULL;float now[16],shown[16];
         if(rshot_live(it->id)!=it->object) {++rshot_gone;continue;}
         if(!sample_read(vc+RDISP_VC_BLOCK,&block,8) || block!=it->block || !sample_read(block,now,64) || memcmp(now,it->pose,64)) {++rshot_stale;continue;}
@@ -255,12 +303,23 @@ static int rshot_enter(void) {
         if(se<earliest) {se=earliest;++rshot_clamped;}
         rdisp_xf b,d;rdisp_xf_from(it->pose,&b);
         if(it->motion) rdisp_advance(&b,it->dp,it->w,se,&d);else d=b;
-        double moved=it->motion?fabs(se)*rdisp_norm3(it->dp):0.0;
+        double moved=it->motion?fabs(se)*rdisp_norm3(it->dp):0.0,part=0.0;
+        if(bend) {   /* against the simulated ship at the same display time, before any shift */
+            double rel[3],vel[3];
+            for(unsigned j=0;j<3;j++) {rel[j]=d.t[j]-at[me-1][j];vel[j]=it->dp[j]-step[me-1][j];}
+            part=rshot_bend_weight(rel,vel,(double)(rshot_tick-it->first)+se,my_lead);
+            if(!(part>0) && !lead && s==0) continue;   /* nothing to draw otherwise */
+        }
         if(lead) {
             const double age=((double)(rshot_tick-it->first)+se)/(gate_tick_hz?(double)gate_tick_hz:30.0),fade=exp(-(age>0?age:0)/RSHOT_TAU);
             double shift[3];for(unsigned j=0;j<3;j++) {shift[j]=fade*leads[it->own-1][j];d.t[j]+=shift[j];}
             rshot_lead_last=rdisp_norm3(shift);if(rshot_lead_last>rshot_lead_max) rshot_lead_max=rshot_lead_last;
             ++rshot_own;
+        }
+        if(part>0) {
+            for(unsigned j=0;j<3;j++) d.t[j]+=part*leads[me-1][j];
+            rshot_bend_last=part*my_lead;if(rshot_bend_last>rshot_bend_max) rshot_bend_max=rshot_bend_last;
+            ++rshot_bent;
         }
         if(moved>rshot_disp_max) rshot_disp_max=moved;
         memcpy(shown,it->pose,64);rdisp_xf_to(&d,shown);
@@ -326,7 +385,7 @@ static int rshot_status(char *out,size_t capacity) {
         "mode=%s armed=%d active=%ld stage=%s why=%s noted=%llu notes_capped=%llu samples=%llu sample_skip=%llu items=%u items_max=%llu capped=%llu "
         "dead=%llu not_bullet=%llu elsewhere=%llu no_block=%llu first=%llu moved=%llu snaps=%llu reparented=%llu frames=%llu swapped=%llu "
         "restores=%llu stale=%llu gone=%llu clamped=%llu own=%llu lead_m=%.3g/%.3g disp_m=%.4g probe=%llu probe_refused=%llu full=%llu "
-        "foreign=%llu nested=%llu failures=%lld restored=%d sample_us=%llu/%llu/%llu apply_us=%llu/%llu/%llu",
+        "foreign=%llu nested=%llu failures=%lld restored=%d sample_us=%llu/%llu/%llu apply_us=%llu/%llu/%llu bend=%d bent=%llu bend_m=%.3g/%.3g",
         rshot_mode_name(rshot_mode),rshot_armed,rshot_active,rshot_stage,rshot_why,(unsigned long long)rshot_noted,(unsigned long long)rshot_notes_capped,
         (unsigned long long)rshot_samples,(unsigned long long)rshot_sample_skip,rshot_valid?rshot_count[rshot_gen]:0u,(unsigned long long)rshot_items_max,
         (unsigned long long)rshot_capped,(unsigned long long)rshot_dead,(unsigned long long)rshot_not_bullet,(unsigned long long)rshot_elsewhere,
@@ -336,6 +395,7 @@ static int rshot_status(char *out,size_t capacity) {
         rshot_lead_last,rshot_lead_max,rshot_disp_max,(unsigned long long)rshot_probe,(unsigned long long)rshot_probe_refused,(unsigned long long)rshot_full,
         (unsigned long long)rshot_foreign,(unsigned long long)rshot_nested,(long long)rshot_failures,rshot_restored,
         (unsigned long long)rshot_sample_us,(unsigned long long)(rshot_samples?rshot_sample_us_sum/rshot_samples:0),(unsigned long long)rshot_sample_us_max,
-        (unsigned long long)rshot_apply_us,(unsigned long long)(rshot_frames?rshot_apply_us_sum/rshot_frames:0),(unsigned long long)rshot_apply_us_max);
+        (unsigned long long)rshot_apply_us,(unsigned long long)(rshot_frames?rshot_apply_us_sum/rshot_frames:0),(unsigned long long)rshot_apply_us_max,
+        rshot_bend_rule,(unsigned long long)rshot_bent,rshot_bend_last,rshot_bend_max);
     return n>0 && (size_t)n<capacity?n:0;
 }

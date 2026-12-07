@@ -1,4 +1,5 @@
 /* Actual production observers; owned memory and exceptions only, no game. */
+#define X4LAN_GATE_TEST   /* compile only what these tests reach (lockstep_gate.c) */
 #include "lockstep_gate.c"
 #ifdef NDEBUG
 #undef NDEBUG

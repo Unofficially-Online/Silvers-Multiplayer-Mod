@@ -26,7 +26,7 @@
  * D; D_c = M_Z' N_Z^-1 the camera's own change (N_Z the entry as it is now: M_Z, or G M_Z where rdisp_others re-hung this
  * camera in this call; the model is checked on its saved entries), and every entry X of the bank becomes D_c X: the zone's
  * entry ends at M_Z', the rest of the chain consistent with it. The written entries go back after the
- * original when each still holds what was written (else counted as foreign=, the entry left as it is: X4's own bank, as
+ * original when the bank still is what was written (else counted as foreign=, the whole bank left as it is: X4's own, as
  * rdisp_others); in a render-only frame the eye camera+0x890 that slot 10 recomputed goes back too. Nothing else is written:
  * not the controller, the holomap or the behavior. No simulation work reads the bank inside slot 10 (lockstep_render_display.h).
  * Status RENDER_RADAR (gate.render_radar_status): it names the camera (list index, pointers, the anchor's vtable, the chain's
@@ -53,6 +53,18 @@
  * the calls 0.25.2 turned, and by how much), and no call turns a camera by more than RRADAR_TURN_MAX (big=n/max, nothing
  * written; a heading near the vertical, where a small turn of the ship swings psi by up to pi, stays X4's own). Nothing is
  * kept from one call to the next.
+ * The holomap hangs in the ship (6 Dec, hand tests at 30 and 35 Hz, players 1 and 2): written=0 in whole games. The status
+ * rows' residuals against the ship's logged attitude, in every resting pose, pitches from -0.62 to 1.08 rad, player 1's too, to
+ * the digits printed: R_Z = O.r R_S R_S. (The levelling above was inferred from a ship at heading 0. The first fix of the day
+ * had Y(psi_S) for the first R_S, fitted to ships that flew nearly level: in the next hand test it held for player 1, parked
+ * level, and for player 2 only within 2 mrad of pitch.) So the camera in the SHIP, M_ship (its entry right below the zone's),
+ * is X4's camera, by the branch that keeps the focus's whole rotation, O.r R_S; the re-hang (rdisp_others) turned the picture's
+ * frame to the drawn ship but left the camera at the simulated rotation: in a turn the radar lagged the drawn ship by the whole
+ * lead and went on turning after the view had stopped. Model 'hung' (hung=n/of them by the whole rotation), tested first (a
+ * wrong yaw or full hit near heading 0 would turn it in the zone's frame): M_ship.r within RRADAR_MODEL_TOL of O.r F with F = R
+ * of S_R or, X4's other branch, Y(psi(S_R)); a level ship fits both and takes the one last told apart. Then, about
+ * c = t_ship - O.t F, M_ship' = O.r F_D and every entry becomes D_c X as above with D_c = M_ship' M_ship^-1: X4's camera for the
+ * drawn pose, turned by the lead only, never by the ship's whole rotation.
  * native_gate_render_radar = 'rotate_sim' is the 0.25.1 model (S only), for an A/B.
  * Pins (the gate's first tick; a mismatch stops the gate, 230 why=pins): rdisp's, the transform 0xda1f50, GetOffset 0x97a300,
  * vfunc13 0xdf9f10 and vfunc24 0xdfa040 (.pdata extents), and the vtable slots that lead to them. Nested entry: 230. */
@@ -72,9 +84,9 @@
 #define RRADAR_TURN_MAX 0.5              /* rad per call: more is never written (as rdisp's snap angle per step) */
 #define RRADAR_IMAGE_SIZE 0x6fa9000u
 enum {RRADAR_OFF,RRADAR_ROTATE,RRADAR_OBSERVE,RRADAR_ROTATE_SIM};   /* rotate_sim: 0.25.1's model (S only), A/B */
-enum {RRADAR_MODEL_NONE,RRADAR_MODEL_YAW,RRADAR_MODEL_FULL};
+enum {RRADAR_MODEL_NONE,RRADAR_MODEL_YAW,RRADAR_MODEL_FULL,RRADAR_MODEL_HUNG};
 typedef struct {
-    unsigned char *camera,*entries;unsigned count;int eye;
+    unsigned char *camera,*entries;unsigned count;int eye;rdisp_mark mark;
     unsigned char saved[RDISP_CHAIN_MAX][64],written[RDISP_CHAIN_MAX][64],eye_bytes[RDISP_EYE_BYTES];
 } rradar_camera;
 static int rradar_mode,rradar_armed,rradar_pending,rradar_pins_checked,rradar_restored=1,rradar_lag_on=1;
@@ -92,7 +104,8 @@ static struct {
 } rradar_seen;
 static uint64_t rradar_calls,rradar_idle,rradar_found,rradar_no_focus,rradar_table,rradar_frame_miss,rradar_level,rradar_identity;
 static uint64_t rradar_yaw,rradar_full_model,rradar_miss,rradar_rehung,rradar_written,rradar_restores,rradar_eye,rradar_foreign;
-static uint64_t rradar_cached,rradar_full,rradar_nested,rradar_lag,rradar_refill,rradar_other,rradar_big;
+static uint64_t rradar_cached,rradar_full,rradar_nested,rradar_lag,rradar_refill,rradar_other,rradar_big,rradar_hung,rradar_hung_whole;
+static int rradar_whole=1;   /* a hung radar last turned by the whole rotation, not the heading alone */
 static double rradar_lag_max,rradar_other_max,rradar_big_max;
 static double rradar_residual_last,rradar_residual_max,rradar_centre_err_max,rradar_d_last,rradar_d_max;
 static rdisp_stat rradar_d;
@@ -231,18 +244,33 @@ static int rradar_enter(void) {
         rdisp_xf o,mz,s,d;rdisp_xf_from(of,&o);rdisp_entry_pose(orig,z,f);rdisp_xf_from(f,&mz);rdisp_xf_from(sim_f,&s);rdisp_xf_from(drawn_f,&d);
         /* The pose the refill made the entry from: S_R = M_ship^-1 M_Z when the ship's own entry sits right below the zone's
          * (one refill pass, the same transforms); otherwise, and in rotate_sim, the published block S. */
-        rdisp_xf base=s;int refill=0;
+        rdisp_xf base=s,ms=mz;int refill=0;
         if(rradar_lag_on && z>=2 && rdisp_entry_key(orig,z-1)==ship) {
-            rdisp_xf ms,ms_inv;rdisp_entry_pose(orig,z-1,f);rdisp_xf_from(f,&ms);
+            rdisp_xf ms_inv;rdisp_entry_pose(orig,z-1,f);rdisp_xf_from(f,&ms);
             if(rdisp_inverse(&ms,&ms_inv)) {rdisp_compose(&ms_inv,&mz,&base);refill=1;++rradar_refill;}
         }
         /* The model: which frame X4 made this entry with from that pose (yaw first, as X4's default branch). */
         double yb[9],yd[9],pred[9],fs[9],fd[9],residual=1e30;int model=RRADAR_MODEL_NONE;
         const int headings=rradar_heading(&base,yb) && rradar_heading(&d,yd);
-        if(headings) {
-            predict_mul(o.r,yb,pred);residual=rradar_diff(pred,mz.r);
-            if(residual<=RRADAR_MODEL_TOL) {model=RRADAR_MODEL_YAW;memcpy(fs,yb,sizeof(fs));memcpy(fd,yd,sizeof(fd));}
-        } else ++rradar_level;
+        unsigned at=z;rdisp_xf mx=mz;   /* the entry the model is about, and its pose as the refill left it */
+        int whole=0;
+        if(refill) {   /* hung in the ship: the camera in the ship is X4's, by the whole rotation or the heading */
+            double by_whole,by_yaw=1e30;predict_mul(o.r,base.r,pred);by_whole=rradar_diff(pred,ms.r);
+            if(headings) {predict_mul(o.r,yb,pred);by_yaw=rradar_diff(pred,ms.r);}
+            residual=by_whole<by_yaw?by_whole:by_yaw;
+            const int w=by_whole<=RRADAR_MODEL_TOL,y=by_yaw<=RRADAR_MODEL_TOL;
+            if(w || y) {
+                if(w!=y) rradar_whole=w;
+                model=RRADAR_MODEL_HUNG;at=z-1;mx=ms;whole=w && (!y || rradar_whole);
+                memcpy(fs,whole?base.r:yb,sizeof(fs));memcpy(fd,whole?d.r:yd,sizeof(fd));
+            }
+        }
+        if(headings && !model) {
+            double yaw;predict_mul(o.r,yb,pred);yaw=rradar_diff(pred,mz.r);
+            if(yaw<residual) residual=yaw;
+            if(yaw<=RRADAR_MODEL_TOL) {model=RRADAR_MODEL_YAW;memcpy(fs,yb,sizeof(fs));memcpy(fd,yd,sizeof(fd));}
+        }
+        if(!headings) ++rradar_level;
         if(!model) {
             double full;predict_mul(o.r,base.r,pred);full=rradar_diff(pred,mz.r);
             if(full<residual) residual=full;
@@ -259,16 +287,16 @@ static int rradar_enter(void) {
             }
             ++rradar_miss;continue;
         }
-        if(model==RRADAR_MODEL_YAW) ++rradar_yaw;else ++rradar_full_model;
+        if(model==RRADAR_MODEL_HUNG) {++rradar_hung;rradar_hung_whole+=(unsigned)whole;} else if(model==RRADAR_MODEL_YAW) ++rradar_yaw;else ++rradar_full_model;
         if(refill) {   /* the refill's moment against the published block's */
             double ys[9],lag=-1.0;
-            if(model==RRADAR_MODEL_FULL) lag=rradar_angle(base.r,s.r);else if(rradar_heading(&s,ys)) lag=rradar_angle(fs,ys);
+            if(model==RRADAR_MODEL_FULL || whole) lag=rradar_angle(base.r,s.r);else if(rradar_heading(&s,ys)) lag=rradar_angle(fs,ys);
             if(lag>1e-6) {++rradar_lag;if(lag>rradar_lag_max) rradar_lag_max=lag;}
         }
         /* The centre the entry was made with, against X4's (diagnostic). */
         double centre[3],dr[9],e;float xc[4];
-        for(unsigned j=0;j<3;j++) centre[j]=mz.t[j]-(o.t[0]*fs[j]+o.t[1]*fs[3+j]+o.t[2]*fs[6+j]);
-        if(sample_read(holomap+RRADAR_CENTRE,xc,16) && isfinite(xc[0]) && isfinite(xc[1]) && isfinite(xc[2])) {
+        for(unsigned j=0;j<3;j++) centre[j]=mx.t[j]-(o.t[0]*fs[j]+o.t[1]*fs[3+j]+o.t[2]*fs[6+j]);
+        if(model!=RRADAR_MODEL_HUNG && sample_read(holomap+RRADAR_CENTRE,xc,16) && isfinite(xc[0]) && isfinite(xc[1]) && isfinite(xc[2])) {
             double v[3]={centre[0]-xc[0],centre[1]-xc[1],centre[2]-xc[2]};e=rdisp_norm3(v);if(e>rradar_centre_err_max) rradar_centre_err_max=e;
         }
         rradar_tmul(fs,fd,dr);
@@ -279,9 +307,9 @@ static int rradar_enter(void) {
         if(rradar_mode!=RRADAR_ROTATE) continue;   /* observe: measured, nothing written */
         /* M_Z' from the refill's entry; the change from the entry as it is now (rdisp_others may have re-hung it: the zone's
          * entry then ends at M_Z' all the same, and everything above and below it stays consistent with it). */
-        rdisp_xf mz_new,mz_now,mz_inv,change;predict_mul(mz.r,dr,mz_new.r);
-        for(unsigned j=0;j<3;j++) mz_new.t[j]=(mz.t[0]-centre[0])*dr[j]+(mz.t[1]-centre[1])*dr[3+j]+(mz.t[2]-centre[2])*dr[6+j]+centre[j];
-        rdisp_entry_pose(bytes,z,f);rdisp_xf_from(f,&mz_now);
+        rdisp_xf mz_new,mz_now,mz_inv,change;predict_mul(mx.r,dr,mz_new.r);
+        for(unsigned j=0;j<3;j++) mz_new.t[j]=(mx.t[0]-centre[0])*dr[j]+(mx.t[1]-centre[1])*dr[3+j]+(mx.t[2]-centre[2])*dr[6+j]+centre[j];
+        rdisp_entry_pose(bytes,at,f);rdisp_xf_from(f,&mz_now);
         if(!rdisp_inverse(&mz_now,&mz_inv)) {++rradar_table;continue;}
         rdisp_compose(&mz_new,&mz_inv,&change);
         if(rradar_camera_count>=RRADAR_CAMERAS) {++rradar_full;break;}
@@ -293,6 +321,8 @@ static int rradar_enter(void) {
         }
         if(!render) {uint64_t blocks=0;if(sample_read(camera+RDISP_CAMERA_BLOCKS,&blocks,8) && blocks) ++rradar_cached;}
         w->eye=render && sample_read(camera+RDISP_EYE,w->eye_bytes,RDISP_EYE_BYTES);
+        rdisp_mark_set(&w->mark,camera,entries,anchor,bank,w->count,bytes);
+        for(unsigned i=0;i<count;i++) rdisp_mark_pose(&w->mark,i,w->written[i]);
         for(unsigned i=0;i<count;i++) memcpy(entries+i*RDISP_ENTRY+RDISP_ENTRY_POSE,w->written[i],64);
         ++rradar_camera_count;++rradar_written;
     }
@@ -304,13 +334,10 @@ static int rradar_enter(void) {
 static void rradar_leave(int entered) {
     if(!entered) return;
     for(unsigned n=rradar_camera_count;n-->0;) {
-        rradar_camera *w=&rradar_cameras[n];int foreign=0;
-        for(unsigned i=0;i<w->count;i++) {
-            unsigned char *pose=w->entries+i*RDISP_ENTRY+RDISP_ENTRY_POSE;
-            if(memcmp(pose,w->written[i],64)) {foreign=1;continue;}
-            memcpy(pose,w->saved[i],64);
-        }
-        if(foreign) ++rradar_foreign;else ++rradar_restores;
+        rradar_camera *w=&rradar_cameras[n];
+        if(!rdisp_mark_kept(&w->mark)) {++rradar_foreign;continue;}   /* X4 replaced it in this call: X4's, whole */
+        for(unsigned i=0;i<w->count;i++) memcpy(w->entries+i*RDISP_ENTRY+RDISP_ENTRY_POSE,w->saved[i],64);
+        ++rradar_restores;
         if(w->eye) {memcpy(w->camera+RDISP_EYE,w->eye_bytes,RDISP_EYE_BYTES);++rradar_eye;}
     }
     rradar_camera_count=0;rradar_open=0;
@@ -363,7 +390,7 @@ static int rradar_status(char *out,size_t capacity) {
         "model=%llu/%llu/%llu residual=%.3g/%.3g centre_err=%.3g identity=%llu rehung=%llu written=%llu restores=%llu eye=%llu foreign=%llu "
         "cached=%llu full=%llu nested=%llu d_mrad=%.3f/%.3f/%.3f d_n=%llu failures=%lld restored=%d "
         "camera=%u:%llx anchor=%llx:%x holomap=%llx focus=%llx ship=%llx zone=%llx@%u count=%u chain=%s model_last=%s lag=%llu/%.3g "
-        "refill=%llu other=%llu/%.3g big=%llu/%.3g",
+        "refill=%llu other=%llu/%.3g big=%llu/%.3g hung=%llu/%llu",
         rradar_mode_name(rradar_mode),rradar_armed,rradar_active,rradar_stage,rradar_why,(unsigned long long)rradar_calls,(unsigned long long)rradar_idle,
         (unsigned long long)rradar_found,(unsigned long long)rradar_no_focus,(unsigned long long)rradar_table,(unsigned long long)rradar_frame_miss,
         (unsigned long long)rradar_level,(unsigned long long)rradar_yaw,(unsigned long long)rradar_full_model,(unsigned long long)rradar_miss,
@@ -374,8 +401,8 @@ static int rradar_status(char *out,size_t capacity) {
         rradar_seen.index,(unsigned long long)(uintptr_t)rradar_seen.camera,(unsigned long long)(uintptr_t)rradar_seen.anchor,rradar_seen.anchor_vt,
         (unsigned long long)(uintptr_t)rradar_seen.holomap,(unsigned long long)rradar_seen.focus,(unsigned long long)(uintptr_t)rradar_seen.ship,
         (unsigned long long)(uintptr_t)rradar_seen.zone,rradar_seen.zone_at,rradar_seen.count,chain,
-        rradar_seen.model==RRADAR_MODEL_YAW?"yaw":rradar_seen.model==RRADAR_MODEL_FULL?"full":"none",
+        rradar_seen.model==RRADAR_MODEL_YAW?"yaw":rradar_seen.model==RRADAR_MODEL_FULL?"full":rradar_seen.model==RRADAR_MODEL_HUNG?"hung":"none",
         (unsigned long long)rradar_lag,rradar_lag_max,(unsigned long long)rradar_refill,(unsigned long long)rradar_other,rradar_other_max,
-        (unsigned long long)rradar_big,rradar_big_max);
+        (unsigned long long)rradar_big,rradar_big_max,(unsigned long long)rradar_hung,(unsigned long long)rradar_hung_whole);
     return n>0 && (size_t)n<capacity?n:0;
 }
