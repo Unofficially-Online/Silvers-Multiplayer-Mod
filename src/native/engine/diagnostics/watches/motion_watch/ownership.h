@@ -59,15 +59,14 @@ static void motion_order_restore(void) {
 }
 static int motion_order_row(uint64_t index, char *out, size_t cap) {
     LONG64 count = InterlockedCompareExchange64(&motion_order_rows, 0, 0);
-    int n;
+    status_row row = status_begin(out, cap);
     if (!motion_order_ring || (LONG64)index >= count) {
         return 0;
     }
     if (count > (LONG64)MOTION_ORDER_RING && index < (uint64_t)(count - (LONG64)MOTION_ORDER_RING)) {
-        return (n = snprintf(out, cap, "index=%llu evicted=1", (unsigned long long)index)) > 0 &&
-                               (size_t)n < cap
-                       ? n
-                       : 0;
+        status_u64(&row, "index", index);
+        status_text(&row, "evicted", "1");
+        return status_end(&row);
     }
     const motion_order_row_t *r = &motion_order_ring[index % MOTION_ORDER_RING];
     if (InterlockedCompareExchange64((volatile LONG64 *)&r->ready, 0, 0) != (LONG64)index + 1) {
@@ -76,22 +75,31 @@ static int motion_order_row(uint64_t index, char *out, size_t cap) {
     char point[0xa1], ref[48];
     motion_watch_hex(point, r->point, 0x50);
     motion_ref_text(ref, r->ref);
-    n = snprintf(out, cap, "index=%llu tick=%llu saved=%016llx site=%08x chain=%08x,%08x ref=%s/%u point=%s",
-                 (unsigned long long)index, (unsigned long long)r->tick, (unsigned long long)r->saved,
-                 r->site, r->chain[0], r->chain[1], ref, r->connection, point);
-    return n > 0 && (size_t)n < cap ? n : 0;
+    status_u64(&row, "index", index);
+    status_u64(&row, "tick", r->tick);
+    status_hex64(&row, "saved", r->saved);
+    status_hex_digits(&row, "site", r->site, 8);
+    status_key(&row, "chain");
+    status_append_hex_digits(&row, r->chain[0], 8);
+    status_append_text(&row, ",");
+    status_append_hex_digits(&row, r->chain[1], 8);
+    status_key(&row, "ref");
+    status_append_text(&row, ref);
+    status_append_text(&row, "/");
+    status_append_uint(&row, r->connection);
+    status_text(&row, "point", point);
+    return status_end(&row);
 }
 static int motion_target_row(uint64_t index, char *out, size_t cap) {
     LONG64 count = InterlockedCompareExchange64(&motion_target_rows, 0, 0);
-    int n;
+    status_row row = status_begin(out, cap);
     if (!motion_target_ring || (LONG64)index >= count) {
         return 0;
     }
     if (count > (LONG64)MOTION_TARGET_RING && index < (uint64_t)(count - (LONG64)MOTION_TARGET_RING)) {
-        return (n = snprintf(out, cap, "index=%llu evicted=1", (unsigned long long)index)) > 0 &&
-                               (size_t)n < cap
-                       ? n
-                       : 0;
+        status_u64(&row, "index", index);
+        status_text(&row, "evicted", "1");
+        return status_end(&row);
     }
     const motion_target_row_t *r = &motion_target_ring[index % MOTION_TARGET_RING];
     if (InterlockedCompareExchange64((volatile LONG64 *)&r->ready, 0, 0) != (LONG64)index + 1) {
@@ -100,10 +108,20 @@ static int motion_target_row(uint64_t index, char *out, size_t cap) {
     char transform[0x81], ref[48];
     motion_watch_hex(transform, r->transform, 0x40);
     motion_ref_text(ref, r->ref);
-    n = snprintf(
-            out, cap,
-            "index=%llu tick=%llu saved=%016llx model=%08x flag=%x chain=%08x,%08x,%08x,%08x ref=%s transform=%s",
-            (unsigned long long)index, (unsigned long long)r->tick, (unsigned long long)r->saved, r->model_vt,
-            r->flag, r->chain[0], r->chain[1], r->chain[2], r->chain[3], ref, transform);
-    return n > 0 && (size_t)n < cap ? n : 0;
+    status_u64(&row, "index", index);
+    status_u64(&row, "tick", r->tick);
+    status_hex64(&row, "saved", r->saved);
+    status_hex_digits(&row, "model", r->model_vt, 8);
+    status_hex(&row, "flag", r->flag);
+    status_key(&row, "chain");
+    status_append_hex_digits(&row, r->chain[0], 8);
+    status_append_text(&row, ",");
+    status_append_hex_digits(&row, r->chain[1], 8);
+    status_append_text(&row, ",");
+    status_append_hex_digits(&row, r->chain[2], 8);
+    status_append_text(&row, ",");
+    status_append_hex_digits(&row, r->chain[3], 8);
+    status_text(&row, "ref", ref);
+    status_text(&row, "transform", transform);
+    return status_end(&row);
 }

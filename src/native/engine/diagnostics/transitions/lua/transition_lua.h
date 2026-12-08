@@ -30,39 +30,76 @@ static unsigned transition_ready(void) {
 }
 /* A state block " s<phase>=..." for a row; -1 when out is too small. */
 static int transition_state_format(const transition_state *s, unsigned phase, char *out, size_t capacity) {
-    int n = snprintf(out, capacity, " s%u=%016llx,%016llx,%llx,%llx,%llx,%llx,%llx,%llx,%x,%x,%u,%u,%s",
-                     phase, (unsigned long long)s->saved, (unsigned long long)s->runtime,
-                     (unsigned long long)s->object, (unsigned long long)s->controller,
-                     (unsigned long long)s->agent, (unsigned long long)s->slots,
-                     (unsigned long long)s->faction, (unsigned long long)s->model, s->controller_type,
-                     s->model_type, s->owns_agent, s->player, s->owner[0] ? s->owner : "-");
-    return n < 0 || (size_t)n >= capacity ? -1 : n;
+    status_row row = status_continue(out, capacity);
+    status_key_indexed(&row, "s", phase);
+    status_append_hex64(&row, s->saved);
+    status_append_text(&row, ",");
+    status_append_hex64(&row, s->runtime);
+    status_append_text(&row, ",");
+    status_append_hex_u64(&row, s->object);
+    status_append_text(&row, ",");
+    status_append_hex_u64(&row, s->controller);
+    status_append_text(&row, ",");
+    status_append_hex_u64(&row, s->agent);
+    status_append_text(&row, ",");
+    status_append_hex_u64(&row, s->slots);
+    status_append_text(&row, ",");
+    status_append_hex_u64(&row, s->faction);
+    status_append_text(&row, ",");
+    status_append_hex_u64(&row, s->model);
+    status_append_text(&row, ",");
+    status_append_hex(&row, s->controller_type);
+    status_append_text(&row, ",");
+    status_append_hex(&row, s->model_type);
+    status_append_text(&row, ",");
+    status_append_uint(&row, s->owns_agent);
+    status_append_text(&row, ",");
+    status_append_uint(&row, s->player);
+    status_append_text(&row, ",");
+    status_append_text(&row, s->owner[0] ? s->owner : "-");
+    return status_end_or_negative(&row);
 }
 #include "diagnostics/transitions/lua/transition_prebind_lua.h"
 /* Event e as PLAYER_TRANSITION with its two state blocks; -1 when out is too small. */
 static int transition_format(const transition_event *e, unsigned index, char *out, size_t capacity) {
-    int n = snprintf(
-            out, capacity,
-            "PLAYER_TRANSITION event=%u kind=%u tick=%llu enter=%llu leave=%llu parent=%llu thread=%u boot=%u caller=%x errors=%u arg=%u extra=%u queue=%llu enqueue=%llu queue_errors=%u queue_valid=%u transfer=%llu publication=%llu old=%llx new=%llx result=%llx old_owns=%u active0=%u active1=%u",
-            index, e->kind, (unsigned long long)e->tick, (unsigned long long)e->enter,
-            (unsigned long long)e->leave, (unsigned long long)e->parent, e->thread, e->boot, e->caller,
-            e->errors, e->arg, e->extra, (unsigned long long)e->queue, (unsigned long long)e->enqueue,
-            e->queue_errors, e->queue_valid, (unsigned long long)e->transfer,
-            (unsigned long long)e->publication, (unsigned long long)e->old_controller,
-            (unsigned long long)e->new_controller, (unsigned long long)e->result, e->old_owns_after,
-            e->active_before, e->active_after);
-    if (n < 0 || (size_t)n >= capacity) {
+    status_row row = status_begin(out, capacity);
+    status_word(&row, "PLAYER_TRANSITION");
+    status_uint(&row, "event", index);
+    status_uint(&row, "kind", e->kind);
+    status_u64(&row, "tick", e->tick);
+    status_u64(&row, "enter", e->enter);
+    status_u64(&row, "leave", e->leave);
+    status_u64(&row, "parent", e->parent);
+    status_uint(&row, "thread", e->thread);
+    status_uint(&row, "boot", e->boot);
+    status_hex(&row, "caller", e->caller);
+    status_uint(&row, "errors", e->errors);
+    status_uint(&row, "arg", e->arg);
+    status_uint(&row, "extra", e->extra);
+    status_u64(&row, "queue", e->queue);
+    status_u64(&row, "enqueue", e->enqueue);
+    status_uint(&row, "queue_errors", e->queue_errors);
+    status_uint(&row, "queue_valid", e->queue_valid);
+    status_u64(&row, "transfer", e->transfer);
+    status_u64(&row, "publication", e->publication);
+    status_hex_u64(&row, "old", e->old_controller);
+    status_hex_u64(&row, "new", e->new_controller);
+    status_hex_u64(&row, "result", e->result);
+    status_uint(&row, "old_owns", e->old_owns_after);
+    status_uint(&row, "active0", e->active_before);
+    status_uint(&row, "active1", e->active_after);
+    if (!status_fits(&row)) {
         return -1;
     }
     const transition_state *states[2] = {&e->before, &e->after};
     for (unsigned i = 0; i < 2; i++) {
-        int add = transition_state_format(states[i], i, out + n, capacity - (size_t)n);
+        int add = transition_state_format(states[i], i, status_at(&row), status_room(&row));
         if (add < 0) {
             return -1;
         }
-        n += add;
+        status_counted(&row, add);
     }
-    return n;
+    return status_length(&row);
 }
 
 /* ---- Configure ---- */
@@ -85,6 +122,17 @@ static int lua_player_transition_watch_config(lua_State *L) {
 
 /* ---- Status ---- */
 
+/* lua_player_transition_status's fields schema= to dropped= */
+static void lua_player_transition_status_schema(status_row *row) {
+    status_uint(row, "schema", transition_saved_count ? 2 : 1);
+    status_uint(row, "capacity", TRANSITION_MAX);
+    status_u64(row, "count", transition_count);
+    status_uint(row, "complete", transition_ready());
+    status_uint(row, "rows", transition_rows);
+    status_u64(row, "failures", transition_failures);
+    status_u64(row, "excluded", transition_excluded);
+    status_u64(row, "dropped", transition_dropped);
+}
 /* gate.player_transition_status(): the row PLAYER_TRANSITION_STOP; nil off the UI thread or too early. */
 static int lua_player_transition_status(lua_State *L) {
     if (GetCurrentThreadId() != ui_thread || !transition_started) {
@@ -96,39 +144,47 @@ static int lua_player_transition_status(lua_State *L) {
     unsigned sites = transition_sites, enabled = transition_enabled;
     ReleaseSRWLockShared(&transition_lock);
     char out[1536];
-    int n = snprintf(
-            out, sizeof(out),
-            "schema=%u capacity=%u count=%llu complete=%u rows=%u failures=%llu excluded=%llu dropped=%llu open=%llu peak=%llu restore_open=%llu sites=%u enabled=%u atomic_lease=0 generation_exclusion=0 faction_exclusion=0 early_import_coverage=0 raw_pointers=1",
-            transition_saved_count ? 2 : 1, TRANSITION_MAX, (unsigned long long)transition_count,
-            transition_ready(), transition_rows, (unsigned long long)transition_failures,
-            (unsigned long long)transition_excluded, (unsigned long long)transition_dropped,
-            (unsigned long long)open, (unsigned long long)peak, (unsigned long long)restore_open, sites,
-            enabled);
-    if (transition_saved_count && n > 0 && (size_t)n < sizeof(out)) {
-        n += snprintf(
-                out + n, sizeof(out) - (size_t)n,
-                " watches=%u bound=%u watch_failures=%llu import_calls=%llu prebind=%llu last=%u queue_calls=%llu queue_returns=%llu queue_other=%llu queue_unknown=%llu queue_failures=%llu tickets=%u outstanding=%u raw_world_coverage=0 watch_rows=%u ticket_rows=%u",
-                transition_saved_count, transition_saved_bound, (unsigned long long)transition_saved_failures,
-                (unsigned long long)transition_saved_import_calls,
-                (unsigned long long)transition_saved_prebind, transition_saved_last,
-                (unsigned long long)transition_saved_queue_calls,
-                (unsigned long long)transition_saved_queue_returns,
-                (unsigned long long)transition_saved_queue_other,
-                (unsigned long long)transition_saved_queue_unknown,
-                (unsigned long long)transition_saved_queue_failures, transition_saved_tickets_count,
-                transition_saved_outstanding(), transition_saved_watch_rows, transition_saved_ticket_rows);
+    status_row row = status_begin(out, sizeof(out));
+    lua_player_transition_status_schema(&row);
+    status_u64(&row, "open", open);
+    status_u64(&row, "peak", peak);
+    status_u64(&row, "restore_open", restore_open);
+    status_uint(&row, "sites", sites);
+    status_uint(&row, "enabled", enabled);
+    status_text(&row, "atomic_lease", "0");
+    status_text(&row, "generation_exclusion", "0");
+    status_text(&row, "faction_exclusion", "0");
+    status_text(&row, "early_import_coverage", "0");
+    status_text(&row, "raw_pointers", "1");
+    if (transition_saved_count && status_fits(&row)) {
+        status_uint(&row, "watches", transition_saved_count);
+        status_uint(&row, "bound", transition_saved_bound);
+        status_u64(&row, "watch_failures", transition_saved_failures);
+        status_u64(&row, "import_calls", transition_saved_import_calls);
+        status_u64(&row, "prebind", transition_saved_prebind);
+        status_uint(&row, "last", transition_saved_last);
+        status_u64(&row, "queue_calls", transition_saved_queue_calls);
+        status_u64(&row, "queue_returns", transition_saved_queue_returns);
+        status_u64(&row, "queue_other", transition_saved_queue_other);
+        status_u64(&row, "queue_unknown", transition_saved_queue_unknown);
+        status_u64(&row, "queue_failures", transition_saved_queue_failures);
+        status_uint(&row, "tickets", transition_saved_tickets_count);
+        status_uint(&row, "outstanding", transition_saved_outstanding());
+        status_text(&row, "raw_world_coverage", "0");
+        status_uint(&row, "watch_rows", transition_saved_watch_rows);
+        status_uint(&row, "ticket_rows", transition_saved_ticket_rows);
     }
-    if (n > 0 && (size_t)n < sizeof(out)) {
-        n += snprintf(
-                out + n, sizeof(out) - (size_t)n,
-                " exception_schema=1 direct_calls=%llu direct_returns=%llu direct_unwinds=%llu queue_exception_cleanup=0",
-                (unsigned long long)transition_direct_calls, (unsigned long long)transition_direct_returns,
-                (unsigned long long)transition_direct_unwinds);
+    if (status_fits(&row)) {
+        status_text(&row, "exception_schema", "1");
+        status_u64(&row, "direct_calls", transition_direct_calls);
+        status_u64(&row, "direct_returns", transition_direct_returns);
+        status_u64(&row, "direct_unwinds", transition_direct_unwinds);
+        status_text(&row, "queue_exception_cleanup", "0");
     }
-    if (n < 0 || (size_t)n >= sizeof(out)) {
+    if (!status_fits(&row)) {
         p_lua_pushnil(L);
     } else {
-        p_lua_pushlstring(L, out, (size_t)n);
+        p_lua_pushlstring(L, out, (size_t)status_length(&row));
     }
     return 1;
 }
@@ -169,19 +225,27 @@ static int lua_player_transition_ticket(lua_State *L) {
         after[i * 2 + 1] = digits[ticket.after[i] & 15];
     }
     before[32] = after[32] = 0;
-    int n = snprintf(
-            out, sizeof(out),
-            "PLAYER_TRANSITION_TICKET schema=2 ticket=%u state=%u saved=%016llx runtime=%016llx command=%llx agent=%llx enqueue=%llu dispatch=%llu mode=%u before=%s after=%s image=%llx raw_world_coverage=0",
-            (unsigned)number, ticket.state, (unsigned long long)watch.saved,
-            (unsigned long long)ticket.runtime, (unsigned long long)ticket.command,
-            (unsigned long long)ticket.agent, (unsigned long long)ticket.event,
-            (unsigned long long)ticket.dispatch, ticket.mode, before, after,
-            (unsigned long long)(uintptr_t)image);
-    if (n < 0 || (size_t)n >= sizeof(out)) {
+    status_row row = status_begin(out, sizeof(out));
+    status_word(&row, "PLAYER_TRANSITION_TICKET");
+    status_text(&row, "schema", "2");
+    status_uint(&row, "ticket", (unsigned)number);
+    status_uint(&row, "state", ticket.state);
+    status_hex64(&row, "saved", watch.saved);
+    status_hex64(&row, "runtime", ticket.runtime);
+    status_hex_u64(&row, "command", ticket.command);
+    status_hex_u64(&row, "agent", ticket.agent);
+    status_u64(&row, "enqueue", ticket.event);
+    status_u64(&row, "dispatch", ticket.dispatch);
+    status_uint(&row, "mode", ticket.mode);
+    status_text(&row, "before", before);
+    status_text(&row, "after", after);
+    status_hex_u64(&row, "image", (uintptr_t)image);
+    status_text(&row, "raw_world_coverage", "0");
+    if (!status_fits(&row)) {
         p_lua_pushnil(L);
     } else {
         ++transition_saved_ticket_rows;
-        p_lua_pushlstring(L, out, (size_t)n);
+        p_lua_pushlstring(L, out, (size_t)status_length(&row));
     }
     return 1;
 }
@@ -205,20 +269,24 @@ static int lua_player_transition_watch(lua_State *L) {
         return 1;
     }
     char out[1024];
-    int n = snprintf(
-            out, sizeof(out),
-            "PLAYER_TRANSITION_WATCH schema=2 index=%u type=%x macro=%s owner=%s generation=%u raw_world_coverage=0",
-            (unsigned)number, watch.initial_type, watch.macro, watch.owner,
-            (unsigned)((watch.runtime >> 25) & 0xffff));
-    if (n > 0 && (size_t)n < sizeof(out)) {
-        int add = transition_state_format(&watch.initial, 0, out + n, sizeof(out) - (size_t)n);
-        n = add < 0 ? -1 : n + add;
+    status_row row = status_begin(out, sizeof(out));
+    status_word(&row, "PLAYER_TRANSITION_WATCH");
+    status_text(&row, "schema", "2");
+    status_uint(&row, "index", (unsigned)number);
+    status_hex(&row, "type", watch.initial_type);
+    status_text(&row, "macro", watch.macro);
+    status_text(&row, "owner", watch.owner);
+    status_uint(&row, "generation", (unsigned)((watch.runtime >> 25) & 0xffff));
+    status_text(&row, "raw_world_coverage", "0");
+    if (status_fits(&row)) {
+        const int add = transition_state_format(&watch.initial, 0, status_at(&row), status_room(&row));
+        status_counted(&row, add);
     }
-    if (n < 0 || (size_t)n >= sizeof(out)) {
+    if (!status_fits(&row)) {
         p_lua_pushnil(L);
     } else {
         ++transition_saved_watch_rows;
-        p_lua_pushlstring(L, out, (size_t)n);
+        p_lua_pushlstring(L, out, (size_t)status_length(&row));
     }
     return 1;
 }

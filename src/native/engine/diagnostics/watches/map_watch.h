@@ -223,18 +223,18 @@ static uint32_t mwatch_vt(const unsigned char *object) {
     }
     return (uint32_t)(X4R(vt));
 }
-/* One MAP_WATCH row: the map, its input, the player camera, the head, the drawn-frame counts. */
-static int mwatch_row(char *out, size_t capacity) {
-    unsigned char *universe = NULL, *player = NULL;
-    uint64_t cameras = 0;
-    if (!mwatch_armed || !image || !sample_read(X4P(MWATCH_UNIVERSE), &universe, 8) || !universe ||
-        !sample_read(universe + MWATCH_LIST_COUNT, &cameras, 8) || cameras > MWATCH_LIST_MAX) {
-        return 0;
+/* Floats with a fixed number of decimals, comma-separated (a vector's x,y,z). */
+static void mwatch_append_floats(status_row *row, const float *values, unsigned count, int decimals) {
+    for (unsigned i = 0; i < count; i++) {
+        status_append_text(row, i ? "," : "");
+        status_append_fixed(row, values[i], decimals);
     }
-    sample_read(universe + MWATCH_CAMERA, &player, 8);
-    int n = 0, more;
-    unsigned char *map_camera = NULL, *holomap = NULL;
-    unsigned index = 0;
+}
+/* The first camera besides the player's whose controller is the map's: its holomap, the camera and its index
+ * in the universe's list; NULL when no map is open. */
+static unsigned char *mwatch_find_map(unsigned char *universe, unsigned char *player, uint64_t cameras,
+                                      unsigned char **map_camera, unsigned *index) {
+    unsigned char *holomap = NULL;
     for (uint64_t c = 0; c < cameras && !holomap; c++) {
         unsigned char *camera = NULL, *controller = NULL;
         if (!sample_read(universe + MWATCH_LIST + 8 * c, &camera, 8) || !camera || camera == player) {
@@ -245,54 +245,75 @@ static int mwatch_row(char *out, size_t capacity) {
             continue;
         }
         if (sample_read(controller + MWATCH_HOLOMAP, &holomap, 8) && holomap) {
-            map_camera = camera;
-            index = (unsigned)c;
+            *map_camera = camera;
+            *index = (unsigned)c;
         }
     }
-    if (holomap) {
-        uint64_t focus = 0;
-        float centre[4] = {0}, target[4] = {0}, rot[12] = {0}, rot_target[12] = {0}, dist[2] = {0};
-        unsigned char flag = 0;
-        sample_read(holomap + 0x2e0, &focus, 8);
-        sample_read(holomap + 0x320, centre, 16);
-        sample_read(holomap + 0x330, target, 16);
-        sample_read(holomap + 0x360, rot, 48);
-        sample_read(holomap + 0x390, rot_target, 48);
-        sample_read(holomap + 0x3dc, dist, 8);
-        sample_read(holomap + 0x454, &flag, 1);
-        more = snprintf(
-                out + n, capacity - (size_t)n,
-                "map=%u focus=%llx c=%.1f,%.1f,%.1f ct=%.1f,%.1f,%.1f rz=%.5f,%.5f,%.5f rzt=%.5f,%.5f,%.5f "
-                "rx=%.5f,%.5f,%.5f d=%.1f/%.1f f454=%u",
-                index, (unsigned long long)focus, centre[0], centre[1], centre[2], target[0], target[1],
-                target[2], rot[8], rot[9], rot[10], rot_target[8], rot_target[9], rot_target[10], rot[0],
-                rot[1], rot[2], dist[0], dist[1], flag);
-        if (more < 0 || (size_t)more >= capacity - (size_t)n) {
+    return holomap;
+}
+/* mwatch_row's map fields: the open map's holomap (map=- when none is open). 0 when the row was cut. */
+static int mwatch_row_map(status_row *row, unsigned char *universe, unsigned char *player, uint64_t cameras) {
+    unsigned char *map_camera = NULL;
+    unsigned index = 0;
+    unsigned char *holomap = mwatch_find_map(universe, player, cameras, &map_camera, &index);
+    if (!holomap) {
+        status_text(row, "map", "-");
+        if (!status_fits(row)) {
             return 0;
         }
-        n += more;
-        unsigned bank = 2;
-        unsigned char *entries = NULL, *anchor = NULL;
-        uint64_t count = 0;
-        float e1[16];
-        if (sample_read(X4P(MWATCH_READ_BANK), &bank, 4) && bank <= 1 &&
-            rdisp_table_of(map_camera, bank, &entries, &count, &anchor) &&
-            sample_read(entries + RDISP_ENTRY + RDISP_ENTRY_POSE, e1, 64)) {
-            more = snprintf(out + n, capacity - (size_t)n, " e1=%.2f,%.2f,%.2f/%.5f,%.5f,%.5f anchor=%x",
-                            e1[0], e1[1], e1[2], e1[12], e1[13], e1[14], mwatch_vt(anchor));
-            if (more < 0 || (size_t)more >= capacity - (size_t)n) {
-                return 0;
-            }
-            n += more;
-        }
-    } else {
-        more = snprintf(out + n, capacity - (size_t)n, "map=-");
-        if (more < 0 || (size_t)more >= capacity - (size_t)n) {
-            return 0;
-        }
-        n += more;
         ++mwatch_none;
+        return 1;
     }
+    uint64_t focus = 0;
+    float centre[4] = {0}, target[4] = {0}, rot[12] = {0}, rot_target[12] = {0}, dist[2] = {0};
+    unsigned char flag = 0;
+    sample_read(holomap + 0x2e0, &focus, 8);
+    sample_read(holomap + 0x320, centre, 16);
+    sample_read(holomap + 0x330, target, 16);
+    sample_read(holomap + 0x360, rot, 48);
+    sample_read(holomap + 0x390, rot_target, 48);
+    sample_read(holomap + 0x3dc, dist, 8);
+    sample_read(holomap + 0x454, &flag, 1);
+    status_uint(row, "map", index);
+    status_hex_u64(row, "focus", focus);
+    status_key(row, "c");
+    mwatch_append_floats(row, centre, 3, 1);
+    status_key(row, "ct");
+    mwatch_append_floats(row, target, 3, 1);
+    status_key(row, "rz");
+    mwatch_append_floats(row, &rot[8], 3, 5);
+    status_key(row, "rzt");
+    mwatch_append_floats(row, &rot_target[8], 3, 5);
+    status_key(row, "rx");
+    mwatch_append_floats(row, rot, 3, 5);
+    status_key(row, "d");
+    status_append_fixed(row, dist[0], 1);
+    status_append_text(row, "/");
+    status_append_fixed(row, dist[1], 1);
+    status_uint(row, "f454", flag);
+    if (!status_fits(row)) {
+        return 0;
+    }
+    unsigned bank = 2;
+    unsigned char *entries = NULL, *anchor = NULL;
+    uint64_t count = 0;
+    float e1[16];
+    if (sample_read(X4P(MWATCH_READ_BANK), &bank, 4) && bank <= 1 &&
+        rdisp_table_of(map_camera, bank, &entries, &count, &anchor) &&
+        sample_read(entries + RDISP_ENTRY + RDISP_ENTRY_POSE, e1, 64)) {
+        status_key(row, "e1");
+        mwatch_append_floats(row, e1, 3, 2);
+        status_append_text(row, "/");
+        mwatch_append_floats(row, &e1[12], 3, 5);
+        status_hex(row, "anchor", mwatch_vt(anchor));
+        if (!status_fits(row)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+/* mwatch_row's map input fields: the six input ranges and eight key states. 0 when the row was cut. */
+static int mwatch_row_keys(status_row *row) {
     float ranges[6] = {0};
     unsigned char states[8] = {0};
     /* each by its own RVA: the hotfix keeps these globals in another order (docs/X4-BUILDS.md) */
@@ -306,109 +327,160 @@ static int mwatch_row(char *out, size_t capacity) {
     for (unsigned i = 0; i < 8; i++) {
         sample_read(X4P(state_rva[i]), &states[i], 1);
     }
-    more = snprintf(out + n, capacity - (size_t)n,
-                    " in=%g,%g,%g,%g,%g,%g keys=%02x%02x%02x%02x%02x%02x%02x%02x", ranges[0], ranges[1],
-                    ranges[2], ranges[3], ranges[4], ranges[5], states[0], states[1], states[2], states[3],
-                    states[4], states[5], states[6], states[7]);
-    if (more < 0 || (size_t)more >= capacity - (size_t)n) {
+    status_key(row, "in");
+    for (unsigned i = 0; i < 6; i++) {
+        status_append_text(row, i ? "," : "");
+        status_append_general(row, ranges[i], 6);
+    }
+    status_key(row, "keys");
+    for (unsigned i = 0; i < 8; i++) {
+        status_append_hex_digits(row, states[i], 2);
+    }
+    return status_fits(row);
+}
+/* mwatch_row's player camera fields: its chain of movement links (how many are effects' shakes), mode, zoom,
+ * field of view and drawn pose. 0 when the row was cut. */
+static int mwatch_row_camera(status_row *row, unsigned char *player) {
+    int mode = -1;
+    float zoom = 0, fov = 0;
+    float e1[16];
+    unsigned bank = 2;
+    unsigned char *entries = NULL, *anchor = NULL;
+    uint64_t count = 0;
+    sample_read(player + 0x868, &mode, 4);
+    sample_read(player + 0x878, &zoom, 4);
+    sample_read(player + 0x85c, &fov, 4);
+    unsigned links = 0, shakes = 0;
+    unsigned char *link = NULL;
+    sample_read(player + 0x20, &link, 8);
+    while (link && links < 64) {
+        ++links;
+        if (mwatch_vt(link) == 0x2bae680u) {
+            ++shakes;
+        }
+        if (!sample_read(link + 0x80, &link, 8)) {
+            break;
+        }
+    }
+    status_key(row, "chain");
+    status_append_uint(row, links);
+    status_append_text(row, "/");
+    status_append_uint(row, shakes);
+    status_key(row, "cam");
+    status_append_int(row, mode);
+    status_append_text(row, "/");
+    status_append_fixed(row, zoom, 5);
+    status_append_text(row, "/");
+    status_append_fixed(row, fov, 5);
+    if (!status_fits(row)) {
         return 0;
     }
-    n += more;
+    if (sample_read(X4P(MWATCH_READ_BANK), &bank, 4) && bank <= 1 &&
+        rdisp_table_of(player, bank, &entries, &count, &anchor) &&
+        sample_read(entries + RDISP_ENTRY + RDISP_ENTRY_POSE, e1, 64)) {
+        status_key(row, "pe1");
+        mwatch_append_floats(row, e1, 3, 3);
+        status_append_text(row, "/");
+        mwatch_append_floats(row, &e1[12], 3, 5);
+        if (!status_fits(row)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+/* mwatch_row's head fields: the head-movement input, the heads on the player camera's chain (by slot), the
+ * first head's pose movement and its maximum since the last row, the UI head counts (taken). 0 when cut. */
+static int mwatch_row_heads(status_row *row, unsigned char *player) {
+    float hmi = -1;
+    char heads[40];
+    status_row head_list = status_begin(heads, sizeof(heads));
+    double um = 0, urad = 0;
+    unsigned char *link = NULL;
+    sample_read(X4P(MWATCH_HMI), &hmi, 4);
+    heads[0] = 0;
     if (player) {
-        int mode = -1;
-        float zoom = 0, fov = 0;
-        float e1[16];
-        unsigned bank = 2;
-        unsigned char *entries = NULL, *anchor = NULL;
-        uint64_t count = 0;
-        sample_read(player + 0x868, &mode, 4);
-        sample_read(player + 0x878, &zoom, 4);
-        sample_read(player + 0x85c, &fov, 4);
-        /* the camera's chain of movement links, and how many are effects' shakes */
-        unsigned links = 0, shakes = 0;
-        unsigned char *link = NULL;
         sample_read(player + 0x20, &link, 8);
-        while (link && links < 64) {
-            ++links;
-            if (mwatch_vt(link) == 0x2bae680u) {
-                ++shakes;
+    }
+    for (unsigned i = 0; link && i < 64; i++) {
+        if (mwatch_vt(link) == PWCAM_HEAD_VTABLE) {
+            unsigned char *owner = NULL;
+            const unsigned k = sample_read(link + HOWN_OWNER, &owner, 8) ? hown_slot_of(owner) : 0;
+            if (!head_list.length) {
+                float pose[16];
+                mwatch_head_pose(link, pose, &um, &urad);
             }
-            if (!sample_read(link + 0x80, &link, 8)) {
-                break;
+            if (status_has_room(&head_list, 4)) {
+                status_append_text(&head_list, head_list.length ? "+" : "");
+                status_append_char(&head_list, k ? (char)('0' + (k % 10)) : '?');
             }
         }
-        more = snprintf(out + n, capacity - (size_t)n, " chain=%u/%u cam=%d/%.5f/%.5f", links, shakes, mode,
-                        zoom, fov);
-        if (more < 0 || (size_t)more >= capacity - (size_t)n) {
-            return 0;
-        }
-        n += more;
-        if (sample_read(X4P(MWATCH_READ_BANK), &bank, 4) && bank <= 1 &&
-            rdisp_table_of(player, bank, &entries, &count, &anchor) &&
-            sample_read(entries + RDISP_ENTRY + RDISP_ENTRY_POSE, e1, 64)) {
-            more = snprintf(out + n, capacity - (size_t)n, " pe1=%.3f,%.3f,%.3f/%.5f,%.5f,%.5f", e1[0], e1[1],
-                            e1[2], e1[12], e1[13], e1[14]);
-            if (more < 0 || (size_t)more >= capacity - (size_t)n) {
-                return 0;
-            }
-            n += more;
+        if (!sample_read(link + 0x80, &link, 8)) {
+            break;
         }
     }
-    {
-        float hmi = -1;
-        char heads[40];
-        size_t h = 0;
-        double um = 0, urad = 0;
-        unsigned char *link = NULL;
-        sample_read(X4P(MWATCH_HMI), &hmi, 4);
-        heads[0] = 0;
-        if (player) {
-            sample_read(player + 0x20, &link, 8);
-        }
-        for (unsigned i = 0; link && i < 64; i++) {
-            if (mwatch_vt(link) == PWCAM_HEAD_VTABLE) {
-                unsigned char *owner = NULL;
-                const unsigned k = sample_read(link + HOWN_OWNER, &owner, 8) ? hown_slot_of(owner) : 0;
-                if (!h) {
-                    float pose[16];
-                    mwatch_head_pose(link, pose, &um, &urad);
-                }
-                if (h + 4 < sizeof(heads)) {
-                    h += (size_t)snprintf(heads + h, sizeof(heads) - h, "%s%c", h ? "+" : "",
-                                          k ? (char)('0' + (k % 10)) : '?');
-                }
-            }
-            if (!sample_read(link + 0x80, &link, 8)) {
-                break;
-            }
-        }
-        more = snprintf(out + n, capacity - (size_t)n,
-                        " hmi=%.2f head=%s hp=%.0f/%.0f hmax=%.0f/%.0f/%llu ui=%lld/%lld/%lld/%lld seat=%ld",
-                        hmi, h ? heads : "0", um, urad, mwatch_head_um, mwatch_head_urad,
-                        (unsigned long long)mwatch_head_moved,
-                        (long long)InterlockedExchange64(&fpcb_uiw_calls, 0),
-                        (long long)InterlockedExchange64(&fpcb_uiw_um, 0),
-                        (long long)InterlockedExchange64(&fpcb_uiw_urad, 0),
-                        (long long)InterlockedExchange64(&fpcb_uiw_kept_um, 0),
-                        (long)InterlockedCompareExchange(&fpcb_at_seat, 0, 0));
-        if (more < 0 || (size_t)more >= capacity - (size_t)n) {
-            return 0;
-        }
-        n += more;
-        mwatch_head_um = mwatch_head_urad = 0;
-        mwatch_head_moved = 0;
-    }
-    more = snprintf(out + n, capacity - (size_t)n, " r10=%llu/%llu/%llu/%llu/%.6f p10=%llu/%llu/%.6f",
-                    (unsigned long long)mwatch_r10_frames, (unsigned long long)mwatch_r10_changed,
-                    (unsigned long long)mwatch_r10_others, (unsigned long long)mwatch_r10_radar,
-                    mwatch_r10_max, (unsigned long long)mwatch_p10_frames,
-                    (unsigned long long)mwatch_p10_changed, mwatch_p10_max);
-    if (more < 0 || (size_t)more >= capacity - (size_t)n) {
+    status_fixed(row, "hmi", hmi, 2);
+    status_text(row, "head", head_list.length ? heads : "0");
+    status_key(row, "hp");
+    status_append_fixed(row, um, 0);
+    status_append_text(row, "/");
+    status_append_fixed(row, urad, 0);
+    status_key(row, "hmax");
+    status_append_fixed(row, mwatch_head_um, 0);
+    status_append_text(row, "/");
+    status_append_fixed(row, mwatch_head_urad, 0);
+    status_append_text(row, "/");
+    status_append_u64(row, mwatch_head_moved);
+    status_key(row, "ui");
+    status_append_i64(row, InterlockedExchange64(&fpcb_uiw_calls, 0));
+    status_append_text(row, "/");
+    status_append_i64(row, InterlockedExchange64(&fpcb_uiw_um, 0));
+    status_append_text(row, "/");
+    status_append_i64(row, InterlockedExchange64(&fpcb_uiw_urad, 0));
+    status_append_text(row, "/");
+    status_append_i64(row, InterlockedExchange64(&fpcb_uiw_kept_um, 0));
+    status_int(row, "seat", InterlockedCompareExchange(&fpcb_at_seat, 0, 0));
+    if (!status_fits(row)) {
         return 0;
     }
-    n += more;
+    mwatch_head_um = mwatch_head_urad = 0;
+    mwatch_head_moved = 0;
+    return 1;
+}
+/* One MAP_WATCH row: the map, its input, the player camera, the head, the drawn-frame counts. */
+static int mwatch_row(char *out, size_t capacity) {
+    unsigned char *universe = NULL, *player = NULL;
+    uint64_t cameras = 0;
+    if (!mwatch_armed || !image || !sample_read(X4P(MWATCH_UNIVERSE), &universe, 8) || !universe ||
+        !sample_read(universe + MWATCH_LIST_COUNT, &cameras, 8) || cameras > MWATCH_LIST_MAX) {
+        return 0;
+    }
+    sample_read(universe + MWATCH_CAMERA, &player, 8);
+    status_row row = status_begin(out, capacity);
+    if (!mwatch_row_map(&row, universe, player, cameras) || !mwatch_row_keys(&row) ||
+        (player && !mwatch_row_camera(&row, player)) || !mwatch_row_heads(&row, player)) {
+        return 0;
+    }
+    status_key(&row, "r10");
+    status_append_u64(&row, mwatch_r10_frames);
+    status_append_text(&row, "/");
+    status_append_u64(&row, mwatch_r10_changed);
+    status_append_text(&row, "/");
+    status_append_u64(&row, mwatch_r10_others);
+    status_append_text(&row, "/");
+    status_append_u64(&row, mwatch_r10_radar);
+    status_append_text(&row, "/");
+    status_append_fixed(&row, mwatch_r10_max, 6);
+    status_key(&row, "p10");
+    status_append_u64(&row, mwatch_p10_frames);
+    status_append_text(&row, "/");
+    status_append_u64(&row, mwatch_p10_changed);
+    status_append_text(&row, "/");
+    status_append_fixed(&row, mwatch_p10_max, 6);
+    if (!status_fits(&row)) {
+        return 0;
+    }
     mwatch_r10_max = 0;
     mwatch_p10_max = 0;
     ++mwatch_rows;
-    return n;
+    return status_length(&row);
 }

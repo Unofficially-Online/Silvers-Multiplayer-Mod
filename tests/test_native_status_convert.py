@@ -102,6 +102,49 @@ class ConvertTests(unittest.TestCase):
                                   '    out[n-1]=0;\n'
                                   '    return n;\n'
                                   '}\n').startswith('HAND: the length is used otherwise'))
+        # one row per loop pass at out + at (the converter once wrote no row declaration for this shape)
+        self.assertTrue(converted('static size_t f_rows(char *out,size_t capacity,uint64_t tick) {\n'
+                                  '    size_t at=0;\n'
+                                  '    for(unsigned i=0;i<4;i++) {\n'
+                                  '        const int n=snprintf(out+at,capacity-at,"ROW tick=%llu i=%u\\n",\n'
+                                  '            (unsigned long long)tick,i);\n'
+                                  '        if(n<=0 || (size_t)n>=capacity-at) {\n'
+                                  '            break;\n'
+                                  '        }\n'
+                                  '        at+=(size_t)n;\n'
+                                  '    }\n'
+                                  '    return at;\n'
+                                  '}\n').startswith('HAND: rows written only at out + a length'))
+
+
+class NullPassTests(unittest.TestCase):
+    def test_printed_texts_are_the_builder_and_percent_s_arguments_also_in_parts(self):
+        source = ('static void g_part(status_row *row) {\n'
+                  '    status_text(row, "why", g_why);\n'
+                  '}\n'
+                  'static int g_status(char *out,size_t size) {\n'
+                  '    const char *local="x";\n'
+                  '    status_row row = status_begin(out, size);\n'
+                  '    status_text(&row, "stage", g_stage);\n'
+                  '    status_word(&row, local);\n'
+                  '    status_text(&row, "kind", "literal");\n'
+                  '    g_part(&row);\n'
+                  '    return status_end(&row);\n'
+                  '}\n'
+                  'static int h_status(char *out,size_t size) {\n'
+                  '    int n=snprintf(out,size,"a=%*u b=%s c=%d d=%s",4,a,h_stage,c,(h_why));\n'
+                  '    return n>0 && (size_t)n<size?n:0;\n'
+                  '}\n')
+        defined = {f['name']: (source, f) for f in nsc.functions(source)}
+        names = lambda f: [n for n, _, _ in nsc.printed_texts(source, defined[f][1], 'out', defined)]
+        self.assertEqual(names('g_status'), ['g_stage', 'local', 'g_why'])
+        self.assertTrue(nsc.declared_inside(source, defined['g_status'][1], 'local'))
+        self.assertFalse(nsc.declared_inside(source, defined['g_status'][1], 'g_stage'))
+        self.assertEqual(names('h_status'), ['h_stage', 'h_why'])
+
+    def test_the_dump_list_has_a_null_pass(self):
+        text = nsc.DUMP_LIST.read_text(encoding='utf-8')
+        self.assertRegex(text, r'__typeof__\((\w+)\) const saved = \1;\n    \1 = NULL;')
 
 
 class SplitTests(unittest.TestCase):

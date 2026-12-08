@@ -103,28 +103,33 @@ static int crash_note_text_as(const char *label, const EXCEPTION_POINTERS *info,
     char where[96];
     DWORD thread = GetCurrentThreadId();
     crash_note_where((uintptr_t)e->ExceptionAddress, where, sizeof(where));
-    int n = snprintf(
-            out, capacity,
-            "[X4LAN] NATIVE_GATE %s tick=%llu code=%08lx at=%s access=%llu data=%llx thread=%s "
-            "rax=%llx rbx=%llx rcx=%llx rdx=%llx rsi=%llx rdi=%llx r8=%llx r9=%llx rsp=%llx pilot=%s chain=",
-            label, (unsigned long long)stats.issued, (unsigned long)e->ExceptionCode, where,
-            e->NumberParameters > 0 ? (unsigned long long)e->ExceptionInformation[0] : 0ull,
-            e->NumberParameters > 1 ? (unsigned long long)e->ExceptionInformation[1] : 0ull,
-            thread == ui_thread     ? "frame"
-            : thread == main_thread ? "main"
-                                    : "other",
-            (unsigned long long)c->Rax, (unsigned long long)c->Rbx, (unsigned long long)c->Rcx,
-            (unsigned long long)c->Rdx, (unsigned long long)c->Rsi, (unsigned long long)c->Rdi,
-            (unsigned long long)c->R8, (unsigned long long)c->R9, (unsigned long long)c->Rsp, pilot_stage);
+    status_row row = status_begin(out, capacity);
+    status_word(&row, "[X4LAN]");
+    status_word(&row, "NATIVE_GATE");
+    status_word(&row, label);
+    status_u64(&row, "tick", stats.issued);
+    status_hex_digits(&row, "code", e->ExceptionCode, 8);
+    status_text(&row, "at", where);
+    status_u64(&row, "access", e->NumberParameters > 0 ? e->ExceptionInformation[0] : 0ull);
+    status_hex_u64(&row, "data", e->NumberParameters > 1 ? e->ExceptionInformation[1] : 0ull);
+    status_text(&row, "thread", thread == ui_thread ? "frame" : thread == main_thread ? "main" : "other");
+    status_hex_u64(&row, "rax", c->Rax);
+    status_hex_u64(&row, "rbx", c->Rbx);
+    status_hex_u64(&row, "rcx", c->Rcx);
+    status_hex_u64(&row, "rdx", c->Rdx);
+    status_hex_u64(&row, "rsi", c->Rsi);
+    status_hex_u64(&row, "rdi", c->Rdi);
+    status_hex_u64(&row, "r8", c->R8);
+    status_hex_u64(&row, "r9", c->R9);
+    status_hex_u64(&row, "rsp", c->Rsp);
+    status_text(&row, "pilot", pilot_stage);
+    status_key(&row, "chain");
     CONTEXT walk = *c;
-    for (unsigned frame = 0; frame < CRASH_NOTE_CHAIN && n > 0 && (size_t)n + 100 < capacity && walk.Rip;
-         frame++) {
+    /* each frame while a long one still fits (crash_note_where's text is under 96 bytes) */
+    for (unsigned frame = 0; frame < CRASH_NOTE_CHAIN && status_has_room(&row, 100) && walk.Rip; frame++) {
         crash_note_where((uintptr_t)walk.Rip, where, sizeof(where));
-        int more = snprintf(out + n, capacity - (size_t)n, "%s%s", frame ? ">" : "", where);
-        if (more < 0) {
-            break;
-        }
-        n += more;
+        status_append_text(&row, frame ? ">" : "");
+        status_append_text(&row, where);
         DWORD64 module = 0;
         PRUNTIME_FUNCTION fn = RtlLookupFunctionEntry(walk.Rip, &module, NULL);
         if (fn) {
@@ -140,12 +145,10 @@ static int crash_note_text_as(const char *label, const EXCEPTION_POINTERS *info,
             walk.Rsp += 8;
         }
     }
-    if (n > 0 && (size_t)n + 2 < capacity) {
-        out[n++] = '\r';
-        out[n++] = '\n';
-        out[n] = 0;
+    if (status_has_room(&row, 2)) {
+        status_append_text(&row, "\r\n");
     }
-    return n > 0 && (size_t)n < capacity ? n : 0;
+    return status_end(&row);
 }
 static int crash_note_text(const EXCEPTION_POINTERS *info, char *out, size_t capacity) {
     return crash_note_text_as("CRASH", info, out, capacity);

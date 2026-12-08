@@ -143,11 +143,44 @@ static const char *test_status_builder_null_text(void) {
     return text;
 }
 static void test_status_builder_null_build(status_row *row) {
+    status_word(row, test_status_builder_null_text());
     status_text(row, "why", test_status_builder_null_text());
     status_uint(row, "after", 1u);
+    status_key(row, "parts");
+    status_append_text(row, test_status_builder_null_text());
+    status_append_text(row, "/");
+    status_key_join(row, test_status_builder_null_text(), "_keyed");
+    status_append_uint(row, 2u);
+    status_key_join(row, "sector", test_status_builder_null_text());
+    status_append_uint(row, 3u);
 }
 static int test_status_builder_null_reference(char *out, size_t capacity) {
-    return snprintf(out, capacity, "why=%s after=%u", test_status_builder_null_text(), 1u);
+    const char *const text = test_status_builder_null_text();
+    return snprintf(out, capacity, "%s why=%s after=%u parts=%s/ %s_keyed=%u sector%s=%u", text, text, 1u,
+                    text, text, 2u, text, 3u);
+}
+
+/* The values at the ends of each kind's range, and floating point values that are no numbers. */
+static void test_status_builder_ends_build(status_row *row) {
+    status_int(row, "imax", INT_MAX);
+    status_i64(row, "i64max", INT64_MAX);
+    status_u64(row, "u64zero", 0u);
+    status_hex_digits(row, "hex0", 0u, 8);
+    status_hex64(row, "hexmax", UINT64_MAX);
+    status_fixed(row, "nan", NAN, 3);
+    status_fixed(row, "minf", -HUGE_VAL, 2);
+    status_general(row, "gnan", -NAN, 4);
+    status_fixed(row, "big", 1e300, 2);
+    status_general(row, "tiny", 4.9e-324, 6);
+    status_char(row, "nul", 0);
+    status_text(row, "after", "end");
+}
+static int test_status_builder_ends_reference(char *out, size_t capacity) {
+    return snprintf(out, capacity,
+                    "imax=%d i64max=%lld u64zero=%llu hex0=%08x hexmax=%016llx nan=%.3f minf=%.2f gnan=%.4g "
+                    "big=%.2f tiny=%g nul=%c after=%s",
+                    INT_MAX, (long long)INT64_MAX, 0ULL, 0u, (unsigned long long)UINT64_MAX, (double)NAN,
+                    -HUGE_VAL, (double)-NAN, 1e300, 4.9e-324, 0, "end");
 }
 
 /* A list whose items go in whole or not at all, with one byte to spare, "-" when none went in (the shape of
@@ -281,6 +314,8 @@ static void test_status_builder(void) {
                                     test_status_builder_empty_reference, text, sizeof(text));
         test_status_builder_compare("null text", test_status_builder_null_build,
                                     test_status_builder_null_reference, text, sizeof(text));
+        test_status_builder_compare("ends", test_status_builder_ends_build,
+                                    test_status_builder_ends_reference, text, sizeof(text));
         test_status_builder_whole();
         test_status_builder_cleared();
     }

@@ -328,22 +328,8 @@ static int motion_spline_arm(void) {
     motion_spline_armed = 1;
     return 1;
 }
-static int motion_spline_row(uint64_t index, char *out, size_t cap) {
-    LONG64 count = InterlockedCompareExchange64(&motion_spline_rows, 0, 0);
-    int n;
-    if (!motion_spline_ring || (LONG64)index >= count) {
-        return 0;
-    }
-    if (count > (LONG64)MOTION_SPLINE_RING && index < (uint64_t)(count - (LONG64)MOTION_SPLINE_RING)) {
-        return (n = snprintf(out, cap, "index=%llu evicted=1", (unsigned long long)index)) > 0 &&
-                               (size_t)n < cap
-                       ? n
-                       : 0;
-    }
-    const motion_spline_row_t *r = &motion_spline_ring[index % MOTION_SPLINE_RING];
-    if (InterlockedCompareExchange64((volatile LONG64 *)&r->ready, 0, 0) != (LONG64)index + 1) {
-        return 0; /* still being written */
-    }
+/* motion_spline_row's fields before cmp=: the request, its result, and its blocks as hexadecimal. */
+static void motion_spline_row_fields(status_row *row, uint64_t index, const motion_spline_row_t *r) {
     char progress[33], req[2 * MOTION_SPLINE_REQ + 1], pts[2 * MOTION_SPLINE_PTS + 1];
     motion_watch_hex(progress, r->progress, 16);
     motion_watch_hex(req, r->req, MOTION_SPLINE_REQ);
@@ -361,29 +347,77 @@ static int motion_spline_row(uint64_t index, char *out, size_t cap) {
     motion_watch_hex(obs, r->obs, obs_k * 0x80u);
     uint64_t obs_time;
     memcpy(&obs_time, &r->obs_time, 8);
-    n = snprintf(
-            out, cap,
-            "index=%llu tick=%llu saved=%016llx request=%u in=%u status=%u flags=%08x points=%u result=%08x out=%u consumed=%u "
-            "segments=%08x progress=%s cheap=%u waited=%u req=%s pts=%s inp=%d/%s segs=%d/%d/%s obs=%d/%016llx/%s",
-            (unsigned long long)index, (unsigned long long)r->tick, (unsigned long long)r->saved, r->ordinal,
-            r->count_in, r->status, r->flags, r->points, r->result, r->count_out, r->consumed, r->segments,
-            progress, r->cheap, r->waited, req, pts, (int)r->inp_n, inp, (int)r->seg_count[0],
-            (int)r->seg_count[1], seg, (int)r->obs_n, (unsigned long long)obs_time, obs);
-    if (n <= 0 || (size_t)n >= cap) {
+    status_u64(row, "index", index);
+    status_u64(row, "tick", r->tick);
+    status_hex64(row, "saved", r->saved);
+    status_uint(row, "request", r->ordinal);
+    status_uint(row, "in", r->count_in);
+    status_uint(row, "status", r->status);
+    status_hex_digits(row, "flags", r->flags, 8);
+    status_uint(row, "points", r->points);
+    status_hex_digits(row, "result", r->result, 8);
+    status_uint(row, "out", r->count_out);
+    status_uint(row, "consumed", r->consumed);
+    status_hex_digits(row, "segments", r->segments, 8);
+    status_text(row, "progress", progress);
+    status_uint(row, "cheap", r->cheap);
+    status_uint(row, "waited", r->waited);
+    status_text(row, "req", req);
+    status_text(row, "pts", pts);
+    status_key(row, "inp");
+    status_append_int(row, (int)r->inp_n);
+    status_append_text(row, "/");
+    status_append_text(row, inp);
+    status_key(row, "segs");
+    status_append_int(row, (int)r->seg_count[0]);
+    status_append_text(row, "/");
+    status_append_int(row, (int)r->seg_count[1]);
+    status_append_text(row, "/");
+    status_append_text(row, seg);
+    status_key(row, "obs");
+    status_append_int(row, (int)r->obs_n);
+    status_append_text(row, "/");
+    status_append_hex64(row, obs_time);
+    status_append_text(row, "/");
+    status_append_text(row, obs);
+}
+static int motion_spline_row(uint64_t index, char *out, size_t cap) {
+    LONG64 count = InterlockedCompareExchange64(&motion_spline_rows, 0, 0);
+    if (!motion_spline_ring || (LONG64)index >= count) {
+        return 0;
+    }
+    status_row row = status_begin(out, cap);
+    if (count > (LONG64)MOTION_SPLINE_RING && index < (uint64_t)(count - (LONG64)MOTION_SPLINE_RING)) {
+        status_u64(&row, "index", index);
+        status_text(&row, "evicted", "1");
+        return status_end(&row);
+    }
+    const motion_spline_row_t *r = &motion_spline_ring[index % MOTION_SPLINE_RING];
+    if (InterlockedCompareExchange64((volatile LONG64 *)&r->ready, 0, 0) != (LONG64)index + 1) {
+        return 0; /* still being written */
+    }
+    motion_spline_row_fields(&row, index, r);
+    if (!status_fits(&row)) {
         return 0;
     }
     /* cmp=: the component vector in order, each key/depth/vtable (keys resolved now, on the UI thread) */
-    int m = snprintf(out + n, cap - (size_t)n, " cmp=%d/", (int)r->cmp_n);
-    if (m <= 0 || (size_t)(n += m) >= cap) {
+    status_key(&row, "cmp");
+    status_append_int(&row, (int)r->cmp_n);
+    status_append_text(&row, "/");
+    if (!status_fits(&row)) {
         return 0;
     }
     for (uint32_t k = 0; r->cmp_n != 0xffffffffu && k < r->cmp_n && k < MOTION_SPLINE_CMP; k++) {
         const motion_ref_t ref = motion_watch_ref(r->cmp_id[k]);
-        m = snprintf(out + n, cap - (size_t)n, "%s%016llx/%u/%x", k ? "," : "", (unsigned long long)ref.key,
-                     ref.depth, r->cmp_vt[k]);
-        if (m <= 0 || (size_t)(n += m) >= cap) {
+        status_append_text(&row, k ? "," : "");
+        status_append_hex64(&row, ref.key);
+        status_append_text(&row, "/");
+        status_append_uint(&row, ref.depth);
+        status_append_text(&row, "/");
+        status_append_hex(&row, r->cmp_vt[k]);
+        if (!status_fits(&row)) {
             return 0;
         }
     }
-    return n;
+    return status_length(&row);
 }

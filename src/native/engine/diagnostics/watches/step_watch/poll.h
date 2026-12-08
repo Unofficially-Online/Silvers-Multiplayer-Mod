@@ -149,14 +149,23 @@ static __attribute__((unused)) void swatch_stop(void) {
     }
 }
 static int swatch_status(char *out, size_t capacity) {
-    const int n = snprintf(
-            out, capacity,
-            "armed=%d threshold_ms=%u hangs=%lld logged=%lld lines=%lld longest_ms=%lld open=%d samples=%lld "
-            "failed=%lld faults=%lld modules=%u polls=%lld stage=%s thread_lines=%lld thread_takes=%lld loaders=%u busy_sent=%lld",
-            swatch_armed, swatch_threshold_ms, (long long)swatch_hangs, (long long)swatch_logged,
-            (long long)swatch_lines, (long long)swatch_longest_ms, swatch_open, (long long)swatch_samples,
-            (long long)swatch_failed, (long long)swatch_faults, swatch_module_count, (long long)swatch_polls,
-            swatch_stage, (long long)swatch_thread_lines, (long long)swatch_thread_takes, swatch_loader_count,
-            (long long)swatch_busy_sent);
-    return n > 0 && (size_t)n < capacity ? n : 0;
+    status_row row = status_begin(out, capacity);
+    status_int(&row, "armed", swatch_armed);
+    status_uint(&row, "threshold_ms", swatch_threshold_ms);
+    status_i64(&row, "hangs", swatch_hangs);
+    status_i64(&row, "logged", swatch_logged);
+    status_i64(&row, "lines", swatch_lines);
+    status_i64(&row, "longest_ms", swatch_longest_ms);
+    status_int(&row, "open", swatch_open);
+    status_i64(&row, "samples", swatch_samples);
+    status_i64(&row, "failed", swatch_failed);
+    status_i64(&row, "faults", swatch_faults);
+    status_uint(&row, "modules", swatch_module_count);
+    status_i64(&row, "polls", swatch_polls);
+    status_text(&row, "stage", swatch_stage);
+    status_i64(&row, "thread_lines", swatch_thread_lines);
+    status_i64(&row, "thread_takes", swatch_thread_takes);
+    status_uint(&row, "loaders", swatch_loader_count);
+    status_i64(&row, "busy_sent", swatch_busy_sent);
+    return status_end(&row);
 }

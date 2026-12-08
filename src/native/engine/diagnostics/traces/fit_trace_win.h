@@ -380,11 +380,18 @@ static void fitw_restore(void) {
 }
 /* The FIT_ARMED line: what is armed, the window, and the counts. */
 static int fitw_status(char *out, size_t cap) {
-    const int n = snprintf(
-            out, cap,
-            "installed=%d step=%d frame=%d nav=%d window=%llu-%llu calls=%lld rows=%lld dropped=%lld stage=%s",
-            fitw_installed, flight_step_observer != NULL, fitw_frame_installed, fitw_nav_installed,
-            (unsigned long long)fit_first, (unsigned long long)fit_last, (long long)fit_calls,
-            (long long)fit_claimed, (long long)fit_dropped, fitw_stage);
-    return n > 0 && (size_t)n < cap ? n : 0;
+    status_row row = status_begin(out, cap);
+    status_int(&row, "installed", fitw_installed);
+    status_int(&row, "step", flight_step_observer != NULL);
+    status_int(&row, "frame", fitw_frame_installed);
+    status_int(&row, "nav", fitw_nav_installed);
+    status_key(&row, "window");
+    status_append_u64(&row, fit_first);
+    status_append_text(&row, "-");
+    status_append_u64(&row, fit_last);
+    status_i64(&row, "calls", fit_calls);
+    status_i64(&row, "rows", fit_claimed);
+    status_i64(&row, "dropped", fit_dropped);
+    status_text(&row, "stage", fitw_stage);
+    return status_end(&row);
 }

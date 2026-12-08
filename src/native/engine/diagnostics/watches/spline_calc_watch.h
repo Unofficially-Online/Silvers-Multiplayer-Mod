@@ -93,29 +93,59 @@ static int rqw_row(char *out, size_t capacity, uint64_t tick, unsigned point, ui
                    long parked, uint64_t rh, uint64_t sh, long long ran_r, long long ran_s, uint64_t xh,
                    uint64_t left_r, uint64_t left_s, long long us_r, long long us_s, long long max_r,
                    long long max_s, long long drain_us, const char *rk, const char *sk) {
-    const int n = snprintf(
-            out, capacity,
-            "[X4LAN] NATIVE_GATE ROUTE_QUEUE tick=%llu point=%u routes=%llu steer=%llu parked=%ld rh=%016llx sh=%016llx"
-            " ran=%lld:%lld xh=%016llx left=%llu:%llu us=%lld:%lld max=%lld:%lld drain_us=%lld rk=%s sk=%s\r\n",
-            (unsigned long long)tick, point, (unsigned long long)routes, (unsigned long long)steer, parked,
-            (unsigned long long)rh, (unsigned long long)sh, ran_r, ran_s, (unsigned long long)xh,
-            (unsigned long long)left_r, (unsigned long long)left_s, us_r, us_s, max_r, max_s, drain_us,
-            rk ? rk : "-", sk ? sk : "-");
-    return n > 0 && (size_t)n < capacity ? n : 0;
+    status_row row = status_begin(out, capacity);
+    status_word(&row, "[X4LAN]");
+    status_word(&row, "NATIVE_GATE");
+    status_word(&row, "ROUTE_QUEUE");
+    status_u64(&row, "tick", tick);
+    status_uint(&row, "point", point);
+    status_u64(&row, "routes", routes);
+    status_u64(&row, "steer", steer);
+    status_int(&row, "parked", parked);
+    status_hex64(&row, "rh", rh);
+    status_hex64(&row, "sh", sh);
+    status_key(&row, "ran");
+    status_append_i64(&row, ran_r);
+    status_append_text(&row, ":");
+    status_append_i64(&row, ran_s);
+    status_hex64(&row, "xh", xh);
+    status_key(&row, "left");
+    status_append_u64(&row, left_r);
+    status_append_text(&row, ":");
+    status_append_u64(&row, left_s);
+    status_key(&row, "us");
+    status_append_i64(&row, us_r);
+    status_append_text(&row, ":");
+    status_append_i64(&row, us_s);
+    status_key(&row, "max");
+    status_append_i64(&row, max_r);
+    status_append_text(&row, ":");
+    status_append_i64(&row, max_s);
+    status_i64(&row, "drain_us", drain_us);
+    status_text(&row, "rk", rk ? rk : "-");
+    status_key(&row, "sk");
+    status_append_text(&row, sk ? sk : "-");
+    status_append_text(&row, "\r\n");
+    return status_end(&row);
 }
 /* One ROUTE_JOB row; a steering job's has its distance and radius. */
 static int rqw_job_row(char *out, size_t capacity, uint64_t tick, long point, int steer, uint64_t key,
                        long long us, double distance, double radius) {
-    const int n =
-            steer ? snprintf(
-                            out, capacity,
-                            "[X4LAN] NATIVE_GATE ROUTE_JOB tick=%llu point=%ld kind=1 key=%016llx us=%lld distance=%.6g radius=%.6g\r\n",
-                            (unsigned long long)tick, point, (unsigned long long)key, us, distance, radius)
-                  : snprintf(
-                            out, capacity,
-                            "[X4LAN] NATIVE_GATE ROUTE_JOB tick=%llu point=%ld kind=0 key=%016llx us=%lld\r\n",
-                            (unsigned long long)tick, point, (unsigned long long)key, us);
-    return n > 0 && (size_t)n < capacity ? n : 0;
+    status_row row = status_begin(out, capacity);
+    status_word(&row, "[X4LAN]");
+    status_word(&row, "NATIVE_GATE");
+    status_word(&row, "ROUTE_JOB");
+    status_u64(&row, "tick", tick);
+    status_int(&row, "point", point);
+    status_text(&row, "kind", steer ? "1" : "0");
+    status_hex64(&row, "key", key);
+    status_i64(&row, "us", us);
+    if (steer) {
+        status_general(&row, "distance", distance, 6);
+        status_general(&row, "radius", radius, 6);
+    }
+    status_append_text(&row, "\r\n");
+    return status_end(&row);
 }
 
 /* ---- SPLINE_CALC rows ---- */
@@ -168,12 +198,22 @@ static void scw_flush(void) {
 static int scw_row(char *out, size_t capacity, uint64_t tick_in, int open_in, long long us_in,
                    uint64_t tick_out, int open_out, long long us_out, unsigned long thread, uint32_t index,
                    uint64_t key) {
-    const int n = snprintf(
-            out, capacity,
-            "[X4LAN] NATIVE_GATE SPLINE_CALC tick=%llu frame=%d us=%lld tick_out=%llu frame_out=%d us_out=%lld thread=%lu index=%u key=%016llx\r\n",
-            (unsigned long long)tick_in, open_in, us_in, (unsigned long long)tick_out, open_out, us_out,
-            thread, index, (unsigned long long)key);
-    return n > 0 && (size_t)n < capacity ? n : 0;
+    status_row row = status_begin(out, capacity);
+    status_word(&row, "[X4LAN]");
+    status_word(&row, "NATIVE_GATE");
+    status_word(&row, "SPLINE_CALC");
+    status_u64(&row, "tick", tick_in);
+    status_int(&row, "frame", open_in);
+    status_i64(&row, "us", us_in);
+    status_u64(&row, "tick_out", tick_out);
+    status_int(&row, "frame_out", open_out);
+    status_i64(&row, "us_out", us_out);
+    status_uint(&row, "thread", thread);
+    status_uint(&row, "index", index);
+    status_key(&row, "key");
+    status_append_hex64(&row, key);
+    status_append_text(&row, "\r\n");
+    return status_end(&row);
 }
 
 /* ---- SPLINE_XFORM rows ---- */
@@ -202,12 +242,21 @@ static int scw_xform_row(char *out, size_t capacity, uint64_t tick, unsigned sit
         bh[0] = '-';
         bh[1] = 0;
     }
-    const int n = snprintf(
-            out, capacity,
-            "[X4LAN] NATIVE_GATE SPLINE_XFORM tick=%llu site=%u request=%016llx index=%u key=%016llx space=%016llx m=%s b=%s\r\n",
-            (unsigned long long)tick, site, (unsigned long long)request, index, (unsigned long long)key,
-            (unsigned long long)space, hex, bh);
-    return n > 0 && (size_t)n < capacity ? n : 0;
+    status_row row = status_begin(out, capacity);
+    status_word(&row, "[X4LAN]");
+    status_word(&row, "NATIVE_GATE");
+    status_word(&row, "SPLINE_XFORM");
+    status_u64(&row, "tick", tick);
+    status_uint(&row, "site", site);
+    status_hex64(&row, "request", request);
+    status_uint(&row, "index", index);
+    status_hex64(&row, "key", key);
+    status_hex64(&row, "space", space);
+    status_text(&row, "m", hex);
+    status_key(&row, "b");
+    status_append_text(&row, bh);
+    status_append_text(&row, "\r\n");
+    return status_end(&row);
 }
 static void scw_xform_note(unsigned site, void *component, const void *out, void *space) {
     const uint64_t tick = stats.issued;

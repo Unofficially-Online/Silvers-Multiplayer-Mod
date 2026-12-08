@@ -226,13 +226,20 @@ static int ankw_status(char *out, size_t capacity) {
             total += ankw_lines[i].us;
         }
     }
-    int n = snprintf(out, capacity,
-                     "installed=%d/%d why=%s steps=%llu objects=%u full=%llu us=%llu top=", ankw_installed[0],
-                     ankw_installed[1], ankw_why, (unsigned long long)steps, seen,
-                     (unsigned long long)ankw_full, (unsigned long long)total);
+    status_row row = status_begin(out, capacity);
+    status_key(&row, "installed");
+    status_append_int(&row, ankw_installed[0]);
+    status_append_text(&row, "/");
+    status_append_int(&row, ankw_installed[1]);
+    status_text(&row, "why", ankw_why);
+    status_u64(&row, "steps", steps);
+    status_uint(&row, "objects", seen);
+    status_u64(&row, "full", ankw_full);
+    status_u64(&row, "us", total);
+    status_key(&row, "top");
     unsigned char taken[ANKW_LINES];
     memset(taken, 0, sizeof(taken));
-    for (unsigned t = 0; t < ANKW_TOP && n > 0 && (size_t)n < capacity; t++) {
+    for (unsigned t = 0; t < ANKW_TOP && status_fits(&row); t++) {
         int best = -1;
         for (unsigned i = 0; i < ANKW_LINES; i++) {
             if (ankw_lines[i].obj && !taken[i] && ankw_lines[i].us &&
@@ -245,13 +252,20 @@ static int ankw_status(char *out, size_t capacity) {
         }
         taken[best] = 1;
         const ankw_line *l = &ankw_lines[best];
-        n += snprintf(out + n, capacity - (size_t)n, "%s%s:%c:%llu:%llu:%llu", t ? "," : "", l->name,
-                      l->kind ? 's' : 'p', (unsigned long long)l->calls, (unsigned long long)l->us,
-                      (unsigned long long)l->max_us);
+        status_append_text(&row, t ? "," : "");
+        status_append_text(&row, l->name);
+        status_append_text(&row, ":");
+        status_append_char(&row, l->kind ? 's' : 'p');
+        status_append_text(&row, ":");
+        status_append_u64(&row, l->calls);
+        status_append_text(&row, ":");
+        status_append_u64(&row, l->us);
+        status_append_text(&row, ":");
+        status_append_u64(&row, l->max_us);
     }
     for (unsigned i = 0; i < ANKW_LINES; i++) {
         ankw_lines[i].calls = ankw_lines[i].us = ankw_lines[i].max_us = 0;
     }
     ankw_window_from = stats.issued;
-    return n > 0 && (size_t)n < capacity ? n : 0;
+    return status_end(&row);
 }

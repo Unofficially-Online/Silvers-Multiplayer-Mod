@@ -38,15 +38,22 @@ static int lua_world_queue_trace_status(lua_State *L) {
     LONG64 open = world_queue_open, peak = world_queue_peak, restore_open = world_queue_restore_open;
     ReleaseSRWLockShared(&world_queue_lock);
     char out[512];
-    int n = snprintf(
-            out, sizeof(out),
-            "schema=3 capacity=%u reserved=%llu complete=%u rows=%u failures=%llu dropped=%llu installed=%u restored=%u outstanding=%u preimport_calls=%llu open=%llu peak=%llu restore_open=%llu",
-            WORLD_QUEUE_MAX, (unsigned long long)world_queue_count, ready, world_queue_exported,
-            (unsigned long long)world_queue_failures, (unsigned long long)world_queue_dropped,
-            world_queue_sites, !world_queue_sites, outstanding,
-            (unsigned long long)world_queue_preimport_calls, (unsigned long long)open,
-            (unsigned long long)peak, (unsigned long long)restore_open);
-    p_lua_pushlstring(L, out, (size_t)n);
+    status_row row = status_begin(out, sizeof(out));
+    status_text(&row, "schema", "3");
+    status_uint(&row, "capacity", WORLD_QUEUE_MAX);
+    status_u64(&row, "reserved", world_queue_count);
+    status_uint(&row, "complete", ready);
+    status_uint(&row, "rows", world_queue_exported);
+    status_u64(&row, "failures", world_queue_failures);
+    status_u64(&row, "dropped", world_queue_dropped);
+    status_uint(&row, "installed", world_queue_sites);
+    status_uint(&row, "restored", !world_queue_sites);
+    status_uint(&row, "outstanding", outstanding);
+    status_u64(&row, "preimport_calls", world_queue_preimport_calls);
+    status_u64(&row, "open", open);
+    status_u64(&row, "peak", peak);
+    status_u64(&row, "restore_open", restore_open);
+    p_lua_pushlstring(L, out, (size_t)status_length(&row));
     return 1;
 }
 

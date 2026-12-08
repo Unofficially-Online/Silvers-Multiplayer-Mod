@@ -334,15 +334,14 @@ static int motion_door_arm(void) {
 }
 static int motion_door_row(uint64_t index, char *out, size_t cap) {
     LONG64 count = InterlockedCompareExchange64(&motion_door_rows, 0, 0);
-    int n;
+    status_row row = status_begin(out, cap);
     if (!motion_door_ring || (LONG64)index >= count) {
         return 0;
     }
     if (count > (LONG64)MOTION_DOOR_RING && index < (uint64_t)(count - (LONG64)MOTION_DOOR_RING)) {
-        return (n = snprintf(out, cap, "index=%llu evicted=1", (unsigned long long)index)) > 0 &&
-                               (size_t)n < cap
-                       ? n
-                       : 0;
+        status_u64(&row, "index", index);
+        status_text(&row, "evicted", "1");
+        return status_end(&row);
     }
     const motion_door_row_t *r = &motion_door_ring[index % MOTION_DOOR_RING];
     if (InterlockedCompareExchange64((volatile LONG64 *)&r->ready, 0, 0) != (LONG64)index + 1) {
@@ -355,16 +354,33 @@ static int motion_door_row(uint64_t index, char *out, size_t cap) {
     }
     static const char *const kinds[3] = {"test", "started", "finished"};
     if (r->kind) {
-        n = snprintf(out, cap, "index=%llu tick=%llu door=%s kind=%s flag=%u now=%016llx ui=%u",
-                     (unsigned long long)index, (unsigned long long)r->tick, door,
-                     kinds[r->kind < 3 ? r->kind : 0], r->flag, (unsigned long long)r->now, r->ui);
+        status_u64(&row, "index", index);
+        status_u64(&row, "tick", r->tick);
+        status_text(&row, "door", door);
+        status_text(&row, "kind", kinds[r->kind < 3 ? r->kind : 0]);
+        status_uint(&row, "flag", r->flag);
+        status_hex64(&row, "now", r->now);
+        status_uint(&row, "ui", r->ui);
     } else {
-        n = snprintf(
-                out, cap,
-                "index=%llu tick=%llu door=%s kind=test site=%08x state=%u result=%u count=%u ships=%s,%s,%s,%s deadline=%016llx now=%016llx ui=%u",
-                (unsigned long long)index, (unsigned long long)r->tick, door, r->site, r->state, r->result,
-                r->count, ships[0], ships[1], ships[2], ships[3], (unsigned long long)r->deadline,
-                (unsigned long long)r->now, r->ui);
+        status_u64(&row, "index", index);
+        status_u64(&row, "tick", r->tick);
+        status_text(&row, "door", door);
+        status_text(&row, "kind", "test");
+        status_hex_digits(&row, "site", r->site, 8);
+        status_uint(&row, "state", r->state);
+        status_uint(&row, "result", r->result);
+        status_uint(&row, "count", r->count);
+        status_key(&row, "ships");
+        status_append_text(&row, ships[0]);
+        status_append_text(&row, ",");
+        status_append_text(&row, ships[1]);
+        status_append_text(&row, ",");
+        status_append_text(&row, ships[2]);
+        status_append_text(&row, ",");
+        status_append_text(&row, ships[3]);
+        status_hex64(&row, "deadline", r->deadline);
+        status_hex64(&row, "now", r->now);
+        status_uint(&row, "ui", r->ui);
     }
-    return n > 0 && (size_t)n < cap ? n : 0;
+    return status_end(&row);
 }

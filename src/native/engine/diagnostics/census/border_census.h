@@ -211,13 +211,16 @@ static int bord_arm(void) {
 /* ---- Status and rows ---- */
 
 static int bord_status(char *out, size_t capacity) {
-    int n = snprintf(out, capacity, "on=%d first=%llu rows=%u full=%llu", bord_on,
-                     (unsigned long long)bord_first, bord_used, (unsigned long long)bord_full);
-    for (unsigned k = 0; k < BORD_KINDS && n > 0 && (size_t)n < capacity; k++) {
-        n += snprintf(out + n, capacity - (size_t)n, " %s=%llu", bord_names[k],
-                      (unsigned long long)bord_counts[k]);
+    status_row row = status_begin(out, capacity);
+    status_int(&row, "on", bord_on);
+    status_u64(&row, "first", bord_first);
+    status_uint(&row, "rows", bord_used);
+    status_u64(&row, "full", bord_full);
+    for (unsigned k = 0; k < BORD_KINDS && status_fits(&row); k++) {
+        status_key(&row, bord_names[k]);
+        status_append_u64(&row, bord_counts[k]);
     }
-    return n > 0 && (size_t)n < capacity ? n : 0;
+    return status_end(&row);
 }
 /* Row i (0..BORD_ROWS-1) of the table: 0 an empty slot, -1 past the end. */
 static int bord_row_text(unsigned i, char *out, size_t capacity) {
@@ -228,8 +231,12 @@ static int bord_row_text(unsigned i, char *out, size_t capacity) {
     if (!r->key) {
         return 0;
     }
-    int n = snprintf(out, capacity, "kind=%s keyword=%u count=%llu first=%llu from=%s to=%s",
-                     bord_names[r->kind], r->keyword, (unsigned long long)r->count,
-                     (unsigned long long)r->first, r->from[0] ? r->from : "-", r->to[0] ? r->to : "-");
-    return n > 0 && (size_t)n < capacity ? n : 0;
+    status_row row = status_begin(out, capacity);
+    status_text(&row, "kind", bord_names[r->kind]);
+    status_uint(&row, "keyword", r->keyword);
+    status_u64(&row, "count", r->count);
+    status_u64(&row, "first", r->first);
+    status_text(&row, "from", r->from[0] ? r->from : "-");
+    status_text(&row, "to", r->to[0] ? r->to : "-");
+    return status_end(&row);
 }

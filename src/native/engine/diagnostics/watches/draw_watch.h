@@ -502,71 +502,97 @@ static void dw_stop(void) {
 /* One DRAW_WATCH_ROW: the store's ordinal in its scope, rip and chain as places, the word stored. */
 static int dw_row(uint64_t index, char *out, size_t cap) {
     LONG64 count = InterlockedCompareExchange64(&dw_rows, 0, 0);
-    int n;
+    status_row row = status_begin(out, cap);
     if ((LONG64)index >= count) {
         return 0;
     }
     if (count > (LONG64)DW_RING && index < (uint64_t)(count - (LONG64)DW_RING)) {
-        return (n = snprintf(out, cap, "index=%llu evicted=1", (unsigned long long)index)) > 0 &&
-                               (size_t)n < cap
-                       ? n
-                       : 0;
+        status_u64(&row, "index", index);
+        status_text(&row, "evicted", "1");
+        return status_end(&row);
     }
     const dw_row_t *r = &dw_ring[index % DW_RING];
-    n = snprintf(out, cap,
-                 "index=%llu tick=%llu id=%016llx store=%u rip=%c%08x chain=", (unsigned long long)index,
-                 (unsigned long long)r->tick, (unsigned long long)r->id, r->ordinal,
-                 r->kind[0] ? r->kind[0] : '-', r->rip);
-    for (unsigned i = 0; n > 0 && (size_t)n < cap && i < DW_CHAIN; i++) {
-        n += snprintf(out + n, cap - (size_t)n, "%s%c%08x", i ? "," : "",
-                      r->kind[1 + i] ? r->kind[1 + i] : '-', r->chain[i]);
+    status_u64(&row, "index", index);
+    status_u64(&row, "tick", r->tick);
+    status_hex64(&row, "id", r->id);
+    status_uint(&row, "store", r->ordinal);
+    status_key(&row, "rip");
+    status_append_char(&row, r->kind[0] ? r->kind[0] : '-');
+    status_append_hex_digits(&row, r->rip, 8);
+    status_key(&row, "chain");
+    for (unsigned i = 0; status_fits(&row) && i < DW_CHAIN; i++) {
+        status_append_text(&row, i ? "," : "");
+        status_append_char(&row, r->kind[1 + i] ? r->kind[1 + i] : '-');
+        status_append_hex_digits(&row, r->chain[i], 8);
     }
-    if (n > 0 && (size_t)n < cap) {
-        n += snprintf(out + n, cap - (size_t)n, " word=%016llx", (unsigned long long)r->word);
-    }
-    return n > 0 && (size_t)n < cap ? n : 0;
+    status_hex64(&row, "word", r->word);
+    return status_end(&row);
 }
 /* index= the stray's number, flags (DW_STRAY_*), Dr6, rip and chain. */
 static int dw_stray_row(uint64_t index, char *out, size_t cap) {
     LONG64 count = InterlockedCompareExchange64(&dw_stray_rows, 0, 0);
-    int n;
+    status_row status = status_begin(out, cap);
     if ((LONG64)index >= count) {
         return 0;
     }
     if (count > (LONG64)DW_STRAY_RING && index < (uint64_t)(count - (LONG64)DW_STRAY_RING)) {
-        return (n = snprintf(out, cap, "row=%llu evicted=1", (unsigned long long)index)) > 0 &&
-                               (size_t)n < cap
-                       ? n
-                       : 0;
+        status_u64(&status, "row", index);
+        status_text(&status, "evicted", "1");
+        return status_end(&status);
     }
     const dw_row_t *r = &dw_stray_ring[index % DW_STRAY_RING];
-    n = snprintf(
-            out, cap,
-            "row=%llu stray=%llu tick=%llu mine=%u active=%u armed=%u admitted=%u dr6=%llx rip=%c%08x chain=",
-            (unsigned long long)index, (unsigned long long)r->id, (unsigned long long)r->tick,
-            !!(r->ordinal & DW_STRAY_MINE), !!(r->ordinal & DW_STRAY_ACTIVE), !!(r->ordinal & DW_STRAY_ARMED),
-            !!(r->ordinal & DW_STRAY_ADMITTED), (unsigned long long)r->word, r->kind[0] ? r->kind[0] : '-',
-            r->rip);
-    for (unsigned i = 0; n > 0 && (size_t)n < cap && i < DW_CHAIN; i++) {
-        n += snprintf(out + n, cap - (size_t)n, "%s%c%08x", i ? "," : "",
-                      r->kind[1 + i] ? r->kind[1 + i] : '-', r->chain[i]);
+    status_u64(&status, "row", index);
+    status_u64(&status, "stray", r->id);
+    status_u64(&status, "tick", r->tick);
+    status_uint(&status, "mine", !!(r->ordinal & DW_STRAY_MINE));
+    status_uint(&status, "active", !!(r->ordinal & DW_STRAY_ACTIVE));
+    status_uint(&status, "armed", !!(r->ordinal & DW_STRAY_ARMED));
+    status_uint(&status, "admitted", !!(r->ordinal & DW_STRAY_ADMITTED));
+    status_hex_u64(&status, "dr6", r->word);
+    status_key(&status, "rip");
+    status_append_char(&status, r->kind[0] ? r->kind[0] : '-');
+    status_append_hex_digits(&status, r->rip, 8);
+    status_key(&status, "chain");
+    for (unsigned i = 0; status_fits(&status) && i < DW_CHAIN; i++) {
+        status_append_text(&status, i ? "," : "");
+        status_append_char(&status, r->kind[1 + i] ? r->kind[1 + i] : '-');
+        status_append_hex_digits(&status, r->chain[i], 8);
     }
-    return n > 0 && (size_t)n < cap ? n : 0;
+    return status_end(&status);
 }
 static int dw_status(char *out, size_t cap) {
-    int n = snprintf(
-            out, cap,
-            "armed=%d ids=%u proven=%d scopes=%llu stores=%llu rows=%lld active=%ld strays=%lld stage=%s failures=%lld "
-            "stray_b0=%lld stray_b123=%lld stray_bs=%lld stray_none=%lld stray_armed=%lld stray_other=%lld stray_admitted=%lld stray_rows=%lld "
-            "foreign_dr=%lld foreign_first=%c%u:%llx:%llx:%llx:%llx frame=%d frame_draws=%llu",
-            dw_armed, dw_id_count, dw_proven, (unsigned long long)dw_scopes, (unsigned long long)dw_stores,
-            (long long)dw_rows, dw_active, (long long)dw_strays, dw_stage, (long long)dw_failures,
-            (long long)dw_stray_b0, (long long)dw_stray_b123, (long long)dw_stray_bs,
-            (long long)dw_stray_none, (long long)dw_stray_armed, (long long)dw_stray_other,
-            (long long)dw_stray_admitted, (long long)dw_stray_rows, (long long)dw_foreign_dr,
-            dw_foreign_first[0] & 0xff ? (char)(dw_foreign_first[0] & 0xff) : '-',
-            (unsigned)(dw_foreign_first[0] >> 8 & 1), (unsigned long long)dw_foreign_first[1],
-            (unsigned long long)dw_foreign_first[2], (unsigned long long)dw_foreign_first[3],
-            (unsigned long long)dw_foreign_first[4], dw_frame_armed, (unsigned long long)dw_frame_draws);
-    return n > 0 && (size_t)n < cap ? n : 0;
+    status_row row = status_begin(out, cap);
+    status_int(&row, "armed", dw_armed);
+    status_uint(&row, "ids", dw_id_count);
+    status_int(&row, "proven", dw_proven);
+    status_u64(&row, "scopes", dw_scopes);
+    status_u64(&row, "stores", dw_stores);
+    status_i64(&row, "rows", dw_rows);
+    status_int(&row, "active", dw_active);
+    status_i64(&row, "strays", dw_strays);
+    status_text(&row, "stage", dw_stage);
+    status_i64(&row, "failures", dw_failures);
+    status_i64(&row, "stray_b0", dw_stray_b0);
+    status_i64(&row, "stray_b123", dw_stray_b123);
+    status_i64(&row, "stray_bs", dw_stray_bs);
+    status_i64(&row, "stray_none", dw_stray_none);
+    status_i64(&row, "stray_armed", dw_stray_armed);
+    status_i64(&row, "stray_other", dw_stray_other);
+    status_i64(&row, "stray_admitted", dw_stray_admitted);
+    status_i64(&row, "stray_rows", dw_stray_rows);
+    status_i64(&row, "foreign_dr", dw_foreign_dr);
+    status_key(&row, "foreign_first");
+    status_append_char(&row, dw_foreign_first[0] & 0xff ? (char)(dw_foreign_first[0] & 0xff) : '-');
+    status_append_uint(&row, dw_foreign_first[0] >> 8 & 1);
+    status_append_text(&row, ":");
+    status_append_hex_u64(&row, dw_foreign_first[1]);
+    status_append_text(&row, ":");
+    status_append_hex_u64(&row, dw_foreign_first[2]);
+    status_append_text(&row, ":");
+    status_append_hex_u64(&row, dw_foreign_first[3]);
+    status_append_text(&row, ":");
+    status_append_hex_u64(&row, dw_foreign_first[4]);
+    status_int(&row, "frame", dw_frame_armed);
+    status_u64(&row, "frame_draws", dw_frame_draws);
+    return status_end(&row);
 }

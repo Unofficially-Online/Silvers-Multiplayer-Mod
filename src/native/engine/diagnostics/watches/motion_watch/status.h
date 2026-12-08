@@ -1,31 +1,36 @@
 /* Motion watch, part: the status line (gate.motion_watch_status). Tools parse its keys. */
 
 static int motion_watch_status(char *out, size_t capacity) {
-    int n = snprintf(
-            out, capacity,
-            "watched=%u rows=%lld misses=%llu orders=%d order_rows=%lld targets=%x target_rows=%lld events=%x event_rows=%lld refresh_rows=%lld",
-            motion_watch_count, (long long)motion_watch_rows, (unsigned long long)motion_watch_misses,
-            motion_order_installed, (long long)motion_order_rows, motion_target_swapped,
-            (long long)motion_target_rows, motion_event_swapped, (long long)motion_event_rows,
-            (long long)motion_refresh_rows);
-    if (n > 0 && motion_zone_count && (size_t)n < capacity) {
-        n += snprintf(
-                out + n, capacity - (size_t)n,
-                " zones=%u unresolved=%u members=%u joins=%llu leaves=%llu gone=%llu full=%llu capture=%llu",
-                motion_zone_count, motion_zone_unresolved, motion_zone_members(),
-                (unsigned long long)motion_zone_joins, (unsigned long long)motion_zone_leaves,
-                (unsigned long long)motion_zone_gone, (unsigned long long)motion_zone_full,
-                (unsigned long long)motion_zone_capture);
+    status_row row = status_begin(out, capacity);
+    status_uint(&row, "watched", motion_watch_count);
+    status_i64(&row, "rows", motion_watch_rows);
+    status_u64(&row, "misses", motion_watch_misses);
+    status_int(&row, "orders", motion_order_installed);
+    status_i64(&row, "order_rows", motion_order_rows);
+    status_hex(&row, "targets", motion_target_swapped);
+    status_i64(&row, "target_rows", motion_target_rows);
+    status_hex(&row, "events", motion_event_swapped);
+    status_i64(&row, "event_rows", motion_event_rows);
+    status_i64(&row, "refresh_rows", motion_refresh_rows);
+    if (motion_zone_count && status_fits(&row)) {
+        status_uint(&row, "zones", motion_zone_count);
+        status_uint(&row, "unresolved", motion_zone_unresolved);
+        status_uint(&row, "members", motion_zone_members());
+        status_u64(&row, "joins", motion_zone_joins);
+        status_u64(&row, "leaves", motion_zone_leaves);
+        status_u64(&row, "gone", motion_zone_gone);
+        status_u64(&row, "full", motion_zone_full);
+        status_u64(&row, "capture", motion_zone_capture);
     }
-    if (n > 0 && motion_door_armed && (size_t)n < capacity) {
-        n += snprintf(out + n, capacity - (size_t)n,
-                      " doors=%u door_rows=%lld door_checks=%llu door_full=%llu", motion_door_swapped,
-                      (long long)motion_door_rows, (unsigned long long)motion_door_checks,
-                      (unsigned long long)motion_door_full);
+    if (motion_door_armed && status_fits(&row)) {
+        status_uint(&row, "doors", motion_door_swapped);
+        status_i64(&row, "door_rows", motion_door_rows);
+        status_u64(&row, "door_checks", motion_door_checks);
+        status_u64(&row, "door_full", motion_door_full);
     }
-    if (n > 0 && motion_spline_armed && (size_t)n < capacity) {
-        n += snprintf(out + n, capacity - (size_t)n, " spline_rows=%lld spline_misses=%lld",
-                      (long long)motion_spline_rows, (long long)motion_spline_misses);
+    if (motion_spline_armed && status_fits(&row)) {
+        status_i64(&row, "spline_rows", motion_spline_rows);
+        status_i64(&row, "spline_misses", motion_spline_misses);
     }
-    return n > 0 && (size_t)n < capacity ? n : 0;
+    return status_end(&row);
 }

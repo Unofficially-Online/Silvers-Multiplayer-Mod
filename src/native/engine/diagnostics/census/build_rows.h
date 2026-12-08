@@ -419,50 +419,60 @@ static int br_owned(void) {
 /* Row index of the ring; "evicted=1" when the ring has passed it, 0 when it is not written yet. */
 static int br_row(uint64_t index, char *out, size_t cap) {
     LONG64 count = InterlockedCompareExchange64(&br_rows, 0, 0);
-    int n = 0;
     if (!br_ring || (LONG64)index >= count) {
         return 0;
     }
+    status_row row = status_begin(out, cap);
     if (count > (LONG64)BR_RING && index < (uint64_t)(count - (LONG64)BR_RING)) {
-        return (n = snprintf(out, cap, "index=%llu evicted=1", (unsigned long long)index)) > 0 &&
-                               (size_t)n < cap
-                       ? n
-                       : 0;
+        status_u64(&row, "index", index);
+        status_text(&row, "evicted", "1");
+        return status_end(&row);
     }
     const br_row_t *r = &br_ring[index % BR_RING];
     if (InterlockedCompareExchange64((volatile LONG64 *)&r->ready, 0, 0) != (LONG64)index) {
         return 0;
     }
+    status_u64(&row, "index", index);
+    status_u64(&row, "tick", r->tick);
     if (r->kind == BR_KIND_FIND) {
-        n = snprintf(
-                out, cap,
-                "index=%llu tick=%llu kind=find scope=%s n=%u set=%016llx order=%016llx rng=%016llx ids=",
-                (unsigned long long)index, (unsigned long long)r->tick, r->scope[0] ? r->scope : "-", r->n,
-                (unsigned long long)r->set, (unsigned long long)r->order, (unsigned long long)r->rng);
-        for (unsigned i = 0; n > 0 && (size_t)n < cap && i < r->shown; i++) {
-            n += snprintf(out + n, cap - (size_t)n, "%s%llx", i ? "," : "", (unsigned long long)r->ids[i]);
+        status_text(&row, "kind", "find");
+        status_text(&row, "scope", r->scope[0] ? r->scope : "-");
+        status_uint(&row, "n", r->n);
+        status_hex64(&row, "set", r->set);
+        status_hex64(&row, "order", r->order);
+        status_hex64(&row, "rng", r->rng);
+        status_key(&row, "ids");
+        for (unsigned i = 0; status_fits(&row) && i < r->shown; i++) {
+            status_append_text(&row, i ? "," : "");
+            status_append_hex_u64(&row, r->ids[i]);
         }
-        if (n > 0 && (size_t)n < cap && !r->shown) {
-            n += snprintf(out + n, cap - (size_t)n, "-");
+        if (status_fits(&row) && !r->shown) {
+            status_append_text(&row, "-");
         }
     } else if (r->kind == BR_KIND_ADD) {
-        n = snprintf(out, cap, "index=%llu tick=%llu kind=add task=%llx ship=%llx rng=%016llx",
-                     (unsigned long long)index, (unsigned long long)r->tick, (unsigned long long)r->a,
-                     (unsigned long long)r->b, (unsigned long long)r->rng);
+        status_text(&row, "kind", "add");
+        status_hex_u64(&row, "task", r->a);
+        status_hex_u64(&row, "ship", r->b);
+        status_hex64(&row, "rng", r->rng);
     } else {
-        n = snprintf(out, cap, "index=%llu tick=%llu kind=start task=%llx processor=%llx ok=%u",
-                     (unsigned long long)index, (unsigned long long)r->tick, (unsigned long long)r->a,
-                     (unsigned long long)r->b, r->ok);
+        status_text(&row, "kind", "start");
+        status_hex_u64(&row, "task", r->a);
+        status_hex_u64(&row, "processor", r->b);
+        status_uint(&row, "ok", r->ok);
     }
-    return n > 0 && (size_t)n < cap ? n : 0;
+    return status_end(&row);
 }
 static int br_status(char *out, size_t cap) {
-    int n = snprintf(
-            out, cap,
-            "installed=%d frame=%llu rows=%lld find=%llu add=%llu start=%llu unreadable=%llu owned=%d restored=%d stage=%s",
-            br_installed, (unsigned long long)stats.issued, (long long)br_rows,
-            (unsigned long long)br_counts[0], (unsigned long long)br_counts[1],
-            (unsigned long long)br_counts[2], (unsigned long long)br_unreadable, br_owned(), br_restored,
-            br_stage);
-    return n > 0 && (size_t)n < cap ? n : 0;
+    status_row row = status_begin(out, cap);
+    status_int(&row, "installed", br_installed);
+    status_u64(&row, "frame", stats.issued);
+    status_i64(&row, "rows", br_rows);
+    status_u64(&row, "find", br_counts[0]);
+    status_u64(&row, "add", br_counts[1]);
+    status_u64(&row, "start", br_counts[2]);
+    status_u64(&row, "unreadable", br_unreadable);
+    status_int(&row, "owned", br_owned());
+    status_int(&row, "restored", br_restored);
+    status_text(&row, "stage", br_stage);
+    return status_end(&row);
 }

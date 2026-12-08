@@ -124,6 +124,16 @@ static void fit_hex(char *out, const unsigned char *p, unsigned n) {
     }
     out[2 * n] = 0;
 }
+/* One argument block as hexadecimal, or '-' when it was unreadable. */
+static void fit_append_block(status_row *row, int readable, const unsigned char *bytes) {
+    char hex[2 * FIT_BYTES + 1];
+    if (!readable) {
+        status_append_text(row, "-");
+        return;
+    }
+    fit_hex(hex, bytes, FIT_BYTES);
+    status_append_text(row, hex);
+}
 /* One FIT_ROW line: "tick=T row=N thread=H a0=<before>|<after> .. a4=..", '-' an unreadable argument. */
 static int fit_text(uint64_t index, char *out, size_t cap) {
     const int64_t claimed = __atomic_load_n(&fit_claimed, __ATOMIC_SEQ_CST);
@@ -131,24 +141,16 @@ static int fit_text(uint64_t index, char *out, size_t cap) {
         return 0;
     }
     const fit_row *r = &fit_rows[index];
-    int n = snprintf(out, cap, "tick=%llu row=%llu thread=%llx", (unsigned long long)r->tick,
-                     (unsigned long long)index, (unsigned long long)r->thread);
-    for (unsigned a = 0; a < FIT_ARGS && n > 0 && (size_t)n + 2 * (2 * FIT_BYTES) + 16 < cap; a++) {
-        n += snprintf(out + n, cap - (size_t)n, " a%u=", a);
-        if (r->readable[0][a]) {
-            fit_hex(out + n, r->before[a], FIT_BYTES);
-            n += 2 * FIT_BYTES;
-        } else {
-            out[n++] = '-';
-        }
-        out[n++] = '|';
-        if (r->readable[1][a]) {
-            fit_hex(out + n, r->after[a], FIT_BYTES);
-            n += 2 * FIT_BYTES;
-        } else {
-            out[n++] = '-';
-        }
-        out[n] = 0;
+    status_row row = status_begin(out, cap);
+    status_u64(&row, "tick", r->tick);
+    status_u64(&row, "row", index);
+    status_hex_u64(&row, "thread", r->thread);
+    /* each argument while its two blocks and its key still fit */
+    for (unsigned a = 0; a < FIT_ARGS && status_has_room(&row, 2 * (2 * FIT_BYTES) + 16); a++) {
+        status_key_indexed(&row, "a", a);
+        fit_append_block(&row, r->readable[0][a], r->before[a]);
+        status_append_text(&row, "|");
+        fit_append_block(&row, r->readable[1][a], r->after[a]);
     }
-    return n > 0 && (size_t)n < cap ? n : 0;
+    return status_end(&row);
 }

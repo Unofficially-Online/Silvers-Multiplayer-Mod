@@ -24,15 +24,24 @@ static int lua_params(lua_State *L) {
     }
     params_record *r = &trace->records[(unsigned)ordinal - 1];
     char out[768];
-    int n = snprintf(
-            out, sizeof(out),
-            "tick=%llu source=%llx destination=%d base=%u time=%016llx view=%u rng_before=%016llx rng_after=%016llx flags=%02x%02x%02x%02x values=",
-            (unsigned long long)trace->tick, (unsigned long long)r->source, r->destination, r->base,
-            (unsigned long long)r->time, r->view, (unsigned long long)r->rng_before,
-            (unsigned long long)r->rng_after, r->flags[0], r->flags[1], r->flags[2], r->flags[3]);
+    status_row row = status_begin(out, sizeof(out));
+    status_u64(&row, "tick", trace->tick);
+    status_hex_u64(&row, "source", r->source);
+    status_int(&row, "destination", r->destination);
+    status_uint(&row, "base", r->base);
+    status_hex64(&row, "time", r->time);
+    status_uint(&row, "view", r->view);
+    status_hex64(&row, "rng_before", r->rng_before);
+    status_hex64(&row, "rng_after", r->rng_after);
+    status_key(&row, "flags");
+    status_append_hex_digits(&row, r->flags[0], 2);
+    status_append_hex_digits(&row, r->flags[1], 2);
+    status_append_hex_digits(&row, r->flags[2], 2);
+    status_append_hex_digits(&row, r->flags[3], 2);
+    status_key(&row, "values");
     for (unsigned i = 0; i < 24; i++) {
-        n += snprintf(out + n, sizeof(out) - (size_t)n, "%08x", r->values[i]);
+        status_append_hex_digits(&row, r->values[i], 8);
     }
-    p_lua_pushlstring(L, out, (size_t)n);
+    p_lua_pushlstring(L, out, (size_t)status_length(&row));
     return 1;
 }

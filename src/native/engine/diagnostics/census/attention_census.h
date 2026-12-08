@@ -315,15 +315,25 @@ static int acen_status(char *out, size_t capacity) {
     if (!acen_level_text(levels, sizeof(levels), acen_levels, ACEN_LEVELS)) {
         return 0;
     }
-    const int n = snprintf(
-            out, capacity,
-            "armed=%d every=%u at=%llu runs=%llu total=%llu levels=%s classes=%u sectors=%u pairs=%u faults=%llu full=%llu/%llu/%llu us=%llu",
-            acen_every != 0, acen_every, (unsigned long long)(acen_tick == UINT64_MAX ? 0 : acen_tick),
-            (unsigned long long)acen_runs, (unsigned long long)acen_total, levels, acen_class_count,
-            acen_sector_count, acen_pair_count, (unsigned long long)acen_faults,
-            (unsigned long long)acen_full[0], (unsigned long long)acen_full[1],
-            (unsigned long long)acen_full[2], (unsigned long long)acen_us);
-    return n > 0 && (size_t)n < capacity ? n : 0;
+    status_row row = status_begin(out, capacity);
+    status_int(&row, "armed", acen_every != 0);
+    status_uint(&row, "every", acen_every);
+    status_u64(&row, "at", acen_tick == UINT64_MAX ? 0 : acen_tick);
+    status_u64(&row, "runs", acen_runs);
+    status_u64(&row, "total", acen_total);
+    status_text(&row, "levels", levels);
+    status_uint(&row, "classes", acen_class_count);
+    status_uint(&row, "sectors", acen_sector_count);
+    status_uint(&row, "pairs", acen_pair_count);
+    status_u64(&row, "faults", acen_faults);
+    status_key(&row, "full");
+    status_append_u64(&row, acen_full[0]);
+    status_append_text(&row, "/");
+    status_append_u64(&row, acen_full[1]);
+    status_append_text(&row, "/");
+    status_append_u64(&row, acen_full[2]);
+    status_u64(&row, "us", acen_us);
+    return status_end(&row);
 }
 /* A sector's portable key; 0 for a created sector or none. */
 static uint64_t acen_key_of(uint64_t runtime) {
@@ -334,16 +344,17 @@ static uint64_t acen_key_of(uint64_t runtime) {
  * written as its RVA in the running image: the tool reads the class names from that build's X4.exe. */
 static int acen_row(unsigned index, char *out, size_t capacity) {
     char levels[ACEN_LEVELS * 11u + 1u];
-    int n = 0;
+    status_row row = status_begin(out, capacity);
     const uintptr_t base = (uintptr_t)image;
     if (index < acen_class_count) {
         const acen_class *c = &acen_classes[acen_rows_class[index]];
         if (!acen_level_text(levels, sizeof(levels), c->levels, ACEN_LEVELS)) {
             return 0;
         }
-        n = snprintf(out, capacity, "kind=class vt=%llx levels=%s", (unsigned long long)(c->vtable - base),
-                     levels);
-        return n > 0 && (size_t)n < capacity ? n : 0;
+        status_text(&row, "kind", "class");
+        status_hex_u64(&row, "vt", c->vtable - base);
+        status_text(&row, "levels", levels);
+        return status_end(&row);
     }
     index -= acen_class_count;
     if (index < acen_sector_count) {
@@ -353,10 +364,11 @@ static int acen_row(unsigned index, char *out, size_t capacity) {
                 if (!acen_level_text(levels, sizeof(levels), acen_sectors[i].levels, ACEN_LEVELS)) {
                     return 0;
                 }
-                n = snprintf(out, capacity, "kind=sector id=%016llx rt=%llx levels=%s",
-                             (unsigned long long)acen_key_of(acen_sectors[i].runtime),
-                             (unsigned long long)acen_sectors[i].runtime, levels);
-                return n > 0 && (size_t)n < capacity ? n : 0;
+                status_text(&row, "kind", "sector");
+                status_hex64(&row, "id", acen_key_of(acen_sectors[i].runtime));
+                status_hex_u64(&row, "rt", acen_sectors[i].runtime);
+                status_text(&row, "levels", levels);
+                return status_end(&row);
             }
         }
         return 0;
@@ -368,10 +380,12 @@ static int acen_row(unsigned index, char *out, size_t capacity) {
         if (!acen_level_text(levels, sizeof(levels), p->levels, ACEN_PAIR_LEVELS)) {
             return 0;
         }
-        n = snprintf(out, capacity, "kind=pair id=%016llx rt=%llx vt=%llx high=%s",
-                     (unsigned long long)acen_key_of(runtime), (unsigned long long)runtime,
-                     (unsigned long long)(p->vtable - base), levels);
-        return n > 0 && (size_t)n < capacity ? n : 0;
+        status_text(&row, "kind", "pair");
+        status_hex64(&row, "id", acen_key_of(runtime));
+        status_hex_u64(&row, "rt", runtime);
+        status_hex_u64(&row, "vt", p->vtable - base);
+        status_text(&row, "high", levels);
+        return status_end(&row);
     }
     return 0;
 }

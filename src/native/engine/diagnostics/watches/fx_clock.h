@@ -446,36 +446,121 @@ static void fxc_render(void) {
                                                                         : 0;
     fxc_observe(*now, real, kind);
 }
+/* fxc_status's fields armed= to fx= */
+static void fxc_status_armed(status_row *row) {
+    status_int(row, "armed", fxc_armed);
+    status_u64(row, "frames", fxc_frames);
+    status_key(row, "kinds");
+    status_append_u64(row, fxc_kind[0]);
+    status_append_text(row, "/");
+    status_append_u64(row, fxc_kind[1]);
+    status_append_text(row, "/");
+    status_append_u64(row, fxc_kind[2]);
+    status_key(row, "t");
+    status_append_u64(row, fxc_t_moved);
+    status_append_text(row, "/");
+    status_append_u64(row, fxc_t_still);
+    status_append_text(row, "/");
+    status_append_u64(row, fxc_t_back);
+    status_key(row, "still");
+    status_append_u64(row, fxc_still_kind[0]);
+    status_append_text(row, "/");
+    status_append_u64(row, fxc_still_kind[1]);
+    status_append_text(row, "/");
+    status_append_u64(row, fxc_still_kind[2]);
+    status_key(row, "real");
+    status_append_u64(row, fxc_real_moved);
+    status_append_text(row, "/");
+    status_append_u64(row, fxc_real_still);
+    status_key(row, "rdelta");
+    status_append_u64(row, fxc_rdelta_zero);
+    status_append_text(row, "/");
+    status_append_u64(row, fxc_rdelta_not);
+    status_key(row, "fx");
+    status_append_u64(row, fxc_fx_frames);
+    status_append_text(row, "/");
+    status_append_u64(row, fxc_fx_max);
+    status_append_text(row, "/");
+    status_append_u64(row, fxc_fx_seen);
+}
+/* fxc_status's fields age= to creators= */
+static void fxc_status_age(status_row *row) {
+    status_key(row, "age");
+    status_append_u64(row, fxc_age[0]);
+    status_append_text(row, "/");
+    status_append_u64(row, fxc_age[1]);
+    status_append_text(row, "/");
+    status_append_u64(row, fxc_age[2]);
+    status_append_text(row, "/");
+    status_append_u64(row, fxc_age[3]);
+    status_key(row, "phase");
+    status_append_u64(row, fxc_phase[0]);
+    status_append_text(row, "/");
+    status_append_u64(row, fxc_phase[1]);
+    status_append_text(row, "/");
+    status_append_u64(row, fxc_phase[2]);
+    status_key(row, "pulse");
+    status_append_u64(row, fxc_pulse_seen);
+    status_append_text(row, "/");
+    status_append_u64(row, fxc_pulse_age[0]);
+    status_append_text(row, "/");
+    status_append_u64(row, fxc_pulse_age[1]);
+    status_append_text(row, "/");
+    status_append_u64(row, fxc_pulse_age[2]);
+    status_append_text(row, "/");
+    status_append_u64(row, fxc_pulse_age[3]);
+    status_key(row, "pulse_phase");
+    status_append_u64(row, fxc_pulse_phase[0]);
+    status_append_text(row, "/");
+    status_append_u64(row, fxc_pulse_phase[1]);
+    status_append_text(row, "/");
+    status_append_u64(row, fxc_pulse_phase[2]);
+    status_u64(row, "sends", fxc_sends_noted);
+    status_u64(row, "faults", fxc_faults);
+    status_key(row, "walk");
+    status_append_u64(row, fxc_walk_zone);
+    status_append_text(row, "/");
+    status_append_u64(row, fxc_walk_max);
+    status_append_text(row, "/");
+    status_append_u64(row, fxc_walk_capped);
+    status_u64(row, "creators", fxc_creators_max);
+}
 static int fxc_status(char *out, size_t capacity) {
-    const int n = snprintf(
-            out, capacity,
-            "armed=%d frames=%llu kinds=%llu/%llu/%llu t=%llu/%llu/%llu still=%llu/%llu/%llu real=%llu/%llu rdelta=%llu/%llu "
-            "fx=%llu/%llu/%llu age=%llu/%llu/%llu/%llu phase=%llu/%llu/%llu pulse=%llu/%llu/%llu/%llu/%llu pulse_phase=%llu/%llu/%llu "
-            "sends=%llu faults=%llu walk=%llu/%llu/%llu creators=%llu seen=%llu/%llu/%llu/%llu e693=%llu/%llu/%llu/%llu/%llu/%llu "
-            "f693=%llu/%llu/%llu p693=%llu/%llu/%llu draw=%d",
-            fxc_armed, (unsigned long long)fxc_frames, (unsigned long long)fxc_kind[0],
-            (unsigned long long)fxc_kind[1], (unsigned long long)fxc_kind[2], (unsigned long long)fxc_t_moved,
-            (unsigned long long)fxc_t_still, (unsigned long long)fxc_t_back,
-            (unsigned long long)fxc_still_kind[0], (unsigned long long)fxc_still_kind[1],
-            (unsigned long long)fxc_still_kind[2], (unsigned long long)fxc_real_moved,
-            (unsigned long long)fxc_real_still, (unsigned long long)fxc_rdelta_zero,
-            (unsigned long long)fxc_rdelta_not, (unsigned long long)fxc_fx_frames,
-            (unsigned long long)fxc_fx_max, (unsigned long long)fxc_fx_seen, (unsigned long long)fxc_age[0],
-            (unsigned long long)fxc_age[1], (unsigned long long)fxc_age[2], (unsigned long long)fxc_age[3],
-            (unsigned long long)fxc_phase[0], (unsigned long long)fxc_phase[1],
-            (unsigned long long)fxc_phase[2], (unsigned long long)fxc_pulse_seen,
-            (unsigned long long)fxc_pulse_age[0], (unsigned long long)fxc_pulse_age[1],
-            (unsigned long long)fxc_pulse_age[2], (unsigned long long)fxc_pulse_age[3],
-            (unsigned long long)fxc_pulse_phase[0], (unsigned long long)fxc_pulse_phase[1],
-            (unsigned long long)fxc_pulse_phase[2], (unsigned long long)fxc_sends_noted,
-            (unsigned long long)fxc_faults, (unsigned long long)fxc_walk_zone,
-            (unsigned long long)fxc_walk_max, (unsigned long long)fxc_walk_capped,
-            (unsigned long long)fxc_creators_max, (unsigned long long)fxc_seen_frames,
-            (unsigned long long)fxc_seen_t_moved, (unsigned long long)fxc_seen_t_still,
-            (unsigned long long)fxc_seen_t_back, (unsigned long long)fxc_e693[0],
-            (unsigned long long)fxc_e693[1], (unsigned long long)fxc_e693[2], (unsigned long long)fxc_e693[3],
-            (unsigned long long)fxc_e693[4], (unsigned long long)fxc_e693[5], (unsigned long long)fxc_f693[0],
-            (unsigned long long)fxc_f693[1], (unsigned long long)fxc_f693[2], (unsigned long long)fxc_p693[0],
-            (unsigned long long)fxc_p693[1], (unsigned long long)fxc_p693[2], fxc_draw_slot != NULL);
-    return n > 0 && (size_t)n < capacity ? n : 0;
+    status_row row = status_begin(out, capacity);
+    fxc_status_armed(&row);
+    fxc_status_age(&row);
+    status_key(&row, "seen");
+    status_append_u64(&row, fxc_seen_frames);
+    status_append_text(&row, "/");
+    status_append_u64(&row, fxc_seen_t_moved);
+    status_append_text(&row, "/");
+    status_append_u64(&row, fxc_seen_t_still);
+    status_append_text(&row, "/");
+    status_append_u64(&row, fxc_seen_t_back);
+    status_key(&row, "e693");
+    status_append_u64(&row, fxc_e693[0]);
+    status_append_text(&row, "/");
+    status_append_u64(&row, fxc_e693[1]);
+    status_append_text(&row, "/");
+    status_append_u64(&row, fxc_e693[2]);
+    status_append_text(&row, "/");
+    status_append_u64(&row, fxc_e693[3]);
+    status_append_text(&row, "/");
+    status_append_u64(&row, fxc_e693[4]);
+    status_append_text(&row, "/");
+    status_append_u64(&row, fxc_e693[5]);
+    status_key(&row, "f693");
+    status_append_u64(&row, fxc_f693[0]);
+    status_append_text(&row, "/");
+    status_append_u64(&row, fxc_f693[1]);
+    status_append_text(&row, "/");
+    status_append_u64(&row, fxc_f693[2]);
+    status_key(&row, "p693");
+    status_append_u64(&row, fxc_p693[0]);
+    status_append_text(&row, "/");
+    status_append_u64(&row, fxc_p693[1]);
+    status_append_text(&row, "/");
+    status_append_u64(&row, fxc_p693[2]);
+    status_int(&row, "draw", fxc_draw_slot != NULL);
+    return status_end(&row);
 }

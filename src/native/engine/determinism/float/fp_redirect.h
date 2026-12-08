@@ -1355,153 +1355,159 @@ static int fdr_arm_ready(int mode) {
 
 /* ---- Status and rows ---- */
 
-static int fr_status(char *out, size_t cap) {
+/* key=max_ulp:differing:compared: a compared value's largest distance in ulps, its calls that differed, its calls */
+static void fr_status_ulps(status_row *row, const char *key, int64_t max_ulp, int64_t differing,
+                           int64_t compared) {
+    status_key(row, key);
+    status_append_i64(row, max_ulp);
+    status_append_text(row, ":");
+    status_append_i64(row, differing);
+    status_append_text(row, ":");
+    status_append_i64(row, compared);
+}
+/* key=hits,hits,...: the hit counters first..last, in their order */
+static void fr_status_hit_list(status_row *row, const char *key, unsigned first, unsigned last) {
+    status_key(row, key);
+    for (unsigned hit = first; hit <= last; hit++) {
+        if (hit > first) {
+            status_append_text(row, ",");
+        }
+        status_append_i64(row, fr_hits[hit]);
+    }
+}
+/* fr_status's fields installed= to comp_changed=, then each compared field (field=max_ulp:differing:compared) */
+static void fr_status_calls(status_row *row) {
     static const char *const names[FR_LEN] = {"f0", "f4", "f24", "m",  "f0_out", "f4_out", "p0",
                                               "p4", "p8", "pc",  "w0", "w4",     "w8",     "wc"};
-    int n = snprintf(
-            out, cap,
-            "installed=%u restored=%u mode=%s stage=%s calls=%lld compared=%lld load_compared=%lld skipped=%lld unfinished=%lld no_context=%lld orphans=%lld m_branch=%lld v8_branch=%lld comp_changed=%lld",
-            fr_installed, fr_restored,
-            fr_mode == FR_SHADOW     ? "shadow"
-            : fr_mode == FR_REDIRECT ? "redirect"
-            : fr_mode == FR_WRITER   ? "writer"
-                                     : "off",
-            fr_stage, (long long)fr_calls, (long long)fr_compared, (long long)fr_load_compared,
-            (long long)fr_skipped, (long long)fr_unfinished, (long long)fr_no_context, (long long)fr_orphans,
-            (long long)fr_m_branch, (long long)fr_v8_branch, (long long)fr_comp_changed);
-    if (n <= 0 || (size_t)n >= cap) {
-        return 0;
+    status_uint(row, "installed", fr_installed);
+    status_uint(row, "restored", fr_restored);
+    status_text(row, "mode",
+                fr_mode == FR_SHADOW     ? "shadow"
+                : fr_mode == FR_REDIRECT ? "redirect"
+                : fr_mode == FR_WRITER   ? "writer"
+                                         : "off");
+    status_text(row, "stage", fr_stage);
+    status_i64(row, "calls", fr_calls);
+    status_i64(row, "compared", fr_compared);
+    status_i64(row, "load_compared", fr_load_compared);
+    status_i64(row, "skipped", fr_skipped);
+    status_i64(row, "unfinished", fr_unfinished);
+    status_i64(row, "no_context", fr_no_context);
+    status_i64(row, "orphans", fr_orphans);
+    status_i64(row, "m_branch", fr_m_branch);
+    status_i64(row, "v8_branch", fr_v8_branch);
+    status_i64(row, "comp_changed", fr_comp_changed);
+    for (unsigned f = 0; f < FR_LEN; f++) {
+        fr_status_ulps(row, names[f], fr_max_ulp[f], fr_diff[f], fr_n[f]);
     }
-    for (unsigned f = 0; f < FR_LEN; f++) { /* field=max_ulp:calls_differing:calls_compared; len at the end */
-        int m = snprintf(out + n, cap - (size_t)n, " %s=%lld:%lld:%lld", names[f], (long long)fr_max_ulp[f],
-                         (long long)fr_diff[f], (long long)fr_n[f]);
-        if (m <= 0 || (size_t)m >= cap - (size_t)n) {
-            return 0;
-        }
-        n += m;
-    }
-    int m = snprintf(
-            out + n, cap - (size_t)n,
-            " hits=g4:%lld,g0:%lld,m4:%lld,m0:%lld params=%lld params_flag=%lld v=%lld mulps=%lld writer=%lld w_unread=%lld w_written=%lld",
-            (long long)fr_hits[FR_HIT_G4], (long long)fr_hits[FR_HIT_G0], (long long)fr_hits[FR_HIT_M4],
-            (long long)fr_hits[FR_HIT_M0], (long long)fr_hits[FR_HIT_PARAMS],
-            (long long)fr_hits[FR_HIT_PARAMS_FLAG], (long long)fr_hits[FR_HIT_V],
-            (long long)fr_hits[FR_HIT_MULPS], (long long)fr_hits[FR_HIT_WRITER], (long long)fr_w_unread,
-            (long long)fr_w_written);
-    if (m <= 0 || (size_t)m >= cap - (size_t)n) {
-        return 0;
-    }
-    n += m;
-    m = snprintf(
-            out + n, cap - (size_t)n,
-            " ids=%u ticks=%llu records=%lld dropped=%lld scanned=%llu keyed=%llu rows=%llu failures=%lld",
-            fr_id_count, (unsigned long long)fr_ticks,
-            (long long)(fr_records < (LONG64)FR_RECORDS ? fr_records : (LONG64)FR_RECORDS),
-            (long long)fr_dropped, (unsigned long long)fr_scanned, (unsigned long long)fr_keyed,
-            (unsigned long long)fr_emitted, (long long)fr_failures);
-    if (m <= 0 || (size_t)m >= cap - (size_t)n) {
-        return 0;
-    }
-    n += m;
-    /* The spline length (Windows only; zeros on Linux, whose Set needs no hook):
-     * len=max_ulp:differing:compared, per builder. */
-    m = snprintf(out + n, cap - (size_t)n, " len=%lld:%lld:%lld len_hits=%lld,%lld len_written=%lld",
-                 (long long)fr_max_ulp[FR_LEN], (long long)fr_diff[FR_LEN], (long long)fr_n[FR_LEN],
-                 (long long)fr_hits[FR_HIT_LEN0], (long long)fr_hits[FR_HIT_LEN1], (long long)fr_len_written);
-    if (m <= 0 || (size_t)m >= cap - (size_t)n) {
-        return 0;
-    }
-    n += m;
-    /* The handle length (Windows only; zeros on Linux, which divides by 3.0 natively):
-     * handle=max_ulp:differing:compared, per site. */
-    m = snprintf(out + n, cap - (size_t)n,
-                 " handle=%lld:%lld:%lld handle_hits=%lld,%lld,%lld,%lld handle_written=%lld",
-                 (long long)fr_max_ulp[FR_HANDLE], (long long)fr_diff[FR_HANDLE], (long long)fr_n[FR_HANDLE],
-                 (long long)fr_hits[FR_HIT_HANDLE0], (long long)fr_hits[FR_HIT_HANDLE0 + 1],
-                 (long long)fr_hits[FR_HIT_HANDLE0 + 2], (long long)fr_hits[FR_HIT_HANDLE0 + 3],
-                 (long long)fr_handle_written);
-    if (m <= 0 || (size_t)m >= cap - (size_t)n) {
-        return 0;
-    }
-    n += m;
-    /* The PointGuard angle (Windows only; zeros on Linux, which divides first natively):
-     * pg=max_ulp:differing:compared. */
-    m = snprintf(out + n, cap - (size_t)n, " pg=%lld:%lld:%lld pg_hits=%lld pg_written=%lld",
-                 (long long)fr_max_ulp[FR_PG], (long long)fr_diff[FR_PG], (long long)fr_n[FR_PG],
-                 (long long)fr_hits[FR_HIT_PG], (long long)fr_pg_written);
-    if (m <= 0 || (size_t)m >= cap - (size_t)n) {
-        return 0;
-    }
-    n += m;
-    /* The highway splines (Windows only; zeros on Linux, whose own code is the reference):
-     * bl=max_ulp:differing:compared, the arc length's calls by n (100, 10, other, and calls on a foreign
-     * vtable), aff likewise for the affine knot weight. */
-    m = snprintf(
-            out + n, cap - (size_t)n,
-            " bl=%lld:%lld:%lld bl_hits=%lld,%lld,%lld,%lld bl_written=%lld aff=%lld:%lld:%lld aff_hits=%lld aff_written=%lld",
-            (long long)fr_max_ulp[FR_BL], (long long)fr_diff[FR_BL], (long long)fr_n[FR_BL],
-            (long long)fr_hits[FR_HIT_BL100], (long long)fr_hits[FR_HIT_BL10], (long long)fr_hits[FR_HIT_BLN],
-            (long long)fr_hits[FR_HIT_BL_FOREIGN], (long long)fr_bl_written, (long long)fr_max_ulp[FR_AFF],
-            (long long)fr_diff[FR_AFF], (long long)fr_n[FR_AFF], (long long)fr_hits[FR_HIT_AFF],
-            (long long)fr_aff_written);
-    if (m <= 0 || (size_t)m >= cap - (size_t)n) {
-        return 0;
-    }
-    n += m;
-    /* The velocity (Windows only; zeros on Linux): vel=max_ulp:differing:compared, per call. */
-    m = snprintf(out + n, cap - (size_t)n, " vel=%lld:%lld:%lld vel_hits=%lld vel_written=%lld",
-                 (long long)fr_max_ulp[FR_VEL], (long long)fr_diff[FR_VEL], (long long)fr_n[FR_VEL],
-                 (long long)fr_hits[FR_HIT_VEL], (long long)fr_vel_written);
-    if (m <= 0 || (size_t)m >= cap - (size_t)n) {
-        return 0;
-    }
-    n += m;
-    /* The facing factor (Windows only; zeros on Linux, whose own division is the reference):
-     * fac=max_ulp:differing:compared. */
-    m = snprintf(out + n, cap - (size_t)n, " fac=%lld:%lld:%lld fac_hits=%lld fac_written=%lld",
-                 (long long)fr_max_ulp[FR_FAC], (long long)fr_diff[FR_FAC], (long long)fr_n[FR_FAC],
-                 (long long)fr_hits[FR_HIT_FAC], (long long)fr_fac_written);
-    if (m <= 0 || (size_t)m >= cap - (size_t)n) {
-        return 0;
-    }
-    n += m;
-    /* The solver (both): sp=max_ulp:differing:compared of the point, native vs ours. */
-    m = snprintf(
-            out + n, cap - (size_t)n,
-            " solver=%s sp_stage=%s sp_entry=%s sp_calls=%lld sp_ours=%lld sp=%lld:%lld:%lld sp_order=%lld sp_move=%lld sp_invalid=%lld sp_x0=%lld sp_nocopy=%lld",
-            fsp_mode == FSP_SHADOW     ? "shadow"
-            : fsp_mode == FSP_REDIRECT ? "redirect"
-                                       : "off",
-            fsp_stage,
-            !fsp_installed ? "-"
-            : fsp_route    ? "chain"
-                           : "own",
-            (long long)fsp_calls, (long long)fsp_ours, (long long)fsp_max_ulp, (long long)fsp_diff,
-            (long long)fsp_n, (long long)fsp_order, (long long)fsp_move, (long long)fsp_invalid,
-            (long long)fsp_x0, (long long)fsp_nocopy);
-    if (m <= 0 || (size_t)m >= cap - (size_t)n) {
-        return 0;
-    }
-    n += m;
-    /* The drone factors (both): dr=max_ulp:differing:compared over the four sites, then per site
-     * differing/compared, dr_ours the results written, dr_off calls after the gate stopped (native kept). */
-    LONG64 dn = 0, dd = 0;
+}
+/* fr_status's fields hits= to failures= */
+static void fr_status_hits(status_row *row) {
+    status_key(row, "hits");
+    status_append_text(row, "g4:");
+    status_append_i64(row, fr_hits[FR_HIT_G4]);
+    status_append_text(row, ",g0:");
+    status_append_i64(row, fr_hits[FR_HIT_G0]);
+    status_append_text(row, ",m4:");
+    status_append_i64(row, fr_hits[FR_HIT_M4]);
+    status_append_text(row, ",m0:");
+    status_append_i64(row, fr_hits[FR_HIT_M0]);
+    status_i64(row, "params", fr_hits[FR_HIT_PARAMS]);
+    status_i64(row, "params_flag", fr_hits[FR_HIT_PARAMS_FLAG]);
+    status_i64(row, "v", fr_hits[FR_HIT_V]);
+    status_i64(row, "mulps", fr_hits[FR_HIT_MULPS]);
+    status_i64(row, "writer", fr_hits[FR_HIT_WRITER]);
+    status_i64(row, "w_unread", fr_w_unread);
+    status_i64(row, "w_written", fr_w_written);
+    status_uint(row, "ids", fr_id_count);
+    status_u64(row, "ticks", fr_ticks);
+    status_i64(row, "records", fr_records < (LONG64)FR_RECORDS ? fr_records : (LONG64)FR_RECORDS);
+    status_i64(row, "dropped", fr_dropped);
+    status_u64(row, "scanned", fr_scanned);
+    status_u64(row, "keyed", fr_keyed);
+    status_u64(row, "rows", fr_emitted);
+    status_i64(row, "failures", fr_failures);
+}
+/* fr_status's Windows sites (zeros on Linux, whose own code is the reference): the spline length per builder, the
+ * handle length per site, the PointGuard angle, the highway splines (bl_hits: the arc length's calls by n = 100, 10,
+ * other, and on a foreign vtable; aff: the affine knot weight), the velocity, the facing factor */
+static void fr_status_sites(status_row *row) {
+    fr_status_ulps(row, "len", fr_max_ulp[FR_LEN], fr_diff[FR_LEN], fr_n[FR_LEN]);
+    fr_status_hit_list(row, "len_hits", FR_HIT_LEN0, FR_HIT_LEN1);
+    status_i64(row, "len_written", fr_len_written);
+    fr_status_ulps(row, "handle", fr_max_ulp[FR_HANDLE], fr_diff[FR_HANDLE], fr_n[FR_HANDLE]);
+    fr_status_hit_list(row, "handle_hits", FR_HIT_HANDLE0, FR_HIT_HANDLE3);
+    status_i64(row, "handle_written", fr_handle_written);
+    fr_status_ulps(row, "pg", fr_max_ulp[FR_PG], fr_diff[FR_PG], fr_n[FR_PG]);
+    status_i64(row, "pg_hits", fr_hits[FR_HIT_PG]);
+    status_i64(row, "pg_written", fr_pg_written);
+    fr_status_ulps(row, "bl", fr_max_ulp[FR_BL], fr_diff[FR_BL], fr_n[FR_BL]);
+    fr_status_hit_list(row, "bl_hits", FR_HIT_BL100, FR_HIT_BL_FOREIGN);
+    status_i64(row, "bl_written", fr_bl_written);
+    fr_status_ulps(row, "aff", fr_max_ulp[FR_AFF], fr_diff[FR_AFF], fr_n[FR_AFF]);
+    status_i64(row, "aff_hits", fr_hits[FR_HIT_AFF]);
+    status_i64(row, "aff_written", fr_aff_written);
+    fr_status_ulps(row, "vel", fr_max_ulp[FR_VEL], fr_diff[FR_VEL], fr_n[FR_VEL]);
+    status_i64(row, "vel_hits", fr_hits[FR_HIT_VEL]);
+    status_i64(row, "vel_written", fr_vel_written);
+    fr_status_ulps(row, "fac", fr_max_ulp[FR_FAC], fr_diff[FR_FAC], fr_n[FR_FAC]);
+    status_i64(row, "fac_hits", fr_hits[FR_HIT_FAC]);
+    status_i64(row, "fac_written", fr_fac_written);
+}
+/* fr_status's solver fields (both platforms): sp= the point's max_ulp:differing:compared, native vs ours */
+static void fr_status_solver(status_row *row) {
+    status_text(row, "solver",
+                fsp_mode == FSP_SHADOW     ? "shadow"
+                : fsp_mode == FSP_REDIRECT ? "redirect"
+                                           : "off");
+    status_text(row, "sp_stage", fsp_stage);
+    status_text(row, "sp_entry", !fsp_installed ? "-" : fsp_route ? "chain" : "own");
+    status_i64(row, "sp_calls", fsp_calls);
+    status_i64(row, "sp_ours", fsp_ours);
+    fr_status_ulps(row, "sp", fsp_max_ulp, fsp_diff, fsp_n);
+    status_i64(row, "sp_order", fsp_order);
+    status_i64(row, "sp_move", fsp_move);
+    status_i64(row, "sp_invalid", fsp_invalid);
+    status_i64(row, "sp_x0", fsp_x0);
+    status_i64(row, "sp_nocopy", fsp_nocopy);
+}
+/* fr_status's drone factor fields (both): dr= over the four sites, then name:differing/compared per site;
+ * dr_ours the results written, dr_off the calls after the gate stopped (native kept) */
+static void fr_status_drones(status_row *row) {
+    LONG64 dn = 0;
+    LONG64 dd = 0;
     for (unsigned i = 0; i < FDR_SITES; i++) {
         dn += fdr_n[i];
         dd += fdr_diff[i];
     }
-    m = snprintf(
-            out + n, cap - (size_t)n,
-            " drones=%s dr_stage=%s dr=%lld:%lld:%lld dr_sites=%s:%lld/%lld,%s:%lld/%lld,%s:%lld/%lld,%s:%lld/%lld dr_ours=%lld dr_off=%lld",
-            fdr_mode == FDR_SHADOW     ? "shadow"
-            : fdr_mode == FDR_REDIRECT ? "redirect"
-                                       : "off",
-            fdr_stage, (long long)fdr_max_ulp, (long long)dd, (long long)dn, fdr_sites[0].name,
-            (long long)fdr_diff[0], (long long)fdr_n[0], fdr_sites[1].name, (long long)fdr_diff[1],
-            (long long)fdr_n[1], fdr_sites[2].name, (long long)fdr_diff[2], (long long)fdr_n[2],
-            fdr_sites[3].name, (long long)fdr_diff[3], (long long)fdr_n[3], (long long)fdr_ours,
-            (long long)fdr_off);
-    return m > 0 && (size_t)m < cap - (size_t)n ? n + m : 0;
+    status_text(row, "drones",
+                fdr_mode == FDR_SHADOW     ? "shadow"
+                : fdr_mode == FDR_REDIRECT ? "redirect"
+                                           : "off");
+    status_text(row, "dr_stage", fdr_stage);
+    fr_status_ulps(row, "dr", fdr_max_ulp, dd, dn);
+    status_key(row, "dr_sites");
+    for (unsigned i = 0; i < FDR_SITES; i++) {
+        if (i > 0) {
+            status_append_text(row, ",");
+        }
+        status_append_text(row, fdr_sites[i].name);
+        status_append_text(row, ":");
+        status_append_i64(row, fdr_diff[i]);
+        status_append_text(row, "/");
+        status_append_i64(row, fdr_n[i]);
+    }
+    status_i64(row, "dr_ours", fdr_ours);
+    status_i64(row, "dr_off", fdr_off);
+}
+static int fr_status(char *out, size_t cap) {
+    status_row row = status_begin(out, cap);
+    fr_status_calls(&row);
+    fr_status_hits(&row);
+    fr_status_sites(&row);
+    fr_status_solver(&row);
+    fr_status_drones(&row);
+    return status_end(&row); /* cut anywhere: no row */
 }
 static void fr_hex(char *out, const unsigned char *bytes, size_t n) {
     static const char digits[] = "0123456789abcdef";
@@ -1510,6 +1516,114 @@ static void fr_hex(char *out, const unsigned char *bytes, size_t n) {
         out[i * 2 + 1] = digits[bytes[i] & 15];
     }
     out[n * 2] = 0;
+}
+/* key=w,w,...: 32-bit words (float bits) as 8 hexadecimal digits each; FR_ROW_WORDS takes an array's own count. */
+static void fr_row_words(status_row *row, const char *key, const uint32_t *words, size_t count) {
+    status_key(row, key);
+    for (size_t i = 0; i < count; i++) {
+        if (i > 0) {
+            status_append_text(row, ",");
+        }
+        status_append_hex_digits(row, words[i], 8);
+    }
+}
+#define FR_ROW_WORDS(row, key, words) fr_row_words((row), (key), (words), sizeof(words) / sizeof((words)[0]))
+/* The fields every row starts with: the row, the record, its kind, tick, ship key, ordinal and thread. */
+static void fr_row_head(status_row *row, const char *kind, uint64_t index, uint64_t at, const fr_record_t *r,
+                        uint64_t key, uint64_t ordinal) {
+    status_u64(row, "index", index);
+    status_u64(row, "record", at);
+    status_text(row, "kind", kind);
+    status_u64(row, "tick", r->tick);
+    status_hex64(row, "key", key);
+    status_u64(row, "ordinal", ordinal);
+    status_text(row, "thread", r->thread ? "other" : "ui");
+}
+/* A params row: the first call's inputs and results, the slot's windows before and after it. */
+static void fr_row_params(status_row *row, const fr_record_t *r) {
+    char pre0[2 * FR_WINDOW + 1];
+    char post0[2 * FR_WINDOW + 1];
+    char pre1[2 * FR_WINDOW + 1];
+    char post1[2 * FR_WINDOW + 1];
+    fr_hex(pre0, r->pre, FR_WINDOW);
+    fr_hex(post0, r->post, FR_WINDOW);
+    fr_hex(pre1, r->pre + FR_WINDOW, FR_WINDOW);
+    fr_hex(post1, r->post + FR_WINDOW, FR_WINDOW);
+    status_uint(row, "flag", r->flag);
+    status_flag(row, "v_path", r->pseen & FR_PSEEN_V);
+    status_flag(row, "mulps", r->pseen & FR_PSEEN_MULPS);
+    status_hex_digits(row, "d", r->pd, 8);
+    status_hex_digits(row, "k", r->pk, 8);
+    FR_ROW_WORDS(row, "v", r->pv);
+    FR_ROW_WORDS(row, "cur", r->pcur);
+    FR_ROW_WORDS(row, "ours", r->pours);
+    status_text(row, "pre0", pre0);
+    status_text(row, "post0", post0);
+    status_text(row, "pre100", pre1);
+    status_text(row, "post100", post1);
+}
+/* The first call's last writer call (writer=calls:same slot): A, D, multipliers, table (scale,K,clamp),
+ * p (present:bits), the five virtuals, native's +0x0..+0xc right after it and ours. */
+static void fr_row_writer(status_row *row, const fr_record_t *r) {
+    const fr_w_in *w = &r->w_in;
+    status_key(row, "writer");
+    status_append_uint(row, r->wn);
+    status_append_text(row, ":");
+    status_append_uint(row, r->wsame);
+    FR_ROW_WORDS(row, "wa", w->a);
+    FR_ROW_WORDS(row, "wd", w->d);
+    FR_ROW_WORDS(row, "wm", w->dm);
+    status_key(row, "wt");
+    status_append_hex_digits(row, w->t_scale, 8);
+    status_append_text(row, ",");
+    status_append_hex_digits(row, w->k, 8);
+    status_append_text(row, ",");
+    status_append_hex_digits(row, w->t_clamp, 8);
+    status_key(row, "wp");
+    status_append_uint(row, w->has_p);
+    status_append_text(row, ":");
+    status_append_hex_digits(row, w->p, 8);
+    FR_ROW_WORDS(row, "wr", w->r);
+    FR_ROW_WORDS(row, "wnative", r->w_native);
+    FR_ROW_WORDS(row, "wours", r->w_ours);
+}
+/* key=a,b,c,flag,native,ours,pre of one M call (0: m4, 1: m0). */
+static void fr_row_m(status_row *row, const char *key, const fr_record_t *r, unsigned m) {
+    status_key(row, key);
+    status_append_hex_digits(row, r->m_a[m], 8);
+    status_append_text(row, ",");
+    status_append_hex_digits(row, r->m_b[m], 8);
+    status_append_text(row, ",");
+    status_append_hex_digits(row, r->m_c[m], 8);
+    status_append_text(row, ",");
+    status_append_uint(row, r->m_flag[m]);
+    status_append_text(row, ",");
+    status_append_hex_digits(row, r->m_native[m], 8);
+    status_append_text(row, ",");
+    status_append_hex_digits(row, r->m_ours[m], 8);
+    status_append_text(row, ",");
+    status_append_hex_digits(row, r->m_pre[m], 8);
+}
+/* A compare row: the getter's inputs, native's and our results, M per call. */
+static void fr_row_compare(status_row *row, const fr_record_t *r) {
+    char vec[2 * sizeof(r->vec) + 1];
+    char buf[2 * sizeof(r->buf) + 1];
+    fr_hex(vec, r->vec, sizeof(r->vec));
+    fr_hex(buf, r->buf, sizeof(r->buf));
+    status_hex(row, "seen", r->seen);
+    status_hex_digits(row, "ca", r->ca, 8);
+    status_hex_digits(row, "cb", r->cb, 8);
+    status_hex_digits(row, "g4", r->g4, 8);
+    status_hex_digits(row, "g0", r->g0, 8);
+    status_hex_digits(row, "w", r->w, 8);
+    status_text(row, "vec", vec);
+    status_text(row, "buf", buf);
+    FR_ROW_WORDS(row, "native", r->native);
+    FR_ROW_WORDS(row, "ours", r->ours);
+    status_hex_digits(row, "v8", r->v8, 8);
+    status_hex_digits(row, "v12", r->v12, 8);
+    fr_row_m(row, "m4", r, 0);
+    fr_row_m(row, "m0", r, 1);
 }
 /* The index-th row, in record order, of a watched ship: inputs, native and our results (float bits), M per
  * call (a,b,c,flag,native,ours,pre; zeros when that M did not run). Asked in order from 0 (the probe's
@@ -1549,62 +1663,20 @@ static int fr_row(uint64_t index, char *out, size_t cap) {
             fr_ordinals[watched] = 0;
         }
         const uint64_t ordinal = fr_ordinals[watched]++;
+        status_row row = status_begin(out, cap);
         if (r->kind == FR_KIND_PARAMS) {
-            char pre0[2 * FR_WINDOW + 1], post0[2 * FR_WINDOW + 1], pre1[2 * FR_WINDOW + 1],
-                    post1[2 * FR_WINDOW + 1];
-            fr_hex(pre0, r->pre, FR_WINDOW);
-            fr_hex(post0, r->post, FR_WINDOW);
-            fr_hex(pre1, r->pre + FR_WINDOW, FR_WINDOW);
-            fr_hex(post1, r->post + FR_WINDOW, FR_WINDOW);
-            int n = snprintf(
-                    out, cap,
-                    "index=%llu record=%llu kind=params tick=%llu key=%016llx ordinal=%llu thread=%s flag=%u v_path=%u mulps=%u d=%08x k=%08x "
-                    "v=%08x,%08x,%08x,%08x,%08x,%08x,%08x,%08x cur=%08x,%08x,%08x,%08x ours=%08x,%08x,%08x,%08x pre0=%s post0=%s pre100=%s post100=%s",
-                    (unsigned long long)index, (unsigned long long)at, (unsigned long long)r->tick,
-                    (unsigned long long)key, (unsigned long long)ordinal, r->thread ? "other" : "ui", r->flag,
-                    (r->pseen & FR_PSEEN_V) != 0, (r->pseen & FR_PSEEN_MULPS) != 0, r->pd, r->pk, r->pv[0],
-                    r->pv[1], r->pv[2], r->pv[3], r->pv[4], r->pv[5], r->pv[6], r->pv[7], r->pcur[0],
-                    r->pcur[1], r->pcur[2], r->pcur[3], r->pours[0], r->pours[1], r->pours[2], r->pours[3],
-                    pre0, post0, pre1, post1);
-            if (n <= 0 || (size_t)n >= cap) {
-                return 0;
-            }
-            /* The first call's last writer call (writer=calls:same slot): A, D, multipliers, table
-             * (scale,K,clamp), p (present:bits), the five virtuals, native's +0x0..+0xc right after it and
-             * ours. */
-            const fr_w_in *w = &r->w_in;
-            const int m = snprintf(
-                    out + n, cap - (size_t)n,
-                    " writer=%u:%u wa=%08x,%08x,%08x,%08x wd=%08x,%08x,%08x,%08x,%08x wm=%08x,%08x,%08x,%08x "
-                    "wt=%08x,%08x,%08x wp=%u:%08x wr=%08x,%08x,%08x,%08x,%08x wnative=%08x,%08x,%08x,%08x wours=%08x,%08x,%08x,%08x",
-                    r->wn, r->wsame, w->a[0], w->a[1], w->a[2], w->a[3], w->d[0], w->d[1], w->d[2], w->d[3],
-                    w->d[4], w->dm[0], w->dm[1], w->dm[2], w->dm[3], w->t_scale, w->k, w->t_clamp, w->has_p,
-                    w->p, w->r[0], w->r[1], w->r[2], w->r[3], w->r[4], r->w_native[0], r->w_native[1],
-                    r->w_native[2], r->w_native[3], r->w_ours[0], r->w_ours[1], r->w_ours[2], r->w_ours[3]);
-            if (m <= 0 || (size_t)m >= cap - (size_t)n) {
-                return 0;
-            }
-            ++fr_emitted;
-            return n + m;
+            fr_row_head(&row, "params", index, at, r, key, ordinal);
+            fr_row_params(&row, r);
+            fr_row_writer(&row, r);
+        } else {
+            fr_row_head(&row, "compare", index, at, r, key, ordinal);
+            fr_row_compare(&row, r);
         }
-        char vec[33], buf[65];
-        fr_hex(vec, r->vec, 16);
-        fr_hex(buf, r->buf, 32);
-        int n = snprintf(
-                out, cap,
-                "index=%llu record=%llu kind=compare tick=%llu key=%016llx ordinal=%llu thread=%s seen=%x ca=%08x cb=%08x g4=%08x g0=%08x w=%08x vec=%s buf=%s "
-                "native=%08x,%08x,%08x ours=%08x,%08x,%08x v8=%08x v12=%08x m4=%08x,%08x,%08x,%u,%08x,%08x,%08x m0=%08x,%08x,%08x,%u,%08x,%08x,%08x",
-                (unsigned long long)index, (unsigned long long)at, (unsigned long long)r->tick,
-                (unsigned long long)key, (unsigned long long)ordinal, r->thread ? "other" : "ui", r->seen,
-                r->ca, r->cb, r->g4, r->g0, r->w, vec, buf, r->native[0], r->native[1], r->native[2],
-                r->ours[0], r->ours[1], r->ours[2], r->v8, r->v12, r->m_a[0], r->m_b[0], r->m_c[0],
-                r->m_flag[0], r->m_native[0], r->m_ours[0], r->m_pre[0], r->m_a[1], r->m_b[1], r->m_c[1],
-                r->m_flag[1], r->m_native[1], r->m_ours[1], r->m_pre[1]);
-        if (n <= 0 || (size_t)n >= cap) {
-            return 0;
+        if (!status_fits(&row)) {
+            return 0; /* cut: not counted as a row */
         }
         ++fr_emitted;
-        return n;
+        return status_end(&row);
     }
     return 0;
 }

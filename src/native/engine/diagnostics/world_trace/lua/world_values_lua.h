@@ -40,88 +40,161 @@ static unsigned world_values_rows(void) {
 /* The WORLD_VALUES_STOP text; -1 when it does not fit. */
 static int world_values_status(char *out, size_t size) {
     AcquireSRWLockShared(&world_values_lock);
-    int n = snprintf(
-            out, size,
-            "schema=1 capacity=%u candidate_capacity=%u reserved=%llu complete=%u rows=%u failures=%llu dropped=%llu calls=%llu other_scope=%llu other_type=%llu open=%llu peak=%llu restore_open=%llu sites=%u closed=%u patch_failures=%llu patch_errors=%u protection_pending=%u flush_pending=%u unknown_total=%llu unknown_samples=%u unknown_rows=%u unknown_omitted=%llu reason1=%llu reason2=%llu reason3=%llu reason4=%llu reason5=%llu reason6=%llu reason7=%llu exception_cleanup=0",
-            WORLD_VALUES_MAX, WORLD_VALUES_CANDIDATES, (unsigned long long)world_values_reserved,
-            world_values_ready(), world_values_exported, (unsigned long long)world_values_failures,
-            (unsigned long long)world_values_dropped, (unsigned long long)world_values_calls,
-            (unsigned long long)world_values_other_scope, (unsigned long long)world_values_other_type,
-            (unsigned long long)world_values_open, (unsigned long long)world_values_peak,
-            (unsigned long long)world_values_restore_open, world_values_sites, world_values_closing != 0,
-            (unsigned long long)world_values_patch_failures, (unsigned)world_values_patch_errors,
-            world_values_pending(0), world_values_pending(1), (unsigned long long)world_values_unknown_total,
-            world_values_unknown_reserved, world_values_unknown_exported,
-            (unsigned long long)world_values_unknown_omitted,
-            (unsigned long long)world_values_unknown_counts[1],
-            (unsigned long long)world_values_unknown_counts[2],
-            (unsigned long long)world_values_unknown_counts[3],
-            (unsigned long long)world_values_unknown_counts[4],
-            (unsigned long long)world_values_unknown_counts[5],
-            (unsigned long long)world_values_unknown_counts[6],
-            (unsigned long long)world_values_unknown_counts[7]);
+    status_row row = status_begin(out, size);
+    status_text(&row, "schema", "1");
+    status_uint(&row, "capacity", WORLD_VALUES_MAX);
+    status_uint(&row, "candidate_capacity", WORLD_VALUES_CANDIDATES);
+    status_u64(&row, "reserved", world_values_reserved);
+    status_uint(&row, "complete", world_values_ready());
+    status_uint(&row, "rows", world_values_exported);
+    status_u64(&row, "failures", world_values_failures);
+    status_u64(&row, "dropped", world_values_dropped);
+    status_u64(&row, "calls", world_values_calls);
+    status_u64(&row, "other_scope", world_values_other_scope);
+    status_u64(&row, "other_type", world_values_other_type);
+    status_u64(&row, "open", world_values_open);
+    status_u64(&row, "peak", world_values_peak);
+    status_u64(&row, "restore_open", world_values_restore_open);
+    status_uint(&row, "sites", world_values_sites);
+    status_flag(&row, "closed", world_values_closing);
+    status_u64(&row, "patch_failures", world_values_patch_failures);
+    status_uint(&row, "patch_errors", world_values_patch_errors);
+    status_uint(&row, "protection_pending", world_values_pending(0));
+    status_uint(&row, "flush_pending", world_values_pending(1));
+    status_u64(&row, "unknown_total", world_values_unknown_total);
+    status_uint(&row, "unknown_samples", world_values_unknown_reserved);
+    status_uint(&row, "unknown_rows", world_values_unknown_exported);
+    status_u64(&row, "unknown_omitted", world_values_unknown_omitted);
+    status_u64(&row, "reason1", world_values_unknown_counts[1]);
+    status_u64(&row, "reason2", world_values_unknown_counts[2]);
+    status_u64(&row, "reason3", world_values_unknown_counts[3]);
+    status_u64(&row, "reason4", world_values_unknown_counts[4]);
+    status_u64(&row, "reason5", world_values_unknown_counts[5]);
+    status_u64(&row, "reason6", world_values_unknown_counts[6]);
+    status_u64(&row, "reason7", world_values_unknown_counts[7]);
+    status_text(&row, "exception_cleanup", "0");
     ReleaseSRWLockShared(&world_values_lock);
-    return n < 0 || (size_t)n >= size ? -1 : n;
+    return status_end_or_negative(&row);
+}
+/* world_values_format's part 0: the call. */
+static void world_values_row_call(status_row *row, const world_values_event *e, unsigned event) {
+    status_word(row, "WORLD_VALUES_EVENT");
+    status_uint(row, "event", event);
+    status_uint(row, "kind", e->kind);
+    status_uint(row, "errors", e->errors);
+    status_uint(row, "thread", e->thread);
+    status_uint(row, "action", e->parent_action);
+    status_uint(row, "candidate", e->parent_candidate);
+    status_uint(row, "children", e->children);
+    status_u64(row, "enter", e->enter);
+    status_u64(row, "leave", e->leave);
+    status_hex_u64(row, "caller", e->caller);
+    status_hex_u64(row, "result", e->result);
+    status_hex64(row, "rng_before", e->rng_before);
+    status_hex64(row, "rng_after", e->rng_after);
+    status_u64(row, "pc_before", e->pc_before);
+    status_u64(row, "pc_after", e->pc_after);
+    status_hex(row, "flags_before", e->flags_before);
+    status_hex(row, "flags_after", e->flags_after);
+    status_hex_u64(row, "a", e->arguments[0]);
+    status_hex_u64(row, "b", e->arguments[1]);
+    status_hex_u64(row, "c", e->arguments[2]);
+    status_hex_u64(row, "d", e->arguments[3]);
+}
+/* world_values_format's part 1: the value, its declaration and the candidate arrays' bounds. */
+static void world_values_row_value(status_row *row, const world_values_event *e, unsigned event) {
+    char raw[33], payload[33], declaration[69], optional_before[65], optional_after[65];
+    world_values_hex(e->value.raw, 16, raw);
+    world_values_hex(e->value.payload, 16, payload);
+    world_values_hex(e->declaration, sizeof(e->declaration), declaration);
+    world_values_hex(&e->optional_before, sizeof(e->optional_before), optional_before);
+    world_values_hex(&e->optional_after, sizeof(e->optional_after), optional_after);
+    status_word(row, "WORLD_VALUES_VALUE");
+    status_uint(row, "event", event);
+    status_hex(row, "tag", e->value.tag);
+    status_uint(row, "kind", e->value.kind);
+    status_text(row, "raw", raw);
+    status_text(row, "payload", payload);
+    status_hex_u64(row, "runtime", e->value.runtime);
+    status_hex64(row, "saved", e->value.saved);
+    status_text(row, "declaration", declaration);
+    status_text(row, "optional_before", optional_before);
+    status_text(row, "optional_after", optional_after);
+    status_hex_u64(row, "begin_before", e->before.begin);
+    status_hex_u64(row, "end_before", e->before.end);
+    status_hex_u64(row, "capacity_before", e->before.capacity);
+    status_u64(row, "count_before", e->before.count);
+    status_hex_u64(row, "begin_after", e->after.begin);
+    status_hex_u64(row, "end_after", e->after.end);
+    status_hex_u64(row, "capacity_after", e->after.capacity);
+    status_u64(row, "count_after", e->after.count);
+}
+/* One queue phase sample's fields, each key with its suffix (status_before=, ...). */
+static void world_values_row_phase(status_row *row, const world_queue_phase_sample *p, const char *suffix) {
+    status_key_join(row, "status", suffix);
+    status_append_uint(row, p->status);
+    status_key_join(row, "eligible", suffix);
+    status_append_uint(row, p->eligible);
+    status_key_join(row, "app", suffix);
+    status_append_hex(row, p->app_flags);
+    status_key_join(row, "vbi", suffix);
+    status_append_uint(row, p->vbi_loading);
+    status_key_join(row, "view", suffix);
+    status_append_uint(row, p->view);
+    status_key_join(row, "main", suffix);
+    status_append_uint(row, p->main);
+    status_key_join(row, "elapsed", suffix);
+    status_append_u64(row, p->elapsed);
+    status_key_join(row, "tls", suffix);
+    status_append_hex64(row, p->tls_time);
+    status_key_join(row, "game", suffix);
+    status_append_hex64(row, p->game);
+    status_key_join(row, "real", suffix);
+    status_append_hex64(row, p->real);
+    status_key_join(row, "saved", suffix);
+    status_append_hex64(row, p->saved);
+}
+/* world_values_format's part 3 on of a kind-1 call: one candidate of the arrays before, then after; 0 when
+ * there is no such candidate. */
+static int world_values_row_candidate(status_row *row, const world_values_event *e, unsigned event,
+                                      unsigned part) {
+    unsigned index = part - 3, phase = index >= e->before.count;
+    if (phase) {
+        index -= (unsigned)e->before.count;
+    }
+    const world_values_candidates *v = phase ? &e->after : &e->before;
+    if (index >= v->count || index >= WORLD_VALUES_CANDIDATES) {
+        return 0;
+    }
+    const world_values_component *item = &v->items[index];
+    status_word(row, "WORLD_VALUES_ARRAY");
+    status_uint(row, "event", event);
+    status_uint(row, "phase", phase);
+    status_uint(row, "index", index);
+    status_hex_u64(row, "object", item->object);
+    status_hex_u64(row, "runtime", item->runtime);
+    status_hex64(row, "saved", item->saved);
+    status_hex(row, "type", item->type);
+    status_uint(row, "valid", item->valid);
+    return 1;
 }
 /* Part 0 the call, 1 the value, 2 the phase, 3.. the candidates; -1 when it does not fit. */
 static int world_values_format(const world_values_event *e, unsigned event, unsigned part, char *out,
                                size_t size) {
-    int n = -1;
-    char raw[33], payload[33], declaration[69], optional_before[65], optional_after[65];
+    status_row row = status_begin(out, size);
     if (part == 0) {
-        n = snprintf(
-                out, size,
-                "WORLD_VALUES_EVENT event=%u kind=%u errors=%u thread=%u action=%u candidate=%u children=%u enter=%llu leave=%llu caller=%llx result=%llx rng_before=%016llx rng_after=%016llx pc_before=%llu pc_after=%llu flags_before=%x flags_after=%x a=%llx b=%llx c=%llx d=%llx",
-                event, e->kind, e->errors, e->thread, e->parent_action, e->parent_candidate, e->children,
-                (unsigned long long)e->enter, (unsigned long long)e->leave, (unsigned long long)e->caller,
-                (unsigned long long)e->result, (unsigned long long)e->rng_before,
-                (unsigned long long)e->rng_after, (unsigned long long)e->pc_before,
-                (unsigned long long)e->pc_after, e->flags_before, e->flags_after,
-                (unsigned long long)e->arguments[0], (unsigned long long)e->arguments[1],
-                (unsigned long long)e->arguments[2], (unsigned long long)e->arguments[3]);
+        world_values_row_call(&row, e, event);
     } else if (part == 1) {
-        world_values_hex(e->value.raw, 16, raw);
-        world_values_hex(e->value.payload, 16, payload);
-        world_values_hex(e->declaration, sizeof(e->declaration), declaration);
-        world_values_hex(&e->optional_before, sizeof(e->optional_before), optional_before);
-        world_values_hex(&e->optional_after, sizeof(e->optional_after), optional_after);
-        n = snprintf(
-                out, size,
-                "WORLD_VALUES_VALUE event=%u tag=%x kind=%u raw=%s payload=%s runtime=%llx saved=%016llx declaration=%s optional_before=%s optional_after=%s begin_before=%llx end_before=%llx capacity_before=%llx count_before=%llu begin_after=%llx end_after=%llx capacity_after=%llx count_after=%llu",
-                event, e->value.tag, e->value.kind, raw, payload, (unsigned long long)e->value.runtime,
-                (unsigned long long)e->value.saved, declaration, optional_before, optional_after,
-                (unsigned long long)e->before.begin, (unsigned long long)e->before.end,
-                (unsigned long long)e->before.capacity, (unsigned long long)e->before.count,
-                (unsigned long long)e->after.begin, (unsigned long long)e->after.end,
-                (unsigned long long)e->after.capacity, (unsigned long long)e->after.count);
+        world_values_row_value(&row, e, event);
     } else if (part == 2) {
-        const world_queue_phase_sample *a = &e->phase_before, *b = &e->phase_after;
-        n = snprintf(
-                out, size,
-                "WORLD_VALUES_PHASE event=%u status_before=%u eligible_before=%u app_before=%x vbi_before=%u view_before=%u main_before=%u elapsed_before=%llu tls_before=%016llx game_before=%016llx real_before=%016llx saved_before=%016llx status_after=%u eligible_after=%u app_after=%x vbi_after=%u view_after=%u main_after=%u elapsed_after=%llu tls_after=%016llx game_after=%016llx real_after=%016llx saved_after=%016llx",
-                event, a->status, a->eligible, a->app_flags, a->vbi_loading, a->view, a->main,
-                (unsigned long long)a->elapsed, (unsigned long long)a->tls_time, (unsigned long long)a->game,
-                (unsigned long long)a->real, (unsigned long long)a->saved, b->status, b->eligible,
-                b->app_flags, b->vbi_loading, b->view, b->main, (unsigned long long)b->elapsed,
-                (unsigned long long)b->tls_time, (unsigned long long)b->game, (unsigned long long)b->real,
-                (unsigned long long)b->saved);
-    } else if (e->kind == 1) {
-        unsigned index = part - 3, phase = index >= e->before.count;
-        if (phase) {
-            index -= (unsigned)e->before.count;
-        }
-        const world_values_candidates *v = phase ? &e->after : &e->before;
-        if (index >= v->count || index >= WORLD_VALUES_CANDIDATES) {
-            return -1;
-        }
-        const world_values_component *item = &v->items[index];
-        n = snprintf(
-                out, size,
-                "WORLD_VALUES_ARRAY event=%u phase=%u index=%u object=%llx runtime=%llx saved=%016llx type=%x valid=%u",
-                event, phase, index, (unsigned long long)item->object, (unsigned long long)item->runtime,
-                (unsigned long long)item->saved, item->type, item->valid);
+        status_word(&row, "WORLD_VALUES_PHASE");
+        status_uint(&row, "event", event);
+        world_values_row_phase(&row, &e->phase_before, "_before");
+        world_values_row_phase(&row, &e->phase_after, "_after");
+    } else if (e->kind != 1 || !world_values_row_candidate(&row, e, event, part)) {
+        return -1;
     }
-    return n < 0 || (size_t)n >= size ? -1 : n;
+    return status_end_or_negative(&row);
 }
 
 /* ---- Arming and cursors ---- */
@@ -167,11 +240,19 @@ static int world_unknown_identity_format(const wui_result *r, unsigned sample, u
     world_values_hex(bytes, n, before);
     n = wui_encode(r, 1, part, bytes);
     world_values_hex(bytes, n, after);
-    int length = snprintf(
-            out, size,
-            "WORLD_UNKNOWN_IDENTITY schema=1 sample=%u part=%u reads=%u bytes=%u error=%u stopped=%u boundary=%u before=%s after=%s",
-            sample, part, r->reads, r->bytes, r->error, r->stopped, r->boundary, before, after);
-    return length < 0 || (size_t)length >= size ? -1 : length;
+    status_row row = status_begin(out, size);
+    status_word(&row, "WORLD_UNKNOWN_IDENTITY");
+    status_text(&row, "schema", "1");
+    status_uint(&row, "sample", sample);
+    status_uint(&row, "part", part);
+    status_uint(&row, "reads", r->reads);
+    status_uint(&row, "bytes", r->bytes);
+    status_uint(&row, "error", r->error);
+    status_uint(&row, "stopped", r->stopped);
+    status_uint(&row, "boundary", r->boundary);
+    status_text(&row, "before", before);
+    status_text(&row, "after", after);
+    return status_end_or_negative(&row);
 }
 static int lua_world_values_unknown_identity_row(lua_State *L) {
     double value = p_lua_tonumber(L, 1);
@@ -226,15 +307,21 @@ static int lua_world_values_unknown_identity_status(lua_State *L) {
     open = (uint64_t)world_values_open;
     closed = world_values_closing != 0;
     ReleaseSRWLockShared(&world_values_lock);
-    int n = snprintf(
-            out, sizeof(out),
-            "schema=1 samples=%u complete=%u rows=%u exported=%u open=%llu closed=%u read_limit=%u byte_limit=%u hop_limit=%u",
-            samples, complete, rows, exported, (unsigned long long)open, closed, WUI_READS, WUI_BYTES,
-            WUI_HOPS);
-    if (n < 0 || (size_t)n >= sizeof(out)) {
+    status_row row = status_begin(out, sizeof(out));
+    status_text(&row, "schema", "1");
+    status_uint(&row, "samples", samples);
+    status_uint(&row, "complete", complete);
+    status_uint(&row, "rows", rows);
+    status_uint(&row, "exported", exported);
+    status_u64(&row, "open", open);
+    status_uint(&row, "closed", closed);
+    status_uint(&row, "read_limit", WUI_READS);
+    status_uint(&row, "byte_limit", WUI_BYTES);
+    status_uint(&row, "hop_limit", WUI_HOPS);
+    if (!status_fits(&row)) {
         p_lua_pushnil(L);
     } else {
-        p_lua_pushlstring(L, out, (size_t)n);
+        p_lua_pushlstring(L, out, (size_t)status_length(&row));
     }
     return 1;
 }
@@ -242,17 +329,39 @@ static int world_values_unknown_format(const world_values_unknown_event *e, unsi
                                        size_t size) {
     const world_action_guard *g = &e->owner;
     const world_queue_phase_sample *p = &e->phase;
-    int n = snprintf(
-            out, size,
-            "WORLD_VALUES_UNKNOWN index=%u reason=%u reads=%u owned=%u errors=%u thread=%u ui=%u boot=%u tick=%llu exec=%llx current=%llx raw_tag=%x raw_value=%llx tag=%x context=%llx lifetime=%llx entity=%llx runtime=%llx saved=%016llx phase_status=%u eligible=%u app=%x vbi=%u view=%u main=%u elapsed=%llu tls=%016llx game=%016llx real=%016llx saved_time=%016llx",
-            index, e->reason, e->reads, e->owned, e->errors, e->thread, e->ui, e->boot,
-            (unsigned long long)e->tick, (unsigned long long)e->exec, (unsigned long long)e->current,
-            e->raw_tag, (unsigned long long)e->raw_value, g->tag, (unsigned long long)g->context,
-            (unsigned long long)g->lifetime, (unsigned long long)g->entity, (unsigned long long)g->runtime,
-            (unsigned long long)g->saved, p->status, p->eligible, p->app_flags, p->vbi_loading, p->view,
-            p->main, (unsigned long long)p->elapsed, (unsigned long long)p->tls_time,
-            (unsigned long long)p->game, (unsigned long long)p->real, (unsigned long long)p->saved);
-    return n < 0 || (size_t)n >= size ? -1 : n;
+    status_row row = status_begin(out, size);
+    status_word(&row, "WORLD_VALUES_UNKNOWN");
+    status_uint(&row, "index", index);
+    status_uint(&row, "reason", e->reason);
+    status_uint(&row, "reads", e->reads);
+    status_uint(&row, "owned", e->owned);
+    status_uint(&row, "errors", e->errors);
+    status_uint(&row, "thread", e->thread);
+    status_uint(&row, "ui", e->ui);
+    status_uint(&row, "boot", e->boot);
+    status_u64(&row, "tick", e->tick);
+    status_hex_u64(&row, "exec", e->exec);
+    status_hex_u64(&row, "current", e->current);
+    status_hex(&row, "raw_tag", e->raw_tag);
+    status_hex_u64(&row, "raw_value", e->raw_value);
+    status_hex(&row, "tag", g->tag);
+    status_hex_u64(&row, "context", g->context);
+    status_hex_u64(&row, "lifetime", g->lifetime);
+    status_hex_u64(&row, "entity", g->entity);
+    status_hex_u64(&row, "runtime", g->runtime);
+    status_hex64(&row, "saved", g->saved);
+    status_uint(&row, "phase_status", p->status);
+    status_uint(&row, "eligible", p->eligible);
+    status_hex(&row, "app", p->app_flags);
+    status_uint(&row, "vbi", p->vbi_loading);
+    status_uint(&row, "view", p->view);
+    status_uint(&row, "main", p->main);
+    status_u64(&row, "elapsed", p->elapsed);
+    status_hex64(&row, "tls", p->tls_time);
+    status_hex64(&row, "game", p->game);
+    status_hex64(&row, "real", p->real);
+    status_hex64(&row, "saved_time", p->saved);
+    return status_end_or_negative(&row);
 }
 static int lua_world_values_unknown_row(lua_State *L) {
     double row = p_lua_tonumber(L, 1);

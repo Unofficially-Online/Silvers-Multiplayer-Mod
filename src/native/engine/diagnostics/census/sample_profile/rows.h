@@ -2,20 +2,32 @@
  * entries, the gate's functions and the gate's callers. Tools parse them by their keys. */
 
 static int sprof_status(char *out, size_t capacity) {
-    int n = snprintf(
-            out, capacity,
-            "armed=%d period_ms=%u modules=%u samples=%llu step=%llu walked=%llu leaf=%llu/%llu/%llu/%llu "
-            "truncated=%llu unwalked=%llu faults=%llu failed=%llu dropped=%llu frames=%llu pause_us=%llu pause_max_us=%llu retargets=%llu stage=%s",
-            sprof_armed, sprof_period_ms, sprof_module_count, (unsigned long long)sprof_samples,
-            (unsigned long long)sprof_step, (unsigned long long)sprof_walked,
-            (unsigned long long)sprof_leaf_x4, (unsigned long long)sprof_leaf_gate,
-            (unsigned long long)sprof_leaf_other, (unsigned long long)sprof_leaf_unknown,
-            (unsigned long long)sprof_truncated, (unsigned long long)sprof_unwalked,
-            (unsigned long long)sprof_faults, (unsigned long long)sprof_failed,
-            (unsigned long long)sprof_dropped, (unsigned long long)sprof_frames,
-            (unsigned long long)sprof_pause_us, (unsigned long long)sprof_pause_max_us,
-            (unsigned long long)sprof_retargets, sprof_stage);
-    return n > 0 && (size_t)n < capacity ? n : 0;
+    status_row row = status_begin(out, capacity);
+    status_int(&row, "armed", sprof_armed);
+    status_uint(&row, "period_ms", sprof_period_ms);
+    status_uint(&row, "modules", sprof_module_count);
+    status_u64(&row, "samples", sprof_samples);
+    status_u64(&row, "step", sprof_step);
+    status_u64(&row, "walked", sprof_walked);
+    status_key(&row, "leaf");
+    status_append_u64(&row, sprof_leaf_x4);
+    status_append_text(&row, "/");
+    status_append_u64(&row, sprof_leaf_gate);
+    status_append_text(&row, "/");
+    status_append_u64(&row, sprof_leaf_other);
+    status_append_text(&row, "/");
+    status_append_u64(&row, sprof_leaf_unknown);
+    status_u64(&row, "truncated", sprof_truncated);
+    status_u64(&row, "unwalked", sprof_unwalked);
+    status_u64(&row, "faults", sprof_faults);
+    status_u64(&row, "failed", sprof_failed);
+    status_u64(&row, "dropped", sprof_dropped);
+    status_u64(&row, "frames", sprof_frames);
+    status_u64(&row, "pause_us", sprof_pause_us);
+    status_u64(&row, "pause_max_us", sprof_pause_max_us);
+    status_u64(&row, "retargets", sprof_retargets);
+    status_text(&row, "stage", sprof_stage);
+    return status_end(&row);
 }
 /* Largest count first, then by key. */
 static int sprof_top_order(const void *a, const void *b) {
@@ -52,11 +64,15 @@ static unsigned sprof_top_of(const sprof_count *table, unsigned size, sprof_coun
 /* Rows: 0..SPROF_MARKS-1 the marks, then the largest inner entries, the largest gate functions and the gate
  * callers. The lists are taken when row SPROF_MARKS is asked for. 0 past the end. */
 static int sprof_row(unsigned index, char *out, size_t capacity) {
-    int n = 0;
+    status_row row = status_begin(out, capacity);
     if (index < SPROF_MARKS) {
         const sprof_mark *m = &sprof_marks[index];
-        n = snprintf(out, capacity, "index=%u kind=mark label=%s rva=%x count=%llu step=%llu", index,
-                     m->label, m->rva, (unsigned long long)m->count, (unsigned long long)m->step);
+        status_uint(&row, "index", index);
+        status_text(&row, "kind", "mark");
+        status_text(&row, "label", m->label);
+        status_hex(&row, "rva", m->rva);
+        status_u64(&row, "count", m->count);
+        status_u64(&row, "step", m->step);
     } else {
         unsigned k = index - (unsigned)SPROF_MARKS;
         if (!k) {
@@ -72,22 +88,28 @@ static int sprof_row(unsigned index, char *out, size_t capacity) {
                     return 0;
                 }
                 const uint32_t key = sprof_gate_caller_top[k].key;
-                n = snprintf(out, capacity, "index=%u kind=gatecaller rva=%x leaf=%x count=%llu step=%llu",
-                             index, key & 0xffffffu, sprof_leaves[key >> 24],
-                             (unsigned long long)sprof_gate_caller_top[k].count,
-                             (unsigned long long)sprof_gate_caller_top[k].step);
-                return n > 0 && (size_t)n < capacity ? n : 0;
+                status_uint(&row, "index", index);
+                status_text(&row, "kind", "gatecaller");
+                status_hex(&row, "rva", key & 0xffffffu);
+                status_hex(&row, "leaf", sprof_leaves[key >> 24]);
+                status_u64(&row, "count", sprof_gate_caller_top[k].count);
+                status_u64(&row, "step", sprof_gate_caller_top[k].step);
+                return status_end(&row);
             }
-            n = snprintf(out, capacity, "index=%u kind=gate rva=%x calls=%d count=%llu step=%llu", index,
-                         sprof_gate_top[k].key & ~SPROF_GATE_CALLS,
-                         (sprof_gate_top[k].key & SPROF_GATE_CALLS) != 0,
-                         (unsigned long long)sprof_gate_top[k].count,
-                         (unsigned long long)sprof_gate_top[k].step);
-            return n > 0 && (size_t)n < capacity ? n : 0;
+            status_uint(&row, "index", index);
+            status_text(&row, "kind", "gate");
+            status_hex(&row, "rva", sprof_gate_top[k].key & ~SPROF_GATE_CALLS);
+            status_int(&row, "calls", (sprof_gate_top[k].key & SPROF_GATE_CALLS) != 0);
+            status_u64(&row, "count", sprof_gate_top[k].count);
+            status_u64(&row, "step", sprof_gate_top[k].step);
+            return status_end(&row);
         }
-        n = snprintf(out, capacity, "index=%u kind=inner rva=%x site=%d count=%llu step=%llu", index,
-                     sprof_top[k].key & ~SPROF_SITE, (sprof_top[k].key & SPROF_SITE) != 0,
-                     (unsigned long long)sprof_top[k].count, (unsigned long long)sprof_top[k].step);
+        status_uint(&row, "index", index);
+        status_text(&row, "kind", "inner");
+        status_hex(&row, "rva", sprof_top[k].key & ~SPROF_SITE);
+        status_int(&row, "site", (sprof_top[k].key & SPROF_SITE) != 0);
+        status_u64(&row, "count", sprof_top[k].count);
+        status_u64(&row, "step", sprof_top[k].step);
     }
-    return n > 0 && (size_t)n < capacity ? n : 0;
+    return status_end(&row);
 }

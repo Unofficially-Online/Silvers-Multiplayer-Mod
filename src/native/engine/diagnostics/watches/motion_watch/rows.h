@@ -3,15 +3,14 @@
 
 static int motion_watch_row(uint64_t index, char *out, size_t cap) {
     LONG64 count = InterlockedCompareExchange64(&motion_watch_rows, 0, 0);
-    int n;
+    status_row row = status_begin(out, cap);
     if (!motion_watch_ring || (LONG64)index >= count) {
         return 0;
     }
     if (count > (LONG64)MOTION_WATCH_RING && index < (uint64_t)(count - (LONG64)MOTION_WATCH_RING)) {
-        return (n = snprintf(out, cap, "index=%llu evicted=1", (unsigned long long)index)) > 0 &&
-                               (size_t)n < cap
-                       ? n
-                       : 0;
+        status_u64(&row, "index", index);
+        status_text(&row, "evicted", "1");
+        return status_end(&row);
     }
     const motion_watch_row_t *r = &motion_watch_ring[index % MOTION_WATCH_RING];
     char cur[0xc1], prev[0xc1], cache[0x81], target[0xa1], path0[0xa1], model_ext[0xe1],
@@ -99,20 +98,63 @@ static int motion_watch_row(uint64_t index, char *out, size_t cap) {
     } else {
         snprintf(pt_map, sizeof(pt_map), "%u/%016llx", r->pt_depth, (unsigned long long)r->pt_owner);
     }
-    n = snprintf(
-            out, cap,
-            "index=%llu tick=%llu saved=%016llx attention=%d ctrl=%08x model=%08x flags=%u cur=%s prev=%s cache=%s target=%s "
-            "target_ref=%s path=%u path0=%s path0_ref=%s/%u model_ext=%s agent_ext=%s formation=%u leader=%s leader_ext=%s ship_ext=%s wingmen=%u wingman0=%s fp=%s "
-            "parent=%s dock=%s spline=%u/%u/%08x/%08x/%s requests=%u obstacles=%u/%016llx flight=%u/%016llx/%s contacts=%s contact_fnv=%s wings=%s pt_map=%s%s",
-            (unsigned long long)index, (unsigned long long)r->tick, (unsigned long long)r->saved,
-            r->attention, r->ctrl_vt, r->model_vt, r->flags, cur, prev, cache, target, target_ref,
-            r->path_count, path0, path_ref, r->path_conn, model_ext, agent_ext, r->formation, leader,
-            leader_ext, ship_ext, r->wingmen, wingman0, fp, parent, r->dock[0] ? r->dock : "-",
-            r->spline_count[0], r->spline_count[1], r->spline_segments, r->spline_core, progress,
-            r->spline_requests, r->spline_obstacles, (unsigned long long)r->spline_obstacle_time,
-            r->flight_obstacles, (unsigned long long)r->flight_avoid_time, angles, contacts, fnvs, wings,
-            pt_map, model_raw);
-    return n > 0 && (size_t)n < cap ? n : 0;
+    status_u64(&row, "index", index);
+    status_u64(&row, "tick", r->tick);
+    status_hex64(&row, "saved", r->saved);
+    status_int(&row, "attention", r->attention);
+    status_hex_digits(&row, "ctrl", r->ctrl_vt, 8);
+    status_hex_digits(&row, "model", r->model_vt, 8);
+    status_uint(&row, "flags", r->flags);
+    status_text(&row, "cur", cur);
+    status_text(&row, "prev", prev);
+    status_text(&row, "cache", cache);
+    status_text(&row, "target", target);
+    status_text(&row, "target_ref", target_ref);
+    status_uint(&row, "path", r->path_count);
+    status_text(&row, "path0", path0);
+    status_key(&row, "path0_ref");
+    status_append_text(&row, path_ref);
+    status_append_text(&row, "/");
+    status_append_uint(&row, r->path_conn);
+    status_text(&row, "model_ext", model_ext);
+    status_text(&row, "agent_ext", agent_ext);
+    status_uint(&row, "formation", r->formation);
+    status_text(&row, "leader", leader);
+    status_text(&row, "leader_ext", leader_ext);
+    status_text(&row, "ship_ext", ship_ext);
+    status_uint(&row, "wingmen", r->wingmen);
+    status_text(&row, "wingman0", wingman0);
+    status_text(&row, "fp", fp);
+    status_text(&row, "parent", parent);
+    status_text(&row, "dock", r->dock[0] ? r->dock : "-");
+    status_key(&row, "spline");
+    status_append_uint(&row, r->spline_count[0]);
+    status_append_text(&row, "/");
+    status_append_uint(&row, r->spline_count[1]);
+    status_append_text(&row, "/");
+    status_append_hex_digits(&row, r->spline_segments, 8);
+    status_append_text(&row, "/");
+    status_append_hex_digits(&row, r->spline_core, 8);
+    status_append_text(&row, "/");
+    status_append_text(&row, progress);
+    status_uint(&row, "requests", r->spline_requests);
+    status_key(&row, "obstacles");
+    status_append_uint(&row, r->spline_obstacles);
+    status_append_text(&row, "/");
+    status_append_hex64(&row, r->spline_obstacle_time);
+    status_key(&row, "flight");
+    status_append_uint(&row, r->flight_obstacles);
+    status_append_text(&row, "/");
+    status_append_hex64(&row, r->flight_avoid_time);
+    status_append_text(&row, "/");
+    status_append_text(&row, angles);
+    status_text(&row, "contacts", contacts);
+    status_text(&row, "contact_fnv", fnvs);
+    status_text(&row, "wings", wings);
+    status_key(&row, "pt_map");
+    status_append_text(&row, pt_map);
+    status_append_text(&row, model_raw);
+    return status_end(&row);
 }
 /* FNV-1a 32 of field groups (motion_fnv, above); references by their fields (no struct padding). */
 static uint32_t motion_fnv_ref(uint32_t h, motion_ref_t r) {
@@ -121,17 +163,39 @@ static uint32_t motion_fnv_ref(uint32_t h, motion_ref_t r) {
     h = motion_fnv(h, &r.depth, 4);
     return motion_fnv(h, &r.type, 4);
 }
+/* motion_watch_digest's fields segments= to flight=. */
+static void motion_watch_digest_spline(status_row *row, const motion_watch_row_t *r, uint32_t basis) {
+    /* Spline ships (flag 4096): the segments, the rest of the model's state, the request deque's size, the
+     * obstacle cache; 0 otherwise. */
+    const int spline = (r->flags & 4096u) != 0;
+    uint32_t segments =
+                     spline ? motion_fnv(motion_fnv(basis, r->spline_count, 8), &r->spline_segments, 4) : 0,
+             core = spline ? r->spline_core : 0;
+    uint32_t requests = spline ? motion_fnv(basis, &r->spline_requests, 4) : 0;
+    uint32_t obstacles =
+            spline ? motion_fnv(motion_fnv(basis, &r->spline_obstacles, 4), &r->spline_obstacle_time, 8) : 0;
+    /* The Steering model's avoidance cache and constructor draws; 0 for another model class. */
+    uint32_t flight = r->model_vt == MOTION_FLIGHT_VTABLE
+                              ? motion_fnv(motion_fnv(motion_fnv(basis, &r->flight_obstacles, 4),
+                                                      &r->flight_avoid_time, 8),
+                                           r->flight_angles, 8)
+                              : 0;
+    status_hex_digits(row, "segments", segments, 8);
+    status_hex_digits(row, "spline", core, 8);
+    status_hex_digits(row, "requests", requests, 8);
+    status_hex_digits(row, "obstacles", obstacles, 8);
+    status_hex_digits(row, "flight", flight, 8);
+}
 static int motion_watch_digest(uint64_t index, char *out, size_t cap) {
     LONG64 count = InterlockedCompareExchange64(&motion_watch_rows, 0, 0);
-    int n;
+    status_row row = status_begin(out, cap);
     if (!motion_watch_ring || (LONG64)index >= count) {
         return 0;
     }
     if (count > (LONG64)MOTION_WATCH_RING && index < (uint64_t)(count - (LONG64)MOTION_WATCH_RING)) {
-        return (n = snprintf(out, cap, "index=%llu evicted=1", (unsigned long long)index)) > 0 &&
-                               (size_t)n < cap
-                       ? n
-                       : 0;
+        status_u64(&row, "index", index);
+        status_text(&row, "evicted", "1");
+        return status_end(&row);
     }
     const motion_watch_row_t *r = &motion_watch_ring[index % MOTION_WATCH_RING];
     const uint32_t basis = 2166136261u;
@@ -150,30 +214,25 @@ static int motion_watch_digest(uint64_t index, char *out, size_t cap) {
     if (r->wingmen) {
         leader = motion_fnv(leader, r->wings, 8u * (r->wingmen < 8u ? r->wingmen : 8u)); /* the order */
     }
-    /* Spline ships (flag 4096): the segments, the rest of the model's state, the request deque's size, the
-     * obstacle cache; 0 otherwise. */
-    const int spline = (r->flags & 4096u) != 0;
-    uint32_t segments =
-                     spline ? motion_fnv(motion_fnv(basis, r->spline_count, 8), &r->spline_segments, 4) : 0,
-             core = spline ? r->spline_core : 0;
-    uint32_t requests = spline ? motion_fnv(basis, &r->spline_requests, 4) : 0;
-    uint32_t obstacles =
-            spline ? motion_fnv(motion_fnv(basis, &r->spline_obstacles, 4), &r->spline_obstacle_time, 8) : 0;
-    /* The Steering model's avoidance cache and constructor draws; 0 for another model class. */
-    uint32_t flight = r->model_vt == MOTION_FLIGHT_VTABLE
-                              ? motion_fnv(motion_fnv(motion_fnv(basis, &r->flight_obstacles, 4),
-                                                      &r->flight_avoid_time, 8),
-                                           r->flight_angles, 8)
-                              : 0;
-    n = snprintf(
-            out, cap,
-            "index=%llu tick=%llu saved=%016llx attention=%d ctrl=%08x model=%08x flags=%u parent=%s cur=%08x prev=%08x cache=%08x "
-            "target=%08x path=%08x model_ext=%08x agent=%08x leader=%08x fp=%08x dock=%08x segments=%08x spline=%08x requests=%08x obstacles=%08x flight=%08x "
-            "slotx=%08x",
-            (unsigned long long)index, (unsigned long long)r->tick, (unsigned long long)r->saved,
-            r->attention, r->ctrl_vt, r->model_vt, r->flags, parent, motion_fnv(basis, r->slot[now], 0x60),
-            motion_fnv(basis, r->slot[now ^ 1u], 0x60), motion_fnv(basis, r->cache, 0x40), target, path,
-            model, agent, leader, motion_fnv(basis, r->fp, 48), motion_fnv(basis, r->dock, strlen(r->dock)),
-            segments, core, requests, obstacles, flight, r->slotx[now]);
-    return n > 0 && (size_t)n < cap ? n : 0;
+    status_u64(&row, "index", index);
+    status_u64(&row, "tick", r->tick);
+    status_hex64(&row, "saved", r->saved);
+    status_int(&row, "attention", r->attention);
+    status_hex_digits(&row, "ctrl", r->ctrl_vt, 8);
+    status_hex_digits(&row, "model", r->model_vt, 8);
+    status_uint(&row, "flags", r->flags);
+    status_text(&row, "parent", parent);
+    status_hex_digits(&row, "cur", motion_fnv(basis, r->slot[now], 0x60), 8);
+    status_hex_digits(&row, "prev", motion_fnv(basis, r->slot[now ^ 1u], 0x60), 8);
+    status_hex_digits(&row, "cache", motion_fnv(basis, r->cache, 0x40), 8);
+    status_hex_digits(&row, "target", target, 8);
+    status_hex_digits(&row, "path", path, 8);
+    status_hex_digits(&row, "model_ext", model, 8);
+    status_hex_digits(&row, "agent", agent, 8);
+    status_hex_digits(&row, "leader", leader, 8);
+    status_hex_digits(&row, "fp", motion_fnv(basis, r->fp, 48), 8);
+    status_hex_digits(&row, "dock", motion_fnv(basis, r->dock, strlen(r->dock)), 8);
+    motion_watch_digest_spline(&row, r, basis);
+    status_hex_digits(&row, "slotx", r->slotx[now], 8);
+    return status_end(&row);
 }

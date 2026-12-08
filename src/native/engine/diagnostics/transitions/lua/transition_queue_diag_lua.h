@@ -25,21 +25,43 @@ static int transition_diag_format(const transition_diag_row *r, unsigned ordinal
         second[2 * i + 1] = hex[r->second[i] & 15];
     }
     first[32] = second[32] = 0;
-    int n = snprintf(
-            out, capacity,
-            "PLAYER_TRANSITION_QUEUE_DIAG schema=1 ordinal=%u kind=%u tick=%llu boot=%u thread=%u bound=%u selection=%u watch=%u imports=%u id_generation=%u"
-            " runtime=%016llx saved=%016llx command=%llx agent=%llx object=%llx imported_object=%llx bound_agent=%llx manager=%llx"
-            " recipient_reads=%u manager_reads=%u manager_match=%u caller=%llx reads=%u decode=%u type=%llx first=%s second=%s"
-            " parent=%llu parent_kind=%u order=%llu candidates=%u source=%llu byte_match=%u",
-            ordinal, r->kind, (unsigned long long)r->tick, r->boot, r->thread, r->bound, r->selection,
-            r->watch, r->imports, r->id_generation, (unsigned long long)r->runtime,
-            (unsigned long long)r->saved, (unsigned long long)r->command, (unsigned long long)r->agent,
-            (unsigned long long)r->object, (unsigned long long)r->imported_object,
-            (unsigned long long)r->bound_agent, (unsigned long long)r->manager, r->recipient_reads,
-            r->manager_reads, r->manager_match, (unsigned long long)r->caller, r->reads, r->decode,
-            (unsigned long long)r->type, first, second, (unsigned long long)r->parent, r->parent_kind,
-            (unsigned long long)r->order, r->candidates, (unsigned long long)r->source, r->byte_match);
-    return n < 0 || (size_t)n >= capacity ? -1 : n;
+    status_row row = status_begin(out, capacity);
+    status_word(&row, "PLAYER_TRANSITION_QUEUE_DIAG");
+    status_text(&row, "schema", "1");
+    status_uint(&row, "ordinal", ordinal);
+    status_uint(&row, "kind", r->kind);
+    status_u64(&row, "tick", r->tick);
+    status_uint(&row, "boot", r->boot);
+    status_uint(&row, "thread", r->thread);
+    status_uint(&row, "bound", r->bound);
+    status_uint(&row, "selection", r->selection);
+    status_uint(&row, "watch", r->watch);
+    status_uint(&row, "imports", r->imports);
+    status_uint(&row, "id_generation", r->id_generation);
+    status_hex64(&row, "runtime", r->runtime);
+    status_hex64(&row, "saved", r->saved);
+    status_hex_u64(&row, "command", r->command);
+    status_hex_u64(&row, "agent", r->agent);
+    status_hex_u64(&row, "object", r->object);
+    status_hex_u64(&row, "imported_object", r->imported_object);
+    status_hex_u64(&row, "bound_agent", r->bound_agent);
+    status_hex_u64(&row, "manager", r->manager);
+    status_uint(&row, "recipient_reads", r->recipient_reads);
+    status_uint(&row, "manager_reads", r->manager_reads);
+    status_uint(&row, "manager_match", r->manager_match);
+    status_hex_u64(&row, "caller", r->caller);
+    status_uint(&row, "reads", r->reads);
+    status_uint(&row, "decode", r->decode);
+    status_hex_u64(&row, "type", r->type);
+    status_text(&row, "first", first);
+    status_text(&row, "second", second);
+    status_u64(&row, "parent", r->parent);
+    status_uint(&row, "parent_kind", r->parent_kind);
+    status_u64(&row, "order", r->order);
+    status_uint(&row, "candidates", r->candidates);
+    status_u64(&row, "source", r->source);
+    status_uint(&row, "byte_match", r->byte_match);
+    return status_end_or_negative(&row);
 }
 
 /* ---- Arming ---- */
@@ -63,21 +85,29 @@ static int lua_player_transition_queue_evidence_status(lua_State *L) {
     }
     char out[768];
     AcquireSRWLockShared(&transition_lock);
-    int n = snprintf(
-            out, sizeof(out),
-            "schema=1 capacity=%u count=%u rows=%u calls=%llu unknown=%llu unreadable=%llu ambiguous=%llu dropped=%llu open=%llu restore_open=%llu closing=%u"
-            " run=%s image=%llx allocation_generation_known=0 ticket_authority=0 atomic_lease=0",
-            TRANSITION_DIAG_MAX, transition_diag_count, transition_diag_exported,
-            (unsigned long long)transition_diag_calls, (unsigned long long)transition_diag_unknown,
-            (unsigned long long)transition_diag_unreadable, (unsigned long long)transition_diag_ambiguous,
-            (unsigned long long)transition_diag_dropped, (unsigned long long)transition_open,
-            (unsigned long long)transition_restore_open, transition_closing, transition_diag_run,
-            (unsigned long long)(uintptr_t)image);
+    status_row row = status_begin(out, sizeof(out));
+    status_text(&row, "schema", "1");
+    status_uint(&row, "capacity", TRANSITION_DIAG_MAX);
+    status_uint(&row, "count", transition_diag_count);
+    status_uint(&row, "rows", transition_diag_exported);
+    status_u64(&row, "calls", transition_diag_calls);
+    status_u64(&row, "unknown", transition_diag_unknown);
+    status_u64(&row, "unreadable", transition_diag_unreadable);
+    status_u64(&row, "ambiguous", transition_diag_ambiguous);
+    status_u64(&row, "dropped", transition_diag_dropped);
+    status_u64(&row, "open", transition_open);
+    status_u64(&row, "restore_open", transition_restore_open);
+    status_uint(&row, "closing", transition_closing);
+    status_text(&row, "run", transition_diag_run);
+    status_hex_u64(&row, "image", (unsigned long long)(uintptr_t)image);
+    status_text(&row, "allocation_generation_known", "0");
+    status_text(&row, "ticket_authority", "0");
+    status_text(&row, "atomic_lease", "0");
     ReleaseSRWLockShared(&transition_lock);
-    if (n < 0 || (size_t)n >= sizeof(out)) {
+    if (!status_fits(&row)) {
         p_lua_pushnil(L);
     } else {
-        p_lua_pushlstring(L, out, (size_t)n);
+        p_lua_pushlstring(L, out, (size_t)status_length(&row));
     }
     return 1;
 }

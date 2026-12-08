@@ -434,15 +434,14 @@ static int wreck_arm(void) {
 
 static int wreck_row(uint64_t index, char *out, size_t cap) {
     LONG64 count = InterlockedCompareExchange64(&wreck_rows, 0, 0);
-    int n;
+    status_row row = status_begin(out, cap);
     if (!wreck_ring || (LONG64)index >= count) {
         return 0;
     }
     if (count > (LONG64)WRECK_RING && index < (uint64_t)(count - (LONG64)WRECK_RING)) {
-        return (n = snprintf(out, cap, "index=%llu evicted=1", (unsigned long long)index)) > 0 &&
-                               (size_t)n < cap
-                       ? n
-                       : 0;
+        status_u64(&row, "index", index);
+        status_text(&row, "evicted", "1");
+        return status_end(&row);
     }
     const wreck_row_t *r = &wreck_ring[index % WRECK_RING];
     if (InterlockedCompareExchange64((volatile LONG64 *)&r->ready, 0, 0) != (LONG64)index + 1) {
@@ -459,22 +458,26 @@ static int wreck_row(uint64_t index, char *out, size_t cap) {
     } else {
         strcpy(body, "-");
     }
-    n = snprintf(out, cap, "index=%llu tick=%llu saved=%016llx attention=%d ctrl=%08x seq=%u ldc=%s body=%s",
-                 (unsigned long long)index, (unsigned long long)r->tick, (unsigned long long)r->saved,
-                 r->attention, r->ctrl_vt, r->seq, ldc, body);
-    return n > 0 && (size_t)n < cap ? n : 0;
+    status_u64(&row, "index", index);
+    status_u64(&row, "tick", r->tick);
+    status_hex64(&row, "saved", r->saved);
+    status_int(&row, "attention", r->attention);
+    status_hex_digits(&row, "ctrl", r->ctrl_vt, 8);
+    status_uint(&row, "seq", r->seq);
+    status_text(&row, "ldc", ldc);
+    status_text(&row, "body", body);
+    return status_end(&row);
 }
 static int wreck_write_row(uint64_t index, char *out, size_t cap) {
     LONG64 count = InterlockedCompareExchange64(&wreck_writes, 0, 0);
-    int n;
+    status_row row = status_begin(out, cap);
     if (!wreck_write_ring || (LONG64)index >= count) {
         return 0;
     }
     if (count > (LONG64)WRECK_WRITE_RING && index < (uint64_t)(count - (LONG64)WRECK_WRITE_RING)) {
-        return (n = snprintf(out, cap, "index=%llu evicted=1", (unsigned long long)index)) > 0 &&
-                               (size_t)n < cap
-                       ? n
-                       : 0;
+        status_u64(&row, "index", index);
+        status_text(&row, "evicted", "1");
+        return status_end(&row);
     }
     const wreck_write_t *r = &wreck_write_ring[index % WRECK_WRITE_RING];
     if (InterlockedCompareExchange64((volatile LONG64 *)&r->ready, 0, 0) != (LONG64)index + 1) {
@@ -501,18 +504,32 @@ static int wreck_write_row(uint64_t index, char *out, size_t cap) {
     } else {
         strcpy(after, "-");
     }
-    n = snprintf(
-            out, cap,
-            "index=%llu tick=%llu saved=%016llx kind=%s depth=%u ui=%u now=%016llx chain=%08x,%08x,%08x,%08x arg=%s before=%s after=%s",
-            (unsigned long long)index, (unsigned long long)r->tick, (unsigned long long)r->saved,
-            r->kind < WRECK_ENTRIES ? wreck_entries[r->kind].name : "?", r->depth, r->ui,
-            (unsigned long long)r->now, r->chain[0], r->chain[1], r->chain[2], r->chain[3], arg, before,
-            after);
-    return n > 0 && (size_t)n < cap ? n : 0;
+    status_u64(&row, "index", index);
+    status_u64(&row, "tick", r->tick);
+    status_hex64(&row, "saved", r->saved);
+    status_text(&row, "kind", r->kind < WRECK_ENTRIES ? wreck_entries[r->kind].name : "?");
+    status_uint(&row, "depth", r->depth);
+    status_uint(&row, "ui", r->ui);
+    status_hex64(&row, "now", r->now);
+    status_key(&row, "chain");
+    status_append_hex_digits(&row, r->chain[0], 8);
+    status_append_text(&row, ",");
+    status_append_hex_digits(&row, r->chain[1], 8);
+    status_append_text(&row, ",");
+    status_append_hex_digits(&row, r->chain[2], 8);
+    status_append_text(&row, ",");
+    status_append_hex_digits(&row, r->chain[3], 8);
+    status_text(&row, "arg", arg);
+    status_text(&row, "before", before);
+    status_text(&row, "after", after);
+    return status_end(&row);
 }
 static int wreck_status(char *out, size_t cap) {
-    int n = snprintf(out, cap, "armed=%d swapped=%x rows=%lld writes=%lld misses=%llu", wreck_armed,
-                     wreck_swapped, (long long)wreck_rows, (long long)wreck_writes,
-                     (unsigned long long)wreck_misses);
-    return n > 0 && (size_t)n < cap ? n : 0;
+    status_row row = status_begin(out, cap);
+    status_int(&row, "armed", wreck_armed);
+    status_hex(&row, "swapped", wreck_swapped);
+    status_i64(&row, "rows", wreck_rows);
+    status_i64(&row, "writes", wreck_writes);
+    status_u64(&row, "misses", wreck_misses);
+    return status_end(&row);
 }

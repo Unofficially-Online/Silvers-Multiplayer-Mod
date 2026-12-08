@@ -2,60 +2,58 @@
 
 /* ---- Status and rows ---- */
 
+/* st_status's chain fields: the chain hook, its hits per site, then what each stage kept. */
+static void st_status_chain(status_row *row) {
+    status_text(row, "chain", st_chain_stage);
+    status_uint(row, "chain_installed", st_chain_installed);
+    status_uint(row, "chain_restored", st_chain_restored);
+    status_int(row, "chain_owned", st_chain_installed ? st_chain_owned() : -1);
+    status_i64(row, "chain_recorded", st_chain_recorded);
+    status_i64(row, "chain_no_slot", st_chain_no_slot);
+    status_key(row, "chain_hits");
+    for (unsigned i = 0; i < ST_CHAIN_SITE_COUNT; i++) {
+        status_append_text(row, i ? "," : "");
+        status_append_text(row, st_chain_site_name(i));
+        status_append_text(row, ":");
+        status_append_i64(row, st_chain_hits[i]);
+    }
+    status_i64(row, "fm_kept", st_fm_kept);
+    status_i64(row, "pt_kept", st_pt_kept);
+    status_i64(row, "pt_conv", st_pt_conversions);
+    status_i64(row, "pt_no_slot", st_pt_no_slot);
+    status_i64(row, "pt_levels", st_pt_levels_probed);
+    status_uint(row, "sg_installed", st_sg_installed);
+    status_i64(row, "sg_calls", st_sg_calls);
+    status_i64(row, "sg_kept", st_sg_kept);
+    status_i64(row, "ps_kept", st_ps_kept);
+    status_uint(row, "hw_installed", st_hw_installed);
+    status_i64(row, "hw_calls", st_hw_calls);
+    status_i64(row, "hw_kept", st_hw_kept);
+    status_i64(row, "hw_banking", st_hw_banking);
+    status_i64(row, "pc_kept", st_pc_kept);
+    status_i64(row, "oc_kept", st_oc_kept);
+    status_i64(row, "sp_kept", st_sp_kept);
+    status_i64(row, "sp_caps", st_sp_caps);
+    status_i64(row, "sp_solver", st_sp_solver);
+    status_i64(row, "sp_gated", st_sp_gated);
+    status_i64(row, "sp_seq", st_sp_sequence);
+}
 /* STEP_TRACE_ARMED and STEP_TRACE_STOP: the counts, and with the chain its stage and hits per site. */
 static int st_status(char *out, size_t cap) {
-    int n = snprintf(
-            out, cap,
-            "installed=%u restored=%u ids=%u ticks=%llu calls=%lld watched_calls=%lld records=%lld dropped=%lld stage=%s",
-            st_installed, st_restored, st_id_count, (unsigned long long)st_ticks, (long long)st_calls,
-            (long long)st_watched_calls,
-            (long long)(st_records < (LONG64)ST_RECORDS ? st_records : (LONG64)ST_RECORDS),
-            (long long)st_dropped, st_stage);
-    if (n <= 0 || (size_t)n >= cap) {
-        return 0;
+    status_row row = status_begin(out, cap);
+    status_uint(&row, "installed", st_installed);
+    status_uint(&row, "restored", st_restored);
+    status_uint(&row, "ids", st_id_count);
+    status_u64(&row, "ticks", st_ticks);
+    status_i64(&row, "calls", st_calls);
+    status_i64(&row, "watched_calls", st_watched_calls);
+    status_i64(&row, "records", st_records < (LONG64)ST_RECORDS ? st_records : (LONG64)ST_RECORDS);
+    status_i64(&row, "dropped", st_dropped);
+    status_text(&row, "stage", st_stage);
+    if (st_chain_wanted && status_fits(&row)) {
+        st_status_chain(&row);
     }
-    if (!st_chain_wanted) {
-        return n;
-    }
-    int m = snprintf(
-            out + n, cap - (size_t)n,
-            " chain=%s chain_installed=%u chain_restored=%u chain_owned=%d chain_recorded=%lld chain_no_slot=%lld chain_hits=",
-            st_chain_stage, st_chain_installed, st_chain_restored, st_chain_installed ? st_chain_owned() : -1,
-            (long long)st_chain_recorded, (long long)st_chain_no_slot);
-    if (m <= 0 || (size_t)(n += m) >= cap) {
-        return 0;
-    }
-    for (unsigned i = 0; i < ST_CHAIN_SITE_COUNT; i++) {
-        m = snprintf(out + n, cap - (size_t)n, "%s%s:%lld", i ? "," : "", st_chain_site_name(i),
-                     (long long)st_chain_hits[i]);
-        if (m <= 0 || (size_t)(n += m) >= cap) {
-            return 0;
-        }
-    }
-    m = snprintf(
-            out + n, cap - (size_t)n,
-            " fm_kept=%lld pt_kept=%lld pt_conv=%lld pt_no_slot=%lld pt_levels=%lld sg_installed=%u sg_calls=%lld sg_kept=%lld ps_kept=%lld",
-            (long long)st_fm_kept, (long long)st_pt_kept, (long long)st_pt_conversions,
-            (long long)st_pt_no_slot, (long long)st_pt_levels_probed, st_sg_installed, (long long)st_sg_calls,
-            (long long)st_sg_kept, (long long)st_ps_kept);
-    if (m <= 0 || (size_t)(n += m) >= cap) {
-        return 0;
-    }
-    m = snprintf(out + n, cap - (size_t)n,
-                 " hw_installed=%u hw_calls=%lld hw_kept=%lld hw_banking=%lld pc_kept=%lld oc_kept=%lld",
-                 st_hw_installed, (long long)st_hw_calls, (long long)st_hw_kept, (long long)st_hw_banking,
-                 (long long)st_pc_kept, (long long)st_oc_kept);
-    if (m <= 0 || (size_t)(n += m) >= cap) {
-        return 0;
-    }
-    m = snprintf(out + n, cap - (size_t)n,
-                 " sp_kept=%lld sp_caps=%lld sp_solver=%lld sp_gated=%lld sp_seq=%lld", (long long)st_sp_kept,
-                 (long long)st_sp_caps, (long long)st_sp_solver, (long long)st_sp_gated,
-                 (long long)st_sp_sequence);
-    if (m <= 0 || (size_t)(n += m) >= cap) {
-        return 0;
-    }
-    return n;
+    return status_end(&row);
 }
 static int st_hex(char *out, size_t cap, const unsigned char *bytes, size_t n) {
     static const char digits[] = "0123456789abcdef";
@@ -170,11 +168,24 @@ static int st_row(uint64_t index, char *out, size_t cap) {
     uint64_t time_bits;
     memcpy(&dt_bits, &r->dt, 4);
     memcpy(&time_bits, &r->time, 8);
-    int n = snprintf(
-            out, cap,
-            "index=%llu tick=%llu key=%016llx ordinal=%u thread=%s part=%s offset=%x dt=%08x time=%016llx bytes=%s banks=%x,%x/%x,%x",
-            (unsigned long long)index, (unsigned long long)r->tick, (unsigned long long)r->key, r->ordinal,
-            r->thread ? "other" : "ui", parts[part], offset, dt_bits, (unsigned long long)time_bits, hex,
-            r->banks_pre[0], r->banks_pre[1], r->banks_post[0], r->banks_post[1]);
-    return n > 0 && (size_t)n < cap ? n : 0;
+    status_row row = status_begin(out, cap);
+    status_u64(&row, "index", index);
+    status_u64(&row, "tick", r->tick);
+    status_hex64(&row, "key", r->key);
+    status_uint(&row, "ordinal", r->ordinal);
+    status_text(&row, "thread", r->thread ? "other" : "ui");
+    status_text(&row, "part", parts[part]);
+    status_hex(&row, "offset", offset);
+    status_hex_digits(&row, "dt", dt_bits, 8);
+    status_hex64(&row, "time", time_bits);
+    status_text(&row, "bytes", hex);
+    status_key(&row, "banks");
+    status_append_hex(&row, r->banks_pre[0]);
+    status_append_text(&row, ",");
+    status_append_hex(&row, r->banks_pre[1]);
+    status_append_text(&row, "/");
+    status_append_hex(&row, r->banks_post[0]);
+    status_append_text(&row, ",");
+    status_append_hex(&row, r->banks_post[1]);
+    return status_end(&row);
 }

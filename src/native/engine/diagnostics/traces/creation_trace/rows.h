@@ -8,19 +8,175 @@
 static int creation_status(char *out, size_t capacity) {
     AcquireSRWLockShared(&creation_lock);
     creation_token t = creation_selected;
-    int n = snprintf(
-            out, capacity,
-            "schema=2 started=%ld enabled=%ld closing=%ld count=%u parts=%u failures=%llu first_error=%x dropped=%llu open=%llu peak=%llu restore_open=%llu restore_failures=%llu owned=%x handle=%016llx state=%u phase1=%llu phase2=%llu builder_order=%llu builder_runtime=%016llx thread=%u object=%016llx runtime=%016llx controller=%016llx agent=%016llx generate=%u initialize=%u pilot=%u navigation=%u agent_calls=%u setter=%u sector_pose_supported=0 enrollment_supported=0 reserved_tick=%llu execution_tick=%llu prior_static=%016llx callback_order=%llu callback_tick=%llu a_closed=%u b_closed=%u a_error=%x b_error=%x static_calls=%u excluded_setters=%u unresolved_setters=%u ancillary_rng=%u foreign_callbacks=%u whole_rng_supported=0 true_owner=%016llx",
-            creation_started, creation_enabled, creation_closing, creation_count, CREATION_PARTS,
-            creation_failures, creation_first_error, creation_dropped, creation_open, creation_peak,
-            creation_restore_open, creation_restore_failures, creation_owned, t.handle, t.state,
-            t.phase_order, t.phase2_order, t.builder_order, t.builder_runtime, t.thread, t.object, t.runtime,
-            t.controller, t.agent, t.generate_count, t.initialize_count, t.pilot_count, t.navigation_count,
-            t.agent_count, t.setter_count, t.reserved_tick, t.execution_tick, t.prior_static,
-            t.callback_order, t.callback_tick, t.a_closed, t.b_closed, t.a_error, t.b_error, t.static_count,
-            t.excluded_count, t.unresolved_count, t.ancillary_rng, t.foreign_callbacks, t.true_owner);
+    status_row row = status_begin(out, capacity);
+    status_text(&row, "schema", "2");
+    status_int(&row, "started", creation_started);
+    status_int(&row, "enabled", creation_enabled);
+    status_int(&row, "closing", creation_closing);
+    status_uint(&row, "count", creation_count);
+    status_uint(&row, "parts", CREATION_PARTS);
+    status_u64(&row, "failures", creation_failures);
+    status_hex(&row, "first_error", creation_first_error);
+    status_u64(&row, "dropped", creation_dropped);
+    status_u64(&row, "open", creation_open);
+    status_u64(&row, "peak", creation_peak);
+    status_u64(&row, "restore_open", creation_restore_open);
+    status_u64(&row, "restore_failures", creation_restore_failures);
+    status_hex(&row, "owned", creation_owned);
+    status_hex64(&row, "handle", t.handle);
+    status_uint(&row, "state", t.state);
+    status_u64(&row, "phase1", t.phase_order);
+    status_u64(&row, "phase2", t.phase2_order);
+    status_u64(&row, "builder_order", t.builder_order);
+    status_hex64(&row, "builder_runtime", t.builder_runtime);
+    status_uint(&row, "thread", t.thread);
+    status_hex64(&row, "object", t.object);
+    status_hex64(&row, "runtime", t.runtime);
+    status_hex64(&row, "controller", t.controller);
+    status_hex64(&row, "agent", t.agent);
+    status_uint(&row, "generate", t.generate_count);
+    status_uint(&row, "initialize", t.initialize_count);
+    status_uint(&row, "pilot", t.pilot_count);
+    status_uint(&row, "navigation", t.navigation_count);
+    status_uint(&row, "agent_calls", t.agent_count);
+    status_uint(&row, "setter", t.setter_count);
+    status_text(&row, "sector_pose_supported", "0");
+    status_text(&row, "enrollment_supported", "0");
+    status_u64(&row, "reserved_tick", t.reserved_tick);
+    status_u64(&row, "execution_tick", t.execution_tick);
+    status_hex64(&row, "prior_static", t.prior_static);
+    status_u64(&row, "callback_order", t.callback_order);
+    status_u64(&row, "callback_tick", t.callback_tick);
+    status_uint(&row, "a_closed", t.a_closed);
+    status_uint(&row, "b_closed", t.b_closed);
+    status_hex(&row, "a_error", t.a_error);
+    status_hex(&row, "b_error", t.b_error);
+    status_uint(&row, "static_calls", t.static_count);
+    status_uint(&row, "excluded_setters", t.excluded_count);
+    status_uint(&row, "unresolved_setters", t.unresolved_count);
+    status_uint(&row, "ancillary_rng", t.ancillary_rng);
+    status_uint(&row, "foreign_callbacks", t.foreign_callbacks);
+    status_text(&row, "whole_rng_supported", "0");
+    status_hex64(&row, "true_owner", t.true_owner);
     ReleaseSRWLockShared(&creation_lock);
-    return n > 0 && (size_t)n < capacity ? n : 0;
+    return status_end(&row);
+}
+/* Part 0: the call. */
+static void creation_row_call(status_row *row, const creation_record *r) {
+    status_uint(row, "kind", r->kind);
+    status_u64(row, "enter", r->enter);
+    status_u64(row, "leave", r->leave);
+    status_hex64(row, "handle", r->handle);
+    status_u64(row, "phase1", r->phase_order);
+    status_uint(row, "parent", r->parent);
+    status_uint(row, "depth", r->depth);
+    status_hex_u64(row, "caller", r->caller);
+    status_uint(row, "argc", r->count);
+    status_hex64(row, "result", r->result);
+    status_uint(row, "result_kind", r->result_kind);
+    status_hex(row, "error", r->error);
+    status_uint(row, "foreign", r->foreign);
+}
+/* Part 1: the call's ten argument words. */
+static void creation_row_args(status_row *row, const creation_record *r) {
+    status_key(row, "args");
+    for (unsigned i = 0; i < sizeof(r->args) / sizeof(r->args[0]); i++) {
+        status_append_text(row, i ? "," : "");
+        status_append_hex64(row, r->args[i]);
+    }
+}
+/* Parts 2 and 3: the snapshot before and after the call. */
+static void creation_row_snapshot(status_row *row, const creation_snapshot *s) {
+    status_uint(row, "thread", s->thread);
+    status_uint(row, "ui", s->ui);
+    status_uint(row, "main", s->main);
+    status_hex64(row, "tls", s->tls);
+    status_uint(row, "view", s->view);
+    status_hex64(row, "time", s->time);
+    status_hex64(row, "rng_pointer", s->rng_pointer);
+    status_hex64(row, "rng", s->rng);
+    status_uint(row, "read", s->read);
+    status_uint(row, "write", s->write);
+    status_hex(row, "reads", s->reads);
+    status_uint(row, "stable", s->stable);
+    status_hex64(row, "object", s->object);
+    status_hex64(row, "runtime", s->runtime);
+    status_hex64(row, "controller", s->controller);
+    status_hex64(row, "controller_type", s->controller_type);
+    status_hex64(row, "controller_owner", s->controller_owner);
+    status_hex64(row, "slots", s->slots);
+    status_hex64(row, "controller_agent", s->controller_agent);
+    status_hex64(row, "agent", s->agent);
+    status_hex64(row, "agent_owner", s->agent_owner);
+    status_hex64(row, "timer", s->timer);
+    status_hex64(row, "c0", s->cache_time);
+    status_hex_u64_digits(row, "c8", s->cache_index, 8);
+    status_hex64(row, "d0", s->other_time);
+    status_hex(row, "direct_reads", s->direct_reads);
+    status_uint(row, "identity_recorded", s->identity.recorded);
+    status_uint(row, "identity_stable", s->identity.stable);
+}
+/* Parts 4 to 7: one identity sample of a snapshot. */
+static void creation_row_sample(status_row *row, const registry_presence_sample *a) {
+    status_hex64(row, "object", a->object);
+    status_hex_u64(row, "type", a->type);
+    status_hex64(row, "actual", a->actual);
+    status_uint(row, "object_state", a->object_state);
+    status_hex_u64(row, "owner_getter", a->owner_getter);
+    status_hex64(row, "owner", a->owner);
+    status_uint(row, "owner_state", a->owner_state);
+    status_hex64(row, "controller", a->controller);
+    status_hex_u64(row, "controller_type", a->controller_type);
+    status_hex64(row, "controller_owner", a->controller_owner);
+    status_uint(row, "controller_state", a->controller_state);
+    status_hex64(row, "slots", a->slots);
+    status_hex64(row, "agent", a->agent);
+    status_hex64(row, "agent_owner", a->agent_owner);
+    status_uint(row, "agent_state", a->agent_state);
+    status_hex(row, "reads", a->reads);
+    status_hex64(row, "raw_type", a->raw_type);
+    status_hex64(row, "raw_owner_getter", a->raw_owner_getter);
+    status_hex64(row, "raw_controller_type", a->raw_controller_type);
+}
+/* Parts 8 to 15: one navigation or parameters block of a snapshot (pieces 0 to 3, each as large) as
+ * hexadecimal, raw=<hex>; 0 when it does not fit whole. */
+static int creation_row_raw(status_row *row, const creation_snapshot *s, unsigned piece) {
+    static const char digits[] = "0123456789abcdef";
+    const unsigned char *raw = piece < 2 ? s->navigation[piece] : s->parameters[piece - 2];
+    char hex[2 * sizeof(s->navigation[0]) + 1];
+    if (!status_has_room(row, sizeof("raw=") - 1 + 2 * sizeof(s->navigation[0]))) {
+        return 0;
+    }
+    for (unsigned i = 0; i < sizeof(s->navigation[0]); i++) {
+        hex[2 * i] = digits[raw[i] >> 4];
+        hex[2 * i + 1] = digits[raw[i] & 15];
+    }
+    hex[2 * sizeof(s->navigation[0])] = 0;
+    status_text(row, "raw", hex);
+    return 1;
+}
+/* Part 16: the script range. */
+static void creation_row_range(status_row *row, const creation_record *r) {
+    status_hex_u64(row, "verified", r->range_verified);
+    status_uint(row, "source", r->range_source);
+    status_hex_u64(row, "pc", r->range_pc);
+    status_hex_u64(row, "context_pc", r->range_context_pc);
+    status_hex64(row, "entity", r->range_entity);
+    status_uint(row, "depth", r->range_depth);
+    status_hex(row, "reads", r->range_reads);
+    status_hex64(row, "script_hash", r->range_script_hash);
+    status_text(row, "script", r->range_script[0] ? r->range_script : "none");
+}
+/* Part 17: the publication. */
+static void creation_row_publication(status_row *row, const creation_record *r) {
+    status_uint(row, "stage", r->stage);
+    status_uint(row, "subject", r->subject);
+    status_hex_u64(row, "proposed_type", r->proposed_type);
+    status_hex64(row, "published_before", r->published_before);
+    status_hex64(row, "published_after", r->published_after);
+    status_hex64(row, "rng_before", r->rng_before);
+    status_hex64(row, "rng_after", r->rng_after);
+    status_hex(row, "reads", r->aux_reads);
 }
 static int creation_row(unsigned index, unsigned part, char *out, size_t capacity) {
     if (part >= CREATION_PARTS) {
@@ -36,73 +192,36 @@ static int creation_row(unsigned index, unsigned part, char *out, size_t capacit
     if (!exists) {
         return 0;
     }
-    int n = snprintf(out, capacity, "schema=2 index=%u part=%u complete=%u ", index + 1, part, r.complete);
-    if (n <= 0 || (size_t)n >= capacity) {
+    status_row head = status_begin(out, capacity);
+    status_text(&head, "schema", "2");
+    status_uint(&head, "index", index + 1);
+    status_uint(&head, "part", part);
+    status_uint(&head, "complete", r.complete);
+    status_append_text(&head, " "); /* the part's own row follows */
+    const int n = status_end(&head);
+    if (!n) {
         return 0;
     }
-    char *tail = out + n;
-    size_t remaining = capacity - (size_t)n;
-    int added = 0;
+    status_row row = status_begin(out + n, capacity - (size_t)n);
     if (part == 0) {
-        added = snprintf(
-                tail, remaining,
-                "kind=%u enter=%llu leave=%llu handle=%016llx phase1=%llu parent=%u depth=%u caller=%llx argc=%u result=%016llx result_kind=%u error=%x foreign=%u",
-                r.kind, r.enter, r.leave, r.handle, r.phase_order, r.parent, r.depth, r.caller, r.count,
-                r.result, r.result_kind, r.error, r.foreign);
+        creation_row_call(&row, &r);
     } else if (part == 1) {
-        added = snprintf(
-                tail, remaining,
-                "args=%016llx,%016llx,%016llx,%016llx,%016llx,%016llx,%016llx,%016llx,%016llx,%016llx",
-                r.args[0], r.args[1], r.args[2], r.args[3], r.args[4], r.args[5], r.args[6], r.args[7],
-                r.args[8], r.args[9]);
+        creation_row_args(&row, &r);
     } else if (part == 2 || part == 3) {
-        const creation_snapshot *s = part == 2 ? &r.before : &r.after;
-        added = snprintf(
-                tail, remaining,
-                "thread=%u ui=%u main=%u tls=%016llx view=%u time=%016llx rng_pointer=%016llx rng=%016llx read=%u write=%u reads=%x stable=%u object=%016llx runtime=%016llx controller=%016llx controller_type=%016llx controller_owner=%016llx slots=%016llx controller_agent=%016llx agent=%016llx agent_owner=%016llx timer=%016llx c0=%016llx c8=%08llx d0=%016llx direct_reads=%x identity_recorded=%u identity_stable=%u",
-                s->thread, s->ui, s->main, s->tls, s->view, s->time, s->rng_pointer, s->rng, s->read,
-                s->write, s->reads, s->stable, s->object, s->runtime, s->controller, s->controller_type,
-                s->controller_owner, s->slots, s->controller_agent, s->agent, s->agent_owner, s->timer,
-                s->cache_time, s->cache_index, s->other_time, s->direct_reads, s->identity.recorded,
-                s->identity.stable);
+        creation_row_snapshot(&row, part == 2 ? &r.before : &r.after);
     } else if (part >= 4 && part <= 7) {
         const creation_snapshot *s = part < 6 ? &r.before : &r.after;
-        const registry_presence_sample *a = (part & 1) ? &s->identity.second : &s->identity.first;
-        added = snprintf(
-                tail, remaining,
-                "object=%016llx type=%llx actual=%016llx object_state=%u owner_getter=%llx owner=%016llx owner_state=%u controller=%016llx controller_type=%llx controller_owner=%016llx controller_state=%u slots=%016llx agent=%016llx agent_owner=%016llx agent_state=%u reads=%x raw_type=%016llx raw_owner_getter=%016llx raw_controller_type=%016llx",
-                a->object, a->type, a->actual, a->object_state, a->owner_getter, a->owner, a->owner_state,
-                a->controller, a->controller_type, a->controller_owner, a->controller_state, a->slots,
-                a->agent, a->agent_owner, a->agent_state, a->reads, a->raw_type, a->raw_owner_getter,
-                a->raw_controller_type);
+        creation_row_sample(&row, (part & 1) ? &s->identity.second : &s->identity.first);
     } else if (part >= 8 && part <= 15) {
         const creation_snapshot *s = part < 12 ? &r.before : &r.after;
-        unsigned piece = (part - 8) % 4;
-        const unsigned char *raw = piece < 2 ? s->navigation[piece] : s->parameters[piece - 2];
-        const char *hex = "0123456789abcdef";
-        if (remaining < 837) {
+        if (!creation_row_raw(&row, s, (part - 8) % 4)) {
             return 0;
         }
-        memcpy(tail, "raw=", 4);
-        for (unsigned i = 0; i < 416; i++) {
-            tail[4 + 2 * i] = hex[raw[i] >> 4];
-            tail[5 + 2 * i] = hex[raw[i] & 15];
-        }
-        tail[836] = 0;
-        added = 836;
     } else if (part == 16) {
-        added = snprintf(
-                tail, remaining,
-                "verified=%llx source=%u pc=%llx context_pc=%llx entity=%016llx depth=%u reads=%x script_hash=%016llx script=%s",
-                r.range_verified, r.range_source, r.range_pc, r.range_context_pc, r.range_entity,
-                r.range_depth, r.range_reads, r.range_script_hash,
-                r.range_script[0] ? r.range_script : "none");
+        creation_row_range(&row, &r);
     } else {
-        added = snprintf(
-                tail, remaining,
-                "stage=%u subject=%u proposed_type=%llx published_before=%016llx published_after=%016llx rng_before=%016llx rng_after=%016llx reads=%x",
-                r.stage, r.subject, r.proposed_type, r.published_before, r.published_after, r.rng_before,
-                r.rng_after, r.aux_reads);
+        creation_row_publication(&row, &r);
     }
-    return added > 0 && (size_t)added < remaining ? n + added : 0;
+    const int added = status_end(&row);
+    return added ? n + added : 0;
 }

@@ -327,15 +327,14 @@ static int spr_check(void) {
 /* Row index of the ring; "evicted=1" when the ring has passed it, 0 when it is not written yet. */
 static int spr_row(uint64_t index, char *out, size_t cap) {
     LONG64 count = InterlockedCompareExchange64(&spr_rows, 0, 0);
-    int n;
+    status_row row = status_begin(out, cap);
     if (!spr_ring || (LONG64)index >= count) {
         return 0;
     }
     if (count > (LONG64)SPR_RING && index < (uint64_t)(count - (LONG64)SPR_RING)) {
-        return (n = snprintf(out, cap, "index=%llu evicted=1", (unsigned long long)index)) > 0 &&
-                               (size_t)n < cap
-                       ? n
-                       : 0;
+        status_u64(&row, "index", index);
+        status_text(&row, "evicted", "1");
+        return status_end(&row);
     }
     const spr_row_t *r = &spr_ring[index % SPR_RING];
     if (InterlockedCompareExchange64((volatile LONG64 *)&r->ready, 0, 0) != (LONG64)index) {
@@ -343,22 +342,40 @@ static int spr_row(uint64_t index, char *out, size_t cap) {
     }
     static const char *const classes[3] = {"saved", "created", "none"}, *const threads[3] = {"ui", "main",
                                                                                              "other"};
-    n = snprintf(
-            out, cap,
-            "index=%llu tick=%llu site=%s class=%s key=%016llx due=%016llx thread=%s chain=%08x,%08x,%08x,%08x,%08x,%08x,%08x,%08x",
-            (unsigned long long)index, (unsigned long long)r->tick,
-            spr_sites[r->site < SPR_SITES ? r->site : 0].name, classes[r->klass < 3 ? r->klass : 2],
-            (unsigned long long)r->key, (unsigned long long)r->due, threads[r->thread < 3 ? r->thread : 2],
-            r->chain[0], r->chain[1], r->chain[2], r->chain[3], r->chain[4], r->chain[5], r->chain[6],
-            r->chain[7]);
-    return n > 0 && (size_t)n < cap ? n : 0;
+    status_u64(&row, "index", index);
+    status_u64(&row, "tick", r->tick);
+    status_text(&row, "site", spr_sites[r->site < SPR_SITES ? r->site : 0].name);
+    status_text(&row, "class", classes[r->klass < 3 ? r->klass : 2]);
+    status_hex64(&row, "key", r->key);
+    status_hex64(&row, "due", r->due);
+    status_text(&row, "thread", threads[r->thread < 3 ? r->thread : 2]);
+    status_key(&row, "chain");
+    status_append_hex_digits(&row, r->chain[0], 8);
+    status_append_text(&row, ",");
+    status_append_hex_digits(&row, r->chain[1], 8);
+    status_append_text(&row, ",");
+    status_append_hex_digits(&row, r->chain[2], 8);
+    status_append_text(&row, ",");
+    status_append_hex_digits(&row, r->chain[3], 8);
+    status_append_text(&row, ",");
+    status_append_hex_digits(&row, r->chain[4], 8);
+    status_append_text(&row, ",");
+    status_append_hex_digits(&row, r->chain[5], 8);
+    status_append_text(&row, ",");
+    status_append_hex_digits(&row, r->chain[6], 8);
+    status_append_text(&row, ",");
+    status_append_hex_digits(&row, r->chain[7], 8);
+    return status_end(&row);
 }
 static int spr_status(char *out, size_t cap) {
-    int n = snprintf(
-            out, cap,
-            "installed=%d frame=%llu posts=%llu outside=%llu rows=%lld restored=%d stage=%s failures=%lld",
-            spr_installed, (unsigned long long)stats.issued, (unsigned long long)spr_posts,
-            (unsigned long long)spr_outside, (long long)spr_rows, spr_restored, spr_stage,
-            (long long)spr_failures);
-    return n > 0 && (size_t)n < cap ? n : 0;
+    status_row row = status_begin(out, cap);
+    status_int(&row, "installed", spr_installed);
+    status_u64(&row, "frame", stats.issued);
+    status_u64(&row, "posts", spr_posts);
+    status_u64(&row, "outside", spr_outside);
+    status_i64(&row, "rows", spr_rows);
+    status_int(&row, "restored", spr_restored);
+    status_text(&row, "stage", spr_stage);
+    status_i64(&row, "failures", spr_failures);
+    return status_end(&row);
 }

@@ -50,7 +50,6 @@ static int lua_weapon_check(lua_State *L) {
     __attribute__((aligned(16))) float frame[32];
     unsigned char arc = 0;
     char out[256];
-    size_t used = 0;
     memset(frame, 0, sizeof(frame));
     const int ok = wchk_call(weapon, target, frame, &arc);
     if (ok <= 0) {
@@ -58,13 +57,15 @@ static int lua_weapon_check(lua_State *L) {
         p_lua_pushlstring(L, why, strlen(why));
         return 1;
     }
-    used += (size_t)snprintf(out, sizeof(out), "frame=");
+    status_row row = status_begin(out, sizeof(out));
+    status_key(&row, "frame");
     for (unsigned i = 0; i < 16; i++) {
         uint32_t bits;
         memcpy(&bits, &frame[i], 4);
-        used += (size_t)snprintf(out + used, sizeof(out) - used, "%s%08x", i ? "," : "", bits);
+        status_append_text(&row, i ? "," : "");
+        status_append_hex_digits(&row, bits, 8);
     }
-    used += (size_t)snprintf(out + used, sizeof(out) - used, " arc=%u", (unsigned)arc);
-    p_lua_pushlstring(L, out, used);
+    status_uint(&row, "arc", arc);
+    p_lua_pushlstring(L, out, (size_t)status_length(&row));
     return 1;
 }

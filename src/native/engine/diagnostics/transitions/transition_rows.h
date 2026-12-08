@@ -182,29 +182,41 @@ static char trr_klass_char(uint8_t klass) {
 /* Row index of the ring; "evicted=1" when the ring has passed it. */
 static int trr_row(uint64_t index, char *out, size_t cap) {
     LONG64 count = InterlockedCompareExchange64(&trr_rows, 0, 0);
-    int n;
+    status_row row = status_begin(out, cap);
     if ((LONG64)index >= count) {
         return 0;
     }
     if (count > (LONG64)TRR_RING && index < (uint64_t)(count - (LONG64)TRR_RING)) {
-        return (n = snprintf(out, cap, "index=%llu evicted=1", (unsigned long long)index)) > 0 &&
-                               (size_t)n < cap
-                       ? n
-                       : 0;
+        status_u64(&row, "index", index);
+        status_text(&row, "evicted", "1");
+        return status_end(&row);
     }
     const trr_row_t *r = &trr_ring[index % TRR_RING];
-    n = snprintf(
-            out, cap,
-            "index=%llu tick=%llu ordinal=%u gate=%c:%016llx class=%08x object=%c:%016llx flag=%u time=%016llx now=%016llx ui=%u",
-            (unsigned long long)index, (unsigned long long)r->tick, r->ordinal, trr_klass_char(r->gate_klass),
-            (unsigned long long)r->gate, r->gate_class, trr_klass_char(r->object_klass),
-            (unsigned long long)r->object, r->flag, (unsigned long long)r->time, (unsigned long long)r->now,
-            r->ui);
-    return n > 0 && (size_t)n < cap ? n : 0;
+    status_u64(&row, "index", index);
+    status_u64(&row, "tick", r->tick);
+    status_uint(&row, "ordinal", r->ordinal);
+    status_key(&row, "gate");
+    status_append_char(&row, trr_klass_char(r->gate_klass));
+    status_append_text(&row, ":");
+    status_append_hex64(&row, r->gate);
+    status_hex_digits(&row, "class", r->gate_class, 8);
+    status_key(&row, "object");
+    status_append_char(&row, trr_klass_char(r->object_klass));
+    status_append_text(&row, ":");
+    status_append_hex64(&row, r->object);
+    status_uint(&row, "flag", r->flag);
+    status_hex64(&row, "time", r->time);
+    status_hex64(&row, "now", r->now);
+    status_uint(&row, "ui", r->ui);
+    return status_end(&row);
 }
 static int trr_status(char *out, size_t capacity) {
-    int n = snprintf(out, capacity, "installed=%d calls=%lld rows=%lld restored=%d stage=%s failures=%lld",
-                     trr_installed, (long long)trr_calls, (long long)trr_rows, trr_restored, trr_stage,
-                     (long long)trr_failures);
-    return n > 0 && (size_t)n < capacity ? n : 0;
+    status_row row = status_begin(out, capacity);
+    status_int(&row, "installed", trr_installed);
+    status_i64(&row, "calls", trr_calls);
+    status_i64(&row, "rows", trr_rows);
+    status_int(&row, "restored", trr_restored);
+    status_text(&row, "stage", trr_stage);
+    status_i64(&row, "failures", trr_failures);
+    return status_end(&row);
 }

@@ -286,12 +286,18 @@ static int cov_arm(unsigned ticks) {
 /* ---- Status and rows ---- */
 
 static int cov_status(char *out, size_t cap) {
-    int n = snprintf(
-            out, cap,
-            "armed=%u ticks=%u listed=%u invalid=%u marked=%u skipped=%u hits=%lld foreign=%lld failures=%lld stage=%s",
-            cov_armed, cov_ticks, cov_count, cov_invalid, cov_marked, cov_skipped, (long long)cov_hits,
-            (long long)cov_foreign, (long long)cov_failures, cov_stage);
-    return n > 0 && (size_t)n < cap ? n : 0;
+    status_row row = status_begin(out, cap);
+    status_uint(&row, "armed", cov_armed);
+    status_uint(&row, "ticks", cov_ticks);
+    status_uint(&row, "listed", cov_count);
+    status_uint(&row, "invalid", cov_invalid);
+    status_uint(&row, "marked", cov_marked);
+    status_uint(&row, "skipped", cov_skipped);
+    status_i64(&row, "hits", cov_hits);
+    status_i64(&row, "foreign", cov_foreign);
+    status_i64(&row, "failures", cov_failures);
+    status_text(&row, "stage", cov_stage);
+    return status_end(&row);
 }
 /* Row i: the i-th listed function that ran (after the marks are off), with its first tick. */
 static unsigned cov_row_cursor, cov_row_site;
@@ -309,11 +315,13 @@ static int cov_row(uint64_t index, char *out, size_t cap) {
             continue;
         }
         if (cov_row_cursor == index) {
-            int n = snprintf(out, cap, "index=%llu address=%llx tick=%lld", (unsigned long long)index,
-                             (unsigned long long)(s->address - (uintptr_t)X4P(COV_BASE)), (long long)s->tick);
+            status_row row = status_begin(out, cap);
+            status_u64(&row, "index", index);
+            status_hex_u64(&row, "address", s->address - (uintptr_t)X4P(COV_BASE));
+            status_i64(&row, "tick", s->tick);
             ++cov_row_cursor;
             ++cov_row_site;
-            return n > 0 && (size_t)n < cap ? n : 0;
+            return status_end(&row);
         }
         ++cov_row_cursor;
     }

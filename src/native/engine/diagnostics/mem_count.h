@@ -22,6 +22,7 @@
 #include <stdlib.h>
 #include <malloc.h>
 #include <psapi.h>
+#include "diagnostics/status_builder.h" /* memory_status; core/gate.c includes this file first */
 
 /* ---- Counters (any thread, interlocked) ---- */
 
@@ -140,14 +141,19 @@ static int memory_status(char *out, size_t capacity) {
     memset(&m, 0, sizeof(m));
     m.cb = sizeof(m);
     const int got = counters && counters(GetCurrentProcess(), (PPROCESS_MEMORY_COUNTERS)&m, sizeof(m));
-    int n = snprintf(
-            out, capacity,
-            "private=%llu ws=%llu peak_ws=%llu heap=%lld heap_n=%lld heap_in=%lld heap_out=%lld virtual=%lld virtual_n=%lld%s",
-            (unsigned long long)(got ? m.PrivateUsage : 0), (unsigned long long)(got ? m.WorkingSetSize : 0),
-            (unsigned long long)(got ? m.PeakWorkingSetSize : 0), (long long)memc_heap_live,
-            (long long)memc_heap_blocks, (long long)memc_heap_in, (long long)memc_heap_out,
-            (long long)memc_virtual_live, (long long)memc_virtual_regions, got ? "" : " process=unread");
-    return n > 0 && (size_t)n < capacity ? n : 0;
+    status_row row = status_begin(out, capacity);
+    status_u64(&row, "private", got ? m.PrivateUsage : 0);
+    status_u64(&row, "ws", got ? m.WorkingSetSize : 0);
+    status_u64(&row, "peak_ws", got ? m.PeakWorkingSetSize : 0);
+    status_i64(&row, "heap", memc_heap_live);
+    status_i64(&row, "heap_n", memc_heap_blocks);
+    status_i64(&row, "heap_in", memc_heap_in);
+    status_i64(&row, "heap_out", memc_heap_out);
+    status_i64(&row, "virtual", memc_virtual_live);
+    status_key(&row, "virtual_n");
+    status_append_i64(&row, memc_virtual_regions);
+    status_append_text(&row, got ? "" : " process=unread");
+    return status_end(&row);
 }
 
 /* ---- The macros (last: every later module calls the wrappers) ---- */

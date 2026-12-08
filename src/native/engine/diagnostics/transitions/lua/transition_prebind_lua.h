@@ -31,25 +31,65 @@ static int lua_player_transition_prebind_status(lua_State *L) {
     char out[768];
     AcquireSRWLockShared(&transition_lock);
     transition_prebind_ledger *p = &transition_prebind;
-    int n = snprintf(
-            out, sizeof(out),
-            "schema=1 capacity=3 count=%u rows=%u source=%u returns=%u pending=%u finalized=%u poison=%u open=%llu restore_open=%llu closing=%u run=%s image=%llx atomic_lease=0 allocation_generation_known=0 queue_exception_cleanup=0 action_tick=%llu action_clock=%llu action_thread=%u action_ticket=%llu action_dispatch=%llu",
-            p->count, p->exported, p->reserved, p->returned, p->pending, p->finalized, p->poison,
-            (unsigned long long)transition_open, (unsigned long long)transition_restore_open,
-            transition_closing, p->run, (unsigned long long)(uintptr_t)image,
-            (unsigned long long)p->action_tick, (unsigned long long)p->action_clock, p->action_thread,
-            (unsigned long long)p->action_ticket, (unsigned long long)p->action_dispatch);
+    status_row row = status_begin(out, sizeof(out));
+    status_text(&row, "schema", "1");
+    status_text(&row, "capacity", "3");
+    status_uint(&row, "count", p->count);
+    status_uint(&row, "rows", p->exported);
+    status_uint(&row, "source", p->reserved);
+    status_uint(&row, "returns", p->returned);
+    status_uint(&row, "pending", p->pending);
+    status_uint(&row, "finalized", p->finalized);
+    status_uint(&row, "poison", p->poison);
+    status_u64(&row, "open", transition_open);
+    status_u64(&row, "restore_open", transition_restore_open);
+    status_uint(&row, "closing", transition_closing);
+    status_text(&row, "run", p->run);
+    status_hex_u64(&row, "image", (unsigned long long)(uintptr_t)image);
+    status_text(&row, "atomic_lease", "0");
+    status_text(&row, "allocation_generation_known", "0");
+    status_text(&row, "queue_exception_cleanup", "0");
+    status_u64(&row, "action_tick", p->action_tick);
+    status_u64(&row, "action_clock", p->action_clock);
+    status_uint(&row, "action_thread", p->action_thread);
+    status_u64(&row, "action_ticket", p->action_ticket);
+    status_u64(&row, "action_dispatch", p->action_dispatch);
     ReleaseSRWLockShared(&transition_lock);
-    if (n < 0 || (size_t)n >= sizeof(out)) {
+    if (!status_fits(&row)) {
         p_lua_pushnil(L);
     } else {
-        p_lua_pushlstring(L, out, (size_t)n);
+        p_lua_pushlstring(L, out, (size_t)status_length(&row));
     }
     return 1;
 }
 
 /* ---- Receipt rows ---- */
 
+/* The prebind row's fields before the transition state. */
+static void transition_prebind_fields(status_row *line, unsigned index, const transition_prebind_row *row,
+                                      const char *bytes) {
+    status_word(line, "PLAYER_TRANSITION_PREBIND");
+    status_text(line, "schema", "1");
+    status_uint(line, "ordinal", index);
+    status_uint(line, "phase", row->phase);
+    status_uint(line, "thread", row->thread);
+    status_uint(line, "boot", row->boot);
+    status_u64(line, "tick", row->tick);
+    status_u64(line, "clock", row->clock);
+    status_u64(line, "event", row->event);
+    status_u64(line, "ticket", row->ticket);
+    status_u64(line, "parent", row->parent);
+    status_hex(line, "caller", row->caller);
+    status_hex_u64(line, "command", row->command);
+    status_text(line, "bytes", bytes);
+    status_hex_u64(line, "registry", row->registry.registry);
+    status_hex_u64(line, "page", row->registry.page);
+    status_hex_u64(line, "block", row->registry.block);
+    status_uint(line, "index", row->registry.index);
+    status_uint(line, "lane", row->registry.lane);
+    status_uint(line, "generation", row->registry.generation);
+    status_uint(line, "status", row->registry.status);
+}
 /* gate.player_transition_prebind_row(n): row n (PLAYER_TRANSITION_PREBIND) once, in order; nil otherwise. */
 static int lua_player_transition_prebind_row(lua_State *L) {
     double number = p_lua_tonumber(L, 1);
@@ -77,26 +117,19 @@ static int lua_player_transition_prebind_row(lua_State *L) {
         bytes[i * 2 + 1] = hex[row.bytes[i] & 15];
     }
     bytes[32] = 0;
-    int n = snprintf(
-            out, sizeof(out),
-            "PLAYER_TRANSITION_PREBIND schema=1 ordinal=%u phase=%u thread=%u boot=%u tick=%llu clock=%llu event=%llu ticket=%llu parent=%llu caller=%x command=%llx bytes=%s registry=%llx page=%llx block=%llx index=%u lane=%u generation=%u status=%u",
-            index, row.phase, row.thread, row.boot, (unsigned long long)row.tick,
-            (unsigned long long)row.clock, (unsigned long long)row.event, (unsigned long long)row.ticket,
-            (unsigned long long)row.parent, row.caller, (unsigned long long)row.command, bytes,
-            (unsigned long long)row.registry.registry, (unsigned long long)row.registry.page,
-            (unsigned long long)row.registry.block, row.registry.index, row.registry.lane,
-            row.registry.generation, row.registry.status);
-    if (n > 0 && (size_t)n < sizeof(out)) {
-        int added = transition_state_format(&row.state, 0, out + n, sizeof(out) - (size_t)n);
-        n = added < 0 ? -1 : n + added;
+    status_row line = status_begin(out, sizeof(out));
+    transition_prebind_fields(&line, index, &row, bytes);
+    if (status_fits(&line)) {
+        const int added = transition_state_format(&row.state, 0, status_at(&line), status_room(&line));
+        status_counted(&line, added);
     }
-    if (n < 0 || (size_t)n >= sizeof(out)) {
+    if (!status_fits(&line)) {
         p_lua_pushnil(L);
     } else {
         AcquireSRWLockExclusive(&transition_lock);
         ++transition_prebind.exported;
         ReleaseSRWLockExclusive(&transition_lock);
-        p_lua_pushlstring(L, out, (size_t)n);
+        p_lua_pushlstring(L, out, (size_t)status_length(&line));
     }
     return 1;
 }

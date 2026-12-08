@@ -259,12 +259,16 @@ static int nst_status(char *out, size_t capacity) {
             unbatched += nst_slots[i].unbatched;
         }
     }
-    const int n = snprintf(
-            out, capacity,
-            "mask=%ld stage=%s walk_thread=%lu threads=%u full=%lld stores=%llu held=%llu unbatched=%llu",
-            (long)nst_mask, nst_stage, (unsigned long)path_det_walk_thread, threads, (long long)nst_full,
-            (unsigned long long)stores, (unsigned long long)held, (unsigned long long)unbatched);
-    return n > 0 && (size_t)n < capacity ? n : 0;
+    status_row row = status_begin(out, capacity);
+    status_int(&row, "mask", nst_mask);
+    status_text(&row, "stage", nst_stage);
+    status_uint(&row, "walk_thread", path_det_walk_thread);
+    status_uint(&row, "threads", threads);
+    status_i64(&row, "full", nst_full);
+    status_u64(&row, "stores", stores);
+    status_u64(&row, "held", held);
+    status_u64(&row, "unbatched", unbatched);
+    return status_end(&row);
 }
 /* One NAV_STORES_THREAD line per thread that asked: its id, name, role (walk, ui), the counts, its first
  * four callers (image offsets) with their counts. */
@@ -283,20 +287,25 @@ static size_t nst_rows(char *out, size_t capacity, uint64_t tick) {
                                   (unsigned long long)s->caller[j], (unsigned long long)s->caller_n[j]);
         }
         const DWORD tid = (DWORD)s->tid;
-        const int n = snprintf(
-                out + at, capacity - at,
-                "NAV_STORES_THREAD tick=%llu thread=%lu name=%s role=%s stores=%llu held=%llu batched=%llu "
-                "unbatched=%llu unknown=%llu first=%llu last=%llu callers=%s other=%llu\n",
-                (unsigned long long)tick, (unsigned long)tid, s->name,
-                tid == path_det_walk_thread ? "walk"
-                : tid == ui_thread          ? "ui"
-                                            : "-",
-                (unsigned long long)s->stores, (unsigned long long)s->held, (unsigned long long)s->batched,
-                (unsigned long long)s->unbatched, (unsigned long long)s->unknown,
-                (unsigned long long)s->first_tick, (unsigned long long)s->last_tick, c ? callers : "-",
-                (unsigned long long)s->caller_other);
-        if (n <= 0 || (size_t)n >= capacity - at) {
-            break;
+        status_row line = status_begin(out + at, capacity - at);
+        status_word(&line, "NAV_STORES_THREAD");
+        status_u64(&line, "tick", tick);
+        status_uint(&line, "thread", tid);
+        status_text(&line, "name", s->name);
+        status_text(&line, "role", tid == path_det_walk_thread ? "walk" : tid == ui_thread ? "ui" : "-");
+        status_u64(&line, "stores", s->stores);
+        status_u64(&line, "held", s->held);
+        status_u64(&line, "batched", s->batched);
+        status_u64(&line, "unbatched", s->unbatched);
+        status_u64(&line, "unknown", s->unknown);
+        status_u64(&line, "first", s->first_tick);
+        status_u64(&line, "last", s->last_tick);
+        status_text(&line, "callers", c ? callers : "-");
+        status_u64(&line, "other", s->caller_other);
+        status_append_text(&line, "\n");
+        const int n = status_end(&line);
+        if (!n) {
+            break; /* a line that does not fit whole ends the rows */
         }
         at += (size_t)n;
     }
@@ -317,12 +326,22 @@ static int nrw_window(double from, double to) {
 /* ---- The watch's status ---- */
 
 static int nrw_status(char *out, size_t capacity) {
-    const int n = snprintf(
-            out, capacity,
-            "installed=%d restored=%d stage=%s window=%llu:%llu owner=%llx calls_ui=%lld calls_other=%lld refresh_ui=%lld refresh_other=%lld lost=%lld rows=%lld dropped=%lld failures=%lld",
-            nrw_installed, nrw_restored, nrw_stage, (unsigned long long)nrw_from, (unsigned long long)nrw_to,
-            (unsigned long long)nrw_owner_only, (long long)nrw_calls_ui, (long long)nrw_calls_other,
-            (long long)nrw_refresh_ui, (long long)nrw_refresh_other, (long long)nrw_lost, (long long)nrw_rows,
-            (long long)nrw_dropped, (long long)nrw_failures);
-    return n > 0 && (size_t)n < capacity ? n : 0;
+    status_row row = status_begin(out, capacity);
+    status_int(&row, "installed", nrw_installed);
+    status_int(&row, "restored", nrw_restored);
+    status_text(&row, "stage", nrw_stage);
+    status_key(&row, "window");
+    status_append_u64(&row, nrw_from);
+    status_append_text(&row, ":");
+    status_append_u64(&row, nrw_to);
+    status_hex_u64(&row, "owner", nrw_owner_only);
+    status_i64(&row, "calls_ui", nrw_calls_ui);
+    status_i64(&row, "calls_other", nrw_calls_other);
+    status_i64(&row, "refresh_ui", nrw_refresh_ui);
+    status_i64(&row, "refresh_other", nrw_refresh_other);
+    status_i64(&row, "lost", nrw_lost);
+    status_i64(&row, "rows", nrw_rows);
+    status_i64(&row, "dropped", nrw_dropped);
+    status_i64(&row, "failures", nrw_failures);
+    return status_end(&row);
 }

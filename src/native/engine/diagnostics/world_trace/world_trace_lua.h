@@ -97,22 +97,118 @@ static int lua_world_trace_status(lua_State *L) {
         imports += world_trace_imports[i];
     }
     char out[512];
-    int n = snprintf(
-            out, sizeof(out),
-            "schema=3 watches=%u first=%u last=%u capacity=%u reserved=%llu complete=%u rows=%u failures=%llu dropped=%llu unmatched=%llu early=%u early_bound=%u early_imports=%u early_failures=%llu early_stage=%s",
-            world_trace_watch_count, world_trace_early ? 0 : 2, world_trace_last_tick, WORLD_TRACE_MAX,
-            (unsigned long long)count, ready, world_trace_exported,
-            (unsigned long long)InterlockedCompareExchange64(&world_trace_failures, 0, 0),
-            (unsigned long long)InterlockedCompareExchange64(&world_trace_dropped, 0, 0),
-            (unsigned long long)((count > WORLD_TRACE_MAX ? WORLD_TRACE_MAX : count) - ready),
-            (unsigned)world_trace_early, world_trace_bound, imports,
-            (unsigned long long)world_trace_early_failures, world_trace_early_stage);
-    p_lua_pushlstring(L, out, (size_t)n);
+    status_row row = status_begin(out, sizeof(out));
+    status_text(&row, "schema", "3");
+    status_uint(&row, "watches", world_trace_watch_count);
+    status_uint(&row, "first", world_trace_early ? 0 : 2);
+    status_uint(&row, "last", world_trace_last_tick);
+    status_uint(&row, "capacity", WORLD_TRACE_MAX);
+    status_u64(&row, "reserved", count);
+    status_uint(&row, "complete", ready);
+    status_uint(&row, "rows", world_trace_exported);
+    status_u64(&row, "failures", InterlockedCompareExchange64(&world_trace_failures, 0, 0));
+    status_u64(&row, "dropped", InterlockedCompareExchange64(&world_trace_dropped, 0, 0));
+    status_u64(&row, "unmatched", (count > WORLD_TRACE_MAX ? WORLD_TRACE_MAX : count) - ready);
+    status_uint(&row, "early", world_trace_early);
+    status_uint(&row, "early_bound", world_trace_bound);
+    status_uint(&row, "early_imports", imports);
+    status_u64(&row, "early_failures", world_trace_early_failures);
+    status_text(&row, "early_stage", world_trace_early_stage);
+    p_lua_pushlstring(L, out, (size_t)status_length(&row));
     return 1;
 }
 
 /* ---- Rows ---- */
 
+/* lua_world_trace_row's event row: the hooked call. */
+static void world_trace_event_fields(status_row *row, unsigned index, const world_trace_event *e,
+                                     const world_trace_watch *w, const char *hook) {
+    status_word(row, "WORLD_TRACE_EVENT");
+    status_uint(row, "event", index + 1);
+    status_u64(row, "tick", e->tick);
+    status_hex64(row, "id", w->saved);
+    status_text(row, "hook", hook);
+    status_u64(row, "parent", e->parent);
+    status_u64(row, "enter", e->enter);
+    status_u64(row, "leave", e->leave);
+    status_uint(row, "thread", e->thread);
+    status_uint(row, "ui", e->ui);
+    status_uint(row, "errors", e->errors);
+    status_hex_digits(row, "dt", e->dt, 8);
+    status_hex64(row, "time", e->time);
+    status_uint(row, "cheap", e->cheap);
+    status_uint(row, "player", e->player);
+    status_uint(row, "boot", e->boot);
+    status_hex(row, "caller", e->caller);
+    status_text(row, "script", e->script[0] ? e->script : "-");
+    status_hex_u64(row, "pc_before", e->pc_before);
+    status_hex_u64(row, "pc_after", e->pc_after);
+}
+/* lua_world_trace_row's state row: one snapshot's scalars. */
+static void world_trace_state_fields(status_row *row, unsigned index, const char *phase,
+                                     const world_trace_snapshot *s) {
+    status_word(row, "WORLD_TRACE_STATE");
+    status_uint(row, "event", index + 1);
+    status_text(row, "phase", phase);
+    status_hex64(row, "rng", s->rng);
+    status_hex64(row, "tls_time", s->tls_time);
+    status_uint(row, "view", s->tls_view);
+    status_uint(row, "read", s->read);
+    status_uint(row, "write", s->write);
+    status_uint(row, "read_end", s->read_end);
+    status_uint(row, "write_end", s->write_end);
+    status_hex(row, "model", s->model_rva);
+    status_uint(row, "model_bytes", s->model_length);
+    status_uint(row, "stage", s->stage);
+    status_uint(row, "main_count", s->queue_count[0]);
+    status_uint(row, "main_capacity", s->queue_capacity[0]);
+    status_uint(row, "pending_count", s->queue_count[1]);
+    status_uint(row, "pending_capacity", s->queue_capacity[1]);
+    status_uint(row, "unknown_refs", s->queue_unknown_refs);
+}
+/* lua_world_trace_row's data row: one block of a snapshot as hexadecimal ('-' when empty); 0 when it does not
+ * fit whole. */
+static int world_trace_data(status_row *row, unsigned index, const char *phase, unsigned block,
+                            const world_trace_event *e, const world_trace_snapshot *s) {
+    const char *names[] = {"banks", "params",  "agent",      "model",         "slot",      "nav",
+                           "timer", "manager", "main_queue", "pending_queue", "main_refs", "pending_refs"};
+    const unsigned char *data[] = {s->banks,    s->params,   s->agent_state,   s->model,
+                                   s->slot,     s->nav,      s->agent_timer,   s->manager,
+                                   s->queue[0], s->queue[1], s->queue_refs[0], s->queue_refs[1]};
+    const unsigned lengths[] = {sizeof(s->banks),
+                                sizeof(s->params),
+                                sizeof(s->agent_state),
+                                s->model_length,
+                                e->slot ? sizeof(s->slot) : 0,
+                                sizeof(s->nav),
+                                sizeof(s->agent_timer),
+                                sizeof(s->manager),
+                                s->queue_count[0] * WORLD_TRACE_COMMAND_BYTES,
+                                s->queue_count[1] * WORLD_TRACE_COMMAND_BYTES,
+                                s->queue_count[0] * 12,
+                                s->queue_count[1] * 12};
+    status_word(row, "WORLD_TRACE_DATA");
+    status_uint(row, "event", index + 1);
+    status_text(row, "phase", phase);
+    status_text(row, "block", names[block - 1]);
+    status_key(row, "bytes");
+    static const char digits[] = "0123456789abcdef";
+    unsigned length = lengths[block - 1];
+    if (!status_has_room(row, length * 2)) {
+        return 0;
+    }
+    char *at = status_at(row);
+    for (unsigned i = 0; i < length; i++) {
+        unsigned char value = data[block - 1][i];
+        at[2 * i] = digits[value >> 4];
+        at[2 * i + 1] = digits[value & 15];
+    }
+    status_counted(row, (int)(length * 2));
+    if (!length) {
+        status_append_text(row, "-");
+    }
+    return 1;
+}
 /* WORLD_TRACE_EVENT, then WORLD_TRACE_STATE and the WORLD_TRACE_DATA blocks (hex) before and after. */
 static int lua_world_trace_row(lua_State *L) {
     double number = p_lua_tonumber(L, 1);
@@ -137,70 +233,25 @@ static int lua_world_trace_row(lua_State *L) {
     const char *kinds[] = {"baseline", "ship",        "nav",        "agent", "steering", "spline",
                            "loaded",   "path_before", "path_after", "ai",    "pending",  "order"};
     char out[8192];
-    int n;
+    status_row line = status_begin(out, sizeof(out));
     if (!row) {
-        n = snprintf(
-                out, sizeof(out),
-                "WORLD_TRACE_EVENT event=%u tick=%llu id=%016llx hook=%s parent=%llu enter=%llu leave=%llu thread=%u ui=%u errors=%u dt=%08x time=%016llx cheap=%u player=%u boot=%u caller=%x script=%s pc_before=%llx pc_after=%llx",
-                index + 1, (unsigned long long)e->tick, (unsigned long long)w->saved, kinds[e->kind],
-                (unsigned long long)e->parent, (unsigned long long)e->enter, (unsigned long long)e->leave,
-                e->thread, e->ui, e->errors, e->dt, (unsigned long long)e->time, e->cheap, e->player, e->boot,
-                e->caller, e->script[0] ? e->script : "-", (unsigned long long)e->pc_before,
-                (unsigned long long)e->pc_after);
+        world_trace_event_fields(&line, index, e, w, kinds[e->kind]);
     } else {
         unsigned phase = (row - 1) / 13, block = (row - 1) % 13;
         world_trace_snapshot *s = phase ? &e->after : &e->before;
         const char *name = phase ? "after" : "before";
         if (!block) {
-            n = snprintf(
-                    out, sizeof(out),
-                    "WORLD_TRACE_STATE event=%u phase=%s rng=%016llx tls_time=%016llx view=%u read=%u write=%u read_end=%u write_end=%u model=%x model_bytes=%u stage=%u main_count=%u main_capacity=%u pending_count=%u pending_capacity=%u unknown_refs=%u",
-                    index + 1, name, (unsigned long long)s->rng, (unsigned long long)s->tls_time, s->tls_view,
-                    s->read, s->write, s->read_end, s->write_end, s->model_rva, s->model_length, s->stage,
-                    s->queue_count[0], s->queue_capacity[0], s->queue_count[1], s->queue_capacity[1],
-                    s->queue_unknown_refs);
-        } else {
-            const char *names[] = {"banks",      "params",        "agent",     "model",
-                                   "slot",       "nav",           "timer",     "manager",
-                                   "main_queue", "pending_queue", "main_refs", "pending_refs"};
-            const unsigned char *data[] = {s->banks,    s->params,   s->agent_state,   s->model,
-                                           s->slot,     s->nav,      s->agent_timer,   s->manager,
-                                           s->queue[0], s->queue[1], s->queue_refs[0], s->queue_refs[1]};
-            const unsigned lengths[] = {sizeof(s->banks),
-                                        sizeof(s->params),
-                                        sizeof(s->agent_state),
-                                        s->model_length,
-                                        e->slot ? sizeof(s->slot) : 0,
-                                        sizeof(s->nav),
-                                        sizeof(s->agent_timer),
-                                        sizeof(s->manager),
-                                        s->queue_count[0] * WORLD_TRACE_COMMAND_BYTES,
-                                        s->queue_count[1] * WORLD_TRACE_COMMAND_BYTES,
-                                        s->queue_count[0] * 12,
-                                        s->queue_count[1] * 12};
-            n = snprintf(out, sizeof(out), "WORLD_TRACE_DATA event=%u phase=%s block=%s bytes=", index + 1,
-                         name, names[block - 1]);
-            static const char digits[] = "0123456789abcdef";
-            unsigned length = lengths[block - 1];
-            if (n < 0 || (size_t)n + length * 2 >= sizeof(out)) {
-                p_lua_pushnil(L);
-                return 1;
-            }
-            for (unsigned i = 0; i < length; i++) {
-                unsigned char value = data[block - 1][i];
-                out[n++] = digits[value >> 4];
-                out[n++] = digits[value & 15];
-            }
-            if (!length) {
-                out[n++] = '-';
-            }
+            world_trace_state_fields(&line, index, name, s);
+        } else if (!world_trace_data(&line, index, name, block, e, s)) {
+            p_lua_pushnil(L);
+            return 1;
         }
     }
-    if (n < 0 || (size_t)n >= sizeof(out)) {
+    if (!status_fits(&line)) {
         p_lua_pushnil(L);
         return 1;
     }
     ++world_trace_exported;
-    p_lua_pushlstring(L, out, (size_t)n);
+    p_lua_pushlstring(L, out, (size_t)status_length(&line));
     return 1;
 }

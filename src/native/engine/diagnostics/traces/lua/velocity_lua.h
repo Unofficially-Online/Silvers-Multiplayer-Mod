@@ -24,20 +24,22 @@ static int lua_velocity(lua_State *L) {
     }
     velocity_record *r = &trace->records[(unsigned)ordinal - 1];
     char out[512];
-    int n = snprintf(out, sizeof(out),
-                     "tick=%llu source=%llx time=%016llx input=", (unsigned long long)trace->tick,
-                     (unsigned long long)r->source, (unsigned long long)r->time);
+    status_row row = status_begin(out, sizeof(out));
+    status_u64(&row, "tick", trace->tick);
+    status_hex_u64(&row, "source", r->source);
+    status_hex64(&row, "time", r->time);
+    status_key(&row, "input");
     for (unsigned i = 0; i < 8; i++) {
-        n += snprintf(out + n, sizeof(out) - (size_t)n, "%08x", r->input[i]);
+        status_append_hex_digits(&row, r->input[i], 8);
     }
-    n += snprintf(out + n, sizeof(out) - (size_t)n, " before=");
+    status_key(&row, "before");
     for (unsigned i = 0; i < 8; i++) {
-        n += snprintf(out + n, sizeof(out) - (size_t)n, "%08x", r->before[i]);
+        status_append_hex_digits(&row, r->before[i], 8);
     }
-    n += snprintf(out + n, sizeof(out) - (size_t)n, " after=");
+    status_key(&row, "after");
     for (unsigned i = 0; i < 8; i++) {
-        n += snprintf(out + n, sizeof(out) - (size_t)n, "%08x", r->after[i]);
+        status_append_hex_digits(&row, r->after[i], 8);
     }
-    p_lua_pushlstring(L, out, (size_t)n);
+    p_lua_pushlstring(L, out, (size_t)status_length(&row));
     return 1;
 }

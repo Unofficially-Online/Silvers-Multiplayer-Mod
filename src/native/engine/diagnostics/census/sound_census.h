@@ -338,38 +338,66 @@ static unsigned scen_walk(unsigned char *manager, const unsigned char *vtable, s
 
 /* ---- The answer's text ---- */
 
+/* One voice: name:dim:mode:flags:emitter:gain:att:vol:var:fade:filter:pos:eff; ';' between voices. */
+static void scen_format_voice(status_row *row, const scen_voice *v, unsigned i) {
+    status_append_text(row, i ? ";" : "");
+    status_append_text(row, v->name);
+    status_append_text(row, ":");
+    status_append_uint(row, v->dim);
+    status_append_text(row, ":");
+    status_append_uint(row, v->mode);
+    status_append_text(row, ":");
+    status_append_hex(row, v->flags);
+    status_append_text(row, ":");
+    status_append_hex_u64(row, v->emitter);
+    status_append_text(row, ":");
+    status_append_fixed(row, v->gain, 4);
+    status_append_text(row, ":");
+    status_append_fixed(row, v->att, 3);
+    status_append_text(row, ":");
+    status_append_fixed(row, v->vol, 3);
+    status_append_text(row, ":");
+    status_append_fixed(row, v->var, 3);
+    status_append_text(row, ":");
+    status_append_fixed(row, v->fade, 3);
+    status_append_text(row, ":");
+    status_append_uint(row, v->filter);
+    status_append_text(row, ":");
+    status_append_fixed(row, v->pos, 0);
+    status_append_text(row, ":");
+    status_append_fixed(row, v->eff, 4);
+}
 static int scen_format(const scen_voice *v, unsigned kept, unsigned walked, unsigned playing, unsigned bad,
                        const uint32_t counts[2], const float cls[21], char *out, size_t capacity) {
-    int n = snprintf(out, capacity, "n=%u play=%u s2=%u s3=%u bad=%u cls=", walked, playing, counts[0],
-                     counts[1], bad);
-    if (n < 0 || (size_t)n >= capacity) {
+    status_row row = status_begin(out, capacity);
+    status_uint(&row, "n", walked);
+    status_uint(&row, "play", playing);
+    status_uint(&row, "s2", counts[0]);
+    status_uint(&row, "s3", counts[1]);
+    status_uint(&row, "bad", bad);
+    status_key(&row, "cls");
+    if (!status_fits(&row)) {
         return 0;
     }
     for (unsigned i = 0; i < 21; i++) {
-        const int m = snprintf(out + n, capacity - (size_t)n, "%s%.3g", i ? "," : "", (double)cls[i]);
-        if (m < 0 || (size_t)(n + m) >= capacity) {
+        status_append_text(&row, i ? "," : "");
+        status_append_general(&row, cls[i], 3);
+        if (!status_fits(&row)) {
             return 0;
         }
-        n += m;
     }
-    int m = snprintf(out + n, capacity - (size_t)n, " v=");
-    if (m < 0 || (size_t)(n + m) >= capacity) {
+    status_key(&row, "v");
+    if (!status_fits(&row)) {
         return 0;
     }
-    n += m;
     for (unsigned i = 0; i < kept; i++) {
-        m = snprintf(out + n, capacity - (size_t)n,
-                     "%s%s:%u:%u:%x:%llx:%.4f:%.3f:%.3f:%.3f:%.3f:%u:%.0f:%.4f", i ? ";" : "", v[i].name,
-                     (unsigned)v[i].dim, v[i].mode, v[i].flags, (unsigned long long)v[i].emitter,
-                     (double)v[i].gain, (double)v[i].att, (double)v[i].vol, (double)v[i].var,
-                     (double)v[i].fade, (unsigned)v[i].filter, (double)v[i].pos, (double)v[i].eff);
-        if (m < 0 || (size_t)(n + m) >= capacity) {
-            out[n] = 0;
-            break;
-        } /* the loudest that fit (the cut entry's part taken back) */
-        n += m;
+        const status_mark mark = status_mark_here(&row);
+        scen_format_voice(&row, &v[i], i);
+        if (!status_keep_whole_or_clear(&row, mark, 0)) {
+            break; /* the loudest that fit (the cut entry's part taken back) */
+        }
     }
-    return n;
+    return status_length(&row);
 }
 
 /* ---- The Lua function ---- */

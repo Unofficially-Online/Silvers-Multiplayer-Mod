@@ -30,20 +30,32 @@ static int lua_world_action_trace_config(lua_State *L) {
 /* The counters; -1 when they do not fit. */
 static int world_action_status(char *out, size_t capacity) {
     AcquireSRWLockShared(&world_action_lock);
-    int n = snprintf(
-            out, capacity,
-            "schema=1 capacity=%u selected=%u reserved=%llu complete=%u rows=%u failures=%llu dropped=%llu calls=%llu other_owner=%llu other_script=%llu other_context=%llu other_phase=%llu unknown=%llu threads=%llu open=%llu peak=%llu restore_open=%llu closed=%u unknown_rng=%llu value_coverage=0 chance_coverage=0 exception_cleanup=0",
-            WORLD_ACTION_MAX, world_action_selected_count, (unsigned long long)world_action_reserved,
-            world_action_ready(), world_action_exported, (unsigned long long)world_action_failures,
-            (unsigned long long)world_action_dropped, (unsigned long long)world_action_calls,
-            (unsigned long long)world_action_other_owner, (unsigned long long)world_action_other_script,
-            (unsigned long long)world_action_other_context, (unsigned long long)world_action_other_phase,
-            (unsigned long long)world_action_unknown, (unsigned long long)world_action_threads,
-            (unsigned long long)world_action_open, (unsigned long long)world_action_peak,
-            (unsigned long long)world_action_restore_open, world_action_closing != 0,
-            (unsigned long long)world_action_unknown_rng);
+    status_row row = status_begin(out, capacity);
+    status_text(&row, "schema", "1");
+    status_uint(&row, "capacity", WORLD_ACTION_MAX);
+    status_uint(&row, "selected", world_action_selected_count);
+    status_u64(&row, "reserved", world_action_reserved);
+    status_uint(&row, "complete", world_action_ready());
+    status_uint(&row, "rows", world_action_exported);
+    status_u64(&row, "failures", world_action_failures);
+    status_u64(&row, "dropped", world_action_dropped);
+    status_u64(&row, "calls", world_action_calls);
+    status_u64(&row, "other_owner", world_action_other_owner);
+    status_u64(&row, "other_script", world_action_other_script);
+    status_u64(&row, "other_context", world_action_other_context);
+    status_u64(&row, "other_phase", world_action_other_phase);
+    status_u64(&row, "unknown", world_action_unknown);
+    status_u64(&row, "threads", world_action_threads);
+    status_u64(&row, "open", world_action_open);
+    status_u64(&row, "peak", world_action_peak);
+    status_u64(&row, "restore_open", world_action_restore_open);
+    status_flag(&row, "closed", world_action_closing);
+    status_u64(&row, "unknown_rng", world_action_unknown_rng);
+    status_text(&row, "value_coverage", "0");
+    status_text(&row, "chance_coverage", "0");
+    status_text(&row, "exception_cleanup", "0");
     ReleaseSRWLockShared(&world_action_lock);
-    return n < 0 || (size_t)n >= capacity ? -1 : n;
+    return status_end_or_negative(&row);
 }
 static int lua_world_action_trace_status(lua_State *L) {
     if (GetCurrentThreadId() != ui_thread || !world_action_started) {
@@ -62,46 +74,93 @@ static int lua_world_action_trace_status(lua_State *L) {
 
 /* ---- Event rows ---- */
 
+/* world_action_format's part 0: the action call and the guard before it. */
+static void world_action_call(status_row *row, const world_action_event *e, unsigned event) {
+    const world_action_guard *g = &e->before;
+    status_word(row, "WORLD_ACTION_EVENT");
+    status_uint(row, "event", event);
+    status_text(row, "part", "0");
+    status_uint(row, "selected", e->selected);
+    status_uint(row, "errors", e->errors);
+    status_uint(row, "stage", e->stage);
+    status_uint(row, "thread", e->thread);
+    status_uint(row, "ui", e->ui);
+    status_uint(row, "boot", e->boot);
+    status_u64(row, "tick", e->tick);
+    status_u64(row, "enter", e->enter);
+    status_u64(row, "leave", e->leave);
+    status_u64(row, "parent", e->parent);
+    status_uint(row, "depth", e->depth);
+    status_uint(row, "children", e->children);
+    status_uint(row, "unobserved_children", e->unobserved_children);
+    status_hex64(row, "id", g->saved);
+    status_text(row, "name", g->name[0] ? g->name : "-");
+    status_uint(row, "version", g->version);
+    status_u64(row, "slot", g->index);
+    status_hex64(row, "program_hash", g->program_hash);
+    status_hex_u64(row, "type", g->vtable >= (uintptr_t)image ? X4R(g->vtable) : 0);
+    status_hex_u64(row, "action", g->action >= (uintptr_t)image ? X4R(g->action) : 0);
+    status_hex(row, "chance", g->chance);
+    status_hex64(row, "rng_before", e->rng_before);
+    status_hex64(row, "rng_after", e->rng_after);
+    status_u64(row, "pc_before", e->pc_before);
+    status_u64(row, "pc_after", e->pc_after);
+    status_hex(row, "flags_before", e->flags_before);
+    status_hex(row, "flags_after", e->flags_after);
+}
+/* world_action_format's parts 1 and 2: the guard and the queue phase before and after the call. */
+static void world_action_guard_part(status_row *row, unsigned event, unsigned part,
+                                    const world_action_guard *g, const world_queue_phase_sample *p) {
+    status_word(row, "WORLD_ACTION_EVENT");
+    status_uint(row, "event", event);
+    status_uint(row, "part", part);
+    status_hex_u64(row, "node", g->node);
+    status_hex_u64(row, "exec", g->exec);
+    status_hex_u64(row, "frame", g->frame);
+    status_hex_u64(row, "current", g->current);
+    status_hex_u64(row, "context", g->context);
+    status_hex_u64(row, "lifetime", g->lifetime);
+    status_hex_u64(row, "entity", g->entity);
+    status_hex_u64(row, "runtime", g->runtime);
+    status_hex_u64(row, "script", g->script);
+    status_hex_u64(row, "program", g->program);
+    status_hex_u64(row, "begin", g->begin);
+    status_hex_u64(row, "end", g->end);
+    status_hex_u64(row, "vtable", g->vtable);
+    status_hex_u64(row, "target", g->action);
+    status_hex64(row, "id", g->saved);
+    status_text(row, "name", g->name[0] ? g->name : "-");
+    status_uint(row, "version", g->version);
+    status_u64(row, "slot", g->index);
+    status_hex64(row, "program_hash", g->program_hash);
+    status_hex(row, "tag", g->tag);
+    status_hex(row, "chance", g->chance);
+    status_uint(row, "phase_status", p->status);
+    status_uint(row, "eligible", p->eligible);
+    status_u64(row, "elapsed", p->elapsed);
+    status_hex(row, "app_flags", p->app_flags);
+    status_uint(row, "vbi_loading", p->vbi_loading);
+    status_uint(row, "view", p->view);
+    status_uint(row, "main", p->main);
+    status_hex64(row, "tls_time", p->tls_time);
+    status_hex64(row, "game", p->game);
+    status_hex64(row, "real", p->real);
+    status_hex64(row, "saved_time", p->saved);
+    status_hex_u64(row, "table", p->table);
+}
 /* Row part 0 (the action), 1 (guard before) or 2 (guard after); -1 when it does not fit. */
 static int world_action_format(const world_action_event *e, unsigned event, unsigned part, char *out,
                                size_t capacity) {
-    int n = -1;
-    const world_action_guard *g = &e->before;
+    status_row row = status_begin(out, capacity);
     if (part == 0) {
-        n = snprintf(
-                out, capacity,
-                "WORLD_ACTION_EVENT event=%u part=0 selected=%u errors=%u stage=%u thread=%u ui=%u boot=%u tick=%llu enter=%llu leave=%llu parent=%llu depth=%u children=%u unobserved_children=%u id=%016llx name=%s version=%u slot=%llu program_hash=%016llx type=%llx action=%llx chance=%x rng_before=%016llx rng_after=%016llx pc_before=%llu pc_after=%llu flags_before=%x flags_after=%x",
-                event, e->selected, e->errors, e->stage, e->thread, e->ui, e->boot,
-                (unsigned long long)e->tick, (unsigned long long)e->enter, (unsigned long long)e->leave,
-                (unsigned long long)e->parent, e->depth, e->children, e->unobserved_children,
-                (unsigned long long)g->saved, g->name[0] ? g->name : "-", g->version,
-                (unsigned long long)g->index, (unsigned long long)g->program_hash,
-                (unsigned long long)(g->vtable >= (uintptr_t)image ? X4R(g->vtable) : 0),
-                (unsigned long long)(g->action >= (uintptr_t)image ? X4R(g->action) : 0), g->chance,
-                (unsigned long long)e->rng_before, (unsigned long long)e->rng_after,
-                (unsigned long long)e->pc_before, (unsigned long long)e->pc_after, e->flags_before,
-                e->flags_after);
+        world_action_call(&row, e, event);
     } else if (part == 1 || part == 2) {
-        if (part == 2) {
-            g = &e->after;
-        }
-        const world_queue_phase_sample *p = part == 1 ? &e->phase_before : &e->phase_after;
-        n = snprintf(
-                out, capacity,
-                "WORLD_ACTION_EVENT event=%u part=%u node=%llx exec=%llx frame=%llx current=%llx context=%llx lifetime=%llx entity=%llx runtime=%llx script=%llx program=%llx begin=%llx end=%llx vtable=%llx target=%llx id=%016llx name=%s version=%u slot=%llu program_hash=%016llx tag=%x chance=%x phase_status=%u eligible=%u elapsed=%llu app_flags=%x vbi_loading=%u view=%u main=%u tls_time=%016llx game=%016llx real=%016llx saved_time=%016llx table=%llx",
-                event, part, (unsigned long long)g->node, (unsigned long long)g->exec,
-                (unsigned long long)g->frame, (unsigned long long)g->current, (unsigned long long)g->context,
-                (unsigned long long)g->lifetime, (unsigned long long)g->entity,
-                (unsigned long long)g->runtime, (unsigned long long)g->script, (unsigned long long)g->program,
-                (unsigned long long)g->begin, (unsigned long long)g->end, (unsigned long long)g->vtable,
-                (unsigned long long)g->action, (unsigned long long)g->saved, g->name[0] ? g->name : "-",
-                g->version, (unsigned long long)g->index, (unsigned long long)g->program_hash, g->tag,
-                g->chance, p->status, p->eligible, (unsigned long long)p->elapsed, p->app_flags,
-                p->vbi_loading, p->view, p->main, (unsigned long long)p->tls_time,
-                (unsigned long long)p->game, (unsigned long long)p->real, (unsigned long long)p->saved,
-                (unsigned long long)p->table);
+        world_action_guard_part(&row, event, part, part == 2 ? &e->after : &e->before,
+                                part == 1 ? &e->phase_before : &e->phase_after);
+    } else {
+        return -1;
     }
-    return n < 0 || (size_t)n >= capacity ? -1 : n;
+    return status_end_or_negative(&row);
 }
 static int lua_world_action_trace_row(lua_State *L) {
     double value = p_lua_tonumber(L, 1);

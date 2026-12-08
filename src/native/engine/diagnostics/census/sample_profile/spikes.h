@@ -198,44 +198,57 @@ static int sprof_spike_row(char *out, size_t capacity) {
         return 0;
     }
     const sprof_spike *s = &sprof_spikes[tail % SPROF_SPIKE_RING];
-    int n = snprintf(out, capacity,
-                     "tick=%llu dur_us=%llu samples=%u lost=%u marks=", (unsigned long long)s->tick,
-                     (unsigned long long)s->us, s->samples, s->lost);
-    for (unsigned k = 0; k < SPROF_MARKS && k < 64 && n > 0 && (size_t)n < capacity; k++) {
+    status_row row = status_begin(out, capacity);
+    status_u64(&row, "tick", s->tick);
+    status_u64(&row, "dur_us", s->us);
+    status_uint(&row, "samples", s->samples);
+    status_uint(&row, "lost", s->lost);
+    status_key(&row, "marks");
+    for (unsigned k = 0; k < SPROF_MARKS && k < 64 && status_fits(&row); k++) {
         if (s->marks[k]) {
-            n += snprintf(out + n, capacity - (size_t)n, "%s:%u,", sprof_marks[k].label, s->marks[k]);
+            status_append_text(&row, sprof_marks[k].label);
+            status_append_text(&row, ":");
+            status_append_uint(&row, s->marks[k]);
+            status_append_text(&row, ",");
         }
     }
-    if (n > 0 && (size_t)n < capacity) {
-        n += snprintf(out + n, capacity - (size_t)n, " top=");
-    }
-    for (unsigned t = 0; t < 3 && n > 0 && (size_t)n < capacity; t++) {
+    status_key(&row, "top");
+    for (unsigned t = 0; t < 3 && status_fits(&row); t++) {
         if (s->top_n[t]) {
-            n += snprintf(out + n, capacity - (size_t)n, "%x%s:%u,", s->top[t] & ~SPROF_SITE,
-                          (s->top[t] & SPROF_SITE) ? "s" : "", s->top_n[t]);
+            status_append_hex(&row, s->top[t] & ~SPROF_SITE);
+            status_append_text(&row, (s->top[t] & SPROF_SITE) ? "s" : "");
+            status_append_text(&row, ":");
+            status_append_uint(&row, s->top_n[t]);
+            status_append_text(&row, ",");
         }
     }
-    for (unsigned t = 0; t < 3 && n > 0 && (size_t)n < capacity; t++) {
+    for (unsigned t = 0; t < 3 && status_fits(&row); t++) {
         if (s->top_n[t] && s->depth[t]) {
-            n += snprintf(out + n, capacity - (size_t)n, " stack%u=", t);
+            status_key_indexed(&row, "stack", t);
             const unsigned d =
                     t ? (s->depth[t] < SPROF_SPIKE_FRAMES_MORE ? s->depth[t] : SPROF_SPIKE_FRAMES_MORE)
                       : s->depth[t];
-            for (unsigned i = 0; i < d && n > 0 && (size_t)n < capacity; i++) {
+            for (unsigned i = 0; i < d && status_fits(&row); i++) {
                 const unsigned m = (unsigned)(s->stack[t][i] >> 32);
                 const uint32_t rva = (uint32_t)s->stack[t][i];
                 if (m == SPROF_STK_X4) {
-                    n += snprintf(out + n, capacity - (size_t)n, "%x,", rva);
+                    status_append_hex(&row, rva);
+                    status_append_text(&row, ",");
                 } else if (m == SPROF_STK_NONE) {
-                    n += snprintf(out + n, capacity - (size_t)n, "?,");
+                    status_append_text(&row, "?,");
                 } else if (m == sprof_self) {
-                    n += snprintf(out + n, capacity - (size_t)n, "g:%x,", rva);
+                    status_append_text(&row, "g:");
+                    status_append_hex(&row, rva);
+                    status_append_text(&row, ",");
                 } else {
-                    n += snprintf(out + n, capacity - (size_t)n, "%s:%x,", sprof_module_name(m), rva);
+                    status_append_text(&row, sprof_module_name(m));
+                    status_append_text(&row, ":");
+                    status_append_hex(&row, rva);
+                    status_append_text(&row, ",");
                 }
             }
         }
     }
     InterlockedExchange64(&sprof_spike_tail, tail + 1);
-    return n > 0 && (size_t)n < capacity ? n : 0;
+    return status_end(&row);
 }

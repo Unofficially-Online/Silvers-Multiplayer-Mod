@@ -1,7 +1,8 @@
 """Status rows of the native gate: survey, dump and before/after compare (diagnostics/status_builder.h).
 
   survey OUT.tsv            every function that builds a key=value row into a caller's buffer: file, shape, fields
-  dump-list                 writes diagnostics/tests/test_status_dump_list.h (a call of every row function)
+  dump-list                 writes diagnostics/tests/test_status_dump_list.h (a call of every row function, then the
+                            null pass: each printed text pointer null once)
   convert [FUNCTION ...]    writes the builder calls for row functions (a dry run and its count without --write)
   variant --zig Z --out E   the test program with another code layout, for the before side of a proof
   dump --exe E --out DIR    runs the test program's status dump (diagnostics/tests/test_status_dump.h) on both X4 images, twice each
@@ -449,6 +450,115 @@ def argument_sets(params, out):
     return sets
 
 
+# The null pass: a text the old "%s" printed may be a null pointer (a stage or reason not set yet), which snprintf
+# writes as a word; the builder must write the same. The list calls each row function once more per file-scope text
+# pointer it prints, with that pointer null, and once per const char * parameter, with that parameter null.
+TEXT_POINTER = re.compile(r'^(?:static\s+)?(?:volatile\s+)?(?:const\s+)?char\s*\*\s*(?:volatile\s+)?(\w+)\s*'
+                          r'(?:=[^;,]*)?((?:,\s*\*\s*(?:volatile\s+)?\w+\s*(?:=[^;,]*)?)*);', re.M)
+# the builder calls that write a caller's text, and the places of their text arguments
+BUILDER_TEXTS = {'status_text': (2,), 'status_word': (1,), 'status_append_text': (1,), 'status_key': (1,),
+                 'status_key_join': (1, 2)}
+
+
+def file_scope_texts(tree):
+    """{name}: the assignable file-scope char pointers of the files in tree."""
+    names = set()
+    for name in tree:
+        for found in TEXT_POINTER.finditer(mask((ENGINE/name).read_text(encoding='utf-8', errors='replace'))):
+            names.add(found.group(1))
+            names.update(re.findall(r'\*\s*(?:volatile\s+)?(\w+)', found.group(2) or ''))
+    return names
+
+
+def printed_texts(text, f, out_name, defined, depth=0):
+    """The file-scope candidates a row function prints as text, as (name, function text, function): the builder's
+    text arguments and its snprintf's %s arguments, also in the parts it hands its row (defined: name -> (text, f))."""
+    body = text[f['body']:f['end']]
+    masked = mask(body)
+    found = []
+    for call in re.finditer(r'\b(%s)\s*\(' % '|'.join(BUILDER_TEXTS), masked):
+        arguments, _ = call_arguments(masked, body, call.end()-1)
+        found += [arguments[i] for i in BUILDER_TEXTS[call.group(1)] if i < len(arguments)]
+    parts = []
+    for call in re.finditer(r'\b(\w+)\s*\(', masked):
+        if call.group(1) in defined and not call.group(1).startswith('status_') and depth < 3:
+            arguments, _ = call_arguments(masked, body, call.end()-1)
+            params = defined[call.group(1)][1]['params']
+            handed_row = any(re.fullmatch(r'&\s*\w+|row|status', a.strip()) for a in arguments) and \
+                re.search(r'\bstatus_row\s*\*', params)
+            # a part of the old (out, capacity) shape, given the row's end
+            handed_buffer = output_parameter(split_params(params)) is not None and any(
+                re.match(r'\(?\s*(?:status_at\s*\(|%s\b)' % re.escape(out_name or 'status_at'), a.strip())
+                for a in arguments)
+            if handed_row or handed_buffer:
+                parts.append(call.group(1))
+    for call in re.finditer(r'\bsnprintf\s*\(', masked):
+        arguments, _ = call_arguments(masked, body, call.end()-1)
+        if len(arguments) < 3 or not out_name or not re.match(r'\(?\s*%s\b' % re.escape(out_name), arguments[0].strip()):
+            continue
+        place = 3
+        for conversion in CONVERSION.finditer(''.join(STRING.findall(arguments[2]))):
+            if conversion.group('conversion') == '%':
+                continue
+            place += (conversion.group('width') == '*')+(conversion.group('precision') == '*')
+            if conversion.group('conversion') == 's' and place < len(arguments):
+                found.append(arguments[place])
+            place += 1
+    names = []
+    for argument in found:
+        bare = re.fullmatch(r'\(*\s*(\w+)\s*\)*', argument.strip())
+        if bare and bare.group(1) not in [n for n, _, _ in names]:
+            names.append((bare.group(1), text, f))
+    for part in dict.fromkeys(parts):
+        part_text, part_f = defined[part]
+        part_params = split_params(part_f['params'])
+        part_out = output_parameter(part_params)
+        part_out_name = part_params[part_out][1] if part_out is not None else None
+        for name, where_text, where in printed_texts(part_text, part_f, part_out_name, defined, depth+1):
+            if name not in [n for n, _, _ in names]:
+                names.append((name, where_text, where))
+    return names
+
+
+def declared_inside(text, f, name):
+    """name is a parameter or a local of the function (it hides a file-scope pointer of that name)."""
+    declaration = (r'\b(?!(?:return|else|case|goto|sizeof)\b)\w+\s*\**\s*(?:const\s+|volatile\s+)?%s\s*[=;,\[)]'
+                   % re.escape(name))
+    return re.search(declaration, f['params']+')') or re.search(declaration, mask(text[f['body']:f['end']]))
+
+
+def null_calls(rows, tree):
+    """The null pass's calls, each as the statements of its own function: a file-scope text the row prints set to
+    null around the call (and put back), or a const char * parameter given as null."""
+    texts = file_scope_texts(tree)
+    defined = {}
+    for name in sorted(tree):
+        source = (ENGINE/name).read_text(encoding='utf-8', errors='replace').replace('\r\n', '\n')
+        for f in functions(source):
+            defined.setdefault(f['name'], (source, f))
+    for r in rows:
+        params = split_params(r['params'])
+        out = output_parameter(params)
+        sets = argument_sets(params, out) if out is not None else None
+        if not sets or r['function'] not in defined:
+            continue
+        source, f = defined[r['function']]
+        pattern, label, arguments = sets[0]
+        name = '%s(%s)' % (r['function'], label) if label else r['function']
+        prepare = ['    test_status_dump_scratch_%s();' % pattern] if pattern != 'none' else []
+        wrap = '((void)%s, 0)' if r['result'] == 'void' else '(%s != NULL)' if '*' in r['result'] else '%s'
+        for text_name, where_text, where in printed_texts(source, f, params[out][1], defined):
+            if text_name in texts and not declared_inside(where_text, where, text_name):
+                yield (['    __typeof__(%s) const saved = %s;' % (text_name, text_name), '    %s = NULL;' % text_name]
+                       + prepare+dump_call('%s null %s' % (name, text_name), wrap % ('%s(%s)' % (r['function'], arguments)))
+                       + ['    %s = saved;' % text_name])
+        values = arguments.split(', ')
+        for i, (kind, parameter) in enumerate(params):
+            if re.fullmatch(r'const\s+char\s*\*', kind) and i not in (out, out+1):
+                call = '%s(%s)' % (r['function'], ', '.join(values[:i]+['NULL']+values[i+1:]))
+                yield prepare+dump_call('%s null %s' % (name, parameter or i), wrap % call)
+
+
 DUMP_GROUP_LINES = 50   # lines per function of the dump list (under the ratchet's 60)
 DUMP_COLUMNS = 110
 
@@ -507,7 +617,8 @@ def dump_list_text():
     lua = sorted((r for r in found if r['kind'] == 'lua_inline' and not r.get('tables')
                   and re.fullmatch(r'lua_State\s*\*\s*\w+', r['params'])), key=lambda r: r['function'])
     lines = ['/* %s: generated by tools/dev/native_status_convert.py dump-list; do not edit.' % DUMP_LIST.name,
-             ' * A call of every status row function of the gate TU (the status dump). */',
+             ' * A call of every status row function of the gate TU (the status dump), then the null pass: each text a',
+             ' * row prints from a file-scope pointer or a parameter given as null once. */',
              '']
     skipped = []
     groups = []
@@ -544,6 +655,15 @@ def dump_list_text():
                 groups.append(current)
                 current = []
             current.append('    %s();' % one)
+    # the null pass, after every other row call (their labels and order stay as they were)
+    for statements in null_calls(rows, tree):
+        one = 'test_status_dump_one_%d' % calls
+        calls += 1
+        ones += ['static __attribute__((noinline)) void %s(void) {' % one]+statements+['}']
+        if len(current) >= DUMP_GROUP_LINES:
+            groups.append(current)
+            current = []
+        current.append('    %s();' % one)
     if current:
         groups.append(current)
     # the Lua methods in a phase of their own, after the rows: some change state a row function reads
@@ -1024,6 +1144,10 @@ def convert_function(text, f, params):
         raise Hand('no snprintf into the row (a row made of parts)')
     variables = {c['variable'] for c in calls if c['kind'] == 'append'}
     starts = [c for c in calls if c['kind'] == 'start']
+    if not starts:
+        # every write at out + n (one row per loop pass, each counted on): no row to declare, and the answer is the
+        # bytes of the whole rows, not one row's length
+        raise Hand('rows written only at %s + a length (no first write at %s)' % (out, out))
     work = body
     for number in range(len(calls)-1, -1, -1):
         c = calls[number]

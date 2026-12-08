@@ -247,21 +247,38 @@ static int bdw_text(uint64_t index, char *out, size_t cap) {
         return 0;
     }
     const bdw_row *r = &bdw_rows[index];
-    int n = snprintf(out, cap, "index=%llu tick=%llu thread=%x rva=%x word=%u pos=%.3f/%.3f/%.3f chain=",
-                     (unsigned long long)index, (unsigned long long)r->tick, r->thread, r->rva, r->word,
-                     (double)r->pos[0], (double)r->pos[1], (double)r->pos[2]);
-    for (unsigned f = 0; f < r->count && n > 0 && (size_t)n < cap; f++) {
-        n += snprintf(out + n, cap - (size_t)n, "%s%x", f ? "," : "", r->frames[f]);
+    status_row row = status_begin(out, cap);
+    status_u64(&row, "index", index);
+    status_u64(&row, "tick", r->tick);
+    status_hex(&row, "thread", r->thread);
+    status_hex(&row, "rva", r->rva);
+    status_uint(&row, "word", r->word);
+    status_key(&row, "pos");
+    status_append_fixed(&row, r->pos[0], 3);
+    status_append_text(&row, "/");
+    status_append_fixed(&row, r->pos[1], 3);
+    status_append_text(&row, "/");
+    status_append_fixed(&row, r->pos[2], 3);
+    status_key(&row, "chain");
+    for (unsigned f = 0; f < r->count && status_fits(&row); f++) {
+        status_append_text(&row, f ? "," : "");
+        status_append_hex(&row, r->frames[f]);
     }
-    return n > 0 && (size_t)n < cap ? n : 0;
+    return status_end(&row);
 }
 static int bdw_status(char *out, size_t cap) {
-    const int n = snprintf(
-            out, cap,
-            "configured=%d armed=%d saved=%016llx which=%u window=%llu-%llu threads=%u writes=%lld body=%llx stage=%s",
-            bdw_configured, bdw_armed, (unsigned long long)bdw_saved, bdw_which,
-            (unsigned long long)bdw_first, (unsigned long long)bdw_last, bdw_threads,
-            (long long)InterlockedCompareExchange64(&bdw_count, 0, 0),
-            (unsigned long long)(uintptr_t)bdw_body, bdw_stage);
-    return n > 0 && (size_t)n < cap ? n : 0;
+    status_row row = status_begin(out, cap);
+    status_int(&row, "configured", bdw_configured);
+    status_int(&row, "armed", bdw_armed);
+    status_hex64(&row, "saved", bdw_saved);
+    status_uint(&row, "which", bdw_which);
+    status_key(&row, "window");
+    status_append_u64(&row, bdw_first);
+    status_append_text(&row, "-");
+    status_append_u64(&row, bdw_last);
+    status_uint(&row, "threads", bdw_threads);
+    status_i64(&row, "writes", InterlockedCompareExchange64(&bdw_count, 0, 0));
+    status_hex_u64(&row, "body", (unsigned long long)(uintptr_t)bdw_body);
+    status_text(&row, "stage", bdw_stage);
+    return status_end(&row);
 }

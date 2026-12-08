@@ -1,6 +1,36 @@
 /* Step watch, part: the crash note's lines. STEP_HANG with both stacks and the figures, STEP_HANG_THREADS and
  * STEP_HANG_THREAD for every sample, STEP_HANG_END, and TEARDOWN_SAMPLE after a world teardown. */
 
+/* key=+N: a count's growth since the base sample. */
+static void swatch_plus_field(status_row *row, const char *key, uint64_t value) {
+    status_key(row, key);
+    status_append_text(row, "+");
+    status_append_u64(row, value);
+}
+/* swatch_text's figures: memory, faults, I/O and CPU, each since the base sample where it is +N. */
+static void swatch_text_figures(status_row *row, const swatch_figures *now, const swatch_figures *base) {
+    const uint64_t mb = 1024 * 1024;
+    const uint64_t kb = 1024;
+    const uint64_t ticks_per_ms = 10000; /* the CPU times count 100 ns */
+    status_u64(row, "ws_mb", now->ws / mb);
+    status_u64(row, "peak_mb", now->peak_ws / mb);
+    status_u64(row, "commit_mb", now->commit / mb);
+    swatch_plus_field(row, "faults", swatch_plus(now->faults, base->faults));
+    status_u64(row, "avail_mb", now->avail_phys / mb);
+    status_u64(row, "load", now->load);
+    swatch_plus_field(row, "io_read_kb", swatch_plus(now->io_read, base->io_read) / kb);
+    swatch_plus_field(row, "io_write_kb", swatch_plus(now->io_write, base->io_write) / kb);
+    swatch_plus_field(row, "io_other_kb", swatch_plus(now->io_other, base->io_other) / kb);
+    swatch_plus_field(row, "io_ops", swatch_plus(now->io_reads, base->io_reads));
+    status_append_text(row, "/+");
+    status_append_u64(row, swatch_plus(now->io_writes, base->io_writes));
+    swatch_plus_field(row, "cpu_ms", swatch_plus(now->kernel, base->kernel) / ticks_per_ms);
+    status_append_text(row, "/+");
+    status_append_u64(row, swatch_plus(now->user, base->user) / ticks_per_ms);
+    swatch_plus_field(row, "main_cpu_ms", swatch_plus(now->main_cpu, base->main_cpu) / ticks_per_ms);
+    swatch_plus_field(row, "frame_cpu_ms", swatch_plus(now->frame_cpu, base->frame_cpu) / ticks_per_ms);
+    status_u64(row, "base_ms", swatch_ms(base->at, now->at));
+}
 /* The text of one STEP_HANG line (tests call it directly). */
 static int swatch_text(uint64_t tick, uint64_t ms, unsigned sample, const swatch_figures *now,
                        const swatch_figures *base, char *out, size_t capacity) {
@@ -10,42 +40,32 @@ static int swatch_text(uint64_t tick, uint64_t ms, unsigned sample, const swatch
     const int teardown =
             image && read_local(X4P(MT_APP_FLAGS), &flags, sizeof(flags)) && (flags & MT_TEARDOWN);
     const unsigned held = (mt_traffic.held ? 1u : 0u) | (mt_region.held ? 2u : 0u);
-    const uint64_t mb = 1024 * 1024;
-    int n = snprintf(
-            out, capacity,
-            "[X4LAN] NATIVE_GATE STEP_HANG tick=%llu ms=%llu sample=%u at=%s where=%s loading=%d teardown=%d held=%u "
-            "ws_mb=%llu peak_mb=%llu commit_mb=%llu faults=+%llu avail_mb=%llu load=%llu io_read_kb=+%llu io_write_kb=+%llu io_other_kb=+%llu "
-            "io_ops=+%llu/+%llu cpu_ms=+%llu/+%llu main_cpu_ms=+%llu frame_cpu_ms=+%llu base_ms=%llu main=",
-            (unsigned long long)tick, (unsigned long long)ms, sample, at,
-            swatch_name(InterlockedCompareExchange(&swatch_where, 0, 0)),
-            (int)InterlockedCompareExchange(&swatch_loading, 0, 0), teardown, held,
-            (unsigned long long)(now->ws / mb), (unsigned long long)(now->peak_ws / mb),
-            (unsigned long long)(now->commit / mb),
-            (unsigned long long)swatch_plus(now->faults, base->faults),
-            (unsigned long long)(now->avail_phys / mb), (unsigned long long)now->load,
-            (unsigned long long)(swatch_plus(now->io_read, base->io_read) / 1024),
-            (unsigned long long)(swatch_plus(now->io_write, base->io_write) / 1024),
-            (unsigned long long)(swatch_plus(now->io_other, base->io_other) / 1024),
-            (unsigned long long)swatch_plus(now->io_reads, base->io_reads),
-            (unsigned long long)swatch_plus(now->io_writes, base->io_writes),
-            (unsigned long long)(swatch_plus(now->kernel, base->kernel) / 10000),
-            (unsigned long long)(swatch_plus(now->user, base->user) / 10000),
-            (unsigned long long)(swatch_plus(now->main_cpu, base->main_cpu) / 10000),
-            (unsigned long long)(swatch_plus(now->frame_cpu, base->frame_cpu) / 10000),
-            (unsigned long long)swatch_ms(base->at, now->at));
-    if (n < 0 || (size_t)n + 16 >= capacity) {
+    status_row row = status_begin(out, capacity);
+    status_word(&row, "[X4LAN]");
+    status_word(&row, "NATIVE_GATE");
+    status_word(&row, "STEP_HANG");
+    status_u64(&row, "tick", tick);
+    status_u64(&row, "ms", ms);
+    status_uint(&row, "sample", sample);
+    status_text(&row, "at", at);
+    status_text(&row, "where", swatch_name(InterlockedCompareExchange(&swatch_where, 0, 0)));
+    status_int(&row, "loading", (int)InterlockedCompareExchange(&swatch_loading, 0, 0));
+    status_int(&row, "teardown", teardown);
+    status_uint(&row, "held", held);
+    swatch_text_figures(&row, now, base);
+    status_key(&row, "main");
+    if (!status_has_room(&row, 16)) {
         return 0;
     }
-    n += swatch_stack(&swatch_threads[0], out + n, (capacity - (size_t)n) / 2);
-    n += snprintf(out + n, capacity - (size_t)n, " frame=");
-    if ((size_t)n + 8 >= capacity) {
+    /* the main thread's stack in half the room left, the frame thread's in the rest */
+    status_counted(&row, swatch_stack(&swatch_threads[0], status_at(&row), status_room(&row) / 2));
+    status_key(&row, "frame");
+    if (!status_has_room(&row, 8)) {
         return 0;
     }
-    n += swatch_stack(&swatch_threads[1], out + n, capacity - (size_t)n - 4);
-    out[n++] = '\r';
-    out[n++] = '\n';
-    out[n] = 0;
-    return n;
+    status_counted(&row, swatch_stack(&swatch_threads[1], status_at(&row), status_room(&row) - 4));
+    status_append_text(&row, "\r\n");
+    return status_length(&row);
 }
 /* One line into the crash note, counted. */
 static void swatch_write(const char *text, int n) {

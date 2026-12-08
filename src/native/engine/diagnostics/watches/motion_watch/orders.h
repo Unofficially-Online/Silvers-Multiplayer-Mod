@@ -218,15 +218,14 @@ static int motion_refresh_pins(void) {
 }
 static int motion_refresh_row(uint64_t index, char *out, size_t cap) {
     LONG64 count = InterlockedCompareExchange64(&motion_refresh_rows, 0, 0);
-    int n;
+    status_row row = status_begin(out, cap);
     if (!motion_refresh_ring || (LONG64)index >= count) {
         return 0;
     }
     if (count > (LONG64)MOTION_REFRESH_RING && index < (uint64_t)(count - (LONG64)MOTION_REFRESH_RING)) {
-        return (n = snprintf(out, cap, "index=%llu evicted=1", (unsigned long long)index)) > 0 &&
-                               (size_t)n < cap
-                       ? n
-                       : 0;
+        status_u64(&row, "index", index);
+        status_text(&row, "evicted", "1");
+        return status_end(&row);
     }
     const motion_refresh_row_t *r = &motion_refresh_ring[index % MOTION_REFRESH_RING];
     if (InterlockedCompareExchange64((volatile LONG64 *)&r->ready, 0, 0) != (LONG64)index + 1) {
@@ -236,13 +235,24 @@ static int motion_refresh_row(uint64_t index, char *out, size_t cap) {
     char before[33], after[33];
     motion_watch_hex(before, r->before, 16);
     motion_watch_hex(after, r->after, 16);
-    n = snprintf(
-            out, cap,
-            "index=%llu tick=%llu saved=%016llx site=%08x flag=%u slot=%s ui=%u chain=%08x,%08x,%08x,%08x before=%s after=%s",
-            (unsigned long long)index, (unsigned long long)r->tick, (unsigned long long)r->saved, r->site,
-            r->flag, slots[r->slot & 3u], r->ui, r->chain[0], r->chain[1], r->chain[2], r->chain[3], before,
-            after);
-    return n > 0 && (size_t)n < cap ? n : 0;
+    status_u64(&row, "index", index);
+    status_u64(&row, "tick", r->tick);
+    status_hex64(&row, "saved", r->saved);
+    status_hex_digits(&row, "site", r->site, 8);
+    status_uint(&row, "flag", r->flag);
+    status_text(&row, "slot", slots[r->slot & 3u]);
+    status_uint(&row, "ui", r->ui);
+    status_key(&row, "chain");
+    status_append_hex_digits(&row, r->chain[0], 8);
+    status_append_text(&row, ",");
+    status_append_hex_digits(&row, r->chain[1], 8);
+    status_append_text(&row, ",");
+    status_append_hex_digits(&row, r->chain[2], 8);
+    status_append_text(&row, ",");
+    status_append_hex_digits(&row, r->chain[3], 8);
+    status_text(&row, "before", before);
+    status_text(&row, "after", after);
+    return status_end(&row);
 }
 static unsigned char *motion_order_page(void) {
     uintptr_t at = (uintptr_t)(X4P(motion_order_sites[0])) & ~(uintptr_t)65535;
@@ -470,28 +480,36 @@ static int motion_event_owned(void) {
 }
 static int motion_event_row(uint64_t index, char *out, size_t cap) {
     LONG64 count = InterlockedCompareExchange64(&motion_event_rows, 0, 0);
-    int n;
+    status_row row = status_begin(out, cap);
     if (!motion_event_ring || (LONG64)index >= count) {
         return 0;
     }
     if (count > (LONG64)MOTION_EVENT_RING && index < (uint64_t)(count - (LONG64)MOTION_EVENT_RING)) {
-        return (n = snprintf(out, cap, "index=%llu evicted=1", (unsigned long long)index)) > 0 &&
-                               (size_t)n < cap
-                       ? n
-                       : 0;
+        status_u64(&row, "index", index);
+        status_text(&row, "evicted", "1");
+        return status_end(&row);
     }
     const motion_event_row_t *r = &motion_event_ring[index % MOTION_EVENT_RING];
     if (InterlockedCompareExchange64((volatile LONG64 *)&r->ready, 0, 0) != (LONG64)index + 1) {
         return 0; /* still being written */
     }
-    n = snprintf(
-            out, cap,
-            "index=%llu tick=%llu saved=%016llx event=%s time=%016llx now=%016llx data=%016llx ui=%u chain=%08x,%08x,%08x,%08x",
-            (unsigned long long)index, (unsigned long long)r->tick, (unsigned long long)r->saved,
-            r->kind < MOTION_EVENT_KINDS ? motion_event_kinds[r->kind].name : "?",
-            (unsigned long long)r->time, (unsigned long long)r->now, (unsigned long long)r->data, r->ui,
-            r->chain[0], r->chain[1], r->chain[2], r->chain[3]);
-    return n > 0 && (size_t)n < cap ? n : 0;
+    status_u64(&row, "index", index);
+    status_u64(&row, "tick", r->tick);
+    status_hex64(&row, "saved", r->saved);
+    status_text(&row, "event", r->kind < MOTION_EVENT_KINDS ? motion_event_kinds[r->kind].name : "?");
+    status_hex64(&row, "time", r->time);
+    status_hex64(&row, "now", r->now);
+    status_hex64(&row, "data", r->data);
+    status_uint(&row, "ui", r->ui);
+    status_key(&row, "chain");
+    status_append_hex_digits(&row, r->chain[0], 8);
+    status_append_text(&row, ",");
+    status_append_hex_digits(&row, r->chain[1], 8);
+    status_append_text(&row, ",");
+    status_append_hex_digits(&row, r->chain[2], 8);
+    status_append_text(&row, ",");
+    status_append_hex_digits(&row, r->chain[3], 8);
+    return status_end(&row);
 }
 static int motion_target_swap(unsigned i, void *expected, void *value) {
     unsigned char *p = X4P(motion_target_entries[i]);

@@ -57,9 +57,11 @@ static int lua_ik_joints(lua_State *L) {
     const int walked = ikd_joints(object);
     char out[96];
     if (walked == -1) {
-        const int n = snprintf(out, sizeof(out), "refused why=%u seen=%llx", join_ikv_why,
-                               (unsigned long long)join_ikv_seen);
-        p_lua_pushlstring(L, out, (size_t)n);
+        status_row row = status_begin(out, sizeof(out));
+        status_word(&row, "refused");
+        status_uint(&row, "why", join_ikv_why);
+        status_hex_u64(&row, "seen", join_ikv_seen);
+        p_lua_pushlstring(L, out, (size_t)status_length(&row));
     } else if (walked == -2) {
         p_lua_pushlstring(L, "failed", 6);
     } else {

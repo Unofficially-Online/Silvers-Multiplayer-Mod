@@ -202,17 +202,33 @@ static int bw_text(uint64_t index, char *out, size_t cap) {
     const bw_row *r = &bw_rows[index];
     float f;
     memcpy(&f, &r->value, 4);
-    const int n = snprintf(out, cap, "index=%llu tick=%llu thread=%x rva=%x bank=%u value=%08x/%.9g",
-                           (unsigned long long)index, (unsigned long long)r->tick, r->thread, r->rva, r->bank,
-                           r->value, (double)f);
-    return n > 0 && (size_t)n < cap ? n : 0;
+    status_row row = status_begin(out, cap);
+    status_u64(&row, "index", index);
+    status_u64(&row, "tick", r->tick);
+    status_hex(&row, "thread", r->thread);
+    status_hex(&row, "rva", r->rva);
+    status_uint(&row, "bank", r->bank);
+    status_key(&row, "value");
+    status_append_hex_digits(&row, r->value, 8);
+    status_append_text(&row, "/");
+    status_append_general(&row, (double)f, 9);
+    return status_end(&row);
 }
 static int bw_status(char *out, size_t cap) {
-    const int n = snprintf(
-            out, cap,
-            "configured=%d armed=%d saved=%016llx window=%llu-%llu threads=%u writes=%lld addr=%llx/%llx stage=%s",
-            bw_configured, bw_armed, (unsigned long long)bw_saved, (unsigned long long)bw_first,
-            (unsigned long long)bw_last, bw_threads, (long long)InterlockedCompareExchange64(&bw_count, 0, 0),
-            (unsigned long long)bw_addr[0], (unsigned long long)bw_addr[1], bw_stage);
-    return n > 0 && (size_t)n < cap ? n : 0;
+    status_row row = status_begin(out, cap);
+    status_int(&row, "configured", bw_configured);
+    status_int(&row, "armed", bw_armed);
+    status_hex64(&row, "saved", bw_saved);
+    status_key(&row, "window");
+    status_append_u64(&row, bw_first);
+    status_append_text(&row, "-");
+    status_append_u64(&row, bw_last);
+    status_uint(&row, "threads", bw_threads);
+    status_i64(&row, "writes", InterlockedCompareExchange64(&bw_count, 0, 0));
+    status_key(&row, "addr");
+    status_append_hex_u64(&row, bw_addr[0]);
+    status_append_text(&row, "/");
+    status_append_hex_u64(&row, bw_addr[1]);
+    status_text(&row, "stage", bw_stage);
+    return status_end(&row);
 }

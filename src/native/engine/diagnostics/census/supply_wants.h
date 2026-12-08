@@ -388,37 +388,55 @@ static int sw_check(void) {
 /* Row index of the ring; "evicted=1" when the ring has passed it, 0 when it is not written yet. */
 static int sw_row(uint64_t index, char *out, size_t cap) {
     LONG64 count = InterlockedCompareExchange64(&sw_rows, 0, 0);
-    int n;
+    status_row row = status_begin(out, cap);
     if (!sw_ring || (LONG64)index >= count) {
         return 0;
     }
     if (count > (LONG64)SW_RING && index < (uint64_t)(count - (LONG64)SW_RING)) {
-        return (n = snprintf(out, cap, "index=%llu evicted=1", (unsigned long long)index)) > 0 &&
-                               (size_t)n < cap
-                       ? n
-                       : 0;
+        status_u64(&row, "index", index);
+        status_text(&row, "evicted", "1");
+        return status_end(&row);
     }
     const sw_row_t *r = &sw_ring[index % SW_RING];
     if (InterlockedCompareExchange64((volatile LONG64 *)&r->ready, 0, 0) != (LONG64)index) {
         return 0;
     }
     static const char *const classes[3] = {"saved", "created", "none"};
-    n = snprintf(
-            out, cap,
-            "index=%llu tick=%llu site=%s class=%s key=%016llx a3=%llx a4=%llx count=%u wants=%s:%d,%s:%d,%s:%d other=%u",
-            (unsigned long long)index, (unsigned long long)r->tick,
-            sw_sites[r->site < SW_SITES ? r->site : 0].name, classes[r->klass < 3 ? r->klass : 2],
-            (unsigned long long)r->key, (unsigned long long)r->a3, (unsigned long long)r->a4, r->count,
-            r->ware[0][0] ? r->ware[0] : "-", r->amount[0], r->ware[1][0] ? r->ware[1] : "-", r->amount[1],
-            r->ware[2][0] ? r->ware[2] : "-", r->amount[2], (unsigned)r->other);
-    return n > 0 && (size_t)n < cap ? n : 0;
+    status_u64(&row, "index", index);
+    status_u64(&row, "tick", r->tick);
+    status_text(&row, "site", sw_sites[r->site < SW_SITES ? r->site : 0].name);
+    status_text(&row, "class", classes[r->klass < 3 ? r->klass : 2]);
+    status_hex64(&row, "key", r->key);
+    status_hex_u64(&row, "a3", r->a3);
+    status_hex_u64(&row, "a4", r->a4);
+    status_uint(&row, "count", r->count);
+    status_key(&row, "wants");
+    status_append_text(&row, r->ware[0][0] ? r->ware[0] : "-");
+    status_append_text(&row, ":");
+    status_append_int(&row, r->amount[0]);
+    status_append_text(&row, ",");
+    status_append_text(&row, r->ware[1][0] ? r->ware[1] : "-");
+    status_append_text(&row, ":");
+    status_append_int(&row, r->amount[1]);
+    status_append_text(&row, ",");
+    status_append_text(&row, r->ware[2][0] ? r->ware[2] : "-");
+    status_append_text(&row, ":");
+    status_append_int(&row, r->amount[2]);
+    status_uint(&row, "other", r->other);
+    return status_end(&row);
 }
 static int sw_status(char *out, size_t cap) {
-    int n = snprintf(
-            out, cap,
-            "installed=%d frame=%llu calls=%llu rows=%lld window=%llu-%llu restored=%d stage=%s failures=%lld",
-            sw_installed, (unsigned long long)stats.issued, (unsigned long long)sw_calls, (long long)sw_rows,
-            (unsigned long long)sw_from, (unsigned long long)sw_to, sw_restored, sw_stage,
-            (long long)sw_failures);
-    return n > 0 && (size_t)n < cap ? n : 0;
+    status_row row = status_begin(out, cap);
+    status_int(&row, "installed", sw_installed);
+    status_u64(&row, "frame", stats.issued);
+    status_u64(&row, "calls", sw_calls);
+    status_i64(&row, "rows", sw_rows);
+    status_key(&row, "window");
+    status_append_u64(&row, sw_from);
+    status_append_text(&row, "-");
+    status_append_u64(&row, sw_to);
+    status_int(&row, "restored", sw_restored);
+    status_text(&row, "stage", sw_stage);
+    status_i64(&row, "failures", sw_failures);
+    return status_end(&row);
 }

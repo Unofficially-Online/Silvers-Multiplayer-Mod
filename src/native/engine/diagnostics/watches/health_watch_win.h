@@ -347,29 +347,47 @@ static int hlw_text(uint64_t index, char *out, size_t cap) {
     }
     const hlw_row *r = &hlw_rows[index];
     if (r->word == 2u) {
-        int n = snprintf(out, cap,
-                         "index=%llu tick=%llu thread=%x rva=%x word=exec fields=", (unsigned long long)index,
-                         (unsigned long long)r->tick, r->thread, r->rva);
-        for (unsigned f = 0; f < r->count && f < HLW_FIELDS && n > 0 && (size_t)n < cap; f++) {
-            n += snprintf(out + n, cap - (size_t)n, "%s%llx", f ? "," : "", (unsigned long long)r->fields[f]);
+        status_row row = status_begin(out, cap);
+        status_u64(&row, "index", index);
+        status_u64(&row, "tick", r->tick);
+        status_hex(&row, "thread", r->thread);
+        status_hex(&row, "rva", r->rva);
+        status_text(&row, "word", "exec");
+        status_key(&row, "fields");
+        for (unsigned f = 0; f < r->count && f < HLW_FIELDS && status_fits(&row); f++) {
+            status_append_text(&row, f ? "," : "");
+            status_append_hex_u64(&row, r->fields[f]);
         }
-        return n > 0 && (size_t)n < cap ? n : 0;
+        return status_end(&row);
     }
-    int n = snprintf(out, cap, "index=%llu tick=%llu thread=%x rva=%x word=%s value=%016llx chain=",
-                     (unsigned long long)index, (unsigned long long)r->tick, r->thread, r->rva,
-                     r->word ? "shield" : "hull", (unsigned long long)r->value);
-    for (unsigned f = 0; f < r->count && n > 0 && (size_t)n < cap; f++) {
-        n += snprintf(out + n, cap - (size_t)n, "%s%x", f ? "," : "", r->frames[f]);
+    status_row row = status_begin(out, cap);
+    status_u64(&row, "index", index);
+    status_u64(&row, "tick", r->tick);
+    status_hex(&row, "thread", r->thread);
+    status_hex(&row, "rva", r->rva);
+    status_text(&row, "word", r->word ? "shield" : "hull");
+    status_hex64(&row, "value", r->value);
+    status_key(&row, "chain");
+    for (unsigned f = 0; f < r->count && status_fits(&row); f++) {
+        status_append_text(&row, f ? "," : "");
+        status_append_hex(&row, r->frames[f]);
     }
-    return n > 0 && (size_t)n < cap ? n : 0;
+    return status_end(&row);
 }
 static int hlw_status(char *out, size_t cap) {
-    const int n = snprintf(
-            out, cap,
-            "configured=%d armed=%d index=%u exec=%x window=%llu-%llu threads=%u writes=%lld hull=%llx shield=%llx stage=%s",
-            hlw_configured, hlw_armed, hlw_index, hlw_exec, (unsigned long long)hlw_first,
-            (unsigned long long)hlw_last, hlw_threads,
-            (long long)InterlockedCompareExchange64(&hlw_count, 0, 0),
-            (unsigned long long)(uintptr_t)hlw_hull, (unsigned long long)(uintptr_t)hlw_shield, hlw_stage);
-    return n > 0 && (size_t)n < cap ? n : 0;
+    status_row row = status_begin(out, cap);
+    status_int(&row, "configured", hlw_configured);
+    status_int(&row, "armed", hlw_armed);
+    status_uint(&row, "index", hlw_index);
+    status_hex(&row, "exec", hlw_exec);
+    status_key(&row, "window");
+    status_append_u64(&row, hlw_first);
+    status_append_text(&row, "-");
+    status_append_u64(&row, hlw_last);
+    status_uint(&row, "threads", hlw_threads);
+    status_i64(&row, "writes", InterlockedCompareExchange64(&hlw_count, 0, 0));
+    status_hex_u64(&row, "hull", (unsigned long long)(uintptr_t)hlw_hull);
+    status_hex_u64(&row, "shield", (unsigned long long)(uintptr_t)hlw_shield);
+    status_text(&row, "stage", hlw_stage);
+    return status_end(&row);
 }
