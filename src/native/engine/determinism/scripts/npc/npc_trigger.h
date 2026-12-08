@@ -197,7 +197,8 @@ static void npc_trigger_observe(npc_trigger_fn original, void *exec, uint64_t *r
     if (GetCurrentThreadId() != ui_thread) {
         uint32_t tag = 0;
         /* The cue name cache is the UI thread's: an MD or unreadable run here counts as missing coverage. */
-        if (!x4_exec_state_read_context_type_at((unsigned char *)exec, &tag, 4) || tag == 0x5d) {
+        if (!x4_exec_state_read_context_type_at((unsigned char *)exec, &tag, 4) ||
+            tag == X4_CUE_CONTEXT_REF_TYPE) {
             InterlockedIncrement64(&npc_trigger_foreign_thread);
         }
         original(exec);
@@ -244,7 +245,7 @@ static void npc_trigger_observe(npc_trigger_fn original, void *exec, uint64_t *r
     if (npc_trigger_foreign_depth) {
         s->status = NPC_TRIGGER_FOREIGN;
     }
-    if (!named || !rng || s->depth > 64 || !caller || caller >= 0x6fa9000 ||
+    if (!named || !rng || s->depth > 64 || !caller || caller >= X4_RVA_IMAGE_END ||
         !nested_program_hash(exec, &s->program) ||
         !x4_exec_state_read_program_counter_at((unsigned char *)exec, &s->pc, 8) || s->pc >= 1048576) {
         s->status = NPC_TRIGGER_UNREADABLE;

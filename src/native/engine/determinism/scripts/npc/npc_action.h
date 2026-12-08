@@ -67,10 +67,13 @@ static int cue_path_pinned(void) {
 /* The cue-name layout: the path fields, and X4's own name getter with the code it calls (the older proof). */
 static int npc_layout_pinned(void) {
     return cue_path_pinned() &&
-           hash_ok(X4P(0x1118b30), 575, "848956991261f520dc498d466994425ccaee4e413188a70a1244db31b5b7c5bf") &&
+           hash_ok(X4P(X4_RVA_CUE_GET_NAME), 575,
+                   "848956991261f520dc498d466994425ccaee4e413188a70a1244db31b5b7c5bf") &&
            hash_ok(X4P(0x1110bf0), 113, "8c2d5d728f4c7d2d68f2d95b0aa54b2c1f1089f10452cedfa80154256f2f84c1") &&
-           hash_ok(X4P(0x110ef50), 472, "67e8b01827bdcb48266391cab6c13218fd49477c2df46e8c1f0b8eae1dba0046") &&
-           hash_ok(X4P(0xccc890), 523, "96aefc74eb0a44e1e87407d86e80dab0648cf94197f8b06c7e88dd3cf56185d6");
+           hash_ok(X4P(X4_RVA_MD_SCRIPT_FORMAT_MODULE_NAME), 472,
+                   "67e8b01827bdcb48266391cab6c13218fd49477c2df46e8c1f0b8eae1dba0046") &&
+           hash_ok(X4P(X4_RVA_VALUE_SCRIPT_VALUE_FORMAT_NAME), 523,
+                   "96aefc74eb0a44e1e87407d86e80dab0648cf94197f8b06c7e88dd3cf56185d6");
 }
 
 /* ---- Lifecycle rows ---- */
@@ -125,7 +128,7 @@ static void npc_action_observe(nested_action_fn original, void *node, void *exec
         }
         s->before = *rng;
         npc_current = record;
-        if (named && s->action == 0xbf1e80) {
+        if (named && s->action == X4_RVA_SPEAK_ACTION_EXECUTE) {
             npc_speech_owner = record;
         }
         nested_action_observe(original, node, exec, frame, rng);

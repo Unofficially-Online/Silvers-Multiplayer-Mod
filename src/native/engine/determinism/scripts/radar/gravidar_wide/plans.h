@@ -59,7 +59,7 @@ static int gwide_gather_raw(const unsigned char *groups, unsigned n, uint64_t *o
         if (!zone) {
             return 0;
         }
-        memcpy(&out[i], zone + 8, 8);
+        memcpy(&out[i], zone + X4_OFF_COMPONENT_RUNTIME_ID, 8);
         if (!out[i]) {
             return 0;
         }

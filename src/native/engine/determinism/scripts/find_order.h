@@ -34,7 +34,7 @@
  */
 #ifndef FIND_ORDER_OWN_PLATFORM
 #define FIND_ORDER_EXECUTE X4_RVA_FIND_COMPONENT_ACTION_EXECUTE /* FindComponentAction::Execute */
-#define FIND_ORDER_SITE 0xb87ae3u /* E8 -> FIND_ORDER_ASSIGN */
+#define FIND_ORDER_SITE X4_RVA_FIND_COMPONENT_ACTION_STORE_CALL /* E8 -> FIND_ORDER_ASSIGN */
 /* result store: (declaration, vector*, exec, component) */
 #define FIND_ORDER_ASSIGN X4_RVA_SCRIPTS_FIND_STORE_RESULT
 #define FIND_ORDER_THUNK 4080u
@@ -42,7 +42,7 @@
 #define FIND_ORDER_SPACE_EXECUTE X4_RVA_FIND_SPACE_IN_RANGE_ACTION_EXECUTE
 #define FIND_ORDER_SPACE_SITE X4_RVA_FIND_SPACE_IN_RANGE_ACTION_STORE_CALL /* E8 -> FIND_ORDER_SPACE_ASSIGN */
 /* result store from the range tree: (declaration, tree, exec), 0x21b bytes */
-#define FIND_ORDER_SPACE_ASSIGN 0xc602e0u
+#define FIND_ORDER_SPACE_ASSIGN X4_RVA_FIND_SPACE_IN_RANGE_ACTION_STORE_RESULT
 /* its in-order walk of the tree, 0x315 bytes */
 #define FIND_ORDER_SPACE_STORE 0xd2ada0u
 #define FIND_ORDER_SPACE_THUNK 48u
@@ -227,7 +227,7 @@ static int find_order_measure(uint32_t raw, int (*reader)(const void *, void *, 
         }
         uint64_t runtime = 0, saved = 0;
         unsigned klass = WORLD_KEY_NONE;
-        if (p && (!reader((unsigned char *)p + 8, &runtime, 8))) {
+        if (p && (!reader((unsigned char *)p + X4_OFF_COMPONENT_RUNTIME_ID, &runtime, 8))) {
             find_order_fail(&find_order_unreadable);
             return 0;
         }
@@ -451,7 +451,8 @@ static void find_order_space_process(uintptr_t back, void *tree, int (*reader)(c
     for (uint32_t i = 0; i < (uint32_t)raw; i++) {
         uintptr_t key = 0;
         int32_t jumps = 0;
-        if (!node || node == t || (node & 7) || !reader((void *)(node + 0x20), &key, 8) ||
+        if (!node || node == t || (node & 7) ||
+            !reader((void *)(node + X4_OFF_RANGE_TREE_NODE_COMPONENT), &key, 8) ||
             !reader((void *)(node + X4_OFF_RANGE_TREE_NODE_JUMPS), &jumps, 4)) {
             find_order_fail(&find_order_unreadable);
             return;
@@ -479,8 +480,8 @@ static void find_order_space_process(uintptr_t back, void *tree, int (*reader)(c
             for (uint32_t i = 0; i < m.count; i++) {
                 unsigned char *n = (unsigned char *)find_order_space_nodes[i];
                 int32_t jumps = find_order_space_jumps[find_order_work[i].index];
-                memcpy(n + 0x20, &find_order_work[i].pointer, 8);
-                memcpy(n + 0x28, &jumps, 4);
+                memcpy(n + X4_OFF_RANGE_TREE_NODE_COMPONENT, &find_order_work[i].pointer, 8);
+                memcpy(n + X4_OFF_RANGE_TREE_NODE_JUMPS, &jumps, 4);
             }
             ok = 1;
         } __except (EXCEPTION_EXECUTE_HANDLER) {

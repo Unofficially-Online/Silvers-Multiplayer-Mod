@@ -25,8 +25,9 @@
 
 /* ---- X4 facts ---- */
 
-#define EEV_SITE 0xea9267u /* call 0x99a870 in NavigationController ClearOwner */
-#define EEV_CLEAR_OWNER 0xea9230u /* NavigationController ClearOwner */
+/* call 0x99a870 in NavigationController ClearOwner */
+#define EEV_SITE X4_RVA_NAVIGATION_CONTROLLER_CLEAR_OWNER_REMOVE_EVENTS_CALL
+#define EEV_CLEAR_OWNER X4_RVA_NAVIGATION_CONTROLLER_CLEAR_OWNER /* NavigationController ClearOwner */
 /* a new controller built from the old one at a handover */
 #define EEV_TRANSFER X4_RVA_NAVIGATION_CONTROLLER_CONSTRUCT_FROM
 /* (source, int type, double before; -1: all) */
@@ -36,8 +37,9 @@
 #define EEV_EVENT X4_RVA_UPDATE_ENGINE_PARAMETERS_EVENT_VTABLE
 #define EEV_MANAGER X4_RVA_PATHING_MANAGER_INSTANCE /* the pathing manager */
 #define EEV_TREE X4_OFF_PATHING_MANAGER_AGENTS       /* the manager's tree of pathing agents by ship ID */
-#define EEV_AGENT_SHIP 0xef0u /* a pathing agent's ship */
-#define EEV_CONTROLLER_CLASS 0x2e /* a NavigationController, a PlayerController too */
+#define EEV_AGENT_SHIP X4_OFF_NAVIGATION_AGENT_COMPONENT /* a pathing agent's ship */
+/* a NavigationController, a PlayerController too */
+#define EEV_CONTROLLER_CLASS X4_NAVIGATION_CONTROLLER_CLASS_NAVIGATION_CONTROLLER
 /* a controller's byte: the pathing agent is its own */
 #define EEV_OWNS_AGENT X4_OFF_NAVIGATION_CONTROLLER_OWNS_AGENT
 #define EEV_REPAIR_AFTER 30u /* ticks behind the window's take */
@@ -78,12 +80,12 @@ __attribute__((noinline)) static void eev_clear(void *source, int type, double b
 /* X4's tree node after this one (parent +0, left +8, right +0x10; the root is the header's left); NULL unreadable. */
 static unsigned char *eev_next(unsigned char *node) {
     unsigned char *next = NULL, *left = NULL;
-    if (!read_local(node + 0x10, &next, 8)) {
+    if (!x4_x4_tree_node_read_right_at(node, &next, 8)) {
         return NULL;
     }
     if (next) {
         for (unsigned depth = 0; depth < 128u; depth++) {
-            if (!read_local(next + 8, &left, 8)) {
+            if (!x4_x4_tree_node_read_left_at(next, &left, 8)) {
                 return NULL;
             }
             if (!left) {
@@ -94,7 +96,7 @@ static unsigned char *eev_next(unsigned char *node) {
         return NULL;
     }
     for (unsigned depth = 0; depth < 128u; depth++) {
-        if (!read_local(node, &next, 8) || !next || !read_local(next + 8, &left, 8)) {
+        if (!read_local(node, &next, 8) || !next || !x4_x4_tree_node_read_left_at(next, &left, 8)) {
             return NULL;
         }
         if (left == node) {
@@ -109,18 +111,18 @@ static int eev_pending(const unsigned char *ship) {
     unsigned char *queue = NULL, *node = NULL, *event = NULL;
     uint64_t count = 0;
     void *vtable = NULL;
-    if (!read_local(ship + 0x20, &queue, 8)) {
+    if (!x4_event_source_read_queue_at(ship, &queue, 8)) {
         return -1;
     }
     if (!queue) {
         return 0;
     }
-    if (!read_local(queue + 0x28, &count, 8) || count > EEV_EVENTS_MAX ||
-        (count && !read_local(queue + 0x20, &node, 8))) {
+    if (!x4_event_queue_read_count_at(queue, &count, 8) || count > EEV_EVENTS_MAX ||
+        (count && !x4_event_queue_read_first_at(queue, &node, 8))) {
         return -1;
     }
     for (uint64_t i = 0; i < count; i++) {
-        if (!node || node == queue || !read_local(node + 0x28, &event, 8) || !event ||
+        if (!node || node == queue || !x4_event_queue_node_read_event_at(node, &event, 8) || !event ||
             !read_local(event, &vtable, 8)) {
             return -1;
         }
@@ -136,7 +138,7 @@ static int eev_pending(const unsigned char *ship) {
 /* The ship's bound controller of the class that listens for the event (the chain the take and the release walk). */
 static int eev_bound(unsigned char *ship) {
     unsigned char *c = NULL, *owner = NULL;
-    if (!read_local(ship + 0x200, &c, 8)) {
+    if (!x4_positional_read_movement_controller_at(ship, &c, 8)) {
         return 0;
     }
     for (unsigned steps = 0; c && steps < 16u; steps++) {
@@ -144,10 +146,10 @@ static int eev_bound(unsigned char *ship) {
         if (!read_local(c, &vtable, 8) || !vtable) {
             return 0;
         }
-        if (((unsigned char (*)(void *, int))vtable[3])(c, EEV_CONTROLLER_CLASS)) {
-            return read_local(c + 0x28, &owner, 8) && owner == ship;
+        if (((unsigned char (*)(void *, int))vtable[X4_SLOT_CONTROLLER_IS_CLASS])(c, EEV_CONTROLLER_CLASS)) {
+            return x4_controller_read_object_at(c, &owner, 8) && owner == ship;
         }
-        c = ((void *(*)(void *))vtable[20])(c);
+        c = ((void *(*)(void *))vtable[X4_SLOT_CONTROLLER_NEXT])(c);
     }
     return 0;
 }
@@ -170,23 +172,23 @@ static void eev_repair(uint64_t tick, double now) {
     if (!node) {
         return;
     }
-    for (unsigned depth = 0; depth < 128u && read_local(node + 8, &left, 8) && left; depth++) {
+    for (unsigned depth = 0; depth < 128u && x4_x4_tree_node_read_left_at(node, &left, 8) && left; depth++) {
         node = left;
     }
     for (unsigned n = 0; node != head; n++) {
         unsigned char *agent = NULL, *ship = NULL;
         uint64_t key = 0, id = 0;
-        if (!node || n >= EEV_NODES_MAX || !read_local(node + 0x20, &key, 8) ||
-            !read_local(node + 0x28, &agent, 8)) {
+        if (!node || n >= EEV_NODES_MAX || !x4_agent_node_read_pathing_agent_node_ship_id_at(node, &key, 8) ||
+            !x4_agent_node_read_pathing_agent_node_agent_at(node, &agent, 8)) {
             eev_why = "tree";
             return;
         }
-        if (agent && read_local(agent + EEV_AGENT_SHIP, &ship, 8) && ship && read_local(ship + 8, &id, 8) &&
-            id == key) {
+        if (agent && read_local(agent + EEV_AGENT_SHIP, &ship, 8) && ship &&
+            x4_component_read_runtime_id_at(ship, &id, 8) && id == key) {
             ++eev_ships;
             if (!eev_pending(ship) && eev_bound(ship)) {
                 ++eev_missing;
-                uint64_t *event = (uint64_t *)join_flight_alloc(0x18);
+                uint64_t *event = (uint64_t *)join_flight_alloc(X4_UPDATE_ENGINE_PARAMETERS_EVENT_SIZE);
                 if (event) {
                     event[0] = (uint64_t)(uintptr_t)(X4P(EEV_EVENT));
                     event[1] = 0;

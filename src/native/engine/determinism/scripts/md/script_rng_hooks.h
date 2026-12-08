@@ -25,7 +25,8 @@
 /* The Linux gate (linux/gate_script_rng.h) has its own slots, pins and arming, and the entry hooks. */
 #ifndef SCRIPT_RNG_OWN_PLATFORM
 #define SCRIPT_RNG_CUE_SLOT 0x2c76318u      /* MD::Cue vtable entry 565 */
-#define SCRIPT_RNG_CUE_HANDLER 0x111f990u   /* its handler: a tail jump into MD::Cue_CheckConditions */
+/* its handler: a tail jump into MD::Cue_CheckConditions */
+#define SCRIPT_RNG_CUE_HANDLER X4_RVA_CUE_HANDLE_SCRIPT_EVENT
 #define SCRIPT_RNG_STACK_SLOT 0x2c6a260u    /* AICallStackContext vtable entry 565 */
 /* its handler: the call stack's interrupt handler conditions */
 #define SCRIPT_RNG_STACK_HANDLER X4_RVA_AI_CALL_STACK_CONTEXT_HANDLE_SCRIPT_EVENT

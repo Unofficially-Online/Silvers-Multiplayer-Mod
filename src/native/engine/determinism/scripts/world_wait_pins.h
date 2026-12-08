@@ -60,5 +60,6 @@ static int world_wait_pins(void) {
     uintptr_t restore = 0, predicate = 0;
     return read_local(X4P(WORLD_WAIT_VTABLE) + 0x28, &restore, 8) &&
            restore == (uintptr_t)(X4P(WORLD_WAIT_ENTRY)) &&
-           read_local(X4P(WORLD_WAIT_VTABLE) + 8, &predicate, 8) && predicate == (uintptr_t)(X4P(0x1062a50));
+           read_local(X4P(WORLD_WAIT_VTABLE) + 8, &predicate, 8) &&
+           predicate == (uintptr_t)(X4P(X4_RVA_BLOCKING_ACTION_IS_BLOCKING));
 }

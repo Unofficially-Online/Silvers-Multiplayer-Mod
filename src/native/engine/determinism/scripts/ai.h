@@ -50,9 +50,14 @@ static _Thread_local ai_origin_frame *ai_origin_current;
 static _Thread_local ai_origin_dispatch *ai_origin_dispatch_current;
 static int ai_origin_identity(void *exec, uintptr_t *value, uint64_t *id) {
     unsigned tag = 0;
-    return exec && x4_exec_state_read_context_type_at((unsigned char *)exec, &tag, 4) && tag == 0x66 &&
-           x4_exec_state_read_context_data_at((unsigned char *)exec, value, 8) && *value >= 0xa8 &&
-           read_local((void *)(*value - 0xa8 + 8), id, 8) && *id;
+    return exec && x4_exec_state_read_context_type_at((unsigned char *)exec, &tag, 4) &&
+           tag == X4_AI_SCRIPT_CONTEXT_REF_TYPE_AI_SCRIPT_CONTEXT &&
+           x4_exec_state_read_context_data_at((unsigned char *)exec, value, 8) &&
+           *value >= X4_OFF_AI_SCRIPT_CONTEXT_SCRIPT_REF_BASE &&
+           read_local(
+                   (void *)(*value - X4_OFF_AI_SCRIPT_CONTEXT_SCRIPT_REF_BASE + X4_OFF_AI_SCRIPT_CONTEXT_ID),
+                   id, 8) &&
+           *id;
 }
 static int ai_origin_same(const ai_origin_frame *frame, void *exec) {
     uintptr_t value = 0;
@@ -69,7 +74,7 @@ static int ai_origin_begin(ai_origin_frame *frame, void *exec, uintptr_t caller)
     frame->previous = ai_origin_current;
     frame->exec = exec;
     unsigned __int128 word = 0;
-    frame->valid = ai_installed && caller == (uintptr_t)(X4P(0x106e3fb)) &&
+    frame->valid = ai_installed && caller == (uintptr_t)(X4P(X4_AI_DIRECTOR_MOVE_EXEC_STATE_RUN_RETURN)) &&
                    read_local(X4P(AI_WORD), &word, 16) && word == ai_patched_word &&
                    ai_origin_identity(exec, &frame->value, &frame->id);
     ai_origin_current = frame;
@@ -92,7 +97,7 @@ static uint64_t ai_origin_consume(void *exec) {
         return 0;
     }
     dispatch->consumed = 1;
-    return 0x106e3fb;
+    return X4_AI_DIRECTOR_MOVE_EXEC_STATE_RUN_RETURN;
 }
 static void ai_call_original(ai_run_fn original, void *exec) {
     if (!(boot_options & 281474976710656ULL) || !stats.active || boot_phase != 3 ||
@@ -124,7 +129,7 @@ static unsigned ai_actor(void *context) {
     registry_observe_chain(entity, REGISTRY_AI);
     for (unsigned depth = 0; entity && depth < 16; depth++) {
         uint64_t id;
-        if (!read_local(entity + 8, &id, 8)) {
+        if (!x4_component_read_runtime_id_at(entity, &id, 8)) {
             return 0;
         }
         for (unsigned i = 0; i < ACTOR_CAPACITY; i++) {
@@ -157,7 +162,7 @@ static uint64_t ai_script_with(ai_script_reader read, void *context, char text[9
         return 0;
     }
     if (capacity < 16) {
-        data = (const char *)script + 0x10;
+        data = (const char *)script + X4_OFF_AI_SCRIPT_NAME;
     } else {
         memcpy(&data, str, 8);
     }
@@ -186,12 +191,12 @@ static void *world_trace_ai_owner(void *context) {
         return NULL;
     }
     unsigned char *entity;
-    if (!read_local((unsigned char *)context + 0x120, &entity, 8)) {
+    if (!x4_ai_script_context_read_entity_at((unsigned char *)context, &entity, 8)) {
         return NULL;
     }
     for (unsigned depth = 0; entity && depth < 16; depth++) {
         uint64_t id;
-        if (!read_local(entity + 8, &id, 8)) {
+        if (!x4_component_read_runtime_id_at(entity, &id, 8)) {
             return NULL;
         }
         for (unsigned i = 0; i < world_trace_watch_count; i++) {
@@ -200,7 +205,7 @@ static void *world_trace_ai_owner(void *context) {
             }
         }
         unsigned char *next;
-        if (!read_local(entity + 0x70, &next, 8) || next == entity) {
+        if (!x4_component_read_parent_at(entity, &next, 8) || next == entity) {
             return NULL;
         }
         entity = next;
@@ -210,7 +215,8 @@ static void *world_trace_ai_owner(void *context) {
 static void world_trace_ai_execute(ai_run_fn original, world_trace_event *event, void *owner, void *exec,
                                    void *context, uintptr_t caller) {
     if (event) {
-        if (caller != (uintptr_t)(X4P(0x106e3fb)) || !ai_script(context, event->script) ||
+        if (caller != (uintptr_t)(X4P(X4_AI_DIRECTOR_MOVE_EXEC_STATE_RUN_RETURN)) ||
+            !ai_script(context, event->script) ||
             !x4_exec_state_read_program_counter_at((unsigned char *)exec, &event->pc_before, 8)) {
             event->errors |= 32;
         } else {
@@ -219,7 +225,7 @@ static void world_trace_ai_execute(ai_run_fn original, world_trace_event *event,
     }
     original(exec);
     if (event) {
-        if (!read_local((unsigned char *)exec + 0x18, &event->pc_after, 8) ||
+        if (!x4_exec_state_read_program_counter_at((unsigned char *)exec, &event->pc_after, 8) ||
             world_trace_ai_owner(context) != owner) {
             event->errors |= 64;
         }
@@ -274,12 +280,15 @@ static __attribute__((noinline)) void ai_run(void *exec) {
         uint32_t tag;
         uintptr_t value;
         if (!stats.active || boot_phase != 3 || GetCurrentThreadId() != ui_thread ||
-            !read_local(es + 0x38, &tag, 4) || tag != 0x66 || !read_local(es + 0x40, &value, 8) ||
-            value < 0xa8) {
+            !x4_exec_state_read_context_type_at(es, &tag, 4) ||
+            tag != X4_AI_SCRIPT_CONTEXT_REF_TYPE_AI_SCRIPT_CONTEXT ||
+            !x4_exec_state_read_context_data_at(es, &value, 8) ||
+            value < X4_OFF_AI_SCRIPT_CONTEXT_SCRIPT_REF_BASE) {
             original(exec);
             goto done;
         }
-        void *context = (void *)(value - 0xa8), *origin_tls = registry_origin_tls();
+        void *context = (void *)(value - X4_OFF_AI_SCRIPT_CONTEXT_SCRIPT_REF_BASE),
+             *origin_tls = registry_origin_tls();
         registry_origin_enter(&origin, REGISTRY_ORIGIN_AI, caller, exec, context, NULL, 0, 0, 0, origin_tls,
                               registry_origin_rng(origin_tls));
         origin_entered = 1;
@@ -307,13 +316,13 @@ static __attribute__((noinline)) void ai_run(void *exec) {
         ++ai_calls;
         s->script_hash = hash;
         strcpy(s->script, script);
-        memcpy(&s->pc_before, es + 0x18, 8);
+        memcpy(&s->pc_before, es + X4_OFF_EXEC_STATE_PROGRAM_COUNTER, 8);
         uint64_t *rng = ai_current_rng();
         if (!rng) {
             ++ai_failures;
         }
         ai_execute(original, s, actor, rng, exec);
-        memcpy(&s->pc_after, es + 0x18, 8);
+        memcpy(&s->pc_after, es + X4_OFF_EXEC_STATE_PROGRAM_COUNTER, 8);
     done:
         if (origin_entered) {
             registry_origin_leave(&origin, 0);
@@ -353,7 +362,7 @@ static int ai_install(int seed) {
     if (!thunk_slot_ready(128)) {
         return 0;
     }
-    intptr_t distance = (intptr_t)stub - (intptr_t)(X4P(0x106e3fb));
+    intptr_t distance = (intptr_t)stub - (intptr_t)(X4P(X4_AI_DIRECTOR_MOVE_EXEC_STATE_RUN_RETURN));
     if (distance < INT32_MIN || distance > INT32_MAX) {
         return 0;
     }

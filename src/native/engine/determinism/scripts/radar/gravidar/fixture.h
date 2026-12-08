@@ -39,14 +39,15 @@ static int gravidar_snapshot_contacts(gravidar_sample *s, void *unit, void *resu
              gravidar_read_contacts(u + X4_OFF_ACTIVE_GRAVIDAR_UNIT_CONTACTS, &s->contacts[after ? 4 : 0]) &&
              gravidar_read_contacts(secondary, &s->contacts[after ? 5 : 1]);
     if (after) {
-        ok = ok && read_local(u + 0xa0, &added, 8) && gravidar_read_contacts(u + 0x80, &s->contacts[6]) &&
+        ok = ok && x4_active_gravidar_unit_read_added_secondary_contacts_at(u, &added, 8) &&
+             gravidar_read_contacts(u + X4_OFF_ACTIVE_GRAVIDAR_UNIT_ADDED_CONTACTS, &s->contacts[6]) &&
              gravidar_read_contacts(added, &s->contacts[7]);
     }
-    LeaveCriticalSection((CRITICAL_SECTION *)(u + 0x18));
+    LeaveCriticalSection((CRITICAL_SECTION *)(u + X4_OFF_GRAVIDAR_UNIT_LOCK));
     if (!after) {
         ok = ok && result &&
              gravidar_read_contacts(r + X4_OFF_GRAVIDAR_SCAN_ENTRY_CONTACTS, &s->contacts[2]) &&
-             gravidar_read_contacts(r + 0x28, &s->contacts[3]);
+             gravidar_read_contacts(r + X4_OFF_GRAVIDAR_SCAN_ENTRY_SECOND_CONTACTS, &s->contacts[3]);
     }
     return ok;
 }
@@ -56,7 +57,7 @@ static int gravidar_initialize_unit_with(unsigned actor, void *unit, double time
     void *vtable;
     uint64_t id;
     if (!actor_is_ship(actor) || !isfinite(time) || !read_local(unit, &vtable, 8) ||
-        vtable != X4P(X4_RVA_ACTIVE_GRAVIDAR_UNIT_VTABLE) || !read_local((unsigned char *)unit + 8, &id, 8) ||
+        vtable != X4P(X4_RVA_ACTIVE_GRAVIDAR_UNIT_VTABLE) || !x4_gravidar_unit_read_owner_at(unit, &id, 8) ||
         !id || id != actor_ids[actor - 1]) {
         return 0;
     }
@@ -68,13 +69,13 @@ static int gravidar_initialize_unit_with(unsigned actor, void *unit, double time
         ++gravidar_kept;
         return 1;
     }
-    EnterCriticalSection((CRITICAL_SECTION *)((unsigned char *)unit + 0x18));
+    EnterCriticalSection((CRITICAL_SECTION *)((unsigned char *)unit + X4_OFF_GRAVIDAR_UNIT_LOCK));
     memcpy(gravidar_initial_before[actor - 1],
            (unsigned char *)unit + X4_OFF_ACTIVE_GRAVIDAR_UNIT_LAST_SCAN_TIME, 24);
     double times[3] = {time - gate_step_dt(), time - gate_step_dt(), time};
-    memcpy((unsigned char *)unit + 0xa8, times, 24);
+    memcpy((unsigned char *)unit + X4_OFF_ACTIVE_GRAVIDAR_UNIT_LAST_SCAN_TIME, times, 24);
     memcpy(gravidar_initial_after[actor - 1], times, 24);
-    LeaveCriticalSection((CRITICAL_SECTION *)((unsigned char *)unit + 0x18));
+    LeaveCriticalSection((CRITICAL_SECTION *)((unsigned char *)unit + X4_OFF_GRAVIDAR_UNIT_LOCK));
     gravidar_initialized[actor - 1] = unit;
     ++gravidar_inits;
     return 1;
@@ -96,7 +97,7 @@ static int gravidar_register_with(unsigned actor, int keep) {
     unsigned char *w = worker;
     EnterCriticalSection((CRITICAL_SECTION *)(w + X4_OFF_GRAVIDAR_READY_LOCK));
     int ready = w[X4_OFF_GRAVIDAR_IDLE] == 1;
-    LeaveCriticalSection((CRITICAL_SECTION *)(w + 0x6960));
+    LeaveCriticalSection((CRITICAL_SECTION *)(w + X4_OFF_GRAVIDAR_READY_LOCK));
     if (!ready) {
         return 0;
     }
@@ -104,7 +105,7 @@ static int gravidar_register_with(unsigned actor, int keep) {
     CRITICAL_SECTION *bucket = (CRITICAL_SECTION *)(w + X4_OFF_GRAVIDAR_BUCKET_LOCKS + (id & 255) * 0x28);
     EnterCriticalSection(bucket);
     typedef void *(*lookup_fn)(void *, uint64_t);
-    void *unit = ((lookup_fn)(X4P(0x10b2dc0)))(worker, id);
+    void *unit = ((lookup_fn)(X4P(X4_RVA_GRAVIDAR_FIND_UNIT)))(worker, id);
     int ok = unit && gravidar_initialize_unit_with(actor, unit, time, keep);
     LeaveCriticalSection(bucket);
     return ok;

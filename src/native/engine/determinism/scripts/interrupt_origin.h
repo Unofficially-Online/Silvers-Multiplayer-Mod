@@ -41,20 +41,23 @@ static int interrupt_origin_owned(void) {
 }
 static int interrupt_origin_pinned(void) {
     unsigned char director[5134], irq[743];
-    if (!interrupt_origin_owned() || !read_local(X4P(0x106d250), director, sizeof(director)) ||
+    if (!interrupt_origin_owned() || !read_local(X4P(X4_RVA_AI_DIRECTOR_MOVE), director, sizeof(director)) ||
         !read_local(X4P(INTERRUPT_ENTRY), irq, sizeof(irq))) {
         return 0;
     }
     /* Only exact patches this gate owns may be undone for hashing. */
-    memcpy(director + AI_WORD - 0x106d250, &ai_original_word, 16);
+    memcpy(director + AI_WORD - X4_RVA_AI_DIRECTOR_MOVE, &ai_original_word, 16);
     memcpy(irq, &interrupt_original_word, 8);
     if (!hash_ok(director, sizeof(director),
                  "360cdc20473b7acde457f95c71540da76295a706b8e7509d9b8466a19e706018") ||
         !hash_ok(irq, sizeof(irq), "4ceef100cc2a6436c60f61363cfd00b94fb43caf4d9285a95bff8b6aa3147cd3") ||
-        !hash_ok(X4P(0x10661b0), 742, "eff3e06f02e6ccad956ee15fef010d3715582fa91cb765850e0fb8dba6fc5f53") ||
+        !hash_ok(X4P(X4_RVA_AI_SCRIPT_CONTEXT_RAISE_ORDER_PARAM_EVENT), 742,
+                 "eff3e06f02e6ccad956ee15fef010d3715582fa91cb765850e0fb8dba6fc5f53") ||
         !hash_ok(X4P(0x1066ba0), 613, "ab00b7598d2b6cce00d9d0135844f47bd2c9a94d9a9fcc1cf9508a994a8d9434") ||
-        !hash_ok(X4P(0x106afb0), 460, "fd0ae7e962d43c2ef060800ecd6e15dc449bdcc687a7fd2e597c5e02f9ef2091") ||
-        !hash_ok(X4P(0x106fd90), 639, "ce77f18afebac5c16a182b5306fcca94255fa7f4a8e2b8c1b43392ebbcb57849") ||
+        !hash_ok(X4P(X4_RVA_AI_DIRECTOR_APPLY_PATCHES_TO_CONTEXTS), 460,
+                 "fd0ae7e962d43c2ef060800ecd6e15dc449bdcc687a7fd2e597c5e02f9ef2091") ||
+        !hash_ok(X4P(X4_RVA_AI_DIRECTOR_ABORT_CONTEXT_STACK), 639,
+                 "ce77f18afebac5c16a182b5306fcca94255fa7f4a8e2b8c1b43392ebbcb57849") ||
         !hash_ok(X4P(X4_RVA_INCLUDE_INTERRUPT_ACTIONS_ACTION_EXECUTE), 464,
                  "7b310ca736662b45f51e00ec22a67756000f5d64f4f313e432047800fcdb7e06")) {
         return 0;
@@ -78,7 +81,7 @@ static __attribute__((unused)) int interrupt_origin_prepare(void) {
 }
 static __attribute__((unused)) interrupt_origin interrupt_origin_read(uintptr_t address) {
     interrupt_origin result = {0, 0, 3}; /* Outside the image or unverified; never one of our adapters. */
-    if (address < (uintptr_t)image || address >= (uintptr_t)X4P(0x6fa9000)) {
+    if (address < (uintptr_t)image || address >= (uintptr_t)X4P(X4_RVA_IMAGE_END)) {
         return result;
     }
     result.raw = X4R(address);

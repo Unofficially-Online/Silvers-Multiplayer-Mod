@@ -24,7 +24,7 @@ static void gshadow_note(uintptr_t caller, const void *unit) {
     if (active) {
         InterlockedIncrement64(&gshadow_foreign_active);
     }
-    const uint64_t rva = image && caller >= (uintptr_t)image && caller < (uintptr_t)X4P(0x6fa9000u)
+    const uint64_t rva = image && caller >= (uintptr_t)image && caller < (uintptr_t)X4P(X4_RVA_IMAGE_END)
                                  ? (uint64_t)X4R(caller)
                                  : 0xffffffffu;
     const LONG64 key = (LONG64)((rva << 3) | path_thread_class()) + 1;

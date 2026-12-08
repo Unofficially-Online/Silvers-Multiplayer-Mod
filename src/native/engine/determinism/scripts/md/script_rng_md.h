@@ -81,7 +81,8 @@ static int md_timed_prepare(unsigned i);
 static int md_timed_pinned(void) {
     return hash_ok(X4P(X4_RVA_MD_SCHEDULER_UPDATE), 394,
                    "1a73fd8bd775643c09f921a2b0e956b23ff8d934f524067466f34b93d3e2b8d1") &&
-           hash_ok(X4P(0x111d090), 710, "99e01e788a0b995d5e99f85a0cbfd835e190fd3199e625636b9445f97a78d3f7") &&
+           hash_ok(X4P(X4_RVA_CUE_ENTER_WAITING), 710,
+                   "99e01e788a0b995d5e99f85a0cbfd835e190fd3199e625636b9445f97a78d3f7") &&
            hash_ok(X4P(X4_RVA_CUE_RAISE_CUE_EVENT), 520,
                    "d0662b4ba856fe88f7f78f5a188c19a929606a772b12a940022f841c6f007e5b") &&
            hash_ok(X4P(MD_TIMED_CHECK), 712,

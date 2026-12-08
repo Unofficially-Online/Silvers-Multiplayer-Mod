@@ -36,7 +36,7 @@ static int npc_enqueue_recipient(void *entity, uint64_t *saved) {
     if (!entity) {
         return 1;
     }
-    if (!read_local((unsigned char *)entity + 8, &id, 8) || !id) {
+    if (!x4_component_read_runtime_id_at((unsigned char *)entity, &id, 8) || !id) {
         return 0;
     }
     *saved = world_identity_lookup(id);
@@ -73,7 +73,8 @@ static unsigned char npc_enqueue_observe(npc_enqueue_fn original, void *self, vo
     if (npc_enqueue_count == NPC_ENQUEUE_LIMIT || !rng ||
         !read_local((unsigned char *)self + 8, &entity, 8) || !entity ||
         !read_local(vector, span, sizeof(span)) || span[1] < span[0] || span[2] < span[1] ||
-        (span[1] - span[0]) % 0x30 || (span[1] - span[0]) / 0x30 > NPC_ENQUEUE_LINES) {
+        (span[1] - span[0]) % X4_SPEAK_LINE_SIZE ||
+        (span[1] - span[0]) / X4_SPEAK_LINE_SIZE > NPC_ENQUEUE_LINES) {
         InterlockedIncrement64(&interrupt_failures);
         return original(self, vector, priority, interrupt, recipient, source, flags, text);
     }

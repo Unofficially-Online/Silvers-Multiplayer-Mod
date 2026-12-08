@@ -122,28 +122,30 @@ static void npc_pilot_parent(npc_pilot_sample *s, uintptr_t exec) {
         s->errors |= 4;
         return;
     }
-    s->parent_kind = guard.tag == 0x66 ? 2 : guard.tag == 0x5d ? 1 : 3;
+    s->parent_kind = guard.tag == X4_AI_SCRIPT_CONTEXT_REF_TYPE_AI_SCRIPT_CONTEXT ? 2
+                     : guard.tag == X4_CUE_CONTEXT_REF_TYPE                       ? 1
+                                                                                  : 3;
     s->parent_status = 2;
     if (npc_provenance_current_matches(current)) {
         s->parent_status = 1;
         s->parent_caller = npc_provenance_current->caller;
         s->parent_caller_source = npc_provenance_current->caller_source;
     }
-    if (guard.tag == 0x66) {
+    if (guard.tag == X4_AI_SCRIPT_CONTEXT_REF_TYPE_AI_SCRIPT_CONTEXT) {
         char raw[96];
         uintptr_t entity = 0, entity_again = 0;
         uint64_t id = 0, id_again = 0;
         if (!ai_script((void *)guard.context, raw) ||
             !npc_encode(raw, s->parent_name, sizeof(s->parent_name)) ||
             !read_local((void *)(guard.context + X4_OFF_AI_SCRIPT_CONTEXT_ENTITY), &entity, 8) || !entity ||
-            !read_local((void *)(entity + 8), &id, 8) ||
-            !read_local((void *)(guard.context + 0x120), &entity_again, 8) || entity_again != entity ||
-            !read_local((void *)(entity + 8), &id_again, 8) || id_again != id) {
+            !read_local((void *)(entity + X4_OFF_COMPONENT_RUNTIME_ID), &id, 8) ||
+            !read_local((void *)(guard.context + X4_OFF_AI_SCRIPT_CONTEXT_ENTITY), &entity_again, 8) ||
+            entity_again != entity || !read_local((void *)(entity + 8), &id_again, 8) || id_again != id) {
             s->errors |= 4;
         } else {
             s->parent_saved = world_identity_lookup(id);
         }
-    } else if (guard.tag == 0x5d) {
+    } else if (guard.tag == X4_CUE_CONTEXT_REF_TYPE) {
         if (npc_cue_name_ex((void *)current, s->parent_name, 0) != 1) {
             s->errors |= 4;
         }
@@ -152,7 +154,8 @@ static void npc_pilot_parent(npc_pilot_sample *s, uintptr_t exec) {
     }
     uint64_t pc_again = 0;
     if (!read_local((void *)(current + X4_OFF_EXEC_STATE_PROGRAM_COUNTER), &s->parent_pc, 8) ||
-        !npc_provenance_guard_same(&guard) || !read_local((void *)(current + 0x18), &pc_again, 8) ||
+        !npc_provenance_guard_same(&guard) ||
+        !read_local((void *)(current + X4_OFF_EXEC_STATE_PROGRAM_COUNTER), &pc_again, 8) ||
         pc_again != s->parent_pc || !read_local(X4P(NPC_PROVENANCE_CURRENT), &again, 8) || again != current) {
         s->errors |= 4;
     }
@@ -175,19 +178,21 @@ static int npc_pilot_begin(npc_pilot_scope *scope, void *exec, void *event_conte
             InterlockedIncrement64(&npc_pilot_unreadable);
             return 0;
         }
-        if (tag != 0x66) {
+        if (tag != X4_AI_SCRIPT_CONTEXT_REF_TYPE_AI_SCRIPT_CONTEXT) {
             return 0;
         }
         if (!x4_exec_state_read_context_data_at((unsigned char *)exec, &scope->value, 8) ||
-            scope->value < 0xa8) {
+            scope->value < X4_OFF_AI_SCRIPT_CONTEXT_SCRIPT_REF_BASE) {
             InterlockedIncrement64(&npc_pilot_unreadable);
             return 0;
         }
-        scope->context = scope->value - 0xa8;
+        scope->context = scope->value - X4_OFF_AI_SCRIPT_CONTEXT_SCRIPT_REF_BASE;
     }
-    if (!scope->context || !read_local((void *)(scope->context + 8), &scope->id, 8) || !scope->id ||
-        !read_local((void *)(scope->context + 0x120), &scope->entity, 8) || !scope->entity ||
-        !read_local((void *)(scope->entity + 8), &scope->entity_id, 8) || !scope->entity_id) {
+    if (!scope->context ||
+        !read_local((void *)(scope->context + X4_OFF_AI_SCRIPT_CONTEXT_ID), &scope->id, 8) || !scope->id ||
+        !read_local((void *)(scope->context + X4_OFF_AI_SCRIPT_CONTEXT_ENTITY), &scope->entity, 8) ||
+        !scope->entity || !read_local((void *)(scope->entity + 8), &scope->entity_id, 8) ||
+        !scope->entity_id) {
         InterlockedIncrement64(&npc_pilot_unreadable);
         return 0;
     }
@@ -236,33 +241,36 @@ static int npc_pilot_begin(npc_pilot_scope *scope, void *exec, void *event_conte
     uint64_t id_again = 0, entity_id_again = 0;
     uintptr_t entity_again = 0, value_again = 0;
     unsigned tag_again = 0;
-    uintptr_t pc = exec ? (uintptr_t)exec + 0x18 : scope->context + 0x140;
+    uintptr_t pc = exec ? (uintptr_t)exec + X4_OFF_EXEC_STATE_PROGRAM_COUNTER : scope->context + 0x140;
     if (!s->context || !rng || !ai_script((void *)scope->context, raw) ||
         !npc_encode(raw, s->script, sizeof(s->script)) || !read_local((void *)pc, &s->pc_before, 8) ||
-        !read_local((void *)(scope->context + 0x18), &s->event, 4) ||
+        !read_local((void *)(scope->context + X4_OFF_SCRIPT_EVENT_HANDLER_EVENT_ID), &s->event, 4) ||
         !read_local((void *)(scope->context + 0x20), &s->types[0], 4) ||
         !read_local((void *)(scope->context + 0x30), &s->types[1], 4) ||
-        !read_local((void *)(scope->context + 0x188), &s->flags_before, 4)) {
+        !read_local((void *)(scope->context + X4_OFF_AI_SCRIPT_CONTEXT_WAKE_MASK), &s->flags_before, 4)) {
         s->errors |= 1;
     }
     npc_pilot_parent(s, (uintptr_t)exec);
     if (!read_local((void *)(scope->context + 8), &id_again, 8) || id_again != scope->id ||
-        !read_local((void *)(scope->context + 0x120), &entity_again, 8) || entity_again != scope->entity ||
-        !read_local((void *)(scope->entity + 8), &entity_id_again, 8) ||
+        !read_local((void *)(scope->context + X4_OFF_AI_SCRIPT_CONTEXT_ENTITY), &entity_again, 8) ||
+        entity_again != scope->entity || !read_local((void *)(scope->entity + 8), &entity_id_again, 8) ||
         entity_id_again != scope->entity_id) {
         s->errors |= 2;
     }
-    if (exec && (!read_local((unsigned char *)exec + 0x38, &tag_again, 4) || tag_again != 0x66 ||
-                 !read_local((unsigned char *)exec + 0x40, &value_again, 8) || value_again != scope->value)) {
+    if (exec && (!x4_exec_state_read_context_type_at((unsigned char *)exec, &tag_again, 4) ||
+                 tag_again != X4_AI_SCRIPT_CONTEXT_REF_TYPE_AI_SCRIPT_CONTEXT ||
+                 !x4_exec_state_read_context_data_at((unsigned char *)exec, &value_again, 8) ||
+                 value_again != scope->value)) {
         s->errors |= 2;
     }
     uint64_t pc_again = 0;
     unsigned event_again = 0, types_again[2] = {0}, flags_again = 0;
     if (!read_local((void *)pc, &pc_again, 8) || pc_again != s->pc_before ||
-        !read_local((void *)(scope->context + 0x18), &event_again, 4) || event_again != s->event ||
-        !read_local((void *)(scope->context + 0x20), &types_again[0], 4) || types_again[0] != s->types[0] ||
-        !read_local((void *)(scope->context + 0x30), &types_again[1], 4) || types_again[1] != s->types[1] ||
-        !read_local((void *)(scope->context + 0x188), &flags_again, 4) || flags_again != s->flags_before) {
+        !read_local((void *)(scope->context + X4_OFF_SCRIPT_EVENT_HANDLER_EVENT_ID), &event_again, 4) ||
+        event_again != s->event || !read_local((void *)(scope->context + 0x20), &types_again[0], 4) ||
+        types_again[0] != s->types[0] || !read_local((void *)(scope->context + 0x30), &types_again[1], 4) ||
+        types_again[1] != s->types[1] || !read_local((void *)(scope->context + 0x188), &flags_again, 4) ||
+        flags_again != s->flags_before) {
         s->errors |= 2;
     }
     if (s->errors) {
@@ -301,18 +309,20 @@ static void npc_pilot_end(npc_pilot_scope *scope, int entered, uint64_t *rng) {
         s->after_status = 4;
     } else if (id != scope->id) {
         s->after_status = 2;
-    } else if (scope->exec && (!read_local((void *)(scope->exec + 0x38), &tag, 4) ||
-                               !read_local((void *)(scope->exec + 0x40), &value, 8))) {
+    } else if (scope->exec &&
+               (!read_local((void *)(scope->exec + X4_OFF_EXEC_STATE_CONTEXT_TYPE), &tag, 4) ||
+                !read_local((void *)(scope->exec + X4_OFF_EXEC_STATE_CONTEXT_DATA), &value, 8))) {
         s->after_status = 4;
-    } else if (scope->exec && (tag != 0x66 || value != scope->value)) {
+    } else if (scope->exec &&
+               (tag != X4_AI_SCRIPT_CONTEXT_REF_TYPE_AI_SCRIPT_CONTEXT || value != scope->value)) {
         s->after_status = 3;
-    } else if (!read_local((void *)(scope->context + 0x120), &entity, 8) ||
+    } else if (!read_local((void *)(scope->context + X4_OFF_AI_SCRIPT_CONTEXT_ENTITY), &entity, 8) ||
                !read_local((void *)(scope->entity + 8), &entity_id, 8)) {
         s->after_status = 4;
     } else if (entity != scope->entity || entity_id != scope->entity_id) {
         s->after_status = 5;
     } else {
-        uintptr_t pc = scope->exec ? scope->exec + 0x18 : scope->context + 0x140;
+        uintptr_t pc = scope->exec ? scope->exec + X4_OFF_EXEC_STATE_PROGRAM_COUNTER : scope->context + 0x140;
         uint64_t pc_again = 0;
         if (!read_local((void *)pc, &s->pc_after, 8) ||
             !read_local((void *)(scope->context + 0x188), &s->flags_after, 4) ||
@@ -320,11 +330,13 @@ static void npc_pilot_end(npc_pilot_scope *scope, int entered, uint64_t *rng) {
             !npc_encode(raw, s->script_after, sizeof(s->script_after)) ||
             !read_local((void *)(scope->context + 8), &id, 8) || id != scope->id ||
             !read_local((void *)pc, &pc_again, 8) || pc_again != s->pc_after ||
-            !read_local((void *)(scope->context + 0x120), &entity, 8) || entity != scope->entity ||
-            !read_local((void *)(scope->entity + 8), &entity_id, 8) || entity_id != scope->entity_id ||
-            (scope->exec &&
-             (!read_local((void *)(scope->exec + 0x38), &tag, 4) || tag != 0x66 ||
-              !read_local((void *)(scope->exec + 0x40), &value, 8) || value != scope->value))) {
+            !read_local((void *)(scope->context + X4_OFF_AI_SCRIPT_CONTEXT_ENTITY), &entity, 8) ||
+            entity != scope->entity || !read_local((void *)(scope->entity + 8), &entity_id, 8) ||
+            entity_id != scope->entity_id ||
+            (scope->exec && (!read_local((void *)(scope->exec + X4_OFF_EXEC_STATE_CONTEXT_TYPE), &tag, 4) ||
+                             tag != X4_AI_SCRIPT_CONTEXT_REF_TYPE_AI_SCRIPT_CONTEXT ||
+                             !read_local((void *)(scope->exec + X4_OFF_EXEC_STATE_CONTEXT_DATA), &value, 8) ||
+                             value != scope->value))) {
             s->after_status = 4;
         } else {
             s->after_status = 1;

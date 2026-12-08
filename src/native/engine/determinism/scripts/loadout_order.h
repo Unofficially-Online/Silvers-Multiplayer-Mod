@@ -217,7 +217,7 @@ static void ll_relink(unsigned char *map, unsigned char **nodes, const unsigned 
         *(unsigned char **)(n + 0x10) = i + 1 < count ? nodes[index[i + 1]] : NULL;
     }
     *(unsigned char **)(map + 8) = count ? nodes[index[0]] : NULL;
-    *(unsigned char **)(map + 0x20) = count ? nodes[index[0]] : map;
+    *(unsigned char **)(map + X4_OFF_X4_MAP_FIRST) = count ? nodes[index[0]] : map;
 }
 /* A result map or the existing-users map as a chain in id order (the second key, when set, breaks the tie).
  */
@@ -233,7 +233,7 @@ static void ll_canonical_map(unsigned char *map, int second_key) {
         return;
     }
     for (unsigned i = 0; i < count; i++) {
-        size_t n = ll_macro_name(*(const void **)(nodes[i] + 0x20), names[i], LL_NAME);
+        size_t n = ll_macro_name(*(const void **)(nodes[i] + X4_OFF_X4_TREE_NODE_KEY), names[i], LL_NAME);
         if (n && second_key && n + 2 < LL_NAME) {
             names[i][n] = '/';
             ll_macro_name(*(const void **)(nodes[i] + 0x28), names[i] + n + 1, LL_NAME - n - 1);
@@ -283,15 +283,15 @@ static int32_t ll_stock(const unsigned char *container, const void *macro) {
     const unsigned char *map = container + X4_OFF_DEFENSIBLE_AMMUNITION_STORAGE, *best = map,
                         *n = *(const unsigned char *const *)(map + 8);
     while (n) {
-        if (*(const uintptr_t *)(n + 0x20) < (uintptr_t)macro) {
-            n = *(const unsigned char *const *)(n + 0x10);
+        if (*(const uintptr_t *)(n + X4_OFF_X4_TREE_NODE_KEY) < (uintptr_t)macro) {
+            n = *(const unsigned char *const *)(n + X4_OFF_X4_TREE_NODE_RIGHT);
         } else {
             best = n;
-            n = *(const unsigned char *const *)(n + 8);
+            n = *(const unsigned char *const *)(n + X4_OFF_X4_TREE_NODE_LEFT);
         }
     }
-    return best != map && *(const uintptr_t *)(best + 0x20) == (uintptr_t)macro
-                   ? *(const int32_t *)(best + 0x28)
+    return best != map && *(const uintptr_t *)(best + X4_OFF_X4_TREE_NODE_KEY) == (uintptr_t)macro
+                   ? *(const int32_t *)(best + X4_OFF_X4_TREE_NODE_VALUE)
                    : 0;
 }
 #else
@@ -311,7 +311,7 @@ static void ll_note_out(unsigned site, const unsigned char *container, unsigned 
     ll_row_t *r = ll_claim(&index, container, site, LL_KIND_OUT);
     r->count = count;
     for (unsigned i = 0; i < count && i < LL_SHOWN; i++) {
-        const void *macro = *(const void **)(nodes[i] + 0x20);
+        const void *macro = *(const void **)(nodes[i] + X4_OFF_X4_TREE_NODE_KEY);
         r->ptr[i] = (uint64_t)(uintptr_t)macro;
         r->amount[i] = *(const int32_t *)(nodes[i] + (site == LL_AMMO ? 0x28 : 0x30));
         r->stock[i] = container ? ll_stock(container, macro) : 0;
@@ -331,9 +331,9 @@ static void ll_note_rest(unsigned detour, unsigned char **nodes, unsigned count,
     r->rem = rem;
     r->moved = (uint8_t)moved;
     for (unsigned i = 0; i < count && i < LL_SHOWN; i++) {
-        const void *macro = *(const void **)(nodes[i] + 0x20);
+        const void *macro = *(const void **)(nodes[i] + X4_OFF_X4_TREE_NODE_KEY);
         r->ptr[i] = (uint64_t)(uintptr_t)macro;
-        r->amount[i] = *(const int32_t *)(nodes[i] + 0x30);
+        r->amount[i] = *(const int32_t *)(nodes[i] + X4_OFF_LOADOUT_MAP_NODE_AMOUNT);
         ll_macro_name(macro, r->name[i], LL_ROW_NAME);
     }
     InterlockedExchange64(&r->ready, index);
@@ -344,7 +344,7 @@ static void ll_note_rest(unsigned detour, unsigned char **nodes, unsigned count,
 /* The native rest loop, with the order chosen here; returns what is left of `left`.
  * Native: q = todo / size to each node, the first todo % size nodes one more, until todo is used up. */
 static uint32_t ll_rest(unsigned char *map, uint32_t todo, uint32_t left, uint32_t detour) {
-    uint64_t size = *(uint64_t *)(map + 0x28);
+    uint64_t size = *(uint64_t *)(map + X4_OFF_X4_MAP_SIZE);
     if (!size) {
         return left;
     }
@@ -355,14 +355,15 @@ static uint32_t ll_rest(unsigned char *map, uint32_t todo, uint32_t left, uint32
         if (ll_mode == LL_CANONICAL) {
             ll_fail("nodes");
         }
-        for (unsigned char *n = *(unsigned char **)(map + 0x20); n != map && todo; n = ll_next(n)) {
+        for (unsigned char *n = *(unsigned char **)(map + X4_OFF_X4_MAP_FIRST); n != map && todo;
+             n = ll_next(n)) {
             if (q) {
-                *(uint32_t *)(n + 0x30) += q;
+                *(uint32_t *)(n + X4_OFF_LOADOUT_MAP_NODE_AMOUNT) += q;
                 todo -= q;
                 left -= q;
             }
             if (rem && todo) {
-                ++*(uint32_t *)(n + 0x30);
+                ++*(uint32_t *)(n + X4_OFF_LOADOUT_MAP_NODE_AMOUNT);
                 --rem;
                 --todo;
                 --left;
@@ -379,7 +380,7 @@ static uint32_t ll_rest(unsigned char *map, uint32_t todo, uint32_t left, uint32
         unsigned char index[LL_NODES];
         int moved = 0;
         for (unsigned i = 0; i < count; i++) {
-            ll_macro_name(*(const void **)(nodes[i] + 0x20), names[i], LL_NAME);
+            ll_macro_name(*(const void **)(nodes[i] + X4_OFF_X4_TREE_NODE_KEY), names[i], LL_NAME);
         }
         if (ll_sorted(names, count, index)) {
             /* Would the canonical order give the rest to other macros? */
@@ -411,7 +412,7 @@ static uint32_t ll_rest(unsigned char *map, uint32_t todo, uint32_t left, uint32
     for (unsigned i = 0; i < count; i++) {
         unsigned char *n = order[i];
         if (q) {
-            *(uint32_t *)(n + 0x30) += q;
+            *(uint32_t *)(n + X4_OFF_LOADOUT_MAP_NODE_AMOUNT) += q;
             todo -= q;
             left -= q;
         }
@@ -419,7 +420,7 @@ static uint32_t ll_rest(unsigned char *map, uint32_t todo, uint32_t left, uint32
             if (!todo) {
                 break;
             }
-            ++*(uint32_t *)(n + 0x30);
+            ++*(uint32_t *)(n + X4_OFF_LOADOUT_MAP_NODE_AMOUNT);
             --rem;
             --todo;
             --left;
@@ -442,7 +443,8 @@ static uint64_t ll_forward(unsigned i, void *a, void *b, void *c, void *d, void 
  */
 #ifndef LL_OWN_PLATFORM
 static void ll_canonical_wares(unsigned char *vec) {
-    uint64_t capacity = *(uint64_t *)(vec + 0x20), count = *(uint64_t *)(vec + 0x28);
+    uint64_t capacity = *(uint64_t *)(vec + X4_OFF_SMALL_VECTOR_CAPACITY),
+             count = *(uint64_t *)(vec + X4_OFF_SMALL_VECTOR_COUNT);
     if (count < 2) {
         return;
     }

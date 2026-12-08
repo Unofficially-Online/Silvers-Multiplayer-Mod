@@ -6,8 +6,8 @@ static void *gplay_sector(unsigned point) {
     }
     uint64_t id = 0;
     void *object = x4_component_pointer(view_points[point]);
-    return object && read_local((unsigned char *)object + 8, &id, 8) && id && id == view_ids[point]
-                   ? rc_ancestor(object, 0x58)
+    return object && x4_component_read_runtime_id_at(object, &id, 8) && id && id == view_ids[point]
+                   ? rc_ancestor(object, X4_COMPONENT_CLASS_SECTOR)
                    : NULL;
 }
 /* The list indices of the sectors of players 2..N into out (slot order, each once, player 1's own left out).

@@ -56,7 +56,7 @@ static int speech_time_route(void *self, void *audio) {
     if (!read_local((unsigned char *)self + 8, &entity, 8) || !npc_speak_read(self, &state) ||
         !read_local((unsigned char *)self + 0x90, flags, 3) ||
         !read_local(X4P(X4_RVA_TIMER_BASE_UNPAUSED_REAL_TIME), &clock, 8) || !audio ||
-        !read_local((unsigned char *)audio + 0x110, &ready, 8)) {
+        !x4_audio_source_read_ready_duration_at((unsigned char *)audio, &ready, 8)) {
         InterlockedIncrement64(&speech_time_failures);
         return 0;
     }
@@ -68,8 +68,9 @@ static int speech_time_route(void *self, void *audio) {
     memcpy(&duration, &state.duration, 8);
     memcpy(&start, &state.start, 8);
     memcpy(&now, &clock, 8);
-    if (state.state != 5 || ready != state.duration || !isfinite(duration) || duration <= 0 ||
-        !isfinite(start) || !isfinite(now) || now < start || !isfinite(start + duration)) {
+    if (state.state != X4_ENTITY_SPEAK_DATA_STATE_VOICED_LINE_PLAYING || ready != state.duration ||
+        !isfinite(duration) || duration <= 0 || !isfinite(start) || !isfinite(now) || now < start ||
+        !isfinite(start + duration)) {
         InterlockedIncrement64(&speech_time_failures);
         return 0;
     }

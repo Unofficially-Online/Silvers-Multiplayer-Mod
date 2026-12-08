@@ -36,7 +36,7 @@ typedef struct {
     unsigned version, since, tag;
     unsigned char blocking;
     uintptr_t listeners;
-    unsigned char timeout[16], expression[0x68];
+    unsigned char timeout[16], expression[X4_WAIT_ACTION_DURATION_EXPRESSION_SIZE];
     char name[96];
 } world_wait_guard;
 typedef struct {
@@ -189,17 +189,19 @@ static int world_wait_owner(void *self, void *exec, void *value, world_wait_guar
     g->exec = (uintptr_t)exec;
     g->value = (uintptr_t)value;
     uintptr_t payload = 0;
-    if (!self || !exec || g->exec > UINTPTR_MAX - 0x40 || g->value != g->exec + 0x38 ||
-        !read_local(value, &g->tag, 4) || g->tag != 0x66 ||
-        !read_local((unsigned char *)value + 8, &payload, 8) || payload < 0xa8) {
+    if (!self || !exec || g->exec > UINTPTR_MAX - 0x40 ||
+        g->value != g->exec + X4_OFF_EXEC_STATE_CONTEXT_VALUE || !read_local(value, &g->tag, 4) ||
+        g->tag != X4_AI_SCRIPT_CONTEXT_REF_TYPE_AI_SCRIPT_CONTEXT ||
+        !read_local((unsigned char *)value + X4_OFF_VALUE_SCRIPT_VALUE_PAYLOAD, &payload, 8) ||
+        payload < X4_OFF_AI_SCRIPT_CONTEXT_SCRIPT_REF_BASE) {
         return 0;
     }
-    g->context = payload - 0xa8;
+    g->context = payload - X4_OFF_AI_SCRIPT_CONTEXT_SCRIPT_REF_BASE;
     if (!read_local((void *)g->context, &g->context_vtable, 8) ||
         g->context_vtable != (uintptr_t)(X4P(X4_RVA_AI_SCRIPT_CONTEXT_VTABLE)) ||
-        !read_local((void *)(g->context + 8), &g->lifetime, 8) || !g->lifetime ||
+        !read_local((void *)(g->context + X4_OFF_AI_SCRIPT_CONTEXT_ID), &g->lifetime, 8) || !g->lifetime ||
         !read_local((void *)(g->context + X4_OFF_AI_SCRIPT_CONTEXT_ENTITY), &g->entity, 8) || !g->entity ||
-        !read_local((void *)(g->entity + 8), &g->runtime, 8) || !g->runtime) {
+        !read_local((void *)(g->entity + X4_OFF_COMPONENT_RUNTIME_ID), &g->runtime, 8) || !g->runtime) {
         return 0;
     }
     g->saved = world_identity_lookup(g->runtime);
@@ -209,17 +211,18 @@ static int world_wait_guard_read(void *self, void *exec, void *value, world_wait
     if (!world_wait_owner(self, exec, value, g)) {
         return 0;
     }
-    if (!read_local(self, &g->vtable, 8) || !read_local((unsigned char *)self + 0x70, &g->since, 4) ||
+    if (!read_local(self, &g->vtable, 8) ||
+        !x4_wait_action_read_since_version_at((unsigned char *)self, &g->since, 4) ||
         !read_local((unsigned char *)self + 0x30, &g->listeners, 8) ||
-        !read_local((unsigned char *)self + 0x60, g->timeout, 16) ||
+        !x4_wait_action_read_timeout_at((unsigned char *)self, g->timeout, 16) ||
         !x4_wait_action_read_duration_expression_at((unsigned char *)self, g->expression,
                                                     sizeof(g->expression)) ||
         !read_local((void *)(g->context + X4_OFF_AI_SCRIPT_CONTEXT_SCRIPT), &g->script, 8) || !g->script ||
         !read_local((void *)(g->script + X4_OFF_AI_SCRIPT_SAVED_VERSION), &g->version, 4) ||
         !ai_script((void *)g->context, g->name) ||
-        !read_local((unsigned char *)exec + 0x10, &g->program, 8) || !g->program ||
+        !x4_exec_state_read_program_at((unsigned char *)exec, &g->program, 8) || !g->program ||
         !read_local((void *)g->program, &g->begin, 8) || !read_local((void *)(g->program + 8), &g->end, 8) ||
-        !read_local((unsigned char *)exec + 0x18, &g->pc, 8) ||
+        !x4_exec_state_read_program_counter_at((unsigned char *)exec, &g->pc, 8) ||
         !x4_exec_state_read_blocking_action_index_at((unsigned char *)exec, &g->slot, 8) ||
         !x4_exec_state_read_ai_exec_state_action_start_time_at((unsigned char *)exec, &g->time, 8) ||
         !read_local((unsigned char *)exec + 0x30, &g->blocking, 1)) {
@@ -263,18 +266,18 @@ static int world_wait_numeric(const unsigned char *value, uint64_t *bits) {
 }
 static int world_wait_expression(const world_wait_guard *g, const world_wait_selection *s) {
     unsigned mode, distribution, draws, seed, basis, timeout;
-    memcpy(&mode, g->expression + 8, 4);
-    memcpy(&distribution, g->expression + 12, 4);
-    memcpy(&draws, g->expression + 16, 4);
-    memcpy(&seed, g->expression + 0x38, 4);
-    memcpy(&basis, g->expression + 0x48, 4);
+    memcpy(&mode, g->expression + X4_OFF_RANGE_EXPRESSION_MODE, 4);
+    memcpy(&distribution, g->expression + X4_OFF_RANGE_EXPRESSION_DISTRIBUTION, 4);
+    memcpy(&draws, g->expression + X4_OFF_RANGE_EXPRESSION_DRAWS, 4);
+    memcpy(&seed, g->expression + X4_OFF_RANGE_EXPRESSION_SEED, 4);
+    memcpy(&basis, g->expression + X4_OFF_RANGE_EXPRESSION_AUTO_ADVANCE_SEED, 4);
     memcpy(&timeout, g->timeout, 4);
     uint64_t minimum, maximum;
     return g->vtable == (uintptr_t)(X4P(WORLD_WAIT_VTABLE)) && g->blocking == 1 && g->since <= s->version &&
            mode == 2 && distribution == 1 && draws == 1 && !seed && !basis && !timeout && !g->listeners &&
-           world_wait_numeric(g->expression + 0x18, &minimum) &&
-           world_wait_numeric(g->expression + 0x28, &maximum) && minimum == s->minimum &&
-           maximum == s->maximum;
+           world_wait_numeric(g->expression + X4_OFF_RANGE_EXPRESSION_MINIMUM, &minimum) &&
+           world_wait_numeric(g->expression + X4_OFF_RANGE_EXPRESSION_MAXIMUM, &maximum) &&
+           minimum == s->minimum && maximum == s->maximum;
 }
 static int world_wait_outputs(world_wait_event *e, void *tls, int after) {
     uint64_t *rng = after ? &e->rng_after : &e->rng_before, *due = after ? &e->due_after : &e->due_before;
@@ -282,17 +285,19 @@ static int world_wait_outputs(world_wait_event *e, void *tls, int after) {
              *reason = after ? &e->reason_after : &e->reason_before;
     uintptr_t context = after ? e->after.context : e->before.context;
     if (!(tls && context && x4_thread_state_read_rng_state_at((unsigned char *)tls, rng, 8) &&
-          read_local((void *)(context + 0x188), flags, 4) &&
+          read_local((void *)(context + X4_OFF_AI_SCRIPT_CONTEXT_WAKE_MASK), flags, 4) &&
           read_local((void *)(context + 0x18c), reason, 4) &&
           read_local((void *)(context + X4_OFF_AI_SCRIPT_CONTEXT_WAKE_TIME), due, 8))) {
         return 0;
     }
     uint64_t rng_again, due_again;
     unsigned flags_again, reason_again;
-    return read_local((unsigned char *)tls + 0x318, &rng_again, 8) && rng_again == *rng &&
-           read_local((void *)(context + 0x188), &flags_again, 4) && flags_again == *flags &&
-           read_local((void *)(context + 0x18c), &reason_again, 4) && reason_again == *reason &&
-           read_local((void *)(context + 0x190), &due_again, 8) && due_again == *due;
+    return x4_thread_state_read_rng_state_at((unsigned char *)tls, &rng_again, 8) && rng_again == *rng &&
+           read_local((void *)(context + X4_OFF_AI_SCRIPT_CONTEXT_WAKE_MASK), &flags_again, 4) &&
+           flags_again == *flags && read_local((void *)(context + 0x18c), &reason_again, 4) &&
+           reason_again == *reason &&
+           read_local((void *)(context + X4_OFF_AI_SCRIPT_CONTEXT_WAKE_TIME), &due_again, 8) &&
+           due_again == *due;
 }
 static int world_wait_phase(world_queue_phase_sample *s, void *tls) {
     ULONGLONG now = GetTickCount64();

@@ -132,7 +132,7 @@ static void co_before_release(void) {
     EnterCriticalSection(lock);
     co_sentinel = *(unsigned char **)(X4P(CO_QUEUE));
     co_size_before = *(uint64_t *)(X4P(CO_QUEUE) + 8);
-    co_tail = co_sentinel ? *(unsigned char **)(co_sentinel + 8) : NULL;
+    co_tail = co_sentinel ? *(unsigned char **)(co_sentinel + X4_OFF_STD_LIST_NODE_PREV) : NULL;
     LeaveCriticalSection(lock);
     co_noted = co_sentinel && co_tail;
     if (!co_noted) {
@@ -262,7 +262,7 @@ static void co_read_command(co_cmd *c, unsigned char *node, uint32_t position) {
     unsigned char *event = NULL, *vt = NULL;
     unsigned klass = WORLD_KEY_NONE;
     read_local(node + CO_PAYLOAD, &kind, 4);
-    read_local(node + CO_PAYLOAD + 8, &runtime, 8);
+    read_local(node + CO_PAYLOAD + X4_OFF_EVENT_COMMAND_SOURCE_ID, &runtime, 8);
     read_local(node + CO_PAYLOAD + X4_OFF_EVENT_COMMAND_EVENT, &event, 8);
     read_local(node + CO_PAYLOAD + X4_OFF_EVENT_COMMAND_TIME, &time, 8);
     c->node = node;
@@ -271,7 +271,7 @@ static void co_read_command(co_cmd *c, unsigned char *node, uint32_t position) {
     c->time = time;
     c->position = position;
     c->etype = 0xffffffffu;
-    if (event && read_local(event, &vt, 8) && vt >= image && vt < X4P(0x6fa9000)) {
+    if (event && read_local(event, &vt, 8) && vt >= image && vt < X4P(X4_RVA_IMAGE_END)) {
         c->etype = (uint32_t)(X4R(vt));
     }
     c->key = runtime ? world_identity_key(runtime, &klass) : 0;

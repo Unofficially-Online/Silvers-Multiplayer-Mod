@@ -36,7 +36,8 @@
 /* ---- X4 facts and limits ---- */
 
 #define OC_PICKS 14u
-#define OC_TARGET 0x5012f0u /* the candidate pick that GenerateLoadout calls */
+/* the candidate pick that GenerateLoadout calls */
+#define OC_TARGET X4_RVA_DEFENSIBLE_PICK_EQUIPMENT_CANDIDATE
 #define OC_LESS_SITE 0xcca8bfu /* the table comparator's compare of the values themselves */
 #define OC_LESS_BACK 0xcca8cau /* after the three replaced instructions */
 #define OC_LESS_SIZE 11u
@@ -46,10 +47,10 @@
 #define OC_SHOWN 4u /* macros named in a row */
 #define OC_STUB_PICK 0x00u /* the stubs' places on our page */
 #define OC_STUB_LESS 0x40u
-#define OC_TYPE_WARE 0x47 /* script value types */
-#define OC_TYPE_MACRO 0x50
+#define OC_TYPE_WARE X4_VALUE_SCRIPT_VALUE_TYPE_WARE /* script value types */
+#define OC_TYPE_MACRO X4_VALUE_SCRIPT_VALUE_TYPE_MACRO
 #define OC_WARE_ID X4_OFF_WARE_ID /* the ID string in a ware and in a macro */
-#define OC_MACRO_ID 0x20u
+#define OC_MACRO_ID X4_OFF_MACRO_NAME
 enum {
     OC_OFF = 0,
     OC_OBSERVE = 1,
@@ -112,7 +113,8 @@ static int oc_id(const unsigned char *object, unsigned at, const char **text, si
         return 0;
     }
     const unsigned char *s = object + at;
-    uint64_t size = *(const uint64_t *)(s + 0x10), capacity = *(const uint64_t *)(s + 0x18);
+    uint64_t size = *(const uint64_t *)(s + X4_OFF_STD_STRING_SIZE),
+             capacity = *(const uint64_t *)(s + X4_OFF_STD_STRING_CAPACITY);
     if (!size || size > 4096 || capacity < size) {
         return 0;
     }
@@ -139,7 +141,8 @@ static int oc_id_less(int type, const unsigned char *a, const unsigned char *b) 
 
 /* Called from the comparator's stub: a and b are script values of the same type {int type; ...; value +8}. */
 static uint64_t oc_less(const unsigned char *a, const unsigned char *b) {
-    uint64_t x = *(const uint64_t *)(a + 8), y = *(const uint64_t *)(b + 8);
+    uint64_t x = *(const uint64_t *)(a + X4_OFF_VALUE_SCRIPT_VALUE_PAYLOAD),
+             y = *(const uint64_t *)(b + X4_OFF_VALUE_SCRIPT_VALUE_PAYLOAD);
     int native = x < y, type = *(const int *)a;
     if ((type == OC_TYPE_WARE || type == OC_TYPE_MACRO) && x != y) {
         if (type == OC_TYPE_WARE) {
@@ -189,13 +192,14 @@ static void oc_note(uint32_t site, const uint64_t *macros, unsigned count, int m
 static __attribute__((noinline)) uint64_t oc_pick(uint32_t site, void *a, void *b, void *c, void *d, void *e,
                                                   void *f, void *g, void *h) {
     ++oc_picks_seen;
-    unsigned char *vec = a, *begin = *(unsigned char **)vec, *end = *(unsigned char **)(vec + 8);
-    size_t count = (size_t)(end - begin) / 0x28u;
+    unsigned char *vec = a, *begin = *(unsigned char **)vec,
+                  *end = *(unsigned char **)(vec + X4_OFF_VECTOR_END);
+    size_t count = (size_t)(end - begin) / X4_EQUIPMENT_CANDIDATE_SIZE;
     if (count >= 2) {
         uint64_t before[LL_NODES], after;
         unsigned shown = count < LL_NODES ? (unsigned)count : LL_NODES;
         for (unsigned i = 0; i < shown; i++) {
-            before[i] = *(const uint64_t *)(begin + i * 0x28u + 8);
+            before[i] = *(const uint64_t *)(begin + i * X4_EQUIPMENT_CANDIDATE_SIZE + 8);
         }
         int moved = 0;
         if (oc_mode == OC_CANONICAL) {
@@ -204,7 +208,7 @@ static __attribute__((noinline)) uint64_t oc_pick(uint32_t site, void *a, void *
                 oc_fail(why);
             }
             for (unsigned i = 0; i < shown && !moved; i++) {
-                after = *(const uint64_t *)(begin + i * 0x28u + 8);
+                after = *(const uint64_t *)(begin + i * X4_EQUIPMENT_CANDIDATE_SIZE + 8);
                 moved = after != before[i];
             }
         } else {
@@ -228,8 +232,9 @@ static __attribute__((noinline)) uint64_t oc_pick(uint32_t site, void *a, void *
 }
 static uint64_t oc_pick_entry(void *a, void *b, void *c, void *d, void *e, void *f, void *g, void *h) {
     uintptr_t back = (uintptr_t)__builtin_return_address(0);
-    uint32_t site =
-            back >= (uintptr_t)X4P(5) && back < (uintptr_t)X4P(0x6fa9000) ? (uint32_t)(X4R(back) - 5) : 0;
+    uint32_t site = back >= (uintptr_t)X4P(5) && back < (uintptr_t)X4P(X4_RVA_IMAGE_END)
+                            ? (uint32_t)(X4R(back) - 5)
+                            : 0;
     return oc_pick(site, a, b, c, d, e, f, g, h);
 }
 
@@ -583,7 +588,7 @@ static int oc_status(char *out, size_t cap) {
 #define AO_IDS_PER_ROW 32u
 #define AO_RING 8192u /* rows kept */
 #define AO_MAX 200000u /* entries of one map at most */
-#define AO_MACRO_DB 0x6cf1628u
+#define AO_MACRO_DB X4_RVA_MACRO_DB_INSTANCE
 #define AO_MACRO_MAP X4_OFF_MACRO_DB_DATABASE_MAP
 #define AO_WARE_DB X4_RVA_WARE_DB_DATABASE
 #define AO_WARE_MAP X4_OFF_WARE_DB_DATABASE_MAP
@@ -626,9 +631,9 @@ static size_t ao_walk(const unsigned char *map, ao_entry_t *entries, size_t room
             break;
         }
         uint64_t id, object, right;
-        memcpy(&id, node + 0x20, 8);
-        memcpy(&object, node + 0x28, 8);
-        memcpy(&right, node + 0x10, 8);
+        memcpy(&id, node + X4_OFF_X4_TREE_NODE_KEY, 8);
+        memcpy(&object, node + X4_OFF_X4_TREE_NODE_VALUE, 8);
+        memcpy(&right, node + X4_OFF_X4_TREE_NODE_RIGHT, 8);
         entries[k].address = object;
         entries[k].id = (uint32_t)id;
         k++;
@@ -637,7 +642,7 @@ static size_t ao_walk(const unsigned char *map, ao_entry_t *entries, size_t room
             unsigned guard = 0;
             for (;;) {
                 uint64_t left = 0;
-                if (++guard > 4096 || !read_local(r + 8, &left, 8)) {
+                if (++guard > 4096 || !x4_x4_tree_node_read_left_at(r, &left, 8)) {
                     *partial = 1;
                     return k;
                 }
@@ -653,7 +658,7 @@ static size_t ao_walk(const unsigned char *map, ao_entry_t *entries, size_t room
             unsigned guard = 0;
             for (;;) {
                 if (++guard > 4096 || !read_local(c, &parent, 8) ||
-                    !read_local((const unsigned char *)(uintptr_t)parent + 8, &left, 8)) {
+                    !x4_x4_tree_node_read_left_at((const unsigned char *)(uintptr_t)parent, &left, 8)) {
                     *partial = 1;
                     return k;
                 }

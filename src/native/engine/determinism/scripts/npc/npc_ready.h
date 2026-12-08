@@ -53,8 +53,9 @@ static void npc_ready_observe(void *self, double actual) {
     memcpy(&bits, &actual, 8);
     if (!saved || !speaker->active_valid || !speaker->active_serial || !speaker->active_start_event ||
         !isfinite(actual) || actual <= 0 || npc_ready_count == NPC_READY_LIMIT ||
-        !npc_speak_read(self, &state) || state.state != 3 || state.page != speaker->active_page ||
-        state.line != speaker->active_line || state.start != speaker->active_start ||
+        !npc_speak_read(self, &state) || state.state != X4_ENTITY_SPEAK_DATA_STATE_WAITING_FOR_AUDIO ||
+        state.page != speaker->active_page || state.line != speaker->active_line ||
+        state.start != speaker->active_start ||
         !read_local(X4P(X4_RVA_TIMER_BASE_UNPAUSED_REAL_TIME), &clock, 8) ||
         (speaker->ready_count &&
          (speaker->ready_serial != speaker->active_serial ||

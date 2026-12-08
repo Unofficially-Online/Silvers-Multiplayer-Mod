@@ -40,9 +40,9 @@
 #define GDL_UNIT_CTOR_LENGTH 0x1ffu
 #define GDL_FIELD X4_OFF_SECTOR_HAS_GRAVIDAR_FIELD
 #define GDL_DUE X4_OFF_SECTOR_RADAR_FACTOR_DUE
-#define GDL_TLS_READY 0x10
-#define GDL_TLS_TIME 0x300
-#define GDL_TLS_WORD 0x318
+#define GDL_TLS_READY X4_OFF_THREAD_STATE_READY
+#define GDL_TLS_TIME X4_OFF_THREAD_STATE_GAME_TIME
+#define GDL_TLS_WORD X4_OFF_THREAD_STATE_RNG_STATE
 #endif
 #define GDL_ATTENTION X4_OFF_COMPONENT_ATTENTION
 #define GDL_TABLE 4096u
@@ -122,7 +122,7 @@ static void gdl_run(gdl_move_fn original, unsigned char *tls, void *self) {
     unsigned char *sector = self, field = 0, ready = 0;
     uint64_t runtime = 0;
     if (!tls || !script_rng_read(tls + GDL_TLS_READY, &ready, 1) || !ready ||
-        !script_rng_read(sector + 8, &runtime, 8) || !runtime ||
+        !script_rng_read(sector + X4_OFF_COMPONENT_RUNTIME_ID, &runtime, 8) || !runtime ||
         !script_rng_read(sector + GDL_FIELD, &field, 1)) {
         gdl_stage = "read";
         InterlockedIncrement64(&gdl_failures);
@@ -243,7 +243,8 @@ static int gdl_pinned(void) {
                    "121342d781b4f419cbb4dd624a273bca4c12dd65ba6965f113f4d77239ce83bd") &&
            hash_ok(X4P(GRAVIDAR_UNIT_APPLY), 2262,
                    "a1f8ae33a9b8c9494c231878651d7a146767b3a44b5fd94f651afcafc04ab6df") &&
-           hash_ok(X4P(0x10b2dc0), 181, "43ced4fa9f55c0b96d47b6f3252a10fe3fcf3c7d6b9d95042f242ff9d9671840") &&
+           hash_ok(X4P(X4_RVA_GRAVIDAR_FIND_UNIT), 181,
+                   "43ced4fa9f55c0b96d47b6f3252a10fe3fcf3c7d6b9d95042f242ff9d9671840") &&
            *(void **)(X4P(GDL_SLOT)) == (void *)(X4P(GDL_MOVE));
 }
 #endif
@@ -293,12 +294,12 @@ static int gdl_unit(unsigned char *unit) {
     }
     ++gdl_units_active;
     EnterCriticalSection((CRITICAL_SECTION *)(unit + X4_OFF_GRAVIDAR_UNIT_LOCK));
-    int ok = read_local(unit + 0xa8, times, 24);
+    int ok = x4_active_gravidar_unit_read_last_scan_time_at(unit, times, 24);
     if (ok && memcmp(times, unset, 24)) {
         memcpy(unit + X4_OFF_ACTIVE_GRAVIDAR_UNIT_LAST_SCAN_TIME, unset, 24);
         ++gdl_units_rebased;
     }
-    LeaveCriticalSection((CRITICAL_SECTION *)(unit + 0x18));
+    LeaveCriticalSection((CRITICAL_SECTION *)(unit + X4_OFF_GRAVIDAR_UNIT_LOCK));
     return ok;
 }
 /* Boot-phase-3 entry, after the Gravidar boot drain and before frame 1 runs. */
@@ -312,7 +313,7 @@ static int gdl_admit(void) {
         gdl_stage = "worker";
         return 0;
     }
-    EnterCriticalSection((CRITICAL_SECTION *)(worker + 0x6960));
+    EnterCriticalSection((CRITICAL_SECTION *)(worker + X4_OFF_GRAVIDAR_READY_LOCK));
     unsigned char ready = *(volatile unsigned char *)(worker + 0x6988);
     LeaveCriticalSection((CRITICAL_SECTION *)(worker + 0x6960));
     if (ready != 1) {

@@ -130,7 +130,7 @@ static uint32_t po_draw(unsigned target, int32_t total, void *state) {
 /* The walk: subtract weights until below zero; a weight of 0 counts as 1. */
 static const unsigned char *po_walk(const unsigned char *const *nodes, unsigned count, int32_t r) {
     for (unsigned i = 0; i < count; i++) {
-        int32_t weight = *(const int32_t *)(nodes[i] + 0x28);
+        int32_t weight = *(const int32_t *)(nodes[i] + X4_OFF_SELECTION_TABLE_NODE_WEIGHT);
         r -= weight ? weight : 1;
         if (r < 0) {
             return nodes[i];
@@ -153,7 +153,7 @@ static void po_note(unsigned target, uint32_t caller, const unsigned char *map, 
     InterlockedExchange64(&r->ready, -1);
     r->tick = stats.issued;
     r->caller = caller;
-    r->size = (uint32_t)*(const uint64_t *)(map + 0x28);
+    r->size = (uint32_t)*(const uint64_t *)(map + X4_OFF_SELECTION_TABLE_SIZE);
     r->total = (uint32_t)total;
     r->draw = draw;
     r->target = target;
@@ -167,12 +167,13 @@ static void po_note(unsigned target, uint32_t caller, const unsigned char *map, 
 static uint64_t po_pick(unsigned target, uint32_t caller, unsigned char *map, void *state) {
     int32_t mode = *(const int32_t *)(map + X4_OFF_SELECTION_TABLE_MODE),
             total = *(const int32_t *)(map + X4_OFF_SELECTION_TABLE_TOTAL);
-    uint64_t size = *(const uint64_t *)(map + 0x28);
+    uint64_t size = *(const uint64_t *)(map + X4_OFF_SELECTION_TABLE_SIZE);
     ++po_picks;
     if (size < 2) {
         /* One order only: the draws are all that matters. */
         ++po_small;
-        const unsigned char *only = size ? *(const unsigned char *const *)(map + 0x20) : NULL;
+        const unsigned char *only =
+                size ? *(const unsigned char *const *)(map + X4_OFF_SELECTION_TABLE_FIRST) : NULL;
         if (mode == 3 || mode == 4) {
             for (int pass = mode == 4 ? 2 : 1; pass > 0; pass--) {
                 int32_t r = total > 1 ? (int32_t)po_draw(target, total, state) : total;
@@ -197,8 +198,9 @@ static uint64_t po_pick(unsigned target, uint32_t caller, unsigned char *map, vo
         if (mode == 3 || mode == 4) {
             for (int pass = mode == 4 ? 2 : 1; pass > 0; pass--) {
                 int32_t r = total > 1 ? (int32_t)po_draw(target, total, state) : total;
-                for (unsigned char *n = *(unsigned char **)(map + 0x20); n != map; n = ll_next(n)) {
-                    int32_t weight = *(const int32_t *)(n + 0x28);
+                for (unsigned char *n = *(unsigned char **)(map + X4_OFF_SELECTION_TABLE_FIRST); n != map;
+                     n = ll_next(n)) {
+                    int32_t weight = *(const int32_t *)(n + X4_OFF_SELECTION_TABLE_NODE_WEIGHT);
                     r -= weight ? weight : 1;
                     if (r < 0) {
                         return *(const uint64_t *)(n + 0x20);
@@ -206,7 +208,7 @@ static uint64_t po_pick(unsigned target, uint32_t caller, unsigned char *map, vo
                 }
             }
         }
-        return *(const uint64_t *)(*(unsigned char **)(map + 0x20) + 0x20);
+        return *(const uint64_t *)(*(unsigned char **)(map + X4_OFF_SELECTION_TABLE_FIRST) + 0x20);
     }
     if (!treed) {
         return 0;
@@ -252,7 +254,8 @@ static uint64_t po_pick(unsigned target, uint32_t caller, unsigned char *map, vo
 static uint64_t po_entry(unsigned char *map, uint64_t back, uint32_t target, void *state) {
     uintptr_t base = (uintptr_t)image;
     return po_pick(target,
-                   back >= base + 5 && back < X4B(base, 0x6fa9000) ? (uint32_t)(X4RB(base, back) - 5) : 0,
+                   back >= base + 5 && back < X4B(base, X4_RVA_IMAGE_END) ? (uint32_t)(X4RB(base, back) - 5)
+                                                                          : 0,
                    map, state);
 }
 

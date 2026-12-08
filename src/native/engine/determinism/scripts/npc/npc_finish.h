@@ -13,7 +13,7 @@
 
 /* ---- Samples ---- */
 
-#define NPC_FINISH_ENTRY 0x562590u
+#define NPC_FINISH_ENTRY X4_RVA_ENTITY_SPEAK_DATA_ON_SPEAK_FINISHED
 #define NPC_FINISH_LIMIT 1024u
 typedef void (*npc_finish_fn)(void *, unsigned char);
 typedef struct {
@@ -71,8 +71,8 @@ static void npc_finish_observe(npc_finish_fn original, void *self, unsigned char
     s->caller = caller;
     if (!s->saved || !s->enqueue || !npc_speak_read(self, &s->state) ||
         !read_local(X4P(X4_RVA_TIMER_BASE_UNPAUSED_REAL_TIME), &s->clock, 8) ||
-        !read_local(X4P(0x6cf15b8), &audio, 8) || !audio ||
-        !read_local((void *)(audio + 0x78), &enabled, 1) ||
+        !read_local(X4P(X4_RVA_SOUND_MANAGER_INSTANCE), &audio, 8) || !audio ||
+        !read_local((void *)(audio + X4_OFF_SOUND_MANAGER_ENABLED), &enabled, 1) ||
         !read_local((unsigned char *)self + 0x90, flags, 3)) {
         InterlockedIncrement64(&interrupt_failures);
     } else {
@@ -92,7 +92,7 @@ static void npc_finish_observe(npc_finish_fn original, void *self, unsigned char
 static void npc_finish_run(void *self, unsigned char interrupted) {
     uintptr_t ret = (uintptr_t)__builtin_return_address(0), base = (uintptr_t)image;
     npc_finish_observe((npc_finish_fn)(thunk + 1280), self, interrupted, interrupt_rng(),
-                       ret >= base && ret < X4B(base, 0x6fa9000) ? X4RB(base, ret) : 0);
+                       ret >= base && ret < X4B(base, X4_RVA_IMAGE_END) ? X4RB(base, ret) : 0);
 }
 
 /* ---- Patch ---- */

@@ -46,7 +46,7 @@
 
 /* The Linux gate (linux/gate_gravidar_wide.h) ports 'sort' and defines these for its executable. */
 #ifndef GWIDE_OWN_PLATFORM
-#define GWIDE_SCAN 0x10b34c0u
+#define GWIDE_SCAN X4_RVA_GRAVIDAR_SCAN_SECTOR
 #define GWIDE_SCAN_END X4_GRAVIDAR_SCAN_SECTOR_END
 #define GWIDE_SITE 0x10b3cf1u      /* E8 -> GWIDE_APPLY with rcx = worker, rdx = group+0x20 */
 #define GWIDE_APPLY 0x10b5410u     /* one list: slot 7 when due, the view flags, clear the sets */
@@ -70,7 +70,7 @@
 #define GWIDE_PENDING 1024u
 #define GWIDE_STOP_REASON 150u
 #ifndef GWIDE_OWN_PLATFORM
-#define GWIDE_PUBLISH 0x10b12c0u /* PublishResults: Update, buffer swap, kick the pass */
+#define GWIDE_PUBLISH X4_RVA_GRAVIDAR_PUBLISH_RESULTS /* PublishResults: Update, buffer swap, kick the pass */
 #define GWIDE_RUN X4_RVA_GRAVIDAR_RUN
 #define GWIDE_LOWER_BOUND 0x10cae90u /* Update's group lookup: lower bound on the zone pointer */
 #define GWIDE_LIST_LOCK X4_OFF_GRAVIDAR_SECTOR_LIST_LOCK /* worker: sector list lock (scan, Update) */

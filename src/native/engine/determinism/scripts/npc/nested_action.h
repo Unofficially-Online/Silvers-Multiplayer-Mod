@@ -48,16 +48,16 @@ static unsigned __int128 nested_action_original, nested_action_patched;
 /* The program's shape: a hash of its node types' image offsets, never an address. */
 static int nested_program_hash(void *exec, uint64_t *hash_out) {
     uintptr_t program, bounds[2];
-    if (!read_local((unsigned char *)exec + 0x10, &program, 8) || !read_local((void *)program, bounds, 16) ||
-        !bounds[0] || bounds[1] < bounds[0] || ((bounds[1] - bounds[0]) & 7) ||
-        (bounds[1] - bounds[0]) / 8 > 1048576) {
+    if (!x4_exec_state_read_program_at((unsigned char *)exec, &program, 8) ||
+        !read_local((void *)program, bounds, 16) || !bounds[0] || bounds[1] < bounds[0] ||
+        ((bounds[1] - bounds[0]) & 7) || (bounds[1] - bounds[0]) / 8 > 1048576) {
         return 0;
     }
     uint64_t hash = 14695981039346656037ULL;
     for (uintptr_t p = bounds[0]; p < bounds[1]; p += 8) {
         uintptr_t n, t;
         if (!read_local((void *)p, &n, 8) || !read_local((void *)n, &t, 8) || t < (uintptr_t)image ||
-            t >= (uintptr_t)(X4P(0x6fa9000))) {
+            t >= (uintptr_t)(X4P(X4_RVA_IMAGE_END))) {
             return 0;
         }
         hash = (hash ^ (X4R(t))) * 1099511628211ULL;
@@ -71,13 +71,15 @@ static int nested_action_read(void *node, void *exec, nested_action_sample *s) {
     uint16_t flags;
     if (!read_local(node, &type, 8) || type < (uintptr_t)image || type > (uintptr_t)(X4P(0x6fa9000) - 32) ||
         !read_local((void *)(type + 0x18), &action, 8) || action < (uintptr_t)image ||
-        action >= (uintptr_t)(X4P(0x6fa9000)) || !read_local((unsigned char *)node + 0x10, &s->chance, 4) ||
+        action >= (uintptr_t)(X4P(0x6fa9000)) ||
+        !x4_script_node_read_chance_at((unsigned char *)node, &s->chance, 4) ||
         !x4_exec_state_read_program_counter_at((unsigned char *)exec, &s->pc, 8) || !s->pc ||
         !x4_exec_state_read_flags_at((unsigned char *)exec, &flags, 2) ||
         !x4_exec_state_read_context_type_at((unsigned char *)exec, &s->owner, 4) ||
-        !read_local((unsigned char *)exec + 0x10, &program, 8) || !read_local((void *)program, bounds, 16) ||
-        !bounds[0] || bounds[1] < bounds[0] || ((bounds[1] - bounds[0]) & 7) ||
-        (bounds[1] - bounds[0]) / 8 > 1048576 || s->pc > (bounds[1] - bounds[0]) / 8) {
+        !x4_exec_state_read_program_at((unsigned char *)exec, &program, 8) ||
+        !read_local((void *)program, bounds, 16) || !bounds[0] || bounds[1] < bounds[0] ||
+        ((bounds[1] - bounds[0]) & 7) || (bounds[1] - bounds[0]) / 8 > 1048576 ||
+        s->pc > (bounds[1] - bounds[0]) / 8) {
         return 0;
     }
     uintptr_t current;
@@ -122,7 +124,7 @@ static void nested_action_observe(nested_action_fn original, void *node, void *e
     const char *script = interrupt_current->script;
     if (s->depth > 64) {
         interrupt_fault(IFAULT_ACTION_DEPTH, s->actor, 0, s->depth, script);
-    } else if (frame != (unsigned char *)exec + 0x38) {
+    } else if (frame != (unsigned char *)exec + X4_OFF_EXEC_STATE_CONTEXT_VALUE) {
         interrupt_fault(IFAULT_ACTION_FRAME, s->actor, 0, s->depth, script);
     } else if (!nested_action_read(node, exec, s)) {
         interrupt_fault(IFAULT_ACTION_READ, s->actor, s->pc, s->depth, script);
@@ -135,8 +137,8 @@ static void nested_action_observe(nested_action_fn original, void *node, void *e
         nested_current = previous;
         s->after = *rng;
         uint16_t flags;
-        if (!read_local((unsigned char *)exec + 0x18, &s->next, 8) ||
-            !read_local((unsigned char *)exec + 0x30, &flags, 2)) {
+        if (!x4_exec_state_read_program_counter_at((unsigned char *)exec, &s->next, 8) ||
+            !x4_exec_state_read_flags_at((unsigned char *)exec, &flags, 2)) {
             interrupt_fault(IFAULT_ACTION_AFTER, s->actor, s->pc, s->depth,
                             interrupt_current ? interrupt_current->script : NULL);
         } else {

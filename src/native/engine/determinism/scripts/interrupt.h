@@ -30,8 +30,8 @@
 
 /* ---- Samples ---- */
 
-#define INTERRUPT_ENTRY 0xb58ce0u
-#define INTERRUPT_EVENT_ENTRY 0x2c6b418u
+#define INTERRUPT_ENTRY X4_RVA_EXEC_STATE_RUN_RANGE
+#define INTERRUPT_EVENT_ENTRY X4_RVA_AI_SCRIPT_CONTEXT_VTABLE_HANDLE_SCRIPT_EVENT_ENTRY
 #define INTERRUPT_EVENT_HANDLER X4_RVA_AI_SCRIPT_CONTEXT_HANDLE_SCRIPT_EVENT
 #define INTERRUPT_LIMIT 8192u
 typedef uintptr_t (*interrupt_fn)(void *, void *, uint64_t, uint64_t, unsigned char);
@@ -91,10 +91,12 @@ static interrupt_sample *interrupt_begin(void *context, unsigned kind, uint64_t 
     s->actor = actor;
     s->kind = kind;
     unsigned char *c = context;
-    if (!rng || !ai_script(context, s->script) || !read_local(c + 0x18, &s->event, 4) ||
-        !read_local(c + 0x188, &s->flags_before, 4) || !read_local(c + 0x140, &s->pc, 8) ||
-        !read_local(c + 0x20, &s->types[0], 4) || !read_local(c + 0x30, &s->types[1], 4) ||
-        !read_local(c + 0x28, &s->values[0], 8) || !read_local(c + 0x38, &s->values[1], 8)) {
+    if (!rng || !ai_script(context, s->script) ||
+        !x4_script_event_handler_read_event_id_at(c, &s->event, 4) ||
+        !x4_ai_script_context_read_wake_mask_at(c, &s->flags_before, 4) ||
+        !x4_ai_script_context_read_variable_base_at(c, &s->pc, 8) || !read_local(c + 0x20, &s->types[0], 4) ||
+        !read_local(c + 0x30, &s->types[1], 4) || !read_local(c + 0x28, &s->values[0], 8) ||
+        !read_local(c + 0x38, &s->values[1], 8)) {
         interrupt_fault(IFAULT_READ, actor, s->pc, 0, s->script);
     }
     s->rng_before = rng ? *rng : 0;
@@ -105,7 +107,7 @@ static void interrupt_end(interrupt_sample *s, void *context, uint64_t *rng) {
         return;
     }
     s->rng_after = rng ? *rng : 0;
-    if (!read_local((unsigned char *)context + 0x188, &s->flags_after, 4)) {
+    if (!x4_ai_script_context_read_wake_mask_at((unsigned char *)context, &s->flags_after, 4)) {
         interrupt_fault(IFAULT_END, s->actor, s->pc, 0, s->script);
     }
 }
@@ -124,9 +126,11 @@ static uintptr_t interrupt_observe_native(interrupt_fn original, uint64_t *rng, 
     uintptr_t value = 0;
     void *context = NULL;
     if (stats.active && boot_phase == 3 &&
-        x4_exec_state_read_context_type_at((unsigned char *)exec, &tag, 4) && tag == 0x66 &&
-        x4_exec_state_read_context_data_at((unsigned char *)exec, &value, 8) && value >= 0xa8) {
-        context = (void *)(value - 0xa8);
+        x4_exec_state_read_context_type_at((unsigned char *)exec, &tag, 4) &&
+        tag == X4_AI_SCRIPT_CONTEXT_REF_TYPE_AI_SCRIPT_CONTEXT &&
+        x4_exec_state_read_context_data_at((unsigned char *)exec, &value, 8) &&
+        value >= X4_OFF_AI_SCRIPT_CONTEXT_SCRIPT_REF_BASE) {
+        context = (void *)(value - X4_OFF_AI_SCRIPT_CONTEXT_SCRIPT_REF_BASE);
     }
     registry_origin_scope origin;
     registry_origin_enter(&origin, REGISTRY_ORIGIN_RANGE, caller, exec, context, program, begin, end, mode,

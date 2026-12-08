@@ -22,7 +22,7 @@
 
 /* the walk's call in the Gravidar's sector scan */
 #define RWALK_SITE X4_RVA_GRAVIDAR_SCAN_SECTOR_WALK_CALL_SITE
-#define RWALK_WALK 0x85dbe0u
+#define RWALK_WALK X4_RVA_COMPONENT_COLLECT_DESCENDANTS
 #define RWALK_WALK_SIZE 0x11eu
 /* The SHA-256 of the walk with its three addresses (rwalk_masks) as zeros: the same in both X4 builds.
  * In two halves: the build table's tool takes a whole one for a pin of the image. */
@@ -30,10 +30,10 @@
     "4a0737f79264c5c94ce1b73ac75c37bb" \
     "08dd38a54b6e4b1b5cb1629c0f9fecae"
 static const unsigned rwalk_masks[3] = {0x3c, 0x48, 0xc9};
-#define RWALK_GROW 0x126820u /* a vector of pointers, full: (vector, place, &value) */
+#define RWALK_GROW X4_RVA_VECTOR_GROW_INSERT /* a vector of pointers, full: (vector, place, &value) */
 #define RWALK_BANK X4_RVA_COMPONENT_VIEW_CACHE_INDEX /* g_ComponentViewCacheIndex, and the MoveWorker's own */
 #define RWALK_BANK_MOVER 0x38f4ee0u
-#define RWALK_CHILDREN 0xf0u
+#define RWALK_CHILDREN X4_OFF_COMPONENT_VIEW_CHILDREN
 #define RWALK_PAGE 0x1000u
 #define RWALK_CHECK_MAX 65536u
 enum {

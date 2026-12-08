@@ -79,7 +79,7 @@ static void gshadow_replacing(void *old, void *worker, void *object) {
     memcpy(&vt, old, 8);
     if (vt == gshadow_active_vt) {
         uint64_t id;
-        memcpy(&id, (const unsigned char *)object + 8, 8);
+        memcpy(&id, (const unsigned char *)object + X4_OFF_COMPONENT_RUNTIME_ID, 8);
         if (!gshadow_snap(id, old, &gshadow_replaced) || !gshadow_pin(id, old)) {
             gshadow_fail();
         }

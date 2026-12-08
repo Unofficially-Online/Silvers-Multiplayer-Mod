@@ -14,7 +14,7 @@
 
 /* ---- Samples ---- */
 
-#define INTERRUPT_STEP_ENTRY 0xb58b00u
+#define INTERRUPT_STEP_ENTRY X4_RVA_EXEC_STATE_STEP
 #define INTERRUPT_STEP_LIMIT 8192u
 typedef void (*interrupt_step_fn)(void *);
 typedef struct {
@@ -40,9 +40,9 @@ static int interrupt_step_read(void *exec, interrupt_step_sample *s) {
         !bounds[0] || bounds[1] < bounds[0] || (bounds[0] & 7) || ((bounds[1] - bounds[0]) & 7) ||
         (bounds[1] - bounds[0]) / 8 > 1048576 || s->pc >= (bounds[1] - bounds[0]) / 8 ||
         !read_local((void *)(bounds[0] + s->pc * 8), &node, 8) || !read_local((void *)node, &type, 8) ||
-        type < (uintptr_t)image || type > (uintptr_t)(X4P(0x6fa9000) - 32) ||
+        type < (uintptr_t)image || type > (uintptr_t)(X4P(X4_RVA_IMAGE_END) - 32) ||
         !read_local((void *)(type + 0x18), &action, 8) || action < (uintptr_t)image ||
-        action >= (uintptr_t)(X4P(0x6fa9000)) || !read_local((void *)(node + 0x10), &s->chance, 4) ||
+        action >= (uintptr_t)(X4P(X4_RVA_IMAGE_END)) || !x4_script_node_read_chance_at(node, &s->chance, 4) ||
         !x4_exec_state_read_flags_at(e, &flags, 2)) {
         return 0;
     }
@@ -87,8 +87,8 @@ static void interrupt_step_observe(interrupt_step_fn original, void *exec, uint6
         interrupt_step_active = previous;
         s->rng_after = *rng;
         uint16_t flags;
-        if (!read_local((unsigned char *)exec + 0x18, &s->next, 8) ||
-            !read_local((unsigned char *)exec + 0x30, &flags, 2)) {
+        if (!x4_exec_state_read_program_counter_at((unsigned char *)exec, &s->next, 8) ||
+            !x4_exec_state_read_flags_at((unsigned char *)exec, &flags, 2)) {
             interrupt_fault(IFAULT_STEP_AFTER, s->actor, s->pc, 0,
                             interrupt_current ? interrupt_current->script : NULL);
         } else {

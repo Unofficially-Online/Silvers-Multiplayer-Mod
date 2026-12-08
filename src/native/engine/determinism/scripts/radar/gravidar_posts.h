@@ -123,7 +123,8 @@ static void *gpost_object(uint64_t runtime) {
 }
 static uint32_t gpost_class(const void *object) {
     uintptr_t vtable = 0;
-    return object && read_local(object, &vtable, 8) && vtable >= (uintptr_t)image && X4R(vtable) < 0x6fa9000u
+    return object && read_local(object, &vtable, 8) && vtable >= (uintptr_t)image &&
+                           X4R(vtable) < X4_RVA_IMAGE_END
                    ? (uint32_t)(X4R(vtable))
                    : 0;
 }
@@ -158,7 +159,7 @@ static uint8_t gpost_entry_flags(const unsigned char *entry) {
 static void gpost_geometry(const unsigned char *entry, const gpost_scanner_t *a, unsigned group,
                            unsigned wide, gpost_item_t *item) {
     float p[3], vis, size;
-    memcpy(p, entry + 0x70, 12);
+    memcpy(p, entry + X4_OFF_GRAVIDAR_SCAN_ENTRY_POSITION, 12);
     memcpy(&size, entry + X4_OFF_GRAVIDAR_SCAN_ENTRY_SIZE, 4);
     memcpy(&vis, entry + 0xb4, 4);
     float dx = p[0] - a->pos[0], dy = p[1] - a->pos[1], dz = p[2] - a->pos[2];
@@ -290,7 +291,7 @@ static void gpost_probe_note(void *unit, void *result, uint64_t saved, unsigned 
     }
     if (!gpost_read_set((unsigned char *)unit + X4_OFF_ACTIVE_GRAVIDAR_UNIT_CONTACTS, gpost_new, &now) ||
         !gpost_read_set((unsigned char *)result + X4_OFF_GRAVIDAR_SCAN_ENTRY_CONTACTS, gpost_old, &old) ||
-        !read_local((unsigned char *)unit + 0xa8, &scan, 8)) {
+        !x4_active_gravidar_unit_read_last_scan_time_at(unit, &scan, 8)) {
         ++gpost_failures;
         InterlockedExchange(&gpost_busy, 0);
         SetLastError(error);
@@ -312,8 +313,8 @@ static void gpost_probe_note(void *unit, void *result, uint64_t saved, unsigned 
     memset(&a, 0, sizeof(a));
     const int entry = read_local(result, self, GWIDE_ENTRY);
     if (entry) {
-        memcpy(a.pos, self + 0x70, 12);
-        memcpy(&a.size, self + 0xa8, 4);
+        memcpy(a.pos, self + X4_OFF_GRAVIDAR_SCAN_ENTRY_POSITION, 12);
+        memcpy(&a.size, self + X4_OFF_GRAVIDAR_SCAN_ENTRY_SIZE, 4);
         memcpy(&a.range, self + X4_OFF_GRAVIDAR_SCAN_ENTRY_RANGE, 4);
         memcpy(&a.factor, self + X4_OFF_GRAVIDAR_SCAN_ENTRY_FACTOR, 4);
         memcpy(&a.runtime, self, 8);
@@ -390,8 +391,8 @@ static void gpost_note(void *unit, void *result, uint64_t saved, unsigned klass)
     DWORD error = GetLastError();
     ++gpost_posts;
     unsigned now = 0, old = 0;
-    if (!gpost_read_set((unsigned char *)unit + 0x68, gpost_new, &now) ||
-        !gpost_read_set((unsigned char *)result + 0x10, gpost_old, &old)) {
+    if (!gpost_read_set((unsigned char *)unit + X4_OFF_ACTIVE_GRAVIDAR_UNIT_CONTACTS, gpost_new, &now) ||
+        !gpost_read_set((unsigned char *)result + X4_OFF_GRAVIDAR_SCAN_ENTRY_CONTACTS, gpost_old, &old)) {
         ++gpost_failures;
         InterlockedExchange(&gpost_busy, 0);
         SetLastError(error);
@@ -436,10 +437,10 @@ static void gpost_note(void *unit, void *result, uint64_t saved, unsigned klass)
     memset(&a, 0, sizeof(a));
     int entry = read_local(result, self, GWIDE_ENTRY);
     if (entry) {
-        memcpy(a.pos, self + 0x70, 12);
-        memcpy(&a.size, self + 0xa8, 4);
-        memcpy(&a.range, self + 0xac, 4);
-        memcpy(&a.factor, self + 0xb0, 4);
+        memcpy(a.pos, self + X4_OFF_GRAVIDAR_SCAN_ENTRY_POSITION, 12);
+        memcpy(&a.size, self + X4_OFF_GRAVIDAR_SCAN_ENTRY_SIZE, 4);
+        memcpy(&a.range, self + X4_OFF_GRAVIDAR_SCAN_ENTRY_RANGE, 4);
+        memcpy(&a.factor, self + X4_OFF_GRAVIDAR_SCAN_ENTRY_FACTOR, 4);
         memcpy(&a.runtime, self, 8);
         for (unsigned i = 0; i < 3; i++) {
             r.pos[i] = gpost_bits(a.pos[i]);

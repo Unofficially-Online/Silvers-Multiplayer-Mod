@@ -22,7 +22,7 @@
 
 #define NPC_PROVENANCE_LIMIT 4096u
 #define NPC_PROVENANCE_CUES 4096u
-#define NPC_PROVENANCE_CURRENT 0x38f4c60u
+#define NPC_PROVENANCE_CURRENT X4_RVA_SCRIPTS_CURRENT_EXEC_STATE
 #define NPC_PROVENANCE_DEPTH 64u
 #define NPC_PROVENANCE_PARENTS 8u
 
@@ -78,7 +78,9 @@ static int npc_provenance_guard_read(void *exec, npc_provenance_guard *g) {
         !x4_exec_state_read_context_data_at((unsigned char *)exec, &g->value, 8)) {
         return 0;
     }
-    uintptr_t offset = g->tag == 0x5d ? 0xb0 : g->tag == 0x66 ? 0xa8 : 0;
+    uintptr_t offset = g->tag == X4_CUE_CONTEXT_REF_TYPE                           ? 0xb0
+                       : g->tag == X4_AI_SCRIPT_CONTEXT_REF_TYPE_AI_SCRIPT_CONTEXT ? 0xa8
+                                                                                   : 0;
     if (!offset) {
         return 1; /* Known raw tag, unsupported owner type. */
     }
@@ -86,7 +88,7 @@ static int npc_provenance_guard_read(void *exec, npc_provenance_guard *g) {
         return 0;
     }
     g->context = g->value - offset;
-    return read_local((void *)(g->context + 8), &g->id, 8) && g->id;
+    return read_local((void *)(g->context + X4_OFF_SCRIPT_EVENT_HANDLER_ID), &g->id, 8) && g->id;
 }
 static int npc_provenance_guard_same(const npc_provenance_guard *g) {
     npc_provenance_guard now;
@@ -138,10 +140,12 @@ static int npc_provenance_enter(npc_provenance_frame *frame, void *exec, uint64_
     frame->scope_phase = phase;
     frame->readable = npc_provenance_guard_read(exec, &frame->self) &&
                       read_local(X4P(NPC_PROVENANCE_CURRENT), &frame->native_parent, 8);
-    if (phase == 2 && frame->self.tag != 0x66 && frame->self.tag != 0x5d) {
+    if (phase == 2 && frame->self.tag != X4_AI_SCRIPT_CONTEXT_REF_TYPE_AI_SCRIPT_CONTEXT &&
+        frame->self.tag != X4_CUE_CONTEXT_REF_TYPE) {
         frame->readable = 0;
     }
-    if (phase == 3 && !caller && frame->readable && frame->self.tag == 0x66) {
+    if (phase == 3 && !caller && frame->readable &&
+        frame->self.tag == X4_AI_SCRIPT_CONTEXT_REF_TYPE_AI_SCRIPT_CONTEXT) {
         uint64_t origin = ai_origin_consume(exec);
         if (origin) {
             frame->caller = origin;
@@ -197,8 +201,8 @@ static int npc_provenance_cue_read(uintptr_t cue, npc_provenance_link *link) {
     }
     uint64_t id = 0, again = 0;
     unsigned char exec[0x50] = {0};
-    *(unsigned *)(exec + 0x38) = 0x5d;
-    *(uintptr_t *)(exec + 0x40) = cue + 0xb0;
+    *(unsigned *)(exec + X4_OFF_EXEC_STATE_CONTEXT_TYPE) = X4_CUE_CONTEXT_REF_TYPE;
+    *(uintptr_t *)(exec + X4_OFF_EXEC_STATE_CONTEXT_DATA) = cue + X4_OFF_CUE_SCRIPT_REF_BASE;
     if (!read_local((void *)(cue + 8), &id, 8) || !id || npc_cue_name_ex(exec, link->name, 0) != 1 ||
         !read_local((void *)(cue + 8), &again, 8) || id != again) {
         strcpy(link->name, "unreadable");
@@ -246,12 +250,12 @@ static uint64_t npc_provenance_cue_token(uint64_t id) {
 static npc_provenance_value npc_provenance_decode(unsigned event, unsigned slot, unsigned tag,
                                                   uint64_t payload) {
     npc_provenance_value value = {tag, 0, 0};
-    if (slot == 0 && event == 0x580 && tag == 0xa) {
+    if (slot == 0 && event == X4_EVENT_MD_OBJECT_SIGNALLED && tag == X4_VALUE_MD_VALUE_TYPE_COMPONENT) {
         value.value = world_identity_lookup(payload);
         value.kind = value.value ? 1 : 2;
-    } else if (slot == 0 && (event == 0x580 || event == 0x637) && tag == 0) {
+    } else if (slot == 0 && (event == 0x580 || event == X4_EVENT_MD_CUE_SIGNALLED) && tag == 0) {
         value.kind = 3;
-    } else if (slot == 0 && event == 0x637 && tag == 0x12) {
+    } else if (slot == 0 && event == 0x637 && tag == X4_VALUE_SCRIPT_VALUE_TYPE_CUE) {
         value.value = npc_provenance_cue_token(payload);
         value.kind = value.value ? 4 : 5;
     }
@@ -283,12 +287,14 @@ static void npc_provenance_owner(npc_provenance_sample *s, npc_provenance_frame 
         s->owner_caller_raw = frame->previous->caller_raw;
         s->owner_caller_source = frame->previous->caller_source;
     }
-    s->owner_kind = owner.tag == 0x5d ? 1 : owner.tag == 0x66 ? 2 : 3;
-    if (owner.tag == 0x5d) {
+    s->owner_kind = owner.tag == X4_CUE_CONTEXT_REF_TYPE                           ? 1
+                    : owner.tag == X4_AI_SCRIPT_CONTEXT_REF_TYPE_AI_SCRIPT_CONTEXT ? 2
+                                                                                   : 3;
+    if (owner.tag == X4_CUE_CONTEXT_REF_TYPE) {
         if (!npc_provenance_cue_read(owner.context, &s->owner)) {
             s->flags |= 8;
         }
-    } else if (owner.tag == 0x66) {
+    } else if (owner.tag == X4_AI_SCRIPT_CONTEXT_REF_TYPE_AI_SCRIPT_CONTEXT) {
         char script[96];
         uintptr_t entity = 0, again = 0;
         uint64_t id = 0, id_again = 0;
@@ -296,8 +302,8 @@ static void npc_provenance_owner(npc_provenance_sample *s, npc_provenance_frame 
             !npc_encode(script, s->owner.name, sizeof(s->owner.name)) ||
             !read_local((void *)(owner.context + X4_OFF_AI_SCRIPT_CONTEXT_ENTITY), &entity, 8) || !entity ||
             !read_local((void *)(entity + 8), &id, 8) || !id ||
-            !read_local((void *)(owner.context + 0x120), &again, 8) || again != entity ||
-            !read_local((void *)(entity + 8), &id_again, 8) || id_again != id) {
+            !read_local((void *)(owner.context + X4_OFF_AI_SCRIPT_CONTEXT_ENTITY), &again, 8) ||
+            again != entity || !read_local((void *)(entity + 8), &id_again, 8) || id_again != id) {
             s->flags |= 8;
         } else {
             s->owner_saved =
@@ -313,7 +319,7 @@ static void npc_provenance_owner(npc_provenance_sample *s, npc_provenance_frame 
     } else {
         s->owner_pc = pc;
         /* Native interpreter increments PC before calling the owning action. */
-        if (pc && read_local((void *)(owner.exec + 0x10), &program, 8) &&
+        if (pc && read_local((void *)(owner.exec + X4_OFF_EXEC_STATE_PROGRAM), &program, 8) &&
             read_local((void *)program, bounds, 16) && bounds[1] >= bounds[0] &&
             !((bounds[1] - bounds[0]) & 7) && pc <= (bounds[1] - bounds[0]) / 8 &&
             read_local((void *)(bounds[0] + (pc - 1) * 8), &node, 8)) {
@@ -331,8 +337,9 @@ static void npc_provenance_owner(npc_provenance_sample *s, npc_provenance_frame 
     }
     uint64_t pc_after = 0;
     uintptr_t program_after = 0;
-    if (!npc_provenance_guard_same(&owner) || !read_local((void *)(owner.exec + 0x18), &pc_after, 8) ||
-        pc_after != pc || !read_local((void *)(owner.exec + 0x10), &program_after, 8) ||
+    if (!npc_provenance_guard_same(&owner) ||
+        !read_local((void *)(owner.exec + X4_OFF_EXEC_STATE_PROGRAM_COUNTER), &pc_after, 8) ||
+        pc_after != pc || !read_local((void *)(owner.exec + X4_OFF_EXEC_STATE_PROGRAM), &program_after, 8) ||
         program_after != program) {
         s->flags |= 16;
     }
@@ -358,18 +365,18 @@ static void npc_provenance_capture(void *exec, uint64_t tick, uint64_t trigger) 
     }
     npc_provenance_frame *frame = npc_provenance_current;
     if (!frame || npc_provenance_overflow_depth || !frame->readable || frame->self.exec != (uintptr_t)exec ||
-        frame->self.tag != 0x5d) {
+        frame->self.tag != X4_CUE_CONTEXT_REF_TYPE) {
         s->flags |= 32;
     } else {
         s->depth = frame->depth;
         uintptr_t cue = frame->self.context, links[5] = {0}, parents[NPC_PROVENANCE_PARENTS] = {0};
-        unsigned char event[0x48] = {0}, after[0x48] = {0};
+        unsigned char event[X4_EVENT_MD_EVENT_RECORD_SIZE] = {0}, after[X4_EVENT_MD_EVENT_RECORD_SIZE] = {0};
         if (!npc_provenance_cue_read(cue, &s->cue) ||
-            !read_local((void *)(cue + 0x18), event, sizeof(event)) ||
+            !read_local((void *)(cue + X4_OFF_SCRIPT_EVENT_HANDLER_EVENT_ID), event, sizeof(event)) ||
             !read_local((void *)(cue + 0x158), links, sizeof(links)) ||
-            !read_local((void *)(cue + 0x180), &s->state, 4) ||
-            !read_local((void *)(cue + 0x184), &s->pending, 4) ||
-            !read_local((void *)(cue + 0x1f8), &s->time, 8) ||
+            !read_local((void *)(cue + X4_OFF_CUE_STATE), &s->state, 4) ||
+            !read_local((void *)(cue + X4_OFF_CUE_TARGET_STATE), &s->pending, 4) ||
+            !read_local((void *)(cue + X4_OFF_CUE_ACTIVATION), &s->time, 8) ||
             !read_local((void *)(cue + 0x200), &s->block, 4)) {
             s->flags |= 1;
         } else {
@@ -413,7 +420,7 @@ static void npc_provenance_capture(void *exec, uint64_t tick, uint64_t trigger) 
                 s->values[i] = npc_provenance_decode(s->event, i, tag, payload);
             }
             uintptr_t links_after[5], native_parent = 0;
-            if (!read_local((void *)(cue + 0x18), after, sizeof(after)) ||
+            if (!read_local((void *)(cue + X4_OFF_SCRIPT_EVENT_HANDLER_EVENT_ID), after, sizeof(after)) ||
                 memcmp(event, after, sizeof(event)) ||
                 !read_local((void *)(cue + 0x158), links_after, sizeof(links_after)) ||
                 memcmp(links, links_after, sizeof(links)) ||
@@ -462,7 +469,8 @@ static int npc_provenance_pinned(void) {
                    "802ab0758a5c93826e270bebed55ee45c50c9567f370faed8c6d582433a13e65") &&
            hash_ok(X4P(X4_RVA_EVENT_RECORD_CLEAR), 142,
                    "1d710dec2d324f2c99327b1bcd6f4e4ede7116fbcad8077d883a9090bf2bda81") &&
-           hash_ok(X4P(0x9cb6f0), 355, "29f3c41b691dd93d4139994545cf6eb518ce9dbc910606334033b218c6792ea9") &&
+           hash_ok(X4P(X4_RVA_OBJECT_SIGNALLED_EVENT_CONSTRUCT), 355,
+                   "29f3c41b691dd93d4139994545cf6eb518ce9dbc910606334033b218c6792ea9") &&
            hash_ok(X4P(X4_RVA_OBJECT_SIGNALLED_EVENT_DISPATCH), 56,
                    "e3fca8abd083a032a00ee00f73c6498d94c0ef11f8792b9950bf51c416c1244a") &&
            hash_ok(X4P(X4_RVA_SCRIPT_EVENT_HANDLER_ON_OBJECT_SIGNALLED), 201,

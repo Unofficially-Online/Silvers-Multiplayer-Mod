@@ -154,7 +154,7 @@ static void npc_exec_entry(npc_exec_fn selected, void *exec, uint64_t *rng, uint
 static void npc_exec_run(void *exec) {
     uintptr_t ret = (uintptr_t)__builtin_return_address(0), base = (uintptr_t)image;
     npc_exec_entry(npc_exec_selected, exec, interrupt_rng(),
-                   ret >= base && ret < X4B(base, 0x6fa9000) ? X4RB(base, ret) : 0);
+                   ret >= base && ret < X4B(base, X4_RVA_IMAGE_END) ? X4RB(base, ret) : 0);
 }
 
 /* ---- Patch ---- */

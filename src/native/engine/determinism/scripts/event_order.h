@@ -34,7 +34,7 @@
 /* ---- X4 facts ---- */
 
 #define EVENT_ORDER_STRIDE X4_EVENT_SYSTEM_DUE_EVENT_SLOT_SIZE
-#define EVENT_ORDER_CAPACITY 65536u
+#define EVENT_ORDER_CAPACITY X4_EVENT_SYSTEM_DUE_EVENT_BATCH_CAPACITY
 /* The Linux gate (linux/gate_event_order.h) defines these for its executable, and its own patch. */
 #ifndef EVENT_ORDER_OWN_PLATFORM
 #define EVENT_ORDER_SITE X4_RVA_EVENT_SYSTEM_PROCESS_DUE_EVENTS_DELIVER_WORD
@@ -104,8 +104,8 @@ static uint64_t event_order_row_faults;
 /* Vtable pointer as an image RVA; no virtual call is made. Foreign: ffffffff. */
 static uint32_t event_order_rva(uint64_t pointer) {
     uintptr_t base = (uintptr_t)image;
-    return base && pointer >= base && pointer < X4B(base, 0x6fa9000u) ? (uint32_t)(X4RB(base, pointer))
-                                                                      : 0xffffffffu;
+    return base && pointer >= base && pointer < X4B(base, X4_RVA_IMAGE_END) ? (uint32_t)(X4RB(base, pointer))
+                                                                            : 0xffffffffu;
 }
 static uint64_t event_order_fnv(uint64_t hash, const void *data, size_t size) {
     const unsigned char *p = data;
@@ -342,9 +342,9 @@ static int event_order_sort(unsigned char *batch, uint64_t begin, uint64_t end, 
         for (unsigned i = 0; i < event_order_runs[k].length; i++, at++) {
             const event_order_entry *e = &event_order_entries[event_order_runs[k].first + i];
             unsigned char *slot = batch + (begin + at) * EVENT_ORDER_STRIDE;
-            memcpy(slot + 0x18, &e->source, 8);
-            memcpy(slot + 0x28, &e->event, 8);
-            memcpy(slot + 0x30, &e->time, 8);
+            memcpy(slot + X4_OFF_DUE_EVENT_SLOT_SOURCE, &e->source, 8);
+            memcpy(slot + X4_OFF_DUE_EVENT_SLOT_EVENT, &e->event, 8);
+            memcpy(slot + X4_OFF_DUE_EVENT_SLOT_TIME, &e->time, 8);
             event_order_mark *m = &event_order_marks[begin + at];
             m->event = e->event;
             m->time = e->time;
@@ -489,7 +489,8 @@ static int event_order_pins(void) {
                    "e352aaa4dad9fe5916d82aa7f1849a70aaa78286e6b43e8b5e191ee981530d18") &&
            hash_ok(X4P(EVENT_ORDER_DELIVER), 0x1d3,
                    "b605dc6a10b27c1d26b2ecd6f30d8e7c93641c56162a89c9c995eee83d3447f5") &&
-           hash_ok(X4P(0x99ba70), 0xab, "59552f2255c6310a705813c8826d465b6db645356ed77771f8606a8f8e0a561d") &&
+           hash_ok(X4P(X4_RVA_EVENT_SYSTEM_RELEASE_DUE_SLOT), 0xab,
+                   "59552f2255c6310a705813c8826d465b6db645356ed77771f8606a8f8e0a561d") &&
            hash_ok(X4P(0x998f83), 0x37, "6a3f4d8e6edf314e86efc269ee3745a5549ae4ad5b506ab86b1c69f20bb79c75");
 }
 static int event_order_arm(void) {

@@ -173,7 +173,7 @@ static int gdig_unit(unsigned char *unit) {
     x4_gravidar_unit_read_radar_factor_at(unit, &factor, 4);
     read_local(unit, &vtable, 8);
     int active = vtable == (void *)(X4P(GDIG_ACTIVE));
-    uint32_t rva = (unsigned char *)vtable >= image && (unsigned char *)vtable < X4P(0x6fa9000)
+    uint32_t rva = (unsigned char *)vtable >= image && (unsigned char *)vtable < X4P(X4_RVA_IMAGE_END)
                            ? (uint32_t)(X4R((unsigned char *)vtable))
                            : 0xffffffffu;
     gdig_factors += gdig_mix(key ^ gdig_mix(factor));
@@ -310,7 +310,7 @@ static int gdig_frame(void) {
         CRITICAL_SECTION *lock = (CRITICAL_SECTION *)(worker + X4_OFF_GRAVIDAR_BUCKET_LOCKS + b * 0x28);
         int ok;
         EnterCriticalSection(lock);
-        ok = gdig_tree(worker + X4_OFF_GRAVIDAR_BUCKET_TREES + b * 0x40, gdig_unit);
+        ok = gdig_tree(worker + X4_OFF_GRAVIDAR_BUCKET_TREES + b * X4_GRAVIDAR_BUCKET_TREE_STRIDE, gdig_unit);
         LeaveCriticalSection(lock);
         if (!ok) {
             gdig_stage = "tree";

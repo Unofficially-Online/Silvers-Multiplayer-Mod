@@ -45,7 +45,7 @@
 /* mov dword [rsp+0x20],0x10 opening the create path: rsi node, r13 worker, r14 object */
 #define GSHADOW_CREATE_SITE 0x10b2b93u
 #define GSHADOW_ACTIVE_VT X4_RVA_ACTIVE_GRAVIDAR_UNIT_VTABLE
-#define GSHADOW_ALWAYS_TRUE 0x9c980u /* the active unit's slot 2 */
+#define GSHADOW_ALWAYS_TRUE X4_RVA_STUB_RETURN_TRUE /* the active unit's slot 2 */
 #define GSHADOW_PAGE 0x1000u
 #define GSHADOW_READ_STUB 0x00u /* jmp [rip]: gshadow_lookup */
 /* called from the create site: gshadow_replacing(node's unit, worker, object) */

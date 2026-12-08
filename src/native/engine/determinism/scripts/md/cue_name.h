@@ -464,11 +464,12 @@ __attribute__((unused)) static int npc_cue_name_with(npc_reader read, void *exec
     if (!read((unsigned char *)exec + X4_OFF_EXEC_STATE_CONTEXT_TYPE, &tag, 4)) {
         return 0;
     }
-    if (tag != 0x5d) {
+    if (tag != X4_CUE_CONTEXT_REF_TYPE) {
         return 2;
     }
-    if (!read((unsigned char *)exec + X4_OFF_EXEC_STATE_CONTEXT_DATA, &value, 8) || value < 0xb0 ||
-        !read((void *)(value - 0xb0 + CUE_PATH_DEF), &definition, 8) || !definition ||
+    if (!read((unsigned char *)exec + X4_OFF_EXEC_STATE_CONTEXT_DATA, &value, 8) ||
+        value < X4_OFF_CUE_SCRIPT_REF_BASE ||
+        !read((void *)(value - X4_OFF_CUE_SCRIPT_REF_BASE + CUE_PATH_DEF), &definition, 8) || !definition ||
         !read((void *)(definition + CUE_PATH_SCRIPT), &module, 8) || !module) {
         return 0;
     }

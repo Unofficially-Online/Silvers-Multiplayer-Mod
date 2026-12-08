@@ -55,7 +55,7 @@
 
 #include <tlhelp32.h>
 #define GRAVIDAR_WORD 0xef45d8u
-#define GRAVIDAR_PUBLISH 0x10b12c0u
+#define GRAVIDAR_PUBLISH X4_RVA_GRAVIDAR_PUBLISH_RESULTS
 #define GRAVIDAR_UNIT_ENTRY 0x2c67648u
 #define GRAVIDAR_UNIT_APPLY 0x10acd70u
 typedef void (*gravidar_publish_fn)(void *, unsigned char);

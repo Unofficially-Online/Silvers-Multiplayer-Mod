@@ -14,7 +14,7 @@
 
 /* ---- Speakers and samples ---- */
 
-#define NPC_SPEAK_ENTRY 0x561330u
+#define NPC_SPEAK_ENTRY X4_RVA_ENTITY_SPEAK_DATA_SPEAK_NEXT_LINE
 #define NPC_SPEAK_LIMIT 1024u
 #define NPC_SPEAKERS 128u
 typedef void (*npc_speak_fn)(void *);
@@ -57,7 +57,8 @@ static npc_speaker *npc_speaker_find(void *self, uint64_t entity, int create) {
 
 static int npc_speak_read(void *self, npc_speak_state *s) {
     unsigned char *p = self;
-    return x4_entity_speak_data_read_state_at(p, &s->state, 4) && read_local(p + 0x14, &s->handle, 4) &&
+    return x4_entity_speak_data_read_state_at(p, &s->state, 4) &&
+           x4_entity_speak_data_read_voice_handle_at(p, &s->handle, 4) &&
            x4_entity_speak_data_read_duration_at(p, &s->duration, 8) &&
            x4_entity_speak_data_read_line_start_at(p, &s->start, 8) &&
            x4_entity_speak_data_read_page_at(p, &s->page, 4) &&
@@ -145,7 +146,7 @@ static void npc_speak_observe(npc_speak_fn original, void *self, uint64_t *rng, 
 static void npc_speak_run(void *self) {
     uintptr_t ret = (uintptr_t)__builtin_return_address(0), base = (uintptr_t)image;
     npc_speak_observe((npc_speak_fn)(thunk + 1152), self, interrupt_rng(),
-                      ret >= base && ret < X4B(base, 0x6fa9000) ? X4RB(base, ret) : 0);
+                      ret >= base && ret < X4B(base, X4_RVA_IMAGE_END) ? X4RB(base, ret) : 0);
 }
 
 /* ---- Patch ---- */
