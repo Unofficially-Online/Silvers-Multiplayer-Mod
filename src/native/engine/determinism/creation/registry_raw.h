@@ -10,7 +10,7 @@
  * the two pathing state selectors are checked, both state records read, then all of it checked again; the
  * two captures must be byte-equal within one tick. */
 
-/* Entry points (lua_ship_raw_motion is in lua/registry_lua.h).
+/* Entry points (lua_ship_raw_motion is in lua/registry_fixture_lua.h).
  *   registry_raw_motion(...)  lua_ship_raw_motion (gate.ship_raw_motion), UI thread: the
  *                             SHIP_RAW_MOTION_1 row and its SHIP_RAW_MOTION_LOCAL_1 detail
  * Switch: native_gate_construction_test (excluded from sessions: the two-player fixture). */

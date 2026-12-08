@@ -1,5 +1,6 @@
-/* Registry (Lua): the construction fixture's gate.ship_reserve, ship_bind, ship_status and ship_raw_motion.
- * Module: determinism/creation/registry.h. core/gate.c includes this file where they stood.
+/* Registry fixture (Lua): the construction fixture's gate.ship_reserve, ship_bind, ship_status and
+ * ship_raw_motion.
+ * Module: determinism/creation/registry_fixture.h. core/gate.c includes this file where they stood.
  * History: docs/native/history/registry.md */
 
 /* A refusal stops the gate (75) and answers nil and the reason with the stage and the identity note. */

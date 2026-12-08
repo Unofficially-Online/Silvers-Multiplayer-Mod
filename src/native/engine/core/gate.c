@@ -4389,7 +4389,7 @@ static int lua_fast_reads(lua_State *L) {
 #include "determinism/random/lua/spawn_rng_lua.h"
 #include "determinism/scripts/lua/ai_wait_rng_lua.h"
 #include "session/lua/snapshot_fixture_lua.h"
-#include "determinism/creation/lua/registry_lua.h"
+#include "determinism/creation/lua/registry_fixture_lua.h"
 #include "determinism/creation/lua/registry_md_lua.h"
 #include "determinism/creation/lua/registry_native_lua.h"
 #include "determinism/creation/lua/registry_origin_lua.h"

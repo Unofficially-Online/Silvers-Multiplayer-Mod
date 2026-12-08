@@ -11,7 +11,7 @@
  * macro, owner, controller, agent) and publishes it in the actor slot. */
 
 /* Entry points (callers in core/gate.c unless named; lua_registry_update in lua/registry_native_lua.h, the
- * ship ones in lua/registry_lua.h).
+ * ship ones in lua/registry_fixture_lua.h).
  *   registry_observe_object, _owner, _chain, _runtime   the per-ship hooks, while observing, any thread
  *   registry_observe_ai(exec, context, caller)          the AI hook, an AI step without an actor
  *   registry_nav_observe(actor, sample)                 the nav hook
