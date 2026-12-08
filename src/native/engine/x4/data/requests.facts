@@ -1,0 +1,20 @@
+# Facts the hand parts asked for, with X4-side evidence in their description: proposed until a blind reading finds
+# each right at a place (RESHAPE inventory pass-a-hand/*-requests.tsv holds the requests).
+
+class equipment_candidate -- a 0x28-byte loadout candidate (GenerateLoadout 0x505fb0)
+field macro  0x8  status=proposed  -- the candidate's object: 0x5012f0 returns entry+8; GenerateLoadout reads its +0x44 class id
+
+class std_list -- MSVC std::list header
+field size  0x8  status=proposed  -- the element count: 0x998430 adds 1 per append and throws "list too long" at the maximum
+
+class event_source
+field id  0x8  status=proposed  -- the source's UniverseID: PostEventDeferred 0x99a720 copies it; FlushCommandQueue 0x99abe0 finds the source by it
+
+class x4_pair_tree_node -- X4's own tree node with a 16-byte pair key (+0x20, +0x28)
+field key_second  0x28  status=proposed  -- the key's second 8 bytes: 0x5b68d0 compares (key[0], key[1]) with +0x20 then +0x28
+
+class x4_map -- X4's own map header (its tree's sentinel and root)
+field root  0x8  status=proposed  -- the root node: 0x4db410, the macro DB's find 0xa2f0d0 and Value_Import 0xcce9a0 descend from header+8
+
+class object_signalled_event
+rva vtable_dispatch_entry  0x2ba7028  status=proposed  -- slot 2 of U::ObjectSignalledEvent's vtable 0x2ba7018 (RTTI): holds Dispatch 0x9cb930

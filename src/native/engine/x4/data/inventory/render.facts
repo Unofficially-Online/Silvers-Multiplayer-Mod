@@ -65,6 +65,7 @@ class animation_state
 field transitions  0x30  status=proposed  -- a state's transitions {begin, end} (Attach 0x116a089)
 
 class animation_state_listener
+field component_id  0x18  status=audited  -- the listened component's universe ID
 slot state  566  status=proposed  -- an animation state listener's state (as 0x1169a90 reads it)
 
 class animation_template

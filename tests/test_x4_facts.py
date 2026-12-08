@@ -115,5 +115,97 @@ class Data(unittest.TestCase):
             self.assertIn(words, str(caught.exception), text)
 
 
+class Names(unittest.TestCase):
+    # Unfinished names in the data (x4_facts.unfinished_name): may only go down. Lower it when a rename lowers the
+    # count; a new fact never gets such a name (port.facts refuses them outright).
+    UNFINISHED_CEILING = 492
+
+    def test_unfinished_names_do_not_rise(self):
+        sections = x4_facts.merged(x4_facts.parse(x4_facts.data_files()))
+        count = sum(1 for s in sections for f in s.facts if x4_facts.unfinished_name(s, f))
+        self.assertLessEqual(count, self.UNFINISHED_CEILING)
+
+    def test_shapes_the_audits_failed(self):
+        sections = sections_of('class component -- x\nfunction set_attention_3d5660 0x3d5660 pin=0 -- x\n'
+                               'const size_940 0x940 -- x\nfunction construct_6a 0x10 pin=0 -- x\n'
+                               'field component_owner 0x20 -- x\nfield option_options 0x28 -- x\n'
+                               'field attention 0x1ec -- x\nslot is_class 0x5 -- x\nconst level_6 0x6 -- x\n')
+        s = sections[0]
+        found = {f.name: x4_facts.unfinished_name(s, f) for f in s.facts}
+        self.assertEqual(found, {'set_attention_3d5660': 'its value as the last word',
+                                 'size_940': 'its value as the last word',
+                                 'construct_6a': 'a hex number as the last word',
+                                 'component_owner': 'the class word again', 'option_options': 'a word twice',
+                                 'attention': None, 'is_class': None, 'level_6': 'its value as the last word'})
+
+    def test_port_facts_refuse_them(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'port.facts'
+            path.write_text('class zone -- x\nfield word_68 0x68 status=proposed -- x\n', encoding='utf-8')
+            with self.assertRaises(x4_facts.DataError) as caught:
+                x4_facts.validate(x4_facts.parse([path]))
+        self.assertIn('its value as the last word', str(caught.exception))
+
+
+class Standing(unittest.TestCase):
+    """A proposed fact's Rust path says so at every use: <class>::proposed::NAME (PORT.md 3.11)."""
+
+    TEXT = ('class component -- the root\n'
+            'field attention  0x1ec  type=i32  status=audited -- its level\n'
+            'field guess  0x1f0  type=i32  status=proposed -- maybe a count\n'
+            'const kill_reason_hit  0x2  status=proposed -- a kill reason\n'
+            'slot is_class  0x5  status=verified -- the class test\n'
+            'slot draw  0x2b5  status=proposed -- maybe the draw\n'
+            'function connect  0x3d7010  pin=0  status=proposed -- maybe the connect\n'
+            'site connect_entry  0x3d7010  in=connect -- its first instruction\n')
+
+    def rust(self):
+        sections = sections_of(self.TEXT)
+        return x4_facts.emit_rust(sections, {'component'}, {'component.connect': (0x3d7010, 0, '')})
+
+    def test_proposed_facts_sit_in_their_own_module(self):
+        text = self.rust()
+        head, proposed = text.split('    pub mod proposed {\n')
+        self.assertIn('pub const ATTENTION: Field<i32> = Field::at(0x1ec);', head)
+        self.assertIn('pub const IS_CLASS: Slot = Slot(5);', head)
+        for name in ('GUESS', 'KILL_REASON_HIT', 'DRAW', 'CONNECT'):
+            self.assertNotIn(f'pub const {name}:', head)
+            self.assertIn(f'pub const {name}:', proposed)
+        self.assertIn('        pub mod slot {\n', proposed)
+        self.assertIn('        pub mod function {\n', proposed)
+
+    def test_no_getter_hides_a_proposed_field(self):
+        text = self.rust()
+        self.assertIn('pub fn attention(self)', text)
+        self.assertNotIn('pub fn guess(self)', text)
+
+    def test_a_site_in_a_proposed_function_names_its_path(self):
+        self.assertIn('within: Some(&crate::generated::component::proposed::function::CONNECT)', self.rust())
+
+    def test_the_c_header_does_not_change(self):
+        sections = sections_of(self.TEXT)
+        text = x4_facts.emit_c(sections, {'component'}, {'component.connect': (0x3d7010, 0, '')})
+        self.assertIn('#define X4_OFF_COMPONENT_GUESS 0x1f0u', text)
+        self.assertNotIn('proposed', text.replace('unverified', ''))
+
+    def test_every_proposed_fact_of_the_data_is_under_proposed(self):
+        # Every fact marked unverified sits inside a proposed module, every other mark outside one.
+        text = x4_facts.RUST_OUT.read_text(encoding='utf-8')
+        inside = False
+        depth = 0
+        for line in text.split('\n'):
+            stripped = line.strip()
+            if stripped == 'pub mod proposed {':
+                inside, depth = True, 0
+            elif inside:
+                depth += stripped.count('{') - stripped.count('}')
+                if depth < 0:
+                    inside = False
+            if stripped.startswith('/// unverified'):
+                self.assertTrue(inside, line)
+            elif stripped.startswith(('/// audited', '/// checked', '/// evidenced')):
+                self.assertFalse(inside, line)
+
+
 if __name__ == '__main__':
     unittest.main()

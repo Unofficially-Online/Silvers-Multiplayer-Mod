@@ -449,7 +449,7 @@ site step_prepass_call_ba65d  0xba65d  in=scene.step  kind=call  target=0xbdc80 
 site step_update_call_site  0xba8f0  in=scene.step  kind=call  target=0x13d3460  status=verified  -- Scene::Step's e8 call of PhysicsSystem::Update; its rel32 is retargeted to our stub
 global third  0x38f0738  status=verified  -- the third physics scene
 global b  0x38f0740  status=audited  -- scene B ("Cutscene") (VSC_SCENE_B)
-global a  0x38f0748  status=audited  -- g_PhysicsSceneA: scene A ("Main") (VSC_SCENE_A)
+global main  0x38f0748  status=audited  -- the physics scene X4 creates as "Main" (Zone slot 943 returns it)
 global navigation_lock  0x3949b98  status=audited  -- the lock of the navigation physics scene
 
 class physics_shape_holder

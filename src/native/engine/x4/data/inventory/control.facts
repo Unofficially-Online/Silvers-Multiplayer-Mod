@@ -50,8 +50,8 @@ slot finished  54  status=verified  -- over at the frame's time (vtable +0x1b0);
 field next  0x80  status=verified  -- a movement controller's next link
 
 class controller
-slot is_class  3  status=proposed  -- IsClass(class) on a controller
-slot next  20  status=proposed  -- the next controller in the chain
+slot is_class  3  status=evidenced  -- IsClass(class) on a controller
+slot next  20  status=evidenced  -- the next controller in the chain
 field object  0x28  status=audited  -- a controller's controlled object (back pointer)
 slot pose_at  48  status=proposed  -- slot 6: pose at a time (controller, &posrot, time, flag)
 field agent  0x40  status=proposed  -- a controller's pathing Agent
@@ -618,7 +618,7 @@ function routine_ea4e90  0xea4e90  status=proposed  -- nav layout pin, whole (92
 function get_transform  0xea5a70  status=verified  -- sha256=11a6d2c6519e9c4b3763d2e36fd123b4d831564236675cf5165a1b7acf159c08; SHA of its 25 bytes
 function get_transform_impl  0xea5a90  status=verified  -- sha256=1d90a6295a8658de5d2ba9cf75b16d37cb74bfcc5f9a517eec08202c3f4dcfd4; SHA of its 2025 bytes
 function create  0xea8cf0  status=proposed  -- pin of the controller's create (writes +0x28)
-function clear_owner  0xea9230  status=proposed  -- pin, whole
+function clear_owner  0xea9230  status=evidenced  -- pin, whole
 function on_update_engine_parameters  0xea1d70  pin=0  status=audited  -- the UpdateEngineParametersEvent listener (secondary-vtable slot 389)
 function update_engine_parameters  0xea1e80  pin=0  status=proposed  -- OnUpdateEngineParameters, called through a cast
 function refresh_from_pathing_state_ea2a20  0xea2a20  pin=0  status=proposed  -- X4's refresh of a controller from the pathing state (PATH_DET_REFRESH; comment)
@@ -634,7 +634,7 @@ rva create_random_return  0xea90e1  status=proposed  -- return address of the Fl
 rva create_post_event_return  0xea910a  status=proposed  -- return address of the PostEvent call (the hook checks its caller)
 const set_velocity_stolen_size  0x7  status=proposed  -- bytes moved to the trampoline (two whole instructions)
 field owner  0x28  status=audited  -- refusal note
-const class_navigation_controller  0x2e  status=proposed  -- controller class ID (NavigationController, PlayerController too)
+const class_navigation_controller  0x2e  status=evidenced  -- controller class ID (NavigationController, PlayerController too)
 field state_slots  0x30  status=audited  -- refusal note
 field agent  0x40  status=audited  -- the controller's pathing agent (its first 0x340 bytes are the parameter slots)
 field probe  0x48  status=audited  -- the agent's obstacle-probe block
@@ -680,7 +680,7 @@ site exact_reciprocal_window_ea7eff_site  0xea7eff  in=update  status=proposed  
 site create_ea8cf0  0xea8cf0  in=create  status=proposed  -- bytes=48 8b c4 48 89 58 18; entry prologue copied into thunk 3264 (7 bytes)
 site create_event_query_call_site  0xea9060  in=create  status=proposed  -- original bytes of the event_query hook word (16 bytes): 16-byte word whose call at +9 (SendEventImmediate) is retargeted to thunk 3520
 site create_post_event_call_site  0xea9100  in=create  status=proposed  -- original bytes of the post hook word (16 bytes): 16-byte word whose call at +5 (PostEvent) is retargeted to thunk 3552
-site clear_owner_remove_events_call  0xea9267  in=clear_owner  kind=call  target=0x99a870  status=proposed  -- the RemoveEvents call in ClearOwner; E8 replaced by a call of our stub
+site clear_owner_remove_events_call  0xea9267  in=clear_owner  kind=call  target=0x99a870  status=evidenced  -- the RemoveEvents call in ClearOwner; E8 replaced by a call of our stub
 global vtable  0x2c51158  status=audited  -- U::NavigationController vtable RVA: the census's motion domain (HYB_NAV_KIND)
 site vtable_set_velocity  0x2c51198  status=proposed  -- the SetVelocity entry (slot 8) of NavigationController's vtable 0x2c51158; swapped to our wrapper
 site vtable_update  0x2c51260  status=proposed  -- slot 33 entry of NavigationController's vtable 0x2c51158; swapped to our wrapper
@@ -768,11 +768,11 @@ function update  0xeb7230  pin=0  status=audited  -- SplineFlightControlModel::U
 const deque_entry_size  0x50  status=proposed  -- entry: spline +0, transform +0x10, word +0x40, flags +0x44 +0x45
 const update_slot_offset  0x70  status=proposed  -- Update's offset in the vtable (slot 14)
 field deques  0x70  status=verified  -- two deques {proxy, map, size, offset, count} at +0x70 and +0x98
-field state  0xd0  status=audited  -- four floats compared in the census state
+field progress  0xd0  status=audited  -- the progress along the spline, 0..1 (float; +0xd4..+0xdc three speed scale factors)
 field obstacles_vector  0xf0  status=verified  -- obstacle vector (comment)
 field obstacles_time  0x108  status=proposed  -- obstacle publication time (set to -1 to force fresh geometry)
 field splines  0x158  status=proposed  -- two embedded CompositeSpline<5> at +0x158 and +0x1a8
-field state_218  0x218  status=verified  -- state word (8: no route)
+field state  0x218  status=verified  -- state word (8: no route)
 field target_argument  0x418  status=verified  -- a caller's argument kept for a later SetTarget
 field requests  0x428  status=audited  -- pending request deque (proxy, map, map size, offset, size)
 field request_count  0x448  status=verified  -- count of the request deque
@@ -831,7 +831,6 @@ function wander  0xecc2d0  pin=0  status=proposed  -- the wander, the only reade
 function dock_path_job  0xecc6f0  pin=0  status=proposed  -- the steering model's dock path job (comment)
 const state_ranges  0x20  status=proposed  -- carried ranges (join_steer_ranges): +0x20, +0x68, +0xa8, +0xb8, +0x120, +0x1c0, +0x1d0, +0x1f0, +0x270, +0x280, +0x330, +0x350, +0x378, +0x390
 field target_id  0x60  status=verified  -- target's runtime ID
-field word_68  0x68  status=audited  -- an int the step copies to +0x318 (meaning unknown)
 const update_slot_offset  0x70  status=proposed  -- Update's offset in the vtable (slot 14); also model +0x70 the behaviour (else +0x78)
 field behaviour  0x70  status=audited  -- the active steering behaviour
 field behaviour_fallback  0x78  status=audited  -- the behaviour when +0x70 is null

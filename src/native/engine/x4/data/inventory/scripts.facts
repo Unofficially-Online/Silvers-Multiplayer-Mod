@@ -29,7 +29,7 @@ function wake_tree_insert  0x10c85d0  status=proposed  -- SHA-256 pin of its fir
 function import_saved_slot  0xb5a060  pin=0  status=proposed  -- saved blocking index to program slot (called by AIDirector_Import)
 function import  0x1069000  pin=0  status=verified  -- AIDirector_Import: puts every saved script context back
 function apply_patches_to_contexts  0x106afb0  pin=0  status=audited  -- runs the patch blocks of every context's script newer than its saved version
-function move  0x106d250  pin=0  status=proposed  -- AIDirector::Move, pinned with our AI word undone
+function move  0x106d250  pin=0  status=evidenced  -- AIDirector::Move, pinned with our AI word undone
 function abort_context_stack  0x106fd90  pin=0  status=audited  -- atlas label maybe_AIDirector_AbortContextStack
 const request_wake_size  0x67  status=proposed  -- pinned bytes of ai_director_request_wake
 const wake_tree_erase_size  0x9b  status=proposed  -- pinned bytes of ai_director_wake_tree_erase
@@ -44,7 +44,7 @@ const move_run_range_return_1  0x106d8db  status=proposed  -- first run-range ca
 const move_run_range_return_2  0x106e2f4  status=proposed  -- second run-range call in AIDirector::Move
 const move_run_range_return_3  0x106e34f  status=proposed  -- third run-range call in AIDirector::Move
 site move_exec_state_run_call_word  0x106e3f0  in=move  status=audited  -- the 16-byte word around the ExecState_Run call in AIDirector::Move
-const move_exec_state_run_return  0x106e3fb  status=proposed  -- AIDirector::Move's ExecState_Run return
+const move_exec_state_run_return  0x106e3fb  status=evidenced  -- AIDirector::Move's ExecState_Run return
 const stack_end_site  0x106e629  status=proposed  -- the script's end without its own end, in 0x106d250 (comment only)
 const abort_context_stack_run_range_return  0x106fef1  status=proposed  -- run-range call in 0x106fd90 (maybe AIDirector_AbortContextStack)
 global instance  0x6cf15f0  status=verified  -- g_AIDirector
@@ -82,7 +82,7 @@ field id  0x8  status=verified  -- the context's own ID
 field event_arg0_type  0x20  status=audited  -- first event argument type (u32)
 field event_arg0_value  0x28  status=audited  -- first event argument value (u64)
 field event_arg1_type  0x30  status=audited  -- second event argument type (u32)
-const ref_type_ai_script_context  0x66  status=proposed  -- script-ref type id 102 of AIScriptContext (ScriptRefBase<AIScriptContext,102>)
+const ref_type_ai_script_context  0x66  status=evidenced  -- script-ref type id 102 of AIScriptContext (ScriptRefBase<AIScriptContext,102>)
 const set_timed_wake_size  0x99  status=proposed  -- pinned bytes of ai_script_context_set_timed_wake
 field script_ref_base  0xa8  status=verified  -- offset of the ScriptRefBase inside AIScriptContext (context = ref - 0xa8)
 field list_prev  0xb0  status=verified  -- previous context on the global list
@@ -105,7 +105,7 @@ const construct_handler_return  0x106321a  status=proposed  -- the handler const
 const process_events_run_range_return  0x10662ef  status=proposed  -- return address of the run-range call in 0x10661b0 (call e8 f1 29 af ff)
 global vtable  0x2c6a270  status=audited  -- AI::AIScriptContext vftable
 site vtable_on_gravidar_has_scanned_entry  0x2c6a970  status=proposed  -- vtable 0x2c6a270 slot 224 entry, swapped for radar_handler; original = 0xcb3da0
-site vtable_handle_script_event_entry  0x2c6b418  status=proposed  -- vtable 0x2c6a270 slot 565 entry, swapped for interrupt_event; original = 0x1066750
+site vtable_handle_script_event_entry  0x2c6b418  status=evidenced  -- vtable 0x2c6a270 slot 565 entry, swapped for interrupt_event; original = 0x1066750
 global list_head  0x6cf2808  status=verified  -- AI::g_AIScriptContextList head (first context)
 global list_tail  0x6cf2de0  status=verified  -- AI::g_AIScriptContextList tail (last context)
 
@@ -136,11 +136,11 @@ function import_second_pass  0x1118d70  pin=0  status=proposed  -- MD import, se
 function schedule_next_check  0x111c560  pin=0  status=audited  -- MD::Cue_ScheduleNextCheck
 function run_actions  0x111c5f0  pin=0  status=audited  -- MD::Cue_RunActions(cue): kind 2, delayed actions
 function force  0x111cbe0  pin=0  status=verified  -- MD::Cue_Force(cue)
-function enter_waiting  0x111d090  pin=0  status=proposed  -- Cue_EnterWaiting
+function enter_waiting  0x111d090  pin=0  status=evidenced  -- Cue_EnterWaiting
 function activate  0x111d360  pin=0  status=audited  -- MD::Cue_Activate
 function apply_pending_state  0x111e0a0  pin=0  status=verified  -- MD::Cue_ApplyPendingState(cue)
 function raise_cue_event  0x111e370  pin=0  status=audited  -- MD::Cue_RaiseCueEvent
-rva handle_script_event  0x111f990  status=proposed  -- MD::Cue::HandleScriptEvent: tail jump into Cue_CheckConditions
+rva handle_script_event  0x111f990  status=evidenced  -- MD::Cue::HandleScriptEvent: tail jump into Cue_CheckConditions
 const state_waiting  0x1  status=proposed  -- cue state waiting (2 active, 3 complete: MPP_STATE_ACTIVE/COMPLETE)
 field id  0x8  status=verified  -- the cue's runtime ID, its key in the universe ID map
 field event_object_kind  0x20  status=verified  -- the cue's current event record: event.object's value kind (record at +0x18)
@@ -179,8 +179,8 @@ field module  0x150  status=proposed  -- the definition's script module
 
 class exec_state
 function run  0xb58bb0  status=audited  -- pin of ExecState_Run with the original bytes of the two patched words put back (NPC_EXEC_ENTRY, NESTED_ACTION_WORD)
-function step  0xb58b00  pin=0  status=proposed  -- runs one script instruction of an ExecState (atlas: lockstep_interrupt_step_entry); patched entry, jmp to thunk 896
-function run_range  0xb58ce0  pin=0  status=proposed  -- runs a range of an ExecState's program (interrupt handlers); atlas lockstep_interrupt_entry
+function step  0xb58b00  pin=0  status=evidenced  -- runs one script instruction of an ExecState (atlas: lockstep_interrupt_step_entry); patched entry, jmp to thunk 896
+function run_range  0xb58ce0  pin=0  status=evidenced  -- runs a range of an ExecState's program (interrupt handlers); atlas lockstep_interrupt_entry
 field program  0x10  status=audited  -- the script program (node array bounds)
 field program_counter  0x18  status=audited  -- program counter (node index); also exec+0x18 in ai.h
 field blocking_action_index  0x20  status=audited  -- the program index of the action that blocked (program counter - 1)
@@ -193,7 +193,6 @@ const run_range_size  0x2e7  status=proposed  -- pinned length of the run-range 
 site step_entry_site  0xb58b00  in=step  status=proposed  -- 5-byte jmp at the function entry; original bytes kept in thunk_emit.h slot 896
 site run_entry_site  0xb58bb0  in=run  status=proposed  -- 5-byte jmp at the entry to thunk 1088; original bytes in thunk_emit.h
 site run_action_call_site  0xb58ca0  in=run  status=proposed  -- 16-byte word in ExecState_Run (+0xf0); the 6-byte action call at +4 becomes call rel32 + nop to thunk 1024
-const run_action_call_return  0xb58ca9  status=proposed  -- return address of the rewritten action call in ExecState_Run
 site run_range_entry_site  0xb58ce0  in=run_range  status=proposed  -- jmp rel32 + 2 nops over the first 7 bytes, to thunk 800; original bytes in thunk_emit.h
 
 class job
@@ -324,6 +323,7 @@ global instance  0x6cf1828  status=verified  -- MD::g_MDScheduler: pointer to th
 
 class md_script
 function format_module_name  0x110ef50  pin=0  status=audited  -- 'md.' and the MD script module's name
+rva find_definition_name  0x1110bf0  status=proposed  -- the key string a definition is registered under in an MD module's map (or an empty string)
 
 class md_set_player_target_action
 function execute  0x1135bc0  pin=0  status=proposed  -- MD::SetPlayerTargetAction::Execute; pinned, 0x300 bytes
@@ -360,7 +360,6 @@ function apply_attack_strength_execute  0xbce910  status=proposed  -- pin of App
 function component_evaluator  0xcedeb0  pin=0  status=proposed  -- comment only: MD's component property evaluator (distanceto case at 0xcf2409)
 function md_script_create_from_xml  0x110dff0  pin=0  status=proposed  -- MD script from XML
 function md_script_create_from_save  0x110e180  pin=0  status=proposed  -- MD script from a save
-rva md_script_find_cue_path  0x1110bf0  status=audited  -- name map walk: finds the node of a naming definition in the module tree
 field md_script_name  0x18  status=audited  -- the MD script's name (std::string)
 const evaluate_property_size_block  0x20  status=proposed  -- bytes pinned 0xd0042b..0xd0044b
 site get_attack_strength_execute_get_attack_strength_1_site  0xbcda62  in=get_attack_strength_execute  kind=call  target=0x4f43d0  status=proposed  -- call of get_attack_strength (0x4f43d0) inside script_get_attack_strength_execute; its rel32 goes to the gas stub

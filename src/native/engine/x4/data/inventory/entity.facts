@@ -105,18 +105,17 @@ function tick_head  0x563d30  pin=0x150  status=audited  -- first 0x150 bytes of
 pin tick_middle  0x563e90  len=0x120  in=tick_head  status=proposed  -- ticker 0x563e90..+0x120 (between the deadline and ready words)
 pin tick_tail  0x563fc0  len=0x383  in=tick_head  status=proposed  -- ticker 0x563fc0..+0x383 (after the ready word)
 function interrupt  0x55c9d0  pin=0  status=proposed  -- interruptions of a line (InterruptSpeakAction and friends) (comment only)
-function speak_next_line  0x561330  pin=0  status=proposed  -- U::EntitySpeakData::SpeakNextLine(this): starts the voice; pinned head, 0x40 bytes (also comment lines 5, 31, 107)
-function request  0x561a10  pin=0  status=proposed  -- the request to speak (lines, priority, interrupt, recipient, source, flags, text); entry hooked; pinned, 0x8a bytes
-function on_speak_finished  0x562590  pin=0  status=proposed  -- U::EntitySpeakData::OnSpeakFinished(this, interrupted); entry hooked (rows only) (also comment line 595)
+function speak_next_line  0x561330  pin=0  status=evidenced  -- U::EntitySpeakData::SpeakNextLine(this): starts the voice; pinned head, 0x40 bytes (also comment lines 5, 31, 107)
+function speak  0x561a10  pin=0  status=proposed  -- U::EntitySpeakData::Speak: queues or starts a speech request
+function on_speak_finished  0x562590  pin=0  status=evidenced  -- U::EntitySpeakData::OnSpeakFinished(this, interrupted); entry hooked (rows only) (also comment line 595)
 function cut  0x562ba0  pin=0  status=proposed  -- (speak data, priority): ends its line unless its priority is above (state 8); pinned, 0x4e bytes
 function update_subtitle  0x563a10  pin=0  status=proposed  -- the subtitle update that calls the picker (comment only)
 rva pick_subtitle  0x563bb0  status=proposed  -- picks the HUD's subtitle line from the set of text lines; replaced whole; pinned, 0xb0 bytes (also comment line 179)
 function set_insert  0x5b65f0  pin=0  status=proposed  -- inserts a speak data into the set of text lines (comment only)
-rva text_duration  0x1263650  status=audited  -- the text duration function (characters x 0.08 s x language factor + 0.6 s)
-const state_waiting_for_audio  0x3  status=proposed  -- speak state 3: waiting for the sound's length
+const state_waiting_for_audio  0x3  status=evidenced  -- speak state 3: waiting for the sound's length
 const state_voiced_line_playing  0x5  status=audited  -- a voiced line still playing
 const tick_store_duration_site_size  0x7  status=proposed  -- offset of the jmp inside the patched word (unwind entry NPC_READY_WORD+7)
-field entity  0x8  status=verified  -- runtime ID of the speaking entity
+field entity_id  0x8  status=verified  -- the speaking entity's runtime ID
 field state  0x10  status=audited  -- the speak data's state (also lines 258, 351, 439)
 field voice_handle  0x14  status=audited  -- the voice sound's handle; 0 for a text line (also comment line 178, line 656)
 field duration  0x18  status=audited  -- line duration (double), the store the stub repeats
@@ -138,7 +137,7 @@ site speak_next_line_clock_read_site  0x561392  in=speak_next_line  status=propo
 const speak_next_line_voice_branch_site  0x56163b  status=proposed  -- the je that starts the voice sound; speak_timer's second site, two nops when muted (comment only)
 site speak_next_line_mute_site  0x56163b  in=speak_next_line  status=proposed  -- je rel8 past the voice sound start (+0x30b); speech_local patches it to two nops
 site speak_next_line_sound_path_site  0x5617cd  in=speak_next_line  status=proposed  -- jne rel8 to the sound path in SpeakNextLine (+0x49d); patched to two nops
-site speech_request_entry_site  0x561a10  in=request  status=proposed  -- 5-byte jmp at the entry to thunk 1216; original bytes in thunk_emit.h
+site speech_request_entry_site  0x561a10  in=speak  status=proposed  -- 5-byte jmp at the entry to thunk 1216; original bytes in thunk_emit.h
 const request_refused_site  0x561e87  status=proposed  -- the request's refusal path (comment only)
 const request_first_walk_block  0x561fcd  status=proposed  -- the request's first walk; pinned, 0x73 bytes (also comment line 487)
 site request_first_walk_test_site  0x562028  status=proposed  -- cmp r10d,7 / je 0x562040 (5 bytes); becomes a jmp to the stub
@@ -496,7 +495,7 @@ const atmosphere_signal_name_lea  0x711b63  status=proposed  -- lea of the atmos
 site atmosphere_signal_post_call  0x711bd4  in=move  kind=call  target=0x99a3f0  status=verified  -- call 0x99a3f0: the atmosphere signal's post (e8 rel32)
 const scan_sphere_second_return  0x711bf9  status=proposed  -- U::Player vfunc674: query sphere +0x8a528 (route view)
 const hazard_signal_name_lea  0x711ded  status=proposed  -- lea of the hazard signal's name (checked)
-site hazard_signal_load  0x711e58  in=move  status=audited  -- 6 bytes mov rdx,rsi; mov rcx,rdi before the hazard signal's post (U::Player::vfunc674)
+site slot674_post_event_load  0x711e58  in=move  status=proposed  -- the argument load of a PostEvent call in U::Player slot 674
 const hazard_signal_post_call  0x711e5e  status=proposed  -- call 0x99a3f0: the hazard signal's post (resume address)
 const move_ambience_return_site  0x711f20  status=proposed  -- return of Player::Move's region ambience call, mode 0 (call at 0x711f1b); pinned call
 const move_ambience_second_return_site  0x711ffd  status=proposed  -- return of Player::Move's region ambience call, mode 1 (call at 0x711ff8); pinned call
@@ -862,7 +861,7 @@ field right  0x10  status=proposed  -- a set node's right child (also lines 445,
 field value  0x20  status=proposed  -- a set node's speak data (also comment lines 208, 394)
 
 class speak_line
-const size  0x30  status=proposed  -- one line record in the request's and the speak data's line vectors (also lines 441, 615)
+const size  0x30  status=evidenced  -- one line record in the request's and the speak data's line vectors (also lines 441, 615)
 
 class speech
 const speak_next_line_sound_start_return  0x56179e  status=proposed  -- return address of SpeakNextLine's call of the sound start (call at 0x561799)

@@ -46,8 +46,8 @@ const get_up  0xcf  status=proposed  -- comment only: GetUpEvent type tested by 
 const kind_bullet_cancel  0xeb  status=proposed  -- event kind UpdateFlight cancels after a hit
 const type_trigger_animation  0x1fc  status=proposed  -- TriggerAnimationEvent's type, registered for every transition with triggers
 const type_update_engine_parameters  0x20f  status=proposed  -- U::UpdateEngineParametersEvent type id (comment only)
-const md_object_signalled  0x580  status=proposed  -- the MD event whose first argument is an object (decoded by saved ID)
-const md_cue_signalled  0x637  status=proposed  -- the MD event whose first argument is a cue
+const md_object_signalled  0x580  status=evidenced  -- the MD event whose first argument is an object (decoded by saved ID)
+const md_cue_signalled  0x637  status=evidenced  -- the MD event whose first argument is a cue
 site build_started_owner_question_1  0x38f6e9  kind=call  target=0xf08b0  status=proposed  -- question site of BuildStartedEvent: 5-byte call 0xf08b0 (is player-owned) -> call stub
 site build_started_owner_question_2  0x38f6fe  kind=call  target=0xf08b0  status=proposed  -- question site of BuildStartedEvent: 5-byte call 0xf08b0 (is player-owned) -> call stub
 site build_started_post_1_38f766  0x38f766  kind=call  target=0x99a3f0  status=verified  -- post site: 5-byte call EventSource::PostEvent -> call stub (questions 0..1)
@@ -97,7 +97,7 @@ function delete  0xf04b0  pin=0  status=proposed  -- the four view events' vtabl
 
 class event_command
 field kind  0x0  status=proposed  -- command kind (3 = insert event)
-field source_id  0x8  status=proposed  -- source runtime ID
+field source_id  0x8  status=evidenced  -- source runtime ID
 field event  0x10  status=audited  -- the event
 field time  0x18  status=audited  -- time (double)
 const size  0x30  status=audited  -- bytes of a command payload
@@ -175,7 +175,7 @@ const command_node_bytes  0x40  status=proposed  -- a 0x40-byte std::list node o
 const flush_deferred_drain_site_size  0x4e  status=proposed  -- pinned bytes of event_system_flush_deferred_drain_site
 const type_count  0x232  status=proposed  -- number of event types (bits in a source entry)
 const flush_command_queue_size  0x86c  status=proposed  -- pinned bytes of event_system_flush_command_queue
-const due_event_batch_capacity  0x10000  status=proposed  -- slots in the batch (0x10000)
+const due_event_batch_capacity  0x10000  status=evidenced  -- slots in the batch (0x10000)
 site process_due_events_lookup_call  0x99bcf6  in=process_due_events  kind=call  target=0x999ae0  status=verified  -- ProcessDueEvents 0x99bb50: its call of 0x999ae0 (e8 rel32)
 site process_due_events_deliver_word  0x99c3d0  in=process_due_events  status=audited  -- the aligned word that holds ProcessDueEvents' call of DeliverEvent (the e8 at +1)
 const process_due_events_deliver_return  0x99c3d6  status=audited  -- return address of that call
@@ -446,7 +446,7 @@ function seed_thread_state  0x14dd110  pin=0  status=proposed  -- Random::SeedTh
 function draw_u64  0x14ddb30  pin=0  status=proposed  -- Random::U64State: steps the thread RNG word, returns state % n
 function i32_state  0x14ddc40  pin=0  status=audited  -- Random::I32State (given state)
 function with_distribution_14ddd10  0x14ddd10  pin=0  status=proposed  -- Random::WithDistribution, the sampler of a random range (patched entry)
-function i32_14ddf70  0x14ddf70  pin=0  status=proposed  -- Random::I32 on the thread's word (comment only; also line 175)
+function int_range  0x14ddf70  pin=0  status=proposed  -- an int in [0, n) from the thread's random word
 function exponential  0x14de000  pin=0  status=proposed  -- double(double mean): an exponential draw from the thread word; pinned, 0x5f bytes (line 513)
 rva linux_random_seed_thread_state  0x1a47fe0  status=proposed  -- Linux image: Random::SeedThreadState
 rva linux_random_draw_u64  0x1a48590  status=proposed  -- Linux image: Random::U64State
@@ -602,6 +602,7 @@ field rng_state  0x318  status=audited  -- the thread's random number state word
 field previous_time  0x328  status=audited  -- the thread's previous game time (0 on a JobThread)
 
 class timer
+function get_real_time  0xe9f90  status=proposed  -- the real time (the double 0x6b60e40, read under its lock)
 function set_game_time  0x14b8dc0  status=proposed  -- pin of TimerBase::SetGameTime
 function sync_thread_game_time  0x14b8e20  status=audited  -- pin of TimerBase::SyncThreadGameTime
 global seconds_per_counter_tick  0x31c05a8  status=audited  -- X4's double: seconds per counter tick (read positive at the arm)
@@ -609,7 +610,6 @@ global game_time  0x6b60e38  status=audited  -- global game time, double (core d
 global real_time  0x6b60e40  status=verified  -- global real time, double (core define REAL_RVA)
 
 class timer_base
-function get_real_time  0xe9f90  status=proposed  -- pin 0x39 bytes: real time under the time lock
 function get_unpaused_real_time  0x4b5e50  status=proposed  -- sha256=966a7e1a514a5efd1fa5b17080ae88c684a8a60fbee16ddcbe6c9e730ac11dfa; SHA of its 57 bytes
 global lock  0x6b60e10  status=audited  -- CRITICAL_SECTION guarding TimerBase's real time
 global unpaused_real_time  0x6b60e48  status=audited  -- TimerBase unpaused real time (double)

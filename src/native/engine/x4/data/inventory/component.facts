@@ -109,7 +109,7 @@ const class_player  0x4c  status=proposed  -- class id 0x4c: player (factory cas
 const class_stand_up_target  0x4d  status=proposed  -- class ID of a stand-up / chair target (716e20, 7173f0)
 const class_room  0x54  status=proposed  -- class id 0x54: room
 const class_space  0x57  status=proposed  -- X4 class id of a space (cluster/sector) in the music walk of Player::vfunc113
-const class_sector  0x58  status=proposed  -- MSPEC_CLASS_SECTOR: class id of a sector
+const class_sector  0x58  status=evidenced  -- MSPEC_CLASS_SECTOR: class id of a sector
 field definition  0x58  status=verified  -- component +0x58: its definition (e20370: [owner]+0x58)
 field macro  0x60  status=audited  -- the object's U::Macro
 const set_attention_size  0x64  status=proposed  -- pinned bytes of component_set_attention
@@ -172,7 +172,7 @@ const loader_component_size  0x8e8  status=proposed  -- the loader's component b
 const default_source_component_size  0x4bf8  status=proposed  -- component blocks from U::DefaultSource (comment)
 const id_generation_mask  0xffff  status=proposed  -- the generation part of a runtime ID, shifted left by 25 (names.tsv)
 const view_flag_active  0x10000  status=proposed  -- view word flag: in its sector as that bank saw it
-const flag_destroyed  0x20000  status=proposed  -- flags bit: destroyed (the stock lookup and active test skip it)
+const flag_no_parent  0x20000  status=proposed  -- flags bit (+0x1e4): the component has no parent (set and cleared by the connect 0x3d7010)
 const view_flag_removed  0x40000  status=proposed  -- view word flag: removed as that bank saw it
 const propagate_cache_flags_block_alloc_site  0x3d4845  status=proposed  -- the pose block's aligned allocation (comment only)
 site build_cache_3d4a80  0x3d4a80  in=build_cache  status=proposed  -- bytes=48 8b c4 48 89 58 08; entry prologue (mov rax,rsp; mov [rax+8],rbx), 7 bytes
@@ -207,6 +207,7 @@ global view_cache_write_index  0x2f4b718  status=verified  -- g_ViewCacheWriteIn
 global connection_find_filter  0x31bc518  status=verified  -- the filter object X4 passes to 0x4a76a0
 global view_cache_index  0x38f4eb4  status=audited  -- g_ComponentViewCacheIndex: which view bank is published (0 or 1) (CAMFOL_VIEW_INDEX)
 global connection_find_flags  0x391be0e  status=verified  -- the flags byte X4 passes to 0x4a76a0
+global view_cache_no_readers_event  0x3d79140  status=audited  -- set when the component view cache has no readers (manual reset); publishing waits on it
 
 class component_checker
 slot test  24  status=proposed  -- slot 3 of the checker's vtable: the test (checker, object)
@@ -255,7 +256,6 @@ class component_registry
 pin find_20  0xced70  len=0x20  in=registry.find  status=proposed  -- pin of Find's first 32 bytes
 pin find  0xced70  len=0xb8  in=registry.find  status=proposed  -- pin of U::ComponentRegistry::Find
 function find_positional_ref  0x86fc70  pin=0  status=audited  -- a positional by its ID, with a reference taken
-const registry_find_mode  0x4  status=proposed  -- the third argument of Find
 const slot_live  0x5  status=proposed  -- flag bits 1 and 4 of a slot's nibble: the slot is live
 const block_slots_shift  0x14  status=proposed  -- a registry block holds 2^20 slots
 field bucket_generations  0x18  status=proposed  -- 16-bit generations: slots 0 and 1 at +0x18, slot 2 at +0x1c low half
@@ -578,7 +578,7 @@ field object  0x10  status=proposed  -- the object the builder collects for
 field bounds  0x20  status=verified  -- the bounds slot 1 writes (+0x20..+0x4f), copied from a snapshot
 const bounds_size  0x30  status=proposed  -- bytes of the bounds (+0x20..+0x4f) a snapshot keeps
 const part_size  0x50  status=proposed  -- one parts entry: part data, 8 unused, transform at +0x10 (0x40 bytes)
-field flag  0x180  status=verified  -- the octree flag (0 or 1) the builder works for
+field with_trigger_parts  0x180  status=audited  -- 1: trigger parts go into the octree (the exclusion set without triggerpart)
 field parts  0x188  status=verified  -- parts vector begin (end +0x190, capacity +0x198)
 field parts_end  0x190  status=verified  -- parts vector end
 field parts_capacity  0x198  status=verified  -- parts vector capacity end
@@ -591,7 +591,6 @@ function construct  0x9cb6f0  pin=0  status=audited  -- U::ObjectSignalledEvent'
 function dispatch  0x9cb930  pin=0  status=audited  -- ObjectSignalledEvent::Dispatch (vtable slot 2)
 const size  0x30  status=proposed  -- bytes of U::ObjectSignalledEvent
 global vtable  0x2ba7018  status=verified  -- U::ObjectSignalledEvent vtable
-const vtable_dispatch_entry  0x2ba7028  status=proposed  -- vtable 0x2ba7018 slot 2 entry, must point to Dispatch 0x9cb930
 
 class positional
 pin slot586_invalidate_block  0x7450c3  len=0x15  status=proposed  -- the 0x15 code bytes around the invalidation call 0x7450d3
@@ -620,14 +619,14 @@ slot draw  693  status=verified  -- the draw slot of positional objects (comment
 const set_local_transform_size  0x2fe  status=proposed  -- pinned length, 766 bytes
 field slot_draw_offset  0x15a8  status=proposed  -- RSHOT_RENDER_SLOT: vtable +0x15a8 = slot 693, Positional's draw (checked in U::Bullet's vtable)
 site slot586_call_invalidate  0x7450d3  kind=call  target=0x75b130  status=proposed  -- invalidation call in Positional vfunc 586 (e8; row text '7450d3')
-const slot586_call_invalidate_return  0x7450d8  status=proposed  -- return address of 0x7450d3
+const slot586_call_nav_octree_invalidate_return  0x7450d8  status=audited  -- return address of the nav octree invalidation call (0x7450d3 -> 0x75b130) in slot 586
 site slot587_call_invalidate  0x745255  kind=call  target=0x75b130  status=proposed  -- invalidation call in Positional vfunc 587 (e8; '745255')
-const slot587_call_invalidate_return  0x74525a  status=audited  -- return address of 0x745255
+const slot587_call_nav_octree_invalidate_return  0x74525a  status=audited  -- return address of the nav octree invalidation call (0x745255 -> 0x75b130) in slot 587
 site reset_movement_setter_call_site  0x7458c5  in=reset_movement  status=proposed  -- original bytes of the call rbp: the creation setter (2 bytes; return address 0x7458c7), rechecked per call
 site set_local_transform_setter_call_site  0x746bb6  in=set_local_transform  status=proposed  -- original bytes of the call rbp: the creation setter (2 bytes; return address 0x746bb8), rechecked per call
 const render_lookup_return_site  0x751d69  status=proposed  -- a render-scope lookup's stack (comment only)
 site slot701_call_invalidate  0x753510  in=attention_changed  kind=call  target=0x75b130  status=proposed  -- invalidation call in Positional vfunc 701, the attention change (e8; '753510')
-const slot701_call_invalidate_return  0x753515  status=audited  -- return address of 0x753510
+const slot701_call_nav_octree_invalidate_return  0x753515  status=audited  -- return address of the nav octree invalidation call (0x753510 -> 0x75b130) in slot 701
 const slot701_call_request  0x75356e  status=proposed  -- slot 701 asks for the octrees on entering the active range (comment)
 const attention_changed_activate_call_site  0x753981  status=proposed  -- its call of slot 619 (comment only)
 site init_part_animations_part_set_call_site  0x755145  kind=call  target=0x880d10  status=proposed  -- InitPartAnimations' call of 0x880d10 (rcx the template part); re-pointed

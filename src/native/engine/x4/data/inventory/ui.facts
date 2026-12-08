@@ -87,12 +87,12 @@ function unregister_object  0x10b2d60  pin=0  status=proposed  -- game code that
 function set_object_factor  0x10b30c0  pin=0  status=proposed  -- SetObjectFactor (named in the comment)
 function scan_sector  0x10b34c0  pin=0  status=audited  -- AI::Gravidar sector scan: takes every unit's pose from the published view caches (comment only)
 function pair_check  0x10b4100  pin=0  status=proposed  -- the pair check: detection within the bound (named in the comment)
-function apply_group  0x10b5410  pin=0  status=audited  -- applies each unit of a group list (named in the comment)
+function apply_group_list  0x10b5410  pin=0  status=proposed  -- applies one list (near or wide) of a gravidar group
 function mapped_bounds_map_insert  0x10beb90  pin=0  status=proposed  -- map operator[]
-rva find_zone_group  0x10cae90  status=audited  -- Update's group lookup: lower bound on the zone pointer
+rva find_group_lower_bound  0x10cae90  status=proposed  -- lower bound over the 0x58-byte groups by their first qword
 const sector_entry_size  0x20  status=audited  -- size of one sector list entry
 const bucket_lock_stride  0x28  status=proposed  -- stride of the bucket locks
-const bucket_tree_stride  0x40  status=proposed  -- stride of the bucket tree heads
+const bucket_tree_stride  0x40  status=evidenced  -- stride of the bucket tree heads
 field running  0x40  status=audited  -- thread state (u32): 2 running
 field enabled  0x44  status=audited  -- enabled flag (u32), set by Init
 field pending_active_sources  0x48  status=audited  -- vector of components pending as active sources
@@ -125,7 +125,7 @@ site scan_sector_walk_call_site  0x10b3770  in=scan_sector  status=audited  -- c
 const scan_sector_gather_call  0x10b37ba  status=proposed  -- the gather's call of the maker (named in the comment)
 const scan_sector_apply_call  0x10b3850  status=proposed  -- the sector scan's unit apply call (named in the comment)
 const scan_sector_near_apply_call  0x10b3ce4  status=proposed  -- the near-list apply call (named in the comment)
-site scan_sector_wide_apply_call_site  0x10b3cf1  in=scan_sector  kind=call  target=0x10b5410  status=verified  -- E8 call of the list apply for the wide list (+0x831); rel32 re-pointed to thunk slot 992 in 'wide'
+site scan_sector_wide_apply_call_site  0x10b3cf1  in=scan_sector  kind=call  target=0x10b5410  status=proposed  -- E8 call of the list apply for the wide list (+0x831); rel32 re-pointed to thunk slot 992 in 'wide'
 const scan_sector_end  0x10b40fd  status=audited  -- end of the scan's pinned code (tail pin up to here)
 global vtable  0x2c68860  status=audited  -- AI::Gravidar vtable (instance check)
 global mapped_bounds_write_selector  0x2f4b99c  status=verified  -- write buffer selector
@@ -143,7 +143,7 @@ field runtime_id  0x0  status=proposed  -- the entry's object runtime ID
 field sector_id  0x8  status=proposed  -- the scan entry's sector runtime ID
 field contacts  0x10  status=audited  -- the entry's primary contact set (new before the apply, previous after the swap)
 field second_contacts  0x28  status=audited  -- second set (named in the comment)
-field position  0x70  status=proposed  -- position in the sector (3 floats)
+field position  0x70  status=evidenced  -- position in the sector (3 floats)
 field unit  0xa0  status=proposed  -- the entry's unit (named in the comment)
 field size  0xa8  status=audited  -- object size (float)
 field range  0xac  status=audited  -- radar range (float)
@@ -473,6 +473,7 @@ global vtable  0x2c2eca0  status=verified  -- RRADAR_BEHAVIOR_VT
 class text
 function parse_float  0x14c2bd0  status=proposed  -- pin of the stock decimal reader, binary32 form (the binary64 result narrowed)
 function parse_double  0x14c3090  status=proposed  -- pin of the stock decimal reader, binary64 form (separator ;, fallback on the stack)
+rva duration  0x1263650  status=proposed  -- a text's spoken duration: UTF-8 characters x 0.08 x the language factor
 site parse_float_entry_site  0x14c2bd0  in=parse_float  status=proposed  -- first 5 bytes become jmp rel32 to our stub (pdec_read32)
 site parse_double_entry_site  0x14c3090  in=parse_double  status=proposed  -- first 5 bytes become jmp rel32 to our stub (pdec_read64)
 

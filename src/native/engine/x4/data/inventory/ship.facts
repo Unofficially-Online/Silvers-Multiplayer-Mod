@@ -66,8 +66,8 @@ function evaluate_d6e810  0xd6e810  pin=0  status=audited  -- the dock transform
 const vectors  0x20  status=proposed  -- vectors 0..3 at +0x20, 4.. at +0x80
 field motion  0x80  status=verified  -- vectors 4.. (poses, initial linear and angular velocity): 8 for dock, 4 for undock
 field initial_velocity  0x100  status=audited  -- the dock movement's initial linear velocity (angular at +0x110)
-field animation  0x120  status=verified  -- animation selector, 32 bits
-field options  0x124  status=verified  -- two boolean option bytes
+field traffic_level  0x120  status=audited  -- the traffic level (3 for the player's ship, else the container's +0xa10): a key into the dock timing table
+field vertical_approach  0x124  status=audited  -- 1 for a vertical approach (one byte; +0x125 is the bay macro's flag)
 field pointers  0x128  status=proposed  -- qwords +0x70, +0x78, +0x128 (watch)
 const update_size  0x8e3  status=proposed  -- pinned bytes of dock_movement_controller_update
 const evaluate_size  0xf10  status=proposed  -- pinned bytes of dock_movement_controller_evaluate
@@ -374,8 +374,8 @@ site vtable_touch_slot  0x2b7e810  status=proposed  -- ShipXS vtable slot 539 en
 class undock_movement_controller
 function evaluate  0xd6e150  status=proposed  -- SHA-256 pin of its first 0x294 bytes on 9.00
 function evaluate_d6fdf0  0xd6fdf0  pin=0  status=proposed  -- the undock movement's slot-6 evaluator: the pose at the elapsed time
-field animation  0xc0  status=verified  -- animation selector, 32 bits
-field option  0xc4  status=verified  -- one boolean option byte
+field traffic_level  0xc0  status=audited  -- the traffic level (container +0xa10; 3 for the player's ship): a key into the dock timing table
+field vertical_launch  0xc4  status=audited  -- 1 for a vertical launch (the bay-frame direction's abs(y) > 0.5): the timing table's second key
 const evaluate_size  0x294  status=proposed  -- pinned bytes of undock_movement_controller_evaluate
 global vtable  0x2c3e568  status=audited  -- the undocking movement controller's vtable
 

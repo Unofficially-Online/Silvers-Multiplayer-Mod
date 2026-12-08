@@ -184,6 +184,28 @@ def keyvals(tokens, kind, where):
     return out
 
 
+# Files whose every name must be finished (unfinished_name): the facts the ports asked for. Older files hold
+# unfinished names until renamed; tests/test_x4_facts.py keeps their count from rising.
+STRICT_FILES = {'port.facts'}
+
+
+def unfinished_name(s, f):
+    """Why a fact's name is unfinished, or None. Name audits failed these shapes: the value or an address as the
+    last word (set_attention_3d5660, size_940: two facts told apart by a number), a last word of hex digits
+    (construct_6a), the class's word again at the start (constants.constant_pi) or twice in a row."""
+    words = f.name.split('_')
+    last = words[-1]
+    if f.kind != 'slot' and isinstance(f.value, int) and f.value >= 0 and last == f'{f.value:x}':
+        return 'its value as the last word'
+    if len(last) >= 2 and re.fullmatch(r'[0-9a-f]+', last) and re.search(r'[0-9]', last) and re.search('[a-f]', last):
+        return 'a hex number as the last word'
+    if words[0].rstrip('s') == s.name.split('_')[-1].rstrip('s'):
+        return 'the class word again'
+    if any(a.rstrip('s') == b.rstrip('s') for a, b in zip(words, words[1:])):
+        return 'a word twice'
+    return None
+
+
 def validate(sections):
     """Names, references and C identifiers: every problem, then DataError."""
     problems = []
@@ -208,6 +230,9 @@ def validate(sections):
                 if (group, f.name) in seen:
                     problems.append(f'{f.where}: {f.name} again in {s.name} (first {seen[group, f.name].where})')
                 seen[group, f.name] = f
+            why = unfinished_name(s, f)
+            if why and f.where.split(':')[0] in STRICT_FILES:
+                problems.append(f'{f.where}: {f.name}: {why} (name what X4 stores or does there)')
             if f.attrs.get('status', 'verified') not in STATUSES:
                 problems.append(f'{f.where}: status is audited, verified, evidenced or proposed')
             if f.kind == 'field' and f.value < 0 and 'type' in f.attrs:
@@ -816,6 +841,9 @@ def emit_rust(sections, classes, pins):
     p('//! One module per X4 class or area, as the C header (src/native/engine/x4/generated/facts.h): the same')
     p('//! facts and words.')
     p('//! Every address is an X4 9.00 RVA.')
+    p('//! A fact that is only proposed sits in its module\'s `proposed` submodule (`component::proposed::X`,')
+    p('//! `component::proposed::slot::Y`), and has no getter: its standing shows at every use, and the path changes')
+    p('//! when a check or a blind reading raises it.')
     p('#![allow(missing_docs, dead_code, unused_imports)]')
     p('')
     p('use crate::handle::FieldValue;')
@@ -836,72 +864,18 @@ def emit_rust(sections, classes, pins):
         if 'id' in s.attrs:
             p('    /// The class id X4\'s is_class test takes.')
             p(f'    pub const CLASS_ID: i32 = {s.attrs["id"]};')
-        for f in s.facts:
-            n = f.name.upper()
-            if f.kind == 'field' and 'type' in f.attrs:
-                doc(p, f.desc, 4)
-                p(f'    pub const {n}: Field<{rust_type(f.attrs["type"])}> = Field::at({f.value:#x});')
-            elif f.kind == 'field':   # no type stated yet: the offset alone
-                doc(p, f.desc, 4)
-                p(f'    pub const {n}: {"isize" if f.value < 0 else "usize"} = {f.value:#x};')
-            elif f.kind == 'const':
-                doc(p, f.desc, 4)
-                wide = f.value >= 1 << 32 or f.value < -(1 << 31)
-                ty = ('i64' if wide else 'i32') if f.attrs.get('type') == 'int' else ('u64' if wide else 'u32')
-                p(f'    pub const {n}: {ty} = {f.text};')
-            elif f.kind == 'table':
-                cols = table_columns(f)
-                tys = [COLUMN_KINDS[k][1] for _n, k in cols]
-                ty = tys[0] if len(tys) == 1 else '(' + ', '.join(tys) + ')'
-                doc(p, f.desc, 4)
-                p(f'    pub const {n}: [{ty}; {len(f.rows)}] = [')
-                for values, texts, desc, _w in f.rows:
-                    vals = [f'{v:#x}' if k != 'int' else str(v) for v, (_c, k) in zip(values, cols)]
-                    item = vals[0] if len(vals) == 1 else '(' + ', '.join(vals) + ')'
-                    p(f'        {item},{" // " + desc if desc else ""}')
-                p('    ];')
-        groups = [('slot', 'slot'), ('function', 'function'), ('pin', 'pin'), ('site', 'site'), ('global', 'global'),
-                  ('rva', 'rva')]
-        for kind, mod in groups:
-            facts = [f for f in s.facts if f.kind == kind or kind == 'site' and f.kind == 'sites']
-            if not facts:
-                continue
-            p(f'    pub mod {mod} {{')
-            p('        use crate::facts::{Function, Global, Site, SiteKind, Slot};')
-            for f in facts:
-                n = f.name.upper()
-                doc(p, f.desc, 8)
-                if kind == 'slot':
-                    p(f'        pub const {n}: Slot = Slot({f.value});')
-                elif kind in ('function', 'pin'):
-                    _rva, size, sha = pins[f'{s.name}.{f.name}']
-                    p(f'        pub const {n}: Function =')
-                    p(f'            Function::new({f.value:#x}, {size:#x}, c"{sha}", c"{s.name}.{f.name}");')
-                elif kind == 'global':
-                    p(f'        pub const {n}: Global = Global {{ rva: {f.value:#x} }};')
-                elif kind == 'rva':
-                    p(f'        pub const {n}: u32 = {f.value:#x};')
-                elif f.kind == 'site':
-                    p(f'        pub const {n}: Site = {rust_site(sections, s, f.value, f.attrs, 8)};')
-                elif f.kind == 'sites':
-                    p(f'        pub const {n}: [Site; {len(f.rows)}] = [')
-                    for values, attrs, desc, _w in f.rows:
-                        doc(p, desc, 12)
-                        p(f'            {rust_site(sections, s, values[0], {**f.attrs, **attrs}, 12)},')
-                    p('        ];')
-            p('    }')
-        ranges = [f for f in s.facts if f.kind == 'function' and 'end' in f.attrs]
-        if ranges:
-            p('    pub mod range {')
-            p('        use crate::facts::Range;')
-            for f in ranges:
-                doc(p, f'{f.name}\'s body: {f.desc}', 8)
-                p(f'        pub const {f.name.upper()}: Range = Range {{ lo: {f.value:#x}, hi: '
-                  f'{number(f.attrs["end"], f.where):#x} }};')
+        rust_facts(p, sections, s, [f for f in s.facts if not proposed(f)], pins)
+        unsure = [f for f in s.facts if proposed(f)]
+        if unsure:
+            # Facts only proposed: their path says so at every use, and moves when an audit raises them.
+            p('    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).')
+            p('    pub mod proposed {')
+            p('        use super::*;')
+            rust_facts(lambda text: p(indented(text)), sections, s, unsure, pins)
             p('    }')
         p('}')
         if s.kind == 'class':
-            getters = [f for f in s.facts if getter(f)]
+            getters = [f for f in s.facts if getter(f) and not proposed(f)]
             if getters:
                 p(f'impl {camel(s.name)} {{')
                 for f in getters:
@@ -914,12 +888,90 @@ def emit_rust(sections, classes, pins):
     return '\n'.join(L) + '\n'
 
 
+def rust_facts(p, sections, s, facts, pins):
+    """The facts of one class or area module (or of its `proposed` submodule: p indents)."""
+    for f in facts:
+        n = f.name.upper()
+        if f.kind == 'field' and 'type' in f.attrs:
+            doc(p, f.desc, 4)
+            p(f'    pub const {n}: Field<{rust_type(f.attrs["type"])}> = Field::at({f.value:#x});')
+        elif f.kind == 'field':   # no type stated yet: the offset alone
+            doc(p, f.desc, 4)
+            p(f'    pub const {n}: {"isize" if f.value < 0 else "usize"} = {f.value:#x};')
+        elif f.kind == 'const':
+            doc(p, f.desc, 4)
+            wide = f.value >= 1 << 32 or f.value < -(1 << 31)
+            ty = ('i64' if wide else 'i32') if f.attrs.get('type') == 'int' else ('u64' if wide else 'u32')
+            p(f'    pub const {n}: {ty} = {f.text};')
+        elif f.kind == 'table':
+            cols = table_columns(f)
+            tys = [COLUMN_KINDS[k][1] for _n, k in cols]
+            ty = tys[0] if len(tys) == 1 else '(' + ', '.join(tys) + ')'
+            doc(p, f.desc, 4)
+            p(f'    pub const {n}: [{ty}; {len(f.rows)}] = [')
+            for values, texts, desc, _w in f.rows:
+                vals = [f'{v:#x}' if k != 'int' else str(v) for v, (_c, k) in zip(values, cols)]
+                item = vals[0] if len(vals) == 1 else '(' + ', '.join(vals) + ')'
+                p(f'        {item},{" // " + desc if desc else ""}')
+            p('    ];')
+    groups = [('slot', 'slot'), ('function', 'function'), ('pin', 'pin'), ('site', 'site'), ('global', 'global'),
+              ('rva', 'rva')]
+    for kind, mod in groups:
+        group = [f for f in facts if f.kind == kind or kind == 'site' and f.kind == 'sites']
+        if not group:
+            continue
+        p(f'    pub mod {mod} {{')
+        p('        use crate::facts::{Function, Global, Site, SiteKind, Slot};')
+        for f in group:
+            n = f.name.upper()
+            doc(p, f.desc, 8)
+            if kind == 'slot':
+                p(f'        pub const {n}: Slot = Slot({f.value});')
+            elif kind in ('function', 'pin'):
+                _rva, size, sha = pins[f'{s.name}.{f.name}']
+                p(f'        pub const {n}: Function =')
+                p(f'            Function::new({f.value:#x}, {size:#x}, c"{sha}", c"{s.name}.{f.name}");')
+            elif kind == 'global':
+                p(f'        pub const {n}: Global = Global {{ rva: {f.value:#x} }};')
+            elif kind == 'rva':
+                p(f'        pub const {n}: u32 = {f.value:#x};')
+            elif f.kind == 'site':
+                p(f'        pub const {n}: Site = {rust_site(sections, s, f.value, f.attrs, 8)};')
+            elif f.kind == 'sites':
+                p(f'        pub const {n}: [Site; {len(f.rows)}] = [')
+                for values, attrs, desc, _w in f.rows:
+                    doc(p, desc, 12)
+                    p(f'            {rust_site(sections, s, values[0], {**f.attrs, **attrs}, 12)},')
+                p('        ];')
+        p('    }')
+    ranges = [f for f in facts if f.kind == 'function' and 'end' in f.attrs]
+    if ranges:
+        p('    pub mod range {')
+        p('        use crate::facts::Range;')
+        for f in ranges:
+            doc(p, f'{f.name}\'s body: {f.desc}', 8)
+            p(f'        pub const {f.name.upper()}: Range = Range {{ lo: {f.value:#x}, hi: '
+              f'{number(f.attrs["end"], f.where):#x} }};')
+        p('    }')
+
+
+def indented(text):
+    """Every line of text four columns further in (a `proposed` module's lines; a site spans several)."""
+    return '\n'.join('    ' + line if line else line for line in text.split('\n'))
+
+
+def proposed(f):
+    """Only proposed: in generated.rs under the class's `proposed` module (getters none)."""
+    return f.attrs.get('status') == 'proposed'
+
+
 def rust_site(sections, s, rva, attrs, indent):
     data = bytes.fromhex(attrs.get('bytes', ''))
     within = 'None'
     if 'in' in attrs:
         fn = resolve(sections, s, attrs['in'], ('function',))
-        within = f'Some(&crate::generated::{rust_ident(fn.section.name)}::function::{fn.name.upper()})'
+        where = 'proposed::function' if proposed(fn) else 'function'
+        within = f'Some(&crate::generated::{rust_ident(fn.section.name)}::{where}::{fn.name.upper()})'
     kind = camel(attrs.get('kind', 'other'))
     pad = ' ' * (indent + 4)
     return (f'Site {{\n{pad}rva: {rva:#x},\n{pad}original: &[{", ".join(f"{b:#04x}" for b in data)}],\n'

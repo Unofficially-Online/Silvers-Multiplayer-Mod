@@ -22,10 +22,10 @@ class active_gravidar_unit
 function construct  0x10ac0c0  pin=0  status=audited  -- AI::ActiveGravidarUnit constructor (writes -1.0 scan times)
 function release  0x10ac3d0  pin=0  status=proposed  -- slot 1: marks a released unit (named in the comment)
 function copy_contacts  0x10ac970  pin=0  status=proposed  -- copies a unit's contacts into the avoidance cache
-function apply  0x10acd70  pin=0  status=proposed  -- slot 7 apply (named in the comment)
+function apply_scan_entry  0x10acd70  pin=0  status=proposed  -- slot 7: applies one scan entry to the unit
 field contacts  0x68  status=audited  -- vector of contact runtime IDs, sorted (the applied set)
 field added_contacts  0x80  status=audited  -- contacts added by the last apply (raise the found event)
-field extra_contacts  0x98  status=audited  -- pointers to lists 2 and 3 (+0x98, +0xa0)
+field second_contacts  0x98  status=verified  -- pointer to the unit's second contact-ID set
 field added_secondary_contacts  0xa0  status=audited  -- pointer to the added secondary vector
 field last_scan_time  0xa8  status=audited  -- last scan time (double); +0xb0 next due, +0xb8 last has_scanned event
 field next_scan_time  0xb0  status=verified  -- next scan due (double) (named in the comment)
@@ -260,7 +260,7 @@ function rule_manager_list_rules_371280  0x371280  pin=0  status=proposed  -- bl
 global instance  0x6cf1850  status=verified  -- pointer to the world's blacklist manager
 
 class blocking_action
-rva is_blocking  0x1062a50  status=proposed  -- BlockingAction::IsBlocking (vtable +8)
+rva is_blocking  0x1062a50  status=evidenced  -- BlockingAction::IsBlocking (vtable +8)
 function construct  0x10998f0  pin=0  status=proposed  -- base constructor of blocking actions (MoveTo, Docking, Gate, DetachFromMassTraffic call it)
 function setup  0x109a130  pin=0  status=proposed  -- blocking-action setup (listeners, timed wake)
 function set_timed_wake  0x109a490  pin=0  status=proposed  -- the <wait> timed wake: SetTimedWake with reason 2
@@ -1575,7 +1575,7 @@ function execute  0xb87a30  status=audited  -- pin, whole
 rva execute_assign_return  0xb87ae8  status=proposed  -- return address of Execute's result-store call (+0xb8): the expected caller
 rva find_component_assign_value_return  0xd2ad67  status=proposed  -- return address inside the result store 0xd2ab50 (+0x217): the find's assignment
 field script_node_declaration  0xf0  status=verified  -- the find node's result declaration (node + 0xf0; names.tsv script_node declaration)
-site store_call  0xb87ae3  in=execute  kind=call  target=0xd2ab50  status=proposed  -- E8 to the result store; rel32 CAS to a thunk slot
+site store_call  0xb87ae3  in=execute  kind=call  target=0xd2ab50  status=evidenced  -- E8 to the result store; rel32 CAS to a thunk slot
 site store_result_entry_site  0xd2ab50  in=scripts.find_store_result  status=proposed  -- original bytes of the result store's entry (mov [rsp+0x10],rbx), 5 bytes replaced by a jmp
 const assign_value_return  0xd2ad67  status=proposed  -- return address inside the assign helper 0xd2ab50 (9.00 call-site key)
 global vtable  0x2c0f3c8  status=audited  -- Scripts::FindComponentAction vftable
@@ -1585,8 +1585,8 @@ site exact_reciprocal_window_bdee0e_site  0xbdee0e  status=proposed  -- rsqrtss-
 
 class find_space_in_range_action
 function execute  0xb8a890  pin=0  status=audited  -- FindSpaceInRangeAction::Execute
-function store_result  0xc602e0  pin=0  status=proposed  -- result store from the range tree (declaration, tree, exec)
-function store_walk  0xd2ada0  pin=0  status=proposed  -- the in-order walk of the range tree
+function store_result  0xc602e0  pin=0  status=evidenced  -- result store from the range tree (declaration, tree, exec)
+function store_tree_components  0xd2ada0  pin=0  status=proposed  -- writes the range tree's components into the result list
 site store_call  0xb8af09  in=execute  status=audited  -- E8 to the range store; rel32 CAS to a thunk slot
 global vtable  0x2c0f660  status=verified  -- FindSpaceInRangeAction vtable (comment)
 
@@ -1942,9 +1942,6 @@ rva return_false_b38c0  0xb38c0  status=proposed  -- a field's slot 27: no (RCF_
 class linear_flow_force_effect
 site exact_reciprocal_window_c52f5_site  0xc52f5  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in XPhys::LinearFlowForceEffect::vfunc3 +0x85
 site exact_reciprocal_window_c5342_site  0xc5342  status=proposed  -- rsqrtss + copy in XPhys::LinearFlowForceEffect::vfunc4 +0x32
-
-class listener
-field animation_listener_component_id  0x18  status=proposed  -- a listener's component, the runtime ID at +0x18 (each handler resolves it first)
 
 class listener_entry
 field begin  0x8  status=proposed  -- listener entry +8: begin of the listener pointers
@@ -2453,7 +2450,7 @@ field total  0x44  status=audited  -- total weight
 
 class selection_table_node
 field parent  0x0  status=proposed  -- parent link; 0 marks a free pool node
-field key  0x20  status=proposed  -- the parsed record (key)
+field record  0x20  status=proposed  -- the parsed record the weighted pick returns
 
 class set_ambient_sound_state_action
 function execute  0xc1e530  pin=0  status=verified  -- Scripts::SetAmbientSoundStateAction::Execute
@@ -2559,8 +2556,8 @@ field size  0x18  status=proposed  -- faction list: size
 class small_vector
 function push_back  0xcb8c0  status=proposed  -- SHA-256 pin of its first 0x65 bytes on 9.00
 const inline_capacity  0x4  status=proposed  -- capacity while the items sit inline in the vector
-field capacity  0x20  status=proposed  -- capacity word; 4 = the items are inline
-field count  0x28  status=proposed  -- item count
+field capacity  0x20  status=evidenced  -- capacity word; 4 = the items are inline
+field count  0x28  status=evidenced  -- item count
 const push_back_size  0x65  status=proposed  -- pinned bytes of small_vector_push_back
 
 class solver
@@ -2678,7 +2675,7 @@ class std_list
 field node_value  0x10  status=proposed  -- MSVC std::list node: next +0, prev +8, the value +0x10
 
 class std_list_node
-field prev  0x8  status=proposed  -- previous node (next at +0)
+field prev  0x8  status=evidenced  -- previous node (next at +0)
 
 class std_string
 pin assign  0x975a0  len=0x10a  status=proposed  -- SHA-256 pin of its first 0x10a bytes on 9.00
@@ -2731,7 +2728,6 @@ class switchable
 global vtable  0x2b19760  status=verified  -- vtable of U::Switchable
 
 class table
-function script_table_less  0xcca610  pin=0  status=proposed  -- the script table key comparator (comment)
 site script_table_less_compare  0xcca8bf  status=proposed  -- the unsigned compare in the script table key comparator; E9 to our stub
 const script_table_less_compare_back  0xcca8ca  status=proposed  -- where the comparator goes on (reads al only)
 
@@ -2868,7 +2864,7 @@ const type  0x20d  status=proposed  -- its event type ID (vtable slot 1), as the
 global vtable  0x2ac1710  status=verified  -- vtable of U::UpdateBuildEvent
 
 class update_engine_parameters_event
-const size  0x18  status=proposed  -- bytes of the event object
+const size  0x18  status=evidenced  -- bytes of the event object
 const type  0x20f  status=proposed  -- its event type ID (vtable slot 1), as the fake answers it
 global vtable  0x2baf650  status=audited  -- vtable of the engine parameter refresh event (0x18 bytes)
 
@@ -2894,14 +2890,15 @@ function userdata_remove_1265360  0x1265360  pin=0  status=proposed  -- MD remov
 class value
 function script_value_release  0xcccaa0  status=proposed  -- pin; 764 bytes, atlas size 687
 function script_value_fn_d16b10  0xd16b10  status=proposed  -- pin, whole
+function less  0xcca610  pin=0  status=proposed  -- a script Value's less-than (by type, then payload)
 function script_value_format_name  0xccc890  pin=0  status=audited  -- unnamed; called by 0xccc4a0 and 0x110ef50
 field script_value_payload  0x8  status=verified  -- Value payload (pointer / number) at +8
 const script_value_tag_numeric_max  0x9  status=proposed  -- a Value's tag 0..9: a number
-const md_value_type_component  0xa  status=proposed  -- a Value's tag 0xa: a component, its runtime ID at +8
+const md_value_type_component  0xa  status=evidenced  -- a Value's tag 0xa: a component, its runtime ID at +8
 const script_value_type_order  0x11  status=proposed  -- script Value type tag of an order
-const script_value_type_cue  0x12  status=proposed  -- value tag 18: a cue
-const script_value_type_ware  0x47  status=proposed  -- Value type of a ware
-const script_value_type_macro  0x50  status=proposed  -- Value type of a macro
+const script_value_type_cue  0x12  status=evidenced  -- value tag 18: a cue
+const script_value_type_ware  0x47  status=evidenced  -- Value type of a ware
+const script_value_type_macro  0x50  status=evidenced  -- Value type of a macro
 const script_value_tag_position  0x63  status=proposed  -- a Value's tag 0x63: a counted position object
 const script_value_type_script_context  0x66  status=proposed  -- Value type tag of a script-context Value
 
@@ -2965,9 +2962,6 @@ class view_cache
 field local_pose  0x28  status=proposed  -- a view cache bank entry: pointer to the published local PosRot, NULL = identity
 const block_size  0x70  status=proposed  -- comment only: bytes of a published pose block (code uses RDISP_BLOCK_BYTES)
 global index_alt  0x38f4ee0  status=audited  -- g_ComponentViewCacheIndexAlt (the bank of a thread with TLS+0x314 set) (RCF_VIEW_INDEX_ALT)
-
-class view_cache_lock
-global event  0x3d79140  status=audited  -- writer event of the view-cache lock
 
 class voice
 function stop  0x14ef7b0  pin=0  status=proposed  -- stops a voice with its emitter (voice, emitter, flag, flag); pinned 0x176

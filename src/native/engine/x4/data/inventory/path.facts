@@ -156,10 +156,10 @@ field busy_lock  0x148  status=verified  -- the busy sets' lock (comment)
 field busy  0x170  status=verified  -- the busy set requests fill (comment)
 field busy_previous  0x1b0  status=verified  -- the busy set the frame update clears and swaps with +0x170 (comment)
 field requests_lock  0x1f0  status=audited  -- CRITICAL_SECTION of the four priority sets and the rebuild list
-field set0_count  0x248  status=audited  -- size of priority set 0 (the player's own container); sets every 0x40
-field set1_count  0x288  status=audited  -- size of priority set 1
-field set2_count  0x2c8  status=audited  -- size of priority set 2
-field set3_count  0x308  status=audited  -- size of priority set 3
+field request_set0_count  0x248  status=audited  -- the count of generate-request set 0 (the player's own container)
+field request_set1_count  0x288  status=audited  -- the count of generate-request set 1
+field request_set2_count  0x2c8  status=audited  -- the count of generate-request set 2
+field request_set3_count  0x308  status=audited  -- the count of generate-request set 3
 field rebuild_list  0x320  status=audited  -- the rebuild list's head node (node: next, prev, id +0x10, box +0x20)
 field rebuild_list_size  0x328  status=audited  -- number of entries in the rebuild list
 field wanted  0x330  status=verified  -- the publish stores into the map only if the ID is still wanted here (comment)
@@ -208,7 +208,7 @@ const size  0x68  status=proposed  -- bytes per dtMeshTile: +0 salt, +8 header, 
 class nav_octree
 function invalidate  0x75b130  pin=0  status=proposed  -- drops an object's octrees and pending requests; outside app state 4 adds it to the invalidated set (comment)
 function request  0x75b280  pin=0  status=proposed  -- the octree creation request (comment); its tail jump 0x75b2f2 is a site
-field origin  0x10  status=proposed  -- origin (start of the hashed header)
+field center  0x10  status=audited  -- the centre of the object's bounds (+0x20 the root size)
 const hashed_header_size  0x15  status=proposed  -- header bytes hashed with the depth byte (also the size of the compared call blocks)
 field cell_size  0x20  status=proposed  -- cell size (hashed in the content digest)
 field cells  0x28  status=proposed  -- the 12-byte cells: begin (end at +0x30)
@@ -291,7 +291,7 @@ const command_block_size  0x400  status=proposed  -- AGCB block bytes
 const parameter_slots_size  0x540  status=proposed  -- the Agent's first 0x540 bytes: three 0x1a0 flight parameter slots
 const construct_size  0x558  status=proposed  -- pinned length, 1368 bytes
 field path_first  0x6a8  status=audited  -- first path vector {begin +0x6a8, end +0x6b0}
-field path_second  0x6c0  status=proposed  -- second path vector {begin +0x6c0, end +0x6c8}
+field path_pending  0x6c0  status=audited  -- the pending path's points {begin, end +0x6c8} (moved into the current path +0x6a8)
 field commands  0x6e0  status=proposed  -- command block
 const update_part_e8d850_size  0x764  status=proposed  -- pinned length, 1892 bytes
 const prepare_solver_size  0x800  status=proposed  -- pinned length, 2048 bytes
