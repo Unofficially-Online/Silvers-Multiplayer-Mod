@@ -1128,6 +1128,53 @@ class AdaptiveSimulationTests(unittest.TestCase):
         self.assertEqual(b2.kick(2, 0.0), [])
         self.assertEqual(b2.dropped, {})
 
+    def test_the_restart_after_a_desync_ends_the_session_for_everyone(self):
+        """The restart after a desync (0.26.3, --control-file 'resync W'): '1' rides every NGSYNC (the pages say the game
+        is saved and restarted), '0' takes it away, '2:<where>' too and the session ends once every client left (no
+        host-left phase when the host's client leaves with the others) or RESYNC_END_S after the word."""
+        b, _, now = measured_barrier(clients=3, kmax=2, stall_report_ms=100, stall_drop_ms=15000)
+        b.host_left_s = 120.0
+        for tick in range(1, 4):
+            for s in (1, 2, 3):
+                b.receive(state(s, tick, clients=3, epoch=1), address(s), now)
+        self.assertEqual(b.resync_word('9', now), [])                   # not a word
+        out = b.resync_word('1', now)
+        self.assertEqual(sorted(a for a, _ in out), sorted(address(s) for s in (1, 2, 3)))
+        self.assertTrue(all(p.startswith(b'NGSYNC|') and p.endswith(relay.SYNC_RESYNC+b':1') for _, p in out), out)
+        self.assertTrue(any(n.startswith('NATIVE_GATE RESYNC_SAVING ') for n in b.take_notices()))
+        self.assertTrue(b.sync_text(2).endswith(relay.SYNC_RESYNC+b':1'))
+        b.resync_word('0', now)
+        self.assertFalse(b.sync_text(2).endswith(b':1'))
+        self.assertTrue(any(n.startswith('NATIVE_GATE RESYNC_CANCEL ') for n in b.take_notices()))
+        out = b.resync_word('2:4b37515833464e41:b7b9:0a140005', now+1)
+        self.assertTrue(all(p.endswith(relay.SYNC_RESYNC+b':2:4b37515833464e41:b7b9:0a140005') for _, p in out))
+        self.assertEqual(b.resync_word('0', now+1), [])                 # nothing changes after '2'
+        self.assertTrue(b.resync_ending())
+        for s in (1, 2):
+            b.receive(f'NGLEAVE|1|{TOKEN}|{s}|1'.encode(), address(s), now+2)
+        b.poll(now+2.1)
+        self.assertIsNone(b.host_left)                                  # the host left with everyone: no host-left phase
+        self.assertIsNone(b.failed)                                     # player 3 has not ended yet
+        b.receive(f'NGLEAVE|1|{TOKEN}|3|1'.encode(), address(3), now+3)
+        b.poll(now+3.1)
+        self.assertEqual(b.failed, 'resync_tick_3')
+        self.assertTrue(any(n.startswith('NATIVE_GATE RESYNC_END ') and ' why=left ' in n for n in b.take_notices()))
+        # a client that never ends: stopped RESYNC_END_S after the word
+        b, _, now = measured_barrier(clients=2, kmax=2, stall_report_ms=100, stall_drop_ms=15000)
+        for tick in range(1, 3):
+            for s in (1, 2):
+                b.receive(state(s, tick, clients=2, epoch=1), address(s), now)
+        b.resync_word('2:-:-:-', now)
+        b.receive(f'NGLEAVE|1|{TOKEN}|1|1'.encode(), address(1), now+1)
+        b.poll(now+1.1)
+        self.assertIsNone(b.failed)
+        for tick in range(3, 6):   # player 2's game never heard the word: it plays on (its reports keep coming)
+            b.receive(state(2, tick, clients=2, epoch=1), address(2), now+relay.RESYNC_END_S)
+        out = b.poll(now+relay.RESYNC_END_S+1.5)
+        self.assertTrue(str(b.failed).startswith('resync_tick_'), b.failed)
+        self.assertIn(2, [s for s, _ in kinds(out, 'NGSTOP')])
+        self.assertTrue(any(' why=time ' in n for n in b.take_notices() if n.startswith('NATIVE_GATE RESYNC_END ')))
+
     def test_stand_ins_from_tick_0_under_the_adaptive_window(self):
         """A continued game without some of its saved players (hostslot, 7 Dec; before, the relay refused --stand-in with
         --adaptive and such a game never started): the stand-ins are dropped from proposal tick 0. Nobody waits for their

@@ -89,6 +89,13 @@ SYNC_VERSION = 1
 # The host removed this player (kick, --control-file): a last field of the NGSYNC the removed client hears with its NGDROP,
 # in the characters the gate's sync view takes (lockstep_sync_view.h); its page reads it (native_gate_probe.lua).
 SYNC_KICKED = b'|ee:dead'
+# The game restarts after a desync (--control-file 'resync W', docs/NETPLAY.md "Restart after a desync"): every NGSYNC
+# ends in SYNC_RESYNC and the host's word W: '1' the host's launcher saves the game to restart it, '2:<where>' it is saved
+# and the session ends now (<where>: the continued game's join code in hex, the host's lobby port in hex and its IPv4
+# addresses in hex, ':'-separated; '-' for none). '0' (the host cancelled, or the save failed) takes the field away.
+SYNC_RESYNC = b'|ee:5e5c'
+RESYNC_WORD = re.compile(r'(0|1|2(?::[0-9a-f,-]{0,110}){0,3})')
+RESYNC_END_S = 30.0   # after '2': every client still there is stopped this long after the word (most leave at once)
 SYNC_EVERY_S = 1.0
 # The report while a journaled game runs (--input-journal): a light checkpoint every REPORT_LIGHT_S, its states those of
 # the ticks within CHECKPOINT_STATES of the first desync and the last ones (Barrier.light_summary); the full report at
@@ -381,6 +388,9 @@ class Barrier:
         # player who continued it on its PC (it plays its own saved player there; docs/NETPLAY.md "Continued by any player").
         # The session ends with it (--end-with-host), and it is never removed (kick).
         self.host_slot = 1
+        # The restart after a desync (--control-file 'resync W', protocol 5): {'word', 'at', 'wall'} while the host's word
+        # is '1' or '2:...' (SYNC_RESYNC); after '2' the session ends once every client left, or RESYNC_END_S after it.
+        self.resync = None
 
     # ---- the dynamic step rate (native_gate_tick_rate.py) ----
     def enable_tick_dynamic(self, lo, hi, **policy):
@@ -772,7 +782,8 @@ class Barrier:
             fields.append(','.join(f'{s}:{share}' for s, share in sorted((held or {}).items())))
         if rate:
             fields.append(self.rate_note())
-        return '|'.join(fields).encode('ascii')
+        resync = getattr(self, 'resync', None)   # the restart after a desync: the host's word, last (SYNC_RESYNC)
+        return '|'.join(fields).encode('ascii')+(SYNC_RESYNC+b':'+resync['word'].encode('ascii') if resync else b'')
 
     def sync_packets(self, now, every=SYNC_EVERY_S):
         """The NGSYNC datagrams due now (one per client with an address, once every `every` seconds), or []."""
@@ -811,8 +822,8 @@ class Barrier:
     # ---- the host leaves (--end-with-host) ----
     def host_left_note(self, tick, now, remaining):
         """The host's slot was dropped at tick while `remaining` slots play on: with --end-with-host they get its seconds to save."""
-        if not self.host_left_s or self.host_left is not None or not remaining:
-            return
+        if not self.host_left_s or self.host_left is not None or not remaining or self.resync_ending():
+            return   # (the restart after a desync: the host's client leaves with everyone, no host-left save)
         self.host_left = {'tick': tick, 'at': now, 'wall': self.wall_at()}
         self.notices.append(f'NATIVE_GATE HOST_LEFT tick={tick} remaining={",".join(map(str, remaining))} '
                             f'ends_in_s={self.host_left_s:g} at={self.host_left["wall"]}')
@@ -830,6 +841,42 @@ class Barrier:
             return False
         self.failed = f'host_left_tick_{self.host_left["tick"]}'
         self.notices.append(f'NATIVE_GATE HOST_LEFT_END tick={self.released} after_s={waited:.0f} '
+                            f'why={"time" if still else "left"} at={self.wall_at()}')
+        return True
+
+    # ---- the restart after a desync (--control-file 'resync W') ----
+    def resync_ending(self):
+        return bool(self.resync and self.resync['word'].startswith('2'))
+
+    def resync_word(self, word, now):
+        """The host's word about the restart after a desync (RESYNC_WORD): '1' saving, '2:<where>' saved, every client ends
+        its session now (its page restarts the game), '0' none any more. Every client hears it in its next NGSYNC; the
+        datagrams for every client at once are returned. A word after '2' changes nothing."""
+        if self.failed or self.done or not RESYNC_WORD.fullmatch(word) or self.resync_ending():
+            return []
+        if word == '0':
+            if self.resync is not None:
+                self.notices.append(f'NATIVE_GATE RESYNC_CANCEL tick={self.released} at={self.wall_at()}')
+            self.resync = None
+        else:
+            self.resync = {'word': word, 'at': now, 'wall': self.wall_at()}
+            self.notices.append(f'NATIVE_GATE RESYNC_{"SAVING" if word == "1" else "ENDING"} tick={self.released} '
+                                f'word={word} at={self.resync["wall"]}')
+        gone = getattr(self, 'dropped', {}) or {}
+        return [(self.peers[s], self.sync_text(s)) for s in self.slots if s in self.peers and s not in gone and s not in self.left]
+
+    def resync_due(self, now):
+        """After '2': True once every client still in the session left (NGLEAVE: its page ended its session for the
+        restart) or RESYNC_END_S went by; the session fails 'resync_tick_T' and the caller stops whoever is still there."""
+        if not self.resync_ending() or self.failed or self.done:
+            return False
+        waited = now-self.resync['at']
+        gone = getattr(self, 'dropped', {}) or {}
+        still = [s for s in self.slots if s not in gone and s not in self.left]
+        if still and waited < RESYNC_END_S:
+            return False
+        self.failed = f'resync_tick_{self.released}'
+        self.notices.append(f'NATIVE_GATE RESYNC_END tick={self.released} after_s={waited:.0f} '
                             f'why={"time" if still else "left"} at={self.wall_at()}')
         return True
 
@@ -1731,7 +1778,8 @@ def main():
     control = {'next': 0.0, 'mtime': None, 'done': 0}
 
     def read_control(now):
-        """New lines of --control-file: 'kick K' (protocol 5's barrier.kick). Each line acts once, in order."""
+        """New lines of --control-file: 'kick K' (protocol 5's barrier.kick), 'resync W' (the restart after a desync:
+        barrier.resync_word). Each line acts once, in order."""
         try:
             mtime = args.control_file.stat().st_mtime_ns
         except OSError:
@@ -1749,6 +1797,9 @@ def main():
             if len(words) == 2 and words[0] == 'kick' and words[1].isdigit() and hasattr(barrier, 'kick'):
                 print(f'NATIVE_GATE RELAY CONTROL kick slot={words[1]}', flush=True)
                 out += barrier.kick(int(words[1]), now)
+            elif len(words) == 2 and words[0] == 'resync' and RESYNC_WORD.fullmatch(words[1]) and hasattr(barrier, 'kick'):
+                print(f'NATIVE_GATE RELAY CONTROL resync word={words[1]}', flush=True)
+                out += barrier.resync_word(words[1], now)
             elif words:
                 print(f'NATIVE_GATE RELAY CONTROL refused line={line[:40]!r}', flush=True)
         control['done'] = len(lines)

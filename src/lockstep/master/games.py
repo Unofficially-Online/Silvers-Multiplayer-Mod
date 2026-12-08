@@ -25,6 +25,11 @@ LAN_CANDIDATES_MAX = 16
 CLIENT_STATE = re.compile(r'[a-z_]{0,24}')
 GAMESTART = re.compile(r'[a-z0-9_]{1,64}')   # a game's start, as X4's gamestarts.xml names it
 TICK_LIMIT = 1 << 31
+# The host's word after a desync (POST .../resync, docs/NETPLAY.md "Restart after a desync (master)"): what its relay
+# hears in the control line 'resync <info>' (ticks, slots: digits, hex, ':', ',', '-'); never free text.
+RESYNC_INFO = re.compile(r'[0-9a-f:,-]{0,120}')
+# info's first word '2' ('2', '2:...', '2,...'; not '2f40'): the host saved, every client ends now (the game restarts)
+RESYNC_SAVED = re.compile(r'2(?![0-9a-f])')
 # A joiner's step (POST .../step, docs/NETPLAY.md "Joiner steps and the host's Start"): what it does now, shown on the
 # host's page instead of "Getting ready". Shown, never trusted for anything.
 STEPS = ('lookup', 'download', 'overlay', 'restart', 'x4', 'load', 'ready', 'error')
@@ -103,6 +108,8 @@ class Game:
     host_starts: bool = False  # the host's release starts the game itself (its Start): no automatic start when full
     away: dict = field(default_factory=dict)         # slot -> (step, monotonic time): left for a restart or an error
     removed: dict = field(default_factory=dict)      # ticket -> slot: players the host removed (kick); told so at their polls
+    restarting: bool = False  # the host restarts it after a desync (resync '2...'): once ended it is kept and its code
+                              # reserved for the restart limits.restart_keep_s (docs/NETPLAY.md "Restart after a desync")
 
     @property
     def present_slots(self):
@@ -228,6 +235,25 @@ def parse_new_game(body):
             'open_slots': tuple(sorted(open_slots)), 'want': want, 'direct': direct, 'lan': parse_lan(body.get('lan')),
             'gamestart': gamestart, 'adaptive': body.get('adaptive') is True, 'host_starts': body.get('host_starts') is True,
             'slot_keys': parse_slot_keys(body.get('slot_keys'), players_max, host_slot)}
+
+
+def parse_continues(value):
+    """A restarted game's continues ({"game_id": <16 hex>, "secret": <32 hex>}: the game it continues, with that game's
+    secret): (game_id, secret), or None without it."""
+    if value is None:
+        return None
+    require(isinstance(value, dict), 'continues: {game_id, secret} of the game it continues')
+    game_id, secret = value.get('game_id'), value.get('secret')
+    require(isinstance(game_id, str) and GAME_ID.fullmatch(game_id), 'continues.game_id: 16 lowercase hex digits')
+    require(isinstance(secret, str) and SECRET.fullmatch(secret), 'continues.secret: 32 lowercase hex digits')
+    return game_id, secret
+
+
+def parse_resync(body):
+    """POST .../resync's info: '' without it."""
+    info = body.get('info', '')
+    require(isinstance(info, str) and RESYNC_INFO.fullmatch(info), 'info: up to 120 of 0-9 a-f : , -')
+    return info
 
 
 def parse_slot_keys(value, players_max, host_slot=1):

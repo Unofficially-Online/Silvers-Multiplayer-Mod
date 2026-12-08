@@ -198,7 +198,7 @@ def relay_command(settings, port, token, run_dir, bind, addresses, allow_file, s
     return command
 
 
-CONTROL_FILE = 'control.txt'   # relay --control-file in the game's relay folder: the host's kick (master api_kick)
+CONTROL_FILE = 'control.txt'   # relay --control-file in the game's relay folder: the host's kick and resync (api_kick, api_resync)
 
 
 def kick(relay, slot):
@@ -206,6 +206,15 @@ def kick(relay, slot):
     try:
         with (Path(relay.run_dir) / CONTROL_FILE).open('a', encoding='ascii') as f:
             f.write(f'kick {int(slot)}\n')
+    except OSError:
+        pass
+
+
+def resync(relay, info):
+    """The host asks for a restart after a desync: one line 'resync <info>' for the relay (games.RESYNC_INFO)."""
+    try:
+        with (Path(relay.run_dir) / CONTROL_FILE).open('a', encoding='ascii') as f:
+            f.write(f'resync {info}\n')
     except OSError:
         pass
 

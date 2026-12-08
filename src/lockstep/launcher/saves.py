@@ -55,6 +55,7 @@ PLAYER_SAVED = re.compile(r'NATIVE_GATE PLAYER_SAVE saved name=([A-Za-z0-9_-]{1,
 LOCAL_SAVED = re.compile(r'NATIVE_GATE LOCAL_SAVE written name=([A-Za-z0-9_-]{1,40}-t\d+) tick=(\d+) file=(\S+) slot=([1-8]) '
                          r'save=([A-Za-z0-9_]{1,32}) ok=true')
 LOCAL_SETTLE_S = 5   # the local save's file unchanged this long: X4 has written it (its writer compresses on a job thread)
+LOCAL_WAIT_S = 60    # a run's end waits at most this long for the saves announced before it (Collector.finish)
 SAVE_SLOT = re.compile(r'NATIVE_GATE SAVE_SLOT name=(\S+) tick=(\d+) slot=([1-8]) player=(\S+) ship=(\S+) walking=([01]) '
                        r'inventory=(\S+) research=(\S+)(?: active=(\S+))?(?: chat=(\S+))?(?: post=([a-z][a-z0-9_]{0,39}|-))?(?: aboard=([a-z][a-z0-9_]{0,39}:\d+|-))?')
 ACTIVE = re.compile(r'([1-9]\d{0,4}):([A-Za-z0-9_]{1,40}|-)')   # slot k's active mission: its place in the list and its type
@@ -531,9 +532,22 @@ class Collector:
             self.write_sidecar(name, kind)
             self.log(f"{'save' if kind == 'player' else 'milestone'} {name}: gzipped to {gz.name}, {size / 1e6:.1f} MB")
 
-    def finish(self, timeout=600):
-        """At the run's end: the gzips still running finished (at most timeout seconds; a save not gzipped by then stays a
-        valid .xml with its sidecar) and noted."""
+    def finish(self, timeout=600, local_wait=LOCAL_WAIT_S, nap=1.0):
+        """At the run's end: every save announced but not yet collected waited for, at most local_wait seconds: a client's
+        own save after its session ended (LOCAL_SAVE: no gate hash, collected once X4 has written it; hl10b, 7 Dec: the
+        session ended with the connection, the run's result came at once and the save the page named was never collected)
+        and a person's, host-left or desync save whose file is not there yet (a player who closes X4 right after the ended
+        page); then the gzips still running finished (at most timeout seconds; a save not gzipped by then stays a valid
+        .xml with its sidecar) and noted."""
+        deadline, said = time.time() + local_wait, False
+        while self.milestone_pending:
+            self.milestone_poll()
+            if not self.milestone_pending or time.time() >= deadline:
+                break
+            if not said:
+                said = True
+                self.log(f'waiting for {len(self.milestone_pending)} save(s) to be written before the run ends')
+            time.sleep(nap)
         if self.zipper.busy():
             self.log(f'gzipping {self.zipper.busy()} save(s) before the run ends')
             if not self.zipper.wait(timeout):

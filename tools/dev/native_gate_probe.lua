@@ -1430,6 +1430,7 @@ end
 function ticklog.unwind(tick)
  if cfg.native_gate_fpc_base then ticklog.status('FPC_BASE',tick,gate.fpc_base_status,'fpc base status unavailable') end
  if cfg.native_gate_head_own then ticklog.status('HEAD_OWN',tick,gate.head_own_status,'head own status unavailable') end
+ if cfg.native_gate_timed_sweep and X4LAN_TIMED_SWEEP then X4LAN_TIMED_SWEEP(tick) end
  if cfg.native_gate_map_watch and X4LAN_MAP_WATCH then X4LAN_MAP_WATCH(tick) end
  if ticklog.scope_flags then ticklog.status('SCOPE_FLAGS',tick,gate.scope_flags_status,'scope flags status unavailable') end
  if ticklog.traffic_signal then ticklog.status('TRAFFIC_SIGNAL',tick,gate.traffic_signal_status,'traffic signal status unavailable') end
@@ -3628,6 +3629,17 @@ end
 -- driven ship (the occupied player ship is not a fixture) reaches the relay at once.
 -- native_gate_map_watch (diagnostic): this client's map and player camera (gate.map_watch, lockstep_map_watch.h) beside every
 -- slot ship's heading (radians), one row a step, written at once.
+-- native_gate_timed_sweep: its status row, and in 'observe' each sweep made in a client's own scope (TIMED_SWEEP_ROW).
+function X4LAN_TIMED_SWEEP(tick)
+ ticklog.status('TIMED_SWEEP',tick,gate.timed_sweep_status,'timed sweep status unavailable')
+ if not gate.timed_sweep_row then return end
+ ticklog.timed_sweep_next=ticklog.timed_sweep_next or 0
+ for _=1,4096 do
+  local row=gate.timed_sweep_row(ticklog.timed_sweep_next)
+  if not row then break end
+  log('TIMED_SWEEP_ROW '..row);ticklog.timed_sweep_next=ticklog.timed_sweep_next+1
+ end
+end
 function X4LAN_MAP_WATCH(tick)
  if not ticklog.map_watch_armed then   -- armed at its first row (the frame function: LuaJIT's size limit)
   ticklog.map_watch_armed=true
@@ -7615,6 +7627,12 @@ function ticklog.arm_fpc_base()
     gate.fpc_base(cfg.native_gate_fpc_base=='observe' and 2 or 1)==1,
    'fpc base refused '..tostring(gate.fpc_base_status and gate.fpc_base_status()))
   log('FPC_BASE_ARMED '..tostring(gate.fpc_base_status()))
+ end
+ if cfg.native_gate_timed_sweep then   -- an object's timed influences are swept by the simulation alone (lockstep_timed_sweep.h)
+  assert((cfg.native_gate_timed_sweep==true or cfg.native_gate_timed_sweep=='observe') and gate.timed_sweep and gate.timed_sweep_status and
+    gate.timed_sweep(cfg.native_gate_timed_sweep=='observe' and 2 or 1)==1,
+   'timed sweep refused '..tostring(gate.timed_sweep_status and gate.timed_sweep_status()))
+  log('TIMED_SWEEP_ARMED '..tostring(gate.timed_sweep_status()))
  end
  if cfg.native_gate_head_own then
   assert((cfg.native_gate_head_own==true or cfg.native_gate_head_own=='observe') and gate.head_own and gate.head_own_status and
@@ -12681,6 +12699,9 @@ local function mp_menu_end_words(cause,reason)
   return 'You left the multiplayer session.','The other players play on without you.'
  end
  local w=mp_menu.watch
+ if cause=='resync' then   -- the restart after a desync (the relay's SYNC_RESYNC '2': the host's game is saved)
+  return 'Out of sync.','The game is saved and restarted for everyone, about 3 minutes: X4 closes and comes back into the game by itself.'
+ end
  if cause=='host_left' then
   local saved=type(ticklog)=='table' and ticklog.host_left_saved or nil
   return 'The host left the game.',(saved and saved.name) and
@@ -12707,7 +12728,8 @@ local function mp_menu_end_words(cause,reason)
   return MP_END_TITLE,'Your game did not keep up with the others, so the session went on without it.'
  end
  if MP_END_CONNECTION[reason] then
-  return MP_END_TITLE,'The connection to the other players was lost.'
+  return MP_END_TITLE,'The connection to the other players was lost.'..((w and w.saved) and
+   (' This game was saved on this PC ('..w.saved..'): it is under Continue a game on the Multiplayer page.') or '')
  end
  return MP_END_TITLE,'This game stopped taking part: one of the multiplayer checks failed.'
 end
@@ -12773,6 +12795,22 @@ local function mp_menu_end(cause,reason)
  end
  if cause=='stop' and mp_menu.watch and mp_menu.watch.host_left then   -- the relay's stop after the host left
   cause='host_left'
+ end
+ -- The connection broke with an error instead of going silent (hl10, 7 Dec: the host's X4, launcher and relay ended, the
+ -- joiner's gate stopped at once with reason 8, a socket error, and its game was not saved): this client saves its own
+ -- world as the relay's silence does (ticklog.local_save; its gate stopped already). The ended page names the save.
+ if cause=='stop' and MP_END_CONNECTION[tonumber(reason) or 0] and cfg.native_gate_host_left~=false and type(ticklog)=='table'
+   and ticklog.local_save then
+  local w=mp_menu.watch
+  if not w then w={};mp_menu.watch=w end
+  if w.saved==nil then
+   local tick=tonumber(mp_menu_state().issued) or 0
+   local ok,write=pcall(ticklog.local_save,tick)
+   local saved_ok,name=false,nil
+   if ok and type(write)=='function' then saved_ok,name=pcall(write) end
+   w.saved=saved_ok and name or false
+   log('CONNECTION_ERROR_SAVE slot='..tostring(cfg.slot)..' reason='..tostring(reason)..' saved='..tostring(w.saved or '-')..' tick='..tick)
+  end
  end
  local title,text=mp_menu_end_words(cause,reason)
  mp_menu.ended={cause=cause,reason=tonumber(reason) or 0,title=title,text=text,idle=0,frames=0}
@@ -12872,6 +12910,75 @@ end
 --     stopped, its own world saved (ticklog.local_save) and its session ended (cause lost). A client that is catching up
 --     is left alone, and with reconnect on (gate.reconnect_status, resync games) the limit waits out its 600 s.
 local MP_HOST_LEFT_WAIT_S=100
+-- The restart after a desync (docs/NETPLAY.md "Restart after a desync"): the relay's NGSYNC ends in SYNC_RESYNC
+-- ('|ee:5e5c:<word>') with the host's word: '1' the host's launcher saves the game to restart it (a notice), '2:<where>'
+-- it is saved: this client stops its gate and ends its session (cause resync; its launcher closes X4 and joins the
+-- continued game, <where> in its log row says where), the field gone again after '1': the restart was called off.
+mp_menu.resync={}
+function mp_menu.resync_notice(text,color)   -- (table fields: the chunk's locals are near LuaJIT's 200)
+ mp_menu_notice(text)
+ if X4LAN_CHAT and X4LAN_CHAT.started then pcall(X4LAN_CHAT.notice,text,color or 'text_warning','resync') end
+end
+function mp_menu.resync_watch(slot,tick)
+ local ok,text=pcall(function() return gate.sync_view and tostring(gate.sync_view() or '') or '' end)
+ local word=ok and text:match('|ee:5e5c:([%x:,%-]*)$') or nil
+ local r=mp_menu.resync
+ if word~=r.word then
+  local before=r.word
+  r.word=word
+  log('RESYNC_WORD slot='..tostring(slot)..' word='..tostring(word or '-')..' at='..tostring(tick))
+  if word=='1' then
+   mp_menu.resync_notice('Out of sync. The game is saved and restarted for everyone, about 3 minutes.')
+  elseif word==nil and before=='1' then
+   mp_menu.resync_notice('The restart was called off: the game goes on out of sync.')
+  end
+ end
+ if word and word:sub(1,1)=='2' then
+  log('RESYNC_END_SEEN slot='..tostring(slot)..' where='..(word:sub(3)~='' and word:sub(3) or '-')..' at='..tostring(tick))
+  pcall(gate.stop)
+  mp_menu_end('resync',0)
+  return true
+ end
+ return false
+end
+-- The session page's Resync section (X4LAN_RESYNC_UI; the lobby page file's UI.resync_rows) for the restart after a
+-- desync: its phase from this PC's launcher (the lobby state's resync: phase, text, running), the host's Resync (the
+-- desync save asked now if it was not yet, then RESYNC to its launcher) and Cancel (RESYNC|cancel). A resync module of
+-- its own (an overlay's) keeps its table.
+if X4LAN_RESYNC_UI==nil then
+ X4LAN_RESYNC_UI={
+  state=function()
+   local now=type(getElapsedTime)=='function' and tonumber((getElapsedTime())) or 0
+   local r=mp_menu.resync
+   if not r.read_at or now-r.read_at>=1 or now<r.read_at then
+    r.read_at=now
+    local st=mp_menu_read_lobby()
+    r.state=type(st)=='table' and type(st.resync)=='table' and st.resync or nil
+   end
+   local s=r.state or {}
+   local view=X4LAN_SYNCVIEW
+   local flagged=(type(view)=='table' and tonumber(view.out_first)~=nil) or s.phase=='flagged'
+   local phase=s.phase~='flagged' and s.phase or nil
+   return {flagged=flagged,running=r.word=='1' or s.running==true,phase=phase,text=s.text,why=s.why,slot=mp_host_slot()}
+  end,
+  start=function()
+   if mp_menu_slot()~=mp_host_slot() then return false,'host_only' end
+   local w=mp_menu.watch
+   local tick=tonumber(mp_menu_state().issued) or 0
+   if w and not w.desync_asked and type(ticklog)=='table' and ticklog.desync_save then
+    w.desync_asked=tick
+    pcall(ticklog.desync_save,tick,tick)
+   end
+   mp_menu_request('RESYNC')
+   return true
+  end,
+  cancel=function()
+   if mp_menu_slot()~=mp_host_slot() then return false,'host_only' end
+   mp_menu_request('RESYNC|cancel')
+   return true
+  end,
+ }
+end
 local MP_RELAY_SILENT_S=60
 local MP_RELAY_SILENT_RECONNECT_S=660
 local MP_RELAY_SILENT_HOLD_S=3      -- the silence must last this long in this client's own frames (not one long hitch)
@@ -12898,6 +13005,9 @@ local function mp_menu_session_watch()
  end
  local now=type(getElapsedTime)=='function' and tonumber((getElapsedTime())) or 0
  local slot,mask,tick=mp_menu_slot(),dropped,tonumber(status.issued) or 0
+ if mp_menu.resync_watch(slot,tick) then   -- the restart after a desync ends this session (before the host's drop is read)
+  return
+ end
  -- the host's save at the game's first desync (the sync view's first differing step: X4LAN_SYNCVIEW.out_first)
  local view=X4LAN_SYNCVIEW
  if slot==host and not w.desync_asked and cfg.native_gate_desync_save~=false and type(view)=='table' and tonumber(view.out_first) then
@@ -13244,7 +13354,7 @@ local function mp_menu_draw_native(ftable)
     mp_menu_refresh()
    end
   end
-  info.resync={host=mp_menu_slot()==1,state=rs.state,start=call('start'),cancel=type(rs.cancel)=='function' and call('cancel') or nil}
+  info.resync={host=mp_menu_slot()==mp_host_slot(),state=rs.state,start=call('start'),cancel=type(rs.cancel)=='function' and call('cancel') or nil}
  end
  if type(ticklog)=='table' and type(ticklog.save_status)=='function' then   -- the Save section (a session overlay's saves)
   info.save_status=ticklog.save_status

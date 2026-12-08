@@ -269,7 +269,7 @@ class MasterClient:
 
     def create_game(self, name, public, release, players_max, session_sha256, open_slots=(), want='auto',
                     direct=None, lan=None, gamestart='', adaptive=False, pings=None, slot_keys=None, host_starts=True,
-                    host_slot=1):
+                    host_slot=1, continues=None):
         """{game_id, code, secret, host_ticket, slot} (and host_slot from a master since 7 Dec). gamestart: the session's start, for the public list (a master
         before 26 Nov leaves it out). adaptive: the session can run the adaptive window, so the master's relay may run it
         (a master before 1 Dec ignores it and runs the fixed window; its start then does not say adaptive).
@@ -277,7 +277,10 @@ class MasterClient:
         leaves it out and gives the slots in join order). host_starts: a full game waits for the host's Start (a master
         before 1 Dec starts a full game by itself, as it did). host_slot: a continued game hosted by its player K
         (hostslot, 7 Dec; slot_keys may then name slot 1); a master before 7 Dec ignores it, answers no host_slot and
-        has the host in slot 1 (the launcher then plays player 1, as before)."""
+        has the host in slot 1 (the launcher then plays player 1, as before).
+        continues: {game_id, secret} of the game this one restarts after a desync (0.26.3): the master gives it that
+        game's code if it can. A master that answers rejoin: 1 takes it and POST .../resync (resync()); an older master
+        ignores it and gives a new code."""
         body = {'name': name, 'public': bool(public), 'release': release, 'players_max': players_max,
                 'session_sha256': session_sha256, 'open_slots': list(open_slots), 'want': want, 'direct': direct,
                 'lan': lan}
@@ -293,6 +296,8 @@ class MasterClient:
             body['host_starts'] = True
         if host_slot != 1:
             body['host_slot'] = int(host_slot)
+        if continues:
+            body['continues'] = {'game_id': continues['game_id'], 'secret': continues['secret']}
         return self._call('POST', '/games', body=body)
 
     def upload(self, game_id, secret, name, path):
@@ -446,6 +451,12 @@ class MasterClient:
     def kick(self, game_id, secret, slot):
         """The host removes the player of `slot` (a master before 0.26.3 answers not_found)."""
         return self._call('POST', f'/games/{_segment(game_id)}/kick', body={'secret': secret, 'slot': int(slot)}, auth=secret)
+
+    def resync(self, game_id, secret, info=''):
+        """After a desync the host restarts the game for everyone: a relay-mode game's relay hears 'resync <info>'
+        (info: up to 120 of 0-9 a-f : , -). Only a master whose create answered rejoin: 1 has it (an older one answers
+        not_found)."""
+        return self._call('POST', f'/games/{_segment(game_id)}/resync', body={'secret': secret, 'info': info}, auth=secret)
 
     def delete(self, game_id, secret):
         return self._call('DELETE', f'/games/{_segment(game_id)}', body={'secret': secret}, auth=secret)

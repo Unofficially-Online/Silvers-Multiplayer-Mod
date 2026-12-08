@@ -75,8 +75,21 @@ class JoinJob(netplay.Job):
             self.install(files)   # a drop-in joiner's X4 is started by the hot join, with the join save
         self.ready(game)
         start = self.wait_for_master_start(game, files, hint)
+        self.flow.session_info['rejoin'] = self.rejoin_info(start, game)   # a restart after a desync (rejoin.py)
         self.flow.begin_session(start)
         self.in_session(start, game)
+
+    def rejoin_info(self, start, game):
+        """What this PC's next round needs to join the game again after a restart after a desync (rejoin.next_round): the
+        game's code (a master game), the host's address this PC reached and its lobby port (direct, LAN), a LAN game's
+        token (the host keeps it), the old game's id (a lookup that still finds it is too early)."""
+        lan = start.mode == 'lan'
+        info = game.get('info') if isinstance(game.get('info'), dict) else {}
+        lan_info = info.get('lan') if isinstance(info.get('lan'), dict) else {}
+        tcp_port = game.get('tcp_port') or lan_info.get('tcp_port') or (start.port + 1)
+        return {'role': 'join', 'mode': start.mode, 'slot': start.slot, 'code': '' if lan else str(game.get('code') or ''),
+                'token': str(game.get('token') or '') if lan else '', 'game_id': str(game.get('game_id') or ''),
+                'address': start.relay_host if start.mode in ('direct', 'lan') else '', 'tcp_port': int(tcp_port or 0)}
 
     def master_files(self, code=None, game_id=None, listed=None):
         """The game at the master joined (a ticket and a slot; left again when the job ends) and its session here: the
@@ -111,13 +124,25 @@ class JoinJob(netplay.Job):
     def look_up(self, master, code, game_id, listed):
         errors = netplay.master_error_types(self.net)
         self.show('joining', f'Looking up {code}...' if code else 'Looking up the game...')
-        try:
-            if code:
-                info = master.code(code)
-            else:
-                info = listed or self.find_listed(master, game_id)
-        except errors as error:
-            raise netplay.JobFailed('The master server does not know this game:', netplay.error_why(error)) from None
+        while True:
+            try:
+                if code:
+                    info = master.code(code)
+                else:
+                    info = listed or self.find_listed(master, game_id)
+            except errors as error:
+                if self.rejoining() is None or not code:
+                    raise netplay.JobFailed('The master server does not know this game:', netplay.error_why(error)) from None
+                info = None
+            waiting = self.rejoining()
+            old = waiting[0] if waiting else ''
+            if waiting and code and (info is None or (old and str((info or {}).get('game_id')) == old)):
+                # the round after a restart: the host is still preparing the continued game (or the old one is not gone)
+                self.show('joining', 'Restarting after the desync: waiting for the host to open the continued game...',
+                          f'Asking again every {HOST_OPEN_EVERY_S} s, for at most {int(waiting[1] - time.monotonic())} s more.')
+                self.sleep(HOST_OPEN_EVERY_S)
+                continue
+            break
         if not isinstance(info, dict) or not netplay.GAME_ID.fullmatch(str(info.get('game_id') or '')):
             raise netplay.JobFailed('The master server sent no game for this code.')
         return info
@@ -374,7 +399,20 @@ class JoinJob(netplay.Job):
 
     # ---- a LAN game ----
     def join_lan(self, target):
-        joined = self.lan_files(target)
+        while True:
+            try:
+                joined = self.lan_files(target)
+                break
+            except netplay.JobFailed as error:
+                waiting = self.rejoining()
+                if waiting is None:
+                    raise
+                # the round after a restart: the host's continued game is not open to this join yet (its lobby before
+                # its code, a refusal): asked again until the wait is over
+                self.flow.log(f'netplay: the continued game is not open yet ({" ".join(error.lines)[:120]}): asking again')
+                self.show('joining', 'Restarting after the desync: waiting for the host to open the continued game...',
+                          f'Asking again every {HOST_OPEN_EVERY_S} s, for at most {int(waiting[1] - time.monotonic())} s more.')
+                self.sleep(HOST_OPEN_EVERY_S)
         if joined is None:   # the host's game is the master's: joined by its code (refused)
             return
         sock, lines, game, files = joined
@@ -383,6 +421,8 @@ class JoinJob(netplay.Job):
         self.tell_step('ready')
         start = self.wait_for_lan_start(lines, game, files)
         sock.close()
+        game['tcp_port'] = self.lan_port
+        self.flow.session_info['rejoin'] = self.rejoin_info(start, game)   # a restart after a desync (rejoin.py)
         self.flow.begin_session(start)
         self.in_session(start, game)
 
@@ -418,6 +458,7 @@ class JoinJob(netplay.Job):
         self.show('joining', 'Joining the host\'s game...')
         timeout = ONE_ADDRESS_TIMEOUT_S if len(target.addresses) == 1 else netlan.CONNECT_TIMEOUT_S
         sock, address, tcp_port = self.reach_host(target.addresses, timeout)
+        self.lan_port = tcp_port
         self.on_end(sock.close)
         self.on_end(lambda: self.lan_leaving(sock))
         hello = {'join': 1, 'release': self.config.release, 'kit': self.config.kit.kit_id, 'token': target.token or None,
@@ -462,6 +503,18 @@ class JoinJob(netplay.Job):
             return
         raise netplay.JobFailed('The host refused:', str(answer.get('why') or 'no reason given')[:netplay.LINE_MAX_CHARS])
 
+    def rejoining(self):
+        """The round after a restart after a desync: (old game id, deadline) while the continued game may still be in the
+        making (rejoin.REJOIN_WAIT_S from this round's start), else None."""
+        from . import rejoin
+        info = getattr(self.config, 'rejoin', None)
+        if not isinstance(info, dict):
+            return None
+        began = info.setdefault('began', time.monotonic())
+        if time.monotonic() - began > rejoin.REJOIN_WAIT_S:
+            return None
+        return str(info.get('game_id') or ''), began + rejoin.REJOIN_WAIT_S
+
     def admitted(self, answer, address):
         slot = answer.get('slot')
         clients = answer.get('clients')
@@ -472,10 +525,21 @@ class JoinJob(netplay.Job):
         return {'slot': slot, 'clients': clients, 'token': token, 'address': address, 'code': '',
                 'network': {'mode': 'lan', 'mapping': 'none'}, 'name': address}
 
+    @staticmethod
+    def hosts_own(own, answer):
+        """The host plays this kit's own session, not another one made with the same kit (a continued game, e.g. the
+        restart after a desync: rj2a, 7 Dec, the joiner loaded the kit's first session beside the host's continued one and
+        the game parted at step 0): the offered session save is the kit's, or the host offers no files (an older host)."""
+        files = answer.get('files') if isinstance(answer.get('files'), dict) else None
+        offered = (files or {}).get(netkit.SESSION_SAVE)
+        if not isinstance(offered, dict) or not offered.get('sha256'):
+            return True
+        return str(offered['sha256']) == str(own.sha256 or '')
+
     def lan_session(self, answer, game, address):
         """The host's own playtest kit: this PC has the session. Otherwise the host's file service has it."""
         own = self.flow.backend.kit_session()
-        if own is not None and answer.get('kit') and answer.get('kit') == self.config.kit.kit_id:
+        if own is not None and answer.get('kit') and answer.get('kit') == self.config.kit.kit_id and self.hosts_own(own, answer):
             self.check_dlcs(own.snapshot)
             return own
         files = answer.get('files')

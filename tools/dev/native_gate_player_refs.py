@@ -143,7 +143,8 @@ def scan(save, objects):
     in_vars = None                    # 'cue', 'md' or None
     ai_script, ai_entity, ai_rows, ai_target = None, None, [], None
     mission = None
-    opener = gzip.open if str(save).endswith('.gz') else open
+    import io   # GzipFile's own readline is Python per line: through a C buffer (a continue's time, 7 Dec)
+    opener = (lambda path, mode: io.BufferedReader(gzip.GzipFile(path, mode), 1 << 20)) if str(save).endswith('.gz') else open
     with opener(save, 'rb') as source:
         for n, line in enumerate(source, 1):
             text = line.strip()

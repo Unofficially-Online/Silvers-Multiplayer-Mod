@@ -88,7 +88,7 @@ class Unit(unittest.TestCase):
 
     def test_the_module_compiles_inside_both_gates(self):
         """Integration preview for the direct links: the headers next to the full Windows gate
-        (lockstep_gate.c) and Linux gate (gate_linux.c) translation units, with their flags."""
+        (lockstep_gate.c) translation unit, with its flags. (The native Linux gate is no longer built: Windows only.)"""
         zig = built()['zig']
         if not zig:
             self.skipTest('needs Zig')
@@ -96,12 +96,10 @@ class Unit(unittest.TestCase):
                  'int r=nat_link_open(&l,&c,0,0)!=0;nat_link_close(&l);return r;}\n')
         with tempfile.TemporaryDirectory() as tmp:
             for name, gate, flags in (
-                    ('win', 'lockstep_gate.c', ['-target', 'x86_64-windows-gnu', '-mcx16', '-std=c11', '-fms-extensions']),
-                    ('linux', 'linux/gate_linux.c', ['-target', 'x86_64-linux-gnu.2.17', '-std=gnu11', '-Wno-misleading-indentation',
-                                                     '-mcx16', '-fPIC', '-fvisibility=hidden', '-I', str(ENGINE/'linux')])):
+                    ('win', 'lockstep_gate.c', ['-target', 'x86_64-windows-gnu', '-mcx16', '-std=c11', '-fms-extensions']),):
                 unit = Path(tmp)/f'gate_nat_{name}.c'
                 unit.write_text(f'#include "{gate}"\n#include "lockstep_nat_net.h"\n{probe}')
-                # Both gates include the wire crypto (lockstep_wire_crypto_gate.h: Monocypher) and the NAT core.
+                # The gate includes the wire crypto (lockstep_wire_crypto_gate.h: Monocypher) and the NAT core.
                 monocypher = ROOT/'third_party/monocypher-4.0.2/src'
                 subprocess.run([zig, 'cc', *flags, '-O2', '-Wall', '-Wextra', '-Werror', '-ffp-contract=off', '-I', str(ENGINE),
                                 '-I', str(monocypher), '-I', str(monocypher/'optional'),

@@ -203,6 +203,8 @@ def parse_request(text):
     text = text.strip()
     if not text or len(text.encode('utf-8')) > REQUEST_MAX_BYTES:
         return None
+    if text in ('RESYNC', 'RESYNC|cancel'):   # the host's Resync and Cancel on the session page (rejoin.py)
+        return Request('RESYNC', on=text == 'RESYNC')
     if text in SIMPLE_REQUESTS:
         return Request(text)
     kick = re.fullmatch(r'KICK\|([1-8])', text)   # the host's Remove of a player (its page: lobby or session; never its own slot)
@@ -280,6 +282,8 @@ def request_text(request):
         return f'JOIN{request.slot}'
     if request.kind == 'KICK':
         return f'KICK|{request.slot}'
+    if request.kind == 'RESYNC':
+        return 'RESYNC' if request.on else 'RESYNC|cancel'
     if request.kind == 'STEAMPLAY':
         return f'STEAMPLAY|{1 if request.on else 0}'
     if request.kind == 'REPORT':
@@ -541,6 +545,9 @@ class FlowConfig:
     # A continued game: its Start by itself this many seconds after hosting, with whoever is there and ready (the host alone
     # too); 0: the host's Start (x4ls host --continue ID --start-after S: a rig, or a PC that only holds the game).
     start_after: int = 0
+    # The round after a restart after a desync (rejoin.py, netlobby.run): what the old session's job left (its game's
+    # code, token, id and secret, the players' names); None in a first round.
+    rejoin: dict | None = None
 
 
 class Cancelled(Exception):
@@ -1154,8 +1161,14 @@ class Flow:
             return ''
 
     def name_key(self):
-        from . import savedgames
-        return savedgames.name_key(self.chat_name())
+        """This player's key for its slot in a continued game: its chat name's; in the round after a restart after a
+        desync without a chat name, its old slot's (rejoin.slot_key: the host gives every nameless slot that key)."""
+        from . import rejoin, savedgames
+        key = savedgames.name_key(self.chat_name())
+        again = getattr(getattr(self, 'config', None), 'rejoin', None)
+        if not key and isinstance(again, dict) and again.get('role') == 'join' and str(again.get('slot') or '').isdigit():
+            key = rejoin.slot_key(int(again['slot']))
+        return key
 
     def saved_games_folder(self):
         read = getattr(self.backend, 'saved_games_folder', None)
@@ -1274,6 +1287,13 @@ class Flow:
             return
         if request.kind == 'REPORTNOTICE':
             self.seen_report_notice()
+            return
+        if request.kind == 'RESYNC':   # the host's Resync / Cancel: the running session's restart after a desync
+            watch = self.session_info.get('rejoin_watch')
+            if watch is not None:
+                watch.request(request.on)
+            else:
+                self.log('netplay: RESYNC without a running session')
             return
         if request.kind in ('STEAMPLAY', 'STEAMRESTART', 'SINGLEPLAYER'):
             self.steam_request(request, job)

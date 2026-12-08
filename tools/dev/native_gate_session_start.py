@@ -750,8 +750,9 @@ def capture_command(spec, overlay, collect, lane_tool=LANE_TOOL, base=LANE_BASE,
 # ---------------------------------------------------------------- register
 
 def _stream(path):
+    import io
     stack = []
-    with gzip.open(path, 'rb') as source:
+    with io.BufferedReader(gzip.GzipFile(path, 'rb'), 1 << 20) as source:
         for event, element in ET.iterparse(source, events=('start', 'end')):
             if event == 'start':
                 stack.append(element)

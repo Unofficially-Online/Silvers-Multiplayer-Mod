@@ -671,6 +671,18 @@ function M.poll_lobby()
  for k in pairs(now) do M.left[k]=nil end
  M.lobby_slots=now
  M.report_news(state)
+ M.resync_news(state)
+end
+-- The restart after a desync (docs/NETPLAY.md "Restart after a desync"): the launcher's resync news in the chat once per
+-- kind (state.resync.news: 'back' in the continued game, after the restart).
+M.resync_told={}
+function M.resync_news(state)
+ local r=type(state.resync)=='table' and state.resync or nil
+ local news=r and type(r.news)=='string' and r.news or nil
+ if news and news~='' and not M.resync_told[news] then
+  M.resync_told[news]=true
+  M.notice(news,r.phase=='back' and 'text_positive' or 'text_warning','resync')
+ end
 end
 -- Problem reports (docs/NETPLAY.md): the launcher's state says the game went out of step, or another player sent a
 -- report: one line each in this client's chat, pointing at the in-session page's Send report.

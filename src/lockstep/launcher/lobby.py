@@ -76,6 +76,7 @@ class LobbyOptions:
     restarted: str = ''        # the Steam helper's hand-over: the game this X4 restarted for (its page says so)
     auto_start: bool = False   # x4ls host (a rig): a full game starts without the host's Start (also with --auto)
     start_after: int = 0       # x4ls host --continue --start-after S: the continued game starts S s after hosting with whoever is ready
+    rejoin: dict | None = None  # the round after a restart after a desync (netlobby.run, rejoin.py): the old session's game
     page_first: bool = False   # test: X4 opens on the page before a first host or join (taken in place: no restart)
     single_player_mark: Path | None = None   # helper.pyw --steam-play: the page's Single-player writes this file and the
                                              # lobby ends (X4 then starts with Steam's own command line)

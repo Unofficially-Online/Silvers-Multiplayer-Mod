@@ -22,6 +22,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      # Zig for the C cross-checks of the suite (portable math, decimals, the input codec, NAT traversal).
       - name: Install pinned Zig
         run: |
           curl -sSfL "https://ziglang.org/download/0.15.2/zig-x86_64-linux-0.15.2.tar.xz" -o "$RUNNER_TEMP/zig.tar.xz"
@@ -34,13 +35,10 @@ jobs:
           cargo test --locked --manifest-path src/rust/Cargo.toml
       - name: Bootstrap
         run: python3 tools/dev/bootstrap.py
-      # The Linux gate and the relay's wire crypto library (libx4mp_wire_crypto.so): the crypto
-      # tests load the library instead of skipping.
-      - name: Linux gate and wire crypto build
-        run: python3 tools/dev/build_native_gate_linux.py --zig "$X4LAN_ZIG"
       # Every skip fails the run unless its reason names something a hosted runner
       # cannot have (Egosoft files and data derived from them are never in the repository).
-      # Each skip is printed with its reason.
+      # Each skip is printed with its reason. The native Linux gate is not built (Windows only
+      # since 4 Dec 2026); the wire crypto tests run in the gate job, on the Windows library.
       - name: Check
         run: >-
           .venv/bin/python tools/dev/check.py
@@ -60,6 +58,10 @@ jobs:
           --allow-skip 'Win32 window input: Windows only'
           --allow-skip 'NTFS junctions: Windows only'
           --allow-skip 'the real ledger'
+          --allow-skip 'X4LAN_X4_GAME'
+          --allow-skip 'X4LAN_MD_XSD'
+          --allow-skip 'Windows PowerShell: Windows only'
+          --allow-skip 'wire crypto library missing'
 
   gate:
     name: Lockstep gate build (Windows, Zig 0.15.2)
@@ -88,6 +90,14 @@ jobs:
       - name: Build x4lan_gate_64.dll (-Werror)
         run: python -B tools/dev/build_native_gate.py --zig "$env:X4LAN_ZIG"
         shell: pwsh
+      # The relay's wire crypto library, built beside the gate (x4mp_wire_crypto.dll), against its known
+      # answers and an independent reference (cryptography, pinned in requirements-dev.txt). No skip passes.
+      - name: Wire crypto tests
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check cryptography==44.0.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -c "import sys, unittest; r = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.discover('tests', pattern='test_native_gate_crypto.py')); sys.exit(0 if r.wasSuccessful() and r.testsRun and not r.skipped else 1)"
 
   # Views and profiles are removed through real NTFS junctions here. Python 3.10 and 3.11 have no
   # Path.is_junction, and there a view's cleanup once deleted the game's files through a junction.

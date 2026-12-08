@@ -85,6 +85,40 @@ class CollectorTests(unittest.TestCase):
         self.assertTrue(data['clients']['1']['verified'])
         self.assertIn('2', data['slots'])
 
+    def test_the_runs_end_waits_for_a_local_save_just_announced(self):
+        """hl10b (7 Dec): the session ended with the connection and the run's result came at once; the save the ended page
+        named was announced but not yet settled, so it was never collected. finish() waits for it (at most local_wait)."""
+        path = self.profiles[1] / 'save_010.xml.gz'
+        path.write_bytes(b'world of client 2 when its host crashed')
+        self.keeper.line(1, '[X4LAN] NATIVE_GATE LOCAL_SAVE written name=connection-lost-t3346 tick=3346 '
+                            'file=save_010.xml.gz slot=2 save=save_010 ok=true at=3346', self.profiles[1])
+        self.keeper.poll()
+        folder = Path(self.dir.name) / 'run/saves/player'
+        self.assertFalse(folder.exists())
+        with mock.patch.object(saves, 'LOCAL_SETTLE_S', 0.2):
+            self.keeper.finish(local_wait=10, nap=0.05)
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), ['connection-lost-t3346.json', 'connection-lost-t3346.xml.gz'])
+        self.assertIn('waiting for 1 save(s) to be written before the run ends', self.log)
+        # a host-left (or desync, or a person's) save whose file is not there yet as the run ends (its player closed X4
+        # right after the ended page): the same wait
+        body = b'world when the host left'
+        row = (f'[X4LAN] NATIVE_GATE PLAYER_SAVE saved name=host-left-t2616 tick=2616 file=mpsave/s2616.xml.gz bytes={len(body)} '
+               f'sha256={hashlib.sha256(body).hexdigest()} ms=2400 slot=2 save=hostleft at=2618')
+        self.assertTrue(self.keeper.line(1, row, self.profiles[1]))
+        self.keeper.poll()
+        self.assertNotIn('host-left-t2616.xml.gz', [p.name for p in folder.iterdir()])
+        import threading
+        threading.Timer(0.3, lambda: (self.profiles[1] / 'mpsave/s2616.xml.gz').write_bytes(body)).start()
+        self.keeper.finish(local_wait=10, nap=0.05)
+        self.assertIn('host-left-t2616.xml.gz', [p.name for p in folder.iterdir()])
+        self.assertEqual(self.keeper.summary()['player_saves'], ['connection-lost-t3346', 'host-left-t2616'])
+        # a file that never comes: the wait ends (its tries, or local_wait)
+        self.keeper.line(1, '[X4LAN] NATIVE_GATE LOCAL_SAVE written name=connection-lost-t5000 tick=5000 '
+                            'file=save_011.xml.gz slot=2 save=save_011 ok=true at=5000', self.profiles[1])
+        started = time.time()
+        self.keeper.finish(local_wait=0.5, nap=0.05)
+        self.assertLess(time.time() - started, 5)
+
     def test_one_file_per_milestone_with_every_clients_hash_and_the_slots(self):
         bodies = {1: b'world as client 1 saved it', 2: b'world as client 2 saved it'}
         for client in (2, 1):   # client 2's row first: client 1's file is kept all the same
@@ -402,7 +436,9 @@ class ContinueTests(unittest.TestCase):
                  '<value name="$CurrentPlayerShip" type="component" value="[0x69534]"/>', '</vars>', '</cue>', '</script>']
         text = save_text(2).replace('<md>\n', '<refs type="list">\n<ref id="40"/>\n</refs>\n<md>\n' + '\n'.join(story) + '\n')
         logs = []
-        result, calls = self.prepare(self.milestone(text), log=logs.append)
+        # no game data of this PC (game_data_root finds X4 through the Windows registry): the same on every machine
+        with mock.patch.object(milestone, 'game_data_root', lambda log=None: None):
+            result, calls = self.prepare(self.milestone(text), log=logs.append)
         self.assertEqual(result['outcome'], 'ready')
         with gzip.open(self.root / 'new/session-save.xml.gz', 'rt') as f:
             copy = f.read()

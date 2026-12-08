@@ -624,12 +624,18 @@ end
 -- the host leaves"): info.resync = {host, state() -> {flagged, running, phase, slot, why}, start()}. Shown while a desync
 -- is flagged or a resync runs or just ended. The host's Resync button is there only while a desync is flagged and active
 -- only while no resync runs; every player sees what the resync does (a resync pauses every player's game).
-UI.RESYNC_TIP = "Load the host's world on every player's PC again: every game pauses until it is done"
+UI.RESYNC_TIP = "Save the game and restart it for everyone from the host's world: X4 closes and comes back by itself (about 3 minutes)"
+UI.RESYNC_COLORS = {saving = 'text_warning', restarting = 'text_warning', waiting = 'text_warning', back = 'text_positive',
+  failed = 'text_error', cancelled = 'text_warning'}
 function UI.resync_text(s)
   if type(s) ~= 'table' then
     return nil
   end
   local phase = s.phase
+  -- the restart after a desync (docs/NETPLAY.md "Restart after a desync"): its launcher's own words for the phase
+  if type(s.text) == 'string' and s.text ~= '' then
+    return s.text, UI.RESYNC_COLORS[phase] or 'text_warning'
+  end
   if phase == 'saving' then
     return "Resync: every player's PC saves the game...", 'text_warning'
   elseif phase == 'loading' then

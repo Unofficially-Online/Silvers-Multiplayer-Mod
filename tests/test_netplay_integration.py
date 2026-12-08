@@ -83,10 +83,27 @@ class HostAndJoinThroughTheRealMaster(MasterCase):
                 client.lobby(game['game_id'], joined['ticket'], wait=0)
             self.assertEqual((removed.exception.status, removed.exception.code), (403, 'removed'))
             # (this recipe's relay is protocol 4: the control file is read by protocol 5's relay, tested live)
+            # after a desync the host restarts the game for everyone (rejoin, 0.26.3): its relay hears 'resync <info>';
+            # only the host may ask
+            self.assertEqual(game.get('rejoin'), 1)
+            with self.assertRaises(masterclient.MasterError) as refused:
+                client.resync(game['game_id'], joined['ticket'], '1f40:2')
+            self.assertEqual(refused.exception.status, 403)
+            client.resync(game['game_id'], game['secret'], '1f40:2')
+            self.assertEqual(control.read_text(encoding='ascii'), 'kick 2\nresync 1f40:2\n')
             client.delete(game['game_id'], game['secret'])
             with self.assertRaises(masterclient.MasterError) as gone:
                 client.code(game['code'])
             self.assertEqual(gone.exception.status, 404)
+            # its restart continues it: the same code (create_game's continues; a 0.26.2 client sends none)
+            again = client.create_game('Integration', True, RELEASE, 2, sha, want='relay',
+                                       continues={'game_id': game['game_id'], 'secret': game['secret']})
+            self.assertEqual((again['code'], again['rejoin']), (game['code'], 1))
+            self.assertEqual(client.code(game['code'])['game_id'], again['game_id'])
+            with self.assertRaises(masterclient.MasterError) as wrong:
+                client.create_game('Integration', True, RELEASE, 2, sha, want='relay',
+                                   continues={'game_id': game['game_id'], 'secret': again['secret']})
+            self.assertEqual((wrong.exception.status, wrong.exception.code), (403, 'forbidden'))
 
     def test_a_drop_in_join_from_the_saver_through_the_master_to_the_joiner(self):
         """The host plays alone with one drop-in slot; a joiner takes it while the game runs; the relay (a stand-in log)

@@ -24,6 +24,8 @@ class MasterLimits:
     player_idle_s: float = 90              # before the start: a joined player without any request for this long leaves
     lobby_wait_s: float = 25               # the longest long poll
     ended_keep_s: float = 60               # an ended game still answers its players' polls (state 'ended') this long
+    restart_keep_s: float = 600            # ... a game the host restarts after a desync (resync '2...'): kept, its code
+                                           # reserved for its restart (create's continues), this long
     socket_timeout_s: float = 30           # a stalled connection gives up after this long without progress
     connections_max: int = 512             # open HTTP connections (a long poll holds one for up to 25 s)
     connections_per_ip: int = 32           # ... from one address (players behind one NAT share it)

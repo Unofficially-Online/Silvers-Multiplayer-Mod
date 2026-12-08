@@ -122,7 +122,7 @@ JSON body or in the header `X-X4MP-Auth`.
 | Method, path | Body | Answer |
 |---|---|---|
 | `GET /api/v1/health` | | `{version, games, relays, uptime_s, echo_port}` (the echo's host is the base URL's hostname) |
-| `POST /api/v1/games` | `{name, public, release, players_max (2..8), session_sha256, open_slots: [k...], want: "auto"\|"direct"\|"relay", direct: {udp_port, tcp_port} \| null, lan: {candidates: [ip...], udp_port, tcp_port} \| null, gamestart?}` (`gamestart`, 26 Nov: the session's start, a gamestart id `[a-z0-9_]{1,64}`, for the list; a master before it ignores the field); `slot_keys?` (1 Dec: a continued game's `{"2": "<32 hex>", ...}`, the key of each saved slot's chat name, never the name) | `{game_id, code, secret, host_ticket, slot: 1}` |
+| `POST /api/v1/games` | `{name, public, release, players_max (2..8), session_sha256, open_slots: [k...], want: "auto"\|"direct"\|"relay", direct: {udp_port, tcp_port} \| null, lan: {candidates: [ip...], udp_port, tcp_port} \| null, gamestart?}` (`gamestart`, 26 Nov: the session's start, a gamestart id `[a-z0-9_]{1,64}`, for the list; a master before it ignores the field); `slot_keys?` (1 Dec: a continued game's `{"2": "<32 hex>", ...}`, the key of each saved slot's chat name, never the name); `continues?` (0.26.3: `{game_id, secret}` of the game this one restarts after a desync, "Restart after a desync (master)") | `{game_id, code, secret, host_ticket, slot: 1}`; `rejoin: 1` from a master with `continues` and `resync` (0.26.3) |
 | `PUT /api/v1/games/{id}/files/{name}` | raw bytes; headers `X-X4MP-Auth: <secret>`, `X-X4MP-Sha256` | `{name, size, sha256}`; names and caps: `session-save.xml.gz` 64 MiB, `session.json` 1 MiB, `play-recipe.json` 1 MiB |
 | `GET /api/v1/games?release=R` | | `{games: [{game_id, name, release, compatible, players, players_max, state, mode, open_slots_free, age_s, gamestart?}]}`: public games only, newest first, at most 100 (`gamestart` only for a game registered with one) |
 | `GET /api/v1/codes/{CODE}` | | the same fields for one game (public or private), plus `lan` (candidates and ports) only when the asker's public IP is the host's |
@@ -134,6 +134,7 @@ JSON body or in the header `X-X4MP-Auth`.
 | `POST /api/v1/games/{id}/heartbeat` | `{secret or ticket, tick, state}` | `{}`; a game without a heartbeat for 90 s is gone |
 | `POST /api/v1/games/{id}/leave` | `{ticket}` | `{}` |
 | `POST /api/v1/games/{id}/kick` | `{secret, slot}` (0.26.3: the host removes the player of slot 2..8) | `{}`; the removed player's lobby polls answer 403 `removed`; before the start the slot is free again, after it the slot is gone and a relay-mode game's relay drops it at once (`relays.kick`: its control file) |
+| `POST /api/v1/games/{id}/resync` | `{secret, info?}` (0.26.3: the host restarts the game after a desync; `info` matches `[0-9a-f:,-]{0,120}`) | `{}`; a relay-mode game's relay hears `resync <info>` in its control file (`relays.resync`); 403 for anything but the host's secret |
 | `DELETE /api/v1/games/{id}` | `{secret}` | `{}` |
 | `POST /api/v1/probe` | `{udp_port, tcp_port, nonce}` | the server tries TCP connect and sends one UDP datagram `X4MPPROBE\|1\|<nonce>` to the **request's source IP** only; answers `{tcp: bool, ip}`; the client reports whether the UDP probe arrived; at most 6 per minute per IP |
 | `GET /` | | the lobby view as an HTML page (public games, players, state, release), read-only, no scripts from elsewhere |
@@ -505,17 +506,49 @@ manifest lists the files and names the sessions (`sessions`); VERIFY checks them
 are still ignored); the installer installs exactly the manifest's files under `sessions/`. A GitHub Actions build has no
 X4: its kit ships no session; a release with sessions is built on a PC with X4 (see "Restarts").
 
-`.github/workflows/release.yml` (workflow_dispatch only): build the gate DLL (Windows, Zig 0.15.2, as
-`ci.yml`), the release kit with the master address from the repository variable `X4MP_MASTER` (absent: no
-`master.json`, LAN and codes through `--master` only), the MSI (Python 3.12 on Windows: `msilib`), and upload both as
-artifacts. No secrets are needed to build. A tag no longer starts it (30 Nov): a runner has no X4, so its kit ships no
-ready-made session, and a GitHub release carries the release-checked installer built on a PC with X4 instead.
+**The release workflow (7 Dec, `.github/workflows/release.yml`).** Run by hand on the commit to release (Actions,
+"Release", Run workflow; or `gh workflow run release.yml -f version=X.Y.Z -f expected_code_digest=HEX -f
+draft_release=true`); no push or tag starts it. Inputs: `version` (`X.Y.Z` or `X.Y.Z-preN`; the installer's Windows
+version is the number without `-preN`), `expected_code_digest` (optional, below) and `draft_release`. It checks the
+inputs; runs the kit, installer, helper and digest tool tests on Python 3.12; builds the gate DLL with the pinned Zig
+0.15.2 (compile only, as `ci.yml`); checks the DLL against the tested one (`tools/dev/dll_code_digest.py --expect`)
+and stops when it differs; makes the kit with the master URL of the repository variable `X4MP_MASTER` (absent: no
+`master.json`, LAN and codes through `--master` only) and python.org's pinned embeddable Python, verifies it, and makes
+`X4-Online-<version>.msi` with `--version` (Python 3.12 on Windows: `msilib`). The run's summary gives the installer's
+SHA-256, the release id, the DLL's SHA-256 and its digest without the build stamp, and whether the code was checked.
+The installer (with `SHA256SUMS.txt` and `X4-Online-repair.cmd`) and the kit are the run's artifacts. With
+`draft_release` a second job, the only one with write access (the run's own token, repository contents), makes a
+DRAFT release `v<version>` on the built commit with the installer, and as its notes `docs/release-notes/<version>.md`
+of that commit (a stub when there is none); `-preN` is marked a pre-release. It refuses a version whose release or tag
+exists. Nobody sees a draft and its tag is made only when a person publishes it on GitHub: the workflow never
+publishes a release. No secrets.
+
+**What a runner's installer is, and is not.**
+- *The tested code, when `expected_code_digest` is given.* The value is the gate DLL's digest without its build stamp
+  (`python tools/dev/dll_code_digest.py DLL`, 16 hex digits or more; the build pool prints it after each build) of the
+  DLL whose gate C tests and live checks passed on our PCs. lld writes a build stamp into every build, 16 bytes derived
+  from the PDB, which records absolute paths (the COFF time stamp and checksum, the debug directory's time stamps, the
+  CodeView signature); every other byte (headers, code, data, unwind tables, relocations) is the same for every build
+  of one commit with the pinned Zig, on any machine. An equal digest means exactly those bytes are equal. Without the
+  input the run proves that the commit builds and packages, nothing more.
+- *Not the same file.* The runner's DLL has its own build stamp, so its SHA-256 differs from the tested DLL's, and so
+  does the release id (`<commit 12>-<DLL sha256 12>`), which decides who can play together: a runner's installer and a
+  PC's installer of the same commit do not play together. A version is built in one place only; its notes give that
+  build's installer SHA-256 and release id.
+- *The same kit layout* as a PC's: the same files; `repo/` is `git archive` of the commit, `python/` the pinned
+  embeddable 3.12.10 (checked by SHA-256), `steam-menu/` written by the commit's own code, `master.json` the
+  repository variable's URL. The files that differ from a PC's kit of that commit are `native/x4lan_gate_64.dll` (its
+  stamp) and `release.json`, `KIT.txt` and `kit-manifest.json` (release id, DLL hash, build time); the installer
+  differs as its files do, and every installer has a new product code.
+- *Never on a runner:* X4's own executable. The gate's C tests (`build_native_gate.py --test --native-image`) and every
+  live game check run on our PCs only; a green run is not a tested build.
 
 **Version numbers (30 Nov).** Releases are numbered `0.<release line>.<patch>`: the release line rk22 is 0.22.0, rk23
 0.23.0, a fix release of it 0.23.1. The installer takes the number (`make_playtest_msi.py --kit KIT --out
 X4-Online-0.23.0.msi --version 0.23.0`): it is the product version Windows shows in Apps, and the comment reads
 "X4 Online 0.23.0, release <commit>-<gate>". The GitHub release is made by hand with `gh release create v0.23.0
-X4-Online-0.23.0.msi --target <the full commit hash on main> --title "X4 Online 0.23.0"` and the release notes.
+X4-Online-0.23.0.msi --target <the full commit hash on main> --title "X4 Online 0.23.0"` and the release notes, or
+published from the release workflow's draft.
 Every X4 Online installer has the same upgrade code and an Upgrade row without an upper version, so a new one removes
 whatever X4 Online is installed first (also one with an older build-time version such as 26.11.x), for the current
 user and without administrator rights. A release's id (`release.json`: commit and gate DLL) still decides who can play
@@ -569,8 +602,8 @@ What the release build does, and what the other packages need to know about it.
   `server`) with its own menu ID (`x4online_menu`) and pipe. Until then a playtest install and an X4 Online install
   on one PC share one pipe (the second helper ends at once) and one extension folder (removing either installer
   takes the menu out of X4). The change in the release build is one call: `MENU_SCRIPT` in `make_release_kit.py`.
-- **On GitHub:** only the repository variable `X4MP_MASTER` (a URL, optional). No secrets; the tag job uses the
-  run's own token with `contents: write`.
+- **On GitHub:** only the repository variable `X4MP_MASTER` (a URL, optional). No secrets; the release workflow's
+  draft job alone uses the run's own token with `contents: write`.
 
 ## Ports
 
@@ -1125,6 +1158,76 @@ in-session page (Escape, Multiplayer session). The first press asks ("Sure?"), t
   page says "The host removed you from the game." A drop-in game (protocols 3 and 4) has no in-game Remove yet.
 - **Deploy:** the master's kick needs the master redeployed with this commit (an older master answers `not_found`: the
   host's relay still drops the player in a direct game).
+
+## Restart after a desync (7 Dec, 0.26.4)
+
+When a netplay game goes out of sync it is saved, ended for everyone, continued by the host's launcher and joined again
+by every other launcher, with no click: a few minutes later every player plays the same game again, in sync, where they
+were (the continue gives every player its ship, place, seat or walk, inventory and mission back). On by default, in every
+mode (the master's relay, direct, LAN). `src/lockstep/launcher/rejoin.py`; the full design (reloading only the odd player,
+or a pause inside the running session) is "Full resync" on the resync branch.
+
+- **The trigger** (the host's launcher, `rejoin.Watch` role `host`): the game's first desync (its client's sync view,
+  `SYNCVIEW_OUT`, or its own relay's `DESYNC`), or the host's Resync on the session page (`RESYNC`; its Cancel is
+  `RESYNC|cancel`). An automatic one is not made with `X4MP_AUTO_RESTART=0`, in a session's first 2 minutes
+  (`X4LS_RESTART_FIRST_S` for rigs) or after 2 restarts in 30 minutes (this launcher's rounds); the host's Resync always
+  is. Refused, the page says why and the game goes on as before (out of sync, the desync save kept).
+- **The save:** the desync save of "When the host leaves" (the host's probe asks it at the first desync, every client
+  at one tick; X4 refusing it during a call or cutscene is placed again by the probe). The host's launcher waits for its
+  own file to be collected (`RUN/saves/player/desync-t<T>.xml.gz` and its sidecar: never a log row), at most 180 s; the
+  host's Resync without a desync asks it itself. Not made in time: no restart.
+- **The relay's word** (`--control-file` line `resync W`; this PC's relay in direct and LAN games, the master's relay
+  through `POST .../resync` when the master answered `rejoin: 1`): `1` the game is being saved, `0` none any more,
+  `2:<code hex>:<lobby port hex>:<IPv4s hex>` saved, every client ends its session now. Every NGSYNC carries it last
+  (`SYNC_RESYNC`, `|ee:5e5c:<W>`, in the sync view's characters: no gate change). After `2` the relay has no host-left
+  phase and ends (`resync_tick_T`, row `RESYNC_END ... why=left|time`) once every client left or 30 s after the word.
+- **Every client** (the probe's `mp_menu.resync_watch`, every frame of the session watch): `1` a notice "Out of sync.
+  The game is saved and restarted for everyone, about 3 minutes."; `1` taken away: "The restart was called off"; `2`:
+  row `RESYNC_END_SEEN slot=K where=<...>`, its gate stops and its session ends with cause `resync` ("Out of sync. The
+  game is saved and restarted for everyone, about 3 minutes: X4 closes and comes back into the game by itself.").
+- **The host's launcher** then waits for its relay's end (at most 40 s), closes X4 and starts its next round itself
+  (`netlobby.run`, as Back to the Multiplayer page does): `CONTINUE|<public>|<save id>|<name>|slot=<its player>` of the
+  desync save, on the same port, a LAN game with the same invite token, a master game registered with `continues` (the
+  old code, "Restart after a desync (master)"). The continued game starts by itself once every player of the old session
+  is back (auto start) or 90 s after its lobby opened with whoever is there and ready (the missing ones parked), a LAN
+  game loading 20 s after that instead of 30 (a joiner is ready once its X4 runs; its page comes 10-20 s later); its page says "Restarting after the desync: waiting for <names>". A first CONTINUE starts X4 straight with the
+  session, as HOST does (no page X4 first). A game with drop-in slots is not restarted (a continue has none).
+- **Every other launcher** (role `join`): once its session ended for the restart and its own desync save is collected
+  (at most 30 s), it closes X4 and joins again (`rejoin.join_text`): a LAN game by its invite (this PC's reached
+  address, the old token), a direct master game by the host's address (its lobby answers with the game's code), a relay
+  game by the code. For 5 minutes a lookup that finds no game, or still the old one, and a refusal of the host's lobby
+  are asked again ("Restarting after the desync: waiting for the host to open the continued game").
+- **After it:** the chat says "Back in sync: the game was restarted after the desync, everyone where they were." (the
+  state's `resync.news`); the session's summary has `restarts` (this launcher's rounds after a restart) and the round
+  before's `rejoin` (`parts_s`: seconds from the desync to the save, the word and the relay's end).
+- **Tests:** `tests/test_launcher_rejoin.py` (the word, the guard, both roles' watch, the next round's request),
+  `tests/test_native_gate_adaptive.py` (the relay's word and end). Rigs: `X4LS_TEST_DESYNC` applies to a launcher's
+  first session only (`X4LS_TEST_DESYNC_KEEP=1` keeps it).
+
+## Restart after a desync (master) (7 Dec, 0.26.3)
+
+After a desync the game is saved, restarted for everyone and every player rejoins by itself. The master's part:
+
+- `POST /games/{id}/resync {secret, info}`: only the host's secret (403 otherwise; 404 `not_found` for a game that is
+  gone). In a relay-mode game the master appends the line `resync <info>` to the relay's `control.txt` (the file of
+  the kick's `kick K` lines); `info` is at most 120 of `0-9 a-f : , -` (ticks and slots, never free text). A direct
+  game's relay is the host's own: its launcher tells it itself, and the master only answers `{}`.
+- The restarted game is registered with `continues: {game_id, secret}` of the game it continues. When the master
+  still has that game (live, or ended at most `limits.ended_keep_s`, 60 s, ago) and the secret is its own, the new game
+  gets the old game's code unless another live game holds it now (then a new code, as when the old game is no longer
+  kept); a wrong secret is refused (403) and makes no game. A live old game hands its code over: its later end leaves
+  the code with the new game.
+- A game whose host sent `resync` with the first word `2` (`2`, `2:...`; "saved, every client ends now") is marked:
+  after its end (delete or heartbeat loss) it stays findable for `continues` `limits.restart_keep_s` (10 min) instead
+  of 60 s, and its code stays reserved (`Master.reserved`: no other create gets it; a lookup answers 404 `not_found`
+  until the restart holds it, and the joiner retries). The launcher's restart comes 60..150 s after the old round's
+  end. An unmarked game is forgotten 60 s after its end, as before.
+- Every create answer of such a master carries `rejoin: 1`, the capability the launcher checks before it relies on
+  either. Both directions stay compatible: a 0.26.2 client sends neither and is answered as before (one more field it
+  ignores); a master before 0.26.3 ignores `continues` (a new code, no `rejoin`) and answers `resync` with 404
+  `not_found`.
+- Deploy: the master needs redeploying with this commit for either (tests: `RestartAfterDesyncTests` in
+  `tests/test_master_api.py`, the real client in `tests/test_netplay_integration.py`).
 
 ## Joiner steps and the host's Start (1 Dec)
 

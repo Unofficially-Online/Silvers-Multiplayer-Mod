@@ -1220,6 +1220,7 @@ static void test_dynamic_registry(void) {
 #include "test_lockstep_md_fullscreen.h"
 #include "test_lockstep_view_cameras.h"
 #include "test_lockstep_scan_long.h"
+#include "test_lockstep_timed_sweep.h"
 #include "test_lockstep_scan_mode.h"
 #include "test_lockstep_seta.h"
 #include "test_lockstep_parked.h"
@@ -1334,6 +1335,7 @@ __attribute__((noinline,optnone)) int main(int argc,char **argv) {
     if(argc==2) test_view_cameras_native_image(argv[1]);
     if(argc==2) test_player_sound_native_image(argv[1]);
     if(argc==2) test_scan_long_native_image(argv[1]);
+    if(argc==2) test_timed_sweep_native_image(argv[1]);
     if(argc==2) test_scan_mode_native_image(argv[1]);
     if(argc==2) test_seta_native_image(argv[1]);
     if(argc==2) test_park_native_image(argv[1]);
@@ -1545,6 +1547,7 @@ __attribute__((noinline,optnone)) int main(int argc,char **argv) {
     test_md_menu_state();
     test_view_cameras();
     test_scan_long();
+    test_timed_sweep();
     test_scan_mode();
     test_seta();
     test_park();

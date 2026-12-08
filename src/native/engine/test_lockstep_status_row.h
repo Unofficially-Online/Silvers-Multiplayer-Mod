@@ -22,7 +22,7 @@
     X(guidance_local_status) X(tempzone_local_status) X(weapon_fire_rng_status) X(physics_trace_status) \
     X(body_order_status) X(shape_order_status) X(character_play_status) X(nav_octree_status) X(nav_mesh_status) \
     X(mass_traffic_status) X(ship_sound_rng_status) X(death_all_status) X(view_events_status) X(map_specs_status) X(map_fresh_status) \
-    X(local_audio_status) X(fpc_base_status) X(head_own_status) X(ui_holds_status) X(move_rng_status) X(player_timer_status) \
+    X(local_audio_status) X(fpc_base_status) X(head_own_status) X(timed_sweep_status) X(ui_holds_status) X(move_rng_status) X(player_timer_status) \
     X(hazard_check_status) X(island_order_status) X(contact_orient_status) X(unwind_status) X(warp_rng_status) \
     X(tempzone_order_status) X(command_order_status) X(region_pass_status) X(gravidar_deadlines_status) \
     X(gravidar_posts_status) X(gravidar_wide_status) X(gravidar_overlap_status) X(gravidar_players_status) X(field_scan_status) X(quiet_cells_status) X(path_determinism_status) \
@@ -38,7 +38,7 @@
     X(ui_cargo_status) X(ui_lazy_status) X(ui_lazy_callers) X(ui_exports_status) X(script_rng_status) X(scope_flags_status) X(traffic_signal_status) X(radar_walk_status) X(texture_find_status) \
     X(md_timed_rng_status) X(boot_hold_status) X(md_resume_rng_status) X(ai_wait_rng_status) \
     X(economy_load_rng_status) X(find_order_status) X(region_rng_status) X(spawn_rng_status) \
-    X(created_identities_status) X(actor_rng_all_status) X(actor_rng_ml_status)
+    X(created_identities_status) X(actor_rng_all_status) X(actor_rng_ml_status) X(cpu_home_status) X(physics_calls_status)
 
 #define TEST_SROW_FAULTS 0u   /* methods known to fault while their module is not armed */
 static uint64_t test_srow_strings,test_srow_nils;static size_t test_srow_length;static char test_srow_text[96];

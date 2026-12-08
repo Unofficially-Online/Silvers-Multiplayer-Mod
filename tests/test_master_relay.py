@@ -206,19 +206,29 @@ class RelayGameTests(MasterCase):
         stopped = []
         keep = self.master.stop_relay
         self.master.stop_relay = lambda game_id, relay: stopped.append(game_id)
+        # The game's folder holds the relay's status: deleted only after that relay stopped. (On Linux a running relay's
+        # folder went at once, and the wait read no status and stopped the relay at its first look.)
+        folder = self.master.games_dir / game['game_id']
+        deleted = []
+        keep_delete = self.master.delete_later
+        self.master.delete_later = lambda path: (deleted.append((Path(path), list(stopped))), keep_delete(path))
         try:
             status.write_text('{"tick": 9, "failure": null, "done": false, "host_left": {"tick": 9, "seconds": 120}}')
             self.assertEqual(self.call('DELETE', f'/api/v1/games/{game["game_id"]}', {'secret': game['secret']}, ip=HOST_IP).status, 200)
             time.sleep(0.3)
             self.assertEqual(stopped, [])                            # the others still save
+            self.assertEqual([path for path, _ in deleted if path == folder], [])
+            self.assertTrue(status.is_file())
             self.assertTrue(any('the host left, its relay serves the others' in line for line in self.logs), self.logs)
             status.write_text('{"tick": 99, "failure": "host_left_tick_9", "done": false, "host_left": {"tick": 9}}')
             deadline = time.monotonic() + 5
-            while time.monotonic() < deadline and not stopped:
+            while time.monotonic() < deadline and not any(path == folder for path, _ in deleted):
                 time.sleep(0.1)
             self.assertEqual(stopped, [game['game_id']])
+            self.assertEqual([seen for path, seen in deleted if path == folder], [[game['game_id']]])   # after the stop
         finally:
             self.master.stop_relay = keep
+            self.master.delete_later = keep_delete
             keep(game['game_id'], running)
 
     def test_the_relay_ending_ends_the_game_and_frees_its_port(self):

@@ -1374,6 +1374,10 @@ STEP_HANG = 'NATIVE_GATE STEP_HANG'
 # What the gate did while X4 tore its world down or quit (lockstep_mass_traffic.h what=pass_given: a held pass given back
 # at the quit; lockstep_player_gone.h what=player_gone: a player's flush skipped once X4's player was gone): not a crash.
 EXIT_NOTE = 'NATIVE_GATE EXIT_NOTE'
+# The gate's last-chance filter put back at a UI reload (lockstep_crash_note.h crash_note_arm: X4's own had taken its place,
+# every session's start menu reloads the UI): a note of its own, not a crash (7 Dec, hl9c/hl10cc: every continued game's
+# normal end was reported as a crash by this line alone).
+CRASH_FILTER = 'NATIVE_GATE CRASH_FILTER'
 
 
 def crash_noted(result, run_dir):
@@ -1392,16 +1396,19 @@ def crash_noted(result, run_dir):
             lines = note.read_text(encoding='utf-8', errors='replace').splitlines()
         except OSError:
             return True
-        if any(line.strip() and FIRST_CHANCE not in line and STEP_HANG not in line and EXIT_NOTE not in line for line in lines):
+        if any(line.strip() and FIRST_CHANCE not in line and STEP_HANG not in line and EXIT_NOTE not in line and CRASH_FILTER not in line
+               for line in lines):
             return True
     return False
 
 
 def game_end_kind(result, run_dir=None):
     """What a finished session's result (session.monitor_play's, netlobby's) says happened: crash (a client's crash
-    note that tells of one, crash_noted), desync (a digest mismatch), stop (a client's gate stopped), error (it
+    note that tells of one, crash_noted), desync (a digest mismatch, or the session ended for the restart after one), stop (a client's gate stopped), error (it
     failed), else ended."""
     result = result if isinstance(result, dict) else {}
+    if isinstance(result.get('rejoin'), dict):   # ended for the restart after a desync: X4 was closed by its launcher
+        return 'desync'
     if run_dir is not None and crash_noted(result, run_dir):
         return 'crash'
     if result.get('first_desync') is not None or result.get('first_digest_mismatch') is not None:

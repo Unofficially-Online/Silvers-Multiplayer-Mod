@@ -571,6 +571,23 @@ class HostLeft(unittest.TestCase):
                 watch()
             self.assertEqual(g.stops, 0)
 
+    def test_a_broken_connection_saves_this_world_too(self):
+        """hl10 (7 Dec): the host's X4, launcher and relay ended at once; the joiner's gate stopped with a socket error
+        (reason 8) before any silence, and its game was not saved. A connection stop saves this client's world as the
+        silence does, once; other stops do not."""
+        lua, g, state, watch = self.run_block()
+        g.ticklog.session_ended('stop', 8)
+        self.assertEqual(list(g.written.values()), ['rows1830', 'saved'])
+        self.assertTrue(any(t.startswith('CONNECTION_ERROR_SAVE slot=p2 reason=8 saved=connection-lost-t1830 ') for t in self.logs(g)))
+        self.assertEqual(state.ended.text, 'The connection to the other players was lost. This game was saved on this PC '
+                                           '(connection-lost-t1830): it is under Continue a game on the Multiplayer page.')
+        g.ticklog.session_ended('stop', 8)
+        self.assertEqual(len(g.written), 2)                          # once
+        for reason, extra in ((1, ''), (193, ''), (8, '; cfg.native_gate_host_left = false')):
+            lua, g, state, watch = self.run_block(extra)
+            g.ticklog.session_ended('stop', reason)
+            self.assertEqual(len(g.written), 0, (reason, extra))     # the end for everyone, too slow, or off: no save
+
 
 MP_CHECK = 30
 

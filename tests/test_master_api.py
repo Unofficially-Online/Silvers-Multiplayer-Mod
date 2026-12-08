@@ -466,6 +466,147 @@ class HeartbeatLeaveDeleteTests(MasterCase):
         self.assertEqual(self.call('GET', '/api/v1/health').json['games'], 0)
 
 
+class RestartAfterDesyncTests(MasterCase):
+    """0.26.3 (rejoin): after a desync the host restarts the game for everyone (docs/NETPLAY.md "Restart after a desync
+    (master)"): POST .../resync for its relay, and the restarted game continues the old one's code."""
+
+    def create(self, ip, **fields):
+        body = {'name': 'Again', 'public': False, 'release': RELEASE, 'players_max': 2, 'session_sha256': 'c' * 64}
+        return self.call('POST', '/api/v1/games', dict(body, **fields), ip=ip)
+
+    def test_resync_is_the_hosts_only(self):
+        game = self.host_game()
+        second = self.join(game).json
+        path = f'/api/v1/games/{game["game_id"]}/resync'
+        self.assertError(self.call('POST', path, {'secret': second['ticket'], 'info': '1f40'}), 403, 'forbidden')
+        self.assertError(self.call('POST', path, {'secret': 'f' * 32, 'info': '1f40'}), 403, 'forbidden')
+        for info in ('resync now', 'A0', 7, '1' * 121, '1\nkick 2'):
+            self.assertError(self.call('POST', path, {'secret': game['secret'], 'info': info}), 400, 'bad_request')
+        self.assertError(self.call('POST', '/api/v1/games/0123456789abcdef/resync', {'secret': game['secret']}), 404,
+                         'not_found')
+        # a lobby game has no relay yet: the answer is the same, nothing is written (tests/test_netplay_integration.py
+        # has a relay-mode game's control line)
+        self.assertEqual(self.call('POST', path, {'secret': game['secret'], 'info': '1f40:2,3-5'}).json, {'ok': True})
+        self.assertEqual(self.call('POST', path, {'secret': game['secret']}).json, {'ok': True})
+        self.assertTrue(any('the host restarts it after a desync (1f40:2,3-5); no relay here' in line
+                            for line in self.logs), self.logs)
+        self.call('DELETE', f'/api/v1/games/{game["game_id"]}', {'secret': game['secret']})
+        self.assertError(self.call('POST', path, {'secret': game['secret']}), 404, 'not_found')   # an ended game
+
+    def test_a_restarted_game_keeps_its_code(self):
+        old = self.host_game(ip='203.0.113.1')
+        self.assertEqual(old['rejoin'], 1)   # the capability the launcher checks
+        self.call('DELETE', f'/api/v1/games/{old["game_id"]}', {'secret': old['secret']})
+        self.assertError(self.call('GET', f'/api/v1/codes/{old["code"]}'), 404, 'not_found')
+        continues = {'game_id': old['game_id'], 'secret': old['secret']}
+        # a wrong secret is refused, and makes no game
+        refused = self.create('203.0.113.2', continues=dict(continues, secret='e' * 32))
+        self.assertError(refused, 403, 'forbidden')
+        self.assertEqual(self.call('GET', '/api/v1/health').json['games'], 0)
+        for bad in ({'game_id': old['game_id']}, {'game_id': 'x', 'secret': old['secret']}, 'yes', [old['game_id']]):
+            self.assertError(self.create('203.0.113.2', continues=bad), 400, 'bad_request')
+        # the ended game's host (from anywhere) gets its code back
+        again = self.create('203.0.113.3', continues=continues)
+        self.assertEqual(again.status, 200, again.body)
+        again = again.json
+        self.assertEqual((again['code'], again['rejoin']), (old['code'], 1))
+        self.assertNotEqual(again['game_id'], old['game_id'])
+        self.assertEqual(self.call('GET', f'/api/v1/codes/{old["code"]}').json['game_id'], again['game_id'])
+        # a second restart of the same old game: its code is the live restart's now, so this one gets a new code
+        third = self.create('203.0.113.4', continues=continues).json
+        self.assertNotEqual(third['code'], old['code'])
+        self.assertEqual(self.call('GET', f'/api/v1/codes/{old["code"]}').json['game_id'], again['game_id'])
+        joined = '\n'.join(self.logs)
+        self.assertIn(f'continues game {old["game_id"]} (its code)', joined)
+        self.assertIn(f'continues game {old["game_id"]} (a new code)', joined)
+        self.assertNotIn(old['code'], joined)
+        self.assertNotIn(old['secret'], joined)
+
+    def test_a_live_game_hands_its_code_to_its_restart(self):
+        old = self.host_game(ip='203.0.113.1')
+        again = self.create('203.0.113.1', continues={'game_id': old['game_id'], 'secret': old['secret']}).json
+        self.assertEqual(again['code'], old['code'])
+        self.assertEqual(self.call('GET', f'/api/v1/codes/{old["code"]}').json['game_id'], again['game_id'])
+        # the old game's end leaves the code with its restart
+        self.call('DELETE', f'/api/v1/games/{old["game_id"]}', {'secret': old['secret']})
+        self.assertEqual(self.call('GET', f'/api/v1/codes/{old["code"]}').json['game_id'], again['game_id'])
+        self.assertEqual(self.join(again, code=old['code']).json['slot'], 2)
+
+    def test_a_game_no_longer_kept_gets_a_new_code_and_old_creates_work(self):
+        gone = self.create('203.0.113.1', continues={'game_id': '0123456789abcdef', 'secret': 'a' * 32})
+        self.assertEqual(gone.status, 200, gone.body)
+        self.assertRegex(gone.json['code'], r'^[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$')
+        # a 0.26.2 client's create (no continues) is answered as before, with rejoin: 1 besides
+        plain = self.host_game(ip='203.0.113.2')
+        self.assertEqual(set(plain), {'ok', 'game_id', 'code', 'secret', 'host_ticket', 'slot', 'host_slot', 'rejoin'})
+        self.assertEqual(self.join(plain, code=plain['code']).json['slot'], 2)
+
+    # A restart after a saved desync (resync '2...'): the old round's end, ~45 s of preparing, X4's restart, then the
+    # create: 60..150 s after the end, so the game and its code wait limits.restart_keep_s (10 min) for it.
+    def ended_ago(self, game, seconds):
+        """The master's clock for this ended game moves on `seconds` (its ended_at, which the sweep reads); a sweep."""
+        with self.master.lock:
+            self.master.games[game['game_id']].ended_at -= seconds
+        self.master.sweep()
+
+    def forced_codes(self, *shown):
+        """The next new codes are these (codes.new_code's letters), as if chance drew them."""
+        from lockstep.master import codes
+        letters = iter(''.join(code.replace('-', '') for code in shown))
+        original = codes.secrets
+        codes.secrets = type('Drawn', (), {'choice': staticmethod(lambda alphabet: next(letters))})
+        self.addCleanup(setattr, codes, 'secrets', original)
+        return lambda: setattr(codes, 'secrets', original)
+
+    def resync(self, game, info):
+        path = f'/api/v1/games/{game["game_id"]}/resync'
+        self.assertEqual(self.call('POST', path, {'secret': game['secret'], 'info': info}).json, {'ok': True})
+
+    def test_a_saved_restart_keeps_its_code_ten_minutes(self):
+        marked = self.host_game(ip='203.0.113.1')
+        plain = self.host_game(ip='203.0.113.2')
+        self.resync(marked, '1f40')   # a tick, not the word '2': no mark yet
+        self.assertFalse(self.master.games[marked['game_id']].restarting)
+        self.resync(marked, '2:1f40')
+        self.resync(plain, '1:1f40')
+        self.assertEqual((self.master.games[marked['game_id']].restarting,
+                          self.master.games[plain['game_id']].restarting), (True, False))
+        for game in (marked, plain):
+            self.call('DELETE', f'/api/v1/games/{game["game_id"]}', {'secret': game['secret']})
+            self.ended_ago(game, 180)
+        # 3 minutes later: the marked code is reserved (a lookup answers not_found, the joiner retries; no other create
+        # gets it, even when chance draws it), the unmarked game is forgotten
+        self.assertError(self.call('GET', f'/api/v1/codes/{marked["code"]}'), 404, 'not_found')
+        other_code = 'ZZZZ-ZZZZ' if marked['code'] != 'ZZZZ-ZZZZ' else 'YYYY-YYYY'
+        restore = self.forced_codes(marked['code'], other_code)
+        self.assertEqual(self.create('203.0.113.3').json['code'], other_code)
+        restore()
+        again = self.create('203.0.113.4', continues={'game_id': marked['game_id'], 'secret': marked['secret']}).json
+        self.assertEqual(again['code'], marked['code'])
+        self.assertEqual(self.call('GET', f'/api/v1/codes/{marked["code"]}').json['game_id'], again['game_id'])
+        self.assertNotIn(marked['code'], self.master.reserved)   # the restart holds it now
+        fresh = self.create('203.0.113.5', continues={'game_id': plain['game_id'], 'secret': plain['secret']}).json
+        self.assertNotEqual(fresh['code'], plain['code'])
+        self.assertNotIn(plain['game_id'], self.master.games)
+
+    def test_a_saved_restart_is_forgotten_after_ten_minutes(self):
+        marked = self.host_game(ip='203.0.113.1')
+        self.resync(marked, '2')
+        with self.master.lock:   # its end by heartbeat loss this time
+            self.master.games[marked['game_id']].heartbeat -= self.master.limits.heartbeat_s + 1
+        self.master.sweep()
+        self.assertEqual(self.master.games[marked['game_id']].state, 'ended')
+        self.assertEqual(self.master.reserved, {marked['code']: marked['game_id']})
+        self.ended_ago(marked, self.master.limits.restart_keep_s + 1)
+        self.assertNotIn(marked['game_id'], self.master.games)
+        self.assertEqual(self.master.reserved, {})
+        late = self.create('203.0.113.2', continues={'game_id': marked['game_id'], 'secret': marked['secret']}).json
+        self.assertNotEqual(late['code'], marked['code'])
+        restore = self.forced_codes(marked['code'])   # the code is free for anyone again
+        self.assertEqual(self.create('203.0.113.3').json['code'], marked['code'])
+        restore()
+
+
 class HeaderAuthTests(MasterCase):
     """The package 2 client sends the secret or ticket in X-X4MP-Auth only; it wins over a body's."""
     def test_every_authenticated_call_takes_the_header(self):

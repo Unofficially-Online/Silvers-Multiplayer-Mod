@@ -248,6 +248,31 @@ def _indent(line):
     return line[:len(line) - len(line.lstrip())]
 
 
+def gz_lines(path):
+    """A gzipped save's lines at C speed: GzipFile's own readline is Python per line (25 M calls, about half of a continue's
+    time; profiled 7 Dec on a 30 MB save)."""
+    import io
+    return io.BufferedReader(gzip.GzipFile(path, 'rb'), 1 << 20)
+
+
+def gz_writer(path, level=1):
+    """The copy, written through one buffer (GzipFile.write is Python per call) at a fast level: a continued session's own file
+    (rf1, 7 Dec: level 5 and a write per line were a quarter of the copy's time). X4 loads any level."""
+    import io
+
+    class Writer(io.BufferedWriter):
+        def __init__(self, gz):
+            super().__init__(gz, 1 << 20)
+            self.gz = gz
+
+        def close(self):
+            try:
+                super().close()
+            finally:
+                self.gz.close()
+    return Writer(gzip.GzipFile(path, 'wb', compresslevel=level))
+
+
 class _Sink:
     """The copy's writer while ships rest: a <connections> left empty by a travel effect object taken out goes too (X4
     writes none empty)."""
@@ -286,7 +311,7 @@ def one_player(save, out, keep=None, rest=None, report=None, edits=None):
     edits = dict(edits or {})
     refs = tools_refs() if edits else None
     found, stack, ships, vessels, homes = [], [], {}, {}, {}
-    with gzip.open(save, 'rb') as source:
+    with gz_lines(save) as source:
         for line in source:
             text = line.strip()
             m = COMPONENT.match(line)
@@ -331,7 +356,7 @@ def one_player(save, out, keep=None, rest=None, report=None, edits=None):
     removed, stack, taking, fresh, moving = {}, [], None, False, False
     still, blank, dropping, drop_close, pending, connection = None, None, 0, False, None, None
     number = 0
-    with gzip.open(save, 'rb') as source, gzip.open(out, 'wb', compresslevel=5) as target:
+    with gz_lines(save) as source, gz_writer(out) as target:
         sink = _Sink(target) if resting else target
         for line in figures_off(source):
             number += 1
@@ -496,7 +521,7 @@ def foot_places(save, seated=()):
     the forward axis. A slot's newest instance counts (each session start made one); none for a seated one, but for the slots
     in `seated` (at a post aboard another ship: the last place it walked)."""
     newest, inside, time, values = {}, False, 0.0, None
-    with gzip.open(save, 'rb') as source:
+    with gz_lines(save) as source:
         for line in source:
             if not inside:
                 m = MD_SCRIPT.match(line) if b'<script id=' in line else None

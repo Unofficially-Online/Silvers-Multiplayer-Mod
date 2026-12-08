@@ -169,7 +169,7 @@ class NetHelperPipes(PipeHelperCase):
         self.assertTrue(fakes.wait_for(lambda: "phase = 'restart'" in self.ask('state')))
         self.assertEqual(self.made, [(3, True)])
         state = self.ask('state')
-        self.assertIn('quit_after = 5', state)             # the page counts down, with Restart now and Cancel
+        self.assertIn('quit_after = 2', state)             # the page counts down (RESTART_COUNTDOWN_S), with Restart now and Cancel
         self.assertIn("restart_for = 'host'", state)
         self.assertIn('restart_cancel = true', state)
         self.assertIn('X4 will restart into the multiplayer profile to host the game "Zoë 000 game".', state)

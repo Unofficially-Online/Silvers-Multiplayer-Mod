@@ -130,6 +130,9 @@ class Options:
     # join and its file service hands the join files out on the relay's port number (TCP).
     open_slots: tuple = ()
     relay_hook: object = None  # monitor_play hands it every relay log line (hotjoin.HostJoins.line)
+    # The restart after a desync (rejoin.Watch, netplay games): polled every round of monitor_play, which ends the session
+    # once it is over (the result's 'rejoin': what the launcher's next round continues or joins)
+    rejoin: object = None
     # monitor_play hands it (client k, line) for every line of its clients' X4 logs (netlobby: netplay.Flow.client_line,
     # the sync view's SYNCVIEW_OUT row starts the automatic desync report at once on every player's PC)
     client_hook: object = None
@@ -589,7 +592,7 @@ def client_tail(arm_at=None, checkpoint_at=None, relay_host=None, adaptive=False
         tail += adaptive_tail()
     elif window:
         tail += window_tail(window)
-    return tail + test_desync_tail() + parked_tail()
+    return tail + test_desync_tail() + test_script_tail() + parked_tail()
 
 
 def log_rows_line(overlay):
@@ -636,6 +639,22 @@ def test_desync_tail(text=None):
         raise SystemExit(f"X4LS_TEST_DESYNC must be 'slot:step' or 'slot:step:world', not {text!r}")
     world = ', world = true' if found.group(3) else ''
     return f'X4LAN_CONFIG.native_gate_test_desync = {{slot = {found.group(1)}, tick = {found.group(2)}{world}}}\n'
+
+
+def test_script_tail(text=None):
+    """Test only: X4LS_TEST_SCRIPT=<file> puts that file's Lua table into every client's config as the UI replay script
+    (native_gate_ui_replay_script: a rig's per-slot ops, e.g. player 2 warped far apart at step 300, in a netplay game,
+    whose recipe takes no such table). '' without it."""
+    path = (os.environ.get('X4LS_TEST_SCRIPT', '') if text is None else text).strip()
+    if not path:
+        return ''
+    try:
+        script = Path(path).read_text(encoding='utf-8').strip()
+    except OSError as error:
+        raise SystemExit(f'X4LS_TEST_SCRIPT: {error}') from None
+    if not (script.startswith('{') and script.endswith('}')) or '\n' in script:
+        raise SystemExit('X4LS_TEST_SCRIPT names a file with one Lua table on one line')
+    return f'X4LAN_CONFIG.native_gate_ui_replay_script = {script}\n'
 
 
 def remote_config(host, port, token, slot, clients, arm_at, adaptive=False, window=None):
@@ -1757,6 +1776,16 @@ def monitor_play(o, run_dir, relay, clients, log):
                         log(f'client {k}: X4 exited ({proc.returncode})' + ('' if over else '; the others play on'))
                 if keeper.pending or keeper.milestone_pending or keeper.zipping() or (counts.get('desync') and keeper.frozen_before is None and keeper.kept):
                     keeper.poll(first_desync())
+                if o.rejoin is not None:   # the restart after a desync: the session ends here once its part is done
+                    try:
+                        o.rejoin.poll(keeper)
+                    except Exception as error:   # noqa: BLE001 - the session goes on as before
+                        log(f'the restart after a desync failed: {type(error).__name__}: {error}')
+                        o.rejoin = None
+                    if o.rejoin is not None and o.rejoin.over():
+                        done = result('restart after a desync')
+                        done['rejoin'] = o.rejoin.result()
+                        return done
                 # a client paused on its ended page stays open for its player's choice (o.ended_waits)
                 waiting = [k for k, _, _ in clients if k in ended and k not in exited] if o.ended_waits and o.close_when_over else []
                 if len(exited) == len(clients):

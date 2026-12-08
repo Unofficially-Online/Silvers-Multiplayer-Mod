@@ -50,6 +50,12 @@ except ImportError:
     etree = None
 RE = Path(os.environ.get('X4_RE', ROOT.parent / 'x4-re'))
 MD_XSD = RE / 'gamescripts/resolved/base/libraries/md.xsd'
+NO_MD_SCHEMA = 'the generated MD is not validated: lxml and the read-only x4-re md.xsd are not at hand'
+
+
+def md_schema():
+    """X4's md.xsd (the read-only x4-re) as an lxml schema, or None where either is missing (a hosted runner)."""
+    return etree.XMLSchema(etree.parse(str(MD_XSD))) if etree is not None and MD_XSD.is_file() else None
 
 # ---------------------------------------------------------------- synthetic stock data (own text)
 
@@ -616,21 +622,24 @@ class StoryTests(unittest.TestCase):
             md = ET.fromstring(session_start.hulls_md(level).split('-->', 1)[1])
             ship = [s for s in md.findall('.//create_ship') if 'yacht' in s.get('macro', '')][0]
             self.assertEqual((ship.find('loadout').get('ref'), ship.find('loadout/level').get('exact')), (None, '0.60'))
-            schema = etree.XMLSchema(etree.parse(str(MD_XSD)))
+            schema = md_schema()
             path = Path(d) / 'hulls.xml'
             path.write_text(session_start.hulls_md(level), encoding='utf-8')
-            self.assertTrue(schema.validate(etree.parse(str(path))), schema.error_log)
+            if schema is not None:
+                self.assertTrue(schema.validate(etree.parse(str(path))), schema.error_log)
             bare = session_start.build_spec(*args, hulls={2: ('ship_gen_m_yacht_01_a_macro',)})['slots']['2']['hull']   # no loadout: bare
             self.assertEqual((bare['macro'], bare['equipment'], 'loadout_ref' in bare), ('ship_gen_m_yacht_01_a_macro', [], False))
             for bad in (('ship x', 'loadout'), ('ship_arg_l_destroyer_01_b_macro', 'a;b')):
                 with self.assertRaises(session_start.SessionError):
                     session_start.build_spec(*args, hulls={2: bad})
+        if schema is None:
+            self.skipTest(NO_MD_SCHEMA)
 
     def test_player_one_can_be_put_at_the_helm_of_another_hull(self):
         # --hull 1=MACRO@LOADOUT (several players on one ship: a carrier piloted by player 1): the hull is made beside the
         # player's start ship, the player put at its helm by X4's teleport_player, and the capture answered only once the
         # player pilots it (or -1 after 60 s); the MD validates against the game's schema; the slots' hulls are unchanged.
-        schema = etree.XMLSchema(etree.parse(str(MD_XSD)))
+        schema = md_schema()
         with tempfile.TemporaryDirectory() as d:
             c = catalog_in(d)
             args = (c, 'war_start', 2, 'coop', {2: 'alpha_start'}, {2: 'inventory,reputation'})
@@ -643,7 +652,8 @@ class StoryTests(unittest.TestCase):
             text = session_start.hulls_md(spec)
             path = Path(d) / 'hulls.xml'
             path.write_text(text, encoding='utf-8')
-            self.assertTrue(schema.validate(etree.parse(str(path))), schema.error_log)
+            if schema is not None:
+                self.assertTrue(schema.validate(etree.parse(str(path))), schema.error_log)
             md = ET.fromstring(text.split('-->', 1)[1])
             own = [s for s in md.findall('.//create_ship') if 'carrier' in s.get('macro', '')][0]
             self.assertEqual((own.get('zone'), own.find('loadout').get('ref'), own.find('safepos').get('value')),
@@ -658,6 +668,8 @@ class StoryTests(unittest.TestCase):
             for bad in (('ship x',), ('ship_arg_xl_carrier_01_b_macro', 'a;b')):
                 with self.assertRaises(session_start.SessionError):
                     session_start.build_spec(*args, hulls={1: bad})
+        if schema is None:
+            self.skipTest(NO_MD_SCHEMA)
 
     def test_a_hull_has_no_pilot_unless_named(self):
         # A stock start's own ship has no NPC pilot, and so has a session hull: no pilot and no order in the generated MD.

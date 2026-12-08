@@ -64,8 +64,51 @@ class HostJob(netplay.Job):
             start, game = self.host_master(master, files, lobby_host, name, public)
         else:
             start, game = self.host_lan(files, lobby_host, name, public, note)
+        self.flow.session_info['rejoin'] = self.rejoin_info(start, game)   # a restart after a desync (rejoin.py)
         self.flow.begin_session(start)
         self.in_session(start, game, lobby_host)
+
+    def rejoin_info(self, start, game):
+        """What a restart after a desync needs of this game (rejoin.py; netlobby.play_session makes its Watch of it): who
+        tells the relay (this PC's own relay: netlobby, through its control file; the master's relay: the master, when it
+        said it can), where the continued game will be (its code, this PC's lobby port and addresses), and what the next
+        round hosts again (mode, name, public, this PC's player, a LAN game's token)."""
+        from . import rejoin
+        master = game.get('master')
+        lan = start.mode == 'lan'
+        info = {'role': 'host', 'mode': start.mode, 'slot': self.own_slot(), 'public': bool(game.get('public')),
+                'name': str(self.flow.session_info.get('game_name') or ''), 'players': start.clients,
+                'code': '' if lan or master is None else str(game.get('code') or ''), 'token': start.token if lan else '',
+                'game_id': str(game.get('game_id') or ''), 'secret': str(game.get('secret') or ''),
+                'tcp_port': self.config.port + 1, 'addresses': self.lan_candidates() if start.relay is not None else [],
+                'names': {str(k): v for k, v in (game.get('names') or {}).items()}, 'own_relay': start.relay is not None}
+        if game.get('open'):   # drop-in slots: a continue has none (its saves are made without them): no restart
+            info['off'] = 'dropin'
+        elif start.relay is None and master is not None and game.get('rejoin') and callable(getattr(master, 'resync', None)):
+            errors = netplay.master_error_types(self.net)
+
+            def tell(word):
+                try:
+                    master.resync(game['game_id'], game['secret'], word)
+                    return True
+                except errors as error:
+                    self.flow.log(f'netplay: the master did not take the restart\'s word: {netplay.error_why(error)}')
+                    return False
+            info['tell'] = tell
+        info['where'] = lambda: rejoin.where_word(info['code'], info['tcp_port'], info['addresses'])
+        return info
+
+    def rejoin_waiting(self, present, players_max):
+        """The round after a restart after a desync: the page's line of who is not back yet (sticky, every phase)."""
+        rejoin = getattr(self.config, 'rejoin', None)
+        if not rejoin:
+            return
+        saved = (getattr(self, 'saved', None) or {}).get('names') or rejoin.get('names') or {}   # the desync save's names
+        names = {int(k): v for k, v in saved.items() if str(k).isdigit()}
+        missing = [names.get(k) or f'Player {k}' for k in range(1, players_max + 1) if k not in present and k != self.own_slot()]
+        text = ('Restarting after the desync: waiting for ' + ', '.join(missing) + ' (the game starts by itself once they '
+                'are back, or after 90 s without them).') if missing else 'Restarting after the desync: everyone is back.'
+        self.flow.state.stick(resync={'phase': 'waiting', 'text': text, 'running': True})
 
     # the session
     def prepare(self, legacy):
@@ -131,8 +174,15 @@ class HostJob(netplay.Job):
             raise netplay.JobFailed('The saved game cannot be continued:', str(error)[:netplay.LINE_MAX_CHARS]) from None
 
     def slot_keys(self):
-        from . import savedgames
-        return savedgames.slot_keys(self.saved, self.own_slot()) if getattr(self, 'saved', None) else {}
+        from . import rejoin, savedgames
+        if not getattr(self, 'saved', None):
+            return {}
+        keys = savedgames.slot_keys(self.saved, self.own_slot())
+        if getattr(getattr(self, 'config', None), 'rejoin', None):   # the round after a restart: a nameless player gets its old slot back too
+            for k in range(1, int(self.saved.get('players') or 0) + 1):
+                if k != self.own_slot() and str(k) not in keys:
+                    keys[str(k)] = rejoin.slot_key(k)
+        return keys
 
     def own_slot(self):
         return getattr(self, 'host_slot', 1) or 1
@@ -197,7 +247,7 @@ class HostJob(netplay.Job):
                                       adaptive=session.adaptive_window(files.overlay) or served is not None,
                                       pings=served if served is not None else pings, **game_start_field(files),
                                       **({'slot_keys': self.slot_keys()} if self.slot_keys() else {}),
-                                      **({'host_slot': own} if own != 1 else {}))
+                                      **({'host_slot': own} if own != 1 else {}), **self.continues(master))
         try:
             try:
                 created = create()
@@ -218,6 +268,7 @@ class HostJob(netplay.Job):
         except errors as error:
             raise netplay.JobFailed('The master server did not take the game:', netplay.error_why(error)) from None
         game = checked_created(created)
+        game['rejoin'] = isinstance(created, dict) and bool(created.get('rejoin'))   # its relay can restart the game (0.26.3)
         game['summary'] = game_summary(name, public, files)
         self.on_end(lambda: self.end_game(master, game))
         game['beat'] = 'lobby'
@@ -239,6 +290,19 @@ class HostJob(netplay.Job):
                     names=dict((self.saved or {}).get('names') or {}), older_master=getattr(self, 'older_master', 0))
         start = self.wait_for_master_start(game, lobby_host, files)
         return start, game
+
+    def continues(self, master):
+        """create_game's continues= after a restart after a desync (the old game's id and secret: a master since 0.26.3
+        gives the continued game the old one's code); {} otherwise, or with a master client before it."""
+        rejoin = getattr(self.config, 'rejoin', None) or {}
+        if not (rejoin.get('game_id') and rejoin.get('secret')):
+            return {}
+        import inspect
+        try:
+            takes = 'continues' in inspect.signature(master.create_game).parameters
+        except (TypeError, ValueError, AttributeError):
+            takes = False
+        return {'continues': {'game_id': rejoin['game_id'], 'secret': rejoin['secret']}} if takes else {}
 
     def map_ports(self, port, tcp_port):
         nat = self.net.get('nat')
@@ -324,6 +388,7 @@ class HostJob(netplay.Job):
                 raise netplay.JobFailed('The master server no longer holds this game.')
             players = netplay.player_rows(answer, [{'slot': self.own_slot(), 'ready': True, 'host': True}])
             lobby_host.checkin_slots = {row['slot'] for row in players if not row['host']}
+            self.rejoin_waiting({row['slot'] for row in players}, game['players_max'])
             lobby_host.poll()
             self.update_announcer(len(players))
             # the common load's slots (all but the drop-in ones) must be ready; the drop-in players join later
@@ -469,6 +534,9 @@ class HostJob(netplay.Job):
     def host_lan(self, files, lobby_host, name, public, note, typed=True):
         port = self.config.port
         token = secrets.token_hex(16)
+        kept = str((getattr(self.config, 'rejoin', None) or {}).get('token') or '')
+        if netplay.HEX32.fullmatch(kept):   # the round after a restart: the old invite still lets its players in
+            token = kept
         lobby_host.token = token
         address = self.config.advertise or lobby.local_address()
         invite = lobby.invite(address, port, token)
@@ -487,6 +555,7 @@ class HostJob(netplay.Job):
             self.check()
             lobby_host.poll()
             self.update_announcer(len(lobby_host.players) + 1)
+            self.rejoin_waiting({*lobby_host.players.keys(), self.own_slot()}, files.players)
             command = self.command()
             if command is not None and command.kind == 'LEAVE':
                 raise netplay.Cancelled()

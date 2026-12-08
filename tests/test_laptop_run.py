@@ -830,7 +830,7 @@ class Rescue(unittest.TestCase):
         self.assertNotIn('Remove-Item', text)
         self.assertNotIn('Move-Item', text)
 
-    @unittest.skipUnless(sys.platform == 'win32', 'PowerShell')
+    @unittest.skipUnless(sys.platform == 'win32', 'Windows PowerShell: Windows only')
     def test_the_script_in_powershell_on_synthetic_profiles(self):
         """The script as the test PC runs it, on folders of this test only (never a real X4 profile): the newest run since
         the job's folder gets each client's log as engine-output.log, the crash note and census records; an older run and

@@ -719,7 +719,7 @@ class AdaptiveBarrier(Barrier):
             if self.host_slot in gone:   # the host: with --end-with-host the others get their time to save, then the session ends
                 self.host_left_note(tick, now, self.active())
             if not self.active():
-                self.failed = f'adaptive_all_dropped_tick_{tick}'
+                self.failed = f'resync_tick_{tick}' if self.resync_ending() else f'adaptive_all_dropped_tick_{tick}'
                 return []
             out += self.advance(now)
         return out
@@ -746,6 +746,7 @@ class AdaptiveBarrier(Barrier):
         self.policy(now)
         out += self.stall(now)
         self.host_left_due(now)
+        self.resync_due(now)   # the restart after a desync: every client left, or its time is over
         out += self.advance(now)
         return out+self.stop_all() if self.failed else out
 

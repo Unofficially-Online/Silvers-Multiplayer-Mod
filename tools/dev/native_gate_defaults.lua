@@ -468,6 +468,10 @@ D.ON={
  -- X4 sways a seated player's head (the option Head Movement Intensity) by the PlayerController its head was made for, and
  -- another player's sit-down made that head on this client's camera, its stand-up dropped this client's own: player 1's
  -- map moved with player 2's turns, boost and travel (7 Dec, 0.26.3-pre1; 3 Dec).
+ -- An object's timed influences (U::Object +0x3d8: hits, influence fields, stances) are swept at a read when due, at the
+ -- reader's game time; the render's reads made a client that draws the object sweep first, so the sweep schedule and what
+ -- Weapon::Fire and Ship::Move read after it depended on what each PC drew (7 Dec, a latent split).
+ {'native_gate_timed_sweep',true,'','the timed influences of an object are swept by the simulation alone: what one PC draws no longer decides when they expire'},
  {'native_gate_head_own',true,'','each player view and map sway only with its own ship (Head Movement Intensity): another player flying no longer moves them'},
  {'native_gate_foot_avatars',true,'native_gate_missions_per_player native_gate_pilot_foot_slots','players see each other on foot: a figure stands where each walking player is'},
  {'native_gate_guidance_local',true,'native_gate_pilot_present native_gate_runtime_ids_local native_gate_script_rng native_gate_md_timed_rng','a client own guidance takes local runtime IDs'},

@@ -559,6 +559,7 @@ static int world_nav_live_prefixes(void) {
 #include "lockstep_anim_clock.h"       /* an animation sequence goes on when its stages ended, on every client (native_gate_anim_clock) */
 #include "lockstep_cover_slots.h"       /* every player's cover (disguise) and ship stance (native_gate_cover_slots) */
 #include "lockstep_anim_listeners.h"   /* an animation's waiting listeners are served by the simulation only (native_gate_anim_listeners) */
+#include "lockstep_timed_sweep.h"      /* an object's timed influences are swept by the simulation alone (native_gate_timed_sweep) */
 #include "lockstep_map_specs.h"         /* a client's map and radar ask the simulation for no view-cache publication of their own (native_gate_map_specs) */
 #include "lockstep_local_audio.h"       /* music and the collect sound of this client's own player, not player 1's (native_gate_local_audio) */
 #include "lockstep_pilot_collect.h"     /* what a slot's ship picks up (deployables) in its scope (with lockstep_pilot_death.h's notices) */
@@ -2691,6 +2692,19 @@ static int lua_map_specs(lua_State *L) {
     p_lua_pushnumber(L,accept_ui() && (mode==1 || mode==2) && mspec_arm((int)mode));return 1;
 }
 /* gate.head_own(1) on, (2) observe: the camera's cockpit head is this client's own player's (lockstep_head_own.h). */
+/* gate.timed_sweep(1) on, (2) observe: an object's timed influences are swept by the simulation alone (lockstep_timed_sweep.h). */
+static int lua_timed_sweep(lua_State *L) {
+    double mode=p_lua_tonumber(L,1);
+    p_lua_pushnumber(L,accept_ui() && (mode==1 || mode==2) && tsw_arm((int)mode));return 1;
+}
+static int lua_timed_sweep_status(lua_State *L) {
+    char out[384];out[0]=0;int n=srow_done("timed_sweep_status",out,sizeof(out),accept_ui()?tsw_status(out,sizeof(out)):0);
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+}
+static int lua_timed_sweep_row(lua_State *L) {
+    double index=p_lua_tonumber(L,1);char out[256];int n=index>=0?tsw_row_text((uint64_t)index,out,sizeof(out)):0;
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+}
 static int lua_head_own(lua_State *L) {
     double mode=p_lua_tonumber(L,1);
     p_lua_pushnumber(L,accept_ui() && (mode==1 || mode==2) && hown_arm((int)mode));return 1;
@@ -6652,7 +6666,7 @@ GATE_EXPORT int luaopen_x4lan_gate(lua_State *L) {
     METHOD(present_rng);METHOD(present_rng_status);METHOD(present_rng_row);METHOD(present_rng_trace);
     METHOD(nav_octree);METHOD(nav_octree_status);METHOD(nav_octree_row);METHOD(nav_octree_report);METHOD(nav_octree_agree);METHOD(nav_octree_lookup_row);METHOD(nav_octree_sites);METHOD(nav_octree_sites_status);METHOD(nav_octree_site_row);METHOD(nav_mesh);METHOD(nav_mesh_window);METHOD(nav_mesh_report);METHOD(nav_mesh_agree);METHOD(nav_mesh_slow);METHOD(nav_mesh_status);METHOD(nav_mesh_frame);METHOD(nav_mesh_row);METHOD(nav_mesh_watch);METHOD(nav_mesh_req_row);METHOD(nav_mesh_geom_row);
     METHOD(camera_offset);METHOD(camera_offset_status);METHOD(camera_anchor);METHOD(camera_anchor_keys);METHOD(camera_anchor_status);
-    METHOD(ui_holds);METHOD(ui_holds_status);METHOD(view_events);METHOD(view_events_status);METHOD(map_specs);METHOD(map_specs_status);METHOD(map_fresh_wants);METHOD(map_fresh_add);METHOD(map_fresh_row);METHOD(map_fresh_status);METHOD(local_audio);METHOD(local_audio_status);METHOD(fpc_base);METHOD(fpc_base_status);METHOD(head_own);METHOD(head_own_status);METHOD(foot_figure_own);METHOD(foot_figure_status);METHOD(move_rng);METHOD(move_rng_status);METHOD(move_rng_rows);METHOD(move_rng_row);METHOD(body_clock);METHOD(body_clock_observe);METHOD(body_clock_rows);METHOD(body_clock_row);
+    METHOD(ui_holds);METHOD(ui_holds_status);METHOD(view_events);METHOD(view_events_status);METHOD(map_specs);METHOD(map_specs_status);METHOD(map_fresh_wants);METHOD(map_fresh_add);METHOD(map_fresh_row);METHOD(map_fresh_status);METHOD(local_audio);METHOD(local_audio_status);METHOD(fpc_base);METHOD(fpc_base_status);METHOD(head_own);METHOD(head_own_status);METHOD(timed_sweep);METHOD(timed_sweep_status);METHOD(timed_sweep_row);METHOD(foot_figure_own);METHOD(foot_figure_status);METHOD(move_rng);METHOD(move_rng_status);METHOD(move_rng_rows);METHOD(move_rng_row);METHOD(body_clock);METHOD(body_clock_observe);METHOD(body_clock_rows);METHOD(body_clock_row);
     METHOD(mass_traffic);METHOD(mass_traffic_status);METHOD(region_pass);METHOD(region_pass_status);METHOD(region_pass_start);METHOD(texture_find);METHOD(texture_find_status);METHOD(radar_walk);METHOD(radar_walk_status);METHOD(physics_calls);METHOD(physics_calls_status);METHOD(traffic_signal);METHOD(traffic_signal_status);METHOD(gravidar_digest);METHOD(gravidar_digest_frame);METHOD(gravidar_digest_row);
     METHOD(gravidar_deadlines);METHOD(gravidar_deadlines_status);
     METHOD(status_rows_status);METHOD(economy_load_rng);METHOD(economy_load_rng_status);METHOD(build_rows);METHOD(build_rows_status);METHOD(build_rows_row);METHOD(flight_faults);METHOD(flight_fault_row);METHOD(play_mode);METHOD(unowned);METHOD(ui_exports);METHOD(ui_lazy_callers);METHOD(ui_exports_status);METHOD(userdata_view);METHOD(userdata_status);METHOD(userdata_state);METHOD(userdata_restore);METHOD(ui_exports_row);METHOD(ui_exports_relay);METHOD(ui_exports_block);METHOD(ui_exports_relay_kinds);METHOD(ui_exports_take);METHOD(ui_exports_name);METHOD(runtime_of);METHOD(key_of);METHOD(ui_exports_address);METHOD(observer_status);METHOD(npc_action_rows);METHOD(interrupt_faults);METHOD(interrupt_fault_row);METHOD(wire);METHOD(propose);METHOD(relay_host);METHOD(lookahead);METHOD(lookahead_status);METHOD(sync_view);METHOD(tick_rate);METHOD(tick_dynamic);METHOD(tick_test_load);METHOD(tick_dynamic_status);METHOD(tick_now);METHOD(fast_reads);METHOD(check_stride);METHOD(check_turns);METHOD(parked);METHOD(parked_status);METHOD(path_budget);METHOD(worker_layout);METHOD(worker_layout_status);METHOD(path_budget_status);METHOD(path_transforms);METHOD(path_transforms_status);METHOD(path_transforms_row);METHOD(path_transforms_dock_rows);METHOD(path_transforms_rows_all);METHOD(view_scenes_anchor);METHOD(body_pose);METHOD(body_pose_status);METHOD(body_pose_row);METHOD(pass_stride);METHOD(render_frames);METHOD(render_frames_status);METHOD(render_split);METHOD(lookahead_adaptive);METHOD(adaptive_forward);METHOD(adaptive_status);METHOD(adaptive_plan);METHOD(wire_crypto);METHOD(wire_crypto_status);METHOD(render_camera);METHOD(render_motion);METHOD(render_display_rows);METHOD(render_display_status);METHOD(render_display_row);METHOD(peer_links);METHOD(peer_status);

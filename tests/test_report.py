@@ -394,6 +394,9 @@ class Queue(unittest.TestCase):
                         encoding='utf-8')
         self.assertEqual(report.game_end_kind({'outcome': 'played', 'exited': {'client1': 0}}, run), 'ended')
         self.assertEqual(report.game_end_kind({'outcome': 'played', 'exited': {'client1': 3221225477}}, run), 'crash')
+        # the gate's filter put back at the session's UI reload (every session has this line), beside an exit of 0: no crash
+        note.write_text('[X4LAN] NATIVE_GATE CRASH_FILTER tick=0 replaced_by=x4 teardown=0\r\n' + handled, encoding='utf-8')
+        self.assertEqual(report.game_end_kind({'outcome': 'played', 'exited': {'client1': 0}}, run), 'ended')
         note.write_text(handled, encoding='utf-8')
         # the same lines with an exception exit (or none known) are a crash
         self.assertEqual(report.game_end_kind({'outcome': 'played', 'exited': {'client1': 3221225477}}, run), 'crash')

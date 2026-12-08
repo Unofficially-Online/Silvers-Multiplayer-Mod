@@ -130,6 +130,7 @@ class Master:
         self.lock = threading.RLock()
         self.games = {}            # game id -> games.Game (ended games stay limits.ended_keep_s)
         self.codes = {}            # display code -> game id, live games only
+        self.reserved = {}         # display code -> game id: an ended game's code kept for its restart (restart_keep_s)
         self.probes = {}           # ip -> {(udp_port, tcp_port): (reached, monotonic time)}
         self.trash = []            # folders whose deletion failed (Windows: a download still has a file open)
         self.budget = files.DataBudget(self.limits.data_bytes_max)
@@ -330,9 +331,11 @@ class Master:
             raise ApiError(429, 'rate_limited', 'too many new games from your address; wait a minute')
         body = handler.read_json()
         fields = self.parse(games.parse_new_game, body)
+        continues = self.parse(lambda body: games.parse_continues(body.get('continues')), body)
         host_pings = pings_of(body.get('pings') if isinstance(body, dict) else None)
         now = time.monotonic()
         with self.lock:
+            kept = self.continued_code(continues)
             live = [game for game in self.games.values() if game.state != 'ended']
             if len(live) >= self.limits.games_max:
                 raise ApiError(503, 'server_full', 'the server holds as many games as it can; try again later')
@@ -341,7 +344,8 @@ class Master:
             game_id = secrets.token_hex(8)
             while game_id in self.games:
                 game_id = secrets.token_hex(8)
-            code = codes.new_code(self.codes)
+            code = kept or codes.new_code(self.codes.keys() | self.reserved.keys())
+            self.reserved.pop(code, None)
             game = games.Game(game_id=game_id, code=code, secret=secrets.token_hex(16), host_ip=ip, created=time.time(),
                               heartbeat=now, changed=threading.Condition(self.lock), **fields)
             host = games.Player(slot=game.host_slot, ticket=secrets.token_hex(16), host=True, ip=ip, joined=time.time(),
@@ -352,9 +356,30 @@ class Master:
         self.log(f'master: game {game_id} created by {ip}: {"public" if game.public else "private"}, '
                  f'{game.players_max} slots' + (f' (open {",".join(map(str, game.open_slots))})' if game.open_slots else '')
                  + f', want {game.want}, release {game.release}' + (f', start {game.gamestart}' if game.gamestart else '')
-                 + (f', hosted as slot {game.host_slot}' if game.host_slot != 1 else ''))
+                 + (f', hosted as slot {game.host_slot}' if game.host_slot != 1 else '')
+                 + (f', continues game {continues[0]} ({"its code" if kept else "a new code"})' if continues else ''))
+        # rejoin: this master takes continues and POST .../resync (0.26.3, the launcher's restart after a desync)
         return {'game_id': game_id, 'code': code, 'secret': game.secret, 'host_ticket': host.ticket, 'slot': game.host_slot,
-                'host_slot': game.host_slot}
+                'host_slot': game.host_slot, 'rejoin': 1}
+
+    def continued_code(self, continues):
+        """(Under the lock.) The code a restarted game keeps (docs/NETPLAY.md "Restart after a desync (master)"): the
+        code of the game it continues, live or ended (while it is still kept), when the secret is that game's and no
+        other live game holds the code; else None (a new code). A wrong secret is refused (403)."""
+        if continues is None:
+            return None
+        game_id, secret = continues
+        old = self.games.get(game_id)
+        if old is None:
+            return None
+        if not self.matches([secret], old.secret):
+            raise ApiError(403, 'forbidden', 'continues: a game is continued with its secret')
+        holder = self.games.get(self.codes.get(old.code, ''))
+        if holder is not None and holder is not old and holder.state != 'ended':
+            return None
+        if self.reserved.get(old.code, game_id) != game_id:
+            return None   # kept for another game's restart
+        return old.code
 
     def api_lookup(self, handler, route, query):
         ip = handler.ip
@@ -829,6 +854,7 @@ class Master:
         while time.monotonic() < until and relays.serves_after_host(relay.status_file):
             time.sleep(poll_s)
         self.stop_relay(game_id, relay)
+        self.delete_later(self.games_dir / game_id)     # the game's folder waited for its relay (finish)
 
     def stop_relay(self, game_id, relay):
         step = relay.step()
@@ -937,6 +963,25 @@ class Master:
         if relay is not None:
             relays.kick(relay, slot)
         self.log(f'master: game {game.game_id}: the host removed slot {slot}')
+        return {}
+
+    def api_resync(self, handler, route, query):
+        """After a desync the host's launcher restarts the game for everyone (docs/NETPLAY.md "Restart after a desync
+        (master)"): a relay-mode game's relay hears 'resync <info>' in its control file. A direct game's relay is the
+        host's: its launcher tells it itself."""
+        body = handler.read_json()
+        info = self.parse(games.parse_resync, body)
+        with self.lock:
+            game = self.game_or_404(route['game'])
+            if not self.matches(self.credentials(handler, body), game.secret):
+                raise ApiError(403, 'forbidden', 'only the host restarts the game')
+            relay = game.relay
+            if games.RESYNC_SAVED.match(info):
+                game.restarting = True   # its code waits for its restart (continues) restart_keep_s after its end
+        if relay is not None:
+            relays.resync(relay, info)
+        self.log(f'master: game {game.game_id}: the host restarts it after a desync ({info or "no info"})'
+                 + ('' if relay is not None else '; no relay here'))
         return {}
 
     def api_delete(self, handler, route, query):
@@ -1079,8 +1124,11 @@ class Master:
         with self.lock:
             for game in list(self.games.values()):
                 if game.state == 'ended':
-                    if now - game.ended_at > self.limits.ended_keep_s:
+                    keep = self.limits.restart_keep_s if game.restarting else self.limits.ended_keep_s
+                    if now - game.ended_at > keep:
                         del self.games[game.game_id]
+                        if self.reserved.get(game.code) == game.game_id:
+                            del self.reserved[game.code]
                     continue
                 if now - game.heartbeat > self.limits.heartbeat_s:
                     ending.append((game, f'no heartbeat for {self.limits.heartbeat_s:g} s'))
@@ -1150,6 +1198,8 @@ class Master:
             game.end_reason = reason
             if self.codes.get(game.code) == game.game_id:
                 del self.codes[game.code]
+                if game.restarting:   # no other game gets it; a lookup answers not_found until the restart holds it
+                    self.reserved[game.code] = game.game_id
             relay = game.relay
             game.relay = None
             stored = game.bytes_stored
@@ -1157,15 +1207,19 @@ class Master:
             game.files = {}
             game.join_sizes = {}
             game.touch()
-        if relay and relays.serves_after_host(relay.status_file):
-            # the host left: the others save (at most session.HOST_LEFT_S), then the relay stops them; it stops after that
+        serving = bool(relay) and relays.serves_after_host(relay.status_file)
+        if serving:
+            # the host left: the others save (at most session.HOST_LEFT_S), then the relay stops them; it stops after that.
+            # Its folder (the relay's status, allow list and files) is deleted once it stopped: on Linux the folder of a
+            # running relay goes at once, and the status the wait reads with it.
             self.log(f'master: game {game.game_id}: the host left, its relay serves the others while they save')
             threading.Thread(target=self.stop_relay_after_host, args=(game.game_id, relay), name='relay-after-host',
                              daemon=True).start()
         elif relay:
             self.stop_relay(game.game_id, relay)
         self.budget.release(stored)
-        self.delete_later(self.games_dir / game.game_id)
+        if not serving:
+            self.delete_later(self.games_dir / game.game_id)
         self.log(f'master: game {game.game_id} over ({reason})')
 
     def delete_later(self, path):
@@ -1208,6 +1262,7 @@ ROUTES = (
     ('POST', re.compile(r'/api/v1/games/(?P<game>[^/]+)/step'), 'step'),
     ('POST', re.compile(r'/api/v1/games/(?P<game>[^/]+)/leave'), 'leave'),
     ('POST', re.compile(r'/api/v1/games/(?P<game>[^/]+)/kick'), 'kick'),
+    ('POST', re.compile(r'/api/v1/games/(?P<game>[^/]+)/resync'), 'resync'),
     ('DELETE', re.compile(r'/api/v1/games/(?P<game>[^/]+)'), 'delete'),
     ('POST', re.compile(r'/api/v1/probe'), 'probe'),
     ('POST', re.compile(r'/api/v1/reports'), 'report'),

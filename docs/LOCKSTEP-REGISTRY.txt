@@ -358,7 +358,7 @@ lists them in ALIASES (a module's code) and CORE_PORTS (a core code).
 Core (lockstep_gate.c; the Linux gate uses the same numbers where ported):
   1 relay stop            2 not the main thread / loading at start
   3 load/state mismatch   4 dt or report tick error
-  5 clock drift           6 window closed
+  5 clock drift           6 window closed (also the player's Quit: LEAVE_STOP_REASON)
   7 relay timeout         8 socket error
   10 start refused (arguments, protocol, peer window)   11 image verify
   12 movie flag / dt      13 table busy

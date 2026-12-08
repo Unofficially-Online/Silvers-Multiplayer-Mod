@@ -141,6 +141,13 @@ class DlcSets(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def only_ventures_left_out(self):
+        """game.NOT_IN_VIEWS without the PC's X4LS_DLC_OFF, for this test (start/addCleanup: Python 3.10 has no
+        enterContext, and ci.yml runs this file on 3.10)."""
+        patch = mock.patch.object(game, 'NOT_IN_VIEWS', frozenset({'ego_dlc_ventures'}))
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def test_a_saves_dlcs_are_its_patches_without_the_history_and_without_mods(self):
         compressed = self.root / 'session-save.xml.gz'
         with gzip.open(compressed, 'wt', encoding='utf-8') as out:
@@ -201,7 +208,7 @@ class DlcSets(unittest.TestCase):
     def test_a_session_runs_the_dlcs_its_save_was_made_with(self):
         """Live 4 Dec 2026: a save made with X4LS_DLC_OFF=ego_dlc_mini_01,ego_dlc_mini_02, continued where both are
         installed: X4 made their sectors at the load, and a station being built there split the clients from tick 1."""
-        self.enterContext(mock.patch.object(game, 'NOT_IN_VIEWS', frozenset({'ego_dlc_ventures'})))   # no X4LS_DLC_OFF of the PC
+        self.only_ventures_left_out()   # no X4LS_DLC_OFF of the PC
         extensions = self.root / 'game/extensions'
         for name in ('ego_dlc_split', 'ego_dlc_boron', 'ego_dlc_mini_01', 'ego_dlc_mini_02'):
             (extensions / name).mkdir(parents=True)
@@ -238,7 +245,7 @@ class DlcSets(unittest.TestCase):
         """Run d7, 5 Dec 2026: an early hot joiner starts X4 before the join save exists (a stand-in file), so its view
         linked every installed DLC; the session's save had no ego_dlc_mini_01/_02 and the joiner's load made their two
         clusters and ten story NPCs. session.join gives leave_out_used the host recipe's 'dlcs' instead."""
-        self.enterContext(mock.patch.object(game, 'NOT_IN_VIEWS', frozenset({'ego_dlc_ventures'})))
+        self.only_ventures_left_out()
         extensions = self.root / 'game/extensions'
         for name in ('ego_dlc_split', 'ego_dlc_boron', 'ego_dlc_mini_01', 'ego_dlc_mini_02'):
             (extensions / name).mkdir(parents=True)

@@ -44,7 +44,7 @@ import threading
 import time
 
 from . import ownsettings
-from . import extension, game, hoststarts, instance, lobby, netkit, netplay, netprep, profile, session, steam, timelines
+from . import extension, game, hoststarts, instance, lobby, netkit, netplay, netprep, profile, rejoin, session, steam, timelines
 
 PUMP_S = 0.2
 START_MENU_WAIT_S = 240
@@ -913,9 +913,26 @@ def master_url(o, kit):
 def run(o, log=print):
     """x4ls lobby for every kit without a server: see the module text. With --player-closes, a session whose player
     chose Back to the Multiplayer page on its ended page (the result's to_page) starts X4 again on the page: a new
-    lobby run without the first request (an X4 that ran a session holds its gate DLL, so a new game needs a new X4)."""
+    lobby run without the first request (an X4 that ran a session holds its gate DLL, so a new game needs a new X4).
+    A session that ended for the restart after a desync (rejoin.py; the result's rejoin) goes on in a new round by itself:
+    the host continues the desync save, every other PC joins it again."""
     while True:
         result = run_once(o, log)
+        again = rejoin.next_round(result, result.get('rejoin_info') if isinstance(result, dict) else None)
+        if again:
+            rejoin.ROUNDS[0] += 1
+            info = dict(result['rejoin_info'])
+            host = result['rejoin'].get('role') == 'host'
+            log(f"lobby: the restart after a desync ({'host' if host else 'joiner'}): a new round with {again[:60]}")
+            for name in ('X4LS_TEST_DESYNC', 'X4LS_TEST_SCRIPT'):   # a test's forced desync and script: the first session only
+                if os.environ.get(name) and not os.environ.get('X4LS_TEST_DESYNC_KEEP'):
+                    os.environ.pop(name)
+                    log(f'lobby: {name} applies to the first session only (X4LS_TEST_DESYNC_KEEP=1 keeps it)')
+            o = dataclasses.replace(o, request=again, auto='', page_first=False, restarted='',
+                                    rejoin=info, auto_start=True if host else getattr(o, 'auto_start', False),
+                                    start_after=rejoin.START_AFTER_S if host else getattr(o, 'start_after', 0),
+                                    load_wait=min(int(getattr(o, 'load_wait', 30) or 30), rejoin.LOAD_WAIT_S))
+            continue
         if not (getattr(o, 'player_closes', False) and isinstance(result, dict) and result.get('to_page')):
             return result
         log('lobby: back to the Multiplayer page: X4 starts again on the page')
@@ -976,7 +993,7 @@ def run_once(o, log=print):
                                 load_wait=o.load_wait, mode=o.mode or netkit.HOST_SESSION_MODE,
                                 base_start=o.base_start or netkit.HOST_SESSION_START,
                                 auto_start=bool(getattr(o, 'auto', '') or getattr(o, 'auto_start', False)),
-                                start_after=int(getattr(o, 'start_after', 0) or 0))
+                                start_after=int(getattr(o, 'start_after', 0) or 0), rejoin=getattr(o, 'rejoin', None))
     flow = netplay.Flow(config, backend, log=log)
     backend.flow = flow
     restarted = str(getattr(o, 'restarted', '') or '').strip()
@@ -1029,11 +1046,12 @@ def wait_for_start(o, flow, lobby_game, backend, log):
     a session starts or X4 is closed. (result, SessionStart or None)."""
     first = o.request or auto_request(o.auto)
     first_request = netplay.parse_request(first) if first else None
-    # A first host or join (the Steam helper's hand-over, x4ls host, x4ls join) starts no X4 of its own here: its job
+    # A first host, continue or join (the Steam helper's hand-over, x4ls host, x4ls join, the round after a restart after
+    # a desync: rejoin.py) starts no X4 of its own here: its job
     # starts X4 with the session, so the player's one restart goes straight into the game. (A first join used to start
     # the page first and then X4 again with the session: two X4s for one join.) If the job fails before that, the page
     # is started below to say why.
-    if first_request is None or not (first_request.kind == 'HOST' or first_request.joins) or getattr(o, 'page_first', False):
+    if first_request is None or not (first_request.kind in ('HOST', 'CONTINUE') or first_request.joins) or getattr(o, 'page_first', False):
         lobby_game.start(backend.default_form())
     if first:
         log(f'lobby: first request {first[:80]}')
@@ -1162,9 +1180,56 @@ def play_session(o, flow, lobby_game, start, relay, run_dir, log):
     if relay is not None:   # this PC's relay (direct, LAN): it serves the others after the host's X4 closed, while they save
         play.host_left_s = session.HOST_LEFT_S
         flow.relay_control = run_dir / session.RELAY_CONTROL   # the host's kick reaches it there (nethost.kick)
+    info = flow.session_info.get('rejoin')
+    watch = rejoin_watch(flow, start, relay, run_dir, log, info)
+    if watch is not None:   # the restart after a desync (rejoin.py): it hears every line too
+        play.client_hook = both(flow.client_line, watch.client_line)
+        play.relay_hook = both(flow.relay_line, watch.relay_line)
+        play.rejoin = watch
+        flow.session_info['rejoin_watch'] = watch
+    if getattr(o, 'rejoin', None):   # this round restarted the game after a desync: back in sync
+        flow.state.stick(resync={'phase': 'back', 'text': rejoin.TEXT['back'], 'running': False,
+                                 'news': 'Back in sync: the game was restarted after the desync, everyone where they were.'})
     result = session.monitor_play(play, run_dir, relay, [(o.lane, lobby_game.profile_id, lobby_game.proc)], log)
     result.update(slot=start.slot, relay=f'{start.relay_host}:{start.port}', mode=start.mode)
+    if isinstance(result.get('rejoin'), dict) and isinstance(info, dict):   # what the next round needs (run)
+        result['rejoin_info'] = {k: v for k, v in info.items() if not callable(v)}
+    result['restarts'] = rejoin.ROUNDS[0]
     return result
+
+
+def both(first, second):
+    """A line hook that hands each line to two (the second never stops the first)."""
+    def hook(*args):
+        try:
+            first(*args)
+        finally:
+            second(*args)
+    return hook
+
+
+def control_teller(control, log):
+    """The restart's word for this PC's relay: one 'resync W' line in its control file (read once a second)."""
+    def tell(word):
+        with open(control, 'a', encoding='ascii') as f:
+            print(f'resync {word}', file=f)
+        log(f"rejoin: told this PC's relay '{word[:1]}'")
+        return True
+    return tell
+
+
+def rejoin_watch(flow, start, relay, run_dir, log, info):
+    """The session's restart after a desync (rejoin.Watch): this PC hosts (its slot is the host's) or joins. The host
+    tells its own relay through the control file (direct, LAN), the master's relay through the master (info's tell, when
+    that master can); None without the job's info (a drop-in join, a test's session)."""
+    if not isinstance(info, dict):
+        return None
+    role = 'host' if start.slot == (getattr(start, 'host_slot', 1) or 1) else 'join'
+    tell = info.get('tell')
+    if role == 'host' and relay is not None and not info.get('off'):
+        tell = control_teller(run_dir / session.RELAY_CONTROL, log)
+    return rejoin.Watch(role, run_dir, start.arm_at, log, tell=tell, where=info.get('where'),
+                        show=lambda value: flow.state.stick(resync=value), own_relay=relay is not None, off=info.get('off'))
 
 
 class InPlaceJoin:

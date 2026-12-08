@@ -1,11 +1,16 @@
-""".github/workflows/release.yml, read as text (no YAML library): pinned actions, the same Zig as ci.yml, a pinned
-embeddable Python, no secrets, no write access (a GitHub release is made by hand), and no expression
-pasted into a script. Nothing runs on GitHub here."""
+""".github/workflows/release.yml, read as text (no YAML library): by hand only, with its inputs checked; pinned actions,
+the same Zig as ci.yml, a pinned embeddable Python, no secrets, the gate DLL checked against the tested one's digest
+without its build stamp, write access only for the job that makes a DRAFT release (never a published one), and no
+expression pasted into a script. Nothing runs on GitHub here."""
 import re
+import sys
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tools'))
+import make_playtest_msi  # noqa: E402
+
 RELEASE = ROOT / '.github' / 'workflows' / 'release.yml'
 CI = ROOT / '.github' / 'workflows' / 'ci.yml'
 
@@ -67,11 +72,45 @@ class ReleaseWorkflow(unittest.TestCase):
         cls.jobs = jobs(cls.text)
 
     def test_triggers_and_jobs(self):
-        # by hand only: a GitHub release (tag vX.Y.Z) carries the release-checked installer built on a PC with X4
-        self.assertRegex(self.text, r'(?m)^on:\n  workflow_dispatch:\n\n')
+        # by hand only: no push, tag, schedule or pull request starts a release build
+        on = self.text[self.text.index('\non:\n') + 1:self.text.index('\npermissions:\n')]
+        self.assertRegex(on, r'\Aon:\n  workflow_dispatch:\n    inputs:\n')
+        self.assertEqual(re.findall(r'(?m)^  ([a-z_]+):', on), ['workflow_dispatch'])
         self.assertNotIn('tags:', self.text)
-        self.assertEqual(sorted(self.jobs), ['kit'])
+        self.assertEqual(sorted(self.jobs), ['draft', 'kit'])
         self.assertIn('runs-on: windows-2022', self.jobs['kit'])
+        self.assertIn('needs: kit', self.jobs['draft'])
+        self.assertIn('if: ${{ inputs.draft_release }}', self.jobs['draft'])
+
+    def test_the_inputs(self):
+        on = self.text[self.text.index('\non:\n') + 1:self.text.index('\npermissions:\n')]
+        inputs = dict(re.findall(r'(?m)^      ([a-z_]+):\n((?:        .*\n)+)', on))
+        self.assertEqual(sorted(inputs), ['draft_release', 'expected_code_digest', 'version'])
+        self.assertIn('required: true', inputs['version'])
+        self.assertIn('type: string', inputs['version'])
+        self.assertIn('required: false', inputs['expected_code_digest'])
+        self.assertIn("default: ''", inputs['expected_code_digest'])
+        self.assertIn('type: boolean', inputs['draft_release'])
+        self.assertIn('default: false', inputs['draft_release'])
+        # the inputs reach scripts through env only, and are checked before anything else runs
+        kit = self.jobs['kit']
+        self.assertIn('X4MP_VERSION: ${{ inputs.version }}', kit)
+        self.assertIn('X4MP_EXPECTED_CODE_DIGEST: ${{ inputs.expected_code_digest }}', kit)
+        self.assertLess(kit.index('name: Check the inputs'), kit.index('uses: actions/checkout@v4'))
+
+    def test_the_version_check(self):
+        """The pwsh pattern (-cnotmatch: case-sensitive) as Python reads it; the installer gets the number without -preN."""
+        version = re.search(r"\$env:X4MP_VERSION -cnotmatch '([^']+)'", self.jobs['kit']).group(1)
+        strip = re.search(r"\$env:X4MP_VERSION -creplace '([^']+)', ''", self.jobs['kit']).group(1)
+        for good, number in (('0.26.3', '0.26.3'), ('0.26.4-pre1', '0.26.4'), ('1.0.12', '1.0.12')):
+            self.assertRegex(good, version)
+            self.assertEqual(make_playtest_msi.release_version(re.sub(strip, '', good)), number)
+        for bad in ('v0.26.3', '0.26', '0.26.3-rc1', '0.26.3-PRE1', '0.26.3-pre', '0.26.3 ', '0.26.3;x', '../0.26.3'):
+            self.assertIsNone(re.search(version, bad), bad)
+        digest = re.search(r"\$env:X4MP_EXPECTED_CODE_DIGEST -notmatch '([^']+)'", self.jobs['kit']).group(1)
+        self.assertRegex('60e69a5b8199adcb', digest)
+        for bad in ('60e69a5b819', '60e69a5b8199adcbx', '60e69a5b 8199adcb'):
+            self.assertIsNone(re.search(digest, bad), bad)
 
     def test_actions_are_official_major_tags_or_pinned_commits(self):
         uses = re.findall(r'^\s*(?:-\s+)?uses:\s*(\S+)', self.text, re.MULTILINE)
@@ -97,11 +136,30 @@ class ReleaseWorkflow(unittest.TestCase):
                       self.text)
         self.assertIn('if ($hash -ne $env:PYTHON_EMBED_SHA256) { throw', self.text)
 
-    def test_no_secrets_and_no_write_access(self):
-        self.assertLessEqual(set(re.findall(r'secrets\.([A-Za-z_][A-Za-z0-9_]*)', self.text)), {'GITHUB_TOKEN'})
+    def test_no_secrets_and_write_access_for_the_draft_only(self):
+        self.assertEqual(re.findall(r'secrets\.([A-Za-z_][A-Za-z0-9_]*)', self.text), [])
         self.assertRegex(self.text, r'(?m)^permissions:\n  contents: read\n')
-        self.assertNotIn('contents: write', self.text)
+        self.assertEqual(self.text.count('contents: write'), 1)
         self.assertNotIn('permissions:', self.jobs['kit'])
+        self.assertNotIn('github.token', self.jobs['kit'])
+        self.assertRegex(self.jobs['draft'], r'\n    permissions:\n      contents: write\n')
+        self.assertIn('GH_TOKEN: ${{ github.token }}', self.jobs['draft'])
+
+    def test_a_draft_release_only(self):
+        draft = self.jobs['draft']
+        (create,) = re.findall(r'gh release create [^\n]*', draft.replace('\\\n', ' '))   # with its continued lines
+        self.assertIn('--draft', create)
+        self.assertIn('--target "$X4MP_COMMIT"', create)
+        self.assertIn('--notes-file "$notes"', create)
+        self.assertIn('X4MP_COMMIT: ${{ needs.kit.outputs.commit }}', draft)
+        self.assertIn('notes="docs/release-notes/$X4MP_VERSION.md"', draft)
+        # nothing publishes, edits an existing release, or pushes a tag
+        for never in ('--draft=false', 'gh release edit', 'gh release upload', 'gh release delete', 'git push',
+                      'git tag', '--latest', 'gh api'):
+            self.assertNotIn(never, self.text, never)
+        self.assertEqual(self.text.count('gh release create'), 1)
+        self.assertLess(draft.index('gh release view "$tag"'), draft.index('gh release create'))
+        self.assertLess(draft.index('git ls-remote --exit-code --tags'), draft.index('gh release create'))
 
     def test_no_expression_is_pasted_into_a_script(self):
         scripts = run_scripts(self.text)
@@ -124,10 +182,26 @@ class ReleaseWorkflow(unittest.TestCase):
         self.assertIn("'test_release*.py', 'test_playtest*.py'", kit)
         self.assertLess(tests, kit.index('build_native_gate.py --zig'))
         self.assertLess(tests, kit.index('python -B tools/make_release_kit.py @kitArguments'))
+        self.assertIn("'test_dll_code_digest.py'", kit)
         self.assertIn('--python-embed', kit)
-        self.assertIn('tools/make_playtest_msi.py --kit $env:X4MP_KIT', kit)
-        self.assertIn('uses: actions/upload-artifact@v4', kit)
-        self.assertNotIn('gh release', self.text)
+        self.assertIn('tools/make_playtest_msi.py --kit $env:X4MP_KIT --out $msi --version $env:X4MP_MSI_VERSION', kit)
+        self.assertIn('$msi = "dist\\X4-Online-$env:X4MP_VERSION.msi"', kit)
+        self.assertEqual(kit.count('uses: actions/upload-artifact@v4'), 2)
+        self.assertIn('include-hidden-files: true', kit)
+        self.assertNotIn('gh release', kit)
+
+    def test_the_dll_is_checked_against_the_tested_one_before_packaging(self):
+        kit = self.jobs['kit']
+        check = kit.index('python -B tools/dev/dll_code_digest.py --expect $env:X4MP_EXPECTED_CODE_DIGEST $dll')
+        self.assertLess(kit.index('build_native_gate.py --zig'), check)
+        self.assertLess(check, kit.index('python -B tools/make_release_kit.py @kitArguments'))
+        self.assertIn("$dll = '.local\\native-lockstep\\build\\x4lan_gate_64.dll'", kit)
+        self.assertIn("'--gate-dll', '.local\\native-lockstep\\build\\x4lan_gate_64.dll'", kit)
+        self.assertIn('if ($LASTEXITCODE) { throw "the gate DLL is not the tested code', kit)
+        # without a digest the run says so in its summary
+        self.assertIn('NOT CHECKED (no expected_code_digest)', kit)
+        self.assertIn('$env:X4MP_CODE_CHECK', kit)
+        self.assertIn('GITHUB_STEP_SUMMARY', kit)
 
 
 if __name__ == '__main__':
