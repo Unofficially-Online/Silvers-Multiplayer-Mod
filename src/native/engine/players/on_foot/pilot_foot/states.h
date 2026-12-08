@@ -1,0 +1,133 @@
+/* Pilot foot, part: slot 1's states: walking, docked, at a post. */
+
+/* ---- Slot 1's states: walking, docked, at a post ---- */
+
+/* Slot 1 off its seat: X4 skips its PlayerController's update, and slots 2..N update the frame after. */
+static int pfoot_walking(void) {
+    return pfoot_armed && pfoot_state != PFOOT_SEATED;
+}
+/* Slot 1 seated somewhere it does not fly from: docked in its seat, or at a secondary post. */
+static int pfoot_seated_off_controls(void) {
+    return pfoot_state == PFOOT_DOCKED || pfoot_state == PFOOT_POST;
+}
+static volatile LONG64 pfoot_posts, pfoot_post_leaves;
+static const unsigned char *(*pfoot_post_player_test)(void); /* tests: in place of X4's player */
+/* X4's player at a control position of `ship`, a parent within PFOOT_POST_DEPTH: want_pilot 1 the pilot's
+ * seat, 0 a secondary post. Simulation state only. */
+static int pfoot_aboard_at(const unsigned char *player, const unsigned char *ship, int want_pilot) {
+    int position = 0, pilot = 0, none = 0;
+    const unsigned char *p = NULL;
+    if (!player || !ship || !pnat_base || !read_local(player + PFOOT_POSITION, &position, 4) ||
+        !read_local(X4B(pnat_base, PFOOT_PILOT_POSITION), &pilot, 4) ||
+        !read_local(X4B(pnat_base, PFOOT_POSITION_NONE), &none, 4)) {
+        return 0;
+    }
+    if (!position || position == none || (position == pilot) != (want_pilot != 0)) {
+        return 0;
+    }
+    if (!read_local(player + 0x70, &p, 8)) {
+        return 0;
+    }
+    for (unsigned d = 0; p && d < PFOOT_POST_DEPTH; d++) {
+        if (p == ship) {
+            return 1;
+        }
+        const unsigned char *up = NULL;
+        if (!read_local(p + 0x70, &up, 8) || up == p) {
+            break;
+        }
+        p = up;
+    }
+    return 0;
+}
+static int pfoot_post_aboard(const unsigned char *player, const unsigned char *ship) {
+    return pfoot_aboard_at(player, ship, 0);
+}
+static const unsigned char *pfoot_post_player(void) {
+    return pfoot_post_player_test ? pfoot_post_player_test() : pnat_player();
+}
+/* A secondary post of another player's ship counts as a post; any other ship's post: it walks. */
+static volatile LONG64 pfoot_posts_other;
+static int pfoot_post_other(const unsigned char *player) {
+    for (unsigned j = 2; j <= pilot_slot_count && j <= PILOT_SLOTS; j++) {
+        const pilot_slot *s = &pilot_slots[j - 1];
+        if (s->resolved && s->object && !s->dead && pfoot_post_aboard(player, s->object)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+static int pfoot_at_post(const unsigned char *player, const unsigned char *ship) {
+    return pfoot_post_aboard(player, ship) || pfoot_post_other(player);
+}
+/* take+1: a save made at a secondary post of the stock slot's ship starts there. 1 = PFOOT_POST taken. */
+static int pfoot_post_start(uint64_t tick, const unsigned char *controller, const unsigned char *ship) {
+    if (!pfoot_armed || controller || !ship || !pfoot_post_aboard(pfoot_post_player(), ship)) {
+        return 0;
+    }
+    pfoot_state = PFOOT_POST;
+    pfoot_transition_tick = tick;
+    pfoot_stage = "post";
+    InterlockedIncrement64(&pfoot_posts);
+    return 1;
+}
+/* The ship's movement controller is X4's docking or undocking one, which took its PlayerController. */
+static volatile LONG64 pfoot_docks;
+static int (*pfoot_ship_docks_test)(const unsigned char *ship); /* tests: in place of the read */
+static int pfoot_ship_docks(const unsigned char *ship) {
+    unsigned char *c = NULL;
+    void *vtable = NULL;
+    if (pfoot_ship_docks_test) {
+        return pfoot_ship_docks_test(ship);
+    }
+    if (!ship || !pnat_base || !read_local(ship + 0x200, &c, 8) || !c || !read_local(c, &vtable, 8)) {
+        return 0;
+    }
+    return vtable == (void *)(X4B(pnat_base, PFOOT_DOCK_VTABLE)) ||
+           vtable == (void *)(X4B(pnat_base, PFOOT_UNDOCK_VTABLE));
+}
+/* The ship holds X4's undocking controller. It keeps it after the undocking is over: X4's undock routine
+ * gives a PlayerController only to the ship of X4's own player. */
+static int pfoot_ship_undocks(const unsigned char *ship) {
+    unsigned char *c = NULL;
+    void *vtable = NULL;
+    if (pfoot_ship_docks_test) {
+        return 0;
+    }
+    return ship && pnat_base && read_local(ship + 0x200, &c, 8) && c && read_local(c, &vtable, 8) &&
+           vtable == (void *)(X4B(pnat_base, PFOOT_UNDOCK_VTABLE));
+}
+
+/* take+1: a save made in the pilot's seat of a docked ship starts docked; the undocking's PlayerController
+ * is adopted later. 1 = PFOOT_DOCKED taken. */
+static volatile LONG64 pfoot_docked_starts;
+static int pfoot_docked_start(uint64_t tick, const unsigned char *controller, const unsigned char *ship) {
+    if (!pfoot_armed || controller || !ship || !pfoot_ship_docks(ship) ||
+        !pfoot_aboard_at(pfoot_post_player(), ship, 1)) {
+        return 0;
+    }
+    pfoot_state = PFOOT_DOCKED;
+    pfoot_transition_tick = tick;
+    pfoot_stage = "docked";
+    InterlockedIncrement64(&pfoot_docked_starts);
+    return 1;
+}
+
+/* take+1: a save made on foot starts walking. X4 loads its player walking, with its FirstPersonController and
+ * no PlayerController, the same on every PC. 1 = PFOOT_WALKING taken. */
+static volatile LONG64 pfoot_walking_starts;
+static int pfoot_walking_start(uint64_t tick, const unsigned char *controller, const unsigned char *ship) {
+    int position = 0, none = 0;
+    const unsigned char *player = pfoot_post_player(), *room = NULL;
+    if (!pfoot_armed || controller || !ship || !player || !pnat_base ||
+        !read_local(player + PFOOT_POSITION, &position, 4) ||
+        !read_local(X4B(pnat_base, PFOOT_POSITION_NONE), &none, 4) || position != none ||
+        !read_local(player + 0x70, &room, 8) || !room) {
+        return 0;
+    }
+    pfoot_state = PFOOT_WALKING;
+    pfoot_transition_tick = tick;
+    pfoot_stage = "walking";
+    InterlockedIncrement64(&pfoot_walking_starts);
+    return 1;
+}

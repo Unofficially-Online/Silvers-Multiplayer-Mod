@@ -3,7 +3,7 @@
   python tools/dev/census_record_diff.py RUN/client1 RUN/client2 [--tick T] [--limit 40] [--x4 X4.exe] [--json OUT]
 
 Every session client writes, after each published census capture but the first, one record file beside its log
-(native_gate_world_record, lockstep_world_hash.h: x4lan-census-<k>.txt, the last N captures; x4ls collects them into the
+(native_gate_world_record, session/world_hash.h: x4lan-census-<k>.txt, the last N captures; x4ls collects them into the
 client's run folder): the header 'WORLD_RECORD_1 tick=T objects=O changed=C rows=R state=S' and one row per object whose
 hashes changed since the capture before: saved key, type (vtable RVA), flags, parent key and the first 8 bytes of the
 topology, health, motion and timing hashes.

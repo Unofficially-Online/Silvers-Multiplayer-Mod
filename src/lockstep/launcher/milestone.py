@@ -27,7 +27,7 @@ Then x4ls play as for any session (or x4ls host --milestone for netplay). No X4 
 
 What cannot be kept (the gate's own state, not in an X4 save; rebuilt as said):
   - the slots' player objects 2..N themselves: new ones at the take, as in every session, seated in their saved ships
-    (one on foot stands at its saved place, one in its suit is in it: lockstep_pilot_start.h); their inventory, research and blueprints come back, their
+    (one on foot stands at its saved place, one in its suit is in it: players/slots/pilot_start.h); their inventory, research and blueprints come back, their
     encyclopedia and map knowledge of their own (coop shares the player faction's anyway) and the values scripts kept on
     them do not. What a script kept OF them points at nothing after the load: the stories' library steps that watch
     the player's object (md.LIB_Generic.ApproachObject_Handler's default player.entity: "fly to the wreck") keep it.
@@ -75,7 +75,7 @@ FRESH_SCRIPTS = (b'X4LAN_PlayerIdentity',)
 MD_SCRIPT = re.compile(rb'^\s*<script id="\d+" name="([A-Za-z0-9_]+)"(/?)>')
 # A ship a player flew keeps X4's player movement in the save (<movement ... class="player">: its PlayerController, made
 # again at the load). For slots 2..N the gate makes that controller itself at the take and refuses a ship that has one
-# (lockstep_pilot_slots.h pslot_seat_ship: ship_controlled, stop 161; live rk8 continue 24 Nov, both clients at tick 35).
+# (players/slots/pilot_slots.h pslot_seat_ship: ship_controlled, stop 161; live rk8 continue 24 Nov, both clients at tick 35).
 # So only X4's own player's ship keeps it: every other one leaves the copy without a movement element, as an unpiloted
 # hull of a session save has none (it starts at rest; its place is its <offset>).
 PLAYER_MOVEMENT = re.compile(rb'^\s*<movement\b[^>]*\bclass="player"[^>]*?(/?)>')

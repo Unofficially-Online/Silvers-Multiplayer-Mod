@@ -28,7 +28,7 @@ LOCKSTEP-UI-TRADE-20261101.txt (the money model and the faction scope), LOCKSTEP
   - The receipt joins the digest: the managers' counters and sizes, each slot faction's rule counts, the player's settings and a
     hash of every record run or skipped: a setting that took on one client only is a mismatch at that tick.
 
-1. WHAT IS REPLAYED (lockstep_ui_faction.h uifac_claims; stock call sites [F] in menu_playerinfo.lua, menu_map.lua,
+1. WHAT IS REPLAYED (players/factions/ui_faction.h uifac_claims; stock call sites [F] in menu_playerinfo.lua, menu_map.lua,
   menu_station_overview.lua). Spec letters: I component (the subject), r rule ID, s string, F faction ID, b bool, f float,
   B/G/T BlacklistInfo2/FightRuleInfo/TradeRuleInfo (by value, i.e. by pointer on Win64), L UILogo, O SupplyOverride* + count.
   The menu's answer at capture: void nothing, bool true, a create its token.
@@ -81,7 +81,7 @@ LOCKSTEP-UI-TRADE-20261101.txt (the money model and the faction scope), LOCKSTEP
     list (the stock list then shows the real ID); confirming or removing it again works through the token.
 
 3. COOP, FACTIONS, AND WHO MAY CHANGE WHAT
-3a The faction scope (reused from lockstep_ui_trade.h uitrade_scope_enter / _leave, its pins checked at this family's arming):
+3a The faction scope (reused from presentation/ui/menus/ui_trade.h uitrade_scope_enter / _leave, its pins checked at this family's arming):
   every record of slot k runs with g_PlayerFaction = the owner of slot k's ship (coop and slot 1: `player`, nothing written).
   [F] what reads g_PlayerFaction: the three creates (the new rule's owner), SetPlayer{Blacklist,FightRule,TradeRule}Default (the
   faction's default table, faction data +0x280 +0x240..), SetPlayerFactionName (0x9d9f00 on g_PlayerFaction), the module pause
@@ -96,7 +96,7 @@ LOCKSTEP-UI-TRADE-20261101.txt (the money model and the faction scope), LOCKSTEP
   SetPlayerTradeLoopCargoReservationSetting write [[0x3d198f8]+0x230] +0x8a6b4 / +0x8a6b5 / +0x8a6a8 / +0x8a720;
   SetPlayerIllegalWare its ware set (+0x8a6d0); SetPlayerPaintTheme / ClothingTheme call the entity (0x70a720 / 0x70a910);
   SetPlayerLogo writes the logo into the entity's owner faction (vfunc +0x1610, `player` for X4's player). The canonical apply
-  changes X4's own player, the one the simulation reads; none of these fields is in the slot store (lockstep_virtual_players.h),
+  changes X4's own player, the one the simulation reads; none of these fields is in the slot store (players/slots/virtual_players.h),
   so every client's menu shows the shared value. Coop: every slot changes them (shared). Factions mode: x4lan_playerk has no
   entity the simulation reads for its ships [I], so slots 2+ are refused at capture (UI_FACTION_REFUSED why=player_entity, the
   info line, nothing on the wire) and a record that arrives anyway is skipped everywhere. With
@@ -188,10 +188,10 @@ LOCKSTEP-UI-TRADE-20261101.txt (the money model and the faction scope), LOCKSTEP
   Registration lines: UIREP_FAMILY_FACTION=32768 (the last bit the guard's 16-bit covered field holds; this family uses none),
       op 0x5a, the claims line in docs/LOCKSTEP-REGISTRY.txt section 3; K.FAMILY, check_gate_options.py, native_gate_players.py;
       uirep_event_ok, uirep_op_name, uirep_guard_pass (uifac_pass), the first pass (uifac_ready), the include; the core's attach,
-      S.ops / S.extras, the script dispatch; the probe's pins and arming; lockstep_gate.c includes and METHODs; the C tests.
+      S.ops / S.extras, the script dispatch; the probe's pins and arming; core/gate.c includes and METHODs; the C tests.
 
 9. VERIFIED AND NOT
-  C (test_lockstep_ui_faction.h in build_native_gate.py --test): stand-ins of all 33 entries behind the guard's real hook and
+  C (players/factions/tests/test_ui_faction.h in build_native_gate.py --test): stand-ins of all 33 entries behind the guard's real hook and
     shared routine, stand-in managers of X4's layout and X4's player: arming refusals (family, guard, a claim the table lacks,
     claim_taken, claim_covered), the guard installing the claims whatever its groups; capture (nothing runs, the token, the
     parts of a 200-faction trade rule, floats in xmm0/xmm1, unmapped and unreadable arguments refused, the entity rule); the
@@ -272,16 +272,16 @@ LOCKSTEP-UI-TRADE-20261101.txt (the money model and the faction scope), LOCKSTEP
     [ ] report whether client 2's player information menu shows wrong values, empty rows or Lua errors inside the view.
 
 12. FILES (the family; section 13 lists the per-slot settings' own)
-  New: src/native/engine/lockstep_ui_faction.h, lockstep_ui_faction_lua.h, test_lockstep_ui_faction.h,
+  New: src/native/engine/players/factions/ui_faction.h, players/factions/ui_faction/ui_faction_lua.h, players/factions/tests/test_ui_faction.h,
     tests/test_native_gate_ui_faction.py, this report.
-  Registration edits in shared files: lockstep_pilot_inputs.h (the bit), lockstep_ui_replay.h (op, section rule, op name, the
-    passes, the include), lockstep_gate.c (include, METHODs), test_lockstep_gate.c (the tests), native_gate_ui_replay_core.lua
+  Registration edits in shared files: players/input/pilot_inputs.h (the bit), presentation/ui/replay/ui_replay.h (op, section rule, op name, the
+    passes, the include), core/gate.c (include, METHODs), core/tests/test_gate.c (the tests), native_gate_ui_replay_core.lua
     (K.FAMILY, the families message, attach, the script dispatch, X4LAN_UI_FACTION), native_gate_probe.lua (pins, arming),
     check_gate_options.py and native_gate_players.py (family name, the guard rule), docs/LOCKSTEP-REGISTRY.txt,
     tests/test_native_gate_ui_replay.py and test_native_gate_ui_missions.py (the family list in the expected messages).
 
 13. PLAYER SETTINGS PER SLOT (native_gate_player_settings_per_slot = true; default off; branch contrib/ferrite-playersettings,
-  base smoke e44a7850; lockstep_player_settings.h; stop reason 164 through the replay, whys player_settings_*)
+  base smoke e44a7850; presentation/ui/menus/player_settings.h; stop reason 164 through the replay, whys player_settings_*)
 13.1 RESULT
   Factions mode, any number of slots (PILOT_SLOTS): every slot k whose faction x4lan_playerk is not the player faction has its
   own values of the eight settings that live on (or are reached through) X4's single player object, changes them through the
@@ -325,7 +325,7 @@ LOCKSTEP-UI-TRADE-20261101.txt (the money model and the faction scope), LOCKSTEP
 13.3 WHAT IS BUILT
   storage  a side table per slot (pss_slots), filled once when the slot's faction is first known (the arming, else the pass)
     from X4's player, the ware vector rebuilt through X4's own push_back; the same on every client. Not on P_k: P_k exists only
-    while slot k is seated and is rebuilt per seat (lockstep_pilot_slots.h), no reader ever reads P_k's copy (the readers
+    while slot k is seated and is rebuilt per seat (players/slots/pilot_slots.h), no reader ever reads P_k's copy (the readers
     resolve the owner faction, not the singleton), and the vector owns X4 heap memory. The logo lives where X4 keeps it, on
     x4lan_playerk.
   apply    the faction family's eight entity claims of slot k (factions mode) are captured (no refusal) and run on every client
@@ -356,7 +356,7 @@ LOCKSTEP-UI-TRADE-20261101.txt (the money model and the faction scope), LOCKSTEP
     slot's faction) for every slot; the row names the new ship, its owner, its installed paint mod and the mod the slot's
     theme gives that faction (GetPaintThemeMod).
 13.4 TESTS
-  C stand-ins (test_lockstep_player_settings.h): three slots in factions mode; arming refusals; the tables filled (the vector
+  C stand-ins (presentation/ui/menus/tests/test_player_settings.h): three slots in factions mode; arming refusals; the tables filled (the vector
   on its own heap block); capture of slot 2's paint, clothing, wait, loadout, illegal wares (on and off) and logo; the apply on
   two clients (the same rows, tables and receipt; X4's player byte-identical before and after; slot 2's ships repainted and
   NPC re-dressed with slot 2's themes through the hooked readers, the others untouched; x4lan_player2's logo only); the
@@ -419,10 +419,10 @@ LOCKSTEP-UI-TRADE-20261101.txt (the money model and the faction scope), LOCKSTEP
     [ ] a ship built or spawned for each faction carries its owner's paint (and logo) on both screens.
     [ ] send every PLAYER_SETTINGS_* / UI_FACTION_* / UI_REPLAY_APPLIED row of both clients and any Lua error line.
 13.8 FILES
-  New: src/native/engine/lockstep_player_settings.h, lockstep_player_settings_lua.h, test_lockstep_player_settings.h,
-    tests/test_native_gate_player_settings.py. Edits: lockstep_ui_faction.h (capture and apply of slot k's entity claims, the
-    view, the pass, the receipt, the include), lockstep_ui_replay.h (the restore), lockstep_pilot_present.h (pres_settings_hook),
-    lockstep_gate.c (include, METHODs), test_lockstep_gate.c, native_gate_ui_replay_core.lua (F.settings, the script ops),
+  New: src/native/engine/presentation/ui/menus/player_settings.h, presentation/ui/menus/player_settings/player_settings_lua.h, presentation/ui/menus/tests/test_player_settings.h,
+    tests/test_native_gate_player_settings.py. Edits: players/factions/ui_faction.h (capture and apply of slot k's entity claims, the
+    view, the pass, the receipt, the include), presentation/ui/replay/ui_replay.h (the restore), players/slots/pilot_present.h (pres_settings_hook),
+    core/gate.c (include, METHODs), core/tests/test_gate.c, native_gate_ui_replay_core.lua (F.settings, the script ops),
     native_gate_probe.lua (pins, arming, cdefs, session), check_gate_options.py, docs/LOCKSTEP-REGISTRY.txt (sections 3-5).
 13.9 CENSUS F3SET (build168, overlay-F3set): FIRST MISMATCH AT TICK 1, FIXED [F]
   Both clients PLAYER_SETTINGS_PINS ok=1 / ARMED hooks=7; the relay: a digest mismatch at every tick (602/602), first 1;

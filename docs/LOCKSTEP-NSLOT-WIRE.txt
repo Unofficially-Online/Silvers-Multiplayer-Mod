@@ -1,7 +1,7 @@
 NATIVE LOCKSTEP GATE: N CLIENTS AND INPUT WIRE 3 - 29 OCTOBER 2026
 
 SCOPE
-Opt-in extension of the native FrameTick gate (src/native/engine/lockstep_gate.c,
+Opt-in extension of the native FrameTick gate (src/native/engine/core/gate.c,
 tools/dev/native_gate_relay.py, tools/dev/native_gate_probe.lua) from two to
 N = 2..8 full-simulation clients behind one loopback coordinator relay, with one
 opaque variable-length input blob per client and tick. Protocols 1 and 2 are
@@ -170,7 +170,7 @@ dropped as before. An older relay drops protocol 4 like any unknown version
 (the client then stops with reason 7 after its wait timeout); an older gate
 DLL has no gate.lookahead and the probe refuses (REFUSED lookahead=k).
 
-Client (lockstep_lookahead.h). It holds the sealed reports of ticks
+Client (core/net/lookahead.h). It holds the sealed reports of ticks
 completed-k..completed and the permits received for completed+1..
 completed+1+k, reading queued datagrams without blocking every frame (a relay
 NGSTOP is seen at the next frame even while permits are held). It fails
@@ -215,7 +215,7 @@ round trip at tick 0 and choose k, the pilot delay with it, and (opt-in) change
 k during the session. Relay: native_gate_relay.py --adaptive --lookahead KMAX
 (tools/dev/native_gate_adaptive.py); client: native_gate_lookahead =
 'adaptive', native_gate_lookahead_max = KMAX (default 4); native:
-lockstep_adaptive.h. Report: reports/LOCKSTEP-ADAPTIVE-DELAY-20261101.txt.
+core/net/adaptive.h. Report: reports/LOCKSTEP-ADAPTIVE-DELAY-20261101.txt.
 
 Schedule. Entries (start, lag, pilot): a proposal sealed with tick c applies at
 c + lag(c), where lag(c) is the lag of the last entry with start <= c; k = lag-1.
@@ -299,7 +299,7 @@ taken), s.inputs_tick (their proposal tick; absent for a gap permit), s.quiet,
 s.lag (lag of the proposal of s.issued; absent when quiet), s.pilot_delay,
 s.dropped. The probe logs ADAPTIVE_PLAN / ADAPTIVE_SCHEDULE once per entry and
 ADAPTIVE_STOP <gate.adaptive_status()> at the end. The Linux gate does not
-include lockstep_adaptive.h yet and has no gate.lookahead_adaptive: its probe
+include core/net/adaptive.h yet and has no gate.lookahead_adaptive: its probe
 refuses (REFUSED lookahead=adaptive max=K).
 
 Test links (relay only): --latency-jitter-ms J adds a uniform 0..J/2 per
@@ -327,8 +327,8 @@ Keys (tools/dev/native_gate_crypto.py; keep key files under .local/):
   sid = the 16 bytes of the session token (no longer sent in the clear).
 Primitives: Monocypher 4.0.2 (third_party/monocypher-4.0.2): ChaCha20-Poly1305
 (RFC 8439), Ed25519 with SHA-512 (RFC 8032), X25519 (RFC 7748), BLAKE2b (RFC
-7693). One C implementation (src/native/engine/lockstep_wire_crypto.h) serves
-both gates and, through x4mp_wire_crypto (lockstep_wire_crypto_lib.c, ctypes),
+7693). One C implementation (src/native/engine/core/net/wire_crypto.h) serves
+both gates and, through x4mp_wire_crypto (core/net/wire_crypto_lib.c, ctypes),
 the relay. Every name below is a 16-byte zero-padded domain string.
 
 Handshake (first gated frame, before the report of tick 0):
@@ -408,7 +408,7 @@ Lua and logs:
   {slot: signature}, so every released record stays verifiable afterwards.
   --wire-crypto refuses --live-inputs (protocol 2 commands).
 
-Peer links (B6; lockstep_wire_crypto.h, x4c_peer_* in the library):
+Peer links (B6; core/net/wire_crypto.h, x4c_peer_* in the library):
   wc_peer_key(group, sid, generation, sender): sender s seals under its own
     subkey of the group key, receiver 255 (one datagram for every peer).
   wc_peer_seal(tx, sid, own Ed25519 secret, N, k, tick, blob): plaintext
@@ -449,7 +449,7 @@ Messages (protocol 5 relay port):
 Plan: k = the window for the slowest pair's path, half of each one's p90 round trip summed ((r_i + r_j)/2 + margin +
 frame); no slack (no raises: the relay makes no schedule change while forwarding); m = W - k. The relay takes reports up
 to m ticks past its newest permit.
-Client rules (lockstep_adaptive.h): with one schedule entry, a tick T whose permit is not held runs on copies when T is
+Client rules (core/net/adaptive.h): with one schedule entry, a tick T whose permit is not held runs on copies when T is
 the apply tick of the next source c (T = c + lag), T <= F + m (F: the newest tick whose permit, and every earlier one, it
 took or matched) and it holds every other active slot's copy of c (a dropped slot's input is empty). The permit of such
 a tick is still checked when it comes: other inputs, another source or mask stop the session (114); two different copies
@@ -457,7 +457,7 @@ of one proposal stop it too (115). Gap ticks (the first lag-1 of a session) and 
 Drops stay exact: the relay drops a slot from the first report it never received, which it can never have forwarded.
 Status (gate.adaptive_status): forward= (m, -1 off) final= fwd_runs= fwd_checked= fwd_received= fwd_dupes= fwd_stale=;
 the relay's report adds "forward" (m or null) and "forwarded" (copies sent), its PLAN line forward= and pair_ms=.
-Phase (lockstep_tick.h gate_pace_slip): each client's pace origin is its first frame, when the first permit reached it,
+Phase (core/tick.h gate_pace_slip): each client's pace origin is its first frame, when the first permit reached it,
 so the client beside the relay starts a one-way trip ahead of a far one. The permits' lag covered that; the shorter
 forwarding lag does not, and in the first live pair (200 ms) the near client waited at the gate before most steps
 (1,311 late render frames in 3,000 steps against 159; its drawn turn jerked). When a step's inputs are first held after
@@ -466,7 +466,7 @@ stays 1/hz. FRAME_TIMING: pace_slips= pace_slipped_us= pace_rebases=.
 
 DYNAMIC STEP RATE: PROTOCOLS 4 AND 5 (6 DECEMBER 2026, ON BY DEFAULT, WINDOWS GATE)
 The session's step rate (native_gate_tick_hz, dt = 1/hz) changes during play: the relay decides from the clients' load and
-every client switches dt at the same step (src/native/engine/lockstep_tick_rate.h, tools/dev/native_gate_tick_rate.py).
+every client switches dt at the same step (src/native/engine/core/tick_rate.h, tools/dev/native_gate_tick_rate.py).
 Switch: client native_gate_tick_dynamic = 'MIN:MAX' (default '20:35'; false: one rate), relay --tick-dynamic MIN:MAX; both
 widen the range to hold the start rate. Not with peer links, wire crypto, protocol 3 or the Linux gate.
 A permit carries the newest rate entry the relay held when it issued it, ~E.N.H (epoch from 1, first step, rate), after
@@ -484,7 +484,7 @@ Client: the next epoch is adopted when its step lies past its last one; a held e
 The input delay may follow the rate (relay --adaptive-delay with --adaptive-early; protocol 5):
   NGDELAY|5|<token>|<slot>|1   client -> relay beside its tick 0 report: it can (as NGEARLY)
 Then every schedule entry's pilot delay is its lag, and an entry may change both, also while the clients forward; its first
-changed tick lies 20 steps past the newest permit (lockstep_pilot_early.h, "follows").
+changed tick lies 20 steps past the newest permit (players/input/pilot_early.h, "follows").
 
 PEER LINKS: EXTENSION 1 OVER PROTOCOL 4 (1 NOVEMBER 2026, OPT-IN)
 Why: with the relay alone, every client's own report makes the relay round
@@ -550,7 +550,7 @@ per session (relay --peer-window), and all-or-nothing: the relay hands out no
 address unless every client opted in. Records travel in clear text with the
 stub crypto module, like the relay path without wire crypto.
 
-Native surface (lockstep_peer.h, shared by both gates; status for the probe):
+Native surface (core/net/peer.h, shared by both gates; status for the probe):
 gate.peer_links(m[, P]) -> 1/0  m = 0..8-k after gate.lookahead(k >= 1), -1
                                  off; P the relay's NGNAT rendezvous port
                                  (1024..65534) or nil/0; before start/boot,
@@ -571,17 +571,17 @@ refuses (REFUSED peer_window=m). Stop reasons 104 and 108 are new (108 was
 Interfaces of the NAT and crypto modules: peer_nat_api {local_port, route
 (slot, advertised address -> route, unreachable or pending), datagram (their
 own probes)} and peer_crypto_api {seal, open, sign, verify}; the stubs stay in
-lockstep_peer.h and tools/dev/native_gate_peer.py for sessions without the
+core/net/peer.h and tools/dev/native_gate_peer.py for sessions without the
 real modules. Joined at the integration (1 November 2026):
 - NAT traversal: gate.peer_links(m, P) / native_gate_peer_rendezvous_port = P
-  with the relay's --rendezvous-port P runs the NAT core (lockstep_nat.h) on
+  with the relay's --rendezvous-port P runs the NAT core (core/net/nat.h) on
   the peer socket itself (NGNAT| datagrams are the core's, from anyone, a
   routed peer too). A slot's route is the core's DIRECT path (authenticated
   nonce round trip); RELAY (no rendezvous, timeout, symmetric pair) is
   "unreachable": that slot's records come only with the permits. NGPADDR's
   addresses are then not used as routes; NGPHELLO/NGPADDR stay the opt-in and
   carry the last tick. Without P the stub routes to the NGPADDR addresses.
-  Not joined: UPnP/PCP port mapping (lockstep_nat_portmap.h, blocking, a
+  Not joined: UPnP/PCP port mapping (core/net/nat_portmap.h, blocking, a
   worker thread's job) and the core's CLOSE/BYE at the session end (the
   rendezvous times the entries out).
 - Wire crypto: with gate.wire_crypto armed every record is wc_peer_seal (the
@@ -601,7 +601,7 @@ The probe's own inputs share one blob per slot and tick: pilot records (wire
 source), player orders and hit claims register as sections of the
 multiplexer, which is then X4LAN_NATIVE_INPUTS (owner 'mux'). An external
 adapter that is not the multiplexer still owns the wire alone (unchanged).
-Blob format: the container of src/native/engine/lockstep_hit_claims.h
+Blob format: the container of src/native/engine/determinism/physics/hit_claims.h
 (input_mux_decode/encode): '' = no input; 28 bytes starting 0x01 = pilot
 record alone; starting 0x50 = orders alone (both legacy forms, byte-identical
 to the former exclusive adapters); otherwise 'M' 0x4d, version 1, sections
@@ -640,7 +640,7 @@ the first octree index not built on this client, then 128 bits for
 W+1..W+128; nil when every index is shown), apply = gate.nav_octree_agree(
 tick, clients, payloads joined by ','), receipt OCT_1|tick|shown|agreed|
 assigned|keys. Reports are cumulative, so the section is offered last and a
-full blob only delays it a tick (lockstep_nav_octree.h).
+full blob only delays it a tick (determinism/navigation/nav_octree.h).
 
 TWO-PLAYER FEATURES
 These bind two players and protocol 2 commands and refuse protocol 3 or N > 2:

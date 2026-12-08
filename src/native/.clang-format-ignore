@@ -1,0 +1,14 @@
+# Files tools/dev/native_format.py and clang-format leave as they are (paths relative to this folder).
+# Written by generators (each test compares the file with the generator's output):
+engine/x4/build_table.h
+engine/x4/generated/*
+engine/determinism/float/exact_reciprocal_sites.h
+engine/determinism/float/portable_import_capability.h
+engine/determinism/flight/solver_init_sites.h
+engine/presentation/ui/replay/ui_guard_table.h
+engine/linux/gate_world_classes.h
+engine/diagnostics/tests/test_status_dump_list.h
+portable_math/exact_reciprocal_emit.h
+portable_math/preload/exact_reciprocal_linux_sites.h
+# Derived from musl (its own layout and licence):
+portable_math/musl/*

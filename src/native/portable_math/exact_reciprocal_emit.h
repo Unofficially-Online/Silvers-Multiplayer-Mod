@@ -1,5 +1,5 @@
 /* Trampolines that replace RCPSS/RSQRTSS by exactly rounded arithmetic; shared by the
- * Windows gate (lockstep_exact_reciprocal.h) and the Linux preload. Original code.
+ * Windows gate (determinism/float/exact_reciprocal.h) and the Linux preload. Original code.
  *   rcpss  d, s  ->  d[0] = 1.0f / s[0]            (DIVSS)
  *   rsqrtss d, s ->  d[0] = 1.0f / sqrt(s[0])      (SQRTSS, then DIVSS)
  * and the approximate length rcp(rsqrt(x)) as what it stands for:

@@ -1,0 +1,422 @@
+/* Join world part: SOLVER, PCSV and BULLET (version 10). Included by session/join/join_world.h only. */
+
+/* ---- SOLVER and BULLET (version 10) ---- */
+
+/* SOLVER: the Agent's motion solver, a flat block of JPM controllers with a fixed-step clock, which the save
+ * does not hold. The record is the whole block with its pointers made relative; the joiner gets a solver from
+ * X4's own prepare call when it has none, and overwrites it. BULLET: every live bullet, compared at the
+ * admission. */
+#define JOIN_SOLVER_PREPARE 0xe95fb0u
+#define JOIN_ZONE_VTABLE 0x2b66080u /* U::Zone */
+#define JOIN_BULLET_VTABLE 0x2c42ac8u /* U::Bullet */
+#define JOIN_BULLET_SHOOTER 0x2a0u
+/* its linear movement controller (0xb0 bytes; of a static or beam one the first 0x60 are read) */
+#define JOIN_BULLET_LINEAR 0x2c3f7c0u
+#define JOIN_CHILDREN 0xf0u /* a component's children vector {begin, end} of view 0 */
+#define JOIN_VIEW_STRIDE 0x80u
+/* the radar worker's mapped bounds buffer the update compares with (JOIN_GRAVB) */
+#define JOIN_GRAVB_READ 0x38f5260u
+#define JOIN_GRAVB_WRITE 0x2f4b99cu /* and the one it writes */
+#define JOIN_VIEW_INDEX 0x38f4eb4u /* g_ComponentViewCacheIndex: the view the main thread reads */
+#define JOIN_CHILDREN_MAX 4000000u
+/* U::Macro; its name is an MSVC string (determinism/scripts/radar/gravidar_round_robin.h) */
+#define JOIN_MACRO_VTABLE 0x2ba5430u
+#define JOIN_PARENT 0x70u /* a component's parent (the census's parent field, session/world_hash.h) */
+static uint32_t join_solver_dormant;
+static join_solver_rec join_solver_scratch;
+static join_bullet_rec join_bullet_scratch;
+/* Every qword of data that points into [self, self+n) as its offset, into the image as its RVA. list: their
+ * (offset/8)<<1 | image, in offset order. Returns the count, cap+1 when they do not fit (the data past that
+ * point stays raw). Without a list: only normalized. */
+static uint32_t join_relative(unsigned char *data, size_t n, uintptr_t self, uint32_t *list, uint32_t cap) {
+    uint32_t count = 0;
+    for (size_t at = 0; at + 8u <= n; at += 8) {
+        uint64_t q;
+        memcpy(&q, data + at, 8);
+        uint32_t in_image = 0;
+        if (q >= self && q < self + n) {
+            q -= self;
+        } else if (q >= (uintptr_t)image && q < (uintptr_t)X4P(JOIN_FLIGHT_IMAGE)) {
+            q -= (uintptr_t)image;
+            in_image = 1;
+        } else {
+            continue;
+        }
+        if (list) {
+            if (count == cap) {
+                return cap + 1u;
+            }
+            list[count] = (uint32_t)(at / 8u) << 1 | in_image;
+        }
+        ++count;
+        memcpy(data + at, &q, 8);
+    }
+    return count;
+}
+static int join_solver_cmp(const void *a, const void *b) {
+    uint64_t x = ((const join_solver_rec *)a)->portable, y = ((const join_solver_rec *)b)->portable;
+    return x < y ? -1 : x > y;
+}
+static int join_bullet_cmp(const void *a, const void *b) {
+    const join_bullet_rec *x = a, *y = b;
+    if (x->zone != y->zone) {
+        return x->zone < y->zone ? -1 : 1;
+    }
+    return x->position < y->position ? -1 : x->position > y->position;
+}
+/* SOLVER by portable ID; known flags, its pointer list in offset order with each value in range, the rest of
+ * the list 0. */
+static int join_solver_shape(const join_solver_rec *s, uint32_t n) {
+    for (uint32_t i = 0; i < n; i++) {
+        const join_solver_rec *r = &s[i];
+        if (!r->portable || (i && r->portable <= s[i - 1].portable) || (r->flags & ~3u) || r->reserved ||
+            r->pointers > JOIN_SOLVER_POINTERS || ((r->flags & JOIN_SOLVER_OVERFLOW) && r->pointers)) {
+            return 0;
+        }
+        for (uint32_t k = 0; k < JOIN_SOLVER_POINTERS; k++) {
+            const uint32_t e = r->pointer[k];
+            if (k >= r->pointers) {
+                if (e) {
+                    return 0;
+                }
+                continue;
+            }
+            const uint32_t at = (e >> 1) * 8u;
+            uint64_t q;
+            if (at + 8u > JOIN_SOLVER_BYTES || (k && (e >> 1) <= (r->pointer[k - 1] >> 1))) {
+                return 0;
+            }
+            memcpy(&q, r->data + at, 8);
+            if (q >= ((e & 1u) ? (uint64_t)JOIN_FLIGHT_IMAGE : (uint64_t)JOIN_SOLVER_BYTES)) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+/* BULLET by (zone, position), index counting each zone's bullets; known flags; a shooter only without its
+ * bit; a macro name of printable characters, 0 behind it, none with its bit. */
+static int join_bullet_shape(const join_bullet_rec *s, uint32_t n) {
+    for (uint32_t i = 0; i < n; i++) {
+        const join_bullet_rec *r = &s[i];
+        const int same = i && r->zone == s[i - 1].zone;
+        size_t length = 0;
+        if (!r->zone || (i && join_bullet_cmp(&s[i - 1], r) >= 0) ||
+            r->index != (same ? s[i - 1].index + 1u : 0u) || (r->flags & ~7u) ||
+            ((r->flags & JOIN_BULLET_NO_SHOOTER) && r->shooter) ||
+            ((r->flags & JOIN_BULLET_NO_MOTION) && r->motion_kind)) {
+            return 0;
+        }
+        while (length < JOIN_BULLET_MACRO && r->macro[length]) {
+            if (r->macro[length] < 33 || r->macro[length] > 126) {
+                return 0;
+            }
+            ++length;
+        }
+        if (length == JOIN_BULLET_MACRO || !length != !!(r->flags & JOIN_BULLET_NO_MACRO)) {
+            return 0;
+        }
+        for (size_t k = length; k < JOIN_BULLET_MACRO; k++) {
+            if (r->macro[k]) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+/* Version 12: a solver qword that is an address of the session's own memory means nothing in another process.
+ * The saver marks it JOIN_SOLVER_HEAP and the joiner keeps its own value there. A qword that only looks like
+ * an address is not mapped and rides as it is. */
+#define JOIN_SOLVER_HEAP 0x8000000000000007ull
+#define JOIN_HEAPISH(q) ((q) >= 0x100000000ull && (q) < 0x800000000000ull && !((q) & 7u))
+static uint64_t join_mapped_lo, join_mapped_hi; /* the last committed region found (one solver's capture) */
+static int join_mapped_os(uint64_t q) {
+    if (q >= join_mapped_lo && q < join_mapped_hi) {
+        return 1;
+    }
+    MEMORY_BASIC_INFORMATION m;
+    if (!VirtualQuery((const void *)(uintptr_t)q, &m, sizeof(m)) || m.State != MEM_COMMIT || !m.Protect ||
+        (m.Protect & (PAGE_NOACCESS | PAGE_GUARD))) {
+        return 0;
+    }
+    join_mapped_lo = (uintptr_t)m.BaseAddress;
+    join_mapped_hi = join_mapped_lo + m.RegionSize;
+    return 1;
+}
+static int (*join_mapped)(uint64_t) = join_mapped_os;
+/* Under Wine the process's heap lies below 4 GiB too, so a Wine saver also marks a low qword that can be a
+ * block's address in committed private memory of this process (not an image or a file view). A Windows saver
+ * keeps the old rule: a float over a zero high word is a value there. join_low_heap: -1 not asked yet. */
+static int join_low_heap = -1;
+static int join_low_heap_on(void) {
+    if (join_low_heap < 0) {
+        HMODULE nt = GetModuleHandleW(L"ntdll.dll");
+        join_low_heap = nt && GetProcAddress(nt, "wine_get_version") ? 1 : 0;
+    }
+    return join_low_heap;
+}
+static uint64_t join_private_lo,
+        join_private_hi; /* the last committed private region found below 4 GiB (one solver's capture) */
+static int join_mapped_private_os(uint64_t q) {
+    if (q >= join_private_lo && q < join_private_hi) {
+        return 1;
+    }
+    MEMORY_BASIC_INFORMATION m;
+    if (!VirtualQuery((const void *)(uintptr_t)q, &m, sizeof(m)) || m.State != MEM_COMMIT ||
+        m.Type != MEM_PRIVATE || !m.Protect || (m.Protect & (PAGE_NOACCESS | PAGE_GUARD))) {
+        return 0;
+    }
+    join_private_lo = (uintptr_t)m.BaseAddress;
+    join_private_hi = join_private_lo + m.RegionSize;
+    return 1;
+}
+static int (*join_mapped_low)(uint64_t) = join_mapped_private_os;
+/* A low qword that can be a heap block's address: 8-aligned, 64 KiB .. 4 GiB, not 64 KiB-aligned (a block
+ * lies behind its segment's or heap's header) and not packed flags (every byte 0 or 1). */
+static int join_low_heapish(uint64_t q) {
+    if (q < 0x10000u || q >= 0x100000000ull || (q & 7u) || !(q & 0xffffu)) {
+        return 0;
+    }
+    for (uint64_t v = q; v; v >>= 8) {
+        if ((v & 0xffu) > 1u) {
+            return 1;
+        }
+    }
+    return 0;
+}
+/* A solver block's bytes into r: its pointers into itself or the image made relative and listed, every
+ * address of this process's memory marked JOIN_SOLVER_HEAP (version 12; below 4 GiB too under Wine);
+ * JOIN_SOLVER_OVERFLOW and the bytes raw when the list does not fit. 0: unreadable. */
+static int join_solver_fill(join_solver_rec *r, const unsigned char *solver) {
+    if (!join_read(solver, r->data, JOIN_SOLVER_BYTES)) {
+        return 0;
+    }
+    const uint32_t count =
+            join_relative(r->data, JOIN_SOLVER_BYTES, (uintptr_t)solver, r->pointer, JOIN_SOLVER_POINTERS);
+    if (count > JOIN_SOLVER_POINTERS) {
+        r->flags |= JOIN_SOLVER_OVERFLOW;
+        memset(r->pointer, 0, sizeof(r->pointer));
+        join_read(solver, r->data, JOIN_SOLVER_BYTES);
+    } else {
+        r->pointers = count;
+        join_mapped_lo = join_mapped_hi = join_private_lo = join_private_hi = 0;
+        const int low = join_low_heap_on();
+        uint32_t k = 0;
+        for (unsigned at = 0; at + 8u <= JOIN_SOLVER_BYTES; at += 8) {
+            if (k < count && (r->pointer[k] >> 1) * 8u == at) {
+                /* a listed qword: an offset or an RVA now, not an address */
+                ++k;
+                continue;
+            }
+            uint64_t q;
+            memcpy(&q, r->data + at, 8);
+            if ((JOIN_HEAPISH(q) && join_mapped(q)) || (low && join_low_heapish(q) && join_mapped_low(q))) {
+                q = JOIN_SOLVER_HEAP;
+                memcpy(r->data + at, &q, 8);
+                ++join_cap.solver_mapped;
+            }
+        }
+    }
+    return 1;
+}
+/* The Agent's solver at T into SOLVER (none: nothing). A dormant one (a linear model's) only up to the cap. 0
+ * with join_fault. */
+static int join_capture_solver(join_tables *t, const unsigned char *agent, uint64_t runtime,
+                               uint64_t portable, uint32_t kind, uint32_t *cap) {
+    unsigned char *solver = NULL;
+    if (!join_read(agent + JOIN_AGENT_SOLVER, &solver, 8)) {
+        return join_note("solver,id=%llx,check=agent", (unsigned long long)portable);
+    }
+    if (!solver) {
+        return 1;
+    }
+    const int active = kind == JOIN_STEER_VTABLE || kind == JOIN_SPLINE_VTABLE;
+    if (!active && join_solver_dormant >= JOIN_SOLVER_DORMANT) {
+        ++join_cap.solver_over;
+        return 1;
+    }
+    join_solver_rec *r = &join_solver_scratch;
+    memset(r, 0, sizeof(*r));
+    r->portable = portable;
+    r->kind = kind;
+    r->flags = active ? JOIN_SOLVER_ACTIVE : 0u;
+    if (!join_solver_fill(r, solver)) {
+        return join_note("solver,id=%llx,check=data", (unsigned long long)portable);
+    }
+    if (!JOIN_PUSH(t->solver, t->nsolver, *cap, *r)) {
+        return join_note("memory");
+    }
+    if (active) {
+        join_t1x_add(runtime, portable);
+    } else {
+        ++join_solver_dormant;
+    }
+    return 1;
+}
+
+/* ---- PCSV: the PlayerControllers' motion solvers ---- */
+
+/* PCSV (native_gate_join_pcsv): a PlayerController steps its own motion solver, the same JPM block an Agent
+ * keeps, and the save does not hold it. Captured as SOLVER keeps an Agent's, by the ship's portable ID; with
+ * the switch the admission writes it into the joiner's controller of the same ship. Status
+ * pcsv=on:written:equal:missing:shape. */
+#define JOIN_PCSV_AT 0x3b0u
+static int join_pcsv_on;
+static uint32_t join_pcsv_capn;
+static uint64_t join_pcsv_written, join_pcsv_equal, join_pcsv_missing, join_pcsv_shape;
+static int join_capture_pcsv(join_tables *t, const unsigned char *controller, uint64_t portable) {
+    join_solver_rec *r = &join_solver_scratch;
+    memset(r, 0, sizeof(*r));
+    r->portable = portable;
+    r->kind = PSLOT_VTABLE;
+    if (!join_solver_fill(r, controller + JOIN_PCSV_AT)) {
+        return join_note("pcsv,id=%llx,check=data", (unsigned long long)portable);
+    }
+    return JOIN_PUSH(t->pcsv, t->npcsv, join_pcsv_capn, *r) ? 1 : join_note("memory");
+}
+/* The ship's PlayerController (X4's or a slot's vtable copy), NULL for any other controller. */
+static unsigned char *join_pcsv_controller(const unsigned char *object) {
+    unsigned char *controller = NULL;
+    uintptr_t vt = 0;
+    if (!object || !join_read(object + JOIN_CONTROLLER, &controller, 8) || !controller ||
+        !join_read(controller, &vt, 8)) {
+        return NULL;
+    }
+    return pslot_canonical_vtable(vt) == (uintptr_t)X4P(PSLOT_VTABLE) ? controller : NULL;
+}
+
+/* ---- The BULLET capture ---- */
+
+/* A bullet's macro name into out (0 filled); 0: not readable. */
+static int join_bullet_macro(const unsigned char *bullet, char *out) {
+    unsigned char *macro = NULL;
+    uintptr_t vtable = 0;
+    uint64_t length = 0, capacity = 0;
+    const unsigned char *data;
+    if (!join_read(bullet + 0x60, &macro, 8) || !macro || !join_read(macro, &vtable, 8) ||
+        vtable != (uintptr_t)X4P(JOIN_MACRO_VTABLE) || !join_read(macro + 0x30, &length, 8) || !length ||
+        length >= JOIN_BULLET_MACRO || !join_read(macro + 0x38, &capacity, 8) || capacity < length) {
+        return 0;
+    }
+    data = macro + 0x20;
+    if (capacity >= 16 && (!join_read(data, &data, 8) || !data)) {
+        return 0;
+    }
+    if (!join_read(data, out, (size_t)length)) {
+        memset(out, 0, JOIN_BULLET_MACRO);
+        return 0;
+    }
+    for (uint64_t i = 0; i < length; i++) {
+        if (out[i] < 33 || out[i] > 126) {
+            memset(out, 0, JOIN_BULLET_MACRO);
+            return 0;
+        }
+    }
+    return 1;
+}
+/* One bullet into BULLET; what cannot be read is counted in world_cap's last field and does not fail the
+ * save. zone: its parent's key as BULLET names it; position: its registry slot (ID order, the same on every
+ * client); index: set after the sort. */
+static void join_capture_bullet(join_tables *t, unsigned char *child, uint32_t slot, uint32_t *cap) {
+    unsigned char *motion = NULL, *parent = NULL;
+    uintptr_t vtable = 0, shooter = 0;
+    uint64_t id = 0, zone = 0;
+    unsigned klass;
+    join_bullet_rec *r = &join_bullet_scratch;
+    memset(r, 0, sizeof(*r));
+    if (!join_read(child, r->bullet, JOIN_BULLET_BYTES)) {
+        ++join_cap.bullet_fault;
+        return;
+    }
+    memcpy(&parent, r->bullet + JOIN_PARENT, 8);
+    if (!parent || !join_read(parent + 8, &zone, 8) || !zone) {
+        ++join_cap.bullet_fault;
+        return;
+    }
+    r->zone = join_key(zone, &klass);
+    if (!r->zone) {
+        r->zone = zone | JOIN_BULLET_ZONE_RUNTIME;
+        ++join_cap.bullet_unkeyed;
+    }
+    r->position = slot;
+    memcpy(&shooter, r->bullet + JOIN_BULLET_SHOOTER, 8);
+    if (shooter && join_read((void *)(shooter + 8u), &id, 8)) {
+        r->shooter = join_route_portable(id, &r->flags, 0);
+    } else if (!shooter) {
+        r->flags |= JOIN_BULLET_NO_SHOOTER;
+    }
+    if (!join_bullet_macro(child, r->macro)) {
+        r->flags |= JOIN_BULLET_NO_MACRO;
+    }
+    memcpy(&motion, r->bullet + JOIN_CONTROLLER, 8);
+    if (!motion || !join_read(motion, &vtable, 8) || vtable < (uintptr_t)image ||
+        vtable >= (uintptr_t)X4P(JOIN_FLIGHT_IMAGE)) {
+        r->flags |= JOIN_BULLET_NO_MOTION;
+    } else {
+        const size_t bytes = vtable == (uintptr_t)X4P(JOIN_BULLET_LINEAR) ? JOIN_BULLET_MOTION : 0x60u;
+        r->motion_kind = (uint32_t)(X4R(vtable));
+        if (join_read(motion, r->motion, bytes)) {
+            (void)join_relative(r->motion, bytes, (uintptr_t)motion, NULL, 0);
+        } else {
+            memset(r->motion, 0, sizeof(r->motion));
+        }
+    }
+    (void)join_relative(r->bullet, JOIN_BULLET_BYTES, (uintptr_t)child, NULL, 0);
+    if (!JOIN_PUSH(t->bullet, t->nbullet, *cap, *r)) {
+        ++join_cap.bullet_fault;
+    }
+}
+/* Every live U::Bullet of X4's component registry, since bullets are in no zone's children vector. The walk
+ * is by slot, so the order is the runtime IDs', the same on every client. */
+#define JOIN_REGISTRY 0x6cf1500u
+#define JOIN_REGISTRY_BLOCKS 0x58u
+static unsigned char *join_bullet_registry; /* tests: a synthetic registry; NULL: the engine's */
+static uint32_t join_bullet_block_slots = 1u << 20; /* tests shrink it */
+static void join_capture_bullets(join_tables *t, uint32_t *cap) {
+    unsigned char *reg = join_bullet_registry;
+    if (!reg && (!join_read(X4P(JOIN_REGISTRY), &reg, 8) || !reg)) {
+        ++join_cap.bullet_fault;
+        return;
+    }
+    for (uint32_t b = 0; b < 32u; b++) {
+        unsigned char *block = NULL;
+        if (!join_read(reg + JOIN_REGISTRY_BLOCKS + 8u * b, &block, 8)) {
+            ++join_cap.bullet_fault;
+            return;
+        }
+        if (!block) {
+            continue;
+        }
+        ++join_cap.bullet_blocks;
+        const uint32_t buckets = (join_bullet_block_slots + 2u) / 3u;
+        for (uint32_t k = 0; k < buckets; k++) {
+            unsigned char bucket[32];
+            uint32_t flags;
+            if (!join_read(block + (size_t)k * 32u, bucket, 32)) {
+                ++join_cap.bullet_fault;
+                break;
+            }
+            memcpy(&flags, bucket + 0x1c, 4);
+            for (uint32_t e = 0; e < 3u && k * 3u + e < join_bullet_block_slots; e++) {
+                const uint32_t nibble = flags >> (16u + 4u * e) & 15u;
+                unsigned char *object;
+                uintptr_t vtable = 0;
+                if ((nibble & 5u) != 5u) {
+                    continue;
+                }
+                memcpy(&object, bucket + 8u * e, 8);
+                if (!object) {
+                    continue;
+                }
+                ++join_cap.bullet_live;
+                if (!join_read(object, &vtable, 8)) {
+                    ++join_cap.bullet_fault;
+                    continue;
+                }
+                if (vtable == (uintptr_t)X4P(JOIN_BULLET_VTABLE)) {
+                    join_capture_bullet(t, object, b * (1u << 20) + k * 3u + e, cap);
+                }
+            }
+        }
+    }
+}

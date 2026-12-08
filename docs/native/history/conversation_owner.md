@@ -1,0 +1,74 @@
+# Conversation owner: history
+
+What was found, and why the code is the way it is. The module:
+`src/native/engine/presentation/ui/replay/conversation_owner.h`. Newest last.
+Design: reports/LOCKSTEP-UI-MISSIONS-20261101.txt section 14.
+
+## One conversation per process (first form, Nov)
+
+X4 has one conversation manager per process (global 0x38ee230: its state at +0x1a0, 1 = idle; the current
+conversation at +0x80). It is simulation state that every client holds alike, and MD's conversation cues act on "the
+player". So far only slot 1 could talk: its menu calls were replayed and ran as X4's player on every client; slots
+2..N were refused.
+
+A conversation now has an owner slot:
+- take: the apply of a replayed start (every client, the same tick) takes the conversation for its slot when the
+  manager is idle and nobody owns one. Otherwise the start is refused, the same everywhere ("busy"). One conversation
+  in the world at a time.
+- may: a dialog choice, a proceed, a return or a cancel is its owner's alone. Another slot's is refused at the capture
+  on its own client and again at the apply on every client. Without an owner (a conversation MD started by itself)
+  slot 1 keeps what it could do before.
+- release: once per tick (the probe's frame), the manager idle again after it left idle ends the ownership. An owner
+  whose start never left idle loses it after CVO_GRACE ticks.
+- again: the owner's own start or answer while the manager is still idle (its first one started nothing yet) takes
+  it again from that tick, not "busy".
+- events: while the owner is a slot k >= 2, the dispatch of the four conversation events (Started, NextSection,
+  ReturnedToSection, Finished; vtable slot 2 of each event class) runs inside slot k's mission call scope with the
+  generation open (mission_owners' mpp_call_enter, mpp_generate). The conditions of MD's conversation cues see slot
+  k's player, and the instances they make are slot k's, so their later frames run in slot k's scope by the frame rule.
+  A dispatch already inside slot k's scope only opens the generation; inside another scope it runs as it is (counted).
+
+The start itself is the Lua core's: slot k's replayed StartConversationFromMenu signals the galaxy inside slot k's
+scope with the generation open, and our MD cue ConversationStartSlot (native_gate_ui_replay.xml) runs
+start_conversation there.
+
+Fail closed: the four event vtables' type and dispatch entries are compared at the arming. A dispatch slot that is not
+ours any more stops the probe, and the status says so.
+
+## The owner's screen only (19 Nov)
+
+A conversation's dialog and the menus it opens are UI, and they showed on every client: in a crew-hire run player 1's
+hire map stayed open on player 2's screen. They are now held back on a client whose slot is not the owner's. The
+conversation itself (the manager, MD, the events) runs on every client as before.
+- dialog: the conversation manager's StartDialogEvent reaches the dialog menu through the listener the menu registers
+  (NotifyOnStartDialog 0xb0ff30: UI::XAnark::AnarkStartDialogEventInterface, vtable 0x2bd2cd0). The event's dispatch
+  0x974220 calls the listener's slot 322 (+0xa10) = 0xaf5270, which raises the Lua event 'startDialog' and nothing
+  else. That slot is ours: on a foreign client it returns at once. StopDialogEvent goes on to every client: closing
+  a dialog that is not shown does nothing.
+- menu: open_conversation_menu (Scripts::OpenMenuAction 0xbf4320, the branch with a conversation) asks the UI through
+  [[0x38f52b0]] slot 59 (+0x1d8, call at 0xbf4569) and then marks the manager (+0x1a5 = 1, simulation state). Slot 59
+  of that object's vtable is ours: called from that site (return address 0xbf456f) on a foreign client it returns at
+  once; the mark is made on every client. Every other caller of the slot goes through as it is. The site is pinned by
+  its bytes: `mov rcx,[rip->0x38f52b0]` at 0xbf454f and `call [rax+0x1d8]` at 0xbf4569.
+
+Without an owner every client shows it, as before. The menu interface is found at the arming; when there is none,
+the menus show everywhere (status menu_absent) and the dialog is still the owner's.
+
+## Conversation ends ran as player 1 (4 Dec)
+
+X4 posts the finished event when the conversation ends as a due event (0x1176a40: PostEvent without the immediate
+flag, on the actor and on the conversation manager) and delivers it at the next pass of due events, after the frame's
+release had ended the ownership. Its listeners ran outside every scope, and a script nobody owns saw player 1 at every
+player's conversation end (the trigger audit of 4 Dec: all three players' ends with player.entity = player 1; started
+and next_section were right, they are immediate). With native_gate_conversation_ends the release keeps the owner as the
+ended one for CVO_ENDED ticks, and a finished event's dispatch in that time runs as the ended owner's, before a new
+owner's. The ended owner rides the join state (v2).
+
+## Answers to notifications (7 Dec, 0.26.3 line)
+
+An answer to a notification's question takes the conversation as a start does (the conversation the ship's script
+starts next is that player's). But many questions start none: the Hyperion sighting's "press F to answer"
+(story_hyperion.xml: a cutscene's interaction, its accept a mission) is answered and nothing talks. In a two-player
+game player 2's answers took the conversation, the manager stayed idle, and for 150 ticks each every further answer
+and every comm of both players was refused as busy (21 refusals). An answer's hold is now CVO_ANSWER_GRACE ticks
+(about a second); the grace rides the join state (v3).

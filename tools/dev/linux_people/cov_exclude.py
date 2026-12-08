@@ -7,12 +7,12 @@ os.environ.setdefault('LINUX_PAIR_WORK', S)
 os.environ.setdefault('X4_WINDOWS_EXE', os.path.join('..', 'x4-re', 'bin', 'X4.exe'))
 sys.path.insert(0, 'tools/dev'); sys.path.insert(0, 'tools/dev/linux_people')
 import coverage
-gate = open('src/native/engine/lockstep_gate.c', errors='replace').read()
+gate = open('src/native/engine/core/gate.c', errors='replace').read()
 checks = sorted(set(re.findall(r'if\([a-z_]*_installed && !([a-z_]+_check)\(\)\)', gate)))
-files = set(glob.glob('src/native/engine/lockstep_world_*.h')) | {'src/native/engine/lockstep_request.h', 'src/native/engine/lockstep_travel_snapshot.h'}
+files = set(glob.glob('src/native/engine/**/world_*.h', recursive=True)) | {'src/native/engine/diagnostics/traces/request.h', 'src/native/engine/determinism/navigation/travel_snapshot.h'}
 for c in checks:
-    for f in glob.glob('src/native/engine/lockstep_*.h') + ['src/native/engine/lockstep_gate.c']:
-        if os.path.basename(f).startswith('test_'):
+    for f in glob.glob('src/native/engine/**/*.h', recursive=True) + ['src/native/engine/core/gate.c']:
+        if os.path.basename(f).startswith('test_') or f.replace(os.sep, '/').startswith('src/native/engine/linux/'):
             continue
         if re.search(r'static int %s\(void\)' % c, open(f, errors='replace').read()):
             files.add(f)

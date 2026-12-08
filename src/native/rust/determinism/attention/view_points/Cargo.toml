@@ -1,0 +1,18 @@
+[package]
+name = "view_points"
+description = "Attention from the players' view points instead of each client's camera (determinism/attention/view_points/view_points.h in Rust)"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lib]
+path = "src/lib.rs"
+test = false
+doctest = false
+
+[dependencies]
+x4 = { path = "../../../x4" }
+
+[lints]
+workspace = true

@@ -14,7 +14,7 @@
 -- A scene that runs longer than M.BOT_CUTSCENE_LONG readings is still waited out: the row says 'cutscene wait long'.
 -- Rows: action=cutscene_wait (once, then every tenth reading), action=cutscene_ended_readings=<n> once at the end.
 -- A comm call's talking head or a monitor cutscene is not full screen: the other rules answer as before.
--- Multiplayer: an unowned full-screen cutscene plays on every client (lockstep_md_media.h), so every player's bot waits;
+-- Multiplayer: an unowned full-screen cutscene plays on every client (presentation/ui/menus/md_media.h), so every player's bot waits;
 -- the read is local UI state, and what it holds back are captured calls only, so no client's world differs by it.
 local M=X4LAN_MISSION_BOT
 local ffi=require('ffi')

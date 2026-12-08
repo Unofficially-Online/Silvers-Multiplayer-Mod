@@ -73,7 +73,7 @@ PRIVACY_BUILD = 634655          # the first X4 build with the notice
 # An acknowledged player's profile on a build with the notice: no config upgrade, and the session value a profile whose
 # upgrade ran holds: effectdistance 0.50, X4's own for a profile without it (the loader's 0.5 at 0x121efbd; live on the
 # hotfix, 3 Dec: a launcher profile after the upgrade). Until 0.25.1 this named 0.30: an acknowledged player's effects
-# were culled nearer than every other player's (the desync of game 1c48af2a; lockstep_region_camera.h 'Effect
+# were culled nearer than every other player's (the desync of game 1c48af2a; determinism/attention/region_camera.h 'Effect
 # distance', where the gate now gives the simulation 0.5 whatever the setting).
 ACKNOWLEDGED_CONFIG = [('configversion', '5'), ('effectdistance', '0.50')]
 
@@ -83,13 +83,13 @@ SESSION_CONFIG = frozenset({
     # what the simulation does. effectdistance: an EffectObject (muzzle flash, impact, short explosion) is a component of
     # the simulation, and its creation 0xd717a0 skips one farther from the camera than its visible distance, which
     # SpawnEffect's placement 0xd71340 makes from (100 + 4900 * effectdistance) x the effect's own (X4 9.00 0xd715fe):
-    # a different value creates other objects (IDs, RNG draws) on one client (lockstep_region_camera.h 'effects').
+    # a different value creates other objects (IDs, RNG draws) on one client (determinism/attention/region_camera.h 'effects').
     # Population: chardensity, trafficdensity (mass traffic is the session's, native_gate_mass_traffic 'sync').
     # lodfactor is NOT here: it only scales the drawn level of detail (below), so a player's own value comes over.
     'effectdistance', 'chardensity', 'trafficdensity', 'gamespeed',
     # nosound changes what X4 runs (speech timing; the speech checks count lines): test clients are muted in the mixer
     'nosound', 'speaktargetname',
-    # flight and combat options X4 reads in the replayed player control path (lockstep_pilot_stock.h pstk_settings_using
+    # flight and combat options X4 reads in the replayed player control path (players/input/pilot_stock.h pstk_settings_using
     # fingerprints them into the per-tick receipt: differing values are a desync at the first tick) or in the death path
     'autoroll', 'stopshipinmenu', 'aimassist', 'collisionassist', 'toggleboost2', 'forceshootatcursor',
     'emergencyeject', 'togglemouselook', 'gamepadmode', 'improvedcontrollermode', 'fpusecameraforward', 'orderqueue',

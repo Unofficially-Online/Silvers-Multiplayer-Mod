@@ -2,7 +2,7 @@ LOCKSTEP ON NATIVE LINUX: GATE CORE - 29 OCTOBER 2026
 Offline port | branch contrib/ferrite-linux-gate from ebaa63b8
 
 SCOPE
-The core of the lockstep gate (src/native/engine/lockstep_gate.c) on the native
+The core of the lockstep gate (src/native/engine/core/gate.c) on the native
 Linux X4 9.00 executable, without Wine: FrameTick admission against the relay,
 protocols 2, 3 and 4, the Lua bridge the existing probe calls, fixed dt, the
 per-thread RNG/time keying base and the snapshot boot. Default off, fail closed.
@@ -20,28 +20,28 @@ Why C and not x4mp-agent (Rust):
   modules are C written against Win32 spellings. A thin platform layer
   (linux/gate_platform.h: ULONGLONG, GetTickCount64, QueryPerformanceCounter,
   GetCurrentThreadId, Interlocked*, SRW locks, WinSock spellings) lets those
-  headers compile unchanged on Linux. lockstep_lookahead.h and lockstep_wire.h
+  headers compile unchanged on Linux. core/net/lookahead.h and core/net/wire.h
   are already included unchanged; future module ports change only their engine
   constants, field offsets and TLS reads, not their logic.
 - The Lua bridge is the same code: the Lua wrappers moved out of
-  lockstep_gate.c into shared headers (see SHARED SOURCES).
+  core/gate.c into shared headers (see SHARED SOURCES).
 - x4mp-agent stays the LD_PRELOAD observer/scheduler of the hybrid server. The
   gate does not need preloading: it patches the main-loop call at boot time.
   One owner per patch site is kept (see AGENT COEXISTENCE).
 
 SHARED SOURCES (pure moves, Windows output unchanged)
-Out of lockstep_gate.c into headers included at the same point:
-lockstep_gate_common.h (relay address and hex helpers), lockstep_gate_timing.h,
-lockstep_gate_exports.h (x4gate_* API; GATE_EXPORT per platform),
-lockstep_gate_lua_abi.h, lockstep_gate_lua_wire.h (gate.wire/lookahead/propose/
-report), lockstep_gate_lua_misc.h (qpc_us/sha256/frame_timing),
-lockstep_gate_lua_inputs.h; lockstep_seed.h split into lockstep_seed_core.h.
+Out of core/gate.c into headers included at the same point:
+core/gate_common.h (relay address and hex helpers), core/gate_timing.h,
+core/gate_exports.h (x4gate_* API; GATE_EXPORT per platform),
+core/gate_lua_abi.h, core/gate_lua_wire.h (gate.wire/lookahead/propose/
+report), core/gate_lua_misc.h (qpc_us/sha256/frame_timing),
+core/gate_lua_inputs.h; core/seed.h split into core/seed_core.h.
 Check: all 16 Windows gate translation units (the DLL and the test programs)
 preprocess byte-identically before and after (x86_64-w64-mingw32-gcc -E -P);
 test_lockstep_portable.c loses only actor_seed, which had broken that contract
 test (implicit actor_rng_identity under -Werror). It compiles and passes again.
-New shared headers: lockstep_sha256.h (portable SHA-256, BCrypt-equal vectors)
-and lockstep_tls.h (per-thread RNG word, CurTime, view selector accessors for
+New shared headers: core/sha256.h (portable SHA-256, BCrypt-equal vectors)
+and x4/tls.h (per-thread RNG word, CurTime, view selector accessors for
 both platforms; the Windows branch compiles with mingw, not yet used by the DLL).
 
 WINDOWS -> LINUX SITES OF THE CORE (13 of the 620 mapped sites, all frame_gate)
@@ -142,7 +142,7 @@ python3 tools/dev/check_lockstep_gate_linux.py --cc gcc --x4 <x4-re>/bin-linux/X
       clock mismatch (peer 2 starts 0.5 s later): relay native_clock_mismatch_tick_0,
         both peers STOP reason 1 restored 1.
     Every peer: STOP completed=N reason=1 restored=1, call window and dt restored.
-  - mingw: the Windows branch of lockstep_tls.h compiles.
+  - mingw: the Windows branch of x4/tls.h compiles.
 python tests/test_lockstep_gate_linux.py (Windows): site table, executable pins
   (Linux and Windows), probe library choice per platform, overlay --gate-so;
   the native class runs on Linux hosts (passes in WSL).
@@ -159,13 +159,13 @@ its constants, white-box test on the ELF image, then one live census. The x4-re
 labels (labels/lockstep.tsv, ~1,500 lockstep-documented Windows addresses) and
 pairs.tsv give the candidates.
  1. State evidence (without it a Linux session compares clocks only):
-    world identities (lockstep_world_identity.h, 2 sites, Linux import hook
-    unmapped), world hash (lockstep_world_hash.h, 19 sites: 4 functions mapped,
+    world identities (determinism/creation/world_identity.h, 2 sites, Linux import hook
+    unmapped), world hash (session/world_hash.h, 19 sites: 4 functions mapped,
     9 none; libstdc++ string and container layouts), snapshot fixture (12 sites).
     Then gate.world_capture on Linux and --mode battle in the overlay.
  2. Thread RNG base: a thread census (Linux has no TEB walk; candidate: record
     each thread's TLS base where it seeds its word, 0x1a47fe0), the boot RNG anchor
-    (needs the AI script/interrupt entries, lockstep_interrupt.h 4 sites, 2
+    (needs the AI script/interrupt entries, determinism/scripts/interrupt.h 4 sites, 2
     unmapped), job RNG (4 sites, all mapped high), render RNG split (10 sites).
  3. Rest of frame_gate: serial pathing and the Windows seed point (Linux
     MoveWorker releases manager+0x70 through 0x1a23be0 at 0x12125e3; manager

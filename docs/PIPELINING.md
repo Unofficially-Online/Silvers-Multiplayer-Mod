@@ -8,7 +8,7 @@ Measurements are from the rk9 save continued solo and in two-client runs on the 
 
 In a busy scene a step takes about 33 ms of MoveWorker time, so X4 shows one frame per step: 27 fps on rk18,
 30-31 fps on the perf2 candidate (render-only frames in 4-7% of steps), 33-40 fps with two clients.
-Render-only frames (`lockstep_render_frames.h`, `native_gate_render_fps`, on by default) only fit between two steps,
+Render-only frames (`presentation/render/render_frames.h`, `native_gate_render_fps`, on by default) only fit between two steps,
 when the MoveWorker is idle for a whole frame interval, and in a busy scene it never is.
 
 Inside each step the MoveWorker already waits idle: the pathing join (`path_release`, hook site 0xef461a) waits about
@@ -63,14 +63,14 @@ g_VbiTable (a NULL entry is skipped, 0xef469b; slot 3 universe update / BuildCac
 8 animation, 10 GameRender::Move), the sound accumulator, g_semSimDone, then the mass traffic (0xef4777) and region
 (0xef47d4) kicks. `path_release` runs before slot 3, so the view banks are still the ones the last FrameTick published.
 
-The g_semSimDone release (0xef4771, `mt_pose_release` in `lockstep_mass_traffic.h`, 4 Dec) first copies every latched
-view point's pose in each frame of its chain (`rc_pose_latch` in `lockstep_region_camera.h`), while no pass runs. The
+The g_semSimDone release (0xef4771, `mt_pose_release` in `determinism/physics/mass_traffic.h`, 4 Dec) first copies every latched
+view point's pose in each frame of its chain (`rc_pose_latch` in `determinism/attention/region_camera.h`), while no pass runs. The
 traffic and region threads read that copy and never ask a view point's controller: U::PlayerController's pose at a time
 (0xd8a680) writes its time-keyed map on every ask without a lock (the user's crash at 0xe7bc20 on the traffic thread)
 and blends with the asking thread's clock. REGION_PASS's `pose=` counts latches, skips (a pass running), answers from
 the copy, composed answers, X4 answers that reached a view point, asks at another time and stale chains.
 
-## What slot 10 reads (from `lockstep_render_display.h`)
+## What slot 10 reads (from `presentation/render/render_display.h`)
 
 - View caches of the read bank: `object+0xe0+A*0x80`, A = `*0x38f4ee0` (the MoveWorker's read bank): cached parent
   +0x00, children +0x10/+0x18 (each entry holds a reference), pose block +0x28 (0x70 bytes). The render walk 0x3de630
@@ -81,7 +81,7 @@ the copy, composed answers, X4 answers that reached a view point, asks at anothe
 - Between two FrameTicks the read bank does not change, so a slot 10 run inside `path_release` draws the state the last
   step published, as a render-only frame between steps does today.
 
-## As built (27 Nov, `lockstep_render_midstep.h`, stop reason 241)
+## As built (27 Nov, `presentation/render/render_midstep.h`, stop reason 241)
 
 Checked in the binary first; two corrections to the plan below.
 
@@ -91,10 +91,10 @@ Checked in the binary first; two corrections to the plan below.
    pair in slot 3 (0xef41e0's MoveWorker branch, from UniverseFrameUpdate). So step N's own slot 10 draws the bank step
    N's slot 3 wrote, and from FrameTick N+1 on the published bank is that same bank P.
 2. **Slot 10 must not run beside the pathing pass.** The pass's batch jobs read the published view caches, bank P
-   (`lockstep_path_transforms.h`: the formation site's composition in the not_ancestor case, the nav= and spaces
+   (`determinism/navigation/path_transforms.h`: the formation site's composition in the not_ancestor case, the nav= and spaces
    cases, the velocity variant 0x3df3f0, the inline parent walks). Our display layers swap pose-block pointers in
-   exactly those caches inside slot 10: stage 3 (`lockstep_render_display.h`), the own ship's predicted pose
-   (`lockstep_own_predict.h`), the walking figures (`lockstep_render_foot.h` on contrib/ferrite-walk-smooth). The
+   exactly those caches inside slot 10: stage 3 (`presentation/render/render_display.h`), the own ship's predicted pose
+   (`presentation/render/own_predict.h`), the walking figures (`presentation/render/render_foot.h` on contrib/ferrite-walk-smooth). The
    presentation scope writes the canonical player's live parent and control fields and its room's attention. A wingman
    in formation on the own ship would steer toward its leader's drawn pose on the client that draws it. Stock X4 never
    runs the render beside the pass either (its late join comes before slot 10).
@@ -127,7 +127,7 @@ The handshake:
   after the step's FrameTick started, so presents are about T/2 apart. Then WAIT_TIMEOUT back to the main loop:
   frameInFlight stays 1, and the next FrameTick comes with g_semSimDone as before. If g_semSimDone comes first, the
   frame is drawn first. Each entry also gives back the mass traffic and region ready bytes the pass stride holds
-  (lockstep_mass_traffic.h) once X4's world teardown 0x9ec1d0 has set appStateFlags & 8: the teardown runs in a
+  (determinism/physics/mass_traffic.h) once X4's world teardown 0x9ec1d0 has set appStateFlags & 8: the teardown runs in a
   MoveWorker slot and waits without a limit for each task's pass when its ready byte is 0, and the gate tick that
   gives a held byte back waits for that frame (3 Dec: Exit to main menu at stride 2 hung X4 for good). The byte comes
   back as the task's own park gives it, with the done event set for a waiting teardown (`teardown_gives=` in the
@@ -142,20 +142,20 @@ The handshake:
   what=pass_given` line in the crash note for each give (`quit_site=`, `quit_waits=`, `quit_gives=` in the row).
   The gate's own waits (the relay, a stall) see the close the player asked for while the gate holds the main thread
   (closed_window: WM_QUIT, WM_CLOSE, WM_SYSCOMMAND SC_CLOSE, the close button's click, Alt+F4) and stop with reason 6.
-- Quit and Exit to main menu (lockstep_leave.h; 7 Dec: player 2's X4 crashed after Quit): X4 marks its running module
+- Quit and Exit to main menu (session/leave.h; 7 Dec: player 2's X4 crashed after Quit): X4 marks its running module
   ended (the game client [0x6cf1520]+0x2a0, the module's +0x70 = 2 or 3), and the next frame's GameClient::Move tears
   the world down; the frames after it still come through the gate. The gate's frame hook asks for that mark first
   (and, as a fallback, whether the world went already) and stops with reason 6 before anything of it touches the
-  world; `EXIT_NOTE what=left` in the crash note. The crash was this client's own music (lockstep_local_audio.h, players
+  world; `EXIT_NOTE what=left` in the crash note. The crash was this client's own music (presentation/ui/local_audio.h, players
   2..N only) read from its freed player. Every stop of a playing gate tells the relay (NGLEAVE), which drops the slot
   once the others wait for it.
-- The world's teardown with players 2..N (lockstep_player_gone.h, with the crash note): 0x8d5090 releases the
+- The world's teardown with players 2..N (players/player_gone.h, with the crash note): 0x8d5090 releases the
   universe's player singleton (0x8d5152) before its last two updates of the objects (0x8e7c90). Players 2..N are
   U::Player objects that outlive it, and their member flushes hand what they collected to 0x719e90 with the gone
   player, which reads it without a check (4 Dec: player 2's X4 crashed at 0x719f77 when its window was closed). The
   four flush calls (0x725d13, 0x727533, 0x7283a3, 0x7294e1) go through a guard that hands nothing while the player is
   gone (`EXIT_NOTE what=player_gone` in the crash note, the first four times).
-- A call site rewritten while X4's threads run (lockstep_nav_mesh.h nmesh_split_cas): a 5-byte call whose
+- A call site rewritten while X4's threads run (determinism/navigation/nav_mesh.h nmesh_split_cas): a 5-byte call whose
   displacement crosses a 16-byte block (9.00: the nav mesh builder's generate call 0x108793c and the gather's link
   0x1088c5d) cannot change in one CAS, and two CASes in turn leave a torn displacement for a moment (4 Dec, a
   4-client run: client 3 crashed at the gate's stop executing X4's 0x108bb90 + 0x10000000 from 0x108793c, the low
@@ -282,8 +282,8 @@ Still owed: the release check's satellite with 2 and 3 clients and the key on (a
 Suggested key: `native_gate_render_midstep` (needs `native_gate_render_fps` and its requirements).
 
 MoveWorker side, in `path_release` while it waits for the pathing pass:
-1. When a frame is due (the render-only frames' planner `rf_plan`, `lockstep_render_frames.h`, with the step's start as
-   the last frame), run g_VbiTable[10] through `render_rng_execute` (`lockstep_render_rng.h`: render RNG split,
+1. When a frame is due (the render-only frames' planner `rf_plan`, `presentation/render/render_frames.h`, with the step's start as
+   the last frame), run g_VbiTable[10] through `render_rng_execute` (`presentation/render/render_rng.h`: render RNG split,
    presentation scope `pres_render_call`, own-predict, `rdisp_*` display offset, local runtime IDs
    `native_gate_runtime_ids_local`, the effect-ID handling of render-only frames). Display offset: the existing 'gap'
    clock gives about 0.5 step for a frame half way through.
@@ -334,7 +334,7 @@ What the user saw at about 60 fps with the midstep frame: the HUD's square boxes
 map's drag and zoom moved at the step rate (about 29 Hz, uneven when steps are busy). The extra frames run slot 10 only
 ("Unchanged limits" above): slot 4 (input) and slot 6 (UI::CUIController::Move, every Lua onUpdate) run once a step.
 
-Built: `lockstep_hud_boxes.h` (native_gate_hud_boxes, a default). In every slot 10 call the target system's boxes go to
+Built: `presentation/ui/hud_boxes.h` (native_gate_hud_boxes, a default). In every slot 10 call the target system's boxes go to
 that frame's projections (its own script's placement, re-run for the positions only, in its own Lua; HUD_BOXES status).
 It covers the flight HUD's boxes and icons, not the menus or the map. That Lua state ends when the player leaves the game
 (the Escape menu's Exit to main menu or Quit: X4 closes the target system's state while frames still run); 0.25.2
@@ -342,7 +342,7 @@ called into the closed state in the next frame and X4 crashed (3 Dec). A sentine
 `lua_close` runs first, now forgets the state (HUD_BOXES `closed=`), and a frame reads the state's head before any call
 (`gone=`, the module off).
 
-Built (2 Dec): `lockstep_ui_frames.h`, `native_gate_ui_frames` (a session default; `'observe'` measures only; stop
+Built (2 Dec): `presentation/ui/ui_frames.h`, `native_gate_ui_frames` (a session default; `'observe'` measures only; stop
 reason 244). What the plan above assumed and the binary says otherwise:
 - The map's camera does not move in slot 6. The map is a U::HoloMap (0x2c2cee0), a scene AddHoloMap hangs into the
   player's room, moved by the world tree in slot 3 (HoloMap slot 674, 0xe18f30): the pan from the cursor (0xe1d030),
@@ -418,7 +418,7 @@ The speed differences are within what other runs on the shared PC cause (the obs
 The menu's UI gain is small: its Lua (about 5 ms) fits few busy steps' budgets; a menu in a light scene, and every
 render-only frame, gets the pass.
 
-Both X4 builds (3 Dec, after the merge of 0.25.1 and the port to `lockstep_builds.h`, DLL 3cd33d00; the same mapdrag
+Both X4 builds (3 Dec, after the merge of 0.25.1 and the port to `x4/builds.h`, DLL 3cd33d00; the same mapdrag
 at 150 ms): the pinned 9.00: the map 59.9 changes a second (median), 7.4 ms old at the draw, the map area 56.2 a second
 in the window capture, UI updates 45.5 a second, 0.92x real time, census equal at all 23,993 ticks (13 world captures);
 the Steam hotfix 634655 (X4_BUILD unmapped=0): 59.8 a second, 7.5 ms, 55.1 in the capture, UI 43.0 a second, 0.91x,
@@ -431,7 +431,7 @@ Plan for the map and the fullscreen menus (not built):
   on wall time, so animations need nothing more.
 - Input: run the part of slot 4 that serves the UI (the mouse and keys of the menu contexts: map pan, drag, zoom,
   scroll, clicks), not the flight contexts. Every input that reaches the simulation already goes through the stock
-  capture (lockstep_pilot_stock.h) or the UI replay (ui_replay: captured calls applied at their tick on every client),
+  capture (players/input/pilot_stock.h) or the UI replay (ui_replay: captured calls applied at their tick on every client),
   both of which fill the record being built for the next step; an action captured in an extra frame lands in that
   record, as one captured in the step's own frame does.
 - What must hold (the census decides): the UI guard (native_gate_ui_guard) refuses or captures every UI call that writes
@@ -444,7 +444,7 @@ Plan for the map and the fullscreen menus (not built):
 
 ## The frames as shown: RENDER_PACE, and the display clock (3 Dec)
 
-**RENDER_PACE** (`lockstep_render_display.h`, a status row whenever `native_gate_render_fps` is on; display measurement only)
+**RENDER_PACE** (`presentation/render/render_display.h`, a status row whenever `native_gate_render_fps` is on; display measurement only)
 pairs every slot 10 call's drawn time D = N + s (steps) with the present that shows it (`rmid_present_mark`): a midstep's
 frame with a midstep present, any other with the next FrameTick's present, in drawing order (a cancelled midstep's frame is
 dropped and counted). Per shown frame: the drawn advance a = D_k - D_(k-1), the real interval i = (P_k - P_(k-1)) / T, and the
@@ -456,7 +456,7 @@ kind how late its real present came against the clock's estimate (`late_us` step
 `tools/dev/render_pace.py LOG first last` pools the windows of a tick range; the spread reported below is the
 median over the windows of (p90 - p10) / p50 of the drawn speed.
 
-**The clocks** (`native_gate_render_clock`, `lockstep_render_display.h`). 'gap' (the default): s anchored at each step: the
+**The clocks** (`native_gate_render_clock`, `presentation/render/render_display.h`). 'gap' (the default): s anchored at each step: the
 step's own frame at 0, its midstep at 0.5, render-only frames by their start. When the step keeps the tick that follows the
 paced cadence exactly; when the game is behind real time the midstep is skipped (its adaptive rule) and every frame is a step
 frame, so the drawn time advances one whole step a picture whatever the time between pictures. 'steady' (24 Nov) runs one
@@ -498,8 +498,8 @@ the MoveWorker and drawn by the main thread. Three kinds of picture exist:
 | picture | built | drawn | when there is one |
 | --- | --- | --- | --- |
 | step frame | the step's own slot 10, at the end of the step | by the next FrameTick, after the gate's work for that step (the joins, the digest, the permit, the pace hold) | every step |
-| render-only frame | a FrameTick with dt = 0: slot 10 alone (`lockstep_render_frames.h`) | by the same FrameTick | between two steps, while the next step is not due or its permit is missing |
-| midstep frame | one more slot 10 at the pathing join, at the start of the MoveWorker's step (`lockstep_render_midstep.h`) | by the main thread, beside the step, at its due time | once a step, by the rule below |
+| render-only frame | a FrameTick with dt = 0: slot 10 alone (`presentation/render/render_frames.h`) | by the same FrameTick | between two steps, while the next step is not due or its permit is missing |
+| midstep frame | one more slot 10 at the pathing join, at the start of the MoveWorker's step (`presentation/render/render_midstep.h`) | by the main thread, beside the step, at its due time | once a step, by the rule below |
 
 So what a PC shows depends on how its own work for a step compares with the step period of the session:
 
@@ -526,7 +526,7 @@ Not moved between the steps: limbs and animations (X4's character and animation 
 a walking figure's body moves on, its stride does not), particle effects and engine trails, objects farther than 30 km,
 objects of other sectors.
 
-**The pacing** (`native_gate_render_pacing`, `lockstep_render_frames.h`, `lockstep_render_midstep.h`):
+**The pacing** (`native_gate_render_pacing`, `presentation/render/render_frames.h`, `presentation/render/render_midstep.h`):
 
 - The frame cap is the least of `native_gate_render_fps` (240), X4's own frame limit and the display's refresh rate; 60
   while the game window is not the foreground window.
@@ -561,7 +561,7 @@ objects of other sectors.
   FrameTick's own flip and draw only: no transform calls.
 - 'frames': the midstep while behind whatever it costs (a measurement). 'classic': everything as before 4 Dec (the A/B).
 
-**The measurement** (`native_gate_render_smooth_watch`, `lockstep_render_smooth.h`, reads only; `tools/dev/render_smooth.py`).
+**The measurement** (`native_gate_render_smooth_watch`, `presentation/render/render_smooth.h`, reads only; `tools/dev/render_smooth.py`).
 At each step's slot 10 it samples the simulated pose of the camera, the camera zone's children, the other zones' children
 within 30 km (the layers' reach), the children of the camera's chain and the step's bullets of the camera's sector within that reach; in every slot 10 call it reads the pose each is
 drawn with (through the pose block slot 10 reads, the display layers' swaps included). Per class (RENDER_SMOOTH_CAT):
@@ -672,7 +672,7 @@ that do are the two tables above (twice the pictures for 6.5% and for 10 to 14% 
 either off, so the stage went off in the gate. The runs with it off were no controls: their worlds had parted from the others'
 by tick 200 (other inputs), and the greeting that split never happened in them.
 
-The cause is in X4's character code (`lockstep_character_play.h`, "What a body draws for its looks"): the last block of
+The cause is in X4's character code (`presentation/render/character_play.h`, "What a body draws for its looks"): the last block of
 BodyClass::Move starts a small idle animation on a person and draws the time of the next one from the person's random word of
 the tick, only while a distance that the person's drawing writes is under 8 m, so each client decides by itself. NPC::Move
 then draws the time of that person's next greeting test from the same word. One draw more on one client moves the tests to

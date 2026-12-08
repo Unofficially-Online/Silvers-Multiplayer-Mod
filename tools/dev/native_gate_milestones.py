@@ -34,7 +34,7 @@ client (MD is the simulation's), records the milestone in md.$X4LAN_Milestones (
 every client and saves through the periodic save's gate path (native_gate_probe.lua 'milestones'); x4ls play collects
 the save as RUN/saves/milestones/<story>-M<n>-slot<k>.xml.gz with a JSON sidecar (src/lockstep/launcher/saves.py).
 
-Mission ownership in the save. The gate's table of which slot owns which MD cue (lockstep_mission_owners.h) is the
+Mission ownership in the save. The gate's table of which slot owns which MD cue (players/missions/mission_owners.h) is the
 gate's own and keyed by runtime IDs, which a load gives anew (a cue's id in a save is the save's ordinal). So it is kept
 the way X4 keeps cue references: right before a milestone save the probe copies the gate's table into MD lists of cue
 values (md.$X4LAN_Owners, md.$X4LAN_OwnerSlots: signals x4lan_owners_reset and x4lan_owner_<k> on the galaxy, the same
@@ -409,10 +409,10 @@ def check_continue(block):
         if active is not None and not (isinstance(active, list) and len(active) == 2 and type(active[0]) is int and
                                        1 <= active[0] <= 99999 and isinstance(active[1], str) and ACTIVE_TYPE.fullmatch(active[1])):
             raise MilestoneError(f'continue: slot {k}: active')
-        post = slot.get('post')   # saved at a secondary control post: its name (lockstep_pilot_slots.h pslot_start_post)
+        post = slot.get('post')   # saved at a secondary control post: its name (players/slots/pilot_slots.h pslot_start_post)
         if post is not None and not (isinstance(post, str) and POST.fullmatch(post)):
             raise MilestoneError(f'continue: slot {k}: post')
-        foot = slot.get('foot')   # saved on foot: the room's saved ID and the place in it (lockstep_pilot_start.h)
+        foot = slot.get('foot')   # saved on foot: the room's saved ID and the place in it (players/slots/pilot_start.h)
         if foot is not None and not (isinstance(foot, dict) and set(foot) - {'post'} == {'room', *FOOT_KEYS} and SAVED_ID.fullmatch(str(foot['room']))
                                      and (foot.get('post') is None or (isinstance(foot['post'], str) and POST.fullmatch(foot['post']))) and all(
                 type(foot[key]) in (int, float) and abs(foot[key]) <= (1 if key in ('fx', 'fz') else 100000) for key in FOOT_KEYS)):
@@ -467,7 +467,7 @@ def continue_lines(session):
 
 def owned_lines(session):
     """X4LAN_CONFIG.native_gate_plot_owned of a continued session: every script of slot k's own (its plot copies, a stock
-    script it claimed) is slot k's again by name before the first tick (lockstep_mission_owners.h mpp_first_add_slot).
+    script it claimed) is slot k's again by name before the first tick (players/missions/mission_owners.h mpp_first_add_slot).
     Only a continued session: in a new one the stories begin and the gate claims their root cues then."""
     if not (session or {}).get('continue'):
         return []

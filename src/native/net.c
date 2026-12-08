@@ -27,38 +27,56 @@ typedef int net_socket;
 #endif
 
 typedef struct lua_State lua_State;
-typedef int (*lua_CFunction)(lua_State*);
-#define API(ret, name, args) static ret (*p_##name) args
-API(const char*, luaL_checklstring, (lua_State*, int, size_t*));
-API(double, luaL_checknumber, (lua_State*, int));
-API(void*, luaL_checkudata, (lua_State*, int, const char*));
-API(int, luaL_newmetatable, (lua_State*, const char*));
-API(int, luaL_error, (lua_State*, const char*, ...));
-API(void*, lua_newuserdata, (lua_State*, size_t));
-API(void, lua_pushboolean, (lua_State*, int));
-API(void, lua_pushnil, (lua_State*));
-API(void, lua_pushlstring, (lua_State*, const char*, size_t));
-API(void, lua_pushcclosure, (lua_State*, lua_CFunction, int));
-API(void, lua_pushvalue, (lua_State*, int));
-API(void, lua_setfield, (lua_State*, int, const char*));
-API(void, lua_getfield, (lua_State*, int, const char*));
-API(int, lua_setmetatable, (lua_State*, int));
-API(void, lua_createtable, (lua_State*, int, int));
-API(void, lua_settop, (lua_State*, int));
+typedef int (*lua_CFunction)(lua_State *);
+#define API(ret, name, args) static ret(*p_##name) args
+API(const char *, luaL_checklstring, (lua_State *, int, size_t *));
+API(double, luaL_checknumber, (lua_State *, int));
+API(void *, luaL_checkudata, (lua_State *, int, const char *));
+API(int, luaL_newmetatable, (lua_State *, const char *));
+API(int, luaL_error, (lua_State *, const char *, ...));
+API(void *, lua_newuserdata, (lua_State *, size_t));
+API(void, lua_pushboolean, (lua_State *, int));
+API(void, lua_pushnil, (lua_State *));
+API(void, lua_pushlstring, (lua_State *, const char *, size_t));
+API(void, lua_pushcclosure, (lua_State *, lua_CFunction, int));
+API(void, lua_pushvalue, (lua_State *, int));
+API(void, lua_setfield, (lua_State *, int, const char *));
+API(void, lua_getfield, (lua_State *, int, const char *));
+API(int, lua_setmetatable, (lua_State *, int));
+API(void, lua_createtable, (lua_State *, int, int));
+API(void, lua_settop, (lua_State *, int));
 
 static int resolve_lua(void) {
 #ifdef _WIN32
     HMODULE runtime = GetModuleHandleA("lua51_64.dll");
-    if (!runtime) return 0;
-#define RESOLVE(name) p_##name = (void*)GetProcAddress(runtime, #name); if (!p_##name) return 0
+    if (!runtime) {
+        return 0;
+    }
+#define RESOLVE(name)                                  \
+    p_##name = (void *)GetProcAddress(runtime, #name); \
+    if (!p_##name)                                     \
+    return 0
 #else
-#define RESOLVE(name) p_##name = dlsym(RTLD_DEFAULT, #name); if (!p_##name) return 0
+#define RESOLVE(name)                      \
+    p_##name = dlsym(RTLD_DEFAULT, #name); \
+    if (!p_##name)                         \
+    return 0
 #endif
-    RESOLVE(luaL_checklstring); RESOLVE(luaL_checknumber); RESOLVE(luaL_checkudata);
-    RESOLVE(luaL_newmetatable); RESOLVE(luaL_error); RESOLVE(lua_newuserdata);
-    RESOLVE(lua_pushboolean); RESOLVE(lua_pushnil); RESOLVE(lua_pushlstring);
-    RESOLVE(lua_pushcclosure); RESOLVE(lua_pushvalue); RESOLVE(lua_setfield);
-    RESOLVE(lua_getfield); RESOLVE(lua_setmetatable); RESOLVE(lua_createtable);
+    RESOLVE(luaL_checklstring);
+    RESOLVE(luaL_checknumber);
+    RESOLVE(luaL_checkudata);
+    RESOLVE(luaL_newmetatable);
+    RESOLVE(luaL_error);
+    RESOLVE(lua_newuserdata);
+    RESOLVE(lua_pushboolean);
+    RESOLVE(lua_pushnil);
+    RESOLVE(lua_pushlstring);
+    RESOLVE(lua_pushcclosure);
+    RESOLVE(lua_pushvalue);
+    RESOLVE(lua_setfield);
+    RESOLVE(lua_getfield);
+    RESOLVE(lua_setmetatable);
+    RESOLVE(lua_createtable);
     RESOLVE(lua_settop);
 #undef RESOLVE
     return 1;
@@ -67,9 +85,12 @@ static int resolve_lua(void) {
 #define METATABLE "x4lan.udp.v1"
 #define REGISTRYINDEX (-10000)
 #define MAX_PACKET 768
-typedef struct { net_socket fd; int winsock_started; } connection;
+typedef struct {
+    net_socket fd;
+    int winsock_started;
+} connection;
 
-static void close_connection(connection* conn) {
+static void close_connection(connection *conn) {
     if (conn->fd != INVALID_NET) {
 #ifdef _WIN32
         closesocket(conn->fd);
@@ -79,66 +100,81 @@ static void close_connection(connection* conn) {
         conn->fd = INVALID_NET;
     }
 #ifdef _WIN32
-    if (conn->winsock_started) { WSACleanup(); conn->winsock_started = 0; }
+    if (conn->winsock_started) {
+        WSACleanup();
+        conn->winsock_started = 0;
+    }
 #endif
 }
 
-static int net_close(lua_State* L) {
-    connection* conn = p_luaL_checkudata(L, 1, METATABLE);
+static int net_close(lua_State *L) {
+    connection *conn = p_luaL_checkudata(L, 1, METATABLE);
     close_connection(conn);
     return 0;
 }
 
-static int net_send(lua_State* L) {
-    connection* conn = p_luaL_checkudata(L, 1, METATABLE);
+static int net_send(lua_State *L) {
+    connection *conn = p_luaL_checkudata(L, 1, METATABLE);
     size_t length = 0;
-    const char* payload = p_luaL_checklstring(L, 2, &length);
+    const char *payload = p_luaL_checklstring(L, 2, &length);
     if (conn->fd == INVALID_NET || length > MAX_PACKET) {
-        p_lua_pushboolean(L, 0); return 1;
+        p_lua_pushboolean(L, 0);
+        return 1;
     }
     int sent = (int)send(conn->fd, payload, (int)length, 0);
     p_lua_pushboolean(L, sent == (int)length);
     return 1;
 }
 
-static int net_receive(lua_State* L) {
-    connection* conn = p_luaL_checkudata(L, 1, METATABLE);
+static int net_receive(lua_State *L) {
+    connection *conn = p_luaL_checkudata(L, 1, METATABLE);
     char buffer[MAX_PACKET + 1];
-    if (conn->fd == INVALID_NET) { p_lua_pushnil(L); return 1; }
+    if (conn->fd == INVALID_NET) {
+        p_lua_pushnil(L);
+        return 1;
+    }
     int received = (int)recv(conn->fd, buffer, sizeof(buffer), 0);
-    if (received <= 0 || received > MAX_PACKET) { p_lua_pushnil(L); return 1; }
+    if (received <= 0 || received > MAX_PACKET) {
+        p_lua_pushnil(L);
+        return 1;
+    }
     p_lua_pushlstring(L, buffer, (size_t)received);
     return 1;
 }
 
-static int net_open(lua_State* L) {
+static int net_open(lua_State *L) {
     size_t length = 0;
-    const char* host = p_luaL_checklstring(L, 1, &length);
+    const char *host = p_luaL_checklstring(L, 1, &length);
     double port = p_luaL_checknumber(L, 2);
-    if (!(port >= 1 && port <= 65535) || port != (int)port)
+    if (!(port >= 1 && port <= 65535) || port != (int)port) {
         return p_luaL_error(L, "UDP port must be an integer from 1 to 65535");
-    if (length == 0 || length >= INET_ADDRSTRLEN || length != strlen(host))
+    }
+    if (length == 0 || length >= INET_ADDRSTRLEN || length != strlen(host)) {
         return p_luaL_error(L, "host must be a numeric IPv4 address");
+    }
     struct sockaddr_in address;
     memset(&address, 0, sizeof(address));
     address.sin_family = AF_INET;
     address.sin_port = htons((uint16_t)port);
-    if (inet_pton(AF_INET, host, &address.sin_addr) != 1)
+    if (inet_pton(AF_INET, host, &address.sin_addr) != 1) {
         return p_luaL_error(L, "invalid IPv4 address");
-    connection* conn = p_lua_newuserdata(L, sizeof(connection));
+    }
+    connection *conn = p_lua_newuserdata(L, sizeof(connection));
     conn->fd = INVALID_NET;
     conn->winsock_started = 0;
     p_lua_getfield(L, REGISTRYINDEX, METATABLE);
     p_lua_setmetatable(L, -2);
 #ifdef _WIN32
     WSADATA data;
-    if (WSAStartup(MAKEWORD(2,2), &data) != 0)
+    if (WSAStartup(MAKEWORD(2, 2), &data) != 0) {
         return p_luaL_error(L, "WSAStartup failed");
+    }
     conn->winsock_started = 1;
 #endif
     conn->fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     if (conn->fd == INVALID_NET) {
-        close_connection(conn); return p_luaL_error(L, "UDP socket creation failed");
+        close_connection(conn);
+        return p_luaL_error(L, "UDP socket creation failed");
     }
 #ifdef _WIN32
     u_long enabled = 1;
@@ -148,23 +184,29 @@ static int net_open(lua_State* L) {
     int flags_ok = flags >= 0 && fcntl(conn->fd, F_SETFL, flags | O_NONBLOCK) == 0;
     flags_ok = flags_ok && fcntl(conn->fd, F_SETFD, FD_CLOEXEC) == 0;
 #endif
-    if (!flags_ok || connect(conn->fd, (struct sockaddr*)&address, sizeof(address)) != 0) {
-        close_connection(conn); return p_luaL_error(L, "UDP nonblocking/connect failed");
+    if (!flags_ok || connect(conn->fd, (struct sockaddr *)&address, sizeof(address)) != 0) {
+        close_connection(conn);
+        return p_luaL_error(L, "UDP nonblocking/connect failed");
     }
     return 1;
 }
 
-static void method(lua_State* L, const char* name, lua_CFunction fn) {
+static void method(lua_State *L, const char *name, lua_CFunction fn) {
     p_lua_pushcclosure(L, fn, 0);
     p_lua_setfield(L, -2, name);
 }
 
-EXPORT int luaopen_x4lan_net(lua_State* L) {
-    if (!resolve_lua()) return 0;
+EXPORT int luaopen_x4lan_net(lua_State *L) {
+    if (!resolve_lua()) {
+        return 0;
+    }
     p_luaL_newmetatable(L, METATABLE);
-    p_lua_pushvalue(L, -1); p_lua_setfield(L, -2, "__index");
-    method(L, "send", net_send); method(L, "receive", net_receive);
-    method(L, "close", net_close); method(L, "__gc", net_close);
+    p_lua_pushvalue(L, -1);
+    p_lua_setfield(L, -2, "__index");
+    method(L, "send", net_send);
+    method(L, "receive", net_receive);
+    method(L, "close", net_close);
+    method(L, "__gc", net_close);
     p_lua_settop(L, -2);
     p_lua_createtable(L, 0, 1);
     method(L, "open", net_open);

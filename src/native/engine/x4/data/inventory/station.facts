@@ -1,0 +1,134 @@
+# GENERATED from the reshape inventory (names.tsv) by tools/dev/native_x4_names.py --write-data.
+# Edit names in the inventory or tell x4gen; a section here continues the one of that name in data/.
+
+class build_module
+global vtable  0x2aa89d8  status=verified  -- vtable of U::BuildModule
+
+class build_parent
+const class_build_parent  0x6f  status=proposed  -- component class ID of a build parent (UICONS_CLASS_BUILD_PARENT)
+
+class build_plot_placement_map_behavior
+site exact_reciprocal_window_e01b44_site  0xe01b44  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::BuildPlotPlacementMapBehavior::vfunc144 +0x5e4
+site exact_reciprocal_window_e01d22_site  0xe01d22  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::BuildPlotPlacementMapBehavior::vfunc144 +0x7c2
+
+class build_processor
+function update  0x38c100  pin=0  status=proposed  -- BuildProcessor update (comment only)
+function update_container  0x38dd40  pin=0  status=proposed  -- calls 0x4280e0 (comment only)
+function start  0x393990  pin=0  status=proposed  -- starts a queued build when the station's resources allow (process_build; atlas unnamed); returns ok
+function run  0x393d70  pin=0  status=proposed  -- a caller of the paint reader (comment only)
+field busy  0x504  status=verified  -- busy flag
+global vtable  0x2aaa9d8  status=verified  -- vtable of U::BuildProcessor
+
+class build_storage
+function schedule_update  0x428800  pin=0  status=proposed  -- the scheduler (BuildStorage, time): posts UpdateBuildEvent
+site schedule_update_draw_call  0x42892e  kind=call  target=0x14ddc90  status=verified  -- call Random::FloatRange in the build storage's update scheduler
+const schedule_storage_register  0x4c8bc7  status=proposed  -- the trampoline's mov r8, rdi: the storage is in rdi at the call (from 0x428816)
+global vtable  0x2aaca18  status=verified  -- U::BuildStorage vtable (reach 6 km)
+
+class build_task
+function construct  0x3a92c0  pin=0  status=proposed  -- makes the build task of one ship (add_build_to_construct_ship; atlas unnamed)
+function construct_3aa1d0  0x3aa1d0  pin=0  status=proposed  -- U::BuildTask's constructor per the source (the atlas names it ConstructionPlan::SetCurrentBookmark) (UICONS_BUILD_TASK); pinned, 0x200 bytes
+slot delete  0  status=verified  -- vtable slot 0 (deleting destructor) called with 1 when X4 kept no task
+field id  0x8  status=verified  -- the task's ID
+field valid_count  0x10  status=verified  -- BuildTask field read for the validity test (uint32) (line 474)
+field valid_first  0x18  status=verified  -- BuildTask field read for the validity test
+field valid_second  0x20  status=verified  -- BuildTask field read for the validity test
+field valid_flag  0x28  status=verified  -- BuildTask byte read for the validity test
+const size  0x390  status=proposed  -- bytes allocated for a U::BuildTask (UICONS_BUILD_TASK_SIZE)
+
+class construction_entry
+function construct  0xd57880  pin=0  status=proposed  -- the entry: layout, the ID counter and its lock; pinned, 0xd8 bytes
+field id  0x0  status=proposed  -- entry ID (UICONS_E_ID)
+field macro  0x8  status=proposed  -- entry macro (UICONS_E_MACRO)
+field connection  0x10  status=proposed  -- entry connection (UICONS_E_CONNECTION)
+field predecessor  0x18  status=proposed  -- predecessor entry (UICONS_E_PRED)
+field predecessor_connection  0x20  status=proposed  -- predecessor's connection (UICONS_E_PRED_CONNECTION)
+field transform  0x30  status=proposed  -- 64-byte transform: position and three rotation rows (UICONS_E_TRANSFORM)
+field upgrade_plan  0x70  status=proposed  -- the module's upgrade plan (UICONS_E_UPGRADE)
+field fixed  0x208  status=proposed  -- byte flag: fixed (UICONS_E_FIXED)
+field flag  0x209  status=proposed  -- byte flag (UICONS_E_FLAG)
+field bookmark  0x20a  status=proposed  -- byte flag: bookmark (UICONS_E_BOOKMARK)
+const size  0x210  status=proposed  -- size of a construction sequence entry (UICONS_ENTRY_SIZE)
+
+class construction_map_behavior
+field sequence  0x300  status=verified  -- the sequence being edited (UICONS_BEHAVIOR_SEQUENCE)
+site exact_reciprocal_window_e0821a_site  0xe0821a  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::ConstructionMapBehavior::vfunc11 +0xbca
+site exact_reciprocal_window_e08cc7_site  0xe08cc7  status=proposed  -- rsqrtss->sqrtss + rcpss move end in U::ConstructionMapBehavior::vfunc11 +0x1677
+site exact_reciprocal_window_e08da8_site  0xe08da8  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::ConstructionMapBehavior::vfunc11 +0x1758
+site exact_reciprocal_window_e08f74_site  0xe08f74  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::ConstructionMapBehavior::vfunc11 +0x1924
+site exact_reciprocal_window_e0a8a9_site  0xe0a8a9  status=proposed  -- rsqrtss + copy in U::ConstructionMapBehavior::vfunc58 +0x369
+site exact_reciprocal_window_e0a91c_site  0xe0a91c  status=proposed  -- rsqrtss + copy in U::ConstructionMapBehavior::vfunc58 +0x3dc
+site exact_reciprocal_window_e0a9aa_site  0xe0a9aa  status=proposed  -- rsqrtss + copy in U::ConstructionMapBehavior::vfunc58 +0x46a
+site exact_reciprocal_window_e0aa1c_site  0xe0aa1c  status=proposed  -- rsqrtss + copy in U::ConstructionMapBehavior::vfunc58 +0x4dc
+site exact_reciprocal_window_e0bc64_site  0xe0bc64  status=proposed  -- rsqrtss in U::ConstructionMapBehavior::vfunc60 +0x204
+site exact_reciprocal_window_e0bc76_site  0xe0bc76  status=proposed  -- rsqrtss + copy in U::ConstructionMapBehavior::vfunc60 +0x216
+site exact_reciprocal_window_e0bcff_site  0xe0bcff  status=proposed  -- rsqrtss + copy in U::ConstructionMapBehavior::vfunc60 +0x29f
+site exact_reciprocal_window_e0bd88_site  0xe0bd88  status=proposed  -- rsqrtss + copy in U::ConstructionMapBehavior::vfunc60 +0x328
+site exact_reciprocal_window_e0c7c2_site  0xe0c7c2  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::ConstructionMapBehavior::vfunc93 +0x192
+
+class construction_plan
+site import_connection_lookup  0xe652cf  status=proposed  -- the plan import's connection lookup (inside 0xe64cf0); pinned, 0xc6 bytes
+global entry_id_counter  0x38f4dd0  status=verified  -- the global counter construction entry IDs come from (UICONS_CID_COUNTER, line 80)
+global entry_id_lock  0x3d6b940  status=verified  -- the CRITICAL_SECTION guarding the counter (UICONS_CID_LOCK, line 81)
+
+class construction_sequence
+function copy  0xd57a50  pin=0  status=proposed  -- the sequence copy: the source fields it reads; pinned, 0x200 bytes (a head)
+function count  0xd57fb0  pin=0  status=proposed  -- the entry count; pinned, 0xcc bytes
+function generate  0xd5c6f0  pin=0  status=proposed  -- ConstructionSequenceGeneratorJob (the job body)
+field bookmarks  0x18  status=proposed  -- the bookmark index vector (comment; built at line 499)
+field current_bookmark  0x30  status=proposed  -- current bookmark (uint32); lines 218, 300, 501
+field flag  0x34  status=proposed  -- sequence flag byte; lines 218, 300, 501
+const size  0x38  status=proposed  -- a sequence: entries vector, bookmark vector (+0x18), current bookmark (+0x30), flag (+0x34) (UICONS_SEQUENCE_SIZE)
+
+class habitation_module
+global vtable  0x2b43330  status=verified  -- vtable of U::HabitationModule
+
+class production
+global trade_state  0x31c1fa0  status=verified  -- 0x20 bytes: ComputeEfficiency, AddTradeSubscription: a neighbour
+
+class production_cancelled_event
+rva type_getter  0x974060  status=proposed  -- U::ProductionCancelledEvent::GetType (vtable slot 1, mov eax,0x171; ret), checked at arm
+const type_production_cancelled  0x171  status=proposed  -- event type number of ProductionCancelledEvent
+
+class production_finished_event
+rva type_getter  0x974030  status=proposed  -- U::ProductionFinishedEvent::GetType (vtable slot 1, mov eax,0x172; ret), checked at arm
+const type_production_finished  0x172  status=proposed  -- event type number of ProductionFinishedEvent
+
+class production_module
+pin step_owner_questions  0x76241d  len=0xa8c  status=proposed  -- region pin over the four owner questions and their uses in ProductionModule::Step, sha feb5eac2726bf2bd...
+pin cancel_owner_question  0x763ca9  len=0xa0  status=proposed  -- region pin: a cancelled item's owner question and its notice (in 0x7639d0), sha 07e4beebbda8f6ef...
+function step  0x761720  pin=0  status=verified  -- comment only: ProductionModule::Step (the module's update)
+function cancel_item  0x7639d0  pin=0  status=proposed  -- comment only: an item taken out of the queue
+site production_started_owner_call  0x762423  in=step  status=proposed  -- 6 bytes ff 90 20 16 00 00 (owner call) -> call our owner hook + nop; before the call that posts ProductionStartedEvent
+site production_started_player_call  0x7624bf  in=step  kind=call  target=0x99a3f0  status=verified  -- 5-byte call (rel32 checked against its target) that posts ProductionStartedEvent with the universe's player -> call our hook
+site item_known_owner_call  0x762525  in=step  status=proposed  -- 6 bytes ff 90 20 16 00 00 (owner call) -> call our owner hook + nop; before the call that asks the player whether the item is known
+site item_known_player_call  0x762592  in=step  kind=call  target=0x7224f0  status=proposed  -- 5-byte call (rel32 checked against its target) that asks the player whether the item is known with the universe's player -> call our hook
+site research_finished_owner_call  0x762a4b  in=step  status=proposed  -- 6 bytes ff 90 20 16 00 00 (owner call) -> call our owner hook + nop; before the call that adds a finished research
+site research_finished_player_call  0x762aac  in=step  kind=call  target=0x154840  status=proposed  -- 5-byte call (rel32 checked against its target) that adds a finished research with the universe's player -> call our hook
+site production_finished_owner_call  0x762e05  in=step  status=proposed  -- 6 bytes ff 90 20 16 00 00 (owner call) -> call our owner hook + nop; before the call that posts ProductionFinishedEvent
+site production_finished_player_call  0x762e9f  in=step  kind=call  target=0x99a3f0  status=verified  -- 5-byte call (rel32 checked against its target) that posts ProductionFinishedEvent with the universe's player -> call our hook
+site production_cancelled_owner_call  0x763caf  in=cancel_item  status=proposed  -- 6 bytes ff 90 20 16 00 00 (owner call) -> call our owner hook + nop; before the call that posts ProductionCancelledEvent
+site production_cancelled_player_call  0x763d3f  in=cancel_item  kind=call  target=0x99a3f0  status=verified  -- 5-byte call (rel32 checked against its target) that posts ProductionCancelledEvent with the universe's player -> call our hook
+global vtable  0x2b2e9c0  status=verified  -- U::ProductionModule primary vtable
+
+class production_started_event
+rva type_getter  0x974020  status=proposed  -- U::ProductionStartedEvent::GetType (vtable slot 1, mov eax,0x175; ret), checked at arm
+const type_production_started  0x175  status=proposed  -- event type number of ProductionStartedEvent
+
+class station
+function hack_module  0x443850  pin=0  status=proposed  -- the station's module hacked (comment only)
+rva get_bounds  0x7eb460  status=proposed  -- U::Station vfunc 662: the bounds getter (lea rax,[rcx+0xc90])
+const bounds_size  0x24  status=proposed  -- a bounding struct: centre, extents, radius
+field bounds_fourth  0xc60  status=verified  -- a bounding struct
+field bounds  0xc90  status=verified  -- the bounding struct the getter returns
+field bounds_second  0xcc0  status=verified  -- a bounding struct
+field bounds_third  0xcf0  status=verified  -- a bounding struct
+field obstacle_box  0xd20  status=verified  -- the box the obstacle volume uses for class 0x62, 0x30 bytes
+field bounds_tail  0xd50  status=verified  -- six floats after the bounding structs
+field revealed_percent  0xd68  status=verified  -- comment only: revealed share (100 for the player faction's own)
+site exact_reciprocal_window_7f79aa_site  0x7f79aa  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::Station::vfunc578 +0x8a
+site exact_reciprocal_window_7f7f57_site  0x7f7f57  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::Station::vfunc568 +0x517
+global vtable  0x2b764d8  status=verified  -- U::Station vtable (reach 12 km)
+
+class storage_module
+global vtable  0x2b74548  status=verified  -- vtable of U::StorageModule

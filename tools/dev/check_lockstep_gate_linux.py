@@ -13,7 +13,7 @@ Steps, all under .local/linux-gate/<compiler>/:
   4. Engine scenarios: N emulated peers (test_gate_engine: X4 main loop + MoveWorker
      threads, the real tools/dev/native_gate_probe.lua in LuaJIT, the gate test module
      on a fake image) against tools/dev/native_gate_relay.py over loopback.
-  5. With x86_64-w64-mingw32-gcc: the Windows branch of lockstep_tls.h compiles.
+  5. With x86_64-w64-mingw32-gcc: the Windows branch of x4/tls.h compiles.
 These are synthetic peers, not native X4 runs.
 """
 import argparse
@@ -32,7 +32,7 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 ENGINE = ROOT / 'src/native/engine'
 LINUX = ENGINE / 'linux'
-# Monocypher 4.0.2: the opt-in wire crypto's primitives (lockstep_wire_crypto.h).
+# Monocypher 4.0.2: the opt-in wire crypto's primitives (core/net/wire_crypto.h).
 MONOCYPHER = ROOT / 'third_party/monocypher-4.0.2/src'
 MONOCYPHER_SOURCES = [MONOCYPHER / 'monocypher.c', MONOCYPHER / 'optional/monocypher-ed25519.c']
 RELAY = ROOT / 'tools/dev/native_gate_relay.py'
@@ -120,11 +120,11 @@ SCENARIOS = [
     ('protocol2_seed_relay_host', 2, None, 0, 120, {'native_gate_seed_rng': True, 'native_gate_relay_host': '127.0.0.1'}, None, 'pass'),
     ('protocol3_three_peers_hits', 3, 3, 0, 90, {'native_gate_hit_claims': 'carry', 'native_gate_hit_claims_script': HITS}, None, 'pass'),
     ('protocol4_lookahead2_hits', 3, 3, 2, 90, {'native_gate_hit_claims': 'carry', 'native_gate_hit_claims_script': HITS}, None, 'pass'),
-    # Peer links (lockstep_peer.h): the relay 60 ms round trip away (--latency-ms), the peers on
+    # Peer links (core/net/peer.h): the relay 60 ms round trip away (--latency-ms), the peers on
     # loopback, so most ticks run on peer records before their permit; inputs still identical.
     ('protocol4_peer_links', 3, 3, 2, 90, {'native_gate_hit_claims': 'carry', 'native_gate_hit_claims_script': HITS,
                                            'native_gate_peer_window': 3, 'relay_latency_ms': 60}, None, 'pass'),
-    # The same with the routes from the NAT traversal core (lockstep_nat.h) through the relay's NGNAT rendezvous
+    # The same with the routes from the NAT traversal core (core/net/nat.h) through the relay's NGNAT rendezvous
     # (--rendezvous-port): the pairs punch on loopback before they run on peer records.
     ('protocol4_peer_links_nat', 3, 3, 2, 300, {'native_gate_hit_claims': 'carry', 'native_gate_hit_claims_script': HITS,
                                                 'native_gate_peer_window': 3, 'relay_latency_ms': 60, 'relay_rendezvous': True}, None, 'pass'),
@@ -718,7 +718,7 @@ def main():
     mingw = shutil.which('x86_64-w64-mingw32-gcc')
     if mingw:
         probe = build / 'tls_windows.c'
-        probe.write_text('#include <windows.h>\n#include <stdint.h>\n#include <string.h>\n#include "lockstep_tls.h"\n'
+        probe.write_text('#include <windows.h>\n#include <stdint.h>\n#include <string.h>\n#include "x4/tls.h"\n'
                          'int tls_probe(void) {unsigned char *b=gate_tls_self();return gate_tls_worker(b) && gate_tls_rng(b) && gate_tls_time(b);}\n')
         run([mingw, '-std=c11', '-Wall', '-Wextra', '-Werror', '-c', '-I', ENGINE, probe, '-o', build / 'tls_windows.o'])
         report['windows_tls_header'] = 'compiles'

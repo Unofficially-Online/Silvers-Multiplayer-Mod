@@ -1,5 +1,5 @@
-"""native_gate_crowd_watch (lockstep_crowd_watch.h, a diagnostic): probe arming, refusals, the CROWD_WATCH row, the option
-checker and the session defaults' entry. The watch itself is tested in C (test_lockstep_crowd_watch.h, on owned memory laid
+"""native_gate_crowd_watch (diagnostics/watches/crowd_watch.h, a diagnostic): probe arming, refusals, the CROWD_WATCH row, the option
+checker and the session defaults' entry. The watch itself is tested in C (diagnostics/watches/tests/test_crowd_watch.h, on owned memory laid
 out as X4's); nothing here runs X4."""
 from pathlib import Path
 import sys

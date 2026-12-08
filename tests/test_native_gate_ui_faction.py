@@ -1,4 +1,4 @@
-"""UI replay, faction family (lockstep_ui_faction.h, X4LAN_UI_FACTION in native_gate_ui_replay_core.lua; default off, stop 164).
+"""UI replay, faction family (players/factions/ui_faction.h, X4LAN_UI_FACTION in native_gate_ui_replay_core.lua; default off, stop 164).
 
 Covers the mirrors (family bit, op, the claimed entries against the guard inventory and the generated table, every spec and
 return against the stock prototypes, the struct layouts under LuaJIT with the stock typedefs, the registry); the Lua half
@@ -6,12 +6,13 @@ under LuaJIT with a mocked gate in both session modes (coop: every slot `player`
 record runs after the subject's authority with the slot faction's ID, parts and dropped records, the rows, the info line,
 the state and the receipt; the scripted ops call the stock entries as the player information menu and the map do (a create's
 token named by the later ops); the real probe arming the family after the guard with its pins first and the receipt joining
-the digest; the option checker and the builder. The native half is tested in C: src/native/engine/test_lockstep_ui_faction.h."""
+the digest; the option checker and the builder. The native half is tested in C: src/native/engine/players/factions/tests/test_ui_faction.h."""
 import os
 from pathlib import Path
 import re
 import sys
 import unittest
+from native_text import code, module  # noqa: E402
 
 from lupa.luajit21 import LuaRuntime
 
@@ -22,10 +23,10 @@ import test_native_gate_ui_replay as uirep  # noqa: E402
 import ui_guard_inventory as inv  # noqa: E402
 
 ENGINE = ROOT/'src/native/engine'
-FACTION_H = (ENGINE/'lockstep_ui_faction.h').read_text(encoding='utf-8')
-REPLAY_H = (ENGINE/'lockstep_ui_replay.h').read_text(encoding='utf-8')
-INPUTS_H = (ENGINE/'lockstep_pilot_inputs.h').read_text(encoding='utf-8')
-TABLE = (ENGINE/'lockstep_ui_guard_table.h').read_text(encoding='utf-8')
+FACTION_H = module(ENGINE/'players/factions/ui_faction.h')
+REPLAY_H = module(ENGINE/'presentation/ui/replay/ui_replay.h')
+INPUTS_H = module(ENGINE/'players/input/pilot_inputs.h')
+TABLE = (ENGINE/'presentation/ui/replay/ui_guard_table.h').read_text(encoding='utf-8')
 REGISTRY = (ROOT/'docs/LOCKSTEP-REGISTRY.txt').read_text(encoding='utf-8')
 X4RE = Path(os.environ.get('X4LAN_X4RE', ROOT.parent/'x4-re'))
 FFI_H = X4RE/'data/x4_ffi.h'
@@ -33,7 +34,7 @@ BIT = 32768
 
 
 def claims():
-    body = re.search(r'uifac_claims\[\]=\{(.*?)\n\};', FACTION_H, re.S).group(1)
+    body = re.search(r'uifac_claims\[\]=\{(.*?)\};', code(FACTION_H, True), re.S).group(1)
     rows = re.findall(r'\{"(\w+)","(\w+)",UIFAC_RET_(\w+),UIFAC_PRED_(\w+),UIFAC_K_(\w+),(\d),(-?\d+)\}', body)
     return [dict(name=n, spec=s, ret=r, pred=p, kind=k, entity=int(e), subject=int(j)) for n, s, r, p, k, e, j in rows]
 
@@ -89,8 +90,8 @@ class MirrorTests(unittest.TestCase):
     def test_the_family_and_its_op_agree_everywhere(self):
         lua, _ = uirep.client()
         self.assertEqual(lua.eval('X4LAN_UI_REPLAY_CORE.FAMILY.faction'), BIT)
-        self.assertIn(f'UIREP_FAMILY_FACTION={BIT}', INPUTS_H)
-        families = sum(int(v) for v in re.search(r'UIREP_FAMILIES=([0-9|]+)', INPUTS_H).group(1).split('|'))
+        self.assertIn(code(f'UIREP_FAMILY_FACTION={BIT}'), code(INPUTS_H))
+        families = sum(int(v) for v in re.search(r'UIREP_FAMILIES=([0-9|]+)', code(INPUTS_H, True)).group(1).split('|'))
         self.assertEqual(families & BIT, BIT)
         self.assertLess(BIT, 1 << 16)   # the guard table's 'covered' field is 16 bits wide
         self.assertIn('faction', uirep.options.UI_REPLAY_FAMILIES)
@@ -139,8 +140,8 @@ class MirrorTests(unittest.TestCase):
         for name in ('SetContainerTradeRule', 'AddPlayerMoney', 'SetBuildTaskTransferredMoney', 'TransferPlayerInventoryTo',
                      'SetSubordinateGroupProtectedLocation', 'SetFormationShape', 'SetFleetUnitSubordinateGroupAssignment', 'SetShipStance', 'SetEntityToPost'):
             self.assertNotIn(name, names)
-        build = (ENGINE/'lockstep_ui_build.h').read_text(encoding='utf-8')
-        missions = (ENGINE/'lockstep_ui_missions.h').read_text(encoding='utf-8')
+        build = module(ENGINE/'presentation/ui/menus/ui_build.h')
+        missions = module(ENGINE/'players/missions/ui_missions.h')
         for name in names:
             self.assertNotIn(f'"{name}"', build)
             self.assertNotIn(f'"{name}"', missions)
@@ -199,9 +200,9 @@ class MirrorTests(unittest.TestCase):
 
     def test_the_native_layouts_and_managers(self):
         # The C mirrors carry the stock layouts as static asserts; the managers' globals are the three the creates use.
-        self.assertIn('{0,0x6cf1850u,0x6cf1878u,0x6cf17d8u}', FACTION_H)
-        self.assertIn('sizeof(uifac_blacklist)==72', FACTION_H)
-        self.assertIn('sizeof(uifac_traderule)==40', FACTION_H)
+        self.assertIn(code('{0,0x6cf1850u,0x6cf1878u,0x6cf17d8u}'), code(FACTION_H))
+        self.assertIn(code('sizeof(uifac_blacklist)==72'), code(FACTION_H))
+        self.assertIn(code('sizeof(uifac_traderule)==40'), code(FACTION_H))
 
 
 class ApplyTests(unittest.TestCase):

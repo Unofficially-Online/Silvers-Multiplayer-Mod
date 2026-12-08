@@ -49,7 +49,7 @@
 --
 -- Lockstep: every world-changing call is one the UI replay captures (StartAutoPilot, StopAutoPilot, SetSofttarget,
 -- gate.pilot_aim_script through ctx.guns, gate.pilot_stock_inject through ctx.tap: accelerate 13, decelerate 14 and the
--- loot magnet 80 = 0x50 are in the stock replay set, lockstep_pilot_stock.h pstk_replay_states); the rest are reads.
+-- loot magnet 80 = 0x50 are in the stock replay set, players/input/pilot_stock.h pstk_replay_states); the rest are reads.
 local M=X4LAN_MISSION_BOT
 
 M.BOT_COLLECT_RANGE=2500         -- metres: nearer than this a drop is flown into (the autopilot alone farther)

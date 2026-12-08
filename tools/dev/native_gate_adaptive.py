@@ -21,12 +21,12 @@ import struct
 from native_gate_relay import Barrier, blob_valid, canonical, LOOKAHEAD_MAX, settled_count, STATE_MAX, step_mismatch, elapsed_real_equal, SYNC_KICKED
 
 VERSION = 5
-PILOT_DELAY_MAX = 30     # PILOT_DELAY_MAX in src/native/engine/lockstep_pilot_inputs.h
-ENTRIES_MAX = 32         # ADAPT_ENTRIES in src/native/engine/lockstep_adaptive.h: a schedule whose pilot delay stays
+PILOT_DELAY_MAX = 30     # PILOT_DELAY_MAX in src/native/engine/players/input/pilot_inputs.h
+ENTRIES_MAX = 32         # ADAPT_ENTRIES in src/native/engine/core/net/adaptive.h: a schedule whose pilot delay stays
 FOLLOW_MAX = 10**6       # ADAPT_EPOCH_MAX: one whose delay follows the step rate (--adaptive-delay)
 LOOK = 8                 # ADAPT_LOOK: the entries looked at around a tick
 NONCE_MAX = 10**12
-FORWARD_MAX = 16         # GATE_FORWARD_MAX in src/native/engine/lockstep_wire.h: the widest forwarding window k+m
+FORWARD_MAX = 16         # GATE_FORWARD_MAX in src/native/engine/core/net/wire.h: the widest forwarding window k+m
 PING_EXPIRY = 5.0        # seconds an unanswered ping is remembered
 HELD_MAX_US = 10**9      # largest hold a pong may name
 HEX = frozenset('0123456789abcdef')
@@ -58,7 +58,7 @@ class Schedule:
     per tick, so nothing is lost, duplicated or applied before it was sealed; a gap only adds ticks.
     pilot is the pilot record delay (record captured at c applies at c+pilot, staged one tick before),
     so lag <= pilot-1 always; with early (every client applies records in the step they arrive in,
-    src/native/engine/lockstep_pilot_early.h) lag <= pilot. With follow (--adaptive-delay) pilot is the lag in every entry: the
+    src/native/engine/players/input/pilot_early.h) lag <= pilot. With follow (--adaptive-delay) pilot is the lag in every entry: the
     delay changes with it (the module's header, "follows").
     """
     def __init__(self, entries=(), early=False):
@@ -80,7 +80,7 @@ class Schedule:
             if len(self.entries) >= FOLLOW_MAX or pilot != lag:
                 return False
         elif len(self.entries) >= ENTRIES_MAX or pilot != self.entries[0][2]:
-            return False                      # the pilot delay is the plan's (lockstep_adaptive.h: ADAPT_STOP_PILOT)
+            return False                      # the pilot delay is the plan's (core/net/adaptive.h: ADAPT_STOP_PILOT)
         previous = self.entries[-1]
         return lag != previous[1] and start-max(0, previous[1]-lag) > previous[0]
 
@@ -216,7 +216,7 @@ class AdaptiveBarrier(Barrier):
         self.forward_max, self.fwd_total, self.fwd_can = forward_max, LOOKAHEAD_MAX, {}
         self.fwd_on = set()                   # slots whose client said it runs on forwarded copies (NGFWDON|5|<token>|<slot>|1 with its tick 0)
         # --adaptive-early: the pilot delay k+1 instead of k+2, when every client said before the plan that it applies records
-        # in the step they arrive in (NGEARLY|5|<token>|<slot>|1 with its tick 0 report; lockstep_pilot_early.h).
+        # in the step they arrive in (NGEARLY|5|<token>|<slot>|1 with its tick 0 report; players/input/pilot_early.h).
         self.early, self.early_on = bool(early), set()
         # --adaptive-delay: the delay follows the step rate (and the round trips): with --adaptive-early and once every client
         # said it can (NGDELAY, as NGEARLY), a change of the lag is a change of the pilot delay (delay_policy).
@@ -249,7 +249,7 @@ class AdaptiveBarrier(Barrier):
         # Stand-ins from tick 0 (--stand-in; a continued game without some of its saved players, x4ls play --solo): nobody plays
         # them, so they are dropped from proposal tick 0 before any client reports. Not active: no tick 0 report, no round trip
         # and no load is waited for; every permit from the first one names them in its mask, so every client notes them dropped
-        # at proposal tick 0 (lockstep_adaptive.h adapt_take -> pilot_drop_note), before the pilot window: their players sit
+        # at proposal tick 0 (core/net/adaptive.h adapt_take -> pilot_drop_note), before the pilot window: their players sit
         # seated and neutral in their parked ships. A report from one of them is answered NGDROP, as for any dropped slot.
         stand_in = sorted(set(stand_in))
         if stand_in and (not set(stand_in) <= set(self.slots) or len(stand_in) >= self.clients):
@@ -314,6 +314,8 @@ class AdaptiveBarrier(Barrier):
                 return self.rate_load(data, address, now)
             if f[0] == 'NGLEAVE':
                 return self.leave(data, address)
+            if f[0] == 'NGBUSY':
+                return self.busy_note(data, address, now)
             if f[0] == 'NGFWDON':
                 # NGFWDON|5|<token>|<slot>|1 (and |<W>: the widest window it can run): from the slot's report address, before the plan.
                 if len(f) == 5 and f[1] == '5' and f[4] != '1' and canonical(f[3]) and canonical(f[4]):
@@ -710,7 +712,8 @@ class AdaptiveBarrier(Barrier):
                 at = self.wall_at()   # UTC (native_gate_relay.Barrier.wall)
                 self.stalls.append({'slot': s, 'tick': tick, 'reported_ms': round(1000*waited, 1), 'at': at})
                 self.notices.append(f'NATIVE_GATE STALL slot={s} tick={tick} waited_ms={1000*waited:.0f} at={at}')
-        gone = [s for s in missing if waited >= self.stall_drop or s in self.left] if self.stall_drop else []   # (left: NGLEAVE, no wait)
+        gone = [s for s in missing if (waited >= self.stall_drop and not self.busy_holds(s, tick, now, waited)) or s in self.left
+                ] if self.stall_drop else []   # (left: NGLEAVE, no wait; busy: NGBUSY, a held wait)
         if gone and tick > 0 and self.schedule.entries:
             for s in gone:
                 self.dropped[s] = tick
@@ -847,7 +850,7 @@ class JournalReplayBarrier(AdaptiveBarrier):
     """Test only (native_gate_relay.py --adaptive --replay-journal FILE --replay-plan K:PILOT): rerun a recorded protocol 5
     session from its own start. Every permit carries the journal's proposals of its source tick for every slot (the recorded
     players' inputs), not the proposals of the clients that run now; the clients take them because X4 runs with
-    X4LAN_REPLAY_INPUTS=1 (lockstep_adaptive.h adapt_replay: the own-slot comparison is skipped). The plan is the recorded one
+    X4LAN_REPLAY_INPUTS=1 (core/net/adaptive.h adapt_replay: the own-slot comparison is skipped). The plan is the recorded one
     (window k, pilot delay) instead of a measured one, so every input applies at its recorded tick. Each complete tick is also
     compared with the journal's digests of the same slots: REPLAY_DIFFERS names the first tick at which a client's digest is
     not the recorded one (the rerun left the recorded session), REPLAY_EQUAL_TO the last tick it still was, every 1800 ticks.

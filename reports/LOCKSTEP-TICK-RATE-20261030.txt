@@ -34,7 +34,7 @@ the Windows PC; "estimate" means reasoned from them, to be checked by the runs i
 
 2. The tick rate (done)
 -----------------------
-native_gate_tick_hz: 60 (default), 40, 30, 20. The constant lives in lockstep_tick.h, shared by
+native_gate_tick_hz: 60 (default), 40, 30, 20. The constant lives in core/tick.h, shared by
 both gates. native_gate_tick_pace (default true with an explicit rate) holds FrameTick to the
 client's own schedule so a cheap tick does not run faster than real time; a late client
 catches up to 250 ms, further behind it re-bases. Pacing runs after the permit and after the
@@ -42,17 +42,17 @@ report left, so no other client waits for the sleep, and it changes no simulated
 relay takes --tick-hz and stops on a client at another rate at the first step.
 
 Changed to follow the rate
-  lockstep_gate.c: patched dt word, gate_sites_owned, clock check, start
+  core/gate.c: patched dt word, gate_sites_owned, clock check, start
   linux/gate_linux.c: the dt load now reads the gate's own read-only page at rates other than 60
-  lockstep_attention.h, lockstep_gravidar.h, lockstep_nav.h, lockstep_nav_cadence.h,
-  lockstep_shape.h: "one frame ago" deadlines
-  lockstep_pilot_device.h: throttle ramp; lockstep_pilot_predict.h: prediction step
+  determinism/attention/attention.h, determinism/scripts/radar/gravidar.h, determinism/navigation/nav.h, determinism/navigation/nav_cadence.h,
+  determinism/physics/shape.h: "one frame ago" deadlines
+  players/input/pilot_device.h: throttle ramp; players/input/pilot_predict.h: prediction step
   native_gate_relay.py: timestep check, summary; native_gate_probe.lua: arms before the start
   check_gate_options.py, validate_native_gate.py, census_perf.py, native_gate_ssh.py,
   run_native_gate.py, check_lockstep_gate_linux.py (two scenarios)
 
 Refusing any rate but 60 (the contract is written for 1/60)
-  lockstep_portable_windows.h, lockstep_player_getup_native.h, and their tools:
+  core/net/portable_windows.h, diagnostics/transitions/player_getup_native.h, and their tools:
   native_getup_diagnostic.py:99, native_portable_coordinator.py:198,
   validate_native_portable.py:79,81, test_native_gate_ssh_network.py:19-20
 

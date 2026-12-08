@@ -96,7 +96,7 @@ class Client(unittest.TestCase):
         self.assertIsNone(c.proposal(602, 480))                       # once
 
     def test_the_record_waits_while_the_package_is_written(self):
-        # lockstep_join.h JOIN_WRITING: the package is written and hashed off the frame; the SAVED record follows the file.
+        # session/join/join.h JOIN_WRITING: the package is written and hashed off the frame; the SAVED record follows the file.
         c = self.g.make(1)
         c.apply(560, self.inputs('', '', join.encode_record(join.OP_SAVE_AT, 3, 600, mask=3, nonce=1)), 3)
         self.g.result = f'writing|600|3|0|{"00"*32}|{"cd"*16}|0|-'

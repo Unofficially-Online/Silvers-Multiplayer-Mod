@@ -48,7 +48,7 @@ UI_GUARD_STATUS installed=216 for 214 (the guard table has 282 entries: missions
               (--occupied pool) gets the same scope for slot 1.
     Slot k's faction is read at the apply as the owner of slot k's ship (every client the same; no ship: nothing runs).
 
-2. WHAT IS REPLAYED (lockstep_ui_trade.h, X4LAN_UI_TRADE at the end of tools/dev/native_gate_ui_replay_core.lua)
+2. WHAT IS REPLAYED (presentation/ui/menus/ui_trade.h, X4LAN_UI_TRADE at the end of tools/dev/native_gate_ui_replay_core.lua)
   Lua C globals, wrapped by name in the Lua core (the menus look them up at each call; no base menu caches one [F: grep]):
     op 0x58, global number, then the codec's arguments. Subject = the argument the authority rule checks.
     1  AddTradeToShipQueue(offer, ship, amount, immediate[, flag])   subject: ship. menu_map buttonConfirmTrade (buy/sell rows
@@ -85,7 +85,7 @@ UI_GUARD_STATUS installed=216 for 214 (the guard table has 282 entries: missions
     a slot in the order the menu called them), after the authority check, inside the slot's faction scope (not for the signal:
     MD runs later in the simulation, as slot 1's always did). X4's answers and refusals: UI_REPLAY_APPLIED rows, the receipt.
 
-3. THE FACTION SCOPE (lockstep_ui_trade.h uitrade_scope_enter / uitrade_scope_leave; gate.ui_trade_scope / _scope_end)
+3. THE FACTION SCOPE (presentation/ui/menus/ui_trade.h uitrade_scope_enter / uitrade_scope_leave; gate.ui_trade_scope / _scope_end)
   [0x38f4bd0] = the owner of slot k's ship for the length of one stock call, then back. It opens only during an apply
   (uirep_replaying), on the frame thread, with no slot scope (pslot) and no presentation scope open; a second open is refused;
   the close checks the value is still the one it wrote (else stop 164, why=ui_trade_scope, the value put back anyway); a fault
@@ -94,7 +94,7 @@ UI_GUARD_STATUS installed=216 for 214 (the guard table has 282 entries: missions
   What it means: everything the stock function does "for the player" is slot k's faction: whose account pays or is paid,
   whose ownership counts (the stock setters' own player-owned checks), whose logbook money line. The probe's frame runs in the
   UI's VBI slot 6, where the presentation scope already swaps the canonical player's identity; simulation jobs run from slot 11
-  on [I: the presentation design's same premise, lockstep_pilot_present.h].
+  on [I: the presentation design's same premise, players/slots/pilot_present.h].
   Known effects, the same on every client: a money change of x4lan_playerk inside the scope posts its MoneyUpdatedEvent on the
   canonical player (0x9dc7a0 compares with [0x38f4bd0]), so MD's player-money listeners (notifications, logbook) hear slot k's
   change as slot 1's.
@@ -124,7 +124,7 @@ UI_GUARD_STATUS installed=216 for 214 (the guard table has 282 entries: missions
   native apply in path_release skips them and the probe's frame runs them. Section rules (uirep_event_ok -> uitrade_event_ok):
   the family armed, a Lua global number 1..11, an FFI event whose bytes are exactly its spec (bools 0/1, strings <= 48, NULL
   only where the spec says z). Any slot (each one's faction pays).
-  Hooks: 17 five-byte jumps at the FFI entries (prefixes and pins from lockstep_ui_guard_table.h by name: kind FFI, group trade,
+  Hooks: 17 five-byte jumps at the FFI entries (prefixes and pins from presentation/ui/replay/ui_guard_table.h by name: kind FFI, group trade,
   covered by 4096, no RIP-relative byte, no branch in the prefix), a page near the image (strides: prefix, jump back, wrapper),
   installed at the replay's first pass, checked every pass (ui_trade_hook_lost), removed behind the window (ui_trade_restore),
   with uirep_restore on a stop. Pins (fail closed, gate.ui_trade_pins before any patch and again at install): the 17 entries,
@@ -187,14 +187,14 @@ UI_GUARD_STATUS installed=216 for 214 (the guard table has 282 entries: missions
   Known, the same everywhere: MoneyUpdatedEvent of slot k's money on slot 1's player entity (section 3); the capturing menu shows
       the old money, cargo and settings until the apply (delay ticks), so a second click is a second trade; a menu that reads a
       setter's result back in the same frame shows the old value for a frame.
-  Registration lines (for the merge with the parallel families): UIREP_FAMILY_TRADE=4096 (lockstep_pilot_inputs.h; 1024 and
-      2048 left to the others), ops 0x58/0x59 (lockstep_ui_replay.h), the family list in K.FAMILY, check_gate_options.py,
+  Registration lines (for the merge with the parallel families): UIREP_FAMILY_TRADE=4096 (players/input/pilot_inputs.h; 1024 and
+      2048 left to the others), ops 0x58/0x59 (presentation/ui/replay/ui_replay.h), the family list in K.FAMILY, check_gate_options.py,
       native_gate_players.py; the guard inventory's covered bits; one line each in uirep_event_ok, uirep_op_name, uirep_guard_pass,
       uirep_restore, lua_ui_replay_push, the core's session/run/frame/script, the probe's pins, fund and local_mark; METHOD and
-      includes in lockstep_gate.c / test_lockstep_gate.c; the replay C test's "every hook" excludes trade (its own test).
+      includes in core/gate.c / core/tests/test_gate.c; the replay C test's "every hook" excludes trade (its own test).
 
 10. VERIFIED AND NOT
-  C (test_lockstep_ui_trade.h in build_native_gate.py --test): on a private executable region, the lookup in a stand-in guard
+  C (presentation/ui/menus/tests/test_ui_trade.h in build_native_gate.py --test): on a private executable region, the lookup in a stand-in guard
     table and the pin refusals (not covered, a missing name, a changed byte); the install through the pass; every kind of hook
     called for real through its patched entry (component, int32, string, NULL string, bool from a wider register, negative int32,
     float in xmm1): outside the local phases X4's own with the arguments intact, inside them one event and nothing ran, the probe's

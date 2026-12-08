@@ -1,0 +1,155 @@
+//! Reads of X4's memory: the gate's one guarded read (read_local in the C unit (core/gate.c)), never a plain dereference.
+//!
+//! X4 frees objects under us; a read of freed or decommitted memory fails (false / None) instead of faulting. The
+//! read also counts, honours the fast-read switch and shows other modules' patched code as X4's original bytes,
+//! so a pin hashed from Rust sees what a pin hashed from C sees.
+use core::ffi::c_void;
+use core::mem::MaybeUninit;
+
+use crate::bridge;
+
+/// Types any byte pattern is a valid value of (integers, floats, raw pointers, arrays of them).
+///
+/// # Safety
+/// Implement only for plain-old-data types: no padding that matters, every bit pattern valid.
+pub unsafe trait Plain: Copy {}
+
+// SAFETY: integers, floats and raw pointers accept every bit pattern.
+unsafe impl Plain for u8 {}
+// SAFETY: as above.
+unsafe impl Plain for i8 {}
+// SAFETY: as above.
+unsafe impl Plain for u16 {}
+// SAFETY: as above.
+unsafe impl Plain for u32 {}
+// SAFETY: as above.
+unsafe impl Plain for i32 {}
+// SAFETY: as above.
+unsafe impl Plain for u64 {}
+// SAFETY: as above.
+unsafe impl Plain for i64 {}
+// SAFETY: as above.
+unsafe impl Plain for usize {}
+// SAFETY: as above.
+unsafe impl Plain for f32 {}
+// SAFETY: as above.
+unsafe impl Plain for f64 {}
+// SAFETY: as above.
+unsafe impl<T> Plain for *mut T {}
+// SAFETY: as above.
+unsafe impl<T> Plain for *const T {}
+// SAFETY: arrays of plain values are plain.
+unsafe impl<T: Plain, const N: usize> Plain for [T; N] {}
+
+/// The bytes at `source` into `dest`; false when any of them is unreadable (then `dest` may be partly written).
+#[inline]
+pub fn read_bytes(source: *const u8, dest: &mut [u8]) -> bool {
+    // SAFETY: the C read is guarded (a fault fails the read) and writes exactly dest.len() bytes into dest.
+    unsafe { bridge::x4c_read(source.cast(), dest.as_mut_ptr().cast(), dest.len()) != 0 }
+}
+
+/// A value at `source`, None when unreadable.
+#[inline]
+pub fn read<T: Plain>(source: *const u8) -> Option<T> {
+    let mut value = MaybeUninit::<T>::uninit();
+    // SAFETY: the guarded read writes size_of::<T>() bytes or fails; T accepts any bytes (Plain).
+    let ok =
+        unsafe { bridge::x4c_read(source.cast(), value.as_mut_ptr().cast::<c_void>(), size_of::<T>()) != 0 };
+    // SAFETY: on success every byte of value was written, and any bytes are a valid T.
+    if ok { Some(unsafe { value.assume_init() }) } else { None }
+}
+
+/// A value at `base + offset`, None when unreadable.
+#[inline]
+pub fn read_at<T: Plain>(base: *const u8, offset: usize) -> Option<T> {
+    read(base.wrapping_add(offset))
+}
+
+/// C's `read_local(source,&x,size)` into an existing value: on failure the value may be partly written, as in C.
+#[inline]
+pub fn read_into<T: Plain>(source: *const u8, value: &mut T) -> bool {
+    // SAFETY: the guarded read writes at most size_of::<T>() bytes into value; T accepts any bytes (Plain).
+    unsafe { bridge::x4c_read(source.cast(), (value as *mut T).cast(), size_of::<T>()) != 0 }
+}
+
+/// A pin: the SHA-256 of `bytes` (already copied out of X4) against the 64-hex `expected`, mapped to the running
+/// build and cached by the address of `bytes` exactly as the C gate's hash_ok does. `expected` ends with a NUL.
+#[inline]
+pub fn hash_ok(bytes: &[u8], expected: &core::ffi::CStr) -> bool {
+    // SAFETY: the C function reads bytes.len() bytes from a live slice and a NUL-terminated string.
+    unsafe { bridge::x4c_hash_ok(bytes.as_ptr().cast(), bytes.len() as u32, expected.as_ptr()) != 0 }
+}
+
+/// A pin over memory in place (image bytes): C's hash_ok(X4P(rva), size, sha).
+#[inline]
+pub fn hash_ok_at(data: *const u8, length: u32, expected: &core::ffi::CStr) -> bool {
+    // SAFETY: the C function hashes [data, data+length) through the original-byte view; the caller names image
+    // bytes the gate already verified as mapped (as every C caller of hash_ok does).
+    unsafe { bridge::x4c_hash_ok(data.cast(), length, expected.as_ptr()) != 0 }
+}
+
+/// Our own memory (a page this crate allocated, or a C test's buffer standing in for it): a plain store.
+///
+/// The page pointer comes from the module's own state; X4 reads these words concurrently, so each is one aligned
+/// 8-byte store (volatile: the compiler may not merge or drop it).
+#[inline]
+pub fn own_store_u64(page: *mut u8, offset: usize, value: u64) {
+    // SAFETY: `page` is the module's own page (allocated by patch::alloc_near or a test's stand-in) of at least
+    // offset+8 bytes, 8-aligned at offset.
+    unsafe { page.add(offset).cast::<u64>().write_volatile(value) }
+}
+
+/// A word of our own page (see `own_store_u64`).
+#[inline]
+pub fn own_load_u64(page: *const u8, offset: usize) -> u64 {
+    // SAFETY: as own_store_u64.
+    unsafe { page.add(offset).cast::<u64>().read_volatile() }
+}
+
+/// Zero `[offset, offset+length)` of our own page (see `own_store_u64`).
+#[inline]
+pub fn own_zero(page: *mut u8, offset: usize, length: usize) {
+    // SAFETY: as own_store_u64, for the whole range.
+    unsafe { core::ptr::write_bytes(page.add(offset), 0, length) }
+}
+
+/// Copy bytes into our own page or a C caller's output buffer of at least `bytes.len()` bytes.
+#[inline]
+pub fn own_copy(dest: *mut u8, bytes: &[u8]) {
+    // SAFETY: dest is our own memory or a C out-parameter sized by the C prototype (e.g. `unsigned char out[6]`).
+    unsafe { core::ptr::copy_nonoverlapping(bytes.as_ptr(), dest, bytes.len()) }
+}
+
+/// Bytes of our own memory or of a C caller's input buffer of `length` bytes (C's `const unsigned char *`).
+#[inline]
+pub fn own_slice<'a>(source: *const u8, length: usize) -> &'a [u8] {
+    if length == 0 {
+        return &[];
+    }
+    // SAFETY: source is a C in-parameter of `length` bytes (the C prototype's contract), live for the call.
+    unsafe { core::slice::from_raw_parts(source, length) }
+}
+
+/// Bytes of the image read in place without the guard: only for image ranges the gate verified (pins passed), as
+/// C's memcmp(X4P(rva), ...) does.
+#[inline]
+pub fn image_slice<'a>(at: *const u8, length: usize) -> &'a [u8] {
+    // SAFETY: the caller names a verified range of the mapped image (or a test's stand-in), live for the process.
+    unsafe { core::slice::from_raw_parts(at, length) }
+}
+
+/// hash_ok with the expected hash as C keeps it in its pin tables (`const char *`, 64 hex digits and a NUL, from
+/// the facts).
+#[inline]
+pub fn hash_ok_c(bytes: &[u8], expected: *const core::ffi::c_char) -> bool {
+    // SAFETY: bytes is a live slice; expected is a fact's 'static NUL-terminated string.
+    unsafe { bridge::x4c_hash_ok(bytes.as_ptr().cast(), bytes.len() as u32, expected) != 0 }
+}
+
+/// A pointer-sized global of X4's image read as X4's own code reads it (a plain load, no guard): g_Universe and
+/// the like, which live as long as the image (C: *(unsigned char*volatile*)X4P(rva)).
+#[inline]
+pub fn image_load_ptr(at: *const u8) -> *mut u8 {
+    // SAFETY: `at` is the running image's address of a pointer global named by a fact (or a test's stand-in).
+    unsafe { at.cast::<*mut u8>().read_volatile() }
+}

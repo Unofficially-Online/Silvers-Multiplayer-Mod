@@ -1,11 +1,12 @@
-"""Interior nav helpers at the gate's join (lockstep_nav_mesh.h, native_gate_nav_mesh, stop reason 186, default off):
+"""Interior nav helpers at the gate's join (determinism/navigation/nav_mesh.h, native_gate_nav_mesh, stop reason 186, default off):
 probe arming, the receipt in the declared state ('sync' only), NAV_MESH_ROW drains, status and stop rows, refusals, the
 option checker and the registry. The native half (the stubs, the join, the TLS time, the busy deferral, the image facts)
-is tested in C: src/native/engine/test_lockstep_nav_mesh.h."""
+is tested in C: src/native/engine/determinism/navigation/tests/test_nav_mesh.h."""
 from pathlib import Path
 import re
 import sys
 import unittest
+from native_text import code, module, x4_values  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -13,7 +14,7 @@ sys.path.insert(0, str(ROOT/'tools/dev'))
 import test_native_gate_probe as probe  # noqa: E402
 import check_gate_options as options  # noqa: E402
 
-HEADER = (ROOT/'src/native/engine/lockstep_nav_mesh.h').read_text(encoding='utf-8')
+HEADER = module(ROOT/'src/native/engine/determinism/navigation/nav_mesh.h')   # the umbrella with its parts
 REGISTRY = (ROOT/'docs/LOCKSTEP-REGISTRY.txt').read_text(encoding='utf-8')
 PROBE = (ROOT/'tools/dev/native_gate_probe.lua').read_text(encoding='utf-8')
 
@@ -183,26 +184,26 @@ class NavMeshOptionTests(unittest.TestCase):
 class MirrorTests(unittest.TestCase):
     def test_stop_reason_registered(self):
         self.assertIn('#define NMESH_STOP_REASON 186u', HEADER)
-        self.assertRegex(REGISTRY, r'\n  186 NMESH_STOP_REASON +lockstep_nav_mesh\.h')
+        self.assertRegex(REGISTRY, r'\n  186 NMESH_STOP_REASON +determinism/navigation/nav_mesh\.h')
 
     def test_receipt_follows_the_runtime_ids_word_in_the_digest(self):
         # The join runs before rid_frame, so the receipt and the next runtime ID describe the same join.
         at_ids = PROBE.index("data=data..'|RUNTIME_IDS_1|'")
         at_mesh = PROBE.index("if cfg.native_gate_nav_mesh=='sync' or cfg.native_gate_nav_mesh=='async' then data=data..'|'..assert(gate.nav_mesh_frame()")
         self.assertLess(at_ids, at_mesh)
-        gate = (ROOT/'src/native/engine/lockstep_gate.c').read_text(encoding='utf-8')
-        self.assertLess(gate.index('nmesh_join(stats.completed,NMESH_JOIN_MS)'), gate.index('if(!rid_frame(stats.completed))'))
-        self.assertLess(gate.index('noct_join(stats.completed,NOCT_JOIN_MS)'), gate.index('nmesh_join(stats.completed,NMESH_JOIN_MS)'))
+        gate = code((ROOT/'src/native/engine/core/gate.c').read_text(encoding='utf-8'))
+        self.assertLess(gate.index(code('nmesh_join(stats.completed,NMESH_JOIN_MS)')), gate.index(code('if(!rid_frame(stats.completed))')))
+        self.assertLess(gate.index(code('noct_join(stats.completed,NOCT_JOIN_MS)')), gate.index(code('nmesh_join(stats.completed,NMESH_JOIN_MS)')))
 
     def test_async_sites_are_the_builds_calls_and_pinned(self):
-        sites = re.findall(r'\{0x([0-9a-f]+)u,NMESH_(GATHER|PUBLISH|TILE|POST),5\}', HEADER)
+        sites = re.findall(r'\{0x([0-9a-f]+)u,NMESH_(GATHER|PUBLISH|TILE|POST),5\}', code(x4_values(HEADER), True))
         self.assertEqual(sites, [('108bda7', 'GATHER'), ('108b031', 'GATHER'), ('108c628', 'PUBLISH'), ('108c2c5', 'TILE'),
                                  ('108b562', 'TILE'), ('108b65f', 'POST')])
         for block in ('{0x108bb90u,0xc66u,', '{0x108adb0u,0xa98u,', '{0x1088940u,0xd47u,', '{0x108a0f0u,0xad9u,',
                       '{0x150fc10u,0x86u,', '{0x150fd90u,0x82u,', '{0x150f5d0u,0x55u,', '{0x174f310u,0x5u,', '{0x1a0e5c0u,0x11u,'):
-            self.assertIn(block, HEADER)   # the builds hold the six sites; the functions the release calls are pinned
-        self.assertIn('#define NMESH_APP_FLAGS 0x6adf9fcu', HEADER)
-        self.assertIn('if(nmesh_resetting())', HEADER)   # a world reset lets a waiting build go (X4's cache clear takes its lock)
+            self.assertIn(code(block), code(HEADER))   # the builds hold the six sites; the functions the release calls are pinned
+        self.assertIn('#define NMESH_APP_FLAGS 0x6adf9fcu', x4_values(HEADER))
+        self.assertIn(code('if(nmesh_resetting())'), code(HEADER))   # a world reset lets a waiting build go (X4's cache clear takes its lock)
 
     def test_async_window_at_every_session_clients_save_at(self):
         at = PROBE.index('  save_at=function(k,t,mask)')
@@ -210,22 +211,22 @@ class MirrorTests(unittest.TestCase):
         self.assertIn("if cfg.native_gate_nav_mesh=='sync' or cfg.native_gate_nav_mesh=='async' then data=data..'|'..assert(gate.nav_mesh_frame()",
                       PROBE)
         self.assertIn('"NMESH_A1:%08x:%llu:%016llx"', HEADER)   # the receipt names the model: another model or mode parts at once
-        self.assertIn('if(nmesh_mode==NMESH_ASYNC) nmesh_window_set(0,until);', HEADER)   # the joiner's catch-up as in 'sync'
+        self.assertIn(code('if(nmesh_mode==NMESH_ASYNC) nmesh_window_set(0,until);'), code(HEADER))   # the joiner's catch-up as in 'sync'
 
     def test_pins_cover_the_loop_and_its_three_sites(self):
-        sites = re.findall(r'\{0x([0-9a-f]+)u,NMESH_(GENERATE|REGENERATE|WAIT_IAT),([56])\}', HEADER)
+        sites = re.findall(r'\{0x([0-9a-f]+)u,NMESH_(GENERATE|REGENERATE|WAIT_IAT),([56])\}', code(x4_values(HEADER), True))
         self.assertEqual(sites, [('108793c', 'GENERATE', '5'), ('1087a76', 'REGENERATE', '5'), ('10878d9', 'WAIT_IAT', '6')])
-        self.assertIn('{0x1087810u,0x571u,', HEADER)   # the loop holds all three sites
+        self.assertIn(code('{0x1087810u,0x571u,'), code(HEADER))   # the loop holds all three sites
 
     def test_builds_close_before_the_load_and_never_time_out_there(self):
         # build162 (footr1/footr2): builds were open until the first join, so the thread slept in X4's build on the busy
         # sets and the first join timed out. Now only the menu (boot phase 0, no tick) lets a take or build run natively;
         # the load's request closes them, a busy ID is deferred at the join, and arming brings an idle thread round.
-        self.assertIn('if(boot_mode && !boot_phase && !stats.issued) return 1;', HEADER)
+        self.assertIn(code('if(boot_mode && !boot_phase && !stats.issued) return 1;'), code(HEADER))
         self.assertIn('nmesh_gate_close_locked(NMESH_GATE_FORCED);', HEADER)
-        self.assertIn('if(mode==NMESH_SYNC || mode==NMESH_ASYNC) ReleaseSemaphore(semaphore,1,NULL);', HEADER)
+        self.assertIn(code('if(mode==NMESH_SYNC || mode==NMESH_ASYNC) ReleaseSemaphore(semaphore,1,NULL);'), code(HEADER))
         self.assertIn('return nmesh_fail("build_busy");', HEADER)
-        self.assertIn('nmesh_deferred && nmesh_deferred_seq==nmesh_join_seq', HEADER)
+        self.assertIn(code('nmesh_deferred && nmesh_deferred_seq==nmesh_join_seq'), code(HEADER))
 
 
 if __name__ == '__main__':

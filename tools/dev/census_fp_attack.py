@@ -1,6 +1,6 @@
 """Align two clients' FP_ATTACK_ROW lines (FR29b, native_gate_fp_attack_capture) and name the first difference.
 
-The capture (src/native/engine/lockstep_fp_attack.h) records the out-of-sight attack computation call by call on both
+The capture (src/native/engine/determinism/float/fp_attack.h) records the out-of-sight attack computation call by call on both
 executables: each get_attackstrength call ('gas', seq 0) and inside it, in order of entry (seq), the object distances
 ('dist'), the weapon loop ('wl'), each weapon's damage ('dps'), the damage adds ('add', with the accumulator they add
 into: gas.out1/2, wl.out1/2 or a local) and the RNG draws ('rng'); apply_attackstrength's damage call on its own ('apply',
@@ -35,7 +35,7 @@ BLOB_FIELDS = (('hullshield', 'd'), ('hullonly', 'd'), ('shieldonly', 'd'), ('hu
 # The structure fields the damage add never reads nor writes (see above): not compared in add rows, counted.
 ADD_UNREAD = frozenset(('f0', 'f1', 'flags'))
 unread_differences = [0]
-# Arguments per kind (lockstep_fp_attack.h); ':d' a double's bits, ':f' a float's; names starting with 'w_' only Windows passes.
+# Arguments per kind (determinism/float/fp_attack.h); ':d' a double's bits, ':f' a float's; names starting with 'w_' only Windows passes.
 ARGS = {
     'gas': ('list4', 'list5', 'b7', 'b8', 'b9', 'i10', 'w_f11'),
     'wl': ('a6', 'a7:d', 'a8:f', 'a10', 'a11', 'a12', 'a14:f', 'a15:f', 'a17', 'a18', 'list4', 'list5', 'w_a16:d', 'w_a19'),

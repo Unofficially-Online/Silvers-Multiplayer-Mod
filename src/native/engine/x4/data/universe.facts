@@ -1,0 +1,15 @@
+# The universe record and the space hierarchy: cluster, sector, zone.
+
+class universe -- the universe record: the root of X4's world, its local player object and its cameras
+global instance  0x3d198f8  -- g_Universe: the universe record's pointer
+field player  0x230  type=entity  getter=no  -- the local player object (x4/universe.h reads it)
+const standin_size  0x400  -- bytes of the record a stand-in copy holds (the player and the cameras fit)
+
+class cluster  base=component -- U::Cluster: a group of sectors
+function compute_attention  0x3bb7f0  -- its slot 703
+
+class sector  base=component  id=0x58 -- U::Sector: a sector of a cluster
+function compute_attention  0x78d6a0  -- its slot 703
+
+class zone  base=component  id=0x6d -- U::Zone: a zone of a sector
+function compute_attention  0x843b20  -- its slot 703

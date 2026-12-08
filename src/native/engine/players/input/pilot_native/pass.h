@@ -1,0 +1,350 @@
+/* Pilot native, part: one pass (the schedule of every slot module) and the restore chain. */
+
+/* ---- Failing a pass ---- */
+
+/* The stage names the failure; the stop reason follows from the mode and the module that failed. */
+static int pnat_fail(const char *stage) {
+    pnat_stage = stage;
+    pilot_stage = stage;
+    pnat_failed = 1;
+    InterlockedExchange(&pstk_replay_phase, 0);
+    return 0;
+}
+/* What stock_controller_changed found, for the stop's why text (changed=): X4's PlayerController (none, the
+ * one held, another), its ship, the input object, and whether the pass knew the slot dead, walking or in a
+ * suit. */
+static char pnat_changed[96];
+static int pveh_in_suit;
+static int pnat_fail_changed(const unsigned char *controller, int dead, int foot) {
+    unsigned char *ship = NULL, *input = NULL;
+    const int has_ship = controller && read_local(controller + 0x28, &ship, 8),
+              has_input = read_local(X4B(pnat_base, PNAT_INPUT), &input, 8);
+    snprintf(pnat_changed, sizeof(pnat_changed), "ctl:%s/ship:%s/input:%s/dead:%d/foot:%d/suit:%d",
+             !controller                     ? "none"
+             : controller == pnat_controller ? "held"
+                                             : "other",
+             !has_ship           ? "-"
+             : ship == pnat_ship ? "held"
+                                 : "other",
+             !has_input            ? "-"
+             : input == pnat_input ? "held"
+                                   : "other",
+             dead, foot, pveh_in_suit);
+    return pnat_fail("stock_controller_changed");
+}
+
+/* ---- The check of a live pass ---- */
+
+/* One live pass (start-1 .. stop): every invariant the pieces rely on. */
+static int pnat_check(unsigned char *controller, const uint32_t *counter, const unsigned char *contexts) {
+    unsigned char *ship = NULL, *input = NULL;
+    uint32_t count = 0;
+    unsigned char requested = 0;
+    InterlockedIncrement64(&pnat_passes);
+    if (pnat_fail_stage) {
+        return pnat_fail(pnat_fail_stage);
+    }
+    if (!pnat_intact()) {
+        return pnat_fail("native_patch_lost");
+    }
+    pnat_flight_seen = *PNAT_U8(PNAT_FLIGHT);
+    if (pnat_mode == PNAT_MODE_STOCK) {
+        /* Flight control is the replayed state: anything else moved it on this client only. A dead slot 1
+         * has neither (players/slots/pilot_death.h): X4's player sits in what the eject built. */
+        int dead = pilot_slots[0].dead != 0;
+        /* Slot 1 on foot (players/on_foot/pilot_foot.h): walking without a PlayerController, or seated. */
+        if (pfoot_armed && !dead) {
+            int foot = pfoot_check(stats.issued, controller, &pnat_controller, pnat_ship, pnat_flight_seen,
+                                   pstk_flight);
+            if (foot < 0) {
+                return pnat_fail(pfoot_why);
+            }
+            if (foot == 2 && !pveh_adopt(stats.issued, controller)) {
+                return pnat_fail(pveh_why); /* another vehicle: slot 1's ship now */
+            }
+            if (foot == 1) {
+                if (!read_local(X4B(pnat_base, PNAT_INPUT), &input, 8) || input != pnat_input) {
+                    return pnat_fail_changed(controller, dead, 1);
+                }
+                return 1;
+            }
+        }
+        if (!dead && pnat_flight_seen != pstk_flight && !pfoot_flight_grace(stats.issued)) {
+            return pnat_fail("stock_flight_drift");
+        }
+        if ((!dead && (!controller || controller != pnat_controller ||
+                       !read_local(controller + 0x28, &ship, 8) || ship != pnat_ship)) ||
+            !read_local(X4B(pnat_base, PNAT_INPUT), &input, 8) || input != pnat_input) {
+            return pnat_fail_changed(controller, dead, 0);
+        }
+        pnat_stop_in_menu = *PNAT_U8(PNAT_STOP_IN_MENU);
+        if (counter && contexts && read_local(counter, &count, 4) && read_local(contexts, &requested, 1) &&
+            (count || !requested)) {
+            InterlockedIncrement64(&pnat_ui_passes);
+        }
+        return 1;
+    }
+    if (pnat_flight_seen) {
+        return pnat_fail("native_flight_control");
+    }
+    if (*(volatile uint64_t *)(X4B(pnat_base, PNAT_AUTOPILOT))) {
+        return pnat_fail("native_autopilot");
+    }
+    if (*PNAT_U8(PNAT_HIGHWAY)) {
+        return pnat_fail("native_highway");
+    }
+    if (!controller || controller != pnat_controller || !read_local(controller + 0x28, &ship, 8) ||
+        ship != pnat_ship || !read_local(X4B(pnat_base, PNAT_INPUT), &input, 8) || input != pnat_input) {
+        return pnat_fail("native_controller_changed");
+    }
+    pnat_natural = pnat_authority_stock(controller);
+    if (!pnat_natural) {
+        return pnat_fail("native_authority");
+    }
+    pnat_assist = pnat_assist_of(controller);
+    if (!pnat_assist) {
+        return pnat_fail("native_assist_off");
+    }
+    if (!pnat_player_quiet()) {
+        return pnat_fail("native_player_activity");
+    }
+    pnat_stop_in_menu = *PNAT_U8(PNAT_STOP_IN_MENU); /* local throttle only: reported, not a stop */
+    if (counter && contexts && read_local(counter, &count, 4) && read_local(contexts, &requested, 1) &&
+        (count || !requested)) {
+        InterlockedIncrement64(&pnat_ui_passes);
+    }
+    return 1;
+}
+/* A menu, the map or another view holds controls on this client. */
+static int pnat_ui_hold(void) {
+    uint32_t count = 0;
+    unsigned char requested = 0;
+    if (pilot_controls_owned) {
+        return pilot_controls_ui_hold();
+    }
+    return !read_local(X4B(pnat_base, PNAT_COUNTER), &count, 4) ||
+           !read_local(X4B(pnat_base, PNAT_CONTEXTS), &requested, 1) || count || !requested;
+}
+
+/* ---- The pass: the schedule of every slot module ---- */
+
+/* One pass, inside pilot_before_release_using with suppress on: the slot modules in a fixed order, then the
+ * window's steps: park at take, install at start-2, check every live pass, uninstall at stop+1. */
+static int pnat_pass(uint64_t tick, unsigned char *controller, pilot_refresh_fn refresh, uint32_t *counter,
+                     const unsigned char *contexts, const unsigned char *flight,
+                     pilot_authority_fn authority) {
+    int present = controller != NULL;
+    uint64_t take = pilot_start - PILOT_SUPPRESS_LEAD;
+    /* A failure found outside the pass stops here, on the frame thread, with its own stage and reason. */
+    if (pnat_mode == PNAT_MODE_STOCK && pnat_failed && pnat_fail_stage) {
+        return pnat_fail(pnat_fail_stage);
+    }
+    /* A slot's ship died: before the pieces below rely on it. */
+    if (pnat_mode == PNAT_MODE_STOCK && pdeath_armed && !pdeath_pass(tick, controller)) {
+        return pnat_fail(pdeath_why);
+    }
+    /* The UI replay (presentation/ui/replay/ui_replay.h): its hooks from the session's first pass. */
+    if (pnat_mode == PNAT_MODE_STOCK && uirep_armed && !uirep_pass(tick)) {
+        return pnat_fail(uirep_why);
+    }
+    /* This client's own slot's presentation: from the window start to stop+1, before the release. */
+    if (pnat_mode == PNAT_MODE_STOCK && pres_armed && !pres_pass(tick)) {
+        return pnat_fail(pres_why);
+    }
+    /* Slots 2..N: players built at take-2, seated at take-1, checked, released at stop+1. Their bodies in the
+     * tree (players/on_foot/pilot_foot_body.h): off before the release, on after the seats. */
+    if (pnat_mode == PNAT_MODE_STOCK && pfbody_armed && !pfbody_pass(tick, 0)) {
+        return pnat_fail(pfbody_why);
+    }
+    /* X4 connecting a slot's player on foot or giving it a camera (players/slots/pilot_teleport.h) stops here
+     * with 222, before the walking checks would call it slot_moved. Its entry goes back at stop+1. */
+    if (pnat_mode == PNAT_MODE_STOCK && ptele_armed && !ptele_pass(tick)) {
+        return pnat_fail(ptele_why);
+    }
+    /* Slots 2..N on foot (players/on_foot/pilot_foot_slots.h): the walking update's call site from take on,
+     * back at stop+1. */
+    if (pnat_mode == PNAT_MODE_STOCK && pfslot_armed && !pfslot_pass(tick)) {
+        return pnat_fail(pfslot_why);
+    }
+    if (pnat_mode == PNAT_MODE_STOCK && (pstk_slot_mask & ~1u) && !pslot_pass(tick)) {
+        return pnat_fail(pslot_why);
+    }
+    if (pnat_mode == PNAT_MODE_STOCK && pfbody_armed && !pfbody_pass(tick, 1)) {
+        return pnat_fail(pfbody_why);
+    }
+    /* Stock aim from the first pass of the session (neutral until the first replayed record). */
+    if (pnat_mode == PNAT_MODE_STOCK && tick <= pilot_stop) {
+        if (pnat_fail_stage) {
+            return pnat_fail(pnat_fail_stage);
+        }
+        if (!pstk_aim_installed) {
+            if (!pstk_aim_install()) {
+                return pnat_fail("stock_aim_install");
+            }
+        } else if (!pstk_aim_intact()) {
+            return pnat_fail("stock_aim_lost");
+        }
+        if (!pview_installed) {
+            if (!pview_install()) {
+                return pnat_fail("stock_view_install");
+            }
+        } else if (!pview_intact()) {
+            return pnat_fail("stock_view_lost");
+        }
+    }
+    if (tick == take) {
+        if (!pilot_controls_take(refresh, counter, contexts, present)) {
+            return pnat_fail("controls_take");
+        }
+        pnat_stage = "parked";
+        return 1;
+    }
+    if (tick == take + 1) {
+        if (!pilot_controls_check(refresh, counter, contexts, flight, authority, controller, present)) {
+            return pnat_fail("authority_lost");
+        }
+        /* The stock slot must be the ship every client sits in: X4's player at its controls, or at a
+         * secondary post of it with no PlayerController (players/on_foot/pilot_foot.h PFOOT_POST). */
+        unsigned char *post_ship = NULL;
+        if (pnat_mode == PNAT_MODE_STOCK &&
+            (!pstk_slot || pstk_slot > pilot_slot_count || !pilot_slots[pstk_slot - 1].player)) {
+            if (!pstk_slot || pstk_slot > pilot_slot_count || !pilot_slots[pstk_slot - 1].object ||
+                (!pfoot_post_start(tick, controller, pilot_slots[pstk_slot - 1].object) &&
+                 !pfoot_docked_start(tick, controller, pilot_slots[pstk_slot - 1].object) &&
+                 !pfoot_walking_start(tick, controller, pilot_slots[pstk_slot - 1].object))) {
+                return pnat_fail("stock_slot_not_occupied");
+            }
+            post_ship = pilot_slots[pstk_slot - 1].object;
+        }
+        if (!pnat_install_on(post_ship ? NULL : controller, post_ship)) {
+            return pnat_fail("native_install");
+        }
+        if (pnat_mode == PNAT_MODE_STOCK && pfoot_armed && !pfoot_pass()) {
+            return pnat_fail(pfoot_why); /* the FIRST_PERSON swap */
+        }
+        if (!uirh_pass(tick)) {
+            return pnat_fail(uirh_why); /* live from here: UI reloads wait for the stop */
+        }
+        /* Parked: flight control 0 on every client; records from this tick on. */
+        if (pnat_mode == PNAT_MODE_STOCK) {
+            pstk_flight = 0;
+            pstk_flight_known = 1;
+            pstk_capture_start = tick;
+            pstk_first_apply = tick + pilot_delay_for(tick);
+        }
+        pilot_controls_release(refresh, counter, present); /* contexts come back; pnat_space answers SPACE */
+        pnat_stage = "live";
+        return 1;
+    }
+    if (tick > take + 1 && tick <= pilot_stop) {
+        if (pnat_mode == PNAT_MODE_STOCK && pfoot_armed && !pfoot_pass()) {
+            return pnat_fail(pfoot_why);
+        }
+        if (!uirh_pass(tick)) {
+            return pnat_fail(uirh_why);
+        }
+        if (!pnat_check(controller, counter, contexts)) {
+            return 0;
+        }
+        if (pnat_mode == PNAT_MODE_STOCK) {
+            const char *why = "stock";
+            /* The replays below, slot 1's to the UI replay's (presentation/ui/input_feedback.h). */
+            InterlockedExchange(&pstk_replay_phase, 1);
+            pearly_delay(tick);
+            if (!pearly_stage(tick, &why) || !pstk_frame(tick, &why)) {
+                return pnat_fail(why); /* pearly: players/input/pilot_early.h */
+            }
+            /* Bodies off the tree (players/on_foot/pilot_foot_body.h) before any get-up of this tick reaches
+             * X4 or a slot's scope. */
+            if (pfbody_armed && !pfbody_guard(tick)) {
+                return pnat_fail(pfbody_why);
+            }
+            /* Slot 1's scan. */
+            if (scl_armed && tick >= pstk_first_apply) {
+                double scan_now = 0;
+                if (pnat_fn.time(&scan_now)) {
+                    scl_frame_slot(1, scan_now);
+                }
+            }
+            /* Slot 1's deep scan. */
+            if (scm_scan_on && tick >= pstk_first_apply) {
+                double scan_now = 0;
+                if (pnat_fn.time(&scan_now)) {
+                    scm_scan_step(pnat_player(), scan_now);
+                }
+            }
+            if (tick >= pstk_first_apply) {
+                uirep_target_sweep(pnat_player()); /* slot 1's target that left the world */
+            }
+            if ((pstk_slot_mask & ~1u) && tick >= pstk_first_apply && !pslot_replay(tick)) {
+                return pnat_fail(pfoot_failed ? pfoot_why : pslot_why);
+            }
+            if (pfslot_armed) {
+                pfslot_frame(); /* slots 2..N on foot: this tick's receipt part */
+            }
+            if (uirep_armed && !uirep_frame(tick, &why)) {
+                return pnat_fail(why);
+            }
+            pearly_note(tick);
+            if (pstk_capturing && tick > pilot_delay) {
+                itime_apply(tick - pilot_delay); /* players/input/input_times.h */
+            }
+            InterlockedExchange(&pstk_replay_phase, 0);
+            pstk_local_drain(); /* scripted local keys (native_gate_pilot_local_script), after the replay */
+        }
+        return 1;
+    }
+    if (tick == pilot_stop + 1) {
+        pnat_uninstall();
+        if (!pnat_restored) {
+            return pnat_fail("native_restore");
+        }
+        /* Controls go back through X4's own path: a share now, so X4's callback leaves SPACE, released in the
+         * next pass, when X4's Steering handoff takes over. */
+        pnat_stage = pilot_controls_take(refresh, counter, contexts, present) ? "returning" : "released";
+        return 1;
+    }
+    if (tick == pilot_stop + 2 && pilot_controls_owned) {
+        pilot_controls_release(refresh, counter, present);
+        pnat_stage = "returned";
+    }
+    return 1;
+}
+
+/* ---- The restore chain ---- */
+
+/* At the stop: every module's sites back, in the order their dependencies need. */
+static void pnat_restore(void) {
+    if (!pnat_armed) {
+        return;
+    }
+    uirep_restore(); /* first: its adapter needs the seats */
+    ophud_restore(); /* the HUD's display scope and its UI entry, before the presentation's */
+    othr_restore(); /* the own throttle's join with own_predict */
+    paim_restore(); /* the Mindless vtable's aim entry */
+    pres_restore(); /* the presentation next: its scope needs the seats */
+    pfslot_restore(); /* the walking update's call site back */
+    pfbody_restore(); /* the slots' bodies off their rooms before the seats go */
+    ptele_restore(); /* a player X4 connected: the cameras back, by X4's own call, never behind X4 */
+    pslot_restore(); /* slots 2..N next: their seats use the authority patch */
+    if (pdeath_armed) {
+        pdeath_restore();
+    }
+    areaj_restore(); /* determinism/threads/area_jobs.h: its call site sits on the same near page */
+    swseed_restore(); /* determinism/random/swarm_seed.h: its one byte */
+    zpend_restore(); /* determinism/physics/zone_pending.h: its two call sites too */
+    ankw_restore(); /* diagnostics/watches/anark_watch.h: its two vtable entries */
+    animl_restore(); /* presentation/render/anim_listeners.h: its call site sits on the same near page */
+    udscr_restore(); /* presentation/ui/undock_screen.h: the UI event raise's entry, the same page */
+    fpres_restore(); /* players/factions/faction_present.h: the "known to" tail jumps, the same page */
+    cacc_restore(); /* players/factions/company_accounts.h: its four call sites (a page of its own) */
+    esc_restore(); /* presentation/render/escort_present.h: the colour test's entry, the map colour's calls */
+    odrag_restore(); /* presentation/ui/menus/order_drag.h: the order location's entry */
+    pcol_restore(); /* players/player_colours.h: the relation answer, elapsed time and map colour entries */
+    if (pnat_installed || pstk_aim_installed || pview_installed || pfoot_installed || uirh_patched) {
+        pnat_uninstall();
+    }
+    if (pnat_installed) {
+        pnat_stage = "restore_refused";
+    }
+}

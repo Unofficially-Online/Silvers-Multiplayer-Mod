@@ -103,7 +103,7 @@ Scenarios (the snapshot is the two-player one: both ships side by side in a sect
           parted four clients at tick 491).
   aim_target each player flies to three of the snapshot's Xenon fighters in turn, targets each, fires at it with a
           manual aim on it, a manual aim beside it and the aim assist alone, then targets the other player's ship and
-          clears its target. The guns' aims are in the receipt (lockstep_pilot_aim.h): an aim that differs between the
+          clears its target. The guns' aims are in the receipt (players/input/pilot_aim.h): an aim that differs between the
           clients parts the digest at once (manual 0.24.0 game 2 of 1 Dec: the cone split first, the hits later).
   accelerator (--session: a Terran Cadet session) each player flies through one of Mars' accelerators by hand, player 2
           first while player 1 waits 363 km away in the same sector, then on the autopilot to a gate beyond it.
@@ -117,7 +117,7 @@ Scenarios (the snapshot is the two-player one: both ships side by side in a sect
   scene   each player's ship is warped into another cluster (player 2 when player 1's is over, far from player 1); a
           world tree of the Hyperion sighting's shape plays a full-screen scene at that sector change, which must be
           the moving player's, presented on its client and hidden on the other.
-  seta    both players get X4's SETA device and press the SETA key in turn (lockstep_seta.h): one alone (the session
+  seta    both players get X4's SETA device and press the SETA key in turn (session/seta.h): one alone (the session
           waits), both (6x for everybody), one off (1x, the other still asks), three times in the quiet start; then two
           autopilot legs started at 6x (X4's autopilot takes its travel drive, whose activity ends SETA for everybody:
           X4's own rule); then far apart in other clusters at 6x. Every client reads the session's SETA every 10 ticks:
@@ -126,7 +126,7 @@ Scenarios (the snapshot is the two-player one: both ships side by side in a sect
   seatsplit players 2 and 3 (warped into other clusters, player 1 seated in Argon Prime) get up and sit down again (the
           seat's look and click), aim with the aim assist at a target of their own from their seats, then go out in
           their suits and aim from there (--clients 3 for both). Their first-person controllers' base must be their
-          seats on every client (lockstep_fpc_base.h, the 3 Dec split at 10805); --set "native_gate_fpc_base='observe'"
+          seats on every client (players/camera/fpc_base.h, the 3 Dec split at 10805); --set "native_gate_fpc_base='observe'"
           is the control.
   getupkey every player (players 2 and 3 warped into other clusters) stands up with the get-up key, presses it again
           while standing (nothing, for player 1 as for players 2..N), sits down by the seat's look and click, stands up,
@@ -255,7 +255,7 @@ def parse(log):
             out['contact'] = (int(m.group(1)), int(m.group(2)))
             continue
         m = re.search(r' bar=(\d+)/(\d+)/(\d+)/(\d+)', line) if 'computer=' in line else None
-        if m:          # the autopilot's bar (lockstep_pilot_death.h): installed, shown, hidden, another player's left out (the last row)
+        if m:          # the autopilot's bar (players/slots/pilot_death.h): installed, shown, hidden, another player's left out (the last row)
             out['bar'] = tuple(int(v) for v in m.groups())
         m = re.search(r' hold=(\d+)/(\d+)/(\d+)/(\d+)', line) if 'computer=' in line else None
         if m:          # the autopilot's hold on the flight input: installed, own, another player's kept, steering bytes changed (the last
@@ -263,7 +263,7 @@ def parse(log):
             hold = tuple(int(v) for v in m.groups())
             out['hold'] = (max(hold[0], out.get('hold', (0,))[0]),) + hold[1:]
         m = re.search(r' collect=(\d+)/\d+/(\d+)/(\d+)/(\d+):(\d+)', line) if 'PILOT_DEATH_STATUS' in line else None
-        if m:          # what a slot's ship picked up in its scope (lockstep_pilot_collect.h): installed, scoped, refused, sounds
+        if m:          # what a slot's ship picked up in its scope (players/slots/pilot_collect.h): installed, scoped, refused, sounds
             # played:dropped (the last row; installed as it was while the session ran: the row after the restore says 0)
             got = tuple(int(v) for v in m.groups())
             out['collect'] = (max(got[0], out.get('collect', (0,))[0]),) + got[1:]
@@ -275,7 +275,7 @@ def parse(log):
         if m:          # the autopilot's lines (920 engaged, 921 disengaged, 923..925 its refusals)
             out.setdefault('ap_speech', []).append((int(m.group(1)), m.group(2)))
             continue
-        if 'NATIVE_GATE SETA_NOTICE ' in line:   # scenario seta: what the client told its player (lockstep_seta.h, the probe)
+        if 'NATIVE_GATE SETA_NOTICE ' in line:   # scenario seta: what the client told its player (session/seta.h, the probe)
             out.setdefault('seta_notices', []).append(line.split('[X4LAN] ')[-1].strip())
             continue
         if 'MT_GOTO_EDGE ' in line or 'MT_ENCOUNTER_' in line:   # scenario encounter: the edge warps and md/encounters.xml's positions
@@ -882,7 +882,7 @@ class Crew:
             check('hired', done, 'player %d: %s' % (k, 'a person of the station is aboard the ship (%d -> %d people; talked to %s)' % (was, now, shown('talk')) if done else
                   'nobody hired (%s -> %s people): talk %s; choice %s; hire menu %s; Hire %s' % (was, now, shown('talk'), shown('choice'), shown('hire_menu'), shown('hire'))))
             if a.conversations:
-                # the owner's screen (lockstep_conversation_owner.h, 19 Nov): each client showed its own conversation's
+                # the owner's screen (presentation/ui/replay/conversation_owner.h, 19 Nov): each client showed its own conversation's
                 # dialog and menu and held back the other player's (the status counters: shown/hidden)
                 def full(name):
                     rows = [x for x in answers(c, name) if x['text'] != 'gave_up']
@@ -1236,7 +1236,7 @@ class ConvMenu:
     1's). While it runs, player 2 presses Escape, Escape again, then opens the map as its key does and closes it. Each
     of those opens a menu through Lua's OpenMenu, where X4 cancels a running conversation unless told to keep it. Player
     1's conversation must go on on both clients through all of it and the clients stay in sync
-    (lockstep_conversation_cancel.h); player 1 then ends it.
+    (presentation/ui/replay/conversation_cancel.h); player 1 then ends it.
     Escape is what X4's key runs on the menu on screen: in flight that is the top-level menu (opened at the seating), whose
     closeElement calls onCloseElement('back', its layer 2), which closes it and opens OptionsMenu by
     Helper.closeMenuAndOpenNewMenu; the second Escape is OptionsMenu's onCloseElement('back'). (Escape posted to the
@@ -1992,11 +1992,11 @@ class Deploy:
 
 class Pickup:
     """Players far apart pick their own deployables up again by flying into them (docs/P1_ONLY_CONTENT.md L7,
-    lockstep_pilot_collect.h): player 2 is put next to --away's station in another cluster, player 1 stays. Each launches
+    players/slots/pilot_collect.h): player 2 is put next to --away's station in another cluster, player 1 stays. Each launches
     a deployable of each kind from its ship at rest, switches it off (the interact menu), is put 60 m behind it looking at
     it and throttles up for a second: X4's
     touch handler puts it back into the ship's hold only for X4's player's occupied ship (player 1), and since
-    lockstep_pilot_collect.h for slot k's own ship in its scope. Checked for each player and kind: the deployable is
+    players/slots/pilot_collect.h for slot k's own ship in its scope. Checked for each player and kind: the deployable is
     gone and the ship holds as many as before the launch. --swap: player 1 leaves instead."""
     name = 'pickup'
     minutes = 8
@@ -4329,7 +4329,7 @@ class Guidance:
 class CourseOffers:
     """Each player plots a course and holds it while the generic offers are made for both players (canonical
     offers_gen, slot 1 outside every scope as X4's manager, slot 2 in its scope as the session's slot offers), then
-    removes it and the offers are made once more. The course is its client's display alone (lockstep_mission_owners.h
+    removes it and the offers are made once more. The course is its client's display alone (players/missions/mission_owners.h
     'active'); the offers read the simulation's active mission, the same on every client."""
     name = 'course_offers'
     minutes = 8                              # through the session's slot 2 offers at 490, 5890 (courses on) and 11290 (off)
@@ -4475,7 +4475,7 @@ class CoursePos:
 
     @staticmethod
     def logs_report(check, logs, a):
-        # what lockstep_tempzone_local.h did on each client (native_gate_tempzone_local): its last status row
+        # what determinism/navigation/tempzone_local.h did on each client (native_gate_tempzone_local): its last status row
         for k, path in zip(PLAYERS, logs):
             rows = [x for x in rig.read_lines(Path(path)) if 'NATIVE_GATE TEMPZONE_LOCAL ' in x or 'NATIVE_GATE TEMPZONE_LOCAL_STOP' in x]
             check.note('tempzones', 'client %d: %s' % (k, rows[-1].split('TEMPZONE_LOCAL', 1)[1].strip()[:300] if rows else 'no status row (module off)'))
@@ -4557,7 +4557,7 @@ class SeatSplit:
     the aim assist from their seats (on it: X4's cone and lock; beside it: the cone tested and missed); then they get up
     again, go out in their suits and aim at the same targets from the suits. The live split of 3 Dec (game e14dd4a7, 10805): a seated slot's first-person controller
     (made at its first stand-up) took each client's own camera as its base every tick, so the origin of its aim assist
-    cone differed between the clients (lockstep_fpc_base.h). The control run with
+    cone differed between the clients (players/camera/fpc_base.h). The control run with
     --set "native_gate_fpc_base='observe'" lets X4's copy through."""
     name = 'seatsplit'
     minutes = 4
@@ -4573,7 +4573,7 @@ class SeatSplit:
     APART = {2: ('cluster_01_sector001_macro', 12000, 2000, 12000), 3: ('cluster_15_sector001_macro', 12000, 2000, 12000)}
     WARP_AT = 100
     # manual aims in the ship's frame (metres right, up, ahead): on the target, and well beside it (about 20 degrees:
-    # the cone is tested at every aim, lockstep_pilot_aim.h paim_cone, its cosine folded into the fire receipt)
+    # the cone is tested at every aim, players/input/pilot_aim.h paim_cone, its cosine folded into the fire receipt)
     ON, BESIDE = (0, 0, METRES), (250, 0, 700)
 
     @staticmethod
@@ -4968,7 +4968,7 @@ class ScanMenu:
     an unarmed Xenon fighter without a pilot 300 m ahead, targets it, switches scan mode on by its key and presses the
     interact menu's Scan on it (op scan_menu: the action of type 'scan' that GetCompSlotPlayerActions lists, performed by
     PerformCompSlotPlayerAction as the menu's button does), waits for the scan and switches the mode off. The game of
-    7 Dec (0.26.3-pre1): the menu's Scan did nothing (U::BasicScanAction had no row in lockstep_ui_compslot.h's table,
+    7 Dec (0.26.3-pre1): the menu's Scan did nothing (U::BasicScanAction had no row in presentation/ui/menus/ui_compslot.h's table,
     so the guard refused the click for every player) while the scan key worked. Checked: the click was performed; on
     every client the slot's scan ran (SCAN_MODE slots=k:mode/scanning/progress) and finished (scan=on/ticks/finished)
     inside that player's window, the same on both clients."""
@@ -5577,7 +5577,7 @@ class Triggers:
         check('same', same, 'every client logged the same TRIG rows' if same else 'the clients differ: %s' % ', '.join(
             'client %d first difference at row %s' % (n + 2, next((i for i, (x, y) in enumerate(zip(per[0], r)) if x != y), min(len(per[0]), len(r))))
             for n, r in enumerate(per[1:]) if r != per[0]))
-        # (e) of the audit: an offer's discovery is the same on every client (lockstep_offer_discovery.h); before the
+        # (e) of the audit: an offer's discovery is the same on every client (players/missions/offer_discovery.h); before the
         # fix each client raised it on player 1 from its own menus at its own time (run 20261204-170506).
         found = [[r for r in rows if 'event=event_player_discovered_mission_offer ' in r] for rows in per]
         check('discovery', all(f == found[0] for f in found[1:]), 'offer discoveries per client: %s, %s; players: %s' % (
@@ -5619,7 +5619,7 @@ class Triggers:
         check('who', all(str(k) in who for k in PLAYERS), 'player entity per slot: %s' % who)
         heard = live['heard']
         # (a) of the audit: what X4 posts at once on a player (the deeds' signal, inventory change and relation change)
-        # reaches the tree nobody owns for every player, and there event.object is the frame's player (lockstep_pilot_death.h
+        # reaches the tree nobody owns for every player, and there event.object is the frame's player (players/slots/pilot_death.h
         # pvehk_now / pvehk_objcond); before: player 1 only, and event.object player 1's (run 20261204-170506, gaps 2, 3)
         g = heard.get('global', {})
         check('kinds', all({str(k) for k in PLAYERS} <= set(g.get(key, {})) for key in Triggers.KINDS),
@@ -5635,7 +5635,7 @@ class Triggers:
         if live['part'] == 'cover':
             # (d) of the audit: a company notice about player k's ship (its kill of the wall, its trade at the station) is
             # player k's: heard in player k's frame by the tree nobody owns and by player k's own mission (before: every
-            # such notice was player 1's, class F; lockstep_faction_notices.h)
+            # such notice was player 1's, class F; players/factions/faction_notices.h)
             missing = ['%s %s p%d' % (tree, key.split()[-1], k) for key in Triggers.NOTICES for tree in ('global', 'owned')
                        for k in PLAYERS if str(k) not in heard.get(tree, {}).get(key, {})]
             check('notices', not missing, "company notices about each player's ship heard in its frame: %s" % (
@@ -6095,7 +6095,7 @@ class SuitRepair:
 
 
 class BombThrow:
-    """Each player throws limpet EMP bombs from its suit's bomb launcher and detonates them (lockstep_pilot_bomb.h; the empbomb
+    """Each player throws limpet EMP bombs from its suit's bomb launcher and detonates them (players/slots/pilot_bomb.h; the empbomb
     check of 4 Dec: in a session nobody, X4's own player included, threw one). Every player gets out of its ship in its suit
     (the launcher and six EMP bombs are in its inventory before, so its suit carries them), puts the launcher in its active
     group with EMP bombs, and then an unarmed Xenon fighter without a pilot is put --metres in front of the suit (canonical),
@@ -6221,7 +6221,7 @@ class BombThrow:
 
 class SuitKit:
     """Each player's suit from its own inventory (the user, 4 Dec: every player has an inventory of its own;
-    lockstep_pilot_death.h psuit_wares for players 2..N, X4's eject for player 1). Three players far apart get three
+    players/slots/pilot_death.h psuit_wares for players 2..N, X4's eject for player 1). Three players far apart get three
     different suit kits into their inventories (canonical, before anyone leaves a ship): player 1 a bomb launcher, EMP
     bombs and the second suit laser; player 2 the better suit engine and the repair laser, no launcher, no bombs; player
     3 a bomb launcher and limpet mines. Players 1 and 2 get up and go out in their suits. Then player 1 gets the better
@@ -7426,7 +7426,7 @@ class Scene:
 class Modes:
     """Each player switches its own travel drive, scan mode, long-range scan, SETA and autopilot by their keys, player 1
     first, then player 2; the other client must show none of it (HUD reading, cockpit tint, mode sounds). SETA asked by
-    one player alone changes no speed (lockstep_seta.h: every player must ask)."""
+    one player alone changes no speed (session/seta.h: every player must ask)."""
     name = 'modes'
     minutes = 6
     sets = ()
@@ -7450,7 +7450,7 @@ class Modes:
         steps = [('start', 'op', 'mode_look')]
         for mode, key, word in Modes.KEYS:
             steps += [(mode,) + key, (mode + '_on', 'try', word, 5, 300, 'mode_look')]
-            if mode == 'seta':   # asked alone: the session's speed stays 1 (lockstep_seta.h)
+            if mode == 'seta':   # asked alone: the session's speed stays 1 (session/seta.h)
                 steps.append(('seta_speed', 'op', 'seta_look'))
             steps += [(mode + '_hold', 'wait', a.hold), (mode + '_key2',) + key, (mode + '_off', 'try', 'activity=none ', 5, 300, 'mode_look'),
                       (mode + '_rest', 'wait', 60)]
@@ -7513,7 +7513,7 @@ class Modes:
                 check('autopilot', bool(row), 'player %d: %s' % (k, '%s at tick %d' % (did, row['tick']) if row else
                       'not done: %s (course: %s; read: %s)' % (did, shown(c, 'plotted', 80), shown(c, step, 150))))
             # The other client while this player's modes were on: its own reading stays off, and its screen gets no
-            # cockpit tint or mode sound of this player's (lockstep_md_presentation.h leaves them out there).
+            # cockpit tint or mode sound of this player's (presentation/ui/menus/md_presentation.h leaves them out there).
             looks = sorted(other['ops'].get('mode_look', []))
             for mode, begin, end in Modes.windows(c):
                 seen = [(t, r) for t, ok, r in looks if ok and begin + 5 <= t <= end - 1 and
@@ -7543,7 +7543,7 @@ class ApSteer:
     while the other two fly by hand (a steering axis held, their controls on). Rounds S2, S3, S1 side by side in Argon
     Prime, then player 2 goes to cluster_31 and player 3 to the Asteroid Belt (cluster_100) and rounds F2, F3, F1 run far
     apart. Checked on every client: its own mouse steering (X4's IsMouseSteeringActive, the crosshair's question) and its
-    flight input's switch (the input object's +0x9062, lockstep_pilot_death.h) stay as they were through every start and
+    flight input's switch (the input object's +0x9062, players/slots/pilot_death.h) stay as they were through every start and
     stop of another player's; the presser's own go off under its own autopilot and back after it (X4's own player);
     the other players' autopilot and activity do not change at the presser's start and stop (the receipts' slot column)."""
     name = 'apsteer'
@@ -7726,7 +7726,7 @@ class ApSteer:
 class ApTargets:
     """Live 4 Dec (the user's hand test, 2 clients, 9.00): player 1 plotted a course to empty space and pressed Shift+A,
     and nothing happened: X4's toggle called AutopilotStart(player, zone, offset) on a temporary zone of the simulation's
-    that had no portable ID, refused at capture as 'unmapped' 48 times (lockstep_ui_replay.h). Each player plots its
+    that had no portable ID, refused at capture as 'unmapped' 48 times (presentation/ui/replay/ui_replay.h). Each player plots its
     course to a kind of target (as the map's and the HUD's "Plot course" do), presses Shift+A (INPUT_ACTION_TOGGLE_
     AUTOPILOT through its own client's dispatch, the path its key takes), holds the autopilot a while, presses Shift+A
     again and removes the course. Player 1 in Argon Prime: a station, a ship, a gate, a highway entry, a place off a
@@ -8301,7 +8301,7 @@ class ApXTalk:
                 check.note('lrs_new', "half %s: sounds client %d played for the first time during player %d's scan: %s" % (
                     half, holder, actor, ', '.join('%s@%d' % (s, t) for t, s in new) or 'none'))
         # a bump of a player 2..N's ship disrupted player 1's travel (run 20261203-162448, 7999): PlayerController slot 22
-        # in the touching player's own scope now (lockstep_pilot_slots.h pslot_vf22)
+        # in the touching player's own scope now (players/slots/pilot_slots.h pslot_vf22)
         if clients[1].get('contact'):
             check.note('contact', "contacts of player 2's ship answered in its own scope: %d (X4's call as it was: %d)" % clients[1]['contact'])
         # the autopilot's bar ("Autopilot Activated"): each client shows and hides its own player's only; the other player's
@@ -8484,7 +8484,7 @@ class Highway:
 def stall_check(check, logs, run_dir, after=60):
     """No stall over a second after the start: the relay's STALL rows (a client a second or more behind the others at a
     tick, native_gate_relay.py) and DROP rows past tick `after`, and each client's SAMPLE_SPIKE rows (a simulation step
-    of native_gate_sample_spike_ms or more, lockstep_sample_profile.h: every client slow at once, which the relay does
+    of native_gate_sample_spike_ms or more, diagnostics/census/sample_profile.h: every client slow at once, which the relay does
     not see).
     A step at a tick whose world census this client read whole in that one step (a WORLD_HASH row at the tick and no
     WORLD_HASH_SPREAD row: the run's native_gate_world_pages_window, which every action test sets unless --no-pages,
@@ -8522,7 +8522,7 @@ class HighwayLaps:
     """Players 2 and 3 ride the highways of one chain of sectors round and round in opposite directions, player 1 far
     away (the live 0.25.2 game of 3 Dec, 8cbc0e33a79f2857: players 2 and 3 rode the chain Argon Prime .. True Sight that
     way, and after 16 rides between them each stopped at its next highway's start, its ship handed to the highway's
-    scene as traffic: "stuck in a gate", no steering, no stand-up; lockstep_highway_players.h). The chain: Argon Prime,
+    scene as traffic: "stuck in a gate", no steering, no stand-up; determinism/navigation/highway_players.h). The chain: Argon Prime,
     Hatikvah's Choice I, Silent Witness I, Profit Center Alpha, Bright Promise, Trinity Sanctum III, Unholy Retribution,
     Pious Mists II, Pontifex's Claim, Holy Vision, True Sight, one jump gate between each two and a local highway in
     every sector. Player 2 flies Argon Prime -> Unholy Retribution and back, player 3 True Sight -> Silent Witness I and
@@ -8536,7 +8536,7 @@ class HighwayLaps:
     out and checked), every client's census the same (in sync), and no stall over a second. The rides in all are a note:
     a run is at most 20 minutes of wall time (the user's rule of 4 Dec, launch included; 3 clients far apart play at about
     0.57x, so 7 game minutes), a few rides each, fewer than the 17 that filled the old table on 3 Dec (the table's reuse of
-    stale entries when full is the gate unit test's, test_lockstep_highway_players.h, synthetic).
+    stale entries when full is the gate unit test's, determinism/navigation/tests/test_highway_players.h, synthetic).
     Snapshot 005 (the action tests' two-player snapshot); --clients 3 (the default); --laps N per rider."""
     name = 'highway_laps'
     minutes = 7
@@ -8567,7 +8567,7 @@ class HighwayLaps:
     AWAY_AT = 60
     START = 120
     START_AT = [0, 0, -3000]    # the start: 3 km in front of the start gate, in the gate's own frame (goto_obj's list form)
-    OLD_TABLE = 16          # lockstep_highway_players.h HWP_RECORDS: the rides the old table held before it was full
+    OLD_TABLE = 16          # determinism/navigation/highway_players.h HWP_RECORDS: the rides the old table held before it was full
 
     @staticmethod
     def options(s):
@@ -9005,7 +9005,7 @@ class LocalHighway:
 
 class GetsuFields:
     """Asteroids of Getsu Fune for player 2 far from player 1 (3 Dec report; the fields options of
-    lockstep_region_camera.h). Phase 1: player 2 put inside Getsu Fune's region (region_cluster_48_sector_001, a spline
+    determinism/attention/region_camera.h). Phase 1: player 2 put inside Getsu Fune's region (region_cluster_48_sector_001, a spline
     tube of 18 km radius: 10 km along it from its first point), looking along the tube, then back to Mars; player 1
     waits in Mars. Phase 2: player 1 at the same spot and pose. Pictures of both windows at each look step (marks); the
     asteroids around the spot as the simulation has them (rp_field, every client) in both phases."""
@@ -9054,7 +9054,7 @@ class GetsuFields:
 
 class EffectViews:
     """The Boron lightning regions for the nearest player, not only player 1 (docs/P1_ONLY_CONTENT.md F2; effect_views of
-    lockstep_region_camera.h). Cluster 605's ten <effect> regions (region_lightning_effect, maxdistance 1,500 km: any
+    determinism/attention/region_camera.h). Cluster 605's ten <effect> regions (region_lightning_effect, maxdistance 1,500 km: any
     player in the cluster is near) flash only near view point 1 in X4; with effect_views the distance call answers for the
     nearest latched view point in the region's cluster and the flash is made in that player's sector. Phase 1 (different
     clusters): player 2 2.5 km off cluster_605_sector001's gate FRR-952 (zone004) while player 1 waits in Mars. Phase 2
@@ -9381,7 +9381,7 @@ class PerfChat:
 
 class ZoneHop:
     """Region cell zones while view points change sector (the user's game of 4 Dec: one zone more on one client right
-    after a sector change, the runtime ID word apart for good at tick 14437; lockstep_tempzone_order.h's record). Both
+    after a sector change, the runtime ID word apart for good at tick 14437; determinism/navigation/tempzone_order.h's record). Both
     players hop from sector to sector by the sector_warp fixture (canonical: every client's plan) every HOP ticks, player
     2 one sector behind player 1 and HOP/2 later: never in player 1's sector, but in the one player 1 left HOP/2 before,
     at the same spot (the region's cells there again, their zones made by player 1's view and now in the sector). Then
@@ -9499,7 +9499,7 @@ class ZoneHop:
 
 class HudBoxes:
     """The HUD's boxes of players 2..N while another player rides a highway (the user's 0.25.2 game, 3 Dec, as player 3: no
-    station boxes; lockstep_pilot_hud_zone.h). Player 1 rides a local highway in Argon Prime (cluster_14: put 5 km in front of
+    station boxes; players/camera/pilot_hud_zone.h). Player 1 rides a local highway in Argon Prime (cluster_14: put 5 km in front of
     an entry gate, throttle up, nothing else); player 2 waits 2.5 km off Mars' trade station IDJ-703 (cluster_101) and, with
     --clients 3, player 3 2.5 km off WUG-840 (cluster_13): three clusters. X4 posts changedhighwaysection to its player for
     every highway section player 1 passes (and changedzone as it goes in and out); on 0.25.2 each one rescanned the HUD's
@@ -9728,7 +9728,7 @@ class NearCap(NearTurn):
 
 class OwnSolver:
     """Both players fly hard by the stick, far apart: X4's own flight solver on a private copy against the ship, every step
-    (lockstep_own_solver.h, native_gate_own_solver: OWN_SOLVER rows; tools/dev/own_solver_report.py reads them). Full-stick yaw, pitch
+    (determinism/flight/own_solver.h, native_gate_own_solver: OWN_SOLVER rows; tools/dev/own_solver_report.py reads them). Full-stick yaw, pitch
     and roll, reversed without a pause, a weaving stick, boost, travel drive with turns in it, strafing and braking, flight
     assist off and on, an autopilot course, and last a flight into a station (a bump). Nothing is drawn from the solver, unless
     with --set native_gate_own_solver='both'."""
@@ -9855,7 +9855,7 @@ class MapTravel:
     """Each player flies at full speed in travel mode in open space, opens the map for a while and closes it again;
     player 1 first, then player 2. As in X4 for its own player ('stop ship in menus' off, the session's since 1 Dec):
     the travel drive and the speed stay through the menu. Before it the map at rest: its picture (rest) and the one in
-    travel (in_map2) have the menus at one size and place, for both players (lockstep_fpc_base.h, 7 Dec)."""
+    travel (in_map2) have the menus at one size and place, for both players (players/camera/fpc_base.h, 7 Dec)."""
     name = 'map_travel'
     minutes = 5
     sets = ()
@@ -9947,7 +9947,7 @@ class MapTravel:
 
 # ---- SETA for every player ----------------------------------------------------------------------------------------
 class Seta:
-    """SETA by vote (lockstep_seta.h, docs/SETA.md). Every player gets X4's SETA device and votes and takes its vote back
+    """SETA by vote (session/seta.h, docs/SETA.md). Every player gets X4's SETA device and votes and takes its vote back
     with X4's own key (seta_set: the key when its own activity is not already that), in three phases: the quiet start side
     by side (one player votes alone first: the session waits; then the others: 6x for everybody; one takes its vote back:
     a cancel, every vote ends; all vote again; three times), an autopilot flight of every ship to a place 6 km off, and far
@@ -9966,7 +9966,7 @@ class Seta:
     WARE = 'inv_timewarp'               # X4's SETA device: player.timewarp.available, reason 1 of 0x72ced0 without it
     EVERY = 10                          # seta_look on every client
     LAG = 90                            # ticks from a key to the request (input delay; player 1's through md/modes.xml's cues: ~50 live)
-    UP, DOWN, FACTOR = 75, 15, 6.0      # lockstep_seta.h at 30 Hz: the ramps, X4's factor
+    UP, DOWN, FACTOR = 75, 15, 6.0      # session/seta.h at 30 Hz: the ramps, X4's factor
     # (tick, player, 1 vote | 0 take it back). A vote taken back while SETA runs is a cancel: every vote ends, so every
     # player votes again after it (a key for a vote that already ended changes nothing).
     KEYS = ((300, 1, 1), (900, 2, 1), (2400, 2, 0), (2700, 1, 1), (2730, 2, 1), (3900, 1, 0), (4200, 1, 1), (4230, 2, 1),
@@ -10011,7 +10011,7 @@ class Seta:
 
     @staticmethod
     def wants(rule, present, voters, skip=0):
-        """The session's rule (lockstep_seta.h seta_wants): whether these votes run SETA; the slots that never vote (skip:
+        """The session's rule (session/seta.h seta_wants): whether these votes run SETA; the slots that never vote (skip:
         a parked host) left out, the host the lowest present slot that plays."""
         humans = present & ~skip
         host = humans & -humans
@@ -10234,7 +10234,7 @@ class Seta:
 
 class Leave:
     """Players leave the game from X4's Escape menu while the others play on. Live 3 Dec (0.25.2): a player 2 chose Exit
-    to main menu and its X4 crashed in the next frame: the HUD's boxes (lockstep_hud_boxes.h) called into the target
+    to main menu and its X4 crashed in the next frame: the HUD's boxes (presentation/ui/hud_boxes.h) called into the target
     system's Lua state that X4 had just closed with the game's presentations. Player 2 (and with --clients 3 player 3) is
     put into another cluster at tick 300 (far apart: Argon Prime and cluster_15; player 1 stays), flies there with its
     HUD for HUD ticks, presses Escape (the top-level menu's back, which opens the options menu) and then the options
@@ -10318,7 +10318,7 @@ class Leave:
         for k, log in zip(PLAYERS, logs):
             if k not in Leave.leavers(a):
                 continue
-            if relay:   # NGLEAVE (lockstep_leave.h): dropped once the others wait for it, not after the stall drop's 15 s
+            if relay:   # NGLEAVE (session/leave.h): dropped once the others wait for it, not after the stall drop's 15 s
                 left = [x for x in relay if 'NATIVE_GATE LEFT slot=%d ' % k in x]
                 drop = [m for m in (re.search(r'NATIVE_GATE DROP slot=%d tick=\d+ waited_ms=(\d+)' % k, x) for x in relay) if m]
                 check('told_%d' % k, bool(left) and bool(drop) and int(drop[0].group(1)) < 1000, "player %d's leaving at the relay: %s; %s" % (
@@ -10587,9 +10587,9 @@ class Kick:
 class Close:
     """Both X4 windows closed in turn, player 2 on foot in a station with its menus about. Live 4 Dec (a 2-client game, rc1):
     the user closed both windows; client 2's X4 crashed at the close (c0000005 at 0x719f77: its own U::Player's scan
-    memory flushed into X4's player after the world's teardown had released it, lockstep_player_gone.h) and client 1's
+    memory flushed into X4's player after the world's teardown had released it, players/player_gone.h) and client 1's
     X4, waiting for the dropped peer, stayed alive without a window until it was stopped (X4's shutdown waited for the
-    MoveWorker, whose world teardown waited for a pass the stride held, lockstep_mass_traffic.h's quit site). Player 1 is
+    MoveWorker, whose world teardown waited for a pass the stride held, determinism/physics/mass_traffic.h's quit site). Player 1 is
     put into another cluster at tick 300 (far apart); player 2 docks at the station of the station walk tests, gets up,
     steps out, opens its Player Information and the station's trade view (cargo) VIEWS times each and leaves the last
     trade view open. After the next world capture the run closes client 2's window (--how: the taskbar's Close window,
@@ -10824,7 +10824,7 @@ class Close:
 
 # ---- the HUD radar of players 2..N ---------------------------------------------------------------------------------
 class Radar:
-    """The HUD radar of every player (lockstep_render_radar.h; 0.25.2 live, 3 Dec: player 3's radar turned by its ship's
+    """The HUD radar of every player (presentation/render/render_radar.h; 0.25.2 live, 3 Dec: player 3's radar turned by its ship's
     whole heading, "the front is the back", whenever the ship flew level, for good after an accelerator). Three players
     on a Terran Cadet session (--session, three players): player 2 is put in Getsu Fune; player 3 is put 5 km ahead of
     player 1 (parked in Mars, as the host of that game) and 300 m aside, heading back past it, i.e. at about pi from player
@@ -11017,7 +11017,7 @@ class GetUpKey:
     more, presses the key again, goes out in its spacesuit ("Use Spacesuit") and flies home (back aboard on foot, as X4
     brings its own player home).
     The second press does nothing for anyone: X4 withdraws GET_UP_ACTION from its own player at the stand-up, and a
-    slot 2..N's key on foot is ignored (lockstep_pilot_foot_slots.h pfslot_get_up, counted walk_keys); only the seat's
+    slot 2..N's key on foot is ignored (players/on_foot/pilot_foot_slots.h pfslot_get_up, counted walk_keys); only the seat's
     click sits a player down. The trigger audit of 4 Dec (run 20261204-170506, three clients): the press while standing
     sat players 2 and 3 back into their seats, player 1 stayed up, and their suit_out was refused (seated)."""
     name = 'getupkey'
@@ -11051,7 +11051,7 @@ class GetUpKey:
             ('sit_menu', 'op', 'seat_menu'),                     # the look found no seat: the interact menu's way
             # A ship's NPC pilot back in the chair after the stand-up (716e20's signal) is told to leave by the click and
             # the player stays on foot; the next click takes the empty chair (X4's ControlPositionAction, for player 1 as
-            # for players 2..N: lockstep_pilot_helm.h). Seated already: nothing.
+            # for players 2..N: players/slots/pilot_helm.h). Seated already: nothing.
             ('sit_menu_wait', 'wait', 300),
             ('sit_menu2', 'op', 'seat_menu'),
             ('sit_menu2_wait', 'wait', 300),
@@ -11643,7 +11643,7 @@ class MagnetPair:
 
 
 def feedback_report(check, logs, actors):
-    """X4's input feedback per player (lockstep_input_feedback.h): every client's INPUT_FEEDBACK rows. A row of slot k is
+    """X4's input feedback per player (presentation/ui/input_feedback.h): every client's INPUT_FEEDBACK rows. A row of slot k is
     'own' on client k and 'held' (no text there; its voice line queued for slot k) on every other client; no call moved
     the simulation's word (drew=0); each acting slot's inputs reached the feedback on every client the same number of
     times. Passed rows (this client's own UI, the simulation outside a replay) are listed, not judged."""
@@ -11761,7 +11761,7 @@ class SceneSplit:
     of it in Mars, the crossing is X4's), then takes the stock mission offers it had in Mars, as from the map; or --leave
     warp: put into another cluster at tick 100, before its story makes its first ships in Mars (runs fs1 and fc1). What
     player 2's scripts then ask in Mars X4 answered with 'no physics scene', and Mars got a second one
-    (lockstep_view_scenes.h, scoped=; the VIEW_SCENE_ASK rows name who asked). Apart: each player shoots at a
+    (determinism/attention/view_scenes.h, scoped=; the VIEW_SCENE_ASK rows name who asked). Apart: each player shoots at a
     target made after that (a hit needs both in one scene), then player 1 stands 15 s in its cockpit and must stay on its
     floor. Meeting: player 2 is put 300 m from player 1's ship, both shoot at a new target of their own, player 2 at player
     1's ship (noted: what a hit does between players' ships is X4's), and both stand. An earlier gate's DLL is the control."""
@@ -12002,7 +12002,7 @@ class MapSlew:
     with the mouse (X4's cursor steering, the record's cursor outputs: gate.pilot_stock_cursor) at rest, then in travel
     mode, then again; first 6 km from player 1 in the same sector, then in another cluster (Mars, cluster 101; player 1
     stays in cluster 14). The user (0.25.1, host): player 1's map seemed to slew after player 2's sharp turns.
-    Every step each client logs MAP_WATCH (native_gate_map_watch, lockstep_map_watch.h): the map's centre, rotation and
+    Every step each client logs MAP_WATCH (native_gate_map_watch, diagnostics/watches/map_watch.h): the map's centre, rotation and
     distance and their targets, its focus and drawn entry, the map's input, the player camera, and both ships' headings;
     the report compares client 1's map with player 2's turns while player 1 sits still. --stick turns by the stick's
     ranges instead of the mouse."""
@@ -12206,7 +12206,7 @@ class MapSlew:
 
 # ---- another player's flying against an open map, through the cockpit head (the 0.26.3-pre1 report of 7 Dec) ---------
 class MapSway:
-    """Player 1's map against player 2's flying, through X4's cockpit head ("Head Movement Intensity"; lockstep_head_own.h).
+    """Player 1's map against player 2's flying, through X4's cockpit head ("Head Movement Intensity"; presentation/render/head_own.h).
     The user (0.26.3-pre1, host): player 1's map still moved with the Head Movement Intensity option when player 2
     flew. X4 sways a seated player's head by the PlayerController the camera's head link was made for;
     a slot's stand-up drops that link (whoever's it is) and its next seat makes one for its own controller: so it takes a
@@ -12523,7 +12523,7 @@ def report(scenario, logs, run_dir, args):
         stall_check(check, logs, run_dir)
     if scenario is Interact:   # each client's dock menu opens: a person's (via=tab|back) and the automatic ones it kept out
         md_note(check, logs, 'UI_DOCKED_MENU', 'dock_menu')
-    if scenario in (Reps, ItemTrader, Crew):   # the conversation's picture on its owner's monitor only (lockstep_md_media.h talk)
+    if scenario in (Reps, ItemTrader, Crew):   # the conversation's picture on its owner's monitor only (presentation/ui/menus/md_media.h talk)
         media_note(check, logs)
     watch_check(check, clients, scenario.watch(args), getattr(args, 'mode', 'coop'))
     sync_check(check, logs, run_dir, need_capture=True)

@@ -1,0 +1,123 @@
+/* Mission owners, part: the module's types and constants (no variable, no function). */
+
+/* ---- The ownership table ---- */
+
+#define MPP_OWNERS 512u
+#define MPP_DEPTH 24u /* parents from a frame's cue up to its owner (JOIN_CUE_DEPTH is 64 for any tree) */
+#define MPP_CUE_PARENT 0x158u /* the parent cue (JOIN_CUE_PARENT) */
+#define MPP_CUE_ROOT 0x170u /* an instance's root instance (JOIN_CUE_ROOT; a static cue: 0) */
+#define MPP_CUE_ID 0x8u /* the cue's runtime ID, its key in the universe map */
+typedef struct {
+    uint64_t cue;
+    unsigned slot;
+} mpp_owner_rec;
+/* A claim's slot is its low bits. MPP_SLOT_ONCE marks a static cue taken by the first player whose place
+ * event made it fire (mpp_place_fired): that claim goes when the cue waits again. */
+#define MPP_SLOT_MASK 0x0fu
+#define MPP_SLOT_ONCE 0x10u
+
+/* ---- Scripts owned by name (gate.mpp_first) ---- */
+
+/* plot copies (two a player), the cover lines (7), the players' relays (8), Timelines (8), approaches (7) */
+#define MPP_FIRST 64u
+#define MPP_FIRST_SEEN 1024u
+#define mpp_first_add_slot(script, k) mpp_first_add_slot_tree((script), (k), 0)
+#define mpp_first_add(script) mpp_first_add_slot((script), 1u) /* player 1's own (the tests name it so) */
+
+/* ---- A player's own notices (native_gate_notices_per_player, native_gate_shared_groups) ---- */
+
+/* the cue's event record (script RNG: SR_CUE reads it at +0x18): event.object's kind */
+#define MPP_EVENT_OBJECT_KIND 0x20u
+#define MPP_EVENT_OBJECT 0x28u /* ...and its value: a component's ID */
+#define MPP_VALUE_COMPONENT 10u
+#define MPP_NOTICE_SCRIPTS 3u
+#define MPP_EVENT_PARAM_KIND 0x30u /* ...the record's next typed value: event.param's kind */
+#define MPP_EVENT_PARAM 0x38u /* ...and its value */
+/* MPP_NOTICE rows, one per notice frame, for gate.mpp_notice_rows(): a ring of the frame thread; the oldest
+ * are lost past MPP_NOTICE_ROWS between two reads. */
+#define MPP_NOTICE_ROWS 64u
+
+/* ---- A place event's first player (players/slots/pilot_death.h pvehk_place) ---- */
+
+#define MPP_CUE_STATE 0x180u /* JOIN_CUE_STATE: 1 waiting, 2 active, 3 complete */
+#define MPP_STATE_WAITING 1u
+#define MPP_STATE_ACTIVE 2u
+#define MPP_STATE_COMPLETE 3u
+/* The scripts of one player space or per-client state: the generic missions manager, the client's own
+ * guidance, and the two managers of the player's sector. */
+#define MPP_PLACE_DENIED_SCRIPTS 4u
+
+/* ---- Place trees: what a place event starts, and the scripts shown to a slot ---- */
+
+#define MPP_TREE_WATCH 32u
+/* Shown scripts: a claim an approach tree makes marks its script as shown to the tree's slot. An unowned
+ * frame of that script outside every scope runs as before, but what it shows and says is that slot's
+ * while the claim stands. */
+#define MPP_SHOWN 8u
+
+/* ---- New root instances follow their slot: the constructor's hook ---- */
+
+#define MPP_CREATE 0x1111a40u /* MD::Cue's instance constructor (this, the static cue, the parent) */
+#define MPP_CREATE_SITES 2u
+typedef void *(*mpp_create_fn)(void *self, void *model, void *parent);
+
+/* ---- The MD scheduler's own calls ---- */
+
+#define MPP_SCHED_SITES 3u
+#define MPP_SCHED_BLOCK 0x1122020u
+#define MPP_SCHED_BLOCK_SIZE 0x68u
+#define MPP_SCHED_BLOCK_SHA "945b45bf7410124607adef410af9843aea1ac1893d60ab6b82b52603f549ead0"
+/* on mpp_page, after the constructor's stub: kind 2's 64 bytes, then 32 for each call */
+#define MPP_SCHED_STUBS 64u
+#define MPP_SCHED_BRANCH 0x1122037u /* the branch to kind 2's call, then the next kind's test */
+#define MPP_SCHED_BRANCH_BACK 0x112203cu
+#define MPP_SCHED_LOOP 0x1121fd3u /* where every kind's case jumps when it is done */
+#define MPP_SCHED_ACTIONS 0x111c5f0u /* MD::Cue_RunActions(cue) */
+
+/* ---- The frame rule: codes, offers of player 1, whose screen, a start's story ---- */
+
+/* A frame's code goes back to mpp_frame_leave: the slot whose scope this frame entered (low byte, 0 none),
+ * and the bits below for what else it opened. MPP_FRAME_OWNED: one of the open scope's slot's own frames. */
+#define MPP_FRAME_OWNED 0x100u
+/* this frame opened its slot's faction (a mission frame inside a piloting scope does too) */
+#define MPP_FRAME_FACTION 0x200u
+/* a frame of a cue slot 1 owns (no scope: the canonical player is slot 1's) */
+#define MPP_FRAME_OWNED1 0x400u
+#define MPP_FRAME_NOTICE 0x800u /* ...that is a notice about this slot's ship (the notices above) */
+/* ...that is the generic missions manager's own generation (player 1's offers, below) */
+#define MPP_FRAME_GEN1 0x1000u
+/* ...that is a place tree's root (player 1's own place event, a forwarded one; above) */
+#define MPP_FRAME_TREE 0x4000u
+#define MPP_FRAME_WATCH 0x8000u /* ...in which a static cue nobody owns is watched (mpp_tree_enter_watch) */
+/* An owned cue's frame inside another slot's scope switches to its owner's scope, and back at its end. */
+/* ...that left another slot's scope (bits 24..27: that slot, entered again at the end) */
+#define MPP_FRAME_SWITCH 0x20000u
+/* ...and, for slot 1, entered slot 1's simulation active mission (mpp_a1_enter) */
+#define MPP_FRAME_SWITCH_A1 0x40000u
+#define MPP_FRAME_OUTER_SHIFT 24u
+#define MPP_FRAME_SHOWN 0x80000u /* a nobody's frame of a script shown to a slot (mpp_shown_of above) */
+/* Player 1's offers: a frame of the generic missions manager outside every scope and every slot's
+ * generation is slot 1's, so the offers it makes are claimed for slot 1. */
+#define MPP_GEN1_PREFIX "GenericMissions.Manager."
+/* an outermost frame outside every scope runs on slot 1's simulation active mission */
+#define MPP_FRAME_A1 0x2000u
+/* an AI frame of a player's own entities: the slot (bits 20..23) shows what it shows
+ * (0x4000 is MPP_FRAME_TREE, 0x8000 MPP_FRAME_WATCH) */
+#define MPP_FRAME_AI_SHOW 0x10000u
+#define MPP_FRAME_AI_SHOW_SHIFT 20u
+
+/* ---- Switching to an owner's scope ---- */
+
+#define MPP_SWITCH_ROWS 32u
+
+/* ---- AI frames of a slot's own entities (native_gate_missions_per_player_ai_frames) ---- */
+
+#define MPP_AI_ENTITY 0x120u /* AI::AIScriptContext: the entity that runs the script */
+#define MPP_AI_PARENT 0x70u /* a component's parent */
+#define MPP_AI_ABOARD_DEPTH 4u /* entity -> its post's room or the ship itself -> ... -> the ship */
+
+/* ---- The active mission per slot ---- */
+
+#define MPP_MGR_ACTIVE 0x78u
+#define MPP_MGR_ACTIVE_INDEX 0x80u
+#define MPP_MISSIONS_MAX 4096u

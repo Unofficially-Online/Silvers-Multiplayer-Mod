@@ -1,4 +1,4 @@
-"""Every player's cover (disguise) and ship stance (native_gate_cover_slots; src/native/engine/lockstep_cover_slots.h and
+"""Every player's cover (disguise) and ship stance (native_gate_cover_slots; src/native/engine/players/slots/cover_slots.h and
 tools/dev/native_gate_player_cover_manager.xml).
 
 Static checks: the session default and its MD patch, the docked menu's three calls as flight family calls (the hook table,
@@ -15,6 +15,7 @@ import re
 import sys
 import tempfile
 import unittest
+from native_text import code, module  # noqa: E402
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -87,24 +88,24 @@ class DefaultsAndWiringTests(unittest.TestCase):
             entry = inventory.INVENTORY[('ffi', name)]
             self.assertEqual(entry[-1], inventory.FLIGHT, name)   # the guard leaves the entry to the family's own hook
         self.assertIn('fleet', inventory.INVENTORY[('ffi', 'SetShipStance')])
-        table = (ENGINE / 'lockstep_ui_guard_table.h').read_text(encoding='utf-8')
+        table = (ENGINE / 'presentation/ui/replay/ui_guard_table.h').read_text(encoding='utf-8')
         for name in ('SetObjectCoverFaction', 'SetPlayerLastCoverFaction', 'SetShipStance'):
             row = re.search(r'\{"%s",0x[0-9a-f]+u,UIGUARD_FFI,UIGUARD_G_\w+,(\d+)u,' % name, table)
             self.assertEqual(int(row.group(1)), 512, name)
-        replay = (ENGINE / 'lockstep_ui_replay.h').read_text(encoding='utf-8')
+        replay = module(ENGINE / 'presentation/ui/replay/ui_replay.h')
         for name, rva, spec, hook in (('SetObjectCoverFaction', '0x1b88f0u', 'Is', 'UIREP_H_COVER_FACTION'),
                                       ('SetPlayerLastCoverFaction', '0x1b8a60u', 's', 'UIREP_H_COVER_LAST'),
                                       ('SetShipStance', '0x1f0ea0u', 'Is', 'UIREP_H_STANCE')):
-            self.assertRegex(replay, r'\{"%s",%s,\d,UIREP_FAMILY_FLIGHT,' % (name, rva))
-            self.assertIn('{%s,"%s",UIREP_RET_ONE}' % (hook, spec), replay)
-        hooks = re.search(r'enum \{UIREP_H_UI=0,(.*?)UIREP_HOOKS\};', replay, re.S).group(1)
+            self.assertRegex(code(replay, True), r'\{"%s",%s,\d,UIREP_FAMILY_FLIGHT,' % (name, rva))
+            self.assertIn(code('{%s,"%s",UIREP_RET_ONE}' % (hook, spec)), code(replay))
+        hooks = re.search(r'enum\{UIREP_H_UI=0,(.*?)UIREP_HOOKS\};', code(replay, True), re.S).group(1)
         self.assertIn('UIREP_H_COVER_FACTION,UIREP_H_COVER_LAST,UIREP_H_STANCE,', re.sub(r'\s+', '', hooks))   # the table's order
 
     def test_the_keys_ride_the_record_and_the_probe_arms_the_module_after_the_ui_replay(self):
-        stock = (ENGINE / 'lockstep_pilot_stock.h').read_text(encoding='utf-8')
-        self.assertIn('if(pcov_key_replayed(kind,id)) return PSTK_REPLAY;', stock)
-        self.assertIn('if(pcov_key_replayed(kind,id)) {pcov_key_walk(header,kind,id,value);return;}', stock)
-        cover = (ENGINE / 'lockstep_cover_slots.h').read_text(encoding='utf-8')
+        stock = module(ENGINE / 'players/input/pilot_stock.h')
+        self.assertIn(code('if(pcov_key_replayed(kind,id)) return PSTK_REPLAY;'), code(stock))
+        self.assertIn(code('if(pcov_key_replayed(kind,id)) {pcov_key_walk(header,kind,id,value);return;}'), code(stock))
+        cover = module(ENGINE / 'players/slots/cover_slots.h')
         self.assertIn('#define PCOV_KEY_COVER 0x179', cover)
         self.assertIn('#define PCOV_KEY_STANCE 0x17d', cover)
         self.assertIn('#define PCOV_STOP_REASON 246u', cover)
@@ -113,10 +114,10 @@ class DefaultsAndWiringTests(unittest.TestCase):
         self.assertIn("{'native_gate_cover_slots','cover_slots_status','COVER_SLOTS'}", probe)
         # client 2..N: the menus' "player is covered" asks this client's own cover (the gate's reader answers for its slot)
         self.assertIn("Helper.isPlayerCovered=function() return ffi.string(ffi.C.GetPlayerCoverFaction())~='' end", probe)
-        gate = (ENGINE / 'lockstep_gate.c').read_text(encoding='utf-8')
+        gate = (ENGINE / 'core/gate.c').read_text(encoding='utf-8')
         for method in ('cover_slots', 'cover_slots_status', 'cover_slots_look'):
             self.assertIn('METHOD(%s);' % method, gate)
-        self.assertIn('if(pcov_installed && !pcov_check()) {finish(PCOV_STOP_REASON);', gate)
+        self.assertIn(code('if(pcov_installed && !pcov_check()) {finish(PCOV_STOP_REASON);'), code(gate))
 
     def test_script_ops_and_the_md_fixture(self):
         core = (DEV / 'native_gate_ui_replay_core.lua').read_text(encoding='utf-8')

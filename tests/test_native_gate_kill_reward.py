@@ -23,6 +23,7 @@ DEV = ROOT / 'tools/dev'
 ENGINE = ROOT / 'src/native/engine'
 sys.path.insert(0, str(DEV))
 import native_gate_defaults as defaults  # noqa: E402
+from native_text import module  # noqa: E402
 
 try:
     from lxml import etree
@@ -114,7 +115,7 @@ class RelayScriptTests(unittest.TestCase):
         self.assertLess(at, probe.index("if gate.mpp_sched then log('MPP_SCHED"))   # with the other names, before the arm ends
 
     def test_the_gate_holds_every_name(self):
-        text = (ENGINE / 'lockstep_mission_owners.h').read_text(encoding='utf-8')
+        text = module(ENGINE / 'players/missions/mission_owners.h')
         first = int(re.search(r'#define MPP_FIRST (\d+)u', text).group(1))
         plot_copies, cover, relays = 2 * 8, len(defaults.COVER_SLOTS), len(defaults.SLOT_RELAYS)
         self.assertGreaterEqual(first, plot_copies + cover + relays)

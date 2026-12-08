@@ -5,8 +5,8 @@
 Reads (never runs) the pinned Linux X4 9.00 executable: file size and SHA-256, the
 build ID, the PT_TLS and text segments, each site hash of src/native/engine/linux/
 gate_sites.h, and decodes the instructions that tie every data address and static
-TLS offset (src/native/engine/lockstep_tls.h) to a pinned site. With --windows it also
-decodes the Windows counterparts the gate pairs them with (lockstep_gate.c,
+TLS offset (src/native/engine/x4/tls.h) to a pinned site. With --windows it also
+decodes the Windows counterparts the gate pairs them with (core/gate.c,
 tools/dev/lockstep_linux_known_pairs.json). Prints no executable bytes.
 """
 import argparse
@@ -18,8 +18,8 @@ import struct
 
 ROOT = Path(__file__).resolve().parents[2]
 SITES_H = ROOT / 'src/native/engine/linux/gate_sites.h'
-TLS_H = ROOT / 'src/native/engine/lockstep_tls.h'
-GATE_C = ROOT / 'src/native/engine/lockstep_gate.c'
+TLS_H = ROOT / 'src/native/engine/x4/tls.h'
+GATE_C = ROOT / 'src/native/engine/core/gate.c'
 KNOWN = ROOT / 'tools/dev/lockstep_linux_known_pairs.json'
 XRCP_H = ROOT / 'src/native/portable_math/preload/exact_reciprocal_linux_sites.h'
 
@@ -30,7 +30,7 @@ def parse_sites(text=None):
     constants = {}
     for name, value in re.findall(r'^#define (LX_\w+) ("[^"]*"|0x[0-9a-fA-F]+(?:u|ull)?|\d+(?:u|ull)?)', text, re.M):
         constants[name] = value.strip('"') if value.startswith('"') else int(value.rstrip('ul'), 0)
-    rows = re.findall(r'\{"(\w+)",(0x[0-9a-f]+),(0x[0-9a-f]+),"([0-9a-f]{64})"\}', text)
+    rows = re.findall(r'\{\s*"(\w+)"\s*,\s*(0x[0-9a-f]+)\s*,\s*(0x[0-9a-f]+)\s*,\s*"([0-9a-f]{64})"\s*\}', text)
     sites = [{'name': n, 'va': int(v, 16), 'length': int(l, 16), 'sha256': h} for n, v, l, h in rows]
     return constants, sites
 
@@ -155,7 +155,7 @@ def check_linux(path, constants, sites, tls):
     ok('dt_patch_reach', -2**31 <= disp < 2**31)
     patched = struct.pack('<Q', c['LX_DT_MIN_PATCHED'])
     ok('dt_min_patch', patched[:4] == b'\x0f\x1f\x40\x00' and patched[4:] == elf.read(minsd + 4, 4))
-    # Static TLS: the offsets of lockstep_tls.h in the code that uses them, inside PT_TLS.
+    # Static TLS: the offsets of x4/tls.h in the code that uses them, inside PT_TLS.
     seed = by_name['thread_rng_seed']['va']
     code = elf.read(seed, by_name['thread_rng_seed']['length'])
     ok('tls_rng_store', b'\x64\x48\x89\x3c\x25' + struct.pack('<i', tls['LINUX_RNG']) in code)
@@ -314,7 +314,7 @@ def check_linux(path, constants, sites, tls):
        elf.read(0xf68b12, 4) == bytes.fromhex('498d7860') and elf.read(0xf68b20, 4) == bytes.fromhex('483b7240') and elf.read(0xf68cd8, 4) == bytes.fromhex('4c8b6a20') and
        elf.read(0xf48cc2, 4) == bytes.fromhex('488d7518') and inside('cue_name_walk', 0xf68af4, 14) and inside('cue_name_walk', 0xf68b20, 4) and
        inside('cue_name_walk_up', 0xf68cd8, 4) and inside('cue_module_name', 0xf48cc2, 4))
-    # The static cue path (lockstep_cue_name.h): the name +0xc8 (libstdc++ string, buffer +0xd8), script +0x150, parent +0x158,
+    # The static cue path (determinism/scripts/md/cue_name.h): the name +0xc8 (libstdc++ string, buffer +0xd8), script +0x150, parent +0x158,
     # static cue +0x160 and sub-cue slots +0x190 as the XML constructor, a library user's sub-cue copy and the MD import write them.
     path_fields = (('cue_path_xml', 0xf3f9c2, '488d83d8000000'), ('cue_path_xml', 0xf3f9d1, '488983c8000000'),
                    ('cue_path_xml', 0xf3fbd2, '48898358010000'), ('cue_path_xml', 0xf3fc34, '4c89a350010000'),
@@ -562,23 +562,23 @@ def gate_constants(text=None):
     return {name: int(value, 16) for name, value in re.findall(r'#define (\w+_RVA) (0x[0-9a-f]+)u', text)}
 
 
-# The Windows gate constants the Linux gate core replaces (lockstep_gate.c -> gate_sites.h).
+# The Windows gate constants the Linux gate core replaces (core/gate.c -> gate_sites.h).
 PAIRS = [('CALL_RVA', 'LX_CALL_VA', 'site'), ('TICK_RVA', 'LX_TICK_VA', 'function'), ('GAME_RVA', 'LX_GAME_VA', 'data'),
          ('REAL_RVA', 'LX_REAL_VA', 'data'), ('SPEED_RVA', 'LX_SPEED_VA', 'data'), ('TABLE_RVA', 'LX_VBI_TABLE_VA', 'data')]
 EXTRA_PAIRS = [(0x6adfc58, 'LX_MOVIE_FLAG_VA', 'data'), (0x6adfc60, 'LX_MOVIE_DT_VA', 'data'), (0xfa3302, 0x2025135, 'site'),
                (0x31c20cc, 'LX_IN_FLIGHT_VA', 'data'),
-               # World identities and world hash (lockstep_world_identity.h/lockstep_world_hash.h -> gate_world.h).
+               # World identities and world hash (determinism/creation/world_identity.h/session/world_hash.h -> gate_world.h).
                (0x4795a0, 'LX_IMPORT_INSERT_VA', 'function'), (0x31c2110, 'LX_IMPORT_MAP_VA', 'data'),
                (0x942540, 'LX_IMPORT_CLEAR_VA', 'function'),
                (0xced70, 'LX_FIND_VA', 'function'), (0x6cf1500, 'LX_COMPONENT_MAP_VA', 'data'),
                (0x38f4ee4, 'LX_BANK_READ_VA', 'data'), (0x2f4b6f4, 'LX_BANK_WRITE_VA', 'data'),
                (0x2b19700, 'LX_SHIELD_SOURCE_VTABLE', 'data'),
-               # Path determinism (lockstep_path_determinism.h -> gate_path.h).
+               # Path determinism (determinism/navigation/path_determinism.h -> gate_path.h).
                (0x6cf21c8, 'LX_PATH_MANAGER_VA', 'data'), (0xea2a20, 'LX_PATH_REFRESH_VA', 'function'), (0x14b8e20, 'LX_PATH_SYNC_VA', 'function'),
-               # Hazard region updates (lockstep_region_rng.h -> gate_region.h).
+               # Hazard region updates (determinism/random/region_rng.h -> gate_region.h).
                (0x767410, 'LX_REGION_MOVE_VA', 'function'), (0xee16a0, 'LX_DAMAGE_FIELD_UPDATE_VA', 'function'),
                (0x2c4b2f0, 'LX_DAMAGE_FIELD_VTABLE', 'data'),
-               # AI Wait restores (lockstep_ai_wait_rng.h -> gate_ai_wait.h).
+               # AI Wait restores (determinism/scripts/ai_wait_rng.h -> gate_ai_wait.h).
                (0x10a50d0, 'LX_AI_WAIT_RESTORE_VA', 'function'), (0x1069bfc, 'LX_AI_WAIT_RETURN_VA', 'site'), (0x2c6a270, 'LX_AI_CONTEXT_VTABLE', 'data'),
                # MD cue delays and the boot hold.
                (0x1115960, 'LX_MD_RESUME_CALLER_VA', 'function'), (0x1115bad, 'LX_MD_RESUME_SITE_VA', 'site'), (0x111f8c0, 'LX_MD_RESUME_DELAY_VA', 'function'),

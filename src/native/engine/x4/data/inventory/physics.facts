@@ -1,0 +1,576 @@
+# GENERATED from the reshape inventory (names.tsv) by tools/dev/native_x4_names.py --write-data.
+# Edit names in the inventory or tell x4gen; a section here continues the one of that name in data/.
+
+class body
+function update_shape  0xbff80  pin=0  status=verified  -- XPhys::Body_UpdateShape, a simulation sampler (comment only)
+function part_compound_child_shape_update  0xc6580  pin=0  status=proposed  -- XPhys::XPartCompoundChildShape::vfunc37 (comment only)
+
+class body_class
+pin start_lipsync_anim_duration_block  0x37cac0  len=0x60  status=audited  -- 0x60 bytes around the lipsync site
+pin move_state_reads  0x380e44  len=0x57  status=proposed  -- pin inside BodyClass::Move: state, map, default; sha a1078df3d0e73895...
+pin move_motion_read  0x381184  len=0x18  status=proposed  -- pin inside BodyClass::Move: the motion handle +0x190; sha a912efbb857c60bf...
+function lookup_character  0x37af70  pin=0  status=proposed  -- the body's character lookup through slot 15 (comment only; also line 331)
+function start_animation  0x37b6b0  pin=0  status=proposed  -- BodyClass's animation start: asks slot 15, then slot 17 (comment only; also line 331)
+function start_idle_overlay  0x37c2f0  pin=0  status=proposed  -- starts a small animation of the body's own through slot 18 (comment only)
+function start_lipsync_anim  0x37c640  pin=0  status=verified  -- U::BodyClass::StartLipsyncAnim (comment only) (our name was start_lipsync)
+function start_sequence_auto  0x37e6e0  pin=0  status=proposed  -- StartSequenceAuto (comment only)
+function start_sequence_37ec10  0x37ec10  pin=0  status=proposed  -- a second sequence start calling slot 17 (comment only)
+function move  0x380dd0  pin=0  status=verified  -- comment only: U::BodyClass::Move
+function queue_render_objects  0x382a70  pin=0  status=verified  -- U::BodyClass::QueueRenderObjects
+function build  0x383cd0  pin=0  status=proposed  -- builds a person's body, asks slot 15 for its character (comment only)
+const start_lipsync_anim_duration_block_size  0x60  status=proposed  -- pinned block length
+field state  0xc0  status=verified  -- the body's state record
+const lookup_character_call_site  0x37b01c  status=proposed  -- its call of slot 15 (comment only)
+const lookup_character_return_site  0x37b01f  status=proposed  -- a render-scope lookup's stack: return in 0x37af70 (comment only)
+const play_call_site  0x37bcd5  status=proposed  -- a BodyClass call of slot 17 (comment only)
+const animation_event_site  0x37be06  status=proposed  -- the animation event a started play raises (comment only)
+const play_second_call_site  0x37bf60  status=proposed  -- a BodyClass call of slot 17 in 0x37b6b0 (comment only)
+site start_lipsync_anim_duration_site  0x37cb02  in=start_lipsync_anim  status=proposed  -- jnc rel8 before the store of the lipsync length into the speak data duration; patched to jmp
+const start_sequence_auto_play_site  0x37e92b  status=proposed  -- StartSequenceAuto's call of slot 17 (comment only)
+const start_sequence_37ec10_play_site  0x37ef28  status=proposed  -- 0x37ec10's call of slot 17 (comment only)
+const move_last_block_site  0x382514  status=proposed  -- start of BodyClass::Move's last block, to 0x382959 (comment only)
+const move_idle_test_site  0x38257a  status=proposed  -- the below-8.0 test (comment only)
+site move_idle_draw_block_site  0x3826fe  in=move  status=proposed  -- the block around BodyClass::Move's draw of its next idle time; pinned, 0x3d bytes (with our displacement read as X4's)
+site move_idle_draw_call_site  0x382716  in=move  kind=call  target=0x14de000  status=proposed  -- call 0x14de000 in BodyClass::Move; re-pointed to a stub on a private page
+site exact_reciprocal_window_382d7c_site  0x382d7c  in=queue_render_objects  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in BodyClass::QueueRenderObjects +0x30c
+const queue_render_objects_lookup_return_site  0x382dec  status=proposed  -- a render-scope lookup's stack (comment only)
+site exact_reciprocal_window_382e78_site  0x382e78  in=queue_render_objects  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in BodyClass::QueueRenderObjects +0x408
+site exact_reciprocal_window_3831f7_site  0x3831f7  in=queue_render_objects  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in BodyClass::QueueRenderObjects +0x787
+site exact_reciprocal_window_38333c_site  0x38333c  in=queue_render_objects  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in BodyClass::QueueRenderObjects +0x8cc
+const draw_float_write_site  0x3838f2  status=proposed  -- a drawing write of the float (comment only)
+const draw_float_second_write_site  0x383a95  status=proposed  -- a drawing write of the float (comment only)
+global default_character_handle  0x2f53260  status=verified  -- default character asset handle when the map has no key 1
+
+class body_lock_interface
+function read  0xb6950  status=proposed  -- SHA-256 pin of its 146 bytes (e44c0a5c...)
+const read_size  0x92  status=proposed  -- pinned length, 146 bytes
+
+class body_record
+field component  0x0  status=proposed  -- the record's owning component
+field shape_holder  0x20  status=proposed  -- a body record's shape holder
+
+class body_state
+field asset_map  0xe0  status=proposed  -- map<int, asset handle>: key 1 the body's character
+field next_idle_time  0x160  status=proposed  -- the body state's next idle animation time (comment only)
+field motion_handle  0x190  status=proposed  -- the current motion's asset handle
+
+class bullet
+function setup  0xd50f30  status=proposed  -- SHA-256 pin of its first 0xaa6 bytes on 9.00
+function move  0xd4f090  pin=0  status=audited  -- U::Bullet::Move (vtable slot 674)
+function update_flight  0xd4f240  pin=0  status=audited  -- U::Bullet::UpdateFlight
+function on_hit  0xd50500  pin=0  status=proposed  -- OnHit(bullet, target, hit pose, normal, now)
+function get_defaults  0xe645b0  pin=0  status=proposed  -- GetBulletDefaults(macro)
+field position  0x150  status=proposed  -- position x, y, z
+const move_size  0x1ac  status=proposed  -- pinned bytes of bullet_move
+field last_test_time  0x268  status=audited  -- time of the last hit test
+field next_test_time  0x270  status=audited  -- time of the next hit test
+field start_time  0x278  status=verified  -- start time (the save writes it with 17 digits)
+field hits  0x280  status=verified  -- the bullet's hit count
+field shooter  0x2a0  status=audited  -- the shooter component (the weapon)
+const size  0x330  status=proposed  -- bullet bytes carried (BULLET)
+const setup_size  0xaa6  status=proposed  -- pinned bytes of bullet_setup
+field slot_move_offset  0x1510  status=proposed  -- vtable +0x1510 = slot 674, U::Bullet Move (comment only)
+site update_flight_cadence_branch  0x3375  status=proposed  -- original bytes 75 33 (jne +0x33)
+site update_flight_cadence_branch_33eb  0x33eb  status=proposed  -- patched bytes eb 33 (jmp +0x33)
+site exact_reciprocal_window_d4f5aa_site  0xd4f5aa  in=update_flight  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::Bullet::UpdateFlight +0x36a
+site exact_reciprocal_window_d4f5fb_site  0xd4f5fb  in=update_flight  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::Bullet::UpdateFlight +0x3bb
+site update_flight_nearest_cast_block  0xd4fc60  in=update_flight  status=proposed  -- the 16-byte block swapped by one CAS (holds the call)
+site update_flight_nearest_cast_call  0xd4fc61  in=update_flight  kind=call  target=0xbc4d0  status=proposed  -- call CastRayClosest in U::Bullet::UpdateFlight (R14 = the bullet)
+site update_flight_cadence_branch_d50414  0xd50414  in=update_flight  status=proposed  -- jne in UpdateFlight's hit-test scheduling block (75 33 -> eb 33)
+global vtable  0x2c42ac8  status=audited  -- U::Bullet vftable
+site vtable_move_slot  0x2c43fd8  status=proposed  -- U::Bullet vtable slot 674 entry
+
+class bullet_defaults
+field hit_limit  0x354  status=proposed  -- hits before the bullet ends (>1 piercing)
+field is_beam  0x4a0  status=proposed  -- beam flag (byte)
+
+class collision_description
+field alternate_key  0x30  status=proposed  -- the second key the original uses for a null key
+
+class collision_file
+field references  0x8  status=proposed  -- intrusive reference count
+
+class collision_file_cache
+pin builder_request_calls  0xc0d8b  len=0x44  status=proposed  -- the builder's two calls (pin 0x44)
+function request_shape_file  0xb1d40  pin=0  status=proposed  -- shape file lookup/request (key at desc +0x28)
+function request_mesh_file  0xb2060  pin=0  status=proposed  -- mesh file lookup/request (key at desc +0x20)
+site builder_mesh_request_call  0xc0dc3  kind=call  target=0xb2060  status=proposed  -- the shape builder's mesh-file lookup call
+site builder_shape_request_call  0xc0dca  kind=call  target=0xb1d40  status=proposed  -- the shape builder's shape-file lookup call
+global instance  0x6cf1518  status=audited  -- pointer to the cache (lock +0, shape files +0x30, mesh files +0x70)
+
+class collision_file_cache_node
+field left  0x8  status=proposed  -- tree child otherwise (head +8: the root)
+field right  0x10  status=proposed  -- tree child taken when the node's key is below
+field index  0x20  status=proposed  -- the key's 24-bit index (+0x24 the type byte)
+field file  0x28  status=proposed  -- the node's file object
+
+class collision_shape
+slot test  1  status=proposed  -- shape vtable slot 1: its containment test (capsule 0x971440, sphere 0x970bd0, box 0x970170)
+field point_a  0x8  status=proposed  -- capsule/sphere: first point (3 floats)
+field sphere_radius  0x18  status=proposed  -- sphere: radius (float)
+field capsule_radius  0x28  status=proposed  -- capsule: radius (float)
+
+class contact_listener
+function on_contact_added  0xb7230  status=proposed  -- SHA-256 pin of its 29 bytes (7a528abe...)
+function on_contact_persisted  0xb7250  status=proposed  -- SHA-256 pin of its 29 bytes (7058941a...)
+const on_contact_added_size  0x1d  status=proposed  -- pinned length, 29 bytes (also OnContactPersisted)
+site record_contact  0xb75a0  status=proposed  -- bytes=4c 89 4c 24 20; CONTACT_ENTRY (0xb75a0 XPhys::XContactListener::RecordContact) prologue, thunk 848
+site properties_update  0x51bd40  status=proposed  -- bytes=48 89 5c 24 08; CONTACT_PROPERTIES_ENTRY (0x51bd40) prologue, thunk 2048
+site vtable_on_contact_added_entry  0x2a2ab58  status=proposed  -- XContactListener vtable (0x2a2ab48) slot 2 entry, swapped for ptrace_added
+site vtable_on_contact_persisted_entry  0x2a2ab60  status=proposed  -- XContactListener vtable slot 3 entry, swapped for ptrace_persisted
+
+class contact_manifold
+field base_offset  0x0  status=proposed  -- mBaseOffset (+0x10 normal, +0x20 depth)
+field sub_shape_ids  0x24  status=proposed  -- the two SubShapeIDs
+field point_count  0x30  status=proposed  -- contact points on body 1
+field points_1  0x40  status=proposed  -- points on body 1, 16 bytes each
+field point_count_2  0x440  status=proposed  -- contact points on body 2
+field points_2  0x450  status=proposed  -- points on body 2
+
+class contact_settings
+field is_sensor  0x18  status=proposed  -- mIsSensor (byte; padding after it)
+
+class damage
+pin add  0xf0260  len=0xfc  status=proposed  -- pin of the damage add (leaf, to its ret)
+rva add_f0260  0xf0260  status=proposed  -- the damage add, called by its hook
+field values  0x8  status=proposed  -- a damage struct's values start at +0x8 (FA_BLOB bytes)
+const values_40  0x40  status=proposed  -- bytes of a damage struct kept: +0x8..+0x47 (FA_BLOB): hull, shield, shield only, hull only, maximum, three factors, flags
+
+class damage_field
+function pass  0xee16a0  status=proposed  -- SHA-256 pin of its first 0x3ac bytes on 9.00
+const pass_size  0x3ac  status=proposed  -- pinned bytes of damage_field_pass
+field last_pass_time  0x10f0  status=audited  -- last pass time (double)
+field next_pass_time  0x10f8  status=audited  -- next pass time (double)
+slot vtable_update  5805670  status=proposed  -- its slot 8 entry (per-frame update)
+global vtable  0x2c4b2f0  status=audited  -- U::Regions::DamageField vftable
+
+class jolt_body
+field position  0x0  status=proposed  -- position, three floats
+const motion_type_dynamic  0x2  status=proposed  -- EMotionType::Dynamic
+field position_z  0x8  status=proposed  -- z word of the Jolt body position (DR3 watches it)
+field rotation  0x10  status=proposed  -- rotation quaternion
+field shape  0x40  status=proposed  -- Body::mShape
+field motion_properties  0x48  status=proposed  -- Body::mMotionProperties
+field user_data  0x50  status=proposed  -- Body::mUserData (X4's body record)
+field meta  0x60  status=proposed  -- 32 bytes after the user data (BodyID at word 4)
+field id  0x70  status=proposed  -- Body::mID
+field object_layer  0x74  status=proposed  -- Body::mObjectLayer
+field type  0x76  status=proposed  -- Body::mBodyType
+field broadphase_layer  0x77  status=proposed  -- Body::mBroadPhaseLayer
+field motion_type  0x78  status=proposed  -- Body::mMotionType
+field flags  0x79  status=proposed  -- Body::mFlags (0x08 InvalidateContactCache)
+
+class jolt_body_id
+const index_mask  0x7fffff  status=proposed  -- Jolt BodyID: low 23 bits are the index
+const invalid  0xffffffff  status=proposed  -- BodyID cInvalidBodyID
+
+class jolt_body_interface
+function notify_shape_changed  0x14061e0  pin=0  status=proposed  -- NotifyShapeChanged (the apply's call at 0xc7efe)
+field lock  0x0  status=proposed  -- the interface's body lock interface
+field manager  0x8  status=proposed  -- BodyManager behind the interface
+site add_impulse  0x1405910  status=proposed  -- JPH::BodyInterface::AddImpulse entry (5-byte jmp to a stub)
+const add_impulse_resume  0x140591a  status=proposed  -- entry + 10: after the relocated mov rax,rsp; sub rsp,0xd8
+site notify_shape_changed_14061e0  0x14061e0  in=notify_shape_changed  status=proposed  -- NotifyShapeChanged entry (jmp to thunk slot 512)
+
+class jolt_body_lock_interface
+field manager  0x8  status=proposed  -- BodyManager behind the lock interface
+
+class jolt_body_manager
+field count  0x0  status=proposed  -- number of body slots
+field bodies  0x10  status=proposed  -- array of body pointers by BodyID index
+const max  0x800000  status=proposed  -- sanity bound on the body count
+
+class jolt_cached_contact_point
+const size  0x24  status=proposed  -- positions 1 and 2, three lambdas (+0x18, +0x1c, +0x20)
+
+class jolt_compound_shape
+const sub_shape_size  0x28  status=proposed  -- one sub-shape entry: shape, position, rotation, user data
+field sub_shape_count  0x50  status=proposed  -- CompoundShape::mSubShapes size
+field sub_shapes  0x60  status=proposed  -- the sub-shape array
+
+class jolt_contact_constraint
+const max_points  0x4  status=proposed  -- at most four points
+field sort_key  0x10  status=proposed  -- the sort key
+field head  0x18  status=proposed  -- world normal, friction, inverse masses and inertia scales (9 words)
+field point_count  0x38  status=proposed  -- number of points
+field points  0x40  status=proposed  -- first point
+const point_size  0xc8  status=proposed  -- one WorldContactPoint (three axis parts + cache pointer)
+const size  0x360  status=proposed  -- sizeof(ContactConstraint), both builds
+const fnv1a_prime  0x100000001b3  status=proposed  -- FNV-1a 64 prime
+const fnv1a_offset_basis  0xcbf29ce484222325  status=proposed  -- FNV-1a 64 offset basis
+
+class jolt_contact_constraint_manager
+pin solve_deterministic_block  0x13d71b0  len=0x32  status=proposed  -- pin 0x32 bytes: the deterministic block with the sort call (call restored)
+pin add_contact_constraint_store  0x13e4776  len=0x2e  status=proposed  -- pin 0x2e bytes: AddContactConstraint stores 0x360, bodies, key
+pin compare  0x13eb280  len=0x49  status=proposed  -- pin 0x49 bytes: the comparator (key +0x10, then BodyIDs)
+function quick_sort_contacts  0x13eb190  pin=0  status=proposed  -- QuickSort of constraint indices (comparator captured: the manager)
+field constraints  0xa8  status=proposed  -- the constraint array
+site solve_sort_contacts_call  0x13d71dd  kind=call  target=0x13eb190  status=proposed  -- call QuickSort on an island's contact indices in the velocity solve (inside 0x13d6cc0)
+const code_near  0x13e0000  status=proposed  -- an address in the contact manager's code: the stub page is allocated near it
+site get_contacts_from_cache_order  0x13e10f1  status=proposed  -- GetContactsFromCache: cmp r10d,[r9+0x70]; cmovae swap
+const get_contacts_from_cache_order_resume  0x13e1104  status=proposed  -- resume address
+site add_body_pair_order  0x13e1b14  status=proposed  -- AddBodyPair: cmp r10d,[r9+0x70]; cmovae swap
+const add_body_pair_order_resume  0x13e1b2e  status=proposed  -- resume address
+site add_contact_constraint_order  0x13e1e3a  status=proposed  -- AddContactConstraint: mov eax,[r9+0x70]; mov rbp,rdx; cmp [rcx+0x70],eax; jae keep
+const add_contact_constraint_order_resume  0x13e1e46  status=proposed  -- resume address
+const add_contact_constraint_order_keep  0x13e1e72  status=proposed  -- jae target
+site on_ccd_contact_added_order  0x13e209b  status=proposed  -- OnCCDContactAdded: cmp [r15+0x70],eax; jae keep
+const on_ccd_contact_added_order_resume  0x13e20a1  status=proposed  -- resume address
+const on_ccd_contact_added_order_keep  0x13e20cb  status=proposed  -- jae target
+
+class jolt_contact_manifold
+field base_offset  0x0  status=proposed  -- ContactManifold::mBaseOffset
+field normal  0x10  status=proposed  -- ContactManifold::mWorldSpaceNormal
+field depth  0x20  status=proposed  -- ContactManifold::mPenetrationDepth
+field sub_shapes  0x24  status=proposed  -- SubShapeID1 and 2
+field points1_count  0x30  status=proposed  -- live count of the first point array
+field points1  0x40  status=proposed  -- first inline array of 64 Vec3
+field points2_count  0x440  status=proposed  -- live count of the second point array
+field points2  0x450  status=proposed  -- second inline array of 64 Vec3
+
+class jolt_decorated_shape
+field inner  0x20  status=proposed  -- DecoratedShape::mInnerShape
+
+class jolt_motion_properties
+field jolt_motion_velocity  0x0  status=proposed  -- linear velocity (+0x10 angular)
+field inverse_inertia  0x20  status=proposed  -- MotionProperties inverse inertia diagonal (+0x20..+0x2c) and rotation (+0x30..+0x3c)
+field inverse_mass  0x58  status=proposed  -- MotionProperties::mInvMass
+const portable_size  0x5c  status=proposed  -- 92 bytes: velocities, inertia, force, torque, inverse mass (before the process-local indices)
+const head  0x60  status=proposed  -- first 0x60 bytes of MotionProperties (velocities first)
+field jolt_motion_active_index  0x70  status=proposed  -- mIndexInActiveBodies
+field island_index  0x74  status=proposed  -- MotionProperties::mIslandIndex
+field quality  0x78  status=proposed  -- MotionProperties::mMotionQuality
+
+class jolt_mutable_compound_shape
+function calculate_sub_shape_bounds  0x140c5c0  pin=0  status=proposed  -- CalculateSubShapeBounds
+function add_shape  0x140cb10  pin=0  status=proposed  -- AddShape (append; called at 0xc8290)
+function remove_shape  0x140ce60  pin=0  status=proposed  -- RemoveShape (called by the apply at 0xc8044)
+const sub_shape_size  0x28  status=proposed  -- one sub-shape entry
+field sub_shape_count  0x50  status=proposed  -- mSubShapes size
+field sub_shapes  0x60  status=proposed  -- mSubShapes data
+
+class jolt_physics_system
+site process_body_pair_order  0x13d5ff2  status=proposed  -- ProcessBodyPair: cmp r8d,r10d; jae keep (equal motion types: lower BodyID is body 1)
+const process_body_pair_order_resume  0x13d5ff7  status=proposed  -- resume after the replaced compare
+const process_body_pair_order_keep  0x13d6000  status=proposed  -- jae target (keep the order)
+
+class jolt_shape
+const subtype_mutable_compound  0x8  status=proposed  -- EShapeSubType::MutableCompound
+const subtype_defined_mass  0x11  status=proposed  -- X4's defined-mass decorated shape subtype
+field type  0x18  status=proposed  -- Shape::mShapeType (+0x19 subtype)
+field decorated_inner  0x20  status=proposed  -- a decorated shape's inner shape
+
+class jolt_sub_shape
+field pose  0x8  status=proposed  -- position and rotation words (24 bytes)
+field user_data  0x20  status=proposed  -- the sub-shape's user data
+
+class jolt_world_contact_point
+field cached  0xc0  status=proposed  -- CachedContactPoint pointer
+
+class mass_traffic
+function place_filter  0x6e59b0  status=proposed  -- pin 0x15a bytes from 0x6e59b0 (group traffic_pass)
+function zone_update_a  0x82d680  status=proposed  -- pin 0x2b0 bytes from 0x82d680 (group traffic_rows)
+function switch_on_pass  0x82ed50  status=proposed  -- pin 0x3b3 bytes from 0x82ed50 (group policy)
+function render_network  0x82f1e0  status=proposed  -- pin 0x1a2 bytes from 0x82f1e0 (group traffic_views)
+function zone_update_b  0x831390  status=proposed  -- pin 0xa8 bytes from 0x831390 (group traffic_rows)
+function update  0x831440  status=proposed  -- pin 0x6ed bytes from 0x831440 (group policy)
+function test_near_camera  0x83ef20  status=proposed  -- pin 0x4b0 bytes from 0x83ef20 (group traffic)
+function update_object  0x8ab1e0  pin=0x240  status=proposed  -- pin 0x240 bytes from 0x8ab1e0 (group traffic)
+function render_object  0x8aba40  pin=0x700  status=proposed  -- pin 0x700 bytes from 0x8aba40 (group traffic_rows)
+pin render_object_window_block  0x8ac140  len=0x3c1  in=render_object  status=proposed  -- pin 0x3c1 bytes from 0x8ac140 (group traffic_rows)
+pin render_object_queue_block  0x8ac509  len=0x700  in=render_object  status=proposed  -- pin 0x700 bytes from 0x8ac509 (group traffic_rows)
+pin render_object_tail_block  0x8acc09  len=0x133  in=render_object  status=proposed  -- pin 0x133 bytes from 0x8acc09 (group traffic_rows)
+function ship_update_filters  0x8c0180  status=proposed  -- pin 0x2cf bytes from 0x8c0180 (group traffic_pass)
+function make_real_ship  0x8bfb40  pin=0  status=proposed  -- makes a mass traffic member a real ship, from the reuse cache (comment only)
+function draw  0xfb36d0  pin=0  status=proposed  -- the draw the traffic pass stub replaces (original target of call 53)
+site switch_on_pass_switch_on_site  0x82ee9e  in=switch_on_pass  kind=call  target=0x8aacb0  status=proposed  -- call 14: e8 call of x4_traffic_object_switch_on (0x8aacb0), group policy
+site render_network_cutscene_load_site  0x82f224  in=render_network  kind=load  modrm=0x05  target=0x3d19900  status=verified  -- mov r64,[rip+d32] load of the cutscene manager 0x3d19900 (group traffic_views)
+site render_network_universe_load_site  0x82f23c  in=render_network  kind=load  modrm=0x05  target=0x3d198f8  status=proposed  -- mov r64,[rip+d32] load of g_Universe 0x3d198f8 (group traffic_views)
+site update_switch_on_site  0x831a54  in=update  kind=call  target=0x8aacb0  status=proposed  -- call 15: e8 call of x4_traffic_object_switch_on (0x8aacb0), group policy
+site update_switch_on2_site  0x831ab9  in=update  kind=call  target=0x8aacb0  status=proposed  -- call 16: e8 call of x4_traffic_object_switch_on (0x8aacb0), group policy
+site test_near_camera_cutscene_load_site  0x83f00a  in=test_near_camera  kind=load  modrm=0x05  target=0x3d19900  status=verified  -- mov r64,[rip+d32] load of the cutscene manager 0x3d19900 (group traffic)
+site test_near_camera_cutscene_load2_site  0x83f23d  in=test_near_camera  kind=load  modrm=0x05  target=0x3d19900  status=verified  -- mov r64,[rip+d32] load of the cutscene manager 0x3d19900 (group traffic)
+site test_near_camera_offset_site  0x83f26f  in=test_near_camera  kind=call  target=0x3e35d0  status=proposed  -- call 12: e8 call of x4_component_get_cached_offset_to_camera (0x3e35d0), group policy
+site test_near_camera_cluster_site  0x83f2ff  in=test_near_camera  kind=call  target=0x9fcad0  status=proposed  -- call 1: e8 call of x4_camera_get_cluster (0x9fcad0), group traffic (stub moves 0x4d,0x89,0xe0 first)
+site test_near_camera_cutscene_load3_site  0x83f35b  in=test_near_camera  status=proposed  -- mov r64,[rip+d32] load of the cutscene manager 0x3d19900 (group traffic)
+site update_object_universe_load_site  0x8ab2a7  in=update_object  kind=load  modrm=0x05  target=0x3d198f8  status=proposed  -- mov r64,[rip+d32] load of g_Universe 0x3d198f8 (group traffic)
+site update_object_cutscene_load_site  0x8ab359  in=update_object  kind=load  modrm=0x05  target=0x3d19900  status=verified  -- mov r64,[rip+d32] load of the cutscene manager 0x3d19900 (group traffic)
+site update_object_active_camera_site  0x8ab40a  in=update_object  status=proposed  -- call 2: e8 call of x4_camera_get_active (0x9f9eb0), group traffic (stub moves 0x4c,0x89,0xe1 first)
+site update_object_camera_transform_site  0x8ab419  in=update_object  kind=call  target=0x979ef0  status=proposed  -- call 13: e8 call of x4_camera_get_cached_transform (0x979ef0), group policy
+site render_object_transform_site  0x8abbb4  in=render_object  kind=call  target=0x3dde10  status=proposed  -- call 47: e8 call of x4_component_world_transform (0x3dde10), group traffic_pass
+site render_hook_site  0x8abd6f  in=render_object  status=proposed  -- movaps xmm2,xmm12; mov rdx,rsi before the slot-16 hook call: a jump to the hook stub (TP_HOOK_SITE)
+const render_object_hook_resume  0x8abd76  status=proposed  -- where the thunk resumes in X4
+site render_hook_call  0x8abd76  in=render_object  status=proposed  -- call [rax+0x80]: the behaviour's slot-16 hook (TP_HOOK_CALL)
+site render_hook_after  0x8abd7c  in=render_object  status=proposed  -- the instruction after the hook call (TP_HOOK_AFTER)
+site render_early_queue_site  0x8abf2d  in=render_object  status=proposed  -- the render pass 0x8aba40: call [rax+0x48]; test al,al; jne 0x8abf46 -> a jump to the early stub (TQ_EARLY_SITE)
+const render_object_view_test_resume  0x8abf34  status=proposed  -- where the thunk resumes in X4
+site render_early_queue_untracked  0x8abf34  in=render_object  status=proposed  -- the native path for a member not queued (TQ_EARLY_UNTRACKED)
+site render_early_queue_tracked  0x8abf46  in=render_object  status=proposed  -- the native branch for a tracked member: queue it (TQ_EARLY_TRACKED)
+site render_object_transform2_site  0x8ac0da  in=render_object  kind=call  target=0x3dde10  status=proposed  -- call 48: e8 call of x4_component_world_transform (0x3dde10), group traffic_pass
+site render_object_filter_site  0x8ac354  in=render_object  kind=call  target=0x6e59b0  status=proposed  -- call 50: e8 call of x4_mass_traffic_place_filter (0x6e59b0), group traffic_pass
+site render_object_queue_site  0x8ac5af  in=render_object  kind=call  target=0x91eec0  status=proposed  -- call 46: e8 call of x4_traffic_object_pending_insert (0x91eec0), group traffic_rows
+site render_object_ship_filters_site  0x8ac642  in=render_object  kind=call  target=0x8c0180  status=proposed  -- call 52: e8 call of x4_traffic_ship_update_filters (0x8c0180), group traffic_pass
+site render_object_transform3_site  0x8ac6a3  in=render_object  kind=call  target=0x3dde10  status=proposed  -- call 49: e8 call of x4_component_world_transform (0x3dde10), group traffic_pass
+site render_object_filter2_site  0x8ac8fc  in=render_object  kind=call  target=0x6e59b0  status=proposed  -- call 51: e8 call of x4_mass_traffic_place_filter (0x6e59b0), group traffic_pass
+site render_object_draw_site  0x8acc2c  in=render_object  kind=call  target=0xfb36d0  status=proposed  -- call 53: e8 call of x4_mass_traffic_draw (0xfb36d0), group traffic_pass
+global ship_cache  0x2f5f190  status=verified  -- reuse cache tree, macro to ship (comment only)
+global lock  0x3949b28  status=audited  -- the lock of the mass traffic
+
+class mass_traffic_behavior
+function make_real  0x897440  pin=0  status=proposed  -- U::MT::MassTrafficBehavior::vfunc20 (comment only)
+site exact_reciprocal_window_8970f6_site  0x8970f6  status=proposed  -- rsqrtss + copy in MassTrafficBehavior +0x426
+site exact_reciprocal_window_897106_site  0x897106  status=proposed  -- rsqrtss + copy in MassTrafficBehavior +0x436
+site exact_reciprocal_window_8971d3_site  0x8971d3  status=proposed  -- rsqrtss + copy in MassTrafficBehavior +0x503
+site exact_reciprocal_window_8971e3_site  0x8971e3  status=proposed  -- rsqrtss + copy in MassTrafficBehavior +0x513
+
+class mass_traffic_lane
+field start  0x10  status=proposed  -- the lane's start (4 floats)
+field end  0x20  status=proposed  -- the lane's end (3 floats used)
+field value_110  0x110  status=proposed  -- a dword of the lane (float bits 15, 20, 40, 100 seen)
+
+class mass_traffic_member
+field id  0x8  status=proposed  -- the member's MassTrafficID
+slot is_tracked  9  status=proposed  -- vtable byte offset 0x48 (slot 9): the member is tracked
+const entry_size  0x28  status=proposed  -- one member entry
+
+class mass_traffic_network
+function switch_off  0x82f110  pin=0  status=proposed  -- X4's switch-off of a whole network (Zone::Move 0x834cc7, MassTrafficUpdateTask) (TP_NETWORK_OFF)
+
+class mass_traffic_object
+field last_update_time  0xe8  status=proposed  -- double: the render pass's last update time (stored at 0x8acc97)
+field tree  0x160  status=proposed  -- a word read for the dump row (pend = its low half)
+field on  0x1d0  status=proposed  -- byte: the traffic object is switched on
+field lanes  0x230  status=proposed  -- the lanes: begin (pointers)
+field lanes_end  0x238  status=proposed  -- the lanes: end
+field camera_step_time  0x248  status=proposed  -- double: the camera step's last time (0x8ab1e0 runs it 0.2 s later) (TP_CAMERA_STEP)
+field members  0x268  status=proposed  -- the member entries: begin
+field members_end  0x270  status=proposed  -- the member entries: end
+field restart  0x28c  status=proposed  -- byte: switch off and on at the next update (0x831319 sets it)
+field pending  0x290  status=proposed  -- the pending tree; the object is the tree's header - 0x290
+field pending_count  0x2b8  status=proposed  -- u64: members queued to become real ships
+
+class mass_traffic_task
+field condition_a  0x18  status=proposed  -- first of MoveWorker::Run's three kick conditions (0xef4782..0xef4794)
+field condition_b  0x1c  status=proposed  -- second kick condition
+field condition_c  0x20  status=proposed  -- third kick condition (kick when a or b and c)
+field thread_parked  0xa0  status=proposed  -- the pass thread waits
+field wake_event  0xa8  status=proposed  -- event handle that wakes the pass thread
+
+class mass_traffic_update_task
+pin run_park  0x8c0756  len=0xeb  status=proposed  -- pin 0xeb bytes: Run's ready, park, wake
+pin run_zone_update  0x8c0aba  len=0xb4  status=proposed  -- pin 0xb4 bytes: Run's per-zone lock and update
+field lock  0x60  status=audited  -- task lock (CRITICAL_SECTION)
+field ready  0x88  status=audited  -- ready byte: pass done, ready for the next kick
+global instance  0x6cf23e0  status=audited  -- pointer to U::MT::MassTrafficUpdateTask
+
+class mass_traffic_view
+const slots  0x13  status=proposed  -- a view is 0x13 pointer slots: [0] the eye, [1] the view point, [0x12] (+0x90) the camera
+const eye_size  0x90  status=proposed  -- the eye record a view's slot 0 points at (zeros: the anchor's origin)
+
+class missile
+global vtable  0x2b04ba8  status=verified  -- vtable of U::Missile
+
+class missile_launcher
+function vfunc1041  0x6093e0  pin=0  status=proposed  -- MissileLauncher vfunc1041 (call at 0x609440); pinned 0x79
+site manual_control_floating_call  0x609440  in=vfunc1041  kind=call  target=0x9fbf50  status=proposed  -- MissileLauncher::vfunc1041 0x6093e0: its call of 0x9fbf50, re-pointed
+global vtable  0x2b02988  status=audited  -- U::MissileLauncher vftable
+site vtable_move_slot  0x2b03e98  status=proposed  -- U::MissileLauncher vtable slot 674 entry (Move)
+
+class missile_turret
+site exact_reciprocal_window_80c1f0_site  0x80c1f0  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::Turret::vfunc967 +0x2d0
+site exact_reciprocal_window_814552_site  0x814552  in=weapon.move  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in Weapon::Move +0x1282
+global vtable  0x2b00620  status=verified  -- U::MissileTurret primary vtable
+
+class physics
+function scene_create  0xba090  pin=0x134  status=proposed  -- pin 0x134 bytes from 0xba090 (group view_scenes)
+function scene_anchor  0xbd410  status=proposed  -- pin 0x6aa bytes from 0xbd410 (group view_scenes)
+pin body_update_shape  0xbff88  len=0x82  status=proposed  -- pin 0x82 bytes from 0xbff88 (group shape_refresh)
+function shape_refresh_interval  0xc2810  status=proposed  -- pin 0x3e4 bytes from 0xc2810 (group shape_refresh)
+function shape_refresh  0xc2c00  status=proposed  -- pin 0x388 bytes from 0xc2c00 (group shape_refresh)
+pin character_create_block  0xc30a9  len=0x29  status=proposed  -- pin 0x29 bytes from 0xc30a9 (group view_scenes)
+pin character_create_body_block  0xc3722  len=0x69  status=proposed  -- pin 0x69 bytes from 0xc3722 (group view_scenes)
+pin character_create_tail_block  0xc38d0  len=0x3c  status=proposed  -- pin 0x3c bytes from 0xc38d0 (group view_scenes)
+pin character_release  0xc39d0  len=0xeb  status=proposed  -- pin 0xeb bytes from 0xc39d0 (group view_scenes)
+function character_set_position  0xc4820  pin=0x4b  status=proposed  -- pin 0x4b bytes from 0xc4820 (group view_scenes)
+pin character_holder_block  0x13fbd06  len=0x33  status=proposed  -- pin 0x33 bytes from 0x13fbd06 (group view_scenes)
+function character_settings  0x148a930  pin=0x2f  status=proposed  -- pin 0x2f bytes from 0x148a930 (group view_scenes)
+function cast_ray  0xbb5d0  pin=0  status=proposed  -- comment only: XPhys::System_CastRay
+function body_filter_test  0xbbb00  pin=0  status=proposed  -- comment only: XBodyFilter vfunc 2
+function shape_filter_test  0xbbcb0  pin=0  status=proposed  -- comment only: XShapeFilter vfunc 2
+function cast_ray_closest  0xbc4d0  pin=0  status=proposed  -- comment only: CastRayClosest, 15 arguments
+field ray_filter_include  0x10  status=proposed  -- comment only: ray filter include component (a7)
+field ray_filter_exclude  0x28  status=proposed  -- comment only: ray filter exclude component (a10)
+site body_update_shape_refresh_site  0xbffb7  in=body.update_shape  kind=call  target=0xc2c00  status=proposed  -- call 18: e8 call of x4_physics_shape_refresh (0xc2c00), group shape_refresh
+site shape_refresh_interval_site  0xc2dac  in=shape_refresh  kind=call  target=0xc2810  status=proposed  -- call 19: e8 call of x4_physics_shape_refresh_interval (0xc2810), group shape_refresh
+const shape_call_node_transform  0xc6604  status=proposed  -- the part's physics shape calls GetNodeTransform here (comment)
+const kill_path_linear_deceleration_alloc  0x517009  status=proposed  -- the 0xc0 LinearDecelerationController of the kill path (comment)
+
+class physics_body
+field id  0x8  status=proposed  -- the X4 body's Jolt BodyID
+field scene  0x18  status=proposed  -- the body record's physics scene
+field record  0x50  status=proposed  -- the XPhys record
+
+class physics_body_record
+function reappend_body  0xbf3b0  pin=0x3c2  status=proposed  -- pin 962 bytes; called by the update (remove and re-append)
+pin apply_ready_requests  0xc7e30  len=0xf1  status=proposed  -- its caller (pin 0xf1)
+pin apply_shape  0xc7f30  len=0x3ce  status=proposed  -- the apply (pin 0x3ce)
+field body  0x10  status=proposed  -- the record's body object (its +8 is the BodyID)
+field scene  0x18  status=proposed  -- the record's physics scene
+field shape_holder  0x20  status=proposed  -- shape holder (refresh due at +0x28)
+field collision_group  0x28  status=proposed  -- collision group
+field collision_filter  0x2c  status=proposed  -- collision filter
+field flags  0x38  status=proposed  -- record flags
+field fixed_mass  0x3a  status=proposed  -- 1 on the second body: mass fixed at creation
+field pre_step  0x40  status=proposed  -- pre-step transform, 32 bytes
+field delta  0x60  status=proposed  -- delta transform, 32 bytes
+site apply_shape_notify_call  0xc7efe  kind=call  target=0x14061e0  status=proposed  -- the apply's NotifyShapeChanged call
+site apply_shape_remove_call  0xc8044  kind=call  target=0x140ce60  status=proposed  -- the apply's RemoveShape call
+site apply_shape_add_call  0xc8290  kind=call  target=0x140cb10  status=proposed  -- the apply's AddShape call
+
+class physics_record
+field owner  0x0  status=proposed  -- the owning component
+field shape_holder  0x20  status=proposed  -- the shape holder
+field velocities  0x40  status=proposed  -- last pre-sync velocities +0x40..+0x60 and the write-back's delta +0x60..+0x80
+
+class physics_scene
+pin step_prepass_call  0xba640  len=0x28  status=proposed  -- pin 0x28 around the call
+pin step_update_call_block  0xba864  len=0x96  status=proposed  -- SHA-256 pin of Scene::Step's 0x96-byte call block (the call's rel32 taken as the original)
+pin step_write_back_sync  0xbb031  len=0x23  status=proposed  -- the write-back's flag +0x4b: read, call, clear (pin 0x23)
+pin init_settings_block  0xc6c00  len=0x123  status=proposed  -- SHA-256 pin of Scene::Init's 0x123-byte settings block (f3b64e33...)
+function step_prepass  0xbdc80  pin=0  status=proposed  -- Scene::Step pre-pass: applies the requests of ready collision files
+field system  0x20  status=proposed  -- the scene's PhysicsSystem
+field anchor  0x40  status=proposed  -- the scene's anchor zone; bodies and casts are relative to it
+field sync_bodies  0x4b  status=proposed  -- flag: the next step's write-back syncs every static body to its owner
+const size  0x50  status=proposed  -- a scene object, as 0x83f7d0 allocates it
+const step_update_call_block_size  0x96  status=proposed  -- pinned length, 150 bytes
+const init_settings_block_size  0x123  status=proposed  -- pinned length, 291 bytes
+const body_capacity  0x10000  status=proposed  -- the three sizes X4 passes when it makes a scene (0x83f7d0), used for C, D.. (VSC_BODIES)
+site step_prepass_call_ba65d  0xba65d  in=scene.step  kind=call  target=0xbdc80  status=proposed  -- Scene::Step's pre-pass call
+site step_update_call_site  0xba8f0  in=scene.step  kind=call  target=0x13d3460  status=verified  -- Scene::Step's e8 call of PhysicsSystem::Update; its rel32 is retargeted to our stub
+global third  0x38f0738  status=verified  -- the third physics scene
+global b  0x38f0740  status=audited  -- scene B ("Cutscene") (VSC_SCENE_B)
+global a  0x38f0748  status=audited  -- g_PhysicsSceneA: scene A ("Main") (VSC_SCENE_A)
+global navigation_lock  0x3949b98  status=audited  -- the lock of the navigation physics scene
+
+class physics_shape_holder
+field id  0x8  status=proposed  -- the holder's native ID (AssignNewID)
+field due  0x28  status=proposed  -- shape refresh due word
+
+class physics_system
+pin get_bodies  0xb4540  len=0x11d  status=proposed  -- SHA-256 pin of its 285 bytes (62b40610...)
+function ready_shape_file  0xbdac0  status=proposed  -- appends a finished file to the ready list +0x740 (pin 0xd5)
+function ready_mesh_file  0xbdba0  status=proposed  -- appends to the ready list +0x1750 (pin 0xd5)
+function get_bodies_b4540  0xb4540  pin=0  status=proposed  -- GetBodies: fills the step list
+function update  0x13d3460  pin=0  status=verified  -- JPH::PhysicsSystem::Update; called directly as the original
+field slot_count  0x10  status=verified  -- body slot count
+field bodies  0x20  status=verified  -- body slot list
+field body_count  0x28  status=verified  -- uint32: bodies in the system
+field free_list_head  0x30  status=verified  -- the body manager's free-list head
+const get_bodies_size  0x11d  status=proposed  -- pinned length, 285 bytes
+field body_interface  0x1b8  status=verified  -- the system's body interface
+field deterministic_simulation  0x2ac  status=proposed  -- mDeterministicSimulation
+field active_bodies  0x680  status=proposed  -- u64: bodies in its active list
+field step_list  0x690  status=proposed  -- the step list of BodyIDs
+field shape_requests_root  0x6c8  status=proposed  -- request map of shape files (map at +0x6c0, root +8)
+field shape_requests_count  0x6e8  status=proposed  -- count (+0x28 of the map)
+field mesh_requests_root  0x708  status=proposed  -- request map of mesh files (map at +0x700, root +8)
+field mesh_requests_count  0x728  status=proposed  -- count (+0x28 of the map)
+
+class scene
+function step  0xba600  pin=0  status=verified  -- XPhys::Scene::Step, every scene; Jolt jobs run inside it (mark physics_step) (our name was physics_scene_step)
+function render_zone  0x77b890  pin=0  status=proposed  -- scene render helper per rendered zone, draws RNG (comment only)
+site exact_reciprocal_window_baa40_site  0xbaa40  in=step  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in XPhys::Scene::Step +0x440
+site exact_reciprocal_window_baa6d_site  0xbaa6d  in=step  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in XPhys::Scene::Step +0x46d
+site exact_reciprocal_window_baac2_site  0xbaac2  in=step  status=proposed  -- rsqrtss->sqrtss in XPhys::Scene::Step +0x4c2
+site exact_reciprocal_window_baac7_site  0xbaac7  in=step  status=proposed  -- rcpss chain end in XPhys::Scene::Step +0x4c7
+site exact_reciprocal_window_baaf9_site  0xbaaf9  in=step  status=proposed  -- rsqrtss->sqrtss in XPhys::Scene::Step +0x4f9
+site exact_reciprocal_window_baafe_site  0xbaafe  in=step  status=proposed  -- rcpss chain end in XPhys::Scene::Step +0x4fe
+global vtable  0x2b20990  status=verified  -- vtable of U::Scene
+global state  0x38f0720  status=verified  -- 4 bytes used by Scene::vfunc915: a neighbour
+
+class scene_manager
+field scenes  0x28  status=proposed  -- array of scene pointers
+field scene_count  0x38  status=proposed  -- the scene count (u64)
+
+class shape
+function contains_point  0x74cd30  pin=0  status=proposed  -- the volume test of a connection's shape box (tag bit 40); pinned 0x182
+slot get_bounds  24  status=verified  -- slot 3: bounds (shape, &box)
+
+class shape_holder
+field body  0x10  status=proposed  -- the holder's body (its shape at +8)
+field due_time  0x28  status=proposed  -- the next refresh time, double
+
+class turret
+function post_stance_event  0x80ca10  pin=0  status=proposed  -- U::Turret::vfunc683, posts the stance event (comment only)
+slot target_arc_check  967  status=verified  -- vtable byte 0x1e38 (slot 967): the target pick's arc check (0x80bf20)
+const arc_check_sample_site  0x80bfdd  status=proposed  -- U::Turret::vfunc967's arc check, the first frame of the sample's stack (comment only)
+global vtable  0x2b6e910  status=verified  -- U::Turret primary vtable
+site vtable_make_shot_slot  0x2b70840  status=proposed  -- U::Turret vtable slot 998 entry
+
+class turret_manager
+pin update_target_block  0x4ef3af  len=0xa2  status=proposed  -- 0xa2 bytes of the update from mov rdi, rdx (the turret) to after the call, pinned
+function update_weapon_mode  0x4ef380  pin=0  status=proposed  -- the weapon-mode update (manager, turret): returns while turret +0x360 lies ahead, else sets it to now + 1 + FloatState(0.5)
+site update_player_target_call  0x4ef43f  in=update_weapon_mode  kind=call  target=0x9fccd0  status=proposed  -- in the weapon-mode update 0x4ef380: the call of X4's player's soft target for mode 13 ("attack my current target")
+
+class weapon
+function get_damage  0xf1140  status=proposed  -- pin of per-weapon damage
+pin fire_shot_loop  0x818120  len=0x80  status=proposed  -- U::Weapon::Fire's slot-998 call block (+0x400), pin 0x80
+function get_launch_point  0x5bebc0  pin=0  status=verified  -- U::Weapon::GetLaunchPoint(weapon, index); called directly
+function player_shoot_decision  0x7e8bc0  pin=0  status=proposed  -- the player's shoot decision; pinned 669
+function player_input_trigger_handler  0x7e8ef0  pin=0  status=proposed  -- trigger handler (9ed1f0 registers); writes the triggers; pinned 448
+rva on_input_3  0x7e90b0  status=proposed  -- weapon input handler (9ed1f0)
+function on_input_2  0x7eb070  pin=0  status=proposed  -- weapon input handler (9ed1f0)
+rva on_input_4  0x7eb160  status=proposed  -- weapon input handler (9ed1f0)
+function move  0x8132d0  pin=0  status=audited  -- U::Weapon::Move (vtable slot 674)
+function lead_on_target  0x815330  pin=0  status=proposed  -- the HUD's lead marker (gun, out, target, space); pinned 1232 bytes
+function shoot_decision  0x816d20  pin=0  status=proposed  -- the shoot decision in Weapon::Move's path; pinned 4047 bytes
+function fire  0x817d20  pin=0  status=verified  -- U::Weapon::Fire; pinned 0x88d bytes
+function make_shot  0x8185b0  pin=0  status=proposed  -- U::Weapon::vfunc998 (slot 998, +0x1f30): one shot; also the U::Turret slot
+function start_shooting  0x819480  pin=0  status=proposed  -- installs a Mindless controller, sets its trigger, posts the shoot events (gun); pinned 0x1f7
+function stop_shooting  0x819680  pin=0  status=proposed  -- deletes the gun's shoot controller (gun); pinned 0x25c
+function set_primary_controller  0x81a6e0  pin=0  status=proposed  -- U::Weapon::vfunc999: PlayerShootController(primary) through Launcher::SetShootController (comment only)
+function set_secondary_controller  0x81a760  pin=0  status=proposed  -- U::Weapon::vfunc1000 (comment only)
+function clear_primary_controller  0x81a7e0  pin=0  status=proposed  -- (comment only)
+function clear_secondary_controller  0x81a8b0  pin=0  status=proposed  -- (comment only)
+function shoot_at  0x81ac60  pin=0  status=proposed  -- <shoot_at>'s controller installer (weapon, target, list, flag, range, flag); pinned 0x3fc
+function vfunc693  0x81b900  pin=0  status=proposed  -- U::Weapon slot 693: asks for and draws the aim dot; pinned 95 bytes
+function vfunc695  0x81b960  pin=0  status=proposed  -- U::Weapon slot 695: the same; pinned 485 bytes
+function vfunc1041  0x81bb50  pin=0  status=proposed  -- U::Weapon slot 1041: the aim dot predicate (asks slot 16); pinned 108 bytes
+function aim_dot_draw  0x81bbc0  pin=0  status=proposed  -- the aim dot's draw; pinned 1914 bytes
+function frame  0x81c960  pin=0  status=proposed  -- U::Weapon vtable slot 985 (byte 0x1ec8): the weapon's frame; pinned 541 bytes
+function get_launch_transform  0x81cb80  pin=0  status=verified  -- U::Weapon::GetLaunchTransform (gun, out): the muzzle frame in the gun's frame; pinned 294 bytes
+function is_primary_active  0x81d530  pin=0  status=proposed  -- HUDW_PRIMARY: the weapon's primary active test (controller class 5, or class 6 with +0xa1); pinned, 0x5f bytes
+function is_secondary_active  0x81d590  pin=0  status=proposed  -- HUDW_SECONDARY: the secondary test (class 6 with +0xa2); pinned, 0x44 bytes
+function aim_dot_place  0x81d700  pin=0  status=proposed  -- (gun, out point, space): the aim dot's place; pinned 439 bytes
+function refill_magazine  0x81db10  pin=0  status=proposed  -- lazy refill (gun, now): writes last shot and magazine once the reload passed; pinned 250 bytes
+function launcher_set_ammunition  0x81e0d0  pin=0  status=proposed  -- a bomb launcher's ammunition from a ware map (weapon, map, chosen ware); pinned 0x19d
+const class_bomb_launcher  0x7  status=proposed  -- class id 7: bomb launcher
+field flags  0x30c  status=verified  -- three flag bytes
+field is_firing  0x30d  status=verified  -- gun +0x30d: a shot is in progress (byte)
+field last_shot_time  0x310  status=audited  -- the weapon's last shot time
+field shoot_controller  0x318  status=verified  -- weapon +0x318: its shoot controller
+field magazine  0x350  status=verified  -- gun +0x350: rounds in the magazine (u32)
+field next_mode_update  0x360  status=proposed  -- next weapon-mode update
+slot frame  985  status=verified  -- vtable byte 0x1ec8 (slot 985): the weapon's frame (0x81c960 on U::Weapon)
+slot range  989  status=verified  -- U::Weapon vtable slot 989 (byte 0x1ee8): the gun's range (gun, 0)
+slot vtable_launch  998  status=verified  -- weapon vtable +0x1f30 (slot 998) must be 0x8185b0
+slot set_primary_controller  999  status=verified  -- Weapon slot 999 (comment only)
+slot set_secondary_controller  1000  status=verified  -- Weapon slot 1000 (comment only)
+slot draws_aim_dot  1041  status=verified  -- U::Weapon vtable slot 1041 (byte 0x2088): draw this gun's aim dot?
+const move_turn_target_return  0x8141f5  status=proposed  -- return address in Weapon::Move after its slot 18 call at 0x8141ef
+const lead_on_target_is_player_return  0x815636  status=proposed  -- return address in the HUD's lead marker 0x815330 after its slot 16 call
+const shoot_decision_acosf_return  0x8176e2  status=proposed  -- return address of the acosf call (at 0x8176dd) in the shoot decision 0x816d20 (+0x9c2): the aim angle the watch records
+site exact_reciprocal_window_8180c6_site  0x8180c6  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::Weapon::Fire +0x3a6
+const vfunc693_dot_return  0x81b92a  status=proposed  -- return address in Weapon slot 693 (0x81b900) after its slot 1041 call
+const vfunc695_dot_return  0x81bae5  status=proposed  -- return address in Weapon slot 695 (0x81b960) after its slot 1041 call
+const aim_dot_ask_return  0x81bb6e  status=proposed  -- return address in 0x81bb50 after its slot 16 call at 0x81bb68
+site manual_control_floating_call  0x81bba3  in=vfunc1041  kind=call  target=0x9fbf50  status=proposed  -- Weapon::vfunc1041 0x81bb50: its call of the floating-view test 0x9fbf50, re-pointed
+site aim_dot_draw_place_call  0x81bc2e  in=aim_dot_draw  kind=call  target=0x81d700  status=proposed  -- the aim dot's draw 0x81bbc0: its call of the dot's place 0x81d700 (rel32 CAS)
+const aim_dot_draw_colour_return  0x81bfc9  status=proposed  -- return address in the dot's draw 0x81bbc0 after slot 13 (in or out of range colour)
+const launch_frame_sample_site  0x81ca57  status=proposed  -- stack frame of the arc check's sample (comment only)
+const aim_dot_place_target_return  0x81d786  status=proposed  -- return address in the dot's place 0x81d700 after slot 13
+const aim_dot_place_reach_return  0x81d796  status=proposed  -- return address in the dot's place 0x81d700 after slot 11
+const skeleton_frame_sample_site  0xe22f12  status=proposed  -- stack frame of the arc check's sample (comment only)
+global vtable  0x2b68278  status=audited  -- U::Weapon vftable
+site vtable_move_slot  0x2b69788  status=proposed  -- U::Weapon vtable slot 674 entry (Move)
+site vtable_make_shot_slot  0x2b6a1a8  status=proposed  -- U::Weapon vtable slot 998 entry

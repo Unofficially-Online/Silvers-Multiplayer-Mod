@@ -1,0 +1,182 @@
+/* Pilot death, part: the pass of every admitted step, the arming, and the probe's calls. */
+
+/* ---- The pass ---- */
+
+static int pstart_pass(unsigned k, uint64_t tick); /* players/slots/pilot_start.h */
+/* First thing in a pass, before the pieces that rely on the slot ships. */
+static int pdeath_pass(uint64_t tick, unsigned char *controller) {
+    uint64_t take = pilot_start - PILOT_SUPPRESS_LEAD;
+    if (pdeath_failed) {
+        return pdeath_fail(pdeath_why);
+    }
+    if (!pdeath_guard_installed && !pdeath_guard_install()) {
+        return pdeath_fail("guard_install");
+    }
+    if (memcmp(X4B(pnat_base, PDEATH_GAME_OVER_CALL), pdeath_guard_patched, 5)) {
+        return pdeath_fail("guard_lost");
+    }
+    if (tick <= take + 1 || tick > pilot_stop) {
+        return 1;
+    }
+    for (unsigned k = 1; k <= pilot_slot_count; k++) {
+        if (!(pstk_slot_mask >> (k - 1) & 1u)) {
+            continue;
+        }
+        /* absent (hot join): its ship is nobody's until seated; a loss before stops at the seat (161) */
+        if (!pilot_slot_enrolled(k, tick) ||
+            (pilot_slot_absent(k) && !pslots[k].seated && !pilot_slots[k - 1].dead)) {
+            continue;
+        }
+        pilot_slot *s = &pilot_slots[k - 1];
+        pdeath_slot *d = &pdeath_slots[k - 1];
+        pvehk_watch_row(k, tick);
+        /* a save with X4's player in its own suit: slot 1 is in it from the start, as after an eject */
+        if (k == 1 && tick == take + 2 && !pveh_in_suit && !s->dead && !d->lost && controller && pnat_ship) {
+            void *vtable = NULL;
+            unsigned char *flown = NULL;
+            if (read_local(controller + 0x28, &flown, 8) && flown == pnat_ship &&
+                read_local(pnat_ship, &vtable, 8) && vtable == (void *)(X4B(pnat_base, PVEH_SUIT_VTABLE))) {
+                pveh_in_suit = 1;
+                pdeath_event("suit1", 1);
+                pvehk_watch_start(1, pnat_ship, tick);
+            }
+        }
+        if (k >= 2 && pstart[k].kind && !pstart_pass(k, tick)) {
+            return 0;
+        }
+        if (k == 1 && pveh_left(s, d, tick, controller)) {
+            continue; /* out of its spacesuit by a teleport into a ship: no death */
+        }
+        if (k == 1 && d->lost && !s->dead && !controller && pveh_aboard_until && tick <= pveh_aboard_until) {
+            (void)pveh_aboard(s, d); /* ...and on foot in a ship by now */
+        }
+        /* X4's entry check where its own player's flight byte keeps it off: a slot in its suit */
+        if (k >= 2 && !s->dead && !d->lost && d->out == 2) {
+            pvehk_dock_poll(k);
+        }
+        if (k >= 2 && d->out == 2) {
+            const int taken = pvehk_taken(k, tick);
+            if (taken < 0) {
+                return 0;
+            }
+            if (taken) {
+                continue;
+            }
+        } /* X4 took it home */
+        if (!s->dead && !d->lost && pdeath_dying(s)) { /* who is aboard decides: a death or a loss */
+            if (pdeath_off_seat(k, controller) ? !pdeath_lose(k, tick) : !pdeath_die(k, tick)) {
+                return 0;
+            }
+        }
+        if (k >= 2 && d->out && !pvehk_pass(k, tick)) {
+            return 0; /* through the airlock: into its suit, home again */
+        }
+        if (!s->dead) {
+            continue;
+        }
+        if (pdeath_suit && k >= 2 && !pdeath_suit_pass(k, tick)) {
+            return 0;
+        }
+        if (!pdeath_delay) {
+            continue;
+        }
+        if (d->state == PDEATH_DEAD && tick >= d->create_tick && d->seat_tick < pilot_stop) {
+            d->state = PDEATH_CREATING;
+            pdeath_event("create", k);
+        }
+        if (d->state == PDEATH_CREATING && tick >= d->seat_tick && !pdeath_seat(k, controller)) {
+            return 0;
+        }
+    }
+    pdeath_stage = pdeath_dead ? "dead" : "live";
+    return 1;
+}
+
+/* ---- Arming ---- */
+
+/* Arming (Lua, before the first tick, after gate.pilot_stock). delay 0: a dead slot stays dead. */
+static int pdeath_arm_using(unsigned delay, int suit) {
+    unsigned char *options = NULL;
+    if (pdeath_armed) {
+        return pdeath_delay == delay && pdeath_suit == suit ? 1 : pstk_arm_refuse("death_rerun");
+    }
+    if (!pnat_armed || pnat_mode != PNAT_MODE_STOCK) {
+        return pstk_arm_refuse("death_without_stock");
+    }
+    if (delay > PILOT_TICK_MAX) {
+        return pstk_arm_refuse("death_delay");
+    }
+    if (!read_local(X4B(pnat_base, PNAT_OPTIONS), &options, 8) || !options) {
+        return pstk_arm_refuse("death_options");
+    }
+    if (!pnat_fn.option(options + 0x118, "emergencyeject", 1)) {
+        return pstk_arm_refuse("death_eject_off");
+    }
+    memset(pdeath_slots, 0, sizeof(pdeath_slots));
+    memset(pdeath_held, 0, sizeof(pdeath_held));
+    memset(pdeath_causes, 0, sizeof(pdeath_causes));
+    memset(pdeath_cause_ships, 0, sizeof(pdeath_cause_ships));
+    pdeath_causes_noted = pdeath_causes_elsewhere = 0;
+    pdeath_delay = delay;
+    pdeath_suit = suit;
+    pdeath_dead = 0;
+    pdeath_failed = 0;
+    pdeath_stage = "armed";
+    pdeath_why = "-";
+    pdeath_event_length = 0;
+    pdeath_events[0] = 0;
+    pdeath_guard_installed = 0;
+    pdeath_game_overs = 0;
+    pdeath_released = pdeath_retired = 0;
+    pvehk_outs = pvehk_homes = pvehk_far = 0;
+    pvehk_taken_in = 0;
+    pvehk_weapons = 0;
+    pvehk_equip_faults = 0;
+    psuit_lists = psuit_launchers = 0;
+    psuit_faults = 0;
+    pdeath_armed = 1;
+    return 1;
+}
+static int pdeath_arm(unsigned delay, int suit) {
+    if (!pdeath_armed) {
+        if (stats.issued) {
+            return pstk_arm_refuse("death_after_first_tick");
+        }
+        if (!pdeath_pins()) {
+            snprintf(pstk_arm_why, sizeof(pstk_arm_why), "pins_death:%x", pin_failed_rva);
+            return 0;
+        }
+        pvehk_use_image();
+        psuit_use_image();
+    }
+    return pdeath_arm_using(delay, suit);
+}
+
+/* ---- The probe's calls ---- */
+
+/* gate.pilot_death_frame: what changed since the last call, "die:1,create:2,live:1". */
+static const char *pdeath_take_events(void) {
+    if (!pdeath_event_length) {
+        return NULL;
+    }
+    pdeath_event_length = 0;
+    return pdeath_events;
+}
+/* gate.pilot_death_suit: the MD answer; only for a slot waiting for one. */
+static int pdeath_suit_ship(unsigned k, uint64_t runtime) {
+    if (!pdeath_armed || !pdeath_suit || k < 2 || k > pilot_slot_count || !runtime ||
+        !pdeath_slots[k - 1].suit_tick || pdeath_slots[k - 1].suit) {
+        return 0;
+    }
+    pdeath_slots[k - 1].suit = runtime;
+    return 1;
+}
+/* gate.pilot_death_ship: the MD answer; only for a slot waiting for one. */
+static int pdeath_ship(unsigned k, uint64_t runtime) {
+    if (!pdeath_armed || k < 1 || k > pilot_slot_count || !runtime ||
+        pdeath_slots[k - 1].state != PDEATH_CREATING || pdeath_slots[k - 1].ship) {
+        return 0;
+    }
+    pdeath_slots[k - 1].ship = runtime;
+    return 1;
+}

@@ -7,12 +7,16 @@ static int economy_test_absent, economy_test_unreadable;
 static void *economy_test_find(void *map, uint64_t runtime, unsigned mode, unsigned zero) {
     assert(map == economy_test_map && runtime == 100 && mode == 4 && zero == 0);
     ++economy_test_find_count;
-    if (economy_test_absent || economy_test_find_count == economy_test_change_at) return NULL;
+    if (economy_test_absent || economy_test_find_count == economy_test_change_at) {
+        return NULL;
+    }
     return economy_test_station;
 }
 
 static int economy_test_read(const void *source, void *destination, size_t size) {
-    if (economy_test_unreadable && source == economy_test_station + ECONOMY_WATCH_NEXT_OFFSET) return 0;
+    if (economy_test_unreadable && source == economy_test_station + ECONOMY_WATCH_NEXT_OFFSET) {
+        return 0;
+    }
     return gate_read_local(source, destination, size);
 }
 

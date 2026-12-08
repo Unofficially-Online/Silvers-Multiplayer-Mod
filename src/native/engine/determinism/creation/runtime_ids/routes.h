@@ -1,0 +1,288 @@
+/* Runtime IDs, part: routes: which list an allocation takes; allocating from a local list. */
+
+/* ---- Routes: which list an allocation takes ---- */
+
+#ifndef RID_OWN_PLATFORM
+/* Around an engine call this client makes alone for its own view. */
+static void rid_scope(int open) {
+    rid_scope_thread = open ? GetCurrentThreadId() : 0;
+}
+/* A client's guidance: what X4 runs for it in the simulation (native_gate_guidance_local, on by default). */
+#include "determinism/creation/guidance_local.h"
+/* Which list a stack belongs to: the presentation scope, a view call, then the table, ui over view. */
+/* native_gate_runtime_ids_ui_elements: what a U::UIElement's own attention change makes takes local IDs. The
+ * site table cannot tell the element, the object can: an allocation whose stack holds SetAttention's handler
+ * return is unwound to that frame, whose rsi is SetAttention's object (pinned), and a U::UIElement there
+ * routes it to the ui list. Status ui_elements=on:allocations:unwind_failures. */
+#define RID_SETATT_HANDLER_RET 0x3d5747u
+#define RID_UI_ELEMENT_VT 0x2b6cc38u
+static int rid_ui_elements_on;
+static volatile LONG64 rid_ui_element_allocs, rid_ui_element_misses;
+static void *rid_frame_register(uint32_t return_rva, int which) {
+    CONTEXT c;
+    RtlCaptureContext(&c);
+    const DWORD64 want = (DWORD64)(uintptr_t)(X4P(return_rva));
+    __try {
+        for (unsigned depth = 0; depth < RID_STACK; depth++) {
+            DWORD64 base = 0;
+            PRUNTIME_FUNCTION f = RtlLookupFunctionEntry(c.Rip, &base, NULL);
+            if (f) {
+                PVOID data = NULL;
+                DWORD64 establisher = 0;
+                RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, c.Rip, f, &c, &data, &establisher, NULL);
+            } else {
+                DWORD64 next = 0;
+                if (!read_local((const void *)(uintptr_t)c.Rsp, &next, 8)) {
+                    return NULL;
+                }
+                c.Rip = next;
+                c.Rsp += 8;
+            } /* a leaf */
+            if (!c.Rip) {
+                return NULL;
+            }
+            if (c.Rip == want) {
+                return (void *)(uintptr_t)(which == 2 ? c.Rdi : which ? c.R15 : c.Rsi);
+            }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return NULL;
+    }
+    return NULL;
+}
+static void *rid_setatt_object_native(void) {
+    return rid_frame_register(RID_SETATT_HANDLER_RET, 0);
+}
+static void *(*rid_setatt_object)(void) = rid_setatt_object_native; /* tests replace it */
+static int rid_ui_element_route(const uint32_t *frames, unsigned count) {
+    if (!rid_ui_elements_on) {
+        return 0;
+    }
+    unsigned i = 0;
+    while (i < count && frames[i] != RID_SETATT_HANDLER_RET) {
+        ++i;
+    }
+    if (i == count) {
+        return 0;
+    }
+    unsigned char *object = (unsigned char *)rid_setatt_object();
+    uintptr_t vt = 0;
+    uint64_t id = 0;
+    if (!object || !read_local(object, &vt, 8)) {
+        InterlockedIncrement64(&rid_ui_element_misses);
+        return 0;
+    }
+    /* The same for any object whose own ID is a local one: the owner's list is the route. */
+    unsigned route = vt == (uintptr_t)(X4P(RID_UI_ELEMENT_VT)) ? RID_ROUTE_UI : 0u;
+    if (!route && read_local(object + 8, &id, 8) && ((uint32_t)id & 0x1ffffffu)) {
+        const uint32_t block = (((uint32_t)id & 0x1ffffffu) - 1u) >> 20;
+        route = block == RID_LOCAL_UI_BLOCK     ? RID_ROUTE_UI
+                : block == RID_LOCAL_VIEW_BLOCK ? RID_ROUTE_VIEW
+                                                : 0u;
+    }
+    if (route) {
+        InterlockedIncrement64(&rid_ui_element_allocs);
+    }
+    return (int)route;
+}
+/* native_gate_join_body_make (session/join/join_body.h): the physics bodies a joiner makes in its first Move
+ * after the admission were the session's already, so they take its view list. The admission names the
+ * objects; an allocation whose stack holds one of the maker's two returns is unwound for its object (rdi).
+ * Status body_make=on:objects:routed:misses. */
+#define RID_BODY_RET_A 0x51bc31u
+#define RID_BODY_RET_B 0x51bc65u
+#define RID_BODY_PENDING 64u
+static void *volatile rid_body_pending[RID_BODY_PENDING];
+static volatile LONG rid_body_mask[RID_BODY_PENDING], rid_body_pending_n;
+static volatile LONG64 rid_body_routed, rid_body_misses;
+static void *rid_body_owner_native(uint32_t ret) {
+    return rid_frame_register(ret, 2);
+}
+static void *(*rid_body_owner)(uint32_t) = rid_body_owner_native; /* tests replace it */
+static int rid_body_add(void *object) { /* 1 pending now (or already), 0 full */
+    for (unsigned k = 0; k < RID_BODY_PENDING; k++) {
+        if (rid_body_pending[k] == object) {
+            return 1;
+        }
+    }
+    for (unsigned k = 0; k < RID_BODY_PENDING; k++) {
+        if (!rid_body_pending[k]) {
+            InterlockedExchange(&rid_body_mask[k], 0);
+            rid_body_pending[k] = object;
+            InterlockedIncrement(&rid_body_pending_n);
+            return 1;
+        }
+    }
+    return 0;
+}
+static void rid_body_clear(void) {
+    for (unsigned k = 0; k < RID_BODY_PENDING; k++) {
+        rid_body_pending[k] = NULL;
+        InterlockedExchange(&rid_body_mask[k], 0);
+    }
+    InterlockedExchange(&rid_body_pending_n, 0);
+}
+static int rid_body_route(const uint32_t *frames, unsigned count) {
+    if (!InterlockedCompareExchange(&rid_body_pending_n, 0, 0)) {
+        return 0;
+    }
+    for (unsigned i = 0; i < count; i++) {
+        if (frames[i] != RID_BODY_RET_A && frames[i] != RID_BODY_RET_B) {
+            continue;
+        }
+        void *owner = rid_body_owner(frames[i]);
+        const LONG bit = frames[i] == RID_BODY_RET_A ? 1 : 2;
+        if (!owner) {
+            InterlockedIncrement64(&rid_body_misses);
+            return 0;
+        }
+        for (unsigned k = 0; k < RID_BODY_PENDING; k++) {
+            if (rid_body_pending[k] != owner) {
+                continue;
+            }
+            const LONG before = InterlockedOr(&rid_body_mask[k], bit);
+            if (before & bit) {
+                return 0; /* that record once: a body made again later is the session's too */
+            }
+            if ((before | bit) == 3) {
+                rid_body_pending[k] = NULL;
+                InterlockedDecrement(&rid_body_pending_n);
+            }
+            InterlockedIncrement64(&rid_body_routed);
+            return (int)RID_ROUTE_VIEW;
+        }
+        return 0;
+    }
+    return 0;
+}
+/* SetAttention's prologue up to the slot-703 call (view points rewrite that call) and its body from after
+ * it through the handler call: the object in rsi from 0x3d5669 to 0x3d5747. */
+static int rid_ui_element_pins(void) {
+    return hash_ok(X4P(0x3d5660u), 29, "d293dd29f6dac300cc28273913ea1a5c041b86d1a810dd31bdc0edf76b96ae46") &&
+           hash_ok(X4P(0x3d5683u), 196, "36e0df3a5311e974ebe9699bab5ea358ca2e147b95c814ffed22d91f35fed895");
+}
+static int rid_ui_elements_arm(void) {
+    if (!rid_local_on) {
+        rid_stage = "ui_elements_local";
+        return 0;
+    }
+    if (!rid_ui_element_pins()) {
+        rid_stage = "ui_elements_pins";
+        return 0;
+    }
+    rid_ui_elements_on = 1;
+    return 1;
+}
+/* The site table's route of a stack (UI over any other; the last other found). */
+static unsigned rid_site_route(const uint32_t *frames, unsigned count, int probe) {
+    unsigned route = RID_ROUTE_SHARED;
+    for (unsigned i = 0; i < count; i++) {
+        for (unsigned s = 0; s < RID_SITES; s++) {
+            const rid_site_t *site = &rid_sites[s];
+            if (frames[i] < site->lo || frames[i] > site->hi || (site->ui_move && probe)) {
+                continue;
+            }
+            if (site->route == RID_ROUTE_UI) {
+                return RID_ROUTE_UI;
+            }
+            route = site->route;
+        }
+    }
+    return route;
+}
+/* native_gate_unwind_compare: the site table's route on RtlCaptureStackBackTrace's walk beside
+ * unwind_capture's. */
+static void rid_compare_route(const uint32_t *frames, unsigned count) {
+    void *stack[RID_STACK];
+    const USHORT got = RtlCaptureStackBackTrace(0, RID_STACK, stack, NULL);
+    uint32_t old[RID_STACK];
+    unsigned m = 0;
+    for (USHORT i = 0; i < got; i++) {
+        if ((unsigned char *)stack[i] >= image && (unsigned char *)stack[i] < X4P(0x6fa9000u)) {
+            old[m++] = (uint32_t)(X4R((unsigned char *)stack[i]));
+        }
+    }
+    const int probe = InterlockedCompareExchange(&rid_probe_frame, 0, 0) != 0;
+    unwind_compare_note(UNWIND_TEST_RID, count > m, rid_site_route(old, m, probe),
+                        rid_site_route(frames, count, probe), stats.issued);
+}
+static unsigned rid_route_of(const uint32_t *frames, unsigned count) {
+    if (!InterlockedCompareExchange(&rid_local_on, 0, 0)) {
+        return RID_ROUTE_SHARED;
+    }
+    /* the load: a load effect's view object only (rid_load_effect_depth) */
+    if (!rid_sealed) {
+        return rid_load_effect_depth && rid_site_route(frames, count, 0) == RID_ROUTE_VIEW ? RID_ROUTE_VIEW
+                                                                                           : RID_ROUTE_SHARED;
+    }
+    if (InterlockedCompareExchange(&pres_open, 0, 0) && GetCurrentThreadId() == ui_thread) {
+        return RID_ROUTE_UI;
+    }
+    /* A presentation id this client dispatched (camera, menus, map): its own, presenting or not. */
+    if (InterlockedCompareExchange(&uirep_dispatch_depth, 0, 0) > 0 && GetCurrentThreadId() == ui_thread) {
+        return RID_ROUTE_UI;
+    }
+    if (rid_scope_thread && rid_scope_thread == GetCurrentThreadId()) {
+        return RID_ROUTE_UI;
+    }
+    const int probe = InterlockedCompareExchange(&rid_probe_frame, 0, 0) != 0;
+    unsigned route = rid_site_route(frames, count, probe);
+    if (route == RID_ROUTE_UI) {
+        return RID_ROUTE_UI;
+    }
+    /* What the table calls shared but this client's guidance alone asked for
+     * (determinism/creation/guidance_local.h). */
+    if (route == RID_ROUTE_SHARED && glocal_route_of(frames, count)) {
+        return RID_ROUTE_UI;
+    }
+    if (route == RID_ROUTE_SHARED) {
+        const int own = rid_ui_element_route(frames, count);
+        if (own) {
+            return (unsigned)own;
+        }
+    } /* native_gate_runtime_ids_ui_elements */
+    if (route == RID_ROUTE_SHARED) {
+        const int own = rid_body_route(frames, count);
+        if (own) {
+            return (unsigned)own;
+        }
+    } /* native_gate_join_body_make */
+    return route;
+}
+static created_assign_fn rid_assign_original(void) {
+    return rid_assign_native ? rid_assign_native : (created_assign_fn)(void *)(thunk + CREATED_THUNK);
+}
+#endif
+/* ---- Allocating from a local list ---- */
+
+/* AssignNewID on a local list, the shared fields untouched afterwards. A list near its end: the shared one,
+ * and the gate stops at the boundary. */
+static uint64_t rid_local_assign(rid_local_t *list, void *object) {
+    const created_assign_fn original = rid_assign_original();
+    unsigned char *map = rid_map();
+    if (!map) {
+        return original(object);
+    }
+    CRITICAL_SECTION *lock = (CRITICAL_SECTION *)(map + 0x10);
+    EnterCriticalSection(lock);
+    uint64_t result;
+    if (list->free < RID_LOCAL_MIN) {
+        rid_fail("local_exhausted");
+        result = original(object);
+    } else {
+        const uint64_t before = *(volatile uint64_t *)(map + RID_F_INSERTS);
+        rid_fields_t shared;
+        rid_local_in(map, list, &shared);
+        result = original(object);
+        rid_local_out(map, list, &shared);
+        list->allocs += *(volatile uint64_t *)(map + RID_F_INSERTS) - before;
+    }
+    LeaveCriticalSection(lock);
+    return result;
+}
+static uint64_t rid_assign_ui(void *object) {
+    return rid_local_assign(&rid_local[RID_ROUTE_UI], object);
+}
+static uint64_t rid_assign_view(void *object) {
+    return rid_local_assign(&rid_local[RID_ROUTE_VIEW], object);
+}

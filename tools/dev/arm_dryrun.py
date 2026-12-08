@@ -4,7 +4,7 @@
 The gate refuses a feature at its arming when its pins (hashes, code literals, rel32 targets, table entries) do not
 hold on the running build; live, the probe stops at the first refusal. This maps the given X4.exe read-only into
 memory at its image layout (the file is only read), points the gate's image (and the modules' own image bases) at
-the copy, selects the build the way the gate does at load (lockstep_builds.h), and calls every pin function of the
+the copy, selects the build the way the gate does at load (x4/builds.h), and calls every pin function of the
 gate's modules (static int *pin*(void), and the ones taking the image base) under SEH, printing each result:
 
     python tools/dev/arm_dryrun.py --zig <zig.exe> --native-image <X4.exe> [--keep]
@@ -20,10 +20,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+import native_tree as T
+
 ROOT = Path(__file__).resolve().parents[2]
 ENGINE = ROOT / 'src/native/engine'
 OUT = ROOT / '.local/arm-dryrun'
-SKIP_FILES = {'lockstep_build_table.h', 'lockstep_builds.h', 'lockstep_builds_linux.h'}
+SKIP_FILES = {'x4/build_table.h', 'x4/builds.h', 'x4/builds_linux.h'}
 FUNC = re.compile(r'^static (?:inline )?int ([a-z0-9_]*pin[a-z0-9_]*)\((void|const unsigned char \*\w+|unsigned char \*\w+|int \w+)\)\s*\{',
                   re.M)
 BASES = ('cr_base', 'mdv_base', 'mfs_base', 'pcov_base', 'pnat_base', 'vcam_base')
@@ -31,7 +33,7 @@ BASES = ('cr_base', 'mdv_base', 'mfs_base', 'pcov_base', 'pnat_base', 'vcam_base
 
 def checks():
     out, seen = [], set()
-    files = [ENGINE / 'lockstep_gate.c'] + sorted(p for p in ENGINE.glob('lockstep_*.h') if p.name not in SKIP_FILES)
+    files = [ENGINE / 'core/gate.c'] + [p for p in T.module_headers() if T.relative(p) not in SKIP_FILES]
     for f in files:
         text = f.read_text(encoding='utf-8', errors='replace')
         for m in FUNC.finditer(text):
@@ -40,7 +42,7 @@ def checks():
                 continue
             seen.add(name)
             out.append((name, 'void' if arg == 'void' else 'int' if arg.startswith('int ') else 'base',
-                        f'{f.name}:{text.count(chr(10), 0, m.start()) + 1}'))
+                        f'{T.relative(f)}:{text.count(chr(10), 0, m.start()) + 1}'))
     return out
 
 
@@ -50,14 +52,15 @@ UNWIND = re.compile(r'^static int ([a-z0-9_]+_unwind)\((?:const )?unsigned char 
 def unwinds():
     """The modules' unwind registrations of their stub pages (each finds the frame of its X4 site in .pdata)."""
     out = []
-    for f in sorted(p for p in ENGINE.glob('lockstep_*.h') if p.name not in SKIP_FILES):
+    for f in [p for p in T.module_headers() if T.relative(p) not in SKIP_FILES]:
         text = f.read_text(encoding='utf-8', errors='replace')
-        out += [(m.group(1), f'{f.name}:{text.count(chr(10), 0, m.start()) + 1}') for m in UNWIND.finditer(text)]
+        out += [(m.group(1), f'{T.relative(f)}:{text.count(chr(10), 0, m.start()) + 1}')
+                for m in UNWIND.finditer(text)]
     return out
 
 
 def program(rows, unwind_rows=()):
-    gate = (ENGINE / 'lockstep_gate.c').as_posix()
+    gate = (ENGINE / 'core/gate.c').as_posix()
     p = [f'#include "{gate}"', '#include <stdio.h>', '',
          '/* The image at its layout: headers and every section at its virtual address (a private copy of the file). */',
          'static unsigned char *dry_map(const char *path) {',
@@ -139,8 +142,8 @@ def main():
     env.setdefault('ZIG_LOCAL_CACHE_DIR', str(ROOT / '.local/zig-local-cache'))
     m = ROOT / 'third_party/monocypher-4.0.2'
     cmd = [a.zig, 'cc', '-target', 'x86_64-windows-gnu', '-mcx16', '-std=c11', '-O1', '-fms-extensions', '-ffp-contract=off',
-           '-fno-sanitize=undefined', '-w',
-           str(ENGINE / 'portable_rotation.c'), str(ROOT / 'src/native/portable_math/portable_math.c'),
+           '-fno-sanitize=undefined', '-w', '-I', str(ENGINE),
+           str(ENGINE / 'determinism/float/portable_rotation.c'), str(ROOT / 'src/native/portable_math/portable_math.c'),
            str(ROOT / 'src/native/portable_math/portable_decimal.c'), '-I', str(m / 'src'), '-I', str(m / 'src/optional'),
            str(m / 'src/monocypher.c'), str(m / 'src/optional/monocypher-ed25519.c'), str(src), '-lbcrypt', '-lws2_32',
            '-o', str(exe)]

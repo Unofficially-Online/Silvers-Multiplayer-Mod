@@ -67,7 +67,7 @@ VBI slots 0..16 in order)
           weapons' shoot controllers (PlayerShootController::vfunc14 7e8bc0:
           2,398 evaluations [P]).
           Pathing workers run concurrently with this unless the gate's serial
-          pathing joins them in path_release (path_options&1) [F lockstep_gate.c].
+          pathing joins them in path_release (path_options&1) [F core/gate.c].
   then    MD scheduler, AIDirector::Move, conversations.
   ...     Path::PathingManager::WaitAndSwapBuffers (stock join).
   9fe2a9  controller = 9fc550(0x143d196f0)   (0x3d196f0+0x208 = Universe ptr)
@@ -269,7 +269,7 @@ camera *(Universe+0x3d0), soft target manager *(0x6cf2210).
 - Thread/phase: swap only on the MoveWorker and only while no other simulation
   thread runs. With the gate's serial pathing (path_release joins the pass
   before slot 0 continues) the component tree phase, d95180 and slot 4 run with
-  the pathing workers idle [F lockstep_gate.c]. Physics jobs run inside Scene::
+  the pathing workers idle [F core/gate.c]. Physics jobs run inside Scene::
   Step (after d95180); the main thread renders concurrently (presentation only).
 - Readers off the MoveWorker must never see a swapped value: PlayerController
   vfunc6/7/10 (inlined d8dd50) and the getters are called from pathing/physics
@@ -398,15 +398,15 @@ then a scripted smoke before humans)
  7. Presentation join with the local-player work: HUD/camera of client k read
     slot k (their scope), feedback filter, 717ed0's camera-to-target write.
     Risk MEDIUM (desync class: camera-dependent player state).
-Coordination: pnat (lockstep_pilot_native.h) owns the dispatchers, d88a10 and
+Coordination: pnat (players/input/pilot_native.h) owns the dispatchers, d88a10 and
 the vfunc6/7/10 routers today; step 2 should extend those pieces rather than add
 a second owner. nav_player owns PlayerController slot 33.
 
 8. STEP 1 BUILT (default off)
 Key: X4LAN_CONFIG.native_gate_virtual_players = 'observe' (needs the snapshot
 boot and native_gate_serial_pathing; tools/dev/check_gate_options.py knows it).
-Files: src/native/engine/lockstep_virtual_players.h (+ _lua.h),
-lockstep_gate.c (include, one call in path_release, five Lua methods),
+Files: src/native/engine/players/slots/virtual_players.h (+ _lua.h),
+core/gate.c (include, one call in path_release, five Lua methods),
 tools/dev/native_gate_probe.lua, tests (below).
 Live behaviour: once per admitted frame on the MoveWorker in path_release before
 the pathing pass is released (workers idle, previous frame complete): resolve
@@ -429,7 +429,7 @@ Scope primitives (step 2 onwards, offline-tested, not reachable from Lua):
 vpl_store_init, vpl_enter (MoveWorker only, slots 2..4, store present, reentry
 clear, never nested), vpl_leave (same thread, reentry clear, canonical bytes
 returned exactly, else refused).
-Tests: test_lockstep_virtual_players.h in test_lockstep_gate.c (table tiles the
+Tests: players/slots/tests/test_virtual_players.h in core/tests/test_gate.c (table tiles the
 d84c20 bank exactly, no overlaps, all in .data, guard coverage; exchange
 round trip touches only SIM; scope refusals and canonical-change detection;
 observe on the fake image: no player, census of a fake multimap, SIM/DEVICE
@@ -556,11 +556,11 @@ Key: X4LAN_CONFIG.native_gate_pilot_stock = true with capture source
 samples slot 2 with the device sampler); sandbox: native_gate_sandbox.py
 --controls stock [--stock-script demo]; docs/LOCKSTEP-SANDBOX.txt section
 "Slot 1 through X4's own player path". Stop reason 155. Files:
-src/native/engine/lockstep_pilot_stock.h (new), lockstep_pilot_native.h (stock
+src/native/engine/players/input/pilot_stock.h (new), players/input/pilot_native.h (stock
 mode of its dispatcher, SPACE and cursor entries, arming, pins, checks),
-lockstep_pilot_inputs.h (slot 1 has no pilot record in stock mode),
-lockstep_pilot_inputs_lua.h (gate.pilot_stock, _capture, _apply, _inject,
-_frame), lockstep_hit_claims.h + tools/dev/native_gate_inputs_core.lua +
+players/input/pilot_inputs.h (slot 1 has no pilot record in stock mode),
+players/input/pilot_inputs/pilot_inputs_lua.h (gate.pilot_stock, _capture, _apply, _inject,
+_frame), determinism/physics/hit_claims.h + tools/dev/native_gate_inputs_core.lua +
 native_gate_inputs.py (input section kind 0x53 'S', version byte 2, last in wire
 order, first in packing priority), native_gate_probe.lua, check_gate_options.py.
 How it works [F for the engine parts, built and offline-tested]:
@@ -684,7 +684,7 @@ keeps the device sampler and the Steering model (step 4).
   one query layer (global 0x395cd5c) while that camera is in cockpit view
   (Ship::vfunc836); 717ed0 and 718d50 (per frame from UniverseFrameUpdate) read
   the camera.
-Tests: test_lockstep_pilot_stock.h (codec and wire vector, verdict tables
+Tests: players/input/tests/test_pilot_stock.h (codec and wire vector, verdict tables
 disjoint and every pnat refusal outside the replay set unless deliberately
 replayed, capture/staging/echo/ring, replay through a fake multimap in order,
 SPACE local/replayed split, cursor window and replacement, settings
@@ -898,7 +898,7 @@ D observe re-run (vp-D1): sim and config differed from tick 1 but never changed:
   patched bytes and trampolines, stubs neutral and replayed, removal.
   For other modules (camera agent: native_gate_xs_camera): vpl_slot_count(),
   vpl_soft_target(k) (portable ID; compare with world_identity_portable of a
-  ship's runtime ID), vpl_external_view(k), in lockstep_pilot_stock_view.h
+  ship's runtime ID), vpl_external_view(k), in players/input/pilot_stock_view.h
   (included early through the pilot modules). Slot 1 has a record today; the
   other slots answer no target, cockpit.
 15.3 Other camera- and player-centric readers (inventory section B), status
@@ -984,8 +984,8 @@ G2 (construct): the relay diverged at 601-603, after the pilot window (30-600,
   counted, not a config change.
 16.2 Built: stock piloting of slots 2..N (default off, stop reason 161)
   native_gate_pilot_stock_slots = 'all' or a list holding 1 (default: slot 1 only)
-  with native_gate_pilot_stock. src/native/engine/lockstep_pilot_slots.h; the
-  record, staging and replay pieces are per slot in lockstep_pilot_stock.h.
+  with native_gate_pilot_stock. src/native/engine/players/slots/pilot_slots.h; the
+  record, staging and replay pieces are per slot in players/input/pilot_stock.h.
   Capture: every client whose own slot is a stock slot records its own stock
   dispatch stream, SPACE edges, cursor outputs and view exactly as client 1 does
   (gate.pilot_stock(1, mask)); the aim stays slot 1's (slots 2..N have no player
@@ -1159,47 +1159,47 @@ K. After J: one human on client 2 flying slot 2 with X4's own controls (keyboard
   PlayerController) and pslot_vtable_is_copy. A stock PlayerController is never
   treated as a slot's: on these paths it means the local player's own controller.
   Counts as PlayerController (mapped):
-  - lockstep_hit_native.h hitn_vtable_is (hitn_bank accepts Nav or Player banks);
-  - lockstep_motion_watch.h motion_watch_rva (ctrl_vt = PlayerController, no Nav
+  - determinism/physics/hit_native.h hitn_vtable_is (hitn_bank accepts Nav or Player banks);
+  - diagnostics/watches/motion_watch.h motion_watch_rva (ctrl_vt = PlayerController, no Nav
     fields, as the occupied ship);
-  - lockstep_world_hash.h world_hash_motion (kind 0x2c39488, flags 8: motion not
+  - session/world_hash.h world_hash_motion (kind 0x2c39488, flags 8: motion not
     claimed by the census, as the occupied ship; PILOT_SHIPS covers it every tick);
-  - lockstep_transition.h transition_read_native (new; the RVA it stores would be
+  - diagnostics/transitions/transition.h transition_read_native (new; the RVA it stores would be
     garbage): a watched ship's take-over reads as PlayerController.
   Accepted as a slot's controller (copy only, not a stock PlayerController):
-  - lockstep_gate.c lua_actor (new, the J1b stop). Same fields on the same Agent;
+  - core/gate.c lua_actor (new, the J1b stop). Same fields on the same Agent;
     the Agent's model may be a class the fixture path never saw: steering=slot:
     generation:model RVA (the probe accepts it; other controllers stay
     unsupported, which stops);
-  - lockstep_agent.h agent_identity (narrowed from any PlayerController): the Agent
-    stays actor k's, also for lockstep_request.h, lockstep_spline.h and the
+  - determinism/navigation/agent.h agent_identity (narrowed from any PlayerController): the Agent
+    stays actor k's, also for diagnostics/traces/request.h, determinism/flight/spline.h and the
     registry parameters, which go through it.
   Must not count (they mean this client's own player; C_1 outside any scope):
-  lockstep_player.h player_context, lockstep_pilot_inputs.h
-  pilot_player_controller, lockstep_virtual_players.h vpl_pass_using,
-  lockstep_player_origin_native.h, lockstep_player_getup_native.h,
-  lockstep_transition_prebind.h, lockstep_transition_watch.h (compare the state above).
+  players/player.h player_context, players/input/pilot_inputs.h
+  pilot_player_controller, players/slots/virtual_players.h vpl_pass_using,
+  players/player_origin_native.h, diagnostics/transitions/player_getup_native.h,
+  diagnostics/transitions/transition_prebind.h, diagnostics/transitions/transition_watch.h (compare the state above).
   Nav only, stay Nav only (a PlayerController takes the same path as on the occupied
   ship):
-  - lockstep_path_determinism.h (admitted=0, counted as skipped);
-  - lockstep_world_nav.h (reached only for kind Nav).
+  - determinism/navigation/path_determinism.h (admitted=0, counted as skipped);
+  - session/world_nav.h (reached only for kind Nav).
   Not reached for a slot ship (saved, seated after boot):
-  - lockstep_snapshot_fixture.h (boot, before take-1), lockstep_registry_native.h and
-    lockstep_registry_raw.h (dynamic ships only), lockstep_creation_trace.h and
-    lockstep_registry_origin_identity.h (tokens of objects being created).
+  - session/snapshot_fixture.h (boot, before take-1), determinism/creation/registry_native.h and
+    determinism/creation/registry_raw.h (dynamic ships only), diagnostics/traces/creation_trace.h and
+    determinism/creation/registry_origin_identity.h (tokens of objects being created).
   Fail closed if combined, not used by the sandbox, no change:
-  - lockstep_portable_windows.h portable_native_actor (portable frames): stage
+  - core/net/portable_windows.h portable_native_actor (portable frames): stage
     controller_lifetime;
-  - lockstep_world_trace.h world_trace_identity (world trace watches, native_gate_
+  - diagnostics/world_trace/world_trace.h world_trace_identity (world trace watches, native_gate_
     world_trace_ticks): the watched controller pointer changes at the seat anyway,
     so a vtable mapping would not help; a slot ship must not be watched.
-  No vtable test at all: lockstep_nav.h, lockstep_params.h, lockstep_velocity.h,
-  lockstep_request.h (controller==self and +0x28/+0x40 only), lockstep_pilot_inputs.h
-  pilot_resolve, lockstep_pilot_predict.h. Not ship controllers: lockstep_pilot_fire.h
-  (gun controllers), lockstep_dock.h (dock classes), lockstep_physics_trace.h (XPhys
-  body controllers), lockstep_region_camera.h and lockstep_view_points.h (only X4's
-  own getters, which reach the copy's routes), lockstep_flight.h and
-  lockstep_spline.h (the Agent's model).
+  No vtable test at all: determinism/navigation/nav.h, diagnostics/traces/params_trace.h, diagnostics/traces/velocity.h,
+  diagnostics/traces/request.h (controller==self and +0x28/+0x40 only), players/input/pilot_inputs.h
+  pilot_resolve, players/input/pilot_predict.h. Not ship controllers: players/slots/pilot_fire.h
+  (gun controllers), determinism/flight/dock.h (dock classes), diagnostics/traces/physics_trace.h (XPhys
+  body controllers), determinism/attention/region_camera.h and determinism/attention/view_points/view_points.h (only X4's
+  own getters, which reach the copy's routes), determinism/flight/flight.h and
+  determinism/flight/spline.h (the Agent's model).
   J1b status at 26: s2=1/0/1/3/1/1/0/0/0/0: the seat, one upkeep, one update; routes
   162/27/14 and getters_out 3:19,26:1,27:1,30:1,46:65,49:14,50:14,68:4 in that one
   frame. Predicate 0 at the seat with flight control 0: vfunc49 said no assist, so
@@ -1246,7 +1246,7 @@ K. After J: one human on client 2 flying slot 2 with X4's own controls (keyboard
   57..68: they take float arguments, so a route needs the register-preserving thunk;
   the next run's PILOT_STOCK_CALLERS says whether any simulating caller matters.
 16.10 Presentation built, first step: camera and HUD (default off, --present, stop 162)
-  src/native/engine/lockstep_pilot_present.h; arming gate.pilot_present(hud) after
+  src/native/engine/players/slots/pilot_present.h; arming gate.pilot_present(hud) after
   gate.pilot_stock; on slot 1's client nothing changes (it records own_player).
   - Scope: client k's own slot only, frame thread, no slot scope open. SIM and DEVICE
     regions hold a COPY of slot k's store (the store is never touched, so a simulation
@@ -1505,7 +1505,7 @@ K. After J: one human on client 2 flying slot 2 with X4's own controls (keyboard
   them. Other sources keep the fixtures, they need the Attack order's Steering solver.
   The sandbox builder cannot move ships (no identity plan): it keeps the fighter and says so
   in its block; use native_gate_players.py for --present.
-  Firing (--fire record, default off; lockstep_pilot_fire.h): the same native mechanism that
+  Firing (--fire record, default off; players/slots/pilot_fire.h): the same native mechanism that
   worked for device controls: a MindlessShootController on each gun of the ship's active
   primary group, its trigger written at path_release on every client. New: X4's fire input,
   which stays refused in its own path, sets a flag in the stock record (PSTK_FLAG_FIRE, primary
@@ -1588,7 +1588,7 @@ K. After J: one human on client 2 flying slot 2 with X4's own controls (keyboard
   forward = sin yaw cos pitch, sin pitch, cos yaw cos pitch; negative axis 2 is nose up). It is a test
   input: no aim assist exists for people. Offline: the steering math only; not flown yet.
   --hit-claims in native_gate_players.py: not given keeps the base overlay's value, off writes false.
-  What to expect [F from lockstep_hit_native.h, not run with stock fire]:
+  What to expect [F from determinism/physics/hit_native.h, not run with stock fire]:
     off: X4's own hit runs on every client; hull or shield drop in PILOT_SHIPS, no HIT_CLAIMS_STATUS.
     victim: a keyed projectile's native hit on a slot ship is blanked on every client (suppressed_in
       equal on both), the ship's own client casts it again and claims (claims_in, proposals on the
@@ -1617,7 +1617,7 @@ K. After J: one human on client 2 flying slot 2 with X4's own controls (keyboard
   So for slot 1 the stock answer to a ship's death is the eject, and game over needs the suit killed or the eject off.
   Slots 2..N: 518210 compares with the singleton's ship, so no eject; Kill takes ship and room. P_k is in no child
   list and is not killed; its +0x70 and +0x308 would dangle, C_k stays in the ship's +0x200 chain.
-  Built (src/native/engine/lockstep_pilot_death.h, default off):
+  Built (src/native/engine/players/slots/pilot_death.h, default off):
     Dead: first pass (top of pnat_pass) where a slot ship that resolved once is gone from the registry or has hull
     below 1e-7 (518210's own test; +0x280 is simulation state, so the same tick everywhere). The dead mask goes into PSTOCK_1.
     Records: slot 1 and slot k are consumed, hashed, not applied; cursor, aim and view neutral, fire off.
@@ -1639,7 +1639,7 @@ K. After J: one human on client 2 flying slot 2 with X4's own controls (keyboard
     stock handlers; slot k seated with its first store. The capturing client records the SPACE edge the local
     controls will not send again. Hit claims map the slot's saved ID to the new ship. Guns of a new ship have no
     portable ID without created identities: unkeyed, X4's own hit on every client.
-  Offline only: test_lockstep_pilot_slots.h (fixture: dying with the ship whole and with the kill through, slot 1
+  Offline only: players/slots/tests/test_pilot_slots.h (fixture: dying with the ship whole and with the kill through, slot 1
   with another controller, seat, refusals, guard), image pins for 518210 710a90 70efd0 7046e0 5c3660 7052f0 7154b0 and
   the call, no other module patches them; probe and builder tests. Not flown: the eject under the gate, the
   suit's controller with flight off, create_ship without a pilot for a stock slot, teleport_player from the suit.
@@ -1695,7 +1695,7 @@ K. After J: one human on client 2 flying slot 2 with X4's own controls (keyboard
   112383d MD::SignalCueAction::Execute < b58ca9 ExecState_Run < 111f09d < 112fed3 MD::RunActionsAction::Execute: one MD cue instance
   created on client 2 only. Which cue: open (the coordinator's stride-1 caller run). Client 2's presentation refused nothing then.
   s2-off crash: exit 0xC0000005 on client 1 after tick 1599, no gate line, no dump in the lane profile, CrashDumps, Steam dumps or
-  WER; the profile was reused. Built --crash-note (src/native/engine/lockstep_crash_note.h): X4's last-chance filter writes one
+  WER; the profile was reused. Built --crash-note (src/native/engine/diagnostics/crash_note.h): X4's last-chance filter writes one
   CRASH line, then hands on to the filter that was there. Tested offline on a real access violation.
   S2suit view: the suit works (shots 145218, 145224: visor, X4's suit HUD, X4's "Reputation lost" line). From 145229 the new ship:
   window, guns and consoles where they were in 145208 (the eye is the same), plus an empty pilot seat in front of it. The saved
@@ -1750,7 +1750,7 @@ K. After J: one human on client 2 flying slot 2 with X4's own controls (keyboard
   The camera (mode 0, player in its cockpit) is the anchor's origin from GetOffset 97a300 -> 3db8a0, the LIVE chain: each link's
   slot 648 (Positional::vfunc648 7461c0) asks its movement controller's slot 6 (FirstPersonController d81ec0). The HUD's anchor
   and the render walks use the published pose ([A]+0x28, a pointer to a PosRot).
-  Built (lockstep_pilot_eye.h, part of --present): per tick outside the scope, D = slot k's seat after the inverse of slot 1's seat,
+  Built (players/camera/pilot_eye.h, part of --present): per tick outside the scope, D = slot k's seat after the inverse of slot 1's seat,
   both from 75d110 (RNG word held; refused unless slot 1's player is in its ship's room or the ship, both seats rigid). In the
   scope only: the player's FirstPersonController gets a copy of its vtable whose slot 6 returns X4's pose with D applied, and the
   view cache entry of this bank points to the published pose with D applied; both back at the exit (another controller class:

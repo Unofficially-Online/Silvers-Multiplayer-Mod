@@ -1,0 +1,19 @@
+/* Exact reciprocal (Lua): gate.exact_reciprocal and gate.exact_reciprocal_status.
+ * Module: determinism/float/exact_reciprocal.h. core/gate.c includes this file where they stood.
+ * History: docs/native/history/exact_reciprocal.md */
+
+/* From the probe, before the first frame: RCPSS and RSQRTSS become exact division and square root. */
+static int lua_exact_reciprocal(lua_State *L) {
+    p_lua_pushnumber(L, xrcp_arm());
+    return 1;
+}
+static int lua_exact_reciprocal_status(lua_State *L) {
+    char out[320];
+    int n = accept_ui() ? xrcp_status(out, sizeof(out)) : 0;
+    if (n) {
+        p_lua_pushlstring(L, out, (size_t)n);
+    } else {
+        p_lua_pushnil(L);
+    }
+    return 1;
+}

@@ -2,21 +2,21 @@ LOCKSTEP: JOINING INSIDE A RUNNING PILOT WINDOW (plan, coordinator, 4 November 2
 
 Why. A hot join (reports/LOCKSTEP-HOTJOIN-20261101.txt) and a rejoin after a drop (roadmap 15, adaptive report 14) work
 only when the join's save tick T lies before the pilot window's take-2: a joiner whose T+1 is past it stops at once with
-91 join_inside_window (lockstep_pilot_inputs.h), and the probe refuses it as well (lua_state:pilot_window:late). In a real
+91 join_inside_window (players/input/pilot_inputs.h), and the probe refuses it as well (lua_state:pilot_window:late). In a real
 session the players fly from the first minute, so every useful join, and every rejoin after a drop, is inside the window.
 The join package does not carry the pilot modules' state (hot join report 8, item 5a). This plan inventories that state,
 sorts it by where it lives, and stages the work so each stage is measured live before the next.
 
 1. INVENTORY (build218; the pilot modules lockstep_pilot_*.h, the UI replay lockstep_ui_*.h)
 A. Objects the gate makes in X4's world during the window (are they in X4's save, and with which IDs?):
-   - P_k, slots 2..N: a U::Player from X4's factory (lockstep_virtual_players.h vps_make, take-2), every side effect on the
+   - P_k, slots 2..N: a U::Player from X4's factory (players/slots/virtual_players.h vps_make, take-2), every side effect on the
      canonical player put back; one reference, ours.
    - C_k: the PlayerController the ship's take() (ship vtable 1074) creates when P_k is seated (take-1); its vtable is
      swapped for the slot's own copy (counting thunks, routes 6/7/10, scoped entries 14/23/33-36/49/50).
    - P_k's seat links: parent +0x70 = the ship's control room, controlled-object vector +0x308 (ours), control position,
      assist copied from P_1.
-   - After a death (lockstep_pilot_death.h): the respawned ship (renewed), the seat moved to it, the retired controllers.
-   - On foot (lockstep_pilot_foot_body.h, _foot_slots.h): P_k as a child of its seat's room, its body.
+   - After a death (players/slots/pilot_death.h): the respawned ship (renewed), the seat moved to it, the retired controllers.
+   - On foot (players/on_foot/pilot_foot_body.h, _foot_slots.h): P_k as a child of its seat's room, its body.
 B. Gate tables that feed the simulation from tick to tick (must reach the joiner byte for byte):
    - pilot_ring (records captured before T, applied after it: delay = 1+lookahead ticks), pilot_slots[] (resolved ship,
      last record, driving), pilot_locals (this client's own, not needed on a joiner of another slot).
@@ -72,7 +72,7 @@ refuses (code 10: a second session in the process). Static [F, 9.00]: Import col
 Universe+0x200 (40-byte entries) and requires exactly one (8dca31: cmp 1, jne 8de119 'Invalid number of players'), then
 makes entry 0 the singleton (8dca72: Universe+0x230 = entry 0). In the save, P_2 and its computer are referenced only by
 their own elements. P_2 is in the save because the default stack connects every P_k into its cockpit room
-(native_gate_pilot_foot_bodies, lockstep_pilot_foot_body.h): a saved component of the room's child list.
+(native_gate_pilot_foot_bodies, players/on_foot/pilot_foot_body.h): a saved component of the room's child list.
 Consequences:
   - Any save taken while the bodies are connected is unloadable, a player's own save during a session included (not
     only the join save). The join save, and later X4's own save path, must not see P_k.
@@ -90,10 +90,10 @@ the same park around their save (later).
 6. W3 PART 1 LIVE: THE BODIES OFF FOR THE SAVE, ONE PLAYER, THE JOINER LOADS (w1p, w1q; builds 219, 221)
 The park needs a slot's scope, which opens only on the UI thread (pslot_can_enter: the frame thread): w1p (build219, the
 park at the frame thread's join boundary) stopped both clients at T=633 with 155 park_scope, before anything moved. So the
-park moved into the body guard (lockstep_pilot_foot_body.h, the pass on the UI thread): the join core's save_at callback
+park moved into the body guard (players/on_foot/pilot_foot_body.h, the pass on the UI thread): the join core's save_at callback
 arms T on every client of the session (savers or not; native_gate_join_core.lua, the probe), and T's pass takes every body
 off as for a get-up; the guard brings them back PFBODY_SETTLE (24) ticks of everyone seated later, as after any get-up, on
-every client the same way. lockstep_join.h needs no change. Native test: test_lockstep_pilot_foot_slots.h (armed only ahead
+every client the same way. session/join/join.h needs no change. Native test: players/on_foot/tests/test_pilot_foot_slots.h (armed only ahead
 of the tick, once; T's pass parks, T+1+24 brings it back; the state names slot 2).
 w1q (build221; session b1,b2 of 3 slots, window from 300, NGJOIN at 600, T=633; the joiner on b1 afterwards):
   - the session: both clients to 1200 with STOP reason 1, relay pass, no digest mismatch; bodies parked at 633 and back;
@@ -127,8 +127,8 @@ flight state). Then the live branch runs from T+1 as on the session.
 
 8. THE JOINER'S RESUME, WORK LIST (W2/W3; each step built, tested offline, then live; a live stop names the next one)
 The joiner's native pass at T+1 runs before the probe's restore of the package (w1q/w1r: 91 at completed 633 with no T+1
-restore row), so the resume reads its data from the package natively: join_package_line(name) in lockstep_gate.c (after
-lockstep_join.h; join_rx.t.lua holds the LUA section's lines), never changing lockstep_join.h.
+restore row), so the resume reads its data from the package natively: join_package_line(name) in core/gate.c (after
+session/join/join.h; join_rx.t.lua holds the LUA section's lines), never changing session/join/join.h.
   R1 the slots' players and seats: per pilot_players, vps_make and take() around one join_ids_replay of the construct and
      seat IDs, created_live_add of their created identities, the slots' hook (pslot_hook_install), pslot_update_tick=T so
      the first check does not take X4's skipped update for a missing one; the stores, authority, assist, agent mode, no
@@ -185,7 +185,7 @@ Open:
 - The 3 objects at T+1 and the 728 at 900: run again on the merged build refresh (f2763e9b) before reading them; the
   difference to an ordinary J1 joiner names what the window adds.
 
-11. R5: THE PER-SLOT MODULES' STATE AT T (lockstep_pilot_join_modules.h; offline, 4 November)
+11. R5: THE PER-SLOT MODULES' STATE AT T (players/slots/pilot_join_modules.h; offline, 4 November)
 What a joiner inside the window ran without until now, each found in the module's own state (section 8's R5 list):
 - Fire: the slots' guns are leased at the window start on every client (MindlessShootController, trigger written each
   tick). A joiner leased anew at T+1; in w1x the save brought every gun with its Mindless (installs 0, replaced_at_lease 0
@@ -203,7 +203,7 @@ Refused by name before anything changes (stop 91 with join_resume=<why>), not ca
 suit or respawning at T (death_at_T); a slot ship other than the window's (slot_respawned, a respawn before T); missiles
 shooting at T (missiles_at_T); a gun the simulation holds at T (fire_foreign); slot 1 or a slot k on foot at T
 (foot_at_T); a module armed on one side only (modules_armed). Also open, not checked: the hit claims' projectile keys of
-bullets in flight at T (lockstep_hit_native.h hitn_table: a key is the shooter's ordinal of first casts in the creation
+bullets in flight at T (determinism/physics/hit_native.h hitn_table: a key is the shooter's ordinal of first casts in the creation
 tick; a joiner's first cast of a loaded bullet is at T+1), the hit queue of this client's own claims (empty on a joiner
 before its handover), and R6 (the window's Lua state).
 The pilot_state text grew (m5 about 4 KB of hex, the consumed keys up to 64 KB): both buffers are 256 KB now; the
@@ -263,7 +263,7 @@ Next: the in-window watch run again with NAVT; then the slot ships' controllers 
   176c95 and 176cef, two of the three fighters at T+1); a joiner's catch-up at 634 builds 10 of them, without 7a8fe and
   7a8dc (slot ships 2 and 3), 176bf8, 176c59 (built at 736 on both) and 176cef; later builds differ too (176b97 at 969 on
   the session, 1073 on the joiner; 176c95 again at 978 on the session only). A helper's request comes with an object's
-  props (GeneratePropsEvent, lockstep_nav_mesh.h), so the set a joiner's load asks for is its own; the helpers are world
+  props (GeneratePropsEvent, determinism/navigation/nav_mesh.h), so the set a joiner's load asks for is its own; the helpers are world
   state (a station's people come with them). x4mods-28 carries the receipt (NMESH); building the session's helper set at
   T+1 from the package is the open part.
 
@@ -279,7 +279,7 @@ Next: the in-window watch run again with NAVT; then the slot ships' controllers 
   sites go in after T+2 and its first pathing pass reads the live +0xf7b. With LDC, NAVT, NMESH and NOCT carried, an ordinary
   J1's digest is equal 634..650 (j1-144); the world parts at 651 (actor 5, an avoidance command), and REGION_PASS,
   MASS_TRAFFIC and TRAVEL_SNAPSHOT differed only at 634.
-- lockstep_join_passes.h (diagnostic native_gate_join_passes_admit; the hot join's join_admit_passes hook, main thread,
+- session/join/join_passes.h (diagnostic native_gate_join_passes_admit; the hot join's join_admit_passes hook, main thread,
   after T is published): the loading frame's passes waited out and seeded for the pass of T with key(T-1); the slot ships
   resolved, the view points latched without the refresh (view_frame_latch(T,0)) and the stand-ins written (rc_frame_body(T,0):
   a stand-in camera is attached to its view point object, so the same objects give the same cameras; no scenes, fill or
@@ -433,7 +433,7 @@ Next: the in-window watch run again with NAVT; then the slot ships' controllers 
   its admission, so that its first frame publishes what the session's does.
 
 25. SPECDROP (NEGATIVE) AND IKV IN THE WINDOW (w1z16, w1z17; builds 262, 263; 5 November)
-- native_gate_join_specdrop (lockstep_join_specdrop.h, 4814e872; default off, with PEND): on every posed component whose session
+- native_gate_join_specdrop (session/join/join_specdrop.h, 4814e872; default off, with PEND): on every posed component whose session
   record holds no kind 7 entry, the joiner clears the flags of the load's one-shot kind 7 specifications (+0xd8), so its first
   BuildCache republishes nothing of the load; nothing freed, +0x1e8 and the lists' counts untouched.
 - w1z16 (build262) did not run its joiner: the hot join's IKV merge into this worktree during the run changed the live package
@@ -504,7 +504,7 @@ Next: the in-window watch run again with NAVT; then the slot ships' controllers 
   900 59 (the window's 900 is 55..61 run to run).
 - 176c95's steering model after T+1: the first of its two +0x1d0 vectors is the session's since build265, the second still
   apart, so its remaining input is not slot 1's controller.
-- native_gate_join_pctl (lockstep_join_pctl.h, f9718021; default off): the same words for X4's own PlayerController in any hot
+- native_gate_join_pctl (session/join/join_pctl.h, f9718021; default off): the same words for X4's own PlayerController in any hot
   join: the saver's package line join_pctl, written at the joiner's admission when its controller controls the same ship.
 
 29. THE STEERING BEHAVIOURS' DRAWS (w1z25..w1z27, builds 270..272; 5 November): T+1 1
@@ -538,9 +538,9 @@ Next: the in-window watch run again with NAVT; then the slot ships' controllers 
 - w1z29 (the hot join's JOIN_REFWATCH on the trader 83e03's object, span 30): of its words only +0xa18 is written in the span,
   by 0x41a910 (callers 0x3fac6e <- 0xd0557c <- 0xcf98ad/0xcf6ad6 <- 0xcec1e9, and 0x3fe5fb <- 0x40d78b <- 0x89261c, the slot +0x18
   of U::TradeFilterByCanTradeWith): the session at 649, 657, 658, the joiner at 649, 658, 659. 83e03 runs a TradeRoutine order.
-  0x41a910 is the lazy update of a container's cargo and production (lockstep_ui_lazy.h): +0xa18 its "brought up to date" time.
+  0x41a910 is the lazy update of a container's cargo and production (presentation/ui/replay/ui_lazy.h): +0xa18 its "brought up to date" time.
 - ECOS (section 64, 213df913; native_gate_join_ecos, default off): every Station's, BuildStorage's and ship's economy schedule
-  (+0xa38 next run, +0xa40 last; a load draws the next from the last, lockstep_economy_load.h). w1z30 (ECOS and the hot join's
+  (+0xa38 next run, +0xa40 last; a load draws the next from the last, determinism/random/economy_load.h). w1z30 (ECOS and the hot join's
   RCNT on): ecos=1:15:13297:0 (only 15 containers apart), rcnt=1:855:4380:5:2; T+1 1, 660 1 (83e03 only; 800231311ef0aee9 gone
   with RCNT), 720 29, 900 43 (44 without), no topology left. 83e03 still a step late from 657. (The 64th section overflowed the
   reader's 64-bit seen mask: 30a9d760 widens it to 128 bits.)
@@ -579,7 +579,7 @@ Next: the in-window watch run again with NAVT; then the slot ships' controllers 
 - w1z38 (watch span 210 on 79009 and 829e5): the watch rows' published pose stays equal to 843 (low attention: the view's pose
   is not republished), the census at 840 has 79009 about 90 m apart. JOIN_WATCHRAW: the destroyer's agent +0x4c8 is written once,
   at 795, 1337.98 on the session and 1394.08 on the joiner.
-- The field (lockstep_motion_watch.h's flight parameter slots, agent + i*0x1a0, the third copy at agent+0x340): slot +0x188,
+- The field (diagnostics/watches/motion_watch.h's flight parameter slots, agent + i*0x1a0, the third copy at agent+0x340): slot +0x188,
   written by the slot refresh 0xea1e80 (OnUpdateEngineParameters and the navigation controller's slots) at 0xea2126 from
   0x6de670(ship, forward speed, slot +0x2c, slot +0x24 max speed, slot +0x4): a braking distance; the refresh's forward speed is
   the NavigationController's velocity getter 0xea6280 dotted with its transform's forward axis.
@@ -697,7 +697,7 @@ Next: the in-window watch run again with NAVT; then the slot ships' controllers 
   every fixture actor's list: the slot ship 0x7a8fe (RADAR_OBJECT: XVP-890, ship_arg_s_scout_01_a, owner player), whose
   PlayerController's cached transform and pathing state carry its rotation a few ulps apart from its first digest (635) on
   and its position an ulp apart (z -1416.4088 against -1416.4089 at 720). The player ship 0xae79c is equal.
-- That is the residue lockstep_pilot_join.h records for w1z21/w1z23: a slot k (k >= 2) controller is rebuilt by the resume
+- That is the residue players/slots/pilot_join.h records for w1z21/w1z23: a slot k (k >= 2) controller is rebuilt by the resume
   with empty containers +0x2b0..+0x318, builds them in its first update in T+1, and its transforms come out ulps from the
   session's. In the fixture dogfight the fixture ships avoid that slot ship, so the race fires when one of them steers close
   (the tick and the ship vary).
@@ -958,7 +958,7 @@ Next: the in-window watch run again with NAVT; then the slot ships' controllers 
   Gravidar has no group for it yet, the joiner's load made one. When the ship arrives, the session's Update 0x10b1810 adds
   the zone's group and puts it into its neighbours' lists; the joiner already has the group and adds nothing, while
   GRAVN had rewritten group 1's list with the session's of T, which cannot name the tempzone. A scan pairs a group's near
-  units only with its later neighbours' (lockstep_gravidar_wide.h), so the joiner never paired group 1 with it.
+  units only with its later neighbours' (determinism/scripts/radar/gravidar_wide.h), so the joiner never paired group 1 with it.
 - GRAVN extra (007e0e9d, opt-in native_gate_join_gravn_extra): each joiner group the session has no record of gets its
   index added to the lists GRAVN writes for the groups in its own load-built neighbour list, as the session's later add
   does. w1z167 (in window to 2160, PCSV and GRAVN extra): gravn_kept=1:9; the 652 swap and 6d92f's split are gone, census
@@ -1065,7 +1065,7 @@ Next: the in-window watch run again with NAVT; then the slot ships' controllers 
   s one PCG step of the calling thread's TLS word (slot0+0x318, the word 0x41a910's production cycle draws from too). So it
   depends on whichever actor's stream brings the station up, at that stream's position. Its other callers (0x9dc37c,
   0x9dc440, FactionClass, delay 0) only touch containers of one faction (owner == a global).
-- 'key' mode of the lazy hook (lockstep_ui_lazy.h) seeds that word for each cargo, trade offer and unit update of an admitted
+- 'key' mode of the lazy hook (presentation/ui/replay/ui_lazy.h) seeds that word for each cargo, trade offer and unit update of an admitted
   frame on the MoveWorker from (tick, the container's portable key, target, its state) and restores it after; a UI query is
   skipped ('block'). w1z187 (build-hash1 + native_gate_ui_lazy='key', in window to 8000): keyed 347,486 cargo / 163,606 trade
   / 25,603 unit updates on the session (unkeyed 1,598: no portable key); census T+1 as before (the one created ShipSmall's nav
@@ -1204,7 +1204,7 @@ Next: the in-window watch run again with NAVT; then the slot ships' controllers 
   starts at a moved listener. The containers' NavigationController is 0xf0 bytes (operator new in 0x6e0160): the 0x200-byte
   JOIN_WATCHRAW mov block reads past it into the heap (text of the gate's own rows on the session); inside it 717eb differs at
   T+1 in the cached transform +0x60 (about 1.1 km in x), the cursor +0xc8 and +0xcc/+0xdc/+0xe0; the census hashes the
-  controller's pathing banks (lockstep_world_nav.h), which NAV writes: next, w1z210 with the containers in the world hash
+  controller's pathing banks (session/world_nav.h), which NAV writes: next, w1z210 with the containers in the world hash
   watch for the decoded fields.
 - w1z210 (the containers in the world hash watch, to 3120): T+1 1 (717eb), 3060 4 (717ab, 717db, 717eb, 9d9fd). The decoded
   fields: 717eb at T+1 differs in its pathing banks only, the read bank's position (session (27870.0, 112.0, 36668.9), the T
@@ -1256,7 +1256,7 @@ Next: the in-window watch run again with NAVT; then the slot ships' controllers 
   to 1800, the defaults + gravp_settled): 900 0, 1740 0 (gravp_settled=1:560); j1-404 (the J1 late join, same build) as j1-401:
   3060 0, 3120 0, 3300 6, 4200 2. gravp_settled joins JOIN_DEFAULT_ON: all six late-join fixes (UNDK, SRCS, FOBJ, LSTN,
   gravp_settled with WARP/attn_set/ARES/PORD before them) are defaults.
-- The gate hooks the spline update itself (lockstep_spline.h, the vtable slot 0x2c4f4f0: (model, slot, dt, time, cheap, player)),
+- The gate hooks the spline update itself (determinism/flight/spline.h, the vtable slot 0x2c4f4f0: (model, slot, dt, time, cheap, player)),
   so JOIN_BP's chain had no .text return address to show. w1z221 (e97ba831: native_gate_motion_watch_spline_every, a spline row
   on every watched update): the session's 717eb is updated every tick, never cheap; the joiner's rows start at 3035 (the watch
   learns the Agent pointer after the first pass, so 3034 has no row) one step behind. Its Agent's command block +0x6d8..+0x72c
@@ -1464,7 +1464,7 @@ Lanes c1/c2 with x4mods' and the playtest fork's "lanes free"; branch contrib/fe
              (flags 0x19; 0x86842 and 0x867c4 0x1b). 692 = T+2: 0x86842 and 0x867c4 published again, into the other
              view (0x1b: their zone's due flags of the load last a frame longer). Nothing more until 699 and 700,
              where 0x7301e is published as on the session.
-  The restore (T+1 .. T+10; the notes on j1-89, j1-157 and w1z177 in lockstep_join_world.h) mended the load's publications and then put the settled pose back over
+  The restore (T+1 .. T+10; the notes on j1-89, j1-157 and w1z177 in session/join/join_world.h) mended the load's publications and then put the settled pose back over
   the engine's own of 699 and 700 as well: every entry held its own "first publication is the load's" state, an object
   has an entry per view from GRAVP and a second one from VIEWP, so the view mended at T+1 was mended again through its
   second entry, and the other view as a first.
@@ -1552,7 +1552,7 @@ Lanes c1/c2 with x4mods' and the playtest fork's "lanes free"; branch contrib/fe
   called 0x51bb90 at the admission: body_make=1:0:0, it makes nothing there (the test or the scene is not there before
   the hull's first Move).
   Fix (native_gate_join_body_make, in JOIN_DEFAULT_ON): the admission names an object whose BODY record finds no body;
-  the allocator (lockstep_runtime_ids.h rid_body_route) sends an allocation whose stack holds one of the maker's two
+  the allocator (determinism/creation/runtime_ids.h rid_body_route) sends an allocation whose stack holds one of the maker's two
   returns (0x51bc31, 0x51bc65), unwound to that frame for the object in rdi, to the joiner's view list, once per record.
   0x51bb90 is pinned with the join's other functions. Status body_make=on:named:routed:misses.
 - hjs1d (both fixes, T=694): attn_set_loaded=9119, body_make=1:2:2:0; the runtime ID rows of 695 .. 3368 equal on both
@@ -1574,7 +1574,7 @@ Lanes c1/c2 with x4mods' and the playtest fork's "lanes free"; branch contrib/fe
   (x4mods-b8's fixtures: hjs1 = base start plus one fight start in cluster_47; hjs4 = four starts, three far hulls, the
   joiner in slot 4's Terran start):
 - The sample part, hjs1d: one STATE row, fixture actor 9, from T+1 to 839, in one word: its shield group's changed
-  time, 7.06 on the session and 0 on the joiner. HEALTH captures a shield as the census hashes it (lockstep_state.h
+  time, 7.06 on the session and 0 on the joiner. HEALTH captures a shield as the census hashes it (determinism/physics/shield_state.h
   shield_full_at: a full shield reads value = max, time = 0) and the joiner writes that; the session's group keeps its
   stored time (its load clock, never touched) and gate.actor printed the stored fields. It needs a fixture actor with
   a full, untouched shield at T before the session's first census; capture-005's fighting ships never had one.
@@ -1763,7 +1763,7 @@ Lanes c1/c2 with x4mods' and the playtest fork's "lanes free"; branch contrib/fe
   after the admission; step T+1 delivered it before the bullets moved. The session's hit of that bullet at T+1 never
   happened on the joiner.
 - Fix native_gate_join_hold_bullets (a join default, JOIN_DEFAULT_ON): between the package's load and the admission the
-  bullet module's Move wrapper returns at once (bullet_hold, lockstep_bullet.h; status bullet_hold=on:held). A held bullet
+  bullet module's Move wrapper returns at once (bullet_hold, determinism/physics/bullet.h; status bullet_hold=on:held). A held bullet
   keeps the state the save gave it, which is the session's at T. Windows only, as the bullet module. Real run, the same
   join with the save forced to 676: bullet_hold=1:46 (one loading frame, 46 bullets), step 677 50/46 on both sides, the
   census of 677 equal in all four roots, the relay's digest equal from 677 to the 1800 census. The 1800 census then

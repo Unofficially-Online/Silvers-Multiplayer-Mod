@@ -1,0 +1,95 @@
+/* Pilot foot, part: K1: this client's input contexts follow its own slot. */
+
+/* ---- K1: this client's input contexts follow its own slot ---- */
+
+/* The input contexts are one set per process, and X4 asks about its own player, slot 1. A SPACE edge of
+ * another slot's stand-up or sit-down is not recorded as this client's own, and every live pass puts both
+ * context sets back to what this client's own slot wants, through X4's own request and withdraw. */
+static void *
+vpl_slot_controller(unsigned k); /* players/slots/pilot_slots.h: slot k's PlayerController while seated */
+static void (*pfoot_fp_refresh)(char); /* d81d20, or a test's */
+/* Who made an edge: inside another slot's scope that slot; outside every scope, who holds controls now. */
+static int
+        pfoot_k1_held; /* a foreign SPACE edge was not recorded (+1 off, -1 on): nor the edge answering it */
+static volatile LONG64 pfoot_k1_ignored, pfoot_k1_fixed, pfoot_k1_enabled, pfoot_k1_turned;
+static int pfslot_armed; /* players/on_foot/pilot_foot_slots.h */
+static unsigned pstk_scope_slot; /* players/input/pilot_stock.h: the slot whose scope is open, 0 none */
+/* K1 applies: this client captures a slot; for slot 1 only once slots can walk. */
+static int pfoot_k1(void) {
+    return pfoot_armed && pstk_capturing && pstk_capture_slot >= 1 && pstk_capture_slot <= PILOT_SLOTS &&
+           (pstk_capture_slot >= 2 || pfslot_armed);
+}
+/* This client's own slot holds its ship's controls: slot k seated or dead; slot 1 its PlayerController. */
+static int pfoot_own_seated(void) {
+    unsigned k = pstk_capture_slot;
+    if (k == 1) {
+        return pnat_controller != NULL;
+    }
+    if (k < 2 || k > PILOT_SLOTS) {
+        return 0;
+    }
+    return pilot_slots[k - 1].dead || vpl_slot_controller(k) != NULL;
+}
+/* This client's own slot k (2..N) walks: players/on_foot/pilot_foot_slots.h. */
+static int pfoot_own_walking(void);
+static int pfslot_armed;
+static int pfslot_own_walking(void);
+/* pstk_space's refresh answer on this client (X4's: the canonical player has a controller). */
+static char pfoot_refresh_answer(char canonical) {
+    return pfoot_k1() && pstk_capture_slot >= 2 ? (char)pfoot_own_seated() : canonical;
+}
+static volatile LONG64 pfoot_k1_unlocked;
+static int pfoot_canon_lock(void) {
+    unsigned char *universe = NULL, *player = NULL, lock = 0;
+    if (pstk_scope_slot || !pnat_base) {
+        return 0;
+    }
+    return read_local(X4B(pnat_base, 0x3d198f8u), &universe, 8) && universe &&
+           read_local(universe + 0x230, &player, 8) && player &&
+           read_local(player + PFOOT_EJECT_LOCK, &lock, 1) && lock;
+}
+/* A SPACE edge on this client that is not to be recorded as its slot's (1), or one that is (0). */
+static int pfoot_space_foreign(unsigned char active) {
+    if (!pfoot_k1()) {
+        return 0;
+    }
+    const unsigned own = pstk_capture_slot, scope = pstk_scope_slot;
+    int foreign = 0;
+    /* The answer to an edge that was not recorded. */
+    if (active ? pfoot_k1_held > 0 : pfoot_k1_held < 0) {
+        pfoot_k1_held = 0;
+        InterlockedIncrement64(&pfoot_k1_ignored);
+        return 1;
+    }
+    if (scope && scope != own) {
+        foreign = 1; /* another slot's stand-up or sit-down, replayed in its scope */
+    } else {
+        /* The edge of another slot's change arrives outside every scope: who holds controls now tells. */
+        uint32_t share = *(volatile uint32_t *)(X4B(pnat_base, 0x2f4b7e4u));
+        if (own >= 2 && share && pfoot_canon_lock()) {
+            --share; /* the canonical player's eject holds that one (pfoot_canon_lock) */
+        }
+        const int holds = own >= 2 ? pfoot_own_seated()
+                                   : (pnat_fn.controller &&
+                                      pnat_fn.controller(X4B(pnat_base, PNAT_CONTROLLER_KEY)) != NULL);
+        /* Whatever clears the enabled byte outside a scope is X4 acting for its own player: client 1 only. */
+        if (!active) {
+            foreign = holds && !share &&
+                      (own >= 2 || *(volatile unsigned char *)(X4B(pnat_base, PFOOT_CONTROLS_ENABLED)));
+        } else {
+            foreign = !scope && !holds;
+        }
+    }
+    if (foreign) {
+        pfoot_k1_held = active ? -1 : 1;
+        InterlockedIncrement64(&pfoot_k1_ignored);
+        return 1;
+    }
+    pfoot_k1_held = 0;
+    return 0; /* a menu, the map, a lock, its own stand-up or seat: this client's own, recorded */
+}
+/* X4's first-person count holds one for the canonical player's seat. While this client's own slot walks and
+ * the canonical player sits, the refresh sees the count without that one. */
+static int
+pfslot_canon_seated(void); /* players/on_foot/pilot_foot_slots.h: X4's own player holds a control position */
+static volatile LONG64 pfoot_k1_unseated;

@@ -324,7 +324,7 @@ O. ORDERING (sorting partly unpatchable; the rest low)
   comparator order and std::list in insertion order (84 simulation insert
   sites): identical as long as the keys are not addresses.
 - Address order: heap addresses differ between processes even on one platform;
-  the Windows gate already replaces those ties (lockstep_ai_schedule.h and
+  the Windows gate already replaces those ties (determinism/scripts/radar/gravidar_round_robin.h and
   others). They need porting, not new work.
 - rand(): Linux 5 sites, none simulation. Both thread-seeding paths also call
   srand (Windows 0x14dd16d into CRT srand 0x1a19238, per-thread state; Linux

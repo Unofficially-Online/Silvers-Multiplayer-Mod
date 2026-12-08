@@ -613,7 +613,7 @@ def plan(s, findings, objects, keep=None, definition=None):
 def active_edit(s, missions):
     """(edits, owner): the copy's edit that takes X4's own active mission away when it is another player's (missions: the
     owners mission_owners() gives, in the same order). X4 saves one active mission, its own player's, and a continue makes it
-    slot 1's. A build before the refusal of another player's mission (lockstep_mission_owners.h mpp_active_keep) could keep
+    slot 1's. A build before the refusal of another player's mission (players/missions/mission_owners.h mpp_active_keep) could keep
     one there: the user's save of 7 Dec held player 2's cadet story as X4's active mission, and after the continue player
     1's HUD led to player 2's satellite. ({}, owner) when it is slot 1's, nobody's or there is none (owner 0)."""
     if s.active is None:

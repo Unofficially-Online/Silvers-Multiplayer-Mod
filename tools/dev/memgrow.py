@@ -1,5 +1,5 @@
 """Memory growth of test X4 clients: one modded client (--solo), a pair at the relay's 150 ms, or plain X4, in the same
-scene, with every X4's memory sampled from outside and the gate's MEMORY rows (lockstep_mem_count.h) from inside.
+scene, with every X4's memory sampled from outside and the gate's MEMORY rows (diagnostics/mem_count.h) from inside.
 
     python tools/dev/memgrow.py overlay --name NAME --dll DLL --session-dir DIR [--plan map|still|battle] [--minutes 6]
                                         [--save-every 0] [--set native_gate_KEY=V ...]

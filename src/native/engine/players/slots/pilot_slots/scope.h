@@ -1,0 +1,391 @@
+/* Pilot slots, part: the slot scope: slot k's player block and X4's universe player swapped in, and back at
+ * the exit with every byte checked; the failure names, and the answers taken at a scope's exit. */
+
+/* ---- Failures ---- */
+
+/* Which check the last pslot_leave failed (NULL: it passed); for the parent check, the parent's runtime ID
+ * and the one the seat expects (pslot_at). A why that ends in "_leave" is named with it
+ * ("drive_leave:parent"). The texts are kept for the session (the whys point at them). */
+static const char *pslot_leave_last;
+static uint64_t pslot_leave_parent_id, pslot_leave_at_id;
+static unsigned pslot_leave_slot;
+static volatile LONG64 pslot_leave_fails;
+#define PSLOT_LEAVE_NAMES 24u
+static struct {
+    const char *why, *check;
+    char text[64];
+} pslot_leave_names[PSLOT_LEAVE_NAMES];
+static void (*pslot_moved_note)(unsigned k); /* pilot_teleport: the parent check failed, did X4 take P_k? */
+static const char *pslot_leave_named(const char *why) {
+    const size_t n = why ? strlen(why) : 0;
+    if (!pslot_leave_last || n < 6 || strcmp(why + n - 6, "_leave")) {
+        return why;
+    }
+    for (unsigned i = 0; i < PSLOT_LEAVE_NAMES; i++) {
+        if (pslot_leave_names[i].why == why && pslot_leave_names[i].check == pslot_leave_last) {
+            return pslot_leave_names[i].text;
+        }
+        if (pslot_leave_names[i].why) {
+            continue;
+        }
+        snprintf(pslot_leave_names[i].text, sizeof(pslot_leave_names[i].text), "%s:%s", why,
+                 pslot_leave_last);
+        pslot_leave_names[i].check = pslot_leave_last;
+        pslot_leave_names[i].why = why;
+        return pslot_leave_names[i].text;
+    }
+    return why;
+}
+static void pslot_async(const char *why) {
+    why = pslot_leave_named(why);
+    if (!strcmp(pslot_why, "-")) {
+        pslot_why = why;
+    }
+    pslot_failed = 1;
+    pnat_async_fail(why);
+}
+static int pslot_fail(const char *why) {
+    why = pslot_leave_named(why);
+    pslot_stage = "failed";
+    if (!strcmp(pslot_why, "-")) {
+        pslot_why = why;
+    }
+    pslot_failed = 1;
+    return 0;
+}
+
+/* ---- Threads and vtables ---- */
+
+static int pslot_frame_thread(void) {
+    return GetCurrentThreadId() == ui_thread;
+}
+static uintptr_t pslot_canonical_vtable(uintptr_t vtable) {
+    for (unsigned k = 2; k <= PILOT_SLOTS; k++) {
+        if (vtable == (uintptr_t)&pslots[k].vt.slots[0]) {
+            /* the running build's vtable */
+            return (uintptr_t)X4B(pnat_base ? pnat_base : image, PSLOT_VTABLE);
+        }
+    }
+    return vtable;
+}
+static int pslot_vtable_is_copy(uintptr_t vtable) {
+    return pslot_canonical_vtable(vtable) != vtable;
+}
+static unsigned pslot_of(const void *controller) {
+    for (unsigned k = 2; controller && k <= PILOT_SLOTS; k++) {
+        if (pslots[k].controller == controller) {
+            return k;
+        }
+    }
+    return 0;
+}
+/* A controller left with its dying ship (pslot_retire): its scoped entries do nothing. */
+static int pslot_is_retired(const void *controller) {
+    for (unsigned k = 2; controller && k <= PILOT_SLOTS; k++) {
+        for (unsigned i = 0; i < PSLOT_RETIRED; i++) {
+            if (pslots[k].retired[i] == controller) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+/* ---- The store ---- */
+
+/* Slot k's walking bank (pilot_foot_slots, native_gate_pilot_foot_slots): swapped with the scope too. */
+static int pfslot_armed;
+static void pfslot_bank_exchange(unsigned k);
+static uint64_t pfslot_bank_hash_live(void);
+static uint64_t pslot_bank_hash;
+/* Live <-> store over the image regions of the scope classes (table order). */
+static int pslot_exchange(unsigned char *store, unsigned length) {
+    unsigned n = 0;
+    for (unsigned i = 0; i < VPL_REGION_COUNT; i++) {
+        const vpl_region *r = &vpl_regions[i];
+        if (r->base != VPL_BASE_IMAGE || !(PSLOT_CLASSES >> r->cls & 1u)) {
+            continue;
+        }
+        if (n + r->size > length) {
+            return -1;
+        }
+        volatile unsigned char *at = X4B(pnat_base, r->offset);
+        for (unsigned j = 0; j < r->size; j++) {
+            unsigned char t = at[j];
+            at[j] = store[n + j];
+            store[n + j] = t;
+        }
+        n += r->size;
+    }
+    return n == length ? (int)n : -1;
+}
+/* Diagnostics: FNV of slot k's stored input bank 0x2f4b750..0x2f4b7a0 (floats only), comparable between
+ * clients; 0 when the layout does not hold it in one region. */
+static uint32_t pslot_bank_fnv(const pslot_slot *s) {
+    unsigned n = 0;
+    for (unsigned i = 0; i < VPL_REGION_COUNT; i++) {
+        const vpl_region *r = &vpl_regions[i];
+        if (r->base != VPL_BASE_IMAGE || !(PSLOT_CLASSES >> r->cls & 1u)) {
+            continue;
+        }
+        if (r->offset <= 0x2f4b750u && r->offset + r->size >= 0x2f4b7a0u && n + r->size <= s->length) {
+            uint32_t h = 2166136261u;
+            const unsigned char *p = s->store + n + (0x2f4b750u - r->offset);
+            for (unsigned j = 0; j < 0x50u; j++) {
+                h = (h ^ p[j]) * 16777619u;
+            }
+            return h;
+        }
+        n += r->size;
+    }
+    return 0;
+}
+/* One byte of slot k's stored bank by its RVA, 0 when slot k has no seat or the layout does not hold it. */
+static int pslot_bank_u8(unsigned slot, unsigned rva, unsigned char *out) {
+    unsigned n = 0;
+    if (slot < 2 || slot > PILOT_SLOTS || !pslots[slot].seated) {
+        return 0;
+    }
+    for (unsigned i = 0; i < VPL_REGION_COUNT; i++) {
+        const vpl_region *r = &vpl_regions[i];
+        if (r->base != VPL_BASE_IMAGE || !(PSLOT_CLASSES >> r->cls & 1u)) {
+            continue;
+        }
+        if (r->offset <= rva && rva < r->offset + r->size && n + r->size <= pslots[slot].length) {
+            *out = pslots[slot].store[n + (rva - r->offset)];
+            return 1;
+        }
+        n += r->size;
+    }
+    return 0;
+}
+static unsigned char *pslot_own_player(unsigned slot) {
+    return slot >= 2 && slot <= PILOT_SLOTS ? pslots[slot].player : NULL;
+}
+static uint64_t pslot_hash(void) {
+    uint64_t h = 0xcbf29ce484222325ULL;
+    for (unsigned i = 0; i < VPL_REGION_COUNT; i++) {
+        const vpl_region *r = &vpl_regions[i];
+        if (r->base == VPL_BASE_IMAGE && (PSLOT_CLASSES >> r->cls & 1u)) {
+            h = vpl_fnv((const unsigned char *)(X4B(pnat_base, r->offset)), r->size, h);
+        }
+    }
+    return h;
+}
+/* Slot k's first block: SIM from the canonical block (identical on every client),
+ * DEVICE zero, LOCAL fixed (controls started 0x2f4b7e0 = 1, no deactivation share,
+ * PlayerController contexts requested 0x2f4b829 = 1). */
+static unsigned pslot_store_init(unsigned char *store) {
+    unsigned n = 0;
+    for (unsigned i = 0; i < VPL_REGION_COUNT; i++) {
+        const vpl_region *r = &vpl_regions[i];
+        if (r->base != VPL_BASE_IMAGE || !(PSLOT_CLASSES >> r->cls & 1u)) {
+            continue;
+        }
+        if (n + r->size > VPL_BLOCK_MAX) {
+            return 0;
+        }
+        if (r->cls == VPL_SIM) {
+            memcpy(store + n, (const void *)(X4B(pnat_base, r->offset)), r->size);
+        } else {
+            memset(store + n, 0, r->size);
+        }
+        if (r->offset == 0x2f4b7e0u || r->offset == 0x2f4b829u) {
+            store[n] = 1;
+        }
+        n += r->size;
+    }
+    return n;
+}
+
+/* ---- Answers at a scope's exit ---- */
+
+static unsigned char pslot_assist(void *controller) {
+    void **vtable = *(void ***)controller;
+    return ((unsigned char (*)(void *, unsigned char))vtable[49])(controller, 0);
+}
+/* The global part of d8dd50 (the +0xd1 test stays live): autopilot, or no flight
+ * control with assist outside a highway. Read in the scope that owns the globals. */
+static unsigned char pslot_global_part(void *controller) {
+    if (*(volatile uint64_t *)(X4B(pnat_base, PNAT_AUTOPILOT))) {
+        return 1;
+    }
+    return !*PNAT_U8(PNAT_FLIGHT) && pslot_assist(controller) && !*PNAT_U8(PNAT_HIGHWAY);
+}
+/* The same parts as bits (status s<k>=): a slot whose answer differs between clients names its part. */
+static unsigned pslot_global_parts(void *controller) {
+    return (*(volatile uint64_t *)(X4B(pnat_base, PNAT_AUTOPILOT)) ? 1u : 0u) |
+           (*PNAT_U8(PNAT_FLIGHT) ? 2u : 0u) | (pslot_assist(controller) ? 4u : 0u) |
+           (*PNAT_U8(PNAT_HIGHWAY) ? 8u : 0u);
+}
+/* native_gate_pilot_first_stores: every client takes an absent slot's first store from the same canonical
+ * block at the take (pslot_seat_all), and the saver carries every first store to a joiner. */
+static int pslot_first_stores;
+static LONG64 pslot_first_absent, pslot_take_flags;
+/* A take holds the flight control byte the bank reset reads from this client's own input object at the slot's
+ * own value, and puts it back after the take (pslot_seat_ship: with that option, and at every later seat). */
+#define PSLOT_TAKE_INPUT 0x6cf1560u
+#define PSLOT_TAKE_FLIGHT_FLAG 0xce0u
+/* Slot k's answers for readers outside its scope: the stock getters run in the scope that
+ * owns the state, at its exit; the state changes only inside it. */
+static void pslot_take_answers(pslot_slot *s) {
+    void **vtable = *(void ***)s->controller;
+    s->assist[0] = ((unsigned char (*)(void *, unsigned char))vtable[49])(s->controller, 0);
+    s->assist[1] = ((unsigned char (*)(void *, unsigned char))vtable[49])(s->controller, 1);
+    s->agent_mode = ((unsigned char (*)(void *))vtable[50])(s->controller);
+    s->no_highway = !*PNAT_U8(PNAT_HIGHWAY);
+    memcpy(&s->throttle, (const void *)(X4B(pnat_base, 0x2f4b764u)), 4);
+}
+static void pslot_set_routes(pslot_slot *s, int live) {
+    for (unsigned i = 0; i < 3; i++) {
+        InterlockedExchangePointer(&s->vt.route[i], live           ? pslot_fn.original[i]
+                                                    : s->authority ? pslot_fn.agent[i]
+                                                                   : pslot_fn.player[i]);
+    }
+}
+
+/* ---- Enter and leave ---- */
+
+static void mpp_active_enter(unsigned k, int presentation);
+static void mpp_active_leave(unsigned k, int keep); /* players/missions/mission_owners.h */
+static void rsch_slot_enter(unsigned k);
+static void rsch_slot_leave(unsigned k); /* players/factions/research_owner.h */
+static int pslot_enter(unsigned k) {
+    pslot_slot *s = k >= 2 && k <= PILOT_SLOTS ? &pslots[k] : NULL;
+    unsigned char *universe = NULL, *now = NULL;
+    if (!s || !s->player || !s->length || pstk_scope_slot || pres_open || !pslot_frame_thread() ||
+        !vpl_reentry_clear(pnat_base) || !read_local(X4B(pnat_base, VPL_UNIVERSE), &universe, 8) ||
+        !universe || !read_local(universe + VPS_SINGLETON, &now, 8) || !now || now != pslot_p1) {
+        if (s) {
+            InterlockedIncrement64(&s->refused);
+        }
+        return 0;
+    }
+    /* The canonical controller only while it is X4's live one (X4 deletes it at an eject, a stand-up). */
+    {
+        unsigned char *canonical = pnat_controller;
+        if (canonical && (!pnat_fn.controller || (unsigned char *)pnat_fn.controller(
+                                                         X4B(pnat_base, PNAT_CONTROLLER_KEY)) != canonical)) {
+            canonical = NULL;
+            InterlockedIncrement64(&pslot_canonical_gone);
+        }
+        pslot_g1 = canonical ? pslot_global_part(canonical) : 0;
+    }
+    pslot_scope_hash = pslot_hash();
+    if (pslot_exchange(s->store, s->length) < 0) {
+        InterlockedIncrement64(&s->refused);
+        return 0;
+    }
+    if (pfslot_armed) {
+        pslot_bank_hash = pfslot_bank_hash_live();
+        pfslot_bank_exchange(k);
+    }
+    *(unsigned char *volatile *)(universe + VPS_SINGLETON) = s->player;
+    pstk_scope_slot = k;
+    InterlockedExchange(&pslot_in_scope, 1);
+    pslot_post_enter(k, s); /* ship k's pilot post answers P_k inside the scope */
+    mpp_active_enter(k, 0); /* slot k's active mission (players/missions/mission_owners.h) */
+    rsch_slot_enter(k); /* a slot of X4's player faction reads and adds to the one shared research list */
+    if (s->controller) {
+        pslot_set_routes(s, 1);
+    }
+    InterlockedIncrement64(&s->scopes);
+    return 1;
+}
+static int pslot_leave(unsigned k) {
+    pslot_slot *s = &pslots[k];
+    unsigned char *universe = NULL, *now = NULL, *parent = NULL;
+    void *vector[3];
+    int ok = 1;
+    const char *bad = NULL;
+    if (k < 2 || k > PILOT_SLOTS || pstk_scope_slot != k || !pslot_frame_thread()) {
+        pslot_leave_last = "scope";
+        InterlockedIncrement64(&pslot_leave_fails);
+        return 0;
+    }
+    if (!read_local(X4B(pnat_base, VPL_UNIVERSE), &universe, 8) || !universe ||
+        !read_local(universe + VPS_SINGLETON, &now, 8) || now != s->player) {
+        ok = 0;
+        bad = "singleton";
+    }
+    memcpy(&parent, s->player + 0x70, 8);
+    memcpy(vector, s->player + 0x308, sizeof(vector));
+    if (parent != pslot_at(s)) {
+        ok = 0;
+        if (!bad) {
+            bad = "parent";
+        }
+        pslot_leave_parent_id = pslot_leave_at_id = 0;
+        if (parent) {
+            (void)read_local(parent + 8, &pslot_leave_parent_id, 8);
+        }
+        if (pslot_at(s)) {
+            (void)read_local(pslot_at(s) + 8, &pslot_leave_at_id, 8);
+        }
+    }
+    if (vector[0] != (void *)&s->vector[0] || vector[1] != (void *)&s->vector[s->post + 1]) {
+        ok = 0;
+        if (!bad) {
+            bad = "vector";
+        }
+    }
+    if (!vpl_reentry_clear(pnat_base)) {
+        ok = 0;
+        if (!bad) {
+            bad = "reentry";
+        }
+    }
+    if (s->controller) {
+        s->authority = pslot_global_part(s->controller);
+        s->auth_parts = pslot_global_parts(s->controller);
+        pslot_take_answers(s);
+        pslot_set_routes(s, 0);
+    }
+    pslot_post_leave(k, s);
+    mpp_active_leave(k, 1);
+    rsch_slot_leave(k);
+    if (universe) {
+        *(unsigned char *volatile *)(universe + VPS_SINGLETON) = pslot_p1;
+    }
+    if (pslot_exchange(s->store, s->length) < 0) {
+        ok = 0;
+        if (!bad) {
+            bad = "store";
+        }
+    }
+    if (pfslot_armed) {
+        pfslot_bank_exchange(k);
+        if (pfslot_bank_hash_live() != pslot_bank_hash) {
+            ok = 0;
+            if (!bad) {
+                bad = "bank";
+            }
+        }
+    } /* the canonical walking bank back */
+    pstk_scope_slot = 0;
+    InterlockedExchange(&pslot_in_scope, 0);
+    if (pslot_hash() != pslot_scope_hash) {
+        ok = 0;
+        if (!bad) {
+            bad = "hash";
+        }
+    } /* the canonical bytes came back unchanged */
+    pslot_leave_last = ok ? NULL : bad;
+    if (!ok) {
+        InterlockedIncrement64(&pslot_leave_fails);
+        pslot_leave_slot = k;
+        if (bad && !strcmp(bad, "parent") && pslot_moved_note) {
+            pslot_moved_note(k); /* X4 connected P_k? named there (stop 222) */
+        }
+    }
+    return ok;
+}
+/* pslot_enter's conditions without entering (pilot_foot_body asks it from inside X4's KillRecursive). */
+static int pslot_can_enter(unsigned k) {
+    pslot_slot *s = k >= 2 && k <= PILOT_SLOTS ? &pslots[k] : NULL;
+    unsigned char *universe = NULL, *now = NULL;
+    return s && s->player && s->length && !pstk_scope_slot && !pres_open && pslot_frame_thread() &&
+           pnat_base && vpl_reentry_clear(pnat_base) &&
+           read_local(X4B(pnat_base, VPL_UNIVERSE), &universe, 8) && universe &&
+           read_local(universe + VPS_SINGLETON, &now, 8) && now == pslot_p1;
+}

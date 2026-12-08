@@ -1,0 +1,868 @@
+# GENERATED from the reshape inventory (names.tsv) by tools/dev/native_x4_names.py --write-data.
+# Edit names in the inventory or tell x4gen; a section here continues the one of that name in data/.
+
+class character
+function properties  0x5a3e40  status=proposed  -- pin 0xc1 bytes sha 079531847363ec3d...
+field chair_config  0x368  status=proposed  -- the character's chair config (NULL none)
+
+class character_animation
+const motion_key_index_mask  0xffffff  status=proposed  -- motion word: 24-bit index, type byte at bits 32..39
+
+class character_class
+function animation_active  0x129ff00  pin=0  status=proposed  -- vfunc 26: is the animation still active
+function animation_remaining  0x129fff0  pin=0  status=proposed  -- vfunc 27: remaining time (control +0x54)
+slot animation_active  26  status=proposed  -- first of the three answer slots (26, 27, 28)
+global vtable  0x2c90ac8  status=audited  -- XGfx::SCharacterBaseClass vftable (slots 26..28 swapped)
+
+class character_instance_data
+field draw_distance  0x60  status=proposed  -- a float only the body's drawing writes; idle starts only below 8.0 (comment only)
+field view  0x230  status=proposed  -- second hop to the float +0x60 (comment only)
+
+class character_library
+function find_definition  0x98c5c0  status=proposed  -- pin 0x141 bytes sha b54d1e77690836d5...
+site find_definition_entry  0x98c5c0  in=find_definition  status=proposed  -- entry 5 bytes 48 89 5c 24 08 (mov [rsp+8],rbx) -> jmp stub; head on a trampoline
+
+class character_virtual
+field system  0x18  status=verified  -- JPH::CharacterVirtual's PhysicsSystem (VSC_CV_SYSTEM)
+field inner_body  0x180  status=verified  -- uint32: its inner body ID, -1 none (VSC_CV_INNER)
+
+class character_wrapper
+field scene  0x8  status=proposed  -- the scene the character was made in
+
+class conversation_finished_event
+rva get_type  0x7c8470  status=proposed  -- GetType, vtable slot 1
+function dispatch  0x9c7680  pin=0  status=verified  -- Dispatch, vtable slot 2 (hooked)
+global vtable  0x2ba7e50  status=verified  -- U::ConversationFinishedEvent vtable
+
+class conversation_manager
+pin start_from_menu_idle_test  0x276b01  len=0x26  status=proposed  -- pin 0x26 bytes inside StartConversationFromMenu (0x276980+0x181): idle test +0x1a0 == 1 (sha 7a1c6259cfaed643...)
+function state_writer  0x11784a2  pin=0xc0  status=proposed  -- pin 0xc0 bytes inside 0x1178480: writes +0x80 and +0x1a0 (sha 92bf0ee94059bde5...)
+function post_finished  0x1176a40  pin=0  status=proposed  -- posts the finished event as a due event (comment only)
+function move  0x1177d60  pin=0  status=verified  -- comment only: Conv::ConversationManager::Move
+function cancel  0x1179b10  pin=0  status=proposed  -- ConversationManager::CancelConversation(manager, force); pinned 0x39
+const state_idle  0x1  status=proposed  -- manager state value 1 = idle
+field current  0x80  status=verified  -- the current conversation (nonzero while one runs)
+field state  0x1a0  status=verified  -- int32 state; 1 = idle
+field menu_open  0x1a5  status=verified  -- manager mark after open_conversation_menu (comment only)
+field request  0x1c0  status=verified  -- comment only: the queued start request
+site move_remove_notification_site  0x1177f22  in=move  kind=call  target=0x157860  status=proposed  -- Move's call of the notification remove at the conversation's end (comment only)
+site move_make_notification_site  0x117800a  in=move  kind=call  target=0x156980  status=proposed  -- Move's call of the Notification constructor (comment only)
+site move_add_notification_site  0x11781d3  in=move  kind=call  target=0x156f30  status=proposed  -- Move's call of the add with the notification in RCX (MDV_CONV_SITE), redirected to mdv_conv_add
+global instance  0x38ee230  status=verified  -- pointer to the conversation manager
+global instance_38f0a60  0x38f0a60  status=verified  -- Conv::ConversationManager*
+global system_up  0x38f0a68  status=verified  -- set while the conversation system is up
+
+class conversation_next_section_event
+rva get_type  0x7c7ba0  status=proposed  -- GetType, vtable slot 1
+function dispatch  0x9c7040  pin=0  status=verified  -- Dispatch, vtable slot 2 (hooked)
+global vtable  0x2ba7e18  status=verified  -- U::ConversationNextSectionEvent vtable
+
+class conversation_returned_to_section_event
+rva get_type  0x5be920  status=proposed  -- GetType, vtable slot 1
+function dispatch  0x9c7410  pin=0  status=verified  -- Dispatch, vtable slot 2 (hooked)
+global vtable  0x2ba7e88  status=verified  -- U::ConversationReturnedToSectionEvent vtable
+
+class conversation_started_event
+rva get_type  0x7c7610  status=proposed  -- GetType, vtable slot 1 (compared at arming)
+function dispatch  0x9c6df0  pin=0  status=verified  -- Dispatch, vtable slot 2 (hooked)
+global vtable  0x2ba7f30  status=verified  -- U::ConversationStartedEvent vtable
+
+class crew_transfer_info2
+const ui_crew_transfer_entry_size  0x20  status=proposed  -- CrewTransferInfo2 entry (static assert); the info is 48 bytes
+
+class entity
+pin handle_change_room  0x55d2a0  len=0x26b  status=proposed  -- pin 0x26b bytes sha 5a8c319516da4770...
+pin walkable_room  0x75b5f0  len=0x184  status=proposed  -- pin 0x184 bytes sha c5003016ebb044f2... (same pin in pilot_foot_doors)
+rva get_owner  0x4b7680  status=proposed  -- slot 706: +0x2c8 else +0x2c0 (PSS_OWNER_FN); pinned, 0x14 bytes
+function construct  0x551d70  pin=0  status=proposed  -- Entity base constructor; pinned 583
+function connect_to  0x553660  pin=0  status=proposed  -- comment only: ConnectTo's Entity vtable slot 624; moves the crowd agent between walkables
+function handle_change_room_55d2a0  0x55d2a0  pin=0  status=proposed  -- U::Entity vfunc 24: (self, target, time, room, offset, a, b) reparents into the room
+function action_container  0x55d9b0  pin=0  status=proposed  -- U::Entity's action list (slot 615) (comment only)
+function remove_crowd_agent  0x55deb0  pin=0  status=proposed  -- comment only: takes the entity's agent out of the old crowd (calls 0x10869d0)
+function add_crowd_agent  0x55e0a0  pin=0  status=proposed  -- comment only: Entity vtable slot 938, dtCrowd::addAgent in the walkable's crowd
+function walkable_room_75b5f0  0x75b5f0  pin=0  status=proposed  -- (entity, out, 1): the walkable an entity stands in
+function feet_place  0xd82750  pin=0  status=proposed  -- comment only: place minus the capsule (feet)
+const class_entity  0x2c  status=proposed  -- comment only: class ID of the registry entities asked
+const flag_no_trigger  0x200  status=proposed  -- entity flag (at +0x3d0) the presence test refuses
+slot set_place  653  status=verified  -- comment only: vtable +0x1468 sets the place in the same room
+field owner  0x2c0  status=verified  -- the owner faction slot 706 answers without a cover (comment only)
+slot has_cover_vslot  705  status=verified  -- Entity slot 705: +0x2c8 != 0
+slot get_owner  706  status=verified  -- Entity vtable slot 706: the cover if any, else the owner (PSS_OWNER_SLOT)
+slot cover_vslot  707  status=verified  -- Entity slot 707: the cover owner (+0x2c8)
+field cover  0x2c8  status=verified  -- Entity +0x2c8: the cover owner
+field blackboard  0x330  status=verified  -- Entity +0x330: the blackboard tree's header (+8 its root)
+slot add_crowd_agent  938  status=verified  -- comment only: Entity vtable slot asking for a crowd agent
+field control_post  0x3c0  status=verified  -- control link +0x3c0, post +0x3c8, flags +0x3d0
+field flags  0x3d0  status=verified  -- entity flags; bit 0x200 = never opens a door
+field crowd_agent_index  0x420  status=verified  -- int32 index of the entity's crowd agent, -1 none
+field is_player  0xf79  status=proposed  -- agent +0xf79: 1 when the entity is X4's player
+global vtable  0x2ad3458  status=verified  -- vtable of U::Entity
+
+class entity_speak_data
+pin speak_next_line_block  0x561340  len=0x6c6  status=proposed  -- SpeakNextLine body from +0x10, 0x6c6 bytes, sites reset before hashing
+pin on_speak_finished_body  0x5625a0  len=0x523  status=proposed  -- OnSpeakFinished from +0x10 (after the entry patch), 0x523 bytes
+function tick_head  0x563d30  pin=0x150  status=audited  -- first 0x150 bytes of the ticker (up to the deadline word)
+pin tick_middle  0x563e90  len=0x120  in=tick_head  status=proposed  -- ticker 0x563e90..+0x120 (between the deadline and ready words)
+pin tick_tail  0x563fc0  len=0x383  in=tick_head  status=proposed  -- ticker 0x563fc0..+0x383 (after the ready word)
+function interrupt  0x55c9d0  pin=0  status=proposed  -- interruptions of a line (InterruptSpeakAction and friends) (comment only)
+function speak_next_line  0x561330  pin=0  status=proposed  -- U::EntitySpeakData::SpeakNextLine(this): starts the voice; pinned head, 0x40 bytes (also comment lines 5, 31, 107)
+function request  0x561a10  pin=0  status=proposed  -- the request to speak (lines, priority, interrupt, recipient, source, flags, text); entry hooked; pinned, 0x8a bytes
+function on_speak_finished  0x562590  pin=0  status=proposed  -- U::EntitySpeakData::OnSpeakFinished(this, interrupted); entry hooked (rows only) (also comment line 595)
+function cut  0x562ba0  pin=0  status=proposed  -- (speak data, priority): ends its line unless its priority is above (state 8); pinned, 0x4e bytes
+function update_subtitle  0x563a10  pin=0  status=proposed  -- the subtitle update that calls the picker (comment only)
+rva pick_subtitle  0x563bb0  status=proposed  -- picks the HUD's subtitle line from the set of text lines; replaced whole; pinned, 0xb0 bytes (also comment line 179)
+function set_insert  0x5b65f0  pin=0  status=proposed  -- inserts a speak data into the set of text lines (comment only)
+rva text_duration  0x1263650  status=audited  -- the text duration function (characters x 0.08 s x language factor + 0.6 s)
+const state_waiting_for_audio  0x3  status=proposed  -- speak state 3: waiting for the sound's length
+const state_voiced_line_playing  0x5  status=audited  -- a voiced line still playing
+const tick_store_duration_site_size  0x7  status=proposed  -- offset of the jmp inside the patched word (unwind entry NPC_READY_WORD+7)
+field entity  0x8  status=verified  -- runtime ID of the speaking entity
+field state  0x10  status=audited  -- the speak data's state (also lines 258, 351, 439)
+field voice_handle  0x14  status=audited  -- the voice sound's handle; 0 for a text line (also comment line 178, line 656)
+field duration  0x18  status=audited  -- line duration (double), the store the stub repeats
+field line_start  0x20  status=audited  -- the line's start on the unpaused clock (also lines 613, 656, 668)
+field page  0x28  status=audited  -- text page of the line (u32)
+field line  0x2c  status=audited  -- text line id (u32)
+field offset  0x30  status=verified  -- the line's offset (rows only)
+field lines  0x38  status=verified  -- the line vector {begin, end} (+0x40 its end; also line 615)
+field line_index  0x50  status=verified  -- the index of the line in progress (also line 613)
+field variant  0x54  status=proposed  -- the line's variant (rows only)
+field priority  0x58  status=verified  -- the line's priority (also lines 413, 487, 531)
+field npc_to_npc  0x5e  status=proposed  -- byte: a line between two NPCs (also lines 393, 439)
+field subtitle_waiting  0x60  status=verified  -- byte the picker's second choice requires clear
+field subtitle_hidden  0x61  status=proposed  -- byte the picker skips unless state 4 (also comment line 185)
+field flags  0x90  status=audited  -- three flag bytes (timer, interruption)
+const subtitle_skipped_states  0xc5  status=proposed  -- bit mask of states the picker leaves out: 0, 2, 6, 7
+const speak_next_line_block_size  0x6c6  status=proposed  -- pinned block length
+site speak_next_line_clock_read_site  0x561392  in=speak_next_line  status=proposed  -- SpeakNextLine reads the unpaused clock as the line's start (pinned movsd, rip displacement)
+const speak_next_line_voice_branch_site  0x56163b  status=proposed  -- the je that starts the voice sound; speak_timer's second site, two nops when muted (comment only)
+site speak_next_line_mute_site  0x56163b  in=speak_next_line  status=proposed  -- je rel8 past the voice sound start (+0x30b); speech_local patches it to two nops
+site speak_next_line_sound_path_site  0x5617cd  in=speak_next_line  status=proposed  -- jne rel8 to the sound path in SpeakNextLine (+0x49d); patched to two nops
+site speech_request_entry_site  0x561a10  in=request  status=proposed  -- 5-byte jmp at the entry to thunk 1216; original bytes in thunk_emit.h
+const request_refused_site  0x561e87  status=proposed  -- the request's refusal path (comment only)
+const request_first_walk_block  0x561fcd  status=proposed  -- the request's first walk; pinned, 0x73 bytes (also comment line 487)
+site request_first_walk_test_site  0x562028  status=proposed  -- cmp r10d,7 / je 0x562040 (5 bytes); becomes a jmp to the stub
+const request_first_walk_compare_site  0x562032  status=proposed  -- X4's jl 0x561e87 after its priority compare; the stub jumps back there
+const request_first_walk_next_site  0x562040  status=proposed  -- the walk's in-order step; the stub's skip target
+const request_cut_walk_block  0x562098  status=proposed  -- the cut walk's empty test and acceptance; pinned, 0x79 bytes
+const request_cut_accept_site  0x5620a1  status=proposed  -- X4's acceptance in the cut walk, to 0x5620d9 (comment only; also line 437)
+const request_cut_next_block  0x5621e6  status=proposed  -- the walk's climb, the loop's end and the call; pinned, 0x31 bytes (with X4's call bytes)
+site request_cut_call_site  0x562212  kind=call  target=0x562ba0  status=proposed  -- the request's call of 0x562ba0 for the line its walk met; re-pointed
+site request_speak_next_line_call_site  0x562575  kind=call  target=0x561330  status=proposed  -- a call of SpeakNextLine in the request; re-pointed
+site on_speak_finished_speak_next_line_call_site  0x5628cb  in=on_speak_finished  kind=call  target=0x561330  status=proposed  -- a call of SpeakNextLine in OnSpeakFinished; re-pointed
+site tick_audio_finished_site  0x563e80  in=tick_head  status=proposed  -- 16 bytes in the speech ticker (+0x150); jmp at +5 and 3 nops over cmp dword [r10+0x128],0xb
+site tick_store_duration_site  0x563fb0  in=tick_head  status=proposed  -- 16 bytes in the speech ticker (+0x280); jmp at +7 over movsd [rdi+0x18],xmm1
+const tick_store_duration_continue  0x563fbc  status=proposed  -- where the stub jumps back after the original store
+site tick_clock_read_site  0x5640d4  in=tick_head  status=proposed  -- the 0.05 s speech ticker reads the clock to end a line (pinned movsd)
+site tick_speak_next_line_call_site  0x564108  in=tick_head  kind=call  target=0x561330  status=proposed  -- a call of SpeakNextLine in the 0.05 s ticker 0x563d30; re-pointed
+global set  0x2f57660  status=verified  -- the speak data set's header (its end) (also comment lines 179, 394)
+global set_first  0x2f57680  status=verified  -- pointer to the speak data set's first node
+
+class npc
+pin move_player_on_foot_test  0x6bc494  len=0x2e  status=proposed  -- pin 0x2e bytes over cmp [rcx+0x6ab8],eax; sete; test; je; the attention test's jl (sha 66cf43bd1a4ca94d...)
+function stamp_animation_times  0x6bd830  status=proposed  -- SHA-256 pin of its 256 bytes (37a40a4e...)
+function draw  0x6bec90  pin=0x40  status=proposed  -- pin first 0x40 bytes sha 81786975fb288cff...
+pin draw_body_lea  0x6bee87  len=0x7  in=draw  status=proposed  -- pin lea r14,[r15+0x4e0], sha 1732964622081cdf...
+pin greeting_test_player_transform_call  0x6c5793  len=0x20  status=proposed  -- pin window 0x20 bytes around the call
+function setup_entity  0x6c65c0  status=proposed  -- SHA-256 pin of its 2880 bytes (5a2f095f...)
+function speak  0x55c750  pin=0  status=proposed  -- Speak (comment only)
+function move  0x6bc420  pin=0  status=proposed  -- comment only: NPC::Move (vtable slot 674)
+function start_animation  0x6bd160  pin=0  status=proposed  -- animation state from its character
+function activate  0x6bf470  pin=0  status=proposed  -- U::NPC slot 619: builds the person's body when its object turns active; pinned, 0x40 bytes (also line 113)
+function clothing_theme_for_faction  0x6bf530  pin=0  status=proposed  -- clothing theme of (NPC, faction) (PSS_CLOTHING_FN); pinned, 0x155 bytes; continued
+function greeting_test  0x6c5690  pin=0  status=proposed  -- an NPC's greeting test (from NPC::Move at 0x6bc6f9)
+const flag_at_post  0x40  status=proposed  -- comment only: crew-at-a-post flag; NPCs without it open no door
+const class_npc  0x48  status=proposed  -- class id of an NPC entity
+slot clothing_theme  179  status=verified  -- NPC vfunc 179 calls the clothing reader (comment only)
+const stamp_animation_times_size  0x100  status=proposed  -- pinned length, 256 bytes
+slot activate  619  status=verified  -- slot 619 of U::NPC's vtable (also comment line 107)
+field reference_slots  0x308  status=verified  -- reference slot vector
+field active  0x370  status=proposed  -- active flag
+slot controlled  906  status=verified  -- controlled test 0x6c71f0 (watch)
+field skill_packed  0x3d6  status=verified  -- packed skill byte (piloting in the high nibble)
+field body  0x4e0  status=verified  -- the BodyClass inside a U::NPC (the draw's lea r14,[r15+0x4e0] at 0x6bee87)
+field animation_state  0x5a0  status=verified  -- animation state
+field stamps  0x5b0  status=verified  -- behaviour stamps +0x5b0..+0x5e0
+field next_greeting_time  0x5d8  status=proposed  -- the next greeting test's time (comment only)
+field physics_body  0x5f0  status=verified  -- comment only: the person's physics body (click/pick target)
+const setup_entity_size  0xb40  status=proposed  -- pinned length, 2880 bytes
+site move_player_on_foot_test_6bc49a  0x6bc49a  in=move  status=proposed  -- 5 bytes 0f 94 c0 84 c0 (sete al; test al,al) -> call stub that ORs the any-player-walks cell
+const move_player_on_foot_branch  0x6bc49f  status=proposed  -- comment only: the je after the patched bytes that reads the flags
+const move_greeting_draw_site  0x6bc6d7  status=proposed  -- NPC::Move's draw of the next greeting test's time (comment only)
+site stamp_animation_times_random_call_site  0x6bd8f8  in=stamp_animation_times  kind=call  target=0x14ddc90  status=verified  -- original bytes of the call of FloatState (5 bytes; return address 0x6bd8fd), rechecked per call
+site draw_queue_body_call  0x6bf405  in=draw  kind=call  target=0x382a70  status=verified  -- the NPC draw's call of QueueRenderObjects, redirected to a wrapper (near-page stub at 0xf60)
+const render_lookup_return_site  0x6bf40a  status=proposed  -- a render-scope lookup's stack (comment only)
+site clothing_theme_for_faction_entry  0x6bf530  in=clothing_theme_for_faction  status=proposed  -- original bytes (5) mov [rsp+8],rbx (pss_mov_rbx; also the illegal reader's entry)
+site clothing_theme_for_faction_after_entry  0x6bf535  in=clothing_theme_for_faction  status=proposed  -- behind the first instruction (PSS_CLOTHING_STOCK)
+site clothing_theme_for_faction_default_path  0x6bf59d  in=clothing_theme_for_faction  status=proposed  -- the NPC macro's default theme path (PSS_CLOTHING_DEFAULT)
+site clothing_theme_for_faction_theme_path  0x6bf5ad  in=clothing_theme_for_faction  status=proposed  -- r9 = the theme, rbx the faction, rdi the NPC, frame set up (PSS_CLOTHING_GO)
+site greeting_test_player_transform_call_6c579d  0x6c579d  in=greeting_test  kind=call  target=0x3dde10  status=proposed  -- call GetWorldTransform(player, m, npc, 0)
+site greeting_test_view_word_test  0x6c5c40  in=greeting_test  status=proposed  -- the 10 bytes after the test opcode (0xf7 at 0x6c5c3f): published bit -> live byte
+site greeting_test_npc_transform_call  0x6c5c90  in=greeting_test  kind=call  target=0x3dde10  status=proposed  -- call GetWorldTransform(other, m, npc, 0)
+site setup_entity_set_movement_call_site  0x6c6e54  in=setup_entity  status=proposed  -- original bytes of the virtual call of slot 829 (call [rax+0x19e8]) (6 bytes; return address 0x6c6e5a), rechecked per call
+global vtable  0x2b38a48  status=verified  -- U::NPC virtual table
+
+class npc_animation_state
+field index  0x1f0  status=proposed  -- animation index
+
+class npc_created_event
+field npc  0x18  status=verified  -- the NPC's runtime ID
+global vtable  0x2baa930  status=verified  -- vtable of U::NPCCreatedEvent
+
+class npc_generator
+function run  0xc76bc0  pin=0  status=proposed  -- NPC generator, a caller of the clothing reader (comment only)
+
+class npc_speech
+site speak_next_line  0x561330  in=entity_speak_data.speak_next_line  status=proposed  -- bytes=48 8b c4 48 89 58 10; NPC_SPEAK_ENTRY (0x561330 SpeakNextLine) prologue, thunk 1152
+site on_finished  0x562590  in=entity_speak_data.on_speak_finished  status=proposed  -- bytes=48 89 5c 24 18; NPC_FINISH_ENTRY (0x562590 OnSpeakFinished) prologue, thunk 1280
+site deadline_resume  0x563e93  in=entity_speak_data.tick_head  status=proposed  -- inside 0x563d30 (+0x163): where the NPC deadline stub resumes X4
+site deadline_pending  0x563f58  in=entity_speak_data.tick_head  kind=call  target=0x4b5e50  status=proposed  -- inside 0x563d30 (+0x228): the deadline stub's third exit
+site deadline_finished  0x563f71  in=entity_speak_data.tick_head  status=proposed  -- inside 0x563d30 (+0x241): the deadline stub's second exit
+site ready_resume  0x563fbc  in=entity_speak_data.tick_head  status=proposed  -- inside 0x563d30 (+0x28c): where the NPC ready stub resumes X4
+
+class player
+function add_research  0x154840  status=proposed  -- pin 105 bytes sha 95e840fa226e9185...
+pin get_up  0x1aba30  len=0xee  status=proposed  -- pin 0xee bytes over GetUp (sha 660225ab26c7338f...)
+pin set_taxi_waits_for_player  0x1b9980  len=0x2d  status=proposed  -- pin 0x2d bytes sha b850380e6b515d82...
+pin set_trade_loop_cargo_reservation  0x1b99b0  len=0x2d  status=proposed  -- pin 0x2d bytes sha 4b29fe0d380c7717...
+pin set_global_loadout_level  0x1dcf40  len=0x2c  status=proposed  -- pin 0x2c bytes sha 5b10946d5bb1cbeb...
+pin set_ships_wait_for_player  0x1f0e70  len=0x2d  status=proposed  -- pin 0x2d bytes sha b2cd532721ef3290...
+pin construct_hazard_stores  0x6fae1b  len=0x26  status=proposed  -- the constructor -1.0 stores into +0x8a4d8..+0x8a4f8
+pin constructor_first_deadline_block  0x6fae62  len=0x37  status=proposed  -- Player constructor 0x6fa8e0: the first deadline (time + 10 + FloatState(10)), 0x37 bytes through 0x6fae99
+function change_parent  0x702f40  status=proposed  -- pin 0xaf2 bytes sha 640162bec27d8b86...
+pin teleport_seat  0x7055ea  len=0x1a  status=proposed  -- pin 0x1a bytes: the teleport's seat passes instant 0
+pin teleport_successful_event_build_block  0x7058e5  len=0x59  status=proposed  -- 0x59 bytes in vfunc76: TeleportSuccessfulEvent built
+pin teleport_successful_event_post_block  0x705a64  len=0x11  status=proposed  -- 0x11 bytes in vfunc76: its post
+function handle_get_up_event  0x706cc0  status=proposed  -- literal 0x39-byte compare of the GetUpEvent handler (Player vfunc 537)
+pin control_started_event_build_block  0x70e033  len=0x76  status=proposed  -- 0x76 bytes in 0x70dc50: ControlStartedEvent built and posted
+pin control_stopped_event_build_block  0x70e4d5  len=0x76  status=proposed  -- 0x76 bytes in 0x70e0f0: ControlStoppedEvent built and posted
+function first_person_ui_on  0x70ecf0  status=proposed  -- pin 0x5c bytes sha b73bbad5c0fa74dd...
+function first_person_ui_off  0x70ed50  status=proposed  -- pin 0x181 bytes sha 842523e1e3d4c2f8...
+pin make_fpc  0x70eee0  len=0xc5  status=proposed  -- pin 0xc5 bytes sha cbfda6c137772e7a...
+pin atmosphere_signal_block  0x711b45  len=0x94  status=proposed  -- 0x94 bytes: the atmosphere signal's build and post
+pin move_hazard_block  0x711cbc  len=0x445  status=proposed  -- Player Move (slot 674) from the clock call to the click re-arm, 0x445 bytes
+pin move_crowd_agent_part  0x71325d  len=0xf9  status=proposed  -- pin over Player::Move's agent part: index test, walkable, helper, npos write, vfunc 938 (sha 9d670ce6b5b8a9d1...)
+pin move_fleet_rebuild_block  0x71335b  len=0xb9  status=proposed  -- deadline test, fleet rebuild record walk and re-arm (time + 60 + FloatState(10)), 0xb9 bytes through 0x713414
+pin update_teleport_decision_block  0x713600  len=0x120  status=proposed  -- 0x120 bytes of U::Player update (vfunc674): the invalid-position decision and its TeleportTo call
+pin update_teleport_fade_block  0x713c11  len=0x3a  status=proposed  -- 0x3a bytes: the fade call after TeleportTo (0x713c3f)
+pin seat_chair_lookup  0x716c2e  len=0xae  status=proposed  -- pin 0xae bytes: 716670's lookup, tag and 7173f0 call
+function may_stand_up  0x716d80  status=proposed  -- pin 0xa0 bytes sha 799f73503d197052...
+pin stand_up_placement  0x7172da  len=0xce  status=proposed  -- pin 0xce bytes: 716e20's placement and control position none
+pin chair_trigger_posts  0x717458  len=0x141  status=proposed  -- pin 0x141 bytes: 7173f0's chair config and its two posts
+function place_at_tagged_connection  0x7176f0  status=proposed  -- pin 0x391 bytes sha 7d20eeec5b27c2a8...
+pin place_at_connection  0x717c30  len=0x298  status=proposed  -- pin 0x298 bytes sha 91972c68e91f771f...
+function make_camera  0x71a560  status=proposed  -- pin 0x668 bytes sha d3c3b97836592d28...
+function find_blueprint  0x721c00  status=proposed  -- pin 104 bytes sha 420e6e51bc90fa8f...
+pin has_researched  0x7224a0  len=0x4d  status=proposed  -- pin 77 bytes sha d53a98ef1a96b0fb...
+function knows_item  0x7224f0  pin=0x50  status=proposed  -- pin 80 bytes sha 2416b1251318405f...
+pin discover_mission_offer  0x72b060  len=0xe6  status=proposed  -- pin 0xe6 bytes (sha 75c9e33ce1173352...)
+function check_can_activate_seta  0x72ced0  status=verified  -- pin of the conditions, whole
+function cancel_seta  0x72d870  status=verified  -- pin of the cancel, whole
+function update_undock_context  0x730df0  status=proposed  -- pin 0x137 bytes sha bd8d5b94cce1b917...
+function request_get_up_context  0x730f30  status=proposed  -- pin 0xb4 bytes sha a779d155c57a07c2...
+pin trigger_entity_present  0x739e30  len=0x2bf  status=proposed  -- pin 0x2bf bytes sha 21d4e03f3429cf82...
+function update_triggers  0x73a0f0  status=proposed  -- pin 0x8e7 bytes sha 4093c861f4ca1ed1...
+function in_cockpit  0x9fc670  pin=0x71  status=proposed  -- pin 0x71 bytes: the singleton's FPC (class 0x16)
+function post_activity_charged  0x9fd530  status=proposed  -- pin, whole
+function is_seated  0xd7d2e0  status=proposed  -- pin: seated = a control position or class 6 on the chain, sha bb97323466584f50...
+rva is_ware_illegal  0x154900  status=proposed  -- the player's illegal ware test; pinned, 0x5b bytes
+function activate_controls  0x175a00  pin=0  status=proposed  -- ActivatePlayerControls (Lua export); pinned 0x42 bytes
+function deactivate_controls  0x179760  pin=0  status=proposed  -- DeactivatePlayerControls (Lua export); pinned 0x36 bytes
+function zone_id  0x1a4f90  pin=0  status=proposed  -- GetPlayerZoneID; pinned 0x69
+function get_up_1aba30  0x1aba30  pin=0  status=proposed  -- comment only: GetUp export (docked menu's button)
+rva set_taxi_waits_for_player_1b9980  0x1b9980  status=proposed  -- SetPlayerTaxiWaitsForPlayer export: writes +0x8a6b5
+rva set_trade_loop_cargo_reservation_1b99b0  0x1b99b0  status=proposed  -- SetPlayerTradeLoopCargoReservationSetting export: writes +0x8a720
+rva set_global_loadout_level_1dcf40  0x1dcf40  status=proposed  -- SetPlayerGlobalLoadoutLevel export: writes +0x8a6a8
+function controlled_ship_id  0x1e9bd0  pin=0  status=proposed  -- GetPlayerControlledShipID; pinned 0x24
+rva set_ships_wait_for_player_1f0e70  0x1f0e70  status=proposed  -- SetPlayerShipsWaitForPlayer export: writes +0x8a6b4
+function strongest_ambient_sound_field  0x3bd520  pin=0  status=proposed  -- picks the strongest AmbientSoundField at the player's position (comment only)
+rva is_scanning_target  0x3ebaf0  status=proposed  -- compares a target with the universe player's +0x8a668 (comment only)
+function ship  0x55aeb0  pin=0  status=proposed  -- the player's ship (player, out); pinned 0x8e
+function get_occupied_ship  0x55b150  pin=0  status=verified  -- U::Player::GetOccupiedShip (player, out); pinned 0x111 bytes (our name was occupied_ship)
+function construct  0x6fa0b0  pin=0  status=proposed  -- Player constructor; pinned 2085
+function init  0x6fa8e0  pin=0  status=proposed  -- Player init: singleton, RNG, contexts; pinned 2377
+function post_init  0x6fb230  pin=0  status=proposed  -- Player::vfunc578 (HelmetMovementController); pinned 401
+function interior_reset  0x702b10  pin=0  status=proposed  -- U::Player::vfunc587: the interior edge's reset (comment only)
+function find_speaker  0x703ac0  pin=0  status=proposed  -- (player, &entity): the player's speaker among its children; pinned, 0x163 bytes
+function handle_own_event  0x703da0  pin=0  status=proposed  -- U::Player::vfunc113, an event on the player itself: the cluster music (comment only)
+function killed  0x7046e0  pin=0  status=proposed  -- U::Player::vfunc9: the player killed (Game Over); pinned 1343 bytes
+function on_teleport  0x7052f0  pin=0  status=proposed  -- U::Player::vfunc76: the teleport event (deletes the old controller, kills the old suit, TeleportSuccessfulEvent); pinned 1965 bytes
+function target_readout  0x705b80  pin=0  status=proposed  -- U::Player vfunc386: reads a new target's name aloud (comment only)
+function enemy_warning_nearby_sound  0x707da0  pin=0  status=proposed  -- the enemywarning_nearby sound getter
+function draw_lrs_indicator  0x709120  pin=0  status=proposed  -- draws the charge ring in the player's render (comment only)
+function draw  0x7099c0  pin=0  status=proposed  -- U::Player slot 693, PlayerController poses (comment only)
+function set_paint_theme  0x70a720  pin=0  status=proposed  -- sets +0x6bb8/+0x6bc0, repaints g_PlayerFaction's; pinned, 0x1ec bytes (line 125)
+function set_clothing_theme  0x70a910  pin=0  status=proposed  -- sets +0x6bc8/+0x6bd0, re-dresses g_PlayerFaction's; pinned, 0xe2 bytes (line 126)
+function set_listener_room  0x70bc10  pin=0  status=proposed  -- sets the sound manager's listener room from the camera anchor's room (player, 0); pinned 0x2ba
+function fight_music_start  0x70d070  pin=0  status=proposed  -- fight music edge, mode 8 (comment only)
+function combat_music_step  0x70d0e0  pin=0  status=proposed  -- the combat check's music step (comment only)
+function fight_music_end  0x70d210  pin=0  status=proposed  -- fight music edge, mode 6 (comment only)
+function check_combat  0x70d280  pin=0  status=proposed  -- the combat check that drives combat music (comment only)
+function seat_helper  0x70dc50  pin=0  status=proposed  -- the seating helper (a menu caller; ControlStartedEvent's builder)
+function vfunc906  0x70e580  pin=0  status=proposed  -- Player::vfunc906; pinned 0x1c
+function post_flight_started  0x70eb10  pin=0  status=proposed  -- posts FlightControlStarted on the player; pinned 0xe6
+function post_flight_stopped  0x70ec00  pin=0  status=proposed  -- posts FlightControlStopped on the player; pinned 0xe6
+function make_fpc_70eee0  0x70eee0  pin=0  status=proposed  -- (player): a FirstPersonController unless the singleton has one
+function eject  0x70efd0  pin=0  status=proposed  -- the eject: a spacesuit next to the ship with the player's equipment, then TeleportTo; pinned 5055 bytes, operands read
+function enter_ship_from_suit  0x710390  pin=0  status=proposed  -- X4's entry of a suited player into a ship (player, suit, room, -, flag); pinned 0xf7
+function trigger_all_bombs  0x710970  pin=0  status=proposed  -- on the universe player's bomb list (comment only)
+function emergency_eject_active  0x710a90  pin=0  status=proposed  -- the player's emergency eject is active (Player+0x6a90); pinned 60 bytes
+function flight_assist_controller_on  0x710ad0  pin=0  status=proposed  -- sets the controller's assist (comment only)
+function flight_assist_controller_off  0x710cb0  pin=0  status=proposed  -- sets the controller's assist (comment only)
+function toggle_flight_assist  0x710d50  pin=0  status=proposed  -- UI replay hook FlightAssistToggle (family flight); entry prefix 6 bytes hooked; pinned, 176 bytes
+function set_activity  0x710ed0  pin=0  status=proposed  -- the activity setter (player, activity); pinned, 1268 bytes
+function move  0x7113e0  pin=0  status=proposed  -- comment only: U::Player::Move (vtable slot 674)
+function teleport_target  0x7143c0  pin=0  status=proposed  -- picks the target place (bridge transporter); no draw on this path; pinned 0xcbc
+function teleport_check_second  0x715080  pin=0  status=proposed  -- a player test force skips (comment only)
+function may_teleport_to  0x715330  pin=0  status=proposed  -- (player, target, control position, 1): 1 = X4 may take the player there; pinned 0x176
+function teleport_to  0x7154b0  pin=0  status=proposed  -- Player::TeleportTo (stands the player on foot in a ship); pinned 4538 bytes
+function connect_to_seat  0x716670  pin=0  status=proposed  -- comment only: X4 seats its own player (calls 0x3d8420 with the player slot filter)
+function stand_up  0x716e20  pin=0  status=proposed  -- comment only: X4's stand-up (player, 1, 0)
+function take_seat_connection  0x7173f0  pin=0  status=proposed  -- comment only: 7173f0 (seat reservation, UI anchor camera, chair posts)
+function place_at_connection_717c30  0x717c30  pin=0  status=proposed  -- (player, target, flag): direct stand-up placement
+function frame_pick  0x717ed0  pin=0  status=proposed  -- the camera pick: crosshair, what is under the cursor; writes the player's device block; pinned 0xe7e
+function click_pick  0x718d50  pin=0  status=proposed  -- the click's pick: records for a click in the world (+0x6c40, +0x6cc0); pinned 0xa00
+function camera_cursor_ray  0x719750  pin=0  status=proposed  -- the camera cursor ray point relative to a component; pinned 0x11e
+function hand_objects  0x719e90  pin=0  status=proposed  -- hands a player member map's collected objects to the player (player, objects); reads the player unchecked at 0x719f77; pinned 0x272 bytes in the atlas
+function on_camera_change  0x71abd0  pin=0  status=proposed  -- the player's camera change; makes a head (comment only)
+function handle_action  0x71b190  pin=0  status=proposed  -- the player's input-action handler (71bac0 runs it; UNDOCK on foot); pinned 0x525
+function register_inputs  0x71b6c0  pin=0  status=proposed  -- player entity registrations; pinned 1023
+function input_action_handler  0x71bac0  pin=0  status=proposed  -- U::Player's action handler, which both keys reach; pinned 0xb77 bytes
+function input_state_handler  0x71c640  pin=0  status=proposed  -- the player's own input state handler (LOOTMAGNET case at 0x71c79e)
+function on_range  0x71ca10  pin=0  status=proposed  -- player entity range handler
+function scan_progress  0x71cf10  pin=0  status=proposed  -- a player's scan and unlock progress (player, flag): six immediate posts; pinned 0x70 head, entry hooked
+function add_blueprint  0x720e30  pin=0  status=proposed  -- comment only: adds a blueprint
+function add_research_blueprints  0x7220f0  pin=0  status=proposed  -- comment only: research add calls the blueprint add
+rva has_researched_7224a0  0x7224a0  status=proposed  -- Player::HasResearched; pinned for the research list's place and entry size
+function hack_control_panel  0x72a150  pin=0  status=proposed  -- the hack itself on X4's player (comment only)
+function discover_mission_offer_72b060  0x72b060  pin=0  status=proposed  -- (player, entry, 1): adds to the offer memory and posts PlayerDiscoveredMissionOfferEvent; pinned only
+function stop_autopilot  0x72bb10  pin=0  status=proposed  -- UI replay hook AutopilotStop (family autopilot); entry prefix 5 bytes hooked; pinned, 682 bytes
+function toggle_autopilot  0x72bdc0  pin=0  status=proposed  -- X4's toggle (comment only)
+function start_autopilot  0x72bf20  pin=0  status=proposed  -- UI replay hook AutopilotStart (family autopilot); entry prefix 7 bytes hooked; pinned, 2047 bytes
+function activate_seta  0x72d240  pin=0  status=verified  -- U::Player::ActivateSeta: the start of the ramp
+function ramp_down_seta  0x72d5f0  pin=0  status=proposed  -- X4's SETA ramp down
+function update_seta_ramp  0x72dac0  pin=0  status=verified  -- U::Player::UpdateSetaRamp: X4's SETA step
+function quick_dock  0x730ff0  pin=0  status=proposed  -- UI replay hook QuickDock (family dock); entry prefix 5 bytes hooked; pinned, 1392 bytes
+function dock_step  0x731560  pin=0  status=proposed  -- a docked player's step: for a spacesuit the entry 0x710390 (player); pinned 0x75 head
+function lrs_charge_sound  0x731730  pin=0  status=proposed  -- the charge's sound, a handle in the player (comment only)
+function can_long_range_scan  0x731830  pin=0  status=proposed  -- SCL_CAN: X4's can-scan-now test (player, arg); pinned, 0x90 bytes
+function start_lrs_charge  0x731a50  pin=0  status=proposed  -- the charge's start on the press (start time, drawn duration, +0x8a660 = 1); pinned, 0x16d bytes
+function send_long_range_scan  0x731bc0  pin=0  status=proposed  -- SCL_SEND: the scan itself (player), clears +0x8a660; pinned, 0x93 bytes
+function can_start_scan  0x734e50  pin=0  status=proposed  -- SCM_CAN: can-scan test (player, target, force); pinned, 0x1a5 bytes
+function start_scan  0x735000  pin=0  status=proposed  -- U::Player's start (player, target, data, force) (comment only)
+function abort_scan  0x735330  pin=0  status=proposed  -- SCM_ABORT: pinned, 0x220 bytes
+function finish_scan  0x735550  pin=0  status=proposed  -- SCM_FINISH (player, target, level): discovers the target, posts Scan Finished; pinned, 0x32d bytes
+function set_loot_magnet  0x735d80  pin=0  status=proposed  -- SetLootMagnet(player, value): the flag and the loop sound; head pinned by bytes
+function refresh_interactables  0x739a80  pin=0  status=proposed  -- comment only: keeps the interactables (containers near it at attention 9)
+function trigger_entity_present_739e30  0x739e30  pin=0  status=proposed  -- (_, entity, component, trigger): does this entity stand at the trigger
+function start_transporter_effect  0x73b410  pin=0  status=proposed  -- comment only: one of the two transporter effects (also 0x73b390)
+function deploy_key  0x73ff50  pin=0  status=proposed  -- DEPLOY_* key handler (comment only)
+function cover_ability_faction  0x741910  pin=0  status=proposed  -- (player, ship): the faction of the player's cover ability table for the ship; pinned 0x224 bytes
+function get_speed  0x7463a0  pin=0  status=proposed  -- GetPlayerSpeed reads the controller's velocity (comment)
+function allocate  0x879bc0  pin=0  status=proposed  -- allocates 0x8a7e0 bytes; pinned 27
+function ship_object  0x9f7860  pin=0  status=proposed  -- the player's ship (class 0x49 ancestor); pinned 0xe9
+function local_player_occupied_ship  0x9f7b30  pin=0  status=proposed  -- the local player's occupied ship: universe +0x230 (or none) then U::Player::GetOccupiedShip 0x55b150 (rcx unused, out in rdx); pinned 0x4a bytes
+function controlled_object  0x9f9250  pin=0  status=proposed  -- U::GetPlayerControlledShip: the object the universe's player controls; pinned 0x100 bytes
+function listener_camera  0x9f9ee0  pin=0  status=proposed  -- the listener's camera (MFS_LISTENER); pinned, 0xa7 bytes
+function deactivate_cinematic_camera  0x9fbd40  pin=0  status=proposed  -- deactivate_cinematic_camera: the post, then the UI's event (MFS_DEACTIVATE); pinned, 0x1a4 bytes
+function soft_target  0x9fccd0  pin=0  status=proposed  -- X4's player's soft target (rcx unused, out in rdx): universe +0x230 -> +0x6dd0 ID -> registry; pinned 0x99 bytes
+function get_soft_target  0x9fcd70  pin=0  status=proposed  -- the player's soft target getter (ship, &out) (original target of call 35)
+function start_activity  0x9fd120  pin=0  status=proposed  -- start activity; pinned 521
+function stop_activity  0x9fd330  pin=0  status=proposed  -- UI replay hook StopActivity (family travel); entry prefix 7 bytes hooked; pinned, 501 bytes
+function occupied_ship_id  0xb05e30  pin=0  status=proposed  -- GetPlayerOccupiedShipID; pinned 0x4b
+function is_flight_assist_active  0xb09880  pin=0  status=proposed  -- IsFlightAssistActive; pinned 0x5b bytes
+rva teleport_check_first  0xcca590  status=proposed  -- a player test force skips (comment only)
+const activity_long_range_scan  0x2  status=proposed  -- SCL_SCAN: activity 2, the long-range scan mode
+const activity_scan  0x3  status=proposed  -- SCM_SCAN: activity 3, the scan mode
+const activity_seta  0x4  status=proposed  -- activity value of SETA
+const seta_reason_hit  0x7  status=proposed  -- CheckCanActivateSeta reason: hit (danger)
+slot killed_vslot  9  status=verified  -- U::Player vtable slot 9 (0x7046e0): the player killed
+const seta_reason_under_fire  0xa  status=proposed  -- CheckCanActivateSeta reason: under fire (danger)
+const interactables_size  0x10  status=proposed  -- bytes of the interactables list words (head, count)
+const flush_call_lead  0x18  status=proposed  -- the expected code starts 0x18 bytes before each call
+const library_size  0x30  status=proposed  -- two {begin,end,capacity} vectors
+const constructor_first_deadline_block_size  0x37  status=proposed  -- bytes of that block
+const research_entry_size  0x38  status=proposed  -- research entry size, the ware first
+const camera_pick_size  0x40  status=proposed  -- bytes of the pick block
+const state_match_speed  0x5b  status=proposed  -- match speed state 0x5b (comment only)
+const move_head_size  0x65  status=proposed  -- the pinned prologue through mov r15,rcx (0x711442)
+const move_fleet_rebuild_block_size  0xb9  status=proposed  -- bytes of that block
+slot load  217  status=verified  -- Player slot 217, the load path that makes a head (comment only)
+slot render_695  695  status=verified  -- U::Player vfunc 695, one caller of the indicator (comment only)
+field controlled_objects  0x308  status=verified  -- universe player +0x308: begin of the controlled-object vector
+field controlled_objects_end  0x310  status=verified  -- universe player +0x310: end of the controlled-object vector
+slot controls_vslot  906  status=verified  -- player vtable byte offset: controls something (with 0: yes)
+field inventory  0x398  status=verified  -- Player +0x398: its inventory (a ware map)
+field camera  0x4e8  status=verified  -- the Player's own camera (NULL: its first connect makes one)
+field combat_music_pick  0x6998  status=proposed  -- the combat music's last pick (written at 0x70d17a, read at 0x70d18a)
+field word_6a08  0x6a08  status=verified  -- a player's word a rebuilt player starts at its default (a flag at +0x6a0c); carried to a joiner
+field first_person_controls  0x6a0d  status=proposed  -- first person controls started (70ecf0 / 70ed50)
+field eject_lock  0x6a0e  status=verified  -- byte: the eject holds one controls deactivation
+field last_controlled_ship_id  0x6a30  status=audited  -- the ID of the ship the player last controlled
+field bomb_chosen  0x6a38  status=verified  -- Player +0x6a38: the bomb ware chosen last
+field bombs  0x6a40  status=verified  -- the player's bomb list (comment only)
+field suit_weapons_primary  0x6a58  status=verified  -- Player +0x6a58: the suit's primary weapon groups (vectors of macro pointers, 24 bytes a group)
+field suit_weapons_secondary  0x6a70  status=verified  -- Player +0x6a70: the suit's secondary weapon groups
+field suit_active_primary  0x6a88  status=verified  -- Player +0x6a88: the active primary group
+field suit_active_secondary  0x6a8c  status=verified  -- Player +0x6a8c: the active secondary group
+field assist_activity  0x6aac  status=verified  -- player +0x6aac..+0x6ab7: assist, suspended, override, axis, activity
+field flight_assist_suspended  0x6aad  status=verified  -- byte: the player's flight assist is suspended
+field steering_axis_toggle  0x6ab0  status=proposed  -- byte: the player's yaw / roll axis toggle
+field activity  0x6ab4  status=verified  -- int: the player's activity (travel, scan, long-range scan, SETA; 0 none)
+field control_position  0x6ab8  status=verified  -- the player's control position
+field paint_theme  0x6bb8  status=verified  -- paint theme; +0x6bc0 the last valid; region 'themes' (0x20 bytes) at line 89
+field paint_theme_last_valid  0x6bc0  status=verified  -- the last valid paint theme (comment; inside the themes region)
+field clothing_theme  0x6bc8  status=verified  -- clothing theme (inside the themes region)
+field clothing_theme_last_valid  0x6bd0  status=verified  -- the last valid clothing theme (inside the themes region)
+field cursor_pick  0x6be0  status=verified  -- Player +0x6be0: the cursor ray's pick (0x717ed0's raycast), same layout
+field camera_pick  0x6c00  status=verified  -- player +0x6c00..+0x6d37: camera pick, aim, picked component (717ed0 every frame)
+field click_pick  0x6c20  status=verified  -- comment only: the player's click pick record
+field pick_point  0x6c60  status=verified  -- Player +0x6c60: the camera pick block (0x40 bytes: point, vector +0x10, distance +0x20, component +0x28)
+field pick_distance  0x6c80  status=verified  -- float: the camera pick's distance (<0 none)
+field pick_component  0x6c88  status=verified  -- the camera pick's component
+field pick_element  0x6c90  status=verified  -- the pick record's element (comment only)
+field soft_target  0x6dd0  status=proposed  -- Player +0x6dd0: the soft target's UniverseID
+field byte_6e20  0x6e20  status=proposed  -- player +0x6e20: shoot flag
+field time_6e48  0x6e48  status=verified  -- a player's time, -1.0 on a new player; carried to a joiner
+field time_6e50  0x6e50  status=verified  -- a player's second time, -1.0 on a new player; carried to a joiner
+field blueprints  0x7320  status=verified  -- start of the blueprints and research vectors (48 bytes, exchanged whole)
+field research  0x7338  status=verified  -- research vector {begin,end,capacity}
+field control_panel_hack_memory  0x883b0  status=verified  -- ControlPanelHackMemory (comment only)
+field offer_memory  0x890a0  status=verified  -- the player's offer memory (an object with its own vtable)
+field hazard_check_due  0x8a4e0  status=audited  -- hazard check deadline (real time)
+field hazard_click_due  0x8a4e8  status=audited  -- warning click deadline (real time)
+field hazard_click_interval  0x8a4f0  status=audited  -- click interval of the last check, -1.0 outside warning distance
+field region_music_hold  0x8a4f8  status=audited  -- the region music hold
+field fleet_rebuild_due  0x8a538  status=verified  -- Player +0x8a538: fleet rebuild deadline (double, game time)
+field autopilot_failure_due  0x8a540  status=verified  -- Player +0x8a540: the autopilot failure deadline (double; restored by the save import)
+field fire_history  0x8a550  status=verified  -- player +0x8a550: trigger history bits
+field fire_time  0x8a558  status=verified  -- player +0x8a558: last trigger time (double)
+field lrs_resource  0x8a648  status=verified  -- SCL_RESOURCE: what a charge needs before it starts (non-null)
+field lrs_charging  0x8a660  status=verified  -- SCL_CHARGING: byte, a charge runs (the indicator draws only then)
+field scan_target  0x8a668  status=verified  -- SCM_TARGET: the scanned component, 0 when no scan runs
+field scan_progress  0x8a678  status=verified  -- SCL_POWER: float, the charge's power; scan_mode keeps the deep scan's progress in the same field
+field scan_level  0x8a67c  status=verified  -- SCM_LEVEL: the level the finish discovers the target at
+field scan_grace_until  0x8a680  status=verified  -- SCM_GRACE: double, the time the scan is lost at while off target, -1 on target
+field scan_hud_state  0x8a688  status=verified  -- the HUD's three-colour scan state, left at its start value (comment only)
+field loot_magnet  0x8a68c  status=verified  -- byte: the container magnet flag (tested at 0x713248 before the pull 0x735e80)
+field loot_magnet_sound  0x8a690  status=verified  -- the magnet's loop sound (nonzero while it plays)
+field interactables  0x8a698  status=verified  -- comment only: the player's list of interactable containers
+field global_loadout_level  0x8a6a8  status=verified  -- setting: global loadout level (float bits)
+field global_loadout_quantity  0x8a6ac  status=proposed  -- global loadout quantity (float): never initialised by X4, stays X4's (comment only)
+field global_loadout_quality  0x8a6b0  status=proposed  -- global loadout quality (float): stays X4's (comment only)
+field ships_wait  0x8a6b4  status=verified  -- byte: ships wait for the player; +0x8a6b5 taxi waits; region 'waits' at line 91
+field taxi_waits  0x8a6b5  status=verified  -- byte: taxis wait (inside the waits region)
+field illegal_wares  0x8a6d0  status=verified  -- vector of ware pointers (4 inline, capacity +0x20, size +0x28); region at line 92
+field trade_loop_cargo_reservation  0x8a720  status=verified  -- setting byte: trade loop cargo reservation
+field trade_loop_cargo_reservation_overrides  0x8a730  status=verified  -- per-ship overrides (comment only)
+field last_cover_faction  0x8a780  status=verified  -- U::Player +0x8a780: the last chosen cover faction
+slot on_travel_mode_event  920576  status=proposed  -- U::Player slots 262 and 264 (comment only)
+slot vtable_on_event  5662009  status=proposed  -- U::Player vtable slot 4 must be EventListener::OnEvent 0x998700
+slot change_room  5662029  status=proposed  -- U::Player vtable 0x2b329a8 slot 24 (ChangeRoomEvent handler), swapped for the wrapper
+slot vtable_slot_537  5662542  status=proposed  -- U::Player vtable slot 537 must be 0x706cc0
+site game_over_cancel_seta_site  0x5c36bc  kind=call  target=0x72d870  status=verified  -- the game over 0x5c3660: call of CancelSeta (reason 2), to our stub
+site construct_loadout_level_site  0x6faffe  in=init  status=proposed  -- the player constructor's write of the level (comment only)
+site load_settings_site  0x6fdb79  status=proposed  -- the load's reads of these fields (comment only)
+site save_settings_site  0x701757  status=proposed  -- the save's writes of these fields (comment only)
+const interior_reset_music_return_site  0x702c31  status=proposed  -- return of vfunc587's music call, mode 4, the interior edge's reset (call at 0x702c2c); pinned call
+const handle_event_space_music_return_site  0x703e43  status=proposed  -- return of vfunc113's music call, mode 2 (call at 0x703e3e); pinned call
+site killed_game_over_call  0x70498a  in=killed  kind=call  target=0x5c3660  status=proposed  -- U::Player::vfunc9's call of the game over (e8 rel32; re-pointed to our guard)
+const docked_seat_menu_return  0x705292  status=proposed  -- U::Player::vfunc93's menu call return (a docked ship's seat)
+site target_readout_option_call_site  0x705bc0  in=target_readout  kind=call  target=0x1265960  status=proposed  -- U::Player 0x705b80's check of speaktargetname; the call is re-pointed (also comment line 103)
+const target_readout_request_call_site  0x705e7c  status=proposed  -- the readout's call of the request, across two 16-byte blocks (comment only)
+const cutscene_started_sphere_return  0x70608e  status=proposed  -- vfunc212 (CutsceneStartedEvent): the camera's collision sphere (route view)
+const camera_mode_changed_sphere_return  0x706261  status=proposed  -- vfunc217 (PlayerCameraModeChangedEvent): the camera's collision sphere (route view)
+site enemy_warning_sound_call  0x707b68  kind=call  target=0x14e8ec0  status=proposed  -- in 0x7075d0 (ObjectEnteredPlayerView): call of the sound start for the enemy-nearby alert
+const enemy_warning_sound_return  0x707b6d  status=proposed  -- return address of that call (rax overwritten next)
+const fight_music_start_return_site  0x70d09e  status=proposed  -- return of the fight-music edge's music call, mode 8 (in 0x70d070, call at 0x70d099); pinned call
+const combat_music_step_return_site  0x70d1b7  status=proposed  -- return of the combat music step's call (in 0x70d0e0, call at 0x70d1b2); pinned call
+const fight_music_end_return_site  0x70d23e  status=proposed  -- return of the fight-music edge's music call, mode 6 (in 0x70d210, call at 0x70d239); pinned call
+site combat_check  0x70d280  in=check_combat  status=proposed  -- the player's combat check entry (AttackedComponentEvent handler; 5 head bytes relocated)
+const check_combat_music_return_site  0x70da03  status=proposed  -- return of the combat check's first music call (call at 0x70d9fe); pinned call
+const check_combat_music_second_return_site  0x70db25  status=proposed  -- return of the combat check's second music call (call at 0x70db20); pinned call
+const seat_helper_end  0x70e0e1  status=proposed  -- end of 0x70dc50's return-address range
+const eject_equipment_filter_lea  0x70f80e  status=proposed  -- the eject's lea r8 of the equipment filter (rel32 at +3, 7 bytes)
+const eject_bomb_tag_load  0x70f835  status=proposed  -- the eject's mov ecx of the bomb tag id (rel32 at +2, 6 bytes)
+const eject_empty_macro_load  0x70f888  status=proposed  -- the eject's mov rcx of the empty connection's macro holder (rel32 at +3, 7 bytes)
+const eject_weapon_mask_lea  0x70fd98  status=proposed  -- the eject's lea r9 of the weapon walk's mask (rel32 at +3, 7 bytes)
+const eject_fade_return  0x7100b3  status=proposed  -- return address of the eject's fade call (at 0x7100ae)
+const enter_ship_fade_return  0x710512  status=proposed  -- return address of the suited entry's fade call (at 0x71050d)
+site set_activity_ramp_down_seta_site  0x710f48  in=set_activity  kind=call  target=0x72d5f0  status=proposed  -- the activity setter leaving SETA: call of the ramp down, to our stub
+site set_activity_activate_seta_site  0x7111d1  in=set_activity  kind=call  target=0x72d240  status=verified  -- the activity setter 0x710ed0 entering SETA: call of ActivateSeta, to our stub
+const set_activity_event_post  0x7113a3  status=proposed  -- the setter's ChangedPlayerActivityEvent post (comment only)
+site move_update_seta_ramp_site  0x711445  in=move  kind=call  target=0x72dac0  status=verified  -- U::Player Move (vfunc674 +0x65): call of UpdateSetaRamp, to our stub
+const scan_sphere_first_return  0x711ab6  status=proposed  -- U::Player vfunc674: query sphere +0x8a520 (route view)
+const atmosphere_signal_name_lea  0x711b63  status=proposed  -- lea of the atmosphere signal's name (checked)
+site atmosphere_signal_post_call  0x711bd4  in=move  kind=call  target=0x99a3f0  status=verified  -- call 0x99a3f0: the atmosphere signal's post (e8 rel32)
+const scan_sphere_second_return  0x711bf9  status=proposed  -- U::Player vfunc674: query sphere +0x8a528 (route view)
+const hazard_signal_name_lea  0x711ded  status=proposed  -- lea of the hazard signal's name (checked)
+site hazard_signal_load  0x711e58  in=move  status=audited  -- 6 bytes mov rdx,rsi; mov rcx,rdi before the hazard signal's post (U::Player::vfunc674)
+const hazard_signal_post_call  0x711e5e  status=proposed  -- call 0x99a3f0: the hazard signal's post (resume address)
+const move_ambience_return_site  0x711f20  status=proposed  -- return of Player::Move's region ambience call, mode 0 (call at 0x711f1b); pinned call
+const move_ambience_second_return_site  0x711ffd  status=proposed  -- return of Player::Move's region ambience call, mode 1 (call at 0x711ff8); pinned call
+site move_hazard_click_sound_call  0x7120c5  in=move  kind=call  target=0x14e94f0  status=proposed  -- the click sound call (E8 to 0x14e94f0), re-pointed by pilot_death.h
+const move_flight_control_test  0x712160  status=proposed  -- comment only: the flight control byte test the docking part sits behind
+const update_scan_block_site  0x712c27  status=proposed  -- SCM_BLOCK: U::Player::vfunc674 +0x1847, X4's per-frame scan progress up to 0x712f19; pinned, 0x2f2 bytes
+site update_scan_abort_tests_site  0x712c34  in=move  status=proposed  -- SCM_SKIP_TESTS: je 0x712c8c becomes jmp, no abort tests
+const update_scan_after_tests_site  0x712c8c  status=proposed  -- target of the abort tests' jump (comment only)
+site update_scan_body_site  0x712c90  in=move  status=proposed  -- SCM_SKIP_BODY: je 0x712f15 becomes jmp, no progress and no finish
+const update_scan_after_body_site  0x712f15  status=proposed  -- target of the body's jump (comment only)
+const update_lrs_power_site  0x712f19  status=proposed  -- U::Player::vfunc674 +0x1b39: the per-frame power; pinned, 0x106 bytes, read only
+site update_cutscene_camera_site  0x713041  in=move  status=proposed  -- U::Player's update reading +0xb0 (comment only)
+const move_combat_edge_return_site  0x713187  status=proposed  -- return of Player::Move's combat/interior edge call, mode 3 (call at 0x713182); pinned call
+const move_interior_edge_return_site  0x7131c3  status=proposed  -- return of Player::Move's combat/interior edge call, mode 4 (call at 0x7131be); pinned call
+site update_teleport_fade_call  0x713c3f  in=move  kind=call  target=0xfa7330  status=proposed  -- the call to the fade (pvehk_fade) after TeleportTo; checked e8 rel32 (operand at 0x713c40)
+const update_fade_return  0x713c44  status=proposed  -- return address of the player update's fade (move out of an invalid character position, at 0x713c3f)
+const seat_end  0x716d7b  status=proposed  -- end of 0x716670's return-address range
+const stand_up_raise_getup_chunk  0x717126  status=proposed  -- the stand-up 0x716e20: lea 'playerGetUp' ... call raise (pinned 0x33)
+const stand_up_raise_site  0x717154  status=proposed  -- (comment)
+const stand_up_return_raise  0x717159  status=proposed  -- return address of that raise call
+const dock_key_notice_site  0x71b256  status=proposed  -- inside 0x71b190 (+0xc6): the dock key's notice calls the action entry (comment only)
+const handle_action_get_up_case  0x71bd80  status=proposed  -- GET_UP case inside U::Player's action handler; posts GetUpEvent (comment only)
+const input_state_handler_set_magnet_call  0x71c7a4  status=proposed  -- the case's call of SetLootMagnet (e8, target checked)
+const input_state_handler_feedback_call  0x71c7d1  status=proposed  -- the case's call of the input feedback (e8, target checked)
+site scan_post_1  0x71d9d2  in=scan_progress  kind=call  target=0x99a3f0  status=verified  -- one of the routine's immediate posts on its player (SignalUnlock events; e8 rel32)
+site scan_post_2  0x71d9e8  in=scan_progress  kind=call  target=0x99a3f0  status=verified  -- one of the routine's immediate posts on its player
+site scan_post_3  0x71db78  in=scan_progress  kind=call  target=0x99a3f0  status=verified  -- one of the routine's immediate posts on its player
+site scan_post_4  0x71ed2a  in=scan_progress  kind=call  target=0x99a3f0  status=verified  -- one of the routine's immediate posts on its player
+site scan_post_5  0x71efd7  in=scan_progress  kind=call  target=0x99a3f0  status=verified  -- one of the routine's immediate posts on its player
+site trade_subscription_flush_call  0x725d13  kind=call  target=0x719e90  status=proposed  -- call 0x719e90 in U::Player::TradeSubscriptionMemoryType vtable slot 7 (+0x233): routed through a stub
+site scan_memory_flush_call  0x727533  kind=call  target=0x719e90  status=proposed  -- call 0x719e90 in U::Player::ScanMemoryType slot 7 (+0x203)
+site long_range_scan_memory_flush_call  0x7283a3  kind=call  target=0x719e90  status=proposed  -- call 0x719e90 in U::Player::LongRangeScanMemoryType slot 7 (+0x233)
+site control_panel_hack_memory_flush_call  0x7294e1  kind=call  target=0x719e90  status=proposed  -- call 0x719e90 in U::Player::ControlPanelHackMemoryType slot 7 (+0x141)
+site dock_core_suit_enter_call  0x7313e6  in=quick_dock  kind=call  target=0x710390  status=proposed  -- the dock core 0x730ff0's call of the entry (dock key, suit at an entry; e8 rel32)
+site dock_step_suit_enter_call  0x7315d5  in=dock_step  kind=call  target=0x710390  status=proposed  -- 0x731560's call of the entry (the player's update waits for the suit's arrival; e8 rel32)
+site trigger_entity_present_entry  0x739e30  in=trigger_entity_present_739e30  status=proposed  -- entry 5 bytes 48 89 4c 24 08 (mov [rsp+8],rcx) -> jmp to wrapper; trampoline runs the head then jumps to +5
+const update_triggers_presence_call_1  0x73a4fe  status=proposed  -- comment only: one of four calls of the presence test (also 0x73a5e0, 0x73a7f3, 0x73a89c)
+site listener_camera_select_site  0x9f9f42  in=listener_camera  status=proposed  -- its call of 0x10f2110 (rcx the manager; r9..r11 live across it) (MFS_LISTENER_SITE)
+site listener_camera_select_resume  0x9f9f47  in=listener_camera  status=proposed  -- resume after the call (MFS_LISTENER_RESUME)
+site deactivate_cinematic_camera_raise_site  0x9fbed0  in=deactivate_cinematic_camera  kind=call  target=0xb3af30  status=proposed  -- its call of UI::LuaEventSink_Raise (MFS_RAISE_SITE)
+site action_stop_cancel_seta_site  0xd86fb4  in=player_controller.action_handler  kind=call  target=0x72d870  status=verified  -- the stock action handler 0xd86c80, STOP (0x7b): call of CancelSeta (reason 9), to our stub
+global vtable  0x2b329a8  status=verified  -- U::Player vtable (1064 slots)
+site vtable_teleport_entry  0x2b32c08  status=proposed  -- U::Player vtable (0x2b329a8) slot 76 entry: the TeleportEvent listener; swapped to our handler
+site vtable_move_slot  0x2b33eb8  status=proposed  -- U::Player vtable 0x2b329a8 slot 674 (the player entity's Move), pointed at pt_move by CAS
+global string_player_get_up  0x2b4a908  status=verified  -- the string "playerGetUp"
+global string_entering_hazardous_region  0x2b4a9f0  status=verified  -- "entering_hazardous_region" (its lea at 0x711ded)
+global string_entering_atmosphere  0x2b4aa10  status=verified  -- "entering_atmosphere" (its lea at 0x711b63)
+global lrs_charge_duration  0x2f4b6ac  status=verified  -- SCL_DURATION: float, the charge's drawn duration
+global lrs_charge_start  0x2f4b6c0  status=verified  -- SCL_START: double, the charge's start time, -1 while none runs
+global autopilot_ship_id  0x2f4b7d8  status=audited  -- the runtime ID of the player's own ship while on autopilot (0 when off)
+global undock_context_requested  0x38f0719  status=verified  -- byte: the undock routine's own 'requested'
+global triggers  0x38f0728  status=verified  -- four trigger bytes (primary 0x38f0728, secondary 0x38f072a)
+global lrs_can_argument  0x38f0870  status=verified  -- SCL_CAN_ARG: the pointer handed to the can test as its second argument
+global control_position_pilot  0x395cdb0  status=verified  -- int32: the pilot control position value (runtime)
+global on_highway  0x6b661d0  status=audited  -- byte: on a highway
+global render_flag  0x6cf1580  status=verified  -- pointer; its +8 is written by the player init 6fa8e0
+global soft_target_manager  0x6cf2210  status=verified  -- soft target manager (+0x40 target)
+global control_position_none  0x6d113d0  status=verified  -- the control position value of a player that stands (written by 0x716e20)
+
+class player_auto_pilot_behaviour
+function autopilot_behaviour_rolls_level  0xed09f0  pin=0  status=proposed  -- slot 5 (this): whether the ship rolls level (player 1's roll input and assist); pinned 0x6b bytes
+rva autopilot_behaviour_cruise_speed  0xed0a60  status=proposed  -- U::Path::PlayerAutoPilotBehaviour slot 17 (this, float[8]): the player's Agent's cruise speed from the player input bank; pinned 0xaf bytes
+field steering_model  0x8  status=verified  -- behaviour +8: its steering model
+site autopilot_behaviour_vtable_rolls_level_slot  0x2c51ac0  status=proposed  -- vtable entry of slot 5, swapped for the roll rule
+site autopilot_behaviour_vtable_cruise_speed_slot  0x2c51b20  status=proposed  -- vtable entry of slot 17, swapped for the cruise rule
+
+class player_auto_pilot_behaviour2
+site exact_reciprocal_window_ecddb4_site  0xecddb4  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::Path::GenericSteeringBehaviour::vfunc20 +0x164
+site exact_reciprocal_window_ecde10_site  0xecde10  status=proposed  -- rsqrtss->sqrtss + copy in U::Path::GenericSteeringBehaviour::vfunc20 +0x1c0
+site exact_reciprocal_window_ecde2f_site  0xecde2f  status=proposed  -- rcpss chain end + copy in U::Path::GenericSteeringBehaviour::vfunc20 +0x1df
+
+class player_blueprint_added_event
+rva type_getter  0x9745d0  status=proposed  -- U::PlayerBlueprintAddedEvent::GetType (vtable slot 1, mov eax,0x151; ret), checked at arm
+const type_player_blueprint_added  0x151  status=proposed  -- event type number of PlayerBlueprintAddedEvent
+
+class player_bomb_launcher_shoot_controller
+rva wants_fire  0x7e5c20  status=proposed  -- its slot 14; pinned 0x18 bytes
+function target  0x7eadc0  pin=0  status=proposed  -- its slot 17: the component of the universe's player's camera pick; pinned 0x2af bytes
+slot should_shoot  14  status=verified  -- slot 14: shoot when 0x38f072e or 0x38f072f is set
+site exact_reciprocal_window_7eafc1_site  0x7eafc1  in=target  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::PlayerBombLauncherShootController::vfunc17 +0x201
+global vtable  0x2b7d2c8  status=verified  -- U::PlayerBombLauncherShootController virtual table (PFIRE_PLAYER_BOMB_VTABLE elsewhere)
+
+class player_camera
+function target_view_possible  0x1b3750  status=proposed  -- pin 56 bytes sha 33ed5545283ccc74...
+function set_target_view  0x1b9230  status=proposed  -- pin 56 bytes sha 0e2bf084c10d0662...
+function switch_target_view  0x9faad0  status=proposed  -- pin 1605 bytes sha c6137d093484d23a...
+pin target_view_component  0xafd280  len=0x29  status=proposed  -- pin 41 bytes sha 1676383ebd57066f... (atlas: function is 44 bytes)
+rva target_view_component_afd280  0xafd280  status=proposed  -- GetExternalTargetViewComponent(): the target view's component ID
+const switch_target_view_check_return  0x9fac24  status=proposed  -- comment only: the worker's check_only return before any change
+
+class player_cap_ship_source
+global vtable  0x2be7d78  status=verified  -- vtable UI::ICom::PlayerCapShipSource
+
+class player_controller
+function from_agent  0xd83ae0  status=proposed  -- pin, whole
+pin space_context_callback  0xd88710  len=0x2f7  status=proposed  -- pin, whole
+pin cursor_steering_prologue  0xd88a10  len=0x5c4  status=proposed  -- its first 18 bytes, copied into pnat_cursor_trampoline and compared at the pins
+pin remove_head_link  0xd89840  len=0x7f  status=proposed  -- pin: the class 7 link off at a PlayerController's end, sha 468d2289030d02b2...
+function init_model  0xd8dd00  status=proposed  -- pin, whole
+function release_flight  0xd9c250  status=proposed  -- pin, whole
+function take_flight  0xd9c590  status=proposed  -- pin, whole
+function new  0xd83550  pin=0  status=proposed  -- a new PlayerController; pinned 0x313
+function construct_c  0xd83de0  pin=0  status=proposed  -- (comment)
+function end  0xd84730  pin=0  status=proposed  -- comment only: PlayerController destructor
+function reset_bank  0xd84c20  pin=0  status=proposed  -- the bank reset run by every take (sets flight control from the input object); pinned 0x4dc
+function action_handler  0xd86c80  pin=0  status=proposed  -- the PlayerController's InputMapping action handler; pinned 0x422
+function state_handler  0xd870b0  pin=0  status=proposed  -- the PlayerController's InputMapping state handler; pinned 0xa76
+function range_handler  0xd87f70  pin=0  status=proposed  -- the PlayerController's InputMapping range handler; pinned 0x8b0
+function space_context_callback_d88710  0xd88710  pin=0  status=proposed  -- the SPACE input context callback (in the input object's callback vector); pinned 0x2f7
+function cursor_steering  0xd88a10  pin=0  status=proposed  -- cursor and direct mouse steering (gated on flight control); entry patched (16 bytes); pinned 0x5c4
+function throttle_step  0xd88fe0  pin=0  status=proposed  -- the throttle step (delta, three flags)
+function make_cockpit_head  0xd895a0  pin=0  status=proposed  -- HOWN_MAKE: a cockpit head on the camera for a controller when it has none; pinned prefix only
+function register_inputs  0xd898c0  pin=0  status=proposed  -- flight registrations into input +0x63e0; pinned 1115
+function get_transform  0xd8a680  pin=0  status=proposed  -- PlayerController::GetTransform (comment)
+function get_velocity  0xd8b3e0  pin=0  status=proposed  -- PlayerController vfunc7; pinned 0x3a4
+function get_acceleration  0xd8b790  pin=0  status=proposed  -- PlayerController vfunc10; pinned 0x218
+function targeted_speed  0xd8c650  pin=0  status=proposed  -- PlayerController vfunc13: the targeted speed (2 travel, 1 boost, 0 full stop, else desired); pinned, 0x116 bytes (pin line 184)
+function request_contexts  0xd8d9d0  pin=0  status=proposed  -- asks for the input contexts (called by 0xd9cc30 and PlayerController vfunc35); pinned 0x1ed bytes
+rva init_model_enqueue_return  0xd8dd26  status=proposed  -- return address of the model enqueue call inside 0xd8dd00 (+0x26): the only accepted early caller
+function agent_has_authority  0xd8dd50  pin=0  status=proposed  -- the authority test: did the Agent fly the ship
+function bind_throttle_range  0xd8ddb0  pin=0  status=proposed  -- throttle range bind; pinned 551
+function update_environment  0xd8dfe0  pin=0  status=proposed  -- the environment init after the take; pinned 0x3fe
+function input_channel  0xd8e5b0  pin=0  status=proposed  -- a processed input channel's value (controller, channel 0x6c..0x71); pinned 4712 bytes
+function fn_d8fb60  0xd8fb60  pin=0  status=proposed  -- pinned (also player.h); role not named
+function want_linear  0xd90ed0  pin=0  status=proposed  -- passes the linear epsilon to a wanted-velocity request (own_solver)
+function fn_d91030  0xd91030  pin=0  status=proposed  -- pinned; same shape as 0xd90ed0
+function fn_d91190  0xd91190  pin=0  status=proposed  -- pinned; same shape as 0xd90ed0
+function want_angular  0xd91da0  pin=0  status=proposed  -- passes the angular epsilon to a wanted-velocity request (own_solver)
+function fn_d91f40  0xd91f40  pin=0  status=proposed  -- pinned; same shape as 0xd91da0
+function fn_d92110  0xd92110  pin=0  status=proposed  -- pinned; same shape as 0xd91da0
+function update_coefficients  0xd924d0  pin=0  status=proposed  -- writes the coefficients; pinned 3221
+function integrate  0xd93440  pin=0  status=proposed  -- the controller's integration: calls the motion solver (OSOLV_UPDATE)
+function set_limits  0xd94700  pin=0  status=proposed  -- sets the solver block's limits and X4's clock of the block (OSOLV_LIMITS)
+function update  0xd95180  pin=0  status=proposed  -- the per-frame PlayerController update (control scheme; calls the cursor steering)
+function fn_d96dc0  0xd96dc0  pin=0  status=proposed  -- pinned; role not named
+function match_speed_reset  0xd97b50  pin=0  status=proposed  -- match speed off
+function frame_update  0xd97e80  pin=0  status=audited  -- vfunc 33, upkeep (the tree phase); pinned 0xf56
+function environment_change  0xd98de0  pin=0  status=proposed  -- vfunc 36, environment change; pinned 0x6f
+function environment  0xd98e50  pin=0  status=proposed  -- vfunc 34, environment; pinned 0x135f
+function refresh_frame  0xd9b250  pin=0  status=proposed  -- refreshes the frame offsets from the environment zone (reference object +0x19390); pinned 0x150, entry hooked
+function autoroll  0xd9bdd0  pin=0  status=proposed  -- autoroll (comment)
+function set_flight_assist  0xd9bf70  pin=0  status=proposed  -- PlayerController vfunc49 (assist)
+rva vfunc50  0xd9c020  status=proposed  -- PlayerController vfunc50, one of the inlined authority tests (purpose unsure)
+function refresh_contexts  0xd9cc30  pin=0  status=proposed  -- re-evaluates the PlayerController's input contexts (controller present); pinned 0x35 and 0x89 bytes (with its removal tail)
+function set_owner  0xd9cdb0  pin=0  status=proposed  -- vfunc 35, owner; pinned 0xca
+function transform_cache_clear  0xe4d8b0  pin=0  status=proposed  -- clear of the time-keyed map, no lock (comment only)
+function transform_cache_insert  0xe7bc20  pin=0  status=proposed  -- insert into the time-keyed map, no lock (comment only)
+function is_boosting  0xea7600  pin=0  status=proposed  -- boost active (controller, game time); pinned 0x4d bytes
+function is_travelling  0xea7650  pin=0  status=proposed  -- travel mode active (controller); pinned 0x38 bytes
+slot transform  6  status=verified  -- vfunc 6
+slot velocity  7  status=verified  -- vfunc 7
+slot acceleration  10  status=verified  -- vfunc 10
+slot smoothed_throttle  14  status=verified  -- vfunc 14: the smoothed throttle
+slot contact  22  status=verified  -- vfunc 22 (0xd8cf10): a contact of the controller's ship
+slot no_highway  23  status=verified  -- vfunc 23
+const input_action_fire_primary  0x18  status=proposed  -- input action id of the primary fire trigger
+field root_value  0x20  status=proposed  -- root +0x20: 8 bytes recorded
+slot upkeep  33  status=verified  -- vfunc 33
+slot environment  34  status=verified  -- vfunc 34
+slot owner  35  status=verified  -- vfunc 35
+slot environment_change  36  status=verified  -- vfunc 36
+slot assist  49  status=verified  -- vfunc 49 (argument 0 or 1)
+slot agent_mode  50  status=verified  -- vfunc 50
+slot dock_state  51  status=verified  -- vfunc 51 (0xd8dd00): the dock's state for this ship changed
+slot dock_mode  52  status=verified  -- vfunc 52 (0xd8dc60): how the ship docks
+slot dock_reference  53  status=verified  -- vfunc 53 (0xd8dbc0): the reference object while docking
+const make_cockpit_head_pin_bytes  0x40  status=proposed  -- HOWN_MAKE_PIN: bytes pinned of 0xd895a0 (0x40 of 0x29a; an allocation site further in is pinned elsewhere)
+slot pathing_state  68  status=verified  -- the controller's pathing state bank (comment only)
+const vtable_slot_count  0x47  status=proposed  -- slots in the PlayerController vtable
+const destroy_head  0x48  status=proposed  -- its first instruction, mov [rsp+0x10],rbx (5 bytes, run from our trampoline)
+const update_navigation_head  0x52  status=proposed  -- the prologue through movaps xmm7,xmm1 (pinned)
+const input_channel_strafe_x  0x6c  status=proposed  -- first processed input channel id (0x6c..0x71: x y z pitch yaw roll)
+const input_action_throttle  0x6e  status=proposed  -- input action id written with the throttle value
+field bound  0xe0  status=proposed  -- controller +0xe0: bound flag
+field time_e8  0xe8  status=verified  -- a time; flag at +0xe0
+field time_f0  0xf0  status=proposed  -- time of the last update (-1 on a joiner before its first)
+field time_f8  0xf8  status=proposed  -- controller +0xf8: a time (double)
+field transform_copy  0x100  status=verified  -- a copy of the current transform (+0x100..+0x13f)
+field velocity  0x160  status=verified  -- solver argument: velocity
+field acceleration  0x1a0  status=proposed  -- solver argument: acceleration (32 bytes); also the bank stride 0x1a0
+field word_1c0  0x1c0  status=proposed  -- a controller word carried to a joiner (with +0x1c8)
+field word_1c8  0x1c8  status=proposed  -- a controller word carried to a joiner
+field previous_transform  0x220  status=verified  -- cached previous transform rows (+0x220..+0x27f); an update moves the current one here
+field transform_cache  0x2a0  status=verified  -- time-keyed transform map (comment only)
+field root  0x2a8  status=verified  -- controller +0x2a8: a root object (its +0x20 read)
+field word_2b8  0x2b8  status=proposed  -- a word inside the container +0x2b0..+0x318 that is carried
+field word_2f8  0x2f8  status=proposed  -- a word inside the container +0x2b0..+0x318 that is carried
+field transform_copy2  0x320  status=proposed  -- a third transform copy (+0x320..+0x35f); slot 1 only by default
+field word_3a8  0x3a8  status=proposed  -- a controller word carried to a joiner
+field motion_solver  0x3b0  status=audited  -- the controller's own motion solver block (OSOLV_AT)
+field elapsed_3b8  0x3b8  status=proposed  -- a double (1.035 on a joiner): an elapsed time
+field step_dt  0x3c0  status=proposed  -- the step's dt
+field elapsed_3f0  0x3f0  status=proposed  -- elapsed time (31.70 on the session against one step's dt on a joiner)
+field words_3f8  0x3f8  status=proposed  -- three words +0x3f8..+0x40f; slot 1 only by default
+field vector_410  0x410  status=proposed  -- a vector +0x410..+0x427; slot 1 only by default
+field orientation_428  0x428  status=proposed  -- a double quaternion +0x428..+0x447 with its history's residues; (0,0,0,1) after a load
+field position_448  0x448  status=proposed  -- double position words +0x448..+0x4a7 (text precision after a load)
+field word_4d8  0x4d8  status=proposed  -- a word (with +0x4e0); slot 1 only by default
+field word_4e0  0x4e0  status=proposed  -- a word (with +0x4d8); slot 1 only by default
+field orientation_530  0x530  status=proposed  -- a double quaternion +0x530..+0x54f
+field position_550  0x550  status=proposed  -- double position words +0x550..+0x57f
+field elapsed_5c8  0x5c8  status=proposed  -- elapsed time (16.95 on the session against one step's dt on a joiner)
+field orientation_5d0  0x5d0  status=proposed  -- a double quaternion +0x5d0..+0x5ef
+field position_5f0  0x5f0  status=proposed  -- double position words +0x5f0..+0x61f
+field factors  0x6f8  status=proposed  -- four factors +0x6f8..+0x717 (0.8, 0.8, 0.2, 0.8; -1 after a load)
+field linear_requests  0x6db0  status=proposed  -- the PlayerController's linear velocity request sub-object (self of 0xe5d380)
+field angular_requests  0x13080  status=proposed  -- the PlayerController's angular velocity request sub-object
+field time_19370  0x19370  status=proposed  -- controller +0x19370: a time (double)
+field time_19378  0x19378  status=proposed  -- controller +0x19378: a time (double)
+field solver_source  0x19430  status=verified  -- 96 bytes the controller hands the solver
+field target_id  0x194f8  status=proposed  -- controller +0x194f8: a runtime ID (mapped to a saved ID)
+const construct_solver_a  0xd837a5  status=proposed  -- in-place solver construction in a controller constructor (comment)
+const construct_solver_b  0xd83d22  status=proposed  -- (comment)
+const construct_solver_c  0xd84026  status=proposed  -- (comment)
+const end_drop_head_call_site  0xd849e3  status=proposed  -- the call of 0xd89840 in a PlayerController's end (comment only)
+site reset_bank_flight_read  0xd84d9c  in=reset_bank  kind=load  modrm=0x05  target=0x6cf1560  status=verified  -- in the bank reset: mov rax,[input] (48 8b ..); jumped over to 0xd84db0 (eb 12)
+const action_handler_scan_mode_case_site  0xd86d53  status=proposed  -- SCM_KEY_CASE: the scan mode key's case in the action handler 0xd86c80 (stop at activity 3, else start); pinned, 0x9c bytes, read only
+const accelerate_handler_site  0xd872c0  status=proposed  -- accelerate / decelerate handling; pinned range, 0x21c bytes
+const ramp_base_at_press_site  0xd872e5  status=proposed  -- the ramp base set at a key's press (comment only)
+const release_ends_hold_site  0xd8732d  status=proposed  -- a key's release ends the hold (comment only)
+const full_forward_handler_site  0xd874dc  status=proposed  -- full forward; pinned range, 0x107 bytes
+const boost_handler_site  0xd877a7  status=proposed  -- boost: hold or toggle, the setpoint 1; pinned range, 0xc0 bytes
+const boost_sets_setpoint_site  0xd878f7  status=proposed  -- a boost start sets the setpoint to 1 (comment only)
+const axis_handler_site  0xd88314  status=proposed  -- the throttle axis; pinned range, 0x155 bytes
+const wheel_handler_site  0xd88469  status=proposed  -- the throttle wheel; pinned range, 0x75 bytes
+site space_context_callback_entry_site  0xd88710  in=space_context_callback_d88710  status=proposed  -- original bytes of the activation's entry (sub rsp,0x38; cmp ecx,8), 7 bytes replaced by jmp + 2 nops
+site cursor_steering_entry  0xd88a10  in=cursor_steering  status=proposed  -- 16-byte entry patch to pnat_cursor (the trampoline keeps the first 18 bytes)
+const cursor_steering_body  0xd88a22  status=proposed  -- where the cursor steering continues after its 18-byte prologue (the trampoline's jump back)
+site make_cockpit_head_entry_site  0xd895a0  in=make_cockpit_head  status=proposed  -- original bytes (5) mov [rsp+8],rbx; replaced by a jmp to our stub, trampoline runs them
+const transform_own_state  0xd8a6ee  status=proposed  -- where flight control 1 continues: the +0xd1 test, then the controller's own state
+site exact_reciprocal_window_d8add7_site  0xd8add7  status=proposed  -- rsqrtss + copy in PlayerController::GetTransform +0x757
+site exact_reciprocal_window_d8ae53_site  0xd8ae53  status=proposed  -- rsqrtss + copy in PlayerController::GetTransform +0x7d3
+site exact_reciprocal_window_d8aebf_site  0xd8aebf  status=proposed  -- rsqrtss + copy in PlayerController::GetTransform +0x83f
+site exact_reciprocal_window_d8af23_site  0xd8af23  status=proposed  -- rsqrtss + copy in PlayerController::GetTransform +0x8a3
+const velocity_own_state  0xd8b45a  status=proposed  -- flight-control continuation of vfunc 7
+const acceleration_own_state  0xd8b7e4  status=proposed  -- flight-control continuation of vfunc 10
+site vslot_22_disrupt_travel_call  0xd8d570  kind=call  target=0x6d9600  status=proposed  -- call the disrupt in U::PlayerController vtable slot 22
+site agent_has_authority_entry  0xd8dd50  in=agent_has_authority  status=proposed  -- 16-byte entry patch (mov rax,imm64; jmp rax) to pnat_authority; expected bytes 40 53 48 83 ec 20 48 83 3d 7a da 1b 02 00 48 8b
+site coefficients_fov_site  0xd93052  in=update_coefficients  kind=load  modrm=0x0d  target=0x3d198f8  status=proposed  -- PlayerController coefficients 0xd924d0: in cockpit mode the twelve rotation coefficients scaled by the camera's FOV factor (block 0xd93052..0xd93087); a 5-byte jump to our trampoline
+const coefficients_fov_resume  0xd93087  status=proposed  -- where the coefficient block continues after the FOV scaling
+site integrate_call_solve  0xd93554  in=integrate  status=audited  -- the integration's call of the motion solver (e8 rel32 at 0xd93554; the rel32 is swapped)
+const integrate_return_solve  0xd93559  status=proposed  -- return address after the integration's solver call (0xd93440 + 0x119)
+const key_step_site  0xd954e7  status=proposed  -- the key step inside 0xd95180; pinned range, 0xf2 bytes
+site update_navigation_autopilot_test  0xd981bb  in=frame_update  status=proposed  -- cmp [autopilot],r15; jne the direct call (13 bytes compared)
+site update_navigation_authority_test  0xd981c8  in=frame_update  status=audited  -- the rest of the authority test through 0xd98201 (57 bytes compared)
+const update_throttle_smoothing_site  0xd98251  status=proposed  -- inside vfunc33: the smoothing; pinned range, 0xc5 bytes (pin line 186)
+site update_navigation_call_upkeep  0xd98470  in=frame_update  status=proposed  -- movaps xmm1,xmm7; mov rcx,rsi; call NavigationController vfunc 33 (11 bytes compared)
+const update_navigation_call_site  0xd98476  status=proposed  -- the image's only direct call of the nav upkeep (comment)
+const vfunc33_own_sounds_site  0xd98622  status=proposed  -- inside PlayerController vfunc33 (0xd97e80), 0xd98622..0xd98669: the start called from the local input axis (comment only)
+site exact_reciprocal_window_d99280_site  0xd99280  in=environment  status=proposed  -- rsqrtss + copy in U::PlayerController::vfunc34 +0x430
+site exact_reciprocal_window_d99513_site  0xd99513  in=environment  status=proposed  -- rsqrtss + copy in U::PlayerController::vfunc34 +0x6c3
+site exact_reciprocal_window_d99dee_site  0xd99dee  in=environment  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::PlayerController::vfunc34 +0xf9e
+site exact_reciprocal_window_d99e59_site  0xd99e59  in=environment  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::PlayerController::vfunc34 +0x1009
+global vtable  0x2c39488  status=audited  -- vtable of U::PlayerController (controller type before the stand-up; also lines 140, 161)
+site vtable_frame_update  0x2c39590  status=audited  -- the PlayerController vtable slot that holds frame_update
+global constant_input_timer_lead  0x2cbe7e8  status=verified  -- double 0.5: the lead X4 adds to the five input timers
+global input_fire_at_cursor  0x2f4b6d8  status=verified  -- 1 byte (7e8ef0)
+global input_device_rotation  0x2f4b720  status=verified  -- input bank 0x30 bytes: mouse, key ramps, analog, axes (device stage)
+global flight_input_pad_roll  0x2f4b728  status=verified  -- the pad roll axis written by 0xd87d00
+global flight_key_ramps  0x2f4b72c  status=verified  -- three floats: the key ramps
+global input_rotation  0x2f4b750  status=verified  -- three floats: processed yaw, pitch, roll (what 0xd95180 hands on)
+global controls_throttle_smoothed  0x2f4b764  status=verified  -- OPRED_BANK_THROTTLE: the smoothed throttle (own_throttle's OTHR_SMOOTHED)
+global controls_throttle_min  0x2f4b768  status=verified  -- OTHR_MIN (code line 65): the setpoint's lower limit, float
+global controls_throttle_max  0x2f4b76c  status=verified  -- OTHR_MAX (code line 66): the setpoint's upper limit, float
+global input_device_throttle  0x2f4b770  status=verified  -- float: the last throttle axis value
+global controls_last_step  0x2f4b774  status=verified  -- OTHR_STEP_LAST (code line 67): the last ramp step, float
+global controls_hold_until  0x2f4b778  status=verified  -- OTHR_HOLD_UNTIL (code line 68): game time the zero hold ends, double
+global controls_ramp_base  0x2f4b780  status=verified  -- OTHR_RAMP_BASE (code line 69): the setpoint at a key's press, float
+global bank_bound  0x2f4b784  status=verified  -- input bank byte: bound (d84c20 sets, d95180 consumes)
+global bank_invert_throttle  0x2f4b785  status=verified  -- input bank byte: invert throttle (state 0x5a)
+global bank_match_speed  0x2f4b786  status=verified  -- input bank byte: match speed (d9cd00 / d97b50)
+global input_steering_mode  0x2f4b787  status=verified  -- byte: the ship's steering mode (0xd8dfa2, from its turn rates)
+global input_device_linear  0x2f4b794  status=verified  -- input bank 0x3c bytes: analog and key ramps of the strafe axes
+global input_full_stop  0x2f4b7d0  status=verified  -- byte: full stop requested
+global input_controls_started  0x2f4b7e0  status=verified  -- byte: controls started (LOCAL)
+global controls_deactivation_count  0x2f4b7e4  status=verified  -- uint32 deactivation count (menus, eject); decremented around a refresh
+global input_digital_steering  0x2f4b7e8  status=verified  -- four bytes: the digital steering states 2..5 as the state handler stored them
+global flight_key_accelerate  0x2f4b7fa  status=verified  -- byte: ACCELERATE key held
+global flight_key_decelerate  0x2f4b7fb  status=verified  -- byte: DECELERATE key held
+global flight_key_full_reverse  0x2f4b7fd  status=verified  -- byte: FULLREVERSE key held
+global flight_input_timers  0x2f4b800  status=verified  -- five doubles set to now + lead at a SPACE edge
+global input_flight_control  0x2f4b828  status=verified  -- byte: flight control (the stick steers only with it)
+global input_contexts_requested  0x2f4b829  status=verified  -- byte: the PlayerController's input contexts are requested
+global bank_controller_state  0x2f4b82a  status=verified  -- input bank 0x16e bytes: highway brake, vfunc33 state
+global coefficients  0x31be630  status=verified  -- 0x54 bytes written by d924d0, read by vfunc33
+global controls_smoothing_rate_up  0x31be67c  status=verified  -- OTHR_RATE_UP (code line 76): smoothing rate per second, float
+global controls_smoothing_rate_down  0x31be680  status=verified  -- OTHR_RATE_DOWN (code line 77): smoothing rate per second, float
+global coefficient_tables  0x31be6b8  status=verified  -- 0x61 bytes read by d94700 only
+global coefficient_tables_2  0x31be720  status=verified  -- 0x4c bytes read by d94700 only
+global bind_state  0x31be770  status=verified  -- 0xc bytes (d84c20 / d8ca10 / d8ddb0)
+global hold_timer  0x31c1fd8  status=verified  -- 8 bytes, device stage
+global flight_throttle_input_lock  0x38f4c31  status=verified  -- byte: MD lock_all_flight_input
+global update_reentry  0x38f4db4  status=verified  -- d95180's reentry flag (0 at every scope boundary)
+global flight_steering_input_lock  0x38f4dc9  status=verified  -- byte: MD lock_flight_steering_input
+global epsilon_linear_xy  0x3d19b2c  status=audited  -- the epsilon (1e-4) the player controller uses for its linear x and y axes
+global epsilon_angular  0x3d19b30  status=audited  -- float: the epsilon the angular calls pass
+
+class player_discovered_mission_offer_event
+global vtable  0x2baac08  status=verified  -- comment only: U::PlayerDiscoveredMissionOfferEvent vtable (offer at +0x18)
+
+class player_input
+global cursor_steering_output  0x2f4b738  status=verified  -- player input bank: the three cursor-steering outputs (floats) of 0xd88a10
+global rotation_y  0x2f4b754  status=verified  -- player input bank: rotation axis y (float)
+global roll  0x2f4b758  status=verified  -- player input bank: roll input (float)
+global throttle_setpoint  0x2f4b75c  status=verified  -- player input bank: throttle setpoint (float; OTHR_SETPOINT, PNAT_SETPOINT elsewhere)
+global throttle_desired  0x2f4b760  status=verified  -- player input bank: throttle (float)
+global linear  0x2f4b788  status=verified  -- player input bank: strafe x (float; OPRED_BANK_LINEAR elsewhere)
+global linear_y  0x2f4b78c  status=verified  -- player input bank: strafe y (float)
+global linear_z  0x2f4b790  status=verified  -- player input bank: forward key input (float)
+global axis_2f4b79c  0x2f4b79c  status=verified  -- player input bank: a float axis after the linear block
+global timer_2f4b830  0x2f4b830  status=verified  -- player input bank: a timer (double)
+global axis_2f4b838  0x2f4b838  status=verified  -- player input bank: a float axis after the flight flag
+global timer_2f4b850  0x2f4b850  status=verified  -- player input bank: a timer (double)
+global flag_2f4b858  0x2f4b858  status=verified  -- player input bank: a flag byte
+global timer_2f4b860  0x2f4b860  status=verified  -- player input bank: a timer (double)
+global trigger_secondary  0x38f0729  status=verified  -- trigger flag byte 2 of 4
+global trigger_third  0x38f072a  status=verified  -- trigger flag byte 3 of 4
+global trigger_fourth  0x38f072b  status=verified  -- trigger flag byte 4 of 4
+global trigger_primary_keys  0x38f072e  status=verified  -- the primary trigger's key-state byte (written by X4's input handler 0x7eb145)
+global trigger_primary_axes  0x38f072f  status=verified  -- the primary trigger's axis byte (0x7eb198)
+global trigger_secondary_keys  0x38f0730  status=verified  -- the secondary trigger's key-state byte (0x7eb0dd)
+global trigger_secondary_axes  0x38f0731  status=verified  -- the secondary trigger's axis byte (0x7eb182)
+
+class player_owned_object_attacked_object_event
+global vtable  0x2ba95f0  status=verified  -- its MD handler 0xcabfa0 answers whatever the source
+
+class player_pick
+field vector  0x10  status=proposed  -- pick block +0x10: the vector
+field distance_20  0x20  status=proposed  -- pick block +0x20: distance (float; < 0 no pick)
+field component_28  0x28  status=proposed  -- pick block +0x28: the picked component
+
+class player_research_added_event
+rva type_getter  0x9745c0  status=proposed  -- U::PlayerResearchAddedEvent::GetType (vtable slot 1, mov eax,0x164; ret), checked at arm
+const type_player_research_added  0x164  status=proposed  -- event type number of PlayerResearchAddedEvent
+
+class player_shoot_controller
+rva vfunc10  0x7e5bd0  status=proposed  -- slot 10 implementation (class pin)
+rva vfunc11  0x7e5be0  status=proposed  -- slot 11 implementation (class pin)
+function aim  0x7e8650  pin=0  status=proposed  -- PlayerShootController slot 21: X4's player aim rules, taken over here (pinned, never called); pinned 1379 bytes
+rva manual_aim  0x7e8e60  status=proposed  -- PlayerShootController slot 15: X4's manual aim predicate (mouse steering flag, two options); pinned 40 bytes
+slot at_10  10  status=verified  -- byte offset 0x50 = slot 10, only PlayerShootController's (class pin)
+slot at_11  11  status=verified  -- slot 11 (byte 0x58): the barrel ray's distance (Player +0xa8; Mindless 1.0)
+field primary  0xa1  status=verified  -- primary flag (comment only)
+field secondary  0xa2  status=verified  -- secondary flag (comment only)
+site exact_reciprocal_window_7e89aa_site  0x7e89aa  status=proposed  -- rsqrtss + copy in U::PlayerShootController::vfunc21 +0x35a
+site exact_reciprocal_window_7e89b9_site  0x7e89b9  status=proposed  -- rsqrtss + copy in U::PlayerShootController::vfunc21 +0x369
+global vtable  0x2b7d1a8  status=verified  -- X4's player's gun controller (one client's alone)
+
+class player_weapon_control
+field shoot_state_a0  0xa0  status=proposed  -- shoot self +0xa0: 3 bytes recorded
+field shoot_state_a4  0xa4  status=proposed  -- shoot self +0xa4: 4 bytes
+field shoot_state_ac  0xac  status=proposed  -- shoot self +0xac: 4 bytes
+field shoot_state_b0  0xb0  status=proposed  -- shoot self +0xb0: 8 bytes
+field shoot_state_b8  0xb8  status=proposed  -- shoot self +0xb8: 1 byte
+site shoot_vtable_slot  0x2b7d218  status=proposed  -- vtable entry of the player's shoot call (self, weapon), swapped for the observer
+
+class speak_action
+function execute  0xbf1e80  pin=0  status=audited  -- SpeakAction::Execute, compared as an action's image offset (also pinned in npc_enqueue)
+
+class speak_data_set_node
+field left  0x8  status=proposed  -- a set node's left child (+0 the parent; also lines 446, 676)
+field right  0x10  status=proposed  -- a set node's right child (also lines 445, 675)
+field value  0x20  status=proposed  -- a set node's speak data (also comment lines 208, 394)
+
+class speak_line
+const size  0x30  status=proposed  -- one line record in the request's and the speak data's line vectors (also lines 441, 615)
+
+class speech
+const speak_next_line_sound_start_return  0x56179e  status=proposed  -- return address of SpeakNextLine's call of the sound start (call at 0x561799)

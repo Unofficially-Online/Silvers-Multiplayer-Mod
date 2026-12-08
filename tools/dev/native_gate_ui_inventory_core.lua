@@ -1,7 +1,7 @@
--- UI replay family 'inventory', Lua half (native_gate_ui_replay lists it, bit 524288; src/native/engine/lockstep_ui_replay.h
+-- UI replay family 'inventory', Lua half (native_gate_ui_replay lists it, bit 524288; src/native/engine/presentation/ui/replay/ui_replay.h
 -- UIINV_OP; docs/LOCKSTEP-REGISTRY.txt). A player's inventory is the player entity's, and every slot has its own player
 -- entity: X4's inventory functions take "the player" from the universe's player singleton (AddInventory(nil, ...) reads
--- Universe+0x230), which slot k's scope sets to slot k's player on every client (lockstep_pilot_slots.h, entered here with
+-- Universe+0x230), which slot k's scope sets to slot k's player on every client (players/slots/pilot_slots.h, entered here with
 -- gate.mpp_scope as the missions' calls are). So each player has an inventory of their own, and this family makes the
 -- stock menus' changes of it events of the client's slot:
 --   capture  a click on a stock button that changes the inventory (K.SCOPES) is a scope: the inventory and money calls
@@ -17,12 +17,12 @@
 --            in factions mode), between the check and the wares.
 --   exports  what a stock button calls through FFI inside a scope (AddPlayerMoney, LearnBlueprint, StartResearch,
 --            ClearProductionItems, the terraforming start and abort) is recorded by the native half, which claims those
---            guard entries (lockstep_ui_inventory.h: gate.ui_inventory_scope opens and closes the recording, the close
+--            guard entries (players/inventory/ui_inventory.h: gate.ui_inventory_scope opens and closes the recording, the close
 --            answers the calls); outside a scope the guard refuses them as before. So the blueprint and licence
 --            trader's Confirm, the research menu's start and cancel and the terraforming menu's start and abort are one
 --            event each; they change the player faction's library, research and money: every slot in coop, slot 1 in
 --            factions mode. Research is the exception when research belongs to a faction (p.research_own:
---            lockstep_research_owner.h, native_gate_research_per_faction): a slot with its own faction starts and
+--            players/factions/research_owner.h, native_gate_research_per_faction): a slot with its own faction starts and
 --            cancels research at its own faction's research module, in its faction scope, where the gate puts that
 --            faction's research list in place.
 --   deals    a station's ware reservations have a Cancel button (Helper.buttonCancelTrade, the station configuration's
@@ -30,7 +30,7 @@
 --            event names the deal by what every client sees of it: the container, the ship that reserved, the ware, the
 --            amount and the direction; the apply finds that reservation in its own list and cancels it (gone: skipped).
 --   drop     the inventory menu's Drop is an FFI export (DropInventory): the native half claims it in the UI guard's hook
---            and makes the kind 3 event there (lockstep_ui_inventory.h); the apply checks the amounts and calls the
+--            and makes the kind 3 event there (players/inventory/ui_inventory.h); the apply checks the amounts and calls the
 --            export for the slot's player inside its scope.
 --   reads    client k's menus read "the player's" inventory in the presentation scope, whose player singleton stays slot
 --            1's entity (live inv1: client 2's menu read answered slot 1's amounts). On a client of slots 2..N the two
@@ -41,7 +41,7 @@
 --            everyone: with the family each new entry of a client is an event (kind 10, once per entry and client in a
 --            session) and every client adds it, so what one player has seen is known to all, as the one library of a
 --            coop game. Quiet: no info line, a refused push is tried again with the next call.
---   join     slot k's player entity is the gate's own (lockstep_pilot_slots.h: built by X4's factory, never part of the
+--   join     slot k's player entity is the gate's own (players/slots/pilot_slots.h: built by X4's factory, never part of the
 --            component tree), so no save holds its inventory and a joiner builds an empty one. The saver's inventories
 --            of slots 2..N at its save tick ride the join package as this family's state (S.join_state, the join
 --            core's provider 'inventory'); the joiner gives each of its new player entities what the session's holds as
@@ -60,8 +60,8 @@
 X4LAN_UI_INVENTORY_CORE={}
 local K=X4LAN_UI_INVENTORY_CORE
 local function pack(...) return {n=select('#',...),...} end   -- LuaJIT without the 5.2 extensions has no table.pack
-K.FAMILY=524288   -- lockstep_pilot_inputs.h UIREP_FAMILY_INVENTORY
-K.OP=0x90         -- lockstep_ui_replay.h UIINV_OP: one click of this family
+K.FAMILY=524288   -- players/input/pilot_inputs.h UIREP_FAMILY_INVENTORY
+K.OP=0x90         -- presentation/ui/replay/ui_replay.h UIINV_OP: one click of this family
 K.KIND={craft=1,trade=2,drop=3,purchase=4,research=5,research_cancel=6,terraform=7,terraform_abort=8,trade_part=9,known=10,cancel_deal=11}   -- the event's first byte
 K.KIND_NAME={'craft','trade','drop','purchase','research','research_cancel','terraform','terraform_abort','trade_part','known','cancel_deal'}   -- (UIINV_KINDS; 3 is captured natively)
 K.KNOWN_MAX=5000         -- encyclopedia entries one client sends in a session
@@ -86,11 +86,11 @@ K.HELPER_SCOPES={buttonCancelTrade='cancel_deal'}
 -- factions mode slots 2+ are refused before the click runs.
 K.PLAYER_FACTION={purchase=true,research=true,research_cancel=true,terraform=true,terraform_abort=true,cancel_deal=true}
 -- ...except these when research belongs to a faction (p.research_own): each player faction has its own library (its
--- research and blueprints: lockstep_research_owner.h) and its own account, and holds its own licences. So in factions mode
+-- research and blueprints: players/factions/research_owner.h) and its own account, and holds its own licences. So in factions mode
 -- a slot buys blueprints and licences for its own company (the purchase runs in its faction scope, the licences are
 -- added to its own faction), starts and cancels its own research.
 K.RESEARCH={research=true,research_cancel=true,purchase=true}
--- The FFI exports the native half records inside a scope, with their arguments (lockstep_ui_inventory.h uiinv_calls: I a
+-- The FFI exports the native half records inside a scope, with their arguments (players/inventory/ui_inventory.h uiinv_calls: I a
 -- UniverseID, s a string, q an int64, Q a 64-bit ID that is no component (kept as its decimal text), b a bool).
 K.FFI={AddPlayerMoney='q',LearnBlueprint='s',StartResearch='sI',ClearProductionItems='I',StartTerraformingProject='Is',
  AbortActiveTerraformingProject='I',CancelPlayerInvolvedTradeDeal='IQb'}
@@ -745,12 +745,12 @@ function K.session(p)
  S.hq_lists=0   -- lists of the own faction's headquarters given to this client's menus (wrap_menus)
  -- This client's own faction, as X4 names it: the player faction, or the slot's own in factions mode.
  -- Inside this client's presentation scope with its own faction in the player faction's place
- -- (lockstep_faction_present.h) that faction is the one named "player".
+ -- (players/factions/faction_present.h) that faction is the one named "player".
  function S.own_faction()
   if gate.faction_present_open and gate.faction_present_open()==1 then return 'player' end
   return p.factions and own_slot~=1 and 'x4lan_player'..own_slot or 'player'
  end
- -- fn inside this client's faction view (lockstep_ui_faction.h: X4's player faction is this client's own for the call, as
+ -- fn inside this client's faction view (players/factions/ui_faction.h: X4's player faction is this client's own for the call, as
  -- for its wrapped menus); without the faction family, or for the player faction itself, fn as it is.
  function S.own_view(fn)
   local opened=gate.ui_faction_view and gate.ui_faction_view(1)

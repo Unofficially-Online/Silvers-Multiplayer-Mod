@@ -1,0 +1,214 @@
+# GENERATED from the reshape inventory (names.tsv) by tools/dev/native_x4_names.py --write-data.
+# Edit names in the inventory or tell x4gen; a section here continues the one of that name in data/.
+
+class account
+pin from_handle  0x3178a0  len=0xb3  status=proposed  -- SHA-256 pin of its first 0xb3 bytes on 9.00
+function add_money  0x173c80  pin=0  status=proposed  -- comment only: pays into a container's own account
+rva from_handle_3178a0  0x3178a0  status=proposed  -- a handle's object: the account a handle resolves to (UITRADE_ACCOUNT_OF); pinned, 0xb3 bytes
+function construct  0x34c780  pin=0  status=proposed  -- AccountClass constructor (account, 0, 0, 0): takes a registry slot (UITRADE_ACCOUNT_NEW); pinned, 0x71 bytes
+slot balance  2  status=proposed  -- AccountClass vtable slot 2 (+0x10): the balance in cents (UITRADE_BALANCE_SLOT)
+field handle  0x8  status=proposed  -- a constructed account's handle, read at line 181
+const money_transfer_reason_surplus  0x16  status=proposed  -- comment only: transfer reason argument of the surplus hand-over
+const size  0x28  status=proposed  -- bytes SMem::Allocate gets for an AccountClass (UITRADE_ACCOUNT_SIZE)
+const from_handle_size  0xb3  status=proposed  -- pinned bytes of account_from_handle
+global null_account  0x38f4bd8  status=verified  -- the dummy account pointer: compared, its balance getter never called (UITRADE_NULL_ACCOUNT)
+
+class account_table
+global instance  0x6cf1760  status=verified  -- pointer to the accounts' handle table
+
+class cargo_bay
+global vtable  0x2aa69e8  status=verified  -- vtable of U::CargoBay
+
+class economy_settings
+field run_base  0x5a38  status=proposed  -- comment only: economy run base interval
+field run_spread  0x5a40  status=proposed  -- comment only: economy run spread
+
+class faction
+function count_all_ships  0x198910  pin=0  status=proposed  -- comment only: GetNumAllFactionShips (holds the inlined lookup)
+function set_relation  0x9da580  pin=0  status=proposed  -- (faction, otherfaction, value, reason, 1)
+function add_relation  0x9da850  pin=0  status=proposed  -- (faction, otherfaction, value, reason)
+function add_money  0x9dc550  pin=0  status=proposed  -- comment only: FactionClass::AddMoney
+function has_licence  0x9dd220  pin=0  status=proposed  -- U::FactionClass::HasLicence(holder, type, faction) (PSS_HAS_LICENCE)
+function player_faction_container_transfer  0x9f9be0  pin=0  status=proposed  -- TransferPlayerMoneyTo core: player faction -> container; pinned, 0x44 bytes
+function player_faction_container_transfer_with_reason  0x9f9c30  pin=0  status=proposed  -- the same with a reason; pinned, 0x3e bytes
+field id_hash  0x8  status=proposed  -- the faction's id hash
+field id  0x10  status=proposed  -- the faction's id string ('player', ...)
+const id_size  0x20  status=proposed  -- the id string object's size
+field name_size  0x20  status=proposed  -- the faction ID string's length (the string at +0x10, its capacity at +0x28)
+field id_capacity  0x28  status=proposed  -- faction +0x28: its ID string's capacity (inline below 16)
+field data  0x280  status=proposed  -- faction data block (PSS_FACTION_DATA line 76; same fact as ui_trade)
+const id_hash_code  0x19894b  status=proposed  -- X4's FNV-1a-like hash of a faction id (0x811c9dc5 in 64 bits, *0x1000193, xor sign-extended byte); our copy fpres_hash
+global player_faction  0x38f4bd0  status=verified  -- comment only: g_PlayerFaction (atlas also: maybe_g_OwnerlessFaction); read via rel32 in the pinned bytes
+
+class faction_data
+field account_handle  0x2e0  status=proposed  -- the account handle inside the faction data (UITRADE_FACTION_ACCOUNT)
+field logo_file  0x578  status=proposed  -- the logo file, std::string (PSS_LOGO_FILE line 77)
+field logo_personal  0x598  status=proposed  -- byte: the logo is personal (PSS_LOGO_PERSONAL line 78)
+
+class faction_relation_action
+function execute  0xbdacc0  pin=0  status=verified  -- Scripts::FactionRelationAction::Execute (add_faction_relation / set_faction_relation); pinned 0x11f bytes
+site add_call  0xbdad9d  in=execute  kind=call  target=0x9da850  status=proposed  -- call 0x9da850 (e8 rel32; crosses a 16-byte block: written whole)
+site set_call  0xbdadbd  in=execute  kind=call  target=0x9da580  status=proposed  -- call 0x9da580 (e8 rel32; crosses a 16-byte block: written whole)
+
+class faction_table
+field tree_anchor  0x10  status=proposed  -- the tree's anchor (root's parent; its left = root)
+field tree_leftmost  0x20  status=proposed  -- anchor + 0x20: the leftmost node
+const lookup_layout_size  0x19897a  status=proposed  -- rel32 inside the pinned mov; must resolve (from 0x19897e) to the faction table global
+global instance  0x6cf15f8  status=verified  -- pointer to X4's faction table (a tree ordered by FNV hash of the id)
+
+class faction_tree_node
+field parent  0x0  status=proposed  -- node parent
+field left  0x8  status=proposed  -- node left child
+field right  0x10  status=proposed  -- node right child
+field colour  0x18  status=proposed  -- node colour (comment; traded with the links)
+field key  0x20  status=proposed  -- node key = FNV hash of the faction id
+field faction  0x30  status=proposed  -- the faction object inside its node
+
+class inventory
+function fill_wares  0x8eff70  pin=0  status=proposed  -- an inventory's wares into a ware map through a filter (inventory, map, filter, add); pinned 0x258
+
+class inventory_wares_added_event
+global vtable  0x2ba6d40  status=verified  -- U::InventoryWaresAddedEvent vtable
+
+class inventory_wares_removed_event
+global vtable  0x2ba7328  status=verified  -- U::InventoryWaresRemovedEvent vtable
+
+class mission
+pin abort  0x175860  len=0xc2  status=proposed  -- pin 0xc2 bytes: +0x60/0x5d0, Find(map,id,0), event 0x63b (sha 9f3fef9a62c83765...)
+pin briefing_interact_button_clicked  0x1b49c0  len=0x128  status=proposed  -- pin 0x128 bytes, event 0x640 (sha e0df3565ef3fc190...)
+function set_active  0x1b7010  status=proposed  -- pin 0x79 bytes (sha ad75f7152bbf139e...)
+function start_briefing  0x1bbcb0  status=proposed  -- pin 0x285 bytes: +0x48/0x350 offers, event 0x641 (sha eb9bba50b5abfd62...)
+function stop_briefing  0x1bc9e0  status=proposed  -- pin 0xe0 bytes, event 0x642 (sha 81d0f07af49dc863...)
+function abort_175860  0x175860  pin=0  status=proposed  -- AbortMission export (FFI); raises event_mission_aborted
+function briefing_interact_button_clicked_1b49c0  0x1b49c0  pin=0  status=proposed  -- MissionBriefingInteractButtonClicked export (FFI)
+function raise_briefing_started  0x11228d0  pin=0  status=proposed  -- comment only: raises event_briefing_started
+function raise_briefing_stopped  0x1122990  pin=0  status=proposed  -- comment only: StopBriefing's event helper
+
+class mission_entry
+field targets  0x2c0  status=proposed  -- the mission entry's guidance targets (source of the record copy)
+field guidance_record  0x420  status=proposed  -- comment only: the entry's guidance record, valid when its first word is set
+const size  0x5d0  status=proposed  -- comment only: one mission entry; the code uses UIMIS_MISSION_SIZE
+
+class mission_manager
+pin active_guidance_record  0x5ea3c0  len=0x26  status=proposed  -- pin 0x26 bytes (sha 3e2c4d64296ead9c...)
+function update_guidance  0x113cbd0  pin=0x81  status=proposed  -- pin 0x81 bytes (sha e94662cf07045b98...)
+function create  0x12334b0  status=proposed  -- pin 0x41 bytes: stores the manager in 0x6cf1658 (sha 3aadde51babd0ec1...)
+rva active_guidance_record_5ea3c0  0x5ea3c0  status=proposed  -- the manager's active mission's guidance record, or NULL
+function construct  0x1137710  pin=0  status=proposed  -- comment only: the mission manager's constructor
+function post_info_update  0x113b5a0  pin=0  status=proposed  -- HUDEV_INFO: posts U::MissionInfoUpdateEvent (this, 0, 0); pinned, 0x1bd bytes
+function clear_active  0x113b760  pin=0  status=proposed  -- comment only: SetActiveMission's first call on the manager (name a guess)
+function set_active_mission  0x113b920  pin=0  status=proposed  -- comment only: SetActiveMission on the manager; raises cue events 0x63c/0x63d
+rva on_event  0x113fae0  status=proposed  -- comment only: the manager's event listener (in eight vtables, MissionManager slot 73)
+rva guidance_timer  0x113fb10  status=proposed  -- comment only: the manager's guidance timer (timer at manager +0x30, 150 ticks)
+field guidance_timer_record  0x30  status=verified  -- comment only: the guidance timer on g_Ticker
+field offers  0x48  status=verified  -- comment only: offers vector begin..end at +0x48..+0x50; the code uses UIMIS_OFFERS
+field missions  0x60  status=verified  -- comment only: missions vector (begin/end); the code uses UIMIS_MISSIONS from ui_missions
+field active_id  0x78  status=verified  -- the active mission's ID (written by the module)
+field active_index  0x80  status=verified  -- the active mission's index in the missions vector (written by the module)
+field guidance_timer_flag  0x8c  status=verified  -- comment only: the guidance timer's flag
+const size  0x3d0  status=proposed  -- comment only: size of the mission manager
+const post_hint_site  0x113cde0  status=proposed  -- inside 0x113cbd0 (+0x210): X4 makes and posts the hint event; pinned, 0x73 bytes
+const guidance_route_call_first  0x1148cba  status=proposed  -- the objective route's call (in 0x11461c0)
+const guidance_route_call_second  0x1148d21  status=proposed  -- its second call
+global instance  0x6cf1658  status=verified  -- pointer to X4::GameClient's mission manager (0x3d0 bytes, ctor 0x1137710)
+
+class mission_objective
+const route_find_or_create_chunk  0x1149597  status=proposed  -- that call's chunk (create=1, no flag pointer), pinned 0x2d
+const route_return_find_or_create  0x11495c1  status=proposed  -- the objective route's call of the find-or-create returns here
+
+class mission_objective_hint_update_event
+rva get_type  0x974e50  status=proposed  -- HUDEV_HINT_TYPE: slot 1 of the event's vtable
+field mission  0x18  status=verified  -- HUDEV_HINT_MISSION: the mission's ID in the event
+const bytes  0x20  status=proposed  -- HUDEV_HINT_SIZE: the event's size
+const type_mission_objective_hint_update  0x100  status=proposed  -- the hint event's type number (comment only)
+global vtable  0x2ba7d00  status=verified  -- HUDEV_HINT: the event's vtable, its type at slot 1
+
+class mission_objective_scanner
+function add_message  0xad9960  status=verified  -- pin of a routed body (rid_local_bodies)
+
+class mission_offer
+pin is_seen  0x114efd0  len=0x11f  status=proposed  -- pin 0x11f bytes (sha aa2a2bd787aa70bc...)
+pin space_is_player_ancestor  0x114f0f0  len=0x5e  status=proposed  -- pin 0x5e bytes (sha e666373e7cb4fae2...)
+function is_listed  0x114f180  status=proposed  -- pin 0x132 bytes (sha a6cb301e3c1dd47e...)
+function list_current  0x18bd10  pin=0  status=proposed  -- comment only: GetCurrentMissionOffers export
+function count_current  0x19ab10  pin=0  status=proposed  -- comment only: GetNumCurrentMissionOffers export
+function is_seen_114efd0  0x114efd0  pin=0  status=proposed  -- (entry): no place or radius, or X4's player within the radius in the place's sector
+rva space_is_player_ancestor_114f0f0  0x114f0f0  status=proposed  -- (entry): one of the offer's spaces is an ancestor of X4's player
+function is_listed_wrapper  0x114f150  pin=0  status=proposed  -- comment only: wrapper through which the map behaviour calls the routine
+field valid  0x8  status=proposed  -- entry +8: nonzero when the offer exists
+field place  0x10  status=proposed  -- entry +0x10: the offer's place component
+field radius  0x18  status=proposed  -- comment only: the offer's radius
+field spaces  0x20  status=proposed  -- comment only: the offer's spaces vector +0x20..+0x28
+field skip_flag  0x2e0  status=proposed  -- the entry's flag the exports skip; the same offset is the place's flag read by the routine
+const size  0x350  status=proposed  -- comment only: one offer entry; the code uses UIMIS_OFFER_SIZE
+site is_listed_entry  0x114f180  in=is_listed  status=proposed  -- entry detour: head 48 89 5c 24 08 57 (mov [rsp+8],rbx; push rdi) -> jmp rel32 to stub; trampoline resumes at +6
+
+class offer_memory
+slot has  48  status=proposed  -- vtable byte offset +0x30 (slot 6): has(memory, offer ID)
+
+class price_list
+const entry_size  0x18  status=proposed  -- entry {ware, buy, sell}, prices in hundredths of a credit
+field capacity  0x60  status=proposed  -- capacity; 4 means inline
+field count  0x68  status=proposed  -- entry count
+
+class trade
+pin parties_site  0x88fd06  len=0x16  status=proposed  -- SHA-256 pin of its first 0x16 bytes on 9.00
+field id  0x8  status=verified  -- the trade's ID
+field parties  0x10  status=verified  -- seller, buyer, partner runtime IDs (+0x10, +0x18, +0x20)
+const parties_site_size  0x16  status=proposed  -- pinned bytes of trade_parties_site
+global vtable  0x2b97240  status=verified  -- vtable of U::Trade
+
+class trade_cargo_arrived_event
+field trade  0x18  status=verified  -- the trade's ID
+field amount  0x20  status=verified  -- amount (32 bits)
+field time  0x28  status=verified  -- a time
+const size  0x38  status=proposed  -- event size
+global vtable  0x2baab60  status=verified  -- vtable of U::TradeCargoArrivedEvent (DEFR)
+
+class trade_deal
+pin is_virtual_site  0x40d406  len=0x3d  status=proposed  -- SHA-256 pin of its first 0x3d bytes on 9.00
+const is_virtual_site_size  0x3d  status=proposed  -- pinned bytes of trade_deal_is_virtual_site
+
+class trade_registry
+const find_size  0xb8  status=proposed  -- pinned bytes of trade_registry_find
+
+class trade_rule_manager
+pin list_rules  0x807670  len=0xe9  status=proposed  -- pin 0xe9 bytes sha f555920bd25d3ff5...
+function create  0x807760  status=proposed  -- pin 0x17a bytes sha 6e48da6d49d2a250...
+function list_rules_807670  0x807670  pin=0  status=proposed  -- trade rule lister
+global instance  0x6cf17d8  status=verified  -- pointer to the world's trade rule manager
+
+class ware
+function is_illegal_to  0x8fa710  pin=0  status=proposed  -- is ware illegal to (ware, faction, licence holder) (PSS_ILLEGAL_FN); pinned, 0xfd bytes; replaced in C
+field id  0x10  status=audited  -- U::Ware +0x10: its id (std::string)
+field flags  0x140  status=proposed  -- ware flags; bit 2 = illegal everywhere (PSS_WARE_FLAGS)
+field illegal_factions  0x148  status=proposed  -- the factions a ware is illegal to: vector, 2 inline, capacity +0x10, size +0x18 (PSS_WARE_LIST)
+field licence_type  0x168  status=proposed  -- the licence type that makes it legal (PSS_WARE_LICENCE)
+
+class ware_db
+field database_map  0x10  status=audited  -- map of ID hash to ware
+global database  0x6cf1620  status=audited  -- the ware database pointer
+
+class ware_faction_vector
+field illegal_factions_capacity  0x10  status=proposed  -- capacity of a ware's illegal-factions vector (2 inline)
+field illegal_factions_size  0x18  status=proposed  -- size of a ware's illegal-factions vector (+0x148+0x18)
+
+class ware_filter
+function of_tag  0x8ee1d0  pin=0  status=proposed  -- X4's cached filter of a tag (tag, 0); pinned 0xa5
+
+class ware_filter_by_equipment
+rva test  0x8ee5b0  status=proposed  -- the filter's test: the ware's tag bit 2 equipment; pinned 0x13
+global vtable  0x2b9f320  status=verified  -- the eject's ware filter "tagged equipment" (its slot 3 = 0x8ee5b0)
+
+class ware_list
+function sort_unique  0x316f60  pin=0  status=proposed  -- sorts and uniques the ware list by address
+field small_vector_count  0x28  status=audited  -- small vector count (inline capacity 4 at +0x20)
+
+class ware_map
+const entry_size  0x10  status=proposed  -- entry: ware = address xor qword 0; amount = low dword without bit 31 xor dword +8
+field capacity  0x20  status=proposed  -- capacity; 2 means the entries are inline
+field count  0x28  status=proposed  -- entry count
+
+class ware_vector
+field player_illegal_wares_capacity  0x20  status=proposed  -- capacity of the player's illegal-ware vector (lines 267, 476)
+field player_illegal_wares_size  0x28  status=proposed  -- size of the player's illegal-ware vector (line 215)

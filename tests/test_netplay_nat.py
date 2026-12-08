@@ -450,7 +450,7 @@ class DatagramSizes(unittest.TestCase):
 
     def test_reports_stay_small_and_permits_grow_with_the_players(self):
         blob = 'e' * native_gate_relay.BLOB_HEX_MAX
-        # A 20-digit tick (the uint64 maximum) gives the largest NGSTATE|4 lockstep_wire.h names; 4 h at 60 Hz is 6.
+        # A 20-digit tick (the uint64 maximum) gives the largest NGSTATE|4 core/net/wire.h names; 4 h at 60 Hz is 6.
         self.assertEqual(len(self.report(4, 8, 2 ** 64 - 1, 8, 8, blob)), 649)
         self.assertEqual(len(self.report(4, 8, 864000, 8, 8, blob)), 635)
         self.assertLessEqual(len(self.report(4, 8, 2 ** 64 - 1, 8, 8, blob)), self.PAYLOAD_LIMIT)

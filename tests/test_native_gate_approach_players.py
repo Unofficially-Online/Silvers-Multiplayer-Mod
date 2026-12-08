@@ -8,6 +8,7 @@ import re
 import sys
 import tempfile
 import unittest
+from native_text import code, module  # noqa: E402
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -123,11 +124,11 @@ class FormTests(unittest.TestCase):
         self.assertLess(at, probe.index("if gate.mpp_sched then log('MPP_SCHED"))
 
     def test_the_gate_holds_every_name_and_the_tree_flag(self):
-        text = (ENGINE / 'lockstep_mission_owners.h').read_text(encoding='utf-8')
+        text = module(ENGINE / 'players/missions/mission_owners.h')
         first = int(re.search(r'#define MPP_FIRST (\d+)u', text).group(1))
         self.assertGreaterEqual(first, 2 * 8 + len(defaults.COVER_SLOTS) + len(defaults.SLOT_RELAYS) + 8 + len(defaults.APPROACH_SLOTS))
-        gate = (ENGINE / 'lockstep_gate.c').read_text(encoding='utf-8')
-        self.assertIn('mpp_first_add_slot_tree(script,k,isfinite(tree) && tree==1.0)', gate)
+        gate = module(ENGINE / 'core/gate.c', lua=True)
+        self.assertIn(code('mpp_first_add_slot_tree(script,k,isfinite(tree) && tree==1.0)'), code(gate))
 
 
 @unittest.skipUnless(GAMEDATA, 'needs X4LAN_GAMEDATA (the unpacked game data of X4 9.00, read only)')

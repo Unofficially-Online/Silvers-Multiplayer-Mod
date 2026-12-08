@@ -22,7 +22,7 @@
 --
 -- CAPTURED (5 Dec 2026): step 3's calls. CreateBoardingOperation, AddAttackerToBoardingOperation and StartBoardingOperation
 -- (and Update-, UpdateAttackerOf-, RemoveAttackerFrom- and AbortBoardingOperation) are claims of the UI replay's assets
--- family (lockstep_ui_build.h uibuild_claims): captured on the client that makes them, run by every client at the apply,
+-- family (presentation/ui/menus/ui_build.h uibuild_claims): captured on the client that makes them, run by every client at the apply,
 -- in factions mode in the slot's faction scope. Before that the guard refused them in its conflict group, and the rule
 -- answered board_start=uncaptured and held by the disabled ship with its guns off; M.BOARD_STOCK_CAPTURED=false brings
 -- that form back (a gate without the claims).
@@ -130,7 +130,7 @@ M.BOARD_RISKS={
  {name='high',threshold=80},
  {name='veryhigh',threshold=100},
 }
-M.BOARD_STOCK_CAPTURED=true    -- the gate captures the boarding context's calls (lockstep_ui_build.h, 5 Dec 2026)
+M.BOARD_STOCK_CAPTURED=true    -- the gate captures the boarding context's calls (presentation/ui/menus/ui_build.h, 5 Dec 2026)
 M.BOARD_MD_START=false         -- the stopgap (see the header): off until the coordinator turns it on
 M.BOARD_MD_CONTROL='BotBoardStart'     -- its control of the screen X4LAN_UiReplay (native_gate_bot_board.xml)
 

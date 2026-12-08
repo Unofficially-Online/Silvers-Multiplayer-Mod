@@ -31,7 +31,7 @@ diagnostics built for it (native_gate_view_points_mask, native_gate_sample_profi
 [F] Level: an int at component +0x1ec, 1..11. The shipped script schema lists the levels in this
 order: unknown, ingalaxy, incluster, sectorvisible, insector, adjacentzone, visible, inzone, nearby,
 adjacentroom, inroom; the numeric thresholds below match that order (visible = 7, nearby = 9) [F/I].
-[F] Computation, vtable slot 703 (+0x15f8), per class, viewer-dependent (lockstep_view_points.h has
+[F] Computation, vtable slot 703 (+0x15f8), per class, viewer-dependent (determinism/attention/view_points/view_points.h has
 the list): the player's zone is 8; any other zone whose box distance to the player is below the
 zone's extent plus a 50 km literal is 7, otherwise 6 (Zone 0x843b20); the player's sector is 5
 (Sector 0x78d6a0); an object within its per-macro nearby radius of the player or camera is 9
@@ -51,7 +51,7 @@ Slot 689 answers the previous flag: computed like 688 for most classes, stored f
 reads +0x541), Ship (0x7c86e0) and Entity (0x4b76f0).
 [F] Propagation and re-evaluation: Component slot 701 0x3d5880 pushes the new level into both child
 lists (children with own attention recompute). The object attention timer 0x6d1ff0 (every
-0.75 s + random 0..0.5 s, lockstep_attention.h) is called by Object::Move 0x6ccf90 only inside its
+0.75 s + random 0..0.5 s, determinism/attention/attention.h) is called by Object::Move 0x6ccf90 only inside its
 high branch; Zone::Move 0x834950 re-evaluates zones above 5; Container::Move 0x41a430 re-evaluates
 its children above 8. Low objects are not re-evaluated by a timer of their own; their level changes
 through their parents and explicit calls (ConnectTo, camera and cutscene events, the gate's refresh).
@@ -73,8 +73,8 @@ range of the image; the lists stay in the private workspace).
   slot 943 and within 250 km of the scene anchor, squared distance 6.25e10) and creates (slot 904
   0x51bb90) or destroys (slot 905 0x51bc80) the body. Natively a zone has a scene only in the player
   object's sector (scene A) or the cutscene camera's (B), so stock X4 runs physics in one sector
-  (lockstep_view_scenes.h); the gate adds scenes for view points 2..4. Every Jolt job runs on the
-  MoveWorker inside XPhys::Scene::Step 0xba600 (lockstep_physics_trace.h): physics is serial on the
+  (determinism/attention/view_scenes.h); the gate adds scenes for view points 2..4. Every Jolt job runs on the
+  MoveWorker inside XPhys::Scene::Step 0xba600 (diagnostics/traces/physics_trace.h): physics is serial on the
   critical path, scene after scene.
 - Weapons and damage [F]. The shoot_at script action (ShootAction 0xbd1e90) and AI::ShootAtAction
   0x10a8460 refuse below 'visible' with an error string to that effect; Weapon slot 1042 0x81ccb0
@@ -114,7 +114,7 @@ range of the image; the lists stay in the private workspace).
 3c. At 5/6 and 8 (zones and sectors) [F]: Zone::Move re-evaluates above 5 and above 7 runs the mass
 traffic decision (0x83ef20) and temp-zone removal near the camera; Sector::Move 0x784230 tests 5;
 Highway::Move 0x5f4a40 takes its spline parameter from the camera for levels 5..7 (UniverseFrameUpdate
-from the player's controllable at >= 8, lockstep_region_camera.h); the hazard DamageField 0xee16a0
+from the player's controllable at >= 8, determinism/attention/region_camera.h); the hazard DamageField 0xee16a0
 has a separate low-attention pass below 5 (census finding 15).
 
 4. DO HIGH AND LOW ATTENTION PRODUCE THE SAME STATE?
@@ -132,7 +132,7 @@ size of the difference]:
 Only the parts that never read attention are the same at both levels: the economy's production and
 trade bookkeeping, the Gravidar scans, most MD logic [I]. A sector that is high on one client and low on
 another diverges at the first tick. This is why the gate makes attention a function of the shared
-view points (lockstep_view_points.h) and keeps every client-local trigger out (view_triggers,
+view points (determinism/attention/view_points/view_points.h) and keeps every client-local trigger out (view_triggers,
 view_ui, camera_context), and why lockstep cannot give a PC a "cheap copy" of someone else's sector.
 
 5. WHY EVERY PC PAYS FOR EVERY BUBBLE TODAY
@@ -148,7 +148,7 @@ Per-step cost today [M, LOCKSTEP-TICK-RATE-20261030]: two instances on one PC, 6
 frame 28.9-31.5 ms median; Pbare (near-minimal gate) 23.6 ms; sim_us (the MoveWorker's frame) about
 24 ms; region group 2.65 ms, traffic+region join 2.7-3.3 ms, pathing pass 3.3 ms for ~9,740 agents,
 reads up to 3.8 ms CPU, probe 0.9 ms. The MoveWorker also renders (VBI slot 10: every universe
-camera, lockstep_render_rng.h), so sim_us is simulation plus UI plus render preparation. No run has
+camera, presentation/render/render_rng.h), so sim_us is simulation plus UI plus render preparation. No run has
 measured the price H of one extra bubble.
 
 6. OPTIONS
@@ -255,13 +255,13 @@ PHYSICS trace body counts where on, and census_profile.py for the sampler.
 
 9. DIAGNOSTICS ADDED (default off, Windows gate only)
 -----------------------------------------------------
-native_gate_view_points_mask = 0..15 (lockstep_view_points.h, gate.view_points_mask): bit k-1 = pilot
+native_gate_view_points_mask = 0..15 (determinism/attention/view_points/view_points.h, gate.view_points_mask): bit k-1 = pilot
   slot k counts as a view point (default all). Masked slots leave the latched list on every client,
   so every module that follows the list (scenes, stand-ins, policy) follows the reduced list; at the
   first latch the live player object's chain is recomputed. Needs native_gate_view_points 'players';
   before the first admitted frame. Status VIEW_POINTS ... mask= masked=. Measurement only: a masked
   player's ship flies the low-attention model and cannot fire.
-native_gate_sample_profile = 1..50 ms (lockstep_sample_profile.h, gate.sample_profile/_status/_row):
+native_gate_sample_profile = 1..50 ms (diagnostics/census/sample_profile.h, gate.sample_profile/_status/_row):
   a sampler thread suspends the MoveWorker every period, walks its stack with RtlVirtualUnwind over
   function tables located at arm (X4, the gate DLL, every loaded module; stack pointers checked
   against the thread's TEB bounds, under SEH, no loader/heap/gate lock while suspended) and counts 21
@@ -270,8 +270,8 @@ native_gate_sample_profile = 1..50 ms (lockstep_sample_profile.h, gate.sample_pr
   (retargets=). Reads only. Status SAMPLE_PROFILE per tick, rows SAMPLE_PROFILE_ROW at stop.
 tools/dev/census_profile.py: shares, binomial error, ms per step (step share x median sim_us), and
   --against for the A/B difference; optional --names for private symbol names.
-check_gate_options.py knows both keys. Tests: test_lockstep_view_points.h (test_view_mask),
-test_lockstep_sample_profile.h (tables and lookups against RtlLookupFunctionEntry, chained owners,
+check_gate_options.py knows both keys. Tests: determinism/attention/view_points/tests/test_view_points.h (test_view_mask),
+diagnostics/census/tests/test_sample_profile.h (tables and lookups against RtlLookupFunctionEntry, chained owners,
 a live suspended worker thread walked top->mid->leaf, bounds, tally, rows, overflow, status widths,
 arm/sample, following a new MoveWorker, restore; repeated 4 times under load, stable),
 tests/test_native_gate_probe.py (arming, refusals, status and stop rows),

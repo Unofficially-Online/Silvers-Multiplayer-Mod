@@ -1,4 +1,4 @@
-"""tools/dev/x4_rva_map.py: the checkers' copy of x4_rva (lockstep_builds.h)."""
+"""tools/dev/x4_rva_map.py: the checkers' copy of x4_rva (x4/builds.h)."""
 import re
 import sys
 import unittest

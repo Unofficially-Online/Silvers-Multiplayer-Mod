@@ -178,7 +178,7 @@ class SandboxBuilderTests(unittest.TestCase):
         self.assertEqual([line for line in default if line not in native],
                          ["X4LAN_CONFIG.native_gate_pilot_device = {'kbm','xinput'}", 'X4LAN_CONFIG.native_gate_pilot_pad = {0,0}'])
         self.assertEqual([line for line in native if line not in default],
-                         ['-- native controls: lockstep_pilot_native.h (stop reason 113); flight actions are refused and logged',
+                         ['-- native controls: players/input/pilot_native.h (stop reason 113); flight actions are refused and logged',
                           "X4LAN_CONFIG.native_gate_pilot_capture_source = 'native'"])
         self.assertIn('X4LAN_CONFIG.native_gate_pilot_native_requests = false', config_args('--controls', 'native', '--no-native-requests'))
         self.assertFalse(any('native_requests' in line for line in config_args('--no-native-requests')))

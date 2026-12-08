@@ -1833,7 +1833,7 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(n, 5, text)   # crosstalk, and the tint of each of player 1's four modes
 
     def test_the_seta_report_wants_the_rule_the_keys_the_speed_and_six_times_the_game_time(self):
-        """lockstep_seta.h: SETA runs exactly while every present player asks (the gate's masks at each reading), each key
+        """session/seta.h: SETA runs exactly while every present player asks (the gate's masks at each reading), each key
         is answered, 6.0 once the ramp is done, 6/30 s of game time a tick there and 1/30 s at rest, the same reading on
         every client, each phase at 6x (the autopilot's with every autopilot on, far apart in the other clusters), each
         player's own HUD activity following its own request, and the HUD lines said."""

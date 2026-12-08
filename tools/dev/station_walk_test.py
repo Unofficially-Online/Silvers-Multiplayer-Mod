@@ -41,7 +41,7 @@ What it checks, from each client's own log and the relay's:
             'follow', the walk trace's j<slot> rows) about as high as its player rose (X4's jump, 0.5 m), in that
             player's own view at the same tick (its camera rose)
   own pick  (jump) a player that turned round to face its own stand-in figure (held where it stood) never has it in its
-            crosshair: X4 has no figure for its own player (lockstep_foot_figure.h passes it in the pick's casts)
+            crosshair: X4 has no figure for its own player (players/on_foot/foot_figure.h passes it in the pick's casts)
   undocked  a ship that undocked is no longer docked and moved after its thrust key
   in sync   the world, the players' records and their inputs agree at every tick (the clients' digest parts);
             the runtime ID word alone is reported as a note (see report())

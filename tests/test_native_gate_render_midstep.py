@@ -1,6 +1,6 @@
-"""native_gate_render_midstep (lockstep_render_midstep.h): probe arming after the render-only frames, refusals, the
+"""native_gate_render_midstep (presentation/render/render_midstep.h): probe arming after the render-only frames, refusals, the
 RENDER_MIDSTEP and RENDER_PRESENT rows, the option checker and the session defaults' entry. The midstep frame itself is
-tested in C (test_lockstep_render_midstep.h); nothing here runs X4."""
+tested in C (presentation/render/tests/test_render_midstep.h); nothing here runs X4."""
 from pathlib import Path
 import sys
 import unittest
@@ -12,6 +12,7 @@ import test_native_gate_render_frames as frames
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools/dev'))
 import native_gate_defaults as defaults   # noqa: E402
+from native_text import module  # noqa: E402
 
 options = frames.options
 
@@ -116,7 +117,7 @@ class RenderMidstepOptionTests(unittest.TestCase):
         self.assertEqual([f['bits'] for f in self.failures(without+'X4LAN_CONFIG.native_gate_render_midstep = true\n')], [['native_gate_render_fps']])
 
     def test_the_rule_reads_the_gate_and_probe_values(self):
-        source = (ROOT/'src/native/engine/lockstep_render_midstep.h').read_text()
+        source = module(ROOT/'src/native/engine/presentation/render/render_midstep.h')
         self.assertIn('#define RMID_STOP_REASON 241u', source)
         self.assertIn('#define RMID_WAIT_SITE 0x12ae895u', source)
         self.assertIn("native_gate_render_midstep==true and cfg.native_gate_render_fps", probe.SOURCE)

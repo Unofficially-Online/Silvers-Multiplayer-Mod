@@ -27,8 +27,8 @@ from ..launcher import hotjoin, serve, session
 RECIPE_KIND = 'x4ls-play-recipe'     # tools/build_play_overlay.py RECIPE_KIND, RECIPE_VERSION
 RECIPE_VERSION = 1
 JOURNAL_MB = 128                     # a relay's input journal here: at most this many MB (it goes with its game)
-TICK_MAX = 8388607                   # the pilot window bound (lockstep_pilot_inputs.h PILOT_TICK_MAX)
-TICK_RATES = tuple(range(20, 61))   # the relay's --tick-hz choices: any whole rate 20..60 (lockstep_tick.h)
+TICK_MAX = 8388607                   # the pilot window bound (players/input/pilot_inputs.h PILOT_TICK_MAX)
+TICK_RATES = tuple(range(20, 61))   # the relay's --tick-hz choices: any whole rate 20..60 (core/tick.h)
 LOOKAHEAD_MAX = 8                    # the relay's --lookahead bound
 SETS_MAX = 1024
 SET_TEXT_MAX = 512

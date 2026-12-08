@@ -1,0 +1,75 @@
+# X4.exe's image, the component registry, cameras, the attention computation and the frame's client-local work.
+
+area image -- X4.exe's mapped image
+rva end  0x6fa9000  -- one past the image's last byte
+
+area registry -- U::ComponentRegistry: the live component of a runtime ID
+global map  0x6cf1500  -- the registry's map pointer
+function find  0xced70  -- (map, runtime ID, 4) -> component
+const index_mask  0x1ffffff  -- a runtime ID's registry index bits
+
+class camera -- U::Camera
+function post_events  0x97dff0  end=0x97ee40  -- posts CameraEnteredEvent / CameraLeftEvent; end: its .pdata extent
+site post_events_entry  0x97dff0  in=post_events  bytes=488954241048894c2408  -- its entry spills rdx and rcx
+site destructor_post_call  0x9794d2  kind=call  target=post_events  -- ~Camera's call of post_events
+
+area attention -- X4's attention computation across classes
+table universe_loads  type=x4_rip_load  fields=rva:rva,modrm:byte  -- the loads of g_Universe (mov r64,[rip+d32]) in the slot-703 functions
+    0x753387  0x05
+    0x6d2194  0x05
+    0x6d230c  0x3d
+    0x6d2361  0x05
+    0x7d51fd  0x05
+    0x4640f6  0x05
+    0x76e572  0x05
+    0x843b83  0x05
+    0x843c70  0x05
+    0x843d86  0x3d
+    0x843db0  0x05
+    0x78d6af  0x05
+    0x78d71c  0x05
+    0x3bb7fa  0x05
+    0x3e50fa  0x1d
+    0x3e5137  0x05
+    0x80e5d9  0x1d
+    0x80e67f  0x3d
+    0x80e709  0x05
+    0x4b9cca  0x05
+sites universe_load_sites  kind=load  target=universe.instance  -- the same loads as patch sites (each with its function)
+    0x753387  modrm=0x05  in=positional.compute_attention
+    0x6d2194  modrm=0x05  in=object.compute_attention
+    0x6d230c  modrm=0x3d  in=object.compute_attention
+    0x6d2361  modrm=0x05  in=object.compute_attention
+    0x7d51fd  modrm=0x05  in=ship.compute_attention
+    0x4640f6  modrm=0x05  in=controllable.compute_attention
+    0x76e572  modrm=0x05  in=room.compute_attention
+    0x843b83  modrm=0x05  in=zone.compute_attention
+    0x843c70  modrm=0x05  in=zone.compute_attention
+    0x843d86  modrm=0x3d  in=zone.compute_attention
+    0x843db0  modrm=0x05  in=zone.compute_attention
+    0x78d6af  modrm=0x05  in=sector.compute_attention
+    0x78d71c  modrm=0x05  in=sector.compute_attention
+    0x3bb7fa  modrm=0x05  in=cluster.compute_attention
+    0x3e50fa  modrm=0x1d  in=component.has_camera_anchor
+    0x3e5137  modrm=0x05  in=component.has_camera_anchor
+    0x80e5d9  modrm=0x1d  in=walkable_module.compute_attention
+    0x80e67f  modrm=0x3d  in=walkable_module.compute_attention
+    0x80e709  modrm=0x05  in=walkable_module.compute_attention
+    0x4b9cca  modrm=0x05  in=cutscene_anchor.compute_attention
+table trigger_returns  type=uint32_t  fields=rva:rva  -- return addresses of SetAttention calls a camera or a cutscene shot makes
+    0x7cdde0  -- Ship OnCameraEntered (slot 366)
+    0x7cde90  -- Ship OnCameraLeft (slot 367)
+    0x83a47b  -- the Zone and Highway camera handler, its children
+    0x83a49c  -- the Zone and Highway camera handler, itself
+    0x3baabe  -- Cluster OnCameraLeft
+    0x10d5f5b  -- the cutscene shot's end
+    0x10d686b  -- the shot camera's update
+    0x10d831a  -- ShotCamera slot 2
+    0x10e2b00  -- CameraAnimated slot 2
+const camera_triggers  5  -- the first rows of trigger_returns are camera handlers, the rest cutscene shots
+
+area ui_controller -- UI::CUIController
+function move  0xb3bad0  end=0xb3bb9e  -- its per-frame update
+
+area game_render -- GameRender
+function move  0x121c1f0  end=0x121c25a  -- its per-frame update

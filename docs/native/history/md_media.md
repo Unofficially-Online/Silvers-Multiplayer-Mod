@@ -1,0 +1,111 @@
+# MD media: history
+
+What was found, and why the code is the way it is. The module:
+`src/native/engine/presentation/ui/menus/md_media.h`. Newest last.
+
+## What X4 does with a target-monitor cutscene (X4 9.00, read from the image)
+
+`play_cutscene targetmonitor="true"` (the face of "Incoming call", a mission's camera on a ship):
+Cutscenes::PlayCutsceneAction 0x10d25e0, its target-monitor branch (0x10d2aac), only makes a Notification (0x688
+bytes, constructor 0x156980 called at 0x10d2adb: +8 its ID, +0x10 priority 10, +0x1c a timeout in seconds, +0x78 a
+cutscene descriptor, +0x80 an interaction), tells the UI its ID and answers MD the handle 2:<ID>. The descriptor (0xb0
+bytes): +0 the key, +0x20 and +0x60 the parameters, +0xa0 the running cutscene's ID, +0xa4 the notification's.
+
+The UI's monitor script queues the notification and, when its monitor is free, calls StartCutscene(descriptor, its
+render target): Lua 0xb12e20 ends the manager's current notification cutscene (manager +0xa8, reason 3) and starts
+this one through 0x10f1310 with the handle. The manager's next update posts U::CutsceneStartedEvent, and the stock
+dialogue library (md/lib_dialog.xml Cutscene_Started) waits for exactly that event before the first line is spoken.
+
+The picture ends when the notification goes: stop_cutscene on the handle removes it (0x157860) and the Notification's
+destructor 0x156c50 stops the descriptor's cutscene (0x10f1630). The UI removes it too, on its own: at the
+notification's timeout, when its monitor changes mode and asks for everything again, when the picture stops.
+
+So when a mission's dialogue starts, and whether it starts, was each client's UI. Every client's UI had to do the same
+thing in the same frame, which is why every client showed every player's call (playtest reports of 12 and 14 Nov), and
+a client whose monitor was busy or switched off would have started the dialogue later than the others.
+
+## The picture becomes the simulation's (mid Nov)
+
+- Start: the action's notification (noted at the constructor's call, read after the action) starts its cutscene at
+  once, on every client, as the UI's StartCutscene would: the manager's current notification cutscene ends with reason
+  3, the new one starts with the handle and the monitor's render target, and its ID goes into the descriptor. Nothing
+  asks a UI.
+- Owner: the slot whose own cue's frame makes it (mission_owners' `mpp_show_slot`) owns it; made in nobody's frame it
+  is everybody's, as before.
+- UI: four Lua functions of the UI answer here first (their entries jump to `mdv_lua_*` in core/gate.c; the first
+  instructions run from trampolines on the slots' near page). The monitor script has its own Lua environment: globals
+  wrapped by the probe never reached it (found in the first run, 15 Nov). GetNotificationPriority answers nothing for
+  another player's notification ("removed already" to the script), so that client's monitor never learns of it;
+  StartCutscene answers the running cutscene's ID for a descriptor of ours and starts nothing; StopCutscene and
+  ReleaseNotification do nothing for ours. The owner's monitor shows the picture and its caption and plays its sound;
+  the others keep their target display. Every other caller and every other notification: X4's own function.
+- End: the script's stop_cutscene, as before. A timeout is counted here in game time from the start and removes the
+  notification on every client at one tick (gate.md_media_frame, in the probe's frame). The ID the UI says it displays
+  (notification manager +0x50, what AbortCurrentNotification removes) is cleared there when it is one of ours.
+- All or nothing: the start without the UI's four answers would be started over by every UI, so the install backs out
+  everything when one part fails.
+
+## Notifications with a question (19 Nov)
+
+A notification with an interaction (a fleet ship that asks its player for orders, aiscripts/player.interaction.xml:
+found an abandoned ship, attacked, halted by the police) is started the same way. Left to each client's UI its picture
+began and ended at ticks of the client's own, the script waits for both events, and two clients parted 160 ticks after
+a frigate of the player's saw an abandoned ship (tools/dev/action_tests.py claim --ask).
+
+The answer itself is the UI's RaisePlayerInteractionEvent(interaction ID) (0xb0d970 -> 0x157950(notification manager,
+&error, ID): the descriptor by its ID (0x151d10, a handle table of its own), a U::PlayerInteractionEvent with the
+descriptor's two parameters posted to the player entity). Slot 1's is captured by the conversation family
+(ui_missions UIMIS_C_ANSWER) as the notification's sequence number here (`mdv_interaction_seq`): started
+notifications are counted in the simulation's order, the same on every client, while an interaction ID is each
+client's own (the UI makes descriptors for whatever its player targets). Every client raises the event at the apply
+tick (`mdv_answer`). Slots 2+ stay refused: the conversation that follows the answer is slot 1's, as every
+conversation is.
+
+## A conversation's picture (21 Nov)
+
+Conv::ConversationManager::Move 0x1177d60 makes the face of the person spoken to as a Notification of its own
+(constructor 0x156980 at 0x117800a, descriptor +0x78, no timeout) and posts it with the add the action uses (0x156f30,
+called at 0x11781d3 with the notification in RCX); it takes it away itself at the conversation's end (0x157860 at
+0x1177f22). Left to every client's UI, the person one player talked to showed on every player's monitor, with its
+lines, and stayed there after the conversation (player 2 at a faction representative, the face on player 1's monitor).
+The add's call is now ours: after X4's add the picture starts here as an action's does, owned by the conversation's
+owner (conversation_owner), without one by the frame's slot. Move is pinned; on another build the conversation's
+picture stays the UI's (conv=0 in the status).
+
+## One picture per monitor, and +0xa8 is simulation input (26 Nov)
+
+X4 keeps one notification cutscene at a time (the UI's StartCutscene ends the manager's current one, +0xa8, with
+reason 3). With a monitor per player that is one per monitor, so a call of player 2 no longer ends a call of player 1
+that runs at the same time. It did until 26 Nov, on every client: two players on the Terran cadet story, each with the
+same mentor's call, and the first player's monitor showed its caption over noise, its picture ended by the other
+player's call. Now a call ends the pictures that share a monitor with it (its own player's and everybody's; their
+lines go on, on their owners' clients), not another player's.
+
+What differs per client is the render target only: a picture shown here renders to the target monitor's render target
+(ui/core/lua/monitors.lua config.smallRenderTarget); one hidden here (another player's) renders to a texture whose
+name lacks the GFX system's "-rendertarget" suffix, which it never renders (monitors.lua: a target not named like
+that is not rendered at all), so two players' calls at once never draw into one monitor. That needs the gate's ready
+events (cutscene_ready armed): X4's own wait for a rendered target would differ per client.
+
+The manager's +0xa8 is simulation input: X4's request to speak (0x561a10: its walk over the set at [+0xa8]+0x100, the
+cutscene's referenced components) skips the comm delay (state 2: the line starts after the settings' +0x60f8 seconds)
+for a speaker that is in the notification cutscene +0xa8 points at, the caller whose call is on the line. Until 26 Nov
+the per-monitor start made +0xa8 each client's own picture: client 2 put player 1's line into the comm delay (its
+speech start 22 ticks after client 1's) and the session split 75 ticks later; the cadet's satellite check split the
+same way. So +0xa8 is the newest picture on every client, and when it ends while an older picture of ours still runs
+(another player's call), the newest running one takes its place, at one tick everywhere (`mdv_connected`): its speaker
+stays on the line, as each player's call is in a game of its own (status connected=<refills>).
+
+## Players 2+ answer a question (later)
+
+With conversation owners (native_gate_conversation_slots, on in every session) any player answers a notification's
+question: the capture of players/missions/ui_missions.h takes the answer of any slot, and the replay core's apply takes
+the conversation for that slot first, as a start does, so the conversation the ship's script starts next is that
+player's. A conversation already running refuses it, the same on every client. Without conversation owners only slot
+1 answers.
+
+## Not covered
+
+The owner's monitor that takes the notification up after its ready event (it shows the caption over noise), a joiner
+during a call (the join package does not carry notifications), the answer of slots 2+ without conversation owners.
+A mission's full-screen cutscene is md_fullscreen's (its owner is noted in the action here).

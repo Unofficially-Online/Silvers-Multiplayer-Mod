@@ -148,7 +148,7 @@ class Network:
                 self.answers.append(packet.decode())
 
     def send(self, client):
-        # Like lockstep_lookahead.h: the reports of the window completed-k..completed are resent while waiting.
+        # Like core/net/lookahead.h: the reports of the window completed-k..completed are resent while waiting.
         client.report()
         for tick in range(max(client.tick-self.k, 0), client.tick+1):
             if tick in client.reports:
@@ -218,7 +218,7 @@ class Records(unittest.TestCase):
 
 
 def golden(version=join.PACKAGE_VERSION):
-    """The package lockstep_join.h's test builds byte for byte (test_lockstep_join.h join_golden); version 1 is the
+    """The package session/join/join.h's test builds byte for byte (session/join/tests/test_join.h join_golden); version 1 is the
     package of a saver before the world side table (still read)."""
     gate = {name: 0 for name in join.GATE_FIELDS}
     gate.update(tick=600, game=bits(27.0), real=bits(120.0), wire_version=3, clients=3, lookahead=2, tick_hz=30, slot=1, md_seq=4242,
@@ -235,7 +235,7 @@ def golden(version=join.PACKAGE_VERSION):
         join.SEC_LUA: ['identity=1|ready|00112233'],
     }
     if version >= 2:
-        # The world side table (lockstep_join_world.h; j1-11's shapes): a ship's recharging shield group (changed time
+        # The world side table (session/join/join_world.h; j1-11's shapes): a ship's recharging shield group (changed time
         # 26.41633, saved as 26.4163), a build storage cargo bay's empty group (changed = the loading clock 7.083), a
         # turret's pose lanes (getter 0x10ba20, controller+0x10).
         sections[join.SEC_HEALTH] = [(0x2001, bits(3100.0), bits(1150.0), bits(26.41633), bits(1955.0), join.HEALTH_SHIELD, 1),
@@ -284,7 +284,7 @@ def golden_v3():
 
 
 def golden_v4():
-    """Version 4's records (j1-14's shapes, test_lockstep_join.h join_golden): the pathing manager's two batch vectors (two
+    """Version 4's records (j1-14's shapes, session/join/tests/test_join.h join_golden): the pathing manager's two batch vectors (two
     batches round-robin at 1, one empty batch), a flagged batch of the ship and the cargo bay with its cursor on the cargo bay,
     a batch whose one member's owner has no portable ID, the turret's Agent on the new-agent list; a hazard region's two damage
     fields (the last pass of cluster_32's at tick 607, 27.31633 s)."""
@@ -296,7 +296,7 @@ def golden_v4():
 
 
 def golden_v5():
-    """Version 5's records (j1-15's shapes, test_lockstep_join.h join_golden): the ship's linear flight control model with one
+    """Version 5's records (j1-15's shapes, session/join/tests/test_join.h join_golden): the ship's linear flight control model with one
     Bezier segment (its vtable bytes 0) and two parameter pairs, the turret's steering model (kind only)."""
     state = bytes((i*7+1) & 255 for i in range(join.FLIGHT_STATE))
     segment = bytes(0 if 0x10 <= i < 0x18 else i+3 for i in range(160))
@@ -305,7 +305,7 @@ def golden_v5():
 
 
 def golden_v6():
-    """Version 6's records (j1-20's shapes, test_lockstep_join.h join_golden): the ship's Agent (18 values 1.0 .. 18.0, the
+    """Version 6's records (j1-20's shapes, session/join/tests/test_join.h join_golden): the ship's Agent (18 values 1.0 .. 18.0, the
     formation speed mode +0x4d2 and the re-target flag +0xf33 set, one waypoint, a group of three it leads), the turret's
     (following a formation)."""
     flags = bytes([0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0])
@@ -314,7 +314,7 @@ def golden_v6():
 
 
 def golden_v7():
-    """Version 7's records (j1-21's shapes, test_lockstep_join.h join_golden): the ship's ROUTE head (its linear model's word the
+    """Version 7's records (j1-21's shapes, session/join/tests/test_join.h join_golden): the ship's ROUTE head (its linear model's word the
     cargo bay, +0xef8 the hazard region, the bytes +0xf5c, +0xf74, +0xf75 set, +0xf70 7) and its one waypoint (the cargo bay, a
     sub-point on the hazard region), the turret's head (+0xf48 without a portable ID)."""
     head = struct.pack('<HH6BxxI', 1, 0, 1, 0, 1, 1, 0, 0, 7)+bytes(152)
@@ -328,7 +328,7 @@ def golden_v7():
 
 
 def golden_v8():
-    """Version 8's records (j1-22's shapes, test_lockstep_join.h join_golden): the ship's PARAM (its read slot's object bytes i*3+1,
+    """Version 8's records (j1-22's shapes, session/join/tests/test_join.h join_golden): the ship's PARAM (its read slot's object bytes i*3+1,
     refresh time 27.9, an ID without a portable ID; its own copy's turn rates 0.5, 0.25, 0.125, the ID the cargo bay, time 28.05, the
     mode byte +0x190), the turret's (all 0); the weapon's dock controller (start 13.950000000001, animation 3, the first option,
     lanes 1.0 + k ulp)."""
@@ -345,7 +345,7 @@ def golden_v8():
 
 
 def golden_v9():
-    """Version 9's records (j1-25's shapes, test_lockstep_join.h join_golden): the turret's steering model (its carried bytes
+    """Version 9's records (j1-25's shapes, session/join/tests/test_join.h join_golden): the turret's steering model (its carried bytes
     i*11+3, the target the ship, the second ID without a portable ID, a path job pending, three contacts), a chase behaviour (its
     carried bytes i*5+1) and the generic default (7, 8, 9), one path point (ROUTE's golden point, list 2)."""
     model = bytes((i*11+3) & 255 for i in range(569))+bytes(join.STEER_MODEL-569)
@@ -357,7 +357,7 @@ def golden_v9():
 
 
 def golden_v10():
-    """Version 10's records (j1-27's shapes, test_lockstep_join.h join_golden): the turret's motion solver (bytes i*7+1, a pointer into itself
+    """Version 10's records (j1-27's shapes, session/join/tests/test_join.h join_golden): the turret's motion solver (bytes i*7+1, a pointer into itself
     at +0x16a0 and a vtable at +0x6a00), two bullets in the cargo bay's zone: a linear one with its shooter, macro and bytes, and one with
     nothing readable."""
     data = bytearray((i*7+1) & 255 for i in range(join.SOLVER_BYTES))
@@ -373,7 +373,7 @@ def golden_v10():
 
 
 def golden_v11():
-    """Version 11's records (j1-32's shapes, test_lockstep_join.h join_golden): an active unit owned by the turret with two primary contacts
+    """Version 11's records (j1-32's shapes, session/join/tests/test_join.h join_golden): an active unit owned by the turret with two primary contacts
     (the ship, one without a portable ID) and one second contact (the cargo bay), a passive unit of the module, the active sources (the
     cargo bay pending, an unmapped current one) and a field sector seen by the deadlines module."""
     active = bytes(((i*5+3) & 255) if 0x40 <= i and (i < 0x68 or i >= 0xa8) else 0 for i in range(join.GRAV_BYTES))
@@ -386,7 +386,7 @@ def golden_v11():
 
 
 def golden_v12():
-    """Version 12's records (test_lockstep_join.h join_golden): the turret's spline model (bytes i*13+7) with one entry in its route
+    """Version 12's records (session/join/tests/test_join.h join_golden): the turret's spline model (bytes i*13+7) with one entry in its route
     (an entry owning a spline of one segment and one pair) and one segment and two pairs in its first embedded spline; the zone groups'
     neighbours of one sector: the cargo bay's and the module's zones neighbours, a third zone with none; the published view poses of two
     radar objects (the first in both views, its other view without a pose); the radar worker's pending posts (a has_scanned post, one
@@ -409,7 +409,7 @@ def golden_v12():
 
 
 def golden_v13():
-    """Version 13's records (test_lockstep_join.h join_golden): the job engine's schedule (its last run 23.25, its cursor); three
+    """Version 13's records (session/join/tests/test_join.h join_golden): the job engine's schedule (its last run 23.25, its cursor); three
     pending events (two of one source, one of a source without a portable ID)."""
     return {join.SEC_JOBE: [(0x4037400000000000, join.JOBE_ENABLED | join.JOBE_RUNNING, 13, b'xenon_miner_1'+bytes(join.JOBE_CURSOR-13))],
             join.SEC_EVQT: [(0, 0x2ac1710, 0x20d, 0, join.EVQT_UNMAPPED, bits(40.0)), (0x2001, 0x2ac17b8, 0x215, 1, 0, bits(31.5)),
@@ -1488,6 +1488,19 @@ class Relay(unittest.TestCase):
         r.join = None
         self.assertFalse(r.handover_waits(3, 100.5, 20.0))
 
+    def test_the_stall_drop_waits_for_a_client_inside_a_long_step(self):
+        # NGBUSY (the gate's step watch) reaches the drop-in barrier too: a session client that keeps saying it is inside
+        # the step the others wait for is held, up to the relay's BUSY_HOLD_S.
+        r = join.JoinBarrier(TOKEN, absent=(3,), ticks=600, hold_seconds=0, relative_real=True, clients=3, lookahead=0, tick_hz=HZ,
+                             stall_report_ms=500, stall_drop_ms=1000)
+        r.peers[2] = ('127.0.0.1', 10002)
+        self.assertEqual(r.receive(f'NGBUSY|1|{TOKEN}|2|150|3000'.encode(), ('127.0.0.1', 10002), 100.0), [])
+        self.assertEqual(r.busy[2], (100.0, 150, 3000))
+        self.assertTrue(r.busy_holds(2, 150, 101.0, 20.0))
+        self.assertFalse(r.busy_holds(2, 150, 106.0, 20.0))        # no word for BUSY_FRESH_S
+        self.assertFalse(r.busy_holds(2, 150, 101.0, 121.0))       # past BUSY_HOLD_S
+        self.assertFalse(r.busy_holds(1, 150, 101.0, 20.0))        # another slot
+
     def test_a_joiner_in_a_slow_step_is_waited_for_up_to_the_max_pause(self):
         # hj12: the joiner's first steps took about 20 s (its T+1 capture logged every world page), so no progress was measured
         # when the catch-up limit passed and the relay failed it on an infinite pause. It now waits up to max_pause for a rate.
@@ -1738,7 +1751,7 @@ class Relay(unittest.TestCase):
         self.assertGreaterEqual(join.SAVED_WAIT_S, 95)
 
     def test_busy_saver_is_asked_again_at_a_later_tick(self):
-        # lockstep_join.h declines a save as busy when Path orders are queued at T (they run at T+1 and are not in the
+        # session/join/join.h declines a save as busy when Path orders are queued at T (they run at T+1 and are not in the
         # save): the relay places a new SAVE_AT instead of failing the join
         net = Network()
         for _ in range(40):

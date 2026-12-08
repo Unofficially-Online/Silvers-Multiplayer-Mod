@@ -243,7 +243,7 @@ class RefsTests(unittest.TestCase):
 
     def test_x4s_own_active_mission_is_taken_off_when_it_is_another_players(self):
         # The user's save of 7 Dec: X4's own active mission (player 1's after a continue) was player 2's cadet story, kept by a
-        # build before lockstep_mission_owners.h mpp_active_keep; player 1's HUD led to player 2's satellite after the load.
+        # build before players/missions/mission_owners.h mpp_active_keep; player 1's HUD led to player 2's satellite after the load.
         text = save_text().replace('<missions>\n', '<missions>\n<mission id="81" active="1" priority="3"/>\n<mission id="90"/>\n<mission id="95"/>\n')
         _, s, _, _ = self.judged(text)
         owners = refs.mission_owners(s, SCRIPTS, ('Story_Terran_Prelude', 'GS_Terran1_P2'))

@@ -1,0 +1,193 @@
+/* Anim clock, part: the stubs' targets. The advance, with its held samples' rows, and the keyed
+ * picks of a next state. */
+
+/* ---- Held samples' rows ---- */
+
+/* A held sample's ANIM_CLOCK_HOLD_ROW. Listeners are read only when they wait. */
+static void animc_hold_note(void *unit, uint64_t fn, uint64_t end_bits, unsigned kind, unsigned context) {
+    if (!animc_hold_ring || !unit || fn != (uint64_t)(uintptr_t)(X4P(ANIMC_SEQ_SLOT6))) {
+        return;
+    }
+    void **begin = NULL, **end = NULL;
+    if (!read_local((unsigned char *)unit + ANIMC_UNIT_WAIT_BEGIN, &begin, 8) ||
+        !read_local((unsigned char *)unit + ANIMC_UNIT_WAIT_END, &end, 8) || (begin == end && kind != 'e') ||
+        end < begin) {
+        return; /* 'e': an event-driven unit nobody waits on (rule 'events') */
+    }
+    if (InterlockedCompareExchange64(&animc_hold_rows, 0, 0) >= (LONG64)ANIMC_HOLD_RING ||
+        !InterlockedCompareExchange(&animc_hold_lock_ready, 0, 0)) {
+        return;
+    }
+    EnterCriticalSection(&animc_hold_lock);
+    for (unsigned i = 0; i < ANIMC_HOLD_RECENT; i++) {
+        if (animc_hold_recent[i].unit == unit && animc_hold_recent[i].end_bits == end_bits) {
+            LeaveCriticalSection(&animc_hold_lock);
+            return;
+        }
+    }
+    animc_hold_recent[animc_hold_next].unit = unit;
+    animc_hold_recent[animc_hold_next].end_bits = end_bits;
+    animc_hold_next = (animc_hold_next + 1u) % ANIMC_HOLD_RECENT;
+    LeaveCriticalSection(&animc_hold_lock);
+    animc_hold_row r;
+    memset(&r, 0, sizeof(r));
+    r.tick = *(volatile uint64_t *)&stats.issued;
+    r.kind = kind;
+    r.context = context;
+    r.end_bits = end_bits;
+    unsigned char *timeline = NULL;
+    if (read_local((unsigned char *)unit + 8, &timeline, 8) && timeline) {
+        read_local(timeline + 0x58, &r.owner, 8);
+    }
+    r.count = (uint32_t)(end - begin);
+    for (unsigned i = 0; i < 4 && begin + i < end; i++) {
+        void *listener = NULL;
+        uintptr_t vt = 0;
+        if (read_local(begin + i, &listener, 8) && listener && read_local(listener, &vt, 8) &&
+            vt >= (uintptr_t)image && vt < (uintptr_t)X4P(0x6fa9000u)) {
+            r.classes[i] = (uint32_t)(X4R(vt));
+        }
+    }
+    void *frames[24];
+    const USHORT got = unwind_capture(0, 24, frames, NULL);
+    for (USHORT i = 0, k = 0; i < got && k < 8; i++) {
+        const uintptr_t f = (uintptr_t)frames[i];
+        if (f >= (uintptr_t)image && f < (uintptr_t)X4P(0x6fa9000u)) {
+            r.frames[k++] = (uint32_t)(X4R(f));
+        }
+    }
+    const LONG64 at = InterlockedIncrement64(&animc_hold_rows) - 1;
+    if (at < (LONG64)ANIMC_HOLD_RING) {
+        animc_hold_ring[at] = r;
+    }
+}
+
+/* ---- The advance: the stub's target ---- */
+
+/* native_gate_anim_clock_rest: a sequence at rest, a SequenceControlUnit with no next state, is answered 0 at
+ * once, and the answer is not kept in its cache, whoever samples. Which client drew the part before makes no
+ * difference to the simulation's next sample. The flag is set from Lua; the count is interlocked. */
+static int animc_rest;
+static volatile LONG64 animc_rests;
+/* The stub's target, on whatever thread samples: the unit's slot 6 with the thread's game time at the end of
+ * the finished stages for the call. Returns the slot's answer. sequence: the sampled sequence. */
+static uint64_t animc_advance(void *unit, unsigned char *sequence, uint64_t fn, uint64_t end_bits) {
+    const animc_unit_fn next = (animc_unit_fn)(uintptr_t)fn;
+    double end;
+    memcpy(&end, &end_bits, 8);
+    double *now = animc_installed ? animc_now() : NULL;
+    InterlockedIncrement64(&animc_calls);
+    if (!now || !isfinite(end)) {
+        InterlockedIncrement64(&animc_native);
+        return next(unit, 1, NULL);
+    }
+    /* X4 was about to call the unit's slot 6, which reads this word first. */
+    if (animc_rest && fn == (uint64_t)(uintptr_t)(X4P(ANIMC_SEQ_SLOT6)) &&
+        !*(void *volatile *)((unsigned char *)unit + ANIMC_UNIT_NEXT)) {
+        InterlockedIncrement64(&animc_rests);
+        animc_uncache(sequence);
+        return 0;
+    }
+    /* A sampler ahead of the simulation (the render's display time, a prediction): the sequence is not over
+     * yet for the simulation, so the sample shows its last stage. The first sample once the game time has
+     * reached the end goes on, at the end. */
+    const double game = animc_game();
+    if (isfinite(game) && end > game) {
+        InterlockedIncrement64(&animc_held);
+        animc_uncache(sequence);
+        animc_hold_note(unit, fn, end_bits, 'a', 0);
+        return 0;
+    }
+    /* Listeners wait on it, or with rule 'events' its state machine takes events, and this is a client's own
+     * sample: the simulation's sample goes on, on every client. */
+    animc_definition_t *d = NULL;
+    const int local = animc_local_hold(unit, fn, &d);
+    if (local) {
+        InterlockedIncrement64(&animc_local);
+        if (local == 2) {
+            InterlockedIncrement64(&animc_local_events);
+            if (d) {
+                InterlockedIncrement64(&d->holds);
+            }
+        }
+        animc_uncache(sequence);
+        if (animc_hold_ring) {
+            animc_hold_note(unit, fn, end_bits, local == 2 ? 'e' : 'l', animc_context());
+        }
+        return 0;
+    }
+    const double saved = *now;
+    if (end == saved) {
+        InterlockedIncrement64(&animc_same);
+        return next(unit, 1, NULL);
+    }
+    InterlockedIncrement64(end < saved ? &animc_earlier : &animc_later);
+    unsigned char r = 0;
+    __try {
+        *now = end;
+        r = next(unit, 1, NULL);
+    } __finally {
+        *now = saved;
+    }
+    return r;
+}
+
+/* ---- Keyed picks of a next state ---- */
+
+static uint64_t (*animc_key_test)(uint64_t id, unsigned *klass); /* tests: in place of the world identities */
+/* A unit's owner's portable key, and the sequence's index among the owner's sequences (0xffff: not found).
+ * 0: no key. */
+static uint64_t animc_unit_key(const void *unit, unsigned *klass, unsigned *index) {
+    unsigned char *sequence = NULL, *object = NULL, *vec = NULL, *begin = NULL, *end = NULL;
+    uint64_t id = 0;
+    *klass = WORLD_KEY_NONE;
+    *index = 0xffffu;
+    if (!unit || !read_local((const unsigned char *)unit + 8, &sequence, 8) || !sequence ||
+        !read_local(sequence + ANIMC_SEQ_OWNER, &id, 8) || !id) {
+        return 0;
+    }
+    object = animc_owner_test ? animc_owner_test(id) : rshot_live(id);
+    if (object && read_local(object + ANIMC_SEQUENCES, &vec, 8) && vec && read_local(vec, &begin, 8) &&
+        read_local(vec + 8, &end, 8) && sequence >= begin && sequence < end &&
+        (size_t)(sequence - begin) % ANIMC_SEQUENCE == 0) {
+        *index = (unsigned)((size_t)(sequence - begin) / ANIMC_SEQUENCE);
+    }
+    return animc_key_test ? animc_key_test(id, klass) : world_identity_key(id, klass);
+}
+/* The weighted pick of a unit's next state, keyed wherever the step runs. For the call the thread's word is a
+ * seed of the site, the owner's key, the sequence's index and the step's game time, then put back. So the
+ * pick is the same on every client and no other draw of the thread moves. An owner without a portable key
+ * draws natively. */
+typedef void *(*animc_pick_fn)(void *targets);
+static void *(*animc_pick_native_test)(void *targets); /* tests: in place of X4's pick */
+static void *animc_pick(void *targets, void *unit, unsigned site) {
+    const animc_pick_fn native = animc_pick_native_test ? (animc_pick_fn)animc_pick_native_test
+                                                        : (animc_pick_fn)(void *)(X4P(ANIMC_PICK));
+    InterlockedIncrement64(&animc_picks);
+    unsigned klass, index;
+    const uint64_t key = animc_unit_key(unit, &klass, &index);
+    uint64_t *word = event_rng_word();
+    double *now = animc_now();
+    if (!key || klass == WORLD_KEY_NONE || !word || !now) {
+        InterlockedIncrement64(&animc_picks_local);
+        return native(targets);
+    }
+    uint64_t bits;
+    memcpy(&bits, now, 8);
+    const uint64_t saved = *word;
+    void *r = NULL;
+    __try {
+        *word = lockstep_seed(ANIMC_PICK_DOMAIN, site, key, klass, index, bits);
+        r = native(targets);
+    } __finally {
+        *word = saved;
+    }
+    return r;
+}
+/* The two pick calls' stubs. */
+static void *animc_pick_a(void *targets, void *unit) {
+    return animc_pick(targets, unit, 1);
+}
+static void *animc_pick_b(void *targets, void *unit) {
+    return animc_pick(targets, unit, 2);
+}

@@ -4,7 +4,7 @@
 -- launcher), and a person picks one in the suit's ship menu (menu_docked.lua's weapon rows: SetWeaponGroup puts a
 -- weapon into a group, SetDefensibleActiveWeaponGroup makes a group the active one, SetAmmoOfWeapon picks the
 -- launcher's bombs) or with the group keys (SELECT_PRIMARY_WEAPONGROUP_n, CYCLE_NEXT_ACTIVE_WEAPON_AMMO). All of them
--- are the UI replay's weapons family (src/native/engine/lockstep_ui_replay.h: the three calls are hooked and replayed
+-- are the UI replay's weapons family (src/native/engine/presentation/ui/replay/ui_replay.h: the three calls are hooked and replayed
 -- in the player's scope, the keys ride the stock record); everything else here only reads. The items a job needs
 -- come from the bot's BotGive cheat (MD cue BotGive in native_gate_ui_replay.xml: items into this player's inventory,
 -- before the suit is made from it).

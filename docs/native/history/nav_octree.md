@@ -1,0 +1,159 @@
+# Nav octrees: history
+
+The module: `determinism/navigation/nav_octree.h` (before the move `lockstep_nav_octree.h`). Newest last.
+
+## 2026-10-29: spawned ships started on per-PC ticks; 'observe' and 'sync'
+In a large battle test with every shape and mass class already closed, the first difference was two spawned frigates
+that kept their spawn velocity and started to accelerate and turn at a tick that differed between processes (20 to 24
+over 20 traced clients, the two always in the same tick), while two other frigates started at tick 17 on every client.
+Positions, shapes, masses, contacts and the scheduling of the engine parameters agreed (the engine parameter event
+8 s plus a float state 2 s after creation; the camera cadence fixed by `native_gate_nav_cadence` 'far'). So the start
+waited for something that finished on wall-clock time.
+
+What X4 does. AI::NavOctreeCache builds the navigation octrees of objects on its own thread. Object creation asks for
+both octrees of an object (flags 0 and 1); a lookup miss asks too. The ID goes into a request set (`+0x310`/`+0x350`,
+counts `+0x338`/`+0x378`, under the lock `+0x2e0`) and the semaphore `+0x58` is released. The thread pops the lowest
+ID and builds it under the build lock `+0x30`: ObjectNavOctreeBuilder slot 2 loads the object's mesh and sleeps 1 ms
+at a time until the loader has it, NavOctreeBuilder makes the octree, and the build publishes it in the cache's maps
+under `+0x78` at once (per object ID `+0xe0`/`+0x160`, per root `+0xa0`/`+0x120`). A build returns 0 for an object in
+the invalidated sets (`+0x260`/`+0x2a0`). The invalidation fills them (it also drops the object's octrees and pending
+requests) and the cache's slot 1 swaps them each frame; the thread then retries after 1 ms. Consumers (DockingBay slot
+693, GetDockingApproachPos, Container slot 1104, the pathing) read the maps in their frame through the lookup. So an
+octree is there in the first frame that starts after its build finished, which is wall-clock time.
+
+'sync': the two pops and the build call of the thread loop go through stubs. During admitted frames a build waits on
+a manual-reset event until the gate's main-thread join (MoveWorker joined, before FrameTick, the point of mt_join).
+The join opens the builds, waits until the thread holds nothing it can build (no build running; no popped ID left, or
+the popped ID deferred by the invalidated sets) and no request waits, then closes them again. Every octree requested
+in frame N is published between N and N+1 on every client, and none appears inside a frame. The battle test passed
+with it, but the join blocked up to 0.34 s in the spawn's frame. A three-player start that warped into two sectors at
+tick 22 asked for 75 octrees at once, about 0.33 s each on the one builder thread: 'sync' cannot carry that.
+
+'observe' installs the thread-loop stubs without waiting: a NAV_OCTREE_ROW per finished build, with the tick read on
+the builder thread (the frame in which the octree became visible), the object's key, the flag and the build time.
+
+Stop reason 137 (136 is the engine refresh module's): a site no longer ours, a changed pin, a join timeout, a full
+record or index table. The stop opens the builds and shows every hidden octree before the sites go back.
+
+## 2026-10-29: 'deadline'
+The thread builds as natively, but a new octree is visible only from the frame after the join of its due tick (the
+request's frame + `native_gate_nav_octree_delay`, default 30), on every client.
+- Requests (the creation request's call and tail jump, the lookup miss) open a record (object ID, flag) due at the
+  request's tick + delay; a request for an ID that has a record keeps it.
+- The new octree of a build with a record is hidden until the record's due tick. A build without a record (asked
+  before arming) shows at once. A build whose object was invalidated after the builder popped it is hidden for good:
+  it raced the invalidation that drops it natively, and a new request rebuilds it.
+- The lookups at their four call sites report a hidden octree as absent: the reference the lookup took is released
+  and, when the caller asks for a build on a miss, the request is made as the native miss makes it.
+- A build that finds its object's root-keyed octree already made builds nothing; it shows that octree with its own
+  record, also when it was hidden for an earlier, invalidated request.
+- The join of tick D builds on the main thread every record due by D that the thread has not built (under the build
+  lock, so serialized with the thread's builds). An object still in the invalidated sets then moves its due tick to
+  D+1: the frames run so far decide that. Then every octree due by D becomes visible.
+The pop order (lowest runtime ID) only decides when the thread builds, never when an octree shows. The join waits
+only for a late build (an inline build, counted) and, once at the first join, for everything asked before it. The
+status's `max_join_us` is the hitch of the frames; that one-time first drain is `drain_us`.
+
+## 2026-10-29: 'agreed'
+The same records, hooks and lookups as 'deadline', but an octree shows once every client has built it, agreed through
+the protocol 3 input wire, so no join ever builds or waits.
+- At each join the records opened in the frame just run get the next indices, in (class, portable key, flag) order.
+  At the first join so do the requests still in X4's request sets and the one the thread holds. Records without a
+  portable key show natively (counted `local=`).
+- Every tick a client reports in its 'octree' input section (20 bytes): W, the first index not built here (built: the
+  octree made, or the record dropped by an invalidation), then 128 bits for W+1..W+128. Reports are cumulative, so a
+  tick dropped from a full blob loses nothing.
+- On admission (every client, identical blobs) an index is agreed when every slot's latest report covers it; the join
+  of that tick shows it.
+- The receipt `OCT_1|tick|published|agreed|assigned|keys` joins the declared state (keys: a hash of every assigned
+  class, key and flag in index order), so diverging requests stop the session instead of drifting.
+
+## 2026-10-29: lookup and invalidation rows
+NAV_OCTREE_LOOKUP rows ('deadline', 'agreed'), per frame and aggregated: every lookup of an object whose own record is
+pending (miss), every lookup that met a hidden octree (hidden) and every invalidation that dropped a record
+(invalidated), with the call site, key, flag, the caller's build-on-miss argument and a count. A hidden lookup does
+exactly what the native miss does: null, the reference given back, and the miss's request when asked for. Clients must
+log identical rows; the first difference names the consumer. Invalidations of objects without a record are not kept
+for the stale check: a test run made about 225 a tick, which would wrap the ring within one long build.
+
+## 2026-10-29: content digest
+Two 'agreed' test runs each lost one container transporter by tick 600 in a sector a player entered, while every
+lookup row and every published tick agreed; no consumer looked an octree up while it was hidden. The thread builds
+from the object's live state (ObjectNavOctreeBuilder slot 1: the children of the thread's view bank and their
+transforms), so an octree built at another moment can differ. NAV_OCTREE_ROW carries `content=` (FNV-1a over the
+octree: origin, cell size, depth and the 12-byte cells) and `cells=`.
+
+## 2026-10-29: the input snapshot
+A test run confirmed different content for the same octree on different clients: two stations, both flags, other cell
+counts on every client, while 38 other octrees were equal. The builder's slot 1 reads live, frame-banked state through
+the thread's view (TLS `+0x314`): the object's children, their transforms and the part transforms. It reads the
+builder only at `+0x10` (the object), `+0x40` and `+0x180` (the flag), and writes only `+0x20..+0x4f` (the bounds) and
+the parts vector `+0x188`/`+0x190`/`+0x198` (0x50-byte entries: part data, 8 unused, a 0x40 transform; grown by X4's
+append when full). So with `native_gate_nav_octree_snapshot`:
+- every request marks its object and flag pending (the request sites are installed for the snapshot in every mode);
+- the next gate join (main thread, MoveWorker parked, the same state on every client) runs slot 1 on a scratch builder
+  for it, with the object taken by ID and given back and the thread's view set to the builder thread's, and keeps the
+  bounds and the parts;
+- slot 1 goes through the vtable entry: a captured object is filled from its snapshot (bounds copied, parts appended
+  as slot 1 appends them), a pending one waits for the join (builder thread only), anything else runs live, counted;
+- an invalidation drops the object's snapshots, and the next request takes a new one.
+NAV_OCTREE_ROW carries `snapshot=1` when the octree was built from one. The expensive part of a build (slot 2, the
+levels) stays in the background; a join only adds the collections of the frame's requests. Without a nav octree mode
+the snapshot runs 'observe'.
+
+## 2026-11-04: hot join (section 55)
+A joiner's OCT_1 receipt started empty (0 assigned, the FNV basis) where the session's had 28 indices assigned and
+waiting (one slot had never reported). The joiner kept no record, so its loaded octrees showed natively where the
+session's were hidden. The saver now exports the index table (next, shown, agreed, keys hash; for every index not
+shown its object, flag, assigned tick, agreement and whether its record is live) and the hidden list's keys. The
+joiner adopts them: the session's indices and receipt, a record for each live index (built and hidden when its octree
+is already there, else requested natively), the session's hidden keys hidden, and no first-join enumeration (its
+load's requests show natively, as the session's boot's did). Keys the session held hidden that had no octree on the
+joiner at its admission are marked: an octree built for one of them later without a record stays hidden, as the
+session's.
+
+## 2026-11-25: a slot nobody plays
+A slot whose blob is not its own client's (the relay stands in for it: dropped, a solo session's other slots, absent
+before its hot join's handover or after its abort) reports nothing and is not waited for. Until then such a slot held
+every octree hidden for good: solo sessions ended with 15 indices assigned, none shown. With the trade station's
+octree never shown, X4's autopilot to its dock ended 230 to 470 m in front of the dock (the last leg to the dock's
+position needs the station's octree) for slots 1 and 2 alike, and the ship never came within the docking computer's
+reach. The same held for every game with an open slot or a dropped player. Status `silent=<mask>`, `unheard=<indices
+agreed while some slot was silent>`. Which slots play comes from the input module's slot presence at the blobs'
+proposal tick, the same on every client.
+
+## 2026-11-25: a hot joiner's own load
+In a session without the battle fixture, with the host at its start beside a large station, the joiner's load asked
+for the octrees of the objects it made before the admission. They opened records that the adoption left without an
+index, so each build was hidden for good, every lookup asked again (1,598 re-requests and 1,321 builds in 60 ticks),
+and nothing near the host had an octree on the joiner where the session's had stood all along. X4's traffic build then
+failed on the joiner and succeeded on the session at the join's traffic restart, and the worlds parted. So the
+adoption gives those records what the session's boot's octrees have: shown when built, unless the session holds the
+key hidden or as an index of its own; one already built shows at once. The session's octrees exist at the save, so the
+joiner's first join (after its snapshot capture, so the builder can run) waits until X4's cache holds each of them, at
+most `noct_join_hold_ms`. The catch-up waits; nothing in the world moves. A big station takes long: one with 362,000
+cells took 39 s on the session's boot and 42 s on the joiner. Status `join_native=records:waited_ms:left`.
+
+## 2026-11-26: the octrees the session shows
+The joiner's load had not asked for every octree the session shows. The traffic build looked up a station's flag 0
+octree (the session had asked at tick 4, its build a no-op on a root-keyed octree, shown at 13): a miss, then the
+joiner's own request, a fresh record with an index the session never assigns (receipt next 7 against 6) and hidden for
+good. So the saver also exports every octree it shows (records in state VISIBLE: object and flag, NOCT kind 3), and
+the joiner gives each a shown record of its own where it has none, asks X4 for it (as a request with a snapshot) and
+waits for it at the first join with the others. Status `join_native=...:added`.
+
+## 2026-12-02: both X4 builds
+Addresses and compared code map through the build table.
+
+## 2026-12-03: journal replay
+In a journal replay (a test tool) a client's own reports come from the journal, so an index can be agreed before this
+client's build of it is done. Client 2's build of a large transporter ended at tick 82 and its index was agreed at 80;
+the record stayed hidden for good, the ship's next lookup never came and the input receipt parted at 81. In a played
+game a client's own report tells only what it has built. So while replaying, an agreed index whose record is still
+requested is built inline first, as the 'deadline' join builds a due record. Status `replay_inline=` (replay only).
+
+## 2026-12-05: a hot joiner's catch-up
+A joiner's catch-up replays the session's reports the same way, so an index the session agreed before the joiner's own
+build was done stayed hidden on the joiner (shown on the session at tick 9,500). Its lookup at 11,615 asked for it
+again and the input receipt parted at 11,616, in every run of a series. From the admission until the handover such an
+index is built inline first too; the join module sets the bound.

@@ -44,7 +44,7 @@ M.BOT_ESCAPE_MINE_RANGE=6000    -- metres: mines nearer than this are fled from 
 M.BOT_ESCAPE_MIN_LEG=3000       -- metres: a destination nearer than this is no way out
 M.BOT_ESCAPE_AWAY_COS=0.3       -- a destination must lie this much on the side away from the threats (cosine)
 M.BOT_ESCAPE_ONWARD=1000        -- metres from the escape's start before "onward" gives a direction without threats
-M.BOT_ESCAPE_BOOST_KEY=0x11     -- X4's boost input state (lockstep_pilot_native.h; in the stock replay set)
+M.BOT_ESCAPE_BOOST_KEY=0x11     -- X4's boost input state (players/input/pilot_native.h; in the stock replay set)
 M.BOT_ESCAPE_BOOST_TICKS=60     -- ticks the boost key is held
 M.BOT_ESCAPE_TRAVEL_AGAIN=5     -- readings without the travel drive before it is asked again on the same way
 -- What an escape objective says (its text or its step's action text, lower case): words and phrases.

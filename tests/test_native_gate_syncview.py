@@ -73,6 +73,8 @@ class SyncView(unittest.TestCase):
         self.assertEqual(self.texts()[0], 'OUT OF SYNC  since step 1 251  (mismatches 7)')
         self.g.sync_text = TOKEN_FREE + '1400|7|1251|0|1:3fa9c1d2,2:3fa9c1d2||-|-'
         self.assertIn('IN SYNC again', self.texts()[0])
+        self.g.sync_text = TOKEN_FREE + '1400|0|-|0|1:3fa9c1d2,2:3fa9c1d2|1:38,2:41|2|4|1:0,2:900||1:23'   # NGBUSY: held
+        self.assertIn('waiting for Player 1: its game is busy (23 s)', self.texts())
         self.g.sync_text = 'age_ms=9000 count=12 refused=0 view=1400|0|-|0|||-|-'
         self.assertEqual(self.texts()[0], 'SYNC: no word from the relay for 9 s')
         self.assertIsNone(self.M.parse('nonsense'))
@@ -235,8 +237,8 @@ class SyncView(unittest.TestCase):
 
 
 class Performance(unittest.TestCase):
-    """The box's performance part against a stand-in gate whose counters run like a real one's (lockstep_gate_timing.h,
-    lockstep_travel_determinism.h, lockstep_gravidar.h, lockstep_render_frames.h)."""
+    """The box's performance part against a stand-in gate whose counters run like a real one's (core/gate_timing.h,
+    determinism/navigation/travel_determinism.h, determinism/scripts/radar/gravidar.h, presentation/render/render_frames.h)."""
     setUp = SyncView.setUp
     HELD = '1195|0|-|0|1:3fa9c1d2,2:3fa9c1d2|1:38,2:41|2|4|'
 
@@ -328,6 +330,18 @@ class Performance(unittest.TestCase):
         self.assertIn('waiting for the other players or the connection', self.run_steps(200, '', wait=30000)[2])
         self.setUp()
         self.assertIn('full speed', self.run_steps(200)[2])
+
+    def test_a_player_whose_game_is_busy_is_named_while_the_relay_holds_it(self):
+        # NGBUSY (the gate's step watch): the relay holds a player inside a long step and its sync view says so, a field
+        # after held and rate; the verdict and the page name that player (never this PC itself). A kicked player's last
+        # field ('ee:dead') is no busy player.
+        self.lua.execute('X4LAN_SYNCVIEW.slot, X4LAN_SYNCVIEW.clients = 2, 2')
+        rows = self.run_steps(200, '1:0,2:900||1:23', outside=34000)
+        self.assertIn('waiting for Player 1: its game is busy (23 s)', rows[2])
+        for text in ('1:0,2:900||2:23', '1:0,2:900|', '1:0,2:900||ee:dead'):
+            self.setUp()
+            self.lua.execute('X4LAN_SYNCVIEW.slot, X4LAN_SYNCVIEW.clients = 2, 2')
+            self.assertFalse(any('busy' in r for r in self.run_steps(200, text, outside=34000)), text)
 
     def test_the_automatic_step_rate_and_who_sets_it(self):
         for slot, rate, want in ((1, '25:2:a', "25 steps a second (automatic)   as fast as Player 2's PC can"),

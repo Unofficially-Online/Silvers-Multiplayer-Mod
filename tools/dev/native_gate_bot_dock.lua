@@ -68,7 +68,7 @@
 -- autopilot to the person and the call within 1.5 km). It stands aside while a talk with the target person is under way.
 --
 -- Calls (all a person's, captured and replayed in this player's scope): UndockPlayerShip and RequestDockAt (the dock
--- family of lockstep_ui_replay.h), StartAutoPilot and StopAutoPilot (the autopilot family), the DockKit cheat
+-- family of presentation/ui/replay/ui_replay.h), StartAutoPilot and StopAutoPilot (the autopilot family), the DockKit cheat
 -- (AddUITriggeredEvent, K.GLOBALS). Reads: GetContextByClass, GetComponentData, GetDistanceBetween, IsComponentClass,
 -- IsAutoPilotActive. State: ctx.state.dock_*.
 local M=X4LAN_MISSION_BOT

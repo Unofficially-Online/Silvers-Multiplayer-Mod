@@ -1,6 +1,6 @@
 -- Protocol 3 input multiplexer: one blob per slot and tick carries pilot records, hit claims and player
 -- orders. Pure Lua, no engine calls (LuaJIT-tested). The blob format is the container of
--- src/native/engine/lockstep_hit_claims.h (input_mux_decode/encode, hit_payload_decode); this file is
+-- src/native/engine/determinism/physics/hit_claims.h (input_mux_decode/encode, hit_payload_decode); this file is
 -- its Lua mirror, tools/dev/native_gate_inputs.py the Python reference. Report:
 -- reports/LOCKSTEP-INPUT-MUX-20261029.txt.
 --   ''                       no input
@@ -9,12 +9,12 @@
 --   0x4d 'M', version 1, sections kind u8 | length u8 | payload, kinds strictly ascending:
 --     0x01 pilot (28 bytes, version byte 1), 0x48 'H' hit claims, 0x4e 'N' nav mesh report (4 bytes,
 --     native_gate_nav_mesh_release 'agreed'), 0x4f 'O' nav octree report (20 bytes,
---     native_gate_nav_octree 'agreed'), 0x4a 'J' hot join record (lockstep_join.h, native_gate_join_core.lua,
+--     native_gate_nav_octree 'agreed'), 0x4a 'J' hot join record (session/join/join.h, native_gate_join_core.lua,
 --     version byte 1), 0x50 'P' orders (own v1 bytes), 0x53 'S' stock piloting
---     record (lockstep_pilot_stock.h, version byte 3), 0x55 'U' UI replay events
---     (lockstep_ui_replay.h, version byte 1), 0x58 'X' relayed UI FFI calls (lockstep_ui_exports.h,
+--     record (players/input/pilot_stock.h, version byte 3), 0x55 'U' UI replay events
+--     (presentation/ui/replay/ui_replay.h, version byte 1), 0x58 'X' relayed UI FFI calls (presentation/ui/replay/ui_exports.h,
 --     version byte 1, then records: length u8, export index u16, encoded arguments), 0x59 'Y' hybrid
---     sector record (lockstep_hybrid.h, native_gate_hybrid, version byte 1), 0x43 'C' chat between the players
+--     sector record (determinism/attention/hybrid.h, native_gate_hybrid, version byte 1), 0x43 'C' chat between the players
 --     (native_gate_chat_core.lua, version byte 1: presentation only, see K.PRESENTATION), 0x56 'V' periodic save report
 --     (9 bytes: version 1, the save's tick u32 LE, this client's X4 save call in ms u32 LE; native_gate_save_adapt), 0x5a 'Z' the sectors a player's map shows
 --     (native_gate_map_fresh_core.lua: version byte 1, then 1..4 changes of 6 bytes)
@@ -383,7 +383,7 @@ end
 
 -- Hit claims carrier (native_gate_hit_claims = 'carry'): carries claims on the wire and folds the
 -- admitted ones into the receipt; it never applies a hit (the native claim staging and resolution
--- of lockstep_hit_claims.h is not bound to Lua yet). Claims come from a scripted plan
+-- of determinism/physics/hit_claims.h is not bound to Lua yet). Claims come from a scripted plan
 -- {[slot]={[tick]={{kind=,back=,projectile=,target=,point={x,y,z}},...}}} (back = observe offset
 -- 0..8 before the report tick). The future native adapter registers the same section name.
 function K.hit_carrier(p)

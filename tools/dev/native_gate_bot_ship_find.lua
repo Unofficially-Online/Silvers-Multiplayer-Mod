@@ -38,7 +38,7 @@ M.BOT_SHIP_SEAT_CONNECTIONS=40    -- connections ConnectionNN asked for a contro
 -- not known from the stock Lua (the target monitor gets them from the crosshair's message); a live run should name them.
 M.BOT_SHIP_SEAT_NAMES={'con_controlposition','con_controlposition_01','con_pilot','con_pilot_01','con_seat',
  'con_seat_01','controlposition','pilot'}
--- Words of the seat's action type (U::ControlPositionAction, lockstep_ui_compslot.h), lower case: on a control
+-- Words of the seat's action type (U::ControlPositionAction, presentation/ui/menus/ui_compslot.h), lower case: on a control
 -- position with several actions, the one whose type holds one of these is taken.
 M.BOT_SHIP_SEAT_WORDS={'controlposition','control','seat','sit','pilot','command'}
 -- The loadout's parts the price adds up (UILoadout2 as the build op's loadout fills it): per part list its field, and
@@ -773,7 +773,7 @@ local function seat_type(text)
 end
 
 -- The actions of one component slot: {{id, type, text, possible}}. `possible` is not asked of them: for the seat it
--- reads the crosshair (lockstep_ui_compslot.h 'crosshair'), and the compslot apply answers it yes on every client.
+-- reads the crosshair (presentation/ui/menus/ui_compslot.h 'crosshair'), and the compslot apply answers it yes on every client.
 local function slot_actions(ctx,component,connection)
  local C=ctx.C
  local slot=ffi.new('UIComponentSlot')

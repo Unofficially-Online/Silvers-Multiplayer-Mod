@@ -1,0 +1,371 @@
+/* Nav octrees, part: the joins. */
+
+/* ---- The joins ---- */
+
+/* Wait until nothing buildable is held or requested; with gate, the builds
+ * are opened for the wait and closed after it ('sync'). Main thread. */
+static int noct_drain(unsigned char *cache, unsigned timeout_ms, int gate, uint64_t *took) {
+    LARGE_INTEGER t0, now, frequency;
+    QueryPerformanceCounter(&t0);
+    QueryPerformanceFrequency(&frequency);
+    /* A held ID deferred in an earlier join is retried: its invalidated set may have been swapped since. */
+    EnterCriticalSection(&noct_lock);
+    noct_joining = 1;
+    noct_deferred = 0;
+    if (gate) {
+        noct_closed = 0;
+        SetEvent(noct_open);
+    }
+    LeaveCriticalSection(&noct_lock);
+    uint64_t passes = 0, us = 0;
+    int idle = 0;
+    for (;;) {
+        EnterCriticalSection(&noct_lock);
+        int64_t pending = noct_pending(cache);
+        if (pending < 0) {
+            noct_joining = 0;
+            LeaveCriticalSection(&noct_lock);
+            return noct_fail("request_sets");
+        }
+        if (passes == 0) {
+            noct_last_pending = (uint64_t)pending;
+            if ((uint64_t)pending > noct_max_pending) {
+                noct_max_pending = (uint64_t)pending;
+            }
+        }
+        idle = !noct_busy && (noct_held ? noct_deferred : pending == 0);
+        if (idle) {
+            if (noct_held) {
+                ++noct_held_deferred;
+            }
+            noct_joining = 0;
+            if (gate) {
+                noct_closed = 1;
+                ResetEvent(noct_open);
+            }
+        }
+        LeaveCriticalSection(&noct_lock);
+        QueryPerformanceCounter(&now);
+        us = noct_us(t0, now, frequency);
+        if (idle) {
+            break;
+        }
+        if (us > (uint64_t)timeout_ms * 1000) {
+            EnterCriticalSection(&noct_lock);
+            noct_joining = 0;
+            LeaveCriticalSection(&noct_lock); /* left open */
+            return noct_fail("join_timeout");
+        }
+        Sleep(passes++ < 64 ? 0 : 1);
+    }
+    noct_join_passes += passes;
+    if (took) {
+        *took = us;
+    }
+    return 1;
+}
+/* 'deadline' join of tick D: build the due records the thread has not built
+ * (main thread, under the cache's build lock +0x30), then show every octree
+ * due by D. Nothing to do (no live record due by D) costs one comparison. */
+static int noct_deadline_join(unsigned char *cache, noct_build_fn build, uint64_t tick, unsigned timeout_ms) {
+    if (!noct_drained) { /* once: everything asked for before the first admitted frame */
+        uint64_t us = 0;
+        if (!noct_drain(cache, timeout_ms, 0, &us)) {
+            return 0;
+        }
+        noct_drain_us = us;
+        noct_drained = 1;
+        noct_drain_join = 1;
+    }
+    EnterCriticalSection(&noct_lock);
+    int idle = !noct_live || tick < noct_next_due;
+    if (idle) {
+        noct_visible_tick = tick;
+    }
+    LeaveCriticalSection(&noct_lock);
+    if (idle) {
+        return 1;
+    }
+    static uint64_t keys[NOCT_DUE_MAX], gens[NOCT_DUE_MAX];
+    for (;;) {
+        unsigned n = 0;
+        EnterCriticalSection(&noct_lock);
+        for (unsigned i = 0; i < NOCT_RECORDS && n < NOCT_DUE_MAX; i++) {
+            if (noct_records[i].state == NOCT_R_REQUESTED && noct_records[i].due <= tick) {
+                keys[n] = noct_records[i].key;
+                gens[n] = noct_records[i].gen;
+                n++;
+            }
+        }
+        LeaveCriticalSection(&noct_lock);
+        for (unsigned k = 0; k < n; k++) {
+            CRITICAL_SECTION *serial = (CRITICAL_SECTION *)(cache + 0x30);
+            EnterCriticalSection(serial);
+            EnterCriticalSection(&noct_lock);
+            noct_record *r = noct_find(keys[k]);
+            int due = r && r->gen == gens[k] && r->state == NOCT_R_REQUESTED;
+            if (due) {
+                noct_ctx = (noct_context){keys[k], gens[k], noct_serial, noct_serial, 1, 1, 0, NULL};
+            }
+            LeaveCriticalSection(&noct_lock);
+            if (due) {
+                LARGE_INTEGER t0, t1, frequency;
+                QueryPerformanceCounter(&t0);
+                uint8_t built = build(cache, keys[k] >> 1, (uint32_t)(keys[k] & 1));
+                QueryPerformanceCounter(&t1);
+                QueryPerformanceFrequency(&frequency);
+                uint64_t us = noct_us(t0, t1, frequency);
+                EnterCriticalSection(&noct_lock);
+                r = noct_find(keys[k]);
+                if (r && r->gen == gens[k]) {
+                    if (!built) {
+                        r->due = tick + 1;
+                        ++noct_postponed;
+                    } /* still in the invalidated sets: the frames decide */
+                    else {
+                        if (r->state == NOCT_R_REQUESTED) {
+                            r->state = NOCT_R_NOOP;
+                            r->octree = noct_ctx.existing;
+                        }
+                        r->us = us;
+                        r->inlined = 1;
+                    }
+                }
+                ++noct_inline;
+                noct_inline_us += us;
+                if (us > noct_max_inline_us) {
+                    noct_max_inline_us = us;
+                }
+                noct_ctx.valid = 0;
+                LeaveCriticalSection(&noct_lock);
+            }
+            LeaveCriticalSection(serial);
+        }
+        if (n < NOCT_DUE_MAX) {
+            break;
+        }
+    }
+    /* Show every octree due by D; the next due tick of what stays. */
+    EnterCriticalSection(&noct_lock);
+    for (unsigned i = noct_hidden_count; i-- > 0;) {
+        if (noct_hidden[i].due <= tick) {
+            noct_hidden_drop(i);
+        }
+    }
+    uint64_t next = NOCT_NEVER;
+    for (unsigned i = 0; i < NOCT_RECORDS; i++) {
+        noct_record *r = &noct_records[i];
+        if (!noct_is_live(r)) {
+            continue;
+        }
+        if (r->state != NOCT_R_REQUESTED && r->due <= tick) {
+            if (r->octree) {
+                for (unsigned h = noct_hidden_count; h-- > 0;) {
+                    if (noct_hidden[h].octree == r->octree) {
+                        noct_hidden_drop(h);
+                    }
+                }
+            }
+            r->state = NOCT_R_VISIBLE;
+            r->octree = NULL;
+            ++noct_published;
+            --noct_live;
+            LONG64 at = InterlockedIncrement64(&noct_rows) - 1;
+            noct_ring[(uint64_t)at % NOCT_RING] =
+                    (noct_row){tick,     r->key >> 1,           r->us,      r->due,     0, r->content,
+                               r->cells, (uint8_t)(r->key & 1), r->inlined, r->snapshot};
+        } else if (r->due < next) {
+            next = r->due;
+        }
+    }
+    noct_next_due = next;
+    noct_visible_tick = tick;
+    LeaveCriticalSection(&noct_lock);
+    return !InterlockedCompareExchange64(&noct_failures, 0, 0);
+}
+/* While replaying (a journal, or a hot joiner's catch-up until the handover) an index can be agreed before
+ * this client built it: an agreed index whose record is still requested is built here inline first, as the
+ * 'deadline' join builds a due record. Main thread. */
+static void noct_replay_build(unsigned char *cache, noct_build_fn build, uint64_t tick) {
+    static uint64_t keys[NOCT_DUE_MAX], gens[NOCT_DUE_MAX];
+    unsigned n = 0;
+    EnterCriticalSection(&noct_lock);
+    for (uint64_t i = noct_shown_index; i < noct_next_index && n < NOCT_DUE_MAX; i++) {
+        const noct_order_entry *e = noct_entry(i);
+        if (!e->agreed || e->shown) {
+            continue;
+        }
+        const noct_record *r = noct_find(e->key);
+        if (r && r->gen == e->gen && r->state == NOCT_R_REQUESTED) {
+            keys[n] = e->key;
+            gens[n] = e->gen;
+            n++;
+        }
+    }
+    LeaveCriticalSection(&noct_lock);
+    for (unsigned k = 0; k < n; k++) {
+        CRITICAL_SECTION *serial = (CRITICAL_SECTION *)(cache + 0x30);
+        EnterCriticalSection(serial);
+        EnterCriticalSection(&noct_lock);
+        noct_record *r = noct_find(keys[k]);
+        const int due = r && r->gen == gens[k] && r->state == NOCT_R_REQUESTED;
+        if (due) {
+            noct_ctx = (noct_context){keys[k], gens[k], noct_serial, noct_serial, 1, 1, 0, NULL};
+        }
+        LeaveCriticalSection(&noct_lock);
+        if (due) {
+            LARGE_INTEGER t0, t1, frequency;
+            QueryPerformanceCounter(&t0);
+            const uint8_t built = build(cache, keys[k] >> 1, (uint32_t)(keys[k] & 1));
+            QueryPerformanceCounter(&t1);
+            QueryPerformanceFrequency(&frequency);
+            const uint64_t us = noct_us(t0, t1, frequency);
+            EnterCriticalSection(&noct_lock);
+            r = noct_find(keys[k]);
+            if (r && r->gen == gens[k]) {
+                if (r->state == NOCT_R_REQUESTED && built) {
+                    r->state = NOCT_R_NOOP;
+                    r->octree = noct_ctx.existing;
+                }
+                if (r->state == NOCT_R_REQUESTED) {
+                    ++noct_replay_unbuilt;
+                }
+                r->us = us;
+                r->inlined = 1;
+            }
+            ++noct_replay_inline;
+            noct_replay_inline_us += us;
+            noct_ctx.valid = 0;
+            LeaveCriticalSection(&noct_lock);
+        }
+        LeaveCriticalSection(serial);
+    }
+    (void)tick;
+}
+/* 'agreed' join of tick D: indices for the frame's new records, then every agreed index shows. */
+static int noct_agreed_join(unsigned char *cache, uint64_t tick) {
+    EnterCriticalSection(&noct_lock);
+    int ok = 1;
+    if (!noct_enumerated) {
+        ok = noct_enumerate(cache);
+        noct_enumerated = 1;
+    }
+    if (ok) {
+        ok = noct_assign(tick);
+    }
+    for (uint64_t i = noct_shown_index; ok && i < noct_next_index; i++) {
+        noct_order_entry *e = noct_entry(i);
+        if (!e->agreed || e->shown) {
+            continue;
+        }
+        e->shown = 1;
+        noct_record *r = noct_find(e->key);
+        if (r && r->gen == e->gen && (r->state == NOCT_R_BUILT || r->state == NOCT_R_NOOP)) {
+            for (unsigned h = noct_hidden_count; h-- > 0;) {
+                if (noct_hidden[h].key == r->key || (r->octree && noct_hidden[h].octree == r->octree)) {
+                    noct_hidden_drop(h);
+                }
+            }
+            r->state = NOCT_R_VISIBLE;
+            r->octree = NULL;
+            ++noct_published;
+            --noct_live;
+            uint64_t wait = tick >= e->assigned ? tick - e->assigned : 0;
+            if (wait > noct_max_wait) {
+                noct_max_wait = wait;
+            }
+            LONG64 at = InterlockedIncrement64(&noct_rows) - 1;
+            noct_ring[(uint64_t)at % NOCT_RING] =
+                    (noct_row){tick,     r->key >> 1,           r->us, e->assigned, i, r->content,
+                               r->cells, (uint8_t)(r->key & 1), 0,     r->snapshot};
+        }
+    }
+    while (noct_shown_index < noct_next_index && noct_entry(noct_shown_index)->shown) {
+        ++noct_shown_index;
+    }
+    noct_visible_tick = tick;
+    LeaveCriticalSection(&noct_lock);
+    return ok && !InterlockedCompareExchange64(&noct_failures, 0, 0);
+}
+/* Gate tick, main thread (MoveWorker joined, before FrameTick). 0 fails closed. */
+static int noct_join_with(unsigned char *cache, noct_build_fn build, uint64_t tick, unsigned timeout_ms) {
+    if (!noct_installed || !noct_lock_ready || (noct_mode < NOCT_SYNC && !noct_snapshot)) {
+        return 1;
+    }
+    if (InterlockedCompareExchange64(&noct_failures, 0, 0)) {
+        return 0;
+    }
+    LARGE_INTEGER t0, t1, frequency;
+    QueryPerformanceCounter(&t0);
+    noct_snap_capture(tick); /* first: this frame's requests are collected before any build of them */
+    if (noct_join_hold) {
+        noct_join_hold = 0;
+        noct_join_wait(cache, tick);
+    }
+    if (noct_mode < NOCT_SYNC) {
+        if (InterlockedCompareExchange64(&noct_failures, 0, 0)) {
+            return 0;
+        }
+        QueryPerformanceCounter(&t1);
+        QueryPerformanceFrequency(&frequency);
+        uint64_t us = noct_us(t0, t1, frequency);
+        ++noct_joins;
+        noct_join_us += us;
+        if (us > noct_max_join_us) {
+            noct_max_join_us = us;
+        }
+        return 1;
+    }
+    if (noct_mode >= NOCT_DEADLINE) {
+        EnterCriticalSection(&noct_lock);
+        noct_look_flush(tick);
+        LeaveCriticalSection(&noct_lock);
+    }
+    int ok = noct_mode == NOCT_SYNC ? noct_drain(cache, timeout_ms, 1, NULL)
+             : noct_mode == NOCT_DEADLINE
+                     ? noct_deadline_join(cache, build, tick, timeout_ms)
+                     : (adapt_replay || tick < noct_join_replay_until
+                                ? (noct_replay_build(cache, build, tick), noct_agreed_join(cache, tick))
+                                : noct_agreed_join(cache, tick));
+    QueryPerformanceCounter(&t1);
+    QueryPerformanceFrequency(&frequency);
+    uint64_t us = noct_us(t0, t1, frequency);
+    if (!ok) {
+        return 0;
+    }
+    /* max_join_us is the hitch of the frames: the one-time first drain is drain_us. */
+    ++noct_joins;
+    noct_join_us += us;
+    if (!noct_drain_join && us > noct_max_join_us) {
+        noct_max_join_us = us;
+    }
+    noct_drain_join = 0;
+    return 1;
+}
+static int noct_join(uint64_t tick, unsigned timeout_ms) {
+    unsigned char *cache = NULL;
+    if (!noct_installed || (noct_mode < NOCT_SYNC && !noct_snapshot)) {
+        return 1;
+    }
+    if (!read_local(X4P(NOCT_CACHE), &cache, 8) || !cache) {
+        return noct_fail("cache");
+    }
+    return noct_join_with(cache, (noct_build_fn)(void *)(X4P(NOCT_BUILD)), tick, timeout_ms);
+}
+/* Builds run freely and nothing stays hidden (stop, failure, restore). */
+static void noct_open_builds(void) {
+    if (!noct_lock_ready) {
+        return;
+    }
+    EnterCriticalSection(&noct_lock);
+    noct_closed = 0;
+    noct_joining = 0;
+    if (noct_open) {
+        SetEvent(noct_open);
+    }
+    noct_hidden_count = 0;
+    if (noct_snap_event) {
+        SetEvent(noct_snap_event);
+    }
+    LeaveCriticalSection(&noct_lock);
+}

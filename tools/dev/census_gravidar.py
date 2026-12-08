@@ -1,6 +1,6 @@
 """Gravidar contact watch census: join GRAVIDAR_WATCH rows of two (or more) clients.
 
-native_gate_gravidar_watch (lockstep_gravidar.h) records, for each keyed apply of
+native_gate_gravidar_watch (determinism/scripts/radar/gravidar.h) records, for each keyed apply of
 a watched saved unit inside a gated Gravidar frame, the unit's contact sets:
 
   0 old primary   1 old secondary   2 scan primary    3 scan secondary  (before)

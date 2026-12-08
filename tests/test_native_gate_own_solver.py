@@ -1,7 +1,7 @@
-"""The own ship flown ahead by X4's own solver (lockstep_own_solver.h), observe only, default off.
+"""The own ship flown ahead by X4's own solver (determinism/flight/own_solver.h), observe only, default off.
 
 The probe (two synthetic stock clients under LuaJIT, a mocked gate) and the option checker. The native half is
-tested in C: src/native/engine/test_lockstep_own_solver.h. Nothing here runs X4."""
+tested in C: src/native/engine/determinism/flight/tests/test_own_solver.h. Nothing here runs X4."""
 import re
 import sys
 import unittest

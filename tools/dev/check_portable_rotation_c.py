@@ -225,12 +225,12 @@ def main():
     results={}
     for name,flags in (('debug',['-O0']),('optimized',['-O2']),('fast',['-O3','-ffast-math'])):
         obj=directory/(name+'.o');binary=directory/(name+('.dll' if os.name=='nt' else '.so'))
-        common=['-std=c11','-Wall','-Wextra','-Werror']+([] if os.name=='nt' else ['-fPIC'])
-        subprocess.run(command+common+flags+['-c',str(SOURCE/'portable_rotation.c'),'-o',str(obj)],check=True)
-        subprocess.run(command+common+[flags[0],'-shared',str(obj),str(SOURCE/'test_portable_rotation_env.c'),'-o',str(binary)]+([] if os.name=='nt' else ['-lm']),check=True)
+        common=['-std=c11','-Wall','-Wextra','-Werror','-I',str(SOURCE)]+([] if os.name=='nt' else ['-fPIC'])
+        subprocess.run(command+common+flags+['-c',str(SOURCE/'determinism/float/portable_rotation.c'),'-o',str(obj)],check=True)
+        subprocess.run(command+common+[flags[0],'-shared',str(obj),str(SOURCE/'determinism/float/tests/test_portable_rotation_env.c'),'-o',str(binary)]+([] if os.name=='nt' else ['-lm']),check=True)
         results[name]=verify(bind(binary),args.samples,workload,expected)
     assert len({item['output_sha256'] for item in results.values()})==1
-    files=[SOURCE/'portable_rotation.h',SOURCE/'portable_rotation.c',SOURCE/'test_portable_rotation_env.c',Path(__file__),Path(reference.__file__),Path(independent.__file__)]
+    files=[SOURCE/'determinism/float/portable_rotation.h',SOURCE/'determinism/float/portable_rotation.c',SOURCE/'determinism/float/tests/test_portable_rotation_env.c',Path(__file__),Path(reference.__file__),Path(independent.__file__)]
     report=dict(scope='standalone nongame C arithmetic, sampled correctness and owned test-process environment only',platform=platform.platform(),compiler=version,
                 census_sha256=census_sha,results=results,sources={path.name:hashlib.sha256(path.read_bytes().replace(b'\r\n',b'\n')).hexdigest() for path in files})
     args.report.parent.mkdir(parents=True,exist_ok=True);args.report.write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report,indent=2))

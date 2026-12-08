@@ -355,7 +355,7 @@ def summary(folder, out=print):
         # the step watch's lines (STEP_HANG) and what the gate did at the world's teardown or the quit (EXIT_NOTE): no crash
         crash = [line for line in lines if 'NATIVE_GATE STEP_HANG' not in line and 'NATIVE_GATE EXIT_NOTE' not in line]
         notes = [line for line in lines if 'NATIVE_GATE EXIT_NOTE ' in line]
-        hangs = [line for line in lines if 'NATIVE_GATE STEP_HANG ' in line]   # the step watch's (lockstep_step_watch.h)
+        hangs = [line for line in lines if 'NATIVE_GATE STEP_HANG ' in line]   # the step watch's (diagnostics/watches/step_watch.h)
         if crash:
             out(f'crash: {chr(10).join(crash).strip()[:200]}')
         if hangs:

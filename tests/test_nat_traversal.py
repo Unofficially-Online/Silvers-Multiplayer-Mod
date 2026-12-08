@@ -1,6 +1,6 @@
 """NAT traversal for the optional direct player links (roadmap B7), C client side.
 
-Builds src/native/engine/test_lockstep_nat.c and test_lockstep_nat_tool.c (Zig 0.15.2 from
+Builds src/native/engine/core/net/tests/test_nat.c and core/net/tests/test_nat_tool.c (Zig 0.15.2 from
 X4LAN_ZIG or PATH, else cc on Linux) and runs:
   * the C unit tests;
   * the C core against simulated home routers in virtual time (tools/dev/nat_sim.py):
@@ -27,7 +27,7 @@ sys.path.insert(0, str(ROOT/'tools/dev'))
 import nat_sim  # noqa: E402
 import nat_fake_gateway  # noqa: E402
 
-FLAGS = ['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-ffp-contract=off']
+FLAGS = ['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-ffp-contract=off', '-I', str(ENGINE)]
 BUILD = {}
 
 
@@ -56,7 +56,7 @@ def built():
         out = Path(tempfile.mkdtemp(prefix='x4nat-'))
         libs = ['-lbcrypt', '-lws2_32'] if os.name == 'nt' else []
         extra = ['-fms-extensions', '-mcx16'] if os.name == 'nt' else []
-        for name, source in (('tool', 'test_lockstep_nat_tool.c'), ('unit', 'test_lockstep_nat.c')):
+        for name, source in (('tool', 'core/net/tests/test_nat_tool.c'), ('unit', 'core/net/tests/test_nat.c')):
             exe = out/f'nat_{name}{ext}'
             subprocess.run(cc + FLAGS + extra + [str(ENGINE/source)] + libs + ['-o', str(exe)], check=True)
             BUILD[name] = exe
@@ -82,13 +82,13 @@ class Unit(unittest.TestCase):
         if not zig or os.name != 'nt':
             self.skipTest('cross-check from Windows with Zig')
         with tempfile.TemporaryDirectory() as tmp:
-            for source in ('test_lockstep_nat_tool.c', 'test_lockstep_nat.c'):
+            for source in ('core/net/tests/test_nat_tool.c', 'core/net/tests/test_nat.c'):
                 subprocess.run([zig, 'cc', '-target', 'x86_64-linux-gnu.2.17', '-std=gnu11', '-O2', '-Wall', '-Wextra', '-Werror',
-                                str(ENGINE/source), '-o', str(Path(tmp)/'out')], check=True)
+                                '-I', str(ENGINE), str(ENGINE/source), '-o', str(Path(tmp)/'out')], check=True)
 
     def test_the_module_compiles_inside_both_gates(self):
         """Integration preview for the direct links: the headers next to the full Windows gate
-        (lockstep_gate.c) translation unit, with its flags. (The native Linux gate is no longer built: Windows only.)"""
+        (core/gate.c) translation unit, with its flags. (The native Linux gate is no longer built: Windows only.)"""
         zig = built()['zig']
         if not zig:
             self.skipTest('needs Zig')
@@ -96,10 +96,10 @@ class Unit(unittest.TestCase):
                  'int r=nat_link_open(&l,&c,0,0)!=0;nat_link_close(&l);return r;}\n')
         with tempfile.TemporaryDirectory() as tmp:
             for name, gate, flags in (
-                    ('win', 'lockstep_gate.c', ['-target', 'x86_64-windows-gnu', '-mcx16', '-std=c11', '-fms-extensions']),):
+                    ('win', 'core/gate.c', ['-target', 'x86_64-windows-gnu', '-mcx16', '-std=c11', '-fms-extensions']),):
                 unit = Path(tmp)/f'gate_nat_{name}.c'
-                unit.write_text(f'#include "{gate}"\n#include "lockstep_nat_net.h"\n{probe}')
-                # The gate includes the wire crypto (lockstep_wire_crypto_gate.h: Monocypher) and the NAT core.
+                unit.write_text(f'#include "{gate}"\n#include "core/net/nat_net.h"\n{probe}')
+                # The gate includes the wire crypto (core/net/wire_crypto_gate.h: Monocypher) and the NAT core.
                 monocypher = ROOT/'third_party/monocypher-4.0.2/src'
                 subprocess.run([zig, 'cc', *flags, '-O2', '-Wall', '-Wextra', '-Werror', '-ffp-contract=off', '-I', str(ENGINE),
                                 '-I', str(monocypher), '-I', str(monocypher/'optional'),

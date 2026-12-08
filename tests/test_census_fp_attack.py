@@ -9,6 +9,8 @@ import sys
 import tempfile
 import unittest
 
+from native_text import code
+
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('census_fp_attack', ROOT/'tools/dev/census_fp_attack.py')
 module = importlib.util.module_from_spec(spec)
@@ -16,8 +18,8 @@ spec.loader.exec_module(module)
 
 
 def scenario_rows():
-    """The rows of src/native/engine/test_fp_attack_scenario.h (both gates print them; in= from the Linux test)."""
-    text = (ROOT/'src/native/engine/test_fp_attack_scenario.h').read_text()
+    """The rows of src/native/engine/determinism/float/tests/test_fp_attack_scenario.h (both gates print them; in= from the Linux test)."""
+    text = code((ROOT/'src/native/engine/determinism/float/tests/test_fp_attack_scenario.h').read_text(), True)
     body = text[text.index('tfa_rows[TFA_ROWS]={'):text.index('};', text.index('tfa_rows[TFA_ROWS]={'))]
     joined = ''.join(re.findall(r'"([^"]*)"', body))
     rows = ['index=' + r for r in joined.split('index=') if r]

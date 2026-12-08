@@ -3,7 +3,7 @@
 Our own classification of the stock UI entry points that change the world, taken from the inventory of
 reports/LOCKSTEP-UI-REPLAY-20261030.txt (P0 left-overs, P1, P2, P3, the Lua C globals) by reading which functions the
 base game's menus call. Names only: the API identifiers X4 exports or registers. tools/dev/gen_ui_guard_table.py turns
-this list into src/native/engine/lockstep_ui_guard_table.h against the pinned X4.exe.
+this list into src/native/engine/presentation/ui/replay/ui_guard_table.h against the pinned X4.exe.
 
 Each entry: name -> (kind, group, covered). kind 'ffi' is a PE export, 'lua' a Lua C function the engine registers as
 a global. covered: the UI replay families whose native capture sits at or below this entry; while one of them is armed
@@ -14,7 +14,7 @@ starts, guidance (native_gate_guidance_local), online services."""
 
 TRAVEL, TARGET, ORDERS, AUTOPILOT, DOCK, WEAPONS, MISSILES, QUEUE = 1, 2, 4, 8, 16, 32, 64, 128
 FLIGHT = 512   # the flight family: flight assist (0x710d50 below the export), the HUD's turret and drone toggles
-TRADE = 1024   # the trade family (lockstep_ui_trade.h): the trade menus' Lua globals (wrapped) and station trade settings (hooked)
+TRADE = 1024   # the trade family (presentation/ui/menus/ui_trade.h): the trade menus' Lua globals (wrapped) and station trade settings (hooked)
 
 # Groups, in the order the generated table lists them (also the log's group names).
 GROUPS = ('flight', 'orders', 'fleet', 'trade', 'faction', 'assets', 'build', 'conflict', 'missions', 'events',
@@ -32,7 +32,7 @@ def _lua(group, names, covered=0):
 # AddUITriggeredEvent calls that are UI-only, one per client, by (screen, control): the guard and the events family let
 # them run on the client that made them (reports/LOCKSTEP-UI-GUARD-20261101.txt section 7). Each one: no MD cue of the
 # base game or a DLC listens for that screen (only scenario_tutorials' unfiltered debug cue, tutorial start only). Mirrors:
-# lockstep_ui_guard.h uiguard_ui_only, native_gate_ui_replay_core.lua K.UI_ONLY.
+# presentation/ui/replay/ui_guard.h uiguard_ui_only, native_gate_ui_replay_core.lua K.UI_ONLY.
 #   TopLevelMenu ''  Helper's menu show of the HUD's top level menu: menu_toplevel.lua opens it at the first game plan
 #                    change after a load (every client at tick 1), after an undock, and Helper's closeMenu reopens it
 #                    whenever a menu closes in flight.
@@ -51,7 +51,7 @@ for part in (
     # The own ship's toggles the flight family replays in slot k's scope: each acts on the singleton's ship.
     _ffi('flight', 'ToggleFlightAssist CycleTurretMode CycleTurretMissile ToggleDrones CycleNextDroneMode', FLIGHT),
     # Deployables from the ship interact menu and the map's deploy tables (ship, macro name): the flight family replays
-    # them at their entries (lockstep_ui_replay.h). The deploy keys stay refused (pstk_refuse_actions).
+    # them at their entries (presentation/ui/replay/ui_replay.h). The deploy keys stay refused (pstk_refuse_actions).
     _ffi('flight', 'LaunchMine LaunchNavBeacon LaunchResourceProbe LaunchSatellite LaunchLaserTower', FLIGHT),
     # A named ship's weapon, turret and drone settings (docked menu, map), a deployable switched or destroyed (interact
     # menu), cargo dropped (map): the flight family replays them at their entries.
@@ -63,10 +63,10 @@ for part in (
         PerformCompSlotPlayerAction StartControlPanelHack TriggerCompSlotAnimation SetDockingBayReservation
         RemoveDockingBayReservation'''),
     # The docked menu's cover button or dropdown and the player's last chosen cover: the flight family replays them in the
-    # slot's scope (lockstep_cover_slots.h), as it replays the ship's stance (SetShipStance, group fleet below).
+    # slot's scope (players/slots/cover_slots.h), as it replays the ship's stance (SetShipStance, group fleet below).
     _ffi('flight', 'SetObjectCoverFaction SetPlayerLastCoverFaction', FLIGHT),
     # The docked menu's Get Up (menu_docked.lua buttonGetUp): X4 posts a GetUpEvent to the player. Refused like the rest;
-    # native_gate_pilot_foot claims it for slot 1 (lockstep_pilot_foot_guard.h: the GET_UP key in the stock record).
+    # native_gate_pilot_foot claims it for slot 1 (presentation/ui/replay/pilot_foot_guard.h: the GET_UP key in the stock record).
     _ffi('flight', 'GetUp'),
     # Not here any more: RequestSofttargetLock and RemoveSofttargetLockRequest (targetsystem.lua: the target system keeps its
     # soft target while the player steers hard at a small ship). Both only write the UI controller's own lock manager
@@ -95,7 +95,7 @@ for part in (
     _ffi('fleet', 'SetShipStance', FLIGHT),   # the docked menu's stance (an Envoy's cloak): the flight family's
     # P2, economy and assets.
     # The trade family replays these (reports/LOCKSTEP-UI-TRADE-20261101.txt): the Lua globals wrapped in the Lua core, the FFI
-    # setters hooked natively at their entries (lockstep_ui_trade.h takes their prefixes and pins from this table).
+    # setters hooked natively at their entries (presentation/ui/menus/ui_trade.h takes their prefixes and pins from this table).
     _lua('trade', '''AddTradeToShipQueue TransferPlayerMoneyTo TransferMoneyToPlayer SetContainerWarePriceOverride ClearContainerWarePriceOverride
         SetContainerStockLimitOverride ClearContainerStockLimitOverride SetMinBudget SetMaxBudget SetVirtualCargoMode''', TRADE),
     _ffi('trade', '''AddTradeWare RemoveTradeWare ClearContainerBuyLimitOverride ClearContainerSellLimitOverride SetContainerBuildMethod

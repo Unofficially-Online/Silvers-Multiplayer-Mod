@@ -366,7 +366,7 @@ def steps(P, plan_digest=None):
         for r in k['reputation']:
             add('reputation' if factions else 'reputation_raise', slot, f"faction={faction} other={r['faction']} value={r['value']}")
         # Coop: the one player library, here. Factions: slot k's faction has a library of its own (the gate's
-        # lockstep_research_owner.h), and the probe gives the start's wares inside slot k's scope (pilot_view.kit_library),
+        # players/factions/research_owner.h), and the probe gives the start's wares inside slot k's scope (pilot_view.kit_library),
         # as it gives the start's inventory: no step here.
         for w in k['blueprints'] if not factions else ():
             add('blueprint', slot, f'ware={w}')

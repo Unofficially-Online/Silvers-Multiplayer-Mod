@@ -1,0 +1,217 @@
+/* Pilot foot slots, part: the seat's take. */
+
+/* ---- The seat's take ---- */
+
+/* In scope k: a PlayerController for slot k's ship, under C_k's vtable copy. 1 taken, 2 the ship is held by
+ * another controller (nothing taken), 0 failed. */
+static int pfslot_take(unsigned k) {
+    pslot_slot *s = &pslots[k];
+    void **vtable = NULL, *take = NULL, *controller = NULL, *cvt = NULL, *back = NULL;
+    int fault = 0, position = 0;
+    if (!read_local(s->ship, &vtable, 8) || !vtable || !read_local(vtable + PSLOT_TAKE, &take, 8) ||
+        take != (void *)pslot_fn.take) {
+        return pfslot_fail("slot_take_vtable");
+    }
+    if (pslot_controller_has(s->ship, PSLOT_CONTROLLER_CLASS, NULL) != 0) {
+        return 2; /* the ship is held */
+    }
+    if (!read_local(X4B(pnat_base, PSLOT_PILOT_POSITION), &position, 4) || !position) {
+        return pfslot_fail("slot_pilot_position");
+    }
+    memcpy(s->player + PFSLOT_POSITION, &position, 4);
+    /* The take starts the new controller's flight control from this client's input object, so for the take
+     * the byte holds the slot's own flight control, then this client's again. */
+    volatile unsigned char *flag_at = NULL;
+    unsigned char flag_was = 0;
+    int flag_held = 0;
+    {
+        unsigned char *object = NULL;
+        if (read_local(X4B(pnat_base, PSLOT_TAKE_INPUT), &object, 8) && object &&
+            read_local(object + PSLOT_TAKE_FLIGHT_FLAG, &flag_was, 1)) {
+            const unsigned char want = *PNAT_U8(PNAT_FLIGHT) ? 1u : 0u;
+            flag_at = object + PSLOT_TAKE_FLIGHT_FLAG;
+            if ((flag_was != 0) != (want != 0)) {
+                *flag_at = want;
+                flag_held = 1;
+                InterlockedIncrement64(&pslot_take_flags);
+            }
+        }
+    }
+    __try {
+        ((void (*)(void *))take)(s->ship);
+        controller = pnat_fn.controller(X4B(pnat_base, PNAT_CONTROLLER_KEY));
+    } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
+                                                                 : EXCEPTION_CONTINUE_SEARCH) {
+        fault = 1;
+    }
+    if (flag_held) {
+        *flag_at = flag_was;
+    }
+    if (fault) {
+        return pfslot_fail("slot_take_fault");
+    }
+    if (!controller || !read_local(controller, &cvt, 8) || cvt != (void *)(X4B(pnat_base, PSLOT_VTABLE)) ||
+        !read_local((unsigned char *)controller + 0x28, &back, 8) || back != s->ship ||
+        pslot_controller_has(s->ship, 0, controller) != 1) {
+        return pfslot_fail("slot_take_controller");
+    }
+    if (InterlockedCompareExchangePointer((void *volatile *)controller, &s->vt.slots[0],
+                                          X4B(pnat_base, PSLOT_VTABLE)) !=
+        (void *)(X4B(pnat_base, PSLOT_VTABLE))) {
+        return pfslot_fail("slot_controller_vtable");
+    }
+    s->controller = controller;
+    pslot_set_routes(s, 1);
+    return 1;
+}
+/* ---- A sit-down in another ship than the seat's ----
+ *
+ * A slot on foot can stand in another ship than its seat's (the board, a transporter). As X4's own player:
+ *   its seat's ship, a ship docked or stored under it, or no ship: the sit-down below
+ *   another ship of the slot's own faction, alive, nobody else's: the seat changes there, in the next pass
+ *   any other: nothing (counted foreign)
+ * Status reseat=done/foreign. */
+static void *uitrade_owner(void *object); /* presentation/ui/menus/ui_trade.h */
+static int (*pfslot_owner_test)(unsigned char *ship,
+                                unsigned char *seat); /* tests: 1 = one faction owns both */
+static volatile LONG64 pfslot_reseats, pfslot_foreign;
+static unsigned char *pfslot_ship_of(unsigned char *c) {
+    for (unsigned depth = 0; c && depth < 32; depth++) {
+        void **vt = NULL;
+        unsigned char is = 0;
+        int fault = 0;
+        if (!read_local(c, &vt, 8) || !vt) {
+            return NULL;
+        }
+        __try {
+            is = ((unsigned char (*)(void *, int))vt[0x11e8 / 8])(c, PFSLOT_SHIP_CLASS);
+        } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
+                                                                     : EXCEPTION_CONTINUE_SEARCH) {
+            fault = 1;
+        }
+        if (fault) {
+            return NULL;
+        }
+        if (is) {
+            return c;
+        }
+        if (!read_local(c + 0x70, &c, 8)) {
+            return NULL;
+        }
+    }
+    return NULL;
+}
+/* The other ship slot k stands in: NULL for its seat's ship, a ship its seat's ship is under, or none. */
+static unsigned char *pfslot_ship_here(unsigned k) {
+    pslot_slot *s = &pslots[k];
+    unsigned char *here = pfslot_ship_of(pslot_at(s));
+    if (!here || here == s->ship || uics_under(s->ship, here)) {
+        return NULL;
+    }
+    return here;
+}
+/* Where player 1 is: what its Player is under. Inside this client's presentation scope that pointer is the
+ * room slot k stands in, so player 1's own, kept aside by the scope, is read there. */
+static unsigned char *pfslot_p1_place(void) {
+    unsigned char *at = NULL;
+    if (!pslot_p1) {
+        return NULL;
+    }
+    if (InterlockedCompareExchange(&pres_open, 0, 0)) {
+        return pres_parent_saved;
+    }
+    return read_local(pslot_p1 + 0x70, &at, 8) ? at : NULL;
+}
+/* Why slot k may not sit down at that ship's controls: NULL it may, else the term (the click's row names
+ * it). */
+static const char *pfslot_sit_term(unsigned k, unsigned char *ship) {
+    pslot_slot *s = &pslots[k];
+    void **vtable = NULL, *take = NULL;
+    unsigned char life = 1;
+    uint64_t id = 0;
+    if (!ship || !s->ship || !read_local(ship + 8, &id, 8) || !id) {
+        return "no_ship";
+    }
+    if (!read_local(ship + PFBODY_LIFECYCLE, &life, 1) || life) {
+        return "dying";
+    }
+    if (!read_local(ship, &vtable, 8) || !vtable || !read_local(vtable + PSLOT_TAKE, &take, 8) ||
+        take != (void *)pslot_fn.take) {
+        return "take";
+    }
+    if (pfslot_owner_test ? !pfslot_owner_test(ship, s->ship)
+                          : (!uitrade_owner(ship) || uitrade_owner(ship) != uitrade_owner(s->ship))) {
+        return "owner";
+    }
+    for (unsigned j = 1; j <= pilot_slot_count && j <= PILOT_SLOTS; j++) {
+        if (j == k) {
+            continue;
+        }
+        if (pilot_slots[j - 1].resolved && pilot_slots[j - 1].runtime == id) {
+            return "slot_ship";
+        }
+        if (j >= 2 && pslots[j].ship == ship) {
+            return "slot_seat";
+        }
+    }
+    if (uics_under(pfslot_p1_place(), ship)) {
+        return "p1_aboard";
+    }
+    return NULL;
+}
+static int pfslot_may_sit(unsigned k, unsigned char *ship) {
+    return !pfslot_sit_term(k, ship);
+}
+/* The seat's change, in the pass outside every scope: the walk ends, the seat is released and the slot is
+ * seated in that ship as a respawn seats it. 1 done or nothing due, 0 failed. */
+static int pvehk_seat_as(unsigned k, uint64_t runtime, const char *event,
+                         int standing); /* players/slots/pilot_death.h */
+static int pfslot_reseat(unsigned k) {
+    pfslot_slot *f = &pfslots[k];
+    pslot_slot *s = &pslots[k];
+    unsigned char *ship = f->reseat;
+    uint64_t id = 0;
+    if (!ship) {
+        return 1;
+    }
+    f->reseat = NULL;
+    if (!pdeath_armed || !s->seated || !f->walking || pilot_slots[k - 1].dead ||
+        !read_local(ship + 8, &id, 8) || id != f->reseat_id || !pfslot_may_sit(k, ship) ||
+        pfslot_ship_here(k) != ship) {
+        InterlockedIncrement64(&pfslot_foreign);
+        return 1;
+    }
+    unsigned char *const at = pslot_at(s);
+    const uint64_t left_object = pfbody_up_id(at, 0x49), left_room = pfbody_up_id(at, 0x54);
+    if (f->fpc) {
+        f->fpc[PFSLOT_FPC_SEAT] = 1; /* the walk ends as a sit-down ends it */
+    }
+    s->player[PFOOT_PLAYER_FLAG] = 0;
+    memset(f->bank, 0, sizeof(f->bank));
+    f->walking = 0;
+    if (!pfbody_release_slot(k)) {
+        return pfslot_fail("slot_reseat_body");
+    }
+    if (!pslot_release(k)) {
+        return pfslot_fail("slot_reseat_release");
+    }
+    const int docked = pfslot_ship_docked(ship);
+    pslot_seat_untaken = docked;
+    const int seated = pvehk_seat_as(k, id, "seat", docked);
+    pslot_seat_untaken = 0;
+    if (!seated) {
+        return pfslot_fail("slot_reseat_seat");
+    }
+    pvehk_changed(k, left_object, left_room); /* MD: its player in that ship's cockpit now */
+    if (!docked) {
+        pvehk_control(k, 1); /* ...at its controls (a docked one: at the undock, pfslot_undocked) */
+    }
+    InterlockedIncrement64(&f->sat);
+    InterlockedIncrement64(&pfslot_reseats);
+    return 1;
+}
+static int phelm_sit(unsigned k);
+static void phelm_stand(unsigned k);
+static int phelm_status(char *out, size_t capacity);
+static int
+        phelm_armed; /* players/slots/pilot_helm.h (native_gate_pilot_helm); phelm_failed: players/input/pilot_inputs.h */

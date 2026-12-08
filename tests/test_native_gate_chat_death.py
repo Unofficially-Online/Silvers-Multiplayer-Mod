@@ -12,6 +12,7 @@ import re
 import sys
 import tempfile
 import unittest
+from native_text import code, module  # noqa: E402
 from pathlib import Path
 
 from lupa.luajit21 import LuaRuntime
@@ -163,7 +164,7 @@ class CauseTests(unittest.TestCase):
     def test_kill_methods_are_x4s_table(self):
         """The ids are the index in X4.exe's killmethod name table (unknown..weaponswap); the gate's own 'removed' is 13."""
         self.assertEqual(K['removed'], 13)
-        self.assertIn('#define PDEATH_KILL_REMOVED 13u', (GATE / 'lockstep_pilot_death.h').read_text(encoding='utf-8'))
+        self.assertIn('#define PDEATH_KILL_REMOVED 13u', (GATE / 'players/slots/pilot_death.h').read_text(encoding='utf-8'))
         lua, K_ = core()
         for name, value in K.items():
             self.assertEqual(K_.KILL[name], value)
@@ -406,14 +407,14 @@ class WiringTests(unittest.TestCase):
         self.assertLess(body.index('local events=gate.pilot_death_frame()'), body.index('X4LAN_CHAT.death_frame'))
 
     def test_the_gate_notes_the_cause_in_every_ship_kill_event_and_exports_it(self):
-        death = (GATE / 'lockstep_death.h').read_text(encoding='utf-8')
+        death = (GATE / 'determinism/random/death.h').read_text(encoding='utf-8')
         listener = death[death.index('static void death_listener('):]
-        self.assertIn('pdeath_cause_note(self,source,reason,killer);', listener[:listener.index('death_fn original')])
-        gate = (GATE / 'lockstep_gate.c').read_text(encoding='utf-8')
+        self.assertIn(code('pdeath_cause_note(self,source,reason,killer);'), code(listener[:listener.index('death_fn original')]))
+        gate = (GATE / 'core/gate.c').read_text(encoding='utf-8')
         self.assertIn('METHOD(pilot_death_cause);', gate)
-        lua_h = (GATE / 'lockstep_pilot_inputs_lua.h').read_text(encoding='utf-8')
-        self.assertIn('static int lua_pilot_death_cause(lua_State *L)', lua_h)
-        self.assertIn('test_pdeath_cause();', (GATE / 'test_lockstep_gate.c').read_text(encoding='utf-8'))
+        lua = module(GATE / 'core/gate.c', lua=True)  # the unit with its Lua files, wherever they live
+        self.assertIn('static int lua_pilot_death_cause(lua_State *L)', lua)
+        self.assertIn('test_pdeath_cause();', (GATE / 'core/tests/test_gate.c').read_text(encoding='utf-8'))
 
     def test_chat_log_writes_a_death_line_once(self):
         with tempfile.TemporaryDirectory() as d:

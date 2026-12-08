@@ -88,9 +88,9 @@ therefore takes the stricter form: no simulation slot and no pass runs at all.
 
 3. Stage 1: render-only frames (built, default off)
 ---------------------------------------------------
-Files: src/native/engine/lockstep_render_frames.h (+ _lua.h), gate hooks in lockstep_gate.c
-(gate_tick, path_release, finish), lockstep_render_rng.h (slot 10 time), lockstep_mass_traffic.h
-(the MoveWorker's own time), lockstep_tick.h (gate_pace_peek), tools/dev/native_gate_probe.lua,
+Files: src/native/engine/presentation/render/render_frames.h (+ _lua.h), gate hooks in core/gate.c
+(gate_tick, path_release, finish), presentation/render/render_rng.h (slot 10 time), determinism/physics/mass_traffic.h
+(the MoveWorker's own time), core/tick.h (gate_pace_peek), tools/dev/native_gate_probe.lua,
 tools/dev/check_gate_options.py, tools/dev/census_perf.py.
 
 A render-only frame is one more FrameTick between two steps, with
@@ -258,7 +258,7 @@ bank's block and restore it after slot 10 (CAS, foreign changes left alone and c
                  +0x50 once its frame is known): no added delay, overshoots on changes, snaps back
                  at the next step.
 Recommendation: extrapolation with a clamp for other objects, the prediction model for the own
-ship (lockstep_pilot_predict.h), the step frame itself unchanged. Effects, particles and HUD
+ship (players/input/pilot_predict.h), the step frame itself unchanged. Effects, particles and HUD
 brackets stay at the step (as in prediction stage 1). Size: a per-object pose write and restore
 for hundreds of components per render-only frame, plus the visibility set; build after stage 2.
 
@@ -334,9 +334,9 @@ existing probe, option, lookahead, nslot and other gate suites.
 
 11. Stages 2 and 3: built (update 2026-11-01, default off)
 ----------------------------------------------------------
-Files: src/native/engine/lockstep_render_display.h (+ _lua.h), three calls in render_rng_execute
-(lockstep_render_rng.h), rf_gap_first/rf_ready_flag in lockstep_render_frames.h, the gate's tick
-check, finish() and Lua table (lockstep_gate.c), tools/dev/native_gate_probe.lua,
+Files: src/native/engine/presentation/render/render_display.h (+ _lua.h), three calls in render_rng_execute
+(presentation/render/render_rng.h), rf_gap_first/rf_ready_flag in presentation/render/render_frames.h, the gate's tick
+check, finish() and Lua table (core/gate.c), tools/dev/native_gate_probe.lua,
 tools/dev/check_gate_options.py. Both keys need native_gate_render_fps:
   X4LAN_CONFIG.native_gate_render_camera = 'extrapolate' | 'interpolate'   (true = 'extrapolate')
   X4LAN_CONFIG.native_gate_render_motion = 'extrapolate' | 'interpolate'   (true = 'extrapolate')
@@ -372,7 +372,7 @@ about t + max(frame interval, measured period). Its offset s = (that - t_first) 
 to 0..1. extrapolate: render-only frames draw step N advanced by s, the step frame stays as
 simulated; interpolate: every frame, the step frame included, draws step N-1 advanced by s (offset
 s-1 relative to N): never off the simulated path, one step (33 ms) late. Motion: position linear,
-rotation on the shortest arc (Exp/Log as lockstep_pilot_predict.h); a step beyond 1000 m or 0.5 rad
+rotation on the shortest arc (Exp/Log as players/input/pilot_predict.h); a step beyond 1000 m or 0.5 rad
 (teleport, gate, highway, zone change, respawn) is drawn as simulated (snaps=, cam_snaps=).
 Stage 3 per step (step frame, slot 10 entry, before any predictor writes): the zone = the first bank
 entry from the anchor up of class 0x6d (IsOfClass, vtable +0x11e8); its children for bank A (cap
@@ -393,7 +393,7 @@ crosshair stay at the step's projection while the camera turns), effects that ar
 objects outside the camera's zone, input since the step (above), the step frame's view-block cache
 in interpolate mode (cam_cached=: X4 may have built view blocks from the bank before slot 10).
 
-12. Hook interface for a display predictor (lockstep_own_predict.h or any other)
+12. Hook interface for a display predictor (presentation/render/own_predict.h or any other)
 --------------------------------------------------------------------------------
 Order inside render_rng_execute (MoveWorker, every slot 10 call):
   rdisp_sample()           the offset; in a step frame the step's sample (camera bank, chain, zone)
@@ -407,7 +407,7 @@ Entry points (all MoveWorker, slot 10):
       the offset s at which the world is drawn in this call, in steps relative to the admitted
       step: 0 in a step frame (extrapolate, or stage 3 off), -1..0 with interpolate, 0..1 in
       render-only frames; 0 outside slot 10. Works with native_gate_render_fps alone (no key).
-      Wiring for lockstep_own_predict.h: opred_display_offset = rdisp_display_offset; at its arm.
+      Wiring for presentation/render/own_predict.h: opred_display_offset = rdisp_display_offset; at its arm.
   int (*rdisp_owns)(const void *component)
       set by the predictor (rdisp_owns = opred_owns): 1 = it swaps that component's pose itself in
       this call; stage 3 leaves it alone (owned=) and the camera bank follows its displayed pose
@@ -523,13 +523,13 @@ verify() inside the start, so at that point it was NULL. rdisp_arm checked its f
 hash_ok(image + 0x979ef0, ...) handed BCrypt the address 0x979ef0 of no mapping, an access violation
 on the UI thread. The offline tests had armed with the pins pre-marked as checked and image set, so
 they never ran that state.
-Fix (lockstep_render_display.h): the arm reads no engine memory. It records the mode as pending
+Fix (presentation/render/render_display.h): the arm reads no engine memory. It records the mode as pending
 (status stage=pending, active=0); the gate's first tick (rdisp_check, main thread, after the start
 verified X4.exe) hashes the pins and activates (stage=armed), or stops the gate with 183 why=pins.
 Until then nothing is sampled, swapped or written (rdisp_override is refused too). A known pin
 mismatch still refuses the arm. Unchanged: the probe, the keys, the log lines, everything after
 activation.
-Stand-in tests (test_lockstep_render_display.h): the arm through the Lua binding itself
+Stand-in tests (presentation/render/tests/test_render_display.h): the arm through the Lua binding itself
 (gate.render_camera/render_motion) with image NULL, as at the boot point; the first tick with bytes
 that are not X4.exe's (stop, why=pins) and with the pins holding; loading frames and first steps
 with no universe camera, a NULL camera and an empty bank (sample_fail, nothing written, no failure),

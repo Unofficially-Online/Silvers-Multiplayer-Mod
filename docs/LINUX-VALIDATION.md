@@ -356,7 +356,7 @@ classification; that change was not part of these native runs.
 
 The current Linux gate requires the native speed factor to remain `1.0`. SETA
 acceleration is not supported by this gate. The Windows gate has SETA when every
-player asks (`lockstep_seta.h`, [SETA.md](SETA.md)): the relay then accepts a
+player asks (`session/seta.h`, [SETA.md](SETA.md)): the relay then accepts a
 game-time step between `1 / tick_hz` and `6 / tick_hz` and checks the real-time
 step at exactly `1 / tick_hz`; a mixed Windows/Linux session turns it off
 (`native_gate_seta=false`), so the Linux gate keeps its fixed step. Running more fixed steps per

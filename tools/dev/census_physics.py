@@ -1,6 +1,6 @@
 """Jolt physics census: name the first physics input that differs between clients.
 
-native_gate_physics_trace (lockstep_physics_trace.h) logs one PHYSICS_STEP row per
+native_gate_physics_trace (diagnostics/traces/physics_trace.h) logs one PHYSICS_STEP row per
 JPH::PhysicsSystem::Update call with order-independent digests over every body that
 has a portable key (saved or created), and created bodies apart:
 

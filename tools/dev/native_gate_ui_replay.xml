@@ -501,7 +501,7 @@
   </cue>
   <!-- Test only (the suitrepair action test): X4's own notices of a repair, as the player that did it: a signal leak
        repaired (U::SignalLeakRepairedEvent, its leak and the object it sat on) and a repaired object (U::DestructibleRepairedEvent),
-       with that player's name and the suit it is in (lockstep_pilot_death.h pvehk_did tells slot k's player in its scope). -->
+       with that player's name and the suit it is in (players/slots/pilot_death.h pvehk_did tells slot k's player in its scope). -->
   <cue name="RepairEvents" instantiate="true" namespace="this">
    <conditions>
     <check_any>
@@ -987,7 +987,7 @@
   <!-- Test only, read only (script op rp_field, in every client's plan at the same tick; tools/dev/render_parity.py):
        the field objects around a slot's ship, as the stock mining scripts find them (find_object class.asteroid with a
        match_distance): the asteroids within $m metres and within a tenth of that. Row RP_FIELD. They are the
-       simulation's (one region holder, lockstep_region_camera.h 'fields'), the same on every client. -->
+       simulation's (one region holder, determinism/attention/region_camera.h 'fields'), the same on every client. -->
   <cue name="RenderField" instantiate="true">
    <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'RenderField'"/></conditions>
    <actions>
@@ -1378,7 +1378,7 @@
        to measure. A probe launched in a sector without resource areas asks for no scan, and the slot ships of the test
        snapshots sit in such sectors. This takes the first sector of the galaxy with ore (the search looks in its
        reference object's sector only), puts a scout at the resource and has it launch a probe, so the probe's scan
-       job runs (lockstep_area_jobs.h: AREA_JOBS inlined=../../<probe>). -->
+       job runs (determinism/threads/area_jobs.h: AREA_JOBS inlined=../../<probe>). -->
   <cue name="ProbeFar" instantiate="true">
    <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'ProbeFar'"/></conditions>
    <actions>
@@ -1518,7 +1518,7 @@
   <!-- Missions and conversations (native_gate_ui_replay missions, conversation; reports/LOCKSTEP-UI-MISSIONS-20261101.txt):
        a test offer whose client is a cue actor, made from the probe's frame at the same tick on every client (script op
        mis_fixture, in every client's plan). Slot 1's accept, briefing, active mission, abort and talk then arrive here on
-       every client at the same game time; slot 2's nowhere, unless missions per player is on (lockstep_mission_owners.h):
+       every client at the same game time; slot 2's nowhere, unless missions per player is on (players/missions/mission_owners.h):
        then slot 2's accept makes the mission slot 2's, and player.entity in the accepted and the track rows is P_2 on every
        client. Rows only: every client's own log. -->
   <cue name="MissionFixture" instantiate="true" namespace="this">
@@ -2079,7 +2079,7 @@
     </cue>
    </cues>
   </cue>
-  <!-- Generic mission offers per slot (lockstep_mission_owners.h 'offers'): the probe signals the galaxy inside slot k's
+  <!-- Generic mission offers per slot (players/missions/mission_owners.h 'offers'): the probe signals the galaxy inside slot k's
        scope at the same tick on every client; X4's own selection (GenericMissions.Manager.EvaluateSectorMissions) then
        runs at once, in that scope, for the sector and the player of slot k. The row names the player it ran for. -->
   <!-- Mission type tests (tools/dev/mission_matrix.py writes the plans and reads the rows; script ops mt_offer and
@@ -3139,7 +3139,7 @@
   </cue>
   <!-- The audit's shared listener: a cue nobody owns, registered on the universe's player of the game's start. With
        native_gate_shared_listeners it also runs for what players 2..N do, and its row names that player (a sector
-       change: lockstep_pilot_death.h pvehk_place; the row's sector is that player's new one). -->
+       change: players/slots/pilot_death.h pvehk_place; the row's sector is that player's new one). -->
   <cue name="AuditShared" instantiate="true">
    <conditions>
     <check_any>
@@ -3887,7 +3887,7 @@
     </do_else>
    </actions>
   </cue>
-  <!-- A conversation started by a player in slots 2..N (lockstep_conversation_owner.h): the Lua core signals the galaxy
+  <!-- A conversation started by a player in slots 2..N (presentation/ui/replay/conversation_owner.h): the Lua core signals the galaxy
        inside slot k's scope with the generation open, so this instance is slot k's and start_conversation runs as
        slot k's player. The signal names the conversation (the two MD knows here), its second value is the actor. -->
   <cue name="ConversationStartSlot" instantiate="true">

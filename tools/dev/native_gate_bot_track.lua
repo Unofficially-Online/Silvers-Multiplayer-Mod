@@ -3,7 +3,7 @@
 --  * GM_TrackShip ("Find: Tagged ship", type generic/intelligence, objective find at a sector with an offset): the
 --    mission moves its guidance from tracker point to tracker point with the same objective text. The guidance
 --    autopilot (Shift+A) flies to the point it had when it was asked (the autopilot's target is resolved from the
---    guidance on the capturing client and travels with the event, lockstep_ui_replay.h), so it stops at the old point;
+--    guidance on the capturing client and travels with the event, presentation/ui/replay/ui_replay.h), so it stops at the old point;
 --    rule place took that for 'guidance arrived' and, 'intelligence' being a deploy word, stocked and launched
 --    satellites, a beacon, probes, mines and laser towers on the target ship's path (run 20261123-191505, mission
 --    1561319: guidance_flying for 116 s, then stock_deployables and one launch every three readings). After three

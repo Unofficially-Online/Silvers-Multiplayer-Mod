@@ -1,4 +1,4 @@
-"""Station construction for the 'build' family (lockstep_ui_construct.h, native_gate_ui_build_core.lua; default off with it).
+"""Station construction for the 'build' family (presentation/ui/menus/ui_construct.h, native_gate_ui_build_core.lua; default off with it).
 
 Covers what Python can see: the new claims and the guard inventory (the plan commit, cancelling a construction, the delivery
 cancel that stays refused) against the generated guard table; the faction-scoped claim list; the stock names the Lua core
@@ -8,12 +8,13 @@ factions mode refuses the other scopes for slots 2+ and needs the trade family, 
 block opens the deploy entries, a scoped record runs in the slot's faction scope at the apply, the slot's newest plot, the
 script ops plan/budget/hire/cancel); the probe passing each slot's faction ID; the registry. The native half (the plan
 record, the mirrored commit on two clients, skips, refusals, factions, the ID counter) is tested in C:
-src/native/engine/test_lockstep_ui_construct.h."""
+src/native/engine/presentation/ui/menus/tests/test_ui_construct.h."""
 import os
 from pathlib import Path
 import re
 import sys
 import unittest
+from native_text import code, module  # noqa: E402
 
 from lupa.luajit21 import LuaRuntime
 
@@ -25,9 +26,9 @@ import test_native_gate_ui_replay as uirep  # noqa: E402
 import ui_guard_inventory as inv  # noqa: E402
 
 ENGINE = ROOT/'src/native/engine'
-BUILD_H = (ENGINE/'lockstep_ui_build.h').read_text(encoding='utf-8')
-CONSTRUCT_H = (ENGINE/'lockstep_ui_construct.h').read_text(encoding='utf-8')
-TABLE_H = (ENGINE/'lockstep_ui_guard_table.h').read_text(encoding='utf-8')
+BUILD_H = module(ENGINE/'presentation/ui/menus/ui_build.h')
+CONSTRUCT_H = module(ENGINE/'presentation/ui/menus/ui_construct.h')
+TABLE_H = (ENGINE/'presentation/ui/replay/ui_guard_table.h').read_text(encoding='utf-8')
 REGISTRY = (ROOT/'docs/LOCKSTEP-REGISTRY.txt').read_text(encoding='utf-8')
 PROBE = (ROOT/'tools/dev/native_gate_probe.lua').read_text(encoding='utf-8')
 X4RE = Path(os.environ.get('X4LAN_X4RE', ROOT.parent/'x4-re'))
@@ -74,7 +75,7 @@ class ClaimTests(unittest.TestCase):
         self.assertEqual(int(re.search(r'#define UIGUARD_ENTRIES (\d+)u', TABLE_H).group(1)), len(inv.INVENTORY))
 
     def test_the_faction_scoped_claims_are_the_station_construction(self):
-        scoped = re.search(r'uibuild_scoped_names\[\]=\{(.*?)\};', BUILD_H, re.S).group(1)
+        scoped = re.search(r'uibuild_scoped_names\[\]=\{(.*?)\};', code(BUILD_H, True), re.S).group(1)
         scoped = re.findall(r'"(\w+)"|(UIBUILD_PLAN_CLAIM)', scoped)
         scoped = {'SetConstructionSequenceFromConstructionMap' if b else a for a, b in scoped}
         construction = {'SetConstructionSequenceFromConstructionMap', 'CancelConstruction', 'SetStationModuleLoadoutLevel',
@@ -89,7 +90,7 @@ class ClaimTests(unittest.TestCase):
         self.assertTrue(all(claims[n]['slots'] == 'ANY' for n in ships))
 
     def test_the_pins_cover_every_function_the_commit_calls_or_mirrors(self):
-        pins = set(int(m, 16) for m in re.findall(r'\{(?:0x([0-9a-f]+)u|UICONS_\w+),0x[0-9a-f]+,"[0-9a-f]{64}"\}', CONSTRUCT_H) if m)
+        pins = set(int(m, 16) for m in re.findall(r'\{(?:0x([0-9a-f]+)u|UICONS_\w+),0x[0-9a-f]+,"[0-9a-f]{64}"\}', code(CONSTRUCT_H, True)) if m)
         named = dict(re.findall(r'#define (UICONS_\w+) 0x([0-9a-f]+)u', CONSTRUCT_H))
         for name in ('UICONS_BUILD_TASK', 'UICONS_UPGRADE_EMPTY', 'UICONS_UPGRADE_INIT', 'UICONS_UPGRADE_FREE', 'UICONS_UPGRADE_FROM',
                      'UICONS_MACRO_LOOKUP', 'UICONS_HOLOMAP_OF', 'UICONS_BUILD_CONTEXT', 'UICONS_ALLOCATE', 'UICONS_PLANNED_FN',
@@ -107,9 +108,9 @@ class LayoutTests(unittest.TestCase):
         lua.execute(uib.BUILD_CORE)
         layouts = {list(t.values())[0]: list(t.values())[1] for t in lua.eval('X4LAN_UI_BUILD_CORE.LAYOUTS').values()}
         self.assertEqual((layouts['UILoadout'], layouts['UILoadoutMacroData'], layouts['UILoadoutGroupData'], layouts['UILoadoutCounts']), (160, 32, 32, 36))
-        self.assertIn('sizeof(uicons_macro1)==32 && sizeof(uicons_group1)==32 && sizeof(uicons_loadout1)==160', CONSTRUCT_H)
-        self.assertIn('__builtin_offsetof(uicons_loadout1,thruster)==144', CONSTRUCT_H)
-        self.assertIn('sizeof(uicons_counts1)==36', CONSTRUCT_H)
+        self.assertIn(code('sizeof(uicons_macro1)==32 && sizeof(uicons_group1)==32 && sizeof(uicons_loadout1)==160'), code(CONSTRUCT_H))
+        self.assertIn(code('__builtin_offsetof(uicons_loadout1,thruster)==144'), code(CONSTRUCT_H))
+        self.assertIn(code('sizeof(uicons_counts1)==36'), code(CONSTRUCT_H))
 
     @unittest.skipUnless(STOCK_UI.is_dir(), 'x4-re stock UI scripts not at hand')
     def test_every_wrapped_or_unblocked_entry_is_a_stock_menu_function(self):

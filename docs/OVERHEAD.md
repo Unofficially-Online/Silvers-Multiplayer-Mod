@@ -121,17 +121,17 @@ The same head with the plans off against on, two runs side by side on the second
 
 ## The gate's stack walks (`native_gate_unwind_fast`)
 
-Some hooks of the gate answer by who called: `view_ui_scope` (`lockstep_view_points.h`) is asked at every
+Some hooks of the gate answer by who called: `view_ui_scope` (`determinism/attention/view_points/view_points.h`) is asked at every
 evaluation of an object's level on the frame thread that no flag has classified yet, and looks through up to 62
 frames for a camera event, the UI's Move or the render's Move; `animl_local_context`
-(`lockstep_anim_listeners.h`, the animation clock's caller) looks for the component cache build; a dozen others
+(`presentation/render/anim_listeners.h`, the animation clock's caller) looks for the component cache build; a dozen others
 walk less often. Every walk went frame by frame through Windows' unwinder (the function table lookup and
 `RtlVirtualUnwind`). In the sampled two-player battle of 3 Dec the two callers above were 1.84 and 1.44 ms of a
 step, 3.3 of the 3.4 ms the gate's own code took.
 
 A flag set at each scope's entry would need an entry and an exit hook on every one of those X4 functions (the
 camera's body, two Move functions, the cache build), in hot code, and is only the same answer if every way out is
-hooked too. The walk stays; a frame got cheap instead (`lockstep_unwind.h`, "kept unwinds"):
+hooked too. The walk stays; a frame got cheap instead (`x4/unwind.h`, "kept unwinds"):
 
 - What the unwinder does at a return address is fixed while the code there is the same: the frame's size and
   where the caller's saved registers lie. The first walk through an address takes both from the unwinder's own
@@ -178,7 +178,7 @@ walk of up to 62 frames) and then looks for a cache build (a second walk of 32) 
 of those samples had no `BuildCache` on the stack; not one view walk had a frame of the camera events' function.
 
 Both walks answer "is function F active on this thread", and a return address in F's body is on a thread's stack
-only while F is active there. The gate counts entries and exits instead (`lockstep_scope_flags.h`):
+only while F is active there. The gate counts entries and exits instead (`core/scope_flags.h`):
 
 - The camera events' function `0x97dff0`, `U::Component::BuildCache` and the render's `Move` get an entry jump to
   a wrapper that counts up on the frame thread, calls X4's function through a trampoline and counts down when it
@@ -197,7 +197,7 @@ only while F is active there. The gate counts entries and exits instead (`lockst
   row and the walks go on.
 - The three entries are pinned by other modules too (the region camera, the animation listeners, the render split,
   the join): their pins read X4's bytes through the gate's patch view, and the join takes the jump for one of ours.
-  `tests`: `test_lockstep_scope_flags.h` installs on a mapped X4.exe of either build and runs X4's own render `Move`
+  `tests`: `core/tests/test_scope_flags.h` installs on a mapped X4.exe of either build and runs X4's own render `Move`
   through the wrapper.
 
 A default (`native_gate_scope_flags=true`); `false` leaves the entries alone (the measurement's "before"). Left as
@@ -336,7 +336,7 @@ rows every 60 steps, 20 MB `RUNTIME_IDS_CALLER`. In a release's hosted, continue
 
 ## A parked host (`native_gate_parked`, `X4LS_PARKED`)
 
-See docs/LAUNCHER.md "A parked host" for the switch. The gate's part is `lockstep_parked.h`:
+See docs/LAUNCHER.md "A parked host" for the switch. The gate's part is `presentation/render/parked.h`:
 
 - FrameTick (0xfa2d70) tests the frame's render flag (`[frame+0x1e4]`, 1 from the constructor, read there only)
   twice after the step's simulation. The first test guards the dynamic mesh uploads, the render list buffer's

@@ -1,4 +1,4 @@
-"""The dynamic step rate, relay side (src/native/engine/lockstep_tick_rate.h; native_gate_relay.py --tick-dynamic MIN:MAX).
+"""The dynamic step rate, relay side (src/native/engine/core/tick_rate.h; native_gate_relay.py --tick-dynamic MIN:MAX).
 
 The session's step rate (native_gate_tick_hz: dt = 1/hz) changes during play. The relay decides from the load the clients
 report and announces each change as a rate entry (epoch E = 1, 2, ..., first step N, rate H). Every permit carries the
@@ -26,7 +26,7 @@ that cannot read the permits' field (an older release, the Linux gate) never get
 """
 import math
 
-LEAD = 20                 # TRATE_LEAD in lockstep_tick_rate.h: more than the forwarding window (native_gate_adaptive.FORWARD_MAX, 16)
+LEAD = 20                 # TRATE_LEAD in core/tick_rate.h: more than the forwarding window (native_gate_adaptive.FORWARD_MAX, 16)
 LOAD_VERSION = 1
 LOAD_FRESH_S = 3.0        # a slot's load older than this does not count
 KEEP = 0.98              # of a step's time, with keep_frames: above it the rate falls

@@ -134,7 +134,7 @@ MD_PATCHES = {'md/playerreputation.xml': 'native_gate_quiet_playerreputation.xml
               'md/encounters.xml': 'native_gate_encounter_players.xml',
               'md/lib_generic.xml': 'native_gate_approach_players.xml'}
 
-# Per-slot MD scripts of the cover (lockstep_cover_slots.h, native_gate_cover_slots): X4LAN_CoverP<k> for slots 2..8, each
+# Per-slot MD scripts of the cover (players/slots/cover_slots.h, native_gate_cover_slots): X4LAN_CoverP<k> for slots 2..8, each
 # slot k's own by its name (the probe names it with gate.mpp_first(name, k) before the first tick), so its frames run in
 # slot k's scope: the cover manager's voice lines for player k (native_gate_player_cover_manager.xml's X4LAN_CoverSay),
 # "Cover exposed" and "Cover available", voiced on client k as the manager voices player 1's on client 1. Our own text.
@@ -146,7 +146,7 @@ def cover_slot_md(k):
     slot's script hears each line; the one whose scope holds the named player (player.entity there is slot k's player)
     says it, X4's conditions for "Cover available" first."""
     return f"""<?xml version="1.0" encoding="utf-8"?>
-<!-- Slot {k}'s own cover lines (tools/dev/native_gate_defaults.py cover_slot_md; lockstep_cover_slots.h). Its frames are slot
+<!-- Slot {k}'s own cover lines (tools/dev/native_gate_defaults.py cover_slot_md; players/slots/cover_slots.h). Its frames are slot
      {k}'s by the script's name: player.entity and player.computer are that player's, the voice is heard on its client. -->
 <mdscript name="X4LAN_CoverP{k}" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
  <cues>
@@ -202,7 +202,7 @@ def ship_timelines(out):
     module.ship(out)
 
 
-# Each player's own relay (lockstep_mission_owners.h mpp_first by name, native_gate_missions_per_player): X4LAN_SlotP<k>
+# Each player's own relay (players/missions/mission_owners.h mpp_first by name, native_gate_missions_per_player): X4LAN_SlotP<k>
 # for slots 1..8, slot k's own by its name (the probe names it with gate.mpp_first(name, k) before the first tick). A
 # cue it signals instantly runs inside a frame of slot k's: in slot k's scope (slot 1: none), what it says, shows and
 # plays is client k's, and a root instance it makes is slot k's. md/notifications.xml's kill reward goes to the player
@@ -215,7 +215,7 @@ def slot_relay_md(k):
     cue with the param when that player is slot k's and is player.entity there (a frame of a slot without a player is
     refused its scope and sees player 1: it does nothing), and sets the table's $done for the caller's fallback."""
     return f"""<?xml version="1.0" encoding="utf-8"?>
-<!-- Player {k}'s own relay (tools/dev/native_gate_defaults.py slot_relay_md; lockstep_mission_owners.h). Its frames are slot
+<!-- Player {k}'s own relay (tools/dev/native_gate_defaults.py slot_relay_md; players/missions/mission_owners.h). Its frames are slot
      {k}'s by the script's name: a cue it signals runs as player {k}'s, its lines and notices on that player's client. -->
 <mdscript name="X4LAN_SlotP{k}" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
  <cues>
@@ -245,7 +245,7 @@ def ship_slot_relays(out):
 # Each player 2..N's approach relay (native_gate_approach_players.xml): X4LAN_ApproachP<k>, slot k's own by its name with the
 # tree flag (the probe names it with gate.mpp_first(name, k, 1) before the first tick): its frame runs in slot k's scope and
 # is the root of a place tree of slot k, so a shared step of the world that player k reached (a DLC prelude's gate scene)
-# succeeds as player k's, and what it starts is player k's until it waits again (lockstep_mission_owners.h).
+# succeeds as player k's, and what it starts is player k's until it waits again (players/missions/mission_owners.h).
 APPROACH_SLOTS = tuple(range(1, 9))   # player 1 too: a scene it starts is its own
 
 

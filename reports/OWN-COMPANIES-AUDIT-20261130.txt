@@ -71,7 +71,7 @@ Update 1 Dec 2026 (item 1)
   sale of 373 Cr is paid into the seller ship's own account (0x173c80 from 0x40ed80). For player 1, 3 s later X4's
   surplus hand-over (0x4123c9.., return 0x412441) moves it to the player faction (0x3f8320, reason 0x16). For player 2
   that step never runs: it moves a container's surplus only when its owner is g_PlayerFaction (cmp at 0x4123dc). The
-  same test returns a station's surplus (item 7). Fix: lockstep_company_accounts.h site C (0x4123cf, 0x4123d5).
+  same test returns a station's surplus (item 7). Fix: players/factions/company_accounts.h site C (0x4123cf, 0x4123d5).
 
 Live results on the branch (gate oc3 = a767fb4a's sources, 1 Dec 2026, two X4 on this PC)
 ------------------------------------------------------------------------------------

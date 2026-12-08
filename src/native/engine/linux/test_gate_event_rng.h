@@ -9,12 +9,17 @@ static void event_rng_test_native(void *source, void *event, double due) {
     (void)event;
     uint64_t *word = gate_tls_rng(gate_tls_self());
     unsigned call = event_rng_test_calls++;
-    if (call < 4) event_rng_test_seen[call] = *word;
+    if (call < 4) {
+        event_rng_test_seen[call] = *word;
+    }
     if (call == 0 && event_rng_test_inner_source) {
-        linux_event_rng_deliver(event_rng_test_native, event_rng_test_inner_source, event_rng_test_inner_event, due + 1);
+        linux_event_rng_deliver(event_rng_test_native, event_rng_test_inner_source,
+                                event_rng_test_inner_event, due + 1);
         assert(*word == event_rng_test_seen[0]);
     }
-    if (!event_rng_test_skip_draw) *word = erng_lx_pcg(*word);
+    if (!event_rng_test_skip_draw) {
+        *word = erng_lx_pcg(*word);
+    }
 }
 
 typedef struct {
@@ -48,9 +53,11 @@ static void test_event_rng_linux(void) {
     unsigned char source[16], inner_source[16], event[16];
     uintptr_t source_type = (uintptr_t)image + 0x1234, event_type = (uintptr_t)image + 0x5678;
     uint64_t runtime = 7001;
-    memcpy(source, &source_type, 8); memcpy(source + 8, &runtime, 8);
+    memcpy(source, &source_type, 8);
+    memcpy(source + 8, &runtime, 8);
     runtime = 7002;
-    memcpy(inner_source, &source_type, 8); memcpy(inner_source + 8, &runtime, 8);
+    memcpy(inner_source, &source_type, 8);
+    memcpy(inner_source + 8, &runtime, 8);
     memcpy(event, &event_type, 8);
     linux_event_rng_rows = calloc(LINUX_EVENT_RNG_CAPACITY, sizeof(*linux_event_rng_rows));
     assert(linux_event_rng_rows);
@@ -86,7 +93,8 @@ static void test_event_rng_linux(void) {
     event_rng_test_skip_draw = 1;
     event_rng_test_calls = 0;
     linux_event_rng_deliver(event_rng_test_native, source, event, due);
-    assert(linux_event_rng_count == 1 && linux_event_rng_row_text(0, text, sizeof(text)) && strstr(text, "draws=0"));
+    assert(linux_event_rng_count == 1 && linux_event_rng_row_text(0, text, sizeof(text)) &&
+           strstr(text, "draws=0"));
     event_rng_test_skip_draw = 0;
     event_rng_test_calls = 0;
     linux_event_rng_mode = LINUX_EVENT_RNG_OBSERVE;
@@ -128,7 +136,8 @@ static void test_event_rng_linux(void) {
     *word = 0x2468;
     linux_event_rng_deliver(event_rng_test_native, source, event, due);
     assert(event_rng_test_calls == 1 && event_rng_test_seen[0] == 0x2468 && *word == erng_lx_pcg(0x2468));
-    assert(linux_event_rng_unreadable == unreadable_before + 1 && linux_event_rng_failures == failures_before + 1);
+    assert(linux_event_rng_unreadable == unreadable_before + 1 &&
+           linux_event_rng_failures == failures_before + 1);
     memcpy(event, &event_type, 8);
 
     event_rng_test_calls = 0;
@@ -142,9 +151,12 @@ static void test_event_rng_linux(void) {
     event_order_armed = 0;
     assert(!linux_event_rng_check());
     linux_event_rng_stop();
-    free(linux_event_rng_rows); linux_event_rng_rows = NULL;
-    free(world_identities); world_identities = NULL;
-    world_identity_installed = 0; world_identity_count = 0;
+    free(linux_event_rng_rows);
+    linux_event_rng_rows = NULL;
+    free(world_identities);
+    world_identities = NULL;
+    world_identity_installed = 0;
+    world_identity_count = 0;
     printf("event RNG PASS\n");
 }
 
@@ -173,7 +185,8 @@ static void test_event_rng_elf(void) {
     event_order_restore();
     assert(!event_order_installed && event_order_restored);
     event_order_armed = 0;
-    free(linux_event_rng_rows); linux_event_rng_rows = NULL;
+    free(linux_event_rng_rows);
+    linux_event_rng_rows = NULL;
     world_identity_installed = 0;
     printf("event RNG ELF ownership and pins PASS\n");
 }

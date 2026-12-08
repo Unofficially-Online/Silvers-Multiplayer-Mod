@@ -6,6 +6,7 @@ import os
 import re
 import sys
 import unittest
+from native_text import code, module  # noqa: E402
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -205,7 +206,7 @@ class Md(unittest.TestCase):
         self.assertIn('<add_blueprints wares="$Blueprints"/>', tl.slot_md(1))
 
     def test_notifications_only(self):
-        """Owner-only: show_notification in an owned frame shows on the owner's client (lockstep_md_presentation.h);
+        """Owner-only: show_notification in an owned frame shows on the owner's client (presentation/ui/menus/md_presentation.h);
         an incoming message is in the save and would reach every player."""
         for text in tl.files().values():
             self.assertNotIn('write_incoming_message', text)
@@ -325,19 +326,19 @@ class Wiring(unittest.TestCase):
         self.assertLess(at, PROBE.index("gate.ui_exports_relay and gate.ui_exports(mode)==1"))
         self.assertIn("X4LAN_JOIN_CORE.provide('userdata',", PROBE)
         self.assertIn('gate.userdata_restore(text)==1', PROBE)
-        ux = (ENGINE / 'lockstep_ui_exports.h').read_text(encoding='utf-8')
-        self.assertIn('if(!strcmp(name,"SetUserData")) continue;', ux)    # the UI exports leave it to the view
-        gate = (ENGINE / 'lockstep_gate.c').read_text(encoding='utf-8')
-        self.assertIn('if(udv_installed && !udv_check()) {finish(UDV_STOP_REASON);', gate)
+        ux = (ENGINE / 'presentation/ui/replay/ui_exports.h').read_text(encoding='utf-8')
+        self.assertIn(code('if(!strcmp(name,"SetUserData")) continue;'), code(ux))    # the UI exports leave it to the view
+        gate = (ENGINE / 'core/gate.c').read_text(encoding='utf-8')
+        self.assertIn(code('if(udv_installed && !udv_check()) {finish(UDV_STOP_REASON);'), code(gate))
         self.assertIn('udv_restore();', gate)
         on = {k: v for k, v, _, _ in defaults.TABLE['on']}
         self.assertEqual(on['native_gate_userdata_view'], 'true')
         registry = (ROOT / 'docs/LOCKSTEP-REGISTRY.txt').read_text(encoding='utf-8')
-        self.assertIn('  147 UDV_STOP_REASON           lockstep_userdata.h', registry)
-        self.assertIn('#define UDV_STOP_REASON 147u', (ENGINE / 'lockstep_userdata.h').read_text(encoding='utf-8'))
+        self.assertIn('  147 UDV_STOP_REASON           session/userdata.h', registry)
+        self.assertIn('#define UDV_STOP_REASON 147u', (ENGINE / 'session/userdata.h').read_text(encoding='utf-8'))
 
     def test_the_gate_holds_every_name(self):
-        text = (ENGINE / 'lockstep_mission_owners.h').read_text(encoding='utf-8')
+        text = module(ENGINE / 'players/missions/mission_owners.h')
         first = int(re.search(r'#define MPP_FIRST (\d+)u', text).group(1))
         self.assertGreaterEqual(first, 2 * 8 + len(defaults.COVER_SLOTS) + len(defaults.SLOT_RELAYS) + len(tl.SLOTS))
 

@@ -1,0 +1,857 @@
+# GENERATED from the reshape inventory (names.tsv) by tools/dev/native_x4_names.py --write-data.
+# Edit names in the inventory or tell x4gen; a section here continues the one of that name in data/.
+
+class ffi
+function can_player_activate_cover_ability  0x177680  pin=0  status=proposed  -- Lua FFI CanPlayerActivateCoverAbility; pinned 0x86 bytes; head 11 bytes with a RIP-relative load at +7
+function get_comp_slot_player_actions  0x18a150  pin=0  status=proposed  -- Lua FFI GetCompSlotPlayerActions; pinned 0x40d bytes
+function get_num_comp_slot_player_actions  0x199db0  pin=0  status=proposed  -- Lua FFI GetNumCompSlotPlayerActions; pinned 0x24a bytes
+function get_object_cover_ability_faction  0x1a2370  pin=0  status=proposed  -- Lua FFI GetObjectCoverAbilityFaction (entry jumped to our reader); pinned 0xb9 bytes
+function is_player_coverable  0x1b3560  pin=0  status=proposed  -- Lua FFI IsPlayerCoverable; pinned 0x7b bytes
+function perform_comp_slot_player_action  0x1b5450  pin=0  status=proposed  -- Lua FFI PerformCompSlotPlayerAction; pinned 0x2ad bytes
+function set_softtarget  0xb01790  pin=0  status=proposed  -- Lua FFI SetSofttarget(id, connection)
+function get_aim_assist_state  0xb02450  pin=0  status=proposed  -- Lua FFI GetAimAssistState: slot 34's one caller through a gun (the HUD icon); pinned 312 bytes
+function get_player_cover_faction  0xb05dc0  pin=0  status=proposed  -- Lua FFI GetPlayerCoverFaction; pinned 0x69 bytes
+const relation_status_unknown  0x6  status=proposed  -- relationStatus 6 (unknown): the highest X4 answers; 6 + code are ours
+site are_wares_within_production_limits_update_call  0x1de7f0  kind=call  target=0x41a910  status=proposed  -- call 0x41a910 in AreWaresWithinContainerProductionLimits -> stub (rel32 CAS); window pin sha 157c41973f527c8e...
+site get_cargo_update_call  0x1e074d  kind=call  target=0x41a910  status=proposed  -- call 0x41a910 in GetCargo -> stub; window pin sha 83c44abd79eda8ce...
+site get_missile_cargo_update_call  0x1e515d  kind=call  target=0x41a910  status=proposed  -- call 0x41a910 in GetMissileCargo -> stub; window pin sha c1982d05e0e5aec0...
+site get_num_cargo_update_call  0x1e5bb4  kind=call  target=0x41a910  status=proposed  -- call 0x41a910 in GetNumCargo -> stub; window pin sha f10850ffa2a54e03...
+site get_num_missile_cargo_update_call  0x1e6eb9  kind=call  target=0x41a910  status=proposed  -- call 0x41a910 in GetNumMissileCargo -> stub; window pin sha 48d1137b3d3d7700...
+site get_num_unit_cargo_update_call  0x1e906f  kind=call  target=0x41a910  status=proposed  -- call 0x41a910 in GetNumUnitCargo -> stub; window pin sha 56b0684148f84cb5...
+site get_unit_cargo_update_call  0x1ec135  kind=call  target=0x41a910  status=proposed  -- call 0x41a910 in GetUnitCargo -> stub; window pin sha d0bfd1c78b2616d5...
+site push_venture_logbook_info_update_call  0x2e93a0  kind=call  target=0x41a910  status=proposed  -- call 0x41a910 in PushVentureLogbookInfo -> stub; window pin sha 0895d454843b69ca...
+const get_aim_assist_state_lock_return  0xb02558  status=proposed  -- GetAimAssistState's return address after its slot 34 call at 0xb02552 (the HUD's aim assist icon)
+site get_relation_status4  0xb06640  status=proposed  -- Lua FFI GetRelationStatus4 (out RelationDetails2, component, connection): its entry jumps to our hook; 0x70 bytes pinned
+
+class frame
+function render_previous  0xf9ff40  pin=0  status=proposed  -- X4::RenderPreviousFrame, the main thread's draw (comment only)
+function begin_threaded_render  0xfa23a0  pin=0  status=proposed  -- BeginThreadedRenderFrame (comment only)
+function present_and_limit  0xfa2ba0  pin=0  status=proposed  -- PresentAndFrameLimit: present and X4's frame limit (comment only)
+function process_graphics_state_changes  0xfa3690  pin=0  status=proposed  -- ProcessGraphicsStateChanges (comment only)
+function end_without_picture  0xfa4030  pin=0  status=proposed  -- X4's frame end without a picture (comment only)
+const tick_draw_branch_site_size  0xc9  status=proposed  -- PARK_BRANCH: distance of the draw branch from PARK_PIN (0xfa344d - 0xfa3384)
+field render_flag  0x1e4  status=proposed  -- byte: 1 draws and presents the step (comment only)
+field flag_1e8  0x1e8  status=proposed  -- RMID_FRAME_FLAG: zeroed by FrameTick's step path (dword)
+field ms_since_present  0x228  status=verified  -- RMID_FRAME_MS: ms since the last present (defined, unused)
+field count  0x238  status=proposed  -- RMID_FRAME_COUNT: X4's frame count (u32, its fps figure)
+const construct_render_flag_site  0xf9e1c3  status=proposed  -- the frame constructor (0xf9e0f0) sets the render flag to 1 (comment only)
+site begin_threaded_render_sync_call_site  0xfa2404  in=begin_threaded_render  kind=call  target=0x14b8e20  status=verified  -- DCLK_SYNC_SITE: call SyncThreadGameTime (e8 rel32, 5 bytes) rewritten to our stub
+const present_and_limit_read_site  0xfa2ca1  status=proposed  -- PresentAndFrameLimit reads the limit (comment only)
+site tick_streamline_token_site  0xfa2d9b  in=frame_tick.frame_tick  kind=load  modrm=0x1d  target=0x6cf1908  status=verified  -- FrameTick: Streamline's frame token; pinned, 0x4e bytes
+const tick_frame_token_site  0xfa2db1  status=proposed  -- FrameTick's call of slGetNewFrameToken (comment only)
+const tick_dt_patch_site  0xfa3302  status=proposed  -- the gate's dt patch site (nop'd), owned by the gate's dt module (comment only)
+site tick_dt_read_site  0xfa3304  in=frame_tick.frame_tick  status=proposed  -- FrameTick: dt from the word, no advance at dt <= 0; pinned, 17 bytes
+const tick_time_advance_test_site  0xfa330f  status=proposed  -- comisd/jbe that skips the time advance at dt <= 0 (comment only)
+site tick_unpaused_clock_read_site  0xfa3352  in=frame_tick.frame_tick  status=proposed  -- FrameTick loads the unpaused clock before adding dt (pinned movsd)
+site tick_unpaused_clock_write_site  0xfa335e  in=frame_tick.frame_tick  status=proposed  -- FrameTick stores the advanced unpaused clock (pinned movsd)
+const tick_unpaused_clock_update_end_site  0xfa3372  status=proposed  -- end of FrameTick's clock update range (comment only)
+site tick_present_site  0xfa3384  in=frame_tick.frame_tick  status=proposed  -- PARK_PIN: FrameTick+0x614, publish, flip, destroy queue, release, draw, present; pinned, 0x105 bytes (inside render_midstep's pin)
+const tick_render_flag_test_site  0xfa339e  status=proposed  -- first test of the render flag: uploads, list clear, buffer flip (comment only; test reads its bytes)
+const tick_destroy_queue_site  0xfa33dc  status=proposed  -- destroy queue and release, always run (comment only)
+const tick_render_flag_second_test_site  0xfa3446  status=proposed  -- second test of the render flag (comment only)
+site tick_draw_branch_site_fa344d  0xfa344d  in=frame_tick.frame_tick  status=proposed  -- je 0xfa346e (74 1f): patched to jmp (eb) for a step without a picture; = PARK_PIN + PARK_BRANCH
+const tick_no_picture_site  0xfa346e  status=proposed  -- frame end without a picture, target of the draw branch (comment only)
+global rate_limit_enabled  0x6adfbb0  status=verified  -- RF_LIMIT_ENABLED: X4's frame-rate limit on (byte)
+global rate_limit_fps  0x6adfbb4  status=verified  -- RF_LIMIT_FPS: X4's frame-rate target (u32, 0 = 60)
+global object  0x6cf1578  status=verified  -- RMID_FRAME: pointer to the frame object FrameTick takes
+
+class frame_generation
+field on  0x25e71a  status=proposed  -- RMID_FRAMEGEN_ON: frame generation on (byte)
+global instance  0x6cf2bc8  status=verified  -- RMID_FRAMEGEN: AMD frame generation object pointer
+
+class frame_tick
+function frame_tick  0xfa2d70  status=proposed  -- pin of X4::FrameTick (2127 bytes from its start), with the fixed-step branch word restored
+pin dt_block  0xfa32d2  len=0x3a  in=frame_tick  status=proposed  -- sha256=a5bc59769a92153bec1c80192aa0d71459768e85442c9c5b8d2c72536701bfd7; SHA of 58 bytes at 0xfa32d2
+pin advance_game_time  0xfa332a  len=0x1f  in=frame_tick  status=proposed  -- pin of FrameTick +0x5ba: game time += dt * speed (stop 4 relies on it)
+const frame_tick_size  0x84f  status=proposed  -- FrameTick's size (TICK_RVA)
+site capture_branch_patched  0x9066  status=proposed  -- the patched two bytes (66 90, a two-byte nop) as a 16-bit value
+site dt_block_fa32d2  0xfa32d2  in=frame_tick  status=proposed  -- pinned 58 bytes of FrameTick around the dt choice
+site capture_branch  0xfa3302  in=frame_tick  status=proposed  -- FrameTick's 'movie capture' branch: je 0874 -> nop 9066 makes dt the fixed word
+const game_time_write  0xfa3341  status=proposed  -- FrameTick writes game time here (comment only)
+const unpaused_time_write  0xfa335e  status=proposed  -- FrameTick writes unpaused real time here (comment; test_portable_clocks pins +7)
+const real_time_write  0xfa3372  status=proposed  -- FrameTick writes real time here (comment only)
+global movie_capture_active  0x6adfc58  status=verified  -- g_movieCaptureActive (must be 0)
+global movie_capture_frame_time  0x6adfc60  status=verified  -- g_movieCaptureFrameTime: the dt FrameTick uses when capturing (the gate's fixed dt)
+
+class gravidar
+function new_passive_unit  0x10b2aa0  status=proposed  -- SHA-256 pin of its first 0x22b bytes on 9.00
+function find_unit  0x10b2dc0  status=audited  -- SHA-256 pin of its first 0xb5 bytes on 9.00
+function apply_list  0x10abc70  pin=0  status=proposed  -- the list apply (writes unit +0x10, +0x4c, +0x54)
+function run  0x10ae0e0  pin=0  status=audited  -- Gravidar::Run, the radar pass (named in the top comment; pinned through GPLAY_RUN)
+function init  0x10aff30  pin=0  status=proposed  -- Gravidar Init from GameClass::Load (named in the comment)
+function publish_results  0x10b12c0  pin=0  status=audited  -- the Gravidar publish the gate runs before the pathing release (mark gravidar_publish)
+function update  0x10b1810  pin=0  status=proposed  -- Gravidar update: takes the player's sector entry (named in the comment)
+function register_object  0x10b2820  pin=0  status=verified  -- builds an active unit (atlas: maybe RegisterObject; named in the comment)
+function retire_unit  0x10b2cd0  pin=0  status=proposed  -- retires a unit through slot 1 (named in the comment)
+function unregister_object  0x10b2d60  pin=0  status=proposed  -- game code that retires a unit (named in the comment)
+function set_object_factor  0x10b30c0  pin=0  status=proposed  -- SetObjectFactor (named in the comment)
+function scan_sector  0x10b34c0  pin=0  status=audited  -- AI::Gravidar sector scan: takes every unit's pose from the published view caches (comment only)
+function pair_check  0x10b4100  pin=0  status=proposed  -- the pair check: detection within the bound (named in the comment)
+function apply_group  0x10b5410  pin=0  status=audited  -- applies each unit of a group list (named in the comment)
+function mapped_bounds_map_insert  0x10beb90  pin=0  status=proposed  -- map operator[]
+rva find_zone_group  0x10cae90  status=audited  -- Update's group lookup: lower bound on the zone pointer
+const sector_entry_size  0x20  status=audited  -- size of one sector list entry
+const bucket_lock_stride  0x28  status=proposed  -- stride of the bucket locks
+const bucket_tree_stride  0x40  status=proposed  -- stride of the bucket tree heads
+field running  0x40  status=audited  -- thread state (u32): 2 running
+field enabled  0x44  status=audited  -- enabled flag (u32), set by Init
+field pending_active_sources  0x48  status=audited  -- vector of components pending as active sources
+field pending_removed_sources  0x60  status=audited  -- vector of components to take out of the zone groups at the next update (they left)
+field bucket_locks  0x88  status=audited  -- CRITICAL_SECTION per bucket, stride 0x28
+const find_unit_size  0xb5  status=proposed  -- pinned bytes of gravidar_find_unit
+const unit_buckets  0x100  status=audited  -- bucket count of the Gravidar's unit table
+const new_passive_unit_size  0x22b  status=proposed  -- pinned bytes of gravidar_new_passive_unit
+field run_cursor_frame_offset  0x288  status=proposed  -- Run's round-robin cursor local, below the trampoline frame's return slot (E - 0x288)
+field bucket_trees  0x2890  status=audited  -- unit tree head per bucket, stride 0x40 (root at +8)
+field sector_list_lock  0x6890  status=audited  -- CRITICAL_SECTION guarding the sector list
+field sector_list  0x68b8  status=audited  -- vector of 32-byte sector entries, the sector first
+field player_sector_index  0x68d0  status=audited  -- index of the player's sector entry in the sector list
+field sector_index_map  0x68e0  status=verified  -- the publish's index map (named in the comment)
+field ready_lock  0x6960  status=audited  -- the lock of the gravidar ready state
+field idle  0x6988  status=audited  -- ready byte: 1 idle, 0 busy
+field command_list  0x69b0  status=verified  -- private list (sentinel, size +0x69b8)
+field mapped_bounds_buffers  0x6e10  status=verified  -- two maps, 0x40 bytes each
+field mapped_bounds_base  0x6e90  status=verified  -- the base map
+const run_ready_barrier  0x10ae24c  status=proposed  -- Run's own lock barrier where a kicked pass waits (named in the comment)
+const run_player_entry_block  0x10aef3a  status=proposed  -- Run+0xe5a: the block for the player's entry (mov rdx,[r12+0x68d0]); our stub jumps here
+site run_more_sectors_site  0x10aefd5  in=run  status=proposed  -- Run+0xef5: mov rax,0xcccccccccccccccd after the player's entry (10 bytes), jumps to our stub
+site run_turn_shift_site  0x10aefe5  in=run  status=proposed  -- shr rsi,3 in Run (+0xf05): the shift of count/10, its immediate byte at +3 is rewritten to 4 or 5
+site run_turn_skip_site  0x10af001  in=run  status=proposed  -- Run+0xf21: cmp r15,[r12+0x68d0]; je next (14 bytes), jumps to our stub
+const run_turn_next  0x10af101  status=proposed  -- Run+0x1021: the turn loop's next entry (target of the je)
+const init_sector_insert_code  0x10b0233  status=proposed  -- Init's address-ordered sector insertion (pinned, 221 bytes from +0x303)
+const init_enable_kick_code  0x10b0fd0  status=proposed  -- Init's enable-and-kick tail (pinned, 84 bytes from +0x10a0)
+site new_passive_unit_create_site  0x10b2b93  in=new_passive_unit  status=proposed  -- mov dword [rsp+0x20],0x10 opening the maker's create path (+0xf3): becomes call stub; nop
+site scan_sector_walk_call_site  0x10b3770  in=scan_sector  status=audited  -- call 0x85dbe0 in the Gravidar sector scan (+0x2b0): redirected to our walk
+const scan_sector_gather_call  0x10b37ba  status=proposed  -- the gather's call of the maker (named in the comment)
+const scan_sector_apply_call  0x10b3850  status=proposed  -- the sector scan's unit apply call (named in the comment)
+const scan_sector_near_apply_call  0x10b3ce4  status=proposed  -- the near-list apply call (named in the comment)
+site scan_sector_wide_apply_call_site  0x10b3cf1  in=scan_sector  kind=call  target=0x10b5410  status=verified  -- E8 call of the list apply for the wide list (+0x831); rel32 re-pointed to thunk slot 992 in 'wide'
+const scan_sector_end  0x10b40fd  status=audited  -- end of the scan's pinned code (tail pin up to here)
+global vtable  0x2c68860  status=audited  -- AI::Gravidar vtable (instance check)
+global mapped_bounds_write_selector  0x2f4b99c  status=verified  -- write buffer selector
+global mapped_bounds_read_selector  0x38f5260  status=verified  -- read buffer selector
+global instance  0x6cf1650  status=audited  -- global pointer to the AI::Gravidar (the radar worker)
+
+class gravidar_has_scanned_event
+global vtable  0x2baf7d8  status=verified  -- vtable of U::GravidarHasScannedEvent
+
+class gravidar_listener
+rva on_changed_attention  0x10ad730  status=proposed  -- GravidarListener::OnChangedAttention (named in the comment)
+
+class gravidar_scan_entry
+field runtime_id  0x0  status=proposed  -- the entry's object runtime ID
+field sector_id  0x8  status=proposed  -- the scan entry's sector runtime ID
+field contacts  0x10  status=audited  -- the entry's primary contact set (new before the apply, previous after the swap)
+field second_contacts  0x28  status=audited  -- second set (named in the comment)
+field position  0x70  status=proposed  -- position in the sector (3 floats)
+field unit  0xa0  status=proposed  -- the entry's unit (named in the comment)
+field size  0xa8  status=audited  -- object size (float)
+field range  0xac  status=audited  -- radar range (float)
+field factor  0xb0  status=audited  -- radar factor (float)
+field visibility  0xb4  status=proposed  -- visibility (float)
+field flags  0xb8  status=proposed  -- 7 flag bytes: live view, player view, +0x68 zero, due, active, slot 4, +0x60
+const stride  0xc0  status=audited  -- the bytes from one scan entry to the next
+
+class gravidar_sector_entry
+field groups  0x8  status=audited  -- the entry's zone group vector {begin,end}
+
+class gravidar_tree_node
+field unit  0x28  status=proposed  -- unit (children +8, +0x10)
+
+class gravidar_unit
+field owner  0x8  status=verified  -- owner's runtime ID
+field viewer  0x10  status=verified  -- viewer whose player view last took it
+field lock  0x18  status=audited  -- CRITICAL_SECTION of a gravidar unit (active and passive)
+field state  0x40  status=verified  -- 16 bytes carried (+0x40..+0x4f)
+field radar_factor  0x44  status=audited  -- radar factor (float) set by SetObjectFactor
+field view_states  0x50  status=verified  -- live view state +0x54, player view state +0x58
+field word  0x60  status=verified  -- 8 bytes carried
+const size  0x68  status=proposed  -- size of a passive unit (named in the comment)
+global vtable  0x2c67660  status=verified  -- AI::GravidarUnit (passive) vtable (named in the comment)
+
+class gravidar_unit_tree
+field root  0x8  status=proposed  -- tree head: root node; node: left child
+field node_right  0x10  status=audited  -- tree node: right child
+field node_key  0x20  status=proposed  -- tree node: key (named in the comment)
+field node_unit  0x28  status=audited  -- tree node: the unit
+field node_retired  0x5c  status=proposed  -- node flag: its unit is retired (named in the comment)
+
+class gravidar_zone_group
+field near  0x8  status=audited  -- near list (units with range < 100 km)
+field wide  0x20  status=audited  -- wide list (range >= 100 km: stations)
+field neighbours  0x38  status=proposed  -- vector of u64 neighbour group indices
+field done  0x50  status=proposed  -- done flag (named in the comment)
+const size  0x58  status=proposed  -- size of one zone group
+
+class guidance
+function route  0xa32f80  status=proposed  -- pin of the guidance route (GLOCAL_ROUTE_SHA)
+field flag  0xc3  status=proposed  -- the guidance's flag byte (comment only)
+const route_search_call  0xa32fde  status=proposed  -- E8 to the galaxy route search, checked
+const route_return  0xa32fe3  status=proposed  -- the guidance route's return (GLOCAL_ROUTE_RET, comment)
+
+class guidance_record
+function copy  0x1143850  pin=0x29  status=proposed  -- pin 0x29 bytes (head only; sha ac431b089d46e7b9...)
+function route_from_player  0x11461c0  pin=0x40  status=proposed  -- pin 0x40 bytes (head only; sha cbfffa1465ac92a7...)
+pin destroy  0x114acb0  len=0x20  status=proposed  -- pin 0x20 bytes (head only; sha 091e76753da34786...)
+rva waypoint  0xb61d90  status=proposed  -- comment only: reads the record's +0x120 (atlas: a shared 8-byte vfunc)
+function destroy_114acb0  0x114acb0  pin=0  status=proposed  -- guidance record destructor (record)
+field waypoint_component  0x118  status=proposed  -- comment only: cleared and set by the route together with +0x120
+field waypoint_id  0x120  status=proposed  -- the waypoint's runtime ID (written by the route at 0x11493d6)
+const frame_size  0x1a0  status=proposed  -- stack frame X4's update keeps its record copy in; ours is 0x400 for room
+const route_writes_waypoint  0x11493d6  status=proposed  -- comment only: the instruction in the route that writes the waypoint ID
+
+class guided_missile_steering_behaviour
+global vtable  0x2c4f000  status=verified  -- vtable of U::GuidedMissileSteeringBehaviour (a test fake uses it)
+
+class hud
+function register_inputs  0xaf12b0  pin=0  status=proposed  -- HUD registrations; pinned 1270
+function weapon_groups_input_handler  0xaf1db0  pin=0  status=proposed  -- HUD input handler (af12b0: weapon groups, dialogs)
+rva on_input_2  0xaf3e70  status=proposed  -- HUD input handler
+rva on_input_3  0xaf3ee0  status=proposed  -- HUD input handler
+function autopilot_on  0xd9c920  pin=0  status=proposed  -- the HUD's autopilot on: the word, the infobar (UI controller slot 84), the sound; pinned 0x175
+function autopilot_off  0xd9caa0  pin=0  status=proposed  -- the HUD's autopilot off: the word, hideInfoBar (UI controller slot 17); pinned 0x181
+const take_call_offset  0xb  status=proposed  -- X4's call of the take at stop site +0xb
+const take_past_offset  0x10  status=proposed  -- the instruction after it at stop site +0x10
+const bar_site_past_offset  0x11  status=proposed  -- the instruction after X4's call at bar site +0x11
+site autopilot_on_bar_site  0xd9c976  in=autopilot_on  status=proposed  -- 8 bytes mov rcx,[rcx]; test rcx,rcx; je before call [rax+0x2a0]
+site autopilot_on_release_call  0xd9ca77  in=autopilot_on  kind=call  target=0xd9c250  status=proposed  -- call 0xd9c250 (the flight control's release; e8 rel32)
+site autopilot_off_bar_site  0xd9cad4  status=proposed  -- 8 bytes mov rcx,[rcx]; test rcx,rcx; je before call [rax+0x88]
+site autopilot_off_take_sequence  0xd9cc01  kind=call  target=0xd8dd50  status=proposed  -- 7 bytes call 0xd8dd50; movzx edx,al; mov rcx,rbx (then call 0xd9c590, to 0xd9cc11)
+
+class hud_colours
+slot set  104  status=proposed  -- HUD colour object slot (byte offset 0x340): set r,g,b
+slot reset  105  status=proposed  -- HUD colour object slot (byte offset 0x348): reset to defaults
+
+class lua
+function get_user_data  0x1ad670  status=proposed  -- pin of GetUserData
+function get_user_data_signed  0x1ad7e0  status=proposed  -- pin of GetUserDataSigned
+function set_user_data  0x1ba0b0  status=proposed  -- pin of SetUserData
+pin set_fov_option  0x2a8515  len=0x97  status=proposed  -- pin of Lua::SetFOVOption (0x2a8440) +0xd5: the player camera, mode and FOV accesses
+function get_owner_details  0xafdfd0  status=proposed  -- pin of the Lua export GetOwnerDetails
+function add_player_money  0x1762d0  pin=0  status=proposed  -- AddPlayerMoney export; pinned, 0x2d bytes
+function get_ask_to_signal_for_faction  0x186cd0  pin=0  status=proposed  -- GetAskToSignalForFaction; pinned, 0x20 bytes
+function get_control_panel_info  0x18ad60  pin=0  status=proposed  -- GetControlPanelInfo(out, slot) (UICS_PANEL_INFO); pinned, 1234 bytes
+function get_current_player_logo  0x18bda0  pin=0  status=proposed  -- GetCurrentPlayerLogo: slot 706, +0x280 +0x578; pinned, 0xfa bytes
+function get_default_response_to_signal_for_faction2  0x18c7e0  pin=0  status=proposed  -- GetDefaultResponseToSignalForFaction2: argument 1 rewritten; pinned, 0x20 bytes
+function get_faction_default_weapon_mode  0x18e9d0  pin=0  status=proposed  -- GetFactionDefaultWeaponMode: argument 0 rewritten; pinned, 0x20 bytes
+rva get_player_clothing_theme  0x1a4200  status=proposed  -- GetPlayerClothingTheme: +0x6bc8; pinned, 0x46 bytes
+rva get_player_paint_theme  0x1a48c0  status=proposed  -- GetPlayerPaintTheme: +0x6bb8, ID at +0x10; pinned, 0x46 bytes
+function has_default_response_to_signal_for_faction  0x1b0b50  pin=0  status=proposed  -- HasDefaultResponseToSignalForFaction; pinned, 0x20 bytes
+function set_player_clothing_theme  0x1b9280  pin=0  status=proposed  -- SetPlayerClothingTheme -> 0x70a910; pinned, 0x16a bytes
+function set_player_illegal_ware  0x1b95c0  pin=0  status=proposed  -- SetPlayerIllegalWare: +0x8a6d0; pinned, 0x102 bytes
+function set_player_logo  0x1b96d0  pin=0  status=proposed  -- SetPlayerLogo: slot 706's faction; pinned, 0x13c bytes
+function set_player_paint_theme  0x1b9810  pin=0  status=proposed  -- SetPlayerPaintTheme -> 0x70a720; pinned, 0x16a bytes
+function start_control_panel_hack  0x1bbf40  pin=0  status=proposed  -- StartControlPanelHack(UIComponentSlot, paneltypeid): claimed guard entry (comment; found by name)
+function compare_map_construction_sequence_with_planned  0x1c3ef0  pin=0  status=proposed  -- CompareMapConstructionSequenceWithPlanned export; pinned, 0x149 bytes
+function get_build_plot_center_offset  0x1c9090  pin=0  status=proposed  -- GetBuildPlotCenterOffset(hidden Coord3D*, station) (UIBUILD_PLOT_CENTER); pinned, 0x9d bytes
+function get_build_plot_size  0x1c9450  pin=0  status=proposed  -- GetBuildPlotSize(hidden Coord3D*, station) (UIBUILD_PLOT_SIZE); pinned, 0xa4 bytes
+function get_construction_map_item_loadout2  0x1cb770  pin=0  status=proposed  -- GetConstructionMapItemLoadout2 export (UICONS_LOADOUT); pinned, 0x194 bytes
+function get_construction_map_item_loadout_counts2  0x1cba20  pin=0  status=proposed  -- GetConstructionMapItemLoadoutCounts2 export (UICONS_LOADOUT_COUNTS); pinned, 0x104 bytes
+function get_player_build_method  0x1d73b0  pin=0  status=proposed  -- GetPlayerBuildMethod reads g_PlayerFaction (comment only)
+rva get_player_global_loadout_quantity  0x1d7910  status=proposed  -- GetPlayerGlobalLoadoutQuantity: +0x8a6ac; pinned, 0x30 bytes
+function set_construction_sequence_from_construction_map  0x1dc030  pin=0  status=proposed  -- SetConstructionSequenceFromConstructionMap export: the stock commit, mirrored in uicons_commit; pinned, 0x26b bytes (pin row line 84)
+rva set_player_global_loadout_quantity  0x1dcf70  status=proposed  -- SetPlayerGlobalLoadoutQuantity: +0x8a6ac; pinned, 0x2c bytes
+function teleport_player_to  0x2019c0  pin=0  status=proposed  -- TeleportPlayerTo(ship, allowcontrolling, instant, force): claimed guard entry (comment; found by name)
+function add_macro_to_construction_map  0x22c580  pin=0  status=proposed  -- AddMacroToConstructionMap: the database and the view; pinned, 0xf2 bytes
+function get_player_money  0x288080  pin=0  status=proposed  -- Lua GetPlayerMoney: the account walk; pinned, 0x95 bytes
+function open_menu  0x2d46a0  pin=0  status=proposed  -- Lua::OpenMenu (comment only)
+function get_message_details3  0xb03b70  pin=0  status=proposed  -- GetMessageDetails3(out, id) (UICS_DETAILS); pinned, 0x58 bytes
+function raise_player_interaction_event  0xb0d970  pin=0  status=proposed  -- the UI's RaisePlayerInteractionEvent export (comment only)
+function notify_on_start_dialog  0xb0ff30  pin=0  status=proposed  -- Lua::NotifyOnStartDialog (comment only)
+function perform_action  0xb10b70  pin=0  status=proposed  -- Lua global PerformAction(messageID, n): claimed guard entry (comment; found by name)
+function get_notification_priority  0xb11310  pin=0  status=proposed  -- the UI's GetNotificationPriority export; pinned, 0x91 bytes; hooked entry
+function release_notification  0xb113b0  pin=0  status=proposed  -- the UI's ReleaseNotification export; pinned, 0x8b bytes; hooked entry
+function start_cutscene  0xb12e20  pin=0  status=proposed  -- the UI's StartCutscene export (MDV_LUA_START); pinned, 0x39a bytes; hooked entry
+function stop_cutscene  0xb14820  pin=0  status=proposed  -- the UI's StopCutscene export; pinned, 0x82 bytes; hooked entry
+function notify_on_teleport_succeeded  0xb1fa30  pin=0  status=proposed  -- listener of the UI's player at load time (comment only)
+function notify_on_weapon_group_changed  0xb1fc10  pin=0  status=proposed  -- listener of the UI's player at load time (comment only)
+site get_ask_to_signal_for_faction_entry  0x186cd0  in=get_ask_to_signal_for_faction  status=proposed  -- original bytes (6) at the entry
+site get_default_response_to_signal_for_faction2_entry  0x18c7e0  in=get_default_response_to_signal_for_faction2  status=proposed  -- original bytes (5) at the entry, replayed in the stub
+site get_faction_default_weapon_mode_entry  0x18e9d0  in=get_faction_default_weapon_mode  status=proposed  -- original bytes (7) at the entry
+site has_default_response_to_signal_for_faction_entry  0x1b0b50  in=has_default_response_to_signal_for_faction  status=proposed  -- original bytes (7) at the entry
+site get_build_map_construction_plan2_entry_reads  0x1c8cc3  status=proposed  -- GetBuildMapConstructionPlan2's entry reads; pinned, 0x2ac bytes from this address
+site set_player_global_loadout_quantity_write  0x1dcf93  status=proposed  -- the quantity setter's write (comment only)
+const open_menu_cancel_site  0x2d4863  status=proposed  -- return address of the cancel call in Lua OpenMenu (keep argument false)
+site set_cluster_background_allocate_site  0x8d21d2  kind=call  target=0x14b7140  status=verified  -- E8 to SMem::Allocate of SetClusterBackground's temporary macro (in 0x8d21a0)
+const notify_on_incoming_missile_assign_return  0xb0ebf8  status=proposed  -- AssignNewID return in Lua::NotifyOn*: a UI event listener (route ui)
+const notify_on_inventory_wares_added_assign_return  0xb0edd8  status=proposed  -- AssignNewID return in Lua::NotifyOn*: a UI event listener (route ui)
+const notify_on_player_flight_control_started_assign_return  0xb0efe9  status=proposed  -- AssignNewID return in Lua::NotifyOn*: a UI event listener (route ui)
+const notify_on_player_flight_control_stopped_assign_return  0xb0f1f9  status=proposed  -- AssignNewID return in Lua::NotifyOn*: a UI event listener (route ui)
+const notify_on_voice_output_assign_return  0xb0f3d8  status=proposed  -- AssignNewID return in Lua::NotifyOn*: a UI event listener (route ui)
+const notify_on_mission_info_update_assign_return  0xb0f6b8  status=proposed  -- AssignNewID return in Lua::NotifyOn*: a UI event listener (route ui)
+const notify_on_mission_objective_bar_update_assign_return  0xb0f868  status=proposed  -- AssignNewID return in Lua::NotifyOn*: a UI event listener (route ui)
+const notify_on_scan_started_assign_return  0xb0fa18  status=proposed  -- AssignNewID return in Lua::NotifyOn*: a UI event listener (route ui)
+const notify_on_scan_finished_assign_return  0xb0fbf8  status=proposed  -- AssignNewID return in Lua::NotifyOn*: a UI event listener (route ui)
+const notify_on_scan_aborted_assign_return  0xb0fdd8  status=proposed  -- AssignNewID return in Lua::NotifyOn*: a UI event listener (route ui)
+const notify_on_start_dialog_assign_return  0xb0ffb8  status=proposed  -- AssignNewID return in Lua::NotifyOn*: a UI event listener (route ui)
+const notify_on_stop_dialog_assign_return  0xb10168  status=proposed  -- AssignNewID return in Lua::NotifyOn*: a UI event listener (route ui)
+const notify_on_cutscene_stopped_assign_return  0xb10318  status=proposed  -- AssignNewID return in Lua::NotifyOn*: a UI event listener (route ui)
+const notify_on_conversation_finished_assign_return  0xb104c8  status=proposed  -- AssignNewID return in Lua::NotifyOn*: a UI event listener (route ui)
+const notify_on_notification_freed_assign_return  0xb10678  status=proposed  -- AssignNewID return in Lua::NotifyOn*: a UI event listener (route ui)
+site get_notification_priority_entry  0xb11310  in=get_notification_priority  status=proposed  -- original bytes (6) push rbx; sub rsp,0x20 at the entry, moved to a trampoline
+site release_notification_entry  0xb113b0  in=release_notification  status=proposed  -- original bytes (6) push rbx; sub rsp,0x20, moved to a trampoline
+const notify_on_changed_environment_object_assign_return  0xb114c8  status=proposed  -- AssignNewID return in Lua::NotifyOn*: a UI event listener (route ui)
+site start_cutscene_entry  0xb12e20  in=start_cutscene  status=proposed  -- original bytes (6) four pushes at StartCutscene's entry, moved to a trampoline
+site stop_cutscene_entry  0xb14820  in=stop_cutscene  status=proposed  -- original bytes (6) push rbx; sub rsp,0x20, moved to a trampoline
+const notify_on_active_weapon_group_changed_assign_return  0xb1eaa8  status=proposed  -- AssignNewID return in Lua::NotifyOn*: a UI event listener (route ui)
+const notify_on_conversation_started_assign_return  0xb1ec88  status=proposed  -- AssignNewID return in Lua::NotifyOn*: a UI event listener (route ui)
+const notify_on_cutscene_ready_assign_return  0xb1ee38  status=proposed  -- AssignNewID return in Lua::NotifyOn*: a UI event listener (route ui)
+const notify_on_incoming_mail_assign_return  0xb1efe8  status=proposed  -- AssignNewID return in Lua::NotifyOn*: a UI event listener (route ui)
+const notify_on_mail_read_assign_return  0xb1f198  status=proposed  -- AssignNewID return in Lua::NotifyOn*: a UI event listener (route ui)
+const notify_on_missile_lock_initiated_assign_return  0xb1f348  status=proposed  -- AssignNewID return in Lua::NotifyOn*: a UI event listener (route ui)
+const notify_on_missile_lock_lost_assign_return  0xb1f528  status=proposed  -- AssignNewID return in Lua::NotifyOn*: a UI event listener (route ui)
+const notify_on_online_operation_updated_assign_return  0xb1f708  status=proposed  -- AssignNewID return in Lua::NotifyOn*: a UI event listener (route ui)
+const notify_on_player_activity_changed_assign_return  0xb1f8c8  status=proposed  -- AssignNewID return in Lua::NotifyOn*: a UI event listener (route ui)
+const notify_on_teleport_succeeded_assign_return  0xb1fab8  status=proposed  -- AssignNewID return in Lua::NotifyOn*: a UI event listener (route ui)
+const notify_on_weapon_group_changed_assign_return  0xb1fc98  status=proposed  -- AssignNewID return in Lua::NotifyOn*: a UI event listener (route ui)
+const notify_on_set_known_to_player_assign_return  0xb1feab  status=proposed  -- AssignNewID return in Lua::NotifyOn*: a UI event listener (route ui)
+
+class lua_event_sink
+function raise_number  0xb3b090  status=audited  -- pin of the sink (REGISTRY_MD_SHA)
+slot target  62  status=proposed  -- the sink's target, slot 62
+site ui_lua_event_raise  0xb3af30  in=ui.lua_event_sink_raise  status=proposed  -- UI::LuaEventSink_Raise(events, name): first 5 bytes become a jump to our stub (pinned 0x40)
+site raise_number_b3b090  0xb3b090  in=raise_number  status=proposed  -- bytes=48 89 5c 24 08; REGISTRY_MD_RVA (0xb3b090 UI::LuaEventSink_RaiseNumber) prologue, thunk 2432
+global ready  0x38f0a52  status=verified  -- a ready byte, sampled outside X4's lock
+
+class lua_global
+function proceed_from_menu  0x2765e0  pin=0  status=proposed  -- UI guard entry (Lua C function ProceedFromMenu, group conversation); hooked prefix 5 bytes; pinned, 512 bytes
+function start_conversation_from_menu  0x276980  pin=0  status=proposed  -- UI guard entry (Lua C function StartConversationFromMenu, group conversation); hooked prefix 5 bytes; pinned, 512 bytes
+function start_sub_conversation_from_menu  0x276df0  pin=0  status=proposed  -- UI guard entry (Lua C function StartSubConversationFromMenu, group conversation); hooked prefix 5 bytes; pinned, 512 bytes
+function return_from_menu  0x277130  pin=0  status=proposed  -- UI guard entry (Lua C function ReturnFromMenu, group conversation); hooked prefix 5 bytes; pinned, 384 bytes
+function cancel_conversation  0x2772b0  pin=0  status=proposed  -- UI guard entry (Lua C function CancelConversation, group conversation); hooked prefix 6 bytes; pinned, 87 bytes
+function select_back_option  0x277310  pin=0  status=proposed  -- UI guard entry (Lua C function SelectBackOption, group conversation); hooked prefix 6 bytes; pinned, 85 bytes
+function transfer_player_money_to  0x2881f0  pin=0  status=proposed  -- UI guard entry (Lua C function TransferPlayerMoneyTo, group trade); hooked prefix 5 bytes; pinned, 392 bytes
+function transfer_money_to_player  0x288450  pin=0  status=proposed  -- UI guard entry (Lua C function TransferMoneyToPlayer, group trade); hooked prefix 5 bytes; pinned, 392 bytes
+function set_container_ware_price_override  0x288f40  pin=0  status=proposed  -- UI guard entry (Lua C function SetContainerWarePriceOverride, group trade); hooked prefix 5 bytes; pinned, 512 bytes
+function clear_container_ware_price_override  0x2892d0  pin=0  status=proposed  -- UI guard entry (Lua C function ClearContainerWarePriceOverride, group trade); hooked prefix 5 bytes; pinned, 512 bytes
+function set_container_stock_limit_override  0x289870  pin=0  status=proposed  -- UI guard entry (Lua C function SetContainerStockLimitOverride, group trade); hooked prefix 5 bytes; pinned, 512 bytes
+function clear_container_stock_limit_override  0x289c90  pin=0  status=proposed  -- UI guard entry (Lua C function ClearContainerStockLimitOverride, group trade); hooked prefix 5 bytes; pinned, 512 bytes
+function add_inventory  0x2917b0  pin=0  status=proposed  -- UI guard entry (Lua C function AddInventory, group assets); hooked prefix 5 bytes; pinned, 512 bytes
+function remove_inventory  0x291b00  pin=0  status=proposed  -- UI guard entry (Lua C function RemoveInventory, group assets); hooked prefix 5 bytes; pinned, 512 bytes
+function add_cargo  0x291e30  pin=0  status=proposed  -- UI guard entry (Lua C function AddCargo, group assets); hooked prefix 5 bytes; pinned, 477 bytes
+function remove_cargo  0x2921d0  pin=0  status=proposed  -- UI guard entry (Lua C function RemoveCargo, group assets); hooked prefix 5 bytes; pinned, 512 bytes
+function transfer_player_inventory_to  0x292530  pin=0  status=proposed  -- UI guard entry (Lua C function TransferPlayerInventoryTo, group trade); hooked prefix 5 bytes; pinned, 512 bytes
+function transfer_inventory_to_player  0x292850  pin=0  status=proposed  -- UI guard entry (Lua C function TransferInventoryToPlayer, group trade); hooked prefix 5 bytes; pinned, 512 bytes
+function add_money  0x292eb0  pin=0  status=proposed  -- UI guard entry (Lua C function AddMoney, group cheat); hooked prefix 5 bytes; pinned, 442 bytes
+function set_min_budget  0x293350  pin=0  status=proposed  -- UI guard entry (Lua C function SetMinBudget, group trade); hooked prefix 6 bytes; pinned, 408 bytes
+function set_max_budget  0x2934f0  pin=0  status=proposed  -- UI guard entry (Lua C function SetMaxBudget, group trade); hooked prefix 6 bytes; pinned, 408 bytes
+function add_ammo  0x294130  pin=0  status=proposed  -- UI guard entry (Lua C function AddAmmo, group assets); hooked prefix 5 bytes; pinned, 512 bytes
+function remove_ammo  0x294460  pin=0  status=proposed  -- UI guard entry (Lua C function RemoveAmmo, group assets); hooked prefix 5 bytes; pinned, 512 bytes
+function add_units  0x2947c0  pin=0  status=proposed  -- UI guard entry (Lua C function AddUnits, group assets); hooked prefix 5 bytes; pinned, 512 bytes
+function repair_destructibles  0x295310  pin=0  status=proposed  -- UI guard entry (Lua C function RepairDestructibles, group cheat); hooked prefix 5 bytes; pinned, 512 bytes
+function make_repair_priority  0x295540  pin=0  status=proposed  -- UI guard entry (Lua C function MakeRepairPriority, group trade); hooked prefix 5 bytes; pinned, 356 bytes
+function add_licence  0x296ce0  pin=0  status=proposed  -- UI guard entry (Lua C function AddLicence, group assets); hooked prefix 5 bytes; pinned, 512 bytes
+function add_known_item  0x29d2b0  pin=0  status=proposed  -- UI guard entry (Lua C function AddKnownItem, group assets); hooked prefix 5 bytes; pinned, 512 bytes
+function new_game  0x2a1270  pin=0  status=proposed  -- UI guard entry (Lua C function NewGame, group session); hooked prefix 5 bytes; pinned, 512 bytes
+function load_game  0x2a1490  pin=0  status=proposed  -- UI guard entry (Lua C function LoadGame, group session); hooked prefix 5 bytes; pinned, 374 bytes
+function set_virtual_cargo_mode  0x2b0e40  pin=0  status=proposed  -- UI guard entry (Lua C function SetVirtualCargoMode, group trade); hooked prefix 5 bytes; pinned, 466 bytes
+function add_trade_to_ship_queue  0x2b2750  pin=0  status=proposed  -- UI guard entry (Lua C function AddTradeToShipQueue, group trade); hooked prefix 5 bytes; pinned, 512 bytes
+function clear_trade_queue  0x2b31e0  pin=0  status=proposed  -- UI guard entry (Lua C function ClearTradeQueue, group trade); hooked prefix 6 bytes; pinned, 265 bytes
+function toggle_faction_trade_restriction  0x2ba1d0  pin=0  status=proposed  -- UI guard entry (Lua C function ToggleFactionTradeRestriction, group trade); hooked prefix 11 bytes; pinned, 23 bytes
+function set_npc_blackboard  0x2bb7e0  pin=0  status=proposed  -- UI guard entry (Lua C function SetNPCBlackboard, group assets); hooked prefix 5 bytes; pinned, 512 bytes
+function set_npc_skill  0x2bbc80  pin=0  status=proposed  -- UI guard entry (Lua C function SetNPCSkill, group assets); hooked prefix 5 bytes; pinned, 430 bytes
+function set_component_name  0x2be370  pin=0  status=proposed  -- UI guard entry (Lua C function SetComponentName, group assets); hooked prefix 5 bytes; pinned, 512 bytes
+function start_auto_pilot  0x2bea80  pin=0  status=proposed  -- UI guard entry (Lua C function StartAutoPilot, group flight); hooked prefix 5 bytes; pinned, 444 bytes
+function stop_auto_pilot  0x2bec40  pin=0  status=proposed  -- UI guard entry (Lua C function StopAutoPilot, group flight); hooked prefix 11 bytes; pinned, 66 bytes
+function signal_object  0x2c26f0  pin=0  status=proposed  -- UI guard entry (Lua C function SignalObject, group events); hooked prefix 5 bytes; pinned, 512 bytes
+function set_order_param  0x2c2d90  pin=0  status=proposed  -- UI guard entry (Lua C function SetOrderParam, group orders); hooked prefix 5 bytes; pinned, 512 bytes
+function remove_order_list_param  0x2c3230  pin=0  status=proposed  -- UI guard entry (Lua C function RemoveOrderListParam, group orders); hooked prefix 5 bytes; pinned, 512 bytes
+function create_order  0x2d83d0  pin=0  status=proposed  -- UI guard entry (Lua C function CreateOrder, group orders); hooked prefix 5 bytes; pinned, 512 bytes
+function copy_default_order_params_for_planning  0x2d9090  pin=0  status=proposed  -- UI guard entry (Lua C function CopyDefaultOrderParamsForPlanning, group orders); hooked prefix 5 bytes; pinned, 362 bytes
+function start_diplomacy_action_operation  0x2e02c0  pin=0  status=proposed  -- UI guard entry (Lua C function StartDiplomacyActionOperation, group conflict); hooked prefix 5 bytes; pinned, 512 bytes
+function remove_softtarget  0xb0b520  pin=0  status=proposed  -- UI guard entry (Lua C function RemoveSofttarget, group flight); hooked prefix 6 bytes; pinned, 189 bytes
+function set_softtarget  0xb0b6f0  pin=0  status=proposed  -- UI guard entry (Lua C function SetSofttarget, group flight); hooked prefix 5 bytes; pinned, 504 bytes
+function unsuspend_conversation  0xb131c0  pin=0  status=proposed  -- UI guard entry (Lua C function UnsuspendConversation, group conversation); hooked prefix 6 bytes; pinned, 66 bytes
+function select_dialog_option  0xb145e0  pin=0  status=proposed  -- UI guard entry (Lua C function SelectDialogOption, group conversation); hooked prefix 5 bytes; pinned, 51 bytes
+function execute_debug_command  0xb149b0  pin=0  status=proposed  -- UI guard entry (Lua C function ExecuteDebugCommand, group cheat); hooked prefix 5 bytes; pinned, 425 bytes
+function add_ui_triggered_event  0xb1c7c0  pin=0  status=proposed  -- UI guard entry (Lua C function AddUITriggeredEvent, group events); hooked prefix 5 bytes; pinned, 512 bytes
+
+class lua_runtime
+const lua51_gettop_site  0x4c3b0  status=proposed  -- lua51_64.dll+0x4c3b0, where lua_gettop faulted on a closed state (comment only)
+
+class lua_state
+const head_bytes  0x30  status=proposed  -- HBOX_STATE_HEAD: LuaJIT's lua_State up to its top (GC64: base +0x20, top +0x28), what gettop reads
+
+class lua_ui
+site get_storage_data_update_call  0x28ae0e  kind=call  target=0x41a910  status=proposed  -- call 0x41a910 in Lua GetStorageData -> stub; window pin sha 5e78ae1c713c0052...
+site get_production_module_data_update_call  0x28c974  kind=call  target=0x41a910  status=proposed  -- call 0x41a910 in Lua GetProductionModuleData -> stub; window pin sha 6a395daa84148978...
+
+class map
+function order_queue_display  0xded080  pin=0  status=proposed  -- the map's display of a ship's order queue (comment)
+function build_plot_placement_map_slot61  0xe03190  pin=0  status=proposed  -- BuildPlotPlacementMapBehavior vfunc 61 (comment)
+const guidance_route_call_first  0xde4834  status=proposed  -- the map's call of the guidance route (in 0xde4310)
+const guidance_route_call_second  0xde486f  status=proposed  -- the map's second call
+const guidance_route_call_third  0xde48b1  status=proposed  -- the map's third call
+const order_display_return_create  0xded500  status=proposed  -- the map's order display call of CreateTempZone returns here
+const build_plot_placement_return_create  0xe032eb  status=proposed  -- the map's build plot placement's call returns here
+
+class map_behavior
+const kind_construction  0x2  status=proposed  -- the kind argument meaning a construction map (line 294)
+slot is_kind  3  status=proposed  -- behaviour vtable slot 3 (+0x18): kind test; kind 2 = a construction map (UICONS_BEHAVIOR_KIND)
+
+class map_input
+global range_1c  0x38f4d80  status=verified  -- map input range 0x1c, float (handler 0xe1c710); own RVA, the hotfix orders these globals differently
+global range_1b  0x38f4d84  status=verified  -- map input range 0x1b, float (handler 0xe1c710); own RVA, the hotfix orders these globals differently
+global range_1a  0x38f4d88  status=verified  -- map input range 0x1a, float (handler 0xe1c710); own RVA, the hotfix orders these globals differently
+global range_19  0x38f4d8c  status=verified  -- map input range 0x19, float (handler 0xe1c710); own RVA, the hotfix orders these globals differently
+global range_27  0x38f4d90  status=verified  -- map input range 0x27, float (handler 0xe1c710); own RVA, the hotfix orders these globals differently
+global range_26  0x38f4d94  status=verified  -- map input range 0x26 (negated), float (handler 0xe1c710); own RVA, the hotfix orders these globals differently
+global state_0  0x38f4dac  status=verified  -- map input state byte 0 (handler 0xe1c280); own RVA per build
+global state_1  0x38f4dad  status=verified  -- map input state byte 1 (handler 0xe1c280); own RVA per build
+global state_2  0x38f4dae  status=verified  -- map input state byte 2 (handler 0xe1c280); own RVA per build
+global state_3  0x38f4daf  status=verified  -- map input state byte 3 (handler 0xe1c280); own RVA per build
+global state_4  0x38f4db0  status=verified  -- map input state byte 4 (handler 0xe1c280); own RVA per build
+global state_5  0x38f4db1  status=verified  -- map input state byte 5 (handler 0xe1c280); own RVA per build
+global state_6  0x38f4db2  status=verified  -- map input state byte 6 (handler 0xe1c280); own RVA per build
+global state_7  0x38f4db3  status=verified  -- map input state byte 7 (handler 0xe1c280); own RVA per build
+
+class map_node
+field left  0x8  status=proposed  -- std::map node left child
+field right  0x10  status=proposed  -- std::map node right child
+field key  0x20  status=proposed  -- node key (object runtime ID)
+field nav_mesh_cache_node_helper  0x28  status=proposed  -- node value: the nav helper
+
+class map_palette
+field relation_first  0x40  status=proposed  -- palette +0x40: the first relation colour (8 bytes: ARGB, glow)
+field relation_last  0x88  status=proposed  -- palette +0x88: the last relation colour
+
+class menu_handler
+function open_menu  0x8c82f0  pin=0  status=proposed  -- MenuHandler::OpenMenu (comment only)
+function open_by_name_helper  0x8c8550  pin=0  status=proposed  -- opens a menu by name, its own keep argument (comment only)
+function open_by_name  0x8c85f0  pin=0  status=proposed  -- the menu by name's main body (comment only)
+const open_by_name_helper_cancel_site  0x8c8593  status=proposed  -- return address of the cancel call in 0x8c8550
+const open_by_name_cancel_site_1  0x8c86ee  status=proposed  -- return address of a cancel call in 0x8c85f0
+const open_by_name_cancel_site_2  0x8c88af  status=proposed  -- return address of a cancel call in 0x8c85f0
+const open_by_name_cancel_site_3  0x8c8c55  status=proposed  -- return address of a cancel call in 0x8c85f0
+
+class notification
+function construct  0x156980  pin=0  status=proposed  -- Notification constructor (MDV_MAKE)
+function destroy  0x156c50  pin=0  status=proposed  -- the Notification's destructor: stops its descriptor's cutscene (MDV_NOTE_END); pinned, 0x90 bytes
+field id  0x8  status=verified  -- a notification's ID (int)
+field priority  0x10  status=verified  -- priority, 10 for a target-monitor picture (comment only)
+field timeout_seconds  0x1c  status=verified  -- timeout in seconds (float), read at line 213
+field descriptor  0x78  status=verified  -- its cutscene descriptor pointer, read at line 212
+field interaction  0x80  status=verified  -- its interaction descriptor pointer (a question to the player), lines 212, 312
+const size  0x688  status=proposed  -- size of a Notification object (comment only)
+
+class notification_manager
+rva interaction_find  0x151d10  status=proposed  -- an interaction descriptor by its ID, own handle table (MDV_INTERACTION); pinned, 0xa8 bytes
+rva find  0x151dc0  status=proposed  -- a notification by its ID (MDV_FIND); pinned, 0xa8 bytes
+function add  0x156f30  pin=0  status=proposed  -- the notification's add: to the manager, the UI told (MDV_ADD); the action's and Move's
+function remove  0x157860  pin=0  status=proposed  -- (manager, &ID): the notification goes, its event is posted (MDV_REMOVE); pinned, 0xe7 bytes
+function raise_interaction  0x157950  pin=0  status=proposed  -- (manager, std::string *error, interaction ID): the player's answer (MDV_RAISE); pinned, 0x1e7 bytes
+global instance  0x6cf1798  status=verified  -- the notification manager singleton pointer (MDV_NOTES)
+
+class options
+function get_bool  0x1265960  pin=0  status=proposed  -- an option by name (table, name, default)
+field table  0x118  status=proposed  -- the option table the option getter reads
+global string_persistent_mouse_steering  0x2a6c098  status=verified  -- the option name "persistentmousesteering"
+global option_autoroll  0x2f4b9be  status=verified  -- option byte: auto roll
+global option_stop_ship_in_menus  0x2f4b9bf  status=verified  -- game option byte: PlayerController vfunc33's Agent branch zeroes the setpoint every update
+global option_aim_assist  0x2f4b9c0  status=verified  -- the other aim assist word, used when the mode is 3
+global option_aim_assist_mode  0x2f4b9c4  status=verified  -- the aim assist option as X4's aim reads it (3: use the other word)
+global option_cockpit_camera_scale  0x2f4b9c8  status=verified  -- Head Movement Intensity option, float (config cockpitcamerascale)
+global option_collision_assist  0x2f4b9cc  status=verified  -- option byte: collision avoidance
+global option_toggle_boost  0x38f52d7  status=verified  -- option byte: toggle boost
+global option_force_shoot_at_cursor  0x38f52d8  status=verified  -- option byte: force shooting at the cursor (0x7e8e60)
+global flight_settings  0x3d19b10  status=verified  -- 0x30 bytes of flight settings (9e7dc0 at load)
+
+class radar
+global vtable  0x2b2cae8  status=verified  -- vtable of U::Radar
+
+class radar_behavior
+function reference  0xdf9f10  pin=0  status=proposed  -- RadarBehavior vfunc13: the reference (the focus's zone); pinned, 0x106 bytes
+function axis_test  0xdfa040  pin=0  status=proposed  -- RadarBehavior vfunc24: the axis is not (0,-1,0); pinned, 0x33 bytes
+slot reference  13  status=verified  -- slot 13 -> 0xdf9f10 (checked)
+slot axis_test  24  status=verified  -- slot 24 -> 0xdfa040 (checked)
+site exact_reciprocal_window_df9c59_site  0xdf9c59  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::RadarBehavior::vfunc11 +0x6f9
+site exact_reciprocal_window_df9cf8_site  0xdf9cf8  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::RadarBehavior::vfunc11 +0x798
+site exact_reciprocal_window_dfa3dd_site  0xdfa3dd  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::RadarBehavior::vfunc53 +0x1ed
+site exact_reciprocal_window_dfa639_site  0xdfa639  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::RadarBehavior::vfunc21 +0x139
+global vtable  0x2c2eca0  status=verified  -- RRADAR_BEHAVIOR_VT
+
+class text
+function parse_float  0x14c2bd0  status=proposed  -- pin of the stock decimal reader, binary32 form (the binary64 result narrowed)
+function parse_double  0x14c3090  status=proposed  -- pin of the stock decimal reader, binary64 form (separator ;, fallback on the stack)
+site parse_float_entry_site  0x14c2bd0  in=parse_float  status=proposed  -- first 5 bytes become jmp rel32 to our stub (pdec_read32)
+site parse_double_entry_site  0x14c3090  in=parse_double  status=proposed  -- first 5 bytes become jmp rel32 to our stub (pdec_read64)
+
+class text_database
+const page_input_feedback  0x4f0a  status=proposed  -- the text page of the feedback lines (comment only)
+
+class text_display
+site exact_reciprocal_window_80ad9c_site  0x80ad9c  status=proposed  -- rcpss + copy in U::TextDisplay::vfunc693 +0x11c
+global vtable  0x2b70ba0  status=verified  -- vtable of U::TextDisplay
+
+class texture_entry
+field hash  0x10  status=proposed  -- the name hash in an entry ([rcx+0x10] compare in the look stub)
+const size  0x58  status=proposed  -- bytes per texture table entry (imul 0x58 in the look stub)
+
+class texture_table
+function find_by_name  0xfef2f0  pin=0  status=proposed  -- search for a UI texture by path: normalise, FNV hash, linear table walk
+const find_by_name_found_continue_site  0x8  status=proposed  -- layout check: found = note site + 8; note code starts 8 before the note site
+const find_by_name_loop_site  0x9  status=proposed  -- layout check: loop = count site + 9 (derive from the facts instead)
+const find_by_name_none_site  0x2e  status=proposed  -- layout check: none = count site + 46
+const find_by_name_hit_site  0x5b  status=proposed  -- layout check: hit = count site + 91
+field entries  0x104220  status=proposed  -- pointer to the entries on the table's owner (r15+0x104220), inside the look stub's code
+field count  0x104350  status=proposed  -- the table's entry count on its owner (r15+0x104350), inside the code bytes and the look stub
+site find_by_name_loop_code  0xfef4c7  in=find_by_name  status=proposed  -- original bytes (46) from the count load to the end of the loop; same in both builds
+const find_by_name_loop_site_fef4d0  0xfef4d0  status=proposed  -- the search from the start (look stub's miss continuation)
+const find_by_name_none_site_fef4f5  0xfef4f5  status=proposed  -- note stub's continuation when the compare fails
+const find_by_name_hit_site_fef522  0xfef522  status=proposed  -- an entry with the hash: rcx the entry, ebx its place (look stub's hit continuation)
+site find_by_name_hit_code  0xfef522  in=find_by_name  status=proposed  -- original bytes (7) at the hit: add rcx,0x28; mov rdx,rsi
+const find_next_free_case  0xfef550  status=proposed  -- inside the search: a taken hash looked up under the next free one (comment only)
+site find_by_name_note_code  0xfef550  in=find_by_name  status=proposed  -- original bytes (16) from TXF_NOTE-8: names disagree path and the note compare
+site find_by_name_found_site  0xfef558  in=find_by_name  status=proposed  -- cmp ebx,0xffffff (6 bytes) when the names agree; jmp to the note stub
+const find_by_name_found_continue_site_fef560  0xfef560  status=proposed  -- note stub's continuation when found
+
+class ui
+function end_cutscene_presentation_part  0xde470  pin=0  status=proposed  -- undo of the presentation (written as VA 0x1400de470 in the comment; comment only)
+function transport_player_to_target  0x1bcc70  pin=0  status=proposed  -- comment only: export TransportPlayerToTarget
+function trigger_input_feedback  0x1bd050  pin=0  status=proposed  -- TriggerInputFeedback export: the menus' own feedback calls (comment only)
+function widget_on_input_1  0x3035a0  pin=0  status=proposed  -- widget input handler (304f10)
+function widget_on_input_2  0x303a50  pin=0  status=proposed  -- widget input handler
+function widget_on_input_3  0x303cf0  pin=0  status=proposed  -- widget input handler
+function widget_register_inputs  0x304f10  pin=0  status=proposed  -- widget registrations; pinned 1210
+function hud_toggle_on_input  0x8c5e10  pin=0  status=proposed  -- HUD toggle input handler
+function menu_on_input  0x8c7a70  pin=0  status=proposed  -- menu input handler
+function menu_register_inputs  0x8d3090  pin=0  status=proposed  -- menu registrations; pinned 2027
+function start_register_inputs  0xac2aa0  pin=0  status=proposed  -- start registration; pinned 203
+rva start_on_input  0xac2c60  status=proposed  -- start input handler (atlas ContinueGameStart)
+function message_component_3  0xade3f0  pin=0  status=proposed  -- UI message about a component (comment only)
+function clear_target  0xae8080  pin=0  status=proposed  -- called at 0x1135f36 (comment only)
+function clear_target_inner2  0xae8460  pin=0  status=proposed  -- (comment only)
+function message_pump  0xae9880  pin=0  status=proposed  -- the UI's message pump (comment only)
+function message_component_2  0xaea660  pin=0  status=proposed  -- UI message about a component (comment only)
+function set_target_inner  0xaeb150  pin=0  status=proposed  -- -> 0xaecb60 (comment only)
+function target_element_destructor  0xaeb4e0  pin=0  status=proposed  -- its destructor -> 0xaeb970 -> 0xaecb60 (comment only)
+function target_element_release  0xaeb970  pin=0  status=proposed  -- (comment only)
+function clear_target_inner  0xaebef0  pin=0  status=proposed  -- (comment only)
+function soft_target_writer  0xaecb60  pin=0  status=proposed  -- the UI's soft target writer, both sites; pinned, 1915 bytes
+function message_component  0xaef620  pin=0  status=proposed  -- UI::ICom::Message caller that refers to a component (comment only)
+function get_weapon_details3  0xb08750  pin=0  status=proposed  -- GetWeaponDetails3 export (comment only)
+function lua_event_sink_raise  0xb3af30  pin=0  status=proposed  -- MD raise_lua_event: queues the name without the named flag (comment only)
+function map_register_inputs  0xe1c020  pin=0  status=proposed  -- map registrations; pinned 599
+function map_on_input_1  0xe1c280  pin=0  status=proposed  -- map input handler
+rva map_on_input_2  0xe1c710  status=proposed  -- map input handler
+function cinematic_register_inputs  0x10ea140  pin=0  status=proposed  -- cinematic registrations; pinned 886
+function dialog_on_input  0x1177440  pin=0  status=proposed  -- dialog input handler
+function dialog_register_inputs  0x1177590  pin=0  status=proposed  -- dialog registrations; pinned 662
+function notice_action  0x1257950  pin=0  status=proposed  -- the input feedback (manager, action, state, 0x4d, data); pinned 0x4f bytes
+const input_feedback_state_activated  0x2  status=proposed  -- the notice state "activated" (cover on, a stance)
+const input_feedback_state_deactivated  0x14  status=proposed  -- the notice state "Cover deactivated"
+const input_feedback_state_unavailable  0x22  status=proposed  -- the notice state "unavailable"
+slot menu_interface_slot_open_menu  59  status=proposed  -- slot 59 (+0x1d8) of the UI menu interface: open a menu (hooked)
+const action_notice_kind  0x4d  status=proposed  -- third argument of the action notice, as 71b190 passes it for UNDOCK
+field root_controller_holder  0x3b8  status=proposed  -- holder of the UI controller pointer
+const get_num_order_location_data_location_call  0x1f72ab  status=proposed  -- call of the order location function in GetNumOrderLocationData
+const get_order_location_data_location_call  0x1f8347  status=proposed  -- call in GetOrderLocationData
+const music_call_site  0xac515d  status=proposed  -- a UI call of the music system (StartIntroAnimation and friends) (comment only)
+site soft_target_writer_clear_site  0xaecfc3  in=soft_target_writer  status=proposed  -- patched before the clear block (mov rbx,rax; test rax,rax: original bytes 5)
+const soft_target_writer_clear_error  0xaecfcb  status=proposed  -- the soft target writer's stock error path without a component
+const soft_target_writer_clear_resume  0xaed0b3  status=proposed  -- continuation behind the clear block
+site soft_target_writer_set_site  0xaed115  in=soft_target_writer  status=proposed  -- the set block (movzx ebp,byte [r13+0x31]: original bytes 5)
+const soft_target_writer_set_resume  0xaed219  status=proposed  -- continuation behind the set block
+site get_primary_weapon_primary_test_call_site  0xb0607f  kind=call  target=0x81d530  status=proposed  -- GetPrimaryWeapon's call of the primary test (e8 rel32, redirected to our trampoline)
+site get_secondary_weapon_secondary_test_call_site  0xb06c9f  kind=call  target=0x81d590  status=proposed  -- GetSecondaryWeapon's call of the secondary test
+site get_weapon_details_secondary_test_call_site  0xb07fd9  kind=call  target=0x81d590  status=proposed  -- GetWeaponDetails' call of the secondary test
+site get_weapon_details_primary_test_call_site  0xb07fe0  kind=call  target=0x81d530  status=proposed  -- GetWeaponDetails' call of the primary test
+site get_weapon_details2_secondary_test_call_site  0xb08479  kind=call  target=0x81d590  status=proposed  -- GetWeaponDetails2's call of the secondary test
+site get_weapon_details2_primary_test_call_site  0xb08480  kind=call  target=0x81d530  status=proposed  -- GetWeaponDetails2's call of the primary test
+const get_weapon_details3_ship_walk_site  0xb087c4  status=proposed  -- GetWeaponDetails3 +0x74: the readers' walk to the occupied ship; pinned, 0x5d bytes, read only
+site get_weapon_details3_secondary_test_call_site  0xb08949  kind=call  target=0x81d590  status=proposed  -- GetWeaponDetails3's call of the secondary test
+site get_weapon_details3_primary_test_call_site  0xb08950  kind=call  target=0x81d530  status=proposed  -- GetWeaponDetails3's call of the primary test
+const frame_camera_rotation_call  0xb2bc24  status=proposed  -- comment only: the UI frame's call of the camera rotation query
+const map_order_mouse_over_location_call  0x1077533  status=proposed  -- call in the map mouse-over texts (0x10774f0)
+global menus_tree  0x2f611c0  status=verified  -- the menus' tree the test reads at +0x40 (comment only)
+global last_target_hint  0x38f0a88  status=verified  -- cycling hint of the target actions (UI only; 0x3e73f0 writes it too)
+global menu_interface_holder  0x38f52b0  status=verified  -- pointer to the holder of the UI menu interface object
+global reload_requested  0x3d19908  status=verified  -- byte that asks for a reload of the whole UI (ScheduleReloadUI, scale options, controller mode, /reloadui, device change)
+
+class ui_ammo_data
+const loadout_ammo_size  0x10  status=proposed  -- UILoadout2's ammo entry (static assert)
+
+class ui_camera_bridge
+function place  0x9784f0  pin=0  status=proposed  -- bridge slot 2: the UI camera's place
+function turn  0x978750  pin=0  status=proposed  -- bridge slot 3: the UI camera's turn
+slot at_2  2  status=verified  -- takes every head and shake link off the UI camera (comment only)
+slot at_3  3  status=verified  -- takes every head and shake link off the UI camera (comment only)
+const place_pose_return  0x978699  status=proposed  -- return address of the place function's call of a link's slot 49; 8 bytes before it pinned
+const turn_pose_return  0x9789ed  status=proposed  -- return address of the turn function's call of a link's slot 49; 8 bytes before it pinned
+global vtable  0x2bae138  status=verified  -- U::Camera::UICameraBridge virtual table
+
+class ui_element
+function create_instance  0xaf0ec0  status=verified  -- pin of a routed body (rid_local_bodies)
+const construct_second_positional_return  0x80d1c7  status=proposed  -- second constructor's Positional call (route ui)
+const construct_positional_return  0x80d42e  status=proposed  -- UIElement constructor's Positional call (route ui)
+global vtable  0x2b6cc38  status=audited  -- U::UIElement vftable
+
+class ui_equipment_group2
+const loadout_group2_size  0x30  status=proposed  -- UILoadout2's group entry (static assert)
+
+class ui_equipment_macro2
+const loadout_macro2_size  0x30  status=proposed  -- stock UI struct UILoadout2's macro entry (static assert)
+
+class ui_export
+function ffi_activate_object  0x175930  pin=0  status=proposed  -- UI guard entry (FFI export ActivateObject, group flight); hooked prefix 5 bytes; pinned, 196 bytes
+function ffi_add_cluster  0x175a50  pin=0  status=proposed  -- UI guard entry (FFI export AddCluster, group editor); hooked prefix 5 bytes; pinned, 512 bytes
+function ffi_add_gate_connection  0x175d90  pin=0  status=proposed  -- UI guard entry (FFI export AddGateConnection, group editor); hooked prefix 5 bytes; pinned, 300 bytes
+function ffi_add_research  0x176300  pin=0  status=proposed  -- UI guard entry (FFI export AddResearch, group cheat); hooked prefix 7 bytes; pinned, 242 bytes
+function ffi_add_sector  0x176400  pin=0  status=proposed  -- UI guard entry (FFI export AddSector, group editor); hooked prefix 5 bytes; pinned, 512 bytes
+function ffi_clear_production_items  0x177d90  pin=0  status=proposed  -- UI guard entry (FFI export ClearProductionItems, group build); hooked prefix 5 bytes; pinned, 188 bytes
+function ffi_connect_to_multiplayer_game  0x1781a0  pin=0  status=proposed  -- UI guard entry (FFI export ConnectToMultiplayerGame, group session); hooked prefix 7 bytes; pinned, 27 bytes
+function ffi_create_blacklist2  0x1789b0  pin=0  status=proposed  -- UI guard entry (FFI export CreateBlacklist2, group faction); hooked prefix 5 bytes; pinned, 95 bytes
+function ffi_create_fight_rule  0x178ee0  pin=0  status=proposed  -- UI guard entry (FFI export CreateFightRule, group faction); hooked prefix 7 bytes; pinned, 50 bytes
+function ffi_create_trade_rule  0x1794e0  pin=0  status=proposed  -- UI guard entry (FFI export CreateTradeRule, group trade); hooked prefix 11 bytes; pinned, 60 bytes
+function ffi_dismantle_engine_mod  0x1797b0  pin=0  status=proposed  -- UI guard entry (FFI export DismantleEngineMod, group assets); hooked prefix 5 bytes; pinned, 441 bytes
+function ffi_dismantle_weapon_mod  0x179970  pin=0  status=proposed  -- UI guard entry (FFI export DismantleWeaponMod, group assets); hooked prefix 5 bytes; pinned, 322 bytes
+function ffi_drop_inventory  0x179b30  pin=0  status=proposed  -- UI guard entry (FFI export DropInventory, group flight); hooked prefix 5 bytes; pinned, 512 bytes
+function ffi_install_engine_mod  0x1b12c0  pin=0  status=proposed  -- UI guard entry (FFI export InstallEngineMod, group assets); hooked prefix 5 bytes; pinned, 339 bytes
+function ffi_install_paint_mod  0x1b1700  pin=0  status=proposed  -- UI guard entry (FFI export InstallPaintMod, group assets); hooked prefix 5 bytes; pinned, 512 bytes
+function ffi_install_weapon_mod  0x1b1980  pin=0  status=proposed  -- UI guard entry (FFI export InstallWeaponMod, group assets); hooked prefix 5 bytes; pinned, 332 bytes
+function ffi_learn_blueprint  0x1b4890  pin=0  status=proposed  -- UI guard entry (FFI export LearnBlueprint, group conflict); hooked prefix 7 bytes; pinned, 242 bytes
+function ffi_new_game  0x1b4b60  pin=0  status=proposed  -- UI guard entry (FFI export NewGame, group session); hooked prefix 5 bytes; pinned, 66 bytes
+function ffi_new_multiplayer_game  0x1b4ee0  pin=0  status=proposed  -- UI guard entry (FFI export NewMultiplayerGame, group session); hooked prefix 7 bytes; pinned, 27 bytes
+function ffi_pause_production_module  0x1b5140  pin=0  status=proposed  -- UI guard entry (FFI export PauseProductionModule, group trade); hooked prefix 5 bytes; pinned, 327 bytes
+function ffi_pause_processing_module  0x1b5310  pin=0  status=proposed  -- UI guard entry (FFI export PauseProcessingModule, group trade); hooked prefix 5 bytes; pinned, 306 bytes
+function ffi_quick_dock  0x1b5940  pin=0  status=proposed  -- UI guard entry (FFI export QuickDock, group flight); hooked prefix 11 bytes; pinned, 58 bytes
+rva ffi_release_order_sync_point  0x1b6290  status=proposed  -- UI guard entry (FFI export ReleaseOrderSyncPoint, group orders); hooked prefix 7 bytes; pinned, 37 bytes
+rva ffi_remove_blacklist  0x1b62e0  status=proposed  -- UI guard entry (FFI export RemoveBlacklist, group faction); hooked prefix 11 bytes; pinned, 46 bytes
+function ffi_remove_component  0x1b6420  pin=0  status=proposed  -- UI guard entry (FFI export RemoveComponent, group editor); hooked prefix 5 bytes; pinned, 456 bytes
+function ffi_remove_docking_bay_reservation  0x1b65f0  pin=0  status=proposed  -- UI guard entry (FFI export RemoveDockingBayReservation, group flight); hooked prefix 5 bytes; pinned, 125 bytes
+rva ffi_remove_fight_rule  0x1b6670  status=proposed  -- UI guard entry (FFI export RemoveFightRule, group faction); hooked prefix 11 bytes; pinned, 46 bytes
+function ffi_remove_gate_connection  0x1b66d0  pin=0  status=proposed  -- UI guard entry (FFI export RemoveGateConnection, group editor); hooked prefix 5 bytes; pinned, 335 bytes
+rva ffi_remove_trade_rule  0x1b6b70  status=proposed  -- UI guard entry (FFI export RemoveTradeRule, group trade); hooked prefix 11 bytes; pinned, 46 bytes
+function ffi_reset_default_response_to_signal_for_faction  0x1b6cd0  pin=0  status=proposed  -- UI guard entry (FFI export ResetDefaultResponseToSignalForFaction, group faction); hooked prefix 5 bytes; pinned, 511 bytes
+function ffi_self_destruct_component  0x1b6f70  pin=0  status=proposed  -- UI guard entry (FFI export SelfDestructComponent, group flight); hooked prefix 5 bytes; pinned, 151 bytes
+function ffi_set_ammo_of_weapon  0x1b70c0  pin=0  status=proposed  -- UI guard entry (FFI export SetAmmoOfWeapon, group flight); hooked prefix 5 bytes; pinned, 125 bytes
+function ffi_set_checkpoint_sequence  0x1b72f0  pin=0  status=proposed  -- UI guard entry (FFI export SetCheckpointSequence, group editor); hooked prefix 5 bytes; pinned, 172 bytes
+function ffi_set_cluster_background  0x1b73a0  pin=0  status=proposed  -- UI guard entry (FFI export SetClusterBackground, group editor); hooked prefix 5 bytes; pinned, 142 bytes
+function ffi_set_component_description  0x1b7580  pin=0  status=proposed  -- UI guard entry (FFI export SetComponentDescription, group editor); hooked prefix 5 bytes; pinned, 129 bytes
+function ffi_set_component_owner  0x1b7720  pin=0  status=proposed  -- UI guard entry (FFI export SetComponentOwner, group editor); hooked prefix 5 bytes; pinned, 439 bytes
+function ffi_set_default_response_to_signal_for_faction2  0x1b7ac0  pin=0  status=proposed  -- UI guard entry (FFI export SetDefaultResponseToSignalForFaction2, group faction); hooked prefix 5 bytes; pinned, 512 bytes
+function ffi_set_docking_bay_reservation  0x1b7d30  pin=0  status=proposed  -- UI guard entry (FFI export SetDockingBayReservation, group flight); hooked prefix 5 bytes; pinned, 156 bytes
+function ffi_set_faction_default_weapon_mode  0x1b7dd0  pin=0  status=proposed  -- UI guard entry (FFI export SetFactionDefaultWeaponMode, group faction); hooked prefix 6 bytes; pinned, 41 bytes
+function ffi_set_faction_relation_to_player_faction  0x1b7f00  pin=0  status=proposed  -- UI guard entry (FFI export SetFactionRelationToPlayerFaction, group cheat); hooked prefix 6 bytes; pinned, 54 bytes
+function ffi_set_formation_shape  0x1b80c0  pin=0  status=proposed  -- UI guard entry (FFI export SetFormationShape, group fleet); hooked prefix 5 bytes; pinned, 512 bytes
+function ffi_set_known_to  0x1b8680  pin=0  status=proposed  -- UI guard entry (FFI export SetKnownTo, group editor); hooked prefix 5 bytes; pinned, 272 bytes
+function ffi_set_object_cover_faction  0x1b88f0  pin=0  status=proposed  -- UI guard entry (FFI export SetObjectCoverFaction, group flight); hooked prefix 5 bytes; pinned, 363 bytes
+rva ffi_set_player_last_cover_faction  0x1b8a60  status=proposed  -- UI guard entry (FFI export SetPlayerLastCoverFaction, group flight); hooked prefix 6 bytes; pinned, 27 bytes
+function ffi_set_object_forced_radar_visible  0x1b8b50  pin=0  status=proposed  -- UI guard entry (FFI export SetObjectForcedRadarVisible, group editor); hooked prefix 5 bytes; pinned, 144 bytes
+function ffi_set_object_sector_pos  0x1b8be0  pin=0  status=proposed  -- UI guard entry (FFI export SetObjectSectorPos, group editor); hooked prefix 5 bytes; pinned, 229 bytes
+function ffi_set_player_blacklist_default  0x1b8ff0  pin=0  status=proposed  -- UI guard entry (FFI export SetPlayerBlacklistDefault, group faction); hooked prefix 5 bytes; pinned, 155 bytes
+function ffi_set_player_faction_name  0x1b93f0  pin=0  status=proposed  -- UI guard entry (FFI export SetPlayerFactionName, group faction); hooked prefix 7 bytes; pinned, 171 bytes
+function ffi_set_player_fight_rule_default  0x1b94a0  pin=0  status=proposed  -- UI guard entry (FFI export SetPlayerFightRuleDefault, group faction); hooked prefix 6 bytes; pinned, 122 bytes
+function ffi_set_player_trade_rule_default  0x1b99e0  pin=0  status=proposed  -- UI guard entry (FFI export SetPlayerTradeRuleDefault, group trade); hooked prefix 6 bytes; pinned, 122 bytes
+function ffi_set_positional_offset  0x1b9b00  pin=0  status=proposed  -- UI guard entry (FFI export SetPositionalOffset, group editor); hooked prefix 5 bytes; pinned, 298 bytes
+function ffi_set_region_definition  0x1b9c30  pin=0  status=proposed  -- UI guard entry (FFI export SetRegionDefinition, group editor); hooked prefix 5 bytes; pinned, 114 bytes
+function ffi_set_relation_boost_to_faction  0x1b9e70  pin=0  status=proposed  -- UI guard entry (FFI export SetRelationBoostToFaction, group conflict); hooked prefix 5 bytes; pinned, 436 bytes
+function ffi_set_sync_point_auto_release  0x1ba060  pin=0  status=proposed  -- UI guard entry (FFI export SetSyncPointAutoRelease, group orders); hooked prefix 8 bytes; pinned, 52 bytes
+function ffi_set_weapon_armed  0x1ba6d0  pin=0  status=proposed  -- UI guard entry (FFI export SetWeaponArmed, group flight); hooked prefix 5 bytes; pinned, 212 bytes
+function ffi_set_weapon_mode  0x1ba7b0  pin=0  status=proposed  -- UI guard entry (FFI export SetWeaponMode, group flight); hooked prefix 5 bytes; pinned, 217 bytes
+function ffi_spawn_local_highway_at_pos  0x1ba9a0  pin=0  status=proposed  -- UI guard entry (FFI export SpawnLocalHighwayAtPos, group editor); hooked prefix 5 bytes; pinned, 512 bytes
+function ffi_spawn_object_at_pos  0x1bad90  pin=0  status=proposed  -- UI guard entry (FFI export SpawnObjectAtPos, group cheat); hooked prefix 5 bytes; pinned, 512 bytes
+function ffi_spawn_object_at_pos2  0x1bb250  pin=0  status=proposed  -- UI guard entry (FFI export SpawnObjectAtPos2, group editor); hooked prefix 5 bytes; pinned, 512 bytes
+function ffi_spawn_region_at_pos  0x1bb830  pin=0  status=proposed  -- UI guard entry (FFI export SpawnRegionAtPos, group editor); hooked prefix 5 bytes; pinned, 512 bytes
+function ffi_start_player_activity  0x1bc530  pin=0  status=proposed  -- UI guard entry (FFI export StartPlayerActivity, group flight); hooked prefix 6 bytes; pinned, 123 bytes
+function ffi_start_research  0x1bc5b0  pin=0  status=proposed  -- UI guard entry (FFI export StartResearch, group conflict); hooked prefix 6 bytes; pinned, 114 bytes
+function ffi_stop_player_activity  0x1bcaf0  pin=0  status=proposed  -- UI guard entry (FFI export StopPlayerActivity, group flight); hooked prefix 6 bytes; pinned, 123 bytes
+rva ffi_toggle_auto_pilot  0x1bcbc0  status=proposed  -- UI guard entry (FFI export ToggleAutoPilot, group flight); hooked prefix 7 bytes; pinned, 23 bytes
+rva ffi_toggle_flight_assist  0x1bcbf0  status=proposed  -- UI guard entry (FFI export ToggleFlightAssist, group flight); hooked prefix 7 bytes; pinned, 20 bytes
+function ffi_trigger_comp_slot_animation  0x1bcd20  pin=0  status=proposed  -- UI guard entry (FFI export TriggerCompSlotAnimation, group flight); hooked prefix 6 bytes; pinned, 111 bytes
+function ffi_update_blacklist2  0x1bd910  pin=0  status=proposed  -- UI guard entry (FFI export UpdateBlacklist2, group faction); hooked prefix 5 bytes; pinned, 161 bytes
+function ffi_update_fight_rule  0x1bde80  pin=0  status=proposed  -- UI guard entry (FFI export UpdateFightRule, group faction); hooked prefix 9 bytes; pinned, 148 bytes
+function ffi_update_trade_rule  0x1be7e0  pin=0  status=proposed  -- UI guard entry (FFI export UpdateTradeRule, group trade); hooked prefix 11 bytes; pinned, 114 bytes
+function ffi_add_build_task6  0x1c1950  pin=0  status=proposed  -- UI guard entry (FFI export AddBuildTask6, group build); hooked prefix 5 bytes; pinned, 512 bytes
+function ffi_cancel_construction  0x1c3020  pin=0  status=proposed  -- UI guard entry (FFI export CancelConstruction, group build); hooked prefix 5 bytes; pinned, 163 bytes
+function ffi_extend_build_plot  0x1c4a10  pin=0  status=proposed  -- UI guard entry (FFI export ExtendBuildPlot, group build); hooked prefix 5 bytes; pinned, 203 bytes
+function ffi_force_build_completion  0x1c4ae0  pin=0  status=proposed  -- UI guard entry (FFI export ForceBuildCompletion, group cheat); hooked prefix 5 bytes; pinned, 224 bytes
+function ffi_pay_build_plot_size  0x1d9420  pin=0  status=proposed  -- UI guard entry (FFI export PayBuildPlotSize, group build); hooked prefix 5 bytes; pinned, 279 bytes
+function ffi_remove_build_plot2  0x1d9820  pin=0  status=proposed  -- UI guard entry (FFI export RemoveBuildPlot2, group build); hooked prefix 5 bytes; pinned, 86 bytes
+function ffi_remove_build_storage  0x1d9910  pin=0  status=proposed  -- UI guard entry (FFI export RemoveBuildStorage, group build); hooked prefix 5 bytes; pinned, 128 bytes
+function ffi_reserve_build_plot  0x1da420  pin=0  status=proposed  -- UI guard entry (FFI export ReserveBuildPlot, group build); hooked prefix 7 bytes; pinned, 512 bytes
+function ffi_set_build_task_transferred_money  0x1dbfb0  pin=0  status=proposed  -- UI guard entry (FFI export SetBuildTaskTransferredMoney, group trade); hooked prefix 5 bytes; pinned, 121 bytes
+function ffi_set_container_build_method  0x1dc680  pin=0  status=proposed  -- UI guard entry (FFI export SetContainerBuildMethod, group trade); hooked prefix 5 bytes; pinned, 251 bytes
+function ffi_set_container_build_price_factor  0x1dc9e0  pin=0  status=proposed  -- UI guard entry (FFI export SetContainerBuildPriceFactor, group trade); hooked prefix 5 bytes; pinned, 375 bytes
+function ffi_set_defensible_loadout_level  0x1dcb60  pin=0  status=proposed  -- UI guard entry (FFI export SetDefensibleLoadoutLevel, group fleet); hooked prefix 5 bytes; pinned, 136 bytes
+function ffi_set_faction_build_method  0x1dcbf0  pin=0  status=proposed  -- UI guard entry (FFI export SetFactionBuildMethod, group faction); hooked prefix 9 bytes; pinned, 40 bytes
+function ffi_set_station_module_loadout_level  0x1dcfd0  pin=0  status=proposed  -- UI guard entry (FFI export SetStationModuleLoadoutLevel, group build); hooked prefix 5 bytes; pinned, 143 bytes
+function ffi_add_trade_ware  0x1de210  pin=0  status=proposed  -- UI guard entry (FFI export AddTradeWare, group trade); hooked prefix 5 bytes; pinned, 378 bytes
+function ffi_cancel_player_involved_trade_deal  0x1de8e0  pin=0  status=proposed  -- UI guard entry (FFI export CancelPlayerInvolvedTradeDeal, group build); hooked prefix 5 bytes; pinned, 512 bytes
+function ffi_claim_ship  0x1df300  pin=0  status=proposed  -- UI guard entry (FFI export ClaimShip, group assets); hooked prefix 5 bytes; pinned, 512 bytes
+function ffi_clear_container_buy_limit_override  0x1df5d0  pin=0  status=proposed  -- UI guard entry (FFI export ClearContainerBuyLimitOverride, group trade); hooked prefix 5 bytes; pinned, 317 bytes
+function ffi_clear_container_sell_limit_override  0x1df710  pin=0  status=proposed  -- UI guard entry (FFI export ClearContainerSellLimitOverride, group trade); hooked prefix 5 bytes; pinned, 317 bytes
+function ffi_dismantle_ship_mod  0x1df850  pin=0  status=proposed  -- UI guard entry (FFI export DismantleShipMod, group assets); hooked prefix 5 bytes; pinned, 307 bytes
+function ffi_drop_cargo  0x1df990  pin=0  status=proposed  -- UI guard entry (FFI export DropCargo, group flight); hooked prefix 5 bytes; pinned, 512 bytes
+function ffi_get_current_build_progress  0x1e4580  pin=0  status=proposed  -- GetCurrentBuildProgress (comment only)
+function ffi_install_ship_mod  0x1ed620  pin=0  status=proposed  -- UI guard entry (FFI export InstallShipMod, group assets); hooked prefix 5 bytes; pinned, 332 bytes
+function ffi_put_ship_into_storage  0x1ef270  pin=0  status=proposed  -- UI guard entry (FFI export PutShipIntoStorage, group assets); hooked prefix 5 bytes; pinned, 177 bytes
+function ffi_remove_ship_trade_loop_cargo_reservation_override  0x1ef330  pin=0  status=proposed  -- UI guard entry (FFI export RemoveShipTradeLoopCargoReservationOverride, group trade); hooked prefix 6 bytes; pinned, 75 bytes
+function ffi_remove_trade_ware  0x1ef470  pin=0  status=proposed  -- UI guard entry (FFI export RemoveTradeWare, group trade); hooked prefix 5 bytes; pinned, 317 bytes
+function ffi_request_ship_from_internal_storage2  0x1ef5b0  pin=0  status=proposed  -- UI guard entry (FFI export RequestShipFromInternalStorage2, group assets); hooked prefix 5 bytes; pinned, 342 bytes
+function ffi_request_dock_at  0x1ef750  pin=0  status=proposed  -- UI guard entry (FFI export RequestDockAt, group flight); hooked prefix 5 bytes; pinned, 186 bytes
+function ffi_request_dock_at_reason  0x1ef810  pin=0  status=proposed  -- UI guard entry (FFI export RequestDockAtReason, group flight); hooked prefix 5 bytes; pinned, 330 bytes
+function ffi_sell_player_ship  0x1ef960  pin=0  status=proposed  -- UI guard entry (FFI export SellPlayerShip, group assets); hooked prefix 5 bytes; pinned, 512 bytes
+function ffi_set_container_buy_limit_override  0x1f0040  pin=0  status=proposed  -- UI guard entry (FFI export SetContainerBuyLimitOverride, group trade); hooked prefix 5 bytes; pinned, 467 bytes
+function ffi_set_container_global_price_factor  0x1f0350  pin=0  status=proposed  -- UI guard entry (FFI export SetContainerGlobalPriceFactor, group trade); hooked prefix 5 bytes; pinned, 394 bytes
+function ffi_set_container_sell_limit_override  0x1f04e0  pin=0  status=proposed  -- UI guard entry (FFI export SetContainerSellLimitOverride, group trade); hooked prefix 5 bytes; pinned, 467 bytes
+function ffi_set_container_trade_rule  0x1f06c0  pin=0  status=proposed  -- UI guard entry (FFI export SetContainerTradeRule, group trade); hooked prefix 5 bytes; pinned, 512 bytes
+function ffi_set_container_ware_is_buyable  0x1f0970  pin=0  status=proposed  -- UI guard entry (FFI export SetContainerWareIsBuyable, group trade); hooked prefix 5 bytes; pinned, 468 bytes
+function ffi_set_container_ware_is_sellable  0x1f0b50  pin=0  status=proposed  -- UI guard entry (FFI export SetContainerWareIsSellable, group trade); hooked prefix 5 bytes; pinned, 468 bytes
+function ffi_set_container_workforce_fill_capacity  0x1f0d30  pin=0  status=proposed  -- UI guard entry (FFI export SetContainerWorkforceFillCapacity, group trade); hooked prefix 5 bytes; pinned, 311 bytes
+function ffi_set_ship_stance  0x1f0ea0  pin=0  status=proposed  -- UI guard entry (FFI export SetShipStance, group fleet); hooked prefix 5 bytes; pinned, 464 bytes
+function ffi_set_ship_trade_loop_cargo_reservation_override  0x1f1070  pin=0  status=proposed  -- UI guard entry (FFI export SetShipTradeLoopCargoReservationOverride, group trade); hooked prefix 5 bytes; pinned, 79 bytes
+function ffi_set_supply_manual  0x1f1340  pin=0  status=proposed  -- UI guard entry (FFI export SetSupplyManual, group trade); hooked prefix 5 bytes; pinned, 294 bytes
+function ffi_spawn_station_at_pos  0x1f1520  pin=0  status=proposed  -- UI guard entry (FFI export SpawnStationAtPos, group editor); hooked prefix 5 bytes; pinned, 512 bytes
+function ffi_take_ship_from_internal_storage  0x1f1db0  pin=0  status=proposed  -- UI guard entry (FFI export TakeShipFromInternalStorage, group assets); hooked prefix 5 bytes; pinned, 346 bytes
+function ffi_undock_player_ship  0x1f1f10  pin=0  status=proposed  -- UI guard entry (FFI export UndockPlayerShip, group flight); hooked prefix 6 bytes; pinned, 18 bytes
+function ffi_update_production  0x1f20a0  pin=0  status=proposed  -- UI guard entry (FFI export UpdateProduction, group build); hooked prefix 5 bytes; pinned, 253 bytes
+function ffi_update_production_trade_offers  0x1f21a0  pin=0  status=proposed  -- UI guard entry (FFI export UpdateProductionTradeOffers, group trade); hooked prefix 5 bytes; pinned, 120 bytes
+function ffi_update_supply_overrides  0x1f2220  pin=0  status=proposed  -- UI guard entry (FFI export UpdateSupplyOverrides, group trade); hooked prefix 5 bytes; pinned, 112 bytes
+function ffi_add_fleet_unit_subordinate  0x1f2c80  pin=0  status=proposed  -- UI guard entry (FFI export AddFleetUnitSubordinate, group fleet); hooked prefix 5 bytes; pinned, 279 bytes
+function ffi_adjust_order  0x1f2da0  pin=0  status=proposed  -- UI guard entry (FFI export AdjustOrder, group orders); hooked prefix 5 bytes; pinned, 195 bytes
+function ffi_assign_hired_actor  0x1f2e70  pin=0  status=proposed  -- UI guard entry (FFI export AssignHiredActor, group assets); hooked prefix 5 bytes; pinned, 512 bytes
+function ffi_create_deploy_to_station_order  0x1f37b0  pin=0  status=proposed  -- UI guard entry (FFI export CreateDeployToStationOrder, group orders); hooked prefix 5 bytes; pinned, 256 bytes
+function ffi_create_npc_from_person  0x1f38b0  pin=0  status=proposed  -- UI guard entry (FFI export CreateNPCFromPerson, group assets); hooked prefix 5 bytes; pinned, 512 bytes
+function ffi_create_order3  0x1f3b30  pin=0  status=proposed  -- UI guard entry (FFI export CreateOrder3, group orders); hooked prefix 5 bytes; pinned, 459 bytes
+function ffi_create_order  0x1f3d20  pin=0  status=proposed  -- UI guard entry (FFI export CreateOrder, group orders); hooked prefix 7 bytes; pinned, 22 bytes
+function ffi_enable_order  0x1f3d40  pin=0  status=proposed  -- UI guard entry (FFI export EnableOrder, group orders); hooked prefix 5 bytes; pinned, 204 bytes
+function ffi_enable_planned_default_order  0x1f3e10  pin=0  status=proposed  -- UI guard entry (FFI export EnablePlannedDefaultOrder, group orders); hooked prefix 5 bytes; pinned, 229 bytes
+function ffi_get_num_orders  0x1f7370  pin=0  status=proposed  -- GetNumOrders: the queue's length (+0x4b0); pinned, 0xae bytes; called to predict a create's index
+function ffi_perform_crew_exchange2  0x1fdb00  pin=0  status=proposed  -- UI guard entry (FFI export PerformCrewExchange2, group assets); hooked prefix 5 bytes; pinned, 186 bytes
+function ffi_reassign_controllable_to_fleet_unit  0x1fde00  pin=0  status=proposed  -- UI guard entry (FFI export ReassignControllableToFleetUnit, group fleet); hooked prefix 5 bytes; pinned, 270 bytes
+function ffi_reassign_people  0x1fe030  pin=0  status=proposed  -- UI guard entry (FFI export ReassignPeople, group assets); hooked prefix 5 bytes; pinned, 99 bytes
+function ffi_release_detached_subordinate_group  0x1fe300  pin=0  status=proposed  -- UI guard entry (FFI export ReleaseDetachedSubordinateGroup, group fleet); hooked prefix 5 bytes; pinned, 169 bytes
+function ffi_release_person_from_crew_transfer  0x1fe3b0  pin=0  status=proposed  -- UI guard entry (FFI export ReleasePersonFromCrewTransfer, group assets); hooked prefix 5 bytes; pinned, 327 bytes
+function ffi_release_order_sync_point_from_order  0x1fe500  pin=0  status=proposed  -- UI guard entry (FFI export ReleaseOrderSyncPointFromOrder, group orders); hooked prefix 5 bytes; pinned, 320 bytes
+function ffi_remove_all_orders  0x1fe640  pin=0  status=proposed  -- UI guard entry (FFI export RemoveAllOrders, group orders); hooked prefix 5 bytes; pinned, 130 bytes
+function ffi_remove_all_orders2  0x1fe6d0  pin=0  status=proposed  -- UI guard entry (FFI export RemoveAllOrders2, group orders); hooked prefix 5 bytes; pinned, 152 bytes
+function ffi_remove_commander2  0x1fe770  pin=0  status=proposed  -- UI guard entry (FFI export RemoveCommander2, group fleet); hooked prefix 5 bytes; pinned, 151 bytes
+function ffi_remove_default_order_failure  0x1fe820  pin=0  status=proposed  -- UI guard entry (FFI export RemoveDefaultOrderFailure, group orders); hooked prefix 5 bytes; pinned, 125 bytes
+function ffi_remove_fleet_unit  0x1fe8a0  pin=0  status=proposed  -- UI guard entry (FFI export RemoveFleetUnit, group fleet); hooked prefix 5 bytes; pinned, 204 bytes
+function ffi_remove_order2  0x1fe9d0  pin=0  status=proposed  -- UI guard entry (FFI export RemoveOrder2, group orders); hooked prefix 5 bytes; pinned, 214 bytes
+function ffi_remove_order  0x1feab0  pin=0  status=proposed  -- UI guard entry (FFI export RemoveOrder, group orders); hooked prefix 9 bytes; pinned, 19 bytes
+function ffi_remove_order_failure  0x1fead0  pin=0  status=proposed  -- UI guard entry (FFI export RemoveOrderFailure, group orders); hooked prefix 5 bytes; pinned, 395 bytes
+function ffi_remove_order_sync_point_id  0x1fec60  pin=0  status=proposed  -- UI guard entry (FFI export RemoveOrderSyncPointID, group orders); hooked prefix 5 bytes; pinned, 275 bytes
+function ffi_remove_person  0x1fed80  pin=0  status=proposed  -- UI guard entry (FFI export RemovePerson, group assets); hooked prefix 5 bytes; pinned, 325 bytes
+function ffi_remove_planned_default_order  0x1feed0  pin=0  status=proposed  -- UI guard entry (FFI export RemovePlannedDefaultOrder, group orders); hooked prefix 5 bytes; pinned, 150 bytes
+function ffi_reset_order  0x1fef70  pin=0  status=proposed  -- UI guard entry (FFI export ResetOrder, group orders); hooked prefix 5 bytes; pinned, 279 bytes
+function ffi_reset_order_loop  0x1ff090  pin=0  status=proposed  -- UI guard entry (FFI export ResetOrderLoop, group orders); hooked prefix 5 bytes; pinned, 126 bytes
+function ffi_reset_response_to_signal_for_controllable  0x1ff110  pin=0  status=proposed  -- UI guard entry (FFI export ResetResponseToSignalForControllable, group fleet); hooked prefix 5 bytes; pinned, 185 bytes
+function ffi_set_controllable_blacklist  0x1ff590  pin=0  status=proposed  -- UI guard entry (FFI export SetControllableBlacklist, group fleet); hooked prefix 5 bytes; pinned, 345 bytes
+function ffi_set_controllable_fight_rule  0x1ff6f0  pin=0  status=proposed  -- UI guard entry (FFI export SetControllableFightRule, group fleet); hooked prefix 5 bytes; pinned, 343 bytes
+function ffi_set_current_loop_order  0x1ff850  pin=0  status=proposed  -- UI guard entry (FFI export SetCurrentLoopOrder, group orders); hooked prefix 5 bytes; pinned, 183 bytes
+function ffi_set_default_response_to_signal_for_controllable  0x1ff910  pin=0  status=proposed  -- UI guard entry (FFI export SetDefaultResponseToSignalForControllable, group fleet); hooked prefix 5 bytes; pinned, 82 bytes
+function ffi_set_entity_to_post  0x1ffa00  pin=0  status=proposed  -- UI guard entry (FFI export SetEntityToPost, group fleet); hooked prefix 5 bytes; pinned, 382 bytes
+function ffi_set_fleet_logo  0x1ffb80  pin=0  status=proposed  -- UI guard entry (FFI export SetFleetLogo, group fleet); hooked prefix 5 bytes; pinned, 263 bytes
+function ffi_set_fleet_management  0x1ffc90  pin=0  status=proposed  -- UI guard entry (FFI export SetFleetManagement, group fleet); hooked prefix 5 bytes; pinned, 445 bytes
+function ffi_set_fleet_name  0x1ffe50  pin=0  status=proposed  -- UI guard entry (FFI export SetFleetName, group fleet); hooked prefix 5 bytes; pinned, 300 bytes
+function ffi_set_fleet_unit_commander  0x1fff80  pin=0  status=proposed  -- UI guard entry (FFI export SetFleetUnitCommander, group fleet); hooked prefix 5 bytes; pinned, 282 bytes
+function ffi_set_fleet_unit_loadout  0x2000a0  pin=0  status=proposed  -- UI guard entry (FFI export SetFleetUnitLoadout, group fleet); hooked prefix 5 bytes; pinned, 157 bytes
+function ffi_set_fleet_unit_subordinate_group_assignment  0x2002d0  pin=0  status=proposed  -- UI guard entry (FFI export SetFleetUnitSubordinateGroupAssignment, group fleet); hooked prefix 5 bytes; pinned, 373 bytes
+function ffi_set_order_loop  0x200640  pin=0  status=proposed  -- UI guard entry (FFI export SetOrderLoop, group orders); hooked prefix 5 bytes; pinned, 148 bytes
+function ffi_set_order_sync_point_id  0x2006e0  pin=0  status=proposed  -- UI guard entry (FFI export SetOrderSyncPointID, group orders); hooked prefix 5 bytes; pinned, 273 bytes
+function ffi_set_subordinate_group_assignment  0x200800  pin=0  status=proposed  -- UI guard entry (FFI export SetSubordinateGroupAssignment, group fleet); hooked prefix 5 bytes; pinned, 475 bytes
+function ffi_set_subordinate_group_attack_on_sight  0x2009e0  pin=0  status=proposed  -- UI guard entry (FFI export SetSubordinateGroupAttackOnSight, group fleet); hooked prefix 5 bytes; pinned, 188 bytes
+function ffi_set_subordinate_group_dock_at_commander  0x200aa0  pin=0  status=proposed  -- UI guard entry (FFI export SetSubordinateGroupDockAtCommander, group fleet); hooked prefix 5 bytes; pinned, 162 bytes
+function ffi_set_subordinate_group_protected_location  0x200b50  pin=0  status=proposed  -- UI guard entry (FFI export SetSubordinateGroupProtectedLocation, group fleet); hooked prefix 5 bytes; pinned, 343 bytes
+function ffi_set_subordinate_group_reinforce_fleet  0x200cb0  pin=0  status=proposed  -- UI guard entry (FFI export SetSubordinateGroupReinforceFleet, group fleet); hooked prefix 5 bytes; pinned, 188 bytes
+function ffi_set_subordinate_group_respond_to_distress_calls  0x200d70  pin=0  status=proposed  -- UI guard entry (FFI export SetSubordinateGroupRespondToDistressCalls, group fleet); hooked prefix 5 bytes; pinned, 188 bytes
+function ffi_set_subordinate_group_resupply_at_fleet  0x200e30  pin=0  status=proposed  -- UI guard entry (FFI export SetSubordinateGroupResupplyAtFleet, group fleet); hooked prefix 5 bytes; pinned, 188 bytes
+function ffi_set_sync_point_auto_release_from_order  0x200ef0  pin=0  status=proposed  -- UI guard entry (FFI export SetSyncPointAutoReleaseFromOrder, group orders); hooked prefix 5 bytes; pinned, 268 bytes
+function ffi_signal_object_with_npc_seed  0x2014c0  pin=0  status=proposed  -- UI guard entry (FFI export SignalObjectWithNPCSeed, group missions); hooked prefix 7 bytes; pinned, 512 bytes
+function ffi_signal_object_with_npc_seed_and_mission_id  0x201720  pin=0  status=proposed  -- UI guard entry (FFI export SignalObjectWithNPCSeedAndMissionID, group missions); hooked prefix 7 bytes; pinned, 512 bytes
+function ffi_abort_boarding_operation  0x217330  pin=0  status=proposed  -- UI guard entry (FFI export AbortBoardingOperation, group conflict); hooked prefix 5 bytes; pinned, 377 bytes
+function ffi_add_attacker_to_boarding_operation  0x2174b0  pin=0  status=proposed  -- UI guard entry (FFI export AddAttackerToBoardingOperation, group conflict); hooked prefix 5 bytes; pinned, 512 bytes
+function ffi_create_boarding_operation  0x217ea0  pin=0  status=proposed  -- UI guard entry (FFI export CreateBoardingOperation, group conflict); hooked prefix 5 bytes; pinned, 449 bytes
+function ffi_dismantle_grouped_weapon_mod  0x218070  pin=0  status=proposed  -- UI guard entry (FFI export DismantleGroupedWeaponMod, group assets); hooked prefix 5 bytes; pinned, 512 bytes
+function ffi_dismantle_shield_mod  0x2182f0  pin=0  status=proposed  -- UI guard entry (FFI export DismantleShieldMod, group assets); hooked prefix 5 bytes; pinned, 512 bytes
+function ffi_install_grouped_weapon_mod  0x221380  pin=0  status=proposed  -- UI guard entry (FFI export InstallGroupedWeaponMod, group assets); hooked prefix 5 bytes; pinned, 187 bytes
+function ffi_install_shield_mod  0x2218d0  pin=0  status=proposed  -- UI guard entry (FFI export InstallShieldMod, group assets); hooked prefix 5 bytes; pinned, 187 bytes
+function ffi_launch_laser_tower  0x222db0  pin=0  status=proposed  -- UI guard entry (FFI export LaunchLaserTower, group flight); hooked prefix 5 bytes; pinned, 512 bytes
+function ffi_launch_mine  0x223030  pin=0  status=proposed  -- UI guard entry (FFI export LaunchMine, group flight); hooked prefix 5 bytes; pinned, 512 bytes
+function ffi_launch_nav_beacon  0x2232a0  pin=0  status=proposed  -- UI guard entry (FFI export LaunchNavBeacon, group flight); hooked prefix 5 bytes; pinned, 512 bytes
+function ffi_launch_resource_probe  0x223520  pin=0  status=proposed  -- UI guard entry (FFI export LaunchResourceProbe, group flight); hooked prefix 5 bytes; pinned, 512 bytes
+function ffi_launch_satellite  0x2237a0  pin=0  status=proposed  -- UI guard entry (FFI export LaunchSatellite, group flight); hooked prefix 5 bytes; pinned, 512 bytes
+function ffi_remove_attacker_from_boarding_operation  0x223a20  pin=0  status=proposed  -- UI guard entry (FFI export RemoveAttackerFromBoardingOperation, group conflict); hooked prefix 5 bytes; pinned, 121 bytes
+function ffi_set_all_drones_armed  0x223aa0  pin=0  status=proposed  -- UI guard entry (FFI export SetAllDronesArmed, group flight); hooked prefix 5 bytes; pinned, 189 bytes
+function ffi_set_all_missile_turret_modes  0x223b60  pin=0  status=proposed  -- UI guard entry (FFI export SetAllMissileTurretModes, group flight); hooked prefix 5 bytes; pinned, 224 bytes
+function ffi_set_all_missile_turrets_armed  0x223c40  pin=0  status=proposed  -- UI guard entry (FFI export SetAllMissileTurretsArmed, group flight); hooked prefix 5 bytes; pinned, 144 bytes
+function ffi_set_all_non_missile_turret_modes  0x223cd0  pin=0  status=proposed  -- UI guard entry (FFI export SetAllNonMissileTurretModes, group flight); hooked prefix 5 bytes; pinned, 438 bytes
+function ffi_set_all_non_missile_turrets_armed  0x223e90  pin=0  status=proposed  -- UI guard entry (FFI export SetAllNonMissileTurretsArmed, group flight); hooked prefix 5 bytes; pinned, 366 bytes
+function ffi_set_allowed_weapon_systems  0x224000  pin=0  status=proposed  -- UI guard entry (FFI export SetAllowedWeaponSystems, group flight); hooked prefix 5 bytes; pinned, 108 bytes
+function ffi_set_all_turret_modes  0x224220  pin=0  status=proposed  -- UI guard entry (FFI export SetAllTurretModes, group flight); hooked prefix 5 bytes; pinned, 370 bytes
+function ffi_set_all_turrets_armed  0x2243a0  pin=0  status=proposed  -- UI guard entry (FFI export SetAllTurretsArmed, group flight); hooked prefix 5 bytes; pinned, 137 bytes
+function ffi_set_defensible_active_weapon_group  0x224430  pin=0  status=proposed  -- UI guard entry (FFI export SetDefensibleActiveWeaponGroup, group flight); hooked prefix 5 bytes; pinned, 141 bytes
+function ffi_set_drone_mode  0x2244c0  pin=0  status=proposed  -- UI guard entry (FFI export SetDroneMode, group flight); hooked prefix 5 bytes; pinned, 281 bytes
+function ffi_set_drone_type_armed  0x2245e0  pin=0  status=proposed  -- UI guard entry (FFI export SetDroneTypeArmed, group flight); hooked prefix 5 bytes; pinned, 206 bytes
+function ffi_set_turret_group_armed  0x2246b0  pin=0  status=proposed  -- UI guard entry (FFI export SetTurretGroupArmed, group flight); hooked prefix 5 bytes; pinned, 512 bytes
+function ffi_set_turret_group_mode2  0x224920  pin=0  status=proposed  -- UI guard entry (FFI export SetTurretGroupMode2, group flight); hooked prefix 5 bytes; pinned, 512 bytes
+function ffi_set_weapon_group  0x224ba0  pin=0  status=proposed  -- UI guard entry (FFI export SetWeaponGroup, group flight); hooked prefix 5 bytes; pinned, 200 bytes
+function ffi_start_boarding_operation  0x224c70  pin=0  status=proposed  -- UI guard entry (FFI export StartBoardingOperation, group conflict); hooked prefix 5 bytes; pinned, 377 bytes
+function ffi_update_attacker_of_boarding_operation  0x224df0  pin=0  status=proposed  -- UI guard entry (FFI export UpdateAttackerOfBoardingOperation, group conflict); hooked prefix 5 bytes; pinned, 512 bytes
+function ffi_update_boarding_operation  0x2254f0  pin=0  status=proposed  -- UI guard entry (FFI export UpdateBoardingOperation, group conflict); hooked prefix 5 bytes; pinned, 391 bytes
+function ffi_abort_active_diplomacy_action_operation  0x225680  pin=0  status=proposed  -- UI guard entry (FFI export AbortActiveDiplomacyActionOperation, group conflict); hooked prefix 5 bytes; pinned, 499 bytes
+function ffi_set_agent_diplomacy_ship  0x22b950  pin=0  status=proposed  -- UI guard entry (FFI export SetAgentDiplomacyShip, group conflict); hooked prefix 5 bytes; pinned, 241 bytes
+function ffi_set_diplomacy_event_operation_agent  0x22bbf0  pin=0  status=proposed  -- UI guard entry (FFI export SetDiplomacyEventOperationAgent, group conflict); hooked prefix 5 bytes; pinned, 23 bytes
+function ffi_set_diplomacy_event_operation_option  0x22bd00  pin=0  status=proposed  -- UI guard entry (FFI export SetDiplomacyEventOperationOption, group conflict); hooked prefix 5 bytes; pinned, 512 bytes
+function ffi_replace_highway_spline  0x231410  pin=0  status=proposed  -- UI guard entry (FFI export ReplaceHighwaySpline, group editor); hooked prefix 5 bytes; pinned, 153 bytes
+function ffi_abort_active_terraforming_project  0x25aee0  pin=0  status=proposed  -- UI guard entry (FFI export AbortActiveTerraformingProject, group conflict); hooked prefix 5 bytes; pinned, 246 bytes
+function ffi_start_terraforming_project  0x25fba0  pin=0  status=proposed  -- UI guard entry (FFI export StartTerraformingProject, group conflict); hooked prefix 5 bytes; pinned, 477 bytes
+function ffi_cycle_next_drone_mode  0xb01e70  pin=0  status=proposed  -- UI guard entry (FFI export CycleNextDroneMode, group flight); hooked prefix 6 bytes; pinned, 84 bytes
+function ffi_cycle_turret_missile  0xb01ed0  pin=0  status=proposed  -- UI guard entry (FFI export CycleTurretMissile, group flight); hooked prefix 5 bytes; pinned, 275 bytes
+function ffi_cycle_turret_mode  0xb01ff0  pin=0  status=proposed  -- UI guard entry (FFI export CycleTurretMode, group flight); hooked prefix 7 bytes; pinned, 196 bytes
+function ffi_handle_target_mouse_click_on_radar  0xb08c30  pin=0  status=proposed  -- UI guard entry (FFI export HandleTargetMouseClickOnRadar, group flight); hooked prefix 5 bytes; pinned, 197 bytes
+function ffi_handle_target_mouse_down_on_radar  0xb08d00  pin=0  status=proposed  -- UI guard entry (FFI export HandleTargetMouseDownOnRadar, group flight); hooked prefix 9 bytes; pinned, 50 bytes
+function ffi_toggle_drones  0xb0b390  pin=0  status=proposed  -- UI guard entry (FFI export ToggleDrones, group flight); hooked prefix 6 bytes; pinned, 170 bytes
+const ffi_remove_blacklist_prefix_branch_target  0x1b6331  status=proposed  -- target of the conditional branch in RemoveBlacklist's prefix
+const ffi_remove_fight_rule_prefix_branch_target  0x1b66c1  status=proposed  -- target of the conditional branch in RemoveFightRule's prefix
+const ffi_remove_trade_rule_prefix_branch_target  0x1b6bc1  status=proposed  -- target of the conditional branch in RemoveTradeRule's prefix
+
+class ui_exports
+function get_player_speed  0xb0c0a0  pin=0  status=proposed  -- OTHR_SPEED_RVA: Lua GetPlayerSpeed, eight answers; pinned, 0x38e bytes (pin line 183)
+const get_relation_status_own_property_call_site  0xafe421  status=proposed  -- GetRelationStatus+0x91: call of 0x8c71e0 (checked, not patched)
+const get_relation_status3_own_property_call_site  0xb06517  status=proposed  -- GetRelationStatus3+0x267: call of 0x8c71e0 (checked, not patched)
+const get_relation_status4_own_property_call_site  0xb068ce  status=proposed  -- GetRelationStatus4+0x28e: call of 0x8c71e0 (checked, not patched)
+site get_player_speed_entry_site  0xb0c0a0  in=get_player_speed  status=proposed  -- original bytes (6): push rbx (REX); push rbp; push rsi; push r15; entry jumps to our stub
+
+class ui_loadout2
+const size  0xb8  status=proposed  -- the stock UI's UILoadout2 (static assert; crew at offset 168)
+
+class ui_manager
+field presenter  0x8  status=proposed  -- the UI manager's presenter
+global instance  0x6cf18f8  status=verified  -- the UI manager; +8 its presenter
+
+class ui_message
+rva by_id  0xad6ec0  status=proposed  -- the UI message of an id (UICS_MESSAGE); pinned, 0xa8 bytes
+field action_container  0x90  status=proposed  -- the message's action container (UICS_MESSAGE_CONTAINER)
+
+class ui_message_manager
+field sources_header  0x20  status=proposed  -- sources map: header node
+field node_sources_begin  0x28  status=proposed  -- a sources-map node: its vector of sources, begin
+field node_sources_end  0x30  status=proposed  -- a sources-map node: its vector of sources, end
+field sources_first  0x40  status=proposed  -- sources map: first node
+field player  0x60  status=proposed  -- the manager's player
+global instance  0x38f4c38  status=verified  -- the UI message manager pointer as its sources read it (copied by CUIController::Init)
+global origin  0x6cf2788  status=verified  -- comment only: CMessageManager's own global
+
+class ui_pos_rot
+const size  0x18  status=proposed  -- UIPosRot argument bytes copied (spec P)
+
+class ui_presenter
+function plan_cockpit  0xb3be20  pin=0  status=proposed  -- sets the game plan to cockpit and fires gameplanchange (the player sits); pinned 0x6e
+function plan_first_person  0xb3be90  pin=0  status=proposed  -- sets the game plan to first person and fires gameplanchange (on foot); pinned 0x6e
+field first_person  0x6c  status=proposed  -- game plan byte: 1 first person (on foot), 0 cockpit (IsFirstPerson)
+
+class ui_target_element
+field offset  0x20  status=proposed  -- offset in the target (16 bytes); +0x6e30 of the player
+field flag  0x31  status=proposed  -- target element flag byte; +0x6e20 of the player
+
+class ui_triggered_event
+global vtable  0x2ba6e90  status=verified  -- U::UITriggeredEvent vtable: MD takes it from any source
+
+class ui_ware_amount
+const ffi_ware_amount_size  0x10  status=proposed  -- FFI struct UIWareAmount {const char *ware; int32 amount} is 16 bytes
+
+class ui_weapon_setting
+const size  0x10  status=proposed  -- stock UI struct (ffi.cdef of menu_ship_configuration.lua): {ammo, mode}

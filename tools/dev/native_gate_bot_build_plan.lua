@@ -56,7 +56,7 @@ M.BOT_BUILD_CATEGORIES={'moduletypes_production','moduletypes_build','moduletype
  'moduletypes_radar','moduletypes_venture'}
 M.BOT_BUILD_STORAGE_MAX=8           -- storage modules at most for one kind of storage
 M.BOT_BUILD_MARGIN=1500             -- metres between a module's place and the plot's faces
-M.BOT_BUILD_SPEC_MAX=2000           -- characters: the gate takes a plan text below 2048 (lockstep_ui_build_lua.h)
+M.BOT_BUILD_SPEC_MAX=2000           -- characters: the gate takes a plan text below 2048 (presentation/ui/menus/ui_build/ui_build_lua.h)
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- The requirements.

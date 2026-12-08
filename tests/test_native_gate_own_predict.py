@@ -1,10 +1,10 @@
-"""Own-ship display prediction (lockstep_own_predict.h, stop reason 184), default off.
+"""Own-ship display prediction (presentation/render/own_predict.h, stop reason 184), default off.
 
 Covers the probe (two synthetic stock clients under LuaJIT with the real probe and a mocked gate:
 per-client arming, the OWN_PREDICT rows written at once, the status and stop rows, refusals before
 loading, nothing of it in the declared state) and the option checker's own-predict rules. The native
 half (features, models, correction policy, observe on fake engine memory, the slot-10 swap) is tested
-in C: src/native/engine/test_lockstep_own_predict.h through test_lockstep_gate.c."""
+in C: src/native/engine/presentation/render/tests/test_own_predict.h through core/tests/test_gate.c."""
 import importlib.util
 from pathlib import Path
 import re

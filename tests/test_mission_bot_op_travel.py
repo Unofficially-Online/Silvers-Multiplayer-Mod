@@ -5,6 +5,7 @@ import re
 import unittest
 
 from mission_bot_harness import ROOT, base
+from native_text import module  # noqa: E402
 
 SOURCE = ROOT / 'tools/dev/native_gate_bot_op_travel.lua'
 
@@ -273,12 +274,12 @@ class LockstepTests(unittest.TestCase):
             self.assertNotIn(name, code)
 
     def test_the_captured_calls_are_the_replay_families(self):
-        header = (ROOT / 'src/native/engine/lockstep_ui_replay.h').read_text(encoding='utf-8')
+        header = module(ROOT / 'src/native/engine/presentation/ui/replay/ui_replay.h')
         for name in ('ToggleAutoPilot', 'StartAutoPilot / StopAutoPilot', 'StartPlayerActivity'):
             self.assertIn(name, header)
         guard = (ROOT / 'tools/dev/ui_guard_inventory.py').read_text(encoding='utf-8')
         self.assertIn("'StartAutoPilot StopAutoPilot'", guard)
-        local = (ROOT / 'src/native/engine/lockstep_guidance_local.h').read_text(encoding='utf-8')
+        local = (ROOT / 'src/native/engine/determinism/creation/guidance_local.h').read_text(encoding='utf-8')
         self.assertIn('SetGuidance stays local', local)
 
 

@@ -130,7 +130,7 @@ cache entries (section 6).
 - Read in three places only (scan of all 459 functions that load GameClient): GameClass::Load 0x9ee870 and
   NewGame 0x9ed5fe: if +0x218 != 0, g_SessionSeed (0x3d19860) = +0x218 via GetForcedOrRandomSessionSeed 0x975c20
   and g_SessionSeedString = +0x220; else the gamestart's seed, else a random 32-bit value. This happens BEFORE
-  ImportDatabases (GodDB seed+'god1', JobDB seed+'jobs': the job generators of lockstep_spawn_rng.h) and before
+  ImportDatabases (GodDB seed+'god1', JobDB seed+'jobs': the job generators of determinism/random/spawn_rng.h) and before
   GodEngine::SetSeed(seed+'god2'). Load does not restore the seed from the save header (it only writes it there).
   The third reader, 0x9ebd7e (NotifyUniverseGenerated), only reports it.
 - So the gate can set +0x218/+0x220 at runtime before LoadGame and get exactly what -seed: gives; clearing them
@@ -140,7 +140,7 @@ cache entries (section 6).
 4. ARMING THE GATE LATE                                                                                      [H]
 - Late arming is what the multiplayer profile already does: the probe loads the gate with package.loadlib when
   the session starts, minutes after X4's start (lobby form, LobbyGame.take). The pin checks do not depend on when
-  or how the DLL came in: verify() (lockstep_gate.c) checks the running image's headers (TimeDateStamp,
+  or how the DLL came in: verify() (core/gate.c) checks the running image's headers (TimeDateStamp,
   SizeOfImage), the SHA-256 of the X4.exe file the module was loaded from (the Steam install's X4.exe is the
   same file the views hard-link) and per-site byte hashes in memory. The Steam overlay hooks system DLLs, not
   X4.exe code.
@@ -172,7 +172,7 @@ cache entries (section 6).
 5. BACK TO SINGLE PLAYER                                                                                     [H]
 Not in the same process. The gate is one-shot: start_gate sets `used` and never clears it (a second start returns
 10), pins its own module (GET_MODULE_HANDLE_EX_FLAG_PIN), keeps its thunk pages, and some groups create engine
-objects that outlive a load (lockstep_view_scenes.h: physics scenes C..H registered where Scene::Step finds every
+objects that outlive a load (determinism/attention/view_scenes.h: physics scenes C..H registered where Scene::Step finds every
 scene; view points). About 400 module headers would each need a reset path, plus the engine globals the in-place
 steps change (folder, seed, config overrides, log, debug filter). One restart after the session is acceptable: the
 session ends with X4 quitting (as --close-when-over does), the helper takes the session files out of the menu

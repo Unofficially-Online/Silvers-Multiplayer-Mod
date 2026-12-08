@@ -47,7 +47,7 @@
 --   farther than M.BOT_FIGHT_RANGE or in another sector: the autopilot to it (StartAutoPilot, captured), guns off, and
 --   the close-in's last distance forgotten (a turn_back measured against a reading before the flight was spurious)
 --   within M.TARGETING_MATCH_RANGE of a ship: match speed (input state 0x5b held, the stock key's state; captured with
---   the flight keys, read per scope: lockstep_ui_replay.h) so that a fleeing trader stays in the guns' reach; the hold
+--   the flight keys, read per scope: presentation/ui/replay/ui_replay.h) so that a fleeing trader stays in the guns' reach; the hold
 --   rides the bot's own throttle-key slot (B.key), so a throttle tap, the hold's end (two reading intervals after the
 --   last reading that renewed it) and the bot's stop all let it go
 --   otherwise: the close-in by the throttle keys (ctx.close_in), guns on (aim assist)

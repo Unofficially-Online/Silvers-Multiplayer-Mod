@@ -164,7 +164,7 @@ def main():
     p.add_argument('--path-transforms', choices=('sim',), help="the Linux gate: pathing reads simulation transforms at the pass time where a wreck is in the chain (Windows' default native_gate_path_transforms)")
     p.add_argument('--wreck-clock-rows', type=int, nargs=2, metavar=('FIRST', 'LAST'), help='WRECK_CLOCK rows in these ticks (diagnostic)')
     p.add_argument('--death-all-rows', action='store_true', help='DEATH_ALL_ROW rows: each keyed death, its time argument and thread clock (diagnostic, with --death-all)')
-    p.add_argument('--death-all', action='store_true', help="native_gate_death_rng = 'all': every ship's death draws keyed by tick and portable key (both gates; lockstep_death_all.h)")
+    p.add_argument('--death-all', action='store_true', help="native_gate_death_rng = 'all': every ship's death draws keyed by tick and portable key (both gates; determinism/random/death_all.h)")
     p.add_argument('--session-md', action='store_true', help="the default stack's MD scripts and stock MD/AI script patches without "
                    "its Lua (a mixed session's Linux bundle: every client runs the same scripts)")
     p.add_argument('--path-budget', type=int, metavar='N', help="the pathing round robin by count: N full agent updates per batch "
@@ -730,7 +730,7 @@ def main():
     if args.session_clients:
         # Protocol 3 input multiplexer (pilot, orders and hit claim sections share one blob).
         shutil.copy2(root/'tools/dev/native_gate_inputs_core.lua',args.out/'ui/native_gate_inputs_core.lua')
-        # Relayed UI FFI calls' section codec (native_gate_ui_relay, lockstep_ui_exports.h).
+        # Relayed UI FFI calls' section codec (native_gate_ui_relay, presentation/ui/replay/ui_exports.h).
         shutil.copy2(root/'tools/dev/native_gate_ffi_relay_core.lua',args.out/'ui/native_gate_ffi_relay_core.lua')
         ui_files = 'ui/native_gate_inputs_core.lua\nui/native_gate_ffi_relay_core.lua\n'+ui_files
     # The session defaults (native_gate_defaults.lua): a battle snapshot session on the Windows gate runs the default stack;

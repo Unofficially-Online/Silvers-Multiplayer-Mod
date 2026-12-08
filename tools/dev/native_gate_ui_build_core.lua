@@ -1,5 +1,5 @@
 -- UI replay families 'build' and 'assets', Lua half (native_gate_ui_replay lists them, default off; they need
--- native_gate_ui_guard; src/native/engine/lockstep_ui_build.h, reports/LOCKSTEP-UI-BUILD-20261101.txt).
+-- native_gate_ui_guard; src/native/engine/presentation/ui/menus/ui_build.h, reports/LOCKSTEP-UI-BUILD-20261101.txt).
 -- The native half claims the stock FFI entries (AddBuildTask6, the plots, crew, ships, mods) at the guard's hooks and
 -- keeps one batch per frame of this client's slot. This half adds what is Lua: SetComponentName, and inside a commit
 -- scope (a stock menu function that pays and builds in one click) the money calls and the shipyard's repair signal, as
@@ -8,9 +8,9 @@
 X4LAN_UI_BUILD_CORE={}
 local K=X4LAN_UI_BUILD_CORE
 local function pack(...) return {n=select('#',...),...} end   -- LuaJIT without the 5.2 extensions has no table.pack
-K.FAMILY={build=4096,assets=8192}   -- lockstep_pilot_inputs.h UIREP_FAMILY_BUILD / _ASSETS
-K.OP_PART=0x50                      -- lockstep_ui_replay.h UIBUILD_OP_PART: a part of a batch
--- Lua records by their wire number (lockstep_ui_build.h uibuild_lua_family) and the family each belongs to.
+K.FAMILY={build=4096,assets=8192}   -- players/input/pilot_inputs.h UIREP_FAMILY_BUILD / _ASSETS
+K.OP_PART=0x50                      -- presentation/ui/replay/ui_replay.h UIBUILD_OP_PART: a part of a batch
+-- Lua records by their wire number (presentation/ui/menus/ui_build.h uibuild_lua_family) and the family each belongs to.
 K.LUA={'TransferPlayerMoneyTo','TransferMoneyToPlayer','SetComponentName','SignalObject'}
 K.LUA_FAMILY={'build','build','assets','build'}
 K.REPAIR_SIGNAL='repairs_initiate'   -- SignalObject(shipyard, 'repairs_initiate', ship, ...): md build.shiptrader repairs
@@ -35,7 +35,7 @@ K.CONSTRUCTION={['ShipConfigurationMenu.buttonConfirm']=true,['MapMenu.buttonSel
 -- CreateDeployToStationOrder, SetOrderParam, EnableOrder; the interact menu: RemoveAllOrders2, CreateOrder). Without the
 -- families the order needs the click is refused whole (a fee without its order would buy nothing).
 K.HIRE={['MapMenu.selectCV']={'orders','queue'},['InteractMenu.buttonDeployToStation']={'orders'},['script.hire']={'orders','queue'}}
-K.ORDER_FAMILY={orders=4,queue=128,trade=1024,faction=32768}   -- lockstep_pilot_inputs.h UIREP_FAMILY_ORDERS / _QUEUE / _TRADE / _FACTION
+K.ORDER_FAMILY={orders=4,queue=128,trade=1024,faction=32768}   -- players/input/pilot_inputs.h UIREP_FAMILY_ORDERS / _QUEUE / _TRADE / _FACTION
 -- The order entries native_gate_pilot_block_orders would refuse, opened when their calls are all captured.
 K.UNBLOCK={['MapMenu.orderDeployToStation']={'orders','queue'},['InteractMenu.orderDeployToStation']={'orders'},
  -- "Assign Role" of the interact menu (a ship becomes a station's trader, miner or defender, or a ship's wingman):
@@ -117,7 +117,7 @@ K.LAYOUTS={
  {'UICrewExchangeResult',24,{reason=0,person=8,partnerperson=16}},
  {'UIPosRot',24,{x=0,y=4,z=8,yaw=12,pitch=16,roll=20}},
  {'Coord3D',12,{x=0,y=4,z=8}},
- -- the station plan's module loadouts (lockstep_ui_construct.h: GetConstructionMapItemLoadout2 and X4's converter)
+ -- the station plan's module loadouts (presentation/ui/menus/ui_construct.h: GetConstructionMapItemLoadout2 and X4's converter)
  {'UILoadout',160,{weapons=0,numweapons=8,turrets=16,shields=32,engines=48,turretgroups=64,shieldgroups=80,ammo=96,units=112,software=128,
    numsoftware=136,thruster=144}},
  {'UILoadoutMacroData',32,{macro=0,upgradetypename=8,slot=16,optional=24}},

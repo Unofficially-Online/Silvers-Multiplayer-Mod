@@ -1,6 +1,6 @@
-"""Census record (native_gate_world_record, lockstep_world_hash.h world_record_write): the probe arms it beside the log and
+"""Census record (native_gate_world_record, session/world_hash.h world_record_write): the probe arms it beside the log and
 writes one record after each published capture but the first; x4ls collects the files; tools/dev/census_record_diff.py names
-the objects two clients' records disagree on. The gate's own rows and file are tested in test_lockstep_world_golden.c.
+the objects two clients' records disagree on. The gate's own rows and file are tested in session/tests/test_world_golden.c.
 Synthetic (a mocked gate under LuaJIT, files written here), no X4."""
 import io
 import sys

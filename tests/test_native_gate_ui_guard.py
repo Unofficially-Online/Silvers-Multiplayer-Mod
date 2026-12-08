@@ -1,11 +1,11 @@
-"""UI guard (lockstep_ui_guard.h, native_gate_ui_guard, default off) and the events family of the UI replay (P3, slot 1).
+"""UI guard (presentation/ui/replay/ui_guard.h, native_gate_ui_guard, default off) and the events family of the UI replay (P3, slot 1).
 
 Covers the inventory against the generated native table (and, with the pinned X4.exe of x4-re at hand, a fresh generation),
 the group lists in their four mirrors, the Lua core (the events wrappers: slot 1 captures, every client runs the stock
 function at the apply, slots 2+ refused, the probe's and the simulation's own calls untouched; the guard's log rows and
 info line; the scripted triggers), the real probe arming the guard on the mocked gate, and the option checker and the
 overlay builder. The native half (hooks, refusal values, local phases, pass, pins) is tested in C:
-src/native/engine/test_lockstep_ui_guard.h."""
+src/native/engine/presentation/ui/replay/tests/test_ui_guard.h."""
 import contextlib
 import io
 import os
@@ -16,15 +16,17 @@ import sys
 import tempfile
 import unittest
 
+from native_text import code, module  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tests'))
 sys.path.insert(0, str(ROOT/'tools/dev'))
 import test_native_gate_ui_replay as uirep  # noqa: E402
 import ui_guard_inventory as inv  # noqa: E402
 
-TABLE = (ROOT/'src/native/engine/lockstep_ui_guard_table.h').read_text(encoding='utf-8')
-GUARD_H = (ROOT/'src/native/engine/lockstep_ui_guard.h').read_text(encoding='utf-8')
-REPLAY_H = (ROOT/'src/native/engine/lockstep_ui_replay.h').read_text(encoding='utf-8')
+TABLE = (ROOT/'src/native/engine/presentation/ui/replay/ui_guard_table.h').read_text(encoding='utf-8')
+GUARD_H = module(ROOT/'src/native/engine/presentation/ui/replay/ui_guard.h')
+REPLAY_H = module(ROOT/'src/native/engine/presentation/ui/replay/ui_replay.h')
 ROW = re.compile(r'\{"(\w+)",0x([0-9a-f]+)u,UIGUARD_(FFI|LUA),UIGUARD_G_(\w+),(\d+)u,UIGUARD_RET_(\w+),(\d+),(\d+),(-?\d+),(\d+),')
 X4RE = Path(os.environ.get('X4LAN_X4RE', ROOT.parent/'x4-re'))
 
@@ -45,9 +47,9 @@ class TableTests(unittest.TestCase):
         self.assertEqual(len({r['rva'] for r in rows}), len(rows))
 
     def test_the_groups_agree_in_every_mirror(self):
-        names = re.search(r'uiguard_group_names\[UIGUARD_GROUPS\]=\{(.*?)\};', GUARD_H, re.S).group(1)
+        names = re.search(r'uiguard_group_names\[UIGUARD_GROUPS\]=\{(.*?)\};', code(GUARD_H, True), re.S).group(1)
         self.assertEqual(tuple(re.findall(r'"(\w+)"', names)), inv.GROUPS)
-        enum = re.search(r'enum \{UIGUARD_G_FLIGHT=0,(.*?)UIGUARD_GROUPS\};', GUARD_H, re.S).group(0)
+        enum = re.search(r'enum\{UIGUARD_G_FLIGHT=0,(.*?)UIGUARD_GROUPS\};', code(GUARD_H, True), re.S).group(0)
         self.assertEqual(tuple(n.lower() for n in re.findall(r'UIGUARD_G_(\w+)', enum)), inv.GROUPS)
         lua, _ = uirep.client()
         self.assertEqual(tuple(lua.eval('X4LAN_UI_REPLAY_CORE.GUARD_GROUPS').values()), inv.GROUPS)
@@ -68,7 +70,7 @@ class TableTests(unittest.TestCase):
         self.assertFalse([n for n in names if query.match(n) and n != 'GetUp'])   # GetUp: the docked menu's "Get up", an action
 
     def test_what_the_replay_hooks_itself_is_covered_by_its_family(self):
-        hooks = re.findall(r'\{"(\w+)",0x([0-9a-f]+)u,\d+,(UIREP_\w+|0),', REPLAY_H)
+        hooks = re.findall(r'\{"(\w+)",0x([0-9a-f]+)u,\d+,(UIREP_\w+|0),', code(REPLAY_H, True))
         family = {'UIREP_FAMILY_ORDERS': inv.ORDERS, 'UIREP_QUEUE_HOOK': inv.ORDERS | inv.QUEUE, 'UIREP_FAMILY_QUEUE': inv.QUEUE,
                   'UIREP_FAMILY_DOCK': inv.DOCK, 'UIREP_FAMILY_WEAPONS': inv.WEAPONS, 'UIREP_FAMILY_TRAVEL': inv.TRAVEL,
                   'UIREP_FAMILY_AUTOPILOT': inv.AUTOPILOT, 'UIREP_FAMILY_FLIGHT': inv.FLIGHT, '0': 0}
@@ -94,7 +96,7 @@ class TableTests(unittest.TestCase):
                                   'SetDroneMode': 0x2244c0, 'SetDroneTypeArmed': 0x2245e0, 'SetAllDronesArmed': 0x223aa0,
                                   'ActivateObject': 0x175930, 'SelfDestructComponent': 0x1b6f70, 'DropCargo': 0x1df990,
                                   'StartScan': 0x735000,
-                                  # the docked menu's cover and stance (lockstep_cover_slots.h)
+                                  # the docked menu's cover and stance (players/slots/cover_slots.h)
                                   'SetObjectCoverFaction': 0x1b88f0, 'SetPlayerLastCoverFaction': 0x1b8a60, 'SetShipStance': 0x1f0ea0,
                                   # the cinematic camera's helpers (#121): no export of their own, called by X4's client
                                   'CinematicActivate': 0x9fb6e0, 'CinematicLiveStream': 0x9fb870, 'CinematicTarget': 0x9fba60,
@@ -109,7 +111,7 @@ class TableTests(unittest.TestCase):
                                    'SetObjectCoverFaction', 'SetPlayerLastCoverFaction', 'SetShipStance'})
 
     def test_the_ui_only_events_agree_in_every_mirror(self):
-        native = re.search(r'uiguard_ui_only\[\]=\{(.*?)\};', GUARD_H, re.S).group(1)
+        native = re.search(r'uiguard_ui_only\[\]=\{(.*?)\};', code(GUARD_H, True), re.S).group(1)
         self.assertEqual(tuple(re.findall(r'\{"(\w*)","(\w*)"\}', native)), inv.UI_ONLY_EVENTS)
         lua, _ = uirep.client()
         self.assertEqual(tuple(tuple(e.values()) for e in lua.eval('X4LAN_UI_REPLAY_CORE.UI_ONLY').values()), inv.UI_ONLY_EVENTS)

@@ -1,5 +1,5 @@
 """The physics step's calls (native_gate_physics_calls): the probe's arming, a refusal and the status row (LuaJIT, mock
-gate: synthetic). The calls are covered by src/native/engine/test_lockstep_physics_calls.h; no X4 runs here."""
+gate: synthetic). The calls are covered by src/native/engine/determinism/physics/tests/test_physics_calls.h; no X4 runs here."""
 from pathlib import Path
 import sys
 import unittest

@@ -20,7 +20,7 @@
 --   start    StartResearch(ware, module) inside the inventory family's script scope (S.inventory.script_scope
 --            'research', the same scope as the research menu's Start button and the script op inv_research, proven
 --            for player 1 and player 2 in run hq22): the call is recorded, not run, and becomes one event of this
---            client's slot that every client applies at the same tick (lockstep_ui_inventory.h). The family's
+--            client's slot that every client applies at the same tick (players/inventory/ui_inventory.h). The family's
 --            counters say whether the click was captured or refused (row: captured / refused). Without the inventory
 --            family nothing is called (row: no_inventory_family): StartResearch outside its scope is no captured call.
 --   feedback the module's state names the research (producing, waitingforresources): started. Still idle after

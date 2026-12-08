@@ -1,5 +1,5 @@
 """The HUD weapon panel of every player as X4 shows player 1's (native_gate_hud_weapons; src/native/engine/
-lockstep_hud_weapons.h).
+presentation/ui/hud_weapons.h).
 
 Static checks: the session default and what it needs, the probe's arming and status rows, the gate's methods, tick check
 and restore, the eight call sites of the two active tests in the five UI readers, the registry's entries, the scoped look
@@ -14,6 +14,7 @@ from pathlib import Path
 import re
 import sys
 import unittest
+from native_text import code  # noqa: E402
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,28 +54,28 @@ class WiringTests(unittest.TestCase):
         self.assertLess(probe.index("log('TURRET_ASSIST_ARMED')"), probe.index("log('HUD_WEAPONS_ARMED')"))
 
     def test_the_gate_installs_checks_and_restores_the_sites(self):
-        gate = (ENGINE / 'lockstep_gate.c').read_text(encoding='utf-8')
+        gate = (ENGINE / 'core/gate.c').read_text(encoding='utf-8')
         for method in ('hud_weapons', 'hud_weapons_status'):
             self.assertIn('METHOD(%s);' % method, gate)
-        self.assertIn('#include "lockstep_hud_weapons.h"', gate)
-        self.assertIn('if(hudw_installed && !hudw_check()) {finish(HUDW_STOP_REASON);', gate)
+        self.assertIn('#include "presentation/ui/hud_weapons.h"', gate)
+        self.assertIn(code('if(hudw_installed && !hudw_check()) {finish(HUDW_STOP_REASON);'), code(gate))
         self.assertIn('    hudw_uninstall();\n', gate)
-        self.assertIn('if(hudw_installed) stats.restored=0;', gate)
-        module = (ENGINE / 'lockstep_hud_weapons.h').read_text(encoding='utf-8')
+        self.assertIn(code('if(hudw_installed) stats.restored=0;'), code(gate))
+        module = (ENGINE / 'presentation/ui/hud_weapons.h').read_text(encoding='utf-8')
         self.assertIn('#define HUDW_STOP_REASON 248u', module)
         self.assertIn('#define HUDW_PRIMARY 0x81d530u', module)
         self.assertIn('#define HUDW_SECONDARY 0x81d590u', module)
-        sites = {int(rva, 16): target for rva, target in re.findall(r'\{(0x[0-9a-f]+)u,(HUDW_PRIMARY|HUDW_SECONDARY),"Get\w+"\}', module)}
+        sites = {int(rva, 16): target for rva, target in re.findall(r'\{(0x[0-9a-f]+)u,(HUDW_PRIMARY|HUDW_SECONDARY),"Get\w+"\}', code(module, True))}
         self.assertEqual(sites, SITES)
         self.assertIn('#define HUDW_SITES 8u', module)
-        tests = (ENGINE / 'test_lockstep_gate.c').read_text(encoding='utf-8')
-        self.assertIn('#include "test_lockstep_hud_weapons.h"', tests)
+        tests = (ENGINE / 'core/tests/test_gate.c').read_text(encoding='utf-8')
+        self.assertIn('#include "presentation/ui/tests/test_hud_weapons.h"', tests)
         self.assertIn('test_hud_weapons_image(argv[1]);', tests)
         self.assertIn('    test_hud_weapons();\n', tests)
 
     def test_the_registry_names_the_sites_and_the_stop(self):
         registry = (ROOT / 'docs/LOCKSTEP-REGISTRY.txt').read_text(encoding='utf-8')
-        self.assertRegex(registry, r'248 HUDW_STOP_REASON +lockstep_hud_weapons\.h')
+        self.assertRegex(registry, r'248 HUDW_STOP_REASON +presentation/ui/hud_weapons\.h')
         for rva in SITES:
             self.assertIn('0x%x' % rva, registry)
         free = re.search(r'\n  free: (1\d\d[^\n]+)', registry).group(1)   # the module stop reasons' free list

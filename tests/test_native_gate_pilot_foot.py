@@ -1,4 +1,4 @@
-"""Slot 1 on foot (lockstep_pilot_foot.h, native_gate_pilot_foot, stop reason 185, default off) and hiring a person who stands
+"""Slot 1 on foot (players/on_foot/pilot_foot.h, native_gate_pilot_foot, stop reason 185, default off) and hiring a person who stands
 on a station (the conversation family's hire scope around MapMenu.buttonHire); reports/LOCKSTEP-ON-FOOT-20261101.txt.
 
 Covers the probe arming foot after stock piloting (two synthetic clients under LuaJIT, the real probe, a mocked gate) and its
@@ -6,7 +6,7 @@ refusals, per-client stock script lists (scripted walking for runs without peopl
 builder; the hire scope under LuaJIT (slot 1's fee and conversation answer as this family's events in call order, the same
 stock calls on every client at the apply; slots 2+ refused as a whole; the probe's, the simulation's and the apply's own calls
 untouched), its script ops; and the mirrors (the guard's inventory and table hold GetUp, the fee's wire number in C and Lua,
-the stop reason in the registry). The native half is tested in C: src/native/engine/test_lockstep_pilot_foot.h."""
+the stop reason in the registry). The native half is tested in C: src/native/engine/players/on_foot/tests/test_pilot_foot.h."""
 from pathlib import Path
 import re
 import sys
@@ -19,11 +19,12 @@ import test_native_gate_pilot_stock as stock  # noqa: E402
 import test_native_gate_ui_missions as missions  # noqa: E402
 import test_native_gate_ui_replay as uirep  # noqa: E402
 import ui_guard_inventory as inv  # noqa: E402
+from native_text import code, function, has, module  # noqa: E402
 
 ENGINE = ROOT/'src/native/engine'
-FOOT_H = (ENGINE/'lockstep_pilot_foot.h').read_text(encoding='utf-8')
-MISSIONS_H = (ENGINE/'lockstep_ui_missions.h').read_text(encoding='utf-8')
-TABLE_H = (ENGINE/'lockstep_ui_guard_table.h').read_text(encoding='utf-8')
+FOOT_H = module(ENGINE/'players/on_foot/pilot_foot.h')
+MISSIONS_H = module(ENGINE/'players/missions/ui_missions.h')
+TABLE_H = (ENGINE/'presentation/ui/replay/ui_guard_table.h').read_text(encoding='utf-8')
 REGISTRY = (ROOT/'docs/LOCKSTEP-REGISTRY.txt').read_text(encoding='utf-8')
 
 PROBE_FOOT = missions.PROBE_MISSIONS + r'''
@@ -33,9 +34,9 @@ PROBE_FOOT = missions.PROBE_MISSIONS + r'''
   gate.pilot_chair=function() calls[#calls+1]='chair';if CHAIR_REFUSAL then return 0,CHAIR_REFUSAL end;return 1 end
   gate.pilot_helm=function() calls[#calls+1]='helm';if HELM_REFUSAL then return 0,HELM_REFUSAL end;return 1 end
 '''
-HELM_H = (ENGINE/'lockstep_pilot_helm.h').read_text(encoding='utf-8')
-BODY_H = (ENGINE/'lockstep_pilot_foot_body.h').read_text(encoding='utf-8')
-SLOTS_H = (ENGINE/'lockstep_pilot_foot_slots.h').read_text(encoding='utf-8')
+HELM_H = (ENGINE/'players/slots/pilot_helm.h').read_text(encoding='utf-8')
+BODY_H = module(ENGINE/'players/on_foot/pilot_foot_body.h')
+SLOTS_H = module(ENGINE/'players/on_foot/pilot_foot_slots.h')
 PROBE = (ROOT/'tools/dev/native_gate_probe.lua').read_text(encoding='utf-8')
 
 
@@ -119,7 +120,7 @@ class ProbeTests(unittest.TestCase):
                 self.assertTrue(any(why in line for line in errors), errors[-2:])
 
     def test_the_chair_arms_after_the_foot_slots_on_every_client(self):
-        # The pilot chair of slots 2..N (lockstep_pilot_foot_slots.h pfslot_chair, stop reason 226): armed after the foot
+        # The pilot chair of slots 2..N (players/on_foot/pilot_foot_slots.h pfslot_chair, stop reason 226): armed after the foot
         # slots, whose seat lookup it uses, on every client; never without them.
         clients = [foot_client(k, native_gate_pilot_foot_slots=True, native_gate_pilot_chair=True) for k in (1, 2)]
         stock.run(clients, 12)
@@ -144,7 +145,7 @@ class ProbeTests(unittest.TestCase):
                 self.assertTrue(any(why in line for line in errors), errors[-2:])
 
     def test_the_helm_arms_after_the_foot_slots_on_every_client(self):
-        # The ship's NPC pilot at the seats of slots 2..N (lockstep_pilot_helm.h, stop reason 225): armed after the foot
+        # The ship's NPC pilot at the seats of slots 2..N (players/slots/pilot_helm.h, stop reason 225): armed after the foot
         # slots and the chair, on every client; never without the foot slots.
         clients = [foot_client(k, native_gate_pilot_foot_slots=True, native_gate_pilot_chair=True, native_gate_pilot_helm=True) for k in (1, 2)]
         stock.run(clients, 12)
@@ -173,35 +174,36 @@ class ProbeTests(unittest.TestCase):
         # phelm_seat in the seat's scope after the take (and the chair), its flush right after the scope; phelm_sit before
         # the sit-down's walk home (a seat an NPC holds keeps the slot on foot); phelm_stand after the release, before the
         # placement; every replay's signals flushed after the slot's scope; a joiner's rebuild and the board post nothing.
-        slots = (ENGINE/'lockstep_pilot_slots.h').read_text(encoding='utf-8')
-        seat = slots.split('static int pslot_seat_ship(unsigned k,unsigned char *ship) {', 1)[1].split('\n}', 1)[0]
-        self.assertLess(seat.index('pfslot_chair_seat(k);'), seat.index('if(ok) phelm_seat(k);'))
-        self.assertLess(seat.index('if(ok) phelm_seat(k);'), seat.index('int left=pslot_leave(k);'))
-        self.assertLess(seat.index('int left=pslot_leave(k);'), seat.index('phelm_flush(k)'))
-        replay = slots.split('static int pslot_replay(uint64_t tick) {', 1)[1].split('\n}', 1)[0]
-        self.assertLess(replay.index('left=pslot_leave(k);'), replay.index('if(!phelm_flush(k)) return 0;'))
-        sit = SLOTS_H.split('static int pfslot_sit_down(unsigned k) {', 1)[1].split('\n}', 1)[0]
-        self.assertLess(sit.index('pfslot_ship_here(k)'), sit.index('if(!phelm_sit(k))'))
-        self.assertLess(sit.index('if(!phelm_sit(k))'), sit.index('pfbody_walk_home(k,1);'))
-        up = SLOTS_H.split('static int pfslot_get_up(unsigned k,double now,uint32_t value) {', 1)[1].split('\n}', 1)[0]
-        self.assertLess(up.index('s->controller=NULL;'), up.index('phelm_stand(k);'))
-        self.assertLess(up.index('phelm_stand(k);'), up.index('pfslot_stand(k,now,1,&placed)'))
-        join = (ENGINE/'lockstep_pilot_join.h').read_text(encoding='utf-8')
-        rebuild = join.split('static int pjoin_rebuild_slot(unsigned k) {', 1)[1].split('\n}', 1)[0]
-        self.assertRegex(rebuild, r'phelm_hold=1;[^\n]*\n\s*const int built=pslot_construct\(k\) && pslot_seat\(k\);\n\s*pslot_adopt=0;pchair_hold=0;phelm_hold=0;')
-        tele = (ENGINE/'lockstep_pilot_teleport.h').read_text(encoding='utf-8')
-        self.assertRegex(tele, r'phelm_board=1;[^\n]*\n\s*const int seated=pvehk_seat_as\(k,d->home,"board",1\);\n\s*phelm_board=0;')
+        slots = module(ENGINE/'players/slots/pilot_slots.h')
+        seat = function(slots, 'pslot_seat_ship')
+        self.assertLess(seat.index(code('pfslot_chair_seat(k);')), seat.index(code('if(ok) phelm_seat(k);')))
+        self.assertLess(seat.index(code('if(ok) phelm_seat(k);')), seat.index(code('int left=pslot_leave(k);')))
+        self.assertLess(seat.index(code('int left=pslot_leave(k);')), seat.index(code('phelm_flush(k)')))
+        replay = function(slots, 'pslot_replay')
+        self.assertLess(replay.index(code('left=pslot_leave(k);')), replay.index(code('if(!phelm_flush(k)) return 0;')))
+        sit = function(SLOTS_H, 'pfslot_sit_down_at')
+        self.assertLess(sit.index(code('pfslot_ship_here(k)')), sit.index(code('if(!phelm_sit(k))')))
+        self.assertLess(sit.index(code('if(!phelm_sit(k))')), sit.index(code('pfbody_walk_home(k,1);')))
+        up = function(SLOTS_H, 'pfslot_get_up')
+        self.assertLess(up.index(code('s->controller=NULL;')), up.index(code('phelm_stand(k);')))
+        self.assertLess(up.index(code('phelm_stand(k);')), up.index(code('pfslot_stand(k,now,1,&placed)')))
+        join = module(ENGINE/'players/slots/pilot_join.h')
+        rebuild = function(join, 'pjoin_rebuild_slot')
+        self.assertIn(code('phelm_hold=1; const int built=pslot_construct(k) && pslot_seat(k);'
+                           'pslot_adopt=0;pchair_hold=0;phelm_hold=0;'), rebuild)
+        tele = code(module(ENGINE/'players/slots/pilot_teleport.h'))
+        self.assertIn(code('phelm_board=1; const int seated=pvehk_seat_as(k,d->home,"board",1); phelm_board=0;'), tele)
         # X4's names, its signal's parts, the stop reason and its whys registered, a default after the chair
-        self.assertIn('{0x2ac2468u,"signal_leavechair"},{0x2b4a778u,"signal_pilotreturntochair"}', HELM_H)
+        self.assertIn(code('{0x2ac2468u,"signal_leavechair"},{0x2b4a778u,"signal_pilotreturntochair"}'), code(HELM_H))
         self.assertIn('#define PHELM_STOP_REASON 225u', HELM_H)
-        self.assertRegex(REGISTRY, r'\n  225 PHELM_STOP_REASON +lockstep_pilot_helm\.h \(native_gate_pilot_helm')
+        self.assertRegex(REGISTRY, r'\n  225 PHELM_STOP_REASON +players/slots/pilot_helm\.h \(native_gate_pilot_helm')
         section = REGISTRY.split('225 PHELM_STOP_REASON', 1)[1].split('226 PCHAIR_STOP_REASON', 1)[0]
         whys = set(re.findall(r'phelm_fail\("(helm_\w+)"\)', HELM_H))
         self.assertEqual(whys, {'helm_scope', 'helm_flush_scope', 'helm_time', 'helm_config', 'helm_parameter', 'helm_allocate',
                                 'helm_fault', 'helm_queue'})
         self.assertEqual(sorted(w for w in whys if w not in section), [])
-        inputs = (ENGINE/'lockstep_pilot_inputs.h').read_text(encoding='utf-8')
-        self.assertIn('pchair_failed?226u:phelm_failed?225u:', inputs)
+        inputs = module(ENGINE/'players/input/pilot_inputs.h')
+        self.assertIn(code('pchair_failed?226u:phelm_failed?225u:'), code(inputs))
         defaults = (ROOT/'tools/dev/native_gate_defaults.lua').read_text(encoding='utf-8')
         self.assertIn("{'native_gate_pilot_helm',true,'native_gate_pilot_foot_slots',", defaults)
         self.assertIn("[225]='pilot helm'", defaults)
@@ -222,31 +224,34 @@ class ProbeTests(unittest.TestCase):
         # pfslot_seed: at every placing stand-up, after the FPC's first update and before X4's placement, the FPC's base pose
         # is the seat's UI anchor of X4's seat target (75d110 in P_k's room), what d83220 copies from X4's camera for its own
         # seated player; both functions pinned; a board's stand-up (no placement) seeds nothing.
-        stand = SLOTS_H.split('static int pfslot_stand(unsigned k,double now,int place,int *placed) {', 1)[1].split(NL + '}', 1)[0]
-        self.assertLess(stand.index('pfslot_fn.pose(fpc,pose,now,1)'), stand.index('pfslot_seed(s,fpc)'))
-        self.assertLess(stand.index('pfslot_seed(s,fpc)'), stand.index('at=pfslot_place(s)'))
-        self.assertIn('if(place) {pfslot_settle(fpc);pfslot_seed(s,fpc);at=pfslot_place(s);}', stand)
-        seed = SLOTS_H.split('static void pfslot_seed(pslot_slot *s,unsigned char *fpc) {', 1)[1].split(NL + '}', 1)[0]
-        self.assertIn('pfslot_seat_lookup(s,out)', seed)
-        self.assertIn('pfslot_fn.seat_pose(out[0],base,pslot_at(s),&position)', seed)
-        self.assertIn('memcpy(fpc+PFSLOT_FPC_BASE,base,sizeof(base))', seed)
+        stand = function(SLOTS_H, 'pfslot_stand')
+        self.assertLess(stand.index(code('pfslot_fn.pose(fpc,pose,now,1)')), stand.index(code('pfslot_seed(s,fpc)')))
+        self.assertLess(stand.index(code('pfslot_seed(s,fpc)')), stand.index(code('at=pfslot_place(s)')))
+        self.assertIn(code('if(place) {pfslot_settle(fpc);pfslot_seed(s,fpc);at=pfslot_place(s);}'), stand)
+        seed = function(SLOTS_H, 'pfslot_seed')
+        self.assertIn(code('pfslot_seat_lookup(s,out)'), seed)
+        self.assertIn(code('pfslot_fn.seat_pose(out[0],base,pslot_at(s),&position)'), seed)
+        self.assertIn(code('memcpy(fpc+PFSLOT_FPC_BASE,base,sizeof(base))'), seed)
         self.assertIn('#define PFSLOT_FPC_BASE 0x2a0u', SLOTS_H)
         for rva in ('0xd83220u', '0x75d110u'):
-            self.assertRegex(SLOTS_H, r'\{%s,0x[0-9a-f]+,"[0-9a-f]{64}"\}' % rva)
+            self.assertRegex(code(SLOTS_H, True), r'\{%s,0x[0-9a-f]+,"[0-9a-f]{64}"\}' % rva)
 
     def test_a_seated_slots_fpc_starts_its_stand_up_from_its_seat(self):
         NL = chr(10)
         # pfslot_settle, a named STOPGAP: at a placing stand-up, before the seed and X4's placement, a seated FPC's own pose
         # (+0x20..+0x5f) is identity, the end state of X4's seated per-frame update (its one-second glide); the reason it is
         # not X4's update itself is written beside it.
-        stand = SLOTS_H.split('static int pfslot_stand(unsigned k,double now,int place,int *placed) {', 1)[1].split(NL + '}', 1)[0]
-        self.assertLess(stand.index('pfslot_settle(fpc)'), stand.index('pfslot_seed(s,fpc)'))
-        settle = SLOTS_H.split('static void pfslot_settle(unsigned char *fpc) {', 1)[1].split(NL + '}', 1)[0]
-        self.assertIn('if(!pfslot_settle_on || !fpc || !fpc[PFSLOT_FPC_SEAT]) return;', settle)   # off: as before 27 Nov
-        self.assertIn('memcpy(fpc+PFSLOT_FPC_OWN,identity,sizeof(identity))', settle)
+        stand = function(SLOTS_H, 'pfslot_stand')
+        self.assertLess(stand.index(code('pfslot_settle(fpc)')), stand.index(code('pfslot_seed(s,fpc)')))
+        settle = function(SLOTS_H, 'pfslot_settle')
+        self.assertIn(code('if(!pfslot_settle_on || !fpc || !fpc[PFSLOT_FPC_SEAT]) return;'), settle)   # off: as before 27 Nov
+        self.assertIn(code('memcpy(fpc+PFSLOT_FPC_OWN,identity,sizeof(identity))'), settle)
         self.assertIn('#define PFSLOT_FPC_OWN 0x20u', SLOTS_H)
-        self.assertIn("STOPGAP (named; not X4's own path)", SLOTS_H)
-        self.assertIn('stand_seed=%lld/%lld/%lld', SLOTS_H)
+        self.assertIn('STOPGAP', SLOTS_H)  # named a stopgap where it is; its reason: the history note
+        # the row's stand_seed= field: seeded/unseeded/settled first (the builder's calls, whatever the layout)
+        self.assertTrue(has(SLOTS_H, 'status_key(row, "stand_seed"); status_append_i64(row, pfslot_seeded); '
+                                     'status_append_text(row, "/"); status_append_i64(row, pfslot_unseeded); '
+                                     'status_append_text(row, "/"); status_append_i64(row, pfslot_settled);'))
 
     def test_bodies_and_foot_slots_arm_with_death(self):
         # Everything on together (reports/LOCKSTEP-ON-FOOT-20261101.txt section 13): death arms first, then slot 1 on foot,
@@ -267,7 +272,7 @@ class ProbeTests(unittest.TestCase):
         self.assertNotIn('not with native_gate_pilot_death', PROBE)
 
     def test_a_stock_script_per_client_gets_slot_2_up_and_walking(self):
-        # Client 2 records slot 2's GET_UP and walking keys natively (lockstep_pilot_foot_slots.h); the probe injects them as
+        # Client 2 records slot 2's GET_UP and walking keys natively (players/on_foot/pilot_foot_slots.h); the probe injects them as
         # it does slot 1's. The live spec's shape: slot 1 up first, slot 2 a little later, here on short ticks.
         walk = [[[7, 'action', 0x115, 0], [9, 'state', 0x1a, 1], [11, 'state', 0x1a, 0]],
                 [[8, 'action', 0x115, 0], [10, 'state', 0x1c, 1], [11, 'range', 7, 0.3], [12, 'state', 0x1c, 0]]]
@@ -545,45 +550,46 @@ class MirrorTests(unittest.TestCase):
 
     def test_the_stop_reason_and_the_claim_are_registered(self):
         self.assertIn('#define PFOOT_STOP_REASON 185u', FOOT_H)
-        self.assertRegex(REGISTRY, r'\n  185 PFOOT_STOP_REASON +lockstep_pilot_foot\.h')
+        self.assertRegex(REGISTRY, r'\n  185 PFOOT_STOP_REASON +players/on_foot/pilot_foot\.h')
         self.assertIn('foot          GetUp (native_gate_pilot_foot', REGISTRY)
-        self.assertRegex(REGISTRY, r'(?s)185 PFOOT_STOP_REASON +lockstep_pilot_foot\.h.*lockstep_pilot_foot_body\.h')
+        self.assertRegex(REGISTRY, r'(?s)185 PFOOT_STOP_REASON +players/on_foot/pilot_foot\.h.*players/on_foot/pilot_foot_body\.h')
         self.assertIn('native_gate_pilot_foot_bodies', REGISTRY)
         self.assertIn('pfbody_fail', BODY_H)
-        self.assertIn('pfoot_failed=1', BODY_H.split('static int pfbody_fail', 1)[1].split('}', 1)[0])   # body whys stop with 185
+        self.assertIn('pfoot_failed=1', function(BODY_H, 'pfbody_fail'))   # body whys stop with 185
         # Slots 2..N on foot: its whys are 185's, every one registered.
-        self.assertIn('pfoot_failed=1', SLOTS_H.split('static int pfslot_fail', 1)[1].split('}', 1)[0])
-        self.assertRegex(REGISTRY, r'(?s)185 PFOOT_STOP_REASON .*lockstep_pilot_foot_slots\.h \(native_gate_pilot_foot_slots')
+        self.assertIn('pfoot_failed=1', function(SLOTS_H, 'pfslot_fail'))
+        self.assertRegex(REGISTRY, r'(?s)185 PFOOT_STOP_REASON .*players/on_foot/pilot_foot_slots\.h \(native_gate_pilot_foot_slots')
         whys = set(re.findall(r'pfslot_(?:fail|async)\("(slot_\w+)"\)', SLOTS_H))
         self.assertGreaterEqual(len(whys), 20)
-        section = REGISTRY.split('lockstep_pilot_foot_slots.h (native_gate_pilot_foot_slots', 1)[1].split('190 ADAPT_STOP_PLAN', 1)[0]
+        section = REGISTRY.split('players/on_foot/pilot_foot_slots.h (native_gate_pilot_foot_slots', 1)[1].split('190 ADAPT_STOP_PLAN', 1)[0]
         self.assertEqual(sorted(w for w in whys if w not in section), [])
         self.assertIn('with native_gate_pilot_foot_slots also of slot k on client k', REGISTRY)
 
     def test_the_chair_is_posted_where_x4_posts_it(self):
         # pfslot_chair at both sit-down branches (played) and at every seat in its scope after the take (the first one
         # instant); a joiner's rebuild holds it; its own stop reason, registered, and its whys; a default.
-        sit = SLOTS_H.split('static int pfslot_sit_down(unsigned k) {', 1)[1].split('\n}', 1)[0]
-        self.assertEqual(sit.count('pfslot_chair(k,0)'), 2)
-        self.assertLess(sit.index('pvehk_control(k,1)'), sit.rindex('pfslot_chair(k,0)'))   # after the control events, as 716670
-        slots = (ENGINE/'lockstep_pilot_slots.h').read_text(encoding='utf-8')
-        seat = slots.split('static int pslot_seat_ship(unsigned k,unsigned char *ship) {', 1)[1].split('\n}', 1)[0]
-        # (a seat without a take, the board's, has no chair to post: lockstep_pilot_teleport.h)
-        self.assertLess(seat.index('((void(*)(void*))take)(ship)'), seat.index('if(ok && !untaken) pfslot_chair_seat(k);'))
-        self.assertLess(seat.index('if(ok && !untaken) pfslot_chair_seat(k);'), seat.index('int left=pslot_leave(k);'))
-        self.assertIn('const unsigned char instant=c->seats==0;', SLOTS_H)
-        join = (ENGINE/'lockstep_pilot_join.h').read_text(encoding='utf-8')
-        rebuild = join.split('static int pjoin_rebuild_slot(unsigned k) {', 1)[1].split('\n}', 1)[0]
-        self.assertRegex(rebuild, r'pchair_hold=1;[^\n]*\n\s*const int built=pslot_construct\(k\) && pslot_seat\(k\);\n\s*pslot_adopt=0;pchair_hold=0;')
+        sit = function(SLOTS_H, 'pfslot_sit_down_at')
+        self.assertEqual(sit.count(code('pfslot_chair(k,0)')), 2)
+        self.assertLess(sit.index(code('pvehk_control(k,1)')), sit.rindex(code('pfslot_chair(k,0)')))   # after the control events, as 716670
+        slots = module(ENGINE/'players/slots/pilot_slots.h')
+        seat = function(slots, 'pslot_seat_ship')
+        # (a seat without a take, the board's, has no chair to post: players/slots/pilot_teleport.h)
+        self.assertLess(seat.index(code('((void(*)(void*))take)(ship)')), seat.index(code('if(ok && !untaken) pfslot_chair_seat(k);')))
+        self.assertLess(seat.index(code('if(ok && !untaken) pfslot_chair_seat(k);')), seat.index(code('int left=pslot_leave(k);')))
+        self.assertIn(code('const unsigned char instant=c->seats==0;'), code(SLOTS_H))
+        join = module(ENGINE/'players/slots/pilot_join.h')
+        rebuild = function(join, 'pjoin_rebuild_slot')
+        self.assertIn(code('pchair_hold=1;phelm_hold=1; const int built=pslot_construct(k) && pslot_seat(k);'
+                           'pslot_adopt=0;pchair_hold=0;'), rebuild)
         self.assertIn('#define PCHAIR_STOP_REASON 226u', SLOTS_H)
-        self.assertRegex(REGISTRY, r'\n  226 PCHAIR_STOP_REASON +lockstep_pilot_foot_slots\.h \(native_gate_pilot_chair')
+        self.assertRegex(REGISTRY, r'\n  226 PCHAIR_STOP_REASON +players/on_foot/pilot_foot_slots\.h \(native_gate_pilot_chair')
         section = REGISTRY.split('226 PCHAIR_STOP_REASON', 1)[1].split('  free:', 1)[0]
-        whys = set(re.findall(r'pchair_fail\((?:fault==2\?)?"(chair_\w+)"(?::"(chair_\w+)")?\)', SLOTS_H))
+        whys = set(re.findall(r'pchair_fail\((?:fault==2\?)?"(chair_\w+)"(?::"(chair_\w+)")?\)', code(SLOTS_H)))
         names = {w for pair in whys for w in pair if w}
         self.assertEqual(names, {'chair_scope', 'chair_time', 'chair_fault', 'chair_allocate'})
         self.assertEqual(sorted(w for w in names if w not in section), [])
-        inputs = (ENGINE/'lockstep_pilot_inputs.h').read_text(encoding='utf-8')
-        self.assertIn('pchair_failed?226u:', inputs)
+        inputs = module(ENGINE/'players/input/pilot_inputs.h')
+        self.assertIn(code('pchair_failed?226u:'), code(inputs))
         defaults = (ROOT/'tools/dev/native_gate_defaults.lua').read_text(encoding='utf-8')
         self.assertIn("{'native_gate_pilot_chair',true,'native_gate_pilot_foot_slots',", defaults)
         self.assertIn("[226]='pilot chair'", defaults)
@@ -591,36 +597,36 @@ class MirrorTests(unittest.TestCase):
 
     def test_the_bodies_park_around_every_get_up(self):
         # Live footlook: bodies + slot 1's get-up ended both X4s; every body leaves the tree in the pass of any get-up.
-        native = (ENGINE/'lockstep_pilot_native.h').read_text(encoding='utf-8')
-        after_replay = native.split('!pstk_frame(tick,&why)) return pnat_fail(why);', 1)[1]
-        self.assertLess(after_replay.index('pfbody_guard(tick)'), after_replay.index('pslot_replay(tick)'))
-        self.assertIn('pfoot_state!=PFOOT_SEATED', BODY_H)
+        native = module(ENGINE/'players/input/pilot_native.h')
+        after_replay = code(native).split(code('!pstk_frame(tick,&why)) return pnat_fail(why);'), 1)[1]
+        self.assertLess(after_replay.index(code('pfbody_guard(tick)')), after_replay.index(code('pslot_replay(tick)')))
+        self.assertIn(code('pfoot_state!=PFOOT_SEATED'), code(BODY_H))
         self.assertIn('pfslot_getup_due(tick)', BODY_H)
 
     def test_the_double_tap_clock_is_the_sessions_in_the_replay(self):
         # Live df2b: slot 1's first forward press parted the walking bank's 0x38f4e70 (each process's real time) and |W2.1 from
         # its apply tick. The replay runs X4's walking state handler with the time lock held and the session's clock as real time.
-        stock = (ENGINE/'lockstep_pilot_stock.h').read_text(encoding='utf-8')
-        walk = re.search(r'static void pstk_replay_walk\(.*?\n\}', stock, re.S).group(0)
-        self.assertIn('pfoot_replay_clock(kind,n->handler)) pfoot_replay_state(n->handler,id,(unsigned char)value)', walk)
-        body = re.search(r'static void pfoot_replay_state\(.*?\n\}', FOOT_H, re.S).group(0)
-        self.assertLess(body.index('pnat_fn.time(&now)'), body.index('EnterCriticalSection(lock)'))
-        self.assertLess(body.index('EnterCriticalSection(lock)'), body.index('__try'))
-        self.assertIn('__finally {memcpy(X4B(pnat_base,PFOOT_REAL_TIME),&real,8);if(lock) LeaveCriticalSection(lock);}', body)
-        self.assertIn('pfoot_fail_async("foot_clock")', body)
+        stock = module(ENGINE/'players/input/pilot_stock.h')
+        walk = function(stock, 'pstk_replay_walk')
+        self.assertIn(code('pfoot_replay_clock(kind,n->handler)) pfoot_replay_state(n->handler,id,(unsigned char)value)'), walk)
+        body = function(FOOT_H, 'pfoot_replay_state')
+        self.assertLess(body.index(code('pnat_fn.time(&now)')), body.index(code('EnterCriticalSection(lock)')))
+        self.assertLess(body.index(code('EnterCriticalSection(lock)')), body.index('__try'))
+        self.assertIn(code('__finally {memcpy(X4B(pnat_base,PFOOT_REAL_TIME),&real,8);if(lock) LeaveCriticalSection(lock);}'), body)
+        self.assertIn(code('pfoot_fail_async("foot_clock")'), body)
         self.assertIn('#define PFOOT_TIME_LOCK 0x6b60e10u', FOOT_H)
         self.assertIn('#define PFOOT_REAL_TIME 0x6b60e40u', FOOT_H)
-        self.assertIn('pfoot_time_lock=(CRITICAL_SECTION*)(X4P(PFOOT_TIME_LOCK));', FOOT_H)
-        self.assertIn('{0xe9f90u,0x39,', FOOT_H)   # the clock d7d3b0 calls is pinned
+        self.assertIn(code('pfoot_time_lock=(CRITICAL_SECTION*)(X4P(PFOOT_TIME_LOCK));'), code(FOOT_H))
+        self.assertIn(code('{0xe9f90u,0x39,'), code(FOOT_H))   # the clock d7d3b0 calls is pinned
         self.assertIn('foot_clock', REGISTRY)
 
     def test_the_walking_ids_are_the_options_menus_first_person_controls(self):
         # gameoptions.lua's 'firstperson' controls (ranges 15 16 13 14, states 26 27 32 33 87 30 31 28 29 34 35 36, action 220):
-        # every one of them is a walking id of the module (lockstep_pilot_foot.h pfoot_id).
-        body = re.search(r'static unsigned pfoot_id\(unsigned kind,int id\) \{(.*?)\n\}', FOOT_H, re.S).group(1)
-        self.assertIn('(id>=0x1a && id<=0x24) || id==0x57', body)
-        self.assertIn('id>=0xd && id<=0x10', body)
-        self.assertIn('id==0xdc', body)
+        # every one of them is a walking id of the module (players/on_foot/pilot_foot.h pfoot_id).
+        body = function(FOOT_H, 'pfoot_id')
+        self.assertIn(code('(id>=0x1a && id<=0x24) || id==0x57'), body)
+        self.assertIn(code('id>=0xd && id<=0x10'), body)
+        self.assertIn(code('id==0xdc'), body)
         for state in (26, 27, 32, 33, 87, 30, 31, 28, 29, 34, 35, 36):
             self.assertTrue(0x1a <= state <= 0x24 or state == 0x57, state)
         for rng in (15, 16, 13, 14):

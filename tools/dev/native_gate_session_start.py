@@ -151,7 +151,7 @@ def build_spec(catalog, base_start, players, mode, starts, omit=None, story=(), 
     piloted: slots whose hull keeps an NPC pilot holding the Wait order (the form before; for tests of that form).
     hulls: {slot: (ship macro[, library loadout])}: that slot's ship in place of its start's own, bare without a loadout
     (tests of a ship with a
-    bridge and its consoles: the gunner's and the other secondary posts, lockstep_pilot_foot_slots.h).
+    bridge and its consoles: the gunner's and the other secondary posts, players/on_foot/pilot_foot_slots.h).
     unpiloted: accepted for the sessions scripted before the default changed; it names what every hull now is."""
     omit = {k: [p for p in v.split(',') if p] if isinstance(v, str) else list(v) for k, v in (omit or {}).items()}
     story = set(story or ())
@@ -350,7 +350,7 @@ def story_patch(story):
     and our own lines only, generated on this PC and never in git). The script's root cue Start runs only when the GAME
     was started with that start (module=) and waits for the game start's setup cue. Patched it has no module and waits
     for its own signal (X4LAN_Story.Begin gives it in the slot's scope); nothing else changes: the cue stays static and
-    the gate claims it for slot k at that signal (lockstep_mission_owners.h 'story'). Not an instance per signal: inside
+    the gate claims it for slot k at that signal (players/missions/mission_owners.h 'story'). Not an instance per signal: inside
     an instance a name of a cue in a branch that has not started yet is the static cue's, and the signal to it is lost
     (the first live run, 11 Nov)."""
     sel = f"/mdscript/cues/cue[@name='{story['cue']}']"

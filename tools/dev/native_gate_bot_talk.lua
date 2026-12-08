@@ -10,8 +10,8 @@
 -- dialog is up (IsDialogActive; GetDialogOption 1..6 as the stock dialog menu reads them: text, selectable, and the
 -- third answer, which the menu draws in its 'instant' colour, the only style it has for MD's highlighted choices:
 -- read here as 'highlighted', not seen live yet), a stock menu the conversation opened (Menus: shown and
--- conversationMenu), the target monitor's question (gate.md_media_question, lockstep_md_media.h), who may answer in a
--- session with players 2..N (gate.conversation_owner_status, lockstep_conversation_owner.h) and the person the
+-- conversationMenu), the target monitor's question (gate.md_media_question, presentation/ui/menus/md_media.h), who may answer in a
+-- session with players 2..N (gate.conversation_owner_status, presentation/ui/replay/conversation_owner.h) and the person the
 -- objective names. Its words in the row: talk=<dialog|lines|menu:NAME|closing>, dialog=<button:choice,...> (a policy
 -- choice by its page.id, another by its first letters; * highlighted, - greyed out), question=<ID>.
 -- Without X4's conversation state (another build; the mocked world of tests/test_mission_sweep.py) the talk rules
@@ -70,7 +70,7 @@
 -- (the ship waits there: 'later'); a call that opened nothing in M.BOT_TALK_OPEN_READINGS readings counts as a try.
 --
 -- Calls (each a person's, captured by the UI replay's conversation family and replayed in this player's scope:
--- K.CONVERSATION of native_gate_ui_replay_core.lua, lockstep_ui_missions.h): StartConversationFromMenu,
+-- K.CONVERSATION of native_gate_ui_replay_core.lua, players/missions/ui_missions.h): StartConversationFromMenu,
 -- SelectDialogOption, CancelConversation (Lua globals the core wraps); RaisePlayerInteractionEvent (the guard's hook,
 -- UIMIS_C_ANSWER); StopAutoPilot and the guns' let-go (ctx.settle). Reads only otherwise: IsConversationActive,
 -- IsConversationCancelling, IsDialogActive, GetDialogOption, ReadText, GetWareData, GetComponentData,
@@ -336,7 +336,7 @@ function M.talk_shown_menu(env)
 end
 
 -- The interaction ID of the target monitor's live question on this client (0 for none) and its owner's slot (0 for
--- nobody), or nil for the owner when the gate does not say (lockstep_md_media.h mdv_question returns the newest
+-- nobody), or nil for the owner when the gate does not say (presentation/ui/menus/md_media.h mdv_question returns the newest
 -- question whoever owns it; a second answer with mdv_t.owner is the proposed change).
 function M.talk_read_question(ctx)
  local gate=ctx.tools and ctx.tools.gate
@@ -376,7 +376,7 @@ function M.talk_answer_allowed(ctx,slot)
  return false,'owner_unknown'
 end
 
--- Who may answer (lockstep_conversation_owner.h, as conversation_owner_may decides): with conversation owners the
+-- Who may answer (presentation/ui/replay/conversation_owner.h, as conversation_owner_may decides): with conversation owners the
 -- owner, and player 1 when nobody owns it; without them player 1 alone. Starting a talk or answering a question:
 -- any player with conversation owners, player 1 without.
 function M.talk_read_owner(ctx)

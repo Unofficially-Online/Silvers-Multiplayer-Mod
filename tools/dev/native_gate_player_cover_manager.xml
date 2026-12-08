@@ -16,7 +16,7 @@
      is player.entity and every line is the stock one. A player 2..N keeps its own last exposed ship on its entity
      ($X4LAN_LastExposedObject), as the manager keeps player 1's in its own variable. The voice lines of a player 2..N
      are said by that player's computer in that player's scope: by that player's own script X4LAN_CoverP<k> (generated
-     per session, tools/dev/native_gate_defaults.py cover_slot_md; slot k's by its name, lockstep_mission_owners.h), so
+     per session, tools/dev/native_gate_defaults.py cover_slot_md; slot k's by its name, players/missions/mission_owners.h), so
      they are heard on that player's PC only. The cooldown's end for
      players 2..N is the cue X4LAN_CoverCooldownSlots, which checks only while one of them runs (player 1's stays the
      manager's own).

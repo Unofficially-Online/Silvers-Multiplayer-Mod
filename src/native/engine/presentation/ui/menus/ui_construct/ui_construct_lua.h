@@ -1,0 +1,19 @@
+/* UI construct, Lua surface: gate.runtime_ids_probe(1|0), the edges of the probe's own frame.
+ * The probe's frame runs in slot 6 and is not the view: the station editor's ID draws are put back around it.
+ * Turn on: with the build family of native_gate_ui_replay (on in every session).
+ * History: docs/native/history/ui_construct.md */
+
+/* Entry points.
+ *   lua_runtime_ids_probe(1|0)    tools/dev/native_gate_probe.lua, at the start and end of its frame */
+
+/* ---- Lua bindings ---- */
+
+static int lua_runtime_ids_probe(lua_State *L) {
+    if (accept_ui()) {
+        LONG on = p_lua_tonumber(L, 1) != 0;
+        if (InterlockedExchange(&rid_probe_frame, on) != on) {
+            uicons_cid_probe(on); /* the station editor's ID draws (presentation/ui/menus/ui_construct.h) */
+        }
+    }
+    return 0;
+}

@@ -259,7 +259,7 @@ def compare(texts):
 
 # A player session's capture has no fixture (fixture 'none', x4ls new-session since 24 Nov): its Spawn cue makes no
 # ships and leaves the player's ship where the start put it, and the session's play overlay names no fixture, so the
-# gate binds none (native_gate_snapshot_fixture absent: lockstep_snapshot_fixture.h only binds a configured one). The
+# gate binds none (native_gate_snapshot_fixture absent: session/snapshot_fixture.h only binds a configured one). The
 # battle form (census and sandbox overlays) warps the player's ship 100 km up beside six Argon and six Xenon fighters
 # that the play overlay sends at each other: a two-PC game of 24 Nov saw them at the Terran cadet start, the players
 # about 150 km from the start's own place, and player 2 in one of those fighters.

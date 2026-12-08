@@ -1,0 +1,357 @@
+/* Join world part: SHGR, SHPW and the RCNT admission: docked ships' shield groups, ship words, reference
+ * counts. Included by session/join/join_world.h only. */
+
+/* ---- SHGR: the shield recharge groups of docked ships ---- */
+
+/* A container keeps a shield recharge group for each docked child that has asked for one, each stamped by the
+ * client's own load: a docked ship got its group's changed time from the joiner's load. The capture takes,
+ * for every container with such a list, each group's value and changed time by the container, the child and a
+ * second key. With native_gate_join_shgr (a join default) the admission writes the session's where they
+ * differ. A group the joiner's load did not make cannot be made at the admission, since the engine keys it by
+ * the child only once that is built. Such a record waits, and at each tick boundary join_shgr_late looks for
+ * the group again: one the engine has made since, untouched, takes the session's value and time. A record
+ * waits at most JOIN_SHGR_WAIT ticks. Counted in the JOIN status row (shgr=). */
+static int join_shgr_on;
+static uint64_t join_shgr_written, join_shgr_equal, join_shgr_missing, join_shgr_late_written,
+        join_shgr_late_left, join_shgr_expired;
+#define JOIN_SHGR_WAIT 216000u /* two hours of game time */
+/* pad: the record's child by its runtime ID, which the load keeps: a child without a portable ID at T, such
+ * as a part of a ship under construction */
+#define JOIN_SHGR_RUNTIME 1u
+#define JOIN_SHGR_PENDING 4096u
+typedef struct {
+    uint64_t container, child;
+    uint32_t key, pad;
+    double value, changed;
+} join_shgr_wait_rec; /* runtime IDs */
+static join_shgr_wait_rec join_shgr_wait[JOIN_SHGR_PENDING];
+static uint32_t join_shgr_nwait;
+static uint64_t join_shgr_wait_until;
+#define JOIN_SHGR_LIST 0x5d8u /* a container's shield recharge groups: {begin, end} of group pointers */
+#define JOIN_SHGR_SOURCE_VT 0x2b19700u /* U::ShieldRechargeSource, embedded at group +0x90 */
+static int join_shgr_list(unsigned char *o, uintptr_t v[2]) {
+    v[0] = v[1] = 0;
+    return o && join_read(o + JOIN_SHGR_LIST, v, 16) && v[1] > v[0] && !((v[1] - v[0]) % 8u) &&
+           (v[1] - v[0]) / 8u <= 4096u;
+}
+static unsigned char *join_shgr_group(uintptr_t at, uint64_t *ship_runtime, uint32_t *key) {
+    unsigned char *g = NULL;
+    uintptr_t src = 0;
+    if (!join_read((void *)at, &g, 8) || !g || !join_read(g, ship_runtime, 8) || !join_read(g + 8, key, 4) ||
+        !join_read(g + 0x90, &src, 8) || src != (uintptr_t)X4P(JOIN_SHGR_SOURCE_VT)) {
+        return NULL;
+    }
+    return g;
+}
+static int join_shgr_cmp(const void *a, const void *b) {
+    const join_shgr_rec *x = a, *y = b;
+    if (x->container != y->container) {
+        return x->container < y->container ? -1 : 1;
+    }
+    if (x->ship != y->ship) {
+        return x->ship < y->ship ? -1 : 1;
+    }
+    return x->key < y->key ? -1 : x->key > y->key;
+}
+/* One container's groups as records, under its key; with JOIN_SHGR_RUNTIME in pad, a child by its runtime ID.
+ * 0: out of memory. A container is one by its vtable (join_need_is): X4's class test is true for a ship only
+ * while it is not under construction. */
+static int join_shgr_capture_one(join_tables *t, uint32_t *cap, unsigned char *o, uint64_t container,
+                                 uint32_t pad) {
+    uintptr_t v[2];
+    uint32_t kind;
+    if (!join_need_is(o, &kind) || !join_shgr_list(o, v)) {
+        return 1;
+    }
+    for (uintptr_t q = v[0]; q < v[1]; q += 8u) {
+        uint64_t ship_runtime = 0;
+        uint32_t key = 0;
+        unsigned klass = 0;
+        join_shgr_rec r;
+        unsigned char *g = join_shgr_group(q, &ship_runtime, &key);
+        if (!g) {
+            continue;
+        }
+        memset(&r, 0, sizeof(r));
+        r.container = container;
+        r.pad = pad;
+        r.ship = join_key(ship_runtime, &klass);
+        r.key = key;
+        if (!r.ship && ship_runtime) {
+            r.ship = ship_runtime;
+            r.pad |= JOIN_SHGR_RUNTIME;
+        } /* no portable ID yet: the runtime the load keeps */
+        if (!r.ship || !join_read(g + 0x68, &r.value, 8) || !join_read(g + 0x70, &r.changed, 8)) {
+            continue;
+        }
+        if (!JOIN_PUSH(t->shgr, t->nshgr, *cap, r)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+static void join_capture_shgr(join_tables *t) {
+    uint32_t cap = 0;
+    for (uint32_t i = 0; i < t->nids; i++) {
+        if (!t->ids[i].portable) {
+            continue;
+        }
+        if (!join_shgr_capture_one(t, &cap, join_object(t->ids[i].runtime), t->ids[i].portable, 0)) {
+            return;
+        }
+    }
+    if (t->nshgr > 1) {
+        qsort(t->shgr, t->nshgr, sizeof(*t->shgr), join_shgr_cmp);
+    }
+    {
+        uint32_t k = 0;
+        for (uint32_t i = 0; i < t->nshgr; i++) {
+            if (k && !join_shgr_cmp(&t->shgr[k - 1], &t->shgr[i])) {
+                continue;
+            }
+            t->shgr[k++] = t->shgr[i];
+        }
+        t->nshgr = k;
+    }
+}
+static void join_admit_shgr(const join_tables *s, const join_tables *mine) {
+    join_shgr_written = join_shgr_equal = join_shgr_missing = join_shgr_late_written = join_shgr_late_left =
+            join_shgr_expired = 0;
+    join_shgr_nwait = 0;
+    join_shgr_wait_until = 0;
+    if (!join_shgr_on) {
+        return;
+    }
+    for (uint32_t i = 0; i < s->nshgr; i++) {
+        const join_shgr_rec *r = &s->shgr[i];
+        unsigned char *hit = NULL;
+        const uint64_t crt = join_runtime_of(mine, r->container);
+        unsigned char *o = join_object(crt);
+        const uint64_t want = (r->pad & JOIN_SHGR_RUNTIME) ? r->ship : join_runtime_of(mine, r->ship);
+        uintptr_t v[2];
+        if (want && join_shgr_list(o, v)) {
+            for (uintptr_t q = v[0]; q < v[1] && !hit; q += 8u) {
+                uint64_t ship_runtime = 0;
+                uint32_t key = 0;
+                unsigned char *g = join_shgr_group(q, &ship_runtime, &key);
+                if (g && ship_runtime == want && key == r->key) {
+                    hit = g;
+                }
+            }
+        }
+        /* a group the joiner's load did not make, or a container its lookup does not return yet: it waits */
+        if (!hit && want && crt && join_shgr_nwait < JOIN_SHGR_PENDING) {
+            join_shgr_wait_rec *w = &join_shgr_wait[join_shgr_nwait++];
+            w->container = crt;
+            w->child = want;
+            w->key = r->key;
+            w->pad = 0;
+            w->value = r->value;
+            w->changed = r->changed;
+        }
+        if (!hit) {
+            ++join_shgr_missing;
+            continue;
+        }
+        int changed = join_poke((uintptr_t)(hit + 0x68), &r->value, 8);
+        changed |= join_poke((uintptr_t)(hit + 0x70), &r->changed, 8);
+        if (changed) {
+            ++join_shgr_written;
+        } else {
+            ++join_shgr_equal;
+        }
+    }
+}
+/* At a tick boundary on the joiner (join_boundary): SHGR's waiting records whose group the engine has made
+ * since. */
+static void join_shgr_late(uint64_t completed) {
+    if (!join_shgr_nwait) {
+        return;
+    }
+    if (!join_shgr_wait_until) {
+        join_shgr_wait_until = completed + JOIN_SHGR_WAIT;
+    }
+    uint32_t k = 0;
+    for (uint32_t i = 0; i < join_shgr_nwait; i++) {
+        const join_shgr_wait_rec *w = &join_shgr_wait[i];
+        unsigned char *o = join_object(w->container), *hit = NULL;
+        uintptr_t v[2];
+        if (o && join_shgr_list(o, v)) {
+            for (uintptr_t q = v[0]; q < v[1] && !hit; q += 8u) {
+                uint64_t ship_runtime = 0;
+                uint32_t key = 0;
+                unsigned char *g = join_shgr_group(q, &ship_runtime, &key);
+                if (g && ship_runtime == w->child && key == w->key) {
+                    hit = g;
+                }
+            }
+        }
+        if (!hit) {
+            if (completed < join_shgr_wait_until) {
+                join_shgr_wait[k++] = *w;
+            } else {
+                ++join_shgr_expired;
+            }
+            continue;
+        }
+        double value = 1.0, changed = 1.0;
+        if (join_read(hit + 0x68, &value, 8) && join_read(hit + 0x70, &changed, 8) && value == 0.0 &&
+            changed == 0.0) {
+            memcpy(hit + 0x68, &w->value, 8);
+            memcpy(hit + 0x70, &w->changed, 8);
+            ++join_shgr_late_written;
+        } else {
+            ++join_shgr_late_left;
+        }
+    }
+    join_shgr_nwait = k;
+    if (!k) {
+        join_shgr_wait_until = 0;
+    }
+}
+
+/* ---- SHPW: ship words a load leaves at defaults (off) ---- */
+
+/* Some words of a ship object differ from the load on: four floats, an int and a float, a stamp, flags and a
+ * sub-object's first field. The capture takes them from every ship; with native_gate_join_shpw (off: no gain)
+ * the admission writes the session's where they differ. Counted in the JOIN status row (shpw=). */
+static const unsigned short join_shpw_offsets[JOIN_SHPW_WORDS] = {0x3b0, 0x3b8, 0xa10, 0xa18, 0xa78, 0xc38};
+static int join_shpw_on;
+/* native_gate_join_shpw_words (experiment): which of the six words the admission writes, bit k for
+ * join_shpw_offsets[k]; default all. Carrying the stamp was wrong. */
+static unsigned join_shpw_mask = 0x3fu;
+static uint64_t join_shpw_written, join_shpw_equal, join_shpw_missing;
+/* ShipXS, S, M, L, XL */
+static const uint32_t join_shpw_vtables[] = {0x2b7d738u, 0x2b7feb8u, 0x2b82440u, 0x2b9bff8u, 0x2b99a88u};
+static int join_shpw_type(unsigned char *o) {
+    uintptr_t vt = 0;
+    if (!o || !join_read(o, &vt, 8) || vt < (uintptr_t)image) {
+        return 0;
+    }
+    for (unsigned i = 0; i < sizeof(join_shpw_vtables) / sizeof(*join_shpw_vtables); i++) {
+        if (vt == (uintptr_t)X4P(join_shpw_vtables[i])) {
+            return 1;
+        }
+    }
+    return 0;
+}
+static int join_shpw_cmp(const void *a, const void *b) {
+    uint64_t x = ((const join_shpw_rec *)a)->portable, y = ((const join_shpw_rec *)b)->portable;
+    return x < y ? -1 : x > y;
+}
+static void join_capture_shpw(join_tables *t) {
+    uint32_t cap = 0;
+    for (uint32_t i = 0; i < t->nids; i++) {
+        if (!t->ids[i].portable) {
+            continue;
+        }
+        unsigned char *o = join_object(t->ids[i].runtime);
+        join_shpw_rec r;
+        int ok = 1;
+        if (!join_shpw_type(o)) {
+            continue;
+        }
+        memset(&r, 0, sizeof(r));
+        r.portable = t->ids[i].portable;
+        for (unsigned k = 0; ok && k < JOIN_SHPW_WORDS; k++) {
+            ok = join_read(o + join_shpw_offsets[k], &r.word[k], 8);
+        }
+        if (!ok) {
+            continue;
+        }
+        if (!JOIN_PUSH(t->shpw, t->nshpw, cap, r)) {
+            return;
+        }
+    }
+    if (t->nshpw > 1) {
+        qsort(t->shpw, t->nshpw, sizeof(*t->shpw), join_shpw_cmp);
+    }
+    {
+        uint32_t k = 0;
+        for (uint32_t i = 0; i < t->nshpw; i++) {
+            if (k && t->shpw[k - 1].portable == t->shpw[i].portable) {
+                continue;
+            }
+            t->shpw[k++] = t->shpw[i];
+        }
+        t->nshpw = k;
+    }
+}
+static void join_admit_shpw(const join_tables *s, const join_tables *mine) {
+    join_shpw_written = join_shpw_equal = join_shpw_missing = 0;
+    if (!join_shpw_on) {
+        return;
+    }
+    for (uint32_t i = 0; i < s->nshpw; i++) {
+        const join_shpw_rec *r = &s->shpw[i];
+        unsigned char *o = join_object(join_runtime_of(mine, r->portable));
+        int changed = 0;
+        if (!join_shpw_type(o)) {
+            ++join_shpw_missing;
+            continue;
+        }
+        for (unsigned k = 0; k < JOIN_SHPW_WORDS; k++) {
+            if (join_shpw_mask >> k & 1u) {
+                changed |= join_poke((uintptr_t)(o + join_shpw_offsets[k]), &r->word[k], 8);
+            }
+        }
+        if (changed) {
+            ++join_shpw_written;
+        } else {
+            ++join_shpw_equal;
+        }
+    }
+}
+
+/* ---- RCNT: the admission ---- */
+
+/* While the boot event hold (native_gate_join_hold_boot_events) keeps an event, the event still owns the
+ * reference the load's PostEvent took on its source, and gives it back once delivered. Lowered to the
+ * session's count with it inside, an object ended one below the session's and was deleted early. So the count
+ * compared is the own one less those references (join_rcnt_kept_refs). Counted in the JOIN status row
+ * (rcnt_held=). */
+/* session/join/join.h, behind the boot event hold */
+static uint32_t join_rcnt_kept_refs(unsigned char *object, double now);
+static uint64_t join_rcnt_held_objects, join_rcnt_held_refs;
+static void join_admit_rcnt(const join_tables *s, const join_tables *mine) {
+    join_rcnt_lowered = join_rcnt_equal = join_rcnt_kept = join_rcnt_missing = 0;
+    join_rcnt_held_objects = join_rcnt_held_refs = 0;
+    if (!join_rcnt_on) {
+        return;
+    }
+    double now;
+    memcpy(&now, &s->gate.game, 8);
+    for (uint32_t i = 0; i < s->nrcnt; i++) {
+        const join_rcnt_rec *r = &s->rcnt[i];
+        unsigned char *o = NULL;
+        for (uint32_t k = 0; k < mine->nids && !o; k++) {
+            if (mine->ids[k].portable == r->portable) {
+                o = join_object(mine->ids[k].runtime);
+            }
+        }
+        uint32_t own = 0;
+        if (!join_rcnt_type(o) || !join_read(o + 0x40, &own, 4)) {
+            ++join_rcnt_missing;
+            continue;
+        }
+        {
+            /* a kept boot event's reference goes with its event, not here */
+            const uint32_t held = join_rcnt_kept_refs(o, now);
+            if (held) {
+                ++join_rcnt_held_objects;
+                join_rcnt_held_refs += held;
+                own = own > held ? own - held : 0u;
+            }
+        }
+        if (own == r->count) {
+            ++join_rcnt_equal;
+            continue;
+        }
+        if (own < r->count || own - r->count > 4u) {
+            ++join_rcnt_kept;
+            continue;
+        }
+        InterlockedExchangeAdd((volatile LONG *)(o + 0x40), -(LONG)(own - r->count));
+        ++join_rcnt_lowered;
+    }
+}

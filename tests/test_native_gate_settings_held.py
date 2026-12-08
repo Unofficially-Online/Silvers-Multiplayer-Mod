@@ -1,4 +1,4 @@
-"""The probe's side of the held control settings (lockstep_pilot_stock.h pstk_settings_hold): the row, the notice and the
+"""The probe's side of the held control settings (players/input/pilot_stock.h pstk_settings_hold): the row, the notice and the
 test's poke. Synthetic: the function out of the probe under mocks, no X4."""
 from pathlib import Path
 import unittest

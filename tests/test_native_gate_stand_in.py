@@ -1,9 +1,9 @@
 """Stand-ins from tick 0 (native_gate_relay.py --stand-in, DropBarrier stand_in; x4ls play --solo K): the relay plays every
 other slot as a drop at proposal tick 0, so one client plays a session of N slots alone.
 
-The permit rules checked here mirror the client side of lockstep_lookahead.h (lookahead_permit_receive and lookahead_take:
+The permit rules checked here mirror the client side of core/net/lookahead.h (lookahead_permit_receive and lookahead_take:
 no mask before proposal tick 0, a mask never naming this client, never shrinking, stand-in blobs empty). They are a
-Python copy of the C rules, not the gate itself: the gate's own tests are test_lockstep_lookahead.h."""
+Python copy of the C rules, not the gate itself: the gate's own tests are core/net/tests/test_lookahead.h."""
 import importlib.util
 from pathlib import Path
 import socket
@@ -40,7 +40,7 @@ def make(stand_in, clients=3, lookahead=1, ticks=40, **kw):
 
 
 class GateModel:
-    """The client side of a protocol 4 permit with a drop mask, as lockstep_lookahead.h checks it (a Python mirror)."""
+    """The client side of a protocol 4 permit with a drop mask, as core/net/lookahead.h checks it (a Python mirror)."""
     def __init__(self, slot, clients, lookahead):
         self.slot, self.clients, self.k, self.dropped, self.drop_from = slot, clients, lookahead, 0, {}
 

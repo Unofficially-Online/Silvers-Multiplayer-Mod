@@ -1,0 +1,140 @@
+/* Region camera, part: which bytes are ours, the check, every stand-in off, restore. */
+
+static int rc_owned(void) {
+    if (!rc_patched) {
+        return 1;
+    }
+    for (unsigned i = 0; i < RC_SITES; i++) {
+        if (rc_site_done[i] && rc_site_state(i) != rc_site_ours(i)) {
+            return 0;
+        }
+    }
+    for (unsigned i = 0; i < RC_CALLS; i++) {
+        if (rc_call_done[i] && rc_call_state(i) != 1) {
+            return 0;
+        }
+    }
+    for (unsigned i = 0; i < RC_JUMPS; i++) {
+        if (rc_jump_done[i] && rc_jump_state(i) != 1) {
+            return 0;
+        }
+    }
+    if (!rc_page_slots_ok() || !rc_stubs_owned() || !vsc_owned()) {
+        return 0;
+    }
+    void *camera = *rc_manager_camera(), *camera2 = *rc_manager2_camera();
+    for (unsigned k = 2; k < VIEW_MAX; k++) {
+        void *ck = *rc_k_manager_camera(k);
+        if (ck && ck != rc_page + rc_k_cameras[k] && ck != rc_page + rc_k_cameras[k] + RC_CAMERA_SIZE) {
+            return 0;
+        }
+    }
+    return (!camera || camera == rc_page + RC_CAMERAS || camera == rc_page + RC_CAMERAS + RC_CAMERA_SIZE) &&
+           (!camera2 || camera2 == rc_page + RC_CAMERAS2 ||
+            camera2 == rc_page + RC_CAMERAS2 + RC_CAMERA_SIZE);
+}
+/* A group's own calls and jumps still in the state written. */
+static int rc_group_owned(unsigned g) {
+    for (unsigned i = 0; i < RC_CALLS; i++) {
+        if (rc_calls[i].group == g && rc_call_done[i] && rc_call_state(i) != 1) {
+            return 0;
+        }
+    }
+    for (unsigned i = 0; i < RC_JUMPS; i++) {
+        if (rc_jumps[i].group == g && rc_jump_done[i] && rc_jump_state(i) != 1) {
+            return 0;
+        }
+    }
+    return 1;
+}
+static unsigned rc_group_stop(unsigned g) {
+    return g == RC_MINING         ? RC_MINING_STOP
+           : g == RC_XS           ? RC_XS_STOP
+           : g == RC_PROBE        ? RC_PROBE_STOP
+           : g == RC_HIGHWAY_ROWS ? RC_HIGHWAY_ROWS_STOP
+                                  : RC_STOP_REASON;
+}
+/* The stop reason for the gate after a failed check or join: a group's own (166..169) or 165. */
+static unsigned rc_stop_reason(void) {
+    return rc_stop;
+}
+/* Main-thread tick check; a failure stops the gate with the failing group's reason (mining 166, xs_detail
+ * 167, camera_probe 168, highway_rows 169), else 165. */
+static int rc_check(void) {
+    if (InterlockedCompareExchange64(&rc_failures, 0, 0)) {
+        return 0;
+    }
+    static const unsigned own[4] = {RC_MINING, RC_XS, RC_PROBE, RC_HIGHWAY_ROWS};
+    for (unsigned k = 0; k < 4; k++) {
+        if (rc_armed_groups & (1u << own[k])) {
+            const char *why = !rc_group_owned(own[k])     ? "site_changed"
+                              : !rc_pins_ok(1u << own[k]) ? "block_changed"
+                                                          : NULL;
+            if (why) {
+                rc_stop = rc_group_stop(own[k]);
+                return rc_fail(why);
+            }
+        }
+    }
+    const char *why = !rc_owned() ? "site_changed" : !rc_pins_ok(rc_armed_groups) ? "block_changed" : NULL;
+    if (why) {
+        rc_stop = RC_STOP_REASON;
+    }
+    return why ? rc_fail(why) : 1;
+}
+/* Every stand-in off: no stand-in camera, the shadow universes with X4's own player and camera (the stop, and
+ * a world teardown's first sight in rc_world_gone). */
+static void rc_standins_off(void) {
+    InterlockedExchange(&rc_pose_side,
+                        -1); /* every pose ask to X4 (the copy's view points went with the world) */
+    if (!rc_page) {
+        return;
+    }
+    unsigned char *universe = *(unsigned char *volatile *)(X4P(RC_UNIVERSE));
+    void *player = NULL, *camera = NULL;
+    if (universe) {
+        read_local(universe + 0x230, &player, 8);
+        read_local(universe + 0x3d0, &camera, 8);
+    }
+    InterlockedExchangePointer(rc_manager_camera(), NULL);
+    InterlockedExchangePointer(rc_manager2_camera(), NULL);
+    InterlockedExchangePointer(rc_shadow_player(), player);
+    InterlockedExchangePointer(rc_shadow_camera(), camera);
+    InterlockedExchangePointer((void *volatile *)(rc_page + RC_SHADOW2 + 0x230), player);
+    InterlockedExchangePointer((void *volatile *)(rc_page + RC_SHADOW2 + 0x3d0), camera);
+    InterlockedExchange(&rc_more, 0);
+    for (unsigned k = 2; k < VIEW_MAX; k++) {
+        InterlockedExchangePointer(rc_k_manager_camera(k), NULL);
+        InterlockedExchangePointer((void *volatile *)(rc_page + rc_k_shadow[k] + 0x230), player);
+        InterlockedExchangePointer((void *volatile *)(rc_page + rc_k_shadow[k] + 0x3d0), camera);
+    }
+}
+static void rc_restore(void) {
+    if (!rc_installed) {
+        return;
+    }
+    rc_pose_reset(); /* every ask to X4 again */
+    rc_effect_give_back(); /* a session that ends before the install */
+    InterlockedExchange(&vsc_active, 0); /* no more steps of C and D, whatever the patches do next */
+    InterlockedExchange(&rc_shape_count, -1);
+    rc_standins_off();
+    if (rc_patched) {
+        if (!rc_passes_idle()) {
+            rc_stage = "restore_busy";
+            return;
+        }
+        if (rc_field_stores) {
+            rc_fs_stop();
+        }
+        if (!rc_remove_patches()) {
+            return;
+        }
+        rc_patched = 0;
+    }
+    rc_restored = 1;
+    rc_installed = 0;
+    rc_armed_groups = 0;
+    vsc_armed = 0;
+    view_before_refresh = NULL;
+    view_refresh_hold = NULL;
+}

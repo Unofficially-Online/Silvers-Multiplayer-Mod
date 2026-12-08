@@ -67,8 +67,8 @@
 -- Lockstep: every call here that changes the world is one the UI replay captures (rules run on their own client):
 -- GET_UP, the walking keys and the view's axis through this client's record (gate.pilot_stock_inject; a slot 2..N's
 -- walking ids are its replay ids), the click as this client's own input (gate.pilot_stock_local, as K.transporter_ui
--- clicks: X4's handler then calls PerformAction, which lockstep_ui_compslot.h captures for slot 1's seat and turns
--- into a slot 2..N's sit-down), TransportPlayerToTarget and StartControlPanelHack (exports lockstep_ui_compslot.h
+-- clicks: X4's handler then calls PerformAction, which presentation/ui/menus/ui_compslot.h captures for slot 1's seat and turns
+-- into a slot 2..N's sit-down), TransportPlayerToTarget and StartControlPanelHack (exports presentation/ui/menus/ui_compslot.h
 -- claims: slot 1, and a slot 2..N while it walks), StartConversationFromMenu, SelectDialogOption, CancelConversation
 -- (the conversation family), AddUITriggeredEvent for BotGive and TransporterFind (the events family; TransporterFind
 -- only reads), UndockPlayerShip and StartAutoPilot (the dock and autopilot families, as rules undock and approach),

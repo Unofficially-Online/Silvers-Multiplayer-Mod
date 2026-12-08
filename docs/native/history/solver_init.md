@@ -1,0 +1,73 @@
+# Solver init: history
+
+The modules: `determinism/flight/solver_init.h` and its generated table `solver_init_sites.h` (before the move
+`lockstep_solver_init*.h`). Newest last.
+
+## 2026-11-28: the motion solver started from heap residue
+A navigation Agent hands the velocities its flight model wants to its motion solver (Agent `+0xf80`). The Agent makes
+the solver at its first steering step: X4's allocator gives 0x18f60 bytes and the solver's constructor builds it; a
+PlayerController keeps its own solver in place at controller `+0x3b0..+0x1930f`, built by the same constructor from
+three places. The constructors write 78,114 of the 102,240 bytes; the rest keeps what the heap or the controller's
+memory held before, which differs per process, and a new solver's first steps read some of it. Seen in a two-client
+showcase take (a third X4 beside them): a fighter launched from the players' carrier at tick 1,405, and at 1,408 its
+GenericSteeringBehaviour's arrival helper, with every input equal on both clients, took another per-axis vector from
+the solver (the JPM Omega at solver `+0x6a08`), and the wanted velocity took one of three exact values. The fighter
+parted by a millimetre and the session split (runtime IDs at 1,612 / 1,621, or at 1,407 on another build).
+
+## 2026-11-28: the same pattern elsewhere
+An audit found that X4's allocator does not clear, and its constructors leave fields and padding unset in many
+simulation objects: the Agent (0xf90 bytes, 279 unset), the linear and highway flight models (100 of 0x4c0, 53 of
+0x270), the steering behaviours, movement controllers and their JPM profiles, AI script contexts, and components
+(ships, stations, modules: the factory's 0x4bf8-byte blocks and the loader's 0x8e8). Which of those bytes a later step
+reads before writing is not known for each; each one is a way for heap residue into the world. So the pinned
+allocations of those families (`solver_init_sites.h`, generated from the pinned build and checked by a local audit
+validator: a constant size, then the block's constructor) return zeroed blocks. First 2,621 sites; then 2,299, after
+the inline-built blocks inside functions other modules pin were left out (those modules' pins may read the bytes
+directly, as the speech module's pin did for two of them).
+
+## Where the fill happens
+At the allocation, before X4 stores anything into the block (calloc for those sites). Each site's allocation call
+goes through a thunk of its own (`mov r11d, site; jmp`) to the allocation stub, which calls X4's allocator on a frame
+of its own (the allocator's fifth argument, its only stack argument, copied; rcx, rdx, r8, r9 as the site gave them),
+then `sinit_alloc_post(block, site, requested size)`, which fills the requested size when it is the site's pinned size
+(another size counts as `other_size` and is left alone) and returns the block. Filling at the constructor call instead
+overwrote what X4 had stored inline between the allocation and that call (a std::string's empty state before its
+assignment, list heads: 21 sites, dropped since by the table's checker). The three in-place controller solvers have no
+allocation: their constructor call goes through the constructor stub, which fills the solver's bytes (rcx is
+`lea rcx,[this+0x3b0]` inside the controller's own constructors; nothing of the controller is written at
+`+0x3b0..+0x1930f` before that call) and jumps to the constructor with rcx, rdx, r8, r9, xmm0..xmm3 and the call's own
+stack. The allocation stub has unwind data (RtlAddFunctionTable).
+
+Modes: true (zeros); 'measure' (a diagnostic: the fill is 0xa5, and one tick later the first instances per site are
+read back: the bytes still 0xa5 are those nothing wrote, SOLVER_INIT_ROW); 'cross' (a test: slot 1 fills zeros, every
+other slot 0xa5, so a client pair parts where a residue byte matters); 'verify' (never fills: counts each site's
+allocations, SOLVER_INIT_SITE).
+
+Pins: every site's window (the size load to the end of the constructor call) at the arm, and SINIT_CHECK_PER_TICK of
+them at each gate tick in turn; every site must hold its patched call to our page (and its other call original) and
+the page our code at every tick (stop 254, `site_changed` / `block_changed`); restored at stop; other modules' pins see
+the original bytes. Armed before the first frame on the UI thread, on every client and a joiner alike.
+
+## 2026-11-29 .. 2026-11-30
+The fill byte of 'measure' and 'cross' became a diagnostic key (0xa5, close to zero as a double; 0xff, NaN). The
+release line's probe calls `gate.solver_init()` with no arguments: that form arms what the release line armed, zeros
+at its four motion-solver sites only, every other family unpatched, so an overlay built from the release line keeps
+its behaviour with a newer DLL.
+
+## 2026-12-02: both X4 builds
+The sites map through the build table; the original call bytes are computed per build.
+
+## 2026-12-06: check turns
+The gate's heavy checks run every 16th tick; this module's full ownership check is one of those turns
+(`SINIT_OWNED_DUE`), while 16 site windows are re-hashed every tick.
+
+## The table (solver_init_sites.h)
+Per site: call (the first call after the allocation with the block in rcx: the constructor, or a member function for
+blocks X4 constructs inline), alloc (the allocation's call; 0 for the in-place controller solvers), ctor, size, the
+pinned window from the size load to the end of the call (SHA-256 with both original calls), and the family: 0 pathing,
+1 movement, 2 AI, 3 physics, 4 JPM, 5 components, 6 motion solvers, 7 inline (blocks X4 builds inline, no constructor
+call: the allocation's block is given a vtable at +0 before a ret or jmp, within 0x400 bytes). Left out: 322 inline
+sites inside functions whose RVA another gate module's code names. Sorted by call. A site needs only the size load
+`mov ecx, size` with nothing else writing rcx before the allocation; the allocation stub also checks the requested size
+at run time. The checker's other rules belonged to the earlier fill at the constructor call: two sites ran on the
+container rather than the new node, and 21 wrote the block inline first.

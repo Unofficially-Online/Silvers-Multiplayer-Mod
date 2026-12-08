@@ -1,0 +1,268 @@
+/* UI build, Lua surface: the gate.ui_build* methods of the build and assets families.
+ * ui_build.h and ui_construct.h do the work; the build Lua core and the probe call them.
+ * No switch of its own: the build and assets families of native_gate_ui_replay (on in every session).
+ * History: docs/native/history/ui_build.md */
+
+/* Entry points: gate.* methods on the UI thread. Callers in tools/dev/: the probe is native_gate_probe.lua,
+ * the build core native_gate_ui_build_core.lua, the replay core native_gate_ui_replay_core.lua.
+ *   gate.ui_build(factions, ids)         the probe, at arming after gate.ui_replay and gate.ui_guard
+ *   gate.ui_build_add(id, hex, scoped)   the build core, a Lua record into the open batch, in the local phase
+ *   gate.ui_build_flush()                the build core, at a commit scope's end and in the probe's frame
+ *   gate.ui_build_part(slot, hex)        the build core, one batch part at its apply, every client
+ *   gate.ui_build_step(slot, tick)       the build core, the next record of a whole batch at the apply
+ *   gate.ui_build_lua_done(slot, ok)     the build core, after it ran a Lua record
+ *   gate.ui_build_plan(station, spec)    the build core, a scripted plan (native_gate_ui_build_script 'plan')
+ *   gate.ui_build_planned(station)       the build and replay cores, a read
+ *   gate.ui_build_frame(tick)            the build core, every frame: UI_BUILD_FRAME
+ *   gate.ui_build_status()               the build core, every status tick: UI_BUILD_STATUS
+ *   gate.ui_build_refusals()             the build core, every frame: the refusals since the last call
+ * A malformed batch or a record that fails at the apply stops the replay: UIREP_STOP_REASON. */
+
+/* ---- Arming ---- */
+
+/* gate.ui_build(factions[, faction_ids]): 1, or 0 and why.
+ * factions 1 is factions mode: slots 2+ only build stations, in the trade family's faction scope.
+ * faction_ids "player,x4lan_player2,..." is the identity plan's faction of each slot, a plot's faction. */
+static int lua_ui_build(lua_State *L) {
+    double factions = p_lua_tonumber(L, 1);
+    size_t length = 0;
+    const char *ids = p_lua_tolstring(L, 2, &length);
+    uibuild_refuse("arguments");
+    int ok = (factions == 0 || factions == 1) && accept_ui() &&
+             (!ids || (length < PILOT_SLOTS * (UIBUILD_FACTION_ID + 1) && uibuild_faction_ids(ids))) &&
+             uibuild_arm(factions == 1);
+    p_lua_pushnumber(L, ok);
+    if (ok) {
+        return 1;
+    }
+    p_lua_pushlstring(L, uibuild_arm_why, strlen(uibuild_arm_why));
+    return 2;
+}
+
+/* ---- Batches: add, flush, parts, steps ---- */
+
+/* gate.ui_build_add(id, hex[, scoped]): a Lua record, the replay codec's bytes, into this client's batch.
+ * scoped 1: made inside a station construction scope, with its budget, plot and builder fee.
+ * 1, or 0 and why. */
+static int lua_ui_build_add(lua_State *L) {
+    double id = p_lua_tonumber(L, 1), scoped = p_lua_tonumber(L, 3);
+    size_t length = 0;
+    const char *text = p_lua_tolstring(L, 2, &length);
+    static unsigned char data[UIBUILD_BATCH_MAX];
+    unsigned n = 0;
+    const char *why = "arguments";
+    int ok = accept_ui() && uibuild_armed && isfinite(id) && floor(id) == id && id >= 1 &&
+             id <= UIBUILD_LUA_MAX && text && pstk_unhex(text, length, data, sizeof(data), &n) &&
+             uibuild_add_lua((unsigned)id, data, n, scoped == 1, &why);
+    if (!ok && uibuild_armed) {
+        uibuild_note(id == 1   ? "TransferPlayerMoneyTo"
+                     : id == 2 ? "TransferMoneyToPlayer"
+                     : id == 3 ? "SetComponentName"
+                               : "SignalObject",
+                     why);
+    }
+    p_lua_pushnumber(L, ok);
+    if (ok) {
+        return 1;
+    }
+    p_lua_pushlstring(L, why, strlen(why));
+    return 2;
+}
+/* gate.ui_build_flush(): the open batch goes out now. 1 sent, 0 nothing or dropped. */
+static int lua_ui_build_flush(lua_State *L) {
+    p_lua_pushnumber(L, accept_ui() && uibuild_armed ? uibuild_flush("lua") : 0);
+    return 1;
+}
+/* gate.ui_build_part(slot, hex): one part at its apply, every client.
+ * 1 the batch is whole, 0 more to come, nil and why when dropped as torn. A malformed batch stops. */
+static int lua_ui_build_part(lua_State *L) {
+    double slot = p_lua_tonumber(L, 1);
+    size_t length = 0;
+    const char *text = p_lua_tolstring(L, 2, &length);
+    unsigned char data[UIREP_EVENT_MAX];
+    unsigned n = 0;
+    const char *why = NULL;
+    int r = -2;
+    if (accept_ui() && uibuild_armed && isfinite(slot) && floor(slot) == slot && slot >= 1 &&
+        slot <= PILOT_SLOTS && text && pstk_unhex(text, length, data, sizeof(data), &n)) {
+        r = uibuild_part((unsigned)slot, data, n, &why);
+    }
+    if (r >= 0) {
+        p_lua_pushnumber(L, r);
+        return 1;
+    }
+    if (r == -2 && uibuild_armed) {
+        uirep_async_fail(why ? why : "ui_build");
+    }
+    p_lua_pushnil(L);
+    why = why ? why : "ui_build";
+    p_lua_pushlstring(L, why, strlen(why));
+    return 2;
+}
+/* gate.ui_build_step(slot, tick): the next record of the slot's whole batch. The answers:
+ *   'ran', what             a claimed call ran or was skipped
+ *   'lua', id, hex, scope   the Lua core runs it, inside gate.ui_trade_scope(slot) when scope is 1,
+ *                           then calls gate.ui_build_lua_done
+ *   'done', what            the batch is through
+ *   nil, why                stopped */
+static int lua_ui_build_step(lua_State *L) {
+    double slot = p_lua_tonumber(L, 1), tick = p_lua_tonumber(L, 2);
+    char what[128] = "";
+    unsigned lua = 0, length = 0;
+    const unsigned char *payload = NULL;
+    const char *why = "ui_build_step";
+    static char hex[2 * UIBUILD_BATCH_MAX + 1];
+    int r = -1, scope = 0;
+    if (accept_ui() && uibuild_armed && InterlockedCompareExchange(&uirep_replaying, 0, 0) &&
+        isfinite(slot) && floor(slot) == slot && slot >= 1 && slot <= PILOT_SLOTS && isfinite(tick) &&
+        tick >= 1) {
+        r = uibuild_step((unsigned)slot, (uint64_t)tick, what, sizeof(what), &lua, &payload, &length, &why,
+                         &scope);
+    }
+    if (r == 1) {
+        p_lua_pushlstring(L, "ran", 3);
+        p_lua_pushlstring(L, what, strlen(what));
+        return 2;
+    }
+    if (r == 2) {
+        pilot_hex(payload, length, hex);
+        p_lua_pushlstring(L, "lua", 3);
+        p_lua_pushnumber(L, lua);
+        p_lua_pushlstring(L, hex, 2 * length);
+        p_lua_pushnumber(L, scope);
+        return 4;
+    }
+    if (r == 0) {
+        p_lua_pushlstring(L, "done", 4);
+        p_lua_pushlstring(L, what, strlen(what));
+        return 2;
+    }
+    if (uibuild_armed) {
+        uirep_async_fail(why);
+    }
+    p_lua_pushnil(L);
+    p_lua_pushlstring(L, why, strlen(why));
+    return 2;
+}
+/* gate.ui_build_lua_done(slot, ok): what the stock Lua function made of the Lua record.
+ * It joins the batch's hash. */
+static int lua_ui_build_lua_done(lua_State *L) {
+    double slot = p_lua_tonumber(L, 1), ok = p_lua_tonumber(L, 2);
+    int r = accept_ui() && uibuild_armed && isfinite(slot) && floor(slot) == slot && slot >= 1 &&
+            slot <= PILOT_SLOTS && uibuild_lua_done((unsigned)slot, ok == 1);
+    if (!r && uibuild_armed) {
+        uirep_async_fail("ui_build_lua");
+    }
+    p_lua_pushnumber(L, r);
+    return 1;
+}
+
+/* ---- Station plans ---- */
+
+/* gate.ui_build_plan(station, spec): a scripted station plan commit of this client's slot, in a local phase.
+ * station is a decimal runtime ID; spec is "macro,connection,pred,predconnection,x,y,z;...".
+ * 1, or 0 and why. */
+static int lua_ui_build_plan(lua_State *L) {
+    size_t length = 0, slen = 0;
+    const char *station = p_lua_tolstring(L, 1, &length), *spec = p_lua_tolstring(L, 2, &slen);
+    const char *why = "arguments";
+    uint64_t runtime = 0;
+    int ok = 0;
+    if (accept_ui() && station && spec && length && length < 21 && slen && slen < 2048) {
+        ok = 1;
+        for (size_t i = 0; i < length; i++) {
+            if (station[i] < '0' || station[i] > '9') {
+                ok = 0;
+            } else {
+                runtime = runtime * 10 + (uint64_t)(station[i] - '0');
+            }
+        }
+        ok = ok && runtime && uicons_script_plan(runtime, spec, &why);
+    }
+    p_lua_pushnumber(L, ok);
+    if (ok) {
+        return 1;
+    }
+    p_lua_pushlstring(L, why, strlen(why));
+    return 2;
+}
+/* gate.ui_build_planned(station): the station's planned sequence as the plan family sees it, a read.
+ * Its fingerprint in 16 hex digits and its entry count; nil and why when it cannot be read.
+ * The fingerprint is ui_construct.h's uicons_fingerprint, UICONS_BASE_NONE when the station has none.
+ * The station menu waits on it after a plan commit, before it reloads the plan (plan_settle). */
+static int lua_ui_build_planned(lua_State *L) {
+    size_t length = 0;
+    const char *station = p_lua_tolstring(L, 1, &length);
+    const char *why = "arguments";
+    uint64_t runtime = 0;
+    int ok = accept_ui() && station && length && length < 21;
+    for (size_t i = 0; ok && i < length; i++) {
+        if (station[i] < '0' || station[i] > '9') {
+            ok = 0;
+        } else {
+            runtime = runtime * 10 + (uint64_t)(station[i] - '0');
+        }
+    }
+    if (ok && (!uibuild_armed || !uicons_ready)) {
+        ok = 0;
+        why = "plan_off";
+    }
+    unsigned char *object = ok && runtime ? uirep_component(runtime) : NULL;
+    if (ok && (!object || !uicons_is(object, UICONS_IS_CLASS_SLOT, UICONS_CLASS_CONTAINER))) {
+        ok = 0;
+        why = object ? "container" : "unmapped";
+    }
+    if (!ok) {
+        p_lua_pushnil(L);
+        p_lua_pushlstring(L, why, strlen(why));
+        return 2;
+    }
+    void *planned = uicons_planned(object);
+    size_t count = 0;
+    if (planned) {
+        uicons_entries(planned, &count);
+    }
+    char hex[17];
+    snprintf(hex, sizeof(hex), "%016llx", (unsigned long long)uicons_fingerprint(planned));
+    p_lua_pushlstring(L, hex, 16);
+    p_lua_pushnumber(L, (double)count);
+    return 2;
+}
+
+/* ---- Rows ---- */
+
+/* gate.ui_build_frame(tick) and gate.ui_build_status(): readable rows, nil when off. */
+static int lua_ui_build_frame(lua_State *L) {
+    double tick = p_lua_tonumber(L, 1);
+    char out[96];
+    int n = accept_ui() && uibuild_armed && isfinite(tick) && tick >= 0
+                    ? uibuild_frame_text((uint64_t)tick, out, sizeof(out))
+                    : 0;
+    if (n) {
+        p_lua_pushlstring(L, out, (size_t)n);
+    } else {
+        p_lua_pushnil(L);
+    }
+    return 1;
+}
+static int lua_ui_build_status(lua_State *L) {
+    char out[512];
+    int n = accept_ui() && uibuild_armed ? uibuild_status(out, sizeof(out)) : 0;
+    if (n) {
+        p_lua_pushlstring(L, out, (size_t)n);
+    } else {
+        p_lua_pushnil(L);
+    }
+    return 1;
+}
+/* gate.ui_build_refusals(): "tick:what:why,..." since the last call, nil when none. */
+static int lua_ui_build_refusals(lua_State *L) {
+    char out[2048];
+    int n = accept_ui() && uibuild_armed ? uibuild_refusals_text(out, sizeof(out)) : 0;
+    if (n) {
+        p_lua_pushlstring(L, out, (size_t)n);
+    } else {
+        p_lua_pushnil(L);
+    }
+    return 1;
+}

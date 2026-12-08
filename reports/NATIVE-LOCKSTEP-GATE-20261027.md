@@ -23,7 +23,7 @@ command-barrier evidence remains in [LOCKSTEP-LIVE-INPUTS-20261027.md](LOCKSTEP-
 
 ## Implementation
 
-`src/native/engine/lockstep_gate.c` redirects MainMessageLoop's call to FrameTick
+`src/native/engine/core/gate.c` redirects MainMessageLoop's call to FrameTick
 after the previous MoveWorker frame has completed. The accepted fixedtick module
 supplies 1/60-second steps. A loopback UDP coordinator must admit each next frame.
 Networking operates on the main thread while the simulation/UI thread waits, so

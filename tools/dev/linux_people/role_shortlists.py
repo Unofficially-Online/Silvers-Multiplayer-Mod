@@ -1,6 +1,6 @@
 """Short lists for the minimal path's hooked Windows functions: the Linux functions that first ran (x4mods-e7's lx32b
 trace) in the input event where the Windows function's role fires, ranked by shared struct field offsets and size.
-The roles come from our own headers (lockstep_pilot_native.h, lockstep_pilot_stock.h): leads for a reading per site.
+The roles come from our own headers (players/input/pilot_native.h, players/input/pilot_stock.h): leads for a reading per site.
 Environment: LINUX_PAIR_WORK (the sweeps, pairs-calls.json), LINUX_COVERAGE_RESULT, X4_WINDOWS_EXE, X4_LINUX_BIN."""
 import os, sys, json, pickle
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))

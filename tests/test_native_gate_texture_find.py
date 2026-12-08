@@ -1,5 +1,5 @@
 """The UI's texture search (native_gate_texture_find): the probe's arming, a refusal and the status row (LuaJIT, mock
-gate: synthetic). The stubs are covered by src/native/engine/test_lockstep_texture_find.h; no X4 runs here."""
+gate: synthetic). The stubs are covered by src/native/engine/presentation/render/tests/test_texture_find.h; no X4 runs here."""
 from pathlib import Path
 import sys
 import unittest

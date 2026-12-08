@@ -9,7 +9,7 @@ port allocation (preserve, sequential, random), mapping timeouts, static port ma
 names are presets: full_cone = eim+eif, restricted = eim+adf, port_restricted = eim+apdf,
 symmetric = apdm+apdf.
 
-Clients are the real C core (src/native/engine/lockstep_nat.h) through
+Clients are the real C core (src/native/engine/core/net/nat.h) through
 `test_lockstep_nat_tool driver` (a line protocol on stdin/stdout); the relay side is the
 real Rendezvous class of native_gate_rendezvous.py. Every filter decision is taken when a
 packet arrives at a NAT, so simultaneous opens behave as on the internet.

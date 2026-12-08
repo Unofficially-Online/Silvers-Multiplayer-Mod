@@ -889,7 +889,7 @@ local lobby = {
   -- choice out (DROP_IN_OFF), and HOST never carries slots. Every drop-in path stays as it was: true turns them on again.
   drop_in = false,
 }
--- The form's SETA: who has to vote before the game runs at SETA speed for everybody (lockstep_seta.h, docs/SETA.md);
+-- The form's SETA: who has to vote before the game runs at SETA speed for everybody (session/seta.h, docs/SETA.md);
 -- HOST's field seta=<rule> (netplay.parse_host), none for 'all' (the default). Fields of the lobby table: the page's main
 -- chunk is at LuaJIT's 200 locals.
 lobby.SETA_CHOICES = {

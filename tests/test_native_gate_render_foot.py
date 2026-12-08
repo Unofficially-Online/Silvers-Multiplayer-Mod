@@ -1,14 +1,15 @@
-"""native_gate_render_foot / native_gate_render_foot_rows (lockstep_render_foot.h): probe arming after the other render
+"""native_gate_render_foot / native_gate_render_foot_rows (presentation/render/render_foot.h): probe arming after the other render
 stages, refusals, the status at the stride and the walk trace's rows every tick, the option checker, the session default,
 the trace reader (tools/dev/walk_trace.py) on rows as the gate writes them (the jumps too), and the station test's 'stroll'
 and 'jump' plans and its jump check. The
-module itself is tested in C (test_lockstep_render_foot.h); nothing here runs X4."""
+module itself is tested in C (presentation/render/tests/test_render_foot.h); nothing here runs X4."""
 from pathlib import Path
 import math
 import re
 import sys
 import tempfile
 import unittest
+from native_text import code, module  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_native_gate_probe as probe
@@ -131,16 +132,16 @@ class RenderFootOptionTests(unittest.TestCase):
         self.assertEqual(self.failures(stages+'X4LAN_CONFIG.native_gate_render_foot = true\nX4LAN_CONFIG.native_gate_render_foot_rows = true\n'), [])
 
     def test_the_rules_read_the_gate_and_probe_values(self):
-        foot = (ROOT/'src/native/engine/lockstep_render_foot.h').read_text()
+        foot = module(ROOT/'src/native/engine/presentation/render/render_foot.h')
         self.assertIn('#define RFOOT_STOP_REASON 234u', foot)
         for word in ('"move"', '"follow"', '"cycle"', '"observe"'):
             self.assertIn(word, foot)
-        lua = (ROOT/'src/native/engine/lockstep_render_display_lua.h').read_text()
-        gate = (ROOT/'src/native/engine/lockstep_gate.c').read_text()
+        lua = (ROOT/'src/native/engine/presentation/render/lua/render_display_lua.h').read_text()
+        gate = (ROOT/'src/native/engine/core/gate.c').read_text()
         for name in ('render_foot', 'render_foot_rows', 'render_foot_figure', 'render_foot_status', 'render_foot_row'):
             self.assertIn('lua_'+name+'(lua_State', lua)
             self.assertIn('METHOD('+name+')', gate)
-        self.assertIn('rfoot_check()) {finish(RFOOT_STOP_REASON)', gate)
+        self.assertIn(code('rfoot_check()) {finish(RFOOT_STOP_REASON)'), code(gate))
         self.assertIn("((mode=='move' or mode=='follow' or mode=='cycle') and cfg.native_gate_render_motion and cfg.native_gate_render_camera)", probe.SOURCE)
         self.assertIn("gate.render_foot_figure(k,figure)", probe.SOURCE)
         registry = (ROOT/'docs/LOCKSTEP-REGISTRY.txt').read_text(encoding='utf-8')
@@ -331,7 +332,7 @@ class OwnPickCheckTests(unittest.TestCase):
 
 
 class FigureRefusedTests(unittest.TestCase):
-    """A refused figure install (lockstep_foot_figure.h: FOOT_FIGURE_REFUSED with the reason and the site) is a stop for the
+    """A refused figure install (players/on_foot/foot_figure.h: FOOT_FIGURE_REFUSED with the reason and the site) is a stop for the
     station test, as a gate stop is: never silent."""
     write = WalkTraceTests.write
 

@@ -17,11 +17,11 @@ only a native run can show. Builds on reports/LOCKSTEP-UI-REPLAY-20261030.txt (t
   answer stays refused by the guard: the station plan editor's commit, a pilot made from a crew member (section 3).
   Worst case with the families on: an action happens a few ticks late, or (refused) not at all, on every client alike.
 
-1. MECHANISM (src/native/engine/lockstep_ui_build.h, lockstep_ui_build_lua.h, tools/dev/native_gate_ui_build_core.lua)
+1. MECHANISM (src/native/engine/presentation/ui/menus/ui_build.h, presentation/ui/menus/ui_build/ui_build_lua.h, tools/dev/native_gate_ui_build_core.lua)
 1a Claims on the guard's hooks [own code]. The guard already hooks all 280 inventoried entries with a generic stub and shared routine
   (argument registers, xmm0..3 and the stack saved, then a decision, then X4's trampoline or a refusal value). The families claim 29
   of its FFI entries by name at their arming (gate.ui_build, after gate.ui_replay and gate.ui_guard, before the first tick):
-  lockstep_ui_guard.h got two registration points: a claimed entry is installed whatever the guard's groups say, and in a local phase
+  presentation/ui/replay/ui_guard.h got two registration points: a claimed entry is installed whatever the guard's groups say, and in a local phase
   the claim answers first (after the guard's own pass rules: not the UI thread / not a local phase / the probe's own frame / an apply /
   past the window: X4's function runs; a check-only call is a query and runs). A claimed entry whose family is not armed falls back to
   the guard's rule. So no new code patch, no new pins for the entries (the guard's 280 pins hold), and one decision point for the
@@ -171,7 +171,7 @@ only a native run can show. Builds on reports/LOCKSTEP-UI-REPLAY-20261030.txt (t
     both clients, crew exchange answers equal on both.
 
 7. VERIFIED AND NOT
-  C (test_lockstep_ui_build.h, in build_native_gate.py --test): on a private executable region a stand-in for each of the 29 claims
+  C (presentation/ui/menus/tests/test_ui_build.h, in build_native_gate.py --test): on a private executable region a stand-in for each of the 29 claims
   behind the guard's real hook and shared routine, called the way LuaJIT calls them (structs by pointer, a float in xmm1, floats on the
   stack, a struct returned through the hidden pointer): outside a local phase X4's function runs; in a local phase nothing runs and the
   predicted answers come back (token, 0, true, the query's answer through the trampoline); a ship purchase with a 24-weapon loadout,
@@ -245,10 +245,10 @@ only a native run can show. Builds on reports/LOCKSTEP-UI-REPLAY-20261030.txt (t
     the X4 log after a click (a menu that does not like a predicted answer), screenshots of the build queue and the money on both.
 
 9. FILES
-  New: src/native/engine/lockstep_ui_build.h, lockstep_ui_build_lua.h, test_lockstep_ui_build.h, tools/dev/native_gate_ui_build_core.lua,
+  New: src/native/engine/presentation/ui/menus/ui_build.h, presentation/ui/menus/ui_build/ui_build_lua.h, presentation/ui/menus/tests/test_ui_build.h, tools/dev/native_gate_ui_build_core.lua,
     tests/test_native_gate_ui_build.py, this report.
-  Registration edits in shared files: lockstep_pilot_inputs.h (two family bits), lockstep_ui_replay.h (the op's define and section
-  check, the push hook, the include), lockstep_ui_guard.h (claims: install and decide), lockstep_gate.c (include, Lua methods),
-  test_lockstep_gate.c (the tests), native_gate_ui_replay_core.lua (family names, S.ops, S.extras, tick to ops), native_gate_probe.lua
+  Registration edits in shared files: players/input/pilot_inputs.h (two family bits), presentation/ui/replay/ui_replay.h (the op's define and section
+  check, the push hook, the include), presentation/ui/replay/ui_guard.h (claims: install and decide), core/gate.c (include, Lua methods),
+  core/tests/test_gate.c (the tests), native_gate_ui_replay_core.lua (family names, S.ops, S.extras, tick to ops), native_gate_probe.lua
   (arming block after the guard), check_gate_options.py and native_gate_players.py (family names, rules, the core file),
   tests/test_native_gate_ui_replay.py (the family list in three expected messages).

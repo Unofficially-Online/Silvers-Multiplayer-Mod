@@ -1,0 +1,461 @@
+/* Join world part: JOBE and the job hold (version 12), EVQ, EVQT and ANIT's listeners (version 13). Included
+ * by session/join/join_world.h only. */
+
+/* ---- JOBE and the job hold (version 12) ---- */
+
+#define JOIN_JOBE_ENGINE 0x6cf2300u /* U::JobEngine *, a 0x68-byte object */
+#define JOIN_JOBE_VT 0x2c49ae0u
+#define JOIN_JOBE_ASSIGN 0x975a0u
+/* The load's JobEngine::Init runs a full job pass when the global job switch is on, and the joiner's would
+ * spawn job ships the session never had. The save's import sets the switch; the joiner turns it off after
+ * every import it sees (counted), so Init passes no job. The admission sets the switch and the engine's flags
+ * as the session had them, with its schedule, before the first frame. */
+#define JOIN_JOBE_SWITCH 0x2f4b6deu
+static unsigned char *join_jobe_switch_test; /* tests: a synthetic switch */
+static volatile unsigned char *join_jobe_switch(void) {
+    return join_jobe_switch_test ? join_jobe_switch_test : (volatile unsigned char *)(X4P(JOIN_JOBE_SWITCH));
+}
+static unsigned char *join_jobe_engine(void);
+static void join_jobe_hold(void) {
+    volatile unsigned char *g = join_jobe_switch();
+    unsigned char *e = join_jobe_engine();
+    if (*g) {
+        *g = 0;
+        InterlockedIncrement64((volatile LONG64 *)&join_rx.jobe_held);
+    }
+    /* the engine outlives the main menu's game with its running flag set, so its update would run without any
+     * Init: held off too (its own 0x100 in the count) */
+    if (e && ((volatile unsigned char *)e)[9]) {
+        ((volatile unsigned char *)e)[9] = 0;
+        InterlockedAdd64((volatile LONG64 *)&join_rx.jobe_held, 0x100);
+    }
+}
+static unsigned char *join_jobe_engine_test; /* tests: a synthetic engine */
+static unsigned char *join_jobe_engine(void) {
+    unsigned char *e = join_jobe_engine_test;
+    uintptr_t vt = 0;
+    if (!e && !join_read(X4P(JOIN_JOBE_ENGINE), &e, 8)) {
+        return NULL;
+    }
+    return e && join_read(e, &vt, 8) && vt == (uintptr_t)X4P(JOIN_JOBE_VT) ? e : NULL;
+}
+static void *join_jobe_assign_native(void *s, const char *text, size_t n) {
+    return ((void *(*)(void *, const char *, size_t))(void *)(X4P(JOIN_JOBE_ASSIGN)))(s, text, n);
+}
+static void *(*join_jobe_assign)(void *, const char *,
+                                 size_t) = join_jobe_assign_native; /* tests replace it */
+static int join_jobe_read(unsigned char *e, join_jobe_rec *r) {
+    unsigned char b[2];
+    uint64_t size = 0, capacity = 0;
+    char *text = NULL;
+    memset(r, 0, sizeof(*r));
+    if (!join_read(e + 8, b, 2) || !join_read(e + 0x10, &r->last, 8) || !join_read(e + 0x28, &size, 8) ||
+        !join_read(e + 0x30, &capacity, 8)) {
+        return 0;
+    }
+    r->flags = (b[0] ? JOIN_JOBE_ENABLED : 0u) | (b[1] ? JOIN_JOBE_RUNNING : 0u) |
+               (*join_jobe_switch() ? JOIN_JOBE_GATE : 0u);
+    if (size >= JOIN_JOBE_CURSOR) {
+        return 0;
+    }
+    text = capacity > 15u ? NULL : (char *)(e + 0x18);
+    if (!text && !join_read(e + 0x18, &text, 8)) {
+        return 0;
+    }
+    if (size && !join_read(text, r->cursor, (size_t)size)) {
+        return 0;
+    }
+    r->len = (uint32_t)size;
+    return 1;
+}
+static void join_capture_jobe(join_tables *t) {
+    unsigned char *e = join_jobe_engine();
+    join_jobe_rec r;
+    if (!e) {
+        return;
+    }
+    if (!join_jobe_read(e, &r)) {
+        ++join_cap.grav_fault;
+        return;
+    }
+    if (!(t->jobe = malloc(sizeof(r)))) {
+        return;
+    }
+    t->jobe[0] = r;
+    t->njobe = 1;
+}
+/* At most one, known flags, a printable cursor shorter than the field, zero behind it. */
+static int join_jobe_shape(const join_jobe_rec *j, uint32_t n) {
+    if (n > 1u) {
+        return 0;
+    }
+    for (uint32_t i = 0; i < n; i++) {
+        if ((j[i].flags & ~7u) || j[i].len >= JOIN_JOBE_CURSOR) {
+            return 0;
+        }
+        for (uint32_t k = 0; k < JOIN_JOBE_CURSOR; k++) {
+            const unsigned char c = (unsigned char)j[i].cursor[k];
+            if (k < j[i].len ? c < 33u || c > 126u : c != 0u) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+
+/* ---- EVQ: the census of pending events ---- */
+
+/* The events waiting in their sources at T, read-only. PostEvent delivers at once only when asked and due;
+ * else the event waits in its source's time-ordered tree and the source in X4's event source schedule. The
+ * save keeps none of them. Counted by event class. */
+#define JOIN_EVQ_ROOT 0x2f6a9c8u
+#define JOIN_EVQ_LEFT 0x2f6a9e0u
+#define JOIN_EVQ_COUNT 0x2f6a9e8u
+static unsigned char
+        *join_evq_head_test; /* tests: a synthetic header (root +0, leftmost +0x18, count +0x20) */
+static unsigned char *join_evq_at(uint32_t at) {
+    return join_evq_head_test ? join_evq_head_test + (at - JOIN_EVQ_ROOT) : X4P(at);
+}
+static unsigned char *join_evq_next(unsigned char *node) {
+    unsigned char *n = NULL, *p = NULL;
+    if (!join_read(node + 0x10, &n, 8)) {
+        return NULL;
+    }
+    if (n) {
+        unsigned char *l = NULL;
+        while (join_read(n + 8, &l, 8) && l) {
+            n = l;
+        }
+        return n;
+    }
+    for (unsigned guard = 0; guard < 64; guard++) {
+        if (!join_read(node, &p, 8) || !p) {
+            return NULL;
+        }
+        unsigned char *pr = NULL;
+        if (!join_read(p + 0x10, &pr, 8)) {
+            return NULL;
+        }
+        if (pr != node) {
+            return p;
+        }
+        node = p;
+    }
+    return NULL;
+}
+static void join_evq_census(double now, uint32_t *sources, uint32_t *events, uint32_t *due, uint32_t *fault,
+                            char *top, size_t cap) {
+    enum {
+        TOP = 12
+    };
+    uint32_t vt[TOP] = {0}, cnt[TOP] = {0};
+    double lo[TOP], hi[TOP];
+    uint64_t count = 0;
+    unsigned char *node = NULL;
+    *sources = *events = *due = *fault = 0;
+    top[0] = 0;
+    if (!join_read(join_evq_at(JOIN_EVQ_COUNT), &count, 8) || !count ||
+        !join_read(join_evq_at(JOIN_EVQ_LEFT), &node, 8)) {
+        return;
+    }
+    for (uint64_t i = 0; i < count && i < 200000u && node; i++, node = join_evq_next(node)) {
+        unsigned char *src = NULL, *q = NULL, *e = NULL;
+        uint64_t n = 0;
+        if (!join_read(node + 0x28, &src, 8) || !src || !join_read(src + 0x20, &q, 8) || !q ||
+            !join_read(q + 0x28, &n, 8) || !join_read(q + 0x20, &e, 8)) {
+            ++*fault;
+            continue;
+        }
+        ++*sources;
+        for (uint64_t k = 0; k < n && k < 4096u && e; k++, e = join_evq_next(e)) {
+            unsigned char *ev = NULL;
+            uintptr_t v = 0;
+            double t = 0;
+            if (!join_read(e + 0x28, &ev, 8) || !ev || !join_read(ev, &v, 8) || !join_read(e + 0x20, &t, 8)) {
+                ++*fault;
+                break;
+            }
+            ++*events;
+            if (t <= now + 0.04) {
+                ++*due;
+            }
+            uint32_t rva = v >= (uintptr_t)image && X4R(v) < JOIN_FLIGHT_IMAGE ? (uint32_t)(X4R(v)) : 0u;
+            for (unsigned j = 0; j < TOP; j++) {
+                if (cnt[j] && vt[j] == rva) {
+                    ++cnt[j];
+                    if (t < lo[j]) {
+                        lo[j] = t;
+                    }
+                    if (t > hi[j]) {
+                        hi[j] = t;
+                    }
+                    break;
+                }
+                if (!cnt[j]) {
+                    vt[j] = rva;
+                    cnt[j] = 1;
+                    lo[j] = hi[j] = t;
+                    break;
+                }
+            }
+        }
+    }
+    size_t at = 0;
+    for (unsigned j = 0; j < TOP && cnt[j] && at + 48 < cap; j++) {
+        at += (size_t)snprintf(top + at, cap - at, "%s%x*%u@%.3f-%.3f", j ? "," : "", vt[j], cnt[j],
+                               lo[j] - now, hi[j] - now);
+    }
+}
+/* native_gate_join_evq_dump (diagnostic, off): one JOIN_EVQ_ROW per pending event (side s at the capture, j
+ * at the admission; the source as a portable key or r:runtime, the class RVA, the time relative to T), once,
+ * to the crash note and the log. */
+static int join_evq_dump_on;
+static void join_evq_dump(char side, double now) {
+    uint64_t count = 0;
+    unsigned char *node = NULL;
+    size_t cap = 4u << 20, at = 0;
+    char *out;
+    if (!join_evq_dump_on || !join_read(join_evq_at(JOIN_EVQ_COUNT), &count, 8) || !count ||
+        !join_read(join_evq_at(JOIN_EVQ_LEFT), &node, 8) || !(out = malloc(cap))) {
+        return;
+    }
+    uint32_t row = 0;
+    for (uint64_t i = 0; i < count && i < 200000u && node; i++, node = join_evq_next(node)) {
+        unsigned char *src = NULL, *q = NULL, *e = NULL;
+        uint64_t n = 0, runtime = 0;
+        unsigned klass;
+        if (!join_read(node + 0x28, &src, 8) || !src || !join_read(src + 8, &runtime, 8) ||
+            !join_read(src + 0x20, &q, 8) || !q || !join_read(q + 0x28, &n, 8) ||
+            !join_read(q + 0x20, &e, 8)) {
+            continue;
+        }
+        uint64_t key = runtime ? join_key(runtime, &klass) : 0;
+        for (uint32_t k = 0; k < n && k < 4096u && e && at + 160 < cap; k++, e = join_evq_next(e)) {
+            unsigned char *ev = NULL;
+            uintptr_t v = 0;
+            double t = 0;
+            if (!join_read(e + 0x28, &ev, 8) || !ev || !join_read(ev, &v, 8) || !join_read(e + 0x20, &t, 8)) {
+                break;
+            }
+            uint32_t rva = v >= (uintptr_t)image && X4R(v) < JOIN_FLIGHT_IMAGE ? (uint32_t)(X4R(v)) : 0u;
+            at += (size_t)snprintf(
+                    out + at, cap - at,
+                    "[X4LAN] NATIVE_GATE JOIN_EVQ_ROW side=%c row=%u k=%u src=%s%llx cls=%x t=%.9f\r\n", side,
+                    row++, k, key ? "" : "r:", (unsigned long long)(key ? key : runtime), rva, t - now);
+        }
+    }
+    if (at) {
+        crash_note_write(out, (int)at);
+    }
+    free(out);
+}
+
+/* ---- EVQT and ANIT: pending events rebuilt (version 13) ---- */
+
+#define JOIN_EVQT_POST 0x99a3f0u /* U::EventSource::PostEvent(source, event, double time, char immediate) */
+#define JOIN_EVQT_REMOVE 0x99a870u /* (source, int type, double before; -1: all) */
+#define JOIN_EVQT_MAX 400000u
+/* The classes the joiner rebuilds: no payload, posted at a time of their own, and a load schedules its own.
+ * Every load posts a KillCheckEvent to each wreck an hour after its own time while the save keeps the earlier
+ * ones, so a joiner's wreck would have one more. */
+static const uint32_t join_evqt_rebuilt[] = {
+        0x2baf650u /* UpdateEngineParametersEvent 0x20f */, 0x2ac1710u /* UpdateBuildEvent 0x20d */,
+        0x2ac17b8u /* UpdateTradeOffersEvent 0x215 */, 0x2a36518u /* KillCheckEvent 0xec */};
+/* A resource area's KillCheckEvent has a source that is no object; the save holds it whole and both loads
+ * keep it, so the joiner's is left. A source is an object when its runtime ID looks up to itself. */
+#define JOIN_EVQT_KILLCHECK 0x2a36518u
+/* U::NPCCreatedEvent, posted to the universe's one event source for every NPC, the NPC's runtime ID inside */
+#define JOIN_NPC_CREATED_EVENT 0x2baa930u
+#define JOIN_NPC_CREATED_NPC 0x18u
+static int join_evqt_source_is_object(unsigned char *source) {
+    uint64_t runtime = 0;
+    return source && join_read(source + 8, &runtime, 8) && runtime && join_object(runtime) == source;
+}
+static int join_evqt_is_rebuilt(uint32_t cls) {
+    for (unsigned i = 0; i < sizeof(join_evqt_rebuilt) / sizeof(*join_evqt_rebuilt); i++) {
+        if (join_evqt_rebuilt[i] == cls) {
+            return 1;
+        }
+    }
+    return 0;
+}
+/* The type ID a class's slot 1 returns (mov eax, imm32; ret), 0 when it is not that. */
+static uint32_t join_evqt_type_native(uint32_t cls) {
+    uintptr_t slot = 0;
+    unsigned char code[6];
+    uint32_t id = 0;
+    if (!cls || !join_read(X4P(cls) + 8, &slot, 8) || slot < (uintptr_t)image ||
+        !join_read((void *)slot, code, 6) || code[0] != 0xb8 || code[5] != 0xc3) {
+        return 0;
+    }
+    memcpy(&id, code + 1, 4);
+    return id;
+}
+static uint32_t (*join_evqt_type)(uint32_t) = join_evqt_type_native; /* tests replace it */
+static void join_evqt_post_native(void *source, void *event, double time, char immediate) {
+    ((void (*)(void *, void *, double, char))(void *)(X4P(JOIN_EVQT_POST)))(source, event, time, immediate);
+}
+static void join_evqt_remove_native(void *source, int type, double before) {
+    ((void (*)(void *, int, double))(void *)(X4P(JOIN_EVQT_REMOVE)))(source, type, before);
+}
+static void (*join_evqt_post)(void *, void *, double, char) = join_evqt_post_native; /* tests replace them */
+static void (*join_evqt_remove)(void *, int, double) = join_evqt_remove_native;
+static int join_evqt_cmp(const void *a, const void *b) {
+    const join_evqt_rec *x = a, *y = b;
+    if (x->portable != y->portable) {
+        return x->portable < y->portable ? -1 : 1;
+    }
+    if (x->cls != y->cls) {
+        return x->cls < y->cls ? -1 : 1;
+    }
+    if (x->time != y->time) {
+        double p, q;
+        memcpy(&p, &x->time, 8);
+        memcpy(&q, &y->time, 8);
+        return p < q ? -1 : p > q ? 1 : (x->time < y->time ? -1 : 1);
+    }
+    return x->index < y->index ? -1 : x->index > y->index;
+}
+/* ANIT: a fence or cockpit animation state entered with a listener waiting gives the listener a pending
+ * AnimationTickedEvent, whose handler asks for the owner's nav mesh rebuild. A load makes neither. Beside
+ * each tick's EVQT record the capture writes a PAYLOAD record naming its listener: class, type 19, the
+ * listener's flag, the tick's source and time. The k-th tick of a source pairs with its k-th fence or cockpit
+ * listener of type 19, both in posting order. */
+#define JOIN_ANIT_EVENT 0x2c80470u /* U::AnimationTickedEvent, 0x48 bytes */
+#define JOIN_ANIT_TYPE 19u
+#define JOIN_ANIT_SIZE 0x48u
+#define JOIN_ANIT_LISTENER_FLAG 0x20u
+#define JOIN_ANIT_FENCE_VT 0x2c7a628u /* U::Animation::DockingBayFenceStateListener */
+#define JOIN_ANIT_COCKPIT_VT 0x2c78290u /* U::Animation::CockpitStateListener */
+static int join_lstn_table(unsigned char *o, uintptr_t v[2]); /* LSTN, in the second half */
+static int join_lstn_entry(uintptr_t p, uint32_t *type, uintptr_t lv[2]);
+static int join_anit_class(uint32_t rva) {
+    return rva == JOIN_ANIT_FENCE_VT || rva == JOIN_ANIT_COCKPIT_VT;
+}
+/* A source's fence and cockpit listeners of type 19 in order (at most cap); their count. */
+static uint32_t join_anit_listeners(unsigned char *source, unsigned char **out, uint32_t cap) {
+    uintptr_t v[2], lv[2] = {0, 0};
+    uint32_t n = 0;
+    if (!source || !join_lstn_table(source, v)) {
+        return 0;
+    }
+    for (uintptr_t p = v[0]; p < v[1]; p += 0x28u) {
+        uint32_t type = 0;
+        if (!join_lstn_entry(p, &type, lv) || type != JOIN_ANIT_TYPE) {
+            continue;
+        }
+        for (uintptr_t q = lv[0]; q < lv[1] && n < cap; q += 8u) {
+            unsigned char *l = NULL;
+            uintptr_t vt = 0;
+            if (join_read((void *)q, &l, 8) && l && join_read(l, &vt, 8) && vt >= (uintptr_t)image &&
+                X4R(vt) < JOIN_FLIGHT_IMAGE && join_anit_class((uint32_t)X4R(vt))) {
+                out[n++] = l;
+            }
+        }
+        break;
+    }
+    return n;
+}
+static int64_t join_pord_walk(int drop, uint32_t *v, uint32_t *n); /* session/join/join.h (PORD) */
+static int64_t join_pord_saver;
+static uint32_t join_pord_svt[4], join_pord_svtn[4];
+static void join_capture_evqt(join_tables *t) {
+    uint64_t count = 0;
+    unsigned char *node = NULL;
+    uint32_t cap = 0;
+    /* PORD: the session's queued Path orders at T (counted only) */
+    join_pord_saver = join_pord_walk(0, join_pord_svt, join_pord_svtn);
+    if (!join_read(join_evq_at(JOIN_EVQ_COUNT), &count, 8) || !count ||
+        !join_read(join_evq_at(JOIN_EVQ_LEFT), &node, 8)) {
+        return;
+    }
+    for (uint64_t i = 0; i < count && i < 200000u && node; i++, node = join_evq_next(node)) {
+        unsigned char *src = NULL, *q = NULL, *e = NULL;
+        uint64_t n = 0, runtime = 0;
+        unsigned klass;
+        if (!join_read(node + 0x28, &src, 8) || !src || !join_read(src + 8, &runtime, 8) ||
+            !join_read(src + 0x20, &q, 8) || !q || !join_read(q + 0x28, &n, 8) ||
+            !join_read(q + 0x20, &e, 8)) {
+            ++join_cap.evq_fault;
+            continue;
+        }
+        const uint64_t key = runtime ? join_key(runtime, &klass) : 0;
+        uint32_t ticks = 0, nheard = 0;
+        unsigned char *heard[8];
+        int heard_read = 0;
+        for (uint32_t k = 0; k < n && k < 4096u && e; k++, e = join_evq_next(e)) {
+            unsigned char *ev = NULL;
+            uintptr_t v = 0;
+            join_evqt_rec r;
+            memset(&r, 0, sizeof(r));
+            if (!join_read(e + 0x28, &ev, 8) || !ev || !join_read(ev, &v, 8) ||
+                !join_read(e + 0x20, &r.time, 8)) {
+                ++join_cap.evq_fault;
+                break;
+            }
+            r.portable = key ? key : runtime;
+            r.flags = key ? 0u : runtime ? JOIN_EVQT_RUNTIME : JOIN_EVQT_UNMAPPED;
+            r.index = k;
+            r.cls = v >= (uintptr_t)image && X4R(v) < JOIN_FLIGHT_IMAGE ? (uint32_t)(X4R(v)) : 0u;
+            r.type = join_evqt_type(r.cls);
+            if (t->nevqt >= JOIN_EVQT_MAX || !JOIN_PUSH(t->evqt, t->nevqt, cap, r)) {
+                ++join_cap.evq_fault;
+                return;
+            }
+#ifndef JOIN_OWN_PLATFORM
+            /* PAYLOAD: an NPC created event's NPC, as its own record (the source is every NPC's) */
+            uint64_t npc = 0;
+            if (r.cls == JOIN_NPC_CREATED_EVENT && join_read(ev + JOIN_NPC_CREATED_NPC, &npc, 8) && npc) {
+                const uint64_t npc_key = join_key(npc, &klass);
+                join_evqt_rec p = r;
+                p.portable = npc_key ? npc_key : npc;
+                p.flags = JOIN_EVQT_PAYLOAD | (npc_key ? 0u : JOIN_EVQT_RUNTIME);
+                if (t->nevqt >= JOIN_EVQT_MAX || !JOIN_PUSH(t->evqt, t->nevqt, cap, p)) {
+                    ++join_cap.evq_fault;
+                    return;
+                }
+            }
+#endif
+            if (r.cls == JOIN_ANIT_EVENT && !(r.flags & JOIN_EVQT_UNMAPPED)) {
+                /* ANIT: the listener this tick goes to */
+                if (!heard_read) {
+                    nheard = join_anit_listeners(src, heard, 8u);
+                    heard_read = 1;
+                }
+                if (ticks < nheard) {
+                    uintptr_t lvt = 0;
+                    unsigned char flag = 0;
+                    join_evqt_rec p = r;
+                    if (join_read(heard[ticks], &lvt, 8) &&
+                        join_read(heard[ticks] + JOIN_ANIT_LISTENER_FLAG, &flag, 1)) {
+                        p.cls = (uint32_t)X4R(lvt);
+                        p.type = JOIN_ANIT_TYPE;
+                        p.index = flag;
+                        p.flags |= JOIN_EVQT_PAYLOAD;
+                        if (t->nevqt >= JOIN_EVQT_MAX || !JOIN_PUSH(t->evqt, t->nevqt, cap, p)) {
+                            ++join_cap.evq_fault;
+                            return;
+                        }
+                    }
+                }
+                ++ticks;
+            }
+        }
+    }
+    if (t->nevqt > 1) {
+        qsort(t->evqt, t->nevqt, sizeof(*t->evqt), join_evqt_cmp);
+    }
+}
+/* Sorted by (portable, class, time, place), known flags, a portable source exactly without UNMAPPED, PAYLOAD
+ * never UNMAPPED. */
+static int join_evqt_shape(const join_evqt_rec *v, uint32_t n) {
+    for (uint32_t i = 0; i < n; i++) {
+        if ((v[i].flags & ~(JOIN_EVQT_UNMAPPED | JOIN_EVQT_RUNTIME | JOIN_EVQT_PAYLOAD)) ||
+            (v[i].flags & JOIN_EVQT_UNMAPPED && v[i].flags & (JOIN_EVQT_RUNTIME | JOIN_EVQT_PAYLOAD)) ||
+            !v[i].portable != !!(v[i].flags & JOIN_EVQT_UNMAPPED) ||
+            (i && join_evqt_cmp(&v[i - 1], &v[i]) > 0)) {
+            return 0;
+        }
+    }
+    return 1;
+}

@@ -1,4 +1,4 @@
-"""The gate's sources name X4 9.00 RVAs; the running build's addresses come from lockstep_builds.h. This tool keeps them so.
+"""The gate's sources name X4 9.00 RVAs; the running build's addresses come from x4/builds.h. This tool keeps them so.
 
     python tools/dev/x4_rva_rewrite.py --check     list every use the sources still make of the image base directly
     python tools/dev/x4_rva_rewrite.py             rewrite them (after a merge that brought 9.00-only code):
@@ -16,20 +16,28 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import native_tree as T  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 E = ROOT / 'src/native/engine'
-SKIP = {'lockstep_ui_exports.h', 'lockstep_unwind.h', 'lockstep_thunk_unwind.h', 'lockstep_builds.h', 'lockstep_build_table.h',
-        'lockstep_builds_linux.h'}
+SKIP = {'presentation/ui/replay/ui_exports.h', 'x4/unwind.h', 'x4/thunk_unwind.h', 'x4/builds.h', 'x4/build_table.h',
+        'x4/builds_linux.h'}
 # Pointers that hold the image (or a test's stand-in) everywhere they appear.
 IMAGE_ALIASES = ['pnat_base', 'pcov_base', 'cr_base', 'mfs_base', 'mdv_base', 'vcam_base', 'vev_base', 'image_base', 'x4_base']
 ALIASES = ['image'] + IMAGE_ALIASES
 # Operands that stay the running build's RVAs: the pin table is keyed by them (hash_ok), the coverage check reads the
 # running file's sections, job_rng's slot index is a heap offset, the userdata view's export table entries are the loader's.
-KEEP = {'lockstep_gate.c': ('(const unsigned char*)data', 'address'), 'lockstep_job_rng.h': ('s',),
-        'lockstep_userdata.h': ('stub',)}   # an export table entry holds the loader's RVA of our jump
+KEEP = {'core/gate.c': ('(const unsigned char*)data', 'address'), 'determinism/random/job_rng.h': ('s',),
+        'session/userdata.h': ('stub',)}   # an export table entry holds the loader's RVA of our jump
 # Forward uses that stay: the image's own extent in hash_ok, the coverage check's .text from the running image's section
 # table (cov_in_text), the macro itself.
-KEEP_FORWARD = {'lockstep_gate.c': ('x4_builds[x4_build].image_size', 'sec[i].VirtualAddress')}
+KEEP_FORWARD = {'core/gate.c': ('x4_builds[x4_build].image_size', 'sec[i].VirtualAddress')}
+
+
+def kept(term, keep):
+    """term is one of keep, blanks aside (the formatter spaces casts and operators)."""
+    return ''.join(term.split()) in {''.join(k.split()) for k in keep}
 
 
 IDENT = re.compile(r'[A-Za-z_]\w*')
@@ -207,7 +215,7 @@ def rewrite_forward(text, name):
         if e is None:
             continue
         term = text[m.end():e].strip()
-        if not term or term in KEEP_FORWARD.get(name, ()):
+        if not term or kept(term, KEEP_FORWARD.get(name, ())):
             continue
         out.append(text[last:m.start()])
         out.append(f'X4P({term})' if m.group(1) == 'image' else f'X4B({m.group(1)},{term})')
@@ -306,9 +314,9 @@ def left_start(s, i):
 def rewrite_reverse(text, name, review):
     count = 0
     for alias in ALIASES:
-        if alias == 'base' and name in ('lockstep_join_world.h', 'lockstep_ik_diag.h', 'lockstep_tls.h', 'lockstep_contact.h',
-                                        'lockstep_shape_order.h', 'lockstep_rotation_win.h', 'lockstep_world_position.h',
-                                        'lockstep_world_unknown_identity.h'):
+        if alias == 'base' and name in ('session/join/join_world.h', 'diagnostics/traces/ik_diag.h', 'x4/tls.h', 'determinism/physics/contact.h',
+                                        'determinism/physics/shape_order.h', 'determinism/float/rotation_win.h', 'diagnostics/world_trace/world_position/world_position.h',
+                                        'determinism/creation/world_unknown_identity.h'):
             continue
         pat = re.compile(r'-\s*(?:\(\s*(?:uintptr_t|const unsigned char\s*\*|unsigned char\s*\*|uint64_t|size_t|intptr_t)\s*\)\s*)?' +
                          alias + r'\b(?!\s*[\[(+]|->|\.)')
@@ -322,7 +330,7 @@ def rewrite_reverse(text, name, review):
                 review.append((name, text.count('\n', 0, m.start()) + 1, 'no left operand', text[max(0, m.start() - 60):m.end()]))
                 continue
             left = text[ls:m.start()].strip()
-            if left.endswith('_MAX') or left in KEEP.get(name, ()):
+            if left.endswith('_MAX') or kept(left, KEEP.get(name, ())):
                 continue
             k = ls - 1
             while k >= 0 and text[k] in ' \t':
@@ -342,15 +350,15 @@ def rewrite_reverse(text, name, review):
 
 
 def run(check, files=None, out=print):
-    files = files or [f for f in sorted(E.glob('lockstep_*.h')) + [E / 'lockstep_gate.c'] if f.name not in SKIP]
+    files = files or [f for f in T.gate_sources() if T.relative(f) not in SKIP]
     review, total = [], 0
     for f in files:
         t = f.read_text(encoding='utf-8')
-        new, n = rewrite_forward(t, f.name)
-        new, m = rewrite_reverse(new, f.name, review)
+        new, n = rewrite_forward(t, T.relative(f))
+        new, m = rewrite_reverse(new, T.relative(f), review)
         if n + m:
             total += n + m
-            out(f'{f.name}: {n} forward, {m} back')
+            out(f'{T.relative(f)}: {n} forward, {m} back')
             if not check:
                 f.write_text(new, encoding='utf-8', newline='')
     for r in review:

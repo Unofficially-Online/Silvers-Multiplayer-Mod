@@ -3,11 +3,12 @@ UI replay family, one wire op per meaning. Offline, no game."""
 from pathlib import Path
 import re
 import unittest
+from native_text import code, module  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 ENGINE = ROOT/'src/native/engine'
 REGISTRY = (ROOT/'docs/LOCKSTEP-REGISTRY.txt').read_text(encoding='utf-8')
-# Counts and flags, not stop reasons (VIEW_EXTRA_STOPS: the stops of a phantom player's route, lockstep_view_points.h).
+# Counts and flags, not stop reasons (VIEW_EXTRA_STOPS: the stops of a phantom player's route, determinism/attention/view_points/view_points.h).
 NOT_REASONS = {'PSLOT_STOP_WAIT', 'PFIRE_STOP', 'PNAT_STOP_IN_MENU', 'PNAT_FULL_STOP', 'VIEW_EXTRA_STOPS'}
 # Another define for an owner's code: the Linux gate's ports, the lookahead's drop (the protocol 5 number).
 ALIASES = {'LMT_STOP_REASON': 'MT_STOP_REASON', 'LXMC_STOP_REASON': 'RC_MINING_STOP', 'LOOKAHEAD_STOP_DROPPED': 'ADAPT_STOP_DROPPED',
@@ -22,12 +23,13 @@ ALIASES = {'LMT_STOP_REASON': 'MT_STOP_REASON', 'LXMC_STOP_REASON': 'RC_MINING_S
 CORE_PORTS = {'CREATED_STOP_REASON': 96, 'LSJ_STOP_REASON': 58, 'LXN_INSTALL_STOP': 41, 'LXN_STOP_REASON': 42,
               'LXBC_STOP_REASON': 94,   # the Linux bullet cadence (Windows' core 94)
               'LXSH_STOP_INSTALL': 45, 'LXSH_STOP_FAILURE': 46,
-              'LEAVE_STOP_REASON': 6}   # the player's Quit (lockstep_leave.h): the closed window's core code
+              'LEAVE_STOP_REASON': 6}   # the player's Quit (session/leave.h): the closed window's core code
 
 
 def sources():
     for path in sorted(ENGINE.rglob('*')):
-        if path.suffix in ('.h', '.c') and not path.name.startswith('test_'):
+        # x4/generated: X4's facts, whose names are X4's words (StopOwnSounds), not our stop reasons.
+        if path.suffix in ('.h', '.c') and not path.name.startswith('test_') and 'generated' not in path.parts:
             yield path, path.read_text(encoding='utf-8', errors='replace')
 
 
@@ -59,11 +61,11 @@ class StopReasonTests(unittest.TestCase):
         gate = (ENGINE/'linux/gate_linux.c').read_text(encoding='utf-8')
         for flag, reason in (('economy_rng_installed', 'ECONOMY_RNG_STOP_REASON'),
                              ('path_transform_observer_installed', 'PATH_TRANSFORM_OBSERVER_STOP_REASON')):
-            self.assertRegex(gate, rf'if\({flag}[^\n]+finish\({reason}\)')
+            self.assertRegex(code(gate, True), rf'if\({flag}[^;]+finish\({reason}\)')
 
     def test_no_module_reason_reuses_a_core_literal(self):
         core = set()
-        for path in (ENGINE/'lockstep_gate.c', ENGINE/'linux/gate_linux.c'):
+        for path in (ENGINE/'core/gate.c', ENGINE/'linux/gate_linux.c'):
             core |= {int(v) for v in re.findall(r'finish\((\d+)\)', path.read_text(encoding='utf-8', errors='replace'))}
         modules = {next(iter(p))[0]: n for n, p in stop_defines().items()}
         # The Linux gate writes some module reasons as literals; each must be that module's own value.
@@ -77,7 +79,7 @@ class StopReasonTests(unittest.TestCase):
 
 class FamilyTests(unittest.TestCase):
     def test_family_bits_are_unique_and_registered(self):
-        inputs = (ENGINE/'lockstep_pilot_inputs.h').read_text(encoding='utf-8')
+        inputs = code(module(ENGINE/'players/input/pilot_inputs.h'))
         bits = {name.lower(): int(value) for name, value in re.findall(r'UIREP_FAMILY_(\w+)=(\d+)', inputs)}
         self.assertEqual(len(set(bits.values())), len(bits))
         self.assertTrue(all(b & (b - 1) == 0 for b in bits.values()))
@@ -90,7 +92,7 @@ class FamilyTests(unittest.TestCase):
         self.assertEqual({k: int(v) for k, v in re.findall(r'(\w+)=(\d+)', table)}, bits)
 
     def test_ops_are_unique(self):
-        replay = (ROOT/'src/native/engine/lockstep_ui_replay.h').read_text(encoding='utf-8')
+        replay = code(module(ROOT/'src/native/engine/presentation/ui/replay/ui_replay.h'))
         ops = {name: int(value, 16) for name, value in re.findall(r'(UIREP_OP_\w+)=(0x[0-9a-f]+)', replay)}
         ops.pop('UIREP_OP_LUA_FIRST')
         ops.update({name: int(value, 16) for name, value in re.findall(r'#define (UI\w+_OP_\w+) (0x[0-9a-f]+)u', replay)})
@@ -106,7 +108,7 @@ if __name__ == '__main__':
 
 class InputSectionTests(unittest.TestCase):
     def test_input_kinds_are_unique_registered_and_mirrored(self):
-        claims = (ENGINE/'lockstep_hit_claims.h').read_text(encoding='utf-8')
+        claims = module(ENGINE/'determinism/physics/hit_claims.h')
         kinds = {name.lower(): int(value, 16) for name, value in re.findall(r'#define INPUT_KIND_(\w+) (0x[0-9a-f]+)u', claims)}
         self.assertEqual(len(set(kinds.values())), len(kinds), kinds)
         section = REGISTRY[REGISTRY.index('5. INPUT SECTIONS'):]

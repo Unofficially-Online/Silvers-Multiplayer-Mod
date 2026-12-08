@@ -1,0 +1,420 @@
+# GENERATED from the reshape inventory (names.tsv) by tools/dev/native_x4_names.py --write-data.
+# Edit names in the inventory or tell x4gen; a section here continues the one of that name in data/.
+
+class animation
+pin trigger_id  0x3148d0  len=0x160  status=proposed  -- pin 0x160 bytes sha c53271af00f390f1...
+function trigger_id_3148d0  0x3148d0  pin=0  status=proposed  -- (-, &{text, length}) -> trigger id of that name, 0 none
+const trigger_activate_chair  0x6  status=proposed  -- trigger id activate_chair
+const trigger_chairconfig_default  0x11  status=proposed  -- trigger id chairconfig_default
+const trigger_deactivate_chair  0x25  status=proposed  -- trigger id deactivate_chair
+const cockpit_animation_listener_first_assign_return  0x116e158  status=proposed  -- a cockpit animation listener (route ui)
+const cockpit_animation_listener_second_assign_return  0x116e538  status=proposed  -- a cockpit animation listener (route ui)
+const cockpit_animation_listener_third_assign_return  0x116e608  status=proposed  -- a cockpit animation listener (route ui)
+global trigger_table_activate_chair  0x22b8680  status=proposed  -- trigger table entry {name 0x2a10e08, id 6}
+global trigger_table_chairconfig_default  0x22b8730  status=proposed  -- trigger table entry {name 0x2a10f10, id 0x11}
+global trigger_table_deactivate_chair  0x22b8870  status=proposed  -- trigger table entry {name 0x2a11078, id 0x25}
+
+class animation_channel
+function sample_local_transform  0x1165440  pin=0  status=proposed  -- joint frames, a reader of the sample (comment only)
+const sample_set_state_site  0x1165481  status=proposed  -- docking bay update path's set-state call (comment only)
+
+class animation_container
+field skeleton  0x48  status=proposed  -- the skeleton
+
+class animation_part_set
+function light_intensity  0x116d4f0  pin=0  status=proposed  -- lights' intensity sequence update (comment only)
+function light_colour  0x116d670  pin=0  status=proposed  -- lights' colour sequence update (comment only)
+field second_sequences  0x18  status=proposed  -- the part's second sequence vector (lights' intensity)
+field flags  0x30  status=proposed  -- bit 0: the part's set is on
+const size  0x40  status=proposed  -- size of one part's animation set
+
+class animation_path
+const size  0x100  status=proposed  -- size of one animation path in the set (comment only)
+
+class animation_sequence
+field start  0x8  status=proposed  -- start of the first stage
+field stage_count  0x38  status=proposed  -- stages: vector +0x10, capacity +0x30
+field template  0x48  status=proposed  -- template (stages +0x28..+0x30)
+field unit  0x50  status=proposed  -- SequenceControlUnit
+field cache_time  0x68  status=proposed  -- cache stage +0x60, time +0x68
+field offset  0x78  status=proposed  -- offset +0x78, limit +0x80; +0x70 cleared
+field flags  0x88  status=proposed  -- bit 0 made, bit 2
+const size  0x90  status=proposed  -- one sequence per part
+
+class animation_set
+function sample_paths  0x1160c80  pin=0  status=proposed  -- samples the paths at local time 0 while a set is made (comment only)
+function make  0x1161fe0  pin=0  status=proposed  -- making of a template part's animation set (MasterAnimatedValue); pinned, 0x147 bytes
+function build_paths_from_file  0x1163c00  pin=0  status=proposed  -- builds the paths with keyframes from the resident file (comment only)
+function reconstruct_paths  0x1163e40  pin=0  status=proposed  -- ReconstructAnimationPaths: rebuilds the paths from the loaded file (comment only)
+function build_paths_without_file  0x1163fe0  pin=0  status=proposed  -- builds the paths without keyframes, lengths from the definition (comment only)
+field name  0x8  status=proposed  -- the set's name, a std::string (also comment lines 6, 157)
+field name_length  0x18  status=proposed  -- length word of the name's std::string
+field name_capacity  0x20  status=proposed  -- capacity word of the name's std::string (over 15: heap data)
+field paths  0x28  status=proposed  -- first of the set's paths, 0x100 bytes each, to +0x30 (comment only)
+field rest_pose  0x40  status=proposed  -- the part's rest pose matrix (comment only)
+field owner_id  0x58  status=proposed  -- the owner component's runtime ID in the controller's set
+field loaded  0x130  status=proposed  -- byte: the set's paths built from its file
+field asset_key  0x134  status=proposed  -- the animation file's asset key (also comment line 7)
+const size  0x160  status=proposed  -- size of a MasterAnimatedValue (comment only)
+site make_get_asset_call_site  0x11620a7  in=make  kind=call  target=0x14bab90  status=proposed  -- the making's call GetAssetIntern(mgr, key, 0, 1); re-pointed to a stub
+
+class animation_stage
+field length  0xa0  status=proposed  -- a stage's length (float) (also comment line 17)
+
+class animation_state
+field transitions  0x30  status=proposed  -- a state's transitions {begin, end} (Attach 0x116a089)
+
+class animation_state_listener
+slot state  566  status=proposed  -- an animation state listener's state (as 0x1169a90 reads it)
+
+class animation_template
+field named_object  0x140  status=proposed  -- the object whose slot 2 names the template
+
+class animation_ticked_event
+const type  0x13  status=proposed  -- event type 19
+field name  0x20  status=verified  -- the name (8 bytes); the string copy at +0x28
+const size  0x48  status=proposed  -- event size
+global vtable  0x2c80470  status=verified  -- vtable of U::AnimationTickedEvent
+global default_name  0x31c0fb0  status=verified  -- default name of a tick event without a named template
+
+class animation_timeline
+function load_set  0x1165340  pin=0  status=proposed  -- the reader's load, asked first as Positional::vfunc622 does
+function reader_11653e0  0x11653e0  pin=0  status=proposed  -- a reader of animated values (comment only)
+function reader_11654e0  0x11654e0  pin=0  status=proposed  -- a reader of animated values (comment only)
+function queue_stages  0x1165930  pin=0  status=proposed  -- the stage queue: consumes stages, assigns the start time, puts -1 in the cache; pinned, 0x130 bytes
+function sample_cached  0x1165ee0  pin=0  status=verified  -- a sequence's stage at time t (the cached sample every reader goes through); pinned, 0x16a bytes (also comment lines 13, 16)
+function reader_116ba40  0x116ba40  pin=0  status=proposed  -- a reader of animated values (comment only)
+field start  0x8  status=verified  -- the sequence's start time (double) (also comment line 15)
+field stages  0x10  status=proposed  -- the stages, inline or a pointer
+field stage_storage  0x30  status=verified  -- 4: the stages are stored inline at +0x10
+field stage_count  0x38  status=proposed  -- the number of queued stages
+field set  0x48  status=proposed  -- a sequence's animation set (its asset)
+field control_unit  0x50  status=proposed  -- a sequence's control unit (the sample's slot 6 call)
+field owner_id  0x58  status=proposed  -- [unit+8] the sequence, [sequence+0x58] the owner's runtime ID (also line 393)
+field cached_stage  0x60  status=verified  -- the cached sample's stage (comment only)
+field cached_time  0x68  status=verified  -- the cached sample's time; +infinity: no hit, no store (also comment line 56)
+field cached_stage_index  0x70  status=proposed  -- cleared with the cached stage
+const size  0x90  status=proposed  -- size of one sequence (also comment line 15)
+const load_set_get_asset_call_site  0x116536c  status=proposed  -- the reader's GetAssetIntern call (comment only)
+site sample_cached_advance_site  0x1165f91  in=sample_cached  status=proposed  -- xor r8d,r8d; mov dl,1 before call [rax+0x30] at 0x1165f96; becomes a jmp to the stub
+const sample_cached_next_state_call_site  0x1165f96  status=proposed  -- the sample's call [rax+0x30] (comment only; line 130's comment)
+const sample_set_state_site  0x1165f99  status=proposed  -- return address after the sample's slot 6 call (test al,al); the stub pushes it
+
+class animation_transition
+field pick  0x40  status=proposed  -- pick mode and total weight (two int32)
+field triggers  0x58  status=proposed  -- a transition's triggers {begin, end}; none: taken at once (Attach 0x116a0ba)
+field event_types  0x70  status=proposed  -- a transition's event types {begin, end}, four bytes each (Attach 0x116a0cf)
+const size  0x90  status=proposed  -- one transition's size
+
+class animations
+field part_sets  0x30  status=proposed  -- the parts' animation sets {begin, end} in [component+0x208]
+
+class audio_source
+const state_finished  0xb  status=proposed  -- audio source state 11 = finished
+field ready_duration  0x110  status=audited  -- the sound's length once ready (double bits); also line 92
+field state  0x128  status=proposed  -- audio source state (u32), compared with 11 in the ticker (stub repeats the cmp)
+
+class camera
+function has_animation_controller  0x70eaa0  status=proposed  -- pin: an AnimationCameraController (class 6) on the chain, sha aa7e69d816c8b34b...
+pin refill_view_bank  0x9799f0  len=0x2f0  status=proposed  -- pin of the refill's walk: GetOffset relative to each ancestor
+function refill_view_banks  0x979ce0  status=proposed  -- pin of the refill, whole
+function get_cached_transform  0x979ef0  status=proposed  -- pin 0x264 bytes from 0x979ef0 (group region)
+pin get_offset  0x97a300  len=0x1d0  status=proposed  -- pin Camera::GetOffset (the chain's test), sha 917a4cccca3ee8fb...
+pin get_offset_3be  0x97a300  len=0x3be  status=proposed  -- pin of Camera::GetOffset from its entry to its jump table
+pin get_offset_3dc  0x97a300  len=0x3dc  status=proposed  -- pin 0x3dc bytes from 0x97a300 (group fields)
+pin zoom  0x97c140  len=0x1f4  status=proposed  -- pin the camera's zoom (reads the chain), sha 94efbaaf5b7548c8...
+pin post_events_97dff0  0x97dff0  len=0x2b  in=post_events  status=proposed  -- pin 0x2b bytes from 0x97dff0 (group context)
+pin post_events_camera_compare_block  0x97e3ec  len=0x47  in=post_events  status=proposed  -- pin 0x47 bytes from 0x97e3ec (group context)
+pin post_events_scene_anchor_block  0x97e4c1  len=0x4f  in=post_events  status=proposed  -- pin 0x4f bytes from 0x97e4c1 (group view_scenes)
+function update_control  0x97fe50  pin=0x136  status=proposed  -- pin of the player camera's control update, entry through the +0x838/+0x840 test
+pin update_control_skip_path  0x9822a0  len=0x2c  in=update_control  status=proposed  -- pin of the control update's skip path that stores the times (0x97fe50 + 0x2450)
+function unlink_controller  0x9828a0  status=proposed  -- pin: a link unlinked (+0x20, +0x80), sha 651d156fc90ec1c2...
+function render  0x983160  pin=0x90  status=proposed  -- pin U::Camera slot 3: the render, which takes finished links off; sha 836356ec10902976...
+function get_anchor_controllable  0x9f9da0  status=proposed  -- pin 0x10b bytes from 0x9f9da0 (group highway)
+pin get_active  0x9f9eb0  len=0x2d  status=proposed  -- pin 0x2d bytes from 0x9f9eb0 (group traffic)
+function get_zone  0x9fc950  status=proposed  -- pin 0xb8 bytes from 0x9fc950 (group fields)
+function get_sector  0x9fca10  status=proposed  -- pin 0xb8 bytes from 0x9fca10 (group scenes)
+function get_cluster  0x9fcad0  status=proposed  -- pin 0xb8 bytes from 0x9fcad0 (group traffic)
+function get_active_offset  0x9fcb90  status=proposed  -- pin 0x80 bytes from 0x9fcb90 (group effects)
+function get_cached_position  0x9fcc10  status=proposed  -- pin 0x80 bytes from 0x9fcc10 (group region)
+function refill_view_bank_9799f0  0x9799f0  pin=0  status=proposed  -- the view-bank refill (slot 3); pinned, 0x2e6 bytes
+function prepass  0x97a160  pin=0  status=proposed  -- HBOX_BLOCKS: a camera's view matrices emptied (X4's pre-pass); pinned, 0xde bytes (render_midstep pins it too)
+function get_offset_97a300  0x97a300  pin=0  status=proposed  -- Camera::GetOffset (RCF_CAMERA_OFFSET)
+function fov_factor  0x97c140  pin=0  status=proposed  -- the camera FOV factor; pinned at its entry (0x40 bytes)
+function activity_remove  0x982910  pin=0  status=proposed  -- undo of a camera's activity entry (comment only)
+rva recompute_activity  0x9829f0  status=proposed  -- a camera's +0x870 from its tree's top entry (MFS_RECOMPUTE); pinned, 0xc3 bytes
+function compute_eye  0x9835a0  pin=0  status=proposed  -- the render's eye; pinned, 0x453 bytes
+function make_shaking_link  0x987b20  pin=0  status=proposed  -- makes the travel and boost Shaking links owned by a controller (comment only)
+rva get_active_9f9eb0  0x9f9eb0  status=proposed  -- the active camera: the cutscene manager +0xb0, else the player camera (original target of call 2)
+function is_floating_view  0x9fbf50  pin=0  status=proposed  -- floating (external) view; pinned 0x147
+rva is_external_view  0x9fc0e0  status=proposed  -- IsExternalViewActive: the player camera's mode is external; pinned 0x26 bytes
+function activity_tree_insert  0xa4deb0  pin=0  status=proposed  -- an activity tree's entry for a key (tree, &key): {int priority, byte on} (MFS_INSERT); pinned, 0x7f bytes
+function drop_first_cockpit_head  0xd89840  pin=0  status=proposed  -- HOWN_DROP: the camera's first class 7 link off; pinned, 0x7f bytes
+const mode_anchor  0x1  status=proposed  -- camera mode 1: GetOffset bases the camera on the anchor (+0x770) (CAMFOL_CHASE_MODE)
+const mode_last  0x6  status=proposed  -- camera modes are 0..6 (a pair the engine wrote is accepted only with such a mode)
+slot counts_as_viewer  8  status=proposed  -- vtable byte offset 8 = slot 1, the only slot the attention implementations call on a camera
+field movement_controller  0x20  status=verified  -- HOWN_CHAIN: the movement controller, the chain's first link
+const change_context  0x2b  status=proposed  -- pinned length at the entry
+field view_banks  0x30  status=verified  -- RDISP_TABLE: first view bank
+const eye_bytes  0x40  status=proposed  -- RDISP_EYE_BYTES
+field first_bank_entries  0x40  status=audited  -- the first view bank's entries (the banks start at +0x30, 0x2b0 bytes each)
+field rotation  0x60  status=proposed  -- comment only: the local camera's rotation
+const view_bank_bytes  0x2b0  status=proposed  -- RDISP_TABLE_STRIDE: one bank
+field cached_context_count  0x2d0  status=verified  -- per index: number of cached context transforms
+field local_pose  0x590  status=audited  -- local PosRot: translation, then three rows, 4 floats each (CAMFOL_LOCAL)
+field local_posrot_rows  0x5a0  status=verified  -- the camera's local PosRot: three rows
+field anchor  0x770  status=audited  -- the anchor pair: anchor +0x770, attached +0x778, written as one 16-byte block (CAMFOL_ANCHOR)
+field attached  0x778  status=audited  -- the stand-in's attached object (the anchor too)
+field activity_tree  0x790  status=verified  -- a camera's activity tree (MFS_ACTIVITY)
+field control_last_game_time  0x838  status=audited  -- the control update's last-run game time, double; -1.0 = not started (CAMOFF_HOLD)
+field field_of_view  0x85c  status=verified  -- field of view, float, the value SetFOVOption writes (CAMERA_FOV)
+field mode  0x868  status=audited  -- camera mode, int32: GetOffset's base (CAMFOL_MODE)
+field active  0x870  status=audited  -- byte: the camera is active
+field fov  0x878  status=proposed  -- comment only: the FOV the refill 0x979ce0 writes
+field eye  0x890  status=verified  -- RDISP_EYE: the render's eye, stored inverted
+field view_blocks  0x8e0  status=verified  -- the player camera's view matrix cache (render_display uses +0x8e8 for the cache in use) (comment only)
+field view_block_cache  0x8e8  status=verified  -- camera +0x8e8: view-block cache in use (camera +0x8e0 +8), cleared by 0x97a160
+const size  0x920  status=proposed  -- a camera's allocation size (in 0x71a560); the stand-in's size
+const size_940  0x940  status=proposed  -- a camera object's size (the shot allocates 0x940) (VCAM_SIZE)
+site view_bank_read  0x979ef0  in=get_cached_transform  status=proposed  -- pin of the view-bank reader (0x264 bytes); same fact as line 28
+site get_offset_anchor_case  0x97a36e  status=proposed  -- GetOffset's case for modes 1 and 6: the anchor's transform (CAMFOL_MODE_ANCHOR)
+global get_offset_mode_table  0x97a6c0  status=audited  -- GetOffset's jump table by mode: image-relative dwords of the running build (CAMFOL_MODE_TABLE)
+site post_events_scene_anchor_site  0x97e4f9  in=post_events  kind=call  target=0xbd410  status=proposed  -- call 54: e8 call of x4_physics_scene_anchor (0xbd410), group view_scenes
+const change_context_end  0x97ee40  status=proposed  -- end of 0x97dff0's body (return addresses inside mean active)
+site get_active_offset_cutscene_load_site  0x9fcba0  in=get_active_offset  kind=load  modrm=0x0d  target=0x3d19900  status=verified  -- mov r64,[rip+d32] load of the cutscene manager 0x3d19900 (group effects)
+site get_cached_position_cutscene_load_site  0x9fcc20  in=get_cached_position  kind=load  modrm=0x0d  target=0x3d19900  status=verified  -- mov r64,[rip+d32] load of the cutscene manager 0x3d19900 (group region)
+site drop_first_cockpit_head_entry_site  0xd89840  in=drop_first_cockpit_head  status=proposed  -- original bytes (5) sub rsp,0x28 + first byte of the load; replaced by a jmp to our stub
+global vtable_render_entry  0x2bae1b8  status=proposed  -- RENDER_RNG_CAMERA_ENTRY: U::Camera vtable slot 3 (Render) entry; checked unpatched
+
+class camera_animated
+function update  0x10e22f0  pin=0x810  status=proposed  -- pin of the animated update up to its site (VCAM_ANIMATED_SIZE, VCAM_ANIMATED_SHA on line 66)
+site update_set_attention_return  0x10e2b00  in=update  status=proposed  -- return address of CameraAnimated::vfunc2's SetAttention; the shot in r14 (VCAM_SITE_ANIMATED)
+
+class camera_view_bank
+const inline_capacity  0x8  status=proposed  -- a bank whose capacity is 8 holds its entries inline; else +0 points at them
+field entries  0x10  status=proposed  -- RDISP_TABLE_ENTRIES: inline entries or the heap pointer
+field parent  0x30  status=proposed  -- the bank's parent object
+field entries_40  0x40  status=proposed  -- cached entries inline, 0x50 bytes each
+const entry_bytes  0x50  status=proposed  -- RDISP_ENTRY: {key, pad, translation, three rotation rows}
+field capacity_280  0x280  status=proposed  -- u64: the bank's capacity (8 = entries inline)
+field capacity  0x290  status=proposed  -- RDISP_TABLE_CAPACITY (u64)
+field count  0x2a0  status=proposed  -- RDISP_TABLE_COUNT (u64)
+field capacity_2c0  0x2c0  status=proposed  -- the bank's entry capacity, uint64
+field count_2d0  0x2d0  status=proposed  -- the bank's entry count, uint64
+
+class camera_view_entry
+field translation  0x10  status=proposed  -- an entry's translation
+field rows  0x20  status=proposed  -- an entry's three rows
+
+class cutscene
+function post_ready  0x10d7a40  status=proposed  -- pin of X4's ready post, whole, with the site as X4 has it (sha on line 58)
+function construct  0x10e71b0  pin=0  status=proposed  -- Cutscene constructor (comment only)
+function update  0x10e9a60  pin=0  status=proposed  -- a cutscene's update: its shots' trees (MFS_CUTSCENE_UPDATE, line 110); pinned, 0x6db bytes
+field id  0x8  status=audited  -- int32, the cutscene's id (CR_ID)
+field ready_extra  0x68  status=verified  -- 8 bytes copied into the event's +0x40 (CR_EXTRA)
+field referenced_components  0x100  status=verified  -- set of components a cutscene references (comment only)
+field notification_flag  0x200  status=verified  -- byte: the cutscene belongs to a notification (end reason applies)
+field end_reason  0x204  status=verified  -- end reason (int); 3 = ended by the next notification
+field shots  0x2d0  status=verified  -- the camera shots' tree header (MFS_SHOTS)
+field shots_root  0x2d8  status=verified  -- root of the camera shots' tree (+0x2d0 header +8), read as MFS_SHOTS+8 at line 283
+field shots_second_tree  0x310  status=verified  -- second shots tree (comment only)
+field presentation_word  0x450  status=verified  -- set to 0 at the end's last instruction (mov [r15+0x450],rdi)
+field key  0x480  status=audited  -- std::string, the cutscene's key, copied into the event (CR_KEY)
+field started  0x4e8  status=verified  -- byte: started (comment only)
+field full_screen  0x4e9  status=verified  -- byte: full screen, no render target of type 5 (MFS_FULL)
+field letterbox  0x4ea  status=verified  -- byte: letterbox (MFS_LETTERBOX)
+field cinematic  0x4eb  status=verified  -- byte: cinematic mode (MFS_CINEMATIC)
+field presentation_entered  0x4ec  status=verified  -- byte: its presentation entered (MFS_ENTERED); written at line 306
+field abortable  0x4ed  status=verified  -- byte: abortable (Escape stops it); MFS_ABORTABLE line 161
+field ready_posted  0x4ee  status=audited  -- byte: the ready event was posted (CR_FLAG)
+field sound_camera_mode  0x530  status=verified  -- the sound camera's mode; 0 lets the listener use the cutscene camera (comment only)
+const size  0x540  status=proposed  -- size of a Cutscene object (comment only)
+site post_ready_site  0x850f  status=proposed  -- the site's original two bytes as a little-endian u16 (CR_ORIGINAL)
+site post_ready_site_10d7a82  0x10d7a82  in=post_ready  status=proposed  -- the jne after cmp byte [rdx+0x4ee],0 in X4's ready post (CR_SITE); patched to 90 e9
+
+class cutscene_anchor
+global vtable  0x2ae7450  status=verified  -- vtable of U::CutsceneAnchor
+
+class cutscene_descriptor
+field key  0x0  status=proposed  -- the cutscene key, passed as the descriptor itself to the manager's start
+field parameters_first  0x20  status=proposed  -- first parameter block, passed to the manager's start (line 239)
+field parameters_second  0x60  status=proposed  -- second parameter block, passed to the manager's start (line 239)
+field cutscene_id  0xa0  status=proposed  -- the running cutscene's ID, written at line 243
+field notification_id  0xa4  status=proposed  -- the notification's ID (comment only)
+const size  0xb0  status=proposed  -- size of a cutscene descriptor (comment only)
+
+class cutscene_manager
+function frame_update  0x10f1930  status=proposed  -- pin of the manager's frame update (reads the list at +0x30)
+function start  0x10f1310  pin=0  status=proposed  -- the manager's start (MDV_START); pinned, 0x1ed bytes
+function stop_by_id  0x10f1630  pin=0  status=proposed  -- the manager's stop by cutscene ID, reason 1 (MDV_STOP); pinned, 0xbd bytes
+function stop_cinematic  0x10f16f0  pin=0  status=proposed  -- stop the abortable cinematic ones (MFS_STOP_CINEMATIC); pinned, 0x10b bytes
+function stop_first_abortable  0x10f1800  pin=0  status=proposed  -- stop the first abortable cutscene of the list (MFS_STOP_FIRST); pinned, 0xb1 bytes
+function list_pass  0x10f1a50  pin=0  status=proposed  -- a list's pass: ends a stopped cutscene, the presentation's end inside (MFS_PASS); pinned, 0x6ae bytes
+rva sound_camera  0x10f2110  status=proposed  -- the camera of the first cutscene with a letterbox or cinematic mode (MFS_SELECT); pinned, 0x64 bytes
+function key_handler  0x10f2180  pin=0  status=proposed  -- the cutscene's keys' handler (id) (MFS_KEY); pinned, 0x54e bytes with its two jump tables
+field cutscenes  0x30  status=verified  -- the manager's cutscene list (MFS_LIST; same as md_media)
+field cinematic_list  0x40  status=verified  -- the cinematic cutscenes' list (comment only)
+field on  0xa0  status=verified  -- byte: the manager runs (line 218)
+field notification_cutscene  0xa8  status=verified  -- the current notification cutscene pointer; read by X4's request to speak (lines 226, 234, 240, 438, 445)
+field camera  0xb0  status=audited  -- the manager's camera; on a stand-in manager the stand-in camera
+field shot_environment_camera  0xb8  status=verified  -- the shot's environment camera (comment only)
+field mode  0xc0  status=verified  -- a mode word passed to the start (line 238)
+site frame_update_enter_site  0x10f1974  in=frame_update  kind=call  target=0x10ea140  status=proposed  -- the frame update's call of the presentation for each cutscene (MFS_ENTER_SITE)
+site list_pass_end_test_site  0x10f1bf2  in=list_pass  status=proposed  -- cmp [r15+0x4e9],0; je over the presentation's end (comment only)
+const list_pass_cutscene_register  0x10f1c00  status=proposed  -- mov rcx,r15: r15 holds the cutscene in the pass (mfs_leave_load bytes)
+site list_pass_leave_site  0x10f1c00  in=list_pass  status=proposed  -- mov edx,2: the end's first instruction (MFS_LEAVE_SITE)
+site list_pass_leave_resume  0x10f1c05  in=list_pass  kind=load  modrm=0x0d  target=0x6cf1560  status=verified  -- resume after the leave site (MFS_LEAVE_RESUME)
+site list_pass_done_site  0x10f1d98  in=list_pass  status=proposed  -- mov [r15+0x450],rdi: the end's last instruction (MFS_DONE_SITE)
+site list_pass_done_resume  0x10f1d9f  in=list_pass  status=proposed  -- resume after the done site; also the je target past the end (MFS_DONE_RESUME)
+global instance  0x3d19900  status=audited  -- the cutscene manager's pointer (CR_MANAGER)
+
+class cutscene_ready_event
+rva get_type  0x10d1090  status=proposed  -- U::CutsceneReadyEvent::GetType: the vtable's slot 1 must be this
+const alignment  0x10  status=proposed  -- the event's allocation alignment
+field key  0x18  status=audited  -- the copy of the cutscene's key string
+field id  0x38  status=audited  -- int32, the cutscene's id
+field extra  0x40  status=verified  -- 8 bytes, the cutscene's +0x68
+const size  0x48  status=proposed  -- the event's allocation size, as 0x10d7a40 allocates it
+global vtable  0x2c6d7e0  status=audited  -- U::CutsceneReadyEvent vtable (CR_EVENT_VTABLE)
+
+class cutscene_shot
+function end  0x10d5f00  status=proposed  -- pin of the shot's end, whole (its SetAttention at 0x10d5f5b)
+pin target  0x1102ae0  len=0x6a  status=proposed  -- pin of the lookup of the shot's target from its ID (shot+0x20), whole
+field camera  0x18  status=proposed  -- the camera the shot made
+field target_id  0x20  status=proposed  -- runtime ID of the shot's target
+field owner  0x50  status=proposed  -- the shot's owner (its +0x70 is the cutscene)
+field cutscene  0x70  status=proposed  -- a Cutscenes::Shot's cutscene (MFS_PLAYBACK_CUTSCENE)
+site end_set_attention_return  0x10d5f5b  in=end  status=proposed  -- return address of the shot end's SetAttention(target, 1); the shot in rbx (VCAM_SITE_END)
+
+class effect
+function create  0xd717a0  pin=0  status=proposed  -- effect creator, draws RNG (comment only)
+function spawn  0xd73e00  pin=0  status=proposed  -- SpawnEffect (comment only)
+
+class effect_element
+field delay  0x68  status=proposed  -- an effect element's delay, float
+
+class effect_field
+function move  0xee07c0  pin=0x280  status=proposed  -- pin 0x280 bytes from 0xee07c0 (group fields)
+pin move_near_block  0xee0a40  len=0x320  in=move  status=proposed  -- pin 0x320 bytes from 0xee0a40 (group effect_views)
+site move_universe_load_site  0xee086a  in=move  kind=load  modrm=0x05  target=0x3d198f8  status=proposed  -- mov r64,[rip+d32] load of g_Universe 0x3d198f8 (group fields)
+site move_universe_load2_site  0xee0939  in=move  kind=load  modrm=0x05  target=0x3d198f8  status=proposed  -- mov r64,[rip+d32] load of g_Universe 0x3d198f8 (group fields)
+site move_distance_site  0xee096d  in=move  kind=call  target=0x3e0e70  status=proposed  -- 0xee07c0: call 0x3e0e70(player, &point, region, 1, -, 0.0) (original: call rel32 to 0x3e0e70) (RCF_EFFECT_DISTANCE_SITE)
+
+class effect_manager
+site spawn_effect  0xd73e00  in=effect.spawn  status=proposed  -- SpawnEffect entry (jmp to the page; 7 head bytes relocated)
+
+class effect_object
+pin visible_distance_block  0xd715e0  len=0x17a  status=proposed  -- pin 0x17a bytes from 0xd715e0 (group effects)
+pin create_cull_block  0xd72370  len=0xf0  status=proposed  -- pin 0xf0 bytes from 0xd72370 (group effects)
+function creator_create  0xd73060  pin=0xb0  status=proposed  -- pin 0xb0 bytes from 0xd73060 (group effect_rows)
+pin spawn_creator_call_block  0xd74a62  len=0x6e  status=proposed  -- pin 0x6e bytes from 0xd74a62 (group effect_rows)
+function hidden_at  0x153980  pin=0  status=proposed  -- FUN_140153980: hidden at a time, a read (comment only)
+function draw  0xd79d40  pin=0  status=proposed  -- U::EffectObject slot 693, the effect's draw (comment only; fx_clock patches it)
+function fade  0xd7a230  pin=0  status=proposed  -- U::EffectObject slot 862, the fade scale (comment only)
+function scale  0xd7b280  pin=0  status=proposed  -- FUN_140d7b280: the effect's scale (comment only)
+field start_time  0x268  status=verified  -- the effect's start, double game time
+field fade_in  0x270  status=verified  -- fade-in time (comment only)
+field fade_out  0x274  status=verified  -- fade-out time (comment only)
+slot fade  862  status=verified  -- fade slot of an effect (comment only)
+field create_frame_time  0x3f0  status=proposed  -- [rbp+0x3f0] in 0xd717a0: the effect's time, the 7th argument (RC_EFFECT_TIME)
+const create_positional_return  0x8e1b44  status=proposed  -- EffectObject (factory create) (route view)
+const import_positional_return  0x8e48a6  status=proposed  -- EffectObject (second factory) (route view)
+const make_shake  0xd651b9  status=proposed  -- comment only: where an effect makes its shake controller (0xb0 bytes)
+site visible_distance_settings_load_site  0xd715e0  kind=load  modrm=0x05  target=0x6cf1910  status=verified  -- mov r64,[rip+d32] load of the settings 0x6cf1910 (group effects)
+site create_camera_offset_site  0xd723e8  in=effect.create  kind=call  target=0x9fcb90  status=proposed  -- call 56: e8 call of x4_camera_get_active_offset (0x9fcb90), group policy (stub moves 0x49,0x89,0xe8 first)
+site spawn_create_creator_site  0xd74ac6  in=effect.spawn  kind=call  target=0xd73060  status=proposed  -- call 3: e8 call of x4_effect_creator_create (0xd73060), group effect_rows
+global vtable  0x2c39778  status=verified  -- vtable of U::EffectObject
+global create_attempts  0x6adfd28  status=verified  -- EffectObject creations tried, uint32 (RC_EFFECT_ATTEMPTS)
+global create_culls  0x6adfd2c  status=verified  -- of which culled by the camera distance (RC_EFFECT_CULLS)
+
+class effect_object_creator
+const import_assign_return  0xd70c1b  status=proposed  -- EffectObjectCreator from UniverseClass::Import (route view)
+const create_assign_return  0xd7313c  status=proposed  -- CreateEffectObjectCreator (route view)
+global vtable  0x2c3b3c0  status=verified  -- vtable of U::EffectObjectCreator (counted per frame)
+
+class effect_spawn_context
+field owner  0x38  status=proposed  -- the spawn context's owner component
+
+class particles
+global particle_emitter_state  0x2f4bb18  status=verified  -- 8 bytes used by frkPEmitterEmit / Restart: a neighbour
+
+class render
+global real_delta  0x6adfb88  status=verified  -- DCLK_RENDER_DELTA: g_RenderRealDelta, float, real time since the last BeginThreadedRenderFrame
+global read_index  0x6b66280  status=verified  -- DCLK_LIST_INDEX: g_RenderReadIndex, int, the render-list half the main thread draws
+
+class render_frame_data
+function reset  0xf46e20  pin=0  status=proposed  -- render list buffer clear, RenderFrameData_Reset (comment only)
+const half_bytes  0x16a9af0  status=proposed  -- RMID_LISTS_STRIDE: size of one half
+global instance  0x3d7cf10  status=verified  -- RMID_LISTS: g_RenderFrameData, two halves
+
+class render_statistics
+const words  0x4b  status=proposed  -- words read: 0x6adfc68..0x6adfd90 (the zeroed part is 0x290 bytes from 0x6adfc6c)
+field effects_tried  0xc0  status=proposed  -- the counter of EffectObject creations tried (block + 0xc0 = 0x6adfd28)
+site lod_increment_site  0x74ffe9  in=component.update_nodes  status=proposed  -- inc dword [block+4] in the render queue's LOD pick 0x74ff70 (checked, not patched)
+site increment_opcode  0xd7241f  in=effect.create  status=proposed  -- original bytes ff 05 (inc dword [rip+x]) at both increment sites
+site init_site  0xfa81e8  status=proposed  -- the block's zeroing at X4's start: mov r8d,0x290 ; lea rcx,[block+4] (checked, not patched)
+global block  0x6adfc68  status=verified  -- X4's block of 32-bit render and effect event counters (75 words read from here, through 0x6adfd90)
+
+class render_target
+function id_from_name  0x317ae0  pin=0  status=proposed  -- a render target's ID from its name (MDV_TARGET); pinned, 0x2ed bytes
+
+class renderer
+function fade_screen  0xfa7330  pin=0  status=proposed  -- the routine behind FadeScreen2: sets the fade state, returns its address; pinned 0x170, entry hooked (9 bytes to a trampoline)
+global fade_state  0x31bef20  status=verified  -- the fade state 0xfa7330 answers
+
+class sound
+pin start_choice_block  0x14eeed0  len=0x30  status=proposed  -- pin 0x30 bytes from 0x14eeed0 (group sound)
+pin start_pitch_block  0x14eefc0  len=0x40  status=proposed  -- pin 0x40 bytes from 0x14eefc0 (group sound)
+function start  0x14e8ec0  pin=0  status=proposed  -- the sound start ("collect_drop" plays through it; PRES_SOURCE in pilot_present)
+function start_14e94f0  0x14e94f0  pin=0  status=proposed  -- XSfx: start a sound (manager, sound, emitter, ...); pinned 0x9a
+const collect_drop_stock_argument  0x9  status=proposed  -- X4's stock 13th argument of the collect sound's start (with -1.0 as the 12th)
+const start_head  0x48  status=proposed  -- its first 7 bytes: mov rax,rsp; mov [rax+0x10],rbx (moved into our stub)
+const start_play_branch_bytes  0x74  status=proposed  -- the 7 original bytes at the play branch
+site start_play_branch  0x14e94c7  in=start  status=proposed  -- in the sound start: je over the play; xor edx,edx; mov rcx,r13 (7 bytes, one block)
+const start_play_call  0x14e94ce  status=proposed  -- the call of the play
+const start_after_play  0x14e94d3  status=proposed  -- after the play: mov eax,[r13+8], the start's answer
+const xsfx_music_call_site  0x14e9e8d  status=proposed  -- XSfx's own music call (comment only)
+site start_sample_choice_site  0x14eeee5  kind=call  target=0x14f2550  status=proposed  -- call 40: e8 call of x4_random_i32 (0x14f2550), group sound
+site start_pitch_draw_site  0x14eefdf  kind=call  target=0x14ddc90  status=verified  -- call 39: e8 call of x4_random_float_state (0x14ddc90), group sound
+global text_collect_drop  0x2a19290  status=verified  -- the string "collect_drop" in X4's image (pinned by compare)
+global no_emitter  0x6b63b90  status=verified  -- the collect sound's stock third argument (no emitter)
+
+class sound_definition
+field name_size  0x18  status=proposed  -- the definition's name (std::string at +8): length at +0x18, capacity at +0x20
+field range  0xdc  status=proposed  -- the definition's range in km
+field curve  0xe0  status=proposed  -- the distance curve's points {begin, end} (+0xe0, +0xe8), pairs of floats
+
+class sound_instance
+function voice_update  0x14f1500  status=proposed  -- pin, whole
+field three_d  0x60  status=verified  -- nonzero: a 3D voice
+field positional_mode  0x64  status=verified  -- 1: OpenAL places it
+field filter  0x70  status=verified  -- the voice's filter (+0x20: the occlusion low-pass is on)
+field emitter  0x80  status=verified  -- the emitter (a component's +0x30)
+field definition  0xe0  status=verified  -- the sound definition
+field flags  0xe8  status=verified  -- flags
+field range  0xf0  status=verified  -- the voice's range in km (else the definition's +0xdc)
+field state  0x128  status=proposed  -- state; 7..9 playing
+field variation  0x12c  status=proposed  -- the start's variation
+field attenuation  0x130  status=proposed  -- the distance attenuation (-1000 when OpenAL attenuates)
+field fade  0x14c  status=proposed  -- a fade
+field volume  0x190  status=proposed  -- the emitter's volume (its interface slot 5)
+field source  0x194  status=verified  -- the OpenAL source
+global vtable  0x2caf988  status=verified  -- vtable of XSfx::SoundInstance (a voice)
+
+class sound_manager
+function ambient_voice_allowed  0x14f0460  pin=0  status=proposed  -- ambient-class voice gate that reads the ambient state (comment only)
+field enabled  0x78  status=audited  -- audio enabled byte
+field listener_room  0x88  status=proposed  -- the listener's room (a component's +0x30)
+field voice_tree  0x90  status=proposed  -- the voices' tree header, keyed by sound definition (header +8 root, +0x20 leftmost)
+field playing_counts  0x138  status=proposed  -- the playing 2D voices (u32), +4 the 3D ones (SCEN_COUNTS)
+global ambient_state  0x38f9d6f  status=verified  -- the ambient sound state byte set_ambient_sound_state writes (comment only)
+global instance  0x6cf15b8  status=audited  -- the sound manager
+
+class video_base
+function render_view  0xf874c0  pin=0  status=proposed  -- VideoBase::RenderView, hands the delta to the upscaler (comment only)
+function flush_dynamic_mesh_uploads  0x1034530  pin=0  status=proposed  -- VideoBase::FlushDynamicMeshUploads (comment only)
+function process_destroy_queue  0x104cef0  pin=0  status=proposed  -- RMID_DESTROY: VideoBase::ProcessDestroyQueue
+function resource_streaming_tick  0x104d460  pin=0  status=proposed  -- VideoBase::ResourceStreamingTick (comment only)
+function set_view_shader_constants  0x1216770  pin=0  status=proposed  -- view shader constants: shader time and render delta (comment only)
+field streaming  0x2520  status=proposed  -- field of the 0x6cf2a80 object handed to ResourceStreamingTick (comment only)
+global instance  0x6cf2a80  status=verified  -- global whose +0x2520 is passed to ResourceStreamingTick (comment only)

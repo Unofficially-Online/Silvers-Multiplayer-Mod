@@ -1,6 +1,7 @@
 """LuaJIT lifecycle checks: loading must not skip the first admitted report."""
 from pathlib import Path
 import unittest
+from native_text import code  # noqa: E402
 from lupa.luajit21 import LuaRuntime,LuaError
 
 SOURCE = (Path(__file__).resolve().parents[1]/'tools/dev/native_gate_probe.lua').read_text()
@@ -36,7 +37,7 @@ class SnapshotProbeTests(unittest.TestCase):
             self.assertIn(f'WORLD_IMPORTED_{version}:1',self.lua.globals().hashed_data)
 
     def test_seta_tells_every_player_the_votes_the_rule_that_it_runs_and_what_cancelled_it(self):
-        """lockstep_seta.h: each tick the probe reads the session's SETA (gate.seta_state) and says each change in the chat
+        """session/seta.h: each tick the probe reads the session's SETA (gate.seta_state) and says each change in the chat
         box and the info line: how many voted and what the session's rule needs (again every 300 ticks), running, and a
         cancel's cause (every vote ends with it); 'off' answers a refused start."""
         self.lua.execute('''
@@ -237,7 +238,7 @@ class SnapshotProbeTests(unittest.TestCase):
         self.assertFalse(any('ERROR' in line for line in lines))
 
     def test_path_parallel_arms_after_travel_determinism_with_the_slot_test_override(self):
-        # lockstep_path_parallel.h: after the travel module; true is seven helpers; native_gate_path_parallel_test gives
+        # determinism/navigation/path_parallel.h: after the travel module; true is seven helpers; native_gate_path_parallel_test gives
         # one slot its own helper count and order; every admitted tick logs PATH_PARALLEL.
         for slot, expect in (('p1', '7:size'), ('p2', '0:reverse')):
             self.setUp()
@@ -269,7 +270,7 @@ class SnapshotProbeTests(unittest.TestCase):
             self.assertFalse(any('ERROR' in line for line in lines))
 
     def test_path_stamp_goes_with_path_parallel(self):
-        # lockstep_path_stamp.h: gate.path_parallel's fourth argument; _test leaves a slot without it, _check_test checks;
+        # determinism/navigation/path_stamp.h: gate.path_parallel's fourth argument; _test leaves a slot without it, _check_test checks;
         # PATH_STAMP on every admitted tick; a gate without the function arms the pathing module alone.
         for slot, off, check, has, expect in (('p1', '2', '', True, 'nil:stamp:own'), ('p2', '2', '', True, 'nil:nil:nil'),
                                               ('p2', '', '2', True, 'nil:check:own'), ('p1', '', '', False, 'nil:nil:nil')):
@@ -332,7 +333,7 @@ class SnapshotProbeTests(unittest.TestCase):
             self.assertFalse(any('CONFIG_REFUSED' in line for line in self.lua.globals().logs.values()))
 
     def test_gravidar_overlap_arms_per_slot_with_the_test_override(self):
-        # lockstep_gravidar.h: native_gate_gravidar_overlap_test = {slot, on} turns it on for that client alone.
+        # determinism/scripts/radar/gravidar.h: native_gate_gravidar_overlap_test = {slot, on} turns it on for that client alone.
         for slot, expect in (('p1', 1), ('p2', 0)):
             self.setUp()
             self.lua.execute('''
@@ -351,9 +352,9 @@ class SnapshotProbeTests(unittest.TestCase):
             self.assertFalse(any('CONFIG_REFUSED' in line for line in lines))
 
     def test_gravidar_overlap_modes(self):
-        # lockstep_gravidar.h: true is 'early'; 'pass' publishes right before the pathing release; 'before'/'after' order the
+        # determinism/scripts/radar/gravidar.h: true is 'early'; 'pass' publishes right before the pathing release; 'before'/'after' order the
         # two passes (diagnostic); 'shadow' runs them side by side, the pathing pass reading the radar as at the publish
-        # (lockstep_gravidar_shadow.h); the test key takes slot/mode pairs.
+        # (determinism/scripts/radar/gravidar_shadow.h); the test key takes slot/mode pairs.
         for config, slot, expect in (("X4LAN_CONFIG.native_gate_gravidar_overlap='pass'", 'p2', 'pass'),
                                      ("X4LAN_CONFIG.native_gate_gravidar_overlap='shadow';X4LAN_CONFIG.native_gate_gravidar_first=true", 'p1', 'shadow:first'),
                                      ("X4LAN_CONFIG.native_gate_gravidar_overlap='shadow';X4LAN_CONFIG.native_gate_gravidar_first=true;"
@@ -2792,7 +2793,7 @@ class SnapshotProbeTests(unittest.TestCase):
         self.assertRegex(SOURCE.replace(chr(13),''),r'for i=0,16383 do[^\n]*\n    local row=gate\.runtime_ids_caller_row\(i\)\n    if not row then break end')
 
     def test_tempzone_local_arms_after_the_local_lists_and_before_the_load(self):
-        """native_gate_tempzone_local (lockstep_tempzone_local.h): gate.tempzone_local(1) after runtime_ids_local, before the
+        """native_gate_tempzone_local (determinism/navigation/tempzone_local.h): gate.tempzone_local(1) after runtime_ids_local, before the
         load; refused (no load) without the local lists, with a value other than true, or when the gate refuses."""
         temp=("gate.tempzone_local=function(on) order[#order+1]='tempzone_local '..tostring(on);return 1 end;"
               "gate.tempzone_local_status=function() return 'installed=1' end;")
@@ -3426,8 +3427,8 @@ class SnapshotProbeTests(unittest.TestCase):
     def test_fp_env_tick_is_not_tied_to_the_ui_thread(self):
         # The gate hook runs on the main thread and the UI on the MoveWorker: a tick gated on
         # ui_thread never ran live (FP_ENV_STOP samples=0 after 6003 ticks, play22-soak).
-        gate = (Path(__file__).resolve().parents[1]/'src/native/engine/lockstep_gate.c').read_text()
-        self.assertIn('if(fpenv_installed && !fpenv_tick(stats.issued))', gate)
+        gate = (Path(__file__).resolve().parents[1]/'src/native/engine/core/gate.c').read_text()
+        self.assertIn(code('if(fpenv_installed && !fpenv_tick(stats.issued))'), code(gate))
         self.assertNotIn('ui_thread && !fpenv_tick', gate)
 
     def test_fp_env_arms_with_its_mode_and_logs_at_stop(self):
@@ -4230,7 +4231,7 @@ class SnapshotProbeTests(unittest.TestCase):
             self.assertEqual(list(self.lua.globals().calls.values()), ['300,0,' + want], level)
 
     def test_periodic_save_rows_wait_for_the_hash_on_the_gates_thread(self):
-        """A gate that hashes the file on a job thread (lockstep_periodic_save.h): the arming says 'saved' at T+1 on every
+        """A gate that hashes the file on a job thread (session/periodic_save.h): the arming says 'saved' at T+1 on every
         client and the probe goes on from there (the next save armed, the older one dropped), while the PERIODIC_SAVE row
         waits for gate.save_result(T) to say done; a hash not done 3600 ticks on is one ERROR row, no retry (synthetic: a
         stand-in gate)."""
@@ -6920,7 +6921,7 @@ class StatusStrideTests(unittest.TestCase):
                 self.assertEqual(self.lua.globals().loads,0);self.assertEqual(self.lua.globals().boots,0)
 
     def test_memory_rows_every_n_ticks_with_lua_and_gate_memory(self):
-        """MEMORY rows (lockstep_mem_count.h): every native_gate_memory_rows ticks (one game minute when absent), written at
+        """MEMORY rows (diagnostics/mem_count.h): every native_gate_memory_rows ticks (one game minute when absent), written at
         once also on held ticks, with the UI Lua state's memory and the gate's status; none with false or an older gate."""
         extra='gate.memory_status=function() return "private=7 ws=6 heap=5 tick="..state.issued end;'
         lines=self.run_ticks(9,extra+'X4LAN_CONFIG.native_gate_memory_rows=4;X4LAN_CONFIG.native_gate_status_stride=60')

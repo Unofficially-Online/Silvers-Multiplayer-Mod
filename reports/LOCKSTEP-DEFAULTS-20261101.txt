@@ -71,7 +71,7 @@ gate build/test harness; no X4 was launched, no lane tool was run. The live test
   spline_join_all                    true                   every spline build joined [needs spline_join]
   ship_rng                           true                   ship draws keyed
   params_init                        true                   flight parameters initialized at a fixed point
-  weapon_diag                        true                   registers the fixture guns with the weapon module: their draws are keyed by actor and slot (lockstep_weapon.h); rows only at the trace stride
+  weapon_diag                        true                   registers the fixture guns with the weapon module: their draws are keyed by actor and slot (determinism/physics/weapon.h); rows only at the trace stride
   weapon_rng                         true                   weapon draws keyed
   nav_rng                            true                   navigation draws keyed
   nav_initial_refresh                true                   navigation first refresh keyed
@@ -250,7 +250,7 @@ gate build/test harness; no X4 was launched, no lane tool was run. The live test
   Kept ON although named *_diag, because something else needs them (checked in lua_boot and the probe): ai_diag (radar_diag
   needs the AI bit; ai_rng is excluded by the keyed script RNG), radar_diag (radar_serial), spline_diag (spline refresh/join),
   interrupt_diag + nested_actions (the Windows script RNG keys on them), actor_diag (the raw actor state joins the digest),
-  weapon_diag (registers the fixture guns: their draws are keyed by actor and slot, lockstep_weapon.h).
+  weapon_diag (registers the fixture guns: their draws are keyed by actor and slot, determinism/physics/weapon.h).
   3b Not a default (D.EXCLUDED): fixtures, scripts for runs without people, experiments, alternatives, cross-platform:
   missions, highway, highway_super, highway_target, player_tour, big_war, big_spawn, bigbattle, battle_engage,
   command_test, management_test, construction_test, player_probe, docking_state, docking_shape_rng,

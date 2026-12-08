@@ -1,6 +1,6 @@
-"""native_gate_ui_frames (lockstep_ui_frames.h): probe arming after the render-only frames (and the midstep), refusals,
+"""native_gate_ui_frames (presentation/ui/ui_frames.h): probe arming after the render-only frames (and the midstep), refusals,
 the UI_FRAMES rows, the probe's onUpdate in an extra frame's UI pass (presentation only: no per-step frame, no report),
-the option checker and the session defaults' entry. The pass itself is tested in C (test_lockstep_ui_frames.h); nothing
+the option checker and the session defaults' entry. The pass itself is tested in C (presentation/ui/tests/test_ui_frames.h); nothing
 here runs X4."""
 from pathlib import Path
 import sys
@@ -156,7 +156,7 @@ class UiFramesOptionTests(unittest.TestCase):
         self.assertEqual([f['bits'] for f in self.failures(without+'X4LAN_CONFIG.native_gate_ui_frames = true\n')], [['native_gate_render_fps']])
 
     def test_the_rule_reads_the_gate_and_probe_values(self):
-        source = (ROOT/'src/native/engine/lockstep_ui_frames.h').read_text()
+        source = (ROOT/'src/native/engine/presentation/ui/ui_frames.h').read_text()
         self.assertIn('#define UIF_STOP_REASON 244u', source)
         self.assertIn("(v==true or v=='observe') and cfg.native_gate_render_fps", probe.SOURCE)
         self.assertIn('if ticklog.ui_frames_on and gate.ui_frames_extra()==1 then return end', probe.SOURCE)

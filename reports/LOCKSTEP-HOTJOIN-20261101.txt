@@ -3,7 +3,7 @@ LOCKSTEP HOT JOIN: A PLAYER JOINS A RUNNING SESSION
 
 SUMMARY
 - Built, default off, in three stages that can each be tested on their own:
-  1. Save/load equality. src/native/engine/lockstep_join.h writes, at the step boundary of an agreed tick T, the
+  1. Save/load equality. src/native/engine/session/join/join.h writes, at the step boundary of an agreed tick T, the
      join save and a join package (the side table plus the gate state) on every running Windows client. A joiner
      loads the save with the snapshot boot and, at its admission, restores what X4's loader rebuilt differently: the
      AI timed-wake tree (every blocked Wait's deadline and every other timed wake, in the session's order), both AI
@@ -44,7 +44,7 @@ SUMMARY
   longer ones), or the session runs at 20 Hz during the join (section 7).
 
 Labels: [F] read from the pinned Windows X4 9.00 executable (SHA-256 19750a65...6891) in this study, every address
-pinned in lockstep_join.h and checked by test_join_native_image; [F-prior] from this repository's earlier modules and
+pinned in session/join/join.h and checked by test_join_native_image; [F-prior] from this repository's earlier modules and
 reports, cited; [M] measured offline (synthetic); [I] inference. Decompiler output was read for analysis only and is
 not in the repository.
 
@@ -52,20 +52,20 @@ not in the repository.
 Catalogue of what save -> load changes, with the module that keeps it equal now:
   what                                            source                                   join
   blocked AI Wait deadlines (re-drawn)            AIDirector_Import -> WaitAction::Reattach  WAKE tree restore
-                                                  0x10a50d0 [F-prior lockstep_ai_wait_rng.h]
+                                                  0x10a50d0 [F-prior determinism/scripts/ai_wait_rng.h]
   every other timed wake (the tree's order of     AIScriptContext_SetTimedWake 0x10668b0:   WAKE tree restore
   equal deadlines = insertion order)              equal keys insert right [F]
   contexts woken for the next frame (vectors)     AIDirector_RequestWake 0x106f910 [F]       WAKEVEC restore
   MD cue condition checks (state 1)               Cue_ResumeAfterLoad 0x1115960: max(now+1ms, MDHEAP restore
                                                   min(activation, now+checkinterval)) [F]
   MD cue delays (state 2, re-drawn)               same, activation + re-drawn delay [F]      MDHEAP restore
-                                                  [F-prior lockstep_md_resume_rng.h]
+                                                  [F-prior determinism/scripts/md/md_resume_rng.h]
   MD pop order of equal times                     heap ordered by (time, seq); seq from the  MDHEAP seq + counter
                                                   global 0x38f52a4 (MDScheduler_Schedule)
   identities (the save writes runtime IDs; the    world identity import 0x79f720             IDS -> portable keys
-  loader maps them to new ones)                   [F-prior lockstep_world_identity.h]
-  created identities (session table)              lockstep_world_created.h                  IDS (class created)
-  runtime-ID allocator next ID                    lockstep_runtime_ids.h (set mode)          GATE rid_next, head skip
+  loader maps them to new ones)                   [F-prior determinism/creation/world_identity.h]
+  created identities (session table)              determinism/creation/world_created.h                  IDS (class created)
+  runtime-ID allocator next ID                    determinism/creation/runtime_ids.h (set mode)          GATE rid_next, head skip
   gate tick, game and real clock                  the gate                                   GATE, tick base
   the probe's own state (e.g. identity fold)      Lua adapters                               LUA providers
   shield groups without saved state (full, empty) loader: changed time = its clock [F 1.6]   HEALTH restore
@@ -83,11 +83,11 @@ Catalogue of what save -> load changes, with the module that keeps it equal now:
   an Agent's applied waypoints (+0x6a8) and the   the save: <targetpoints> (no wingman's);   ROUTE restore (v7, 1.11)
   re-target flag +0xf33                           the loader queues them pending, +0xf33 [F]
   Gravidar round-robin cursor                     stack local of its thread [F-prior         NOT covered (unsupported)
-                                                  lockstep_ai_schedule.h]
+                                                  determinism/scripts/radar/gravidar_round_robin.h]
   event-driven cue listener registration order    queued at sched+0xa0 by Cue_ResumeAfterLoad NOT covered (counted:
                                                   [F]                                         md_queued)
   loaded objects' runtime IDs (anything ordered   loader allocation order                    NOT covered
-  or hashed by object+8)                          [F-prior lockstep_runtime_ids.h]
+  or hashed by object+8)                          [F-prior determinism/creation/runtime_ids.h]
   the save's own side effects (released cues,     GameClass::Save [F-prior save-fork.md]      all savers save at T
   pathing results applied, ID passes)
 
@@ -158,7 +158,7 @@ lookup of each of its three ancestors up to a root (parent 0). Findings:
   (0x1111326, 0x1111f04, 0x111234d); a root has parent 0 (also a <library> nested in a cue's <cues>: built with parent
   0, never in a sub-cue slot, 0x11119ba). Siblings have distinct names, roots too (unique per script).
 - 'static_unnamed' was the lookup, not the cue. The join (like script_rng_md) found a cue's name through
-  npc_cue_name_with (lockstep_cue_name.h), which walks the script's name map (+0x60; insert 0x1110520 from all four
+  npc_cue_name_with (determinism/scripts/md/cue_name.h), which walks the script's name map (+0x60; insert 0x1110520 from all four
   constructors above; a library copy is entered as "<user>.<sub>") in key order (std::string compare 0xe8ff0) with a
   budget of 8,192 steps. An in-order walk costs about 3 steps per entry, so only the first ~2,700 keys in byte order
   are ever found. Map sizes counted offline from the game's MD (named cues and libraries plus every library copy; the
@@ -169,7 +169,7 @@ lookup of each of its three ancestors up to a root (parent 0). Findings:
   with every name past the budget, 4..15 of whose leaves have a <delay> (heap kind 2: a static cue pending its delayed actions), e.g.
   Story_Criminal Start/Setup/Setup_Character_Maestro/PATCH_AddStoryMentors_Maestro. That is j1-7's record [I: the
   live record names pointers, not the script].
-- The key now (join_static_key, lockstep_join.h): a static cue's key is FNV-1a 64 of the text
+- The key now (join_static_key, session/join/join.h): a static cue's key is FNV-1a 64 of the text
   "<script>.<root>.<...>.<cue>": the script's name and the own name (+0xc8) of every static cue on the chain from the
   root down to it (a nameless cue below the root, which the loader does not make, by "#<slot>" in its parent's
   sub-cue slots +0x190). It is the 'name' of a static cue's record and of every instance's record (its static cue's
@@ -185,7 +185,7 @@ lookup of each of its three ancestors up to a root (parent 0). Findings:
 - Pins added (file hash and live check): the XML static cue constructor 0x1111170, the library copy 0x1111dd0, the
   import's second pass 0x1118d70, the script constructors 0x110dff0 and 0x110e180 (no base relocations in any of them);
   the layout bytes above are checked on the image (test_join_native_image).
-- Elsewhere, not changed here [I]: the same budget makes script_rng_md (lockstep_script_rng_md.h, md_resume_rng's
+- Elsewhere, not changed here [I]: the same budget makes script_rng_md (determinism/scripts/md/script_rng_md.h, md_resume_rng's
   'unnamed=') read these story cues as unnamed, i.e. unkeyed. Both clients hold the same maps, so they agree on which
   cues those are, but the cues are not keyed. A budget from the map's size (+0x88) or the +0xc8 path would key them;
   that changes those modules' draws and is for their owners.
@@ -207,7 +207,7 @@ Findings:
   and ordinal (the static path, the creator lists, the sub-cue slots) agreed for every entry [I: from the exact count; the
   next run's md_diff and rows confirm]. Kind and state stay in the key: both sides compute them alike (state 1 waits for a
   condition check, kind 1; state 2 for its delayed actions, kind 2; 11,721 and 509 in j633's package).
-  Fixed (lockstep_join.h join_admit_md): the activation is no part of the pairing; the admission writes the session's
+  Fixed (session/join/join.h join_admit_md): the activation is no part of the pairing; the admission writes the session's
   activation bits into every paired cue (md_activation_fixed); a loaded activation further from the session's than the
   save's rounding (more than 5.0001e-6 x |activation|; j633's worst is 2.6e-6) counts md_activation_far (strict refuses
   'md_activation_far'). Each unpaired session entry is classified by the first key part the joiner has no counterpart for
@@ -223,7 +223,7 @@ Findings:
   saved IDs. The bind refused because it requires tick 0 (stats.issued 0) and the admission had just set the tick base
   T=633. Behind it: the preparation requires tick 1, the enrollment comes from the MD events of RestoreActors that the probe
   raises at tick 1 only (the cue ran before T), and every client stops (74) unless all twelve are enrolled by tick 4.
-  Fixed (lockstep_snapshot_fixture.h): the bind runs at the tick base (0, or a joiner's T: join_tick_base); a joiner's actor
+  Fixed (session/snapshot_fixture.h): the bind runs at the tick base (0, or a joiner's T: join_tick_base); a joiner's actor
   without a navigation controller (a wreck at T) is bound without an Agent; the joiner prepares at T+1, registering its live
   actors with the radar, parameter and steering modules WITHOUT the session-start writes (gravidar_register_with keep,
   params_keep, flight_register_with init 0: the session made those writes at its tick 1), and enrolls all twelve (a session
@@ -269,7 +269,7 @@ Findings:
   tick 0 is 7.083 at 30 Hz) and its drift ends at 29.016, tick ~658, 25 ticks after T. What the session's gate holds for it
   at T: actor_components/actor_ids the wreck object and 6c6fd (bound at 0, never cleared); agent_samples and flight_samples
   the Agent of the NavigationController it had until its death (stale since: the death listener replaced object+0x200 with a
-  U::LinearDecelerationController, lockstep_wreck_watch.h; the hooks match an Agent only through agent_identity); its radar
+  U::LinearDecelerationController, diagnostics/watches/wreck_watch.h; the hooks match an Agent only through agent_identity); its radar
   unit and parameters as registered at tick 1; snapshot_dead unset (only a joiner sets it). The gate kept no dead/alive
   state of its own; the probe's classification enters the digest.
 - The joiner after loading: the save carries the wreck's controller (23 of j633's 25 wreck ships have <movement
@@ -277,10 +277,10 @@ Findings:
   0x772a0, were killed by attackmethod="lowattentionattack" and have no movement: a wreck without a controller exists too), so
   X4's loader gives actor 8's wreck a controller and object+0x200 is not null; the rule 'a wreck has no controller' (1.3's [I]) was wrong. [I] It is the
   LDC (vtable 0x2c3f5f0): the save's movement class, the Windows census of a loaded world (LinearDeceleration 404 controllers,
-  LOCKSTEP-LINUX-WORLD-HASH-20261029.txt) and lockstep_path_transforms.h (176ad5's wreck: +0x200 an LDC). Then the check that
+  LOCKSTEP-LINUX-WORLD-HASH-20261029.txt) and determinism/navigation/path_transforms.h (176ad5's wreck: +0x200 an LDC). Then the check that
   failed is the controller's class (0x2c3f5f0, not NavigationController 0x2c51158). j1-9's log names no check; the
   diagnostic below names it in the next run.
-- Fixed (lockstep_snapshot_fixture.h, lockstep_join.h): each fixture actor has a VIEW, what the gate binds: nav (a
+- Fixed (session/snapshot_fixture.h, session/join/join.h): each fixture actor has a VIEW, what the gate binds: nav (a
   NavigationController passing every check: bound with its Agent), drift (an LDC), bare (no controller), other (another class,
   or a NavigationController failing a check), lost (the object is no longer found as the fixture's ship). The session's capture
   at T writes its twelve views into the package (GATE fixture[12], from the record's pad; in the portable digest as
@@ -300,7 +300,7 @@ Findings:
   the start pose at three decimals; velocities at six significant digits), so the joiner's wreck drifts on a slightly other
   path until ~T+25 and rests up to about 1.5 cm (46.6 m/s x 0.33 ms) from the session's: actor 8's '8/dead/body0' bits can
   differ from T+1 (the replay's digest check and the census name it). The fix would carry each fixture wreck's LDC fields
-  (lockstep_wreck_watch.h WRECK_STATE: start transform, start time, velocities, duration, flag; 0x71 bytes) in the package
+  (diagnostics/watches/wreck_watch.h WRECK_STATE: start transform, start time, velocities, duration, flag; 0x71 bytes) in the package
   and write them into the loaded LDC, as the MD activations are restored (1.3); not built.
 
 1.5 THE PROBE'S STATE ON THE JOINER AFTER J1 j1-10 (offline analysis of j1-10's files: the joiner's x4lan-debug.txt, saver
@@ -374,10 +374,10 @@ Findings:
      3's Moves, and the gate goes from the admission to step T+1 within one FrameTick, with no Lua frame between. So step T+1's
      fixture gun Moves take the all-ship actor RNG path on the joiner. j1-10's 830 WEAPON rows (every 60 ticks) show no
      fixture gun Move drawing (rng_before = rng_after): [I] it differs only for a gun that draws in step T+1. Fix: the gate
-     registers the package's guns in the joiner's preparation (lockstep_snapshot_fixture.h, before the pass of T+1).
+     registers the package's guns in the joiner's preparation (session/snapshot_fixture.h, before the pass of T+1).
   2. The joiner's first own world capture (the first stride tick after T: 900 for T=633) differs by construction. The world
      hash's item list is this client's saved identity table plus every created object present at any earlier capture,
-     cumulative (lockstep_world_hash.h world_hash_init, lockstep_world_created.h created_capture_rows). The session's at T
+     cumulative (session/world_hash.h world_hash_init, determinism/creation/world_created.h created_capture_rows). The session's at T
      holds the saved IDs of objects destroyed before T as absent rows (j1-8's j633: 2,351 of the package's saved identities
      are not in the save; j1-10's saver captured 522,294 objects at tick 1 = 521,929 saved + 365 created, its joiner imported
      519,578 saved) and the created objects its captures at 1, 300 and 600 saw that died since; the joiner's holds neither. Fix: carry the
@@ -395,9 +395,9 @@ joiner against saver 1 at tick 900: common 524,219, only left 2,562, only right 
 117,656, health 87,009, timing 6,840, topology 417).
 Method. Tick 900 is 267 steps after T, so a difference there can be dynamics. For every differing object the session's
 captures at 1, 600, 900 and the joiner's at 900, 1200 separate a value the load set and nothing touched since (static on
-both sides, never equal) from one that moves. What each domain hashes (lockstep_world_hash.h): health = the hull (+0x280,
+both sides, never equal) from one that moves. What each domain hashes (session/world_hash.h): health = the hull (+0x280,
 double) and the shield group the object reads (+0x290: value, changed time, maximum, delay, rate, factor, generator count,
-modifiers; the canonical form of lockstep_state.h), then type, flags, parent; motion = the controller's vtable and its state
+modifiers; the canonical form of determinism/physics/shield_state.h), then type, flags, parent; motion = the controller's vtable and its state
 (a pure transform: four 16-byte vectors, getter 0x10ba20 at controller+0x10 or 0x46ff70 at +0x20; navigation: two banks;
 none: 0); timing = attention (+0x1ec) and a nav object's deadlines. Where the preimage has few unknowns it was solved
 against the logged SHA-256 by brute force ([F], exact); the two saves show what X4 writes ([F]); the rest is [I].
@@ -487,7 +487,7 @@ against the logged SHA-256 by brute force ([F], exact); the two saves show what 
   With a world hash watch list (the same --set on both overlays) census_compare decodes the watched objects' fields
   (watched_details: hull, shield encoding, the pose vectors); 9.3 has the J1 command with 50 representatives of the classes
   above.
-- The world side table (package version 2; src/native/engine/lockstep_join_world.h; 2): captured on every saver after the
+- The world side table (package version 2; src/native/engine/session/join/join_world.h; 2): captured on every saver after the
   side table and identities, for every present object of the identity table, keyed by its portable ID:
     HEALTH  every destructible object (the census health domain): hull bits; with a shield group its value and changed
             time in the census's canonical form at T (a recharge complete at T reads value = max, changed = 0, flag 2), so
@@ -550,7 +550,7 @@ are down to 16,341 at T+1. What remains, by count:
   770, Engine 299, Weapon 239,            (zone001 sector002 762, zone004 sector002 591, zone001
   Computer 214, MissileTurret 185,        sector001 574, gate zone shcon12 515, a tempzone 493, ...):
   NPC 185, StorageModule 179,             the players' area; 47 zones themselves (zones at 5 or below
-  Cockpit 135, ...)                       are not re-derived by Zone::Move, lockstep_view_points.h:
+  Cockpit 135, ...)                       are not re-derived by Zone::Move, determinism/attention/view_points/view_points.h:
                                           their level is the view points' history). Not visible in the
                                           census but certain: the joiner's attention_all table was empty,
                                           so its first admitted call re-based every due (ATTENTION_ALL
@@ -585,10 +585,10 @@ are down to 16,341 at T+1. What remains, by count:
   selector: ApproachingWaypointEvent from +0x150, ArrivedAtWaypointEvent from +0x159/+0x15a) and sets the cursor to the
   selector. WaitAndSwapBuffers 0xeac170, the selectors' only writer, flips both in every frame with a non-zero step. So the
   absolute index is a count of frames since the process started, and only the cursor relative to the read selector and the
-  banks by role carry meaning: the census's canonical form (lockstep_world_nav.h) is the right restore key. NAV writes the
+  banks by role carry meaning: the census's canonical form (session/world_nav.h) is the right restore key. NAV writes the
   session's relation as the joiner's own read or write index and each role's bank into the joiner's bank of that role; the
   selectors are not touched. A pathing pass in flight would race: the gate joins every pass (native_gate_serial_pathing), so
-  at the save boundary and at the admission none is [I from the gate's join, lockstep_gate.c].
+  at the save boundary and at the admission none is [I from the gate's join, core/gate.c].
 - The attention semantics [F]: SetAttention 0x3d5660 posts ChangedAttentionEvent (MD event_object_changed_attention, AI
   on_attentionchange: both exist, md_keywords) and calls the class's attention-changed handler (vfunc 701: children's
   SetAttention, bodies). The session handled those events long before T, its scripts' state is in the save; posting them again
@@ -605,12 +605,12 @@ are down to 16,341 at T+1. What remains, by count:
   native_gate_world_hash_schema (the defaults stack sets WORLD_IMPORTED_2 at run time), so every row's raw navigation tuple was
   dropped as an error ('enriched Nav fields in legacy capture'); the absolute selectors and cursors above come from a re-parse
   with the enriched schema. Now: census_compare.py --schema WORLD_IMPORTED_2.
-Built: package version 3 (lockstep_join.h, lockstep_join_world.h; native_gate_join.py): four more sections, sorted, hashed,
+Built: package version 3 (session/join/join.h, session/join/join_world.h; native_gate_join.py): four more sections, sorted, hashed,
 in the portable digest (one line each: SHIELD|n|sha, NAV|n|sha, ATTN|n|sha, KEYS|n|sha), all keyed by portable ID:
     SHIELD  40 B  every destructible object with a shield group: delay, rate, factor, the modifiers' three factors and whether
                   it has them. The joiner writes delay, rate and factor where they differ (shield_fixed), compares the modifiers
                   (a separate object: shield_mods), checks a shared group again after all writes (shield_conflict).
-    NAV     280 B every navigation controller (vtable 0x2c51158; lockstep_world_nav.h's links checked on both sides): refresh
+    NAV     280 B every navigation controller (vtable 0x2c51158; session/world_nav.h's links checked on both sides): refresh
                   time, cursor relation, parameter due and enable, the obstacle probe's due and enable, and per role (0 the bank
                   the read selector names, 1 the other) the six vectors' x, y, z lanes, two references and the pending entry as
                   portable IDs, its transition count, mode, eta, arrived, notified, layer. flags name a reference without a
@@ -630,13 +630,13 @@ in the portable digest (one line each: SHIELD|n|sha, NAV|n|sha, ATTN|n|sha, KEYS
   (package_v2; version 1: package_v1); report mode counts and continues. The module audit now lists attention, nav and
   nav_cadence as serialized (their state is ATTN, NAV and KEYS). New pins (file hash and live check): RefreshFromPathingState,
   WaitAndSwapBuffers, SetAttention's first chunk (the view points' pointer hook in it is accepted), the attention timer past
-  its first 8 bytes (lockstep_attention.h patches them with a jump and a nop); the layout bytes (cursor, refresh, pending,
+  its first 8 bytes (determinism/attention/attention.h patches them with a jump and a nop); the layout bytes (cursor, refresh, pending,
   bank stride, eta, both selectors, level, due) checked on the image. JOIN_STATUS: world_cap=<health>/<pose>/<shield>/<nav>/
   <attn>/<keys> on a saver; shield=, nav=, nav_fields=, attn=, keys=, created_extra= on a joiner; up to 40 JOIN_UNPAIRED rows.
   Size [I]: ~10,000 NAV (2.8 MB), ~430,000 ATTN (10 MB), ~330,000 SHIELD (13 MB) records: the package grows from 55 MB to ~81 MB.
 Not built: suppressing or removing the joiner's own load-time creations (they are named and refused, not undone); the per-frame
 driver of the Xenon area's health (named above as [I]); the Gravidar cursor, listener order, the fixture's Gravidar and shape
-first-call state (pointers, not portable: lockstep_gravidar.h, lockstep_shape.h); the unhashed parts of a navigation bank
+first-call state (pointers, not portable: determinism/scripts/radar/gravidar.h, determinism/physics/shape.h); the unhashed parts of a navigation bank
 (0x60..0xb0, 0xb8..0xcc, 0xd0..0x150, 0x160..0x1a0: not in the census, not read here).
 Expected next, J1 with this build on the savers and the joiner (report mode, --join-census, the watch list below): the savers'
 JOIN_STATUS world_cap=~330k/~385k/~330k/~10k/~430k/<keys>; the joiner's JOIN_ADMITTED rx_version=3 with nav=~10010:~10010:0:0:0
@@ -687,9 +687,9 @@ health 359); at 900: 10,616 (motion 10,051, health 751, topology 425, timing 660
                                           674999.9666666649); 4 (ship 0x73f92 with three of its parts):
                                           the session took 211.4 shield in step T+1 (961.128, changed
                                           T+1), the joiner not (1172.537, changed 22.5163)
-- The pathing manager [F: read-only analysis; the layout pinned in lockstep_join.h]: MoveWorker::Run kicks the pathing pass at
+- The pathing manager [F: read-only analysis; the layout pinned in session/join/join.h]: MoveWorker::Run kicks the pathing pass at
   the start of every frame (0xef4602: +0x88 = 0, release semaphore +0x18; the gate's serial join waits for it and then stamps
-  every batched Agent's controller, lockstep_path_determinism.h), before AIDirector::Move and before WaitAndSwapBuffers flips the
+  every batched Agent's controller, determinism/navigation/path_determinism.h), before AIDirector::Move and before WaitAndSwapBuffers flips the
   banks: a stamped ship refreshes from the bank that is the write role after the flip, which the census reads as relation 1.
   The pathing thread's Run 0xeabf00 sets its TLS clock from TimerBase, the pass time +0x200 and dt +0x1f8 (its clock minus its
   previous wake's), runs RunPass 0xeae3c0 unless the skip flag +0x208 is set or |dt| < 1e-4, clears the flag and releases
@@ -708,7 +708,7 @@ health 359); at 900: 10,616 (motion 10,051, health 751, topology 425, timing 660
   hash of PATH_DETERMINISM) is equal on the two savers at every tick and different on the joiner at every tick 660..1500 (its
   batches were filled at T+2 from its load order, with its own 7 extra ships); with the count budget the layout decides which
   ships get a full update each tick.
-- The hazard regions [F]: lockstep_region_rng.h's DamageField passes when the TLS time exceeds its due (+0x10f8) and damages
+- The hazard regions [F]: determinism/random/region_rng.h's DamageField passes when the TLS time exceeds its due (+0x10f8) and damages
   every object in its zones in proportion to now - last (+0x10f0). The joiner logged REGION_RNG_ROW for every field at 634, each
   with prior due 0x403c2ed916872b02 = 28.183 = T: the loader sets every field's due to the loading clock, so every field passed
   in the joiner's first step with dt = 1/30 (the damage (float)(1/30) exactly at 1 per second). The session's own tick 1 shows
@@ -716,7 +716,7 @@ health 359); at 900: 10,616 (motion 10,051, health 751, topology 425, timing 660
 - Weapons and shield generators have no health state of their own here: each watched weapon's encoding equals its ship's
   group (1.6). The 4 combat objects are dynamics of step T+1 that the package does not carry (bullets in flight are in the save
   without a session key, 1.7; the attackers' weapon state) [I].
-Built: package version 4 (lockstep_join.h, lockstep_join_world.h; native_gate_join.py): two more sections, in the portable
+Built: package version 4 (session/join/join.h, session/join/join_world.h; native_gate_join.py): two more sections, in the portable
 digest (PATH|n|sha, REGION|n|sha), keyed by portable ID, no pointer, no runtime ID:
     PATH    32 B  the pathing manager at the boundary of T (the pass of T joined): per batch vector its number of batches and
                   round-robin index; per batch its flag byte, member count and the cursor's index in list order; every member
@@ -794,7 +794,7 @@ T+1 = 634: common 523,529, equal 521,433, differing 2,096 (motion 2,092, timing 
                                           2 of three ship classes; j1-12's 48), in no batch
   health                         4        ship 0x73f92 and three parts: 211.4 shield taken in step T+1 on   - (combat of T+1)
                                           the session, not on the joiner (1.8's prediction)
-- The flight model [F: read-only analysis; pinned in lockstep_join.h]: the Agent update 0xe8f250 first copies the read bank into
+- The flight model [F: read-only analysis; pinned in session/join/join.h]: the Agent update 0xe8f250 first copies the read bank into
   the write bank, then, on a full update, calls the flight control model at Agent +0xf10: vfunc14(write bank, dt, game time, cheap,
   ...). A model of type 3 (U::Path::LinearFlightControlModel, vtable 0x2c4f610; j633 holds 9,997 of them, 10 steering, 3 spline)
   is not stepped on a cheap update (0xe848c0), so a linear ship moves only on its full updates, every fifth tick with batches of
@@ -816,7 +816,7 @@ T+1 = 634: common 523,529, equal 521,433, differing 2,096 (motion 2,092, timing 
   artifact but the diverged flight after T+1 (every ship stepped in full at T+1 four frames behind on the joiner, attackers and
   targets apart); the joiner in turn lost two Kha'ak fighters (0x829b9 S, 0x82a81 M; their computers absent at 900 only on the
   joiner) that the session kept. The tick and the attacker are not in j1-15's data: the watch list below adds the three.
-Built: package version 5 (lockstep_join.h, lockstep_join_world.h; native_gate_join.py): two more sections, in the portable digest
+Built: package version 5 (session/join/join.h, session/join/join_world.h; native_gate_join.py): two more sections, in the portable digest
 (FLIGHT|n|sha, SPLINE|n|sha), keyed by the owner's portable ID, no pointer and no runtime ID:
     FLIGHT  232 B every navigation Agent's model (none: no record): its vtable RVA; a linear model's state as JOIN_FLIGHT_RANGES
                   reads it: the target +0x20..+0x5f, the leg +0x68..+0xdf (flags, start, start time, the last step's time +0x88,
@@ -870,7 +870,7 @@ not in the repository; no X4 launched)
 J1 j1-20 (build193 = v5 with 722305ce, a36db331, 18761152, 618104af): the savers agreed (portable f400bcc9...), the joiner was
 admitted with rx_version=5 path=10011:0:0:0:2:0:1 region=14:14:0:0 flight=9997:9997:9973:0:0:9999:0:0. Census at T+1 (634):
 common 523,529, differing 2,090 (motion 2,086, timing 494, health 4); at 900: 10,465. j1-15 had 2,096 and 10,461.
-- flight= is applied:fixed:spline:missing:kind:other:shape:alloc [F: lockstep_join.h join_status]. 9,997 linear records were
+- flight= is applied:fixed:spline:missing:kind:other:shape:alloc [F: session/join/join.h join_status]. 9,997 linear records were
   written (state differed in all, 9,973 got a spline buffer from the engine's allocator, 24 had none at T). other 9,999 is not a
   kind mismatch (kind 0): it is the 13 other models (10 steering, 3 spline) plus 9,986 linear records whose session word +0x60
   was not 0 (JOIN_FLIGHT_WORD: the rest is written, the word stays the joiner's own; [F] 9,986 of j633's 9,997 linear records
@@ -905,7 +905,7 @@ common 523,529, differing 2,090 (motion 2,086, timing 494, health 4); at 900: 10
   time="28.1995"/> on 0x6a8b4 in j633) and at load. Formations are saved as shape (radius rounded), member list and wingman
   index. [I] the remaining motion is the Agent's (speed limits and modes, its group's and formation's state) and a re-target of
   the joiner's Agents at T+1 that the session did not do; which of them is what j1-21 measures (below).
-Built: package version 6 (lockstep_join.h, lockstep_join_world.h; native_gate_join.py, native_gate_join_overlays.py):
+Built: package version 6 (session/join/join.h, session/join/join_world.h; native_gate_join.py, native_gate_join_overlays.py):
     AGENT   104 B one record per FLIGHT record (same portable IDs and order): the 18 words at +0x340, +0x344, +0x348, +0x34c,
                   +0x358, +0x35c, +0x360, +0x364, +0x36c, +0x38c, +0x390, +0x4c8, +0x4d8, +0x504, +0x518, +0x51c, +0x520,
                   +0xf34; the bytes +0x4d0..+0x4d3, +0xf33, +0xf5e, +0xf5f, +0xf77, +0xf79, +0xf7a; the lengths of the waypoint
@@ -987,7 +987,7 @@ arrived/notified 4; health 4); at 900: 10,474.
   0x58. The Agent fields the follower and the update compare with the first waypoint: the IDs +0xef8, +0xf08, +0xf48, +0xf60
   (component IDs, ComponentRegistry::Find) and the bytes +0xf5c/+0xf5d (the first waypoint's +0x75/+0x76), +0xf74..+0xf76 (the
   defaults a pending push applies), +0xf7b (its +0x7d), +0xf70.
-Built: package version 7 (lockstep_join.h, lockstep_join_world.h; native_gate_join.py, native_gate_join_overlays.py):
+Built: package version 7 (session/join/join.h, session/join/join_world.h; native_gate_join.py, native_gate_join_overlays.py):
     ROUTE   232 B per AGENT record (same order) one head: the linear model's SetState word +0x60 and the Agent's IDs +0xef8, +0xf08,
                   +0xf48, +0xf60 as portable IDs, the two vector lengths (equal to AGENT's), the bytes +0xf5c, +0xf5d, +0xf74, +0xf75,
                   +0xf76, +0xf7b and the word +0xf70; then one record per waypoint (list 0) and per pending waypoint (list 1) in
@@ -1086,13 +1086,13 @@ the joiner 10,002 (one Agent removed on the session only between 660 and 720) [F
   between 634 and 900 [I]; that is the bulk. The rest is what those ships then do differently: the topology domain (251: parts of
   ships destroyed or docked on one side only; the Agent count parts at 720), weapons' and shields' health (266), and the 48 ships
   docking at other times. No census lies between 634 and 900 (stride 300); the 1,500 and 1,800 captures exist.
-Built: package version 8 (lockstep_join.h, lockstep_join_world.h; native_gate_join.py, native_gate_join_overlays.py):
+Built: package version 8 (session/join/join.h, session/join/join_world.h; native_gate_join.py, native_gate_join_overlays.py):
     PARAM  1168 B one record per AGENT record (same order): the Agent's three slots by role (read, write, own), each 0x180 bytes:
                   +0x000..+0x13f, +0x160..+0x16f, +0x170 as a portable ID (flags bit role: none), +0x178, +0x180..+0x19b, four 0.
                   +0x140..+0x15f (scratch) is not carried.
     DOCK    200 B every object whose controller is a DockMovementController (0x2c3fdc0) or UndockMovementController (0x2c3e568),
                   sorted by portable ID: kind, start time +0x60, animation (+0x120 / +0xc0), options (+0x124..+0x125 / +0xc4), the
-                  x, y, z lanes of 14 vectors (+0x20..+0x5f, +0x80..+0x11f; undock 8): exactly lockstep_dock.h's census fields.
+                  x, y, z lanes of 14 vectors (+0x20..+0x5f, +0x80..+0x11f; undock 8): exactly determinism/flight/dock.h's census fields.
   Both in the portable digest (PARAM|n|sha, DOCK|n|sha). The joiner (boot phase 3, after AGENT and ROUTE): PARAM per role against
   its own selectors, each slot's carried bytes compared and written, +0x170 mapped to its runtime ID (unmapped: kept);
   JOIN_STATUS param=applied:fixed:missing:shape:unmapped:read:write:own:turn (read/write/own: records whose slot of that role
@@ -1102,15 +1102,15 @@ Built: package version 8 (lockstep_join.h, lockstep_join_world.h; native_gate_jo
   'dock side=... why=missing|kind|shape|values time=s/j'. Strict refuses world:param_missing|param_shape|param_unmapped|
   dock_missing|dock_kind|dock_shape and a version 7 package (package_v7). world_cap= adds /<param>/<dock>. New pins: the slot
   copy 0xe84970, the update's tail 0xe8f020, the slot reset 0x69ef40, the parameter object's constructor 0x153730, the dock and
-  undock evaluators 0xd6e810 / 0xd6e150 and the dock reader 0xd6fdf0 (lockstep_dock.h's hashes). Tests: the golden package
+  undock evaluators 0xd6e810 / 0xd6e150 and the dock reader 0xd6fdf0 (determinism/flight/dock.h's hashes). Tests: the golden package
   shared by C and Python (SHA-256 57d2e0fd...58e8), PARAM's and DOCK's shape refusals; a session's three slots captured by role
   (selectors 1/0) and written into a joiner's (0/1): each joiner slot then the session's slot of its role, the ID mapped, an ID
   without a portable ID kept and counted (strict refuses), the scratch kept, joiner selectors that are not one each (shape); a
-  session's dock controller (start 13.950000000001, exact lanes) written into the joiner's rounded one: lockstep_dock.h's census
+  session's dock controller (start 13.950000000001, exact lanes) written into the joiner's rounded one: determinism/flight/dock.h's census
   string equal after the admission, the w lanes the joiner's; another kind, a foreign owner; an undock controller.
   Size [I]: 10,010 x 1,168 B = 11.7 MB of PARAM, ~100 x 200 B of DOCK.
 Not built: the Steering and Spline models' state (13 ships, the fixture actors among them: the steering model's avoidance cache
-and constructor draws, the spline model's route deques and calculator requests; lockstep_motion_watch.h names the fields); the
+and constructor draws, the spline model's route deques and calculator requests; diagnostics/watches/motion_watch.h names the fields); the
 projectiles in flight at T (the hit at T+1; X4 saves none). Of the slots nothing is left out but the scratch.
 Expected next, J1 j1-23 with this build on the savers and the joiner (report mode, --join-census), watch list (40):
   {'000000000006a8b4','000000000006a8c6','000000000006b08f','000000000006b602','000000000006c129','000000000006c27b',
@@ -1161,7 +1161,7 @@ differ (motion 13, health 4, timing 3); at 900: 2,509 (motion 2,048, timing 432,
   health                                  4       ship 0x73f92 and its three weapons, zone 0x504 of sector  - (named below)
                                                   0x4ff: 211.4 shield taken at T+1 on the session only
 - The steering model [F: its constructor 0xec40c0, SetState 0xec5170, the step 0xec7200 and its disassembly, the behaviour
-  factory 0xec54b0 and the behaviours' constructors and steps]: 0x3a0 bytes; lockstep_join_world.h's version 9 comment lists the
+  factory 0xec54b0 and the behaviours' constructors and steps]: 0x3a0 bytes; session/join/join_world.h's version 9 comment lists the
   fields. The loader builds a new model and new behaviours from the saved types: the constructor sets +0x88 and +0x1c0 to -1 and
   draws +0x33c and +0x340 from the thread's RNG, the factory draws again for some behaviours (EvasiveSimple's direction +0x68,
   CrazyIvan's timers), every behaviour gets its own construction time; the session's are the values of their own history.
@@ -1193,14 +1193,14 @@ differ (motion 13, health 4, timing 3); at 900: 2,509 (motion 2,048, timing 432,
   (the 13 ships above). So the independent source is the combat; the batches amplify each death at another tick into ~250..370
   census objects. The exact tick of each death on either side is not in j1-25's data (no census between 634 and 900).
 - The projectiles [F: the weapon's shot vfunc998 0x8185b0, the zone's create vfunc930 0x83b500, the bullet setup 0xd50f30,
-  U::Bullet::Move 0xd4f090 and UpdateFlight 0xd4f240 (lockstep_hit_native.h)]: a U::Bullet is a full component (U::Positional,
+  U::Bullet::Move 0xd4f090 and UpdateFlight 0xd4f240 (determinism/physics/hit_native.h)]: a U::Bullet is a full component (U::Positional,
   a UniverseID from the component factory) created by the zone, then set up with its shooter (+0x2a0, refcounted), one draw of
   the thread's RNG for its spread when the macro has one, a movement controller allocated for its kind (a 0xb0-byte linear
   controller from the shot's transform, velocity and time; a StaticMovementController or a BeamBulletMovementController attached
   to the weapon for a beam), a heat factor +0x2a8; the shot then posts WeaponFiredEvent and spawns the muzzle effect;
   UpdateFlight casts along its path every 0.1 s (+0x288) and OnHit 0xd50500 damages. Recreating them at the admission is not
   built, and not a field copy: the package has no list of them (a bullet is in neither identity table the capture walks: it has
-  no saved ID, and the created identities exclude class 11, lockstep_world_created.h), its macro is a per-process pointer that
+  no saved ID, and the created identities exclude class 11, determinism/creation/world_created.h), its macro is a per-process pointer that
   needs a portable key, the zone's create takes runtime IDs (it must run before the admission sets the session's next ID, or
   every later ID shifts) and appends each bullet behind the zone's other children where the session's sit in creation order
   (UpdateFlight's order within a zone decides same-tick hits), and the setup must run without its RNG draw and without the
@@ -1208,13 +1208,13 @@ differ (motion 13, health 4, timing 3); at 900: 2,509 (motion 2,048, timing 432,
   shield on 0x73f92), and with the dogfight they make the deaths that fall at other ticks: the five batches' 1,298 of the 2,509 at
   900 [I]. Next: enumerate them at T (the zones' children of class U::Bullet) into a section, so a run counts them and the savers
   agree on them, before the joiner creates any.
-- The spline models (3) [F: lockstep_motion_watch.h's notes, the constructor 0xeb4f40, Update 0xeb7230]: 0x4c0 bytes, two
+- The spline models (3) [F: diagnostics/watches/motion_watch.h's notes, the constructor 0xeb4f40, Update 0xeb7230]: 0x4c0 bytes, two
   deques of route segments (+0x70 the route in flight, +0x98 the provisional segment; each 0x50-byte entry owns a heap
   U::BezierSpline), the request deque +0x448 whose requests the pathing calculator thread publishes asynchronously, the
   avoidance cache as the steering model's, two embedded BezierSplines +0x158/+0x1a8, transforms +0x220/+0x450, request
   parameters +0x490..+0x4c0. Not built: rebuilding both deques needs the engine's deque push (0xebcad0) with engine-allocated
   segments, and a request pending at T cannot be carried (FLIGHT kind only; flight other counts them).
-Built: package version 9 (lockstep_join.h, lockstep_join_world.h; native_gate_join.py, native_gate_join_overlays.py):
+Built: package version 9 (session/join/join.h, session/join/join_world.h; native_gate_join.py, native_gate_join_overlays.py):
     STEER    832 B one record per FLIGHT record of a steering model (same order): the model's carried bytes (join_steer_ranges: the
                    scalars +0x68..+0x6f, +0xa8..+0xb3, +0xb8..+0x117, +0x1c0, +0x1d0..+0x1ef, +0x270, +0x330..+0x343,
                    +0x378..+0x380, +0x390..+0x397 whole; the vectors +0x20..+0x5f, +0x120..+0x1bf, +0x1f0..+0x26f, +0x280..+0x2ff,
@@ -1239,7 +1239,7 @@ Built: package version 9 (lockstep_join.h, lockstep_join_world.h; native_gate_jo
   no longer counts a steering model other (version 9). Strict refuses world:steer_missing|steer_kind|steer_shape|
   steer_unmapped|steer_other|steer_job and a version 8 package (package_v8). world_cap= adds /<steer>/<steerpt>. New pins: the
   steering step, its SetState, DogfightBehaviour1's and GainDistanceBehaviour's constructors (not the model's constructor:
-  lockstep_flight.h patches its entry; not the factory: RNG draws). Tests: the golden package shared by C and Python (SHA-256
+  determinism/flight/flight.h patches its entry; not the factory: RNG draws). Tests: the golden package shared by C and Python (SHA-256
   dc43e625...2983), STEER's and STEERPT's shape refusals; a session's steering model mid-dogfight (every byte its own pattern, a
   chase and the generic default, one path point, two contacts) captured and written into a joiner's: every carried byte the
   session's, every other byte (padding, w lanes, the avoidance time, the behaviours' +0/+8) the joiner's, the IDs mapped, the
@@ -1285,7 +1285,7 @@ census at T+1 (634): 17 of 523,529 differ (motion 13, health 4, timing 0: STEER 
 - Why the ten steering ships differ: the steering state is not in the model [F]. All ten have +0xa8 = 1 at T (STEER), so the step 0xec7200 does not
   integrate itself (its +0xa8 = 0 path is 1.13's clamp of velocity to the wanted one): it asks 0xe95fb0 for the Agent's motion solver (Agent +0xf80),
   writes the wanted velocities into it (0xe5d380, per axis) and calls the solver's step 0x1197fe0 / core 0x1197970, which writes the pose, the
-  velocity and the acceleration back. The solver is a 0x18f60-byte object (NATIVE-INDEPENDENT-PLAYER-CONTEXT-20261027.txt, lockstep_solver.h): JPM
+  velocity and the acceleration back. The solver is a 0x18f60-byte object (NATIVE-INDEPENDENT-PLAYER-CONTEXT-20261027.txt, diagnostics/traces/solver.h): JPM
   controller subobjects (PathControl, LinControlA, VelControl3 twice, AccControl3, RotControlA, a VelControl) with their own velocity, acceleration
   and profile state, and a fixed-step clock: +0 the substep 0.02 s, +8 the remainder (the constructor sets it to 0.02, so 2 substeps on a first step
   at 30 Hz; after that the pattern 2, 2, 1). No save holds it and the loader does not build it: 0xe95fb0 allocates it at the Agent's first step (the
@@ -1330,13 +1330,13 @@ proposed and rejected.
 - THE AI [F: j1-30 status rows, j1-31 SCRIPT_RNG_ROW 634..700]: at T+1 the session runs 221 script entries, the joiner 119; at 659 225 and
   132; the keysets never equal again; over 634..720 the joiner runs 40,715 entries against 26,164 (range 5,061/980, event 4,051/1,000).
   By name: at 634 the session's stack handlers of fight.attack.object.station, .medium, .capital (the periodic has_scanned path,
-  lockstep_gravidar_posts.h) run on the session only; at 635..637 the joiner runs 1,700..1,900 extra rows a tick (range storms of
+  determinism/scripts/radar/gravidar_posts.h) run on the session only; at 635..637 the joiner runs 1,700..1,900 extra rows a tick (range storms of
   order.fight.attack.object, 140..160 a tick under one key; escort and fighter interrupts 30+ a tick per ship).
 - THE RADAR [F: j633.xml.gz, j1-32, the constructors 0x10ac0c0 and 0x10b2aa0, the sector scan 0x10b34c0]: the save writes each of its
   11,899 Gravidar units as an empty <gravidar/>. A loaded active unit has no contacts and times -1, so its first scan posts
   GravidarHasScannedEvent (j1-32's digest rows on the joiner: scan = event = T+1 for every unit); passive units are made only by the sector
   scans as they reach their objects (the joiner had 262 of the session's 2,638 at T+1, all of them by ~660); the sectors' factor-pass
-  deadlines differ. Package version 11 (lockstep_join.h comment): GRAV (every unit: owner, kind, +0x40..+0x67, times, four contact lists'
+  deadlines differ. Package version 11 (session/join/join.h comment): GRAV (every unit: owner, kind, +0x40..+0x67, times, four contact lists'
   lengths), GRAVC (the contacts as portable IDs), GRAVS (the worker's active sources and the field sectors' deadlines with
   native_gate_gravidar_deadlines' seen bit). The joiner (after gdl_admit) makes the passive units it lacks through 0x10b2aa0, writes the
   bytes and times under the unit's lock, each list in its own runtime IDs sorted, the sources, the deadlines, and enters the seen sectors in
@@ -1348,7 +1348,7 @@ proposed and rejected.
 - j1-34 .. j1-36 [F] (v11 with the Gravidar digest, digest rows, posts and script rows; then two fixes):
   j1-34: the joiner's units post contact changes for other units than the session's from T+1 (634: session 11 change posts, joiner
   63, none in common; 634..660 213 / ~3,800). Cause one: the Gravidar thread visits the sector list round-robin from a cursor in its
-  stack frame (lockstep_ai_schedule.h); the joiner's ai_schedule admitted it at 0. GRAVS kind 3 now carries the cursor the session's next
+  stack frame (determinism/scripts/radar/gravidar_round_robin.h); the joiner's ai_schedule admitted it at 0. GRAVS kind 3 now carries the cursor the session's next
   frame expects; the joiner writes it into its thread's slot with ai_schedule's expectation (3d8f1879).
   j1-35: the cursor equal on both clients (9 at 634, 93 at 660, 75 at 720, 153 sectors), all 11 session posts of 634 now also on the
   joiner; 900: 2,118. The joiner still posts ~114 more changes at 634 (overdue units of the same windows: its scan finds other contacts
@@ -1533,7 +1533,7 @@ proposed and rejected.
   on both sides (GRAVD: 4 of 21,062 ship views rewritten); the gather's docked filter asks the dock (slot 0x13a0) or walks the zone's
   published children, one of which differs. Next.
 - Open: the radar's two docked ships at T+1, the events of T the joiner's boot delivers (boot event passes 1 and 2,
-  lockstep_boot_hold.h), the bank parity of 0x13a, the shield record of 0x73f92.
+  session/boot_hold.h), the bank parity of 0x13a, the shield record of 0x73f92.
 - Versions: the coordinator published package version 12 up to GRAVQ (9ae9bd03, golden 67459b50, unchanged); version 13 adds JOBE and
   EVQT (golden 5344a2b2). Neither changes the census by 900 yet; they are not offered for publishing until a run shows a gain.
 
@@ -1816,7 +1816,7 @@ proposed and rejected.
   ship into bay 0x1dd94 in the same step, 648, the session 0x1248cf and the joiner 0x124633. The one script row of that step that
   differs is the Split faction logic's MD cue (FactionLogic.FactionLogicManagers.SplitFactionLogic, src 6): 77 draws on the
   session, 81 on the joiner. The job's state and requests are equal but for their runtime IDs: the session's ship of the request
-  is 0x107e7 (its save ID), the joiner's 0x10cad. lockstep_runtime_ids.h: saved objects sit at a per-process ID offset, and
+  is 0x107e7 (its save ID), the joiner's 0x10cad. determinism/creation/runtime_ids.h: saved objects sit at a per-process ID offset, and
   "anything seeded, hashed or ordered by +8 therefore parts on saved objects"; its set mode makes the session's clients agree
   because they load the same snapshot, while the joiner loads j633 in its own order. The likely cause of this pick (and of others
   like it) is that the joiner's saved objects carry other runtime IDs than the session's. Giving them the session's IDs would
@@ -1831,7 +1831,7 @@ proposed and rejected.
   $waittime (1 .. 4 s, profile increasing), waits it and applies dps x $waittime; that wait spans T, and the save keeps script
   variables of type time to six significant digits (j633: <value name="$waittime" type="time" value="4.86122"/>; 45,175 values of
   type time in the save, besides the attributes it keeps to four decimals: lastshottime, attacktime, bullet times).
-- The join save at full precision (77e4176a, native_gate_join_precise, default off; lockstep_join_precise.h). The save's doubles
+- The join save at full precision (77e4176a, native_gate_join_precise, default off; session/join/join_precise.h). The save's doubles
   go through one conversion, 0x13eb20 (from the attribute writer 0x138380, the script values' 0xcc1a40 and 32 other calls;
   precision -1: six significant digits, from 1000 up the integer digits and three; p < 100: p + 1 significant digits below 1, the
   integer digits and p above), and the load reads them through the XML reader 0x12fd30's parser 0x14c3090 (scale *= 0.1, not
@@ -1846,7 +1846,7 @@ proposed and rejected.
   j1-114 build-hj15h               the job ships placed in the same step 648, the other ship each (above)
   j1-115 77e4176a (build-hj15i)   the full-precision join save: T+1 0, 900 420
 - The joiner's saved objects at the session's runtime IDs (35117ec6, native_gate_join_ids, joiner only, default off;
-  lockstep_join_ids.h). UniverseClass::Import makes a component first (U::Component's constructor takes the map's head) and
+  session/join/join_ids.h). UniverseClass::Import makes a component first (U::Component's constructor takes the map's head) and
   reads its id attribute after (0x79f720); j1-116's joiner load allocated 1.37 million IDs, of them 430,856 components (all
   through the constructor returning to 0x3d1dd1), 90,362 connections (the maker returning to 0x9972f3) and 754,758 MD cue
   handlers (0xcaab18, no saved ID); the join save has id="[0x..]" on its 430,856 components and 90,360 connections. From
@@ -1875,7 +1875,7 @@ proposed and rejected.
   j1-119 7afdb565 (build-hj16c)   gone=0:95166:2360:92806; WORLD_IMPORTED_2 at 634 equal (525,889, the same roots); replay 634
 - What else parts the declared state at 634 [F: j1-120, native_gate_trace_window={633,636}, every STATE_ROW of T+1]: the
   steering field of the eleven live fixture actors, 1 on the session, 0 on the joiner: the gate's flight sample init
-  generation (lockstep_flight.h), which the session's registration raised when it seeded the model; the joiner registers the
+  generation (determinism/flight/flight.h), which the session's registration raised when it seeded the model; the joiner registers the
   loaded, already seeded model and keeps 0, and a later re-seed draws from actor_seed(.., generation + 1). b60b52e3: the GATE
   record's former padding carries the twelve generations, the joiner sets them at its admission (j1-121: steering equal).
   Then physics bodies only, which the census does not read: actor 4's first body with the session's inverse mass but another
@@ -1939,7 +1939,7 @@ proposed and rejected.
   j1-138 6baff0c4 (build-hj16k)   mask 1 (VIEWF only): no flip (36 frames alike); T+1 0, 900 172 (equal to j1-135 with VIEWF)
   So the joiner no longer writes VIEWF (native_gate_join_viewf_write, default off; the section stays, the restore selects by its
   attention): the census is the same, as j1-82 had found (equal to no VIEWF).
-- The wreck's per-step body source [F: 1.4, lockstep_wreck_watch.h, j1-139]: Scene::Step's pre-sync sets a drifting body every
+- The wreck's per-step body source [F: 1.4, diagnostics/watches/wreck_watch.h, j1-139]: Scene::Step's pre-sync sets a drifting body every
   step from its U::LinearDecelerationController, a closed form of the start transform +0x20, start time +0x60, velocities
   +0x80/+0x90, duration +0xa0 and flag +0xa8, which the save keeps rounded. LDC (caee7dda, section 52): every LDC's 0x71
   bytes, written into the joiner's loaded controllers before BODY, pinned by GetVelocity's layout. j1-139: ldc=548:0:0:0 (all
@@ -2192,7 +2192,7 @@ proposed and rejected.
   under 0x982, their roots mostly the same created IDs, two ship macros (fighter_01_b against 02_a) and the loadouts other; SPAWN_RNG_ROW:
   the same nine Generate callers in the same order, the joiner's states four steps behind the session's)]: the job spawn 0xf06650 hands
   *(job+0x528) to ShipGenerator::Generate 0xc841b0 as its explicit state; the macro choice draws from and advances its first word and
-  the loadout key is that word (lockstep_spawn_rng.h). JobDB seeds it at import, the save does not hold it: a joiner's jobs restart
+  the loadout key is that word (determinism/random/spawn_rng.h). JobDB seeds it at import, the save does not hold it: a joiner's jobs restart
   from their seeds. JOBG (section 68, v13; opt-in native_gate_join_jobg): every job's word by its ID's FNV-1a hash (JOBS's walk),
   written at the admission where it differs.
   j1-209/210 local (build-hj18n)  disk full (C:, 0 bytes) / the failed collect's save_009 left in lane b4: no result
@@ -2288,7 +2288,7 @@ proposed and rejected.
                                   176ad5's animation units (JOIN_WATCHANIM) bit-equal at 1011; only +0x240 .. +0x27f (small
                                   vectors, filled on the session, empty on the joiner) differ
   j1-249 local (build-hj20e)      write watches on 176ad5's two body shape holders' due ([[object+0x260 / +0x268]+0x20]+0x28;
-                                  lockstep_shape.h): the session refreshes the Jolt compound at 742/747 and 890/896 (next
+                                  determinism/physics/shape.h): the session refreshes the Jolt compound at 742/747 and 890/896 (next
                                   after 1011), the joiner at 634 (its load and shape_initial), 635, 784/785 and 932/935. At
                                   1011 the compound's moving part is the session's 890/896 snapshot and the joiner's 932/935
                                   one: the cause. (Intervals 4.90 .. 4.99 s; the region camera's shape stubs install on each
@@ -2432,13 +2432,13 @@ proposed and rejected.
   (w1z146: 109c1a0 takes its short path, one entry (ref, [rbp-0x50])): [rbp-0x50] is already off right after the script
   <position> evaluation c6f7b0 (w1z147, 109c469), whose stage 1 copies move.generic's $position, a get_safe_pos result
   (label move: sector=$positionspace value=$position radius=safesize/2 max=size*3). The GetSafePos solver 0x14e4320 absorbs
-  the boxes it is given in vector order and permutes the vector in place (FR27's reading, lockstep_safe_pos.h), and
+  the boxes it is given in vector order and permutes the vector in place (FR27's reading, determinism/float/safe_pos.h), and
   Sector::GetSafePos 0x786d10 passes a cache on the sector ([sector+0x3d0], built once while null from the sector's
   children; a copy at +0x3d8 when +0x440 is set; only the constructor 0x781e60 writes them otherwise): the session's order
   is its build order permuted by every get_safe_pos since, the joiner's is built after its load. w1z149 (the solver's
   entry 1046 .. 1059, about 820 calls a side): counts, box 0, the point, the direction and the radius equal call for call
   through 1050, so the order of boxes 1..n is what differs. Fix, opt-in: native_gate_safe_pos_order (68d87ae9,
-  lockstep_safe_pos_order.h) sorts the boxes by the bytes the solver reads at its entry, then runs the native solver;
+  determinism/flight/safe_pos_order.h) sorts the boxes by the bytes the solver reads at its entry, then runs the native solver;
   native image test: 654 of 1212 reversed scenes apart through the native entry, 0 through the hooked one. A/B: no
   effect. w1z150 (in-window, the sort on every client) grew as w1z129 did; j1-334 (J1, the sort on every lane, to 3000)
   diverged as j1-329 did (first mismatch 1860, census 26 at 1980, 32 at 2640, 416 at 2820 against 417). The order is not
@@ -2516,7 +2516,7 @@ proposed and rejected.
   conn=on:written:equal:missing:conflict:left conn_cap=N; synthetic test test_join_conn). A/B: j1-350 (CONN on, to 2600, stride 10):
   conn=1:376:30226:0:0:0 (the saver conn_cap=30602), verdict equal through 2599 with no mismatch (j1-342/343: first mismatch 2522),
   census 0 at 900 and 2520 .. 2560, the three minelayers' motion rows equal.
-- The long soak [F: j1-351 .. j1-353; lockstep_world_hash.h, lockstep_world_created.h]: j1-351 (CONN, to 4800, stride 300) had
+- The long soak [F: j1-351 .. j1-353; session/world_hash.h, determinism/creation/world_created.h]: j1-351 (CONN, to 4800, stride 300) had
   the replay apart on every tick from 900 with the census 0 at 900, 2700, 3000 and 3600: the joiner's census table held four
   rows fewer (objects 526777 against 526781, present equal, created 4848 against 4852). A capture adds a created object's row
   only when it finds the object present (created_capture_rows) and the row stays after the object dies; four created objects
@@ -2686,7 +2686,7 @@ proposed and rejected.
   LSTN, gravp_settled). The late join with the defaults alone (j1-405, to 9000): 3600 1, 4800 2, 6000 1, 7200 2, 8400 2, 8940 2,
   the large-ship family only (ShipLarge 0x9d2ec to 4800; XL 0x78889 travelling, and from 7200 a created zone on its way).
 
-2. WHAT THE PACKAGE HOLDS (lockstep_join.h; reader tools/dev/native_gate_join.py)
+2. WHAT THE PACKAGE HOLDS (session/join/join.h; reader tools/dev/native_gate_join.py)
 - File <save folder>/mpjoin/j<T>.x4join next to j<T>.xml.gz. Little endian: 96-byte header (magic X4MPJN01, version 9
   (8 before STEER and STEERPT, 7 before PARAM and DOCK, 6 before ROUTE, 5 before AGENT, 4 before FLIGHT and SPLINE, 3 before PATH and REGION, 2 before SHIELD..KEYS, 1 before the world side table:
   still read, refused by a strict joiner),
@@ -2710,7 +2710,7 @@ proposed and rejected.
   9 HEALTH   (version 2) every destructible object, sorted by portable ID: portable ID, hull bits, its shield group's value
              and changed time (the census's canonical form at T), maximum, flags (1 a group, 2 full form), generator count
   10 POSE    (version 2) every positional object with a pure-transform controller, sorted: portable ID, the controller's
-             vtable RVA, form (1 vectors at +0x10, 2 at +0x20), the x, y, z lanes of its four vectors (lockstep_join_world.h)
+             vtable RVA, form (1 vectors at +0x10, 2 at +0x20), the x, y, z lanes of its four vectors (session/join/join_world.h)
   11 SHIELD  (version 3) every destructible object with a shield group, sorted: delay, rate, factor, the modifiers' factors
   12 NAV     (version 3) every navigation controller, sorted: refresh, cursor relation, parameter and probe dues and enables,
              both pathing banks by role (vectors, references and pending entry as portable IDs, count, mode, eta, flags, layer)
@@ -2883,7 +2883,7 @@ proposed and rejected.
 2f. Anything X4 derives at load from a rounded rotation (a collision or physics pose of a station module) keeps the
    joiner's value after POSE [I]; the census does not hash it.
 2b. The fixture's tick-1 state: the twelve actors' radar unit times, navigation parameters and steering constructor draws
-   (and lockstep_flight.h's per-actor init generation, which keys the next steering model's draw) are not in the package;
+   (and determinism/flight/flight.h's per-actor init generation, which keys the next steering model's draw) are not in the package;
    the joiner keeps what its load gave them and does not repeat the session's tick-1 writes (1.3).
 2c. Contexts the joiner's load starts (j1-8: ctx_extra 6, in no save) run on the joiner only.
 3. The save's thread context: GameClass::Save on the main thread with three TLS words of the MoveWorker; other
@@ -2912,7 +2912,7 @@ j1-2 (full defaults stack, 3 slots on two lanes, slot 3 absent): both clients st
 applied record, with 155 stock_missing_slot; j1-3 (native_gate_pilot_stock=false) at 39 with 91 missing_record. Every
 per-slot module required every slot's record every tick, and an absent slot's row is the relay's stand-in ('' or a JOIN
 record). j1-4 (native_gate_pilot_inputs=false) saved nothing: JOIN_RESULT failed|633|3|...|5|pins on both savers.
-Absent slots (lockstep_pilot_inputs.h; every pilot layer):
+Absent slots (players/input/pilot_inputs.h; every pilot layer):
   source     native_gate_join.absent = {K,...} (build_native_gate_overlay.py --join-absent, written by
              native_gate_join_overlays.py on the savers' and the joiner's overlay from the relay's --absent; the driver's
              handoff carries 'absent'). The probe gives the mask to the gate when the pilot modules arm
@@ -2944,7 +2944,7 @@ A missing record of a slot that is not absent at that tick still stops: 91 missi
 Lua: the UI replay core and the stock and hit sections stage only non-empty payloads (unchanged); the identity adapter has
 no per-tick slot input (it sets up every slot at its tick, absent ones included); the stock and pilot captures accept
 'absent'; the join core calls an optional abort(k).
-Join pins (lockstep_join.h): the pinned functions are where the session's modules hook (lockstep_ai.h 106e3f6,
+Join pins (session/join/join.h): the pinned functions are where the session's modules hook (determinism/scripts/ai.h 106e3f6,
 script_rng_md 112208b, md_resume_rng 1115bad, ...), so the live bytes never matched at T. Now: the pinned ranges are read
 from X4.exe on disk and hashed against the pins (once, warmed at join_arm/join_load); at the save boundary and at the
 joiner's admission every live byte that differs from the file must lie inside a hook of this gate (E8/E9 rel32, FF15/FF25
@@ -3254,7 +3254,7 @@ X4 start, load), a gap of ~4,800 ticks at 20 Hz; an unpaced joiner gains ~10-20 
     digest check stand in. --join-at takes a list, so a second session save is possible once the first join ended
     (relay --join-joiner-timeout small), but that compares the savers, not lane 3.
   - Strict J2: a strict saver refuses while any unaudited or unsupported module is armed, and the default stack arms
-    many (lockstep_join.h join modules: script_rng, md_timed_rng, event_order, mass_traffic, nav_* and more are
+    many (session/join/join.h join modules: script_rng, md_timed_rng, event_order, mass_traffic, nav_* and more are
     unaudited), so strict savers answer FAILED unsupported_module at T, and a strict joiner refuses the diagnostic
     package of report savers. J2 runs report/report until those modules are classified; strict is then the same
     commands with --join strict and --join-mode strict.
@@ -3317,7 +3317,7 @@ X4 start, load), a gap of ~4,800 ticks at 20 Hz; an unpaced joiner gains ~10-20 
   tests/test_native_gate_player_identity.py, tests/test_native_gate_probe.py; the changed Lua files load in LuaJIT.
 - The relay over real UDP: --join --absent 3 answers NGJOIN with queued (save tick 31 with no client yet) and a second
   request with busy; the JOIN notice prints from the poll.
-- The Linux gate check (WSL Ubuntu 24.04, gcc 13.3; the shared lockstep_wire.h and lockstep_lookahead.h changed:
+- The Linux gate check (WSL Ubuntu 24.04, gcc 13.3; the shared core/net/wire.h and core/net/lookahead.h changed:
   gate_proposal_any and JOIN_UNSEALED_OK, 0 on Linux): LINUX GATE CHECK PASS (unit tests on the executable image,
   the Lua bridge, every engine scenario). The Lua bridge step first failed on the base commit too: its method list
   closed its table before the last five names (since the fp-redirect merge); fixed in test_gate_lua.lua.
@@ -3380,11 +3380,11 @@ X4 start, load), a gap of ~4,800 ticks at 20 Hz; an unpaced joiner gains ~10-20 
   shared with C, v2 and v1 still read, every new section's shape, order and digest; the savers' comparison names NAV, ATTN
   and KEYS records), the overlay's world text and v2 refusal (test_native_gate_join_driver.py).
 11. FILES AND REGISTRY
-src/native/engine/lockstep_join.h, lockstep_join_world.h (the world side table, 1.6, 1.7), lockstep_join_lua.h, test_lockstep_join.h;
-lockstep_snapshot_fixture.h (the fixture
-actors' views, the joiner's bind and preparation at T); lockstep_gate.c (boundary, admission, tick base, permit rule, Lua
-methods, SNAPSHOT_BOUNDARY views and check), lockstep_world_identity.h (import mapping), lockstep_wire.h (gate_proposal_any),
-lockstep_lookahead.h (JOIN_UNSEALED_OK), lockstep_hit_claims.h (section 0x4a); tools/dev/native_gate_join.py,
+src/native/engine/session/join/join.h, session/join/join_world.h (the world side table, 1.6, 1.7), session/join/join_lua.h, session/join/tests/test_join.h;
+session/snapshot_fixture.h (the fixture
+actors' views, the joiner's bind and preparation at T); core/gate.c (boundary, admission, tick base, permit rule, Lua
+methods, SNAPSHOT_BOUNDARY views and check), determinism/creation/world_identity.h (import mapping), core/net/wire.h (gate_proposal_any),
+core/net/lookahead.h (JOIN_UNSEALED_OK), determinism/physics/hit_claims.h (section 0x4a); tools/dev/native_gate_join.py,
 native_gate_join_core.lua, native_gate_relay.py (--join), native_gate_inputs.py and native_gate_inputs_core.lua (the
 join section), native_gate_probe.lua (glue; state providers fixture, world_hash, pilot_window, pilot_absent: 1.5),
 native_gate_player_identity.lua (state provider), tests/test_native_gate_join_probe.py (the probe's providers, 1.5; the T+1

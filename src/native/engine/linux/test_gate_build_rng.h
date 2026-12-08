@@ -45,7 +45,9 @@ static void test_build_rng_linux(void) {
     world_identity_sealed = 0;
     world_identity_count = 0;
     int allocated_imports = lxw_inserts == NULL;
-    if (allocated_imports) lxw_inserts = calloc(LXW_INSERTS_MAX, sizeof(*lxw_inserts));
+    if (allocated_imports) {
+        lxw_inserts = calloc(LXW_INSERTS_MAX, sizeof(*lxw_inserts));
+    }
     assert(lxw_inserts);
     /* The import node is recorded but its identity is not sealed yet. */
     unsigned char import_node[0x30] = {0};
@@ -68,18 +70,24 @@ static void test_build_rng_linux(void) {
     linux_build_rng_keyed = linux_build_rng_loading = linux_build_rng_fallback = 0;
     linux_build_rng_unmapped = linux_build_rng_native = 0;
     linux_build_rng_failures = 0;
-    assert(linux_build_rng_run(build_rng_test_draw, storage, 10.0f, (uintptr_t)LX(LX_BUILD_CALL_VA) + 5) == 2.5f);
-    assert(build_rng_test_calls == 1 && *word == 0x9876 && linux_build_rng_keyed == 1 && linux_build_rng_loading == 1);
+    assert(linux_build_rng_run(build_rng_test_draw, storage, 10.0f, (uintptr_t)LX(LX_BUILD_CALL_VA) + 5) ==
+           2.5f);
+    assert(build_rng_test_calls == 1 && *word == 0x9876 && linux_build_rng_keyed == 1 &&
+           linux_build_rng_loading == 1);
     assert(lxw_insert_count == 0 && world_identity_count == 1);
-    assert(build_rng_test_seen == lockstep_seed(LINUX_BUILD_RNG_DOMAIN, 0, 0x123, time_bits, 0, WORLD_KEY_SAVED));
+    assert(build_rng_test_seen ==
+           lockstep_seed(LINUX_BUILD_RNG_DOMAIN, 0, 0x123, time_bits, 0, WORLD_KEY_SAVED));
     runtime = 9999;
     memcpy(storage + 8, &runtime, 8);
     build_rng_test_calls = 0;
-    assert(linux_build_rng_run(build_rng_test_draw, storage, 10.0f, (uintptr_t)LX(LX_BUILD_CALL_VA) + 5) == 2.5f);
+    assert(linux_build_rng_run(build_rng_test_draw, storage, 10.0f, (uintptr_t)LX(LX_BUILD_CALL_VA) + 5) ==
+           2.5f);
     assert(build_rng_test_calls == 1 && *word == 0x9876 && linux_build_rng_fallback == 1);
-    assert(build_rng_test_seen == lockstep_seed(LINUX_BUILD_RNG_DOMAIN, 0, 0, 0x2a8f1f0, time_bits, WORLD_KEY_NONE));
+    assert(build_rng_test_seen ==
+           lockstep_seed(LINUX_BUILD_RNG_DOMAIN, 0, 0, 0x2a8f1f0, time_bits, WORLD_KEY_NONE));
     assert(linux_build_rng_row_count == 2 && linux_build_rng_rows[0].ready && linux_build_rng_rows[1].ready);
-    assert(linux_build_rng_rows[0].identity == 0x123 && !linux_build_rng_rows[0].fallback && linux_build_rng_rows[0].phase == 1);
+    assert(linux_build_rng_rows[0].identity == 0x123 && !linux_build_rng_rows[0].fallback &&
+           linux_build_rng_rows[0].phase == 1);
     assert(linux_build_rng_rows[1].identity == 0 && linux_build_rng_rows[1].fallback);
     assert(linux_build_rng_rows[0].seed != linux_build_rng_rows[1].seed);
     assert(linux_build_rng_rows[0].caller_rva == LX_BUILD_CALL_VA + 5 - LX_IMAGE_BASE);
@@ -90,7 +98,8 @@ static void test_build_rng_linux(void) {
     vtable = 1;
     memcpy(storage, &vtable, 8);
     build_rng_test_calls = 0;
-    assert(linux_build_rng_run(build_rng_test_draw, storage, 10.0f, (uintptr_t)LX(LX_BUILD_CALL_VA) + 5) == 2.5f);
+    assert(linux_build_rng_run(build_rng_test_draw, storage, 10.0f, (uintptr_t)LX(LX_BUILD_CALL_VA) + 5) ==
+           2.5f);
     assert(build_rng_test_calls == 1 && build_rng_test_seen == 0x9876 && *word == erng_lx_pcg(0x9876));
     assert(linux_build_rng_unmapped == 1 && linux_build_rng_native == 1 && linux_build_rng_failures == 1);
     vtable = (uintptr_t)LX(0x3c76e90u);
@@ -101,11 +110,12 @@ static void test_build_rng_linux(void) {
     assert(build_rng_test_calls == 1 && build_rng_test_seen == 0x1111 && *word == erng_lx_pcg(0x1111));
     assert(linux_build_rng_failures == 2);
     linux_build_rng_row_count = LINUX_BUILD_RNG_ROW_CAPACITY;
-    assert(linux_build_rng_run(build_rng_test_draw, storage, 10.0f, (uintptr_t)LX(LX_BUILD_CALL_VA) + 5) == 2.5f);
+    assert(linux_build_rng_run(build_rng_test_draw, storage, 10.0f, (uintptr_t)LX(LX_BUILD_CALL_VA) + 5) ==
+           2.5f);
     assert(linux_build_rng_row_count == LINUX_BUILD_RNG_ROW_CAPACITY + 1);
 
-    unsigned char *page = mmap(NULL, GATE_PAGE, PROT_READ | PROT_WRITE | PROT_EXEC,
-                               MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    unsigned char *page =
+            mmap(NULL, GATE_PAGE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     assert(page != MAP_FAILED);
     linux_build_rng_write_stub(page);
     void *target = (void *)build_rng_test_stub_target;
@@ -134,7 +144,8 @@ static void test_build_rng_elf(void) {
     world_identity_installed = 0;
     assert(!linux_build_rng_arm());
     world_identity_installed = 1;
-    assert(linux_build_rng_pins() && linux_build_rng_arm() && linux_build_rng_owned() && linux_build_rng_check());
+    assert(linux_build_rng_pins() && linux_build_rng_arm() && linux_build_rng_owned() &&
+           linux_build_rng_check());
     assert(linux_build_rng_arm());
     unsigned char original_range[4], changed_range[4];
     memcpy(original_range, LX(0x2e27150u), sizeof(original_range));
@@ -172,7 +183,8 @@ static void test_build_rng_elf(void) {
     assert(linux_build_rng_owned());
     linux_build_rng_restore();
     assert(!linux_build_rng_installed && linux_build_rng_restored);
-    assert(!memcmp(LX(LX_BUILD_CALL_BLOCK_VA), linux_build_rng_original_block, sizeof(linux_build_rng_original_block)));
+    assert(!memcmp(LX(LX_BUILD_CALL_BLOCK_VA), linux_build_rng_original_block,
+                   sizeof(linux_build_rng_original_block)));
     world_identity_installed = 0;
     printf("build RNG ELF pins, ownership and restore PASS\n");
 }

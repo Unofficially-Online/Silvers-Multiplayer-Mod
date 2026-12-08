@@ -1,0 +1,438 @@
+/* diagnostics/watches/step_watch.h: synthetic. Two threads blocked in a wait stand for X4's main and UI
+ * threads; the test polls the watch itself (swatch_poll) with the main thread's stretch set back in time,
+ * then arms the real watch thread. */
+static HANDLE test_swatch_release;
+static DWORD WINAPI test_swatch_blocked(LPVOID unused) {
+    (void)unused;
+    WaitForSingleObject(test_swatch_release, INFINITE);
+    return 0;
+}
+static volatile LONG test_swatch_spinning;
+static DWORD WINAPI test_swatch_spin(LPVOID unused) {
+    (void)unused;
+    volatile uint64_t x = 0;
+    while (InterlockedCompareExchange(&test_swatch_spinning, 0, 0)) {
+        x += 1;
+    }
+    return (DWORD)x;
+}
+typedef HRESULT(WINAPI *test_swatch_describe_fn)(HANDLE, PCWSTR);
+static int test_swatch_seen_since;
+static LONG test_swatch_seen_where;
+static void test_swatch_original(void *frame, unsigned char loading) {
+    (void)frame;
+    test_swatch_seen_since = InterlockedCompareExchange64(&swatch_since, 0, 0) != 0 && loading == 1;
+    test_swatch_seen_where = InterlockedCompareExchange(&swatch_where, 0, 0);
+}
+static void test_swatch_read(const char *path, char *out, size_t capacity) {
+    FILE *f = fopen(path, "rb");
+    size_t got = f ? fread(out, 1, capacity - 1, f) : 0;
+    if (f) {
+        fclose(f);
+    }
+    out[got] = 0;
+}
+static unsigned test_swatch_count(const char *text, const char *what) {
+    unsigned n = 0;
+    for (const char *c = text; (c = strstr(c, what)); c++) {
+        ++n;
+    }
+    return n;
+}
+/* The threshold here: far above any stall of a busy PC, so a poll that must not sample cannot be late enough
+ * to. Twice the threshold is reached by halving it. */
+#define TEST_SWATCH_MS 60000u
+/* The stretch began ms ago. */
+static void test_swatch_back(unsigned ms) {
+    LARGE_INTEGER now, f;
+    QueryPerformanceCounter(&now);
+    QueryPerformanceFrequency(&f);
+    InterlockedExchange(&swatch_where, SWATCH_FRAME);
+    InterlockedExchange(&swatch_loading, 0);
+    InterlockedExchange64(&swatch_since, now.QuadPart - (LONGLONG)ms * f.QuadPart / 1000);
+}
+static void test_swatch_reset(void) {
+    swatch_open = 0;
+    swatch_open_samples = 0;
+    swatch_have_base = 0;
+    swatch_was_active = 0;
+    swatch_hangs = swatch_logged = swatch_lines = swatch_longest_ms = swatch_samples = swatch_failed =
+            swatch_faults = swatch_polls = 0;
+    swatch_thread_lines = swatch_thread_takes = 0;
+    swatch_tlast_set = 0;
+    swatch_tbase_since = 0;
+    InterlockedExchange64(&swatch_since, 0);
+}
+static void test_step_watch(void) {
+    char dir[MAX_PATH], note[MAX_PATH];
+    static char text[65536];
+    DWORD got = GetTempPathA(MAX_PATH, dir);
+    assert(got && got < MAX_PATH - 40);
+    snprintf(note, sizeof(note), "%sx4lan-stepwatch-test-%lu.txt", dir, (unsigned long)GetCurrentProcessId());
+    DeleteFileA(note);
+    WCHAR saved_paths[2][MAX_PATH];
+    memcpy(saved_paths, crash_note_path, sizeof(saved_paths));
+    assert(MultiByteToWideChar(CP_UTF8, 0, note, -1, crash_note_path[0], MAX_PATH));
+    crash_note_path[1][0] = 0;
+    const uint64_t saved_issued = stats.issued;
+    const uint32_t saved_active = stats.active;
+    const DWORD saved_main = main_thread, saved_ui = ui_thread;
+    const int saved_boot = boot_mode, saved_phase = boot_phase;
+    test_swatch_release = CreateEventW(NULL, TRUE, FALSE, NULL);
+    assert(test_swatch_release);
+    DWORD main_id = 0, ui_id = 0;
+    HANDLE main_h = CreateThread(NULL, 0, test_swatch_blocked, NULL, 0, &main_id),
+           ui_h = CreateThread(NULL, 0, test_swatch_blocked, NULL, 0, &ui_id);
+    assert(main_h && ui_h);
+    Sleep(50);
+    HMODULE kernel = GetModuleHandleW(L"kernel32.dll");
+    swatch_memory = (swatch_memory_fn)(void *)GetProcAddress(kernel, "K32GetProcessMemoryInfo");
+    swatch_query = (swatch_query_fn)(void *)GetProcAddress(GetModuleHandleW(L"ntdll.dll"),
+                                                           "NtQueryInformationThread");
+    swatch_system = (swatch_system_fn)(void *)GetProcAddress(GetModuleHandleW(L"ntdll.dll"),
+                                                             "NtQuerySystemInformation");
+    assert(swatch_memory && swatch_query && swatch_system);
+    test_swatch_reset();
+    swatch_threshold_ms = TEST_SWATCH_MS;
+    main_thread = main_id;
+    ui_thread = ui_id;
+    boot_mode = 0;
+    boot_phase = 3;
+    stats.issued = 8161;
+    /* The marks: X4's frame has the main thread while the original runs, the gate has it again after. */
+    test_swatch_seen_since = 0;
+    gate_original_once(test_swatch_original, NULL, 1);
+    assert(test_swatch_seen_since && test_swatch_seen_where == SWATCH_FRAME &&
+           InterlockedCompareExchange64(&swatch_since, 0, 0) &&
+           InterlockedCompareExchange(&swatch_where, 0, 0) == SWATCH_GATE);
+    swatch_wait();
+    assert(!InterlockedCompareExchange64(&swatch_since, 0, 0));
+    swatch_waited();
+    assert(InterlockedCompareExchange64(&swatch_since, 0, 0) &&
+           InterlockedCompareExchange(&swatch_where, 0, 0) == SWATCH_GATE && swatch_loading == 1);
+    /* Gate not active (or before the first step, or a joiner's boot): nothing, however long X4 holds the
+     * thread. */
+    stats.active = 0;
+    test_swatch_back(2 * TEST_SWATCH_MS);
+    swatch_poll();
+    assert(!swatch_open && !swatch_hangs);
+    stats.active = 1;
+    stats.issued = 0;
+    swatch_poll();
+    assert(!swatch_open && !swatch_hangs);
+    stats.issued = 8161;
+    boot_mode = 1;
+    boot_phase = 1;
+    swatch_poll();
+    assert(!swatch_open && !swatch_hangs);
+    boot_mode = 0;
+    boot_phase = 3;
+    /* The gate's own code (its relay wait) is never a hang; a young stretch is none either. Both take the
+     * base. */
+    InterlockedExchange64(&swatch_since, 0);
+    swatch_poll();
+    assert(!swatch_open && swatch_have_base && swatch_module_count > 2);
+    test_swatch_back(10);
+    swatch_poll();
+    assert(!swatch_open && !swatch_hangs);
+    /* A stretch of the threshold: STEP_HANG sample 1 with both stacks, the figures and the wall clock. */
+    test_swatch_back(TEST_SWATCH_MS + 20);
+    swatch_poll();
+    assert(swatch_open && swatch_hangs == 1 && swatch_logged == 1 && swatch_lines == 1 &&
+           swatch_open_samples == 1 && swatch_samples == 2);
+    test_swatch_read(note, text, sizeof(text));
+    assert(test_swatch_count(text, "[X4LAN] NATIVE_GATE STEP_HANG tick=8161 ms=") == 1 &&
+           strstr(text, " sample=1 at=20") && strstr(text, "Z where=frame loading=0 teardown=0 held=0 "));
+    /* Every thread after it: sample 1's base is its own poll here (no thread chosen), the shape order not
+     * installed. */
+    assert(test_swatch_count(text, "[X4LAN] NATIVE_GATE STEP_HANG_THREADS tick=8161 sample=1 interval_ms=") ==
+                   1 &&
+           swatch_thread_lines == 1 && strstr(text, " hard_faults=+") &&
+           strstr(text, " queues=- sync_loads=+0 sync_load_ms=+0 waiting=- assets=-\r\n") &&
+           !strstr(text, "STEP_HANG_THREAD tick="));
+    assert(strstr(text, " ws_mb=") && strstr(text, " faults=+") && strstr(text, " avail_mb=") &&
+           strstr(text, " io_read_kb=+") && strstr(text, " io_ops=+") && strstr(text, " cpu_ms=+") &&
+           strstr(text, " main_cpu_ms=+") && strstr(text, " frame_cpu_ms=+") && strstr(text, " base_ms=") &&
+           strstr(text, "\r\n"));
+    { /* each stack: several frames, the wait inside ntdll */
+        const char *m = strstr(text, " main="), *f = strstr(text, " frame=");
+        assert(m && f && m < f);
+        char main_part[2048];
+        size_t len = (size_t)(f - m);
+        assert(len < sizeof(main_part));
+        memcpy(main_part, m, len);
+        main_part[len] = 0;
+        assert(strstr(main_part, "ntdll.dll+") && strchr(main_part, '>') && !strstr(main_part, "fault"));
+        assert(strstr(f, "ntdll.dll+") && strchr(f, '>'));
+    }
+    /* No second sample before twice the threshold; at it, sample 2 (the same stretch: its start is
+     * unchanged). */
+    swatch_poll();
+    assert(swatch_open_samples == 1 && swatch_lines == 1);
+    /* Sample 2 chooses: a thread that spins (the most CPU) and a thread named like X4's asset loader (found
+     * at a gate start, sampled though it waits); the shape order's view: queue depths of a stand-in manager,
+     * its loads, the key it waits for and the asset counts by type, each since sample 1. */
+    HANDLE spin_h = NULL, asset_h = NULL;
+    DWORD spin_id = 0, asset_id = 0;
+    {
+        test_swatch_describe_fn describe = (test_swatch_describe_fn)(void *)GetProcAddress(
+                GetModuleHandleW(L"kernel32.dll"), "SetThreadDescription");
+        assert(describe);
+        InterlockedExchange(&test_swatch_spinning, 1);
+        spin_h = CreateThread(NULL, 0, test_swatch_spin, NULL, 0, &spin_id);
+        asset_h = CreateThread(NULL, 0, test_swatch_blocked, NULL, 0, &asset_id);
+        assert(spin_h && asset_h && describe(spin_h, L"swatch spinner") >= 0 &&
+               describe(asset_h, L"Asset test loader") >= 0);
+        swatch_loaders_find();
+        assert(swatch_loader_count == 1 && swatch_loader_ids[0] == asset_id);
+    }
+    unsigned char *manager = VirtualAlloc(NULL, 0x110000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    assert(manager);
+    for (unsigned i = 0; i < SORDER_QUEUES; i++) {
+        *(uint64_t *)(manager + ((size_t)i * SORDER_QUEUE_STRIDE + SORDER_QUEUE_FIRST) * 0x28u +
+                      SORDER_QUEUE_DEPTH) = i + 1;
+    }
+    unsigned char *saved_manager = *(unsigned char **)(X4P(SORDER_ASSET_MANAGER));
+    *(unsigned char **)(X4P(SORDER_ASSET_MANAGER)) = manager;
+    const int saved_installed = sorder_installed, saved_mode = sorder_mode;
+    sorder_installed = 1;
+    sorder_mode = SORDER_SYNC;
+    uint32_t *counts = (uint32_t *)(X4P(SORDER_TYPE_COUNTS));
+    const uint32_t saved_count = counts[15];
+    const uint64_t saved_loads = sorder_loads, saved_us = sorder_load_us;
+    counts[15] += 204;
+    sorder_loads += 3;
+    sorder_load_us += 5000000;
+    InterlockedExchange64(&sorder_waiting, (LONG64)((15ull << 32) | 0x1234u));
+    Sleep(400);
+    swatch_threshold_ms = TEST_SWATCH_MS / 2;
+    swatch_poll();
+    assert(swatch_open_samples == 2 && swatch_lines == 2);
+    swatch_threshold_ms = TEST_SWATCH_MS;
+    InterlockedExchange(&test_swatch_spinning, 0);
+    WaitForSingleObject(spin_h, 2000);
+    CloseHandle(spin_h);
+    InterlockedExchange64(&sorder_waiting, 0);
+    counts[15] = saved_count;
+    sorder_loads = saved_loads;
+    sorder_load_us = saved_us;
+    sorder_installed = saved_installed;
+    sorder_mode = saved_mode;
+    *(unsigned char **)(X4P(SORDER_ASSET_MANAGER)) = saved_manager;
+    VirtualFree(manager, 0, MEM_RELEASE);
+    test_swatch_read(note, text, sizeof(text));
+    assert(strstr(text, " sample=2 at="));
+    {
+        const char *summary =
+                strstr(text, "[X4LAN] NATIVE_GATE STEP_HANG_THREADS tick=8161 sample=2 interval_ms=");
+        assert(summary &&
+               strstr(summary,
+                      " queues=1/2/3/4 sync_loads=+3 sync_load_ms=+5000 waiting=15:001234 assets=15:+204\r\n"));
+        char want[128];
+        snprintf(want, sizeof(want), "cpu=%lu:", (unsigned long)spin_id);
+        assert(strstr(summary, want));
+        snprintf(want, sizeof(want),
+                 "STEP_HANG_THREAD tick=8161 sample=2 why=cpu id=%lu name=swatch_spinner start=",
+                 (unsigned long)spin_id);
+        const char *spin = strstr(text, want), *spin_end = spin ? strstr(spin, "\r\n") : NULL,
+                   *spin_stack = spin ? strstr(spin, " stack=") : NULL;
+        assert(spin && spin_end && spin[strlen(want)] != '-' && strstr(spin, ".exe+") &&
+               strstr(spin, ".exe+") < spin_stack && spin_stack && spin_stack < spin_end);
+        snprintf(want, sizeof(want),
+                 "STEP_HANG_THREAD tick=8161 sample=2 why=loader id=%lu name=Asset_test_loader ",
+                 (unsigned long)asset_id);
+        const char *asset = strstr(text, want);
+        assert(asset && strstr(asset, " user_ms=+0 ") && strstr(asset, "ntdll.dll+"));
+        snprintf(want, sizeof(want), " why=cpu id=%lu ", (unsigned long)ui_id);
+        assert(!strstr(text, want)); /* the UI thread: on the STEP_HANG line only */
+        assert(swatch_thread_lines == 4);
+    }
+    /* The gate has the thread again: STEP_HANG_END with the samples, the hang's length and how it ended. */
+    swatch_wait();
+    swatch_poll();
+    assert(!swatch_open && swatch_lines == 3);
+    test_swatch_read(note, text, sizeof(text));
+    assert(test_swatch_count(text, "[X4LAN] NATIVE_GATE STEP_HANG_END tick=8161 ms=") == 1 &&
+           strstr(text, " samples=2 at=20") && strstr(text, "Z ended=wait\r\n"));
+    assert(swatch_longest_ms >= TEST_SWATCH_MS);
+    /* X4's world teardown and held passes are named; a gate stop ends the hang. */
+    *(uint32_t *)(X4P(MT_APP_FLAGS)) = MT_TEARDOWN;
+    mt_region.held = 1;
+    InterlockedExchange64(&swatch_since, 0);
+    swatch_poll();
+    test_swatch_back(TEST_SWATCH_MS + 20);
+    InterlockedExchange(&swatch_where, SWATCH_LOOP);
+    swatch_poll();
+    assert(swatch_open && swatch_hangs == 2 && swatch_lines == 4);
+    test_swatch_read(note, text, sizeof(text));
+    assert(strstr(text, " where=loop loading=0 teardown=1 held=2 "));
+    *(uint32_t *)(X4P(MT_APP_FLAGS)) = 0;
+    mt_region.held = 0;
+    stats.active = 0;
+    swatch_poll();
+    assert(!swatch_open && swatch_lines == 5);
+    test_swatch_read(note, text, sizeof(text));
+    assert(strstr(text, "ended=stopped\r\n"));
+    stats.active = 1;
+    /* A thread the watch cannot open is named, never sampled: frame=none. */
+    ui_thread = 0;
+    swatch_threads[1].id = 0;
+    if (swatch_threads[1].handle) {
+        CloseHandle(swatch_threads[1].handle);
+    }
+    swatch_threads[1].handle = NULL;
+    InterlockedExchange64(&swatch_since, 0);
+    swatch_poll();
+    test_swatch_back(TEST_SWATCH_MS + 20);
+    swatch_poll();
+    test_swatch_read(note, text, sizeof(text));
+    assert(strstr(text, " frame=none\r\n") && swatch_lines == 6);
+    swatch_mark(SWATCH_GATE, 0);
+    swatch_poll();
+    assert(swatch_lines == 7); /* the next stretch (the frame came back to the gate) */
+    test_swatch_read(note, text, sizeof(text));
+    assert(test_swatch_count(text, "Z ended=gate\r\n") == 1);
+    ui_thread = ui_id;
+    /* Past SWATCH_HANGS hangs: counted, no lines. */
+    swatch_hangs = SWATCH_HANGS;
+    const LONG64 lines = swatch_lines;
+    InterlockedExchange64(&swatch_since, 0);
+    swatch_poll();
+    test_swatch_back(TEST_SWATCH_MS + 20);
+    swatch_poll();
+    assert(swatch_open && swatch_hangs == SWATCH_HANGS + 1 && swatch_lines == lines);
+    swatch_wait();
+    swatch_poll();
+    assert(!swatch_open && swatch_lines == lines);
+    {
+        char status[384], want[64];
+        snprintf(want, sizeof(want), "armed=0 threshold_ms=60000 hangs=%u ", SWATCH_HANGS + 1);
+        assert(swatch_status(status, sizeof(status)) && strstr(status, want) && strstr(status, " faults=0 "));
+    }
+    assert(!crash_note_quiet); /* quiet only while the watch reads */
+    {
+        /* A walk that faults (seen live: a stale frame of a thread that ran on) ends there, counted. Here the
+         * return address is on a page that cannot be read: a non-leaf function at its first byte pops it from
+         * there. */
+        unsigned char *pages = VirtualAlloc(NULL, 8192, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+        DWORD was = 0;
+        assert(pages && VirtualProtect(pages + 4096, 4096, PAGE_NOACCESS, &was));
+        CONTEXT c;
+        memset(&c, 0, sizeof(c));
+        uintptr_t pcs[4];
+        int faulted = 0;
+        const LONG64 faults = swatch_faults;
+        c.Rip = (DWORD64)(uintptr_t)swatch_stack;
+        c.Rsp = (DWORD64)(uintptr_t)(pages + 4096);
+        const unsigned n = swatch_walk(&c, (uintptr_t)pages, (uintptr_t)(pages + 8192), pcs, 4, &faulted);
+        assert(n == 1 && pcs[0] == (uintptr_t)swatch_stack && faulted && swatch_faults == faults + 1);
+        VirtualFree(pages, 0, MEM_RELEASE);
+    }
+    { /* Alive though busy: from SWATCH_BUSY_AFTER_MS into a stretch the relay hears NGBUSY with the step and the
+       * stretch's age, once a second at most, up to SWATCH_BUSY_MAX_MS; never while the gate waits for the relay. */
+        WSADATA data;
+        assert(!WSAStartup(MAKEWORD(2, 2), &data));
+        SOCKET relay = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        assert(relay != INVALID_SOCKET);
+        struct sockaddr_in at = {0};
+        at.sin_family = AF_INET;
+        at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        int length = sizeof(at);
+        assert(!bind(relay, (struct sockaddr *)&at, sizeof(at)) &&
+               !getsockname(relay, (struct sockaddr *)&at, &length));
+        DWORD wait = 100;
+        assert(!setsockopt(relay, SOL_SOCKET, SO_RCVTIMEO, (const char *)&wait, sizeof(wait)));
+        const SOCKET kept_connection = connection;
+        const unsigned kept_version = wire_version, kept_slot = stats.slot;
+        char kept_secret[sizeof(secret)];
+        memcpy(kept_secret, secret, sizeof(secret));
+        memset(secret, 'a', 32);
+        secret[32] = 0;
+        wire_version = 3;
+        stats.slot = 1;
+        connection = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        assert(connection != INVALID_SOCKET && !connect(connection, (struct sockaddr *)&at, sizeof(at)));
+        char got[256];
+        int n;
+        unsigned long long tick = 0, ms = 0;
+        LARGE_INTEGER f;
+        QueryPerformanceFrequency(&f);
+        const LONG64 sent = swatch_busy_sent;
+        swatch_busy_at = 0;
+        InterlockedExchange64(&swatch_since, 0);
+        swatch_poll();
+        test_swatch_back(SWATCH_BUSY_AFTER_MS - 500);
+        swatch_poll();
+        assert(!swatch_busy_at &&
+               recv(relay, got, sizeof(got) - 1, 0) < 0); /* the relay's wait; a young stretch */
+        test_swatch_back(SWATCH_BUSY_AFTER_MS + 500);
+        swatch_poll();
+        n = recv(relay, got, sizeof(got) - 1, 0);
+        assert(n > 0);
+        got[n] = 0;
+        assert(sscanf(got, "NGBUSY|1|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|1|%llu|%llu", &tick, &ms) == 2 &&
+               tick == 8161 && ms >= SWATCH_BUSY_AFTER_MS + 500 && ms < SWATCH_BUSY_AFTER_MS + 5000 &&
+               swatch_busy_sent == sent + 1);
+        swatch_poll();
+        assert(recv(relay, got, sizeof(got) - 1, 0) < 0 &&
+               swatch_busy_sent == sent + 1); /* not again within the second */
+        swatch_busy_at -= f.QuadPart * 11 / 10;
+        swatch_poll();
+        assert(recv(relay, got, sizeof(got) - 1, 0) > 0 && swatch_busy_sent == sent + 2);
+        swatch_busy_at -= f.QuadPart * 11 / 10;
+        test_swatch_back(SWATCH_BUSY_MAX_MS + 10);
+        swatch_poll();
+        assert(recv(relay, got, sizeof(got) - 1, 0) < 0 &&
+               swatch_busy_sent == sent + 2); /* past the cap: the relay drops it */
+        {
+            char status[384];
+            assert(swatch_status(status, sizeof(status)) && strstr(status, " busy_sent="));
+        }
+        closesocket(connection);
+        closesocket(relay);
+        WSACleanup();
+        connection = kept_connection;
+        wire_version = kept_version;
+        stats.slot = kept_slot;
+        memcpy(secret, kept_secret, sizeof(secret));
+        swatch_busy_at = 0;
+        InterlockedExchange64(&swatch_since, 0);
+    }
+    /* The thread: refused below the poll period, armed at it, polling; a second arm (a reloaded UI) takes the
+     * new threshold. */
+    test_swatch_reset();
+    stats.active = 0;
+    assert(!swatch_arm(SWATCH_PERIOD_MS - 1) && !swatch_armed);
+    assert(swatch_arm(2000) && swatch_armed && swatch_threshold_ms == 2000);
+    for (unsigned i = 0; i < 40 && swatch_polls < 2; i++) {
+        Sleep(50);
+    }
+    assert(swatch_polls >= 2 && swatch_arm(3000) && swatch_threshold_ms == 3000);
+    {
+        char status[384];
+        assert(swatch_status(status, sizeof(status)) && strstr(status, "armed=1 threshold_ms=3000 ") &&
+               strstr(status, " stage=watching"));
+    }
+    swatch_stop();
+    assert(!swatch_armed && !swatch_handle);
+    SetEvent(test_swatch_release);
+    WaitForSingleObject(main_h, 2000);
+    WaitForSingleObject(ui_h, 2000);
+    WaitForSingleObject(asset_h, 2000);
+    CloseHandle(main_h);
+    CloseHandle(ui_h);
+    CloseHandle(asset_h);
+    CloseHandle(test_swatch_release);
+    swatch_loader_count = 0;
+    test_swatch_reset();
+    swatch_threshold_ms = 0;
+    swatch_stage = "off";
+    stats.issued = saved_issued;
+    stats.active = saved_active;
+    main_thread = saved_main;
+    ui_thread = saved_ui;
+    boot_mode = saved_boot;
+    boot_phase = saved_phase;
+    memcpy(crash_note_path, saved_paths, sizeof(saved_paths));
+    DeleteFileA(note);
+}

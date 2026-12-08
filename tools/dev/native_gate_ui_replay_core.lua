@@ -1,4 +1,4 @@
--- UI replay, Lua half (config native_gate_ui_replay, default off; src/native/engine/lockstep_ui_replay.h,
+-- UI replay, Lua half (config native_gate_ui_replay, default off; src/native/engine/presentation/ui/replay/ui_replay.h,
 -- reports/LOCKSTEP-UI-REPLAY-20261030.txt). Stock menus call a few world-changing functions as Lua C globals, the
 -- native hooks cannot see those: here they are wrapped by name (the menus look them up at each call), encoded as
 -- events of this client's slot and handed to the gate's queue, so they keep their order with the native events.
@@ -8,23 +8,23 @@ X4LAN_UI_REPLAY_CORE={}
 local K=X4LAN_UI_REPLAY_CORE
 local ffi=require('ffi')
 K.FAMILY={travel=1,target=2,orders=4,autopilot=8,dock=16,weapons=32,missiles=64,queue=128,events=256,flight=512,
- trade=1024,missions=2048,build=4096,assets=8192,conversation=16384,faction=32768,inventory=524288}   -- docs/LOCKSTEP-REGISTRY.txt; trade: X4LAN_UI_TRADE below (lockstep_ui_trade.h);
- -- build, assets: native_gate_ui_build_core.lua (lockstep_ui_build.h); missions, conversation: lockstep_ui_missions.h;
- -- faction: X4LAN_UI_FACTION below (lockstep_ui_faction.h); inventory: native_gate_ui_inventory_core.lua
+ trade=1024,missions=2048,build=4096,assets=8192,conversation=16384,faction=32768,inventory=524288}   -- docs/LOCKSTEP-REGISTRY.txt; trade: X4LAN_UI_TRADE below (presentation/ui/menus/ui_trade.h);
+ -- build, assets: native_gate_ui_build_core.lua (presentation/ui/menus/ui_build.h); missions, conversation: players/missions/ui_missions.h;
+ -- faction: X4LAN_UI_FACTION below (players/factions/ui_faction.h); inventory: native_gate_ui_inventory_core.lua
 K.ALL=63   -- true: the families of the first runs; missiles (pilot fire, target), queue, events and flight are listed by name
 K.OP_ORDERS_CLEAR,K.OP_ORDERS_CLEAR2,K.OP_LUA_CALL=0x41,0x42,0x43
-K.OP_QUEUE,K.OP_QUEUE_PARAM,K.OP_QUEUE_LIST=0x44,0x45,0x46   -- the queue editor (lockstep_ui_replay.h)
+K.OP_QUEUE,K.OP_QUEUE_PARAM,K.OP_QUEUE_LIST=0x44,0x45,0x46   -- the queue editor (presentation/ui/replay/ui_replay.h)
 K.OP_LUA_GLOBAL=0x47   -- the events family (P3, slot 1): a Lua C global by its number in K.GLOBALS, then its arguments
-K.GLOBALS={'AddUITriggeredEvent','SignalObject'}   -- the order is the wire's (lockstep_ui_replay.h UIREP_LUA_GLOBALS)
+K.GLOBALS={'AddUITriggeredEvent','SignalObject'}   -- the order is the wire's (presentation/ui/replay/ui_replay.h UIREP_LUA_GLOBALS)
 -- Signals of ours (on the galaxy) whose MD cue acts as the signalling slot's player: a slot 2..N's replayed one runs in
 -- its scope with the generation open (gate.mpp_generate), so the instance is that slot's. x4lan_ai_dock: MD AiDock.
 K.SLOT_SIGNALS={x4lan_ai_dock=true}
 -- AddUITriggeredEvent calls that are UI-only, one per client, by {screen, control}: they run where they were made (no MD cue
 -- of the base game or a DLC listens for the screen). Mirrors: tools/dev/ui_guard_inventory.py UI_ONLY_EVENTS,
--- lockstep_ui_guard.h uiguard_ui_only. TopLevelMenu '': Helper's show of the HUD's top level menu (every client at the
+-- presentation/ui/replay/ui_guard.h uiguard_ui_only. TopLevelMenu '': Helper's show of the HUD's top level menu (every client at the
 -- first game plan change after a load, after an undock, and whenever a menu closes in flight).
 K.UI_ONLY={{'TopLevelMenu',''}}
--- Missions and conversations of slot 1 (lockstep_ui_missions.h, reports/LOCKSTEP-UI-MISSIONS-20261101.txt): the guard's hook
+-- Missions and conversations of slot 1 (players/missions/ui_missions.h, reports/LOCKSTEP-UI-MISSIONS-20261101.txt): the guard's hook
 -- captures the mission exports natively (op 0x48, applied by gate.ui_missions_run); the conversation globals are wrapped
 -- here (op 0x49: the number in this list, then the codec; the native side numbers them the same, uimis_conv_names).
 K.OP_MISSION,K.OP_CONVERSATION=0x48,0x49
@@ -38,12 +38,12 @@ K.CONVERSATION_RUNNING='Multiplayer: another conversation is running - nothing h
 -- 'hire'; reports/LOCKSTEP-ON-FOOT-20261101.txt): MapMenu.buttonHire pays the fee with TransferPlayerMoneyTo to the NPC's
 -- station (the trade family refuses that: not the slot's container) and answers the conversation with ProceedFromMenu
 -- ('g_hire', {target, role, ispost}); MD's assign_hired_actor follows. With the conversation family that click is a hire
--- scope: slot 1's fee is this family's event (op 0x49, number K.HIRE_MONEY = lockstep_ui_missions.h UIMIS_C_HIRE_MONEY) in
+-- scope: slot 1's fee is this family's event (op 0x49, number K.HIRE_MONEY = players/missions/ui_missions.h UIMIS_C_HIRE_MONEY) in
 -- call order with the ProceedFromMenu, both run on every client at the apply; slots 2+: the whole click is refused (no fee
 -- without the hire). The fee is the player faction's money: the shared wallet in coop, slot 1's own (player) in factions.
 K.HIRE_MONEY=16
 -- A fleet ship's question answered (the key or the click on its notification: RaisePlayerInteractionEvent): number
--- K.ANSWER = UIMIS_C_ANSWER with the notification's sequence number, captured natively (lockstep_md_media.h); every
+-- K.ANSWER = UIMIS_C_ANSWER with the notification's sequence number, captured natively (presentation/ui/menus/md_media.h); every
 -- client raises the event at the apply (gate.md_media_answer). With conversation owners (p.conv_slots) any player answers:
 -- the answer takes the conversation for its slot first, as a start does, so the conversation the ship's script starts
 -- next is that player's (its dialog on that player's screen); a conversation already running refuses it, the same on
@@ -51,18 +51,18 @@ K.HIRE_MONEY=16
 K.ANSWER=17
 K.HIRE_SCOPES={MapMenu={'buttonHire'}}
 K.COMM_ACTION='comm'   -- the interact menu's player action type of Comm (menu_interactmenu.lua: buttonComm off the map only)
--- The UI guard (lockstep_ui_guard.h, native_gate_ui_guard): its groups in the native order (bit 1 << index-1).
+-- The UI guard (presentation/ui/replay/ui_guard.h, native_gate_ui_guard): its groups in the native order (bit 1 << index-1).
 K.GUARD_GROUPS={'flight','orders','fleet','trade','faction','assets','build','conflict','missions','events','conversation','session','cheat','editor'}
 K.GUARD_NOTICE_TICKS=90   -- the info line of a refusal at most this often
 K.EVENT_MAX=200
--- One event carries 160 bytes (lockstep_ui_replay.h UIREP_EVENT_FIT). An order whose parameters need more travels in
+-- One event carries 160 bytes (presentation/ui/replay/ui_replay.h UIREP_EVENT_FIT). An order whose parameters need more travels in
 -- parts: the interact menu's "Deploy" on a place (DeployObjectAtPosition: the place, the macro, the amount) is 223
 -- bytes and was refused as too_long, so a fleet ship could not be sent to drop a satellite or a probe (found by
 -- tools/dev/action_tests.py mining, 19 Nov). A part begins with a byte no argument count can be: PART_FIRST and a
 -- chunk, PART_MORE and a chunk, ..., PART_LAST and the rest; the receiver joins a slot's parts in the order they arrive.
 K.EVENT_FIT,K.PART_MORE,K.PART_LAST,K.PART_FIRST,K.PART_DATA,K.PARTS_MAX=160,0xf0,0xf1,0xf2,159,4
 K.REF_HEX=24
--- cue_luaid, cue_id: an MD cue (a mission or offer ID), not a component (lockstep_ui_missions.h: ID and module check).
+-- cue_luaid, cue_id: an MD cue (a mission or offer ID), not a component (players/missions/ui_missions.h: ID and module check).
 local TAG={['nil']=0,['false']=1,['true']=2,number=3,string=4,luaid=5,id=6,table=7,cue_luaid=8,cue_id=9}
 local DEPTH_MAX,ITEMS_MAX,STRING_MAX=4,32,64
 
@@ -439,7 +439,7 @@ end
 --     went on with the ship's default order, and wrote that one's place;
 --   - every step sent one (42 in 42 steps), each a change of the order the ship is carrying out.
 -- Here the drag is this module's: the same steps as X4's, on the order the drag began with, its number followed as the
--- queue moves on. This client's map draws that order under the mouse (gate.order_drag, lockstep_order_drag.h), from the
+-- queue moves on. This client's map draws that order under the mouse (gate.order_drag, presentation/ui/menus/order_drag.h), from the
 -- drag's start until the place sent when it is let go has been applied, so it neither trails nor jumps back; nothing is sent
 -- before that. Without that hook the marker is X4's, and the place goes out DRAG_EVERY seconds apart on the way too.
 -- Let go off the map or the map closed: the last place on the map, as in X4. The order done or the ship gone meanwhile:
@@ -795,7 +795,7 @@ end
 --   map       the map's info tabs of a ship (K.OTHER_SHIP_MAP) are drawn with "isplayerowned" false for another slot's ship
 --             (GetComponentData swapped for the length of the call), so the map shows it read-only, as X4 shows a ship
 --             that is not the player's: no name box, no crew sliders, no loadout settings, no queue editor.
---   net       the replay refuses such calls anyway (lockstep_ui_replay.h, lockstep_ui_build.h, the trade and faction
+--   net       the replay refuses such calls anyway (presentation/ui/replay/ui_replay.h, presentation/ui/menus/ui_build.h, the trade and faction
 --             families' authority, the queue's slot_ship): a click can never change another player's ship.
 -- p: env (Menus' globals: GetComponentData, Helper), menus() -> the menu tables, other(id) -> the slot of another
 -- player's ship or nil, log(text) or nil. Returns the state {greyed, opened, wrapped={}, map_calls} with wrap() (every
@@ -922,7 +922,7 @@ end
 
 -- p: gate, C (ffi.C), env (the Lua globals), log, mask, slot_ships() -> {decimal=slot}, script (by absolute tick).
 -- The players' colours, one per slot: the chat's names (native_gate_chat.lua takes this list), the HUD's brackets, the
--- radar's and the map's icons and the map's lists (native_gate_player_colours; lockstep_player_colours.h). Colours X4 9.00
+-- radar's and the map's icons and the map's lists (native_gate_player_colours; players/player_colours.h). Colours X4 9.00
 -- does not use on its HUD, radar or map (user, 27 Nov): each one's OKLab hue is at least 14 degrees from every hue of
 -- the 490 colour mappings those use (libraries/colors.xml: relations, factions, missions, guidance, highlights, the
 -- holomap, the target monitor, the chat authors) and at least 0.08 (OKLab) from every one of those colours; the eight are
@@ -934,7 +934,7 @@ K.PLAYER_PALETTE={
  {name='lavender',r=195,g=170,b=255},{name='teal',r=0,g=160,b=120},{name='indigo',r=95,g=100,b=255},{name='raspberry',r=200,g=40,b=110}}
 K.PLAYER_TINT=0.30
 K.PLAYER_COLOURS_MAX=64   -- objects in the set (the gate's PCOL_MAX)
--- A course to a place in space, as X4 shows it (native_gate_tempzone_local, lockstep_tempzone_local.h). With the module,
+-- A course to a place in space, as X4 shows it (native_gate_tempzone_local, determinism/navigation/tempzone_local.h). With the module,
 -- GetZoneAt in this client's own menus answers the sector itself where no zone holds the place (no temporary zone is made
 -- for one client), so the menus' Plot course puts the course on the sector with the offset. The menus ask whether the
 -- course is the object clicked (IsSameComponent(GetActiveGuidanceMissionComponent(), object): plotCourse removes the
@@ -1122,7 +1122,7 @@ end
 -- state): config.relationColor[7 + code] for the gate's statuses 6 + code, each a copy of the player's own property's
 -- entry (index 6: the same alpha and glow, the obstructed variant as much darker as X4's own) in the code's colour.
 -- Its last line is the marker the gate looks for.
--- The HUD's boxes in every drawn frame (native_gate_hud_boxes, lockstep_hud_boxes.h). The chunk the gate runs once in the
+-- The HUD's boxes in every drawn frame (native_gate_hud_boxes, presentation/ui/hud_boxes.h). The chunk the gate runs once in the
 -- target system's own environment (ui/core/lua/targetsystem.lua, its own Anark Lua state) after it has put the script's
 -- private table there (X4LAN_BOX_PRIVATE, an upvalue of its onUpdate). It defines X4LAN_BOXES, which the gate calls in
 -- every slot 10 call (the step's frame and each frame between two steps) with the drawn poses and camera in place: each
@@ -1351,7 +1351,7 @@ function K.session(p)
   env.X4LAN_UI_REPLAY_STOCK=stock
  end
  S.stock=stock
- -- Missions per player: this client's mission menus list its own slot's missions (lockstep_mission_owners.h 'lists'). The
+ -- Missions per player: this client's mission menus list its own slot's missions (players/missions/mission_owners.h 'lists'). The
  -- stock menus walk GetNumMissions() and GetMissionDetails(i): both answer the own slot's and nobody's (a client's own
  -- guidance, a mission no accept made), by index among those. Presentation only: nothing here reaches the simulation.
  if p.mpp and env.GetNumMissions and env.GetMissionDetails and gate.mpp_owner then
@@ -1387,7 +1387,7 @@ function K.session(p)
   S.own_missions=refresh
  end
  -- Offers per player (#57): this client's offer lists hold its own slot's offers and nobody's (an offer the session's own
- -- generation made around slot 1's player, an NPC's), never another slot's (lockstep_mission_owners.h 'offers': slot k's
+ -- generation made around slot 1's player, an NPC's), never another slot's (players/missions/mission_owners.h 'offers': slot k's
  -- generation claims what it makes for slot k). The map's Mission Offers read the list with
  -- Helper.ffiVLA(list,'uint64_t',C.GetNumCurrentMissionOffers,C.GetCurrentMissionOffers,...); the target monitor and the
  -- interact menu name a station's offer with GetMissionOfferAtConnection (its eleventh answer, the offer). Presentation
@@ -1434,7 +1434,7 @@ function K.session(p)
    end
   end
  end
- -- A ship no order of slot `slot` (default: this client's) may change (lockstep_ui_replay.h uirep_slot_ship_for, asked
+ -- A ship no order of slot `slot` (default: this client's) may change (presentation/ui/replay/ui_replay.h uirep_slot_ship_for, asked
  -- through gate.ui_replay_ship_refused): another player's ship, or any ship a player holds a post on. A player's own ship
  -- it holds no post on (on foot, standing in it docked, out in its spacesuit) takes orders as the fleet ship X4 has it then
  -- (playtest of 7 Dec: player 1's "Remove all orders and assignments" and "Dock at" on its own ship refused while it
@@ -1558,7 +1558,7 @@ function K.session(p)
   slot_notice(p.conv_slots and K.CONVERSATION_OTHER or 'Multiplayer: '..name..' works for player 1 only for now - nothing happened.')
  end
  S.slot_refuse=slot_refuse
- -- A conversation's owner slot (lockstep_conversation_owner.h, p.conv_slots): any slot may start one; a choice, a proceed,
+ -- A conversation's owner slot (presentation/ui/replay/conversation_owner.h, p.conv_slots): any slot may start one; a choice, a proceed,
  -- a return or a cancel is its owner's alone. Without it: slot 1 only, as before.
  local function conversation_refused(name)
   if not p.conv_slots then return p.own_slot~=1 end
@@ -1711,7 +1711,7 @@ function K.session(p)
     if n=='mismatch' then gate.ui_replay_fail('ui_ref_mismatch') elseif n~='gone' then gate.ui_replay_fail('ui_lua_decode') end
     return false,n
    end
-   -- Missions per player (lockstep_mission_owners.h): slot k's call runs in slot k's scope on every client, and its accept
+   -- Missions per player (players/missions/mission_owners.h): slot k's call runs in slot k's scope on every client, and its accept
    -- (SignalObject(actor, 'accept', offer), the stock menus' form) claims the offer's cue tree for slot k first.
    local claimed=''
    if p.mpp and name=='SignalObject' and args[2]=='accept' and args[3]~=nil then   -- slot 1's too: its menus' lists
@@ -1749,7 +1749,7 @@ function K.session(p)
     if (slot~=1 and not p.conv_slots) or not gate.md_media_answer then gate.ui_replay_fail('ui_lua_op');return false,'op' end
     local args=K.decode_call(hex:sub(3),ctx)
     if not args or type(args[1])~='number' then gate.ui_replay_fail('ui_lua_decode');return false,'decode' end
-    -- an answer's hold is short (lockstep_conversation_owner.h 'answer'): many questions start no conversation
+    -- an answer's hold is short (presentation/ui/replay/conversation_owner.h 'answer'): many questions start no conversation
     if p.conv_slots and gate.conversation_owner_take(slot,1)~=1 then return conversation_busy(slot) end
     local raised=gate.md_media_answer(args[1])==1
     return raised,raised and 'answer('..args[1]..')' or 'gone'   -- gone: the question was over, the same on every client
@@ -1780,7 +1780,7 @@ function K.session(p)
      actor=okd and env.ConvertStringToLuaID(text) or actor
     end
     local okt,text=pcall(decimal,actor)
-    -- The person answers for this player: its lines sound on this player's client only (lockstep_speech_local.h
+    -- The person answers for this player: its lines sound on this player's client only (presentation/ui/speech_local.h
     -- spl_conv_note; the game of 7 Dec: player 2's comm was answered on player 1's client).
     if okt and gate.speech_conv_note then gate.speech_conv_note(text,slot) end
     -- Slot k's start: the galaxy is signalled inside slot k's scope with the generation open, so our MD cue
@@ -1857,7 +1857,7 @@ function K.session(p)
   end
   return ok,what
  end
- -- Generic mission offers per slot (lockstep_mission_owners.h 'offers'; MD native_gate_ui_replay.xml SlotOffers): every
+ -- Generic mission offers per slot (players/missions/mission_owners.h 'offers'; MD native_gate_ui_replay.xml SlotOffers): every
  -- client, at the same ticks (stateless: a joiner computes the same ticks), signals the galaxy inside slot k's scope with the
  -- generation open, so X4's own selection runs for slot k's sector and player and what it makes is slot k's.
  -- p.offers={first=tick,every=ticks,stagger=ticks,galaxy=function -> Lua ID}.
@@ -1997,7 +1997,7 @@ function K.session(p)
   return ok and 'signalled' or 'error:'..tostring(why_not)
  end
  -- A start's blueprints and research for a slot with a faction of its own (factions mode; the gate's library per faction,
- -- lockstep_research_owner.h): every client, the same tick, inside slot k's scope, where the universe's player is slot k's
+ -- players/factions/research_owner.h): every client, the same tick, inside slot k's scope, where the universe's player is slot k's
  -- with its own library, X4's own LearnBlueprint and AddResearch add to it (as an add_blueprints of its own mission would).
  -- kit = {blueprints={ware, ...}, research={ware, ...}}. The row names what the slot's library holds afterwards.
  function S.slot_library(tick,k,why,kit)
@@ -2034,7 +2034,7 @@ function K.session(p)
   if gate.mpp_unscope(k)~=1 then gate.ui_replay_fail('mpp_leave');return 'mpp_leave' end
   if gate.mpp_active_set(k,'0')~=1 then return 'not_cleared' end
   S.replaying=true;gate.ui_replay_bypass(1)
-  local called,ok,what=pcall(gate.ui_missions_run,k,'02'..ref)   -- 2: SetActiveMission (lockstep_ui_missions.h)
+  local called,ok,what=pcall(gate.ui_missions_run,k,'02'..ref)   -- 2: SetActiveMission (players/missions/ui_missions.h)
   gate.ui_replay_bypass(0);S.replaying=false
   if called and ok==1 and tostring(what):match('=1$') then return 'set' end
   gate.mpp_active_set(k,id)
@@ -2170,7 +2170,7 @@ function K.session(p)
      e.scoped and (scoped and ' scope=1' or ' scope=0') or '')) end
   end
  end
- -- A slot 2..N's own undock end (lockstep_undock_screen.h): X4 raises the UI event playerUndocked only for its own
+ -- A slot 2..N's own undock end (presentation/ui/undock_screen.h): X4 raises the UI event playerUndocked only for its own
  -- player's ship, slot 1's, so on a client of slot 2..N the HUD's top level menu never came back after an undock
  -- (menu_toplevel.lua opens it on that event) and the menu helper stayed "undocking". The client raises it itself, as a
  -- person's UI does: in its presentation scope, at the tick its own ship is no longer docked. Row UI_REPLAY_UNDOCKED.
@@ -2195,7 +2195,7 @@ function K.session(p)
   if natives then S.order_drag=K.order_drag{env=env,C=C,menus=p.menus,log=log,natives=natives,gate=gate,params=function() return S.params_sent or 0,S.params_applied or 0 end}
   else log('UI_ORDER_DRAG_OFF why='..tostring(why)) end
  end
- -- X4's HUD scripts count the player's weapons and turrets only when X4 tells them (lockstep_hud_events.h), and what X4
+ -- X4's HUD scripts count the player's weapons and turrets only when X4 tells them (presentation/ui/hud_events.h), and what X4
  -- tells is player 1's: a slot 2..N's weapon panel started with player 1's guns and kept the old ones after a refit (user
  -- report, 6 Dec). So the client of a slot 2..N looks itself, every K.HUD_EVERY ticks in its presentation scope (K.hud_look),
  -- and tells its own scripts: a change of the weapons, turrets or active groups (player 1's too: X4 shows those on every
@@ -2234,7 +2234,7 @@ function K.session(p)
  end
  S.hud_watch=hud_watch
  -- "Remove All Orders" for many ships at once (InteractMenu.orderRemove, once per ship): each ship is a call per queued order
- -- and up to six more, and a client's queue of calls to send holds 64 (lockstep_ui_replay.h UIREP_QUEUE), sent some ten a
+ -- and up to six more, and a client's queue of calls to send holds 64 (presentation/ui/replay/ui_replay.h UIREP_QUEUE), sent some ten a
  -- step; what finds it full is lost. So a ship whose calls would not fit waits its turn and goes at a later step, where
  -- a person's click runs. Every slot. Row UI_REPLAY_SPREAD when the last of them went.
  local spread,spread_sent={},0
@@ -2300,7 +2300,7 @@ function K.session(p)
   if did then log('UI_REPLAY_GETUP tick='..tick..' slot='..tostring(p.own_slot)..' '..did) end
  end
  S.getup_watch=getup_watch
- -- A slot 2..N at a secondary post of its ship (the gunner's and the other consoles, lockstep_pilot_foot_slots.h): X4 opens
+ -- A slot 2..N at a secondary post of its ship (the gunner's and the other consoles, players/on_foot/pilot_foot_slots.h): X4 opens
  -- its docked menu for its own player only (menu_docked.lua and helper.lua: a control post other than "pilotcontrol" is a
  -- secondary post, as docked), so on a client of slot 2..N it never came for that slot's own post. The client opens it
  -- itself in its presentation scope at the tick its own post becomes a secondary one (core.docked_menu passes it: its own),
@@ -2334,7 +2334,7 @@ function K.session(p)
  S.post_watch=post_watch
  -- The menu X4 opens when it seats its player at a ship's controls, for a slot 2..N on its own client. X4's seating
  -- (0x716670 -> 0x70dc50) ends by opening a menu by name: "DockedMenu" (the dock menu with its Undock) for a docked ship,
- -- else "TopLevelMenu"; a slot's seat does not run it (lockstep_pilot_death.h's menu= counts none), so on its client
+ -- else "TopLevelMenu"; a slot's seat does not run it (players/slots/pilot_death.h's menu= counts none), so on its client
  -- neither came until another menu closed (the menu helper's close asks the same question and opens the same menu):
  --   docked     the user's game of 6 Dec (run 185313): player 2 sat down five times in its docked ship, no dock menu
  --              at any of them until it opened and closed the map. Here X4's own question at that open is kept: over the
@@ -2387,7 +2387,7 @@ function K.session(p)
  end
  S.seat_watch=seat_watch
  -- The ships that protect this client's own player's ship drawn in the player's own colour on this client only
- -- (native_gate_escort_present, p.escort; lockstep_escort_present.h colours the HUD's targets, the target monitor and
+ -- (native_gate_escort_present, p.escort; presentation/render/escort_present.h colours the HUD's targets, the target monitor and
  -- the map's and the radar's icons): the list the ProtectShip orders keep on this player's entity ($X4LAN_Escorts,
  -- native_gate_player_escort.xml), the ships of it that still exist, handed to the gate whenever it changes; the map's
  -- lists and its info header take the player's colour for them too (its own two colour functions, wrapped once).
@@ -2437,7 +2437,7 @@ function K.session(p)
   local row=' slot='..tostring(p.own_slot)..' ships='..(text~='' and text or '-')..' set='..tostring(set)
   if row~=escort_row then escort_row=row;log('ESCORT_PRESENT_SET tick='..tick..row) end   -- a refusal once, not every half second
  end
- -- Every other player in its own colour on this client (native_gate_player_colours, p.colours; lockstep_player_colours.h
+ -- Every other player in its own colour on this client (native_gate_player_colours, p.colours; players/player_colours.h
  -- colours the HUD's target brackets, the radar's and the map's icons): every half second the objects of every other slot
  -- (p.colours.objects(k): its ship, the ship its player is in, its player entity, its stand-in figure) with code k, and
  -- the ships those command (p.colours.fleet(k)) with code 8 + k, handed to the gate whenever the set changes; this
@@ -2595,7 +2595,7 @@ function K.session(p)
  end
  -- A player 2..N's own mode sounds (0.23.0 report, 1 Dec). Player 1's travel drive, scan mode and long-range scan
  -- start and end through md/modes.xml, which plays their UI sounds (and tints the cockpit) on player 1's screen only
- -- (lockstep_mission_owners.h); a player 2..N's modes are set by the UI replay's adapter without MD, so its own client
+ -- (players/missions/mission_owners.h); a player 2..N's modes are set by the UI replay's adapter without MD, so its own client
  -- heard nothing. Here this client plays its own slot's mode sounds as md/modes.xml names them, when the receipt's
  -- activity of its slot changes (the same on every client; only the client of that slot plays them). Presentation
  -- only: PlaySound on this PC, nothing shared. Row UI_MODE_SOUND.
@@ -2623,14 +2623,14 @@ function K.session(p)
    end
   end
   -- ...and its cockpit tint (3 Dec, "the orange UI effect doesn't appear for player 2"): the mode's colour, or X4's reset
-  -- when its last mode ends (lockstep_mode_tint.h; this client's screen only). Row UI_MODE_TINT.
+  -- when its last mode ends (presentation/ui/mode_tint.h; this client's screen only). Row UI_MODE_TINT.
   local tint=K.MODE_SOUNDS[now] and now or (K.MODE_SOUNDS[was] and 0 or nil)
   if tint and gate.mode_tint then
    local ok,done=pcall(gate.mode_tint,tint)
    log('UI_MODE_TINT tick='..tick..' slot='..k..' activity='..was..'>'..now..' tint='..tint..' done='..tostring(ok and done==1))
   end
  end
- -- A person clicked on foot (lockstep_ui_compslot.h, talk): the conversation X4's own click starts, as this player's. A
+ -- A person clicked on foot (presentation/ui/menus/ui_compslot.h, talk): the conversation X4's own click starts, as this player's. A
  -- player's stand-in figure (native_gate_ui_replay.xml, cue Avatar) has nothing to say.
  function S.talk_click(tick)
   local person=gate.ui_compslot_talk and gate.ui_compslot_talk()
@@ -2720,7 +2720,7 @@ for _,name in ipairs({'map_orders','map_page','map_behaviour','map_param','map_c
 K.SCOPED.hud_look=true   -- the HUD's reads (suithud, 6 Dec)
 -- ap_named (3 Dec, action test apxtalk): the autopilot of this client's own player, as ap_toggle
 K.SCOPED.ap_named=true
--- seta_look (read only, K.SCOPED): the session's SETA (lockstep_seta.h) and this client's own activity as its HUD reads it.
+-- seta_look (read only, K.SCOPED): the session's SETA (session/seta.h) and this client's own activity as its HUD reads it.
 K.SCOPED.seta_look=true
 K.SCOPED.seta_set=true
 -- steer_look and steer_set (read only but the autopilot's answer, K.SCOPED; 4 Dec, action test apsteer): this client's own
@@ -2971,7 +2971,7 @@ end
 -- (for the canonical fixture dock_warp at that time). X4 lands a player's ship when it is within the docking
 -- computer's reach of its pad (U::Player's update; libraries/parameters.xml: an S dock with the Mk2 computer, 50 m along
 -- each of the pad's axes); in a game whose stations' navigation octrees never showed (an open or dropped slot before
--- 25 Nov, lockstep_nav_octree.h) the autopilot to the dock ended 230-470 m in front of it, for player 1 as for player 2.
+-- 25 Nov, determinism/navigation/nav_octree.h) the autopilot to the dock ended 230-470 m in front of it, for player 1 as for player 2.
 -- tools.dock_frames(): the ship's and the station centre's places in the dock's frame, the dock's and the station
 -- centre's places in the ship's frame, and (when a detour chose one) the other ship's place in both, for a check.
 K.DETOUR_NEAR=120
@@ -3834,8 +3834,8 @@ K.HWL_REDO_BEFORE=100            -- a highway taken by this check tick spoils th
 K.HWL_REDO_MAX=2
 -- A person's sit-down on foot, for any slot: the mission bot's look for the seat (X4LAN_MISSION_BOT.suit_seat_look,
 -- native_gate_bot_suit_seat.lua: the walking turn key until X4's crosshair names a control position of the player's own
--- ship, then the click as this client's own input, which lockstep_ui_compslot.h makes slot 1's seat or a slot 2..N's
--- sit-down). The get-up key does nothing on foot, for player 1 (X4) as for players 2..N (lockstep_pilot_foot_slots.h).
+-- ship, then the click as this client's own input, which presentation/ui/menus/ui_compslot.h makes slot 1's seat or a slot 2..N's
+-- sit-down). The get-up key does nothing on foot, for player 1 (X4) as for players 2..N (players/on_foot/pilot_foot_slots.h).
 -- Returns the look ({step(n) -> row or nil, done, result 'clicked'|'no_seat', seat, how, release}) and the ship's digits,
 -- or nil and why ('no_bot': the bot's module is not loaded; 'no_ship': the player stands in no ship).
 function K.seat_look(tools)
@@ -3874,7 +3874,7 @@ end
 -- A person's other way to the seat, for any slot: the interact menu's "Take Command of Ship" (the mission bot's
 -- M.ship_seat, native_gate_bot_ship_find.lua: the slot of the player's cockpit, room or ship that X4 names a control
 -- position for, and its seat action), performed as the menu performs it (PerformCompSlotPlayerAction: slot 1's seat at
--- the apply, a slot 2..N's own seat its sit-down, lockstep_ui_compslot.h). Seated already: nothing. The row names the
+-- the apply, a slot 2..N's own seat its sit-down, presentation/ui/menus/ui_compslot.h). Seated already: nothing. The row names the
 -- slot X4 answered for (connection, control position, action type, X4's "possible").
 function K.transport_aboard(tools,slot,text)
  for _,line in ipairs({'typedef struct { UniverseID component; const char* connection; } UIComponentSlot;',
@@ -3915,7 +3915,7 @@ end
 -- player faction docked there): one call per step. The menu not on screen: the docked menu's own button when that menu is
 -- shown ('result=opened via=dock_menu'), else the menu that button opens, opened the same way ('via=open_menu'). The menu on
 -- screen: the ship's row as a click picks it (the widget's row and Helper's row callback, then the menu's onSelectElement,
--- which calls X4's TeleportPlayerTo: lockstep_ui_compslot.h captures it, header "go to") ('result=sent'; 'result=other'
+-- which calls X4's TeleportPlayerTo: presentation/ui/menus/ui_compslot.h captures it, header "go to") ('result=sent'; 'result=other'
 -- when the menu went to another ship, to= names it), or 'result=not_listed listed=N'.
 function K.goto_ship(tools,slot)
  local env=tools.env
@@ -4486,7 +4486,7 @@ function K.script(plan,start,tools)
   if op=='travel' then call=function() tools.C.StartPlayerActivity('travel');return 'ffi' end
   elseif op=='travel_stop' then call=function() tools.C.StopPlayerActivity('travel');return 'ffi' end
   elseif op=='travel_key' then call=function() return tools.gate.pilot_stock_inject('action',0x12f,0) end
-  -- This client's SETA key ({tick,'seta_key'}: ask, the next one stop asking; lockstep_seta.h), as travel_key.
+  -- This client's SETA key ({tick,'seta_key'}: ask, the next one stop asking; session/seta.h), as travel_key.
   elseif op=='seta_key' then call=function() return tools.gate.pilot_stock_inject('action',0xe1,0) end
   -- This client's player asks for SETA or stops asking ({tick,'seta_set',1|0}): the key only when its own activity is not
   -- already that (an interruption or the travel drive may have ended the request). Scoped: its own HUD's activity.
@@ -4497,7 +4497,7 @@ function K.script(plan,start,tools)
     return 'key='..tostring(tools.gate.pilot_stock_inject('action',0xe1,0))..' activity='..tostring(activity) end
   -- Read-only: the session's SETA as the gate decided it for this step and this client's own activity ({tick,'seta_look'}):
   -- the speed, running, the present / asking / held slots (masks), the last interruption (slot:reason@tick), the game time,
-  -- the session's rule (1 all, 2 majority, 3 host), the last cancel (cause:slots@tick, lockstep_seta.h SETA_CAUSE_*) and
+  -- the session's rule (1 all, 2 majority, 3 host), the last cancel (cause:slots@tick, session/seta.h SETA_CAUSE_*) and
   -- the slots that never vote (a parked host).
   elseif op=='seta_look' then call=function()
     local speed,engaged,present,requests,veto,last_slot,last_reason,last_tick,game,fast,rule,cause,cause_mask,cause_tick,refused,skip=tools.gate.seta_state()
@@ -4522,7 +4522,7 @@ function K.script(plan,start,tools)
   -- Read-only: what X4's can-scan test finds for this client's player and its target ({tick,'scan_diag'}).
   elseif op=='scan_diag' then call=function() return tostring(tools.gate.scan_diag()) end
   -- Read-only: this client's own long-range scan charge as its screen shows it, and what a release now decides
-  -- ({tick,'lrs_look'}: lockstep_scan_long.h scl_look); {tick,'lrs_status'}: the module's status (the last send's power).
+  -- ({tick,'lrs_look'}: presentation/ui/scan_long.h scl_look); {tick,'lrs_status'}: the module's status (the last send's power).
   elseif op=='lrs_look' then call=function() return tostring(tools.gate.scan_long_look and tools.gate.scan_long_look()) end
   elseif op=='lrs_status' then call=function() return tostring(tools.gate.scan_long_status and tools.gate.scan_long_status()) end
   elseif op=='scan_trace' then call=function() return tostring(tools.gate.scan_trace()) end
@@ -4548,7 +4548,7 @@ function K.script(plan,start,tools)
   -- {tick,'hud_look'} (read only, K.SCOPED): what the stock crosshair script reads when it puts its crosshair, speed and
   -- hull bars up or takes them down (crosshair handling.lua: HasFlightControl, the target view, the widget system's ask,
   -- docked), the ship the HUD names, and the gate's last flight control edges delivered to this client's HUD (hud_last=
-  -- state,which@tick,...: lockstep_pilot_slots.h phud_*). Action test suithud (6 Dec: the HUD gone after a suit exit).
+  -- state,which@tick,...: players/slots/pilot_slots.h phud_*). Action test suithud (6 Dec: the HUD gone after a suit exit).
   elseif op=='hud_look' then call=function()
     for _,line in ipairs({'bool IsExternalTargetMode(void);','bool IsExternalViewActive(void);','bool IsWidgetsystemRequestingCrosshairVisible(void);',
       'bool IsPlayerOccupiedShipDocked(void);','UniverseID GetPlayerOccupiedShipID(void);'}) do pcall(ffi.cdef,line) end
@@ -4559,7 +4559,7 @@ function K.script(plan,start,tools)
       ' ship='..flag('GetPlayerOccupiedShipID')..' hud='..(status:match(' hud=(%S+)') or '-')..' hud_last='..(status:match(' hud_last=(%S+)') or '-') end
   -- Test only, this client's own HUD (scenario radar, 3 Dec): {tick,'radar_display',MODE}: the HUD radar as the options
   -- menu's "Radar display" sets it (gameoptions callbackGameRadar): 'off', 'separate' or 'integrated' (display only).
-  -- Read only: {tick,'radar_look'}: that setting and the gate's render_radar counters now (lockstep_render_radar.h).
+  -- Read only: {tick,'radar_look'}: that setting and the gate's render_radar counters now (presentation/render/render_radar.h).
   elseif op=='radar_display' then call=function()
     for _,line in ipairs({'void SetHUDRadarActive(bool setting);','void SetHUDRadarSeparate(bool setting);'}) do pcall(ffi.cdef,line) end
     local mode=tostring(e[3])
@@ -4589,7 +4589,7 @@ function K.script(plan,start,tools)
   -- the primary trigger, {tick,'aim_fire',0} lets go (gate.pilot_aim_script). A trigger injected as an input state
   -- (state 24) is a key press: it counts only in the window that has the focus (two windows on one PC), so a plan
   -- cannot rely on it. {tick,'aim_fire',1,X,Y,Z}: a manual aim at that point of the ship's frame instead (metres right, up,
-  -- ahead), as a person's crosshair on it: a window without the focus captures no aim (lockstep_pilot_aim.h), and a gun at
+  -- ahead), as a person's crosshair on it: a window without the focus captures no aim (players/input/pilot_aim.h), and a gun at
   -- rest shoots along its mount, past a small thing close by (a suit's repair laser at a claim signal 4 m ahead, live c2c).
   elseif op=='aim_fire' then call=function()
     local on=e[3]==1 or e[3]==true
@@ -4723,7 +4723,7 @@ function K.script(plan,start,tools)
   elseif op=='quickdock' then call=function() return tools.C.QuickDock() end
   elseif op=='dock_at' then call=function() return tools.C.RequestDockAt(tools.saved_id(e[3]),false) end
   -- The spacesuit, out and home, through the calls the stock menus make (each is captured as a person's click is:
-  -- lockstep_ui_compslot.h 'terminal', lockstep_ui_replay.h's dock family), for this client's own player, slot 1 too:
+  -- presentation/ui/menus/ui_compslot.h 'terminal', presentation/ui/replay/ui_replay.h's dock family), for this client's own player, slot 1 too:
   --  {tick,'suit_out'}: the transporter menu's "Use Spacesuit" while the player walks in its ship
   --    (TransportPlayerToTarget with a zone, the menu's spacesuit target); the ship is noted as the way home.
   --  {tick,'dock_home'}: the ship menu's "Request Docking" on the ship left (menu.buttonDockRequest's RequestDockAt).
@@ -5061,7 +5061,7 @@ function K.script(plan,start,tools)
     return table.concat(parts,' ') end
   -- Read only: {tick,'crosshair_look'}: what this client's crosshair names now (X4's crosshair message: its component and
   -- connection) and whether that is this client's own player's stand-in figure or another player's (own= / figure=). A
-  -- client's own figure must never be in its own crosshair, as X4 has no figure for its own player (lockstep_foot_figure.h).
+  -- client's own figure must never be in its own crosshair, as X4 has no figure for its own player (players/on_foot/foot_figure.h).
   elseif op=='crosshair_look' then call=function()
     pcall(ffi.cdef,'typedef struct { uint32_t messageID; bool obstructed; } CrosshairMessage;')
     pcall(ffi.cdef,'CrosshairMessage GetCurrentCrosshairMessage();')
@@ -5141,7 +5141,7 @@ function K.script(plan,start,tools)
   elseif op=='foot_where' then call=function() return tools.foot_where() end
   -- {tick,'effect_distance',V}: this client's own "Effect distance" as the options menu's slider sets it
   -- (menu.callbackGfxEffectDistance: SetGfxQualityOption(0), SetEffectDistanceOption(V)), read back. A player's local
-  -- setting, never captured: the simulation must not see it (lockstep_region_camera.h 'Effect distance').
+  -- setting, never captured: the simulation must not see it (determinism/attention/region_camera.h 'Effect distance').
   elseif op=='effect_distance' then call=function()
     SetGfxQualityOption(0);SetEffectDistanceOption(e[3])
     return string.format('effect_distance=%.2f',GetEffectDistanceOption()) end
@@ -5228,13 +5228,13 @@ function K.script(plan,start,tools)
     end
     return string.format('bombs=%d nearest=%s %s',total,nearest and string.format('%.0f',nearest) or '-',table.concat(parts,' ')) end
   -- Guidance as the map's and the interact menu's "Set guidance" / "End guidance": the client's own, never captured
-  -- (lockstep_guidance_local.h keeps what it runs in the simulation on local IDs with native_gate_guidance_local).
+  -- (determinism/creation/guidance_local.h keeps what it runs in the simulation on local IDs with native_gate_guidance_local).
   elseif op=='guidance_slot' then call=function() tools.C.SetGuidance(tools.slot_id(e[3]),ffi.new('UIPosRot'));return 'ffi' end
   elseif op=='guidance_end' then call=function() tools.C.EndGuidance();return 'ffi' end
   -- Missiles: the secondary trigger held (1) or released (0), carried by this client's record.
   elseif op=='missile' then call=function() return tools.gate.ui_replay_missile_hold(e[3]) end
   -- {tick,'bomb_script',1|0}: test only, this client's captures without a camera pick take its soft target as the bomb
-  -- launcher's pick (lockstep_pilot_bomb.h gate.pilot_bomb_script; a window without the focus has no cursor, so X4 picks nothing).
+  -- launcher's pick (players/slots/pilot_bomb.h gate.pilot_bomb_script; a window without the focus has no cursor, so X4 picks nothing).
   elseif op=='bomb_script' then call=function() return tools.gate.pilot_bomb_script((e[3]==1 or e[3]==true) and 1 or 0) end
   -- The queue editor as the map's rows call it: a create, its parameter and the enable in one Lua call, a move, a removal.
   elseif op=='q_move' then call=function()
@@ -6042,7 +6042,7 @@ function K.script(plan,start,tools)
   elseif op=='slot_face' then call=function()
     tools.env.AddUITriggeredEvent('X4LAN_UiReplay','SlotFace',{s=tools.slot_lua(e[3]),o=tools.slot_lua(e[4]),a=e[5] or 300,r=e[6] or 0,la=e[7] or 0,lr=e[8] or 0})
     return 'lua' end
-  -- Test only, read only (player colours, 27 Nov): {tick,'colour_look'}: the gate's status (lockstep_player_colours.h:
+  -- Test only, read only (player colours, 27 Nov): {tick,'colour_look'}: the gate's status (players/player_colours.h:
   -- the target system's entries, its new statuses, the map's and the radar's answers) and, with the map open, the colour
   -- its lists give each slot's ship (menu_map getObjectColor, wrapped by S.player_colours).
   elseif op=='colour_look' then call=function()
@@ -6080,7 +6080,7 @@ function K.script(plan,start,tools)
     local t={s=tools.slot_lua(e[3]),k=e[3]}
     if op=='turret_watch' and e[4] then t.t=e[4] end
     tools.env.AddUITriggeredEvent('X4LAN_UiReplay',op=='turret_watch' and 'TurretWatch' or 'TurretLook',t);return 'lua' end
-  -- A player's cover and its ship's stance (lockstep_cover_slots.h; 25 Nov):
+  -- A player's cover and its ship's stance (players/slots/cover_slots.h; 25 Nov):
   --   {tick,'cover_look',SLOT}: canonical, read only: SLOT's cover as the simulation holds it (its ship's and its player's
   --     cover owner, the ship's cover ability, the last chosen faction, can=1 when the cooldown is over, the last key's
   --     notice state);
@@ -6262,7 +6262,7 @@ function K.script(plan,start,tools)
   elseif op=='flight_assist' then call=function() tools.C.ToggleFlightAssist();return 'ffi' end
   -- An AddUITriggeredEvent as any menu makes it: screen, control, value (a UI-only one runs here, K.UI_ONLY).
   elseif op=='ui_raw' then call=function() tools.env.AddUITriggeredEvent(e[3],e[4],e[5]);return 'lua' end
-  -- The flight family (lockstep_ui_replay.h): the HUD's turret and drone buttons (crosshair handling.lua), 1-based.
+  -- The flight family (presentation/ui/replay/ui_replay.h): the HUD's turret and drone buttons (crosshair handling.lua), 1-based.
   elseif op=='turret_mode' then call=function() tools.C.CycleTurretMode(e[3]);return 'ffi' end
   elseif op=='turret_missile' then call=function() tools.C.CycleTurretMissile(e[3]);return 'ffi' end
   elseif op=='drones' then call=function() tools.C.ToggleDrones(e[3]);return 'ffi' end
@@ -6295,7 +6295,7 @@ function K.script(plan,start,tools)
     return string.format('slot=%s sector=%s zone=%s at=%.0f/%.0f/%.0f',tostring(e[3]),macro(sector),macro(zone),p.x,p.y,p.z) end
   -- {tick,'steer_look'}: this client's own flight input, read only (not compared): X4's IsMouseSteeringActive (the
   -- crosshair's own question), its autopilot and flight assist, the input object's bytes and the autopilot hold's counts
-  -- (lockstep_pilot_death.h: PLAYER_SOUND input=a.m.n.d.x.f.g, hold=installed/own/kept/steer; '-' on a gate without them).
+  -- (players/slots/pilot_death.h: PLAYER_SOUND input=a.m.n.d.x.f.g, hold=installed/own/kept/steer; '-' on a gate without them).
   elseif op=='steer_look' then call=function()
     pcall(ffi.cdef,'bool IsMouseSteeringActive(void);');pcall(ffi.cdef,'bool IsAutoPilotActive(void);');pcall(ffi.cdef,'bool IsFlightAssistActive(void);')
     local okS,steer=pcall(function() return tools.C.IsMouseSteeringActive() end)
@@ -6318,12 +6318,12 @@ function K.script(plan,start,tools)
     local ok,activity=pcall(function() return tools.env.GetPlayerActivity() end)
     local okA,ap=pcall(function() return tools.C.IsAutoPilotActive() end)
     local okF,fa=pcall(function() return tools.C.IsFlightAssistActive() end)
-    -- what this client's MD presentation left out so far (lockstep_md_presentation.h: another player's cockpit tint and
+    -- what this client's MD presentation left out so far (presentation/ui/menus/md_presentation.h: another player's cockpit tint and
     -- UI sounds; by= is its per-action list, set_cockpit_tint the 8th, play_sound the 12th)
     local st=tools.gate.md_presentation_status and tostring(tools.gate.md_presentation_status()) or ''
     local skips={}
     for n in (st:match('by=(%S+)') or ''):gmatch('%d+') do skips[#skips+1]=n end
-    -- the cockpit tint as this client draws it (lockstep_mode_tint.h: tint=1 when coloured) and the notifications its MD
+    -- the cockpit tint as this client draws it (presentation/ui/mode_tint.h: tint=1 when coloured) and the notifications its MD
     -- presentation left out (show_notification, the 6th: another player's, e.g. its autopilot's refusals)
     local look=tools.gate.mode_tint_look and tostring(tools.gate.mode_tint_look()) or ''
     return 'activity='..(ok and tostring(activity) or 'err')..' autopilot='..(okA and tostring(ap) or 'err')..' assist='..(okF and tostring(fa) or 'err')..
@@ -6341,7 +6341,7 @@ function K.script(plan,start,tools)
     else tools.env.AddUITriggeredEvent('X4LAN_UiReplay','Abandoned',{near=lua,name=e[4],metres=e[5] or 1500}) end
     return 'lua' end
   -- Boarding (the map's boarding context, menu_map buttonUpdateBoardingOperation / addShipToBoardingOperation; captured by
-  -- the gate as the assets family's claims, lockstep_ui_build.h):
+  -- the gate as the assets family's claims, presentation/ui/menus/ui_build.h):
   --   {tick,'board_start',SHIP,NAME,FACTION[,APPROACH[,INSERTION]]}: the operation on the ship called NAME of FACTION (the
   --     owner the 'hostile' op gave it) for the player faction with both thresholds (20, 50), SHIP (a slot number: that
   --     slot's ship, or a saved ID) as its attacker with every marine of every tier aboard it, the start. Whoever makes it:
@@ -6676,7 +6676,7 @@ function K.script(plan,start,tools)
     return 'list='..(okl and rgb(listcolour) or '?')..' info='..(oko and rgb(infocolour) or '?')..' player='..rgb(colours.playercolor)..
       ' friend='..rgb(colours.friendcolor)..' mission='..rgb(colours.missioncolor) end
   elseif op=='comm' then call=function() return tools.env.StartConversationFromMenu('default',tools.slot_lua(e[3])) end
-  -- Missions and conversations (lockstep_ui_missions.h). mis_fixture: the test offer (MD native_gate_ui_replay.xml), canonical;
+  -- Missions and conversations (players/missions/ui_missions.h). mis_fixture: the test offer (MD native_gate_ui_replay.xml), canonical;
   -- the rest as the briefing menu, the map's mission list and the dialog call the stock entries.
   -- {tick,'mis_fixture',SLOT,'keep'}: the trigger audit's fixture (tools/dev/trigger_audit.py): the mission stays after its
   -- player's zone changes, and its listeners (TRIG_AUDIT rows) and the global tree start.
@@ -6881,7 +6881,7 @@ function K.script(plan,start,tools)
       tostring(env.GetComponentData(ship,'hullpercent')),tostring(env.GetComponentData(ship,'shieldpercent'))) end
   -- Test only, read only (scoped: this client's own player): {tick,'body_look',SAVED}: the physics bodies of the saved object
   -- (a gate's or an accelerator's trigger too) and of this player's ship as X4 keeps them: scene, its anchor zone, the body's
-  -- position and where a body made now would be (gate.body_look, lockstep_body_look.h; the gates agent's round trip, 3 Dec).
+  -- position and where a body made now would be (gate.body_look, determinism/physics/body_look.h; the gates agent's round trip, 3 Dec).
   elseif op=='body_look' then call=function()
     if not tools.gate.body_look then return 'body_look=none' end
     local function n(v) if type(v)=='number' then return v end return tonumber((tostring(v):gsub('ULL$',''))) end
@@ -6969,8 +6969,8 @@ function K.script(plan,start,tools)
   -- Test only: the generic missions' limit per sector (MD GmLimit), canonical like mis_fixture.
   elseif op=='gm_limit' then call=function() tools.env.AddUITriggeredEvent('X4LAN_UiMissions','GmLimit',e[3]);return 'lua' end
   -- Test only: slot e[3]'s ship loses its hull (native_gate_pilot_respawn.xml Kill), in every present client's plan at the same tick.
-  -- Test only: walking slot e[3] leaves its ship through the airlock (lockstep_pilot_death.h pvehk_ask), in every present
-  -- client's plan at the same tick; a person's click on the console goes through lockstep_ui_compslot.h instead.
+  -- Test only: walking slot e[3] leaves its ship through the airlock (players/slots/pilot_death.h pvehk_ask), in every present
+  -- client's plan at the same tick; a person's click on the console goes through presentation/ui/menus/ui_compslot.h instead.
   -- Test only: this client asks X4 for a reload of its UI, as a window resize or a UI scale change does (the stock Lua
   -- call ScheduleReloadUI); with native_gate_ui_reload_hold the session goes on and X4 reloads after it.
   elseif op=='ui_reload' then call=function() tools.env.ScheduleReloadUI();return 'asked' end
@@ -6990,7 +6990,7 @@ function K.script(plan,start,tools)
     local actor=e[3]=='fixture' and (tools.missions.actor or select(2,tools.missions.find_offer(K.FIXTURE_OFFER))) or tools.saved_lua(e[3])
     tools.env.StartConversationFromMenu(e[4] or 'X4LAN_Talk',actor);return 'lua' end
   elseif op=='dialog' then call=function() tools.env.SelectDialogOption(e[3]);return 'lua' end
-  -- A fleet ship's question on the target monitor (an interactive notification; lockstep_md_media.h):
+  -- A fleet ship's question on the target monitor (an interactive notification; presentation/ui/menus/md_media.h):
   --   {tick,'question_look'}: read only: 'question=ID', this client's interaction ID of the live question (0: none)
   --   {tick,'question_answer'}: the key or the click on the notification: the UI's RaisePlayerInteractionEvent(ID)
   elseif op=='question_look' then call=function()
@@ -7002,7 +7002,7 @@ function K.script(plan,start,tools)
   -- The C function itself, as a script that held it before the arming (the core UI's dialog menu): the guard's hook.
   elseif op=='dialog_native' then call=function() tools.env.X4LAN_UI_REPLAY_STOCK.SelectDialogOption(e[3]);return 'native' end
   elseif op=='conv_cancel' then call=function() tools.env.CancelConversation();return 'lua' end
-  -- {tick,'conversation_look'}: read only, the world's one conversation and its owner slot (lockstep_conversation_owner.h
+  -- {tick,'conversation_look'}: read only, the world's one conversation and its owner slot (presentation/ui/replay/conversation_owner.h
   -- status: owner=K, 0 nobody; manager=STATE.CURRENT, 1.0 idle), 'none' without conversation owners.
   elseif op=='conversation_look' then call=function()
     return tools.gate.conversation_owner_status and tostring(tools.gate.conversation_owner_status())..' ' or 'none' end
@@ -7131,7 +7131,7 @@ function K.script(plan,start,tools)
     local price=menu.totalprice
     menu.buttonConfirm()
     return 'sold ware='..w.ware..' price='..tostring(price)..' offers='..#offers end
-  -- A station's control panel (lockstep_ui_compslot.h hack; the panels of a room are connections of its macro, e.g. the
+  -- A station's control panel (presentation/ui/menus/ui_compslot.h hack; the panels of a room are connections of its macro, e.g. the
   -- Security Office's 'connection35' hack_all_turrets, 'connection38' hack_shieldgenerators, 'connection43'
   -- hack_watchdogs):
   --   {tick,'panel_find'[,ROOM[,MACRO]]}: read only: the control panels of the room this client's player is in, or of
@@ -7292,7 +7292,7 @@ function K.script(plan,start,tools)
   -- {tick,'inv_kit'} / {tick,'suit_kit'}: this client's own player's suit wares (scoped): what its inventory holds of the
   -- suit's kinds (weapon_*, engine_*, bomb_* wares: inv=ware:amount,... sorted); with suit_kit also the suit it is in: its
   -- macro, its weapons' and engines' macros (its upgrade slots, sorted) and each bomb launcher's ammunition. The suitkit
-  -- action test compares each player's suit with its own inventory (lockstep_pilot_death.h psuit_wares; X4's eject).
+  -- action test compares each player's suit with its own inventory (players/slots/pilot_death.h psuit_wares; X4's eject).
   elseif op=='inv_kit' or op=='suit_kit' then call=function()
     for _,line in ipairs({'UniverseID GetPlayerOccupiedShipID(void);',
       'size_t GetNumUpgradeSlots(UniverseID destructibleid, const char* macroname, const char* upgradetypename);',
@@ -7368,7 +7368,7 @@ function K.script(plan,start,tools)
 end
 
 -- ---------------------------------------------------------------------------------------------------------------------
--- The trade family (native_gate_ui_replay lists 'trade', bit 1024; default off; lockstep_ui_trade.h,
+-- The trade family (native_gate_ui_replay lists 'trade', bit 1024; default off; presentation/ui/menus/ui_trade.h,
 -- reports/LOCKSTEP-UI-TRADE-20261101.txt). The trade menus' world changes become events of this client's slot, for EVERY
 -- slot: every client runs them at the apply tick, in slot order and call order, through the stock function, after an
 -- authority check (what the call changes belongs to the slot's faction and is no other slot's ship), inside the slot's
@@ -7379,7 +7379,7 @@ end
 X4LAN_UI_TRADE={}
 local T=X4LAN_UI_TRADE
 T.OP_LUA,T.OP_FFI=0x58,0x59
--- The wire's numbering (lockstep_ui_trade.h UITRADE_LUA_GLOBALS).
+-- The wire's numbering (presentation/ui/menus/ui_trade.h UITRADE_LUA_GLOBALS).
 T.GLOBALS={'AddTradeToShipQueue','TransferPlayerMoneyTo','TransferMoneyToPlayer','SetContainerWarePriceOverride','ClearContainerWarePriceOverride',
  'SetContainerStockLimitOverride','ClearContainerStockLimitOverride','SetMinBudget','SetMaxBudget','SignalObject','SetVirtualCargoMode'}
 -- The argument naming what a call changes (the ship that trades; the container whose account takes or gives, whose prices,
@@ -7781,7 +7781,7 @@ end
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- The faction family (native_gate_ui_replay lists 'faction', bit 32768; default off; needs native_gate_ui_guard;
--- lockstep_ui_faction.h, reports/LOCKSTEP-UI-FACTION-20261101.txt). The player faction's settings for every slot: blacklists,
+-- players/factions/ui_faction.h, reports/LOCKSTEP-UI-FACTION-20261101.txt). The player faction's settings for every slot: blacklists,
 -- fight rules, trade rules (create, update, remove, the faction's defaults, a controllable's own), default responses to
 -- signals (the faction's and a controllable's), the faction's build method, weapon mode and name, the player's own settings
 -- (ships and taxi wait, global loadout level, trade loop cargo reservation, illegal wares, logo, paint and clothing theme),
@@ -7795,7 +7795,7 @@ local F=X4LAN_UI_FACTION
 F.OP=0x5a
 F.STATUS_TICKS=120
 F.NOTICE_TICKS=90
--- The claimed entries in the native order (lockstep_ui_faction.h uifac_claims): the mirror the tests compare.
+-- The claimed entries in the native order (players/factions/ui_faction.h uifac_claims): the mirror the tests compare.
 F.CLAIMS={'CreateBlacklist2','UpdateBlacklist2','RemoveBlacklist','SetPlayerBlacklistDefault','SetControllableBlacklist',
  'CreateFightRule','UpdateFightRule','RemoveFightRule','SetPlayerFightRuleDefault','SetControllableFightRule',
  'CreateTradeRule','UpdateTradeRule','RemoveTradeRule','SetPlayerTradeRuleDefault',
@@ -7842,7 +7842,7 @@ end
 F.VIEW_MENUS={PlayerInfoMenu={'onShowMenu','refreshInfoFrame','onUpdate'}}
 F.VIEW_HELPER={'getBlackLists','getFightRules','updateTradeRules'}
 function F.pack(...) return {n=select('#',...),...} end   -- LuaJIT without the 5.2 extensions has no table.pack
--- Player settings per slot (native_gate_player_settings_per_slot, lockstep_player_settings.h; default off): factions mode,
+-- Player settings per slot (native_gate_player_settings_per_slot, presentation/ui/menus/player_settings.h; default off): factions mode,
 -- every slot k has its own player settings (ships and taxi wait, loadout level, cargo reservation, illegal wares, logo, paint
 -- and clothing theme). The native half holds them and makes the readers answer the owner's; this part tells it this
 -- client's slot faction (the menus' "player" in the getters by faction ID), logs its state and status, and runs the spawn
@@ -8626,13 +8626,13 @@ function RC.ship_state(tools)
 end
 -- {tick,'rp_look',STAGE,PART} (scoped, read only; the differential render test, tools/dev/render_parity.py): what this
 -- client's own view holds at a spot of the test, as counters of X4's own render statistics (gate.render_stats,
--- lockstep_render_stats.h: words since X4's start, so two readings give a rate). PART 0: 'stage=S place=SHIP|foot
+-- diagnostics/census/render_stats.h: words since X4's start, so two readings give a rate). PART 0: 'stage=S place=SHIP|foot
 -- pos=X,Y,Z rot=YAW,PITCH,ROLL sector=MACRO a=<words 0..37>'; PART 1: 'stage=S b=<words 38..74>' (two rows: one answer
 -- stays under X4's log line). pos and rot are this player's ship in its sector (metres, degrees), or its walking entity's;
 -- 'a=-' without the gate's answer (another build, an older DLL).
 RC.RENDER_SPLIT=38
 -- {tick,'rp_sound',STAGE} (scoped, read only; render_parity's audio rows): the voices X4 plays on this client now, as its
--- own last sound update left them (gate.sound_census, lockstep_sound_census.h): 'stage=S n=.. play=.. s2=.. s3=.. bad=..
+-- own last sound update left them (gate.sound_census, diagnostics/census/sound_census.h): 'stage=S n=.. play=.. s2=.. s3=.. bad=..
 -- cls=<class volumes> v=<entries>', an entry per playing voice, loudest first (RC.SOUND_MAX):
 -- name:dim:mode:flags:emitter:gain:att:vol:var:fade:filter:p:eff:d, p the distance OpenAL places it at (metres from the
 -- listener), eff its gain with X4's distance curve, d the emitter's distance in metres from this player's own ship (on

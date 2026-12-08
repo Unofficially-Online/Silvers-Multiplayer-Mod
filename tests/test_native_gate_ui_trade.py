@@ -1,4 +1,4 @@
-"""UI replay, trade family (lockstep_ui_trade.h, X4LAN_UI_TRADE in native_gate_ui_replay_core.lua; default off, stop 164).
+"""UI replay, trade family (presentation/ui/menus/ui_trade.h, X4LAN_UI_TRADE in native_gate_ui_replay_core.lua; default off, stop 164).
 
 Covers the Lua half under LuaJIT with a mocked gate and world, in both session modes (coop: every slot `player`, one wallet;
 factions: slot 2 is x4lan_player2 with its own account): the wrapped trade globals capture and nothing runs, every client
@@ -8,12 +8,13 @@ the trade computer), the docked trade's signal for every slot next to the events
 fund, the receipt and money rows, the trade view of factions mode, the scripted ops; the mirrors (family bit, ops, the
 globals, the hooked exports against the inventory and the generated table, the specs against the stock prototypes); the
 real probe arming the family on the mocked gate; the option checker and the builder. The native half is tested in C:
-src/native/engine/test_lockstep_ui_trade.h."""
+src/native/engine/presentation/ui/menus/tests/test_ui_trade.h."""
 import os
 from pathlib import Path
 import re
 import sys
 import unittest
+from native_text import code, module  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tests'))
@@ -22,10 +23,10 @@ import test_native_gate_ui_replay as uirep  # noqa: E402
 import ui_guard_inventory as inv  # noqa: E402
 
 ENGINE = ROOT/'src/native/engine'
-TRADE_H = (ENGINE/'lockstep_ui_trade.h').read_text(encoding='utf-8')
-REPLAY_H = (ENGINE/'lockstep_ui_replay.h').read_text(encoding='utf-8')
-INPUTS_H = (ENGINE/'lockstep_pilot_inputs.h').read_text(encoding='utf-8')
-TABLE = (ENGINE/'lockstep_ui_guard_table.h').read_text(encoding='utf-8')
+TRADE_H = module(ENGINE/'presentation/ui/menus/ui_trade.h')
+REPLAY_H = module(ENGINE/'presentation/ui/replay/ui_replay.h')
+INPUTS_H = module(ENGINE/'players/input/pilot_inputs.h')
+TABLE = (ENGINE/'presentation/ui/replay/ui_guard_table.h').read_text(encoding='utf-8')
 X4RE = Path(os.environ.get('X4LAN_X4RE', ROOT.parent/'x4-re'))
 
 # The world both clients share: slot 1's ship 100 (`player`), slot 2's ship 200, station 300 (slot 2's faction), station 400
@@ -112,8 +113,8 @@ class MirrorTests(unittest.TestCase):
     def test_the_family_and_its_ops_agree_everywhere(self):
         lua, _ = uirep.client()
         self.assertEqual(lua.eval('X4LAN_UI_REPLAY_CORE.FAMILY.trade'), 1024)
-        self.assertIn('UIREP_FAMILY_TRADE=1024', INPUTS_H)
-        families = sum(int(v) for v in re.search(r'UIREP_FAMILIES=([0-9|]+)', INPUTS_H).group(1).split('|'))
+        self.assertIn(code('UIREP_FAMILY_TRADE=1024'), code(INPUTS_H))
+        families = sum(int(v) for v in re.search(r'UIREP_FAMILIES=([0-9|]+)', code(INPUTS_H, True)).group(1).split('|'))
         self.assertEqual(families & 1024, 1024)   # implemented (bits: docs/LOCKSTEP-REGISTRY.txt)
         self.assertEqual(inv.TRADE, 1024)
         # the trade menu's Confirm is open to a person when the family shares its calls, and only then
@@ -129,8 +130,8 @@ class MirrorTests(unittest.TestCase):
         self.assertEqual(lua.eval('X4LAN_UI_REPLAY_CORE.families(true)'), 63)
 
     def test_what_the_family_replays_is_left_to_it_by_the_guard(self):
-        native_lua = re.findall(r'"(\w+)"', re.search(r'uitrade_lua_names\[\]=\{(.*?)\};', TRADE_H, re.S).group(1))
-        native_ffi = re.findall(r'\{"(\w+)","(\w+)"\}', re.search(r'uitrade_defs\[UITRADE_HOOKS\]=\{(.*?)\};', TRADE_H, re.S).group(1))
+        native_lua = re.findall(r'"(\w+)"', re.search(r'uitrade_lua_names\[\]=\{(.*?)\};', code(TRADE_H, True), re.S).group(1))
+        native_ffi = re.findall(r'\{"(\w+)","(\w+)"\}', re.search(r'uitrade_defs\[UITRADE_HOOKS\]=\{(.*?)\};', code(TRADE_H, True), re.S).group(1))
         lua, _ = uirep.client()
         wrapped = [n for n in lua.eval('X4LAN_UI_TRADE.GLOBALS').values() if n != 'SignalObject']
         self.assertEqual(native_lua, wrapped)
@@ -154,7 +155,7 @@ class MirrorTests(unittest.TestCase):
             self.skipTest('x4-re with the FFI prototypes not at hand (X4LAN_X4RE)')
         text = protos.read_text(encoding='utf-8')
         letter = {'UniverseID': 'I', 'TradeRuleID': 'u', 'bool': 'b', 'int32_t': 'i', 'float': 'f'}
-        for name, spec in re.findall(r'\{"(\w+)","(\w+)"\}', re.search(r'uitrade_defs\[UITRADE_HOOKS\]=\{(.*?)\};', TRADE_H, re.S).group(1)):
+        for name, spec in re.findall(r'\{"(\w+)","(\w+)"\}', re.search(r'uitrade_defs\[UITRADE_HOOKS\]=\{(.*?)\};', code(TRADE_H, True), re.S).group(1)):
             proto = re.search(rf'void {name}\((.*?)\);', text).group(1)
             args = [a.strip().rsplit(' ', 1)[0] for a in proto.split(',')]
             got = ''.join('s' if a == 'const char*' else letter[a] for a in args)

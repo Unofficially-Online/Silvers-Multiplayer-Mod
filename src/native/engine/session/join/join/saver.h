@@ -1,0 +1,514 @@
+/* Join part: arm, the capture of every table, the busy test for Path orders, the boundary.
+ * Included by session/join/join.h only. */
+
+/* ---- Arming the saver ---- */
+
+/* gate.join_arm(T, k, mask, save folder): on the UI thread (the MoveWorker), at least two ticks ahead. */
+static int join_arm(uint64_t tick, unsigned slot_k, unsigned mask, const char *folder, int mode) {
+    if (!stats.active || !accept_ui() || join_cap.state == JOIN_ARMED || join_cap.state == JOIN_WRITING ||
+        (boot_mode && boot_phase < 3) || tick <= stats.issued + 1 || tick > 0xffffffffu || !slot_k ||
+        slot_k > wire_clients || slot_k == stats.slot || !(mask >> (stats.slot - 1) & 1u) ||
+        wire_version != 3 || peer_on() || wcg.armed) {
+        return 0;
+    }
+#ifdef LOCKSTEP_ADAPTIVE
+    if (wire_adaptive) {
+        return 0;
+    }
+#endif
+    WCHAR wide[MAX_PATH];
+    if (!folder || !join_wide(folder, wide, MAX_PATH - 32)) {
+        return 0;
+    }
+    free(join_cap.lua);
+    memset(&join_cap, 0, sizeof(join_cap));
+    join_cap.tick = tick;
+    join_cap.slot_k = slot_k;
+    join_cap.mask = mask;
+    join_cap.mode = mode;
+    snprintf(join_cap.name, sizeof(join_cap.name), "j%llu", (unsigned long long)tick);
+    wcscpy(join_cap.folder, wide);
+    size_t n = wcslen(join_cap.folder);
+    if (n && join_cap.folder[n - 1] != L'\\' && join_cap.folder[n - 1] != L'/') {
+        wcscat(join_cap.folder, L"\\");
+    }
+    join_cap.mw_tls = (uintptr_t)join_tls_block();
+    join_cap.state = JOIN_ARMED;
+    (void)join_pins_pristine(); /* the file is read here, on the UI thread; the boundary answers from it */
+    if (!join_pins_baseline()) {
+        join_fail_cap(JOIN_WHY_CAPTURE, "memory");
+        return 1;
+    } /* refused at once, loudly (JOIN_RESULT) */
+    return 1;
+}
+
+/* ---- The capture of every table at T ---- */
+
+/* Which part of the table capture refused and how far it got, then the failing record (join_fault):
+ * 'tables:<part>:<site>:<ctx>/<wake>/<vec>/<md>,<record and check>'. */
+static char join_tables_why[320] = "tables";
+
+/* The AI contexts, timed wakes, wake vectors and MD heap of the director and the scheduler; 0 with
+ * join_tables_why set. */
+
+static int join_capture_tables(const join_engine *e, join_tables *t) {
+    join_keys_reset();
+    join_cap_site = 0;
+    snprintf(join_fault, sizeof(join_fault), "-");
+    const char *part = !e->director               ? "director"
+                       : !e->scheduler            ? "scheduler"
+                       : !join_capture_ctx(e, t)  ? "ctx"
+                       : !join_capture_wake(e, t) ? "wake"
+                       : !join_capture_vec(e, t)  ? "vec"
+                       : !join_capture_md(e, t)   ? "md"
+                                                  : NULL;
+    if (part) {
+        snprintf(join_tables_why, sizeof(join_tables_why), "tables:%s:%u:%u/%u/%u/%u,%s", part, join_cap_site,
+                 t->nctx, t->nwake, t->nvec, t->nmd, join_fault);
+    }
+    join_keys_reset();
+    return !part;
+}
+/* The session's view of each snapshot fixture actor at T (session/snapshot_fixture.h), so that a joiner binds
+ * what the session's gate bound. All 0 without a bound fixture. */
+static void join_capture_fixture(join_tables *t, snapshot_find_fn find, void *map) {
+    snapshot_session_views(t->gate.fixture, find, map);
+    memcpy(join_cap.fixture, t->gate.fixture, 12);
+    /* The gate's flight sample generations: the joiner registers the loaded model already seeded. A later
+     * re-seed draws from actor_seed(.., generation + 1). */
+    for (unsigned i = 0; i < 12; i++) {
+        const uint64_t g = flight_samples[i].init_generation;
+        t->gate.flight[i] = (unsigned char)(g > 255u ? 255u : g);
+    }
+}
+/* The admission: the session's flight sample generations (the joiner's registration at T + 1 keeps them). */
+static void join_admit_flight_generations(void) {
+    if (join_rx.t.version < 13) {
+        return;
+    }
+    for (unsigned i = 0; i < 12; i++) {
+        flight_samples[i].init_generation = join_rx.t.gate.flight[i];
+    }
+}
+static uint64_t join_cid_get(void); /* X4's construction ID counter, in admit.h */
+static uint64_t join_unpaused_get(void); /* the unpaused clock, in admit.h */
+
+/* The GATE record's fields at T: tick, clocks, wire, slot, the next runtime ID, the digest, the counters. */
+
+static void join_gate_fields(join_tables *t, uint64_t tick) {
+    t->gate.tick = tick;
+    t->gate.game = join_bits(stats.game);
+    t->gate.real = join_bits(stats.real);
+    t->gate.wire_version = wire_version;
+    t->gate.clients = wire_clients;
+    t->gate.lookahead = wire_lookahead;
+    t->gate.tick_hz = gate_tick_hz;
+    t->gate.slot = stats.slot;
+    t->gate.rid_next = rid_mode ? rid_next_id : 0;
+    memcpy(t->gate.digest, digest, 64);
+    t->gate.cid = join_cid_get();
+    t->gate.unpaused = join_unpaused_get();
+}
+/* The boundaries after T+1 .. T+10 that restore GRAVP: mended at T+1 and T+2, counted after. */
+#define JOIN_GRAVP_RESTORE_TICKS 10u
+
+/* ---- The step boundary ---- */
+
+/* The busy test: Path orders that step T queued after the frame's dispatch run at T+1 and are in no save, so
+ * a joiner would never run them. 1 when the list holds orders (why "path_orders:N"): the save is declined as
+ * busy and the relay asks again a few ticks later. An unreadable list does not hold the save. */
+static int join_orders_pending(char *why, size_t cap) {
+    const int64_t pending = join_pord_walk(0, join_pord_svt, join_pord_svtn);
+    if (pending <= 0) {
+        return 0;
+    }
+    join_pord_saver = pending;
+    snprintf(why, cap, "path_orders:%lld", (long long)pending);
+    return 1;
+}
+
+/* After step T (main thread, the MoveWorker joined): save, capture, start the package's writer; later
+ * boundaries take the writer's result, hold the shapes and restore what the load publishes late. Never stops
+ * the session. */
+
+static void join_boundary(uint64_t completed) {
+    join_writer_poll();
+    /* A session client: step T refreshes all shapes, step T+1 none. A joiner that plays is one too, for a
+     * later join's T. */
+    const int shape_session =
+            !join_shape_joiner || (join_rx.based && join_shape_at > join_rx.t.gate.tick + 1u);
+    if (join_shape_hold_on && shape_session && join_shape_at) {
+        if (completed + 1u == join_shape_at) {
+            const unsigned held = join_shape_forget();
+            char row[160];
+            const int n = snprintf(
+                    row, sizeof(row),
+                    "[X4LAN] NATIVE_GATE JOIN_SHAPE_RESET tick=%llu forgotten=%u resets=%u joiner=0 early=1\r\n",
+                    (unsigned long long)completed, held, join_shape_resets);
+            if (n > 0) {
+                crash_note_write(row, n < (int)sizeof(row) ? n : (int)sizeof(row) - 1);
+            }
+        } else if (completed == join_shape_at) {
+            join_shape_hold(completed, stats.game, 0);
+        }
+    }
+    if (join_shape_joiner && join_rx.based && completed == join_rx.t.gate.tick + 1) {
+        join_shape_reset(completed);
+    } else if (join_shape_at && completed == join_shape_at + 1) {
+        join_shape_reset(completed);
+        join_shape_at = 0;
+    }
+    join_t1_probe(completed, stats.game); /* both sides: the linear models after step T+1 */
+    if (join_rx.based && join_rx.admitted) {
+        join_shgr_late(completed); /* the joiner: SHGR's groups made since the admission */
+    }
+    if (join_watch.armed && (completed == join_watch.tick + 1 || completed == join_watch.tick + 2)) {
+        join_ai_watch_dump(completed == join_watch.tick + 1 ? 't' : 'u', completed);
+    }
+    join_watch_probe(completed); /* both sides: the watched objects after T+1, T+2 (diagnostic) */
+    /* Version 13: the low-attention published poses back after the load's publication; some land after
+     * T+2. */
+    if (join_rx.based && join_rx.t.version >= 13 && completed > join_rx.t.gate.tick &&
+        completed <= join_rx.t.gate.tick + JOIN_GRAVP_RESTORE_TICKS) {
+        join_gravp_step = (uint32_t)(completed - join_rx.t.gate.tick);
+        if (join_gravp_step <= JOIN_GRAVP_LOAD_STEPS) {
+            join_gravd_keep_apply(); /* the cached parents first: the poses' restore reads them */
+        }
+        join_gravp_restore();
+        join_gravp_step = 0;
+    }
+    if (join_rx.based && join_rx.t.version >= 13 &&
+        (completed == join_rx.t.gate.tick + 1 || completed == join_rx.t.gate.tick + 2)) {
+        join_shoot_late_probe(completed == join_rx.t.gate.tick + 1
+                                      ? 0u
+                                      : 1u); /* version 13: SHOOT's controllers missing at the admission */
+    }
+    if (join_cap.state != JOIN_ARMED || completed != join_cap.tick) {
+        if (join_cap.state == JOIN_ARMED && completed > join_cap.tick) {
+            join_fail_cap(JOIN_WHY_NOT_ARMED, "tick_passed");
+        }
+        return;
+    }
+    LARGE_INTEGER t0, t1, t2, f;
+    QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&t0);
+    join_tables t;
+    memset(&t, 0, sizeof(t));
+    join_gate_fields(&t, completed);
+    unsigned unsupported = join_audit(&t);
+    if (unsupported && join_cap.mode == JOIN_STRICT) {
+        join_tables_free(&t);
+        join_fail_cap(JOIN_WHY_UNSUPPORTED, "strict");
+        return;
+    }
+    if (unsupported) {
+        t.flags |= 1u;
+    }
+    {
+        char why[48];
+        if (!join_pins_check(why, sizeof(why))) {
+            join_tables_free(&t);
+            join_fail_cap(JOIN_WHY_CAPTURE, why);
+            return;
+        }
+    }
+    if (*(volatile int *)(X4P(JOIN_SAVE_COUNTDOWN))) {
+        join_tables_free(&t);
+        join_fail_cap(JOIN_WHY_BUSY, "engine_save_pending");
+        return;
+    }
+    /* SETA (session/seta.h) is no part of a package: a joiner starts at rest, so the session must be at rest
+     * too. */
+    if (seta_armed && !seta_at_rest()) {
+        join_tables_free(&t);
+        join_fail_cap(JOIN_WHY_BUSY, "seta");
+        return;
+    }
+    {
+        char why[48];
+        if (join_orders_pending(why, sizeof(why))) {
+            join_tables_free(&t);
+            join_fail_cap(JOIN_WHY_BUSY, why);
+            return;
+        }
+    }
+    join_cap.possible = (unsigned)((join_possible_fn)(X4P(JOIN_SAVE_POSSIBLE)))(X4P(JOIN_SAVE_GAME), 0);
+    if (join_cap.possible != 1) {
+        join_tables_free(&t);
+        join_fail_cap(JOIN_WHY_NOT_POSSIBLE, "is_saving_possible");
+        return;
+    }
+    WCHAR dir[MAX_PATH], path[MAX_PATH];
+    if (join_cap.lua && join_cap.lua_len) {
+        t.lua = malloc(join_cap.lua_len);
+        if (!t.lua) {
+            join_tables_free(&t);
+            join_fail_cap(JOIN_WHY_CAPTURE, "memory");
+            return;
+        }
+        memcpy(t.lua, join_cap.lua, join_cap.lua_len);
+        t.lua_len = join_cap.lua_len;
+        t.nlua = join_cap.nlua;
+    }
+    if (_snwprintf(dir, MAX_PATH, L"%lsmpjoin", join_cap.folder) < 0 ||
+        (!CreateDirectoryW(dir, NULL) && GetLastError() != ERROR_ALREADY_EXISTS)) {
+        join_tables_free(&t);
+        join_fail_cap(JOIN_WHY_PACKAGE_WRITE, "mpjoin_folder");
+        return;
+    }
+    if (*(volatile unsigned char *)(X4P(JOIN_SAVE_MODIFIED))) {
+        *(volatile unsigned char *)(X4P(JOIN_SAVE_MODIFIED)) = 0;
+        join_cap.modified_cleared = 1;
+    }
+    char file[48], title[48];
+    snprintf(file, sizeof(file), "mpjoin\\%s", join_cap.name);
+    snprintf(title, sizeof(title), "MP join %llu", (unsigned long long)completed);
+    join_cuei_bp_arm();
+    /* Two ways to write the save. 0, the default: X4 writes it raw and the writer thread gzips it
+     * (join_save_gzip). native_gate_join_save_level > 0: X4 compresses at that deflate level
+     * (join_save_leveled). */
+    int saved;
+    if (join_save_level > 0) {
+        saved = join_save_leveled(file, title);
+    } else {
+        /* X4 writes the join save raw; the writer thread compresses it. The option byte is X4's again right
+         * after the save. */
+        volatile unsigned char *compress = (volatile unsigned char *)X4P(JOIN_SAVE_COMPRESS);
+        const unsigned char compress_was = *compress;
+        if (compress_was == 1) {
+            *compress = 0;
+        }
+        saved = join_save_with_worker_tls(file, title);
+        if (compress_was == 1) {
+            *compress = 1;
+        }
+    }
+    join_cuei_bp_disarm();
+    QueryPerformanceCounter(&t1);
+    join_cap.save_us = (uint64_t)((t1.QuadPart - t0.QuadPart) * 1000000 / f.QuadPart);
+    memset(join_cap_phase_us, 0, sizeof(join_cap_phase_us));
+    join_cap_phase_us[0] = join_cap.save_us;
+    LARGE_INTEGER tp = t1;
+#define JOIN_CAP_PHASE(i)                                                                        \
+    do {                                                                                         \
+        LARGE_INTEGER now_;                                                                      \
+        QueryPerformanceCounter(&now_);                                                          \
+        join_cap_phase_us[i] = (uint64_t)((now_.QuadPart - tp.QuadPart) * 1000000 / f.QuadPart); \
+        tp = now_;                                                                               \
+    } while (0)
+    if (!saved) {
+        join_tables_free(&t);
+        join_fail_cap(JOIN_WHY_SAVE_FAILED, "engine_save");
+        return;
+    }
+    /* The plain .xml, the usual case: its SHA-256 is the .xml.gz's, which the writer thread makes. Else X4's
+     * .xml.gz. */
+    WCHAR raw[MAX_PATH], gz[MAX_PATH];
+    int found = 0, has_raw = 0;
+    if (_snwprintf(raw, MAX_PATH, L"%ls\\%hs.xml", dir, join_cap.name) < 0 ||
+        _snwprintf(gz, MAX_PATH, L"%ls\\%hs.xml.gz", dir, join_cap.name) < 0) {
+        join_tables_free(&t);
+        join_fail_cap(JOIN_WHY_FILE_MISSING, "save_file");
+        return;
+    }
+    if (GetFileAttributesW(raw) != INVALID_FILE_ATTRIBUTES) {
+        found = has_raw = 1;
+    } else {
+        found = join_file_sha(gz, t.save_sha, &t.save_bytes);
+    }
+    if (!found) {
+        join_tables_free(&t);
+        join_fail_cap(JOIN_WHY_FILE_MISSING, "save_file");
+        return;
+    }
+    memcpy(join_cap.save_sha, t.save_sha, 32);
+    join_cap.save_bytes = t.save_bytes;
+    {
+        join_engine e = join_engine_get();
+        if (!join_capture_tables(&e, &t)) {
+            join_tables_free(&t);
+            join_fail_cap(JOIN_WHY_CAPTURE, join_tables_why);
+            return;
+        }
+    }
+    JOIN_CAP_PHASE(1);
+    if (!join_capture_ids(&t)) {
+        join_tables_free(&t);
+        join_fail_cap(JOIN_WHY_CAPTURE, "identities");
+        return;
+    }
+    JOIN_CAP_PHASE(2);
+    t.cuei = join_cuei_pending;
+    t.ncuei = join_cuei_npending;
+    join_cuei_pending = NULL;
+    join_cuei_npending = 0; /* read inside the save (CUEI) */
+    join_cuei_cap = t.ncuei;
+    if (!join_capture_gone(&t, (world_hash_find_fn)(X4P(0xced70)), *(void **)(X4P(0x6cf1500)))) {
+        join_tables_free(&t);
+        join_fail_cap(JOIN_WHY_CAPTURE, "gone");
+        return;
+    }
+    JOIN_CAP_PHASE(3);
+    join_capture_fixture(&t, (snapshot_find_fn)(X4P(0xced70)), *(void **)(X4P(0x6cf1500)));
+    JOIN_CAP_PHASE(4);
+    /* The world side table: what the save rounds or omits (session/join/join_world.h). */
+    snprintf(join_fault, sizeof(join_fault), "-");
+    t.version = JOIN_PACKAGE_VERSION;
+    if (!join_capture_world(&t, stats.game)) {
+        char why[320];
+        snprintf(why, sizeof(why), "world:%s", join_fault);
+        join_tables_free(&t);
+        join_fail_cap(JOIN_WHY_CAPTURE, why);
+        return;
+    }
+    join_cap.health = t.nhealth;
+    join_cap.pose = t.npose;
+    join_cap.shield = t.nshield;
+    join_cap.nav = t.nnav;
+    join_cap.attn = t.nattn;
+    join_cap.keys = t.nkeys;
+    join_cap.path = t.npath;
+    join_cap.region = t.nregion;
+    join_cap.flight = t.nflight;
+    join_cap.spline = t.nspline;
+    join_cap.agent = t.nagent;
+    join_cap.route = t.nroute;
+    join_cap.param = t.nparam;
+    join_cap.dock = t.ndock;
+    join_cap.steer = t.nsteer;
+    join_cap.steerpt = t.nsteerpt;
+    join_cap.solver = t.nsolver;
+    join_cap.bullet = t.nbullet;
+    join_cap.grav = t.ngrav;
+    join_cap.gravc = t.ngravc;
+    join_cap.gravs = t.ngravs;
+    join_cap.splm = t.nsplm;
+    join_cap.splme = t.nsplme;
+    join_cap.splmseg = t.nsplmseg;
+    join_cap.gravn = t.ngravn;
+    join_cap.gravp = t.ngravp;
+    join_cap.gravq = t.ngravq;
+    join_cap.jobe = t.njobe;
+    join_cap.evqt = t.nevqt;
+    join_cap.gravd = t.ngravd;
+    join_cap.viewk = t.nviewk;
+    join_cap.viewkc = t.nviewkc;
+    join_cap.viewf = t.nviewf;
+    join_cap.viewp = t.nviewp;
+    join_cap.shoot = t.nshoot;
+    join_cap.attk = t.nattk;
+    join_cap.livef = t.nlivef;
+    join_cap.spec = t.nspec;
+    join_cap.navc = t.nnavc;
+    join_cap.jobs = t.njobs;
+    join_cap.gone = t.ngone;
+    join_cap.body = t.nbody;
+    join_cap.bupd = t.nbupd;
+    join_cap.ldc = t.nldc;
+    join_cap.navt = t.nnavt;
+    join_cap.nmesh = t.nnmesh;
+    join_cap.noct = t.nnoct;
+    join_cap.agtt = t.nagtt;
+    join_cap.agcb = t.nagcb;
+    join_cap.pbnk = t.npbnk;
+    join_cap.pend = t.npend;
+    join_cap.gravb = t.ngravb;
+    join_cap.viewl = t.nviewl;
+    join_cap.ikv = t.nikv;
+    join_cap.rcnt = t.nrcnt;
+    join_cap.ecos = t.necos;
+    join_cap.shpw = t.nshpw;
+    join_cap.trdn = t.ntrdn;
+    join_cap.npca = t.nnpca;
+    join_cap.jobg = t.njobg;
+    join_cap.code = t.ncode;
+    join_cap.engr = t.nengr;
+    join_cap.shgr = t.nshgr;
+    join_cap.bnds = t.nbnds;
+    join_cap.omgs = t.nomgs;
+    join_cap.resv = t.nresv;
+    join_cap.pcsv = t.npcsv;
+    join_cap.conn = t.nconn;
+    join_cap.warp = t.nwarp;
+    join_cap.ares = t.nares;
+    join_cap.lstn = t.nlstn;
+    join_cap.undk = t.nundk;
+    join_cap.srcs = t.nsrcs;
+    join_cap.fobj = t.nfobj;
+    join_cap.anis = t.nanis;
+    join_cap.anil = t.nanil;
+    join_cap.zref = t.nzref;
+    join_cap.sref = t.nsref;
+    join_cap.pmod = t.npmod;
+    join_cap.need = t.nneed;
+    join_cap.acct = t.nacct;
+    join_cap.kids = t.nkids;
+    join_cap.door = t.ndoor;
+    join_cap.dron = t.ndron;
+    join_cap.refp = t.nrefp;
+    join_cap.spwn = t.nspwn;
+    join_cap.dkey = t.ndkey;
+    join_cap.defr = t.ndefr;
+    join_cap.bclk = t.nbclk;
+    join_cap.hwcf = t.nhwcf;
+    join_cap.turt = t.nturt;
+    join_cap.smov = t.nsmov;
+    join_cap.bayf = t.nbayf;
+    JOIN_CAP_PHASE(5);
+    QueryPerformanceCounter(&t2);
+    t.gate.save_us = join_cap.save_us;
+    t.gate.capture_us = (uint64_t)((t2.QuadPart - t1.QuadPart) * 1000000 / f.QuadPart);
+    /* The portable key of the SAVED record is the worker's: join_package_build computes it from the
+     * tables. */
+    if (t.version != JOIN_PACKAGE_VERSION) {
+        join_tables_free(&t);
+        join_fail_cap(JOIN_WHY_PACKAGE_WRITE, "build");
+        return;
+    }
+    if (_snwprintf(path, MAX_PATH, L"%ls\\%hs.x4join", dir, join_cap.name) < 0) {
+        join_tables_free(&t);
+        join_fail_cap(JOIN_WHY_PACKAGE_WRITE, "write");
+        return;
+    }
+    join_cap.capture_us = t.gate.capture_us;
+    InterlockedExchange(&world_record_full_next,
+                        1); /* the T+1 census whole (world_record_write), as the joiner's first */
+    if (join_writer_start(path, &t, has_raw ? raw : NULL, gz)) {
+        join_cap.state = JOIN_WRITING; /* the SAVED record follows once the files are complete */
+    } else {
+        if (has_raw) {
+            if (!join_save_gzip(raw, gz, t.save_sha, &t.save_bytes)) {
+                join_tables_free(&t);
+                join_fail_cap(JOIN_WHY_PACKAGE_WRITE, "gzip");
+                return;
+            }
+            memcpy(join_cap.save_sha, t.save_sha, 32);
+            join_cap.save_bytes = t.save_bytes;
+        }
+        join_buf b = {0};
+        if (!join_package_build(&t, &b)) {
+            free(b.data);
+            join_tables_free(&t);
+            join_fail_cap(JOIN_WHY_PACKAGE_WRITE, "build");
+            return;
+        }
+        if (!join_file_write(path, b.data, b.size)) {
+            free(b.data);
+            join_tables_free(&t);
+            join_fail_cap(JOIN_WHY_PACKAGE_WRITE, "write");
+            return;
+        }
+        lockstep_sha256(b.data, b.size, join_cap.package_sha);
+        join_cap.package_bytes = b.size;
+        memcpy(join_cap.portable, t.gate.portable, 16);
+        join_cap.state = JOIN_DONE;
+        free(b.data);
+    }
+    JOIN_CAP_PHASE(6);
+#undef JOIN_CAP_PHASE
+    join_tables_free(&t);
+    join_t1_arm(completed);
+    join_watch_arm(completed);
+    join_ai_watch_dump('s', completed);
+    join_job_watch_dump('s'); /* the capture listed the linear models' targets at T */
+}

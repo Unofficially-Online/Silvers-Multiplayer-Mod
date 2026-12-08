@@ -1,5 +1,5 @@
 """The kept unwinds of the gate's stack walks (native_gate_unwind_fast): probe arming, refusals and the status row
-(LuaJIT, mock gate: synthetic). The recipes themselves are covered by src/native/engine/test_lockstep_unwind.h (real walks
+(LuaJIT, mock gate: synthetic). The recipes themselves are covered by src/native/engine/x4/tests/test_unwind.h (real walks
 of the test program's own stack through stubs); no X4 is involved here."""
 from pathlib import Path
 import sys

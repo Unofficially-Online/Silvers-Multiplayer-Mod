@@ -114,9 +114,9 @@ creation; (2) MD setup_gamestarts X4ep1_Gamestart_Trade pays its build plot, doc
 (loadout ref), gives the scout an AI pilot, hires manager/engineer/defence officers with transfers, fills units;
 (3) MD gs_trade marks trade offers/stations known; (4) the start location is that station's docking bay with the
 player on foot. Path to class c, not built here: an identity/construction step that creates the factory for slot
-k's faction from a fixed module plan (the construction agent's plan commit, lockstep_ui_construct.h) with the
+k's faction from a fixed module plan (the construction agent's plan commit, presentation/ui/menus/ui_construct.h) with the
 paid plot, a create step for the transporter, control entities and units, each listed in the plan; plus slot k
-starting on foot (lockstep_pilot_foot_slots.h K2) or an explicit "start in the ship" variant. It cannot be the
+starting on foot (players/on_foot/pilot_foot_slots.h K2) or an explicit "start in the ship" variant. It cannot be the
 session base yet either: the capture needs the player in a ship (on-foot capture = follow-up). Refused at setup:
   spec ... --start 2=x4ep1_gamestart_trade -> "slot 2: start x4ep1_gamestart_trade is class b: player-owned station
   station_gen_factory_base_01_macro (location); god station ...; MD base/md/gs_trade.xml Start ...; MD
@@ -150,7 +150,7 @@ digest), applied by MD on every client at the same gated tick after the relation
   research     added (per ware)                              player faction only: omit
   map uncover  the start's sectors (class c): known_sector    player faction's knowledge only: omit
                per sector, then known runs the stock library
-  inventory    the player entity P_k of slot k is not reachable from MD (lockstep_pilot_slots.h): omit (both)
+  inventory    the player entity P_k of slot k is not reachable from MD (players/slots/pilot_slots.h): omit (both)
   presentation not applied, listed by spec (encyclopedia, paint theme, character, intro)
 A part that cannot be applied must be named in --omit K=parts; without it the start is refused naming slot, start,
 mode and parts ("parts blueprints, inventory, known, research cannot be applied for slot 2 in factions mode; name
@@ -225,7 +225,7 @@ Open:
   - the base start's exact stock position (the fixture capture warps player.ship to 0/100 km/0 of its sector);
   - a fixture-free session save (the census stack is anchored on the 12-ship fixture today);
   - hulls in more sectors than are covered: the builder's sector check applies (two sectors, or view scenes);
-  - presentation parts (paint theme belongs to lockstep_player_settings.h; encyclopedia, character).
+  - presentation parts (paint theme belongs to presentation/ui/menus/player_settings.h; encyclopedia, character).
 
 9. LIVE TESTS FOR THE COORDINATOR (no people; X4 closed; one lane capture, then the usual N-lane runs)
 Common: export X4LAN_GAME_LIBRARIES=<x4-re>/gamelibs/resolved X4LAN_GAME_SCRIPTS=<x4-re>/gamescripts/resolved;
@@ -303,7 +303,7 @@ Cause: not proven by these logs. Not the start's own world: no fight MD, cluster
   PlayerController path; pc3, script piloting of the creative scout with the 29 Oct stack, passed 602 ticks) and the
   fight start's slower Paranid fighter in that corridor.
 Best lead: with script (or non-stock wire) piloting, controls are parked and the occupied ship's Agent flies it through
-  its Steering model: the one Steering model in this session without the fixture coverage of lockstep_flight.h. A
+  its Steering model: the one Steering model in this session without the fixture coverage of determinism/flight/flight.h. A
   fixture's model gets keyed constructor draws (+0x33c/+0x340, native_gate_steering_init), its avoidance cache rebuilt
   on every admitted update (avoidance_refresh: "otherwise their stale geometry depends on asynchronous Gravidar
   publication") and full updates (flight_full); a non-fixture model gets the keyed actor_all stream only and keeps the
@@ -394,7 +394,7 @@ What money means for a faction (game data, read-only): scriptproperties faction.
   <color>, offered for every faction); NPC factions are infinite sources and sinks (stock MD pays fees to faction.ownerless
   and mints from it). Our pool library had no account: the native probe of 26 Oct already read hasownaccount 0 and garbage
   money (docs/PLAYER-FACTIONS.txt), and the L2 session save lists an <account> under `player` only.
-How per-player money is represented in this mod today: the lockstep trade family (lockstep_ui_trade.h, LOCKSTEP-UI-TRADE
+How per-player money is represented in this mod today: the lockstep trade family (presentation/ui/menus/ui_trade.h, LOCKSTEP-UI-TRADE
   section 1) runs slot k's calls with g_PlayerFaction = x4lan_player<k>, so slot k pays from and is paid into its faction's
   OWN account (faction+0x280 -> +0x2e0); its receipt prints n for a faction without one and never reads the dummy (whose
   getter draws from the thread RNG). Coop: the one `player` account. (The 7.x market arena, md/x4lan_trade.xml, not lockstep,

@@ -1,0 +1,52 @@
+# Foot doors: history
+
+What was found, and why the code is the way it is. The module: `players/on_foot/pilot_foot_doors.h`, a part of the
+foot bodies' room change (`pilot_foot_body.h`). Newest last.
+
+## How X4 opens a door (9.00, pinned)
+
+A station's doors are parts tagged `door trigger_nearby` (a corridor's door_01, a dock bay's transporter booth,
+interiors_arg_airlock_01_body: two door halves, ConnectionForanim_door_left/right), with the animations deactivated,
+activating, active, deactivating. The tag sets bit 34 of the connection's flags (+0xf0; the template reader
+0x889cb0, the tag's value in the global 0x395cf48); bit 35 means the tag is on the part or above it.
+
+U::Player's own update (0x7113e0, Player vtable slot 674), which X4 runs for every player object every frame, keeps
+the player's list of interactables (+0x8a698: the containers near it at attention 9, 0x739a80) and then walks every
+trigger of them (0x73a0f0). For each trigger it asks whether anyone stands at it: the entities of the container's
+registries (the station's, the module's, the ship's rooms, the trigger's room: class 0x2c entities with +0x68 == 0),
+each given to 0x739e30(_, entity, component, trigger) at four calls (0x73a4fe, 0x73a5e0, 0x73a7f3, 0x73a89c).
+
+0x739e30 refuses an entity flagged 0x200 (+0x3d0) and an NPC (class 0x48) without the flag 0x40: crew at a post open
+doors, idle people and the players' stand-in figures do not. It asks the trigger's own filter (+0x48; 0x558740 with
+trigger +0x20), wants the entity in the trigger's room (0x75b5f0 against the trigger component's room), and then its
+place in the component (0x3dde10) inside a cylinder round the trigger's box (trigger +8: half sizes +0, centre +0x10,
+radius +0x30, height +0x34). Someone there: a trigger at rest (state 4) is activated (TriggerAnimationEvent 4 to the
+room, 0x73a9e0) and stays open. Nobody: an open one (state 2) is deactivated (0x23).
+
+## 21 Nov 2026: no door opened for players 2..N
+
+A walking slot's player is in none of those registries: its parent is the gate's upward pointer
+(`pilot_foot_body.h`). So no door ever opened for players 2..N. In a playtest player 2 stood at the closed door of a
+transporter booth. Its stand-in figure beside it opens nothing either, being an NPC without a post.
+
+## The fix
+
+0x739e30's entry jumps to a wrapper. Re-pointing the four calls one by one was not possible: two of them cross a
+16-byte block, and a run found the module not installed. The four calls in 0x73a0f0 are the function's only callers.
+
+The wrapper runs X4's answer for the entity it asks about, through a trampoline (the entry's first instruction
+`mov [rsp+8],rcx`, then a jump to the rest of X4's code). When X4's answer is no, it runs X4's test for each walking
+slot's player: the flag 0x200, the trigger's own filter (0x558740 when +0x48 is set), the room (X4's 0x75b5f0 for the
+player and for the trigger's component; the gate keeps the player's upward pointer at the room it walks in), and the
+cylinder, with the player's place in the component from GetTransformRelativeTo at the game's time (0x3db8a0, as
+gate.pilot_foot_place reads it).
+
+X4's own test with the slot's player as the entity answered no for every one of 125,000 asks with player 2 at the
+booth's door: its place comes from 0x3dde10, which does not see the slot's player where it walks (it is off the tree).
+
+The answer for one trigger is kept for the rest of that tick's walk of it (same component, trigger and tick): the
+slots do not move within the pass. All of it runs where X4 runs it, on every client at the same tick, from
+simulation state only.
+
+Status (the bodies row): `doors=installed/asks/slot asks/opened/other room/far`; opened counts a trigger nobody else
+stood at, held by a slot's player.

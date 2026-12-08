@@ -1,4 +1,4 @@
-"""Frame pacing as shown, from RENDER_PACE rows (lockstep_render_display.h): python tools/dev/render_pace.py LOG [first last]
+"""Frame pacing as shown, from RENDER_PACE rows (presentation/render/render_display.h): python tools/dev/render_pace.py LOG [first last]
 Pools the per-window rows (w_*) of the ticks first..last: frames, mean interval (steps), the drawn speed (advance over real
 interval) per window p10/p50/p90 -> medians and their spread, judder rms (frames-weighted), advance mean and sd (pooled when the
 rows carry w_adv_mean_x1000), stalls."""

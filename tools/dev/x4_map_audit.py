@@ -1,7 +1,7 @@
 """Audit the Windows gate sources for addresses computed as a base plus a 9.00 distance (no X4 needed).
 
 The gate names X4 9.00 RVAs; X4P/X4B map each one to the running build through its rows in
-src/native/engine/lockstep_build_table.h (lockstep_builds.h). A later build moves each data object, and each of a few
+src/native/engine/x4/build_table.h (x4/builds.h). A later build moves each data object, and each of a few
 .text segments, by its own delta. An address computed from a mapped base plus a 9.00 distance (or a distance between
 two 9.00 RVAs) is right only while both ends move alike. Two such bugs reached play: path_det_admits took the
 PlayerController's vtable as the NavigationController's plus their 9.00 distance (4064 bytes off on the hotfix: no
@@ -28,15 +28,16 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 import lockstep_linux_map as L  # noqa: E402
+import native_tree as T  # noqa: E402
 
 ENGINE = ROOT / 'src/native/engine'
-TABLE = ENGINE / 'lockstep_build_table.h'
-SKIP = {'lockstep_build_table.h', 'lockstep_builds.h', 'lockstep_builds_linux.h'}
+TABLE = ENGINE / 'x4/build_table.h'
+SKIP = {'x4/build_table.h', 'x4/builds.h', 'x4/builds_linux.h'}
 TEXT_END = 0x1bc1000      # .rdata's start in every accepted build: below it .text
 IMAGE_SPAN = 0x6fa9000
 # (file, check, code fragment): reviewed, not the bug class
 ALLOWED = {
-    ('lockstep_join_world.h', 'minus', 'at-JOIN_EVQ_ROOT'): "the test fixture's head (join_evq_head_test); the game's path maps at itself",
+    ('session/join/join_world/events.h', 'minus', 'at-JOIN_EVQ_ROOT'): "the test fixture's head (join_evq_head_test); the game's path maps at itself",
 }
 STRING = re.compile(r'"(?:[^"\\\n]|\\.)*"')
 CAST = r'(?:\(\s*(?:const\s+)?(?:uintptr_t|intptr_t|size_t|uint32_t|int32_t|int64_t|uint64_t|unsigned(?:\s+char)?(?:\s*\*)?|char\s*\*)\s*\)\s*)'
@@ -201,8 +202,8 @@ def audit(sources, rows, macros=None):
 
 
 def gate_sources():
-    files = sorted(ENGINE.glob('lockstep_*.h')) + [ENGINE / 'lockstep_gate.c']
-    return {f.name: f.read_text(encoding='utf-8', errors='replace') for f in files if f.name not in SKIP}
+    return {T.relative(f): f.read_text(encoding='utf-8', errors='replace') for f in T.gate_sources()
+            if T.relative(f) not in SKIP}
 
 
 def main():

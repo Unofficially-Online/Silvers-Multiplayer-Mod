@@ -30,7 +30,7 @@ what is written here; a change to a contract is a change to this file first.
 - The page: `tools/dev/native_gate_lobby.lua`; the in-session page: the `mp_menu` block of
   `tools/dev/native_gate_probe.lua` ("Multiplayer session").
 - The NAT work of 1 Nov (report `reports/LOCKSTEP-NAT-TRAVERSAL-20261101.txt`): a C core with PCP, NAT-PMP and UPnP
-  IGD codecs (`src/native/engine/lockstep_nat*.h`, not wired), the relay-side NGNAT/1 rendezvous, and loopback fakes
+  IGD codecs (`src/native/engine/core/net/nat*.h`, not wired), the relay-side NGNAT/1 rendezvous, and loopback fakes
   `tools/dev/nat_fake_gateway.py` for tests.
 - Sessions: one session save every client loads (`x4ls new-session` makes it on one PC with a capture client; X4's
   new game is not reproducible across PCs, the save is). The play overlay is built from the save
@@ -288,7 +288,7 @@ asks the master's probe and listens for the UDP datagram. Everything has fakes i
 ### Datagram sizes (package 2, 23 Nov)
 
 Measured with the relay's own `Barrier` code and maximal blobs (`tests/test_netplay_nat.py`, `DatagramSizes`; no
-X4, no network), and read from `lockstep_wire.h` and `docs/LOCKSTEP-NSLOT-WIRE.txt`. UDP payload bytes:
+X4, no network), and read from `core/net/wire.h` and `docs/LOCKSTEP-NSLOT-WIRE.txt`. UDP payload bytes:
 
 | Datagram | What bounds it | Largest |
 |---|---|---|
@@ -296,6 +296,7 @@ X4, no network), and read from `lockstep_wire.h` and `docs/LOCKSTEP-NSLOT-WIRE.t
 | `NGGO\|3/4` relay to client (permit) | about 45 bytes of head plus, per player, 1 + its blob (at most 480 hex); the client reads up to `GATE_PERMIT_MAX` 8192 (stop 8 at that size) | at tick 2, full blobs: N=2 1007, N=3 1488, N=8 3893; +1 byte per further tick digit; `NGGO\|5` about 30 more; `--wire-crypto` adds 64*(N+1)+33 (N=2 1245, N=8 4521) |
 | NGNAT/1 rendezvous | requests padded to 256, refused above 512, replies never larger than the request | 512 |
 | `NGPADDR`, `NGJOINSTATE`, `NGPING`, `NGSTOP`, `NGDROP` | fixed fields (`NGPADDR` 22 bytes per player) | under 300 |
+| `NGLEAVE`, `NGBUSY` client to relay | fixed fields; the relay takes at most 96 (`NGBUSY`: a client inside a step of 3 s or more, once a second, so the relay holds it past the stall drop for up to 2 minutes; `BUSY_FRESH_S` in `tools/dev/native_gate_relay.py`) | under 96 |
 
 Nothing but the blobs limits a permit: it carries every player's input blob of one tick. Reports always fit in
 1200 bytes. A permit exceeds 1200 bytes when one tick's blobs together pass about 1150 hex characters: three or more
@@ -1031,7 +1032,7 @@ simulation, the wire or the declared state reads it.
   step, the mismatch count, the first differing step, whether they differ now, every client's first 8 hex digits of
   that step's digest, the protocol 5 round trips (p90, ms) and the window k and pilot delay. Not with `--wire-crypto`
   (the view then says "sync unknown"). Older gates ignore the datagram (protocols 4 and 5 drop what they do not know).
-- **The gate** keeps the last one as text (`lockstep_sync_view.h`, taken in `lookahead_datagram` and `adapt_datagram`
+- **The gate** keeps the last one as text (`core/net/sync_view.h`, taken in `lookahead_datagram` and `adapt_datagram`
   before any permit parsing: a malformed one is counted and dropped) and `gate.sync_view()` returns
   `age_ms=.. count=.. refused=.. view=<fields>` (nil before the first). Windows and Linux gates alike.
 - **The lines** (`tools/dev/native_gate_syncview.lua`, `ui/native_gate_syncview.lua` in every session overlay):
@@ -1692,7 +1693,7 @@ that write.
 
 **Where a client froze (4 Dec):** the relay's `STALL` and `DROP` notices end with `at=`, the relay's wall clock in UTC
 (`2026-12-04T11:32:05.123Z`), also in `native-barrier.json` (`stalls`, `drops`). On the client the step watch
-(`native_gate_step_watch`, on by default: 2000 ms; `lockstep_step_watch.h`) writes `STEP_HANG` lines into
+(`native_gate_step_watch`, on by default: 2000 ms; `diagnostics/watches/step_watch.h`) writes `STEP_HANG` lines into
 `x4lan-crash.txt` and the X4 log when X4 holds the main thread 2 s or longer while the gate runs (a step, a drawn frame
 or X4's main loop, never the gate's own relay wait): the tick, `at=` in the same form, where (`frame`: X4's frame;
 `loop`: X4's main loop between frames; `gate`: the gate's own code, such as a periodic save), X4's teardown flag and

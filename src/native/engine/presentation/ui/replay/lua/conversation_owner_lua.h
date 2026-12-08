@@ -1,0 +1,70 @@
+/* Conversation owner, Lua surface: arming, the tick's frame, a slot's take and may, the status, hot join.
+ * The probe arms presentation/ui/replay/conversation_owner.h; the replay core takes it for a slot.
+ * Turn on: native_gate_conversation_slots, native_gate_conversation_ends (on in every session).
+ * History: docs/native/history/conversation_owner.md */
+
+/* Entry points (UI thread).
+ *   lua_conversation_owner(1)          the probe, before the first tick; 1 armed
+ *   lua_conversation_ends(1)           the probe, after it: a finished event in the ticks after its owner's
+ *                                      release is that owner's
+ *   lua_conversation_owner_frame()     the probe, once per tick in its frame: the owner, 0 nobody; -1 when a
+ *                                      dispatch slot is not ours any more
+ *   lua_conversation_owner_take(k, a)  tools/dev/native_gate_ui_replay_core.lua, at the apply of slot k's
+ *                                      replayed start (a = 1: an answer's grace); 1 taken, 0 busy
+ *   lua_conversation_owner_may(k)      the replay core, at the apply
+ *   lua_conversation_owner_status()    the probe, the replay core and the bots: CONVERSATION_OWNER
+ *   lua_conversation_owner_state(), lua_conversation_owner_restore(text)
+ *                                      the probe: hot join's state and its restore */
+
+/* ---- Lua bindings ---- */
+
+static int lua_conversation_owner(lua_State *L) {
+    p_lua_pushnumber(L, p_lua_tonumber(L, 1) == 1.0 && accept_ui() && cvo_arm());
+    return 1;
+}
+static int lua_conversation_ends(lua_State *L) {
+    p_lua_pushnumber(L, p_lua_tonumber(L, 1) == 1.0 && accept_ui() && cvo_ends_arm());
+    return 1;
+}
+static int lua_conversation_owner_frame(lua_State *L) {
+    const int ok = accept_ui() && cvo_check();
+    p_lua_pushnumber(L, ok ? (double)cvo_frame(stats.issued) : -1.0);
+    return 1;
+}
+static int lua_conversation_owner_take(lua_State *L) {
+    const double slot = p_lua_tonumber(L, 1);
+    const unsigned grace = p_lua_tonumber(L, 2) == 1.0
+                                   ? CVO_ANSWER_GRACE
+                                   : CVO_GRACE; /* gate.conversation_owner_take(slot, 1): an answer's */
+    p_lua_pushnumber(L, accept_ui() && isfinite(slot) && slot >= 1 && slot <= PILOT_SLOTS &&
+                                floor(slot) == slot && cvo_take_for((unsigned)slot, stats.issued, grace));
+    return 1;
+}
+static int lua_conversation_owner_may(lua_State *L) {
+    const double slot = p_lua_tonumber(L, 1);
+    p_lua_pushnumber(L, accept_ui() && isfinite(slot) && slot >= 1 && slot <= PILOT_SLOTS &&
+                                floor(slot) == slot && cvo_may((unsigned)slot));
+    return 1;
+}
+static int lua_conversation_owner_status(lua_State *L) {
+    char out[768];
+    int n = cvo_status(out, sizeof(out));
+    p_lua_pushlstring(L, out, (size_t)(n > 0 ? n : 0));
+    return 1;
+}
+static int lua_conversation_owner_state(lua_State *L) {
+    char out[64];
+    int n = cvo_join_state(out, sizeof(out));
+    if (n > 0) {
+        p_lua_pushlstring(L, out, (size_t)n);
+    } else {
+        p_lua_pushnil(L);
+    }
+    return 1;
+}
+static int lua_conversation_owner_restore(lua_State *L) {
+    size_t length = 0;
+    const char *text = p_lua_tolstring(L, 1, &length);
+    p_lua_pushnumber(L, accept_ui() && text && cvo_join_restore(text, length));
+    return 1;
+}

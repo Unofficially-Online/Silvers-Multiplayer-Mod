@@ -6,6 +6,7 @@ import re
 import sys
 import tempfile
 import unittest
+from native_text import code  # noqa: E402
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -212,10 +213,10 @@ class Views(unittest.TestCase):
     def test_pin_matches_gate_source(self):
         # Every build the launcher accepts is one the gate's generated table accepts, with the same size, SHA-256 and
         # numbers (both are written by tools/dev/x4_build_table.py), and X4 9.00 comes first (the build the sources name).
-        table = (ROOT / 'src/native/engine/lockstep_build_table.h').read_text()
-        gate = (ROOT / 'src/native/engine/lockstep_gate.c').read_text()
+        table = (ROOT / 'src/native/engine/x4/build_table.h').read_text()
+        gate = (ROOT / 'src/native/engine/core/gate.c').read_text()
         self.assertIn('#define EXE_SHA (x4_builds[x4_build].sha256)', gate)
-        self.assertIn('size.QuadPart!=x4_builds[x4_build].size', gate)
+        self.assertIn(code('size.QuadPart!=x4_builds[x4_build].size'), code(gate))
         rows = re.findall(r'\{"([^"]+)",(\d+)u,(\d+)u,(\d+)ull,"([0-9a-f]{64})",0x([0-9a-f]{8})u,', table)
         self.assertEqual([(n, int(num), int(st), int(sz), sha, int(ts, 16)) for n, num, st, sz, sha, ts in rows],
                          [(b['name'], b['number'], b['steam'], b['size'], b['sha256'], b['timestamp']) for b in game.BUILDS])

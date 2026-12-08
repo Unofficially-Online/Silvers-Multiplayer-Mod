@@ -1,0 +1,787 @@
+# GENERATED from the reshape inventory (names.tsv) by tools/dev/native_x4_names.py --write-data.
+# Edit names in the inventory or tell x4gen; a section here continues the one of that name in data/.
+
+class allocator
+function free_pairs  0x96c40  pin=0x5a  status=proposed  -- SHA-256 pin of its first 0x5a bytes on 9.00
+function allocate  0x974c0  pin=0x9a  status=proposed  -- SHA-256 pin of its first 0x9a bytes on 9.00
+const free_pairs_size  0x5a  status=proposed  -- pinned bytes of allocator_free_pairs
+const allocate_size  0x9a  status=proposed  -- pinned bytes of allocator_allocate
+
+class config
+global compress_saves  0x2f4b9bd  status=verified  -- compresssaves option byte (set by the config parser, read by Save)
+
+class event
+pin build_started_post_1  0x38f6e9  len=0x82  status=proposed  -- pin from the first question to the end of the post, sha d7f8de2e0eb9fc66...
+pin station_built_post_1  0x3920f3  len=0x99  status=proposed  -- pin from the first question to the end of the post, sha 33e05dabcf5b424c...
+pin build_finished_components_post_1  0x3977d7  len=0x94  status=proposed  -- pin from the first question to the end of the post, sha ca9843cad2507c71...
+pin trade_completed_post_1  0x40da5d  len=0x74  status=proposed  -- pin from the first question to the end of the post, sha 9bcbf220ed4e7ba7...
+pin player_owned_object_dropped_object_post_1  0x5251ce  len=0x12f  status=proposed  -- pin from the first question to the end of the post, sha e3a063e37b515b95...
+pin player_owned_object_killed_object_post_1  0x6cf616  len=0x93  status=proposed  -- pin from the first question to the end of the post, sha 3fc90474303e20a7...
+pin player_owned_object_killed_post_1  0x6cf6af  len=0x86  status=proposed  -- pin from the first question to the end of the post, sha 40d734e73f13c81d...
+pin build_plot_changed_post_1  0x7fe070  len=0xd8  status=proposed  -- pin from the first question to the end of the post, sha 0d551a55f3fc9601...
+pin build_plot_changed_post_2  0x7fe721  len=0xdd  status=proposed  -- pin from the first question to the end of the post, sha 7cfbe612db258949...
+pin paid_build_plot_changed_post_1  0x7fead9  len=0xbb  status=proposed  -- pin from the first question to the end of the post, sha 41e95ebdbfb3acc9...
+pin bomb_attached_post_1  0x847b70  len=0x91  status=proposed  -- pin from the first question to the end of the post, sha e8433d768c200164...
+pin player_owned_object_collected_resource_post_1  0xbbcdf1  len=0xa1  status=proposed  -- pin from the first question to the end of the post, sha ad8d3780cd988702...
+pin build_plot_changed_post_4  0xe0344a  len=0xc4  status=proposed  -- pin from the first question to the end of the post, sha 7bc3b9b237c9ab85...
+pin paid_build_plot_changed_post_2  0xe03548  len=0xa1  status=proposed  -- pin from the first question to the end of the post, sha fd5dce2772a951de...
+pin trade_completed_post_2  0x11f9471  len=0x7c  status=proposed  -- pin from the first question to the end of the post, sha 446fac334c0c72fa...
+pin player_owned_object_collected_resource_post_2  0x11fcc7b  len=0x9f  status=proposed  -- pin from the first question to the end of the post, sha 362280c06ca53522...
+function component_cancel_events  0x99aa90  pin=0  status=proposed  -- event cancel (bullet, 0xeb) after a hit
+slot delete  0  status=verified  -- an event's vtable slot 0, read at the vtable's start: the deleting destructor
+slot type  1  status=verified  -- slot 1: the event type ID (the stand-in answers one nobody hears)
+slot dispatch  2  status=verified  -- event vtable slot 2: Dispatch(event, listener, source, time)
+slot get_type  8  status=verified  -- vtable byte offset 8 = slot 1: the event's GetType
+field context  0x10  status=verified  -- the source's handle PostEvent stores (a counted reference)
+slot dispatch_10  16  status=verified  -- an event's vtable +0x10: hands itself to one listener
+const header_size  0x18  status=proposed  -- the event's header (vtable and two zeroed fields) before its own fields
+field first_word  0x18  status=verified  -- an event's first field (+0x18: old ID, method, leak ID)
+field second_word  0x20  status=verified  -- an event's second field (+0x20: new ID, killed ID)
+const md_event_record_size  0x48  status=audited  -- size of a cue's event record copy
+const changed_highway_section  0x4b  status=proposed  -- comment only: event ID changedhighwaysection
+const changed_zone  0x57  status=proposed  -- comment only: event ID changedzone
+const type_stance  0x86  status=proposed  -- the stance event type (comment only)
+const generate_props  0xce  status=proposed  -- GeneratePropsEvent's event number (comment)
+const get_up  0xcf  status=proposed  -- comment only: GetUpEvent type tested by 99a210
+const kind_bullet_cancel  0xeb  status=proposed  -- event kind UpdateFlight cancels after a hit
+const type_trigger_animation  0x1fc  status=proposed  -- TriggerAnimationEvent's type, registered for every transition with triggers
+const type_update_engine_parameters  0x20f  status=proposed  -- U::UpdateEngineParametersEvent type id (comment only)
+const md_object_signalled  0x580  status=proposed  -- the MD event whose first argument is an object (decoded by saved ID)
+const md_cue_signalled  0x637  status=proposed  -- the MD event whose first argument is a cue
+site build_started_owner_question_1  0x38f6e9  kind=call  target=0xf08b0  status=proposed  -- question site of BuildStartedEvent: 5-byte call 0xf08b0 (is player-owned) -> call stub
+site build_started_owner_question_2  0x38f6fe  kind=call  target=0xf08b0  status=proposed  -- question site of BuildStartedEvent: 5-byte call 0xf08b0 (is player-owned) -> call stub
+site build_started_post_1_38f766  0x38f766  kind=call  target=0x99a3f0  status=verified  -- post site: 5-byte call EventSource::PostEvent -> call stub (questions 0..1)
+const build_processor_built_posts  0x39143e  status=proposed  -- comment only: build processor ship/station built events 0x39143e..0x391994 (not patched)
+site station_built_owner_question_1  0x3920f3  status=proposed  -- question site of StationBuiltEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
+site station_built_post_1_392187  0x392187  kind=call  target=0x99a3f0  status=verified  -- post site: 5-byte call EventSource::PostEvent -> call stub (questions 2..2)
+site build_finished_components_owner_question_1  0x3977d7  status=proposed  -- question site of BuildFinishedComponentsEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
+site build_finished_components_post_1_397866  0x397866  kind=call  target=0x99a3f0  status=verified  -- post site: 5-byte call EventSource::PostEvent -> call stub (questions 3..3)
+site trade_completed_owner_question_1  0x40da5d  status=proposed  -- question site of TradeCompletedEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
+site trade_completed_owner_question_2  0x40da72  status=proposed  -- question site of TradeCompletedEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
+site trade_completed_post_1_40dacc  0x40dacc  kind=call  target=0x99a3f0  status=verified  -- post site: 5-byte call EventSource::PostEvent -> call stub (questions 4..5)
+const player_build_task_added_post  0x439b52  status=proposed  -- comment only: PlayerBuildTaskAdded post (not patched)
+const build_cancelled_post  0x43a533  status=proposed  -- comment only: BuildCancelled post (not patched; also 0x43a545)
+site player_owned_object_dropped_object_owner_question_1  0x5251ce  status=proposed  -- question site of PlayerOwnedObjectDroppedObjectEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
+site player_owned_object_dropped_object_post_1_5252f8  0x5252f8  kind=call  target=0x99a3f0  status=verified  -- post site: 5-byte call EventSource::PostEvent -> call stub (questions 6..6)
+site player_owned_object_killed_object_owner_question_1  0x6cf616  status=proposed  -- question site of PlayerOwnedObjectKilledObjectEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
+site player_owned_object_killed_object_post_1_6cf6a4  0x6cf6a4  kind=call  target=0x99a3f0  status=verified  -- post site: 5-byte call EventSource::PostEvent -> call stub (questions 7..7)
+site player_owned_object_killed_owner_question_1  0x6cf6af  status=proposed  -- question site of PlayerOwnedObjectKilledEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
+site player_owned_object_killed_post_1_6cf730  0x6cf730  kind=call  target=0x99a3f0  status=verified  -- post site: 5-byte call EventSource::PostEvent -> call stub (questions 8..8)
+site build_plot_changed_owner_question_1  0x7fe070  status=proposed  -- question site of BuildPlotChangedEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
+site build_plot_changed_post_1_7fe143  0x7fe143  kind=call  target=0x99a3f0  status=verified  -- post site: 5-byte call EventSource::PostEvent -> call stub (questions 9..9)
+site build_plot_changed_owner_question_2  0x7fe721  status=proposed  -- question site of BuildPlotChangedEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
+site build_plot_changed_post_2_7fe7f9  0x7fe7f9  kind=call  target=0x99a3f0  status=verified  -- post site: 5-byte call EventSource::PostEvent -> call stub (questions 10..10)
+site paid_build_plot_changed_owner_question_1  0x7fead9  status=proposed  -- question site of PaidBuildPlotChangedEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop; records only (a help hint of this client follows)
+site paid_build_plot_changed_post_1_7feb8f  0x7feb8f  kind=call  target=0x99a3f0  status=verified  -- post site: 5-byte call EventSource::PostEvent -> call stub (questions 11..11)
+site bomb_attached_owner_question_1  0x847b70  status=proposed  -- question site of BombAttachedEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
+site bomb_attached_post_1_847bfc  0x847bfc  kind=call  target=0x99a3f0  status=verified  -- post site: 5-byte call EventSource::PostEvent -> call stub (questions 12..12)
+site player_owned_object_collected_resource_owner_question_1  0xbbcdf1  status=proposed  -- question site of PlayerOwnedObjectCollectedResourceEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
+site player_owned_object_collected_resource_post_1_bbce8d  0xbbce8d  kind=call  target=0x99a3f0  status=verified  -- post site: 5-byte call EventSource::PostEvent -> call stub (questions 13..13)
+const resource_collected_post  0xbf6fd4  status=proposed  -- comment only: resource collection post (not patched)
+site build_plot_changed_owner_question_3  0xe0344a  status=proposed  -- question site of BuildPlotChangedEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
+site build_plot_changed_post_3  0xe034f6  kind=call  target=0x99a3f0  status=verified  -- post site: 5-byte call EventSource::PostEvent -> call stub (questions 14..14)
+site build_plot_changed_post_4_e03509  0xe03509  kind=call  target=0x99a3f0  status=verified  -- post site: 5-byte call EventSource::PostEvent -> call stub (questions 14..14)
+site paid_build_plot_changed_owner_question_2  0xe03548  status=proposed  -- question site of PaidBuildPlotChangedEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
+site paid_build_plot_changed_post_2_e035e4  0xe035e4  kind=call  target=0x99a3f0  status=verified  -- post site: 5-byte call EventSource::PostEvent -> call stub (questions 15..15)
+site trade_completed_owner_question_3  0x11f9471  status=proposed  -- question site of TradeCompletedEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
+site trade_completed_owner_question_4  0x11f9486  status=proposed  -- question site of TradeCompletedEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
+site trade_completed_post_2_11f94e8  0x11f94e8  kind=call  target=0x99a3f0  status=verified  -- post site: 5-byte call EventSource::PostEvent -> call stub (questions 16..17)
+site player_owned_object_collected_resource_owner_question_2  0x11fcc7b  status=proposed  -- question site of PlayerOwnedObjectCollectedResourceEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
+site player_owned_object_collected_resource_post_2_11fcd15  0x11fcd15  kind=call  target=0x99a3f0  status=verified  -- post site: 5-byte call EventSource::PostEvent -> call stub (questions 18..18)
+global nav_helper_generated_event_vtable  0x2baf4c8  status=verified  -- U::NavHelperGeneratedEvent (comment)
+global nav_helper_regenerated_event_vtable  0x2baf570  status=verified  -- U::NavHelperRegeneratedEvent (comment)
+global listener_stack  0x38f0bb8  status=verified  -- g_EventDeliveryListenerStackDepth + 0x800 entries (0x4008 bytes)
+
+class event_base
+function delete  0xf04b0  pin=0  status=proposed  -- the four view events' vtable slot 0: deleting destructor (this, flags) (VEV_DTOR)
+
+class event_command
+field kind  0x0  status=proposed  -- command kind (3 = insert event)
+field source_id  0x8  status=proposed  -- source runtime ID
+field event  0x10  status=audited  -- the event
+field time  0x18  status=audited  -- time (double)
+const size  0x30  status=audited  -- bytes of a command payload
+
+class event_command_node
+field payload  0x10  status=audited  -- payload of a 0x40-byte command node
+
+class event_listener
+rva on_event  0x998700  status=proposed  -- U::EventListener::OnEvent; pinned 0x18 bytes
+field sources  0x10  status=verified  -- {begin, end, cap} of the sources the listener is registered on
+const source_entry_size  0x50  status=proposed  -- entry: the source, then a bit set of event types
+slot changed_zone  114  status=verified  -- changedzone (event 0x57) handler, vtable +0x390
+slot changed_highway_section  118  status=verified  -- changedhighwaysection (event 0x4b) handler, vtable +0x3b0
+slot on_flight_control_started  330  status=verified  -- typed handler at vtable +0xa50
+slot on_flight_control_stopped  331  status=verified  -- typed handler at vtable +0xa58
+
+class event_queue
+field first  0x20  status=audited  -- first node
+field count  0x28  status=audited  -- number of pending events
+
+class event_record
+function clear  0xc58820  pin=0  status=audited  -- Scripts::EventRecord_Clear
+
+class event_schedule
+field node_time  0x20  status=proposed  -- node: the source's next time
+field node_source  0x28  status=proposed  -- node: the event source
+
+class event_source
+pin destruct_batch_scan  0x998f83  len=0x37  status=audited  -- the EventSource destructor batch scan (clears +0x18 of its slots), 0x37 bytes
+function add_listener_to_entry  0x999120  status=verified  -- SHA-256 pin of its first 0x11b bytes on 9.00
+function get_listeners_for_type  0x999ae0  status=verified  -- SHA-256 pin of its first 0x265 bytes on 9.00
+function send_event_immediate  0x99a210  status=verified  -- SHA-256 pin of its 468 bytes (0e3ed2e1...)
+function post_event  0x99a3f0  status=audited  -- pin of PostEvent, whole (VEV_POST_SIZE, VEV_POST_SHA on line 27)
+function post_event_deferred  0x99a720  status=audited  -- pin of PostEventDeferred, whole
+pin cancel_pending_events  0x99a870  len=0x21f  status=proposed  -- SHA-256 pin of its first 0x21f bytes on 9.00
+function is_listener_registered  0x999dc0  pin=0  status=verified  -- is a listener still registered (source, listener, type); pinned 0x99 (our name was listener_registered)
+function drop_listener  0x999ef0  pin=0  status=proposed  -- takes a listener off a source
+function cancel_pending_events_99a870  0x99a870  pin=0  status=proposed  -- remove pending events (source, type, before; -1 all)
+function deliver_event  0x99c470  pin=0  status=audited  -- U::EventSource_DeliverEvent; pinned 0x1d3 bytes
+field queue  0x20  status=audited  -- own event tree (leftmost +0x20, count +0x28)
+const listener_entry_size  0x28  status=proposed  -- listener entry: event type +0, listener vector +8
+field listeners  0x28  status=verified  -- vector of 0x28-byte entries by type
+field script_listeners  0x50  status=verified  -- script listener tree
+const remove_listener_size  0xa8  status=proposed  -- pinned bytes of event_source_remove_listener
+const remove_listener_size_ba  0xba  status=proposed  -- pinned bytes of event_source_remove_listener
+const post_event_deferred_size  0xed  status=proposed  -- pinned bytes of event_source_post_event_deferred
+const add_listener_to_entry_size  0x11b  status=proposed  -- pinned bytes of event_source_add_listener_to_entry
+const send_event_immediate_size  0x1d4  status=proposed  -- pinned length, 468 bytes
+const cancel_pending_events_size  0x21f  status=proposed  -- pinned bytes of event_source_cancel_pending_events
+slot refuses_listeners  566  status=verified  -- the source takes no listener
+slot refuses_own_type  567  status=verified  -- asked with the type when the listener is the source
+const get_listeners_for_type_size  0x265  status=proposed  -- pinned bytes of event_source_get_listeners_for_type
+const post_event_size  0x327  status=proposed  -- pinned length, 807 bytes
+const post_event_dispatch_site  0x99a4e8  status=proposed  -- PostEvent's immediate dispatch (comment only)
+const post_event_dispatch_return_site  0x99a4ed  status=proposed  -- frame of an immediate delivery (comment only)
+site post_event_immediate_call  0x99a514  in=post_event  kind=call  target=0x99c740  status=verified  -- PostEvent's immediate path: call 0x99c740 (e8 rel32)
+const deliver_event_dispatch_return_first  0x99c5b0  status=proposed  -- return address in DeliverEvent after the event's dispatch call (first of two)
+const deliver_event_dispatch_return_second  0x99c614  status=proposed  -- return address in DeliverEvent after the event's dispatch call (second of two)
+
+class event_source_entry
+field time  0x20  status=proposed  -- entry: due time
+field event  0x28  status=proposed  -- entry: the event (written to a stand-in)
+
+class event_system
+function flush_command_queue  0x99abe0  status=verified  -- SHA-256 pin of its first 0x86c bytes on 9.00
+pin flush_deferred_drain_site  0x99ac47  len=0x4e  in=flush_command_queue  status=proposed  -- SHA-256 pin of its first 0x4e bytes on 9.00
+pin flush_deferred_post_site  0x99b189  len=0x12  in=flush_command_queue  status=proposed  -- SHA-256 pin of its first 0x12 bytes on 9.00
+function command_queue_append  0x998430  pin=0  status=proposed  -- append helper of the command queue
+function release_due_slot  0x99ba70  pin=0  status=audited  -- batch slot release
+function process_due_events  0x99bb50  pin=0  status=audited  -- U::EventSystem_ProcessDueEvents; pinned 0x91b bytes
+function record_for_observers  0x99c740  pin=0  status=verified  -- (source, event, entry, time, 1): hands the event to the source's observers, frees an immediate one
+const flush_deferred_post_site_size  0x12  status=proposed  -- pinned bytes of event_system_flush_deferred_post_site
+const due_event_slot_size  0x38  status=audited  -- bytes of a batch slot
+const command_node_bytes  0x40  status=proposed  -- a 0x40-byte std::list node of the command queue (0x30 bytes of value)
+const flush_deferred_drain_site_size  0x4e  status=proposed  -- pinned bytes of event_system_flush_deferred_drain_site
+const type_count  0x232  status=proposed  -- number of event types (bits in a source entry)
+const flush_command_queue_size  0x86c  status=proposed  -- pinned bytes of event_system_flush_command_queue
+const due_event_batch_capacity  0x10000  status=proposed  -- slots in the batch (0x10000)
+site process_due_events_lookup_call  0x99bcf6  in=process_due_events  kind=call  target=0x999ae0  status=verified  -- ProcessDueEvents 0x99bb50: its call of 0x999ae0 (e8 rel32)
+site process_due_events_deliver_word  0x99c3d0  in=process_due_events  status=audited  -- the aligned word that holds ProcessDueEvents' call of DeliverEvent (the e8 at +1)
+const process_due_events_deliver_return  0x99c3d6  status=audited  -- return address of that call
+global source_schedule  0x2f6a9c0  status=verified  -- g_EventSourceSchedule (comment only)
+global source_schedule_2f6a9c8  0x2f6a9c8  status=verified  -- g_EventSourceSchedule root
+global source_schedule_leftmost  0x2f6a9e0  status=verified  -- its leftmost node
+global source_schedule_count  0x2f6a9e8  status=verified  -- its count
+global due_event_batch_count  0x38f4bc8  status=audited  -- count of the batch
+global command_queue_dirty  0x398a52c  status=audited  -- LONG set to 1 at every splice, as PathingBatchJob does
+global command_queue_lock  0x398a558  status=audited  -- the queue's CRITICAL_SECTION
+global command_queue  0x39943a8  status=audited  -- U::g_EventCommandQueue: std::list {sentinel, size}
+global due_event_batch  0x39943e0  status=audited  -- static batch of due events (0x38-byte slots)
+
+class event_tree_node
+field payload  0x28  status=proposed  -- source or event; time +0x20
+
+class game
+pin enter_loading_mode  0xac2a50  len=0x20a  status=proposed  -- pin of X4::EnterLoadingMode (name from the atlas: maybe_)
+function leave_loading_mode  0xac2c70  status=proposed  -- pin of LeaveLoadingMode (atlas candidate name)
+function over  0x5c3660  pin=0  status=proposed  -- the game over: IsGameOver flag, SETA off, GameOverEvents, the showGameOver UI event and menu; pinned 1726 bytes
+function player_controller  0x9fc550  pin=0  status=proposed  -- X4's own player's PlayerController from the game object (PSLOT_LOOKUP_RVA elsewhere); pinned 0x115 bytes
+rva player_fire_9fedf0  0x9fedf0  status=proposed  -- pinned 0xc9 bytes on the player fire path
+const frame_tick_publish_call  0xfa338b  status=proposed  -- X4::FrameTick's call of the publish (comment)
+global load_save_state  0x38f0ae8  status=verified  -- 8 bytes: NewGame / Load / Save
+
+class game_class
+function reset_world  0x9ec1d0  status=proposed  -- pin, 4114 bytes; sets appStateFlags & 8 first (world reset)
+function load  0x9ee7a0  status=proposed  -- pin, 9772 bytes
+function save  0x9f0dd0  status=proposed  -- SHA-256 pin of its first 0x15b4 bytes on 9.00
+function is_saving_possible  0x9f2510  status=proposed  -- SHA-256 pin of its first 0xff bytes on 9.00
+const is_saving_possible_size  0xff  status=proposed  -- pinned bytes of game_class_is_saving_possible
+const save_size  0x15b4  status=proposed  -- pinned bytes of game_class_save
+site load_speak_next_line_call_site  0x9f07b4  in=load  kind=call  target=0x561330  status=proposed  -- a call of SpeakNextLine in GameClass::Load; re-pointed
+site load_process_due_events_call_site  0x9f0a43  in=load  kind=call  target=0x99bb50  status=verified  -- boot event pass 1: the call in Load
+site save_compress_flag_read_site  0x9f0f3a  in=save  status=proposed  -- movzx r14d, byte [rip+d32] in GameClass::Save 0x9f0dd0: locates X4's compresssaves byte
+global modified_flag  0x31c20c7  status=verified  -- the one-time 'gameModified' byte the join save clears
+global instance  0x3d196f0  status=verified  -- the game object (0x9fc550's argument; +0x208 = universe)
+global save_countdown  0x3d198a8  status=verified  -- g_SaveCountdown: an engine save is pending while not 0
+
+class game_client
+function init_input  0x9ed1f0  pin=0x1e9  status=proposed  -- pin 0x1e9 bytes over the FPC handler registrations and vector push
+pin init_stores_conversation_manager  0x1224bd1  len=0x7  status=proposed  -- pin 7 bytes inside GameClient::Init (0x1223ce0+0xef1): stores 0x38ee230 (sha 1b9cdf4b576d06ff...)
+function slot1  0x122b360  status=proposed  -- pin, 3153 bytes
+function construct  0x121c390  pin=0  status=verified  -- GameClient constructor registrations; pinned 1835
+function init  0x1223ce0  pin=0  status=verified  -- X4::GameClient::Init (registrations); pinned 11423
+function render  0x122bfc0  pin=0  status=proposed  -- GameClient::vfunc2: renders every camera of the universe's list in slot 10 (comment only)
+function on_input_action  0x122c070  pin=0  status=verified  -- GameClient input handler (camera, options) (our name was on_input_1)
+function on_input_2  0x122d740  pin=0  status=proposed  -- GameClient input handler
+function on_input_3  0x122d970  pin=0  status=proposed  -- GameClient input handler
+field userdata  0x178  status=verified  -- userdata document that GetUserData asks
+field userdata_signed  0x1a8  status=verified  -- second userdata document, asked with +0x178 by GetUserDataSigned and MD userdatasigned
+field module  0x2a0  status=verified  -- the current game module
+const move_call_universe_frame_update  0x9fe5a4  status=proposed  -- the UniverseFrameUpdate call in GameClient::Move (comment)
+site shutdown_wait_call  0x1226a0a  status=proposed  -- Shutdown: call [WaitForSingleObject] on the MoveWorker thread
+global vtable  0x2c8abd0  status=audited  -- vtable of X4::GameClient (ROTATION_CLIENT_VTABLE)
+global render_bank_entry  0x2c8abe0  status=proposed  -- RENDER_RNG_CLIENT_ENTRY: GameClient render bank vtable entry; checked unpatched (framediet camera context)
+global instance  0x6cf1520  status=verified  -- the X4::GameClient pointer (f-present named the same global x4_ui_controller: resolve)
+
+class game_config
+field limit_floor  0x300  status=proposed  -- K: the floor of the first call's max block (Linux +0x318)
+field limit_clamp  0x318  status=proposed  -- the writer's clamp factor (Linux +0x330)
+field writer_scale  0x5050  status=proposed  -- the writer's scale T (Linux +0x4fd0)
+field flight_5054  0x5054  status=proposed  -- 8 bytes of flight configuration
+field flight_5094  0x5094  status=proposed  -- 4 bytes of flight configuration
+global flag_3d19b15  0x3d19b15  status=verified  -- a configuration byte
+global flag_3d19b24  0x3d19b24  status=verified  -- a configuration byte
+
+class game_module
+field state  0x70  status=proposed  -- module state: 2 ended, 3 ended with the next named
+
+class game_modules
+site update_job_engine_init_call_site  0x9eb8cb  kind=call  target=0xf0b340  status=proposed  -- the call of JobEngine::Init (rel32 swapped to our thunk slot)
+
+class game_parameters
+field lrs_duration_min  0x4d34  status=proposed  -- float: the charge duration's lower bound
+field lrs_duration_max  0x4d38  status=proposed  -- float: the charge duration's upper bound
+field solver_configuration  0x5054  status=proposed  -- 8 bytes of solver configuration
+field needs_horizon  0x5160  status=proposed  -- the need maps' horizon in seconds (double)
+field script_parameters  0x5300  status=proposed  -- game configuration +0x5300: the script parameter table
+
+area game_render
+pin move_121c1f0  0x121c1f0  len=0x6a  in=move  status=proposed  -- pin of a routed body (rid_local_bodies)
+const move_size  0x6a  status=proposed  -- pinned length (the whole function)
+site move_121c1f0_x  0x121c1f0  in=move  status=proposed  -- bytes=48 83 ec 28 80 79 08 00; entry prologue (sub rsp,0x28; cmp byte [rcx+8],0), 8 bytes
+const move_ui_site  0x121c225  status=proposed  -- GameRender::Move call on the map's request chain (comment only)
+const move_end  0x121c25a  status=proposed  -- end of GameRender::Move's body
+global vtable  0x2c8ac08  status=verified  -- X4::GameRender vtable (comment only)
+site vtable_move_site  0x2c8ac10  status=proposed  -- RENDER_RNG_ENTRY: X4::GameRender vtable slot 1 (Move) entry, replaced by our wrapper
+global release_tail  0x6adfc30  status=verified  -- release tail run after the render banks (comment only)
+
+class game_settings
+field comm_delay_seconds  0x60f8  status=proposed  -- the comm delay before a line starts (comment only)
+
+class gameface
+field scene_manager  0x5b8  status=proposed  -- the gameface's scene manager
+
+class hash
+const fnv_prime  0x1000193  status=proposed  -- X4's FNV-1 32-bit prime, as X4 hashes "collect_drop" (0x3cbcdd..0x3cbd57)
+const fnv_offset_basis  0x811c9dc5  status=proposed  -- X4's FNV-1 32-bit offset basis: the hash of an empty music id
+
+class id_base
+function assign_new_id  0xcc220  status=proposed  -- pin of AssignNewID
+pin assign_new_id_104  0xcc228  len=0x104  in=assign_new_id  status=proposed  -- pin of AssignNewID past the entry word
+site assign_new_id_cc220  0xcc220  in=assign_new_id  status=proposed  -- bytes=48 89 5c 24 10; CREATED_ENTRY (0xcc220 XLib::IDBase<UniverseID>::AssignNewID) prologue, thunk 448
+
+class id_registry
+function remove  0xcbe70  status=proposed  -- pin of Remove
+pin insert_at_slot  0xcc500  len=0x161  status=proposed  -- pin of InsertAtSlot
+function ensure_free_slots  0xcc670  status=proposed  -- pin of EnsureFreeSlots
+function insert_at_slot_cc500  0xcc500  pin=0  status=proposed  -- XLib::AutoIDMap<UniverseID>::InsertAtSlot: an object into a given free slot
+const group_slots  0x3  status=proposed  -- three slots per group
+const slot_live_bits  0x5  status=proposed  -- both of these status bits set: a live slot
+const bank_count  0x8  status=proposed  -- AutoIDMap: at most 8 banks
+const bank_shift  0xf  status=proposed  -- AutoIDMap: 2^15 slots per bank
+field lock  0x10  status=proposed  -- the map's CRITICAL_SECTION
+const universe_id_block_shift  0x14  status=proposed  -- block = (slot-1) >> 20, at most 32
+field group_generations  0x18  status=proposed  -- 16-bit generation per slot
+field group_flags  0x1c  status=proposed  -- bit 16+4*slot: used
+const group_size  0x20  status=proposed  -- a group's bytes
+field inserts  0x38  status=proposed  -- inserts ever (uint64)
+field live  0x40  status=proposed  -- live count
+field free  0x44  status=proposed  -- free count
+field highest_generation  0x4c  status=proposed  -- highest generation
+field head  0x50  status=proposed  -- free list head (1-based slot)
+field tail  0x54  status=proposed  -- free list tail
+field banks  0x58  status=proposed  -- the 32 block pointers
+field second_bank  0x60  status=proposed  -- block 1's pointer (banks + 8)
+const remove_result  0xff  status=proposed  -- Remove returns its success in the low byte
+const free_threshold  0x19000  status=proposed  -- EnsureFreeSlots appends a block below this
+const slot_mask  0x3ffff  status=proposed  -- AutoIDMap: low 18 bits of an ID are slot+1
+const universe_id_block_slots  0x100000  status=proposed  -- slots per block: block 0 ends here
+const universe_id_block_bytes  0xaaaac0  status=proposed  -- one block as EnsureFreeSlots allocates it
+const free_link  0xffffffff00000000  status=proposed  -- a free slot holds prev (low 32 bits) | next << 32
+
+area image
+const build_900_file_sha256  0x0  status=proposed  -- sha256=19750a6563889a970f434b5566eb396c6b2dc29ff814bd3e336f838176ad6891; X4 9.00: SHA-256 of X4.exe
+const non_query_export_count  0x322  status=proposed  -- exports left after the query filter in 9.00 (comment only)
+const named_export_count  0x94a  status=proposed  -- named exports in 9.00 (comment only)
+const first_section_rva  0x1000  status=proposed  -- below the first section (PE headers) an RVA is the same in every build
+const build_900_number  0x9558e  status=proposed  -- X4 9.00: X4 build number (Steam build 23660954)
+const build_hotfix_number  0x9af1f  status=proposed  -- X4 9.00 hotfix of 2 Dec: X4 build number (Steam build 27093066)
+const build_900_pdata_size  0xf1e84  status=proposed  -- X4 9.00's .pdata size
+const build_hotfix_pdata_size  0xf1ec0  status=proposed  -- hotfix: .pdata size (five more functions than 9.00)
+const hook_range_low  0x100000  status=proposed  -- lowest hooked RVA bound for the rel32 reach test
+const code_anchor  0x200000  status=proposed  -- an RVA inside X4's code used as the anchor for the near-page search (all ten sites within rel32 reach)
+const linux_image_base  0x400000  status=proposed  -- the Linux X4 executable's load address: Linux lists give virtual addresses (COV_BASE there, LX_IMAGE_BASE)
+const container_code_anchor  0x420000  status=proposed  -- an address near the detoured container functions, the centre for allocating the stub page
+const near_page_anchor  0x500000  status=proposed  -- RVA the near-page search starts from (our choice inside X4's image)
+const code_anchor_800000  0x800000  status=proposed  -- an address inside X4's code used as the centre for allocating the stub region near the image
+const hook_range_high  0xc00000  status=proposed  -- highest hooked RVA bound for the rel32 reach test
+const code_middle  0xd00000  status=proposed  -- an RVA inside .text near which the trampoline region is allocated (XRCP_PAGE_ANCHOR)
+const page_anchor_near_jolt  0x1400000  status=proposed  -- address the stub page is placed near (rel32 reach of the entry)
+const text_end  0x1bc0000  status=proposed  -- end of .text: stack words that are code addresses
+global end_1bc0000  0x1bc0000  status=proposed  -- the end of X4.exe's code: return addresses below it are X4's
+const text_end_1bc1000  0x1bc1000  status=proposed  -- end of .text (JOIN_BP accepts RVAs below it)
+global import_enter_critical_section  0x1bc1408  status=verified  -- import cell (+8: LeaveCriticalSection)
+const build_900_file_size  0x34d8820  status=proposed  -- X4 9.00: X4.exe file size
+const build_hotfix_file_size  0x34d8a20  status=proposed  -- hotfix: X4.exe file size
+const build_900_pdata_rva  0x6d27000  status=proposed  -- X4 9.00: exception directory (.pdata) RVA, size 0xf1e84
+const end_size  0x6fa9000  status=proposed  -- end of X4.exe's mapped image
+const frame_bound  0x8000000  status=proposed  -- a stack frame inside X4.exe (loose bound)
+const build_900_pe_timestamp  0x6a1eaded  status=proposed  -- X4 9.00: PE header timestamp
+const build_hotfix_pe_timestamp  0x6b0ef151  status=proposed  -- hotfix: PE header timestamp
+
+class loadout_map_node
+field amount  0x30  status=audited  -- the allowance amount of a unit or deployable node
+
+class lock
+global vtable  0x2b5bb40  status=verified  -- vtable of U::Lock
+
+class lockbox
+global vtable  0x2b5dab8  status=verified  -- vtable of U::Lockbox
+
+class math
+pin dispatch_sincos  0x17501f0  len=0x20  status=proposed  -- pin 32 bytes; dispatch to the SSE2 or FMA3 body
+function sincos_sse2  0x1750830  status=proposed  -- pin 2360 bytes; one of the two bodies behind the dispatch
+function sincos_fma3  0x1751170  status=proposed  -- pin 1905 bytes; one of the two bodies behind the dispatch
+function acosf  0x1a19250  status=proposed  -- pin of CRT acosf (our replacement is the watch wrapper)
+pin constant_50  0x1c68570  len=0x10  status=proposed  -- pin 16 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_54  0x1c68580  len=0x4  status=proposed  -- pin 4 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_53  0x1c68590  len=0x10  status=proposed  -- pin 16 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_51  0x1c685a0  len=0x4  status=proposed  -- pin 4 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_52  0x1c685b0  len=0x4  status=proposed  -- pin 4 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_9  0x2287928  len=0x4  status=proposed  -- pin 4 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_14  0x2287930  len=0x8  status=proposed  -- pin 8 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_11  0x2287938  len=0x4  status=proposed  -- pin 4 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_12  0x228793c  len=0x4  status=proposed  -- pin 4 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_13  0x2287940  len=0x4  status=proposed  -- pin 4 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_10  0x2287944  len=0x4  status=proposed  -- pin 4 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_8  0x2287948  len=0x4  status=proposed  -- pin 4 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_49  0x2287950  len=0x10  status=proposed  -- pin 16 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_43  0x2287960  len=0x10  status=proposed  -- pin 16 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_45  0x2287980  len=0x10  status=proposed  -- pin 16 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_27  0x2287990  len=0x8  status=proposed  -- pin 8 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_28  0x22879b0  len=0x8  status=proposed  -- pin 8 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_20  0x22879c0  len=0x8  status=proposed  -- pin 8 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_29  0x22879d0  len=0x8  status=proposed  -- pin 8 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_30  0x22879e0  len=0x8  status=proposed  -- pin 8 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_31  0x22879f0  len=0x8  status=proposed  -- pin 8 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_38  0x2287a00  len=0x4  status=proposed  -- pin 4 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_48  0x2287a10  len=0x10  status=proposed  -- pin 16 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_46  0x2287a20  len=0x8  status=proposed  -- pin 8 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_39  0x2287a30  len=0x8  status=proposed  -- pin 8 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_41  0x2287a40  len=0x8  status=proposed  -- pin 8 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_40  0x2287a50  len=0x8  status=proposed  -- pin 8 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_42  0x2287a60  len=0x8  status=proposed  -- pin 8 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_25  0x2287a68  len=0x8  status=proposed  -- pin 8 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_18  0x2287a70  len=0x4  status=proposed  -- pin 4 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_19  0x2287a78  len=0x4  status=proposed  -- pin 4 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_35  0x228ded0  len=0x8  status=proposed  -- pin 8 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_37  0x228ded8  len=0x8  status=proposed  -- pin 8 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_34  0x228dee0  len=0x8  status=proposed  -- pin 8 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_36  0x228dee8  len=0x8  status=proposed  -- pin 8 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_33  0x228def0  len=0x8  status=proposed  -- pin 8 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_24  0x228df00  len=0x8  status=proposed  -- pin 8 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_22  0x228df08  len=0x8  status=proposed  -- pin 8 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_23  0x228df10  len=0x8  status=proposed  -- pin 8 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_21  0x228df18  len=0x8  status=proposed  -- pin 8 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_7  0x2cbe430  len=0x4  status=proposed  -- pin 4 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_3  0x2cbe5d4  len=0x4  status=proposed  -- pin 4 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_2  0x2cbe748  len=0x4  status=proposed  -- pin 4 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_17  0x2cbe8e0  len=0x8  status=proposed  -- pin 8 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_16  0x2cbe918  len=0x4  status=proposed  -- pin 4 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_15  0x2cbe960  len=0x8  status=proposed  -- pin 8 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_5  0x2cbeab4  len=0x4  status=proposed  -- pin 4 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_73  0x2cbebdc  len=0x4  status=proposed  -- pin 4 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_4  0x2cbf01c  len=0x4  status=proposed  -- pin 4 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_6  0x2cc2a70  len=0x10  status=proposed  -- pin 16 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_68  0x6e19000  len=0x10  status=proposed  -- pin 16 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_55  0x6e1ad00  len=0x10  status=proposed  -- pin 16 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_63  0x6e1ad40  len=0x10  status=proposed  -- pin 16 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_67  0x6e1ad80  len=0x10  status=proposed  -- pin 16 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_72  0x6e1adc0  len=0x10  status=proposed  -- pin 16 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_71  0x6e1ae00  len=0x10  status=proposed  -- pin 16 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_70  0x6e1ae40  len=0x10  status=proposed  -- pin 16 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_69  0x6e1ae80  len=0x10  status=proposed  -- pin 16 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_58  0x6e1aec0  len=0x10  status=proposed  -- pin 16 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_59  0x6e1af00  len=0x10  status=proposed  -- pin 16 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_60  0x6e1af40  len=0x10  status=proposed  -- pin 16 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_61  0x6e1af80  len=0x10  status=proposed  -- pin 16 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_66  0x6e1b080  len=0x10  status=proposed  -- pin 16 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_65  0x6e1b0c0  len=0x10  status=proposed  -- pin 16 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_64  0x6e1b100  len=0x10  status=proposed  -- pin 16 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_62  0x6e1b140  len=0x10  status=proposed  -- pin 16 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_56  0x6e1b180  len=0x10  status=proposed  -- pin 16 bytes: read-only math constant or table entry the sampler or sinf reads
+pin constant_57  0x6e1b1c0  len=0x10  status=proposed  -- pin 16 bytes: read-only math constant or table entry the sampler or sinf reads
+global identity_transform  0x3922360  status=verified  -- the identity transform the target pick passes to the arc check
+
+class memory
+function allocate  0x14b7140  pin=0x160  status=audited  -- pin 0x160 bytes sha 2f92bf1bda4f4f9e...
+pin allocate_161  0x14b7140  len=0x161  in=allocate  status=proposed  -- pin of a routed body (rid_local_bodies)
+rva free  0x14dbee0  status=proposed  -- the native free the macro destructor calls
+rva operator_delete_sized  0x174f310  status=audited  -- sized delete (a rebuild list node, 0x50 bytes; pinned)
+const operator_delete_sized_size  0x5  status=proposed  -- the sized delete's pinned head (a jump)
+const allocate_alignment  0x10  status=proposed  -- the alignment the macro site passes
+
+class random
+function float_range  0x14ddc90  pin=0x20  status=audited  -- pin sha b979e629881a2dac...
+pin float_state  0x14ddc90  len=0x78  in=float_range  status=proposed  -- pin 0x78 bytes from 0x14ddc90 (group sound)
+pin with_distribution  0x14ddd10  len=0x101  status=proposed  -- pin 257 bytes; Random::WithDistribution (the sampler)
+pin with_distribution_float_call  0x14ddd35  len=0x5  status=proposed  -- pin 5 bytes; call to FloatRange inside WithDistribution
+function u64  0x14dde20  status=proposed  -- pin, whole
+function i32  0x14f2550  status=proposed  -- pin 0x1fb bytes from 0x14f2550 (group sound)
+pin float_state_scale  0x2cbe008  len=0x4  status=proposed  -- SHA-256 pin of its 4 bytes (b7d41d79...)
+function weighted_pick  0x4759e0  pin=0  status=proposed  -- the weighted target pick (Random::I32 on the thread's word)
+function thread_draw  0x97f5b0  pin=0  status=proposed  -- comment only: draws from the thread's random stream
+function seed_thread_state  0x14dd110  pin=0  status=proposed  -- Random::SeedThreadState: seeds TLS+0x318 from time and thread id
+function draw_u64  0x14ddb30  pin=0  status=proposed  -- Random::U64State: steps the thread RNG word, returns state % n
+function i32_state  0x14ddc40  pin=0  status=audited  -- Random::I32State (given state)
+function with_distribution_14ddd10  0x14ddd10  pin=0  status=proposed  -- Random::WithDistribution, the sampler of a random range (patched entry)
+function i32_14ddf70  0x14ddf70  pin=0  status=proposed  -- Random::I32 on the thread's word (comment only; also line 175)
+function exponential  0x14de000  pin=0  status=proposed  -- double(double mean): an exponential draw from the thread word; pinned, 0x5f bytes (line 513)
+rva linux_random_seed_thread_state  0x1a47fe0  status=proposed  -- Linux image: Random::SeedThreadState
+rva linux_random_draw_u64  0x1a48590  status=proposed  -- Linux image: Random::U64State
+const float_state_scale_size  0x4  status=proposed  -- pinned length, 4 bytes
+const step_rotate  0x1e  status=proposed  -- output rotate right by 30 (34 left) of X4's generator step
+const float_range_size  0x78  status=proposed  -- pinned length, 120 bytes
+field sampler_frame_maximum  0x78  status=proposed  -- maximum vector in the sampler's frame
+const with_distribution_size  0x101  status=proposed  -- pinned length, 257 bytes
+field sampler_frame_scratch  0x178  status=proposed  -- scratch vector in the sampler's frame
+const sampler_frame_size  0x188  status=proposed  -- the sampler's stack frame read by the scope
+site with_distribution_14ddd10_x  0x14ddd10  in=with_distribution_14ddd10  status=proposed  -- bytes=48 89 6c 24 10; WP_SAMPLER (0x14ddd10 Random::WithDistribution) prologue, thunk 3904
+site with_distribution_float_state_call_site  0x14ddd35  in=with_distribution_14ddd10  kind=call  target=0x14ddc90  status=verified  -- original bytes of the call of FloatState (5 bytes; return address 0x14ddd3a), rechecked per call
+const float_state_site  0x14eefdf  status=proposed  -- FloatState call site reached from the start (comment only)
+global float_state_scale_2cbe008  0x2cbe008  status=verified  -- FloatState scale 2^-32 (names.tsv: x4_math_constant_1)
+const position_radius_result  0x46c881ce  status=proposed  -- the radius word expected from the patrol's expression
+const position_span  0x47435000  status=proposed  -- the sampler's span word (50000.0f) in the patrol's position expression
+const pcg_increment  0x14057b7ef767814f  status=proposed  -- X4's chain step increment (FSC_C)
+const pcg_multiplier  0x5851f42d4c957f2d  status=proposed  -- X4's chain step multiplier (FSC_A); name from determinism/random
+
+class randomized_formation_shape
+rva member_offset  0xe9d680  status=proposed  -- U::Path::RandomizedFormationShape slot 6: a member's offset
+site exact_reciprocal_window_e9771d_site  0xe9771d  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::Path::RandomizedFormationShape::vfunc7 +0x1d
+site seed_imul_e9d689  0xe9d689  status=proposed  -- REX prefix of imul r9, rcx (seed = (index + 1) * this)
+
+class save_import
+function read_id  0x473600  status=proposed  -- pin 107 bytes; small helper of 38 Import functions
+function read_order_id  0x473670  status=proposed  -- pin 160 bytes; called by the Controllable order import
+function component_id  0x79f720  status=proposed  -- pin of the import's body
+field map_node_left  0x8  status=proposed  -- map node child taken when key > wanted
+field map_node_right  0x10  status=proposed  -- map node child taken otherwise
+field map_node_key  0x20  status=proposed  -- map node key (saved order ID), value at +0x28
+site component_id_entry_site  0x79f720  in=component_id  status=proposed  -- entry word swapped to E9 rel32 to thunk 976
+global order_map  0x31c2de8  status=verified  -- root of the load's saved-order-ID map (std::map); written by 0x3add40 and 0x56c8a0
+
+class save_info
+global game_time_saved  0x3d19790  status=verified  -- g_lastSaveInfo_playtime, double: the loaded save's playtime
+
+class string
+const inline_capacity  0xf  status=proposed  -- MSVC std::string: above 15 the text is on the heap
+const inline_capacity_10  0x10  status=proposed  -- MSVC std::string: below 16 the text is inline
+field size  0x10  status=proposed  -- MSVC std::string: length
+field capacity  0x18  status=proposed  -- MSVC std::string: capacity
+field size_20  0x20  status=proposed  -- MSVC std::string size
+field capacity_28  0x28  status=proposed  -- MSVC std::string capacity (above 15: the text is on the heap)
+global empty_string  0x31c0f60  status=verified  -- X4's empty std::string (the notice's data)
+
+class string_conversion
+function number_format_float  0x137db0  status=proposed  -- fingerprint, 0x117 bytes
+function number_format_double  0x13eb20  status=proposed  -- fingerprint, 268 bytes
+site number_format_float_call_sites_0  0x12f60d  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_float_call_sites_1  0x135fba  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_double_call_sites_0  0x13839a  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+site number_format_double_call_sites_1  0x13be6d  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+site number_format_float_call_sites_2  0x33fe13  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_float_call_sites_3  0x3b59e3  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_double_call_sites_2  0x3b5a1d  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+site number_format_float_call_sites_4  0x3b5a49  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_double_call_sites_3  0x3b5d3c  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+site number_format_float_call_sites_5  0x3bf991  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_float_call_sites_6  0x3bf9f0  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_float_call_sites_7  0x3bfafc  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_float_call_sites_8  0x48a44d  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_float_call_sites_9  0x491ebd  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_float_call_sites_10  0x492318  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_double_call_sites_4  0x4cd892  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+site number_format_float_call_sites_11  0x5a27dc  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_float_call_sites_12  0x5a2c5c  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_float_call_sites_13  0x5a323c  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_float_call_sites_14  0x5a36bc  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_float_call_sites_15  0x64bb55  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_double_call_sites_5  0x64bb73  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+site number_format_float_call_sites_16  0x683d05  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_float_call_sites_17  0x6ac672  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_float_call_sites_18  0x6aca58  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_double_call_sites_6  0x7b4618  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+site number_format_double_call_sites_7  0x7b4f83  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+site number_format_double_call_sites_8  0x7b58f3  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+site number_format_double_call_sites_9  0x7b6260  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+site number_format_float_call_sites_19  0x8d1d6a  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_double_call_sites_10  0x8d1d99  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+site number_format_float_call_sites_20  0x96450c  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_double_call_sites_11  0x9a10da  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+site number_format_double_call_sites_12  0x9e5d68  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+site number_format_double_call_sites_13  0xa0bc80  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+site number_format_double_call_sites_14  0xa0bcc3  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+site number_format_double_call_sites_15  0xa0bd06  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+site number_format_double_call_sites_16  0xa0bfbf  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+site number_format_double_call_sites_17  0xa0c002  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+site number_format_double_call_sites_18  0xa0c045  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+site number_format_double_call_sites_19  0xa23c59  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+site number_format_float_call_sites_21  0xa67d6e  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_float_call_sites_22  0xa67dd1  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_float_call_sites_23  0xa67e35  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_double_call_sites_20  0xc3557a  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+site number_format_float_call_sites_24  0xcc1bcd  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_float_call_sites_25  0xcc1c30  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_float_call_sites_26  0xcc1c93  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_double_call_sites_21  0xcc1cf6  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+site number_format_double_call_sites_22  0xcc1d59  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+site number_format_double_call_sites_23  0xcc1dbc  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+site number_format_float_call_sites_27  0xcc340f  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_float_call_sites_28  0xcc34a5  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_float_call_sites_29  0xcc3544  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_double_call_sites_24  0xcc35e3  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+site number_format_double_call_sites_25  0xcc3682  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+site number_format_double_call_sites_26  0xcc3721  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+site number_format_double_call_sites_27  0xccbd39  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+site number_format_double_call_sites_28  0xe30cb1  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+site number_format_float_call_sites_30  0xe7d6a2  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_double_call_sites_29  0xf4548c  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+site number_format_double_call_sites_30  0xf454ed  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+site number_format_float_call_sites_31  0xf4554e  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_float_call_sites_32  0xf455af  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_float_call_sites_33  0x11395f1  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_double_call_sites_31  0x12308bb  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+site number_format_float_call_sites_34  0x1235885  kind=call  target=0x137db0  status=proposed  -- a call of the float conversion (save side, redirected during the join save)
+site number_format_double_call_sites_32  0x125f1e5  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+site number_format_double_call_sites_33  0x125f620  kind=call  target=0x13eb20  status=proposed  -- a call of the double conversion (save side)
+
+class teb
+field stack_base  0x8  status=proposed  -- TEB stack base (Windows; with +16 the stack limit)
+const stack_limit  0x10  status=proposed  -- Windows NT_TIB StackLimit (TEB +0x10); StackBase at +0x08: a frame must lie between
+const tls_slots  0x58  status=proposed  -- Windows TEB TLS slot array; slot 0 is X4's TLS block
+field tls_slots_58  0x58  status=proposed  -- Windows TEB ThreadLocalStoragePointer (render_rng's name); slot 0 is X4's TLS block
+
+class thread
+function entry_trampoline  0x14b7740  status=proposed  -- pin of XLib::ThreadEntryTrampoline, the thread procedure that calls g_ThreadStartHook
+function init_main_fp  0x14dd0e0  status=proposed  -- pin of the main thread's MXCSR flush-to-zero setter (GameClient::Init calls it)
+function start_hook  0x96350  pin=0  status=proposed  -- X4::ThreadStartHook, the value g_ThreadStartHook holds (FPENV_HOOK_FN)
+rva state_init  0x174f5fc  status=audited  -- __dyn_tls_on_demand_init: the thread's TLS block on demand
+field linux_thread_game_time  -0x2728  status=proposed  -- Linux static TLS: CurTime at fs:-0x2728
+field linux_thread_rng_state  -0x2720  status=proposed  -- Linux static TLS: RNG word at fs:-0x2720
+field linux_thread_previous_game_time  -0x2628  status=proposed  -- Linux static TLS: previous CurTime at fs:-0x2628
+field linux_thread_view_selector  -0x2620  status=proposed  -- Linux static TLS: view selector dword at fs:-0x2620
+const view_moveworker  0x1  status=proposed  -- view selector value of the MoveWorker
+field game_time_before_rng  0x18  status=proposed  -- the game time (TLS +0x300) lies 0x18 below the RNG word (+0x318)
+const teb_client_id  0x48  status=proposed  -- Windows TEB ClientId.UniqueThread (Windows ABI, not X4's)
+const tls_slots  0x58  status=proposed  -- TEB+0x58: the thread local storage slots; slot 0 is X4 per-thread record
+const game_time  0x300  status=proposed  -- per-thread game time (double)
+const view_selector  0x314  status=proposed  -- per-thread component view selector
+const rng_state  0x318  status=proposed  -- per-thread RNG word
+field game_time_previous  0x328  status=audited  -- TLS block: previous game time (double)
+global start_hook_pointer  0x38f9d58  status=audited  -- g_ThreadStartHook: the function every new X4 thread calls first (FPENV_HOOK_PTR)
+
+class thread_local
+const tls_slots  0x58  status=proposed  -- TEB+0x58 ThreadLocalStoragePointer: X4's per-thread record is slot 0
+
+class thread_state
+field ready  0x10  status=audited  -- nonzero once X4 set the thread up (else X4's on-demand init runs first)
+field game_time  0x300  status=audited  -- the thread's game time (double)
+field view_selector  0x314  status=audited  -- the thread's view selector word
+field rng_state  0x318  status=audited  -- the thread's random number state word
+field previous_time  0x328  status=audited  -- the thread's previous game time (0 on a JobThread)
+
+class timer
+function set_game_time  0x14b8dc0  status=proposed  -- pin of TimerBase::SetGameTime
+function sync_thread_game_time  0x14b8e20  status=audited  -- pin of TimerBase::SyncThreadGameTime
+global seconds_per_counter_tick  0x31c05a8  status=audited  -- X4's double: seconds per counter tick (read positive at the arm)
+global game_time  0x6b60e38  status=audited  -- global game time, double (core define GAME_RVA)
+global real_time  0x6b60e40  status=verified  -- global real time, double (core define REAL_RVA)
+
+class timer_base
+function get_real_time  0xe9f90  status=proposed  -- pin 0x39 bytes: real time under the time lock
+function get_unpaused_real_time  0x4b5e50  status=proposed  -- sha256=966a7e1a514a5efd1fa5b17080ae88c684a8a60fbee16ddcbe6c9e730ac11dfa; SHA of its 57 bytes
+global lock  0x6b60e10  status=audited  -- CRITICAL_SECTION guarding TimerBase's real time
+global unpaused_real_time  0x6b60e48  status=audited  -- TimerBase unpaused real time (double)
+global reduced_speed_active  0x6b60e58  status=verified  -- TimerBase: reduced speed mode on (then normal speed is not 1)
+global speed  0x6b60e60  status=verified  -- TimerBase speed (double: 1 normal, 0 paused, SETA up to 6) (SPEED_RVA)
+const speed_size  0x3ff0000000000000  status=proposed  -- speed must read 1.0 (bits of the double)
+
+class tls
+const thread_kind  0x314  status=proposed  -- TLS+0x314: the thread's view selector (diagnosis)
+const random_word  0x318  status=proposed  -- the thread's random word at TLS+0x318 (comment only; the code reaches it through interrupt_rng)
+
+class x4_map
+field first  0x20  status=audited  -- first node (header)
+field size  0x28  status=audited  -- map size (header)
+
+class x4_pooled_tree
+field first  0x20  status=audited  -- its first node
+field count  0x28  status=audited  -- its node count
+
+class x4_task
+field waiter  0x8  status=proposed  -- ready + 8: the teardown's waiter word
+field done_event  0x10  status=proposed  -- ready + 0x10: the done event a waiter waits on
+
+class x4_tree_node
+field parent  0x0  status=audited  -- X4's own tree node: its parent
+field left  0x8  status=audited  -- X4's own tree node: its left child
+field right  0x10  status=audited  -- X4's own tree node: its right child
+field flags  0x18  status=proposed  -- X4's own tree node: its colour and head flags
+field key  0x20  status=audited  -- X4's own tree node: its key
+field value  0x28  status=audited  -- X4's own tree node: the word after its key (an 8-byte key)
+field body_state_asset_map_node_value  0x68  status=audited  -- the body state asset map node's value (a 16-byte key)
+
+class xml
+function element_read_double_attribute  0x12fd30  pin=0  status=proposed  -- saved XML attribute reader: finds the attribute, parses the number
+
+class xml_attribute
+field text  0x8  status=proposed  -- the value string: its inline buffer or its pointer
+const text_inline_capacity_linux  0xf  status=proposed  -- libstdc++ string: local buffer holds 15 characters
+const text_inline_bytes_windows  0x10  status=proposed  -- MSVC string: inline when capacity < 16
+field text_size_linux  0x10  status=proposed  -- libstdc++ string: length
+field text_size_windows  0x18  status=proposed  -- MSVC string: length
+field text_capacity_windows  0x20  status=proposed  -- MSVC string: capacity
+const size  0x28  status=proposed  -- one attribute record: name id, then the value string
+
+class xml_document
+field root  0x28  status=proposed  -- a userdata document's root element
+
+class xml_element
+field name  0x10  status=proposed  -- a child element's name (char *)
+field text  0x18  status=proposed  -- a child element's value (std::string *)
+field children  0xd0  status=proposed  -- an element's children (a small vector)
+
+class xml_name
+const attribute_class  0xbb  status=proposed  -- name id of the attribute class (navigation or player)
+const tag_movement  0x2b2  status=proposed  -- name id of <movement>
+const tag_offset  0x2dc  status=proposed  -- name id of <offset>
+const attribute_pitch  0x32e  status=proposed  -- name id of the pitch attribute
+const tag_position  0x340  status=proposed  -- name id of <position>
+const tag_read  0x382  status=proposed  -- name id of <read> (role 0: the read bank)
+const attribute_roll  0x3e2  status=proposed  -- name id of the roll attribute
+const tag_rotation  0x3e7  status=proposed  -- name id of <rotation>
+const tag_write  0x52f  status=proposed  -- name id of <write> (role 1: the written bank)
+const attribute_yaw  0x532  status=proposed  -- name id of the yaw attribute
+
+class xml_node
+pin attribute  0xccff0  len=0x40  status=proposed  -- pin of the attribute reader's first 64 bytes
+function int_attribute  0x125360  status=proposed  -- pin of the integer attribute reader
+function lookup  0x7a9b50  pin=0x40  status=proposed  -- pin of the node lookup's first 64 bytes
+rva attribute_ccff0  0xccff0  status=proposed  -- (node, key, fallback) -> const std::string *: an attribute or the fallback
+const vector_inline_capacity  0x4  status=proposed  -- the child and attribute vectors hold 4 entries inline (capacity 4 = inline storage)
+const child_size  0x8  status=proposed  -- one entry of the node's child vector: a node pointer
+field tag  0xc  status=proposed  -- the node's name id, uint32
+field attributes_windows  0x18  status=proposed  -- attribute vector storage (inline entries, or the pointer) (X4.exe)
+field attributes_linux  0x20  status=proposed  -- attribute vector storage (inline entries, or the pointer) (Linux X4)
+field attribute_capacity_windows  0xb8  status=proposed  -- attribute vector capacity (X4.exe)
+field attribute_count_windows  0xc0  status=proposed  -- attribute vector count (X4.exe)
+field children_windows  0xc8  status=proposed  -- child vector storage (inline entries, or the pointer) (X4.exe)
+field children_linux  0xd8  status=proposed  -- child vector storage (inline entries, or the pointer) (Linux X4)
+field child_capacity_windows  0xe8  status=proposed  -- child vector capacity (X4.exe)
+field child_count_windows  0xf0  status=proposed  -- child vector count (X4.exe)
+field child_capacity_linux  0xf8  status=proposed  -- child vector capacity (Linux X4)
+field child_count_linux  0x100  status=proposed  -- child vector count (Linux X4)
+const attribute_name  0x1ac  status=proposed  -- the attribute id of a macro's name
+const attribute_key_id  0x1fe  status=proposed  -- attribute key of "id"
+
+class xml_reader
+site parse_decimal_call_sites_0  0x106d18  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_1  0x128a90  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_2  0x12fdad  in=xml.element_read_double_attribute  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_3  0x376ba9  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_4  0x376e72  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_5  0x3f10c7  in=container.import  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_6  0x48ace4  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_7  0x48b6fc  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_8  0x4cbb9b  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_9  0x4cbddb  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_10  0x5eab40  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_11  0x621af4  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_12  0x621b78  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_13  0x621c84  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_14  0x621d10  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_15  0x630d7a  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_16  0x64ad2b  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_17  0x64ada9  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_18  0x64afab  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_19  0x64b029  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_20  0x67da29  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_21  0x67e4ca  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_22  0x69fc87  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_23  0x6a3c31  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_24  0x6ad71b  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_25  0x6fc292  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_26  0x6fcd27  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_27  0x6fcdb8  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_28  0x726014  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_29  0x7286a4  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_30  0x7297e8  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_31  0x72ab86  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_32  0x73d631  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_33  0x87a14d  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_34  0x8d06a1  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_35  0x8d31d2  in=ui.menu_register_inputs  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_36  0x909afe  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_37  0x94e956  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_38  0x9be594  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_39  0x9be844  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_40  0x9beaf4  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_41  0x9beda4  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_42  0x9bef74  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_43  0x9d1529  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_44  0x9e4894  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_45  0x9e5101  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_46  0xa07402  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_47  0xa07487  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_48  0xa07508  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_49  0xa077f5  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_50  0xa0787a  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_51  0xa078e2  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_52  0xa23797  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_53  0xa7a775  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_54  0xa7a7f0  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_55  0xa7aa0a  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_56  0xa7b579  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_57  0xa7b5f4  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_58  0xa7b820  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_59  0xa7c3c9  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_60  0xa7c444  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_61  0xa7c670  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_62  0xa7d1b9  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_63  0xa7d234  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_64  0xa7d460  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_65  0xa7dfa9  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_66  0xa7e024  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_67  0xa7e244  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_68  0xd846b4  in=player_controller.construct_c  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_69  0xe2ff8c  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_70  0xe34264  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_71  0xee52d6  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_72  0xef7645  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_73  0xf45846  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_74  0xf458c8  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_75  0x10dc1e6  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_76  0x10e0624  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_77  0x10e10e6  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_78  0x10e4005  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_79  0x10eae0e  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_80  0x10ef151  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_81  0x10f3e6d  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_82  0x10f40ea  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_83  0x10fdf75  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_84  0x110c40e  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_85  0x11672ba  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_86  0x12298cb  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_87  0x122f352  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)
+site parse_decimal_call_sites_88  0x1258286  kind=call  target=0x14c3090  status=proposed  -- a call of the decimal parser (load side)

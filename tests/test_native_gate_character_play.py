@@ -1,11 +1,12 @@
-"""Body animation starts on the character manager (lockstep_character_play.h, native_gate_character_play, stop reason 188;
+"""Body animation starts on the character manager (presentation/render/character_play.h, native_gate_character_play, stop reason 188;
 off in the bare gate, 'sync' in a lockstep session): probe arming, CHARACTER_PLAY_ROW drains written at once, status and
 stop rows, refusals, the option checker, the registry and the session default. The native half (the class race on a mock
 of slot 17, the synchronous loads, the keyed word, fail-closed paths, the entry swap and the image facts) is tested in C:
-src/native/engine/test_lockstep_character_play.h."""
+src/native/engine/presentation/render/tests/test_character_play.h."""
 from pathlib import Path
 import sys
 import unittest
+from native_text import code, module  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -14,8 +15,8 @@ import test_native_gate_probe as probe  # noqa: E402
 import check_gate_options as options  # noqa: E402
 import native_gate_defaults as defaults  # noqa: E402
 
-HEADER = (ROOT/'src/native/engine/lockstep_character_play.h').read_text(encoding='utf-8')
-GATE = (ROOT/'src/native/engine/lockstep_gate.c').read_text(encoding='utf-8')
+HEADER = module(ROOT/'src/native/engine/presentation/render/character_play.h')
+GATE = (ROOT/'src/native/engine/core/gate.c').read_text(encoding='utf-8')
 REGISTRY = (ROOT/'docs/LOCKSTEP-REGISTRY.txt').read_text(encoding='utf-8')
 PROBE = (ROOT/'tools/dev/native_gate_probe.lua').read_text(encoding='utf-8')
 
@@ -143,13 +144,13 @@ class CharacterPlayOptionTests(unittest.TestCase):
 class MirrorTests(unittest.TestCase):
     def test_stop_reason_registered(self):
         self.assertIn('#define CPLAY_STOP_REASON 188u', HEADER)
-        self.assertRegex(REGISTRY, r'\n  188 CPLAY_STOP_REASON +lockstep_character_play\.h')
+        self.assertRegex(REGISTRY, r'\n  188 CPLAY_STOP_REASON +presentation/render/character_play\.h')
 
     def test_gate_checks_owns_and_restores_the_entry(self):
-        self.assertIn('if(cplay_installed && !cplay_check()) {finish(CPLAY_STOP_REASON);', GATE)
+        self.assertIn(code('if(cplay_installed && !cplay_check()) {finish(CPLAY_STOP_REASON);'), code(GATE))
         self.assertIn('!cplay_owned() ||', GATE)
         self.assertIn('    cplay_restore();', GATE)
-        self.assertIn('METHOD(character_play);METHOD(character_play_status);METHOD(character_play_row);', GATE)
+        self.assertIn(code('METHOD(character_play);METHOD(character_play_status);METHOD(character_play_row);'), code(GATE))
 
 
 if __name__ == '__main__':

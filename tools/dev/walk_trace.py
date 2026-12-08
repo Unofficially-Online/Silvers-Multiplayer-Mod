@@ -1,4 +1,4 @@
-"""The walk trace: what each client drew in every frame while players walk (RENDER_FOOT_ROW, lockstep_render_foot.h).
+"""The walk trace: what each client drew in every frame while players walk (RENDER_FOOT_ROW, presentation/render/render_foot.h).
 
     python tools/dev/walk_trace.py CLIENT.log [CLIENT2.log ...] [--from TICK] [--to TICK] [--csv OUT_PREFIX] [--json OUT]
 

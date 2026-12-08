@@ -1030,7 +1030,7 @@ def radar_evidence(log, slot, last_tick, errors):
     return len(rows)
 
 
-# A sampled actor under X4's dock or undock movement controller (lockstep_dock.h; the probe's dockctl= part).
+# A sampled actor under X4's dock or undock movement controller (determinism/flight/dock.h; the probe's dockctl= part).
 DOCKCTL_ROW=re.compile(r':dockctl=(?:DOCKCTL_1:[0-9a-f]{16}:[0-9a-f]{8}:(?:00|01){2}:[0-9a-f]{336}|UNDOCKCTL_1:[0-9a-f]{16}:[0-9a-f]{8}:(?:00|01):[0-9a-f]{192}):attention=\d+/')
 
 

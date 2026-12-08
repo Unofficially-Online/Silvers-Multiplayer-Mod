@@ -28,7 +28,7 @@
 -- offer lists and its language's text); the world changes only through calls the UI replay captures and every client
 -- replays in this player's scope: the Lua global SignalObject (K.GLOBALS, the events family; the 'accept' carries the
 -- offer's cue, mapped with the missions family, and with missions per player it claims the offer's cue tree for this
--- player first) and the FFI MissionBriefingInteractButtonClicked (the missions family, lockstep_ui_missions.h). Every
+-- player first) and the FFI MissionBriefingInteractButtonClicked (the missions family, players/missions/ui_missions.h). Every
 -- other call here only reads. Unscoped, as the other accept ops (offer_accept_named, chain_take).
 local BOT=X4LAN_MISSION_BOT
 local ffi=require('ffi')

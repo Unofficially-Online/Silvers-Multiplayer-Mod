@@ -1,4 +1,4 @@
-import re, json, pickle, os, bisect, sys
+import re, json, pickle, os, bisect, sys, glob
 S = os.environ.get('LINUX_PAIR_WORK', os.path.join(os.path.dirname(__file__), '..', '..', '..', '.local', 'linux-pairs'))
 os.chdir(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
 wg, _ = pickle.load(open(os.path.join(S, 'paircache', 'calls2-win.pickle'), 'rb'))
@@ -17,7 +17,7 @@ def sec(r):
 
 
 def rvas_of(mod):
-    src = open('src/native/engine/lockstep_%s.h' % mod).read()
+    src = open(glob.glob('src/native/engine/**/%s.h' % mod, recursive=True)[0]).read()
     code = re.sub(r'/\*.*?\*/', '', src, flags=re.S)          # comments name Windows addresses too: count code only
     code = re.sub(r'//[^\n]*', '', code)
     code = re.sub(r'"[0-9a-f]{64}"', '', code)                 # site hashes

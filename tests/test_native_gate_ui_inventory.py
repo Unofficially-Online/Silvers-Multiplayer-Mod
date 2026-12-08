@@ -1,4 +1,4 @@
-"""UI replay, inventory family (tools/dev/native_gate_ui_inventory_core.lua; lockstep_ui_replay.h UIINV_OP_CLICK, bit 524288).
+"""UI replay, inventory family (tools/dev/native_gate_ui_inventory_core.lua; presentation/ui/replay/ui_replay.h UIINV_OP_CLICK, bit 524288).
 
 The Lua half under LuaJIT with a mocked gate and world: two player entities with an inventory each (the mocked slot scope
 makes slot k's the player, as the real one does), a recipe, an NPC trader. Covered: a click on a stock button is one event
@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import sys
 import unittest
+from native_text import code, module  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tests'))
@@ -19,9 +20,9 @@ import test_native_gate_ui_replay as uirep  # noqa: E402
 DEV = ROOT/'tools/dev'
 ENGINE = ROOT/'src/native/engine'
 CORE = (DEV/'native_gate_ui_inventory_core.lua').read_text(encoding='utf-8')
-REPLAY_H = (ENGINE/'lockstep_ui_replay.h').read_text(encoding='utf-8')
-INPUTS_H = (ENGINE/'lockstep_pilot_inputs.h').read_text(encoding='utf-8')
-INVENTORY_H = (ENGINE/'lockstep_ui_inventory.h').read_text(encoding='utf-8')
+REPLAY_H = module(ENGINE/'presentation/ui/replay/ui_replay.h')
+INPUTS_H = module(ENGINE/'players/input/pilot_inputs.h')
+INVENTORY_H = (ENGINE/'players/inventory/ui_inventory.h').read_text(encoding='utf-8')
 
 # Players p1 and p2 (slots 1 and 2), trader 300 on station 400. The slot scope sets PLAYER; the faction scope WALLET.
 WORLD = r'''
@@ -217,7 +218,7 @@ class MirrorTests(unittest.TestCase):
     def test_bit_op_and_kinds(self):
         lua, _ = client()
         k = lua.eval('X4LAN_UI_INVENTORY_CORE')
-        self.assertEqual(k.FAMILY, int(re.search(r'UIREP_FAMILY_INVENTORY=(\d+)', INPUTS_H).group(1)))
+        self.assertEqual(k.FAMILY, int(re.search(r'UIREP_FAMILY_INVENTORY=(\d+)', code(INPUTS_H, True)).group(1)))
         self.assertEqual(k.FAMILY, lua.eval('X4LAN_UI_REPLAY_CORE.FAMILY.inventory'))
         self.assertEqual(k.OP, int(re.search(r'#define UIINV_OP_CLICK (0x[0-9a-f]+)u', REPLAY_H).group(1), 16))
         self.assertEqual(len(values(k.KIND_NAME)), int(re.search(r'#define UIINV_KINDS (\d+)u', REPLAY_H).group(1)))
@@ -235,12 +236,16 @@ class MirrorTests(unittest.TestCase):
         self.assertIn('inventory', uirep.options.UI_REPLAY_FAMILIES)
 
     def test_the_native_section_rule(self):
-        rule = REPLAY_H[REPLAY_H.index('    case UIINV_OP_CLICK:\n'):]
+        # the click's own case (the other one only names it: case UIINV_OP_CLICK: return "...";)
+        text = code(REPLAY_H)
+        head = code('case UIINV_OP_CLICK:')
+        at = next(i for i in range(len(text)) if text.startswith(head, i) and not text.startswith('return "', i + len(head)))
+        rule = text[at:]
         rule = rule[:rule.index('return 1;')]
         for part in ('UIREP_FAMILY_INVENTORY', '(slot!=1 && !mpp_armed)', 'data[0]>UIINV_KINDS', '"ui_inventory"'):
-            self.assertIn(part, rule)
-        push = (ENGINE/'lockstep_ui_replay_lua.h').read_text(encoding='utf-8')
-        self.assertIn('op==UIINV_OP_CLICK && (uirep_families&UIREP_FAMILY_INVENTORY) && (pstk_capture_slot==1 || mpp_armed)', push)
+            self.assertIn(code(part), rule)
+        push = (ENGINE/'presentation/ui/replay/ui_replay/ui_replay_lua.h').read_text(encoding='utf-8')
+        self.assertIn(code('op==UIINV_OP_CLICK && (uirep_families&UIREP_FAMILY_INVENTORY) && (pstk_capture_slot==1 || mpp_armed)'), code(push))
 
 
 class CraftTests(unittest.TestCase):
@@ -864,7 +869,8 @@ class ExportTests(unittest.TestCase):
 
     def test_the_recorded_exports_mirror_the_native_table(self):
         lua, _ = client()
-        native = dict(re.findall(r'\{"(\w+)","(\w+)"\}', INVENTORY_H[INVENTORY_H.index('uiinv_calls[UIINV_CALLS]={'):INVENTORY_H.index('#define UIINV_RECORD_MAX')]))
+        calls = code(INVENTORY_H, True)
+        native = dict(re.findall(r'\{"(\w+)","(\w+)"\}', calls[calls.index('uiinv_calls[UIINV_CALLS]={'):calls.index('#define UIINV_RECORD_MAX')]))
         self.assertEqual(dict(lua.eval('X4LAN_UI_INVENTORY_CORE.FFI').items()), native)
         self.assertEqual(len(native), int(re.search(r'#define UIINV_CALLS (\d+)u', INVENTORY_H).group(1)))
         probe = (DEV/'native_gate_probe.lua').read_text(encoding='utf-8')

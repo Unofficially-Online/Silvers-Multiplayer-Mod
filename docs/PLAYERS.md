@@ -19,9 +19,9 @@ is a desync.
 | Identity per slot | Slot k's ship is owned by `x4lan_player<k>` (16 pool factions, allied to `player`) or by `player` (coop, at most one slot). A session plan applies faction, ship, start, relations through MD at gated ticks; tested natively with three clients (factions and coop) | `tools/dev/native_gate_player_identity*.{lua,py,xml}`, `src/lockstep/base/libraries/factions.xml`, `reports/LOCKSTEP-PLAYER-IDENTITY-20261029.txt` |
 | Input wire | Protocol 3: one blob (up to 240 bytes) per client per tick, sections multiplexed: pilot, hits, octree, orders `P`, stock piloting `S`, UI replay `U` | `docs/LOCKSTEP-NSLOT-WIRE.txt`, `tools/dev/native_gate_inputs_core.lua` |
 | Player orders | move, attack, follow, protect, dock, hold, buy, sell, assign: captured from the interact/map menus, relayed, executed as MD `create_order` | `tools/dev/native_gate_player_orders*.{lua,xml}`, `reports/LOCKSTEP-PLAYER-ORDERS-20261029.txt` |
-| UI replay | travel, soft target, autopilot, dock/undock, weapon groups, order queue edits: X4's own functions captured and replayed in the slot's scope | `src/native/engine/lockstep_ui_replay*.h`, `tools/dev/native_gate_ui_replay_core.lua`, `reports/LOCKSTEP-UI-REPLAY-20261030.txt` |
-| Virtual players | X4's own player control path run once per slot with that slot's player block: steps 1-4 and 7 built (flying, own camera and HUD), 5 partial (weapons), 6 open (MD activities) | `src/native/engine/lockstep_virtual_players.h`, `lockstep_pilot_slots.h`, `lockstep_pilot_present.h`, `reports/LOCKSTEP-VIRTUAL-PLAYERS-RE-20261029.txt` |
-| UI write census | **new**: every non-query `X4.exe` export the UI calls through FFI, outside the relayed-input bracket, counted with rows | `src/native/engine/lockstep_ui_exports.h` (`native_gate_ui_exports = 'observe'`) |
+| UI replay | travel, soft target, autopilot, dock/undock, weapon groups, order queue edits: X4's own functions captured and replayed in the slot's scope | `src/native/engine/presentation/ui/replay/ui_replay*.h`, `tools/dev/native_gate_ui_replay_core.lua`, `reports/LOCKSTEP-UI-REPLAY-20261030.txt` |
+| Virtual players | X4's own player control path run once per slot with that slot's player block: steps 1-4 and 7 built (flying, own camera and HUD), 5 partial (weapons), 6 open (MD activities) | `src/native/engine/players/slots/virtual_players.h`, `players/slots/pilot_slots.h`, `players/slots/pilot_present.h`, `reports/LOCKSTEP-VIRTUAL-PLAYERS-RE-20261029.txt` |
+| UI write census | **new**: every non-query `X4.exe` export the UI calls through FFI, outside the relayed-input bracket, counted with rows | `src/native/engine/presentation/ui/replay/ui_exports.h` (`native_gate_ui_exports = 'observe'`) |
 
 ## The surface
 
@@ -69,7 +69,7 @@ idle UI call 10 non-query exports, all presentation: `SetWidgetAssociatedElement
 
 ## The guard and the generic relay
 
-`native_gate_ui_exports` (`lockstep_ui_exports.h`) redirects the export table entries of
+`native_gate_ui_exports` (`presentation/ui/replay/ui_exports.h`) redirects the export table entries of
 every non-query code export (802 on 9.00) to 16-byte stubs; the common handler records
 the call and tail-jumps to the original, so engine functions run with no stub frame.
 
@@ -176,7 +176,7 @@ the UI write census saw only presentation calls.
    - fixed: md/setup.xml's two kill achievements, `player.camera.external` and `player.camera.zoom` (the
      showcase's cap4 split at 1,005; `native_gate_player_groups.xml`: neither fires in a session, the
      external-view stat is not counted, the zoomed achievement comes from an instance every client makes);
-     `player.isinfullscreenmenu`, which the gate answers false in every session (`lockstep_md_presentation.h`);
+     `player.isinfullscreenmenu`, which the gate answers false in every session (`presentation/ui/menus/md_presentation.h`);
    - not local: `player.isscreenshotmode` (35 conditions: call videos, stories) reads a static string of X4.exe
      9.00 that only its destructor writes, false everywhere (it is not the HUD-off key); `player.isinconversation`,
      `player.isinfullscreencutscene` and `player.conversationactor` read the simulation; `player.debug` is constant;
@@ -220,7 +220,7 @@ the same way (`native_gate_ui_replay`). What stays open is the generic relay's m
 Every slot has its own player entity, and with it its own inventory. X4's inventory functions take "the
 player" from the universe's player singleton, and slot k's scope makes slot k's entity that singleton on every
 client. The family `inventory` (`tools/dev/native_gate_ui_inventory_core.lua`, native part
-`src/native/engine/lockstep_ui_inventory.h`; on in the session defaults, it needs the UI guard and, for slots
+`src/native/engine/players/inventory/ui_inventory.h`; on in the session defaults, it needs the UI guard and, for slots
 2..N, missions per player) turns each click on these stock buttons into one event of the client's slot. At the
 apply tick every client checks the click against the world of that tick and then runs it whole, or not at all.
 
@@ -311,25 +311,25 @@ Coop: every player's ship belongs to the one player faction, so X4's own permiss
 player's ship. What works:
 
 - **Boarding by anyone.** The map's boarding context (create the operation, add an attacker ship with its marines
-  per tier, start, update, abort) is a claim of the UI replay's assets family (`lockstep_ui_build.h`): captured on
+  per tier, start, update, abort) is a claim of the UI replay's assets family (`presentation/ui/menus/ui_build.h`): captured on
   the client that makes it and run by every client. A pilot and a player on foot or at a post start it the same
   way. In factions mode it runs in the slot's faction scope. A boarding ship that is another player's is refused,
   like every claim on another player's ship. Live 5 Dec (b1d): two operations, pilot and on foot, in sync.
 - **A post of another player's ship.** A slot 2..N on foot in another ship of its faction may sit at that ship's
-  secondary posts (gunner, engineering, navigation, comms) while its owner flies it (`lockstep_pilot_foot_slots.h`
+  secondary posts (gunner, engineering, navigation, comms) while its owner flies it (`players/on_foot/pilot_foot_slots.h`
   `pfslot_sit_post_aboard`; the seat's `aboard` ship). Its own ship stays its own. Player 1 takes such a post too:
   its click is X4's own seat action, run by every client, and the gate keeps player 1's own ship as its ship
-  (`lockstep_ui_compslot.h` "post aboard", `lockstep_pilot_foot.h` `pfoot_post_other`). Live 5 Dec (g3, 3 players,
+  (`presentation/ui/menus/ui_compslot.h` "post aboard", `players/on_foot/pilot_foot.h` `pfoot_post_other`). Live 5 Dec (g3, 3 players,
   150 ms, in sync 16,240 ticks): player 1 went aboard player 3's docked yacht by Go to Ship, sat at its gunner post
   and kept it through player 3's undock and flight until it got up. The pilot seat of another player's ship stays
   refused for everybody.
 - **Getting aboard.** X4's transporter takes a walking slot between rooms and ships of one container tree (a
-  docked fighter's cockpit, the carrier's bridge: `lockstep_pilot_foot_transport.h`). A walking slot that sits in
+  docked fighter's cockpit, the carrier's bridge: `players/on_foot/pilot_foot_transport.h`). A walking slot that sits in
   another ship of its faction that no player holds is seated there and that ship becomes its own (`pfslot_reseat`).
 - **Go to Ship.** On foot at a station, the docked menu's "Go to Ship" (and the undock key with more than one ship
   there) lists the player faction's ships docked at that station: in coop also another player's ship. Picking it
   is X4's `TeleportPlayerTo`, captured for player 1 on foot and for a walking player 2..N and run by every client
-  (`lockstep_ui_compslot.h`, header "go to"): the player stands in that ship's cockpit or bridge where X4 puts its
+  (`presentation/ui/menus/ui_compslot.h`, header "go to"): the player stands in that ship's cockpit or bridge where X4 puts its
   own player, never in the pilot seat. Live 5 Dec (g1 and g1b, 3 players, 150 ms, in sync 16,240 ticks, player 1
   far away): player 2 left its docked scout this way into player 3's docked yacht, took the gunner post, and kept it
   while player 3 undocked and flew 14 km. Player 1 boards the same way (g2b: player 1 into player 3's docked yacht,

@@ -10,7 +10,7 @@ as long as they stay deterministic.
 
 ## Pieces
 
-**Gate** (`src/native/engine/lockstep_gate.c`, built as `x4lan_gate_64.dll` by
+**Gate** (`src/native/engine/core/gate.c`, built as `x4lan_gate_64.dll` by
 `tools/dev/build_native_gate.py`). It is loaded with `package.loadlib` by the
 probe. It verifies the exact X4 9.00 executable (size, PE timestamp, full
 SHA-256, and per-site byte hashes), then patches code in memory with
@@ -31,7 +31,7 @@ UI lazy calls' Lua frame). The hooks' stubs live on pages the gate allocates nea
 the image, and RtlCaptureStackBackTrace stops at the first such page on the
 stack, with or without an unwind entry. So the gate walks with `unwind_capture`
 (RtlVirtualUnwind), and every stub that calls out from its page has an
-RtlAddFunctionTable entry for its frame (`lockstep_unwind.h`,
+RtlAddFunctionTable entry for its frame (`x4/unwind.h`,
 `unwind_stub_add`). A stub that only jumps to the gate needs none. The C tests
 check each entry against the stub's bytes and against X4's own unwind at the
 site; `tools/dev/check_stub_unwind.py` lists any call left without one in a
@@ -71,7 +71,7 @@ of `src/lockstep/base`.
   `native_gate_chat_core.lua`): every client shows each line at the same tick, and nothing of it enters the declared
   state or the simulation. Its death lines are written by every client from the same simulation facts (the gate's
   death pass and X4's KillEvent of the player's ship, read only), with no sender.
-- **Generic FFI relay:** the UI write guard (`lockstep_ui_exports.h`) redirects
+- **Generic FFI relay:** the UI write guard (`presentation/ui/replay/ui_exports.h`) redirects
   X4.exe's export table; a game write the UI makes outside the relay is counted,
   refused or captured and sent in the `X` section, and every client runs it at the
   apply tick ([PLAYERS.md](PLAYERS.md)). Lua-global writes are wrapped by the probe.

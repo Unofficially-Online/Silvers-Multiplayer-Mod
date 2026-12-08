@@ -126,6 +126,66 @@ class DropBarrierTests(unittest.TestCase):
         run_ticks(b, range(6, 41), 5.0, slots=(1, 2))
         self.assertTrue(b.done and not b.failed and not b.mismatches)
 
+    def test_a_client_inside_a_long_step_is_held_while_it_says_so(self):
+        # NGBUSY (diagnostics/watches/step_watch.h): the stall drop waits for a client that keeps saying it is alive inside the step
+        # the others wait for, up to BUSY_HOLD_S; a stale word, another tick or the cap: dropped as before.
+        b = make()
+        b.wall = lambda: 1796383925.1239
+        run_ticks(b, range(0, 5), 0.0)
+        send(b, 1, 5, 1.0);send(b, 2, 5, 1.0)
+        busy = lambda tick, ms: f'NGBUSY|1|{TOKEN}|3|{tick}|{ms}'.encode()
+        for data, at in ((busy(5, 3000), addr(2)), (busy(5, 3000).replace(b'a'*32, b'c'*32), addr(3)),
+                         (f'NGBUSY|2|{TOKEN}|3|5|3000'.encode(), addr(3)), (busy(5, 3000)+b'|1', addr(3)), (busy(5, 3000)+b'0'*80, addr(3)),
+                         (f'NGBUSY|1|{TOKEN}|3|05|3000'.encode(), addr(3)), (f'NGBUSY|1|{TOKEN}|9|5|3000'.encode(), addr(3))):
+            self.assertEqual(b.receive(data, at, 1.5), [])
+        self.assertEqual((b.busy, b.take_notices()), ({}, []))     # not its own, or malformed
+        self.assertEqual(b.receive(busy(5, 3000), addr(3), 4.0), [])
+        self.assertEqual(b.take_notices(), ['NATIVE_GATE BUSY slot=3 tick=5 ms=3000 at=2026-12-04T11:32:05.123Z'])
+        self.assertEqual(b.receive(busy(5, 4000), addr(3), 5.0), [])
+        self.assertEqual(b.take_notices(), [])                      # once a tick
+        self.assertEqual(b.busy_text(5.0), '3:4')
+        notices = []
+        for now in (5.0, 6.0, 7.0, 8.0):                            # past the 3 s drop: held
+            b.receive(busy(5, int(1000*now)), addr(3), now)
+            self.assertEqual(b.poll(now), [])
+            notices += b.take_notices()
+        self.assertEqual(b.dropped, {})
+        self.assertEqual([n for n in notices if 'HOLD' in n], ['NATIVE_GATE HOLD slot=3 tick=5 waited_ms=4000 busy_ms=5000 '
+                                                                'at=2026-12-04T11:32:05.123Z'])
+        self.assertEqual(b.poll(8.0+relay.BUSY_FRESH_S-0.1), [])   # its last word still fresh
+        self.assertEqual(decoded(b.poll(8.0+relay.BUSY_FRESH_S))[:1], [(3, f'NGDROP|4|{TOKEN}|3|5')])
+        self.assertEqual(b.dropped, {3: 5})                         # the word stopped: dropped as before
+        self.assertEqual(b.busy_text(8.0), '')                      # a dropped slot is nobody's wait
+
+    def test_the_busy_hold_has_a_cap_and_only_counts_for_its_tick(self):
+        b = make()
+        run_ticks(b, range(0, 5), 0.0)
+        send(b, 1, 5, 1.0);send(b, 2, 5, 1.0)
+        b.receive(f'NGBUSY|1|{TOKEN}|3|9|3000'.encode(), addr(3), 4.0)   # another step than the one the others wait for
+        b.poll(4.0)
+        self.assertEqual(b.dropped, {3: 5})
+        b = make()
+        run_ticks(b, range(0, 5), 0.0)
+        send(b, 1, 5, 1.0);send(b, 2, 5, 1.0)
+        now = 2.0
+        while now < 1.0+relay.BUSY_HOLD_S-1:
+            b.receive(f'NGBUSY|1|{TOKEN}|3|5|{int(1000*now)}'.encode(), addr(3), now)
+            b.poll(now)
+            now += 1.0
+        self.assertEqual(b.dropped, {})
+        b.receive(f'NGBUSY|1|{TOKEN}|3|5|{int(1000*now)}'.encode(), addr(3), now+1.0)
+        b.poll(now+1.0)
+        self.assertEqual(b.dropped, {3: 5})                         # BUSY_HOLD_S of waiting: dropped
+
+    def test_the_sync_view_names_the_busy_slot_after_held_and_rate(self):
+        b = make(relay.Barrier)
+        b.compared = 5
+        b.receive(state(1, 0), addr(1), 0.0)
+        b.busy[1] = (0.0, 5, 23456)
+        self.assertEqual(b.sync_packets(1.0)[0][1].decode().split('|')[12:], ['', '', '1:23'])
+        b.sync_at = float('-inf')
+        self.assertEqual(b.sync_packets(10.0)[0][1].decode().split('|')[12:], [])   # stale: the view as before
+
     def test_a_slow_client_is_not_dropped_with_the_one_that_left(self):
         b = make()
         run_ticks(b, range(0, 5), 0.0)

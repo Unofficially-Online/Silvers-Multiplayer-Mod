@@ -82,7 +82,7 @@ G10 G1 with 2 % loss of every datagram (relay and peer)
 (drawing other ships where they are expected) can use without any step risk. (G9's records-only rate
 differs from relay only by 0.03: the jitter draws are shared with the extra peer datagrams.)
 
-4. DESIGN (src/native/engine/lockstep_peer.h; reference tools/dev/native_gate_peer.py)
+4. DESIGN (src/native/engine/core/net/peer.h; reference tools/dev/native_gate_peer.py)
 - Rides on protocol 4 unchanged: NGSTATE|4 reports and NGGO|4 permits are byte-identical; the relay
   checks every tick (digests, clocks, timestep) exactly as before. A record sealed with t applies at
   t+1+k on every client, whether it came by peer or by permit: no new input delay rules.
@@ -106,7 +106,7 @@ differs from relay only by 0.03: the jitter draws are shared with the extra peer
   tick no client can already have run on peer records, i.e. at least m ticks after the dropped slot's
   last report reached any client, and must take that slot's records in between from the clients (each
   holds them); until then a stalled player stops the session as today.
-- Hooks: lockstep_lookahead.h (include, reset, resend start, permit check incl. stale permits, the take
+- Hooks: core/net/lookahead.h (include, reset, resend start, permit check incl. stale permits, the take
   rule, wake on either socket while waiting, send after sealing: ~20 lines), both gates (forward
   declaration, close with the relay socket, start refuses an invalid window with 10, two Lua methods),
   the probe (native_gate_peer_window), the relay (--peer-window, NGPHELLO/NGPFAIL handling, report
@@ -119,7 +119,7 @@ differs from relay only by 0.03: the jitter draws are shared with the extra peer
   (4 players at 30 Hz: 14 KB/s each way per client), at most about 600 bytes with a full 240-byte blob
   (8 players: 125 KB/s, 1 Mbit/s).
 
-5. INTERFACES EXPECTED FROM THE PARALLEL MODULES (stubs in lockstep_peer.h and native_gate_peer.py)
+5. INTERFACES EXPECTED FROM THE PARALLEL MODULES (stubs in core/net/peer.h and native_gate_peer.py)
 NAT traversal (X4-Multiplayer-nat). One UDP socket per client for all peers (hole punching and UPnP
 both work on one socket). C: point peer_nat at a peer_nat_api; Python: an object with these methods.
   unsigned local_port(void)
@@ -169,11 +169,11 @@ unreachable, choose k from the relay as today and m = 0 (records only, or off). 
 during a session moves both windows at the agreed tick.
 
 8. FILES, TESTS AND RESULTS
-New: src/native/engine/lockstep_peer.h, src/native/engine/test_lockstep_peer.h,
+New: src/native/engine/core/net/peer.h, src/native/engine/core/net/tests/test_peer.h,
 tools/dev/native_gate_peer.py, tools/dev/native_gate_peer_sim.py, tests/test_native_gate_peer.py,
-tests/test_native_gate_peer_probe.py, this report. Changed: lockstep_lookahead.h (hooks),
-lockstep_gate.c and linux/gate_linux.c (forward declaration, close, start check, METHOD),
-lockstep_gate_lua_wire.h (gate.peer_links/peer_status), linux/test_gate_lua.lua (method list),
+tests/test_native_gate_peer_probe.py, this report. Changed: core/net/lookahead.h (hooks),
+core/gate.c and linux/gate_linux.c (forward declaration, close, start check, METHOD),
+core/gate_lua_wire.h (gate.peer_links/peer_status), linux/test_gate_lua.lua (method list),
 native_gate_relay.py (--peer-window, NGPHELLO, NGPFAIL), native_gate_probe.lua (native_gate_peer_window),
 check_lockstep_gate_linux.py (scenario protocol4_peer_links), docs/LOCKSTEP-NSLOT-WIRE.txt.
 - build_native_gate.py --test --native-image (Windows, zig): PASS, including "peer links: configuration,
@@ -194,7 +194,7 @@ check_lockstep_gate_linux.py (scenario protocol4_peer_links), docs/LOCKSTEP-NSLO
   found and now guards one bug of the first draft: clients ran up to m ticks past the relay's --ticks
   end (fixed: NGPADDR names the last tick). zig cross-builds of the Linux module also compile clean.
 Stop reasons 104 and 105 are new (102/103 lookahead); the coordinator should check them against the
-adelay/nat/crypto branches when joining. Merge-sensitive spots: lockstep_lookahead.h (adelay owns the
+adelay/nat/crypto branches when joining. Merge-sensitive spots: core/net/lookahead.h (adelay owns the
 lookahead timing) and native_gate_relay.py receive()/permitted().
 
 9. LIVE-TEST SPEC (for the coordinator; X4 closed before, disposable world in profile 45841)

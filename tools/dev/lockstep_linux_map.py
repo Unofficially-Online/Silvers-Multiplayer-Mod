@@ -28,10 +28,13 @@ import collections
 import functools
 import hashlib
 import json
+import os
 import re
 import struct
 import sys
 from pathlib import Path
+
+import native_tree
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / 'src/native/engine'
@@ -49,7 +52,8 @@ MACRO = re.compile(r'^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)[ \t]+([^\n]+?)[ \t
 ARG = r'((?:[^,(){};"]|\([^(){};"]*\))+)'
 HASH_CALL = re.compile(r'hash_ok\(\s*image\s*\+\s*' + ARG + r',\s*' + ARG +
                        r',\s*(?:"([0-9a-f]{64})"|([A-Za-z_]\w*))\s*\)')
-TABLE_ROW = re.compile(r'\{\s*' + ARG + r',\s*' + ARG + r',\s*"([0-9a-f]{64})"\s*\}')
+# {rva, size, "sha"} and the x4 library's {rva, size, "sha", "name"}
+TABLE_ROW = re.compile(r'\{\s*' + ARG + r',\s*' + ARG + r',\s*"([0-9a-f]{64})"\s*(?:,\s*"[^"\n]*"\s*)?\}')
 TERM = r'(?:0x[0-9a-fA-F]+|\d+)[uUlL]*|[A-Z_][A-Z0-9_]*'
 IMAGE_REF = re.compile(r'\bimage\s*\+\s*((?:' + TERM + r')(?:\s*[+-]\s*(?:' + TERM + r'))*)(?![\w>])')
 SUFFIX = re.compile(r'\b(0x[0-9a-fA-F]+|\d+)(?:[uU](?:ll|LL|l|L)?|(?:ll|LL|l|L)[uU]?)\b')
@@ -70,7 +74,7 @@ SIMPLE_TERM = re.compile(r'\s*(?:0x[0-9a-fA-F]+|\d+|[A-Za-z_]\w*)[uUlL]*\s*')
 
 
 def unx4p(text):
-    """The gate names a 9.00 RVA as X4P(EXPR) (lockstep_builds.h: image + the running build's RVA): read it back as
+    """The gate names a 9.00 RVA as X4P(EXPR) (x4/builds.h: image + the running build's RVA): read it back as
     image+EXPR (image+(EXPR) when EXPR is more than one term) so the patterns below see the 9.00 RVA."""
     out, last = [], 0
     for m in X4P_OPEN.finditer(text):
@@ -133,15 +137,17 @@ def macro_string(name, macros):
 
 
 def gate_files(source):
-    source = Path(source)
-    return sorted(source.glob('lockstep_*.h')) + sorted(source.glob('lockstep_gate.c'))
+    """The gate's sources: its module headers (the X4 library in x4/ among them) and the gate."""
+    return native_tree.gate_sources(Path(source))
 
 
 def extract_sites(files):
     """Pins and image references of the gate.
     Returns (pins, refs, unresolved): pins are dicts file/line/kind/expr/rva/length/sha256,
     refs are image+EXPR uses without a hash at that expression."""
-    texts = {Path(f).name: strip_comments(Path(f).read_text(encoding='utf-8', errors='replace'))
+    files = [Path(f) for f in files]
+    top = Path(os.path.commonpath([f.parent for f in files])) if files else Path('.')   # a file by its path from here
+    texts = {f.relative_to(top).as_posix(): strip_comments(f.read_text(encoding='utf-8', errors='replace'))
              for f in files}
     macros = collect_macros(texts.values())
     pins, refs, unresolved = [], [], []
@@ -174,7 +180,7 @@ def extract_sites(files):
 
 
 FAMILIES = (
-    ('infrastructure', r'thunk|wire$|^state$|^params$|getup_diagnostic|world_hash|world_trace'),
+    ('infrastructure', r'thunk|wire$|^shield_state$|^params_trace$|getup_diagnostic|world_hash|world_trace'),
     ('frame_gate', r'^gate$|boot_hold|timer_resolution|^seed$'),
     ('tls_rng', r'thread_rng|boot_rng_anchor|job_rng|render_rng|player_rng|npc_rng|camera_perturb'),
     ('gravidar', r'gravidar|radar|ai_schedule'),

@@ -1,0 +1,35 @@
+/* UI lazy, part: the constants and types of every part. */
+
+/* ---- Constants and types ---- */
+
+#define UL_TARGETS 5u
+#define UL_STOP_REASON 170u /* 155 stock piloting, 160-164 virtual players, 165 Jolt, 166-169 camera */
+#define UL_RING 16384u
+#define UL_CHAIN 6u
+#define UL_STUB 0x40u
+enum {
+    UL_OFF = 0,
+    UL_OBSERVE = 1,
+    UL_BLOCK = 2,
+    UL_KEY = 3
+};
+#define UL_KEY_DOMAIN 0x58344c554c4b4559ULL /* "X4LULKEY" */
+enum {
+    UL_CARGO = 0,
+    UL_TRADE = 1,
+    UL_UNITS = 2,
+    UL_BUILD = 3,
+    UL_MAP = 4
+};
+typedef void (*ul_cargo_fn)(void *, double, uint64_t);
+typedef uint64_t (*ul_trade_fn)(void *, uint64_t, uint64_t, uint64_t);
+typedef uint64_t (*ul_units_fn)(void *, void *, uint64_t);
+typedef void (*ul_build_fn)(void *, double, uint64_t);
+typedef void (*ul_map_fn)(void *, void *);
+/* One row: written by the call's thread, read by ul_row. */
+typedef struct {
+    volatile LONG64 ready;
+    uint64_t tick, key, a1, a2, state;
+    uint32_t chain[UL_CHAIN];
+    uint8_t target, klass, blocked, lua, other;
+} ul_row_t;

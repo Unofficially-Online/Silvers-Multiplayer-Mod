@@ -1,0 +1,210 @@
+# Pilot stock: history
+
+What was found, and why the code is the way it is. The module: `src/native/engine/players/input/pilot_stock.h` and
+its parts in `players/input/pilot_stock/` (its pieces in X4 are pilot_native's in 'stock' mode). Newest last.
+
+## 29 Oct: stock piloting (stop 155)
+
+Step 2 of the virtual players work. Slot 1, the ship every client sits in, flies with X4's own player control path on
+every client, from the capturing client's input delayed through the wire. It reuses pilot_native's dispatcher, cursor
+and SPACE entries in their 'stock' mode; the authority predicate and the transform routers stay X4's (the
+PlayerController moves the ship itself).
+- capture: on the client whose slot is the stock slot (capture source 'stock'), the dispatchers record every control
+  id of the replay set as (kind, id, value) in dispatch order instead of running it; the SPACE context edge (menus,
+  map) becomes an event in the same order; the three outputs of cursor and direct mouse steering (`0xd88a10`,
+  `0x2f4b738..740`) of the frame are recorded. Presentation ids (camera, menus, map, targets, walking, mouse steering
+  modes) run locally as before.
+- wire: one record per tick, input section 'stock' (kind 0x53).
+- replay: every client, in path_release of tick c+d (MoveWorker, pathing pass joined, slots 3, 4 and 6 of the previous
+  frame complete): SPACE edges through the simulation half of `0xd88710` (flight control `0x2f4b828`, the bank fields
+  it zeroes or times, `0xd9c250` / `0xd9c590`, the Flight Stopped / Started events `0x70ec00` / `0x70eb10`; the input
+  object's flags `+0x9062` / `+0x9064` stay this client's), each recorded id through every handler the multimap holds
+  for it (only the stock handlers `0xd86c80`, `0xd870b0`, `0xd87f70`, `0x71bac0`, `0x71c640` are accepted), and
+  `0xd88a10`'s output in this frame's `0xd95180` (the PlayerController's update) replaced by the recorded values.
+  `0xd95180`, the control scheme, the solver `0xd93440`, boost, travel / long-range scan / SETA (md/modes.xml) and
+  flight assist then run stock on every client.
+- local: a client that does not capture runs no control id of the replay or refused sets (counted as dropped); every
+  client keeps the input object side of its own SPACE edges and its own `0xd9cc30` refresh.
+
+Refused everywhere (logged): fire and weapon groups (aim is the camera pick, `0x717ed0`), match speed and scan mode
+(they follow the soft target, which was still local), autopilot, guidance, dock / undock, get up, squad orders,
+deploys, countermeasures and drones (object creation), cover / stance, the option toggles (autoroll, aim assist,
+reduced speed) and the debug features. Later modules moved many of them into the record (UI replay families, cover
+slots, foot, scan mode, SETA, cutscene keys).
+
+The settings the stock path reads that are user options (autoroll, stop ship in menus, aim assist, collision assist,
+boost toggle, force shooting at cursor (read by `0x7e8e60`), throttle axis mode, invert flags, roll mix, hold / mix
+timings, wheel step, aim assist angle and range (read by `0x7e8650`), the mouse response curve sampled through
+`0x14e0180`) form a fingerprint in the per-tick receipt: different settings are a relay desync at the first tick.
+
+X4's functions the module calls through `pstk_fn` (filled by pilot_native's `pnat_use_image`): the handoff `0xd9c590`
+(controller, authority) and the release `0xd9c250`, the Flight Started / Stopped events `0x70eb10` / `0x70ec00`, the
+response curve `0x14e0180`, the authority predicate `0xd8dd50`, PlayerShootController::vfunc21 `0x7e8650`, the
+transform of one component in another's frame `0x3dde10`, the player's ship `0x55aeb0`, the camera's cursor ray
+`0x719750`, and the player's first class 0x6d ancestor (IsClass, vtable `+0x11e8`, up the parent chain at `+0x70`).
+The handlers run in the order of X4's dispatchers `0x1255cd0` / `0x1255dd0` / `0x1255ee0`.
+
+## Aim: slot 1's gimbal weapons posed from each client's camera
+
+Weapon::Move asks its controller for the aim point at `0x8141c2` (vtable slot 21; for the player's guns
+PlayerShootController::vfunc21 `0x7e8650`). `0x7e8650` reads the camera pick of `0x717ed0` (player `+0x6c60` point in
+the frame of the player's class 0x6d ancestor, `+0x6c80` distance, `+0x6c88` picked component) or, without a pick or
+on the own ship, the cursor ray of the local camera (`0x719750`), and decides manual aim from the input object's mouse
+steering flag (`+0x9053`, vfunc15 `0x7e8e60`, also aim assist mode 2). Every other input is simulation or a
+fingerprinted option. So the record carries slot 1's aim point in the ship's frame and its `+0x9053`, and every client
+replays it: PlayerShootController vtable slot 21 is replaced (from the first pass of the session) by a wrapper that,
+around each stock call on the frame thread, writes the replayed point (in the player's class 0x6d frame), a valid
+distance, a picked component that is not the ship and the replayed `+0x9053`, and puts the four fields back afterwards.
+Before the first replayed record (and for a record without aim) the aim is neutral: straight ahead, no mouse steering.
+A call from another thread (a presentation reader) or inside a slot scope gets X4's own result and is counted.
+
+## Slots 2..N (stop 161)
+
+Every stock slot's own client captures its record the same way (no aim at first: the aim stayed slot 1's); every
+client stages every stock slot's record per slot, pstk_frame keeps slot k's record of the tick, and the slot scope
+replays it (pstk_slot_replay) with slot k's player as the singleton and slot k's bank; `0xd88a10`'s outputs and the
+view answer per scope. Travel, long-range scan and SETA were refused for slots 2..N at first (they are MD activities of
+player.entity, which stays slot 1's); the UI replay's travel adapter and the scan and SETA modules later act on the
+slot's own player.
+
+## The verdict, as modules joined it
+
+- The cutscene's keys (STOP_CUTSCENE, letterbox, cinematic camera; X4's handler `0x10f2180`, md_fullscreen) are replay
+  ids whose local dispatch runs the id's other handlers and records the handler's part only where the scene is
+  presented; their replay runs that handler alone, on every client.
+- The cover and stance keys (cover_slots) ride the record; their replay runs X4's two cases of the player handler for
+  the replayed slot's player, its notice on that slot's own client only. The container magnet's key is replayed for
+  another slot without this client's notice.
+- Match speed follows the soft target: with the UI replay's target family it is replayed too.
+- The UI replay's families: dock and weapon keys ride the record into their stock handlers in the slot's scope (the
+  weapon groups' handler `0xaf1db0` is accepted for the UI replay only); the autopilot key runs on the client's own
+  dispatch, where its start and stop are captured with the target its own guidance names (the guidance is not the
+  same on every client).
+- The scan mode's key rides the record into X4's mode handler like the travel key; the scan key on a target is
+  handled by the client's own UI action, which captures the scan's start (StartScan).
+- The SETA key rides the record into the handler's SETA case (`0xd86eb9`: stop when the activity is 4).
+- Slot 1 on foot (pilot_foot): the walking ids and GET_UP ride the record; mouselook too, split at the local dispatch;
+  the pick's interaction click is refused everywhere. A replayed id runs every handler except the camera's under a
+  mouselook range of slot 1 walking, and X4's walking state handler runs with the session's clock as its real time
+  (the double-tap). Slots 2..N walk only with native_gate_pilot_foot_slots, which consumes GET_UP.
+
+## 9 Nov: two windows on one PC
+
+Keyboard and mouse reach only the window with the focus, but both windows share one cursor, and X4 reads it in the
+window without the focus too (outside that window, so at its edge when the cursor is in the other one). Its cursor
+steering then turned that client's ship on every client, and its camera pick aimed the guns there. Without the focus
+the record carries the neutral cursor and no aim, and an engaging presentation id does not run; a release always runs,
+so nothing stays held. Scripted input does not come through the focus test.
+
+## 11 Nov: pause, save and load refused
+
+X4's own pause stopped the pressing client's gate in a live test; a save or a load of one client is no part of a
+session. PAUSE (0x75), QUICKSAVE (0x82), QUICKLOAD (0x83) and the save and load menus (0xa0, 0xa1) are refused while
+the session is live.
+
+## 14 Nov: cursor steering while player 1 walks
+
+Slot 1 on foot, in a transition or between ships has no PlayerController, so `0xd95180` does not run for it, and a
+client of slot 2..N then recorded no cursor at all: its mouse steering was dead for as long as player 1 walked (a
+playtest on 14 Nov; the records of that time carry flags without CURSOR). `0xd88a10` reads the device from the
+process's input object, the same in the scope, so the cursor is now taken in this client's own slot's scope when no
+canonical update ran.
+
+## Local keys in the status
+
+One local action on one client opened the map and parted the world (see view_points, native_gate_view_ui); its
+dispatch counter said that much, not which id. The status now names the last eight local action and state dispatches.
+
+## The capture window
+
+Past the window no pass applies a record, so none is built: a run whose window ended 300 ticks before the run did
+filled the local ring 62 ticks after the end and stopped the session.
+
+## 24 Nov: record version 4
+
+The steering byte's assist bit is sent with the manual bit (pilot_aim).
+
+## 1 Dec: SETA for every slot
+
+X4's SETA ramp `0x72dac0` reads real time, and one player's SETA would set the speed of everybody's game. Before
+1 Dec the SETA key was replayed for slot 1 alone (md/modes.xml Mode_SETA on every client) and refused for 2..N, so the
+host's SETA ran for both players. With the SETA module (native_gate_seta) the key rides the record for every slot like
+the travel key; the activity is each player's request and the gate sets the speed.
+
+## 1 Dec: a menu over a player 2..N's flight in travel
+
+Player 2 opened the map in travel mode, and at the next tick the travel drive went off and the ship came down from
+571 m/s to rest in about 4 s; another time the travel stayed on but the ship was held at its normal top speed, about
+157 m/s, until the map closed. X4 keeps its own player's travel drive and speed setting through a menu ('stop ship in
+menus' off): the menu's SPACE off edge takes the flight control, and X4's release `0xd9c250` hands the ship to its
+agent in mode 6 (the ship's travel drive runs: `0xea1bb0` at `0xd8dd3b`) or 5, through the pathing manager's order
+(`0xeac900` -> PathingManager::AddOrder `0xeacd40`). For slot k the same release in slot k's scope left the ship
+without its travel (the cause was not seen: the order is the pathing manager's, run outside slot k's scope, where X4's
+player is player 1). Now, for a slot 2..N that sits at its controls, flies by hand (no autopilot) with travel on or its
+travel drive running, and 'stop ship in menus' off, the menu's off edge keeps the flight control on, so the ship's own
+controller keeps the drive and the speed setting (client k sends no flight input while its menu is open: nothing else
+changes). The on edge that closes the menu finds the flight control on and leaves it so: X4's own off edge always
+clears it, so an on edge that finds it on, in travel, is a held menu's (a take at a sit-down sets the byte too, but no
+ship sat down into runs travel). Only the HUD's own edge runs both times. The rule reads the simulation only (the
+slot's store in its scope: flight control, autopilot, the option, the activity, the drive), the same on every client,
+a hot joiner too (the flight byte rides the store). Player 1, a walking or standing slot, the autopilot, any other
+activity, and 'stop ship in menus' on: X4's release as before.
+
+## Drops: the release record
+
+A dropped slot's first silent tick (protocols 4 and 5, or an ABORT of an absent or rejoinable slot) replays its held
+states and ranges released and then the stop action (`0x7b`, `0xd86c80`: the occupied ship's engine target to 0): its
+ship comes to a stop under flight assist instead of flying on with its last keys. The held values come from the replay
+itself, so they are the same on every client. The mouse steering is neutral by itself (no frame).
+
+## 4 Dec: scripted mouse look
+
+A live station walk parted for four ticks under a person's fast mouse look. A scripted mouse look now goes the way a
+person's does: with slot 1 or this client's own slot walking, the camera's handlers here and the value recorded for the
+walking one in the replay, the window's focus and the device state taken as a person's at the controls.
+
+## 5 Dec: record version 5
+
+The camera pick of a tick with the primary trigger (PSTK_FLAG_PICK: the capturing player's bomb launcher aims and
+throws by it, pilot_bomb) and the stall mark (PSTK_FLAG_HITCH, 128 since the pick has 64: this client's capture came
+PSTK_HITCH_MS, a second, or more of wall time after its previous one with no save of its own between; with SETA armed
+the session stood still here, which cancels SETA for everybody at the record's apply tick). The bound is the relay's
+own stall report bound. A save (periodic, milestone, player or join save) holds every client's step on purpose, so the
+save's wall time is noted and a capture right after it is no stall.
+
+## 6 Dec: the control options held
+
+The options were in every step's receipt, so a player who turned one over in X4's options menu left the others'
+session at that step (and most of them change how the ships fly). Their values at the session's first replayed step
+stay: a different one is put back as soon as X4's UI has run and before every step's receipt and replay, so no step
+reads it. The menu and the player's config.xml keep what the player chose; the probe says that multiplayer keeps it the
+same for every player (held=), and the launcher says so at the next start. Not held: the points of the mouse response
+curve (on the heap; the receipt samples them).
+
+## 6 Dec: the pad's steering axis
+
+X4's default pad steers sideways with the range STEERING_PRIMARY 0x15 (0x16 is STEERING_SECONDARY), and X4's handler
+`0xd87f70` makes it the yaw or the roll axis: `0xd88151` / `0xd881b0` pick one, `0xd87c10` (yaw) or `0xd87d00` (roll)
+negate it when the range set at input `+0x6340` holds that axis (inverted) and write `0x2f4b720` / `0x2f4b728`, which
+`0xd95180` flies the ship with. Neither id was recorded, so it ran on the player's own PC alone: player 1's ship turned
+there and on no other client, and a player 2..N's write went with its presentation scope. Now the player's own client
+makes the same choice and records the axis it gives (STEERING_YAW 1 or STEERING_ROLL 3, whose cases of `0xd87f70`
+take the value as it is), so every client replays it like any other axis and needs nothing of this player's settings.
+The choice: primary is yaw and secondary roll, the other way round with the player's axis toggle (player `+0x6ab0`);
+with adaptive joystick steering (input `+0x9129`, or `+0x912b`) primary is roll when the ship's steering mode
+`0x2f4b787` (`0xd8dfa2`, from the ship's turn rates) equals the toggle, else yaw, and secondary the other. Slot k's
+mode is its stored bank's and its toggle its own player's: the bank in the image is player 1's ship's. When the choice
+changes under a held stick the axis it drove gets a 0, unless the other range drives it now. With adaptive mouse
+steering `0xd88a10` asks the same two values whether the sideways mouse is yaw or roll: on the client of slot 2..N the
+canonical call has player 1's, so for the length of the body it gets its own slot's.
+
+## The receipt buffer
+
+PSTK_FRAME_TEXT holds the receipt for every slot with every part armed (about 400 bytes with eight slots): a 320-byte
+buffer held six slots and stopped an eight-slot session at its first step.
+
+## 8 Dec: the readable layout
+
+The module became an umbrella with fourteen parts in `players/input/pilot_stock/` (text only: the gate DLL's code is
+unchanged). `pilot_stock_view.h` and `pilot_foot.h` stay included where they were, between the second and the third
+part.

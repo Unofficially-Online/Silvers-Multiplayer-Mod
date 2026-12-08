@@ -12,14 +12,14 @@ the sandbox's base-overlay checks and adds the player identity plan
   --source wire    humans: each client samples its device and flies its own slot ship (pilot by wire)
   --source script  no humans: every slot ship follows the deterministic pilot script on every client
   --source stock   every slot flies through X4's own player control path on every client, recorded from
-                   its own client's stock input (lockstep_pilot_stock.h, lockstep_pilot_slots.h; default
+                   its own client's stock input (players/input/pilot_stock.h, players/slots/pilot_slots.h; default
                    window 40..640 scripted, 40..72000 for people); slot ships default to Argon scouts with a
                    working cockpit, moved near slot 1 at the setup tick (identity.STOCK_SHIPS/STOCK_STARTS,
                    --ships replaces them, --start replaces one slot's place); --stock-script demo flies them without humans (demo,
                    demo2..demo4 per slot), --present makes client k's stock camera, HUD and UI present slot
-                   k's ship (lockstep_pilot_present.h), --fire record lets each slot fire its primary guns
-                   (lockstep_pilot_fire.h: straight ahead), --fire script on a fixed schedule, --ui-replay turns stock UI
-                   actions into events of the slot (lockstep_ui_replay.h: travel, soft target, orders; needs --present)
+                   k's ship (players/slots/pilot_present.h), --fire record lets each slot fire its primary guns
+                   (players/slots/pilot_fire.h: straight ahead), --fire script on a fixed schedule, --ui-replay turns stock UI
+                   actions into events of the slot (presentation/ui/replay/ui_replay.h: travel, soft target, orders; needs --present)
   --source none    identity only (no piloting); allows ships created by MD (--create)
   --orders demo    scripted orders check the ownership table (default with --source script); they share the
                    input blob with the pilot records through the input multiplexer, so wire works too
@@ -31,11 +31,11 @@ the sandbox's base-overlay checks and adds the player identity plan
                    (e.g. cluster_01_sector001_macro; any sector, known or not) or a saved sector ID of a
                    sector the player knows (snapshot 005: 0000000000000729 Argon Prime, the start)
   --third-sector   slots may start in more sectors than are covered. Without census keys, physics scenes,
-                   camera-centred traffic and highway parameters answer for two sectors (lockstep_region_camera.h):
+                   camera-centred traffic and highway parameters answer for two sectors (determinism/attention/region_camera.h):
                    slot 1's and the first other one in slot order. --set native_gate_view_scenes=true with
                    --set native_gate_viewpoint_standins=N (needs native_gate_viewpoint_policy) covers N sectors, up to
                    eight; a scene a slot leaves serves the next sector once its bodies are gone, VSC_GRACE (600) ticks
-                   after the release at the latest (lockstep_view_scenes.h). A slot beyond the covered sectors has none
+                   after the release at the latest (determinism/attention/view_scenes.h). A slot beyond the covered sectors has none
                    of them on any client, so it is refused unless this asks for it; keys in the base overlay are not
                    seen here, so pass this for those. A ship without a --start that the builder does not know gets a
                    warning; in a run, VIEW_POINTS_UNCOVERED lines and REGION_CAMERA uncovered= show what happened.
@@ -77,7 +77,7 @@ import native_gate_player_identity as identity  # noqa: E402
 import native_gate_player_orders as player_orders  # noqa: E402
 import native_gate_defaults as session_defaults   # noqa: E402  (the session defaults: tools/dev/native_gate_defaults.lua)
 
-MAX_PLAYERS = 8   # the pilot modules' slots (PILOT_SLOTS, lockstep_pilot_inputs.h; the wire carries 8 clients)
+MAX_PLAYERS = 8   # the pilot modules' slots (PILOT_SLOTS, players/input/pilot_inputs.h; the wire carries 8 clients)
 import check_gate_options as gate_options          # noqa: E402
 import native_gate_session_start as session_start  # noqa: E402  (a session from a stock start, per-player starts)
 import native_gate_milestones as milestones        # noqa: E402  (story milestones: their saves, a continued session)
@@ -103,7 +103,7 @@ UI_REPLAY_FILES = (('ui/native_gate_ui_replay_core.lua',) + session_defaults.BOT
 UI_REPLAY_FAMILIES = ('travel', 'target', 'orders', 'autopilot', 'dock', 'weapons', 'missiles', 'queue', 'events', 'flight', 'trade', 'missions', 'build',
                       'assets', 'conversation', 'faction', 'inventory')
 UI_GUARD_GROUPS = ('flight', 'orders', 'fleet', 'trade', 'faction', 'assets', 'build', 'conflict', 'missions', 'events', 'conversation',
-                   'session', 'cheat', 'editor')   # lockstep_ui_guard.h
+                   'session', 'cheat', 'editor')   # presentation/ui/replay/ui_guard.h
 UI_REPLAY_FLIGHT = ('autopilot', 'dock', 'weapons')
 # The scripted run without people, per client, ticks relative to the window start: the J key's record and the FFI
 # entry for travel, target and match speed; slot 1 as well, it takes the same path through its own functions.
@@ -134,7 +134,7 @@ UI_REPLAY_MISSIONS_DEMO = {1: ((60, 'mis_fixture', 1), (120, 'briefing', 'offer'
                                (600, 'mis_none'), (660, 'mis_abort')),
                            2: ((60, 'mis_fixture', 1), (150, 'offer_accept'), (250, 'briefing', 'mission'), (400, 'mis_abort'),
                                (430, 'dialog_native', 1), (450, 'conv_start', 'fixture'), (630, 'mis_active'))}
-# Personal missions per player (--missions-per-player, lockstep_mission_owners.h): two offers on both clients; slot 1
+# Personal missions per player (--missions-per-player, players/missions/mission_owners.h): two offers on both clients; slot 1
 # accepts one and slot 2 the other, so each mission is its own player's on every client (MD's player.entity in its rows)
 # and each client lists and shows its own. Slot 2 then clears its active mission, sets it again and aborts the mission:
 # slot 1's active mission stays as it was through all of that.
@@ -257,7 +257,7 @@ def sector_warnings(args, ships, starts, creates):
     if beyond:
         message = (', '.join(beyond) + f': beyond the {limit} covered sectors ({", ".join(covered)}). A view point there has no physics scene '
                    '(without native_gate_view_scenes), no camera-centred mass traffic and no highway parameter (without '
-                   'native_gate_viewpoint_standins=N) on any client (lockstep_region_camera.h). --set native_gate_view_scenes=true with '
+                   'native_gate_viewpoint_standins=N) on any client (determinism/attention/region_camera.h). --set native_gate_view_scenes=true with '
                    '--set native_gate_viewpoint_standins=N covers N sectors, up to eight.')
         if not args.third_sector:
             raise ValueError(message + ' Put the slot in a covered sector, set those keys, or pass --third-sector to build it anyway '
@@ -432,17 +432,17 @@ def ui_replay_lines(args):
         args.sector_warnings = warnings + ([warning] if warning not in warnings else [])
     lines = ['X4LAN_CONFIG.native_gate_ui_replay = ' + ('true' if args.ui_replay == 'all' else '{' + ','.join(repr(n) for n in names) + '}')]
     if args.ui_guard:
-        # The UI guard (lockstep_ui_guard.h): what no armed family replays is refused in the local phases.
+        # The UI guard (presentation/ui/replay/ui_guard.h): what no armed family replays is refused in the local phases.
         groups = [g for g in args.ui_guard.split(',') if g]
         if args.ui_guard != 'all' and (not groups or any(g not in UI_GUARD_GROUPS for g in groups) or len(set(groups)) != len(groups)):
             raise ValueError(f"--ui-guard is all or a comma list of {', '.join(UI_GUARD_GROUPS)}")
         lines.append("X4LAN_CONFIG.native_gate_ui_guard = " + ("'all'" if args.ui_guard == 'all' else '{' + ','.join(repr(g) for g in groups) + '}'))
-    # Missions and conversations (lockstep_ui_missions.h): captured in the guard's hook, so the guard holds their groups.
+    # Missions and conversations (players/missions/ui_missions.h): captured in the guard's hook, so the guard holds their groups.
     for family in ('missions', 'conversation'):
         if family in names and not (args.ui_guard == 'all' or family in (args.ui_guard or '').split(',')):
             raise ValueError(f'--ui-replay {family} needs --ui-guard all or with the {family} group')
     if args.missions_per_player:
-        # Slots 2..N's accepted missions in their own scope (lockstep_mission_owners.h): the events and missions families carry them.
+        # Slots 2..N's accepted missions in their own scope (players/missions/mission_owners.h): the events and missions families carry them.
         if args.ui_replay == 'all' or not {'events', 'missions'} <= set(names):
             raise ValueError('--missions-per-player needs --ui-replay with the events and missions families (named)')
         lines.append('X4LAN_CONFIG.native_gate_missions_per_player = true')
@@ -659,7 +659,7 @@ def pilot_lines(args, plan):
         lines.append('X4LAN_CONFIG.native_gate_pilot_block_orders = true')
     lines += ui_replay_lines(args)
     if args.guidance_local:
-        # A client's guidance is its own (lockstep_guidance_local.h): what it runs in the simulation takes local IDs.
+        # A client's guidance is its own (determinism/creation/guidance_local.h): what it runs in the simulation takes local IDs.
         if not args.present:
             raise ValueError('--guidance-local needs --present (each client presents its own slot, its guidance is its own)')
         lines.append('X4LAN_CONFIG.native_gate_guidance_local = true')
@@ -791,7 +791,7 @@ def story_config(session):
                 return story
             return '{' + ','.join([story] + [f"'{e['copy']}.{e['cue']}'" for e in plots[k]]) + '}'
         lines.append('X4LAN_CONFIG.native_gate_story = {' + ','.join(f'[{k}]={story_value(k)}' for k in sorted(set(stories) | set(plots))) + '}')
-    # The stock script of a plot that slots run as copies is player 1's own (lockstep_mission_owners.h mpp_first):
+    # The stock script of a plot that slots run as copies is player 1's own (players/missions/mission_owners.h mpp_first):
     # the scripts nobody owns hear every player, and without this player 2's steps would also advance player 1's plot.
     # So is the stock script of a start's story another slot plays as its copy (the base start's runs for slot 1), unless
     # a slot claims the stock script itself (its claim makes it that slot's).
@@ -800,7 +800,7 @@ def story_config(session):
     # calls, lines and hints were every player's (showcase take of 26 Nov: player 1's Envoy calls on both clients).
     base = set(session_start.session_base_story(session)) if session else set()
     first = sorted(({e['script'] for entries in plots.values() for e in entries} | base) - {s['script'] for s in stories.values()})
-    if len(first) > 8:   # lockstep_mission_owners.h MPP_FIRST: the probe would stop the session at its start
+    if len(first) > 8:   # players/missions/mission_owners.h MPP_FIRST: the probe would stop the session at its start
         raise ValueError(f'{len(first)} stock scripts run as copies ({", ".join(first)}); the gate keeps 8')
     if first:
         lines.append('X4LAN_CONFIG.native_gate_plot_first = {' + ','.join(f"'{name}'" for name in first) + '}')
@@ -1056,14 +1056,14 @@ def build_parser():
                              "presents that instead of slot 1's view")
     common.add_argument('--foot', action='store_true',
                         help="--source stock --ui-replay --ui-guard: slot 1 gets up (GET_UP key, the docked menu's Get Up) and walks through the "
-                             "stock record on every client (lockstep_pilot_foot.h, stop reason 185); slots 2..N's walking keys are refused")
+                             "stock record on every client (players/on_foot/pilot_foot.h, stop reason 185); slots 2..N's walking keys are refused")
     common.add_argument('--foot-bodies', action='store_true',
                         help="--foot: slots 2..N's players sit in their seats' rooms as X4 seats a pilot, on every client "
-                             "(lockstep_pilot_foot_body.h, stage 1 of their bodies, stop reason 185); with --death a kill guard takes a body "
+                             "(players/on_foot/pilot_foot_body.h, stage 1 of their bodies, stop reason 185); with --death a kill guard takes a body "
                              "off its room before X4's kill reaches it")
     common.add_argument('--foot-slots', action='store_true',
                         help="--foot: slots 2..N get up (GET_UP key, the docked menu's Get Up on their client) and walk through their stock "
-                             "records in their scopes on every client (lockstep_pilot_foot_slots.h, stop reason 185); with --death a walking "
+                             "records in their scopes on every client (players/on_foot/pilot_foot_slots.h, stop reason 185); with --death a walking "
                              "slot's ship lost is no death (stranded until --respawn seats it)")
     common.add_argument('--crash-note', action='store_true',
                         help='an unhandled exception writes one CRASH line (address, registers, chain, tick) to x4lan-crash.txt in the lane profile')
@@ -1074,18 +1074,18 @@ def build_parser():
                              "(camera: the HUD's anchor stays on slot 1's cockpit)")
     common.add_argument('--ui-replay', nargs='?', const='all', default=None, metavar='FAMILIES',
                         help='stock UI actions as events of the slot: all (no value) or a comma list of ' + ', '.join(UI_REPLAY_FAMILIES) + ' '
-                             '(lockstep_ui_replay.h, stop reason 164); needs --source stock --present and runtime IDs')
+                             '(presentation/ui/replay/ui_replay.h, stop reason 164); needs --source stock --present and runtime IDs')
     common.add_argument('--ui-replay-script', action='store_true', help='--ui-replay without people: a fixed plan through the stock entries')
     common.add_argument('--missions-per-player', action='store_true',
                         help='--ui-replay with events and missions: slots 2..N accept missions as their own players, every client runs the '
-                             "mission's MD in the slot's scope (lockstep_mission_owners.h; on by default in play sessions, a builder run "
+                             "mission's MD in the slot's scope (players/missions/mission_owners.h; on by default in play sessions, a builder run "
                              "without this flag writes it off); with --ui-replay-script slot 2 accepts")
     common.add_argument('--ui-guard', nargs='?', const='all', default=None, metavar='GROUPS',
-                        help='with --ui-replay: refuse every other world-changing stock UI entry point in the local phases (lockstep_ui_guard.h): '
+                        help='with --ui-replay: refuse every other world-changing stock UI entry point in the local phases (presentation/ui/replay/ui_guard.h): '
                              'all (no value) or a comma list of ' + ', '.join(UI_GUARD_GROUPS))
     common.add_argument('--guidance-local', action='store_true',
                         help="--present: what a client's own guidance runs in the simulation (md.Guidance, the guidance route) takes local "
-                             'runtime IDs (lockstep_guidance_local.h); the base needs runtime_ids_local, script_rng and md_timed_rng')
+                             'runtime IDs (determinism/creation/guidance_local.h); the base needs runtime_ids_local, script_rng and md_timed_rng')
     common.add_argument('--ui-replay-fleet', type=ids, help='saved IDs: ships handed to `player` at the setup tick, to give orders to (--mode coop)')
     common.add_argument('--ui-replay-dock', type=sandbox.saved_id, help='a saved station ID for the scripted dock order')
     common.add_argument('--ui-replay-min-hull', type=int, metavar='PCT',

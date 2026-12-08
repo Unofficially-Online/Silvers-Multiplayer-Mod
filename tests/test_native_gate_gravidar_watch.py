@@ -1,6 +1,6 @@
 """Gravidar contact watch: probe arming/refusals/row drain (LuaJIT, mock gate) and
 the census join (census_gravidar.py). Native recording is covered by
-src/native/engine/test_lockstep_gravidar_watch.h; no X4 is involved here."""
+src/native/engine/determinism/scripts/radar/tests/test_gravidar_watch.h; no X4 is involved here."""
 import importlib.util
 from pathlib import Path
 import unittest
@@ -27,7 +27,7 @@ HARNESS = '''
     stop=function() state.active=0;return 1 end,
     gravidar_key=function() return 1 end,gravidar_key_status=function() return 'armed=1' end,
     gravidar=function() return 'tick=0 calls=0' end,
-    -- Native slot semantics (lockstep_gravidar.h gravidar_watch_add): before frame 1 only;
+    -- Native slot semantics (determinism/scripts/radar/gravidar.h gravidar_watch_add): before frame 1 only;
     -- an armed slot accepts its own ID again, the next free slot appends a new one.
     gravidar_watch=function(id,slot)
       calls[#calls+1]=id..'@'..tostring(slot)

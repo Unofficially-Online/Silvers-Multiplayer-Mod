@@ -17,7 +17,7 @@ save for plain X4 (`x4ls continue` makes its one-player copy).
 
 Every second the sampler records each X4 of the run (found by its executable's folder): processor time, each thread's
 processor time and description, working set and private bytes, X4's own frame count ([[X4.exe+0x6cf1578]+0x238], the
-figure its fps counter reads; lockstep_render_midstep.h) and game time (TimerBase, laptop_run.X4Clock), and the relay's
+figure its fps counter reads; presentation/render/render_midstep.h) and game time (TimerBase, laptop_run.X4Clock), and the relay's
 tick. A second thread reads the frame count every 0.5 ms: the time of every frame (screen frames; plain X4's frames are its
 simulation steps). Everything is read only (ReadProcessMemory, thread queries)."""
 import argparse

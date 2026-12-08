@@ -83,7 +83,7 @@ game a lost US-Europe link still gives 143 ms; losing the link between the two f
 host 86, friends 171 and 200).
 
 **5. Logging.** We have no figures on how many games could be direct. First: each host's and player's router type (the
-classes of `lockstep_nat.h`) and which way the game was connected, in the problem reports. No addresses.
+classes of `core/net/nat.h`) and which way the game was connected, in the problem reports. No addresses.
 
 **6. Hole punching to the host's relay.** Today a game is direct only if the master's probe reaches the host
 (UPnP / NAT-PMP / PCP and an open Windows Firewall), else it goes through the server. With punching, the relay and each
@@ -95,7 +95,7 @@ In our NAT simulations only a symmetric router against a symmetric or port-restr
 
 **7. Direct links.** Protocol 5 already runs steps on copies from the relay (NGFWD) and checks them against the permits
 (stops 114, 115), so a link is the same record by another path. To build: the peer socket and NAT core
-(`lockstep_peer.h`, `lockstep_nat.h`: protocol 4 only today; gate, probe and relay refuse them with protocol 5), and the
+(`core/net/peer.h`, `core/net/nat.h`: protocol 4 only today; gate, probe and relay refuse them with protocol 5), and the
 relay's plan from the pairs' measured pings. A record counts only from that player's verified address.
 
 **Privacy (agreed).** Public-lobby games: through the server, nobody sees an address. Invite-code games: direct to the

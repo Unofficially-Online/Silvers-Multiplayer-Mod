@@ -1,0 +1,175 @@
+/* Mission owners, part: a player's own notices and the shared groups. */
+
+/* ---- A player's own notices (native_gate_notices_per_player, native_gate_shared_groups) ---- */
+
+/* An event frame of an unowned cue in a notice script, whose event names a player's ship or that player, is
+ * that player's frame. Modes frames are player 1's. With shared groups the rule holds in every script but
+ * the denied ones, for slots 2..N, by the event's object only. */
+static const char *const mpp_notice_names[MPP_NOTICE_SCRIPTS] = {"Notifications", "NPC_UseCases", "Modes"};
+/* The switches (gate.mpp_notices, gate.shared_groups, before step 1) and the frame thread's state. */
+static int mpp_notices_on;
+static int mpp_groups_on; /* native_gate_shared_groups: the rule in every script, slots 2..N, by the object */
+static volatile LONG64 mpp_group_frames;
+static int mpp_script_denied(const unsigned char *cue);
+static unsigned mpp_notice_open,
+        mpp_notice_depth; /* the slot of the notice frames on the MD stack now, and how many */
+static uintptr_t mpp_notice_scripts[MPP_NOTICE_SCRIPTS], mpp_notice_not[64];
+static volatile LONG64 mpp_notice_frames, mpp_notice_claims, mpp_notice_forwarded;
+/* 1: this cue is of one of the notice scripts (the script object is remembered either way). */
+static int mpp_notice_script(const unsigned char *cue) {
+    uintptr_t def = 0, script = 0;
+    char name[CUE_PATH_NAME_MAX];
+    uint64_t size = 0;
+    if (!sample_read(cue + CUE_PATH_DEF, &def, 8) || !def) {
+        def = (uintptr_t)cue;
+    }
+    if (!sample_read((const void *)(def + CUE_PATH_SCRIPT), &script, 8) || !script) {
+        return 0;
+    }
+    for (unsigned i = 0; i < MPP_NOTICE_SCRIPTS; i++) {
+        if (mpp_notice_scripts[i] == script) {
+            return 1;
+        }
+    }
+    const unsigned seen = (unsigned)((script >> 4) % 64u);
+    if (mpp_notice_not[seen] == script) {
+        return 0;
+    }
+    const int n = cue_string_with(read_local, script + CUE_PATH_SCRIPT_NAME, name, sizeof(name), &size);
+    for (unsigned i = 0; n > 0 && i < MPP_NOTICE_SCRIPTS; i++) {
+        if ((size_t)n == strlen(mpp_notice_names[i]) && !memcmp(name, mpp_notice_names[i], (size_t)n)) {
+            mpp_notice_scripts[i] = script;
+            return 1;
+        }
+    }
+    mpp_notice_not[seen] = script;
+    return 0;
+}
+/* A component's ID, 0 when unreadable. */
+static uint64_t mpp_id_at(const unsigned char *object) {
+    uint64_t id = 0;
+    return object && sample_read(object + 8, &id, 8) ? id : 0;
+}
+/* The slot whose ship (its pilot slot's, or the one it sits in), player or player's ship computer has
+ * this component ID; 0 none. */
+static unsigned mpp_slot_by_id(uint64_t id) {
+    if (!id) {
+        return 0;
+    }
+    for (unsigned k = 1; k <= PILOT_SLOTS; k++) {
+        if (pilot_slots[k - 1].resolved && pilot_slots[k - 1].runtime == id) {
+            return k;
+        }
+        if (k >= 2 && ((pslots[k].ship && mpp_id_at(pslots[k].ship) == id) ||
+                       (pslots[k].player && mpp_id_at(pslots[k].player) == id))) {
+            return k;
+        }
+    }
+    if (pslot_p1 && mpp_id_at(pslot_p1) == id) {
+        return 1u;
+    }
+    return pvehk_computer_slot_by_id(id);
+}
+static volatile LONG64 mpp_notice_scoped, mpp_notice_param;
+/* A frame of another script than the notices': slot k >= 2 whose ship or player its event's object is, 0 none. */
+static unsigned mpp_group_slot(const unsigned char *cue, uint64_t id) {
+    const unsigned k = mpp_slot_by_id(id);
+    if (k < 2 || k > PILOT_SLOTS || mpp_script_denied(cue)) {
+        return 0;
+    }
+    InterlockedIncrement64(&mpp_group_frames);
+    return k;
+}
+/* The slot whose notice this frame is, 0 none: by the event's object, else its parameter, else an open
+ * scope of slots 2..N (the scope says whose deed an event about nobody is). */
+static unsigned mpp_notice_slot(const unsigned char *cue) {
+    const script_rng_frame *const f = script_rng_current;
+    uint32_t kind = 0;
+    uint64_t id = 0, param = 0;
+    uintptr_t vt = 0;
+    if (!f || f->source != SR_CUE || !cue || !sample_read(cue, &vt, 8) ||
+        vt != (uintptr_t)(X4P(SCRIPT_RNG_CUE_VT))) {
+        return 0;
+    }
+    const unsigned scope = pstk_scope_slot;
+    const int named = sample_read(cue + MPP_EVENT_OBJECT_KIND, &kind, 4) && kind == MPP_VALUE_COMPONENT &&
+                      sample_read(cue + MPP_EVENT_OBJECT, &id, 8) && id;
+    uint32_t param_kind = 0;
+    const int by_param = sample_read(cue + MPP_EVENT_PARAM_KIND, &param_kind, 4) &&
+                         param_kind == MPP_VALUE_COMPONENT && sample_read(cue + MPP_EVENT_PARAM, &param, 8) &&
+                         param;
+    if (!named && !by_param && (scope < 2 || scope > PILOT_SLOTS)) {
+        return 0;
+    }
+    if (!mpp_notices_on || !mpp_notice_script(cue)) {
+        return named && mpp_groups_on ? mpp_group_slot(cue, id) : 0u;
+    }
+    unsigned k = named ? mpp_slot_by_id(id) : 0u;
+    if (k == 1 && pvehk_forward_slot >= 2 && pstk_scope_slot == pvehk_forward_slot) {
+        k = pvehk_forward_slot;
+        InterlockedIncrement64(&mpp_notice_forwarded);
+    }
+    /* An attack event names the attacker as its parameter, not its object. */
+    if (!k && by_param && (k = mpp_slot_by_id(param)) != 0) {
+        InterlockedIncrement64(&mpp_notice_param);
+    }
+    if (!k && scope >= 2 && scope <= PILOT_SLOTS) {
+        k = scope;
+        InterlockedIncrement64(&mpp_notice_scoped);
+    }
+    return k;
+}
+static struct {
+    uint64_t tick;
+    unsigned slot, scope, keyword;
+    char cue[56];
+} mpp_notice_rows[MPP_NOTICE_ROWS];
+static unsigned mpp_notice_rows_written, mpp_notice_rows_read;
+static void mpp_notice_row(const unsigned char *cue, unsigned k) {
+    const unsigned at = mpp_notice_rows_written++ % MPP_NOTICE_ROWS;
+    uint32_t keyword = 0;
+    if (!cue || !sample_read(cue + 0x18, &keyword, 4)) {
+        keyword = 0;
+    }
+    mpp_notice_rows[at].tick = stats.issued;
+    mpp_notice_rows[at].slot = k;
+    mpp_notice_rows[at].scope = pstk_scope_slot;
+    mpp_notice_rows[at].keyword = keyword;
+    snprintf(mpp_notice_rows[at].cue, sizeof(mpp_notice_rows[at].cue), "%s",
+             script_rng_current ? script_rng_current->id.name : "-");
+}
+static int mpp_notice_rows_text(char *out, size_t capacity) {
+    size_t n = 0;
+    out[0] = 0;
+    if (mpp_notice_rows_written - mpp_notice_rows_read > MPP_NOTICE_ROWS) {
+        mpp_notice_rows_read = mpp_notice_rows_written - MPP_NOTICE_ROWS;
+    }
+    while (mpp_notice_rows_read != mpp_notice_rows_written && n + 160 < capacity) {
+        const unsigned at = mpp_notice_rows_read++ % MPP_NOTICE_ROWS;
+        status_row row = status_begin(out + n, capacity - n);
+        status_word(&row, "MPP_NOTICE");
+        status_u64(&row, "tick", mpp_notice_rows[at].tick);
+        status_uint(&row, "slot", mpp_notice_rows[at].slot);
+        status_uint(&row, "scope", mpp_notice_rows[at].scope);
+        status_hex(&row, "keyword", mpp_notice_rows[at].keyword);
+        status_key(&row, "cue");
+        status_append_text(&row, mpp_notice_rows[at].cue[0] ? mpp_notice_rows[at].cue : "-");
+        status_append_text(&row, "\n");
+        if (!status_fits(&row)) {
+            break;
+        }
+        n += (size_t)status_length(&row);
+    }
+    return (int)n;
+}
+static void mpp_notice_enter(unsigned k) {
+    if (!mpp_notice_depth++) {
+        mpp_notice_open = k;
+    }
+    InterlockedIncrement64(&mpp_notice_frames);
+}
+static void mpp_notice_leave(void) {
+    if (mpp_notice_depth && !--mpp_notice_depth) {
+        mpp_notice_open = 0;
+    }
+}

@@ -1,0 +1,37 @@
+# UI inventory family: history
+
+What was found, and why the code is the way it is. The modules: `players/inventory/ui_inventory.h` and its Lua
+surface `players/inventory/lua/ui_inventory_lua.h`; the family's Lua half is `tools/dev/native_gate_ui_inventory_core.lua`. Newest last.
+
+## 11 Nov 2026: each player's own inventory
+
+The family is Lua: a click on a stock button becomes one Lua-run event of the client's slot (op `UIINV_OP_CLICK`:
+a kind, then the Lua codec's arguments) and runs on every client. The inventory kinds run inside that slot's scope,
+where X4's "the player" is the slot's own player entity, so the inventory is its own.
+
+What Lua cannot capture is here, as claims on the UI guard's entries (ui_guard.h; docs/LOCKSTEP-REGISTRY.txt
+section 3):
+- Drop: the inventory menu's Drop calls the FFI export `DropInventory(entity, lockbox, wares, count)`
+  (menu_playerinfo.lua `buttonInventoryDrop` and its drop-all). In a local phase of the capturing client the call
+  becomes a kind 3 event of its slot in the codec's own bytes (count; the lockbox macro or nil; then ware, amount
+  pairs). The menu gets true, and X4's function does not run on that client. The Lua half checks the amounts
+  against the slot's inventory at the apply and calls the export for the slot's player inside its scope.
+- The menus of players 2..N read "the player's" inventory in the presentation scope, whose player singleton stays
+  slot 1's entity. The Lua half reads slot k's entity by its runtime ID instead (`gate.ui_inventory_player`).
+
+The same day: blueprints and licences, research, terraforming, and a trader on the player's own station; then a
+station's ware reservation can be cancelled.
+
+The recorder: the exports the stock buttons of the Lua half's scopes call (`AddPlayerMoney`, `LearnBlueprint`,
+`StartResearch`, `ClearProductionItems`, the terraforming start and abort, all void; and
+`CancelPlayerInvolvedTradeDeal`, whose check-only form the guard passes as a query). While a scope is open on this
+client (`gate.ui_inventory_scope(1)`, the UI thread) such a call does not run: it becomes a row of the record,
+`name<tab>argument...<newline>` (a UniverseID and an int64 in decimal, a string as it is), which the scope's end
+hands to Lua; the click's event carries it. The menu gets nothing for the void calls and "done" for the cancelled
+deal, which then hides the row until its next refresh, as after X4's own true. With no scope open the claim declines
+and the guard's own rule applies (refused, as before the family). If a call does not fit the record, the whole click
+is refused.
+
+At the apply the guard passes, so the Lua half calls the exports itself. Slots 2..N need missions per player, whose
+call scope is the slot's scope; without it, with a call that does not fit, or for another entity's inventory, the
+call is refused here (a row, and the info line through the replay's refusals) and nothing runs.

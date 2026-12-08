@@ -29,7 +29,7 @@
 --           leg flies only at objects it is safe to fly at (not hostile, not a gate, at least M.BOT_SEARCH_LEG_MIN
 --           away); a gate or a hostile station gives a leg only when it is M.BOT_SEARCH_LEG_MARGIN beyond the leg's end
 --   idle    no leg direction at all: some readings later another sweep where the ship is (a pulse each round)
--- The pulse, as the mission matrix's lrs test (proven for players 1 and 2, 17 Nov; lockstep_scan_long.h): the scan
+-- The pulse, as the mission matrix's lrs test (proven for players 1 and 2, 17 Nov; presentation/ui/scan_long.h): the scan
 -- mode's key (input action 0x131) through this client's record, the secondary trigger held for a full charge
 -- (gate.ui_replay_missile_hold 1, 2.1 s; a full charge is 2 s and is lost 0.2 s later) and released (the send), some
 -- seconds in the mode for the pings, the key again to leave it. The charge needs tick-exact timing and a reading comes
@@ -360,7 +360,7 @@ end
 -- released M.BOT_SEARCH_CHARGE ticks later (the send), the key again M.BOT_SEARCH_LISTEN ticks after that. It runs in
 -- the bot's per-tick slot (ctx.state.docker: the module steps it every tick, asks no rule while it is there and drops
 -- it when it is done), the only per-tick hook a rule file has today. The trigger is held only while the mode is known to
--- be on (lockstep_scan_long.h stops missiles only then); the key is pressed back only while the mode is known to be on.
+-- be on (presentation/ui/scan_long.h stops missiles only then); the key is pressed back only while the mode is known to be on.
 -- The outcome is in search.result for the next reading: 'sent', or the refusal: 'cannot_scan' (CanPerformLongRangeScan
 -- at the trigger), 'mode_unknown' (GetPlayerActivity cannot be read: no key is pressed at all), 'mode_refused' (X4 did
 -- not switch the mode on) or 'hold_refused' (the gate took no trigger).

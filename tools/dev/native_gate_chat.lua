@@ -11,7 +11,7 @@
 -- as X4's own chat window while typing), so typing neither flies the ship nor triggers X4's keys. It works in flight, on
 -- foot, over X4's menus and the Multiplayer session page (layer 3, X4's chat window layer, drawn over the menus' layers 4
 -- to 6, and of view type 'Chat', which a menu that opens does not clear). /me <action> and /name <your name> are commands.
--- The key is read through the gate (gate.ui_key, lockstep_ui_keys.h: X4's UI Lua reaches no user32), in the window that
+-- The key is read through the gate (gate.ui_key, presentation/ui/replay/ui_keys.h: X4's UI Lua reaches no user32), in the window that
 -- has the focus only. X4's view holds 5 frames: a menu that needs the fifth (live: the map with its question dialog while
 -- X4's tutorial hint box shows) takes it from the chat, which comes back when the menu closes (row CHAT_YIELD).
 -- System lines in the same box: a drop-in player's handover ("joined", the same tick on every client), a player that left
@@ -221,7 +221,7 @@ function M.set_name(name)
  X4LAN_CHAT_SAVED.name=name
  return true
 end
--- /flight: this player's own ship drawn by X4's own flight or by the older prediction, in the running game (lockstep_own_solver.h).
+-- /flight: this player's own ship drawn by X4's own flight or by the older prediction, in the running game (determinism/flight/own_solver.h).
 -- '/flight new', '/flight old', or '/flight' for the other one. Nobody else's game changes.
 function M.flight(which)
  local draw=M.gate and M.gate.own_solver_draw
@@ -233,7 +233,7 @@ function M.flight(which)
  M.notice(now==1 and 'Your ship: the new flight. /flight old for the other one.' or 'Your ship: the old flight. /flight new for the other one.')
  return true,'flight'
 end
--- /ahead: the ships around this player drawn ahead as its own ship is (lockstep_render_ahead.h): '/ahead on', '/ahead off', or
+-- /ahead: the ships around this player drawn ahead as its own ship is (presentation/render/render_ahead.h): '/ahead on', '/ahead off', or
 -- '/ahead' for the other one. Nobody else's game changes.
 function M.ahead(which)
  local switch=M.gate and M.gate.render_ahead
@@ -455,7 +455,7 @@ end
 -- ---------------------------------------------------------------------------------------------------------------------
 -- The chat key
 
--- The keyboard: the gate's gate.ui_key / gate.ui_key_map (lockstep_ui_keys.h: X4's UI Lua reaches only X4.exe's exports
+-- The keyboard: the gate's gate.ui_key / gate.ui_key_map (presentation/ui/replay/ui_keys.h: X4's UI Lua reaches only X4.exe's exports
 -- through ffi.C, never user32), else user32 through ffi.C where a Lua has it (tests), else none (no chat key: the box
 -- opens by the test ops only, said once in the log).
 local function key_map(code,map)
@@ -580,7 +580,7 @@ end
 -- ---------------------------------------------------------------------------------------------------------------------
 -- System lines from the session
 
--- The relay's drop mask (protocol 4: lockstep_lookahead.h's status ' dropped=<hex>'; protocol 5: gate.poll's dropped).
+-- The relay's drop mask (protocol 4: core/net/lookahead.h's status ' dropped=<hex>'; protocol 5: gate.poll's dropped).
 function M.poll_drops()
  local g=M.gate
  if not g then return end
@@ -1079,7 +1079,7 @@ function M.script_call(e,tools)
    local said={}
    if last then for _,p in ipairs(last.segments) do said[#said+1]=p[1] end end
    -- where the player is (on foot: X4's first person view) and which menus are open, and the stock capture's count of
-   -- recorded inputs (lockstep_pilot_stock.h recorded=): typing in the open box must not add to it
+   -- recorded inputs (players/input/pilot_stock.h recorded=): typing in the open box must not add to it
    local shown={}
    for _,m in ipairs(type(Menus)=='table' and Menus or {}) do if type(m)=='table' and m.shown then shown[#shown+1]=tostring(m.name) end end
    local fp=type(IsFirstPerson)=='function' and select(2,pcall(IsFirstPerson)) or nil

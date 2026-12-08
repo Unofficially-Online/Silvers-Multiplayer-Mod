@@ -375,7 +375,7 @@ def fixed_window_reason(text, allowed=()):
 
 
 # Drop-in games (hot join) stay on protocol 4, whose join path carries the window k in every join package and checks it
-# against the joiner's (lockstep_join.h): so their window is fixed for the game, but measured, not 1: picked at the start
+# against the joiner's (session/join/join.h): so their window is fixed for the game, but measured, not 1: picked at the start
 # from the round trip (the master: its players' pings to the relay; a test rig: its emulated delay), with a margin for
 # jitter since it cannot be raised later, and every joiner adopts it from the start it is given. A joiner whose link is
 # worse than the game's slows the game, as before.
@@ -693,7 +693,7 @@ def snapshot_seed(path):
 
 def client_command(view, profile_id, k, seed=SESSION_SEED):
     # -seed: X4's session seed; JobDB seeds every job's generator at import from job ID xor this seed
-    # (lockstep_spawn_rng.h), so without one each client spawns different job ships from tick 0.
+    # (determinism/random/spawn_rng.h), so without one each client spawns different job ships from tick 0.
     # -nocputhrottle: background client windows keep full speed.
     budget = gpu_memory_mb(os.environ.get('X4LS_GPU_MEMORY_MB'), k)
     return [str(view / 'X4.exe'), '-personalfolderid', str(profile_id), '-skipintro', '-noworkshopsync',

@@ -91,7 +91,7 @@ def measured_barrier(clients=2, rtt=0.0, polls=10, hello=False, early_hello=(), 
 
 class EarlyTests(unittest.TestCase):
     """--adaptive-early: the pilot delay k+1 when every client applies its inputs in the step they arrive in
-    (native_gate_pilot_early, src/native/engine/lockstep_pilot_early.h). The window k is the same with or without it."""
+    (native_gate_pilot_early, src/native/engine/players/input/pilot_early.h). The window k is the same with or without it."""
 
     def plan(self, **kw):
         return measured_barrier(rtt=.1, kmax=8, **kw)[0].schedule.entries[0]
@@ -173,7 +173,7 @@ class SyncStatusTests(unittest.TestCase):
         b.held_shares = lambda at: {}
         self.assertEqual(b.sync_packets(now+9)[0][1].decode().split('|')[12:], [''])
         text = '|'.join(f[4:])
-        self.assertLess(len(text), 400)                                       # lockstep_sync_view.h SYNC_VIEW_TEXT_MAX
+        self.assertLess(len(text), 400)                                       # core/net/sync_view.h SYNC_VIEW_TEXT_MAX
         self.assertRegex(text, r'^[|,:0-9a-f-]*$')                            # and its characters
 
     def test_a_split_says_since_when_and_how_often(self):
@@ -411,7 +411,7 @@ class JournalReplayTests(unittest.TestCase):
 
 
 class Client:
-    """One native client of lockstep_adaptive.h: window, schedule, quiet ticks, pongs, inputs."""
+    """One native client of core/net/adaptive.h: window, schedule, quiet ticks, pongs, inputs."""
 
     def __init__(self, sim, slot, kmax):
         self.sim, self.slot, self.kmax = sim, slot, kmax
@@ -425,7 +425,7 @@ class Client:
         self.pending = []                                     # generic inputs not yet proposed
         self.starts, self.applied, self.sources = {}, {}, {}
         self.staged_orders, self.staged_pilot = {}, {}
-        # Forwarding (lockstep_adaptive.h): the relay's copies of the other clients' proposals by proposal tick, the ticks run
+        # Forwarding (core/net/adaptive.h): the relay's copies of the other clients' proposals by proposal tick, the ticks run
         # on them (their source and inputs, checked against their permits), and F, the newest tick whose permit and every
         # earlier one this client holds or checked.
         self.fwd, self.ran, self.confirmed, self.final = {}, {}, set(), 0
@@ -1034,6 +1034,35 @@ class AdaptiveSimulationTests(unittest.TestCase):
             self.assertEqual(sorted((s, int(p.split('|')[4])) for s, p in kinds(out, 'NGGO')), [(1, 6), (3, 6)] if dropped else [])
             self.assertTrue(any(n.startswith('NATIVE_GATE LEFT slot=2 reason=6 ') for n in b.take_notices()))
 
+    def test_a_host_inside_a_long_step_is_held_not_dropped(self):
+        # 8 Dec (rj2b): the host's X4 held step 342 for 55 s; at the 15 s stall drop the relay dropped it and the session
+        # ended. With NGBUSY from its step watch the relay holds it while the word comes (up to BUSY_HOLD_S).
+        b, _, now = measured_barrier(clients=2, kmax=2, stall_report_ms=1000, stall_drop_ms=15000)
+        b.host_left_s = 120.0
+        for tick in range(1, 4):
+            for s in (1, 2):
+                b.receive(state(s, tick, clients=2, epoch=1), address(s), now)
+        b.receive(state(2, 4, clients=2, epoch=1), address(2), now)
+        for t in range(3, 55):
+            b.receive(f'NGBUSY|1|{TOKEN}|1|4|{1000*t}'.encode(), address(1), now+t)
+            b.poll(now+t)
+        self.assertEqual((b.dropped, b.host_left), ({}, None))
+        notices = b.take_notices()
+        self.assertTrue(any(n.startswith('NATIVE_GATE BUSY slot=1 tick=4 ms=3000 ') for n in notices))
+        self.assertTrue(any(n.startswith('NATIVE_GATE HOLD slot=1 tick=4 waited_ms=15') for n in notices))
+        b.receive(state(1, 4, clients=2, epoch=1), address(1), now+55.5)   # the step ends: the session goes on
+        out = b.poll(now+55.6)
+        self.assertEqual((b.dropped, b.failed), ({}, None))
+        self.assertTrue(b.released >= 4)
+        # Without the word, the same wait drops it at the bound (as 0.26.3).
+        b, _, now = measured_barrier(clients=2, kmax=2, stall_report_ms=1000, stall_drop_ms=15000)
+        for tick in range(1, 4):
+            for s in (1, 2):
+                b.receive(state(s, tick, clients=2, epoch=1), address(s), now)
+        b.receive(state(2, 4, clients=2, epoch=1), address(2), now)
+        b.poll(now+15.1)
+        self.assertEqual(b.dropped, {1: 4})
+
     def test_the_session_ends_with_its_host_after_the_others_time_to_save(self):
         # --end-with-host S (netplay since 0.26.3): slot 1 leaves; slots 2 and 3 play on S seconds (they save and leave),
         # then whoever is still there gets the stop. Off (0): a host's drop is a player's drop, the others play on.
@@ -1143,6 +1172,8 @@ class AdaptiveSimulationTests(unittest.TestCase):
         self.assertTrue(all(p.startswith(b'NGSYNC|') and p.endswith(relay.SYNC_RESYNC+b':1') for _, p in out), out)
         self.assertTrue(any(n.startswith('NATIVE_GATE RESYNC_SAVING ') for n in b.take_notices()))
         self.assertTrue(b.sync_text(2).endswith(relay.SYNC_RESYNC+b':1'))
+        # the word comes after the held, rate and busy fields (empty here), never in one of their places
+        self.assertEqual(len(b.sync_text(2)[:-len(relay.SYNC_RESYNC+b':1')].split(b'|')), 15)
         b.resync_word('0', now)
         self.assertFalse(b.sync_text(2).endswith(b':1'))
         self.assertTrue(any(n.startswith('NATIVE_GATE RESYNC_CANCEL ') for n in b.take_notices()))

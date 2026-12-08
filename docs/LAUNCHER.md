@@ -106,14 +106,14 @@ overlay and snapshot are the session's own (`x4ls new-session` or `tools/build_p
   time and digest, and an empty input blob. From the first permit that carries proposals (tick k+1, proposal tick 0)
   every permit names those slots in its drop mask, `k/<mask>`. This is the protocol 4 drop. In live sessions it is
   used for a player whose X4 stopped. Here it starts at proposal tick 0, before anyone has played.
-- **What client K's gate does.** It treats the drop as it treats any drop (`lockstep_lookahead.h`,
-  `lockstep_pilot_inputs.h` `pilot_drop_note`). Each stood-in slot counts as dropped from proposal tick 0. From tick
+- **What client K's gate does.** It treats the drop as it treats any drop (`core/net/lookahead.h`,
+  `players/input/pilot_inputs.h` `pilot_drop_note`). Each stood-in slot counts as dropped from proposal tick 0. From tick
   `pilot_delay` on it needs no record, which is long before the pilot window starts at 40. The seat stays and is
   neutral: no input, no view, no trigger, its hits native, its ship still watched for death. Slot 1 is X4's own player
   (MD's player). It sits idle in its ship, and the stock path replays nothing for it. Slots 2..N other than K are
   built and seated at the take as in every session, and then idle.
 - **Navigation octrees.** X4 shows a station's or ship's navigation octree once every slot that plays has built it
-  (`native_gate_nav_octree` 'agreed', `lockstep_nav_octree.h`); a stood-in slot reports nothing and is not waited for.
+  (`native_gate_nav_octree` 'agreed', `determinism/navigation/nav_octree.h`); a stood-in slot reports nothing and is not waited for.
   Until 25 Nov the stood-in slots held every octree of a solo run hidden to its end (`NAV_OCTREE_STOP ... shown=0
   agreed=0 waiting=15`): X4's autopilot to a station's dock then ended 230 to 470 m in front of the dock, for player 1
   and player 2 alike, and the ship never came within the docking computer's reach of its pad (runs of 25 Nov at the
@@ -121,7 +121,7 @@ overlay and snapshot are the session's own (`x4ls new-session` or `tools/build_p
   The status's `silent=` names the slots not waited for at the last admission, `unheard=` counts the octrees agreed
   without them.
 - **No gate or probe change.** The slot is per client (`@X4LANE_SLOT@`). The overlay does not say who else plays.
-  Client K's pilot window, presentation scope (`lockstep_pilot_present.h`, client local) and per-player missions are
+  Client K's pilot window, presentation scope (`players/slots/pilot_present.h`, client local) and per-player missions are
   the same as in an N-client session. The other slots' players exist in the world, so other players' ships and figures
   can be seen too.
 - **Why not the hot join's absent slots.** An absent slot's player is built and seated at its handover. Slot 1's
@@ -236,7 +236,7 @@ capture X4.
   lanes) keep the launcher's fixed window. Live 3 Dec (0.25.2): a player with three displays (2560x1440 main) whose own
   config said fullscreen without a resolution got a fullscreen 1280x720 X4; he switched it to borderless in the game
   and the cursor no longer met what it clicked. The gate keeps no window size, client rect or DPI of its own (the only
-  cursor reader, `lockstep_pilot_device.h`, is off by default and asks `GetClientRect` at every sample); whether X4
+  cursor reader, `players/input/pilot_device.h`, is off by default and asks `GetClientRect` at every sample); whether X4
   itself mismaps the cursor after a fullscreen to borderless switch at a resolution below the display's in single
   player has not been checked.
 - **What stays the session's** (dropped from the import, so X4's default holds on every PC as before; `autosave` and
@@ -266,16 +266,16 @@ capture X4.
   the session's: `SpawnEffect`'s placement `0xd71340` makes an effect's visible distance from it
   (`(100 + 4900 * effectdistance)` times the effect's own), and EffectObject creation `0xd717a0` skips an effect
   farther from the camera than that: effect objects are the simulation's (component IDs, RNG draws;
-  `lockstep_region_camera.h` 'effects'), so a different value is a desync (game 1c48af2a, 3 Dec: a player at 0.30
+  `determinism/attention/region_camera.h` 'effects'), so a different value is a desync (game 1c48af2a, 3 Dec: a player at 0.30
   against the host's 0.50 split at tick 30600). The options menu writes it at any time (the slider, a graphics
   preset, restoring the defaults), so since 3 Dec the gate's effects group gives the simulation's cull 0.5 whatever
   the setting, from its arm before the session's save loads (X4's field holds 0.5 until the install, then the
-  player's value again; 0.25.2 held it from tick 1 only) (`lockstep_region_camera.h` 'Effect distance'; status
+  player's value again; 0.25.2 held it from tick 1 only) (`determinism/attention/region_camera.h` 'Effect distance'; status
   `effect_distance=simulation/own`); the player's
   value stays in X4's settings and reaches nothing of the simulation. A player whose own `lodfactor` is below
   0.5 saw more detail in multiplayer until 1 Dec, not less; what thins out on player 2..N's screen far from player 1
   in one sector is the simulation's camera-centred content, which the session anchors at a view point
-  (`lockstep_region_camera.h`): asteroid and debris fields around view point 1 only (one region holder), short-lived
+  (`determinism/attention/region_camera.h`): asteroid and debris fields around view point 1 only (one region holder), short-lived
   effects near player 2 but not from player 2's own ship culled for view point 1 until 2 Dec (since then an effect is
   judged from the view point of its sector nearest to it, on every client alike: the shots, impacts and explosions of
   a fight beside player 2 are made, and heard), mass traffic and highways answered for view point 1 when both players
@@ -300,7 +300,7 @@ capture X4.
   In the game itself the options the simulation reads (6 Dec: auto roll, stop ship in menus, aim assist, collision
   avoidance, toggle boost, shoot at the cursor, the throttle axis, inverted steering, yaw into roll, emergency eject,
   speak target name) go back to the session's value before the next step, with a notice on that player's screen
-  (`lockstep_pilot_stock.h` `pstk_settings_hold`, the probe's `settings_held`; rows `SETTINGS_HELD`).
+  (`players/input/pilot_stock.h` `pstk_settings_hold`, the probe's `settings_held`; rows `SETTINGS_HELD`).
   The session's settings stay enforced whatever was changed in a game (`SESSION_CONFIG`, `FORCED`, `SESSION_PARAMS`);
   a change to one of them is logged ("kept the same for every player (not changed): ...") and the multiplayer page says
   so under its first lines, with X4's names for them (`ownsettings.held_notice`), also when the start had not written
@@ -381,7 +381,7 @@ pictures are for no one. `X4LS_PARKED=K` (or `K:N`) in the launcher's environmen
   'native_gate_parked={slot=1,every=30}'`);
 - client K draws one step of every N (30 without N: one frame a second, so the window shows that the session
   lives; 0: no picture at all). The gate makes FrameTick skip the draw and the present of the other steps, X4's own
-  path for a frame without a picture (`lockstep_parked.h`; stop reason 245 when the branch is not X4's or not the
+  path for a frame without a picture (`presentation/render/parked.h`; stop reason 245 when the branch is not X4's or not the
   module's any more);
 - the gate's extra frames (the render-only frames between the steps, the midstep frame, the UI in them, the
   display transforms) are left out on client K. They are display only, and they leave its configuration after the
@@ -629,7 +629,7 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
   the unpaused clock (0x6b60e48, a double advanced by the fixed step each frame). That clock's
   value at the first gated frame is each client's boot time, though: 134 s and 108 s here. A
   deadline on a frame boundary then compares differently. `native_gate_speech_clock`
-  (`lockstep_speech_clock.h`, now in the soak profile) sets the clock to 65536.0 on every
+  (`presentation/ui/speech_clock.h`, now in the soak profile) sets the clock to 65536.0 on every
   client at the first gated frame. Its status shows the clock bit-identical on both clients
   from tick 0. The rerun passed 3,749 in sync. (26 Nov: the set moved to right before tick 1's
   frame. The boot's loading frames after the first gated frame also add their dt, and their
@@ -657,7 +657,7 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
   on). Actor rows were equal to the end. In the stride 100,080..100,140, client 1 made two more
   script draws (SCRIPT_RNG `draws`) and client 2 more pathing work (PATH_TRANSFORMS `spaces`
   +9, `walk_end` +20, `objects` +11). At the 100,200 capture only the fourth world hash part
-  differed: the agents' navigation state (`lockstep_world_nav.h`), with positions equal. Soak
+  differed: the agents' navigation state (`session/world_nav.h`), with positions equal. Soak
   F's split also showed PATH_TRANSFORMS `spaces` differing. The pathing budget is a count
   (`native_gate_path_budget`), not the clock, so the extra work comes from somewhere else.
   The triage rerun parted earlier, at 92,400 (world hash only), so this split depends on
@@ -699,7 +699,7 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
   when nothing else large is running, or raise the page file.
 - **Periodic saves.** A play overlay sets `native_gate_save_every` (`build_play_overlay.py --save-every MINUTES`,
   default 10, `0` for none): every client's gate saves the world after each step T that is a multiple of the
-  interval, with the join save's routine at the frame boundary (`lockstep_periodic_save.h`), into
+  interval, with the join save's routine at the frame boundary (`session/periodic_save.h`), into
   `<profile>/save/mpsave/s<T>.xml.gz`, and the session runs on. Each client stands still while it writes (2.8-3.0 s
   for a 30 MB save, two clients on one PC, 16 Nov); all clients save at the same step, so nobody waits for
   long. `x4ls play` moves its clients' saves to `RUN/saves`, checks each against the SHA-256 the gate announced,
@@ -730,7 +730,7 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
   hashed by the portable routine held them 6.5-8.4 s (the hash alone 4.2-5.3 s), which is why the hash is BCrypt's.
   With BCrypt's hash on the step they still held 6.1-6.5 s against X4's own 2.3-2.7 s: the first read of a freshly
   written 336 MB file is when the antivirus scans it (4.3 s for a new 328 MB file on this PC, 0.25 s read again;
-  0.03 s for the 28 MB `.xml.gz`). So the hash runs on a job thread of its own (`lockstep_periodic_save.h`):
+  0.03 s for the 28 MB `.xml.gz`). So the hash runs on a job thread of its own (`session/periodic_save.h`):
   `gate.save_result()` says `saved` at T+1 on every client that saved, and the probe arms the next save and orders
   the milestone and player saves from that, the same tick everywhere; `gate.save_result(T)` is `hashing` until the
   hash is done, and only then does the probe write the save's `saved` row (bytes, SHA-256), which is what `x4ls play`
@@ -747,7 +747,7 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
   than level 1 because at level 1 the compressor keeps up with X4's writer. The remaining ~7.5 s is X4's own XML
   writer on the main thread, so compressing in parallel blocks would gain nothing more.
 - **Hot-join save level (rc3, `native_gate_join_save_level`, 1 by default).** A saver's hot-join save uses the same
-  level-1 bytes for its call (`gate.join_save_level`, `save_level_begin` in `lockstep_join.h`). The present players'
+  level-1 bytes for its call (`gate.join_save_level`, `save_level_begin` in `session/join/join.h`). The present players'
   freeze is X4's save, which shrinks the same way. The joiner reads the `.xml.gz` as before (inflate reads every
   level); the file is about 36% larger, which costs the joiner some download time only. The capture's status shows
   `save_level=L:saves:missing`.
@@ -757,7 +757,7 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
   never sooner than N (the session's or a player's choice) and never later than 6 x N. `hold` is the longest X4 save
   call among the clients for that save.
   - **Transport.** Each client sends its own save time once, in the input section `save` (kind 0x56, 9 bytes:
-    version, T, ms; `native_gate_inputs_core.lua`, `lockstep_hit_claims.h`, `tools/dev/native_gate_inputs.py`). So
+    version, T, ms; `native_gate_inputs_core.lua`, `determinism/physics/hit_claims.h`, `tools/dev/native_gate_inputs.py`). So
     every client applies the same reports at the same tick and arms the same saves.
   - **Rows.** `PERIODIC_SAVE_HOLD` (each report), `PERIODIC_SAVE_NEXT` (when the next allowed tick moves),
     `PERIODIC_SAVE deferred` (a multiple left out).
@@ -799,7 +799,7 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
     `md.$X4LAN_Milestones` and raises `X4LAN_Milestones.Reached<i>` with `player.age`. The probe (native_gate_milestones)
     turns that game time into one save tick T on every client (the first tick 5 s later, counted from the client's
     first tick and its game time, plus 60 ticks) and saves through the periodic save's gate routine
-    (`lockstep_periodic_save.h`, no C change). At T-25 a player on foot postpones T by 300 ticks (player 1 until it sits:
+    (`session/periodic_save.h`, no C change). At T-25 a player on foot postpones T by 300 ticks (player 1 until it sits:
     a session starts it in its ship; players 2..N at most 20 times); then one `SAVE_SLOT` row per slot (player and
     ship IDs, on foot, and for 2..N their inventory and research), then the gate's mission owner table into the MD (see
     below). X4's refusals (a call of the simulation) retry 300 ticks on, 90 times: the first refusal is one ERROR row
@@ -812,7 +812,7 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
     client's file; the others are hashed and deleted) and `<name>.json`: the milestone and its tick, every local
     client's SHA-256, the slots' rows, the session.json, spec.json and play recipe of the session. Never pruned. A
     remote PC's clients are not seen.
-  - **Mission owners in the save.** The gate's owner table (lockstep_mission_owners.h) is keyed by cue runtime IDs,
+  - **Mission owners in the save.** The gate's owner table (players/missions/mission_owners.h) is keyed by cue runtime IDs,
     which a load gives anew (a save writes a cue's ordinal). So at T-25 the probe signals `x4lan_owners_reset` and one
     `x4lan_owner_<k>` per claimed cue on the galaxy (X4's own SignalObject, the cue as its Lua ID); the MD keeps them as
     cue values in `md.$X4LAN_Owners` / `$X4LAN_OwnerSlots`, which X4 saves and loads like any script's cue reference.
@@ -830,7 +830,7 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
     right=N given=N wrong=<place>:<slot>:<owner now>`, said on screen. The rows before it were in the log only.
   - **The stories are their slots' by name.** A continued session's overlay names each script of slot k's own (its plot
     copies `GS_Terran1_P<k>`/`Story_Yaki_P<k>`, a stock script it claimed) for slot k before the first tick
-    (`native_gate_plot_owned = {{'<Script>',k},...}`, `gate.mpp_first(script, k)`, lockstep_mission_owners.h
+    (`native_gate_plot_owned = {{'<Script>',k},...}`, `gate.mpp_first(script, k)`, players/missions/mission_owners.h
     `mpp_first_add_slot`): every cue of it is slot k's, as the claim of its root cue at the story's begin made them.
     The script's name is the same in every save, so this needs no snapshot. Row `PLOT_OWNED_ARMED slot=<own>
     scripts=GS_Terran1_P2=2,Story_Yaki_P2=2 first=N/... owned=N`. A gate without this (`owned=` missing from
@@ -852,7 +852,7 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
     stand in; slot k's ship and inventory come from its saved player object (one per slot 2..N that sat in a ship), and
     the stories are their slots' by name (above); missions of other scripts a player had taken stay nobody's.
   - **A player at a control post continues there** (5 Dec). Player 1 at the gunner's or another console's post of its
-    ship is X4's own player and the save has it there (the gate starts at the post, lockstep_pilot_foot.h PFOOT_POST). For
+    ship is X4's own player and the save has it there (the gate starts at the post, players/on_foot/pilot_foot.h PFOOT_POST). For
     slot k, the save's `SAVE_SLOT` row names the post (`post=gunnercontrol`), the sidecar and the `continue` block keep it
     (`post`), and the probe hands it to the gate before the first seat (`gate.pilot_slot_start_post`, row `CONTINUE_POST`):
     slot k's first seat is at that post with no PlayerController, as when it sat down there, and its own client opens its
@@ -896,7 +896,7 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
     not in a ship there`).
   - **Every player's active mission comes back** (25 Nov; live rk15: player 2 had no course and Shift+A did nothing
     until the player chose the mission again). The save holds the mission manager's active mission, which is slot 1's;
-    slot k's (2..N) is the gate's (lockstep_mission_owners.h 'active': client k's HUD course and Shift+A's target). Each
+    slot k's (2..N) is the gate's (players/missions/mission_owners.h 'active': client k's HUD course and Shift+A's target). Each
     save's `SAVE_SLOT` row names it by its place in the mission list and its type (`active=<index>:<type>`; a mission's
     ID is new after a load), the sidecar and the `continue` block keep it, and at the continue's claim tick (32, right
     after the saved claims) every client gives it back (`gate.mpp_active_set`): the saved one when the list still has

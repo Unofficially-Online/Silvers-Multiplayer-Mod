@@ -56,7 +56,7 @@ FRAME = re.compile(r'FRAME_TIMING tick=(\d+) frames=\d+ wait_us=(\d+) frame_us=(
 # Gate builds from census-perf 2026-10-29 on: the gate's own work before the permit wait (pre:
 # checks, created identities, joins) and the ReadProcessMemory calls of the frame interval.
 GATE_PRE = re.compile(r'pre_us=(\d+) created_us=(\d+) join_us=(\d+) sum_pre_us=\d+ reads=(\d+)')
-# Gate builds with gate.render_split (lockstep_render_frames.h): the last step's MoveWorker frame (sim_us) split
+# Gate builds with gate.render_split (presentation/render/render_frames.h): the last step's MoveWorker frame (sim_us) split
 # into slot 10 (render preparation) and the rest, and the render-only frames before the current step.
 SIM = re.compile(r'\bsim_us=(\d+)')
 SPLIT = re.compile(r'slot10_us=(\d+) sim_rest_us=(-?\d+) rframes=(\d+) rframe_us=(\d+)')

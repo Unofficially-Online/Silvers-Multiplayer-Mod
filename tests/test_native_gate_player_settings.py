@@ -1,4 +1,4 @@
-"""Player settings per slot (lockstep_player_settings.h; native_gate_player_settings_per_slot, default off, stop 164 through the
+"""Player settings per slot (presentation/ui/menus/player_settings.h; native_gate_player_settings_per_slot, default off, stop 164 through the
 UI replay; the Lua half rides X4LAN_UI_FACTION in native_gate_ui_replay_core.lua).
 
 Covers the mirrors (the fields, readers and getters against the header's evidence and x4-re's names and prototypes, the pins
@@ -6,13 +6,14 @@ against the pinned image when it is at hand, the registry); the Lua half under L
 (this client's slot faction told to the native half once, the state and status rows, the spawn check on every slot, nothing
 of it without the key); the scripted paint, clothing and logo ops through stand-ins of the stock entries; the real probe
 arming it after the faction family with its pins first, and its refusals; the option checker. The native half is tested in
-C: src/native/engine/test_lockstep_player_settings.h (stand-ins) and on the pinned image."""
+C: src/native/engine/presentation/ui/menus/tests/test_player_settings.h (stand-ins) and on the pinned image."""
 import hashlib
 import os
 from pathlib import Path
 import re
 import sys
 import unittest
+from native_text import code, module  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tests'))
@@ -21,9 +22,9 @@ import test_native_gate_ui_replay as uirep  # noqa: E402
 import test_native_gate_ui_faction as fac  # noqa: E402
 
 ENGINE = ROOT/'src/native/engine'
-PSS_H = (ENGINE/'lockstep_player_settings.h').read_text(encoding='utf-8')
-FACTION_H = (ENGINE/'lockstep_ui_faction.h').read_text(encoding='utf-8')
-PRESENT_H = (ENGINE/'lockstep_pilot_present.h').read_text(encoding='utf-8')
+PSS_H = module(ENGINE/'presentation/ui/menus/player_settings.h')
+FACTION_H = module(ENGINE/'players/factions/ui_faction.h')
+PRESENT_H = module(ENGINE/'players/slots/pilot_present.h')
 REGISTRY = (ROOT/'docs/LOCKSTEP-REGISTRY.txt').read_text(encoding='utf-8')
 X4RE = Path(os.environ.get('X4LAN_X4RE', ROOT.parent/'x4-re'))
 FFI_H = X4RE/'data/x4_ffi.h'
@@ -33,17 +34,17 @@ values = fac.values
 
 
 def regions():
-    body = re.search(r'pss_regions\[PSS_REGIONS\]=\{(.*?)\};', PSS_H, re.S).group(1)
+    body = re.search(r'pss_regions\[PSS_REGIONS\]=\{(.*?)\};', code(PSS_H, True), re.S).group(1)
     return [(int(o, 16), int(s, 16), int(a, 16), n) for o, s, a, n in re.findall(r'\{(0x[0-9a-f]+)u,(0x[0-9a-f]+)u,(0x[0-9a-f]+)u,"(\w+)"\}', body)]
 
 
 def getters():
-    body = re.search(r'pss_args\[PSS_ARGS\]=\{(.*?)\};', PSS_H, re.S).group(1)
+    body = re.search(r'pss_args\[PSS_ARGS\]=\{(.*?)\};', code(PSS_H, True), re.S).group(1)
     return [(int(r, 16), int(a), int(n), name) for r, a, n, name in re.findall(r'\{(0x[0-9a-f]+)u,(\d),(\d),\{[^}]*\},"(\w+)"\}', body)]
 
 
 def pins():
-    body = re.search(r'pss_pin_table\[\]=\{(.*?)\};', PSS_H, re.S).group(1)
+    body = re.search(r'pss_pin_table\[\]=\{(.*?)\};', code(PSS_H, True), re.S).group(1)
     return [(int(r, 16), int(s, 16), h) for r, s, h in re.findall(r'\{(0x[0-9a-f]+)u,(0x[0-9a-f]+),"([0-9a-f]{64})"\}', body)]
 
 
@@ -68,17 +69,17 @@ class MirrorTests(unittest.TestCase):
             self.assertTrue(any(o <= at < o + s for o, s, _, _ in rows), name)
 
     def test_the_family_and_the_presentation_call_it(self):
-        self.assertIn('#include "lockstep_player_settings.h"', FACTION_H)
+        self.assertIn('#include "presentation/ui/menus/player_settings.h"', FACTION_H)
         self.assertIn('pss_apply_enter(slot)', FACTION_H)
         self.assertIn('pss_view_enter(pstk_capture_slot)', FACTION_H)
-        self.assertIn('if(!pss_pass(tick))', FACTION_H)
-        self.assertIn('if(pres_settings_hook) pres_settings_hook(1);', PRESENT_H)
-        self.assertIn('if(pres_settings_hook) pres_settings_hook(0);', PRESENT_H)
+        self.assertIn(code('if(!pss_pass(tick))'), code(FACTION_H))
+        self.assertIn(code('if(pres_settings_hook) pres_settings_hook(1);'), code(PRESENT_H))
+        self.assertIn(code('if(pres_settings_hook) pres_settings_hook(0);'), code(PRESENT_H))
         self.assertNotRegex(PSS_H, r'#define \w*STOP\w* ')   # no stop reason of its own: 164 through the replay
 
     def test_the_registry(self):
         self.assertIn('native_gate_player_settings_per_slot', REGISTRY)
-        self.assertIn('lockstep_player_settings.h', REGISTRY)
+        self.assertIn('presentation/ui/menus/player_settings.h', REGISTRY)
         for rva in ('0x6d83b0', '0x6bf530', '0x8fa710'):
             self.assertIn(rva, REGISTRY)
 
@@ -146,7 +147,7 @@ class MirrorTests(unittest.TestCase):
         self.assertEqual(bytes(image[0x6d83b0:0x6d83b5]), bytes([0x48, 0x83, 0xec, 0x28, 0x48]))
         for rva in (0x6bf530, 0x8fa710):
             self.assertEqual(bytes(image[rva:rva + 5]), bytes([0x48, 0x89, 0x5c, 0x24, 0x08]))
-        body = re.search(r'pss_args\[PSS_ARGS\]=\{(.*?)\};', PSS_H, re.S).group(1)
+        body = re.search(r'pss_args\[PSS_ARGS\]=\{(.*?)\};', code(PSS_H, True), re.S).group(1)
         for rva, n, data in re.findall(r'\{(0x[0-9a-f]+)u,\d,(\d),\{([^}]*)\}', body):
             expect = bytes(int(b, 16) for b in data.split(','))
             self.assertEqual(len(expect), int(n))

@@ -1,0 +1,25 @@
+# The root of X4's object tree: components, positionals, objects, controllables.
+
+class component -- U::Component: every object in the universe tree (ships, zones, sectors, people, rooms)
+field vtable  0x0  type=vtable  -- the class's virtual function table
+field runtime_id  0x8  type=u64  -- the runtime ID; a freed slot holds another
+field parent  0x70  type=component  -- the parent in the universe tree
+field in_universe  0xd1  type=u8  -- 1 while the component hangs in the universe's tree: a parent change sets it from the new parent down its children (0x3d9460); no parent clears it. SetAttention recomputes a level only while it is set; many readers test it before they use a component
+field attention  0x1ec  type=i32  -- the attention level X4 last set (0..11)
+slot is_class  573  -- bool (component, class id): whether it is of that class
+slot compute_attention  703  -- int (component): its attention level from the viewers
+function set_attention  0x3d5660  pin=0x64  end=0x3d5880  -- SetAttention(component, level); end: its body before the parent propagation
+function connect_to  0x3d6e50  -- re-parents a component, then recomputes its attention
+function has_camera_anchor  0x3e50e0  -- whether a camera anchor is among the ancestors
+site set_attention_slot_call  0x3d567d  in=set_attention  kind=call_through  bytes=ff90f8150000  -- call [rax+0x15f8]: the call of slot 703
+site connect_to_set_attention_args  0x3d6fb5  in=connect_to  bytes=ba01000000488bcf  -- mov edx,1; mov rcx,rdi before the call below
+site connect_to_set_attention_call  0x3d6fbd  in=connect_to  kind=call  target=set_attention  -- call SetAttention(object, 1) for the re-parented object
+
+class positional  base=component -- U::Positional: a component with a place in space
+function compute_attention  0x753350  -- its slot 703
+
+class object  base=positional -- U::Object: a positional with a body
+function compute_attention  0x6d20b0  -- its slot 703
+
+class controllable  base=object -- U::Controllable: an object that can be commanded
+function compute_attention  0x4640e0  -- its slot 703

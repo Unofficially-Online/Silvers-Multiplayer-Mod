@@ -1,6 +1,6 @@
 """Gravidar wide-range applies (native_gate_gravidar_wide): probe arming, refusals and
 status lines (LuaJIT, mock gate). The deferral itself is covered by
-src/native/engine/test_lockstep_gravidar_wide.h; no X4 is involved here."""
+src/native/engine/determinism/scripts/radar/tests/test_gravidar_wide.h; no X4 is involved here."""
 from pathlib import Path
 import sys
 import unittest

@@ -38,7 +38,7 @@ class WhereTests(unittest.TestCase):
     def test_where_word_round_trip_in_the_sync_views_characters(self):
         word = rejoin.where_word('K7QX3FNA', 47861, ['10.20.0.5', '127.0.0.1', '192.168.1.40', 'nope'])
         self.assertTrue(word.startswith('2:'))
-        self.assertRegex(word, r'^[0-9a-f:,-]+$')            # what the gate's sync view takes (lockstep_sync_view.h)
+        self.assertRegex(word, r'^[0-9a-f:,-]+$')            # what the gate's sync view takes (core/net/sync_view.h)
         self.assertRegex(word, r'^(0|1|2(?::[0-9a-f,-]{0,110}){0,3})$')   # the relay's RESYNC_WORD
         self.assertEqual(rejoin.parse_where(word[2:]), {'code': 'K7QX3FNA', 'port': 47861,
                                                         'addresses': ['10.20.0.5', '192.168.1.40']})

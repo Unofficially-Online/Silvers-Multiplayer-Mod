@@ -1,0 +1,937 @@
+# GENERATED from the reshape inventory (names.tsv) by tools/dev/native_x4_names.py --write-data.
+# Edit names in the inventory or tell x4gen; a section here continues the one of that name in data/.
+
+class anark_controller
+field gameface  0x10  status=proposed  -- the Anark controller's gameface
+field active  0x3f0  status=proposed  -- byte: the UI is active (takes events)
+
+class anark_flight_control_started_event_interface
+global listener_vtable  0x2bd1b10  status=verified  -- UI listener vtable (XAnark)
+
+class anark_flight_control_stopped_event_interface
+global listener_vtable  0x2bd0950  status=verified  -- UI listener vtable (XAnark)
+
+class animation_control
+field elapsed  0x44  status=proposed  -- a control's elapsed time (float)
+field motion  0xa8  status=proposed  -- a control's motion data
+
+class animation_controller
+function serve_listeners  0x1169a90  pin=0  status=proposed  -- serves the listeners waiting for the new state (comment only)
+function set_state  0x116a1f0  pin=0  status=proposed  -- the unit's set-state; pinned, 0xf0 bytes
+field timeline  0x8  status=proposed  -- [unit+8]: the unit's sequence (also line 393)
+field waiting_listeners_begin  0x40  status=verified  -- vector begin of the listeners waiting for a state (SequenceControlUnit)
+field waiting_listeners_end  0x48  status=verified  -- vector end of the waiting listeners
+site set_state_tail_site  0x116a295  status=proposed  -- set-state's last chunk holding the serve call; pinned, 0x50 bytes
+site set_state_serve_call_site  0x116a2ce  kind=call  target=0x1169a90  status=proposed  -- set-state's only call of the listener-serving function (not patched: lies across a 16-byte block)
+
+class basic_shoot_controller
+function target_via  0x7e5740  pin=0  status=proposed  -- slot 18 of every class: slot 17's answer; pinned 27 bytes
+function rule_line_of_fire  0x7e6cb0  pin=0  status=proposed  -- vfunc29: 1 clear, 2 blocked
+function aim  0x7e72b0  pin=0  status=proposed  -- the Mindless vtable's slot 21: X4's aim on a target with the lead (0x7e72b0); pinned 429 bytes
+slot compute_aim_point  21  status=verified  -- vtable entry 0x2b7fd68 (diagnostic hook)
+slot rule_line_of_fire  29  status=verified  -- vtable entry 0x2b7fda8 (diagnostic hook)
+global vtable  0x2b7fcc0  status=verified  -- <shoot_at> with one target: aims, locks, launches
+
+class bullet_movement_controller
+const size  0xb0  status=proposed  -- controller bytes carried
+
+class camera_controller
+slot is_of_class  3  status=proposed  -- HOWN_ISA_SLOT: IsOfClass(link, class), vtable +0x18
+const class_cockpit_head  0x7  status=proposed  -- HOWN_HEAD_CLASS: class id of the cockpit head controller
+slot next  20  status=proposed  -- HOWN_NEXT_SLOT: the next link, vtable +0xa0 (0xd89840's walk)
+
+class camera_movement_controller
+pin detach  0x675f50  len=0x40  status=proposed  -- pin, sha 2b59b63ab1e14d48...
+function detach_675f50  0x675f50  pin=0  status=proposed  -- a link off (its owner told), freed with free=1; returns its next
+function pose  0x986a10  pin=0  status=proposed  -- CameraMovementController pose, shared by the three classes' slot 6
+slot is_of_class  3  status=verified  -- IsOfClass (vtable +0x18)
+slot apply_pose  49  status=verified  -- (link, out PosRot, time, replace): the link's own pose onto out (vtable +0x188)
+slot finished  54  status=verified  -- over at the frame's time (vtable +0x1b0); the render's test at 0x983186
+field next  0x80  status=verified  -- a movement controller's next link
+
+class controller
+slot is_class  3  status=proposed  -- IsClass(class) on a controller
+slot next  20  status=proposed  -- the next controller in the chain
+field object  0x28  status=audited  -- a controller's controlled object (back pointer)
+slot pose_at  48  status=proposed  -- slot 6: pose at a time (controller, &posrot, time, flag)
+field agent  0x40  status=proposed  -- a controller's pathing Agent
+
+class crowd_agent_controller
+field nav_object  0x80  status=verified  -- the object whose interior nav helper holds the crowd (+0x70 is the NPC)
+site exact_reciprocal_window_573a98_site  0x573a98  status=proposed  -- rsqrtss + copy in CrowdAgentController +0x7c8
+site exact_reciprocal_window_573ac0_site  0x573ac0  status=proposed  -- rsqrtss + copy in CrowdAgentController +0x7f0
+site exact_reciprocal_window_573b42_site  0x573b42  status=proposed  -- rsqrtss + copy in CrowdAgentController +0x872
+site exact_reciprocal_window_573b55_site  0x573b55  status=proposed  -- rsqrtss + copy in CrowdAgentController +0x885
+global vtable  0x2ad0e30  status=verified  -- vtable of U::CrowdAgentController (a walking NPC's controller)
+
+class first_person_action
+field inner  0x8  status=verified  -- the inner action a FirstPersonAction holds (line 515)
+global vtable  0x2ae9150  status=verified  -- U::FirstPersonAction vtable: a person's one action on foot (UICS_CLASS_PERSON)
+
+class first_person_controller
+function input_state  0xd7d3b0  status=proposed  -- pin 0x202 bytes sha 58d60fcacdfafd37...
+pin input_range  0xd7d5c0  len=0xcc  status=proposed  -- pin 0xcc bytes sha 4b0c11eb1c5beb2c...
+pin input_action  0xd7d690  len=0x25  status=proposed  -- pin 0x25 bytes sha 1f705e75f9b1dd35...
+function input_context_changed  0xd7d6c0  status=proposed  -- pin 0x11b bytes sha 8b2bdb8076d8482f...
+pin look_step_mouse_branch  0xd7f2a4  len=0xf1  status=proposed  -- pin 0xf1 bytes over the look step's mouse branch (sha af0a3d5cefeb02d7...)
+function update  0xd7f8d0  status=proposed  -- pin 0x1a6f bytes (read through region_camera's originals) sha e703bcdc053ab3b4...
+pin update_ground_write  0xd80c54  len=0x2b  in=update  status=proposed  -- pin in the FPC update: ground state -> +0x220, sha 164cd826a94849b9...
+pin update_vspeed_write  0xd811b7  len=0x1a  in=update  status=proposed  -- pin in the FPC update: vertical speed -> +0x94, sha a97dfac6e270adb0...
+function step  0xd81340  pin=0x40  status=proposed  -- pin of its first 0x40 bytes sha 8bff03d7d9524cb6...
+function rebase  0xd81b00  status=proposed  -- pin 0x1db bytes sha 36dc0103859be5aa...
+pin withdraw_input_contexts  0xd81ce0  len=0x1de  status=proposed  -- pin 0x1de bytes over withdraw d81ce0 and refresh d81d20 (sha af55f30ec7fe5322...)
+pin pose  0xd81ec0  len=0x46f  status=proposed  -- pin 0x46f bytes sha b1214c17c25e0ce8...
+pin copy_camera_base  0xd83220  len=0xfd  status=proposed  -- pin 0xfd bytes sha 53a8b16b72bb867d...
+rva input_range_d7d5c0  0xd7d5c0  status=proposed  -- FP range handler (FP_YAW, FP_PITCH, FP_WALK, FP_STRAFE, MOUSELOOK 7/8)
+rva input_action_d7d690  0xd7d690  status=proposed  -- FP_RUN action handler
+function look  0xd7f0c0  pin=0  status=proposed  -- comment only: the look step
+function refresh_input_contexts  0xd81d20  pin=0  status=proposed  -- (char): request or withdraw FIRST_PERSON and FIRST_PERSON_INTERACTION
+function pose_d81ec0  0xd81ec0  pin=0  status=proposed  -- comment only: FPC vfunc 6, the published pose (store at 0xd82010)
+function copy_camera_base_d83220  0xd83220  pin=0  status=proposed  -- copies the universe camera's pose into the FPC's base pose; entry hooked (5 bytes 48 83 ec 28 48 -> jmp)
+const class_first_person_controller  0x16  status=proposed  -- comment only: movement controller class ID
+const floor_size  0x20  status=proposed  -- bytes of the floor words
+slot step  33  status=verified  -- movement controller vtable slot 33 (step with game time)
+slot rebase  34  status=verified  -- movement controller vtable slot 34 (rebase between parents)
+field walk_speed  0x2c  status=proposed  -- comment only: forward/back walk speed field the update uses
+const vtable_slot_count  0x31  status=proposed  -- slots copied from the FPC vtable
+field ready  0x80  status=verified  -- byte: the FPC's first update ran
+field character_made  0x81  status=proposed  -- byte: the FPC has made its character (VSC_FPC_MADE)
+field vertical_speed  0x94  status=proposed  -- vertical speed of its last update, m/s (written at 0xd811c9)
+field on_ground  0x220  status=verified  -- 1 when the controller's ground state is not 3 (written at 0xd80c79)
+field character  0x270  status=proposed  -- the character's wrapper (VSC_FPC_CHARACTER)
+field velocity  0x280  status=verified  -- comment only: X4's smoothed velocity
+field base_pose  0x2a0  status=verified  -- FPC base pose, 64 bytes (translation rows +0x2b0..+0x2d0)
+field head_lean  0x2b0  status=verified  -- comment only: the seated head's lean rotation (inside the base pose rows)
+field seated  0x2e0  status=verified  -- byte: in its seat (pose held at +0x2b0..+0x2d0); written by the gate
+field floor  0x380  status=verified  -- floor words: component, part, component id, part
+field floor_component_id  0x390  status=audited  -- the ID of the component the person stands on (its floor; +0x398 the floor part)
+field floor_part  0x398  status=audited  -- the part the walker stands on (component +0x390)
+const pose_size  0x46f  status=proposed  -- function size of the FPC pose (pin elsewhere; atlas: 1135 bytes)
+const first_update_copy_call  0xd7ceaf  status=proposed  -- comment only: call site of 0xd83220 in the FPC's first update (also 0xd813be seated update, 0x9fa1db view switch)
+site look_device_tests  0xd7f2ed  in=look  kind=load  modrm=0x0d  target=0x6cf1560  status=verified  -- 8-byte word 48 8b 0d <disp32> 80 -> eb 51 (jmp d7f340): skip the four device tests; disp relocated per build
+site exact_reciprocal_window_d8168d_site  0xd8168d  in=step  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::FirstPersonController::vfunc33 +0x34d
+site exact_reciprocal_window_d816b4_site  0xd816b4  in=step  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::FirstPersonController::vfunc33 +0x374
+site exact_reciprocal_window_d816c3_site  0xd816c3  in=step  status=proposed  -- rcpss + copy in U::FirstPersonController::vfunc33 +0x383
+site exact_reciprocal_window_d816e3_site  0xd816e3  in=step  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::FirstPersonController::vfunc33 +0x3a3
+site copy_camera_base_entry  0xd83220  in=copy_camera_base_d83220  status=proposed  -- entry: sub rsp,0x28 + first byte of mov rax,[rip+...] (48 83 ec 28 48) -> jmp to our stub; trampoline re-issues them
+const copy_camera_base_resume  0xd8322b  status=proposed  -- resume point after sub rsp,0x28 and mov rax,[rip+0x2f966cd] (the universe)
+global vtable  0x2c3eec0  status=verified  -- U::FirstPersonController virtual table (copied with slot 6 replaced in the scope)
+global mouse_look_scale  0x2cbe150  status=verified  -- comment only: the mouse look scale constant
+global run_double_tap_seconds  0x2cbe7c0  status=verified  -- comment only: the run's double tap, 0.4 s
+
+class fixed_offset_holo_map_camera_movement_controller
+function holomap_camera_controller_transform  0xda1f50  pin=0  status=proposed  -- vfunc49: the radar camera's transform; pinned, 0x458 bytes
+field holomap_camera_controller_holomap  0x90  status=verified  -- RRADAR_HOLOMAP: the controller's U::HoloMap
+field holomap_camera_controller_fixed_offset  0xa0  status=verified  -- RRADAR_OFFSET: the fixed offset O (translation and x, y, z rows; 16 floats)
+global holomap_camera_controller_vtable  0x2c2fb80  status=verified  -- RRADAR_CONTROLLER_VT
+
+class flight_control_model
+pin set_target  0xeaf620  len=0x31  status=proposed  -- sha256=0d2c642e7809f6d293ce4b5bcaee47a8443e49fb4ab7c644df2b8f0a0f475e73; SHA of 0x31 bytes
+function approach_angle  0xeb1db0  status=proposed  -- sha256=8ecad21ab6fae7289e6aee01ee801edab9d39753470e6ba98dd0ba7beaf744be; SHA of its 0xaf bytes
+pin linear_flight_model_attitude_block  0xeb379b  len=0x17c  status=proposed  -- sha256=8b5ed48bfccb83af289c8355af8a4b322bf85952062b5ccd00543e32dca833aa; SHA of the block
+rva set_target_eaf620  0xeaf620  status=proposed  -- U::Path::FlightControlModel::SetTarget (0x31 bytes)
+slot set_target  3  status=verified  -- slot 3 (+0x18) of the Spline, Linear, Forced and MassTraffic model vtables; swapped
+slot kind  15  status=verified  -- flight model vtable +0x78: the model's kind (3 = the third sort of batch)
+field agent  0x10  status=proposed  -- the Agent that owns the model
+field target  0x20  status=verified  -- target transform 0x40 bytes
+const set_target_size  0x31  status=proposed  -- pinned length, 49 bytes
+const queue_point_size  0x8e  status=proposed  -- pinned length
+const approach_angle_size  0xaf  status=proposed  -- function size
+field spline  0xe0  status=proposed  -- the model's Math::CompositeSpline<5> (vtable 0x2b6c6d0, built by 0xeb1e60)
+const linear_flight_model_attitude_block_size  0x17c  status=proposed  -- pinned length of the block
+site linear_flight_model_attitude_block_eb379b  0xeb379b  in=linear_flight_control_model.step  status=proposed  -- LinearFlightControlModel step 0xeb27c0: its attitude block 0xeb379b..0xeb3917
+
+class flight_control_started_event
+function dispatch  0x9b7060  pin=0  status=verified  -- dispatch to a listener's typed handler; pinned 0x93
+global vtable  0x2ba90b0  status=verified  -- U::FlightControlStartedEvent's vtable
+
+class flight_control_stopped_event
+function dispatch  0x9b7100  pin=0  status=verified  -- dispatch to a listener's typed handler; pinned 0x93
+global vtable  0x2ba9078  status=verified  -- U::FlightControlStoppedEvent's vtable
+
+class flight_data
+field limits  0x904  status=proposed  -- D: the writer's five inputs +0x904..+0x914 (Linux +0x914)
+field multipliers  0x988  status=proposed  -- the data multipliers +0x988..+0x994 (Linux +0x998)
+
+class flight_model
+slot spline_flight_model_vtable  14  status=proposed  -- SplineFlightControlModel vftable = SPLINE_ENTRY - 0x70
+field owner  0x10  status=proposed  -- the model's agent
+
+class flight_parameters
+pin construct  0x153730  len=0x18c  status=proposed  -- SHA-256 pin of its first 0x18c bytes on 9.00
+function slot_reset  0x69ef40  status=proposed  -- SHA-256 pin of its first 0xaa bytes on 9.00
+pin slot_copy  0xe84970  len=0x153  status=proposed  -- SHA-256 pin of its first 0x153 bytes on 9.00
+rva construct_153730  0x153730  status=proposed  -- constructor on a cleared 0x140-byte buffer
+rva slot_copy_e84970  0xe84970  status=proposed  -- the flight parameter slot copy (+0x000..+0x19b)
+field max_speed  0x24  status=proposed  -- max speed in a 0x1a0 flight parameter slot
+field turn_rates  0x38  status=proposed  -- turn rates +0x38..+0x43
+const padding  0x5c  status=proposed  -- per process: +0x5c 4, +0xe9 3, +0xf0 16 cache, +0x13c 4
+const slot_reset_size  0xaa  status=proposed  -- pinned bytes of flight_parameters_slot_reset
+const object_size  0x140  status=proposed  -- parameter object +0..+0x13f
+const slot_copy_size  0x153  status=proposed  -- pinned bytes of flight_parameters_slot_copy
+field vector  0x160  status=proposed  -- a vector
+field runtime_id  0x170  status=proposed  -- a runtime ID
+field refresh_time  0x178  status=proposed  -- a parameter slot's refresh time (slots 0x1a0 apart)
+field tail  0x180  status=proposed  -- tail 0x1c bytes
+const construct_size  0x18c  status=proposed  -- pinned bytes of flight_parameters_construct
+field flags  0x190  status=proposed  -- +0x191 boost, +0x192 travel, +0x193 a pending ship event
+field travel_speed  0x198  status=proposed  -- travel speed (+0x194 another field read with it)
+const slot_size  0x1a0  status=proposed  -- one flight parameter slot (slots at +0, +0x1a0, +0x340)
+
+class flight_point
+function scalar_destruct  0xea9fa0  status=proposed  -- SHA-256 pin of its first 0x77 bytes on 9.00
+function copy_construct  0xeaa6f0  status=proposed  -- SHA-256 pin of its first 0x6d bytes on 9.00
+function destruct  0xeaa760  status=proposed  -- SHA-256 pin of its first 0x214 bytes on 9.00
+function assign  0xeaa980  status=proposed  -- SHA-256 pin of its first 0x202 bytes on 9.00
+function build  0x6e0810  pin=0  status=proposed  -- the function holding the 4 order call sites; 0x620 bytes pinned with the calls restored
+field reference  0x10  status=verified  -- reference runtime ID
+field connection  0x18  status=verified  -- connection
+const data  0x20  status=proposed  -- carried: +0x20..+0x67, +0x70..+0x8f (+0x7f per process); sub-point +0x20..+0x5f
+field sub_point  0x68  status=verified  -- owned U::NavPoint
+const copy_construct_size  0x6d  status=proposed  -- pinned bytes of flight_point_copy_construct
+const scalar_destruct_size  0x77  status=proposed  -- pinned bytes of flight_point_scalar_destruct
+const size  0x90  status=proposed  -- sizeof U::Path::FlightPoint (the agent's path vector stride)
+const assign_size  0x202  status=proposed  -- pinned bytes of flight_point_assign
+const destruct_size  0x214  status=proposed  -- pinned bytes of flight_point_destruct
+const build_size  0x620  status=proposed  -- pinned length
+site build_queue_call_site  0x6e0962  in=build  kind=call  target=0xeadf30  status=proposed  -- call rel32 to 0xeadf30 (first of four: 0x6e0962, 0x6e0ae9, 0x6e0c72, 0x6e0df9)
+global vtable  0x2c4f578  status=verified  -- vtable of U::Path::FlightPoint (record 0x90 bytes)
+
+class flight_point_vector
+pin free_buffer  0x93e910  len=0xe0  status=proposed  -- SHA-256 pin of its first 0xe0 bytes on 9.00
+function clear  0xf169e0  status=proposed  -- SHA-256 pin of its first 0x61 bytes on 9.00
+function grow  0xf23060  pin=0x174  status=proposed  -- SHA-256 pin of its first 0x174 bytes on 9.00
+function relocate_tail  0xf29690  status=proposed  -- SHA-256 pin of its first 0xd4 bytes on 9.00
+function relocate  0xf29770  status=proposed  -- SHA-256 pin of its first 0xd7 bytes on 9.00
+function free_buffer_93e910  0x93e910  pin=0  status=proposed  -- the old buffer's destroy and free
+const push_back_size  0x40  status=proposed  -- pinned bytes of flight_point_vector_push_back
+const clear_size  0x61  status=proposed  -- pinned bytes of flight_point_vector_clear
+const relocate_tail_size  0xd4  status=proposed  -- pinned bytes of flight_point_vector_relocate_tail
+const relocate_size  0xd7  status=proposed  -- pinned bytes of flight_point_vector_relocate
+const free_buffer_size  0xe0  status=proposed  -- pinned bytes of flight_point_vector_free_buffer
+const grow_size  0x174  status=proposed  -- pinned bytes of flight_point_vector_grow
+
+class forced_flight_control_model
+global vtable  0x2c4f7d0  status=verified  -- vtable of U::Path::ForcedFlightControlModel
+
+class holo_map_camera_movement_controller
+function holomap_camera_controller_pose  0xda25a0  pin=0  status=proposed  -- slot 49: reads the centre, rotation and distance (comment only)
+field holomap_camera_controller_holomap  0x90  status=verified  -- UIF_HOLOMAP: controller+0x90, the holomap
+global holomap_camera_controller_vtable  0x2c3fba0  status=verified  -- vtable of U::HoloMapCameraMovementController
+
+class input
+function withdraw_context  0x1252850  status=proposed  -- pin 241 bytes sha 5fe3f1305271b133...
+function base_move  0xdcc80  pin=0  status=proposed  -- XIn::Base::Move, slot 4 (comment only)
+function set_mouse_steering_mode  0xdd030  pin=0  status=proposed  -- sets the mouse steering mode
+function set_direct_mouse_steering  0xdd080  pin=0  status=proposed  -- sets direct mouse steering
+function reset_cursor_mode  0xddb60  pin=0  status=proposed  -- X4's refresh of the cursor mode on the input object (called via pnat_fn.steer_reset)
+function update  0x1250170  pin=0  status=proposed  -- X4's input update (called by XIn::Base::Move; calls the dispatchers)
+function process_events_a  0x1251fe0  pin=0  status=proposed  -- pinned caller on the dispatch path (called by 0x1250170; role unsure)
+function process_events_b  0x1252320  pin=0  status=proposed  -- pinned caller on the dispatch path (role unsure)
+function push_context  0x1252950  pin=0  status=proposed  -- pushes an input context with a priority (comment only)
+function pop_context  0x1252af0  pin=0  status=proposed  -- undo of the context push (comment only)
+function register_action_handler  0x1255610  pin=0  status=proposed  -- registers a handler for an action ID (comment only)
+function unregister_action_handler  0x12558d0  pin=0  status=proposed  -- undo of the key registration (comment only)
+function feedback  0x1257a20  pin=0  status=proposed  -- the input feedback: ticker and voice for an input (manager, id, state, kind, unused, value)
+const range_stick_axes  0x1  status=proposed  -- stick ranges 1..3: yaw, pitch, roll
+const feedback_state_on  0x2  status=proposed  -- the feedback state argument for magnet on
+const range_throttle_axis  0x4  status=proposed  -- OTHR_ID_AXIS: the throttle axis (absolute)
+const requester_player_controller  0x6  status=proposed  -- requester ID of the PlayerController (FPC: 5)
+const range_mouselook_yaw  0x7  status=proposed  -- input range MOUSELOOK_YAW (8 = MOUSELOOK_PITCH)
+const context_space  0x8  status=proposed  -- input context id SPACE (the only one 0xd88710 handles)
+const range_throttle_wheel  0xa  status=proposed  -- the wheel range, an impulse of its own tick (also line 775; own_throttle's OTHR_ID_WHEEL)
+const context_first_person  0xd  status=proposed  -- input context FIRST_PERSON (a SPACE edge resets the bank; 0xd7d6c0)
+const state_decelerate  0xe  status=proposed  -- OTHR_ID_DECELERATE: held decelerate key
+const state_full_forward  0xf  status=proposed  -- OTHR_ID_FULL_FORWARD
+const range_fp_strafe  0x10  status=proposed  -- FP ranges 0xd..0x10 (FP_YAW, FP_PITCH, FP_WALK, FP_STRAFE)
+field context_callbacks  0x10  status=proposed  -- context callback vector begin (+0x18 end)
+const state_boost  0x11  status=proposed  -- OTHR_ID_BOOST
+const feedback_state_off  0x14  status=proposed  -- the feedback state argument for magnet off
+field context_callbacks_end  0x18  status=proposed  -- context callback vector end
+const state_fp_move_forward  0x1a  status=proposed  -- input state FP_MOVE_FORWARD; 0x1a..0x24 are the walk states through FP_JUMP (raw hex in code)
+field inverted_range_node_id  0x1c  status=proposed  -- the range id in a node of that set
+const state_fp_strafe_left  0x20  status=proposed  -- movement key states for the latency: 0x1a, 0x1b, 0x20, 0x21, 0x57 (raw hex in code; 0x20/0x21 strafe by the enum order)
+const state_fp_jump  0x24  status=proposed  -- input state FP_JUMP (raw hex in code)
+const action_map_size  0x40  status=proposed  -- one kind's handler map (states, ranges)
+const context_undock_action  0x46  status=proposed  -- UNDOCK_ACTION context
+const context_get_up  0x47  status=proposed  -- the seat's get-up context (requester 6)
+const feedback_kind_magnet  0x4d  status=proposed  -- the feedback kind argument of the magnet case
+const state_fp_run_forward  0x57  status=proposed  -- input state FP_RUN_FORWARD (raw hex in code)
+const state_invert_throttle  0x5a  status=proposed  -- OTHR_ID_INVERT
+const state_match_speed  0x5b  status=proposed  -- OTHR_ID_MATCH
+const state_fp_interaction_menu_mouseclick  0x78  status=proposed  -- INPUT_STATE_FP_INTERACTION_MENU_MOUSECLICK
+const action_stop  0x7b  status=proposed  -- OTHR_ID_STOP: the stop action (pilot_stock's PSTK_ACTION_STOP)
+const action_dock  0xaf  status=proposed  -- input action DOCK_ACTION
+const action_toggle_autopilot  0xb3  status=proposed  -- TOGGLE_AUTOPILOT action id (comment only)
+const action_undock  0xd3  status=proposed  -- input action UNDOCK
+const action_fp_run  0xdc  status=proposed  -- input action FP_RUN, toggles the run flag (raw hex in code)
+const action_toggle_flight_assist  0xdd  status=proposed  -- TOGGLE_FLIGHT_ASSIST action id (comment only)
+const action_get_up  0x115  status=proposed  -- INPUT_ACTION_GET_UP
+const action_travel  0x12f  status=proposed  -- OTHR_ID_TRAVEL: the travel drive key (an action, toggles)
+const action_ammo  0x141  status=proposed  -- ammo action id (comment only)
+const action_toggle_cover  0x179  status=proposed  -- INPUT_ACTION_TOGGLE_COVER
+const action_toggle_stance  0x17d  status=proposed  -- INPUT_ACTION_TOGGLE_STANCE
+field look_held  0x197  status=proposed  -- byte at [holder+8]+0x197
+field context_requests  0x4c50  status=proposed  -- set of context requests (+8 root, +0x28 count)
+field inverted_ranges  0x6340  status=proposed  -- the set of inverted range ids (tree: left +8, right +0x10, id +0x1c)
+field sensitivities  0x6380  status=proposed  -- map range id (+0x1c) -> sensitivity (+0x20); root at +8, left +8, right +0x10
+field mapping  0x63e0  status=proposed  -- input object +0x63e0: the action handler maps (0x40 per kind)
+field device  0x64a0  status=proposed  -- the input device (vtable +0x50: active)
+field mouse  0x64a8  status=proposed  -- XIn::Mouse inside the input object (comment only)
+field throttle_axis_mode  0x8e20  status=proposed  -- byte: throttle axis mode
+field cursor  0x8fe0  status=proposed  -- the cursor object (vtable slot 1: steering off, slot 2: direct off)
+field mouse_steering  0x9053  status=proposed  -- input object +0x9053: aim by mouse
+field mouse_steering_mode_active  0x9056  status=proposed  -- input object +0x9056: mouse steering
+field mouse_steering_2  0x9057  status=proposed  -- input object +0x9057: mouse steering (second byte)
+field direct_mouse_steering_active  0x9058  status=proposed  -- input object +0x9058: direct mouse steering
+field mouse_steering_4  0x9059  status=proposed  -- input object +0x9059
+field inverted_steering  0x905b  status=proposed  -- bytes 0x905b, 0x905c: inverted steering
+field space_flag_b  0x9062  status=proposed  -- input object +0x9062: the player's flight input switch
+field first_person_context  0x9063  status=proposed  -- input object: this client's FIRST_PERSON context byte
+field space_flag_a  0x9064  status=proposed  -- input object +0x9064: set with the flight control
+field adaptive_steering  0x9129  status=proposed  -- 3 bytes: adaptive joystick steering (+0x9129 or +0x912b)
+field yaw_into_roll  0x912c  status=proposed  -- bytes 0x912c..0x912f: yaw into roll
+global player_controller_saved_direct_mouse_steering  0x38f4db5  status=verified  -- byte: direct mouse steering saved at a SPACE off edge
+global saved_mouse_steering_mode  0x38f4db6  status=verified  -- byte: mouse steering mode saved at a SPACE off edge
+global walking_bank_walk  0x38f4e68  status=verified  -- comment only: FP_WALK's bank value = -value
+global walking_bank_jump  0x38f4e7b  status=verified  -- comment only: FP_JUMP's held byte in the walking bank (state 0x24)
+global game_config  0x6cf1538  status=verified  -- pointer to the config X4's aim reads (+0x190 range factor, +0xc8 cone, +0x294 lock min distance)
+global manager  0x6cf1560  status=verified  -- the global holding X4's input object
+global look_holder  0x6cf1568  status=verified  -- [*+8]+0x197 must be clear for mouse look
+global feedback_manager  0x6cf1890  status=verified  -- the input feedback manager (the notice's owner)
+
+class input_action
+const map  0x71  status=proposed  -- action ID of the map key, ends a cinematic mode (MFS_KEY_MAP)
+const stop_cutscene  0xa5  status=proposed  -- action ID STOP_CUTSCENE (MFS_KEY_STOP)
+const toggle_scan_mode  0x130  status=proposed  -- the scan mode key's input action (comment only; pilot_stock rides it)
+const toggle_long_range_scan  0x131  status=proposed  -- the long-range scan mode's input action (comment only)
+const scan_target  0x147  status=proposed  -- the scan key on a target (comment only; pilot_stock decides it)
+const letterbox  0x164  status=proposed  -- action ID: the letterbox toggle (in mfs_key_ids)
+const cinematic_camera_first  0x165  status=proposed  -- first of the cinematic camera's channels 0x165..0x168 (in mfs_key_ids)
+const cinematic_camera_lock  0x16a  status=proposed  -- action ID: the cinematic camera's lock (in mfs_key_ids)
+
+class input_config
+rva response_curve  0x14e0180  status=proposed  -- evaluates the mouse response curve (config +8, x); pinned 0xbc
+field settings  0x68  status=proposed  -- control settings fields 0x68, 0x6c, 0x80, 0x88, 0x90, 0x94 (hold / mix timings, wheel step)
+field wheel_step  0x6c  status=proposed  -- float: the mouse wheel's throttle step
+field aim_assist_angle  0xc8  status=proposed  -- config +0xc8: the aim assist cone's cosine (parameters.xml playerflight/aimassist angle)
+field weapon_range_factor  0x190  status=proposed  -- config +0x190: the factor on a gun's range in Weapon::Move's gate
+field aim_assist_range  0x294  status=proposed  -- config +0x294: the lock's minimum distance (weapons/player/autoaim mindistance)
+
+class input_context_node
+field request_value  0x1c  status=proposed  -- node: context and requester (dwords); links at +0, +8, +0x10
+
+class input_context_set
+field requests_count  0x28  status=proposed  -- count of the request set
+
+class input_device
+slot is_active  10  status=proposed  -- device vtable +0x50
+
+class input_feedback_manager
+function on_held_key  0x1257b00  pin=0  status=proposed  -- entry for held keys (comment only)
+function worker  0x1257ca0  pin=0  status=proposed  -- IFB_WORKER: the worker (manager, line, text option, voice option, data, value) the three entries call
+field state  0x100  status=proposed  -- IFB_STATE: the feedback setting, 1..4 (2 or 4 text, 3 or 4 voice)
+const on_action_worker_call_site  0x12579fc  status=proposed  -- the action entry's call of the worker (e8 rel32 checked)
+const on_state_worker_call_site  0x1257adc  status=proposed  -- the state entry's call of the worker (e8 rel32 checked)
+const on_held_key_worker_call_site  0x1257c6b  status=proposed  -- the held-key entry's call of the worker (e8 rel32 checked)
+site worker_entry_site  0x1257ca0  in=worker  status=proposed  -- ifb_head: original bytes (41) of the worker up to mov r12d,r8d; the first 5 run from our trampoline, the entry becomes a jmp
+const worker_state_text_site  0x1257cd2  status=proposed  -- original bytes (6) mov eax,[rcx+0x100]: the state before the text (pinned, read only)
+const worker_ticker_test_site  0x1257e79  status=proposed  -- original bytes (4) cmp r12d,2: text option 2, the ticker (pinned, read only)
+const worker_hud_line_test_site  0x1257f59  status=proposed  -- original bytes (4) cmp r12d,3: text option 3, the HUD's line (pinned, read only)
+const worker_state_voice_site  0x1257fd8  status=proposed  -- original bytes (6) mov eax,[rcx+0x100]: the state before the voice (pinned, read only)
+const worker_voice_test_site  0x1257fe6  status=proposed  -- original bytes (4) cmp r9d,2: the voice option (pinned, read only)
+
+class input_manager
+const mapping_size  0x40  status=proposed  -- one InputMapping multimap is 0x40 bytes
+field object_flight_control  0xce0  status=proposed  -- byte: flight control on (read by the bank reset into 0x2f4b828)
+field mappings  0x63e0  status=proposed  -- input +0x63e0: three multimaps (action, state, range), 0x40 apart (d898c0)
+field steering_mode_block  0x9053  status=proposed  -- X4 input object +0x9053..+0x9062: the steering mode bytes (cursor steering when [0] and [3] or [4] and [0xf], and not [6] unless the override)
+field steering_override  0x9128  status=proposed  -- X4 input object +0x9128: byte that allows cursor steering with +0x9059 set
+
+class input_mapping
+function dispatch_action  0x1255cd0  pin=0  status=proposed  -- InputMapping action dispatcher (equal range, every handler); pinned 0xf9
+function dispatch_state  0x1255dd0  pin=0  status=proposed  -- InputMapping state dispatcher; pinned 0x103
+function dispatch_range  0x1255ee0  pin=0  status=proposed  -- InputMapping range dispatcher; pinned 0x101
+const range_steering_yaw  0x1  status=proposed  -- InputMapping range id STEERING_YAW
+const range_steering_pitch  0x2  status=proposed  -- replayed range 2 (likely STEERING_PITCH)
+const range_steering_roll  0x3  status=proposed  -- InputMapping range id STEERING_ROLL
+const range_throttle  0x4  status=proposed  -- InputMapping range id THROTTLE (run in a flight-control window)
+const range_flight_5  0x5  status=proposed  -- replayed range 5 (likely a strafe axis)
+const state_flight_6  0x6  status=proposed  -- replayed flight state (likely a strafe key; name unsure)
+const state_flight_7  0x7  status=proposed  -- replayed flight state (name unsure)
+const action_cycle_next_primary_weapongroup  0x8  status=proposed  -- InputMapping action id CYCLE_NEXT_PRIMARY_WEAPONGROUP (refused while live)
+const action_cycle_prev_primary_weapongroup  0x9  status=proposed  -- InputMapping action id CYCLE_PREV_PRIMARY_WEAPONGROUP (refused while live)
+const range_mousewheel  0xa  status=proposed  -- InputMapping range id MOUSEWHEEL (throttle step only)
+const action_cycle_prev_secondary_weapongroup  0xb  status=proposed  -- InputMapping action id CYCLE_PREV_SECONDARY_WEAPONGROUP (refused while live)
+const state_accelerate  0xd  status=proposed  -- InputMapping state id ACCELERATE (re-stated input-only in native mode)
+const state_decelerate  0xe  status=proposed  -- InputMapping state id DECELERATE
+const state_full_forward  0xf  status=proposed  -- InputMapping state id FULLFORWARD (run in a flight-control window)
+const state_full_reverse  0x10  status=proposed  -- InputMapping state id FULLREVERSE (throttle step only)
+field node_right  0x10  status=proposed  -- multimap node +0x10: right child (+0 parent, +8 left; map +8 the root)
+const state_boost  0x11  status=proposed  -- InputMapping state id BOOST (refused while live)
+const range_fire_secondary_weapon  0x12  status=proposed  -- InputMapping range id FIRE_SECONDARY_WEAPON (refused while live)
+const range_fire_primary_weapon_at_cursor  0x13  status=proposed  -- InputMapping range id FIRE_PRIMARY_WEAPON_AT_CURSOR (refused while live)
+const range_fire_secondary_weapon_at_cursor  0x14  status=proposed  -- InputMapping range id FIRE_SECONDARY_WEAPON_AT_CURSOR (refused while live)
+const range_steering_primary  0x15  status=proposed  -- InputMapping range id STEERING_PRIMARY (a pad's sideways steering)
+const range_steering_secondary  0x16  status=proposed  -- InputMapping range id STEERING_SECONDARY
+const state_fire_primary_weapon  0x18  status=proposed  -- InputMapping state id FIRE_PRIMARY_WEAPON (refused while live)
+const state_fire_secondary_weapon  0x19  status=proposed  -- InputMapping state id FIRE_SECONDARY_WEAPON (refused while live)
+field node_key  0x20  status=proposed  -- multimap node +0x20: the action/state/range ID
+field node_handler  0x28  status=proposed  -- multimap node +0x28: the handler
+const state_fire_primary_weapon_at_cursor  0x30  status=proposed  -- InputMapping state id FIRE_PRIMARY_WEAPON_AT_CURSOR (refused while live)
+const state_fire_secondary_weapon_at_cursor  0x31  status=proposed  -- InputMapping state id FIRE_SECONDARY_WEAPON_AT_CURSOR (refused while live)
+field states  0x40  status=proposed  -- the state handlers' multimap (actions at +0, ranges at +0x80)
+const state_lootmagnet  0x50  status=proposed  -- InputMapping state id LOOTMAGNET (also the feedback's id argument)
+const state_flight_5a  0x5a  status=proposed  -- replayed flight state (name unsure)
+const state_match_speed  0x5b  status=proposed  -- InputMapping state id MATCH_SPEED (refused while live)
+const state_flight_70  0x70  status=proposed  -- replayed flight state, first of 0x70..0x77 (names unsure)
+const action_pause  0x75  status=proposed  -- InputMapping action id PAUSE (refused while live)
+const action_stop  0x7b  status=proposed  -- InputMapping action id STOP (throttle to zero, full stop, match speed off)
+field ranges  0x80  status=proposed  -- the range handlers' multimap
+const action_comm_action  0x81  status=proposed  -- InputMapping action id COMM_ACTION (refused while live)
+const action_quicksave  0x82  status=proposed  -- InputMapping action id QUICKSAVE (refused while live)
+const action_quickload  0x83  status=proposed  -- InputMapping action id QUICKLOAD (refused while live)
+const state_suspend_flight_assist  0x85  status=proposed  -- InputMapping state id SUSPEND_FLIGHT_ASSIST (refused while live)
+const action_select_primary_weapongroup_1  0x8b  status=proposed  -- InputMapping action id SELECT_PRIMARY_WEAPONGROUP_1 (refused while live)
+const action_select_primary_weapongroup_2  0x8c  status=proposed  -- InputMapping action id SELECT_PRIMARY_WEAPONGROUP_2 (refused while live)
+const action_select_primary_weapongroup_3  0x8d  status=proposed  -- InputMapping action id SELECT_PRIMARY_WEAPONGROUP_3 (refused while live)
+const action_select_primary_weapongroup_4  0x8e  status=proposed  -- InputMapping action id SELECT_PRIMARY_WEAPONGROUP_4 (refused while live)
+const action_select_primary_weapongroup_5  0x8f  status=proposed  -- InputMapping action id SELECT_PRIMARY_WEAPONGROUP_5 (refused while live)
+const action_select_primary_weapongroup_6  0x90  status=proposed  -- InputMapping action id SELECT_PRIMARY_WEAPONGROUP_6 (refused while live)
+const action_select_primary_weapongroup_7  0x91  status=proposed  -- InputMapping action id SELECT_PRIMARY_WEAPONGROUP_7 (refused while live)
+const action_select_primary_weapongroup_8  0x92  status=proposed  -- InputMapping action id SELECT_PRIMARY_WEAPONGROUP_8 (refused while live)
+const action_select_primary_weapongroup_9  0x93  status=proposed  -- InputMapping action id SELECT_PRIMARY_WEAPONGROUP_9 (refused while live)
+const action_select_primary_weapongroup_10  0x94  status=proposed  -- InputMapping action id SELECT_PRIMARY_WEAPONGROUP_10 (refused while live)
+const action_select_secondary_weapongroup_1  0x95  status=proposed  -- InputMapping action id SELECT_SECONDARY_WEAPONGROUP_1 (refused while live)
+const action_select_secondary_weapongroup_2  0x96  status=proposed  -- InputMapping action id SELECT_SECONDARY_WEAPONGROUP_2 (refused while live)
+const action_select_secondary_weapongroup_3  0x97  status=proposed  -- InputMapping action id SELECT_SECONDARY_WEAPONGROUP_3 (refused while live)
+const action_select_secondary_weapongroup_4  0x98  status=proposed  -- InputMapping action id SELECT_SECONDARY_WEAPONGROUP_4 (refused while live)
+const action_select_secondary_weapongroup_5  0x99  status=proposed  -- InputMapping action id SELECT_SECONDARY_WEAPONGROUP_5 (refused while live)
+const action_select_secondary_weapongroup_6  0x9a  status=proposed  -- InputMapping action id SELECT_SECONDARY_WEAPONGROUP_6 (refused while live)
+const action_select_secondary_weapongroup_7  0x9b  status=proposed  -- InputMapping action id SELECT_SECONDARY_WEAPONGROUP_7 (refused while live)
+const action_select_secondary_weapongroup_8  0x9c  status=proposed  -- InputMapping action id SELECT_SECONDARY_WEAPONGROUP_8 (refused while live)
+const action_select_secondary_weapongroup_9  0x9d  status=proposed  -- InputMapping action id SELECT_SECONDARY_WEAPONGROUP_9 (refused while live)
+const action_select_secondary_weapongroup_10  0x9e  status=proposed  -- InputMapping action id SELECT_SECONDARY_WEAPONGROUP_10 (refused while live)
+const action_savegamemenu  0xa0  status=proposed  -- InputMapping action id SAVEGAMEMENU (refused while live)
+const action_loadgamemenu  0xa1  status=proposed  -- InputMapping action id LOADGAMEMENU (refused while live)
+const action_dock_action  0xaf  status=proposed  -- InputMapping action id DOCK_ACTION (refused while live)
+const action_toggle_autopilot  0xb3  status=proposed  -- InputMapping action id TOGGLE_AUTOPILOT (refused while live)
+const action_addon_detailmonitor_a_shift  0xd0  status=proposed  -- InputMapping action id ADDON_DETAILMONITOR_A_SHIFT (refused while live)
+const action_undock  0xd3  status=proposed  -- InputMapping action id UNDOCK (refused while live)
+const action_toggle_flight_assist  0xdd  status=proposed  -- InputMapping action id TOGGLE_FLIGHT_ASSIST (refused while live)
+const action_toggle_seta_mode  0xe1  status=proposed  -- InputMapping action id TOGGLE_SETA_MODE (refused while live)
+const action_replayed_105  0x105  status=proposed  -- a replayed flight action (name unsure; X4's input name table 0x2a0eaa8)
+const action_addon_detailmonitor_remove_order  0x107  status=proposed  -- InputMapping action id ADDON_DETAILMONITOR_REMOVE_ORDER (refused while live)
+const action_get_up  0x115  status=proposed  -- InputMapping action id GET_UP (refused while live)
+const action_debug_feature_3  0x122  status=proposed  -- InputMapping action id DEBUG_FEATURE_3 (refused while live)
+const action_debug_feature_4  0x123  status=proposed  -- InputMapping action id DEBUG_FEATURE_4 (refused while live)
+const action_toggle_travel_mode  0x12f  status=proposed  -- InputMapping action id TOGGLE_TRAVEL_MODE (refused while live)
+const action_toggle_scan_mode  0x130  status=proposed  -- InputMapping action id TOGGLE_SCAN_MODE (refused while live)
+const action_toggle_longrange_scan_mode  0x131  status=proposed  -- InputMapping action id TOGGLE_LONGRANGE_SCAN_MODE (refused while live)
+const action_deploy_countermeasure  0x133  status=proposed  -- InputMapping action id DEPLOY_COUNTERMEASURE (refused while live)
+const action_toggle_guidance  0x13f  status=proposed  -- InputMapping action id TOGGLE_GUIDANCE (refused while live)
+const action_cycle_next_active_weapon_ammo  0x141  status=proposed  -- InputMapping action id CYCLE_NEXT_ACTIVE_WEAPON_AMMO (refused while live)
+const action_addon_detailmonitor_travelmode  0x142  status=proposed  -- InputMapping action id ADDON_DETAILMONITOR_TRAVELMODE (refused while live)
+const action_addon_detailmonitor_seta  0x143  status=proposed  -- InputMapping action id ADDON_DETAILMONITOR_SETA (refused while live)
+const action_scan_action  0x147  status=proposed  -- InputMapping action id SCAN_ACTION (refused while live)
+const action_toggle_turret_active  0x148  status=proposed  -- InputMapping action id TOGGLE_TURRET_ACTIVE (refused while live)
+const action_toggle_drone_launch  0x149  status=proposed  -- InputMapping action id TOGGLE_DRONE_LAUNCH (refused while live)
+const action_refused_14a  0x14a  status=proposed  -- refused action (name unsure)
+const action_refused_14b  0x14b  status=proposed  -- refused action (name unsure)
+const action_squad_attack_target  0x157  status=proposed  -- InputMapping action id SQUAD_ATTACK_TARGET (refused while live)
+const action_squad_resume_assignment  0x158  status=proposed  -- InputMapping action id SQUAD_RESUME_ASSIGNMENT (refused while live)
+const action_deploy_satellite  0x159  status=proposed  -- InputMapping action id DEPLOY_SATELLITE (refused while live)
+const action_deploy_navbeacon  0x15a  status=proposed  -- InputMapping action id DEPLOY_NAVBEACON (refused while live)
+const action_deploy_resourceprobe  0x15b  status=proposed  -- InputMapping action id DEPLOY_RESOURCEPROBE (refused while live)
+const action_deploy_mine  0x15c  status=proposed  -- InputMapping action id DEPLOY_MINE (refused while live)
+const action_deploy_lasertower  0x15d  status=proposed  -- InputMapping action id DEPLOY_LASERTOWER (refused while live)
+const action_repeat_deployment  0x15e  status=proposed  -- InputMapping action id REPEAT_DEPLOYMENT (refused while live)
+const action_repeat_civilian_deployment  0x15f  status=proposed  -- InputMapping action id REPEAT_CIVILIAN_DEPLOYMENT (refused while live)
+const action_repeat_military_deployment  0x160  status=proposed  -- InputMapping action id REPEAT_MILITARY_DEPLOYMENT (refused while live)
+const action_teleport_action  0x16c  status=proposed  -- InputMapping action id TELEPORT_ACTION (refused while live)
+const action_addon_detailmonitor_teleport  0x16d  status=proposed  -- InputMapping action id ADDON_DETAILMONITOR_TELEPORT (refused while live)
+const action_toggle_reduced_speed_mode  0x176  status=proposed  -- InputMapping action id TOGGLE_REDUCED_SPEED_MODE (refused while live)
+const action_toggle_cover  0x179  status=proposed  -- InputMapping action id TOGGLE_COVER (refused while live)
+const action_toggle_stance  0x17d  status=proposed  -- InputMapping action id TOGGLE_STANCE (refused while live)
+site dispatch_action_entry  0x1255cd0  in=dispatch_action  status=proposed  -- 16-byte entry patch to pnat_dispatch_action; expected bytes in pnat_patches
+site dispatch_state_entry  0x1255dd0  in=dispatch_state  status=proposed  -- 16-byte entry patch to pnat_dispatch_state
+site dispatch_range_entry  0x1255ee0  in=dispatch_range  status=proposed  -- 16-byte entry patch to pnat_dispatch_range
+
+class input_object
+field sensitivity_map  0x6380  status=proposed  -- comment only: the options' sensitivity map
+field raw_mouse_seen  0x66fa  status=proposed  -- byte: raw mouse moves seen
+field raw_mouse_counts  0x6730  status=proposed  -- X4's input object: raw mouse move counters, int x at +0x6730, y at +0x6734 (taken by the step's poll)
+field mouse_look_on  0x9053  status=proposed  -- byte: X4's mouse look on
+const poll_raw_mouse_take  0xdc94c  status=proposed  -- comment only: the step's poll takes the counters (slot 4)
+const window_proc_raw_mouse_add  0x12aecff  status=proposed  -- comment only: the window procedure adds raw moves to the counters
+
+class input_state
+const fire_secondary  0x19  status=proposed  -- input state 0x19 in 0x71c640: the secondary fire key while the mode is on (comment only)
+
+class large_target_shoot_controller
+site exact_reciprocal_window_7e7dad_site  0x7e7dad  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::LargeTargetShootController::vfunc6 +0xdd
+site exact_reciprocal_window_7e804e_site  0x7e804e  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::LargeTargetShootController::vfunc21 +0x26e
+global vtable  0x2b7d088  status=verified  -- fight scripts' controller
+
+class lin_control_a
+function construct  0xd489a0  status=proposed  -- SHA-256 pin of its first 0x22f bytes on 9.00
+const construct_size  0x22f  status=proposed  -- pinned bytes of lin_control_a_construct
+
+class linear_acceleration_controller
+function pose  0xe247a0  pin=0x7f  status=proposed  -- SHA-256 pin of its first 0x7f bytes on 9.00
+const pose_size  0x7f  status=proposed  -- pinned bytes of linear_acceleration_controller_pose
+
+class linear_deceleration_controller
+pin pose  0xe27580  len=0xe4  status=proposed  -- SHA-256 pin of its first 0xe4 bytes on 9.00
+pin get_velocity  0xe288e0  len=0x11e  status=proposed  -- SHA-256 of GetVelocity (reads +0x60, +0x80, +0x90, +0xa0, +0xa8)
+function pose_e27580  0xe27580  pin=0  status=proposed  -- slot 6: a wreck's pose at a time
+rva get_velocity_e288e0  0xe288e0  status=proposed  -- LDC vfunc 7 GetVelocity: v * (1 - tau / D); pinned as the layout proof
+function rebase  0xe28a00  pin=0  status=proposed  -- LinearDecelerationController vfunc 34
+rva base_set_transform  0xe83c60  status=proposed  -- LinearDecelerationController vfunc3 at +0xb8 (transform, time)
+slot velocity_controller_set_velocity  8  status=verified  -- slot 8 set_velocity (inherited from LinearVelocityController); entry swapped
+const base_set_transform_size  0x10  status=proposed  -- pinned length
+field vbtable  0x10  status=proposed  -- the virtual base table pointer; vbase = ctrl + 0x10 + [table + 4]
+slot velocity_controller_apply_physics  22  status=verified  -- slot 22 physics: the Jolt write-back hands the body's velocity back
+slot velocity_controller_apply_force  25  status=verified  -- slot 25 force: the write-back's accumulated force
+slot rebase  34  status=verified  -- slot 34 rebase: start pose and velocities at the thread's time, duration shortened
+field duration  0xa0  status=verified  -- duration, double
+field flag  0xa8  status=verified  -- a byte flag
+const pose_size  0xe4  status=proposed  -- pinned bytes of linear_deceleration_controller_pose
+const get_velocity_size  0x11e  status=proposed  -- pinned length of GetVelocity
+const rebase_size  0x1c5  status=proposed  -- pinned length
+global vtable  0x2c3f5f0  status=audited  -- a wreck's drift controller (comment)
+global base_vtable  0x2c3f788  status=verified  -- vtable of the LDC's virtual base subobject (at +0xb8)
+
+class linear_flight_control_model
+function construct  0xeb1a10  status=proposed  -- pin, whole
+function step  0xeb27c0  status=proposed  -- pin, whole
+rva reexpress_plan  0xe84ea0  status=proposed  -- vfunc7
+const step_velocity_block  0x1b  status=proposed  -- bytes of the velocity block the stub replays (FR_VEL_BLOCK)
+const state_ranges  0x20  status=proposed  -- carried state: +0x20 0x40, +0x68 0x78, +0xe8 4, +0x120 0xc, +0x130 4; padding +0xac 4, +0x133 1
+slot reexpress_plan  56  status=proposed  -- slot 7, vtable entry 0x2c4f648 (diagnostic hook)
+field state_word  0x60  status=proposed  -- SetState's third argument
+field set_state_pending  0x6d  status=verified  -- a SetState since the leg
+field leg_start  0x80  status=proposed  -- leg start time
+field last_step  0x88  status=proposed  -- last step game time
+field spline_segments  0xf0  status=verified  -- spline +0x10: vector of 0xa0-byte Bezier segments
+field spline_pairs  0x108  status=verified  -- spline +0x28: parameter pairs
+const size  0x270  status=proposed  -- bytes copied of a linear model
+const construct_size  0x2df  status=proposed  -- pinned bytes of linear_flight_control_model_construct
+const step_size  0x145c  status=proposed  -- bytes of the step pinned (the world trace pins the same)
+slot set_target  5807813  status=proposed  -- LinearFlightControlModel vtable 0x2c4f610 +0x18: SetTarget
+slot step  5807824  status=proposed  -- slot 14 of LinearFlightControlModel's vtable 0x2c4f610 (step trace swaps it)
+site exact_reciprocal_window_eb28cd_site  0xeb28cd  in=step  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in LinearFlightControlModel +0x10d
+site exact_reciprocal_window_eb2af9_site  0xeb2af9  in=step  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in LinearFlightControlModel +0x339
+site exact_reciprocal_window_eb2e64_site  0xeb2e64  in=step  status=proposed  -- rsqrtss->sqrtss in LinearFlightControlModel +0x6a4
+site exact_reciprocal_window_eb2e69_site  0xeb2e69  in=step  status=proposed  -- rcpss chain end in LinearFlightControlModel +0x6a9
+site exact_reciprocal_window_eb2fd8_site  0xeb2fd8  in=step  status=proposed  -- rsqrtss->sqrtss in LinearFlightControlModel +0x818
+site exact_reciprocal_window_eb2fdd_site  0xeb2fdd  in=step  status=proposed  -- rcpss chain end in LinearFlightControlModel +0x81d
+site step_velocity_site  0xeb32fd  in=step  status=proposed  -- the velocity block (s,s,s,0)*row2: its first movaps becomes jmp to the velocity stub
+const step_velocity_back  0xeb331e  status=proposed  -- the stub returns to movups [rsi+0x50],xmm4
+site step_facing_site  0xeb3a91  in=step  status=proposed  -- the facing factor: mulss xmm1,[k] becomes jmp to the facing stub
+const step_facing_back  0xeb3aa1  status=proposed  -- the stub returns to movss [rdi+0x9c],xmm0
+global vtable  0x2c4f610  status=verified  -- U::Path::LinearFlightControlModel vftable
+site vtable_set_target_entry  0x2c4f628  status=proposed  -- vtable 0x2c4f610 +0x18 entry (SetTarget), swapped for st_settarget
+site vtable_step_entry  0x2c4f680  status=proposed  -- vtable 0x2c4f610 slot 14 entry (the step), swapped for st_step; defined in core/gate.c for the step trace
+
+class linear_velocity_controller
+function pose  0xe237c0  pin=0x6a  status=proposed  -- SHA-256 pin of its first 0x6a bytes on 9.00
+rva set_velocity  0x8c10f0  status=proposed  -- LinearVelocityController vfunc 8: writes velocities +0x80/+0x90
+function construct  0xe23440  pin=0  status=proposed  -- U::LinearVelocityController(memory, &pose, &velocity, time, 1); pinned 0xd1
+function apply_physics  0xe23de0  pin=0  status=proposed  -- LinearVelocityController vfunc 22: start transform at the thread time, then slot 8
+function apply_force  0xe23e70  pin=0  status=proposed  -- LinearVelocityController vfunc 25 (force, step)
+const set_velocity_size  0x16  status=proposed  -- pinned length
+field start_time  0x60  status=verified  -- start time, double
+const pose_size  0x6a  status=proposed  -- pinned bytes of linear_velocity_controller_pose
+field velocity  0x80  status=verified  -- velocity (float3)
+const apply_physics_size  0x8a  status=proposed  -- pinned length
+const size  0xb0  status=proposed  -- 0xb0 bytes
+const apply_force_size  0x15d  status=proposed  -- pinned length
+global vtable  0x2c3f7c0  status=audited  -- U::LinearVelocityController vftable
+
+class look_at_attached_component_camera_movement_controller
+site exact_reciprocal_window_98a960_site  0x98a960  status=proposed  -- rsqrtss + copy in U::LookAtAttachedComponentCameraMovementController::vfunc49 +0x150
+site exact_reciprocal_window_98aad4_site  0x98aad4  status=proposed  -- rsqrtss + copy in U::LookAtAttachedComponentCameraMovementController::vfunc49 +0x2c4
+
+class look_at_position_camera_movement_controller
+site exact_reciprocal_window_989d57_site  0x989d57  status=proposed  -- rsqrtss + copy in U::LookAtPositionCameraMovementController::vfunc49 +0x277
+site exact_reciprocal_window_989dd1_site  0x989dd1  status=proposed  -- rsqrtss + copy in U::LookAtPositionCameraMovementController::vfunc49 +0x2f1
+site exact_reciprocal_window_989e61_site  0x989e61  status=proposed  -- rsqrtss + copy in U::LookAtPositionCameraMovementController::vfunc49 +0x381
+site exact_reciprocal_window_989ecd_site  0x989ecd  status=proposed  -- rsqrtss + copy in U::LookAtPositionCameraMovementController::vfunc49 +0x3ed
+site exact_reciprocal_window_989f8a_site  0x989f8a  status=proposed  -- rsqrtss + copy in U::LookAtPositionCameraMovementController::vfunc49 +0x4aa
+site exact_reciprocal_window_989fec_site  0x989fec  status=proposed  -- rsqrtss + copy in U::LookAtPositionCameraMovementController::vfunc49 +0x50c
+site exact_reciprocal_window_98a05c_site  0x98a05c  status=proposed  -- rsqrtss + copy in U::LookAtPositionCameraMovementController::vfunc49 +0x57c
+site exact_reciprocal_window_98a0b6_site  0x98a0b6  status=proposed  -- rsqrtss + copy in U::LookAtPositionCameraMovementController::vfunc49 +0x5d6
+site exact_reciprocal_window_98a1e2_site  0x98a1e2  status=proposed  -- rsqrtss + copy in U::LookAtPositionCameraMovementController::vfunc49 +0x702
+site exact_reciprocal_window_98a25c_site  0x98a25c  status=proposed  -- rsqrtss + copy in U::LookAtPositionCameraMovementController::vfunc49 +0x77c
+site exact_reciprocal_window_98a2ec_site  0x98a2ec  status=proposed  -- rsqrtss + copy in U::LookAtPositionCameraMovementController::vfunc49 +0x80c
+site exact_reciprocal_window_98a358_site  0x98a358  status=proposed  -- rsqrtss + copy in U::LookAtPositionCameraMovementController::vfunc49 +0x878
+site exact_reciprocal_window_98a415_site  0x98a415  status=proposed  -- rsqrtss + copy in U::LookAtPositionCameraMovementController::vfunc49 +0x935
+site exact_reciprocal_window_98a477_site  0x98a477  status=proposed  -- rsqrtss + copy in U::LookAtPositionCameraMovementController::vfunc49 +0x997
+site exact_reciprocal_window_98a4e7_site  0x98a4e7  status=proposed  -- rsqrtss + copy in U::LookAtPositionCameraMovementController::vfunc49 +0xa07
+site exact_reciprocal_window_98a541_site  0x98a541  status=proposed  -- rsqrtss + copy in U::LookAtPositionCameraMovementController::vfunc49 +0xa61
+
+class mass_traffic_flight_control_model
+site exact_reciprocal_window_eb3ff3_site  0xeb3ff3  status=proposed  -- rsqrtss + copy in U::Path::MassTrafficFlightControlModel::vfunc14 +0x263
+site exact_reciprocal_window_eb4079_site  0xeb4079  status=proposed  -- rsqrtss + copy in U::Path::MassTrafficFlightControlModel::vfunc14 +0x2e9
+site exact_reciprocal_window_eb40ee_site  0xeb40ee  status=proposed  -- rsqrtss + copy in U::Path::MassTrafficFlightControlModel::vfunc14 +0x35e
+site exact_reciprocal_window_eb415b_site  0xeb415b  status=proposed  -- rsqrtss + copy in U::Path::MassTrafficFlightControlModel::vfunc14 +0x3cb
+global vtable  0x2c4f8d0  status=verified  -- vtable of U::Path::MassTrafficFlightControlModel
+
+class mindless_shoot_controller
+rva trigger_set  0x7e58a0  status=proposed  -- slot 14: trigger flag != 0; pinned 0xb
+rva set_trigger  0x7e58b0  status=proposed  -- slot 31: writes the trigger flag; pinned 0x9
+field trigger  0xa0  status=verified  -- controller +0xa0: one-byte trigger read by slot 14
+global vtable  0x2b7cf68  status=verified  -- the controller MD/AI <shoot> installs: no target, no angle/range/sight test
+
+class movement_controller
+pin transform_controller_pose_at_10  0x10ba20  len=0x25  status=proposed  -- SHA-256 pin of its first 0x25 bytes on 9.00
+function transform_controller_pose_at_20  0x46ff70  pin=0x2d  status=proposed  -- SHA-256 pin of its first 0x2d bytes on 9.00
+slot is_class  3  status=verified  -- controller vtable[3]: is class (FPC 0x16)
+slot pose  6  status=audited  -- a movement controller's pose (vtable +0x30); the same slot as x4_camera_controller_slot_pose
+slot next  20  status=verified  -- controller vtable[20]: the next controller in the chain
+field pose  0x20  status=audited  -- the controller's pose (4 rows of 16 bytes)
+const transform_controller_pose_at_10_size  0x25  status=proposed  -- pinned bytes of transform_controller_pose_at_10
+const transform_controller_pose_at_20_size  0x2d  status=proposed  -- pinned bytes of transform_controller_pose_at_20
+field state_banks  0x30  status=proposed  -- controller +0x30: the two pathing state banks (0x1a0 each)
+slot get_transform  48  status=verified  -- vtable byte offset 0x30 (slot 6): the getter form's function
+const transform_size  0x40  status=proposed  -- position and three rows, 4 floats each
+field start_time  0x60  status=audited  -- the movement's start time (double)
+field owner  0x70  status=audited  -- the component the controller moves
+const pathing_state_bank_size  0x1a0  status=proposed  -- one pathing state bank: +0 position, +0x10/+0x20/+0x30 axes, +0x40..+0x5f velocities
+
+class movement_controller_interface
+global vtable  0x2a34970  status=verified  -- its vtable
+global vbase_vtable  0x2a34b00  status=verified  -- virtual base vtable
+
+class multiple_shoot_controller
+site exact_reciprocal_window_7e7272_site  0x7e7272  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::BasicShootController::vfunc6 +0xb2
+global vtable  0x2b7cdf8  status=verified  -- fight scripts' controller, several targets
+
+class navigation_controller
+pin refresh_from_pathing_state  0xea2a20  len=0x219  status=proposed  -- nav layout pin (schema 2), whole
+function post_transition_events  0xea35e0  status=proposed  -- nav layout pin, whole
+function construct  0xea4a00  status=proposed  -- pin of the fresh NavigationController constructor
+function construct_from  0xea4c00  status=audited  -- pin, whole
+pin transfer  0xea4c08  len=0x286  in=construct_from  status=proposed  -- nav layout pin from +8 of 0xea4c00 (a transition hook owns the first eight bytes)
+function routine_ea4e90  0xea4e90  status=proposed  -- nav layout pin, whole (925 bytes; the atlas body is 924)
+function get_transform  0xea5a70  status=verified  -- sha256=11a6d2c6519e9c4b3763d2e36fd123b4d831564236675cf5165a1b7acf159c08; SHA of its 25 bytes
+function get_transform_impl  0xea5a90  status=verified  -- sha256=1d90a6295a8658de5d2ba9cf75b16d37cb74bfcc5f9a517eec08202c3f4dcfd4; SHA of its 2025 bytes
+function create  0xea8cf0  status=proposed  -- pin of the controller's create (writes +0x28)
+function clear_owner  0xea9230  status=proposed  -- pin, whole
+function on_update_engine_parameters  0xea1d70  pin=0  status=audited  -- the UpdateEngineParametersEvent listener (secondary-vtable slot 389)
+function update_engine_parameters  0xea1e80  pin=0  status=proposed  -- OnUpdateEngineParameters, called through a cast
+function refresh_from_pathing_state_ea2a20  0xea2a20  pin=0  status=proposed  -- X4's refresh of a controller from the pathing state (PATH_DET_REFRESH; comment)
+rva ship_navigation_setup_return  0xea4b5e  status=proposed  -- return address of the lazy navigation call inside 0xea4a00 (the hook checks its caller)
+function set_velocity  0xea5790  pin=0  status=verified  -- NavigationController::SetVelocity (vfunc 8), pinned 32 bytes
+rva get_velocity  0xea6280  status=proposed  -- the NavigationController base of vfunc7; pinned 0x10
+function get_velocity_impl  0xea6290  pin=0  status=verified  -- the body the vfunc7 base jumps to (our name was get_velocity_body)
+rva get_acceleration  0xea66c0  status=proposed  -- the NavigationController base of vfunc10; pinned 0x66
+function forward_speed_fraction  0xea6730  pin=0  status=proposed  -- NavigationController vfunc12: the forward speed as a fraction (1..2 boost, 2..3 travel); pinned, 0x31a bytes (pin line 193)
+function update  0xea77f0  pin=0  status=proposed  -- NavigationController vfunc 33: per-frame navigation upkeep, pinned 32 bytes
+rva create_event_query_return  0xea906e  status=proposed  -- return address of the SendEventImmediate call (the hook checks its caller)
+rva create_random_return  0xea90e1  status=proposed  -- return address of the FloatState call in the controller create
+rva create_post_event_return  0xea910a  status=proposed  -- return address of the PostEvent call (the hook checks its caller)
+const set_velocity_stolen_size  0x7  status=proposed  -- bytes moved to the trampoline (two whole instructions)
+field owner  0x28  status=audited  -- refusal note
+const class_navigation_controller  0x2e  status=proposed  -- controller class ID (NavigationController, PlayerController too)
+field state_slots  0x30  status=audited  -- refusal note
+field agent  0x40  status=audited  -- the controller's pathing agent (its first 0x340 bytes are the parameter slots)
+field probe  0x48  status=audited  -- the agent's obstacle-probe block
+field transitions  0x50  status=verified  -- the agent's two 16-byte transition entries (one per pathing-state bank; a component ID at +0)
+field owns_agent  0x58  status=audited  -- owns-the-pathing-agent flag (1 byte)
+const pathing_pose_size  0x60  status=proposed  -- position, three axis rows and linear velocity read from a slot
+field cached_pose  0x60  status=verified  -- cached transform (NAVC)
+field velocity  0xa0  status=verified  -- the controller's stored velocity (dumped)
+const refresh_limit_load  0xa6  status=proposed  -- +0xa6 into RefreshFromPathingState: movsd xmm0,[rip+d] loads the waypoint time limit
+field refresh_time  0xc0  status=proposed  -- the time of the last refresh (double), the stamp
+field refreshed_bank  0xc8  status=audited  -- the pathing-state bank the controller last refreshed from
+const refresh_compare_size  0xd0  status=audited  -- bytes of a controller compared around X4's refresh in 'check'
+field params_due  0xd0  status=audited  -- the time the flight parameters are refreshed next (double)
+field params_enabled  0xd8  status=audited  -- byte: the parameter refresh is on
+const size  0xf0  status=proposed  -- the whole controller, dumped by WORLD_CONTROLLER
+const refresh_limit_load_bytes  0xf2  status=proposed  -- the load opcode bytes f2 0f 10 05 (movsd xmm0,[rip+disp32]) checked one by one
+const construct_size  0x177  status=proposed  -- pinned length, 375 bytes
+const refresh_flight_parameters_size  0x180  status=proposed  -- 0x180 pinned bytes
+const pathing_slot_size  0x1a0  status=proposed  -- one bank's pathing slot
+const refresh_from_pathing_state_size  0x219  status=proposed  -- 537 pinned bytes (the join's and the world hash's pin too)
+field probe_enabled  0x3e8  status=proposed  -- set while the probe deadline is read (comment)
+const create_size  0x534  status=proposed  -- pinned length, 1332 bytes
+const get_transform_impl_size  0x7e9  status=proposed  -- pinned bytes of navigation_controller_get_transform_impl
+field slots_from_parameters  0xad0  status=proposed  -- state slots = parameters + 0xad0
+const update_engine_parameters_size  0xb9f  status=proposed  -- function size pinned (2975 bytes)
+field parameters_owner  0xef0  status=proposed  -- parameter block +0xef0: the owning ship again
+const engine_refresh_ship_register  0x4c8bc6  status=proposed  -- the trampoline's mov r8, rsi: the ship is in rsi at the call (from 0xea1e14)
+site refresh_flight_parameters_call_site  0xd8ddde  in=player_controller.bind_throttle_range  kind=call  target=0xea1e80  status=proposed  -- call rel32 to 0xea1e80 (three: 0xd8ddde, 0xea1d9a, 0xea94ac; the ones no other module pins)
+site engine_refresh_draw_call  0xea1e3b  kind=call  target=0x14ddc90  status=verified  -- call Random::FloatRange in OnUpdateEngineParameters (the next refresh's delay)
+site update_engine_parameters_ea1e80  0xea1e80  in=update_engine_parameters  status=proposed  -- bytes=48 8b c4 55 53 56 57 41 54 41 55 41 56 41 57; PARAMS_ENTRY prologue copied into thunk 320 (15 bytes)
+site refresh_from_pathing_state_entry_site  0xea2a20  in=refresh_from_pathing_state_ea2a20  status=proposed  -- original bytes of the entry (mov [rsp+0x20],rsi), replaced by jmp rel32 to the stub
+site refresh_from_pathing_state_resume_site  0xea2a25  in=refresh_from_pathing_state_ea2a20  status=proposed  -- where the trampoline jumps back after replaying the 5 bytes (entry + 5)
+site construct_from_entry_site  0xea4c00  in=construct_from  status=proposed  -- original bytes of the transfer's entry (mov [rsp+0x10],rbx), 5 bytes replaced by a jmp
+site set_velocity_head  0xea5790  in=set_velocity  status=proposed  -- original bytes of its first 12 bytes, 7 of them replaced
+const update_params_schedule  0xea7866  status=proposed  -- the parameter scheduling block in vfunc 33 (pinned 0x147 bytes, sites read as original)
+site params_near_or_draw  0xea795c  in=update  status=audited  -- jae ->near-or-draw (73 05): 'far' jmp (eb 05), 'every' nop (66 90)
+site params_far  0xea7977  in=update  status=proposed  -- jae ->far (73 14): 'far' jmp (eb 14)
+const update_probe_schedule  0xea7bd9  status=audited  -- the probe scheduling block (pinned 0x87 bytes)
+const probe_due_reader  0xea7bef  status=proposed  -- the probe deadline's only reader (comment)
+site probe_near  0xea7c0b  in=update  status=audited  -- jb ->near (72 42): 'far' nop (66 90), 'every' jmp (eb 42)
+site probe_far  0xea7c21  in=update  status=audited  -- jae ->far (73 17): 'far' jmp (eb 17)
+site exact_reciprocal_window_ea7eff_site  0xea7eff  in=update  status=proposed  -- rsqrtss + copy in NavigationController::vfunc33 +0x70f
+site create_ea8cf0  0xea8cf0  in=create  status=proposed  -- bytes=48 8b c4 48 89 58 18; entry prologue copied into thunk 3264 (7 bytes)
+site create_event_query_call_site  0xea9060  in=create  status=proposed  -- original bytes of the event_query hook word (16 bytes): 16-byte word whose call at +9 (SendEventImmediate) is retargeted to thunk 3520
+site create_post_event_call_site  0xea9100  in=create  status=proposed  -- original bytes of the post hook word (16 bytes): 16-byte word whose call at +5 (PostEvent) is retargeted to thunk 3552
+site clear_owner_remove_events_call  0xea9267  in=clear_owner  kind=call  target=0x99a870  status=proposed  -- the RemoveEvents call in ClearOwner; E8 replaced by a call of our stub
+global vtable  0x2c51158  status=audited  -- U::NavigationController vtable RVA: the census's motion domain (HYB_NAV_KIND)
+site vtable_set_velocity  0x2c51198  status=proposed  -- the SetVelocity entry (slot 8) of NavigationController's vtable 0x2c51158; swapped to our wrapper
+site vtable_update  0x2c51260  status=proposed  -- slot 33 entry of NavigationController's vtable 0x2c51158; swapped to our wrapper
+
+class path_control
+function construct  0xd48150  status=proposed  -- SHA-256 pin of its first 0x518 bytes on 9.00
+const construct_size  0x518  status=proposed  -- pinned bytes of path_control_construct
+
+class rot_control_a
+function construct  0xd48e60  status=proposed  -- SHA-256 pin of its first 0x205 bytes on 9.00
+const construct_size  0x205  status=proposed  -- pinned bytes of rot_control_a_construct
+
+class sequence_control_unit
+function add_listener  0x116a4e0  status=proposed  -- SHA-256 pin of its first 0x3a bytes on 9.00
+function construct  0x11691e0  pin=0  status=verified  -- SequenceControlUnit's constructor: first state's phase from the first stage's length (comment only)
+function pick_next  0x1169dd0  pin=0  status=proposed  -- picks the next state (two weighted pick calls) (comment only)
+function next_state  0x1169f40  pin=0  status=proposed  -- U::Animation::SequenceControlUnit slot 6: go on to the next state; pinned, 0x11f bytes (also line 146)
+function attach  0x116a060  pin=0  status=proposed  -- Attach: registers the unit's listener face for a state's trigger types (comment only; also lines 113, 153, 361)
+slot next_state  6  status=verified  -- slot 6 of a control unit: the next state (comment only)
+field state  0x28  status=verified  -- state; next +0x30, states +0x38
+field next  0x30  status=verified  -- the unit's next state (slot 6 sets it and clears this) (also comment line 47)
+const add_listener_size  0x3a  status=proposed  -- pinned bytes of sequence_control_unit_add_listener
+field listeners  0x40  status=verified  -- listeners waiting
+const animation_controller_set_state_size  0xf5  status=proposed  -- pinned bytes of animation_controller_set_state
+site pick_next_keep_unit_site  0x1169ded  in=pick_next  status=proposed  -- original bytes (3) mov rdi,rcx: the unit stays in rdi through both pick calls
+site pick_next_first_pick_site  0x1169ec5  kind=call  target=0x4759e0  status=proposed  -- 0x1169dd0's first call of the weighted pick (unit in rdi); re-pointed
+site pick_next_second_pick_site  0x1169eef  kind=call  target=0x4759e0  status=proposed  -- 0x1169dd0's second call of the weighted pick; re-pointed
+const event_serve_site  0x1169f16  status=proposed  -- the event delivery's set-state call, a shared post (comment only)
+const attach_transitions_site  0x116a089  status=proposed  -- Attach reads a state's transitions (comment only)
+const attach_register_site  0x116a0b6  status=proposed  -- start of Attach's registration, to 0x116a132 (comment only)
+const attach_triggers_site  0x116a0ba  status=proposed  -- Attach reads a transition's triggers (comment only)
+const attach_event_types_site  0x116a0cf  status=proposed  -- Attach reads a transition's event types (comment only)
+const attach_trigger_site  0x116a185  status=proposed  -- Attach registers 0x1fc (comment only)
+const attach_trigger_second_site  0x116a1a4  status=proposed  -- Attach registers 0x1fc (comment only)
+global vtable  0x2c80090  status=verified  -- U::Animation::SequenceControlUnit primary vtable (also comment line 63)
+
+class set_flight_control_model_order
+pin apply  0xe979d0  len=0xe  status=proposed  -- pin of vfunc 1, 14 bytes
+const mode_max  0x6  status=proposed  -- the highest model mode accepted
+field mode  0x8  status=verified  -- flight control model, u32 0..6
+slot apply  5809032  status=proposed  -- vtable 0x2c51c38 slot 1 must hold 0xe979d0
+global vtable  0x2c51c38  status=verified  -- vtable of U::Path::SetFlightControlModelOrder
+
+class shaking_camera_movement_controller
+pin is_of_class  0x977b20  len=0x1b  status=proposed  -- pin, sha 6aac676a9db96e40...
+pin finished  0x977bf0  len=0x31  status=proposed  -- pin, sha 18eb296b3f5dd510...
+rva is_of_class_977b20  0x977b20  status=proposed  -- the shake controller's IsOfClass (slot 3)
+rva finished_977bf0  0x977bf0  status=proposed  -- the shake's slot 54: its curve (+0x98) at the thread record +0x300 (frame time)
+function pose  0x989310  pin=0  status=proposed  -- slot 49: the shake link's own pose onto out; vtable slot swapped
+field curve  0x98  status=verified  -- comment only: the shake's curve
+site exact_reciprocal_window_989414_site  0x989414  status=proposed  -- rsqrtss + copy in U::ShakingCameraMovementController::vfunc49 +0x104
+site exact_reciprocal_window_98947d_site  0x98947d  status=proposed  -- rsqrtss + copy in U::ShakingCameraMovementController::vfunc49 +0x16d
+site exact_reciprocal_window_9894f5_site  0x9894f5  status=proposed  -- rsqrtss + copy in U::ShakingCameraMovementController::vfunc49 +0x1e5
+site exact_reciprocal_window_989557_site  0x989557  status=proposed  -- rsqrtss + copy in U::ShakingCameraMovementController::vfunc49 +0x247
+site exact_reciprocal_window_9896d8_site  0x9896d8  status=proposed  -- rsqrtss + copy in U::ShakingCameraMovementController::vfunc49 +0x3c8
+site exact_reciprocal_window_98974b_site  0x98974b  status=proposed  -- rsqrtss + copy in U::ShakingCameraMovementController::vfunc49 +0x43b
+site exact_reciprocal_window_9897af_site  0x9897af  status=proposed  -- rsqrtss + copy in U::ShakingCameraMovementController::vfunc49 +0x49f
+site exact_reciprocal_window_98981f_site  0x98981f  status=proposed  -- rsqrtss + copy in U::ShakingCameraMovementController::vfunc49 +0x50f
+global vtable  0x2bae680  status=verified  -- vtable of U::ShakingCameraMovementController, an effect's shake link
+
+class shoot_controller
+rva no_target  0xa3a20  status=proposed  -- Mindless slot 17: no target; pinned 11 bytes
+function solve_intercept  0x7e7460  pin=0  status=proposed  -- X4's lead (a10: the target's evasion factor); pinned 2088 bytes
+const class_mindless  0x3  status=proposed  -- controller class 3: MindlessShootController, the gate's lease (comment only)
+const class_player_bomb_launcher  0x5  status=proposed  -- controller class 5: PlayerBombLauncherShootController (comment only)
+const class_player  0x6  status=proposed  -- controller class 6: PlayerShootController (comment only)
+slot target_distance  13  status=proposed  -- slot 13 (byte 0x68): the target's distance (Player +0xac; Mindless 1.0)
+slot wants_fire  14  status=proposed  -- byte offset 0x70 = slot 14: is the trigger set (Mindless, PlayerBombLauncher)
+slot manual_aim  15  status=proposed  -- slot 15 (byte 0x78): manual aim?
+slot is_player  16  status=proposed  -- slot 16 (byte 0x80): a player's controller? (PlayerShootController yes, Mindless no)
+slot target  17  status=proposed  -- slot 17 (byte 0x88): the controller's target
+slot target_via  18  status=proposed  -- slot 18 (byte 0x90): the target for the gimbal's turn
+slot aim  21  status=proposed  -- ShootController vtable slot 21 (byte 0xa8): the aim, asked by Weapon::Move at 0x8141c2
+slot at_28  28  status=proposed  -- byte offset 0xe0 = slot 28 (returns true in Mindless)
+slot set_trigger  31  status=proposed  -- byte offset 0xf8 = slot 31: set the trigger
+slot locked  34  status=proposed  -- slot 34 (byte 0x110): locked? (PlayerShootController 0x7e5c00: +0xb8)
+const words  0x28  status=proposed  -- qwords +0x28, +0x40, +0x48, +0x50, +0x58
+field aim  0x60  status=proposed  -- aim state
+field aim_cone  0x80  status=proposed  -- aim cone (float)
+field flags  0x84  status=proposed  -- flag bit set
+
+class spline_flight_control_model
+function request_route  0xeb55a0  pin=0  status=audited  -- slot 4: builds a route request (pinned 3420)
+function update  0xeb7230  pin=0  status=audited  -- SplineFlightControlModel::Update: consumes the front route request, pinned 16379
+const deque_entry_size  0x50  status=proposed  -- entry: spline +0, transform +0x10, word +0x40, flags +0x44 +0x45
+const update_slot_offset  0x70  status=proposed  -- Update's offset in the vtable (slot 14)
+field deques  0x70  status=verified  -- two deques {proxy, map, size, offset, count} at +0x70 and +0x98
+field state  0xd0  status=audited  -- four floats compared in the census state
+field obstacles_vector  0xf0  status=verified  -- obstacle vector (comment)
+field obstacles_time  0x108  status=proposed  -- obstacle publication time (set to -1 to force fresh geometry)
+field splines  0x158  status=proposed  -- two embedded CompositeSpline<5> at +0x158 and +0x1a8
+field state_218  0x218  status=verified  -- state word (8: no route)
+field target_argument  0x418  status=verified  -- a caller's argument kept for a later SetTarget
+field requests  0x428  status=audited  -- pending request deque (proxy, map, map size, offset, size)
+field request_count  0x448  status=verified  -- count of the request deque
+const size  0x4b0  status=proposed  -- bytes of the model copied raw (diagnostic)
+const size_4c0  0x4c0  status=proposed  -- the spline model (SPLM)
+site exact_reciprocal_window_eb653a_site  0xeb653a  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::Path::SplineFlightControlModel::vfunc5 +0x22a
+site exact_reciprocal_window_eb73a6_site  0xeb73a6  in=update  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in lockstep_spline_update +0x176
+site exact_reciprocal_window_eb7e3c_site  0xeb7e3c  in=update  status=proposed  -- rsqrtss->sqrtss in lockstep_spline_update +0xc0c
+site exact_reciprocal_window_eb7e41_site  0xeb7e41  in=update  status=proposed  -- rcpss chain end in lockstep_spline_update +0xc11
+site exact_reciprocal_window_eb7ee6_site  0xeb7ee6  in=update  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in lockstep_spline_update +0xcb6
+site exact_reciprocal_window_eb7f36_site  0xeb7f36  in=update  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in lockstep_spline_update +0xd06
+site exact_reciprocal_window_eb9793_site  0xeb9793  in=update  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in lockstep_spline_update +0x2563
+global vtable  0x2c4f480  status=verified  -- U::Path::SplineFlightControlModel vftable
+site vtable_update  0x2c4f4f0  status=audited  -- the Update entry of SplineFlightControlModel's vtable (vtable = entry - 0x70); swapped to our wrapper
+
+class static_movement_controller
+function construct_fingerprint  0x6bb2d0  pin=0x5f  status=proposed  -- pinned 0x5f bytes (SHA-256 in code)
+rva get_transform  0x10ba20  status=proposed  -- StaticMovementController::GetTransform: a getter form, transform at controller+0x10 (HYB_GETTER_A)
+field transform  0x10  status=audited  -- the getter A form's transform (position, rows)
+const construct_pin_size  0x5f  status=proposed  -- pinned length
+const size  0x60  status=proposed  -- allocated size, align 16
+global value_source_interface_vtable  0x2a34938  status=verified  -- XLib::ValueSourceInterface vtable
+global vtable  0x2a34b38  status=verified  -- U::StaticMovementController vftable (9.00 RVA as stored)
+global vbase_vtable  0x2a34cc8  status=verified  -- virtual base vtable
+global vbtable  0x2a34cf8  status=verified  -- its vbtable
+global vbase_offset  0x2a34cfc  status=verified  -- vbtable +4 (0x48)
+
+class steering_behaviour
+function slot_6  0xecce50  status=proposed  -- SHA-256 pin of its 189 bytes (29a4f53d...)
+pin slot_7  0xeccf10  len=0x266  status=proposed  -- SHA-256 pin of its 614 bytes (b200de08...)
+function generic_steering_arrival  0xeca240  pin=0  status=proposed  -- GenericSteeringBehaviour's arrival helper (comment)
+function slot_7_eccf10  0xeccf10  pin=0  status=proposed  -- vtable slot 7 of 39 steering behaviour classes; pinned whole
+function lead_pursuit  0xed1d10  pin=0  status=proposed  -- lead pursuit (comment)
+function run_away_behaviour  0xed76d0  pin=0  status=proposed  -- RunAwayBehaviour (comment)
+function mine_steering_behaviour  0xed7ba0  pin=0  status=proposed  -- MineSteeringBehaviour (comment)
+const state_ranges  0x10  status=proposed  -- per class fields each constructor writes (join_steer_classes), from +0x10
+const slot_6_size  0xbd  status=proposed  -- pinned length, 189 bytes
+const slot_7_size  0x266  status=proposed  -- pinned length, 614 bytes
+
+class steering_flight_control_model
+function set_state  0xec5170  status=proposed  -- SHA-256 pin of its first 0x331 bytes on 9.00
+pin step_request_call_1  0xec91c7  len=0x5  status=proposed  -- SHA-256 pin of the 5-byte call of the first request (returns to 0xec91cc)
+pin step_request_call_2  0xec91e9  len=0x5  status=proposed  -- SHA-256 pin of the 5-byte call of the second request
+pin step_request_call_3  0xec920b  len=0x5  status=proposed  -- SHA-256 pin of the 5-byte call of the third request
+pin step_request_call_4  0xec922b  len=0x5  status=proposed  -- SHA-256 pin of the 5-byte call of the fourth request
+pin step_request_call_5  0xec924d  len=0x5  status=proposed  -- SHA-256 pin of the 5-byte call of the fifth request
+pin step_request_call_6  0xec926f  len=0x5  status=proposed  -- SHA-256 pin of the 5-byte call of the sixth request
+function step  0xec7200  pin=0  status=audited  -- the Steering step that makes the six requests
+rva step_request_return_1  0xec91cc  status=proposed  -- return address of the step's first velocity request (angular controller, axis 0)
+rva step_request_return_2  0xec91ee  status=proposed  -- return address of the angular controller, axis 1 request
+rva step_request_return_3  0xec9210  status=proposed  -- return address of the angular controller, axis 2 request
+rva step_request_return_4  0xec9230  status=proposed  -- return address of the linear controller, axis 0 request
+rva step_request_return_5  0xec9252  status=proposed  -- return address of the linear controller, axis 1 request
+rva step_request_return_6  0xec9274  status=proposed  -- return address of the linear controller, axis 2 request
+function wander  0xecc2d0  pin=0  status=proposed  -- the wander, the only reader of the angles (comment)
+function dock_path_job  0xecc6f0  pin=0  status=proposed  -- the steering model's dock path job (comment)
+const state_ranges  0x20  status=proposed  -- carried ranges (join_steer_ranges): +0x20, +0x68, +0xa8, +0xb8, +0x120, +0x1c0, +0x1d0, +0x1f0, +0x270, +0x280, +0x330, +0x350, +0x378, +0x390
+field target_id  0x60  status=verified  -- target's runtime ID
+field word_68  0x68  status=audited  -- an int the step copies to +0x318 (meaning unknown)
+const update_slot_offset  0x70  status=proposed  -- Update's offset in the vtable (slot 14); also model +0x70 the behaviour (else +0x78)
+field behaviour  0x70  status=audited  -- the active steering behaviour
+field behaviour_fallback  0x78  status=audited  -- the behaviour when +0x70 is null
+const obstacle_size  0x80  status=proposed  -- bytes per obstacle entry
+field target_ancestor_id  0x80  status=verified  -- class 0x49 ancestor ID
+field obstacles_time  0x88  status=verified  -- obstacle publication time (set to -1 to rebuild contact geometry)
+field obstacles  0x90  status=audited  -- obstacle vector {begin +0x90, end +0x98, capacity +0xa0}
+field obstacles_end  0x98  status=audited  -- (see 0x90)
+field obstacles_capacity  0xa0  status=audited  -- (see 0x90)
+field state_a8  0xa8  status=verified  -- 3 bytes of model state
+field state_ac  0xac  status=verified  -- 8 bytes of model state
+field wanted_velocities  0x1d0  status=verified  -- 32 bytes
+field target_offset  0x2c0  status=audited  -- the target's position relative to the ship, in the ship's frame
+const set_state_size  0x331  status=proposed  -- pinned bytes of steering_flight_control_model_set_state
+field wander_angles  0x33c  status=audited  -- two random angles the run-away and mine steering wander by
+field wander_polar  0x340  status=verified  -- wander polar angle; also Agent +0x340 the flight parameters (0x60 / 0x1a0 bytes read)
+field path  0x360  status=audited  -- vector of FlightPoints
+field dock_next_check  0x378  status=audited  -- model +0x378: the next check time
+field path_job  0x388  status=audited  -- pending async path job
+const size  0x3a0  status=proposed  -- bytes of the model copied raw (diagnostic)
+const step_size  0x277d  status=proposed  -- pinned length, 10109 bytes
+site construct  0xec40c0  status=proposed  -- the model's constructor (pinned 1532): first 5 bytes become a jump to the thunk
+site exact_reciprocal_window_ec53af_site  0xec53af  in=set_state  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in SetState +0x23f
+const dock_point_setup  0xec7cec  status=proposed  -- argument setup of dock_point (0x17 bytes pinned)
+site dock_point_call  0xec7cfe  in=step  kind=call  target=0x3dde10  status=proposed  -- site 'dock_point': the dock's position for the range test
+const dock_frame_setup  0xec7e09  status=proposed  -- argument setup of dock_frame (0x17 pinned)
+site dock_frame_call  0xec7e1b  in=step  kind=call  target=0x3dde10  status=proposed  -- site 'dock_frame': the dock's frame for the approach
+site exact_reciprocal_window_ec8503_site  0xec8503  in=step  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in lockstep_flight_update +0x1303
+site dock_path_job_entry_site  0xecc6f0  in=dock_path_job  status=proposed  -- original bytes of the entry (the same 7 bytes as the route job's)
+site dock_path_job_resume_site  0xecc6f7  in=dock_path_job  status=proposed  -- where the trampoline resumes (entry + 7)
+global vtable  0x2c4e9c8  status=verified  -- vtable of U::Path::SteeringFlightControlModel
+global steering_flight_model_vtable_update  0x2c4ea38  status=proposed  -- FLIGHT_ENTRY - 0x70 = the Steering model's vtable (0x2c4e9c8)
+site vtable_update  0x2c4ea38  status=proposed  -- the Update entry of SteeringFlightControlModel's vtable (vtable = entry - 0x70); swapped to our wrapper
+const wander_polar_limit  0x40490fdb  status=proposed  -- pi as float: the constructor's polar limit
+const wander_azimuth_limit  0x40c90fdb  status=proposed  -- 2*pi as float: the constructor's azimuth limit
+
+class steering_model
+field agent  0x10  status=proposed  -- the steering model's agent
+
+class steering_path_job
+field from  0x10  status=proposed  -- the job's first point (x, y, z; w a copy); the second at +0x20
+field radius  0x50  status=proposed  -- the job's radius, float; +0x54 its flag byte
+field published  0x58  status=proposed  -- the job's published flag (xchg target)
+
+class target_speed_controller
+function pose  0xe25cd0  pin=0xe3  status=proposed  -- SHA-256 pin of its first 0xe3 bytes on 9.00
+const pose_size  0xe3  status=proposed  -- pinned bytes of target_speed_controller_pose
+
+class towing_movement_controller
+site exact_reciprocal_window_8c1f2a_site  0x8c1f2a  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::TowingMovementController::vfunc33 +0x47a
+site exact_reciprocal_window_8c1f73_site  0x8c1f73  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::TowingMovementController::vfunc33 +0x4c3
+site exact_reciprocal_window_8c2051_site  0x8c2051  status=proposed  -- rsqrtss->sqrtss + copy in U::TowingMovementController::vfunc33 +0x5a1
+site exact_reciprocal_window_8c2064_site  0x8c2064  status=proposed  -- rcpss chain end + copy in U::TowingMovementController::vfunc33 +0x5b4
+site exact_reciprocal_window_8c20d1_site  0x8c20d1  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::TowingMovementController::vfunc33 +0x621
+
+class ui_anchor_camera_movement_controller
+pin is_of_class  0x6f7d90  len=0x1b  status=proposed  -- pin class 0xc's IsOfClass, sha 74b3c12ed261ee88...; also compared with vtable slot 3 (line 146)
+global vtable  0x2b34cb0  status=verified  -- vtable of U::UIAnchorCameraMovementController (class 0xc), the seat's UI anchor link
+
+class ui_anchor_controller
+pin update  0x574ef0  len=0x374  status=proposed  -- pin: the HUD's anchor scene (the seat's anchor), sha 53298edf58652654...
+global vtable  0x2ad0c20  status=verified  -- U::UIAnchorController virtual table (the HUD anchor scene's controller)
+
+area ui_controller
+pin move_b3bad0  0xb3bad0  len=0xce  in=move  status=proposed  -- pin of a routed body (rid_local_bodies)
+rva is_fullscreen_menu_displayed  0x8cd710  status=proposed  -- is any full-screen menu displayed (the export IsFullscreenMenuDisplayed jumps here)
+function frame  0xb380f0  pin=0  status=proposed  -- the UI's frame: hands an unnamed event on as genericEvent (comment only)
+function anark_controller_fire_named_event  0xb39970  pin=0  status=proposed  -- fires an event on every presentation's contract; pinned, 0xde bytes
+function anark_controller_fire_generic_event  0xb39a50  pin=0  status=proposed  -- the UI's event queue: name and named flag; pinned, 0xff bytes
+function plan_stand_up  0xb3bf00  pin=0  status=proposed  -- CUIController vfunc 3: the player stands up -> "gameplanchange" (pinned 0x84)
+function set_target  0xb3f7c0  pin=0  status=proposed  -- UI::CUIController vfunc 72 (comment only)
+function hide_hud_for_cutscene  0xb3fc80  pin=0  status=proposed  -- UI controller slot 67: hides three HUD layers for a cutscene ID (comment only)
+function show_hud_after_cutscene  0xb3fd90  pin=0  status=proposed  -- UI controller slot 69: shows the HUD again (comment only)
+function raise_lua_event  0xb41af0  pin=0  status=proposed  -- HUDEV_RAISE: UI::CUIController slot 64 (+0x200): raise(this, &name {text, length}, named); pinned, 0x1f bytes
+slot vbi_handler_slot_move  8  status=proposed  -- XVbiHandler vtable + 8: slot 6's move (own_predict_hud names the entry 0x2bc07d8 x4_ui_controller_vbi_slot_move)
+field vbi_handler_anark_controller  0x10  status=proposed  -- slot 6's object +0x10: the Anark controller
+field message_manager  0x20  status=proposed  -- the UI's message manager
+slot raise_lua_event  64  status=proposed  -- HUDEV_RAISE_SLOT: slot 64 of the CUIController vtable
+slot at_72  72  status=proposed  -- call [rax+0x240]: UI::CUIController vfunc 72 0xb3f7c0 (comment only)
+field first_person  0x6f  status=proposed  -- byte: first-person controls on
+field lock  0x70  status=proposed  -- the UI controller's critical section, entered at the top of Move and left at the bottom
+slot vbi_slot_move  5734651  status=proposed  -- UI::CUIController XVbiHandler vtable 0x2bc07d0 slot 1, swapped; used via pilot_present's PRES_UI_ENTRY (lines 67, 76)
+const frame_named_or_generic_event_site  0xb384b6  status=proposed  -- inside the UI's frame 0xb380f0 (+0x3c6): a named event fires by name, else as genericEvent; pinned, 0x38 bytes
+global vbi_handler_vtable  0x2bc07d0  status=verified  -- UIF_UI_VT: UI::CUIController's XVbiHandler vtable (g_VbiTable[6] = CUIController+8)
+global vbi_move_entry  0x2bc07d8  status=proposed  -- UI::CUIController's XVbiHandler vtable (0x2bc07d0) slot 1: its Move, VBI slot 6; swapped to our UI move
+global vtable  0x2bc07f0  status=verified  -- HUDEV_VTABLE: UI::CUIController's vtable (undock_screen proposes x4_ui_controller_game_plan_vtable for the same address)
+
+class vel_control
+function construct  0xd49070  status=proposed  -- SHA-256 pin of its first 0x23b bytes on 9.00
+const construct_size  0x23b  status=proposed  -- pinned bytes of vel_control_construct
+
+class vel_control3
+global vtable  0x2c1f0f8  status=verified  -- vtable of U::VelControl3 (a test fake uses it)
+
+class velocity_controller
+function request  0xe5d380  status=audited  -- SHA-256 pin of its 214 bytes (ef39acf7...)
+const request_size  0xd6  status=proposed  -- pinned length, 214 bytes
+field wanted  0x36d8  status=audited  -- 3 rounded and 3 plain wanted velocities, a flag, 3 gains (within a controller)
+field wanted_plain  0x36f0  status=audited  -- the plain wanted velocities
+field changed  0x3840  status=audited  -- set by every setter, read and cleared by the update: the values changed since it last ran
+field wanted_flag_2  0x3848  status=proposed  -- the second dirty flag
+field gain  0x3858  status=audited  -- the gains
+site pathing_manager_request_dispatch  0xe5d380  in=request  status=proposed  -- original bytes: the entry's first 5 bytes (a jmp rel32 replaces them, swapped as an 8-byte word)

@@ -1,0 +1,522 @@
+# GENERATED from the reshape inventory (names.tsv) by tools/dev/native_x4_names.py --write-data.
+# Edit names in the inventory or tell x4gen; a section here continues the one of that name in data/.
+
+class action
+slot is_possible  1  status=verified  -- an action's 'possible' check (vtable +8)
+slot execute  2  status=verified  -- an action's execute (vtable +0x10)
+field script_action_chance  0x10  status=verified  -- the node's chance field (32 bits)
+slot script_action_execute  24  status=proposed  -- slot 3 (+0x18) of a node's vtable: its Execute
+
+class action_container
+field actions  0x10  status=proposed  -- single: the action at +0x10; multi: vector +0x10..+0x18 (lines 349-351)
+slot perform  18  status=proposed  -- a container's perform(index), vtable +0x90 (UICS_CONTAINER_PERFORM)
+
+class ai_call_stack_context
+function handle_script_event  0x1062f70  pin=0  status=audited  -- AICallStackContext::HandleScriptEvent
+field owner  0xc8  status=verified  -- the call-stack context's owning AIScriptContext
+slot on_attention_change  2147782  status=proposed  -- AI::AICallStackContext::vfunc242 (comment only)
+const start_run_range_return  0x1066d8d  status=proposed  -- first run-range call in the call-stack context setup 0x1066ba0
+const start_run_range_return_second  0x1066dc6  status=proposed  -- the verified ranged-interrupt caller
+global vtable  0x2c690b8  status=verified  -- AI::AICallStackContext vftable
+site vtable_handle_script_event_entry  0x2c6a260  status=proposed  -- AICallStackContext vtable 0x2c690b8 slot 565 entry, swapped
+
+class ai_director
+function wake_tree_erase  0xb4b810  status=proposed  -- SHA-256 pin of its first 0x9b bytes on 9.00
+pin move_block_361  0x106d5b1  len=0x28  status=audited  -- the block at Move+0x361 (the script name format)
+pin move_exec_state_run_call_region  0x106e3e0  len=0x30  status=audited  -- the 0x30 bytes around the ExecState_Run call in AIDirector::Move
+function request_wake  0x106f910  status=verified  -- SHA-256 pin of its first 0x67 bytes on 9.00
+function wake_tree_insert  0x10c85d0  status=proposed  -- SHA-256 pin of its first 0x150 bytes on 9.00
+function import_saved_slot  0xb5a060  pin=0  status=proposed  -- saved blocking index to program slot (called by AIDirector_Import)
+function import  0x1069000  pin=0  status=verified  -- AIDirector_Import: puts every saved script context back
+function apply_patches_to_contexts  0x106afb0  pin=0  status=audited  -- runs the patch blocks of every context's script newer than its saved version
+function move  0x106d250  pin=0  status=proposed  -- AIDirector::Move, pinned with our AI word undone
+function abort_context_stack  0x106fd90  pin=0  status=audited  -- atlas label maybe_AIDirector_AbortContextStack
+const request_wake_size  0x67  status=proposed  -- pinned bytes of ai_director_request_wake
+const wake_tree_erase_size  0x9b  status=proposed  -- pinned bytes of ai_director_wake_tree_erase
+const wake_tree_insert_size  0x150  status=proposed  -- pinned bytes of ai_director_wake_tree_insert
+field wake_tree  0x1c0  status=proposed  -- the timed wake tree header
+field wake_vectors  0x200  status=verified  -- two {begin,end,capacity} vectors of context pointers (+0x200, +0x218); index +0x230
+field wake_vector_index  0x230  status=verified  -- the vector RequestWake appends to
+const move_size  0x140e  status=proposed  -- pinned length of AIDirector::Move (copy buffer director[])
+const import_reattach_return  0x1069bfc  status=audited  -- return address of the Reattach call (0x1069bf9) in AIDirector_Import
+const refresh_context_run_range_return  0x106b082  status=proposed  -- run-range call in 0x106afb0 (called by GameClass::Load, AIDirector_RefreshScripts)
+const move_run_range_return_1  0x106d8db  status=proposed  -- first run-range call in AIDirector::Move
+const move_run_range_return_2  0x106e2f4  status=proposed  -- second run-range call in AIDirector::Move
+const move_run_range_return_3  0x106e34f  status=proposed  -- third run-range call in AIDirector::Move
+site move_exec_state_run_call_word  0x106e3f0  in=move  status=audited  -- the 16-byte word around the ExecState_Run call in AIDirector::Move
+const move_exec_state_run_return  0x106e3fb  status=proposed  -- AIDirector::Move's ExecState_Run return
+const stack_end_site  0x106e629  status=proposed  -- the script's end without its own end, in 0x106d250 (comment only)
+const abort_context_stack_run_range_return  0x106fef1  status=proposed  -- run-range call in 0x106fd90 (maybe AIDirector_AbortContextStack)
+global instance  0x6cf15f0  status=verified  -- g_AIDirector
+
+class ai_order
+function assign_id  0x1075c30  status=proposed  -- pin 125 bytes; calls 0x34dde0
+function destructor  0x1075cb0  pin=0  status=proposed  -- AI::AIOrder vtable slot 0
+field id  0x8  status=verified  -- order ID (key of the order registry)
+field state  0x20  status=verified  -- order state (1, 5..7 seen)
+field context  0x50  status=verified  -- back link to its script context
+global vtable  0x2c69060  status=audited  -- AI::AIOrder vftable
+global rtti_ai_order_name  0x31fc850  status=proposed  -- RTTI name .?AVAIOrder@AI@@
+
+class ai_order_ready_event
+global vtable  0x2ba7280  status=verified  -- vtable of U::AIOrderReadyEvent (a test fake uses it)
+
+class ai_script
+field name  0x10  status=audited  -- the AI script's name, std::string
+field saved_version  0x58  status=audited  -- the script version the save held (restored by the import; the current one is +0x54)
+global vtable  0x2c69030  status=audited  -- AI::AIScript vftable
+
+class ai_script_context
+function construct_6a  0x10631b0  pin=0x6a  status=proposed  -- pin of AIScriptContext's constructor start
+pin construct  0x10631b0  len=0x1d8  in=construct_6a  status=proposed  -- pin of AI::AIScriptContext::AIScriptContext, 472 bytes
+function destruct  0x1063410  status=proposed  -- SHA-256 pin of its first 0x1dd bytes on 9.00
+function import  0x1063750  status=proposed  -- pin of the import; 3437 bytes, atlas size 3435
+pin set_timed_wake  0x10668b0  len=0x99  status=proposed  -- SHA-256 pin of its first 0x99 bytes on 9.00
+function clear_wake  0x10669c0  status=verified  -- SHA-256 pin of its first 0xb5 bytes on 9.00
+function fn_1066ba0  0x1066ba0  status=proposed  -- pin, 613 bytes; unnamed
+function stack_helper  0xb59ed0  pin=0  status=proposed  -- small helper of PushScriptOntoStack / blocking setup
+function raise_order_param_event  0x10661b0  pin=0  status=audited  -- raises one order parameter's event (keyword 0x504) and runs its handlers
+function handle_script_event  0x1066750  pin=0  status=audited  -- AIScriptContext::HandleScriptEvent (event delivery)
+function set_timed_wake_10668b0  0x10668b0  pin=0  status=proposed  -- AIScriptContext_SetTimedWake
+field id  0x8  status=verified  -- the context's own ID
+field event_arg0_type  0x20  status=audited  -- first event argument type (u32)
+field event_arg0_value  0x28  status=audited  -- first event argument value (u64)
+field event_arg1_type  0x30  status=audited  -- second event argument type (u32)
+const ref_type_ai_script_context  0x66  status=proposed  -- script-ref type id 102 of AIScriptContext (ScriptRefBase<AIScriptContext,102>)
+const set_timed_wake_size  0x99  status=proposed  -- pinned bytes of ai_script_context_set_timed_wake
+field script_ref_base  0xa8  status=verified  -- offset of the ScriptRefBase inside AIScriptContext (context = ref - 0xa8)
+field list_prev  0xb0  status=verified  -- previous context on the global list
+const clear_wake_size  0xb5  status=proposed  -- pinned bytes of ai_script_context_clear_wake
+field list_next  0xb8  status=verified  -- next context on the global list
+field script  0xd8  status=audited  -- the AI script record
+field entity  0x120  status=audited  -- the entity running the script
+field call_frame  0x130  status=verified  -- the current call frame (diagnostic rows)
+field variable_base  0x140  status=audited  -- the context's variable-stack base index
+field order  0x148  status=verified  -- the AI order the context runs
+field wake_mask  0x188  status=audited  -- wake mask (set until Move runs it)
+field wake_reason  0x18c  status=audited  -- wake reason
+field wake_time  0x190  status=audited  -- timed wake deadline (double bits)
+field import_flags  0x19a  status=proposed  -- two import flag bytes (+0x19a, +0x19b; diagnostic rows)
+field wake_node  0x1a8  status=verified  -- its wake tree node (the header when none)
+field wake_positions  0x1b0  status=verified  -- its index in wake vector 0 and 1 (+0x1b8), -1 none
+const construct_size  0x1d8  status=proposed  -- pinned bytes of ai_script_context_construct
+const destruct_size  0x1dd  status=proposed  -- pinned bytes of ai_script_context_destruct
+const construct_handler_return  0x106321a  status=proposed  -- the handler constructor returns here in AIScriptContext's constructor (rsi = the AI script)
+const process_events_run_range_return  0x10662ef  status=proposed  -- return address of the run-range call in 0x10661b0 (call e8 f1 29 af ff)
+global vtable  0x2c6a270  status=audited  -- AI::AIScriptContext vftable
+site vtable_on_gravidar_has_scanned_entry  0x2c6a970  status=proposed  -- vtable 0x2c6a270 slot 224 entry, swapped for radar_handler; original = 0xcb3da0
+site vtable_handle_script_event_entry  0x2c6b418  status=proposed  -- vtable 0x2c6a270 slot 565 entry, swapped for interrupt_event; original = 0x1066750
+global list_head  0x6cf2808  status=verified  -- AI::g_AIScriptContextList head (first context)
+global list_tail  0x6cf2de0  status=verified  -- AI::g_AIScriptContextList tail (last context)
+
+class ai_wake_tree
+field node_parent  0x0  status=proposed  -- node: parent
+field root  0x8  status=proposed  -- header: root
+field node_right  0x10  status=proposed  -- node: right
+field node_key  0x20  status=proposed  -- node: key (double due time)
+field size  0x28  status=proposed  -- header: node count
+
+class blackboard
+field node_value  0x48  status=proposed  -- blackboard node +0x48: the value (+0 type, +8 the double); node +8 left, +0x10 right, +0x20 key
+global key_player_cover_cooldown  0x2f59b68  status=verified  -- the blackboard key of $x4ep1_player_cover_ability_cooldown
+
+class cue
+function create_instance  0x1111a40  pin=0x65  status=audited  -- MD::Cue_CreateInstance(this, static cue, parent instance)
+function import  0x11121d0  pin=0x83  status=proposed  -- pin of the cue import's first 131 bytes
+function destroy  0x1113900  status=verified  -- SHA-256 pin of its first 0x64f bytes on 9.00
+function resume_after_load  0x1115960  status=proposed  -- SHA-256 pin of its first 0x2cc bytes on 9.00
+function export  0x111a260  status=proposed  -- SHA-256 pin of its first 0x1163 bytes on 9.00
+function check_conditions  0x111c290  status=audited  -- SHA-256 pin of its first 0x2c8 bytes on 9.00
+function instantiate_sub_cues  0x111dbb0  status=proposed  -- SHA-256 pin of its first 0x181 bytes on 9.00
+function create_from_xml  0x1111170  pin=0  status=proposed  -- writes a static cue's path fields from XML
+function copy_library_sub_cue  0x1111dd0  pin=0  status=proposed  -- a library user's sub-cue copy
+rva import_handler_return  0x1112253  status=proposed  -- return address: the cue import's call of the handler constructor (frame to unwind to)
+function get_name  0x1118b30  pin=0  status=audited  -- the engine's cue name getter (reads +0x160, +0x150, +0xc8); layout pin
+function import_second_pass  0x1118d70  pin=0  status=proposed  -- MD import, second pass
+function schedule_next_check  0x111c560  pin=0  status=audited  -- MD::Cue_ScheduleNextCheck
+function run_actions  0x111c5f0  pin=0  status=audited  -- MD::Cue_RunActions(cue): kind 2, delayed actions
+function force  0x111cbe0  pin=0  status=verified  -- MD::Cue_Force(cue)
+function enter_waiting  0x111d090  pin=0  status=proposed  -- Cue_EnterWaiting
+function activate  0x111d360  pin=0  status=audited  -- MD::Cue_Activate
+function apply_pending_state  0x111e0a0  pin=0  status=verified  -- MD::Cue_ApplyPendingState(cue)
+function raise_cue_event  0x111e370  pin=0  status=audited  -- MD::Cue_RaiseCueEvent
+rva handle_script_event  0x111f990  status=proposed  -- MD::Cue::HandleScriptEvent: tail jump into Cue_CheckConditions
+const state_waiting  0x1  status=proposed  -- cue state waiting (2 active, 3 complete: MPP_STATE_ACTIVE/COMPLETE)
+field id  0x8  status=verified  -- the cue's runtime ID, its key in the universe ID map
+field event_object_kind  0x20  status=verified  -- the cue's current event record: event.object's value kind (record at +0x18)
+field event_object  0x28  status=verified  -- event.object's value (a component's ID when the kind is component)
+field event_param_kind  0x30  status=verified  -- event.param's value kind
+const context_ref_type  0x5d  status=audited  -- the Context ref type of a cue that owns an ExecState
+const create_instance_id_call  0x65  status=proposed  -- comment only: offset of the ID call inside the constructor
+field script_ref_base  0xb0  status=verified  -- cue = ref - 0xb0 (also line 94)
+field own_name  0xc8  status=audited  -- a static cue's own name (std::string); players agent may use x4_cue_*
+field md_script  0x150  status=audited  -- the MD script the cue belongs to
+field parent  0x158  status=audited  -- the parent cue (same fact as JOIN_CUE_PARENT)
+field definition  0x160  status=audited  -- an MD cue's definition
+field creator  0x168  status=verified  -- a root instance's creator
+field root  0x170  status=verified  -- its root instance (a root: itself)
+field state  0x180  status=audited  -- cue state: 1 waiting, 2 active, 3 complete (JOIN_CUE_STATE)
+const instantiate_sub_cues_size  0x181  status=proposed  -- pinned bytes of cue_instantiate_sub_cues
+field target_state  0x184  status=audited  -- the cue's requested state
+field sub_cues  0x190  status=audited  -- sub-cues by slot {begin, end, capacity}
+field created_instances  0x1a8  status=verified  -- the root instances it created, in saved order
+field activation  0x1f8  status=audited  -- the activation time (double)
+field block  0x200  status=audited  -- block (u32)
+const check_conditions_size  0x2c8  status=proposed  -- pinned bytes of cue_check_conditions
+const resume_after_load_size  0x2cc  status=proposed  -- pinned bytes of cue_resume_after_load
+const create_instance_size  0x389  status=proposed  -- pinned bytes of cue_create_instance
+const destroy_size  0x64f  status=proposed  -- pinned bytes of cue_destroy
+const export_size  0x1163  status=proposed  -- pinned bytes of cue_export
+site check_conditions_create_root  0x111c472  in=check_conditions  kind=call  target=0x1111a40  status=verified  -- call Cue_CreateInstance (no parent: xor r8d,r8d 9 bytes before) in Cue_CheckConditions -> our hook
+site force_create_root  0x111cc68  in=force  kind=call  target=0x1111a40  status=verified  -- call Cue_CreateInstance (no parent) inside Cue_Force (+0x88) -> our hook
+site enter_waiting_check_conditions_call  0x111d296  in=enter_waiting  kind=call  target=0x111c290  status=verified  -- e8 rel32 call in Cue_EnterWaiting (+0x206)
+site raise_cue_event_check_conditions_call  0x111e505  in=raise_cue_event  kind=call  target=0x111c290  status=verified  -- e8 rel32 call in Cue_RaiseCueEvent (+0x195), one per listener
+global vtable  0x2c75170  status=audited  -- comment only: MD::Cue vtable; the code compares with SCRIPT_RNG_CUE_VT
+site vtable_handle_script_event_entry  0x2c76318  status=proposed  -- MD::Cue vtable 0x2c75170 slot 565 entry, swapped for script_rng_cue_event
+
+class cue_definition
+field module  0x150  status=proposed  -- the definition's script module
+
+class exec_state
+function run  0xb58bb0  status=audited  -- pin of ExecState_Run with the original bytes of the two patched words put back (NPC_EXEC_ENTRY, NESTED_ACTION_WORD)
+function step  0xb58b00  pin=0  status=proposed  -- runs one script instruction of an ExecState (atlas: lockstep_interrupt_step_entry); patched entry, jmp to thunk 896
+function run_range  0xb58ce0  pin=0  status=proposed  -- runs a range of an ExecState's program (interrupt handlers); atlas lockstep_interrupt_entry
+field program  0x10  status=audited  -- the script program (node array bounds)
+field program_counter  0x18  status=audited  -- program counter (node index); also exec+0x18 in ai.h
+field blocking_action_index  0x20  status=audited  -- the program index of the action that blocked (program counter - 1)
+field ai_exec_state_action_start_time  0x28  status=audited  -- saved action start time (double bits)
+field flags  0x30  status=audited  -- ExecState flags (u16)
+field context_data  0x40  status=audited  -- the data word of the context Value at +0x38
+const tag_md  0x5d  status=proposed  -- ExecState tag of the other (MD?) context
+const tag_ai_script  0x66  status=proposed  -- ExecState owner tag 0x66: an AI script context
+const run_range_size  0x2e7  status=proposed  -- pinned length of the run-range entry (copy buffer irq[]); interrupt.h pins 741
+site step_entry_site  0xb58b00  in=step  status=proposed  -- 5-byte jmp at the function entry; original bytes kept in thunk_emit.h slot 896
+site run_entry_site  0xb58bb0  in=run  status=proposed  -- 5-byte jmp at the entry to thunk 1088; original bytes in thunk_emit.h
+site run_action_call_site  0xb58ca0  in=run  status=proposed  -- 16-byte word in ExecState_Run (+0xf0); the 6-byte action call at +4 becomes call rel32 + nop to thunk 1024
+const run_action_call_return  0xb58ca9  status=proposed  -- return address of the rewritten action call in ExecState_Run
+site run_range_entry_site  0xb58ce0  in=run_range  status=proposed  -- jmp rel32 + 2 nops over the first 7 bytes, to thunk 800; original bytes in thunk_emit.h
+
+class job
+field state  0x528  status=proposed  -- its state object (first word: the generator word)
+
+class job_db
+field tree_header  0x10  status=verified  -- tree header (end sentinel)
+field tree_leftmost  0x30  status=verified  -- leftmost node
+field count  0x38  status=verified  -- job count
+global instance  0x6cf2170  status=verified  -- pointer to the job DB (a tree of jobs by ID)
+
+class job_db_node
+field id  0x28  status=proposed  -- the job ID std::string (size +0x38, capacity +0x40)
+field job  0x48  status=proposed  -- the job, inline in its node
+field spawn_flag  0x4b1  status=proposed  -- the job's own flag +0x469: spawn in Init's loop
+
+class job_engine
+function init  0xf0b340  pin=0x34e  status=proposed  -- SHA-256 pin of its first 0x34e bytes on 9.00
+function move  0xf0b870  status=proposed  -- SHA-256 pin of its first 0x539 bytes on 9.00
+field running  0x9  status=verified  -- running byte (+8 enabled)
+field last_time  0x10  status=verified  -- last pass time
+field cursor  0x18  status=verified  -- cursor string (+0x28 size, +0x30 capacity)
+const request_size  0x30  status=proposed  -- one spawn request (one per deque block)
+field request_map  0x48  status=verified  -- spawn request deque: block map (+0x50 map size, +0x58 offset, +0x60 size)
+const init_size  0x34e  status=proposed  -- pinned bytes of job_engine_init
+const move_size  0x539  status=proposed  -- pinned bytes of job_engine_move
+global vtable  0x2c49ae0  status=verified  -- vtable of U::JobEngine
+global jobs_enabled  0x2f4b6de  status=verified  -- global job switch
+global instance  0x6cf2300  status=verified  -- U::JobEngine pointer
+
+class job_payload
+field body  0x8  status=proposed  -- the inner body pointer of a job's payload
+
+class job_slot
+field spare  0x98  status=proposed  -- unused gap after the 0x98-byte payload copy
+field callback  0xa0  status=proposed  -- the callback Run calls
+const size  0xb8  status=proposed  -- stride of the job slots
+
+class job_state
+field flag  0x10  status=proposed  -- a flag byte (diagnostic rows)
+field active_ships  0x18  status=proposed  -- active ship vector {begin, end}
+field waiting_ships  0x30  status=proposed  -- waiting ship vector {begin, end}
+field word_48  0x48  status=proposed  -- a state word (meaning not known; JOBS compares it)
+field last_update  0xd0  status=proposed  -- last update time (diagnostic rows)
+
+class job_system
+function queue_job  0xc5a80  status=proposed  -- SHA-256 pin of its 83 bytes (1419f15b...)
+pin barrier_wait  0xc5dc0  len=0x1c2  status=proposed  -- SHA-256 pin of its 450 bytes (614a6031...)
+function barrier_wait_c5dc0  0xc5dc0  pin=0  status=proposed  -- XBarrier::Wait: runs ready jobs on the waiting thread
+const queue_job_size  0x53  status=proposed  -- pinned length, 83 bytes
+const barrier_wait_size  0x1c2  status=proposed  -- pinned length, 450 bytes
+
+class job_thread
+function run  0x14bbff0  status=audited  -- XLib::JobThread::Run (the sole dispatch), pin 0x2dc
+
+class job_thread_manager
+pin get_supported_thread_count  0x14bd095  len=0x4b  status=proposed  -- pin of the count's clamp, GetSupportedThreadCount +0x115, 75 bytes
+function queue_job  0x14bc2d0  pin=0  status=proposed  -- JobThreadManager::QueueJob; called here through TRAVEL_QUEUE (comment)
+const min_workers  0x4  status=proposed  -- X4's clamp lower bound (WLAY_MIN)
+const max_workers  0x20  status=proposed  -- X4's clamp upper bound (WLAY_MAX)
+const payload_size  0x98  status=proposed  -- bytes of a payload QueueJob copies
+const payload_bytes  0xa0  status=proposed  -- QueueJob copies this much of the payload
+field workers  0x528  status=proposed  -- its worker count, uint32 (WLAY_JTM_WORKERS)
+field lock  0x540  status=proposed  -- the manager's CRITICAL_SECTION (a worker takes it to pop)
+field free_count  0x5b0  status=proposed  -- number of free job slots
+field slots  0x5b8  status=proposed  -- first job slot
+const slot_count  0x8000  status=proposed  -- job IDs below 0x8000
+site queue_job_14bc2d0  0x14bc2d0  in=queue_job  status=proposed  -- bytes=48 89 5c 24 10; JOB_QUEUE_ENTRY (0x14bc2d0 JobThreadManager::QueueJob) prologue, thunk 3968
+global instance  0x6cf1540  status=audited  -- JobThreadManager* (WLAY_JTM)
+
+class md
+global player_fire_locks  0x38f072c  status=verified  -- 2 bytes: MD input lock on firing
+global input_locks  0x38f4dc8  status=verified  -- 8 bytes: MD input locks
+
+class md_action
+slot execute  3  status=proposed  -- MD action vtable slot 3: Execute
+
+class md_clear_player_target_action
+function execute  0x1135f20  pin=0  status=proposed  -- MD::ClearPlayerTargetAction::Execute; pinned, 0x3a bytes
+const execute_ui_return  0x1135f3b  status=proposed  -- return address behind call 0xae8080 at 0x1135f36
+global vtable  0x2c747b8  status=verified  -- vtable; slot 3 must be its Execute
+
+class md_cue
+pin create_instance  0x1111a40  len=0x6a  in=cue.create_instance  status=proposed  -- pin of MD::Cue_CreateInstance's start
+function evaluate_delay  0x111f8c0  status=proposed  -- fingerprint, 204 bytes
+slot listener_on_event_vslot  4  status=proposed  -- listener vtable slot 4: (listener, source, time, type, event)
+field event  0x18  status=proposed  -- cue +0x18: the event the cue checks now
+field name  0xc8  status=proposed  -- the static cue's name, std::string
+field activation_time  0x1f8  status=proposed  -- saved activation time (double)
+const create_instance_handler_return  0x1111aaa  status=proposed  -- the handler constructor returns here in MD::Cue_CreateInstance (rdi = the static cue)
+
+class md_event
+const mission_aborted  0x63b  status=proposed  -- comment only: Cue_RaiseCueEvent event number event_mission_aborted
+const mission_activated  0x63c  status=proposed  -- comment only: cue event raised by SetActiveMission (name a guess)
+const mission_deactivated  0x63d  status=proposed  -- comment only: cue event raised by SetActiveMission (name a guess)
+const briefing_started  0x63e  status=proposed  -- comment only: event_briefing_started
+const briefing_cancelled  0x63f  status=proposed  -- comment only: StopBriefing's event (name a guess)
+const briefing_interact_button  0x640  status=proposed  -- comment only: interact button event
+const briefing_submission_selected  0x641  status=proposed  -- comment only: submission selected
+const briefing_submission_stopped  0x642  status=proposed  -- comment only: StopBriefing's other event (name a guess)
+
+class md_keyword
+const event_npc_created  0x5af  status=proposed  -- MD keyword of event_npc_created (1455)
+
+class md_scheduler
+function update  0x1121f80  status=audited  -- SHA-256 pin of its first 0x18a bytes on 9.00
+pin update_dispatch  0x1122020  len=0x68  in=update  status=proposed  -- pin 0x68 bytes: the dispatch block up to kind 1's call (sha 945b45bf74101246...)
+pin heap_pop  0x115a6f0  len=0x150  status=proposed  -- SHA-256 pin of its first 0x150 bytes on 9.00
+function schedule  0x1122ae0  pin=0  status=audited  -- MD::MDScheduler_Schedule
+function heap_pop_115a6f0  0x115a6f0  pin=0  status=proposed  -- the heap pop (named only by our comment)
+const schedule_entry_size  0x18  status=proposed  -- heap entry {double time, u32 seq, u32 kind, Cue*}
+field heap  0x40  status=verified  -- the heap {begin, end} of 24-byte entries
+field release_list  0x58  status=verified  -- a pointer vector (count read for status)
+field queued_list  0xa0  status=proposed  -- a pointer vector (count read for status)
+const schedule_size  0x100  status=proposed  -- pinned bytes of md_scheduler_schedule
+const heap_pop_size  0x150  status=proposed  -- pinned bytes of md_scheduler_heap_pop
+const update_size  0x18a  status=proposed  -- pinned bytes of md_scheduler_update
+const update_loop  0x1121fd3  status=proposed  -- where every kind's case jumps when done
+site update_kind2_branch  0x1122037  in=update  status=proposed  -- 5 bytes 74 42 83 e9 01 (je 0x112207b; sub ecx,1) -> jmp to the kind-2 stub
+const update_kind2_branch_back  0x112203c  status=proposed  -- where the stub resumes after its own sub ecx,1
+site update_force_call  0x1122064  in=update  kind=call  target=0x111cbe0  status=verified  -- call Cue_Force (after mov rcx,rsi) -> our hook (kind 4)
+site update_apply_pending_state_call  0x1122071  in=update  kind=call  target=0x111e0a0  status=verified  -- call Cue_ApplyPendingState (after mov rcx,rsi) -> our hook (kind 3)
+const update_kind2_case  0x112207b  status=proposed  -- comment only: the je's target (kind 2's case)
+const update_run_actions_call  0x112207e  status=proposed  -- comment only: kind 2's call to Cue_RunActions (left as X4's: in the timed-check module's block)
+site update_check_conditions_call  0x112208b  in=update  status=audited  -- MDScheduler_Update's call of the cue's CheckConditions
+global sequence  0x38f52a4  status=verified  -- the global seq counter of heap entries (uint32)
+global instance  0x6cf1828  status=verified  -- MD::g_MDScheduler: pointer to the MD scheduler
+
+class md_script
+function format_module_name  0x110ef50  pin=0  status=audited  -- 'md.' and the MD script module's name
+
+class md_set_player_target_action
+function execute  0x1135bc0  pin=0  status=proposed  -- MD::SetPlayerTargetAction::Execute; pinned, 0x300 bytes
+const execute_ui_return  0x1135ea6  status=proposed  -- return address behind call [rax+0x240] at 0x1135ea0
+global vtable  0x2c74740  status=verified  -- vtable; slot 3 must be its Execute
+
+class md_value
+field md_event_keyword  0x0  status=proposed  -- an event record +0: the event's keyword (32 bits)
+field event_value_type  0x8  status=proposed  -- cue event +8: the value's type
+const type_component  0xa  status=proposed  -- an MD value's type 0xa: a component
+field event_value_id  0x10  status=proposed  -- cue event +0x10: the component ID
+
+class order
+function definition_location  0x1083990  pin=0  status=proposed  -- evaluates an order definition <location> (component, place, radius); UI callers only
+const state_critical  0x6  status=proposed  -- order state value 6: critical
+field id  0x8  status=proposed  -- order ID (what its script value holds)
+field definition  0x10  status=proposed  -- order +0x10: its definition
+field state  0x20  status=proposed  -- order +0x20: its state (6 = critical)
+
+class order_definition
+field player_may_cancel  0x115  status=proposed  -- order definition +0x115: the player may cancel it
+
+class order_id_base
+global rtti_order_id_base_name  0x31fc828  status=proposed  -- RTTI name .?AVOrderIDBase@U@@
+
+class order_registry
+function lookup  0x33d420  status=proposed  -- pin 184 bytes; AutoIDMap lookup of an order ID
+function insert  0x34dde0  status=proposed  -- pin 296 bytes; registers an ID (20 callers)
+global instance  0x6cf1750  status=audited  -- pointer to the AI order registry (AutoIDMap)
+
+class script
+function get_attack_strength_execute  0xbcd8a0  status=proposed  -- pin of GetAttackStrengthAction::Execute
+function apply_attack_strength_execute  0xbce910  status=proposed  -- pin of ApplyAttackStrengthAction::Execute
+function component_evaluator  0xcedeb0  pin=0  status=proposed  -- comment only: MD's component property evaluator (distanceto case at 0xcf2409)
+function md_script_create_from_xml  0x110dff0  pin=0  status=proposed  -- MD script from XML
+function md_script_create_from_save  0x110e180  pin=0  status=proposed  -- MD script from a save
+rva md_script_find_cue_path  0x1110bf0  status=audited  -- name map walk: finds the node of a naming definition in the module tree
+field md_script_name  0x18  status=audited  -- the MD script's name (std::string)
+const evaluate_property_size_block  0x20  status=proposed  -- bytes pinned 0xd0042b..0xd0044b
+site get_attack_strength_execute_get_attack_strength_1_site  0xbcda62  in=get_attack_strength_execute  kind=call  target=0x4f43d0  status=proposed  -- call of get_attack_strength (0x4f43d0) inside script_get_attack_strength_execute; its rel32 goes to the gas stub
+site get_attack_strength_execute_get_attack_strength_2_site  0xbcdac7  in=get_attack_strength_execute  kind=call  target=0x4f43d0  status=proposed  -- call of get_attack_strength (0x4f43d0) inside script_get_attack_strength_execute; its rel32 goes to the gas stub
+site apply_attack_strength_execute_apply_damage_site  0xbceb0f  in=apply_attack_strength_execute  kind=call  target=0x5209c0  status=proposed  -- call of apply_damage (0x5209c0) inside script_apply_attack_strength_execute; its rel32 goes to the apply stub
+const evaluate_property_size_block_d0042b  0xd0042b  status=proposed  -- the shared tail of 'size' and 'coresize' (FR_SZ_BLOCK)
+site evaluate_property_size_call_site  0xd0042e  in=component_evaluator  status=proposed  -- the property evaluator's call of the box radius getter; its rel32 goes to the size stub
+
+class script_action
+function create_position_action_execute  0xbe0ba0  status=proposed  -- sha256=9d94310ae24fd08d72280562248f875c499ede1630badd8987e399ba237170d3; SHA of 0x118 bytes
+function get_safe_pos_action_execute  0xbe2320  status=proposed  -- sha256=a1633b66afd1a2d3b9eebf5dedb92fb020a5e91f9b772921531f9184ad0f80ff; SHA of 0xe2 bytes
+function raise_lua_event_action_execute  0xc20810  status=proposed  -- pin of Scripts::RaiseLuaEventAction::Execute (REGISTRY_MD_ACTION_SHA)
+function get_safe_pos_evaluate  0xc72380  status=proposed  -- sha256=e5a9077b31bf996cbea45c65aa59f755062fb4062ea7deb301f4dfae0cbf1419; SHA of 0xde0 bytes
+const raise_lua_event_action_number_return  0xc208cd  status=proposed  -- Execute+0xbd: the sink call of the other three events
+const raise_lua_event_action_boundary_return  0xc2095a  status=proposed  -- Execute+0x14a: the sink call that raises Boundary
+site get_safe_pos_zone_return  0xc72e89  in=get_safe_pos_evaluate  status=proposed  -- return address of the Zone::GetSafePos call
+site get_safe_pos_sector_return  0xc72f8e  in=get_safe_pos_evaluate  status=proposed  -- return address of the Sector::GetSafePos call
+
+class script_context
+field lifetime  0x8  status=proposed  -- the context's lifetime word
+field value_offset  0xa8  status=proposed  -- the context starts 0xa8 before the execution value
+field exec_state  0xb0  status=proposed  -- ExecState inside the 0x5d context (value - 0xb0)
+field script  0xd8  status=proposed  -- the context's script descriptor
+field entity  0x120  status=proposed  -- the context's entity
+const read_size  0x128  status=proposed  -- bytes of the context read by the guard
+
+class script_descriptor
+field name_capacity  0x18  status=proposed  -- string capacity of the script name; also vtable +0x18 (action slot 3 Execute)
+const read_size  0x4c  status=proposed  -- bytes of the script descriptor read by the guard
+
+class script_engine
+function fn_c6fc50  0xc6fc50  pin=0  status=proposed  -- pinned, next to the outer; role not named in our sources
+function fn_cc8550  0xcc8550  pin=0  status=proposed  -- pinned by the position receipts; role not named in our sources
+function fn_d1c8a0  0xd1c8a0  pin=0  status=proposed  -- pinned by the position receipts; role not named in our sources
+const sampler_frame_difference  0x38  status=proposed  -- sampler frame +0x38 difference value; also the execution record's read size
+const sampler_frame_minimum  0x58  status=proposed  -- sampler frame +0x58 minimum value
+const get_safe_pos_frame_output  0xc8  status=proposed  -- frame +0xc8: the output passed as second argument
+field frame_parent  0x130  status=proposed  -- radius frame +0x130 parent words; table +0x130 loading word (TABLE_RVA)
+const radius_frame_resolver_output  0x138  status=proposed  -- radius frame +0x138: the resolver's output slot
+const radius_frame_size  0x140  status=proposed  -- stack bound of the radius frame; sampler frame +0x140 parent return
+const sampler_frame_size  0x158  status=proposed  -- stack bound of the sampler frame
+const get_safe_pos_frame_parent_return  0x260  status=proposed  -- frame +0x260 parent return address
+const get_safe_pos_frame_saved  0x278  status=proposed  -- frame +0x278 saved frame (= third argument)
+const get_safe_pos_frame_arg5  0x288  status=proposed  -- frame +0x288 fifth argument (= fourth argument)
+const get_safe_pos_frame_size  0x290  status=proposed  -- stack bound of GetSafePos's frame
+const evaluate_random_range_return_sampler  0xc59951  status=proposed  -- return address in EvaluateRandomRange 0xc58da0 after its sampler call
+const evaluate_range_radius_return_random  0xc59b2f  status=proposed  -- return address in the radius function after its EvaluateRandomRange call (frame check)
+site create_position_call_transform  0xc6fb40  in=positional.world_position_outer  status=proposed  -- 16 bytes holding the outer's call of GetTransformRelativeTo (displacement at +9)
+const create_position_return_transform  0xc6fb4d  status=proposed  -- return address in the outer after its GetTransformRelativeTo call
+site create_position_call_radius  0xc6fb60  in=positional.world_position_outer  status=proposed  -- 16 bytes holding the outer's call of the radius (displacement at +11)
+const create_position_return_radius  0xc6fb6f  status=proposed  -- return address in the outer after its radius call
+const get_safe_pos_return_outer  0xc72905  status=proposed  -- return address in GetSafePos's evaluation after its call of the CreatePosition outer
+
+class script_event_handler
+pin on_gravidar_has_scanned  0xcb3da0  len=0x73  status=proposed  -- SHA-256 pin of its 115 bytes (7c63edce...)
+function construct  0xcaab00  pin=0  status=audited  -- comment only: called at constructor +0x65 (gives the instance its ID)
+rva assign_return  0xcaab18  status=proposed  -- return address: AssignNewID returns here in the ScriptEventHandler constructor
+function on_gravidar_has_scanned_cb3da0  0xcb3da0  pin=0  status=proposed  -- listener slot 224 for GravidarHasScannedEvent; the hook calls it directly as the original
+function on_object_signalled  0xcb7590  pin=0  status=audited  -- ScriptEventHandler::OnObjectSignalled
+field event_id  0x18  status=audited  -- the keyword ID of the event being handled (0: none)
+const on_gravidar_has_scanned_size  0x73  status=proposed  -- pinned length, 115 bytes
+const assign_call  0xcaab13  status=proposed  -- the E8 to AssignNewID in the ScriptEventHandler constructor
+
+class script_exec_state
+field program  0x10  status=proposed  -- the program the exec state runs
+field pc  0x18  status=proposed  -- AI note's PC
+field value_tag  0x38  status=proposed  -- the frame is the exec state's Value at +0x38
+field value  0x40  status=proposed  -- the Value's payload
+
+class script_execution
+field record  0x10  status=proposed  -- several +0x10 reads: execution record, script descriptor, string length, inline text, node chance
+field short  0x20  status=proposed  -- execution record +0x20 (must be 0); line 162: app-flag value 0x20
+field tag  0x28  status=proposed  -- execution record +0x28 tag; also the node +0x28 passed as CreatePosition's first argument
+field value  0x30  status=proposed  -- execution record +0x30 value (the context + 0xa8)
+const value_tag_context  0x66  status=proposed  -- value tag 0x66: the value is a script context
+
+class script_expression
+function evaluate_random_range  0xc58da0  status=proposed  -- pin 3224 bytes; Scripts::EvaluateRandomRange
+pin evaluate_random_range_sampler_call  0xc5994c  len=0x5  in=evaluate_random_range  status=proposed  -- pin 5 bytes; call into the sampler inside EvaluateRandomRange
+function evaluate_radius  0xc59b00  status=proposed  -- pin 216 bytes; radius evaluation hooked by world_position
+const kind_variable  0x54  status=proposed  -- declaration word 4 of the find result
+const kind_find_result  0x5b  status=proposed  -- declaration word 0 of the find result
+
+class script_load
+function rotation_read  0x49cbb0  status=proposed  -- fingerprint, 0x22b bytes
+function position_read  0x492ce0  pin=0  status=proposed  -- builds a position from the saved text
+site read_position_ref_call_site  0xcc089f  kind=call  target=0x492ce0  status=proposed  -- the call of the position <ref> reader in the load
+site read_rotation_ref_call_site  0xcc08b0  kind=call  target=0x49cbb0  status=proposed  -- the call of the rotation <ref> reader in the load
+
+class script_module
+field name  0x18  status=proposed  -- the script module's name string
+
+class script_node
+field type  0x8  status=proposed  -- an MD action node's type word (read at +8)
+field chance  0x10  status=audited  -- node chance (u32)
+const read_size  0x14  status=proposed  -- bytes of the action node read by the guard
+slot execute  24  status=proposed  -- slot 3: the node's Execute
+field argument  0x28  status=proposed  -- the action node +0x28 passed as first argument
+field declaration  0xf0  status=proposed  -- the action node's result declaration
+const type_conversation_menu  0x7f0  status=proposed  -- node type of the conversation's own open_menu (MDP_CONV_MENU, line 63)
+
+class script_parameters
+function parameter_find  0x622980  pin=0  status=proposed  -- (table, &category, &name) -> where the parameter's value lies, NULL none; pinned 0xfa bytes
+const string_signal_leavechair  0x2ac2468  status=proposed  -- .rdata string "signal_leavechair"
+const string_npcstatemachine  0x2ac2480  status=proposed  -- .rdata string "npcstatemachine" (the parameter category)
+const string_signal_pilotreturntochair  0x2b4a778  status=proposed  -- .rdata string "signal_pilotreturntochair"
+
+class script_program
+field end  0x8  status=proposed  -- end of the node pointer list
+
+class script_property
+rva player_property_first  0x1548b0  status=proposed  -- first of the player keyword's property readers 0x1548b0..0x1548f0 (comment only)
+site evaluate_keyword_property_fullscreen_menu_pin  0xcdaa55  in=scripts.evaluate_keyword_property  status=proposed  -- pinned, 64 bytes around MDM_SITE (MDM_PIN, MDM_PIN_SHA)
+site evaluate_keyword_property_fullscreen_menu_site  0xcdaa75  in=scripts.evaluate_keyword_property  status=proposed  -- the call to 0x8cd710 for player.isinfullscreenmenu (MDM_SITE)
+
+class script_save
+function position_write_attributes  0x1369c0  pin=0  status=proposed  -- writes a position's attributes
+function rotation_write_attributes  0x136bc0  pin=0  status=proposed  -- writes a rotation as yaw/pitch/roll degrees (only attributes >= 0.0001 from default)
+site write_position_ref_call_site  0xcbede9  kind=call  target=0x1369c0  status=proposed  -- the call of the position <ref> writer in the save
+site write_rotation_ref_call_site  0xcbee23  kind=call  target=0x136bc0  status=proposed  -- the call of the rotation <ref> writer in the save
+
+class script_value
+function copy  0x325610  status=proposed  -- pin 144 bytes; small value helper (17 callers)
+function release  0x3256a0  status=proposed  -- pin 144 bytes; small value helper (15 callers)
+function to_number  0xccd920  status=proposed  -- pin 76 bytes; called by EvaluateRandomRange and ApplyOperator
+function format  0xcd4760  status=proposed  -- pin 800 bytes; called by the debug text actions
+function copy_d199b0  0xd199b0  pin=0  status=proposed  -- (out, value) -> a copy of a script value; pinned 0x80 bytes
+const kind_component_3  0x3  status=proposed  -- typed value kind of the assigned result
+const kind_component  0xa  status=proposed  -- script value kind 10 = a component
+const tag_position  0x63  status=proposed  -- Value tag of a position (payload +0x20)
+const tag_context  0x66  status=proposed  -- Value tag of an AI script context
+field ai_context_offset  0xa8  status=proposed  -- a context Value's payload is the AI context plus this (Linux 0xa0)
+
+class script_value_table
+function clear  0xcbdc30  pin=0  status=proposed  -- clears the cue table at the end of Save (two callers)
+field node_type  0x20  status=proposed  -- node: value type
+field node_pointer  0x28  status=proposed  -- node: the value pointer
+field node_ordinal  0x30  status=proposed  -- node: the save ordinal
+const type_cue  0x5c  status=proposed  -- value type of an MD cue in the table
+site clear_entry_site  0xcbdc30  in=clear  status=proposed  -- one-shot int3 at the table clear entry during the join save
+global instance  0x31be0c0  status=verified  -- the save-time script value table (a tree: root +8, leftmost +0x20, size +0x28)
+
+class scripts
+function script_find_candidates  0xc5f680  status=proposed  -- pin; 1393 bytes, atlas size 1391
+function script_fn_cd3d60  0xcd3d60  status=proposed  -- pin, whole
+pin active_mission_waypoint_record_call  0xcd7f7e  len=0x2b  status=proposed  -- pin 0x2b bytes: mov rcx,[manager]; call; test; je; mov rcx,rax; call 0xb61d90 (sha 3ba6568a283b83ed...)
+function find_store_result  0xd2ab50  status=proposed  -- the shared helper of the Find and Count script actions that stores their result list
+function script_fn_d34980  0xd34980  status=proposed  -- pin
+function evaluate_seed_attribute  0xc588b0  pin=0  status=proposed  -- Scripts::EvaluateSeedAttribute
+function evaluate_keyword_property  0xcd5910  pin=0  status=proposed  -- comment only: Scripts::EvaluateKeywordProperty (player.* keywords)
+function read_expression_d1e810  0xd1e810  pin=0  status=proposed  -- expression reader used by many action constructors
+function read_expression_d2a1b0  0xd2a1b0  pin=0  status=proposed  -- expression reader used by Create*Action constructors
+site disable_travel_mode_action_call  0xbe3eba  kind=call  target=0x6d9600  status=proposed  -- call the disrupt in Scripts::DisableTravelModeAction
+site force_start_travel_mode_action_call  0xbe4182  kind=call  target=0x6d8bf0  status=proposed  -- call StartTravelMode in Scripts::ForceStartTravelModeAction
+site active_mission_waypoint_record_call_cd7f85  0xcd7f85  in=evaluate_keyword_property  status=proposed  -- call 0x5ea3c0 (e8 rel32) inside player.activemissionwaypoint; redirected to our record
+site md_timewarp_available_site  0xcdb132  in=evaluate_keyword_property  kind=call  target=0x72ced0  status=verified  -- Scripts::EvaluateKeywordProperty: player.timewarp.available calls CheckCanActivateSeta, to our stub
+site script_action_11fbfe0_stop_travel_call  0x11fc09e  kind=call  target=0x6d9190  status=proposed  -- call the stop in a script action (0x11fbfe0)
+site script_action_120bca0_stop_travel_call  0x120f924  kind=call  target=0x6d9190  status=proposed  -- call the stop in a script action (0x120bca0)
+global current_exec_state  0x38f4c60  status=audited  -- Scripts::g_CurrentExecState

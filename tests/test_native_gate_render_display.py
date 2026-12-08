@@ -1,9 +1,10 @@
-"""native_gate_render_camera / native_gate_render_motion (lockstep_render_display.h): probe arming after the
+"""native_gate_render_camera / native_gate_render_motion (presentation/render/render_display.h): probe arming after the
 render-only frames, refusals, status and per-frame rows, and the option checker. The display transforms
-themselves are tested in C (test_lockstep_render_display.h); nothing here runs X4."""
+themselves are tested in C (presentation/render/tests/test_render_display.h); nothing here runs X4."""
 from pathlib import Path
 import sys
 import unittest
+from native_text import code, module  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_native_gate_probe as probe
@@ -126,14 +127,14 @@ class RenderDisplayOptionTests(unittest.TestCase):
         self.assertEqual(self.failures(self.BASE+'X4LAN_CONFIG.native_gate_render_camera = true\nX4LAN_CONFIG.native_gate_render_display_rows = true\n'), [])
 
     def test_the_rule_reads_the_gate_and_probe_values(self):
-        source = (ROOT/'src/native/engine/lockstep_render_display.h').read_text()
+        source = module(ROOT/'src/native/engine/presentation/render/render_display.h')
         self.assertIn('#define RDISP_STOP_REASON 183u', source)
         self.assertIn('"extrapolate"', source)
         self.assertIn('"interpolate"', source)
-        lua = (ROOT/'src/native/engine/lockstep_render_display_lua.h').read_text()
+        lua = (ROOT/'src/native/engine/presentation/render/lua/render_display_lua.h').read_text()
         for name in ('render_camera', 'render_motion', 'render_display_rows', 'render_display_status', 'render_display_row'):
             self.assertIn('lua_'+name+'(lua_State', lua)
-            self.assertIn('METHOD('+name+')', (ROOT/'src/native/engine/lockstep_gate.c').read_text())
+            self.assertIn('METHOD('+name+')', (ROOT/'src/native/engine/core/gate.c').read_text())
         self.assertIn("mode=='extrapolate' or mode=='interpolate'", probe.SOURCE)
 
 
@@ -148,7 +149,7 @@ SMOOTH_MOCKS = DISPLAY_MOCKS + """
 
 
 class RenderSmoothProbeTests(unittest.TestCase):
-    """native_gate_render_radar / native_gate_render_shots (lockstep_render_radar.h, lockstep_render_shots.h): armed after
+    """native_gate_render_radar / native_gate_render_shots (presentation/render/render_radar.h, presentation/render/render_shots.h): armed after
     the render stages, before the boot; refusals; the status rows. The stages themselves are tested in C."""
     setUp = probe.SnapshotProbeTests.setUp
     MOTION = "X4LAN_CONFIG.native_gate_render_fps=60;X4LAN_CONFIG.native_gate_render_motion='interpolate';X4LAN_CONFIG.native_gate_bullet_rng=true;"
@@ -273,24 +274,24 @@ class RenderSmoothOptionTests(unittest.TestCase):
         self.assertEqual([f['bits'] for f in found], [['native_gate_render_fps']])
 
     def test_the_rules_read_the_gate_and_probe_values(self):
-        radar = (ROOT/'src/native/engine/lockstep_render_radar.h').read_text()
-        shots = (ROOT/'src/native/engine/lockstep_render_shots.h').read_text()
+        radar = module(ROOT/'src/native/engine/presentation/render/render_radar.h')
+        shots = module(ROOT/'src/native/engine/presentation/render/render_shots.h')
         self.assertIn('#define RRADAR_STOP_REASON 230u', radar)
         self.assertIn('#define RSHOT_STOP_REASON 231u', shots)
         for word in ('"rotate"', '"observe"'):
             self.assertIn(word, radar)
         for word in ('"lead"', '"motion"', '"probe"'):
             self.assertIn(word, shots)
-        lua = (ROOT/'src/native/engine/lockstep_render_display_lua.h').read_text()
-        gate = (ROOT/'src/native/engine/lockstep_gate.c').read_text()
+        lua = (ROOT/'src/native/engine/presentation/render/lua/render_display_lua.h').read_text()
+        gate = (ROOT/'src/native/engine/core/gate.c').read_text()
         for name in ('render_radar', 'render_radar_status', 'render_shots', 'render_shots_status', 'render_clock'):
             self.assertIn('lua_'+name+'(lua_State', lua)
             self.assertIn('METHOD('+name+')', gate)
-        self.assertIn('rradar_check()) {finish(RRADAR_STOP_REASON)', gate)
-        self.assertIn('rshot_check()) {finish(RSHOT_STOP_REASON)', gate)
+        self.assertIn(code('rradar_check()) {finish(RRADAR_STOP_REASON)'), code(gate))
+        self.assertIn(code('rshot_check()) {finish(RSHOT_STOP_REASON)'), code(gate))
         self.assertIn("mode=='rotate' or mode=='observe'", probe.SOURCE)
         self.assertIn("mode=='lead' or mode=='motion' or mode=='probe'", probe.SOURCE)
-        display = (ROOT/'src/native/engine/lockstep_render_display.h').read_text()
+        display = module(ROOT/'src/native/engine/presentation/render/render_display.h')
         self.assertIn('"gap"', display)
         self.assertIn('"steady"', display)
         self.assertIn('"smooth"', display)

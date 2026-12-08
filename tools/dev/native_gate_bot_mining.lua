@@ -34,9 +34,9 @@
 --         readings: the next way.
 -- All ways tried: they start again from the first.
 --
--- Lockstep: the calls are a person's: SetAllTurretModes (the UI replay's flight family, lockstep_ui_replay.h),
+-- Lockstep: the calls are a person's: SetAllTurretModes (the UI replay's flight family, presentation/ui/replay/ui_replay.h),
 -- SetSofttarget, StartAutoPilot / StopAutoPilot, the throttle keys and the aim assist (ctx.close_in, ctx.guns), the loot
--- magnet as the stock input state LOOTMAGNET (0x50, in the stock replay set: lockstep_pilot_stock.h
+-- magnet as the stock input state LOOTMAGNET (0x50, in the stock replay set: players/input/pilot_stock.h
 -- pstk_replay_states), and the Lua CreateOrder (the orders family's wrapper in native_gate_ui_replay_core.lua; the
 -- menu entry InteractMenu.orderMining is K.UNBLOCKED). Everything else is read only.
 -- State (ctx.state): mining_* fields. Row words: 'mine <ware> fly|order ...', 'mine asteroid=<id> ...', 'mine release'.
@@ -61,7 +61,7 @@ M.BOT_MINING_WARES={'ore','silicon','ice','nividium','hydrogen','helium','methan
 -- X4's objective types (GetActiveObjectiveType) of a harvest: objective.pickup (rml_harvest_resources.xml) and
 -- objective.collect (the playbooks of Increase_Portfolio); '' when the reader read none (the text decides then).
 M.BOT_MINING_OBJECTIVES={pickup=true,collect=true}
-M.BOT_MINING_KEY_MAGNET=0x50          -- the stock input state LOOTMAGNET (lockstep_pilot_native.h)
+M.BOT_MINING_KEY_MAGNET=0x50          -- the stock input state LOOTMAGNET (players/input/pilot_native.h)
 M.BOT_MINING_MODE='mining'            -- the turret modes of the docked menu's dropdown (Helper's turret modes)
 M.BOT_MINING_MODE_AFTER='defend'      -- the player faction's default mode (menu_playerinfo's reset)
 M.BOT_MINING_ANCHOR_RANGE=40000       -- metres: an asteroid farther from the ship is no anchor

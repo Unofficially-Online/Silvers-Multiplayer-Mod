@@ -1,4 +1,4 @@
-"""The running build's RVA of a 9.00 RVA, for the checkers of native evidence (as the gate's x4_rva, lockstep_builds.h).
+"""The running build's RVA of a 9.00 RVA, for the checkers of native evidence (as the gate's x4_rva, x4/builds.h).
 
 The evidence of a native test or a live run names X4 9.00 RVAs (the sources' constants, and X4R() of pointers) and
 raw pointers of the running image. A checker that compares a raw pointer with image + a 9.00 RVA asks this map for the
@@ -14,7 +14,7 @@ import re
 import struct
 from pathlib import Path
 
-TABLE = Path(__file__).resolve().parents[2] / 'src/native/engine/lockstep_build_table.h'
+TABLE = Path(__file__).resolve().parents[2] / 'src/native/engine/x4/build_table.h'
 
 
 def pe_timestamp(path):

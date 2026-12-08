@@ -1,6 +1,6 @@
 """Routes for native_gate_phantom_players, picked from a session save.
 
-A phantom player is one more view point of the session (lockstep_view_points.h): it rides one object of its route and
+A phantom player is one more view point of the session (determinism/attention/view_points/view_points.h): it rides one object of its route and
 moves to the next every `hop` ticks. This tool reads a save (.xml or .xml.gz), lists the ships that fly free in space
 (not docked) with the sector they are in, and gives each phantom player a route of `--stops` ships in different
 sectors, so that its hops take it in and out of sectors. The choice follows `--seed` alone: the same save and

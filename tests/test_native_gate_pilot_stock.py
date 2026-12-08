@@ -1,13 +1,13 @@
-"""Stock piloting (lockstep_pilot_stock.h, stop reason 155): slot 1 flies through X4's own player
+"""Stock piloting (players/input/pilot_stock.h, stop reason 155): slot 1 flies through X4's own player
 control path on every client from client 1's recorded stock dispatch stream; with
-native_gate_pilot_stock_slots = 'all' slot 2 too, from client 2's (lockstep_pilot_slots.h, stop
+native_gate_pilot_stock_slots = 'all' slot 2 too, from client 2's (players/slots/pilot_slots.h, stop
 reason 161: slot 2's own player and PlayerController in a slot scope on every client).
 
 Covers the probe (two synthetic clients under LuaJIT with the real probe and input multiplexer and
 a mocked gate: arming, the 'stock' section, staging and receipts), the sandbox builder's
 --controls stock block and the option checker's stock rules. The native half (record codec,
 capture, staging, replay, SPACE split, cursor, settings fingerprint, pins) is tested in C:
-src/native/engine/test_lockstep_pilot_stock.h through test_lockstep_gate.c."""
+src/native/engine/players/input/tests/test_pilot_stock.h through core/tests/test_gate.c."""
 import math
 import contextlib
 import importlib.util
@@ -526,7 +526,7 @@ class StockBuilderTests(unittest.TestCase):
         stock, default = config_args('--controls', 'stock'), config_args()
         self.assertEqual([line for line in default if line not in stock], ["X4LAN_CONFIG.native_gate_pilot_device = {'kbm','xinput'}"])
         self.assertEqual([line for line in stock if line not in default], [
-            "-- stock piloting: lockstep_pilot_stock.h (stop reason 155); slot 1 flies through X4's own controls on every client",
+            "-- stock piloting: players/input/pilot_stock.h (stop reason 155); slot 1 flies through X4's own controls on every client",
             'X4LAN_CONFIG.native_gate_pilot_stock = true',
             "X4LAN_CONFIG.native_gate_pilot_capture_source = {'stock','device'}",
             "X4LAN_CONFIG.native_gate_pilot_device = {false,'xinput'}"])

@@ -39,7 +39,7 @@ LOCKSTEP-LINUX-MAP-20261029.tsv (total / mapped), and mapped sites still need ch
    Windows: tick 60 from ~1,750-2,000 to ~300-370.
    Sites: 9 / 4, plus the release site (0x12125e3 -> 0x1a23be0, manager+0x70, known) and the
    done semaphore. To find on Linux: SyncThreadGameTime, the budget store, the batch vectors.
-   Reuses: the walk, sort and stamp hash of lockstep_path_determinism.h.
+   Reuses: the walk, sort and stamp hash of determinism/navigation/path_determinism.h.
 
 2. Hazard region damage (native_gate_region_rng = 'key')
    Evidence: 357 objects, 81% of the health difference, one sector.
@@ -176,7 +176,7 @@ the watch changes thread timing, so its census does not count): on every one of 
 one client has a draw the other has not, and only two call chains are ever one-sided, of about 23,000 draws:
   U::NavigationController::vfunc33 0xea77f0 (draw at 0xea7982, from U::Positional::Move)   25 of 25, first tick 34
   PeriodicAttentionRefresh 0x6d1ff0 (draw at 0x6d206d, from U::Object::Move)              49 of 113, first tick 47
-Both are known on Windows: lockstep_attention.h (each object's next due is left at a value from that client's loading
+Both are known on Windows: determinism/attention/attention.h (each object's next due is left at a value from that client's loading
 frames) fixed by native_gate_attention_all with attention_rng or initial_refresh, and the nav refresh draws keyed by
 native_gate_nav_rng. win-sub4 has neither, Linux has neither ported (gate_nav.h aligns the deadlines, not the draws).
 With the nav deadlines aligned the Linux word first parts at tick 46-47 (runs 24, 24L, 25L), Windows' first attention
@@ -244,7 +244,7 @@ follow at 1860 and 1920. Non-timing stays at 21-32 objects through 4080, then gr
 TEMPZONE ORDER (ready-to-build notes, not built)
 The 1788 swap is Windows' warp/transit family (LOCKSTEP-CENSUS-20261028.txt): the pathing job threads race for the one
 pending-tempzone slot, so which ship gets the next zone, and where it is centred, depends on thread timing. Windows'
-native_gate_tempzone_order 'order' (lockstep_tempzone_order.h, stop reason 144) parks the slot at the pass release,
+native_gate_tempzone_order 'order' (determinism/navigation/tempzone_order.h, stop reason 144) parks the slot at the pass release,
 records the lookups that find no zone, and after the join grants the smallest request by (sector key, position) on
 the MoveWorker. The Linux twin is on hold until the class C decision; these are its sites, read on the executable.
   zone request      0x12981b0, Windows FUN_140785db0, in Itanium order: rdi the returned reference, rsi the sector,
@@ -356,7 +356,7 @@ Results so far (approved as measurement only, no port):
       - The followers 0x7dcd0 and 0x7ddb8, tick 2: the model is equal on entry, but four agent parameters already differ
         by 1 ulp in every slot copy (+0x0 263.9727, +0x4 403.0438, +0x8/+0xc 62.3196, +0x11c/+0x120 1583.836).
         They are computed outside the step, before tick 2: the flight parameter refresh (Windows 0xea1e80 per
-        lockstep_motion_watch.h, Linux twin not located) or the load. A second function with class C.
+        diagnostics/watches/motion_watch.h, Linux twin not located) or the load. A second function with class C.
       - 0x7dd7c, tick 2: the step's output is equal on both platforms; its census difference at tick 2 (rotation)
         comes from code after the step. Its one differing agent word (+0x5c) also differs between the two Windows
         clients, so it is not an input (uninitialised or padding).
@@ -393,7 +393,7 @@ the same work includes. The tick census gives a stopping test at every step, so 
 starting with the motion path that parts first (the Linear step and the flight parameter refresh).
 
 OPTION B SLICE 1: THE FLIGHT PARAMETER REFRESH (shadow, 30 October 2026)
-native_gate_fp_redirect = 'shadow' (lockstep_fp_redirect.h; Windows lockstep_fp_redirect_win.h, Linux
+native_gate_fp_redirect = 'shadow' (determinism/float/fp_redirect.h; Windows determinism/float/fp_redirect_win.h, Linux
 linux/gate_fp_redirect.h): the native refresh (Windows 0xea1e80, Linux 0x14378c0) runs unchanged; hooks on its getter
 and M calls capture the inputs, and our strict C recomputes slot +0x0, +0x4 and +0x24 after it and compares them
 per field (max ulp, calls differing, calls compared). Default off, writes nothing; a lost hook site stops with 179.

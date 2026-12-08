@@ -1,0 +1,62 @@
+# Pilot helm: history
+
+The module: `players/slots/pilot_helm.h`, part of pilot_foot_slots' pass. Newest last.
+
+## 27 Nov: player 2 flew a destroyer from inside its NPC pilot's chair
+
+Slot 2 was given a saved destroyer whose NPC pilot sat in the chair. Player 2 flew it from inside that chair: the NPC
+stayed seated, its order scripts kept the ship, and client 2's view had the NPC's legs above it. A session hull made by
+MD has no pilot, so no session had shown it.
+
+What X4 does for its own player (9.00; MD md/npc_state_machines.xml, libraries/parameters.xml):
+- The chair, taken: U::ControlPositionAction's execute (`0x35b8a0`, the click on a seat or "Take Command of Ship"),
+  for the pilot position (type 7: `0x8d3f60` of the pilot position), asks the component the seat belongs to for the
+  entity in it: `0x456160(ship, &out, 7)` for a ship's own seat, `0x771600(room, &out, 7)` for a room's (a class 0x54
+  component: an L or XL ship's bridge, its commander's terminal). None: `0x716670` seats the player. An entity: when
+  the ship's current order is critical and not the player's to cancel (ship `+0x4b0..+0x4b8` orders, `+0x4e0` the
+  current one: state `+0x20` == 6, its definition `+0x10` -> `+0x115` == 0) or `0x44f710` (a control entity at the
+  post `0x38f4df8`) says so, the entity speaks line 0x13a3 and nothing else happens. Otherwise, for an NPC (class
+  0x48): its room slot is let go (`0x55b5d0`), the player takes over that slot's reservation, and the NPC is signalled
+  npcstatemachine.signal_leavechair ('npc__leave_post'): `0x622980(config +0x5300, "npcstatemachine",
+  "signal_leavechair")` -> `0xd199b0` (the value) -> `0x9cb6f0` (U::ObjectSignalledEvent, 0x30 bytes) ->
+  PostEvent(NPC, event, now, immediate). The player is NOT seated by that click; the next one seats it in the empty
+  chair.
+- The NPC's side: MD's state machine (STATE_ai_pilot_leave_post): deactivate_chair_steering on the chair, the NPC's
+  order scripts aborted, busy, a walk to the control room's transporter waypoint (or a service slot within 20 m),
+  hidden there when that is no NPC slot. A busy pilot is no control entity of the ship (`0x44d680` asks the entity's
+  `+0x1c50(1)`), so the ship is the player's alone.
+- A start, a load: the player seated by the start seat (`0x7142a0` -> `0x716670`) in a ship whose pilot also controls
+  it: MD's ENTER_ai_pilot / STATE_ai_pilot_at_post send that pilot to leave_post.
+- A teleport: Player::vfunc76 (`0x7052f0`) into a ship's seat refuses the seat while `0x44f2d0` finds an aipilot
+  control entity; MD that hands the player a crewed ship signals 'npc__leave_post' first.
+- The stand-up: `0x716e20` from the pilot position of a ship (class 0x75) signals its aipilot entity (`0x44f380`)
+  npcstatemachine.signal_pilotreturntochair ('npc__return_to_post', `0x717159..0x7172d5`) before the placement. MD
+  walks it back to the chair (activate_chair_steering), not busy: its order scripts run again and the ship is its. The
+  same signal goes to the ship a teleport leaves and, from MD, to player 1's last ship.
+
+For slots 2..N none of it ran: the gate seats P_k itself (P_k is no member of the component tree), MD's tests compare
+with player.controlled (player 1's), and `0x716e20` never runs for P_k.
+
+## The fix
+
+Every step on every client at the same tick, decided in slot k's scope from simulation state only:
+- seat (a seat at the controls: the session's seat at take-1, a late enrollment, a respawn, the way home; a docked
+  ship's seat too, not the board's stand-up seat): the NPC in the pilot seat, else an aipilot control entity at work,
+  is signalled to leave, as MD does for X4's own player seated beside it. The seat itself stays (a session handover
+  cannot wait).
+- sit down (the seat click and Ctrl+D of a walking slot): X4's click. The NPC in the seat is signalled to leave and the
+  slot stays on foot (counted waited); its next sit-down takes the empty chair. A critical order keeps the NPC and the
+  slot as they are (counted refused; the NPC's line is not spoken). An aipilot control entity outside the seat is
+  signalled to leave and the slot sits.
+- get up (before the placement): the stand-up's signal to the ship's aipilot entity.
+
+Not done for P_k: the click's room-slot reservation for the player (P_k is no member of the tree, and a reservation
+would reconnect it: stop 185 slot_moved); MD's own leave_post moves the NPC's slot itself.
+
+The signal is posted outside every scope, right after the slot's scope is left in the same pass: the NPC's state
+machine is everybody's script, and X4's own click posts it in the canonical frame. A joiner's rebuild of a seat its
+save holds posts nothing: the save holds the NPC's state.
+
+The NPC lookup also asks the room's seat: live, on a destroyer's bridge, X4's click on the commander's terminal with
+the returned pilot there sent it away and did not seat the player; the ship's own lookup alone never finds a bridge's
+commander.

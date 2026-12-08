@@ -3,7 +3,9 @@
 static unsigned motion_test_find_calls, motion_test_lose_on_find;
 static void *motion_test_find(void *map, uint64_t runtime, unsigned mode, unsigned zero) {
     ++motion_test_find_calls;
-    if (motion_test_find_calls == motion_test_lose_on_find) return NULL;
+    if (motion_test_find_calls == motion_test_lose_on_find) {
+        return NULL;
+    }
     return wt_find(map, runtime, mode, zero);
 }
 static void motion_test_reset(void) {
@@ -12,8 +14,9 @@ static void motion_test_reset(void) {
     motion_test_find_calls = motion_test_lose_on_find = 0;
     wscen_build(wt_linux_layout());
     wt_reset_identities();
-    for (unsigned index = 0; index < WSCEN_IDENTITIES; ++index)
+    for (unsigned index = 0; index < WSCEN_IDENTITIES; ++index) {
         assert(world_identity_record(wscen_saved_runtime[index], wscen_saved[index]));
+    }
     world_identity_sealed = 1;
     wt_map_slot = wscen_agent;
     world_component_map = &wt_map_slot;
@@ -30,7 +33,8 @@ static void test_world_motion_watch(void) {
     assert(!world_motion_configure("000000000000004d,", 17, 1, 2));
     assert(!world_motion_configure("0000000000000abc", 16, 1, 2));
     const char four_ids[] = "000000000000004d,000000000000004e,000000000000004f,0000000000000050";
-    const char five_ids[] = "000000000000004d,000000000000004e,000000000000004f,0000000000000050,0000000000000051";
+    const char five_ids[] =
+            "000000000000004d,000000000000004e,000000000000004f,0000000000000050,0000000000000051";
     assert(!world_motion_configure(five_ids, sizeof(five_ids) - 1, 1, 2));
     assert(world_motion_configure(four_ids, sizeof(four_ids) - 1, 1, 2) && world_motion_count == 4);
     motion_test_reset();
@@ -58,7 +62,8 @@ static void test_world_motion_watch(void) {
     assert(world_hash_scans == scans && world_hash_failures == failures && world_hash_alive == alive &&
            world_hash_tick == census_tick && world_hash_changes == changes && world_hash_stage == stage &&
            world_hash_class_unknown == class_unknown && world_hash_motion_unknown == motion_unknown &&
-           world_hash_parent_unknown == parent_unknown && !memcmp(previous_cache, &world_leaf_digests, sizeof(previous_cache)));
+           world_hash_parent_unknown == parent_unknown &&
+           !memcmp(previous_cache, &world_leaf_digests, sizeof(previous_cache)));
     assert(world_motion_samples == 1);
     wscen_step(2); /* physical bank swap + cursor remap preserves canonical bytes */
     assert(world_motion_capture(2) && motion_test_find_calls == 4);

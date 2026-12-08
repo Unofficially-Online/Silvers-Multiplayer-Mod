@@ -1,0 +1,143 @@
+# Traffic rows: history
+
+What was found, and why the code is the way it is. Module: `src/native/engine/determinism/attention/traffic_rows.h`
+(before the move `lockstep_traffic_rows.h`; groups traffic_rows and traffic_pass of the region camera). Newest last.
+
+## 2026-10-30: who queues mass traffic ships (rows, diagnostic)
+
+A traffic object's queue (pending tree `+0x290`, count `+0x2b8`) is what Zone::Move's `0x8be450` makes real ships of
+(`0x8bfb40`). In a two-client tour one ship appeared on client 1 alone at tick 208, also with traffic_views = 'block', so
+not (only) the render pass's late queue. The writers of a queue: the render pass `0x8aba40` (late `0x91eec0`; early,
+inline at `0x8abf46`, for a tracked member), Zone::Move's `0x82d680` -> `0x8bd190` (when the zone's `+0x520` is set),
+the switch-on lane builds (`0x8aacb0` -> `0x8ad220`), U::Player::vfunc10 and `0x71bac0` -> `0x8c4550`, and the event
+listener `0x82d040` -> `0x8bce50`.
+
+Rows (policy rows; key: the traffic object's station or zone, as the policy rows key traffic objects):
+- site 10a: the render pass queues a tracked member early (the jump at `0x8abf2d`): a = its MassTrafficID's low 32 bits;
+- site 10b: the render pass's late queue (`0x8ac5af`): a = the record's ID, low 32 bits;
+- site 10c: a queue grew inside Zone::Move's `0x82d680` (`0x834c95`): a = before, b = after, pend = the object's ordinal;
+- site 10d: a queue grew since the last Zone::Move, outside it (seen at `0x834ca9`): a, b, pend as 10c;
+- site 10e: queue growth inside the traffic pass.
+A network's objects: `+0x40`, then `+0x370` entries at `+0x48` (inline when `+0x368` is 100). The last count per
+object is kept in a table by object pointer (local addresses, never logged). A tour then showed client 1 alone, at tick
+195, two 10a rows and at 196 a 10d row a=0 b=2, the ship at 196: the render pass's early queue of a zone client 1
+renders.
+
+## 2026-10-30: the traffic pass (group traffic_pass; native_gate_traffic_views = 'observe' | 'view')
+
+The render pass's traffic update for every view point, from the simulation, the same on every client. `0x8aba40`
+writes four things the simulation reads: the late queue (`0x91eec0`, a member near a player view), the early queue (a
+tracked member in its lane window, any rendered zone), the placement of real traffic ships on their lane (`0x6e59b0`,
+two calls) and their collision-ignore pairs (`0x8c0180`).
+
+The pass runs at `0x834ca9`, after the native check and the rows: for every view point latched in the zone's sector
+(slot order), `0x82f1e0(network, zone, view)` with a view whose `[0]` is an eye at the anchor's origin (zeros), `[1]` the
+view point, and `+0x90` the camera that `0x82f1e0`'s loads find (a player view: the cutscene manager's `+0xb0`, else
+the universe's `+0x3d0`, the stand-ins when routed). Zone::vfunc693 calls `0x82f1e0` for every zone it renders, before
+its attention limit (8, for the fields); a tour with that limit here visited the view points' own zones only and never
+the zone of the render pass's early queue (no pass early, no placement), so the pass takes every zone of a view
+point's sector. `0x82f1e0`'s own zone test (`0x83ef20`, routed) keeps the range. Inside that call: `0x3dde10` (three
+calls; it reads the published view banks) is answered with the simulation's relative transform at the thread's game time
+in the common cluster, and `0xfb36d0` (instances) is skipped.
+
+`0x8aba40` also keeps the object's last update time (`+0xe8`, stored at `0x8acc97`): a member whose window began since
+then runs the behaviour's slot-16 hook (`0x8abd76`, welding and build effects) and raises its MassTrafficID's times (the
+maximum, at `0x8abe13`).
+- 'observe': the pass writes nothing it can avoid (queues answer "not queued", placement, filters and the hook skipped,
+  `+0xe8` put back); the render pass is untouched; the raised times are the same maxima the render pass writes for the
+  zones it renders. Rows 10a/10b carry b=2 for the pass's would-be queue.
+- 'view' (with traffic_views = 'block' routing, so render views are never player views): the pass writes all of it, the
+  hook's effects included, on the simulation thread; the render pass's early queue, placement and filters are skipped,
+  and as the pass has already moved `+0xe8` to the frame's time, the render pass's hook and raised times find nothing
+  new: it only draws.
+Not covered: a zone a client renders but no pass visits (attention below 8 in the simulation). No RNG is drawn by any
+of these.
+
+## 2026-11-10: every zone's mass traffic restarts in the same tick at a join
+
+A zone's traffic members are not in a save: the session's have run since its start, a joiner makes its own at its load,
+and nothing shows it until a player is near and tracked members become ShipExtraSmall. In a hot join five ticks after
+the handover the pass queued nine members with IDs from 2142 on the session and eight from 2169 on the joiner. X4 has its
+own restart: a traffic object with the byte `+0x28c` set (`0x831319` sets it) is switched off and on again by the next
+traffic update (`0x831a3e` / `0x831aa3`: `0x8aae20` then `0x8aacb0`, which clears it), its lane network built anew. In
+the Zone::Move of the restart tick (set by the join at the boundary after T+1) every active traffic object (`+0x1d0`)
+of every network gets the byte, so the synced pass after that frame rebuilds them all, on every client from the same
+world and the same keyed draws. Zone::Move holds g_MassTrafficLock there and the pass is joined. Status
+rebuild=tick:objects:networks.
+
+The same day: a policy row where the traffic pass places each traffic ship (site 10f, diagnostic).
+
+## 2026-11-11: the camera step's phase at the restart
+
+The same tick also puts every traffic object's camera step back to its first: `0x8ab1e0` runs it when the pass's time
+has passed the last one (`+0x248`) by 0.2 s, and a new object starts at -1.0. The restart kept that time, so the
+session's objects kept the phase of their first switch-on and a joiner's had its own (the host's zone: every eight ticks
+from 3250 on the session and from 3252 on the joiner); with -1.0 written the steps fall on the same ticks. Active or
+not: an object switched on later starts from -1.0 too.
+
+What a switch-on built is dumped as policy rows (diagnostic, in 'view'; written by the region camera's activation for
+an object that went from off to on): site 113 the thread's random word (TLS `+0x318`) when X4's switch-on returns (a =
+low half, b = high half); site 117 a = the number of lanes (`+0x230..+0x238`, pointers), b = the number of member
+entries (`+0x268..+0x270`, 0x28 bytes each), pend = the low half of `+0x160`; site 116 one row per lane: pos = its start
+(`+0x10`), a = its ordinal, b = a fold of its end (`+0x20`, three floats), pend = the dword at `+0x110` (float bits 15,
+20, 40, 100 seen). Why: after a far-sector join the zone of the joined player's start switches its traffic on in the
+same tick on both sides, from the same eight docks and the same random word, and the session built 942 lanes where the
+joiner built 909 (the fight start, five runs; the first 431 lanes equal, the rest connect other waypoint pairs inside
+the stations); the camera step right after then spawned the lanes' members with 604 against 654 draws, and one XS ship
+more appeared on the joiner. Tried without effect and taken out again: the build's eleven inline loads of a cached
+parent (object + 0xe0 + bank * 0x80) read as the live parent, its three calls of `0x3dde10` answered from the
+simulation, and the thread marked as one with a view (TLS `+0x314`) for the build; with them the build's transform calls
+were the same 482 on both sides and the lanes were still 942 and 909. So the difference is not in the published view
+caches the build reads directly; open: where a station's waypoints or their pairing come from.
+
+## 2026-11-18: the arrival test of a real traffic ship (site 113, diagnostic)
+
+The temp-component update `0x8be450` asks whether a real traffic ship is at its member's place (within 10 m; only then
+can it leave: RemoveTempComponentEvent at its expiry or beyond the traffic distance). Key: the ship. pos = place - ship
+in the network's space; a/b/pend = the float bits of the thread's game time, the place's x and the ship's x. The call
+`0x8be72a` (the ship's GetTransformRelativeTo; the place, from `0x8bee50`, is the matrix 0x40 bytes below its out matrix
+in the caller's frame) passes through. Found: one police traffic ship left at ticks 3019 and 3024 on two clients whose
+scripts had drawn the same numbers all the way; these rows say which side of the test differed.
+
+## 2026-11-25: a joiner switches on what the session had on
+
+In a fixture-free session (the host at its start near stations) the restart marked only the objects that were on
+(`+0x1d0`). A joiner's load has no traffic members and its objects switch on later by themselves, so at the restart
+tick the session rebuilt one object and the joiner none: the session's five XS police ships of that zone went at T+3 and
+its new members' pilots started their NPC state machines (+430 runtime IDs by T+8, the joiner's own 100-200 ticks
+later); every part of the digest apart from there. X4's own switch-on `0x8aacb0` (called after `0x8aae20` for a marked
+object) builds an object that is off and sets `+0x1d0`, so marking an object that is off switches it on in that update.
+So every client notes, per network, its zone's portable key, the object count and which are on (in the check, under
+X4's traffic lock: one note per network, the last update's); the saver's notes go into the join package (the probe's
+'traffic' state, gate.traffic_active_state at its frame T); a joiner restores them (gate.traffic_active_restore) and
+its restart marks the objects the session had on as well, by their place in the network's list, where the counts agree
+(else mismatch). Status active=notes:rx:switched:extra:mismatch (extra: on here, off on the session; left on).
+
+Marking is not enough for an object that is off. Zone::Move's ready check `0x831390` is true only when the network's
+first object is on, so with it off the pass never runs and the mark stays; X4's own update task (`0x82ed50`, the first
+object off, in a time budget) did not switch it on in 800 ticks. So the joiner switches those objects on itself with
+X4's switch-on `0x8aacb0` (the pass calls it in this same Zone::Move under the traffic lock; it builds the lane network
+through `0x8ad220` and sets `+0x1d0`, or switches off again when the build fails), then marks them: the check is ready
+and the pass takes the session's path, off then on (`0x831440`'s mark handling).
+
+Then the joiner's switch-on ran and its build failed. `0x8ad220` needs every large object under the object's zone
+(`0x8afaf0`: ComponentFilterByHasCachedWaypoints) to have its cached waypoints: Positional::vfunc891 -> `0x1092300`
+looks them up in the cache at `DAT_146cf19f8` (by macro, or by ID for some objects) and on a miss queues the object
+(`0x1092870`: a request set and the cache thread's semaphore) and gives nothing, so the build fails and `0x8aacb0`
+switches the object off again (`0x8aae20` with 1: for an object that is off it clears its own lists and the bytes, no
+IDs, no draws). The session filled those caches long ago; a joiner fresh from its load has not. Each failed build
+queues the first missing one, so the joiner retried the switch-on, a few ms apart, for at most 4 s: the cache thread
+fills them meanwhile (it is not this thread and takes no traffic lock). The catch-up waits, the world does not change.
+Status built:unbuilt:tries:wait_ms.
+
+## 2026-11-26: the quiet window and one try
+
+Every client keeps mass traffic off from T-6 to T+2 (mass_traffic's quiet window), so the join save holds no traffic
+members: inside it the check switches a network with any object on off with X4's own switch-off (`0x82f110`, as
+Zone::Move `0x834cc7` and MassTrafficUpdateTask do), which removes the members its own way, and runs no pass. The joiner
+now carries and waits for the nav octrees at its first join, so they are there at the restart: the switch-on is tried
+once (wait 0 ms).
+
+## 2026-12-02: one gate for both X4 builds
+
+The sites and pins (in the region camera's tables) are mapped to the hotfix build through the build table.

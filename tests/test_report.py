@@ -409,6 +409,46 @@ class Queue(unittest.TestCase):
         self.assertEqual(report.game_end_kind({'outcome': 'played', 'stopped': {'client1': 'left'}}, run), 'ended')
         self.assertEqual(report.game_end_kind({'outcome': 'failed'}, run), 'error')
 
+    def test_normal_ends_with_teardown_samples_or_a_closed_x4_are_no_crash(self):
+        """8 Dec, hlm1 through the real master: the host quit with 0 after the host-left save, its crash note held
+        TEARDOWN_SAMPLE lines (the step watch's stacks while X4 tore its world down) beside EXIT_NOTE lines; the joiner's
+        session ended on its page (host_left) and its launcher closed its X4, so no exit was known. Both ends were
+        reported as crashes."""
+        run = self.local / 'runs' / '20261208-003611-lobby1'
+        host = run / 'client1' / 'x4lan-crash.txt'
+        host.parent.mkdir(parents=True, exist_ok=True)
+        host.write_text('[X4LAN] NATIVE_GATE CRASH_FILTER tick=0 replaced_by=x4 teardown=0\r\n'
+                        '[X4LAN] NATIVE_GATE EXIT_NOTE what=left tick=3045 state=3 world=whole\r\n'
+                        '[X4LAN] NATIVE_GATE TEARDOWN_SAMPLE n=1 ms=0 at=2026-12-08T05:41:35.142Z flag=1 active=0 '
+                        'main=KERNELBASE.dll+c1be3>12ae89b>12adb28 frame=fef4ed>b34b6e>b2f402\r\n'
+                        '[X4LAN] NATIVE_GATE EXIT_NOTE what=player_gone tick=3045 site=727533 objects=3 skipped=1 thread=4242\r\n'
+                        '[X4LAN] NATIVE_GATE TEARDOWN_SAMPLE n=2 ms=250 at=2026-12-08T05:41:35.392Z flag=1 active=0 '
+                        'main=ntdll.dll+9d4f4>12ae89b frame=fef4ed\r\n'
+                        '[X4LAN] NATIVE_GATE EXIT_NOTE what=process_exit tick=3045\r\n', encoding='utf-8')
+        self.assertEqual(report.game_end_kind({'outcome': 'played', 'exited': {'client1': 0}}, run), 'ended')
+        # the same samples beside an exception exit: a crash
+        self.assertEqual(report.game_end_kind({'outcome': 'played', 'exited': {'client1': 3221225477}}, run), 'crash')
+        # a line of another kind beside them: a crash
+        host.write_text(host.read_text(encoding='utf-8') + '[X4LAN] NATIVE_GATE CRASH tick=3045 code=c0000005\r\n',
+                        encoding='utf-8')
+        self.assertEqual(report.game_end_kind({'outcome': 'played', 'exited': {'client1': 0}}, run), 'crash')
+        run = self.local / 'runs' / '20261208-003750-lobby2'
+        joiner = run / 'client2' / 'x4lan-crash.txt'
+        joiner.parent.mkdir(parents=True, exist_ok=True)
+        joiner.write_text('[X4LAN] NATIVE_GATE CRASH_FILTER tick=0 replaced_by=x4 teardown=0\r\n'
+                          '[X4LAN] NATIVE_GATE STEP_HANG tick=3162 ms=2102 sample=1 at=2026-12-08T05:41:39.582Z where=gate '
+                          'loading=0 teardown=0 held=3\r\n'
+                          '[X4LAN] NATIVE_GATE STEP_HANG_END tick=3162 ms=2900 samples=1 at=2026-12-08T05:41:40.679Z '
+                          'ended=stopped\r\n', encoding='utf-8')
+        ended = {'outcome': 'played', 'session_ended': {'client2': 'host_left'}, 'stopped': {'client2': 'host_left'},
+                 'exited': {}}
+        self.assertNotEqual(report.game_end_kind(ended, run), 'crash')
+        self.assertFalse(report.crash_noted(ended, run))
+        # no exit known and no session end on its page: X4 went away by itself, a crash
+        self.assertTrue(report.crash_noted({'outcome': 'played', 'exited': {}}, run))
+        # its session ended, but X4 then ended with an exception: a crash
+        self.assertTrue(report.crash_noted(dict(ended, exited={'client2': 3221225477}), run))
+
     def test_the_game_of_a_report_is_remembered(self):
         report.remember_game(self.local, 'abcdef0123456789', 2, 3, 'join')
         self.assertEqual(report.recent_game(self.local)['slot'], 2)

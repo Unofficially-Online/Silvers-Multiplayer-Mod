@@ -1,10 +1,11 @@
-"""Status rows that do not fit their buffer (lockstep_status_row.h): the gate cuts, marks and counts the row, the probe
+"""Status rows that do not fit their buffer (diagnostics/status_row.h): the gate cuts, marks and counts the row, the probe
 writes it with one ERROR row and the session goes on. Source checks and the probe under its mocks; the rule itself and
-every probed row's worst case by format are tested in C (test_lockstep_status_row.h). Nothing here runs X4."""
+every probed row's worst case by format are tested in C (diagnostics/tests/test_status_row.h). Nothing here runs X4."""
 from pathlib import Path
 import re
 import sys
 import unittest
+from native_text import code, function  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_native_gate_probe as probe
@@ -24,20 +25,17 @@ def probed_methods():
 
 
 def gate_sources():
-    return {path.name: path.read_text(encoding='utf-8') for path in sorted(ENGINE.glob('*'))
-            if path.suffix in ('.h', '.c') and not path.name.startswith('test_')}
+    return {path.relative_to(ENGINE).as_posix(): path.read_text(encoding='utf-8') for path in sorted(ENGINE.rglob('*'))
+            if path.suffix in ('.h', '.c') and path.relative_to(ENGINE).parts[0] != 'linux'
+            and 'tests' not in path.relative_to(ENGINE).parts}
 
 
 def method_body(sources, name):
-    head = 'static int lua_%s(lua_State *L) {' % name
+    """code() of the body of static int lua_NAME(lua_State *L), or None."""
+    head = code('static int lua_%s(lua_State *L) {' % name, True)
     for text in sources.values():
-        at = text.find(head)
-        if at >= 0:
-            start = at+len(head)
-            line_end = text.find('\n', start)
-            if text[start:line_end].rstrip().endswith('}'):   # a method on one line
-                return text[start:line_end]
-            return text[start:text.find('\n}', start)]
+        if 'lua_%s(' % name in text and head in code(text, True):
+            return function(text, 'lua_' + name)
     return None
 
 
@@ -50,12 +48,12 @@ class StatusRowSourceTests(unittest.TestCase):
         self.assertGreater(len(present), 100)
         for name in present:
             body = method_body(sources, name)
-            self.assertIn('srow_done("%s",' % name, body, name)
+            self.assertIn(code('srow_done("%s",' % name), body, name)
             # the buffer's first byte is cleared before the builder runs: srow_done tells nothing written from used up
             cleared = re.search(r'\b(\w+)\[0\]=0;', body)
             self.assertIsNotNone(cleared, name)
             self.assertLess(body.index(cleared.group(0)), body.index('srow_done('), name)
-            self.assertIn('srow_done("%s",%s,sizeof(%s),' % (name, cleared.group(1), cleared.group(1)), body, name)
+            self.assertIn(code('srow_done("%s",%s,sizeof(%s),' % (name, cleared.group(1), cleared.group(1))), body, name)
             # the rule comes last: nothing builds on the row or changes its length between srow_done and the push (the
             # speech row appended its second part after it and gave nil when that part did not fit)
             after = body[body.index(';', body.index('srow_done(')):body.index('p_lua_pushlstring')]
@@ -65,22 +63,22 @@ class StatusRowSourceTests(unittest.TestCase):
     def test_the_c_test_calls_exactly_the_probed_methods_the_gate_has(self):
         sources = gate_sources()
         present = [name for name in probed_methods() if method_body(sources, name) is not None]
-        test = (ENGINE/'test_lockstep_status_row.h').read_text(encoding='utf-8')
-        listed = re.findall(r'X\((\w+)\)', test[test.index('#define SROW_METHODS(X)'):test.index('static uint64_t test_srow_strings')])
+        test = (ENGINE/'diagnostics/tests/test_status_row.h').read_text(encoding='utf-8')
+        listed = re.findall(r'X\((\w+)\)', test[test.index('#define SROW_METHODS(X)'):test.index('#define TEST_SROW_FAULTS')])
         self.assertEqual(sorted(listed), sorted(present))
         self.assertEqual(len(listed), len(set(listed)))
 
     def test_the_rule_the_mark_and_the_count_are_wired(self):
         sources = gate_sources()
-        row = sources['lockstep_status_row.h']
+        row = sources['diagnostics/status_row.h']
         self.assertIn('#define SROW_MARK "%s"' % MARK, row)
-        self.assertIn('if(have!=capacity-1 && !(n>0 && (size_t)n>=capacity)) return 0;', row)   # room left: nil as before
-        gate = sources['lockstep_gate.c']
-        self.assertLess(gate.index('#include "lockstep_status_row.h"'), gate.index('static int accept_ui(void) {'))
+        self.assertIn(code('if(have!=capacity-1 && !(n>0 && (size_t)n>=capacity)) return 0;'), code(row))   # room left: nil as before
+        gate = sources['core/gate.c']
+        self.assertLess(gate.index('#include "diagnostics/status_row.h"'), gate.index('static int accept_ui(void) {'))
         self.assertIn('METHOD(status_rows_status);', gate)
         self.assertIn("value:sub(-%d)=='%s' then ticklog.row_cut(name,tick,#value)" % (len(MARK), MARK), probe.SOURCE)
-        program = (ENGINE/'test_lockstep_gate.c').read_text(encoding='utf-8')
-        self.assertLess(program.index('#define snprintf test_wide_snprintf'), program.index('#include "lockstep_gate.c"'))
+        program = (ENGINE/'core/tests/test_gate.c').read_text(encoding='utf-8')
+        self.assertLess(program.index('#define snprintf test_wide_snprintf'), program.index('#include "core/gate.c"'))
         self.assertIn('test_status_row();', program)
 
     def test_the_rows_that_were_tight_have_room(self):

@@ -2975,7 +2975,7 @@ CHAT_THREE = (('x4-a', 'x4-b', 'x4-d'), 4)   # three X4 while x4-c is the user's
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Player colours (native_gate_player_colours, lockstep_player_colours.h): screenshots and rows.
+# Player colours (native_gate_player_colours, players/player_colours.h): screenshots and rows.
 COLOUR_STAGES = {330: 'flight', 450: 'target', 820: 'map', 960: 'done'}   # plan tick of a colour_look: its screenshot
 COLOUR_STATUS = re.compile(r'armed=(\d+) set=(\d+) sets=(\d+) checks=(\d+) injected=(\d+) failed=(\d+) hud=(\d+) rel=(\d+) held=(\d+) map=(\d+) kept=(\d+) why=(\S+)')
 COLOUR_SET = re.compile(r'PLAYER_COLOURS_SET tick=(\d+) slot=(\d+) objects=(\d+) codes=(\S+) set=(\d+)')

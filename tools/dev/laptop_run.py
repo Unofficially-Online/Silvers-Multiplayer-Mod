@@ -1522,7 +1522,7 @@ class Samplers:
             self.guard_thread.join(20)
 
 
-X4_GAME_TIME_RVA, X4_REAL_TIME_RVA = 0x6b60e38, 0x6b60e40   # X4 9.00's TimerBase doubles (lockstep_gate.c GAME_RVA, REAL_RVA)
+X4_GAME_TIME_RVA, X4_REAL_TIME_RVA = 0x6b60e38, 0x6b60e40   # X4 9.00's TimerBase doubles (core/gate.c GAME_RVA, REAL_RVA)
 
 
 class X4Clock:

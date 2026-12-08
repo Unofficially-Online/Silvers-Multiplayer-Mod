@@ -19,7 +19,7 @@
 -- the next plot goes on another side of the ship (M.BOT_BUILD_CLAIM_TRIES plots at most).
 --
 -- Lockstep: every world-changing call is one the build family captures and every client applies at the same tick
--- (src/native/engine/lockstep_ui_build.h uibuild_claims: ReserveBuildPlot, PayBuildPlotSize; TransferPlayerMoneyTo as
+-- (src/native/engine/presentation/ui/menus/ui_build.h uibuild_claims: ReserveBuildPlot, PayBuildPlotSize; TransferPlayerMoneyTo as
 -- a record of a commit scope of native_gate_ui_build_core.lua), the bot's own guidance autopilot, or the Wallet cheat
 -- for credits short of the fee (a person's UI event, K.GLOBALS AddUITriggeredEvent). Everything else is read. Without
 -- the build family (no tools.build) nothing is placed: the row says build_off.

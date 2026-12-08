@@ -289,7 +289,7 @@ class SectionTests(unittest.TestCase):
         history = [{'tick': int(e.split('/')[0]), 'slot': int(e.split('/')[1]), 'kind': e.split('/')[2], 'name': e.split('/')[3],
                     'text': e.split('/')[4]} for e in self.entries(1)]
         self.assertEqual(texts[0], ref.history_text(history, {1: 'Vex', 2: 'Kael'}, 3))
-        self.assertTrue(all(32 <= ord(c) <= 126 for c in texts[0]))   # lockstep_join.h join_lua_put: ASCII 32..126
+        self.assertTrue(all(32 <= ord(c) <= 126 for c in texts[0]))   # session/join/join.h join_lua_put: ASCII 32..126
         lua.execute(f"J=X4LAN_CHAT_CORE.section{{slot=3,clients=3,log=function() end}};J.restore_text('{texts[0]}')")
         self.assertEqual(lua.eval('#J.history'), 4)
         self.assertEqual(lua.eval('J.name_of(2)'), 'Kael')

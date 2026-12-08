@@ -14,7 +14,7 @@
 -- arguments and the simulation's state (the owner of the slots' ships), and it changes the world only through MD:
 -- a signal on the galaxy inside slot SLOT's scope with the generation open (tools.session.slot_signal, as gm_force),
 -- which the cue Relation of tools/dev/native_gate_bot_op_relation.xml answers on every client alike.
---   Factions mode: inside slot k's scope faction.player is slot k's own faction (lockstep_mission_owners.h, the
+--   Factions mode: inside slot k's scope faction.player is slot k's own faction (players/missions/mission_owners.h, the
 --   mission's faction, C3), so only slot k's standing moves; the cue refuses when slot k's ship is not owned by it.
 --   Coop: every slot is `player`, one standing for all. Without missions per player there is no scope for slots
 --   2..N; when slot k's ship has the same owner as slot 1's (coop), the cue then runs in slot 1's frame instead,

@@ -238,7 +238,7 @@ class LookaheadBarrierTests(unittest.TestCase):
 
 
 class SimulatedSession:
-    """Discrete-event model of N native clients (lockstep_lookahead.h) and the relay.
+    """Discrete-event model of N native clients (core/net/lookahead.h) and the relay.
 
     Each client completes tick c at time E, sends report c (seal), and starts tick
     c+1 once it holds the permit for c+1; a frame takes frame(slot, tick) seconds.

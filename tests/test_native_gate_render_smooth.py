@@ -1,11 +1,12 @@
-"""native_gate_render_pacing, native_gate_render_background_fps and native_gate_render_smooth_watch (lockstep_render_frames.h,
-lockstep_render_midstep.h, lockstep_render_smooth.h): probe arming, refusals, the RENDER_SMOOTH rows, the option checker, the
+"""native_gate_render_pacing, native_gate_render_background_fps and native_gate_render_smooth_watch (presentation/render/render_frames.h,
+presentation/render/render_midstep.h, presentation/render/render_smooth.h): probe arming, refusals, the RENDER_SMOOTH rows, the option checker, the
 session defaults' entries and tools/dev/render_smooth.py on rows as the gate writes them. The pacing and the measurement
-themselves are tested in C (test_lockstep_render_smooth.h, on fake engine memory); nothing here runs X4."""
+themselves are tested in C (presentation/render/tests/test_render_smooth.h, on fake engine memory); nothing here runs X4."""
 from pathlib import Path
 import sys
 import tempfile
 import unittest
+from native_text import code, module  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_native_gate_probe as probe
@@ -185,13 +186,13 @@ class RenderPacingOptionTests(unittest.TestCase):
         self.assertEqual([f['bits'] for f in self.failures(without+'X4LAN_CONFIG.native_gate_render_background_fps = 120\n')], [['native_gate_render_fps']])
 
     def test_the_rules_read_the_gate_and_probe_values(self):
-        source = (ROOT/'src/native/engine/lockstep_render_frames.h').read_text()
+        source = module(ROOT/'src/native/engine/presentation/render/render_frames.h')
         for needle in ('enum {RF_PACING_CLASSIC,RF_PACING_EVEN,RF_PACING_FRAMES,RF_PACING_FRONT};', '#define RF_BACKGROUND_FPS 60u', 'static int rf_pacing=RF_PACING_EVEN;'):
-            self.assertIn(needle, source)
+            self.assertIn(code(needle), code(source))
         self.assertIn("(pacing=='even' or pacing=='classic' or pacing=='frames' or pacing=='front')", probe.SOURCE)
-        binding = (ROOT/'src/native/engine/lockstep_render_display_lua.h').read_text()
+        binding = (ROOT/'src/native/engine/presentation/render/lua/render_display_lua.h').read_text()
         for mode in ('"even",4', '"classic",7', '"frames",6', '"front",5'):
-            self.assertIn(mode, binding)
+            self.assertIn(code(mode), code(binding))
 
     def test_the_defaults_list_the_keys(self):
         self.assertIn('native_gate_render_pacing', defaults.TUNING_KEYS)

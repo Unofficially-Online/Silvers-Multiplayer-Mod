@@ -1,0 +1,282 @@
+/* Join world part: BODY's include, BUPD and LDC, and the admissions of PBNK, AGCB, ARES, AGTT and LDC.
+ * Included by session/join/join_world.h only. */
+
+/* ---- BODY: the destructible objects' physics bodies (a module of its own) ---- */
+
+#include "session/join/join_body.h"
+
+/* ---- BUPD: the build objects' last build update ---- */
+
+/* A builder's free-processor test brings the processor's build object to the frame's time and advances its
+ * builds over the interval since its last update. The save keeps no such time and a load sets it to the load
+ * time on every object, so the first update after T advanced over another interval and a faction's builder
+ * found other free capacity. The saver writes each object's last update; the joiner's admission sets it.
+ * Counted in the JOIN status row (bupd=, bupd_cap=). */
+#define JOIN_BUPD_CLASS 0x6fu
+#define JOIN_BUPD_FIELD 0xa58u
+static uint64_t join_bupd_written, join_bupd_equal, join_bupd_missing, join_bupd_shape;
+static int join_bupd_cmp(const void *a, const void *b) {
+    const uint64_t x = ((const join_bupd_rec *)a)->portable, y = ((const join_bupd_rec *)b)->portable;
+    return x < y ? -1 : x > y;
+}
+static int join_bupd_class(uintptr_t vtable) {
+    uint32_t words[8];
+    return world_class_words(vtable, words) && world_class_has(words, JOIN_BUPD_CLASS);
+}
+
+/* ---- LDC: the drifting objects' linear deceleration controllers ---- */
+
+/* A drifting object's controller computes its pose and velocities in closed form from the time asked, and the
+ * scene sets the body from them every step (layout: diagnostics/watches/wreck_watch.h). The save rounds them,
+ * so a joiner's wreck drifted on another path. The saver writes each controller's fields; the joiner's
+ * admission writes them into its loaded controller, before BODY. Pinned by GetVelocity's bytes: on a mismatch
+ * nothing is written. Counted in the JOIN status row (ldc=, ldc_cap=). */
+#define JOIN_LDC_VTABLE 0x2c3f5f0u
+#define JOIN_LDC_LAYOUT 0xe288e0u
+#define JOIN_LDC_LAYOUT_SIZE 0x11eu
+#define JOIN_LDC_LAYOUT_SHA "7c12a422d468ce634fde3a13a78827794a39608d4cea6b0b7daf48174f4af4e5"
+static const struct {
+    unsigned at, len;
+} join_ldc_fields[5] = {{0x20u, 0x40u}, {0x60u, 8u}, {0x80u, 0x20u}, {0xa0u, 8u}, {0xa8u, 1u}};
+static uint64_t join_ldc_written, join_ldc_equal, join_ldc_missing, join_ldc_shape;
+static unsigned char *join_ldc_controller(unsigned char *object) {
+    unsigned char *c = NULL;
+    uintptr_t vt = 0;
+    return object && join_read(object + JOIN_CONTROLLER, &c, 8) && c && join_read(c, &vt, 8) &&
+                           vt == (uintptr_t)X4P(JOIN_LDC_VTABLE)
+                   ? c
+                   : NULL;
+}
+static int join_ldc_read(const unsigned char *c, unsigned char out[JOIN_LDC_STATE]) {
+    unsigned o = 0;
+    for (unsigned k = 0; k < 5u; k++) {
+        if (!join_read(c + join_ldc_fields[k].at, out + o, join_ldc_fields[k].len)) {
+            return 0;
+        }
+        o += join_ldc_fields[k].len;
+    }
+    return o == JOIN_LDC_STATE;
+}
+static int join_ldc_cmp(const void *a, const void *b) {
+    const uint64_t x = ((const join_ldc_rec *)a)->portable, y = ((const join_ldc_rec *)b)->portable;
+    return x < y ? -1 : x > y;
+}
+static void join_capture_ldc(join_tables *t) {
+    uint32_t cap = 0;
+    for (uint32_t i = 0; i < t->nids; i++) {
+        unsigned char *c = t->ids[i].portable ? join_ldc_controller(join_object(t->ids[i].runtime)) : NULL;
+        join_ldc_rec r;
+        memset(&r, 0, sizeof(r));
+        if (!c || !join_ldc_read(c, r.state)) {
+            continue;
+        }
+        r.portable = t->ids[i].portable;
+        if (!JOIN_PUSH(t->ldc, t->nldc, cap, r)) {
+            return;
+        }
+    }
+    if (t->nldc > 1) {
+        qsort(t->ldc, t->nldc, sizeof(*t->ldc), join_ldc_cmp);
+    }
+}
+
+/* ---- The admissions of PBNK, AGCB, ARES, AGTT and LDC ---- */
+
+static void join_capture_nmesh(join_tables *t); /* NMESH (session/join/join.h, at join_admit_rid) */
+static void join_capture_hwcf(join_tables *t); /* HWCF (below, after join_runtime_of) */
+static uint64_t join_nav_runtime(const join_tables *mine, uint64_t portable, int *ok); /* NAV's (below) */
+/* PBNK: the pilot slot ships' pathing banks by role, written through the joiner's selectors. */
+static void join_admit_pbnk(const join_tables *s, const join_tables *mine) {
+    unsigned read = 0, write = 0;
+    if (!s->npbnk) {
+        return;
+    }
+    if (!join_param_selectors(&read, &write)) {
+        join_pbnk_missing += s->npbnk;
+        return;
+    }
+    for (uint32_t i = 0; i < s->npbnk; i++) {
+        const join_pbnk_rec *r = &s->pbnk[i];
+        unsigned char *object = join_object(join_runtime_of(mine, r->portable)),
+                      *agent = object ? join_nav_agent(object) : NULL;
+        if (!agent) {
+            ++join_pbnk_missing;
+            continue;
+        }
+        int changed = 0;
+        for (unsigned role = 0; role < 2; role++) {
+            const unsigned bp = role ? write : read;
+            const join_nav_bank *b = &r->bank[role];
+            const uintptr_t bank = (uintptr_t)agent + 0xad0u + (uintptr_t)bp * WORLD_NAV_BANK_BYTES,
+                            pend = (uintptr_t)agent + 0xed0u + 16u * bp;
+            for (unsigned v = 0; v < 6; v++) {
+                changed |= join_poke(bank + 16u * v, b->xyz + 3 * v, 12);
+            }
+            for (unsigned k = 0; k < 2; k++) {
+                int ok = !(r->flags >> (3 * role + k) & 1u);
+                uint64_t want = ok ? join_nav_runtime(mine, b->ref[k], &ok) : 0;
+                if (!ok) {
+                    ++join_pbnk_unmapped;
+                    continue;
+                }
+                changed |= join_poke(bank + 0xb0 + 8u * k, &want, 8);
+            }
+            changed |= join_poke(bank + 0xcc, &b->mode, 4);
+            changed |= join_poke(bank + 0x150, &b->eta, 8);
+            changed |= join_poke(bank + 0x159, &b->arrived, 1);
+            changed |= join_poke(bank + 0x15a, &b->notified, 1);
+            changed |= join_poke(bank + 0x15b, &b->layer, 1);
+            {
+                int ok = !(r->flags >> (3 * role + 2) & 1u);
+                uint64_t want = ok && b->pending_state == WORLD_NAV_SAVED
+                                        ? join_nav_runtime(mine, b->pending_ref, &ok)
+                                        : 0;
+                if (!ok) {
+                    ++join_pbnk_unmapped;
+                } else {
+                    changed |= join_poke(pend, &want, 8);
+                    changed |= join_poke(pend + 8, &b->pending_count, 8);
+                }
+            }
+            for (unsigned v = 0; v < JOIN_NAVT_VECTORS; v++) {
+                changed |= join_poke(bank + JOIN_NAVT_FROM + 16u * v, r->tail[role] + 3 * v, 12);
+            }
+        }
+        if (changed) {
+            ++join_pbnk_written;
+        } else {
+            ++join_pbnk_equal;
+        }
+    }
+}
+/* AGCB: the pilot slot ships' Agent command blocks; a navigation ship's only with
+ * native_gate_join_agcb_nav. */
+static void join_admit_agcb(const join_tables *s, const join_tables *mine) {
+    for (uint32_t i = 0; i < s->nagcb; i++) {
+        unsigned char *object = join_object(join_runtime_of(mine, s->agcb[i].portable)),
+                      *agent = object ? join_nav_agent(object) : NULL;
+        if (!agent) {
+            ++join_agcb_missing;
+            continue;
+        }
+        unsigned char *controller = NULL;
+        uintptr_t cvt = 0;
+        const int nav = join_read(object + JOIN_CONTROLLER, &controller, 8) && controller &&
+                        join_read(controller, &cvt, 8) &&
+                        pslot_canonical_vtable(cvt) == (uintptr_t)X4P(JOIN_NAV_VTABLE);
+        if (nav && !join_agcb_nav_on) {
+            continue; /* a nav ship's block: only with native_gate_join_agcb_nav */
+        }
+        if (join_poke((uintptr_t)(agent + JOIN_AGCB_AT), s->agcb[i].block, JOIN_AGCB_BYTES)) {
+            ++join_agcb_written;
+        } else {
+            ++join_agcb_equal;
+        }
+    }
+}
+/* One record into an Agent through the joiner's read selector: 1 written, 0 equal, -1 an ID it cannot map
+ * (left). */
+static int join_ares_write(unsigned char *agent, const join_ares_rec *r, const join_tables *mine,
+                           uint32_t sel) {
+    unsigned char want[2][JOIN_ARES_BANK];
+    memcpy(want, r->bank, sizeof(want));
+    for (unsigned role = 0; role < 2; role++) {
+        uint64_t runtime = 0;
+        if (r->flags >> role & 1u) {
+            return -1;
+        }
+        if (r->ref[role] && !(runtime = join_runtime_of(mine, r->ref[role]))) {
+            return -1;
+        }
+        memcpy(want[role], &runtime, 8);
+    }
+    int changed = 0;
+    for (unsigned role = 0; role < 2; role++) {
+        changed |= join_poke((uintptr_t)(agent + JOIN_ARES_AT + JOIN_ARES_BANK * (role ? 1u - sel : sel)),
+                             want[role], JOIN_ARES_BANK);
+    }
+    return changed;
+}
+/* ARES: the Agents' result banks, with native_gate_join_ares (a join default). */
+static void join_admit_ares(const join_tables *s, const join_tables *mine) {
+    join_ares_written = join_ares_equal = join_ares_missing = join_ares_unmapped = 0;
+    if (!join_ares_on) {
+        return;
+    }
+    const uint32_t sel = join_read_selector();
+    if (sel > 1u) {
+        join_ares_missing = s->nares;
+        return;
+    }
+    for (uint32_t i = 0; i < s->nares; i++) {
+        const join_ares_rec *r = &s->ares[i];
+        unsigned char *object = join_object(join_runtime_of(mine, r->portable)),
+                      *agent = object ? join_nav_agent(object) : NULL;
+        if (!agent) {
+            ++join_ares_missing;
+            continue;
+        }
+        const int w = join_ares_write(agent, r, mine, sel);
+        if (w < 0) {
+            ++join_ares_unmapped;
+        } else if (w) {
+            ++join_ares_written;
+        } else {
+            ++join_ares_equal;
+        }
+    }
+}
+/* AGTT: the Agents' times the loader resets. */
+static void join_admit_agtt(const join_tables *s, const join_tables *mine) {
+    for (uint32_t i = 0; i < s->nagtt; i++) {
+        unsigned char *object = join_object(join_runtime_of(mine, s->agtt[i].portable)),
+                      *agent = object ? join_nav_agent(object) : NULL;
+        if (!agent) {
+            ++join_agtt_missing;
+            continue;
+        }
+        int changed = 0;
+        for (unsigned k = 0; k < JOIN_AGTT_FIELDS; k++) {
+            if (join_agtt_at[k]) {
+                changed |= join_poke((uintptr_t)(agent + join_agtt_at[k]), &s->agtt[i].v[k], 8);
+            }
+        }
+        if (changed) {
+            ++join_agtt_written;
+        } else {
+            ++join_agtt_equal;
+        }
+    }
+}
+static void join_capture_noct(join_tables *t); /* NOCT (session/join/join.h, at join_admit_rid) */
+static void join_admit_noct(const join_tables *s, const join_tables *mine);
+/* LDC: the session's fields into the joiner's loaded controllers, while GetVelocity's bytes are the pinned
+ * ones. */
+static void join_admit_ldc(const join_tables *s, const join_tables *mine) {
+    if (!s->nldc) {
+        return;
+    }
+    if (!hash_ok(X4P(JOIN_LDC_LAYOUT), JOIN_LDC_LAYOUT_SIZE, JOIN_LDC_LAYOUT_SHA)) {
+        join_ldc_shape += s->nldc;
+        return;
+    }
+    for (uint32_t i = 0; i < s->nldc; i++) {
+        unsigned char *c = join_ldc_controller(join_object(join_runtime_of(mine, s->ldc[i].portable)));
+        if (!c) {
+            ++join_ldc_missing;
+            continue;
+        }
+        int changed = 0;
+        unsigned o = 0;
+        for (unsigned k = 0; k < 5u; k++) {
+            changed |= join_poke((uintptr_t)(c + join_ldc_fields[k].at), s->ldc[i].state + o,
+                                 join_ldc_fields[k].len);
+            o += join_ldc_fields[k].len;
+        }
+        if (changed) {
+            ++join_ldc_written;
+        } else {
+            ++join_ldc_equal;
+        }
+    }
+}

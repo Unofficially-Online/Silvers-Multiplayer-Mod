@@ -16,7 +16,9 @@ SHA = ['%064x' % (i + 1) for i in range(6)]
 
 
 def gate_dir(tmp):
-    (tmp / 'lockstep_gate.c').write_text(f'''
+    (tmp / 'core').mkdir()
+    (tmp / 'session').mkdir()
+    (tmp / 'core/gate.c').write_text(f'''
 #define FOO_RVA 0x1000u
 #define FOO_SHA "{SHA[1]}"
 #define BAR (FOO_RVA+0x10)
@@ -28,7 +30,7 @@ static int pins(void){{
 // hash_ok(image+0x9998,4,"{SHA[2]}")
 void patch(void){{ swap(image+0x4000); read_local(image+FOO_RVA+0x20,&x,8); use(image+p->rva); }}
 ''', encoding='utf-8')
-    (tmp / 'lockstep_world_nav.h').write_text(f'''
+    (tmp / 'session/world_nav.h').write_text(f'''
 #define TWICE 0x6000
 typedef struct {{unsigned rva,size;const char *sha;}} pin_t;
 static const pin_t list[]={{
@@ -50,7 +52,7 @@ class Sources(unittest.TestCase):
         self.assertNotIn(0x9999, [p['rva'] for p in pins])  # commented pins are not pins
         self.assertEqual([(u['expr'], u['kind']) for u in unresolved], [('TWICE', 'hash')])  # two definitions
         nav = next(p for p in pins if p['rva'] == 0x2000)
-        self.assertEqual((nav['file'], nav['line']), ('lockstep_world_nav.h', 5))
+        self.assertEqual((nav['file'], nav['line']), ('session/world_nav.h', 5))
 
     def test_evaluate_is_a_closed_integer_language(self):
         macros = {'A': ['0x10u'], 'B': ['(A<<4)'], 'C': ['1', '2'], 'D': ['D']}
@@ -61,13 +63,13 @@ class Sources(unittest.TestCase):
             self.assertIsNone(m.evaluate(bad, macros), bad)
 
     def test_families(self):
-        cases = {'lockstep_gate.c': 'frame_gate', 'lockstep_world_position_rng_pins.h': 'script_rng',
-                 'lockstep_world_nav.h': 'nav', 'lockstep_thunk_emit.h': 'infrastructure',
-                 'lockstep_registry_md.h': 'md', 'lockstep_gravidar.h': 'gravidar',
-                 'lockstep_thread_rng.h': 'tls_rng', 'lockstep_bullet_cadence.h': 'bullets_physics',
-                 'lockstep_world_created.h': 'created_ids', 'lockstep_pilot_inputs.h': 'pilot_player',
-                 'lockstep_event_order.h': 'events', 'lockstep_path_determinism.h': 'pathing',
-                 'lockstep_view_points.h': 'attention', 'lockstep_world_queue.h': 'world_queue'}
+        cases = {'core/gate.c': 'frame_gate', 'determinism/random/world/world_position_rng_pins.h': 'script_rng',
+                 'session/world_nav.h': 'nav', 'x4/thunk_emit.h': 'infrastructure',
+                 'determinism/creation/registry_md.h': 'md', 'determinism/scripts/radar/gravidar.h': 'gravidar',
+                 'determinism/random/thread_rng.h': 'tls_rng', 'determinism/physics/bullet_cadence.h': 'bullets_physics',
+                 'determinism/creation/world_created.h': 'created_ids', 'players/input/pilot_inputs.h': 'pilot_player',
+                 'determinism/scripts/event_order.h': 'events', 'determinism/navigation/path_determinism.h': 'pathing',
+                 'determinism/attention/view_points/view_points.h': 'attention', 'diagnostics/world_trace/world_queue.h': 'world_queue'}
         for name, family in cases.items(): self.assertEqual(m.family(name), family, name)
 
 
@@ -268,10 +270,10 @@ class Pairs(unittest.TestCase):
 
     def test_rows_without_executables(self):
         known = self.known()
-        pins = [dict(file='lockstep_gate.c', line=1, kind='hash', expr='X', rva=0x10, length=8, sha256=SHA[0]),
-                dict(file='lockstep_gravidar.h', line=2, kind='hash', expr='X', rva=0x10, length=8, sha256=SHA[0])]
-        refs = [dict(file='lockstep_gate.c', line=3, kind='ref', expr='G', rva=0x5000, length=None, sha256=None),
-                dict(file='lockstep_gate.c', line=4, kind='ref', expr='H', rva=0x6000, length=None, sha256=None)]
+        pins = [dict(file='core/gate.c', line=1, kind='hash', expr='X', rva=0x10, length=8, sha256=SHA[0]),
+                dict(file='determinism/scripts/radar/gravidar.h', line=2, kind='hash', expr='X', rva=0x10, length=8, sha256=SHA[0])]
+        refs = [dict(file='core/gate.c', line=3, kind='ref', expr='G', rva=0x5000, length=None, sha256=None),
+                dict(file='core/gate.c', line=4, kind='ref', expr='H', rva=0x6000, length=None, sha256=None)]
         rows = {r['win_rva']: r for r in m.build_rows(pins, refs, known=known)}
         entry = rows[0x10]
         self.assertEqual((entry['family'], entry['lin_site'], entry['site_method'], entry['win_pin']),

@@ -1,0 +1,31 @@
+{
+  "about": "Ceilings of tools/dev/native_ratchets.py: counts that may only go down. tests/test_native_ratchets.py lowers one when its count went down.",
+  "rules": {
+    "hex_literals_outside_x4": "hex numbers in code (X4 addresses, offsets and our masks alike) outside x4/",
+    "hex_in_comments_outside_x4": "hex numbers written in comments outside x4/ (addresses are code, not prose)",
+    "lines_over_110": "lines longer than 110 characters",
+    "lines_with_two_statements": "lines with two or more ';' (a for header's count as one)",
+    "functions_over_60_lines": "function definitions longer than 60 lines",
+    "files_over_25_per_folder": ".c/.h files beyond 25 in each folder, summed (a module's parts folder, lua/ and tests/ are folders of their own)",
+    "top_comments_over_10_lines": "files whose top comment (the first comment, before any code) is over 10 lines",
+    "void_pointers_outside_x4": "'void *' outside x4/",
+    "pointer_casts_outside_x4": "casts to a pointer type outside x4/",
+    "read_local_outside_x4": "read_local and its wrappers (names containing read_local) outside x4/",
+    "image_pointers_outside_x4": "X4P / X4P_PAGE / X4REL (pointers into the X4 image) outside x4/",
+    "loose_globals": "file-level variables that are not const (state belongs in one struct per module)"
+  },
+  "ceilings": {
+    "hex_literals_outside_x4": 60961,
+    "hex_in_comments_outside_x4": 7058,
+    "lines_over_110": 7085,
+    "lines_with_two_statements": 50,
+    "functions_over_60_lines": 1369,
+    "files_over_25_per_folder": 115,
+    "top_comments_over_10_lines": 68,
+    "void_pointers_outside_x4": 20771,
+    "pointer_casts_outside_x4": 16020,
+    "read_local_outside_x4": 4075,
+    "image_pointers_outside_x4": 12184,
+    "loose_globals": 15227
+  }
+}

@@ -68,7 +68,7 @@ python tools/x4ls.py session --clients 2 --overlay <built overlay> --snapshot <s
 
 | Path | Contents |
 |---|---|
-| `src/native/engine/` | The gate (`lockstep_gate.c` and headers) and its C tests |
+| `src/native/engine/` | The gate (`core/gate.c` and its modules, by area) and its C tests; layout in `docs/NATIVE-SOURCE-LAYOUT.md` |
 | `src/native/portable_math/` | Bit-exact math used by the gate |
 | `src/lockstep/launcher/` | `x4ls`: sessions, snapshots, game views, profiles, netplay |
 | `src/lockstep/base/` | Files every client extension carries |

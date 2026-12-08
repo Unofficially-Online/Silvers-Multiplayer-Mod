@@ -367,7 +367,7 @@ class ZipWriter:
         self.handle.close()
 
 
-# ---- census records (native_gate_world_record, lockstep_world_hash.h; tools/dev/census_record_diff.py) ----
+# ---- census records (native_gate_world_record, session/world_hash.h; tools/dev/census_record_diff.py) ----
 CENSUS_HEAD = re.compile(rb'WORLD_RECORD_1 tick=(\d+) objects=\d+ changed=\d+ rows=(\d+) state=\S+\n')
 CENSUS_ROW = 120                  # bytes per object row (WORLD_RECORD_ROW: fixed width, newline included)
 CENSUS_BEFORE = 2                 # a desync report takes the last records before the first differing step ...
@@ -1369,15 +1369,20 @@ def low_priority():
 
 
 FIRST_CHANCE = 'NATIVE_GATE CRASH_FIRST_CHANCE'
-# The step watch's lines (lockstep_step_watch.h): X4 held a frame 2 s or longer; slow, not a crash.
+# The step watch's lines (diagnostics/watches/step_watch.h): X4 held a frame 2 s or longer; slow, not a crash.
 STEP_HANG = 'NATIVE_GATE STEP_HANG'
-# What the gate did while X4 tore its world down or quit (lockstep_mass_traffic.h what=pass_given: a held pass given back
-# at the quit; lockstep_player_gone.h what=player_gone: a player's flush skipped once X4's player was gone): not a crash.
+# What the gate did while X4 tore its world down or quit (determinism/physics/mass_traffic.h what=pass_given: a held pass given back
+# at the quit; players/player_gone.h what=player_gone: a player's flush skipped once X4's player was gone): not a crash.
 EXIT_NOTE = 'NATIVE_GATE EXIT_NOTE'
-# The gate's last-chance filter put back at a UI reload (lockstep_crash_note.h crash_note_arm: X4's own had taken its place,
+# The gate's last-chance filter put back at a UI reload (diagnostics/crash_note.h crash_note_arm: X4's own had taken its place,
 # every session's start menu reloads the UI): a note of its own, not a crash (7 Dec, hl9c/hl10cc: every continued game's
 # normal end was reported as a crash by this line alone).
 CRASH_FILTER = 'NATIVE_GATE CRASH_FILTER'
+# The step watch's teardown samples (diagnostics/watches/step_watch.h TEARDOWN_SAMPLE: the main and UI threads' stacks a poll while
+# X4 tears its world down or quits, for a slow end): diagnostics, not a crash (8 Dec, hlm1: the host quit with 0 after a
+# host-left save, its note held 17 such lines beside its EXIT_NOTE lines, and the game's end was reported as a crash).
+TEARDOWN_SAMPLE = 'NATIVE_GATE TEARDOWN_SAMPLE'
+NOTE_ONLY = (FIRST_CHANCE, STEP_HANG, EXIT_NOTE, CRASH_FILTER, TEARDOWN_SAMPLE)
 
 
 def crash_noted(result, run_dir):
@@ -1387,17 +1392,24 @@ def crash_noted(result, run_dir):
     did at the world's teardown or the quit). CRASH_FIRST_CHANCE* lines are access
     violations seen before any handler: one that X4 or a guarded read of the gate handled is a line as well, so a
     note of those alone beside an exit of 0 is no crash (3 Dec: a player who left the game for the main menu had two
-    handled CRASH_FIRST_CHANCE_GATE lines, went on and quit X4 with 0, and the game's end was reported as a crash)."""
+    handled CRASH_FIRST_CHANCE_GATE lines, went on and quit X4 with 0, and the game's end was reported as a crash).
+    A client whose session ended on its page (session_ended: the host left, the player left, a gate stop, the restart
+    after a desync) and whose X4 has no exit known was paused there and closed by its launcher or its player after the
+    session's end: no crash by its exit (8 Dec, hlm1: the joiner after the host left); its note still counts."""
     exited = result.get('exited') if isinstance(result.get('exited'), dict) else {}
+    ended = result.get('session_ended') if isinstance(result.get('session_ended'), dict) else {}
     for note in sorted(Path(run_dir).glob('client*/x4lan-crash.txt')):
-        if exited.get(note.parent.name) != 0:
+        client = note.parent.name
+        code = exited.get(client)
+        if code is None and ended.get(client):
+            pass   # paused on its ended page, then closed after the session's end: its note decides
+        elif code != 0:
             return True
         try:
             lines = note.read_text(encoding='utf-8', errors='replace').splitlines()
         except OSError:
             return True
-        if any(line.strip() and FIRST_CHANCE not in line and STEP_HANG not in line and EXIT_NOTE not in line and CRASH_FILTER not in line
-               for line in lines):
+        if any(line.strip() and not any(kind in line for kind in NOTE_ONLY) for line in lines):
             return True
     return False
 

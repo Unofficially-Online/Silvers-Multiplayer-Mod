@@ -1,0 +1,90 @@
+# Spline phase and the route calculator's watches: history
+
+What X4's route calculator does, why it is held to two points of each step, and what its watches measured. The
+modules: `src/native/engine/determinism/flight/spline_phase.h` (the hooks and the phase) and
+`src/native/engine/diagnostics/watches/spline_calc_watch.h` (the rows and the route queue watch). Newest last.
+
+## The route calculator (X4 9.00)
+
+The calculator thread (`0x1099650`, one FIFO worker) runs `0xec0cb0(request)`. It resolves the request's weak
+reference `+0x18` (`0xebdcc0`) and looks up the component of the runtime ID at `+0x28` in the component map
+(`0xced70`), so it reads live world state whenever the worker reaches the job: after the request (a pathing update of
+one frame) and before the update that consumes it (the next frame's, joined by `native_gate_spline_join_all`). Where
+in that interval it runs follows thread scheduling.
+
+The worker pops a request under the queue's lock `0x3d74910`, runs `0xec0cb0`, publishes it (`+0xa8`, under
+`0x3d74938`) and only then takes it off the count `0x3d74980`. Both queues are MSVC `std::deque<T*>` (block size 2):
+map, map size, offset, size, the size being the count. The worker reads its job at `map[(off>>1)&(mapsize-1)][off&1]`
+and pops it only after the job (`0x10997b3`, `0x109986b`). `0xeb6760` (routes, through `0xe4d2c0`) and `0xecc400`
+(steering jobs) push at the back under the same locks.
+
+## The watch (7 Nov 2026)
+
+In a hot join test one large ship's single route request at tick 3722 carried the same request on both sides (the
+motion watch's request transform, parameters and flags) and yielded control points a few ulps apart on the joiner,
+and the clients split at 3780. The calculator is paced alike on the session's clients, not on a joiner that replays
+the journal in bursts. The entry hook counts and records only: the first seven bytes (`mov rax,rsp; mov [rax+8],rbx`,
+no rip operand) become a jmp rel32 to a stub on our page, and the trampoline replays them and jumps to `0xec0cb7`. A
+row: the tick, whether the main thread was inside the gated frame at entry and after the call, the microseconds since
+the frame began, the thread, the request's index (`+0x70`) and the portable key of its component.
+
+SPLINE_XFORM (7 Nov): the request's own inputs were equal at 3722 and the route's two inner nodes 1 to 4 ulps apart.
+The calculator takes its components' transforms relative to the request's space through `0x3dde10` at `0xec13db` and
+`0xec1ebd`; both calls go through our page while the rows are armed. A later run found all 405 transforms of ticks 3715
+to 3730 equal. The calculator's obstacle volume (`0xec0800`) is the component's bounds (vfunc `0x14b0`) inflated by the
+request's margin, for class 0x62 the box at `+0xd20`; for a station (its vfunc `0x14b0` is the getter `0x7eb460`) the
+row adds the struct at `+0xc90` and the box at `+0xd20`.
+
+## The phase (7 Nov 2026, a session default since 18 Nov)
+
+The calculator runs at fixed points of the frame only. Its entry waits until the main thread opens the phase. The path
+release opens it twice a frame, before it releases the pathing pass and after it joins it, and waits there until the
+queue is empty. Nothing else moves the world while the main thread waits, so every client computes a route from the
+same state, and the consuming update finds it published.
+
+Why a default (18 Nov, two clients on one PC, a station scenario, ticks 1700..3200): without the phase 22 of 54 jobs
+began 24 to 32.5 ms after their gated frame at a tick period of 33.3 ms, one batch 1.7 ms before the next tick. With the
+worker of client 2 held back 10 ms (the test delay) 6 of 54 jobs ran in the next tick on that client and read other
+transforms than client 1's; held back 40 ms, 22 ran a tick later and 21 read other transforms. With the phase and the
+same 40 ms every job ran in the same tick with the same transforms on both clients. A busy PC is that delay. Neither
+delayed run parted in 3,500 ticks: the routes came out alike.
+
+The test delay (`native_gate_spline_calc_delay`, one client's worker sleeps at every job, before the phase's hold)
+makes a busy PC at will: without the phase the delayed client's routes read a later world, with the phase the main
+thread waits for the delayed worker and nothing changes. The Linux gate's twin of the phase and the delay is
+linux/gate_spline_phase.h; GCC inlined the steering job into the worker there, so the job waits after its Unlock call
+and the route at its function's entry.
+
+A held calculator past 10 s runs anyway and is counted: the queue is emptied twice a frame, so a hold that long means
+no frame ran for that long (a session waiting for a stalled client). Until 18 Nov that also counted a failure, which as
+a default would have stopped every waiting client of such a session. A drain past 5 s stops the gate (199).
+
+## Steering path jobs (19 Nov 2026)
+
+The same thread serves a second queue, the steering model's async path jobs. The step `0xec7200` makes one when a ship
+that wants to dock has no path pending (`+0x388`) and its path is empty or its retry time `+0x378` has passed: it
+fills a `0x60`-byte job and hands it to `0xecc400`, which pushes it on the deque `0x3d749f0` under the lock
+`0x3d74998`, counts it at `0x3d74a08` and wakes the calculator. Once the route queue is empty the worker takes the
+front job under that lock, runs `0xecc6f0` (it sweeps a query sphere through the world with `0x841500` and `0x841620`
+and searches the nav graph with `0x108cc00`, at three radii if it must), publishes it (`+0x58 = 1`, `0x109985b`) and
+only then takes it off the count (`0x109986b`). Each later step of the ship tests `+0x58`; the first that finds it set
+copies the result into the path `+0x360` and clears `+0x388`.
+
+The route hold stopped the worker before route requests only, so a job ran whenever the worker had nothing else: during
+the next frame's pass on one client, after it on the other. In a refit test a police ship retrying its dock at a wharf
+made a job every five or six ticks with the same inputs on both clients. At tick 10556 its result came four ticks later
+on one client and five on the other, from then the retries ran a tick apart (another timer draw each), the dock rows
+parted at 10560 and the world at 10800. Now the job's entry waits for the phase like a route request's, and a drain
+runs until both queues are empty. `0xecc540(1)` (OnlineManager::NotifyGameReset through `0xeac1f0`) waits until the
+steering queue is empty, as `0xeb67c0(1)` does for the routes, so a reset while the worker is held waits up to the
+hold's bound.
+
+## The route queue watch (27 Nov 2026)
+
+A row per phase point that finds work: the point, the two deques' lengths and order hashes (a route by its portable key
+and index, a steering job by its inputs: the two points at `+0x10` and `+0x20`, the radius `+0x50`, the flag `+0x54`),
+which queue the calculator holds a job of, what the drain ran, and the first 24 keys of each deque. A ROUTE_JOB row per
+job with its time, and for a steering job its distance and radius. In a wharf performance take the queues' order was
+the same on both clients at all 4,239 phase points, all 7,181 jobs ran at the same phase point with the same key, and
+the step's spikes were 56 single steering jobs of 200 to 306 ms each (docs/WHARF-PERFORMANCE.md). An empty deque may
+have no map yet.

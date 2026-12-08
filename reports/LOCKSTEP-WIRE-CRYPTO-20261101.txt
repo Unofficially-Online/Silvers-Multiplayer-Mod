@@ -41,7 +41,7 @@ ed25519.c/.h, tests/test.c, utils.c/.h, vectors.h, LICENCE.md, AUTHORS.md, PIN.t
   Poly1305 (IETF, RFC 8439), Ed25519 with SHA-512 (RFC 8032, optional file), X25519,
   BLAKE2b. RFC-compatible Ed25519 and AEAD allow cross-checking against other libraries.
 - The relay stays standard-library Python: it loads x4mp_wire_crypto (the same C code,
-  src/native/engine/lockstep_wire_crypto_lib.c) through ctypes; the library refuses to
+  src/native/engine/core/net/wire_crypto_lib.c) through ctypes; the library refuses to
   load when the known answers fail. The Python cryptography package is used only in
   tests, as the independent reference.
 
@@ -132,9 +132,9 @@ Hooks:
 - Relay: native_gate_relay.py --wire-crypto KEYFILE [--wire-crypto-lib PATH]; class
   RelayCrypto in tools/dev/native_gate_crypto.py (inbound/outbound wrapper around the
   unchanged Barrier). Report section "wire_crypto"; journal lines gain "sigs".
-- Gate (Windows and Linux, shared lockstep_wire_crypto_gate.h): gate.wire_crypto(
+- Gate (Windows and Linux, shared core/net/wire_crypto_gate.h): gate.wire_crypto(
   credential), gate.wire_crypto_status(); gate_wire_send/gate_wire_recv replace send/recv
-  in the protocol 3 loop and lockstep_lookahead.h (identical calls when unarmed).
+  in the protocol 3 loop and core/net/lookahead.h (identical calls when unarmed).
 - Probe: X4LAN_CONFIG.native_gate_wire_crypto (needs native_gate_clients); logs ARMED
   ... wire_crypto=1, WIRE_CRYPTO_KEYED, WIRE_CRYPTO_STOP; refuses (REFUSED wire_crypto)
   with a gate DLL that lacks it instead of running in the clear.
@@ -208,7 +208,7 @@ remote relay (VPS, mixed sessions) and for the peer links.
   WELCOME from another relay key, every changed WELCOME byte, a low-order key);
   credential parsing; wrong-slot and changed records; permits; roster checks; peer
   records (outsider 0, a group-key holder's forgery and replay to another tick -2).
-  The gate harness (test_lockstep_gate.c, test_wire_crypto_gate): configuration rules, a
+  The gate harness (core/tests/test_gate.c, test_wire_crypto_gate): configuration rules, a
   relay answering only with a forged WELCOME (107 at the timeout), the handshake with a
   forged WELCOME ignored, signed reports, three sealed protocol 4 frames with every
   signature checked and the right blobs admitted, the token absent from the wire, replay

@@ -549,10 +549,10 @@ class CoreTakesThePlans(unittest.TestCase):
 
 class Gate(unittest.TestCase):
     def test_module_is_registered_and_read_only(self):
-        gate = (ROOT / 'src/native/engine/lockstep_gate.c').read_text(encoding='utf-8', errors='replace')
-        self.assertIn('#include "lockstep_render_stats.h"', gate)
+        gate = (ROOT / 'src/native/engine/core/gate.c').read_text(encoding='utf-8', errors='replace')
+        self.assertIn('#include "diagnostics/census/render_stats.h"', gate)
         self.assertIn('METHOD(render_stats);', gate)
-        module = (ROOT / 'src/native/engine/lockstep_render_stats.h').read_text(encoding='utf-8')
+        module = (ROOT / 'src/native/engine/diagnostics/census/render_stats.h').read_text(encoding='utf-8')
         code = module.split('*/', 1)[1]                    # the code after the header comment: reads only
         for call in ('VirtualProtect', 'WriteProcessMemory', 'memset(', 'install', 'patch'):
             self.assertNotIn(call, code)
@@ -561,20 +561,20 @@ class Gate(unittest.TestCase):
         self.assertIn('#define RSTATS_BLOCK 0x%xu' % rp.STAT_BASE, module)
         core = (ROOT / 'tools/dev/native_gate_ui_replay_core.lua').read_text(encoding='utf-8')
         self.assertIn('RC.RENDER_SPLIT=%d' % rp.STAT_SPLIT, core)
-        tests = (ROOT / 'src/native/engine/test_lockstep_gate.c').read_text(encoding='utf-8', errors='replace')
+        tests = (ROOT / 'src/native/engine/core/tests/test_gate.c').read_text(encoding='utf-8', errors='replace')
         self.assertIn('test_render_stats();', tests)
         self.assertIn('test_render_stats_native_image(argv[1]);', tests)
 
     def test_sound_census_is_registered_and_read_only(self):
-        gate = (ROOT / 'src/native/engine/lockstep_gate.c').read_text(encoding='utf-8', errors='replace')
-        self.assertIn('#include "lockstep_sound_census.h"', gate)
+        gate = (ROOT / 'src/native/engine/core/gate.c').read_text(encoding='utf-8', errors='replace')
+        self.assertIn('#include "diagnostics/census/sound_census.h"', gate)
         self.assertIn('METHOD(sound_census);', gate)
-        module = (ROOT / 'src/native/engine/lockstep_sound_census.h').read_text(encoding='utf-8')
+        module = (ROOT / 'src/native/engine/diagnostics/census/sound_census.h').read_text(encoding='utf-8')
         code = module.split('*/', 1)[1]
         for call in ('VirtualProtect', 'WriteProcessMemory', 'pview_cas', 'pnat_swap8', 'install', 'alSource'):
             self.assertNotIn(call, code)
         self.assertIn('accept_ui()', code)
-        tests = (ROOT / 'src/native/engine/test_lockstep_gate.c').read_text(encoding='utf-8', errors='replace')
+        tests = (ROOT / 'src/native/engine/core/tests/test_gate.c').read_text(encoding='utf-8', errors='replace')
         self.assertIn('test_sound_census();', tests)
         self.assertIn('test_sound_census_native_image(argv[1]);', tests)
         core = (ROOT / 'tools/dev/native_gate_ui_replay_core.lua').read_text(encoding='utf-8')

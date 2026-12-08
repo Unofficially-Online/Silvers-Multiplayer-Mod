@@ -1,0 +1,86 @@
+# The layout of the native sources (docs/NATIVE-SOURCE-LAYOUT.md), applied by tools/dev/native_format.py with the
+# pinned clang-format (the version is in that tool). Only whitespace changes and braces are added: nothing reorders,
+# joins or rewrites a token, so a formatted tree builds the same gate DLL (stamp-free digest identical).
+# Includes are never sorted: the gate is one unit and their order is its order of definition.
+# String literals are never broken: tools read pins and status keys from them as one piece.
+# Comments are never reflowed (only re-indented): comment work and formatting never fight.
+BasedOnStyle: LLVM
+Language: Cpp
+ColumnLimit: 110
+IndentWidth: 4
+ContinuationIndentWidth: 8
+UseTab: Never
+LineEnding: DeriveLF
+BreakBeforeBraces: Attach
+InsertBraces: true
+AllowShortFunctionsOnASingleLine: None
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+AllowShortCaseLabelsOnASingleLine: false
+AllowShortEnumsOnASingleLine: false
+AlignAfterOpenBracket: true
+AlignConsecutiveMacros: None
+AlignEscapedNewlines: Left
+AlignTrailingComments:
+  Kind: Leave
+Cpp11BracedListStyle: true
+IndentCaseLabels: true
+IndentPPDirectives: None
+MaxEmptyLinesToKeep: 1
+PointerAlignment: Right
+DerivePointerAlignment: false
+SpaceBeforeParens: ControlStatements
+SpaceAfterCStyleCast: false
+InsertNewlineAtEOF: true
+# Never rewrite a token or move one past another.
+BreakStringLiterals: false
+ReflowComments: IndentOnly
+SpacesInLineCommentPrefix:
+  Minimum: 0
+  Maximum: -1
+SortIncludes:
+  Enabled: false
+IncludeBlocks: Preserve
+QualifierAlignment: Leave
+RemoveBracesLLVM: false
+RemoveParentheses: Leave
+RemoveSemicolon: false
+InsertTrailingCommas: None
+EnumTrailingComma: Leave
+FixNamespaceComments: false
+SeparateDefinitionBlocks: Leave
+IntegerLiteralSeparator:
+  Binary: 0
+  Decimal: 0
+  Hex: 0
+NumericLiteralCase:
+  ExponentLetter: Leave
+  HexDigit: Leave
+  Prefix: Leave
+  Suffix: Leave
+# Macros that stand for whole definitions or table rows, written one after another without ';' (each goes on its
+# own line): file-level generators of functions and stubs, and the X of an X-macro table.
+StatementMacros:
+  - X
+  - FNOT_I
+  - FNOT_P
+  - FNOT_Q
+  - HWP_RULE
+  - MDP_WRAP
+  - MOTION_EVENT_FORWARD
+  - MOTION_ORDER_STUB
+  - MOTION_REFRESH_STUB
+  - PTRV_POST_RULE
+  - PTRV_RULE
+  - RC_PROBE_WALK
+  - SCW_XFORM_HOOK
+  - STC_PC
+  - TEST_MDP_STOCK
+  - TEST_MDV_LUA
+  - TUB
+  - TUF
+  - WD1
+  - WD2
+  - WF1
+  - WF2

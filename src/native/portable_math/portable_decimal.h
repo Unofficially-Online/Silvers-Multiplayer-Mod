@@ -28,7 +28,7 @@
 
 X4PD_API double x4pd_parse64(const char *text, unsigned char separator, const char **end,
                              unsigned char *error, double fallback);
-X4PD_API float x4pd_parse32(const char *text, unsigned char separator, const char **end,
-                            unsigned char *error, float fallback);
+X4PD_API float x4pd_parse32(const char *text, unsigned char separator, const char **end, unsigned char *error,
+                            float fallback);
 
 #endif

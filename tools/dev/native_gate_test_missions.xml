@@ -14,7 +14,7 @@
      How a mission begins (script ops of tools/dev/native_gate_test_missions.lua; a person: the chat's /testmission):
        tm_offer  ID SLOT TAG [AXIS] [KM]  every client at the same tick signals the galaxy inside slot SLOT's scope
                                           with the generation open (core S.slot_signal), so this instance is a root
-                                          instance claimed for SLOT (lockstep_mission_owners.h): its frames, its
+                                          instance claimed for SLOT (players/missions/mission_owners.h): its frames, its
                                           children and `player` in them are that player's. It makes an offer
                                           'X4LAN tm ID TAG SLOT' at the player's ship.
        tm_accept ID SLOT TAG              the owner's client accepts that offer as the stock briefing does (the

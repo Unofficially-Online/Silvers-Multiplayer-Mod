@@ -46,7 +46,7 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
   FP_MOVE_FORWARD compares a clock (0xe9f90: a double at 0x6b60e40 under a critical section) [F]; game or real time was not
   settled [I: real time would make the run flag differ; the receipt's bank hash then stops the session at that tick].
   The FirstPersonController is the canonical player's movement controller in the cockpit too: it holds the eye at the seat
-  (lockstep_pilot_eye.h) [F].
+  (players/camera/pilot_eye.h) [F].
 1d Getting up [F]. The GetUp export 1aba30 (menu_docked.lua buttonGetUp; CanPlayerStandUp gates the button) and the GET_UP key
   (0x115 -> 71bac0, case 71bd80) do the same: 716d80 (may stand up), no GetUpEvent pending (99a210, type 0xcf), a new
   U::GetUpEvent (vtable 0x2a85278) posted to the singleton at the thread's game time + 0.01 s (99a3f0). The key also wants the
@@ -75,7 +75,7 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
   stop 155) [I], the other clients still seated. FP ids were presentation (local): pressed on client k they wrote client k's
   bank and moved the canonical player on client k only [I: only effective once the FIRST_PERSON context is active].
 1h Slots 2..N [F own code + I]. P_k is built by X4's factory and never connected to the component tree; it is seated through
-  upward pointers only (lockstep_pilot_slots.h). X4 has no FirstPersonController update for it (9fe5f7 runs the singleton
+  upward pointers only (players/slots/pilot_slots.h). X4 has no FirstPersonController update for it (9fe5f7 runs the singleton
   only), no body, no room membership, MD has no player.entity for it. Client k's GET_UP was refused; its docked-menu GetUp
   ran X4's GetUp on the canonical player inside the presentation scope (slot 1 standing up on client k only) [I].
 1i Gaps, every one (W = walking, K = slots 2..N):
@@ -101,7 +101,7 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
      player.entity for slot k (reports/LOCKSTEP-UI-MISSIONS-20261101.txt model (c)): open, a spike like the stock slots'.
 
 2. BUILT (all default off; Windows only, as the stock slots)
-2a native_gate_pilot_foot (src/native/engine/lockstep_pilot_foot.h, lockstep_pilot_foot_guard.h; stop reason 185):
+2a native_gate_pilot_foot (src/native/engine/players/on_foot/pilot_foot.h, presentation/ui/replay/pilot_foot_guard.h; stop reason 185):
   verdicts   with the module slot 1's walking ids (1a), FP_RUN and GET_UP are replay ids of the stock record (recorded on
              its client, run on every client at capture + delay through the stock handlers d7d3b0/d7d5c0/d7d690/71bac0, any
              other handler under such an id fails closed); slots 2..N: refused (PILOT_NATIVE_REFUSED), their records refused.
@@ -111,7 +111,7 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
   context    the vector entry d7d6c0 is swapped for our callback (one 8-byte CAS, found again by value each pass, put back
              at stop+1 and on any stop): a local edge runs the input side only (+0x9063) and slot 1's client records it
              (kind SPACE, id 0xd); the replay calls d7d6c0 itself and puts this client's +0x9063 back.
-  Get Up     GetUp is a guard entry now (tools/dev/ui_guard_inventory.py group flight; lockstep_ui_guard_table.h regenerated,
+  Get Up     GetUp is a guard entry now (tools/dev/ui_guard_inventory.py group flight; presentation/ui/replay/ui_guard_table.h regenerated,
              283 entries): every guarded session refuses it. With foot the module claims it: slot 1's client, in a local
              phase, while seated: the GET_UP key in this tick's record, the menu gets true; otherwise refused (the guard's
              row and info line when its flight group is armed, else by the claim itself).
@@ -131,12 +131,12 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
   arming     gate.pilot_foot() after gate.pilot_stock, before the first tick; the probe (native_gate_pilot_foot = true)
              needs native_gate_pilot_stock, native_gate_ui_replay and native_gate_ui_guard. Builder: --foot (with --source
              stock --ui-replay --ui-guard). Option checker: pilot_foot_rules.
-2b Client k's eye while slot 1 walks (lockstep_pilot_eye.h, with foot): the scope keeps the canonical player's local pose,
+2b Client k's eye while slot 1 walks (players/camera/pilot_eye.h, with foot): the scope keeps the canonical player's local pose,
   which is a station-room pose then; the presented pose is slot k's seat itself (stage 'seat', 0x75d110 for slot k only,
   X4's w lanes), live and published. Before: eye=skip:slot1_seat and the eye at slot 1's room coordinates in k's room.
 2c Hiring (tools/dev/native_gate_ui_replay_core.lua, with the conversation family): MapMenu.buttonHire is a hire scope (the
   menu's function wrapped once the menu exists; UI_MISSIONS_HIRE_SCOPE row): slot 1's TransferPlayerMoneyTo inside it is a
-  conversation event (op 0x49, number 16 = UIMIS_C_HIRE_MONEY, lockstep_ui_missions.h accepts it for slot 1 only) in call
+  conversation event (op 0x49, number 16 = UIMIS_C_HIRE_MONEY, players/missions/ui_missions.h accepts it for slot 1 only) in call
   order with the ProceedFromMenu('g_hire', {target, role, ispost}); both run on every client at the apply through the stock
   functions; slots 2+: the whole click refused (UI_REPLAY_REFUSED what=MapMenu.buttonHire why=slot, info line). The fee is
   the player faction's money: the shared wallet in coop, slot 1's own ('player') in factions mode. Before: the conversation
@@ -145,14 +145,14 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
   hire_talk STATION (StartConversationFromMenu('default', the first person of the station with a $HiringFee)),
   hire_confirm SLOT|SAVED ROLE [true for a post] (the map's hire menu: its context data, then its Hire button). The stock
   script (native_gate_pilot_stock_script) now takes one event list per client: {{{tick,kind,id,value},...},false}.
-2e Files: new lockstep_pilot_foot.h, lockstep_pilot_foot_guard.h, test_lockstep_pilot_foot.h, tests/test_native_gate_pilot_foot.py,
-  this report. Edits: lockstep_pilot_stock.h (verdicts, split dispatch, replay walk, edge replay, receipt, status, aim),
-  lockstep_pilot_native.h (pass, install/uninstall), lockstep_pilot_inputs.h (stop reason), lockstep_pilot_slots.h
-  (update_missing), lockstep_pilot_eye.h (seat mode), lockstep_pilot_inputs_lua.h + lockstep_gate.c (gate.pilot_foot),
-  lockstep_ui_replay.h (include), lockstep_ui_missions.h (number 16), lockstep_ui_guard_table.h + ui_guard_inventory.py
+2e Files: new players/on_foot/pilot_foot.h, presentation/ui/replay/pilot_foot_guard.h, players/on_foot/tests/test_pilot_foot.h, tests/test_native_gate_pilot_foot.py,
+  this report. Edits: players/input/pilot_stock.h (verdicts, split dispatch, replay walk, edge replay, receipt, status, aim),
+  players/input/pilot_native.h (pass, install/uninstall), players/input/pilot_inputs.h (stop reason), players/slots/pilot_slots.h
+  (update_missing), players/camera/pilot_eye.h (seat mode), players/input/pilot_inputs/pilot_inputs_lua.h + core/gate.c (gate.pilot_foot),
+  presentation/ui/replay/ui_replay.h (include), players/missions/ui_missions.h (number 16), presentation/ui/replay/ui_guard_table.h + ui_guard_inventory.py
   (GetUp), native_gate_probe.lua (arming, per-client stock scripts, menus to the replay core), native_gate_ui_replay_core.lua
   (hire scope, ops), check_gate_options.py, native_gate_players.py, docs/LOCKSTEP-REGISTRY.txt (185, number 16, the claim),
-  test_lockstep_gate.c, test_lockstep_pilot_eye.h, test_lockstep_ui_missions.h, tests/test_native_gate_ui_guard.py (GetUp is
+  core/tests/test_gate.c, players/camera/tests/test_pilot_eye.h, players/missions/tests/test_ui_missions.h, tests/test_native_gate_ui_guard.py (GetUp is
   an action, not a query).
 
 3. SEEING EACH OTHER ON FOOT
@@ -265,13 +265,13 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
   Statically [F]: the input ids from the engine's own name table; the registrations (9ed1f0, 71b6c0, af12b0, 1223ce0) by a
   capstone scan of every registrar call; the handlers' bank bytes; d7d6c0; the update call site and its getter; GetUp and the
   GET_UP case posting the same event; the guard entry generated against the image. Every pin hashed on the pinned image.
-  In C on a fake image region (test_lockstep_pilot_foot.h): verdicts and the record codec with and without the module; arming
+  In C on a fake image region (players/on_foot/tests/test_pilot_foot.h): verdicts and the record codec with and without the module; arming
   and every refusal (no stock, no functions, the GetUp entry taken or absent); install, the swap, intact, uninstall, the
   callback after the window; capture on slot 1's client (edge, walking ids, mouselook split, the pick refused, the menu's
   GetUp into the record); the replay through X4's callback with +0x9063 kept, the walking handlers, mouselook to the walking
   handler only, GET_UP; leaving -> walking without a PlayerController, the grace and the drift stop, adoption and the foreign
   controller stop, the kept-seated timeout; the stock aim off the seat; slot 2's keys and GetUp refused (guard's refusal or
-  the claim's); the receipt's bank hash; status; stop reason 185. The eye's seat mode in test_lockstep_pilot_eye.h. Image
+  the claim's); the receipt's bank hash; status; stop reason 185. The eye's seat mode in players/camera/tests/test_pilot_eye.h. Image
   checks (test_pilot_foot_image): pins, the vector push, a registration of each kind, the bank bytes, the callback's offsets,
   the frame's call sites, GetUp = the GET_UP case.
   Python/LuaJIT (tests/test_native_gate_pilot_foot.py): the probe's arming and refusals on two synthetic clients, per-client
@@ -303,7 +303,7 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
   says why: gate.pilot_why() (the stop reason, every piloting module's stage and why, the arming why) is logged as
   PILOT_STOP_WHY right after STOP and after ABORT, before any other stop row; the pilot status buffer is 16 KiB (stock,
   slots, presentation, death and foot rows together can pass 4 KiB, which returned nil). Test: armed, before the window,
-  controls parked at take, two X4 entries, a late third, the why text (test_lockstep_pilot_foot.h). Commit 7caf3351.
+  controls parked at take, two X4 entries, a late third, the why text (players/on_foot/tests/test_pilot_foot.h). Commit 7caf3351.
   Residual [I]: an FPC built during the session pushes its entry in the frame it is built; an edge in that same frame
   would reach X4's d7d6c0 on that client once before the pass swaps it (a local bank reset a few ticks early; the |W hash
   shows it). late > 0 in a run names it.
@@ -338,14 +338,14 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
   Pre-existing; its live effect (those two contexts' keys on a flying client) is unknown [I]; a reconcile as for d9cc30
   needs a flag X4 does not keep for them.
 8d A body for slot k, stage 1: P_k in the world tree at its seat [F facts, built, live B1]
-  Facts [F]: P_k (lockstep_pilot_slots.h) is X4's U::Player from the factory, seated through upward pointers only (+0x70 =
+  Facts [F]: P_k (players/slots/pilot_slots.h) is X4's U::Player from the factory, seated through upward pointers only (+0x70 =
   the cockpit room, +0x308 its vector): no child list holds it. X4 seats its own player with 716670: 3d8420(player,
   &filter 0x2f60e70 = TemplateConnectionFilterByIsPlayerSlot (vtable 0x2b9ec18), room, 0), the control position, then
   70eee0. 3d8420(component, filter, target, x) finds the filter's connection on the component and the target's, then
   U::Component::ConnectTo (3d6e50); with no target it is 3d8240(component, 0x15), which skips the kill every other reason
   takes (vtable +0x1548) and only disconnects. 70eee0: if 9fc670 (the singleton's FPC) is none, the transform 3dde10, a
   0x3c0 allocation, the FPC constructor d7c230 and the player's vtable +0x19e8 (set movement controller, flag 1) [F].
-  Built (lockstep_pilot_foot_body.h, native_gate_pilot_foot_bodies = true, default off; needs native_gate_pilot_foot and
+  Built (players/on_foot/pilot_foot_body.h, native_gate_pilot_foot_bodies = true, default off; needs native_gate_pilot_foot and
   the stock slots; refused with native_gate_pilot_death: a dying ship's KillRecursive would take a connected P_k, and a
   Player killed is X4's game over): on every client at take-1, after the seats, in scope k: the upward pointer cleared,
   3d8420(P_k, filter, room, 0); P_k's parent must then be the room (else off again, the upward pointer back, stop
@@ -391,14 +391,14 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
          next pass;
     K2-8 pslot_leave's seat checks (parent = the room, the vector) answer a walking slot by its live parent; pslot_replay
          replays a walking slot; pfoot_own_walking() then answers K1's FP contexts on client k;
-    K2-9 client k's eye: the presentation scope takes P_k's room and FPC pose (lockstep_pilot_eye.h's seat mode extended);
+    K2-9 client k's eye: the presentation scope takes P_k's room and FPC pose (players/camera/pilot_eye.h's seat mode extended);
     K2-10 the receipt: '|W<k>.<state>:<bank hash>' per walking slot.
 8f Seeing each other: what X4 draws [F where marked, else I]
   - Slot k (k >= 2): only a P_k in a child list can be reached by the render walks [F: nothing else reaches it]; stage 1
     puts it there (8d). Whether X4 draws a U::Player that is not the singleton is B1's question. X4 does draw its own
     player's character in its external view (d7f8d0 adapts to IsExternalViewActive [F]), so a model exists [I].
   - Slot 1 on client k: the canonical player is presented as slot k inside client k's presentation scope
-    (lockstep_pilot_present.h: parent and pose are slot k's while UI and render run) [F own code], so slot 1's body is
+    (players/slots/pilot_present.h: parent and pose are slot k's while UI and render run) [F own code], so slot 1's body is
     never at slot 1's place on client k. Seeing slot 1 needs a proxy B_1: one more factory player per session (as P_k,
     built at take-2), connected like a body, posed every tick from the canonical player's room and FPC pose (simulation,
     the same on every client), never presented [I design].
@@ -406,7 +406,7 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
     on client 1) is presentation and per client; the render API for that was not studied [I].
 8g Talking to a person and hiring, for slot k [F facts, design; nothing built]
   [F] The walk-up talk is the pick: FP_INTERACTION_MENU_MOUSECLICK 0x78 -> 71c640 -> 8c2830 reads the player's camera
-  pick (+0x6c00..+0x6d34, the DEVICE region the slot scope already swaps per slot [F lockstep_virtual_players.h]); the
+  pick (+0x6c00..+0x6d34, the DEVICE region the slot scope already swaps per slot [F players/slots/virtual_players.h]); the
   conversation manager (0x38ee230) and MD's conversation cues are per process and follow player.entity (slot 1);
   md/conversations.xml DefaultComm offers 'Hire' for a person with a $HiringFee; the fee is TransferPlayerMoneyTo (the
   player faction's money) in MapMenu.buttonHire, then ProceedFromMenu('g_hire', ...) answers the conversation (2c, 4a).
@@ -419,11 +419,11 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
   slot k's frames (C3, the trade family's faction scope as the template); (4) the hire scope (2c) then accepts slot k as
   it accepts slot 1. Nothing is built: (1) needs slot k on foot (8e), (2) is model (c)'s C1/C2, an engine piece of its own.
 8h Files of this pass
-  New: lockstep_pilot_foot_body.h. Edited: lockstep_pilot_foot.h (every entry swapped, K1, pins, status),
-  lockstep_pilot_stock.h (pstk_space: K1; status), lockstep_pilot_native.h (the bodies' pass phases, restore),
-  lockstep_pilot_inputs_lua.h (gate.pilot_why, gate.pilot_foot_bodies, 16 KiB status), lockstep_gate.c (include,
-  methods), test_lockstep_pilot_foot.h (two X4 entries and a late one, parked pre-window passes, the why line, K1 edges,
-  reconcile, dead slot and client 1, image checks of K1 and of the bodies' pins), test_lockstep_pilot_slots.h (bodies:
+  New: players/on_foot/pilot_foot_body.h. Edited: players/on_foot/pilot_foot.h (every entry swapped, K1, pins, status),
+  players/input/pilot_stock.h (pstk_space: K1; status), players/input/pilot_native.h (the bodies' pass phases, restore),
+  players/input/pilot_inputs/pilot_inputs_lua.h (gate.pilot_why, gate.pilot_foot_bodies, 16 KiB status), core/gate.c (include,
+  methods), players/on_foot/tests/test_pilot_foot.h (two X4 entries and a late one, parked pre-window passes, the why line, K1 edges,
+  reconcile, dead slot and client 1, image checks of K1 and of the bodies' pins), players/slots/tests/test_pilot_slots.h (bodies:
   connect in scope, live checks, off before the release, landing elsewhere, fault, roomless, moved, arming refusals),
   native_gate_probe.lua (PILOT_STOP_WHY, the bodies' arming), check_gate_options.py (pilot_foot_bodies_rules),
   native_gate_players.py (--foot-bodies), docs/LOCKSTEP-REGISTRY.txt (185: the bodies' whys),
@@ -495,7 +495,7 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
   at the thread's TLS time. Dispatch: listener slot 454 -> NavContext 0x6b8550 posts NPCSlotsValidatedEvent to the
   interior and its station -> OnNPCSlotsValidated -> InstantiateNPCs. A build whose ID is in the frame's busy sets
   (0x108ca70; cleared by the cache's frame update 0x1087d90) sleeps in 10 ms steps. Nothing of this was handled.
-  Fix (lockstep_nav_mesh.h, native_gate_nav_mesh = 'sync', default off, stop reason 186): the two build calls of the loop
+  Fix (determinism/navigation/nav_mesh.h, native_gate_nav_mesh = 'sync', default off, stop reason 186): the two build calls of the loop
   go through stubs; inside admitted frames a build waits; the gate's main-thread join (after the nav octree join, before
   the runtime IDs are read) opens the builds and waits until the thread holds nothing it can build (no build running; the
   five sizes zero, or the held ID busy: it waits for a later join), then closes them. The builder's TLS game time is the
@@ -546,7 +546,7 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
   stride (BULLET_CADENCE camera=0:6c72a:0:..: mode 0, no cutscene camera). dev and sens were never logged. Forward walking
   alone (2520-2580) uses none of them [F], which leaves the integration itself (the player's transforms and collision in
   physics scene A at its room) or the placement of the stand-up (7176f0/717c30, an animation event) [I].
-  Built (read only, lockstep_pilot_foot.h pfoot_diag, in the PILOT_INPUTS row while slot 1 is off its seat or its context
+  Built (read only, players/on_foot/pilot_foot.h pfoot_diag, in the PILOT_INPUTS row while slot 1 is off its seat or its context
   is on): foot_bank= (the bank as hashed), foot_fpc= (the FPC's +0x20..+0x60, +0x80..+0xe0 with the last update time
   +0x88, +0x100..+0x1a0, +0x2e0; '-' for another controller class), foot_parent= (the room's portable key), foot_locals=
   ext:/cut:/dev:a,b,c,d/sens:yaw,pitch/view:.
@@ -562,9 +562,9 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
     all equal       foot_fpc's transforms part first: the collision near the player (scene A's bodies at its room) or,
                     with another foot_parent, the stand-up's placement. Next: the physics trace on the player's room.
 10e Files, verified
-  New: lockstep_nav_mesh.h, test_lockstep_nav_mesh.h, tests/test_native_gate_nav_mesh.py. Edited: lockstep_gate.c (include,
-  owned, check, join, restore, Lua nav_mesh/_status/_frame/_row), lockstep_pilot_foot.h (pfoot_diag), test_lockstep_gate.c,
-  test_lockstep_pilot_foot.h (test_pilot_foot_diag), native_gate_probe.lua (arming, NAV_MESH status/rows/stop, receipt in
+  New: determinism/navigation/nav_mesh.h, determinism/navigation/tests/test_nav_mesh.h, tests/test_native_gate_nav_mesh.py. Edited: core/gate.c (include,
+  owned, check, join, restore, Lua nav_mesh/_status/_frame/_row), players/on_foot/pilot_foot.h (pfoot_diag), core/tests/test_gate.c,
+  players/on_foot/tests/test_pilot_foot.h (test_pilot_foot_diag), native_gate_probe.lua (arming, NAV_MESH status/rows/stop, receipt in
   the digest after RUNTIME_IDS_1), check_gate_options.py, docs/LOCKSTEP-REGISTRY.txt (186).
   Verified: build_native_gate.py --test --native-image (the C tests, the nav mesh image facts and pins on the pinned image);
   pytest of the nav mesh, registry, foot, guard, replay, option and octree-sites suites. Not live: everything here.
@@ -596,7 +596,7 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
 10b-bis. THIRD PASS: SLOT k GETS UP AND WALKS (K2-1..K2-10), THE BODIES CRASH (branch contrib/ferrite-onfoot3, base smoke 0bb57289;
     static analysis of the same pinned image with a capstone disassembler, nothing launched; [F] binary, [I] inference)
 10a Result
-  Built, default off (native_gate_pilot_foot_slots = true, lockstep_pilot_foot_slots.h, stop reason 185, whys slot_*): slot
+  Built, default off (native_gate_pilot_foot_slots = true, players/on_foot/pilot_foot_slots.h, stop reason 185, whys slot_*): slot
   k (2..N) gets up from its seat on every client at the same tick (its GET_UP key on client k or the docked menu's Get Up
   claimed for slot k), walks from its own replayed stock walking inputs in slot k's scope on every client, and client k
   presents slot k's first-person view (eye = P_k's FPC pose) while every other client keeps its own; slot k's GET_UP while
@@ -637,12 +637,12 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
   K2-7 the call at 9fe604 re-pointed (slots' near page, stub 0xa0): d7f8d0(the singleton's FPC) as X4, then
        d7f8d0(FPC_k) in scope k for every walking slot (an access violation there: stop 185 slot_update_fault, not a
        crash); a frame without X4's call runs them from the next pass (foot_slots_hook=installed/calls/late).
-  K2-8 a walking slot stays 'seated' for lockstep_pilot_slots.h (scope, parent, vector) without a controller: no d95180,
+  K2-8 a walking slot stays 'seated' for players/slots/pilot_slots.h (scope, parent, vector) without a controller: no d95180,
        no controller checks; checked each pass: its FPC still P_k's movement controller (slot_fpc_lost), its parent the
        room (slot_moved), its references. K1: pfoot_own_walking answers client k's own slot, so client k's pass requests
        its FIRST_PERSON contexts (d81d20(1)) and withdraws its flight contexts (d9cc30(0)); client k's SPACE off edge is
        slot k's (recorded, flight 0 in scope k); its mouselook splits and is recorded for slot k.
-  K2-9 lockstep_pilot_eye.h stage 'walk': the presented pose, live (the canonical FPC's slot 6 in the scope) and published
+  K2-9 players/camera/pilot_eye.h stage 'walk': the presented pose, live (the canonical FPC's slot 6 in the scope) and published
        (the view cache block), is P_k's FPC pose in its room (the scope's parent).
   K2-10 PSTOCK_1 gains '|W<k>:<walking>:<hash>' per stock slot k: slot k's bank and its FPC's pose at the pass (after the
        replay, game time), zero while seated. Slot 1's '|W<state>.<on>:<hash>' is unchanged.
@@ -670,11 +670,11 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
   [I]: a tree walk that reaches P_2 once the player is on foot (attention/activation of entities near the player: SetAttention
   3d5660 -> Entity vfunc701/688; P_2 is a factory player); P_2's helmet child (Player::vfunc578 6fb230 gives it a
   HelmetMovementController whose pose d9f190 reads the SINGLETON's PlayerController or FPC, which 716e20 takes down).
-  Fix by avoidance (lockstep_pilot_foot_body.h pfbody_guard, from pnat_pass right after slot 1's replay and the staging of
+  Fix by avoidance (players/on_foot/pilot_foot_body.h pfbody_guard, from pnat_pass right after slot 1's replay and the staging of
   slots 2..N, before their replay and X4's event phase): when slot 1 leaves or walks, or a seated slot k's GET_UP is in this
   tick's records, or a slot k walks, every body is disconnected (X4's 3d8420 to none, the upward pointer back: the w1bfoot
   state); PFBODY_SETTLE = 24 ticks after everyone sits again they are connected again (the B1 state). The tree only ever
-  holds P_k in a state a live run had. Status bodies=parked, parks=<parked>/<back>. Test (test_lockstep_pilot_foot_slots.h):
+  holds P_k in a state a live run had. Status bodies=parked, parks=<parked>/<back>. Test (players/on_foot/tests/test_pilot_foot_slots.h):
   P_2 connected, slot 1 leaving in the pass -> P_2 off the room before the pass returns, parked; slot 1 sat down -> back at
   +24; slot 2's GET_UP staged -> parked.
 10g Crash note, first chance: armed, it also registers a vectored handler that writes up to 4 lines 'NATIVE_GATE
@@ -682,13 +682,13 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
   image, before any frame handler; it handles nothing. A footlook rerun with the crash note and bodies kept would name the
   instruction; with this build the bodies are parked, so the line names any other fault.
 10h Files
-  New: lockstep_pilot_foot_slots.h, test_lockstep_pilot_foot_slots.h. Edited: lockstep_pilot_slots.h (walking slots, the
-  bank in the scope), lockstep_pilot_stock.h (verdicts, slot k's GET_UP, split mouselook for slot k, receipt, status),
-  lockstep_pilot_foot.h (pfoot_own_walking), lockstep_pilot_foot_guard.h (claim for slot k), lockstep_pilot_foot_body.h
-  (park), lockstep_pilot_eye.h (walk), lockstep_pilot_native.h (pass order, restore), lockstep_pilot_inputs_lua.h and
-  lockstep_gate.c (gate.pilot_foot_slots, why), lockstep_crash_note.h (first chance), native_gate_probe.lua (arming),
+  New: players/on_foot/pilot_foot_slots.h, players/on_foot/tests/test_pilot_foot_slots.h. Edited: players/slots/pilot_slots.h (walking slots, the
+  bank in the scope), players/input/pilot_stock.h (verdicts, slot k's GET_UP, split mouselook for slot k, receipt, status),
+  players/on_foot/pilot_foot.h (pfoot_own_walking), presentation/ui/replay/pilot_foot_guard.h (claim for slot k), players/on_foot/pilot_foot_body.h
+  (park), players/camera/pilot_eye.h (walk), players/input/pilot_native.h (pass order, restore), players/input/pilot_inputs/pilot_inputs_lua.h and
+  core/gate.c (gate.pilot_foot_slots, why), diagnostics/crash_note.h (first chance), native_gate_probe.lua (arming),
   check_gate_options.py (pilot_foot_slots_rules), native_gate_players.py (--foot-slots), docs/LOCKSTEP-REGISTRY.txt (185:
-  slot_* whys, the claim), test_lockstep_pilot_foot.h (slot 2's key and claim, image facts), test_lockstep_pilot_slots.h
+  slot_* whys, the claim), players/on_foot/tests/test_pilot_foot.h (slot 2's key and claim, image facts), players/slots/tests/test_pilot_slots.h
   (first chance), tests/test_native_gate_pilot_foot.py.
   Verified offline: the native build with --test --native-image (every test passes; every new pin hashed on the pinned
   image: 716d80, 70eee0, d7f8d0, d81ec0, 717c30, 8d3f60, 455f90, 771430, 716e20's placement block, d7d2e0, 706cc0's bytes, the
@@ -696,8 +696,8 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
   70eee0's order, the first update and d81d20's early return, the seat flag); C on the slot fixtures: every K2 step above,
   the bank swap and its leave check, the update order and scope, the walking checks, the receipt, the eye, the sit-down,
   stop+1, the bodies' park; pytest: foot, registry, guard, replay suites. Not live: everything.
-  Overlap with the parallel footsync worktree (lockstep_pilot_foot*.h): lockstep_pilot_foot.h only pfoot_own_walking (one
-  line) and two comments; lockstep_pilot_foot_guard.h one added claim branch for slot k; lockstep_pilot_foot_body.h the park
+  Overlap with the parallel footsync worktree (lockstep_pilot_foot*.h): players/on_foot/pilot_foot.h only pfoot_own_walking (one
+  line) and two comments; presentation/ui/replay/pilot_foot_guard.h one added claim branch for slot k; players/on_foot/pilot_foot_body.h the park
   (pfbody_guard, its state, status parks=) as an added block. Slot 1's walking, its pass and its receipt are untouched;
   everything else is in new files or other headers (slots, stock, eye, native, crash note).
 
@@ -759,7 +759,7 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
   is 'mov al,1'), the crash once the memory was reused and zeroed (2406). The armed crash note watches faults in X4's
   image only (10g), so this one in our DLL wrote no line.
 12b Why the death module avoids it: it hooks nothing the get-up uses (its pass, game-over guard and seats act only on a
-  dying ship). The live-controller check in pslot_enter was written for the eject (lockstep_pilot_death.h) and was
+  dying ship). The live-controller check in pslot_enter was written for the eject (players/slots/pilot_death.h) and was
   conditioned on pdeath_armed. foot_slots and bodies refuse the death module, so every run with them had the unchecked
   read; w1bfoot, s1k1 and footlook2 (death on) had the check. Slot k's own get-up releases C_k through our code and
   clears s->controller (no stale pointer), but it runs inside the same pslot_enter: slot 2 getting up after slot 1
@@ -778,16 +778,16 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
   ran three frames past the stand-up without this camera fault. Build163 parks every body around a get-up (10f); in a
   bodies run (11b) a recurrence is in X4's image, so the crash note's first-chance line names it.
   Control dump (10:31, the old render-camera arm crash): a fault in bcryptPrimitives.dll, unrelated to both.
-12d Fix (lockstep_pilot_slots.h, lockstep_pilot_foot.h; no new option, default-off paths unchanged)
+12d Fix (players/slots/pilot_slots.h, players/on_foot/pilot_foot.h; no new option, default-off paths unchanged)
   - pslot_enter reads the canonical controller only while it is X4's live one (9fc550 == the latched pointer), with or
     without the death module; otherwise the canonical predicate is 0 and the slots status counts canonical_gone=<n>
     (PILOT_INPUTS rows).
   - pfoot_check forgets the latched pointer when it sees slot 1 walking (X4 deleted it); a PlayerController on slot 1's
     ship again is adopted as before, anything else still stops (foot_controller, stock_controller_changed).
-  Tests: test_lockstep_pilot_foot_slots.h, death off: slot 1 stood (9fc550 none, the latched controller's memory zeroed,
+  Tests: players/on_foot/tests/test_pilot_foot_slots.h, death off: slot 1 stood (9fc550 none, the latched controller's memory zeroed,
   vtable NULL): slot 2's replay and its update enter the scope without reading it, predicate 0, counted; the walking
   pass clears the pointer; X4's live controller is read as before; slot 2 gets up in the same state. Without the fix
-  this test faults as footlook4 did (call [NULL+0x188] in pslot_global_part). test_lockstep_pilot_foot.h: the walking
+  this test faults as footlook4 did (call [NULL+0x188] in pslot_global_part). players/on_foot/tests/test_pilot_foot.h: the walking
   pass leaves no pointer. Verified: build_native_gate.py --test --native-image, pytest foot and registry suites.
 12e Rerun (coordinator): overlay-FootLook4 unchanged (W1bfoot + native_gate_pilot_foot_slots = true + native_gate_crash_note
   = true, death/suit/respawn dropped, 11a's two stock scripts), DLL from this branch's
@@ -812,12 +812,12 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
   (TLS+0x314, set by the worker's thread 0xef4400), from UniverseFrameUpdate at 0x9fe5a4; on the main thread 0xef41e0
   only swaps its two globals under the world lock. Both builds Sleep(10) under the build lock +0x30 while their ID is in
   either set. So an ID is buildable after the second UniverseFrameUpdate following its request, and the boot runs one
-  (lockstep_boot_hold.h). In 404f3152 the builds were open from arming until the first join, and the stub tested busy
+  (session/boot_hold.h). In 404f3152 the builds were open from arming until the first join, and the stub tested busy
   only inside joins: the thread took a load ID at once, entered X4's build and slept on the busy sets; the first join
   waited for that build while it held back the UniverseFrameUpdate that would clear them. generated=0, held=1, closed=0,
   joins=0 follow. The same debounce means a request in frame N is never buildable at join N: the old header's "every
   helper asked for in frame N is published between N and N+1" was wrong; it is N+1 or N+2.
-11c Fix (lockstep_nav_mesh.h, still default off, stop reason 186)
+11c Fix (determinism/navigation/nav_mesh.h, still default off, stop reason 186)
   Take gate: a third site, the thread loop's wait on its semaphore (0x10878d9, ff 15 to WaitForSingleObject's import
   0x1bc14b0): only its displacement changes, to our pointer cell, so the instruction keeps 6 bytes and its return
   address. After the wait returns the thread waits while the builds are closed, so it takes IDs only inside joins, in
@@ -861,7 +861,7 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
 13a Result
   native_gate_pilot_foot_slots and native_gate_pilot_foot_bodies no longer refuse native_gate_pilot_death (C arming, probe,
   option checker, builder): every foot module arms with death, suit and respawn. Who is aboard decides what a ship's death
-  is, from simulation state on every client (lockstep_pilot_death.h header):
+  is, from simulation state on every client (players/slots/pilot_death.h header):
     seated       a death as before: slot 1 X4's eject, slot k retired or released, its suit at +5, the respawn. Slot 1
                  leaving (a GET_UP replayed, X4's stand-up still pending) with the player aboard: the eject's suit holds a
                  PlayerController, so a death; the GET_UP is void (pfoot_void_leave, counted kept).
@@ -887,7 +887,7 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
   = 1 (dispatched at once: a Player's vfunc9 7046e0 with itself is X4's game over), walks the children (+0xa8) with
   reason 3 and sets +0xd3 = 2. Kill 3e51b0 posts the deferred KillEvent that frees the objects later. A P_k connected
   in the cockpit room was therefore killed inside the frame, long before the death pass could take it off: the refusal's
-  reason. The kill guard (lockstep_pilot_foot_body.h, with bodies, take-1 to stop+1): the 6-byte call at 3e525b becomes
+  reason. The kill guard (players/on_foot/pilot_foot_body.h, with bodies, take-1 to stop+1): the 6-byte call at 3e525b becomes
   a 5-byte call to the slots' near page +0xc0 (one 16-byte block; the stub steps the return address over the sixth byte).
   Asked about a slot's seat ship or cockpit room (its 'spare?' comes before the room's child walk), the body leaves the
   room in the slot's scope first, as X4 ejects its own player before Kill; then X4's own answer. Where no scope can open
@@ -907,12 +907,12 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
   none any more goes off; the death module takes a body off before it ends a seat (pfbody_release_slot), if the kill
   guard has not.
 13d Files
-  lockstep_pilot_death.h (off seat / lost, the void GET_UP, body off before a seat ends, status), lockstep_pilot_foot_body.h
-  (no refusal, the kill guard, seat test, per-slot return, status), lockstep_pilot_foot_slots.h (no refusal, pfslot_lose,
-  dying skip, status fs<k> ../lost, dying_skips=), lockstep_pilot_slots.h (pslot_ship_dying, pslot_can_enter),
-  lockstep_pilot_foot.h (pfoot_void_leave), native_gate_probe.lua, check_gate_options.py, native_gate_players.py,
-  docs/LOCKSTEP-REGISTRY.txt; tests: new test_lockstep_pilot_death_foot.h (in test_lockstep_gate.c), test_lockstep_pilot_slots.h
-  (the guard at take-1/stop+1, its site lost, on the real image), test_lockstep_pilot_foot_slots.h, tests/test_native_gate_pilot_foot.py.
+  players/slots/pilot_death.h (off seat / lost, the void GET_UP, body off before a seat ends, status), players/on_foot/pilot_foot_body.h
+  (no refusal, the kill guard, seat test, per-slot return, status), players/on_foot/pilot_foot_slots.h (no refusal, pfslot_lose,
+  dying skip, status fs<k> ../lost, dying_skips=), players/slots/pilot_slots.h (pslot_ship_dying, pslot_can_enter),
+  players/on_foot/pilot_foot.h (pfoot_void_leave), native_gate_probe.lua, check_gate_options.py, native_gate_players.py,
+  docs/LOCKSTEP-REGISTRY.txt; tests: new players/slots/tests/test_pilot_death_foot.h (in core/tests/test_gate.c), players/slots/tests/test_pilot_slots.h
+  (the guard at take-1/stop+1, its site lost, on the real image), players/on_foot/tests/test_pilot_foot_slots.h, tests/test_native_gate_pilot_foot.py.
 13e Verified offline (C on the slot fixtures, LuaJIT probe, Python)
   Both foot modules arm with death, suit and respawn. The guard through X4's own call shape (a thunk with rax from [rcx],
   rsp 8 mod 16 at the stub, an int3 where the sixth byte was): another component gets X4's answer; slot 2's ship asked
@@ -1015,7 +1015,7 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
   Answers: slot 2's body was parked before X4's stand-up as designed; the park itself killed P_2 (13g), and P_2's camera
   was every client's camera since take-1; the open space plays no part (716d80 allows a stand-up wherever the ship's
   macro allows walking, +0x3e2 of its class 0x54 ancestor's macro, docked or not [F]; slot 1 stood up [I]).
-13i Fix (lockstep_pilot_foot_body.h pfbody_call; every 3d8420 of the module goes through it: connect, its off-again, take-off
+13i Fix (players/on_foot/pilot_foot_body.h pfbody_call; every 3d8420 of the module goes through it: connect, its off-again, take-off
   at stop+1, park, kill guard, the death module's take-off, an abnormal stop's restore). For the length of X4's call:
     hold    P_k+0xd4 one higher (X4's own hold, as for a cue actor): 3d7010 moves it out of the tree like any held
             component, no 'removed' kill; afterwards the count is written back (never through 3e5680, which kills at 0).
@@ -1086,7 +1086,7 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
   (d7d5c0: ranges into the bank; d7d690: FP_RUN toggles e79).
   Beyond the receipt [F by the same per-tick accumulation from df2b's tick-0 values]: two forward presses exactly 12 ticks
   (0.4 s) apart at 7498..7502 set the run flag on client 2 only: a real walk split, slot 1 running on one client.
-14d Fix (lockstep_pilot_foot.h pfoot_replay_state, lockstep_pilot_stock.h pstk_replay_walk; part of native_gate_pilot_foot,
+14d Fix (players/on_foot/pilot_foot.h pfoot_replay_state, players/input/pilot_stock.h pstk_replay_walk; part of native_gate_pilot_foot,
     no new option)
   Every replayed call of X4's walking state handler (slot 1's; slot k's in its scope with its own bank) runs with TimerBase's
   lock held and the real time set to the session's clock, the replay thread's game time (pnat_fn.time, the clock the
@@ -1174,7 +1174,7 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
   Then: a navigation drawer (0xea90dc, 0xe8552c, the PathingManager) -> keyed from (tick, ship key) as the engine refresh
   is, the two whole-body pins reading the site as original; a view drawer (XSfx 0x14e94f0, SpawnEffect 0xd73e00, a stock
   slot copy's d95180 at 9fe2d7) -> its split or a keyed scope; the shifted consumer -> a keyed scope of its ship.
-  The frame watch changes timing (lockstep_draw_watch.h); a split may take two or three runs, but two classes from separate
+  The frame watch changes timing (diagnostics/watches/draw_watch.h); a split may take two or three runs, but two classes from separate
   runs suffice.
 15e Rerun df2w1..df2w4 (coordinator: overlay-DF2w = DF2c plus 15d's options, four 2-client runs; read offline here) [F]
   Every watched client is class A: RNG tick=21 f846b5c7a7da1aca, 22 8ab0488464a8f536, 23 8c773891d6884c23, 24
@@ -1195,7 +1195,7 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
   0x2c4e9c8 in frame 22 (NAV_CADENCE_ROW behaviour= at 22 and 23, MOTION_WATCH model= at 22), so their constructors are
   among draws 102-139, after the body's three: one or two plays fewer move their angles one or two steps along the frame's
   stream, the classes' three courses [I: which constructor is which ship is not in the rows].
-15f What the watch changes besides logging [F, lockstep_draw_watch.h, lockstep_gate.c]
+15f What the watch changes besides logging [F, diagnostics/watches/draw_watch.h, core/gate.c]
   Only timing. The frame mode opens after path_release has written the frame's seed (the seed is the same with or without
   it) and closes where the probe's update starts (slot 6). Its handler records the store and reloads debug register 0 in
   the context it continues; it never writes the word, keys, reorders, skips or moves a draw to another thread, and the
@@ -1208,7 +1208,7 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
   Slot 17 (0x129fc80; vtable SCharacterBaseClass 0x2c90ac8, entry 0x2c90b50; the manager is the static object 0x31bf8d0,
   vtable set by 0x8f090) asks slot 15 (0xe68970) for the character instance: GetAssetIntern(*0x391bd78, character, 0, 1).
   With r8b=0 and the manager's loading flag clear that call queues a file the loader thread has not finished (0x14bb1d0,
-  |0x40) and returns NULL (lockstep_shape_order.h): slot 17 returns 0 and the play never runs. The play (0x12a4ab0) asks the
+  |0x40) and returns NULL (determinism/physics/shape_order.h): slot 17 returns 0 and the play never runs. The play (0x12a4ab0) asks the
   same for the motion: resident, it draws the start offset (FloatState on TLS+0x318 at 0x12a4caf, the watched draw) when
   the body's random-start flag (+0xc0 -> +0x213) is set; missing, the request is queued (0x12a4d20) with a draw of its own
   (0x12a4e76). On success BodyClass stores the body's animation state and posts an event at once (0x37be06; immediate,
@@ -1218,7 +1218,7 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
   resolved]. None of the other drawers of frames 22 and 23 calls GetAssetIntern or slot 15 directly (every caller of both in
   the image checked against the 27 functions of the chains). BodyClass calls slot 17 at 0x37bcd5 and 0x37bf60 (0x37b6b0)
   and from StartSequenceAuto (0x37e92b, 0x37ef28), all through the one entry.
-15h Fix (lockstep_character_play.h; native_gate_character_play = 'sync' | 'observe', stop reason 188; a lockstep session's
+15h Fix (presentation/render/character_play.h; native_gate_character_play = 'sync' | 'observe', stop reason 188; a lockstep session's
     default is 'sync', the bare gate off)
   Slot 17's vtable entry points at a wrapper (data only). On the MoveWorker in admitted frames: a character or motion that
   is not resident is loaded first through the engine's synchronous load, as shape_order 'sync' does (queue 0x14bb1d0 with
@@ -1287,13 +1287,13 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
   (declaration, tree, exec). 0xc602e0's only store, 0xd2ada0 (only caller 0xc604d8), walks the tree in order: it appends every
   space (multiple) or takes the Random::U64(count)-th one (single). 0xc602e0 has one caller, so this is the whole range-find
   family. Layout: tree +0x20 first node, +0x28 count, the walk ends at the tree object; node +0 parent, +8 left, +0x10
-  right, +0x20 Component*, +0x28 int jumps. FIND_ORDER (lockstep_find_order.h) covered only FindComponentAction's vector
+  right, +0x20 Component*, +0x28 int jumps. FIND_ORDER (determinism/scripts/find_order.h) covered only FindComponentAction's vector
   (0xb87ae3), so these lists were never sorted and no row showed them.
   [I] The clusters' relative addresses come from the load's allocations. If another thread's allocations interleave
   differently, one cluster object can land at another address and reorder the list. That would make the split rare: only
   d1s3's client 1 of the 8 clients read here shows another order. The two GM generations of the run (ticks 1 and 7) are
   its earliest range finds whose result reaches the world.
-15j-c Fix (lockstep_find_order.h; no new option: native_gate_find_order 'sort' | 'observe' covers both sites, stop reason 92)
+15j-c Fix (determinism/scripts/find_order.h; no new option: native_gate_find_order 'sort' | 'observe' covers both sites, stop reason 92)
   Second site: the E8 rel32 at 0xb8af09 (CAS, one cache line) goes through THUNK_JUMP 48 (40..127 was unowned) to
   find_order_space_assign. That walks the tree as 0xd2ada0 will and maps each space to its portable key, using the same
   canonical order as the vector (saved, created, then native order). In 'sort' it rewrites the nodes' (Component*, jumps)
@@ -1378,7 +1378,7 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
   allocations, and client 2's job swept once more. (An earlier version of this note blamed one extra VIEW_POINTS call on
   client 2: clean runs show the same +1 (h1r2, h1r3, h1h4 at 600 and 3960), it changes no level; not the cause.)
   Fix candidate (build215): the sweep test's call into the sphere factory (return 0xecc728 -> 0xb82d0) is a
-  view-list site of the runtime ID module (lockstep_runtime_ids.h rid_sites): the transient shape takes a local ID, the
+  view-list site of the runtime ID module (determinism/creation/runtime_ids.h rid_sites): the transient shape takes a local ID, the
   shared head no longer sees it. The second nav spline path (0xec0cb0 -> factory 0xb83b0, 181 allocations, equal) hands its
   object on and stays shared. wk1-wk3 (the walk start moved to 2100 (get up 2000), every row of 2095-2140 written,
   2600 ticks, build214): slot 1 got up and walked on both clients in each (walk=397 by 2400), no digest mismatch in any.
@@ -1428,7 +1428,7 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
   placement composed it with the seat's anchor: 4.4 m ahead. Two earlier tries did not change it (both still fell at
   -173.43): the FPC's first update run again (it does not touch +0x20), and X4's setter 745e00 called with none before
   70eee0 to get a new FPC (why it had no effect was not traced).
-16c The change (lockstep_pilot_foot_slots.h pfslot_settle), a named STOPGAP
+16c The change (players/on_foot/pilot_foot_slots.h pfslot_settle), a named STOPGAP
   In slot k's scope at every stand-up that places, before the base pose seed: a seated FPC (seat flag set) gets the own
   pose X4's seated update ends with, identity (as d7c230 builds it). Status stand_seed=seeded/unseeded/settled.
   Why not X4's own update for seated slots (the faithful path, checked 27 Nov): d7f8d0's glide starts from X4's own seat's

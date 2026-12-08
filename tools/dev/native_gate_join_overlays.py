@@ -23,7 +23,7 @@ the joiner takes slot K again after its drop (the handoff names absent and rejoi
         section, else it refuses naming each key and ID (the overlay is renamed OUT.refused). X4 renumbers what it saves; the
         joiner's import keys every object of the join save by the session's portable ID, so these IDs stay valid on the
         joiner only for objects the session had at T. With the snapshot fixture configured, the package must carry the
-        session's view of each fixture actor at T (lockstep_snapshot_fixture.h: nav, drift = a wreck's drift controller,
+        session's view of each fixture actor at T (session/snapshot_fixture.h: nav, drift = a wreck's drift controller,
         bare = no controller), else it refuses as the gate's join_load would (fixture_view_missing, fixture_view:<i>:<view>).
         The probe's state the joiner restores in frame T+1 (its LUA section: the v2 fixture state, the world state between
         captures, the pilot window and a T before its take-2) must be there, else it refuses as the probe would
@@ -33,7 +33,7 @@ the joiner takes slot K again after its drop (the handoff names absent and rejoi
 capture at the join's T+1 on every session client and on the joiner (needs a --set native_gate_world_hash_stride), so that
 census_compare.py SESSION JOINER --tick T+1 --left-client 1 --right-client K compares the world right after the save and the
 load, before any dynamics. Give it to both roles (the capture enters every client's declared state alike).
-The joiner prints the package's version and world side table (version 2: HEALTH and POSE records, lockstep_join_world.h;
+The joiner prints the package's version and world side table (version 2: HEALTH and POSE records, session/join/join_world.h;
 version 3 SHIELD, NAV, ATTN, KEYS; version 4 PATH and REGION); an older package refuses a strict joiner (package_v1..v3), as
 the gate's join_load does.
 
@@ -63,10 +63,10 @@ def sha256(path):
 
 ID_TOKEN = re.compile(r'(?<![0-9a-f])[0-9a-f]{16}(?![0-9a-f])')
 # keys whose 16-hex-digit values are no saved IDs: native_gate_join_watch and native_gate_join_refwatch name portable IDs (saved or
-# created), the same on every side; the gate resolves them through its own ID table (lockstep_join_world.h join_watch)
+# created), the same on every side; the gate resolves them through its own ID table (session/join/join_world.h join_watch)
 NOT_SAVED_IDS = frozenset({'native_gate_join_watch', 'native_gate_join_refwatch', 'native_gate_join_jobdump'})
 # keys that also take created keys (CREATED_BIT, a created identity of the package): the motion watch resolves them through the
-# gate's created table (lockstep_motion_watch.h; j1-342's docked minelayers were built in the session)
+# gate's created table (diagnostics/watches/motion_watch.h; j1-342's docked minelayers were built in the session)
 CREATED_OK = frozenset({'native_gate_motion_watch'})
 CREATED_BIT = 1 << 63
 
@@ -108,7 +108,7 @@ BINDABLE_VIEWS = frozenset({1, 2, 3})   # nav, drift, bare (native_gate_join.FIX
 
 def check_fixture_views(config_text, package):
     """With the snapshot fixture configured, the session's twelve views at T (GATE fixture) must be present and each one the
-    joiner can bind; returns them as view names ('' without a fixture). ValueError as lockstep_join.h join_config_refused."""
+    joiner can bind; returns them as view names ('' without a fixture). ValueError as session/join/join.h join_config_refused."""
     if 'native_gate_snapshot_fixture' not in saved_id_keys(config_text):
         return ''
     views = package['sections']['gate'].get('fixture', join.NO_FIXTURE)
@@ -157,7 +157,7 @@ def check_world_table(package, mode):
     spline=<n>', from version 6 'agent=<n>', from version 7 'route=<heads>/<points>', from version 8 'param=<n> dock=<n>', from
     version 9 'steer=<models>/<path points>', from version 10 'solver=<active>/<dormant> bullet=<n>'. ValueError package_v1 .. package_v9
     for a strict joiner of an older package
-    (lockstep_join.h join_version_refused)."""
+    (session/join/join.h join_version_refused)."""
     version = package['header']['version']
     if version < join.PACKAGE_VERSION and mode == 'strict':
         what = 'no world side table' if version < 2 else 'no SHIELD, NAV, ATTN or KEYS sections' if version < 3 else \
@@ -212,7 +212,7 @@ def census_sets(args):
 
 
 def precise_sets(sets):
-    """native_gate_join_precise = true on savers and joiners (the join save at full precision, lockstep_join_precise.h; j1-115: the
+    """native_gate_join_precise = true on savers and joiners (the join save at full precision, session/join/join_precise.h; j1-115: the
     census at T+1 equal) unless a --set names it."""
     if any(text.replace(' ', '').startswith('native_gate_join_precise=') for text in sets):
         return sets
@@ -242,8 +242,8 @@ def ids_sets(sets):
 #                                  no crash through 1799). EXPERIMENT: lowering a count by the surplus would free an object early if
 #                                  a load holder ever released its reference; none seen, and the refwatch can check.
 #   native_gate_join_trdn          a container's next trade offer update (j1-199: 639 equal; w1z34: the window equal at 660)
-#   native_gate_join_passes_admit  the joiner's pass of T at its admission (lockstep_join_passes.h; every in-window run since w1z6)
-#   native_gate_join_pctl          X4's own PlayerController's values at T (lockstep_join_pctl.h; j1-196 neutral, the window's slot 1)
+#   native_gate_join_passes_admit  the joiner's pass of T at its admission (session/join/join_passes.h; every in-window run since w1z6)
+#   native_gate_join_pctl          X4's own PlayerController's values at T (session/join/join_pctl.h; j1-196 neutral, the window's slot 1)
 #   native_gate_join_ecos          the containers' economy schedules, a due time (w1z34 with it against w1z35 without: 900 30 / 36)
 #   native_gate_join_jobg          the jobs' own generator words (j1-214: 900 0 from 42; w1z37: the window equal 660..780, 900 4)
 #   native_gate_join_engr          the engines' boost ramps (w1z49: the window equal 660..960, 900 0 from w1z37's 4)

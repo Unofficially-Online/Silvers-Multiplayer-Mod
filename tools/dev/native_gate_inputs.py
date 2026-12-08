@@ -1,7 +1,7 @@
 """Protocol 3 input container: Python reference of the blob multiplexing and hit claim payload.
 
 Independent implementation of input_mux_decode/encode and hit_payload_decode/encode in
-src/native/engine/lockstep_hit_claims.h; tests cross-check it against the Lua mirror
+src/native/engine/determinism/physics/hit_claims.h; tests cross-check it against the Lua mirror
 (tools/dev/native_gate_inputs_core.lua) and, opt-in, against the C functions themselves.
 Report: reports/LOCKSTEP-INPUT-MUX-20261029.txt. The chat section (kind 0x43, native_gate_chat_core.lua) is presentation
 only (PRESENTATION): never in the multiplexer's receipt. The save section (kind 0x56 'V', 9 bytes: version 1, the periodic
@@ -31,16 +31,16 @@ PRIORITY = ('join', 'save', 'stock', 'ui', 'ffi', 'pilot', 'orders', 'hits', 'ch
 # registered them (every other unregistered section refuses the slot's blob).
 PRESENTATION = frozenset(('chat',))
 NO_LEGACY = frozenset(('hits', 'navmesh', 'octree', 'stock', 'ui', 'ffi', 'hybrid', 'join', 'chat', 'save', 'mapview'))   # sections without a legacy form
-FFI_VERSION = 1                                               # lockstep_ui_exports.h relayed FFI calls
-STOCK_VERSION = 5                                             # lockstep_pilot_stock.h record version byte
-UI_VERSION = 1                                                # lockstep_ui_replay.h section version byte
-HYBRID_VERSION = 1                                            # lockstep_hybrid.h record version byte
+FFI_VERSION = 1                                               # presentation/ui/replay/ui_exports.h relayed FFI calls
+STOCK_VERSION = 5                                             # players/input/pilot_stock.h record version byte
+UI_VERSION = 1                                                # presentation/ui/replay/ui_replay.h section version byte
+HYBRID_VERSION = 1                                            # determinism/attention/hybrid.h record version byte
 JOIN_VERSION = 1                                              # hot join record version byte (native_gate_join.py)
 CHAT_VERSION = 1                                              # chat part version byte (native_gate_chat_core.lua)
 SAVE_VERSION, SAVE_BYTES = 1, 9                               # periodic save report (native_gate_probe.lua, native_gate_save_adapt)
 MAPVIEW_VERSION, MAPVIEW_OP, MAPVIEW_MAX = 1, 6, 25            # the map's changes (native_gate_map_fresh_core.lua)
-OCTREE_BYTES = 20                                     # lockstep_nav_octree.h 'agreed' report
-NAVMESH_BYTES = 4                                     # lockstep_nav_mesh.h 'agreed' release report (u32 LE take tick)
+OCTREE_BYTES = 20                                     # determinism/navigation/nav_octree.h 'agreed' report
+NAVMESH_BYTES = 4                                     # determinism/navigation/nav_mesh.h 'agreed' release report (u32 LE take tick)
 HEX = re.compile(r'(?:[0-9a-f]{2})*')
 ZERO = '0' * 16
 

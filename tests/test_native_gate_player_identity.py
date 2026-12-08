@@ -1320,7 +1320,7 @@ class PlayersBuilderTests(unittest.TestCase):
         self.assertIn('runPlay.sh <name> <overlay> b1,b2 72002 2', out)
         with self.assertRaises(ValueError):
             self.block('--source', 'none', '--fire', 'record')
-        # The default stays 72000; a longer session asks for it, up to the gate's bound (lockstep_pilot_inputs.h).
+        # The default stays 72000; a longer session asks for it, up to the gate's bound (players/input/pilot_inputs.h).
         self.assertIn('native_gate_pilot_window = {40,648000}', '\n'.join(self.block('--source', 'stock', '--window', '40', '648000')[0]))
         with self.assertRaises(ValueError):
             self.block('--source', 'stock', '--window', '40', '8388608')

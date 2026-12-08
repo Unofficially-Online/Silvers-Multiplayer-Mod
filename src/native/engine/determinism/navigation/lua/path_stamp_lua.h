@@ -1,0 +1,21 @@
+/* Path stamp (Lua): gate.path_stamp_status (determinism/navigation/path_stamp.h).
+ * The module is armed by gate.path_parallel's fourth argument (navigation/path_parallel/path_parallel_lua.h).
+ * The probe (tools/dev/native_gate_probe.lua) calls it on the UI thread. core/gate.c includes this file
+ * where the function stood in the unit.
+ * History: docs/native/history/path_stamp.md */
+
+/* ---- Status ---- */
+
+/* gate.path_stamp_status(): the PATH_STAMP row, or nil. */
+static int lua_path_stamp_status(lua_State *L) {
+    char out[1024];
+    out[0] = 0;
+    int n = srow_done("path_stamp_status", out, sizeof(out),
+                      accept_ui() ? pstamp_status(out, sizeof(out)) : 0);
+    if (n) {
+        p_lua_pushlstring(L, out, (size_t)n);
+    } else {
+        p_lua_pushnil(L);
+    }
+    return 1;
+}

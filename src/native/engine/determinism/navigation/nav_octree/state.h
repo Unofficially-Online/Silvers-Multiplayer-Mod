@@ -1,0 +1,201 @@
+/* Nav octrees, part: limits, modes, states and the module's state. */
+
+/* ---- Limits, modes and states ---- */
+
+/* Table sizes, the join's timeout, the 'deadline' delay's default and cap. */
+#define NOCT_JOIN_MS 10000u
+#define NOCT_STOP_REASON 137u /* 136 is the engine refresh module's */
+#define NOCT_RING 8192u
+#define NOCT_STUB_SIZE 0x1000u
+#define NOCT_RECORDS 65536u /* power of two */
+#define NOCT_HIDDEN 4096u
+#define NOCT_INVALS 4096u
+#define NOCT_DUE_MAX 1024u /* records published per join pass */
+#define NOCT_DELAY_DEFAULT 30u
+#define NOCT_DELAY_MAX 3600u
+#define NOCT_NEVER UINT64_MAX
+#define NOCT_ORDER 65536u /* indices assigned and not yet shown everywhere; power of two */
+#define NOCT_FRESH 8192u /* records opened between two joins */
+#define NOCT_REPORT_BYTES 20u
+#define NOCT_REPORT_BITS 128u
+#define NOCT_LOOK_FRAME 512u /* distinct lookup rows per frame */
+#define NOCT_SNAPS 16384u /* power of two */
+#define NOCT_SNAP_ENTRY 0x50u
+#define NOCT_SNAP_PARTS 65536u /* parts one scratch collection may hold (never grown) */
+#define NOCT_BUILDER_SIZE 0x1a0u
+#define NOCT_LOOK_RING 16384u
+/* native_gate_nav_octree's modes. */
+enum {
+    NOCT_OFF,
+    NOCT_OBSERVE,
+    NOCT_SYNC,
+    NOCT_DEADLINE,
+    NOCT_AGREED
+};
+/* A record's state: requested, built (hidden), a no-op build (an existing root-keyed octree), shown. */
+enum {
+    NOCT_R_FREE,
+    NOCT_R_REQUESTED,
+    NOCT_R_BUILT,
+    NOCT_R_NOOP,
+    NOCT_R_VISIBLE
+};
+/* A snapshot's state: pending until the next join captures it; gone: the object was gone then. */
+enum {
+    NOCT_S_FREE,
+    NOCT_S_PENDING,
+    NOCT_S_CAPTURED,
+    NOCT_S_GONE
+};
+
+/* ---- State ---- */
+
+/* Install: set on the UI thread at arm and restore (the snapshot's scratch and event at arm); noct_stage by
+ * noct_fail on any thread. */
+static int noct_installed, noct_restored, noct_mode;
+static unsigned noct_done, noct_delay = NOCT_DELAY_DEFAULT;
+static unsigned char *noct_stubs;
+static CRITICAL_SECTION noct_lock;
+static int noct_lock_ready;
+static HANDLE noct_open; /* manual reset; signaled = builds may run */
+static int noct_snapshot, noct_slot1_swapped;
+static noct_slot1_fn noct_slot1_original;
+static noct_lookup_fn noct_lookup_original;
+static noct_append_fn noct_append_original;
+static HANDLE noct_snap_event; /* manual reset; set when a join has taken its snapshots */
+static unsigned char *noct_snap_scratch; /* NOCT_SNAP_PARTS entries */
+static const char *noct_stage = "idle";
+/* Builds, under noct_lock: what the builder thread holds and whether the builds are closed ('sync');
+ * drained and drain_join: the join (main thread). Counters: pops..waited under the lock;
+ * joins..held_deferred: the join. */
+static int noct_closed, noct_busy, noct_held, noct_deferred, noct_joining, noct_drained, noct_drain_join;
+static uint64_t noct_pops, noct_builds, noct_deferrals, noct_join_builds, noct_free_builds, noct_build_us,
+        noct_max_build_us, noct_waited;
+static uint64_t noct_joins, noct_join_passes, noct_join_us, noct_max_join_us, noct_last_pending,
+        noct_max_pending, noct_held_deferred;
+/* Per thread: the build in progress (builder thread or the join's inline build). */
+typedef struct {
+    uint64_t key, gen, serial, pop_serial;
+    int has, valid, built;
+    void *existing;
+} noct_context; /* existing: a build's no-op octree */
+static _Thread_local noct_context noct_ctx;
+static _Thread_local int noct_tls_snapshot; /* the last slot 1 on this thread was filled from a snapshot */
+/* One NAV_OCTREE_ROW. joined: built while a join waited, or inline; due: the assignment tick in 'agreed'. */
+typedef struct {
+    uint64_t tick, id, us, due, index, content, cells;
+    uint8_t flag, joined, snapshot;
+} noct_row;
+/* The rows' ring, written under the lock at an interlocked index; failures counted interlocked. */
+static noct_row noct_ring[NOCT_RING];
+static volatile LONG64 noct_rows, noct_failures;
+/* Records, under noct_lock. A record is one request: key = ID*2+flag. */
+typedef struct {
+    uint64_t key, due, gen, us, index, opened, content, cells;
+    void *octree;
+    uint8_t state, inlined, snapshot;
+} noct_record; /* index: assigned index + 1 */
+/* An octree a lookup reads as absent until its due tick. */
+typedef struct {
+    void *octree;
+    uint64_t due, key;
+} noct_hidden_entry;
+/* An invalidation that dropped a record or the held ID: builds popped before its serial are stale. */
+typedef struct {
+    uint64_t id, serial;
+} noct_inval;
+static noct_record noct_records[NOCT_RECORDS];
+static noct_hidden_entry noct_hidden[NOCT_HIDDEN];
+static noct_inval noct_invals[NOCT_INVALS];
+/* live: records requested, built or no-op, not yet shown. */
+static unsigned noct_hidden_count, noct_record_count, noct_live;
+/* Record generations, the invalidation serial and count, the last join's tick, the next due tick
+ * ('deadline'). */
+static uint64_t noct_gen, noct_serial, noct_inval_count, noct_visible_tick, noct_next_due = NOCT_NEVER;
+/* Counters (drain_us: the first join's drain). */
+static uint64_t noct_requested, noct_published, noct_hides, noct_rerequests, noct_invalidations, noct_stale,
+        noct_unrecorded, noct_inline, noct_inline_us, noct_max_inline_us, noct_postponed, noct_max_records,
+        noct_max_hidden, noct_drain_us;
+/* 'agreed': index -> record (key, generation), agreement and publication. */
+typedef struct {
+    uint64_t key, gen, assigned;
+    uint8_t agreed, shown;
+} noct_order_entry;
+/* Under noct_lock: the index table, the records opened since the last join, the indices, this client's
+ * report, the receipt's totals and keys hash. noct_held_id and noct_held_flag: the builder thread's popped
+ * ID. */
+static noct_order_entry noct_order[NOCT_ORDER];
+static uint64_t noct_fresh[NOCT_FRESH];
+static unsigned noct_fresh_count;
+static uint64_t noct_next_index, noct_shown_index, noct_local_w, noct_agreed_total,
+        noct_keys_hash = 0xcbf29ce484222325ull, noct_local_records, noct_reports, noct_max_wait, noct_held_id,
+        noct_unheard;
+static unsigned noct_silent; /* the last admission's slots without a report of their own (bit k-1: slot k) */
+static uint32_t noct_held_flag;
+static int noct_enumerated;
+/* The latest report of each slot. */
+typedef struct {
+    uint64_t w;
+    unsigned char bits[NOCT_REPORT_BITS / 8];
+    int seen;
+} noct_slot_report;
+static noct_slot_report noct_slot_reports[GATE_CLIENTS_MAX];
+/* Lookup and invalidation rows: site (0..3 lookups, 4..8 invalidations, 9 other), result. */
+enum {
+    NOCT_L_MISS,
+    NOCT_L_HIDDEN,
+    NOCT_L_VISIBLE,
+    NOCT_L_INVALIDATED
+};
+typedef struct {
+    uint64_t tick, id;
+    uint32_t count;
+    uint8_t site, flag, ask, result;
+} noct_look;
+/* The frame's rows (under the lock), the ring (interlocked index), the sites' return addresses and names. */
+static noct_look noct_look_frame[NOCT_LOOK_FRAME], noct_look_ring[NOCT_LOOK_RING];
+static unsigned noct_look_frame_count;
+static volatile LONG64 noct_looks;
+static uint64_t noct_look_overflow;
+static const unsigned noct_look_returns[9] = {0x446a90u, 0x53f12eu, 0x53fcffu, 0x75b0e0u, 0x7450d8u,
+                                              0x74525au, 0x753515u, 0x784696u, 0};
+static const char *const noct_look_sites[10] = {"446a8b", "53f129", "53fcfa", "75b0db", "7450d3",
+                                                "745255", "753510", "784691", "tail",   "other"};
+static const char *const noct_look_results[4] = {"miss", "hidden", "visible", "invalidated"};
+/* Snapshots, under noct_lock: by key, and those to capture at the next join. The scratch builder and
+ * main_view: the join (main thread); builder_view: the builder thread's bank view, interlocked. */
+typedef struct {
+    uint64_t key, tick;
+    unsigned char *parts;
+    uint32_t count;
+    uint8_t state;
+    unsigned char box[0x30];
+} noct_snap;
+static noct_snap noct_snaps[NOCT_SNAPS];
+static unsigned noct_snap_count;
+static uint64_t noct_snap_fresh[NOCT_FRESH];
+static unsigned noct_snap_fresh_count;
+static __attribute__((aligned(16))) unsigned char noct_scratch_builder[NOCT_BUILDER_SIZE];
+static volatile LONG noct_builder_view = -1;
+static LONG noct_main_view = -1;
+static uint64_t noct_snap_captured, noct_snap_gone, noct_snap_used, noct_snap_live, noct_snap_waits,
+        noct_snap_max_parts, noct_snap_us, noct_snap_max_us, noct_snap_dropped;
+/* Hot join, main thread (under the lock at the adoption): the octrees the joiner's first join waits for, at
+ * most noct_join_hold_ms; the counts of join_native=records:waited_ms:left:added. */
+#define NOCT_JOIN_WAITS 1024u
+static uint64_t noct_join_waits[NOCT_JOIN_WAITS];
+static unsigned noct_join_nwaits;
+static uint64_t noct_join_native_records, noct_join_waited_ms, noct_join_wait_left, noct_join_shown_added;
+static int noct_join_hold;
+static unsigned noct_join_hold_ms = 300000u;
+/* Keys the session held hidden that had no octree here at the admission: a later build of one without a
+ * record stays hidden, as the session's. */
+#define NOCT_JOIN_MARKS 4096u
+static uint64_t noct_join_marks[NOCT_JOIN_MARKS];
+static unsigned noct_join_nmarked;
+static uint64_t noct_join_marked_hides;
+/* Replay: adapt_replay in a journal replay (a test tool); noct_join_replay_until, set by session/join/join.h
+ * at the admission (no bound) and at the handover (the bound); the inline builds' counters (main thread). */
+static int adapt_replay; /* core/net/adaptive.h */
+static uint64_t noct_join_replay_until;
+static uint64_t noct_replay_inline, noct_replay_unbuilt, noct_replay_inline_us;

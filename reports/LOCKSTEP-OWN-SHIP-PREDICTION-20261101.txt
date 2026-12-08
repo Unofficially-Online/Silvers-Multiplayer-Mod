@@ -10,23 +10,23 @@ expected to be and corrected smoothly as their steps arrive. The prediction is d
 
 Delivered on contrib/ferrite-predict2 (base: the smoke e457b4c9), default off, nothing changes without
 native_gate_own_predict:
-- src/native/engine/lockstep_own_predict.h: the predictor for stock piloting (the people config's path):
+- src/native/engine/presentation/render/own_predict.h: the predictor for stock piloting (the people config's path):
   per slot an online-fitted command model (stock record -> X4's processed control channels) and response
   model (channels -> body rates, acceleration limited), a prediction from the newest authoritative pose
   every step, the correction policy of section 3, error measurement against the authoritative pose,
   and the slot-10 display (a scoped pointer swap of the ship's published pose block, every byte back
   before slot 10 returns). Stop reason 184 (present failures only).
-- src/native/engine/lockstep_own_predict_lua.h: gate.own_predict / own_predict_frame / own_predict_status.
-- lockstep_pilot_predict.h: the existing slot-10 call pair (predict_present_enter/leave, called by the
-  render split's wrapper) now serves both presenters; lockstep_render_rng.h is untouched (the render
+- src/native/engine/presentation/render/own_predict/own_predict_lua.h: gate.own_predict / own_predict_frame / own_predict_status.
+- players/input/pilot_predict.h: the existing slot-10 call pair (predict_present_enter/leave, called by the
+  render split's wrapper) now serves both presenters; presentation/render/render_rng.h is untouched (the render
   frames branch edits it).
 - tools/dev/native_gate_probe.lua: arming per client, an OWN_PREDICT row per step written at once,
   OWN_PREDICT_STATUS every 600 ticks, OWN_PREDICT_STOP. tools/dev/check_gate_options.py: the rules.
-- Tests: src/native/engine/test_lockstep_own_predict.h (in test_lockstep_gate.exe),
+- Tests: src/native/engine/presentation/render/tests/test_own_predict.h (in test_lockstep_gate.exe),
   tests/test_native_gate_own_predict.py.
 What works offline: everything above on fake engine memory and a synthetic ship (section 9). Not verified:
-anything about the real engine (the layouts read are the ones lockstep_pilot_present.h and
-lockstep_pilot_eye.h already use live, but the prediction quality on X4's real flight model, the census
+anything about the real engine (the layouts read are the ones players/slots/pilot_present.h and
+players/camera/pilot_eye.h already use live, but the prediction quality on X4's real flight model, the census
 with present on, and the look are open). The live-test spec is section 11.
 
 1. WHAT "HIDING THE DELAY" MEANS UNDER LOCKSTEP
@@ -40,8 +40,8 @@ Every record that decides S(T+1..T+d) has been captured on this client by tick T
 prediction knows all of its inputs. Other players' records reach this client after the relay round
 trip; at tick T those applying up to about T+d-(round trip in steps) are known, the rest are guessed.
 
-Why a new module: lockstep_pilot_predict.h (29 Oct) predicts from pilot records (Q15 targets for the
-Agent's Steering). The people config flies with stock piloting (lockstep_pilot_stock.h: X4's own
+Why a new module: players/input/pilot_predict.h (29 Oct) predicts from pilot records (Q15 targets for the
+Agent's Steering). The people config flies with stock piloting (players/input/pilot_stock.h: X4's own
 PlayerController path, replayed from each client's recorded dispatch stream of control ids, cursor
 outputs and SPACE edges), whose records carry no targets, and the option checker refuses the old
 predictor on stock clients. The new module reuses its rotation math, the view-cache pins and the slot-10
@@ -56,7 +56,7 @@ call pair; the old predictor is unchanged and the two are exclusive (arming refu
 - Controls u(T): the slot's processed channels after this tick's update (input bank, report
   LOCKSTEP-VIRTUAL-PLAYERS-RE section 2): yaw/pitch/roll 0x2f4b750..758, smoothed throttle 0x2f4b764,
   x/y/z 0x2f4b788..790, flight control 0x2f4b828. Slot 1 from the canonical bank (the probe's frame runs
-  with the presentation scope paused), slots 2..N from their stores (lockstep_pilot_slots.h order).
+  with the presentation scope paused), slots 2..N from their stores (players/slots/pilot_slots.h order).
 - Inputs: the stock record applied at T (staging ring; a consumed entry keeps its bytes), and the
   pending ones applying at T+1..T+h: the own slot's from this client's capture ring (pstk_locals), other
   slots' from the staging ring once they have arrived. Records are decoded with pstk_decode.
@@ -73,7 +73,7 @@ accelerate/decelerate keys). A channel uses its model after 30 samples and only 
 seen plus a tenth. Otherwise it holds.
 
 2.3 Response model (u -> body rates)
-Body rates as lockstep_pilot_predict.h: linear x/y/z and angular x/y/z in the previous pose's frame, by
+Body rates as players/input/pilot_predict.h: linear x/y/z and angular x/y/z in the previous pose's frame, by
 finite difference. Per axis v(t) = a v(t-1) + b.u(t) + c (RLS, prior: constant velocity), i.e. a first
 order response towards a target linear in the controls. X4 limits the acceleration, which a linear model
 cannot express, so: a step change at 0.8x the envelope of changes or more (rise and fall kept apart) is
@@ -101,7 +101,7 @@ of the world). Known records drive the first steps, the remaining ones hold the 
 the real records arrive, the next step's prediction differs and the correction (3) takes the jump.
 native_gate_own_predict_others = false predicts the own ship only.
 
-3. CORRECTION POLICY (answers the coordinator's question; constants in lockstep_own_predict.h)
+3. CORRECTION POLICY (answers the coordinator's question; constants in presentation/render/own_predict.h)
 
 The display is D(T) = P(T+h_eff) composed with a correction offset C. Every step:
 - smooth   C takes the jump between the previous display path continued to this step (its end state
@@ -149,7 +149,7 @@ published block [A] still holds the sampled S(T) (1 cm, 1e-4) under the sampled 
 aligned copy of the block (the 0x60 bytes: PosRot with its w lanes, then the scale and velocity words as
 the engine has them) with the displayed xyz rows; the entry [A]+0x28 is swapped to it by compare-and-swap
 and swapped back by compare-and-swap at the leave (an engine pointer that replaced ours stands: counted
-lost). This is lockstep_pilot_eye.h's published-pose technique, used live by the people config on the
+lost). This is players/camera/pilot_eye.h's published-pose technique, used live by the people config on the
 player's own block; here on the ships' blocks. The render walk (0x3de630) composes every object relative
 to the camera's cockpit through these blocks, so the cockpit view shows the world from the predicted own
 ship and the other players' ships at their predicted poses.
@@ -165,10 +165,10 @@ Precondition checks per call (fail closed per ship, counted): stale tick, anothe
 (and not the previous step's, which a render-only frame on the other bank may show), parent changed,
 unreadable block, failed swap. A nested entry or a failed restore stops the gate (184).
 
-5. THE RENDER-FRAMES JOIN (lockstep_render_frames.h, contrib/ferrite-render-frames)
+5. THE RENDER-FRAMES JOIN (presentation/render/render_frames.h, contrib/ferrite-render-frames)
 
 Render-only frames run slot 10 only (no slot 6: no new step for this module), so between two steps the
-same predictions are presented again. The interface (all in lockstep_own_predict.h; no file of the render
+same predictions are presented again. The interface (all in presentation/render/own_predict.h; no file of the render
 branch was edited):
 - double (*opred_display_offset)(void): set by the render module at its arm. Returns the display time of
   the current slot 10 relative to this step, in steps, -1..1 (0 = the step itself, e.g. 0.5 half way to
@@ -187,7 +187,7 @@ The prediction itself, its correction policy and the logs are the same with or w
 
 - Fire rides the record (PSTK_FLAG_FIRE / FIRE2) and applies at T+d: when the simulated ship reaches the
   pose the player saw when pressing (up to the prediction error). The shot leaves from there.
-- Aim is recorded in the ship's frame (lockstep_pilot_stock.h): with nothing picked it is the cursor ray,
+- Aim is recorded in the ship's frame (players/input/pilot_stock.h): with nothing picked it is the cursor ray,
   the same in the predicted and the simulated view (the camera sits in the cockpit), so the shot goes
   where the player pointed relative to the ship. A picked point comes from X4's camera pick (717ed0, run
   in UniverseFrameUpdate on the simulated camera), so it is off by the lead (about lead_pos / range plus
@@ -210,7 +210,7 @@ The prediction itself, its correction policy and the logs are the same with or w
   X4LAN_CONFIG.native_gate_own_predict_horizon = 10    -- cap in steps (1..30); horizon = min(delay, cap)
   X4LAN_CONFIG.native_gate_own_predict_rows = 1        -- an OWN_PREDICT row every N steps (0 none)
 Needs stock piloting with this client capturing its own slot (capture source 'stock'); 'present' and
-'swap' need native_gate_render_rng_split = true and the view-cache pins of lockstep_pilot_predict.h
+'swap' need native_gate_render_rng_split = true and the view-cache pins of players/input/pilot_predict.h
 (0x3de630, 0x979ef0, 0xef41e0, verified against X4.exe 9.00 by the native-image test). Excludes
 native_gate_pilot_predict. Probe refusals happen before loading; the gate's reason is in the error row.
 
@@ -373,7 +373,7 @@ G people (two persons, Play42P + native_gate_own_predict = 'present', LATENCY_MS
   U::Positional::vfunc693 0x751770 with their parent's reference and are drawn in place. Client 2's slot ship has an
   ordinary character in its pilot seat and the camera sits in that head; X4 draws no body for client 1's player. The eye
   camera+0x890 (0x9835a0, the zone entry inverted), culling and LOD come from the same entries.
-  Fix (build205, lockstep_render_display.h rdisp_follow_enter): in every slot 10 call in which the predictor swapped a ship that
+  Fix (build205, presentation/render/render_display.h rdisp_follow_enter): in every slot 10 call in which the predictor swapped a ship that
   is in the camera's chain (key k, its cached parent the key k+1), every entry from k+1 up and the root become G M_X,
   G = (M_k S'_k) M_(k+1)^-1 with S'_k the drawn pose, as render stage 2 already did for a displaced chain member in its
   render-only frames. Put back after the original when each entry still holds what was written (else stop 184, foreign bytes

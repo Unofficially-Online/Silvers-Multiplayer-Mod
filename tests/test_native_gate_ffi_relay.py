@@ -1,5 +1,5 @@
 """The 'ffi' input section codec (tools/dev/native_gate_ffi_relay_core.lua) against records laid out as
-lockstep_ui_exports.h captures them (ux_encode: u16 index, then the arguments by kind)."""
+presentation/ui/replay/ui_exports.h captures them (ux_encode: u16 index, then the arguments by kind)."""
 from pathlib import Path
 import struct
 import unittest

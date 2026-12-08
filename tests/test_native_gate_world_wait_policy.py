@@ -6,6 +6,8 @@ import sys
 import tempfile
 import unittest
 
+from native_text import code  # noqa: E402
+
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools/dev'))
 from native_gate_wait_manifest import selected_time_bits,double_bits
 from native_world_wait import evidence as wait_evidence,configured_waits,rng_step
@@ -140,13 +142,13 @@ class WaitPolicyTests(unittest.TestCase):
         self.assertIn('three-second hold not proven',result['errors'])
 
     def test_observe_source_exits_before_intervention_effects(self):
-        source=(Path(__file__).resolve().parents[1]/'src/native/engine/lockstep_world_wait_rng.h').read_text()
-        begin=source[source.index('static void world_wait_rng_begin('):source.index('static void world_wait_rng_end(')]
-        block=begin[begin.index('if(r && r->policy==WWR_OBSERVE)'):begin.index('if(!r || r->policy!=WWR_INTERVENE')]
-        self.assertIn('return;',block)
+        source=code((Path(__file__).resolve().parents[1]/'src/native/engine/determinism/scripts/world_wait_rng.h').read_text())
+        begin=source[source.index(code('static void world_wait_rng_begin(')):source.index(code('static void world_wait_rng_end('))]
+        block=begin[begin.index(code('if(r && r->policy==WWR_OBSERVE)')):begin.index(code('if(!r || r->policy!=WWR_INTERVENE'))]
+        self.assertIn(code('return;'),block)
         for operation in ('TlsSetValue','*address=','used=','world_wait_rng_applied','world_wait_rng_refused','current_tls()'):
-            self.assertNotIn(operation,block)
-        self.assertLess(begin.index('world_wait_rng_refuse(parent,WWR_NESTED)'),begin.index('if(r && r->policy==WWR_OBSERVE)'))
+            self.assertNotIn(code(operation),block)
+        self.assertLess(begin.index(code('world_wait_rng_refuse(parent,WWR_NESTED)')),begin.index(code('if(r && r->policy==WWR_OBSERVE)')))
 
 
 if __name__=='__main__':unittest.main()

@@ -8,7 +8,7 @@ line here in the same commit; tests/test_lockstep_registry.py checks the stop
 reasons and the family bits against the sources. Integrated on the branch
 contrib/ferrite-integrate (smoke 299a8332 plus missions, trade, peer links).
 
-1. UI REPLAY FAMILIES (native_gate_ui_replay; lockstep_pilot_inputs.h UIREP_FAMILY_*)
+1. UI REPLAY FAMILIES (native_gate_ui_replay; players/input/pilot_inputs.h UIREP_FAMILY_*)
 Off in the bare gate; a lockstep session lists every family by default (session
 defaults, tools/dev/native_gate_defaults.lua; reports/LOCKSTEP-DEFAULTS-20261101.txt).
 'true' arms the first runs' families (mask 63); every other family is armed only
@@ -17,26 +17,26 @@ K.FAMILY, check_gate_options.py / native_gate_players.py UI_REPLAY_FAMILIES,
 ui_guard_inventory.py (covered bits), native_gate_ui_build_core.lua K.FAMILY.
 
   bit    family        owner (source)                 capture                                   slots
-  1      travel        lockstep_ui_replay.h           own hooks (covered entries)               every
-  2      target        lockstep_ui_replay.h           own hooks / soft target sites             every
-  4      orders        lockstep_ui_replay.h           own hooks + Lua CreateOrder               every
-  8      autopilot     lockstep_ui_replay.h           own hooks                                 every
-  16     dock          lockstep_ui_replay.h           own hooks                                 every
-  32     weapons       lockstep_ui_replay.h           own hooks                                 every
-  64     missiles      lockstep_ui_replay.h           own hooks (needs target, pilot fire)      every
-  128    queue         lockstep_ui_replay.h           own hooks + Lua order params              every
-  256    events        lockstep_ui_replay.h           Lua AddUITriggeredEvent / SignalObject    slot 1
-  512    flight        lockstep_ui_replay.h           own hooks                                 every
-  1024   trade         lockstep_ui_trade.h            own hooks (17 FFI) + 10 Lua globals       every (own faction pays)
-  2048   missions      lockstep_ui_missions.h         guard claims (5 FFI exports)              slot 1
-  4096   build         lockstep_ui_build.h            guard claims + commit scopes (Lua)        every (factions: slot 1; station
-                       + lockstep_ui_construct.h      (the station plan commit)                 construction every slot, trade scope)
-  8192   assets        lockstep_ui_build.h            guard claims + SetComponentName (Lua)     every (factions: slot 1)
-  16384  conversation  lockstep_ui_missions.h         Lua wrappers (8 globals) + guard claims   slot 1
-  32768  faction       lockstep_ui_faction.h          guard claims (33 FFI exports)             every (own faction's rules;
+  1      travel        presentation/ui/replay/ui_replay.h           own hooks (covered entries)               every
+  2      target        presentation/ui/replay/ui_replay.h           own hooks / soft target sites             every
+  4      orders        presentation/ui/replay/ui_replay.h           own hooks + Lua CreateOrder               every
+  8      autopilot     presentation/ui/replay/ui_replay.h           own hooks                                 every
+  16     dock          presentation/ui/replay/ui_replay.h           own hooks                                 every
+  32     weapons       presentation/ui/replay/ui_replay.h           own hooks                                 every
+  64     missiles      presentation/ui/replay/ui_replay.h           own hooks (needs target, pilot fire)      every
+  128    queue         presentation/ui/replay/ui_replay.h           own hooks + Lua order params              every
+  256    events        presentation/ui/replay/ui_replay.h           Lua AddUITriggeredEvent / SignalObject    slot 1
+  512    flight        presentation/ui/replay/ui_replay.h           own hooks                                 every
+  1024   trade         presentation/ui/menus/ui_trade.h            own hooks (17 FFI) + 10 Lua globals       every (own faction pays)
+  2048   missions      players/missions/ui_missions.h         guard claims (5 FFI exports)              slot 1
+  4096   build         presentation/ui/menus/ui_build.h            guard claims + commit scopes (Lua)        every (factions: slot 1; station
+                       + presentation/ui/menus/ui_construct.h      (the station plan commit)                 construction every slot, trade scope)
+  8192   assets        presentation/ui/menus/ui_build.h            guard claims + SetComponentName (Lua)     every (factions: slot 1)
+  16384  conversation  players/missions/ui_missions.h         Lua wrappers (8 globals) + guard claims   slot 1
+  32768  faction       players/factions/ui_faction.h          guard claims (33 FFI exports)             every (own faction's rules;
                                                                                                   player entity: player's slot)
   524288 inventory     native_gate_ui_inventory_core.lua   Lua scopes around the stock craft and       every (in the slot's own scope:
-                       + lockstep_ui_inventory.h           trader buttons, one event per click;        each player's own inventory)
+                       + players/inventory/ui_inventory.h           trader buttons, one event per click;        each player's own inventory)
                                                            guard claim (DropInventory)
   free: none in 16 bits. 32768 is the last bit the guard table's 'covered' field (unsigned short) holds: a
   family that needs a 'covered' bit must widen that field (gen_ui_guard_table.py, uiguard_entry); a family
@@ -44,7 +44,7 @@ ui_guard_inventory.py (covered bits), native_gate_ui_build_core.lua K.FAMILY.
 History: build/assets took 4096/8192 first (smoke 299a8332); missions had
 4096/8192 and trade 4096 on their branches and were renumbered at the merge.
 
-2. UI REPLAY WIRE OPS (the input section 'ui', kind 0x55; lockstep_ui_replay.h)
+2. UI REPLAY WIRE OPS (the input section 'ui', kind 0x55; presentation/ui/replay/ui_replay.h)
 Ops below 0x40 are applied natively in path_release; 0x40 and above are
 Lua-run (the probe's frame of capture tick + delay, slot order, call order).
 
@@ -52,24 +52,24 @@ Lua-run (the probe's frame of capture tick + delay, slot order, call order).
   0x01 0x02   travel                               StartPlayerActivity / StopPlayerActivity
   0x03 0x04   target                               soft target set / clear
   0x05        autopilot dock weapons flight        a hooked call (hook number + arguments)
-              missiles (lockstep_ui_replay.h)
-  0x08        compslot (lockstep_ui_compslot.h,    one component slot player action: component reference, action
+              missiles (presentation/ui/replay/ui_replay.h)
+  0x08        compslot (presentation/ui/menus/ui_compslot.h,    one component slot player action: component reference, action
               native_gate_ui_compslot)             index, the action's class (its vtable RVA), the connection's
                                                    name. Package 1 (suit and seat) holds 0x08-0x0f.
   0x41 0x42   orders                               RemoveAllOrders / RemoveAllOrders2
   0x43        orders                               Lua CreateOrder
   0x44-0x46   queue                                queue editor call (0x44), order param (0x45), list param (0x46)
   0x47        events                               Lua global (AddUITriggeredEvent, SignalObject)
-  0x48        missions (lockstep_ui_missions.h)    mission export with a cue reference
+  0x48        missions (players/missions/ui_missions.h)    mission export with a cue reference
   0x49        conversation                         conversation global (number + codec); number 16 = the hire scope's fee
                                                    (TransferPlayerMoneyTo, UIMIS_C_HIRE_MONEY / K.HIRE_MONEY)
-  0x50        build, assets (lockstep_ui_build.h)  one part of a frame's batch (a station plan travels whole in one
-                                                   batch: lockstep_ui_construct.h, no op of its own)
-  0x58        trade (lockstep_ui_trade.h)          trade Lua global (number + codec)
+  0x50        build, assets (presentation/ui/menus/ui_build.h)  one part of a frame's batch (a station plan travels whole in one
+                                                   batch: presentation/ui/menus/ui_construct.h, no op of its own)
+  0x58        trade (presentation/ui/menus/ui_trade.h)          trade Lua global (number + codec)
   0x59        trade                                hooked trade FFI setter (hook + arguments)
-  0x5a        faction (lockstep_ui_faction.h)      one part of a claimed call's record (seq, index, count, bytes)
+  0x5a        faction (players/factions/ui_faction.h)      one part of a claimed call's record (seq, index, count, bytes)
   0x90        inventory                            one click of a stock button (kind 1 craft, 2 trader wares, 3 dropped
-                                                   wares: DropInventory, claimed in lockstep_ui_inventory.h; 4 blueprints
+                                                   wares: DropInventory, claimed in players/inventory/ui_inventory.h; 4 blueprints
                                                    or licences bought, 5/6 research, 7/8 terraforming, 9 wares sent
                                                    ahead of a large trade, 10 an encyclopedia entry, 11 a cancelled
                                                    trade deal;
@@ -77,7 +77,7 @@ Lua-run (the probe's frame of capture tick + delay, slot order, call order).
   free: 0x06-0x3f, 0x4a-0x4f, 0x51-0x57, 0x5b-0x8f, 0x91-0xff (0x60-0x9f and native 0x08-0x2f are reserved per
   package of the player actions' division: package 4, this family, holds 0x90-0x9f and 0x28-0x2f).
 
-3. UI GUARD CLAIMS (lockstep_ui_guard.h uiguard_claim / uiguard_unclaim)
+3. UI GUARD CLAIMS (presentation/ui/replay/ui_guard.h uiguard_claim / uiguard_unclaim)
 Two ways a replay family takes a guard entry over:
   covered  the family has its own hook at or below the entry; the generated
            table names it in 'covered' (ui_guard_inventory.py) and the guard
@@ -101,10 +101,10 @@ Two ways a replay family takes a guard entry over:
                            PauseProductionModule SetPlayerTradeLoopCargoReservationSetting (trade group);
                            SetControllableBlacklist SetControllableFightRule SetDefaultResponseToSignalForControllable
                            ResetResponseToSignalForControllable SetDefensibleLoadoutLevel (fleet group)
-             foot          GetUp (native_gate_pilot_foot, lockstep_pilot_foot_guard.h; not a family: the GET_UP key in the
+             foot          GetUp (native_gate_pilot_foot, presentation/ui/replay/pilot_foot_guard.h; not a family: the GET_UP key in the
                            stock record of slot 1; with native_gate_pilot_foot_slots also of slot k on client k, consumed
-                           in slot k's scope by lockstep_pilot_foot_slots.h)
-             compslot      PerformCompSlotPlayerAction (native_gate_ui_compslot, lockstep_ui_compslot.h; not a family:
+                           in slot k's scope by players/on_foot/pilot_foot_slots.h)
+             compslot      PerformCompSlotPlayerAction (native_gate_ui_compslot, presentation/ui/menus/ui_compslot.h; not a family:
                            op 0x08, allowed per action class and slot by uics_verdicts[]; package 3 adds its on-foot
                            classes to that table). While it is armed the on-foot click (input state 0x78) is the
                            client's own, as the interact menu's key is; a walking slot 2..N clicking a seat of its own
@@ -119,9 +119,9 @@ Two ways a replay family takes a guard entry over:
                            walking slot 2..N, allowcontrolling false and instant true only, op 0x08 with the class
                            0x2ba9890 (U::TeleportEvent's vtable), the ship's reference, force in the index byte, the
                            name "ship"; applied by X4's export, slot 1 canonical, slot k inside its scope, whose
-                           TeleportEvent lockstep_pilot_teleport.h applies as a walk into that ship's room (G3).
+                           TeleportEvent players/slots/pilot_teleport.h applies as a walk into that ship's room (G3).
                            Slot 1's seat on another player's ship: a secondary post while on foot is its seat event
-                           as on its own ship (no adoption window; lockstep_pilot_foot.h PFOOT_POST there), the
+                           as on its own ship (no adoption window; players/on_foot/pilot_foot.h PFOOT_POST there), the
                            pilot's seat stays refused.
                            A station's control panel (U::HackPanelAction 0x2b45600): for slot 1 and a walking slot
                            2..N at a panel whose type is a hack, X4's own execute runs on the capturing client (it
@@ -136,18 +136,18 @@ Two ways a replay family takes a guard entry over:
                            client's crosshair, so it is answered yes on every client through a copy of that one
                            action object's vtable for the length of the call (0x35b400 and 0x35b8a0 pinned; the
                            image is not patched)
-             inventory     8 FFI entries (lockstep_ui_inventory.h uiinv_claim_decide): DropInventory, the inventory
+             inventory     8 FFI entries (players/inventory/ui_inventory.h uiinv_claim_decide): DropInventory, the inventory
                            menu's Drop as a kind 3 event of op 0x90; AddPlayerMoney LearnBlueprint StartResearch
                            ClearProductionItems StartTerraformingProject AbortActiveTerraformingProject
                            CancelPlayerInvolvedTradeDeal, recorded
                            while a click's scope is open (gate.ui_inventory_scope) and left to the guard otherwise
-  Not a claim, no bit, no op: native_gate_player_settings_per_slot (lockstep_player_settings.h, default off) changes how the
+  Not a claim, no bit, no op: native_gate_player_settings_per_slot (presentation/ui/menus/player_settings.h, default off) changes how the
   faction family runs its eight entity claims in factions mode (slot k's own values; section 5 has its patched entries).
 
 5. PATCHED X4 ENTRIES OUTSIDE THE GUARD TABLE (one patch per entry; a module that patches one of these, or the same
 function's entry, must agree with its owner first)
   rva        what X4 does there                                   owner (key)                      patch
-  0x6d83b0   paint theme of (object, faction)                     lockstep_player_settings.h       E9 -> stub, replaced in C
+  0x6d83b0   paint theme of (object, faction)                     presentation/ui/menus/player_settings.h       E9 -> stub, replaced in C
   0x6bf530   clothing theme of (NPC, faction)                     (native_gate_player_settings_    E9 -> stub, continues at
                                                                   per_slot)                        0x6bf535/0x6bf59d/0x6bf5ad
   0x8fa710   is ware illegal to (ware, faction, licence holder)   "                                E9 -> stub, replaced in C
@@ -155,31 +155,31 @@ function's entry, must agree with its owner first)
   0x1b0b50   HasDefaultResponseToSignalForFaction                 "                                first instructions copied
   0x186cd0   GetAskToSignalForFaction                             "
   0x18e9d0   GetFactionDefaultWeaponMode                          "
-  Function-pointer hook: pres_settings_hook in lockstep_pilot_present.h (pres_enter / pres_leave), set by the same module.
-  0x3508e0   U::SingleActionContainer's perform (one action)      lockstep_ui_compslot.h           UI replay entry hooks (rows of
+  Function-pointer hook: pres_settings_hook in players/slots/pilot_present.h (pres_enter / pres_leave), set by the same module.
+  0x3508e0   U::SingleActionContainer's perform (one action)      presentation/ui/menus/ui_compslot.h           UI replay entry hooks (rows of
   0x350d60   U::MultiActionContainer's perform (by index)         (native_gate_ui_compslot)        uirep_hooks[], armed only with it)
-  0xd7f2ed   the walking update's look step: four tests of the    lockstep_pilot_foot.h (K3;       two bytes, jmp 0xd7f340, while
+  0xd7f2ed   the walking update's look step: four tests of the    players/on_foot/pilot_foot.h (K3;       two bytes, jmp 0xd7f340, while
              process's device state before the bank's mouse look  native_gate_pilot_foot)         the module is live
-  0x9fe761   UniverseFrameUpdate: je over the UI reload when its  lockstep_ui_reload_hold.h       two bytes, je -> jmp, from the
+  0x9fe761   UniverseFrameUpdate: je over the UI reload when its  players/ui_reload_hold.h       two bytes, je -> jmp, from the
              flag 0x3d19908 is clear                              (native_gate_ui_reload_hold)     first live pass to the stop
-  0x9fe2a9   UniverseFrameUpdate: call 0x9fc550, the lookup of    lockstep_pilot_slots.h           call re-pointed (slots' near page
+  0x9fe2a9   UniverseFrameUpdate: call 0x9fc550, the lookup of    players/slots/pilot_slots.h           call re-pointed (slots' near page
              X4's own player's PlayerController before its        (stock slots 2..N)               +0xe0) with the 0x9fe2d7 one; it
              update at 0x9fe2d7                                                                    answers X4's answer; nothing: the
                                                                                                    slots' updates run there. Inside
-                                                                                                   lockstep_pilot_foot.h's pin
+                                                                                                   players/on_foot/pilot_foot.h's pin
                                                                                                    {0x9fe29d,0x3a}, checked at arming
-  0xd84d9c   the PlayerController's bank reset (0xd84c20, run by  lockstep_pilot_slots.h           two bytes, jmp 0xd84db0, with the
+  0xd84d9c   the PlayerController's bank reset (0xd84c20, run by  players/slots/pilot_slots.h           two bytes, jmp 0xd84db0, with the
              every take): flight control 0x2f4b828 set from this  (stock slots 2..N)               0x9fe2a9 site; the flight control
              client's input object (+0xce0)                                                        keeps the slot's replayed value
-  0x2ba90c0  U::FlightControlStartedEvent's vtable slot +0x10     lockstep_pilot_slots.h phud_*    8 bytes each (the slot, not code): a
+  0x2ba90c0  U::FlightControlStartedEvent's vtable slot +0x10     players/slots/pilot_slots.h phud_*    8 bytes each (the slot, not code): a
   0x2ba9088  U::FlightControlStoppedEvent's vtable slot +0x10     (stock slots 2..N)               client of slot 2..N keeps slot 1's
              (the event's hand-over to one listener,                                              event from the HUD's two listeners
              0x9b7060 / 0x9b7100)                                                                  and gives them its own slot's
-  0x7315d5   0x731560 (from U::Player's own update): call        lockstep_pilot_death.h pvehk_    calls re-pointed (slots' near page
+  0x7315d5   0x731560 (from U::Player's own update): call        players/slots/pilot_death.h pvehk_    calls re-pointed (slots' near page
   0x7313e6   0x710390, X4's entry of a suited player into a    enter (native_gate_pilot_death_  +0x100): a slot 2..N's player is
              ship; the same call in the dock core 0x730ff0      suit)                            noted for the pass, never moved by
                                                                                                    X4; any other player passes
-  0x6cf155   U::Object's parent change 0x6cdab0: eight calls  lockstep_pilot_death.h pvehk_    calls re-pointed (slots' near page
+  0x6cf155   U::Object's parent change 0x6cdab0: eight calls  players/slots/pilot_death.h pvehk_    calls re-pointed (slots' near page
   0x6cf200   of PostEvent 0x99a3f0 (immediate) with a        place (native_gate_shared_       +0xee0), pinned 0x6cecb9..0x6cf2ad:
   0x6cf29a   U::ChangedClusterEvent / ChangedSectorEvent /      listeners)                       slot k's player's sector, zone and
   0x6cef55   ChangedZoneEvent: on each entity of the moved                                        cluster changes also to the cues
@@ -187,83 +187,83 @@ function's entry, must agree with its owner first)
   0x6cf09a   itself (sector, zone)                                                                in slot k's scope; a body-less P_k
   0x6cedf6                                                                                         gets X4's event from its object's
   0x6ceea7                                                                                         post; X4's post runs after it
-  0xfa7330   the screen fade's start (behind FadeScreen2;      lockstep_pilot_death.h pvehk_    E9 -> stub (slots' near page
+  0xfa7330   the screen fade's start (behind FadeScreen2;      players/slots/pilot_death.h pvehk_    E9 -> stub (slots' near page
              called by the eject at 0x7100ae and by the         fade                             +0x120, trampoline +0x140): from
              entry's body at 0x71050d)                                                            those two callers the fade only
                                                                                                    on the client whose own slot the
                                                                                                    action runs for; others pass
-  0x562575   the four calls of U::EntitySpeakData::             lockstep_speech_local.h spl_     calls re-pointed (slots' near page
+  0x562575   the four calls of U::EntitySpeakData::             presentation/ui/speech_local.h spl_     calls re-pointed (slots' near page
   0x5628cb   SpeakNextLine 0x561330 (a queued line's voice     next (native_gate_speech_local)  +0x1a0): for a speaker noted as a
   0x564108   sound starts in it)                                                                  player's own, the mute site holds
   0x9f07b4                                                                                        that player's answer for the call;
                                                                                                    the speak timer's block check
                                                                                                    reads the sites as the original
-  0x705bc0   U::Player 0x705b80 (the target readout): call      lockstep_speech_local.h spl_     call re-pointed (slots' near page
+  0x705bc0   U::Player 0x705b80 (the target readout): call      presentation/ui/speech_local.h spl_     call re-pointed (slots' near page
              0x1265960, is the option speaktargetname on        option                           +0x180): X4's answer; when on, the
                                                                                                    player's speaker (0x703ac0) is
                                                                                                    noted for the slot it runs for
-  0x10d2adb  Cutscenes::PlayCutsceneAction 0x10d25e0, the       lockstep_md_media.h mdv_make     call re-pointed (slots' near page
+  0x10d2adb  Cutscenes::PlayCutsceneAction 0x10d25e0, the       presentation/ui/menus/md_media.h mdv_make     call re-pointed (slots' near page
              target monitor branch: call 0x156980, the          (native_gate_md_media)           +0x300): X4's constructor; the
              Notification's constructor                                                           notification is noted for the
                                                                                                    action that runs
-  0x2c6d730  Cutscenes::PlayCutsceneAction's vtable slot +0x18  lockstep_md_media.h mdv_action   8 bytes (the slot, not code): X4's
+  0x2c6d730  Cutscenes::PlayCutsceneAction's vtable slot +0x18  presentation/ui/menus/md_media.h mdv_action   8 bytes (the slot, not code): X4's
              (its execute, 0x10d25e0)                                                             action, then the noted
                                                                                                    notification's cutscene starts as
                                                                                                    the UI's StartCutscene 0xb12e20
                                                                                                    starts it (0x10f1630, 0x10f1310)
-  0xb11310   the UI's Lua functions GetNotificationPriority,    lockstep_md_media.h mdv_ui /     E9 -> stub, six bytes each (slots'
-  0xb12e20   StartCutscene, StopCutscene and                    lockstep_gate.c mdv_lua_*        near page +0x320..+0x400, a stub
+  0xb11310   the UI's Lua functions GetNotificationPriority,    presentation/ui/menus/md_media.h mdv_ui /     E9 -> stub, six bytes each (slots'
+  0xb12e20   StartCutscene, StopCutscene and                    core/gate.c mdv_lua_*        near page +0x320..+0x400, a stub
   0xb14820   ReleaseNotification (their entries)                                                  and a trampoline per entry): a
   0xb113b0                                                                                        notification or descriptor of a
                                                                                                    simulation-started picture is
                                                                                                    answered here; all else is X4's
-  0x10f1974  the cutscene manager's frame update 0x10f1930:     lockstep_md_fullscreen.h mfs_    call re-pointed (slots' near page
+  0x10f1974  the cutscene manager's frame update 0x10f1930:     presentation/ui/menus/md_fullscreen.h mfs_    call re-pointed (slots' near page
              call 0x10ea140, a cutscene's full-screen           enter (native_gate_md_fullscreen) +0x8a0): X4's presentation, or for
              presentation (cameras, HUD, input, cursor)                                           another slot's scene its shots'
                                                                                                    cameras off and +0x4ec set
-  0x10f1c00  a list's pass 0x10f1a50: the presentation's end    lockstep_md_fullscreen.h mfs_    E9 -> stub (slots' near page
+  0x10f1c00  a list's pass 0x10f1a50: the presentation's end    presentation/ui/menus/md_fullscreen.h mfs_    E9 -> stub (slots' near page
   0x10f1d98  (mov edx,2, its first instruction; mov             leave / mfs_leave_done           +0x640, +0x720): jumped over for
              [r15+0x450],rdi, its last)                                                           another slot's scene; the
                                                                                                    owner's with the RNG word held
-  0x9f9f42   the listener's camera 0x9f9ee0: call 0x10f2110     lockstep_md_fullscreen.h mfs_    E9 -> stub (slots' near page
+  0x9f9f42   the listener's camera 0x9f9ee0: call 0x10f2110     presentation/ui/menus/md_fullscreen.h mfs_    E9 -> stub (slots' near page
                                                                 listener                         +0x7e0, rax..r11 kept): none for
                                                                                                    another slot's scene
-  0x9fbed0   0x9fbd40 (deactivate_cinematic_camera): call       lockstep_md_fullscreen.h mfs_    call re-pointed (slots' near page
+  0x9fbed0   0x9fbd40 (deactivate_cinematic_camera): call       presentation/ui/menus/md_fullscreen.h mfs_    call re-pointed (slots' near page
              UI::LuaEventSink_Raise 0xb3af30                    raise                            +0x8c0): not raised while another
                                                                                                    slot's cutscene key is applied
   Not patched: the cutscene's keys (0x10f2180's ids 0x71, 0xa5, 0x164..0x168, 0x16a) are replay ids of the stock record
-  while native_gate_md_fullscreen runs (lockstep_pilot_stock.h pstk_verdict); their replay calls 0x10f2180 alone.
-  0x561a10   U::EntitySpeakData's request to speak (the         lockstep_speech_local.h spl_     E9 -> stub (slots' near page
+  while native_gate_md_fullscreen runs (players/input/pilot_stock.h pstk_verdict); their replay calls 0x10f2180 alone.
+  0x561a10   U::EntitySpeakData's request to speak (the         presentation/ui/speech_local.h spl_     E9 -> stub (slots' near page
              speak action, an entity's own lines)               queue (native_gate_speech_local)  +0x420, trampoline +0x440): the
                                                                                                    speaker of a request made in a
                                                                                                    player's own cue is noted, then
                                                                                                    X4's request; not installed
                                                                                                    while the speech diagnostic
-                                                                                                   (lockstep_npc_enqueue.h) holds
+                                                                                                   (determinism/scripts/npc/npc_enqueue.h) holds
                                                                                                    the entry
-  0x562212   the request's cut of another line in progress     lockstep_speech_local.h spl_     call re-pointed (slots' near page
+  0x562212   the request's cut of another line in progress     presentation/ui/speech_local.h spl_     call re-pointed (slots' near page
              (call 0x562ba0 on the first speak data its walk   cut (native_gate_speech_local,   +0xaa0): of the lines X4's walk
              of the set 0x2f57660 meets: the heap's order)     with spl_queue)                  accepts, the requesting player's
                                                                                                    with the lowest speaker key is
                                                                                                    ended through 0x562ba0; another
                                                                                                    player's line is never ended
-  0x562590   U::EntitySpeakData::OnSpeakFinished's entry        lockstep_speech_local.h spl_     E9 -> stub (slots' near page
+  0x562590   U::EntitySpeakData::OnSpeakFinished's entry        presentation/ui/speech_local.h spl_     E9 -> stub (slots' near page
              (every line's end: ticker, cut, interruptions)     finish (native_gate_speech_local) +0xac0, trampoline +0xae0):
                                                                                                    rows only (SPEECH_END: caller,
                                                                                                    chain, clock, start, duration);
                                                                                                    not installed while the speech
                                                                                                    diagnostic holds the entry
-  0x37cb02   U::BodyClass::StartLipsyncAnim's jnc over the     lockstep_speak_timer.h           73 05 -> EB 05: a lipsync's length
+  0x37cb02   U::BodyClass::StartLipsyncAnim's jnc over the     determinism/scripts/npc/speak_timer.h           73 05 -> EB 05: a lipsync's length
              store of the animation's length into the          (native_gate_speak_timer)        never becomes the speaker's line
              speaker's line duration (speak data +0x18)                                         duration; the text's stays
-  0x2c0abc0  Scripts::PlaySoundAction's vtable slot +0x18       lockstep_md_presentation.h       8 bytes (the slot): not run inside
+  0x2c0abc0  Scripts::PlaySoundAction's vtable slot +0x18       presentation/ui/menus/md_presentation.h       8 bytes (the slot): not run inside
              (0xc1d8e0), the twelfth of that module's slots     mdp_ (missions per player)       another player's own cue's frame
-  0x5cefd4   the gate pass 0x5ce690: call 0x9f7b30 (X4's        lockstep_pilot_transit.h ptran_  call re-pointed (own page near
+  0x5cefd4   the gate pass 0x5ce690: call 0x9f7b30 (X4's        players/slots/pilot_transit.h ptran_  call re-pointed (own page near
              player's ship) for the cockpit gate effect's       gate_test (native_gate_pilot_    the image, mov r8,rdi then
              player test                                        present_transit, slots 2..N)     ptran_gate_test): X4's answer
                                                                                                    unchanged; slot k's ship noted
                                                                                                    for its own client's scope
-  0x1def5a   may this docked ship go into its container's       lockstep_dock_store.h dks_rule   call re-pointed (own page near
+  0x1def5a   may this docked ship go into its container's       determinism/flight/dock_store.h dks_rule   call re-pointed (own page near
   0x416407   internal storage, 0x418250: the interact menu,     (native_gate_dock_store, every   the image): X4's answer; no for a
   0x416674   the two pad searches, a pad others wait for, Ship  client)                          ship with any player aboard, a pad
   0x418ca4   slots 9 (two) and 93, the scripts' request, a                                         a slot on foot stands on; at the
@@ -272,7 +272,7 @@ function's entry, must agree with its owner first)
   0x7ce1cf
   0x7d2d43
   0x8104e4
-  0x5edf47   a superhighway's player through the camera         lockstep_highway_players.h hwp_  call re-pointed (own page near
+  0x5edf47   a superhighway's player through the camera         determinism/navigation/highway_players.h hwp_  call re-pointed (own page near
   0x5ee8ce   anchor's controllable 0x9f9da0: HighwayScene       rule_* (native_gate_highway_     the image, the context's
   0x5ec5cc   slots 674 / 684, HighwayBooster slot 870, the      players, every client)           registers into r8 / r9 / rdx):
   0x5ef31d   speed scale 0x5ef2c0, the boosters 0x5f1110,                                         the highway's player (X4's,
@@ -287,7 +287,7 @@ function's entry, must agree with its owner first)
   0x5ffc70
   0xeb09a4
   0xeb1048
-  0x6d0f19   a ship's travel drive routines: start 0x6d8bf0     lockstep_pilot_travel.h ptrv_    call / jmp / je re-pointed (own
+  0x6d0f19   a ship's travel drive routines: start 0x6d8bf0     players/slots/pilot_travel.h ptrv_    call / jmp / je re-pointed (own
   0xbe4182   (the StartTravelMode event's je, ForceStartTravel   rule_* (native_gate_pilot_       page near the image, jmp [rip]
   0x6d0f36   ModeAction), stop 0x6d9190 (the StopTravelMode      travel, every client)            to the rule): a seated slot
   0x442b8e   event, a container, Ship slot 94, two script                                          2..N ship's routine runs in
@@ -298,20 +298,20 @@ function's entry, must agree with its owner first)
   0x51fb14
   0xbe3eba
   0xd8d570
-  0x6d8de6   the routines' posts on X4's player (PostEvent       lockstep_pilot_travel.h ptrv_    call re-pointed: X4's post, then
+  0x6d8de6   the routines' posts on X4's player (PostEvent       players/slots/pilot_travel.h ptrv_    call re-pointed: X4's post, then
   0x6d8ec7   0x99a3f0): TravelModeStarted, ChargeStarted,        post_rule (same)                 inside slot k's scope on P_k at
   0x6d92ae   ChargeAborted, TravelModeStopped                                                      once, a copy to the scripts
   0x6d9473                                                                                         nobody owns (pvehk_forward)
-  0x4ef43f   the weapon-mode update 0x4ef380: call 0x9fccd0     lockstep_turret_assist.h tast_   call re-pointed (own page near
+  0x4ef43f   the weapon-mode update 0x4ef380: call 0x9fccd0     players/slots/turret_assist.h tast_   call re-pointed (own page near
              (X4's player's soft target) for a turret in mode   rule (native_gate_turret_assist,  the image, mov r8,rdi then the
              13, attack my current target                       every client)                    rule): X4's answer, or for a
                                                                                                    turret on a seated slot 2..N
                                                                                                    ship that slot's soft target
-  0x4f0d7b   the ship update 0x4f0bc0: call 0x4ef380 (the       lockstep_turret_boot.h           call re-pointed (own page near
+  0x4f0d7b   the ship update 0x4f0bc0: call 0x4ef380 (the       determinism/random/turret_boot.h           call re-pointed (own page near
              weapon-mode update; its only call)                  tboot_update (native_gate_       the image, jmp to the rule):
                                                                  turret_boot, every client)       skipped before the first
                                                                                                   admitted step, X4's after
-  0xb0607f   the five weapon readers of the HUD (GetPrimaryWeapon, lockstep_hud_weapons.h hudw_    call re-pointed (own page near
+  0xb0607f   the five weapon readers of the HUD (GetPrimaryWeapon, presentation/ui/hud_weapons.h hudw_    call re-pointed (own page near
   0xb06c9f   GetSecondaryWeapon, GetWeaponDetails, ...2, ...3):   primary / hudw_secondary         the image, jmp to the rule): X4's
   0xb07fd9   call 0x81d530 (primary) or 0x81d590 (secondary),     (native_gate_hud_weapons,        test, and for its no under another
   0xb07fe0   the weapon's active flag from its shoot controller   every client, UI thread)         controller than X4's
@@ -319,43 +319,43 @@ function's entry, must agree with its owner first)
   0xb08480                                                                                         rule: active when in the active
   0xb08949                                                                                         group of X4's player's occupied
   0xb08950                                                                                         ship (presentation only)
-  0x2b611f8  U::BombLauncher's vtable slot 674 (Move, 0x849440): lockstep_pilot_bomb.h pbomb_   8 bytes (the slot, not code): for
+  0x2b611f8  U::BombLauncher's vtable slot 674 (Move, 0x849440): players/slots/pilot_bomb.h pbomb_   8 bytes (the slot, not code): for
              Weapon::Move, whose shot asks the PlayerBombLauncher-  move (native_gate_pilot_bomb,  a slot's launcher X4's Move in
              ShootController (slot 14 0x7e5c20: bytes 0x38f072e/f), every client, frame thread)  the slot's scope with its trigger,
              then the detonation by bytes 0x38f0730/1 (0x710970)                                  secondary trigger and camera pick
                                                                                                    of the tick; else X4's Move
-  0x1a2370   GetObjectCoverAbilityFaction, IsPlayerCoverable,     lockstep_cover_slots.h           E9 -> the module's own page near
+  0x1a2370   GetObjectCoverAbilityFaction, IsPlayerCoverable,     players/slots/cover_slots.h           E9 -> the module's own page near
   0x1b3560   CanPlayerActivateCoverAbility, GetPlayerCoverFaction (native_gate_cover_slots)       the image, the head moved to a
   0x177680   (their entries): the cover readers of client k's UI                                  trampoline (one displacement at
   0xb05dc0                                                                                        0x177684): slot k's player on
                                                                                                    its own client's UI, else X4's
-  Called, not patched: 0xaea500 (the UI message manager's player setter; lockstep_pilot_foot.h puts X4's own player back
+  Called, not patched: 0xaea500 (the UI message manager's player setter; players/on_foot/pilot_foot.h puts X4's own player back
   when a slot's scope left another one there), 0x730f30 / 0x1252850 (the GET_UP context's request and withdrawal, same file),
-  0x703ac0 (a player's speaker entity among its children; lockstep_speech_local.h), 0xb3be20 / 0xb3be90 (the UI's game plan
-  handlers, now also on client 1: lockstep_pilot_present.h pres_plan_canon), 0x70ecf0 / 0x70ed50 (the UI's first-person half,
-  now also on client 1: lockstep_pilot_foot.h),
+  0x703ac0 (a player's speaker entity among its children; presentation/ui/speech_local.h), 0xb3be20 / 0xb3be90 (the UI's game plan
+  handlers, now also on client 1: players/slots/pilot_present.h pres_plan_canon), 0x70ecf0 / 0x70ed50 (the UI's first-person half,
+  now also on client 1: players/on_foot/pilot_foot.h),
   0x730df0 (the UNDOCK key context's keeper, asked again with each client's own player, same file),
-  0xa4deb0 / 0x9829f0 (a camera's activity entry and its recompute; lockstep_md_fullscreen.h, another slot's scene's cameras),
+  0xa4deb0 / 0x9829f0 (a camera's activity entry and its recompute; presentation/ui/menus/md_fullscreen.h, another slot's scene's cameras),
   0x10f1310 / 0x10f1630 (the cutscene manager's start and its stop by ID), 0x317ae0 (a render target's ID from its name),
-  0x151dc0 / 0x157860 (a notification by its ID; its removal): lockstep_md_media.h, the start of a mission's picture on
+  0x151dc0 / 0x157860 (a notification by its ID; its removal): presentation/ui/menus/md_media.h, the start of a mission's picture on
   the target monitor in the UI's place and the end of its timeout (since 26 Nov one picture per monitor: another
   player's renders to a texture name of ours without the "-rendertarget" suffix, which the GFX system never renders),
   0xad8dc0 (UI::ICom::AdjacentZoneScanner's slot 570: the HUD's zone scanners rescanned in a client of slot 2..N's own
-  presentation scope, so its target elements come from that slot's zone; lockstep_pilot_hud_zone.h),
+  presentation scope, so its target elements come from that slot's zone; players/camera/pilot_hud_zone.h),
   0x3ca1b0 / 0x55b150 / 0x7cf7c0 / 0x9fc0e0 (the cockpit gate effect, the player's controlled ship, a ship's cockpit, the
   external view test: X4's player branch of the gate pass run in a client of slot 2..N's own presentation scope for a gate
-  its slot's ship passed; lockstep_pilot_transit.h), 0x6d9190 (the travel drive's stop: X4's stop of a slot ship's drive
-  after a disrupt that found no travel activity, in that slot's scope; lockstep_pilot_travel.h).
+  its slot's ship passed; players/slots/pilot_transit.h), 0x6d9190 (the travel drive's stop: X4's stop of a slot ship's drive
+  after a disrupt that found no travel activity, in that slot's scope; players/slots/pilot_travel.h).
 
 4. STOP REASONS (gate finish(reason); stats.reason, the probe's STOP line)
-Codes 1..99 belong to the gate core (lockstep_gate.c, linux/gate_linux.c);
+Codes 1..99 belong to the gate core (core/gate.c, linux/gate_linux.c);
 100 and up to opt-in modules. One code, one owner. A module that stops for
 several causes names them in its why/status text, not with another code.
 A port or mirror of an owner's code under another define (the Linux gate's, the
 lookahead's drop) is named on the owner's line; tests/test_lockstep_registry.py
 lists them in ALIASES (a module's code) and CORE_PORTS (a core code).
 
-Core (lockstep_gate.c; the Linux gate uses the same numbers where ported):
+Core (core/gate.c; the Linux gate uses the same numbers where ported):
   1 relay stop            2 not the main thread / loading at start
   3 load/state mismatch   4 dt or report tick error
   5 clock drift           6 window closed (also the player's Quit: LEAVE_STOP_REASON)
@@ -397,95 +397,95 @@ Core (lockstep_gate.c; the Linux gate uses the same numbers where ported):
   97 view                 98 camera offset         99 test harness close only
 
 Modules (define, owner):
-  100 MT_STOP_REASON            lockstep_mass_traffic.h; on the Linux gate LMT_STOP_REASON (linux/gate_mass_traffic.h)
-  101 PREDICT_STOP_REASON       lockstep_pilot_predict.h
-  102 LOOKAHEAD_STOP_AHEAD      lockstep_lookahead.h (protocol 4)
-  103 LOOKAHEAD_STOP_CONFLICT   lockstep_lookahead.h (also a peer copy of a final permit)
-  104 PEER_STOP_MISMATCH        lockstep_peer.h (peer links)
+  100 MT_STOP_REASON            determinism/physics/mass_traffic.h; on the Linux gate LMT_STOP_REASON (linux/gate_mass_traffic.h)
+  101 PREDICT_STOP_REASON       players/input/pilot_predict.h
+  102 LOOKAHEAD_STOP_AHEAD      core/net/lookahead.h (protocol 4)
+  103 LOOKAHEAD_STOP_CONFLICT   core/net/lookahead.h (also a peer copy of a final permit)
+  104 PEER_STOP_MISMATCH        core/net/peer.h (peer links)
   105 LX_STOP_UNPORTED_OPTION   linux/gate_linux.c
-  106 WCG_STOP_INVALID          lockstep_wire_crypto_gate.h
-  107 WCG_STOP_HANDSHAKE        lockstep_wire_crypto_gate.h
-  108 PEER_STOP_EQUIVOCATION    lockstep_peer.h (was 105 on contrib/ferrite-p2p: the Linux gate's)
-  110 SPAWN_RNG_STOP_REASON     lockstep_spawn_rng.h
-  111 HITN_STOP_REASON          lockstep_hit_native.h
-  112 PFIRE_STOP_REASON         lockstep_pilot_fire.h
-  113 PNAT_STOP_REASON          lockstep_pilot_native.h
-  114 ADAPT_STOP_FORWARD        lockstep_adaptive.h (protocol 5 forwarding: a tick run on the relay's forwarded copies, its
+  106 WCG_STOP_INVALID          core/net/wire_crypto_gate.h
+  107 WCG_STOP_HANDSHAKE        core/net/wire_crypto_gate.h
+  108 PEER_STOP_EQUIVOCATION    core/net/peer.h (was 105 on contrib/ferrite-p2p: the Linux gate's)
+  110 SPAWN_RNG_STOP_REASON     determinism/random/spawn_rng.h
+  111 HITN_STOP_REASON          determinism/physics/hit_native.h
+  112 PFIRE_STOP_REASON         players/slots/pilot_fire.h
+  113 PNAT_STOP_REASON          players/input/pilot_native.h
+  114 ADAPT_STOP_FORWARD        core/net/adaptive.h (protocol 5 forwarding: a tick run on the relay's forwarded copies, its
                                 permit names other inputs)
-  115 ADAPT_STOP_FORWARD_TWICE  lockstep_adaptive.h (two different forwarded copies of one proposal)
-  120 SPEECH_TIME_STOP_REASON   lockstep_npc_deadline.h
-  121 GDL_STOP_REASON           lockstep_gravidar_deadlines.h
-  130 RID_STOP_REASON           lockstep_runtime_ids.h (and lockstep_guidance_local.h, stages guidance_*)
-  131 CO_STOP_REASON            lockstep_command_order.h
-  132 WFIRE_STOP_REASON         lockstep_weapon_fire.h
-  133 PTRACE_STOP_REASON        lockstep_physics_trace.h
-  134 BORDER_STOP_REASON        lockstep_body_order.h
-  135 SORDER_STOP_REASON        lockstep_shape_order.h
-  136 ERNG_STOP_REASON          lockstep_engine_rng.h
-  137 NOCT_STOP_REASON          lockstep_nav_octree.h
-  138 CAMFOL_STOP_REASON        lockstep_camera_anchor.h
-  139 SPEAK_TIMER_STOP          lockstep_speak_timer.h (was 130)
-  140 SS_STOP_REASON            lockstep_ship_sound.h
-  141 DW_STOP_REASON            lockstep_draw_watch.h
-  142 PT_STOP_REASON            lockstep_player_timer.h
-  143 WR_STOP_REASON            lockstep_warp_rng.h
-  144 TZ_STOP_REASON            lockstep_tempzone_order.h
-  145 TRR_STOP_REASON           lockstep_transition_rows.h (was 144, shared with the tempzone order)
+  115 ADAPT_STOP_FORWARD_TWICE  core/net/adaptive.h (two different forwarded copies of one proposal)
+  120 SPEECH_TIME_STOP_REASON   determinism/scripts/npc/npc_deadline.h
+  121 GDL_STOP_REASON           determinism/scripts/radar/gravidar_deadlines.h
+  130 RID_STOP_REASON           determinism/creation/runtime_ids.h (and determinism/creation/guidance_local.h, stages guidance_*)
+  131 CO_STOP_REASON            determinism/scripts/command_order.h
+  132 WFIRE_STOP_REASON         determinism/physics/weapon_fire.h
+  133 PTRACE_STOP_REASON        diagnostics/traces/physics_trace.h
+  134 BORDER_STOP_REASON        determinism/physics/body_order.h
+  135 SORDER_STOP_REASON        determinism/physics/shape_order.h
+  136 ERNG_STOP_REASON          determinism/random/engine_rng.h
+  137 NOCT_STOP_REASON          determinism/navigation/nav_octree.h
+  138 CAMFOL_STOP_REASON        determinism/attention/camera_anchor.h
+  139 SPEAK_TIMER_STOP          determinism/scripts/npc/speak_timer.h (was 130)
+  140 SS_STOP_REASON            presentation/ui/ship_sound.h
+  141 DW_STOP_REASON            diagnostics/watches/draw_watch.h
+  142 PT_STOP_REASON            players/player_timer.h
+  143 WR_STOP_REASON            determinism/random/warp_rng.h
+  144 TZ_STOP_REASON            determinism/navigation/tempzone_order.h
+  145 TRR_STOP_REASON           diagnostics/transitions/transition_rows.h (was 144, shared with the tempzone order)
   146 WX_STOP_REASON            linux/gate_warp_exit.h (native_gate_warp_exit, Linux gate only: the gate exit sum in the
                                 Windows order; whys entry_changed, block_changed)
-  147 UDV_STOP_REASON           lockstep_userdata.h (native_gate_userdata_view, a default: the profile userdata as one
+  147 UDV_STOP_REASON           session/userdata.h (native_gate_userdata_view, a default: the profile userdata as one
                                 canonical table, the UI's own writes local; an export table entry of GetUserData,
                                 GetUserDataSigned or SetUserData no longer holds our jump at a gate tick. The arming
                                 refuses: not_started, late_or_thread, pins, exports, profile, page, patch)
-  150 GWIDE_STOP_REASON         lockstep_gravidar_wide.h
-  151 EVENT_RNG_STOP_REASON     lockstep_event_rng.h; Linux port LINUX_EVENT_RNG_STOP_REASON
-  152 BRNG_STOP_REASON          lockstep_build_rng.h; Linux port LINUX_BUILD_RNG_STOP_REASON
-  153 UIC_STOP_REASON           lockstep_ui_cargo.h
-  154 SPR_STOP_REASON           lockstep_supply_rows.h
-  155 PSTK_STOP_REASON          lockstep_pilot_stock.h
-  156 PMATH_STOP_REASON         lockstep_portable_math.h
-  157 XRCP_STOP_REASON          lockstep_exact_reciprocal.h
-  158 FPENV_STOP_REASON         lockstep_fp_env.h
-  159 PDEC_STOP_REASON          lockstep_decimal.h
-  160 VPS_STOP_REASON           lockstep_virtual_players.h
-  161 PSLOT_STOP_REASON         lockstep_pilot_slots.h
-  162 PRES_STOP_REASON          lockstep_pilot_present.h
-  163 PDEATH_STOP_REASON        lockstep_pilot_death.h (with the foot modules: a ship lost while its slot is off the
+  150 GWIDE_STOP_REASON         determinism/scripts/radar/gravidar_wide.h
+  151 EVENT_RNG_STOP_REASON     determinism/random/event_rng.h; Linux port LINUX_EVENT_RNG_STOP_REASON
+  152 BRNG_STOP_REASON          determinism/random/build_rng.h; Linux port LINUX_BUILD_RNG_STOP_REASON
+  153 UIC_STOP_REASON           presentation/ui/replay/ui_cargo.h
+  154 SPR_STOP_REASON           diagnostics/census/supply_rows.h
+  155 PSTK_STOP_REASON          players/input/pilot_stock.h
+  156 PMATH_STOP_REASON         determinism/float/portable_math.h
+  157 XRCP_STOP_REASON          determinism/float/exact_reciprocal.h
+  158 FPENV_STOP_REASON         determinism/float/fp_env.h
+  159 PDEC_STOP_REASON          determinism/float/decimal.h
+  160 VPS_STOP_REASON           players/slots/virtual_players.h
+  161 PSLOT_STOP_REASON         players/slots/pilot_slots.h
+  162 PRES_STOP_REASON          players/slots/pilot_present.h
+  163 PDEATH_STOP_REASON        players/slots/pilot_death.h (with the foot modules: a ship lost while its slot is off the
                                 seat is no death, event lost:k; X4 killing its player on foot: player_killed)
-  164 UIREP_STOP_REASON         lockstep_ui_replay.h: the replay and every UI family (guard, trade,
+  164 UIREP_STOP_REASON         presentation/ui/replay/ui_replay.h: the replay and every UI family (guard, trade,
                                 build, assets, missions, conversation, faction; the why names the module);
-                                lockstep_player_settings.h (whys player_settings_install, _hook_lost,
+                                presentation/ui/menus/player_settings.h (whys player_settings_install, _hook_lost,
                                 _restore, _scope, _scope_open, _present)
-  165 RC_STOP_REASON            lockstep_region_camera.h (was 130); on the Linux gate's shape refresh LXSH_STOP_KEYS
-  166 RC_MINING_STOP            lockstep_region_camera.h (group mining); on the Linux gate LXMC_STOP_REASON,
+  165 RC_STOP_REASON            determinism/attention/region_camera.h (was 130); on the Linux gate's shape refresh LXSH_STOP_KEYS
+  166 RC_MINING_STOP            determinism/attention/region_camera.h (group mining); on the Linux gate LXMC_STOP_REASON,
                                 linux/gate_mining_camera.h (whys entry_changed, block_changed)
-  167 RC_XS_STOP                lockstep_region_camera.h (group xs)
-  168 RC_PROBE_STOP             lockstep_region_camera.h (group camera_probe)
-  169 RC_HIGHWAY_ROWS_STOP      lockstep_region_camera.h (group highway_rows)
-  170 UL_STOP_REASON            lockstep_ui_lazy.h; on the Linux gate 170 LXUL_STOP_REASON (linux/gate_ui_lazy.h, the
+  167 RC_XS_STOP                determinism/attention/region_camera.h (group xs)
+  168 RC_PROBE_STOP             determinism/attention/region_camera.h (group camera_probe)
+  169 RC_HIGHWAY_ROWS_STOP      determinism/attention/region_camera.h (group highway_rows)
+  170 UL_STOP_REASON            presentation/ui/replay/ui_lazy.h; on the Linux gate 170 LXUL_STOP_REASON (linux/gate_ui_lazy.h, the
                                 same five targets, modes, rows and status text)
-  171 SW_STOP_REASON            lockstep_supply_wants.h
-  172 LL_STOP_REASON            lockstep_loadout_order.h
-  173 OC_STOP_REASON            lockstep_order_canon.h
-  174 PO_STOP_REASON            lockstep_pick_order.h
-  175 MA_STOP_REASON            lockstep_macro_arena.h
-  176 PBUD_STOP_REASON          lockstep_path_budget.h
-  177 ECO_STOP_REASON           lockstep_economy_load.h
-  178 CR_STOP_REASON            lockstep_cutscene_ready.h
-  179 FR_STOP_REASON            lockstep_fp_redirect.h
-  180 PTF_STOP_REASON           lockstep_path_transforms.h
-  181 BPOSE_STOP_REASON         lockstep_body_pose.h (CreateBody's pose; the NPC greetings' poses and active bit)
-  182 RF_STOP_REASON            lockstep_render_frames.h
-  183 RDISP_STOP_REASON         lockstep_render_display.h (render stages 2/3: camera, motion)
-  184 OPRED_STOP_REASON         lockstep_own_predict.h (own-ship prediction)
-  185 PFOOT_STOP_REASON         lockstep_pilot_foot.h (slot 1 on foot; also a stage of a pnat pass: the why names it;
+  171 SW_STOP_REASON            diagnostics/census/supply_wants.h
+  172 LL_STOP_REASON            determinism/scripts/loadout_order.h
+  173 OC_STOP_REASON            determinism/scripts/order_canon.h
+  174 PO_STOP_REASON            determinism/scripts/pick_order.h
+  175 MA_STOP_REASON            determinism/creation/macro_arena.h
+  176 PBUD_STOP_REASON          determinism/navigation/path_budget.h
+  177 ECO_STOP_REASON           determinism/random/economy_load.h
+  178 CR_STOP_REASON            determinism/attention/cutscene_ready.h
+  179 FR_STOP_REASON            determinism/float/fp_redirect.h
+  180 PTF_STOP_REASON           determinism/navigation/path_transforms.h
+  181 BPOSE_STOP_REASON         determinism/physics/body_pose.h (CreateBody's pose; the NPC greetings' poses and active bit)
+  182 RF_STOP_REASON            presentation/render/render_frames.h
+  183 RDISP_STOP_REASON         presentation/render/render_display.h (render stages 2/3: camera, motion)
+  184 OPRED_STOP_REASON         presentation/render/own_predict.h (own-ship prediction)
+  185 PFOOT_STOP_REASON         players/on_foot/pilot_foot.h (slot 1 on foot; also a stage of a pnat pass: the why names it;
                                 foot_clock: no session clock for a replayed walking state, the run's double-tap),
-                                lockstep_pilot_foot_body.h (native_gate_pilot_foot_bodies: slots 2..N's players in
+                                players/on_foot/pilot_foot_body.h (native_gate_pilot_foot_bodies: slots 2..N's players in
                                 their seats' rooms; whys body_*, with the kill guard at KillRecursive 3e525b
                                 body_kill_install, body_kill_lost, body_kill_restore; parked off the tree while anyone
                                 is off its seat; every X4 connect/take-off held (+0xd4) and with a stand-in camera
                                 (+0x4e8): body_killed, body_camera, body_hold, body_universe when X4 did it anyway),
-                                lockstep_pilot_foot_slots.h (native_gate_pilot_foot_slots: slots 2..N get up and walk;
+                                players/on_foot/pilot_foot_slots.h (native_gate_pilot_foot_slots: slots 2..N get up and walk;
                                 whys slot_*: slot_scope, slot_getup_value (a GET_UP of a value other than the key's
                                 0 and the seat click's PFOOT_SEAT_CLICK), slot_may_stand_fault, slot_release_vtable,
                                 slot_controller_vtable, slot_release_fault, slot_stand_fault, slot_fpc,
@@ -498,34 +498,34 @@ Modules (define, owner):
                                 slot_reseat_release, slot_reseat_seat; native_gate_pfslot_seed, a default: a stand-up's
                                 base pose from the slot's own seat; native_gate_pfslot_settle, a default, its
                                 STOPGAP: a seated slot's FPC own pose is identity at a placing stand-up, no stop)
-  186 NMESH_STOP_REASON         lockstep_nav_mesh.h (native_gate_nav_mesh: interior nav helper builds at the gate's join)
-  187 HYB_STOP_REASON          lockstep_hybrid.h (native_gate_hybrid, hybrid sectors slice H1; whys: no_slots, owner_slot,
+  186 NMESH_STOP_REASON         determinism/navigation/nav_mesh.h (native_gate_nav_mesh: interior nav helper builds at the gate's join)
+  187 HYB_STOP_REASON          determinism/attention/hybrid.h (native_gate_hybrid, hybrid sectors slice H1; whys: no_slots, owner_slot,
                                 owner_lost, owner_sector, shared_sector, sector_key, sector_lost, owner_left, other_entered,
                                 members_full, frame_guard, record_shape, record_slot, record_sector, record_tick, census_count)
-  188 CPLAY_STOP_REASON         lockstep_character_play.h (native_gate_character_play: a body animation start loads its character and
+  188 CPLAY_STOP_REASON         presentation/render/character_play.h (native_gate_character_play: a body animation start loads its character and
                                 motion first and draws on a keyed word; whys slot_changed, object_changed, block_changed,
                                 sync_timeout, sync_queue, loader, asset_entry, word, exception)
   189 FL_STOP_REASON            linux/gate_flight_limits.h (native_gate_flight_limits, Linux gate only: the engine
                                 parameters' limit words with Windows' hoisted reciprocal; whys entry_changed, block_changed)
-  190 ADAPT_STOP_PLAN           lockstep_adaptive.h (protocol 5)
-  191 ADAPT_STOP_SOURCE         lockstep_adaptive.h
-  192 ADAPT_STOP_QUIET          lockstep_adaptive.h
-  193 ADAPT_STOP_DROPPED        lockstep_adaptive.h; LOOKAHEAD_STOP_DROPPED (lockstep_lookahead.h) is the same drop under
+  190 ADAPT_STOP_PLAN           core/net/adaptive.h (protocol 5)
+  191 ADAPT_STOP_SOURCE         core/net/adaptive.h
+  192 ADAPT_STOP_QUIET          core/net/adaptive.h
+  193 ADAPT_STOP_DROPPED        core/net/adaptive.h; LOOKAHEAD_STOP_DROPPED (core/net/lookahead.h) is the same drop under
                                 protocol 4
-  194 ADAPT_STOP_PILOT          lockstep_adaptive.h
-  195 UX_STOP_REASON            lockstep_ui_exports.h (native_gate_ui_exports: a hooked export table entry no longer
+  194 ADAPT_STOP_PILOT          core/net/adaptive.h
+  195 UX_STOP_REASON            presentation/ui/replay/ui_exports.h (native_gate_ui_exports: a hooked export table entry no longer
                                 holds its stub at a gate tick)
-  196 SCLOCK_STOP               lockstep_speech_clock.h (native_gate_speech_clock: a pinned clock instruction changed,
+  196 SCLOCK_STOP               presentation/ui/speech_clock.h (native_gate_speech_clock: a pinned clock instruction changed,
                                 or the clock was already past its session value at the set)
-  197 SPO_STOP_REASON           lockstep_safe_pos_order.h (native_gate_safe_pos_order: the GetSafePos solver's entry or
+  197 SPO_STOP_REASON           determinism/flight/safe_pos_order.h (native_gate_safe_pos_order: the GetSafePos solver's entry or
                                 our stub page changed at a gate tick)
-  198 NRW_STOP_REASON           lockstep_nav_refresh_watch.h (native_gate_nav_refresh_watch: the refresh's entry or our
+  198 NRW_STOP_REASON           diagnostics/watches/nav_refresh_watch.h (native_gate_nav_refresh_watch: the refresh's entry or our
                                 stub page changed at a gate tick)
-  199 SCW_STOP_REASON           lockstep_spline_calc_watch.h; on the Linux gate LXSP_STOP_REASON (linux/gate_spline_phase.h)
+  199 SCW_STOP_REASON           diagnostics/watches/spline_calc_watch.h; on the Linux gate LXSP_STOP_REASON (linux/gate_spline_phase.h)
                                 (native_gate_spline_calc_watch: the spline calculator's entry or our stub page changed at
                                 a gate tick; native_gate_spline_phase on the Linux gate: a drain unreadable or past its
                                 bound, a site, the stub page or the pins changed)
-  200 JOIN_STOP_REASON          lockstep_join.h (hot join: a strict joiner's admission refused; the status line's
+  200 JOIN_STOP_REASON          session/join/join.h (hot join: a strict joiner's admission refused; the status line's
                                 rx_detail names why: contexts_differ, wakes_unplaced, md_heap_differs, clock,
                                 ids_foreign, created_entries, rid_*, pins, engine)
   201 ECONOMY_RNG_STOP_REASON   Linux economy load RNG detour
@@ -537,7 +537,7 @@ Modules (define, owner):
                                 PhysicsSystem::Update's entry or its pins; whys entry_changed, block_changed)
   206 LXAI_STOP_REASON          linux/gate_impulse.h (native_gate_impulse_diag, Linux gate only, diagnostic:
                                 BodyInterface::AddImpulse's entry or its pins; whys entry_changed, block_changed)
-  207 WAI_STOP_REASON           lockstep_impulse.h (native_gate_impulse_diag, Windows, diagnostic: Body::AddImpulse's
+  207 WAI_STOP_REASON           determinism/physics/impulse.h (native_gate_impulse_diag, Windows, diagnostic: Body::AddImpulse's
                                 entry or its page no longer ours, or a capture failed; whys site_changed, failures)
   208 LXIS_STOP_REASON          linux/gate_ik_step.h (native_gate_ik_step, Linux gate only: the joint step's entries,
                                 the stub page or the pins; whys entry_changed, page_changed, block_changed)
@@ -553,7 +553,7 @@ Modules (define, owner):
                                 run's entry, the stub page or the pin; whys entry_changed, page_changed, block_changed)
   214 LXZP_STOP_REASON          linux/gate_zone_pending.h (native_gate_zone_pending on the Linux gate: one of the three
                                 lock calls, the stub page or the pins; whys site_changed, page_changed, block_changed)
-  215 IORDER_STOP_REASON        lockstep_island_order.h (native_gate_island_order, a default: the island sort's call or
+  215 IORDER_STOP_REASON        determinism/physics/island_order.h (native_gate_island_order, a default: the island sort's call or
                                 its stub no longer ours, the pins, or a constraint the rekey could not read; whys
                                 site_changed, block_changed, unreadable; trace: the CONSTRAINT trace of
                                 native_gate_constraint_diag, the same stub, lost a row); on the Linux gate
@@ -566,28 +566,28 @@ Modules (define, owner):
   218 LXD_STOP_REASON           linux/gate_death_rng.h (native_gate_death_rng = 'all' on the Linux gate: a ship's death
                                 draws on a word from the tick and its portable key; a ship vtable slot or the listener's
                                 pin changed; whys slot_changed, block_changed)
-  219 CORIENT_STOP_REASON       lockstep_contact_orient.h (native_gate_contact_orient, a default: one of the five pair
+  219 CORIENT_STOP_REASON       determinism/physics/contact_orient.h (native_gate_contact_orient, a default: one of the five pair
                                 compares' jumps or stubs no longer ours, the pins, or a body the stub could not read;
                                 whys site_changed, block_changed, unreadable); on the Linux gate 219 LXCO_STOP_REASON
                                 (linux/gate_contact_orient.h, the same five decisions, order, status text and whys)
   220 LXAJ_STOP_REASON          linux/gate_area_jobs.h (native_gate_area_jobs on the Linux gate: one of the three QueueJob
                                 calls no longer ours, the page, or a pin; whys page_changed, site_changed. Windows'
-                                lockstep_area_jobs.h has no tick check)
-  221 PSND_STOP_REASON          lockstep_pilot_present.h (player sound: native_gate_pilot_present_sound, native_gate_sound_source,
-                                and lockstep_pilot_death.h's native_gate_computer_forward; the gate tick finds one of
+                                determinism/threads/area_jobs.h has no tick check)
+  221 PSND_STOP_REASON          players/slots/pilot_present.h (player sound: native_gate_pilot_present_sound, native_gate_sound_source,
+                                and players/slots/pilot_death.h's native_gate_computer_forward; the gate tick finds one of
                                 their sites no longer ours: XSfx::Base's vtable entry 0x2caf290, the sound start's entry
                                 0x14e8ec0, the computer's two autopilot sites 0x72c0a6 / 0x72bcab; whys sound_entry_lost,
-                                source_entry_lost, computer_site_lost; and lockstep_ship_open.h's native_gate_ship_sound_open,
+                                source_entry_lost, computer_site_lost; and presentation/ui/ship_open.h's native_gate_ship_sound_open,
                                 a default on every client: ship slot 1147 (0x7dcb00) in one of the six ship vtables no
                                 longer ours, why open_slot_lost; status PLAYER_SOUND open=)
-  222 PTELE_STOP_REASON         lockstep_pilot_teleport.h (native_gate_pilot_teleport, a default: X4's move of a slot 2..N
+  222 PTELE_STOP_REASON         players/slots/pilot_teleport.h (native_gate_pilot_teleport, a default: X4's move of a slot 2..N
                                 player on foot to its ship's bridge transporter; X4 connected a slot's player or gave it
                                 a camera (whys slot_camera, slot_connected; teleport_slot= names it), U::Player's slot 76
                                 entry no longer ours (teleport_entry_lost, teleport_entry_restore), the move's scope
                                 (teleport_leave:<check>) or a fault in it (teleport_fault); the undock key on foot's
                                 scope (undock_leave:<check>) or a fault in it (undock_fault). The pins refuse the arming:
                                 pins_teleport:<rva>)
-  223 PSCTX_STOP_REASON         lockstep_pilot_present.h (player sound context: native_gate_sound_play_scope, a default:
+  223 PSCTX_STOP_REASON         players/slots/pilot_present.h (player sound context: native_gate_sound_play_scope, a default:
                                 the sound start's play site 0x14e94c7 no longer ours, why play_site_lost; and
                                 native_gate_ship_sound_context, a default: a fault in X4's start or stop of the own
                                 ship's sound set (Ship slots 1143/1144), why context_fault. Only a component of one of
@@ -596,114 +596,114 @@ Modules (define, owner):
                                 its dock, and the start ran what lies behind U::Station's vtable; fixed). The pins
                                 refuse the arming; status PLAYER_SOUND play=, context=, context_why=; the stop row
                                 PILOT_STOP_WHY carries sound_context=<why>)
-  224 WLAY_STOP_REASON          lockstep_worker_layout.h (native_gate_worker_layout, a default: the pathing batches
+  224 WLAY_STOP_REASON          determinism/threads/worker_layout.h (native_gate_worker_layout, a default: the pathing batches
                                 were not laid out before the first admitted step, or Jolt's concurrency slot is no
                                 longer ours; stages occupied, unreadable, layout, not_laid_out, slot_changed); on the
                                 Linux gate 224 LXWL_STOP_REASON (linux/gate_worker_layout.h, the same stages)
-  225 PHELM_STOP_REASON         lockstep_pilot_helm.h (native_gate_pilot_helm, a default: the ship's NPC pilot at the seats of
+  225 PHELM_STOP_REASON         players/slots/pilot_helm.h (native_gate_pilot_helm, a default: the ship's NPC pilot at the seats of
                                 slots 2..N, X4's leave and return signals; a decision outside the slot's scope, a flush
                                 inside one, no game time, no configuration or parameter, an allocation that failed or a
                                 fault; whys helm_scope, helm_flush_scope, helm_time, helm_config, helm_parameter,
                                 helm_allocate, helm_fault, helm_queue. The pins refuse the arming: pins_helm:<rva>)
-  226 PCHAIR_STOP_REASON        lockstep_pilot_foot_slots.h (native_gate_pilot_chair, a default: the pilot chair of slots
+  226 PCHAIR_STOP_REASON        players/on_foot/pilot_foot_slots.h (native_gate_pilot_chair, a default: the pilot chair of slots
                                 2..N, X4's trigger events at their seats and sit-downs; a post outside the slot's scope,
                                 without the game time, a fault or an allocation that failed in it; whys chair_scope,
                                 chair_time, chair_fault, chair_allocate. The pins refuse the arming: pins_chair:<rva>)
-  228 SBODY_STOP_REASON         lockstep_ship_bodies.h (native_gate_ship_bodies, a default: Ship slot 876's two "too far"
+  228 SBODY_STOP_REASON         determinism/attention/ship_bodies.h (native_gate_ship_bodies, a default: Ship slot 876's two "too far"
                                 exits ask whether a player 2..N is within 250 km of the ship; one of its two sites no longer
                                 ours: site_lost. The arming refuses: late, pins, page, site; status SHIP_BODIES)
-  229 GSW_STOP_REASON          lockstep_gate_sweep.h (native_gate_gate_sweep, a default: Gate slots 674 and 1068 (vtable
+  229 GSW_STOP_REASON          determinism/navigation/gate_sweep.h (native_gate_gate_sweep, a default: Gate slots 674 and 1068 (vtable
                                 entries) no longer ours: entry_lost. The arming refuses: late, pins, entry; status GATE_SWEEP)
-  230 RRADAR_STOP_REASON         lockstep_render_radar.h (native_gate_render_radar, a default: the HUD radar's camera
+  230 RRADAR_STOP_REASON         presentation/render/render_radar.h (native_gate_render_radar, a default: the HUD radar's camera
                                 turned with the drawn own ship inside slot 10; whys pins, nested; a foreign write
                                 into X4's radar bank is counted, not a stop)
-  231 RSHOT_STOP_REASON         lockstep_render_shots.h (native_gate_render_shots, a default: bullets drawn moving
+  231 RSHOT_STOP_REASON         presentation/render/render_shots.h (native_gate_render_shots, a default: bullets drawn moving
                                 between the steps inside slot 10; whys pins, bullet_move, block_foreign, nested)
-  234 RFOOT_STOP_REASON         lockstep_render_foot.h (native_gate_render_foot, a default ('follow'): the other players'
+  234 RFOOT_STOP_REASON         presentation/render/render_foot.h (native_gate_render_foot, a default ('follow'): the other players'
                                 figures drawn at their players' places in the frames between the steps (render-only
                                 and midstep frames) inside slot 10, at their height when they jump (the FPC's ground
                                 flag +0x220 and its height over the floor), the own walking camera with stage 2; whys pins,
                                 block_foreign, nested; 'observe'/'move'/'cycle' and native_gate_render_foot_rows: the
                                 walk trace, tools/dev/walk_trace.py)
-  236 PTRAN_STOP_REASON         lockstep_pilot_transit.h (native_gate_pilot_present_transit, a default: the gate pass's
+  236 PTRAN_STOP_REASON         players/slots/pilot_transit.h (native_gate_pilot_present_transit, a default: the gate pass's
                                 player test call 0x5cefd4 no longer ours; why gate_site_lost. The pins refuse the arming;
                                 a fault in X4's cockpit effect ends the module on that client, why gate_fault, no stop)
-  237 HWP_STOP_REASON           lockstep_highway_players.h (native_gate_highway_players, a default: one of its 15 call sites
+  237 HWP_STOP_REASON           determinism/navigation/highway_players.h (native_gate_highway_players, a default: one of its 15 call sites
                                 no longer ours; why site_lost. The pins refuse the arming: pins; a page or CAS failure: page,
                                 site; status HIGHWAY_PLAYERS)
-  238 PTRV_STOP_REASON          lockstep_pilot_travel.h (native_gate_pilot_travel, a default: one of its 15 call sites of the
+  238 PTRV_STOP_REASON          players/slots/pilot_travel.h (native_gate_pilot_travel, a default: one of its 15 call sites of the
                                 travel drive's start, stop, disrupt and posts no longer ours; why site_lost. The pins refuse the
                                 arming: pins; a page or CAS failure: page, site; status PILOT_TRAVEL)
-  239 TAST_STOP_REASON          lockstep_turret_assist.h (native_gate_turret_assist, a default: the call at 0x4ef43f in the
+  239 TAST_STOP_REASON          players/slots/turret_assist.h (native_gate_turret_assist, a default: the call at 0x4ef43f in the
                                 turrets' weapon-mode update no longer ours; why site_lost. The pins refuse the arming: pins;
                                 a page or CAS failure: page, site; status TURRET_ASSIST)
-  240 PATK_STOP_REASON          lockstep_pilot_attack.h (armed with native_gate_pilot_fire, a default: slot k's attacks
+  240 PATK_STOP_REASON          players/slots/pilot_attack.h (armed with native_gate_pilot_fire, a default: slot k's attacks
                                 posted on slot k's player as X4 posts the player's; the decision's jump at 0x520172, the post
                                 call at 0x5201ba or their page no longer ours; whys site_changed, page_changed; status
                                 attacks= in PILOT_FIRE_STATUS)
-  241 RMID_STOP_REASON          lockstep_render_midstep.h (native_gate_render_midstep, default off: a frame drawn after the
+  241 RMID_STOP_REASON          presentation/render/render_midstep.h (native_gate_render_midstep, default off: a frame drawn after the
                                 step's pathing join; a pin of the main loop's wait, FrameTick's step path, the MoveWorker's
                                 post-kick code or the camera pre-pass at the install (pin_*), the wait site no longer ours
                                 (site_changed), no flip from the main thread within 2 s (flip_timeout); status RENDER_MIDSTEP)
-  242 PPAR_STOP_REASON          lockstep_path_parallel.h (native_gate_path_parallel, default off: the pathing batches of
+  242 PPAR_STOP_REASON          determinism/navigation/path_parallel.h (native_gate_path_parallel, default off: the pathing batches of
                                 native_gate_travel_determinism run in parallel from RunPass's barrier wait, the inline mode's
                                 simulation exactly; RunPass's barrier wait call (0xeae9c8) or our page's wait pointer no longer
                                 ours: site_changed; a batch payload the travel module did not record (batch), more than 64
                                 batches (batches), no TLS block on a worker (tls), a batch whose members changed during its pass
                                 (batch_changed): failures; a pass the walk cannot lay out runs inline (inline=, no stop). The
                                 pins refuse the arming: pins, wait_site; status PATH_PARALLEL)
-  243 SETA_STOP_REASON          lockstep_seta.h (native_gate_seta, a default: SETA for every player, the speed word the gate
+  243 SETA_STOP_REASON          session/seta.h (native_gate_seta, a default: SETA for every player, the speed word the gate
                                 writes at each step boundary; one of its six call sites no longer ours (site_lost), reduced
                                 speed mode on (reduced_speed), player 1's interruption without the UI replay's activity stop
                                 (no_activity_stop). The pins refuse the arming: pins; status SETA)
-  244 UIF_STOP_REASON           lockstep_ui_frames.h (native_gate_ui_frames, a default: the map and the fullscreen menus in
+  244 UIF_STOP_REASON           presentation/ui/ui_frames.h (native_gate_ui_frames, a default: the map and the fullscreen menus in
                                 every drawn frame; an extra frame's UI pass entered while one is open (nested). Pins that do
                                 not match leave the module off (why=pins), a fault in a holomap's Move turns the map part off
                                 (why=map_fault); status UI_FRAMES)
-  245 PARK_STOP_REASON          lockstep_parked.h (native_gate_parked, one client's own choice: a parked host draws
+  245 PARK_STOP_REASON          presentation/render/parked.h (native_gate_parked, one client's own choice: a parked host draws
                                 no step, or one of every N: FrameTick's draw branch was not X4's (site_foreign) or
                                 not the module's any more (site_lost), its pin (pins), or the extra frames were on
                                 beside it (extra_frames))
-  246 PCOV_STOP_REASON          lockstep_cover_slots.h (native_gate_cover_slots, a default: every player's cover and ship
+  246 PCOV_STOP_REASON          players/slots/cover_slots.h (native_gate_cover_slots, a default: every player's cover and ship
                                 stance; one of the four reader entries (GetObjectCoverAbilityFaction, IsPlayerCoverable,
                                 CanPlayerActivateCoverAbility, GetPlayerCoverFaction) no longer jumps to its page; why
                                 entry_lost. The pins refuse the arming: pins; a page or CAS failure: page, entry,
                                 displacement; status COVER_SLOTS)
-  248 HUDW_STOP_REASON          lockstep_hud_weapons.h (native_gate_hud_weapons, a default: the HUD weapon panel's active
+  248 HUDW_STOP_REASON          presentation/ui/hud_weapons.h (native_gate_hud_weapons, a default: the HUD weapon panel's active
                                 weapons by X4's group rule; one of its eight call sites in the five weapon readers no
                                 longer ours; why site_lost. The pins refuse the arming: pins; a page or CAS failure: page,
                                 site; status HUD_WEAPONS)
-  249 ANIMC_STOP_REASON         lockstep_anim_clock.h (native_gate_anim_clock, a default: an animation sequence goes on
+  249 ANIMC_STOP_REASON         presentation/render/anim_clock.h (native_gate_anim_clock, a default: an animation sequence goes on
                                 at the time its stages ended, the same on every client; the five bytes before the
                                 control unit's call in the sequence's sample (0x1165f91) no longer jump to its stub; why
                                 site_lost. The pins refuse the arming: pins; a page or CAS failure: page, site; status
                                 ANIM_CLOCK)
-  250 ANIMLD_STOP_REASON        lockstep_anim_load.h (native_gate_anim_load, an opt-in 'sync': an animated part's
+  250 ANIMLD_STOP_REASON        presentation/render/anim_load.h (native_gate_anim_load, an opt-in 'sync': an animated part's
                                 animation file loaded before the simulation reads it, the same on every client; the
                                 reader's entry (0x1165340), the instance init's call (0x755145) or the making's call
                                 (0x11620a7) no longer ours: entry_lost, init_site_lost, site_lost; a synchronous load
                                 that does not end within ANIMLD_WAIT_MS: sync_timeout; an unreadable asset entry:
                                 asset_entry; the loader's lock or semaphore missing: loader. The pins refuse the
                                 arming: pins; a page or CAS failure: page, entry, init_site, site; status ANIM_LOAD)
-  251 PRNG_STOP_REASON          lockstep_present_rng.h (native_gate_present_rng, a default: an effect (SpawnEffect
+  251 PRNG_STOP_REASON          determinism/random/present_rng.h (native_gate_present_rng, a default: an effect (SpawnEffect
                                 0xd73e00) draws from its call's word (tick, site, owner, ordinal; the same on every
                                 client that makes the call), the player's combat check (0x70d280) from a private word,
                                 never the simulation's; an entry's jump no longer ours: entry_lost; an exception
                                 through a wrapped call: exception. The pins refuse the arming: pins; a page or CAS
                                 failure: page, entry; status PRESENT_RNG)
-  252 NAVS_STOP_REASON          lockstep_nav_search.h (native_gate_nav_search: X4's nav graph search stops after a count
+  252 NAVS_STOP_REASON          determinism/navigation/nav_search.h (native_gate_nav_search: X4's nav graph search stops after a count
                                 of its steps, not of its wall-clock time; one of its two counter reads in the A* loop
                                 0x108f2a0 (or, with native_gate_nav_search_watch, the search's entry 0x108cc00) no longer
                                 ours, or our page changed, at a gate tick; why site_changed. The pins refuse the arming:
                                 pins; a page or CAS failure: page, busy; status NAV_SEARCH)
-  253 HZC_STOP_REASON           lockstep_hazard_check.h (native_gate_hazard_check, a default: the hazard check of every
+  253 HZC_STOP_REASON           determinism/scripts/hazard_check.h (native_gate_hazard_check, a default: the hazard check of every
                                 player object (U::Player's Move, the 'entering_hazardous_region' signal) and its warning
                                 click on the tick grid instead of X4's real time; the pinned block 0x711cbc..0x712101,
                                 the constructor's stores or the clock 0xe9f90 changed: block_changed; the player timer's
                                 Move wrapper or its hooks gone: timer_lost. The arming refuses without the timer: timer;
                                 the pins: pins; status HAZARD_CHECK)
-  254 SINIT_STOP_REASON         lockstep_solver_init.h (native_gate_solver_init, a default: the 2,299 pinned allocations
-                                (lockstep_solver_init_sites.h: motion solvers, Agents, flight models, behaviours, movement
+  254 SINIT_STOP_REASON         determinism/flight/solver_init.h (native_gate_solver_init, a default: the 2,299 pinned allocations
+                                (determinism/flight/solver_init_sites.h: motion solvers, Agents, flight models, behaviours, movement
                                 controllers, AI contexts, physics, JPM profiles, components, 1,817 inline-built) return
                                 zeroed blocks: each allocation call through a thunk of its site to the allocation stub,
                                 which fills the block of the pinned size before X4 has it (another size: other_size, not
@@ -712,39 +712,39 @@ Modules (define, owner):
                                 site); a call no longer ours or our page changed: site_changed; a site's pinned window changed:
                                 block_changed. The arming refuses: mode, site, pins, memory, page, unwind, cas; status
                                 SOLVER_INIT, rows SOLVER_INIT_ROW and SOLVER_INIT_SITE)
-  247 FPCB_STOP_REASON          lockstep_fpc_base.h (native_gate_fpc_base, a default: the canonical player's
+  247 FPCB_STOP_REASON          players/camera/fpc_base.h (native_gate_fpc_base, a default: the canonical player's
                                 FirstPersonController base pose (0xd83220's copy of the universe camera) is its seat's
                                 UI anchor on every client; the hooked entry lost. The arming refuses: mode, late,
                                 no_image, pins, page, protect, entry; status FPC_BASE)
-  255 MSPEC_STOP_REASON         lockstep_map_specs.h (native_gate_map_specs, a default: a kind 8 view-cache
+  255 MSPEC_STOP_REASON         presentation/ui/map_specs.h (native_gate_map_specs, a default: a kind 8 view-cache
                                 specification (AddCacheSpecification 0x3d5180) a client's map or radar asks for in a
                                 client-local scope is not added; the hooked entry lost. The arming refuses: mode, late,
                                 no_image, pins, page, protect, entry; status MAP_SPECS)
-  256 LAUD_STOP_REASON          lockstep_local_audio.h (native_gate_local_audio, a default: a Player site's music call
+  256 LAUD_STOP_REASON          presentation/ui/local_audio.h (native_gate_local_audio, a default: a Player site's music call
                                 plays only on the client of the slot it is about, slot k's space music on client k,
                                 the collect sound on the collector's client; a hooked site lost. The arming refuses:
                                 late, no_image, pins, page, protect, music_entry, collect_site; status LOCAL_AUDIO)
-  257 TBOOT_STOP_REASON         lockstep_turret_boot.h (native_gate_turret_boot, a default: no turret weapon-mode update
+  257 TBOOT_STOP_REASON         determinism/random/turret_boot.h (native_gate_turret_boot, a default: no turret weapon-mode update
                                 before the first admitted step; the call at 0x4f0d7b no longer ours; why site_lost. The
                                 pins refuse the arming: pins; a page or CAS failure: page, site; status TURRET_BOOT)
-  258 PBOMB_STOP_REASON         lockstep_pilot_bomb.h (native_gate_pilot_bomb, a default: U::BombLauncher's Move (vtable
+  258 PBOMB_STOP_REASON         players/slots/pilot_bomb.h (native_gate_pilot_bomb, a default: U::BombLauncher's Move (vtable
                                 slot 674, 0x849440) runs for each slot's launcher in that slot's scope with the slot's
                                 trigger, secondary trigger and camera pick of the tick (PSTK_FLAG_PICK); the vtable slot
                                 lost, or a slot scope not left. The arming refuses: late, stock, pins, slot; status
                                 PILOT_BOMB)
-  259 AREAJ_STOP_REASON         lockstep_area_jobs.h (native_gate_area_jobs_defer, a default: the area job runs on X4's
+  259 AREAJ_STOP_REASON         determinism/threads/area_jobs.h (native_gate_area_jobs_defer, a default: the area job runs on X4's
                                 job thread and its post is made at the request + 30 ticks; a job that has not ended
                                 AREAJ_JOIN_MS after its post tick; why join_timeout. The arming refuses: post_site, page,
                                 page_far, page_protect, post_write; status AREA_JOBS defer=)
-  263 HOWN_STOP_REASON          lockstep_head_own.h (native_gate_head_own, a default: X4 makes the camera's cockpit head
+  263 HOWN_STOP_REASON          presentation/render/head_own.h (native_gate_head_own, a default: X4 makes the camera's cockpit head
                                 only for this client's own slot and a controller's end drops its own head; the entry
                                 of 0xd895a0 or 0xd89840 no longer jumps to the module. The arming refuses: mode, late,
                                 no_image, pins, page, protect, make_entry, drop_entry; status HEAD_OWN)
-  232 TRATE_STOP_REASON         lockstep_tick_rate.h (native_gate_tick_dynamic, a default: the step rate changes at an agreed
+  232 TRATE_STOP_REASON         core/tick_rate.h (native_gate_tick_dynamic, a default: the step rate changes at an agreed
                                 step; a permit's rate entry this client cannot follow; why not_armed, entry_invalid,
                                 entry_copy, epoch, in_flight, entry_late, missed, join_rate, dt_word; status TICK_DYNAMIC,
                                 row TICK_RATE)
-  233 DKS_STOP_REASON           lockstep_dock_store.h (native_gate_dock_store, a default: one of its nine calls of 0x418250 no
+  233 DKS_STOP_REASON           determinism/flight/dock_store.h (native_gate_dock_store, a default: one of its nine calls of 0x418250 no
                                 longer ours; why site_lost. The pins refuse the arming: pins; a page or CAS failure: page,
                                 site; status DOCK_STORE)
   free: 109, 116-119, 122-129, 148-149, 227, 235.
@@ -754,33 +754,33 @@ Renumbered on 1 November 2026 (integration): region camera 130 -> 165, speak
 timer 130 -> 139, transition rows 144 -> 145, peer equivocation 105 -> 108.
 Earlier logs and reports keep the old numbers.
 
-5. INPUT SECTIONS (protocol 3/4 input blob container; lockstep_hit_claims.h INPUT_KIND_*)
+5. INPUT SECTIONS (protocol 3/4 input blob container; determinism/physics/hit_claims.h INPUT_KIND_*)
 One kind byte per section, strictly ascending on the wire, each at most once per blob (240 bytes per slot and
 tick). Mirrors: tools/dev/native_gate_inputs_core.lua K.KIND, tools/dev/native_gate_inputs.py KIND.
 
   kind  section   owner (source)                                   payload
-  0x01  pilot     lockstep_pilot_inputs.h                          pilot record v1 (28 bytes; alone: legacy form)
+  0x01  pilot     players/input/pilot_inputs.h                          pilot record v1 (28 bytes; alone: legacy form)
   0x43  chat      native_gate_chat_core.lua (native_gate_chat)     chat part v1 (version byte 1): message id, part index and
                                                                    count, up to 48 bytes of one line; PRESENTATION ONLY:
                                                                    the Lua multiplexer leaves it out of its receipt (the
                                                                    declared state), a client without it skips it
-  0x48  hits      lockstep_hit_claims.h / lockstep_hit_native.h    hit claims v1
-  0x4a  join      lockstep_join.h / native_gate_join.py           hot join record v1 (version byte 1, op byte): SAVE_AT and
+  0x48  hits      determinism/physics/hit_claims.h / determinism/physics/hit_native.h    hit claims v1
+  0x4a  join      session/join/join.h / native_gate_join.py           hot join record v1 (version byte 1, op byte): SAVE_AT and
                   (native_gate_join_core.lua)                      HANDOVER/ABORT in an absent slot's relay stand-in blob,
                                                                    SAVED/FAILED in a saving client's own blob
-  0x4e  navmesh   lockstep_nav_mesh.h (native_gate_nav_mesh_      build report (4 bytes: u32 little endian, the take tick
+  0x4e  navmesh   determinism/navigation/nav_mesh.h (native_gate_nav_mesh_      build report (4 bytes: u32 little endian, the take tick
                   release 'agreed')                                of the build this client has done; only while one waits)
-  0x4f  octree    lockstep_nav_octree.h ('agreed')                 build report (20 bytes)
+  0x4f  octree    determinism/navigation/nav_octree.h ('agreed')                 build report (20 bytes)
   0x50  orders    native_gate_player_orders                        player orders v1 (alone: legacy form)
-  0x53  stock     lockstep_pilot_stock.h                           stock piloting record (version byte 3)
-  0x55  ui        lockstep_ui_replay.h                             UI replay events (version byte 1)
+  0x53  stock     players/input/pilot_stock.h                           stock piloting record (version byte 3)
+  0x55  ui        presentation/ui/replay/ui_replay.h                             UI replay events (version byte 1)
   0x56  save      native_gate_probe.lua (native_gate_save_adapt)   periodic save report (9 bytes: version 1, the save's tick
                                                                    u32 LE, this client's X4 save call in ms u32 LE; once
                                                                    per save): the periodic saves' interval
-  0x58  ffi       lockstep_ui_exports.h                            relayed UI calls v1 (version byte 1): records of
+  0x58  ffi       presentation/ui/replay/ui_exports.h                            relayed UI calls v1 (version byte 1): records of
                   (native_gate_ffi_relay_core.lua)                 an export index and its arguments; index 0xffff a
                                                                    Lua global by name, tagged arguments
-  0x59  hybrid    lockstep_hybrid.h (native_gate_hybrid)           hybrid sector record (version byte 1): state tick,
+  0x59  hybrid    determinism/attention/hybrid.h (native_gate_hybrid)           hybrid sector record (version byte 1): state tick,
                                                                    sector key, movers, digest, round-robin poses
   0x5a  mapview   native_gate_map_fresh_core.lua                   the sectors and highways a player's map shows, changes only:
                   (native_gate_map_fresh)                          version byte 1, then 1..4 of 6 bytes (1 add or 0 remove, the

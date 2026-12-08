@@ -1,0 +1,149 @@
+/* Join part: X4's save call, the thread's clock block, the deflate level.
+ * Included by session/join/join.h only. */
+
+/* ---- X4's save call ---- */
+
+typedef struct {
+    union {
+        char buf[16];
+        char *ptr;
+    } u;
+    uint64_t size, cap;
+} join_msvc_string;
+static void join_string(join_msvc_string *s, char *storage, const char *text) {
+    size_t n = strlen(text);
+    memset(s, 0, sizeof(*s));
+    if (n < 16) {
+        memcpy(s->u.buf, text, n + 1);
+        s->cap = 15;
+    } else {
+        memcpy(storage, text, n + 1);
+        s->u.ptr = storage;
+        s->cap = n;
+    }
+    s->size = n;
+}
+typedef unsigned char (*join_save_fn)(void *game, const join_msvc_string *file, const join_msvc_string *name,
+                                      char online);
+typedef int (*join_possible_fn)(void *game, char online);
+/* X4's GameClass::Save; tests replace the call. */
+static unsigned char join_save_native(const char *file, const char *name) {
+    char store_file[64], store_name[64];
+    join_msvc_string f, n;
+    join_string(&f, store_file, file);
+    join_string(&n, store_name, name);
+    return ((join_save_fn)(X4P(JOIN_SAVE)))(X4P(JOIN_SAVE_GAME), &f, &n, 0);
+}
+static unsigned char (*join_save_call)(const char *, const char *) = join_save_native;
+
+/* This thread's block of X4's thread-local data, where the thread clock and the RNG word live. */
+
+static unsigned char *join_tls_block(void) {
+    void **slots = *(void ***)((unsigned char *)NtCurrentTeb() + 0x58);
+    return slots ? (unsigned char *)slots[0] : NULL;
+}
+
+/* ---- The deflate level of one save call ---- */
+
+/* X4's deflate level for one save call: native_gate_save_level for the periodic, milestone and player saves
+ * (session/periodic_save.h), native_gate_join_save_level for the join save. deflateInit2_'s choice of the
+ * default level is rewritten for the call and put back right after it; the file is a standard .xml.gz either
+ * way. Bytes that are not the expected ones: X4's own level. */
+#define PSAVE_LEVEL_AT 0x12d52b6u
+static const unsigned char psave_level_form[11] = {0x83, 0xfa, 0xff, 0xbe, 0x06, 0x00,
+                                                   0x00, 0x00, 0x0f, 0x45, 0xf2};
+static unsigned char *psave_level_test; /* tests: their own 11 bytes, written without VirtualProtect */
+static unsigned char *psave_level_site(void) {
+    if (psave_level_test) {
+        return memcmp(psave_level_test, psave_level_form, 11) ? NULL : psave_level_test;
+    }
+    if (!image) {
+        return NULL;
+    }
+    unsigned char *const at = (unsigned char *)X4P(PSAVE_LEVEL_AT);
+    return memcmp(at, psave_level_form, 11) ? NULL : at;
+}
+static int psave_level_write(unsigned char *at, const unsigned char *bytes) {
+    DWORD old;
+    if (at != psave_level_test && !VirtualProtect(at, 11, PAGE_EXECUTE_READWRITE, &old)) {
+        return 0;
+    }
+    memcpy(at, bytes, 11);
+    if (at != psave_level_test) {
+        VirtualProtect(at, 11, old, &old);
+        FlushInstructionCache(GetCurrentProcess(), at, 11);
+    }
+    return 1;
+}
+/* Level 1-9 for the next save call: the written site (give it to save_level_end after the call), or NULL: no
+ * level (0), or the bytes are not the expected ones or could not be written (counted in *missing). */
+static unsigned char *save_level_begin(int level, unsigned *saves, unsigned *missing) {
+    if (level < 1 || level > 9) {
+        return NULL;
+    }
+    unsigned char *const site = psave_level_site();
+    const unsigned char mine[11] = {0xbe, (unsigned char)level, 0, 0, 0, 0x66, 0x0f, 0x1f, 0x44, 0x00, 0x00};
+    if (!site || !psave_level_write(site, mine)) {
+        ++*missing;
+        return NULL;
+    }
+    ++*saves;
+    return site;
+}
+static void save_level_end(unsigned char *site) {
+    if (site) {
+        psave_level_write(site, psave_level_form);
+    }
+}
+/* The join save's level (gate.join_save_level; 0: X4's own) and its counts. */
+static int join_save_level;
+static unsigned join_level_saves, join_level_missing;
+/* X4's save with the MoveWorker's clock, view and RNG word copied onto this thread; 1 saved. */
+static int join_save_with_tls(const char *file, const char *name, uintptr_t worker_tls) {
+    unsigned char *mine = join_tls_block(), *worker = (unsigned char *)worker_tls, saved_time[8],
+                  saved_view[4], saved_rng[8];
+    int swap = mine && worker && mine != worker;
+    if (swap) {
+        memcpy(saved_time, mine + 0x300, 8);
+        memcpy(saved_view, mine + 0x314, 4);
+        memcpy(saved_rng, mine + 0x318, 8);
+        memcpy(mine + 0x300, worker + 0x300, 8);
+        memcpy(mine + 0x314, worker + 0x314, 4);
+        memcpy(mine + 0x318, worker + 0x318, 8);
+    }
+    unsigned char ok = 0;
+    const int precise = join_precise_on && join_save_call == join_save_native && join_fmt_install();
+    if (precise) {
+        join_fmt_thread = GetCurrentThreadId();
+    }
+    const int sref = join_save_call == join_save_native &&
+                     join_sref_save_begin(); /* the <ref> writers' values noted (SREF) */
+    __try {
+        ok = join_save_call(file, name);
+    } __finally {
+        if (swap) {
+            memcpy(mine + 0x300, saved_time, 8);
+            memcpy(mine + 0x314, saved_view, 4);
+            memcpy(mine + 0x318, saved_rng, 8);
+        }
+        if (precise) {
+            join_fmt_thread = 0;
+            join_fmt_restore();
+        }
+        if (sref) {
+            join_sref_save_end(ok != 0);
+        }
+        pstk_hold_ms = GetTickCount64(); /* a save holds the step on purpose: no stall mark */
+    }
+    return ok != 0;
+}
+static int join_save_with_worker_tls(const char *file, const char *name) {
+    return join_save_with_tls(file, name, join_cap.mw_tls);
+}
+/* The join save at its level: the capture's call. */
+static int join_save_leveled(const char *file, const char *name) {
+    unsigned char *const site = save_level_begin(join_save_level, &join_level_saves, &join_level_missing);
+    const int saved = join_save_with_worker_tls(file, name);
+    save_level_end(site);
+    return saved;
+}

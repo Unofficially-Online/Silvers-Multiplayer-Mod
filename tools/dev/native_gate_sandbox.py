@@ -8,17 +8,17 @@ way menus park it, so menus and the map are tolerated) and the mod-owned device
 sampler captures the local record. --controls native (default off) instead gives each
 client X4's own controls from start-2: the stock input processing fills the capture,
 the Agent keeps motion authority and flight actions that change ship state are refused
-(lockstep_pilot_native.h, stop reason 113). --controls stock (default off) flies slot 1,
+(players/input/pilot_native.h, stop reason 113). --controls stock (default off) flies slot 1,
 the ship both clients sit in, with X4's own player control path on every client: client 1's
 stock input dispatch stream is recorded and replayed through the stock dispatchers on every
-client at the admitted tick (lockstep_pilot_stock.h, stop reason 155); client 2 keeps the
+client at the admitted tick (players/input/pilot_stock.h, stop reason 155); client 2 keeps the
 device sampler for slot 2. --stock-slots all flies slot 2 through the stock path too: client
 2 records its own stock dispatch stream and every client runs X4's player control path for
-slot 2 with its own player and PlayerController in a slot scope (lockstep_pilot_slots.h, stop
+slot 2 with its own player and PlayerController in a slot scope (players/slots/pilot_slots.h, stop
 reason 161). --stock-script demo adds a scripted stock input sequence on client 1,
 --stock-script2 demo2 one on client 2 (the stock smokes without a human). --present (with --stock-slots
 all) makes client k's stock camera, HUD and UI present slot k's ship as the player
-(lockstep_pilot_present.h, stop reason 162); --present camera leaves the HUD's anchor out. --script-pilots flies both slots from the
+(players/slots/pilot_present.h, stop reason 162); --present camera leaves the HUD's anchor out. --script-pilots flies both slots from the
 deterministic script (no human input needed: the native-controls smoke).
 How-to: docs/LOCKSTEP-SANDBOX.txt.
 
@@ -62,7 +62,7 @@ FIXTURES = ('0000000000176a13', '0000000000176a74', '0000000000176ad5', '0000000
             '0000000000176c59', '0000000000176c77', '0000000000176c95', '0000000000176cb3', '0000000000176cd1', '0000000000176cef')
 DEVICES = ('kbm', 'xinput', 'both', 'none')
 INVERT = ('pitch', 'yaw', 'roll', 'strafe_x', 'strafe_y')
-PILOT_TICK_MAX = 8388607   # pilot window bound (lockstep_pilot_inputs.h)
+PILOT_TICK_MAX = 8388607   # pilot window bound (players/input/pilot_inputs.h)
 PILOT_WINDOW_PEOPLE = 72000   # default last tick with people at the controls: 40 minutes at 30 Hz
 PILOT_WINDOW_DEFAULT = 18000
 # Keys the sandbox block sets; base lines with these keys are replaced.
@@ -149,14 +149,14 @@ def sandbox_lines(args):
     if native:
         # X4's own controls on every client (no device sampler); the occupied slot's
         # record carries the stock scheme's own requests unless --no-native-requests.
-        lines.append('-- native controls: lockstep_pilot_native.h (stop reason 113); flight actions are refused and logged')
+        lines.append('-- native controls: players/input/pilot_native.h (stop reason 113); flight actions are refused and logged')
         lines.append("X4LAN_CONFIG.native_gate_pilot_capture_source = 'native'")
         if not args.native_requests:
             lines.append('X4LAN_CONFIG.native_gate_pilot_native_requests = false')
     elif stock and slots_all:
         # Every client captures its own slot's stock dispatch stream (no device); every
         # client replays slot 1 on the canonical player and slot 2 in slot 2's scope.
-        lines += ["-- stock piloting: lockstep_pilot_stock.h (stop reason 155), slots 2..N lockstep_pilot_slots.h (161);"
+        lines += ["-- stock piloting: players/input/pilot_stock.h (stop reason 155), slots 2..N players/slots/pilot_slots.h (161);"
                   " both slots fly through X4's own controls on every client",
                   'X4LAN_CONFIG.native_gate_pilot_stock = true',
                   "X4LAN_CONFIG.native_gate_pilot_stock_slots = 'all'",
@@ -173,7 +173,7 @@ def sandbox_lines(args):
     elif stock:
         # Client 1 captures its stock dispatch stream (no device); every client replays
         # it for slot 1 through X4's own handlers. Client 2 samples slot 2 with its device.
-        lines += ["-- stock piloting: lockstep_pilot_stock.h (stop reason 155); slot 1 flies through X4's own controls on every client",
+        lines += ["-- stock piloting: players/input/pilot_stock.h (stop reason 155); slot 1 flies through X4's own controls on every client",
                   'X4LAN_CONFIG.native_gate_pilot_stock = true',
                   "X4LAN_CONFIG.native_gate_pilot_capture_source = {'stock','device'}",
                   f'X4LAN_CONFIG.native_gate_pilot_device = {lua_list(["false", device[1]])}',

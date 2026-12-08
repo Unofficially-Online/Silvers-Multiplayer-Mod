@@ -1,4 +1,4 @@
-"""UI replay families 'build' and 'assets' (lockstep_ui_build.h, native_gate_ui_build_core.lua, default off).
+"""UI replay families 'build' and 'assets' (presentation/ui/menus/ui_build.h, native_gate_ui_build_core.lua, default off).
 
 Covers the mirrors (family bits, the part op, the Lua records) in C, both Lua cores and the Python tools; the claims against
 the guard's inventory and, with x4-re at hand, against the stock prototypes (every argument's letter, the check-only flag,
@@ -6,7 +6,7 @@ the hidden struct pointer, the return kind) and the stock struct layouts under L
 the commit scopes and the money and repair records inside them, the apply of a whole batch through the real replay core,
 the receipt, refusal rows and the info line, the script ops); the real probe arming the families on the mocked gate; the
 option checker and the overlay builder. The native half (claims through the guard's hook, batches, parts, two clients, slot
-rules, references) is tested in C: src/native/engine/test_lockstep_ui_build.h."""
+rules, references) is tested in C: src/native/engine/presentation/ui/menus/tests/test_ui_build.h."""
 import contextlib
 import io
 import os
@@ -15,6 +15,8 @@ import re
 import sys
 import tempfile
 import unittest
+
+from native_text import code, module  # noqa: E402
 
 from lupa.luajit21 import LuaRuntime
 
@@ -27,9 +29,9 @@ import ui_guard_inventory as inv  # noqa: E402
 DEV = ROOT/'tools/dev'
 ENGINE = ROOT/'src/native/engine'
 BUILD_CORE = (DEV/'native_gate_ui_build_core.lua').read_text(encoding='utf-8')
-BUILD_H = (ENGINE/'lockstep_ui_build.h').read_text(encoding='utf-8')
-REPLAY_H = (ENGINE/'lockstep_ui_replay.h').read_text(encoding='utf-8')
-INPUTS_H = (ENGINE/'lockstep_pilot_inputs.h').read_text(encoding='utf-8')
+BUILD_H = module(ENGINE/'presentation/ui/menus/ui_build.h')
+REPLAY_H = module(ENGINE/'presentation/ui/replay/ui_replay.h')
+INPUTS_H = module(ENGINE/'players/input/pilot_inputs.h')
 X4RE = Path(os.environ.get('X4LAN_X4RE', ROOT.parent/'x4-re'))
 FFI_H = X4RE/'data/x4_ffi.h'
 CLAIM = re.compile(r'\{"(\w+)",UIREP_FAMILY_(BUILD|ASSETS),"(\w+)",UIBUILD_RET_(\w+),UIBUILD_PRED_(\w+),UIBUILD_SLOTS_(\w+),(\d+),(NULL|"\w+")\}')
@@ -37,7 +39,7 @@ CLAIM = re.compile(r'\{"(\w+)",UIREP_FAMILY_(BUILD|ASSETS),"(\w+)",UIBUILD_RET_(
 
 def claims():
     return [dict(name=m[0], family=m[1].lower(), spec=m[2], ret=m[3], pred=m[4], slots=m[5], arg=int(m[6]), after=m[7].strip('"'))
-            for m in CLAIM.findall(BUILD_H)]
+            for m in CLAIM.findall(code(BUILD_H, True))]
 
 
 def lua_client():
@@ -75,9 +77,9 @@ def lua_client():
 class MirrorTests(unittest.TestCase):
     def test_family_bits_ops_and_lua_records_agree(self):
         lua, _ = lua_client()
-        enum = dict(re.findall(r'UIREP_FAMILY_(BUILD|ASSETS)=(\d+)', INPUTS_H))
+        enum = dict(re.findall(r'UIREP_FAMILY_(BUILD|ASSETS)=(\d+)', code(INPUTS_H, True)))
         self.assertEqual({k.lower(): int(v) for k, v in enum.items()}, {'build': 4096, 'assets': 8192})
-        families = sum(int(v) for v in re.search(r'UIREP_FAMILIES=([\d|]+)', INPUTS_H).group(1).split('|'))
+        families = sum(int(v) for v in re.search(r'UIREP_FAMILIES=([\d|]+)', code(INPUTS_H, True)).group(1).split('|'))
         self.assertEqual(families & 12288, 12288)   # implemented (bits: docs/LOCKSTEP-REGISTRY.txt)
         for core in ('X4LAN_UI_BUILD_CORE', 'X4LAN_UI_REPLAY_CORE'):
             self.assertEqual(lua.eval(f'{core}.FAMILY.build'), 4096)
@@ -92,7 +94,7 @@ class MirrorTests(unittest.TestCase):
         self.assertIn('#define UIBUILD_OP_PART 0x50u', REPLAY_H)
         self.assertEqual(lua.eval('X4LAN_UI_BUILD_CORE.OP_PART'), 0x50)
         self.assertEqual(lua.eval('X4LAN_UI_REPLAY_CORE.OP_LUA_GLOBAL'), 0x47)   # the replay's own ops end below
-        native = re.search(r'uibuild_lua_family\[UIBUILD_LUA_MAX\+1\]=\{0,(.*?)\};', BUILD_H).group(1).split(',')
+        native = re.search(r'uibuild_lua_family\[UIBUILD_LUA_MAX\+1\]=\{0,(.*?)\};', code(BUILD_H, True)).group(1).split(',')
         self.assertEqual([n.replace('UIREP_FAMILY_', '').lower() for n in native], list(lua.eval('X4LAN_UI_BUILD_CORE.LUA_FAMILY').values()))
         self.assertEqual(int(re.search(r'#define UIBUILD_LUA_MAX (\d+)u', BUILD_H).group(1)), len(list(lua.eval('X4LAN_UI_BUILD_CORE.LUA').values())))
         self.assertIn('ui/native_gate_ui_build_core.lua', uirep.players.UI_REPLAY_FILES)
@@ -101,7 +103,7 @@ class MirrorTests(unittest.TestCase):
 class ClaimTests(unittest.TestCase):
     def test_every_claim_is_an_inventoried_ffi_entry_no_other_family_covers(self):
         rows = claims()
-        self.assertEqual(len(rows), int(len(re.findall(r'^\s*\{"\w+",UIREP_FAMILY_', BUILD_H, re.M))))
+        self.assertEqual(len(rows), int(len(re.findall(r'\{"\w+",UIREP_FAMILY_', code(BUILD_H, True)))))
         self.assertEqual(len(rows), 38)   # 29 + the station plan commit and CancelConstruction (test_native_gate_ui_construct.py) + 7 boarding
         for c in rows:
             entry = inv.INVENTORY.get(('ffi', c['name']))
@@ -193,7 +195,7 @@ class CoreTests(unittest.TestCase):
     def test_another_players_ship_is_never_renamed(self):
         """Slot 2's ship (300) on slot 1's client: the rename is refused at capture (a row and the info line, nothing in the
         batch); a record that names it in slot 1's batch anyway is skipped at the apply, slot 2's own rename of it runs.
-        lockstep_ui_build.h uibuild_other_ship does the same for the claimed calls (test_lockstep_ui_build.h)."""
+        presentation/ui/menus/ui_build.h uibuild_other_ship does the same for the claimed calls (presentation/ui/menus/tests/test_ui_build.h)."""
         lua, g = lua_client()
         lua.execute("B=new_build{slot_ships=function() return {['200']=1,['300']=2} end}")
         lua.execute("env.SetComponentName(make_id('300'),'Mine now');env.SetComponentName(make_id('100'),'Fleet')")

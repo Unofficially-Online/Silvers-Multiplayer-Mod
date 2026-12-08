@@ -31,7 +31,7 @@ PLAY = re.compile(r'CHARACTER_PLAY_ROW index=\d+ tick=(\d+) .*? result=(\d+) .*?
 BODY = re.compile(r'BODY_CLOCK_ROW index=\d+ tick=(\d+) id=([0-9a-f]{16}) ask=(\w+) motion=([0-9a-f]{8}) value=(\S+)(?: bits=([0-9a-f]{16}))?')
 RENDER = re.compile(r'DESYNC_RENDER first=(\d+) .*?fps=(\d+) eff_fps=(\d+) .*?focused=(\d+)')
 FIRST = re.compile(r'(?:SYNCVIEW_OUT|DESYNC_RECORD) first=(\d+)')
-KNOWN_CLASSES = {'02b38a48': 'U::NPC'}   # the census type of a station person (lockstep_join_world.h)
+KNOWN_CLASSES = {'02b38a48': 'U::NPC'}   # the census type of a station person (session/join/join_world.h)
 
 
 def log_of(folder):
@@ -232,7 +232,7 @@ def explain(folder_a, folder_b, x4=None, around=40):
             out.append(f'  {t} {npc} motion {m}: PC 1 {x}, PC 2 {y}')
         t, npc, m, x, y = sources[0]
         causes.insert(0, f"person {npc}'s animation (motion {m}) was answered by X4's own camera-dependent control on PC "
-                         f"{1 if x == 'X4' else 2} from step {t} (a play the body clock did not note, lockstep_move_rng.h): "
+                         f"{1 if x == 'X4' else 2} from step {t} (a play the body clock did not note, determinism/random/move_rng.h): "
                          "its end, and the person's next path step, fell a step apart")
     census = census_story(folder_a, folder_b, x4)
     if census:

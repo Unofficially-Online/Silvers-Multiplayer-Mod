@@ -3,7 +3,7 @@
 Three parts, each testable without X4 (tests/test_native_gate_join.py):
 
 1. JOIN records: the input section 'join' (kind 0x4a, version byte 1; mirrors native_gate_join_core.lua and
-   lockstep_join.h). They ride the deterministic input stream, so every client sees each record in the same
+   session/join/join.h). They ride the deterministic input stream, so every client sees each record in the same
    permit, and a joiner sees the same records again in its replay. Little endian; common head version u8, op u8,
    slot u8 (the joining slot k), tick u32:
      1 SAVE_AT   + saver mask u8, nonce u64      relay, in absent slot k's stand-in blob: every client in the mask
@@ -16,10 +16,10 @@ Three parts, each testable without X4 (tests/test_native_gate_join.py):
                                                  client; every client applies slot k's identity steps at H
      5 ABORT     + reason u8                     relay: the join of slot k ended without a handover; reason 16 dropped:
                                                  the relay dropped slot k from this row (--stall-drop-ms, roadmap 15)
-2. The join package (<save folder>/mpjoin/j<T>.x4join, written by lockstep_join.h right after the join save
+2. The join package (<save folder>/mpjoin/j<T>.x4join, written by session/join/join.h right after the join save
    j<T>.xml.gz): read_package verifies every hash and the record shapes; write_package builds one (tests,
    golden vectors shared with the C test); portable_digest recomputes the digest the SAVED record carries.
-   Version 2 adds the world side table (lockstep_join_world.h): HEALTH (hull and shield group value and changed time
+   Version 2 adds the world side table (session/join/join_world.h): HEALTH (hull and shield group value and changed time
    of every destructible object) and POSE (the pure-transform controller pose of every positional one), what X4's
    save rounds or omits in the census health and motion domains (reports/LOCKSTEP-HOTJOIN-20261101.txt 1.6).
    Version 3 adds SHIELD (the shield groups' delay, rate, factor and modifiers), NAV (every navigation controller's
@@ -44,7 +44,7 @@ Three parts, each testable without X4 (tests/test_native_gate_join.py):
 3. The relay: JoinBarrier (native_gate_relay.py --join) keeps the session's N slots, stands in for absent ones
    (the reference slot's clocks and digest, an empty blob or a relay record) and runs one JoinCoordinator at a
    time: NGJOIN from the joiner's launcher, SAVE_AT, the savers' SAVED records, NGJOINSTATE answers, the replay
-   of the session's own rows to the joiner (its gate counts session ticks from T: lockstep_join.h tick base),
+   of the session's own rows to the joiner (its gate counts session ticks from T: session/join/join.h tick base),
    the per-tick check of the joiner against the session (game and real time exact, digest from T+1 on),
    HANDOVER at a tick H, then slot k is a normal client. Every refusal is reported (NGJOINSTATE ... failed
    <reason>, a JOIN line) and never desyncs the session: until H slot k stays a stand-in.
@@ -81,7 +81,7 @@ OPS = {OP_SAVE_AT: 'save_at', OP_SAVED: 'saved', OP_FAILED: 'failed', OP_HANDOVE
 _HEAD = struct.Struct('<BBBI')
 _BODY = {OP_SAVE_AT: struct.Struct('<BQ'), OP_SAVED: struct.Struct('<Q32s16s'), OP_FAILED: struct.Struct('<B'),
          OP_HANDOVER: struct.Struct(''), OP_ABORT: struct.Struct('<B')}
-# FAILED/ABORT reasons (lockstep_join.h JOIN_WHY_*; the same numbers in native_gate_join_core.lua).
+# FAILED/ABORT reasons (session/join/join.h JOIN_WHY_*; the same numbers in native_gate_join_core.lua).
 REASONS = {1: 'not_armed', 2: 'not_possible', 3: 'save_failed', 4: 'file_missing', 5: 'capture', 6: 'unsupported_module',
            7: 'package_write', 8: 'busy', 9: 'timeout', 10: 'mismatch', 11: 'saver_disagree', 12: 'joiner_lost',
            13: 'pause_too_long', 14: 'refused_by_relay', 15: 'platform', 16: 'dropped'}
@@ -178,9 +178,9 @@ SEC_SOLVER, SEC_BULLET = 25, 26
 SEC_GRAV, SEC_GRAVC, SEC_GRAVS = 27, 28, 29
 SEC_SPLM, SEC_SPLME, SEC_SPLMSEG, SEC_GRAVN, SEC_GRAVP, SEC_GRAVQ, SEC_JOBE, SEC_EVQT, SEC_GRAVD = 30, 31, 32, 33, 34, 35, 36, 37, 38
 SEC_VIEWK, SEC_VIEWKC, SEC_VIEWF, SEC_VIEWP, SEC_SHOOT, SEC_ATTK, SEC_LIVEF, SEC_SPEC, SEC_NAVC, SEC_JOBS, SEC_GONE, SEC_BODY, SEC_BUPD, SEC_LDC, SEC_NAVT, SEC_NMESH, SEC_NOCT, SEC_AGTT, SEC_AGCB, SEC_PBNK, SEC_PEND, SEC_GRAVB, SEC_VIEWL, SEC_IKV, SEC_RCNT, SEC_ECOS, SEC_SHPW, SEC_TRDN, SEC_NPCA, SEC_JOBG, SEC_CODE, SEC_ENGR, SEC_SHGR, SEC_BNDS, SEC_OMGS, SEC_RESV, SEC_PCSV, SEC_CONN, SEC_WARP, SEC_ARES, SEC_LSTN, SEC_UNDK, SEC_SRCS, SEC_FOBJ, SEC_CUEI, SEC_ANIS, SEC_ANIL, SEC_ZREF, SEC_SREF, SEC_PMOD, SEC_NEED, SEC_ACCT, SEC_KIDS, SEC_DOOR, SEC_DRON, SEC_REFP, SEC_SPWN, SEC_DKEY, SEC_DEFR, SEC_BCLK, SEC_HWCF = 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99
-SEC_TURT = 100   # v13: every weapon's next weapon-mode update time (lockstep_join.h join_turt_rec)
-SEC_SMOV = 101   # v13: a drifting wreck's parts' static movement controllers (lockstep_join.h join_smov_rec)
-SEC_BAYF = 102   # v13: a docking bay's flag +0x36c where it is not 1 (lockstep_join.h join_bayf_rec)
+SEC_TURT = 100   # v13: every weapon's next weapon-mode update time (session/join/join.h join_turt_rec)
+SEC_SMOV = 101   # v13: a drifting wreck's parts' static movement controllers (session/join/join.h join_smov_rec)
+SEC_BAYF = 102   # v13: a docking bay's flag +0x36c where it is not 1 (session/join/join.h join_bayf_rec)
 SECTION_NAMES = {SEC_GATE: 'gate', SEC_IDS: 'ids', SEC_WAKE: 'wake', SEC_WAKEVEC: 'wakevec', SEC_MDHEAP: 'mdheap',
                  SEC_MODULES: 'modules', SEC_CTX: 'ctx', SEC_LUA: 'lua', SEC_HEALTH: 'health', SEC_POSE: 'pose',
                  SEC_SHIELD: 'shield', SEC_NAV: 'nav', SEC_ATTN: 'attn', SEC_KEYS: 'keys', SEC_PATH: 'path', SEC_REGION: 'region',
@@ -206,7 +206,7 @@ WORLD13_SECTIONS = (SEC_JOBE, SEC_EVQT, SEC_GRAVD, SEC_VIEWK, SEC_VIEWKC, SEC_VI
 LAST_SECTION = {1: SEC_LUA, 2: SEC_POSE, 3: SEC_KEYS, 4: SEC_REGION, 5: SEC_SPLINE, 6: SEC_AGENT, 7: SEC_ROUTE, 8: SEC_DOCK, 9: SEC_STEERPT,
                 10: SEC_BULLET, 11: SEC_GRAVS, 12: SEC_GRAVQ, 13: SEC_BAYF}
 TEXT_SECTIONS = (SEC_MODULES, SEC_LUA)          # newline-terminated printable lines; count = lines
-# Fixed record shapes (lockstep_join.h join_*_rec). GATE is one 256-byte record; MODULES and LUA (the probe's own state
+# Fixed record shapes (session/join/join.h join_*_rec). GATE is one 256-byte record; MODULES and LUA (the probe's own state
 # providers, native_gate_join_core.lua) are text (count = lines).
 GATE = struct.Struct('<QQQIIIIIIQQIIIIIIIIIIII64s16sQQII12s12sQQ')
 IDS = struct.Struct('<QQII')                  # runtime (the save's ID), portable ID, class (0 saved, 1 created), 0
@@ -214,11 +214,11 @@ CTX = struct.Struct('<QQII')                  # owner ID, script name hash, owne
 WAKE = struct.Struct('<QQQIIII')              # owner, script, due bits, class, version, reason, flags
 WAKEVEC = struct.Struct('<QQIIIIII')          # owner, script, class, version, vector, position, wake mask, 0
 MDHEAP = struct.Struct('<QQQQIIII')           # name, root, time bits, activation bits, seq, kind, ordinal, state
-# The world side table (lockstep_join_world.h), sorted by portable ID:
+# The world side table (session/join/join_world.h), sorted by portable ID:
 HEALTH = struct.Struct('<QQQQQII')            # portable, hull bits, shield value bits, changed bits, maximum bits, flags, count
 POSE = struct.Struct('<QII12I')               # portable, controller vtable RVA, form (1: +0x10, 2 and 3: +0x20), x/y/z of 4 vectors
 HEALTH_SHIELD, HEALTH_FULL = 1, 2             # flags: a shield group; its value and changed time are the census's full form
-# Version 3 (lockstep_join.h join_shield_rec, join_nav_rec, join_attn_rec, join_key_rec):
+# Version 3 (session/join/join.h join_shield_rec, join_nav_rec, join_attn_rec, join_key_rec):
 SHIELD = struct.Struct('<QQIIIIII')           # portable, delay bits, rate bits, factor bits, the modifiers' 3 factors, flags (1: modifiers)
 SHIELD_MODS_PRESENT = 1
 NAV_BANK = '18IQQQQQIBBBB'                    # x/y/z of 6 vectors, 2 references (portable), eta bits, pending reference (portable),
@@ -229,15 +229,15 @@ ATTN = struct.Struct('<QQII')                 # portable, due bits, level, flags
 ATTN_DUE = 1
 KEYS = struct.Struct('<QII')                  # key (portable), table, actor (fixture index + 1 in tables 4 and 5, else 0)
 KEY_TABLES = {1: 'attention_all', 2: 'nav_probe', 3: 'nav_params', 4: 'attention_actor', 5: 'nav_actor'}
-# Version 4 (lockstep_join.h join_path_rec, join_region_rec):
-PATH = struct.Struct('<QIIIIII')              # portable, kind, vector, batch, position, value, flags (lockstep_join_world.h)
+# Version 4 (session/join/join.h join_path_rec, join_region_rec):
+PATH = struct.Struct('<QIIIIII')              # portable, kind, vector, batch, position, value, flags (session/join/join_world.h)
 PATH_MANAGER, PATH_BATCH, PATH_MEMBER, PATH_PENDING = 0, 1, 2, 3   # kinds: a batch vector (batch = its batches, value = the
                                               # round-robin index), a batch (value = members, position = the cursor's index,
                                               # flags = its flag byte), a member and a new agent (portable = the owner)
 PATH_LOCAL = 1                                # a member or new agent whose owner has no portable ID (portable 0)
 PATH_BATCHES_MAX, PATH_LIST_MAX = 4096, 1000000
 REGION = struct.Struct('<QQQII')              # region portable ID, last pass bits, next pass bits, field index, flags (0)
-# Version 5 (lockstep_join.h join_flight_rec, join_spline_rec):
+# Version 5 (session/join/join.h join_flight_rec, join_spline_rec):
 FLIGHT = struct.Struct('<QIIII204sI')         # owner portable, model vtable RVA, flags, segments, pairs, state (JOIN_FLIGHT_RANGES), 0
 SPLINE = struct.Struct('<QII160s')            # owner portable, part (0 a Bezier segment, 1 parameter pairs), index, data
 FLIGHT_LINEAR = 0x2c4f610                     # U::Path::LinearFlightControlModel (model type 3)
@@ -245,13 +245,13 @@ FLIGHT_OTHER, FLIGHT_WORD, FLIGHT_UNCARRIED = 1, 2, 4
 FLIGHT_STATE, FLIGHT_SEGMENTS, FLIGHT_PAIRS, FLIGHT_PAIRS_PER, FLIGHT_BEZIER_AT = 204, 64, 128, 20, 0x10
 # The state bytes: the model's ranges in this order (target, leg, spline scale, spline length/min/max, spline flags).
 FLIGHT_RANGES = ((0x20, 0x40), (0x68, 0x78), (0xe8, 4), (0x120, 0xc), (0x130, 4))
-# Version 6 (lockstep_join.h join_agent_rec): one per FLIGHT record, same portable IDs and order. The 18 words at AGENT_VALUE_AT,
+# Version 6 (session/join/join.h join_agent_rec): one per FLIGHT record, same portable IDs and order. The 18 words at AGENT_VALUE_AT,
 # the 10 bytes at AGENT_FLAG_AT (+ 2 zero), the waypoint, pending, group member and formation lengths, 0.
 AGENT = struct.Struct('<Q18I12sHHHHI')
 AGENT_VALUE_AT = (0x340, 0x344, 0x348, 0x34c, 0x358, 0x35c, 0x360, 0x364, 0x36c, 0x38c, 0x390, 0x4c8, 0x4d8, 0x504, 0x518, 0x51c, 0x520,
                   0xf34)
 AGENT_FLAG_AT = (0x4d0, 0x4d1, 0x4d2, 0x4d3, 0xf33, 0xf5e, 0xf5f, 0xf77, 0xf79, 0xf7a)
-# Version 7 (lockstep_join.h join_route_rec): per AGENT record (same order) a head, then the Agent's waypoint entries (list 0) and
+# Version 7 (session/join/join.h join_route_rec): per AGENT record (same order) a head, then the Agent's waypoint entries (list 0) and
 # pending waypoint entries (list 1) in vector order. portable, kind (0 head, 1 point), list, index, flags, 0, five references
 # (portable IDs: head the linear model's word and the Agent's +0xef8, +0xf08, +0xf48, +0xf60; point its +0x10 and its sub-point's),
 # 168 data bytes (head: the two lengths u16, the bytes +0xf5c, +0xf5d, +0xf74, +0xf75, +0xf76, +0xf7b, two 0, the word +0xf70;
@@ -259,8 +259,8 @@ AGENT_FLAG_AT = (0x4d0, 0x4d1, 0x4d2, 0x4d3, 0xf33, 0xf5e, 0xf5f, 0xf77, 0xf79, 
 ROUTE = struct.Struct('<QIHHII5Q168s')
 ROUTE_HEAD, ROUTE_POINT = 0, 1
 ROUTE_UNMAPPED, ROUTE_SUB, ROUTE_CONN, ROUTE_SUB_CONN, ROUTE_OTHER, ROUTE_LINEAR = 0x1f, 0x20, 0x40, 0x80, 0x100, 0x200
-ROUTE_POINTS, ROUTE_PAD = 256, 0x48+0xf   # lockstep_join.h JOIN_ROUTE_POINTS (64 until j1-369)
-# Version 8 (lockstep_join.h join_param_rec, join_dock_rec). PARAM: one per AGENT record (same order): portable, flags (bit role: that
+ROUTE_POINTS, ROUTE_PAD = 256, 0x48+0xf   # session/join/join.h JOIN_ROUTE_POINTS (64 until j1-369)
+# Version 8 (session/join/join.h join_param_rec, join_dock_rec). PARAM: one per AGENT record (same order): portable, flags (bit role: that
 # slot's ID +0x170 had no portable ID), 0, three slot blocks by role (0 the read slot Agent + 0x1a0 x g_PathingStateBufferIndex, 1 the
 # write slot, 2 the Agent's own copy +0x340), each PARAM_SLOT bytes: +0x000..+0x13f, +0x160..+0x16f, the ID as a portable ID, the
 # refresh time +0x178, +0x180..+0x19b, four 0. DOCK: portable, kind (the controller's vtable RVA), 0, start time bits, animation,
@@ -270,7 +270,7 @@ PARAM = struct.Struct('<QII%ds%ds%ds' % (PARAM_SLOT, PARAM_SLOT, PARAM_SLOT))
 PARAM_OBJECT, PARAM_TURN, PARAMB_ID, PARAMB_TIME, PARAMB_TAIL, PARAMB_PAD = 0x140, 0x38, 0x150, 0x158, 0x160, 0x17c
 DOCK = struct.Struct('<QIIQI2sH42I')
 DOCK_VT, UNDOCK_VT, DOCK_VECTORS = 0x2c3fdc0, 0x2c3e568, 14
-# Version 9 (lockstep_join.h join_steer_rec; lockstep_join_world.h join_steer_ranges, join_steer_classes). STEER: one per FLIGHT record
+# Version 9 (session/join/join.h join_steer_rec; session/join/join_world.h join_steer_ranges, join_steer_classes). STEER: one per FLIGHT record
 # of a steering model (same order): portable, flags (bits 0, 1: ref 0/1 had no portable ID; STEER_UNCARRIED0 << b: behaviour b of a
 # class this build does not carry; STEER_POINTS: a path the record cannot carry; STEER_JOB: an async path job pending), kind (the
 # model's vtable RVA), ref[2] (+0x60, +0x80 as portable IDs), the two behaviours' vtable RVAs (+0x70 active, +0x78 default; 0 none),
@@ -280,7 +280,7 @@ DOCK_VT, UNDOCK_VT, DOCK_VECTORS = 0x2c3fdc0, 0x2c3e568, 14
 STEER = struct.Struct('<QII2Q2IHHI592s96s96s')
 STEER_VT, STEER_MODEL, STEER_STATE, STEER_LIST = 0x2c4e9c8, 592, 96, 2
 # model +0x33c..+0x343 (the constructor's two draws, each process's own: friendsaves p6d, 5 Dec) are carried as zeros since
-# lockstep_join_world.h JOIN_STEER_LOCAL; the joiner keeps its own. Older savers' packages may differ there (saver_disagree).
+# session/join/join_world.h JOIN_STEER_LOCAL; the joiner keeps its own. Older savers' packages may differ there (saver_disagree).
 STEER_UNMAPPED, STEER_UNCARRIED0, STEER_UNCARRIED1, STEER_POINTS, STEER_JOB = 3, 4, 8, 16, 32
 STEER_RANGES = ((0x20, 0x40, 1), (0x68, 8, 0), (0xa8, 12, 0), (0xb8, 0x60, 0), (0x120, 0xa0, 1), (0x1c0, 8, 0), (0x1d0, 0x20, 0),
                 (0x1f0, 0x80, 1), (0x270, 4, 0), (0x280, 0x80, 1), (0x330, 0x14, 0), (0x350, 0x10, 1), (0x378, 9, 0),
@@ -306,7 +306,7 @@ def steer_bytes(ranges):
 
 
 def steer_offsets(ranges):
-    """For each carried byte, the object offset it came from (the inverse of lockstep_join_world.h join_steer_read)."""
+    """For each carried byte, the object offset it came from (the inverse of session/join/join_world.h join_steer_read)."""
     out = []
     for at, n, vectors in ranges:
         out += [at+16*v+i for v in range(n//16) for i in range(12)] if vectors else list(range(at, at+n))
@@ -314,20 +314,20 @@ def steer_offsets(ranges):
 
 
 assert steer_bytes(STEER_RANGES) == 569 and all(steer_bytes(r) <= STEER_STATE for r in STEER_CLASSES.values())
-# Version 10 (lockstep_join.h join_solver_rec, join_bullet_rec; lockstep_join_world.h). SOLVER: portable, flags, kind (the model's vtable
+# Version 10 (session/join/join.h join_solver_rec, join_bullet_rec; session/join/join_world.h). SOLVER: portable, flags, kind (the model's vtable
 # RVA), the number of pointers, 0, the pointer list ((offset/8) << 1 | 1 for the image, in offset order, the rest 0), the object's bytes
 # with those qwords as offsets or RVAs. BULLET: zone, shooter (portable IDs), position in the zone's children, index among its bullets,
 # flags, the movement controller's vtable RVA, the macro's name, the object's and the controller's bytes.
 SOLVER_BYTES, SOLVER_POINTERS, SOLVER_ACTIVE, SOLVER_OVERFLOW = 0x18f60, 256, 1, 2
-SOLVER_IMAGE = 0x6fa9000                       # lockstep_join_world.h JOIN_FLIGHT_IMAGE
+SOLVER_IMAGE = 0x6fa9000                       # session/join/join_world.h JOIN_FLIGHT_IMAGE
 SOLVER_HEAP = 0x8000000000000007              # version 12: a qword that was an address of the saver's memory (the joiner keeps its own)
-PCSV_VT = 0x2c39488                           # PCSV's kind: U::PlayerController (lockstep_pilot_slots.h PSLOT_VTABLE)
+PCSV_VT = 0x2c39488                           # PCSV's kind: U::PlayerController (players/slots/pilot_slots.h PSLOT_VTABLE)
 SOLVER = struct.Struct('<QIIII%ds%ds' % (4*SOLVER_POINTERS, SOLVER_BYTES))
 BULLET_BYTES, BULLET_MOTION, BULLET_MACRO = 0x330, 0xb0, 64
 BULLET_NO_SHOOTER, BULLET_NO_MACRO, BULLET_NO_MOTION = 1, 2, 4
 BULLET = struct.Struct('<QQIIII%ds%ds%ds' % (BULLET_MACRO, BULLET_BYTES, BULLET_MOTION))
 assert SOLVER.size == 103288 and BULLET.size == 1088
-# Version 11 (lockstep_join.h join_grav_rec, join_gravc_rec, join_gravs_rec; report 1.15): the radar. GRAV: owner, kind (vtable RVA),
+# Version 11 (session/join/join.h join_grav_rec, join_gravc_rec, join_gravs_rec; report 1.15): the radar. GRAV: owner, kind (vtable RVA),
 # flags, the four contact lists' lengths, the unit's 0xc8 bytes (vtable, IDs, lock and list pointers 0). GRAVC: owner, list, index,
 # contact (portable, 0 with UNMAPPED), flags, 0. GRAVS: portable, value, kind (0 pending, 1 current source, 2 sector), index, flags, 0.
 GRAV_BYTES, GRAV_LISTS = 0xc8, 4
@@ -341,7 +341,7 @@ GRAV = struct.Struct('<QII4I%ds' % GRAV_BYTES)
 GRAVC = struct.Struct('<QIIQII')
 GRAVS = struct.Struct('<QQIIII')
 assert GRAV.size == 232 and GRAVC.size == 32 and GRAVS.size == 32
-# Version 12 (lockstep_join.h join_splm_rec, join_splme_rec, join_gravn_rec; report 1.16): the spline models and the Gravidar zone groups'
+# Version 12 (session/join/join.h join_splm_rec, join_splme_rec, join_gravn_rec; report 1.16): the spline models and the Gravidar zone groups'
 # neighbours. SPLM: portable, flags, entries[2], requests, segments[2], pairs[2], reserved[2], the model's 0x4c0 bytes. SPLME: portable,
 # list, index, flags, segments, pairs, 0, the entry's 0x50 bytes, its spline's 0x50 bytes. SPLMSEG: SPLINE's records (part list*2+kind,
 # index element << 16 | k). GRAVN: sector, zone, neighbour, flags, 0. GRAVP: a radar owner's (or its ancestor's) published view pose
@@ -363,7 +363,7 @@ JOBE = struct.Struct('<QII%ds' % JOBE_CURSOR)
 EVQT = struct.Struct('<QIIIIQ')   # EVQT: source portable, class RVA, type ID, place, flags, time bits
 EVQT_UNMAPPED = 1
 EVQT_RUNTIME = 2   # a source without a portable ID by its runtime ID
-EVQT_PAYLOAD = 4   # an NPCCreatedEvent's NPC instead of its source (lockstep_join.h JOIN_EVQT_PAYLOAD), never UNMAPPED
+EVQT_PAYLOAD = 4   # an NPCCreatedEvent's NPC instead of its source (session/join/join.h JOIN_EVQT_PAYLOAD), never UNMAPPED
 GRAVD = struct.Struct('<QQII')   # GRAVD: ship, cached parent (portable IDs), view (relative), flags NONE/UNMAPPED
 GRAVD_NONE, GRAVD_UNMAPPED = 1, 2
 VIEWK = struct.Struct('<QIIII')   # VIEWK: component, view (relative), flags UNMAPPED/UNREAD, the view flags, the children count
@@ -463,8 +463,8 @@ GATE_FIELDS = ('tick', 'game', 'real', 'wire_version', 'clients', 'lookahead', '
                'md_count', 'md_void', 'md_release', 'md_queued', 'unsupported', 'digest', 'portable', 'save_us',
                'capture_us', 'ambiguous', 'flags', 'fixture', 'flight', 'cid', 'unpaused')
 FLAG_DIAGNOSTIC, FLAG_NO_SAVE = 1, 2
-ACTOR_CAPACITY = 30                           # the gate's fixture actor slots (lockstep_registry.h ACTOR_CAPACITY: 15 + 16 - 1)
-# The session's view of each snapshot fixture actor at T (GATE fixture, one byte per actor; lockstep_snapshot_fixture.h
+ACTOR_CAPACITY = 30                           # the gate's fixture actor slots (determinism/creation/registry.h ACTOR_CAPACITY: 15 + 16 - 1)
+# The session's view of each snapshot fixture actor at T (GATE fixture, one byte per actor; session/snapshot_fixture.h
 # SNAPSHOT_VIEW_*): what its gate binds. A joiner binds only nav (with the Agent), drift (a wreck's drift controller) and
 # bare (no controller), each equal to its own loaded actor's view. Here as twelve digits; NO_FIXTURE when none was bound.
 FIXTURE_VIEWS = ('unset', 'nav', 'drift', 'bare', 'other', 'lost')
@@ -480,7 +480,7 @@ assert STEER.size == 832
 
 
 def flight_shape(flights, splines):
-    """lockstep_join_world.h join_flight_shape: every FLIGHT record well formed (a linear model with its spline lengths, another
+    """session/join/join_world.h join_flight_shape: every FLIGHT record well formed (a linear model with its spline lengths, another
     model kind only), and SPLINE exactly the records they name, in (portable, part, index) order. False otherwise."""
     j = 0
     for portable, kind, flags, segments, pairs, state, reserved in flights:
@@ -506,7 +506,7 @@ def flight_shape(flights, splines):
 
 
 def agent_shape(flights, agents):
-    """lockstep_join_world.h join_agent_shape: one AGENT record per FLIGHT record, in its order; formation 0 or 1, the unused
+    """session/join/join_world.h join_agent_shape: one AGENT record per FLIGHT record, in its order; formation 0 or 1, the unused
     flag bytes and reserved 0. False otherwise."""
     if len(agents) != len(flights):
         return False
@@ -518,7 +518,7 @@ def agent_shape(flights, agents):
 
 
 def route_shape(agents, routes):
-    """lockstep_join_world.h join_route_shape: one ROUTE head per AGENT record, in its order (the lengths AGENT names), each
+    """session/join/join_world.h join_route_shape: one ROUTE head per AGENT record, in its order (the lengths AGENT names), each
     followed by exactly its points (none for a head flagged other); unused fields 0, a reference without a portable ID 0. False
     otherwise."""
     j = 0
@@ -555,7 +555,7 @@ def route_shape(agents, routes):
 
 
 def param_shape(agents, params):
-    """lockstep_join_world.h join_param_shape: one PARAM record per AGENT record, in its order; reserved, unused flags and each
+    """session/join/join_world.h join_param_shape: one PARAM record per AGENT record, in its order; reserved, unused flags and each
     block's pad 0, an ID beside its role's unmapped bit refused. False otherwise."""
     if len(params) != len(agents):
         return False
@@ -570,7 +570,7 @@ def param_shape(agents, params):
 
 
 def dock_shape(docks):
-    """lockstep_join_world.h join_dock_shape: a dock or undock controller's record, its unused fields 0 (an undock controller's
+    """session/join/join_world.h join_dock_shape: a dock or undock controller's record, its unused fields 0 (an undock controller's
     second option and vectors 8..13), options 0 or 1. False otherwise."""
     for portable, kind, flags, time, animation, option, reserved, *xyz in docks:
         if not portable or kind not in (DOCK_VT, UNDOCK_VT) or flags or reserved or option[0] > 1 or option[1] > 1:
@@ -581,7 +581,7 @@ def dock_shape(docks):
 
 
 def steer_shape(flights, steers, points):
-    """lockstep_join_world.h join_steer_shape: one STEER record per FLIGHT record of a steering model, in its order; unused model
+    """session/join/join_world.h join_steer_shape: one STEER record per FLIGHT record of a steering model, in its order; unused model
     bytes 0, a behaviour's state only as its class carries it (an unknown class flagged uncarried, state 0), an ID beside its
     unmapped bit refused; STEERPT exactly the points each record names (none when flagged STEER_POINTS), each a ROUTE point of list
     STEER_LIST. False otherwise."""
@@ -638,7 +638,7 @@ def steer_differences(left, right):
 
 
 def solver_shape(records):
-    """lockstep_join_world.h join_solver_shape: by portable ID, each once; known flags, 0 reserved; the pointer list in offset order, each
+    """session/join/join_world.h join_solver_shape: by portable ID, each once; known flags, 0 reserved; the pointer list in offset order, each
     value in range (an offset into the object, an RVA into the image), the rest of the list 0; none on a record flagged OVERFLOW."""
     last = 0
     for portable, flags, _, pointers, reserved, listed, data in records:
@@ -660,7 +660,7 @@ def solver_shape(records):
 
 
 def bullet_shape(records):
-    """lockstep_join_world.h join_bullet_shape: by (zone, position), index counting each zone's bullets, known flags, a shooter only without
+    """session/join/join_world.h join_bullet_shape: by (zone, position), index counting each zone's bullets, known flags, a shooter only without
     its bit, a macro name of printable characters with 0 behind it, none with its bit."""
     previous = None
     for zone, shooter, position, index, flags, motion_kind, macro, _, _ in records:
@@ -677,7 +677,7 @@ def bullet_shape(records):
 
 def solver_differences(left, right):
     """The qword offsets where two savers' SOLVER records of one Agent differ ('q+0x..'; 'pointers': the pointer lists). The constructor's
-    unset bytes are expected among them (lockstep_join.h)."""
+    unset bytes are expected among them (session/join/join.h)."""
     out = ['pointers'] if left[3] != right[3] or left[5] != right[5] else []
     a, b = left[6], right[6]
     if a != b:
@@ -686,7 +686,7 @@ def solver_differences(left, right):
 
 
 def grav_shape(grav, gravc, gravs):
-    """lockstep_join_world.h join_grav_shape: GRAV by owner, each once, an active or passive kind with its flag, no contacts on a passive
+    """session/join/join_world.h join_grav_shape: GRAV by owner, each once, an active or passive kind with its flag, no contacts on a passive
     or uncarried unit; GRAVC exactly each unit's counted contacts in (list, index) order, a contact 0 only with its flag; GRAVS by kind
     then index (sources counted from 0), SEEN and a value only on a mapped sector, portable 0 only with its flag."""
     at, last = 0, 0
@@ -710,7 +710,7 @@ def grav_shape(grav, gravc, gravs):
         return False
     previous = None
     for at, (portable, value, kind, index, flags, reserved) in enumerate(gravs):
-        if kind == GRAVS_CURSOR:               # once, last, portable 0, no flags, a cursor inside the list (lockstep_ai_schedule.h)
+        if kind == GRAVS_CURSOR:               # once, last, portable 0, no flags, a cursor inside the list (determinism/scripts/radar/gravidar_round_robin.h)
             if portable or flags or reserved or not index or value >= index or at+1 != len(gravs):
                 return False
             continue
@@ -726,7 +726,7 @@ def grav_shape(grav, gravc, gravs):
 
 
 def splm_shape(splm, splme, splmseg):
-    """lockstep_join_world.h join_splm_shape: SPLM by portable ID, known flags, requests with their flag, nothing under an uncarried
+    """session/join/join_world.h join_splm_shape: SPLM by portable ID, known flags, requests with their flag, nothing under an uncarried
     record; SPLME exactly entries[0] then entries[1] entries per model (entry pointer 0, no counts without a spline); SPLMSEG exactly each
     spline's segments (part list*2, BezierSpline vtable 0) and ceil(pairs/20) pair records (part list*2+1, unused tail 0) in (part, index)
     order."""
@@ -774,7 +774,7 @@ def splm_shape(splm, splme, splmseg):
 
 
 def gravn_shape(gravn):
-    """lockstep_join_world.h join_gravn_shape: strictly by (sector, zone, neighbour), a sector and a zone, NONE alone for its zone with
+    """session/join/join_world.h join_gravn_shape: strictly by (sector, zone, neighbour), a sector and a zone, NONE alone for its zone with
     neighbour 0, else a neighbour."""
     for i, (sector, zone, neighbour, flags, reserved) in enumerate(gravn):
         if not sector or not zone or reserved or flags & ~GRAVN_NONE or (not neighbour) != bool(flags & GRAVN_NONE):
@@ -787,7 +787,7 @@ def gravn_shape(gravn):
 
 
 def gravp_shape(gravp):
-    """lockstep_join_world.h join_gravp_shape: strictly by (object, view), a portable ID, view 0 or 1, only PRESENT, no pose without it."""
+    """session/join/join_world.h join_gravp_shape: strictly by (object, view), a portable ID, view 0 or 1, only PRESENT, no pose without it."""
     for i, (portable, rel, flags, pose) in enumerate(gravp):
         if not portable or rel > 1 or flags & ~GRAVP_PRESENT or (i and gravp[i-1][:2] >= (portable, rel)):
             return False
@@ -797,7 +797,7 @@ def gravp_shape(gravp):
 
 
 def gravq_shape(gravq):
-    """lockstep_join_world.h join_gravq_shape: by index from 0, flags UNMAPPED/OTHER only, no portable ID exactly with UNMAPPED."""
+    """session/join/join_world.h join_gravq_shape: by index from 0, flags UNMAPPED/OTHER only, no portable ID exactly with UNMAPPED."""
     for i, (portable, index, kind, flags, event, time, q0, q1) in enumerate(gravq):
         if index != i or flags & ~3 or (not portable) != bool(flags & GRAVQ_UNMAPPED):
             return False
@@ -805,7 +805,7 @@ def gravq_shape(gravq):
 
 
 def jobe_shape(jobe):
-    """lockstep_join_world.h join_jobe_shape: at most one, flags ENABLED/RUNNING/GATE only, a printable cursor shorter than the field."""
+    """session/join/join_world.h join_jobe_shape: at most one, flags ENABLED/RUNNING/GATE only, a printable cursor shorter than the field."""
     if len(jobe) > 1:
         return False
     for last, flags, length, cursor in jobe:
@@ -819,7 +819,7 @@ def _evqt_key(r):
 
 
 def evqt_shape(evqt):
-    """lockstep_join_world.h join_evqt_shape: sorted by (portable, class, time, place), known flags, UNMAPPED exactly without a
+    """session/join/join_world.h join_evqt_shape: sorted by (portable, class, time, place), known flags, UNMAPPED exactly without a
     source and never with RUNTIME or PAYLOAD."""
     for i, r in enumerate(evqt):
         if (r[4] & ~(EVQT_UNMAPPED | EVQT_RUNTIME | EVQT_PAYLOAD) or (r[4] & EVQT_UNMAPPED and r[4] & (EVQT_RUNTIME | EVQT_PAYLOAD))
@@ -829,7 +829,7 @@ def evqt_shape(evqt):
 
 
 def gravd_shape(gravd):
-    """lockstep_join_world.h join_gravd_shape: by (ship, view) each once, view 0/1, flags NONE or UNMAPPED, a parent exactly without."""
+    """session/join/join_world.h join_gravd_shape: by (ship, view) each once, view 0/1, flags NONE or UNMAPPED, a parent exactly without."""
     for i, (portable, parent, rel, flags) in enumerate(gravd):
         if not portable or rel > 1 or flags & ~3 or flags == 3 or (not parent) != bool(flags) or (i and gravd[i-1][0:3:2] >= (portable, rel)):
             return False
@@ -837,7 +837,7 @@ def gravd_shape(gravd):
 
 
 def viewk_shape(viewk, viewkc):
-    """lockstep_join_world.h join_viewk_shape: by (component, view) each once, view 0/1, flags UNMAPPED/UNREAD, UNREAD without children;
+    """session/join/join_world.h join_viewk_shape: by (component, view) each once, view 0/1, flags UNMAPPED/UNREAD, UNREAD without children;
     VIEWKC exactly each record's children in order, a child 0 exactly under UNMAPPED."""
     j = 0
     for i, (portable, rel, flags, vflags, count) in enumerate(viewk):
@@ -864,7 +864,7 @@ def bullet_differences(left, right):
 
 
 def path_shape(records):
-    """lockstep_join_world.h join_path_shape: the two vector records, every batch of each, every member of each batch in
+    """session/join/join_world.h join_path_shape: the two vector records, every batch of each, every member of each batch in
     order, then the new agents; a cursor inside a non-empty batch, 0 in an empty one; portable present exactly without the
     local flag. False: not a PATH section."""
     r, i, batches = records, 0, []
@@ -1223,7 +1223,7 @@ def read_package(data):
 
 
 def portable_text(sections):
-    """The client-independent content, as lockstep_join.h join_portable folds it (no runtime IDs, no MD seq)."""
+    """The client-independent content, as session/join/join.h join_portable folds it (no runtime IDs, no MD seq)."""
     lines = []
     for owner, script, klass, version in sections.get('ctx', []):
         lines.append(f'CTX|{klass}|{owner:016x}|{script:016x}|{version}')
@@ -1282,7 +1282,7 @@ def portable_digest(sections):
 
 
 def hwcf_shape(records):
-    """HWCF as lockstep_join_world.h join_hwcf_shape: by highway, each once; count records of index 0.. (one of count 0 for none)."""
+    """HWCF as session/join/join_world.h join_hwcf_shape: by highway, each once; count records of index 0.. (one of count 0 for none)."""
     i, previous = 0, None
     while i < len(records):
         portable, _index, count, _frac = records[i]
@@ -1298,7 +1298,7 @@ def hwcf_shape(records):
 
 
 def noct_shape(records):
-    """NOCT (lockstep_join.h join_noct_shape): none, or the head (next >= shown), one entry per index shown..next-1 in order
+    """NOCT (session/join/join.h join_noct_shape): none, or the head (next >= shown), one entry per index shown..next-1 in order
     (flag and live 0/1), then hidden keys (flag 0/1), then the octrees the saver shows (kind 3: a portable key, flag 0/1)."""
     if not records:
         return True
@@ -1517,7 +1517,7 @@ CONVERGE_MARGIN = 0.05     # gaining: at least 5 % faster than the session
 CONVERGE_LIMIT_S = 600.0   # the longest catch-up a gaining joiner is given before the pause (--join-converge-limit)
 CATCHUP_PACE = 0.5         # a joiner that does not gain: the session is slowed to no less than this share of its tick rate
                            # until the joiner is near (--join-catchup-pace; 0: none, the whole gap is paused for at H)
-BUSY_RETRIES = 20          # a saver's FAILED busy (X4's own save pending, Path orders queued at T: lockstep_join.h): the save
+BUSY_RETRIES = 20          # a saver's FAILED busy (X4's own save pending, Path orders queued at T: session/join/join.h): the save
                            # is asked again at a later tick, up to this many times, before the join fails
 
 
@@ -1674,7 +1674,7 @@ class JoinCoordinator:
             self.notice(f'ready saver={self.saver} package={self.saved[self.saver]["package"]}')
 
     def poll(self, now):
-        # The savers write and hash the package off the frame (lockstep_join.h JOIN_WRITING): their SAVED records may come
+        # The savers write and hash the package off the frame (session/join/join.h JOIN_WRITING): their SAVED records may come
         # some seconds after T while the session steps on, so the wait counts SAVED_WAIT_S on top of the lead.
         self.retry_due(now)
         if (self.state == 'queued' and self.retry_after is None
@@ -2050,7 +2050,8 @@ class JoinBarrier(_barrier_base()):
                                     f'{"" if self.droppable(s) else " droppable=0"} at={at}')
         out, dropped = [], False
         for s in missing:
-            due = s in self.left or (waited >= self.stall_drop and not self.handover_waits(s, now, waited))   # (left: NGLEAVE, no wait)
+            due = s in self.left or (waited >= self.stall_drop and not self.handover_waits(s, now, waited)
+                                     and not self.busy_holds(s, tick, now, waited))   # (left: NGLEAVE, no wait; busy: NGBUSY)
             if due and self.droppable(s):
                 out += self.drop(s, tick, now, waited)
                 dropped = True

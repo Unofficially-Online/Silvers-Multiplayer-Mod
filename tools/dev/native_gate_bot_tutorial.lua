@@ -108,7 +108,7 @@ M.BOT_TUTORIAL_COLLECT_RANGE=2500  -- metres: the loot magnet is held this near 
 M.BOT_TUTORIAL_STOCK=5             -- deployables of a macro the stock cheat puts on the ship
 M.BOT_TUTORIAL_TARGET_RANGE=30000  -- metres: an object farther than this is no 'other' target
 M.BOT_TUTORIAL_CREEP=15            -- m/s: accelerate taps take the ship the last metres to a target up to this speed
--- Flight keys of the stock replay set (lockstep_pilot_stock.h pstk_replay_states / pstk_replay_actions).
+-- Flight keys of the stock replay set (players/input/pilot_stock.h pstk_replay_states / pstk_replay_actions).
 M.BOT_TUTORIAL_KEY_BOOST=0x11      -- state INPUT_STATE_BOOST
 M.BOT_TUTORIAL_KEY_MAGNET=0x50     -- state INPUT_STATE_LOOTMAGNET
 M.BOT_TUTORIAL_KEY_STOP=0x7b       -- action INPUT_ACTION_STOP (the engine's target speed to 0)
@@ -631,7 +631,7 @@ local function slot_action(ctx,menu,kind)
 end
 
 -- perform: the interact menu's player action of that type, as its row's click runs it (buttonPerformPlayerAction:
--- PerformCompSlotPlayerAction, lockstep_ui_compslot.h, then the menu's InteractMenu/perform event).
+-- PerformCompSlotPlayerAction, presentation/ui/menus/ui_compslot.h, then the menu's InteractMenu/perform event).
 VERBS.perform=function(ctx,spec,memory)
  local menu=stock_menu(ctx,'InteractMenu')
  if not menu or not ctx.tutorial_menus.InteractMenu then
@@ -945,7 +945,7 @@ VERBS.collect=function(ctx,spec,memory)
  return 'collect '..ctx.target_id..' autopilot',false
 end
 
--- This client's interaction ID of the live question on the target monitor (lockstep_md_media.h), 0 for none.
+-- This client's interaction ID of the live question on the target monitor (presentation/ui/menus/md_media.h), 0 for none.
 function M.tutorial_question(ctx)
  local gate=ctx.tools.gate
  if type(gate.md_media_question)~='function' then

@@ -1,0 +1,42 @@
+/* Hit native, part: the HIT_CLAIMS status row. */
+
+static int hitn_status(char *out, size_t capacity) {
+    static const char *policies[4] = {"none", "shooter", "victim", "first"};
+    status_row row = status_begin(out, capacity);
+    status_int(&row, "armed", hitn_armed);
+    status_int(&row, "installed", hitn_installed);
+    status_int(&row, "live", hitn_live);
+    status_text(&row, "policy", policies[hitn_policy >= 0 && hitn_policy <= 3 ? hitn_policy : 0]);
+    status_u64(&row, "casts", hitn_casts);
+    status_u64(&row, "foreign", hitn_foreign);
+    status_u64(&row, "keyed", hitn_keyed);
+    status_u64(&row, "unkeyed", hitn_unkeyed);
+    status_u64(&row, "full", hitn_full);
+    status_u64(&row, "suppressed_in", hitn_suppressed_in);
+    status_u64(&row, "native_out", hitn_native_out);
+    status_u64(&row, "eval_in", hitn_eval_in);
+    status_u64(&row, "eval_out", hitn_eval_out);
+    status_u64(&row, "claims_in", hitn_claims_in);
+    status_u64(&row, "claims_out", hitn_claims_out);
+    status_u64(&row, "dropped", hitn_candidates_dropped);
+    status_u64(&row, "proposals", hitn_proposals);
+    status_u64(&row, "admitted", hitn_admitted);
+    status_u64(&row, "admit_refused", hitn_admit_refused);
+    status_u64(&row, "resolved", hitn_resolved);
+    status_u64(&row, "applied", hitn_applied);
+    status_u64(&row, "frames", hitn_frames);
+    status_u64(&row, "last", hitn_last_tick);
+    status_hex64(&row, "receipt", hitn_receipt);
+    status_u64(&row, "overflow", hit_stage_overflow);
+    status_uint(&row, "queued", hitn_queue_count);
+    status_u64(&row, "expired", hitn_queue_expired);
+    for (unsigned r = 0; status_fits(&row) && r < HIT_RESULTS; r++) {
+        status_key(&row, hit_result_names[r]);
+        status_append_u64(&row, hit_counts[r]);
+    }
+    status_int(&row, "restored", hitn_restored);
+    status_text(&row, "stage", hitn_stage);
+    status_i64(&row, "failures", hitn_failures);
+    status_u64(&row, "apply_stock", hitn_apply_stock);
+    return status_end(&row);
+}

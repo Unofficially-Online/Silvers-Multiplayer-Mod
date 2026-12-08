@@ -1,0 +1,35 @@
+# Pilot early: history
+
+The module: `players/input/pilot_early.h`. Newest last.
+
+## 6 Dec: inputs applied in the step they arrive in
+
+A record captured at tick c is in the proposal sealed with c, and every client holds it when step c+lag starts
+(lag = k+1): the step cannot start without it. But the probe staged it in slot 6 of that step, and X4's controls were
+replayed at the step's start, so it applied one step later: pilot delay k+2, one step (28.6 ms at 35 a second) that
+no network needed. Now the gate stages both sections itself at the top of the pilot pass, right before the replay, on
+the MoveWorker that replays them, and the plan's pilot delay may be k+1. k, the permits and what a late input does
+(the step waits) are unchanged.
+
+- Agreed: the plan's pilot delay comes from the relay in every permit, the same for every client. It is k+1 only
+  when the relay runs with --adaptive-early and every client said `NGEARLY|5|<token>|<slot>|1` beside its tick 0
+  report. A client without this refuses such a plan (stop 190), so no two clients apply at different steps.
+- What ends the session (the pilot pass fails with the name): `early_source` (a section whose capture tick is not the
+  proposal tick of the taken inputs), `early_refused` / `early_ui` (the staging refuses one: late, another slot's,
+  conflicting, or its apply tick already past), `early_ledger` (see below), and as before `stock_delay_mismatch` /
+  `stock_missing`.
+- The ledger: each record carries a 32-bit hash of everything its sender had replayed up to its capture tick (which
+  record and UI section, of which slot, at which tick). It must equal this client's own hash of that tick: an input
+  applied at another step, or not at all, on any client is found one pilot delay later. It is byte 42's top bit (the
+  event count's) and four bytes after the record, only while this is on, and left out of a record it would not fit in
+  (31 events).
+- Checked: the probe decodes the same inputs in slot 6 as ever; a section it would stage differently than the gate
+  did is refused there.
+
+## 6 Dec: the delay follows the step rate
+
+With relay --adaptive-delay (once every client said `NGDELAY|5|<token>|<slot>|1`), the delay is the schedule's lag,
+and an entry that changes the lag changes the delay at the proposal tick it names, the same on every client. A shorter
+delay: the tick before it is quiet and its inputs go into the next record. A longer one: the step whose permit carries
+no inputs (a gap) has no record, and the slots hold the last record's stick, aim and trigger, without events
+(pilot_held).

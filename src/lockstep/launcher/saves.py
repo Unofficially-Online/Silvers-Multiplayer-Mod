@@ -1,6 +1,6 @@
 """Periodic saves of a play session (native_gate_save_every; tools/build_play_overlay.py --save-every).
 
-Every client's gate saves the world at the same tick boundaries and plays on (lockstep_periodic_save.h); the probe writes
+Every client's gate saves the world at the same tick boundaries and plays on (session/periodic_save.h); the probe writes
 one PERIODIC_SAVE row per save. x4ls play moves each save of its own clients out of the disposable profile into
 RUN/saves/c<K>-t<TICK>.xml.gz, checks it against the SHA-256 the gate announced, lists it in RUN/saves/saves.jsonl and
 keeps only what a later look needs:

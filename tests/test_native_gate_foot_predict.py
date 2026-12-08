@@ -1,6 +1,6 @@
-"""native_gate_foot_predict / native_gate_foot_predict_rows (lockstep_foot_predict.h): probe arming after stage 2 and the
+"""native_gate_foot_predict / native_gate_foot_predict_rows (players/on_foot/foot_predict.h): probe arming after stage 2 and the
 people on foot, refusals, bad values, the status at the stride and the rows every tick, the option checker and the session
-default. The module itself is tested in C (test_lockstep_foot_predict.h, synthetic); nothing here runs X4."""
+default. The module itself is tested in C (players/on_foot/tests/test_foot_predict.h, synthetic); nothing here runs X4."""
 from pathlib import Path
 import sys
 import unittest
@@ -10,6 +10,7 @@ import test_native_gate_probe as probe
 import test_native_gate_render_frames as frames
 import test_native_gate_render_display as display
 import test_native_gate_render_foot as foot
+import native_text  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 options = frames.options
@@ -119,11 +120,11 @@ class FootPredictOptionTests(unittest.TestCase):
         self.assertEqual(self.failures(camera+'X4LAN_CONFIG.native_gate_foot_predict = true\nX4LAN_CONFIG.native_gate_foot_predict_rows = true\n'), [])
 
     def test_the_rules_read_the_gate_and_probe_values(self):
-        module = (ROOT/'src/native/engine/lockstep_foot_predict.h').read_text(encoding='utf-8')
+        module = native_text.module(ROOT/'src/native/engine/players/on_foot/foot_predict.h')
         for word in ('"present"', '"observe"'):
             self.assertIn(word, module)
-        lua = (ROOT/'src/native/engine/lockstep_foot_predict_lua.h').read_text(encoding='utf-8')
-        gate = (ROOT/'src/native/engine/lockstep_gate.c').read_text(encoding='utf-8')
+        lua = (ROOT/'src/native/engine/players/on_foot/foot_predict/foot_predict_lua.h').read_text(encoding='utf-8')
+        gate = (ROOT/'src/native/engine/core/gate.c').read_text(encoding='utf-8')
         for name in ('foot_predict', 'foot_predict_rows', 'foot_predict_status', 'foot_predict_row'):
             self.assertIn('lua_'+name+'(lua_State', lua)
             self.assertIn('METHOD('+name+')', gate)

@@ -1,6 +1,6 @@
 -- Hot join: the JOIN input section (kind 0x4a) on every client. Pure Lua, no engine calls (LuaJIT-tested through
 -- tests/test_native_gate_join_lua.py). Records and their layout: tools/dev/native_gate_join.py (the reference);
--- the gate side: src/native/engine/lockstep_join.h; report: reports/LOCKSTEP-HOTJOIN-20261101.txt.
+-- the gate side: src/native/engine/session/join/join.h; report: reports/LOCKSTEP-HOTJOIN-20261101.txt.
 --   SAVE_AT  (relay, in absent slot k's stand-in blob)  every client in the mask arms its gate to save after step T
 --   SAVED / FAILED (a saver, in its own blob after T)   the package it wrote, or why it could not
 --   HANDOVER (relay, in slot k's blob)                  slot k is a full client from tick H on: its setup runs at H
@@ -126,7 +126,7 @@ function K.client(o)
  end
  -- After the save tick: the gate's result becomes this client's SAVED or FAILED record (once).
  function C.proposal(tick,budget)
-  -- 'writing': the gate still writes and hashes the package off the frame (lockstep_join.h join_writer): asked again
+  -- 'writing': the gate still writes and hashes the package off the frame (session/join/join.h join_writer): asked again
   -- next step, the record goes out once the file is complete.
   local text=C.armed and tick>C.armed.tick and (o.result() or '') or nil
   if text and text:match('^writing|') then text=nil end

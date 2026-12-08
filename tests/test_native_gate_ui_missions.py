@@ -1,4 +1,4 @@
-"""Missions and conversations of slot 1 (lockstep_ui_missions.h, native_gate_ui_replay families 'missions' and 'conversation',
+"""Missions and conversations of slot 1 (players/missions/ui_missions.h, native_gate_ui_replay families 'missions' and 'conversation',
 default off; reports/LOCKSTEP-UI-MISSIONS-20261101.txt).
 
 Covers the Lua half under LuaJIT with a mocked gate: the family bits, mission and offer IDs as cue references in the value codec
@@ -7,13 +7,15 @@ same stock call; slots 2+ refused with an info line at most every 90 ticks; the 
 calls untouched), the natively captured dialog choice decoding as the Lua one, the mission events reaching gate.ui_missions_run,
 the accept with its offer as a cue, the frame's rows and receipt part, the scripted ops and the canonical fixture; the real probe
 arming the families after the guard; the mirrors (Lua, C, Python, the guard's inventory, the MD fixture); the option checker
-and the overlay builder. The native half is tested in C: src/native/engine/test_lockstep_ui_missions.h."""
+and the overlay builder. The native half is tested in C: src/native/engine/players/missions/tests/test_ui_missions.h."""
 import os
 from pathlib import Path
 import re
 import sys
 import tempfile
 import unittest
+
+from native_text import code, module  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tests'))
@@ -22,7 +24,7 @@ import test_native_gate_ui_replay as uirep  # noqa: E402
 import ui_guard_inventory as inv  # noqa: E402
 
 ENGINE = ROOT/'src/native/engine'
-MISSIONS_H = (ENGINE/'lockstep_ui_missions.h').read_text(encoding='utf-8')
+MISSIONS_H = module(ENGINE/'players/missions/ui_missions.h')
 MD = (ROOT/'tools/dev/native_gate_ui_replay.xml').read_text(encoding='utf-8')
 X4RE = Path(os.environ.get('X4LAN_X4RE', ROOT.parent/'x4-re'))
 MASK = 256 + 2048 + 16384      # events, missions, conversation
@@ -96,19 +98,19 @@ class FamilyTests(unittest.TestCase):
 
     def test_the_mirrors_agree(self):
         lua, g = uirep.client()
-        inputs = (ENGINE/'lockstep_pilot_inputs.h').read_text(encoding='utf-8')
-        bits = {k: int(v) for k, v in re.findall(r'UIREP_FAMILY_(\w+)=(\d+)', inputs)}
+        inputs = module(ENGINE/'players/input/pilot_inputs.h')
+        bits = {k: int(v) for k, v in re.findall(r'UIREP_FAMILY_(\w+)=(\d+)', code(inputs, True))}
         self.assertEqual((bits['MISSIONS'], bits['CONVERSATION']), (2048, 16384))
-        families = sum(int(v) for v in re.search(r'UIREP_FAMILIES=([\d|]+)', inputs).group(1).split('|'))
+        families = sum(int(v) for v in re.search(r'UIREP_FAMILIES=([\d|]+)', code(inputs, True)).group(1).split('|'))
         self.assertEqual(families & (2048 | 16384), 2048 | 16384)   # implemented (bits: docs/LOCKSTEP-REGISTRY.txt)
-        replay = (ENGINE/'lockstep_ui_replay.h').read_text(encoding='utf-8')
-        self.assertIn('UIREP_OP_MISSION=0x48,UIREP_OP_CONVERSATION=0x49', replay)
+        replay = module(ENGINE/'presentation/ui/replay/ui_replay.h')
+        self.assertIn(code('UIREP_OP_MISSION=0x48,UIREP_OP_CONVERSATION=0x49'), code(replay))
         self.assertEqual((lua.eval('X4LAN_UI_REPLAY_CORE.OP_MISSION'), lua.eval('X4LAN_UI_REPLAY_CORE.OP_CONVERSATION')), (0x48, 0x49))
         # The conversation globals: the wire's numbers are the Lua list's order and the native names.
-        native = re.search(r'uimis_conv_names\[UIMIS_CONV_KINDS\]=\{"",(.*?)\};', MISSIONS_H, re.S).group(1)
+        native = re.search(r'uimis_conv_names\[UIMIS_CONV_KINDS\]=\{"",(.*?)\};', code(MISSIONS_H, True), re.S).group(1)
         self.assertEqual(re.findall(r'"(\w+)"', native), uirep.values(g.X4LAN_UI_REPLAY_CORE.CONVERSATION))
         # Every entry the families take is the guard's, in its group.
-        exports = re.findall(r'\{"(\w+)",0x([0-9a-f]+)u\}', re.search(r'uimis_exports\[UIMIS_KINDS\]=\{(.*?)\};', MISSIONS_H, re.S).group(1))
+        exports = re.findall(r'\{"(\w+)",0x([0-9a-f]+)u\}', re.search(r'uimis_exports\[UIMIS_KINDS\]=\{(.*?)\};', code(MISSIONS_H, True), re.S).group(1))
         self.assertEqual([e[0] for e in exports], ['AbortMission', 'SetActiveMission', 'MissionBriefingInteractButtonClicked', 'StartBriefing', 'StopBriefing'])
         for name, _ in exports:
             self.assertEqual(inv.INVENTORY[('ffi', name)][1], 'missions', name)
@@ -238,15 +240,15 @@ class ConversationTests(unittest.TestCase):
                                     'CancelConversation:'])
 
     def test_the_native_capture_decodes_as_the_lua_one(self):
-        # lockstep_ui_missions.h uimis_guard: index 7, count 1, tag number, the double's bytes; index 5/6/8 with count 0.
+        # players/missions/ui_missions.h uimis_guard: index 7, count 1, tag number, the double's bytes; index 5/6/8 with count 0.
         lua, g = session(2)        # any client applies slot 1's
         hex_ = '07' + '01' + '03' + double_hex(3.0)
         lua.execute(f"DUE={{[60]='1:73:{hex_};1:73:0800'}};S.apply(60)")
         self.assertEqual(uirep.values(g.stock_calls), ['SelectDialogOption:3', 'SelectBackOption:'])
 
     def test_the_answer_to_a_ships_question_is_raised_by_the_notifications_sequence(self):
-        # lockstep_ui_missions.h UIMIS_C_ANSWER: number 17, count 1, tag number, the sequence's double; every client asks
-        # the gate to raise the event for its own interaction ID of that notification (lockstep_md_media.h mdv_answer)
+        # players/missions/ui_missions.h UIMIS_C_ANSWER: number 17, count 1, tag number, the sequence's double; every client asks
+        # the gate to raise the event for its own interaction ID of that notification (presentation/ui/menus/md_media.h mdv_answer)
         event = '11' + '01' + '03' + double_hex(4.0)
         for slot in (1, 2):
             lua, g = session(slot)
@@ -280,7 +282,7 @@ class ConversationTests(unittest.TestCase):
         lua.execute("DUE={[50]='2:73:0500'};S.apply(50)")
         self.assertEqual(g.FAILED, 'ui_lua_op')
 
-    # A conversation's owner slot (lockstep_conversation_owner.h; the session's conv_slots).
+    # A conversation's owner slot (presentation/ui/replay/conversation_owner.h; the session's conv_slots).
     OWNER = r"""
       owner_calls={};OWNER_TAKE=1;OWNER_MAY=1
       gate.conversation_owner_take=function(k) owner_calls[#owner_calls+1]='take:'..k;return OWNER_TAKE end
@@ -318,7 +320,7 @@ class ConversationTests(unittest.TestCase):
     RUNNING = 'Multiplayer: another conversation is running - nothing happened.'
 
     def status_session(self, slot, owner, manager='1.0'):
-        """gate.conversation_owner_status as lockstep_conversation_owner.h writes it, and may / take by its rules."""
+        """gate.conversation_owner_status as presentation/ui/replay/conversation_owner.h writes it, and may / take by its rules."""
         lua, g = self.owner_session(slot)
         lua.execute(r"""
           CONV_OWNER,CONV_MANAGER=%d,'%s'
@@ -688,7 +690,7 @@ class ProbeTests(unittest.TestCase):
         self.assertFalse(any('UI_MISSIONS' in line for line in c.values('logs')))
 
 
-# Personal missions per player (lockstep_mission_owners.h) on the mocked gate, with the real join core: its arming after the
+# Personal missions per player (players/missions/mission_owners.h) on the mocked gate, with the real join core: its arming after the
 # UI replay, its join state line on a saver and its restore on a joiner.
 PROBE_MPP = PROBE_MISSIONS + (ROOT/'tools/dev/native_gate_join_core.lua').read_text(encoding='utf-8') + r'''
   mpp_calls={}
@@ -726,7 +728,7 @@ class MissionsPerPlayerProbeTests(ProbeTests):
         self.assertIn('missions per player refused the saver table v2|2:1615a0|', why)
 
     def test_what_an_owned_cue_shows_is_armed_with_it(self):
-        # lockstep_md_presentation.h (help texts, notifications, menus, music of an owned cue on its owner's client only):
+        # presentation/ui/menus/md_presentation.h (help texts, notifications, menus, music of an owned cue on its owner's client only):
         # armed right after missions per player when the gate has it; a refusal stops the arming; an older gate goes without.
         shows = PROBE_MPP + r'''
           gate.md_presentation=function(on) mpp_calls[#mpp_calls+1]='presentation:'..tostring(on);return MDP_REFUSE and 0 or 1 end
@@ -874,7 +876,7 @@ class MissionsPerPlayerProbeTests(ProbeTests):
 
     def test_a_continue_takes_another_players_mission_away_from_player_1(self):
         # The user's save of 7 Dec: X4's own active mission, which a continue gives player 1, was player 2's cadet story (a
-        # build before lockstep_mission_owners.h mpp_active_keep kept it when player 1's guidance ended), and player 1's HUD led
+        # build before players/missions/mission_owners.h mpp_active_keep kept it when player 1's guidance ended), and player 1's HUD led
         # to player 2's satellite. At the claim tick, after the slots' own: X4's SetActiveMission(0) as player 1 under the
         # replay's bypass (the HUD's panel hears X4's call only), then the gate's table (mpp_active_repair, every slot).
         prelude = PROBE_MPP + r'''
@@ -929,7 +931,7 @@ class MissionsPerPlayerProbeTests(ProbeTests):
         self.assertTrue(any('slot1=own repaired=no_gate' in line for line in logs), logs[-3:])
 
     def test_every_hud_is_told_of_the_active_mission_once(self):
-        # lockstep_hud_events.h: a player 2..N without an active mission (and a late joiner) had player 1's on its HUD. Told on
+        # presentation/ui/hud_events.h: a player 2..N without an active mission (and a late joiner) had player 1's on its HUD. Told on
         # every client at one tick: 24 into the window (38 at the earliest, behind a continue's active missions of 32).
         told = PROBE_MPP + r'''
           gate.hud_mission=function() mpp_calls[#mpp_calls+1]='hud@'..state.issued;return HUD_REFUSE and 0 or 1 end
@@ -1109,7 +1111,7 @@ class BuilderTests(unittest.TestCase):
             self.lines('--ui-replay', 'travel,missions', '--ui-guard', 'all', '--ui-replay-script', '--window', '40', '900')
 
     def test_missions_per_player(self):
-        # lockstep_mission_owners.h: the option, slot 2's accept plan (slot 1 only makes the offer), and its refusals.
+        # players/missions/mission_owners.h: the option, slot 2's accept plan (slot 1 only makes the offer), and its refusals.
         lines = self.lines('--ui-replay', 'events,missions', '--ui-guard', 'all', '--ui-replay-script', '--window', '40', '900',
                            '--missions-per-player')
         self.assertIn('X4LAN_CONFIG.native_gate_missions_per_player = true', lines)

@@ -1,5 +1,5 @@
 """X4's render and effect statistics of the test clients of one lanes folder, sampled from outside the process (read
-only: ReadProcessMemory of the 75 words that lockstep_render_stats.h names, at X4.exe's base + 0x6adfc68).
+only: ReadProcessMemory of the 75 words that diagnostics/census/render_stats.h names, at X4.exe's base + 0x6adfc68).
 
 X4 counts these per frame: a reading inside the game (the probe's rp_look, at the UI's moment of the frame) mostly
 finds them just cleared (live 2 Dec: every rp_look and REGION_CAMERA reading of run A was 0). Sampled from outside a

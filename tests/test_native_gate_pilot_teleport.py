@@ -1,14 +1,15 @@
-"""X4's move of a player on foot to its ship's bridge, for players 2..N (lockstep_pilot_teleport.h, native_gate_pilot_teleport,
+"""X4's move of a player on foot to its ship's bridge, for players 2..N (players/slots/pilot_teleport.h, native_gate_pilot_teleport,
 stop reason 222, a session default).
 
 Covers the probe arming it after the foot slots and the bodies on every client (two synthetic clients under LuaJIT, the real
 probe, a mocked gate) and its refusals, the PILOT_TELEPORT rows it writes, the option checker, the defaults, the registry
 and the C side's wiring (the pass before the walking checks, the restore before the seats' release, the stop reason's
-order, the fade's third site). The native half is tested in C: src/native/engine/test_lockstep_pilot_teleport.h."""
+order, the fade's third site). The native half is tested in C: src/native/engine/players/slots/tests/test_pilot_teleport.h."""
 from pathlib import Path
 import re
 import sys
 import unittest
+from native_text import code, function, module  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tests'))
@@ -18,7 +19,7 @@ import test_native_gate_pilot_stock as stock  # noqa: E402
 import check_gate_options  # noqa: E402
 
 ENGINE = ROOT/'src/native/engine'
-TELEPORT_H = (ENGINE/'lockstep_pilot_teleport.h').read_text(encoding='utf-8')
+TELEPORT_H = module(ENGINE/'players/slots/pilot_teleport.h')
 REGISTRY = (ROOT/'docs/LOCKSTEP-REGISTRY.txt').read_text(encoding='utf-8')
 DEFAULTS = (ROOT/'tools/dev/native_gate_defaults.lua').read_text(encoding='utf-8')
 
@@ -68,35 +69,36 @@ class MirrorTests(unittest.TestCase):
 
     def test_the_stop_reason_and_its_whys_are_registered(self):
         self.assertIn('#define PTELE_STOP_REASON 222u', TELEPORT_H)
-        self.assertRegex(REGISTRY, r'\n  222 PTELE_STOP_REASON +lockstep_pilot_teleport\.h \(native_gate_pilot_teleport')
+        self.assertRegex(REGISTRY, r'\n  222 PTELE_STOP_REASON +players/slots/pilot_teleport\.h \(native_gate_pilot_teleport')
         self.assertNotRegex(REGISTRY, r'free: [^\n]*\b222\b')
         section = REGISTRY.split('222 PTELE_STOP_REASON', 1)[1].split('\n  2', 1)[0]
         whys = set(re.findall(r'ptele_fail\((?:pslot_leave_named\()?"(\w+)"', TELEPORT_H)) | {'slot_camera', 'slot_connected'}
         self.assertEqual(whys, {'teleport_leave', 'teleport_fault', 'teleport_entry_lost', 'teleport_entry_restore', 'slot_camera', 'slot_connected',
                                 'undock_leave', 'undock_fault'})
         self.assertEqual(sorted(w for w in whys if w not in section), [])
-        inputs = (ENGINE/'lockstep_pilot_inputs.h').read_text(encoding='utf-8')
-        self.assertIn('pchair_failed?226u:phelm_failed?225u:ptele_failed?222u:pfoot_failed?', inputs)   # named before the walking checks' 185
+        inputs = module(ENGINE/'players/input/pilot_inputs.h')
+        self.assertIn(code('pchair_failed?226u:phelm_failed?225u:ptele_failed?222u:pfoot_failed?'), code(inputs))   # named before the walking checks' 185
 
     def test_the_pass_and_the_restore_sit_where_the_seats_need_them(self):
-        native = (ENGINE/'lockstep_pilot_native.h').read_text(encoding='utf-8')
-        passes = native.split('static int pnat_pass(', 1)[1]
-        self.assertLess(passes.index('ptele_pass(tick)'), passes.index('pfslot_pass(tick)'))
-        self.assertLess(passes.index('pfbody_pass(tick,0)'), passes.index('ptele_pass(tick)'))
-        restore = native.split('static void pnat_restore(void) {', 1)[1].split('\n}', 1)[0]
-        self.assertLess(restore.index('pfbody_restore();'), restore.index('ptele_restore();'))
-        self.assertLess(restore.index('ptele_restore();'), restore.index('pslot_restore();'))
-        gate = (ENGINE/'lockstep_gate.c').read_text(encoding='utf-8')
-        self.assertLess(gate.index('#include "lockstep_pilot_foot_doors.h"'), gate.index('#include "lockstep_pilot_teleport.h"'))
-        self.assertIn('METHOD(pilot_teleport);METHOD(pilot_teleport_frame);', gate)
+        native = module(ENGINE/'players/input/pilot_native.h')
+        passes = code(native).split(code('static int pnat_pass('), 1)[1]
+        self.assertLess(passes.index(code('ptele_pass(tick)')), passes.index(code('pfslot_pass(tick)')))
+        self.assertLess(passes.index(code('pfbody_pass(tick,0)')), passes.index(code('ptele_pass(tick)')))
+        restore = function(native, 'pnat_restore')
+        self.assertLess(restore.index(code('pfbody_restore();')), restore.index(code('ptele_restore();')))
+        self.assertLess(restore.index(code('ptele_restore();')), restore.index(code('pslot_restore();')))
+        gate = (ENGINE/'core/gate.c').read_text(encoding='utf-8')
+        self.assertLess(gate.index('#include "players/on_foot/pilot_foot_doors.h"'), gate.index('#include "players/slots/pilot_teleport.h"'))
+        self.assertIn(code('METHOD(pilot_teleport);METHOD(pilot_teleport_frame);'), code(gate))
 
     def test_the_seat_never_nulls_a_parent_that_x4_holds(self):
-        slots = (ENGINE/'lockstep_pilot_slots.h').read_text(encoding='utf-8')
+        slots = module(ENGINE/'players/slots/pilot_slots.h')
         unseat = slots.split('static void pslot_unseat_player(pslot_slot *s) {', 1)[1].split('\n}', 1)[0]
-        self.assertRegex(unseat, r'if\(pslot_listed\(s->player\)\) InterlockedIncrement64\(&pslot_unseat_kept\);\s*else \*\(unsigned char \*volatile\*\)\(s->player\+0x70\)=NULL;')
-        death = (ENGINE/'lockstep_pilot_death.h').read_text(encoding='utf-8')
+        self.assertIn(code('if(pslot_listed(s->player)) InterlockedIncrement64(&pslot_unseat_kept); '
+                           'else *(unsigned char *volatile*)(s->player+0x70)=NULL;'), code(unseat))
+        death = module(ENGINE/'players/slots/pilot_death.h')
         self.assertIn('#define PVEHK_FADE_RET_TELEPORT 0x713c44u', death)
-        self.assertIn('(ptele_fade_site && ret==PVEHK_FADE_RET_TELEPORT)', death)
+        self.assertIn(code('(ptele_fade_site && ret==PVEHK_FADE_RET_TELEPORT)'), code(death))
 
 
 if __name__ == '__main__':

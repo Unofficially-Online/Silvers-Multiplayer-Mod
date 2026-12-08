@@ -104,7 +104,7 @@ def fmt_addr(addr):
     return '-' if addr is None else f'{addr[0]}:{addr[1]}'
 
 
-# The same set as nat_ip_private in lockstep_nat.h: RFC 1918, shared CGN space, link-local.
+# The same set as nat_ip_private in core/net/nat.h: RFC 1918, shared CGN space, link-local.
 PRIVATE = tuple(ipaddress.IPv4Network(n) for n in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10', '169.254.0.0/16'))
 
 

@@ -8,7 +8,7 @@
 Why: on player 2's screen the user saw a slightly darker scene, ships not lit as they should be, less detail that grows
 up close and quieter weapons of other ships. Drawing uses each client's own camera, but the simulation's camera-centred
 content is anchored at view point 1 (player 1's ship) or the nearest player of a sector on every client
-(lockstep_region_camera.h): the asteroid, debris and cloud fields around player 1 only (one region holder), mass
+(determinism/attention/region_camera.h): the asteroid, debris and cloud fields around player 1 only (one region holder), mass
 traffic and highways for view point 1 when both players share a sector, and short effects culled for view point 1.
 
 What it does: the same graphics settings on every client (the launcher's test profile, music, speech and interface
@@ -34,7 +34,7 @@ What it measures for each client's own view, per spot:
               composes it); metrics: luminance mean, contrast (standard deviation), p5/p50/p95, the dark and bright
               shares, the mean luminance and the detail (mean gradient) of the middle of the picture, where the spot's
               object stands (the station, the carrier, the battle), and the whole picture's detail;
-  engine      X4's own render statistics (lockstep_render_stats.h names them: the LOD pick, the draw entry, the render
+  engine      X4's own render statistics (diagnostics/census/render_stats.h names them: the LOD pick, the draw entry, the render
               queue's nodes, bodies queued, the zones' render helper, the field render pass, effects tried, culled and
               made), which X4 clears every frame: read from outside each client's process a few hundred times a second
               (render_stats_sampler.py, read only), per spot the samples' mean ('sampled NAME': a frame at a random
@@ -43,7 +43,7 @@ What it measures for each client's own view, per spot:
               the asteroids around the viewer's ship (rp_field, MD RenderField: the simulation's field objects);
   audio       the peak level of the client's Windows audio session (tools/dev/audio_meter.py, read only; the meter reads
               the game's stream before the session's mute, so muted test clients are measured), per spot as dB;
-  voices      the census of the voices X4 plays on the client (rp_sound, gate.sound_census, lockstep_sound_census.h, read
+  voices      the census of the voices X4 plays on the client (rp_sound, gate.sound_census, diagnostics/census/sound_census.h, read
               only) at every reading: the playing voices, each loudest one's sound name, OpenAL gain, distance
               attenuation, emitter and its distance from the client's own ship, and every client's class volumes.
 The report compares p1-view (run A, client 1) with p2-view (run B, client 2) and with p3-view (run C, client 3) per spot:
@@ -85,7 +85,7 @@ LAUNCH_FLOOR_GB = 12          # PROFILES.txt: free memory right before EACH X4 s
 SIZE = '1280x720'
 # Every client's own settings (X4LS_CLIENT_CONFIG, the launcher's test hook): the same on every client. Music at 0 so the
 # meter hears the game's own sounds; speech at 0 too (2 Dec): every player's story is its own (a call's lines play on
-# its owner's client only, lockstep_speech_local.h, lockstep_md_media.h) and its calls come at that player's own
+# its owner's client only, presentation/ui/speech_local.h, presentation/ui/menus/md_media.h) and its calls come at that player's own
 # moments, so a call landed in one view's readings and not in the other's. Live 1-2 Dec (render-20261201-223650): the
 # cadet story called player 1 at tick ~230, before any reading, and player 2 at ~470 and ~1010 (MD_MEDIA started=1..3,
 # ui= shown on client 2, hidden on client 1), whose lines ran into the station's and the belt's readings: client 2 was
@@ -133,7 +133,7 @@ FOOT_LOOK = 520                                 # the foot spot's first reading 
 END_AT = 7200                                   # the run's last reading if the foot spot never docks
 MINUTES = 4.6
 
-# X4's render statistics (lockstep_render_stats.h): word i at 0x6adfc68 + 4 i, named by the function that counts it.
+# X4's render statistics (diagnostics/census/render_stats.h): word i at 0x6adfc68 + 4 i, named by the function that counts it.
 STAT_NAMES = {0x6adfc6c: 'lod_pick', 0x6adfc70: 'draw_entry', 0x6adfcc0: 'body_queue', 0x6adfcc4: 'body_queue2',
               0x6adfcf0: 'lod_pick_late', 0x6adfd28: 'effect_tried', 0x6adfd2c: 'effect_culled', 0x6adfd80: 'spawn_effect',
               0x6adfd84: 'effect_made'}
@@ -769,7 +769,7 @@ def duet_voices(data, stage='duet'):
 
 
 def census_summary(data, client, stage):
-    """What a client's census rows of a spot hold (rp_sound, lockstep_sound_census.h), per reading on average: the
+    """What a client's census rows of a spot hold (rp_sound, diagnostics/census/sound_census.h), per reading on average: the
     playing voices (all, the 3D ones), the sum of the listed voices' effective gains (the loudest RC.SOUND_MAX: OpenAL's
     gain with X4's distance curve), and per sound name its count, effective gain sum and mean distance from the own ship;
     None without rows."""

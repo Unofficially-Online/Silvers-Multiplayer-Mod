@@ -15,7 +15,7 @@ lockstep state.
 
 Delivered on contrib/ferrite-lockstep-prediction, rebased onto the coordinator
 head ec0c35e5 (default off, nothing changes without the new options):
-- lockstep_pilot_predict.h: the prediction model (pure, unit tested), an
+- players/input/pilot_predict.h: the prediction model (pure, unit tested), an
   OBSERVE mode that predicts the local slot ship d ticks ahead every tick and
   measures the error against the simulated pose when it arrives (plus two
   baselines), read-only checks of the render precondition, and a PRESENT mode
@@ -23,7 +23,7 @@ head ec0c35e5 (default off, nothing changes without the new options):
   predicted pose, scoped to VBI slot 10 inside the existing render RNG split
   wrapper, strict restore, stop reason 101. No thunk (recipe count stays 55),
   no new code patch, one call pair added to the render RNG split wrapper.
-- lockstep_hit_claims.h: hit-claim prototype (codec, input blob multiplexing
+- determinism/physics/hit_claims.h: hit-claim prototype (codec, input blob multiplexing
   for pilot/hits/orders, staging, deterministic integer validation, conflict
   policies, receipt). Pure; compiled into the test build only; no engine hook.
 - Probe wiring (native_gate_pilot_predict*), sandbox builder options
@@ -47,7 +47,7 @@ that depends on the pending inputs is small (about 0.2 m and 0.4 degrees over
 50 ms for a fighter at full acceleration); most of the presented offset is
 the velocity lead, which the model gets right by construction.
 
-2. PREDICTION MODEL (implemented, lockstep_pilot_predict.h)
+2. PREDICTION MODEL (implemented, players/input/pilot_predict.h)
 
 State per tick T (UI thread = MoveWorker, slot 6, after this tick's capture):
 - S(T): the ship's pathing read bank (controller+0x30 slots, index 0x38f4ee4,
@@ -130,7 +130,7 @@ Present mode (implemented, stage 1):
   view_mismatch, view_parent, view_shared, view_missing, view_deviation).
   These counters are reported in observe mode too: the first observe run
   answers whether present can work at all.
-- Slot 10: render_rng_execute (lockstep_render_rng.h) calls
+- Slot 10: render_rng_execute (presentation/render/render_rng.h) calls
   predict_present_enter() before and predict_present_leave() inside its
   __finally after the original GameRender::Move, MoveWorker only. Enter
   re-checks the block (same pointer rules, still S(T) of this admitted tick),
@@ -355,7 +355,7 @@ reported, to be re-hashed when implemented):
             BulletSetup 0xd50f30, MoveWorker, walk order): proposed
             lockstep_seed(domain, creation tick, shooter portable ID, weapon
             index, per-(shooter, tick) ordinal) (hit_projectile_key); the
-            bullet registry of lockstep_bullet.h does this for fixture guns.
+            bullet registry of determinism/physics/bullet.h does this for fixture guns.
   cadence   native_gate_bullet_cadence='every' required (the native test
             interval depends on the camera otherwise).
 The RE pass reports that observe/suppress/inject variants already run natively

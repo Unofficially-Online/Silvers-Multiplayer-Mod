@@ -10,7 +10,7 @@ sys.path.insert(0, str(ROOT/'src'))
 from native.engine.build import compiler_path
 
 # Monocypher 4.0.2 (CC0 or BSD-2-Clause, third_party/monocypher-4.0.2): the wire crypto's
-# primitives (lockstep_wire_crypto.h). Compiled into the gate, its tests and the relay library.
+# primitives (core/net/wire_crypto.h). Compiled into the gate, its tests and the relay library.
 MONOCYPHER = ROOT/'third_party/monocypher-4.0.2'
 MONOCYPHER_INCLUDES = ['-I', str(MONOCYPHER/'src'), '-I', str(MONOCYPHER/'src/optional')]
 MONOCYPHER_SOURCES = [str(MONOCYPHER/'src/monocypher.c'), str(MONOCYPHER/'src/optional/monocypher-ed25519.c')]
@@ -97,6 +97,22 @@ def wait_all():
         wait_for(target)
 
 
+# The gate's Rust (docs/NATIVE-RUST.md): one static library, x4mp_gate.lib, built by cargo for the MSVC target and linked
+# by zig cc into the DLL and every test program (--rust). no_std, panic=abort: no Rust runtime, no unwinder, nothing
+# but kernel32 (already linked). The toolchain is pinned in src/native/rust/rust-toolchain.toml.
+RUST = ROOT/'src/native/rust'
+RUST_TARGET = 'x86_64-pc-windows-msvc'
+
+
+def build_rust():
+    """cargo build of src/native/rust; the library's path. CARGO_TARGET_DIR is the caller's, else .local/cargo-target."""
+    env = dict(os.environ)
+    env.setdefault('CARGO_TARGET_DIR', str(ROOT/'.local/cargo-target'))
+    subprocess.run(['cargo', 'build', '--release', '--locked', '--target', RUST_TARGET,
+                    '--manifest-path', str(RUST/'Cargo.toml')], check=True, env=env, cwd=RUST)   # cwd: rustup reads rust-toolchain.toml
+    return Path(env['CARGO_TARGET_DIR'])/RUST_TARGET/'release'/'x4mp_gate.lib'
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--zig', type=Path, required=True)
@@ -104,6 +120,10 @@ def main():
     p.add_argument('--native-image', type=Path, help='with --test, verify hook emission against the pinned image read-only')
     p.add_argument('--jobs', type=int, default=min(12, max(1, (os.cpu_count() or 2)//2)),
                    help='compiles run at once (default: half the logical processors, at most 12; 1 = serial)')
+    p.add_argument('--rust', action='store_true',
+                   help="link the gate's Rust (src/native/rust, docs/NATIVE-RUST.md) into the DLL and every test program")
+    p.add_argument('--rust-view-points', action='store_true',
+                   help='view points from the Rust port (src/native/rust/view_points) instead of the C module (implies --rust)')
     args = p.parse_args()
     global POOL
     if args.jobs > 1:
@@ -128,67 +148,81 @@ def build(args, p):
     common = [compiler, 'cc', '-target', 'x86_64-windows-gnu', '-mcx16', '-std=c11',
               '-O2', '-Wall', '-Wextra', '-Werror', '-fms-extensions', '-ffp-contract=off']
     source = ROOT/'src/native/engine'
-    common += [str(source/'portable_rotation.c'), str(ROOT/'src/native/portable_math/portable_math.c'),
+    common += ['-I', str(source)]   # the modules name each other by their paths from here
+    common += [str(source/'determinism/float/portable_rotation.c'), str(ROOT/'src/native/portable_math/portable_math.c'),
                str(ROOT/'src/native/portable_math/portable_decimal.c')]
     common += MONOCYPHER_INCLUDES+MONOCYPHER_SOURCES
-    compile_(common+['-shared', str(source/'lockstep_gate.c'), '-lbcrypt', '-lws2_32',
+    common_c = list(common)   # the C module's flags, for the comparisons with a Rust module
+    args.rust = args.rust or args.rust_view_points
+    if args.rust:
+        common += ['-DX4_RUST_BRIDGE', str(build_rust())]
+    if args.rust_view_points:
+        common += ['-DX4MP_RUST_VIEW_POINTS']
+    compile_(common+['-shared', str(source/'core/gate.c'), '-lbcrypt', '-lws2_32',
                           '-o', str(out/'x4lan_gate_64.dll')], check=True)
     # The relay's wire crypto (tools/dev/native_gate_crypto.py loads it through ctypes).
-    compile_(common+['-shared', str(source/'lockstep_wire_crypto_lib.c'), '-o', str(out/'x4mp_wire_crypto.dll')], check=True)
+    compile_(common+['-shared', str(source/'core/net/wire_crypto_lib.c'), '-o', str(out/'x4mp_wire_crypto.dll')], check=True)
     if args.test:
         # Every compile is started here, the longest first; a run below waits for the programs it names.
-        compile_(common+[str(source/'test_lockstep_gate.c'), '-lbcrypt', '-lws2_32',
+        compile_(common+[str(source/'core/tests/test_gate.c'), '-lbcrypt', '-lws2_32',
                               '-o', str(out/'test_gate.exe')], check=True)
         compile_(common+[str(MONOCYPHER/'tests/test.c'), str(MONOCYPHER/'tests/utils.c'),
                               '-o', str(out/'test_monocypher.exe')], check=True)
-        compile_(common+[str(source/'test_lockstep_wire_crypto.c'), '-o', str(out/'test_wire_crypto.exe')], check=True)
-        compile_(common+[str(source/'test_rotation_xml_scope.c'),
+        compile_(common+[str(source/'core/net/tests/test_wire_crypto.c'), '-o', str(out/'test_wire_crypto.exe')], check=True)
+        compile_(common+[str(source/'determinism/float/tests/test_rotation_xml_scope.c'),
                               '-o', str(out/'test_rotation_scope.exe')], check=True)
-        compile_(common+[str(source/'test_lockstep_world_find_rng.c'), '-lbcrypt', '-lws2_32',
+        compile_(common+[str(source/'determinism/random/world/tests/test_world_find_rng.c'), '-lbcrypt', '-lws2_32',
                               '-o', str(out/'test_world_find_rng.exe')], check=True)
-        compile_(common+[str(source/'test_lockstep_world_position.c'),str(source/'test_lockstep_world_position_frame.S'), '-lbcrypt', '-lws2_32',
+        compile_(common+[str(source/'diagnostics/world_trace/world_position/tests/test_world_position.c'),str(source/'diagnostics/world_trace/world_position/tests/test_world_position_frame.S'), '-lbcrypt', '-lws2_32',
                               '-o', str(out/'test_world_position.exe')], check=True)
-        compile_(common+['-DNDEBUG',str(source/'test_lockstep_world_position_rng.c'),str(source/'test_lockstep_world_position_frame.S'),
-                              str(source/'test_lockstep_world_position_rng_frame.S'),'-lbcrypt','-lws2_32','-o',str(out/'test_world_position_rng.exe')],check=True)
-        compile_(common+['-DNDEBUG',str(source/'test_lockstep_world_safe_position.c'),str(source/'test_lockstep_world_position_frame.S'),
-                              str(source/'test_lockstep_world_safe_position_frame.S'),'-lbcrypt','-lws2_32','-o',str(out/'test_world_safe_position.exe')],check=True)
-        compile_(common+[str(source/'test_lockstep_transition.c'), '-lbcrypt', '-lws2_32',
+        compile_(common+['-DNDEBUG',str(source/'determinism/random/world/tests/test_world_position_rng.c'),str(source/'diagnostics/world_trace/world_position/tests/test_world_position_frame.S'),
+                              str(source/'determinism/random/world/tests/test_world_position_rng_frame.S'),'-lbcrypt','-lws2_32','-o',str(out/'test_world_position_rng.exe')],check=True)
+        compile_(common+['-DNDEBUG',str(source/'diagnostics/world_trace/world_position/tests/test_world_safe_position.c'),str(source/'diagnostics/world_trace/world_position/tests/test_world_position_frame.S'),
+                              str(source/'diagnostics/world_trace/world_position/tests/test_world_safe_position_frame.S'),'-lbcrypt','-lws2_32','-o',str(out/'test_world_safe_position.exe')],check=True)
+        compile_(common+[str(source/'diagnostics/transitions/tests/test_transition.c'), '-lbcrypt', '-lws2_32',
                               '-o', str(out/'test_transition.exe')], check=True)
-        compile_(common+[str(source/'test_lockstep_creation_forward.c'),
+        compile_(common+[str(source/'determinism/random/tests/test_creation_forward.c'),
                               '-o', str(out/'test_creation_forward.exe')], check=True)
-        compile_(common+['-shared', str(source/'test_lockstep_creation_rng.c'), '-lbcrypt', '-lws2_32',
+        compile_(common+['-shared', str(source/'determinism/random/tests/test_creation_rng.c'), '-lbcrypt', '-lws2_32',
                               '-o', str(out/'test_creation_rng.dll')], check=True)
-        compile_(common+['-shared',str(source/'test_lockstep_registry_creation.c'),'-lbcrypt','-lws2_32',
+        compile_(common+['-shared',str(source/'determinism/creation/tests/test_registry_creation.c'),'-lbcrypt','-lws2_32',
                               '-o',str(out/'test_registry_creation.dll')],check=True)
-        compile_(common+['-shared',str(source/'test_lockstep_creation_load.c'),'-lbcrypt','-lws2_32',
+        compile_(common+['-shared',str(source/'determinism/random/tests/test_creation_load.c'),'-lbcrypt','-lws2_32',
                               '-o',str(out/'test_creation_load.dll')],check=True)
-        compile_(common+[str(source/'test_lockstep_actor_unwind.c'), '-lbcrypt', '-lws2_32',
+        compile_(common+[str(source/'determinism/random/tests/test_actor_unwind.c'), '-lbcrypt', '-lws2_32',
                               '-o', str(out/'test_actor_unwind.exe')], check=True)
-        compile_(common+[str(source/'test_lockstep_player_origin.c'),
+        compile_(common+[str(source/'players/tests/test_player_origin.c'),
                               '-o', str(out/'test_player_origin.exe')], check=True)
-        compile_(common+[str(source/'test_lockstep_player_getup.c'),
+        compile_(common+[str(source/'diagnostics/transitions/tests/test_player_getup.c'),
                               '-o', str(out/'test_player_getup.exe')], check=True)
-        compile_(common+[str(source/'test_lockstep_getup_diagnostic_wire.c'),
+        compile_(common+[str(source/'diagnostics/transitions/tests/test_getup_diagnostic_wire.c'),
                               '-o', str(out/'test_getup_diagnostic_wire.exe')], check=True)
-        compile_(common+[str(source/'test_lockstep_getup_diagnostic_transport.c'), '-lbcrypt', '-lws2_32',
+        compile_(common+[str(source/'diagnostics/traces/tests/test_getup_diagnostic_transport.c'), '-lbcrypt', '-lws2_32',
                               '-o', str(out/'test_getup_diagnostic_transport.exe')], check=True)
-        compile_(common+[str(source/'test_lockstep_portable_wire.c'),
+        compile_(common+[str(source/'core/net/tests/test_portable_wire.c'),
                               '-o', str(out/'test_portable_wire.exe')], check=True)
-        portable = source/'test_lockstep_portable_windows.c'
+        portable = source/'core/net/tests/test_portable_windows.c'
         if portable.exists():
             compile_(common+[str(portable), '-lbcrypt', '-lws2_32',
                                   '-o', str(out/'test_portable_windows.exe')], check=True)
-        compile_(common+[str(source/'test_lockstep_portable_transport.c'), '-lbcrypt', '-lws2_32',
+        compile_(common+[str(source/'core/net/tests/test_portable_transport.c'), '-lbcrypt', '-lws2_32',
                               '-o', str(out/'test_portable_transport.exe')], check=True)
-        compile_(common+[str(source/'test_lockstep_rotation_win.c'), '-lbcrypt', '-lws2_32',
+        compile_(common+[str(source/'determinism/float/tests/test_rotation_win.c'), '-lbcrypt', '-lws2_32',
                               '-o', str(out/'test_rotation_win.exe')], check=True)
-        compile_(common+[str(source/'test_lockstep_nat.c'), '-lbcrypt', '-lws2_32',
+        compile_(common+[str(source/'core/net/tests/test_nat.c'), '-lbcrypt', '-lws2_32',
                               '-o', str(out/'test_nat.exe')], check=True)
-        compile_(common+[str(source/'test_lockstep_world_nav.c'), '-lbcrypt', '-lws2_32',
+        compile_(common+[str(source/'session/tests/test_world_nav.c'), '-lbcrypt', '-lws2_32',
                               '-o', str(out/'test_world_nav.exe')], check=True)
         if args.native_image:
-            compile_(common+[str(source/'test_lockstep_world_golden.c'), '-lbcrypt', '-lws2_32',
+            compile_(common+[str(source/'session/tests/test_world_golden.c'), '-lbcrypt', '-lws2_32',
                                   '-o', str(out/'test_world_golden.exe')], check=True)
+        if args.rust:   # the Rust core's own tests
+            compile_(common+[str(source/'x4/tests/test_x4_rust.c'), '-lbcrypt', '-lws2_32', '-o', str(out/'test_x4_rust.exe')],
+                     check=True)
+        if args.rust_view_points:   # the view points' text from both languages
+            dump = source/'determinism/attention/view_points/tests/test_view_points_dump.c'
+            compile_(common+[str(dump), '-lbcrypt', '-lws2_32', '-o', str(out/'test_view_points_dump_rs.exe')], check=True)
+            compile_(common_c+[str(dump), '-lbcrypt', '-lws2_32', '-o', str(out/'test_view_points_dump_c.exe')], check=True)
         # Monocypher's own test suite and vectors, then our known answers, layouts and fail-closed cases.
         run([str(out/'test_monocypher.exe')], check=True, stdout=subprocess.DEVNULL)
         run([str(out/'test_wire_crypto.exe')], check=True)
@@ -272,6 +306,23 @@ def build(args, p):
             if (run([str(out/'test_world_golden.exe'),str(args.native_image.resolve()),str(golden)],check=True).returncode==0 and
                 golden.read_bytes()!=(source/'linux/test_gate_world_golden.txt').read_bytes().replace(b'\r\n',b'\n')):
                 fail('Windows world hash text differs from linux/test_gate_world_golden.txt',SystemExit)
+        if args.rust:
+            run([str(out/'test_x4_rust.exe')], check=True)
+        if args.rust_view_points:
+            texts = []
+            for variant in ('c', 'rs'):
+                result = run([str(out/f'test_view_points_dump_{variant}.exe')], capture_output=True)
+                if checked(result, f'test_view_points_dump_{variant}.exe'):
+                    (out/f'view-points-dump-{variant}.txt').write_bytes(result.stdout)
+                    texts.append(result.stdout)
+            if len(texts) == 2:
+                if texts[0] != texts[1]:
+                    fail('view points text differs between C and Rust (view-points-dump-c.txt, view-points-dump-rs.txt)')
+                else:
+                    import hashlib
+                    lines = texts[0].count(b'\n')
+                    print(f'view points text: C and Rust byte-identical, {lines} lines, '
+                          f'sha256 {hashlib.sha256(texts[0]).hexdigest()[:16]} PASS')
     wait_all()
     print(out/'x4lan_gate_64.dll')
     if FAILURES:

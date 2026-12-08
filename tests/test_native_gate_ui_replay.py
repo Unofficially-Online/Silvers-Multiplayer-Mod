@@ -1,10 +1,10 @@
-"""UI replay (lockstep_ui_replay.h, native_gate_ui_replay_core.lua, stop reason 164): stock UI actions as events of the
+"""UI replay (presentation/ui/replay/ui_replay.h, native_gate_ui_replay_core.lua, stop reason 164): stock UI actions as events of the
 client's slot, applied on every client at the same tick.
 
 Covers the Lua half under LuaJIT with a mocked gate: the value codec, the wrapped Lua C functions (nothing runs before
 the apply, the same stock call on every client), the slot ship rule, the scripted run, the section adapter; the probe's
 arming with the real probe and multiplexer; the blocked menu entries; the wire section in all three mirrors; the
-builder and the option rules. The native half is tested in C: src/native/engine/test_lockstep_ui_replay.h."""
+builder and the option rules. The native half is tested in C: src/native/engine/presentation/ui/replay/tests/test_ui_replay.h."""
 import contextlib
 import importlib.util
 import io
@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import tempfile
 import unittest
+from native_text import code, module  # noqa: E402
 
 from lupa.luajit21 import LuaRuntime
 
@@ -1696,9 +1697,9 @@ class WireTests(unittest.TestCase):
         self.assertEqual(lua.globals().budget, 2*(240-2-2-229-2))
 
     def test_native_header_knows_the_kind(self):
-        text = (ROOT/'src/native/engine/lockstep_hit_claims.h').read_text(encoding='utf-8')
+        text = module(ROOT/'src/native/engine/determinism/physics/hit_claims.h')
         self.assertIn('#define INPUT_KIND_UI 0x55u', text)
-        self.assertIn('out->ui=b+at;out->ui_len=length', text)
+        self.assertIn(code('out->ui=b+at;out->ui_len=length'), code(text))
 
 
 def stock_config(**override):
@@ -1782,7 +1783,7 @@ class PlotSignalTests(unittest.TestCase):
 
 class EscortPresentTests(unittest.TestCase):
     """The ships that protect this client's own player's ship drawn in the player's colour on this client only
-    (S.escort; native_gate_escort_present, lockstep_escort_present.h): the list on the player's entity, the ships of it
+    (S.escort; native_gate_escort_present, presentation/render/escort_present.h): the list on the player's entity, the ships of it
     that exist, handed to the gate when it changes; the map's two colour functions give them the player's colour.
     Mocked gate and exports: the calls and the rows, not the game."""
 
@@ -1846,7 +1847,7 @@ class EscortPresentTests(unittest.TestCase):
 
 class PlayerColoursTests(unittest.TestCase):
     """Every other player in its own colour on this client (S.player_colours and K.player_colour_*; native_gate_player_colours,
-    lockstep_player_colours.h): the players' palette (colours X4 does not use) and its fleet tints, the chunk the gate
+    players/player_colours.h): the players' palette (colours X4 does not use) and its fleet tints, the chunk the gate
     runs in the target system's own Lua (run here under LuaJIT on a stand-in of its config), the set of every other slot's
     objects and fleets, the map's two colour functions. Mocked gate and exports: the calls and the rows, not the game."""
 
@@ -2131,7 +2132,7 @@ class PlayerColoursTests(unittest.TestCase):
 
 
 class UndockWatchTests(unittest.TestCase):
-    """A slot 2..N's own playerUndocked (S.undock_watch; lockstep_undock_screen.h: X4 raises it for player 1's ship only):
+    """A slot 2..N's own playerUndocked (S.undock_watch; presentation/ui/undock_screen.h: X4 raises it for player 1's ship only):
     raised once, inside the client's presentation scope and outside the probe's mark, at the tick its own ship is no
     longer docked. Mocked exports: the calls and the row, not the game."""
 
@@ -2174,7 +2175,7 @@ class UndockWatchTests(unittest.TestCase):
 
 
 class HudWatchTests(unittest.TestCase):
-    """A slot 2..N's own HUD told of its ship and weapons (S.hud_watch, K.hud_look; lockstep_hud_events.h). Mocked readers and
+    """A slot 2..N's own HUD told of its ship and weapons (S.hud_watch, K.hud_look; presentation/ui/hud_events.h). Mocked readers and
     gate: which event at which look, not X4's scripts."""
 
     def session(self, own_slot=2, extra=''):
@@ -2263,7 +2264,7 @@ class HudWatchTests(unittest.TestCase):
 
 
 class PostWatchTests(unittest.TestCase):
-    """A slot 2..N at a secondary post of its ship (S.post_watch; lockstep_pilot_foot_slots.h): X4's docked menu opened on the
+    """A slot 2..N at a secondary post of its ship (S.post_watch; players/on_foot/pilot_foot_slots.h): X4's docked menu opened on the
     tick its own post becomes a secondary one (gunner, engineering, ...), closed on the tick it leaves the post, both in the
     client's presentation scope outside the probe's mark; the pilot's post and no post are not secondary; slot 1 and a
     session without the read do nothing. Mocked exports: the calls and the rows, not the game."""

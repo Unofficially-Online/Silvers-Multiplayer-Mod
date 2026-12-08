@@ -1,6 +1,6 @@
-"""native_gate_render_fps (lockstep_render_frames.h): probe arming, status rows, the FRAME_TIMING split
+"""native_gate_render_fps (presentation/render/render_frames.h): probe arming, status rows, the FRAME_TIMING split
 and the option checker's prerequisites. The render-only frames themselves are tested in C
-(test_lockstep_render_frames.h); nothing here runs X4."""
+(presentation/render/tests/test_render_frames.h); nothing here runs X4."""
 from pathlib import Path
 import importlib.util
 import sys
@@ -8,6 +8,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_native_gate_probe as probe
+from native_text import module  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 _SPEC = importlib.util.spec_from_file_location('check_gate_options', ROOT/'tools/dev/check_gate_options.py')
@@ -149,7 +150,7 @@ class RenderFpsOptionTests(unittest.TestCase):
         self.assertEqual(len(self.failures(self.BASE.split('\n', 1)[1]+'X4LAN_CONFIG.native_gate_render_fps = 60\n')), 1)
 
     def test_the_rule_reads_the_gate_and_probe_values(self):
-        source = (ROOT/'src/native/engine/lockstep_render_frames.h').read_text()
+        source = module(ROOT/'src/native/engine/presentation/render/render_frames.h')
         self.assertIn('#define RF_FPS_MAX 360u', source)
         self.assertIn('#define RF_STOP_REASON 182u', source)
         probe_source = probe.SOURCE

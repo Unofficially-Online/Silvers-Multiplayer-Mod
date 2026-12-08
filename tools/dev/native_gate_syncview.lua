@@ -99,6 +99,40 @@ function M.rate_of(text)
   return hz and {hz = tonumber(hz), slot = tonumber(slot), why = why} or nil
 end
 
+-- NGSYNC's busy field ('1:23', after held and rate; 8 Dec): {slot = seconds} of the players whose game told the relay it is
+-- inside a long step (the gate's step watch, NGBUSY): the relay holds them, up to 2 minutes, instead of dropping them.
+function M.busy_of(text)
+  local out = {}
+  for slot, value in pairs(pairs_of(text)) do
+    out[slot] = tonumber(value)
+  end
+  return out
+end
+
+-- The other player the game waits for because its game is busy now: (slot, seconds) or nil.
+function M.busy_other(view)
+  local sync = view.sync
+  if not sync or sync.age > M.STALE_S or not sync.busy then
+    return nil
+  end
+  local slot
+  for s in pairs(sync.busy) do
+    if s ~= view.slot and (not slot or s < slot) then
+      slot = s
+    end
+  end
+  return slot, slot and sync.busy[slot]
+end
+
+function M.busy_text(view)
+  local slot, seconds = M.busy_other(view)
+  if not slot then
+    return nil
+  end
+  return string.format('waiting for %s: its game is busy (%d s)',
+    tostring(view.names and view.names[slot] or ('Player ' .. slot)):sub(1, 24), seconds or 0)
+end
+
 -- What sets the step rate now, in words; nil without the dynamic step rate.
 function M.rate_text(view)
   local rate = view.sync and view.sync.age <= M.STALE_S and view.sync.rate
@@ -141,7 +175,8 @@ function M.parse(text)
   end
   return {age = age / 1000, count = tonumber(text:match('count=(%d+)')), compared = tonumber(f[1]),
     mismatches = tonumber(f[2]) or 0, first = tonumber(f[3]), diverged = f[4] == '1', digests = pairs_of(f[5]), rtt = rtt,
-    k = tonumber(f[7]), pilot = tonumber(f[8]), held = f[9] and M.shares(f[9]) or nil, rate = M.rate_of(f[10])}
+    k = tonumber(f[7]), pilot = tonumber(f[8]), held = f[9] and M.shares(f[9]) or nil, rate = M.rate_of(f[10]),
+    busy = f[11] and M.busy_of(f[11]) or nil}
 end
 
 -- The verdict line: (text, colour name).
@@ -175,6 +210,10 @@ function M.lines(view)
   local out = {}
   local text, color = M.verdict(view)
   out[#out + 1] = {label = 'Sync', text = text, color = color}
+  local busy = M.busy_text(view)
+  if busy then
+    out[#out + 1] = {label = 'Waiting', text = busy, color = 'text_warning'}
+  end
   local sync = view.sync
   out[#out + 1] = {label = 'Step', text = M.grouped(view.step) .. (sync and sync.compared and
     ('   compared ' .. M.grouped(sync.compared)) or '') .. '   game ' .. M.clock(view.game, true)}
@@ -257,7 +296,7 @@ function M.note_out(sync)
   end
 end
 
-function M.hz_now()   -- the step rate now (the dynamic step rate moves it: lockstep_tick_rate.h)
+function M.hz_now()   -- the step rate now (the dynamic step rate moves it: core/tick_rate.h)
   if M.cfg.native_gate_tick_dynamic and M.gate and type(M.gate.tick_now) == 'function' then
     local ok, hz = pcall(M.gate.tick_now)
     if ok and tonumber(hz) then
@@ -316,7 +355,7 @@ end
 -- values), and once a second the sums; every figure is a second's mean. M.perf.cost_us: what that takes per UI frame
 -- (SYNCVIEW_STATUS perf_us=), and it counts as the mod's own time.
 --
--- The step, on the main thread (gate.frame_timing, lockstep_gate_timing.h): wait + pace + frame + outside = the wall time
+-- The step, on the main thread (gate.frame_timing, core/gate_timing.h): wait + pace + frame + outside = the wall time
 -- per step (what 1000 / steps a second says). Busy = frame + outside, of it:
 --   pre      the gate before the step: join (X4's traffic and region passes are waited for), the rest is ours
 --   sim      the MoveWorker's step: the pathing join (gate.travel_determinism_status sum_join_*, of its wait the end spent
@@ -324,7 +363,7 @@ end
 --            (slot10_us), and all else X4 simulates, which only the stack sampler can split further
 --   other    busy - pre - sim: drawing and what runs beside nothing
 -- wait holds both the time kept free to run at the fixed rate and the wait for the other players (the in-between pictures
--- are drawn in it: lockstep_render_frames.h rf_boundary), so it is split by the rate: what a step took beyond the longer
+-- are drawn in it: presentation/render/render_frames.h rf_boundary), so it is split by the rate: what a step took beyond the longer
 -- of its slot (1000 / rate) and this PC's own work was spent on the others.
 -- Other players' own step times are not on the wire; the relay sends how long the game waited for each (NGSYNC held).
 M.HISTORY = 40                 -- seconds of the little graph
@@ -523,6 +562,10 @@ end
 
 -- Who sets the pace, in words: (text, colour name).
 function M.perf_verdict(view)
+  local busy = M.busy_text(view)
+  if busy then
+    return busy, 'text_warning'
+  end
   local now = M.perf.now
   if now.sps < 0.5 then
     return 'the game stands still', 'text_warning'

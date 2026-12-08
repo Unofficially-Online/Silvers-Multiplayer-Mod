@@ -1,0 +1,55 @@
+/* Research owner, Lua surface: gate.research_per_faction(1) arms the module before the first tick;
+ * gate.research_status(), gate.research_receipt() (the digest part or nil), gate.research_list(k) (slot k's
+ * research wares and the number of its blueprints). players/factions/research_owner.h.
+ * Turn on: native_gate_research_per_faction (on by default).
+ * History: docs/native/history/research_owner.md */
+
+/* ---- Arming ---- */
+
+static int lua_research_per_faction(lua_State *L) {
+    const double on = p_lua_tonumber(L, 1);
+    p_lua_pushnumber(L, accept_ui() && on == 1 && rsch_arm());
+    return 1;
+}
+
+/* ---- Status, receipt and a slot's list ---- */
+
+static int lua_research_status(lua_State *L) {
+    char out[512];
+    size_t n = accept_ui() ? rsch_status(out, sizeof(out)) : 0;
+    if (n) {
+        p_lua_pushlstring(L, out, n);
+    } else {
+        p_lua_pushnil(L);
+    }
+    return 1;
+}
+static int lua_research_receipt(lua_State *L) {
+    char out[1024];
+    size_t n = accept_ui() ? rsch_receipt(out, sizeof(out)) : 0;
+    if (n) {
+        p_lua_pushlstring(L, out, n);
+    } else {
+        p_lua_pushnil(L);
+    }
+    return 1;
+}
+static int lua_research_list(lua_State *L) {
+    const double slot = p_lua_tonumber(L, 1);
+    char out[4096];
+    unsigned count = 0;
+    uint64_t hash = 0;
+    if (accept_ui() && isfinite(slot) && floor(slot) == slot && slot >= 1 && slot <= PILOT_SLOTS &&
+        rsch_player((unsigned)slot) && rsch_read((unsigned)slot, &count, &hash, out, sizeof(out))) {
+        unsigned blueprints = 0;
+        p_lua_pushlstring(L, out, strlen(out));
+        if (rsch_read_blueprints((unsigned)slot, &blueprints, &hash, NULL, 0)) {
+            p_lua_pushnumber(L, blueprints);
+        } else {
+            p_lua_pushnil(L);
+        }
+        return 2;
+    }
+    p_lua_pushnil(L);
+    return 1;
+}

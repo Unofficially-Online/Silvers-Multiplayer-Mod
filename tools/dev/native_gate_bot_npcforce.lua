@@ -230,7 +230,7 @@ local function station_of(ctx,offer,client_digits)
  return context_of(ctx,client_digits,'station')
 end
 
--- Another player's talk is the world's one (lockstep_conversation_owner.h: one conversation at a time, its dialog on
+-- Another player's talk is the world's one (presentation/ui/replay/conversation_owner.h: one conversation at a time, its dialog on
 -- every client's screen): its owner's slot; nil when the talk is nobody's or this player's, or the gate has no owners.
 local function other_talk(ctx)
  local gate=ctx.tools and ctx.tools.gate

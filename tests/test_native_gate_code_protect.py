@@ -1,4 +1,4 @@
-"""Every VirtualProtect of the gate goes through lockstep_code_protect.h (a page that runs code keeps that right while
+"""Every VirtualProtect of the gate goes through x4/code_protect.h (a page that runs code keeps that right while
 writers, PAGE_READWRITE stub page installers included, come and go).
 
 Static checks: the wrapper's header comes right after the counting wrappers (no gate source before it changes a page's
@@ -6,39 +6,40 @@ protection), its macro is object-like (calls and the function's value both reach
 world-value helpers take VirtualProtect as a value), the freeze takes its lock before the first suspend and the thaw
 leaves it, and the probe writes CODE_PROTECT_STOP from ticklog.stopped, outside frame() (at LuaJIT's size limit). The
 wrapper's behaviour, two writers on one page while a third thread runs code there included, is the gate's own test
-(build_native_gate.py --test, test_lockstep_code_protect.h). Nothing here runs X4.
+(build_native_gate.py --test, x4/tests/test_code_protect.h). Nothing here runs X4.
 """
 from pathlib import Path
 import re
 import unittest
+from native_text import code  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 ENGINE = ROOT / 'src/native/engine'
-GATE = (ENGINE / 'lockstep_gate.c').read_text(encoding='utf-8')
-WRAPPER = (ENGINE / 'lockstep_code_protect.h').read_text(encoding='utf-8')
-PMATH = (ENGINE / 'lockstep_portable_math.h').read_text(encoding='utf-8')
+GATE = (ENGINE / 'core/gate.c').read_text(encoding='utf-8')
+WRAPPER = (ENGINE / 'x4/code_protect.h').read_text(encoding='utf-8')
+PMATH = (ENGINE / 'determinism/float/portable_math.h').read_text(encoding='utf-8')
 PROBE = (ROOT / 'tools/dev/native_gate_probe.lua').read_text(encoding='utf-8')
-TESTS = (ENGINE / 'test_lockstep_gate.c').read_text(encoding='utf-8')
+TESTS = (ENGINE / 'core/tests/test_gate.c').read_text(encoding='utf-8')
 
 
 class CodeProtectTest(unittest.TestCase):
     def test_first_after_the_counting_wrappers(self):
         includes = re.findall(r'^#include "([^"]+)"', GATE, re.M)
-        self.assertEqual(includes[:2], ['lockstep_mem_count.h', 'lockstep_code_protect.h'])
-        self.assertNotIn('VirtualProtect', (ENGINE / 'lockstep_mem_count.h').read_text(encoding='utf-8'))
+        self.assertEqual(includes[:2], ['diagnostics/mem_count.h', 'x4/code_protect.h'])
+        self.assertNotIn('VirtualProtect', (ENGINE / 'diagnostics/mem_count.h').read_text(encoding='utf-8'))
 
     def test_object_like_macro_last(self):
         lines = [line.strip() for line in WRAPPER.splitlines() if line.strip()]
         self.assertEqual(lines[-2:], ['#define VirtualProtect code_protect', '#endif'])
         self.assertEqual(WRAPPER.count('#define VirtualProtect'), 1)
-        self.assertIn('static BOOL WINAPI code_protect(LPVOID address,SIZE_T size,DWORD protect,PDWORD old)', WRAPPER)
-        self.assertIn('make_thunk_using(VirtualAlloc,VirtualProtect,', GATE)
+        self.assertIn(code('static BOOL WINAPI code_protect(LPVOID address,SIZE_T size,DWORD protect,PDWORD old)'), code(WRAPPER))
+        self.assertIn(code('make_thunk_using(VirtualAlloc,VirtualProtect,'), code(GATE))
 
     def test_freeze_holds_the_lock(self):
         freeze = PMATH[PMATH.index('static int pmath_freeze(void)'):]
         freeze = freeze[:freeze.index('\n}\n') if '\n}\n' in freeze else freeze.index('\r\n}\r\n')]
         self.assertLess(freeze.index('cprot_enter();'), freeze.index('SuspendThread('))
-        self.assertIn('static void pmath_thaw(void) {pmath_resume();cprot_leave();}', PMATH)
+        self.assertIn(code('static void pmath_thaw(void) {pmath_resume();cprot_leave();}'), code(PMATH))
 
     def test_stop_row_outside_frame(self):
         stopped = PROBE.index('function ticklog.stopped(reason)')
@@ -49,7 +50,7 @@ class CodeProtectTest(unittest.TestCase):
         self.assertIn('METHOD(code_protect_status);', GATE)
 
     def test_gate_test_runs_it(self):
-        self.assertIn('#include "test_lockstep_code_protect.h"', TESTS)
+        self.assertIn('#include "x4/tests/test_code_protect.h"', TESTS)
         self.assertIn('    test_code_protect();', TESTS)
 
 

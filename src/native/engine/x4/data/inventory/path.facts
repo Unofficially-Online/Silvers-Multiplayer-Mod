@@ -1,0 +1,588 @@
+# GENERATED from the reshape inventory (names.tsv) by tools/dev/native_x4_names.py --write-data.
+# Edit names in the inventory or tell x4gen; a section here continues the one of that name in data/.
+
+class agent
+function path_agent_set_flight_control_model  0xe87cf0  status=proposed  -- pin, whole
+const rotation_tail_registers  0x0  status=proposed  -- registers r8=rdi r9=r13; rotation forward stub: at its X4 site the Agent is in RDI and the movement XML in R13
+const result_bank_size  0x60  status=proposed  -- one result bank
+const request_queue_entry_size  0x90  status=proposed  -- bytes of one request queue entry
+const flight_params_size  0x140  status=proposed  -- bytes of the agent's flight parameter block (agent +0x340) the request rows dump
+const flight_parameter_copy_size  0x19c  status=proposed  -- what the slot copy 0xe84970 copies
+const flight_parameter_slot_size  0x1a0  status=proposed  -- slots at Agent + 0x1a0 x selector
+const navigation_agent_state_banks_size  0x340  status=proposed  -- both state banks copied (2 x 0x1a0)
+field own_flight_parameters  0x340  status=proposed  -- the third slot, own copy
+field flight_limits  0x364  status=proposed  -- eight floats from Agent +0x364: the flight limits the Steering clamp reads (forward, reverse, x, y, three angular)
+const flight_flags  0x4d0  status=proposed  -- flag bytes +0x4d0..+0x4d3, +0xf33 retarget, +0xf5e, +0xf5f, +0xf77, +0xf79, +0xf7a
+const navigation_agent_parameters_size  0x4e0  status=proposed  -- bytes copied from the Agent's start as its parameters (our snapshot size, not X4's)
+field navigation_agent_state  0x4e0  status=proposed  -- start of the Agent state block copied (0x5f0 bytes)
+field load_time  0x658  status=proposed  -- a time each load sets
+field path  0x6a8  status=proposed  -- the agent's FlightPoint vector begin/end (+0x6a8, +0x6b0)
+field pending_waypoints  0x6c0  status=proposed  -- waypoints not applied yet
+field navigation_agent_probe_due  0xac0  status=proposed  -- obstacle-probe deadline and the byte after it (9 bytes copied)
+field navigation_agent_state_banks  0xad0  status=proposed  -- the Agent's two state banks
+field result_banks  0xe10  status=proposed  -- two result banks by pathing selector
+field navigation_agent_component  0xef0  status=proposed  -- the ship whose Agent it is
+const route_ids  0xef8  status=proposed  -- IDs compared with the waypoints: +0xef8, +0xf08, +0xf48, +0xf60
+field navigation_agent_flight_model  0xf10  status=verified  -- the Agent's flight model
+field led_group  0xf18  status=proposed  -- the group it leads (members at +0x48)
+field formation  0xf20  status=proposed  -- the formation it follows
+field travel_post_time  0xf38  status=proposed  -- last travel mode post
+field travel_decision_time  0xf40  status=proposed  -- last travel mode decision
+const route_bytes  0xf5c  status=proposed  -- bytes from the first waypoint: +0xf5c, +0xf5d, +0xf74..+0xf76, +0xf7b
+field route_word  0xf70  status=proposed  -- word the follower defaults
+field entity_is_player  0xf79  status=proposed  -- Agent +0xf79: flown by a player (byte)
+field solver  0xf80  status=proposed  -- the Agent's motion solver
+
+class agent_group
+field members  0x48  status=proposed  -- member vector
+
+class agent_load
+function fn_47f730  0x47f730  status=proposed  -- pin, 320 bytes: holds the tail jump
+pin rotation_tail_word  0x47f820  len=0x10  in=fn_47f730  status=proposed  -- pin of the 16-byte word
+function fn_47f870  0x47f870  status=proposed  -- pin, 135 bytes
+function fn_47f8f7  0x47f8f7  status=proposed  -- pin, 16 bytes
+site rotation_tail_word_47f820  0x47f820  in=fn_47f730  status=proposed  -- 16-byte word CASed (rel32 at +9) (ROTATION_TAIL_WORD)
+site rotation_tail_site  0x47f828  in=fn_47f730  kind=jump  target=0x49cbb0  status=proposed  -- tail jmp to the rotation reader inside fn 0x47f730 (+0xf8) (ROTATION_TAIL_SITE)
+
+class agent_node
+field pathing_agent_node_ship_id  0x20  status=audited  -- tree node key: the ship ID
+field pathing_agent_node_agent  0x28  status=audited  -- tree node value: the agent
+
+class follow_behaviour
+site exact_reciprocal_window_ed6186_site  0xed6186  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::Path::FollowBehaviour::vfunc19 +0x56
+site exact_reciprocal_window_ed61d4_site  0xed61d4  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::Path::FollowBehaviour::vfunc19 +0xa4
+site exact_reciprocal_window_ed62b5_site  0xed62b5  status=proposed  -- rsqrtss + copy in U::Path::FollowBehaviour::vfunc19 +0x185
+site exact_reciprocal_window_ed62e1_site  0xed62e1  status=proposed  -- rsqrtss + copy in U::Path::FollowBehaviour::vfunc19 +0x1b1
+
+class formation
+function propagate_orders  0xe99950  status=proposed  -- sha256=6506eb284dadbee28369fd0ac239247762354dd0f2f028391aa9e2738be665b7; SHA of 0x41d bytes
+function get_target_position_for_wingman  0xe99d70  status=proposed  -- sha256=167ea3707c777eceb78653d1b7b4728b73e2c85b1a0513e956d8d6e95ba7435b; SHA
+field members  0x48  status=audited  -- the members' Agent vector {begin, end}; the leader first
+field shape  0x60  status=proposed  -- the formation's shape
+const get_target_position_for_wingman_size  0xa95  status=proposed  -- function size
+
+class move_worker
+function run  0xef4400  status=audited  -- pin of U::MoveWorker::Run, 1457 bytes
+pin run_gravidar_publish_call_pin  0xef45d0  len=0x20  in=run  status=proposed  -- 32 bytes of MoveWorker::Run around the publish call, pinned
+pin frame_start_wait  0xef45de  len=0x17  in=run  status=proposed  -- pin 0x17 bytes: the frame-start wait
+pin mass_traffic_kick  0xef4777  len=0x5d  in=run  status=proposed  -- pin 0x5d bytes: the mass traffic kick
+pin region_kick  0xef47d4  len=0x6a  in=run  status=proposed  -- pin 0x6a bytes: the region kick
+const frame_scratch_bytes  0x50  status=proposed  -- RMID_SCRATCH_BYTES
+site run_gravidar_publish_call_site  0xef45d8  in=run  status=proposed  -- 8-byte word in MoveWorker::Run (+0x1d8) holding the publish call's rel32 at +2 (call ends at 0xef45de); CAS'd to thunk slot 704
+const run_gravidar_publish_call_end  0xef45de  status=proposed  -- end of the publish call (rel32 base)
+const run_start_wait_site  0xef45ea  status=proposed  -- wait for g_semSimStart (comment only)
+site frame_start_wait_call  0xef45ea  in=run  status=proposed  -- MoveWorker::Run frame start: call [WaitForSingleObject] (g_semSimStart)
+site pathing_release  0xef4609  in=run  status=proposed  -- pinned 24 bytes from 0xef4609
+site pathing_release_ef4610  0xef4610  in=run  status=proposed  -- MoveWorker::Run's 16-byte word holding the pathing pass release call (path experiment: rel32 to thunk+32)
+const run_path_release_site  0xef4614  status=proposed  -- ReleaseSemaphore of the pathing kick; seed_rng writes the frame seed here (comment only)
+site run_frame_start_site  0xef461a  in=run  kind=call  target=0x14b8e20  status=verified  -- MoveWorker: game time sync, scratch, camera pre-pass; pinned, 0x67 bytes
+site run_vbi_dispatch_site  0xef4681  in=run  kind=load  modrm=0x3d  target=0x6cf1570  status=verified  -- MoveWorker: slots 0..16, a NULL entry skipped; pinned, 62 bytes (render_rng pins 64 bytes here)
+const run_null_slot_skip_site  0xef469b  status=proposed  -- a NULL VBI entry is skipped (comment only)
+site run_sound_step_site  0xef46bf  in=run  kind=load  modrm=0x0d  target=0x391bd78  status=verified  -- MoveWorker: sound step only on a later game time; pinned, 28 bytes
+site frame_end_release_call  0xef4771  in=run  status=proposed  -- MoveWorker frame end: call [ReleaseSemaphore] (g_semSimDone)
+global instance  0x38f4ee8  status=verified  -- RMID_MOVEWORKER: g_MoveWorker pointer
+global frame_scratch  0x391d150  status=verified  -- RMID_SCRATCH: 5 x 16 bytes zeroed before the camera pre-pass
+global sem_sim_done  0x3d79108  status=audited  -- g_semSimDone
+global sem_sim_start  0x3d79150  status=audited  -- g_semSimStart
+
+class nav_beacon
+function on_touch  0x6b6600  pin=0  status=proposed  -- U::NavBeacon vtable slot 539 (the collision report handler; the take test); pinned 0x33e bytes
+site on_touch_sound_call  0x6b67f0  kind=call  target=0x14e8ec0  status=proposed  -- its "collect_drop" call of 0x14e8ec0
+global vtable  0x2b3cf48  status=verified  -- vtable of U::NavBeacon
+site vtable_touch_slot  0x2b3e020  status=proposed  -- U::NavBeacon vtable slot 539 entry
+
+class nav_config
+field cell_size  0xc  status=proposed  -- the static nav config's cell size (tile size at +4, cells)
+
+class nav_context
+function on_nav_helper  0x6b8550  pin=0  status=proposed  -- NavContext vfunc 454: posts NPCSlotsValidatedEvent to the interior and its station (comment)
+global vtable  0x2b3f228  status=verified  -- vtable of U::NavContext
+
+class nav_graph
+function search  0x108cc00  pin=0  status=proposed  -- X4's nav graph search (pinned 3396); its 7-byte entry becomes a jump only under the watch
+function search_loop  0x108f2a0  pin=0  status=proposed  -- its A* loop (pinned 2231), the only caller at 0x108d24a
+field search_loop_frame_limit  0x1c8  status=audited  -- [rbp+0x1c8]: the limit argument in the loop's frame
+const search_call_536530_a  0x53b8ba  status=proposed  -- call of the search (in 0x536530)
+const search_call_536530_b  0x53b916  status=proposed  -- call of the search (in 0x536530)
+const search_call_579520_a  0x579802  status=proposed  -- call of the search (in 0x579520)
+const search_call_579520_b  0x57983a  status=audited  -- call of the search (in 0x579520)
+const search_call_8b2a90  0x8b2ca8  status=proposed  -- call of the search (in 0x8b2a90)
+const search_call_a32ff0  0xa33a83  status=proposed  -- call of the search (in 0xa32ff0, 0.01 s)
+const search_call_route_calculator  0xebe0b3  status=proposed  -- call of the search (in the route calculator 0xebdd10)
+const search_call_dock_path_r  0xecc808  status=proposed  -- the steering model's dock path job, radius r
+const search_call_dock_path_r2  0xecc849  status=audited  -- the dock path job, radius r/2
+const search_call_dock_path_r3  0xecc887  status=proposed  -- the dock path job, radius r/3
+site search_resume  0x108cc07  in=search  status=audited  -- entry + 7: where the trampoline continues
+site search_loop_clock_start  0x108f44b  in=search_loop  status=proposed  -- ff 15 disp32: call [QueryPerformanceCounter] at the loop's start; disp32 re-pointed
+const search_loop_limit_load  0x108f47c  status=proposed  -- the limit's load (9 bytes compared: movsd xmm9,[rbp+0x1c8])
+site search_loop_clock_step  0x108f4ab  in=search_loop  status=proposed  -- ff 15 disp32: the same before every node; disp32 re-pointed
+const search_loop_tick_scale  0x108f4d5  status=proposed  -- mulsd xmm0,[rip+d] by the seconds per tick (4 bytes compared, target checked)
+global no_path  0x2cbf01c  status=verified  -- -1.0: the result for no path (comment)
+global unlimited  0x2cbf088  status=verified  -- -0.9999: a limit at or below it is no limit (comment)
+
+class nav_helper
+function remove_agent  0x10869d0  status=proposed  -- pin 0xd1 bytes sha 6a68eb9a6b9a4e11...
+rva set_agent_position  0x1086e60  status=proposed  -- comment only: npos = place for the agent at an index
+field crowd  0x10  status=proposed  -- the walkable nav helper's dtCrowd pointer
+field time  0x18  status=proposed  -- the helper record's game time (the builder thread's TLS time)
+field lock  0x20  status=proposed  -- the helper record's navmesh lock (tile swaps run under it); +0 the navmesh
+
+class nav_mesh
+field max_tiles  0x30  status=proposed  -- dtNavMesh max tiles
+field tiles  0x50  status=proposed  -- dtNavMesh tile array (0x68 bytes each)
+field salt_bits  0x58  status=proposed  -- salt, tile and poly bit counts at +0x58, +0x5c, +0x60
+
+class nav_mesh_cache
+function walkable_nav_helper  0x75b300  status=proposed  -- pin 0xc5 bytes sha f287a6f384bf2874...
+function request_helper  0x75b3d0  pin=0  status=proposed  -- (object): asks the cache for the object's interior nav helper (comment)
+function thread_loop  0x1087810  pin=0  status=proposed  -- vfunc 1 of the secondary vtable: the cache's thread (pinned with its three sites)
+function frame_update  0x1087d90  pin=0  status=proposed  -- vfunc 1 (primary vtable): clears and swaps the busy sets (pinned)
+function request  0x1087df0  pin=0  status=proposed  -- (cache, id, 1, priority): puts the ID into one of four priority sets (comment)
+function unregister  0x1088050  pin=0  status=proposed  -- unlinks and frees rebuild list entries; our merge does the same (comment)
+function clear  0x1088360  pin=0  status=proposed  -- the cache clear of a world reset: takes the build lock (comment)
+function gather  0x1088940  pin=0  status=proposed  -- (&object, &parts, &bounds, &obstacles, config): copies everything a build reads (pinned)
+function build_tile  0x108a0f0  pin=0  status=proposed  -- (x, z, ..., &size, &parts, &rcConfig, ...): one Recast tile in private memory (pinned)
+function regenerate  0x108adb0  pin=0  status=proposed  -- (cache, id, params): rebuilds the tiles under a box into the published navmesh (pinned)
+function generate  0x108bb90  pin=0  status=proposed  -- (cache, id): builds an object's nav helper and publishes it (pinned)
+function publish  0x108c800  pin=0  status=proposed  -- (cache, id, record): publishes the helper in the map and posts NavHelperGeneratedEvent (pinned)
+function is_busy  0x108ca70  pin=0  status=proposed  -- (cache, id): the ID is in one of the frame's busy sets (pinned)
+field build_lock  0x30  status=verified  -- the build lock both builds take (one build in flight); also the gathered bounds' size
+const set_stride  0x40  status=proposed  -- bytes between the four priority sets
+field semaphore  0x58  status=audited  -- cache+0x58: released once per request
+field running  0x60  status=verified  -- byte: the thread runs while set; cleared only by the cache's shutdown
+field helpers_lock  0xa0  status=audited  -- the lock of the cache's helpers map (+0xd0)
+field helpers  0xd0  status=verified  -- map head of helpers by object ID; root at head+8
+field busy_lock  0x148  status=verified  -- the busy sets' lock (comment)
+field busy  0x170  status=verified  -- the busy set requests fill (comment)
+field busy_previous  0x1b0  status=verified  -- the busy set the frame update clears and swaps with +0x170 (comment)
+field requests_lock  0x1f0  status=audited  -- CRITICAL_SECTION of the four priority sets and the rebuild list
+field set0_count  0x248  status=audited  -- size of priority set 0 (the player's own container); sets every 0x40
+field set1_count  0x288  status=audited  -- size of priority set 1
+field set2_count  0x2c8  status=audited  -- size of priority set 2
+field set3_count  0x308  status=audited  -- size of priority set 3
+field rebuild_list  0x320  status=audited  -- the rebuild list's head node (node: next, prev, id +0x10, box +0x20)
+field rebuild_list_size  0x328  status=audited  -- number of entries in the rebuild list
+field wanted  0x330  status=verified  -- the publish stores into the map only if the ID is still wanted here (comment)
+const thread_run_test  0x10878b3  status=proposed  -- the thread loop's test of the run flag (comment)
+site thread_call_wait  0x10878d9  in=thread_loop  status=proposed  -- the thread's import call of WaitForSingleObject (ff 15 disp32): disp points at our pointer cell
+const thread_call_wait_displacement  0x10878db  status=proposed  -- the wait call's displacement bytes 0x10878db..0x10878de (one 16-byte block)
+site thread_call_generate  0x108793c  in=thread_loop  kind=call  target=0x108bb90  status=proposed  -- the thread's call of the generate (e8; its displacement crosses a 16-byte block)
+site thread_call_regenerate  0x1087a76  in=thread_loop  kind=call  target=0x108adb0  status=proposed  -- the thread's call of the rebuild (e8)
+const thread_emptiness_test  0x1087adb  status=proposed  -- where the thread reads the five sizes (comment)
+const run_flag_test  0x1087d25  status=proposed  -- another test of the run flag (comment)
+const request_mark_busy  0x1087fbb  status=proposed  -- a request that adds its ID also puts it into the busy set (comment)
+site gather_call_bounds  0x1088bf6  in=gather  status=proposed  -- the gather's call [rax+0x14c0] of a component's bounds, once a component (the watch's hook)
+site gather_call_published_pose  0x1088c5d  in=gather  status=audited  -- site 9: the gather's link of a component to the object (e8; crosses a 16-byte block)
+site gather_call_part_pose  0x1088ff2  in=gather  status=proposed  -- site 10: the gather's animated part (e8)
+site regenerate_call_gather  0x108b031  in=regenerate  kind=call  target=0x1088940  status=proposed  -- site 4: the rebuild's gather (e8)
+site regenerate_call_tile  0x108b562  in=regenerate  kind=call  target=0x108a0f0  status=proposed  -- site 7: the rebuild's tile (e8; taken in 'async')
+site regenerate_call_post  0x108b65f  in=regenerate  status=audited  -- site 8: the rebuild's event post (e8)
+site generate_call_gather  0x108bda7  in=generate  kind=call  target=0x1088940  status=proposed  -- site 3: the generate's gather (e8)
+site generate_call_tile  0x108c2c5  in=generate  kind=call  target=0x108a0f0  status=proposed  -- site 6: the generate's tile (e8; timing)
+site generate_call_publish  0x108c628  in=generate  kind=call  target=0x108c800  status=proposed  -- site 5: the generate's publish (e8)
+global instance  0x6cf21f8  status=audited  -- AI::NavMeshCache * (walkable nav helpers by object ID)
+
+class nav_mesh_gather
+field part_bounds  0x60  status=proposed  -- a gathered part's geometry bounds (+0x60 and +0x70, x y z each)
+const obstacle_size  0x70  status=proposed  -- one gathered obstacle: six vectors and a float at +0x60
+field part_extra  0x80  status=proposed  -- a gathered part's float +0x80; also the stride of a component's view-cache banks
+const part_size  0x90  status=audited  -- one gathered part: geometry +0, transform rows +0x10..+0x50, kind +0x50, bounds +0x60/+0x70, float +0x80
+
+class nav_mesh_link
+const size  0xc  status=proposed  -- bytes per dtLink: +0 ref, +4 next, +8 edge
+
+class nav_mesh_poly
+const size  0x20  status=proposed  -- bytes per dtPoly: +0 first link, +4 verts[6], +0x10 neis[6], +0x1c flags, +0x1e vertex count
+
+class nav_mesh_query
+function move_along_surface  0x15138a0  pin=0  status=proposed  -- dtNavMeshQuery::moveAlongSurface, called by address under the helper's lock
+
+class nav_mesh_rebuild_node
+field id  0x10  status=proposed  -- a rebuild list node's object ID (node +0 next, +8 prev)
+field box  0x20  status=proposed  -- a rebuild list node's box (half extents +0, centre +0x10)
+const size  0x50  status=proposed  -- bytes of a rebuild list node (the sized delete)
+
+class nav_mesh_tile
+const size  0x68  status=proposed  -- bytes per dtMeshTile: +0 salt, +8 header, +0x10 polys, +0x18 verts, +0x20 links
+
+class nav_octree
+function invalidate  0x75b130  pin=0  status=proposed  -- drops an object's octrees and pending requests; outside app state 4 adds it to the invalidated set (comment)
+function request  0x75b280  pin=0  status=proposed  -- the octree creation request (comment); its tail jump 0x75b2f2 is a site
+field origin  0x10  status=proposed  -- origin (start of the hashed header)
+const hashed_header_size  0x15  status=proposed  -- header bytes hashed with the depth byte (also the size of the compared call blocks)
+field cell_size  0x20  status=proposed  -- cell size (hashed in the content digest)
+field cells  0x28  status=proposed  -- the 12-byte cells: begin (end at +0x30)
+field cells_end  0x30  status=proposed  -- the cells' end
+field depth  0x40  status=proposed  -- depth byte (hashed in the content digest)
+site request_call_cache_request  0x75b2cd  in=request  kind=call  target=0x1092870  status=proposed  -- the creation request's call of the cache's request (e8)
+site request_tail_request  0x75b2e5  in=request  status=audited  -- the creation request's tail jump into the cache's request (e9)
+site request_tail_invalidate  0x75b2f2  in=request  kind=jump  target=0x75b130  status=proposed  -- the creation request's tail jump into the invalidation (e9; 'tail')
+
+class nav_octree_builder
+function make  0x1094100  pin=0  status=proposed  -- NavOctreeBuilder: makes the octree's levels and returns the new octree (pinned)
+
+class nav_octree_cache
+function pop  0x1092010  pin=0  status=proposed  -- (cache, &flag): takes the lowest requested ID from the request sets (pinned)
+function thread_loop  0x1092190  pin=0  status=proposed  -- the builder thread's loop: pop, build, retry (pinned with its three calls)
+function swap_invalidated  0x10922a0  pin=0  status=proposed  -- vfunc 1: swaps the invalidated sets each frame (pinned)
+function lookup  0x1092300  pin=0  status=proposed  -- (cache, &out, object, flag, ask): the published octree with a reference; a miss requests it when ask (pinned)
+function request  0x1092870  pin=0  status=proposed  -- (cache, id, flag): puts the ID into a request set and releases the semaphore (pinned)
+function build  0x1093000  pin=0  status=audited  -- (cache, id, flag): builds and publishes one octree under the build lock; 0 while the object is in the invalidated sets (pinned)
+function find_by_root  0x1093e60  pin=0  status=proposed  -- the root-keyed octree already made (maps +0xa0/+0x120); a build that finds one builds nothing (pinned)
+field build_lock  0x30  status=proposed  -- CRITICAL_SECTION the builds run under (the join's inline builds take it too)
+field semaphore  0x58  status=proposed  -- released by a request (comment)
+field maps_lock  0x78  status=verified  -- the published maps' lock (comment)
+field by_root  0xa0  status=verified  -- published octrees by root, flag 0 (flag 1 at +0x120; comment)
+field by_object  0xe0  status=verified  -- published octrees by object ID, flag 0 (flag 1 at +0x160; comment)
+const lookup_ask_byte  0xff  status=proposed  -- the lookup's ask argument is a bool: only its low byte counts
+field by_root_flag1  0x120  status=verified  -- published octrees by root, flag 1 (comment)
+field by_object_flag1  0x160  status=verified  -- published octrees by object ID, flag 1 (comment)
+field invalidated  0x260  status=verified  -- the invalidated set a build checks (the other at +0x2a0; swapped each frame)
+field invalidated_next  0x2a0  status=verified  -- the second invalidated set (comment)
+field requests_lock  0x2e0  status=audited  -- CRITICAL_SECTION of the request sets (taken after our lock, as the pops do)
+field requests  0x310  status=verified  -- request set of flag 0 (std::set of IDs)
+field requests_count  0x338  status=verified  -- number of IDs in the flag 0 set (the set's +0x28)
+field requests_flag1  0x350  status=verified  -- request set of flag 1
+field requests_flag1_count  0x378  status=verified  -- number of IDs in the flag 1 set
+site thread_call_pop_a  0x1092233  in=thread_loop  kind=call  target=0x1092010  status=proposed  -- thread loop: first call of the pop (e8)
+site thread_call_build  0x1092250  in=thread_loop  kind=call  target=0x1093000  status=verified  -- thread loop: call of the build (e8)
+site thread_call_pop_b  0x1092265  in=thread_loop  kind=call  target=0x1092010  status=proposed  -- thread loop: second call of the pop (e8)
+site lookup_call_request  0x1092462  in=lookup  kind=call  target=0x1092870  status=proposed  -- the lookup's request on a miss (e8)
+site build_call_find_by_root  0x10931c0  in=build  kind=call  target=0x1093e60  status=proposed  -- the build's call of the root-keyed lookup (e8)
+site build_call_make  0x1093308  in=build  kind=call  target=0x1094100  status=proposed  -- the build's call of NavOctreeBuilder: the new octree (e8)
+global instance  0x6cf19f8  status=audited  -- AI::NavOctreeCache* (the singleton that builds object octrees on its own thread)
+
+class nav_point
+const size  0x60  status=proposed  -- U::NavPoint
+global vtable  0x2ae9380  status=verified  -- vtable of U::NavPoint
+
+class nav_spline_calculator
+const request_box_return  0xec0db8  status=proposed  -- the request routine's query box (pathing job) (route view)
+const sweep_sphere_return  0xecc728  status=proposed  -- the sweep test's query sphere (pathing job) (route view)
+
+class navigation_agent
+function is_linear_model  0xe848c0  status=proposed  -- SHA-256 pin of its first 0x2e bytes on 9.00
+pin construct  0xe85368  len=0x550  status=proposed  -- nav layout pin from +8 of 0xe85360 (a creation hook owns the first eight bytes)
+pin constructor_tail  0xe85772  len=0x22  status=proposed  -- fingerprint, 34 bytes: the constructor's tail ends at +0xf88
+function switch_zone  0xe88160  status=proposed  -- SHA-256 pin of its 4760 bytes (0e48033b...)
+function follow_waypoints  0xe8c380  pin=0x14aa  status=proposed  -- SHA-256 pin of its first 0x14aa bytes on 9.00
+function update_part_e8d850  0xe8d850  status=proposed  -- SHA-256 pin of its 1892 bytes (e32a6ed0...)
+function update_part_e8dfc0  0xe8dfc0  status=proposed  -- SHA-256 pin of its 4180 bytes (3ceb3030...)
+pin update_tail  0xe8f020  len=0x22d  status=proposed  -- SHA-256 pin of its first 0x22d bytes on 9.00
+function update  0xe8f250  status=audited  -- nav layout pin, whole
+pin travel_block  0xe9189d  len=0x59  in=update  status=proposed  -- fingerprint, 89 bytes: the travel decision block
+function prepare_solver  0xe95fb0  pin=0x800  status=proposed  -- SHA-256 pin of its first 2048 bytes (c72b4932...)
+pin allocation_size_site  0xeac5d0  len=0x12  status=proposed  -- fingerprint, 18 bytes: the 0xf90-byte agent allocation
+rva construct_random_return  0xe85531  status=proposed  -- return address of the FloatState call in the Agent constructor
+function pathing_hierarchy_walk  0xe8a110  pin=0  status=proposed  -- the pathing code's hierarchy walk (matrix, velocity, &a, &b) (pinned 0x383)
+function queue_waypoint_events  0xe8f020  pin=0  status=audited  -- queues the agent's approaching and arrived waypoint events
+function update_avoidance  0xe91e60  pin=0  status=proposed  -- Agent::UpdateAvoidance (comment)
+function live_velocity  0xeadc70  pin=0  status=proposed  -- reads a target's live velocity (comment)
+field parameters  0x0  status=proposed  -- first parameter slot, 416 bytes from the Agent's start
+const is_linear_model_size  0x2e  status=proposed  -- pinned bytes of navigation_agent_is_linear_model
+const limits_size  0x60  status=proposed  -- bytes of the Agent's limits copied
+const path_entry_size  0x90  status=proposed  -- bytes of one path entry
+const switch_zone_temp_zone_request_size  0xdf  status=proposed  -- compared length (223 bytes)
+const state_bank_size  0x1a0  status=proposed  -- one pathing-state bank
+const update_temp_zone_request_size  0x1f5  status=proposed  -- compared length (501 bytes)
+const update_tail_size  0x22d  status=proposed  -- pinned bytes of navigation_agent_update_tail
+field limits  0x340  status=audited  -- the update's limits (0x140 bytes read)
+const command_block_size  0x400  status=proposed  -- AGCB block bytes
+const parameter_slots_size  0x540  status=proposed  -- the Agent's first 0x540 bytes: three 0x1a0 flight parameter slots
+const construct_size  0x558  status=proposed  -- pinned length, 1368 bytes
+field path_first  0x6a8  status=audited  -- first path vector {begin +0x6a8, end +0x6b0}
+field path_second  0x6c0  status=proposed  -- second path vector {begin +0x6c0, end +0x6c8}
+field commands  0x6e0  status=proposed  -- command block
+const update_part_e8d850_size  0x764  status=proposed  -- pinned length, 1892 bytes
+const prepare_solver_size  0x800  status=proposed  -- pinned length, 2048 bytes
+field dock_ids  0xa90  status=audited  -- the dock's ID at +0xa90 + read bank * 8
+field approach  0xaa0  status=audited  -- the approach vector at +0xaa0 + bank*0x10
+field probe_due  0xac0  status=proposed  -- obstacle-probe deadline (comment)
+field probe_enabled  0xac8  status=proposed  -- agent+0xac8 (dock branch input)
+field state_banks  0xad0  status=audited  -- the Agent's two pathing-state banks (0x1a0 each)
+field bank_path_point_count  0xb90  status=audited  -- the count of 0x90-byte path points in pathing bank 0 (+ bank * 0x1a0)
+field parameters_e10  0xe10  status=proposed  -- flight parameters
+field pending  0xed0  status=proposed  -- two 16-byte pending entries
+field component  0xef0  status=audited  -- the ship whose Agent it is (registry owner; path_transforms names it)
+field flight_model  0xf10  status=audited  -- the Agent's flight model (+0xf10)
+field formation  0xf20  status=audited  -- the Agent's formation (NULL: none); travel_determinism's row calls +0xf20 formation_leader
+field travel_throttle  0xf40  status=proposed  -- travel decisions throttled to 1 s or 5 s (comment)
+field avoid_flags  0xf5c  status=proposed  -- two avoidance flags +0xf5c/+0xf5d of the flight behaviour
+field waypoint_travel_flag  0xf7b  status=proposed  -- the leader's waypoint flag, rewritten by the leader's own update (comment)
+field motion_solver  0xf80  status=proposed  -- the Agent's motion solver (NSOLV_AGENT_BLOCK)
+field padding  0xf88  status=proposed  -- allocation padding after the last field (+0xf80) of the 0xf90-byte agent
+const update_part_e8dfc0_size  0x1054  status=proposed  -- pinned length, 4180 bytes
+const switch_zone_size  0x1298  status=proposed  -- pinned length, 4760 bytes
+const follow_waypoints_size  0x14aa  status=proposed  -- pinned bytes of navigation_agent_follow_waypoints
+const update_size  0x2975  status=proposed  -- pinned length, 10613 bytes
+site switch_zone_temp_zone_request  0xe8905c  in=switch_zone  status=proposed  -- the zone switch's same request block (compared, not patched)
+const switch_zone_temp_zone_create_call  0xe890a1  status=proposed  -- the zone switch's create=1 call (comment)
+const switch_zone_temp_zone_create_return  0xe890a6  status=proposed  -- return address of the zone switch's create=1 request
+const switch_zone_temp_zone_find_call  0xe89131  status=proposed  -- the zone switch's create=0 call (comment)
+const switch_zone_temp_zone_find_return  0xe89136  status=proposed  -- return address of the zone switch's create=0 request
+site pathing_hierarchy_walk_call_next  0xe8a221  in=pathing_hierarchy_walk  kind=call  target=0x3dde10  status=proposed  -- site 'walk': the walk's call up to the next agent
+site pathing_hierarchy_walk_call_end  0xe8a416  in=pathing_hierarchy_walk  kind=call  target=0x3dde10  status=proposed  -- site 'walk_end': up to the common ancestor
+const update_point_space_setup  0xe8d5dc  status=proposed  -- argument setup (0x18 pinned)
+site point_space_transform_call  0xe8d5ea  in=follow_waypoints  status=audited  -- the agent step's call of get_transform_in_space for a point
+site update_temp_zone_request  0xe91051  in=update  status=proposed  -- Agent_UpdatePathing's request block: slot test, create=1, store, create=0 (compared, not patched)
+const update_temp_zone_grant_block  0xe9108a  status=proposed  -- the winning job's create=1 request under the slot lock, to 0xe911d7 (comment)
+const update_temp_zone_create_call  0xe910a1  status=proposed  -- Agent_UpdatePathing's create=1 call (comment)
+const update_temp_zone_create_return  0xe910a6  status=proposed  -- return address of Agent_UpdatePathing's create=1 request
+const update_temp_zone_store_addref  0xe911a9  status=proposed  -- the reference a slot store takes, to 0xe911bd (comment)
+const update_temp_zone_find_call  0xe9123c  status=proposed  -- Agent_UpdatePathing's create=0 call (comment)
+const update_temp_zone_find_return  0xe91241  status=proposed  -- return address of its create=0 request
+site update_formation_reads  0xe9189d  in=update  status=proposed  -- Agent_UpdatePathing's formation reads +0xf20, +0x48 (compared; travel_snapshot pins it too)
+site update_leader_travel_read_word  0xe918d0  in=update  status=proposed  -- aligned word whose byte 7 is the low byte of the disp32 (0xf7b -> 0xf88) of the wingman's leader-flag read at 0xe918d5
+const update_leader_flag_read  0xe918d5  status=proposed  -- a wingman reads its leader's waypoint flag here (comment)
+const agent_space_setup  0xe94835  status=proposed  -- argument setup (0x12 pinned)
+site fn_e93fd0_call_agent_space  0xe94842  kind=call  target=0x3dde10  status=proposed  -- site 'agent_space': 0xe93fd0's agent space
+const prepare_solver_allocate  0xe96023  status=proposed  -- its allocation call (comment)
+const prepare_solver_construct  0xe9603c  status=proposed  -- its constructor call (comment)
+const wingman_target_setup  0xe9a707  status=proposed  -- argument setup (0x11 pinned)
+site wingman_target_call  0xe9a713  in=formation.get_target_position_for_wingman  kind=call  target=0x3dde10  status=proposed  -- site 'formation': GetTargetPositionForWingMan
+site update_flight_call_solve  0xec92c0  in=steering_flight_control_model.step  kind=call  target=0x1197fe0  status=verified  -- the Steering step's call of the motion solver (e8 rel32; the rel32 is swapped)
+const update_flight_return_solve  0xec92c5  status=proposed  -- return address after the flight update's solver call (0xec7200 + 0x20c5)
+
+class navigation_command_block
+field probe_due  0x3e0  status=proposed  -- obstacle probe due
+field probe_enabled  0x3e8  status=proposed  -- obstacle probe enable
+
+class navigation_probe
+field due  0x3e0  status=audited  -- obstacle-probe deadline (probe block +0x3e0 = Agent +0xac0)
+field enabled  0x3e8  status=audited  -- byte: avoidance on (probe block +0x3e8 = Agent +0xac8)
+
+class navigation_state
+field transform  0x0  status=proposed  -- four float xyz vectors at +0,+0x10,+0x20,+0x30: position and basis
+field refs  0xb0  status=proposed  -- two runtime IDs (ref_b0, ref_b8)
+const size  0x1a0  status=proposed  -- one movement state bank (read or write)
+
+class path_agent
+function fn_ea17a0  0xea17a0  status=proposed  -- pin, 201 bytes; unnamed in the atlas
+const state_bank_size  0x1a0  status=proposed  -- size of one pathing state bank (X4RX_BANK_SIZE)
+field state_banks  0xad0  status=proposed  -- the pathing state banks (bank = agent+0xad0+selector*0x1a0)
+field rotation_basis  0xae0  status=proposed  -- the rotation basis of bank 0 (+0x10 into the bank)
+field owner  0xef0  status=proposed  -- the agent's object
+field flags_byte  0xf33  status=proposed  -- a flag byte of the agent
+field flags  0xf70  status=proposed  -- 12 bytes of agent flags
+const load_rotation_return_read  0xe86d18  status=proposed  -- return address of the role-0 reader call (+0x168)
+const load_rotation_return_write  0xe87101  status=proposed  -- return address of the role-1 reader call (+0x551)
+site append_pending_entry_site  0xe89e40  in=pathing_manager.queue_append  status=proposed  -- entry prologue mov [rsp+8], rbx; replaced by e9 rel32
+
+class path_agent_state
+field rotation_rows  0x10  status=proposed  -- three rows of three floats, 16 bytes apart
+
+class path_batch
+function construct_list  0xf16920  status=proposed  -- pin, 94 bytes
+function vector_reserve  0xf1fad0  pin=0xca  status=proposed  -- pin, 202 bytes (atlas: function 201 bytes)
+function destroy_range  0xf28870  status=proposed  -- pin, 128 bytes
+field count  0x8  status=proposed  -- a batch's member count
+field sentinel  0x10  status=proposed  -- a batch's list sentinel
+field cursor  0x18  status=proposed  -- a batch's cursor
+const size  0x20  status=proposed  -- a batch: kind byte +0, count +8, sentinel +0x10, cursor +0x18 (WLAY_BATCH)
+
+class path_corridor
+pin move_position  0x151c320  len=0x38c  status=proposed  -- SHA-256 of movePosition
+function move_position_151c320  0x151c320  pin=0  status=proposed  -- dtPathCorridor::movePosition; its entry is patched to the watch's stub
+const move_position_size  0x38c  status=proposed  -- pinned length of movePosition
+site move_position_entry_site  0x151c320  in=move_position_151c320  status=proposed  -- original bytes of movePosition's first 11 bytes (moved to the trampoline; 5 replaced by a jump)
+
+class path_mesh_source
+site exact_reciprocal_window_f6d763_site  0xf6d763  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in XGfx::PathMeshSource::vfunc3 +0x513
+site exact_reciprocal_window_f6d7cc_site  0xf6d7cc  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in XGfx::PathMeshSource::vfunc3 +0x57c
+
+class path_order
+slot delete  0  status=proposed  -- slot 0: deleting destructor
+field flag  0x8  status=proposed  -- roll reset / final rotation / final position flag byte 0..1
+const size  0x10  status=proposed  -- size of the small order objects (abort, roll, rotation, position, model)
+
+class path_point
+field flight_point_reference  0x10  status=proposed  -- a path point's reference object runtime ID (+0x18 sub ID, +0x20 offset mat4)
+field flight_point_data  0x20  status=proposed  -- the point's mat4
+
+class path_queue_entry
+field runtime_id  0x10  status=proposed  -- the entry's object runtime ID
+field resource  0x18  status=proposed  -- the entry's resource reference
+const size  0x90  status=proposed  -- one entry of an Agent's path queue
+
+class pathing
+function octree_user_a  0x109f480  pin=0  status=proposed  -- a pathing function that reads the octree maps (comment)
+function octree_user_b  0x10a2d00  pin=0  status=proposed  -- a pathing function that reads the octree maps (comment)
+const site_dropped_eb5de5  0xeb5de5  status=proposed  -- a site dropped by the checker's old rules (comment)
+const site_dropped_ebe9e3  0xebe9e3  status=proposed  -- a site dropped by the checker's old rules (comment)
+
+class pathing_agent
+function create  0xe85360  status=proposed  -- pin of the pathing Agent constructor
+function set_path  0xe86bb0  status=proposed  -- sha256=f9058c5168d815dbde0ae41dc46a62c378907fdd513a8f7c5cee58c711923ba0; SHA
+function points_push  0xe89ed0  status=proposed  -- sha256=b7312b7b79cb534eb7027a6cc05ac040dcef8e828de0101bc9995c975390a39a; SHA of 0x40 bytes
+pin points_clear  0xe89f10  len=0x17e  status=proposed  -- sha256=2db860614caf74423c8856c499d25f2b6b767a6f8f698a716be77dc384505437; SHA of 0x20 bytes
+function points_add  0xe8afd0  pin=0x30  status=proposed  -- sha256=312848c6c4a9ec93f8ff492cb384ced664cbd75c5e02ad00c6839901e9b8ab44; SHA of 0x30 bytes
+function formation_target  0xe8b990  status=proposed  -- sha256=a8f5feb887cc1e94b5f778f412f17ce1fdf853ad8d120650f0e6d8e226c18c6a; SHA
+function point_to_frame  0xe8bd20  status=proposed  -- sha256=f7a2196cf7a462cca42f404a629036eabd7122d790fbe97d9105ebce2490ba43; SHA
+pin convert_path_point  0xe8be60  len=0x520  status=proposed  -- sha256=4c0e585c1be84586d171aa40f14ccdc0724bcf3167dc0be62eac7150fc95300e; SHA
+pin update_pathing_first_point  0xe8cef6  len=0x5f  in=navigation_agent.follow_waypoints  status=proposed  -- sha256=9daa93d1e96ae8227328d551d2e94fa768ea96934b45ff0e7fb184dab4f00789; SHA
+pin update_pathing_set_target  0xe8d4e1  len=0x1ff  in=navigation_agent.follow_waypoints  status=proposed  -- sha256=157aeede82a0a4db9300533e904b297d04b146b7be4ff361c882cffd911e67bc; SHA
+function points_clear_e89f10  0xe89f10  pin=0  status=proposed  -- 0xe89f10(rcx agent, dl), called at seven sites
+function point_conversion  0xe8a4a0  pin=0  status=proposed  -- the conversion (rcx out, rdx velocity, r8 &ref, r9 &frame, [rsp+0x20] byte)
+function convert_path_point_e8be60  0xe8be60  pin=0  status=proposed  -- converts the agent's first path point (rdx out mat4, r8 point [agent+0x6a8], r9 frame)
+const update_pathing_first_point_size  0x5f  status=proposed  -- pinned length
+const formation_target_size  0xb8  status=proposed  -- function size
+const point_to_frame_size  0x140  status=proposed  -- pinned length
+const update_pathing_set_target_size  0x1ff  status=proposed  -- pinned length
+const convert_path_point_size  0x520  status=proposed  -- pinned length
+field path_point  0x6a8  status=proposed  -- the agent's current path point pointer
+field ranges  0x6e0  status=proposed  -- the agent's range block
+field banks  0x730  status=proposed  -- the agent's bank block
+field state_slots  0xad0  status=proposed  -- slots = agent + 0xad0
+field owner  0xef0  status=audited  -- refusal note
+field steering_model  0xf10  status=proposed  -- the agent's flight control model
+const set_path_size  0x1140  status=proposed  -- pinned length
+site create_e85360  0xe85360  in=create  status=proposed  -- bytes=48 89 5c 24 10; entry prologue copied into thunk 3328 (5 bytes)
+site update_pathing_first_point_e8cef6  0xe8cef6  in=navigation_agent.follow_waypoints  status=proposed  -- UpdatePathing 0xe8c380 bytes 0xe8cef6..0xe8cf55 (stack args, point load, call, SetTarget call)
+site update_pathing_set_target_e8d4e1  0xe8d4e1  in=navigation_agent.follow_waypoints  status=proposed  -- UpdatePathing bytes 0xe8d4e1..+0x1ff: the conversions before SetTarget 0xe8d774
+
+class pathing_bank
+field rotation  0x10  status=proposed  -- a pathing bank's rotation rows r0..r2 (+0x10, +0x20, +0x30)
+field velocity  0x40  status=proposed  -- a pathing bank's velocity vector4 (+0x40)
+field tail_vectors  0x60  status=proposed  -- vectors +0x60..+0xaf (NAVT)
+field references  0xb0  status=proposed  -- two reference runtime IDs
+field mode  0xcc  status=proposed  -- mode word
+field eta  0x150  status=proposed  -- arrival time (double)
+field arrived  0x159  status=proposed  -- arrived byte; notified +0x15a, layer +0x15b
+field cache_valid  0x190  status=proposed  -- valid-cache flag (GetTransformImpl 0xea5c10)
+
+class pathing_batch
+function push  0xf16880  status=proposed  -- SHA-256 pin of its first 0x99 bytes on 9.00
+field member_count  0x8  status=proposed  -- the batch's member count
+field sentinel  0x10  status=proposed  -- batch +0x10 sentinel; node +0x10 the agent
+field resume_node  0x18  status=audited  -- the agent list node the next UpdateBatch starts from (left where the time budget cut it)
+const size  0x20  status=proposed  -- flag +0, count +8, sentinel +0x10, cursor +0x18
+const push_size  0x99  status=proposed  -- pinned bytes of pathing_batch_push
+
+class pathing_batch_job
+pin splice_commands  0xeaebb2  len=0x8c  status=proposed  -- the splice block in PathingBatchJob (+0x52, 0x8c bytes)
+function run  0xf29cd0  status=proposed  -- fingerprint, 132 bytes
+
+class pathing_job
+field payload_cleanup  0x20  status=proposed  -- payload +0x20: cleanup word (must be 0)
+
+class pathing_list_node
+field agent  0x10  status=proposed  -- list node (0x18 bytes): the Agent
+
+class pathing_manager
+function queue_append  0xe89e40  status=proposed  -- sha256=4acf143b3200d1632cd984d9881f2a43a07d3d6786059c4dd0d8659821dbbc9e; SHA of 0xe89e40's 0x8d bytes (appends to the pending points +0x6c0)
+pin construct_layout  0xeabb9e  len=0xd7  status=proposed  -- the constructor's layout from the worker count (+0x11 into ctor_budget 0xeabb8d), pin 215 bytes (WLAY_CTOR_BLOCK)
+function run  0xeabf00  status=audited  -- sha256=ab33c0bdd8e30609ba6f21c60741387dcec42558efd38d3e7749185ef2d937ce; SHA of 610 bytes
+function wait_and_swap_buffers  0xeac170  status=verified  -- nav layout pin, whole
+function load_reset  0xeac1f0  status=proposed  -- SHA-256 pin of its first 0x18f bytes on 9.00
+function routine_eac380  0xeac380  status=proposed  -- nav layout pin, whole (421 bytes; the atlas body is 420)
+pin set_path_call  0xeac470  len=0x2d  in=routine_eac380  status=proposed  -- sha256=3288039193275ac5f7891794bc003f0d0a24f016f2c9d42ad3652cd78cd04acc; SHA
+function create_agent  0xeac530  status=proposed  -- pin of CreateAgent
+function queue_set_flight_control_model  0xeac900  status=verified  -- pin, 94 bytes
+function add_order  0xeacd40  status=proposed  -- pin, 245 bytes
+function apply_queued_orders  0xeace40  status=verified  -- pin, 785 bytes
+function queue_order  0xeadf30  status=proposed  -- sha256=5b340dfed542b9b2deed1aee352bfe20627adebd7d33ab4a8d1bd45c684d30c7; SHA of 0x8e bytes
+function remove_agent  0xeaeee0  status=proposed  -- SHA-256 pin of its first 0x3c5 bytes on 9.00
+function assign_agent_to_batch  0xeaf2b0  status=proposed  -- pin of AssignAgentToBatch, 216 bytes
+rva create_agent_construct_return  0xeac5ff  status=proposed  -- return address of the Agent constructor call in CreateAgent (the hook checks its caller)
+rva apply_queued_orders_dispatch_return  0xeacf66  status=proposed  -- return address of the dispatch call inside ApplyQueuedOrders (+0x126): the only accepted caller
+function run_pass  0xeae3c0  pin=0  status=audited  -- RunPass (pinned 1939)
+function batch_job  0xeaeb60  pin=0  status=proposed  -- U::Path::PathingBatchJob: updates one batch of agents (pinned 339)
+function update_batch  0xeaecc0  pin=0  status=audited  -- UpdateBatch: walks a batch's agents from its cursor (named in the comment)
+rva update_batch_call_agent_region  0xeaed50  status=audited  -- 48 bytes of UpdateBatch around the call, pinned
+function clear_list  0xf16790  pin=0  status=audited  -- (list): clears the new agents' list
+field done_semaphore  0x10  status=verified  -- released by Run after a wake
+field start_semaphore  0x18  status=verified  -- the pathing kick's semaphore handle
+const set_path_call_size  0x2d  status=proposed  -- pinned length
+field readers  0x40  status=audited  -- RunPass's read/write lock {readers, CRITICAL_SECTION +8, event +0x30}, upgraded for its last walk
+const update_batch_clock_block_size  0x56  status=proposed  -- bytes of the clock block
+const update_batch_kind1_full_index  0x64  status=proposed  -- UpdateBatch: a kind 1 batch's agents up to this index (the first 101) keep the full update
+const run_pass_temp_zone_clear_size  0x79  status=proposed  -- compared length (121 bytes)
+const wait_and_swap_buffers_size  0x7b  status=proposed  -- pinned bytes of pathing_manager_wait_and_swap_buffers
+field state  0x84  status=verified  -- 8 bytes copied: the manager's run state
+field waited  0x88  status=verified  -- 0 until WaitAndSwapBuffers waited
+field loading  0x89  status=proposed  -- a byte: 1 while the pathing state loads
+field order_lock  0x90  status=verified  -- the lock around the order swap
+field orders  0xb8  status=verified  -- std::list of queued Path orders (sentinel; size +0xc0)
+const assign_agent_to_batch_size  0xd8  status=proposed  -- pinned bytes of pathing_manager_assign_agent_to_batch
+field agents  0x130  status=audited  -- tree of pathing agents by ship ID (header)
+field new_agents  0x170  status=audited  -- the new-agent list: count +0x170, sentinel +0x178 (WLAY_PENDING)
+field unassigned_list  0x178  status=verified  -- sentinel of the not-yet-assigned agents list
+field batches  0x180  status=audited  -- the batch vectors {begin,end,capacity}: kind 0 at +0x180, kind 1 at +0x198 (WLAY_VECTORS)
+field batches_end  0x188  status=audited  -- (see 0x180)
+const load_reset_size  0x18f  status=proposed  -- pinned bytes of pathing_manager_load_reset
+field batches_second  0x198  status=verified  -- the second batch vector; path_pass calls its batches flight model kind 3 (comment)
+field jobs_pending  0x1b0  status=audited  -- queued batch jobs not done: RunPass counts up, UpdateBatch's tail counts down
+field batch_next  0x1b8  status=audited  -- AssignAgentToBatch's round-robin index per vector (+0x1b8, +0x1c0) (WLAY_NEXT)
+field barrier  0x1c8  status=audited  -- HANDLE of the barrier semaphore RunPass waits on, released at 0
+field jobs_lock  0x1d0  status=audited  -- CRITICAL_SECTION RunPass queues under and UpdateBatch's tail counts under
+field pass_dt  0x1f8  status=audited  -- the pass's dt (float), as UpdateBatch hands it to the agents
+field pass_time  0x200  status=audited  -- the pass's game time (double), stored by the pathing thread
+field skip_pass  0x208  status=verified  -- byte: the next wake runs no pass
+field pass_start_qpc  0x210  status=verified  -- the pass's start time (QueryPerformanceCounter), in the comment
+field pass_budget  0x218  status=audited  -- the pass's time budget (1 ms), in the comment
+const create_agent_size  0x246  status=proposed  -- pinned length, 582 bytes
+const run_size  0x262  status=proposed  -- pinned bytes of pathing_manager_run
+const remove_agent_size  0x3c5  status=proposed  -- pinned bytes of pathing_manager_remove_agent
+const run_pass_size  0x4a0  status=proposed  -- pinned bytes of pathing_manager_run_pass
+const barrier_semaphore_create  0xeabb3b  status=proposed  -- 17 bytes pinned: the barrier semaphore made with initial 0, maximum 1
+const construct_budget_store  0xeabb8d  status=proposed  -- the manager constructor's store of the 1 ms budget (17 bytes pinned)
+const store_pass_time  0xeac058  status=proposed  -- the pass time's store (0x37 pinned; at 0xeac06f)
+site run_call_run_pass  0xeac0dd  in=run  kind=call  target=0xeae3c0  status=verified  -- PathingManager::Run's call of RunPass (e8 rel32), redirected to our page
+site set_path_call_eac470  0xeac470  in=routine_eac380  status=proposed  -- PathingManager 0xeac380 bytes 0xeac470..+0x2d around the path set call
+site add_order_eacd40  0xeacd40  in=add_order  status=proposed  -- bytes=48 89 5c 24 10; entry prologue copied into thunk 2560 (5 bytes)
+site apply_queued_orders_dispatch_site  0xeacf60  in=apply_queued_orders  status=proposed  -- ApplyQueuedOrders +0x120: mov rax,[rcx]; call [rax+8] (WORLD_QUEUE_DISPATCH)
+site run_pass_temp_zone_clear  0xeae860  in=run_pass  status=proposed  -- RunPass: clears the slot once its zone is active (compared; the gate makes this clear itself first)
+site run_pass_job_lea_a_site  0xeae930  in=run_pass  status=proposed  -- 16-byte window: lea rdx,[rip+d32] of the batch job callback (d32 at +7)
+site run_pass_queue_call_a  0xeae940  in=run_pass  status=proposed  -- aligned 8-byte word holding RunPass's first QueueJob call rel32 (at +3); swapped
+site run_pass_job_lea_b_site  0xeae990  in=run_pass  status=proposed  -- lea rdx,[rip+d32] of the batch job callback (d32 at +5)
+site run_pass_queue_call_b  0xeae9a0  in=run_pass  kind=call  target=0x14bc2d0  status=proposed  -- aligned 8-byte word holding the second QueueJob call rel32 (at +1); swapped
+site run_pass_barrier_wait  0xeae9b2  in=run_pass  status=proposed  -- RunPass's barrier wait around the patched call (compared)
+site run_pass_barrier_wait_call  0xeae9c8  in=run_pass  status=proposed  -- RunPass's call [WaitForSingleObject] on the barrier (ff 15 rel32): the rel32 re-pointed to our page's slot
+const update_batch_readers_enter  0xeaecec  status=proposed  -- UpdateBatch's view cache reader registration, to 0xeaed35, replayed (comment)
+const update_batch_pass_time  0xeaed5b  status=proposed  -- UpdateBatch's read of the pass time (0x10 pinned)
+site update_batch_call_agent  0xeaed70  in=update_batch  status=proposed  -- rel32 of UpdateBatch's call of the Agent update (0xeaed6f), redirected to the thunk +256
+const update_batch_after_agent_call  0xeaed74  status=proposed  -- UpdateBatch after the agent hook's rel32 (pinned 353)
+site update_batch_agent_return  0xeaed74  in=update_batch  status=audited  -- the return address of UpdateBatch's per-agent call
+site update_batch_clock_block  0xeaeda6  in=update_batch  status=proposed  -- the wall-clock budget block inside UpdateBatch, replaced by a count compare (0x56 bytes, pinned whole)
+site update_batch_turn_cheap  0xeaedfe  in=update_batch  status=proposed  -- the block's exit that turns the rest of the batch cheap
+site update_batch_next_agent  0xeaee09  in=update_batch  status=audited  -- UpdateBatch's step to the next agent
+const update_batch_barrier_count  0xeaee60  status=proposed  -- UpdateBatch's tail: the barrier count down, released at 0, to 0xeaee9e, replayed (comment)
+const update_batch_readers_leave  0xeaeea5  status=proposed  -- UpdateBatch's reader release, to 0xeaeebe, replayed (comment)
+global order_unlock_import  0x1bc1410  status=verified  -- IAT slot of the matching unlock
+global state_buffer_index_write  0x2f4b6f4  status=audited  -- g_PathingStateBufferIndex2: the bank written this frame
+global state_buffer_index_read  0x38f4ee4  status=audited  -- the pathing state bank read this frame, 0 or 1 (state_buffer_index_write: the one written)
+global instance  0x6cf21c8  status=audited  -- g_PathingManager (ROTATION_MANAGER_GLOBAL)
+const pass_budget_default  0x3f50624dd2f1a9fc  status=proposed  -- 0.001 s as double bits: X4's budget
+
+class pathing_order_node
+field order  0x18  status=proposed  -- list node: the U::Path::*Order
+
+class pathing_state
+const vectors  0x10  status=proposed  -- six xyz vectors at +0, stride 16 (SIMD lane 4 unused)
+field velocity  0x40  status=proposed  -- 32 bytes of velocity state in a bank
+field bank_first  0x60  status=proposed  -- field of the pathing state bank the head reads (comment only)
+field bank_second  0x70  status=proposed  -- field of the pathing state bank the head reads (comment only)
+field references  0xb0  status=proposed  -- two runtime IDs a bank references
+field mode  0xcc  status=proposed  -- 4 mode bytes
+field approaching_waypoint_time  0x150  status=audited  -- the time the approaching-waypoint event fires (-1: none)
+field bank_flags  0x159  status=proposed  -- 2 bank bytes
+field layer  0x15b  status=proposed  -- layer byte
+const bank_size  0x1a0  status=audited  -- bytes per pathing-state bank
+
+class travel_drive
+function engine_is_boosting  0x54ce90  pin=0  status=proposed  -- boosting, asked on the drive (comment only)
+field state  0x340  status=proposed  -- the drive's +0x340: charging or running (comment only)
+
+class travel_mode_charge_aborted_event
+global vtable  0x2b48dd0  status=verified  -- travel drive event on a player
+
+class travel_mode_charge_started_event
+const size  0x20  status=proposed  -- bytes copied of the TravelModeChargeStarted event
+global vtable  0x2baaf50  status=verified  -- travel drive event on a player (MD takes it from any source)
+
+class travel_mode_started_event
+const size  0x18  status=proposed  -- bytes copied of the TravelModeStarted event (also ChargeAborted, Stopped)
+global vtable  0x2b48e40  status=verified  -- travel drive event on a player
+
+class travel_mode_stopped_event
+global vtable  0x2b48e08  status=verified  -- travel drive event on a player

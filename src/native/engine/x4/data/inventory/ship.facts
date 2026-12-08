@@ -1,0 +1,387 @@
+# GENERATED from the reshape inventory (names.tsv) by tools/dev/native_x4_names.py --write-data.
+# Edit names in the inventory or tell x4gen; a section here continues the one of that name in data/.
+
+class cockpit
+function spawn_gate_effect  0x3ca1b0  pin=0  status=proposed  -- spawns cpfx_gate_01 (flash, rumble) into a cockpit; pinned 0x420 bytes
+function sound_transmission_from  0x3ca5d0  pin=0  status=proposed  -- U::Cockpit vfunc 790 (sound transmission); pinned, 0x7d bytes
+function sound_transmission_to  0x3ca650  pin=0  status=proposed  -- U::Cockpit vfunc 791 (sound transmission); pinned, 0x7d bytes
+site transmission_from_is_open_call_site  0x3ca630  in=sound_transmission_from  status=proposed  -- call [rax+0x23d8] in U::Cockpit vfunc 790; original bytes checked (6)
+site transmission_to_is_open_call_site  0x3ca6b0  in=sound_transmission_to  status=proposed  -- call [rax+0x23d8] in U::Cockpit vfunc 791; original bytes checked (6)
+global vtable  0x2aa0628  status=verified  -- U::Cockpit vtable
+
+class cockpit_head_camera_movement_controller
+pin is_of_class  0x9778e0  len=0x1b  status=proposed  -- pin class 7's IsOfClass, sha df61489cf196cab0...; also compared with vtable slot 3 (line 146)
+function pose  0x988af0  pin=0  status=proposed  -- slot 49: the head link's own pose onto out; vtable slot swapped
+field own_pose  0x20  status=verified  -- a head link's own pose: position, then three rotation rows
+field player_controller  0x90  status=verified  -- HOWN_OWNER: the PlayerController the head sways with (also map_watch)
+global vtable  0x2bae898  status=verified  -- vtable of U::CockpitHeadCameraMovementController (class 7), the seated head link
+
+class cockpit_state_listener
+function construct  0x116e130  status=proposed  -- SHA-256 pin of its first 0x5c bytes on 9.00
+function on_state  0x116e230  pin=0  status=proposed  -- vfunc 569 (comment)
+const construct_size  0x5c  status=proposed  -- pinned bytes of cockpit_state_listener_construct
+const call_request_rebuild  0x116e273  status=proposed  -- the call of the rebuild request (comment)
+const call_request_rebuild_return  0x116e278  status=audited  -- return address of the call 0x116e273 in vfunc 569 0x116e230 (listener in r15)
+const call_request_rebuild_b  0x116e4a9  status=proposed  -- its second request (comment)
+const call_request_rebuild_b_return  0x116e4ae  status=audited  -- return address of its second request 0x116e4a9 (a dock area or build module)
+global vtable  0x2c78290  status=verified  -- vtable of U::Animation::CockpitStateListener (comment only)
+
+class cockpit_tint
+global colour  0x6adfb40  status=verified  -- cockpit tint colour, four floats r,g,b,0
+global frequency  0x6adfb50  status=verified  -- cockpit tint pulse frequency, float
+global end_frequency  0x6adfb54  status=verified  -- cockpit tint end frequency, float
+global amplitude  0x6adfb58  status=verified  -- cockpit tint amplitude, float
+global duration  0x6adfb60  status=verified  -- cockpit tint duration, double, -1 none
+global start  0x6adfb68  status=verified  -- cockpit tint start time (comment only)
+
+class cockpit_view_activated_event
+global vtable  0x2baf538  status=verified  -- U::CockpitViewActivatedEvent vtable
+
+class dock_area
+global vtable  0x2adbdc0  status=audited  -- U::DockArea vftable
+
+class dock_behaviour
+site exact_reciprocal_window_ed5205_site  0xed5205  status=proposed  -- rsqrtss + copy in U::Path::DockBehaviour::vfunc17 +0x3b5
+site exact_reciprocal_window_ed5230_site  0xed5230  status=proposed  -- rsqrtss + copy in U::Path::DockBehaviour::vfunc17 +0x3e0
+
+class dock_door_map
+field root  0x8  status=proposed  -- tree root (null: empty)
+field node_key  0x20  status=proposed  -- node key: the door component's runtime ID
+field count  0x28  status=proposed  -- entry count (free count +0x30, free chain +0x10, leftmost +0x20)
+field first_block  0x38  status=proposed  -- first entry block
+field entry_vector_capacity  0x48  status=proposed  -- that vector's capacity; 4 means inline
+const entry_size  0x70  status=proposed  -- map entry, in blocks {count, next, entries}
+
+class dock_door_state_listener
+pin started  0x116ea70  len=0x14d  status=proposed  -- SHA-256 of slot 570's function
+function started_116ea70  0x116ea70  pin=0  status=proposed  -- slot 570; entry swapped
+function finished  0x116eb10  pin=0  status=proposed  -- slot 569; entry swapped
+const started_size  0x14d  status=proposed  -- pinned length
+global vtable  0x2c7ca08  status=verified  -- vtable of U::Animation::DockDoorStateListener
+
+class dock_movement_controller
+pin evaluate  0xd6e810  len=0xf10  status=proposed  -- SHA-256 pin of its first 0xf10 bytes on 9.00
+pin update  0xd6fdf0  len=0x8e3  status=proposed  -- SHA-256 pin of its first 0x8e3 bytes on 9.00
+function evaluate_d6e810  0xd6e810  pin=0  status=audited  -- the dock transform evaluator
+const vectors  0x20  status=proposed  -- vectors 0..3 at +0x20, 4.. at +0x80
+field motion  0x80  status=verified  -- vectors 4.. (poses, initial linear and angular velocity): 8 for dock, 4 for undock
+field initial_velocity  0x100  status=audited  -- the dock movement's initial linear velocity (angular at +0x110)
+field animation  0x120  status=verified  -- animation selector, 32 bits
+field options  0x124  status=verified  -- two boolean option bytes
+field pointers  0x128  status=proposed  -- qwords +0x70, +0x78, +0x128 (watch)
+const update_size  0x8e3  status=proposed  -- pinned bytes of dock_movement_controller_update
+const evaluate_size  0xf10  status=proposed  -- pinned bytes of dock_movement_controller_evaluate
+global vtable  0x2c3fdc0  status=audited  -- U::DockMovementController vtable
+
+class docking_bay
+pin octree_lookup_block_a  0x53f119  len=0x15  status=proposed  -- the 0x15 code bytes around the lookup call 0x53f129
+pin octree_lookup_block_b  0x53fcea  len=0x15  status=proposed  -- the 0x15 code bytes around the lookup call 0x53fcfa
+function platform_update  0x544cc0  pin=0  status=proposed  -- the docking bay's platform update (comment)
+const class_docking_bay  0x28  status=proposed  -- class ID: docking bay
+field byte_2c5  0x2c5  status=verified  -- read by the dock filter
+field state  0x368  status=verified  -- dock +0x368: state (6 = not docked yet)
+field undock_granted  0x36c  status=verified  -- flag set where an undock is granted
+field reservation_time  0x370  status=verified  -- reservation time
+site call_octree_lookup_a  0x53f129  status=audited  -- lookup call in 0x53ea90, a docking consumer (e8; '53f129')
+const call_octree_lookup_a_return  0x53f12e  status=audited  -- return address of 0x53f129
+site call_octree_lookup_b  0x53fcfa  status=audited  -- lookup call in 0x53f820, a docking consumer (e8; '53fcfa')
+const call_octree_lookup_b_return  0x53fcff  status=proposed  -- return address of 0x53fcfa
+const platform_update_call_request_rebuild  0x544eae  status=proposed  -- the call of the rebuild request (comment)
+const platform_update_call_request_rebuild_return  0x544eb3  status=proposed  -- return address of the call 0x544eae in the platform update 0x544cc0
+global vtable  0x2ad9ca0  status=verified  -- U::DockingBay primary vtable
+
+class docking_bay_fence_state_listener
+function construct  0x116e5e0  status=proposed  -- SHA-256 pin of its first 0x5c bytes on 9.00
+function handle  0x116e660  pin=0  status=proposed  -- the fence listener's handler (comment only)
+const construct_size  0x5c  status=proposed  -- pinned bytes of docking_bay_fence_state_listener_construct
+const call_request_rebuild  0x116e7e1  status=proposed  -- the call of the rebuild request (comment)
+const call_request_rebuild_return  0x116e7e6  status=audited  -- return address of the request call 0x116e7e1 in vfunc 569 0x116e660 (listener in rsi)
+global vtable  0x2c7a628  status=verified  -- vtable of U::Animation::DockingBayFenceStateListener
+
+class engine
+function draw  0x54ea10  pin=0  status=proposed  -- U::Engine slot 843, the engine ramp (comment only)
+function cockpit_factor  0x54ee80  pin=0  status=proposed  -- Engine cockpit factor (call at 0x54efb5); pinned 0x1bb
+field boost_ramp_time  0x2f0  status=verified  -- boost ramp stamp
+field boost_ramp_factor  0x2f8  status=verified  -- boost ramp factor
+field travel_factor  0x330  status=verified  -- travel factor (float)
+field travel_ramp_time  0x338  status=verified  -- travel ramp stamp
+slot draw  843  status=verified  -- engine draw slot (comment only)
+site cockpit_factor_site  0x54efb5  kind=load  modrm=0x05  target=0x3d198f8  status=proposed  -- Engine (secondary vtable slot 5, 0x54ee80): the macro's cockpit factor (+0xb70) only in cockpit mode (0x54efb5..0x54efd6)
+const cockpit_factor_apply  0x54efd6  status=proposed  -- continuation in cockpit mode: multiply by the factor
+const cockpit_factor_skip  0x54efdf  status=proposed  -- continuation outside cockpit mode
+site exact_reciprocal_window_54fa3f_site  0x54fa3f  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::Engine::vfunc643 +0xcf
+global vtable  0x2ad58f8  status=verified  -- vtable of U::Engine
+
+class engine_mod
+field factor  0x50  status=verified  -- the engine mod's factor p the writer multiplies q2 and q3 by
+
+class engine_parameters
+function write_limits  0x6db200  pin=0  status=proposed  -- the writer of slot +0x0..+0xc (o20, D, A, slot) and its multiplier helper 0x6db600 (FR_W_BODY)
+function prepare  0x6dc610  pin=0  status=proposed  -- the refresh's first call on every path (o20, slot, flag, time, a5, a6)
+rva ramp  0xea3dc0  status=proposed  -- M(flag, a, b, c): the ramp factor the refresh multiplies +0x4/+0x0 by (FR_M_RVA)
+const refresh_query_from_buffer  -0x58  type=int  status=proposed  -- w (lane 2 of the query vector) lies 0x58 below the getters' buffer in the refresh's frame (FR_W_FROM_BUFFER)
+field limit_4  0x4  status=proposed  -- slot +0x4 (G4, times M on one branch)
+field limit_8  0x8  status=proposed  -- slot +0x8 (400 unless the +0x8/+0xc branch ran)
+field limit_c  0xc  status=proposed  -- slot +0xc (400 unless the +0x8/+0xc branch ran)
+field limits  0x10  status=proposed  -- slot +0x0..+0xc, four floats (the first call compared)
+field inverse_tube_factor  0x24  status=proposed  -- slot +0x24 = 1/comp[A]; this line also reads +0x0 and +0x4 (x4_engine_parameters_limits)
+const prepare_writer_block  0x31  status=proposed  -- bytes of that block pinned
+const ramp_size  0x44  status=proposed  -- bytes of M pinned (FR_M_SIZE)
+field copy_block  0x100  status=proposed  -- slot +0x100..+0x130 (rows window before the first call)
+const prepare_scale_block  0x1ee  status=proposed  -- bytes of that block pinned
+const write_limits_size  0x4fb  status=proposed  -- bytes pinned: the writer and its helper to that one's ret
+const refresh  0xb9f  status=proposed  -- bytes of the refresh pinned (FR_REFRESH_SIZE)
+const prepare_writer_block_6dca83  0x6dca83  status=proposed  -- the defaults struct's last movups to the writer's call (FR_W_SITE_BLOCK)
+site prepare_writer_site  0x6dcaaf  kind=call  target=0x6db200  status=proposed  -- call of 0x6db200 (the writer on the watched ships' path); its rel32 goes to the writer stub
+const prepare_scale_block_6dcbb0  0x6dcbb0  status=proposed  -- the first call from its table load to the +0x0..+0x1c block's end (FR_P_BLOCK)
+site prepare_scale_writer_site  0x6dcbda  kind=call  target=0x6db200  status=proposed  -- call of 0x6db200 (the writer on the 'mulps' branch); its rel32 goes to the mulps stub
+site prepare_velocity_site  0x6dcce6  kind=call  target=0x3dc040  status=proposed  -- call of 0x3dc040 (v filled right before the max block); its rel32 goes to the v stub
+site refresh_prepare_site  0xea1f2a  in=navigation_controller.update_engine_parameters  kind=call  target=0x6dc610  status=proposed  -- call of 0x6dc610 (the first call, every path); its rel32 goes to the params stub
+site refresh_g4_site  0xea22b3  in=navigation_controller.update_engine_parameters  kind=call  target=0x5f91b0  status=proposed  -- call of 0x5f91b0 (G4); its rel32 goes to the g4 stub
+site refresh_g0_site  0xea22ca  in=navigation_controller.update_engine_parameters  kind=call  target=0x5f9340  status=proposed  -- call of 0x5f9340 (G0); its rel32 goes to the g0 stub
+site refresh_ramp_4_site  0xea28fd  in=navigation_controller.update_engine_parameters  status=proposed  -- call of 0xea3dc0 (M for +0x4); its rel32 goes to the m4 stub
+site refresh_ramp_0_site  0xea2932  in=navigation_controller.update_engine_parameters  status=proposed  -- call of 0xea3dc0 (M for +0x0); its rel32 goes to the m0 stub
+site refresh_tail_site  0xea29bc  in=navigation_controller.update_engine_parameters  status=proposed  -- the common tail every exit passes: mov r13d,0x300 becomes jmp to the tail stub (FR_TAIL)
+const refresh_tail_back  0xea29c2  status=proposed  -- the tail stub's return: after mov r13d,0x300 (FR_TAIL_BACK)
+const limit_default  0x43c80000  status=proposed  -- 400.0f: +0x8/+0xc as native leaves them off the branch
+
+class shield_generator
+global vtable  0x2b1b848  status=verified  -- vtable of U::ShieldGenerator
+
+class shield_group
+pin delay  0x791660  len=0x6d  status=proposed  -- pin 0x6d; behind slot 2
+pin rate  0x7916d0  len=0x6e  status=proposed  -- pin 0x6e; behind slot 3
+pin current_value  0x79ddb0  len=0x178  status=proposed  -- SHA-256 pin of its first 0x178 bytes on 9.00
+pin helper_79ef60  0x79ef60  len=0xd  status=proposed  -- pin 13 bytes
+pin current_value_thunk  0x7c5f0c  len=0xc  status=proposed  -- pin 12 bytes; thunk to 0x79ddb0
+function current_value_79ddb0  0x79ddb0  pin=0  status=proposed  -- the shield read whose fields HEALTH carries
+field child  0x0  status=proposed  -- runtime ID of the child the group is kept for
+field key  0x8  status=proposed  -- the group's second key (32 bits)
+field generators  0x10  status=proposed  -- generator vector begin; end at +0x18
+field rate  0x28  status=proposed  -- recharge rate (float)
+field maximum  0x40  status=proposed  -- maximum (double)
+field delay  0x48  status=proposed  -- recharge delay (double)
+field factor  0x50  status=proposed  -- recharge factor (float)
+field value  0x68  status=proposed  -- stored value (double)
+field changed_time  0x70  status=proposed  -- time of the last change (double)
+field recharge_source_78  0x78  status=proposed  -- pointer to the recharge source (+0x90 in the group)
+field recharge_source  0x90  status=proposed  -- embedded ShieldRechargeSource (its vtable)
+field modifiers  0xa0  status=proposed  -- the modifiers object (NULL none)
+const current_value_size  0x178  status=proposed  -- pinned bytes of shield_group_current_value
+const damage_absorb  0x791760  status=proposed  -- bytes=1 5 2 0 5 60 4 30; unwind codes of the copied 5-byte prologue (thunk 736)
+site absorb  0x791760  status=proposed  -- X4's shield absorb function (entry patched with a jmp to thunk slot 736)
+
+class shield_modifiers
+field factors  0x18  status=proposed  -- three float factors
+
+class shield_recharge_source
+rva max  0x790950  status=proposed  -- vtable slot 1, pin 0x34
+rva delay  0x790990  status=proposed  -- vtable slot 2, pin 0x11
+rva rate  0x7909b0  status=proposed  -- vtable slot 3, pin 0x11
+field group  0x8  status=verified  -- back pointer to its group
+field group_98  0x98  status=proposed  -- back link to the group (group + 0x98)
+slot vtable_slot_max  5649121  status=proposed  -- vtable entry of slot 1
+slot vtable_slot_delay  5649122  status=proposed  -- vtable entry of slot 2
+slot vtable_slot_rate  5649123  status=proposed  -- vtable entry of slot 3
+global vtable  0x2b19700  status=audited  -- U::ShieldRechargeSource vftable
+
+class ship
+function connection_record  0x455f20  status=proposed  -- pin 0x6b bytes sha 1e6b432c3a126d02...
+function stand_up_connection  0x455f90  status=proposed  -- pin 0x8a bytes sha c8e8ac2a8a45a682...
+function wants_bodies  0x7d7f60  status=proposed  -- pin of Ship slot 876, whole, with the sites as X4's (SBODY_FN_SIZE, SBODY_FN_SHA on line 44)
+pin bodies_range_squared  0x2cbef20  len=0x4  status=proposed  -- pin of the 250 km constant (SBODY_RANGE_SHA; size on line 75)
+function build_from_macro  0x133d70  pin=0  status=proposed  -- builds a ship when the cache has none (comment only)
+function macro_data  0x328f30  pin=0  status=proposed  -- (macro): a ship's defaults (stances +0x1450, wrap +0x1468); pinned 0xc1 bytes
+function has_aipilot_at_work  0x44f2d0  pin=0  status=proposed  -- (ship) -> an aipilot control entity at work (the teleport's test); pinned 0x35 bytes
+function aipilot_entity  0x44f380  pin=0  status=proposed  -- (ship, &out) -> the aipilot post's entity (class 0x2c), the stand-up's lookup; pinned 0x7d bytes
+function has_control_entity_at_other_post  0x44f710  pin=0  status=proposed  -- (ship) -> a control entity at the post 0x38f4df8 (the click's refusal); pinned 0x2d bytes
+function control_position_occupant  0x456160  pin=0  status=proposed  -- (ship, &out, connection type) -> the entity in that control position's seat; pinned 0xab bytes
+function find_weapon_of_macro  0x4d08a0  pin=0  status=proposed  -- a ship's weapon of a macro (ship, &weapon, description); pinned 0x23d
+rva active_primary_group  0x4e4800  status=proposed  -- the active primary group getter; pinned, 0x49 bytes
+rva active_secondary_group  0x4e4850  status=proposed  -- the active secondary group getter; pinned, 0x49 bytes
+function activate_weapon_group  0x4e4a70  pin=0  status=proposed  -- sets the active weapon group (ship, group, primary); pinned 0x2d
+function weapon_to_group  0x4e54c0  pin=0  status=proposed  -- puts a weapon into a weapon group (ship, weapon, group, primary); pinned 0x37
+function post_weapon_group_changed_b  0x4e5880  pin=0  status=proposed  -- one of three posts of the group event (comment only)
+function weapon_group_leave  0x4e6030  pin=0  status=proposed  -- takes the flag or the controller away when weapons leave the group (comment only)
+function weapon_group_enter  0x4e62b0  pin=0  status=proposed  -- gives weapons that come into the active group their controller or flag (comment only)
+function post_weapon_group_changed_c  0x4e6730  pin=0  status=proposed  -- one of three posts of the group event (comment only)
+function eject_place  0x4e7e50  pin=0  status=proposed  -- the eject's place and push (ship, out pose, out velocity, push m/s, zone, time); pinned 0x10d
+function launch_satellite  0x4e94f0  pin=0  status=proposed  -- LaunchSatellite core (comment only)
+function launch_mine  0x4e9ba0  pin=0  status=proposed  -- LaunchMine core (comment only)
+function launch_nav_beacon  0x4ea370  pin=0  status=proposed  -- LaunchNavBeacon core (comment only)
+function launch_resource_probe  0x4eaa30  pin=0  status=proposed  -- LaunchResourceProbe core (comment only)
+function launch_laser_tower  0x4eb0f0  pin=0  status=proposed  -- LaunchLaserTower core (comment only)
+function start_docking  0x540530  pin=0  status=proposed  -- comment only: gives a docking ship its DockMovementController
+function undock_end  0x5423c0  pin=0  status=proposed  -- the end of an undock (comment)
+function travel_drive  0x6d6d80  pin=0  status=proposed  -- the ship's travel drive (ship, out); pinned, 40 bytes
+function start_travel_mode  0x6d8bf0  pin=0  status=proposed  -- StartTravelMode: a ship's travel drive start (ship, duration); tells X4's player only; pinned 0x597 bytes
+function stop_travel_mode  0x6d9190  pin=0  status=proposed  -- a ship's travel drive stop (ship, duration); pinned 0x470 bytes
+function disrupt_travel_mode  0x6d9600  pin=0  status=proposed  -- a ship's travel drive disrupt (reads xmm1); for the player's ship it ends the travel activity; pinned 0x242 bytes
+function forward_speed  0x6dd1d0  pin=0  status=proposed  -- the forward speed in m/s; pinned, 0x180 bytes (pin line 194)
+function undock_player_ship  0x72fe40  pin=0  status=proposed  -- UndockPlayerShip's core (comment)
+function scan_range_and_cone_test  0x75bf40  pin=0  status=proposed  -- the range and cone tests the can-scan test stands for here (comment only)
+function start_own_sounds  0x7c8bc0  pin=0  status=proposed  -- SS_TARGET: vtable slot 1143 of every ship class, starts a set of the ship's sounds; pinned, 0x98 bytes
+rva stop_own_sounds  0x7c8c60  status=proposed  -- Ship slot 1144: stops the ship's own sound set; pinned 0x10
+function move  0x7cc810  pin=0  status=audited  -- U::Ship::Move (slot 674 of the S, M, L, XL classes)
+function on_kill_event  0x7cd610  pin=0  status=proposed  -- U::Ship KillEvent listener: makes the wreck controller and draws its drift (6 FloatState draws); pinned 0xb4 bytes
+function on_camera_entered  0x7cddc0  pin=0  status=proposed  -- Ship slot 366 OnCameraEntered; pinned 0xa3
+function on_camera_left  0x7cde70  pin=0  status=proposed  -- Ship slot 367 OnCameraLeft; pinned 0x99
+function on_touch  0x7ce490  pin=0  status=proposed  -- U::Ship vtable slot 539 (the deployable-ship branch for kind 6)
+function dock  0x7ced40  pin=0  status=proposed  -- comment only here (code uses PVEHK_DOCKED): the dock a ship is connected to
+function cockpit  0x7cf7c0  pin=0  status=proposed  -- a ship's cockpit (ship +0x410; ship, out); pinned 0x75 bytes
+function dock_arrived  0x7d1c70  pin=0  status=proposed  -- the ship has arrived at its dock (ship); pinned 0x84
+function vfunc836  0x7d4d40  pin=0  status=proposed  -- Ship vfunc836 (call at 0x7d4d7a; purpose unsure); pinned 0x17f
+function action_container  0x7d84d0  pin=0  status=proposed  -- U::Ship's slot 615 (comment only)
+function sound_transmission_from  0x7dca80  pin=0  status=proposed  -- U::Ship vfunc 790 (sound transmission); pinned, 0x3b bytes
+function sound_transmission_to  0x7dcac0  pin=0  status=proposed  -- U::Ship vfunc 791 (sound transmission); pinned, 0x3b bytes
+function is_open_to_pilot  0x7dcb00  pin=0  status=proposed  -- U::Ship vfunc 1147: the ship is open (pilot post holds its controller); pinned, 0x94 bytes
+function can_start_travel  0x7e1c80  pin=0  status=proposed  -- U::Ship::vfunc1008, travel available; pinned, 301 bytes
+function release_control  0x7e1f10  pin=0  status=proposed  -- Ship::vfunc1075, release control; pinned 0x64
+function stance_can_change  0x7e2160  pin=0  status=proposed  -- (ship): its stance cooldown is over; pinned 0x49 bytes
+function set_stance  0x7e21b0  pin=0  status=proposed  -- (ship, stance); pinned 0x578 bytes
+function clear_stance  0x7e2730  pin=0  status=proposed  -- (ship): back to no stance; pinned 0x3c bytes
+slot vtable_kill_listener_offset  8  status=verified  -- slot 8 (byte offset 0x40): the KillEvent listener in every ship class's vtable
+const weapon_group_size  0x18  status=proposed  -- one weapon group entry (a vector of IDs) is 0x18 bytes
+const class_ship  0x70  status=proposed  -- class ID: ship
+const class_ship_75  0x75  status=proposed  -- class id 0x75 asked of the readers' object (ship)
+const event_travel_pending  0x1fa  status=proposed  -- a pending ship event 0x1fa: the travel drive (comment only)
+slot docked_internally  628  status=verified  -- predicate (watch)
+field object_code  0x328  status=proposed  -- code string (+0x338 size, +0x340 capacity)
+field engine_mod  0x398  status=verified  -- the ship's engine mod (pointer; written by InstallEngineMod)
+field engine_parameters  0x3b0  status=proposed  -- float words the engine parameter refresh 0x6dc610 rewrites
+field engine_parameters_second  0x3b8  status=proposed  -- two floats a load leaves at defaults
+slot claim_vslot  1000  status=verified  -- ship vtable byte offset: Claim(pilot, faction)
+slot can_start_travel  1008  status=verified  -- CanStartTravelMode (+0x1f80); Ship::vfunc1008 0x7e1c80
+slot get_flight_rates  1021  status=verified  -- the five float getters at vtable +0x1fe8..+0x2008 (slots 1021..1025; Linux +0x2078)
+field control_posts  0x418  status=verified  -- the ship's post table: vector of 16-byte entries by post index, entity at +8
+slot pilot_vslot  1072  status=verified  -- Ship slot 1072: the entity at its pilot post that controls it, else its aipilot (this, out)
+slot take_control  1074  status=verified  -- ship vtable slot 1074: take control (Defensible::vfunc1074)
+slot release_control  1075  status=verified  -- ship vtable slot 1075: release control (Ship::vfunc1075)
+field capabilities  0x450  status=verified  -- u64 bit set of the ship's capabilities (diagnosis)
+slot start_own_sounds  1143  status=verified  -- slot 1143 (byte offset): starts the ship's own sound set
+slot stop_own_sounds  1144  status=verified  -- slot 1144 (byte offset)
+slot is_open_to_pilot  1147  status=verified  -- vtable byte offset of ship slot 1147
+field current_order_index  0x4e0  status=verified  -- ship +0x4e0: the current order's index
+field primary_weapon_groups  0x638  status=proposed  -- ship +0x638: vector of primary weapon groups (0x18 each, vectors of IDs)
+field secondary_weapon_groups  0x650  status=proposed  -- ship +0x650: vector of secondary groups (as group cycle 0x4e4e20 reads)
+field secondary_active_group  0x66c  status=proposed  -- ship +0x66c: active secondary group index (i32)
+field trade_values  0xa10  status=proposed  -- an int and a float a load leaves at defaults
+field flags  0xa78  status=proposed  -- flags a load leaves at defaults
+field own_sounds  0xb68  status=verified  -- the ship's set of sounds the start plays (comment only)
+field stance  0xbe8  status=verified  -- Ship +0xbe8: the current stance
+field sub_object_first_field  0xc38  status=verified  -- first field of the sub-object at +0xc30
+slot on_remove_temp_component  1022794  status=proposed  -- U::Ship::vfunc336, handler of RemoveTempComponentEvent (comment only)
+const undock_end_raise_undocked_chunk  0x5426a1  status=proposed  -- the undock's end 0x5423c0: player's ship test, lea 'playerUndocked' ... call raise (pinned 0x52)
+const undock_end_player_ship_compare  0x5426a6  status=proposed  -- (comment)
+const undock_end_raise_site  0x5426ee  status=proposed  -- (comment) crosses a 16-byte block, so the call is not re-pointed
+const undock_end_return_raise  0x5426f3  status=proposed  -- return address of that raise call
+site start_travel_post_started_call  0x6d8de6  in=start_travel_mode  kind=call  target=0x99a3f0  status=verified  -- StartTravelMode's PostEvent of TravelModeStarted (at once) on X4's player
+site start_travel_post_charge_started_call  0x6d8ec7  in=start_travel_mode  kind=call  target=0x99a3f0  status=verified  -- StartTravelMode's PostEvent of TravelModeChargeStarted
+site stop_travel_post_charge_aborted_call  0x6d92ae  kind=call  target=0x99a3f0  status=verified  -- the stop's PostEvent of TravelModeChargeAborted
+site stop_travel_post_stopped_call  0x6d9473  kind=call  target=0x99a3f0  status=verified  -- the stop's PostEvent of TravelModeStopped
+const undock_player_ship_raise_undock_chunk  0x72ffdc  status=proposed  -- UndockPlayerShip's core: lea 'playerUndock' ... call raise (pinned 0x33)
+const undock_player_ship_raise_site  0x73000a  status=proposed  -- (comment)
+const undock_player_ship_return_raise  0x73000f  status=proposed  -- return address of that raise call
+site slot9_call_may_a  0x7cd805  kind=call  target=0x418250  status=proposed  -- Ship slot 9 (its state changes), first call
+site slot9_call_may_b  0x7cd8c5  kind=call  target=0x418250  status=proposed  -- Ship slot 9, second call
+site vslot_94_stop_travel_call  0x7cdf9a  kind=call  target=0x6d9190  status=proposed  -- call the stop in U::Ship vtable slot 94
+site slot93_call_may  0x7ce1cf  status=audited  -- Ship slot 93
+site on_touch_sound_call  0x7ce9d0  in=on_touch  kind=call  target=0x14e8ec0  status=proposed  -- its "collect_drop" call
+site request_store_call_may  0x7d2d43  kind=call  target=0x418250  status=proposed  -- the scripts' request_store_ship of one ship
+site shape_filter_camera_site  0x7d4d7a  in=vfunc836  status=proposed  -- Ship::vfunc836 (XShapeFilter 0x7d4d40): the player camera's ship is excluded only in cockpit mode
+const shape_filter_continue  0x7d4d93  status=proposed  -- continuation in cockpit mode
+const shape_filter_return_false  0x7d4eb5  status=proposed  -- continuation for an external camera: return false
+site wants_bodies_answer_no  0x7d8081  in=wants_bodies  status=proposed  -- xor al, al: slot 876's answer no, a jump target of the stubs (SBODY_FALSE)
+site wants_bodies_player_in_anchor_zone_site  0x7d81c0  in=wants_bodies  status=proposed  -- cmp rbx, rdi; je no: X4's player in the anchor zone (SBODY_ZONE_SITE); original bytes sbody_zone_original line 58
+site wants_bodies_second_test  0x7d81c9  in=wants_bodies  status=proposed  -- X4's player elsewhere: the start of X4's second test, stub 1's jne target (SBODY_ZONE_GOON)
+site wants_bodies_player_far_site  0x7d82fb  in=wants_bodies  status=proposed  -- ja no: X4's player more than 250 km from the ship (SBODY_FAR_SITE); original bytes sbody_far_original line 59
+site wants_bodies_answer_yes  0x7d8301  in=wants_bodies  status=proposed  -- mov al, 1: slot 876's answer yes, a jump target of the stubs (SBODY_TRUE)
+site transmission_from_is_open_call_site  0x7dca8c  in=sound_transmission_from  status=proposed  -- call [rax+0x23d8] in U::Ship vfunc 790; original bytes checked (6)
+site transmission_to_is_open_call_site  0x7dcacc  in=sound_transmission_to  status=proposed  -- call [rax+0x23d8] in U::Ship vfunc 791; original bytes checked (6)
+const navigation_setup_return  0xea4b5e  status=proposed  -- return address of the lazy navigation call inside 0xea4a00
+global string_player_undocked  0x2aeca88  status=verified  -- the string "playerUndocked"
+global string_player_undock  0x2b4b620  status=verified  -- the string "playerUndock"
+site vtable_kill_listener_slot  0x2b7fef8  status=proposed  -- U::Ship (S) vtable slot 8: the KillEvent listener, swapped for death_listener
+global vtable  0x2b84a98  status=verified  -- U::Ship virtual table (slot 723 checked)
+site vtable_touch_slot  0x2b85b70  status=proposed  -- U::Ship vtable slot 539 entry
+global bodies_range_squared_2cbef20  0x2cbef20  status=audited  -- float 6.25e10: (250 km)^2, the constant slot 876 compares with (SBODY_RANGE)
+global own_sound_name  0x2f61360  status=verified  -- the name argument of the start
+global own_sound_kind  0x395d024  status=verified  -- the sound list's one entry (read live: set at X4's start)
+
+class ship_defaults
+field stances  0x1450  status=proposed  -- ship defaults +0x1450: the stance list (begin, end)
+field stance_wraps  0x1468  status=proposed  -- ship defaults +0x1468: nonzero = after the last stance the first again
+
+class ship_extra_large
+global vtable  0x2b99a88  status=audited  -- the generated ship's class (as an RVA)
+site xl_vtable_kill_listener_slot  0x2b99ac8  status=proposed  -- ShipExtraLarge vtable slot 8: the KillEvent listener
+site xl_vtable_touch_slot  0x2b9ab60  status=proposed  -- ShipExtraLarge vtable slot 539 entry
+site vtable_move_slot  0x2b9af98  status=proposed  -- U::ShipExtraLarge vtable slot 674 entry
+
+class ship_extra_small
+function wants_body  0x7e5310  status=proposed  -- pin 0x140 bytes from 0x7e5310 (group xs)
+site wants_body_soft_target_site  0x7e5346  in=wants_body  kind=call  target=0x9fcd70  status=proposed  -- call 35: e8 call of x4_player_get_soft_target (0x9fcd70), group xs (stub moves 0x48,0x89,0xf1 first)
+site wants_body_external_view_site  0x7e5412  in=wants_body  status=proposed  -- call 20: e8 call of x4_camera_is_external_view_active (0x9fc0e0), group xs
+site wants_body_camera_distance_site  0x7e541e  in=wants_body  kind=call  target=0x3e40a0  status=proposed  -- call 21: e8 call of x4_component_cached_distance_sq_to_camera (0x3e40a0), group xs
+global vtable  0x2b7d738  status=verified  -- U::ShipExtraSmall vtable
+
+class ship_generator
+function generate_loadout  0x50e4a0  status=proposed  -- SHA-256 pin of its 4119 bytes (bb77fd0b...)
+function create_pilot  0xc7d4c0  status=proposed  -- SHA-256 pin of its 674 bytes (2db9de76...)
+function initialize_ship  0xc82060  status=proposed  -- InitializeShip, pin 3073 bytes
+function generate  0xc841b0  status=verified  -- SHA-256 pin of its 1090 bytes (ed86616b...)
+function initialize_ship_c7e820  0xc7e820  pin=0  status=proposed  -- ShipGenerator InitializeShip, a caller of the paint reader (comment only)
+rva initialize_ship_create_pilot_return  0xc8224f  status=proposed  -- return address of the pilot creation call in InitializeShip (the hook checks its caller)
+rva generate_initialize_return  0xc84531  status=proposed  -- return address of the InitializeShip call in Generate (the hook checks its caller)
+const create_pilot_size  0x2a2  status=proposed  -- pinned length, 674 bytes
+const generate_size  0x442  status=proposed  -- pinned length, 1090 bytes
+const initialize_ship_size  0xc01  status=proposed  -- pinned length, 3073 bytes
+const generate_loadout_size  0x1017  status=proposed  -- pinned length, 4119 bytes
+site generate_loadout_random_call_site_1  0x50e569  in=generate_loadout  kind=call  target=0x14ddc90  status=verified  -- original bytes of the first call of FloatState (5 bytes; return address 0x50e56e), rechecked per call
+site generate_loadout_random_call_site_2  0x50e6d4  in=generate_loadout  kind=call  target=0x14ddc90  status=verified  -- original bytes of the second call of FloatState (5 bytes; return address 0x50e6d9), rechecked per call
+site generate_loadout_random_call_site_3  0x50ee67  in=generate_loadout  kind=call  target=0x14ddc90  status=verified  -- original bytes of the third call of FloatState (5 bytes; return address 0x50ee6c), rechecked per call
+site generate_loadout_random_call_site_4  0x50f2ed  in=generate_loadout  kind=call  target=0x14ddc90  status=verified  -- original bytes of the fourth call of FloatState (5 bytes; return address 0x50f2f2), rechecked per call
+site create_pilot_c7d4c0  0xc7d4c0  in=create_pilot  status=proposed  -- bytes=48 89 5c 24 10; entry prologue copied into thunk 3200 (5 bytes)
+site initialize_ship_c82060  0xc82060  in=initialize_ship  status=proposed  -- bytes=4c 89 4c 24 20; entry prologue copied into thunk 3136 (5 bytes)
+site generate_c841b0  0xc841b0  in=generate  status=proposed  -- bytes=48 89 5c 24 08; entry prologue copied into thunk 3072 (5 bytes)
+
+class ship_large
+global vtable  0x2b9bff8  status=audited  -- U::ShipLarge virtual table (slot 8 = +0x40: the KillEvent listener)
+site vtable_touch_slot  0x2b9d0d0  status=proposed  -- ShipLarge vtable slot 539 entry
+site vtable_move_slot  0x2b9d508  status=proposed  -- U::ShipLarge vtable slot 674 entry
+
+class ship_macro_data
+field kind  0x1410  status=proposed  -- ship macro data +0x1410: its kind (6 = a deployable ship, the laser towers)
+
+class ship_medium
+global vtable  0x2b82440  status=audited  -- U::ShipMedium virtual table (slot 8 = +0x40: the KillEvent listener)
+site vtable_touch_slot  0x2b83518  status=proposed  -- ShipMedium vtable slot 539 entry
+site vtable_move_slot  0x2b83950  status=proposed  -- U::ShipMedium vtable slot 674 entry
+
+class ship_s
+site vtable_touch_slot  0x2b80f90  status=proposed  -- ShipS vtable slot 539 entry
+
+class ship_small
+function set_controller  0x6cd8b0  status=proposed  -- SHA-256 of the slot 829 target
+const set_controller_size  0x27  status=proposed  -- pinned length
+slot set_movement_controller  5702420  status=proposed  -- ShipSmall vtable slot 829 (+0x19e8): the owner publication (object, next, detach) (TRANSITION_PUBLICATION)
+global vtable  0x2b7feb8  status=audited  -- U::ShipSmall vftable
+site vtable_move_slot  0x2b813c8  status=proposed  -- U::ShipSmall vtable slot 674 entry (Move)
+
+class ship_xs
+site vtable_touch_slot  0x2b7e810  status=proposed  -- ShipXS vtable slot 539 entry
+
+class undock_movement_controller
+function evaluate  0xd6e150  status=proposed  -- SHA-256 pin of its first 0x294 bytes on 9.00
+function evaluate_d6fdf0  0xd6fdf0  pin=0  status=proposed  -- the undock movement's slot-6 evaluator: the pose at the elapsed time
+field animation  0xc0  status=verified  -- animation selector, 32 bits
+field option  0xc4  status=verified  -- one boolean option byte
+const evaluate_size  0x294  status=proposed  -- pinned bytes of undock_movement_controller_evaluate
+global vtable  0x2c3e568  status=audited  -- the undocking movement controller's vtable
+
+class undock_path_behaviour
+field state  0x10  status=proposed  -- state +0x10..+0xd7
+field target_id  0x18  status=verified  -- a runtime ID
+field embedded  0x38  status=proposed  -- embedded objects +0x38, +0x98 (vtable or value)
+const state_size  0xc8  status=proposed  -- bytes +0x10..+0xd7 carried (UNDK)
+global vtable  0x2c4e0b0  status=verified  -- vtable of U::Path::UndockPathBehaviour

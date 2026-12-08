@@ -1,0 +1,621 @@
+# GENERATED from the reshape inventory (names.tsv) by tools/dev/native_x4_names.py --write-data.
+# Edit names in the inventory or tell x4gen; a section here continues the one of that name in data/.
+
+class asteroid
+global vtable  0x2ab3148  status=verified  -- vtable of U::Asteroid
+
+class asteroid_movement_controller
+site exact_reciprocal_window_d4d9f3_site  0xd4d9f3  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::AsteroidMovementController::vfunc46 +0xa3
+
+class celestial_body
+global vtable  0x2c40d18  status=verified  -- vtable of U::CelestialBody
+
+class cluster
+function move  0x3b8280  pin=0  status=proposed  -- U::Cluster slot 674: a cluster Move (mark cluster_move)
+const class_cluster  0xf  status=proposed  -- class id of a cluster (rc_ancestor)
+site exact_reciprocal_window_3ba072_site  0x3ba072  status=proposed  -- rsqrtss + copy in U::Cluster::vfunc268 +0x1e2
+global vtable  0x2aa2498  status=verified  -- vtable of U::Cluster
+
+class galaxy
+function route_search  0x5c97e0  pin=0  status=proposed  -- the galaxy route search
+const route_search_return_create  0x5cae72  status=proposed  -- the galaxy route search's call returns here
+global vtable  0x2b15e38  status=verified  -- vtable of U::Galaxy
+
+class gate
+pin pass_cockpit_player_test_block  0x5cefc8  len=0x70  status=proposed  -- 0x70 bytes around that call, pinned before the site is written
+site pass_cockpit_player_test_call  0x5cefd4  kind=call  target=0x9f7b30  status=proposed  -- gate pass 0x5ce690: the call to X4's player-ship test before the cockpit gate effect (e8 rel32 to 0x9f7b30)
+global vtable  0x2b13b50  status=verified  -- vtable of U::Gate
+
+class gate_transition
+pin exit_transform_block  0x5cf091  len=0x13a  status=proposed  -- the gate poster 0x5ce690's A*B product, copy and call (pin 0x13a)
+const frame_bytes  0xc0  status=proposed  -- the poster's stack below its transform (A +0x00, B +0x40, A*B +0x80)
+const warp_construct_return  0x5cf1cb  status=proposed  -- the gate poster's WarpEvent construction (return RVA, a call-site key)
+
+class highway
+pin move  0x5f4a40  len=0x64b  status=proposed  -- pin 0x64b bytes from 0x5f4a40 (group highway)
+function append_junction_fingerprint  0x5f5200  status=proposed  -- SHA-256 pin
+pin point_map  0x5f6480  len=0x592  status=proposed  -- sha256=534a95378e34c68c279998a60d78a4f3ca5574ba8379787de3c22651f65396d6; SHA of 0x592 bytes
+pin set_spline_parameter  0x5f7a50  len=0x492  status=proposed  -- pin 0x492 bytes from 0x5f7a50 (group highway)
+function get_physics_scene  0x5f9680  status=proposed  -- pin 0x2cb bytes from 0x5f9680 (group scenes)
+pin nearest_junction_fingerprint  0x5fb040  len=0x146  status=proposed  -- SHA-256 pin
+function point_map_5f6480  0x5f6480  pin=0  status=proposed  -- U::Highway slot 676: the highway's point map (pinned 0x592 with its ret)
+function banking  0x5f7520  pin=0  status=proposed  -- the highway's banking (rcx highway, xmm1 t; xmm0 out)
+function set_spline_parameter_5f7a50  0x5f7a50  pin=0  status=proposed  -- the parameter setter (RC_HW_SETTER)
+function get_tube_max_edge_deceleration  0x5f91b0  pin=0  status=proposed  -- G4: the engine getter (comp, o20, buffer) -> slot +0x4
+function get_tube_g0  0x5f9340  pin=0  status=proposed  -- G0: the second engine getter -> slot +0x0 before L and M
+function nearest_junction  0x5fb040  pin=0  status=proposed  -- the route planner's reader: the access point nearest a position
+function draw  0x5fe110  pin=0  status=proposed  -- U::Highway slot 693 (comment only)
+function slot129_enter  0x5ff910  pin=0  status=proposed  -- Highway slot 129 (comment)
+function slot130_leave  0x5ff9b0  pin=0  status=proposed  -- Highway slot 130 (comment)
+function slot701  0x5ffb60  pin=0  status=proposed  -- Highway slot 701, the attention change that creates the scene (comment)
+const class_highway  0x33  status=proposed  -- class id the stock lookup skips: a highway
+const append_junction_size  0xac  status=proposed  -- pinned length
+const nearest_junction_size  0x146  status=proposed  -- pinned length
+field dumped_block  0x500  status=proposed  -- start of the highway's bytes dumped up to +0x640
+field spline_parameter  0x560  status=verified  -- current spline parameter, float
+field spline_position  0x570  status=verified  -- the spline position at the parameter (12 bytes)
+const point_map_size  0x592  status=proposed  -- pinned length, 1426 bytes (to its ret)
+field tube_factor_a  0x5f4  status=verified  -- comp[A]: slot +0x24 = 1/this (FR_COMP_A; Linux +0x5d4)
+field tube_factor_b  0x5f8  status=verified  -- comp[B]: x0 = 1/this (FR_COMP_B; Linux +0x5d8)
+field spline  0x608  status=verified  -- the highway's AffineSpline<3>
+field junctions  0x650  status=verified  -- {begin, end, cap} of U::Junction
+field scene  0x680  status=audited  -- the highway's HighwayScene
+slot point_map  5641440  status=proposed  -- U::Highway vtable 0x2b091e0 +0x1520 (slot 676) -> 0x5f6480
+site move_universe_load_site  0x5f4a85  kind=load  modrm=0x05  target=0x3d198f8  status=proposed  -- mov r64,[rip+d32] load of g_Universe 0x3d198f8 (group highway)
+site move_universe_load2_site  0x5f4d30  kind=load  modrm=0x0d  target=0x3d198f8  status=proposed  -- mov r64,[rip+d32] load of g_Universe 0x3d198f8 (group highway)
+site move_camera_offset_site  0x5f4d7a  kind=call  target=0x97a300  status=proposed  -- call 36: e8 call of x4_camera_get_offset (0x97a300), group highway_rows
+site exact_reciprocal_window_5f4f0e_site  0x5f4f0e  status=proposed  -- rsqrtss->sqrtss + copy in Highway::Move +0x4ce
+site exact_reciprocal_window_5f4f16_site  0x5f4f16  status=proposed  -- rcpss chain end + rsqrtss->sqrtss in Highway::Move +0x4d6
+site exact_reciprocal_window_5f4f1e_site  0x5f4f1e  status=proposed  -- rcpss chain end + copy in Highway::Move +0x4de
+site move_set_parameter_site  0x5f4fee  kind=call  target=0x5f7a50  status=proposed  -- call 37: e8 call of x4_highway_set_spline_parameter (0x5f7a50), group highway_rows
+site exact_reciprocal_window_5f6610_site  0x5f6610  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::Highway::vfunc676 +0x190
+site exact_reciprocal_window_5f6b8a_site  0x5f6b8a  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::Highway::vfunc677 +0x16a
+site exact_reciprocal_window_5f6fd6_site  0x5f6fd6  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::Highway::vfunc678 +0xf6
+site exact_reciprocal_window_5f7301_site  0x5f7301  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::Highway::vfunc679 +0xf1
+site get_physics_scene_cutscene_load_site  0x5f9711  in=get_physics_scene  kind=load  modrm=0x0d  target=0x3d19900  status=verified  -- mov r64,[rip+d32] load of the cutscene manager 0x3d19900 (read as the second stand-in manager) (group scenes)
+site get_physics_scene_camera_zone_site  0x5f975e  in=get_physics_scene  kind=call  target=0x9fc950  status=proposed  -- call 7: e8 call of x4_camera_get_zone (0x9fc950), group scenes
+site get_physics_scene_active_camera_site  0x5f97fa  in=get_physics_scene  status=proposed  -- call 8: e8 call of x4_camera_get_active (0x9f9eb0), group scenes
+site get_physics_scene_camera_sector_site  0x5f9809  in=get_physics_scene  kind=call  target=0x9fca10  status=proposed  -- call 9: e8 call of x4_camera_get_sector (0x9fca10), group scenes
+site get_physics_scene_cutscene_load2_site  0x5f98d8  in=get_physics_scene  kind=load  modrm=0x0d  target=0x3d19900  status=verified  -- mov r64,[rip+d32] load of the cutscene manager 0x3d19900 (read as the second stand-in manager) (group scenes)
+site get_physics_scene_camera_sector2_site  0x5f9923  in=get_physics_scene  kind=call  target=0x9fca10  status=proposed  -- call 10: e8 call of x4_camera_get_sector (0x9fca10), group scenes
+site slot129_call_player_ship  0x5ff984  in=slot129_enter  kind=call  target=0x9f7780  status=verified  -- Highway slot 129, a ship enters (rbx the ship, rsi the highway); block 0x5ff979+0x16
+site slot130_call_player_ship  0x5ffa49  in=slot130_leave  kind=call  target=0x9f7780  status=verified  -- Highway slot 130, a ship leaves; block 0x5ffa44+0x10
+site slot701_call_player_ship  0x5ffc70  in=slot701  kind=call  target=0x9f7780  status=verified  -- Highway slot 701, the scene's start (rdi each ship); block 0x5ffc6c+0x16
+global vtable  0x2b091e0  status=audited  -- U::Highway's virtual table
+site vtable_point_map_entry  0x2b0a700  status=proposed  -- U::Highway vtable 0x2b091e0 +0x1520 entry, swapped for st_hw_transform
+site get_physics_scene_slot_site  0x2b0af58  status=proposed  -- U::Highway vtable entry of slot 943 (VSC_HIGHWAY_SLOT)
+
+class highway_blocker
+global vtable  0x2b0f198  status=verified  -- vtable of U::HighwayBlocker
+
+class highway_booster
+function update  0x5ec370  status=proposed  -- pin 0x12d bytes from 0x5ec370 (group probe)
+site update_camera_offset_site  0x5ec3d1  in=update  kind=call  target=0x3e35d0  status=proposed  -- call 32: e8 call of x4_component_get_cached_offset_to_camera (0x3e35d0), group probe
+site update_camera_vector_site  0x5ec414  in=update  kind=call  target=0x3e3d80  status=proposed  -- call 33: e8 call of x4_component_get_camera_vector (0x3e3d80), group probe
+site slot870_call_camera  0x5ec5cc  kind=call  target=0x9f9da0  status=proposed  -- HighwayBooster slot 870 (rbp the booster); block 0x5ec4a0+0x131
+global vtable  0x2b11168  status=verified  -- vtable of U::HighwayBooster
+
+class highway_configuration_list
+site exact_reciprocal_window_5ff16a_site  0x5ff16a  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in HighwayConfigurationList::GetHighwayTubeConfiguration +0x40a
+site exact_reciprocal_window_5ff4bc_site  0x5ff4bc  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in HighwayConfigurationList::GetHighwayTubeConfiguration +0x75c
+
+class highway_entry_gate
+global vtable  0x2c34050  status=verified  -- vtable of U::HighwayEntryGate
+
+class highway_exit_gate
+global vtable  0x2c2ff40  status=verified  -- vtable of U::HighwayExitGate
+
+class highway_flight_control_model
+function init  0xeb07a0  status=proposed  -- pin 0x369 bytes from 0xeb07a0 (group highway_speed)
+pin step_seed_block  0xeb0ec5  len=0x24b  status=proposed  -- pin 0x24b bytes from 0xeb0ec5 (group highway_speed)
+function traffic_speed_scale  0x605180  pin=0  status=proposed  -- the traffic speed scale (comment)
+site start_call_player_id  0xeb09a4  in=init  kind=call  target=0x9f9800  status=proposed  -- the flight model's start (rdi the ship's ID); block 0xeb0995+0x1e
+site init_speed_multiplier_site  0xeb0a2c  in=init  status=proposed  -- the jump site compared to pick its thunk or unwind entry
+const init_speed_multiplier_resume  0xeb0a36  status=proposed  -- where the thunk resumes in X4
+site step_wobble_seed_site  0xeb0f19  status=proposed  -- the jump site compared to pick its thunk or unwind entry
+const step_wobble_seed_resume  0xeb0f22  status=proposed  -- where the thunk resumes in X4
+site step_call_player_id  0xeb1048  kind=call  target=0x9f9800  status=proposed  -- the flight model's step (rbx the ship's ID); block 0xeb1039+0x1d
+site step_bump_seed_site  0xeb1092  status=proposed  -- the jump site compared to pick its thunk or unwind entry
+const step_bump_seed_resume  0xeb1099  status=proposed  -- where the thunk resumes in X4
+global vtable  0x2c4f6f0  status=verified  -- vtable of U::Path::HighwayFlightControlModel
+
+class highway_scene
+pin helper_anchor_block  0x5ec5bc  len=0x20  status=proposed  -- pin 0x20 bytes from 0x5ec5bc (group probe)
+pin update_anchor_block  0x5edf37  len=0x20  status=proposed  -- pin 0x20 bytes from 0x5edf37 (group probe)
+pin slot684_anchor_block  0x5ee8be  len=0x20  status=proposed  -- pin 0x20 bytes from 0x5ee8be (group probe)
+pin speed_scale_anchor_block  0x5ef30d  len=0x20  status=proposed  -- pin 0x20 bytes from 0x5ef30d (group probe)
+pin boosters_anchor_block  0x5f154f  len=0x20  status=proposed  -- pin 0x20 bytes from 0x5f154f (group probe)
+pin controller_slot6_anchor_block  0xda0a5d  len=0x20  status=proposed  -- pin 0x20 bytes from 0xda0a5d (group probe)
+pin controller_slot7_anchor_block  0xda0ce6  len=0x20  status=proposed  -- pin 0x20 bytes from 0xda0ce6 (group probe)
+pin ship_controller_slot6_anchor_block  0xda0fe1  len=0x20  status=proposed  -- pin 0x20 bytes from 0xda0fe1 (group probe)
+pin ship_controller_slot7_anchor_block  0xda160b  len=0x20  status=proposed  -- pin 0x20 bytes from 0xda160b (group probe)
+function update  0x5edf00  pin=0  status=proposed  -- HighwayScene slot 674 (comment)
+function speed_scale  0x5ef2c0  pin=0  status=proposed  -- (comment)
+function add_player  0x5f0240  pin=0  status=proposed  -- hands a ship to the scene as its player (comment)
+function add_traffic  0x5f0320  pin=0  status=proposed  -- hands a ship to the scene as traffic (HighwayShipController; comment)
+function remove_traffic  0x5f04a0  pin=0  status=proposed  -- (comment)
+function boosters  0x5f1110  pin=0  status=proposed  -- (comment)
+function create  0x5ff650  pin=0  status=proposed  -- creates the HighwayScene (comment)
+site update_call_camera  0x5edf47  in=update  kind=call  target=0x9f9da0  status=proposed  -- HighwayScene slot 674 (rsi the scene): call of the camera controllable; block 0x5edf24+0x28 pinned
+site slot684_call_camera  0x5ee8ce  kind=call  target=0x9f9da0  status=proposed  -- HighwayScene slot 684 (rdi the scene); block 0x5ee8c0+0x20
+site speed_scale_call_camera  0x5ef31d  in=speed_scale  kind=call  target=0x9f9da0  status=proposed  -- the speed scale 0x5ef2c0 (rbp the scene); block 0x5ef2f9+0x29
+site traffic_density_call_player_ship  0x5efab4  kind=call  target=0x9f7780  status=verified  -- the traffic density 0x5ef820 (r15 the scene); block 0x5efaad+0x13
+site boosters_call_camera  0x5f155f  in=boosters  kind=call  target=0x9f9da0  status=proposed  -- the boosters 0x5f1110 (r13 the scene); block 0x5f1549+0x1b
+site exact_reciprocal_window_5f22ce_site  0x5f22ce  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::HighwayScene::vfunc2_at_0x30 +0xee
+global vtable  0x2b0b398  status=verified  -- U::HighwayScene's virtual table (comment)
+
+class highway_scene_controller
+site slot6_call_camera  0xda0a6d  kind=call  target=0x9f9da0  status=proposed  -- HighwaySceneController slot 6 (rbx); block 0xda0a38+0x3a
+site slot7_call_camera  0xda0cf6  kind=call  target=0x9f9da0  status=proposed  -- HighwaySceneController slot 7 (rbx); block 0xda0cdc+0x1f
+
+class highway_ship_controller
+global vtable  0xda0f20  status=verified  -- HighwayShipController (comment)
+site slot6_call_camera  0xda0ff1  kind=call  target=0x9f9da0  status=proposed  -- HighwayShipController slot 6 (rsi); block 0xda0fe5+0x11
+site exact_reciprocal_window_da1279_site  0xda1279  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::HighwayShipController::vfunc6 +0x2c9
+site slot7_call_camera  0xda161b  kind=call  target=0x9f9da0  status=proposed  -- HighwayShipController slot 7 (rdi); block 0xda1618+0x08
+global vtable_2c3f090  0x2c3f090  status=verified  -- U::HighwayShipController vtable: a ship riding a highway as traffic
+
+class highway_trigger
+global vtable  0x2b0d238  status=verified  -- vtable of U::HighwayTrigger
+
+class planet
+global vtable  0x2c24dd8  status=verified  -- vtable of U::Planet
+
+class region
+pin move  0x767410  len=0x1dd  status=audited  -- SHA-256 pin of its first 0x1dd bytes on 9.00
+function get_density  0x768f40  status=proposed  -- pin 0x89 bytes from 0x768f40 (group field_scan)
+pin get_bounds  0x7694b0  len=0x1b  status=proposed  -- pin 0x1b bytes from 0x7694b0 (group quiet_cells)
+function get_resource_area  0x78a690  status=proposed  -- pin 0x369 bytes from 0x78a690 (group field_fill)
+function generate_entry  0xee7290  pin=0x2d  status=proposed  -- pin 0x2d bytes from 0xee7290 (group field_scan)
+pin generate_entry_quiet_walk_block  0xee7368  len=0x547  in=generate_entry  status=proposed  -- pin 0x547 bytes from 0xee7368 (group quiet_cells)
+pin generate_entry_zone_sector_block  0xee78d0  len=0x220  in=generate_entry  status=proposed  -- pin 0x220 bytes from 0xee78d0 (group region_sim)
+pin generate_entry_zone_removed_block  0xee7b40  len=0x2d0  in=generate_entry  status=proposed  -- pin 0x2d0 bytes from 0xee7b40 (group region_sim)
+pin generate_entry_active_push_block  0xee7d46  len=0x60  in=generate_entry  status=proposed  -- pin 0x60 bytes from 0xee7d46 (group field_stores)
+pin generate_entry_scan_field_load_block  0xee8a0d  len=0xd  in=generate_entry  status=proposed  -- pin 0xd bytes from 0xee8a0d (group field_scan)
+pin generate_entry_exclude_block  0xee8fc0  len=0x80  in=generate_entry  status=proposed  -- pin 0x80 bytes from 0xee8fc0 (group field_stores)
+pin generate_entry_scan_setup_block  0xee908f  len=0xa1  in=generate_entry  status=proposed  -- pin 0xa1 bytes from 0xee908f (group field_scan)
+pin generate_entry_scan_loop_block  0xee917a  len=0x1be  in=generate_entry  status=proposed  -- pin 0x1be bytes from 0xee917a (group field_scan)
+pin generate_entry_scan_tail_block  0xee9ddf  len=0x36  in=generate_entry  status=proposed  -- pin 0x36 bytes from 0xee9ddf (group field_scan)
+pin generate_entry_zone_removed_skip  0xee9f3b  len=0x30  in=generate_entry  status=proposed  -- pin 0x30 bytes from 0xee9f3b (group region_sim)
+function move_767410  0x767410  pin=0  status=proposed  -- U::Region::Move
+rva get_bounds_7694b0  0x7694b0  status=proposed  -- a region's slot 0x1498: its bounds (half sizes, centre at +0x10) or the shared empty ones (pinned, 0x1b) (RCF_QUIET_BOUNDS)
+field radius_row_radius  0x3  status=proposed  -- a radius row's radius (float index)
+field radius_row_level  0x4  status=proposed  -- a radius row's level, int32 (float index; byte +0x10)
+const radius_row_floats  0x5  status=proposed  -- a radius row: 5 floats (value, -, -, radius, level)
+const move_size  0x1dd  status=proposed  -- pinned bytes of region_move
+field definition  0x280  status=audited  -- the region definition (its falloff boundaries are at the definition +0x28/+0x40)
+field fields  0x288  status=audited  -- the region's field list: begin (a vector of field pointers)
+field fields_end  0x290  status=audited  -- the region's field list: end
+slot get_bounds  659  status=verified  -- vtable byte offset 0x1498 (slot 659): the region's bounds, extent then centre (0x7694b0)
+field objects  0x2a0  status=verified  -- object list (runtime IDs)
+site generate_entry_zone_sector_site  0xee799f  in=generate_entry  status=proposed  -- 0xee7290: test [rax+rsi+0x11c], 0x10000 (the cell zone's published cache) (RCF_ZONE_SECTOR_SITE)
+const generate_entry_zone_sector_walk  0xee79b0  status=proposed  -- 0xee7290: its cached parents walk to the class-0x58 ancestor (RCF_ZONE_SECTOR_WALK)
+const generate_entry_zone_sector_none  0xee7a13  status=proposed  -- 0xee7290: the walk found none (RCF_ZONE_SECTOR_NONE)
+const generate_entry_zone_sector_found  0xee7a6f  status=proposed  -- 0xee7290: the walk found a sector (rbx) (RCF_ZONE_SECTOR_FOUND)
+const generate_entry_zone_sector_untested  0xee7aaf  status=proposed  -- 0xee7290: no zone, or its cache not published: the entry kept untested (RCF_ZONE_SECTOR_UNTESTED)
+site generate_entry_zone_removed_site  0xee7df4  in=generate_entry  status=proposed  -- 0xee7290: test [rcx+rax+0x11c], 0x40000 (a tested zone removed in its published cache) (RCF_ZONE_REMOVED_SITE)
+const generate_entry_zone_removed_keep  0xee7e05  status=proposed  -- 0xee7290: the entry's generation goes on (RCF_ZONE_REMOVED_KEEP)
+site generate_entry_exclude_site  0xee9029  in=generate_entry  kind=call  target=0xeed4c0  status=proposed  -- 0xee7290: call 0xeed4c0(store, a, b, c, size, &position, d), a big object's exclusion (original: call rel32 to 0xeed4c0) (RCF_FS_EXCLUDE_SITE)
+site generate_entry_density_site  0xee92ff  in=generate_entry  kind=call  target=0x768f40  status=proposed  -- 0xee7290: call 0x768f40(region, &position), the stub takes the frame and the field (mov r8, rsp; mov r9, r13) (original: call rel32 to 0x768f40) (RCF_SCAN_SITE)
+global vtable  0x2b2ad60  status=verified  -- vtable of U::Region
+site vtable_move_slot  0x2b2c270  status=proposed  -- U::Region vtable 0x2b2ad60, slot 674 entry
+global field_lists_lock  0x3946a30  status=verified  -- the lock of the regions' field lists (+0x288) (RCF_QUIET_LIST_LOCK)
+global radius_rows  0x6cf2980  status=verified  -- {begin, end} of the region radius rows (5 floats: value, -, -, radius, chunk) (RCF_RADII)
+
+class region_boundary
+slot contains  6  status=proposed  -- boundary vtable slot 6: contains (tube 0x972880, single shape 0x5be660)
+field shape  0x8  status=proposed  -- a single-shape boundary's shape
+
+class region_cell
+field fields  0x10  status=proposed  -- a cell entry's map of fields: its head (root at head+8) (QC_E_MAP)
+field fields_second_count  0x28  status=proposed  -- the second map's size (QC_E_MAP2 + 0x28)
+field field_count  0x38  status=proposed  -- the map's size, u64 (QC_E_COUNT)
+field fields_second  0x8a0  status=proposed  -- the second map (0xee66a0 erases from both) (QC_E_MAP2)
+field zone  0x8e0  status=proposed  -- the entry's zone (QC_E_ZONE)
+field lock  0x8f0  status=proposed  -- the entry's CRITICAL_SECTION (QC_E_LOCK)
+
+class region_entry
+function remove_field  0xee66a0  status=proposed  -- pin 0x1c7 bytes from 0xee66a0 (group field_stores)
+function refresh  0xee6a80  status=proposed  -- pin 0x40f bytes from 0xee6a80 (group field_fill)
+field fields_header  0x10  status=proposed  -- the fields tree's header
+field fields_leftmost  0x30  status=proposed  -- the fields tree's leftmost node
+field zone  0x8e0  status=proposed  -- the cell's zone
+field lock  0x8f0  status=proposed  -- an entry's critical section
+const size  0x920  status=proposed  -- one entry of a level (x, y, z cell at +0)
+site refresh_resource_area_site  0xee6d32  in=refresh  kind=call  target=0x78a690  status=proposed  -- call 42: e8 call of x4_region_get_resource_area (0x78a690), group field_fill
+
+class region_entry_field
+field key  0x20  status=proposed  -- the field (tree key of an entry)
+field list  0x28  status=proposed  -- the field's record list
+field count  0x30  status=proposed  -- the list's count, uint64
+
+class region_falloff
+field including  0x28  status=proposed  -- including boundaries: begin +0x28, end +0x30
+field excluding  0x40  status=proposed  -- excluding boundaries: begin +0x40, end +0x48
+field translation  0x60  status=proposed  -- the region space's move (3 floats)
+field rotation  0x70  status=proposed  -- the region space's rows (3 x 3 floats, 0x10 apart)
+
+class region_field
+field region  0x10  status=proposed  -- the field's region
+slot offset  20  status=proposed  -- field vtable slot 20: its offset vector (own/none/fog/cloud)
+slot excludes_near_arrival  27  status=proposed  -- field vtable slot 27: leaves candidates near the arrival out (true 0x9c980 / false 0xb38c0)
+slot makes_objects  28  status=proposed  -- vtable byte offset 0xe0 (slot 28): the field makes objects
+slot size  32  status=proposed  -- vtable byte offset 0x20 (slot 4): the field's size, float (picks its radii row)
+field spawned  0x90  status=proposed  -- spawned object list (node +0x10 object)
+field object_count  0x98  status=proposed  -- size of that list
+
+class region_level
+field key  0x20  status=proposed  -- a level's key, int32
+field entries_begin  0x28  status=proposed  -- a level's entries: begin
+field entries_end  0x30  status=proposed  -- a level's entries: end
+
+class region_manager
+function run_pass  0xeea8a0  pin=0x458  status=proposed  -- pin 0x458 bytes from 0xeea8a0 (group region)
+pin run_pass_entry_loop_block  0xeeb2a0  len=0xc0  in=run_pass  status=proposed  -- pin 0xc0 bytes from 0xeeb2a0 (group field_stores)
+pin render_pass_node_walk_block  0xeeb980  len=0x6f0  status=proposed  -- pin 0x6f0 bytes from 0xeeb980 (group field_fill)
+pin render_pass_insert_block  0xeec6c0  len=0x370  status=proposed  -- pin 0x370 bytes from 0xeec6c0 (group field_fill)
+function remove_fields  0xef2e90  status=proposed  -- pin 0x130 bytes from 0xef2e90 (group field_stores)
+pin run_park  0xef3133  len=0x152  status=proposed  -- pin 0x152 bytes: Run's ready, park, pass
+function resume  0x8d3e30  pin=0  status=proposed  -- the resume at a world's load and teardown that kicks the region thread (comment)
+function run  0xef30b0  pin=0  status=verified  -- U::Regions::RegionManager::Run, the region thread (comment)
+field lock  0x30  status=verified  -- the manager's critical section
+field store  0x60  status=verified  -- the manager's own store
+field has_work  0xf8  status=audited  -- the stores' pass has work
+field removals  0xfc  status=audited  -- regions to take out
+field removed_fields_begin  0x100  status=verified  -- removed fields: begin
+field removed_fields_end  0x108  status=verified  -- removed fields: end
+field lock_118  0x118  status=audited  -- task lock (CRITICAL_SECTION)
+field ready  0x140  status=audited  -- ready byte
+field suspended  0x144  status=audited  -- suspend count (world load and teardown)
+field parked  0x158  status=audited  -- the thread waits for its wake event
+field wake_event  0x160  status=audited  -- the wake event
+const generate_cell_temp_zone_call  0xee7c7a  status=proposed  -- its create=1 call for the cell centre (comment)
+site run_pass_cutscene_load_site  0xeea964  in=run_pass  status=proposed  -- mov r64,[rip+d32] load of the cutscene manager 0x3d19900 (group region)
+site run_pass_cached_sector_site  0xeea9c2  in=run_pass  kind=call  target=0xcd350  status=proposed  -- 0xeea8a0: call 0xcd350(the camera's bank parent, &sector, 1) (original: call rel32 to 0xcd350) (RCF_RSIM_SECTOR_SITE)
+site run_pass_cutscene_load2_site  0xeea9cb  in=run_pass  status=proposed  -- mov r64,[rip+d32] load of the cutscene manager 0x3d19900 (group region)
+site run_pass_cached_cluster_site  0xeeaa15  in=run_pass  kind=call  target=0x490040  status=proposed  -- 0xeea8a0: call 0x490040(sector, &cluster, 0) (original: call rel32 to 0x490040) (RCF_RSIM_CLUSTER_SITE)
+site run_pass_cached_position_site  0xeeaa3d  in=run_pass  kind=call  target=0x9fcc10  status=proposed  -- 0xeea8a0: call 0x9fcc10(-, &position, cluster) (original: call rel32 to 0x9fcc10) (RCF_RSIM_POSITION_SITE)
+site run_pass_generate_site  0xeeb350  in=run_pass  kind=call  target=0xee7290  status=proposed  -- 0xeea8a0: call 0xee7290(entry, &centre, &list, sector, &regions, size, flag) (original: call rel32 to 0xee7290) (RCF_FS_GENERATE_SITE)
+site render_pass_refresh_site  0xeeb98a  kind=call  target=0xee6a80  status=proposed  -- call 43: e8 call of x4_region_entry_refresh (0xee6a80), group field_fill
+site render_pass_universe_load_site  0xeec6f0  kind=load  modrm=0x05  target=0x3d198f8  status=proposed  -- mov r64,[rip+d32] load of g_Universe 0x3d198f8 (group field_fill)
+const run_pass_block  0xef3133  status=proposed  -- RegionManager::Run's pass block (pinned, 0x152) (RCF_FS_RUN_BLOCK)
+site run_removed_fields_site  0xef324a  in=run  kind=call  target=0xef2e90  status=proposed  -- RegionManager::Run: call 0xef2e90(manager), the removed fields (original: call rel32 to 0xef2e90) (RCF_FS_REMOVED_SITE)
+site run_pass_call_site  0xef325e  in=run  kind=call  target=0xeea8a0  status=proposed  -- RegionManager::Run: call 0xeea8a0(manager+0x60) (original: call rel32 to 0xeea8a0) (RCF_FS_RUN_SITE)
+global instance  0x6cf21e0  status=audited  -- U::Regions::RegionManager *: its store +0x60 (active list +0xa0..+0xb0, lock +0xc8), Run's state (RCF_MANAGER)
+
+class region_manager_task
+field work_a  0xf8  status=proposed  -- first work count (0xef47db..0xef47ef: no work when both 0)
+field work_b  0xfc  status=proposed  -- second work count
+field busy  0x144  status=proposed  -- the region pass is running
+field thread_parked  0x158  status=proposed  -- the region thread waits
+field wake_event  0x160  status=proposed  -- event handle that wakes the region thread
+
+class region_record
+pin get_position  0xee5b30  len=0x379  status=proposed  -- pin 0x379 bytes from 0xee5b30 (group field_fill)
+function get_position_ee5b30  0xee5b30  pin=0  status=proposed  -- a record's place: position + drift * age, axes, composition (rc_fill_calls)
+field drift  0x40  status=proposed  -- a record's drift, 3 floats
+field placed_time  0x60  status=proposed  -- the time the record was placed, double
+
+class region_record_node
+field record  0x10  status=proposed  -- the record inside a list node
+field consumed  0x90  status=proposed  -- consumed flag, byte
+const size  0xa0  status=proposed  -- a record list node's size
+
+class region_spawn_source
+pin load_site  0xeef181  len=0x1e  status=proposed  -- SHA-256 pin of its first 0x1e bytes on 9.00
+pin save_site  0xeef2ad  len=0x5d  status=proposed  -- SHA-256 pin of its first 0x5d bytes on 9.00
+field region  0x8  status=verified  -- region; field +0x10, area runtime ID +0x18, persistent +0x20
+const load_site_size  0x1e  status=proposed  -- pinned bytes of region_spawn_source_load_site
+const save_site_size  0x5d  status=proposed  -- pinned bytes of region_spawn_source_save_site
+global vtable  0x2c4d4c8  status=verified  -- vtable of U::RegionSpawnSource
+
+class region_store
+function construct  0xeea060  status=proposed  -- pin 0x3b0 bytes from 0xeea060 (group field_stores)
+function unload  0xeeb530  status=proposed  -- pin 0x115 bytes from 0xeeb530 (group field_stores)
+function exclude_cells  0xeed4c0  status=proposed  -- pin 0x231 bytes from 0xeed4c0 (group field_stores)
+function return_record  0xeed700  pin=0x4da  status=proposed  -- pin 0x4da bytes from 0xeed700 (group field_stores)
+function entry_reset  0xee5eb0  pin=0  status=proposed  -- a cell given up (mark region_entry_reset)
+field levels_leftmost  0x20  status=proposed  -- the levels tree's leftmost node (header: the store)
+field active_begin  0x40  status=proposed  -- active list begin (manager +0xa0)
+field active_end  0x48  status=proposed  -- active list end
+field active_capacity  0x50  status=proposed  -- active list end of storage
+field holder  0x58  status=proposed  -- the store's holder cluster ID
+field lock  0x68  status=proposed  -- the active list's critical section (manager +0xc8)
+
+class region_store_entry
+field zone  0x8e0  status=proposed  -- cell's zone
+
+class region_store_level
+field size  0x20  status=proposed  -- int32: the level's s (its key)
+field entries  0x28  status=proposed  -- the level's entries: begin
+field entries_end  0x30  status=proposed  -- the level's entries: end (stride RC_FS_ENTRY)
+
+class sector
+pin destructor_invalidate_block  0x784681  len=0x15  status=proposed  -- the 0x15 code bytes around the invalidation call 0x784691
+function spatial_query_job_body  0x77e200  pin=0  status=proposed  -- the spatial query body; posts the sector event
+function queue_spatial_query_job  0x7801c0  pin=0  status=verified  -- resource area content request (asks the job)
+function construct  0x781e60  pin=0  status=proposed  -- the sector constructor, the cache's only other writer (comment)
+function move  0x784230  pin=0  status=audited  -- U::Sector::Move: periodic radar factor pass (named in the comment)
+function on_add_temp_zone_event  0x784fe0  pin=0  status=verified  -- U::Sector::vfunc21: runs a zone's AddTempZoneEvent (comment)
+function on_object_entered  0x785040  pin=0  status=proposed  -- comment only: Sector slot 129, the same for a sector
+function find_zone_at  0x7858e0  pin=0  status=audited  -- U::Sector::FindZoneAt(sector, &zone, pose), pinned 0x1eb
+function find_or_create_zone_at  0x785ad0  pin=0  status=proposed  -- find-or-create a zone at a place (pinned 0xb6)
+function lookup_zone_in_view  0x785b90  pin=0  status=audited  -- the sector's zones of the thread's view bank: an active zone (class zone, not highway) holding the position
+function find_or_create_temp_zone  0x785db0  pin=0  status=proposed  -- FUN_140785db0(sector, &zone, position, create): the zone at a position; create=1 makes one there
+function add_zone  0x786ac0  pin=0  status=verified  -- AddZone: connects the zone to its sector (comment)
+function get_safe_pos  0x786d10  pin=0  status=proposed  -- Sector::GetSafePos
+function create_temp_zone  0x7877d0  pin=0  status=proposed  -- allocates the zone at a transform and posts AddTempZoneEvent with the thread's game time
+function slot701  0x78d870  pin=0  status=proposed  -- Sector::vfunc701: a sector's kind 2 request at an attention change (comment only)
+function extend_safe_pos_cache  0x78e910  pin=0  status=proposed  -- extends the copy at +0x3d8 when +0x440 is set (comment)
+function spatial_query_job_thunk  0x7bbc70  pin=0  status=proposed  -- the job callback thunk: body(object), then the cleanup
+const class_sector  0x58  status=proposed  -- class id of a sector (HYB_SECTOR_CLASS)
+const find_or_create_temp_zone_size  0xa8  status=proposed  -- pinned length (168 bytes)
+field objects  0xb0  status=verified  -- the sector's objects (named in the comment)
+const create_temp_zone_size  0xde  status=proposed  -- pinned length (222 bytes)
+const find_zone_at_size  0x1eb  status=proposed  -- pinned length (491 bytes)
+const lookup_zone_in_view_size  0x21d  status=proposed  -- pinned length (541 bytes)
+field safe_pos_boxes  0x3d0  status=verified  -- the box cache (comment)
+field safe_pos_boxes_copy  0x3d8  status=verified  -- the extended copy (comment)
+field resource_areas  0x3f8  status=verified  -- {begin, end} of the sector's resource areas
+field safe_pos_extend  0x440  status=verified  -- set: the copy is extended (comment)
+field has_gravidar_field  0x442  status=audited  -- byte: the sector holds a Gravidar field
+field radar_factor_due  0x448  status=audited  -- next radar factor pass time (double)
+slot move  5652459  status=proposed  -- U::Sector vtable slot 674 (Move): address of the slot, swapped
+site spatial_query_job_post_call  0x77e693  in=spatial_query_job_body  kind=call  target=0x99a720  status=verified  -- the area body only post (the sector event); call detoured through our page
+site queue_spatial_query_job_call  0x78057a  in=queue_spatial_query_job  kind=call  target=0x14bc2d0  status=proposed  -- the QueueJob call of the resource area request
+site destructor_call_invalidate  0x784691  kind=call  target=0x75b130  status=proposed  -- invalidation call in Sector's destructor (e8; '784691')
+const destructor_call_invalidate_return  0x784696  status=proposed  -- return address of 0x784691
+const find_zone_at_slot_load  0x7858f3  status=audited  -- mov rdi,rdx (bytes 48 8b fa): the zone slot in rdi throughout
+const find_zone_at_stamp_load  0x785ab7  status=proposed  -- mov rcx,[rdi] (bytes 48 8b 0f); call stamp
+const find_zone_at_return_stamp  0x785abf  status=proposed  -- its call of the stamp returns here
+const find_or_create_zone_at_return_find  0x785b02  status=proposed  -- its call of FindZoneAt returns here
+const find_or_create_zone_at_return_create  0x785b53  status=proposed  -- its call of CreateTempZone returns here
+const lookup_zone_in_view_addref  0x785d89  status=proposed  -- the stock lookup's reference for a found zone, to 0x785d95 (comment)
+site find_or_create_temp_zone_entry  0x785db0  in=find_or_create_temp_zone  status=proposed  -- its first 8 bytes: jmp to our thunk slot (5-byte prologue relocated), CAS-swapped
+const find_or_create_temp_zone_create_part  0x785df6  status=proposed  -- FUN_140785db0's create, to 0x785e3a: the position with the identity rotation (comment)
+site exact_reciprocal_window_786f0a_site  0x786f0a  in=get_safe_pos  status=proposed  -- rcpss + copy in Sector::GetSafePos +0x1fa
+site create_temp_zone_post_now  0x787660  status=audited  -- the temp-zone creation that posts its event at once
+const create_temp_zone_solver_init_site  0x7876d2  status=proposed  -- the solver init's allocation site inside CreateTempZone (comment): the pin stops before it
+global vtable  0x2b1ea48  status=audited  -- U::Sector vtable
+global spatial_query_event_vtable  0x2ba5cd8  status=verified  -- the event the area body posts (comment)
+
+class sector_gravidar_fields_octree_builder
+site exact_reciprocal_window_1097e16_site  0x1097e16  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in AI::SectorGravidarFieldsOctreeBuilder::vfunc1 +0x726
+
+class sector_nav_octree_builder
+site exact_reciprocal_window_10970db_site  0x10970db  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in AI::SectorNavOctreeBuilder::vfunc1 +0x5ab
+
+class space
+rva is_known_to  0x7ed7c0  status=proposed  -- comment only: Space vfunc755
+function get_spoken_name  0x7edc60  pin=0  status=verified  -- comment only: Space::GetSpokenName (or Unknown Sector) (our name was spoken_name)
+global vtable  0x2b7afe8  status=verified  -- vtable of U::Space
+
+class space_suit
+rva set_movement_setter_return  0x6cd8be  status=proposed  -- return address of the setter call in the SpaceSuit movement setter (the hook checks its caller)
+const spacesuit_dock_connection  0xe  status=proposed  -- connection 14 of a suit: where its dock is
+const spacesuit_set_movement_size  0x27  status=proposed  -- pinned length, 39 bytes
+site set_movement_setter_call_site  0x6cd8b9  in=ship_small.set_controller  kind=call  target=0x745e00  status=proposed  -- original bytes of the call of the creation setter (5 bytes; return address 0x6cd8be), rechecked per call
+global spacesuit_vtable  0x2b789b0  status=verified  -- U::SpaceSuit's vtable (a ship that is a suit)
+
+class universe
+pin frame_update_ai_move_caller_pin  0x9fe074  len=0x24  status=proposed  -- fingerprint of 36 bytes: the caller's three loads and the call
+pin frame_update_player_controller_skip  0x9fe29d  len=0x3a  status=proposed  -- pin 0x3a bytes: d95180 skipped without a PlayerController
+pin frame_update_highway_block  0x9fe2dc  len=0x126  status=proposed  -- pin 0x126 bytes from 0x9fe2dc (group highway)
+pin frame_update_call_pending_pass  0x9fe418  len=0x14  status=proposed  -- pin 0x14 bytes around the pass call
+pin frame_update_scene_b_step_block  0x9fe480  len=0x20  status=proposed  -- pin 0x20 bytes from 0x9fe480 (group view_scenes)
+pin frame_update_refill_loop  0x9fe55a  len=0x32  status=proposed  -- 0x32 bytes: the refill loop around the refill call
+pin frame_update_click_block  0x9fe5d5  len=0x1d  status=proposed  -- 0x1d bytes: the click flag's test, its clear and the click pick's call
+pin frame_update_fpc_call  0x9fe5f7  len=0x12  status=proposed  -- pin 0x12 bytes: UniverseFrameUpdate 9fc670 -> d7f8d0
+pin frame_update_reload_block  0x9fe750  len=0x40  status=proposed  -- 0x40 bytes of U::UniverseFrameUpdate around the UI-reload test, pinned
+function ui_hold_add  0x8e8070  pin=0  status=proposed  -- the UI's counted map: add a component, then hold it; pinned, 0x19c bytes
+function ui_hold_drop  0x8e8210  pin=0  status=proposed  -- the UI's counted map: drop a component, then release it; pinned, 0x23d bytes
+function connect_ui_anchor  0x8e8450  pin=0  status=proposed  -- connects the UI anchor to the player's cockpit room; pinned 0x839 bytes
+function create_component  0x95f480  pin=0  status=proposed  -- makes the zone object with a runtime ID (AutoIDMap) (comment)
+function set_camera  0x97df60  pin=0  status=proposed  -- sets the universe's camera (+0x3c8) and the UI's notice; pinned 0x90
+function player_outermost_ship  0x9f7780  pin=0  status=audited  -- X4's player's outermost ship (rdx out), pinned 0xd0
+function player_occupied_ship  0x9f7a40  pin=0  status=proposed  -- U::GetPlayerOccupiedShip (comment)
+function player_controllable_id  0x9f9800  pin=0  status=proposed  -- X4's player's controllable's runtime ID (returned), pinned 0x150
+function frame_update  0x9fdef0  pin=0  status=proposed  -- comment only: U::UniverseFrameUpdate
+field ui_held_components_root  0x8  status=proposed  -- the map header's root pointer (UIH_MAP + 8)
+const cameras  0x58  status=proposed  -- (count+0x58)*8 = 0x2c0 + count*8: end of the camera array (0x58*8 = RMID_CAMERAS)
+const cameras_with_count_size  0x108  status=proposed  -- bytes from the camera list to the end of its count (0x2c0..0x3c8)
+field root  0x228  status=proposed  -- [Universe+0x228]: the tree whose slot 674 moves the world (comment only)
+field room_change_exempt_set  0x240  status=proposed  -- comment only: the Universe's set the room handler skips (not asked by the gate)
+field cameras_2c0  0x2c0  status=proposed  -- the universe's camera list (pointers), written in the stand-in universe
+field camera_count  0x3c0  status=proposed  -- the camera list's count, u64
+field shown_camera  0x3c8  status=proposed  -- the camera of the picture
+field player_camera  0x3d0  status=proposed  -- the player camera (CAMOFF_CAMERA)
+field player_environment_camera  0x3d8  status=proposed  -- the player's environment camera (comment only)
+field camera_anchor  0x428  status=proposed  -- the camera anchor scene (each client's own view)
+field ui_held_components  0x430  status=proposed  -- the UI's counted map of components (std::map header)
+field ui_anchor  0x470  status=proposed  -- the UI anchor (ui_screen_positions); +0x478 the cutscene one
+const flush_orphan_cache_data_build_site  0x8e7de7  status=proposed  -- FlushOrphanCacheData's call into the cache build (comment only)
+site ui_hold_add_keep_call_site  0x8e81c9  in=ui_hold_add  kind=call  target=0x6e54c0  status=proposed  -- call of 0x6e54c0 (on) inside 0x8e8070; re-pointed to our wrapper
+site ui_hold_drop_keep_call_site  0x8e829b  in=ui_hold_drop  kind=call  target=0x6e54c0  status=proposed  -- call of 0x6e54c0 (off) inside 0x8e8210; re-pointed to our wrapper
+const frame_update_subtitle_call_site  0x9fdf29  status=proposed  -- UniverseFrameUpdate's call of the subtitle update (comment only)
+site frame_update_ai_move_call_word  0x9fe090  in=frame_update  status=proposed  -- aligned qword holding the call's rel32 (written by one CAS)
+site frame_update_ai_move_call_site  0x9fe093  in=frame_update  kind=call  target=0x106d250  status=proposed  -- the only call of AIDirector::Move (in UniverseFrameUpdate 0x9fdef0), redirected to the thunk
+site frame_update_controller_lookup_call  0x9fe2a9  in=frame_update  kind=call  target=0x9fc550  status=proposed  -- UniverseFrameUpdate: call of the player's PlayerController lookup (0x9fc550); 0x33 bytes pinned with the update call
+site frame_update_player_controller_update_call  0x9fe2d7  in=frame_update  kind=call  target=0xd95180  status=proposed  -- UniverseFrameUpdate: call of the player controller's update (e8 rel32 to 0xd95180)
+site frame_update_anchor_controllable_site  0x9fe2e0  in=frame_update  kind=call  target=0x9f9da0  status=proposed  -- call 4: e8 call of x4_camera_get_anchor_controllable (0x9f9da0), group highway
+site frame_update_anchor_controllable2_site  0x9fe337  in=frame_update  kind=call  target=0x9f9da0  status=proposed  -- call 5: e8 call of x4_camera_get_anchor_controllable (0x9f9da0), group highway
+site frame_update_set_parameter_site  0x9fe3fd  in=frame_update  kind=call  target=0x5f7a50  status=proposed  -- call 38: e8 call of x4_highway_set_spline_parameter (0x5f7a50), group highway_rows
+site frame_update_cutscenes_site  0x9fe407  in=frame_update  kind=load  modrm=0x0d  target=0x3d19900  status=verified  -- U::UniverseFrameUpdate's call of the manager's frame update (comment only)
+const frame_update_cutscene_site  0x9fe413  status=proposed  -- UniverseFrameUpdate's call of the cutscene update (comment only)
+site frame_update_call_pending_pass_9fe427  0x9fe427  in=frame_update  kind=call  target=0x83e960  status=proposed  -- UniverseFrameUpdate's call of the pass
+const frame_update_return_pending_pass  0x9fe42c  status=proposed  -- return address of that call: the frame's own call
+site frame_update_scene_b_step_site  0x9fe48b  in=frame_update  kind=call  target=0xba600  status=verified  -- call 41: e8 call of x4_physics_scene_step (0xba600), group view_scenes
+const frame_update_populate_cache_site  0x9fe549  status=proposed  -- UniverseFrameUpdate's call into the cache build (comment only)
+const frame_update_view_refill  0x9fe573  status=proposed  -- comment only: UniverseFrameUpdate refills the view bank here, then runs the FPC at 0x9fe604
+site frame_update_refill_call  0x9fe573  in=frame_update  kind=call  target=0x979ce0  status=proposed  -- UniverseFrameUpdate: call of the camera view-bank refill for each listed camera (e8 rel32 to 0x979ce0)
+const frame_update_publish_call  0x9fe5a4  status=proposed  -- UniverseFrameUpdate's call of the publish, the MoveWorker's side (comment)
+site frame_update_pick_call  0x9fe5d0  in=frame_update  kind=call  target=0x717ed0  status=proposed  -- UniverseFrameUpdate: call of the camera pick with the player (e8 rel32 to 0x717ed0)
+const frame_update_fpc_call_size  0x9fe5f7  status=proposed  -- comment only: U::UniverseFrameUpdate's FPC call
+site frame_update_fpc_call_9fe604  0x9fe604  in=frame_update  kind=call  target=0xd7f8d0  status=proposed  -- call d7f8d0 (e8 rel32) in UniverseFrameUpdate, re-pointed at the near-page stub
+site frame_update_reload_branch  0x9fe761  in=frame_update  status=proposed  -- the je over the UI reload call in UniverseFrameUpdate (je 9fe771; call ab1c40; mov byte): je -> jmp
+global game_running  0x2f4b9bc  status=verified  -- byte that turns the setter checks on
+global none_player  0x3d196d8  status=verified  -- the player pointer read when there is no universe
+global object_code_seed  0x3d19860  status=verified  -- g_SessionSeed (low 24 bits)
+global click_pick_requested  0x3d19b08  status=verified  -- dword set by a mouse click, cleared by UniverseFrameUpdate before the click's pick
+global player_controller_environment_zone  0x6b661e8  status=verified  -- the environment zone pointer (one of the slot bank's regions)
+
+class universe_frame_update
+pin save_call_site  0x9fe7a7  len=0x28  status=proposed  -- SHA-256 pin of its first 0x28 bytes on 9.00
+const save_call_site_size  0x28  status=proposed  -- pinned bytes of universe_frame_update_save_call_site
+site process_due_events_call_site  0x9fdf86  in=universe.frame_update  kind=call  target=0x99bb50  status=verified  -- boot event pass 2: the call in the frame update
+
+class universe_id
+const generation_shift  0x19  status=proposed  -- ID = generation << 25 | slot
+const bits  0x29  status=proposed  -- an ID uses 41 bits: 16 of generation above the slot
+const runtime_id_index_mask  0x1ffffff  status=proposed  -- an ID's slot bits
+
+class universe_id_map
+const entries_per_bucket  0x3  status=proposed  -- three entries per 32-byte bucket (bucket at block + k*32, line 134)
+const block_shift  0x14  status=proposed  -- 2^20 slots per block (index >> 20, index & 0xfffff)
+const generation_shift  0x19  status=proposed  -- a runtime ID's generation above bit 25
+const block_count  0x20  status=proposed  -- at most 32 blocks
+field insert_count  0x38  status=proposed  -- AutoIDMap insert counter (qword)
+field free_head  0x50  status=proposed  -- AutoIDMap free list head (comment only)
+field free_tail  0x54  status=proposed  -- AutoIDMap free list tail (comment only)
+field blocks  0x58  status=proposed  -- RSHOT_REGISTRY_BLOCKS: the map's block pointers (8 bytes each, at most 32)
+site insert_at_slot_count_site  0xcc64d  status=proposed  -- AutoIDMap::InsertAtSlot+0x14d, inc qword [r10+0x38]; pinned, 4 bytes
+const slot_mask  0x1ffffff  status=proposed  -- a runtime ID's low 25 bits: slot + 1
+
+class universe_id_map_bucket
+const live_mask  0x5  status=proposed  -- an entry is live when its nibble has bits 0 and 2 (5)
+field objects  0x8  status=proposed  -- bucket +8e: the entry's object pointer
+field generations  0x18  status=proposed  -- bucket +0x18: 16-bit generation per entry
+field flags  0x1c  status=proposed  -- bucket +0x1c: flags, a live nibble per entry at bit 16 + 4e
+
+class universe_macro_map_behavior
+site exact_reciprocal_window_dfb6af_site  0xdfb6af  status=proposed  -- rcpss + copy in U::UniverseMacroMapBehavior::vfunc11 +0x6cf
+
+class universe_map_behavior
+pin activate_cockpit_view  0x9fa2f1  len=0x80  status=proposed  -- pin of the cockpit site's window (site - 0x70, 0x80 bytes)
+pin activate_external_view  0x9fa868  len=0x80  status=proposed  -- pin of the external site's window (site - 0x70, 0x80 bytes)
+pin activate_external_target_view  0x9faf51  len=0x80  in=player_camera.switch_target_view  status=proposed  -- pin of the external target site's window (site - 0x70, 0x80 bytes)
+pin activate_floating_view  0x9fb5c6  len=0x80  status=proposed  -- pin of the floating site's window (site - 0x70, 0x80 bytes)
+function cinematic_activate  0x9fb6e0  pin=0  status=proposed  -- UI replay hook CinematicActivate (family flight); entry prefix 5 bytes hooked; pinned, 398 bytes
+function cinematic_live_stream  0x9fb870  pin=0  status=proposed  -- UI replay hook CinematicLiveStream (family flight); entry prefix 5 bytes hooked; pinned, 486 bytes
+function cinematic_target  0x9fba60  pin=0  status=proposed  -- UI replay hook CinematicTarget (family flight); entry prefix 5 bytes hooked; pinned, 368 bytes
+function cinematic_location  0x9fbbd0  pin=0  status=proposed  -- UI replay hook CinematicLocation (family flight); entry prefix 5 bytes hooked; pinned, 368 bytes
+function icon_colour  0xdb6770  pin=0  status=proposed  -- an object's icon colour on the map and the HUD radar; pinned, 0x140 bytes
+function slot11  0xdb8580  pin=0  status=proposed  -- UniverseMapBehavior vfunc11, a map behaviour (comment only)
+function slot144  0xdc3a00  pin=0  status=proposed  -- UniverseMapBehavior slot 144: the map's requests for what it shows (comment only)
+function refresh_shown  0xdc8dd0  pin=0  status=proposed  -- the other map caller of 0xdcaa00 (comment only)
+function refresh_ship  0xdcaa00  pin=0  status=proposed  -- map refresh of a shown ship's engine parameters (behavior, ship); detoured; pinned, 0x8a bytes; 5 stolen bytes
+function request_docked_ship  0xdcaa90  pin=0  status=proposed  -- two cache requests for a docked ship (bay and its parents) (comment only)
+function draw  0xdcc0d0  pin=0  status=proposed  -- the map's draw routine (comment only)
+const view_switch_post_event_pin_before  0x70  status=proposed  -- each call site's pinned window starts this far before the call (VEV_PIN_BEFORE)
+const view_switch_post_event_pin_size  0x80  status=proposed  -- length of each call site's pinned window (VEV_PIN_SIZE)
+slot update  1804096  status=proposed  -- U::UniverseMapBehavior::vfunc144 (comment only)
+const request_chain_site_1  0x983382  status=proposed  -- call site on the map's request chain (comment only)
+site activate_cockpit_view_post_event_site  0x9fa361  kind=call  target=0x99a3f0  status=verified  -- cockpit view switch (0x9f9fe0): its PostEvent call, re-pointed at the wrapper
+site activate_external_view_post_event_site  0x9fa8d8  kind=call  target=0x99a3f0  status=verified  -- external view switch (0x9fa3f0): its PostEvent call
+site activate_external_target_view_post_event_site  0x9fafc1  in=player_camera.switch_target_view  kind=call  target=0x99a3f0  status=verified  -- external target view switch (0x9faad0): its PostEvent call
+site activate_floating_view_post_event_site  0x9fb636  kind=call  target=0x99a3f0  status=verified  -- floating view switch (0x9fb120): its PostEvent call
+site icon_colour_db6770  0xdb6770  in=icon_colour  status=proposed  -- U::UniverseMapBehavior's icon colour (the map and the HUD radar): its entry jumps to our hook
+site icon_colour_owned_call_site_1  0xdb6823  in=icon_colour  kind=call  target=0x3e88d0  status=proposed  -- call 0x3e88d0 (rcx = the object) in the icon colour; rewritten to call our stub
+site icon_colour_owned_call_site_2  0xdb6865  in=icon_colour  kind=call  target=0x3e88d0  status=proposed  -- second call 0x3e88d0 in the icon colour; rewritten to call our stub
+const request_chain_site_3  0xdbc8c7  status=proposed  -- call site on the map's request chain (comment only)
+const focus_order_location_call  0xdbf08f  status=proposed  -- call in the map focus on an order (UniverseMapBehavior vfunc19)
+const offer_list_call  0xdc7903  status=proposed  -- comment only: third caller (in UniverseMapBehavior slot 144, through 0x114f150)
+const sector_request_site  0xdc8d5d  status=proposed  -- the sector's own kind 8 request, flags 9 (comment only; the test checks the call)
+const request_chain_site_4  0xdc8d62  status=proposed  -- call site on the map's request chain (comment only)
+const request_highway_site  0xdc99da  status=proposed  -- the map's cache request per highway (comment only)
+const request_chain_site_5  0xdcaaf7  status=proposed  -- call site on the map's request chain (comment only)
+const draw_storage_query_call  0xdd081a  status=proposed  -- call site of 0x3f9760 in the map's draw routine (comment only)
+const draw_storage_query_return  0xdd081f  status=proposed  -- return address after the call at 0xdd081a (0x3f9760) in the map's draw routine 0xdcc0d0
+const draw_station_query_call  0xdd131d  status=proposed  -- call site of 0x4254a0 (comment only)
+const draw_station_query_return  0xdd1322  status=proposed  -- return address after the call at 0xdd131d (0x4254a0) in the map's draw routine
+const draw_order_location_call  0xded1ae  status=proposed  -- call in the map drawing of an order and its line (0xded080)
+const request_chain_site_2  0xe19901  status=proposed  -- call site on the map's request chain (comment only)
+
+class zone
+pin move_traffic_part  0x834c59  len=0x1d0  status=proposed  -- pin 0x1d0 bytes: Zone::Move's traffic part (our displacement read as the original)
+pin move_traffic_calls_block  0x834c74  len=0x60  status=proposed  -- pin 0x60 bytes from 0x834c74 (group traffic_rows)
+pin get_safe_pos_direction_block  0x836ff3  len=0x13e  status=proposed  -- the safe-position search's push direction, given or drawn (pin 0x13e)
+function get_physics_scene  0x83fe70  status=proposed  -- pin 0x134 bytes from 0x83fe70 (group scenes)
+pin line_of_sight_camera_block  0x840890  len=0x20  status=proposed  -- pin 0x20 bytes from 0x840890 (group probe)
+function reference_add  0x843810  status=proposed  -- SHA-256 pin of its first 0x111 bytes on 9.00
+function reference_release  0x843930  status=proposed  -- SHA-256 pin of its first 0x9e bytes on 9.00
+function physics_pending_set_insert  0x86a320  status=proposed  -- pin 0x142; set insert ordered by object pointer
+function update_temp_components  0x8be450  pin=0x330  status=proposed  -- pin 0x330 bytes from 0x8be450 (group policy)
+pin update_temp_components_camera_block  0x8be780  len=0x140  in=update_temp_components  status=proposed  -- pin 0x140 bytes from 0x8be780 (group traffic)
+rva is_active_in_view  0x69ed50  status=proposed  -- a zone active in the thread's view bank (not destroyed, view flag active, not removed)
+function move  0x834950  pin=0  status=verified  -- U::Zone::Move: the per-zone Move tree (mark zone_move)
+function get_safe_pos  0x835b80  pin=0  status=proposed  -- Zone::GetSafePos
+function on_event  0x839de0  pin=0  status=verified  -- a temporary zone's kill check (comment; Zone vfunc 15) (our name was kill_check)
+function on_object_entered  0x83a4b0  pin=0  status=proposed  -- comment only: Zone slot 129: makes the zone known to the player faction
+function create_bullet  0x83b500  pin=0  status=proposed  -- the zone's bullet create
+function contains_position  0x83b710  pin=0  status=proposed  -- the live containment test FindZoneAt and Agent_UpdatePathing use (comment)
+function activation_walk  0x83c0d0  pin=0  status=proposed  -- the activation walk that linked two zones (comment)
+function pending_physics_pass  0x83e960  pin=0  status=proposed  -- the frame's pending physics-body pass (UniverseFrameUpdate, before Scene::Step)
+function create_bodies  0x840fd0  pin=0  status=proposed  -- calls CreateBody for a waiting zone (comment)
+function create_waiting_bodies  0x841110  pin=0  status=proposed  -- walks the zones that wait for their physics bodies (comment)
+function insert_recent_tree  0x8419b0  pin=0  status=proposed  -- comment only: zone recent-trees insert, pruned by Zone::Move
+function draw  0x8429a0  pin=0  status=proposed  -- Zone slot 693, animated connections (comment only)
+function collect_cached_waypoints  0x8afaf0  pin=0  status=proposed  -- ComponentFilterByHasCachedWaypoints: the zone's objects with cached waypoints (original target of call 17)
+const pending_pass_caller_slot  0x60  status=proposed  -- stub reads [rsp+0x60]: who called the pass (seven pushes and 0x20 above the body's stack pointer at both sites)
+const is_active_in_view_size  0x69  status=proposed  -- pinned length (105 bytes)
+const class_zone  0x6d  status=audited  -- class id of a zone (rc_ancestor)
+const reference_release_size  0x9e  status=proposed  -- pinned bytes of zone_reference_release
+const create_bullet_size  0x9f  status=proposed  -- pinned bytes of zone_create_bullet
+const reference_add_size  0x111  status=proposed  -- pinned bytes of zone_reference_add
+slot hold  617  status=verified  -- Zone vfunc at +0x1348: hold (add a reference) (comment)
+slot release  618  status=verified  -- Zone vfunc at +0x1350: release (comment)
+slot physics_scene  943  status=verified  -- Zone vfunc 943 (+0x1d78): its physics scene (a pure getter)
+field reservations  0x3b0  status=verified  -- reservation tree header
+field reservations_leftmost  0x3d0  status=proposed  -- leftmost node
+field reservations_count  0x3d8  status=proposed  -- node count
+const flag_removed  0x20000  status=proposed  -- zone flag: the cell zone is not filled
+site move_traffic_try_enter_call  0x834c6e  in=move  status=proposed  -- U::Zone::Move: call [TryEnterCriticalSection] (g_MassTrafficLock)
+site move_traffic_update_a_site  0x834c95  in=move  kind=call  target=0x82d680  status=proposed  -- call 44: e8 call of x4_mass_traffic_zone_update_a (0x82d680), group traffic_rows
+site move_traffic_update_b_site  0x834ca9  in=move  kind=call  target=0x831390  status=proposed  -- call 45: e8 call of x4_mass_traffic_zone_update_b (0x831390), group traffic_rows (stub moves 0x4c,0x89,0xf2 first)
+site exact_reciprocal_window_835e35_site  0x835e35  in=get_safe_pos  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in Zone::GetSafePos +0x2b5
+site exact_reciprocal_window_836a5a_site  0x836a5a  in=get_safe_pos  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in Zone::GetSafePos +0xeda
+const change_attention_call_site  0x83afe8  status=proposed  -- zone change chain call site (comment only)
+site exact_reciprocal_window_83cd07_site  0x83cd07  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::Zone::vfunc940 +0x37
+site pending_physics_pass_try_lock_first  0x83e97b  in=pending_physics_pass  status=proposed  -- first half's call [rip+disp32] TryEnterCriticalSection (lock MT_LOCK 0x3949b28); 5 of 6 bytes swapped
+site pending_physics_pass_try_lock_second  0x83ec3a  in=pending_physics_pass  status=proposed  -- second half's call [rip+disp32] TryEnterCriticalSection (lock BORDER_LOCK 0x3949b98)
+site pending_physics_pass_drop_call  0x83ed63  in=pending_physics_pass  kind=call  target=0x841110  status=proposed  -- the walk's call that drops an object's current bodies
+site pending_physics_pass_create_call  0x83ed85  in=pending_physics_pass  kind=call  target=0x840fd0  status=proposed  -- the walk's call that creates an object's bodies
+site get_physics_scene_cutscene_load_site  0x83ff38  in=get_physics_scene  kind=load  modrm=0x0d  target=0x3d19900  status=verified  -- mov r64,[rip+d32] load of the cutscene manager 0x3d19900 (read as the second stand-in manager) (group scenes)
+site get_physics_scene_camera_sector_site  0x83ff84  in=get_physics_scene  kind=call  target=0x9fca10  status=proposed  -- call 6: e8 call of x4_camera_get_sector (0x9fca10), group scenes
+site line_of_sight_camera_offset_site  0x8408a0  kind=call  target=0x97a300  status=proposed  -- call 34: e8 call of x4_camera_get_offset (0x97a300), group probe
+const slot921_call_pending_pass  0x842030  status=proposed  -- Zone slot 921's call of the pass (comment)
+site exact_reciprocal_window_8430d1_site  0x8430d1  in=draw  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in Zone::vfunc693 +0x731
+const add_step_specification_site  0x844063  status=proposed  -- zone's every-step cache specification (kind 3) in U::Zone vfunc 701 (comment only)
+site update_temp_components_transform_site  0x8be72a  in=update_temp_components  kind=call  target=0x3db8a0  status=verified  -- call 55: e8 call of x4_component_transform_relative_to (0x3db8a0), group traffic_rows
+site update_temp_components_universe_load_site  0x8be7ae  in=update_temp_components  kind=load  modrm=0x05  target=0x3d198f8  status=proposed  -- mov r64,[rip+d32] load of g_Universe 0x3d198f8 (group traffic)
+site update_temp_components_universe_load2_site  0x8be7df  in=update_temp_components  kind=load  modrm=0x05  target=0x3d198f8  status=proposed  -- mov r64,[rip+d32] load of g_Universe 0x3d198f8 (group traffic)
+site update_temp_components_cutscene_load_site  0x8be85b  in=update_temp_components  kind=load  modrm=0x15  target=0x3d19900  status=verified  -- mov r64,[rip+d32] load of the cutscene manager 0x3d19900 (group traffic)
+global vtable  0x2b66080  status=verified  -- U::Zone vftable (9.00 RVA as stored in the candidate record)
+site vtable_create_bullet_slot  0x2b67d90  status=proposed  -- U::Zone vtable slot 930 entry
+site get_physics_scene_slot_site  0x2b67df8  status=proposed  -- U::Zone vtable entry of slot 943, swapped by a data compare-and-swap (VSC_ZONE_SLOT)
+global move_state  0x2f4b6c8  status=verified  -- 0x10 bytes used by U::Zone::Move (8419b0): a neighbour, not player state
+global physics_pending_set_count  0x2f5dff8  status=verified  -- count of the pending body set (head at 0x2f5dfd0)
+global reference_table  0x2f5e400  status=verified  -- tree header (+0x20 leftmost, +0x28 size)
+global reference_lock  0x3949be8  status=verified  -- g_ZoneRegistryLock critical section
+global temp_pending_flag  0x3d72b88  status=audited  -- LONG, process-wide: a new temporary zone waits (one at a time)
+global temp_pending_zone  0x3d72c40  status=audited  -- the waiting zone, held with a reference
+global temp_pending_lock  0x3d72c48  status=audited  -- CRITICAL_SECTION over the flag and the zone
+
+class zone_reference_node
+field count  0x28  status=proposed  -- key +0x20, count +0x28, time +0x30
+
+class zone_registry
+function touch  0x8439d0  pin=0  status=verified  -- stamps a zone's use with the thread's game time (comment)
+site touch_8439d0  0x8439d0  in=touch  status=proposed  -- the zone reference table's stamp (a zone's use, time = now): first 5 bytes become a jump (pinned 0xe5)
+
+class zone_reservation
+field owner  0x20  status=proposed  -- owner's runtime ID; index +0x28
+field box  0x30  status=proposed  -- box +0x30..+0x9f
+field expiry  0xa0  status=proposed  -- expiry
+
+class zone_traffic_container
+field first_object  0x40  status=proposed  -- the network's first traffic object
+field objects  0x48  status=proposed  -- the further objects: inline array, or a pointer to them
+const objects_inline_capacity  0x64  status=proposed  -- capacity 100 means the objects are inline at +0x48
+field objects_capacity  0x368  status=proposed  -- u64: capacity of the further objects (100 = inline at +0x48)
+field objects_count  0x370  status=proposed  -- u64: number of further objects

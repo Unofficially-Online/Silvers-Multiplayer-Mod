@@ -1,6 +1,6 @@
 """The dynamic step rate, relay side (tools/dev/native_gate_tick_rate.py, native_gate_relay.py --tick-dynamic): the schedule
 and its clock, the policy (down, up, hysteresis, behind, holds), and whole sessions of simulated clients over protocols 4
-and 5 that follow the permits' rate entries the way lockstep_tick_rate.h does, with every step checked by the relay. No game."""
+and 5 that follow the permits' rate entries the way core/tick_rate.h does, with every step checked by the relay. No game."""
 from pathlib import Path
 import struct
 import subprocess
@@ -40,7 +40,7 @@ class ScheduleTests(unittest.TestCase):
     def test_an_entry_comes_before_any_client_can_run_its_step(self):
         """A client runs up to a whole forwarding window past the permits it holds: the announcement must lie beyond it."""
         self.assertGreater(tick_rate.LEAD, adaptive.FORWARD_MAX)
-        gate = (ROOT/'src/native/engine/lockstep_tick_rate.h').read_text()
+        gate = (ROOT/'src/native/engine/core/tick_rate.h').read_text()
         self.assertIn(f'#define TRATE_LEAD {tick_rate.LEAD}u', gate)
 
     def test_hours_of_changing_rates_keep_an_honest_clock_inside_the_check(self):
@@ -182,7 +182,7 @@ class PolicyTests(unittest.TestCase):
 
 class Client:
     """A simulated client: reports each step with game and real time advanced by 1/rate, where the rate comes from the
-    permits' entries as lockstep_tick_rate.h applies them (adopted when the next epoch, switched at its step)."""
+    permits' entries as core/tick_rate.h applies them (adopted when the next epoch, switched at its step)."""
     def __init__(self, slot, base, version, clients, k, offset=0.0):
         self.slot, self.base, self.version, self.clients, self.k = slot, base, version, clients, k
         self.game, self.real = 20.0, 5.0+offset

@@ -1,0 +1,49 @@
+/* Pilot foot, part: the bank and the receipt. */
+
+/* ---- The bank and the receipt ---- */
+
+/* The walking bank's hash without this client's own bytes, then the player's first-person flag. */
+static uint64_t pfoot_bank_hash(void) {
+    unsigned char bank[PFOOT_BANK_SIZE], flag = 0, *player = NULL, *universe = NULL;
+    if (!pnat_base || !read_local(X4B(pnat_base, PFOOT_BANK), bank, sizeof(bank))) {
+        return 0;
+    }
+    memset(bank + (PFOOT_COUNTER - PFOOT_BANK), 0, 4);
+    bank[PFOOT_FP_REQUESTED - PFOOT_BANK] = 0; /* this client's own context requests (K1 below) */
+    /* The two look values: a negative zero is a zero (a menu on slot 1's client passes -0.0). */
+    {
+        static const unsigned look[2] = {0x38f4e48u - PFOOT_BANK, 0x38f4e54u - PFOOT_BANK};
+        for (unsigned i = 0; i < 2; i++) {
+            uint32_t bits = 0;
+            memcpy(&bits, bank + look[i], 4);
+            if (bits == 0x80000000u) {
+                memset(bank + look[i], 0, 4);
+            }
+        }
+    }
+    uint64_t h = PFOOT_DOMAIN;
+    for (unsigned i = 0; i < sizeof(bank); i++) {
+        h ^= bank[i];
+        h *= 0x100000001b3ULL;
+    }
+    if (read_local(X4B(pnat_base, 0x3d198f8u), &universe, 8) && universe &&
+        read_local(universe + 0x230, &player, 8) && player &&
+        read_local(player + PFOOT_PLAYER_FLAG, &flag, 1)) {
+        h ^= flag;
+        h *= 0x100000001b3ULL;
+    }
+    return h | 1u;
+}
+/* The tick's receipt part (after the replay): hashed while slot 1 walks or its context is on. */
+static void pfoot_frame(void) {
+    pfoot_frame_flag = (unsigned char)((pfoot_state & 3u) | (pfoot_on ? 4u : 0u) |
+                                       (pfoot_state == PFOOT_POST ? 8u : 0u));
+    pfoot_frame_hash = (pfoot_on || pfoot_state != PFOOT_SEATED) ? pfoot_bank_hash() : 0;
+}
+/* The receipt part: |W<state>.<on>:<bank hash>. */
+static int pfoot_frame_text(char *out, size_t capacity) {
+    int n = snprintf(out, capacity, "|W%u.%u:%016llx",
+                     (pfoot_frame_flag & 3u) | ((pfoot_frame_flag >> 1) & 4u), (pfoot_frame_flag >> 2) & 1u,
+                     (unsigned long long)pfoot_frame_hash);
+    return n > 0 && (size_t)n < capacity ? n : 0;
+}

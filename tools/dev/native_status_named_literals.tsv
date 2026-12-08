@@ -1,0 +1,8 @@
+# Row fields whose literal value in the old format became a named constant. The plain dump stays byte for byte the
+# same; the widest-value dump prints the conversion's widest value there now (the literal before), so
+# native_status_convert.py compare lets those keys differ in the wide pass only. function	key	constant
+world_find_status	saved_pilot	WORLD_FIND_SAVED
+world_find_status	saved_order	WORLD_FIND_ORDER
+world_find_status	saved_script_decimal	WORLD_FIND_SAVED_SCRIPT
+world_find_status	scope_exception_cleanup	WORLD_FIND_SCOPE_CLEANUP
+world_find_status	enclosing_exception_cleanup	WORLD_FIND_ENCLOSING_CLEANUP

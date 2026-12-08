@@ -20,7 +20,7 @@ Builds on reports/LOCKSTEP-UI-REPLAY-20261030.txt (the replay, its local phases,
     (SignalObject 'accept'/'decline' to the offer's actor), slot 1 only.
   The worst case with the guard on is "that menu action does nothing yet", never a split, within the limits of section 3.
 
-1. THE GUARD (lockstep_ui_guard.h, lockstep_ui_guard_lua.h, lockstep_ui_guard_table.h generated)
+1. THE GUARD (presentation/ui/replay/ui_guard.h, presentation/ui/replay/ui_guard/ui_guard_lua.h, presentation/ui/replay/ui_guard_table.h generated)
 1a Inventory [F names, our classification]: tools/dev/ui_guard_inventory.py, from the functions the base game's menus call
   (gamelua/08/ui: 1949 FFI names in use, 665 not queries by name, plus the engine's Lua C globals used there). Kept: what changes
   the world or reaches MD. Left local on purpose: widgets, map display and filters, options (the stock settings fingerprint
@@ -65,7 +65,7 @@ Builds on reports/LOCKSTEP-UI-REPLAY-20261030.txt (the replay, its local phases,
   ShowInfoLine [F]: builds a string and calls a virtual (+0x2a8) of the GameClient's subsystem at +0x3b8; [I] pure presentation (it
   touches no simulation object directly; the callee was not followed). It runs in the probe's frame, which the guard passes.
 
-2. THE EVENTS FAMILY (P3 first step; lockstep_ui_replay.h op 0x47, native_gate_ui_replay_core.lua)
+2. THE EVENTS FAMILY (P3 first step; presentation/ui/replay/ui_replay.h op 0x47, native_gate_ui_replay_core.lua)
   native_gate_ui_replay lists 'events' (bit 256; true does not include it). The Lua core wraps AddUITriggeredEvent and SignalObject
   by name: on slot 1's client a call in a local phase (gate.ui_replay_local: capture now and not the probe's frame) is encoded with
   the existing codec (strings, numbers, tables, components as runtime ID + portable check) and pushed as a Lua-run event; at
@@ -88,7 +88,7 @@ Builds on reports/LOCKSTEP-UI-REPLAY-20261030.txt (the replay, its local phases,
   - Not guarded on purpose: guidance and the active mission's guidance (SetGuidance/EndGuidance, section 14 of the replay report),
     Pause/Unpause, SaveGame, QuitGame, options, statistics (IncStatValue/SetStatValue), logbook, read flags, player alerts, online
     ventures. A difference there is the client's own data, not simulation state [I for statistics: MD could read them; none seen].
-  - lockstep_player.h / lockstep_player_fire.h call SetSofttarget themselves (player command mode, not in the people config):
+  - players/player.h / players/player_fire.h call SetSofttarget themselves (player command mode, not in the people config):
     with the guard and without the target family such a call in a local phase would be refused.
   - Live unknowns: ShowInfoLine visible in flight [I]; the call rate of guarded functions some menus call on open (UpdateProduction,
     TriggerCompSlotAnimation, AddKnownItem, AddUITriggeredEvent) only fills the log; a stock Lua menu that errors on a refusal value
@@ -139,7 +139,7 @@ Builds on reports/LOCKSTEP-UI-REPLAY-20261030.txt (the replay, its local phases,
   - Slots 2+ for anything that reaches MD: 4d.
 
 5. VERIFIED AND NOT
-  C (test_lockstep_ui_guard.h, in tools/dev/build_native_gate.py --test): on a private executable region, stand-ins of every
+  C (presentation/ui/replay/tests/test_ui_guard.h, in tools/dev/build_native_gate.py --test): on a private executable region, stand-ins of every
   shape the table holds (integer and float arguments, stack arguments with the check-only flag, a tail jump, const char*, a struct
   through the hidden pointer, a RIP-relative prefix, a conditional branch in the prefix, a Lua C function), each patched and called
   for real: outside the local phases (all pass, results intact), from another thread, inside slot 6 / slot 10 / dispatch / scope
@@ -217,7 +217,7 @@ Builds on reports/LOCKSTEP-UI-REPLAY-20261030.txt (the replay, its local phases,
     client 2 opened and closed the map (MapMenu and TopLevelMenu events on one client) and the relay digest stayed equal until the
     guidance divergence (replay report section 14).
   Decision: UI-only, one per client: ('TopLevelMenu', '') runs where it was made, exactly that pair. Mirrors:
-    ui_guard_inventory.py UI_ONLY_EVENTS, lockstep_ui_guard.h uiguard_ui_only, native_gate_ui_replay_core.lua K.UI_ONLY (a test
+    ui_guard_inventory.py UI_ONLY_EVENTS, presentation/ui/replay/ui_guard.h uiguard_ui_only, native_gate_ui_replay_core.lua K.UI_ONLY (a test
     compares them, and with x4-re at hand checks that no MD file names an allowed screen).
     guard: the hook of the Lua C entry reads screen and control from the call's stack as the stock function does (lua_tolstring
       of arguments 1 and 2; the gate's lua_tolstring, set at the arming) and lets the pair run: counted (UI_GUARD_STATUS
@@ -241,7 +241,7 @@ Builds on reports/LOCKSTEP-UI-REPLAY-20261030.txt (the replay, its local phases,
       the +0x70 walk, a class bit at ship+0x450), then flips +0x6aac (assist) and clears +0x6aad (suspended), and enables
       0x710ad0(player, 1) or disables 0x710cb0 (9fc550(0x3d196f0): the player's controller, then 0xd9c050; a UI sound). The
       fields are the SIM block +0x6aac..+0x6ab7 and the controller the seat gives: in slot k's scope P_k and C_k
-      (lockstep_pilot_slots.h), so the call in scope k is slot k's toggle, as the travel adapter is for travel. The key
+      (players/slots/pilot_slots.h), so the call in scope k is slot k's toggle, as the travel adapter is for travel. The key
       TOGGLE_FLIGHT_ASSIST 0xdd goes 71bac0 -> 0x710d50 as well (plus a HUD notification 0x1257950) and already rides the stock
       record (pstk_replay_actions), SUSPEND_FLIGHT_ASSIST 0x85 likewise: people's key presses were never refused.
     The HUD's own-ship buttons (crosshair handling.lua, render slot 10): CycleTurretMode 0xb01ff0 and CycleTurretMissile 0xb01ed0
@@ -250,7 +250,7 @@ Builds on reports/LOCKSTEP-UI-REPLAY-20261030.txt (the replay, its local phases,
       0xb01e70 (drone type 1..3) take 0x9f7a40 (the singleton's controlled ship) and call Defensible's arming (0x4ee280 /
       0x4ee360 / 0x4ee440 on +0x6a4..+0x6a6) resp. SetUINextDroneMode 0x4eeb00. In scope k the singleton is P_k, seated in ship k.
     ToggleFlightAssist's stock caller is the docked menu's button; the flight assist in flight is the key.
-  Built (lockstep_ui_replay.h, generic calls op 5, stop 164 as before): hooks 0x710d50 (prefix 6 bytes, pin 0xb0; below the
+  Built (presentation/ui/replay/ui_replay.h, generic calls op 5, stop 164 as before): hooks 0x710d50 (prefix 6 bytes, pin 0xb0; below the
     export as autopilot is below ToggleAutoPilot) and the four button exports (the guard's prefixes and pins). Specs: 0x710d50 "P"
     (the singleton's player at the capture, else not_the_player; the slot's player at the apply), the others "w". Captured in
     the local phases on client k, staged on every client, applied in path_release at capture + delay in slot k's scope (slot 1
@@ -287,7 +287,7 @@ Builds on reports/LOCKSTEP-UI-REPLAY-20261030.txt (the replay, its local phases,
   slot faction's money scope) and those cues per slot.
 
 7d Verified offline
-  C (test_lockstep_ui_guard.h, test_lockstep_ui_replay.h; build_native_gate.py --test with the pinned image): the two events
+  C (presentation/ui/replay/tests/test_ui_guard.h, presentation/ui/replay/tests/test_ui_replay.h; build_native_gate.py --test with the pinned image): the two events
     entries alone on stand-ins with a stand-in Lua stack: ('TopLevelMenu','') runs and is counted allowed, other controls, a nil
     control, an unreadable stack and SignalObject refused with their args in the rows; outside the local phases X4's own. Flight:
     the five hooks capture (not_the_player for another player), the section is refused without the family, the apply in slot 2's

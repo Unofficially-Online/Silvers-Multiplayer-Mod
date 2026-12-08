@@ -67,7 +67,7 @@ class PeerProbeTests(unittest.TestCase):
         self.lua.execute(SOURCE)
 
     def test_the_nat_traversal_rendezvous_port_reaches_the_gate(self):
-        # native_gate_peer_rendezvous_port = P: the NAT traversal core (lockstep_nat.h) with the relay's --rendezvous-port P.
+        # native_gate_peer_rendezvous_port = P: the NAT traversal core (core/net/nat.h) with the relay's --rendezvous-port P.
         self.setUp("slot='p2',native_gate_clients=2,native_gate_lookahead=1,native_gate_peer_window=3,native_gate_peer_rendezvous_port=40000")
         self.admitted(inputs="{'',''}")
         self.assertIn('peer 3 40000', self.values('calls'))

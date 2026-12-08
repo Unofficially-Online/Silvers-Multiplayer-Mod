@@ -128,7 +128,7 @@ def clean_name(text):
 
 COMPANY_FIELDS = {'company=shared': 'coop', 'company=own': 'factions'}   # HOST's last field: the session's mode
 COMPANY_FIELD = {mode: text for text, mode in COMPANY_FIELDS.items()}
-SETA_RULES = ('all', 'majority', 'host', 'off')   # HOST's seta=<rule>: who votes SETA in (lockstep_seta.h, docs/SETA.md)
+SETA_RULES = ('all', 'majority', 'host', 'off')   # HOST's seta=<rule>: who votes SETA in (session/seta.h, docs/SETA.md)
 SETA_FIELDS = {f'seta={rule}': rule for rule in SETA_RULES}
 
 

@@ -1,0 +1,642 @@
+# GENERATED from the reshape inventory (names.tsv) by tools/dev/native_x4_names.py --write-data.
+# Edit names in the inventory or tell x4gen; a section here continues the one of that name in data/.
+
+class component
+pin is_real_class_stub  0x11e0  len=0x24  status=proposed  -- SHA-256 of the 36-byte body every pure IsRealClass stub shares (its rel32 at +6 zeroed; it points at the bitmap)
+function get_cached_sector  0xcd350  status=proposed  -- pin 0x7b bytes from 0xcd350 (group region)
+function propagate_cache_flags  0x3d46b0  status=verified  -- SHA-256 pin of its first 0x3cc bytes on 9.00
+function build_cache  0x3d4a80  status=verified  -- sha256=c8bd534299f639285476f5738e8674a4e14dec04d8004b792eadfa11d92ec91c; SHA of 0x6ff bytes
+pin set_attention_3d5660  0x3d5660  len=0x1d  in=set_attention  status=proposed  -- pin of SetAttention's prologue up to the slot-703 call
+pin set_attention_body  0x3d5683  len=0xc4  in=set_attention  status=proposed  -- pin of SetAttention after that call through its handler call
+function change_parent  0x3d7010  status=proposed  -- pin 0x9d2 bytes sha bab31fa2e3f80a0c...
+function disconnect  0x3d8240  status=proposed  -- pin 0x144 bytes sha f087638cc9205c49...
+pin connect_by_filter  0x3d8420  len=0x89  status=proposed  -- pin 0x89 bytes sha 46a8f865b44c4e32...
+function find_cached_ancestor  0x3d91e0  status=proposed  -- pin 0xdb bytes from 0x3d91e0 (group region)
+pin set_in_universe  0x3d9460  len=0x1ae  status=proposed  -- pin 0x1ae bytes sha 5754e5297dee0c7d...
+function transform_relative_to  0x3db8a0  pin=0x40  status=audited  -- pin 0x40 bytes from 0x3db8a0 (group policy)
+pin transform_relative_to_465  0x3db8a0  len=0x465  in=transform_relative_to  status=proposed  -- pin 0x465 bytes sha 6e28847e1ab6eb2e...
+function get_world_transform  0x3dde10  status=proposed  -- sha256=3b757e4ac925248a081c1a675a3491b28a368289fb7434ced473c75dd073d0eb; SHA
+function cached_distance_sq_to  0x3e0e70  pin=0x2ec  status=proposed  -- pin 0x2ec bytes from 0x3e0e70 (group region)
+pin get_camera_offset  0x3e2ca0  len=0x172  status=proposed  -- pin 0x172 bytes from 0x3e2ca0 (group traffic)
+pin get_cached_offset_to_camera  0x3e35d0  len=0x17d  status=proposed  -- pin 0x17d bytes from 0x3e35d0 (group traffic)
+function get_camera_distance_sq  0x3e3a60  pin=0x2fa  status=proposed  -- pin 0x2fa bytes from 0x3e3a60 (group traffic)
+pin kill_recursive  0x3e5240  len=0x241  status=proposed  -- pin 0x241 bytes sha ff09d24ee15551fb...
+function get_cached_cluster  0x490040  status=proposed  -- pin 0x7b bytes from 0x490040 (group region)
+function creation_setter  0x745e00  status=proposed  -- pin of the creation setter (whole body)
+function connection_transform  0x74be30  status=proposed  -- pin 0x437 bytes sha 28bb0f12f429c465...
+pin seat_ui_anchor  0x75d110  len=0x142  status=proposed  -- pin 0x142 bytes sha 5dda1ded31999c6c...
+function walk_children  0x10c9910  status=proposed  -- SHA-256 pin of its first 0x198 bytes on 9.00
+function release_ref  0x96940  pin=0  status=audited  -- releases a reference held in *ref
+function from_handle  0xcd480  pin=0  status=proposed  -- resolves a component handle (owner runtime ID) (comment only)
+function is_player_owned  0xf08b0  pin=0  status=proposed  -- U::IsPlayerOwned: the object is the player faction's (al)
+function weapon_walk_next  0x126410  pin=0  status=proposed  -- walk of a component's weapons: the next; pinned 0x111
+function from_id  0x1551c0  pin=0  status=proposed  -- the ship by ID (comment only)
+function is_known_to_player  0x1b3290  pin=0  status=proposed  -- comment only: IsKnownToPlayer export
+function from_stored_id  0x314e80  pin=0  status=proposed  -- a stored ID's component (+0x6a30); pinned, 34 bytes
+function child_block_iter_begin  0x314fa0  pin=0  status=verified  -- first non-null slot of a bucketed child container (comment) (our name was child_block_begin)
+rva constructor_second_assign_return  0x3d1dd1  status=proposed  -- return address: AssignNewID returns here in the second U::Component constructor 0x3d1da0
+function construct  0x3d2400  pin=0  status=verified  -- Component::Component (AssignNewID); pinned 352
+rva constructor_assign_return  0x3d2431  status=proposed  -- return address: AssignNewID returns here in U::Component::Component (route key)
+function add_cache_specification  0x3d5180  pin=0  status=verified  -- MSPEC_FN: AddCacheSpecification(component, kind, &flags, truncation class, interval); pinned, 0x2be bytes
+function attention_pass  0x3d5880  pin=0  status=proposed  -- X4's attention pass; walks the live child containers through 0x314fa0 (comment)
+function connect_by_filter_3d8420  0x3d8420  pin=0  status=proposed  -- (component, filter, target, 0): ConnectTo at the target's connection the filter picks; no target = off its parent
+function get_or_make_connection  0x3d87e0  pin=0  status=proposed  -- the connection's get-or-make, called from the import
+function set_in_universe_3d9460  0x3d9460  pin=0  status=proposed  -- (component, flag): sets the in-universe byte down its children
+function velocity  0x3dc040  pin=0  status=proposed  -- a component's velocity (component, out 8 floats, time, space, 0, 1, NULL); pinned 0x643
+function get_transform_and_velocity_relative_to  0x3dc690  pin=0  status=verified  -- GetTransform with velocity (the eject place's); pinned 0xa48 (our name was transform_and_velocity)
+function render_walk  0x3de630  pin=0  status=proposed  -- the render walk composing model-views from pose blocks; pinned, 0x7e5 bytes
+function frame_transform  0x3df3f0  pin=0  status=proposed  -- a component's transform and velocity into a frame from the published view cache; entry detoured
+rva frame_transform_same_frame  0x3e021f  status=proposed  -- jump target inside the frame function (frame equals component), taken by the trampoline
+function get_distance_sq_to  0x3e1930  pin=0  status=verified  -- U::Component::GetDistanceSq(target, gun, 0, game time, mode); pinned 96 bytes (our name was distance_squared_to)
+function get_cached_offset_to_camera_3e35d0  0x3e35d0  pin=0  status=proposed  -- a component against the camera, from the view caches (original target of call 12)
+function get_camera_vector  0x3e3d80  pin=0  status=proposed  -- HighwayBooster's second camera vector (original target of call 33)
+function cached_distance_sq_to_camera  0x3e40a0  pin=0  status=proposed  -- GetCachedDistanceSqToCamera (original target of call 21)
+function kill  0x3e51b0  pin=0  status=audited  -- U::Component::Kill (vfunc681, +0x1548)
+function kill_recursive_3e5240  0x3e5240  pin=0  status=proposed  -- U::Component::KillRecursive
+function ui_association_set_target  0x3e73f0  pin=0  status=proposed  -- target set (association, offset, flag); pinned, 355 bytes
+function ui_association_clear_target  0x3e7560  pin=0  status=proposed  -- target clear (association); pinned, 288 bytes
+function start_sounds  0x3e7ee0  pin=0  status=proposed  -- the start's call into the sound code (comment only)
+function emitter_transform  0x3e8470  pin=0  status=proposed  -- the emitters' transforms (a bullet's) (comment only)
+function is_player_property  0x3e88d0  pin=0  status=proposed  -- owned by the player faction and not the player's own ship
+function sound_transmission_factor  0x3e89b0  pin=0  status=proposed  -- emitter interface slot 7: transmission product up to the common ancestor (comment only)
+function out_reference  0x47e7b0  pin=0  status=proposed  -- the factory's out reference; pinned 101
+function cached_children_walk  0x48fe70  pin=0  status=proposed  -- walks a component's cached children (bank +0xf0/+0xf8; comment)
+function connections_find  0x4a76a0  pin=0  status=proposed  -- finds a connection (out, connections, slot, flags, filter); pinned 295
+function aim_point_nearest  0x520fc0  pin=0  status=proposed  -- (target, gun): the target's aim point nearest the gun, or its centre, in the target's frame; pinned 283 bytes
+function set_owner  0x554a70  pin=0  status=proposed  -- SetOwner (vfunc 721); pinned 612
+rva known_to_other  0x554f00  status=proposed  -- comment only: third virtual known-to
+function weapon_walk_first  0x5b2450  pin=0  status=proposed  -- walk of a component's weapons: the first (walk, list, -, mask); pinned 0x1c1
+function safe_pos_boxes  0x5f7ef0  pin=0  status=proposed  -- a child's boxes, called per child when the cache is built (comment)
+function constructor_seed  0x6bb620  pin=0  status=proposed  -- the constructor's seed draw (comment only)
+function paint_theme_for_faction  0x6d83b0  pin=0  status=proposed  -- paint theme of (object, faction) (PSS_PAINT_FN); pinned, 0x7c bytes; replaced in C
+function hold_temporary  0x6e54c0  pin=0  status=proposed  -- counts a hold on a temporary component (component, on); pinned, 0x142 bytes
+function cache_node_transforms  0x74c770  pin=0  status=proposed  -- a reader: the cache's node transforms (comment only)
+rva published_part_pose  0x74ccb0  status=proposed  -- a part's published pose, else the part's own (comment)
+function update_lights  0x74dc60  pin=0  status=proposed  -- a light update (comment only)
+function update_lights_second  0x74e360  pin=0  status=proposed  -- a light update (comment only)
+function update_nodes  0x74ff70  pin=0  status=proposed  -- the node update the render rows show (comment only)
+function seat_ui_anchor_75d110  0x75d110  pin=0  status=proposed  -- (component, out PosRot, relative to, &control position) -> found: the seat's UI anchor pose
+function collect_descendants  0x85dbe0  pin=0  status=audited  -- X4's walk over a component's published children with accept and descend filters
+rva interactable_of  0x8c2c00  status=proposed  -- walks up to the interactable (comment only)
+function is_own_property_for_ui  0x8c71e0  pin=0  status=proposed  -- the UI's 'own property' test (relation status 5) behind GetRelationStatus/3/4; pinned, 0x100 bytes
+function import  0x8e2ec0  pin=0  status=proposed  -- comment only: the component import (reads the ID before vfunc568)
+function common_ancestor  0xf231e0  pin=0  status=proposed  -- the walk's choice of stops (comment)
+const view_cache_banks  0x1  status=proposed  -- the view cache index is 0 or 1 (two banks)
+const kill_reason_hit  0x2  status=proposed  -- Kill reason after a non-ricochet hit
+const attention_level_adjacent  0x6  status=proposed  -- crossing level 6 posts ChangedAdjacentZoneAttentionEvent
+field is_real_class_stub_displacement  0x6  status=proposed  -- the stub's rel32 to the class bitmap
+const cache_spec_kind_one_shot  0x7  status=proposed  -- cache-specification kind the load adds: one-shot (same as JOIN_SPEC_ONE_SHOT in join_world)
+const cache_spec_kind_view  0x8  status=proposed  -- MSPEC_KIND_VIEW: the map behaviours' (and HUD radar's) cache specification kind
+const attention_level_near  0x9  status=proposed  -- level 9: the interior nav helper and the full physics compound
+const attention_in_room  0xb  status=proposed  -- attention level inroom (11)
+const attention_levels  0xc  status=proposed  -- attention levels 0..11 (ACEN_LEVELS)
+const kill_method_removed  0xd  status=proposed  -- kill method 13 'removed' (what vfunc76 kills the player's old suit with)
+const class_id_temporary_source  0xe  status=proposed  -- class id 0xe of another temporary source (comment only)
+const class_id_room_like  0x16  status=proposed  -- class id 0x16 ancestor an entity takes attention from (comment only)
+const connection_bucket_size  0x18  status=proposed  -- one bucket of a component's connections by kind (std::list head, size)
+const live_publication_static_bit  0x20  status=proposed  -- the live publication flags' static bit (LIVEF)
+const class_docking_bay  0x28  status=proposed  -- class id of a docking bay (comment only)
+field sound_emitter  0x30  status=verified  -- a component's sound emitter interface
+const class_highway  0x33  status=proposed  -- MSPEC_CLASS_HIGHWAY: class id of a highway
+const release_ref_size  0x3b  status=proposed  -- pinned length (59 bytes)
+const collect_descendants_bank_rel_offset  0x3c  status=proposed  -- code offset of the rel32 to g_ComponentViewCacheIndex in the walk (masked in the pin)
+field reference_count  0x40  status=audited  -- reference count
+field reference_state  0x44  status=audited  -- reference state, 1 -> 2 when handed out
+const collect_descendants_mover_bank_rel_offset  0x48  status=proposed  -- code offset of the rel32 to the MoveWorker's view bank index in the walk
+field ui_association  0x48  status=verified  -- UI::ICom::UIAssociation inside a component
+const class_object  0x49  status=proposed  -- class id 0x49: object
+const class_player  0x4c  status=proposed  -- class id 0x4c: player (factory case)
+const class_stand_up_target  0x4d  status=proposed  -- class ID of a stand-up / chair target (716e20, 7173f0)
+const class_room  0x54  status=proposed  -- class id 0x54: room
+const class_space  0x57  status=proposed  -- X4 class id of a space (cluster/sector) in the music walk of Player::vfunc113
+const class_sector  0x58  status=proposed  -- MSPEC_CLASS_SECTOR: class id of a sector
+field definition  0x58  status=verified  -- component +0x58: its definition (e20370: [owner]+0x58)
+field macro  0x60  status=audited  -- the object's U::Macro
+const set_attention_size  0x64  status=proposed  -- pinned bytes of component_set_attention
+field creation_mode  0x68  status=verified  -- dword hashed into topology (stored by Create)
+const class_zone  0x6d  status=proposed  -- class id 0x6d: zone
+const class_container  0x6f  status=proposed  -- class id 0x6f: container
+const class_ship  0x70  status=proposed  -- class id 0x70: a ship (diagnosis)
+const class_occupiable_ship  0x75  status=proposed  -- HUDW_SHIP_CLASS: the readers' occupied ship is the player's first parent of class 0x75
+const class_none  0x79  status=proposed  -- class id X4 writes for none in a control event
+const view_cache_size  0x80  status=audited  -- one view cache bank
+field view_cache_stride  0x80  status=verified  -- bytes per view slot of the component view cache: view 1's pose pointer after view 0's
+field attachments  0xa0  status=verified  -- the first live child container (+0xa0; the other at +0xa8)
+field children  0xa8  status=verified  -- the second live child container: {.., blocks begin +8, end +0x10, .., count +0x20}, blocks of 0x20
+field connections  0xc0  status=verified  -- component +0xc0: its connections
+const collect_descendants_grow_rel_offset  0xc9  status=proposed  -- code offset of the rel32 to the vector growth call in the walk
+field part_flag  0xd0  status=verified  -- the setter refuses a part with it set
+field lifecycle  0xd3  status=verified  -- byte: 0 alive, 1 dying, 2 dead
+field hold_count  0xd4  status=verified  -- int32 hold count; an unheld parentless component is killed 'removed'
+field cache_specifications  0xd8  status=verified  -- specification list (+0x80 capacity, inline at 4; +0x88 count; 0x20-byte entries)
+field view_cache  0xe0  status=verified  -- view-cache banks: +0xe0 + bank * 0x80 (the gather reads the client's published banks)
+field view_children  0xf0  status=proposed  -- children vector begin of the view cache block (+0xe0 block, +0x10), end at +8
+field cached_children_end  0xf8  status=audited  -- the cached children's end
+const published_pose_flag_byte  0xff  status=proposed  -- site 9's flag argument: only its low byte is tested (the other 0xff are our byte masks)
+field view0_pose  0x108  status=verified  -- view 0 pose pointer (view cache + 0x28)
+field published_part_poses  0x110  status=verified  -- the bank's published part array (comment)
+field view_attention  0x118  status=verified  -- published attention of a view bank (+bank*0x80)
+field view_bank_flags  0x11c  status=audited  -- the flags word of view bank 0 (+ bank * 0x80): +0x3c of the view block at +0xe0
+const seat_ui_anchor_size  0x142  status=proposed  -- function size of the seat function (pin elsewhere)
+field connection  0x170  status=verified  -- the part's connection
+const walk_children_size  0x198  status=proposed  -- pinned bytes of component_walk_children
+field pending_cache_flags  0x1e0  status=verified  -- pending view cache flags (PEND)
+field flags  0x1e4  status=audited  -- the component's flags word
+field subtree_spec_count  0x1e8  status=verified  -- specification entries in the subtree
+field word_238  0x238  status=proposed  -- unnamed pointer (watch)
+slot class_id_vslot  570  status=verified  -- component vtable byte offset 0x11d0 (slot 570): its class id
+slot is_real_class  572  status=verified  -- slot 572: the class-bitmap stub
+field physics_records  0x260  status=proposed  -- two XPhys record pointers (0x260, 0x268): f-phys's name
+slot action_container  615  status=verified  -- vtable +0x1338: the component's action container for a connection (comment only)
+slot can_contain  616  status=verified  -- predicate (watch)
+slot spare_on_kill  641  status=verified  -- vtable +0x1408 (slot 641): spare this component from KillRecursive (1 = return at once)
+slot own_transform  648  status=verified  -- a link's own transform (slot at +0x1440)
+slot get_bounds  662  status=verified  -- slot 662: the component's bounds getter
+slot bounds  664  status=verified  -- vfunc at +0x14c0: a component's bounds (the gather; the watch's stub calls it)
+slot move  674  status=verified  -- UIF_HOLOMAP_SLOT: slot 674, a component's Move (the holomap's is checked to be 0xe18f30)
+slot kill  681  status=verified  -- Kill's vtable offset (slot 681)
+slot attention_state_needed  688  status=verified  -- slot 688: the per-level state a level needs
+slot attention_state  689  status=verified  -- slot 689: the per-level state for the object's level
+slot owner  708  status=verified  -- slot 708: the direct true-owner getter
+const creation_setter_size  0x2c7  status=proposed  -- pinned length, 711 bytes
+slot is_known_to  755  status=verified  -- comment only: virtual +0x1798 (slot 755) known-to
+slot set_known  758  status=verified  -- Object slot 758 SetKnown(faction, flag)
+slot revealed_percent  808  status=verified  -- comment only: virtual +0x1940 (slot 808) returns it (-1 none)
+slot set_movement_controller  829  status=proposed  -- setter (controller, 1, 0)
+slot lock_min_distance_applies  894  status=proposed  -- the target's vtable slot 894 (byte 0x1bf0): the kind the lock's minimum distance applies to
+slot bounds_extra  898  status=proposed  -- vfunc at +0x1c10: the other bounds call a build reads (comment)
+const propagate_cache_flags_size  0x3cc  status=proposed  -- pinned bytes of component_propagate_cache_flags
+const build_cache_size  0x6ff  status=proposed  -- pinned length (the whole function less its tail)
+const get_world_transform_size  0x811  status=proposed  -- pinned length
+const loader_component_size  0x8e8  status=proposed  -- the loader's component blocks (comment)
+const default_source_component_size  0x4bf8  status=proposed  -- component blocks from U::DefaultSource (comment)
+const id_generation_mask  0xffff  status=proposed  -- the generation part of a runtime ID, shifted left by 25 (names.tsv)
+const view_flag_active  0x10000  status=proposed  -- view word flag: in its sector as that bank saw it
+const flag_destroyed  0x20000  status=proposed  -- flags bit: destroyed (the stock lookup and active test skip it)
+const view_flag_removed  0x40000  status=proposed  -- view word flag: removed as that bank saw it
+const propagate_cache_flags_block_alloc_site  0x3d4845  status=proposed  -- the pose block's aligned allocation (comment only)
+site build_cache_3d4a80  0x3d4a80  in=build_cache  status=proposed  -- bytes=48 8b c4 48 89 58 08; entry prologue (mov rax,rsp; mov [rax+8],rbx), 7 bytes
+site build_cache_children_propagate_cache_flags_call_site  0x3d4d0a  in=build_cache  kind=call  target=0x3d46b0  status=verified  -- a call of PropagateCacheFlags (JOIN_WATCHPCF, diagnostic)
+site build_cache_attachments_propagate_cache_flags_call_site  0x3d4ea6  in=build_cache  kind=call  target=0x3d46b0  status=verified  -- a call of PropagateCacheFlags (JOIN_WATCHPCF, diagnostic)
+const build_cache_end  0x3d517f  status=proposed  -- end of BuildCache's body
+site add_cache_specification_entry_site  0x3d5180  in=add_cache_specification  status=proposed  -- mspec_head: original bytes (5) at the entry, mov [rsp+0x20],r9d; becomes jmp to our near page
+const add_cache_specification_resume_site  0x3d5185  status=proposed  -- entry + 5: where the trampoline jumps back (comment only; computed in code)
+const set_attention_keeps_test_site  0x3d5671  status=proposed  -- where SetAttention tests +0xd1 (comment only)
+const set_attention_store_site  0x3d56eb  status=proposed  -- SetAttention's store of the new level (comment only)
+const set_attention_slot_701_call_site  0x3d5740  status=proposed  -- SetAttention's call of slot 701 (comment only)
+const set_attention_handler_return  0x3d5747  status=proposed  -- SetAttention+0xe7: its handler call's return
+site set_attention_post_event_call_site_1  0x3d57d5  kind=call  target=0x99a3f0  status=verified  -- SetAttention calls PostEvent (ATTN set swaps it)
+site set_attention_post_event_call_site_2  0x3d584b  kind=call  target=0x99a3f0  status=verified  -- the second PostEvent call in SetAttention
+const attention_chain_call_site  0x3d6fc2  status=proposed  -- chain call site inside 0x3d6e50 (comment only)
+site connect_propagate_cache_flags_call_site  0x3d76aa  in=change_parent  kind=call  target=0x3d46b0  status=verified  -- a call of PropagateCacheFlags (JOIN_WATCHPCF, diagnostic)
+site frame_transform_head  0x3df3f0  in=frame_transform  status=proposed  -- original bytes of its first 9 bytes (cmp, je rel32), replaced by a jmp
+site kill_recursive_spare_query  0x3e525b  in=kill_recursive_3e5240  status=proposed  -- 6-byte call [rax+0x1408] (ff 90 08 14 00 00, then 84 c0 checked) -> 5-byte call to the kill guard stub; must sit in one 16-byte block
+site kill_notice_post_call  0x3e5563  kind=call  target=0x99a3f0  status=verified  -- U::Component::NotifyKiller: the actor's post of the KilledComponentEvent (e8 rel32)
+const render_lookup_return_site  0x3e6c2e  status=proposed  -- a render-scope lookup's stack (comment only)
+site exact_reciprocal_window_3ebc22_site  0x3ebc22  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::Component::CreateOrientation +0xf2
+site exact_reciprocal_window_3ebdec_site  0x3ebdec  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::Component::CreateOrientation +0x2bc
+const periodic_attention_refresh  0x6d1ff0  status=proposed  -- bytes=1 6 2 0 6 32 2 70; unwind codes of the copied 6-byte prologue (thunk 576)
+site paint_theme_for_faction_entry  0x6d83b0  in=paint_theme_for_faction  status=proposed  -- original bytes (5) sub rsp,0x28; ... (pss_paint_orig)
+site creation_setter_745e00  0x745e00  in=creation_setter  status=proposed  -- bytes=48 89 5c 24 08; entry prologue copied into thunk 3392 (5 bytes)
+const node_transform_sample_site  0x74c37a  status=proposed  -- stack frame: the node transform's sample call (comment only)
+site is_own_property_for_ui_entry_site  0x8c71e0  in=is_own_property_for_ui  status=proposed  -- original bytes (5) at its entry: mov [rsp+0x20],rbx; replaced by a jmp to our stub
+site flush_orphan_cache_data_propagate_cache_flags_call_site  0x8e7dd9  kind=call  target=0x3d46b0  status=verified  -- a call of PropagateCacheFlags (JOIN_WATCHPCF, diagnostic)
+site universe_frame_update_propagate_cache_flags_call_site  0x9fe53c  in=universe.frame_update  kind=call  target=0x3d46b0  status=verified  -- a call of PropagateCacheFlags (JOIN_WATCHPCF, diagnostic)
+const id_slot_mask  0x1ffffff  status=proposed  -- the slot part of a runtime component ID (low 25 bits)
+global view_cache_write_index  0x2f4b718  status=verified  -- g_ViewCacheWriteIndex (+Alt): UniverseFrameUpdate, PublishComponentViewCache
+global connection_find_filter  0x31bc518  status=verified  -- the filter object X4 passes to 0x4a76a0
+global view_cache_index  0x38f4eb4  status=audited  -- g_ComponentViewCacheIndex: which view bank is published (0 or 1) (CAMFOL_VIEW_INDEX)
+global connection_find_flags  0x391be0e  status=verified  -- the flags byte X4 passes to 0x4a76a0
+
+class component_checker
+slot test  24  status=proposed  -- slot 3 of the checker's vtable: the test (checker, object)
+global has_music  0x31b4bd8  status=verified  -- StaticComponentCheckerByHasMusic object (its vtable slot 3 is the test)
+
+class component_container
+function copy_to_view_cache  0x997be0  pin=0  status=verified  -- CopyToViewCache (comment only)
+
+class component_definition
+const ik_chain_entry_size  0x18  status=proposed  -- one chain entry {begin, end, cap} of joint definitions: 0x18 bytes
+field connections  0x170  status=proposed  -- connections begin, end (+8); sorted by the name hash (UICONS_DEF_CONNECTIONS)
+field ik_chains  0x1c8  status=proposed  -- definition +0x1c8: its chains, a vector of {begin, end, cap} of joint definitions (0x18 each)
+global ik_empty_chains  0x394d340  status=verified  -- e20370's empty chain defaults
+
+class component_factory
+pin import_class_switch  0x8e31fd  len=0x33  status=proposed  -- pin of the import's class switch head around the node site
+pin import_component_id  0x8e566a  len=0x20  status=proposed  -- pin of the import's component ID read
+pin import_connection_id  0x8e5728  len=0x68  status=proposed  -- pin of the import's connection name read and get-or-make
+function create  0x8e0250  pin=0  status=verified  -- U::ComponentFactory::Create; pinned 10656
+function post_init  0x8e2bf0  pin=0  status=proposed  -- factory post-init; pinned 90
+const create_cutscene_anchor_return  0x8e167e  status=proposed  -- CutsceneAnchor made in ComponentFactory::Create (route ui)
+const player_case  0x8e2149  status=proposed  -- the switch's player block (case 0x4c)
+site exact_reciprocal_window_8e23e1_site  0x8e23e1  in=create  status=proposed  -- rcpss + copy in ComponentFactory::Create +0x2191
+global class_table  0x8e2a38  status=verified  -- the factory's class switch RVA table
+site import_node_lookup_site  0x8e320f  in=component.import  kind=call  target=0x7a9b50  status=proposed  -- call before the class switch in the import 0x8e2ec0, redirected to thunk 144 (rcx = the component node)
+const import_cutscene_anchor_return  0x8e43d8  status=proposed  -- CutsceneAnchor made in the second factory 0x8e2ec0 (route ui)
+site import_connection_name_site  0x8e573b  in=component.import  status=proposed  -- call reading a connection node's name (attribute 0xe4), redirected to thunk 160
+site import_connection_make_site  0x8e5764  in=component.import  kind=call  target=0x3d87e0  status=proposed  -- call of the connection get-or-make, redirected to thunk 176
+
+class component_filter
+function destroy  0x11ded0  pin=0  status=proposed  -- the end of an install description (the filter of 0x4d08a0); pinned 0x1e
+
+class component_filter_by_is_in_view_of
+site exact_reciprocal_window_9955f9_site  0x9955f9  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::ComponentFilterByIsInViewOf::vfunc3 +0x139
+site exact_reciprocal_window_9956bb_site  0x9956bb  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::ComponentFilterByIsInViewOf::vfunc3 +0x1fb
+
+class component_filter_by_template
+field macro  0x40  status=proposed  -- description +0x40: the macro
+global vtable  0x2ac18a0  status=verified  -- the install description's vtable (inline list of four +0x28, macro +0x40)
+
+class component_handle
+field count  0x8  status=proposed  -- handle reference count
+field state  0xc  status=proposed  -- handle state (3: being destroyed)
+
+class component_registry
+pin find_20  0xced70  len=0x20  in=registry.find  status=proposed  -- pin of Find's first 32 bytes
+pin find  0xced70  len=0xb8  in=registry.find  status=proposed  -- pin of U::ComponentRegistry::Find
+function find_positional_ref  0x86fc70  pin=0  status=audited  -- a positional by its ID, with a reference taken
+const registry_find_mode  0x4  status=proposed  -- the third argument of Find
+const slot_live  0x5  status=proposed  -- flag bits 1 and 4 of a slot's nibble: the slot is live
+const block_slots_shift  0x14  status=proposed  -- a registry block holds 2^20 slots
+field bucket_generations  0x18  status=proposed  -- 16-bit generations: slots 0 and 1 at +0x18, slot 2 at +0x1c low half
+field bucket_flags  0x1c  status=proposed  -- a flag nibble per slot at bit 16+4k
+const bucket_size  0x20  status=proposed  -- a bucket of three slots, 32 bytes
+field blocks  0x58  status=verified  -- 32 block pointers of 2^20 slots (ACEN_BLOCKS)
+const find_size  0xb8  status=proposed  -- 184 pinned bytes (as the pilot module pins it)
+const find_load_first  0xceda1  status=proposed  -- Find+0x31: a registry load whose read fault is recoverable
+const find_load_second  0xcedcb  status=proposed  -- Find+0x5b: the same
+const find_load_third  0xcedd8  status=proposed  -- Find+0x68: the same
+const find_load_fourth  0xcedfc  status=proposed  -- Find+0x8c: the same
+
+class component_view
+const pending_flags  0x7  status=proposed  -- view flags 1, 2, 4 pending (VIEWK)
+field children_10  0x10  status=proposed  -- published children vector
+field pose  0x28  status=proposed  -- published pose pointer
+field attention_38  0x38  status=proposed  -- published attention (u32)
+field flags  0x3c  status=proposed  -- view flags word
+const size  0x80  status=proposed  -- one view block of the view cache
+
+class component_view_cache
+function publish  0xef41e0  pin=0  status=proposed  -- the only caller of the frame update, on the MoveWorker (comment)
+field children  0x10  status=proposed  -- RDISP_VC_CHILDREN: begin/end of the children vector
+field pose_block  0x28  status=proposed  -- view-cache entry +0x28: the pose block (PosRot, row 0 = translation); +0 the cached parent
+const bytes  0x80  status=proposed  -- one bank's view cache (comment only; PREDICT_VIEW_STRIDE; render_display's name)
+const publish_index_write  0xef42cc  status=proposed  -- the one write of g_ComponentViewCacheIndex (comment)
+global worker_index2  0x2f4b71c  status=verified  -- MoveWorker's second view-bank index (comment only)
+global readers  0x3d79110  status=audited  -- the pathing batches' reader count the publish waits for (comment)
+global lock  0x3d79118  status=audited  -- the readers' CRITICAL_SECTION
+
+class container
+pin get_num_supply_order_resources_wanted_site  0x1e835f  len=0x20  status=proposed  -- pin of 32 bytes from the call - 0x10, with the original displacement put back
+pin import_schedule_economy_call  0x3f0d85  len=0x20  status=proposed  -- pin of the 32-byte window from ECO_SITE-0x10 with the original rel32 at +0x11 (sha c9f5937d8d55c962...)
+pin state_changed_dock_doors_site  0x3f5cf6  len=0x18  status=proposed  -- SHA-256 pin of its first 0x18 bytes on 9.00
+pin dock_doors_take_down_site  0x3f5d24  len=0x12f  status=proposed  -- SHA-256 pin of its first 0x12f bytes on 9.00
+function handle_transporter_transition  0x3f67d0  pin=0x9e  status=proposed  -- pin 0x9e bytes sha 3bf443e958a6c029...
+function reschedule_trade_offers  0x407160  status=proposed  -- trade offer reschedule (inline PCG on the word), pin 0xe0
+pin trade_arrival_lookup_site  0x40e84d  len=0x2c  status=proposed  -- SHA-256 pin of its first 0x2c bytes on 9.00
+function dock_door_check  0x4154f0  status=proposed  -- SHA-256 of the 0x16c bytes
+function setup_dock_doors  0x417350  pin=0x1c  status=proposed  -- SHA-256 pin of its first 0x1c bytes on 9.00
+function update  0x41a910  pin=0x70  status=proposed  -- pin of the first 0x70 bytes (once-per-time check, time store), sha 5b94da94f107e9c0...
+pin update_production_needs_site  0x41ac7c  len=0x27  in=update  status=proposed  -- SHA-256 pin of its first 0x27 bytes on 9.00
+function fill_resource_needs  0x420aa0  pin=0xa6  status=proposed  -- SHA-256 pin of its first 0xa6 bytes on 9.00
+pin fill_resource_needs_map_site  0x422187  len=0x39  in=fill_resource_needs  status=proposed  -- SHA-256 pin of its first 0x39 bytes on 9.00
+function post_supply_added  0x428970  status=proposed  -- pin with the original call displacement put back
+function post_supply_added_second  0x428a90  status=proposed  -- pin with the original call displacement put back
+function post_supply_removed  0x428c80  status=proposed  -- pin with the original call displacement put back; atlas size 0x1c1
+function post_supply_removed_second  0x428e50  status=proposed  -- pin with the original call displacement put back
+pin supply_order_list_wanted_site  0x42ae77  len=0x20  status=proposed  -- pin of 32 bytes from the call - 0x10
+pin on_supply_wares_added_wanted_site  0x42b97a  len=0x20  status=proposed  -- pin of 32 bytes from the call - 0x10
+pin on_supply_wares_added_wanted_second_site  0x42bd8a  len=0x20  status=proposed  -- pin of 32 bytes from the call - 0x10
+function open_dock_doors  0x42dce0  pin=0x1f  status=proposed  -- SHA-256 pin of its first 0x1f bytes on 9.00
+function dock_door_map_remove  0x42de30  pin=0x5b  status=proposed  -- SHA-256 pin of its first 0x5b bytes on 9.00
+pin dock_door_map_erase_site  0x42dedc  len=0x66  status=proposed  -- SHA-256 pin of its first 0x66 bytes on 9.00
+function schedule_economy  0x430cc0  status=proposed  -- pin sha 1107bb64251d4f08...
+pin load_price_site  0x490c60  len=0x20  status=proposed  -- SHA-256 pin of its first 0x20 bytes on 9.00
+pin save_price_site  0x491965  len=0x2e  status=proposed  -- SHA-256 pin of its first 0x2e bytes on 9.00
+function import  0x3f0530  pin=0  status=proposed  -- comment only: Container::Import (U::Container vfunc568)
+function planned_sequence  0x3f48a0  pin=0  status=proposed  -- U::Container slot 576: the planned sequence (UICONS_PLANNED_FN); pinned, 0x9b bytes
+function build_context  0x3f76f0  pin=0  status=proposed  -- the container's build context (UICONS_BUILD_CONTEXT); pinned, 0x7d bytes
+function transfer_money  0x3f8320  pin=0  status=proposed  -- comment only: (container, amount, faction, 0x16) the surplus hand-over
+function create_account  0x3f8720  pin=0  status=proposed  -- how X4 makes a container's account, the pattern copied (UITRADE_CONTAINER_ACCOUNT); pinned, 0x5d bytes
+function drop_own_account  0x3f88e0  pin=0  status=proposed  -- comment only: hands the container's money to the owner faction
+function set_owner_account  0x3f8a00  pin=0  status=proposed  -- comment only: points the container at its owner's account (drops its own)
+function storage_for_display  0x3f9760  pin=0  status=proposed  -- storage query the map's draw asks (comment only)
+function add_wares  0x400540  pin=0  status=verified  -- comment only: Container::AddWares, pays a sale's income
+function update_trade_offers  0x4079e0  pin=0  status=verified  -- comment only: UpdateTradeOffers
+function trade_offer_lookup  0x40a3f0  pin=0  status=proposed  -- property lookup into UpdateTradeOffers (comment only)
+function find_pad  0x416220  pin=0  status=proposed  -- the search for a pad for a ship that wants to land (comment)
+function may_store_docked_ship  0x418250  pin=0  status=proposed  -- (container, ship, flag, flag, flag): may the docked ship go into internal storage
+function store_docked_ship  0x4184b0  pin=0  status=proposed  -- puts a docked ship into internal storage (comment)
+rva slot_1103_function  0x41a260  status=proposed  -- Container's slot 1103, overridden by no class (the container test)
+function station_for_display_inner  0x424390  pin=0  status=proposed  -- -> 0x41a910 at 0x424424 (comment only)
+function station_for_display  0x4254a0  pin=0  status=proposed  -- station query from the map's draw (comment only)
+function update_builds  0x4280e0  pin=0  status=proposed  -- comment only: bring a container's builds up to a time (held by ui_lazy)
+function get_wanted_supply_orders  0x429ad0  pin=0  status=verified  -- U::Container::GetWantedSupplyOrders (comment only)
+function on_supply_wares_added  0x42b900  pin=0  status=proposed  -- SupplyWaresAddedEvent listener (comment only)
+function update_economy  0x431f90  pin=0  status=proposed  -- comment only: the economy update
+function carry_transporter_entities  0x445bf0  pin=0  status=proposed  -- (container, out, from, from_conn, to, to_conn, entity, time): carries who stands on the source
+function carry_entity_between_transporters  0x445fc0  pin=0  status=proposed  -- comment only: the re-expression of each carried entity's place
+function slot892_octree_user  0x446a70  pin=0  status=proposed  -- a caller of the lookup, vfunc 892 of Container per the atlas (pinned)
+function fn_f28360  0xf28360  pin=0  status=proposed  -- runs on the container, not the new node (comment)
+const state_changed_dock_doors_site_size  0x18  status=proposed  -- pinned bytes of container_state_changed_dock_doors_site
+const setup_dock_doors_size  0x1c  status=proposed  -- pinned bytes of container_setup_dock_doors
+const open_dock_doors_size  0x1f  status=proposed  -- pinned bytes of container_open_dock_doors
+const load_price_site_size  0x20  status=proposed  -- pinned bytes of container_load_price_site
+const update_production_needs_site_size  0x27  status=proposed  -- pinned bytes of container_update_production_needs_site
+const trade_arrival_lookup_site_size  0x2c  status=proposed  -- pinned bytes of container_trade_arrival_lookup_site
+const save_price_site_size  0x2e  status=proposed  -- pinned bytes of container_save_price_site
+const fill_resource_needs_map_site_size  0x39  status=proposed  -- pinned bytes of container_fill_resource_needs_map_site
+const dock_door_map_remove_size  0x5b  status=proposed  -- pinned bytes of container_dock_door_map_remove
+const class_container  0x62  status=proposed  -- component class ID of a container (UICONS_CLASS_CONTAINER)
+const dock_door_map_erase_site_size  0x66  status=proposed  -- pinned bytes of container_dock_door_map_erase_site
+const class_container_6f  0x6f  status=proposed  -- class ID: container (a ship stored or docked inside)
+const fill_resource_needs_size  0xa6  status=proposed  -- pinned bytes of container_fill_resource_needs
+const dock_doors_take_down_site_size  0x12f  status=proposed  -- pinned bytes of container_dock_doors_take_down_site
+const dock_door_check_size  0x16c  status=proposed  -- pinned length
+slot planned_sequence  576  status=verified  -- Container vtable slot 576 (+0x1200): the planned sequence or NULL (UICONS_PLANNED_SLOT)
+field room  0x410  status=verified  -- comment only here (code uses PSLOT_ROOM): the container's own room
+slot at_1103  1103  status=verified  -- slot 1103, Container's own function in every container class
+field shield_groups  0x5d8  status=proposed  -- {begin, end} of the shield recharge groups kept for its children
+field account  0x700  status=verified  -- account handle
+field owns_account  0x708  status=verified  -- byte: the account is the container's own
+field override_prices  0x798  status=verified  -- small vector of price entries
+field reference_prices  0x808  status=verified  -- small vector of price entries
+field next_trade_update  0x928  status=verified  -- next trade offer update (-1 after a load)
+field needs_current  0x931  status=verified  -- byte: the need maps are current
+field needs  0x940  status=verified  -- first ware need map
+field needs_second  0x948  status=verified  -- second ware need map
+field dock_doors_ready  0x9c9  status=verified  -- byte: the dock doors are set up
+field dock_doors  0x9d0  status=verified  -- the dock doors' map (a tree keyed by the door's component)
+field last_update_time  0xa18  status=verified  -- comment only: game time of the last lazy update
+field next_economy_run  0xa38  status=audited  -- game time of the next economy update
+field last_economy_run  0xa40  status=verified  -- comment only: the saved last economy run
+field builds_updated_time  0xa58  status=verified  -- game time the builds were last brought to
+site can_put_ship_into_storage_call_may  0x1def5a  status=audited  -- CanPutShipIntoStorage (the interact menu): call of the rule
+site get_num_supply_order_resources_wanted_site_1e836f  0x1e836f  kind=call  target=0x429ad0  status=verified  -- call GetWantedSupplyOrders in GetNumSupplyOrderResources (+0xaf, the UI's): displacement swapped ('ui')
+site import_schedule_economy_call_3f0d95  0x3f0d95  in=import  kind=call  target=0x430cc0  status=proposed  -- call rel32 to 0x430cc0 inside Container::Import -> call our near stub (4 bytes rel32 by CAS)
+site owner_update_owner_call  0x3f646a  status=proposed  -- 6 bytes ff 90 20 16 00 00 (call [rax+0x1620]) -> call our owner answer
+site owner_update_destination  0x3f64a3  kind=load  modrm=0x15  target=0x38f4bd0  status=verified  -- 7 bytes 48 8b 15 <rel32 g_PlayerFaction> (mov rdx,[g]) -> call stub loading the destination cell; bytes differ per build
+site transporter_carry_call  0x3f6822  in=handle_transporter_transition  kind=call  target=0x445bf0  status=proposed  -- the handler's call of 0x445bf0, re-pointed at the carry wrapper (near-page stub)
+const storage_for_display_update_call  0x3f9799  status=proposed  -- its call of 0x41a910 (comment only)
+const trade_pay_call  0x40ed80  status=proposed  -- comment only: call to 0x173c80 inside Container vfunc 85 (the station pays the seller)
+site surplus_handover_owner_call  0x4123cf  status=proposed  -- 6 bytes ff 92 20 16 00 00 (call [rdx+0x1620]) -> call our real-owner answer; crosses a 16-byte block: whole write before the first tick
+site surplus_handover_destination  0x4123d5  kind=load  modrm=0x0d  target=0x38f4bd0  status=verified  -- 7 bytes 48 8b 0d <rel32 g> (mov rcx,[g]) -> call stub loading the destination cell; bytes differ per build
+site account_handover_owner_call  0x412464  status=proposed  -- 6 bytes ff 90 20 16 00 00 -> call our owner answer
+site account_handover_destination  0x412474  status=proposed  -- 8 bytes 48 0f 44 1d <rel32 g> (cmove rbx,[g]) -> call stub (jne; mov rbx,cell); bytes differ per build
+site find_pad_all_bays_call_may  0x416407  kind=call  target=0x418250  status=proposed  -- the search for a pad, every bay of the container
+const find_pad_all_bays_last_ship_read  0x416433  status=audited  -- 7 code bytes: add rcx,0x6a30
+site find_pad_module_bays_call_may  0x416674  kind=call  target=0x418250  status=proposed  -- the search for a pad, the bays of one module
+const find_pad_module_bays_last_ship_read  0x4166a0  status=proposed  -- 7 code bytes: add rcx,0x6a30
+const may_store_area_flag_check  0x418414  status=proposed  -- 19 code bytes compared: the area's flag test
+const may_store_player_parents_check  0x41842d  status=audited  -- 12 code bytes compared: the player's parents walk
+site waited_pad_call_may  0x418ca4  kind=call  target=0x418250  status=proposed  -- a pad that other ships wait for
+site move_dock_door_check_call_site  0x41a62e  kind=call  target=0x4154f0  status=proposed  -- call rel32 to 0x4154f0 in Container::Move (second site 0x3f7c04 in vfunc701)
+const station_for_display_update_call  0x424424  status=proposed  -- its call of 0x41a910 (comment only)
+site post_supply_added_post_site  0x428a41  in=post_supply_added  kind=call  target=0x99a3f0  status=verified  -- call PostEvent (e8 rel32): its displacement is swapped for a stub's
+site post_supply_added_second_post_site  0x428c2a  in=post_supply_added_second  kind=call  target=0x99a3f0  status=verified  -- call PostEvent (e8 rel32): its displacement is swapped
+site post_supply_removed_post_site  0x428e1c  in=post_supply_removed  kind=call  target=0x99a3f0  status=verified  -- call PostEvent (e8 rel32): its displacement is swapped
+site post_supply_removed_second_post_site  0x428fda  in=post_supply_removed_second  kind=call  target=0x99a3f0  status=verified  -- call PostEvent (e8 rel32): its displacement is swapped
+site get_wanted_supply_orders_ware_list_call  0x429c64  in=get_wanted_supply_orders  kind=call  target=0x316f60  status=proposed  -- call of the wares step; rel32 CAS to a jmp [rip] stub; 32 bytes around it fingerprinted
+site get_wanted_supply_orders_ammo_call  0x42a40e  in=get_wanted_supply_orders  kind=call  target=0x505730  status=proposed  -- call of the ammo step; rel32 CAS to a jmp [rip] stub; 32 bytes around it fingerprinted
+site get_wanted_supply_orders_deployable_call  0x42a6ee  in=get_wanted_supply_orders  kind=call  target=0x5046b0  status=proposed  -- call of the deployable step; rel32 CAS to a jmp [rip] stub; 32 bytes around it fingerprinted
+site get_wanted_supply_orders_unit_call  0x42a9a8  in=get_wanted_supply_orders  kind=call  target=0x503c40  status=proposed  -- call of the unit step; rel32 CAS to a jmp [rip] stub; 32 bytes around it fingerprinted
+site supply_order_list_wanted_site_42ae87  0x42ae87  kind=call  target=0x429ad0  status=verified  -- call in the list builder 0x42ae40 (+0x47) inside UpdateTradeOffers ('trade')
+site on_supply_wares_added_wanted_site_42b98a  0x42b98a  in=on_supply_wares_added  kind=call  target=0x429ad0  status=verified  -- first call in the supply listener 0x42b900 (+0x8a) ('listener')
+site on_supply_wares_added_wanted_second_site_42bd9a  0x42bd9a  in=on_supply_wares_added  kind=call  target=0x429ad0  status=verified  -- second call in the supply listener (+0x49a) ('listener2')
+site stop_travel_call  0x442b8e  kind=call  target=0x6d9190  status=proposed  -- call the stop in a container's routine 0x4426b0
+site slot892_call_octree_lookup  0x446a8b  in=slot892_octree_user  status=audited  -- lookup call (e8; row text '446a8b')
+const slot892_call_octree_lookup_return  0x446a90  status=proposed  -- return address of the lookup call 0x446a8b (site + 5): names the site in rows
+global vtable  0x2a8f1f0  status=verified  -- vtable of U::Container
+
+class controllable
+function take_control  0x4500a0  status=proposed  -- pin, whole
+function release  0x450380  status=proposed  -- pin, whole
+function import_orders  0x107b450  status=proposed  -- pin 5231 bytes; from Controllable import (vfunc568)
+function is_player_coverable  0x44d0e0  pin=0  status=proposed  -- Controllable vtable slot 723: whether the player's cover can go on it; pinned 0x6d bytes
+function control_entity  0x44d680  pin=0  status=proposed  -- GetControlEntity: entity at the pilot post (comment only)
+function defaults_of_macro  0x493ae0  pin=0  status=proposed  -- (macro): a controllable's defaults (+0x798: the player's cover allowed); pinned 0xbb bytes
+const class_controllable  0x70  status=proposed  -- class id 0x70 (controllable)
+slot is_player_coverable_vslot  723  status=verified  -- Controllable slot 723
+field orders  0x4b0  status=verified  -- order queue begin; end at +8
+field default_order  0x4f8  status=verified  -- default order
+global vtable  0x2a8ce88  status=verified  -- vtable of U::Controllable
+
+class controllable_defaults
+field player_cover_allowed  0x798  status=proposed  -- controllable defaults +0x798: the player's cover allowed (byte)
+
+class defensible
+pin import_drone_modes_site  0x4cbec0  len=0x4c  status=proposed  -- SHA-256 pin of its first 0x4c bytes on 9.00
+pin save_drone_modes_site  0x4cdaf3  len=0x68  status=proposed  -- SHA-256 pin of its first 0x68 bytes on 9.00
+function loadout_random_caller  0x4fdfe0  status=proposed  -- SHA-256 pin of its 5668 bytes (33056112...)
+function pick_equipment_candidate  0x5012f0  status=audited  -- SHA-256 pin of its 589 bytes (3d63d65f...)
+function generate_loadout  0x505fb0  status=proposed  -- SHA-256 pin of its 13427 bytes (c8649473...)
+function update_units  0x4d8110  pin=0  status=proposed  -- Defensible vfunc1105: applies arrived units in flight; detoured; pinned, 0x40 bytes; 5 stolen bytes
+function take_control  0x4ed040  pin=0  status=proposed  -- Defensible::vfunc1074, take control (makes the PlayerController); pinned 0x90
+function generate_unit_loadout  0x503c40  pin=0  status=proposed  -- unit loadout generator (atlas: VerifyLoadout)
+function generate_deployable_loadout  0x5046b0  pin=0  status=proposed  -- GenerateDeployableLoadout
+function walk_existing_users  0x504970  pin=0  status=proposed  -- walks the map of existing users
+function generate_ammo_loadout  0x505730  pin=0  status=proposed  -- ammunition loadout generator
+const import_drone_modes_site_size  0x4c  status=proposed  -- pinned bytes of defensible_import_drone_modes_site
+const save_drone_modes_site_size  0x68  status=proposed  -- pinned bytes of defensible_save_drone_modes_site
+const pick_equipment_candidate_size  0x24d  status=proposed  -- pinned length, 589 bytes
+field ammunition_storage  0x510  status=audited  -- the macro -> count map of units and weapon ammunition (count at node +0x28)
+field active_weapon_groups  0x668  status=verified  -- active primary weapon group (int32), +0x66c the secondary
+field unit_total  0x680  status=verified  -- cached unit total (uint32)
+field units_pending  0x684  status=verified  -- units pending flag (byte)
+field drone_modes  0x688  status=verified  -- current modes +0x688..+0x690, pending +0x694..+0x69c, user +0x6a0
+field drones_armed  0x6a4  status=verified  -- drones armed, types 2, 1, 3 (3 bytes)
+const loadout_random_caller_size  0x1624  status=proposed  -- pinned length, 5668 bytes
+const generate_loadout_size  0x3473  status=proposed  -- pinned length, 13427 bytes
+site ship_turret_update_call  0x4f0d7b  kind=call  target=0x4ef380  status=proposed  -- the ship's turret pass 0x4f0bc0 (Container::Move -> Defensible 0x4ce370): its only call of the weapon-mode update 0x4ef380
+site loadout_random_caller_random_call_site  0x4fe586  in=loadout_random_caller  kind=call  target=0x14ddc90  status=verified  -- original bytes of the call of FloatState (5 bytes; return address 0x4fe58b), rechecked per call
+site pick_equipment_candidate_random_call_site  0x50143b  in=pick_equipment_candidate  kind=call  target=0x14ddc90  status=verified  -- original bytes of the call of FloatState (5 bytes; return address 0x501440), rechecked per call
+site unit_allowance_rest_loop  0x503349  status=proposed  -- rest loop of an allowance division (map order); E9 to our detour, exit 0x5033e4
+site deployable_allowance_rest_loop  0x5043ce  status=proposed  -- rest loop of an allowance division (map order); E9 to our detour, exit 0x504464
+site pick_candidate_call  0x504e20  in=walk_existing_users  kind=call  target=0x5012f0  status=verified  -- call of the pick step; rel32 CAS to a jmp [rip] stub; 32 bytes around it fingerprinted
+site existing_users_call  0x505ef8  in=generate_ammo_loadout  kind=call  target=0x504970  status=proposed  -- call of the existing step; rel32 CAS to a jmp [rip] stub; 32 bytes around it fingerprinted
+site generate_loadout_random_call_site  0x5061ea  in=generate_loadout  kind=call  target=0x14ddc90  status=verified  -- original bytes of the call of FloatState (5 bytes; return address 0x5061ef), rechecked per call
+site generate_loadout_pick_call_1  0x5065fe  in=generate_loadout  kind=call  target=0x5012f0  status=verified  -- call of the candidate pick in GenerateLoadout; rel32 pointed at our stub; 32 bytes around it fingerprinted
+site generate_loadout_pick_call_2  0x506638  in=generate_loadout  kind=call  target=0x5012f0  status=verified  -- call of the candidate pick in GenerateLoadout; rel32 pointed at our stub; 32 bytes around it fingerprinted
+site generate_loadout_pick_call_3  0x506b5a  in=generate_loadout  kind=call  target=0x5012f0  status=verified  -- call of the candidate pick in GenerateLoadout; rel32 pointed at our stub; 32 bytes around it fingerprinted
+site generate_loadout_pick_call_4  0x506b90  in=generate_loadout  kind=call  target=0x5012f0  status=verified  -- call of the candidate pick in GenerateLoadout; rel32 pointed at our stub; 32 bytes around it fingerprinted
+site generate_loadout_pick_call_5  0x506f06  in=generate_loadout  kind=call  target=0x5012f0  status=verified  -- call of the candidate pick in GenerateLoadout; rel32 pointed at our stub; 32 bytes around it fingerprinted
+site generate_loadout_pick_call_6  0x50737a  in=generate_loadout  kind=call  target=0x5012f0  status=verified  -- call of the candidate pick in GenerateLoadout; rel32 pointed at our stub; 32 bytes around it fingerprinted
+site generate_loadout_pick_call_7  0x5073ba  in=generate_loadout  kind=call  target=0x5012f0  status=verified  -- call of the candidate pick in GenerateLoadout; rel32 pointed at our stub; 32 bytes around it fingerprinted
+site generate_loadout_pick_call_8  0x507a11  in=generate_loadout  kind=call  target=0x5012f0  status=verified  -- call of the candidate pick in GenerateLoadout; rel32 pointed at our stub; 32 bytes around it fingerprinted
+site generate_loadout_pick_call_9  0x507a4a  in=generate_loadout  kind=call  target=0x5012f0  status=verified  -- call of the candidate pick in GenerateLoadout; rel32 pointed at our stub; 32 bytes around it fingerprinted
+site generate_loadout_pick_call_10  0x507f26  in=generate_loadout  kind=call  target=0x5012f0  status=verified  -- call of the candidate pick in GenerateLoadout; rel32 pointed at our stub; 32 bytes around it fingerprinted
+site generate_loadout_pick_call_11  0x507f5e  in=generate_loadout  kind=call  target=0x5012f0  status=verified  -- call of the candidate pick in GenerateLoadout; rel32 pointed at our stub; 32 bytes around it fingerprinted
+site generate_loadout_pick_call_12  0x5086a0  in=generate_loadout  kind=call  target=0x5012f0  status=verified  -- call of the candidate pick in GenerateLoadout; rel32 pointed at our stub; 32 bytes around it fingerprinted
+site generate_loadout_pick_call_13  0x508e9f  in=generate_loadout  kind=call  target=0x5012f0  status=verified  -- call of the candidate pick in GenerateLoadout; rel32 pointed at our stub; 32 bytes around it fingerprinted
+site generate_loadout_pick_call_14  0x508ed9  in=generate_loadout  kind=call  target=0x5012f0  status=verified  -- call of the candidate pick in GenerateLoadout; rel32 pointed at our stub; 32 bytes around it fingerprinted
+global vtable  0x2ae1fc0  status=verified  -- vtable of U::Defensible
+
+class destructible
+function set_movement_controller  0x51b710  status=proposed  -- SHA-256 pin of its 32 bytes (924d84d3...)
+pin create_physics_bodies  0x51bb90  len=0xef  status=proposed  -- SHA-256 pin of its first 0xef bytes on 9.00
+function enqueue_physics  0x51c790  status=proposed  -- pin 0x11b; queues an object for the pass (takes a reference)
+function hull_zero  0x518210  pin=0  status=proposed  -- U::Destructible::vfunc150: the hull at zero (eject, kill, game over); pinned 1396 bytes
+function create_body  0x51b730  pin=0  status=audited  -- U::Destructible::CreateBody
+function create_physics_bodies_51bb90  0x51bb90  pin=0  status=proposed  -- vfunc904: the two XPhys records' maker calls
+function get_shield_percent  0x51f5b0  pin=0  status=audited  -- U::Destructible::GetShieldPercent (lazy recharge getter, writes)
+function post_attacked_event  0x51ff10  pin=0  status=proposed  -- the attacked-event poster (every hit: bullets, missiles, turrets, rams); pinned from its start 0x262 bytes up to the decision
+function attacked_by  0x5203f0  pin=0  status=proposed  -- Destructible attacked-by handler (method, attacker, weapon, victim, time); relation boost; pinned 0x3d3 bytes
+const set_movement_controller_size  0x20  status=proposed  -- pinned length, 32 bytes
+const create_physics_bodies_size  0xef  status=proposed  -- pinned bytes of destructible_create_physics_bodies
+field hull  0x280  status=verified  -- the hull value, a double
+field shield_group  0x290  status=verified  -- the shield group the object reads
+field attacker  0x298  status=verified  -- attacker's runtime ID
+field attack_method  0x2a8  status=verified  -- attack method
+field attack_times  0x2b0  status=verified  -- attack, ship attack +0x2b8, intentional +0x2c0
+site repaired_notice_ctor_call  0x518158  status=proposed  -- U::Destructible::vfunc31: the repaired event's constructor call (its posts cross 16-byte blocks; actor in rbx)
+site set_movement_controller_setter_call_site  0x51b719  in=set_movement_controller  kind=call  target=0x745e00  status=proposed  -- original bytes of the call of the creation setter (5 bytes; return address 0x51b71e), rechecked per call
+const create_body_size  0x51b85f  status=proposed  -- inside Destructible::CreateBody 0x51b730 (comment stack)
+site create_body_view_transform_call  0x51b975  in=create_body  kind=call  target=0x3dde10  status=proposed  -- CreateBody's call of GetWorldTransform (the view-cache branch)
+const create_bodies_first_return  0x51bc31  status=proposed  -- CreatePhysicsBodies (vfunc904) +0xa1: the body maker's call for record +0x260
+const create_bodies_second_return  0x51bc65  status=proposed  -- CreatePhysicsBodies +0xd5: the call for record +0x268
+const call_octree_request_a  0x51c25a  status=proposed  -- a caller of the request (comment)
+const call_octree_request_b  0x51c8a6  status=proposed  -- a caller of the request (comment)
+site damage_disrupt_travel_call  0x51fb14  kind=call  target=0x6d9600  status=proposed  -- call the disrupt in the damage routine (Destructible 0x51fa70)
+site attacked_event_player_decision  0x520172  in=post_attacked_event  status=proposed  -- 10 bytes test rbp,rbp; je; cmp rsi,rdi; jne: is the shooter the player's controlled ship (jump to our stub)
+const attacked_event_player_path  0x52017c  status=proposed  -- code address: the AttackedComponentEvent posted on the player (rbp); pinned 0x159 bytes from here
+site attacked_event_player_post_call  0x5201ba  in=post_attacked_event  kind=call  target=0x99a3f0  status=verified  -- call 0x99a3f0 (e8 rel32): the player path's post on rbp
+const attacked_event_attacked_by_path  0x5201c1  status=proposed  -- code address: the attacked object's attacked-by handler path (NPC rule)
+site attacked_by_weapon_controller_load  0x520628  status=proposed  -- 7 bytes mov rcx,[rsi+0x318]: the weapon's controller for the player's-own-shot test
+const attacked_by_stray_path  0x520641  status=proposed  -- code address: the stray-shot test (0.01 unless already fighting)
+const attacked_by_full_boost_path  0x52066e  status=proposed  -- code address: the relation boost at X4's full weight
+global vtable  0x2adfec8  status=verified  -- vtable of U::Destructible
+
+class destructible_definition
+field aim_targets  0x760  status=proposed  -- class 0x24 data +0x760: its aim targets
+
+class destructible_repaired_event
+rva construct  0x9cfc70  status=proposed  -- the repaired event's constructor (event, repaired, other; reads no r9); pinned 0x40
+global vtable  0x2ba6678  status=verified  -- U::DestructibleRepairedEvent vtable (0x28: repaired ID, a second ID)
+
+class module
+global vtable  0x2b41108  status=verified  -- vtable of U::Module
+
+class object
+pin get_true_owner  0x352b10  len=0x8  status=proposed  -- pin of GetTrueOwner
+function distance_at_time  0x3e1160  status=proposed  -- pin of the distance of two objects at a time
+pin set_parent_camera_test_block  0x6ce5c4  len=0x4e  status=proposed  -- pin 0x4e bytes from 0x6ce5c4 (group context)
+pin set_parent_posts_block  0x6cecb9  len=0x5f4  status=proposed  -- 0x5f4 bytes of U::Object::SetParent 0x6cdab0 (slot 624): the place events' posting part
+pin on_warp_event_place_block  0x6cf960  len=0x104  status=proposed  -- OnWarpEvent's record check, radius and safe-position call (pin 0x104)
+pin warp_yield_origin_site  0x6cfd2b  len=0x15  status=proposed  -- SHA-256 pin of its first 0x15 bytes on 9.00
+pin refresh_attention  0x6d1ff0  len=0xbc  status=proposed  -- pin of the attention timer, whole
+pin attention_timer_site  0x6d1ff8  len=0xb4  status=proposed  -- SHA-256 pin of its first 0xb4 bytes on 9.00
+function fn_79f020  0x79f020  status=proposed  -- pin, whole
+rva get_true_owner_352b10  0x352b10  status=proposed  -- the getter must be GetTrueOwner
+function move  0x6ccf90  pin=0  status=verified  -- U::Object::Move (mark object_move)
+function set_parent  0x6cdab0  pin=0  status=verified  -- Object::SetParent (named in the comment)
+rva on_travel_disabled_event  0x6d0a70  status=proposed  -- U::Object vtable slot 258 thunk: TravelDisabledEvent; pinned 0xd bytes
+function player_owned_attacked  0x6d0b80  pin=0  status=proposed  -- Object::vfunc126: a player-owned object attacked something (posts PlayerOwnedObjectAttackedObjectEvent); pinned 0x170 bytes
+rva on_start_travel_mode_event  0x6d0f10  status=proposed  -- U::Object vtable slot 259 thunk: the ship's StartTravelMode event; pinned 0x48 bytes
+function entered_live_view  0x6d1020  pin=0  status=proposed  -- U::Object::vfunc375, the base handler
+function refresh_attention_6d1ff0  0x6d1ff0  pin=0  status=proposed  -- PeriodicAttentionRefresh: the object attention timer (ATTENTION_ENTRY)
+rva is_known_to  0x6d3d50  status=proposed  -- comment only: Object vfunc755
+function owned_by_player_faction  0x6defa0  pin=0  status=proposed  -- comment only: owned by g_PlayerFaction
+function make_spaces_known  0x6df090  pin=0  status=proposed  -- comment only: object, zone, sector, cluster at an owner or player ship change
+const warp_yield_origin_site_size  0x15  status=proposed  -- pinned bytes of object_warp_yield_origin_site
+const class_object  0x49  status=proposed  -- class 0x49: an object with a controller (where the walk stops)
+const attention_timer_site_size  0xb4  status=proposed  -- pinned bytes of object_attention_timer_site
+slot entered_live_view  375  status=verified  -- left +0xbc0, entered player view +0xbd0, left +0xbd8
+slot set_cover_vslot  722  status=verified  -- Object / Entity slot 722: set the cover (faction, notify)
+field attention_due  0x2e0  status=verified  -- double: the game time of the next periodic attention refresh (ATTENTION_DUE)
+field true_owner  0x348  status=audited  -- the owner faction
+field cover  0x350  status=verified  -- Object +0x350: the cover owner (true owner +0x348)
+field live_view  0x3c8  status=verified  -- live view flag; player view +0x3c9
+field influences  0x3d8  status=verified  -- the object InfluenceList (comment only)
+field spawn_source  0x3e0  status=verified  -- the RegionSpawnSource the object was spawned from
+site set_parent_universe_load_site  0x6ce5cc  in=set_parent  kind=load  modrm=0x05  target=0x3d198f8  status=proposed  -- mov r64,[rip+d32] load of g_Universe 0x3d198f8 (group context)
+site set_parent_camera_events_site  0x6ce60d  in=set_parent  kind=call  target=0x97dff0  status=proposed  -- call 11: e8 call of x4_camera_post_events (0x97dff0), group context
+site set_parent_self_sector_post  0x6cedf6  in=set_parent  kind=call  target=0x99a3f0  status=verified  -- the moved object's sector event post (e8 rel32)
+site set_parent_self_zone_post  0x6ceea7  in=set_parent  kind=call  target=0x99a3f0  status=verified  -- the moved object's zone event post (e8 rel32)
+site set_parent_object_post_1  0x6cef55  in=set_parent  kind=call  target=0x99a3f0  status=verified  -- an object's place event post (e8 rel32)
+site set_parent_object_post_2  0x6cf000  in=set_parent  kind=call  target=0x99a3f0  status=verified  -- an object's place event post (e8 rel32)
+site set_parent_object_post_3  0x6cf09a  in=set_parent  kind=call  target=0x99a3f0  status=verified  -- an object's place event post (e8 rel32)
+site set_parent_entity_post_1  0x6cf155  in=set_parent  kind=call  target=0x99a3f0  status=verified  -- an entity's place event post (e8 rel32)
+site set_parent_entity_post_2  0x6cf200  in=set_parent  kind=call  target=0x99a3f0  status=verified  -- an entity's place event post (e8 rel32)
+site set_parent_entity_post_3  0x6cf29a  in=set_parent  kind=call  target=0x99a3f0  status=verified  -- an entity's place event post (e8 rel32)
+site travel_disabled_event_jump  0x6d0a78  kind=jump  target=0x6d9600  status=proposed  -- jmp rel32 to the disrupt in Object slot 258's thunk 0x6d0a70 (TravelDisabledEvent)
+site player_owned_attacked_owner_call  0x6d0b99  in=player_owned_attacked  status=proposed  -- 6 bytes call [rax+0x1620] in vfunc126: the attacker's true owner (rcx attacker)
+site player_owned_attacked_post_call  0x6d0cd4  kind=call  target=0x99a3f0  status=verified  -- vfunc126's call of PostEvent on the universe player (e8 rel32)
+site start_travel_event_jump  0x6d0f19  status=proposed  -- je rel32 to StartTravelMode in the ship's StartTravelMode event (Object slot 259 thunk 0x6d0f10)
+site stop_travel_event_call  0x6d0f36  kind=call  target=0x6d9190  status=proposed  -- call the stop in the ship's StopTravelMode event (Object slot 260 0x6d0f20)
+site refresh_attention_entry_site  0x6d1ff0  in=refresh_attention_6d1ff0  status=proposed  -- the timer's entry: its first 8 bytes become jmp rel32 to the thunk + nop (8-byte CAS)
+global vtable  0x2b36658  status=verified  -- vtable of U::Object
+
+class object_event_condition
+function check  0xc51c00  pin=0  status=verified  -- the object condition's check; pinned 0xe7
+slot check_vslot  3  status=verified  -- slot 3: check(condition, cue's event, values, context)
+global vtable  0x2c09c50  status=verified  -- Scripts::ObjectEventCondition vtable (its slot 3 is written: a vtable-slot patch)
+
+class object_nav_octree_builder
+function collect  0x1095830  pin=0  status=proposed  -- vfunc 1: collects the object's children, their transforms and parts into the builder (pinned)
+function build  0x1096260  pin=0  status=proposed  -- vfunc 2: loads the object's mesh (Sleep(1) until loaded) and builds (comment)
+field object  0x10  status=proposed  -- the object the builder collects for
+field bounds  0x20  status=verified  -- the bounds slot 1 writes (+0x20..+0x4f), copied from a snapshot
+const bounds_size  0x30  status=proposed  -- bytes of the bounds (+0x20..+0x4f) a snapshot keeps
+const part_size  0x50  status=proposed  -- one parts entry: part data, 8 unused, transform at +0x10 (0x40 bytes)
+field flag  0x180  status=verified  -- the octree flag (0 or 1) the builder works for
+field parts  0x188  status=verified  -- parts vector begin (end +0x190, capacity +0x198)
+field parts_end  0x190  status=verified  -- parts vector end
+field parts_capacity  0x198  status=verified  -- parts vector capacity end
+const size  0x1a0  status=proposed  -- bytes of a builder (our scratch builder has this size)
+site exact_reciprocal_window_1096053_site  0x1096053  in=collect  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in ObjectNavOctreeBuilder +0x823
+site vtable_collect  0x2c68f70  status=proposed  -- vfunc 1's vtable entry; swapped to our snapshot wrapper (8-byte compare-and-swap)
+
+class object_signalled_event
+function construct  0x9cb6f0  pin=0  status=audited  -- U::ObjectSignalledEvent's constructor (event, &param, &param2, &param3); 0x30-byte event; pinned 0x163 bytes
+function dispatch  0x9cb930  pin=0  status=audited  -- ObjectSignalledEvent::Dispatch (vtable slot 2)
+const size  0x30  status=proposed  -- bytes of U::ObjectSignalledEvent
+global vtable  0x2ba7018  status=verified  -- U::ObjectSignalledEvent vtable
+const vtable_dispatch_entry  0x2ba7028  status=proposed  -- vtable 0x2ba7018 slot 2 entry, must point to Dispatch 0x9cb930
+
+class positional
+pin slot586_invalidate_block  0x7450c3  len=0x15  status=proposed  -- the 0x15 code bytes around the invalidation call 0x7450d3
+pin slot587_invalidate_block  0x745245  len=0x15  status=proposed  -- the 0x15 code bytes around the invalidation call 0x745255
+function reset_movement  0x745700  status=proposed  -- SHA-256 pin of its 533 bytes (c9f9f2b4...)
+function set_local_transform  0x746980  status=proposed  -- SHA-256 pin of its 766 bytes (c0e3af96...)
+pin slot701_invalidate_block  0x753500  len=0x15  status=proposed  -- the 0x15 code bytes around the invalidation call 0x753510
+function world_position_outer  0xc6f7b0  status=proposed  -- sha256=a0fec7baeee30e27c4cd03b5eff1a8524190868e881bd2264707d7b136bfa782; SHA of 0xc6f7b0's 0x49d bytes (the CreatePosition evaluation)
+function sound_transmission_from  0x34fe60  pin=0  status=proposed  -- U::Positional vfunc 790, reads macro +0x250 (comment only)
+function sound_transmission_to  0x34fe80  pin=0  status=proposed  -- U::Positional vfunc 791, reads macro +0x254 (comment only)
+function get_local_transform  0x7461c0  pin=0  status=verified  -- comment only: Positional vfunc 648 (our name was publish_pose)
+function move  0x748120  pin=0  status=verified  -- comment only: U::Positional::Move, the per-object driver
+function get_node_transform  0x74c2d0  pin=0  status=audited  -- GetNodeTransform(positional, out, part, time, post, animated, 0): the live part pose (U::Positional's)
+function draw  0x751770  pin=0  status=proposed  -- U::Positional slot 693, a ship's or station's draw (comment only)
+function attention_changed  0x753480  pin=0  status=proposed  -- U::Positional slot 701: activates objects that turn active (comment only)
+function generate_props  0x753de0  pin=0  status=proposed  -- Positional vfunc 521: GeneratePropsEvent handler that asks for the interior helper (comment)
+function init_part_animations  0x755110  pin=0  status=verified  -- Positional::InitPartAnimations; pinned, 0x23b bytes
+function slot891_octree_user  0x75b090  pin=0  status=proposed  -- a caller of the lookup, Positional vfunc 891 (pinned)
+const world_position_radius_registers  0x0  status=proposed  -- registers r9=rax; position radius stub: the X4 resolver's output pointer is in RAX at the site
+field movement_controller  0x200  status=audited  -- a component's movement controller (the player's FPC)
+field animations  0x208  status=verified  -- a component's animations: -> its sequences {begin, end}
+const reset_movement_size  0x215  status=proposed  -- pinned length, 533 bytes
+slot publish_cache  622  status=verified  -- Positional slot 622 on the cache publication path (comment only)
+slot init_animations  672  status=verified  -- Positional slot 672: initialises the object's animations (comment only)
+slot draw  693  status=verified  -- the draw slot of positional objects (comment only)
+const set_local_transform_size  0x2fe  status=proposed  -- pinned length, 766 bytes
+field slot_draw_offset  0x15a8  status=proposed  -- RSHOT_RENDER_SLOT: vtable +0x15a8 = slot 693, Positional's draw (checked in U::Bullet's vtable)
+site slot586_call_invalidate  0x7450d3  kind=call  target=0x75b130  status=proposed  -- invalidation call in Positional vfunc 586 (e8; row text '7450d3')
+const slot586_call_invalidate_return  0x7450d8  status=proposed  -- return address of 0x7450d3
+site slot587_call_invalidate  0x745255  kind=call  target=0x75b130  status=proposed  -- invalidation call in Positional vfunc 587 (e8; '745255')
+const slot587_call_invalidate_return  0x74525a  status=audited  -- return address of 0x745255
+site reset_movement_setter_call_site  0x7458c5  in=reset_movement  status=proposed  -- original bytes of the call rbp: the creation setter (2 bytes; return address 0x7458c7), rechecked per call
+site set_local_transform_setter_call_site  0x746bb6  in=set_local_transform  status=proposed  -- original bytes of the call rbp: the creation setter (2 bytes; return address 0x746bb8), rechecked per call
+const render_lookup_return_site  0x751d69  status=proposed  -- a render-scope lookup's stack (comment only)
+site slot701_call_invalidate  0x753510  in=attention_changed  kind=call  target=0x75b130  status=proposed  -- invalidation call in Positional vfunc 701, the attention change (e8; '753510')
+const slot701_call_invalidate_return  0x753515  status=audited  -- return address of 0x753510
+const slot701_call_request  0x75356e  status=proposed  -- slot 701 asks for the octrees on entering the active range (comment)
+const attention_changed_activate_call_site  0x753981  status=proposed  -- its call of slot 619 (comment only)
+site init_part_animations_part_set_call_site  0x755145  kind=call  target=0x880d10  status=proposed  -- InitPartAnimations' call of 0x880d10 (rcx the template part); re-pointed
+site slot891_call_octree_lookup  0x75b0db  in=slot891_octree_user  kind=call  target=0x1092300  status=proposed  -- lookup call in Positional vfunc 891 (e8; '75b0db')
+const slot891_call_octree_lookup_return  0x75b0e0  status=proposed  -- return address of 0x75b0db
+site world_position_outer_c6f7b0  0xc6f7b0  in=world_position_outer  status=proposed  -- bytes=48 8b c4 48 89 58 10; WP_OUTER (0xc6f7b0) prologue, thunk 3776
+site world_position_outer_transform_return  0xc6fb4d  in=world_position_outer  status=proposed  -- return address of the transform call at 0xc6fb48
+global vtable  0x2b30a08  status=verified  -- vtable of U::Positional
+
+class walkable_module
+site slot982_call_may  0x8104e4  kind=call  target=0x418250  status=proposed  -- WalkableModule slot 982 (its bays go)
+global vtable  0x2b6a740  status=verified  -- vtable of U::WalkableModule

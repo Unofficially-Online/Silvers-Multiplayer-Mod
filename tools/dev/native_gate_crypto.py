@@ -1,7 +1,7 @@
 """Opt-in wire crypto for the native gate relay (docs/LOCKSTEP-NSLOT-WIRE.txt, WIRE CRYPTO).
 
 Standard library only: the primitives and every byte layout come from the C library
-x4mp_wire_crypto (src/native/engine/lockstep_wire_crypto_lib.c over Monocypher 4.0.2), loaded
+x4mp_wire_crypto (src/native/engine/core/net/wire_crypto_lib.c over Monocypher 4.0.2), loaded
 through ctypes, so the relay and the gates share one implementation. Built by
 tools/dev/build_native_gate.py (Windows DLL) and build_native_gate_linux.py (Linux .so).
 

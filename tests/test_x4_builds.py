@@ -1,4 +1,4 @@
-"""The gate's per-build map (lockstep_builds.h, lockstep_build_table.h) and the rule that keeps the sources on it."""
+"""The gate's per-build map (x4/builds.h, x4/build_table.h) and the rule that keeps the sources on it."""
 import re
 import sys
 import unittest
@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools/dev'))
 import x4_rva_rewrite as rewrite  # noqa: E402
 
-TABLE = ROOT / 'src/native/engine/lockstep_build_table.h'
+TABLE = ROOT / 'src/native/engine/x4/build_table.h'
 
 
 class Sources(unittest.TestCase):

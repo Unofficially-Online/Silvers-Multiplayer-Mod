@@ -154,7 +154,7 @@ end
 
 -- Death lines (with the chat, ON BY DEFAULT; native_gate_chat = {deaths = false} turns them off): when a player dies
 -- every client shows one system line, at the same tick, from the same simulation facts. The facts: the gate's death pass
--- (lockstep_pilot_death.h: die:k when slot k's ship died with its player aboard, lost:k when it went while the player
+-- (players/slots/pilot_death.h: die:k when slot k's ship died with its player aboard, lost:k when it went while the player
 -- walked) and X4's own KillEvent for that ship (pdeath_cause_note: X4's kill method and the killer's runtime ID). The
 -- names are X4's, read on each client at that tick (the killer ship's and its owner faction's, the sector's, the Tide's
 -- own text), so each client shows them in its own language. K.death_cause maps the facts to a cause, K.death_line
@@ -259,7 +259,7 @@ function K.death_read(text)
  return d
 end
 
--- The join package's text of the history: printable hex (lockstep_join.h join_lua_put takes ASCII 32..126 only).
+-- The join package's text of the history: printable hex (session/join/join.h join_lua_put takes ASCII 32..126 only).
 -- Count u8, each entry tick u32 | slot u8 | kind u8 (1 say, 2 me, 3 name, 4 joined, 5 died) | name length u8 | name | text
 -- length u16 | text (died: K.death_text), then the slots' current names: count u8, each length u8 | name. Little endian.
 local HISTORY_KIND={say=1,me=2,name=3,joined=4,died=5}
