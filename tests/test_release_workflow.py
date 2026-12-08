@@ -179,7 +179,7 @@ class ReleaseWorkflow(unittest.TestCase):
         self.assertEqual(self.text.count('vars.'), 1)
         # the quick tests run before anything is packaged
         tests = kit.index('unittest discover')
-        self.assertIn("'test_release*.py', 'test_playtest*.py'", kit)
+        self.assertIn("'test_release_kit*.py', 'test_release_workflow.py', 'test_playtest*.py'", kit)
         self.assertLess(tests, kit.index('build_native_gate.py --zig'))
         self.assertLess(tests, kit.index('python -B tools/make_release_kit.py @kitArguments'))
         self.assertIn("'test_dll_code_digest.py'", kit)

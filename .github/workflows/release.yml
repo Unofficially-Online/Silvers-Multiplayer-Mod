@@ -95,7 +95,7 @@ jobs:
       - name: Kit and installer tests
         shell: pwsh
         run: |
-          foreach ($pattern in 'test_release*.py', 'test_playtest*.py', 'test_launcher_steamplay.py', 'test_dll_code_digest.py') {
+          foreach ($pattern in 'test_release_kit*.py', 'test_release_workflow.py', 'test_playtest*.py', 'test_launcher_steamplay.py', 'test_dll_code_digest.py') {
             python -B -m unittest discover -s tests -p $pattern -v
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
