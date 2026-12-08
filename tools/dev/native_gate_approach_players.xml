@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shared approach steps count every player (a session default: this patch ships with md/setup.xml's player groups,
+     tools/dev/native_gate_player_groups.xml, and the players' approach relays md/x4lan_approach_p<k>.xml).
+
+     md.LIB_Generic's ApproachObject_Handler watches one object ($ApproachObject, by default player.entity when the step
+     begins) come within $ApproachDistance of a target, every 2 s (100 ms with HighPriorityTiming), and signals the step's
+     $SuccessSignalCue with the target. The DLC prelude scenes are such steps of the world itself, begun at the game's
+     start in scripts no player owns, so their object is player 1's: the user's hand test of 7 Dec 2026 (0.26.3 rc, a
+     continued Terran cadet game) had player 2 take Story_Boron's "The Alliance Invitation" and fly to the dormant gate in
+     Heretic's End; the story then waits for md.Story_Boron_Prelude's gate scene (Ch0_WaitForFullscreen), whose approach
+     step held player 1's object from second 1 of the game, so nothing happened for player 2.
+
+     Here those steps alone (named below: a scene of the world, never a player's mission step; a personal step, in a
+     player's own mission or story copy, is not touched) also count players 2..N (global.$X4LAN_Players, slot order, the
+     probe's naming on every client at the same ticks): when player 1 is not within reach (the stock check is its) and
+     player k is, the lowest such k, the step's success is signalled through md.X4LAN_ApproachP<k>.Fire. That script is
+     player k's by its name (gate.mpp_first(name, k, 1)): its frame runs in player k's scope, so the scene's own first
+     actions see player k (player.entity, player.ship), and it is the root of a place tree of player k
+     (lockstep_mission_owners.h): the static cues the success makes fire are player k's until they wait again, so the
+     scene's later frames (its cutscene, its lines) are player k's too, as if player k's own place event had started it.
+     The same on every client: the players' list, their places and the targets are simulation state. Until the probe
+     has named the players, and in a game without the gate, nothing here runs: the stock behaviour.
+     The steps: setup_dlc_terran Terran_Prelude_Player_Approach_Ref, setup_dlc_boron Boron_Prelude_Player_Approach_Ref,
+     setup_dlc_split Player_Approach_Gate_Ref (under Gate_Approach_Handler; story_split has a mission step of that name),
+     story_terran_prelude Prelude_Approach_MarsAccelerator_Ref, story_boron_prelude Prelude_Boron_Approach_Gate_Ref and
+     Prelude_Boron_Approach_TradeGate_Ref, story_pirate_prelude Prelude_Scavenger_Approach_Gate_Ref and
+     Prelude_Approach_Vegas_Ref. An inverted step (leaving a radius) is not touched.
+     Player 1 too (7 Dec, the user is usually player 1): when player 1 is the lowest player in reach its success goes the
+     same way, through md.X4LAN_ApproachP1.Fire, and the stock success checks (ApproachObject_Success_V4 and its high
+     priority twin) do not fire for these steps while the players are named: so a scene player 1 starts is player 1's
+     and the far players neither see nor hear it, as a scene player k starts is player k's.
+     The check is an instantiating cue checked every second, as the stock success check is: each check that passes is an
+     instance of its own (a cue that reset itself was checked again at once, in the same update, without end: the
+     first form hung both clients at the load of a save with a pending prelude, 7 Dec).
+     Our own lines only; the stock script is patched in memory by X4's own diff loading, never on disk. -->
+<diff>
+ <add sel="/mdscript/cues/library[@name='ApproachObject_Handler']/cues">
+  <cue name="X4LAN_AnyPlayer" checkinterval="1s" instantiate="true">
+   <conditions>
+    <check_value value="not $Invert and global.$X4LAN_Players? and global.$X4LAN_Players.count gt 1 and @$ApproachTarget.exists and @$SuccessSignalCue.exists"/>
+    <check_value value="ApproachObject_Handler.name == 'Terran_Prelude_Player_Approach_Ref' or ApproachObject_Handler.name == 'Boron_Prelude_Player_Approach_Ref'
+                        or (ApproachObject_Handler.name == 'Player_Approach_Gate_Ref' and @ApproachObject_Handler.parent.name == 'Gate_Approach_Handler')
+                        or ApproachObject_Handler.name == 'Prelude_Approach_MarsAccelerator_Ref' or ApproachObject_Handler.name == 'Prelude_Boron_Approach_Gate_Ref'
+                        or ApproachObject_Handler.name == 'Prelude_Boron_Approach_TradeGate_Ref' or ApproachObject_Handler.name == 'Prelude_Scavenger_Approach_Gate_Ref'
+                        or ApproachObject_Handler.name == 'Prelude_Approach_Vegas_Ref'"/>
+    <check_value value="$ApproachObject == global.$X4LAN_Players.{1}" comment="the world's step: player 1's object since the game's start"/>
+   </conditions>
+   <actions>
+    <set_value name="$X4LAN_Slot" exact="0"/>
+    <do_all exact="global.$X4LAN_Players.count" counter="$X4LAN_I">
+     <set_value name="$X4LAN_E" exact="global.$X4LAN_Players.{$X4LAN_I}"/>
+     <do_if value="$X4LAN_Slot == 0 and @$X4LAN_E.exists and @$X4LAN_E.sector.exists and $X4LAN_E.sector == $ApproachTarget.sector">
+      <do_if value="(if $ApproachOffset then $X4LAN_E.distanceto.[$ApproachTarget, $ApproachOffset] else $X4LAN_E.distanceto.{$ApproachTarget}) le $ApproachDistance">
+       <set_value name="$X4LAN_Slot" exact="$X4LAN_I"/>
+      </do_if>
+     </do_if>
+    </do_all>
+    <do_if value="$X4LAN_Slot ge 1">
+     <set_value name="$X4LAN_Answer" exact="table[]"/>
+     <set_value name="$X4LAN_Ask" exact="[global.$X4LAN_Players.{$X4LAN_Slot}, $SuccessSignalCue, $ApproachTarget, $X4LAN_Answer]"/>
+     <do_if value="$X4LAN_Slot == 1"><signal_cue_instantly cue="md.X4LAN_ApproachP1.Fire" param="$X4LAN_Ask"/></do_if>
+     <do_elseif value="$X4LAN_Slot == 2"><signal_cue_instantly cue="md.X4LAN_ApproachP2.Fire" param="$X4LAN_Ask"/></do_elseif>
+     <do_elseif value="$X4LAN_Slot == 3"><signal_cue_instantly cue="md.X4LAN_ApproachP3.Fire" param="$X4LAN_Ask"/></do_elseif>
+     <do_elseif value="$X4LAN_Slot == 4"><signal_cue_instantly cue="md.X4LAN_ApproachP4.Fire" param="$X4LAN_Ask"/></do_elseif>
+     <do_elseif value="$X4LAN_Slot == 5"><signal_cue_instantly cue="md.X4LAN_ApproachP5.Fire" param="$X4LAN_Ask"/></do_elseif>
+     <do_elseif value="$X4LAN_Slot == 6"><signal_cue_instantly cue="md.X4LAN_ApproachP6.Fire" param="$X4LAN_Ask"/></do_elseif>
+     <do_elseif value="$X4LAN_Slot == 7"><signal_cue_instantly cue="md.X4LAN_ApproachP7.Fire" param="$X4LAN_Ask"/></do_elseif>
+     <do_elseif value="$X4LAN_Slot == 8"><signal_cue_instantly cue="md.X4LAN_ApproachP8.Fire" param="$X4LAN_Ask"/></do_elseif>
+     <debug_text text="'[X4LAN] APPROACH_ANY step=%s slot=%s player=%s target=%s fired=%s time=%s'.[ApproachObject_Handler.name, $X4LAN_Slot, global.$X4LAN_Players.{$X4LAN_Slot}, $ApproachTarget, @$X4LAN_Answer.$done, player.age]"/>
+     <set_value name="$X4LAN_Done" exact="@$X4LAN_Answer.$done"/>
+     <remove_value name="$X4LAN_Ask"/>
+     <remove_value name="$X4LAN_Answer"/>
+    </do_if>
+    <remove_value name="$X4LAN_Slot"/>
+    <remove_value name="$X4LAN_I"/>
+    <remove_value name="$X4LAN_E"/>
+    <do_if value="@$X4LAN_Done and $CancelOnSuccess">
+     <cancel_cue cue="ApproachObject_Handler"/>
+    </do_if>
+   </actions>
+  </cue>
+ </add>
+ <add sel="/mdscript/cues/library[@name='ApproachObject_Handler']/cues/cue[@name='Approach_ObjectPriorityDefault']/cues/cue[@name='ApproachObject_Success_V4']/conditions" pos="prepend">
+   <check_value value="not ((not $Invert and global.$X4LAN_Players? and global.$X4LAN_Players.count gt 1 and @$ApproachTarget.exists and @$SuccessSignalCue.exists) and (ApproachObject_Handler.name == 'Terran_Prelude_Player_Approach_Ref' or ApproachObject_Handler.name == 'Boron_Prelude_Player_Approach_Ref'
+                        or (ApproachObject_Handler.name == 'Player_Approach_Gate_Ref' and @ApproachObject_Handler.parent.name == 'Gate_Approach_Handler')
+                        or ApproachObject_Handler.name == 'Prelude_Approach_MarsAccelerator_Ref' or ApproachObject_Handler.name == 'Prelude_Boron_Approach_Gate_Ref'
+                        or ApproachObject_Handler.name == 'Prelude_Boron_Approach_TradeGate_Ref' or ApproachObject_Handler.name == 'Prelude_Scavenger_Approach_Gate_Ref'
+                        or ApproachObject_Handler.name == 'Prelude_Approach_Vegas_Ref') and ($ApproachObject == global.$X4LAN_Players.{1}))" comment="X4LAN: a shared step the players' check (X4LAN_AnyPlayer) fires for every player, player 1 too"/>
+ </add>
+ <add sel="/mdscript/cues/library[@name='ApproachObject_Handler']/cues/cue[@name='Approach_ObjectPriorityHighPriority']/cues/cue[@name='ApproachObject_Success_HighPriority']/conditions" pos="prepend">
+   <check_value value="not ((not $Invert and global.$X4LAN_Players? and global.$X4LAN_Players.count gt 1 and @$ApproachTarget.exists and @$SuccessSignalCue.exists) and (ApproachObject_Handler.name == 'Terran_Prelude_Player_Approach_Ref' or ApproachObject_Handler.name == 'Boron_Prelude_Player_Approach_Ref'
+                        or (ApproachObject_Handler.name == 'Player_Approach_Gate_Ref' and @ApproachObject_Handler.parent.name == 'Gate_Approach_Handler')
+                        or ApproachObject_Handler.name == 'Prelude_Approach_MarsAccelerator_Ref' or ApproachObject_Handler.name == 'Prelude_Boron_Approach_Gate_Ref'
+                        or ApproachObject_Handler.name == 'Prelude_Boron_Approach_TradeGate_Ref' or ApproachObject_Handler.name == 'Prelude_Scavenger_Approach_Gate_Ref'
+                        or ApproachObject_Handler.name == 'Prelude_Approach_Vegas_Ref') and ($ApproachObject == global.$X4LAN_Players.{1}))" comment="X4LAN: a shared step the players' check (X4LAN_AnyPlayer) fires for every player, player 1 too"/>
+ </add>
+</diff>

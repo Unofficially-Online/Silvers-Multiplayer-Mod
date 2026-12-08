@@ -51,17 +51,34 @@
  * PERIODIC_SAVE / MILESTONE_SAVE / PLAYER_SAVE 'saved' rows from that, and x4ls collects a save, writes its sidecar and
  * offers it to continue only from such a row, so nothing takes a save whose hash is not done. A job that cannot be
  * started (no thread, or eight still hashing): the hash on the step, as before.
- * Windows only; the Linux gate has the fork save (native_gate_fork_save), which does not stop its client. */
+ * Gzip off the step (gate.save_arm's fourth argument 2; native_gate_save_gzip, opt-in, 7 Dec). The user's 2-player
+ * games of 7 Dec: every save held both PCs 2.64-2.85 s, X4's save itself 1.82-1.99 s on the host (its step was late by just
+ * that) and about 0.9 s more on the other PC; at level 1 X4's one deflate thread is most of it (zlib level 1 on that save's
+ * 381 MB XML: 1.43 s on one thread). So X4 writes the XML without compression (as raw) and the job compresses it with the
+ * gate's own gzip writer (lockstep_deflate.h, half the processors, as the hot-join save: join_save_gzip) into the same
+ * mpsave/s<T>.xml.gz, deletes the XML on a thread of its own at the lowest priority and hashes the .xml.gz: the file, its name,
+ * the rows and the sidecar are those of a compressed save, and the gzip writer's output is a function of the XML alone (its
+ * 4 MB chunks are compressed apart and joined in order, whatever the thread count), so every client that saved the same world
+ * has the same file and hash. The raw XML is several times the .xml.gz on disk while it lives, and a disk that seeks pays
+ * for writing it more than the deflate cost: the switch applies only to a save folder on a volume without a seek penalty
+ * (IOCTL_STORAGE_QUERY_PROPERTY's StorageDeviceSeekPenaltyProperty: an SSD) with at least PSAVE_GZIP_FREE free; any other
+ * (a hard disk, a volume that does not answer, little room) saves at the level as before (psave_gzip_level counts them). A
+ * gzip that fails leaves the XML and hashes it as a raw save does (psave_gzip_failed). Measured live (7 Dec, two clients on
+ * the second test PC, one disk, the same 381 MB XML): X4's save 3.44-3.49 s against 3.07-3.08 s at level 1, and both clients
+ * stalled 4.3 s about ten seconds later, at a stand-up's synchronous loads, while the XML was read, gzipped and deleted. So it
+ * is opt-in; level 1 stays the default. */
+#include <winioctl.h>   /* the save folder's volume: StorageDeviceSeekPenaltyProperty (WIN32_LEAN_AND_MEAN leaves it out) */
 #define PSAVE_FLAG_READ 0x9f0f3au   /* in GameClass::Save (JOIN_SAVE): movzx r14d, byte [rip+d32] */
+#define PSAVE_GZIP_FREE ((uint64_t)8u<<30)   /* free bytes the save folder's volume needs for the raw XML (the largest saves: ~1.6 GB) */
 enum {PSAVE_IDLE,PSAVE_ARMED,PSAVE_DONE,PSAVE_FAILED,PSAVE_SAVED,PSAVE_HASHING};
 static const char *const psave_states[]={"idle","armed","done","failed","saved","hashing"};
 typedef struct {
-    int state,raw,level;uint64_t tick,drop,save_us;uintptr_t mw_tls;WCHAR folder[MAX_PATH];char name[32],why[64];
+    int state,raw,level,gzip;uint64_t tick,drop,save_us;uintptr_t mw_tls;WCHAR folder[MAX_PATH];char name[32],why[64];
 } psave_state;
 /* A save X4 made: its hash and the older save's drop, on its own thread. The job's thread writes the result first and
  * the state last (interlocked); the step's side reads the state first. */
 typedef struct {
-    volatile LONG state;int first_gz,written_raw;unsigned seq;uint64_t tick,drop,bytes,save_us;WCHAR folder[MAX_PATH];
+    volatile LONG state;int first_gz,written_raw,gzip;unsigned seq;uint64_t tick,drop,bytes,save_us,gzip_us;WCHAR folder[MAX_PATH];
     char name[32],why[64];unsigned char sha[32];HANDLE thread;
 } psave_job;
 #define PSAVE_JOBS 8                 /* with threads; one more (the last) for a save while all eight still hash, on the step */
@@ -69,6 +86,26 @@ static psave_state psave;
 static psave_job psave_jobs[PSAVE_JOBS+1];
 static unsigned psave_job_seq;
 static volatile LONG psave_saves,psave_failures;static unsigned psave_raw_missing,psave_jobs_inline,psave_level_missing,psave_level_saves;
+static volatile LONG psave_gzip_saves,psave_gzip_failed;static unsigned psave_gzip_level;   /* gzip off the step: made, failed, at the level instead */
+static volatile LONG64 psave_gzip_us_last;
+/* The save folder's volume for gzip off the step: 1 when it has no seek penalty (an SSD) and PSAVE_GZIP_FREE free; tests set
+ * their own answer (psave_gzip_volume_test: 1 or 0). */
+static int psave_gzip_volume_test=-1;
+static int psave_gzip_volume(const WCHAR *folder) {
+    if(psave_gzip_volume_test>=0) return psave_gzip_volume_test;
+    WCHAR root[MAX_PATH],device[MAX_PATH];ULARGE_INTEGER avail;
+    if(!GetVolumePathNameW(folder,root,MAX_PATH) || !GetDiskFreeSpaceExW(folder,&avail,NULL,NULL) || avail.QuadPart<PSAVE_GZIP_FREE) return 0;
+    size_t n=wcslen(root);
+    if(n<2 || root[1]!=L':') return 0;   /* a drive letter only (a mounted folder or a share: the level) */
+    _snwprintf(device,MAX_PATH,L"\\\\.\\%c:",root[0]);
+    HANDLE h=CreateFileW(device,0,FILE_SHARE_READ|FILE_SHARE_WRITE,NULL,OPEN_EXISTING,0,NULL);
+    if(h==INVALID_HANDLE_VALUE) return 0;
+    STORAGE_PROPERTY_QUERY q;memset(&q,0,sizeof(q));q.PropertyId=StorageDeviceSeekPenaltyProperty;q.QueryType=PropertyStandardQuery;
+    DEVICE_SEEK_PENALTY_DESCRIPTOR d;memset(&d,0,sizeof(d));DWORD got=0;
+    const BOOL ok=DeviceIoControl(h,IOCTL_STORAGE_QUERY_PROPERTY,&q,sizeof(q),&d,sizeof(d),&got,NULL);
+    CloseHandle(h);
+    return ok && got>=sizeof(d) && !d.IncursSeekPenalty;
+}
 static HANDLE psave_hold_test;       /* tests: a job's thread waits for this event first (its 'hashing' seen) */
 static int psave_job_state(psave_job *j) {return (int)InterlockedCompareExchange(&j->state,0,0x7fffffff);}
 /* X4's compresssaves byte, found through the save's own read of it (NULL when that instruction is not there); tests set
@@ -86,7 +123,10 @@ static unsigned char *psave_compress_flag(void) {
 static int psave_checks_native(char *why,size_t capacity) {
     if(!join_pins_check(why,capacity)) return 0;
     if(*(volatile int *)(X4P(JOIN_SAVE_COUNTDOWN))) {snprintf(why,capacity,"engine_save_pending");return 0;}
-    if((unsigned)((join_possible_fn)(X4P(JOIN_SAVE_POSSIBLE)))(X4P(JOIN_SAVE_GAME),0)!=1u) {snprintf(why,capacity,"is_saving_possible");return 0;}
+    /* X4's answer is a code (1 = yes); 8 = an animation camera on X4's player (a sit-down or stand-up still playing), 5 no
+     * player, 6/7 another save or load running, 9 a cutscene, 10 a conversation: kept in the row as is_saving_possible_<code>. */
+    {const unsigned possible=(unsigned)((join_possible_fn)(X4P(JOIN_SAVE_POSSIBLE)))(X4P(JOIN_SAVE_GAME),0);
+     if(possible!=1u) {snprintf(why,capacity,"is_saving_possible_%u",possible);return 0;}}
     if(*(volatile unsigned char *)(X4P(JOIN_SAVE_MODIFIED))) *(volatile unsigned char *)(X4P(JOIN_SAVE_MODIFIED))=0;   /* as the join save */
     return 1;
 }
@@ -111,6 +151,10 @@ static int psave_arm(uint64_t tick,const char *folder,uint64_t drop,int raw,int 
     WCHAR wide[MAX_PATH];
     if(!folder || !join_wide(folder,wide,MAX_PATH-48)) return 0;
     psave_arm_at(tick,drop,wide,(uintptr_t)join_tls_block());psave.raw=raw!=0;psave.level=level>=1 && level<=9?level:0;
+    if(raw==2) {   /* gzip off the step where the folder's volume suits it, else the level */
+        psave.gzip=psave_gzip_volume(wide);
+        if(!psave.gzip) {psave.raw=0;++psave_gzip_level;}
+    }
     (void)join_pins_pristine();   /* the file read here, on the UI thread; the boundary answers from it */
     if(!join_pins_baseline()) psave_fail("memory");
     return 1;
@@ -119,7 +163,18 @@ static int psave_arm(uint64_t tick,const char *folder,uint64_t drop,int raw,int 
  * the older save's drop, then its state. */
 static void psave_job_run(psave_job *j) {
     WCHAR dir[MAX_PATH],path[MAX_PATH];int found=0;
-    if(_snwprintf(dir,MAX_PATH,L"%lsmpsave",j->folder)>=0)
+    if(j->gzip && _snwprintf(dir,MAX_PATH,L"%lsmpsave",j->folder)>=0) {   /* the XML X4 wrote -> s<T>.xml.gz, its hash the .gz's */
+        WCHAR gz[MAX_PATH];LARGE_INTEGER a,b,f;QueryPerformanceFrequency(&f);QueryPerformanceCounter(&a);
+        if(_snwprintf(path,MAX_PATH,L"%ls\\%hs.xml",dir,j->name)>=0 && _snwprintf(gz,MAX_PATH,L"%ls\\%hs.xml.gz",dir,j->name)>=0 &&
+           GetFileAttributesW(path)!=INVALID_FILE_ATTRIBUTES) {
+            found=join_save_gzip(path,gz,j->sha,&j->bytes);
+            if(found) {
+                j->written_raw=0;InterlockedIncrement(&psave_gzip_saves);QueryPerformanceCounter(&b);
+                j->gzip_us=f.QuadPart?(uint64_t)((b.QuadPart-a.QuadPart)*1000000/f.QuadPart):0;InterlockedExchange64(&psave_gzip_us_last,(LONG64)j->gzip_us);
+            } else InterlockedIncrement(&psave_gzip_failed);   /* the XML stays: hashed below as a raw save */
+        }
+    }
+    if(!found && _snwprintf(dir,MAX_PATH,L"%lsmpsave",j->folder)>=0)
         for(int k=0;k<2 && !found;k++) {
             const int gz=k?!j->first_gz:j->first_gz;
             if(_snwprintf(path,MAX_PATH,L"%ls\\%hs.%ls",dir,j->name,gz?L"xml.gz":L"xml")<0) break;
@@ -178,6 +233,7 @@ static void psave_boundary(uint64_t completed) {
     if(j->thread) {CloseHandle(j->thread);j->thread=NULL;}   /* its thread is past its last write */
     memset((void *)j,0,sizeof(*j));
     j->first_gz=!flag || !was;j->seq=++psave_job_seq;j->tick=psave.tick;j->drop=psave.drop;j->save_us=psave.save_us;
+    j->gzip=psave.gzip && flag && was;   /* X4 wrote the XML because of this save's switch (a profile without compression: as raw) */
     memcpy(j->folder,psave.folder,sizeof(j->folder));memcpy(j->name,psave.name,sizeof(j->name));
     InterlockedExchange(&j->state,PSAVE_HASHING);
     if(j!=&psave_jobs[PSAVE_JOBS]) {

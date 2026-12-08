@@ -105,6 +105,34 @@ static void test_move_rng(void) {
         {char status[512];assert(mrng_status(status,sizeof(status))>0 && strstr(status," outside=0/1"));}
         bclk_clock_on=0;memset(bclk_chars,0,sizeof(bclk_chars));bclk_ambiguous=0;
     }
+    /* A play outside every Move waits for its body (7 Dec, game 134224 at 4,842): the first ask about that character and
+     * motion inside a body's Move takes it, with the play's time and X4's length at the play, also over an earlier play's
+     * spent note of the same motion (which had left X4's camera-dependent control answering on one client). A play in a
+     * client's own scope waits for nobody; a waiting play nobody asks about is dropped after BCLK_PENDING_TICKS. */
+    {   double elapsed=0,whole=0;const uint64_t m=0x0000000700000030ULL,character=0x0000000400006fbfULL;
+        bclk_now_override=test_bclk_now;bclk_x4_override=test_bclk_x4;memset(bclk_entries,0,sizeof(bclk_entries));
+        memset(bclk_pending,0,sizeof(bclk_pending));bclk_pending_taken=bclk_pending_expired=bclk_plays=bclk_outside=bclk_noted=0;
+        bclk_clock_on=1;bclk_observe_on=1;ui_thread=GetCurrentThreadId();
+        bclk_entry_t *old=bclk_entry(0x8010,bclk_motion_key(m),1);old->start=190.0;old->whole=2.3333;old->over_tick=4700;   /* spent */
+        stats.issued=4785;test_bclk_time=199.375;test_bclk_x4_remaining=2.3333332538604736;test_bclk_x4_elapsed=0.0;
+        bclk_inside=0;bclk_npc=0;bclk_played(NULL,character,m,1,1);
+        assert(bclk_outside==1 && bclk_pending[0].used && !bclk_entry(0x8010,bclk_motion_key(m),0)->observed);
+        bclk_played(NULL,character,m,1,0);assert(!bclk_pending[1].used && bclk_outside==1);   /* a client's own scope */
+        stats.issued=4786;test_bclk_time=199.375+1.0/24;test_bclk_x4_elapsed=0.0416666716;test_bclk_x4_remaining=2.2916665;
+        bclk_inside=1;bclk_npc=0x8011;bclk_adopt(0x0000000400006fc0ULL,m);assert(bclk_pending_taken==0);   /* another character */
+        bclk_npc=0x8010;bclk_adopt(character,0x0000000700000031ULL);assert(bclk_pending_taken==0);       /* another motion */
+        bclk_adopt(0x00000204aa006fbfULL,m);assert(bclk_pending_taken==1 && !bclk_pending[0].used);       /* its body (junk bits) */
+        assert(old->start==199.375 && old->whole==2.3333332538604736 && !old->over_tick && !old->observed);
+        assert(bclk_clock(m,&elapsed,&whole) && fabs(elapsed-1.0/24)<1e-9);
+        stats.issued=4840;test_bclk_time=199.375+55.0/24;assert(bclk_clock(m,&elapsed,&whole) && elapsed<whole);
+        stats.issued=4841;test_bclk_time=199.375+56.0/24;assert(bclk_clock(m,&elapsed,&whole) && elapsed>=whole);   /* over at 4,841 */
+        bclk_inside=0;stats.issued=5000;bclk_played(NULL,character,m,1,1);
+        stats.issued=5031;bclk_inside=1;bclk_adopt(character,m);assert(bclk_pending_taken==1 && bclk_pending_expired==1);   /* too late */
+        {char status[600];assert(mrng_status(status,sizeof(status))>0 && strstr(status," pending=1/1"));}
+        bclk_inside=0;bclk_npc=0;bclk_clock_on=0;bclk_observe_on=0;bclk_x4_override=NULL;bclk_now_override=NULL;
+        memset(bclk_entries,0,sizeof(bclk_entries));memset(bclk_pending,0,sizeof(bclk_pending));
+        bclk_pending_taken=bclk_pending_expired=bclk_plays=bclk_outside=bclk_noted=bclk_answers=0;stats.issued=501;
+    }
     /* A body without a portable ID (3 Dec): its Move keys the clock by its runtime ID, so its first play is noted;
      * in a later Move, with a portable ID, the note is found under the runtime key and moved to the portable ID. */
     {   unsigned char body[16];const uint64_t runtime=0x4242,alt=BCLK_RUNTIME_TAG|0x4242,motion=0x0000000700000010ULL,character=0x000000043f007efaULL;

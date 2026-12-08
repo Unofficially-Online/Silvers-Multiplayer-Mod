@@ -35,7 +35,14 @@ M.LAYER=3                    -- X4's chat window layer (ego_chatwindow): over th
 M.VIEW_TYPE='Chat'           -- a menu that opens clears the views of type 'Helper' only
 M.MENU_NAME='X4LAN_ChatMenu'
 M.LINES,M.LINES_OPEN=7,12    -- lines on the HUD; lines while the edit box is open
-M.SHOW_S,M.FADE_S=12,3       -- a line shows this long, then fades out over this long
+-- A line shows this long, then fades out over this long. While a line is up the box is a frame of X4's widget system,
+-- and any shown widget frame costs every step of its client 4.7-5 ms of X4's UI on the second test PC (the widget
+-- presentation and its scene: as X4's help box; one cell in X4's mini widget system costs the same as a row per line;
+-- docs/WHARF-PERFORMANCE.md "Shown widget frames"): 8 + 2 s (was 12 + 3), and the quiet kinds below do not raise it.
+M.SHOW_S,M.FADE_S=8,2
+-- System lines kept for the open box only (the HUD box does not come up for them): the input delay's changes, a line
+-- every client gets a few times a session that asks nothing of the player.
+M.QUIET={delay=true}
 M.BACKLOG=60                 -- lines kept for the open box
 M.FONT,M.FONTSIZE='Zekton outlined',10
 M.ROW_HEIGHT=18
@@ -178,11 +185,12 @@ end
 function M.on_entry(e)
  add(line_of(e))
 end
--- A system line of this client only (not in the history: it is not the same on every client).
-function M.notice(text,color,kind)
+-- A system line of this client only (not in the history: it is not the same on every client). show_s: shown this long
+-- (then FADE_S of fade) instead of SHOW_S (the timed save's notices: a widget frame costs while it shows).
+function M.notice(text,color,kind,show_s)
  if not M.started then return end
  log('CHAT_LOCAL kind='..(kind or 'notice')..' text='..K.pct(text))
- add({segments={{text,color or 'text_lowlight'}},color=color or 'text_lowlight',kind=kind or 'notice'})
+ add({segments={{text,color or 'text_lowlight'}},color=color or 'text_lowlight',kind=kind or 'notice',show_s=tonumber(show_s)})
 end
 local function name_of(k) return M.section and M.section.name_of(k) or K.default_name(k) end
 
@@ -225,6 +233,17 @@ function M.flight(which)
  M.notice(now==1 and 'Your ship: the new flight. /flight old for the other one.' or 'Your ship: the old flight. /flight new for the other one.')
  return true,'flight'
 end
+-- /ahead: the ships around this player drawn ahead as its own ship is (lockstep_render_ahead.h): '/ahead on', '/ahead off', or
+-- '/ahead' for the other one. Nobody else's game changes.
+function M.ahead(which)
+ local switch=M.gate and M.gate.render_ahead
+ local ok,now=pcall(function() return switch and switch(-1) end)
+ if not ok or type(now)~='number' then M.notice('This game cannot draw other ships ahead.');return false,'ahead' end
+ which=tostring(which or ''):lower()
+ now=switch(which=='on' and 1 or which=='off' and 0 or 1-now)
+ M.notice(now==1 and 'Other ships: drawn ahead. /ahead off to stop.' or 'Other ships: drawn as simulated. /ahead on to draw them ahead.')
+ return true,'ahead'
+end
 -- What the edit box sends: a line, or a command.
 function M.submit(text)
  text=K.clean(text)
@@ -235,6 +254,9 @@ function M.submit(text)
  if command=='me' then return M.say('me',rest) end
  if command=='name' or command=='nick' then return M.set_name(rest) end
  if command=='flight' then return M.flight(rest) end
+ if command=='ahead' then return M.ahead(rest) end
+ -- a test session's test missions (tools/dev/native_gate_test_missions.lua; absent in a player's session)
+ if (command=='testmission' or command=='tm') and X4LAN_TEST_MISSIONS and X4LAN_TEST_MISSIONS.chat then return X4LAN_TEST_MISSIONS.chat(rest,M) end
  if command=='help' or command=='?' or command=='' then
   M.notice('Chat: Enter sends, Esc closes. /me <action>, /name <your name>.')
   return true,'help'
@@ -258,8 +280,9 @@ end
 local function alpha_of(line,t)
  if M.input then return 1 end
  local age=t-(line.at or t)
- if age<=M.SHOW_S then return 1 end
- return math.max(0,1-(age-M.SHOW_S)/M.FADE_S)
+ local show=line.show_s or M.SHOW_S
+ if age<=show then return 1 end
+ return math.max(0,1-(age-show)/M.FADE_S)
 end
 local function box_width()
  local w=(Helper and Helper.viewWidth or 1920)*M.WIDTH
@@ -268,6 +291,8 @@ end
 local function text_width()
  return box_width()-2*((Helper and Helper.standardTextOffsetx) or 5)-8
 end
+-- A line the HUD box leaves out (M.QUIET): kept for the open box.
+local function quiet(line) return not M.input and M.QUIET[line.kind or ''] end
 -- The rows to show now, bottom-aligned in `count` slots: {text (with X4's inline colours), alpha}.
 local function view_rows(t,count)
  local rows={}
@@ -276,10 +301,12 @@ local function view_rows(t,count)
   local line=M.lines[i]
   local a=alpha_of(line,t)
   if a<=0 then break end   -- older lines are older still
-  if line.width~=width then line.rows=wrap(line,width);line.width=width end
-  for j=#line.rows,1,-1 do
-   table.insert(rows,1,{pieces=line.rows[j],alpha=a,color=line.color})
-   if #rows>=count then break end
+  if not quiet(line) then
+   if line.width~=width then line.rows=wrap(line,width);line.width=width end
+   for j=#line.rows,1,-1 do
+    table.insert(rows,1,{pieces=line.rows[j],alpha=a,color=line.color})
+    if #rows>=count then break end
+   end
   end
   if #rows>=count then break end
  end
@@ -300,8 +327,11 @@ function M.row_color(i)
  return color(r and r.color or 'text_normal',r and r.alpha or 0)
 end
 local function any_visible(t)
- local last=M.lines[#M.lines]
- return last~=nil and alpha_of(last,t)>0
+ for i=#M.lines,1,-1 do
+  local line=M.lines[i]
+  if not quiet(line) then return alpha_of(line,t)>0 end   -- the newest line the HUD shows
+ end
+ return false
 end
 -- Our view entry, as X4's view helper keeps it: 'ours', another menu's on our layer ('other': we keep out of its way),
 -- 'none', or 'unknown' (no view helper to ask).
@@ -883,6 +913,21 @@ end
 -- ---------------------------------------------------------------------------------------------------------------------
 -- The frame's loop
 
+-- This window not the active one (7 Dec hand test: a load that ended with another window in front; X4 reads no keys and
+-- sets up no mouse capture for it): a notice on this client after 5 s away, at most every 2 minutes (gate.ui_foreground).
+M.AWAY_S,M.AWAY_REPEAT_S=5,120
+function M.poll_foreground()
+ if M.frames%30~=0 or not M.gate or type(M.gate.ui_foreground)~='function' then return end
+ local ok,v=pcall(M.gate.ui_foreground)
+ if not ok then return end
+ local t=M.now()
+ if v==1 then M.away_since=nil;return end
+ M.away_since=M.away_since or t
+ if t-M.away_since>=M.AWAY_S and (not M.away_told or t-M.away_told>=M.AWAY_REPEAT_S) then
+  M.away_told=t
+  M.notice('This window is not the active one: click into it (or Alt+Tab to it) to play.')
+ end
+end
 local function in_game()
  if M.in_game_check then return M.in_game_check() end
  local f=ffi_lib()
@@ -902,6 +947,7 @@ function M.update()
   if M.hint then M.notice('Press '..M.key_name(M.key)..' to chat with the other players.') end
  end
  M.poll_key()
+ M.poll_foreground()
  if M.frames%M.DROP_FRAMES==0 then
   M.poll_drops()
   if M.delay_line and M.section.applied>0 then M.poll_delay() end

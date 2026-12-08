@@ -71,7 +71,8 @@ typedef struct {
     unsigned char *object,*block,*zone;uint64_t id,tick,first;   /* zone: its cached parent at the sample */
     float pose[16];double dp[3],w[3];
     unsigned own;                        /* 1..PILOT_SLOTS: fired by that slot's ship; 0 */
-    unsigned char motion,snap;
+    unsigned char motion,snap,aimed,seen;   /* seen: still there a step later; aimed: 'to' was asked for */
+    unsigned short from,to;uint64_t from_id,to_id;   /* ships drawn ahead (lockstep_render_ahead.h): whose shot it is, whom it passes closest */
 } rshot_item;
 static int rshot_mode,rshot_armed,rshot_pending,rshot_pins_checked,rshot_restored=1;
 static volatile LONG rshot_active;
@@ -162,6 +163,51 @@ static unsigned rshot_shooter_slot(unsigned char *bullet) {
     }
     return 0;
 }
+/* ---- shots and the ships drawn ahead ---- */
+static void rshot_from(rshot_item *it,unsigned char *bullet) {
+    unsigned char *at=NULL;
+    if(!rahead_count || !sample_read(bullet+RSHOT_SHOOTER,&at,8)) return;
+    for(unsigned depth=0;at && depth<6;depth++) {
+        const int k=rdisp_lookup(rdisp_gen,at);
+        if(k>=0 && rdisp_items[rdisp_gen][k].ahead) {it->from=rdisp_items[rdisp_gen][k].ahead;it->from_id=rdisp_items[rdisp_gen][k].id;return;}
+        if(!sample_read(at+RSHOT_PARENT,&at,8)) return;
+    }
+}
+/* Once in a shot's life, from its first motion: the ship drawn ahead it will pass closest, within RSHOT_BEND_FAR. */
+static uint64_t rshot_aims,rshot_aimed;
+static void rshot_to(rshot_item *it) {
+    it->aimed=1;++rshot_aims;
+    double best=RSHOT_BEND_FAR*RSHOT_BEND_FAR;
+    for(unsigned i=0;i<RAHEAD_SHIPS;i++) {
+        const rahead_ship *a=&rahead_ships[i];
+        if(!a->id || a->tick!=stats.issued || a->parent!=it->zone || i+1u==it->from) continue;
+        double rel[3],vel[3];for(unsigned j=0;j<3;j++) {rel[j]=(double)it->pose[j]-a->at[j];vel[j]=it->dp[j]-a->step[j];}
+        const double vv=predict_dot3(vel,vel),tc=vv>1e-6?-predict_dot3(rel,vel)/vv:0.0;
+        if(!(tc>0)) continue;
+        const double d2=predict_dot3(rel,rel)-tc*tc*vv;
+        if(d2<best) {best=d2;it->to=(unsigned short)(i+1u);it->to_id=a->id;}
+    }
+    rshot_aimed+=it->to!=0;
+}
+static double rshot_bend_weight(const double rel[3],const double vel[3],double age,double lead);
+static uint64_t rshot_ahead_from,rshot_ahead_to;
+/* A shot that was at its ship and is gone: a hit. How far from that place on the drawn ship it was drawn (the part of the lead the
+ * bend had not reached), beside the lead itself (which it would be without the bend). Status hits=n:mean m:max m:mean lead m. */
+static uint64_t rshot_hits;static double rshot_hit_sum,rshot_hit_max,rshot_hit_lead;
+static void rshot_ends(const rshot_item *items,unsigned count) {
+    for(unsigned i=0;i<count;i++) {
+        const rshot_item *it=&items[i];const rahead_ship *to=it->seen || !it->motion?NULL:rahead_at(it->to,it->to_id);
+        if(!to || it->tick+1u!=stats.issued) continue;
+        double rel[3],vel[3],lead[3];
+        for(unsigned j=0;j<3;j++) {rel[j]=(double)it->pose[j]-(to->at[j]-to->step[j]);vel[j]=it->dp[j]-to->step[j];}
+        const double vv=predict_dot3(vel,vel),tc=vv>1e-6?-predict_dot3(rel,vel)/vv:-1.0;
+        if(!(tc>=0 && tc<=1.5)) continue;   /* it ended elsewhere */
+        double d2=predict_dot3(rel,rel)-tc*tc*vv;if(d2>60.0*60.0) continue;
+        rahead_lead_of(to,0.0,1.0,lead);const double l=rdisp_norm3(lead),age=(double)(it->tick-it->first)+tc;
+        const double off=l*(1.0-rshot_bend_weight(rel,vel,age-tc,l));
+        ++rshot_hits;rshot_hit_sum+=off;rshot_hit_lead+=l;if(off>rshot_hit_max) rshot_hit_max=off;
+    }
+}
 static void rshot_reset(void) {rshot_valid=0;rshot_count[0]=rshot_count[1]=0;}
 /* Slot 10 entry, right after rdisp_sample (stage 3's offset and, in a step frame, its sample). */
 static void rshot_sample(void) {
@@ -212,14 +258,15 @@ static void rshot_sample(void) {
             if(!rdisp_far_within(zxf,it->pose,RDISP_FAR_M)) {++rshot_elsewhere;continue;}
             ++rdisp_far_shots;
         }
-        it->object=object;it->zone=parent;it->id=id;it->tick=stats.issued;it->first=stats.issued;it->motion=it->snap=0;it->own=0;
+        it->object=object;it->zone=parent;it->id=id;it->tick=stats.issued;it->first=stats.issued;it->motion=it->snap=it->aimed=it->seen=0;it->own=0;it->from=it->to=0;it->from_id=it->to_id=0;
         memset(it->dp,0,sizeof(it->dp));memset(it->w,0,sizeof(it->w));
         int k=rshot_valid?rshot_lookup(rshot_gen,object):-1;
         if(k>=0) {
-            const rshot_item *p=&rshot_items[rshot_gen][k];
+            rshot_item *p=&rshot_items[rshot_gen][k];
+            if(p->id==id) p->seen=1;
             if(p->id!=id || p->zone!=parent) {++rshot_reparented;k=-1;}   /* another zone: other coordinates, no motion from it */
             else {
-                it->first=p->first;it->own=p->own;
+                it->first=p->first;it->own=p->own;it->aimed=p->aimed;it->from=p->from;it->to=p->to;it->from_id=p->from_id;it->to_id=p->to_id;
                 const uint64_t gap=stats.issued-p->tick;
                 if(gap>=1 && gap<=RSHOT_GAP && memcmp(p->pose,it->pose,64)) {
                     rdisp_xf a,b;rdisp_xf_from(p->pose,&a);rdisp_xf_from(it->pose,&b);rdisp_motion_of(&a,&b,it->dp,it->w);
@@ -229,9 +276,11 @@ static void rshot_sample(void) {
                 }
             }
         }
-        if(k<0) {++rshot_first;it->own=rshot_shooter_slot(object);}
+        if(k<0) {++rshot_first;it->own=rshot_shooter_slot(object);if(!it->own) rshot_from(it,object);}
+        if(rahead_count && it->motion && !it->aimed) rshot_to(it);
         rshot_insert(next,n);++n;
     }
+    if(rahead_count && rshot_valid) rshot_ends(rshot_items[rshot_gen],rshot_count[rshot_gen]);
     rshot_note_count=0;rshot_count[next]=n;rshot_gen=next;rshot_valid=1;rshot_tick=stats.issued;
     if(n>rshot_items_max) rshot_items_max=n;
     QueryPerformanceCounter(&t1);
@@ -290,11 +339,14 @@ static int rshot_enter(void) {
     const unsigned me=stats.slot>=1 && stats.slot<=PILOT_SLOTS?stats.slot:0;   /* the player this client draws for */
     const int bends=rshot_bend_rule && me && lead_ok[me-1];const double my_lead=bends?rdisp_norm3(leads[me-1]):0.0;
     rshot_open_thread=GetCurrentThreadId();rshot_open=1;
+    const double left=rahead_count?rahead_left(s):0.0;
     for(unsigned i=0;i<count;i++) {
         const rshot_item *it=&items[i];
         const int lead=it->own && it->zone==rdisp_zone && lead_ok[it->own-1];   /* the lead is in the camera zone's coordinates */
         const int bend=bends && it->motion && it->own!=me && it->zone==rdisp_zone;
-        if(!(it->motion && s!=0) && !lead && !bend) continue;
+        const rahead_ship *from=rahead_count && it->zone==rdisp_zone && rshot_mode==RSHOT_LEAD?rahead_at(it->from,it->from_id):NULL;
+        const rahead_ship *to=rahead_count && it->zone==rdisp_zone && rshot_mode==RSHOT_LEAD && it->motion?rahead_at(it->to,it->to_id):NULL;
+        if(!(it->motion && s!=0) && !lead && !bend && !from && !to) continue;
         unsigned char *vc=rdisp_vc(it->object,rdisp_bank),*block=NULL;float now[16],shown[16];
         if(rshot_live(it->id)!=it->object) {++rshot_gone;continue;}
         if(!sample_read(vc+RDISP_VC_BLOCK,&block,8) || block!=it->block || !sample_read(block,now,64) || memcmp(now,it->pose,64)) {++rshot_stale;continue;}
@@ -308,7 +360,7 @@ static int rshot_enter(void) {
             double rel[3],vel[3];
             for(unsigned j=0;j<3;j++) {rel[j]=d.t[j]-at[me-1][j];vel[j]=it->dp[j]-step[me-1][j];}
             part=rshot_bend_weight(rel,vel,(double)(rshot_tick-it->first)+se,my_lead);
-            if(!(part>0) && !lead && s==0) continue;   /* nothing to draw otherwise */
+            if(!(part>0) && !lead && !from && !to && s==0) continue;   /* nothing to draw otherwise */
         }
         if(lead) {
             const double age=((double)(rshot_tick-it->first)+se)/(gate_tick_hz?(double)gate_tick_hz:30.0),fade=exp(-(age>0?age:0)/RSHOT_TAU);
@@ -320,6 +372,17 @@ static int rshot_enter(void) {
             for(unsigned j=0;j<3;j++) d.t[j]+=part*leads[me-1][j];
             rshot_bend_last=part*my_lead;if(rshot_bend_last>rshot_bend_max) rshot_bend_max=rshot_bend_last;
             ++rshot_bent;
+        }
+        if(from || to) {   /* out of the drawn shooter's guns, into the drawn target; the own ship's part first */
+            double lf[3]={0},lt[3]={0},wf=0,wt=0;const double steps=(double)(rshot_tick-it->first)+se;
+            if(to) {
+                double rel[3],vel[3];rdisp_xf plain=b;rdisp_advance(&b,it->dp,it->w,se,&plain);
+                for(unsigned j=0;j<3;j++) {rel[j]=plain.t[j]-(to->at[j]+s*to->step[j]);vel[j]=it->dp[j]-to->step[j];}
+                rahead_lead_of(to,s,left,lt);wt=(1.0-part)*rshot_bend_weight(rel,vel,steps,rdisp_norm3(lt));
+                if(wt>0) ++rshot_ahead_to;
+            }
+            if(from) {rahead_lead_of(from,s,left,lf);wf=exp(-(steps>0?steps:0)/(RSHOT_TAU*(gate_tick_hz?(double)gate_tick_hz:30.0)));++rshot_ahead_from;}
+            for(unsigned j=0;j<3;j++) d.t[j]+=wf*lf[j]+wt*lt[j];
         }
         if(moved>rshot_disp_max) rshot_disp_max=moved;
         memcpy(shown,it->pose,64);rdisp_xf_to(&d,shown);
@@ -385,7 +448,7 @@ static int rshot_status(char *out,size_t capacity) {
         "mode=%s armed=%d active=%ld stage=%s why=%s noted=%llu notes_capped=%llu samples=%llu sample_skip=%llu items=%u items_max=%llu capped=%llu "
         "dead=%llu not_bullet=%llu elsewhere=%llu no_block=%llu first=%llu moved=%llu snaps=%llu reparented=%llu frames=%llu swapped=%llu "
         "restores=%llu stale=%llu gone=%llu clamped=%llu own=%llu lead_m=%.3g/%.3g disp_m=%.4g probe=%llu probe_refused=%llu full=%llu "
-        "foreign=%llu nested=%llu failures=%lld restored=%d sample_us=%llu/%llu/%llu apply_us=%llu/%llu/%llu bend=%d bent=%llu bend_m=%.3g/%.3g",
+        "foreign=%llu nested=%llu failures=%lld restored=%d sample_us=%llu/%llu/%llu apply_us=%llu/%llu/%llu bend=%d bent=%llu bend_m=%.3g/%.3g aims=%llu/%llu ahead_from=%llu ahead_to=%llu hits=%llu:%.2f:%.1f:%.1f",
         rshot_mode_name(rshot_mode),rshot_armed,rshot_active,rshot_stage,rshot_why,(unsigned long long)rshot_noted,(unsigned long long)rshot_notes_capped,
         (unsigned long long)rshot_samples,(unsigned long long)rshot_sample_skip,rshot_valid?rshot_count[rshot_gen]:0u,(unsigned long long)rshot_items_max,
         (unsigned long long)rshot_capped,(unsigned long long)rshot_dead,(unsigned long long)rshot_not_bullet,(unsigned long long)rshot_elsewhere,
@@ -396,6 +459,8 @@ static int rshot_status(char *out,size_t capacity) {
         (unsigned long long)rshot_foreign,(unsigned long long)rshot_nested,(long long)rshot_failures,rshot_restored,
         (unsigned long long)rshot_sample_us,(unsigned long long)(rshot_samples?rshot_sample_us_sum/rshot_samples:0),(unsigned long long)rshot_sample_us_max,
         (unsigned long long)rshot_apply_us,(unsigned long long)(rshot_frames?rshot_apply_us_sum/rshot_frames:0),(unsigned long long)rshot_apply_us_max,
-        rshot_bend_rule,(unsigned long long)rshot_bent,rshot_bend_last,rshot_bend_max);
+        rshot_bend_rule,(unsigned long long)rshot_bent,rshot_bend_last,rshot_bend_max,(unsigned long long)rshot_aimed,(unsigned long long)rshot_aims,
+        (unsigned long long)rshot_ahead_from,(unsigned long long)rshot_ahead_to,(unsigned long long)rshot_hits,
+        rshot_hits?rshot_hit_sum/(double)rshot_hits:0.0,rshot_hit_max,rshot_hits?rshot_hit_lead/(double)rshot_hits:0.0);
     return n>0 && (size_t)n<capacity?n:0;
 }

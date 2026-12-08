@@ -994,8 +994,14 @@ class Lock:
             self.dir.mkdir(parents=False)
         except FileExistsError:
             owner = self.owner() or ''
-            return owner.startswith(self.name + ' ') or owner == self.name, owner
-        (self.dir / 'owner.txt').write_text('%s (%s) %s\n' % (self.name, self.what, time.strftime('%Y-%m-%d %H:%M:%S')), encoding='utf-8')
+            # Taken by hand (or by an outer run) under this name: ours. Taken by another job of this runner (its owner.txt names
+            # the job's process): not ours, it waits (7 Dec: two jobs of one checkout shared big-b, and the first one's end
+            # removed the lock under the second one's X4).
+            mine = owner.startswith(self.name + ' ') or owner == self.name
+            job = ' [laptop_run pid ' in owner
+            return mine and (not job or owner.endswith('[laptop_run pid %d]' % os.getpid())), owner
+        (self.dir / 'owner.txt').write_text('%s (%s) %s [laptop_run pid %d]\n' % (self.name, self.what, time.strftime('%Y-%m-%d %H:%M:%S'),
+                                                                                  os.getpid()), encoding='utf-8')
         self.took = True
         return True, ''
 

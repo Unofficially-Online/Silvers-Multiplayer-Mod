@@ -2330,6 +2330,8 @@ python tools/dev/release_check.py missions --gate-dll <dll> --save ... --session
 # every player on the Terran cadet start flies its first chapter (a new session, captured once per player count)
 python tools/dev/release_check.py satellite --gate-dll <dll> --players 2 --locks
 python tools/dev/release_check.py satellite --gate-dll <dll> --players 3 --locks
+# the same through a person's save and its continue (before any approach), and a second save and continue on the way
+python tools/dev/release_check.py satellite --gate-dll <dll> --players 2 --locks --continue-at 1500 --second-continue-at 9000
 # the same on the session a hosted game of the cadet start made (the Host form's Start, x4ls host --base-start)
 python tools/dev/release_check.py satellite --gate-dll <dll> --players 2 --locks \
     --hosted <kit>/sessions/host-x4ep1_gamestart_terran1-2p-coop-<dll8>-n
@@ -2586,7 +2588,12 @@ python tools/dev/release_check.py perf-logs BASE_CLIENT.log CAND_CLIENT.log [--b
   repair laser fired straight ahead until the objective moves on. The run ends once every M1 is in on every client
   (two minutes later, for a census after it). PASS per player: `MILESTONE reached name=terran_cadet-M1-slot<k>` on
   every client; the player's speech (`SPEECH_START owner=k`) played on client k (`muted=0`) and muted on every other
-  client; and the session in sync (no relay DESYNC, every common `WORLD_HASH` equal). The missions checks above run on
+  client; and the session in sync (no relay DESYNC, every common `WORLD_HASH` equal). `--continue-at T` goes through a
+  continue (7 Dec: after a continue player 1's HUD led to player 2's satellite, and no check had continued a game): run A
+  is the fresh session where nobody flies and slot 1 saves at T (`mp_save`), run B the continue of that save where every
+  player flies the chapter; `--second-continue-at T2` saves again at T2 of run B and run C continues that. PASS adds, per
+  continue: its `CONTINUE_ACTIVE` row the same on every client, player 1's active mission its own (`slot1=own`) and
+  every player 2..N's own story mission back, and that run in sync. The missions checks above run on
   its rows too (the cadet mission listed, active and guided for its own player only).
 - **Naming a split.** `satellite --census-every 300` takes the census every 300 ticks in one step (no spread), keeps
   the last 16 census records beside each client log and writes the digest's parts every tick (`DIGEST_PARTS`); the
@@ -3203,6 +3210,50 @@ run (test fixtures), and built a second station by clicks.
     2 kept its whole account (2,000,000 Cr) where player 1's manager handed the surplus back to player 1.
 - **Not run:** hiring another faction's construction vessel as player 2, the manager menu and the budget as
   player 2, a faction per player with three or more players, a player who joins later.
+
+## Building a station and trading with its build storage over the internet (7 Dec)
+
+The user's 2-player internet game of 7 Dec (0.26.3-pre1, player 2 built a station far from player 1) reported that station
+building went wrong and that trading with a build storage's wares did not work. Both turned out to be menus that read
+the world right after a call that, in a session, happens a few ticks later on every client.
+
+- **The station plan vanished after "Confirm module changes".** The stock menu reloads the station's planned sequence
+  0.1 s after its commit. X4's commit only makes the build task; the build storage's own script takes it over in its
+  next turn (`event_build_added`, `process_build`), and only then is it the station's planned sequence. The session
+  reloaded at the commit's apply, before that turn, so the menu read the plan from before: a new station's menu went
+  empty, a standing station's showed its old plan. Measured (action test `stationbuild`, run sb1): at the apply the
+  station had no planned sequence, X4 took the plan 2 ticks later. In the user's game player 2 confirmed, saw an empty
+  station, pressed Confirm on the empty map (refused at the click: nothing to send) and put the same modules in again.
+  Now the reload waits until the planned sequence is no longer the one the plan was made against (at most 20 s; the
+  replay core's shared menu wait, X4LAN_UI_MENUS: from the click for a player's own Confirm, from the apply for another
+  player's commit of the station on screen). A plan of another station by another player no longer warns "another player changed the plan
+  of this station".
+- **"Exchange wares" listed nothing.** The ware exchange's list (X4's `GetWareExchangeTradeList`) is made of both
+  containers' virtual cargo, which exists only while `SetVirtualCargoMode` is on for them. The menu sets the mode and
+  reads the list at once; in a session the mode is a replayed call, on a few ticks later. So the exchange menu was empty
+  for every player and every partner: a build storage, a station, another ship (run sb1: 0 wares for both players, the
+  freighter and the build storage). In the user's game player 2 opened the exchange with its build storage three times
+  and confirmed nothing. Now the open exchange menu reads its list again once its modes have run (once, before an
+  amount is set). The scripted `exchange` test had not seen it: it waits for the modes before it reads the list.
+- **Other pages of the station menu that read right after a delayed call** (checked 7 Dec): the plot's licence and size
+  (redrawn when they land, since 17 Nov); the build storage's money (Confirm, Accept Estimate) and its "Ware orders"
+  (trade rule, price modifier, a ware's price): drawn at once from the world before the call, then drawn again by the
+  menu's refresh when the call has run (the input delay); a module's loadout is the construction map's own until
+  Confirm (no delayed call); the default equipment level keeps the menu's own value; "Assign or hire a Builder": the menu
+  lists the vessel by itself once its order has started (run sb2).
+- **The test:** `python tools/dev/action_tests.py run stationbuild --snapshot SAVE --gate-dll DLL` (or `--overlay-only DIR`
+  for the second test PC): each player in a sector of its own builds a station through the stock menus (plot, licence,
+  the station menu, the stock plan `arg_mining_outpost` loaded by the menu's Load dropdown, Confirm, Accept Estimate, the
+  price modifier, its own construction vessel through "Assign or hire a Builder") and moves hull parts from its own
+  freighter into the build storage through the trade menu's exchange (the slider's own handler, Confirm). Player 1's
+  first Confirm runs with the reload as it was (op `sb_settle`, test only), the A/B of the fix.
+- **Proof (run sb2, 7 Dec, second test PC, hotfix X4, 150 ms, players in cluster_01 and cluster_15, 0.85x real time):**
+  both players' 37 and 46 steps; each menu showed its 3 confirmed modules once X4 had them (the wait: 8 to 9 ticks from
+  the click), the exchange menu listed 3 wares (0 before its read again), the slider set 100 hull parts, the order ran on
+  both clients at the same tick and 100 hull parts arrived in each build storage; builders assigned and listed; 82
+  readings of the build storages the same on both clients; world, records and inputs equal at all 12,606 ticks (7 world
+  captures). The A/B's old reload showed the plan on this PC: its test clients draw slower than X4 takes the build task
+  (2 ticks after the apply), so the race the user's game lost is won here by chance; the wait removes it.
 
 ## Player actions, tested without a person (built 17 to 19 Nov; two scripted clients on one PC)
 
@@ -4156,6 +4207,13 @@ So a client with the key and one without compute the same world: the key is each
 `native_gate_path_parallel_order` = size (largest group first) | forward | reverse, and `native_gate_path_parallel_test
 = {slot, H[, order]}` give one client its own (H = -1: that client runs the inline mode; the tests below).
 
+`native_gate_path_keyed = P` (a default, 5; of the simulation: every client alike) gives each far ship its own turn for the
+full update, the steps where step mod P is its key mod P (its formation leader's key), instead of X4's deal, where the turn
+follows the ship's place among all ships: without it one ship more or less on one client moves the turns of the ships behind it
+and so, within a minute, the flight of every ship in the game. PATH_PARALLEL `keyed=P:period:full updates:ships with events`, `turns=full
+updates/microseconds so far` per turn; `native_gate_path_keyed_test = {N, P1, ..}` runs N steps with each in turn (0: X4's deal),
+`alt=P:passes:full updates:mean us:longest us`.
+
 The first design (f23fc538: batches in parallel, a wingman reading a pass-start copy of its leader's waypoint flag) was
 the same on every thread count on the rk9 flight, but parted at the census of tick 3600 in a battle (the rk9 save with
 waves of hostile ships near both players, `tools/dev/perf_plan_battle.lua` through `release_check perf --plan-lua`): 2 against 16
@@ -4879,8 +4937,103 @@ by default; tools/dev/native_gate_timelines.py has the model):
   probe's wiring; with `X4LAN_GAMEDATA` the table against the installed game's facts, read only),
   tests/test_launcher_timelines.py.
 
+## Player 2's turns and player 1's map (3 Dec; eight two-client runs on one PC at 150 ms)
+
+The user's live report (0.25.1, the host, the Steam hotfix, a friend over the internet as player 2): player 1's map
+seemed to scale and slide about as if player 1 were moving, though only player 2 was; later, that player 1's map
+slewed after a sharp turn of player 2.
+
+- **The live session** (client 1's log of that game; the relay's input journal). Player 1 opened the map at tick 29,383 and
+  closed it at 30,399, sitting dead still, in long-range scan mode, with no soft target (the receipt's slot 1:
+  activity 2, target 0). Player 2 steered with the mouse at full deflection, boosted, stepped its throttle by the wheel,
+  went into travel at 29,621 (about 1.7 km/s) and out at 29,952, then fought and turned hard (hull 100 to 94).
+- **What X4's map does** [F, 9.00 and the hotfix: the same code]. The map is a U::HoloMap that AddHoloMap (0x22c270) hangs
+  in the player's room; its camera's controller (U::HoloMapCameraMovementController 0x2c3fba0, slot 49 0xda25a0) is
+  anchored on the holomap and builds the camera from the holomap's centre +0x320, rotation +0x360..+0x38f and distance
+  +0x3dc. The holomap's Move (slot 674, 0xe18f30, slot 3) sets the centre's target +0x330 from the focus +0x2e0 (the
+  behaviour's slot 18: the focus's place in its sector at the game time) and eases centre, rotation and distance toward
+  their targets (0xe1e230): a focused ship that moves is followed, with that easing. The universe map never turns with
+  its focus (UniverseMapBehavior slot 23 answers no; the HUD radar's does). menu_map.lua focuses the player's soft target
+  at the opening, else the player's own object; a double-click on an object (the map or its lists) focuses that one. The
+  map's rotation target +0x390 comes from the map's own input only (0xe1d810: ranges 0x19..0x1c, 0x26, 0x27 at
+  0x38f4d80..0x38f4d94 through 0xe1c710, states at 0x38f4dac..0x38f4db3 through 0xe1c280, and the mouse).
+- **The probe** (`native_gate_map_watch`, diagnostic, lockstep_map_watch.h; `action_tests.py run mapslew`): every step
+  client 1 logs MAP_WATCH: the holomap's focus, centre, rotation, distance and their targets, the map camera's drawn entry,
+  the map's input globals, the player camera (mode, zoom, its chain of movement controllers with the effects' shakes),
+  and, sampled inside slot 10 with every display swap in place, how often the map camera's and the player camera's banks
+  changed (r10=, p10=); both ships' headings. Player 1 parks 20 km behind a station of cluster 14 with the map open (or
+  `--cockpit`); player 2 turns hard by the mouse (the record's cursor outputs, `gate.pilot_stock_cursor`) or the stick
+  (`--stick`), boosts, steps the wheel, goes into travel, turns in travel, leaves it, turns again: first 6 km from player
+  1, then at Mars (cluster 101). Window pictures of client 1 every 3 s.
+- **Results** (all in sync to about 7,450 ticks; pinned 9.00 unless named):
+  stick turns and travel (run 1), the mouse with player 1's long-range scan mode on (2), with boost and the wheel (3),
+  the same on the Steam hotfix (4) and with the 0.25.1 gate itself (5): player 1's map centre, rotation, distance and drawn
+  camera unchanged in every step of both phases (about 1,700 steps of player 2's turns each), its pictures identical.
+  Player 1 in the cockpit (6): its camera as drawn unchanged in every frame of both phases, pictures still. Player 2
+  fighting the snapshot's Xenon fighters with its guns on (7): no shake ever on client 1's camera chain (2 links, 0
+  shakes in every step), the map still. Player 1's map focused on player 2's ship, as a double-click does (8): the map's
+  centre follows player 2 in every step (88 km of panning in the near phase, 76 km in the far one), eased, and never
+  turns.
+- **Reading.** Nothing of player 2's steering, boost, travel or fight reaches player 1's map or camera through the
+  session: the only way found for player 1's map to slide with player 2 is X4's own follow of a focused object, which
+  plays alike in the single-player game when the map focuses a moving ship. In a shared company player 2's ship is in
+  player 1's lists, so a double-click on it there or on the map focuses it. Not settled: whether the user's map was
+  focused on player 2 (no row of the session says; the soft target was not).
+- **Not yet:** a session's own map focus in the rows (a MAP_WATCH row in play sessions would name it), the mouse of a real
+  person on client 2 (the cursor hook records the same outputs, without the aim bits of a window with the focus).
+
+## Player 2's flying and player 1's map, through the cockpit head (7 Dec; native_gate_head_own)
+
+The user's report (0.26.3-pre1, the host, the Steam hotfix, player 2 over the internet): player 1's map still moved with
+the Head Movement Intensity option when player 2 flew. The third report of it (3 Dec above).
+
+- **What X4 does** [F, 9.00 pinned; the hotfix the same code]. The option Head Movement Intensity is config.xml
+  `cockpitcamerascale` (0..1; X4 writes 0.50 when it is missing; the global 0x2f4b9c8). It scales the poses of the cockpit
+  head (U::CockpitHeadCameraMovementController, slot 49 0x988af0), of an effect's shake and of the translation link. The
+  head is a link on the player camera's chain (Universe+0x3d0, +0x20); its pose comes from the PlayerController it was
+  made for (+0x90): that controller's pathing state (its slot 68) and the travel and boost shakes the head owns.
+  0xd895a0(controller) makes a head when the camera holds none and X4's player sits in the ship it controls; a
+  PlayerController's end (0xd84730) drops the camera's first head (0xd89840), whoever's it is.
+- **Why player 2's flying reached player 1's map.** Slot k's PlayerController is made and ended in slot k's scope (X4's
+  player is slot k's there), against each client's own camera. Player 2's stand-up dropped player 1's head on every
+  client, and player 2's next seat made one for player 2's controller on every client (with player 1 off its seat, at
+  once). From then on client 1's camera swayed with player 2's ship. A seated player 1's UI got the head's pose through
+  the UI's camera (U::Camera::UICameraBridge slots 2 and 3, which take every head and shake link off, while the eye has
+  none since native_gate_fpc_base): on 0.26.3-pre1 the map moved and scaled with player 2. Since d3900c981 (player 1's
+  menus in travel) the UI's camera leaves a seated player 1's head out, so the map stays; a walking player 1's eye
+  (Camera::GetOffset applies the chain off a seat) and the zoom (0x97c140 reads the first link) still got it.
+  The 3 Dec runs did not show it because player 2 never stood up there; the option was X4's default 0.50 in those test
+  profiles (the launcher's config.xml has no cockpitcamerascale), not 0.
+- **The fix** (lockstep_head_own.h, native_gate_head_own, a session default): X4 makes a head only for this client's own
+  slot (client 1: X4's own player; client k: slot k); a controller's end drops its own head only; a head of another
+  slot's controller goes off this client's camera every tick (outside every scope). The map watch's rows name the head's
+  owner (head=), its pose (hp=, hmax=) and what the UI's camera got of it (ui=). `action_tests.py run mapsway`.
+- **Before the fix, measured** (run msb, the second test PC, the hotfix, 150 ms, both clients at Head Movement Intensity
+  1.00, player 2 in Argon Prime, player 1 parked at Mars; in sync to 6,492 ticks, 0.63x real time; its play timeout ended
+  it in phase B). On both clients the camera's head was player 1's from the load, none from player 2's stand-up (tick
+  478), player 2's from its sit-down (1,987), none from player 1's own stand-up (4,647), player 2's again from player 2's
+  next sit-down while player 1 stood (6,484). Phase A (2,000..4,400: player 2 turning, boosting, in and out of travel;
+  player 1 seated, its map open): client 1's head was player 2's in all 2,400 steps and moved up to 20,000 um (2 cm, the
+  travel push) and 17,167 urad (1.0 degree); the UI's camera asked it 15,762 times, and d3900c981 left all of it out (0 um
+  reached the UI; up to 19,999 um left out). Without that (0.26.3-pre1) all of it reached player 1's UI and map. Player
+  1's eye and the map camera did not change in any of 4,329 drawn frames.
+- **With the fix, measured** (run msa, the same set-up, all three phases, in sync at all 14,204 ticks with 7 equal world
+  captures, 1.02x real time). A (player 1 seated, map open, player 2 standing up, sitting down, flying hard): client 1's
+  head stayed player 1's in all 2,400 steps, its pose 0 um / 0 urad, nothing to leave out of the UI (16,500 asks), the eye
+  and the map camera unchanged in 4,619 frames, the holomap still; player 2's own head on client 2 up to 2 cm / 0.63 degree.
+  B (player 1 standing in its cockpit with the map open while player 2 stood up, sat down and flew hard): no head on
+  client 1's camera, eye and map camera unchanged in 4,720 frames. C (the other way round): client 2's head stayed player
+  2's and never changed (the UI's camera asks none in player 2's scope); its eye and map moved only with its own ship,
+  which still cruised at about 110 m/s from phase B (the map focused on it, X4's follow): the run's own 'still' check for
+  C fails on that, not on player 1. Player 1's own head swayed with player 1's flight (up to 2 cm / 0.85 degree, 2,202
+  frames), as X4 computes it; the eye has shown no head movement of player 1 since native_gate_fpc_base (1 Dec).
+
 ## Not yet
 
+- **A scripted thrust right after an undock (7 Dec, open).** In scripted runs (save_009's wharf, one or two clients, today's
+  builds and 0.26.3-pre1 alike) the ship lifts about 31 m off its pad and holds; a held accelerate key moves it a few
+  hundred metres while something turns it, then it holds again (X4's `isdocking` stays true). The user's undocks by hand
+  flew away. Next look: X4's collision-avoidance assist next to the module (`GetCollisionAvoidanceAssistOption`).
 - **Two PCs: built and run on one PC through the LAN address, not yet between two PCs.** See "Two PCs" above.
   - Intel against AMD is untested: their reciprocal instructions differ, and a desync there would be silent and
     logged.

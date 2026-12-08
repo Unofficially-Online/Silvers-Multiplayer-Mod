@@ -1437,6 +1437,95 @@ def missions_plan(end, offer='Defenders', weapons=False):
             [1950, 'every', 300, end, [['rc_activate', offer]]]] +         ([[140, 'hud_weapons'], [1300, 'aim_fire', 1, 0, 0, 1000], [1330, 'hud_weapons'], [1360, 'aim_fire', 0]] if weapons else [])
 
 
+def satellite_through_continues(args, runner, repo, dll, session, end):
+    """satellite --continue-at T [--second-continue-at T2]: the cadet's first chapter through a person's save and its
+    continue (the user's hand test of 7 Dec: after a continue player 1's active mission was player 2's story and the
+    approach of player 1's ship to player 2's satellite counted for nobody; no check went through a continue). Run A: the
+    fresh session, every player looks, slot 1 saves at T (mp_save, before any approach: every player's story waits at its
+    first satellite). Run B: x4ls continue of that save, every player flies the chapter by its own inputs (rc_drive); with
+    T2 slot 1 saves again at T2 of run B and run C continues that save to the end. The verdict is the last run's (M1 of
+    every slot, the speech on its client, in sync) and every continue's: CONTINUE_ACTIVE with player 1's active mission
+    its own (slot1=own) and every slot 2..N's own one restored, in sync."""
+    slots = list(range(1, args.players + 1))
+    stem = 'rcsat%d' % int(time.time() % 100000)
+    legs, save = [], None
+    marks = [args.continue_at] + ([args.second_continue_at] if args.second_continue_at else [])
+    for leg, mark in enumerate(marks + [None]):
+        name = '%s%s' % (stem, 'abc'[leg])
+        if leg == 0:
+            plan = lua([[[200, 'rc_look'], [210, 'rc_offers']] + ([[mark, 'mp_save', name]] if k == 1 else []) for k in slots])
+        else:
+            plan = lua([satellite_plan(end) + ([[mark, 'mp_save', name]] if mark and k == 1 else []) for k in slots])
+        sets = ['native_gate_ui_replay_script=' + plan] + census_sets(args.census_every) + list(args.set)
+        if leg == 0:
+            overlay = session_overlay(repo, session, dll, SESSIONS / ('%s-satc-%s-%dm%s' % (session.name, file_sha(dll)[:8], args.minutes, args.tag)),
+                                      args.players, args.minutes, sets)
+            snapshot = session / 'session-save.xml.gz'
+        else:
+            overlay, snapshot = continue_session(repo, dll, save, SESSIONS / ('satc-%s-%s' % (file_sha(dll)[:8], name)), args.minutes, sets)
+        until = saved_until(name) if mark else milestones_done(slots, len(slots))
+        run = runner.play(repo, overlay, snapshot, '%s-%dp-%s' % (name, args.players, time.strftime('%Y%m%d-%H%M%S')), clients=args.players,
+                          timeout=int(args.minutes * 60 * 3 + 900), until=until)
+        legs.append(run)
+        if mark:
+            found = sorted((Path(run) / 'saves/player').glob('%s-t*.xml.gz' % name))
+            if not found:
+                runner.log('satellite through a continue: run %s wrote no save %s' % (run, name))
+                return 2
+            save = found[-1]
+    report = Report('first mission to the satellite through %d continue(s) (%s)' % (len(marks), ', '.join(map(str, legs))))
+    logs = client_logs(legs[-1])
+    common_checks(report, logs, legs[-1])
+    satellite_verdict(report, logs, args.players, legs[-1])
+    for run in legs[1:]:
+        continue_verdict(report, client_logs(run), run, args.players)
+    print(report.text())
+    save_report(legs[-1], report)
+    if not args.keep_logs:
+        for run in legs:
+            prune_run(run, runner.log)
+    return 1 if report.failed else 0
+
+
+CONTINUE_ACTIVE = re.compile(r'NATIVE_GATE CONTINUE_ACTIVE name=\S+ tick=\d+ missions=(\d+) slots=(\S+) restored=(\d+)(?: refused=\S+)?'
+                             r'(?: slot1=(\S+) repaired=(\S+))?')
+
+
+def continue_verdict(report, logs, run_dir, players):
+    """A continued run: on every client the continue's CONTINUE_ACTIVE row says player 1's active mission is its own
+    (slot1=own: none, its own or nobody's) and names a mission for every slot 2..N; the same row on every client; the run
+    in sync."""
+    seen = {}
+    for k, log in logs.items():
+        found = [m.groups() for line in read_lines(log) for m in [CONTINUE_ACTIVE.search(line)] if m]
+        seen[k] = found[-1] if found else None
+    first = seen.get(min(seen)) if seen else None
+    ok = bool(first) and all(v == first for v in seen.values()) and first[3] == 'own'
+    report.check('continue %s: player 1 keeps its own active mission' % Path(run_dir).name, ok,
+                 'CONTINUE_ACTIVE slot1=%s repaired=%s slots=%s' % ((first[3], first[4], first[1]) if first else ('-', '-', '-')),
+                 ['client %d: %s' % (k, v) for k, v in seen.items() if v != first][:3])
+    picked = dict(re.findall(r'(\d+):([a-z_>]+)', first[1])) if first else {}
+    report.check('continue %s: every player 2..%d has its own story mission again' % (Path(run_dir).name, players),
+                 bool(first) and all(picked.get(str(k), '').split('>')[-1] in ('saved', 'own_plot', 'own') for k in range(2, players + 1)),
+                 'slots=%s' % (first[1] if first else '-'))
+    sync_verdict(report, logs, run_dir)
+
+
+def saved_until(name, settle=20):
+    """until() for a run that ends with a person's save: client 1's PLAYER_SAVE saved row of that name, then `settle`
+    seconds (x4ls play collects the file and its sidecar into RUN/saves/player)."""
+    state = {'at': None}
+
+    def until(logs, host_log=None):
+        if state['at'] is None:
+            log = logs.get(1)
+            if log and any('PLAYER_SAVE saved name=%s-t' % name in line for line in read_lines(log)):
+                state['at'] = time.time()
+            return None
+        return 'the save %s written' % name if time.time() - state['at'] >= settle else None
+    return until
+
+
 def satellite_plan(end, ship_every=None, repair_not_before=None):
     """A player flying the cadet's first chapter by its own inputs (rc_drive every second), and its look every 10 s;
     with ship_every, the ship it leaves for the spacesuit every that many ticks (rc_ship); with repair_not_before, its
@@ -2403,6 +2492,8 @@ def cmd_satellite(args):
         runner.held('one', lambda lock: fresh_session(repo, dll, args.players, session, args.minutes, display=args.display,
                                                        lanes=args.lanes))
     slots = [args.solo] if args.solo else None
+    if args.continue_at and args.plan == 'satellite' and not args.solo:
+        return satellite_through_continues(args, runner, repo, dll, session, end)
     if args.plan == 'suit':           # the spacesuit alone (any release's ops): slot --suit-slot gets out and floats
         plan = lua([suit_plan() if k == args.suit_slot else [] for k in range(1, args.players + 1)])
     elif args.plan == 'film2p':       # a showcase take: slot 1 repairs, then looks at slot 2 repairing (no verdict)
@@ -3629,6 +3720,11 @@ def main(argv=None):
     sat.add_argument('--film-spot', metavar='X,Y,Z', help='film2p: where slot 1\'s suit is put, metres from slot 2\'s satellite in the zone\'s axes '
                      '(default -45,10,-12: 45 m from the side; it looks halfway between that satellite and its suit)')
     sat.add_argument('--suit-slot', type=int, default=1)
+    sat.add_argument('--continue-at', type=int, default=0,
+                     help='through a continue: slot 1 saves at this tick of a run where nobody flies, then every player flies the '
+                          'chapter in the continue of that save (0: one fresh run, as before; 1500 is before every approach)')
+    sat.add_argument('--second-continue-at', type=int, default=0,
+                     help='with --continue-at: slot 1 saves again at this tick of the continued run, and a third run continues that save')
     sat.add_argument('--capture-skips-queue', action='store_true',
                      help='the session capture (one slot, a few minutes) does not wait behind queued pairs (when the coordinator allows it)')
     sat.add_argument('--census-every', type=int, default=0, help='a census every N ticks in one step, the last 16 records, digest parts (a split named)')

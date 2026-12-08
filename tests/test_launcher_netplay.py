@@ -2,6 +2,8 @@
 browse flows against fakes of the master server and of package 2's modules (tests/netplay_fakes.py). Real sockets on
 this PC only (a host's lobby and file service on loopback); no X4 runs here, and no master, router or remote host is
 contacted."""
+import hashlib
+import json
 import socket
 import sys
 import time
@@ -47,8 +49,14 @@ class Requests(unittest.TestCase):
     def test_request_text_is_the_inverse(self):
         for text in ('HOST|1|4|Friday night', 'HOST|0|2|', 'HOST|0|2|Rivals|x4ep1_gamestart_fight|company=own',
                      'HOST|1|2+1|Team|company=shared', 'JOINCODE|K7QX-3FNA', 'JOINGAME|g1', 'JOINLAN|3', 'JOIN5',
-                     'BROWSE', 'JOIN', 'HOST'):
+                     'BROWSE', 'JOIN', 'HOST', 'KICK|2', 'KICK|8', 'KICK|1',   # slot 1: a game hosted by its player K
+                     'CONTINUE|0|0123456789abcdef|Friday', 'CONTINUE|1|0123456789abcdef|Friday|slot=2'):
             self.assertEqual(netplay.request_text(netplay.parse_request(text)), text)
+        self.assertEqual(netplay.parse_request('CONTINUE|1|0123456789abcdef|Friday|slot=2').slot, 2)
+        self.assertEqual(netplay.parse_request('CONTINUE|1|0123456789abcdef|Friday').slot, 0)
+        self.assertEqual(netplay.parse_request('CONTINUE|1|0123456789abcdef|Fri|slot=9').name, 'Frislot=9')   # no slot 9
+        for bad in ('KICK|9', 'KICK|', 'KICK|2|3', 'KICK|0'):   # slots 1..8 (the host's own: its launcher refuses it)
+            self.assertIsNone(netplay.parse_request(bad), bad)
 
     def test_a_spelled_request_is_the_hex_of_its_utf8(self):
         digits = netplay.request_hex('HOST|1|3|Zoë')
@@ -294,6 +302,101 @@ class HostWithMaster(FlowCase):
         host.request('HOST|1|4|x')
         self.wait_phase(host, 'error')
         self.assertIn('made for 2 players', host.state.lines[0])
+
+
+class ContinuedByAnyPlayer(FlowCase):
+    """hostslot (7 Dec; the user: saves did not work for players other than the host): the PC that continues a save hosts
+    it as the player it was. Player 1 is then a slot its player gets back by name in the lobby; a player missing at the
+    start stays parked (stand-in) for that session."""
+
+    def continuing(self, name, net, chat, own_slot, players=2, names=None):
+        runs = self.root / name / 'runs'
+        game = {'id': 'a' * 16, 'name': 'Friday', 'played_ticks': 9000, 'tick_hz': 30}
+        if own_slot:
+            game['slot'] = own_slot
+        names = names or {'1': 'Ana', '2': 'Tobi'}
+        save = runs / 'r1' / 'saves' / 'player'
+        save.mkdir(parents=True)
+        body = b'a saved game'
+        (save / 'mine-t9000.xml.gz').write_bytes(body)
+        sidecar = {'format': 'X4LAN_MILESTONE_SAVE_1', 'kind': 'player', 'name': 'mine-t9000', 'tick': 9000,
+                   'file': 'mine-t9000.xml.gz', 'sha256': hashlib.sha256(body).hexdigest(), 'names': names,
+                   'collected': '2026-12-07 10:00:00', 'session': {'players': players, 'mode': 'coop',
+                                                                   'base_start': 'x4ep1_gamestart_discover'},
+                   'recipe': {'open': []}, 'save_name': 'mine', 'game': game}
+        (save / 'mine-t9000.json').write_text(json.dumps(sidecar))
+        files = self.session_files(players)
+        flow = self.flow(name, net, host_files=files, auto_start=False)
+        flow.backend.saved_games_folder = lambda: runs
+        flow.backend.continue_session = lambda saved, progress, cancelled: files
+        flow.backend.chat_name = lambda: chat
+        return flow, hashlib.sha256(body).hexdigest()[:16]
+
+    def test_player_2_continues_and_player_1_joins_its_own_slot(self):
+        master = fakes.FakeMaster()
+        host, save_id = self.continuing('tobi', fakes.network(master, fakes.FakeNat(reachable=False)), 'Tobi', 2)
+        host.request(f'CONTINUE|0|{save_id}|')
+        self.wait_phase(host, 'hosting')
+        created = master.called('create_game')[-1][2]
+        self.assertEqual(created['host_slot'], 2)
+        from lockstep.launcher import savedgames
+        self.assertEqual(created['slot_keys'], {'1': savedgames.name_key('Ana')})   # player 1 gets its own slot back by name
+        self.assertEqual(self.fields(host)['players'], [{'slot': 2, 'ready': True, 'host': True}])
+        lines = ' '.join(host.state.lines)
+        self.assertIn('You play player 2 (Tobi): your own ship and missions, where you were.', lines)
+        self.assertIn('Not here yet: player 1 (Ana).', lines)
+        self.assertIn('Start plays it alone. They stay parked for this session and cannot join once it runs.', lines)
+        joiner = self.flow('ana', fakes.network(master))
+        joiner.backend.chat_name = lambda: 'Ana'
+        joiner.request('JOINCODE|k7qx3fna')
+        self.assertTrue(fakes.wait_for(lambda: self.fields(host).get('can_start') is True, 20), host.state.lines)
+        host.request('START')
+        mine, theirs = host.take_start(timeout=10), joiner.take_start(timeout=10)
+        self.assertEqual((mine.slot, mine.host_slot, mine.stand_in), (2, 2, ()))
+        self.assertEqual((theirs.slot, theirs.host_slot), (1, 2))
+        self.assertEqual(master.games[next(iter(master.games))].get('stand_in'), ())
+
+    def test_player_2_continues_alone_on_its_own_relay(self):
+        master = fakes.FakeMaster()
+        host, save_id = self.continuing('tobi', fakes.network(master, fakes.FakeNat(reachable=False)), 'Tobi', 2)
+        host.request(f'CONTINUE|0|{save_id}|')
+        self.wait_phase(host, 'hosting')
+        self.assertTrue(fakes.wait_for(lambda: self.fields(host).get('can_start') is True, 10), host.state.lines)
+        self.assertTrue(any(line.startswith('Start plays it alone. They stay parked') for line in host.state.lines), host.state.lines)
+        host.request('START')
+        start = host.take_start(timeout=10)
+        self.assertEqual((start.slot, start.host_slot, start.stand_in, start.relay_host, start.mode), (2, 2, (1,), '127.0.0.1', 'lan'))
+        self.assertIsNotNone(start.relay)
+        self.assertEqual(master.called('start'), [])         # no relay of the master: nobody can join a running continued game
+        self.assertEqual(master.games, {})                   # and the game is gone from its list
+
+    def test_an_older_master_keeps_the_host_in_slot_1_and_says_so(self):
+        master = fakes.FakeMaster(older=True)
+        host, save_id = self.continuing('tobi', fakes.network(master, fakes.FakeNat(reachable=True)), 'Tobi', 2)
+        host.request(f'CONTINUE|0|{save_id}|')
+        self.wait_phase(host, 'hosting')
+        self.assertEqual(self.fields(host)['players'], [{'slot': 1, 'ready': True, 'host': True}])
+        self.assertTrue(any('The master server is older: you play player 1 here, not your own player 2.' in line
+                            for line in host.state.lines), host.state.lines)
+        self.assertNotIn('host_slot', master.called('create_game')[-1][2])   # the second, older form
+        self.assertEqual(len(master.games), 1)
+
+    def test_the_slot_can_be_asked_for_and_a_third_player_is_parked(self):
+        master = fakes.FakeMaster()
+        host, save_id = self.continuing('lior', fakes.network(master, fakes.FakeNat(reachable=False)), '', 0, players=3,
+                                        names={'1': 'Ana', '2': 'Tobi', '3': 'Lior'})
+        host.request(f'CONTINUE|0|{save_id}||slot=3')
+        self.wait_phase(host, 'hosting')
+        self.assertEqual(master.called('create_game')[-1][2]['host_slot'], 3)
+        joiner = self.flow('ana', fakes.network(master))
+        joiner.backend.chat_name = lambda: 'Ana'
+        joiner.request('JOINCODE|k7qx3fna')
+        self.assertTrue(fakes.wait_for(lambda: self.fields(host).get('can_start') is True, 20), host.state.lines)
+        host.request('START')
+        mine = host.take_start(timeout=15)
+        self.assertEqual((mine.slot, mine.stand_in, mine.mode), (3, (2,), 'relay'))   # Tobi did not come: parked by the master's relay
+        self.assertEqual(master.called('start')[-1][2].get('stand_in'), (2,))
+        self.assertEqual(joiner.take_start(timeout=10).slot, 1)
 
 
 class HostOnTheLan(FlowCase):
@@ -573,10 +676,46 @@ class JoinWithMaster(FlowCase):
     def test_direct_mode_without_any_answering_address_fails_clearly(self):
         master, host, game = self.hosted(reachable=True)
         joiner = self.flow('joiner', fakes.network(master))
-        with mock.patch.object(netjoin.netlan, 'check_in', lambda *args, **kwargs: None):
+        asked = []
+        with mock.patch.object(netjoin.netlan, 'check_in', lambda *args, **kwargs: asked.append(1)), \
+                mock.patch.object(netjoin, 'CHECK_IN_WAIT_S', 1.2), mock.patch.object(netjoin, 'HOST_OPEN_EVERY_S', 0.5):
             joiner.request('JOINCODE|K7QX-3FNA')
             self.wait_phase(joiner, 'error', 20)
         self.assertIn('cannot reach the host directly', joiner.state.lines[0])
+        self.assertGreater(len(asked), 1)                                    # asked again before it gave up
+
+    def test_a_lan_join_waits_while_the_hosts_lobby_is_not_open_yet(self):
+        """hs3 (7 Dec): the host was still making the continued session when its friend joined; the join gave up at once
+        ("connection refused") and the host waited alone. Now a refusing host is asked again (Waiting for the host...), at
+        most HOST_OPEN_WAIT_S; a host nobody answers for fails at once as before."""
+        joiner = self.flow('joiner', fakes.network(fakes.FakeMaster(reachable=False)))
+        job = netjoin.JoinJob.__new__(netjoin.JoinJob)
+        job.flow, shown = joiner, []
+        job.show = lambda phase, *lines, **fields: shown.append(lines[0])
+        job.sleep = lambda seconds: None
+        tries = []
+
+        def connect(addresses, timeout, log):
+            tries.append(1)
+            if len(tries) < 3:
+                raise OSError('no address answered: 127.0.0.1:47761: [WinError 10061] No connection could be made because the '
+                              'target machine actively refused it')
+            return 'sock', '127.0.0.1', 47761
+        with mock.patch.object(netjoin.netlan, 'connect_first', connect):
+            self.assertEqual(job.reach_host([('127.0.0.1', 47761)], 1.0), ('sock', '127.0.0.1', 47761))
+        self.assertEqual(len(tries), 3)
+        self.assertTrue(shown[0].startswith('Waiting for the host: its game is not open yet'), shown)
+        def refuse(addresses, timeout, log):
+            raise OSError('no address answered: 127.0.0.1:47761: [WinError 10061] refused')
+        with mock.patch.object(netjoin.netlan, 'connect_first', refuse), self.assertRaises(netplay.JobFailed) as failed:
+            job.reach_host([('127.0.0.1', 47761)], 1.0, wait_s=0)
+        self.assertIn('did not open within', str(failed.exception.args[0]))
+        def silent(addresses, timeout, log):
+            raise OSError('no address answered: 10.9.9.9:47761: timed out')
+        tries.clear()
+        with mock.patch.object(netjoin.netlan, 'connect_first', silent), self.assertRaises(netplay.JobFailed) as failed:
+            job.reach_host([('10.9.9.9', 47761)], 1.0)
+        self.assertTrue(str(failed.exception.args[0]).startswith('Could not reach the host.'))   # nobody answers: at once
 
     def test_from_the_public_list_and_from_the_lan_list(self):
         master, host, game = self.hosted()
@@ -972,6 +1111,87 @@ class StandingStill(FlowCase):
         self.assertEqual(netplay.describe(netplay.parse_request('JOIN4')), 'JOINSLOT slot=4')
         self.assertEqual(netplay.describe(netplay.parse_request('BROWSE')), 'BROWSE')
 
+
+class RemoveBeforeTheStart(FlowCase):
+    """The host's Remove of a joined player before the start (playtest 7 Dec item 17), the host's and the joiner's
+    launcher jobs in this process: the page's KICK|2 into the host's job, the joiner's job ends with the line its page
+    shows, slot 2 is free again and the next joiner takes it. Through the LAN lobby, and through the real master
+    (src/lockstep/master on 127.0.0.1) with the real client (masterclient). No X4: the page's Remove button and the
+    removed player's page are the views' tests (test_native_gate_lobby_views)."""
+    REMOVED = 'The host removed you from this game.'
+
+    def joiner_failed(self, joiner):
+        reached = fakes.wait_for(lambda: joiner.state.phase == 'error', 20)
+        self.assertTrue(reached, (joiner.state.phase, joiner.state.lines, joiner.logs[-6:]))
+        self.assertIn(self.REMOVED, ' '.join(joiner.state.lines))
+
+    def test_on_the_lan(self):
+        host = self.flow('host', fakes.network(fakes.FakeMaster(reachable=False)), host_files=self.session_files(2),
+                         auto_start=False)
+        host.request('HOST|0|2|')
+        self.wait_phase(host, 'hosting')
+        invite = self.fields(host)['code']
+        address, _port, _token = lobby.parse_invite(invite)
+        joiner = self.flow('joiner', fakes.network(fakes.FakeMaster(reachable=False)))
+        joiner.backend.clipboard = invite.replace(address, '127.0.0.1')
+        joiner.request('JOIN')
+        self.assertTrue(fakes.wait_for(lambda: self.fields(host).get('can_start') is True, 20), host.state.lines)
+        host.request('KICK|1')                                   # the host's own slot: refused
+        host.request('KICK|2')
+        self.joiner_failed(joiner)
+        self.assertTrue(fakes.wait_for(lambda: len(self.fields(host).get('players') or []) == 1, 10),
+                        self.fields(host).get('players'))
+        self.assertFalse(self.fields(host).get('can_start'))
+        self.assertIsNone(host.take_start(timeout=0.3))
+        again = self.flow('again', fakes.network(fakes.FakeMaster(reachable=False)))   # slot 2 is given out again
+        again.backend.clipboard = invite.replace(address, '127.0.0.1')
+        again.request('JOIN')
+        self.assertTrue(fakes.wait_for(lambda: self.fields(host).get('can_start') is True, 20), host.state.lines)
+        host.request('START')
+        start = again.take_start(timeout=10)
+        self.assertIsNotNone(start, again.state.lines)
+        self.assertEqual(start.slot, 2)
+        self.assertIsNotNone(host.take_start(timeout=10))
+
+    def test_through_the_real_master(self):
+        from lockstep.launcher import masterclient
+        from lockstep.master import server
+        from master_support import MasterLimits, free_relay_ports
+        with __import__('tempfile').TemporaryDirectory() as tmp:
+            master = server.Master(server.MasterOptions(bind='127.0.0.1', http_port=0, echo_port=0,
+                                                        relay_ports=free_relay_ports(), data=Path(tmp) / 'data',
+                                                        limits=MasterLimits()), log=lambda line: None).start()
+            try:
+                url = f'http://127.0.0.1:{master.http_port}'
+
+                def real():
+                    net = fakes.network(nat=fakes.FakeNat(reachable=False))
+                    net.modules['masterclient'] = masterclient   # the real client, to the real master
+                    return net
+                host = self.flow('host', real(), master_url=url, host_files=self.session_files(2), auto_start=False)
+                host.request('HOST|0|2|Remove test')
+                self.wait_phase(host, 'hosting', 20)
+                code = self.fields(host)['code']
+                joiner = self.flow('joiner', real(), master_url=url)
+                joiner.request('JOINCODE|' + code)
+                self.assertTrue(fakes.wait_for(lambda: self.fields(host).get('can_start') is True, 30),
+                                (host.state.lines, joiner.state.lines, joiner.logs[-6:]))
+                host.request('KICK|2')
+                self.joiner_failed(joiner)
+                self.assertTrue(fakes.wait_for(lambda: len(self.fields(host).get('players') or []) == 1, 15),
+                                self.fields(host).get('players'))
+                again = self.flow('again', real(), master_url=url)
+                again.request('JOINCODE|' + code)
+                self.assertTrue(fakes.wait_for(lambda: self.fields(host).get('can_start') is True, 30),
+                                (host.state.lines, again.state.lines))
+                self.assertEqual([row.get('slot') for row in self.fields(host)['players']], [1, 2])
+                self.assertTrue(any('removed player 2 (master)' in line for line in host.logs), host.logs[-8:])
+            finally:
+                for flow in self.flows:
+                    flow.cancel()
+                master.close()
+
+
 class LanLobby(unittest.TestCase):
     """netlan.GameHost directly: admissions, an older launcher, ready and the start."""
 
@@ -1026,6 +1246,24 @@ class LanLobby(unittest.TestCase):
         self.assertEqual(self.allow.path.read_text().split(), ['127.0.0.1'])
         for sock in (first, old):
             sock.close()
+
+    def test_the_host_removes_a_joined_player_before_the_start(self):
+        """Item 17 (7 Dec): the host's Remove in a LAN game: the player is told and its slot is free again."""
+        sock, lines, answer = self.hello({'join': 1, 'release': 'rel-1', 'kit': None, 'token': 'ab' * 16})
+        self.assertEqual(answer['slot'], 2)
+        self.assertFalse(self.host.kick(3))                      # nobody there
+        self.assertTrue(self.host.kick(2))
+        told = None
+        for _ in range(10):
+            told = lines.wait(1)
+            if told and told.get('removed'):
+                break
+        self.assertEqual(told, {'removed': True})
+        self.assertEqual(self.host.free_slots(), [2, 3])
+        sock.close()
+        again, _, answer = self.hello({'join': 1, 'release': 'rel-1', 'kit': None, 'token': 'ab' * 16})
+        self.assertEqual(answer['slot'], 2)                       # given out again
+        again.close()
 
     def test_a_master_game_sends_lan_joiners_to_its_code(self):
         self.host.game_id = 'g1'

@@ -186,7 +186,10 @@ static void test_pilot_join_modules(void) {
         assert(!pstart[2].kind && pstart[4].kind==PSTART_FOOT && pstart[4].id==0x3eaa7u && pstart[4].place[0]==1.5f && pstart[4].place[3]==1.0f && !strcmp(pstart[4].post,"gunnercontrol") &&
                pstart[5].kind==PSTART_SUIT && pstart[5].id==0x3ce11u);
         pjoin_m5_rx.start[4].kind=PSTART_SUIT+1;assert(!pjoin_m5_check() && !strcmp(pjoin_resume_why,"start_kind"));memset(pstart,0,sizeof(pstart));
-        pfoot_state=PFOOT_WALKING;
+        pfoot_state=PFOOT_WALKING;   /* slot 1 on foot at T: carried (7 Dec), the joiner starts it walking */
+        assert(pjoin_tables_state(text,sizeof(text),40)>0 && pjoin_tables_parse(text) && pjoin_m5_check() && pjoin_m5_foot_state()==PFOOT_WALKING);
+        memset(pstart,0,sizeof(pstart));
+        pfoot_state=PFOOT_LEAVING;   /* ...its get-up still under way: not carried */
         assert(pjoin_tables_state(text,sizeof(text),40)>0 && pjoin_tables_parse(text) && !pjoin_m5_check() && !strcmp(pjoin_resume_why,"foot_at_T"));
         pfoot_state=PFOOT_SEATED;
         assert(pjoin_tables_state(text,sizeof(text),40)>0);

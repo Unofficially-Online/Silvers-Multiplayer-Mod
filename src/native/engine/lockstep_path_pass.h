@@ -30,7 +30,8 @@
 #define PPASS_LIST_CLEAR 0xf16790u    /* (list) */
 #define PPASS_TLS_INIT 0x174f5fcu
 #define PPASS_WRITE_BANK 0x2f4b6f4u
-#define PPASS_SLOT 0x3d72b88u         /* a new tempzone waits (lockstep_tempzone_order.h) */
+#define PPASS_SLOT 0x3d72b88u         /* a new tempzone waits: RunPass clears the slot when its zone (the next word) is in its sector */
+#define PPASS_SLOT_ZONE 0x3d72c40u    /* 0 with the flag set: lockstep_tempzone_order.h parks the slot so for every pass */
 #define PPASS_M_LOCK 0x40u            /* manager: {LONG readers; CRITICAL_SECTION +8; HANDLE event +0x30} */
 #define PPASS_M_MAP 0x130u            /* the map's header; the leftmost node +0x20, the size +0x28 */
 #define PPASS_M_NEW 0x170u            /* the new agents' list {size, sentinel} */
@@ -172,7 +173,7 @@ static void ppass_check(unsigned char *manager) {
 static void ppass_run(unsigned char *manager) {
     if(!ppar_on() || !stats.active || (boot_mode && boot_phase!=3) || !ppar_tables()) {++ppass_outside;ppass_x4(manager);return;}
     if(ppass_mode==2 && (!ppass_from || stats.issued<ppass_from || ppass_check_set+ppass_check_key+ppass_check_tail)) {ppass_x4(manager);ppass_check(manager);return;}
-    if(*(volatile LONG*)(X4P(PPASS_SLOT))) {++ppass_slot;ppass_x4(manager);return;}
+    if(*(volatile LONG*)(X4P(PPASS_SLOT)) && *(volatile int64_t*)(X4P(PPASS_SLOT_ZONE))) {++ppass_slot;ppass_x4(manager);return;}
     unsigned char *lock=manager+PPASS_M_LOCK;
     ppass_lock(lock);
     unsigned char *list=manager+PPASS_M_NEW,*sentinel=*(unsigned char**)(list+8);

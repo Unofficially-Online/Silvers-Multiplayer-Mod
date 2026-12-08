@@ -189,6 +189,38 @@ class RelayGameTests(MasterCase):
         running = self.master.games[game['game_id']].relay
         self.assertIn('192.0.2.77', running.allow_file.read_text(encoding='ascii').split())
 
+    def test_the_hosts_delete_waits_while_the_others_save_after_the_host_left(self):
+        """Relay mode (7 Dec playtest): the host quit, its launcher deleted the game, and the master stopped the relay the
+        others still played on. Now a relay whose status says host_left (--end-with-host) is stopped once it is done."""
+        game, tickets, start = self.start_game(adaptive=True)
+        running = self.master.games[game['game_id']].relay
+        status = running.status_file
+        self.assertIn('--end-with-host', ' '.join(relays.relay_command(running.settings, 1, 'a' * 32, running.run_dir,
+                                                                        '127.0.0.1', [], 'x')))
+        for text, serving in (('{"tick": 9, "failure": null, "done": false, "host_left": {"tick": 9, "seconds": 120}}', True),
+                              ('{"tick": 9, "failure": "host_left_tick_9", "done": false, "host_left": {"tick": 9}}', False),
+                              ('{"tick": 9, "failure": null, "done": false}', False), ('not json', False)):
+            path = Path(self.data) / 'status-probe.json'
+            path.write_text(text)
+            self.assertEqual(relays.serves_after_host(path), serving, text)
+        stopped = []
+        keep = self.master.stop_relay
+        self.master.stop_relay = lambda game_id, relay: stopped.append(game_id)
+        try:
+            status.write_text('{"tick": 9, "failure": null, "done": false, "host_left": {"tick": 9, "seconds": 120}}')
+            self.assertEqual(self.call('DELETE', f'/api/v1/games/{game["game_id"]}', {'secret': game['secret']}, ip=HOST_IP).status, 200)
+            time.sleep(0.3)
+            self.assertEqual(stopped, [])                            # the others still save
+            self.assertTrue(any('the host left, its relay serves the others' in line for line in self.logs), self.logs)
+            status.write_text('{"tick": 99, "failure": "host_left_tick_9", "done": false, "host_left": {"tick": 9}}')
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline and not stopped:
+                time.sleep(0.1)
+            self.assertEqual(stopped, [game['game_id']])
+        finally:
+            self.master.stop_relay = keep
+            keep(game['game_id'], running)
+
     def test_the_relay_ending_ends_the_game_and_frees_its_port(self):
         game, tickets, start = self.start_game()
         running = self.master.games[game['game_id']].relay

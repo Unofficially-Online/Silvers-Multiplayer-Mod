@@ -217,6 +217,9 @@ static mfs_t *mfs_find(const unsigned char *cutscene) {
 }
 /* Another slot's: this client presents nothing of it. */
 static int mfs_other(const mfs_t *e) {return e && e->owner && e->owner!=stats.slot;}
+/* The slot whose full-screen cutscene is live now (the table's first owned one), 0 none or everybody's: X4 refuses every
+ * client's save while any cutscene is in its list (reason 9), and the probe's waiting save names whose scene it waits for. */
+static unsigned mfs_live_owner(void) {for(unsigned i=0;i<MFS_MAX;i++) if(mfs[i].used && mfs[i].owner) return mfs[i].owner;return 0;}
 /* ---- the owner, from the action (lockstep_md_media.h mdv_action) ---- */
 /* Before X4's action: the list as it is. 1 when the mark was taken (the module is live, not inside another action). */
 static int mfs_before(void) {

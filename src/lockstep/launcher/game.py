@@ -339,8 +339,9 @@ def _unlink_link(entry):
 
 
 def _remove_owned(path):
-    """Delete a folder the launcher created; links inside are unlinked, never entered."""
-    for entry in path.iterdir():
+    """Delete a folder the launcher created; links inside are unlinked, never entered. The view's marker goes last, so what is
+    left of a view when a file in it cannot be deleted (an X4 that still holds it) is a view and can be removed later."""
+    for entry in sorted(path.iterdir(), key=lambda e: e.name == MARKER):
         if is_link_or_reparse(entry):
             _unlink_link(entry)
         elif entry.is_dir():
@@ -402,4 +403,10 @@ def remove_view(view):
         raise SystemExit(f'{view} is a link; refusing to delete')
     if not (view / MARKER).is_file():
         raise SystemExit(f'{view} is not an x4ls view; refusing to delete')
-    _remove_owned(view)
+    kept = (view / MARKER).read_bytes()
+    try:
+        _remove_owned(view)
+    except OSError:
+        if view.is_dir() and not (view / MARKER).exists():   # only the folder itself is held (an X4's working folder)
+            (view / MARKER).write_bytes(kept)
+        raise

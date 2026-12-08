@@ -376,7 +376,7 @@ end
 K.ORDER_CALLS={CreateOrder=true,SetOrderParam=true,RemoveOrderListParam=true,CreateOrder3=true,EnableOrder=true,AdjustOrder=true,
  RemoveOrder2=true,ResetOrder=true,EnablePlannedDefaultOrder=true,RemovePlannedDefaultOrder=true,CreateDeployToStationOrder=true,
  SetOrderLoop=true,SetCurrentLoopOrder=true,ResetOrderLoop=true,RemoveAllOrders=true,RemoveAllOrders2=true,
- orders_clear=true,orders_clear2=true,lua_call=true,queue=true,queue_param=true,queue_list_param=true}
+ orders_clear=true,orders_clear2=true,lua_call=true,queue=true,queue_param=true,queue_list_param=true,CopyDefaultOrderParamsForPlanning=true}
 K.HUD_EVERY=10   -- ticks between two looks of hud_watch
 -- What X4's crosshair script builds its weapon panel from (crosshair handling.lua initWeaponPanel), for the player X4's
 -- readers answer for now: the occupied ship's ID (nil: none), one text of the weapons' and turrets' numbers, each one's icon,
@@ -988,6 +988,114 @@ function K.course_menus(p)
  end
  return C
 end
+-- The map's orders page (a ship's orders and behaviour, menu_map.lua createOrderQueue) across the input delay. X4's page
+-- reads the world back right after a click; in a session the click's calls land a delay later, on every client the same.
+-- Measured from the playtest of 7 Dec (the anchor mining button worked only in part; remove all orders and behaviours
+-- needed work) and X4's scripts (the same in 9.00 and the hotfix):
+--  1. A new behaviour (buttonNewOrder with default: CreateOrder of a planned default order) found no planned order yet:
+--     createOrderQueue left the planning page (no planned default order -> orderqueuemode nil), the page showed the old
+--     behaviour, and the player chose the routine again (player 2 chose each mining routine twice, 2.3 s apart).
+--  2. A change to the behaviour the ship has (a parameter of the 'default' order, the anchor space of a running mining
+--     routine: copyDefaultOrderForPlanning) made the copy and asked for its parameters before either was there: the
+--     stock handler then read the planned order's parameters, found none and stopped with a Lua error, so nothing was set.
+--     (Its CopyDefaultOrderParamsForPlanning is the queue family's since 7 Dec: K.OP_QUEUE_LIST with the ship alone.)
+--  3. Nothing drew the page again when a click's calls landed: X4 draws it again when the queue changes (onUpdate), not
+--     when the behaviour, the planned behaviour or a parameter does. The anchor space picked, a behaviour confirmed, the
+--     behaviour reset by "Remove all orders and assignments" stayed as they were on the page.
+-- Here, for this client's own clicks (every slot, player 1 too): a planning page it asked for stays one until its planned
+-- behaviour lands (K.PLAN_HOLD seconds at most), with the copy that is on its way as the planned order the handlers read
+-- meanwhile (the behaviour the ship has and its parameters: what the copy will be); and every order call of this client's
+-- player that lands draws the open orders page again: the shared wait (S.menus.wait, X4LAN_UI_MENUS: redraw 'MapMenu',
+-- both panels) opened at the click, cancelled by the page's own Confirm and Discard. p: env, C, menus(), log or nil,
+-- wait(spec) -> the wait or nil. Returns {wrapped, kept, standins, waits} with wrap() (every frame until the map is wrapped).
+K.PLAN_HOLD=5
+K.ORDER_PAGES={orderqueue=true,orderqueue_advanced=true,standingorders=true}
+-- The ops whose landing draws this player's open orders page again: the orders and queue families' (K.OP_ORDERS_CLEAR ..
+-- K.OP_QUEUE_LIST) and the faction family's records (RemoveCommander2 of "Remove all orders and assignments", F.OP).
+K.PAGE_OPS={[0x41]=true,[0x42]=true,[0x43]=true,[0x44]=true,[0x45]=true,[0x46]=true,[0x5a]=true}
+function K.order_page(p)
+ local env=p.env
+ local P={wrapped=false,kept=0,standins=0,waits=0,holds={}}   -- holds[instance]={object,at,copy,wait}
+ local function now() local ok,t=pcall(env.getElapsedTime);return ok and tonumber(t) or 0 end
+ local function log(text) if p.log then p.log(text) end end
+ local function hold_of(menu,instance)
+  local h=P.holds[instance]
+  if h and (now()-h.at>K.PLAN_HOLD or h.object~=menu.infoSubmenuObject) then P.holds[instance]=nil;h=nil end
+  return h
+ end
+ local function planned(menu)
+  local ok,yes=pcall(function() return p.C.GetPlannedDefaultOrder(ffi.new('Order'),menu.infoSubmenuObject) end)
+  return ok and yes
+ end
+ -- The copy on its way, as the handlers read it: the behaviour the ship has, with its parameters.
+ local function standin(menu,instance)
+  local data=menu.infoTableData and menu.infoTableData[instance]
+  if not data or type(data.defaultorder)~='table' or not next(data.defaultorder) or planned(menu) then return end
+  local copy={}
+  for key,value in pairs(data.defaultorder) do copy[key]=value end
+  local ok,params=pcall(env.GetOrderParams,menu.infoSubmenuObject,'default')
+  copy.params=ok and type(params)=='table' and params or {}
+  data.planneddefaultorder=copy
+  P.standins=P.standins+1
+ end
+ -- A hold of a panel (nil: none): a new one opens the shared wait for this player's own order calls; the page is drawn
+ -- again when one of them has run here (its planned order, a parameter), K.PLAN_HOLD seconds at most; an ended one is cancelled.
+ local function hold(instance,h)
+  local old=P.holds[instance]
+  if old and old.wait and old.wait.cancel then pcall(old.wait.cancel) end
+  if h and p.wait and not P.off then
+   local ok,w=pcall(p.wait,{name='orderpage',landed=function(what,op) return K.PAGE_OPS[tonumber(op) or -1] or false end,redraw='MapMenu',keep=K.PLAN_HOLD})
+   if ok and w then h.wait=w;P.waits=P.waits+1 end
+  end
+  P.holds[instance]=h
+ end
+ local function wrap(menu)
+  local create,new,copy=menu.createOrderQueue,menu.buttonNewOrder,menu.copyDefaultOrderForPlanning
+  local confirm,discard=menu.buttonDefaultOrderConfirm,menu.buttonDefaultOrderDiscard
+  if type(create)~='function' or type(new)~='function' or type(copy)~='function' then return false end
+  -- the planning page createOrderQueue itself left because its planned order is not there yet: kept
+  local function keep(instance,before,results)
+   local persistent=menu.infoTablePersistentData and menu.infoTablePersistentData[instance]
+   local h=persistent and not P.off and hold_of(menu,instance)
+   if h and type(before)=='table' and before.mode=='plandefaultorder' and persistent.orderqueuemode==nil and not planned(menu) then
+    persistent.orderqueuemode=before
+    if h.copy then persistent.planneddefaultorderiscopy=true;standin(menu,instance) end
+    P.kept=P.kept+1
+   end
+   if not results[1] then error(results[2],0) end
+   return unpack(results,2,results.n)
+  end
+  menu.createOrderQueue=function(frame,mode,instance)
+   local persistent=menu.infoTablePersistentData and menu.infoTablePersistentData[instance]
+   local before=persistent and persistent.orderqueuemode
+   return keep(instance,before,(function(...) return {n=select('#',...),...} end)(pcall(create,frame,mode,instance)))
+  end
+  menu.buttonNewOrder=function(orderid,default,instance,...)
+   if default and orderid and orderid~='loop' and orderid~='TradePerform' and instance then hold(instance,{object=menu.infoSubmenuObject,at=now()}) end
+   return new(orderid,default,instance,...)
+  end
+  menu.copyDefaultOrderForPlanning=function(instance,...)
+   if instance then hold(instance,{object=menu.infoSubmenuObject,at=now(),copy=true}) end
+   local results=(function(...) return {n=select('#',...),...} end)(pcall(copy,instance,...))
+   if instance and P.holds[instance] and not P.off then standin(menu,instance) end
+   if not results[1] then error(results[2],0) end
+   return unpack(results,2,results.n)
+  end
+  if type(confirm)=='function' then menu.buttonDefaultOrderConfirm=function(instance,...) if instance then hold(instance,nil) end;return confirm(instance,...) end end
+  if type(discard)=='function' then menu.buttonDefaultOrderDiscard=function(instance,...) if instance then hold(instance,nil) end;return discard(instance,...) end end
+  return true
+ end
+ function P.wrap()
+  if P.wrapped then return end
+  for _,menu in ipairs(p.menus and p.menus() or {}) do
+   if type(menu)=='table' and menu.name=='MapMenu' and wrap(menu) then
+    P.wrapped,P.map=true,menu
+    log('ORDER_PAGE_WRAPPED menu=MapMenu')
+   end
+  end
+ end
+ return P
+end
 -- The 16 colours {r,g,b} in code order: the palette (default K.PLAYER_PALETTE), then its tints.
 function K.player_colour_list(palette)
  palette=palette or K.PLAYER_PALETTE
@@ -1236,7 +1344,8 @@ function K.session(p)
  -- Stock functions, once per Lua state (a re-arm finds the wrappers in the globals).
  local stock=env.X4LAN_UI_REPLAY_STOCK
  if not stock then
-  stock={CreateOrder=env.CreateOrder,SetOrderParam=env.SetOrderParam,RemoveOrderListParam=env.RemoveOrderListParam}
+  stock={CreateOrder=env.CreateOrder,SetOrderParam=env.SetOrderParam,RemoveOrderListParam=env.RemoveOrderListParam,
+   CopyDefaultOrderParamsForPlanning=env.CopyDefaultOrderParamsForPlanning}
   for _,name in ipairs(K.GLOBALS) do stock[name]=env[name] end
   for _,name in ipairs(K.CONVERSATION) do stock[name]=env[name] end
   env.X4LAN_UI_REPLAY_STOCK=stock
@@ -1325,12 +1434,23 @@ function K.session(p)
    end
   end
  end
- local function is_slot_ship(id)
-  local ok,text=pcall(decimal,id)
-  return ok and p.slot_ships()[text]~=nil
+ -- A ship no order of slot `slot` (default: this client's) may change (lockstep_ui_replay.h uirep_slot_ship_for, asked
+ -- through gate.ui_replay_ship_refused): another player's ship, or any ship a player holds a post on. A player's own ship
+ -- it holds no post on (on foot, standing in it docked, out in its spacesuit) takes orders as the fleet ship X4 has it then
+ -- (playtest of 7 Dec: player 1's "Remove all orders and assignments" and "Dock at" on its own ship refused while it
+ -- walked). Without the gate's answer, and in the A/B's 'before', every slot ship (the rule before).
+ local function is_slot_ship(id,slot)
+  local ok,text=true,id   -- a Lua ID or the decimal runtime ID itself
+  if not (type(id)=='string' and id:match('^%d+$')) then ok,text=pcall(decimal,id) end
+  if not ok then return false end
+  if S.order_page_off or not gate.ui_replay_ship_refused then return p.slot_ships()[text]~=nil end
+  return gate.ui_replay_ship_refused(text,slot or p.own_slot or 1)~=0
  end
  -- A course to a place in space in the stock menus (K.course_menus, native_gate_tempzone_local).
  if p.course_menus and p.menus then S.course_menus=K.course_menus{env=env,menus=p.menus,gate=gate,log=log} end
+ -- The map's orders page across the input delay (K.order_page): every slot's own clicks, on by default with the queue family.
+ -- Its redraw at the landing is the shared wait's (S.menus.wait, X4LAN_UI_MENUS: made at the end of this session).
+ if queue and p.menus then S.order_page=K.order_page{env=env,C=C,menus=p.menus,log=log,wait=function(spec) return S.menus and S.menus.wait(spec) end} end
  -- Another player's ship in the stock menus (K.other_ship_menus): greyed out on this client, read-only in the map.
  if p.slot_ships and p.own_slot and p.menus then
   S.other_ship=K.other_ship_menus{env=env,menus=p.menus,log=log,other=function(id)
@@ -1371,11 +1491,30 @@ function K.session(p)
     if is_slot_ship((...)) then return refuse(name,'slot_ship') end
     local hex,why=K.encode_call({gate.ui_replay_queue_seen(),...},n+1,ctx)
     if not hex then return refuse(name,why) end
-    if gate.ui_replay_push(op,hex)==1 then S.captured=S.captured+1;S.params_sent=(S.params_sent or 0)+1 end
+    if gate.ui_replay_push(op,hex)==1 then
+     S.captured=S.captured+1;S.params_sent=(S.params_sent or 0)+1
+     if S.menus then S.menus.param_sent(name,...) end   -- the chosen value shows at the click (X4LAN_UI_MENUS)
+    end
    end
   end
   env.SetOrderParam=param('SetOrderParam',K.OP_QUEUE_PARAM)
   env.RemoveOrderListParam=param('RemoveOrderListParam',K.OP_QUEUE_LIST)
+  -- The behaviour page's change to the behaviour a ship has (menu_map.lua copyDefaultOrderForPlanning: CreateOrder of a
+  -- planned copy, then this): the copy takes the running behaviour's parameters. Until 7 Dec the UI guard refused it (no
+  -- family had it): the copy kept the routine's own defaults, and Confirm reset the other parameters of a running mining
+  -- or trade routine. Captured with the queue family behind the copy's create, as K.OP_QUEUE_LIST with the ship alone.
+  if queue and stock.CopyDefaultOrderParamsForPlanning then
+   env.CopyDefaultOrderParamsForPlanning=function(...)
+    local name='CopyDefaultOrderParamsForPlanning'
+    if S.replaying then return stock[name](...) end
+    if S.order_page_off then return refuse(name,'order_page_off') end   -- the A/B's 'before' (op order_page 0)
+    if select('#',...)<1 then return refuse(name,'arguments') end
+    if is_slot_ship((...)) then return refuse(name,'slot_ship') end
+    local hex,why=K.encode_call({gate.ui_replay_queue_seen(),(...)},2,ctx)
+    if not hex then return refuse(name,why) end
+    if gate.ui_replay_push(K.OP_QUEUE_LIST,hex)==1 then S.captured=S.captured+1 end
+   end
+  end
  end
  -- The events family (P3): AddUITriggeredEvent and SignalObject reach MD, whose player.entity is slot 1's player. Slot 1's
  -- client captures its menus' calls and every client runs them at the apply tick (canonical: slot 1's, the others
@@ -1546,14 +1685,14 @@ function K.session(p)
     if n=='mismatch' then gate.ui_replay_fail('ui_ref_mismatch') elseif n~='gone' then gate.ui_replay_fail('ui_lua_decode') end
     return false,n
    end
-   if is_slot_ship(args[1]) then return false,'slot_ship' end
+   if is_slot_ship(args[1],slot) then return false,'slot_ship' end
    local ok,result=pcall(stock.CreateOrder,unpack(args,1,n))
    return ok,ok and 'order='..tostring(args[2]) or tostring(result)
   end
   if op==K.OP_ORDERS_CLEAR or op==K.OP_ORDERS_CLEAR2 then
    local runtime,why=gate.ui_replay_resolve(hex:sub(1,K.REF_HEX))
    if not runtime then return false,why end
-   if p.slot_ships()[runtime] then return false,'slot_ship' end
+   if is_slot_ship(runtime,slot) then return false,'slot_ship' end
    local id=env.ConvertStringTo64Bit(runtime)
    if op==K.OP_ORDERS_CLEAR then return pcall(C.RemoveAllOrders,id),'clear' end
    local flags=tonumber(hex:sub(K.REF_HEX+1,K.REF_HEX+2),16)
@@ -1610,7 +1749,8 @@ function K.session(p)
     if (slot~=1 and not p.conv_slots) or not gate.md_media_answer then gate.ui_replay_fail('ui_lua_op');return false,'op' end
     local args=K.decode_call(hex:sub(3),ctx)
     if not args or type(args[1])~='number' then gate.ui_replay_fail('ui_lua_decode');return false,'decode' end
-    if p.conv_slots and gate.conversation_owner_take(slot)~=1 then return conversation_busy(slot) end
+    -- an answer's hold is short (lockstep_conversation_owner.h 'answer'): many questions start no conversation
+    if p.conv_slots and gate.conversation_owner_take(slot,1)~=1 then return conversation_busy(slot) end
     local raised=gate.md_media_answer(args[1])==1
     return raised,raised and 'answer('..args[1]..')' or 'gone'   -- gone: the question was over, the same on every client
    end
@@ -1640,6 +1780,9 @@ function K.session(p)
      actor=okd and env.ConvertStringToLuaID(text) or actor
     end
     local okt,text=pcall(decimal,actor)
+    -- The person answers for this player: its lines sound on this player's client only (lockstep_speech_local.h
+    -- spl_conv_note; the game of 7 Dec: player 2's comm was answered on player 1's client).
+    if okt and gate.speech_conv_note then gate.speech_conv_note(text,slot) end
     -- Slot k's start: the galaxy is signalled inside slot k's scope with the generation open, so our MD cue
     -- ConversationStartSlot runs start_conversation as slot k's and its instance is slot k's (the names MD knows there:
     -- default and X4LAN_Talk, without a parameter; another is refused, the same on every client).
@@ -1675,10 +1818,16 @@ function K.session(p)
     if n=='mismatch' then gate.ui_replay_fail('ui_ref_mismatch') elseif n~='gone' then gate.ui_replay_fail('ui_lua_decode') end
     return false,n
    end
+   -- the behaviour page's copy of a ship's running behaviour takes its parameters: K.OP_QUEUE_LIST with the ship alone
+   if op==K.OP_QUEUE_LIST and n==2 and type(args[1])=='number' then
+    if is_slot_ship(args[2],slot) then return false,'slot_ship' end
+    local ok,result=pcall(stock.CopyDefaultOrderParamsForPlanning,args[2])
+    return ok,ok and 'CopyDefaultOrderParamsForPlanning' or tostring(result)
+   end
    if type(args[1])~='number' or n<4 then gate.ui_replay_fail('ui_lua_decode');return false,'decode' end
    local call={}
    for i=2,n do call[i-1]=args[i] end
-   if is_slot_ship(call[1]) then return false,'slot_ship' end
+   if is_slot_ship(call[1],slot) then return false,'slot_ship' end
    -- The order a parameter belongs to is an index of the queue (mapped to where X4 put that create) or one of X4's
    -- words for the orders outside the queue ('default', 'planneddefault': the behaviour page's order). A word stays
    -- as it is: mapped like an index it became 0, the parameter went nowhere and the planned behaviour's confirm
@@ -1891,6 +2040,17 @@ function K.session(p)
   gate.mpp_active_set(k,id)
   return 'refused:'..tostring(called and what or ok)
  end
+ -- Player 1 without an active mission, by X4's own SetActiveMission(0), unscoped, on every client at the same tick: a
+ -- continue whose save held another player's mission as X4's own active one (tools/dev/native_gate_probe.lua
+ -- continue_active). X4's call tells the HUD's mission panel, which the gate's table alone does not. Returns 'set' or why not.
+ function S.slot1_none(tick)
+  if not (missions and gate.ui_missions_run) then return 'no_missions' end
+  S.replaying=true;gate.ui_replay_bypass(1)
+  local called,ok,what=pcall(gate.ui_missions_run,1,'02'..string.rep('00',12))   -- 2: SetActiveMission, the reference of none
+  gate.ui_replay_bypass(0);S.replaying=false
+  if called and ok==1 then return 'set' end
+  return 'refused:'..tostring(called and what or ok)
+ end
  -- A slot's own copies of stock plots (tools/dev/native_gate_plot_copies.py) begin the same way in the same scope: the
  -- slot's entry is then a list {<story path or false>, '<Copy>.<Cue>', ...}; the i-th copy's signal carries k+100*i.
  function S.slot_story(tick,k,why)
@@ -1968,6 +2128,7 @@ function K.session(p)
    -- the build core draws the open station overview's node again
    if ok and tonumber(slot)==(p.own_slot or 1) and K.station_call(what) then S.applied_station=(S.applied_station or 0)+1 end
    log(string.format('UI_REPLAY_APPLIED tick=%d slot=%s op=%s result=%s what=%s',tick,slot,op,ok and 'applied' or 'refused',tostring(what)))
+   if S.menus then S.menus.applied(tonumber(slot),tonumber(op),ok,what,tick) end   -- this client's menus catch up (X4LAN_UI_MENUS)
    if tonumber(slot)==(p.own_slot or 1) then
     if not ok and K.ORDER_OPS[tonumber(op)] then S.tell_order(what) end
     if tonumber(op)==K.OP_QUEUE_PARAM or tonumber(op)==K.OP_QUEUE_LIST then S.params_applied=(S.params_applied or 0)+1 end
@@ -2494,7 +2655,9 @@ function K.session(p)
   S.wrap_order_remove()
   if S.order_drag then S.order_drag.wrap() end
   if S.course_menus then S.course_menus.wrap() end   -- Plot course to a place: the menus' toggle as X4 has it
+  if S.order_page then S.order_page.wrap() end   -- the map's orders page across the input delay
   S.apply(tick)
+  if S.menus then S.menus.frame(tick) end
   S.talk_click(tick)
   protect(tick)
   run_script(tick)
@@ -2522,6 +2685,11 @@ function K.session(p)
   for _,part in ipairs(S.extras) do extra=extra..part(tick) end   -- another core's receipt
   return receipt..fleet_rows(tick)..missions_frame(tick)..(S.trade and S.trade.frame(tick) or '')..extra
  end
+ -- This client's menus and its own clicks (X4LAN_UI_MENUS below): display only, outside the receipt.
+ if p.menus then
+  S.menus=X4LAN_UI_MENUS.session{env=env,gate=gate,log=log,menus=p.menus,own_slot=p.own_slot,catchup=p.menu_catchup,
+   replaying=function() return S.replaying end,page_owner=function() return S.order_page~=nil end,present=p.present,local_mark=p.local_mark}
+ end
  return S
 end
 
@@ -2547,6 +2715,8 @@ for _,name in ipairs({'own_station','drops_look'}) do K.SCOPED[name]=true end
 -- the activity (travel, scan, scan_longrange, seta, none: GetPlayerActivity), the autopilot (IsAutoPilotActive, the
 -- HUD's assist_autopilot icon) and flight assist. tools/dev/action_tests.py scenario modes reads it for every player.
 K.SCOPED.mode_look=true
+-- the map's orders page by its own handlers (action test orderpage): this client's own clicks, in its presentation scope
+for _,name in ipairs({'map_orders','map_page','map_behaviour','map_param','map_context','map_context_pick','map_confirm','map_discard','map_delete_all'}) do K.SCOPED[name]=true end
 K.SCOPED.hud_look=true   -- the HUD's reads (suithud, 6 Dec)
 -- ap_named (3 Dec, action test apxtalk): the autopilot of this client's own player, as ap_toggle
 K.SCOPED.ap_named=true
@@ -2602,7 +2772,9 @@ function K.station_call(what)
 end
 -- A canonical op is the probe's own call, not a person's click: a test fixture that every client's plan holds at the same
 -- tick (MD runs it on every client alike, nothing is captured).
+K.ONE_CLIENT={contain_destroy=true,contain_named=true}   -- the probe's own call like a canonical op, in one client's plan alone (a deliberate difference)
 K.CANONICAL={asteroid_find=true,sector_warp=true,cover_look=true,cover_blow=true,cover_trigger=true,panel_look=true,refit_why=true,dock_approach=true,dock_warp=true,station_blueprints=true,mis_fixture=true,mt_offer=true,gm_limit=true,slot_kill=true,slot_airlock=true,launch_stock=true,hold_stock=true,hull_set=true,marines_stock=true,abandon=true,dock_kit=true,wallet=true,probe_far=true,groups_look=true,escort_look=true,escort_front=true,inv_seed=true,inv_look=true,inv_join_state=true,inv_join_give=true,transporter_find=true,tide=true}
+K.CANONICAL.sb_kit=true   -- the station build test's fixture (K.SB_OPS)
 -- the mission sweep's and the mission bot's ops (tools/dev/mission_sweep.py, native_gate_mission_bot.lua)
 for _,name in ipairs({'gm_force','god','offers_gen'}) do K.CANONICAL[name]=true end
 -- the kill reward's and the world scene's fixtures (tools/dev/action_tests.py bounty, scene)
@@ -4041,6 +4213,271 @@ function K.faction_ships(tools)
  end
  return ships
 end
+-- ---------------------------------------------------------------------------------------------------------------------
+-- Station building and trading with its build storage as a person does it in the stock menus (scenario stationbuild of
+-- tools/dev/action_tests.py; the game of 7 Dec 2026: station building and trading with a build storage's wares).
+-- This client's own player, its own newest plot (the build family's apply names it: tools.build.session.plots), its own
+-- fixture ships of {tick,'sb_kit',SLOT} (MD StationTradeKit: construction vessel SBB<slot>, freighter SBF<slot>).
+--  {tick,'sb_kit',SLOT[,HULL,CLAY,CELLS,OWN]}: the fixture, canonical (every client's plan at the same tick).
+--  {tick,'sb_plot',KM}: the map's plot placement beside this player's ship (ReserveBuildPlot, a KM km cube), as a poll step
+--    (every 10 ticks): asked again, on another side, while no plot of this player has appeared K.SB_TRY_CALLS reads after
+--    a try (X4 answered 0 at the apply: no room there). Answers 'plot=ID' once there is one.
+--  {tick,'sb_licence'}: the map's "Buy licence" for that plot (MapMenu.buttonBuyPlot's calls in its commit scope).
+--  {tick,'sb_open'}: the station menu for that plot, as the map's "Continue" opens it.
+--  {tick,'sb_load',PLAN}: the station menu's "Load" dropdown with a plan ID (menu.dropdownLoad: the construction map).
+--  {tick,'sb_confirm'} / {tick,'sb_estimate'} / {tick,'sb_assign'}: the station menu's "Confirm module changes",
+--    "Accept Estimate" and "Assign or hire a Builder" (its own handlers, wrapped by the build core as a click's are).
+--  {tick,'sb_select'}: in the map that button opens (mode selectCV), this player's own construction vessel SBB<slot>.
+--  {tick,'sb_price',PERCENT}: the station menu's build storage price modifier: its checkbox on, then its slider.
+--  {tick,'sb_trade',WHO,PARTNER}: the trade menu in its ware exchange mode as the interact menu's "Exchange wares" opens it,
+--    between WHO ('own': this player's ship, 'freighter': SBF<slot>) and PARTNER ('storage': the plot's build storage).
+--  {tick,'sb_slide',WARE,UNITS}: that open menu's slider of WARE moved by UNITS out of the ship into the partner (negative:
+--    into the ship), the slider's own handler (menu.slidercellShipCargo, as a person's drag); answers the menu's orders.
+--  {tick,'sb_trade_confirm'} / {tick,'sb_trade_close'}: that menu's Confirm / its close.
+--  {tick,'sb_settle','off'|'on'}: test only, this client: the station menu's plan reload after a commit at once (as before
+--    the wait for X4's build storage, native_gate_ui_build_core.lua K.PLAN_SETTLE_OFF), or with the wait again.
+--  {tick,'sb_look'}: read only: the station menu (shown, holomap, the plan it shows, unconfirmed changes), the plot's
+--    station (planned sequence fingerprint and entries, modules, licence), its build storage (money, wares).
+--  {tick,'sb_trade_look'}: read only: the open trade menu (mode, ship, partner, its wares, the orders).
+--  {tick,'sb_storage'}: read only, the same on every client: every player station's build storage (money, wares, price
+--    factor, its buy offers of hull parts), sorted by code.
+K.SB_OPS={sb_settle=true,sb_kit=true,sb_plot=true,sb_licence=true,sb_open=true,sb_load=true,sb_confirm=true,sb_estimate=true,sb_assign=true,sb_select=true,
+ sb_price=true,sb_trade=true,sb_slide=true,sb_trade_confirm=true,sb_trade_close=true,sb_look=true,sb_trade_look=true,sb_storage=true}
+K.SB_TRY_CALLS=12   -- sb_plot's reads (a poll step, one every 10 ticks) before it places the plot on the next side
+K.SB={}   -- this client's own plot tries: {tries, at (the read of the try), calls, before (the newest plot then)}
+function K.sb_cdefs()
+ for _,line in ipairs({'typedef struct { float x; float y; float z; float yaw; float pitch; float roll; } UIPosRot;',
+   'typedef struct { float x; float y; float z; } Coord3D;','UniverseID GetPlayerOccupiedShipID(void);','UniverseID GetContextByClass(UniverseID componentid, const char* classname, bool includeself);',
+   'UIPosRot GetObjectPositionInSector(UniverseID objectid);','UniverseID ReserveBuildPlot(UniverseID,const char*,const char*,UIPosRot,float,float,float);',
+   'int64_t GetBuildPlotPrice(UniverseID sectorid, UIPosRot location, float x, float y, float z, const char* factionid);',
+   'int64_t GetBuildPlotPayment(UniverseID stationid, bool* positionchanged);','Coord3D GetBuildPlotSize(UniverseID stationid);',
+   'Coord3D GetBuildPlotCenterOffset(UniverseID stationid);','void PayBuildPlotSize(UniverseID stationid, Coord3D plotsize, Coord3D plotcenter);',
+   'UniverseID GetSectorControlStation(UniverseID sectorid);','size_t GetNumStationModules(UniverseID stationid, bool includeconstructions, bool includewrecks);',
+   'size_t GetNumPlannedStationModules(UniverseID defensibleid, bool includeall);','uint32_t GetNumAssignedConstructionVessels(UniverseID containerid);',
+   'float GetContainerGlobalPriceFactor(UniverseID containerid);'}) do pcall(ffi.cdef,line) end
+end
+function K.sb_digits(v) return v and (tostring(v):gsub('ULL$','')) or nil end
+function K.sb_plot_of(tools)
+ local b=tools.build
+ local plots=type(b)=='table' and type(b.session)=='table' and b.session.plots or nil
+ return type(plots)=='table' and plots[tools.own_slot or 1] or nil
+end
+-- A ship of the player faction by its fixture name (SBB<slot>, SBF<slot>), as a Lua ID, or nil.
+function K.sb_named(tools,name)
+ for _,object in ipairs(tools.env.GetContainedObjectsByOwner('player') or {}) do
+  if tools.env.GetComponentData(object,'name')==name then return object end
+ end
+end
+function K.sb_storage_of(tools,station)
+ local storage=station and tools.env.GetComponentData(tools.env.ConvertStringToLuaID(station),'buildstorage')
+ return storage and tools.env.ConvertIDTo64Bit(storage) or nil
+end
+function K.sb_wares(tools,container)
+ local cargo=container and tools.env.GetComponentData(tools.env.ConvertStringToLuaID(K.sb_digits(container)),'cargo')
+ local names={}
+ for ware,amount in pairs(type(cargo)=='table' and cargo or {}) do names[#names+1]=tostring(ware)..':'..tostring(amount) end
+ table.sort(names)
+ return #names>0 and table.concat(names,',') or '-'
+end
+-- An op's error is its answer ('error=...'), so a test run goes on past a step a session refuses or a menu lacks.
+function K.sb_call(e,tools)
+ local call=K.sb_op(e,tools)
+ return function(...)
+  local ok,result=pcall(call,...)
+  if ok then return result end
+  return 'error='..tostring(result):gsub('%s+',' '):sub(1,160)
+ end
+end
+function K.sb_op(e,tools)
+ local op,env,C=e[2],tools.env,tools.C
+ K.sb_cdefs()
+ local function menu_shown(name) local m=tools.menu(name);return m and m.shown and m or nil end
+ if op=='sb_settle' then return function()
+   if type(X4LAN_UI_BUILD_CORE)~='table' then return 'no_build_core' end
+   X4LAN_UI_BUILD_CORE.PLAN_SETTLE_OFF=e[3]=='off' or nil
+   return 'settle='..(X4LAN_UI_BUILD_CORE.PLAN_SETTLE_OFF and 'off' or 'on') end end
+ if op=='sb_kit' then return function()
+   env.AddUITriggeredEvent('X4LAN_UiReplay','StationTradeKit',{ship=tools.slot_lua(e[3]),slot=e[3],hull=e[4] or 150,clay=e[5] or 50,cells=e[6] or 100,own=e[7] or 20})
+   return 'lua' end end
+ if op=='sb_plot' then return function()
+   local st=K.SB
+   local plot=K.sb_plot_of(tools)
+   if st.tries and plot and plot~=st.before then return 'plot='..plot..' tries='..st.tries end
+   st.calls=(st.calls or 0)+1
+   if st.tries and st.calls-st.at<K.SB_TRY_CALLS then return 'waiting try='..st.tries end
+   st.before=st.before or plot or '-'
+   st.tries=(st.tries or 0)+1;st.at=st.calls
+   local ship=C.GetPlayerOccupiedShipID()
+   local sector=C.GetContextByClass(ship,'sector',false)
+   local at=C.GetObjectPositionInSector(ship)
+   local size=(e[3] or 4)*1000
+   local sides={{1,0},{-1,0},{0,1},{0,-1}}
+   local side=sides[(st.tries-1)%#sides+1]
+   local loc=ffi.new('UIPosRot')
+   loc.x=at.x+side[1]*(size/2+1500);loc.y=at.y;loc.z=at.z+side[2]*(size/2+1500)
+   local answer=C.ReserveBuildPlot(sector,'player','factory',loc,size,size,size)
+   return string.format('try=%d answer=%s sector=%s at=%.0f,%.0f,%.0f',st.tries,K.sb_digits(answer),K.sb_digits(sector),loc.x,loc.y,loc.z) end end
+ if op=='sb_licence' then return function()
+   local plot=K.sb_plot_of(tools)
+   if not plot then return 'no_plot' end
+   local id=env.ConvertStringTo64Bit(plot)
+   local sector=C.GetContextByClass(id,'sector',false)
+   local size=C.GetBuildPlotSize(id)
+   local position=C.GetObjectPositionInSector(id)
+   local moved=ffi.new('bool[1]',0)
+   local paid=tonumber(C.GetBuildPlotPayment(id,moved)) or 0
+   local full=tonumber(C.GetBuildPlotPrice(sector,position,size.x,size.y,size.z,'player')) or 0
+   local price=math.max(0,full-paid)
+   local control=C.GetSectorControlStation(sector)
+   local center=C.GetBuildPlotCenterOffset(id)
+   tools.build.session.with_scope('MapMenu.buttonBuyPlot',function()
+    if price>0 and K.sb_digits(control)~='0' then env.TransferPlayerMoneyTo(price,control) end
+    C.PayBuildPlotSize(id,size,center)
+   end)
+   return string.format('licence plot=%s price=%.0f size=%.0fx%.0fx%.0f',plot,price,size.x,size.y,size.z) end end
+ if op=='sb_open' then return function()
+   local plot=K.sb_plot_of(tools)
+   if not plot then return 'no_plot' end
+   env.OpenMenu('StationConfigurationMenu',{0,0,env.ConvertStringToLuaID(plot)},nil)
+   return 'opened plot='..plot end end
+ if op=='sb_load' then return function()
+   local m=menu_shown('StationConfigurationMenu')
+   if not m then return 'no_menu' end
+   if not m.holomap or m.holomap==0 then return 'no_holomap' end
+   m.dropdownLoad(nil,e[3])
+   return 'loaded map='..tostring(type(m.constructionplan)=='table' and #m.constructionplan)..' changes='..tostring(m.haschanges and true or false) end end
+ if op=='sb_confirm' or op=='sb_estimate' or op=='sb_assign' then return function()
+   local m=menu_shown('StationConfigurationMenu')
+   if not m then return 'no_menu' end
+   local map=type(m.constructionplan)=='table' and #m.constructionplan or -1
+   if op=='sb_confirm' then m.buttonConfirm()
+   elseif op=='sb_estimate' then m.buttonSetMoneyToEstimate()
+   else m.buttonAssignConstructionVessel() end
+   return op..' map='..map..string.format(' total=%.0f',tonumber(m.totalprice) or -1) end end
+ if op=='sb_select' then return function()
+   local m=menu_shown('MapMenu')
+   if not m then return 'no_map' end
+   if m.mode~='selectCV' then return 'mode='..tostring(m.mode) end
+   local builder=K.sb_named(tools,'SBB'..tostring(tools.own_slot or 1))
+   if not builder then return 'no_builder' end
+   m.selectCV(env.ConvertIDTo64Bit(builder))
+   return 'selected builder='..tostring(env.GetComponentData(builder,'idcode')) end end
+ if op=='sb_price' then return function()
+   local m=menu_shown('StationConfigurationMenu')
+   if not m then return 'no_menu' end
+   if not m.buildstorage or m.buildstorage==0 then return 'no_buildstorage' end
+   m.globalpricefactor=C.GetContainerGlobalPriceFactor(m.buildstorage)
+   if type(m.tradewares)~='table' then return 'no_tradewares' end
+   local wares=#m.tradewares
+   -- the ware rows of the open "Ware orders" section hold each ware's price range (the section's own read)
+   for _,ware in ipairs(m.tradewares) do
+    if not ware.minprice then ware.minprice,ware.maxprice=env.GetWareData(ware.ware,'minprice','maxprice') end
+   end
+   if m.globalpricefactor<0 then m.checkboxToggleGlobalWarePriceModifier() end
+   m.slidercellGlobalWarePriceFactor(nil,e[3])
+   return string.format('price percent=%s wares=%d before=%.2f',tostring(e[3]),wares,tonumber(m.globalpricefactor) or -9) end end
+ if op=='sb_trade' then return function()
+   local plot=K.sb_plot_of(tools)
+   local storage=K.sb_storage_of(tools,plot)
+   if not storage then return 'no_buildstorage' end
+   local ship
+   if e[3]=='own' then ship=env.ConvertStringToLuaID(K.sb_digits(C.GetPlayerOccupiedShipID()))
+   else ship=K.sb_named(tools,'SBF'..tostring(tools.own_slot or 1)) end
+   if not ship then return 'no_ship' end
+   env.OpenMenu('MapMenu',{0,0,true,nil,nil,'tradecontext',{env.ConvertStringToLuaID(K.sb_digits(storage)),ship,true}},nil)
+   return 'opened ship='..tostring(env.GetComponentData(ship,'idcode'))..' storage='..K.sb_digits(storage) end end
+ if op=='sb_slide' then return function()
+   local m=menu_shown('MapMenu')
+   if not m or m.contextMenuMode~='trade' or type(m.contextMenuData)~='table' then return 'no_trade_menu' end
+   local c=m.contextMenuData
+   local row
+   for _,w in ipairs(type(c.waredatalist)=='table' and c.waredatalist or {}) do if w.ware==e[3] then row=w end end
+   if not row then return 'no_row wares='..tostring(type(c.waredatalist)=='table' and #c.waredatalist) end
+   m.slidercellShipCargo(row.sell and row.sell.id,row.buy and row.buy.id,e[3],0,-e[4])
+   local orders={}
+   for id,amount in pairs(c.orders or {}) do if amount~=0 then orders[#orders+1]=tostring(amount) end end
+   table.sort(orders)
+   return 'slid orders='..(#orders>0 and table.concat(orders,',') or '-')..' buy='..tostring(row.buy and row.buy.amount)..' sell='..tostring(row.sell and row.sell.amount) end end
+ if op=='sb_trade_confirm' then return function()
+   local m=menu_shown('MapMenu')
+   if not m or m.contextMenuMode~='trade' then return 'no_trade_menu' end
+   m.buttonConfirmTrade()
+   return 'confirmed' end end
+ if op=='sb_trade_close' then return function()
+   local m=menu_shown('MapMenu')
+   if not m then return 'no_map' end
+   env.Helper.closeMenu(m,'close')
+   if type(m.cleanup)=='function' then m.cleanup() end
+   return 'closed' end end
+ if op=='sb_trade_look' then return function()
+   local m=menu_shown('MapMenu')
+   if not m then return 'map=closed' end
+   local c=type(m.contextMenuData)=='table' and m.contextMenuData or {}
+   local wares={}
+   for _,w in ipairs(type(c.waredatalist)=='table' and c.waredatalist or {}) do
+    wares[#wares+1]=tostring(w.ware)..':'..tostring(w.buy and w.buy.amount or '-')..'/'..tostring(w.sell and w.sell.amount or '-')
+   end
+   local orders={}
+   for id,amount in pairs(c.orders or {}) do if amount~=0 then orders[#orders+1]=tostring(amount) end end
+   return 'map=shown context='..tostring(m.contextMenuMode)..' exchange='..tostring(c.wareexchange)..' ship='..tostring(K.sb_digits(c.currentShip))..
+    ' partner='..tostring(K.sb_digits(c.component))..' wares='..(#wares>0 and table.concat(wares,',') or '-')..' orders='..(#orders>0 and table.concat(orders,',') or '-') end end
+ if op=='sb_look' then return function()
+   local parts={}
+   local m=menu_shown('StationConfigurationMenu')
+   parts[#parts+1]='menu='..(m and 'shown' or 'closed')
+   if m then
+    parts[#parts+1]='holomap='..tostring(m.holomap and m.holomap~=0 and 1 or 0)
+    parts[#parts+1]='map='..tostring(type(m.constructionplan)=='table' and #m.constructionplan or -1)
+    parts[#parts+1]='changes='..tostring(m.haschanges and true or false)
+    parts[#parts+1]=string.format('total=%.0f',tonumber(m.totalprice) or -1)
+    -- the builders the menu lists (its "Assign or hire a Builder" button is there while it lists none)
+    parts[#parts+1]='cvs='..tostring(type(m.constructionvessels)=='table' and #m.constructionvessels or -1)
+    parts[#parts+1]=string.format('factor=%.2f',tonumber(m.globalpricefactor) or -9)
+   end
+   local plot=K.sb_plot_of(tools)
+   parts[#parts+1]='plot='..tostring(plot or '-')
+   if plot then
+    local id=env.ConvertStringTo64Bit(plot)
+    local fp,count
+    if tools.gate.ui_build_planned then fp,count=tools.gate.ui_build_planned(plot) end
+    parts[#parts+1]='planned='..tostring(count)..' fp='..tostring(fp)
+    parts[#parts+1]='modules='..tonumber(C.GetNumStationModules(id,false,false))..'/'..tonumber(C.GetNumStationModules(id,true,false))
+    -- a construction vessel is assigned to the build storage (the station's own count stays 0 while it builds)
+    local storage64=K.sb_storage_of(tools,plot)
+    parts[#parts+1]='builders='..tonumber(C.GetNumAssignedConstructionVessels(id))..'/'..(storage64 and tonumber(C.GetNumAssignedConstructionVessels(storage64)) or -1)
+    local moved=ffi.new('bool[1]',0)
+    parts[#parts+1]=string.format('licence=%.0f',tonumber(C.GetBuildPlotPayment(id,moved)) or -1)
+    local storage=K.sb_storage_of(tools,plot)
+    if storage then
+     parts[#parts+1]=string.format('budget=%.0f',tonumber(env.GetComponentData(env.ConvertStringToLuaID(K.sb_digits(storage)),'money')) or -1)
+     parts[#parts+1]='stored='..K.sb_wares(tools,storage)
+    end
+   end
+   local f=K.sb_named(tools,'SBF'..tostring(tools.own_slot or 1))
+   parts[#parts+1]='freighter='..(f and K.sb_wares(tools,env.ConvertIDTo64Bit(f)) or 'none')
+   parts[#parts+1]='own='..K.sb_wares(tools,C.GetPlayerOccupiedShipID())
+   return table.concat(parts,' ') end end
+ if op=='sb_storage' then return function()
+   local rows={}
+   for _,station in ipairs(env.GetContainedStationsByOwner('player',nil,true) or {}) do
+    local code=env.GetComponentData(station,'idcode')
+    local storage=env.GetComponentData(station,'buildstorage')
+    if storage then
+     local s64=env.ConvertIDTo64Bit(storage)
+     local money=env.GetComponentData(storage,'money')
+     local buy=0
+     local price='-'
+     for _,td in ipairs(env.GetTradeList(storage) or {}) do
+      if td.isbuyoffer then buy=buy+1;if td.ware=='hullparts' then price=string.format('%.2f/%s',tonumber(td.price) or -1,tostring(td.amount)) end end
+     end
+     rows[#rows+1]=string.format('%s/budget=%.0f/factor=%.2f/buyoffers=%d/hull=%s/stored=%s',tostring(code),tonumber(money) or -1,
+      tonumber(C.GetContainerGlobalPriceFactor(s64)) or -9,buy,price,K.sb_wares(tools,s64))
+    end
+   end
+   table.sort(rows)
+   return 'storages='..#rows..(#rows>0 and ' '..table.concat(rows,' ') or '') end end
+ error('unknown station build op '..tostring(op))
+end
 function K.script(plan,start,tools)
  local by={}
  for _,e in ipairs(plan or {}) do
@@ -4084,6 +4521,10 @@ function K.script(plan,start,tools)
   elseif op=='scan_start' then call=function() return tostring(tools.gate.scan_start())..' '..tostring(tools.gate.scan_diag and tools.gate.scan_diag()) end
   -- Read-only: what X4's can-scan test finds for this client's player and its target ({tick,'scan_diag'}).
   elseif op=='scan_diag' then call=function() return tostring(tools.gate.scan_diag()) end
+  -- Read-only: this client's own long-range scan charge as its screen shows it, and what a release now decides
+  -- ({tick,'lrs_look'}: lockstep_scan_long.h scl_look); {tick,'lrs_status'}: the module's status (the last send's power).
+  elseif op=='lrs_look' then call=function() return tostring(tools.gate.scan_long_look and tools.gate.scan_long_look()) end
+  elseif op=='lrs_status' then call=function() return tostring(tools.gate.scan_long_status and tools.gate.scan_long_status()) end
   elseif op=='scan_trace' then call=function() return tostring(tools.gate.scan_trace()) end
   -- This client's scan mode on or off ({tick,'scan_mode',1|0}): the call X4's own mode switch ends in.
   elseif op=='scan_mode' then call=function()
@@ -4138,6 +4579,9 @@ function K.script(plan,start,tools)
     end
     return table.concat(parts,' ') end
   elseif op=='input' then call=function() return tools.gate.pilot_stock_inject(e[3],e[4],e[5]) end
+  -- {tick,'cursor',AXIS,VALUE}: tests without a person: this client's mouse steering output AXIS (0..2) held at VALUE, as a
+  -- mouse held off the screen's centre in steering mode gives it, until all three are 0 (gate.pilot_stock_cursor).
+  elseif op=='cursor' then call=function() return tools.gate.pilot_stock_cursor and tools.gate.pilot_stock_cursor(e[3],e[4]) end
   -- {tick,'input_local',KIND,ID,VALUE}: the same as this client's own key or mouse (pstk_local_press: X4's handler on
   -- this client, then the record as a person's input is captured), for presentation ids such as the camera's look.
   elseif op=='input_local' then call=function() return tools.gate.pilot_stock_local(e[3],e[4],e[5]) end
@@ -4161,11 +4605,11 @@ function K.script(plan,start,tools)
   -- event of this client's): that ship leaves the world (an autopilot's target gone: its "Target is invalid").
   -- Read only: {tick,'named_look',NAME[,OWNER]}: 'found' once that ship exists, else 'no_ship' (a scenario waiting for a
   -- ship another player's input makes: its runtime ID is shared some ticks after it appears, apxtalk run 20261203-184440).
-  elseif op=='ap_named' or op=='destroy_named' or op=='named_look' then call=function()
+  elseif op=='ap_named' or op=='destroy_named' or op=='named_look' or op=='contain_named' then call=function()
     for _,object in ipairs(tools.env.GetContainedObjectsByOwner(e[4] or 'terran') or {}) do
      if tools.env.GetComponentData(object,'name')==e[3] then
       if op=='named_look' then return 'found' end
-      if op=='destroy_named' then tools.env.AddUITriggeredEvent('X4LAN_UiReplay','Destroy',{ship=object});return 'lua' end
+      if op=='destroy_named' or op=='contain_named' then tools.env.AddUITriggeredEvent('X4LAN_UiReplay','Destroy',{ship=object});return 'lua' end
       local started=tools.env.StartAutoPilot(object)   -- X4's Lua answers nothing
       return 'started '..tostring(started)
      end
@@ -4395,6 +4839,8 @@ function K.script(plan,start,tools)
   --  player faction (one event per faction, K.faction_ships). A slot's own faction's blueprints:
   --  {tick,'station_blueprints',SLOT}, canonical (every client's plan): the same wares by X4's LearnBlueprint inside
   --  that slot's scope (S.slot_library), where the library is that faction's.
+  -- Station building and its build storage through the stock menus (K.SB_OPS below; scenario stationbuild).
+  elseif K.SB_OPS[op] then call=K.sb_call(e,tools)
   elseif op=='station_kit' then call=function()
     tools.env.AddUITriggeredEvent('X4LAN_UiReplay','StationKit',{ship=tools.slot_lua(e[3]),builder=e[4] and 1 or 0});return 'lua' end
   elseif op=='station_blueprints' then call=function(S)
@@ -4919,6 +5365,23 @@ function K.script(plan,start,tools)
      if type(menu)=='table' and menu.shown then names[#names+1]=tostring(menu.name) end
     end
     return 'shown='..(#names>0 and table.concat(names,',') or 'none')..' ' end
+  -- {tick,'map_focus',K}: this client's open map focuses slot K's ship, as a double-click on it in the map or in its object
+  -- list does (menu_map.lua: C.SetFocusMapComponent(holomap, component, true)): the map then follows that ship.
+  elseif op=='map_focus' then call=function()
+    local menu=tools.menu('MapMenu')
+    if not (menu and menu.holomap and menu.holomap~=0) then return 'no_map' end
+    tools.C.SetFocusMapComponent(menu.holomap,tools.slot_id(e[3]),true)
+    return 'focused' end
+  -- {tick,'hint_look'}: read only: X4's help text queue on this client (helptext.lua's __CORE_HELPTEXT_QUEUE): how many
+  -- hints wait, and the one in front (its text id, duration, the start of its text); 'none': no hint on the screen.
+  elseif op=='hint_look' then call=function()
+    local queue=tools.env.__CORE_HELPTEXT_QUEUE
+    if type(queue)~='table' or #queue==0 then return 'hints=none ' end
+    local h=queue[1]
+    local text=type(h.texts)=='table' and h.texts[1] or h.text
+    text=tostring(text or ''):sub(1,80):gsub('[%s,;=]','_')
+    return string.format('hints=%d id=%s duration=%s multi=%s text=%s ',#queue,tostring(h.textid or (type(h.textids)=='table' and h.textids[1]) or '-'),
+                         tostring(h.duration),tostring(type(h.texts)=='table'),text) end
   elseif op=='menu_close' then call=function()
     local menu=tools.menu(e[3])
     if not menu then return 'no_menu' end
@@ -5054,6 +5517,153 @@ function K.script(plan,start,tools)
      end
     end
     return 'none' end
+  -- The map's orders page of a ship (its order queue and behaviour, menu_map.lua createOrderQueue) by the page's own
+  -- handlers, as a person's clicks on it run them, in this client's presentation scope (K.SCOPED); the left panel:
+  --  {tick,'map_orders',SHIP}: the page on SHIP (a slot number or a saved ID): the map opened on the ship's information
+  --    (OpenMenu 'infomode') when it is not on screen ('opening': ask again), then its "Behaviour" tab
+  --    (buttonInfoSubMode 'orderqueue'). Answers 'page=orderqueue object=ID' once it shows it.
+  --  {tick,'map_page'}: read only: what the page shows and what the world holds: its object, planning mode, the shown
+  --    behaviour, planned behaviour and its parameters (name:value), the shown queue; the ship's own default order, planned
+  --    order, its default's parameters and queue length.
+  --  {tick,'map_behaviour',ORDERDEF}: a new behaviour from the behaviour list (buttonNewOrder(ORDERDEF, true)).
+  --  {tick,'map_param',ORDER,INDEX[,VALUE]}: the parameter's button (buttonSetOrderParam): ORDER 'default' (the behaviour the
+  --    ship has) or 'planneddefault'; no VALUE opens its list (a sector's: the context menu of sectors); VALUE: a ware, a
+  --    number, or {'id',SAVED} for a sector or an object.
+  --  {tick,'map_context'}: read only: the open context menu's mode and, for a sector list, how many and which sectors.
+  --  {tick,'map_context_pick',SAVED[,'other']}: in the open sector list, the row of that sector clicked (with 'other': the
+  --    first row that is not the parameter's value now); no such row: the map's pick of SAVED (closeContextMenu's picking).
+  --  {tick,'map_confirm'} / {tick,'map_discard'}: the planned behaviour's Confirm / Discard.
+  --  {tick,'map_delete_all'}: the queue's "Delete all" (buttonDeleteAllOrders).
+  --  {tick,'order_page',0|1}: test only (the A/B of action test orderpage): 0 turns K.order_page off on this client and
+  --    refuses its player's CopyDefaultOrderParamsForPlanning as the UI guard did before 7 Dec (the page as it was), 1 on.
+  elseif op=='order_page' then call=function()
+    local S=tools.session
+    if not S then return 'no_session' end
+    S.order_page_off=e[3]==0 or nil
+    if S.order_page then S.order_page.off=S.order_page_off end
+    return 'order_page='..(S.order_page_off and 'off' or 'on')..' module='..tostring(S.order_page~=nil) end
+  elseif op=='map_orders' then call=function()
+    local map=tools.menu('MapMenu')
+    local id=tools.ship_id(e[3])
+    if not map or not map.shown then
+     tools.env.OpenMenu('MapMenu',{0,0,true,nil,nil,'infomode',{'info',tools.env.ConvertStringToLuaID(tostring(id))}},nil)
+     return 'opening'
+    end
+    if map.infoTableMode~='info' then
+     if type(map.buttonToggleObjectList)~='function' then return 'no_toggle' end
+     map.buttonToggleObjectList('info')
+    end
+    if map.infoSubmenuObject~=id then
+     if type(map.setInfoSubmenuObjectAndRefresh)~='function' then return 'no_select' end
+     map.setInfoSubmenuObjectAndRefresh(id)
+    end
+    -- the tab's own column in the header (createOrdersMenuHeader: after the scroll icon, the four object tabs and a gap):
+    -- another column is no interactive cell, and its frame's display then fails half way (createInfoFrameRunning stays set)
+    if map.infoMode.left~='orderqueue' then map.buttonInfoSubMode('orderqueue',7,'left') end
+    return string.format('page=%s object=%s same=%s',tostring(map.infoTableMode=='info' and map.infoMode.left),(tostring(map.infoSubmenuObject):gsub('ULL$','')),tostring(map.infoSubmenuObject==id)) end
+  elseif op=='map_page' then call=function()
+    local map=tools.menu('MapMenu')
+    if not map or not map.shown then return 'page=none' end
+    local env,C=tools.env,tools.C
+    local function word(v)
+     if v==nil then return '-' end
+     if type(v)=='table' then local out={};for i,x in ipairs(v) do out[i]=word(x) end;return '['..table.concat(out,'/')..']' end
+     if type(v)=='userdata' or type(v)=='cdata' then local ok,d=pcall(env.ConvertIDTo64Bit,v);return ok and (tostring(d):gsub('ULL$','')) or tostring(v) end
+     if type(v)=='number' then return string.format('%.6g',v) end
+     return (tostring(v):gsub('[%s,;]','_'))
+    end
+    local function params(list)
+     local out={}
+     for _,q in ipairs(type(list)=='table' and list or {}) do
+      if type(q)=='table' and q.type~='internal' then out[#out+1]=tostring(q.name or '?')..':'..word(q.value) end
+     end
+     return #out>0 and table.concat(out,',') or '-'
+    end
+    local data=map.infoTableData and map.infoTableData.left or {}
+    local persistent=map.infoTablePersistentData and map.infoTablePersistentData.left or {}
+    local id=map.infoSubmenuObject
+    local parts={'page='..tostring(map.infoTableMode=='info' and map.infoMode.left),'object='..(tostring(id):gsub('ULL$','')),
+     'planning='..tostring(persistent.orderqueuemode and persistent.orderqueuemode.mode or '-')..(persistent.planneddefaultorderiscopy and '/copy' or ''),
+     'shown_default='..tostring(data.defaultorder and data.defaultorder.orderdef or '-'),
+     'shown_planned='..tostring(data.planneddefaultorder and data.planneddefaultorder.orderdef or '-'),
+     'shown_params='..params(data.planneddefaultorder and data.planneddefaultorder.params),
+     'shown_orders='..tostring(type(data.orders)=='table' and #data.orders or '-')}
+    if id and id~=0 then
+     pcall(ffi.cdef,'bool GetPlannedDefaultOrder(Order* result, UniverseID controllableid);')
+     pcall(ffi.cdef,'bool GetDefaultOrder(Order* result, UniverseID controllableid);')
+     local ok,def=pcall(function() local b=ffi.new('Order');return C.GetDefaultOrder(b,id) and ffi.string(b.orderdef) or '-' end)
+     local okp,plan=pcall(function() local b=ffi.new('Order');return C.GetPlannedDefaultOrder(b,id) and ffi.string(b.orderdef) or '-' end)
+     local lua=env.ConvertStringToLuaID((tostring(id):gsub('ULL$','')))
+     local okd,dp=pcall(env.GetOrderParams,lua,'default')
+     local okq,pp=pcall(env.GetOrderParams,lua,'planneddefault')
+     parts[#parts+1]='world_default='..(ok and def or 'err')
+     parts[#parts+1]='world_planned='..(okp and plan or 'err')
+     parts[#parts+1]='world_params='..(okd and params(dp) or 'err')
+     parts[#parts+1]='world_planned_params='..(okp and plan~='-' and okq and params(pp) or '-')
+     parts[#parts+1]='world_orders='..tostring(tonumber(C.GetNumOrders(id)))
+    end
+    return table.concat(parts,' ') end
+  elseif op=='map_behaviour' then call=function()
+    local map=tools.menu('MapMenu')
+    if not map or not map.shown then return 'no_map' end
+    local ok,why=pcall(map.buttonNewOrder,e[3],true,'left')
+    return 'clicked'..(ok and '' or ' error='..tostring(why)) end
+  elseif op=='map_param' then call=function()
+    local map=tools.menu('MapMenu')
+    if not map or not map.shown then return 'no_map' end
+    local v=e[5]
+    if type(v)=='table' then v=tools.env.ConvertStringTo64Bit((assert(tools.gate.ui_replay_saved(v[2]),'ui replay script: saved ID unresolved'))) end
+    local ok,why=pcall(map.buttonSetOrderParam,e[3],e[4],nil,v,'left')
+    return 'clicked context='..tostring(map.contextMenuMode)..(ok and '' or ' error='..tostring(why)) end
+  elseif op=='map_context' then call=function()
+    local map=tools.menu('MapMenu')
+    if not map or not map.shown then return 'no_map' end
+    local d=type(map.contextMenuData)=='table' and map.contextMenuData or {}
+    local list={}
+    for i,sector in ipairs(type(d.sectors)=='table' and d.sectors or {}) do if i<=6 then list[#list+1]=(tostring(sector):gsub('ULL$','')) end end
+    return 'context='..tostring(map.contextMenuMode)..' order='..tostring(d.order)..' param='..tostring(d.param)..' sectors='..
+     tostring(type(d.sectors)=='table' and #d.sectors or '-')..(#list>0 and ' first='..table.concat(list,'/') or '') end
+  elseif op=='map_context_pick' then call=function()
+    local map=tools.menu('MapMenu')
+    if not map or not map.shown or map.contextMenuMode~='set_orderparam_sector' then return 'no_list' end
+    local d,env=map.contextMenuData,tools.env
+    local function dec(v) return (tostring(v):gsub('ULL$','')) end
+    local want=tools.gate.ui_replay_saved(e[3])
+    local now='-'   -- the parameter's value as the page has it (what 'other' must not be)
+    local data=map.infoTableData and map.infoTableData[d.instance or 'left'] or {}
+    local order=d.order=='default' and data.defaultorder or data.planneddefaultorder
+    local q=order and type(order.params)=='table' and order.params[d.param]
+    if q and q.value then local ok,v=pcall(env.ConvertIDTo64Bit,q.value);now=ok and dec(v) or '-' end
+    local pick=nil
+    for _,sector in ipairs(d.sectors or {}) do
+     if e[4]=='other' then if not pick and dec(sector)~=now then pick=sector end
+     elseif want and dec(sector)==want then pick=sector end
+    end
+    -- a person's click on a row (or a pick on the map) has the cursor there: the map's picking flag is not a scripted
+    -- click's (set, closeContextMenu would set the sector under the map's cursor after the row's, run ob1c)
+    map.picking=nil
+    if pick then   -- the list's row, as its onClick runs
+     local ok,why=pcall(map.buttonSetOrderParam,d.order,d.param,d.index,pick,d.instance or 'left')
+     return 'picked='..dec(pick)..' via=list sectors='..#(d.sectors or {})..' was='..now..(ok and '' or ' error='..tostring(why))
+    end
+    -- no such row (the list holds the sectors whose resources the player discovered): the map's pick of the sector, as
+    -- closeContextMenu's picking branch runs it (SetOrderParam, the event, the redraw)
+    if not want then return 'empty sectors='..#(d.sectors or {}) end
+    local lua=env.ConvertStringToLuaID(want)
+    local ok,why=pcall(function()
+     map.mode='orderparam_sector'
+     env.SetOrderParam(env.ConvertStringTo64Bit(dec(map.infoSubmenuObject)),d.order,d.param,d.index,lua)
+     env.AddUITriggeredEvent(map.name,map.contextMenuMode,lua)
+     map.refreshInfoFrame()
+     map.closeContextMenu()
+    end)
+    return 'picked='..want..' via=map sectors='..#(d.sectors or {})..' was='..now..(ok and '' or ' error='..tostring(why)) end
+  elseif op=='map_confirm' or op=='map_discard' or op=='map_delete_all' then call=function()
+    local map=tools.menu('MapMenu')
+    if not map or not map.shown then return 'no_map' end
+    local name=({map_confirm='buttonDefaultOrderConfirm',map_discard='buttonDefaultOrderDiscard',map_delete_all='buttonDeleteAllOrders'})[op]
+    local ok,why=pcall(map[name],'left')
+    return 'clicked '..name..(ok and '' or ' error='..tostring(why)) end
   -- A ship's people, as the map's crew page and the personnel page change them (SHIP: a slot number or a saved ID):
   --  {tick,'crew_fire',SHIP[,ROLE]}: "Fire" on the first crew member (of that role): RemovePerson.
   --  {tick,'captain_fire',SHIP}: "Fire" on the ship's pilot: the entity's signal npc__control_dismissed.
@@ -5083,6 +5693,19 @@ function K.script(plan,start,tools)
   -- Read only: {tick,'ship_look',SHIP}: a slot's ship (a number) or a saved one: tools.ship_look (owner, pilot, docked,
   -- place, order queue, default order, people, hull, shield, commander, subordinates, name).
   elseif op=='ship_look' then call=function() return tools.ship_look(e[3]) end
+  -- Read only: {tick,'flight_look',k}: slot k's ship's motion as X4 has it: speed, target speed and the docking states
+  -- (the undock's end: does anything of X4's still hold the ship, and when does it let go).
+  elseif op=='flight_look' then call=function()
+    local env=tools.env
+    local okk,ship=pcall(tools.slot_lua,tonumber(e[3]) or 1)
+    if not okk or not ship then return 'ship=none' end
+    local out={}
+    for _,key in ipairs({'speed','targetspeed','maxspeed','isdocked','isdocking','isundocking','assignedpilot'}) do
+      local ok,v=pcall(env.GetComponentData,ship,key)
+      out[#out+1]=key..'='..(ok and tostring(v) or 'err')
+    end
+    return table.concat(out,' ')
+  end
   -- Read only: {tick,'explore_look',k}: slot k's ship's sector as this client's faction view has it (scenario 'explore':
   -- what X4 shows for an exploring player, compared between player 1 and player 2): the sector's macro, whether the
   -- sector, its zone and cluster are known, its name as the HUD and the map give it ('Unknown Sector' when not known), and its
@@ -5333,6 +5956,10 @@ function K.script(plan,start,tools)
   -- Test cheat (MD God, canonical): {tick,'god',SLOT}: that slot's ship cannot lose its hull (X4's own minimum hull, 100 %).
   elseif op=='god' then call=function()
     tools.env.AddUITriggeredEvent('X4LAN_UiReplay','God',{ship=tools.slot_lua(e[3])});return 'lua' end
+  -- Test only (MD Destroy; a deliberate one-client difference): {tick,'contain_destroy',SAVED}: that ship gone, on the
+  -- clients whose plan holds it (one of them: their worlds part there). {tick,'contain_named',NAME,OWNER}: the same by name.
+  elseif op=='contain_destroy' then call=function()
+    tools.env.AddUITriggeredEvent('X4LAN_UiReplay','Destroy',{ship=tools.saved_lua(e[3])});return 'lua' end
   elseif op=='hull_set' then call=function()
     local lua=type(e[3])=='number' and tools.slot_lua(e[3]) or tools.saved_lua(e[3])
     tools.env.AddUITriggeredEvent('X4LAN_UiReplay','Hull',{ship=lua,percent=e[4]});return 'lua' end
@@ -5388,7 +6015,7 @@ function K.script(plan,start,tools)
   elseif op=='hostile' then call=function()
     -- macros travel without 'ship_'/'cluster_' and '_macro' (MD puts them back), defaults not at all
     local function short(m) return type(m)=='string' and (m:gsub('^ship_',''):gsub('^cluster_',''):gsub('_macro$','')) or m end
-    local t={n=tools.slot_lua(e[3])}
+    local t={n=type(e[3])=='number' and tools.slot_lua(e[3]) or tools.saved_lua(e[3])}   -- SLOT: a slot, or a saved ID
     if type(e[4])=='string' and e[4]~='' then t.a=e[4] end   -- no NAME: the ships keep X4's own names
     if e[5] and e[5]~='xenon' then t.f=e[5] end
     if e[6] and short(e[6])~='xen_s_fighter_02_a' then t.m=short(e[6]) end
@@ -5574,6 +6201,43 @@ function K.script(plan,start,tools)
   -- Read only (scenario provoke --police): {tick,'rel_look',FACTION}: this client's player faction's relation to FACTION
   -- (X4's UI value, -30..30; inside the presentation scope a player's own company in factions mode).
   elseif op=='rel_look' then call=function() return 'rel='..tostring(tools.env.GetUIRelation(e[3]))..' ' end
+  -- {tick,'scan_menu',NAME[,OWNER]}: the interact menu's Scan of a ship, as a right click on it offers it in scan mode
+  -- (menu_interactmenu.lua: GetCompSlotPlayerActions on the ship's slot, the action of type 'scan', and the menu's
+  -- buttonPerformPlayerAction: PerformCompSlotPlayerAction). The ship by its name, as target_named. The connections are
+  -- tried in turn as the menu gets them (its own 'connectionui', the engine's empty one); the answer names the one used.
+  elseif op=='scan_menu' then call=function()
+    local C,env=tools.C,tools.env
+    for _,d in ipairs({'typedef struct { uint32_t id; const char* text; const char* type; bool ispossible; bool istobedisplayed; } UIAction;',
+      'typedef struct { UniverseID component; const char* connection; } UIComponentSlot;',
+      'uint32_t GetNumCompSlotPlayerActions(UIComponentSlot compslot);',
+      'uint32_t GetCompSlotPlayerActions(UIAction* result, uint32_t resultlen, UIComponentSlot compslot);',
+      'bool PerformCompSlotPlayerAction(UIComponentSlot compslot, uint32_t actionid);'}) do pcall(ffi.cdef,d) end
+    local ship
+    for _,object in ipairs(env.GetContainedObjectsByOwner(e[4] or 'terran') or {}) do
+     if env.GetComponentData(object,'name')==e[3] then ship=env.ConvertIDTo64Bit(object);break end
+    end
+    if not ship then return 'no_ship' end
+    local seen={}
+    for _,name in ipairs({'connectionui',''}) do
+     local keep=ffi.new('char[?]',#name+1,name)
+     local slot=ffi.new('UIComponentSlot');slot.component=ship;slot.connection=keep
+     local n=tonumber(C.GetNumCompSlotPlayerActions(slot)) or 0
+     if n>0 then
+      local buf=ffi.new('UIAction[?]',n)
+      n=tonumber(C.GetCompSlotPlayerActions(buf,n,slot)) or 0
+      for i=0,n-1 do
+       local kind=buf[i].type~=nil and ffi.string(buf[i].type) or ''
+       seen[#seen+1]=kind..(buf[i].ispossible and '+' or '-')
+       if kind=='scan' then
+        local id,possible=buf[i].id,buf[i].ispossible
+        local done=C.PerformCompSlotPlayerAction(slot,id)
+        return 'performed='..tostring(done)..' possible='..tostring(possible)..' connection='..(name=='' and '-' or name)..
+         ' ship='..(tostring(ship):gsub('ULL$',''))..' actions='..table.concat(seen,',')
+       end
+      end
+     end
+    end
+    return 'no_scan_action actions='..(#seen>0 and table.concat(seen,',') or '-') end
   elseif op=='target_named' then call=function()
     for _,object in ipairs(tools.env.GetContainedObjectsByOwner(e[4] or 'terran') or {}) do
      if tools.env.GetComponentData(object,'name')==e[3] then
@@ -5683,6 +6347,76 @@ function K.script(plan,start,tools)
   --     slot's ship, or a saved ID) as its attacker with every marine of every tier aboard it, the start. Whoever makes it:
   --     the pilot, or a player at a post or on foot (a menu call, no flight input).
   --   {tick,'board_look',NAME,FACTION}: read only, the operation's phase for the player faction ('none'), the target's owner.
+  -- The boarding menu as a person uses it (playtest 7 Dec: the right-click board menu was suspected of a desync), by the
+  -- stock menus' own handlers, in this client's presentation scope as a click:
+  --   {tick,'board_menu','open',NAME,FACTION,SHIP}: the map, the interact menu on the ship called NAME of FACTION with SHIP
+  --     (a slot number or a saved ID) selected (Helper.openInteractMenu, the map's right click), its "Board" entry
+  --     (InteractMenu.buttonBoard: the map's boarding context). Answers the interact menu's rows and the map's context.
+  --   {tick,'board_menu','risk',R1,R2}: the context's two risk dropdowns (dropdownBoardingSetRisk; 'verylow'..'veryhigh').
+  --   {tick,'board_menu','marines'}: every listed ship's marines of every tier assigned (slidercellBoardingAssignedMarines).
+  --   {tick,'board_menu','cancel'}: the context's Cancel (closeContextMenu), then the map closed as Escape closes it.
+  --   {tick,'board_menu','confirm'}: the context's Start (buttonUpdateBoardingOperation), then the map closed.
+  elseif op=='board_menu' then call=function()
+    local env,H=tools.env,tools.env.Helper
+    local what=e[3]
+    if what=='open' then
+     local target
+     for _,object in ipairs(env.GetContainedObjectsByOwner(e[5]) or {}) do
+      if env.GetComponentData(object,'name')==e[4] then target=object end
+     end
+     if not target then return 'no_target' end
+     local map=tools.menu('MapMenu')
+     if not map or not map.shown then env.OpenMenu('MapMenu',{0,0,true},nil);map=tools.menu('MapMenu') end
+     if not map or not map.shown then return 'map_not_shown' end
+     local ok,why=pcall(H.openInteractMenu,map,{component=env.ConvertIDTo64Bit(target),playerships={tools.ship_id(e[6])},otherobjects={},playerdeployables={},componentmissions={}})
+     if not ok then return 'interact_failed '..tostring(why) end
+     local menu=tools.menu('InteractMenu')
+     if not menu or type(menu.actions)~='table' then return 'no_interact_menu' end
+     local types={}
+     for section,list in pairs(menu.actions) do for _,entry in ipairs(list) do types[#types+1]=tostring(entry.type) end end
+     table.sort(types)
+     for _,list in pairs(menu.actions) do
+      for _,entry in ipairs(list) do
+       if entry.type=='board' and type(entry.script)=='function' then
+        local okb,whyb=pcall(entry.script)
+        map=tools.menu('MapMenu')
+        return 'board active='..tostring(entry.active)..(okb and '' or ' error='..tostring(whyb))..' context='..tostring(map and map.contextMenuMode)..
+         ' entries='..table.concat(types,',')
+       end
+      end
+     end
+     return 'no_board_entry entries='..table.concat(types,',')
+    end
+    local map=tools.menu('MapMenu')
+    if not map or not map.shown then return 'map_not_shown' end
+    local data=map.boardingData
+    if type(data)~='table' then return 'no_boarding_data context='..tostring(map.contextMenuMode) end
+    if what=='risk' then
+     map.dropdownBoardingSetRisk(e[4],1);map.dropdownBoardingSetRisk(e[5],2)
+     return 'risk='..tostring(data.risk1)..'/'..tostring(data.risk2)
+    elseif what=='marines' then
+     local n=0
+     for _,ship in ipairs(data.ships or {}) do
+      local d=data.shipdata and data.shipdata[ship]
+      for _,level in ipairs(data.marinelevels or {}) do
+       local have=d and d.marines and d.marines[level.skilllevel] or 0
+       if have>0 then map.slidercellBoardingAssignedMarines(ship,level.skilllevel,have);n=n+have end
+      end
+     end
+     return 'assigned='..n..' ships='..#(data.ships or {})
+    elseif what=='cancel' or what=='confirm' then
+     local active=false
+     if what=='confirm' then
+      pcall(ffi.cdef,'bool IsDefensibleBeingBoardedBy(UniverseID defensibleid, const char* factionid);')
+      active=tools.C.IsDefensibleBeingBoardedBy(data.target,'player')
+      map.buttonUpdateBoardingOperation(active)
+     end
+     map.closeContextMenu()
+     H.closeMenu(map,'close')
+     if type(map.cleanup)=='function' then map.cleanup() end
+     return what..(what=='confirm' and ' already='..tostring(active) or '')
+    end
+    return 'unknown '..tostring(what) end
   elseif op=='board_start' or op=='board_look' then call=function()
     for _,line in ipairs({'typedef struct { const char* name; int32_t skilllevel; uint32_t amount; } RoleTierData;',
       'uint32_t GetRoleTiers2(RoleTierData* result, uint32_t resultlen, UniverseID controllableid, const char* role, bool includearriving);',
@@ -6280,6 +7014,13 @@ function K.script(plan,start,tools)
   elseif op=='where' then call=function()
     local pos=tools.C.GetObjectPositionInSector(tools.saved_id(e[3]))
     return string.format('%.0f,%.0f,%.0f/%.0f',pos.x,pos.y,pos.z,math.deg(pos.yaw)) end
+  -- {tick,'comm_object',SAVED}: the interact menu's Comm on a saved object from anywhere (menu_interactmenu.lua buttonComm:
+  -- the first of Helper.getSuitableControlEntities, the object as the conversation's parameter).
+  elseif op=='comm_object' then call=function()
+    local id=tools.saved_id(e[3])
+    local entities=tools.env.Helper and tools.env.Helper.getSuitableControlEntities(id,true) or {}
+    if not entities[1] then error('ui replay script: nobody to comm on '..tostring(e[3])) end
+    tools.env.StartConversationFromMenu('default',entities[1],id);return tostring(entities[1]) end
   elseif op=='hire_talk' then call=function()
     for _,npc in ipairs(tools.env.GetNPCs(tools.saved_id(e[3])) or {}) do
      local fee=tools.env.GetNPCBlackboard(npc,'$HiringFee')
@@ -6596,6 +7337,7 @@ function K.script(plan,start,tools)
     local _,who=pcall(function() return tostring(tools.C.GetPlayerID()) end)
     local item=(tools.env.GetPlayerInventory() or {})[e[3]]
     return 'player='..tostring(who)..' '..tostring(e[3])..'='..tostring(item and item.amount or 0) end
+  elseif X4LAN_UI_MENUS and X4LAN_UI_MENUS.SCRIPT_OPS[op] then call=X4LAN_UI_MENUS.script_call(e,tools,by,at)   -- menu latency (a many-tick op)
   elseif X4LAN_UI_TRADE and X4LAN_UI_TRADE.SCRIPT_OPS[op] then call=X4LAN_UI_TRADE.script_call(e,tools)   -- the trade family's ops
   elseif X4LAN_UI_FACTION and X4LAN_UI_FACTION.SCRIPT_OPS[op] then call=X4LAN_UI_FACTION.script_call(e,tools)   -- the faction family's ops
   elseif X4LAN_UI_INVENTORY_CORE and X4LAN_UI_INVENTORY_CORE.SCRIPT_OPS[op] then call=X4LAN_UI_INVENTORY_CORE.script_call(e,tools)   -- the inventory family's
@@ -6614,6 +7356,7 @@ function K.script(plan,start,tools)
   elseif X4LAN_RELEASE_CHECK and X4LAN_RELEASE_CHECK.SCRIPT_OPS[op] then call=X4LAN_RELEASE_CHECK.script_call(e,tools)   -- tools/dev/release_check.py's ops
   else error('unknown ui replay script op '..tostring(op)) end
   by[at]=by[at] or {};by[at][#by[at]+1]={op=op,call=call,scoped=K.SCOPED[op] or (X4LAN_RELEASE_CHECK and X4LAN_RELEASE_CHECK.SCOPED[op]) or nil,canonical=K.CANONICAL[op] or nil}
+  if K.ONE_CLIENT[op] then by[at][#by[at]].canonical=true end
   local own=X4LAN_MISSION_BOT and X4LAN_MISSION_BOT.ops and X4LAN_MISSION_BOT.ops[op]   -- the bot's ops say their own frame
   if own then
    local entry=by[at][#by[at]]
@@ -6725,7 +7468,7 @@ end
 function T.attach(S,p,refuse)
  local gate,C,env,log=p.gate,p.C,p.env,p.log
  local K=X4LAN_UI_REPLAY_CORE
- local R={captured=0,applied=0,skipped=0,refused=0,view=0}
+ local R={captured=0,applied=0,skipped=0,refused=0,view=0,exchange_shown=0}
  local stock=S.stock
  for _,name in ipairs(T.GLOBALS) do if stock[name]==nil then stock[name]=env[name] end end
  for _,name in ipairs({'GetPlayerMoney','GetTradeShipList'}) do if stock[name]==nil then stock[name]=env[name] end end
@@ -6765,8 +7508,16 @@ function T.attach(S,p,refuse)
   if stock[name] then
    local prev=name=='SignalObject' and signal_prev or stock[name]
    env[name]=function(...)
+    -- the exchange menu's own read again (T.exchange_refresh): the modes it sets are on everywhere already
+    if name=='SetVirtualCargoMode' and R.vcargo_quiet then return end
     if S.replaying or gate.ui_replay_local()~=1 then return prev(...) end
     local args,n={...},select('#',...)
+    if name=='SetVirtualCargoMode' then   -- the mode an exchange menu waits for (T.exchange_wait), once it is sent
+     local sent=R.captured
+     capture(id,name,args,n)
+     if args[2] and R.captured>sent then T.exchange_wait(R,S,p) end
+     return
+    end
     if name=='SignalObject' then
      if not T.SIGNALS[args[2]] then return prev(...) end
      args[1]=nil   -- the player entity: the apply names X4's own
@@ -6905,6 +7656,59 @@ function T.attach(S,p,refuse)
   return '|'..text
  end
  return R
+end
+-- The trade menu in its ware exchange mode (the interact menu's "Exchange wares", the dock menu's, the map's), the game of 7
+-- Dec 2026: "trading with a build storage's wares" (player 2 opened the exchange with its build storage three times and
+-- confirmed nothing). The exchange's wares are X4's player's list GetWareExchangeTradeList(ship, partner) [F 9.00: Lua
+-- 0x2b0750 -> 0x72e920], made of both containers' virtual cargo (container+0x710, read by 0x400210), which exists only
+-- while SetVirtualCargoMode is on for them. The menu sets the mode on both and reads the list at once
+-- (menu_map.lua initTradeContextData). In a session the mode is this family's call: it is on for every client at the
+-- apply, a few ticks after the menu read the list. So the menu read an empty list and showed nothing to exchange, for
+-- every player and every partner (the scripted exchange test waited for the apply before it read the list). Now the
+-- menu's modes are a wait of the replay core's shared menu waits (X4LAN_UI_MENUS U.wait, opened at their capture: one
+-- per open, as many modes as it sent): once they have run here, the open exchange menu reads its data again and draws
+-- again, as its own ship dropdown does (dropdownShip: initTradeContextData, createContextFrame) and as its open sizes it:
+-- once per open, before an amount is set. Display only: the modes it asks for again are on already (not sent again),
+-- what reaches the game is the menu's Confirm as before. Row UI_TRADE_EXCHANGE_SHOWN (the wares it now lists).
+T.EXCHANGE_KEEP=10
+function T.exchange_wait(R,S,p)
+ local U=S.menus
+ if not (U and U.wait) then return end
+ local w=R.exchange_wait
+ if w and w.x.state=='sent' and w.tick==U.tick then w.need=w.need+1;return end   -- the same open's other container
+ w={need=1,seen=0,tick=U.tick}
+ w.x=U.wait{name='exchange',keep=T.EXCHANGE_KEEP,
+  landed=function(what) if tostring(what):find('^SetVirtualCargoMode') then w.seen=w.seen+1 end;return w.seen>=w.need end,
+  redraw=function() T.exchange_redraw(R,S,p) end}
+ R.exchange_wait=w
+end
+function T.exchange_redraw(R,S,p)
+ local env=p.env
+ local menu
+ for _,m in ipairs(type(env.Menus)=='table' and env.Menus or {}) do
+  if type(m)=='table' and m.name=='MapMenu' and m.shown and m.contextMenuMode=='trade' then menu=m end
+ end
+ local c=menu and type(menu.contextMenuData)=='table' and menu.contextMenuData or nil
+ if not c or not c.wareexchange or c.x4lan_exchange_read then return end
+ for _,amount in pairs(type(c.orders)=='table' and c.orders or {}) do if amount~=0 then return end end
+ c.x4lan_exchange_read=true
+ local before=type(c.waredatalist)=='table' and #c.waredatalist or -1
+ local function refresh()
+  local numwarerows,numinforows=menu.initTradeContextData()
+  menu.updateTradeContextDimensions(numwarerows,numinforows)
+  local H=env.Helper
+  local height=menu.tradeContext.shipheight+menu.tradeContext.buttonheight+H.borderSize
+  c.tradeModeHeight=height
+  local y=c.yoffset
+  if y and y+height>H.viewHeight-H.frameBorder then y=math.max(H.frameBorder,H.viewHeight-height-H.frameBorder) end
+  menu.createContextFrame(menu.tradeContext.width,height,nil,y)
+ end
+ R.vcargo_quiet=true
+ local ok,why=pcall(refresh)
+ R.vcargo_quiet=false
+ R.exchange_shown=R.exchange_shown+1
+ p.log(string.format('UI_TRADE_EXCHANGE_SHOWN tick=%s wares=%s/%s ok=%s%s',tostring(S.menus and S.menus.tick),tostring(before),
+  tostring(type(c.waredatalist)=='table' and #c.waredatalist or -1),tostring(ok),ok and '' or ' why='..tostring(why):sub(1,120)))
 end
 -- Scripted use for runs without people (native_gate_ui_replay_script): the stock entries as the menus call them, captured as
 -- a person's click is. A ship argument is a slot number or a saved ID; without one, this client's own slot ship.
@@ -8001,4 +8805,572 @@ if op=='rp_sound' then return function() return RC.render_sound(tools,e[3]) end 
   tools.env.AddUITriggeredEvent('X4LAN_UiReplay','RenderField',{ship=tools.slot_lua(e[3]),slot=e[3],m=tonumber(e[4]) or 20000,stage=tostring(e[5] or '-')})
   return 'lua' end end
  error('unknown release check op '..tostring(op))
+end
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- Menu latency (native_gate_ui_menu_catchup, a session default; the 0.26.3 playtest of 7 Dec: the menus were slow to
+-- answer, and a ware chosen in a popup was slow to show). A menu's world-changing call is an input of this client's slot:
+-- every client makes it at the apply tick, the input delay D after the click (K.session's wrappers). The stock menus read
+-- the world back right after the call and draw it; in a session that read is the world from before the click, and most
+-- panels are not drawn again until something else asks: the map's ship information and behaviour pages never by
+-- themselves, its object list every 2 s. So a click showed its result only at the player's next click (the friend's game:
+-- a mining routine chosen twice, its ware basket shown late). Measured live with tools/dev/action_tests.py menulat
+-- (docs/PLAYERS.md "Menu latency"). Here, on each client for its own player's clicks only, display only: nothing of it
+-- reaches the game, the inputs or the digest.
+--  catch-up  when a record of this client's own slot has run at its apply (applied or refused), the open menus that show
+--            the world are drawn again in that frame by their own refresh: the map's left panel (refreshIF, taken in its
+--            own onUpdate, never while a slider or drop-down of it is held: noupdate), its right panel (refreshInfoFrame2),
+--            the dock menu (its refresh). An event of the events family (SignalObject: a mission's accept) reaches MD at
+--            its apply and what MD makes shows a moment later: drawn again M.AGAIN ticks after too.
+--  the plan  the behaviour page: a new default behaviour (buttonNewOrder with default) makes the planned order; the stock
+--            page reads it back at once and, finding none yet, leaves its planning mode, so the choice was lost from view.
+--            The page's planning mode is set again once the page reads the planned order (its creation landed). Where the
+--            orders page module K.order_page is armed (contrib/ferrite-orderbtn), it owns this and keeps the planning page
+--            during the delay itself; this part then stands aside.
+--  params    an order parameter a person chose (SetOrderParam, RemoveOrderListParam on a ware or a ware list) shows at the
+--            click: until its record has run here, GetOrderParams answers this client's menus (a local phase of its UI)
+--            with the chosen value laid over the world's. The record's apply ends it, applied or refused, and the
+--            catch-up draws the world's value: a refused choice is corrected in view. Anything else waits for its apply.
+-- What stays: the world change itself shows D steps after the click on the clicking client, as on every other client at
+-- the same step; the chosen ware and the menus' own state (tabs, selections, popups) show at once.
+X4LAN_UI_MENUS={}
+local M=X4LAN_UI_MENUS
+M.AGAIN=15            -- ticks: a second draw after an events-family record (MD's own reaction)
+M.PARAM_KEEP=10       -- seconds: a chosen value whose record never ran here (a dropped queue) stops being shown
+M.PLAN_KEEP=10        -- seconds the behaviour page waits for its planned order
+M.LANDED_MAX=32
+M.WAIT_KEEP=10        -- seconds a page waits for its own call before it is drawn anyway
+-- The other stock menus that read the world back after their own calls (a sweep of 9.00's menus, 7 Dec) and how each is
+-- drawn again: 'field' = their own refresh field, which their onUpdate takes (the dock menu, research, diplomacy,
+-- terraforming); a function name = called after their own onUpdate (the player information: rules, accounts, standing
+-- orders, themes, personnel; crafting). The map has its own part (wrap_map).
+M.CATCHUP={DockedMenu='field',ResearchMenu='field',DiplomacyMenu='field',TerraformingMenu='field',PlayerInfoMenu='refreshInfoFrame',
+ CraftingMenu='refreshInfoFrame'}
+M.STATUS_EVERY=1800
+-- An object's runtime ID as decimal digits, from a number, a 64-bit cdata, a Lua ID or a string; nil for anything else.
+function M.id_text(env,x)
+ local kind=type(x)
+ if kind=='number' then return string.format('%.0f',x) end
+ if kind=='string' then
+  if x:match('^%d+$') then return x end
+  local ok,v=pcall(env.ConvertStringTo64Bit,x)
+  x,kind=ok and v or nil,ok and type(v) or 'nil'
+  if kind=='number' then return string.format('%.0f',x) end
+ end
+ local ok,v=true,x
+ if kind~='cdata' then ok,v=pcall(env.ConvertIDTo64Bit,x) end
+ if not ok or v==nil then return nil end
+ if type(v)=='number' then return string.format('%.0f',v) end
+ local text=(tostring(v):gsub('ULL$',''))
+ return text:match('^%d+$') and text or nil
+end
+-- The parameters whose chosen value is shown at the click: a ware, a list of wares (the behaviours' ware baskets).
+function M.predictable(prm)
+ if type(prm)~='table' then return false end
+ if prm.type=='ware' then return true end
+ return prm.type=='list' and type(prm.inputparams)=='table' and prm.inputparams.type=='ware'
+end
+-- One chosen value laid over a parameter of GetOrderParams' answer, as the call will set it (X4's list semantics: a set
+-- without an index appends, with one replaces; a remove takes that entry out).
+function M.lay(prm,e)
+ if prm.type=='list' then
+  if type(prm.value)~='table' then prm.value={} end
+  if e.remove then
+   if e.index and prm.value[e.index]~=nil then table.remove(prm.value,e.index) end
+  elseif e.index then prm.value[e.index]=e.value
+  else prm.value[#prm.value+1]=e.value end
+ elseif not e.remove then prm.value=e.value end
+end
+-- Lays the live chosen values of one object's order over a GetOrderParams answer; returns how many.
+function M.lay_over(pending,params,o,order)
+ local n=0
+ for _,e in ipairs(pending) do
+  if e.o==o and e.order==order and e.param and M.predictable(params[e.param]) and (e.remove or type(e.value)=='string') then
+   M.lay(params[e.param],e)
+   n=n+1
+  end
+ end
+ return n
+end
+-- p: env (the menus' globals), gate, log, menus() (Menus), own_slot, catchup (true: on), replaying() (the apply runs),
+-- page_owner() (true: the orders page module K.order_page is armed and keeps the behaviour page's planning mode itself;
+-- the plan part here then stands aside: one mechanism per job), present(on) and local_mark(0|1) (a page's own functions
+-- run as a person's click: U.wait).
+function M.session(p)
+ local env,gate,log=p.env,p.gate,p.log
+ local own=p.own_slot or 1
+ local U={on=p.catchup and true or false,own_applied=0,landed={},pending={},draws=0,docked_draws=0,shown=0,plans=0,replans=0,
+  sent=0,expired=0,errors=0,status_at=0,waits={},waited=0,ask={}}
+ local function now() return env.GetCurRealTime and env.GetCurRealTime() or 0 end
+ local function menu_of(name)
+  for _,m in ipairs(p.menus and p.menus() or {}) do if type(m)=='table' and m.name==name then return m end end
+ end
+ U.menu_of=menu_of
+ local wrap_map   -- below: the map's catch-up draw (the waits ask it too)
+ -- S.apply: each record of a batch, every slot's; this client's own slot's are what its menus wait for.
+ local function wait_landed(slot,op,ok,w,tick)
+  for _,x in ipairs(U.waits) do
+   if x.state=='sent' and tick>x.tick and (slot==own or x.any) then
+    local hit
+    if type(x.landed)=='function' then local okm,v=pcall(x.landed,w,op,ok,tick,slot);hit=okm and v
+    else hit=(x.landed==nil or w:find(x.landed)~=nil) and (x.key==nil or w:find(x.key,1,true)~=nil) end
+    if hit then x.state,x.landed_at,x.ok,x.slot=x.after and 'landed' or 'drawn',tick,ok,slot end
+   end
+  end
+ end
+ function U.applied(slot,op,ok,what,tick)
+  if slot~=own then
+   if #U.waits>0 then wait_landed(slot,op,ok,tostring(what),tick) end   -- a wait for any player's call (any=true)
+   return
+  end
+  local w=tostring(what)
+  -- the oldest chosen value is this record's (its apply ran here, applied or refused); other calls of the queue ops (the
+  -- planning copy's parameters) are not chosen values
+  if (op==K.OP_QUEUE_PARAM or op==K.OP_QUEUE_LIST) and U.pending[1] and (not ok or w:find('^SetOrderParam') or w:find('^RemoveOrderListParam')) then
+   table.remove(U.pending,1)
+  end
+  if w:find('^AddUITriggeredEvent') or w:find('^known ') then return end
+  U.own_applied=U.own_applied+1
+  U.landed[#U.landed+1]={tick=tick,what=w,ok=ok}
+  if #U.landed>M.LANDED_MAX then table.remove(U.landed,1) end
+  U.due=true
+  if w:find('^SignalObject') then U.again=tick+M.AGAIN end
+  wait_landed(slot,op,ok,w,tick)
+ end
+ -- The shared wait (the coordinator, 7 Dec: one helper for every page that reads the world back at the click): a page
+ -- that waits for this client's own call names it; when that call has run here (and, if asked, a world read after it
+ -- holds), the page is drawn again once, by its own redraw, where a person's click runs. Meanwhile its pending view.
+ --   U.wait{name=TEXT, landed=PATTERN|function(what,op,ok,tick,slot)->bool|nil (any own record but UI events)|false (the
+ --     call has run already: a wait opened at its apply, for its 'after' read alone),
+ --     any=true|nil (a call of any player counts, not only this client's own: another player's commit of what the page
+ --     shows; its UI events too, the pattern or function decides),
+ --     key=TEXT|nil (plain text the landed record's what must hold: a station, a container),
+ --     after=function()->bool|nil (read each frame after the landing until it holds: X4 takes some calls a step later),
+ --     redraw='MapMenu'|'DockedMenu'|function(), pending=function(on)|nil (the page's pending view, on at the wait, off
+ --     at its end), keep=seconds (M.WAIT_KEEP: then drawn anyway, the world decides), local_call=true (the page's own
+ --     functions run there: the presentation scope and this client's own mark, as a click)}
+ --   -> the wait: .state 'sent' -> ('landed' ->) 'drawn' -> 'done' | 'gone'; :cancel() ends it with nothing drawn.
+ -- The tick of the click is the frame's: only a record that runs after it counts. Rows UI_MENUS_WAIT at its end.
+ function U.wait(spec)
+  local x={name=tostring(spec.name or 'page'),landed=spec.landed,key=spec.key and tostring(spec.key) or nil,after=spec.after,any=spec.any and true or nil,
+   redraw=spec.redraw,pending=spec.pending,keep=tonumber(spec.keep) or M.WAIT_KEEP,local_call=spec.local_call~=false,
+   state='sent',tick=U.tick or 0,at=now()}
+  function x.cancel() if x.state~='done' and x.state~='gone' then x.state='cancelled';U.finish(x,false) end end
+  if spec.landed==false then x.state,x.landed_at=x.after and 'landed' or 'drawn',x.tick end   -- opened at the apply itself
+  U.waits[#U.waits+1]=x
+  U.waited=U.waited+1
+  if x.pending then U.call(x,x.pending,true) end
+  return x
+ end
+ -- A page's own function, where a person's click runs it. From the probe's frame (U.frame: canonical, X4's player is
+ -- slot 1's there) inside this client's presentation scope and with the probe's mark off, as the script ops run a click
+ -- (p.present, p.local_mark); from a page's own handler (a wait opened or cancelled at a click) as it is: that is a
+ -- click's frame already, and the probe's mark must not be set there (the calls after it would not be captured).
+ function U.call(x,fn,...)
+  local scoped=x.local_call and U.in_frame
+  local opened=scoped and p.present and p.present(true) or false
+  if scoped and p.local_mark then p.local_mark(0) end
+  local ok,v=pcall(fn,...)
+  if scoped and p.local_mark then p.local_mark(1) end
+  if opened then p.present(false) end
+  if not ok then U.errors=U.errors+1;log('UI_MENUS_WAIT_ERROR name='..x.name..' why='..tostring(v)) end
+  return ok and v
+ end
+ function U.redraw(x)
+  local r=x.redraw
+  if r=='MapMenu' then
+   local m=menu_of('MapMenu')
+   if m and m.shown then wrap_map(m);m.x4lan_draw=true end
+  elseif r=='DockedMenu' then
+   local d=menu_of('DockedMenu')
+   if d and d.shown and env.getElapsedTime then d.refresh=env.getElapsedTime()-1 end
+  elseif type(r)=='function' then U.call(x,r) end
+ end
+ function U.finish(x,draw)
+  if x.pending then U.call(x,x.pending,false) end
+  if draw then U.redraw(x) end
+  log(string.format('UI_MENUS_WAIT tick=%d name=%s state=%s ticks=%d landed=%s',U.tick or 0,x.name,x.state,(U.tick or 0)-x.tick,
+   x.landed_at and tostring(x.landed_at-x.tick) or '-'))
+ end
+ local function waits_frame()
+  local keep={}
+  for _,x in ipairs(U.waits) do
+   if x.state=='landed' and U.call(x,x.after) then x.state='drawn' end
+   if x.state=='drawn' then x.state='done';U.finish(x,true)
+   elseif (x.state=='sent' or x.state=='landed') and now()-x.at>x.keep then x.state='gone';U.finish(x,true) end
+   if x.state=='sent' or x.state=='landed' then keep[#keep+1]=x end
+  end
+  U.waits=keep
+ end
+ -- The capture of SetOrderParam / RemoveOrderListParam: one record queued (the same order as their applies).
+ function U.param_sent(name,object,order,param,index,value)
+  U.sent=U.sent+1
+  U.pending[#U.pending+1]={o=M.id_text(env,object),order=tostring(order),param=tonumber(param),index=tonumber(index),value=value,
+   remove=name=='RemoveOrderListParam',at=now()}
+ end
+ -- The world's parameters, without the chosen values (the measurement's world reading).
+ local stock_params=env.GetOrderParams
+ function U.world_params(object,order) return stock_params(object,order) end
+ if U.on and type(stock_params)=='function' then
+  env.GetOrderParams=function(object,order,...)
+   local params=stock_params(object,order,...)
+   if U.pending[1]==nil or type(params)~='table' or (p.replaying and p.replaying()) or gate.ui_replay_local()~=1 then return params end
+   local t=now()
+   while U.pending[1] and t-U.pending[1].at>M.PARAM_KEEP do table.remove(U.pending,1);U.expired=U.expired+1 end
+   local ok,n=pcall(M.lay_over,U.pending,params,M.id_text(env,object),tostring(order))
+   if ok then U.shown=U.shown+n else U.errors=U.errors+1 end
+   return params
+  end
+ end
+ -- The map: drawn again in its own onUpdate; its behaviour page's new default behaviour noted.
+ -- A menu whose redraw is one of its functions (M.CATCHUP 'refreshInfoFrame'): called after its own onUpdate, once asked.
+ local function wrap_call(menu,fn)
+  if menu.x4lan_menus then return end
+  local update=menu.onUpdate
+  if type(update)~='function' or type(menu[fn])~='function' then return end
+  menu.x4lan_menus=true
+  menu.onUpdate=function(...)
+   local out={update(...)}
+   if menu.x4lan_draw and not menu.noupdate and not menu.contextMenuMode then
+    menu.x4lan_draw=nil
+    local ok=pcall(menu[fn])
+    if ok then U.draws=U.draws+1 else U.errors=U.errors+1 end
+   end
+   return unpack(out)
+  end
+ end
+ wrap_map=function(m)
+  if m.x4lan_menus then return end
+  m.x4lan_menus=true
+  local update=m.onUpdate
+  if type(update)=='function' then
+   local function ask()
+    m.x4lan_draw=nil
+    -- the map's own refresh of its left panel, taken by the onUpdate below (its test: refreshIF < the frame's time)
+    m.refreshIF=env.getElapsedTime()-0.001
+    U.draws=U.draws+1
+    return m.searchTableMode=='info'
+   end
+   m.onUpdate=function(...)
+    local right=false
+    if m.x4lan_draw and not m.noupdate then
+     local ok,r=pcall(ask)
+     if ok then right=r else U.errors=U.errors+1 end
+    end
+    local out={update(...)}
+    if right and type(m.refreshInfoFrame2)=='function' then
+     local ok=pcall(m.refreshInfoFrame2)
+     if not ok then U.errors=U.errors+1 end
+    end
+    return unpack(out)
+   end
+  end
+  local new=m.buttonNewOrder
+  -- the orders page module (K.order_page, where it is armed) keeps the planning page across the delay itself
+  if type(new)=='function' and not (p.page_owner and p.page_owner()) then
+   m.buttonNewOrder=function(orderid,default,instance,...)
+    local object=m.infoSubmenuObject
+    local out={new(orderid,default,instance,...)}
+    if default and type(orderid)=='string' and orderid~='loop' and orderid~='TradePerform' and object and object~=0 then
+     U.plan={o=M.id_text(env,object),orderid=orderid,instance=instance or 'left',at=now()}
+     U.plans=U.plans+1
+    end
+    return unpack(out)
+   end
+  end
+ end
+ -- The behaviour page reads the planned order now: its planning mode again, as X4 set it at the click.
+ local function plan_check(m)
+  local pl=U.plan
+  if not pl then return end
+  if now()-pl.at>M.PLAN_KEEP then U.plan=nil;return end
+  if M.id_text(env,m.infoSubmenuObject)~=pl.o then return end
+  local data=type(m.infoTableData)=='table' and m.infoTableData[pl.instance]
+  local planned=type(data)=='table' and type(data.planneddefaultorder)=='table' and data.planneddefaultorder.orderdef
+  if planned~=pl.orderid then return end
+  U.plan=nil
+  local persistent=type(m.infoTablePersistentData)=='table' and m.infoTablePersistentData[pl.instance]
+  if type(persistent)=='table' and not persistent.orderqueuemode then
+   persistent.orderqueuemode={mode='plandefaultorder',curobject=m.infoSubmenuObject}
+   U.replans=U.replans+1
+   U.due=true
+  end
+ end
+ -- The module's part of the probe's frame, after S.apply.
+ function U.frame(tick)
+  U.tick=tick
+  if tick-U.status_at>=M.STATUS_EVERY then
+   U.status_at=tick
+   log(string.format('UI_MENUS_STATUS tick=%d on=%d own_applied=%d draws=%d docked=%d sent=%d pending=%d shown=%d expired=%d plans=%d replans=%d errors=%d',
+    tick,U.on and 1 or 0,U.own_applied,U.draws,U.docked_draws,U.sent,#U.pending,U.shown,U.expired,U.plans,U.replans,U.errors))
+  end
+  if #U.waits>0 then   -- the pages that asked (their owners' switches decide, not the catch-up's)
+   U.in_frame=true
+   local ok,why=pcall(waits_frame)
+   U.in_frame=false
+   if not ok then U.errors=U.errors+1;log('UI_MENUS_WAIT_ERROR name=frame why='..tostring(why)) end
+  end
+  if not U.on then return end
+  local m=menu_of('MapMenu')
+  if m then wrap_map(m) end
+  if U.again and tick>=U.again then U.again=nil;U.due=true end
+  if m and m.shown and not (p.page_owner and p.page_owner()) then
+   local ok=pcall(plan_check,m)
+   if not ok then U.errors=U.errors+1;U.plan=nil end
+  end
+  if U.due then
+   U.due=false
+   if m and m.shown then m.x4lan_draw=true end
+   for name,how in pairs(M.CATCHUP) do
+    local menu=menu_of(name)
+    if menu and menu.shown then U.ask[name]=how end
+   end
+  end
+  -- the other menus: their own refresh field (taken by their onUpdate), or their redraw in their own onUpdate; never while
+  -- one of their sliders or drop-downs is held (noupdate) or a context menu of theirs is open: asked again next frame
+  for name,how in pairs(U.ask) do
+   local menu=menu_of(name)
+   if not (menu and menu.shown) then U.ask[name]=nil
+   elseif not menu.noupdate and not menu.contextMenuMode then
+    if how=='field' then
+     if env.getElapsedTime and not menu.refresh then menu.refresh=env.getElapsedTime()-1 end
+     U.ask[name]=nil;U.docked_draws=U.docked_draws+1
+    elseif type(how)=='string' then wrap_call(menu,how);menu.x4lan_draw=true;U.ask[name]=nil end
+   end
+  end
+ end
+ return U
+end
+
+-- Measurement (test only; tools/dev/action_tests.py menulat): {tick,'lat',KIND,...} a person's click and the frames until
+-- this client's screen shows its result. The click runs at the op's tick as its control's handler does; from then on, each
+-- tick, the menu's own data is read (what it draws: the map's infoTableData, its selection, the open menus) and, for a
+-- world change, the world itself. One row when the menu shows it (or at the limit):
+--   lat=KIND shown=true|false ticks=N ms=M[ world=TICKS][ landed=TICKS] CLICK
+-- ticks/ms: click to the first tick whose menu data shows the result (0: in the click's own frame); world: to the first tick
+-- the world holds it; landed: to the first record of this slot run at its apply after the click (D, the input delay).
+M.LAT_LIMIT=300
+-- The map's information tabs by their column in its header (menu_map.lua config.infoCategories, after the scroll icon)
+M.INFO_COLUMNS={objectinfo=2,objectcrew=3,objectloadout=4,objectlogbook=5,orderqueue=7,orderqueue_advanced=8,standingorders=9}
+M.SCRIPT_OPS={lat=true}
+local function lat_map(t)
+ local m=t.menu('MapMenu')
+ assert(m and m.shown,'the map is not open')
+ return m
+end
+local function lat_data(m,instance) return type(m.infoTableData)=='table' and m.infoTableData[instance or 'left'] or {} end
+local function lat_has(value,want)
+ if value==want then return true end
+ if type(value)=='table' then for _,v in pairs(value) do if v==want then return true end end end
+ return false
+end
+local function lat_cdefs()
+ for _,line in ipairs({'void SetSelectedMapComponent(UniverseID holomapid, UniverseID componentid);','uint32_t GetNumOrders(UniverseID controllableid);'}) do
+  pcall(ffi.cdef,line)
+ end
+end
+local function lat_orders(t,ship)
+ lat_cdefs()
+ return tonumber(t.C.GetNumOrders(t.ship_id(ship)))
+end
+-- KIND -> {click(t,e,st) -> text, shown(t,e,st) -> bool, world(t,e,st) -> bool or nil}
+M.LAT={
+ -- view only: the map's left bar (the property list, the object list) and its selection
+ tab={click=function(t,e) lat_map(t).buttonToggleObjectList(e[4],nil,true);return 'tab='..tostring(e[4]) end,
+  shown=function(t,e) return lat_map(t).infoTableMode==e[4] end},
+ select={click=function(t,e,st)
+   lat_cdefs()
+   local m=lat_map(t)
+   st.id=M.id_text(t.env,t.ship_id(e[4]))
+   m.addSelectedComponent(t.ship_id(e[4]),true)   -- where every selection of the map ends (a pick, a list row)
+   return 'select='..tostring(st.id) end,
+  shown=function(t,e,st)
+   for id in pairs(lat_map(t).selectedcomponents or {}) do if (tostring(id):gsub('ULL$',''))==st.id then return true end end
+   return false end},
+ -- view only: the selected ship's information, on its behaviour page (the info tab, then the page's tab)
+ info={click=function(t,e,st)
+   local m=lat_map(t)
+   st.id=M.id_text(t.env,t.ship_id(e[4]))
+   if m.infoTableMode~='info' then m.buttonToggleObjectList('info',nil,true) end
+   if M.id_text(t.env,m.infoSubmenuObject)~=st.id then m.infoSubmenuObject=t.ship_id(e[4]);m.refreshInfoFrame() end
+   if m.infoMode.left~=e[5] then m.buttonInfoSubMode(e[5],M.INFO_COLUMNS[e[5]] or 2,'left') end
+   return 'info='..tostring(st.id)..' page='..tostring(e[5]) end,
+  shown=function(t,e,st)
+   local m=lat_map(t)
+   return m.infoTableMode=='info' and m.infoMode.left==e[5] and M.id_text(t.env,m.infoSubmenuObject)==st.id and type(lat_data(m).orders)=='table' end},
+ -- view only: the right click (the interact menu on TARGET, the map's selection SELECTED)
+ interact={click=function(t,e,st)
+   local m=lat_map(t)
+   st.target=M.id_text(t.env,t.ship_id(e[4]))
+   local selected={}
+   for _,ref in ipairs(e[5] or {}) do selected[#selected+1]=t.ship_id(ref) end
+   t.env.Helper.openInteractMenu(m,{component=t.ship_id(e[4]),playerships=selected,otherobjects={},playerdeployables={},componentmissions={}})
+   return 'interact selected='..#selected end,
+  shown=function(t,e,st)
+   local i=t.menu('InteractMenu')
+   return i and i.componentSlot~=nil and M.id_text(t.env,i.componentSlot.component)==st.target and type(i.actions)=='table' and next(i.actions)~=nil or false end},
+ -- a world change: an order from the interact menu (its first entry for ORDERID) for SHIP, as the map's order list shows it
+ interact_order={click=function(t,e,st)
+   local i=t.menu('InteractMenu')
+   assert(i and type(i.actions)=='table','no interact menu')
+   st.before=lat_orders(t,e[5])
+   local m=lat_map(t)
+   local shown=lat_data(m).orders
+   st.drawn=type(shown)=='table' and #shown or 0
+   -- ORDERID or a list of them: the first one the menu offers active, else the first offered at all
+   local wanted=type(e[4])=='table' and e[4] or {e[4]}
+   local pick
+   for pass=1,2 do
+    for _,id in ipairs(wanted) do
+     for _,list in pairs(i.actions) do
+      for _,entry in ipairs(list) do
+       if not pick and entry.orderid==id and type(entry.script)=='function' and (pass==2 or entry.active~=false) then pick=entry end
+      end
+     end
+    end
+   end
+   assert(pick,'no entry for the orders asked')
+   pick.script()
+   return 'order='..tostring(pick.orderid)..' active='..tostring(pick.active)..' queue='..tostring(st.before)
+  end,
+  shown=function(t,e,st)
+   local orders=lat_data(lat_map(t)).orders
+   return type(orders)=='table' and #orders>st.drawn end,
+  world=function(t,e,st) return lat_orders(t,e[5])>st.before end},
+ -- a world change: the behaviour page's new default behaviour (buttonNewOrder with default: the planned order)
+ behaviour={click=function(t,e,st)
+   local m=lat_map(t)
+   st.object=m.infoSubmenuObject
+   m.buttonNewOrder(e[4],true,'left')
+   return 'behaviour='..tostring(e[4]) end,
+  shown=function(t,e)
+   local m=lat_map(t)
+   local planned=lat_data(m).planneddefaultorder
+   local persistent=type(m.infoTablePersistentData)=='table' and m.infoTablePersistentData.left or {}
+   return type(planned)=='table' and planned.orderdef==e[4] and type(persistent.orderqueuemode)=='table' and persistent.orderqueuemode.mode=='plandefaultorder' end,
+  world=function(t,e,st)
+   if not pcall(ffi.typeof,'Order') then return nil end
+   local buf=ffi.new('Order')
+   return t.C.GetPlannedDefaultOrder(buf,st.object) and ffi.string(buf.orderdef)==e[4] end},
+ -- a world change: a ware of the planned behaviour (the parameter's ware popup: a ware, or a ware basket's Confirm)
+ ware={click=function(t,e,st)
+   local m=lat_map(t)
+   st.object=m.infoSubmenuObject
+   local planned=lat_data(m).planneddefaultorder
+   -- a page not drawn since its planned order was made (no catch-up): drawn first, as the player's next look would
+   if not (type(planned)=='table' and type(planned.params)=='table') then m.refreshInfoFrame();planned=lat_data(m).planneddefaultorder;st.redrawn=true end
+   local prm=assert(type(planned)=='table' and type(planned.params)=='table' and planned.params[e[4]],'no planned parameter '..tostring(e[4]))
+   local value=e[5]
+   if prm.type=='list' then value={[e[5]]=true} end
+   m.buttonSetOrderParam('planneddefault',e[4],nil,value,'left')
+   return 'ware='..tostring(e[5])..' param='..tostring(e[4])..' type='..tostring(prm.type)..(st.redrawn and ' redrawn' or '') end,
+  shown=function(t,e)
+   local planned=lat_data(lat_map(t)).planneddefaultorder
+   local prm=type(planned)=='table' and type(planned.params)=='table' and planned.params[e[4]]
+   return type(prm)=='table' and lat_has(prm.value,e[5]) end,
+  world=function(t,e,st)
+   local menus=st.S and st.S.menus
+   local params=menus and menus.world_params(st.object,'planneddefault') or t.env.GetOrderParams(st.object,'planneddefault')
+   return type(params)=='table' and type(params[e[4]])=='table' and lat_has(params[e[4]].value,e[5]) end},
+ -- a world change: the behaviour page's Confirm (the planned behaviour becomes the default)
+ confirm={click=function(t,e,st)
+   local m=lat_map(t)
+   st.object=m.infoSubmenuObject
+   m.buttonDefaultOrderConfirm('left')
+   return 'confirm='..tostring(e[4]) end,
+  shown=function(t,e)
+   local m=lat_map(t)
+   local d=lat_data(m).defaultorder
+   return type(d)=='table' and d.orderdef==e[4] end,
+  world=function(t,e,st)
+   if not pcall(ffi.typeof,'Order') then return nil end
+   local buf=ffi.new('Order')
+   return t.C.GetDefaultOrder(buf,st.object) and ffi.string(buf.orderdef)==e[4] end},
+ -- view only: the trade menu (the map's trade context) of STATION for SHIP, as the map's Trade button opens it
+ trade_open={click=function(t,e,st)
+   st.ship=M.id_text(t.env,t.ship_id(e[5]))
+   t.env.OpenMenu('MapMenu',{0,0,true,nil,nil,'tradecontext',{t.saved_lua(e[4]),t.ship_id(e[5]),false}},nil)
+   return 'trade station='..tostring(e[4]) end,
+  shown=function(t,e,st)
+   local m=t.menu('MapMenu')
+   return m and m.shown and m.contextMenuMode=='trade' and type(m.contextMenuData)=='table' and M.id_text(t.env,m.contextMenuData.currentShip)==st.ship or false end},
+ -- local: the trade menu's amount slider of WARE (AMOUNT into the ship), as the slider's handler sets it
+ trade_amount={click=function(t,e)
+   local m=lat_map(t)
+   local station=t.env.ConvertStringToLuaID((tostring(m.contextMenuData.component):gsub('ULL$','')))
+   local sell,buy
+   for _,td in ipairs(t.env.GetTradeList(station) or {}) do
+    if td.ware==e[4] and not td.ismissionoffer then
+     if td.isselloffer then sell=sell or td.id elseif td.isbuyoffer then buy=buy or td.id end
+    end
+   end
+   assert(sell or buy,'no offer of '..tostring(e[4]))
+   m.orderAmountHelper(sell,buy,-e[5])
+   return 'amount='..tostring(e[5]) end,
+  shown=function(t)
+   local m=lat_map(t)
+   for _,amount in pairs(type(m.contextMenuData)=='table' and type(m.contextMenuData.orders)=='table' and m.contextMenuData.orders or {}) do
+    if amount~=0 then return true end
+   end
+   return false end},
+ -- a world change: the trade menu's Confirm (the trade joins SHIP's order queue)
+ trade_confirm={click=function(t,e,st)
+   st.before=lat_orders(t,e[4])
+   lat_map(t).buttonConfirmTrade()
+   return 'confirm queue='..tostring(st.before) end,
+  shown=function(t)
+   local m=t.menu('MapMenu')
+   return not (m and m.shown and m.contextMenuMode=='trade') end,
+  world=function(t,e,st) return lat_orders(t,e[4])>st.before end},
+ -- a world change: the test mission offer's accept (the offer menus' SignalObject 'accept'), as the mission list shows it
+ accept={click=function(t)
+   local offer,actor=t.missions.find_offer(K.FIXTURE_OFFER)
+   t.env.SignalObject(actor,'accept',t.env.ConvertStringToLuaID(offer))
+   return 'accept='..tostring(offer) end,
+  shown=function(t) return (pcall(t.missions.find_mission,K.FIXTURE_MISSION)) end},
+}
+function M.script_call(e,tools,by,at)
+ local kind=assert(M.LAT[e[3]],'ui replay script: no latency kind '..tostring(e[3]))
+ local limit=tonumber(e.limit) or M.LAT_LIMIT
+ local st={}
+ local function row(i,shown)
+  local landed
+  local U=st.S and st.S.menus
+  if U then for _,l in ipairs(U.landed) do if l.tick>st.tick0 then landed=l.tick-st.tick0;break end end end
+  return string.format('lat=%s shown=%s ticks=%d ms=%.0f%s%s %s',tostring(e[3]),tostring(shown),st.shown_at or i,st.shown_ms or (tools.env.GetCurRealTime()-st.t0)*1000,
+   st.world and ' world='..st.world or '',landed and ' landed='..landed or '',st.text or '')
+ end
+ -- shown: noted at its first tick; the row waits for the world's own change too (a menu that closes at the click shows at
+ -- once, its trade lands later), up to the limit
+ local function seen(i)
+  if not st.shown_at then st.shown_at,st.shown_ms=i,(tools.env.GetCurRealTime()-st.t0)*1000 end
+  return not kind.world or st.world~=nil
+ end
+ local function look(i)
+  if kind.world and not st.world then
+   local ok,held=pcall(kind.world,tools,e,st)
+   if ok and held then st.world=i end
+  end
+  local ok,shown=pcall(kind.shown,tools,e,st)
+  return ok and shown
+ end
+ for i=1,limit do
+  by[at+i]=by[at+i] or {}
+  by[at+i][#by[at+i]+1]={op='lat',quiet=true,call=function(S)
+   if st.done or not st.t0 then return nil end
+   st.S=st.S or S
+   if (st.shown_at or look(i)) and seen(i) then st.done=true;return row(i,true) end
+   if st.shown_at and kind.world and not st.world then look(i);if st.world then st.done=true;return row(i,true) end end
+   if i==limit then st.done=true;return row(i,st.shown_at~=nil) end
+   return nil
+  end}
+ end
+ return function(S)
+  st.S,st.t0,st.tick0=S,tools.env.GetCurRealTime(),S and S.tick or 0
+  local ok,text=pcall(kind.click,tools,e,st)
+  if not ok then st.done=true;return 'lat='..tostring(e[3])..' click_error='..tostring(text) end
+  st.text=tostring(text)
+  if look(0) and seen(0) then st.done=true;return row(0,true) end
+  return nil
+ end
 end

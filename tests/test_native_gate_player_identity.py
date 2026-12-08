@@ -567,8 +567,8 @@ class MdScriptTests(unittest.TestCase):
         self.assertEqual(sorted(defaults.MD_PATCHES), ['aiscripts/build.shiptrader.xml', 'aiscripts/interrupt.disengage.xml',
                                                        'aiscripts/lib.target.selection.xml', 'aiscripts/masstraffic.generic.xml',
                                                        'aiscripts/masstraffic.police.xml', 'aiscripts/masstraffic.watchdog.xml',
-                                                       'aiscripts/move.seekenemies.xml', 'aiscripts/order.fight.protect.ship.xml', 'md/cover.xml', 'md/encounters.xml', 'md/genericmissions.xml', 'md/guidance.xml',
-                                                       'md/notifications.xml', 'md/npc_instantiation.xml', 'md/playerreputation.xml', 'md/setup.xml', 'md/signal_leaks.xml', 'md/tutorial_global.xml'])
+                                                       'aiscripts/move.seekenemies.xml', 'aiscripts/order.fight.protect.ship.xml', 'md/conversations.xml', 'md/cover.xml', 'md/encounters.xml', 'md/genericmissions.xml', 'md/guidance.xml',
+                                                       'md/lib_generic.xml', 'md/notifications.xml', 'md/npc_instantiation.xml', 'md/playerreputation.xml', 'md/setup.xml', 'md/signal_leaks.xml', 'md/tutorial_global.xml'])
         cues = {'md/playerreputation.xml': "/mdscript/cues/cue[@name='TrackPlayerReputation']/cues/cue[@name='Base']/conditions",
                 'md/notifications.xml': "/mdscript/cues/cue[@name='Init']/cues/cue[@name='PlayerDiscountCommission']/conditions"}
         # The third: the new-game hint's timeout on (four attribute values, one per show_help of the two hint cues), nothing else.
@@ -720,9 +720,9 @@ class MdScriptTests(unittest.TestCase):
         for name, source in defaults.MD_PATCHES.items():
             if name in ('md/tutorial_global.xml', 'md/setup.xml', 'aiscripts/build.shiptrader.xml', 'md/guidance.xml',
                         'aiscripts/order.fight.protect.ship.xml', 'md/cover.xml', 'md/genericmissions.xml', 'md/npc_instantiation.xml', 'md/signal_leaks.xml',
-                        'md/encounters.xml') or name in COMBAT_AI_PATCHES:
+                        'md/encounters.xml', 'md/lib_generic.xml', 'md/conversations.xml') or name in COMBAT_AI_PATCHES:
                 # the combat AI's: test_native_gate_player_combat_ai.py; md/cover.xml's: test_native_gate_cover_slots.py (npc_instantiation: _npc_spaces;
-                # encounters: _encounter_players)
+                # encounters: _encounter_players; lib_generic: _approach_players; conversations: _player_askway)
                 continue
             diff = ET.fromstring((DEV / source).read_text(encoding='utf-8'))
             self.assertEqual(diff.tag, 'diff')
@@ -1051,6 +1051,23 @@ class PlayersBuilderTests(unittest.TestCase):
             self.assertEqual(again.count('native_gate_player_orders_ownership'), 1)
             self.assertIn('native_gate_player_orders_ownership = "table"', again)
             self.assertEqual((root / 'again/ui.xml.files').read_text().split().count('ui/native_gate_player_orders.lua'), 1)
+
+    def test_saves_set_without_a_session_get_the_listener_md(self):
+        """A rig's --set native_gate_milestones without --session: the save asks (the page's Save, mp_save, host-left) are
+        heard by md/x4lan_milestones.xml's SaveRequest (hl7, 7 Dec: without it the ask was replayed and nothing saved)."""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            base = self.make_base(root)
+            code, _ = run_main('overlay', '--base', str(base), '--out', str(root / 'saves'), '--probe', str(DEV / 'native_gate_probe.lua'),
+                               '--players', '2', '--mode', 'coop', '--source', 'script', '--set', 'native_gate_milestones={save=true,watch={}}')
+            self.assertEqual(code, 0)
+            md = (root / 'saves/md/x4lan_milestones.xml').read_text(encoding='utf-8')
+            self.assertIn('<cue name="SaveRequest" instantiate="true">', md)
+            self.assertIn("event_ui_triggered screen=\"'X4LAN_Saves'\" control=\"'Request'\"", md)
+            code, _ = run_main('overlay', '--base', str(base), '--out', str(root / 'plain'), '--probe', str(DEV / 'native_gate_probe.lua'),
+                               '--players', '2', '--mode', 'coop', '--source', 'script')
+            self.assertEqual(code, 0)
+            self.assertFalse((root / 'plain/md/x4lan_milestones.xml').exists())   # no saves asked for: no listener
 
     def test_four_clients_a_fourth_slot_ship_identity_plan_and_orders(self):
         lines, plan, orders_plan = self.block('--third-sector', '--players', '4', '--source', 'script', '--window', '30', '3000', '--start-counterparts',

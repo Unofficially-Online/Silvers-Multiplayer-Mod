@@ -579,6 +579,43 @@ class SatelliteVerdicts(unittest.TestCase):
             self.assertIn('FAIL  player 2: its speech on its client only', text)
             self.assertIn('FAIL  player 3: cadet chapter 1 (M1)', text)
 
+    def test_through_a_continue_player_1_keeps_its_own_active_mission(self):
+        # satellite --continue-at (the user's hand test of 7 Dec): every continued run's CONTINUE_ACTIVE row, the same on
+        # every client: player 1's own active mission (slot1=own), every slot 2..N's own one back, in sync.
+        with tempfile.TemporaryDirectory() as d:
+            row = ('[X4LAN] NATIVE_GATE CONTINUE_ACTIVE name=rcsat1a-t1500 tick=32 missions=2 slots=2:saved:746378:plot restored=1 '
+                   'slot1=own repaired=-\n[X4LAN] NATIVE_GATE WORLD_HASH tick=1800 objects=5 state=W:1800:5:aa\n')
+            logs = {1: write(d, 'client1/x4ls-c1.log', row), 2: write(d, 'client2/x4ls-c2.log', row)}
+            write(d, 'desyncs.log', '')
+            report = rc.Report('t')
+            rc.continue_verdict(report, logs, d, 2)
+            self.assertEqual(report.failed, 0, report.text())
+            # player 2's mission repaired away from player 1 (a save of an older build): said, and failed; a third slot without one
+            write(d, 'client1/x4ls-c1.log', row.replace('slot1=own repaired=-', 'slot1=slot2:746378:set repaired=1:b638a'))
+            write(d, 'client2/x4ls-c2.log', row.replace('slot1=own repaired=-', 'slot1=slot2:746378:set repaired=1:b638a'))
+            report = rc.Report('t')
+            rc.continue_verdict(report, logs, d, 3)
+            self.assertIn('FAIL  continue', report.text())
+            self.assertEqual(report.failed, 2, report.text())
+            # a row missing on one client, or an older gate's row (no slot1 field): failed
+            write(d, 'client2/x4ls-c2.log', '')
+            report = rc.Report('t')
+            rc.continue_verdict(report, logs, d, 2)
+            self.assertGreaterEqual(report.failed, 1)
+
+    def test_a_run_that_ends_with_a_persons_save(self):
+        with tempfile.TemporaryDirectory() as d:
+            logs = {1: write(d, 'c1.log', '[X4LAN] NATIVE_GATE PLAYER_SAVE asked from=script file=save_009 name=rcsat1a\n')}
+            until = rc.saved_until('rcsat1a', settle=0)
+            self.assertIsNone(until(logs))
+            with open(logs[1], 'a', encoding='latin-1') as f:
+                f.write('[X4LAN] NATIVE_GATE PLAYER_SAVE saved name=rcsat1b-t1500 tick=1500 file=x\n')
+            self.assertIsNone(until(logs))                        # another save's name
+            with open(logs[1], 'a', encoding='latin-1') as f:
+                f.write('[X4LAN] NATIVE_GATE PLAYER_SAVE saved name=rcsat1a-t1500 tick=1500 file=x\n')
+            self.assertIsNone(until(logs))                        # seen: the settle begins
+            self.assertEqual(until(logs), 'the save rcsat1a written')
+
     def test_the_run_ends_once_every_milestone_is_in(self):
         with tempfile.TemporaryDirectory() as d:
             row = '[X4LAN] NATIVE_GATE MILESTONE reached name=terran_cadet-M1-slot%d due=1 save=2' + chr(10)

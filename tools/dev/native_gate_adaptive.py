@@ -18,7 +18,7 @@ import math
 import re
 import struct
 
-from native_gate_relay import Barrier, blob_valid, canonical, LOOKAHEAD_MAX, settled_count, STATE_MAX, step_mismatch, elapsed_real_equal
+from native_gate_relay import Barrier, blob_valid, canonical, LOOKAHEAD_MAX, settled_count, STATE_MAX, step_mismatch, elapsed_real_equal, SYNC_KICKED
 
 VERSION = 5
 PILOT_DELAY_MAX = 30     # PILOT_DELAY_MAX in src/native/engine/lockstep_pilot_inputs.h
@@ -170,7 +170,8 @@ class AdaptiveBarrier(Barrier):
                  clients=2, remote=False, kmax=4, kmin=1, tick_hz=60, target_hz=None, samples=8, margin_ms=10.0,
                  measure_seconds=5.0, measure_ping_ms=20.0, session_ping_ms=200.0, changes=False, decrease=False,
                  headroom=0, interval_seconds=2.0, settle=3, stall_report_ms=1000.0, stall_drop_ms=0.0, slack=0,
-                 pilot_max=PILOT_DELAY_MAX, raise_settle=1, forward=False, forward_max=FORWARD_MAX, early=False, delay=False):
+                 pilot_max=PILOT_DELAY_MAX, raise_settle=1, forward=False, forward_max=FORWARD_MAX, early=False, delay=False,
+                 stand_in=()):
         if type(kmax) is not int or not 1 <= kmax <= LOOKAHEAD_MAX:
             raise ValueError('adaptive window maximum must be 1..8')
         if type(kmin) is not int or not 1 <= kmin <= kmax:
@@ -244,6 +245,17 @@ class AdaptiveBarrier(Barrier):
         self.announced = []                   # (epoch, at, released tick, highest permit, start, lag, pilot, rtt)
         self.next_policy, self.lower_runs = None, 0
         self.stalls, self.stall_seen = [], set()
+        self.kicked = set()                   # slots the host removed (kick): told so with each NGDROP
+        # Stand-ins from tick 0 (--stand-in; a continued game without some of its saved players, x4ls play --solo): nobody plays
+        # them, so they are dropped from proposal tick 0 before any client reports. Not active: no tick 0 report, no round trip
+        # and no load is waited for; every permit from the first one names them in its mask, so every client notes them dropped
+        # at proposal tick 0 (lockstep_adaptive.h adapt_take -> pilot_drop_note), before the pilot window: their players sit
+        # seated and neutral in their parked ships. A report from one of them is answered NGDROP, as for any dropped slot.
+        stand_in = sorted(set(stand_in))
+        if stand_in and (not set(stand_in) <= set(self.slots) or len(stand_in) >= self.clients):
+            raise ValueError('stand-in slots must be slots of the session and leave at least one slot that is played')
+        self.stand_in = tuple(stand_in)
+        self.dropped.update({s: 0 for s in stand_in})
         self.pongs = self.late_pongs = 0
         self.stop_sent = False
 
@@ -342,7 +354,8 @@ class AdaptiveBarrier(Barrier):
             self.peers[slot] = address
             self.version = VERSION
             if slot in self.dropped:
-                return [(address, f'NGDROP|5|{self.token}|{slot}|{self.dropped[slot]}'.encode('ascii'))]
+                said = [(address, self.sync_text(slot)+SYNC_KICKED)] if slot in self.kicked else []   # the host removed it
+                return said+[(address, f'NGDROP|5|{self.token}|{slot}|{self.dropped[slot]}'.encode('ascii'))]
             self.agree(slot, tick, epoch, f[10])
             row = {'game': game, 'real': real, 'digest': f[7], 'blob': f[10], 'epoch': epoch}
             rows = self.states.setdefault(tick, {})
@@ -703,6 +716,8 @@ class AdaptiveBarrier(Barrier):
                 self.dropped[s] = tick
                 self.notices.append(f'NATIVE_GATE DROP slot={s} tick={tick} waited_ms={1000*waited:.0f} '
                                     f'remaining={",".join(map(str, self.active())) or "none"} at={self.wall_at()}')
+            if self.host_slot in gone:   # the host: with --end-with-host the others get their time to save, then the session ends
+                self.host_left_note(tick, now, self.active())
             if not self.active():
                 self.failed = f'adaptive_all_dropped_tick_{tick}'
                 return []
@@ -730,8 +745,30 @@ class AdaptiveBarrier(Barrier):
                     out.append((self.peers[s], f'NGFWDW|5|{self.token}|{s}|{self.fwd_total}'.encode('ascii')))
         self.policy(now)
         out += self.stall(now)
+        self.host_left_due(now)
         out += self.advance(now)
         return out+self.stop_all() if self.failed else out
+
+    def kick(self, slot, now):
+        """The host removes a player (relay --control-file 'kick K'; playtest 7 Dec item 17): slot K is dropped from the
+        first tick it has not reported (its rows before it still count, as for a stall drop), the others go on without a
+        wait, and it hears that the host removed it (an NGSYNC ending in SYNC_KICKED, which its page reads) and NGDROP.
+        Never the host (its slot: --host-slot, 1 unless a continued game is hosted by another of its players), never before
+        the plan, never one already dropped (a stand-in too)."""
+        if slot == self.host_slot or slot not in self.slots or slot in self.dropped or self.failed or self.done or not self.schedule.entries:
+            return []
+        reported = [t for t, rows in self.states.items() if slot in rows]
+        tick = max(self.released+1, max(reported)+1 if reported else 0)
+        self.dropped[slot] = tick
+        self.kicked.add(slot)
+        self.notices.append(f'NATIVE_GATE KICK slot={slot} tick={tick} at={self.wall_at()}')
+        self.notices.append(f'NATIVE_GATE DROP slot={slot} tick={tick} waited_ms=0 '
+                            f'remaining={",".join(map(str, self.active())) or "none"} at={self.wall_at()}')
+        out = []
+        if slot in self.peers:
+            out += [(self.peers[slot], self.sync_text(slot)+SYNC_KICKED),
+                    (self.peers[slot], f'NGDROP|5|{self.token}|{slot}|{tick}'.encode('ascii'))]
+        return out+self.advance(now)
 
     def stop_all(self):
         """Once after a failure: every client still in the session gets the stop for its newest report."""
@@ -762,6 +799,7 @@ class AdaptiveBarrier(Barrier):
                 'schedule': [{'start': s, 'lag': l, 'k': l-1, 'pilot': p} for s, l, p in self.schedule.entries],
                 'announced': self.announced, 'rtt_ms': {s: self.rtt.summary(s) for s in self.slots},
                 'acknowledged': dict(self.epochs), 'stalls': self.stalls, 'dropped': dict(self.dropped),
+                **({'stand_in': list(self.stand_in)} if self.stand_in else {}),
                 'pongs': self.pongs, 'late_pongs': self.late_pongs,
                 'gap_permits': gaps,
                 'forward': self.forward_window() if self.forward else None, 'forward_window': self.fwd_total if self.forward else None,
@@ -831,6 +869,9 @@ class JournalReplayBarrier(AdaptiveBarrier):
         self.schedule.early = pilot == k+1    # a session of native_gate_pilot_early
         self.schedule.follow = bool(follow)
         self.recorded = list(recorded)        # (permitted, 'RATE', start, hz) or (permitted, 'DELAY', start, lag), in order
+        if any(kind == 'RATE' for _, kind, _, _ in self.recorded):   # the launcher gives a replay no --tick-dynamic
+            rates = [hz for _, kind, _, hz in self.recorded if kind == 'RATE']+[self.tick_hz_base]
+            self.enable_tick_dynamic(min(rates), max(rates))
         self.journal, self.replay_plan = journal, (k, pilot)
         self.replay_first = {}                # slot -> first tick whose digest is not the journal's
         self.replay_checked = -1
@@ -862,7 +903,7 @@ class JournalReplayBarrier(AdaptiveBarrier):
             _, kind, start, value = self.recorded.pop(0)
             if kind == 'DELAY':
                 self.schedule.add(start, value, value, self.kmax)
-            elif self.rate:
+            else:
                 self.rate.add(start, value)
             self.notices.append(f'NATIVE_GATE {kind} from={start} to={value} permitted={self.next_permit-1} replay=journal')
         return super().issue(tick, now)
@@ -886,7 +927,7 @@ class JournalReplayBarrier(AdaptiveBarrier):
         super().check(tick)
         rows, recorded = self.states[tick], self.journal.get(tick, {})
         for s in self.active(tick):
-            if s in self.replay_first or s not in recorded:
+            if s in self.replay_first or s not in recorded or not tick:   # step 0: the gate's own boot digest (another DLL)
                 continue
             if rows[s]['digest'] != recorded[s].get('digest'):
                 self.replay_first[s] = tick

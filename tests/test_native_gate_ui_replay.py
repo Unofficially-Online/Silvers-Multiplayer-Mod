@@ -630,7 +630,10 @@ class SessionTests(unittest.TestCase):
                                                                   # this client's own flight input (the apsteer test)
                                                                   'steer_look': True, 'steer_set': True,
                                                                   # this client's own player's station and drops (action tests empire, magnet)
-                                                                  'own_station': True, 'drops_look': True})
+                                                                  'own_station': True, 'drops_look': True,
+                                                                  # the map's orders page by its own handlers (action test orderpage)
+                                                                  'map_orders': True, 'map_page': True, 'map_behaviour': True, 'map_param': True, 'map_context': True,
+                                                                  'map_context_pick': True, 'map_confirm': True, 'map_discard': True, 'map_delete_all': True})
 
     def test_the_autopilot_toggle_runs_where_the_huds_click_runs(self):
         """rk15 (25 Nov): client 2's ap_toggle ran in the probe's canonical frame, where ToggleAutoPilot reads slot 1's
@@ -1235,6 +1238,158 @@ class OrderTests(unittest.TestCase):
                                               'Multiplayer: this order could not be sent (unmapped).',
                                               'Multiplayer: a ship that a player flies takes no orders - nothing happened.'])
             self.assertEqual(g.own, 5)          # this player's own refused order, once; another player's: nothing here
+
+
+class OrderPageTests(unittest.TestCase):
+    """The map's orders page across the input delay (K.order_page, playtest of 7 Dec: the anchor mining button worked only in part).
+    The map in X4's shape (menu_map.lua: createOrderQueue's planning rule, buttonNewOrder, copyDefaultOrderForPlanning,
+    buttonSetOrderParam's read of the planned order's parameters), its calls captured and landing when the test says.
+    Mocked: what the page holds, not what it draws."""
+
+    def session(self, own_slot, off=False):
+        lua, g = client()
+        lua.execute('''
+          NOW=0;env.getElapsedTime=function() return NOW end
+          PLANNED=nil;DEFAULT={orderdef='MiningRoutine_Basic',state='critical'};CAPTURED={};COPIES={}
+          PARAMS_DEFAULT={{name='warebasket',type='ware',value='ore'},{name='range',type='sector',value='S1'}}
+          C.GetPlannedDefaultOrder=function(buf,id) return PLANNED~=nil end
+          env.GetOrderParams=function(id,which) if which=='default' then return PARAMS_DEFAULT end return PLANNED and PLANNED.params or {} end
+          env.CopyDefaultOrderParamsForPlanning=function(id) COPIES[#COPIES+1]=tostring(ids[id] or id) end
+          gate.ui_replay_queue_seen=function() return 0 end
+          MAP={name='MapMenu',shown=true,infoTableMode='info',infoMode={left='orderqueue',right='objectinfo'},searchTableMode='objectlist',
+               infoSubmenuObject=500,infoTableData={left={},right={}},infoTablePersistentData={left={},right={}},refreshes=0}
+          -- X4's data part of the page (menu_map.lua createOrderQueue): no planned order leaves the planning page
+          function MAP.createOrderQueue(frame,mode,instance)
+            local d,p=MAP.infoTableData[instance],MAP.infoTablePersistentData[instance]
+            d.defaultorder={orderdef=DEFAULT.orderdef,state=DEFAULT.state}
+            d.planneddefaultorder={}
+            if PLANNED then d.planneddefaultorder={orderdef=PLANNED.orderdef}
+            elseif (not p.planneddefaultorderloop) and p.orderqueuemode and p.orderqueuemode.mode=='plandefaultorder' then
+              p.planneddefaultorderiscopy=nil;p.orderqueuemode=nil end
+            if p.orderqueuemode and p.orderqueuemode.mode=='plandefaultorder' and next(d.planneddefaultorder) then
+              d.planneddefaultorder.params=env.GetOrderParams(MAP.infoSubmenuObject,'planneddefault') end
+            DRAWN=p.orderqueuemode and 'plan' or 'default'
+          end
+          function MAP.refreshInfoFrame() MAP.refreshes=MAP.refreshes+1;MAP.createOrderQueue(nil,'orderqueue','left') end
+          function MAP.buttonNewOrder(orderid,default,instance)   -- the create is captured: it lands later
+            CAPTURED[#CAPTURED+1]='CreateOrder:'..orderid
+            if default then MAP.infoTablePersistentData[instance].orderqueuemode={mode='plandefaultorder',curobject=MAP.infoSubmenuObject} end
+            MAP.refreshInfoFrame()
+          end
+          function MAP.copyDefaultOrderForPlanning(instance)
+            CAPTURED[#CAPTURED+1]='CreateOrder:'..MAP.infoTableData[instance].defaultorder.orderdef
+            if PLANNED then MAP.infoTablePersistentData[instance].planneddefaultorderiscopy=true end
+            MAP.infoTablePersistentData[instance].orderqueuemode={mode='plandefaultorder',curobject=MAP.infoSubmenuObject}
+            env.CopyDefaultOrderParamsForPlanning(make_id('100'))
+            MAP.refreshInfoFrame()
+          end
+          function MAP.buttonSetOrderParam(order,param,index,value,instance)
+            local paramdata
+            if order=='default' then MAP.copyDefaultOrderForPlanning(instance);paramdata=MAP.infoTableData[instance].planneddefaultorder.params[param]
+            else paramdata=MAP.infoTableData[instance].planneddefaultorder.params[param] end
+            OPENED=paramdata.type
+          end
+          function MAP.buttonDefaultOrderConfirm(instance) CAPTURED[#CAPTURED+1]='Confirm';MAP.infoTablePersistentData[instance].orderqueuemode=nil;MAP.refreshInfoFrame() end
+          function MAP.buttonDefaultOrderDiscard(instance) CAPTURED[#CAPTURED+1]='Discard';MAP.infoTablePersistentData[instance].orderqueuemode=nil;MAP.refreshInfoFrame() end
+          function land(def,params) PLANNED={orderdef=def,params=params} end
+          S=X4LAN_UI_REPLAY_CORE.session({gate=gate,C=C,env=env,log=log,mask=4+128,slot_ships=function() return SLOT_SHIPS end,own_slot=OWN,
+            menus=function() return {MAP} end})
+          P=S.order_page;P.wrap();MAP.refreshInfoFrame()
+        '''.replace('OWN', str(own_slot)))
+        if off:
+            lua.execute("S.order_page_off=true;P.off=true")
+        return lua, g
+
+    def test_a_new_behaviour_keeps_its_planning_page_until_it_lands(self):
+        for slot in (1, 2, 3, 8):
+            lua, g = self.session(slot)
+            lua.execute("MAP.buttonNewOrder('MiningRoutine_Basic',true,'left');mode_at=MAP.infoTablePersistentData.left.orderqueuemode")
+            self.assertEqual(g.mode_at.mode, 'plandefaultorder')     # kept: no planned order yet
+            self.assertEqual(g.DRAWN, 'default')                     # drawn as before until it lands
+            # the shared wait (S.menus.wait) for this player's own order call: drawn again once it has run here
+            lua.execute("w=MAP.infoTablePersistentData and P.holds.left.wait;state0=w.state;land('MiningRoutine_Basic',{{name='warebasket',type='ware'}})"
+                        ";S.menus.applied(%d,0x44,true,'CreateOrder3=0/0',(S.menus.tick or 0)+1);state1=w.state;MAP.refreshInfoFrame()" % slot)
+            self.assertEqual((g.state0, g.state1, g.P.waits), ('sent', 'drawn', 1))
+            self.assertEqual(g.DRAWN, 'plan')
+            self.assertEqual(g.MAP.infoTableData.left.planneddefaultorder.orderdef, 'MiningRoutine_Basic')
+            self.assertEqual(values(g.CAPTURED), ['CreateOrder:MiningRoutine_Basic'])   # one click: one create
+
+    def test_before_the_fix_the_page_lost_the_new_behaviour(self):
+        """The playtest's page (op order_page 0): the planning page left at once, not drawn again at the landing."""
+        lua, g = self.session(2, off=True)
+        lua.execute("MAP.buttonNewOrder('MiningRoutine_Basic',true,'left');mode_at=MAP.infoTablePersistentData.left.orderqueuemode or false")
+        self.assertEqual(g.mode_at, False)
+        lua.execute("land('MiningRoutine_Basic',{});MAP.refreshInfoFrame()")
+        self.assertEqual((g.P.waits, g.DRAWN), (0, 'default'))     # the routine planned, the page showing the old behaviour
+
+    def test_a_change_to_the_running_behaviour_reads_the_copy_on_its_way(self):
+        for slot in (1, 2, 3, 8):
+            lua, g = self.session(slot)
+            lua.execute("ok,why=pcall(MAP.buttonSetOrderParam,'default',2,nil,nil,'left');persistent=MAP.infoTablePersistentData.left")
+            self.assertTrue(g.ok, g.why)
+            self.assertEqual(g.OPENED, 'sector')                     # the anchor space's list opens with the running value's data
+            self.assertEqual((g.persistent.orderqueuemode.mode, g.persistent.planneddefaultorderiscopy), ('plandefaultorder', True))
+            self.assertEqual(g.MAP.infoTableData.left.planneddefaultorder.params[2].value, 'S1')
+            self.assertEqual(values(g.COPIES), [])                   # the copy's parameters: captured, nothing ran
+            pushed = values(g.pushed)
+            self.assertEqual([p[1] for p in pushed], [0x46])
+            lua.execute(f"DUE={{[40]='{slot}:70:{pushed[0][2]}'}};S.apply(40)")
+            self.assertEqual(values(g.COPIES), ['100'])             # at the apply, on every client: X4's own copy
+            self.assertTrue(any('result=applied what=CopyDefaultOrderParamsForPlanning' in l for l in values(g.logs)))
+            self.assertIsNone(g.FAILED)
+
+    def test_before_the_fix_a_change_to_the_running_behaviour_stopped_with_an_error(self):
+        lua, g = self.session(2, off=True)
+        lua.execute("ok,why=pcall(MAP.buttonSetOrderParam,'default',2,nil,nil,'left')")
+        self.assertFalse(g.ok)
+        self.assertEqual(values(g.pushed), [])
+        self.assertTrue(any('what=CopyDefaultOrderParamsForPlanning why=order_page_off' in l for l in values(g.logs)))
+
+    def test_a_hold_ends_with_its_time_another_ship_or_the_page_s_own_buttons(self):
+        for case in ("NOW=6", "MAP.infoSubmenuObject=501", "MAP.buttonDefaultOrderConfirm('left')", "MAP.buttonDefaultOrderDiscard('left')"):
+            lua, g = self.session(3)
+            lua.execute("MAP.buttonNewOrder('MiningRoutine_Basic',true,'left');" + case +
+                        ";MAP.infoTablePersistentData.left.orderqueuemode={mode='plandefaultorder'};MAP.refreshInfoFrame()"
+                        ";mode=MAP.infoTablePersistentData.left.orderqueuemode or false")
+            self.assertEqual(g.mode, False, case)
+
+    def test_a_player_s_own_ship_takes_orders_while_it_holds_no_post_on_it(self):
+        """Playtest of 7 Dec: player 1 on foot, its own ship's "Remove all orders and assignments" and "Dock at" refused
+        (slot_ship). The rule now is the gate's (gate.ui_replay_ship_refused, asked with the acting slot): another player's
+        ship never; its own while it holds a post on it. Mocked gate: the Lua side asks with the right slot."""
+        for slot in (1, 2, 3, 8):
+            other = slot % 8 + 1
+            lua, g = client()
+            lua.execute(f'''
+              SLOT_SHIPS={{['100']={slot},['200']={other}}};OCC={{}}
+              -- the gate's rule (uirep_slot_ship_for): another player's ship, or one a player holds a post on (OCC[k]: slot k on its own)
+              gate.ui_replay_ship_refused=function(text,s)
+                local owner=SLOT_SHIPS[text];ASKED=(ASKED or '')..text..'/'..s..' '
+                return ((owner and owner~=s) or (owner and OCC[owner])) and 1 or 0 end
+              S=new_session({{mask=4+128,own_slot={slot}}})
+              env.CreateOrder(make_id('100'),'MoveWait',{{}});own=#pushed
+              env.CreateOrder(make_id('200'),'MoveWait',{{}});other=#pushed
+              OCC[{slot}]=true;env.CreateOrder(make_id('100'),'MoveWait',{{}});seated=#pushed
+              OCC={{}};S.order_page_off=true;env.CreateOrder(make_id('100'),'MoveWait',{{}});before=#pushed;S.order_page_off=nil''')
+            self.assertEqual((g.own, g.other, g.seated, g.before), (1, 1, 1, 1), slot)
+            self.assertEqual(sum('what=CreateOrder why=slot_ship' in l for l in values(g.logs)), 3)
+            # at the apply, the event's slot decides, on every client alike: on foot it runs, seated it does not
+            hex1 = values(g.pushed)[0][2]
+            lua.execute(f"DUE={{[50]='{slot}:67:{hex1}',[60]='{slot}:67:{hex1}',[70]='{other}:67:{hex1}'}};S.apply(50);OCC[{slot}]=true;S.apply(60);OCC={{}};S.apply(70)")
+            self.assertEqual([c for c in values(g.stock_calls) if c.startswith('CreateOrder')], ['CreateOrder(id:100;MoveWait;{})'])
+            self.assertEqual([l.split(' what=')[1] for l in values(g.logs) if 'UI_REPLAY_APPLIED' in l], ['order=MoveWait', 'slot_ship', 'slot_ship'])
+            self.assertIn('100/%d ' % other, g.ASKED)          # another slot's event: asked with its slot
+
+    def test_only_this_player_s_landed_order_calls_end_its_wait_and_the_page_s_buttons_cancel_it(self):
+        for slot in (1, 2, 8):
+            other = slot % 8 + 1
+            lua, g = self.session(slot)
+            lua.execute(f'''S.menus.frame(5);MAP.buttonNewOrder('MiningRoutine_Basic',true,'left');w=P.holds.left.wait
+              S.menus.applied({other},0x44,true,'CreateOrder3=0/0',6);a=w.state
+              S.menus.applied({slot},0x47,true,'AddUITriggeredEvent(MapMenu,x)',6);b=w.state
+              S.menus.applied({slot},0x44,true,'CreateOrder3=0/0',6);c=w.state
+              MAP.buttonNewOrder('MiningRoutine_Basic',true,'left');w2=P.holds.left.wait;MAP.buttonDefaultOrderConfirm('left');d=w2.state''')
+            self.assertEqual((g.a, g.b, g.c, g.d), ('sent', 'sent', 'drawn', 'cancelled'))
 
 
 class OrderDragTests(unittest.TestCase):

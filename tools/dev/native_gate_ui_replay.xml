@@ -46,6 +46,42 @@
     </do_all>
    </actions>
   </cue>
+  <!-- A player parked for a session (hostslot, 7 Dec: a continued game started without some of its saved players; the relay
+       stands in for them from tick 0, their players sit idle in their ships): its ship must be where it was and whole when
+       the next save is made, so that player comes back without loss in a later session. The continue's probe signals
+       x4lan_parked on every client at one tick (native_gate_probe.lua M.park): first 'reset' (every ship an earlier session
+       parked is the game's again: global.$X4LAN_Parked, kept in the save), then one signal per parked ship. A parked ship
+       keeps its whole hull (X4's own set_object_min_hull, as the stock scripts protect a ship); it has no pilot input and
+       no orders, so it stays where it was. Rows PARKED_RESET / PARKED_SHIP / PARKED_REFUSED. -->
+  <cue name="Parked" instantiate="true">
+   <conditions><event_object_signalled object="player.galaxy" param="'x4lan_parked'"/></conditions>
+   <actions>
+    <do_if value="not global.$X4LAN_Parked?">
+     <set_value name="global.$X4LAN_Parked" exact="[]"/>
+    </do_if>
+    <do_if value="event.param3 == 'reset'">
+     <set_value name="$was" exact="global.$X4LAN_Parked.count"/>
+     <do_all exact="global.$X4LAN_Parked.count" counter="$i">
+      <do_if value="@global.$X4LAN_Parked.{$i}.isoperational">
+       <set_object_min_hull object="global.$X4LAN_Parked.{$i}" exact="0"/>
+      </do_if>
+     </do_all>
+     <set_value name="global.$X4LAN_Parked" exact="[]"/>
+     <debug_text text="'[X4LAN] PARKED_RESET was=%s time=%s'.[$was, player.age]"/>
+    </do_if>
+    <do_else>
+     <set_value name="$ship" exact="@event.param2"/>
+     <do_if value="@$ship.isoperational and ($ship.isclass.ship or $ship.isclass.spacesuit)">
+      <set_object_min_hull object="$ship" exact="100"/>
+      <append_to_list name="global.$X4LAN_Parked" exact="$ship"/>
+      <debug_text text="'[X4LAN] PARKED_SHIP ship=%s slot=%s sector=%s docked=%s hull=%s time=%s'.[$ship.idcode, event.param3, @$ship.sector.knownname, @$ship.dock != null, $ship.hullpercentage, player.age]"/>
+     </do_if>
+     <do_else>
+      <debug_text text="'[X4LAN] PARKED_REFUSED slot=%s time=%s'.[event.param3, player.age]"/>
+     </do_else>
+    </do_else>
+   </actions>
+  </cue>
   <!-- native_gate_ui_replay_min_hull: the slot ships keep at least that hull percentage (the missile run's target is the
        player's own ship), set at the same tick on every client. -->
   <cue name="MinHull" instantiate="true">
@@ -1297,6 +1333,45 @@
      </do_if>
     </do_all>
     <debug_text text="'[X4LAN] UI_REPLAY_STATION_WARES stations=%s filled=%s amount=%s time=%s'.[$Stations.count, $Filled, event.param3.$amount, player.age]"/>
+   </actions>
+  </cue>
+  <!-- Test only (script op sb_kit, in every client's plan at the same tick; scenario stationbuild of
+       tools/dev/action_tests.py): what a player needs to build the small stock plan arg_mining_outpost (a dock and two
+       storages) and to trade with its build storage: the blueprints of the three modules, a construction vessel of the
+       given ship's faction named SBB<slot>, a freighter of that faction named SBF<slot> with building material (hull
+       parts, claytronics, energy cells), both 3 to 5 km from the given ship, and energy cells in the given ship itself
+       (as many as it takes). -->
+  <cue name="StationTradeKit" instantiate="true">
+   <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'StationTradeKit'"/></conditions>
+   <actions>
+    <set_value name="$Ship" exact="event.param3.$ship"/>
+    <do_if value="@$Ship.isoperational">
+     <set_value name="$Owner" exact="$Ship.owner"/>
+     <do_if value="$Owner == faction.player">
+      <add_blueprints wares="[ware.module_arg_dock_m_01_lowtech, ware.module_arg_stor_solid_m_01, ware.module_arg_stor_container_s_01]"/>
+     </do_if>
+     <create_ship name="$Builder" macro="macro.ship_arg_xl_builder_01_a_macro" sector="$Ship.sector">
+      <owner exact="$Owner" overridenpc="true"/>
+      <pilot><select faction="faction.argon" tags="tag.aipilot"/></pilot>
+      <units><unit category="unitcategory.build" mk="1" exact="20"/></units>
+      <safepos object="$Ship" min="3km" max="5km"/>
+     </create_ship>
+     <set_object_name object="$Builder" name="'SBB' + event.param3.$slot"/>
+     <create_ship name="$Freighter" macro="macro.ship_arg_m_trans_container_01_a_macro" sector="$Ship.sector">
+      <owner exact="$Owner" overridenpc="true"/>
+      <pilot><select faction="faction.argon" tags="tag.aipilot"/></pilot>
+      <safepos object="$Ship" min="3km" max="5km"/>
+     </create_ship>
+     <set_object_name object="$Freighter" name="'SBF' + event.param3.$slot"/>
+     <add_cargo object="$Freighter" ware="ware.hullparts" exact="event.param3.$hull"/>
+     <add_cargo object="$Freighter" ware="ware.claytronics" exact="event.param3.$clay"/>
+     <add_cargo object="$Freighter" ware="ware.energycells" exact="event.param3.$cells"/>
+     <add_cargo object="$Ship" ware="ware.energycells" exact="event.param3.$own"/>
+     <debug_text text="'[X4LAN] UI_REPLAY_STATION_TRADE_KIT slot=%s builder=%s freighter=%s hull=%s clay=%s cells=%s own=%s owner=%s time=%s'.[event.param3.$slot, @$Builder.idcode, @$Freighter.idcode, @$Freighter.cargo.{ware.hullparts}.count, @$Freighter.cargo.{ware.claytronics}.count, @$Freighter.cargo.{ware.energycells}.count, $Ship.cargo.{ware.energycells}.count, $Owner.id, player.age]"/>
+    </do_if>
+    <do_else>
+     <debug_text text="'[X4LAN] UI_REPLAY_STATION_TRADE_KIT_REFUSED slot=%s time=%s'.[event.param3.$slot, player.age]"/>
+    </do_else>
    </actions>
   </cue>
   <!-- Test only (script op probe_far, in every client's plan at the same tick): a resource probe where there is something

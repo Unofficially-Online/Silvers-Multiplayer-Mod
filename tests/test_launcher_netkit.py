@@ -76,7 +76,8 @@ class Recipes(unittest.TestCase):
         for item in ("native_gate_render_motion='interpolate'", 'native_gate_pilot_window={40,640}',
                      "native_gate_ui_lua_names={'Pause','SaveGame'}", 'native_gate_worker_layout=30',
                      'native_gate_lookahead = 2', 'native_gate_ik_wrap=true', "native_gate_fp_redirect='redirect'",
-                     'native_gate_world_nav_stride=-1', 'native_gate_x={{1,2},{3}}'):
+                     'native_gate_world_nav_stride=-1', 'native_gate_x={{1,2},{3}}',
+                     'native_gate_milestones={save=true,watch={}}', "native_gate_x={a = 1, b='w', {2}}"):
             self.assertTrue(netkit.safe_set_item(item), item)
         recipe = self.recipe()
         self.assertIs(netkit.validate_recipe(recipe), recipe)
@@ -84,7 +85,9 @@ class Recipes(unittest.TestCase):
     def test_code_in_a_recipe_is_refused(self):
         for item in ('native_gate_x=(function() end)()', "native_gate_x='a'..os.exit()", 'native_gate_x=os.exit',
                      "native_gate_x='a' or nil", 'other_key=1', 'native_gate_x={1,{2,{3}}}', 'native_gate_x=1\nX=2',
-                     "native_gate_x='a\\'b'", 'native_gate_x=', 'native_gate_x=[[long]]', 'native_gate_x=0x10'):
+                     "native_gate_x='a\\'b'", 'native_gate_x=', 'native_gate_x=[[long]]', 'native_gate_x=0x10',
+                     'native_gate_x={a=os.exit}', 'native_gate_x={a==1}', "native_gate_x={['a']=1}", 'native_gate_x={a={b={1}}}',
+                     'native_gate_x={a.b=1}', 'native_gate_x={a=}'):
             self.assertFalse(netkit.safe_set_item(item), item)
             with self.assertRaisesRegex(netkit.KitError, 'refused: set'):
                 netkit.validate_recipe(self.recipe(set=[item]))

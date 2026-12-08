@@ -190,12 +190,13 @@ static int pfoot_walking(void) {return pfoot_armed && pfoot_state!=PFOOT_SEATED;
 static int pfoot_seated_off_controls(void) {return pfoot_state==PFOOT_DOCKED || pfoot_state==PFOOT_POST;}
 static volatile LONG64 pfoot_posts,pfoot_post_leaves;
 static const unsigned char *(*pfoot_post_player_test)(void);   /* tests: in place of X4's player */
-/* X4's player at a secondary post of `ship` (a parent within PFOOT_POST_DEPTH). Simulation state only. */
-static int pfoot_post_aboard(const unsigned char *player,const unsigned char *ship) {
+/* X4's player at a control position of `ship` (a parent within PFOOT_POST_DEPTH): pilot = 1 the pilot's seat, 0 a secondary
+ * post. Simulation state only. */
+static int pfoot_aboard_at(const unsigned char *player,const unsigned char *ship,int want_pilot) {
     int position=0,pilot=0,none=0;const unsigned char *p=NULL;
     if(!player || !ship || !pnat_base || !read_local(player+PFOOT_POSITION,&position,4) ||
        !read_local(X4B(pnat_base,PFOOT_PILOT_POSITION),&pilot,4) || !read_local(X4B(pnat_base,PFOOT_POSITION_NONE),&none,4)) return 0;
-    if(!position || position==pilot || position==none) return 0;
+    if(!position || position==none || (position==pilot)!=(want_pilot!=0)) return 0;
     if(!read_local(player+0x70,&p,8)) return 0;
     for(unsigned d=0;p && d<PFOOT_POST_DEPTH;d++) {
         if(p==ship) return 1;
@@ -205,6 +206,7 @@ static int pfoot_post_aboard(const unsigned char *player,const unsigned char *sh
     }
     return 0;
 }
+static int pfoot_post_aboard(const unsigned char *player,const unsigned char *ship) {return pfoot_aboard_at(player,ship,0);}
 static const unsigned char *pfoot_post_player(void) {return pfoot_post_player_test?pfoot_post_player_test():pnat_player();}
 /* Several players on one ship (5 Dec 2026): X4's player at a secondary post of another player's ship (the ship a slot 2..N
  * flies), where X4's console action seats it (lockstep_ui_compslot.h, header "post aboard"): at a post as on slot 1's own
@@ -239,6 +241,31 @@ static int pfoot_ship_undocks(const unsigned char *ship) {
     unsigned char *c=NULL;void *vtable=NULL;
     if(pfoot_ship_docks_test) return 0;
     return ship && pnat_base && read_local(ship+0x200,&c,8) && c && read_local(c,&vtable,8) && vtable==(void*)(X4B(pnat_base,PFOOT_UNDOCK_VTABLE));
+}
+
+/* take+1 (lockstep_pilot_native.h): X4's player in the pilot's seat of the stock slot's ship while that ship is docked (a
+ * save made docked: a docked ship has X4's docking controller and no PlayerController, as PFOOT_DOCKED says). The user's
+ * game of 7 Dec: the periodic save of 12:38, player 1 in its seat in its corvette at a wharf, continued with stop 155
+ * stock_slot_not_occupied at take+1. The session starts docked, as a running one is once its ship has docked; the
+ * undocking's PlayerController is adopted as then. 1 = PFOOT_DOCKED taken. docked_starts= in the foot status. */
+static volatile LONG64 pfoot_docked_starts;
+static int pfoot_docked_start(uint64_t tick,const unsigned char *controller,const unsigned char *ship) {
+    if(!pfoot_armed || controller || !ship || !pfoot_ship_docks(ship) || !pfoot_aboard_at(pfoot_post_player(),ship,1)) return 0;
+    pfoot_state=PFOOT_DOCKED;pfoot_transition_tick=tick;pfoot_stage="docked";InterlockedIncrement64(&pfoot_docked_starts);return 1;
+}
+
+/* take+1: X4's player on foot at the save (the user's rule of 7 Dec: a save resumes every player where it was, standing
+ * included; until then no session started from such a save, 753254c1a). X4 loads its own player walking in the room it
+ * stood in, with its FirstPersonController and no PlayerController, the same on every client; the session starts walking
+ * (PFOOT_WALKING), as a running one is after a get-up, with the native install on slot 1's ship (no controller, as at a
+ * post). A sit-down later is adopted as always. Not a post, not a seat, not out in the suit (that has a controller).
+ * walking_starts= in the foot status. */
+static volatile LONG64 pfoot_walking_starts;
+static int pfoot_walking_start(uint64_t tick,const unsigned char *controller,const unsigned char *ship) {
+    int position=0,none=0;const unsigned char *player=pfoot_post_player(),*room=NULL;
+    if(!pfoot_armed || controller || !ship || !player || !pnat_base || !read_local(player+PFOOT_POSITION,&position,4) ||
+       !read_local(X4B(pnat_base,PFOOT_POSITION_NONE),&none,4) || position!=none || !read_local(player+0x70,&room,8) || !room) return 0;
+    pfoot_state=PFOOT_WALKING;pfoot_transition_tick=tick;pfoot_stage="walking";InterlockedIncrement64(&pfoot_walking_starts);return 1;
 }
 
 /* ---- the bank and the receipt ---- */
@@ -594,8 +621,23 @@ static void pfoot_k1_reconcile(void) {
     if(pfoot_k1_held>0 && !own) {(void)pstk_record_event(PSTK_SPACE,8,0u);pfoot_k1_held=0;}
     else if(pfoot_k1_held<0 && own) {(void)pstk_record_event(PSTK_SPACE,8,1u);pfoot_k1_held=0;}
     /* The controls' enabled byte as this client's own slot has it (header above), before X4's refresh reads it. */
-    if(own && !*enabled && (pfoot_k1_held>0 || pstk_capture_slot>=2)) {*enabled=1;InterlockedIncrement64(&pfoot_k1_enabled);}
-    else if(!own && *enabled && pfoot_k1_held<0) {*enabled=0;InterlockedIncrement64(&pfoot_k1_enabled);}
+    /* Client 1 (7 Dec, the user's game, refit at a wharf then undock: player 1 in its seat with no flight control for
+     * good, every pass a control hold, and every save after it with <flightcontrols enabled="0"/>, so a continue started
+     * frozen too). While slot 1 sat docked (no PlayerController) an on edge came that was not its own, and the line below
+     * cleared the byte; X4 sets it again only at a sit-down, so the undocking's PlayerController never asked for the
+     * flight contexts (d9cc30 asks only with the byte set). Now slot 1 seated in its docked ship or at a post keeps the
+     * byte, and slot 1 seated with X4's own PlayerController (X4's lookup answers the one the pass holds) has it set: X4
+     * itself never leaves it clear while its player holds that controller (its stand-up clears it and ends the
+     * controller in one call). The refresh below then asks for the contexts and the SPACE edge is slot 1's, recorded. */
+    /* ...and only while this client's window is the active one (the hand test of 7 Dec: the repair's SPACE edge came at
+     * tick 46 with the user in another window; X4 sets up its cursor capture at a context change only for an active
+     * window (0x1252320 un-clips and returns otherwise), and nothing set it up again when the window came back: keys
+     * worked, the mouse did nothing until X4's own stand-up and sit-down changed the contexts again). The edge then
+     * comes when the person is in the window, as a sit-down's does. */
+    const int canon=pstk_capture_slot<2 && own && pfoot_state==PFOOT_SEATED && pnat_fn.controller &&
+                    pnat_fn.controller(X4B(pnat_base,PNAT_CONTROLLER_KEY))==(void*)pnat_controller && pstk_focused();
+    if(own && !*enabled && (pfoot_k1_held>0 || pstk_capture_slot>=2 || canon)) {*enabled=1;InterlockedIncrement64(&pfoot_k1_enabled);}
+    else if(!own && *enabled && pfoot_k1_held<0 && !(pstk_capture_slot<2 && pfoot_seated_off_controls())) {*enabled=0;InterlockedIncrement64(&pfoot_k1_enabled);}
     /* X4's "contexts requested" byte against an open edge: another slot's stand-up or seat ran with ITS byte (the scope's)
      * and moved this process's contexts, so this client's byte still says what was before and X4's refresh would do
      * nothing. With the byte turned, the refresh below asks for them (or withdraws them) through X4's own calls. */
@@ -984,7 +1026,8 @@ static int pfoot_status(char *out,size_t capacity) {
                                               (long long)pfoot_k1_getup_asked,(long long)pfoot_k1_getup_withdrawn,(long long)pfoot_k1_getup_unreadable,
                                               (long long)pfoot_k1_manager_fixed,(long long)pfoot_k1_manager_faults,(long long)pfoot_k1_unlocked,
                                               (long long)pfoot_k1_undock_changed,(long long)pfoot_k1_undock_faults,(long long)pfoot_k1_undock_stale);
-    if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," posts=%lld/%lld/%lld",(long long)pfoot_posts,(long long)pfoot_post_leaves,(long long)pfoot_posts_other);
+    if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," posts=%lld/%lld/%lld docked_starts=%lld walking_starts=%lld",(long long)pfoot_posts,(long long)pfoot_post_leaves,
+                                              (long long)pfoot_posts_other,(long long)pfoot_docked_starts,(long long)pfoot_walking_starts);
     if(n>0 && (size_t)n<capacity && pfoot_armed && (pfoot_state!=PFOOT_SEATED || pfoot_on)) {
         int d=pfoot_diag(out+n,capacity-(size_t)n);if(d>0) n+=d;
     }

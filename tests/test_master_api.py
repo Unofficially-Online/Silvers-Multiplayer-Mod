@@ -196,14 +196,47 @@ class ContinuedGameTests(MasterCase):
                                                   'session_sha256': 'a' * 64, 'slot_keys': {'2': 'Tobi'}}, ip=HOST_IP)
         self.assertError(bad, 400, 'bad_request')
 
-    def test_a_start_without_a_saved_player_needs_a_direct_game(self):
+    def test_a_start_without_a_saved_player(self):
+        # Since 7 Dec (hostslot) the server's relay stands in too: a relay-mode start goes on to the relay (here: no recipe
+        # was uploaded); before, a game without some of its players needed a direct start (409 stand_in).
         game = self.host_game(players_max=3)
         second = self.join(game).json
         self.call('POST', f'/api/v1/games/{game["game_id"]}/ready', {'ticket': second['ticket']}, ip=PLAYER_IP)
         start = f'/api/v1/games/{game["game_id"]}/start'
         self.assertError(self.call('POST', start, {'secret': game['secret']}, ip=HOST_IP), 409, 'not_ready')
         self.assertError(self.call('POST', start, {'secret': game['secret'], 'stand_in': [2]}, ip=HOST_IP), 400, 'bad_request')
-        self.assertError(self.call('POST', start, {'secret': game['secret'], 'stand_in': [3]}, ip=HOST_IP), 409, 'stand_in')
+        self.assertError(self.call('POST', start, {'secret': game['secret'], 'stand_in': [1]}, ip=HOST_IP), 400, 'bad_request')
+        self.assertError(self.call('POST', start, {'secret': game['secret'], 'stand_in': [3]}, ip=HOST_IP), 409, 'no_recipe')
+        self.assertEqual(self.master.games[game["game_id"]].stand_in, (3,))
+
+    def test_a_game_continued_by_its_player_2(self):
+        """hostslot (7 Dec): whoever continues a save hosts it as its own player. The host is slot 2, slot 1's saved
+        player gets slot 1 back by its name key, a newcomer the next free one; the host's slot is never removed or stood in."""
+        ana, lior = 'a' * 32, 'b' * 32
+        created = self.call('POST', '/api/v1/games', {'name': 'g', 'public': True, 'release': RELEASE, 'players_max': 3,
+                                                      'session_sha256': 'a' * 64, 'host_slot': 2,
+                                                      'slot_keys': {'1': ana, '3': lior}}, ip=HOST_IP)
+        game = created.json
+        self.assertEqual((game['slot'], game['host_slot']), (2, 2), created.body)
+        self.assertEqual([(p['slot'], p['host']) for p in self.lobby(game, game['host_ticket']).json['players']], [(2, True)])
+        first = self.call('POST', f'/api/v1/games/{game["game_id"]}/join', {'release': RELEASE, 'name_key': ana}, ip=PLAYER_IP)
+        self.assertEqual(first.json['slot'], 1, first.body)
+        self.assertEqual(self.join(game, ip=OTHER_IP).json['slot'], 3)   # a newcomer: Lior's slot was the only one left
+        path = f'/api/v1/games/{game["game_id"]}/kick'
+        self.assertError(self.call('POST', path, {'secret': game['secret'], 'slot': 2}), 400, 'bad_request')   # the host
+        self.assertEqual(self.call('POST', path, {'secret': game['secret'], 'slot': 1}).json, {'ok': True})     # player 1
+        # the host's own slot is never stood in; slot 1 may be
+        start = f'/api/v1/games/{game["game_id"]}/start'
+        self.assertError(self.call('POST', start, {'secret': game['secret'], 'stand_in': [2]}, ip=HOST_IP), 400, 'bad_request')
+        # wrong forms
+        for body in ({'host_slot': 4}, {'host_slot': 0}, {'host_slot': 2, 'slot_keys': {'2': ana}},
+                     {'host_slot': 1, 'slot_keys': {'1': ana}}, {'host_slot': 2, 'open_slots': [3]}):
+            bad = self.call('POST', '/api/v1/games', dict({'name': 'x', 'public': True, 'release': RELEASE, 'players_max': 3,
+                                                           'session_sha256': 'a' * 64}, **body), ip=OTHER_IP)
+            self.assertError(bad, 400, 'bad_request')
+        # an ordinary game's answer: slot 1, host_slot 1
+        plain = self.host_game(players_max=2)
+        self.assertEqual((plain['slot'], plain.get('host_slot')), (1, 1))
 
 
 class HostStartsAndSteps(MasterCase):
@@ -400,6 +433,20 @@ class HeartbeatLeaveDeleteTests(MasterCase):
         self.assertEqual(self.call('POST', path, {'ticket': second['ticket']}).json, {'ok': True})
         self.assertError(self.lobby(game, second['ticket']), 403, 'forbidden')
         self.assertEqual(self.join(game, ip=OTHER_IP).json['slot'], 2)
+
+    def test_the_host_removes_a_player(self):
+        """Item 17 (7 Dec): the host's Remove. Before the start the slot is free again; the removed player hears so."""
+        game = self.host_game()
+        second = self.join(game).json
+        path = f'/api/v1/games/{game["game_id"]}/kick'
+        self.assertError(self.call('POST', path, {'secret': second['ticket'], 'slot': 2}), 403, 'forbidden')   # only the host
+        self.assertError(self.call('POST', path, {'secret': game['secret'], 'slot': 1}), 400, 'bad_request')   # never the host
+        self.assertError(self.call('POST', path, {'secret': game['secret'], 'slot': 3}), 404, 'not_found')
+        self.assertEqual(self.call('POST', path, {'secret': game['secret'], 'slot': 2}).json, {'ok': True})
+        self.assertError(self.lobby(game, second['ticket']), 403, 'removed')
+        self.assertEqual([p['slot'] for p in self.lobby(game, game['host_ticket']).json['players']], [1])
+        self.assertEqual(self.join(game, ip=OTHER_IP).json['slot'], 2)
+        self.assertTrue(any('the host removed slot 2' in line for line in self.logs), self.logs)
 
     def test_the_host_leaving_the_lobby_ends_the_game(self):
         game = self.host_game()

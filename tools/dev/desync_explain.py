@@ -1,0 +1,264 @@
+"""Name a live game's first desync from two PCs' logs: the first differing step, its digest part, the objects and the likely cause.
+
+    python tools/dev/desync_explain.py PC1_FOLDER PC2_FOLDER [--x4 X4.exe] [--around 40]
+
+Each folder is one client's run folder or problem report bundle: its engine-output.log (or the first *.log in it) and
+the census records beside it (x4lan-census-<k>.txt). What it reads, all written by every PC of a session by default:
+  DIGEST_PARTS   each part's hash of the per-step digest (native_gate_desync_record: the last 600 steps, written when the PC
+                 heard of the game's first differing step; or native_gate_digest_parts / a trace window).
+  RUNTIME_IDS_ROW / RUNTIME_IDS_CALLER   the shared runtime IDs a step made and the stacks and MD cues that made them.
+  CHARACTER_PLAY_ROW   every animation a person started (its tick, its body).
+  BODY_CLOCK_ROW   the station people's animation answers (native_gate_desync_record: the 150 steps before the split).
+  census records   the objects of the first census whose roots differ (tools/dev/census_record_diff.py).
+  DESYNC_RENDER  the PC's frame rate and whether its window was in front when it heard of the split.
+It prints, in order: the first step whose digest differs and the parts that differ there; for a 'rid' part the allocations
+one PC made and the other did not (or made a step later); the people whose animation plays or body-clock answers part
+first; the first census's differing objects with their class; each PC's frame rate and focus; and a 'likely cause' line.
+Read only; nothing is written."""
+import argparse
+from collections import defaultdict
+from pathlib import Path
+import re
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import census_record_diff  # noqa: E402
+
+PARTS = re.compile(r'DIGEST_PARTS tick=(\d+) (.*?) hash=([0-9a-f]+)')
+RID_ROW = re.compile(r'RUNTIME_IDS_ROW index=\d+ tick=(\d+) next=([0-9a-f]+) count=(\d+) .*? keys=(\S*)')
+CALLER = re.compile(r'RUNTIME_IDS_CALLER tick=\d+ .*?frames=(\S+)(?: cue=(\S+))? key=([0-9a-f]{8})')
+PLAY = re.compile(r'CHARACTER_PLAY_ROW index=\d+ tick=(\d+) .*? result=(\d+) .*?level=(-?\d+) .*?npc=([0-9a-f]{16})')
+BODY = re.compile(r'BODY_CLOCK_ROW index=\d+ tick=(\d+) id=([0-9a-f]{16}) ask=(\w+) motion=([0-9a-f]{8}) value=(\S+)(?: bits=([0-9a-f]{16}))?')
+RENDER = re.compile(r'DESYNC_RENDER first=(\d+) .*?fps=(\d+) eff_fps=(\d+) .*?focused=(\d+)')
+FIRST = re.compile(r'(?:SYNCVIEW_OUT|DESYNC_RECORD) first=(\d+)')
+KNOWN_CLASSES = {'02b38a48': 'U::NPC'}   # the census type of a station person (lockstep_join_world.h)
+
+
+def log_of(folder):
+    folder = Path(folder)
+    if folder.is_file():
+        return folder
+    for name in ('engine-output.log', 'client.log'):
+        if (folder / name).exists():
+            return folder / name
+    logs = sorted(folder.glob('*.log'))
+    if not logs:
+        raise SystemExit(f'{folder}: no log')
+    return logs[0]
+
+
+def read(folder):
+    """The rows this tool reads from one PC's log."""
+    out = {'parts': {}, 'rid': {}, 'callers': {}, 'plays': defaultdict(list), 'body': defaultdict(list), 'render': None, 'first': None}
+    with open(log_of(folder), encoding='utf-8', errors='replace') as lines:
+        for line in lines:
+            if 'DIGEST_PARTS' in line:
+                m = PARTS.search(line)
+                if m:
+                    out['parts'][int(m.group(1))] = (dict(kv.split('=', 1) for kv in m.group(2).split()), m.group(3))
+            elif 'RUNTIME_IDS_ROW' in line:
+                m = RID_ROW.search(line)
+                if m:
+                    keys = {}
+                    for kv in m.group(4).split(','):
+                        if ':' in kv:
+                            k, n = kv.split(':', 1)
+                            keys[k] = int(n)
+                    out['rid'][int(m.group(1))] = (m.group(2), keys)
+            elif 'RUNTIME_IDS_CALLER' in line:
+                m = CALLER.search(line)
+                if m:
+                    out['callers'][m.group(3)] = m.group(2) or m.group(1)
+            elif 'CHARACTER_PLAY_ROW' in line:
+                m = PLAY.search(line)
+                if m:
+                    out['plays'][m.group(4)].append((int(m.group(1)), int(m.group(2)), int(m.group(3))))
+            elif 'BODY_CLOCK_ROW' in line:
+                m = BODY.search(line)
+                if m:
+                    # the motion key's top byte is this process's own (an asset handle's): left out
+                    out['body'][m.group(2)].append((int(m.group(1)), m.group(3), m.group(4)[2:], m.group(5), m.group(6)))
+            elif 'DESYNC_RENDER' in line:
+                m = RENDER.search(line)
+                if m:
+                    out['render'] = {'fps': int(m.group(2)), 'eff_fps': int(m.group(3)), 'focused': m.group(4) == '1'}
+            elif out['first'] is None and ('SYNCVIEW_OUT' in line or 'DESYNC_RECORD' in line):
+                m = FIRST.search(line)
+                if m:
+                    out['first'] = int(m.group(1))
+    return out
+
+
+def first_parts(a, b):
+    """(tick, [parts that differ]) of the first step both PCs wrote parts for whose hash differs, or None."""
+    for tick in sorted(set(a['parts']) & set(b['parts'])):
+        (pa, ha), (pb, hb) = a['parts'][tick], b['parts'][tick]
+        if ha != hb:
+            return tick, [k for k in pa if pa.get(k) != pb.get(k)]
+    return None
+
+
+def first_part_step(a, b, after):
+    """(tick, [parts that differ]) of the first step from `after` on whose digest parts differ, or None: when the first
+    differing step differs in the hash alone (data outside every part, e.g. a forced test desync's tag), the parts part
+    a step or more later."""
+    for tick in sorted(t for t in set(a['parts']) & set(b['parts']) if t >= after):
+        (pa, _), (pb, _) = a['parts'][tick], b['parts'][tick]
+        which = [k for k in pa if pa.get(k) != pb.get(k)]
+        if which:
+            return tick, which
+    return None
+
+
+def rid_story(a, b, tick, around):
+    """The allocations around the step: a key one PC made at a tick and the other at another (or never)."""
+    lines = []
+    ticks = [t for t in sorted(set(a['rid']) | set(b['rid'])) if tick - around <= t <= tick]
+    for t in ticks:
+        ka, kb = a['rid'].get(t, (None, {}))[1], b['rid'].get(t, (None, {}))[1]
+        if ka == kb:
+            continue
+        only_a = {k: n - kb.get(k, 0) for k, n in ka.items() if n > kb.get(k, 0)}
+        only_b = {k: n - ka.get(k, 0) for k, n in kb.items() if n > ka.get(k, 0)}
+        name = lambda keys: ', '.join(f'{a["callers"].get(k) or b["callers"].get(k) or k} x{n}' for k, n in sorted(keys.items()))
+        lines.append(f'  step {t}: only PC 1 made {name(only_a) or "-"}; only PC 2 made {name(only_b) or "-"}')
+        if len(lines) >= 4:
+            break
+    return lines
+
+
+def play_story(a, b, tick, around):
+    """People whose animation plays fall on other steps on the two PCs, first by step."""
+    out = []
+    for npc in sorted(set(a['plays']) | set(b['plays'])):
+        pa = [p for p in a['plays'].get(npc, []) if tick - around * 10 <= p[0] <= tick + around]
+        pb = [p for p in b['plays'].get(npc, []) if tick - around * 10 <= p[0] <= tick + around]
+        if npc == '0' * 16 or [p[:2] for p in pa] == [p[:2] for p in pb]:
+            continue
+        for x, y in zip(pa + [None] * len(pb), pb + [None] * len(pa)):
+            if x is None or y is None or x[:2] != y[:2]:
+                at = min(p[0] for p in (x, y) if p)
+                out.append((at, npc, x, y))
+                break
+    return sorted(out)[:5]
+
+
+def body_story(a, b, tick):
+    """The first answer a person's animation got differently: (step, person, ask, PC 1's, PC 2's, who answered)."""
+    found = []
+    for npc in set(a['body']) & set(b['body']):
+        ra = {(t, ask, m): (v, bits) for t, ask, m, v, bits in a['body'][npc]}
+        rb = {(t, ask, m): (v, bits) for t, ask, m, v, bits in b['body'][npc]}
+        for key in sorted(set(ra) & set(rb)):
+            if ra[key][0] != rb[key][0]:
+                found.append((key[0], npc, key[1], key[2], ra[key], rb[key]))
+                break
+    return sorted(found)[:3]
+
+
+def source_story(a, b):
+    """Per person, the first step whose elapsed answer came from the step clock on one PC and from X4's own control on the
+    other: (step, person, motion, PC 1's source, PC 2's source)."""
+    found = []
+    for npc in set(a['body']) & set(b['body']):
+        ra = {(t, m): answered_by(bits) for t, ask, m, v, bits in a['body'][npc] if ask == 'elapsed'}
+        rb = {(t, m): answered_by(bits) for t, ask, m, v, bits in b['body'][npc] if ask == 'elapsed'}
+        for key in sorted(set(ra) & set(rb)):
+            if ra[key] != rb[key]:
+                found.append((key[0], npc, key[1], ra[key], rb[key]))
+                break
+    return sorted(found)[:3]
+
+
+def answered_by(bits):
+    """'X4' for a float of the animation system's own control (its low 29 bits zero), else 'clock'."""
+    if not bits:
+        return '-'
+    return 'X4' if int(bits, 16) & ((1 << 29) - 1) == 0 else 'clock'
+
+
+def census_story(folder_a, folder_b, x4=None):
+    ra, rb = census_record_diff.records(folder_a), census_record_diff.records(folder_b)
+    for tick in sorted(set(ra) & set(rb)):
+        if ra[tick]['state'] == rb[tick]['state']:
+            continue
+        rows = census_record_diff.differing(ra[tick], rb[tick])
+        names = dict(KNOWN_CLASSES)
+        if x4:
+            try:
+                names.update(census_record_diff.class_names(x4, {r[2] for r in rows}))
+            except Exception:   # noqa: BLE001 - a name is a help, not needed
+                pass
+        return tick, [(saved, side, names.get(kind, kind), parent, domains) for saved, side, kind, parent, domains in rows]
+    return None
+
+
+def explain(folder_a, folder_b, x4=None, around=40):
+    a, b = read(folder_a), read(folder_b)
+    out, causes = [], []
+    first = a['first'] if a['first'] is not None else b['first']
+    out.append(f'the relay\'s first differing step: {first if first is not None else "not in these logs"}')
+    parts = first_parts(a, b)
+    if parts:
+        tick, which = parts
+        out.append(f'first step with a differing digest in both logs: {tick}; parts: {", ".join(which) or "(the hash only)"}')
+        later = None if which else first_part_step(a, b, tick)
+        if later:
+            tick, which = later
+            out.append(f'first step whose parts differ: {tick}; parts: {", ".join(which)}')
+        if 'rid' in which:
+            story = rid_story(a, b, tick, around)
+            out += ['shared runtime IDs:'] + (story or ['  (no RUNTIME_IDS_ROW rows: native_gate_runtime_ids_rows was off)'])
+            if any('PerformPath' in s or 'Animation' in s or 'Walk' in s for s in story):
+                causes.append('a station person\'s path step (npc_state_machines PerformPath) ran a step apart: its animation or walk ended on another step')
+        center = tick
+    else:
+        out.append('no step with digest parts on both PCs (native_gate_desync_record off, or the logs end before the split)')
+        center = first or 0
+    plays = play_story(a, b, center, around)
+    if plays:
+        out.append('people whose animation plays fall on other steps (first per person):')
+        for at, npc, x, y in plays:
+            out.append(f'  {npc} at {at}: PC 1 {x[:2] if x else "none"} PC 2 {y[:2] if y else "none"}' + (f' (level {(x or y)[2]})' if (x or y) else ''))
+    body = body_story(a, b, center)
+    if body:
+        out.append('first body-clock answer that differs (step, person, question, PC 1, PC 2):')
+        for t, npc, ask, m, x, y in body:
+            out.append(f'  {t} {npc} {ask} motion {m}: PC 1 {x[0]}, PC 2 {y[0]}')
+    sources = source_story(a, b)
+    if sources:
+        out.append('people whose animation answers came from the step clock on one PC and from X4 on the other (first step):')
+        for t, npc, m, x, y in sources:
+            out.append(f'  {t} {npc} motion {m}: PC 1 {x}, PC 2 {y}')
+        t, npc, m, x, y = sources[0]
+        causes.insert(0, f"person {npc}'s animation (motion {m}) was answered by X4's own camera-dependent control on PC "
+                         f"{1 if x == 'X4' else 2} from step {t} (a play the body clock did not note, lockstep_move_rng.h): "
+                         "its end, and the person's next path step, fell a step apart")
+    census = census_story(folder_a, folder_b, x4)
+    if census:
+        tick, rows = census
+        out.append(f'first census that differs: {tick}, {len(rows)} objects:')
+        for saved, side, kind, parent, domains in rows[:12]:
+            out.append(f'  {saved} {kind} parent={parent} {"/".join(domains)}{"" if side == "both" else " (changed on PC " + ("1" if side == "a" else "2") + " only)"}')
+        if rows and all(r[2] == 'U::NPC' for r in rows):
+            causes.append('only station people moved differently: their animation timing (body clock, character play)')
+    for n, pc in ((1, a), (2, b)):
+        r = pc['render']
+        out.append(f'PC {n}: ' + (f'{r["fps"]} fps (effective {r["eff_fps"]}), window {"in front" if r["focused"] else "in the background"}' if r else 'no DESYNC_RENDER row'))
+    out.append('likely cause: ' + (causes[0] if causes else 'not named by these rows (see the parts and objects above)'))
+    return '\n'.join(out)
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument('pc1', type=Path)
+    p.add_argument('pc2', type=Path)
+    p.add_argument('--x4', type=Path, help="an X4.exe of the game's build: the census types' class names (read only)")
+    p.add_argument('--around', type=int, default=40, help='steps before the first differing one to read allocations and plays in')
+    a = p.parse_args(argv)
+    print(explain(a.pc1, a.pc2, a.x4, a.around))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -70,6 +70,12 @@ def add_parsers(sub):
                            "of any save (x4ls saved-games --all lists every save; a game's line in x4ls saved-games is its "
                            "newest save), or a game's id for its newest save; every player as saved, each back in the slot "
                            'of its chat name')
+    host.add_argument('--slot', type=int, default=0, metavar='K', dest='continue_slot',
+                      help="with --continue: this PC plays player K of that game (default: its own player in it, as the "
+                           "save records it or its chat name says; else player 1). Slot 1 is then a joiner's like any other")
+    host.add_argument('--start-after', type=int, default=0, metavar='S',
+                      help="with --continue: start the game S seconds after hosting with the players who are there and ready "
+                           "(the host alone too: every missing player stays parked); default: when every player is there")
     host.add_argument('--drop-in', type=int, default=0, metavar='M',
                       help="M more slots, joined while the game runs (on the master server's relay; players + M <= 8)")
     host.add_argument('--name', default='', help='the game\'s name in the public list (at most 40 bytes)')
@@ -137,7 +143,11 @@ def host_request(args):
             raise SystemExit('--continue: the saved game keeps its start (no --milestone or --base-start)')
         if not netplay.SAVE_ID.fullmatch(args.continue_save):
             raise SystemExit('--continue: a saved game\'s id (16 hex digits; x4ls saved-games lists them)')
-        return f"CONTINUE|{'1' if args.public else '0'}|{args.continue_save}|{netplay.clean_name(args.name)}"
+        slot = getattr(args, 'continue_slot', 0) or 0
+        if slot and not 1 <= slot <= 8:
+            raise SystemExit('--slot K: a player 1..8 of the saved game')
+        return (f"CONTINUE|{'1' if args.public else '0'}|{args.continue_save}|{netplay.clean_name(args.name)}"
+                + (f'|slot={slot}' if slot else ''))
     extra = getattr(args, 'drop_in', 0) or 0
     if getattr(args, 'players', None) is None:
         args.players = (netkit.milestone_players(args.milestone, getattr(args, 'milestone_session', None))
@@ -196,7 +206,8 @@ def lobby_options(args, width, height, request):
                               milestone_session=getattr(args, 'milestone_session', None),
                               milestone_overlay=getattr(args, 'milestone_overlay', None),
                               milestone_keep_flight=getattr(args, 'milestone_keep_flight', False),
-                              chat_name=getattr(args, 'chat_name', None), auto_start=True)
+                              chat_name=getattr(args, 'chat_name', None), auto_start=True,
+                              start_after=getattr(args, 'start_after', 0) or 0)
 
 
 def run_lobby(options):

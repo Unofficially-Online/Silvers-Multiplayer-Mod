@@ -15,6 +15,7 @@ PRELUDE = own.PRELUDE + '''
   gate.own_solver=function(mode) solver_calls=solver_calls+1;solver_mode=mode
     if SOLVER_REFUSAL then return 0,SOLVER_REFUSAL end
     return 1 end
+  ahead={};gate.render_ahead=function(v) ahead[#ahead+1]=v;return v==11 and 1 or 0 end
   near={};gate.own_solver_near=function(n) near[#near+1]=n;return 1 end
   gate.own_solver_frame=function(tick) solver_frames[#solver_frames+1]=tick;return 'tick='..tick..' h=3 real=0/0' end
   gate.own_solver_delta=function(tick) return 'tick='..tick..' n=1 foreign=0 put=1:ff' end
@@ -66,6 +67,14 @@ class OwnSolverProbeTests(unittest.TestCase):
         self.assertEqual([c.errors() for c in clients], [[], []])
         self.assertEqual([sorted(set(c.values('near'))) for c in clients], [[], [8]])
         self.assertIn('OWN_SOLVER_NEAR slot=2 ships=8 armed=1', '\n'.join(clients[1].values('logs')))
+
+    def test_the_ships_around_drawn_ahead_where_asked(self):
+        clients = [client(k, native_gate_own_predict='present', native_gate_render_ahead=[True, 'on']) for k in (1, 2)]
+        own.stock.run(clients, 4)
+        self.assertEqual([c.errors() for c in clients], [[], []])
+        self.assertEqual([sorted(set(c.values('ahead'))) for c in clients], [[10], [11]])
+        c = client(1, native_gate_own_predict='present', native_gate_render_ahead=3)
+        self.assertTrue(c.errors() and 'native_gate_render_ahead' in c.errors()[0], c.errors())
 
     def test_a_refusal_is_logged_and_the_session_goes_on(self):
         clients = [client(k, refusal='pins', native_gate_own_predict='present', native_gate_own_solver='observe') for k in (1, 2)]

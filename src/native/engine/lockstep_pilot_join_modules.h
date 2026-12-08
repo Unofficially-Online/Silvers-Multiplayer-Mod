@@ -179,7 +179,7 @@ static int pjoin_m5_check(void) {
         pjoin_ship_adopt|=1u<<i;
     }
     if(m->missiles) return pjoin_m5_refuse("missiles_at_T");
-    if((m->foot_state!=PFOOT_SEATED && m->foot_state!=PFOOT_POST) || m->walking) return pjoin_m5_refuse("foot_at_T");
+    if((m->foot_state!=PFOOT_SEATED && m->foot_state!=PFOOT_POST && m->foot_state!=PFOOT_WALKING) || m->walking) return pjoin_m5_refuse("foot_at_T");
     for(unsigned k=2;k<=PILOT_SLOTS;k++) {   /* each slot's post by name: a lower-case word that ends inside its field */
         const char *name=m->post[k-1];size_t n=0;
         while(n<sizeof(m->post[k-1]) && name[n]) {if(!((name[n]>='a' && name[n]<='z') || (name[n]>='0' && name[n]<='9') || name[n]=='_')) return pjoin_m5_refuse("post_name");n++;}

@@ -547,6 +547,15 @@ class LockTests(unittest.TestCase):
             self.assertFalse(again.took)
             again.release()
             self.assertTrue((Path(tmp) / 'laptop').exists())
+            # another job of this runner (another process) under the same name: not ours, it waits (7 Dec)
+            (Path(tmp) / 'laptop' / 'owner.txt').write_text('X4-Multiplayer-a (bench) 2026-12-07 16:40:11 [laptop_run pid 1]\n', encoding='utf-8')
+            other_job = lr.Lock('X4-Multiplayer-a', 'second job', root=tmp, poll=0.01, say=said.append)
+            with self.assertRaises(TimeoutError):
+                other_job.acquire(deadline=0.0001)
+            (Path(tmp) / 'laptop' / 'owner.txt').write_text('X4-Multiplayer-a (taken by hand)\n', encoding='utf-8')
+            by_hand = lr.Lock('X4-Multiplayer-a', 'run', root=tmp, say=said.append)
+            by_hand.acquire()                        # taken by hand under its name: ours
+            self.assertFalse(by_hand.took)
             a.release()
             self.assertFalse((Path(tmp) / 'laptop').exists())
             with b:

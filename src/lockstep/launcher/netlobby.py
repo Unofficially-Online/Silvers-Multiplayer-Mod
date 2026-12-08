@@ -975,7 +975,8 @@ def run_once(o, log=print):
     config = netplay.FlowConfig(kit=kit, release=kit.release, master_url=o.master_url, port=o.port, advertise=o.bind,
                                 load_wait=o.load_wait, mode=o.mode or netkit.HOST_SESSION_MODE,
                                 base_start=o.base_start or netkit.HOST_SESSION_START,
-                                auto_start=bool(getattr(o, 'auto', '') or getattr(o, 'auto_start', False)))
+                                auto_start=bool(getattr(o, 'auto', '') or getattr(o, 'auto_start', False)),
+                                start_after=int(getattr(o, 'start_after', 0) or 0))
     flow = netplay.Flow(config, backend, log=log)
     backend.flow = flow
     restarted = str(getattr(o, 'restarted', '') or '').strip()
@@ -1059,11 +1060,16 @@ def start_relay(o, start, run_dir, record, save_record, log):
         return None, None
     plan = start.relay
     play = play_options(o, start)
-    play.remote_slots = tuple(range(2, start.clients + 1))
+    # every slot but this PC's (1, or in a continued game the player who continued it here: hostslot, 7 Dec)
+    play.remote_slots = tuple(k for k in range(1, start.clients + 1) if k != start.slot)
+    play.host_slot = start.slot
     play.bind = '0.0.0.0'
     play.allow_from = tuple(dict.fromkeys(('127.0.0.1', *plan.allow_from)))
     play.stand_in = tuple(getattr(start, 'stand_in', ()) or ())   # a continued game's missing players: their ships stay parked
     play.net_delay_ms = session.explicit_net_delay_ms()   # a test rig's emulated round trip only (X4LS_NET_DELAY_MS)
+    play.host_left_s = session.HOST_LEFT_S   # the game ends with its host, after the others saved it
+    play.control_file = run_dir / session.RELAY_CONTROL   # the host's kick (nethost.kick writes 'kick K')
+    play.control_file.write_text('', encoding='ascii')
     command = session.relay_command(play, plan.port, plan.token, run_dir) + ['--allow-file', str(plan.allow_file)]
     relay_log = (run_dir / 'relay.log').open('w')
     relay = subprocess.Popen(command, cwd=session.ROOT, stdout=relay_log, stderr=subprocess.STDOUT)
@@ -1136,7 +1142,8 @@ def play_session(o, flow, lobby_game, start, relay, run_dir, log):
     text = lobby.session_config(start.overlay, lobby_game.files, start.slot, start.port, start.token, start.clients,
                                 lobby_game.profile_id, start.arm_at, start.relay_host, adaptive=start.adaptive,
                                 window=start.window, chat_name=getattr(o, 'chat_name', None),
-                                timelines=timelines.own_line(log), hosted_rows=getattr(lobby_game, 'hosted_rows', False))
+                                timelines=timelines.own_line(log), hosted_rows=getattr(lobby_game, 'hosted_rows', False),
+                                host_slot=getattr(start, 'host_slot', 1) or 1)
     lobby.write_atomic(lobby_game.target / 'ui/config.lua', text)
     installed = run_dir / f'client{o.lane}' / 'installed'
     installed.mkdir(parents=True, exist_ok=True)
@@ -1146,10 +1153,15 @@ def play_session(o, flow, lobby_game, start, relay, run_dir, log):
     log(f'lobby: player {start.slot} of {start.clients}, {start.mode}, relay {start.relay_host}:{start.port}, '
         f'loads in {start.arm_at - int(time.time())} s')
     play = play_options(o, start)
-    play.saved_game = {'name': str(flow.session_info.get('game_name') or '')}   # its saves' sidecars name the game
+    # its saves' sidecars name the game, and this PC's player in it (a joiner's Continue says it plays player 1)
+    play.saved_game = {'name': str(flow.session_info.get('game_name') or ''), 'slot': int(start.slot)}
     # a desync seen by this client (its sync view's row) or by this PC's relay: the desync report at once
     play.client_hook = flow.client_line
     play.relay_hook = flow.relay_line
+    flow.relay_control = None
+    if relay is not None:   # this PC's relay (direct, LAN): it serves the others after the host's X4 closed, while they save
+        play.host_left_s = session.HOST_LEFT_S
+        flow.relay_control = run_dir / session.RELAY_CONTROL   # the host's kick reaches it there (nethost.kick)
     result = session.monitor_play(play, run_dir, relay, [(o.lane, lobby_game.profile_id, lobby_game.proc)], log)
     result.update(slot=start.slot, relay=f'{start.relay_host}:{start.port}', mode=start.mode)
     return result

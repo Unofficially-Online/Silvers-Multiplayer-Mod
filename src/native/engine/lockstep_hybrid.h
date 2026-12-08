@@ -77,6 +77,11 @@ typedef void *(*hyb_find_fn)(void *,uint64_t,unsigned);
 static int hyb_armed,hyb_active,hyb_scanned;
 static unsigned hyb_owned,hyb_local,hyb_poses;
 static uint64_t hyb_tick,hyb_started;
+/* The way back (test, native_gate_hybrid_back = B): from the latch of tick B on every slot is every client's view point again, as
+ * before T; the records, the census' outside roots and the private slots go on, nothing is corrected. What is apart then, and
+ * whether it comes together, is the question. */
+static uint64_t hyb_back;static int hyb_joined;
+static int hyb_back_arm(double tick);
 static unsigned char *hyb_sector[HYB_SLOTS];
 static uint64_t hyb_sector_runtime[HYB_SLOTS],hyb_sector_key[HYB_SLOTS];
 static int hyb_view_index=-1;          /* this client's owned point in the latched list, -1 none */
@@ -135,21 +140,22 @@ static unsigned char *hyb_ancestor(unsigned char *p,int klass) {
 /* View point i of the latched list counts for the object: every point but this client's owned one, the
  * owned one only inside its own sector. Called under view_lock (lockstep_view_points.h view_evaluate). */
 static int hyb_point_counts(unsigned i,const void *object) {
-    if(!hyb_active || hyb_view_index<0 || (int)i!=hyb_view_index) return 1;
+    if(!hyb_active || hyb_joined || hyb_view_index<0 || (int)i!=hyb_view_index) return 1;
     if(hyb_inside(object)==hyb_local) {InterlockedIncrement64(&hyb_eval_inside);return 1;}
     InterlockedIncrement64(&hyb_eval_outside);return 0;
 }
 /* Latch helpers (view_frame_locked, under view_lock): another client's owned slot is no view point here;
  * this client's own owned slot is, and its index is remembered. */
 static int hyb_latch_skip(unsigned slot_index) {
-    return hyb_active && slot_index<HYB_SLOTS && ((hyb_owned>>slot_index)&1u) && slot_index+1!=hyb_local;
+    return hyb_active && !hyb_joined && slot_index<HYB_SLOTS && ((hyb_owned>>slot_index)&1u) && slot_index+1!=hyb_local;
 }
 static int hyb_latch_own(unsigned slot_index) {
-    return hyb_active && slot_index<HYB_SLOTS && ((hyb_owned>>slot_index)&1u) && slot_index+1==hyb_local;
+    return hyb_active && !hyb_joined && slot_index<HYB_SLOTS && ((hyb_owned>>slot_index)&1u) && slot_index+1==hyb_local;
 }
 /* The latch of the first tick >= T: every owned slot's sector, the same on every client (the slot ships
  * are shared state up to here). 1 when the split starts at this latch. */
 static int hyb_latch_begin(uint64_t tick) {
+    if(hyb_active && !hyb_joined && hyb_back && tick>=hyb_back && hyb_check()) {hyb_joined=1;return 1;}
     if(!hyb_armed || hyb_active || !hyb_check() || tick<hyb_tick) return 0;
     if(!pilot_slot_count) return hyb_fail("no_slots");
     unsigned char *sectors[HYB_SLOTS]={0};uint64_t runtimes[HYB_SLOTS]={0},keys[HYB_SLOTS]={0};
@@ -169,7 +175,7 @@ static int hyb_latch_begin(uint64_t tick) {
 }
 /* After every latch from T on: the boundary of H1 (no handover). */
 static void hyb_latch_check(void) {
-    if(!hyb_active || !hyb_check()) return;
+    if(!hyb_active || hyb_joined || !hyb_check()) return;
     for(unsigned i=0;i<HYB_SLOTS;i++) if(hyb_sector[i]) {
         uint64_t id=0;if(!read_local(hyb_sector[i]+8,&id,8) || id!=hyb_sector_runtime[i]) {hyb_fail("sector_lost");return;}
     }
@@ -493,6 +499,12 @@ static int hyb_arm(double owned,double tick,double poses) {
     if(!hyb_members || !hyb_next) return 0;
     hyb_owned=(unsigned)owned;hyb_tick=(uint64_t)tick;hyb_poses=(unsigned)poses;hyb_local=stats.slot;
     world_hash_after_item=hyb_census_item;hyb_armed=1;return 1;
+}
+static int hyb_back_arm(double tick) {
+    if(!hyb_armed || !isfinite(tick) || floor(tick)!=tick || tick<=(double)hyb_tick || tick>PILOT_TICK_MAX) return 0;
+    if(hyb_back) return hyb_back==(uint64_t)tick;   /* a loading-UI reload */
+    if(stats.issued || GetCurrentThreadId()!=ui_thread) return 0;
+    hyb_back=(uint64_t)tick;return 1;
 }
 static int hyb_status(char *out,size_t cap) {
     char sectors[HYB_SLOTS*24+2]="-";int k=0;

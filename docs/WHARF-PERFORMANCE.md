@@ -166,3 +166,125 @@ fighters of the sector's patrol (0x6ee6d with three of its parts, 0x6f0fd) diffe
 the split did not come through the searches. With the same configuration aw4 stayed in sync, and in
 aw1 the census's record diff names health and motion of the fighters (health of their parts): a split of their own, not
 of the route drain.
+
+# The Terran wharf in Mars (7 Dec, 0.26.3 line)
+
+The report: in 2-player internet games on 0.26.3-pre1 some wharf scenes were very slow. The games' own logs show what
+kind of slow: the automatic step rate fell from 45-50 to 20-25 steps a second (20 is its floor) while player 1 sat docked
+at or near the Terran wharf in Mars, and stayed at real time (0.95-1.00) outside saves. The slower PC (player 2's, far away)
+set the rate in nine decisions of ten. Every save held both PCs 2.6-2.9 s.
+
+## What a wharf costs, phase by phase (`action_tests.py perfwharf`)
+
+A session continued from a save with player 1 seated in its ship 3.5 km from the wharf and player 2 in another cluster.
+Player 1 goes through the places one after the other; the step rate is fixed at 30 Hz so the phases compare. Two clients on
+the second test PC (four slots in use), 9.00, 150 ms, both X4 sampled from outside (MoveWorker stacks; tools of
+the battle profiling work). In sync at all 11,505 ticks, the six world captures equal (run wp2c).
+
+| phase | player 1 | player 2 | simulation ms, client 1 / client 2 |
+|---|---|---|---|
+| E | 8 km from a station of a quiet sector | another cluster | 24.4 / 24.2 |
+| A | seated in its ship, 3.5 km from the wharf | the same | 31.5 / 29.6 |
+| D | 20 km from the wharf, the same sector | the same | 31.6 / 28.6 |
+| G | 3.5 km out again | the same | 32.5 / 28.4 |
+| C | docked at the wharf | the same | 41.1 / 37.0 |
+| F | docked | 400 m away | 43.1 / 43.6 |
+| B | on foot in the docked ship | 400 m away | 44.1 / 44.0 |
+
+Where the difference goes (ms a step, both clients alike unless said; sampler systems):
+
+- Into the wharf's sector (E to A): the Move tree +1.5 to 2.1, physics +0.9 to 1.2, the rest small. 20 km out costs the
+  same as 3.5 km: the cost follows the sector at high attention, not the distance to the wharf.
+- Docking (A to C): X4's UI +5.3 (client 1) and +5.7 (client 2), the Move tree +0.8, the region pass +0.4 to 0.7. The UI's
+  part is NOT docking's (corrected below, "Shown widget frames"): from game time 2400 s X4's help hints about player 1
+  near the wharf showed on both clients, and C came after that time.
+- Both players at the wharf (F): scripts +1.3 (MD 0.5 to 1.0), UI +0.6 to 1.3.
+- Station people are not the cost: NPC::Move with its BodyClass::Move 0.15-0.4 ms a step in every phase (run wp1).
+- Scripts, MD and AI 4.7-5.8 ms and the pathing pass with its join 4.2-5.4 ms in every phase: the universe's, not the
+  wharf's.
+
+X4's UI step (slot 6, UI::CUIController::Move) runs once per step on the MoveWorker, inside the step: no drawn frame between
+two steps runs it (the render-only and midstep frames run slot 10; the map and fullscreen menus get an extra pass only while
+shown, lockstep_ui_frames.h). The one double is the target system's scene, which the HUD boxes update again in every drawn
+frame (hbox_commit): 0.36-0.5 ms a step. The UI's parts (wp2c, docked): Anark scene updates 6.2-6.4, the Lua frame scripts
+1.5-2.6 (of it our probe's FFI 0.4-0.6 and X4's target system 0.05-0.6), the message pump with the HUD's visibility data
+0.3-1.4.
+
+## Shown widget frames: what the UI's +5 ms was (runs wp6, wp7, wp8, pc1)
+
+The scene watch (`native_gate_anark_watch=true`, lockstep_anark_watch.h: X4's two Anark update loops timed per scene and
+per presentation, by the presentation's file name) names the UI's cost. With nothing on the screen but the HUD, 2.2-2.7 ms
+a step: X4's Lua widget presentation (widget_fullscreen.bgf, the presentation only) 1.1-1.5, the target system 0.3 to 1.0
+(more on the client whose player is near the wharf), the crosshair and monitors 0.2 each. Every shown frame of X4's widget
+system (a menu, a help box, our chat box) turns on the widget scene: **+4.7 to 5.0 ms a step on that client** on the
+second test PC (presentation +2.7 to 3, scene +2), whatever the frame holds (one line or seven; a row per line or one cell
+in X4's mini widget system, 7.9 against 8.0 ms); the map +7.7. A frame shown on one client costs the other nothing (pc1:
+client 1's chat box and map, client 2 at 2.2-2.5 ms throughout). The cost is once per step, not per drawn frame: the UI
+step (slot 6) calls each presentation once per step (60 calls in 60 steps), the frames drawn between steps do not.
+
+Docking was not it. wp6 and wp7 never docked (dock:never, in sync to 8,005 ticks) and still rose by 5-6 ms on both clients
+at tick ~6650; wp3d's sampler shows the same rise (UI 2.4 to 9.3 ms a step) at the same tick, 700 ticks before its dock.
+wp8 (a read-only look at X4's help queue every 300 ticks, `hint_look`) names it: md/tutorial_global.xml checks from game
+time 2400 s every 11-12 s whether player.ship is within 8 km of a build storage (NearBuildStorage, a hint
+about docking at a build storage, 15 s) or of a wharf (NearShipyardHint, a near-a-wharf hint, two pages and no timeout:
+it stays until it is closed). Both are cues nobody owns, so lockstep_md_presentation.h let them show on every client: on
+client 2, its player a cluster away, the wharf hint stayed up to the end, +4.7-5.0 ms a step, and a player there has no
+reason to close a hint about somebody else. The user's games (player 1 at the Mars wharf for long stretches) had the same
+cue. Our own chat box was the other frame on by default: up 15 s after every line, system lines included ("Press / to
+chat", every change of the input delay), on every client.
+
+The fixes (both on by default):
+- `native_gate_help_per_player` (lockstep_md_presentation.h): the help family (show_help, show_help_multi,
+  show_help_overlay, remove_help_overlay, remove_help) of a frame nobody owns runs on the client of the slot whose call
+  scope is open, else on slot 1's (MD's player is slot 1's entity); skipped elsewhere, as an owned frame's help already
+  is. Presentation only: the UI's help queue.
+  Live (wp9 against wp8, the same session and plan, ticks 7300-7900, the wharf hint up on client 1): client 2's UI 7.54 ->
+  2.24 ms a step (its help queue empty throughout, help=1:2 held), client 1's 7.74 -> 7.59 (its own hint, as before);
+  the step gap between the clients (c1 - c2, both under the same load of the PC) 2.2 -> 7.3 ms; in sync at all 8,005
+  ticks with four whole-world captures equal.
+- The chat box (native_gate_chat.lua): a line shows 8 s and fades 2 s (was 12 + 3), and the input delay's lines go to
+  the open box only (`M.QUIET`). A line still costs its client 4.7-5 ms a step while it is up.
+
+Later (measured, not built):
+- A chat display outside X4's widget system. Inside it a shown line costs 4.7-5.0 ms a step on the second test PC, one
+  line or seven, a row per line or one cell in the mini widget system alike (7.99 against 7.92 ms with the line up, 2.2-2.9
+  without). X4's own HUD scenes that are not widget frames cost a tenth of that: the monitors' scene (monitors.bgf, the
+  target and message monitors) 0.16-0.23 ms a step, the crosshair 0.2, all of the target system 0.3-1.0. Lines drawn
+  into such a scene would bring a chat line under 1 ms.
+- Any shown widget frame costs the client that shows it, per step: the player's own map +7.7 ms (pc1), a help box or a
+  menu 4.7-5.0, and the step's UI part runs inside the step. In lockstep the slowest client sets the step rate, so a
+  frame open on the slower PC lowers the rate for every player (on a PC whose steps take 30 ms, +5 ms is one step in six
+  of the rate). It never costs the other clients anything (pc1: client 2 at 2.2-2.5 ms while client 1 had the chat box
+  and then the map up). The fixes above remove the frames nobody asked for; a player's own menus stay theirs. A UI stride
+  (the design note below) is what would halve it while a menu is open.
+
+## Design note: X4's UI beside the step
+
+The UI is 9-14 ms of a docked step (21-27%). It is presentation, but it cannot simply run beside the next step: its Lua
+reads the live world through the FFI (component data, positions, orders), not only the published view caches, and the
+next step writes that world. What would work, in order of cost:
+1. A UI stride when the steps are slow: X4's slot 6 on every second step only while the step rate is below ~30, the
+   probe's per-step frame on every step (it would need its own entry: today it runs inside X4's Lua dispatch), the HUD's
+   positions still moved in every drawn frame by the HUD boxes. Gain: half the UI, 4-7 ms of a docked step; cost: the
+   HUD's texts and states at half the step rate, a click one step later.
+2. The appointment rule: at the step's end hand the UI a snapshot of what it reads (its FFI calls answered from a copy),
+   run it on another thread beside the next step, and apply its world-changing calls at a later step as the UI replay
+   already does. Gain: the whole UI off the critical path; cost: every FFI query the UI makes answered from the copy.
+
+## Saves (the 2.6-2.9 s stop of every save)
+
+Deflate level 1 is in (native_gate_save_level, the files' XFL byte 4) and the hash runs off the step. In the user's games
+X4's own save call took 1.82-1.99 s on the host, whose step was late by just that, and the other PC about 0.9 s more: the
+stop is X4's save on the slower PC. Of it, X4's single deflate thread is the larger part (zlib level 1 on that save's 381 MB
+XML: 1.43 s on one thread) and building the XML the rest. `native_gate_save_gzip` (opt-in) has X4 write the XML raw and
+the save's job gzip it on several threads off the step (lockstep_periodic_save.h); on the second test PC, two clients on
+one disk, it made the stop longer (3.44-3.49 s against 3.07-3.08 s at level 1) and both clients stalled 4.3 s ten seconds
+later while the XML was read, gzipped and deleted, so level 1 stays the default. A raw 381 MB write takes 0.25 s on a
+desktop SSD; on a hard disk (150-200 MB/s) about 2-2.5 s, longer than the deflate.
+
+Nothing more is realistic on X4's side: its save call walks the live world on the simulation thread and there is no world
+snapshot to run it from beside the next step; a save on fewer PCs does not help in lockstep, where every other PC waits
+at the next step's barrier for the saver's inputs (only a peer that plays no slot, a headless server able to catch up
+faster than real time, could save alone). What is in instead (`native_gate_save_notice`, on by default): every client
+says "Autosaving in 5 s." in its chat box before a timed save and "Autosaved in 2.8 s." after it, each line up only until
+the save or for 4 s (the box is a widget frame: 4.7-5 ms of X4's UI a step while it shows).

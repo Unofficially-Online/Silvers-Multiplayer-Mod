@@ -689,6 +689,7 @@ static void *uibuild_gtypeids(uibuild_reader *r,uint32_t *count) {
 }
 /* The arguments of one claimed call (the check pass walks them, the run builds them): 1, 0 (skip: *gone), -1 stop. */
 static int uicons_gplan(uibuild_reader *r);   /* lockstep_ui_construct.h: into uicons_rx_plan */
+static uint64_t uicons_rx_base(void);           /* lockstep_ui_construct.h: the base of the plan being applied */
 static int uibuild_decode(const uibuild_claim *c,uibuild_reader *r,unsigned record,uint64_t a[UIBUILD_ARGS],uint32_t *float_bits,int *gone) {
     static __attribute__((aligned(16))) unsigned char hidden[64];
     unsigned arrays_seen=0;   /* W/w: the n slots a count was set in */
@@ -915,7 +916,11 @@ static int uibuild_step(unsigned slot,uint64_t tick,char *what,size_t capacity,u
     }
     if(plan) {
         x->results[record]=result;x->ran[record]=1;uibuild_fold(x,result,1);InterlockedIncrement64(&uibuild_records_ran);
-        snprintf(what,capacity,"%s task=%u plan=%016llx",c->name,result?1u:0u,(unsigned long long)result);return 1;
+        /* the station and the base the plan was made against: the open station menu reloads the plan once the planned
+         * sequence is no longer that base (native_gate_ui_build_core.lua K.plan_settle; X4's build storage script takes
+         * the new build task over at its next turn, not at this commit) */
+        snprintf(what,capacity,"%s task=%u plan=%016llx base=%016llx station=%llu",c->name,result?1u:0u,(unsigned long long)result,
+                 (unsigned long long)uicons_rx_base(),(unsigned long long)a[0]);return 1;
     }
     const char *reason=NULL;uint64_t value=1;
     switch(c->ret) {

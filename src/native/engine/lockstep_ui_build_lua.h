@@ -83,6 +83,23 @@ static int lua_ui_build_plan(lua_State *L) {
     if(ok) return 1;
     p_lua_pushlstring(L,why,strlen(why));return 2;
 }
+/* gate.ui_build_planned(station): read only, the station's planned sequence as the plan family sees it: its fingerprint
+ * (16 hex digits, the commit's answer and base: lockstep_ui_construct.h uicons_fingerprint; "4e4f504c414e3031" when it has
+ * none) and its entry count; nil and why when it cannot be read. The station menu's Lua core waits on it after a plan
+ * commit before it reloads the plan (native_gate_ui_build_core.lua K.plan_settle). station: a decimal runtime ID. */
+static int lua_ui_build_planned(lua_State *L) {
+    size_t length=0;const char *station=p_lua_tolstring(L,1,&length);const char *why="arguments";
+    uint64_t runtime=0;int ok=accept_ui() && station && length && length<21;
+    for(size_t i=0;ok && i<length;i++) {if(station[i]<'0' || station[i]>'9') ok=0;else runtime=runtime*10+(uint64_t)(station[i]-'0');}
+    if(ok && (!uibuild_armed || !uicons_ready)) {ok=0;why="plan_off";}
+    unsigned char *object=ok && runtime?uirep_component(runtime):NULL;
+    if(ok && (!object || !uicons_is(object,UICONS_IS_CLASS_SLOT,UICONS_CLASS_CONTAINER))) {ok=0;why=object?"container":"unmapped";}
+    if(!ok) {p_lua_pushnil(L);p_lua_pushlstring(L,why,strlen(why));return 2;}
+    void *planned=uicons_planned(object);size_t count=0;
+    if(planned) uicons_entries(planned,&count);
+    char hex[17];snprintf(hex,sizeof(hex),"%016llx",(unsigned long long)uicons_fingerprint(planned));
+    p_lua_pushlstring(L,hex,16);p_lua_pushnumber(L,(double)count);return 2;
+}
 /* gate.ui_build_refusals(): "tick:what:why,..." since the last call, nil when none. */
 static int lua_ui_build_refusals(lua_State *L) {
     char out[2048];int n=accept_ui() && uibuild_armed?uibuild_refusals_text(out,sizeof(out)):0;

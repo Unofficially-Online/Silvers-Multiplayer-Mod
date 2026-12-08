@@ -53,7 +53,21 @@
  * 'observe' counts the same calls and lets them through. Fail closed: the entry and the seat function are pinned and
  * checked at the arm; the hook every gate tick (lost: stop reason 247) and restored at stop.
  * Status FPC_BASE installed= on= mode= calls= p1= seated= original= slots= slot_seated= slot_target= kept= why=
- * (slots: calls for a slot's controller; slot_target: of those seated, by the seat's own target; kept: left as they were). */
+ * (slots: calls for a slot's controller; slot_target: of those seated, by the seat's own target; kept: left as they were)
+ * ui=armed/kept/now/max.
+ *
+ * Player 1's menus (seen 7 Dec, a hand test: player 1's whole map UI drawn larger than the screen, its side bars off the
+ * edges, for as long as its ship flew in travel mode). X4 moves a seated player's head with the camera's CockpitHead link
+ * (up to 2 cm back in travel) and an effect's shake with a Shaking link. Stock: 0xd83220 puts both into the FPC's base, so
+ * the eye moves, and the UI's camera (U::Camera::UICameraBridge slot 2 0x9784f0, its place; slot 3 0x978750, its turn) takes
+ * every such link's pose off again, so the UI stays. With the base at the seat the eye no longer moves, and what the UI's
+ * camera takes off it moved the UI instead: 2 cm nearer to a UI some 35 cm away, 1.06 times its size about the screen's
+ * centre. Players 2..N have the same cure in their scope (lockstep_pilot_walk_camera.h); client 1 has no scope.
+ * Here: slot 49 (the pose) of those two classes' virtual tables. Asked by the UI's camera, while the canonical player's
+ * base is the seat, its control position is one, and the picture is its camera's in the cockpit (mode 0): X4's function
+ * runs as always (it carries the head's state), and its pose is left out. Every other caller, an external view, a player
+ * on foot, 'observe' and X4's own copy: X4's answer. Presentation only. A pin that does not hold leaves it off (ui=0).
+ * ui=armed/kept/now/max: poses left out, the last and the largest movement the UI would have had, in micrometres. */
 #define FPCB_FN 0xd83220u
 #define FPCB_SIZE 0xfdu
 #define FPCB_SHA "53a8b16b72bb867d2eb6a54d59ea18a15bd1c623533de2237c6418a550c10582"
@@ -68,6 +82,18 @@
 #define FPCB_POSITION 0x6ab8u           /* Player: control position */
 #define FPCB_STUB 0x00u                 /* on this module's own near page */
 #define FPCB_TRAMPOLINE 0x40u
+#define FPCB_UI_VTABLE 0x2bae138u       /* U::Camera::UICameraBridge */
+#define FPCB_UI_PLACE 0x9784f0u         /* its slot 2: the UI camera's place */
+#define FPCB_UI_TURN 0x978750u          /* its slot 3: the UI camera's turn */
+#define FPCB_UI_PLACE_BACK 0x978699u    /* where each comes back to from a link's slot 49 */
+#define FPCB_UI_TURN_BACK 0x9789edu
+#define FPCB_HEAD_POSE 0x988af0u        /* U::CockpitHeadCameraMovementController slot 49 */
+#define FPCB_SHAKE_POSE 0x989310u       /* U::ShakingCameraMovementController slot 49 */
+#define FPCB_POSE_SLOT 49u              /* (link, out PosRot, time, replace): the link's own pose onto out */
+#define FPCB_UNIVERSE_PLAYER 0x230u
+#define FPCB_UNIVERSE_SHOWN 0x3c8u      /* the camera of the picture */
+#define FPCB_UNIVERSE_CAMERA 0x3d0u     /* the player's camera */
+#define FPCB_CAMERA_MODE 0x868u         /* 0: the cockpit or on foot */
 enum {FPCB_OFF=0,FPCB_ON=1,FPCB_OBSERVE=2};
 typedef void (*fpcb_fn)(void *);
 typedef unsigned char (*fpcb_seat_fn)(void *,float *,void *,const int *);
@@ -133,12 +159,99 @@ static int fpcb_slot_base(unsigned char *fpc,unsigned k) {
     if(target) InterlockedIncrement64(&fpcb_slot_target);
     return 1;
 }
-/* 1: the FPC got its seat as its base (the canonical player's or slot k's); -1: a slot's, kept; 0: X4's copy. */
-static int fpcb_seat_base(unsigned char *fpc) {
-    unsigned char *p1=pslot_p1,*ctl=NULL,*ship=pilot_slots[0].object,*parent=NULL,*cockpit=NULL;int position=0;
-    InterlockedIncrement64(&fpcb_calls);
-    if(!p1 || !fpc || !read_local(p1+FPCB_MOVEMENT,&ctl,8) || ctl!=fpc) {const unsigned k=fpcb_slot_of(fpc);return k?fpcb_slot_base(fpc,k):0;}
-    InterlockedIncrement64(&fpcb_p1);
+/* The UI's camera and a head that does not move (the top). */
+typedef void *(*fpcb_pose_fn)(void *link,float *out,double time,unsigned char replace);
+static const struct {unsigned vtable,pose;} fpcb_ui_links[2]={{PWCAM_HEAD_VTABLE,FPCB_HEAD_POSE},{PWCAM_SHAKE_VTABLE,FPCB_SHAKE_POSE}};
+static fpcb_pose_fn fpcb_pose_of[2];             /* X4's slot 49 of the two classes */
+static uintptr_t fpcb_ui_back[2];                /* the UI camera's two calls of it: where they come back to */
+static unsigned char *const volatile *fpcb_ui_universe;static const int *fpcb_ui_none;   /* X4's universe, no control position */
+static int fpcb_ui_installed;
+static volatile LONG fpcb_at_seat;               /* the canonical player's base is its seat (its last call) */
+static volatile LONG64 fpcb_ui_kept,fpcb_ui_now,fpcb_ui_max;
+/* What the UI's camera got of the head and shake links, read (and zeroed) by the map watch's rows (lockstep_map_watch.h,
+ * a diagnostic): calls, and the largest move (micrometres) and turn (microradians) a link's pose gave it, and the largest
+ * move left out. */
+static volatile LONG64 fpcb_uiw_calls,fpcb_uiw_um,fpcb_uiw_urad,fpcb_uiw_kept_um;
+static void fpcb_uiw_max(volatile LONG64 *at,double value) {
+    const LONG64 v=value>=0 && value<1e12?(LONG64)value:-1;
+    if(v>InterlockedCompareExchange64(at,0,0)) InterlockedExchange64(at,v);
+}
+/* The turn between two poses' rotations (rows out[4..6], [8..10], [12..14]), microradians. */
+static double fpcb_turn_urad(const float *a,const float *b) {
+    double trace=0;
+    for(unsigned r=1;r<=3;r++) for(unsigned c=0;c<3;c++) trace+=(double)a[4*r+c]*(double)b[4*r+c];
+    double cosine=(trace-1.0)/2.0;if(cosine>1.0) cosine=1.0;if(cosine<-1.0) cosine=-1.0;
+    return acos(cosine)*1e6;
+}
+/* The eye has no head movement: the canonical player's base is its seat and the picture is from there. */
+static int fpcb_ui_still(void) {
+    if(fpcb_mode!=FPCB_ON || !InterlockedCompareExchange(&fpcb_at_seat,0,0) || !fpcb_ui_universe) return 0;
+    const unsigned char *const universe=*fpcb_ui_universe,*player,*camera,*shown;int position,mode;
+    if(!universe) return 0;
+    memcpy(&player,universe+FPCB_UNIVERSE_PLAYER,8);memcpy(&camera,universe+FPCB_UNIVERSE_CAMERA,8);memcpy(&shown,universe+FPCB_UNIVERSE_SHOWN,8);
+    if(!player || !camera || shown!=camera) return 0;
+    memcpy(&position,player+FPCB_POSITION,4);memcpy(&mode,camera+FPCB_CAMERA_MODE,4);
+    return !mode && position!=*fpcb_ui_none;
+}
+static __attribute__((noinline)) void *fpcb_ui_pose(unsigned which,void *link,float *out,double time,unsigned char replace,uintptr_t caller) {
+    const fpcb_pose_fn pose=fpcb_pose_of[which];float kept[16];
+    if(caller!=fpcb_ui_back[0] && caller!=fpcb_ui_back[1]) return pose(link,out,time,replace);
+    const int still=fpcb_ui_still();
+    memcpy(kept,out,sizeof(kept));
+    void *const answer=pose(link,out,time,replace);
+    const double x=(double)out[0]-kept[0],y=(double)out[1]-kept[1],z=(double)out[2]-kept[2],moved=sqrt(x*x+y*y+z*z)*1e6;
+    InterlockedIncrement64(&fpcb_uiw_calls);
+    if(!still) {fpcb_uiw_max(&fpcb_uiw_um,moved);fpcb_uiw_max(&fpcb_uiw_urad,fpcb_turn_urad(out,kept));return answer;}
+    fpcb_uiw_max(&fpcb_uiw_kept_um,moved);
+    memcpy(out,kept,sizeof(kept));
+    const LONG64 um=moved>=0 && moved<1e12?(LONG64)moved:-1;
+    InterlockedExchange64(&fpcb_ui_now,um);
+    if(um>InterlockedCompareExchange64(&fpcb_ui_max,0,0)) InterlockedExchange64(&fpcb_ui_max,um);
+    InterlockedIncrement64(&fpcb_ui_kept);
+    return answer;
+}
+static void *fpcb_head_pose(void *link,float *out,double time,unsigned char replace) {
+    return fpcb_ui_pose(0,link,out,time,replace,(uintptr_t)__builtin_return_address(0));
+}
+static void *fpcb_shake_pose(void *link,float *out,double time,unsigned char replace) {
+    return fpcb_ui_pose(1,link,out,time,replace,(uintptr_t)__builtin_return_address(0));
+}
+static void *const fpcb_ui_hooks[2]={(void*)fpcb_head_pose,(void*)fpcb_shake_pose};
+static int fpcb_ui_swap(unsigned which,void *from,void *to) {
+    void *volatile *const slot=(void *volatile*)(void*)(X4B(pnat_base,fpcb_ui_links[which].vtable)+FPCB_POSE_SLOT*8u);DWORD old,ignored;
+    if(!VirtualProtect((void*)slot,8,PAGE_READWRITE,&old)) return 0;
+    const int ok=InterlockedCompareExchangePointer(slot,to,from)==from;
+    VirtualProtect((void*)slot,8,old,&ignored);
+    return ok;
+}
+/* The two functions in the bridge's table, and in each: mov rdi,[rax+0x188] (slot 49), then lea rdx,out / xor r9d,r9d /
+ * mov rcx,rbx / call rdi. No address in these bytes: the same in every build. */
+static int fpcb_ui_pins(unsigned char *base) {
+    static const unsigned char load[7]={0x48,0x8b,0xb8,0x88,0x01,0x00,0x00},call[8]={0x45,0x33,0xc9,0x48,0x8b,0xcb,0xff,0xd7};
+    void *const *const bridge=(void *const*)(void*)(X4B(base,FPCB_UI_VTABLE));
+    return bridge[2]==(void*)(X4B(base,FPCB_UI_PLACE)) && bridge[3]==(void*)(X4B(base,FPCB_UI_TURN)) &&
+        !memcmp(X4B(base,0x97866fu),load,7) && !memcmp(X4B(base,0x9789beu),load,7) &&
+        !memcmp(X4B(base,FPCB_UI_PLACE_BACK)-8,call,8) && !memcmp(X4B(base,FPCB_UI_TURN_BACK)-8,call,8);
+}
+static void fpcb_ui_restore(void) {
+    if(!fpcb_ui_installed) return;
+    for(unsigned i=0;i<2;i++) fpcb_ui_swap(i,fpcb_ui_hooks[i],(void*)fpcb_pose_of[i]);
+    fpcb_ui_installed=0;
+}
+/* With the base's hook in: presentation only, so what does not hold leaves the UI as X4 has it. */
+static void fpcb_ui_arm(void) {
+    if(fpcb_ui_installed || !fpcb_ui_pins(pnat_base)) return;
+    fpcb_ui_universe=(unsigned char *const volatile*)(void*)(X4B(pnat_base,VPL_UNIVERSE));
+    fpcb_ui_none=(const int*)(void*)(X4B(pnat_base,PEYE_POSITION_NONE));
+    fpcb_ui_back[0]=(uintptr_t)(X4B(pnat_base,FPCB_UI_PLACE_BACK));fpcb_ui_back[1]=(uintptr_t)(X4B(pnat_base,FPCB_UI_TURN_BACK));
+    for(unsigned i=0;i<2;i++) fpcb_pose_of[i]=(fpcb_pose_fn)(void*)(X4B(pnat_base,fpcb_ui_links[i].pose));
+    if(!fpcb_ui_swap(0,(void*)fpcb_pose_of[0],fpcb_ui_hooks[0])) return;
+    if(!fpcb_ui_swap(1,(void*)fpcb_pose_of[1],fpcb_ui_hooks[1])) {fpcb_ui_swap(0,fpcb_ui_hooks[0],(void*)fpcb_pose_of[0]);return;}
+    fpcb_ui_installed=1;
+}
+/* The canonical player's base: 1 its seat, 0 X4's copy. */
+static int fpcb_p1_base(unsigned char *fpc,unsigned char *p1) {
+    unsigned char *ship=pilot_slots[0].object,*parent=NULL,*cockpit=NULL;int position=0;
     if(fpcb_mode!=FPCB_ON || !fpcb_seat || !ship || !fpcb_canonical_place(p1,&parent,&position)) return 0;
     if(!read_local(ship+PSLOT_ROOM,&cockpit,8)) cockpit=NULL;
     if(parent!=ship && parent!=cockpit) return 0;                  /* not at its seat (on foot, docked elsewhere) */
@@ -150,6 +263,16 @@ static int fpcb_seat_base(unsigned char *fpc) {
     memcpy(fpc+FPCB_BASE,base,64);InterlockedIncrement64(&fpcb_seated);
     return 1;
 }
+/* 1: the FPC got its seat as its base (the canonical player's or slot k's); -1: a slot's, kept; 0: X4's copy. */
+static int fpcb_seat_base(unsigned char *fpc) {
+    unsigned char *p1=pslot_p1,*ctl=NULL;
+    InterlockedIncrement64(&fpcb_calls);
+    if(!p1 || !fpc || !read_local(p1+FPCB_MOVEMENT,&ctl,8) || ctl!=fpc) {const unsigned k=fpcb_slot_of(fpc);return k?fpcb_slot_base(fpc,k):0;}
+    InterlockedIncrement64(&fpcb_p1);
+    const int seated=fpcb_p1_base(fpc,p1);
+    InterlockedExchange(&fpcb_at_seat,seated);   /* stored once, after: the UI may ask on another thread */
+    return seated;
+}
 static __attribute__((noinline)) void fpcb_copy(unsigned char *fpc) {
     const int seat=fpcb_seat_base(fpc);
     if(seat>0) return;
@@ -159,8 +282,12 @@ static __attribute__((noinline)) void fpcb_copy(unsigned char *fpc) {
     original(fpc);
 }
 /* A pin of 0xd83220 by another module (the foot slots, the walk and seat cameras: armed earlier, asked again at a UI
- * reload) sees X4's own bytes through this hook: the entry's five stock bytes in place of the jump. */
+ * reload) sees X4's own bytes through this hook: the entry's five stock bytes in place of the jump. The same for the
+ * camera's head functions under lockstep_head_own.h's hooks. */
+static int hown_pin_view(const unsigned char *base,unsigned rva,unsigned size,const char *sha,int *ok);
 static int fpcb_pin_hash(const unsigned char *base,unsigned rva,unsigned size,const char *sha) {
+    int seen=0;
+    if(hown_pin_view(base,rva,size,sha,&seen)) return seen;
     if(rva!=FPCB_FN || !fpcb_installed || base!=pnat_base || size>FPCB_SIZE) return hash_ok(X4B(base,rva),size,sha);
     unsigned char copy[FPCB_SIZE];memcpy(copy,X4B(base,rva),size);memcpy(copy,fpcb_head,sizeof(fpcb_head));
     return hash_ok(copy,size,sha);
@@ -190,18 +317,20 @@ static int fpcb_arm(int mode) {
     fpcb_patched[0]=0xe9;memcpy(fpcb_patched+1,&rel,4);
     fpcb_mode=mode;
     if(!pview_cas(FPCB_FN,fpcb_head,fpcb_patched,5)) {fpcb_mode=FPCB_OFF;fpcb_why="entry";return 0;}
-    fpcb_installed=1;fpcb_why="-";return 1;
+    fpcb_installed=1;fpcb_why="-";fpcb_ui_arm();return 1;
 }
 /* Every gate tick: the entry still jumps to us (0: lost, stop 247). */
 static int fpcb_intact(void) {return !fpcb_installed || !memcmp(X4B(pnat_base,FPCB_FN),fpcb_patched,5);}
 static void fpcb_restore(void) {
+    fpcb_ui_restore();InterlockedExchange(&fpcb_at_seat,0);
     if(fpcb_installed && pview_cas(FPCB_FN,fpcb_patched,fpcb_head,5)) fpcb_installed=0;
     fpcb_mode=FPCB_OFF;
 }
 static int fpcb_status(char *out,size_t capacity) {
     const int n=snprintf(out,capacity,"installed=%d on=%d mode=%s calls=%lld p1=%lld seated=%lld original=%lld slots=%lld slot_seated=%lld "
-        "slot_target=%lld kept=%lld why=%s",fpcb_installed,fpcb_mode!=FPCB_OFF,fpcb_mode==FPCB_ON?"on":fpcb_mode==FPCB_OBSERVE?"observe":"off",
+        "slot_target=%lld kept=%lld why=%s ui=%d/%lld/%lld/%lld",fpcb_installed,fpcb_mode!=FPCB_OFF,fpcb_mode==FPCB_ON?"on":fpcb_mode==FPCB_OBSERVE?"observe":"off",
         (long long)fpcb_calls,(long long)fpcb_p1,(long long)fpcb_seated,(long long)fpcb_original,(long long)fpcb_slots,
-        (long long)fpcb_slot_seated,(long long)fpcb_slot_target,(long long)fpcb_kept,fpcb_why);
+        (long long)fpcb_slot_seated,(long long)fpcb_slot_target,(long long)fpcb_kept,fpcb_why,
+        fpcb_ui_installed,(long long)fpcb_ui_kept,(long long)fpcb_ui_now,(long long)fpcb_ui_max);
     return n>0 && (size_t)n<capacity?n:0;
 }

@@ -61,6 +61,8 @@ class RelaySettings:
     adaptive: bool = False   # relay --adaptive (session.adaptive_relay_args); the start says so
     tick_dynamic: str = ''   # relay --tick-dynamic MIN:MAX (native_gate_tick_dynamic; '': a fixed rate)
     measured: bool = False   # a drop-in game whose host asked: the server sets lookahead from the pings (start.lookahead)
+    host_slot: int = 1       # relay --host-slot: a continued game hosted by its player K (hostslot, 7 Dec)
+    stand_in: tuple = ()     # relay --stand-in: a continued game's saved players nobody joined, parked from tick 0
 
     @property
     def present(self):
@@ -183,7 +185,10 @@ def relay_command(settings, port, token, run_dir, bind, addresses, allow_file, s
                            adaptive=settings.adaptive, tick_dynamic=settings.tick_dynamic,
                            stall_drop_ms=1000 * stall_drop_s, port=port,
                            remote_slots=tuple(range(1, settings.players + 1)), bind=bind, allow_from=tuple(addresses),
-                           net_delay_ms=session.explicit_net_delay_ms())   # a test of a master on one PC (as x4ls serve)
+                           net_delay_ms=session.explicit_net_delay_ms(),   # a test of a master on one PC (as x4ls serve)
+                           host_left_s=session.HOST_LEFT_S,   # the game ends with its host, after the others saved it (0.26.3)
+                           control_file=Path(run_dir) / CONTROL_FILE,   # the host's kick (api_kick)
+                           host_slot=getattr(settings, 'host_slot', 1), stand_in=tuple(getattr(settings, 'stand_in', ())))
     command = session.relay_command(play, port, token, Path(run_dir))
     command += ['--allow-file', str(allow_file), '--journal-mb', str(JOURNAL_MB)]
     if settings.open_slots:
@@ -191,6 +196,28 @@ def relay_command(settings, port, token, run_dir, bind, addresses, allow_file, s
         command += hotjoin.relay_join_args(list(settings.open_slots), settings.present, given=given, observe=True)
         command += ['--join-max-pause', str(serve.join_pause_limit(0)), '--join-catchup-limit', str(join_catchup)]
     return command
+
+
+CONTROL_FILE = 'control.txt'   # relay --control-file in the game's relay folder: the host's kick (master api_kick)
+
+
+def kick(relay, slot):
+    """The host removed slot `slot`: one line for the relay (it drops the slot at once and tells its client)."""
+    try:
+        with (Path(relay.run_dir) / CONTROL_FILE).open('a', encoding='ascii') as f:
+            f.write(f'kick {int(slot)}\n')
+    except OSError:
+        pass
+
+
+def serves_after_host(status_file):
+    """The relay's status says the host left and the others are saving (relay --end-with-host, docs/NETPLAY.md "When the
+    host leaves"): its game's end (the host's delete, its heartbeat gone) waits for it before the relay stops."""
+    try:
+        status = json.loads(Path(status_file).read_text())
+    except (OSError, ValueError):
+        return False
+    return isinstance(status, dict) and bool(status.get('host_left')) and not status.get('failure') and not status.get('done')
 
 
 class MasterDropIn(serve.DropIn):

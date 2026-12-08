@@ -133,6 +133,7 @@ MIXED_PLATFORM_WINDOWS_SETS = ('native_gate_actor_rng_ml=false',  # the Linux al
                                                                    # (linux/gate_actor_all.h): medium and large ships' draws would part
                                'native_gate_anim_clock=false',    # no Linux twin of lockstep_anim_clock.h
                                'native_gate_anim_clock_present=false',  # its switch (a default that needs the clock)
+                               'native_gate_anim_clock_rest=false',
                                'native_gate_anim_load=false',     # no Linux twin of lockstep_anim_load.h
                                'native_gate_present_rng=false',   # no Linux twin of lockstep_present_rng.h
                                'native_gate_nav_search=false',    # no Linux twin of lockstep_nav_search.h
@@ -155,6 +156,7 @@ MIXED_PLATFORM_WINDOWS_SETS = ('native_gate_actor_rng_ml=false',  # the Linux al
                                # exactly), so it is off here because the Linux gate cannot arm it, not to keep the two sides
                                # equal. A mixed run with it on the Windows side only: native_gate_path_parallel_test = {slot, ...}.
                                'native_gate_path_parallel=false',
+                               'native_gate_path_keyed=false',    # in path_parallel's pass; of the simulation
                                # The Gravidar pass beside the pathing pass ('shadow') moves where its events reach the queue: the
                                # Linux gate (no twin) runs it where the serial pass does, so the Windows side must too.
                                'native_gate_gravidar_overlap=false',

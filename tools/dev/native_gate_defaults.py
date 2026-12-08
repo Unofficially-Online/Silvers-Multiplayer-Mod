@@ -90,7 +90,8 @@ MD_FILES = ('md/native_gate_battle.xml', 'md/native_gate_player_identity.xml', '
 # after its 15 s instead of staying on the crosshair of every player in every session (a fresh profile each time);
 # the stock lists of "the player's" objects hold every player's (native_gate_player_groups.xml, native_gate_player_groups;
 # the same file: md.Setup's two kill achievements read no client's own camera once the players are named, issue 120);
-# every player's own Plot course (native_gate_player_guidance.xml, with the player groups); and two stock AI scripts: a
+# every player's own Plot course (native_gate_player_guidance.xml, with the player groups), and a way asked of a person
+# set as its asker's own course on the asker's client alone (native_gate_player_askway.xml); and two stock AI scripts: a
 # wharf refits every player's own ship, not only player 1's (native_gate_player_refit.xml, with the player groups), and a
 # ship that protects a player's own ship (the Terran cadet's wingmate) takes that player as the ship's pilot, as it takes
 # player 1: it flies in formation, answers that player's shots and keeps the stock rule for enemies it sees
@@ -109,12 +110,15 @@ MD_FILES = ('md/native_gate_battle.xml', 'md/native_gate_player_identity.xml', '
 # groups' naming; docs/P1_ONLY_CONTENT.md L1), and md/signal_leaks.xml's the same, for the stations' signal leaks
 # (native_gate_leak_spaces.xml, L2). And md/encounters.xml's encounters (plunderers, scouts, miners, Xenon and Kha'ak
 # fighters) start around the player whose ship changed zone, each player with its own cooldown
-# (native_gate_encounter_players.xml, with the player groups' naming; L4).
+# (native_gate_encounter_players.xml, with the player groups' naming; L4). And md/lib_generic.xml's approach steps of the
+# world (the DLC preludes' gate scenes, begun at the game's start on player 1's object) count every player, the scene
+# then player k's (native_gate_approach_players.xml, with the player groups' naming and md/x4lan_approach_p<k>.xml).
 MD_PATCHES = {'md/playerreputation.xml': 'native_gate_quiet_playerreputation.xml',
               'md/notifications.xml': 'native_gate_quiet_notifications.xml',
               'md/tutorial_global.xml': 'native_gate_hint_timeout.xml',
               'md/setup.xml': 'native_gate_player_groups.xml',
               'md/guidance.xml': 'native_gate_player_guidance.xml',
+              'md/conversations.xml': 'native_gate_player_askway.xml',
               'aiscripts/build.shiptrader.xml': 'native_gate_player_refit.xml',
               'aiscripts/order.fight.protect.ship.xml': 'native_gate_player_escort.xml',
               'aiscripts/move.seekenemies.xml': 'native_gate_player_seekenemies.xml',
@@ -127,7 +131,8 @@ MD_PATCHES = {'md/playerreputation.xml': 'native_gate_quiet_playerreputation.xml
               'md/genericmissions.xml': 'native_gate_generic_offers.xml',
               'md/npc_instantiation.xml': 'native_gate_npc_spaces.xml',
               'md/signal_leaks.xml': 'native_gate_leak_spaces.xml',
-              'md/encounters.xml': 'native_gate_encounter_players.xml'}
+              'md/encounters.xml': 'native_gate_encounter_players.xml',
+              'md/lib_generic.xml': 'native_gate_approach_players.xml'}
 
 # Per-slot MD scripts of the cover (lockstep_cover_slots.h, native_gate_cover_slots): X4LAN_CoverP<k> for slots 2..8, each
 # slot k's own by its name (the probe names it with gate.mpp_first(name, k) before the first tick), so its frames run in
@@ -234,6 +239,45 @@ def ship_slot_relays(out):
         path = Path(out) / 'md' / f'x4lan_slot_p{k}.xml'
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(slot_relay_md(k), encoding='utf-8')
+    ship_approach_slots(out)
+
+
+# Each player 2..N's approach relay (native_gate_approach_players.xml): X4LAN_ApproachP<k>, slot k's own by its name with the
+# tree flag (the probe names it with gate.mpp_first(name, k, 1) before the first tick): its frame runs in slot k's scope and
+# is the root of a place tree of slot k, so a shared step of the world that player k reached (a DLC prelude's gate scene)
+# succeeds as player k's, and what it starts is player k's until it waits again (lockstep_mission_owners.h).
+APPROACH_SLOTS = tuple(range(1, 9))   # player 1 too: a scene it starts is its own
+
+
+def approach_slot_md(k):
+    """md/x4lan_approach_p<k>.xml: Fire hears [player, success cue, target, answer table]; inside its frame (slot k's) it
+    signals the success cue with the target, as md.LIB_Generic's approach check does, when that player is slot k's and is
+    player.entity there (a frame of a slot without a player sees player 1: nothing), and sets the table's $done."""
+    return f"""<?xml version="1.0" encoding="utf-8"?>
+<!-- Player {k}'s approach relay (tools/dev/native_gate_defaults.py approach_slot_md; native_gate_approach_players.xml). Its
+     frames are slot {k}'s by the script's name and open a place tree of slot {k}: what the step's success starts is player {k}'s. -->
+<mdscript name="X4LAN_ApproachP{k}" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
+ <cues>
+  <cue name="Fire" instantiate="true">
+   <conditions><event_cue_signalled/></conditions>
+   <actions>
+    <do_if value="typeof event.param == datatype.list and event.param.count ge 4 and @global.$X4LAN_Players.{{{k}}} == player.entity and event.param.{{1}} == player.entity and @event.param.{{2}}.exists">
+     <debug_text text="'[X4LAN] APPROACH_FIRE slot={k} player=%s cue=%s target=%s sector=%s time=%s'.[player.entity, event.param.{{2}}, event.param.{{3}}, @player.sector.knownname, player.age]"/>
+     <set_value name="event.param.{{4}}.$done" exact="true"/>
+     <signal_cue_instantly cue="event.param.{{2}}" param="event.param.{{3}}"/>
+    </do_if>
+   </actions>
+  </cue>
+ </cues>
+</mdscript>
+"""
+
+
+def ship_approach_slots(out):
+    for k in APPROACH_SLOTS:
+        path = Path(out) / 'md' / f'x4lan_approach_p{k}.xml'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(approach_slot_md(k), encoding='utf-8')
 
 
 TABLE = load()

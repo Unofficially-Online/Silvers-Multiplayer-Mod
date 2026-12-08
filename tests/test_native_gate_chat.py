@@ -611,10 +611,10 @@ class HudTests(unittest.TestCase):
         self.assertIn('Helper3/Chat/X4LAN_ChatMenu', items(x.g.registered))
         # The name in its slot's colour (the players' palette: slot 1 lime 190,245,0), the text in text_normal.
         self.assertIn('\x1b#ffbef500#Vex', x.shown_texts()[-1])
-        x.at(13.5)
+        x.at(9.0)   # shown 8 s, then 2 s of fade
         x.update()
         self.assertIn('\x1b#80bef500#Vex', x.shown_texts()[-1])   # half way through the fade
-        x.at(15.1)
+        x.at(10.1)
         x.update()
         self.assertIsNone(x.M.shown)
         self.assertEqual(items(x.g.cleared), [3])
@@ -756,6 +756,27 @@ class HudTests(unittest.TestCase):
         self.assertEqual(lines_after([off]), [
             'The game went out of step at step 5891. Please send a report: Escape, Multiplayer session, Send report.'])
 
+    def test_the_input_delay_line_waits_in_the_open_box_and_raises_no_frame(self):
+        x = FakeX4(self, cfg={'native_gate_chat': {'hint': False}})
+        x.run("X4LAN_CHAT.notice('Network: input delay 233 ms, planned for a ping up to 190 ms.','text_lowlight','delay')")
+        x.update()
+        self.assertIsNone(x.M.shown)   # a quiet kind: no widget frame for it (4.7-5 ms of X4's UI a step while one shows)
+        x.lines_from(1, 'say', 'Vex', 'hello')
+        x.update()
+        self.assertEqual((x.M.shown, x.plain()), ('hud', ['Vex: hello']))   # a player's line shows, the quiet one stays out
+        x.M.open_input('test')
+        x.update()
+        self.assertEqual(x.plain(), ['Network: input delay 233 ms, planned for a ping up to 190 ms.', 'Vex: hello'])   # the open box
+
+    def test_a_notice_with_its_own_time_goes_after_it(self):
+        x = FakeX4(self, cfg={'native_gate_chat': {'hint': False}})
+        x.run("X4LAN_CHAT.notice('Autosaving in 3 s.','text_lowlight','save',3)")
+        x.update()
+        self.assertEqual(x.plain(), ['Autosaving in 3 s.'])
+        x.at(5.1)   # 3 s, then the 2 s fade
+        x.update()
+        self.assertIsNone(x.M.shown)
+
     def test_system_lines_joined_left_dropped_and_the_end(self):
         x = FakeX4(self, slot=1, cfg={'native_gate_tick_hz': 30, 'lobby': {'session': True}, 'native_gate_chat': {'hint': False}})
         state = './extensions/x4_lan_lab/lobby/state.lua'
@@ -797,6 +818,42 @@ class HudTests(unittest.TestCase):
         x.update()
         self.assertTrue(x.M.input)
         self.assertTrue(any('CHAT_INPUT open by=key' in line for line in x.logs()))
+
+    def test_a_notice_while_the_window_is_not_the_active_one(self):
+        x = FakeX4(self)
+        x.run('''
+          gate.ui_foreground=function() return front end
+          front=1 now_s=100
+          X4LAN_CHAT.clock=function() return now_s end
+          X4LAN_CHAT.hint=false''')
+        def frames(n):
+            for _ in range(n):
+                x.update()
+
+        def told():
+            texts = x.lua.eval('''(function() local o={} for _,l in ipairs(X4LAN_CHAT.lines) do
+              local s={} for _,p in ipairs(l.segments) do s[#s+1]=p[1] end o[#o+1]=table.concat(s) end return o end)()''')
+            return sum('not the active one' in t for t in items(texts))
+        frames(60)
+        self.assertEqual(told(), 0)
+        x.run('front=0')
+        frames(30)
+        x.run('now_s=104')
+        frames(30)
+        self.assertEqual(told(), 0)   # away less than 5 s
+        x.run('now_s=106')
+        frames(30)
+        self.assertEqual(told(), 1)
+        x.run('now_s=150')
+        frames(60)
+        self.assertEqual(told(), 1)   # at most every 2 minutes
+        x.run('front=1')
+        frames(30)
+        x.run('front=0 now_s=300')
+        frames(30)
+        x.run('now_s=306')
+        frames(30)
+        self.assertEqual(told(), 2)
 
     def test_the_hint_names_the_key_once_the_session_runs(self):
         x = FakeX4(self, cfg={'native_gate_tick_hz': 30})

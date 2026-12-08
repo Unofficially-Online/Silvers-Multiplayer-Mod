@@ -9,7 +9,7 @@ static unsigned char test_join_save_seen(const char *file,const char *title) {
 }
 static WCHAR test_psave_dir[MAX_PATH];
 static int test_psave_checks(char *why,size_t capacity) {
-    if(!test_psave_checks_ok) snprintf(why,capacity,"is_saving_possible");
+    if(!test_psave_checks_ok) snprintf(why,capacity,"is_saving_possible_8");
     return test_psave_checks_ok;
 }
 static int test_psave_save(const char *file,const char *title) {
@@ -76,9 +76,9 @@ static void test_periodic_save(void) {
     psave_boundary(1800);psave_boundary(1801);assert(test_psave_saves==1 && psave.state==PSAVE_SAVED);   /* once */
     /* Refusals: the session runs on, the result names the reason. */
     psave_arm_at(3600,0,test_psave_dir,0);test_psave_checks_ok=0;psave_boundary(3600);test_psave_checks_ok=1;
-    assert(psave.state==PSAVE_FAILED && !strcmp(psave.why,"is_saving_possible") && test_psave_saves==1 && psave_failures==1);
-    assert(psave_result(0,out,sizeof(out)) && !strcmp(out,"failed|3600|0|-|0|is_saving_possible"));
-    assert(psave_result(3600,out,sizeof(out)) && !strcmp(out,"failed|3600|0|-|0|is_saving_possible"));
+    assert(psave.state==PSAVE_FAILED && !strcmp(psave.why,"is_saving_possible_8") && test_psave_saves==1 && psave_failures==1);
+    assert(psave_result(0,out,sizeof(out)) && !strcmp(out,"failed|3600|0|-|0|is_saving_possible_8"));
+    assert(psave_result(3600,out,sizeof(out)) && !strcmp(out,"failed|3600|0|-|0|is_saving_possible_8"));
     psave_arm_at(5400,0,test_psave_dir,0);test_psave_save_ok=0;psave_boundary(5400);test_psave_save_ok=1;
     assert(psave.state==PSAVE_FAILED && !strcmp(psave.why,"engine_save") && test_psave_saves==2);
     /* No file where X4 said it saved: the arming 'saved' (X4's save was made), the job failed (save_file). */
@@ -121,6 +121,34 @@ static void test_periodic_save(void) {
             _snwprintf(path,MAX_PATH,L"%lsmpsave\\%ls",test_psave_dir,made[i]);assert(DeleteFileW(path));
         }
         psave_raw_missing=0;
+    }
+    /* Gzip off the step: X4 writes the XML (the byte off for the call alone), the job compresses it with the gate's gzip writer
+     * into s<T>.xml.gz (the same bytes as gzd_gzip of the XML, whatever its thread count), hashes the .gz and lets the XML go;
+     * the file and the result name the .xml.gz. A profile whose byte is off already: a raw save, as before. */
+    {   static unsigned char flag;flag=1;psave_flag_test=&flag;char file[64];
+        static const unsigned char body[]="periodic save";
+        gzd_out z;assert(gzd_gzip(body,sizeof(body)-1,1,&z));
+        unsigned char want[32];char wanthex[65];lockstep_sha256(z.data,z.size,want);hex32(want,wanthex);
+        const LONG made=psave_gzip_saves;
+        psave_arm_at(20700,0,test_psave_dir,0);psave.raw=1;psave.gzip=1;psave_boundary(20700);assert(psave_hash_wait(10000));
+        psave_job *j=psave_job_of(20700);
+        assert(j && psave_job_state(j)==PSAVE_DONE && test_psave_flag_seen==0 && flag==1 && j->gzip && !j->written_raw && j->bytes==z.size);
+        assert(!memcmp(j->sha,want,32) && psave_gzip_saves==made+1 && !psave_gzip_failed);
+        assert(psave_file(20700,file,sizeof(file)) && !strcmp(file,"mpsave/s20700.xml.gz"));
+        assert(psave_result(20700,out,sizeof(out)) && !strncmp(out,"done|20700|",11) && strstr(out,wanthex));
+        _snwprintf(path,MAX_PATH,L"%lsmpsave\\s20700.xml.gz",test_psave_dir);
+        {unsigned char *data=NULL;size_t size=0;assert(join_file_read(path,&data,&size) && size==z.size && !memcmp(data,z.data,size));free(data);}
+        assert(DeleteFileW(path));
+        _snwprintf(path,MAX_PATH,L"%lsmpsave\\s20700.xml",test_psave_dir);   /* the XML's delete runs on a thread of its own */
+        for(int i=0;i<200 && GetFileAttributesW(path)!=INVALID_FILE_ATTRIBUTES;i++) Sleep(10);
+        assert(GetFileAttributesW(path)==INVALID_FILE_ATTRIBUTES);
+        flag=0;psave_arm_at(20800,0,test_psave_dir,0);psave.raw=1;psave.gzip=1;psave_boundary(20800);assert(psave_hash_wait(10000));
+        j=psave_job_of(20800);assert(j && psave_job_state(j)==PSAVE_DONE && !j->gzip && j->written_raw && psave_gzip_saves==made+1);
+        _snwprintf(path,MAX_PATH,L"%lsmpsave\\s20800.xml",test_psave_dir);assert(DeleteFileW(path));
+        free(z.data);psave_flag_test=NULL;
+        /* The volume's answer is a yes or a no on any folder (the test PC's temp folder: whatever its disk is). */
+        const int v=psave_gzip_volume(test_psave_dir);assert(v==0 || v==1);
+        psave_gzip_volume_test=0;assert(!psave_gzip_volume(test_psave_dir));psave_gzip_volume_test=-1;
     }
     /* Level: deflateInit2_'s level choice is 'mov esi,L' for the save's call alone and back after it; no level: untouched;
      * raw wins (no compression to set); bytes that are not the expected ones: X4's own level, counted. */
@@ -183,7 +211,8 @@ static void test_periodic_save(void) {
     memset(psave_jobs,0,sizeof(psave_jobs));psave_job_seq=0;
     psave_checks=checks;psave_save=save;memset(&psave,0,sizeof(psave));psave_saves=psave_failures=0;
     puts("periodic save: arming, the save after step T, once, the older save dropped; refusals named (checks, engine save, file, tick passed); "
-         "raw: the compress byte off for the call alone, s<T>.xml; the hash on a job's thread ('saved' at once, the job hashing "
+         "raw: the compress byte off for the call alone, s<T>.xml; gzip off the step: the XML gzipped by the job into s<T>.xml.gz "
+         "(gzd's bytes, the .gz's hash), the XML deleted; the hash on a job's thread ('saved' at once, the job hashing "
          "until done, each save's result and file by its tick, a ninth on the step); the deflate level for the save's call "
          "alone (raw wins, other bytes counted); the file hash over 4 MB reads PASS");
 }

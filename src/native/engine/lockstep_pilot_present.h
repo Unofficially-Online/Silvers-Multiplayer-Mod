@@ -299,6 +299,7 @@ static void pres_use_image(void) {
 }
 /* ---- the presentation scope ---- */
 static int pres_enter(void);static void pres_leave(void);
+static void scl_present_enter(unsigned char *p1,unsigned k,double now);static void scl_present_leave(unsigned char *p1);   /* lockstep_scan_long.h */
 static void rsch_view_enter(unsigned k);static void rsch_view_leave(unsigned k);   /* lockstep_research_owner.h */
 /* lockstep_faction_present.h: the slot's own faction in the player faction's place for the length of the scope
  * (factions mode); while it is, fpres_canonical is X4's player faction as the simulation knows it. */
@@ -450,6 +451,7 @@ static int pres_enter(void) {
     peye_anchor_enter(p1,pres_camera);   /* the HUD's anchor scene: no head movement of X4's own player in it */
     pwcam_enter(pres_camera,s);          /* a walking slot: the camera on its eye, as after X4's own stand-up */
     pres_foot_enter(p1,s,pres_slot);   /* a walking slot: its interactables and its floor (the terminal, header above) */
+    {double now=0;if(pnat_fn.time && pnat_fn.time(&now)) scl_present_enter(p1,pres_slot,now);}   /* its long-range scan's charge ring */
     InterlockedExchange(&pres_open,1);InterlockedIncrement64(&pres_scopes);
     mpp_active_enter(pres_slot,1);   /* this client's own active mission on its HUD and in its menus */
     rsch_view_enter(pres_slot);    /* and its own faction's research, when it has its own faction */
@@ -464,6 +466,7 @@ static void pres_leave(void) {
     if(pres_settings_hook) pres_settings_hook(0);
     rsch_view_leave(pres_slot);
     mpp_active_leave(pres_slot,0);
+    scl_present_leave(p1);
     pres_foot_leave(p1,s);
     pwcam_leave();
     peye_leave();

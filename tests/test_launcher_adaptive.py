@@ -90,8 +90,27 @@ class SidesTests(unittest.TestCase):
                       f'{session.ADAPTIVE_SLACK} --adaptive-pilot-max {session.ADAPTIVE_PILOT_MAX}', text)
         self.assertEqual(cmd.count('--lookahead'), 1)
         self.assertIn('--stall-drop-ms 15000', text)
+        self.assertNotIn('--end-with-host', text)   # x4ls play: the others play on without player 1
+        o.host_left_s = session.HOST_LEFT_S          # netplay: the game ends with its host, after the others saved it
+        self.assertIn(f'--end-with-host {session.HOST_LEFT_S:g}', ' '.join(session.relay_command(o, 47000, 'b' * 32, Path('run'))))
         o.adaptive = False
         self.assertIn('--lookahead 1', ' '.join(session.relay_command(o, 47000, 'b' * 32, Path('run'))))
+        self.assertNotIn('--end-with-host', ' '.join(session.relay_command(o, 47000, 'b' * 32, Path('run'))))   # protocol 5 only
+
+    def test_the_master_and_serve_relays_end_with_the_host(self):
+        from lockstep.master import relays
+        settings = type('S', (), dict(players=2, ticks=900, tick_hz=30, lookahead=1, adaptive=True, tick_dynamic=None,
+                                      open_slots=(), present=()))()
+        text = ' '.join(relays.relay_command(settings, 47000, 'b' * 32, 'run', '0.0.0.0', ['1.2.3.4'], Path('allow.txt')))
+        self.assertIn(f'--end-with-host {session.HOST_LEFT_S:g}', text)
+        self.assertNotIn('--host-slot', text)
+        self.assertNotIn('--stand-in', text)
+        # hostslot (7 Dec): a continued game hosted by its player 2 without its player 1: the master's relay parks slot 1
+        settings.host_slot, settings.stand_in = 2, (1,)
+        text = ' '.join(relays.relay_command(settings, 47000, 'b' * 32, 'run', '0.0.0.0', ['1.2.3.4'], Path('allow.txt')))
+        self.assertIn('--host-slot 2', text)
+        self.assertIn('--stand-in 1', text)
+        self.assertIn('--adaptive', text)
 
     def test_forwarding_is_on_by_default(self):
         """Relay forwarding (protocol 5 extension 2) unless X4LS_ADAPTIVE_FORWARD=0: the relay's --adaptive-forward and the
@@ -310,7 +329,10 @@ class ChatDelayLineTests(unittest.TestCase):
         x.run("status='adaptive kmax=8 epoch=1 k=5 lag=6 pilot=8 start=0 cursor=0'")
         x.update(120)
         self.assertEqual(self.delay_lines(x), ['Network: input delay 267 ms, planned for a ping up to 156 ms.'])
-        self.assertIn('Network: input delay 267 ms', ' '.join(x.plain()))
+        self.assertNotIn('Network: input delay', ' '.join(x.plain()))   # a quiet kind: no HUD frame for it (M.QUIET)
+        x.M.open_input('test')
+        x.update(1)
+        self.assertIn('Network: input delay 267 ms', ' '.join(x.plain()))   # in the open box
         x.update(120)
         self.assertEqual(len(self.delay_lines(x)), 1)   # once
         x.run("status='adaptive kmax=8 epoch=2 k=6 lag=7 pilot=8 start=0 cursor=0'")

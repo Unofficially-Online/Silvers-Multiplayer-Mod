@@ -56,6 +56,30 @@ class LinksAreNeverEntered(unittest.TestCase):
         self.assertFalse(view.exists())
         self.assert_install_whole()
 
+    def test_a_view_whose_removal_failed_can_be_removed_later(self):
+        # A file an X4 still holds (6 Dec: the gate DLL), then the folder itself (its working folder): still a view each time.
+        view = game.create_view(self.install, self.root / 'lanes/c1', junction=directory_link)
+        (view / 'x4lan_gate_64.dll').write_text('dll')
+        unlink, rmdir = os.unlink, os.rmdir
+
+        def held(path, *a, **k):
+            if Path(path).name == 'x4lan_gate_64.dll':
+                raise PermissionError(13, 'in use', str(path))
+            return unlink(path, *a, **k)
+
+        def held_folder(path, *a, **k):
+            if Path(path) == view:
+                raise PermissionError(13, 'in use', str(path))
+            return rmdir(path, *a, **k)
+
+        for patch in (mock.patch.object(os, 'unlink', held), mock.patch.object(os, 'rmdir', held_folder)):
+            with patch, self.assertRaises(PermissionError):
+                game.remove_view(view)
+            self.assertTrue((view / game.MARKER).is_file())
+        game.remove_view(view)
+        self.assertFalse(view.exists())
+        self.assert_install_whole()
+
     def test_a_link_to_a_view_is_not_removed(self):
         view = game.create_view(self.install, self.root / 'lanes/c1', junction=directory_link)
         link = self.root / 'lanes/c1-link'

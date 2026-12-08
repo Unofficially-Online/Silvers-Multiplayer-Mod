@@ -129,6 +129,139 @@ class RefsTests(unittest.TestCase):
         self.assertEqual(refs.mission_owners(s, SCRIPTS, ('Story_Terran_Prelude', 'GS_Terran1_P2')), [2, 1, 0, 3])
         self.assertEqual(refs.owner(s, '50', refs.owner_table(s), SCRIPTS), (3, 'table'))
 
+    def test_the_listeners_the_load_made_on_nothing_are_named(self):
+        # 7 Dec (a continued cadet game): player 2's satellite step waits in md.LIB_Generic's ApproachObject_Handler, whose
+        # waiting ApproachObject_Failed listens for the destruction of $ApproachObject; made at the load on the object the
+        # continue took out, it is on nothing, and the repoint does not make it again. The continue names it per entry
+        # (the library and its sub-cues by the save's ref= ids), and the session's MD says it in one row each.
+        lib = ['<script id="8" name="LIB_Generic">', '<library id="300" name="ApproachObject_Handler" version="6">',
+               '<cue id="301" name="ApproachObject_Failed"/>', '<cue id="302" name="Approach_ObjectPriorityDefault">',
+               '<cue id="303" name="ApproachObject_Success_V4"/>', '</cue>', '</library>', '</script>']
+        step = ('<cue id="81" name="Ch2_2_Approach_TraderWreck_Ref" state="complete">',
+                '<cue id="81" name="Ch2_2_Approach_TraderWreck_Ref" ref="300" state="complete">')
+        kids = ['<cue id="82" ref="301" state="waiting"/>', '<cue id="83" ref="302" state="complete">', '<cue id="84" ref="303" state="waiting"/>', '</cue>']
+        text = save_text().replace(step[0], step[1]).replace(f'<value name="$ApproachObject" type="component" value="[0x{P[1]:x}]"/>',
+                                                             f'<value name="$ApproachObject" type="component" value="[0x{P[2]:x}]"/>')
+        at = text.index('</vars>', text.index(step[1])) + len('</vars>\n')
+        text = text[:at] + '\n'.join(kids) + '\n' + text[at:]
+        text = text.replace('<script id="4" name="Story_Terran_Prelude">', '\n'.join(lib) + '\n<script id="4" name="Story_Terran_Prelude">')
+        _, s, findings, _ = self.judged(text)
+        self.assertEqual(refs.lost_listeners(s, '81', '$ApproachObject'), ['ApproachObject_Failed:event_object_destroyed'])
+        self.assertEqual(refs.lost_listeners(s, '81', '$ApproachTarget'), [])          # not a listener of the table
+        self.assertEqual(refs.lost_listeners(s, '90', '$ApproachObject'), [])          # not a library's step
+        p = refs.plan(s, findings, refs.objects_of(SLOTS), P[1])
+        at = [i for i, e in enumerate(p.entries) if e[0] == '81']
+        self.assertEqual([p.lost[i] for i in at], ['ApproachObject_Failed:event_object_destroyed'])
+        self.assertEqual(sum(1 for v in p.lost if v), 1)
+        self.assertEqual(p.resets, ('82',))                          # the waiting sub-cue, reset after the repoint
+        block = refs.block(p)
+        self.assertEqual((len(block['lost']), block['resets']), (block['entries'], 1))
+        md = refs.refs_md(block)
+        self.assertIn("PLAYER_REF_LISTENER n=%s slot=%s cue=%s var=%s lost=%s result=%s", md)
+        self.assertIn("listeners_lost=%s", md)
+        self.assertIn("'ApproachObject_Failed:event_object_destroyed'", md)
+        # waiting no more (the step resolved before the save): nothing lost
+        _, s, findings, _ = self.judged(text.replace('<cue id="82" ref="301" state="waiting"/>', '<cue id="82" ref="301" state="complete"/>'))
+        p = refs.plan(s, findings, refs.objects_of(SLOTS), P[1])
+        self.assertFalse(any(p.lost))
+        self.assertNotIn('lost', refs.block(p))
+        # an instance's step (a mission's own ref= cue made per accept, testmissions' tm5): the saved cue and its sub-cues
+        # refer to the library through their static cues (base=, whose ref= names the library's cue)
+        statics = ['<cue id="91" name="ES_Step" ref="300">', '<cue id="92" ref="301"/>', '<cue id="93" ref="303"/>', '</cue>']
+        inst = text.replace(step[1], '<cue id="81" base="91" state="complete">').replace(
+            '<cue id="82" ref="301" state="waiting"/>', '<cue id="82" base="92" state="waiting"/>').replace(
+            '<cue id="84" ref="303" state="waiting"/>', '<cue id="84" base="93" state="waiting"/>')
+        inst = inst.replace('<script id="4" name="Story_Terran_Prelude">', chr(10).join(statics) + chr(10) + '<script id="4" name="Story_Terran_Prelude">')
+        _, si, _, _ = self.judged(inst)
+        self.assertEqual(refs.library_of(si, '81'), '300')
+        self.assertEqual(refs.lost_listeners(si, '81', '$ApproachObject'), ['ApproachObject_Failed:event_object_destroyed'])
+        # the block's check: one per entry, each a list of sub-cue:event
+        for bad in (['x'], ['A:event_x'] * (block['entries'] + 1), ["A:event_x'; drop"] + [''] * (block['entries'] - 1)):
+            with self.assertRaises(refs.RefsError):
+                refs.check_block(dict(block, lost=bad))
+
+    def test_a_scripts_own_listener_on_a_repointed_variable_is_reset(self):
+        # a stock script's own cue that listens on the variable (not one of md.LIB_Generic's steps): found in the script's
+        # definition (game data, the overlay; a slot's copy read as its stock script) and reset like a library's
+        md = ('<?xml version="1.0"?><mdscript name="Story_Terran_Prelude"><cues><cue name="Prelude_Approach"><cues>'
+              '<cue name="Heard" instantiate="true"><conditions><event_object_signalled object="$ApproachObject"/></conditions></cue>'
+              '<cue name="Other"><conditions><event_cue_signalled/></conditions></cue>'
+              '<cue name="Ship"><conditions><event_object_destroyed object="$ApproachObject.ship"/></conditions></cue>'
+              '</cues></cue></cues></mdscript>')
+        folder = self.root / 'md'
+        folder.mkdir()
+        (folder / 'story_terran_prelude.xml').write_text(md, encoding='utf-8')
+        find = refs.definitions([folder, self.root / 'none'], {'Story_Terran_Prelude_P2': 'Story_Terran_Prelude'})
+        self.assertIsNotNone(find('Story_Terran_Prelude_P2'))
+        self.assertIsNone(find('Nothing'))
+        self.assertEqual(refs.listeners_of(find('Story_Terran_Prelude'), '$ApproachObject'),
+                         {'Heard': 'event_object_signalled', 'Ship': 'event_object_destroyed'})
+        kids = ['<cue id="92" base="902" state="waiting"/>', '<cue id="93" base="903" state="waiting"/>', '<cue id="94" base="904" state="complete"/>']
+        statics = ['<cue id="902" name="Heard"/>', '<cue id="903" name="Other"/>', '<cue id="904" name="Ship"/>']
+        text = save_text()
+        at = text.index('</vars>', text.index('<cue id="90" name="Prelude_Approach"')) + len('</vars>' + chr(10))
+        text = text[:at] + chr(10).join(kids) + chr(10) + text[at:]
+        text = text.replace('<script id="5" name="Story_Yaki_P3">', chr(10).join(statics) + chr(10) + '<script id="5" name="Story_Yaki_P3">')
+        _, s, findings, _ = self.judged(text)
+        self.assertEqual(refs.defined_waiting(s, '90', '$ApproachObject', find), [('Heard:event_object_signalled', '92')])
+        p = refs.plan(s, findings, refs.objects_of(SLOTS), P[1], find)
+        self.assertEqual(p.resets, ('92',))
+        self.assertIn('Heard:event_object_signalled', p.lost)
+        self.assertEqual(refs.plan(s, findings, refs.objects_of(SLOTS), P[1]).resets, ())   # no definitions: nothing
+
+    def test_a_removed_player_in_a_group_is_put_back_by_the_md(self):
+        # a group drops a member that is not there at the load: the MD adds the slot's new object again
+        text = save_text().replace(f'<member id="[0x{SHIP[3]:x}]"/>', f'<member id="[0x{P[2]:x}]"/>')
+        _, s, findings, _ = self.judged(text)
+        f = next(f for f in findings if f.var == '$Wing{group}')
+        self.assertEqual((f.why, f.fix, f.target), ('removed', 'md', 2))
+        p = refs.plan(s, findings, refs.objects_of(SLOTS), P[1])
+        n = p.paths.index('$Wing{group}') + 1
+        root = ET.fromstring(refs.refs_md(refs.block(p)).split(chr(10), 2)[2])
+        branch = next(e for e in root.iter() if e.tag in ('do_if', 'do_elseif') and e.get('value') == f'$i == {n}')
+        self.assertEqual(branch[0].get('exact'), '@$c.$Wing')
+        add = branch.find('do_if/add_to_group')
+        self.assertEqual((add.get('groupname'), add.get('object')), ('$g', '$w'))
+        self.assertIn('typeof $g == datatype.group and not $g.indexof.{$w}', branch.find('do_if').get('value'))
+        # a table's value under a name (the string pool's key): its value, by the MD; a key, an unnamed value: named only
+        text = save_text().replace('<refs type="list">', '<refs type="table">' + chr(10) + '<ref id="30">' + chr(10) + '<key type="string" value="5"/>' + chr(10) +
+                                   f'<value type="component" value="[0x{P[2]:x}]"/>' + chr(10) + '</ref>' + chr(10) + '</refs>' + chr(10) + '<refs type="list">')
+        text = text.replace('<value name="$Wing" type="group" value="20"/>', '<value name="$Wing" type="group" value="20"/><value name="$Tab" type="table" value="30"/>')
+        _, s, findings, _ = self.judged(text)
+        f = next(f for f in findings if f.var.startswith('$Tab'))
+        self.assertEqual((f.var, f.fix), ("$Tab{'$x'}", 'md'))
+        p = refs.plan(s, findings, refs.objects_of(SLOTS), P[1])
+        n = p.paths.index("$Tab{'$x'}") + 1
+        root = ET.fromstring(refs.refs_md(refs.block(p)).split(chr(10), 2)[2])
+        branch = next(e for e in root.iter() if e.tag in ('do_if', 'do_elseif') and e.get('value') == f'$i == {n}')
+        self.assertEqual(branch.find('do_if/set_value').get('name'), "$c.$Tab.{'$x'}")
+        for bad in ('$T{value}', '$T{key}', '$T{2}{value}'):
+            self.assertIsNone(refs.container_of(bad))
+        self.assertEqual(refs.container_of('$Things{2}{1}'), ('$Things', '{2}{1}'))
+        with self.assertRaises(refs.RefsError):
+            refs.check_block(dict(refs.block(p), paths=['$T{value}'] * len(p.entries)))
+
+    def test_x4s_own_active_mission_is_taken_off_when_it_is_another_players(self):
+        # The user's save of 7 Dec: X4's own active mission (player 1's after a continue) was player 2's cadet story, kept by a
+        # build before lockstep_mission_owners.h mpp_active_keep; player 1's HUD led to player 2's satellite after the load.
+        text = save_text().replace('<missions>\n', '<missions>\n<mission id="81" active="1" priority="3"/>\n<mission id="90"/>\n<mission id="95"/>\n')
+        _, s, _, _ = self.judged(text)
+        owners = refs.mission_owners(s, SCRIPTS, ('Story_Terran_Prelude', 'GS_Terran1_P2'))
+        self.assertEqual(owners, [2, 1, 0, 3])
+        line = text.splitlines().index('<mission id="81" active="1" priority="3"/>') + 1
+        self.assertEqual(s.active, (line, 0))
+        edits, who = refs.active_edit(s, owners)
+        self.assertEqual((edits, who), ({line: ('drop', b' active="1"')}, 2))
+        self.assertEqual(refs.rewrite(b'<mission id="81" active="1" priority="3"/>\n', edits[line]), b'<mission id="81" priority="3"/>\n')
+        with self.assertRaises(refs.RefsError):
+            refs.rewrite(b'<mission id="81"/>\n', edits[line])
+        # player 1's own (its stock script), nobody's, and no active mission at all: nothing
+        for active, owner in ((90, 1), (95, 0)):
+            _, s, _, _ = self.judged(text.replace(' active="1"', '').replace(f'<mission id="{active}"/>', f'<mission id="{active}" active="1"/>'))
+            self.assertEqual(refs.active_edit(s, owners), ({}, owner))
+        _, s, _, _ = self.judged(text.replace(' active="1"', ''))
+        self.assertEqual((s.active, refs.active_edit(s, owners)), (None, ({}, 0)))
+
     def test_the_check_names_every_reference_that_is_not_its_holders_own(self):
         _, s, findings, counts = self.judged()
         self.assertEqual(sorted(s.players), [P[1], P[2], P[3], P[8]])
@@ -144,8 +277,8 @@ class RefsTests(unittest.TestCase):
             # slot 2's story copy (by its script): player 1's ship and object
             ('md', '80', '$CurrentPlayerShip'): ('other', 'save', 2, 1, 'ship', 2),
             ('md', '81', '$ApproachObject'): ('other', 'md', 2, 1, 'player', 2),
-            # ...and slot 2's removed object inside a list (its own list too: walked once)
-            ('md', '80', '$Things{2}'): ('removed', 'unsupported', 2, 2, 'player', 2),
+            # ...and slot 2's removed object inside a list (its own list too: walked once): its element, by the MD
+            ('md', '80', '$Things{2}'): ('removed', 'md', 2, 2, 'player', 2),
             # ...and slot 3's ship in a group
             ('md', '80', '$Wing{group}'): ('other', 'unsupported', 2, 3, 'ship', 2),
             # a shared script's step that slot 3 took: slot 3's new object
@@ -176,11 +309,12 @@ class RefsTests(unittest.TestCase):
     def test_the_plan_and_the_continues_copy(self):
         save, s, findings, _ = self.judged()
         p = refs.plan(s, findings, refs.objects_of(SLOTS), P[1])
-        self.assertEqual(p.vars, ['$X4LAN_Owner', '$CurrentPlayerShip', '$ApproachObject', '$Player'])
+        self.assertEqual(p.vars, ['$X4LAN_Owner', '$CurrentPlayerShip', '$Things', '$ApproachObject', '$Player'])
         self.assertEqual(p.slots, [2, 3, 8])
         self.assertEqual(p.ships, [SHIP[3]])
         self.assertEqual(p.entries, [('50', 3, 1, 0), ('60', 8, 1, 0), ('51', 1, 1, P[1]), ('72', 3, 1, 0), ('80', 2, 2, SHIP[2]),
-                                     ('81', 2, 3, 0), ('90', 3, 3, 0), ('91', 3, 4, 0)])
+                                     ('80', 2, 3, 0), ('81', 2, 4, 0), ('90', 3, 4, 0), ('91', 3, 5, 0)])
+        self.assertEqual(p.paths, ('', '', '', '', '', '$Things{2}', '', '', ''))   # the list's element, by the MD
         self.assertEqual(refs.block(p)['slots'], [2, 3, 8])
         out = self.root / 'copy.xml.gz'
         kept, removed = milestone.one_player(save, out, f'{P[1]:016x}', None, None, p.edits)
@@ -196,16 +330,17 @@ class RefsTests(unittest.TestCase):
         self.assertTrue(cue51.startswith(f'<cue id="51" state="complete">\n<vars>\n<value name="$X4LAN_Owner" type="component" value="[0x{P[1]:x}]"/>'))
         pools = {r.get('id'): r for r in doc.find("refs[@type='list']")}
         md_vars = {v.get('name'): v.get('value') for v in doc.find('md').find('vars')}
-        self.assertEqual(list(md_vars)[:5], list(refs.LISTS))      # right after the md-level <vars>, before the save's own
+        self.assertEqual(list(md_vars)[:6], list(refs.LISTS))      # right after the md-level <vars>, before the save's own
         self.assertEqual(md_vars['$X4LAN_Owners'], '10')
-        cues, slots, names, want, ships = (pools[md_vars[name]] for name in refs.LISTS)
+        cues, slots, names, want, ships, resets = (pools[md_vars[name]] for name in refs.LISTS)
+        self.assertEqual(list(resets), [])                          # no waiting library listener in this save
         self.assertEqual(md_vars['$X4LAN_RefCues'], '21')          # past the highest pool ID of every pool
-        self.assertEqual([(v.get('type'), v.get('value')) for v in cues], [('cue', c) for c in ('50', '60', '51', '72', '80', '81', '90', '91')])
-        self.assertEqual([v.get('value') for v in slots], ['3', '8', '1', '3', '2', '2', '3', '3'])
-        self.assertEqual([v.get('value') for v in names], ['1', '1', '1', '1', '2', '3', '3', '4'])
+        self.assertEqual([(v.get('type'), v.get('value')) for v in cues], [('cue', c) for c in ('50', '60', '51', '72', '80', '80', '81', '90', '91')])
+        self.assertEqual([v.get('value') for v in slots], ['3', '8', '1', '3', '2', '2', '2', '3', '3'])
+        self.assertEqual([v.get('value') for v in names], ['1', '1', '1', '1', '2', '3', '4', '4', '5'])
         self.assertEqual([(v.get('type'), v.get('value')) for v in want],
                          [('integer', None), ('integer', None), ('component', '[0x100]'), ('integer', None), ('component', '[0x210]'),
-                          ('integer', None), ('integer', None), ('integer', None)])
+                          ('integer', None), ('integer', None), ('integer', None), ('integer', None)])
         self.assertEqual([v.get('value') for v in ships], ['[0x310]'])
         # the copy judged again as the continued session loads it: only what the MD repoints, gone (read as null)
         side = {k: v for k, v in SLOTS.items() if k == '1'}
@@ -255,7 +390,7 @@ class RefsTests(unittest.TestCase):
         text = refs.refs_md(block)
         root = ET.fromstring(text.split('\n', 2)[2])
         cue = root.find('cues/cue')
-        self.assertEqual((cue.get('name'), cue.get('instantiate'), cue.get('checkinterval')), ('Repoint', 'true', '1s'))
+        self.assertEqual((cue.get('name'), cue.get('instantiate'), cue.get('checkinterval')), ('Repoint', 'true', '100ms'))
         self.assertEqual(cue.find('conditions/check_value').get('value'),
                          'md.$X4LAN_RefCues? and global.$X4LAN_Players? and @global.$X4LAN_Players.{2}.exists and '
                          '@global.$X4LAN_Players.{3}.exists and @global.$X4LAN_Players.{8}.exists')
@@ -266,8 +401,15 @@ class RefsTests(unittest.TestCase):
             self.assertIn(f'$c.{name}', sets)
         rows = [e.get('text') for e in actions.iter('debug_text')]
         self.assertTrue(rows[0].startswith("'[X4LAN] PLAYER_REF n=%s slot=%s cue=%s var=%s was=%s now=%s result=%s"))
-        self.assertTrue(rows[1].startswith("'[X4LAN] PLAYER_REFS checked=%s repointed=%s right=%s wrong=%s gone=%s changed=%s ships=%s/%s "
-                                           "vars=$X4LAN_Owner,$CurrentPlayerShip,$ApproachObject,$Player"))
+        self.assertTrue(rows[1].startswith("'[X4LAN] PLAYER_REF_LISTENER n=%s slot=%s cue=%s var=%s lost=%s"))   # only with a lost one
+        self.assertTrue(rows[2].startswith("'[X4LAN] PLAYER_REF_RESET n=%s cue=%s result=%s"))                  # each waiting sub-cue reset
+        self.assertTrue(rows[3].startswith("'[X4LAN] PLAYER_REFS checked=%s repointed=%s right=%s wrong=%s gone=%s changed=%s ships=%s/%s "
+                                           "vars=$X4LAN_Owner,$CurrentPlayerShip,$Things,$ApproachObject,$Player"))
+        # the list's element: by the entry's own number, the variable named as it is
+        element = next(e for e in actions.iter('do_if') if e.get('value') == '$i == 6')
+        self.assertEqual([(e.tag, e.get('name'), e.get('exact')) for e in element][:2],
+                         [('set_value', '$l', '@$c.$Things'), ('set_value', '$was', 'if typeof $l == datatype.list and $l.count ge 2 then $l.{2} else null')])
+        self.assertEqual(element.find('do_if/set_value').get('name'), '$c.$Things.{2}')
         self.assertEqual([e.get('param') for e in actions.iter('signal_objects')], [f"'{refs.SIGNAL}'"])
         if etree is not None and MD_XSD.is_file() and os.environ.get('X4LAN_MD_XSD'):
             schema = etree.XMLSchema(etree.parse(str(MD_XSD)))

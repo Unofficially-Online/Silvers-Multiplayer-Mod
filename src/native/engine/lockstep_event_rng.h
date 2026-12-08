@@ -44,7 +44,10 @@
  * 'observe': the word is left native; the scope only counts the handler's
  * draws on it (rows carry the entry word, so two clients' rows show where the
  * natural word already differed).
- * Admitted frames only: boot and loading deliveries stay native (counted).
+ * Boot and loading deliveries (boot=): 'key' keys them too, at tick 0, the word put back (boot_keyed=); they count nowhere else
+ * and never stop the session. A user's battle save (7 Dec) held a fighter's kill due at the very time it was
+ * saved: it died in the load, on each PC's own word, so its wreck drifted and its wares fell differently on each, and at tick
+ * 7,397 (26 in another run) a carrier's get_safe_pos past that wreck gave two goals. Fourteen ships died so in every load of it.
  * Rows (EVENT_RNG_ROW, deliveries that drew): tick, class, key, source and
  * event vtable RVAs, due time bits, entry word, draws (steps of the engine PCG
  * from the scope's start word to its exit word; -1 above the cap). Status:
@@ -72,7 +75,7 @@ static int sample_read(const void *,void *,size_t);
 static volatile LONG event_rng_armed;
 static int event_rng_mode;
 static const char *event_rng_stage="idle";
-static uint64_t event_rng_calls,event_rng_keyed,event_rng_local,event_rng_drawn,event_rng_draws,event_rng_unknown,event_rng_boot;
+static uint64_t event_rng_calls,event_rng_keyed,event_rng_local,event_rng_drawn,event_rng_draws,event_rng_unknown,event_rng_boot,event_rng_boot_keyed;
 static uint64_t event_rng_trade,event_rng_trade_drawn,event_rng_trade_draws,event_rng_keyset,event_rng_drawset,event_rng_unreadable;
 static volatile LONG64 event_rng_foreign,event_rng_failures,event_rng_unwound;
 static unsigned event_rng_depth,event_rng_max_depth;
@@ -121,7 +124,16 @@ static void event_rng_record(uint64_t key,unsigned klass,uint32_t stype,uint32_t
  * loop just read its slot). */
 static void event_rng_deliver(event_rng_deliver_fn native,void *source,void *event,double due) {
     if(!event_rng_armed || !source) {native(source,event,due);return;}
-    if(!stats.active || boot_phase!=3) {++event_rng_boot;native(source,event,due);return;}
+    if(!stats.active || boot_phase!=3) {
+        uint64_t key=0,bits;unsigned klass=WORLD_KEY_NONE;uint32_t stype=0xffffffffu,etype=0xffffffffu;memcpy(&bits,&due,8);
+        uint64_t *word=stats.active && boot_mode && event_rng_mode==EVENT_RNG_KEY?event_rng_word():NULL;
+        ++event_rng_boot;
+        if(!word || !event_rng_identify(source,event,&key,&klass,&stype,&etype)) {native(source,event,due);return;}
+        const uint64_t entry=*word;++event_rng_boot_keyed;
+        __try {*word=event_rng_seed(0,key,klass,etype,bits);native(source,event,due);}
+        __finally {*word=entry;}
+        return;
+    }
     if(GetCurrentThreadId()!=ui_thread) {InterlockedIncrement64(&event_rng_foreign);InterlockedIncrement64(&event_rng_failures);native(source,event,due);return;}
     uint64_t *word=event_rng_word();
     if(!word) {InterlockedIncrement64(&event_rng_failures);event_rng_stage="word";native(source,event,due);return;}
@@ -156,7 +168,7 @@ static int event_rng_pins(void) {
         hash_ok(X4P(EVENT_RNG_RESCHEDULE),0xe0,"61628271288d5c65b23b62aa6c7ce5e023b577802f1a58d769257569e4401216");
 }
 static void event_rng_reset(void) {
-    event_rng_calls=event_rng_keyed=event_rng_local=event_rng_drawn=event_rng_draws=event_rng_unknown=event_rng_boot=0;
+    event_rng_calls=event_rng_keyed=event_rng_local=event_rng_drawn=event_rng_draws=event_rng_unknown=event_rng_boot=event_rng_boot_keyed=0;
     event_rng_trade=event_rng_trade_drawn=event_rng_trade_draws=event_rng_keyset=event_rng_drawset=event_rng_unreadable=0;
     event_rng_foreign=event_rng_failures=event_rng_unwound=0;event_rng_depth=event_rng_max_depth=0;event_rng_rows=0;
 }
@@ -202,13 +214,13 @@ static int event_rng_row(uint64_t index,char *out,size_t cap) {
 static int event_rng_status(char *out,size_t cap) {
     static const char *const modes[3]={"off","observe","key"};
     int n=snprintf(out,cap,"armed=%ld mode=%s frame=%llu calls=%llu keyed=%llu local=%llu drawn=%llu draws=%llu unknown=%llu trade=%llu "
-        "trade_drawn=%llu trade_draws=%llu boot=%llu unreadable=%llu foreign=%lld unwound=%lld max_depth=%u rows=%lld keyset=%016llx "
+        "trade_drawn=%llu trade_draws=%llu boot=%llu boot_keyed=%llu unreadable=%llu foreign=%lld unwound=%lld max_depth=%u rows=%lld keyset=%016llx "
         "drawset=%016llx window=%llu-%llu failures=%lld stage=%s",
         event_rng_armed,modes[event_rng_mode>=0 && event_rng_mode<3?event_rng_mode:0],(unsigned long long)stats.issued,
         (unsigned long long)event_rng_calls,(unsigned long long)event_rng_keyed,(unsigned long long)event_rng_local,
         (unsigned long long)event_rng_drawn,(unsigned long long)event_rng_draws,(unsigned long long)event_rng_unknown,
         (unsigned long long)event_rng_trade,(unsigned long long)event_rng_trade_drawn,(unsigned long long)event_rng_trade_draws,
-        (unsigned long long)event_rng_boot,(unsigned long long)event_rng_unreadable,(long long)event_rng_foreign,(long long)event_rng_unwound,
+        (unsigned long long)event_rng_boot,(unsigned long long)event_rng_boot_keyed,(unsigned long long)event_rng_unreadable,(long long)event_rng_foreign,(long long)event_rng_unwound,
         event_rng_max_depth,(long long)event_rng_rows,(unsigned long long)event_rng_keyset,(unsigned long long)event_rng_drawset,
         (unsigned long long)event_rng_all_from,(unsigned long long)event_rng_all_to,
         (long long)event_rng_failures,event_rng_stage);

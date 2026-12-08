@@ -337,3 +337,67 @@ player's ship. What works:
 
 Open: a save or a hot join while a slot sits aboard another player's ship (refused as on foot for now), the pilot
 seat of another player's ship with the owner's priority, turret groups per player, factions mode.
+
+### Menu latency (7 December 2026)
+
+The 0.26.3 playtest found the menus slow to answer, and a ware chosen in a popup slow to show. A menu's
+world-changing call (an order, an order's parameter, a default behaviour, a trade, a mission's accept) is an input of
+the clicking player's slot: every client makes it at the same step, the input delay D after the click (about 0.2 s at
+a 150 ms round trip). The stock menus read the world back right after the call and draw it, so in a session they drew
+the world from before the click, and most panels are not drawn again until something else asks: the map's ship
+information and behaviour pages never by themselves (its object list every 2 s). A click's result showed at the
+player's next click; a new default behaviour was lost from view altogether (the behaviour page leaves its planning mode
+when it finds no planned order), which is why the playtest's friend chose the mining routine twice.
+
+`native_gate_ui_menu_catchup` (a session default; display only, each client for its own player's clicks, every slot;
+`X4LAN_UI_MENUS` in `tools/dev/native_gate_ui_replay_core.lua`):
+
+- **Catch-up.** When a record of this client's own slot has run at its apply (applied or refused), the open map's left
+  and right panels and the dock menu are drawn again in that frame, by their own refresh (the map's in its own
+  onUpdate, never while one of its sliders or drop-downs is held). So are the research, diplomacy, terraforming,
+  player information (rules, accounts, standing orders, themes, personnel) and crafting menus (a sweep of 9.00's stock
+  menus for a read of the world right after a deferred call: about 40 such handlers, most of them stale until the
+  player's next click). An events-family record (a mission's accept) is drawn again 15 steps later too, when MD has
+  made what it makes.
+- **The behaviour page** gets its planning mode back when it reads the planned order its click made (where the orders
+  page module `K.order_page` of contrib/ferrite-orderbtn is armed, that module keeps the planning page itself and this
+  part stands aside).
+- **A chosen ware shows at the click.** Until the record of an order parameter (a ware, a ware basket) has run here,
+  `GetOrderParams` answers this client's menus with the chosen value laid over the world's; the apply ends it, and the
+  catch-up then draws the world's value, so a refused choice is corrected in view. Other parameter kinds wait for
+  their apply.
+- **One helper for a page that waits for its own call** (`S.menus.wait{...}`, `R.menus.wait` from another core): a
+  page that reads the world back at the click names the call it waits for (a pattern of the landed record, a key such
+  as a station or a container, optionally a world read that must hold after the apply, for calls X4 takes a step
+  later), its pending view (on at the click, off at the end) and its redraw (the map's or the dock menu's own, or a
+  function of the page, run once where a person's click runs). It ends when that call of this client's own slot has
+  run here, or after 10 s (drawn anyway: the world decides); `any=true` takes another player's call, `landed=false`
+  opens it at a call's own apply for its world read alone. Rows `UI_MENUS_WAIT name= state= ticks= landed=`. The
+  station plan and the ware exchange (contrib/ferrite-stationbuild) wait this way; the orders page's redraw
+  (`K.order_page`) is to move onto it at the merge.
+
+View-only actions (the map's tabs, its selection, the information pages, the right click, the trade menu and its
+slider) never went through the relay: they changed nothing in the world and showed at once already. What cannot be
+removed is D for a change of the world: every client must make it at the same step. With the catch-up a world change
+shows D steps after the click (plus the frame that draws it), not at the next click; the chosen ware shows at once.
+Nothing of it enters an input, the receipt or the digest.
+
+Measured live by `tools/dev/action_tests.py menulat` (each player in turn, player 2 in another cluster, 150 ms round
+trip; `--set native_gate_ui_menu_catchup=false` is the run without it). 7 Dec, the second test PC, hotfix X4, all DLCs:
+before (run mloff2, catch-up off: 0.6-0.7x real time, about 22 steps a second, in sync 10,805 steps) and after (run mlon3:
+0.85-0.93x real time, in sync 10,806 steps, six world captures equal). Steps from the click to the frame the menu's own
+data shows the result, player 1 / player 2 (world: the world had it; D: the click's own record ran here; never: not
+within 300 steps, 15 s). X4 alone draws all of these in the click's own frame.
+
+| Action | Before | After |
+|---|---|---|
+| The map's tabs, a fleet miner selected, its behaviour page, the right click | 0 / 0 | 0 / 0 |
+| The trade menu opened / its amount slider | 1 / 0 | 1 / 0 |
+| A new default behaviour (mining routine) | never / never (world 5) | 7 / 7 (D 6) |
+| The same clicked again (the friend's way round it) | 0 / 0 | 0 / 0 |
+| Its ware from the parameter's popup (the playtest's tooltip) | 42 / 66 (world 5) | 0 / 0 (world 6) |
+| The behaviour page's Confirm | 59 / 50 (world 5) | 7 / 7 (D 6) |
+| An order from the right click (Dock at) | 6 / 6 (D 5) | 7 / 6 (D 6 / 5) |
+| The trade menu's Confirm (the menu closes; the trade lands at D) | 0 / 0 | 0 / 0 (D 7 / 5) |
+| A mission offer accepted (the mission list's data) | 5 / 5 (D 5) | 7 / 5 (D 7 / 5) |
+

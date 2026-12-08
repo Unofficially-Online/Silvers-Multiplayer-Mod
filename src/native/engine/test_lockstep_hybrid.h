@@ -54,7 +54,7 @@ static void test_hy_world(void) {
 }
 static void test_hy_other_observer(uint64_t tick,const world_hash_item *item,unsigned char *object) {(void)tick;(void)item;(void)object;}
 static void test_hy_reset_module(void) {
-    hyb_armed=hyb_active=hyb_scanned=0;hyb_owned=hyb_local=hyb_poses=0;hyb_tick=hyb_started=0;
+    hyb_armed=hyb_active=hyb_scanned=0;hyb_back=0;hyb_joined=0;hyb_owned=hyb_local=hyb_poses=0;hyb_tick=hyb_started=0;
     memset(hyb_sector,0,sizeof(hyb_sector));memset(hyb_sector_runtime,0,sizeof(hyb_sector_runtime));memset(hyb_sector_key,0,sizeof(hyb_sector_key));
     hyb_view_index=-1;hyb_member_count=hyb_next_count=0;hyb_failures=0;hyb_why="none";
     hyb_eval_inside=hyb_eval_outside=0;hyb_rebuilds=hyb_entered=hyb_left=hyb_member_overflow=0;
@@ -193,6 +193,14 @@ static void test_hybrid(void) {
         assert(!hyb_census_text(61) && !strcmp(hyb_why,"census_count"));hyb_failures=0;hyb_why="none";
     }
 
+    /* The way back: from its tick every slot is every client's view point everywhere again, and the boundary no longer stops. */
+    for(unsigned local=1;local<=2u;local++) {
+        test_hy_client(local);assert(!hyb_back_arm(8));stats.issued=0;assert(!hyb_back_arm(5) && !hyb_back_arm(8.5) && hyb_back_arm(8) && hyb_back_arm(8) && !hyb_back_arm(9));
+        stats.issued=7;assert(view_frame(7) && !hyb_joined && view_count==local);
+        test_hy_refreshed=0;stats.issued=8;assert(view_frame(8) && hyb_joined && hyb_active && view_count==2 && hyb_view_index==-1 && hyb_check());
+        assert(test_hy_logged(test_hy(HY_B)) && view_attention(test_hy(HY_N))==9 && view_attention(test_hy(HY_CLUSTER))==3);
+        test_hy_parent(HY_A,HY_Z2);stats.issued=9;assert(view_frame(9) && hyb_check());test_hy_parent(HY_A,HY_Z1);
+    }
     /* The H1 boundary at every latch: the owner leaves, another player enters, the owner is gone, two owners share. */
     test_hy_client(2);test_hy_parent(HY_B,HY_Z1);stats.issued=6;assert(view_frame(6) && !hyb_check() && !strcmp(hyb_why,"owner_left"));
     test_hy_parent(HY_B,HY_Z2);

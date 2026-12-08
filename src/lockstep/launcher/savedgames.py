@@ -15,6 +15,10 @@ every run folder: no copy is made, a save is where its session put it.
   game gives every returning player its own slot by it: the host registers one key per named slot (name_key, a hash:
   no name goes to the master), the joiner sends its own name's key, and the master or the host's LAN lobby gives it that
   slot when it is free, else the first free one (a newcomer). A save without names (an older build's) is joined in order.
+- **Whoever continues plays its own slot** (hostslot, 7 Dec): the PC that continues a game hosts it as the player it was
+  in that game (own_slot: the slot its sidecar records, saves.game_of; for a save of before that, the slot of this
+  player's chat name; else player 1), in its own ship, where it was. Player 1 is then a slot like any other: its player
+  gets it back by its name in the lobby, and a player missing at the start stays parked in its ship for that session.
 - **Keeping the last few:** tidy() deletes a game's older autosaves beyond KEEP_AUTOSAVES (its named saves and milestones
   stay), across the runs of that game.
 """
@@ -22,6 +26,7 @@ import datetime
 import hashlib
 import html
 import json
+import os
 from pathlib import Path
 import re
 import time
@@ -96,8 +101,8 @@ def entry(sidecar):
     if recipe.get('open') or not session.get('players'):
         return None
     slots = data.get('slots') if isinstance(data.get('slots'), dict) else {}
-    if (slots.get('1') if isinstance(slots.get('1'), dict) else {}).get('walking'):   # player 1 on foot: no session starts from it yet
-        return None
+    if (slots.get('1') if isinstance(slots.get('1'), dict) else {}).get('walking') and os.environ.get('X4LS_P1_FOOT_SAVES', '1') == '0':
+        return None   # player 1 on foot, under the rule before 7 Dec (X4LS_P1_FOOT_SAVES=0): no session starts from it
     game = data.get('game') if isinstance(data.get('game'), dict) else {}
     run = data.get('run') or next((p.parent for p in sidecar.parents if p.name == 'saves'), sidecar.parent)
     game_id = game.get('id') if isinstance(game.get('id'), str) and GAME_ID.fullmatch(game['id']) else 'run-' + Path(str(run)).name
@@ -107,6 +112,9 @@ def entry(sidecar):
     for k, name in (data.get('names') or {}).items():
         if str(k).isdigit() and 1 <= int(k) <= 8 and clean(name):
             names[int(k)] = clean(name)
+    # this PC's player in that game, as its sidecar records it (saves.game_of: the slot the session's launcher played; not
+    # the collecting client, which is the lane's number in a netplay game)
+    own = game.get('slot') if type(game.get('slot')) is int else None
     kind = data['kind']
     if kind == 'player':
         label = clean(data.get('save_name') or 'Saved game')
@@ -118,6 +126,7 @@ def entry(sidecar):
             'game': game_id, 'game_name': clean(game.get('name')), 'start': str(session.get('base_start') or ''),
             'mode': session.get('mode') if session.get('mode') in ('coop', 'factions') else 'coop',
             'players': int(session['players']), 'names': names, 'tick': int(data.get('tick') or 0),
+            'own_slot': own if own and 1 <= own <= 8 else None,
             'played_s': int(played / hz), 'saved_at': collected_time(data, sidecar)}
 
 
@@ -182,19 +191,35 @@ def when_text(saved_at, now=None):
     return f'{text} {clock}' if day.year == today.year else f'{text} {day.year} {clock}'
 
 
-def match_note(names, own_name, players):
-    """What the host's page says when its own name is another slot's (the host always plays slot 1), else ''."""
+def own_slot(e, own_name=''):
+    """(slot, how): the player this PC continues a save as (hostslot, 7 Dec: whoever continues plays its own slot).
+    how: 'saved' (the sidecar records this PC's slot: saves.game_of, since 7 Dec), 'name' (an older save: the one slot of
+    this player's chat name), 'host' (neither: player 1, as before)."""
+    players = e.get('players') or 0
+    recorded = e.get('own_slot')
+    if type(recorded) is int and 1 <= recorded <= players:
+        return recorded, 'saved'
     key = name_key(own_name)
-    if not key:
-        return ''
-    if key == name_key(names.get(1)):
-        return ''
-    other = next((k for k, name in sorted(names.items()) if k != 1 and name_key(name) == key), None)
-    if other is None:
-        return ''
-    first = names.get(1)
-    return (f'You were player {other} in this game. The host plays player 1' + (f" ({first}'s ship)" if first else '')
-            + f'; let player 1 host it to get your own ship back.')
+    if key:
+        found = [k for k, name in sorted(e.get('names', {}).items()) if name_key(name) == key and 1 <= k <= players]
+        if len(found) == 1:
+            return found[0], 'name'
+    return 1, 'host'
+
+
+PARKED_NOTE = ('Players not in the lobby when you start stay parked in their ships for this session; they cannot join once '
+               'it runs, and get their own place back in a later session.')
+
+
+def match_note(names, own_name, players, own_slot_=None):
+    """What the page says about a save before it is continued (hostslot, 7 Dec; the user asked for it plainly): who this PC
+    plays (own_slot), whose ship that is, and what becomes of a player who is not there at the start."""
+    slot, _how = own_slot({'own_slot': own_slot_, 'names': names, 'players': players}, own_name)
+    mine = names.get(slot)
+    others = [names.get(k) or f'Player {k}' for k in range(1, players + 1) if k != slot]
+    who = f'You play player {slot}' + (f' ({mine})' if mine else '') + ': your own ship and missions, where you were.'
+    rest = (f" {', '.join(others)} join{'s' if len(others) == 1 else ''} in the lobby to play their own. " if others else ' ')
+    return who + rest + PARKED_NOTE
 
 
 def players_text(e):
@@ -211,7 +236,7 @@ def save_row(e, own_name='', now=None):
     return {'id': e['id'], 'kind': e['kind'], 'save': clean(e['label'], 80), 'players': e['players'],
             'names': players_text(e), 'date': time.strftime('%Y-%m-%d %H:%M', time.localtime(e['saved_at'])),
             'when': when_text(e['saved_at'], now), 'played': played_text(e['played_s']),
-            'note': match_note(e['names'], own_name, e['players'])}
+            'note': match_note(e['names'], own_name, e['players'], e.get('own_slot')), 'slot': own_slot(e, own_name)[0]}
 
 
 def page_rows(runs, own_name='', limit=ROWS_MAX, saves_limit=SAVES_MAX, now=None):
@@ -230,12 +255,13 @@ def page_rows(runs, own_name='', limit=ROWS_MAX, saves_limit=SAVES_MAX, now=None
     return rows
 
 
-def slot_keys(e):
-    """{slot: key} of a save's named slots 2..N (the host's registration; slot 1 is the host's own)."""
+def slot_keys(e, host_slot=1):
+    """{slot: key} of a save's named slots but the host's own (the host's registration): 2..N when the host plays player 1,
+    every other one, slot 1 included, when it continues the game as its player host_slot."""
     keys = {}
     for k, name in sorted((e or {}).get('names', {}).items()):
         key = name_key(name)
-        if 2 <= k <= 8 and key and key not in keys.values():
+        if 1 <= k <= 8 and k != host_slot and key and key not in keys.values():
             keys[str(k)] = key
     return keys
 

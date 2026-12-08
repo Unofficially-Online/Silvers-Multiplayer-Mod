@@ -182,7 +182,8 @@ class StandInCliTests(unittest.TestCase):
                  ('--clients', '3', '--lookahead', '1', '--stand-in', '1,1'): '--stand-in: slots 1..--clients',
                  ('--clients', '3', '--lookahead', '1', '--stand-in', 'x'): '--stand-in takes slot numbers',
                  ('--clients', '3', '--lookahead', '1', '--stand-in', '1', '--join', '--absent', '3'): '--stand-in needs --lookahead K',
-                 ('--clients', '3', '--lookahead', '1', '--stand-in', '1', '--adaptive'): '--stand-in needs --lookahead K',
+                 # (with --adaptive since 7 Dec: the adaptive window stands in too, test_native_gate_adaptive)
+                 ('--clients', '3', '--lookahead', '1', '--stand-in', '1', '--adaptive', '--replay-journal', 'x'): '--stand-in needs --lookahead K',
                  ('--clients', '3', '--lookahead', '1', '--stand-in', '1', '--peer-window', '1'): '--stand-in needs --lookahead K'}
         for extra, message in cases.items():
             with self.subTest(extra=extra):

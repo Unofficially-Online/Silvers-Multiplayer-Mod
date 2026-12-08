@@ -48,11 +48,13 @@ static void death_listener(void *self,void *source,double time,unsigned reason,v
             uint64_t runtime=0,key=0;unsigned klass;
             void **slots=*(void***)((unsigned char*)NtCurrentTeb()+0x58);
             uint64_t *word=slots && slots[0]?(uint64_t*)((unsigned char*)slots[0]+0x318):NULL;
-            if(stats.active && boot_phase==3 && source==self && GetCurrentThreadId()==ui_thread && isfinite(time) && word &&
+            /* In the load too (a save with a kill due then: lockstep_event_rng.h), at tick 0. */
+            const int admitted=boot_phase==3;
+            if(stats.active && (admitted?GetCurrentThreadId()==ui_thread:boot_mode!=0) && source==self && isfinite(time) && word &&
                read_local((unsigned char*)self+8,&runtime,8)) key=world_identity_key(runtime,&klass);
             if(key) {
                 const uint64_t saved=*word;
-                {uint64_t clock=0;memcpy(&clock,(unsigned char*)slots[0]+0x300,8);death_all_note(stats.issued,key,reason,time,clock);}
+                if(admitted) {uint64_t clock=0;memcpy(&clock,(unsigned char*)slots[0]+0x300,8);death_all_note(stats.issued,key,reason,time,clock);}
                 __try {*word=death_all_seed(stats.issued,key,reason);original(self,source,time,reason,killer);}
                 __finally {DWORD error=GetLastError();*word=saved;if(AbnormalTermination()) InterlockedIncrement64((volatile LONG64*)&death_failures);SetLastError(error);}
                 InterlockedIncrement64(&death_all_keyed);++death_calls;return;

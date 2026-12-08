@@ -81,7 +81,25 @@ static void test_md_presentation(void) {
     }
     /* The end: every slot holds what it held; a slot somebody else changed stays and is named. */
     for(unsigned i=0;i<MDP_ACTIONS;i++) mdp_original[i]=(mdp_fn)(X4P(mdp_actions[i].execute));
-    mdp_restore();assert(!mdp_armed);
+    /* The help rule (native_gate_help_per_player): a frame nobody owns runs its help (0..4) on slot 1's client, or on the
+     * client of the slot whose call scope is open; its other actions as before; off: every client as before. */
+    {for(unsigned i=0;i<MDP_ACTIONS;i++) mdp_original[i]=stock[i];
+     memset(test_mdp_ran,0,sizeof(test_mdp_ran));memset((void*)mdp_skips,0,sizeof(mdp_skips));
+     mpp_depth=0;mpp_depth1=0;pstk_scope_slot=0;
+     assert(mdp_help(1) && mdp_help_on && !mdp_help_held);
+     for(unsigned s=1;s<=3;s++) {stats.slot=s;mdp_wrappers[0](NULL,NULL,NULL);mdp_wrappers[1](NULL,NULL,NULL);mdp_wrappers[4](NULL,NULL,NULL);mdp_wrappers[5](NULL,NULL,NULL);}
+     assert(test_mdp_ran[0]==1 && test_mdp_ran[1]==1 && test_mdp_ran[4]==1 && test_mdp_ran[5]==3 && mdp_help_held==6 && mdp_skips[0]==2);
+     pstk_scope_slot=3;   /* player 3's own call, a cue nobody owns: client 3 */
+     for(unsigned s=1;s<=3;s++) {stats.slot=s;mdp_wrappers[2](NULL,NULL,NULL);}
+     assert(test_mdp_ran[2]==1 && mdp_help_held==8);
+     stats.slot=8;pstk_scope_slot=8;mdp_wrappers[3](NULL,NULL,NULL);assert(test_mdp_ran[3]==1);   /* slot 8 alike */
+     pstk_scope_slot=2;mpp_depth=1;stats.slot=1;mdp_wrappers[0](NULL,NULL,NULL);assert(test_mdp_ran[0]==1);   /* owned: the owner rule */
+     stats.slot=2;mdp_wrappers[0](NULL,NULL,NULL);assert(test_mdp_ran[0]==2);
+     mpp_depth=0;pstk_scope_slot=0;assert(mdp_help(0));
+     stats.slot=2;mdp_wrappers[0](NULL,NULL,NULL);assert(test_mdp_ran[0]==3 && mdp_help_held==8);   /* off: every client */
+     char row[256];assert(mdp_status(row,sizeof(row))>0 && strstr(row," help=0:8 "));
+     stats.slot=1;for(unsigned i=0;i<MDP_ACTIONS;i++) mdp_original[i]=(mdp_fn)(X4P(mdp_actions[i].execute));}
+    mdp_restore();assert(!mdp_armed && !mdp_help(1));
     for(unsigned i=0;i<MDP_ACTIONS;i++) {void *now;memcpy(&now,X4P(mdp_actions[i].vtable)+MDP_SLOT,8);assert(now==(void*)(X4P(mdp_actions[i].execute)) && !mdp_installed[i]);}
     assert(mdp_arm());
     {void *foreign=X4P(1);memcpy(X4P(mdp_actions[2].vtable)+MDP_SLOT,&foreign,8);
@@ -90,7 +108,7 @@ static void test_md_presentation(void) {
     for(unsigned i=0;i<MDP_ACTIONS;i++) memcpy(X4P(mdp_actions[i].vtable)+MDP_SLOT,&slot_was_at[i],8);
     mdp_why="-";mdp_runs=0;memset((void*)mdp_skips,0,sizeof(mdp_skips));
     pstk_scope_slot=scope_was;mpp_depth=depth_was;mpp_depth1=depth1_was;stats.issued=issued_was;ui_thread=ui_was;stats.active=active_was;stats.slot=slot_was;
-    printf("md presentation: slots swapped and restored, an owned frame's actions on its owner's client only, refusals PASS\n");
+    printf("md presentation: slots swapped and restored, an owned frame's actions on its owner's client only, the help of a frame nobody owns on its slot's client, refusals PASS\n");
 }
 static int test_mdm_pin_answer;
 static int test_mdm_pin(void) {return test_mdm_pin_answer;}

@@ -63,9 +63,12 @@ class GameHost:
     """The host's TCP lobby. port: the relay's UDP port; the lobby listens on TCP port + 1 of every interface
     (NETPLAY.md: no primary interface)."""
 
-    def __init__(self, port, clients, release, kit, allow, log=print, bind='0.0.0.0', public=False, token=''):
+    def __init__(self, port, clients, release, kit, allow, log=print, bind='0.0.0.0', public=False, token='', host_slot=1):
         self.port = port
         self.clients = clients
+        # The host's own slot: 1, or in a continued game the player this PC was in it (savedgames.own_slot); every other
+        # slot, slot 1 then too, is a joiner's.
+        self.host_slot = host_slot
         self.release = release
         self.kit = kit
         self.allow = allow
@@ -104,7 +107,8 @@ class GameHost:
             pass
 
     def free_slots(self):
-        return [slot for slot in range(2, self.clients + 1) if slot not in self.players]
+        host = getattr(self, 'host_slot', 1)
+        return [slot for slot in range(1, self.clients + 1) if slot != host and slot not in self.players]
 
     def ready_slots(self):
         return sorted(slot for slot, player in self.players.items() if player.ready)
@@ -114,7 +118,7 @@ class GameHost:
 
     def rows(self):
         """The players as the state's players list: the host first."""
-        rows = [{'slot': 1, 'ready': True, 'host': True}]
+        rows = [{'slot': getattr(self, 'host_slot', 1), 'ready': True, 'host': True}]
         now = time.monotonic()
         for slot in sorted(self.players):
             player = self.players[slot]
@@ -238,6 +242,20 @@ class GameHost:
             self.allow.add(ip)
             self.log(f'netplay: player {slot} joined from {ip}')
 
+    def kick(self, slot):
+        """The host removes the player of `slot` before the start (its page's Remove): told so, its connection closed."""
+        player = self.players.pop(slot, None)
+        if player is None:
+            return False
+        self.answer(player.lines, {'removed': True})
+        try:
+            player.lines.sock.close()
+        except OSError:
+            pass
+        self.log(f'netplay: the host removed player {slot} ({player.ip})')
+        self.tell_here()
+        return True
+
     def refuse(self, lines, ip, why):
         message = {'ok': False, 'why': why}
         if self.game_id and self.code:
@@ -267,6 +285,8 @@ class GameHost:
         """Tell every player the load second; the joiners' source addresses (the relay allows them)."""
         for slot, player in self.players.items():
             start = {'host': player.local, 'port': self.port, 'arm_at': arm_at, 'slot': slot, 'token': token}
+            if getattr(self, 'host_slot', 1) != 1:
+                start['host_slot'] = self.host_slot   # a continued game hosted by its player K (older joiners ignore it)
             self.answer(player.lines, {'start': start})
         return tuple(dict.fromkeys(player.ip for player in self.players.values()))
 

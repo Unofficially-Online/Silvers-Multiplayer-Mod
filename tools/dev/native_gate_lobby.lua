@@ -620,6 +620,63 @@ function UI.save_rows(ftable, cols, info)
   end, true, 'For every player of this game; any player may change it')
 end
 
+-- The session page's Resync section (playtest 7 Dec item 21; the resync module's state and trigger, docs/NETPLAY.md "When
+-- the host leaves"): info.resync = {host, state() -> {flagged, running, phase, slot, why}, start()}. Shown while a desync
+-- is flagged or a resync runs or just ended. The host's Resync button is there only while a desync is flagged and active
+-- only while no resync runs; every player sees what the resync does (a resync pauses every player's game).
+UI.RESYNC_TIP = "Load the host's world on every player's PC again: every game pauses until it is done"
+function UI.resync_text(s)
+  if type(s) ~= 'table' then
+    return nil
+  end
+  local phase = s.phase
+  if phase == 'saving' then
+    return "Resync: every player's PC saves the game...", 'text_warning'
+  elseif phase == 'loading' then
+    return 'Resync: every game is paused while player ' .. tostring(s.slot or '?') .. ' loads the world again...', 'text_warning'
+  elseif phase == 'back' then
+    return 'Resync: back in sync.', 'text_positive'
+  elseif phase == 'failed' then
+    return 'Resync failed' .. (s.why and (': ' .. tostring(s.why)) or '') .. '.', 'text_error'
+  end
+  if s.running then
+    return 'Resync running...', 'text_warning'
+  end
+  if s.flagged then
+    return 'Out of sync: the host can resync the game.', 'text_warning'
+  end
+  return nil
+end
+function UI.resync_rows(ftable, cols, resync)
+  local function state()
+    local ok, s = pcall(resync.state)
+    return ok and type(s) == 'table' and s or {}
+  end
+  local s = state()
+  if not (s.flagged or s.running or s.phase) then
+    return
+  end
+  UI.section(ftable, cols, 'Resync', nil, 2)
+  local row = ftable:addRow(resync.host and {id = 'x4lan_mp_resync'} or false, resync.host and {} or {interactive = false})
+  UI.text(row, 2, resync.host and 1 or (cols - 1), function()
+    local text = UI.resync_text(state())
+    return text or ''
+  end, 'label', {color = function()
+    local _, color = UI.resync_text(state())
+    return UI.color(color or 'text_normal')
+  end})
+  if resync.host and s.running and type(resync.cancel) == 'function' then
+    UI.button(row, 3, 3, 'Cancel the resync', function() resync.cancel() end, true,
+      'End the running resync: every game goes on at once, the parted player stays out of sync')
+  elseif resync.host and s.flagged then
+    UI.button(row, 3, 3, 'Resync', function()
+      if not state().running then
+        resync.start()
+      end
+    end, not s.running, UI.RESYNC_TIP, nil, 'text_positive')
+  end
+end
+
 -- The session page's "Sync & network" section (the probe's info.sync from ui/native_gate_syncview.lua: lines() ->
 -- {label, text, color, slot}, overlay() and toggle(); address(), address_shown(), show_address(on)): the relay's verdict,
 -- the step, the digests, the speed, the connection's kind and the players, read again four times a second while the page
@@ -673,6 +730,21 @@ function UI.sync_rows(ftable, cols, sync)
   end
 end
 
+-- The host's Remove of a player (playtest 7 Dec item 17): the first press asks ("Sure?"), the second removes the player
+-- (KICK|<slot>: the relay drops it at once and its page says the host removed it). asked() is the slot asked about, ask(slot)
+-- sets it.
+UI.KICK_TIP = 'Remove this player from the game: press again to confirm'
+function UI.kick_button(row, col, slot, kick, asked, ask)
+  local sure = type(asked) == 'function' and asked() == slot
+  return UI.button(row, col, 1, sure and 'Sure?' or 'Remove', function()
+    if sure or type(ask) ~= 'function' then
+      kick(slot)
+    else
+      ask(slot)
+    end
+  end, true, UI.KICK_TIP, nil, sure and 'text_warning' or nil)
+end
+
 function UI.session_page(ftable, info)
   local cols = 5
   if type(info.ended) == 'table' then
@@ -719,9 +791,17 @@ function UI.session_page(ftable, info)
         UI.text(row, 2, 1, 'Player ' .. slot, you and 'strong' or 'label', you and {color = 'text_player_current'} or nil)
         local role = player.host and (you and 'Host · You' or 'Host') or (you and 'You' or '')
         UI.text(row, 3, 1, role, 'label', {color = 'text_lowlight'})
-        UI.text(row, 4, 2, 'In the game', 'label', {color = 'text_positive'})
+        if not you and not player.host and type(info.kick) == 'function' then   -- the host's Remove (item 17; info.kick: the host's page only)
+          UI.text(row, 4, 1, 'In the game', 'label', {color = 'text_positive'})
+          UI.kick_button(row, 5, slot, info.kick, info.kick_asked, info.ask_kick)
+        else
+          UI.text(row, 4, 2, 'In the game', 'label', {color = 'text_positive'})
+        end
       end
     end
+  end
+  if type(info.resync) == 'table' and type(info.resync.state) == 'function' then
+    UI.resync_rows(ftable, cols, info.resync)
   end
   if type(info.save_status) == 'function' then
     UI.save_rows(ftable, cols, info)
@@ -3037,7 +3117,9 @@ local function player_rows(head)
       local slot = tonumber(player.slot) or index
       here[slot] = true
       local you = slot == own
-      local row = head:addRow({id = 'x4lan_lobby_player' .. slot}, {interactive = false})
+      -- the host's Remove of a joined player before the start (KICK|<slot>; playtest 7 Dec item 17)
+      local kickable = state.host and not player.host and not you and state.phase == 'hosting'
+      local row = head:addRow({id = 'x4lan_lobby_player' .. slot}, kickable and {} or {interactive = false})
       if player.ready then
         UI.icon(row, 1, 'widget_tick_01', 'icon_positive')
       else
@@ -3047,7 +3129,18 @@ local function player_rows(head)
       local role = player.host and (you and 'Host · You' or 'Host') or (you and 'You' or (open[slot] and 'Drop-in' or ''))
       UI.text(row, 3, 1, role, 'label', {color = 'text_lowlight'})
       local text, color = step_text(not player.host and player.step or nil, player.ready)
-      UI.text(row, 4, 2, text, 'label', {color = color})
+      if kickable then
+        UI.text(row, 4, 1, text, 'label', {color = color})
+        UI.kick_button(row, 5, slot, function(k)
+          lobby.kick_asked = nil
+          request('KICK|' .. k)
+        end, function() return lobby.kick_asked end, function(k)
+          lobby.kick_asked = k
+          pcall(redraw)
+        end)
+      else
+        UI.text(row, 4, 2, text, 'label', {color = color})
+      end
     end
   end
   local away = {}   -- joiners who left for X4's restart or with an error lately (state.away)

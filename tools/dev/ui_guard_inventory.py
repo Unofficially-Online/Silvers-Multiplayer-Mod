@@ -83,7 +83,9 @@ for part in (
     _lua('orders', 'SetOrderParam RemoveOrderListParam', ORDERS | QUEUE),
     _ffi('orders', '''RemoveOrderFailure RemoveDefaultOrderFailure SetOrderSyncPointID RemoveOrderSyncPointID
         ReleaseOrderSyncPoint ReleaseOrderSyncPointFromOrder SetSyncPointAutoRelease SetSyncPointAutoReleaseFromOrder'''),
-    _lua('orders', 'CopyDefaultOrderParamsForPlanning'),
+    # The behaviour page's copy of a running behaviour takes its parameters (menu_map.lua copyDefaultOrderForPlanning): the
+    # queue family's since 7 Dec, behind the copy's create (native_gate_ui_replay_core.lua K.order_page, K.OP_QUEUE_LIST).
+    _lua('orders', 'CopyDefaultOrderParamsForPlanning', QUEUE),
     _ffi('fleet', '''RemoveCommander2 SetSubordinateGroupAssignment SetSubordinateGroupAttackOnSight SetSubordinateGroupDockAtCommander
         SetSubordinateGroupProtectedLocation SetSubordinateGroupReinforceFleet SetSubordinateGroupRespondToDistressCalls
         SetSubordinateGroupResupplyAtFleet SetFormationShape SetFleetUnitCommander SetFleetUnitSubordinateGroupAssignment

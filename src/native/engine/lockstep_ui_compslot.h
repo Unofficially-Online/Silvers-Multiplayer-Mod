@@ -140,6 +140,14 @@
  *             (gate.ui_compslot_talk) and calls StartConversationFromMenu('default', person) as this player's click, which
  *             the conversation family replays for any slot (lockstep_conversation_owner.h). Slot 1, and a walking slot 2..N.
  *             Another player's stand-in figure has nothing to say: the core leaves it alone. Status talk=<clicks>:<taken>.
+ *   scan      a ship's (or a signal's) deep scan from its interact menu: U::BasicScanAction (vtable 0x2b87b90; U::Ship's and
+ *             U::TargetPoint's action lists, 0x7c7f90), the one action the scan key 0x147 performs too (lockstep_scan_mode.h).
+ *             Its execute, ScanAction::Perform 0x3581f0, only calls U::Player's start 0x735000(universe player, target, data,
+ *             0), which is the UI replay's generic call StartScan: captured on the clicking client, run by every client at
+ *             the slot's replay inside its scope. The class had no row, so the menu's "Scan" was refused for every player
+ *             while the key worked (game of 7 Dec: player 2's three InteractMenu performs in scan mode did nothing). Now the
+ *             menu's click runs X4's own perform on the clicking client, as the key does (no event of this module; slot 1
+ *             and slots 2..N alike: X4's own tests in the start decide at the apply). Status scans=<clicks passed>.
  * Status UI_REPLAY rows: compslot=on:claimed:captured:refused:applied:stale:passed last=<class RVA of the last peek>
  * seat=<clicks of slots 2..N on their own seat>:<slot 1's seat applies with the check answered>:<as X4 has it>
  * instant=<PerformAction calls decided here> terminal=<claimed>:<menus opened by X4's own>:<spacesuit asked through
@@ -192,6 +200,7 @@ typedef struct {uint32_t klass;unsigned slots;const char *name;} uics_verdict_ro
 #define UICS_PANEL_ISHACK 0x2cu           /* ControlPanelInfo (the Lua FFI's): type, name, desc, hackeddesc, price, numrequiredwares, ishack, hacked, ... */
 #define UICS_PANEL_INFO_BYTES 0x40u
 #define UICS_TYPE_MAX 40u                 /* a control panel type's id ("hack_shieldgenerators") */
+#define UICS_CLASS_SCAN 0x2b87b90u        /* U::BasicScanAction: the deep scan's start (header, scan) */
 #define UICS_CLASS_PERSON 0x2ae9150u       /* U::FirstPersonAction: a person's one action on foot (header, talk) */
 #define UICS_CLASS_COMM 0x2ae91f0u         /* U::CommAction: what it holds at +8 */
 #define UICS_ZONE_CLASS 0x6d              /* a zone: the transporter menu's spacesuit target (IsClass, vtable +0x11e8) */
@@ -233,6 +242,7 @@ static int uics_seen_position;   /* a peeked U::ControlPositionAction's control 
 static int uics_ran;
 static volatile LONG64 uics_captured,uics_refused,uics_applied,uics_stale,uics_passed,uics_peeks,uics_faults;
 static uint32_t uics_last;
+static volatile LONG64 uics_scans;   /* menu clicks of the deep scan run as X4's own on this client (header, scan) */
 static volatile LONG64 uics_seat_clicks,uics_instant,uics_menus,uics_transports,uics_travels;   /* travels: slot 1 to a place (not a spacesuit) */
 static unsigned uics_transport_index=UINT_MAX;   /* the guard's entry of TransportPlayerToTarget, when claimed */
 static int (*uics_lua_original)(void *L);         /* tests: in place of the guard's trampoline of PerformAction */
@@ -460,6 +470,9 @@ static int uics_slot_terminal(unsigned k,uint32_t klass,const unsigned char *com
     if(k==1) return 1;
     return k>=2 && k<=PILOT_SLOTS && pfslot_own_walking();
 }
+/* An action this client's UI runs as X4's own (no event): the scan's start, whose only effect is the UI replay's StartScan
+ * (header, scan). Any slot: the start's own tests decide at the apply. */
+static int uics_local_scan(unsigned k,uint32_t klass) {return klass==UICS_CLASS_SCAN && k>=1 && k<=PILOT_SLOTS;}
 static int uics_is_zone(unsigned char *component) {
     int zone=0;
     if(!component) return 0;
@@ -537,14 +550,15 @@ static int uics_action_decide(unsigned index,const uint64_t *frame,uint64_t *ret
         return uics_talk_click(pstk_capture_slot,pstk_capture_slot>=2 && pfslot_own_walking(),klass,uics_action(container,action,kind),details.component)?1:uics_refuse(index,ret);
     }
     if(klass==UICS_CLASS_HACK && !uics_hack_question(details.component,details.connection)) {uics_last=klass;return uics_refuse(index,ret);}
-    if(klass==UICS_CLASS_HACK || uics_slot_terminal(pstk_capture_slot,klass,uirep_component(details.component))) {   /* the menu: X4's own, this client's UI */
+    if(klass==UICS_CLASS_HACK || uics_local_scan(pstk_capture_slot,klass) ||
+       uics_slot_terminal(pstk_capture_slot,klass,uirep_component(details.component))) {   /* the menu or the scan's start: X4's own, this client's */
         int (*original)(void *)=uics_lua_original?uics_lua_original:(index<UIGUARD_MAX?(int(*)(void *))uiguard_tramp[index]:NULL);int results=0;
         uics_last=klass;
         if(!original) return uics_refuse(index,ret);
         __try {results=original(L);}
         __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
         if(fault) {InterlockedIncrement64(&uics_faults);return uics_refuse(index,ret);}
-        InterlockedIncrement64(klass==UICS_CLASS_HACK?&uics_hack_menus:&uics_menus);*ret=(uint64_t)(int64_t)results;return 1;
+        InterlockedIncrement64(klass==UICS_CLASS_HACK?&uics_hack_menus:klass==UICS_CLASS_SCAN?&uics_scans:&uics_menus);*ret=(uint64_t)(int64_t)results;return 1;
     }
     return uics_capture(index,ret,0,details.component,name,uics_name(details.connection,name),action,klass);
 }
@@ -641,11 +655,12 @@ static int uics_claim_decide(unsigned index,const uint64_t *frame,uint64_t *ret)
     InterlockedIncrement64(&uics_peeks);
     if(!uics_call(UICS_PEEK,slot.component,name,(uint32_t)action,0)) return uics_refuse(index,ret);
     if(uics_seen==UICS_CLASS_HACK && !uics_hack_question(slot.component,name)) {uics_last=uics_seen;return uics_refuse(index,ret);}
-    if(uics_seen==UICS_CLASS_HACK || uics_slot_terminal(pstk_capture_slot,uics_seen,uirep_component(slot.component))) {   /* the menu: X4's own, this client's UI */
+    if(uics_seen==UICS_CLASS_HACK || uics_local_scan(pstk_capture_slot,uics_seen) ||
+       uics_slot_terminal(pstk_capture_slot,uics_seen,uirep_component(slot.component))) {   /* the menu or the scan's start: X4's own, this client's */
         const uint32_t klass=uics_seen;
         uics_last=klass;
         if(!uics_call(UICS_PASS,slot.component,name,(uint32_t)action,0)) return uics_refuse(index,ret);
-        InterlockedIncrement64(klass==UICS_CLASS_HACK?&uics_hack_menus:&uics_menus);*ret=1;return 1;
+        InterlockedIncrement64(klass==UICS_CLASS_HACK?&uics_hack_menus:klass==UICS_CLASS_SCAN?&uics_scans:&uics_menus);*ret=1;return 1;
     }
     return uics_capture(index,ret,1,slot.component,name,length,(unsigned)action,uics_seen);
 }
@@ -787,7 +802,7 @@ static int uics_arm(void) {
     for(unsigned i=0;i<uiguard_count && i<UIGUARD_MAX;i++)
         if(uiguard_tab[i].kind==UIGUARD_FFI && uiguard_tab[i].name && !strcmp(uiguard_tab[i].name,"TransportPlayerToTarget")) {uics_transport_index=i;break;}
     if(uics_transport_index!=UINT_MAX && !uiguard_claim(uics_transport_index,uics_transport_decide)) uics_transport_index=UINT_MAX;
-    uics_menus=uics_transports=0;
+    uics_menus=uics_transports=0;uics_scans=0;
     /* "Go to Ship" (header, go to). */
     uics_teleport_index=UINT_MAX;
     for(unsigned i=0;i<uiguard_count && i<UIGUARD_MAX;i++)
@@ -825,6 +840,6 @@ static int uics_status(char *out,size_t capacity) {
         n+=snprintf(out+n,capacity-(size_t)n," goto=%d:%lld:%lld:%lld:%lld",
             uics_teleport_index<UIGUARD_MAX && uiguard_claimed[uics_teleport_index] && uiguard_claim_by[uics_teleport_index]==uics_teleport_decide,
             (long long)uics_goto_captured,(long long)uics_goto_refused,(long long)uics_goto_applied,(long long)uics_goto_stale);
-    if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," posts_aboard=%lld talk=%lld:%lld",(long long)uics_posts_aboard,(long long)uics_talks,(long long)uics_talks_taken);
+    if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," posts_aboard=%lld talk=%lld:%lld scans=%lld",(long long)uics_posts_aboard,(long long)uics_talks,(long long)uics_talks_taken,(long long)uics_scans);
     return n>0 && (size_t)n<capacity?n:0;
 }

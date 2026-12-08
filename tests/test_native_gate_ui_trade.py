@@ -205,6 +205,57 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(values(g.stock_calls), [])
 
 
+class ExchangeMenuTests(unittest.TestCase):
+    def test_the_exchange_menu_reads_its_wares_again_once_its_virtual_cargo_modes_landed(self):
+        # the game of 7 Dec 2026: the ware exchange menu read its list before the replayed SetVirtualCargoMode had run
+        # (X4 builds the list from the virtual cargo), so it listed nothing; it reads again once both modes landed
+        lua, g = client(coop=True)
+        lua.execute(r"""
+          reads={};frames={};presents={};marks={}
+          MENU={name='MapMenu',shown=true,contextMenuMode='trade',topRows={},selectedRows={},
+            contextMenuData={wareexchange=true,currentShip=500ULL,component=400ULL,orders={},yoffset=100,waredatalist={}}}
+          function MENU.initTradeContextData()
+            env.SetVirtualCargoMode(make_id('500'),true,-1);env.SetVirtualCargoMode(make_id('400'),true,-1)
+            reads[#reads+1]='init';MENU.contextMenuData.waredatalist={{ware='hullparts'},{ware='energycells'}};return 2,3
+          end
+          function MENU.updateTradeContextDimensions(w,i) MENU.tradeContext={width=800,shipheight=200,buttonheight=100} end
+          function MENU.createContextFrame(w,h,x,y) frames[#frames+1]=tostring(w)..'x'..tostring(h)..'@'..tostring(y) end
+          env.Menus={MENU}
+          env.Helper={borderSize=2,viewHeight=1080,frameBorder=10}
+          env.GetCurRealTime=function() return 1 end
+          -- the session with this client's menus: the replay core's shared waits (X4LAN_UI_MENUS)
+          S=X4LAN_UI_REPLAY_CORE.session({gate=gate,C=C,env=env,log=log,mask=1024,slot_ships=function() return SLOT_SHIPS end,
+            own_slot=1,slots=2,menus=function() return env.Menus end})
+          S.frame(48)
+        """)
+        g.S  # the session exists
+        lua.execute(r"""
+          LOCAL=1;env.SetVirtualCargoMode(make_id('500'),true,-1);env.SetVirtualCargoMode(make_id('400'),true,-1);LOCAL=0
+          S.frame(49);before=#reads
+        """)
+        pushed = values(g.pushed)
+        self.assertEqual(len(pushed), 2)
+        self.assertEqual(g.before, 0)        # nothing landed yet: no read
+        lua.execute(f"DUE={{[50]='1:{pushed[0][1]}:{pushed[0][2]}'}};S.frame(50);half=#reads")   # the frame applies what is due
+        self.assertEqual(g.half, 0)          # the partner's mode is still on its way
+        lua.execute(f"DUE={{[51]='1:{pushed[1][1]}:{pushed[1][2]}'}};S.frame(51);S.frame(52);S.frame(53)")
+        self.assertEqual(values(g.reads), ['init'])                 # once
+        self.assertEqual(values(g.frames), ['800x302@100'])
+        self.assertEqual(len(values(g.pushed)), 2)                  # the read again sent no mode again
+        calls = values(g.stock_calls)
+        self.assertEqual(calls, ['SetVirtualCargoMode(id:500;true;-1)@player', 'SetVirtualCargoMode(id:400;true;-1)@player'])   # the applies only
+        self.assertTrue(any('UI_TRADE_EXCHANGE_SHOWN tick=51 wares=0/2 ok=true' in x for x in values(g.logs)), values(g.logs))
+        self.assertTrue(any('UI_MENUS_WAIT' in x and 'name=exchange state=done' in x for x in values(g.logs)), values(g.logs))
+        # a menu with an amount set already is left as it is; a plain trade (no exchange) too
+        lua.execute(r"""
+          MENU.contextMenuData={wareexchange=true,currentShip=500ULL,component=400ULL,orders={[1]=5},yoffset=100}
+          LOCAL=1;env.SetVirtualCargoMode(make_id('500'),true,-1);LOCAL=0
+        """)
+        p2 = values(g.pushed)[-1]
+        lua.execute(f"DUE={{[60]='1:{p2[1]}:{p2[2]}'}};S.frame(60)")
+        self.assertEqual(values(g.reads), ['init'])
+
+
 class ApplyTests(unittest.TestCase):
     def capture_and_apply(self, code, slot=2, coop=False, at_apply=''):
         """Client `slot` captures; both clients apply the event at tick 50: their stock calls and results."""

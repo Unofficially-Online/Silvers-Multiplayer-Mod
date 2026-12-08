@@ -96,8 +96,13 @@ class Game:
     gamestart: str = ''      # the session's start (a gamestart id) as the host named it, for the list; '' unknown
     adaptive: bool = False   # the host's session can run the adaptive window (relay mode: the master's relay runs it)
     slot_keys: dict = field(default_factory=dict)    # a continued game: slot -> key of its saved player's chat name
+    # The host's slot: 1, or in a continued game hosted by another of its players that player's slot (hostslot, 7 Dec:
+    # whoever continues a save plays its own player); slot 1 is then given by its name key like any other.
+    host_slot: int = 1
+    stand_in: tuple = ()     # a continued game started without these saved players: its relay stands in for them
     host_starts: bool = False  # the host's release starts the game itself (its Start): no automatic start when full
     away: dict = field(default_factory=dict)         # slot -> (step, monotonic time): left for a restart or an error
+    removed: dict = field(default_factory=dict)      # ticket -> slot: players the host removed (kick); told so at their polls
 
     @property
     def present_slots(self):
@@ -216,21 +221,26 @@ def parse_new_game(body):
     gamestart = body.get('gamestart', '')
     require(isinstance(gamestart, str) and (gamestart == '' or GAMESTART.fullmatch(gamestart)),
             'gamestart: a gamestart id (a-z, 0-9, _; at most 64)')
-    return {'name': name, 'public': public, 'release': release, 'players_max': players_max, 'session_sha256': session_sha,
+    host_slot = body.get('host_slot', 1)
+    require(is_int(host_slot) and 1 <= host_slot <= players_max, f'host_slot: a slot 1..{players_max}')
+    require(host_slot == 1 or not open_slots, 'host_slot: a game with drop-in slots is hosted as slot 1')
+    return {'host_slot': host_slot, 'name': name, 'public': public, 'release': release, 'players_max': players_max, 'session_sha256': session_sha,
             'open_slots': tuple(sorted(open_slots)), 'want': want, 'direct': direct, 'lan': parse_lan(body.get('lan')),
             'gamestart': gamestart, 'adaptive': body.get('adaptive') is True, 'host_starts': body.get('host_starts') is True,
-            'slot_keys': parse_slot_keys(body.get('slot_keys'), players_max)}
+            'slot_keys': parse_slot_keys(body.get('slot_keys'), players_max, host_slot)}
 
 
-def parse_slot_keys(value, players_max):
+def parse_slot_keys(value, players_max, host_slot=1):
     """A continued game's slot_keys ({"2": "<32 hex>", ...}: the key of each slot's saved player's chat name, a hash,
-    never the name): {slot: key}; none without it."""
+    never the name): {slot: key}; none without it. Every slot but the host's: 2..N, or with another host slot 1 too."""
     if value is None:
         return {}
     require(isinstance(value, dict) and len(value) <= PLAYERS_MAX, 'slot_keys: {slot: key}')
     keys = {}
+    low = 2 if host_slot == 1 else 1
     for slot, key in value.items():
-        require(isinstance(slot, str) and slot.isdigit() and 2 <= int(slot) <= players_max, f'slot_keys: slots 2..{players_max}')
+        require(isinstance(slot, str) and slot.isdigit() and low <= int(slot) <= players_max and int(slot) != host_slot,
+                f'slot_keys: slots {low}..{players_max}' + (f' but {host_slot} (the host)' if host_slot != 1 else ''))
         require(isinstance(key, str) and SECRET.fullmatch(key), 'slot_keys: a key is 32 lowercase hex digits')
         keys[int(slot)] = key
     return keys

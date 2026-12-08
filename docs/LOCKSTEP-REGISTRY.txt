@@ -736,6 +736,10 @@ Modules (define, owner):
                                 job thread and its post is made at the request + 30 ticks; a job that has not ended
                                 AREAJ_JOIN_MS after its post tick; why join_timeout. The arming refuses: post_site, page,
                                 page_far, page_protect, post_write; status AREA_JOBS defer=)
+  263 HOWN_STOP_REASON          lockstep_head_own.h (native_gate_head_own, a default: X4 makes the camera's cockpit head
+                                only for this client's own slot and a controller's end drops its own head; the entry
+                                of 0xd895a0 or 0xd89840 no longer jumps to the module. The arming refuses: mode, late,
+                                no_image, pins, page, protect, make_entry, drop_entry; status HEAD_OWN)
   232 TRATE_STOP_REASON         lockstep_tick_rate.h (native_gate_tick_dynamic, a default: the step rate changes at an agreed
                                 step; a permit's rate entry this client cannot follow; why not_armed, entry_invalid,
                                 entry_copy, epoch, in_flight, entry_late, missed, join_rate, dt_word; status TICK_DYNAMIC,

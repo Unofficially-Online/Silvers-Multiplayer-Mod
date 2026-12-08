@@ -253,6 +253,7 @@ static bclk_entry_t *bclk_find(uint64_t npc,uint32_t motion) {
     InterlockedIncrement64(&bclk_rekeyed);return e;
 }
 static void bclk_note_for(uint64_t npc,unsigned which,uint64_t motion,uint64_t value);
+static double bclk_x4(unsigned which,void *self,uint64_t character,uint64_t motion);
 /* A play outside its body's Move (27 Nov, the showcase's wharf take: two one-tick mismatches at 4,257 and 4,260). A station
  * person's motion 0x28 started at 4,210 from outside the person's NPC Move (the Move had asked about the motion before it,
  * 0x27, in the same tick), so it was not noted, and its end came from X4's own control: client 1 answered elapsed 1.5333 and
@@ -291,28 +292,88 @@ static uint64_t bclk_char_npc(uint64_t character) {
     }
     return 0;
 }
-/* The body a play belongs to: the Move's own, or (sim: the play is the simulation's own scope, outside any Move) the body
+/* (No longer asked by bclk_played since 7 Dec: an outside play waits for its body, bclk_pending; kept for its tests.)
+ * The body a play belongs to: the Move's own, or (sim: the play is the simulation's own scope, outside any Move) the body
  * whose Move asked about the character. 0: none. */
-static uint64_t bclk_play_npc(uint64_t character,int sim,int *outside) {
+__attribute__((unused)) static uint64_t bclk_play_npc(uint64_t character,int sim,int *outside) {
     *outside=0;
     if(bclk_inside) return bclk_npc;
     if(!sim) return 0;
     const uint64_t npc=bclk_char_npc(character);
     *outside=npc!=0;return npc;
 }
+/* A play outside every body's Move, waiting for its body (7 Dec 2026, the playtest's first split, game 134224 at 4,842, its
+ * journal replay with BODY_CLOCK_ROW: station person 8010eb836266bcde's motion 0x30, 2.3333 s, was started at 4,785 by a
+ * play outside the person's Move (CHARACTER_PLAY_ROW npc=0, level=-1) on both clients. Client 1 gave it to the person by
+ * the character (bclk_play_npc), client 2 did not: the character key is this process's asset index, and an index X4 had
+ * given another person's character before was 'ambiguous' on one client only. Client 2's entry for that motion was an
+ * earlier play's, spent, so neither the clock nor the observation took it, and X4's own control answered: its float
+ * elapsed 2.33333325 was still below the length at 4,841, one tick after client 1's clock had ended it; the person's next
+ * path step (npc_state_machines PerformPath) and its shared runtime IDs came a tick apart, 4,842 and 4,871-4,874.)
+ * Such a play no longer goes by the character map: it waits here with the simulation's time of the play and X4's whole
+ * length at that moment, and the first ask about that character and motion inside a body's Move (on every client the
+ * same Move: the simulation's order) takes it as that body's play, noted as if the Move had played it. A play waits at
+ * most BCLK_PENDING_TICKS steps. Not in the join package: a joiner that loads between such a play and its ask answers
+ * that animation by its own observation (one step's window). Status clock=.../outside=<waited>/<ambiguous>, pending=
+ * <taken>/<expired>. */
+#define BCLK_PENDING 64u
+#define BCLK_PENDING_TICKS 30u
+typedef struct {uint32_t character,motion,used;uint64_t tick;double start,whole;} bclk_pending_t;
+static bclk_pending_t bclk_pending[BCLK_PENDING];
+static volatile LONG64 bclk_pending_taken,bclk_pending_expired;
+static void bclk_pending_add(uint64_t character,uint64_t motion,double start,double whole) {
+    bclk_pending_t *slot=NULL,*oldest=NULL;
+    for(unsigned i=0;i<BCLK_PENDING;i++) {
+        bclk_pending_t *p=&bclk_pending[i];
+        if(p->used && stats.issued>p->tick+BCLK_PENDING_TICKS) {p->used=0;InterlockedIncrement64(&bclk_pending_expired);}
+        if(!p->used) {if(!slot) slot=p;}
+        else if(!oldest || p->tick<oldest->tick) oldest=p;
+    }
+    if(!slot) {slot=oldest;InterlockedIncrement64(&bclk_pending_expired);}
+    *slot=(bclk_pending_t){bclk_char_key(character),bclk_motion_key(motion),1,stats.issued,start,whole};
+}
+/* An ask inside a body's Move: a waiting play of that character and motion becomes this body's (the oldest first). */
+static void bclk_adopt(uint64_t character,uint64_t motion) {
+    if(!bclk_inside || !bclk_npc || GetCurrentThreadId()!=ui_thread || !InterlockedCompareExchange(&bclk_clock_on,0,0)) return;
+    const uint32_t c=bclk_char_key(character),m=bclk_motion_key(motion);
+    bclk_pending_t *found=NULL;
+    for(unsigned i=0;i<BCLK_PENDING;i++) {
+        bclk_pending_t *p=&bclk_pending[i];
+        if(!p->used || p->character!=c || p->motion!=m) continue;
+        if(stats.issued>p->tick+BCLK_PENDING_TICKS) {p->used=0;InterlockedIncrement64(&bclk_pending_expired);continue;}
+        if(!found || p->tick<found->tick) found=p;
+    }
+    if(!found) return;
+    bclk_entry_t *e=bclk_entry(bclk_npc,m,1);
+    e->start=found->start;e->whole=found->whole;e->over_tick=0;e->observed=0;e->seen=0;
+    if(e->whole>0.0) InterlockedIncrement64(&bclk_noted);
+    found->used=0;InterlockedIncrement64(&bclk_pending_taken);
+}
 /* lockstep_character_play.h, after X4's play (vfunc 17) answered: character and motion as the play got them; sim: the play
- * ran in the simulation's own scope. */
+ * ran in the simulation's own scope. Inside a body's Move it is that body's; outside, in the simulation's scope, it waits
+ * for its body's next ask (above). */
 static void bclk_played(void *self,uint64_t character,uint64_t motion,int started,int sim) {
     if(!InterlockedCompareExchange(&bclk_clock_on,0,0) || GetCurrentThreadId()!=ui_thread) return;
-    int outside=0;const uint64_t npc=bclk_play_npc(character,sim,&outside);
+    if(!bclk_inside) {
+        if(!sim) return;
+        InterlockedIncrement64(&bclk_plays);InterlockedIncrement64(&bclk_outside);
+        double now=0,whole=-1;
+        if(started && bclk_now(&now)) {
+            const double remaining=bclk_x4(1,self,character,motion),elapsed=bclk_x4(2,self,character,motion);
+            if(remaining>0.0 && elapsed>=0.0 && isfinite(remaining) && isfinite(elapsed)) whole=remaining+elapsed;
+        }
+        bclk_pending_add(character,motion,now,whole);   /* whole -1: a play without a control, X4's answers (as inside) */
+        return;
+    }
+    const uint64_t npc=bclk_npc;
     if(!npc) return;
-    InterlockedIncrement64(&bclk_plays);if(outside) InterlockedIncrement64(&bclk_outside);
+    InterlockedIncrement64(&bclk_plays);
     if((npc&~BCLK_RUNTIME_MASK)==BCLK_RUNTIME_TAG) InterlockedIncrement64(&bclk_runtime_plays);
     bclk_entry_t *e=bclk_entry(npc,bclk_motion_key(motion),1);
     double now=0;e->whole=-1;e->over_tick=0;e->observed=0;
     if(!started || !bclk_now(&now)) return;
-    const double remaining=((double(*)(void*,uint64_t,uint64_t))(X4P(bclk_targets[1])))(self,character,motion);
-    const double elapsed=((double(*)(void*,uint64_t,uint64_t))(X4P(bclk_targets[2])))(self,character,motion);
+    const double remaining=bclk_x4(1,self,character,motion);
+    const double elapsed=bclk_x4(2,self,character,motion);
     {uint64_t bits;memcpy(&bits,&remaining,8);bclk_note_for(npc,3,motion,bits);memcpy(&bits,&elapsed,8);bclk_note_for(npc,4,motion,bits);}   /* rows: X4's answers at the play */
     if(!(remaining>0.0) || !(elapsed>=0.0) || !isfinite(remaining) || !isfinite(elapsed)) return;   /* no control yet: X4's answers */
     e->start=now;e->whole=remaining+elapsed;InterlockedIncrement64(&bclk_noted);
@@ -382,19 +443,19 @@ static void bclk_asked(uint64_t character) {
 }
 static unsigned char bclk_active(void *self,uint64_t character,uint64_t motion,unsigned char queued) {
     unsigned char r=((unsigned char(*)(void*,uint64_t,uint64_t,unsigned char))(X4P(bclk_targets[0])))(self,character,motion,queued);
-    double elapsed=0,whole=0;bclk_asked(character);bclk_observe(self,character,motion);
+    double elapsed=0,whole=0;bclk_asked(character);bclk_adopt(character,motion);bclk_observe(self,character,motion);
     if(bclk_clock(motion,&elapsed,&whole)) r=elapsed<whole;
     bclk_note(0,motion,r);return r;
 }
 static double bclk_remaining(void *self,uint64_t character,uint64_t motion) {
     double r=((double(*)(void*,uint64_t,uint64_t))(X4P(bclk_targets[1])))(self,character,motion);
-    double elapsed=0,whole=0;bclk_asked(character);bclk_observe(self,character,motion);
+    double elapsed=0,whole=0;bclk_asked(character);bclk_adopt(character,motion);bclk_observe(self,character,motion);
     if(bclk_clock(motion,&elapsed,&whole)) r=whole>elapsed?whole-elapsed:0.0;
     uint64_t bits;memcpy(&bits,&r,8);bclk_note(1,motion,bits);return r;
 }
 static double bclk_elapsed(void *self,uint64_t character,uint64_t motion) {
     double r=((double(*)(void*,uint64_t,uint64_t))(X4P(bclk_targets[2])))(self,character,motion);
-    double elapsed=0,whole=0;bclk_asked(character);bclk_observe(self,character,motion);
+    double elapsed=0,whole=0;bclk_asked(character);bclk_adopt(character,motion);bclk_observe(self,character,motion);
     if(bclk_clock(motion,&elapsed,&whole)) r=elapsed;
     uint64_t bits;memcpy(&bits,&r,8);bclk_note(2,motion,bits);return r;
 }
@@ -410,6 +471,7 @@ static int bclk_arm(int rows,int clock) {
         for(unsigned i=0;i<3;i++) if(!script_rng_slot_swap(BCLK_VTABLE+(26u+i)*8u,X4P(bclk_targets[i]),bclk_wrapper(i))) return 0;
         bclk_installed=1;memset(bclk_entries,0,sizeof(bclk_entries));memset(bclk_chars,0,sizeof(bclk_chars));
         bclk_plays=bclk_noted=bclk_answers=bclk_outside=bclk_ambiguous=bclk_observed=bclk_refined=bclk_runtime_plays=bclk_rekeyed=0;
+        memset(bclk_pending,0,sizeof(bclk_pending));bclk_pending_taken=bclk_pending_expired=0;
     }
     if(rows) {
         if(!bclk_ring) bclk_ring=VirtualAlloc(NULL,sizeof(bclk_row_t)*BCLK_ROWS,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
@@ -450,10 +512,11 @@ static void mrng_restore(void) {
 }
 static int mrng_status(char *out,size_t capacity) {
     int n=snprintf(out,capacity,"installed=%d npc=%lld/%lld/%lld leak=%lld/%lld/%lld player=%lld/%lld/%lld unkeyed=%lld foreign=%lld unknown=%lld restored=%d stage=%s failures=%lld "
-        "clock=%d/%lld/%lld/%lld outside=%lld/%lld observed=%d/%lld/%lld runtime=%lld/%lld",
+        "clock=%d/%lld/%lld/%lld outside=%lld/%lld observed=%d/%lld/%lld runtime=%lld/%lld pending=%lld/%lld",
         mrng_installed,(long long)mrng_calls[0],(long long)mrng_drew[0],(long long)mrng_draws[0],(long long)mrng_calls[1],(long long)mrng_drew[1],
         (long long)mrng_draws[1],(long long)mrng_calls[2],(long long)mrng_drew[2],(long long)mrng_draws[2],(long long)mrng_unkeyed,(long long)mrng_foreign,(long long)mrng_unknown,mrng_restored,mrng_stage,(long long)mrng_failures,
         bclk_installed && bclk_clock_on,(long long)bclk_plays,(long long)bclk_noted,(long long)bclk_answers,(long long)bclk_outside,
-        (long long)bclk_ambiguous,(int)bclk_observe_on,(long long)bclk_observed,(long long)bclk_refined,(long long)bclk_runtime_plays,(long long)bclk_rekeyed);
+        (long long)bclk_ambiguous,(int)bclk_observe_on,(long long)bclk_observed,(long long)bclk_refined,(long long)bclk_runtime_plays,(long long)bclk_rekeyed,
+        (long long)bclk_pending_taken,(long long)bclk_pending_expired);
     return n>0 && (size_t)n<capacity?n:0;
 }

@@ -9,6 +9,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 import xml.etree.ElementTree as ET
 from unittest import mock
@@ -57,6 +58,32 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual((data['kind'], data['asked_by'], data['save_name'], data['save_file'], data['tick']), ('player', 2, 'quicksave', 'quicksave', 361))
         self.assertEqual(data['slots']['2']['inventory'], [{'ware': 'weapon_x', 'amount': 3}])
         self.assertEqual(self.keeper.summary()['player_saves'], ['quicksave-t361'])
+
+    def test_a_save_of_its_own_world_after_the_connection_was_lost_is_collected_once_written(self):
+        """The relay went silent (the host's PC gone): the probe saved this client's world with X4's own SaveGame after the
+        gate stopped (LOCAL_SAVE, no hash in the row). It is collected as a person's save once X4 has finished writing."""
+        body = b'world of client 2 when the host was gone'
+        path = self.profiles[1] / 'save_010.xml.gz'   # (the keeper's folder of a client is its profile's save folder)
+        path.write_bytes(body)
+        self.keeper.line(1, slot_row(4000, 2, 502, 1002).replace(NAME, 'connection-lost-t4000'), self.profiles[1])
+        self.assertTrue(self.keeper.line(1, '[X4LAN] NATIVE_GATE LOCAL_SAVE written name=connection-lost-t4000 tick=4000 '
+                                            'file=save_010.xml.gz slot=2 save=save_010 ok=true at=4000', self.profiles[1]))
+        self.assertFalse(self.keeper.line(1, '[X4LAN] NATIVE_GATE LOCAL_SAVE written name=x-t1 tick=1 file=save/a.xml.gz slot=2 '
+                                             'save=a ok=false why=not_possible at=1', self.profiles[1]))   # none was written
+        folder = Path(self.dir.name) / 'run/saves/player'
+        self.keeper.poll()
+        self.assertFalse(folder.exists())          # just written: X4 may still be writing it
+        old = time.time() - 60
+        os.utime(path, (old, old))
+        self.keeper.poll()                         # unchanged since the last look and old enough: collected
+        self.assertFalse(folder.exists())
+        self.keeper.poll()
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), ['connection-lost-t4000.json', 'connection-lost-t4000.xml.gz'])
+        data = json.loads((folder / 'connection-lost-t4000.json').read_text())
+        self.assertEqual((data['kind'], data['asked_by'], data['save_file'], data['tick'], data['sha256']),
+                         ('player', 2, 'save_010', 4000, hashlib.sha256(body).hexdigest()))
+        self.assertTrue(data['clients']['1']['verified'])
+        self.assertIn('2', data['slots'])
 
     def test_one_file_per_milestone_with_every_clients_hash_and_the_slots(self):
         bodies = {1: b'world as client 1 saved it', 2: b'world as client 2 saved it'}
@@ -382,13 +409,39 @@ class ContinueTests(unittest.TestCase):
         doc = ET.fromstring(copy)
         self.assertIn('<value name="$CurrentPlayerShip" type="component" value="[0x3ce11]"/>', copy)
         self.assertEqual([v.get('name') for v in doc.find('md').find('vars')], ['$X4LAN_RefCues', '$X4LAN_RefSlots', '$X4LAN_RefVars',
-                                                                               '$X4LAN_RefWant', '$X4LAN_RefShips'])
+                                                                               '$X4LAN_RefWant', '$X4LAN_RefShips', '$X4LAN_RefReset'])
         refs = json.loads((self.root / 'new/session.json').read_text())['continue']['refs']
         self.assertEqual((refs['vars'], refs['slots'], refs['entries'], refs['ships']), (['$Player', '$CurrentPlayerShip'], [2], 2, 0))
         self.assertEqual(json.loads((self.root / 'new/session.json').read_text())['continue']['missions'], [])
         rows = (self.root / 'new/player-refs.txt').read_text().splitlines()
         self.assertEqual(rows[-1], 'PLAYER_REFS findings=2 other:save=1 removed:md=1 own=0 ours=0')
         self.assertTrue(any(line.startswith('player references: PLAYER_REFS findings=2') for line in logs), logs)
+
+    def test_x4s_own_active_mission_of_another_player_is_taken_off(self):
+        # The user's save of 7 Dec: X4's one saved active mission (player 1's after the continue) was player 2's cadet story,
+        # and player 1's HUD led to player 2's satellite. The copy holds no active mission then; player 2's own comes back
+        # from its slot row (the probe's CONTINUE_ACTIVE). Player 1's own or nobody's stays as saved.
+        story = ['<script id="314" name="GS_Terran1_P2">', '<cue id="20" name="Start" state="complete">', '</cue>', '</script>']
+        for active, cut in ((20, True), (99, False)):
+            missions = ['<missions>', '<mission id="20"%s priority="3"/>' % (' active="1"' if active == 20 else ''),
+                        '<mission id="99"%s/>' % (' active="1"' if active == 99 else ''), '</missions>']
+            text = save_text(2).replace('<md>\n', '<md>\n' + '\n'.join(story) + '\n').replace('</md>\n', '</md>\n' + '\n'.join(missions) + '\n')
+            logs = []
+            if (self.root / 'new').exists():
+                shutil.rmtree(self.root / 'new')
+            result, _ = self.prepare(self.milestone(text), log=logs.append)
+            self.assertEqual(result['outcome'], 'ready')
+            with gzip.open(self.root / 'new/session-save.xml.gz', 'rt') as f:
+                copy = f.read()
+            self.assertEqual(json.loads((self.root / 'new/session.json').read_text())['continue']['missions'], [2, 0])
+            if cut:
+                self.assertIn('<mission id="20" priority="3"/>', copy)
+                self.assertNotIn('active="1"', copy)
+                self.assertTrue(any(line.startswith("active mission: X4's own active mission (mission 1 of the save) is player 2's")
+                                    for line in logs), logs)
+            else:
+                self.assertIn('<mission id="99" active="1"/>', copy)
+                self.assertFalse(any(line.startswith('active mission:') for line in logs), logs)
 
     SUIT_ROWS = {'1': {'player': '0000000000069539', 'ship': '0000000000069534', 'walking': False, 'inventory': None, 'research': []},
                  '2': {'player': '0000000000160455', 'ship': '00000000001968fd', 'walking': False,   # the probe's row: the suit
@@ -488,7 +541,20 @@ class ContinueTests(unittest.TestCase):
         self.assertEqual(match.groups()[-2:], ('-', 'gunnercontrol:256679'))
         self.assertEqual(saves.SAVE_SLOT.search(line.replace(' aboard=gunnercontrol:256679', '')).groups()[-2:], ('-', None))   # an older row
 
+    def test_a_save_with_player_1_on_foot_continues_as_saved(self):
+        # 7 Dec: the session starts with player 1 walking where it stood (the gate's pfoot_walking_start)
+        rows = json.loads(json.dumps(self.SUIT_ROWS))
+        rows['1']['walking'], rows['2']['ship'] = True, '000000000003ce11'
+        game = {'id': '0123456789abcdef', 'played_ticks': 7200, 'tick_hz': 60}
+        logs = []
+        with mock.patch.dict(os.environ, {'X4LS_P1_FOOT_SAVES': '1'}):
+            result, _ = self.prepare(self.milestone(slots=rows, game=game), log=logs.append)
+        self.assertEqual(result['outcome'], 'ready')
+        self.assertFalse(any('player 1 was on foot' in line for line in logs), logs)
+
+    @mock.patch.dict(os.environ, {'X4LS_P1_FOOT_SAVES': '0'})
     def test_a_save_with_player_1_on_foot_continues_the_one_before_it(self):
+        # the rule before 7 Dec, kept behind X4LS_P1_FOOT_SAVES=0
         rows = json.loads(json.dumps(self.SUIT_ROWS))
         rows['1']['walking'], rows['2']['ship'] = True, '000000000003ce11'
         game = {'id': '0123456789abcdef', 'played_ticks': 7200, 'tick_hz': 60}

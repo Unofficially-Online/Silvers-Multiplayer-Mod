@@ -116,6 +116,7 @@ PROBE_OPTIONS = {
     'native_gate_effect_rows': (('true',), (), None),
     'native_gate_swarm_seed': (('true',), (), None),
     'native_gate_zone_pending': (('true',), (), None),
+    'native_gate_anark_watch': (('true',), (), None),
     'native_gate_anim_listeners': (('true', 'scopes'), (), None),
     'native_gate_undock_screen': (('true',), (), None),
     'native_gate_tempzone_local': (('true',), ('native_gate_runtime_ids_local',), None),
@@ -163,6 +164,8 @@ PROBE_OPTIONS = {
 # Probe options that need every one of the listed options (boot bits or keys).
 PROBE_REQUIRES_ALL = {
     'native_gate_cutscene_ready': (('true',), ('native_gate_serial_pathing',)),
+    'native_gate_anim_clock_rest': (('true',), ('native_gate_anim_clock',)),      # lockstep_anim_clock.h: a sequence at rest answered at once
+    'native_gate_desync_record': (('true',), ('native_gate_body_clock',)),   # the first desync's record (probe ticklog.desync_record)
     'native_gate_anim_clock_present': (('true',), ('native_gate_anim_clock',)),   # lockstep_anim_clock.h: the render pass in a presentation scope is drawn
     'native_gate_actor_rng_all': (('true',), ('native_gate_world_identities', 'native_gate_agent_rng', 'native_gate_ship_rng')),
     'native_gate_actor_rng_ml': (('true',), ('native_gate_actor_rng_all',)),   # lockstep_ship.h ship_ml_*
@@ -1102,6 +1105,13 @@ def probe_rules(config_text, enabled):
         if not re.search(r'X4LAN_CONFIG\.native_gate_path_budget\s*=\s*\d', config_text):
             failures.append(dict(rule='native_gate_path_parallel needs native_gate_path_budget (the count rule it replays)',
                                  bits=['native_gate_path_budget']))
+    # Keyed turns (lockstep_path_parallel.h): a step period 1..16, in the parallel pass (inline deals X4's turns).
+    for value in re.findall(r'X4LAN_CONFIG\.native_gate_path_keyed\s*=\s*([^\s;]+)', config_text):
+        if value in ('false', 'nil', '0'): continue
+        if not re.fullmatch(r'\d+', value) or int(value) > 16:
+            failures.append(dict(rule='native_gate_path_keyed must be a step period 1..16', bits=[value]))
+        if re.search(r'X4LAN_CONFIG\.native_gate_path_parallel\s*=\s*(false|nil)', config_text):
+            failures.append(dict(rule='native_gate_path_keyed needs native_gate_path_parallel', bits=['native_gate_path_parallel']))
     for value in re.findall(r'X4LAN_CONFIG\.native_gate_path_parallel_order\s*=\s*([^\s;]+)', config_text):
         if value.strip('\'"') not in ('size', 'forward', 'reverse'):
             failures.append(dict(rule='native_gate_path_parallel_order must be size, forward or reverse', bits=[value]))

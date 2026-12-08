@@ -86,6 +86,9 @@ DESYNC_REPEAT = 600
 # held (6 Dec): 'slot:permille', how much of the last seconds the game waited for that slot (PaceWatch.shares).
 # Old gates ignore a datagram they do not know (protocols 4 and 5), and the relay sends it only with --sync-status.
 SYNC_VERSION = 1
+# The host removed this player (kick, --control-file): a last field of the NGSYNC the removed client hears with its NGDROP,
+# in the characters the gate's sync view takes (lockstep_sync_view.h); its page reads it (native_gate_probe.lua).
+SYNC_KICKED = b'|ee:dead'
 SYNC_EVERY_S = 1.0
 # The report while a journaled game runs (--input-journal): a light checkpoint every REPORT_LIGHT_S, its states those of
 # the ticks within CHECKPOINT_STATES of the first desync and the last ones (Barrier.light_summary); the full report at
@@ -367,6 +370,17 @@ class Barrier:
         self.rate_marks = []       # (time, released) of the policy's last looks: the session's release rate
         self.rate_changes = []
         self.left = {}             # slot -> the stop reason its gate gave (NGLEAVE): it reports no more
+        # The session ends with its host (--end-with-host S, set after construction; protocol 5, every netplay game since
+        # 0.26.3): once slot 1 is dropped (its player quit or left: NGLEAVE, or it stalled past the drop bound) the others
+        # play on for at most S seconds, in which each of their clients saves the game and leaves (the probe's host-left
+        # save: docs/NETPLAY.md "When the host leaves"); then every client still there gets the stop (failure host_left).
+        # 0: off, a host's drop is a player's drop as before (the others play on until the relay ends).
+        self.host_left_s = 0.0
+        self.host_left = None      # {'tick', 'at' (perf seconds), 'wall'} once the host's slot was dropped with others still in
+        # The slot of the PC that hosts (--host-slot, set after construction): 1, or in a continued game the slot of the
+        # player who continued it on its PC (it plays its own saved player there; docs/NETPLAY.md "Continued by any player").
+        # The session ends with it (--end-with-host), and it is never removed (kick).
+        self.host_slot = 1
 
     # ---- the dynamic step rate (native_gate_tick_rate.py) ----
     def enable_tick_dynamic(self, lo, hi, **policy):
@@ -728,6 +742,8 @@ class Barrier:
                     'first_clock_split': self.clock_splits[0][0] if self.clock_splits else None} if self.keep_going else {}),
                 **({'lookahead': self.lookahead, 'permitted': self.permitted()} if self.lookahead else {}),
                 **({'tick_hz': self.tick_hz, 'tick_rate_epoch': self.rate.epoch} if self.rate else {}),
+                # the host left (--end-with-host): the others save now; the master keeps the relay until it is done
+                **({'host_left': {'tick': self.host_left['tick'], 'seconds': self.host_left_s}} if self.host_left else {}),
                 **self.peer_summary()}
 
     # ---- --sync-status ----
@@ -791,6 +807,31 @@ class Barrier:
     def take_notices(self):
         notices, self.notices = self.notices, []
         return notices
+
+    # ---- the host leaves (--end-with-host) ----
+    def host_left_note(self, tick, now, remaining):
+        """The host's slot was dropped at tick while `remaining` slots play on: with --end-with-host they get its seconds to save."""
+        if not self.host_left_s or self.host_left is not None or not remaining:
+            return
+        self.host_left = {'tick': tick, 'at': now, 'wall': self.wall_at()}
+        self.notices.append(f'NATIVE_GATE HOST_LEFT tick={tick} remaining={",".join(map(str, remaining))} '
+                            f'ends_in_s={self.host_left_s:g} at={self.host_left["wall"]}')
+
+    def host_left_due(self, now):
+        """True once every other client left (NGLEAVE: its host-left save made or given up, its session ended) or their time
+        after the host's drop is over: the caller stops every client still there. Without the first, the relay of the host's
+        PC served nobody for the whole time (hl9b, 7 Dec: player 2 saved and left 6 s after the host, the relay waited 120 s):
+        a client that left reports no more steps, so no stall drop ever names it."""
+        if self.host_left is None or self.failed or self.done:
+            return False
+        waited = now-self.host_left['at']
+        still = [s for s in self.active() if s not in self.left] if hasattr(self, 'active') else [None]
+        if waited < self.host_left_s and still:
+            return False
+        self.failed = f'host_left_tick_{self.host_left["tick"]}'
+        self.notices.append(f'NATIVE_GATE HOST_LEFT_END tick={self.released} after_s={waited:.0f} '
+                            f'why={"time" if still else "left"} at={self.wall_at()}')
+        return True
 
     def summary(self, light=False):
         """The report (--report). light: the checkpoint of a journaled run (--input-journal holds every released tick:
@@ -1354,11 +1395,22 @@ def main():
                                'it is stopped (0, the default: never); protocol 5, and protocol 4 (--lookahead K) without '
                                '--peer-window (DropBarrier); its ship goes neutral (roadmap D15). With --join: --rejoin slots and '
                                'joined slots, a later join takes the slot again (roadmap 15)')
+    p.add_argument('--control-file', type=Path, metavar='FILE',
+                   help="protocol 5 (--adaptive): the host's word to the relay, a line each, read when the file changes: 'kick K' "
+                        "removes player K (slot 2..N) at once (the host's Remove on its page; playtest 7 Dec)")
+    p.add_argument('--end-with-host', type=float, default=0, metavar='S',
+                   help='protocol 5 (--adaptive) with --stall-drop-ms: once the host (--host-slot) is dropped, the others play on at '
+                        'most S seconds (their clients save the game and leave), then every client still there is stopped '
+                        '(failure host_left; 0, the default: the others play on)')
+    p.add_argument('--host-slot', type=int, default=1, metavar='K',
+                   help="protocol 5 (--adaptive): the slot of the PC that hosts (default 1; a continued game hosted by its player "
+                        "K): --end-with-host ends the session with it, and kick never removes it")
     p.add_argument('--stand-in', default='', metavar='K[,K...]',
-                   help='protocol 4 (--lookahead K): the relay stands in for these slots from tick 0, nobody plays them (x4ls play '
-                        '--solo): every client sees them dropped at proposal tick 0, seated and neutral (DropBarrier). Slot 1 may be '
-                        'one; at least one slot stays played. Not with --join, --adaptive, --peer-window, --live-inputs or '
-                        '--wire-crypto; --stall-drop-ms may be 0 (never drop a played slot)')
+                   help='protocols 4 (--lookahead K) and 5 (--adaptive): the relay stands in for these slots from tick 0, nobody '
+                        'plays them (x4ls play --solo, a continued game without some of its saved players): every client sees '
+                        'them dropped at proposal tick 0, seated and neutral (DropBarrier; AdaptiveBarrier). Slot 1 may be one; at '
+                        'least one slot stays played. Not with --join, --peer-window, --live-inputs or --wire-crypto; '
+                        '--stall-drop-ms may be 0 (never drop a played slot)')
     p.add_argument('--status-file', type=Path, help='observe mode: small live JSON status (desync flag, first/last mismatch), '
                    'rewritten atomically on every notice and at most once a second otherwise')
     p.add_argument('--rendezvous-port', type=int, default=0, metavar='P',
@@ -1464,8 +1516,9 @@ def main():
     # stand-ins: a drop there is an ABORT record in the slot's stand-in row (JoinBarrier, protocols 3 and 4).
     if args.stall_drop_ms and not args.adaptive and not args.join and (args.live_inputs or args.peer_window is not None or not args.lookahead):
         p.error('--stall-drop-ms without --adaptive or --join needs --lookahead K and no --live-inputs or --peer-window')
-    # Stand-ins from tick 0 (x4ls play --solo) ride protocol 4's drop mask (DropBarrier); the join path's absent slots never
-    # include slot 1, and protocol 5 measures every client's round trip at tick 0.
+    # Stand-ins from tick 0 (x4ls play --solo, a continued game without some of its players) ride the drop mask of protocol 4
+    # (DropBarrier) or 5 (AdaptiveBarrier: dropped from proposal tick 0, so no round trip of theirs is measured); the join
+    # path's absent slots never include slot 1.
     stand_in = []
     if args.stand_in:
         try: stand_in = [int(v) for v in args.stand_in.split(',') if v.strip()]
@@ -1473,8 +1526,13 @@ def main():
         if not stand_in or len(set(stand_in)) != len(stand_in) or not all(1 <= k <= args.clients for k in stand_in) \
                 or len(stand_in) >= args.clients:
             p.error('--stand-in: slots 1..--clients, each once, at least one slot played')
-        if not args.lookahead or args.join or args.adaptive or args.peer_window is not None or args.live_inputs or args.wire_crypto:
-            p.error('--stand-in needs --lookahead K (protocol 4) and no --join, --adaptive, --peer-window, --live-inputs or --wire-crypto')
+        if not args.lookahead or args.join or args.peer_window is not None or args.live_inputs or args.wire_crypto or args.replay_journal:
+            p.error('--stand-in needs --lookahead K (protocol 4) or --adaptive, and no --join, --peer-window, --live-inputs, '
+                    '--wire-crypto or --replay-journal')
+    if not 1 <= args.host_slot <= args.clients or (args.host_slot != 1 and not args.adaptive):
+        p.error('--host-slot K: a slot 1..--clients, other than 1 only with --adaptive')
+    if args.host_slot != 1 and args.host_slot in stand_in:   # (slot 1 is the default: x4ls play --solo K stands in for it)
+        p.error('--host-slot: the host plays its slot, the relay cannot stand in for it')
     # Every client builds the absent slot's player at H-2 (lockstep_pilot_inputs.h PILOT_HANDOVER_LEAD): the record must be
     # applied at least 3 ticks before H, and it is applied handover-lead ticks before it.
     if args.join and args.join_handover_lead < 3: p.error('--join-handover-lead must be at least 3 (the slot is built at H-2)')
@@ -1520,8 +1578,12 @@ def main():
                                       interval_seconds=args.adaptive_interval, stall_report_ms=args.stall_report_ms,
                                       stall_drop_ms=args.stall_drop_ms, slack=args.adaptive_slack,
                                       pilot_max=args.adaptive_pilot_max, raise_settle=args.adaptive_raise_settle,
-                                      forward=args.adaptive_forward, forward_max=args.adaptive_forward_window, early=args.adaptive_early, delay=args.adaptive_delay)
+                                      forward=args.adaptive_forward, forward_max=args.adaptive_forward_window, early=args.adaptive_early, delay=args.adaptive_delay,
+                                      **({'stand_in': stand_in} if stand_in else {}))
         except ValueError as error: p.error(f'--adaptive: {error}')
+        if stand_in:
+            print(f'NATIVE_GATE RELAY STAND_IN slots={",".join(map(str, barrier.stand_in))} from=0 '
+                  f'played={",".join(map(str, barrier.active()))} protocol=5', flush=True)
     elif args.join:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         from native_gate_join import JoinBarrier
@@ -1579,6 +1641,14 @@ def main():
               f'settle={barrier.rate_policy.down_settle}:{barrier.rate_policy.up_settle}:{barrier.rate_policy.settle_s:g}', flush=True)
     elif args.tick_dynamic_busy or args.tick_dynamic_settle or args.tick_dynamic_plan:
         p.error('--tick-dynamic-busy, --tick-dynamic-settle and --tick-dynamic-plan need --tick-dynamic')
+    barrier.host_slot = args.host_slot
+    if args.host_slot != 1:
+        print(f'NATIVE_GATE RELAY HOST_SLOT slot={args.host_slot}', flush=True)
+    if args.end_with_host:
+        if not (args.adaptive and args.stall_drop_ms) or args.end_with_host < 0 or not math.isfinite(args.end_with_host):
+            p.error('--end-with-host needs --adaptive and --stall-drop-ms, and a positive number of seconds')
+        barrier.host_left_s = float(args.end_with_host)
+        print(f'NATIVE_GATE RELAY END_WITH_HOST seconds={args.end_with_host:g}', flush=True)
     if args.keep_going:
         barrier.keep_going = True
         print('NATIVE_GATE RELAY KEEP_GOING observe=1 clock_splits=notice', flush=True)
@@ -1658,6 +1728,32 @@ def main():
     if args.latency_loss: print(f'NATIVE_GATE RELAY LOSS percent={args.latency_loss:g}', flush=True)
     if args.permit_copies > 1: print(f'NATIVE_GATE RELAY PERMIT_COPIES copies={args.permit_copies}', flush=True)
 
+    control = {'next': 0.0, 'mtime': None, 'done': 0}
+
+    def read_control(now):
+        """New lines of --control-file: 'kick K' (protocol 5's barrier.kick). Each line acts once, in order."""
+        try:
+            mtime = args.control_file.stat().st_mtime_ns
+        except OSError:
+            return []
+        if mtime == control['mtime']:
+            return []
+        control['mtime'] = mtime
+        try:
+            lines = args.control_file.read_text(encoding='ascii', errors='replace').splitlines()
+        except OSError:
+            return []
+        out = []
+        for line in lines[control['done']:]:
+            words = line.split()
+            if len(words) == 2 and words[0] == 'kick' and words[1].isdigit() and hasattr(barrier, 'kick'):
+                print(f'NATIVE_GATE RELAY CONTROL kick slot={words[1]}', flush=True)
+                out += barrier.kick(int(words[1]), now)
+            elif words:
+                print(f'NATIVE_GATE RELAY CONTROL refused line={line[:40]!r}', flush=True)
+        control['done'] = len(lines)
+        return out
+
     def deliver(packet, dest):
         nonlocal order
         if not delay:
@@ -1712,6 +1808,9 @@ def main():
                 if wire.failure and not barrier.failed:
                     barrier.failed = wire.failure
                     print(f'NATIVE_GATE WIRE_CRYPTO failure={wire.failure}', flush=True)
+            if args.control_file and time.perf_counter() >= control['next']:   # the host's word (kick K), once a second
+                control['next'] = time.perf_counter()+1
+                replies += read_control(time.perf_counter())
             if barrier.rate:   # the dynamic step rate's policy (a new entry rides the next permits; notices only)
                 replies += barrier.rate_poll(time.perf_counter())
                 pace.step_s = 1/barrier.tick_hz

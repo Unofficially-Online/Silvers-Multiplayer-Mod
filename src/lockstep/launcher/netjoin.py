@@ -12,6 +12,7 @@ A LAN game (a long invite code, an address, a LAN game without a code): the host
 session files its file service offers (netfiles.py), and sends the start on the same connection. A joiner with the
 host's own playtest kit needs no download, and neither does a joiner that keeps the host's session save already (the same
 SHA-256: JoinJob.have_already)."""
+import time
 import os
 from pathlib import Path
 import shutil
@@ -21,6 +22,13 @@ from . import lobby, netdropin, netfiles, netkit, netlan, netplay, netprep, sess
 
 ANSWER_WAIT_S = 10            # the host's lobby answers a hello within this
 ONE_ADDRESS_TIMEOUT_S = 8     # a typed address or an invite code may be across the internet or a VPN
+# The host's PC answers but its lobby is not open yet (connection refused): its launcher is still making the session (a
+# continued game: about a minute) and starting X4 again with it. The join waits for it this long, asking every few seconds
+# (hs3, 7 Dec: the joiner gave up at once and the host waited alone); Cancel ends the wait. A host that does not answer at
+# all (no route, a firewall: a timeout) fails at once, as before.
+HOST_OPEN_WAIT_S = 300
+HOST_OPEN_EVERY_S = 5
+CHECK_IN_WAIT_S = 60          # direct mode: the host's lobby takes the check-in; asked again for this long
 JOIN_FILE_TRIES = 5           # a join right after the host registered may come before its uploads
 JOIN_FILE_PAUSE_S = 3
 LOOP_S = 0.2
@@ -93,7 +101,8 @@ class JoinJob(netplay.Job):
                                               self.flow.log, state=lambda: (game['beat'], 0))
         self.flow.copy_text = code or ''
         files = self.master_session(master, game, joined['files'])
-        if not 2 <= game['slot'] <= files.players:
+        # slot 1 too: a continued game hosted by another of its players gives its player 1 back by name (hostslot, 7 Dec)
+        if not 1 <= game['slot'] <= files.players:
             raise netplay.JobFailed(f'The master server gave slot {game["slot"]}, which this session does not have.')
         game['open'] = tuple(sorted(int(slot) for slot in files.recipe.get('open') or ()))
         game['late'] = game['slot'] in game['open']   # a drop-in slot: joined while the game runs (hotjoin)
@@ -252,8 +261,12 @@ class JoinJob(netplay.Job):
             self.check()
             if watch.gone():
                 raise netplay.JobFailed('The game is gone: the host left or cancelled it.')
+            if watch.removed():
+                raise netplay.JobFailed('The host removed you from this game.')
             answer = watch.latest()
             start = (answer or {}).get('start')
+            players = netplay.player_rows(answer)
+            game['host_slot'] = netplay.host_slot_of(players, game.get('host_slot', 1))
             if start:
                 break
             command = self.command()
@@ -261,7 +274,6 @@ class JoinJob(netplay.Job):
                 raise netplay.Cancelled()
             if command is not None and command.kind == 'READY':
                 self.ready(game)
-            players = netplay.player_rows(answer)
             ready = sum(1 for row in players if row['ready'])
             last = ('You join the game once it runs (a drop-in slot).' if game.get('late')
                     else waiting_line(players, files.players - len(game.get('open') or ())))
@@ -283,7 +295,7 @@ class JoinJob(netplay.Job):
                                     token=start['token'], arm_at=start['load_at'], overlay=files.overlay,
                                     snapshot=files.snapshot, mode=start['mode'], late=bool(game.get('late')),
                                     adaptive=not game.get('late') and netplay.start_adaptive(start, files.overlay),
-                                    window=start.get('window'))
+                                    window=start.get('window'), host_slot=game.get('host_slot', 1))
 
     def relay_address(self, start, game, hint):
         """Relay mode: the master's relay. Direct mode: the host's address that takes this PC's check-in."""
@@ -297,7 +309,13 @@ class JoinJob(netplay.Job):
         if start['host']:
             addresses.append((start['host'], tcp_port))
         self.show('loading', 'The game starts: reaching the host...', network=game['network'])
-        reached = netlan.check_in(addresses, game['game_id'], game['slot'], log=self.flow.log)
+        began = time.monotonic()
+        while True:   # its lobby may be busy a moment (the host's launcher at its start): asked again, Cancel stops
+            reached = netlan.check_in(addresses, game['game_id'], game['slot'], log=self.flow.log)
+            if reached is not None or time.monotonic() - began >= CHECK_IN_WAIT_S:
+                break
+            self.show('loading', 'The game starts: waiting for the host to answer...', network=game['network'])
+            self.sleep(HOST_OPEN_EVERY_S)
         if reached is None:
             raise netplay.JobFailed('This PC cannot reach the host directly (its lobby did not answer on any address).',
                                     'Ask the host to check its firewall, or to host again (the master then picks its relay).')
@@ -368,6 +386,29 @@ class JoinJob(netplay.Job):
         self.flow.begin_session(start)
         self.in_session(start, game)
 
+    def reach_host(self, addresses, timeout, wait_s=None, every_s=None):
+        """The host's lobby: (socket, address, port). While the host's PC refuses the connection (its lobby is not open yet:
+        it is still preparing the game) the join waits, asking every HOST_OPEN_EVERY_S, at most HOST_OPEN_WAIT_S; the page
+        says so and Cancel ends it. Any other failure (nobody answers) ends the join at once."""
+        wait_s = HOST_OPEN_WAIT_S if wait_s is None else wait_s
+        every_s = HOST_OPEN_EVERY_S if every_s is None else every_s
+        first, began = addresses[0], time.monotonic()
+        while True:
+            try:
+                return netlan.connect_first(addresses, timeout, self.flow.log)
+            except OSError as error:
+                refused = 'refused' in str(error) or '10061' in str(error) or '[Errno 111]' in str(error)
+                waited = time.monotonic() - began
+                if not refused or waited >= wait_s:
+                    self.flow.log(f'netplay: could not reach {first[0]}:{first[1]}: {error}')
+                    why = (f'The host\'s game did not open within {wait_s // 60} minutes.' if refused else 'Could not reach the host.')
+                    raise netplay.JobFailed(why, str(error)[:netplay.LINE_MAX_CHARS]) from None
+                if waited == 0 or int(waited) % 30 < every_s:
+                    self.flow.log(f'netplay: the host\'s lobby is not open yet ({int(waited)} s): waiting for it')
+                self.show('joining', 'Waiting for the host: its game is not open yet (it may still be preparing it).',
+                          f'Asking again every {every_s} s, for at most {wait_s // 60} minutes. Cancel stops waiting.')
+                self.sleep(every_s)
+
     def lan_files(self, target):
         """Admitted at the host's lobby (a slot; the connection closes when the job ends, which frees it) and the session
         here: (socket, its lines, game, files), or None when the host's game is the master's and was joined by its code."""
@@ -376,11 +417,7 @@ class JoinJob(netplay.Job):
         # no address on the page's lines (a video or stream shows them; the log keeps it): 0.25.1 showed the host's
         self.show('joining', 'Joining the host\'s game...')
         timeout = ONE_ADDRESS_TIMEOUT_S if len(target.addresses) == 1 else netlan.CONNECT_TIMEOUT_S
-        try:
-            sock, address, tcp_port = netlan.connect_first(target.addresses, timeout, self.flow.log)
-        except OSError as error:
-            self.flow.log(f'netplay: could not reach {first[0]}:{first[1]}: {error}')
-            raise netplay.JobFailed('Could not reach the host.', str(error)[:netplay.LINE_MAX_CHARS]) from None
+        sock, address, tcp_port = self.reach_host(target.addresses, timeout)
         self.on_end(sock.close)
         self.on_end(lambda: self.lan_leaving(sock))
         hello = {'join': 1, 'release': self.config.release, 'kit': self.config.kit.kit_id, 'token': target.token or None,
@@ -401,7 +438,7 @@ class JoinJob(netplay.Job):
         self.step_sender = netplay.StepSender(lambda step: lobby.send(sock, {'step': step}), (OSError,), self.flow.log,
                                               inline=True)
         files = self.lan_session(answer, game, address)
-        if not 2 <= game['slot'] <= files.players:
+        if not 1 <= game['slot'] <= files.players:
             raise netplay.JobFailed(f'The host gave slot {game["slot"]}, which this session does not have.')
         return sock, lines, game, files
 
@@ -472,6 +509,8 @@ class JoinJob(netplay.Job):
                     continue
                 if isinstance(message.get('start'), dict):
                     return self.lan_start(message['start'], game, files)
+                if message.get('removed') is True:
+                    raise netplay.JobFailed('The host removed you from this game.')
                 if 'here' in message:
                     players = netplay.player_rows(message, players)
                     game['players'] = players
@@ -494,10 +533,14 @@ class JoinJob(netplay.Job):
         if not isinstance(arm_at, int) or not isinstance(port, int) or not 0 < port < 65536 or slot != game['slot'] \
                 or not netplay.HEX32.fullmatch(token):
             raise netplay.JobFailed('The host\'s start is not one this launcher can use.')
+        # the host's slot: its start says it (a continued game hosted by its player K), else its row among the players
+        host_slot = start.get('host_slot')
+        if not (isinstance(host_slot, int) and 1 <= host_slot <= files.players):
+            host_slot = netplay.host_slot_of(game.get('players') or [], 1)
         # the address this PC reached the host's lobby at is the one its relay answers on (the host binds every one)
         return netplay.SessionStart(slot=slot, clients=files.players, relay_host=game['address'], port=port, token=token,
                                     arm_at=arm_at, overlay=files.overlay, snapshot=files.snapshot, mode='lan',
-                                    adaptive=session.adaptive_window(files.overlay))
+                                    adaptive=session.adaptive_window(files.overlay), host_slot=host_slot)
 
 
 def byte_progress(job, what, before, total, size):

@@ -107,7 +107,8 @@ class Request:
     text: str = ''          # JOINCODE: what was typed or pasted (a join code, an invite code, addresses)
     game_id: str = ''       # JOINGAME
     index: int = 0          # JOINLAN: the row of the state's lan list, from 1
-    slot: int = 0           # JOINSLOT (the page sends JOIN<k>): a start of a kit server's running game
+    slot: int = 0           # JOINSLOT (the page sends JOIN<k>): a start of a kit server's running game; KICK: the player;
+                            # CONTINUE: the player this PC plays (0: its own in that game, savedgames.own_slot)
     on: bool = False        # STEAMPLAY: the switch's new value; REPORT: the chat names go in
     about: str = ''         # REPORT: what prompted it (REPORT_KINDS)
     save: str = ''          # CONTINUE: the saved game's save (savedgames.py: 16 hex of its SHA-256)
@@ -168,12 +169,19 @@ def parse_host(fields):
 
 
 def parse_continue(fields):
-    """CONTINUE|<public 0/1>|<save id>|<name> without its kind (the page's "Continue a game": the game goes on from this
-    PC's save, savedgames.py); None when a field is wrong. The players and the start are the save's."""
+    """CONTINUE|<public 0/1>|<save id>|<name>[|slot=K] without its kind (the page's "Continue a game": the game goes on from
+    this PC's save, savedgames.py); None when a field is wrong. The players and the start are the save's; this PC plays its
+    own player of that game (savedgames.own_slot), or player K with slot=K (x4ls host --continue ID --slot K: a save
+    whose sidecar does not say, a test rig). The page's names have no '|', so a last field slot=K is the key field."""
     parts = fields.split('|', 2)
     if len(parts) < 2 or parts[0] not in ('0', '1') or not SAVE_ID.fullmatch(parts[1].strip()):
         return None
-    return Request('CONTINUE', public=parts[0] == '1', save=parts[1].strip(), name=clean_name(parts[2] if len(parts) > 2 else ''))
+    name, slot = parts[2] if len(parts) > 2 else '', 0
+    head, bar, last = name.rpartition('|')
+    given = re.fullmatch(r'slot=([1-8])', last.strip()) if bar or name.startswith('slot=') else None
+    if given:
+        name, slot = (head if bar else ''), int(given.group(1))
+    return Request('CONTINUE', public=parts[0] == '1', save=parts[1].strip(), name=clean_name(name), slot=slot)
 
 
 def host_counts_valid(players, extra):
@@ -197,6 +205,9 @@ def parse_request(text):
         return None
     if text in SIMPLE_REQUESTS:
         return Request(text)
+    kick = re.fullmatch(r'KICK\|([1-8])', text)   # the host's Remove of a player (its page: lobby or session; never its own slot)
+    if kick:
+        return Request('KICK', slot=int(kick.group(1)))
     legacy_slot = re.fullmatch(r'JOIN([2-8])', text)
     if legacy_slot:
         return Request('JOINSLOT', slot=int(legacy_slot.group(1)))
@@ -257,7 +268,8 @@ def request_text(request):
         seta = f'|seta={request.seta}' if request.seta in SETA_RULES else ''
         return f'HOST|{public}|{request.players}{extra}|{clean_name(request.name)}{start}{company}{seta}'
     if request.kind == 'CONTINUE':
-        return f'CONTINUE|{1 if request.public else 0}|{request.save}|{clean_name(request.name)}'
+        slot = f'|slot={request.slot}' if request.slot else ''
+        return f'CONTINUE|{1 if request.public else 0}|{request.save}|{clean_name(request.name)}{slot}'
     if request.kind == 'JOINCODE':
         return f'JOINCODE|{request.text}'
     if request.kind == 'JOINGAME':
@@ -266,6 +278,8 @@ def request_text(request):
         return f'JOINLAN|{request.index}'
     if request.kind == 'JOINSLOT':
         return f'JOIN{request.slot}'
+    if request.kind == 'KICK':
+        return f'KICK|{request.slot}'
     if request.kind == 'STEAMPLAY':
         return f'STEAMPLAY|{1 if request.on else 0}'
     if request.kind == 'REPORT':
@@ -507,6 +521,7 @@ class SessionStart:
     adaptive: bool = False  # the relay plans the input delay from measured round trips (start_adaptive)
     window: int | None = None  # a drop-in game's measured fixed window k (the master's start: relay.lookahead)
     stand_in: tuple = ()  # a continued game started without these saved players: this PC's relay stands in for them
+    host_slot: int = 1    # the slot of the PC that hosts: 1, or in a continued game the player who continued it there
 
 
 @dataclass
@@ -523,6 +538,9 @@ class FlowConfig:
     base_start: str = ''
     # A full game waits for the host's Start (1 Dec); a test rig's host (x4ls lobby --auto, x4ls host) starts it itself.
     auto_start: bool = False
+    # A continued game: its Start by itself this many seconds after hosting, with whoever is there and ready (the host alone
+    # too); 0: the host's Start (x4ls host --continue ID --start-after S: a rig, or a PC that only holds the game).
+    start_after: int = 0
 
 
 class Cancelled(Exception):
@@ -534,8 +552,9 @@ LOADING_POLL_S = 0.2
 RESTART_NOTICE_S = 4   # the page shows why X4 closes this long before it quits (state field quit_after)
 # The Steam-started X4's notice before it restarts for a host, a join or a continue (docs/NETPLAY.md "Second X4 and
 # restart notices"): the page counts down this long with Restart now and Cancel (state fields quit_after, restart_for,
-# restart_game, restart_cancel); Cancel keeps X4 (no restart), and the helper starts nothing.
-RESTART_COUNTDOWN_S = 5
+# restart_game, restart_cancel); Cancel keeps X4 (no restart), and the helper starts nothing. 2 s since 0.26.3 (5 s before:
+# the 7 Dec playtest found the 5 4 3 2 1 too long after a Host or Continue the player had just pressed).
+RESTART_COUNTDOWN_S = 2
 RESTART_KINDS = ('host', 'join', 'continue', 'alone')
 
 
@@ -850,6 +869,12 @@ class LobbyWatch:
             error = self.error
         return error is not None and getattr(error, 'status', 0) == 404
 
+    def removed(self):
+        """True when the host removed this player (the master's 403 'removed')."""
+        with self.lock:
+            error = self.error
+        return error is not None and getattr(error, 'code', '') == 'removed'
+
     def stop(self):
         self.stopped.set()
 
@@ -901,6 +926,14 @@ def player_rows(answer, fallback=()):
             row['step'] = step
         rows.append(row)
     return sorted(rows, key=lambda row: row['slot']) or list(fallback)
+
+
+def host_slot_of(players, default=1):
+    """The host's slot among a lobby's player rows (its row says host): 1, or the player who continued the game on its PC."""
+    for row in players or ():
+        if isinstance(row, dict) and row.get('host') and isinstance(row.get('slot'), int) and 1 <= row['slot'] <= 8:
+            return row['slot']
+    return default
 
 
 # A joiner's step on the host's page (docs/NETPLAY.md "Joiner steps and the host's Start"): what the joiner's launcher
@@ -1252,7 +1285,7 @@ class Flow:
         if request.kind == 'CANCEL':
             self.cancel()
             return
-        if request.kind in ('START', 'READY', 'LEAVE'):
+        if request.kind in ('START', 'READY', 'LEAVE', 'KICK'):
             if job is not None:
                 job.commands.put(request)
             return

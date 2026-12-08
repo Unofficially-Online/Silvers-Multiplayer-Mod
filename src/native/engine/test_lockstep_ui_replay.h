@@ -10,6 +10,9 @@ static unsigned test_uirep_call_count;
 static int test_uirep_available,test_uirep_drive_on,test_uirep_enter_ok=1,test_uirep_leave_ok=1,test_uirep_fault,test_uirep_events_back;
 static unsigned char test_uirep_drive[0x400];
 static uint64_t test_uirep_portable_salt;
+/* uirep_post_ship in the tests: the ship each slot's player holds a post on (NULL: none, on foot or in its suit). */
+static unsigned char *test_uirep_post[PILOT_SLOTS+1];
+static unsigned char *test_uirep_post_ship(unsigned k) {return k<=PILOT_SLOTS?test_uirep_post[k]:NULL;}
 static __attribute__((aligned(16))) unsigned char test_uirep_player[0x7000],test_uirep_ship[0x400],test_uirep_target[0x100],test_uirep_element[0x100];
 static unsigned char test_uirep_offset_seen[UIREP_OFFSET];
 static void test_uirep_log(char what,void *a,uint64_t b,uint64_t c) {
@@ -723,10 +726,18 @@ static void test_ui_replay(void) {
         {   LONG64 refused=uirep_refused;unsigned char *saved_object=pilot_slots[1].object;static char longdef[UIREP_STRING_MAX+2];
             memset(longdef,'x',sizeof(longdef)-1);
             assert(!uirep_guard_create3(0x9999,move,0,0,0,0,0,0) && !uirep_guard_create3(0x7001,(uint64_t)(uintptr_t)longdef,0,0,0,0,0,0));
+            /* the capturing slot's own ship while its player holds a post on it (slot 2 seated in it) */
+            uirep_post_ship_test=test_uirep_post_ship;memset(test_uirep_post,0,sizeof(test_uirep_post));test_uirep_post[2]=test_uirep_target;
             pilot_slots[1].object=test_uirep_target;assert(!uirep_guard_enable(0x7001,4,0,0,0,0,0,0));pilot_slots[1].object=saved_object;
             char text[512];assert(uirep_refused==refused+3 && uirep_refusals_text(text,sizeof(text)) && strstr(text,"CreateOrder3:unmapped") &&
                                   strstr(text,"CreateOrder3:string") && strstr(text,"EnableOrder:slot_ship"));
             assert(uirep_queue_count==7 && test_uirep_count('Q')==3);
+            /* Another player's ship, seated or not: refused (slot 1's ship, captured by slot 2). */
+            {unsigned char *saved0=pilot_slots[0].object;test_uirep_post[2]=NULL;pilot_slots[0].object=test_uirep_target;
+             assert(!uirep_guard_enable(0x7001,4,0,0,0,0,0,0));pilot_slots[0].object=saved0;}
+            /* No player's ship, but another player at one of its consoles (slot 1 at a post aboard): refused too. */
+            test_uirep_post[1]=test_uirep_target;assert(!uirep_guard_enable(0x7001,4,0,0,0,0,0,0));test_uirep_post[1]=NULL;
+            assert(uirep_refused==refused+5 && uirep_queue_count==7 && test_uirep_count('Q')==3);
         }
         uirep_ui_depth=0;
         /* On the wire: Lua-run (no scope, nothing native), its length checked, the family required. */
@@ -767,10 +778,19 @@ static void test_ui_replay(void) {
                    uirep_q_skipped==1 && uirep_q_map(2,0x9999,9,0)==0);
             assert(uirep_queue_run(2,gone,n-1,what,sizeof(what))==-1 && !strcmp(what,"decode"));
             test_uirep_portable_salt=1;assert(uirep_queue_run(2,events[3],lengths[3],what,sizeof(what))==-1 && !strcmp(what,"ref_mismatch"));test_uirep_portable_salt=0;
-            /* A slot ship (a PlayerController flies it) runs nothing, the same everywhere. */
-            unsigned char *saved_object=pilot_slots[0].object;pilot_slots[0].object=test_uirep_target;
+            /* Another player's ship runs nothing, the same everywhere; the slot's own while its player holds a post on it
+             * neither, and on foot it runs (playtest of 7 Dec: player 1's own ship's orders refused while it walked). */
+            unsigned char *saved_object=pilot_slots[0].object,*saved_object2=pilot_slots[1].object;pilot_slots[0].object=test_uirep_target;
             assert(uirep_queue_run(2,events[3],lengths[3],what,sizeof(what))==0 && !strcmp(what,"EnableOrder slot_ship"));pilot_slots[0].object=saved_object;
             char status[1024];assert(uirep_status(status,sizeof(status)) && strstr(status,"queue=9/9/2 creates=4 mapped=6 moved=3"));
+            LONG64 calls2=uirep_q_calls,skipped2=uirep_q_skipped;
+            pilot_slots[1].object=test_uirep_target;test_uirep_post[2]=test_uirep_target;
+            assert(uirep_queue_run(2,events[3],lengths[3],what,sizeof(what))==0 && !strcmp(what,"EnableOrder slot_ship"));
+            test_uirep_post[2]=NULL;test_uirep_queue_answer=1;
+            assert(uirep_queue_run(2,events[3],lengths[3],what,sizeof(what))==1 && !strcmp(what,"EnableOrder=1"));
+            assert(uirep_queue_run(1,events[3],lengths[3],what,sizeof(what))==0 && !strcmp(what,"EnableOrder slot_ship"));   /* slot 1's click on it */
+            pilot_slots[1].object=saved_object2;uirep_post_ship_test=NULL;
+            assert(uirep_q_calls==calls2+1 && uirep_q_skipped==skipped2+2);
         }
         uirep_num_orders_override=NULL;uirep_queue_reset();uirep_families=saved_families;pstk_capture_slot=saved_capture;
         for(unsigned i=UIREP_H_CLEAR;i<UIREP_HOOKS;i++) uirep_fn.forward[i]=test_uirep_forward;

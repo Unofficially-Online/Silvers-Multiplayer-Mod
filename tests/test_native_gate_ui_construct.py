@@ -223,6 +223,90 @@ class CoreTests(unittest.TestCase):
         self.assertTrue(any('UI_BUILD_APPLIED tick=51 slot=2 what=TransferPlayerMoneyTo scope result=error' in line for line in logs), logs)
         self.assertTrue(any('what=SetConstructionSequenceFromConstructionMap task=1 plan=00000000000000ab' in line for line in logs))
 
+    def test_another_players_commit_reloads_the_menu_once_x4_took_the_build(self):
+        # the game of 7 Dec 2026: the reload at the apply read the plan from before the commit (X4's build storage script
+        # takes the build task over at its next turn); another player's commit of the station shown waits through the
+        # shared menu wait opened at the apply (landed=false) until the planned sequence is no longer the commit's base
+        lua, g = lua_client()
+        lua.execute(r"""
+          PLANNED={fp='00000000000000aa',n=0}
+          gate.ui_build_planned=function(id) return PLANNED.fp,PLANNED.n end
+          NOW=10
+          env.getElapsedTime=function() return NOW end
+          env.GetCurRealTime=function() return NOW end
+          STATION={name='StationConfigurationMenu',shown=true,container=make_id('777'),haschanges=false,constructionplan={1,2,3}}
+          MENUS={STATION}
+          local mask=4096+8192+4+128
+          R=X4LAN_UI_REPLAY_CORE.session({gate=gate,C=C,env=env,log=log,mask=mask,slot_ships=function() return SLOT_SHIPS end,own_slot=1,
+            menus=function() return MENUS end})
+          B=X4LAN_UI_BUILD_CORE.session{gate=gate,C=C,env=env,log=log,mask=mask,replay=R,own_slot=1,menus=function() return MENUS end,
+            notify=function(text) notices[#notices+1]=text end}
+          PARTS={aa=1,bb=1,cc=1,dd=1}
+          R.frame(49)
+          STEPS={{'ran','SetConstructionSequenceFromConstructionMap task=1 plan=00000000000000ab base=00000000000000aa station=777'},{'done','batch seq=0 records=1'}}
+          DUE={[50]='2:80:aa'};R.frame(50);at_apply=STATION.updatePlan
+          DUE=nil;NOW=10.5;R.frame(51);waiting=STATION.updatePlan
+          PLANNED.fp='00000000000000cc';PLANNED.n=3
+          NOW=11;R.frame(52);taken=STATION.updatePlan
+          -- X4 never takes it: the reload at the limit; a commit X4 refused (task=0): at once
+          STATION.updatePlan=nil
+          STEPS={{'ran','SetConstructionSequenceFromConstructionMap task=1 plan=00000000000000cd base=00000000000000cc station=777'},{'done','batch seq=1 records=1'}}
+          DUE={[60]='2:80:bb'};NOW=20;R.frame(60);limit_wait=STATION.updatePlan
+          DUE=nil;NOW=20+X4LAN_UI_BUILD_CORE.PLAN_SETTLE_LIMIT+0.5;R.frame(61);limit=STATION.updatePlan
+          STATION.updatePlan=nil
+          STEPS={{'ran','SetConstructionSequenceFromConstructionMap task=0 plan=0000000000000000 base=00000000000000cc station=777'},{'done','batch seq=2 records=1'}}
+          DUE={[70]='2:80:cc'};NOW=50;R.frame(70);refused=STATION.updatePlan
+          -- another player's commit of another station leaves this menu alone (no reload, no notice), even with changes
+          STATION.updatePlan=nil;STATION.haschanges=true
+          STEPS={{'ran','SetConstructionSequenceFromConstructionMap task=1 plan=00000000000000ef base=00000000000000ee station=888'},{'done','batch seq=3 records=1'}}
+          DUE={[80]='2:80:dd'};NOW=60;R.frame(80);other=STATION.updatePlan;other_notices=#notices
+        """)
+        self.assertIsNone(g.at_apply)
+        self.assertIsNone(g.waiting)
+        self.assertEqual(g.taken, 11)
+        self.assertIsNone(g.limit_wait)
+        self.assertEqual(g.limit, 20 + lua.eval('X4LAN_UI_BUILD_CORE.PLAN_SETTLE_LIMIT') + 0.5)
+        self.assertEqual(g.refused, 50)
+        self.assertIsNone(g.other)
+        self.assertEqual(g.other_notices, 0)
+        logs = uirep.values(g.logs)
+        self.assertTrue(any('UI_BUILD_PLAN_APPLIED' in x and 'slot=2 station=777 task=1 base=00000000000000aa planned=00000000000000aa/0 map=3 shown=true' in x for x in logs), logs)
+        self.assertTrue(any('UI_MENUS_WAIT' in x and 'name=station_plan_other state=done' in x for x in logs), logs)
+        self.assertTrue(any('UI_MENUS_WAIT' in x and 'name=station_plan_other state=gone' in x for x in logs), logs)
+
+    def test_an_own_confirm_reloads_through_the_shared_menu_wait(self):
+        # the replay core's X4LAN_UI_MENUS wait, opened at the click: the commit of this station lands, then X4 takes it
+        lua, g = lua_client()
+        lua.execute(r"""
+          PLANNED={fp='00000000000000aa',n=0}
+          gate.ui_build_planned=function(id) return PLANNED.fp,PLANNED.n end
+          NOW=10
+          env.getElapsedTime=function() return NOW end
+          env.GetCurRealTime=function() return NOW end
+          STATION={name='StationConfigurationMenu',shown=true,container=make_id('777'),haschanges=true,constructionplan={1,2,3}}
+          MENUS={STATION}
+          local mask=4096+8192+4+128
+          R=X4LAN_UI_REPLAY_CORE.session({gate=gate,C=C,env=env,log=log,mask=mask,slot_ships=function() return SLOT_SHIPS end,own_slot=1,
+            menus=function() return MENUS end})
+          B=X4LAN_UI_BUILD_CORE.session{gate=gate,C=C,env=env,log=log,mask=mask,replay=R,own_slot=1,menus=function() return MENUS end,
+            notify=function(text) notices[#notices+1]=text end}
+          R.frame(49)
+          w=X4LAN_UI_BUILD_CORE.plan_wait(B,STATION);opened=w~=nil
+          PARTS={aa=1}
+          STEPS={{'ran','SetConstructionSequenceFromConstructionMap task=1 plan=00000000000000ab base=00000000000000aa station=777'},{'done','batch seq=0 records=1'}}
+          DUE={[50]='1:80:aa'};R.frame(50);at_apply=STATION.updatePlan
+          DUE=nil;NOW=10.1;R.frame(51);waiting=STATION.updatePlan
+          PLANNED.fp='00000000000000cc';PLANNED.n=3
+          NOW=10.2;R.frame(52);taken=STATION.updatePlan
+        """)
+        self.assertTrue(g.opened)
+        self.assertIsNone(g.at_apply)
+        self.assertIsNone(g.waiting)
+        self.assertAlmostEqual(g.taken, 10.2)
+        logs = uirep.values(g.logs)
+        self.assertTrue(any('UI_MENUS_WAIT' in x and 'name=station_plan state=done ticks=3 landed=1' in x for x in logs), logs)
+        self.assertFalse(any('UI_BUILD_PLAN_SHOWN' in x for x in logs), logs)   # the shared wait, not the menu's own settle
+
     def test_the_script_ops_plan_budget_hire_cancel(self):
         lua, g = lua_client()
         lua.execute(r'''

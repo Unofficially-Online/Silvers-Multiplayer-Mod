@@ -245,7 +245,8 @@ def run(o: ServeOptions, log=print):
                                    remote_slots=tuple(range(1, clients + 1)), bind=o.bind, allow_from=addresses,
                                    adaptive=session.adaptive_window(o.overlay, open_slots),
                                    # a test rig on one PC only (X4LS_NET_DELAY_MS set): a server takes no default delay
-                                   net_delay_ms=session.explicit_net_delay_ms())
+                                   net_delay_ms=session.explicit_net_delay_ms(),
+                                   host_left_s=session.HOST_LEFT_S)   # the game ends with its host (0.26.3)
             command = session.relay_command(play, port, token, run_dir)
             joins = None
             if open_slots:

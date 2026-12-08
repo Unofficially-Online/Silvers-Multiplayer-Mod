@@ -1,0 +1,812 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Test missions (tools/dev/test_missions.py, docs/TEST-MISSIONS.md): small missions of our own, one per mission
+     mechanic, offered to and owned by one chosen player, so that what the stories and generic missions do per player
+     (above all: survive a save and a continue) is tested one mechanic at a time, by script and by hand.
+
+     Test sessions only: the overlay carries this file when the session sets native_gate_test_missions = true
+     (native_gate_players.py); a player's session never has it.
+
+     Each mission waits in the same stock library the real missions wait in, by reference only (ref= a library cue of
+     md.LIB_Generic, which the cadet story's approach steps instantiate too), never a copy of Egosoft's script text.
+     The script's name is not one of ours by the player references' rule (native_gate_player_refs.py OURS: x4lan): a
+     continue judges and repoints its references as it does a story's or a generic mission's.
+
+     How a mission begins (script ops of tools/dev/native_gate_test_missions.lua; a person: the chat's /testmission):
+       tm_offer  ID SLOT TAG [AXIS] [KM]  every client at the same tick signals the galaxy inside slot SLOT's scope
+                                          with the generation open (core S.slot_signal), so this instance is a root
+                                          instance claimed for SLOT (lockstep_mission_owners.h): its frames, its
+                                          children and `player` in them are that player's. It makes an offer
+                                          'X4LAN tm ID TAG SLOT' at the player's ship.
+       tm_accept ID SLOT TAG              the owner's client accepts that offer as the stock briefing does (the
+                                          client actor's 'accept' signal, a replayed click).
+       tm_drive  ID SLOT TAG              what the player does for the running step (fly there: the owner's ship is
+                                          put 300 m off the target or into the area).
+       tm_look   [SLOT]                   every mission (of SLOT, 0 all) writes its state and its references.
+       tm_ping   [SLOT]                   every mission signals its player's object and listens for it on the object
+                                          it holds (an event registered at instantiation).
+     event.param2 = the slot; event.param3 = [ID, TAG, the slot's ship, AXIS, KM, SECONDS].
+
+     Rows (every client the same rows at the same game time; the runner compares them):
+       [X4LAN] TESTMISSION id=<ID> tag=<TAG> slot=<k> state=offered|accepted|step<n>|drive|look|ping|done|failed|refused
+               step=<n> scope=ok|wrong|unnamed refs=<kind>:ok|null|other,... time=<player.age>
+     scope: the frame's player (player.entity) is slot k's own (global.$X4LAN_Players.{k}, named by the probe).
+     refs: what each way of holding the player names now, against the frame's player: var (a variable of the
+     mission's instance), list, table, group, lib (the library ref's $ApproachObject or $TargetObject, the stock
+     default player.entity), cue (a variable naming the step's cue: its state), ping (the last ping's answer by the
+     listener registered on the held object: heard, lost, or - before any ping). -->
+<mdscript name="TestMissions" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
+ <cues>
+  <cue name="Offer" instantiate="true" namespace="this">
+   <conditions><event_object_signalled object="player.galaxy" param="'x4lan_tm_offer'"/></conditions>
+   <actions>
+    <set_value name="$Mission" exact="this"/>
+    <!-- the ids this script knows (an offer of another is refused with a row) -->
+    <set_value name="$Ids" exact="['approach_object', 'approach_area', 'enter_sector', 'quick', 'wait', 'timeout', 'destroy', 'protect', 'chain', 'deploy']"/>
+    <set_value name="$Slot" exact="event.param2"/>
+    <set_value name="$Id" exact="@event.param3.{1}"/>
+    <set_value name="$Tag" exact="@event.param3.{2}"/>
+    <set_value name="$Ship" exact="@event.param3.{3}"/>
+    <set_value name="$Axis" exact="if @event.param3.{4} then event.param3.{4} else '+x'"/>
+    <set_value name="$Km" exact="if @event.param3.{5} ge 2 and @event.param3.{5} le 40 then event.param3.{5} else 8"/>
+    <!-- the timer missions' time (wait, protect, timeout): event.param3.{6} seconds, 90 s by default -->
+    <set_value name="$Secs" exact="(if @event.param3.{6} ge 10 and @event.param3.{6} le 900 then event.param3.{6} else 90) * 1s"/>
+    <debug_text text="'[X4LAN] TESTMISSION_ARGS id=%s tag=%s slot=%s axis=%s km=%s secs=%s time=%s'.[$Id, $Tag, $Slot, $Axis, $Km, $Secs, player.age]"/>
+    <set_value name="$Name" exact="'X4LAN tm ' + $Id + ' ' + $Tag + ' ' + $Slot"/>
+    <set_value name="$Step" exact="0"/>
+    <set_value name="$State" exact="'offered'"/>
+    <set_value name="$Ping" exact="'-'"/>
+    <set_value name="$StepCue" exact="null"/>
+    <set_value name="$Player" exact="null"/>
+    <set_value name="$PlayerList" exact="[]"/>
+    <set_value name="$PlayerTable" exact="table[]"/>
+    <create_group groupname="$PlayerGroup"/>
+    <do_if value="not $Ids.indexof.{$Id} or not @$Ship.isoperational">
+     <set_value name="$State" exact="'refused'"/>
+     <debug_text text="'[X4LAN] TESTMISSION id=%s tag=%s slot=%s state=refused why=%s time=%s'.[$Id, $Tag, $Slot, if not $Ids.indexof.{$Id} then 'unknown_id' else 'no_ship', player.age]"/>
+     <cancel_cue cue="this"/>
+    </do_if>
+    <do_else>
+     <create_cue_actor name="$Client" cue="this">
+      <select faction="faction.argon" race="race.argon"/>
+      <name name="'X4LAN Test Client'"/>
+      <owner exact="faction.argon"/>
+     </create_cue_actor>
+     <create_offer cue="$Mission" actor="$Client" location="$Ship" name="$Name" description="'X4LAN test mission ' + $Id"
+                   difficulty="level.easy" faction="faction.argon" type="missiontype.fight" reward="100Cr">
+      <briefing>
+       <objective step="1" action="objective.flyto" text="'Test: ' + $Id"/>
+      </briefing>
+     </create_offer>
+     <include_actions ref="TM_Row"/>
+    </do_else>
+   </actions>
+   <cues>
+    <!-- The owner's accept (the stock briefing's Accept signals the offer's actor; script op tm_accept does the same). -->
+    <cue name="Accept">
+     <conditions><event_object_signalled object="$Client" param="'accept'"/></conditions>
+     <actions>
+      <create_mission cue="$Mission" offercue="$Mission" name="$Name" description="'X4LAN test mission ' + $Id"
+                      difficulty="level.easy" faction="faction.argon" type="missiontype.fight" reward="100Cr">
+       <briefing>
+        <objective step="1" action="objective.flyto" text="'Test: ' + $Id"/>
+       </briefing>
+      </create_mission>
+      <remove_offer cue="$Mission"/>
+      <!-- the player, held in every way a real mission holds it -->
+      <set_value name="$Player" exact="player.entity"/>
+      <set_value name="$PlayerList" exact="[player.entity]"/>
+      <set_value name="$PlayerTable" exact="table[$player = player.entity]"/>
+      <add_to_group groupname="$PlayerGroup" object="player.entity"/>
+      <set_value name="$OwnerShip" exact="player.ship"/>
+      <set_value name="$Step" exact="1"/>
+      <set_value name="$State" exact="'accepted'"/>
+      <include_actions ref="TM_Row"/>
+     </actions>
+     <cues>
+      <!-- An event registered on the held player object at instantiation (storysat class 2): tm_ping signals the
+           frame's player object; a listener made on an object that a continue took out hears nothing. -->
+      <cue name="PingHeard" instantiate="true">
+       <conditions>
+        <event_object_signalled object="$Player" param="'x4lan_tm_pong'"/>
+        <check_value value="event.param2 == $Mission"/>
+       </conditions>
+       <actions>
+        <set_value name="$Ping" exact="'heard'"/>
+        <set_value name="$State" exact="'ping'"/>
+        <include_actions ref="TM_Row"/>
+       </actions>
+      </cue>
+
+      <!-- approach_object: fly within 1 km of an object (md.LIB_Generic.ApproachObject_Handler, its ApproachObject the
+           stock default player.entity, as the cadet story's satellite and Mars accelerator steps). -->
+      <cue name="M_ApproachObject" onfail="cancel">
+       <conditions><check_value value="$Id == 'approach_object'"/></conditions>
+       <actions>
+        <create_position name="$Here" space="player.zone" object="player.ship"/>
+        <include_actions ref="TM_Place"/>
+        <create_ship name="$Target" macro="macro.ship_arg_s_scout_01_a_macro" zone="player.zone">
+         <owner exact="faction.ownerless"/>
+         <position value="$There"/>
+        </create_ship>
+        <set_value name="$TargetList" exact="[$Target]"/>
+        <set_value name="$TargetTable" exact="table[$target = $Target]"/>
+        <create_group groupname="$TargetGroup"/>
+        <add_to_group groupname="$TargetGroup" object="$Target"/>
+        <set_objective cue="$Mission" step="1" action="objective.flyto" object="$Target" text="'Test: approach the object'"/>
+                <set_value name="$State" exact="'step1'"/>
+        <include_actions ref="TM_Row"/>
+       </actions>
+       <cues>
+        <!-- the step's cue, named once its instance exists (the parent's actions have run) -->
+        <cue name="AO_Step_Named">
+         <delay exact="1s"/>
+         <actions><set_value name="$StepCue" exact="AO_Step"/></actions>
+        </cue>
+        <cue name="AO_Step" ref="md.LIB_Generic.ApproachObject_Handler">
+         <param name="ApproachTarget" value="$Target"/>
+         <param name="ApproachDistance" value="1km"/>
+         <param name="SuccessSignalCue" value="AO_Arrived"/>
+         <param name="FailureSignalCue" value="AO_Lost"/>
+        </cue>
+        <cue name="AO_Arrived">
+         <conditions><event_cue_signalled/></conditions>
+         <actions>
+          <include_actions ref="TM_Done"/>
+         </actions>
+        </cue>
+        <cue name="AO_Lost">
+         <conditions><event_cue_signalled/></conditions>
+         <actions>
+          <set_value name="$Why" exact="'library_failed'"/>
+          <include_actions ref="TM_Failed"/>
+         </actions>
+        </cue>
+       </cues>
+      </cue>
+
+      <!-- approach_area: fly into a 1 km sphere at a place of the sector (md.LIB_Generic.ApproachLocation_Handler,
+           default player.entity; no failure path, as the stock library). -->
+      <cue name="M_ApproachArea" onfail="cancel">
+       <conditions><check_value value="$Id == 'approach_area'"/></conditions>
+       <actions>
+        <set_value name="$Sector" exact="player.sector"/>
+        <create_position name="$Here" space="player.sector" object="player.ship"/>
+        <include_actions ref="TM_Place"/>
+        <set_value name="$Offset" exact="$There"/>
+        <set_objective cue="$Mission" step="1" action="objective.flyto" object="$Sector" offset="$Offset" radius="1km" text="'Test: fly into the area'"/>
+                <set_value name="$State" exact="'step1'"/>
+        <include_actions ref="TM_Row"/>
+       </actions>
+       <cues>
+        <!-- the step's cue, named once its instance exists (the parent's actions have run) -->
+        <cue name="AA_Step_Named">
+         <delay exact="1s"/>
+         <actions><set_value name="$StepCue" exact="AA_Step"/></actions>
+        </cue>
+        <cue name="AA_Step" ref="md.LIB_Generic.ApproachLocation_Handler">
+         <param name="ApproachSector" value="$Sector"/>
+         <param name="ApproachOffset" value="$Offset"/>
+         <param name="ApproachDistance" value="1km"/>
+         <param name="SuccessSignalCue" value="AA_Arrived"/>
+        </cue>
+        <cue name="AA_Arrived">
+         <conditions><event_cue_signalled/></conditions>
+         <actions>
+          <include_actions ref="TM_Done"/>
+         </actions>
+        </cue>
+       </cues>
+      </cue>
+
+      <!-- enter_sector: be in another sector (md.LIB_Generic.ReachedSector, its TargetObject the stock default
+           player.entity: it waits for the object's sector change, an event registered on the held object). The
+           sector is the one next to the player's (its first gate's destination); tm_drive puts the ship there. -->
+      <cue name="M_EnterSector" onfail="cancel">
+       <conditions><check_value value="$Id == 'enter_sector'"/></conditions>
+       <actions>
+        <set_value name="$Sector" exact="null"/>
+        <!-- the sector the offer named (a sector macro in place of the axis), else the first gate's other side -->
+        <do_if value="@macro.{$Axis}">
+         <find_sector name="$Sector" macro="macro.{$Axis}"/>
+        </do_if>
+        <find_gate name="$Gates" space="player.sector" active="true" multiple="true"/>
+        <do_all exact="$Gates.count" counter="$I">
+         <do_if value="not $Sector and @$Gates.{$I}.destination.sector.exists and $Gates.{$I}.destination.sector != player.sector">
+          <set_value name="$Sector" exact="$Gates.{$I}.destination.sector"/>
+         </do_if>
+        </do_all>
+        <do_if value="not $Sector">
+         <set_value name="$Why" exact="'no_gate'"/>
+         <include_actions ref="TM_Failed"/>
+        </do_if>
+        <do_else>
+         <set_objective cue="$Mission" step="1" action="objective.flyto" object="$Sector" text="'Test: enter the sector'"/>
+                  <set_value name="$State" exact="'step1'"/>
+         <include_actions ref="TM_Row"/>
+        </do_else>
+       </actions>
+       <cues>
+        <!-- the step's cue, named once its instance exists (the parent's actions have run) -->
+        <cue name="ES_Step_Named">
+         <delay exact="1s"/>
+         <actions><set_value name="$StepCue" exact="ES_Step"/></actions>
+        </cue>
+        <cue name="ES_Step" ref="md.LIB_Generic.ReachedSector">
+         <param name="TargetSector" value="$Sector"/>
+         <param name="SuccessSignalCue" value="ES_Arrived"/>
+         <param name="FailureSignalCue" value="ES_Lost"/>
+        </cue>
+        <cue name="ES_Arrived">
+         <conditions><event_cue_signalled/></conditions>
+         <actions>
+          <include_actions ref="TM_Done"/>
+         </actions>
+        </cue>
+        <cue name="ES_Lost">
+         <conditions><event_cue_signalled/></conditions>
+         <actions>
+          <set_value name="$Why" exact="'library_failed'"/>
+          <include_actions ref="TM_Failed"/>
+         </actions>
+        </cue>
+       </cues>
+      </cue>
+
+      <!-- wait: a step that waits 90 s of game time (a delay; a save and a continue in the middle keep it pending). -->
+      <cue name="M_Wait" onfail="cancel">
+       <conditions><check_value value="$Id == 'wait'"/></conditions>
+       <actions>
+        <set_objective cue="$Mission" step="1" action="objective.wait" text="'Test: wait'"/>
+        <set_value name="$State" exact="'step1'"/>
+        <include_actions ref="TM_Row"/>
+       </actions>
+       <cues>
+        <cue name="W_End">
+         <delay exact="$Secs"/>
+         <actions>
+          <include_actions ref="TM_Done"/>
+         </actions>
+        </cue>
+       </cues>
+      </cue>
+
+      <!-- timeout: a mission with a time limit (update_mission endtime: the HUD's countdown) that the player does not
+           meet: it fails at the limit, 90 s after the accept (expected: state=failed why=timeout). -->
+      <cue name="M_Timeout" onfail="cancel">
+       <conditions><check_value value="$Id == 'timeout'"/></conditions>
+       <actions>
+        <update_mission cue="$Mission" endtime="player.age + $Secs"/>
+        <set_objective cue="$Mission" step="1" action="objective.wait" text="'Test: the time runs out'"/>
+        <set_value name="$State" exact="'step1'"/>
+        <include_actions ref="TM_Row"/>
+       </actions>
+       <cues>
+        <cue name="T_End">
+         <delay exact="$Secs"/>
+         <actions>
+          <set_value name="$Why" exact="'timeout'"/>
+          <include_actions ref="TM_Failed"/>
+         </actions>
+        </cue>
+       </cues>
+      </cue>
+
+      <!-- destroy: an object 8 km off must be destroyed (a listener on the object, event_object_destroyed, made at the
+           accept; tm_drive destroys it). The killer is named in the row. -->
+      <cue name="M_Destroy" onfail="cancel">
+       <conditions><check_value value="$Id == 'destroy'"/></conditions>
+       <actions>
+        <create_position name="$Here" space="player.zone" object="player.ship"/>
+        <include_actions ref="TM_Place"/>
+        <create_ship name="$Target" macro="macro.ship_arg_s_scout_01_a_macro" zone="player.zone">
+         <owner exact="faction.ownerless"/>
+         <position value="$There"/>
+        </create_ship>
+        <set_objective cue="$Mission" step="1" action="objective.destroy" object="$Target" text="'Test: destroy the object'"/>
+        <set_value name="$State" exact="'step1'"/>
+        <include_actions ref="TM_Row"/>
+       </actions>
+       <cues>
+        <cue name="D_Destroyed">
+         <conditions><event_object_destroyed object="$Target"/></conditions>
+         <actions>
+          <debug_text text="'[X4LAN] TESTMISSION id=%s tag=%s slot=%s state=destroyed killer=%s time=%s'.[$Id, $Tag, $Slot, @event.param.idcode, player.age]"/>
+          <include_actions ref="TM_Done"/>
+         </actions>
+        </cue>
+       </cues>
+      </cue>
+
+      <!-- protect: an object 8 km off must not be destroyed for 90 s (a listener on the object fails the mission). -->
+      <cue name="M_Protect" onfail="cancel">
+       <conditions><check_value value="$Id == 'protect'"/></conditions>
+       <actions>
+        <create_position name="$Here" space="player.zone" object="player.ship"/>
+        <include_actions ref="TM_Place"/>
+        <create_ship name="$Target" macro="macro.ship_arg_s_scout_01_a_macro" zone="player.zone">
+         <owner exact="faction.ownerless"/>
+         <position value="$There"/>
+        </create_ship>
+        <set_objective cue="$Mission" step="1" action="objective.protect" object="$Target" text="'Test: protect the object'"/>
+        <set_value name="$State" exact="'step1'"/>
+        <include_actions ref="TM_Row"/>
+       </actions>
+       <cues>
+        <cue name="P_Lost">
+         <conditions><event_object_destroyed object="$Target"/></conditions>
+         <actions>
+          <set_value name="$Why" exact="'target_destroyed'"/>
+          <include_actions ref="TM_Failed"/>
+         </actions>
+        </cue>
+        <cue name="P_Held">
+         <delay exact="$Secs"/>
+         <actions>
+          <include_actions ref="TM_Done"/>
+         </actions>
+        </cue>
+       </cues>
+      </cue>
+
+      <!-- chain: a briefing of two steps, the guidance to each, a reward: approach an object (ApproachObject_Handler),
+           then fly into an area 8 km beyond it (ApproachLocation_Handler); tm_drive does the running step. -->
+      <cue name="M_Chain" onfail="cancel">
+       <conditions><check_value value="$Id == 'chain'"/></conditions>
+       <actions>
+        <update_mission cue="$Mission">
+         <briefing>
+          <objective step="1" action="objective.flyto" text="'Test: approach the object'"/>
+          <objective step="2" action="objective.flyto" text="'Test: fly into the area beyond it'"/>
+         </briefing>
+        </update_mission>
+        <create_position name="$Here" space="player.zone" object="player.ship"/>
+        <include_actions ref="TM_Place"/>
+        <create_ship name="$Target" macro="macro.ship_arg_s_scout_01_a_macro" zone="player.zone">
+         <owner exact="faction.ownerless"/>
+         <position value="$There"/>
+        </create_ship>
+        <set_value name="$Sector" exact="player.sector"/>
+        <create_position name="$Here" space="player.sector" object="$Target"/>
+        <include_actions ref="TM_Place"/>
+        <set_value name="$Offset" exact="$There"/>
+        <set_objective cue="$Mission" step="1" action="objective.flyto" object="$Target" text="'Test: approach the object'"/>
+                <set_value name="$State" exact="'step1'"/>
+        <include_actions ref="TM_Row"/>
+       </actions>
+       <cues>
+        <!-- the step's cue, named once its instance exists (the parent's actions have run) -->
+        <cue name="C_Step1_Named">
+         <delay exact="1s"/>
+         <actions><set_value name="$StepCue" exact="C_Step1"/></actions>
+        </cue>
+        <cue name="C_Step1" ref="md.LIB_Generic.ApproachObject_Handler">
+         <param name="ApproachTarget" value="$Target"/>
+         <param name="ApproachDistance" value="1km"/>
+         <param name="SuccessSignalCue" value="C_Step1_Done"/>
+         <param name="FailureSignalCue" value="C_Lost"/>
+        </cue>
+        <cue name="C_Lost">
+         <conditions><event_cue_signalled/></conditions>
+         <actions>
+          <set_value name="$Why" exact="'library_failed'"/>
+          <include_actions ref="TM_Failed"/>
+         </actions>
+        </cue>
+        <cue name="C_Step1_Done">
+         <conditions><event_cue_signalled/></conditions>
+         <actions>
+          <set_value name="$Step" exact="2"/>
+          <set_objective cue="$Mission" step="2" action="objective.flyto" object="$Sector" offset="$Offset" radius="1km" text="'Test: fly into the area beyond it'"/>
+                    <set_value name="$State" exact="'step2'"/>
+          <include_actions ref="TM_Row"/>
+         </actions>
+         <cues>
+          <cue name="C_Step2_Named">
+           <delay exact="1s"/>
+           <actions><set_value name="$StepCue" exact="C_Step2"/></actions>
+          </cue>
+          <cue name="C_Step2" ref="md.LIB_Generic.ApproachLocation_Handler">
+           <param name="ApproachSector" value="$Sector"/>
+           <param name="ApproachOffset" value="$Offset"/>
+           <param name="ApproachDistance" value="1km"/>
+           <param name="SuccessSignalCue" value="C_Done"/>
+          </cue>
+          <cue name="C_Done">
+           <conditions><event_cue_signalled/></conditions>
+           <actions>
+            <reward_player money="1000Cr"/>
+            <include_actions ref="TM_Done"/>
+           </actions>
+          </cue>
+         </cues>
+        </cue>
+       </cues>
+      </cue>
+
+      <!-- deploy: launch a satellite within 20 km of where the player's ship was at the accept (md.RML_DeployInPlace,
+           the generic missions' library: it counts the player's launched deployables). tm_drive puts the ship back at
+           that place; the plan then stocks a satellite (launch_stock) and the owner's client launches it as the ship
+           menu does (launch satellite). The library's end value: positive is done, else failed. -->
+      <cue name="M_Deploy" onfail="cancel">
+       <conditions><check_value value="$Id == 'deploy'"/></conditions>
+       <actions>
+        <set_value name="$Sector" exact="player.sector"/>
+        <create_position name="$Here" space="player.sector" object="player.ship"/>
+        <include_actions ref="TM_Place"/>
+        <set_value name="$Spot" exact="$There"/>
+        <set_value name="$State" exact="'step1'"/>
+        <include_actions ref="TM_Row"/>
+       </actions>
+       <cues>
+        <cue name="DP_Step_Named">
+         <delay exact="1s"/>
+         <actions><set_value name="$StepCue" exact="DP_Step"/></actions>
+        </cue>
+        <cue name="DP_Step" ref="md.RML_DeployInPlace.DeployInPlace">
+         <param name="MissionCue" value="$Mission"/>
+         <param name="EndSignalCue" value="DP_End"/>
+         <param name="ObjectiveText" value="'Test: launch a satellite'"/>
+         <param name="ObjectiveText_Plural" value="'Test: launch satellites'"/>
+         <param name="ObjectiveText_InRange" value="'Test: launch a satellite here'"/>
+         <param name="ObjectiveText_InRange_Plural" value="'Test: launch satellites here'"/>
+         <param name="TargetSector" value="$Sector"/>
+         <param name="TargetOffset" value="$Spot"/>
+         <param name="TargetRadius" value="5km"/>
+         <param name="TargetCount" value="1"/>
+         <param name="DeployableCategory" value="deployablecategory.satellite"/>
+        </cue>
+        <cue name="DP_End">
+         <conditions><event_cue_signalled/></conditions>
+         <actions>
+          <debug_text text="'[X4LAN] TESTMISSION id=%s tag=%s slot=%s state=library_end value=%s text=%s time=%s'.[$Id, $Tag, $Slot, @this.$EndFeedbackValue, @this.$EndFeedbackText, player.age]"/>
+          <do_if value="@this.$EndFeedbackValue gt 0">
+           <include_actions ref="TM_Done"/>
+          </do_if>
+          <do_else>
+           <set_value name="$Why" exact="'library_' + @this.$EndFeedbackValue"/>
+           <include_actions ref="TM_Failed"/>
+          </do_else>
+         </actions>
+        </cue>
+       </cues>
+      </cue>
+
+      <!-- quick: a short mission that completes by itself 5 s after the accept, with the stock end (remove_mission
+           completed, activate next). X4's mission manager then makes the next mission of its list active, which may be
+           another player's (storysat class 1, the 7 Dec hand test): the runner reads every client's active mission
+           (tm_active) after it, and again after a save and a continue. -->
+      <cue name="M_Quick" onfail="cancel">
+       <conditions><check_value value="$Id == 'quick'"/></conditions>
+       <actions>
+        <set_objective cue="$Mission" step="1" action="objective.flyto" object="player.ship" text="'Test: wait'"/>
+        <set_value name="$State" exact="'step1'"/>
+        <include_actions ref="TM_Row"/>
+       </actions>
+       <cues>
+        <cue name="Q_End">
+         <delay exact="5s"/>
+         <actions>
+          <include_actions ref="TM_Done"/>
+         </actions>
+        </cue>
+       </cues>
+      </cue>
+     </cues>
+    </cue>
+
+    <!-- tm_drive: what the player does for the running step, in the owner's frame (the instance is the owner's). -->
+    <cue name="Drive" instantiate="true">
+     <conditions>
+      <event_object_signalled object="player.galaxy" param="'x4lan_tm_drive'"/>
+      <check_value value="event.param2 == $Slot and @event.param3.{1} == $Id and @event.param3.{2} == $Tag"/>
+     </conditions>
+     <actions>
+      <set_value name="$Was" exact="'-'"/>
+      <do_if value="($Step != 1 and $Step != 2) or not @player.ship.isoperational">
+       <set_value name="$Was" exact="'not_running'"/>
+      </do_if>
+      <do_elseif value="$Id == 'deploy' and @$Sector.exists">
+       <warp object="player.ship" sector="$Sector">
+        <position x="$Spot.x" y="$Spot.y + 200m" z="$Spot.z"/>
+       </warp>
+       <set_value name="$Was" exact="'spot'"/>
+      </do_elseif>
+      <do_elseif value="$Id == 'destroy' and @$Target.exists">
+       <destroy_object object="$Target" explosion="true"/>
+       <set_value name="$Was" exact="'destroyed'"/>
+      </do_elseif>
+      <do_elseif value="$Id == 'chain' and $Step == 1 and @$Target.exists">
+       <warp object="player.ship" zone="$Target.zone">
+        <position object="$Target" x="300m"/>
+       </warp>
+       <set_value name="$Was" exact="'object'"/>
+      </do_elseif>
+      <do_elseif value="$Id == 'chain' and $Step == 2 and @$Sector.exists">
+       <warp object="player.ship" sector="$Sector">
+        <position x="$Offset.x + 300m" y="$Offset.y" z="$Offset.z"/>
+       </warp>
+       <set_value name="$Was" exact="'area'"/>
+      </do_elseif>
+      <do_elseif value="$Id == 'approach_object' and @$Target.exists">
+       <warp object="player.ship" zone="$Target.zone">
+        <position object="$Target" x="300m"/>
+       </warp>
+       <set_value name="$Was" exact="'object'"/>
+      </do_elseif>
+      <do_elseif value="$Id == 'approach_area' and @$Sector.exists">
+       <warp object="player.ship" sector="$Sector">
+        <position x="$Offset.x + 300m" y="$Offset.y" z="$Offset.z"/>
+       </warp>
+       <set_value name="$Was" exact="'area'"/>
+      </do_elseif>
+      <do_elseif value="$Id == 'enter_sector' and @$Sector.exists">
+       <warp object="player.ship" sector="$Sector">
+        <position x="0m" y="8km" z="0m"/>
+       </warp>
+       <set_value name="$Was" exact="'sector'"/>
+      </do_elseif>
+      <set_value name="$State" exact="'drive'"/>
+      <debug_text text="'[X4LAN] TESTMISSION id=%s tag=%s slot=%s state=drive step=%s to=%s ship=%s own_ship=%s time=%s'.[$Id, $Tag, $Slot, $Step, $Was, @player.ship.idcode, @player.ship == @$OwnerShip, player.age]"/>
+     </actions>
+    </cue>
+
+    <!-- tm_look: state and references (slot 0: every mission). -->
+    <cue name="Look" instantiate="true">
+     <conditions>
+      <event_object_signalled object="player.galaxy" param="'x4lan_tm_look'"/>
+      <check_value value="event.param2 == 0 or event.param2 == $Slot"/>
+     </conditions>
+     <actions>
+      <set_value name="$Old" exact="$State"/>
+      <set_value name="$State" exact="'look'"/>
+      <include_actions ref="TM_Row"/>
+      <set_value name="$State" exact="$Old"/>
+     </actions>
+    </cue>
+
+    <!-- tm_ping: the frame's player object is signalled; PingHeard (registered on the held object) answers. A ping
+         unanswered by the next look is 'lost'. -->
+    <cue name="Ping" instantiate="true">
+     <conditions>
+      <event_object_signalled object="player.galaxy" param="'x4lan_tm_ping'"/>
+      <check_value value="(event.param2 == 0 or event.param2 == $Slot) and ($Step == 1 or $Step == 2)"/>
+     </conditions>
+     <actions>
+      <set_value name="$Ping" exact="'lost'"/>
+      <signal_objects object="player.entity" param="'x4lan_tm_pong'" param2="$Mission"/>
+     </actions>
+    </cue>
+   </cues>
+  </cue>
+
+  <!-- shared_approach (storysat class 3, the user's "gate mission"): a step NOBODY owns, as a stock script's cue made at
+       the game's start or in a shared prelude: made in the probe's own frame (no slot's scope, so `player` there is
+       player 1), with its target near slot k's ship. It waits two ways, as the stock steps do: (a) the library with its
+       default player.entity (player 1's object, kept), (b) a poll of player.sector and player.entity.distanceto every
+       2 s (outside every scope: player 1's). tm_drive puts slot k's ship there while player 1 is far away. The coop
+       decision ("any player of the group advances a shared step") wants it done ONCE, its actions in the arriving
+       player's scope (who=k); rows say what fired, for whom, and how often.
+       event.param2 = slot k (whose ship the target lies near), event.param3 = [ID, TAG, slot k's ship, AXIS, KM]. -->
+  <cue name="Shared" instantiate="true" namespace="this">
+   <conditions><event_object_signalled object="player.galaxy" param="'x4lan_tm_shared'"/></conditions>
+   <actions>
+    <set_value name="$Mission" exact="this"/>
+    <set_value name="$Slot" exact="event.param2"/>
+    <set_value name="$Id" exact="'shared_approach'"/>
+    <set_value name="$Tag" exact="@event.param3.{2}"/>
+    <set_value name="$Ship" exact="@event.param3.{3}"/>
+    <set_value name="$Axis" exact="if @event.param3.{4} then event.param3.{4} else '+x'"/>
+    <set_value name="$Km" exact="if @event.param3.{5} ge 2 and @event.param3.{5} le 40 then event.param3.{5} else 8"/>
+    <set_value name="$Fired" exact="0"/>
+    <set_value name="$Step" exact="1"/>
+    <set_value name="$Holder" exact="player.entity"/>
+    <do_if value="not @$Ship.isoperational">
+     <debug_text text="'[X4LAN] TESTMISSION id=%s tag=%s slot=%s state=refused why=no_ship time=%s'.[$Id, $Tag, $Slot, player.age]"/>
+     <cancel_cue cue="this"/>
+    </do_if>
+    <do_else>
+     <create_position name="$Here" space="$Ship.zone" object="$Ship"/>
+     <include_actions ref="TM_Place"/>
+     <create_ship name="$Target" macro="macro.ship_arg_s_scout_01_a_macro" zone="$Ship.zone">
+      <owner exact="faction.ownerless"/>
+      <position value="$There"/>
+     </create_ship>
+     <debug_text text="'[X4LAN] TESTMISSION id=%s tag=%s slot=%s state=step1 step=1 holder=%s holder_slot=%s time=%s'.[$Id, $Tag, $Slot, $Holder, @global.$X4LAN_Players.indexof.{$Holder}, player.age]"/>
+    </do_else>
+   </actions>
+   <cues>
+    <cue name="S_Lib" ref="md.LIB_Generic.ApproachObject_Handler">
+     <param name="ApproachTarget" value="$Target"/>
+     <param name="ApproachDistance" value="1km"/>
+     <param name="SuccessSignalCue" value="S_Fired"/>
+    </cue>
+    <cue name="S_Poll" checkinterval="2s">
+     <conditions>
+      <check_value value="@$Target.exists and player.sector == $Target.sector and player.entity.distanceto.{$Target} lt 1km"/>
+     </conditions>
+     <actions>
+      <set_value name="$Via" exact="'poll'"/>
+      <include_actions ref="TM_SharedFired"/>
+     </actions>
+    </cue>
+    <cue name="S_Fired">
+     <conditions><event_cue_signalled/></conditions>
+     <actions>
+      <set_value name="$Via" exact="'lib'"/>
+      <include_actions ref="TM_SharedFired"/>
+     </actions>
+    </cue>
+    <cue name="S_Drive" instantiate="true">
+     <conditions>
+      <event_object_signalled object="player.galaxy" param="'x4lan_tm_drive'"/>
+      <check_value value="event.param2 == $Slot and @event.param3.{1} == $Id and @event.param3.{2} == $Tag"/>
+     </conditions>
+     <actions>
+      <set_value name="$Mover" exact="$Ship"/>
+      <do_if value="@$Mover.isoperational and @$Target.exists">
+       <warp object="$Mover" zone="$Target.zone">
+        <position object="$Target" x="300m"/>
+       </warp>
+      </do_if>
+      <debug_text text="'[X4LAN] TESTMISSION id=%s tag=%s slot=%s state=drive step=%s to=object ship=%s time=%s'.[$Id, $Tag, $Slot, $Step, @$Mover.idcode, player.age]"/>
+     </actions>
+    </cue>
+    <cue name="S_Look" instantiate="true">
+     <conditions>
+      <event_object_signalled object="player.galaxy" param="'x4lan_tm_look'"/>
+      <check_value value="event.param2 == 0 or event.param2 == $Slot"/>
+     </conditions>
+     <actions>
+      <debug_text text="'[X4LAN] TESTMISSION id=%s tag=%s slot=%s state=look step=%s fired=%s holder=%s lib=%s time=%s'.[$Id, $Tag, $Slot, $Step, $Fired, @$Holder, @S_Lib.$ApproachObject, player.age]"/>
+     </actions>
+    </cue>
+    <!-- the step's end, 20 s after the first firing (a second firing meanwhile is counted) -->
+    <cue name="S_End">
+     <conditions><check_value value="$Fired gt 0"/></conditions>
+     <delay exact="20s"/>
+     <actions>
+      <debug_text text="'[X4LAN] TESTMISSION id=%s tag=%s slot=%s state=%s step=%s fired=%s time=%s'.[$Id, $Tag, $Slot, if $Fired == 1 then 'done' else 'failed why=fired_' + $Fired, $Step, $Fired, player.age]"/>
+      <do_if value="@$Target.exists">
+       <destroy_object object="$Target" explosion="false"/>
+      </do_if>
+      <cancel_cue cue="$Mission"/>
+     </actions>
+    </cue>
+   </cues>
+  </cue>
+  <library name="TM_SharedFired" purpose="include_actions">
+   <actions>
+    <set_value name="$Fired" exact="$Fired + 1"/>
+    <set_value name="$Who" exact="@global.$X4LAN_Players.indexof.{player.entity}"/>
+    <debug_text text="'[X4LAN] TESTMISSION id=%s tag=%s slot=%s state=fired via=%s n=%s who=%s player=%s time=%s'.[$Id, $Tag, $Slot, $Via, $Fired, $Who, player.entity, player.age]"/>
+   </actions>
+  </library>
+
+  <!-- By hand (the chat's /testmission, native_gate_test_missions.lua): a person's click, run on every client at its
+       apply tick, becomes the script ops' galaxy signal. An offer made so is nobody's until its player accepts it. -->
+  <cue name="Hand" instantiate="true">
+   <conditions><event_ui_triggered screen="'X4LAN_TestMissions'"/></conditions>
+   <actions>
+    <set_value name="$P" exact="event.param3"/>
+    <do_if value="event.param2 == 'Offer'">
+     <signal_objects object="player.galaxy" param="'x4lan_tm_offer'" param2="$P.$slot" param3="[$P.$id, $P.$tag, $P.$ship, $P.$axis, $P.$km]"/>
+    </do_if>
+    <do_elseif value="event.param2 == 'Drive'">
+     <signal_objects object="player.galaxy" param="'x4lan_tm_drive'" param2="$P.$slot" param3="[$P.$id, $P.$tag]"/>
+    </do_elseif>
+    <do_elseif value="event.param2 == 'Look'">
+     <signal_objects object="player.galaxy" param="'x4lan_tm_look'" param2="$P.$slot" param3="[]"/>
+    </do_elseif>
+    <do_elseif value="event.param2 == 'Ping'">
+     <signal_objects object="player.galaxy" param="'x4lan_tm_ping'" param2="$P.$slot" param3="[]"/>
+    </do_elseif>
+    <debug_text text="'[X4LAN] TESTMISSION_HAND what=%s slot=%s id=%s tag=%s time=%s'.[event.param2, @$P.$slot, @$P.$id, @$P.$tag, player.age]"/>
+   </actions>
+  </cue>
+
+  <!-- The target place of a mission: $Here (a position in the space the caller named) moved $Km km along $Axis. -->
+  <library name="TM_Place" purpose="include_actions">
+   <actions>
+    <set_value name="$D" exact="$Km * 1km"/>
+    <do_if value="$Axis == '-x'">
+     <create_position name="$There" x="$Here.x - $D" y="$Here.y" z="$Here.z"/>
+    </do_if>
+    <do_elseif value="$Axis == '+z'">
+     <create_position name="$There" x="$Here.x" y="$Here.y" z="$Here.z + $D"/>
+    </do_elseif>
+    <do_elseif value="$Axis == '-z'">
+     <create_position name="$There" x="$Here.x" y="$Here.y" z="$Here.z - $D"/>
+    </do_elseif>
+    <do_elseif value="$Axis == '+y'">
+     <create_position name="$There" x="$Here.x" y="$Here.y + $D" z="$Here.z"/>
+    </do_elseif>
+    <do_elseif value="$Axis == '-y'">
+     <create_position name="$There" x="$Here.x" y="$Here.y - $D" z="$Here.z"/>
+    </do_elseif>
+    <do_else>
+     <create_position name="$There" x="$Here.x + $D" y="$Here.y" z="$Here.z"/>
+    </do_else>
+   </actions>
+  </library>
+
+  <!-- The references to the player, judged in the current frame (the owner's): $Refs. -->
+  <library name="TM_Refs" purpose="include_actions">
+   <actions>
+    <set_value name="$Me" exact="player.entity"/>
+    <set_value name="$V" exact="$Player"/>
+    <include_actions ref="TM_Judge"/>
+    <set_value name="$Refs" exact="'var:' + $J"/>
+    <set_value name="$V" exact="@$PlayerList.{1}"/>
+    <include_actions ref="TM_Judge"/>
+    <set_value name="$Refs" exact="$Refs + ',list:' + $J"/>
+    <set_value name="$V" exact="@$PlayerTable.$player"/>
+    <include_actions ref="TM_Judge"/>
+    <set_value name="$Refs" exact="$Refs + ',table:' + $J"/>
+    <set_value name="$V" exact="if $PlayerGroup.count gt 0 then $PlayerGroup.{1} else null"/>
+    <include_actions ref="TM_Judge"/>
+    <set_value name="$Refs" exact="$Refs + ',group:' + $J"/>
+    <set_value name="$V" exact="null"/>
+    <set_value name="$J" exact="'-'"/>
+    <do_if value="typeof $StepCue == datatype.cue">
+     <do_if value="@$StepCue.$ApproachObject">
+      <set_value name="$V" exact="$StepCue.$ApproachObject"/>
+      <include_actions ref="TM_Judge"/>
+     </do_if>
+     <do_elseif value="@$StepCue.$TargetObject">
+      <set_value name="$V" exact="$StepCue.$TargetObject"/>
+      <include_actions ref="TM_Judge"/>
+     </do_elseif>
+     <do_else>
+      <set_value name="$J" exact="'null'"/>
+     </do_else>
+    </do_if>
+    <set_value name="$Refs" exact="$Refs + ',lib:' + $J"/>
+    <set_value name="$Refs" exact="$Refs + ',cue:' + (if typeof $StepCue == datatype.cue then (if $StepCue.state == cuestate.cancelled then 'cancelled' else (if $StepCue.state == cuestate.complete then 'complete' else 'alive')) else (if $StepCue then 'other' else '-'))"/>
+    <set_value name="$Refs" exact="$Refs + ',ping:' + $Ping"/>
+    <remove_value name="$Me"/>
+    <remove_value name="$V"/>
+   </actions>
+  </library>
+  <library name="TM_Judge" purpose="include_actions">
+   <actions>
+    <set_value name="$J" exact="if $V == $Me and @$V.exists then 'ok' else (if @$V.exists then 'other' else 'null')"/>
+   </actions>
+  </library>
+
+  <!-- The row of the mission's state ($State), with its scope and references. -->
+  <library name="TM_Row" purpose="include_actions">
+   <actions>
+    <set_value name="$Scope" exact="if not @global.$X4LAN_Players.{$Slot}.exists then 'unnamed' else (if global.$X4LAN_Players.{$Slot} == player.entity then 'ok' else 'wrong')"/>
+    <include_actions ref="TM_Refs"/>
+    <debug_text text="'[X4LAN] TESTMISSION id=%s tag=%s slot=%s state=%s step=%s scope=%s refs=%s time=%s'.[$Id, $Tag, $Slot, $State, $Step, $Scope, $Refs, player.age]"/>
+   </actions>
+  </library>
+
+  <!-- The step's success: the mission completes (the stock end: the next mission active) and the instance ends. -->
+  <library name="TM_Done" purpose="include_actions">
+   <actions>
+    <set_value name="$State" exact="'done'"/>
+    <include_actions ref="TM_Row"/>
+    <set_value name="$Step" exact="'done'"/>
+    <remove_mission cue="$Mission" type="completed" activate="next"/>
+    <do_if value="@$Target.exists">
+     <destroy_object object="$Target" explosion="false"/>
+    </do_if>
+    <cancel_cue cue="$Mission"/>
+   </actions>
+  </library>
+  <library name="TM_Failed" purpose="include_actions">
+   <actions>
+    <set_value name="$State" exact="'failed'"/>
+    <debug_text text="'[X4LAN] TESTMISSION id=%s tag=%s slot=%s state=failed why=%s step=%s time=%s'.[$Id, $Tag, $Slot, $Why, $Step, player.age]"/>
+    <include_actions ref="TM_Row"/>
+    <set_value name="$Step" exact="'failed'"/>
+    <remove_mission cue="$Mission" type="failed" activate="next"/>
+    <do_if value="@$Target.exists">
+     <destroy_object object="$Target" explosion="false"/>
+    </do_if>
+    <cancel_cue cue="$Mission"/>
+   </actions>
+  </library>
+ </cues>
+</mdscript>

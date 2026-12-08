@@ -42,8 +42,9 @@ class MasterError(Exception):
 class FakeMaster:
     """The master's state: games, files, players, the start. One per test; MasterClient objects talk to it."""
 
-    def __init__(self, reachable=True):
+    def __init__(self, reachable=True, older=False):
         self.reachable = reachable
+        self.older = older   # a master before 7 Dec (no host_slot)
         self.games = {}
         self.calls = []
         self.lock = threading.Lock()
@@ -83,18 +84,26 @@ class FakeMaster:
         return ('master.example.org', 47101)
 
     def api_create_game(self, name, public, release, players_max, session_sha256, open_slots=(), want='auto', direct=None, lan=None,
-                        gamestart='', adaptive=False, pings=None, slot_keys=None, host_starts=False):
+                        gamestart='', adaptive=False, pings=None, slot_keys=None, host_starts=False, host_slot=None):
         game_id = 'g' + secrets.token_hex(3)
         code = 'K7QX-3FNA' if not self.games else 'M8RT-5HJK'
         self.games[game_id] = {'game_id': game_id, 'name': name, 'public': public, 'release': release,
                                'players_max': players_max, 'session_sha256': session_sha256, 'want': want,
                                'direct': direct, 'lan': lan, 'code': code, 'secret': secrets.token_hex(16),
                                'host_ticket': secrets.token_hex(16), 'files': {}, 'state': 'lobby', 'stamp': 1,
-                               'players': [{'slot': 1, 'ready': True, 'host': True}], 'tickets': {}, 'start': None,
+                               'players': [{'slot': host_slot or 1, 'ready': True, 'host': True}], 'tickets': {}, 'start': None,
+                               'slot_keys': {int(k): v for k, v in (slot_keys or {}).items()},
                                'open_slots': tuple(open_slots), 'send_join': [], 'gamestart': gamestart,
                                'adaptive': adaptive, 'pings': pings, 'host_starts': host_starts, 'away': []}
         game = self.games[game_id]
-        return {'game_id': game_id, 'code': code, 'secret': game['secret'], 'host_ticket': game['host_ticket'], 'slot': 1}
+        if self.older and host_slot:   # a master before 7 Dec: slot_keys of slots 2..N, the host in slot 1, no host_slot
+            if any(int(k) == 1 for k in (slot_keys or {})):
+                del self.games[game_id]
+                raise MasterError('bad_request', 'slot_keys: slots 2..3', 400)
+            game['players'][0]['slot'] = 1
+            return {'game_id': game_id, 'code': code, 'secret': game['secret'], 'host_ticket': game['host_ticket'], 'slot': 1}
+        return {'game_id': game_id, 'code': code, 'secret': game['secret'], 'host_ticket': game['host_ticket'],
+                'slot': host_slot or 1, 'host_slot': host_slot or 1}
 
     def api_upload(self, game_id, secret, name, path):
         game = self.games[game_id]
@@ -135,7 +144,7 @@ class FakeMaster:
                 return answer
         raise MasterError('unknown', 'no game has this code', 404)
 
-    def api_join(self, game_id, release, code=None):
+    def api_join(self, game_id, release, code=None, name_key=None):
         game = self.games.get(game_id)
         if game is None:
             raise MasterError('unknown', 'no such game', 404)
@@ -144,7 +153,7 @@ class FakeMaster:
         free = self.free_slots(game)
         if not free:
             raise MasterError('full', 'the game is full', 409)
-        slot = free[0]
+        slot = next((k for k in free if name_key and game.get('slot_keys', {}).get(k) == name_key), free[0])
         ticket = secrets.token_hex(16)
         game['tickets'][ticket] = slot
         game['players'].append({'slot': slot, 'ready': False, 'host': False})
@@ -190,9 +199,10 @@ class FakeMaster:
         game['stamp'] += 1
         return {}
 
-    def api_start(self, game_id, secret):
+    def api_start(self, game_id, secret, stand_in=()):
         game = self.games[game_id]
         assert secret == game['secret']
+        game['stand_in'] = tuple(stand_in)
         if game['direct']:
             relay = {'host': HOST_PUBLIC, 'port': game['direct']['udp_port'], 'token': secrets.token_hex(16)}
             mode = 'direct'

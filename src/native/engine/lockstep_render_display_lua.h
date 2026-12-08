@@ -41,8 +41,17 @@ static int lua_render_shots_bend(lua_State *L) {
     const double on=p_lua_tonumber(L,1);
     p_lua_pushnumber(L,(on==0 || on==1) && rshot_bend_set((int)on,used));return 1;
 }
+/* gate.render_ahead(10 | 11): armed, off or on, before the first tick; (0 | 1): the player's switch; (-1): as it is. 1 on, 0 off, nil: not armed. */
+static int lua_render_ahead(lua_State *L) {
+    const double v=p_lua_tonumber(L,1);
+    if(!accept_ui() || ((v==10 || v==11) && !rahead_arm(v==11)) || !rahead_armed) {p_lua_pushnil(L);return 1;}
+    if(v==0 || v==1) rahead_on=v==1;
+    p_lua_pushnumber(L,rahead_on);return 1;
+}
 static int lua_render_shots_status(lua_State *L) {
-    char out[2400];out[0]=0;int n=srow_done("render_shots_status",out,sizeof(out),accept_ui()?rshot_status(out,sizeof(out)):0);
+    char out[3200];out[0]=0;int n=accept_ui()?rshot_status(out,2600u):0;
+    if(n>0 && rahead_armed) n+=rahead_status(out+n,sizeof(out)-(size_t)n);
+    n=srow_done("render_shots_status",out,sizeof(out),n);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* gate.render_clock(mode) 'gap' | 'steady' (lockstep_render_display.h, the display clock). */

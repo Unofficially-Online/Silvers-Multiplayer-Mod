@@ -127,7 +127,21 @@ static void test_speech_local(void) {
         {const int state=0;memcpy(data+0x10,&state,4);spl_queue_note(data);assert(!spl_speaker_owner(data) && spl_cues_cleared==1);}
         spl_next(data);assert(test_spl_next_seen==1);                                                  /* nobody's again: the step's answer */
         mpp_depth1=1;spl_queue_note(data);assert(spl_speaker_owner(data)==1);mpp_depth1=0;            /* a cue of slot 1's own */
+        {const int st=0;memcpy(data+0x10,&st,4);memset(spl_speakers,0,sizeof(spl_speakers));            /* slot 2's scope, no cue of its own: its line */
+         pstk_scope_slot=2;mpp_depth=0;spl_queue_note(data);assert(spl_speaker_owner(data)==2);pstk_scope_slot=0;}
         memset(spl_speakers,0,sizeof(spl_speakers));spl_speaker_note(id,3,SPL_KIND_READOUT);spl_queue_note(data);assert(spl_speaker_owner(data)==3);
+        /* A player's conversation (spl_conv_note): the person it comms answers on that player's client, also from the shared
+         * section handler's requests in nobody's frame while it is silent (the conversation's lines, 7 Dec: player 2's reply
+         * was voiced on client 1); another player's conversation with the same person notes it again. */
+        {   const LONG64 convs=spl_convs_noted;const int state=0;memcpy(data+0x10,&state,4);memset(spl_speakers,0,sizeof(spl_speakers));
+            spl_conv_note(id,2);assert(spl_speaker_owner(data)==2 && spl_convs_noted==convs+1);
+            pstk_scope_slot=0;mpp_depth=0;mpp_depth1=0;spl_queue_note(data);assert(spl_speaker_owner(data)==2 && spl_cues_cleared==1);
+            spl_next(data);assert(test_spl_next_seen==0);                                              /* client 2: voiced */
+            stats.slot=1;assert(spl_set(0));spl_next(data);assert(test_spl_next_seen==1);stats.slot=2;assert(spl_set(1));   /* client 1: not */
+            spl_conv_note(id,1);assert(spl_speaker_owner(data)==1);
+            spl_conv_note(id,0);spl_conv_note(id,PILOT_SLOTS+1);spl_conv_note(0,2);assert(spl_speaker_owner(data)==1 && spl_convs_noted==convs+2);
+            spl_armed=0;spl_conv_note(id,3);assert(spl_speaker_owner(data)==1);spl_armed=1;
+        }
         spl_armed=0;memset(spl_speakers,0,sizeof(spl_speakers));pstk_scope_slot=2;mpp_depth=1;spl_queue_note(data);assert(!spl_speaker_owner(data));spl_armed=1;
         /* The request's entry: the note first, then X4's own request with its eight arguments and its answer. */
         spl_queue_original=test_spl_queue;test_spl_queue_calls=0;

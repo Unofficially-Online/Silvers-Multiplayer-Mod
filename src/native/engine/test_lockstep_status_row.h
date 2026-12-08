@@ -15,14 +15,14 @@
     X(own_throttle_status) X(own_solver_status) X(pilot_inputs_status) X(pilot_fire_status) X(pilot_aim_status) \
     X(pilot_aim_present_status) X(hud_weapons_status) X(pilot_bomb_status) X(anim_clock_status) X(anim_load_status) X(present_rng_status) \
     X(sample_profile_status) X(nav_local_hold_status) X(nav_stores_status) X(seta_status) X(attention_all_status) \
-    X(view_points_status) X(swarm_seed_status) X(zone_pending_status) X(anim_listeners_status) \
+    X(view_points_status) X(swarm_seed_status) X(zone_pending_status) X(anark_watch_status) X(anim_listeners_status) \
     X(undock_screen_status) X(faction_present_status) X(company_accounts_status) X(escort_present_status) \
     X(player_colours_status) X(hud_boxes_status) X(view_cameras_status) X(player_sound_status) X(scan_long_status) \
     X(scan_mode_status) X(region_camera_status) X(runtime_ids_status) X(runtime_ids_ui_elements_status) \
     X(guidance_local_status) X(tempzone_local_status) X(weapon_fire_rng_status) X(physics_trace_status) \
     X(body_order_status) X(shape_order_status) X(character_play_status) X(nav_octree_status) X(nav_mesh_status) \
     X(mass_traffic_status) X(ship_sound_rng_status) X(death_all_status) X(view_events_status) X(map_specs_status) X(map_fresh_status) \
-    X(local_audio_status) X(fpc_base_status) X(ui_holds_status) X(move_rng_status) X(player_timer_status) \
+    X(local_audio_status) X(fpc_base_status) X(head_own_status) X(ui_holds_status) X(move_rng_status) X(player_timer_status) \
     X(hazard_check_status) X(island_order_status) X(contact_orient_status) X(unwind_status) X(warp_rng_status) \
     X(tempzone_order_status) X(command_order_status) X(region_pass_status) X(gravidar_deadlines_status) \
     X(gravidar_posts_status) X(gravidar_wide_status) X(gravidar_overlap_status) X(gravidar_players_status) X(field_scan_status) X(quiet_cells_status) X(path_determinism_status) \

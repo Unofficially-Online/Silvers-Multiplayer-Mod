@@ -40,12 +40,14 @@ static int ophud_enter_as(int force) {
     ophud_presented=opred_present_enter_as(1);
     if(!ophud_presented) return 0;
     ophud_followed=rdisp_follow_enter(0);ophud_open=1;++ophud_applied;
+    if(ophud_more_enter) ophud_more_enter();   /* lockstep_render_ahead.h: the target's drawn pose */
     if(force && !ophud_armed) ++ophud_forced;
     return 1;
 }
 static int ophud_enter(void) {return ophud_enter_as(0);}
 static void ophud_leave(void) {
     if(!ophud_open) return;
+    if(ophud_more_leave) ophud_more_leave();
     rdisp_follow_leave(ophud_followed);opred_present_leave(ophud_presented);
     ophud_open=0;ophud_presented=ophud_followed=0;
 }

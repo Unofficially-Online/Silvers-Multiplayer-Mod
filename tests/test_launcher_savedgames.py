@@ -172,13 +172,34 @@ class SavedGamesTests(unittest.TestCase):
         self.assertNotIn('tobi', key)
         e = {'names': {1: 'Ana', 2: 'Tobi', 3: 'Lior'}}
         self.assertEqual(savedgames.slot_keys(e), {'2': key, '3': savedgames.name_key('Lior')})   # slot 1 is the host's
+        # hostslot: a game continued by its player 2 registers slot 1's player and leaves out its own
+        self.assertEqual(savedgames.slot_keys(e, host_slot=2), {'1': savedgames.name_key('Ana'), '3': savedgames.name_key('Lior')})
 
-    def test_the_host_is_told_when_its_name_is_another_players(self):
-        names = {1: 'Ana', 2: 'Tobi'}
-        self.assertEqual(savedgames.match_note(names, 'ana', 2), '')
-        self.assertEqual(savedgames.match_note(names, 'Lior', 2), '')
-        self.assertIn('You were player 2', savedgames.match_note(names, 'Tobi', 2))
-        self.assertIn("Ana's ship", savedgames.match_note(names, 'Tobi', 2))
+    def test_whoever_continues_plays_its_own_slot(self):
+        """hostslot (7 Dec, the user: saves did not work for players other than the host): the PC that continues plays the
+        player it was: the slot its sidecar records, else the one slot of its chat name (an older save), else player 1."""
+        e = {'players': 3, 'names': {1: 'Ana', 2: 'Tobi', 3: 'Lior'}, 'own_slot': None}
+        self.assertEqual(savedgames.own_slot(e, 'tobi'), (2, 'name'))
+        self.assertEqual(savedgames.own_slot(e, 'Mira'), (1, 'host'))
+        self.assertEqual(savedgames.own_slot(e, ''), (1, 'host'))
+        self.assertEqual(savedgames.own_slot(dict(e, own_slot=3), 'tobi'), (3, 'saved'))   # the record wins over the name
+        self.assertEqual(savedgames.own_slot(dict(e, own_slot=5), ''), (1, 'host'))         # not a slot of that game
+        self.assertEqual(savedgames.own_slot({'players': 2, 'names': {1: 'Ana', 2: 'ana'}}, 'Ana'), (1, 'host'))   # two
+
+    def test_the_continue_note_says_who_you_play_and_what_happens_to_the_others(self):
+        """The coordinator, 7 Dec: the Continue page says plainly who this PC plays, that a player missing at the start stays
+        parked for that session and cannot join once it runs."""
+        note = savedgames.match_note({1: 'Ana', 2: 'Tobi'}, '', 2, 2)
+        self.assertTrue(note.startswith('You play player 2 (Tobi): your own ship and missions, where you were. Ana joins in '
+                                        'the lobby to play their own. Players not in the lobby when you start stay parked'), note)
+        self.assertIn('cannot join once it runs', note)
+        self.assertTrue(savedgames.match_note({1: 'Ana', 2: 'Tobi'}, 'Ana', 2).startswith('You play player 1 (Ana): '))
+        self.assertTrue(savedgames.match_note({1: 'Ana', 2: 'Tobi'}, 'Tobi', 2).startswith('You play player 2 (Tobi): '))
+        self.assertTrue(savedgames.match_note({}, '', 3, 3).startswith('You play player 3: your own ship and missions, where you '
+                                                                       'were. Player 1, Player 2 join in the lobby'))
+        from lockstep.launcher import saves
+        self.assertEqual(saves.game_of({}, {'name': 'x', 'slot': 2})['slot'], 2)
+        self.assertNotIn('slot', saves.game_of({}, {'name': 'x'}))
 
     def test_the_chat_name_a_profile_kept(self):
         profile = Path(self.dir.name) / 'profile'
@@ -428,7 +449,8 @@ class FlowTests(unittest.TestCase):
         rows = flow.state.view()['saved_games'] if isinstance(flow.state.view(), dict) and 'saved_games' in flow.state.view() \
             else flow.state.fields['saved_games']
         self.assertEqual(rows[0]['name'], 'Friday')
-        self.assertIn('You were player 2', rows[0]['note'])
+        self.assertTrue(rows[0]['note'].startswith('You play player 2 (Tobi)'), rows[0]['note'])
+        self.assertEqual(rows[0]['slot'], 2)
         self.assertEqual(flow.name_key(), savedgames.name_key('Tobi'))
         self.assertEqual(flow.saved_game(rows[0]['id'])['players'], 2)
 

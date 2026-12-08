@@ -74,7 +74,15 @@ class HostAndJoinThroughTheRealMaster(MasterCase):
             self.assertTrue(relay['port'] and relay['token'])
             self.assertGreater(start['load_at'], time.time())
 
-            client.leave(game['game_id'], joined['ticket'])
+            # the host removes player 2 in the game (item 17, 7 Dec): the master's relay hears it in its control file,
+            # the removed player's poll says so (LobbyWatch.removed: "The host removed you from this game.")
+            client.kick(game['game_id'], game['secret'], 2)
+            control = self.master.games[game['game_id']].relay.run_dir / 'control.txt'
+            self.assertEqual(control.read_text(encoding='ascii'), 'kick 2\n')
+            with self.assertRaises(masterclient.MasterError) as removed:
+                client.lobby(game['game_id'], joined['ticket'], wait=0)
+            self.assertEqual((removed.exception.status, removed.exception.code), (403, 'removed'))
+            # (this recipe's relay is protocol 4: the control file is read by protocol 5's relay, tested live)
             client.delete(game['game_id'], game['secret'])
             with self.assertRaises(masterclient.MasterError) as gone:
                 client.code(game['code'])

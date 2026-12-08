@@ -255,7 +255,7 @@ class Master:
             if self.matches(given, player.ticket):
                 found = player
         if found is None and self.matches(given, game.secret):
-            found = game.players.get(1)
+            found = game.players.get(game.host_slot)
         return found
 
     def saw(self, game, player, ip):
@@ -344,15 +344,17 @@ class Master:
             code = codes.new_code(self.codes)
             game = games.Game(game_id=game_id, code=code, secret=secrets.token_hex(16), host_ip=ip, created=time.time(),
                               heartbeat=now, changed=threading.Condition(self.lock), **fields)
-            host = games.Player(slot=1, ticket=secrets.token_hex(16), host=True, ip=ip, joined=time.time(), seen=now,
-                                pings=host_pings)
-            game.players[1] = host
+            host = games.Player(slot=game.host_slot, ticket=secrets.token_hex(16), host=True, ip=ip, joined=time.time(),
+                                seen=now, pings=host_pings)
+            game.players[game.host_slot] = host
             self.games[game_id] = game
             self.codes[code] = game_id
         self.log(f'master: game {game_id} created by {ip}: {"public" if game.public else "private"}, '
                  f'{game.players_max} slots' + (f' (open {",".join(map(str, game.open_slots))})' if game.open_slots else '')
-                 + f', want {game.want}, release {game.release}' + (f', start {game.gamestart}' if game.gamestart else ''))
-        return {'game_id': game_id, 'code': code, 'secret': game.secret, 'host_ticket': host.ticket, 'slot': 1}
+                 + f', want {game.want}, release {game.release}' + (f', start {game.gamestart}' if game.gamestart else '')
+                 + (f', hosted as slot {game.host_slot}' if game.host_slot != 1 else ''))
+        return {'game_id': game_id, 'code': code, 'secret': game.secret, 'host_ticket': host.ticket, 'slot': game.host_slot,
+                'host_slot': game.host_slot}
 
     def api_lookup(self, handler, route, query):
         ip = handler.ip
@@ -368,7 +370,7 @@ class Master:
                 raise ApiError(404, 'not_found', 'no game has this code (it may have ended)')
             answer = games.summary(game, release, time.time())
             answer['public'] = game.public
-            host = game.players.get(1)
+            host = game.players.get(game.host_slot)
             host_ip = host.ip if host else game.host_ip
             if game.lan and ip == host_ip:   # the same site: no LAN address leaves it
                 answer['lan'] = dict(game.lan)
@@ -586,6 +588,8 @@ class Master:
         with self.lock:
             game = self.game_or_404(route['game'], ended_too=True)
             player = self.find_player(game, given)
+            if player is None and any(self.matches(given, ticket) for ticket in game.removed):
+                raise ApiError(403, 'removed', 'the host removed you from this game')
             if player is None:
                 raise ApiError(403, 'forbidden', 'the lobby is read with a ticket of the game')
             self.saw(game, player, handler.ip)
@@ -654,7 +658,7 @@ class Master:
             with self.lock:
                 if not self.auto_start_due(game):
                     return
-                host = game.players.get(1)
+                host = game.players.get(game.host_slot)
                 mode = self.decide(game, host.ip if host else game.host_ip)
                 game.starting = True
             self.begin(game, mode, relay_host)
@@ -674,18 +678,19 @@ class Master:
                 raise ApiError(403, 'forbidden', 'the game is started with its secret')
             if game.state != 'lobby' or game.starting:
                 raise ApiError(409, 'state', 'the game has started already')
-            host = game.players.get(1)
+            host = game.players.get(game.host_slot)
             if host is None:
                 raise ApiError(409, 'state', 'the host has left the game')
             self.saw(game, host, handler.ip)
             if not host.ready:
                 host.ready = True   # the host's click says it is ready
                 host.ready_at = time.time()
-            # A continued game may start without some saved players (stand_in: slots nobody joined): the host's own relay
-            # stands in for them from tick 0, so only a direct game can; those slots are given out no more.
+            # A continued game may start without some saved players (stand_in: slots nobody joined): its relay stands in for
+            # them from tick 0, the host's own in a direct game, this server's in relay mode (7 Dec: the relay's adaptive
+            # window stands in too); those slots are given out no more.
             stand_in = body.get('stand_in') or []
-            if not (isinstance(stand_in, list) and all(type(s) is int and s in game.present_slots and s != 1 and s not in game.players
-                                                       for s in stand_in)):
+            if not (isinstance(stand_in, list) and all(type(s) is int and s in game.present_slots and s != game.host_slot
+                                                       and s not in game.players for s in stand_in)):
                 raise ApiError(400, 'bad_request', 'stand_in: slots of the common load that nobody has joined')
             missing = [slot for slot in game.present_slots
                        if slot not in stand_in and not (slot in game.players and game.players[slot].ready)]
@@ -693,10 +698,11 @@ class Master:
                 raise ApiError(409, 'not_ready', 'every slot of the common load needs a ready player; not ready: slot '
                                                  + ', '.join(map(str, missing)))
             mode = self.decide(game, handler.ip)
-            if stand_in and mode != 'direct':
-                raise ApiError(409, 'stand_in', "a game without some of its players needs a direct start (the server's relay "
-                                                'cannot stand in for them)')
+            if stand_in and mode != 'direct' and game.open_slots:
+                raise ApiError(409, 'stand_in', "a game with drop-in slots and without some of its players needs a direct start "
+                                                "(the server's drop-in relay cannot stand in for them)")
             game.gone_slots |= set(stand_in)
+            game.stand_in = tuple(sorted(stand_in))
             game.starting = True
         start = self.begin(game, mode, self.relay_host(handler))
         return {'mode': start['mode'], 'load_at': start['load_at']}
@@ -745,7 +751,7 @@ class Master:
                     relay_info['lookahead'] = relay.settings.lookahead   # a drop-in game's fixed window (start.window)
             else:
                 with self.lock:
-                    host = game.players.get(1)
+                    host = game.players.get(game.host_slot)
                     relay_info = {'host': host.ip if host else game.host_ip, 'port': game.direct['udp_port'], 'token': token}
         except ApiError:
             with self.lock:
@@ -785,6 +791,7 @@ class Master:
         try:
             data = Path(stored.path).read_bytes()
             settings = relays.recipe_settings(data, game.players_max, game.open_slots, adaptive=game.adaptive)
+            settings.host_slot, settings.stand_in = game.host_slot, tuple(game.stand_in)   # (hostslot, 7 Dec)
             if settings.measured:
                 # A drop-in game (protocol 4, hot join) of a host that asks: the window measured from the present
                 # players' round trips to this site, fixed for the game (session.window_for_rtt); every joiner adopts it.
@@ -816,6 +823,12 @@ class Master:
             self.log(f'master: game {game_id}: the relay did not start ({error})')
             raise ApiError(503, 'relay_failed', 'the server\'s relay did not start; try again') from None
         return relay
+
+    def stop_relay_after_host(self, game_id, relay, poll_s=1.0):
+        until = time.monotonic() + session.HOST_LEFT_S + 15
+        while time.monotonic() < until and relays.serves_after_host(relay.status_file):
+            time.sleep(poll_s)
+        self.stop_relay(game_id, relay)
 
     def stop_relay(self, game_id, relay):
         step = relay.step()
@@ -895,6 +908,35 @@ class Master:
             self.finish(game, 'the host left')
         else:
             self.log(f'master: game {game.game_id}: slot {player.slot} left')
+        return {}
+
+    def api_kick(self, handler, route, query):
+        """The host removes a player (playtest 7 Dec item 17): before the start the slot is free again; after it the
+        slot is gone and a relay-mode game's relay drops it at once (its control file). The removed player's polls are
+        answered 403 'removed'. A direct game's relay is the host's: its launcher tells it itself."""
+        body = handler.read_json()
+        slot = body.get('slot')
+        if type(slot) is not int or not 1 <= slot <= games.PLAYERS_MAX:
+            raise ApiError(400, 'bad_request', 'slot is a player slot 1..8 (never the host\'s)')
+        with self.lock:
+            game = self.game_or_404(route['game'])
+            if not self.matches(self.credentials(handler, body), game.secret):
+                raise ApiError(403, 'forbidden', 'only the host removes a player')
+            if slot == game.host_slot:
+                raise ApiError(400, 'bad_request', 'the host is never removed')
+            player = game.players.get(slot)
+            if player is None or player.host:
+                raise ApiError(404, 'not_found', 'no player in that slot')
+            del game.players[slot]
+            game.removed[player.ticket] = slot
+            game.away.pop(slot, None)
+            if game.state == 'started' and not self.unplayed(game, slot):
+                game.gone_slots.add(slot)
+            relay = game.relay
+            game.touch()
+        if relay is not None:
+            relays.kick(relay, slot)
+        self.log(f'master: game {game.game_id}: the host removed slot {slot}')
         return {}
 
     def api_delete(self, handler, route, query):
@@ -1115,7 +1157,12 @@ class Master:
             game.files = {}
             game.join_sizes = {}
             game.touch()
-        if relay:
+        if relay and relays.serves_after_host(relay.status_file):
+            # the host left: the others save (at most session.HOST_LEFT_S), then the relay stops them; it stops after that
+            self.log(f'master: game {game.game_id}: the host left, its relay serves the others while they save')
+            threading.Thread(target=self.stop_relay_after_host, args=(game.game_id, relay), name='relay-after-host',
+                             daemon=True).start()
+        elif relay:
             self.stop_relay(game.game_id, relay)
         self.budget.release(stored)
         self.delete_later(self.games_dir / game.game_id)
@@ -1160,6 +1207,7 @@ ROUTES = (
     ('POST', re.compile(r'/api/v1/games/(?P<game>[^/]+)/heartbeat'), 'heartbeat'),
     ('POST', re.compile(r'/api/v1/games/(?P<game>[^/]+)/step'), 'step'),
     ('POST', re.compile(r'/api/v1/games/(?P<game>[^/]+)/leave'), 'leave'),
+    ('POST', re.compile(r'/api/v1/games/(?P<game>[^/]+)/kick'), 'kick'),
     ('DELETE', re.compile(r'/api/v1/games/(?P<game>[^/]+)'), 'delete'),
     ('POST', re.compile(r'/api/v1/probe'), 'probe'),
     ('POST', re.compile(r'/api/v1/reports'), 'report'),

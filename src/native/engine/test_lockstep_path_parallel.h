@@ -219,7 +219,7 @@ static void test_path_pass(unsigned char *manager,const test_ppar_world *referen
         if(r==1) {void *new_agent=(void*)0x1234;*(uint64_t*)(manager+PPASS_M_NEW)=1;memcpy(node+0x10,&new_agent,8);*(unsigned char**)(node+8)=sentinel;*(unsigned char**)(sentinel+8)=node;}
         if(how==1) *(unsigned char**)(test_ppar_b[4].ships[2].agent+PPASS_MODEL)=models[1];
         if(how==2) *(uint64_t*)(manager+PPASS_M_MAP+0x28)=35;
-        if(how==3) *(LONG*)(X4P(PPASS_SLOT))=1;
+        *(LONG*)(X4P(PPASS_SLOT))=1;*(int64_t*)(X4P(PPASS_SLOT_ZONE))=how==3?0x77:0;   /* parked (lockstep_tempzone_order.h: every pass), or a zone waits */
         if(how==4) {test_ppar_hold=1;test_ppar_held_count=0;}
         const uint64_t own=ppass_own,moved=ppass_moved,sizes=ppass_sizes,slot=ppass_slot,walk=ppass_walk;
         const uint64_t time=0x4010000000000000ULL;memcpy(test_ppar_tls_block+0x300,&time,8);
@@ -251,7 +251,7 @@ static void test_path_pass(unsigned char *manager,const test_ppar_world *referen
             assert(tpass_runpass==1 && !test_ppar_calls && w.queued==posted && ppass_own==own && WaitForSingleObject(lists,0)!=WAIT_OBJECT_0);
             assert(ppass_moved==moved+(how==1) && ppass_sizes==sizes+(how==2) && ppass_slot==slot+(how==3) && ppass_walk==walk);
         }
-        *(unsigned char**)(test_ppar_b[4].ships[2].agent+PPASS_MODEL)=models[0];*(uint64_t*)(manager+PPASS_M_MAP+0x28)=34;*(LONG*)(X4P(PPASS_SLOT))=0;
+        *(unsigned char**)(test_ppar_b[4].ships[2].agent+PPASS_MODEL)=models[0];*(uint64_t*)(manager+PPASS_M_MAP+0x28)=34;*(LONG*)(X4P(PPASS_SLOT))=0;*(int64_t*)(X4P(PPASS_SLOT_ZONE))=0;
         for(unsigned i=0;i<=PPAR_TOKENS;i++) assert(!ppar_tokens[i].refs);
     }
     stats.active=0;const uint64_t outside=ppass_outside;tpass_runpass=0;ppass_run(manager);assert(tpass_runpass==1 && ppass_outside==outside+1);stats.active=1;
@@ -347,6 +347,57 @@ static void test_path_parallel(void) {
     test_ppar_reset();test_ppar_calls=0;test_ppar_pass(40,8,PPAR_ORDER_SIZE);test_ppar_join_threads();
     {test_ppar_world w;test_ppar_take(&w);assert(test_ppar_same(&w,&plain) && ppar_last_unmapped==34 && ppar_last_groups<=TEST_PPAR_BATCHES);}
     InterlockedExchange(&actor_all_armed,1);test_ppar_plain=0;
+    /* Keyed turns (native_gate_path_keyed): a ship's turn is its key's, whatever the cursors, the helpers and the order; nothing
+     * moves a cursor; the commands go by key; a ship taken out of its batch changes nothing for the others. */
+    {
+        ppar_keyed=3;test_ppar_world k0,k1,k2;unsigned char *cursors[TEST_PPAR_BATCHES];
+        test_ppar_reset();for(unsigned b=0;b<TEST_PPAR_BATCHES;b++) cursors[b]=*(unsigned char**)(batches[b].batch+0x18);
+        test_ppar_calls=0;test_ppar_pass(40,0,PPAR_ORDER_FORWARD);test_ppar_take(&k0);
+        for(unsigned b=0;b<TEST_PPAR_BATCHES;b++) {
+            assert(k0.cursor[b]==cursors[b]);
+            for(unsigned i=0;i<batches[b].members;i++) {
+                const uint64_t id=test_ppar_identity(batches[b].ships[i].agent);
+                uint64_t turn=id;   /* a formation's members on their leader's turn */
+                for(unsigned k=0;k<3;k++) for(unsigned m=0;m<4;m++) if(f[k][m].b==b && f[k][m].i==i) {
+                    const uint64_t leader=test_ppar_identity(batches[f[k][0].b].ships[f[k][0].i].agent);if(leader) turn=leader;
+                }
+                assert(k0.cheap[b][i]==(b>=3 && turn && lockstep_mix(turn)%3u!=40u%3u));
+            }
+        }
+        test_ppar_reset();   /* other cursors, helpers and order: the same world (its cursors aside) */
+        for(unsigned b=0;b<TEST_PPAR_BATCHES;b++) *(unsigned char**)(batches[b].batch+0x18)=batches[b].ships[2%batches[b].members].node;
+        test_ppar_calls=0;test_ppar_pass(40,8,PPAR_ORDER_REVERSE);test_ppar_join_threads();test_ppar_take(&k1);
+        assert(!memcmp(k0.cheap,k1.cheap,sizeof(k0.cheap)) && k0.queued==k1.queued && k0.queued==34);
+        for(unsigned i=0;i<28u;i++) assert(k0.queue[i]==k1.queue[i]);   /* the six without a key come last, in their batches' order */
+        for(unsigned b=0;b<TEST_PPAR_BATCHES;b++) for(unsigned i=0;i<batches[b].members;i++)
+            if(!test_ppar_unmapped[b][i]) assert(k0.flags[b][i]==k1.flags[b][i]);
+        /* Batch 2's last ship (in no formation) gone: every other ship as before. */
+        test_ppar_reset();const unsigned last=batches[2].members-1;
+        unsigned char *before=batches[2].ships[last-1].node;*(unsigned char**)(before+8)=batches[2].sentinel;*(uint64_t*)(batches[2].batch+8)=last;
+        test_ppar_calls=0;test_ppar_pass(40,3,PPAR_ORDER_SIZE);test_ppar_join_threads();test_ppar_take(&k2);
+        *(unsigned char**)(before+8)=batches[2].ships[last].node;*(uint64_t*)(batches[2].batch+8)=batches[2].members;
+        for(unsigned b=0;b<TEST_PPAR_BATCHES;b++) for(unsigned i=0;i<batches[b].members;i++)
+            if((b!=2 || i!=last) && !test_ppar_unmapped[b][i]) assert(k2.cheap[b][i]==k0.cheap[b][i] && k2.flags[b][i]==k0.flags[b][i]);
+        assert(!ppar_failures && !ppar_inline_passes);
+        /* The test's alternatives take their turns, 0 X4's own deal (the inline world). */
+        memset(ppar_alt_passes,0,sizeof(ppar_alt_passes));ppar_alts=2;ppar_alt_every=20;ppar_alt[0]=0;ppar_alt[1]=3;stats.issued=59;assert(!ppar_period());stats.issued=60;assert(ppar_period()==3u);
+        test_ppar_reset();test_ppar_calls=0;test_ppar_pass(40,8,PPAR_ORDER_SIZE);test_ppar_join_threads();
+        {test_ppar_world w;test_ppar_take(&w);assert(!ppar_now && test_ppar_same(&w,&reference[0]));}
+        char row[1536];assert(ppar_status(row,sizeof(row)) && strstr(row," alt=0:1:") && strstr(row,",3:0:0:0:0 "));
+        ppar_alts=0;ppar_alt_every=0;ppar_keyed=0;
+        /* A group's order: by key, the keyless last as they came. */
+        {
+            static const uint64_t ids[7]={5,0,9,2,0,7,2};static const uint32_t want[7]={3,6,0,5,2,1,4};uint64_t kept[7];
+            memcpy(kept,ppar_ids,sizeof(kept));memcpy(ppar_ids,ids,sizeof(ids));
+            for(uint32_t count=1;count<=7u;count++) {
+                for(uint32_t i=0;i<count;i++) ppar_tasks[i].next=i+1u<count?i+1u:UINT32_MAX;
+                uint32_t at=ppar_by_key(0);
+                for(unsigned i=0;i<7u;i++) if(want[i]<count) {assert(at==want[i]);at=ppar_tasks[at].next;}
+                assert(at==UINT32_MAX);
+            }
+            memcpy(ppar_ids,kept,sizeof(kept));
+        }
+    }
     /* Late helpers: their jobs start after the pass; they find the token spent, run nothing and give it back. */
     test_ppar_reset();test_ppar_hold=1;test_ppar_held_count=0;test_ppar_calls=0;
     test_ppar_pass(40,4,PPAR_ORDER_SIZE);
@@ -430,6 +481,15 @@ static void test_path_parallel_image(const char *path) {
     /* lockstep_path_pass.h: its pins and call site; patched on the copy, Run's and RunPass's pins still see X4's bytes. */
     image=test_pmath_map(path);
     assert(ppass_pins());
+    {   /* lockstep_travel_determinism.h's two words in RunPass are armed before this module: its pin sees X4's (rs1, 6 Dec: refused) */
+        const int travel=travel_installed;uint64_t original[2]={travel_original[0],travel_original[1]},patched[2]={travel_patched[0],travel_patched[1]};DWORD old;
+        assert(VirtualProtect(X4P(TRAVEL_SITE_A),0x80,PAGE_EXECUTE_READWRITE,&old));
+        memcpy(&travel_original[0],X4P(TRAVEL_SITE_A),8);memcpy(&travel_original[1],X4P(TRAVEL_SITE_B),8);
+        for(unsigned i=0;i<2;i++) {travel_patched[i]=travel_original[i]^0x0000001200000000ULL;memcpy(i?X4P(TRAVEL_SITE_B):X4P(TRAVEL_SITE_A),&travel_patched[i],8);}
+        travel_installed=0;assert(!ppass_pins());travel_installed=1;assert(ppass_pins());
+        for(unsigned i=0;i<2;i++) memcpy(i?X4P(TRAVEL_SITE_B):X4P(TRAVEL_SITE_A),&travel_original[i],8);
+        travel_installed=travel;memcpy(travel_original,original,16);memcpy(travel_patched,patched,16);assert(ppass_pins());
+    }
     unsigned char *pass_page=ppass_page_near();assert(pass_page);ppass_page=pass_page;assert(ppass_prepare());
     DWORD old;assert(VirtualProtect(X4P(PPASS_CALL),5,PAGE_EXECUTE_READWRITE,&old));
     memcpy(X4P(PPASS_CALL),ppass_patched,5);ppass_installed=1;InterlockedExchange(&ppass_any,1);

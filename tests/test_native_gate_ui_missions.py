@@ -872,6 +872,62 @@ class MissionsPerPlayerProbeTests(ProbeTests):
             self.assertEqual(c.lua.eval('active_now[2]'), '12', why)
             self.assertTrue(any('CONTINUE_ACTIVE_FAILED' in line and '2:12:' + why in line for line in c.errors()), logs[-3:])
 
+    def test_a_continue_takes_another_players_mission_away_from_player_1(self):
+        # The user's save of 7 Dec: X4's own active mission, which a continue gives player 1, was player 2's cadet story (a
+        # build before lockstep_mission_owners.h mpp_active_keep kept it when player 1's guidance ended), and player 1's HUD led
+        # to player 2's satellite. At the claim tick, after the slots' own: X4's SetActiveMission(0) as player 1 under the
+        # replay's bypass (the HUD's panel hears X4's call only), then the gate's table (mpp_active_repair, every slot).
+        prelude = PROBE_MPP + r'''
+          gate.mpp_first=function(name) return name==nil and 'first=2/0 owned=2' or 1 end
+          gate.mpp_owner=function(text) return ({['11']=1,['12']=2,['15']=3})[text] or 0 end
+          gate.mpp_claim=function() return 1 end
+          gate.mpp_active_set=function(k,id) mpp_calls[#mpp_calls+1]='active:'..k..':'..id..'@'..state.issued;return 1 end
+          gate.mpp_active_of=function(k) return k==1 and A1 or '0' end
+          gate.mpp_active_repair=function() mpp_calls[#mpp_calls+1]='repair@'..state.issued;return REPAIRED or '-' end
+          bypassed=0
+          gate.ui_replay_bypass=function(on) bypassed=on end
+          gate.ui_missions_run=function(k,hex)
+            assert(bypassed==1,'outside the bypass')
+            mpp_calls[#mpp_calls+1]='run:'..k..':'..hex..'@'..state.issued
+            return 1,'SetActiveMission(0)=1'
+          end
+          GetNumMissions=function() return state.issued>0 and 6 or 0 end
+          GetMissionDetails=function(i) if i<=6 then return 10+i,'mission '..(10+i),'',0,'','plot' end end
+          match_asks={}
+          require('ffi').C.GetPlayerGalaxyID=function() return 77 end
+          SignalObject=function(object,name,value,ask) if name=='x4lan_owners_match' then match_asks[#match_asks+1]=ask end end
+        '''
+
+        def go(extra=''):
+            c = self.client(2, prelude=prelude + extra, native_gate_continue={'name': 'c1-t3600', 'slots': {2: {'active': [2, 'plot']}}},
+                            native_gate_missions_per_player=True, native_gate_script_rng='key', native_gate_plot_owned=[['Story_Yaki_P2', 2]])
+            c.lua.execute("registered['X4LAN_Milestones.OwnersEnd'](nil,0)")
+            for tick in range(1, 40):
+                c.tick(tick, ['', ''])
+                if tick == 2:
+                    c.lua.execute("for _,j in ipairs(match_asks) do registered['X4LAN_Milestones.Match'](nil,j..':0') end")
+            return c, c.values('mpp_calls'), c.values('logs')
+
+        none = 'run:1:02%s@32' % ('00' * 12)
+        c, calls, logs = go("A1='12' REPAIRED='1:c'")
+        self.assertEqual(c.errors(), [], logs[-3:])
+        self.assertLess(calls.index('active:2:12@32'), calls.index(none))
+        self.assertLess(calls.index(none), calls.index('repair@32'))
+        self.assertTrue(any('CONTINUE_ACTIVE name=c1-t3600 tick=32' in line and 'restored=1 slot1=slot2:12:set repaired=1:c' in line
+                            for line in logs), logs[-3:])
+        for a1 in ('11', '13', '0'):   # player 1's own, nobody's, none: X4 is not called; the repair finds nothing
+            c, calls, logs = go("A1='%s'" % a1)
+            self.assertFalse(any(call.startswith('run:1') for call in calls), calls)
+            self.assertIn('repair@32', calls)
+            self.assertTrue(any('restored=1 slot1=own repaired=-' in line for line in logs), logs[-3:])
+        # a slot 3's mission alike; a gate without the calls (an older DLL): said, nothing else
+        c, calls, logs = go("A1='15'")
+        self.assertIn(none, calls)
+        self.assertTrue(any('slot1=slot3:15:set' in line for line in logs), logs[-3:])
+        c, calls, logs = go("A1='12' gate.mpp_active_of=nil gate.mpp_active_repair=nil")
+        self.assertFalse(any(call.startswith('run:1') for call in calls), calls)
+        self.assertTrue(any('slot1=own repaired=no_gate' in line for line in logs), logs[-3:])
+
     def test_every_hud_is_told_of_the_active_mission_once(self):
         # lockstep_hud_events.h: a player 2..N without an active mission (and a late joiner) had player 1's on its HUD. Told on
         # every client at one tick: 24 into the window (38 at the earliest, behind a continue's active missions of 32).

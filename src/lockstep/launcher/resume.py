@@ -156,7 +156,9 @@ def overlay_command(recipe, save, session_json, gate_dll, out, minutes=None, set
         cmd.append('--mixed-platform')
     if recipe.get('open'):
         cmd += ['--open', ','.join(map(str, recipe['open'])), '--join-mode', recipe['join_mode']]
-    for item in list(recipe['set']) + list(sets):
+    # the caller's --set replaces the first session's of the same key (two of one key are refused by the overlay builder)
+    given = {str(item).split('=', 1)[0].strip() for item in sets}
+    for item in [x for x in recipe['set'] if str(x).split('=', 1)[0].strip() not in given] + list(sets):
         cmd += ['--set', item]
     return cmd
 

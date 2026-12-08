@@ -60,6 +60,7 @@
  * Mode 'stock' (lockstep_pilot_stock.h, stop reason 155) installs pieces (3) to
  * (5) only, with flight control and the authority predicate stock: slot 1 flies
  * with X4's own path on every client from the recorded dispatch stream. */
+static void ankw_restore(void);   /* lockstep_anark_watch.h (included later), restored with the other sites below */
 #define PNAT_STOP_REASON 113u
 #define PNAT_FLIGHT 0x2f4b828u           /* flight control */
 #define PNAT_CONTEXTS 0x2f4b829u         /* PlayerController input contexts requested */
@@ -939,7 +940,9 @@ static int pnat_pass(uint64_t tick,unsigned char *controller,pilot_refresh_fn re
         unsigned char *post_ship=NULL;
         if(pnat_mode==PNAT_MODE_STOCK && (!pstk_slot || pstk_slot>pilot_slot_count || !pilot_slots[pstk_slot-1].player)) {
             if(!pstk_slot || pstk_slot>pilot_slot_count || !pilot_slots[pstk_slot-1].object ||
-               !pfoot_post_start(tick,controller,pilot_slots[pstk_slot-1].object)) return pnat_fail("stock_slot_not_occupied");
+               (!pfoot_post_start(tick,controller,pilot_slots[pstk_slot-1].object) &&
+                !pfoot_docked_start(tick,controller,pilot_slots[pstk_slot-1].object) &&
+                !pfoot_walking_start(tick,controller,pilot_slots[pstk_slot-1].object))) return pnat_fail("stock_slot_not_occupied");
             post_ship=pilot_slots[pstk_slot-1].object;
         }
         if(!pnat_install_on(post_ship?NULL:controller,post_ship)) return pnat_fail("native_install");
@@ -1000,6 +1003,7 @@ static void pnat_restore(void) {
     areaj_restore();   /* lockstep_area_jobs.h: its call site sits on the same near page */
     swseed_restore();  /* lockstep_swarm_seed.h: its one byte */
     zpend_restore();   /* lockstep_zone_pending.h: its two call sites too */
+    ankw_restore();    /* lockstep_anark_watch.h: its two vtable entries */
     animl_restore();   /* lockstep_anim_listeners.h: its call site sits on the same near page */
     udscr_restore();   /* lockstep_undock_screen.h: the UI event raise's entry, the same page */
     fpres_restore();   /* lockstep_faction_present.h: the "known to" tail jumps, the same page */

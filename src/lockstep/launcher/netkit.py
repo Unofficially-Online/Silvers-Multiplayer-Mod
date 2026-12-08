@@ -911,7 +911,8 @@ def described_files(paths):
 
 # ---- the joiner's checks ----
 def lua_literal_ok(text, depth=0):
-    """True for a Lua literal of plain data: a number, true/false, a quoted word, or a table of those."""
+    """True for a Lua literal of plain data: a number, true/false, a quoted word, or a table of those (items positional or
+    keyed by a plain name: {save=true,watch={}})."""
     text = text.strip()
     if text in ('true', 'false') or LUA_NUMBER.fullmatch(text) or LUA_WORD.fullmatch(text):
         return True
@@ -920,7 +921,17 @@ def lua_literal_ok(text, depth=0):
     inner = text[1:-1].strip()
     if not inner:
         return True
-    return all(lua_literal_ok(item, depth + 1) for item in split_table(inner))
+    return all(lua_literal_ok(table_value(item), depth + 1) for item in split_table(inner))
+
+
+def table_value(item):
+    """A table item's value: name = VALUE gives VALUE when the name is a plain Lua name, any other item itself. A test
+    session's set native_gate_milestones={save=true,watch={}} came into a continued game's recipe and its joiner refused
+    the whole game (hs3, 7 Dec)."""
+    key, equals, value = item.partition('=')
+    if equals and LUA_NAME.fullmatch(key.strip()) and not value.startswith('='):
+        return value
+    return item
 
 
 def split_table(inner):

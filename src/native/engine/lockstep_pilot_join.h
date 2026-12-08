@@ -512,9 +512,11 @@ static int pjoin_resume(uint64_t tick,unsigned char *controller) {
     }
     /* R3; slot 1 at a secondary post at T (m5 foot_state PFOOT_POST): as take+1 starts there (lockstep_pilot_native.h), X4's
      * player loaded at its post of the stock slot's ship, no PlayerController, the install on that ship */
-    if(pnat_armed && pjoin_m5_foot_state()==PFOOT_POST) {
+    if(pnat_armed && (pjoin_m5_foot_state()==PFOOT_POST || pjoin_m5_foot_state()==PFOOT_WALKING)) {
+        /* ...and slot 1 on foot at T (PFOOT_WALKING): X4's player loaded walking, as take+1 starts there */
         unsigned char *ship=pstk_slot && pstk_slot<=pilot_slot_count?pilot_slots[pstk_slot-1].object:NULL;
-        if(!pfoot_post_start(tick,controller,ship)) {pjoin_resume_why="post_start";return 0;}
+        if(pjoin_m5_foot_state()==PFOOT_WALKING?!pfoot_walking_start(tick,controller,ship):!pfoot_post_start(tick,controller,ship))
+            {pjoin_resume_why=pjoin_m5_foot_state()==PFOOT_WALKING?"walking_start":"post_start";return 0;}
         if(!pnat_install_on(NULL,ship)) {pjoin_resume_why="native_install";return 0;}
     } else if(pnat_armed && !pnat_install(controller)) {pjoin_resume_why="native_install";return 0;}
     pjoin_stock_unpack();

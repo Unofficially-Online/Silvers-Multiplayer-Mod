@@ -17,6 +17,48 @@ static void test_fpcb_base_is(const unsigned char *fpc,float y,float z) {
     float b[16];memcpy(b,fpc+FPCB_BASE,64);
     assert(b[0]==0.0f && b[1]==y && b[2]==z && b[3]==0.0f && b[4]==1.0f && b[9]==1.0f && b[14]==1.0f && b[5]==0.0f && b[15]==0.0f);
 }
+/* The UI's camera asks the head's and a shake's pose (X4's are substituted; the caller's address is given). */
+static unsigned test_fpcb_poses;
+static void *test_fpcb_pose(void *link,float *out,double time,unsigned char replace) {
+    ++test_fpcb_poses;assert(time==12.5 && !replace);out[2]-=0.02f;out[4]=0.99f;out[7]=3.0f;return link;   /* travel: 2 cm back */
+}
+static void test_fpc_base_ui(void) {
+    static __attribute__((aligned(16))) unsigned char universe[0x400],player[0x7000],camera[0x900],other[0x900];
+    unsigned char *at=universe,*p=player,*c=camera,*o=other;const int none=-5;int position=3,mode=0,link=0;
+    const fpcb_pose_fn saved[2]={fpcb_pose_of[0],fpcb_pose_of[1]};const int saved_mode=fpcb_mode;const LONG saved_seat=fpcb_at_seat;
+    unsigned char *const volatile *const saved_universe=fpcb_ui_universe;const int *const saved_none=fpcb_ui_none;
+    const uintptr_t back[2]={fpcb_ui_back[0],fpcb_ui_back[1]};
+    memset(universe,0,sizeof(universe));memset(player,0,sizeof(player));memset(camera,0,sizeof(camera));
+    memcpy(universe+FPCB_UNIVERSE_PLAYER,&p,8);memcpy(universe+FPCB_UNIVERSE_CAMERA,&c,8);memcpy(universe+FPCB_UNIVERSE_SHOWN,&c,8);
+    memcpy(player+FPCB_POSITION,&position,4);
+    fpcb_pose_of[0]=fpcb_pose_of[1]=test_fpcb_pose;fpcb_ui_universe=(unsigned char *const volatile*)&at;fpcb_ui_none=&none;
+    fpcb_ui_back[0]=0x1080;fpcb_ui_back[1]=0x2080;
+    fpcb_mode=FPCB_ON;fpcb_at_seat=1;fpcb_ui_kept=fpcb_ui_now=fpcb_ui_max=0;test_fpcb_poses=0;
+    unsigned expected=0;
+#define TEST_FPCB_UI(which,caller,left_out) do { \
+        __attribute__((aligned(16))) float out[16]={0,0,0.5f,0,1,0,0,0,0,1,0,0,0,0,1,0},was[16];memcpy(was,out,64); \
+        assert(fpcb_ui_pose((which),&link,out,12.5,0,(caller))==(void*)&link && test_fpcb_poses==++expected); \
+        if(left_out) assert(!memcmp(out,was,64));else assert(out[2]==0.5f-0.02f && out[4]==0.99f && out[7]==3.0f);} while(0)
+    /* Seated: the UI camera's place and turn get no head and no shake; X4's function still ran. */
+    TEST_FPCB_UI(0,0x1080,1);TEST_FPCB_UI(1,0x1080,1);TEST_FPCB_UI(0,0x2080,1);TEST_FPCB_UI(1,0x2080,1);
+    assert(fpcb_ui_kept==4 && fpcb_ui_now>=19998 && fpcb_ui_now<=20002 && fpcb_ui_max==fpcb_ui_now);
+    /* Any other caller: X4's pose. */
+    TEST_FPCB_UI(0,0x1081,0);TEST_FPCB_UI(0,0x107f,0);TEST_FPCB_UI(1,0x2000,0);TEST_FPCB_UI(1,0,0);
+    /* An external view, another camera's picture, on foot, X4's own base, observe, off: X4's pose. */
+    mode=1;memcpy(camera+FPCB_CAMERA_MODE,&mode,4);TEST_FPCB_UI(0,0x1080,0);mode=0;memcpy(camera+FPCB_CAMERA_MODE,&mode,4);
+    memcpy(universe+FPCB_UNIVERSE_SHOWN,&o,8);TEST_FPCB_UI(0,0x1080,0);memcpy(universe+FPCB_UNIVERSE_SHOWN,&c,8);
+    memcpy(player+FPCB_POSITION,&none,4);TEST_FPCB_UI(0,0x1080,0);memcpy(player+FPCB_POSITION,&position,4);
+    fpcb_at_seat=0;TEST_FPCB_UI(0,0x1080,0);fpcb_at_seat=1;
+    fpcb_mode=FPCB_OBSERVE;TEST_FPCB_UI(0,0x1080,0);fpcb_mode=FPCB_OFF;TEST_FPCB_UI(0,0x1080,0);fpcb_mode=FPCB_ON;
+    at=NULL;TEST_FPCB_UI(0,0x1080,0);at=universe;
+    assert(fpcb_ui_kept==4);TEST_FPCB_UI(0,0x1080,1);assert(fpcb_ui_kept==5);
+#undef TEST_FPCB_UI
+    fpcb_pose_of[0]=saved[0];fpcb_pose_of[1]=saved[1];fpcb_mode=saved_mode;fpcb_at_seat=saved_seat;fpcb_ui_universe=saved_universe;
+    fpcb_ui_none=saved_none;fpcb_ui_back[0]=back[0];fpcb_ui_back[1]=back[1];
+    fpcb_ui_kept=fpcb_ui_now=fpcb_ui_max=0;
+    puts("fpc base, the UI: at player 1's seat the UI's camera gets no head movement and no shake, so the menus keep their size in travel; "
+         "any other caller, an external view, on foot, X4's own base and observe get X4's PASS");
+}
 static void test_fpc_base(void) {
     static __attribute__((aligned(16))) unsigned char p1[0x7000],fpc[0x400],other[0x400],ship[0x800],room[0x100],slot2_room[0x100];
     static __attribute__((aligned(16))) unsigned char p2[0x7000],fpc2[0x400],suit[0x800],ship2[0x800],room2[0x100];
@@ -33,14 +75,14 @@ static void test_fpc_base(void) {
     fpcb_calls=fpcb_p1=fpcb_seated=fpcb_original=fpcb_slots=fpcb_slot_seated=fpcb_slot_target=fpcb_kept=0;
     test_fpcb_copied=test_fpcb_seats=test_fpcb_targets=0;test_fpcb_no_target=0;
     /* On: the canonical player's FPC, seated in its ship's cockpit room, gets the seat; X4's copy does not run. */
-    fpcb_mode=FPCB_ON;fpcb_copy(fpc);test_fpcb_base_is(fpc,-0.0383f,-0.1493f);
+    fpcb_at_seat=0;fpcb_mode=FPCB_ON;fpcb_copy(fpc);test_fpcb_base_is(fpc,-0.0383f,-0.1493f);assert(fpcb_at_seat==1);
     assert(!test_fpcb_copied && test_fpcb_seats==1 && fpcb_seated==1 && fpcb_p1==1 && fpc[FPCB_BASE+64]==0x11);
     /* A controller of no player (an NPC's): X4's copy, nothing written. */
-    fpcb_copy(other);assert(test_fpcb_copied==1 && test_fpcb_copy_of==other && other[FPCB_BASE]==0x22 && fpcb_p1==1 && !fpcb_slots);
+    fpcb_copy(other);assert(test_fpcb_copied==1 && test_fpcb_copy_of==other && other[FPCB_BASE]==0x22 && fpcb_p1==1 && !fpcb_slots && fpcb_at_seat==1);
     /* Seated in the ship itself (no room): the seat too. */
     parent=ship;memcpy(p1+FPCB_PARENT,&parent,8);memset(fpc+FPCB_BASE,0x11,64);fpcb_copy(fpc);assert(fpcb_seated==2 && test_fpcb_copied==1);
     /* On foot elsewhere (a station room): X4's copy. */
-    parent=slot2_room;memcpy(p1+FPCB_PARENT,&parent,8);fpcb_copy(fpc);assert(test_fpcb_copied==2 && fpcb_seated==2);
+    parent=slot2_room;memcpy(p1+FPCB_PARENT,&parent,8);fpcb_copy(fpc);assert(test_fpcb_copied==2 && fpcb_seated==2 && !fpcb_at_seat);
     /* A presentation scope holds slot k's room and position on the player: the canonical ones count. */
     pres_parent_saved=room;memcpy(&pres_position_saved,&position,4);InterlockedExchange(&pres_open,1);
     fpcb_copy(fpc);assert(fpcb_seated==3 && test_fpcb_copied==2);
@@ -81,7 +123,8 @@ static void test_fpc_base(void) {
     position=3;memcpy(p1+FPCB_POSITION,&position,4);fpcb_mode=FPCB_OBSERVE;fpcb_copy(fpc);assert(test_fpcb_copied==4 && fpcb_p1==6 && fpcb_seated==3);
     fpcb_copy(fpc2);assert(test_fpcb_copied==5 && test_fpcb_copy_of==fpc2 && fpcb_slots==8 && fpcb_slot_seated==4);
     {char row[320];assert(fpcb_status(row,sizeof(row)) &&
-        strstr(row," mode=observe calls=15 p1=6 seated=3 original=5 slots=8 slot_seated=4 slot_target=1 kept=3 "));}
+        strstr(row," mode=observe calls=15 p1=6 seated=3 original=5 slots=8 slot_seated=4 slot_target=1 kept=3 ") && strstr(row," ui=0/0/0/0"));}
+    assert(!fpcb_at_seat);
     /* Arming refuses an unknown mode and a late call. */
     {const int installed=fpcb_installed;fpcb_installed=0;assert(!fpcb_arm(3));const uint64_t issued=stats.issued;stats.issued=5;
      assert(!fpcb_arm(FPCB_ON));stats.issued=issued;fpcb_installed=installed;}
@@ -93,6 +136,7 @@ static void test_fpc_base(void) {
          "stand-up made) gets its seat's, or its seat's own target's where the ship answers none, and never X4's copy: off "
          "its seat or without a seat it is kept; a controller of no player, the canonical player on foot or without a seat "
          "and observe go to X4's copy; arming refuses another mode and a late call PASS");
+    test_fpc_base_ui();
 }
 /* The live pin on X4 9.00's own image: the copy's bytes, the two instructions the trampoline re-issues (the universe load
  * is rip-relative to VPL_UNIVERSE), its three callers, and the seat function. */
@@ -113,6 +157,24 @@ static void test_fpc_base_native_image(const char *path) {
         fpcb_installed=0;assert(!fpcb_pin_hash(m,FPCB_FN,FPCB_SIZE,FPCB_SHA));
         memcpy(X4B(m,FPCB_FN),head,5);pnat_base=base;fpcb_installed=installed;
     }
+    /* The UI's camera: its two functions and their calls, the two classes' slot 49, their slot 58 (mov al,1 / ret: the UI takes their
+     * pose off); the hooks in and out on the image. */
+    {   unsigned char *const base=pnat_base;
+        assert(fpcb_ui_pins(m) && !fpcb_ui_installed);
+        assert(!memcmp(X4B(m,0x978637u),"\xff\x90\xd0\x01\x00\x00",6) && !memcmp(X4B(m,0x978986u),"\xff\x90\xd0\x01\x00\x00",6));   /* slot 58 */
+        for(unsigned i=0;i<2;i++) {
+            void *const *const vt=(void *const*)(void*)(X4B(m,fpcb_ui_links[i].vtable));
+            assert(vt[FPCB_POSE_SLOT]==(void*)(X4B(m,fpcb_ui_links[i].pose)) && !memcmp(vt[58],"\xb0\x01\xc3",3));
+        }
+        pnat_base=m;fpcb_ui_arm();assert(fpcb_ui_installed);
+        for(unsigned i=0;i<2;i++) assert(((void *const*)(void*)(X4B(m,fpcb_ui_links[i].vtable)))[FPCB_POSE_SLOT]==fpcb_ui_hooks[i]);
+        fpcb_ui_restore();assert(!fpcb_ui_installed);
+        for(unsigned i=0;i<2;i++) assert(((void *const*)(void*)(X4B(m,fpcb_ui_links[i].vtable)))[FPCB_POSE_SLOT]==(void*)(X4B(m,fpcb_ui_links[i].pose)));
+        /* one entry that is not X4's: neither stays hooked */
+        {void **const slot=(void**)(void*)(X4B(m,PWCAM_SHAKE_VTABLE))+FPCB_POSE_SLOT,*const was=*slot;*slot=NULL;fpcb_ui_arm();
+         assert(!fpcb_ui_installed && !*slot && ((void *const*)(void*)(X4B(m,PWCAM_HEAD_VTABLE)))[FPCB_POSE_SLOT]==(void*)(X4B(m,FPCB_HEAD_POSE)));*slot=was;}
+        pnat_base=base;fpcb_ui_universe=NULL;fpcb_ui_none=NULL;
+    }
     VirtualFree(m,0,MEM_RELEASE);
-    puts("fpc base native image: the copy's pin and its two first instructions, its three callers, the seat function's pin, the other pins of the copy through the hook PASS");
+    puts("fpc base native image: the copy's pin and its two first instructions, its three callers, the seat function's pin, the other pins of the copy through the hook, the UI camera's two functions and the two poses it asks, hooked and put back PASS");
 }

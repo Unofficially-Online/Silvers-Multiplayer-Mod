@@ -402,6 +402,15 @@ static void animc_hold_note(void *unit,uint64_t fn,uint64_t end_bits,unsigned ki
     const LONG64 at=InterlockedIncrement64(&animc_hold_rows)-1;
     if(at<(LONG64)ANIMC_HOLD_RING) animc_hold_ring[at]=r;
 }
+/* A sequence at rest (native_gate_anim_clock_rest, every client alike; default off until proven). Most sequences asked have
+ * played their last stage and have no next state (a SequenceControlUnit with [unit+0x30] NULL): X4's slot 6 answers 0 and does
+ * nothing (0x1169f40), and every sampler asks again every step, with the rules above worked out for each (6 Dec, stack samples:
+ * 0.6 ms of a step under this call in the Move walk with three players). Here such a sample is answered 0 at once, and its answer
+ * is not kept in the sequence's cache, as a held sample's is not, whoever samples: so which client drew the part before makes
+ * no difference to the simulation's next sample. That is the one change: a state queued later in the same step by an event is
+ * gone on to at the next sample of that step, not of the step after, on every client alike. */
+static int animc_rest;
+static volatile LONG64 animc_rests;
 /* The stub's target, on whatever thread samples: the unit's slot 6 with the thread's game time at the end of the finished
  * stages for the call. Returns the slot's answer in al. sequence: the sampled sequence (the sample's rdi). */
 static uint64_t animc_advance(void *unit,unsigned char *sequence,uint64_t fn,uint64_t end_bits) {
@@ -410,6 +419,10 @@ static uint64_t animc_advance(void *unit,unsigned char *sequence,uint64_t fn,uin
     double *now=animc_installed?animc_now():NULL;
     InterlockedIncrement64(&animc_calls);
     if(!now || !isfinite(end)) {InterlockedIncrement64(&animc_native);return next(unit,1,NULL);}
+    /* X4 was about to call the unit's slot 6, which reads this word first. */
+    if(animc_rest && fn==(uint64_t)(uintptr_t)(X4P(ANIMC_SEQ_SLOT6)) && !*(void*volatile*)((unsigned char*)unit+ANIMC_UNIT_NEXT)) {
+        InterlockedIncrement64(&animc_rests);animc_uncache(sequence);return 0;
+    }
     /* A sampler ahead of the simulation (the render's display time, a prediction): the sequence is not over yet for the
      * simulation, so it does not go on; the sample shows its last stage, and the first sample once the game time has
      * reached the end goes on, at the end. */
@@ -699,11 +712,11 @@ static int animc_status(char *out,size_t capacity) {
     AcquireSRWLockShared(&animc_definitions_lock);
     defs=animc_definition_count;for(unsigned i=0;i<defs;i++) weapons+=animc_weapon_class(animc_definitions[animc_definition_order[i]].owner_vt);
     ReleaseSRWLockShared(&animc_definitions_lock);
-    const int n=snprintf(out,capacity,"installed=%d calls=%lld earlier=%lld later=%lld same=%lld native=%lld held=%lld local=%lld events=%lld passed=%lld rule=%s present=%d defs=%u weapons=%u why=%s check=%s catchups=%lld caught=%lld picks=%lld picks_local=%lld forwarded=%lld skipped=%lld",
+    const int n=snprintf(out,capacity,"installed=%d calls=%lld earlier=%lld later=%lld same=%lld native=%lld held=%lld local=%lld events=%lld passed=%lld rule=%s present=%d defs=%u weapons=%u why=%s check=%s catchups=%lld caught=%lld picks=%lld picks_local=%lld forwarded=%lld skipped=%lld rest=%d/%lld",
                          animc_installed,(long long)animc_calls,(long long)animc_earlier,(long long)animc_later,(long long)animc_same,
                          (long long)animc_native,(long long)animc_held,(long long)animc_local,(long long)animc_local_events,(long long)animc_events_passed,
                          animc_local_rule==3?"events":animc_local_rule==2?"next":animc_local_rule?"any":"ends",animc_present_render,defs,weapons,animc_why,animc_check_why,
                          (long long)animc_catchups,(long long)animc_caught,(long long)animc_picks,(long long)animc_picks_local,
-                         (long long)animc_forwarded,(long long)animc_loops_skipped);
+                         (long long)animc_forwarded,(long long)animc_loops_skipped,animc_rest,(long long)animc_rests);
     return n>0 && (size_t)n<capacity?n:0;
 }

@@ -139,6 +139,7 @@ static void spl_owner_leave(void) {
 #define SPL_SPEAKERS 24u
 #define SPL_KIND_READOUT 0u               /* noted at the readout's option check */
 #define SPL_KIND_CUE 1u                   /* noted at a request made in a player's own cue */
+#define SPL_KIND_CONV 2u                  /* noted at the apply of a player's conversation start: the person it talks to */
 static const unsigned spl_next_sites[4]={0x562575u,0x5628cbu,0x564108u,0x9f07b4u};
 typedef unsigned char (*spl_option_fn)(void *,const char *,unsigned char);
 typedef void *(*spl_speaker_fn)(void *,void **);
@@ -156,12 +157,22 @@ static unsigned char spl_queue_patched[5];
 static int spl_queue_installed;
 static spl_queue_fn spl_queue_original;   /* tests: in place of the trampoline */
 static unsigned char spl_option_patched[5],spl_next_patched[4][5];
-static volatile LONG64 spl_lines_noted,spl_lines_played,spl_lines_muted,spl_cues_noted,spl_cues_cleared;
+static volatile LONG64 spl_lines_noted,spl_lines_played,spl_lines_muted,spl_cues_noted,spl_cues_cleared,spl_convs_noted;
 static unsigned mpp_show_slot(void);      /* lockstep_mission_owners.h: the player whose own cue's frame runs now */
 /* The player whose input X4's input feedback answers now (lockstep_input_feedback.h, around its worker): its voice line
  * is that player's, as a line of the player's own cue is. 0 outside. */
 static unsigned spl_input_owner;
-static unsigned spl_request_slot(void) {const unsigned cue=mpp_show_slot();return cue?cue:spl_input_owner;}
+/* Whose a request to speak is: the player whose own cue's frame runs, else the player whose input feedback runs, else the
+ * player 2..N whose scope is open (7 Dec, the user's game: some missions' audio was missing for player 2; the
+ * host's logs had mission lines, pages 20004, 20101 and 20109, requested inside slot 2's scope in frames of no cue of
+ * player 2's own, owner=0 scope=2: they took the step's answer, muted on client 2 away from player 1; in slot k's scope
+ * X4's player is player k's, so its lines are). */
+static unsigned spl_request_slot(void) {
+    const unsigned cue=mpp_show_slot();
+    if(cue) return cue;
+    if(spl_input_owner) return spl_input_owner;
+    return pstk_scope_slot>=2 && pstk_scope_slot<=PILOT_SLOTS?pstk_scope_slot:0u;
+}
 static int ifb_install(void);static void ifb_restore(void);   /* lockstep_input_feedback.h */
 /* Subtitles for the lines this client hears. A line whose voice X4 does not start (a text line, or a line this module
  * muted) goes into X4's set of text lines (SpeakNextLine 0x561330: its voice handle +0x14 stays 0, 0x5b65f0 inserts the
@@ -318,7 +329,17 @@ static void spl_speaker_note(uint64_t id,unsigned owner,unsigned kind) {
     for(unsigned i=0;at==SPL_SPEAKERS && i<SPL_SPEAKERS;i++) if(!spl_speakers[i].id) at=i;
     if(at==SPL_SPEAKERS) {at=spl_speaker_next;spl_speaker_next=(spl_speaker_next+1u)%SPL_SPEAKERS;}
     spl_speakers[at].id=id;spl_speakers[at].owner=owner;spl_speakers[at].kind=kind;
-    InterlockedIncrement64(kind==SPL_KIND_CUE?&spl_cues_noted:&spl_lines_noted);
+    InterlockedIncrement64(kind==SPL_KIND_CUE?&spl_cues_noted:kind==SPL_KIND_CONV?&spl_convs_noted:&spl_lines_noted);
+}
+/* A player's conversation (7 Dec, the user's game: player 2's comm got no reply, it went to player 1). The person a player
+ * comms answers with lines of the conversation manager and of md/conversations.xml's shared section handler: no cue of
+ * that player's runs them, so they took the step's answer, which a client far from slot 1 mutes and client 1 plays.
+ * At the apply of a start (every client, the same tick: the Lua core, gate.speech_conv_note) the person is noted as the
+ * starting player's speaker: its lines then sound on that player's client only, wherever slot 1 is. A note of this kind
+ * stays until the person is noted again (another player's conversation, a cue's request) or its row is reused. */
+static void spl_conv_note(uint64_t id,unsigned slot) {
+    if(!spl_armed || !id || slot<1 || slot>PILOT_SLOTS) return;
+    spl_speaker_note(id,slot,SPL_KIND_CONV);
 }
 /* A request to speak (0x561a10, before X4's own): whose the speaker's coming lines are. */
 static void spl_queue_note(void *data) {
@@ -708,7 +729,7 @@ static int spl_arm(void) {
     if(speak_mute_site()!=SPEAK_MUTE_ORIGINAL) {spl_stage="site";return 0;}
     spl_frames=spl_toggles=spl_catchup=spl_far=spl_near=spl_unknown=spl_flips=0;spl_muted=spl_site_muted=spl_lazy=0;spl_armed=1;spl_stage="armed";
     spl_owner_depth=0;spl_owner_before=0;spl_owner_frames=spl_owner_played=spl_owner_muted=0;
-    spl_lines_tried=0;spl_speaker_next=0;memset(spl_speakers,0,sizeof(spl_speakers));spl_cues_noted=spl_cues_cleared=0;return 1;
+    spl_lines_tried=0;spl_speaker_next=0;memset(spl_speakers,0,sizeof(spl_speakers));spl_cues_noted=spl_cues_cleared=spl_convs_noted=0;return 1;
 }
 /* gate.speech_local_frame(): once per step, in the probe's frame. Answers the state (1 muted). */
 static int spl_frame(void) {
@@ -734,7 +755,7 @@ static void spl_restore(void) {
 }
 static int spl_status(char *out,size_t capacity) {
     int n=snprintf(out,capacity,"armed=%d muted=%d site=%04x frames=%llu toggles=%llu catchup=%llu far=%llu near=%llu unknown=%llu stage=%s "
-        "owned=%llu/%llu/%llu lines=%d/%lld/%lld/%lld cues=%d/%lld/%lld subtitles=%d/%lld cut=%d/%lld/%lld/%lld/%lld finish=%d/%lld durs=%lld first=%d/%lld/%lld/%lld lazy=%d site_muted=%d flips=%llu",
+        "owned=%llu/%llu/%llu lines=%d/%lld/%lld/%lld cues=%d/%lld/%lld subtitles=%d/%lld cut=%d/%lld/%lld/%lld/%lld finish=%d/%lld durs=%lld first=%d/%lld/%lld/%lld lazy=%d site_muted=%d flips=%llu convs=%lld",
         spl_armed,spl_muted,speak_mute_site(),(unsigned long long)spl_frames,(unsigned long long)spl_toggles,(unsigned long long)spl_catchup,
         (unsigned long long)spl_far,(unsigned long long)spl_near,(unsigned long long)spl_unknown,spl_stage,
         (unsigned long long)spl_owner_frames,(unsigned long long)spl_owner_played,(unsigned long long)spl_owner_muted,
@@ -743,6 +764,6 @@ static int spl_status(char *out,size_t capacity) {
         spl_cut_installed,(long long)spl_cut_calls,(long long)spl_cut_ended,(long long)spl_cut_none,(long long)spl_cut_plain,
         spl_finish_installed,(long long)spl_finish_calls,(long long)spl_dur_changes,
         spl_first_installed,(long long)spl_first_same_n,(long long)spl_first_other,(long long)spl_first_plain,
-        spl_lazy,spl_site_muted,(unsigned long long)spl_flips);
+        spl_lazy,spl_site_muted,(unsigned long long)spl_flips,(long long)spl_convs_noted);
     return n>0 && (size_t)n<capacity?n:0;
 }

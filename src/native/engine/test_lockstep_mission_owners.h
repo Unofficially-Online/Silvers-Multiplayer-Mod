@@ -10,6 +10,7 @@ static unsigned char *tmo_cue(unsigned char *at,uintptr_t vt,uint64_t id,const v
 static uint64_t tmo_active_own_id;static unsigned tmo_active_own_slot=2;   /* the one mission (and slot) the active mission test lets keep it from its guidance */
 static int tmo_active_own(unsigned k,uint64_t id) {return k==tmo_active_own_slot && id==tmo_active_own_id;}
 static unsigned tmo_local_slot=1;static unsigned tmo_local(void) {return tmo_local_slot;}   /* the client the slot 1 frame test plays */
+static unsigned tmo_mission_owner(uint64_t id) {return id==0x52?2u:id==0x54?3u:0u;}   /* slot 2's 0x52, slot 3's 0x54, the rest nobody's */
 static unsigned char *test_mpp_live;static uint64_t test_mpp_live_id;
 static void *test_mpp_find(void *map,uint64_t id,unsigned flags) {(void)map;(void)flags;return id==test_mpp_live_id?test_mpp_live:NULL;}
 /* The mission's faction (C3): slot k's faction while its outermost mission scope is open, X4's own again behind it. */
@@ -38,6 +39,7 @@ static unsigned char *tmo_claim_tree;
 static unsigned char *tmo_claim_cue(uint64_t id) {return id==0x900u?tmo_claim_tree:NULL;}
 static void test_mission_owners(void) {
     test_mission_faction();
+    mpp_switch_on=0;   /* the frames below stay in the scope they find (planted scopes without live players); the switch: test_mission_owner_switch */
     _Alignas(16) static unsigned char cues[8][0x200];
     const uintptr_t vt=(uintptr_t)X4P(SCRIPT_RNG_CUE_VT);
     unsigned char *script=tmo_cue(cues[0],vt,0x10,NULL),*mission=tmo_cue(cues[1],vt,0x1615a0,script),
@@ -64,7 +66,7 @@ static void test_mission_owners(void) {
     mpp_armed=1;mpp_frames=mpp_inside=mpp_conflicts=mpp_refused=mpp_entered=0;
     assert(!mpp_frame_enter(other) && !mpp_frame_enter(script) && mpp_frames==0);  /* unowned: as it was */
     pstk_scope_slot=2;{unsigned c=mpp_frame_enter(subsub);assert(c==MPP_FRAME_OWNED && mpp_inside==1);mpp_frame_leave(c);}           /* already in slot 2's scope */
-    pstk_scope_slot=3;assert(!mpp_frame_enter(mission) && mpp_conflicts==1);       /* another slot's scope */
+    pstk_scope_slot=3;assert(!mpp_frame_enter(mission) && mpp_conflicts==1);       /* another slot's scope (no switch here) */
     pstk_scope_slot=0;pslots[2].player=NULL;assert(!mpp_frame_enter(sub) && mpp_refused==1 && mpp_frames==3 && !mpp_entered);
     /* a player made and not seated yet (take-2, or a late one's enrolment - 2): the same, and no refused entry stops the session */
     {   static unsigned char made[64];const unsigned late[3]={2,3,8};const LONG64 fails=pnat_async_failures,refusals=pslot_refusals;const int failed=pslot_failed;
@@ -335,7 +337,7 @@ static void test_mission_owners(void) {
          * that slot holds the new one at once and keeps it at its leave; another slot's open scope is not touched. */
         {   const uint64_t h=mpp_owners_hash();
             assert(!mpp_active_set(2,0x53) && !mpp_active[2]);                         /* 0x53 is no mission of the vector now */
-            assert(!mpp_active_set(1,0x52) && !mpp_active_set(0,0x52) && !mpp_active_set(PILOT_SLOTS+1,0x52));
+            assert(!mpp_active_set(0,0x52) && !mpp_active_set(PILOT_SLOTS+1,0x52));     /* slot 1: below */
             for(unsigned k=2;k<=PILOT_SLOTS;k+=k==3?PILOT_SLOTS-3:1) {
                 assert(mpp_active_set(k,0x52) && mpp_active[k]==0x52 && TMO_ACTIVE(0x52,0) && mpp_owners_hash()!=h);
                 mpp_active_enter(k,0);assert(mpp_active_open==k && TMO_ACTIVE(0x52,0));   /* its scope runs on it */
@@ -353,6 +355,65 @@ static void test_mission_owners(void) {
             assert(mpp_active_set(3,0) && TMO_ACTIVE(0,0));
             mpp_active_leave(3,1);assert(!mpp_active[3] && TMO_ACTIVE(0x52,0) && mpp_owners_hash()==h);
             mpp_armed=0;assert(!mpp_active_set(2,0x52) && !mpp_active[2]);mpp_armed=1;}
+        /* Another player's mission is never a slot's active one (mpp_active_keep). When the active mission ends X4's manager
+         * makes the next one of its list the active one, whoever's it is (a two-player game of 7 Dec: player 1's
+         * guidance ended and player 2's cadet story became player 1's; after a save and a continue player 1's HUD led to
+         * player 2's satellite). The vector holds 0x52 (slot 2's), 0x53 (nobody's) and 0x54 (slot 3's). */
+#define TMO_SET(id,index) do {uint64_t tmo_v=(id);memcpy(manager+MPP_MGR_ACTIVE,&tmo_v,8);tmo_v=(index);memcpy(manager+MPP_MGR_ACTIVE_INDEX,&tmo_v,8);} while(0)
+        {   uintptr_t was[2];memcpy(was,manager+UIMIS_MISSIONS,16);
+            const uintptr_t three[2]={(uintptr_t)list,(uintptr_t)list+3*UIMIS_MISSION_SIZE};
+            for(unsigned i=0;i<3;i++) memcpy(list+i*UIMIS_MISSION_SIZE,&(uint64_t){0x52u+i},8);
+            memcpy(manager+UIMIS_MISSIONS,three,16);
+            const DWORD ui_was=ui_thread;script_rng_frame *const current_was=script_rng_current;const unsigned scope_was=pstk_scope_slot;
+            ui_thread=GetCurrentThreadId();script_rng_current=NULL;pstk_scope_slot=0;pres_open=0;
+            mpp_local_slot_test=tmo_local;tmo_local_slot=1;mpp_mission_owner_test=tmo_mission_owner;mpp_active_open=0;
+            mpp_active_refused=mpp_active_repaired=0;mpp_a1_open=0;mpp_a1_known=1;
+            memset(mpp_active,0,sizeof(mpp_active));memset(mpp_course,0,sizeof(mpp_course));memset(mpp_course_base,0,sizeof(mpp_course_base));
+            assert(mpp_active_foreign(1,0x52) && mpp_active_foreign(2,0x54) && !mpp_active_foreign(2,0x52) && !mpp_active_foreign(3,0x53) &&
+                   !mpp_active_foreign(1,0));
+            /* Player 1's frame ended its active mission (0x57, gone from the list) and X4 made 0x52 the active one: none. */
+            mpp_active[1]=0x57;mpp_a1_left=0;TMO_SET(0,0);
+            unsigned c=mpp_a1_enter(1);assert(c==MPP_FRAME_A1 && TMO_ACTIVE(0,0));
+            TMO_SET(0x52,0);mpp_a1_leave();assert(!mpp_active[1] && TMO_ACTIVE(0,0) && mpp_active_refused==1);
+            /* Its own (nobody's) 0x53: kept. Then X4 makes 0x54 (slot 3's) the active one while 0x53 is still a mission: 0x53. */
+            c=mpp_a1_enter(1);TMO_SET(0x53,1);mpp_a1_leave();assert(mpp_active[1]==0x53 && TMO_ACTIVE(0x53,1) && mpp_active_refused==1);
+            c=mpp_a1_enter(1);TMO_SET(0x54,2);mpp_a1_leave();assert(mpp_active[1]==0x53 && TMO_ACTIVE(0x53,1) && mpp_active_refused==2);
+            /* Between the frames (a replayed click of player 1 on player 2's mission): refused alike. */
+            TMO_SET(0x52,0);c=mpp_a1_enter(1);assert(c && mpp_active[1]==0x53 && TMO_ACTIVE(0x53,1) && mpp_active_refused==3);mpp_a1_leave();
+            /* Slots 2, 3 and 8, the simulation's scopes: another player's mission refused, its own and nobody's kept. */
+            for(unsigned k=2;k<=PILOT_SLOTS;k+=k==3?PILOT_SLOTS-3:1) {
+                const LONG64 refused=mpp_active_refused;const uint64_t other=k==2?0x54:0x52;
+                mpp_active[k]=0x53;mpp_active_enter(k,0);assert(mpp_active_open==k && TMO_ACTIVE(0x53,1));
+                TMO_SET(other,other-0x52);mpp_active_leave(k,1);assert(mpp_active[k]==0x53 && TMO_ACTIVE(0x53,1) && mpp_active_refused==refused+1);
+                mpp_active[k]=0x57;mpp_active_enter(k,0);assert(TMO_ACTIVE(0,0));   /* its mission ended outside its scope */
+                TMO_SET(other,other-0x52);mpp_active_leave(k,1);assert(!mpp_active[k] && TMO_ACTIVE(0x53,1) && mpp_active_refused==refused+2);
+                if(k==3) {mpp_active_enter(3,0);TMO_SET(0x54,2);mpp_active_leave(3,1);assert(mpp_active[3]==0x54 && mpp_active_refused==refused+2);}
+                mpp_active[k]=0;
+            }
+            /* A continue's mpp_active_set: slot 1 now too (outside every frame), another player's mission refused for any slot. */
+            assert(!mpp_active_set(1,0x52) && !mpp_active_set(2,0x54) && !mpp_active_set(8,0x52) && mpp_active[1]==0x53);
+            assert(mpp_active_set(1,0) && !mpp_active[1] && TMO_ACTIVE(0,0) && !mpp_a1_left);
+            assert(mpp_active_set(1,0x53) && mpp_active[1]==0x53 && TMO_ACTIVE(0x53,1) && mpp_a1_left==0x53);
+            mpp_a1_open=1;assert(!mpp_active_set(1,0));mpp_a1_open=0;
+            /* ...while client 3's presentation holds the manager: its leave puts slot 1's new value back */
+            mpp_active[3]=0x54;mpp_active_enter(3,1);assert(TMO_ACTIVE(0x54,2));
+            assert(mpp_active_set(1,0) && TMO_ACTIVE(0x54,2));mpp_active_leave(3,0);assert(TMO_ACTIVE(0,0) && !mpp_active[1]);
+            /* The continue's repair (a save of a build before the refusal): every slot whose active mission is another slot's
+             * has none; its own stays. On client 1 player 1's none is X4's value at once. */
+            {   char out[64];mpp_active[1]=0x52;mpp_active[2]=0x52;mpp_active[3]=0x52;mpp_active[8]=0x53;TMO_SET(0x52,0);mpp_a1_left=0x52;
+                assert(mpp_active_repair(out,sizeof(out))>0 && !strcmp(out,"1:52,3:52"));
+                assert(!mpp_active[1] && mpp_active[2]==0x52 && !mpp_active[3] && mpp_active[8]==0x53 && TMO_ACTIVE(0,0) && mpp_active_repaired==2);
+                assert(mpp_active_repair(out,sizeof(out))>0 && !strcmp(out,"-") && mpp_active_repaired==2);   /* nothing left */
+                /* before player 1's first frame: X4's own value, the save's */
+                mpp_a1_known=0;TMO_SET(0x54,2);{uint64_t id=0;assert(mpp_active_of(1,&id) && id==0x54);}
+                assert(mpp_active_repair(out,sizeof(out))>0 && !strcmp(out,"1:54") && mpp_a1_known && TMO_ACTIVE(0,0));
+                mpp_a1_open=1;assert(mpp_active_repair(out,sizeof(out))>0 && !strcmp(out,"-"));mpp_a1_open=0;
+                {char text[2048];assert(mpp_status(text,sizeof(text))>0 && strstr(text," active_refused=9/3"));}
+                {uint64_t id=1;assert(!mpp_active_of(0,&id) && !id && mpp_active_of(2,&id) && id==0x52);}}
+            mpp_mission_owner_test=NULL;mpp_local_slot_test=NULL;ui_thread=ui_was;script_rng_current=current_was;pstk_scope_slot=scope_was;
+            memset(mpp_active,0,sizeof(mpp_active));mpp_a1_known=0;mpp_a1_left=0;mpp_active_refused=mpp_active_repaired=0;
+            memcpy(manager+UIMIS_MISSIONS,was,16);TMO_SET(0x52,0);}
+#undef TMO_SET
         /* Not armed: nothing moves. */
         mpp_armed=0;mpp_active[2]=0x52;mpp_active_enter(2,0);assert(!mpp_active_open && TMO_ACTIVE(0x52,0));mpp_active[2]=0;
 #undef TMO_ACTIVE
@@ -533,6 +594,55 @@ static void test_mission_owners(void) {
                !mpp_first_add_slot("X",0) && !mpp_first_add_slot("X",PILOT_SLOTS+1) && mpp_first_count==1);
         assert(mpp_script_is_first(cue)==2 && mpp_slot_of(cue)==2 && mpp_slot_of(instance)==2 && !mpp_slot_of(foreign));
         assert(mpp_slot_of(cue)==2 && mpp_first_scripts[0]==(uintptr_t)script && mpp_first_script_slot[0]==2);   /* remembered with its slot */
+        /* ...without the tree flag its frames open no place tree */
+        {   const DWORD thread_was=ui_thread;script_rng_frame *const current_was=script_rng_current;unsigned char *const player_was=pslots[2].player;
+            ui_thread=GetCurrentThreadId()+1;script_rng_current=NULL;pslots[2].player=NULL;pstk_scope_slot=0;mpp_tree_slot=mpp_tree_roots=0;
+            mpp_armed=1;mpp_first_tree_frames=0;
+            unsigned c=mpp_frame_enter(cue);assert(!(c&MPP_FRAME_TREE) && !mpp_tree_slot);mpp_frame_leave(c);
+            /* A slot's approach relay (gate.mpp_first(name, k, 1)): every frame of it opens a place tree of its slot, so a static
+             * cue nobody owns that fires inside it (a DLC prelude's gate scene, signalled from the relay) is that slot's until
+             * it waits again; one flag per name. */
+            mpp_first_count=0;mpp_first_trees=0;memset(mpp_first_scripts,0,sizeof(mpp_first_scripts));memset(mpp_first_not,0,sizeof(mpp_first_not));
+            assert(mpp_first_add_slot_tree("Plot_Script",2,1) && mpp_first_add_slot_tree("Plot_Script",2,1) && !mpp_first_add_slot("Plot_Script",2) &&
+                   mpp_first_trees==1);
+            {int tree=0;assert(mpp_script_first(cue,&tree)==2 && tree==1);tree=0;assert(mpp_script_first(instance,&tree)==2 && tree==1);   /* remembered */
+             assert(mpp_first_script_tree[0]==1 && !mpp_script_first(foreign,&tree) && !tree);}
+            const uint64_t fid=0x6660001;memcpy(foreign+MPP_CUE_ID,&fid,8);
+            uint32_t state=MPP_STATE_WAITING;memcpy(foreign+MPP_CUE_STATE,&state,4);
+            const LONG64 claims_was=mpp_tree_claims;
+            c=mpp_frame_enter(cue);   /* no player for slot 2 here: refused its scope, the tree is open all the same */
+            assert((c&MPP_FRAME_TREE) && mpp_tree_slot==2 && mpp_first_tree_frames==1);
+            {   const unsigned inner=mpp_frame_enter(foreign);assert(inner&MPP_FRAME_WATCH);   /* nobody's static cue, waiting */
+                state=MPP_STATE_ACTIVE;memcpy(foreign+MPP_CUE_STATE,&state,4);mpp_frame_leave(inner);}
+            assert(mpp_owner_of(fid)==2 && mpp_tree_claims==claims_was+1 && mpp_slot_of(foreign)==2);   /* fired: slot 2's */
+            mpp_frame_leave(c);assert(!mpp_tree_slot && !mpp_tree_roots && !mpp_tree_first);
+            /* the approach tree's claim shows its script to slot 2: a frame nobody owns of that script, outside every scope,
+             * presents for slot 2 (a prelude's cutscene signalled later by the claimed step); inside a scope it does not */
+            {   static unsigned char sibling[0x200];uintptr_t def=(uintptr_t)sibling,scr=(uintptr_t)other;const uint64_t sid=0x6660002;
+                memcpy(sibling,&cue_vt,8);memcpy(sibling+CUE_PATH_DEF,&def,8);memcpy(sibling+CUE_PATH_SCRIPT,&scr,8);memcpy(sibling+MPP_CUE_ID,&sid,8);
+                assert(mpp_shown_count==1 && mpp_shown[0].slot==2 && mpp_shown[0].id==fid && !mpp_slot_of(sibling));
+                unsigned s1=mpp_frame_enter(sibling);
+                assert((s1&MPP_FRAME_SHOWN) && mpp_show_slot()==2 && mpp_shown_depth==1 && mpp_shown_frames==1);
+                mpp_frame_leave(s1);assert(!mpp_shown_depth && !mpp_shown_slot && !mpp_show_slot());
+                pstk_scope_slot=3;s1=mpp_frame_enter(sibling);assert(!(s1&MPP_FRAME_SHOWN));mpp_frame_leave(s1);pstk_scope_slot=0;
+                memset(sibling,0,sizeof(sibling));}
+            /* waits again: nobody's again (mpp_once_check at its next frame), and its script is shown to nobody */
+            state=MPP_STATE_WAITING;memcpy(foreign+MPP_CUE_STATE,&state,4);
+            c=mpp_frame_enter(foreign);assert(!(c&MPP_FRAME_SHOWN));mpp_frame_leave(c);assert(!mpp_owner_of(fid) && !mpp_shown_count);
+            /* inside a slot's scope, or inside a tree already open: no tree of its own */
+            pstk_scope_slot=3;c=mpp_frame_enter(cue);assert(!(c&MPP_FRAME_TREE));mpp_frame_leave(c);pstk_scope_slot=0;
+            mpp_tree_slot=3;mpp_tree_roots=1;c=mpp_frame_enter(cue);assert(!(c&MPP_FRAME_TREE) && mpp_tree_roots==1);mpp_frame_leave(c);
+            mpp_tree_slot=mpp_tree_roots=0;
+            {char text[2048];assert(mpp_status(text,sizeof(text))>0 && strstr(text," treescripts=1/1") && strstr(text," shownscripts=0/1"));}
+            mpp_shown_frames=0;
+            /* slot 1's relay (gate.mpp_first('X4LAN_ApproachP1', 1, 1)): a scene player 1 starts is its own, its frame opens
+             * slot 1's tree as player k's opens slot k's */
+            mpp_first_count=0;mpp_first_trees=0;memset(mpp_first_scripts,0,sizeof(mpp_first_scripts));memset(mpp_first_not,0,sizeof(mpp_first_not));
+            assert(mpp_first_add_slot_tree("Plot_Script",1,1) && mpp_first_trees==1);
+            c=mpp_frame_enter(cue);assert((c&MPP_FRAME_TREE) && (c&MPP_FRAME_OWNED1) && mpp_tree_slot==1 && mpp_tree_first==1);
+            mpp_frame_leave(c);assert(!mpp_tree_slot && !mpp_tree_roots && !mpp_tree_first);
+            memset(foreign+MPP_CUE_ID,0,8);memset(foreign+MPP_CUE_STATE,0,4);
+            mpp_count=0;mpp_first_trees=0;mpp_first_tree_frames=0;ui_thread=thread_was;script_rng_current=current_was;pslots[2].player=player_was;}
         mpp_first_count=1;memset(mpp_first_scripts,0,sizeof(mpp_first_scripts));memset(mpp_first_not,0,sizeof(mpp_first_not));
         mpp_count=owners;
         for(unsigned i=0;i<MPP_FIRST-1;i++) {char more[16];snprintf(more,sizeof(more),"S%u",i);assert(mpp_first_add(more));}
@@ -688,8 +798,62 @@ static void test_mission_owners(void) {
     pstk_scope_slot=scope;pslots[2].player=player;mpp_armed=0;mpp_count=0;
     mpp_claims=mpp_claim_gone=mpp_full=mpp_frames=mpp_entered=mpp_inside=mpp_conflicts=mpp_refused=mpp_leave_failed=mpp_calls=mpp_call_refused=0;
     mpp_active_swaps=mpp_active_gone=mpp_active_shown=mpp_active_shown_changed=0;memset(mpp_active,0,sizeof(mpp_active));mpp_active_open=0;
+    mpp_switch_on=1;
     printf("missions per player: a cue's owner (descendants, nearest, not ancestors, a parent loop), the ownership table "
            "(takeover, full), the frame rule (unowned, inside, conflict, refused), the calls' refusals, slot 1's claims, the active mission per slot, offers per slot and helpers (root instances at their construction, depth, pruning), the join state, a player's own notices PASS\n");
+}
+/* An owned cue's frame inside another slot's scope runs in its owner's (testmissions tm4, 7 Dec: player 1's Look cues heard
+ * player 2's click inside slot 2's scope): slot 1's leaves the scope (the canonical player) and enters it again at its end,
+ * slot k's leaves it for slot k's; its own scope as before. Refused (the owner's entry refused, no player of the owner, the
+ * switch off, off the frame thread): it runs where it is heard, as before, the scope it found open again. */
+static void test_mission_owner_switch(void) {
+    _Alignas(16) static unsigned char cues[4][0x200];static unsigned char made[64];char text[2048];
+    const uintptr_t vt=(uintptr_t)X4P(SCRIPT_RNG_CUE_VT);
+    unsigned char *script=tmo_cue(cues[0],vt,0x10,NULL),*m1=tmo_cue(cues[1],vt,0x7a0001,script),
+                  *m2=tmo_cue(cues[2],vt,0x7a0002,script),*m8=tmo_cue(cues[3],vt,0x7a0008,script);
+    int (*const enter_was)(unsigned)=pslot_switch_enter,(*const leave_was)(unsigned)=pslot_switch_leave;
+    const unsigned scope_was=pstk_scope_slot,l2=pslots[2].length,l3=pslots[3].length,l8=pslots[8].length;const DWORD thread_was=ui_thread;
+    unsigned char *const p2=pslots[2].player,*const p3=pslots[3].player,*const p8=pslots[8].player;
+    pslot_switch_enter=test_pswitch_enter;pslot_switch_leave=test_pswitch_leave;ui_thread=GetCurrentThreadId();test_pswitch_refuse_enter=0;
+    pslots[2].player=pslots[3].player=pslots[8].player=made;pslots[2].length=pslots[3].length=pslots[8].length=8;   /* an open scope's slot has its player */
+    mpp_armed=1;mpp_count=0;assert(mpp_claim_id(1,0x7a0001) && mpp_claim_id(2,0x7a0002) && mpp_claim_id(8,0x7a0008));
+    mpp_switched=mpp_switch_refused=mpp_switch_back_fails=mpp_conflicts=mpp_refused=mpp_entered=0;mpp_depth=mpp_depth1=0;
+    /* slot 1's cue heard in slot 2's scope: 2 left, the frame outside every scope, 2 entered again */
+    pstk_scope_slot=2;test_pswitch_n=0;
+    {const unsigned c=mpp_frame_enter(m1);
+     assert((c&MPP_FRAME_OWNED1) && (c&MPP_FRAME_SWITCH) && ((c>>MPP_FRAME_OUTER_SHIFT)&0xfu)==2 && !(c&0xffu) && !pstk_scope_slot && mpp_depth1==1);
+     mpp_frame_leave(c);}
+    assert(pstk_scope_slot==2 && !mpp_depth1 && test_pswitch_n==2 && test_pswitch_log[0]==0x22 && test_pswitch_log[1]==0x12 && mpp_switched==1);
+    /* slot 8's heard in slot 3's scope: 3 left, 8 entered and left, 3 again */
+    pstk_scope_slot=3;test_pswitch_n=0;
+    {const unsigned c=mpp_frame_enter(m8);
+     assert((c&0xffu)==8 && (c&MPP_FRAME_OWNED) && (c&MPP_FRAME_SWITCH) && ((c>>MPP_FRAME_OUTER_SHIFT)&0xfu)==3 && pstk_scope_slot==8 && mpp_depth==1);
+     mpp_frame_leave(c);}
+    assert(pstk_scope_slot==3 && !mpp_depth && test_pswitch_n==4 && test_pswitch_log[0]==0x23 && test_pswitch_log[1]==0x18 &&
+           test_pswitch_log[2]==0x28 && test_pswitch_log[3]==0x13 && mpp_switched==2 && mpp_entered==1 && !mpp_leave_failed);
+    /* in its own scope: as before, nothing switched */
+    pstk_scope_slot=2;test_pswitch_n=0;
+    {const unsigned c=mpp_frame_enter(m2);assert(c==MPP_FRAME_OWNED && !test_pswitch_n);mpp_frame_leave(c);assert(pstk_scope_slot==2);}
+    /* slot 8's entry refused: 3 left, 8 refused, 3 again; the frame runs in 3 as before */
+    pstk_scope_slot=3;test_pswitch_n=0;test_pswitch_refuse_enter=8;
+    assert(!mpp_frame_enter(m8) && pstk_scope_slot==3 && mpp_refused==1 && test_pswitch_n==3 && test_pswitch_log[2]==0x13);
+    test_pswitch_refuse_enter=0;
+    /* no player of slot 8, the switch off, off the frame thread: nothing left, a conflict (slot 1's: as it is) */
+    test_pswitch_n=0;pslots[8].player=NULL;assert(!mpp_frame_enter(m8) && pstk_scope_slot==3 && !test_pswitch_n && mpp_conflicts==1);
+    pslots[8].player=made;mpp_switch_on=0;
+    assert(!mpp_frame_enter(m8) && !mpp_frame_enter(m1) && pstk_scope_slot==3 && !test_pswitch_n && mpp_conflicts==2);
+    mpp_switch_on=1;ui_thread=thread_was==GetCurrentThreadId()?0:thread_was;
+    assert(!mpp_frame_enter(m1) && pstk_scope_slot==3 && !test_pswitch_n && mpp_switched==3 && !mpp_switch_back_fails);   /* 3: the refused entry left 3 too */
+    assert(mpp_status(text,sizeof(text))>0 && strstr(text," switched=3/4/0"));
+    {   static char rows[MPP_SWITCH_ROWS*160+1];   /* one row each: switched, the owner's entry refused, no owner player, off, off thread */
+        assert(mpp_switch_rows_text(rows,sizeof(rows))>0 && strstr(rows,"MPP_SWITCH tick=") && strstr(rows,"slot=1 scope=2 result=switched") &&
+               strstr(rows,"slot=8 scope=3 result=switched") && strstr(rows,"slot=8 scope=3 result=owner_enter") &&
+               strstr(rows,"slot=8 scope=3 result=owner_player") && strstr(rows,"slot=1 scope=3 result=off") && strstr(rows,"slot=1 scope=3 result=thread"));
+        assert(!mpp_switch_rows_text(rows,sizeof(rows)));}   /* read once */
+    pslot_switch_enter=enter_was;pslot_switch_leave=leave_was;ui_thread=thread_was;pstk_scope_slot=scope_was;
+    pslots[2].player=p2;pslots[3].player=p3;pslots[8].player=p8;pslots[2].length=l2;pslots[3].length=l3;pslots[8].length=l8;
+    mpp_armed=0;mpp_count=0;mpp_switched=mpp_switch_refused=mpp_switch_back_fails=mpp_conflicts=mpp_refused=mpp_entered=0;
+    printf("missions per player: an owned cue's frame in another slot's scope runs in its owner's (slot 1 and 8; refusals as before) PASS\n");
 }
 /* The pinned image: the instance constructor's head and its two calls without a parent (the root instances). */
 static void test_mission_owners_native_image(const char *path) {

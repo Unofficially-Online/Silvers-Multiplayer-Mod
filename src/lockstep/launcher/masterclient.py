@@ -268,13 +268,16 @@ class MasterClient:
         return self._echo
 
     def create_game(self, name, public, release, players_max, session_sha256, open_slots=(), want='auto',
-                    direct=None, lan=None, gamestart='', adaptive=False, pings=None, slot_keys=None, host_starts=True):
-        """{game_id, code, secret, host_ticket, slot}. gamestart: the session's start, for the public list (a master
+                    direct=None, lan=None, gamestart='', adaptive=False, pings=None, slot_keys=None, host_starts=True,
+                    host_slot=1):
+        """{game_id, code, secret, host_ticket, slot} (and host_slot from a master since 7 Dec). gamestart: the session's start, for the public list (a master
         before 26 Nov leaves it out). adaptive: the session can run the adaptive window, so the master's relay may run it
         (a master before 1 Dec ignores it and runs the fixed window; its start then does not say adaptive).
         slot_keys: a continued game's {slot: key of its player's chat name} (savedgames.name_key; a master before 1 Dec
         leaves it out and gives the slots in join order). host_starts: a full game waits for the host's Start (a master
-        before 1 Dec starts a full game by itself, as it did)."""
+        before 1 Dec starts a full game by itself, as it did). host_slot: a continued game hosted by its player K
+        (hostslot, 7 Dec; slot_keys may then name slot 1); a master before 7 Dec ignores it, answers no host_slot and
+        has the host in slot 1 (the launcher then plays player 1, as before)."""
         body = {'name': name, 'public': bool(public), 'release': release, 'players_max': players_max,
                 'session_sha256': session_sha256, 'open_slots': list(open_slots), 'want': want, 'direct': direct,
                 'lan': lan}
@@ -288,6 +291,8 @@ class MasterClient:
             body['slot_keys'] = dict(slot_keys)
         if host_starts:
             body['host_starts'] = True
+        if host_slot != 1:
+            body['host_slot'] = int(host_slot)
         return self._call('POST', '/games', body=body)
 
     def upload(self, game_id, secret, name, path):
@@ -437,6 +442,10 @@ class MasterClient:
         if step:
             body['step'] = dict(step)
         return self._call('POST', f'/games/{_segment(game_id)}/leave', body=body, auth=ticket)
+
+    def kick(self, game_id, secret, slot):
+        """The host removes the player of `slot` (a master before 0.26.3 answers not_found)."""
+        return self._call('POST', f'/games/{_segment(game_id)}/kick', body={'secret': secret, 'slot': int(slot)}, auth=secret)
 
     def delete(self, game_id, secret):
         return self._call('DELETE', f'/games/{_segment(game_id)}', body={'secret': secret}, auth=secret)

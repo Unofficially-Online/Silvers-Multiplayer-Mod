@@ -69,6 +69,24 @@ static unsigned char *mdp_menu_cancels(const void *node) {
     if(!read_local((const unsigned char *)node+8,&type,4) || type==MDP_CONV_MENU) return NULL;
     return conv_running(image);
 }
+/* Help texts of a frame nobody owns (native_gate_help_per_player, ON BY DEFAULT: gate.md_presentation_help(1) after the arm).
+ * A frame nobody owns showed its help on every client. X4's help cues are about MD's player, and that is slot 1's
+ * entity: md/tutorial_global.xml checks from game time 2400 s on every 11-12 s whether player.ship is within 8 km of a
+ * build storage (NearBuildStorage: a hint about docking at a build storage, 15 s) or of a wharf or shipyard
+ * (NearShipyardHint: a near-a-wharf hint, two pages, NO timeout: it stays until it is closed). In the Mars wharf
+ * runs of 7 Dec both showed on client 2 too, at tick ~6650, player 2 a cluster away: X4's widget system then costs
+ * every client 5-6 ms a step (docs/WHARF-PERFORMANCE.md), for as long as the box stays, and on client 2 nobody had a
+ * reason to close it. Now the help family (show_help, show_help_multi, show_help_overlay, remove_help_overlay,
+ * remove_help) of a frame nobody owns runs on the client of the slot whose call scope is open (a player's own action
+ * that MD answers with a hint, notifications.xml's docking refusals), else on slot 1's client; it is skipped
+ * elsewhere, as an owned frame's help is (the same actions; what they change is the UI's queue). Status help=on:held. */
+#define MDP_HELP_LAST 4u
+static int mdp_help_on;
+static volatile LONG64 mdp_help_held;
+static unsigned mdp_help_owner(void) {
+    const unsigned s=pstk_scope_slot;
+    return s>=1 && s<=PILOT_SLOTS?s:1u;
+}
 static void mdp_run(unsigned i,void *node,void *exec,void *frame) {
     if(i==MDP_OPEN_MENU && mdp_menu_on && mdp_armed && stats.active && GetCurrentThreadId()==ui_thread) {
         const unsigned k=mpp_show_slot();
@@ -80,6 +98,10 @@ static void mdp_run(unsigned i,void *node,void *exec,void *frame) {
         }
     }
     if(mdp_foreign()) {InterlockedIncrement64(&mdp_skips[i]);return;}
+    if(i<=MDP_HELP_LAST && mdp_help_on && mdp_armed && stats.active && GetCurrentThreadId()==ui_thread && !mpp_show_slot() &&
+       mdp_help_owner()!=stats.slot) {
+        InterlockedIncrement64(&mdp_help_held);InterlockedIncrement64(&mdp_skips[i]);return;
+    }
     InterlockedIncrement64(&mdp_runs);mdp_original[i](node,exec,frame);
 }
 #define MDP_WRAP(i) static void mdp_wrap_##i(void *node,void *exec,void *frame) {mdp_run(i,node,exec,frame);}
@@ -117,13 +139,20 @@ static int mdp_arm(void) {
         mdp_installed[i]=1;
     }
     mdp_runs=0;memset((void*)mdp_skips,0,sizeof(mdp_skips));mdp_armed=1;mdp_why="-";
-    mdp_menu_kept=mdp_menu_cancelled=0;
+    mdp_menu_kept=mdp_menu_cancelled=0;mdp_help_held=0;
     mdp_menu_on=hash_ok(X4P(0xbf4500u),0xa5u,"50719254f93854ed58cc683d48d1b6d107daaec95d89d8c4cd797cf6434c5184") &&
                 hash_ok(X4P(CONV_CANCEL),CONV_CANCEL_SIZE,CONV_CANCEL_SHA);
     return 1;
 }
+/* gate.md_presentation_help(1|0): the help rule above on or off (after the arm). */
+static int mdp_help(int on) {
+    if(!mdp_armed) return 0;
+    mdp_help_on=on?1:0;
+    return 1;
+}
 /* The session's end: the stock functions back in their slots. */
 static void mdp_restore(void) {
+    mdp_help_on=0;
     if(!mdp_armed) return;
     if(!mdp_uninstall()) mdp_why="restore";
     mdp_armed=0;
@@ -131,8 +160,9 @@ static void mdp_restore(void) {
 static int mdp_status(char *out,size_t capacity) {
     unsigned installed=0;long long skipped=0;
     for(unsigned i=0;i<MDP_ACTIONS;i++) {installed+=mdp_installed[i]!=0;skipped+=(long long)mdp_skips[i];}
-    int n=snprintf(out,capacity,"armed=%d installed=%u/%u ran=%lld skipped=%lld menu=%d:%lld:%lld why=%s by=",mdp_armed,installed,MDP_ACTIONS,
-                   (long long)mdp_runs,skipped,mdp_menu_on,(long long)mdp_menu_kept,(long long)mdp_menu_cancelled,mdp_why);
+    int n=snprintf(out,capacity,"armed=%d installed=%u/%u ran=%lld skipped=%lld menu=%d:%lld:%lld help=%d:%lld why=%s by=",mdp_armed,installed,
+                   MDP_ACTIONS,(long long)mdp_runs,skipped,mdp_menu_on,(long long)mdp_menu_kept,(long long)mdp_menu_cancelled,mdp_help_on,
+                   (long long)mdp_help_held,mdp_why);
     for(unsigned i=0;n>0 && (size_t)n<capacity && i<MDP_ACTIONS;i++)
         n+=snprintf(out+n,capacity-(size_t)n,"%s%lld",i?"/":"",(long long)mdp_skips[i]);
     return n>0 && (size_t)n<capacity?n:0;

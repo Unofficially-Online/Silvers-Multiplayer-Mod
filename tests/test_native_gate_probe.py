@@ -4136,6 +4136,22 @@ class SnapshotProbeTests(unittest.TestCase):
             self.assertEqual(len(lines), 1)
             self.assertIn(f'PERIODIC_SAVE saved tick=300 file={want_file} bytes=1234 sha256=' + 'ab'*32 + ' ms=400 at=301', lines[0])
 
+    def test_a_gzip_save_is_armed_with_two_and_raw_wins(self):
+        """native_gate_save_gzip: gate.save_arm's fourth argument 2 (X4 writes the XML, the gate's job gzips it off the step);
+        native_gate_save_raw beside it wins (1) (synthetic: a stand-in gate)."""
+        for gzip, raw, want_arg in ((True, None, '2'), (True, True, '1'), (False, None, '0')):
+            self.setUp()
+            self.lua.execute('''
+              X4LAN_CONFIG.native_gate_save_every=300;X4LAN_CONFIG.native_gate_save_gzip=%s;X4LAN_CONFIG.native_gate_save_raw=%s
+              local gate=package.loadlib('gate')();calls={};save_text='idle|0|0|-|0|-'
+              gate.save_arm=function(tick,folder,drop,raw) calls[#calls+1]=table.concat({tick,folder,drop,raw},',');save_text='armed|'..tick..'|0|-|0|-';return 1 end
+              gate.save_result=function() return save_text end
+            ''' % ('true' if gzip else 'false', 'true' if raw else 'nil'))
+            self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
+            self.lua.execute('state.boot_phase=3;state.issued=1;is_menu=false')
+            self.lua.execute(SOURCE);self.lua.execute('update();state.issued=270;update()')
+            self.assertEqual(list(self.lua.globals().calls.values()), ['300,fake/45841/save,0,' + want_arg])
+
     def test_periodic_save_interval_adapts_to_the_hold(self):
         """native_gate_save_adapt without the input wire (one client): after the save of tick T the next one is the first
         multiple of N from T + hold/share on (60 Hz: a 300 ms hold at share 0.02 is 900 ticks), never sooner than N and
@@ -4245,6 +4261,31 @@ class SnapshotProbeTests(unittest.TestCase):
                          'tick=600 state=hashing why=- retry=0 at=4201')
         self.assertEqual(len(logs('PERIODIC_SAVE_FAILED')),1)
 
+    def test_a_timed_save_is_said_before_and_after_in_the_chat_box(self):
+        """native_gate_save_notice: 'Autosaving in N s.' once, at most 5 s before the save's tick, shown until then; after
+        it 'Autosaved in X s.' with X4's stop, shown 4 s (synthetic: a stand-in gate and chat)."""
+        self.lua.execute('''
+          X4LAN_CONFIG.native_gate_save_every=1200;X4LAN_CONFIG.native_gate_save_notice=true
+          local gate=package.loadlib('gate')();save_text='idle|0|0|-|0|-'
+          gate.save_arm=function(tick) save_text='armed|'..tick..'|0|-|0|-';return 1 end
+          gate.save_result=function() return save_text end
+          notices={}
+          X4LAN_CHAT={notice=function(text,color,kind,show_s) notices[#notices+1]=text..'|'..kind..'|'..string.format('%.1f',show_s) end}
+        ''')
+        self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
+        self.lua.execute('state.boot_phase=3;state.issued=1;is_menu=false')
+        self.lua.execute(SOURCE)
+        for t in range(1, 1200, 5):
+            self.lua.execute('state.issued=%d;update()' % t)
+        said = list(self.lua.globals().notices.values())
+        self.assertEqual(len(said), 1, said)
+        text, kind, show = said[0].split('|')
+        self.assertTrue(text.startswith('Autosaving in ') and text.endswith(' s.') and kind == 'save' and 0.5 < float(show) <= 5, said)
+        self.lua.execute("save_text='done|1200|1234|"+'ab'*32+"|2800|-';state.issued=1201;update()")
+        self.assertEqual(list(self.lua.globals().notices.values())[1:], ['Autosaved in 2.8 s.|save|4.0'])
+        self.lua.execute('state.issued=1500;update()')
+        self.assertEqual(len(self.lua.globals().notices), 2)   # the next one only near 2400
+
     def test_periodic_save_arms_each_multiple_ahead_and_reports_each_save(self):
         """native_gate_save_every: gate.save_arm for the next multiple of N at most 30 ticks ahead (with the profile's save
         folder and the save to drop, K saves back), one PERIODIC_SAVE row per save, an ERROR row for a failed one, and one
@@ -4294,6 +4335,21 @@ class SnapshotProbeTests(unittest.TestCase):
         self.lua.execute("save_text='failed|18000|0|-|0|is_saving_possible';state.issued=18001;update();state.issued=18275;update()")
         self.lua.execute("save_text='failed|18300|0|-|0|engine_save';state.issued=18301;update();state.issued=18580;update()")
         self.assertEqual(list(self.lua.globals().calls.values()),[18000,18300])
+        # A cutscene or a conversation (X4's codes 9 and 10) is waited out past five tries (7 Dec: a story's comm video).
+        self.setUp()
+        self.lua.execute('''
+          X4LAN_CONFIG.native_gate_save_every=18000
+          local gate=package.loadlib('gate')();calls={};save_text='idle|0|0|-|0|-'
+          gate.save_arm=function(tick,folder,drop) calls[#calls+1]=tick;return 1 end
+          gate.save_result=function() return save_text end
+        ''')
+        self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
+        self.lua.execute('state.boot_phase=3;state.issued=1;is_menu=false')
+        self.lua.execute(SOURCE);self.lua.execute('update();state.issued=17980;update()')
+        for i in range(8):
+            T = 18000 + 300 * i
+            self.lua.execute(f"save_text='failed|{T}|0|-|0|is_saving_possible_9';state.issued={T + 1};update();state.issued={T + 275};update()")
+        self.assertEqual(list(self.lua.globals().calls.values()), [18000 + 300 * i for i in range(9)])
         # An arming the gate refuses is tried again each tick and named once.
         self.setUp()
         self.lua.execute('''

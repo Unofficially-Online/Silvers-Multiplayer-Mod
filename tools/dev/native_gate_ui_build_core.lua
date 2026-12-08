@@ -93,7 +93,7 @@ end
 -- Confirm, before the commit had landed, and showed the station without the modules just confirmed (run sb1, 17 Nov).
 K.AFTER={
  -- Confirm module changes: the menu's timed reload of the station's plan waits for the apply
- ['StationConfigurationMenu.buttonConfirm']=function(menu,S) menu.updatePlan=nil;S.plan_pending=true end,
+ ['StationConfigurationMenu.buttonConfirm']=function(menu,S) menu.updatePlan=nil;S.plan_pending=true;K.plan_wait(S,menu) end,
 }
 -- The stock struct layouts the native half reads and builds: size and the offsets it relies on (the menus' ffi.cdef;
 -- a difference refuses the arming, a type no menu declared yet is only reported).
@@ -195,7 +195,11 @@ function K.applied(S,p,slot,seen)
  if station then
   if plan then
    if own then S.plan_pending=nil end
-   if own or not station.haschanges then station.updatePlan=now
+   local id=K.plan_station(seen)
+   K.plan_row(S,p,station,slot,seen)
+   if id and not own and id~=K.menu_station(p,station) then   -- another player's plan of another station: this one is as it was
+   elseif own and S.plan_waiting then                          -- the shared wait opened at the click reloads (K.plan_wait)
+   elseif own or not station.haschanges then K.plan_settle_begin(S,p,station,slot,seen,now)
    elseif p.notify then pcall(p.notify,'Multiplayer: another player changed the plan of this station. Cancel your module changes to see it.') end
   elseif other then station.refresh=station.refresh or now end
  end
@@ -208,6 +212,97 @@ function K.applied(S,p,slot,seen)
  elseif map and map.infoTableMode=='plots' and (plot or other) and type(map.refreshInfoFrame)=='function' then
   map.over=true      -- the stock map's own "draw the info frame again" flag (updatePlotData sets it)
  end
+end
+-- The station menu's reload of the plan after a commit (K.applied; the game of 7 Dec 2026: station building went wrong).
+-- The stock menu reloads 0.1 s after its Confirm (menu.updatePlan: ShowConstructionMap(holomap, station, "", false), the
+-- station's planned sequence into the construction map). The commit only makes the build task; the station's planned
+-- sequence is the build processor's task, and X4's build storage script takes the new task over in its handler of
+-- event_build_added (aiscripts/build.buildstorage.xml process_build), at its next turn in the simulation. In a session
+-- the commit runs at its apply, in the probe's frame, and the reload made right there read the plan from before the
+-- commit: a new station's menu went empty (the plan was "gone" and was put in again by hand), a standing station's
+-- menu showed its old plan, while the confirmed plan was building on every client. Now the reload waits until the
+-- station's planned sequence is no longer the base the plan was made against (gate.ui_build_planned; the apply's row
+-- names the base), at most K.PLAN_SETTLE_LIMIT seconds. Display only: what reaches the game is unchanged. Both through
+-- the replay core's shared menu wait (X4LAN_UI_MENUS U.wait): this client's own Confirm from the click (K.plan_wait: the
+-- commit of this station lands, then the planned sequence is no longer the base read at the click), another player's
+-- commit of the station this menu shows from its apply (K.plan_settle_begin, while this player has no changes).
+K.PLAN_SETTLE_LIMIT=20
+K.PLAN_WHAT='^SetConstructionSequenceFromConstructionMap task=(%d) plan=(%x+) base=(%x+) station=(%d+)'
+-- The station of the batch's plan commit (its apply's row), or nil; the open station menu's station as decimal digits.
+function K.plan_station(seen)
+ local id
+ for _,what in ipairs(seen) do local _,_,_,s=what:match(K.PLAN_WHAT);id=s or id end
+ return id
+end
+function K.menu_station(p,station)
+ return station and station.container and (tostring(p.env.ConvertIDTo64Bit(station.container)):gsub('ULL$','')) or nil
+end
+-- At the click of Confirm (K.AFTER): the shared wait for this commit (nil without the replay core's menus or a reader).
+function K.plan_wait(S,menu)
+ local p=S.p
+ local U=p and p.replay and p.replay.menus
+ local id=K.menu_station(p,menu)
+ local planned=p and p.gate.ui_build_planned
+ local base=id and planned and planned(id)
+ if S.plan_waiting then S.plan_waiting.cancel();S.plan_waiting=nil end
+ if not (U and U.wait and base) then return end
+ local task
+ local w
+ w=U.wait{name='station_plan',keep=K.PLAN_SETTLE_LIMIT,local_call=false,
+  -- this station's commit ran (applied; or skipped, the same on every client: the menu shows what the station holds)
+  landed=function(what)
+   if not what:find('^SetConstructionSequenceFromConstructionMap') then return false end
+   local t1,_,_,s=what:match(K.PLAN_WHAT)
+   if t1 and s~=id then return false end
+   task=t1 or 'skipped'
+   return true
+  end,
+  -- X4's build storage took the task over: the planned sequence is no longer the one the plan was made against
+  after=function()
+   if task~='1' or K.PLAN_SETTLE_OFF then return true end
+   local fp=planned(id)
+   return fp==nil or fp~=base
+  end,
+  redraw=function()
+   if S.plan_waiting==w then S.plan_waiting=nil end
+   local m=K.shown_menu(p,'StationConfigurationMenu')
+   if m and K.menu_station(p,m)==id then m.updatePlan=p.env.getElapsedTime and p.env.getElapsedTime() or 0 end
+  end}
+ S.plan_waiting=w
+ return w
+end
+-- The measurement at every plan apply this menu sees: its station's planned sequence then, the plan the map shows.
+function K.plan_row(S,p,station,slot,seen)
+ local task,base,id
+ for _,what in ipairs(seen) do
+  local t,_,b,s=what:match(K.PLAN_WHAT)
+  if t then task,base,id=t,b,s end
+ end
+ if not id or not p.gate.ui_build_planned then return end
+ local fp,count=p.gate.ui_build_planned(id)
+ local entries=type(station.constructionplan)=='table' and #station.constructionplan or -1
+ p.log(string.format('UI_BUILD_PLAN_APPLIED tick=%s slot=%d station=%s task=%s base=%s planned=%s/%s map=%d shown=%s',tostring(S.tick),slot,id,task,base,
+  tostring(fp),tostring(count),entries,tostring(K.menu_station(p,station)==id)))
+end
+-- Another player's commit of the station this menu shows (this player has no unconfirmed changes), from its apply: the
+-- shared wait opened at the apply (landed=false: the commit has run), the planned sequence no longer the commit's base.
+-- Without the replay core's menus, a cancel, a plan X4 refused (no task), another station or no reader: the reload at
+-- once, as before.
+function K.plan_settle_begin(S,p,station,slot,seen,now)
+ local task,base,id
+ for _,what in ipairs(seen) do
+  local t,_,b,s=what:match(K.PLAN_WHAT)
+  if t then task,base,id=t,b,s end
+ end
+ local U=p.replay and p.replay.menus
+ local planned=p.gate.ui_build_planned
+ if not task or task~='1' or not planned or not (U and U.wait) or id~=K.menu_station(p,station) or K.PLAN_SETTLE_OFF then station.updatePlan=now;return end
+ U.wait{name='station_plan_other',landed=false,keep=K.PLAN_SETTLE_LIMIT,local_call=false,
+  after=function() local fp=planned(id);return fp==nil or fp~=base end,
+  redraw=function()
+   local m=K.shown_menu(p,'StationConfigurationMenu')
+   if m and K.menu_station(p,m)==id then m.updatePlan=p.env.getElapsedTime and p.env.getElapsedTime() or 0 end
+  end}
 end
 -- The open menus read a plot again (K.applied's plot_settle): the stock menus do it right after ExtendBuildPlot and
 -- PayBuildPlotSize answer, when in a session the plot is still the old one: the box in the picture did not grow, the
@@ -265,7 +360,7 @@ function K.session(p)
  local gate,env,log,R=p.gate,p.env,p.log,p.replay
  local build,assets=K.parts(p.mask)
  local core=assert(X4LAN_UI_REPLAY_CORE,'ui build: the replay core first')
- local S={applying=false,captured=0,refused=0,scopes=0,batches=0,wrapped={},guarded={},build=build,assets=assets,plots={}}
+ local S={applying=false,captured=0,refused=0,scopes=0,batches=0,wrapped={},guarded={},build=build,assets=assets,plots={},p=p}
  local function on(id) local f=K.LUA_FAMILY[id];return (f=='build' and build) or (f=='assets' and assets) end
  local own_slot=p.own_slot or 1
  local trade=math.floor(p.mask/K.ORDER_FAMILY.trade)%2==1
@@ -430,6 +525,8 @@ function K.session(p)
   end
   S.applying=false
   S.batches=S.batches+1
+  -- each call of the batch to the menus' waits (the replay core's X4LAN_UI_MENUS: a page waiting for its own call)
+  if R and R.menus then for _,what in ipairs(seen) do pcall(R.menus.applied,slot,K.OP_PART,true,what,tick) end end
   local shown,why=pcall(K.applied,S,p,slot,seen)
   if not shown then log('UI_BUILD_MENU_ERROR tick='..tick..' slot='..slot..' why='..tostring(why)) end
   return ok,summary
@@ -477,7 +574,11 @@ function K.session(p)
   run_script(tick)
   gate.ui_build_flush()
   local rows=gate.ui_build_refusals()
-  if rows then for at,what,why in rows:gmatch('(%d+):([%w_]+):([%w_]+)') do refuse(what,why,tonumber(at)) end end
+  if rows then for at,what,why in rows:gmatch('(%d+):([%w_]+):([%w_]+)') do
+   refuse(what,why,tonumber(at))
+   -- a Confirm refused at the click: nothing will land, the menu keeps the person's plan (no reload)
+   if what=='SetConstructionSequenceFromConstructionMap' and S.plan_waiting then S.plan_waiting.cancel();S.plan_waiting=nil end
+  end end
   if tick%120==0 then log('UI_BUILD_STATUS tick='..tick..' '..tostring(gate.ui_build_status())) end
   local money=env.GetPlayerMoney and env.GetPlayerMoney() or -1
   return '|'..assert(gate.ui_build_frame(tick),'ui build receipt unavailable')..':M'..string.format('%.0f',money)

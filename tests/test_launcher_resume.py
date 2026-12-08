@@ -130,6 +130,9 @@ class RecipeTests(unittest.TestCase):
                                      save_every=2)
         self.assertEqual((cmd[cmd.index('--minutes') + 1], cmd[cmd.index('--save-every') + 1]), ('30', '2'))
         self.assertEqual([cmd[i + 1] for i, a in enumerate(cmd) if a == '--set'], ['native_gate_digest_parts={1,400000}', 'native_gate_x=1'])
+        # the caller's key replaces the first session's (7 Dec: a continue with its own replay script was refused)
+        cmd = resume.overlay_command(self.RECIPE, 's.xml.gz', 'session.json', 'gate.dll', 'out', sets=['native_gate_digest_parts={1,9}'])
+        self.assertEqual([cmd[i + 1] for i, a in enumerate(cmd) if a == '--set'], ['native_gate_digest_parts={1,9}'])
         old = dict(self.RECIPE)
         del old['save_every']   # an overlay from before periodic saves
         cmd = resume.overlay_command(old, 's.xml.gz', 'session.json', 'gate.dll', 'out')

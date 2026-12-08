@@ -1274,18 +1274,28 @@ static unsigned char pslot_ctl_end_patched[5];
 static volatile LONG64 pslot_ctl_ends_scoped,pslot_ctl_ends_plain,pslot_ctl_ends_inside;
 static int pslot_own_release;   /* the gate's own release of a seat is running (a stand-up, a seat's end): not X4's doing */
 static pslot_ctl_end_fn pslot_ctl_end_original;   /* tests: in place of the trampoline */
+/* The controller whose end X4 runs now, and on which thread (the camera's head of that controller is the one it drops:
+ * lockstep_head_own.h). */
+static void *volatile pslot_ending;
+static volatile DWORD pslot_ending_thread;
+static void pslot_ctl_end_call(pslot_ctl_end_fn original,void *controller) {
+    void *const was=pslot_ending;const DWORD was_thread=pslot_ending_thread;
+    pslot_ending=controller;pslot_ending_thread=GetCurrentThreadId();
+    original(controller);
+    pslot_ending=was;pslot_ending_thread=was_thread;
+}
 __attribute__((noinline)) static void pslot_ctl_end(void *controller) {
     const pslot_ctl_end_fn original=pslot_ctl_end_original?pslot_ctl_end_original:(pslot_ctl_end_fn)(void*)(pslot_page+PSLOT_CTL_END_TRAMPOLINE);
     const unsigned k=pslot_of(controller);
-    if(!k || !pslots[k].seated || pslot_own_release) {original(controller);return;}
+    if(!k || !pslots[k].seated || pslot_own_release) {pslot_ctl_end_call(original,controller);return;}
     pslot_slot *s=&pslots[k];
     if(pstk_scope_slot==k) {   /* already inside its scope: X4's docking reached from the slot's own Move (lockstep_pilot_foot_body.h) */
-        original(controller);
+        pslot_ctl_end_call(original,controller);
         s->controller=NULL;s->docked=1;s->dock_checked=0;InterlockedIncrement64(&pslot_ctl_ends_inside);
         return;
     }
     const int scoped=pslot_enter(k);
-    original(controller);
+    pslot_ctl_end_call(original,controller);
     s->controller=NULL;s->docked=1;s->dock_checked=0;
     if(scoped) {
         InterlockedIncrement64(&pslot_ctl_ends_scoped);

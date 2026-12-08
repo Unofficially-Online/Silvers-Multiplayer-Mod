@@ -75,6 +75,7 @@ class LobbyOptions:
     request: str = ''          # the page's first request, as if it had sent it (the Steam helper's hand-over, x4ls host/join)
     restarted: str = ''        # the Steam helper's hand-over: the game this X4 restarted for (its page says so)
     auto_start: bool = False   # x4ls host (a rig): a full game starts without the host's Start (also with --auto)
+    start_after: int = 0       # x4ls host --continue --start-after S: the continued game starts S s after hosting with whoever is ready
     page_first: bool = False   # test: X4 opens on the page before a first host or join (taken in place: no restart)
     single_player_mark: Path | None = None   # helper.pyw --steam-play: the page's Single-player writes this file and the
                                              # lobby ends (X4 then starts with Steam's own command line)
@@ -142,16 +143,20 @@ def lobby_config(files, show=False, server=False, netplay=False, single=False, p
 
 
 def session_config(overlay, files, slot, port, token, clients, profile_id, arm_at, relay_host, adaptive=None, window=None,
-                   chat_name=None, timelines='', hosted_rows=False):
+                   chat_name=None, timelines='', hosted_rows=False, host_slot=1):
     """config.lua of the session: what x4ls play/join install for this client, and the lobby's mark that it is on.
     adaptive: the relay's window is planned from measured round trips (None: session.adaptive_window of the overlay, as
     a relay on a player's PC decides it; the master's relay says so in its start).
     chat_name: this player's name in the chat (x4ls lobby --chat-name; without it the name the profile kept).
     timelines: this player's own Timelines progress (timelines.own_line: a player path reads its own profile).
-    hosted_rows: a release's hosted game, with the thinner log (session.log_rows_line)."""
+    hosted_rows: a release's hosted game, with the thinner log (session.log_rows_line).
+    host_slot: the slot of the PC that hosts, when it is not 1 (a continued game hosted by its player K: the probe's
+    host-left watch, the host's desync save and Remove buttons follow it; native_gate_host_slot)."""
     if adaptive is None:
         adaptive = session.adaptive_window(overlay)
     name = f'X4LAN_CONFIG.native_gate_chat_name = {lua_string(chat_name)}\n' if chat_name else ''
+    if type(host_slot) is int and 2 <= host_slot <= clients:
+        name += f'X4LAN_CONFIG.native_gate_host_slot = {host_slot}\n'
     return (extension.config_text(overlay, slot, port, token, clients, profile_id=profile_id,
                                   config_tail=session.client_tail(arm_at, relay_host=relay_host, adaptive=adaptive,
                                                                   window=window))

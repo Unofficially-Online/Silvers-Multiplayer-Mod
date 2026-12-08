@@ -109,6 +109,47 @@ static void test_ui_compslot_goto(void) {
     InterlockedExchange64(&uics_stale,stale);InterlockedExchange64(&uics_applied,applied);InterlockedExchange64(&uics_refused,refused);
     puts("ui compslot: Go to Ship (TeleportPlayerTo) for slots 1, 3 and 8: who may, the claim's refusals, the event's shape, the apply in the slot's scope PASS");
 }
+/* The interact menu's Scan of a ship (header, scan): the claim peeks U::BasicScanAction and runs X4's own perform on this
+ * client for slots 1, 2 and 8 (its StartScan is the UI replay's generic call), no event of this module; a class without a
+ * verdict is still refused. Before 7 Dec the scan had no row and every player's menu Scan was refused. */
+static void test_ui_compslot_scan(void) {
+    static _Alignas(16) unsigned char cont[0x40],act[0x20],other[0x20];static void *vt[4],*vto[4];
+    unsigned char *const saved_base=pnat_base;const DWORD thread=ui_thread;const LONG depth=uirep_ui_depth,replaying=uirep_replaying;
+    const int stopped=uirep_stopped,armed=uics_armed,capturing=pstk_capturing;const unsigned slot=pstk_capture_slot,index=uics_index;
+    const LONG64 captured=uics_captured,refused=uics_refused,scans=uics_scans;
+    void *q;uics_slot_arg arg={0x4242,"con_scan"};uint64_t frame[12]={0},ret=7;
+    memset(cont,0,sizeof(cont));memset(act,0,sizeof(act));memset(other,0,sizeof(other));
+    pnat_base=(unsigned char *)&vt[0]-UICS_CLASS_SCAN;   /* the action's vtable at the class's RVA */
+    q=&vt[0];memcpy(act,&q,8);q=act;memcpy(cont+0x10,&q,8);
+    assert(uics_class(cont,0,0)==UICS_CLASS_SCAN && !uics_verdict(1,UICS_CLASS_SCAN) && !uics_verdict(2,UICS_CLASS_SCAN));   /* never an event */
+    assert(uics_local_scan(1,UICS_CLASS_SCAN) && uics_local_scan(2,UICS_CLASS_SCAN) && uics_local_scan(PILOT_SLOTS,UICS_CLASS_SCAN));
+    assert(!uics_local_scan(0,UICS_CLASS_SCAN) && !uics_local_scan(PILOT_SLOTS+1,UICS_CLASS_SCAN) && !uics_local_scan(1,UICS_CLASS_HACK) &&
+           !uics_local_scan(2,UICS_CLASS_CONTROL));
+    uics_perform_test[0]=test_uics_original_single;uics_perform_test[1]=test_uics_original_multi;uics_export_test=test_uics_export;
+    test_uics_container=cont;test_uics_multi=0;
+    ui_thread=GetCurrentThreadId();uirep_ui_depth=1;uirep_replaying=0;uirep_stopped=0;pstk_capturing=1;uics_armed=1;uics_index=9;
+    q=&arg;memcpy(&frame[4],&q,8);frame[3]=0;   /* rcx the slot, edx the action's index */
+    for(unsigned k=1;k<=PILOT_SLOTS;k+=(k==2?PILOT_SLOTS-2:1)) {   /* slots 1, 2 and N */
+        const unsigned before=test_uics_originals[0],exports=test_uics_exports;
+        pstk_capture_slot=k;ret=7;
+        assert(uics_claim_decide(9,frame,&ret)==1 && ret==1);
+        assert(test_uics_exports==exports+2 && test_uics_originals[0]==before+1 && test_uics_component==0x4242 && !strcmp(test_uics_connection,"con_scan"));
+        assert(uics_captured==captured && uics_refused==refused && uics_last==UICS_CLASS_SCAN && uics_mode==UICS_PASS);
+    }
+    assert(uics_scans==scans+3);
+    /* another class with no verdict: refused, nothing performed */
+    q=&vto[0];memcpy(other,&q,8);q=other;memcpy(cont+0x10,&q,8);
+    {   const unsigned before=test_uics_originals[0];pstk_capture_slot=2;ret=7;
+        (void)uics_claim_decide(9,frame,&ret);
+        assert(!ret && test_uics_originals[0]==before && uics_refused==refused+1 && uics_scans==scans+3);
+    }
+    {char out[640];assert(uics_status(out,sizeof(out))>0 && strstr(out," scans=3"));}
+    uics_perform_test[0]=uics_perform_test[1]=NULL;uics_export_test=NULL;
+    pnat_base=saved_base;ui_thread=thread;uirep_ui_depth=depth;uirep_replaying=replaying;uirep_stopped=stopped;uics_armed=armed;pstk_capturing=capturing;
+    pstk_capture_slot=slot;uics_index=index;
+    InterlockedExchange64(&uics_captured,captured);InterlockedExchange64(&uics_refused,refused);InterlockedExchange64(&uics_scans,scans);
+    puts("ui compslot: the interact menu's Scan (U::BasicScanAction) runs X4's own perform for slots 1, 2 and N, no event; another class refused PASS");
+}
 static void test_ui_compslot(void) {
     {   const world_hash_find_fn raw=world_hash_find_raw;const uint64_t skipped=world_hash_dead_skipped;
         memset(test_census_object,0,sizeof(test_census_object));world_hash_find_raw=test_census_find;
@@ -371,6 +412,7 @@ static void test_ui_compslot(void) {
         uics_ishack_test=NULL;pfslot_armed=farmed;pfslots[2].walking=fwalking;pfslots[3].walking=fwalking3;pstk_capturing=capturing;pstk_capture_slot=slot;uics_armed=armed;uics_hack_index=was;
     }
     test_ui_compslot_goto();
+    test_ui_compslot_scan();
     {char out[512];assert(uics_status(out,sizeof(out)) && strstr(out," goto=") && strstr(out," compslot=") && strstr(out," last=") && strstr(out," seat=") && strstr(out," instant=") && strstr(out," terminal=") && strstr(out," hack=") && strstr(out," bombs="));}
     uics_perform_test[0]=uics_perform_test[1]=NULL;uics_export_test=NULL;uics_seen=uics_expected=0;uics_ran=0;
     InterlockedExchange64(&uics_passed,passed);pnat_base=saved_base;

@@ -3384,6 +3384,12 @@ static void join_jobs_walk(join_jobs_visit visit,void *ctx) {
         node=p;
     }
 }
+/* SPAWN_RNG_ROW's job=: the job whose state it is. */
+typedef struct {uintptr_t state;uint64_t hash;} join_jobs_find_ctx;
+static void join_jobs_find_one(void *c,uint32_t index,uint64_t hash,unsigned char *state) {
+    (void)index;join_jobs_find_ctx *x=c;if((uintptr_t)state==x->state) x->hash=hash;
+}
+static uint64_t join_jobs_find(uintptr_t state) {join_jobs_find_ctx x={state,0};join_jobs_walk(join_jobs_find_one,&x);return x.hash;}
 /* A state's ship vector {begin, end} at +0x18 (active) or +0x30 (waiting): its length, 65535 at most. X4's waiting check
  * (StaticShipCheckerByIsWaitingJobShip 0x854cf0) is membership in the waiting one; find_waiting_job_ship, then shuffle_list,
  * in Job_Helper's Process_Ships (j1-122 at 648: 81 draws on the joiner against the session's 77, a list four longer). */

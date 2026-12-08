@@ -63,7 +63,7 @@ static void test_spawn_rng(void) {
     creation_generate_execute(test_spawn_generate,0x1234,0,0,0,0,0,0,(uintptr_t)&test_spawn_states[0],0,0,0);
     assert(test_spawn_seen[0]==0x10 && spawn_rng_calls==1);
     /* Rows and status stay bounded; evicted rows say so. */
-    char row[384],status[512];
+    char row[512],status[512];
     assert(spawn_rng_row(0,row,sizeof(row))>0 && strstr(row,"index=0 tick=0 phase=2 ui=1 mode=0 normal=1 state=1122334455667788") &&
            strstr(row," draws=3") && !spawn_rng_row(1,row,sizeof(row)));
     memset(&spawn_rng_ring[0],0xff,sizeof(spawn_rng_ring[0]));spawn_rng_ring[0].draws=UINT32_MAX-1;

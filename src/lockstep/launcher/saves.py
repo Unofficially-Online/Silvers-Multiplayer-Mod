@@ -50,6 +50,11 @@ MILESTONE_SAVED = re.compile(r'NATIVE_GATE MILESTONE_SAVE saved name=([a-z][a-z0
                              r'bytes=(\d+) sha256=([0-9a-f]{64}) ms=(\d+)')
 PLAYER_SAVED = re.compile(r'NATIVE_GATE PLAYER_SAVE saved name=([A-Za-z0-9_-]{1,40}-t\d+) tick=(\d+) file=(\S+) '
                           r'bytes=(\d+) sha256=([0-9a-f]{64}) ms=(\d+) slot=([1-8]) save=([A-Za-z0-9_]{1,32})')
+# A client's own save after its session ended (the probe's ticklog.local_save: the relay went silent, X4's own SaveGame
+# after the gate stopped): no hash in the row, the collector hashes the file once X4 has finished writing it.
+LOCAL_SAVED = re.compile(r'NATIVE_GATE LOCAL_SAVE written name=([A-Za-z0-9_-]{1,40}-t\d+) tick=(\d+) file=(\S+) slot=([1-8]) '
+                         r'save=([A-Za-z0-9_]{1,32}) ok=true')
+LOCAL_SETTLE_S = 5   # the local save's file unchanged this long: X4 has written it (its writer compresses on a job thread)
 SAVE_SLOT = re.compile(r'NATIVE_GATE SAVE_SLOT name=(\S+) tick=(\d+) slot=([1-8]) player=(\S+) ship=(\S+) walking=([01]) '
                        r'inventory=(\S+) research=(\S+)(?: active=(\S+))?(?: chat=(\S+))?(?: post=([a-z][a-z0-9_]{0,39}|-))?(?: aboard=([a-z][a-z0-9_]{0,39}:\d+|-))?')
 ACTIVE = re.compile(r'([1-9]\d{0,4}):([A-Za-z0-9_]{1,40}|-)')   # slot k's active mission: its place in the list and its type
@@ -102,7 +107,11 @@ def game_of(context, saved_game=None):
     game_id = before.get('id') if isinstance(before.get('id'), str) and re.fullmatch(r'[0-9a-f]{16}', before.get('id')) else None
     played = before.get('played_ticks') if type(before.get('played_ticks')) is int and before.get('played_ticks') >= 0 else 0
     name = (saved_game or {}).get('name') or before.get('name') or ''
-    return {'id': game_id or secrets.token_hex(8), 'name': str(name)[:NAME_BYTES], 'played_ticks': played}
+    out = {'id': game_id or secrets.token_hex(8), 'name': str(name)[:NAME_BYTES], 'played_ticks': played}
+    slot = (saved_game or {}).get('slot')
+    if type(slot) is int and 1 <= slot <= 8:   # this PC's player in that game (a joiner's: its Continue plays player 1)
+        out['slot'] = slot
+    return out
 
 
 def overlay_context(overlay):
@@ -292,6 +301,16 @@ class Collector:
         if match:
             self.reached.setdefault(match.group(1), {'age': match.group(2), 'due': int(match.group(3)), 'save': match.group(4)})
             return True
+        match = LOCAL_SAVED.search(line)
+        if match:
+            name, tick, file, slot, save_file = match.groups()
+            if '..' in file or file.startswith(('/', '\\')) or ':' in file:
+                self.log(f'client {client}: save row names {file!r}: ignored')
+                return True
+            self.milestone_pending.append({'client': client, 'name': name, 'tick': int(tick), 'source': Path(save_folder) / file,
+                                           'bytes': 0, 'sha256': None, 'ms': 0, 'tries': 0, 'kind': 'player',
+                                           'asked_by': int(slot), 'save_file': save_file, 'local': True})
+            return True
         match = MILESTONE_SAVED.search(line) or PLAYER_SAVED.search(line)
         if match:
             name, tick, file, size, digest, ms = match.groups()[:6]
@@ -323,6 +342,21 @@ class Collector:
                 else:
                     self.log(f"client {item['client']}: milestone save {item['name']} not found ({source})")
                 continue
+            if item.get('local'):   # this client's own save (no gate hash): once X4 is done writing it, its own hash
+                try:
+                    info = source.stat()
+                except OSError:
+                    waiting.append(item)
+                    continue
+                if (info.st_size, info.st_mtime) != item.get('seen') or time.time() - info.st_mtime < LOCAL_SETTLE_S:
+                    item['seen'] = (info.st_size, info.st_mtime)
+                    waiting.append(item)
+                    continue
+                try:
+                    item['sha256'], item['bytes'] = sha256(source), info.st_size
+                except OSError:
+                    waiting.append(item)
+                    continue
             try:
                 ok = sha256(source) == item['sha256']
             except OSError:
@@ -390,7 +424,7 @@ class Collector:
 
     def line(self, client, line, save_folder):
         """A client's log line: queues a save it announces; True when the line was a periodic or milestone save row."""
-        if ('MILESTONE' in line or 'SAVE_SLOT' in line or 'PLAYER_SAVE' in line) and self.milestone_line(client, line, save_folder):
+        if ('MILESTONE' in line or 'SAVE_SLOT' in line or 'PLAYER_SAVE' in line or 'LOCAL_SAVE' in line) and                 self.milestone_line(client, line, save_folder):
             return True
         match = SAVED.search(line)
         if match:

@@ -965,11 +965,20 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
       references as X4 saves them), and the session's generated MD `md/x4lan_player_refs.xml` (made from the session's
       `continue.refs`, so a joiner has the same) sets each one to the slot's new object once the probe has named every
       slot. It checks every entry, one row each (`PLAYER_REF n= slot= cue= var= was= now= result=`), then the count
-      (`PLAYER_REFS checked= repointed= right= wrong= gone= changed= ships=`);
+      (`PLAYER_REFS checked= repointed= right= wrong= gone= changed= ships= listeners_lost=`). A listener that a waiting
+      step of md.LIB_Generic made at the load on the object the continue took out (ApproachObject_Handler's
+      `event_object_destroyed`, the sector checks of ReachedSector, LeftSector, ApproachLocation_Handler, ...) is on nothing
+      and the repoint does not make it again: the continue names it per entry and the MD says it in a row of its own
+      (`PLAYER_REF_LISTENER n= slot= cue= var= lost=<sub-cue>:<event>`); the session's MD then resets each such waiting
+      sub-cue once the repoint is done (`PLAYER_REF_RESET n= cue= result=reset`), so it listens on the slot's new object.
+      This covers a story copy's steps and a generic mission's own (an instance's step reaches the library through its
+      static cue), and a script's own cues whose conditions name the variable (read from the scripts' definitions: the
+      unpacked game data, our own MD in `tools/dev`);
     - the wingmate's protect order is started over by a signal to the ship it protects (`x4lan_player_repoint`,
       `native_gate_player_escort.xml`), so it takes its leader pilot and escort list from the player groups again.
-    Upkeep cues nobody owns that hold a player's ship are named but kept (the ship is their subject). A reference
-    inside a list, table or group, or in another AI script, is named only. A hot joiner needs none of this: it loads
+    Upkeep cues nobody owns that hold a player's ship are named but kept (the ship is their subject). A player 2..N's
+    object in a list (`$l.{n}`, nested), a group or a table's value under a name (`$t.{'$key'}`) is put back by the same
+    MD; a table's key, a value under another key, or a reference in another AI script is named only. A hot joiner needs none of this: it loads
     the gate's join save, which keeps every player object.
 - **Saved games (0.24, 1 Dec): save together, continue later** (`src/lockstep/launcher/savedgames.py`).
   - **Saving.** The Multiplayer session page (Escape) has a Save section: a name box and **Save game** (any player; the
@@ -1011,16 +1020,37 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
   - **Hosting it.** `CONTINUE|<public>|<id>|<name>`: `nethost.HostJob.prepare_continue` -> the backend's
     `continue_session` -> `netkit.milestone_session` (x4ls continue, kept in the kit's sessions); the Steam helper makes it
     the same way beside the page (`ContinueHandOver`), then X4 restarts once into `x4ls lobby --request CONTINUE|...`.
-  - **Players back in their slots.** The host registers a key per named slot 2..N (`slot_keys`: the first 32 hex of
-    SHA-256 of `x4online-slot-name|<name, case folded>`; never the name) at the master (`POST /games`) and in its LAN
-    lobby; a joiner sends its own name's key (`name_key` in `POST /games/{id}/join` and in the LAN hello) and gets that
-    slot when it is free, else the first free one (a newcomer takes the slot of a player who did not come). The host is
-    always slot 1; when its own name is another slot's the page's row says so. A save without names, and a master
-    before this, give the slots in join order.
+  - **Whoever continues plays its own player** (7 Dec; the playtest found that saves did not work for players other than the host).
+    The PC that continues a save hosts it as the player it was in that game, in its own ship, where it was
+    (`savedgames.own_slot`: the slot its sidecar records, `game.slot` from `saves.game_of`; for a save of before that, the
+    one slot of its chat name; else player 1; `x4ls host --continue ID --slot K` asks for K, request field `|slot=K`). The
+    session is the same whoever hosts it (X4's own player is slot 1's on every PC, as in every session); only the host's
+    slot changes: its relay (`--host-slot K`: the session ends with K, kick never removes K), the master's game
+    (`host_slot` in `POST /games`, answered back), the LAN lobby, the session config (`native_gate_host_slot`: the
+    probe's host-left watch, the host's desync save and Remove buttons follow it). Slot 1 is then a joiner's slot like
+    any other. A master before this answers no `host_slot`: the launcher deletes that game and hosts as player 1, as
+    before, and the page says so. The Continue page says before the start whom this PC plays and what becomes of a
+    player missing at the start (`savedgames.match_note`); the host's lobby says the same (`nethost.continued_lines`).
+  - **Players back in their slots.** The host registers a key per named slot but its own (`slot_keys`: the first 32 hex
+    of SHA-256 of `x4online-slot-name|<name, case folded>`; never the name; slot 1 too when another player hosts) at the
+    master (`POST /games`) and in its LAN lobby; a joiner sends its own name's key (`name_key` in
+    `POST /games/{id}/join` and in the LAN hello) and gets that slot when it is free, else the first free one (a newcomer
+    takes the slot of a player who did not come). A save without names, and a master before 1 Dec, give the slots in
+    join order.
   - **A player who does not come.** A continued game may start without some saved players once everyone who joined is
-    ready (the host's Start): the master is told (`POST /games/{id}/start` with `stand_in: [slots]`; direct games only,
-    else `409 stand_in`), and the host's relay stands in for those slots from tick 0 (`--stand-in`, as `play --solo`):
-    their players sit idle in their parked ships. On the LAN the same without a master.
+    ready (the host's Start; a host alone: Start plays it alone, on its own relay on this PC, and the master's game is
+    deleted): the master is told (`POST /games/{id}/start` with `stand_in: [slots]`), and the game's relay stands in for
+    those slots from tick 0 (`--stand-in`, as `play --solo`; under the adaptive window too since 7 Dec, which the relay
+    refused before, so such a game never started; the master's relay too since 7 Dec, `409 stand_in` before): their
+    players sit idle in their parked ships, slot 1's too. They cannot join that session once it runs (a hot join of a
+    saved player's slot is not built yet); they get their place back in a later session. On the LAN the same without a
+    master.
+  - **A parked player's ship is kept whole** (7 Dec). At the pilot window's tick 12 every client of a continued session
+    names the slots the relay stands in for from tick 0 (the gate's drop mask: `drop<k>=0`) to the MD (`x4lan_parked`,
+    MD `X4LAN_UiReplay.Parked`): the ships an earlier session parked are the game's again (`global.$X4LAN_Parked`, kept
+    in the save), and each parked ship keeps its whole hull (`set_object_min_hull` 100) for this session. It has no pilot
+    input and no orders, so it stays where it was; the next save has it there, its player with it. Rows `PARKED name=
+    tick= reset= slots=<k>:<signalled>`, `PARKED_RESET`, `PARKED_SHIP`.
 - **Checkpoints.** `--checkpoint-at T` makes every client save after tick T; 150 ticks before,
   the MD cue `Respawn` creates a fresh 12-ship fixture beside the player (the battle leaves
   wrecks, and a snapshot needs twelve live ships). X4 pauses while saving, so the gate stops
@@ -1081,7 +1111,14 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
   parted on its own: game 1c48af2a at tick 81 (the next lookup and its index were missing on client 2), game f29100d1 at
   3392 in two of three runs with two X4s on one PC. A person's local action can be put back by the overlay's probe (the
   5314 replay set player 1's course with SetGuidance at the tick of the live game's interact menu click,
-  `X4LAN_REPLAY_LOCAL`).
+  `X4LAN_REPLAY_LOCAL`). Known gap (7 Dec, the playtest game 131001, in sync live to 23,581): its replay's client 2
+  leaves the recording at tick 341 for good: two more shared runtime IDs at 340 from a weapon's launch (Weapon::Move ->
+  Fire -> ComponentFactory::Create), WEAPON_FIRE_RNG keyed 2 on client 2 only, PILOT_FIRE receipts apart by 620; the
+  live game had no such launch then (its first one about 1,850), so slot 2's own launch input is replayed differently
+  from the live game. Also: a client that waits longer than the stall drop (15 s by default; on the second PC a nav mesh
+  build's join took 18-23 s at 415-524 of game 134224) is dropped by the replay's relay, its blobs are empty from then,
+  and the other client stops one pilot delay later (reason 155 early_ledger): replays that compare gates want a longer
+  `--stall-drop` (x4ls play), else the comparison measures the PC.
 - **Earliest divergence is far before the digest.** `tools/dev/census_first_status.py`
   compares every module's status line between the clients. On the seed snapshot
   with the full profile (ui_lazy 'block', UI made no queries in the soak), real

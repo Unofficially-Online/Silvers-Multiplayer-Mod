@@ -198,6 +198,17 @@ static void test_anim_clock(void) {
         if(!fake_image) fake_image=VirtualAlloc(NULL,0x1170000,MEM_RESERVE,PAGE_NOACCESS);
         assert(fake_image);image=fake_image;
         const uint64_t seq_fn=(uint64_t)(uintptr_t)(X4P(ANIMC_SEQ_SLOT6));
+        /* At rest (native_gate_anim_clock_rest): no next state, so 0 without a call and nothing kept; another unit's slot as before. */
+        {   __declspec(align(16)) unsigned char at_rest[0x60],sequence[0x90];memset(at_rest,0,sizeof(at_rest));memset(sequence,0,sizeof(sequence));
+            double cached=97.0;memcpy(sequence+0x68,&cached,8);const unsigned called=(unsigned)test_animc_calls;const LONG64 earlier=animc_earlier;
+            animc_rest=1;animc_rests=0;animc_installed=1;test_animc_have_time=1;test_animc_time=100.5;test_animc_game_time=1000.0;
+            assert((animc_advance(at_rest,sequence,seq_fn,test_animc_bits(97.25))&0xff)==0 && animc_rests==1 && (unsigned)test_animc_calls==called);
+            memcpy(&cached,sequence+0x68,8);assert(isinf(cached) && cached>0 && test_animc_time==100.5);
+            cached=97.0;memcpy(sequence+0x68,&cached,8);
+            assert((animc_advance(at_rest,sequence,fn,test_animc_bits(97.25))&0xff)==0x5a && animc_rests==1 && (unsigned)test_animc_calls==called+1);
+            memcpy(&cached,sequence+0x68,8);assert(cached==97.0);
+            animc_rest=0;animc_rests=0;animc_earlier=earlier;
+        }
         /* The unit: its next state (key 0x77) at +0x30, two listeners waiting at +0x40..+0x48, each with its state at slot 0x11b0. */
         static uint64_t next_state[2]={0x77,0},other_state[2]={0x55,0};
         static void *listener_vt[0x11b0/8+1];static void *listeners[2][2];static void *waiting[2];

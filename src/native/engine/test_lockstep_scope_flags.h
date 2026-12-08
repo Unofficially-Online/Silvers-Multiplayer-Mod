@@ -129,13 +129,27 @@ static void test_scope_flags_native_image(const char *path) {
         assert((uint64_t)InterlockedCompareExchange64(&unwind_captures,0,0)==walks+4 && scf_mode==SCF_VERIFY);
         animl_installed=saved_animl;animl_cache_rule=saved_rule;
     }
+    /* 'active': while a cache build is active the count answers, without a walk; compared, this stack (no build) differs. */
+    assert(scf_arm(SCF_ON) && !scf_active && scf_mode==SCF_ON);
+    scf_depth[SCF_CACHE]=1;assert(scf_quick(SCF_Q_CACHE)==0 && !scf_active_yes);
+    scf_active=1;animl_installed=1;animl_cache_rule=1;
+    {
+        const uint64_t walks=(uint64_t)InterlockedCompareExchange64(&unwind_captures,0,0);
+        assert(scf_quick(SCF_Q_CACHE)==3 && animl_local_context()==VIEW_UI_SCOPES && scf_active_yes==2 && !scf_active_compared);
+        assert((uint64_t)InterlockedCompareExchange64(&unwind_captures,0,0)==walks);
+        scf_active_yes=SCF_CHECK_EVERY-1;assert(scf_quick(SCF_Q_CACHE)==4 && scf_active_compared==1);
+        scf_active_yes=0;scf_depth[SCF_CACHE]=0;assert(scf_quick(SCF_Q_CACHE)!=3 && !scf_active_yes);scf_depth[SCF_CACHE]=1;
+        assert(scf_arm(SCF_VERIFY) && animl_local_context()==0 && scf_failures==1 && scf_mode==SCF_WALK && scf_quick(SCF_Q_CACHE)==0);
+    }
+    scf_depth[SCF_CACHE]=0;scf_active=0;scf_active_yes=scf_active_compared=0;scf_failures=0;scf_mode=SCF_VERIFY;scf_stage="ready";
+    animl_installed=saved_animl;animl_cache_rule=saved_rule;
     /* A difference: counted, named, and the flags are not used again in the session. */
     assert(scf_quick(SCF_Q_CACHE)==2);scf_compare(SCF_Q_CACHE,0,0);assert(!scf_failures && scf_mode==SCF_VERIFY);
     stats.issued=4242;scf_compare(SCF_Q_CACHE,1,0);
     assert(scf_failures==1 && scf_mode==SCF_WALK && !strcmp(scf_stage,"difference") && !scf_quick(SCF_Q_VIEW) && !scf_quick(SCF_Q_CACHE));
     assert(scf_arm(SCF_ON) && scf_mode==SCF_WALK);
     char out[512];int n=scf_status(out,sizeof(out));
-    assert(n>0 && n<400 && strstr(out,"installed=1 mode=walk ready=1 intact=1 stage=difference camera=") && strstr(out," failures=1 last=1:1/0@4242 busy=0 top=10 restored=0"));
+    assert(n>0 && n<460 && strstr(out,"installed=1 mode=walk ready=1 intact=1 stage=difference camera=") && strstr(out," failures=1 last=1:1/0@4242 busy=0 top=10 restored=0"));
     scf_mode=SCF_ON;scf_failures=0;
     /* A foreign change of an entry: no count there any more, so no flags; nothing is written over it. */
     scf_check();assert(scf_intact && !scf_failures);

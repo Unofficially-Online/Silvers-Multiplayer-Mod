@@ -39,14 +39,15 @@
 #define SPAWN_RNG_RING 1024u
 #define SPAWN_RNG_STOP_REASON 110u
 enum {SPAWN_RNG_OBSERVE=0,SPAWN_RNG_KEY=1};
-typedef struct {uint64_t *word;uint64_t saved,state,key,entry,tick;unsigned phase,ui,active;uint64_t site;uint32_t chain[4];} spawn_rng_scope;   /* site: Generate's return RVA; chain: the image frames above it */
-typedef struct {uint64_t tick,state,key,caller,entry,exit;uint32_t draws,phase,ui,normal,mode;uint64_t site;uint32_t chain[4];} spawn_rng_row_t;
+typedef struct {uint64_t *word;uint64_t saved,state,key,entry,tick;unsigned phase,ui,active;uint64_t site;uint32_t chain[4];uintptr_t at;} spawn_rng_scope;   /* site: Generate's return RVA; chain: the image frames above it */
+typedef struct {uint64_t tick,state,key,caller,entry,exit;uint32_t draws,phase,ui,normal,mode;uint64_t site;uint32_t chain[4];uintptr_t at;} spawn_rng_row_t;
 static volatile LONG spawn_rng_active;
 static int spawn_rng_armed,spawn_rng_installed,spawn_rng_restored,spawn_rng_mode;
 static uint64_t spawn_rng_original_word,spawn_rng_patched_word;
 static volatile LONG64 spawn_rng_calls,spawn_rng_keyed,spawn_rng_null,spawn_rng_unreadable,spawn_rng_failures,spawn_rng_cursor;
 static volatile LONG64 spawn_rng_boot_calls;
 static spawn_rng_row_t spawn_rng_ring[SPAWN_RNG_RING];
+static uint64_t (*spawn_rng_job)(uintptr_t state);   /* the job a generator state belongs to, its ID's FNV-1a hash (0: none; lockstep_join.h) */
 static uint64_t *(*spawn_rng_word)(void)=interrupt_rng; /* the calling thread's TLS word; replaceable by the offline tests */
 
 static int spawn_rng_begin(uintptr_t state_pointer,spawn_rng_scope *s) {
@@ -58,7 +59,7 @@ static int spawn_rng_begin(uintptr_t state_pointer,spawn_rng_scope *s) {
     if(!script_rng_read((const void*)state_pointer,&state,8)) {InterlockedIncrement64(&spawn_rng_unreadable);return 0;}
     if(!word) {InterlockedIncrement64(&spawn_rng_failures);return 0;}
     s->word=word;s->saved=*word;s->state=state;s->key=lockstep_seed(SPAWN_RNG_DOMAIN,state,0,0,0,0);
-    s->tick=stats.issued;s->phase=(unsigned)boot_phase;s->ui=GetCurrentThreadId()==ui_thread;
+    s->at=state_pointer;s->tick=stats.issued;s->phase=(unsigned)boot_phase;s->ui=GetCurrentThreadId()==ui_thread;
     if(spawn_rng_mode==SPAWN_RNG_KEY) {*word=s->key;InterlockedIncrement64(&spawn_rng_keyed);}
     s->entry=*word;s->active=1;return 1;
 }
@@ -71,7 +72,7 @@ static void spawn_rng_end(spawn_rng_scope *s,int normal) {
     LONG64 index=InterlockedIncrement64(&spawn_rng_cursor)-1;
     spawn_rng_row_t *r=&spawn_rng_ring[(uint64_t)index%SPAWN_RNG_RING];
     *r=(spawn_rng_row_t){s->tick,s->state,s->key,s->saved,s->entry,exit,script_rng_steps(s->entry,exit),s->phase,s->ui,
-        (uint32_t)(normal!=0),(uint32_t)spawn_rng_mode,s->site,{s->chain[0],s->chain[1],s->chain[2],s->chain[3]}};
+        (uint32_t)(normal!=0),(uint32_t)spawn_rng_mode,s->site,{s->chain[0],s->chain[1],s->chain[2],s->chain[3]},s->at};
     s->active=0;
 }
 
@@ -137,10 +138,10 @@ static int spawn_rng_row(uint64_t index,char *out,size_t cap) {
     else {
         const spawn_rng_row_t *r=&spawn_rng_ring[index%SPAWN_RNG_RING];
         n=snprintf(out,cap,"index=%llu tick=%llu phase=%u ui=%u mode=%u normal=%u state=%016llx key=%016llx caller=%016llx"
-            " entry=%016llx exit=%016llx draws=%lld site=%llx chain=%x,%x,%x,%x",(unsigned long long)index,(unsigned long long)r->tick,r->phase,r->ui,r->mode,
+            " entry=%016llx exit=%016llx draws=%lld site=%llx chain=%x,%x,%x,%x job=%016llx",(unsigned long long)index,(unsigned long long)r->tick,r->phase,r->ui,r->mode,
             r->normal,(unsigned long long)r->state,(unsigned long long)r->key,(unsigned long long)r->caller,(unsigned long long)r->entry,
             (unsigned long long)r->exit,r->draws==UINT32_MAX?-1LL:(long long)r->draws,(unsigned long long)r->site,
-            r->chain[0],r->chain[1],r->chain[2],r->chain[3]);
+            r->chain[0],r->chain[1],r->chain[2],r->chain[3],(unsigned long long)(spawn_rng_job?spawn_rng_job(r->at):0u));
     }
     return n>0 && (size_t)n<cap?n:0;
 }

@@ -586,6 +586,8 @@ def main(argv=None):
                                   open_slots=tuple(int(v) for v in args.open.split(',') if v.strip()), solo=args.solo)
         options.adaptive = session.adaptive_window(args.overlay, options.open_slots, args.solo)
         options.net_delay_ms = args.net_delay
+        # test rigs: a netplay game's end with its host (relay --end-with-host; docs/NETPLAY.md "When the host leaves")
+        options.host_left_s = float(os.environ.get('X4LS_END_WITH_HOST') or 0)
         print(f'play: {args.clients} clients, relay ticks {ticks} ({ticks / tick_hz / 60:.0f} min at {tick_hz} Hz), lookahead '
               + (f'adaptive 1..{session.ADAPTIVE_KMAX}' if options.adaptive else f'{lookahead}') + ', stall drop ' + (f'{args.stall_drop:g} s' if lookahead else 'off') +
               (f', solo: only client {args.solo} starts' if args.solo is not None else ''))

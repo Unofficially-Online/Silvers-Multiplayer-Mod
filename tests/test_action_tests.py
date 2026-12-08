@@ -1185,6 +1185,8 @@ class ChainTests(unittest.TestCase):
     def test_every_scenario_has_a_plan_for_both_clients_with_the_same_fixtures(self):
         import argparse
         lua, g = self.client()
+        # the chat's ops (perfchat's lines) are the chat file's, as in a session overlay
+        lua.execute((Path(__file__).resolve().parents[1] / 'tools' / 'dev' / 'native_gate_chat.lua').read_text(encoding='utf-8'))
         for name, scenario in action_tests.SCENARIOS.items():
             s = argparse.ArgumentParser()
             scenario.options(s)
@@ -1195,8 +1197,9 @@ class ChainTests(unittest.TestCase):
             self.assertEqual(fixtures[0], fixtures[1], name)          # a fixture runs on every client at the same tick
             for plan in plans:
                 chains = [e for e in plan if e[1] == 'chain']
-                # one chain a client; apsteer: one a round, each at its own tick (the rounds line up on every client)
-                self.assertEqual(len(chains), 1, name) if name != 'apsteer' else self.assertGreater(len(chains), 1, name)
+                # one chain a client; apsteer: one a round, each at its own tick (the rounds line up on every client);
+                # mapsway: one a phase step (a stand-up, a sit-down, the map), at the phases' ticks on every client
+                self.assertEqual(len(chains), 1, name) if name not in ('apsteer', 'mapsway') else self.assertGreater(len(chains), 1, name)
                 names = [step[0] for chain in chains for step in chain[3]]
                 self.assertEqual(len(names), len(set(names)), '%s: a step name twice' % name)
                 for chain in chains:

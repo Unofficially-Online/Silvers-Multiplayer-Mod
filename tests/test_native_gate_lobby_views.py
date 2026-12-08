@@ -360,6 +360,24 @@ class Views(unittest.TestCase):
         self.assertIn('This takes effect once Steam is closed.', drawn.texts())
         self.assertNotIn('Restart Steam', drawn.buttons())   # only in a Steam-started X4 (a pipe page)
 
+    def test_the_host_removes_a_joined_player_before_the_start(self):
+        """Item 17 (7 Dec): the host's Remove beside each joined player; the first press asks, the second sends KICK."""
+        lua, g = self.start()
+        state = state_of(preview('hosting-direct'))
+        drawn = self.show(lua, g, state)
+        self.clean(g)
+        self.assertIn('Remove', drawn.buttons())
+        drawn.press('Remove')
+        self.assertNotIn('KICK|2', self.requests(g))
+        drawn = self.show(lua, g, state)
+        self.clean(g)
+        self.assertIn('Sure?', drawn.buttons())
+        drawn.press('Sure?')
+        self.assertEqual(self.requests(g)[-1], 'KICK|2')
+        # a joiner's page has no Remove
+        drawn = self.show(lua, g, state_of(dict(preview('hosting-direct'), host=False, slot=2)))
+        self.assertNotIn('Remove', drawn.buttons())
+
     def test_the_game_view(self):
         lua, g = self.start()
         drawn = self.show(lua, g, state_of(preview('hosting-direct')))
@@ -720,6 +738,33 @@ config = {optionDefinitions = {main = {{id = 'continue'}, {id = 'settings'}},
 class SessionPage(unittest.TestCase):
     """The probe's in-session page (native_gate_probe.lua mp_menu) through the lobby's X4LAN_MP_UI."""
 
+    def test_the_host_removes_a_player_in_the_game(self):
+        """Item 17 (7 Dec): Remove beside each other player on the host's in-game page (KICK|<slot> to the launcher)."""
+        for slot, buttons in ((1, True), (2, False)):
+            lua = LuaRuntime()
+            lua.execute(SESSION + fake.WIDGETS + fake.MENU + '\nmenu.isStartmenu = false\n')
+            lua.execute("X4LAN_CONFIG = {lobby = {files = {}, session = true}}")
+            lua.execute(LOBBY)
+            g = lua.globals()
+            g.files['./extensions/x4_lan_lab/lobby/state.lua'] = launcher_lobby.state_text(
+                7, 'session', ['You are player 1 of 3.'], code='K7QX-3FNA', network={'mode': 'direct', 'ping_ms': 40},
+                players=[{'slot': 1, 'ready': True, 'host': True}, {'slot': 2, 'ready': True}, {'slot': 3, 'ready': True}])
+            lua.execute("cfg = {slot = 'p%d', native_gate_tick_hz = 30, host = '127.0.0.1', port = 47000, lobby = {files = {}, session = true}}" % slot)
+            install = lua.execute(MP_BLOCK + '\nreturn mp_menu.install')
+            install()
+            g.menu.submenuHandler('x4lan_mp')
+            drawn = fake.Drawn(lua, g)
+            self.assertEqual(fake.lua_list(g.widget_errors), [])
+            self.assertEqual('Remove' in drawn.buttons(), buttons)   # beside players 2 and 3 on the host's page
+            if not buttons:
+                continue
+            drawn.press('Remove')
+            drawn = fake.Drawn(lua, g)
+            self.assertIn('Sure?', drawn.buttons())
+            drawn.press('Sure?')
+            requests = [r for r in fake.lua_list(g.requests) if r.startswith('[X4LAN] LOBBY REQUEST')]
+            self.assertEqual(requests, ['[X4LAN] LOBBY REQUEST KICK|3'])   # (the fake presses the last Remove: player 3's)
+
     def test_the_session_page_as_x4_draws_its_menus(self):
         lua = LuaRuntime()
         lua.execute(SESSION + fake.WIDGETS + fake.MENU + '\nmenu.isStartmenu = false\n')
@@ -812,6 +857,48 @@ class SessionPage(unittest.TestCase):
         drawn = fake.Drawn(lua, g)
         self.assertIn('Saving is off in this game (a Linux PC or drop-in slots).', drawn.texts())
         self.assertNotIn('Save game', drawn.buttons())
+
+    def test_the_session_page_has_the_hosts_resync_button_and_everyones_resync_state(self):
+        """Item 21 (7 Dec): a host-only Resync button while a desync is flagged, active while no resync runs; the resync's
+        state for every player (the resync module's X4LAN_RESYNC_UI: state(), start())."""
+        def page(slot, state_lua):
+            lua = LuaRuntime()
+            lua.execute(SESSION + fake.WIDGETS + fake.MENU + '\nmenu.isStartmenu = false\n')
+            lua.execute("X4LAN_CONFIG = {lobby = {files = {}, session = true}}")
+            lua.execute(LOBBY)
+            g = lua.globals()
+            g.files['./extensions/x4_lan_lab/lobby/state.lua'] = launcher_lobby.state_text(3, 'session', [], code='K7QX-3FNA')
+            lua.execute("cfg = {slot = 'p%d', native_gate_tick_hz = 30, host = '127.0.0.1', port = 47000, lobby = {files = {}, session = true}}"
+                        "; ticklog = {save_clock = function(tick) return tick end}; started = 0; rstate = %s"
+                        "; cancelled = 0; X4LAN_RESYNC_UI = {state = function() return rstate end, start = function() started = started + 1 return true end,"
+                        " cancel = function() cancelled = cancelled + 1 return true end}"
+                        % (slot, state_lua))
+            install = lua.execute(MP_BLOCK + '\nreturn mp_menu.install')
+            install()
+            g.menu.submenuHandler('x4lan_mp')
+            drawn = fake.Drawn(lua, g)
+            self.assertEqual(fake.lua_list(g.widget_errors), [])
+            return lua, g, drawn
+        lua, g, drawn = page(1, '{flagged = true}')
+        self.assertIn('Resync', drawn.texts())
+        self.assertIn('Out of sync: the host can resync the game.', drawn.texts())
+        drawn.press('Resync')
+        self.assertEqual(g.started, 1)
+        lua, g, drawn = page(1, "{flagged = true, running = true, phase = 'loading', slot = 2}")
+        self.assertIn('Resync: every game is paused while player 2 loads the world again...', drawn.texts())
+        self.assertNotIn('Resync', drawn.buttons())     # while one runs: the host may cancel it instead
+        drawn.press('Cancel the resync')
+        self.assertEqual((g.started, g.cancelled), (0, 1))
+        lua, g, drawn = page(2, "{flagged = true, running = true, phase = 'saving'}")   # a player: the state, no button
+        self.assertIn("Resync: every player's PC saves the game...", drawn.texts())
+        self.assertNotIn('Resync', drawn.buttons())
+        self.assertNotIn('Cancel the resync', drawn.buttons())
+        lua, g, drawn = page(1, '{flagged = false}')   # in sync: no section
+        self.assertNotIn('Resync', list(drawn.texts()) + list(drawn.buttons()))
+        ui = g.X4LAN_MP_UI
+        for state, text in (("{phase = 'back'}", 'Resync: back in sync.'),
+                            ("{phase = 'failed', why = 'the save timed out'}", 'Resync failed: the save timed out.')):
+            self.assertEqual(ui.resync_text(lua.eval(state))[0], text)
 
     def test_the_session_page_has_the_sync_and_network_section(self):
         """The sync view's lines (ui/native_gate_syncview.lua) in Escape -> Multiplayer session, and its overlay switch."""

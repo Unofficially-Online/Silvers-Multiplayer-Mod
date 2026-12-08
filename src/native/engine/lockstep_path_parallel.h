@@ -146,6 +146,8 @@ static unsigned char *ppar_tls_here(void) {
     void **slots=*(void***)((unsigned char*)NtCurrentTeb()+0x58);
     return slots?(unsigned char*)slots[0]:NULL;
 }
+typedef struct {uint64_t id;uint32_t task;} ppar_rank;
+static ppar_rank *ppar_ranks;   /* the splice: the tasks with commands */
 static int ppar_tables(void) {
     if(ppar_tasks) return 1;
     ppar_tasks=VirtualAlloc(NULL,sizeof(*ppar_tasks)*PPAR_MAX_TASKS,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
@@ -155,10 +157,95 @@ static int ppar_tables(void) {
     ppar_map=VirtualAlloc(NULL,sizeof(*ppar_map)*PPAR_MAP,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
     ppar_ids=VirtualAlloc(NULL,sizeof(*ppar_ids)*PPAR_MAX_TASKS,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
     ppar_leaders=VirtualAlloc(NULL,sizeof(*ppar_leaders)*PPAR_MAX_TASKS,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
+    ppar_ranks=VirtualAlloc(NULL,sizeof(*ppar_ranks)*PPAR_MAX_TASKS,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
     ppar_klass=VirtualAlloc(NULL,sizeof(*ppar_klass)*PPAR_MAX_TASKS,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
-    if(!ppar_tasks || !ppar_task_heads || !ppar_parent || !ppar_groups || !ppar_map || !ppar_ids || !ppar_leaders || !ppar_klass) return 0;
+    if(!ppar_tasks || !ppar_task_heads || !ppar_parent || !ppar_groups || !ppar_map || !ppar_ids || !ppar_leaders || !ppar_klass || !ppar_ranks) return 0;
     ppar_root_group=ppar_parent+PPAR_MAX_TASKS;ppar_schedule=ppar_parent+2*PPAR_MAX_TASKS;
     return 1;
+}
+/* Keyed turns, a session default (5): native_gate_path_keyed = P (1..16; gate.path_keyed), the same on every client.
+ * Why. X4 deals new agents round robin to the batches (AssignAgentToBatch 0xeaf2b0: one counter per vector) and the count rule
+ * lets the first N of a batch from its cursor have the full update, about every fifth ship per pass in the linear vector's 20
+ * batches of ~500. So which ships move this step depends on every ship before them in the batch: one ship made or lost on one
+ * client alone moves the cursor of its batch, then, through the counter, every later ship's batch, and within half a minute the
+ * flight of nearly every ship of the universe parts (6 Dec: 90 splits kept on disk; in every one that left its sector the
+ * agents' count differed first, PATH_DETERMINISM count=; the ones whose count stayed equal stayed in one sector, even with the
+ * runtime ID word apart for 40 s).
+ * With P a ship's turn is its own: an agent of a kind 1 batch (the far ships' linear flight model: 9,724 of 9,794 agents in
+ * pathpar's ps1, about 2,020 of them full a step today) with a portable key gets the full update in the steps where
+ * step % P == mix(key) % P, key its formation leader's when the leader is in the pass (a wingman reads what its leader wrote in
+ * the same step), else its own; any other agent in every step (the ten kind 0 batches hold a handful each, all full today too);
+ * no cursor moves; and a group's tasks and the command lists go in the order of the keys instead of the batches'. Nothing of one
+ * ship's update then depends on which other ships exist. A pass the walk cannot lay out stops the gate (inline would deal other
+ * turns).
+ * P is fixed for the session: one that followed the number of ships would change every ship's turn at once where two clients' numbers
+ * straddle its limit. (X4's deal gives 101 ships of each of the 20 batches the full update, however many there are, 2,020 a
+ * step; at P = 5 that is a game of 10,100 ships.)
+ * Test: native_gate_path_keyed_test = {N, P1, P2, ..}: steps in turns of N with each P
+ * (0: X4's deal), the same on every client; PATH_PARALLEL alt= has each one's passes, mean and longest microseconds. */
+#define PPAR_KEYED_MAX 16u
+#define PPAR_ALTS 4u
+static unsigned ppar_keyed,ppar_now;   /* the P armed; this pass's period (0: X4's deal) */
+static unsigned ppar_alt[PPAR_ALTS],ppar_alts,ppar_alt_every;
+static uint64_t ppar_alt_passes[PPAR_ALTS],ppar_alt_us[PPAR_ALTS],ppar_alt_max[PPAR_ALTS],ppar_alt_full[PPAR_ALTS];
+static uint64_t ppar_turn_us[PPAR_KEYED_MAX];static uint32_t ppar_turn_full[PPAR_KEYED_MAX],ppar_last_full,ppar_spliced;
+static int ppar_rank_cmp(const void *a,const void *b) {
+    const ppar_rank *x=a,*y=b;const uint64_t p=x->id-1u,q=y->id-1u;   /* no key (0): last, in task order */
+    return p!=q?(p<q?-1:1):x->task<y->task?-1:x->task>y->task;
+}
+static unsigned ppar_alt_now(void) {return ppar_alts?(unsigned)(stats.issued/ppar_alt_every%ppar_alts):0u;}
+static unsigned ppar_period(void) {return ppar_alts?ppar_alt[ppar_alt_now()]:ppar_keyed;}
+/* 1: this step is not the agent's turn. */
+static unsigned char ppar_keyed_cheap(uint64_t id,unsigned char flag) {
+    return flag && id && lockstep_mix(id)%ppar_now!=stats.issued%ppar_now;
+}
+/* A group's list of tasks in the order of their keys (no key: last, in task order): a merge sort of the links, on the group's
+ * own thread. The new first. */
+static uint32_t ppar_by_key(uint32_t head) {
+    for(uint32_t run=1;;run*=2u) {
+        uint32_t p=head,out=UINT32_MAX,tail=UINT32_MAX,merges=0;
+        while(p!=UINT32_MAX) {
+            uint32_t q=p,np=0,nq=run;++merges;
+            while(np<run && q!=UINT32_MAX) {++np;q=ppar_tasks[q].next;}
+            while(np || (nq && q!=UINT32_MAX)) {
+                uint32_t e;
+                if(!np || (nq && q!=UINT32_MAX && ppar_ids[q]-1u<ppar_ids[p]-1u)) {e=q;q=ppar_tasks[q].next;--nq;}
+                else {e=p;p=ppar_tasks[p].next;--np;}
+                if(tail==UINT32_MAX) out=e;else ppar_tasks[tail].next=e;
+                tail=e;
+            }
+            p=q;
+        }
+        if(tail!=UINT32_MAX) ppar_tasks[tail].next=UINT32_MAX;
+        if(merges<=1u) return out;
+        head=out;
+    }
+}
+/* The deal, DEFAULT OFF, diagnostic: native_gate_path_deal = N (gate.path_keyed's second argument): every N steps the pass as it
+ * was dealt, appended to <census record prefix>deal.txt (binary; native_gate_world_record names the prefix): "DEAL", the step
+ * (u64), tasks and batches (u32 each), per batch its first byte and its count (u32 each), per task in the walk's order the
+ * portable key (u64), its batch (u16), its place after the cursor (u16), cheap (u8) and three zero bytes. Written by the pathing
+ * thread after the pass; nothing of the simulation. */
+static unsigned ppar_deal_every;static HANDLE ppar_deal_file;static uint64_t ppar_deal_failures;
+static void ppar_deal_write(void) {
+    if(!ppar_deal_every || stats.issued%ppar_deal_every || !world_record_prefix[0]) return;
+    if(!ppar_deal_file) {
+        WCHAR path[MAX_PATH+16];const unsigned at=world_record_prefix_length;
+        memcpy(path,world_record_prefix,sizeof(WCHAR)*at);memcpy(path+at,L"deal.txt",sizeof(WCHAR)*9u);
+        ppar_deal_file=CreateFileW(path,GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_DELETE,NULL,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
+    }
+    if(ppar_deal_file==INVALID_HANDLE_VALUE) {++ppar_deal_failures;return;}
+    const size_t size=20u+8u*(size_t)ppar_pass_batches+16u*(size_t)ppar_ntasks;unsigned char *b=calloc(1,size),*p=b;
+    if(!b) {++ppar_deal_failures;return;}
+    const uint64_t tick=stats.issued;const uint32_t head[2]={ppar_ntasks,ppar_pass_batches};
+    memcpy(p,"DEAL",4);memcpy(p+4,&tick,8);memcpy(p+12,head,8);p+=20;
+    for(unsigned i=0;i<ppar_pass_batches;i++,p+=8) {const uint32_t v[2]={ppar_jobs[i].batch[0],ppar_jobs[i].count};memcpy(p,v,8);}
+    for(uint32_t i=0;i<ppar_ntasks;i++,p+=16) {
+        const ppar_task *k=&ppar_tasks[i];const uint16_t place=(uint16_t)(i-ppar_jobs[k->batch].first);
+        memcpy(p,&ppar_ids[i],8);memcpy(p+8,&k->batch,2);memcpy(p+10,&place,2);p[12]=k->cheap;
+    }
+    DWORD done=0;if(!WriteFile(ppar_deal_file,b,(DWORD)size,&done,NULL) || done!=(DWORD)size) ++ppar_deal_failures;
+    free(b);
 }
 /* ---- recording (the travel module's QueueJob hook, the pathing thread inside RunPass's queue loop) ---- */
 /* 1: recorded (nothing runs now); 0: refused (the caller queues it natively and the gate stops). */
@@ -223,6 +310,7 @@ static int ppar_walk_lists(void) {
             j->chain=lockstep_seed(TRAVEL_DOMAIN,stats.issued,j->ordinal,0,0,0);
             node_of[b]=node;sentinel_of[b]=sentinel;cheap_of[b]=0;t+=(uint32_t)members;
         }
+        ppar_now=ppar_period();
         for(uint32_t i=0,left=ok?ppar_pass_batches:0;left && ok;i++) {
             left=0;
             for(unsigned b=0;b<ppar_pass_batches;b++) {
@@ -236,7 +324,7 @@ static int ppar_walk_lists(void) {
                 ppar_task *k=&ppar_tasks[j->first+i];k->agent=agent;k->node=node;k->batch=(uint16_t)b;k->cheap=cheap_of[b];k->next=UINT32_MAX;
                 unsigned char *next=*(unsigned char**)(node+8);
                 if(next==sentinel) next=*(unsigned char**)(sentinel+8);
-                if(!cheap_of[b] && (j->batch[0]==0 || i>PPAR_KIND1_KEPT) && i>=n_full-1u) {cheap_of[b]=1;j->cursor_after=next;}
+                if(!ppar_now && !cheap_of[b] && (j->batch[0]==0 || i>PPAR_KIND1_KEPT) && i>=n_full-1u) {cheap_of[b]=1;j->cursor_after=next;}
                 node_of[b]=next;__builtin_prefetch(next);
             }
         }
@@ -338,12 +426,15 @@ static int ppar_walk_finish(void) {
         j->hash=bh;hash=path_det_fnv(hash,&j->ordinal,4);hash=path_det_fnv(hash,&bh,8);
     }
     ppar_last_hash=hash;ppar_last_unmapped=unmapped;
-    uint64_t members=0;
+    uint64_t members=0;uint32_t full=0;
     for(uint32_t i=0;i<t;i++) {
         uint32_t leader;
-        if(ppar_leaders[i] && ppar_map_get(ppar_leaders[i],&leader)) {ppar_union(i,leader);++members;}
+        const int led=ppar_leaders[i] && ppar_map_get(ppar_leaders[i],&leader);
+        if(led) {ppar_union(i,leader);++members;}
+        if(ppar_now) ppar_tasks[i].cheap=ppar_keyed_cheap(led && ppar_ids[leader]?ppar_ids[leader]:ppar_ids[i],ppar_jobs[ppar_tasks[i].batch].batch[0]);
+        full+=!ppar_tasks[i].cheap;
     }
-    ppar_last_members=members;
+    ppar_last_members=members;ppar_last_full=full;
     /* Groups: each root's tasks in the inline order (task index order), linked first..last. */
     uint32_t g=0;
     for(uint32_t i=0;i<t;i++) {
@@ -376,7 +467,7 @@ static void ppar_run_group(const ppar_group *G,unsigned char *tls) {
     __try {
         /* The inline mode's JobThread context: no synced game time, the published view. */
         memcpy(tls+0x300,&zero,8);memcpy(tls+0x328,&zero,8);memcpy(tls+0x314,&zero_view,4);
-        for(uint32_t i=G->first;i!=UINT32_MAX;i=ppar_tasks[i].next) {
+        for(uint32_t i=ppar_now && G->count>1u?ppar_by_key(G->first):G->first;i!=UINT32_MAX;i=ppar_tasks[i].next) {
             ppar_task *k=&ppar_tasks[i];ppar_job *j=&ppar_jobs[k->batch];
             /* A keyed agent keys the word itself and puts it back; one without carries its batch's word, which only this
              * group's thread holds (all of a batch's unkeyed agents are in one group). */
@@ -434,9 +525,12 @@ static void ppar_splice_all(void) {
     ppar_list *queue=(ppar_list*)(X4P(PPAR_CMDQ));
     EnterCriticalSection(lock);
     InterlockedExchange((volatile LONG*)(X4P(PPAR_CMDQ_DIRTY)),1);
-    for(uint32_t i=0;i<ppar_ntasks;i++) {
-        ppar_list *list=&ppar_tasks[i].list;
-        if(!list->size) continue;
+    uint32_t n=0;
+    for(uint32_t i=0;i<ppar_ntasks;i++) if(ppar_tasks[i].list.size) {ppar_ranks[n].id=ppar_ids[i];ppar_ranks[n++].task=i;}
+    if(ppar_now) qsort(ppar_ranks,n,sizeof(*ppar_ranks),ppar_rank_cmp);
+    ppar_spliced=n;
+    for(uint32_t i=0;i<n;i++) {
+        ppar_list *list=&ppar_tasks[ppar_ranks[i].task].list;
         ppar_node *mine=list->head,*first=mine->next,*last=mine->prev,*end=queue->head,*tail=end->prev;
         tail->next=first;first->prev=tail;last->next=end;end->prev=last;
         mine->next=mine->prev=mine;queue->size+=list->size;list->size=0;
@@ -491,6 +585,7 @@ static void ppar_run_inline(unsigned char *manager,unsigned n) {
     unsigned char *tls=ppar_tls_here();
     if(!tls || !ppar_task_heads) {ppar_fail("inline");ppar_barrier(manager,n);return;}
     ++ppar_inline_passes;
+    if(ppar_keyed) ppar_fail("keyed_inline");
     ppar_update_fn update=ppar_update_override?ppar_update_override:(ppar_update_fn)(void*)(X4P(0xeaecc0u));
     for(unsigned b=0;b<n;b++) {
         ppar_job *j=&ppar_jobs[b];ppar_node *s=&ppar_task_heads[b];s->next=s->prev=s;
@@ -578,6 +673,7 @@ static int ppar_pass(unsigned char *manager) {
     ppar_readers_leave();
     if(!ppar_walk_check()) ppar_fail("batch_changed");
     ppar_splice_all();
+    ppar_deal_write();
     for(unsigned b=0;b<n;b++) if(ppar_jobs[b].cursor_after) *(unsigned char**)(ppar_jobs[b].batch+0x18)=ppar_jobs[b].cursor_after;
     if(!own_pass) ppar_barrier(manager,n);
     else {
@@ -595,6 +691,11 @@ static int ppar_pass(unsigned char *manager) {
     ppar_last_job_us=(uint64_t)InterlockedCompareExchange64(&ppar_job_us_acc,0,0);
     ppar_sum_walk_us+=ppar_last_walk_us;ppar_sum_pass_us+=ppar_last_pass_us;ppar_sum_wait_us+=ppar_last_wait_us;
     ppar_sum_splice_us+=ppar_last_splice_us;ppar_sum_job_us+=ppar_last_job_us;if(ppar_last_pass_us>ppar_max_pass_us) ppar_max_pass_us=ppar_last_pass_us;
+    if(ppar_alts || ppar_now) {
+        const uint64_t us=ppar_us(t0,t4);const unsigned a=ppar_alt_now(),turn=ppar_now?(unsigned)(stats.issued%ppar_now):PPAR_KEYED_MAX;
+        ++ppar_alt_passes[a];ppar_alt_us[a]+=us;ppar_alt_full[a]+=ppar_last_full;if(us>ppar_alt_max[a]) ppar_alt_max[a]=us;
+        if(turn<PPAR_KEYED_MAX) {ppar_turn_us[turn]+=us;ppar_turn_full[turn]=ppar_last_full;}
+    }
     ++ppar_passes;ppar_batches+=n;ppar_last_tick=stats.issued;if(!InterlockedCompareExchange64(&ppar_failures,0,0)) ppar_stage="done";
     /* The travel module's join timing (lockstep_gate.c path_release): head to the dispatch, span of the tasks, job time. */
     travel_tick=stats.issued;travel_first_qpc=(uint64_t)t1.QuadPart;travel_last_qpc=(uint64_t)t4.QuadPart;travel_last_us=ppar_last_job_us;
@@ -700,13 +801,40 @@ static int ppar_arm(unsigned helpers,int order) {
     if(!ppar_prepare(ppar_page)) return 0;
     return ppar_install(helpers,order);
 }
+/* gate.path_keyed(P, N, every, count, P1, ..): after gate.path_parallel, before the first admitted frame. */
+static int ppar_keyed_arm(unsigned period,unsigned deal,unsigned every,const unsigned *alts,unsigned count) {
+    static int set;
+    if(period>PPAR_KEYED_MAX || count>PPAR_ALTS || (every!=0)!=(count!=0)) return 0;
+    for(unsigned i=0;i<count;i++) if(alts[i]>PPAR_KEYED_MAX) return 0;
+    if(set && ppar_installed)   /* the UI's reload after the load arms again */
+        return stats.active && period==ppar_keyed && deal==ppar_deal_every && every==ppar_alt_every && count==ppar_alts && !memcmp(alts,ppar_alt,sizeof(*alts)*count);
+    if(!ppar_installed || !stats.active || !boot_mode || boot_phase || stats.issued) return 0;
+    ppar_keyed=period;ppar_deal_every=deal;ppar_alt_every=every;memcpy(ppar_alt,alts,sizeof(*alts)*count);ppar_alts=count;set=1;return 1;
+}
+/* " keyed=P:period:full:spliced turns=full/us,.. alt=P:passes:full:us:max,.." (nothing while off). */
+static size_t ppar_keyed_status(char *out,size_t capacity) {
+    size_t n=0;out[0]=0;
+    if(!ppar_keyed && !ppar_alts) return 0;
+#define PPAR_PUT(...) do {if(n<capacity) {const int w=snprintf(out+n,capacity-n,__VA_ARGS__);n+=w>0?(size_t)w:0;}} while(0)
+    PPAR_PUT(" keyed=%u:%u:%u:%u turns=",ppar_keyed,ppar_now,ppar_last_full,ppar_spliced);
+    for(unsigned i=0;i<ppar_now && i<PPAR_KEYED_MAX;i++) PPAR_PUT("%s%u/%llu",i?",":"",ppar_turn_full[i],(unsigned long long)ppar_turn_us[i]);
+    PPAR_PUT(" alt=");
+    for(unsigned i=0;i<(ppar_alts?ppar_alts:1u);i++) {
+        const uint64_t p=ppar_alt_passes[i]?ppar_alt_passes[i]:1u;
+        PPAR_PUT("%s%u:%llu:%llu:%llu:%llu",i?",":"",ppar_alts?ppar_alt[i]:ppar_keyed,(unsigned long long)ppar_alt_passes[i],
+            (unsigned long long)(ppar_alt_full[i]/p),(unsigned long long)(ppar_alt_us[i]/p),(unsigned long long)ppar_alt_max[i]);
+    }
+#undef PPAR_PUT
+    return n<capacity?n:0;
+}
 static int ppar_status(char *out,size_t capacity) {
+    char keyed[512];ppar_keyed_status(keyed,sizeof(keyed));
     int n=snprintf(out,capacity,"armed=%ld installed=%d wait=%d helpers=%u order=%s tick=%llu passes=%llu batches=%llu "
         "agents=%u groups=%u largest=%u members=%llu unmapped=%llu pass_us=%llu job_us=%llu walk_us=%llu splice_us=%llu wait_us=%llu "
         "max_pass_us=%llu queued=%u joined=%llu sum_pass_us=%llu sum_job_us=%llu sum_walk_us=%llu sum_splice_us=%llu sum_wait_us=%llu "
         "own_groups=%lld helper_groups=%lld helper_starts=%lld helper_late=%lld queue_refused=%lld no_token=%u order_hash=%016llx "
         "inline=%llu lists_us=%llu keys_us=%llu groups_us=%llu sum_lists_us=%llu sum_keys_us=%llu sum_groups_us=%llu restored=%d stage=%s "
-        "lean=%d hints=%lld hint_bad=%lld failures=%lld",
+        "lean=%d hints=%lld hint_bad=%lld%s failures=%lld",
         ppar_active,ppar_installed,ppar_wait_installed,ppar_helpers,ppar_order_names[ppar_order>=0 && ppar_order<3?ppar_order:0],
         (unsigned long long)ppar_last_tick,(unsigned long long)ppar_passes,(unsigned long long)ppar_batches,
         ppar_ntasks,ppar_last_groups,ppar_last_largest,(unsigned long long)ppar_last_members,(unsigned long long)ppar_last_unmapped,
@@ -719,6 +847,6 @@ static int ppar_status(char *out,size_t capacity) {
         (unsigned long long)ppar_last_hash,(unsigned long long)ppar_inline_passes,(unsigned long long)ppar_last_lists_us,
         (unsigned long long)ppar_last_keys_us,(unsigned long long)ppar_last_groups_us,(unsigned long long)ppar_sum_lists_us,
         (unsigned long long)ppar_sum_keys_us,(unsigned long long)ppar_sum_groups_us,ppar_restored,ppar_stage,
-        lean_mode,(long long)ppar_hints,(long long)lean_hint_bad,(long long)(ppar_failures+lean_hint_bad));
+        lean_mode,(long long)ppar_hints,(long long)lean_hint_bad,keyed,(long long)(ppar_failures+lean_hint_bad));
     return n>0 && (size_t)n<capacity?n:0;
 }

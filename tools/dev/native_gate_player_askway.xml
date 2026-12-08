@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A way asked of a person is its asker's own course (with the player groups, which name the players).
+
+     md/conversations.xml sets the answer of the conversation's ask-the-way choice (a wharf, a shipyard, a trader) as the guidance:
+     AskForWayFinishedHandler at the conversation's end, and the section handler when the person names itself, signal
+     md.Guidance.NewTarget. Those cues run in the simulation, on every client: the guidance script then ran on every
+     client, and on each one outside every scope, where a guidance is that client's own course (lockstep_mission_owners.h,
+     'active'). The game of 7 Dec (0.26.3-pre1): player 1 asked for the way to the Terran wharf
+     (X4's log shows the guidance set at the conversation's end on client 1, outside every scope) and the
+     same course replaced player 2's own on client 2: asking the way went wrong for both players.
+     In a session the answer is now raised to the UI as X4LAN_AskWay<k>, k the asking player (the player the conversation's
+     frame runs for: slot k's scope makes X4's player player k's), and the client of player k alone sets it as its Plot
+     course is set (SetGuidance, local: tools/dev/native_gate_probe.lua). Without the gate (no player list) it is the stock
+     line. Our own lines only; the stock script is patched in memory by X4's own diff loading, never on disk. -->
+<diff>
+ <replace sel="/mdscript/cues/cue[@name='AskForWayFinishedHandler']/actions/do_if/signal_cue_instantly[@cue='md.Guidance.NewTarget']">
+  <do_if value="@global.$X4LAN_Players.indexof.{player.entity} gt 0">
+   <raise_lua_event name="'X4LAN_AskWay%s'.[global.$X4LAN_Players.indexof.{player.entity}]" param="event.param2.{1}"/>
+  </do_if>
+  <do_else>
+   <signal_cue_instantly cue="md.Guidance.NewTarget" param="[event.param2.{1}, null, null, true]"/>
+  </do_else>
+ </replace>
+ <replace sel="/mdscript/cues/cue[@name='SectionHandler']/actions/do_elseif[4]/do_if/do_elseif[5]/signal_cue_instantly[@cue='md.Guidance.NewTarget']">
+  <do_if value="@global.$X4LAN_Players.indexof.{player.entity} gt 0">
+   <raise_lua_event name="'X4LAN_AskWay%s'.[global.$X4LAN_Players.indexof.{player.entity}]" param="$target"/>
+  </do_if>
+  <do_else>
+   <signal_cue_instantly cue="md.Guidance.NewTarget" param="[$target, null]"/>
+  </do_else>
+ </replace>
+</diff>

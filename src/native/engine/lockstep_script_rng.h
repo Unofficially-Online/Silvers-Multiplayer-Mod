@@ -362,6 +362,9 @@ static void script_rng_spent(uint64_t since) {uint64_t spent=script_rng_tsc()-si
 /* MD frames of X4's Guidance script begun (a static cue named "Guidance.*"), counted: a client's own guidance made inside
  * its presentation scope is kept as its slot's active mission (lockstep_mission_owners.h, 'active'). */
 static volatile LONG64 script_rng_guidance_frames;
+/* Optional read-only observer of every scope entered (lockstep_border_census.h; NULL by default): the frame, its source and the
+ * event record's address (0: no event). */
+static void (*script_rng_watch)(const script_rng_frame *f,unsigned source,uintptr_t record);
 static int script_rng_enter(script_rng_frame *f,unsigned source,void *object,void *program,uint64_t begin,uint64_t end,unsigned mode,uint64_t *rng) {
     if(!InterlockedCompareExchange(&script_rng_active,0,0) || !stats.active || source<SR_EXEC || source>=SR_SOURCES) return 0;
     if(boot_phase!=3 && !(boot_phase==2 && boot_mode && !stats.issued && (script_rng_mask&SCRIPT_RNG_BOOT))) return 0;
@@ -418,6 +421,7 @@ static int script_rng_enter(script_rng_frame *f,unsigned source,void *object,voi
     /* A nested scope of the same script (SR_SAME) is inside what its outer frame decided. */
     f->mpp_slot=source>=SR_CUE?SCRIPT_RNG_MPP_ENTER(object):
         f->id.kind==SCRIPT_RNG_AI && f->id.local && f->state!=SR_SAME?SCRIPT_RNG_MPP_AI_ENTER(f->id.local):0u;
+    if(script_rng_watch) script_rng_watch(f,source,record);
     SetLastError(error);script_rng_spent(start);return 1;
 }
 /* Always restores the caller's word for a seeded frame, including unwinding. */

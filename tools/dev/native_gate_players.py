@@ -82,6 +82,7 @@ import check_gate_options as gate_options          # noqa: E402
 import native_gate_session_start as session_start  # noqa: E402  (a session from a stock start, per-player starts)
 import native_gate_milestones as milestones        # noqa: E402  (story milestones: their saves, a continued session)
 import native_gate_player_refs as player_refs      # noqa: E402  (a continued session's player references)
+import test_missions                                # noqa: E402  (the test missions' files: test sessions only)
 
 ROOT = Path(__file__).resolve().parents[2]
 HEADER = '-- Lockstep players (tools/dev/native_gate_players.py); reports/LOCKSTEP-PLAYER-IDENTITY-20261029.txt'
@@ -877,6 +878,13 @@ def build_overlay(args):
                                                                      milestone_session['players']), encoding='utf-8')
         # a continued session: the MD that points the saved references to players 2..N at their new player objects
         player_refs.write_md(out, milestone_session)
+    elif any(line.startswith('X4LAN_CONFIG.native_gate_milestones ') for line in lines):
+        # A test rig's --set native_gate_milestones={save=true,...} without --session: the probe asks for saves (the page's
+        # Save, the mp_save op, a host-left or desync save) and the UI replay replays the ask on every client, but without
+        # the listener MD nobody hears it and nothing is saved (hl7, 7 Dec: SaveRequest applied at tick 1256, no save). The
+        # MD without story watches: a person's saves only.
+        (out/milestones.MD_FILE).parent.mkdir(parents=True, exist_ok=True)
+        (out/milestones.MD_FILE).write_text(milestones.milestones_md([], (), args.players), encoding='utf-8')
     if args.gate_dll:
         shutil.copy2(args.gate_dll, out/'native/x4lan_gate_64.dll')
     if args.probe:
@@ -910,6 +918,9 @@ def build_overlay(args):
     order = added + entries
     if session:
         order = session_defaults.ship_files(out, order)
+        # A test session (native_gate_test_missions = true): the test missions' MD and script ops (tools/dev/test_missions.py)
+        if test_missions.wanted(args.set):
+            order = test_missions.ship(out, order)
     (out/'ui.xml.files').write_text('\n'.join(order) + '\n')
     (out/'ui/config.lua.append').write_text(text)
     (out/'player-identity-plan.json').write_text(json.dumps(plan, indent=1, sort_keys=True) + '\n')

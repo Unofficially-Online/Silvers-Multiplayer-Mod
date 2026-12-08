@@ -55,6 +55,7 @@ static int rdisp_follow_enter(int displayed);
 static void rdisp_follow_leave(int entered);
 /* The other cameras (a cutscene's, the comm monitor's) follow a displaced object they hang from (lockstep_render_display.h). */
 static int rdisp_others_enter(void);
+static void mwatch_render(void);   /* lockstep_map_watch.h */
 static void rdisp_others_leave(int entered);
 /* Bullets drawn moving between the steps (lockstep_render_shots.h): the step's sample after rdisp_sample, the swaps after the
  * other cameras; the HUD radar's camera turned with the drawn own ship (lockstep_render_radar.h), last in, first out. */
@@ -95,6 +96,7 @@ static uint64_t render_rng_distance(uint64_t from,uint64_t to) {
     for(uint64_t n=0;n<=RENDER_RNG_STEP_BOUND;n++) {if(from==to) return n;from=render_rng_step(from);}
     return UINT64_MAX;
 }
+static int scl_ring_enter(void);static void scl_ring_leave(int entered);   /* lockstep_scan_long.h: slot 1's charge ring by the display clock */
 static void render_rng_execute(render_rng_fn original,void *self,volatile uint64_t *word,const volatile uint64_t *inserts) {
     const int split=render_rng_mode==RENDER_RNG_SPLIT;
     const uint64_t caller=*word,start=split?render_rng_state:caller,ids=inserts?*inserts:0;
@@ -114,6 +116,8 @@ static void render_rng_execute(render_rng_fn original,void *self,volatile uint64
     const int foot=rfoot_enter();
     const int radar=rradar_enter();
     const int aimed=paimp_enter();
+    mwatch_render();   /* diagnostic (native_gate_map_watch): the map camera's bank as drawn */
+    const int ring=scl_ring_enter();
     __try {
         if(split) *word=start;
         InterlockedExchange(&render_rng_in_slot,1);
@@ -122,6 +126,7 @@ static void render_rng_execute(render_rng_fn original,void *self,volatile uint64
     } __finally {
         DWORD error=GetLastError();
         InterlockedExchange(&render_rng_in_slot,0);
+        scl_ring_leave(ring);
         paimp_leave(aimed);
         rradar_leave(radar);
         rfoot_leave(foot);

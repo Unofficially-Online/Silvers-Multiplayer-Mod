@@ -58,12 +58,18 @@ def length_text(recipe):
         return ''
     return f', {minutes:g} minutes'
 
-PLAY_NOTICE = re.compile(r'NATIVE_GATE (DESYNC|RESYNC|CLOCK_SPLIT|STALL|DROP) ')
+PLAY_NOTICE = re.compile(r'NATIVE_GATE (DESYNC|RESYNC|CLOCK_SPLIT|STALL|DROP|HOST_LEFT|HOST_LEFT_END) ')
+RELAY_FAILED = re.compile(r'^NATIVE_GATE tick=\d+ failure=(?!none\b)\S+')
 # The probe's session end (native_gate_probe.lua, mp_menu: docs/MULTIPLAYER-PAGE.md, "When the session ends"): that X4 is
 # paused on the ended page until its player chooses Quit X4 or Back to the Multiplayer page (SESSION_LEAVE to=page).
 SESSION_ENDED = re.compile(r'NATIVE_GATE SESSION_ENDED slot=\S+ cause=(\w+) reason=(\d+)')
 SESSION_LEAVE = re.compile(r'NATIVE_GATE SESSION_LEAVE slot=\S+ to=(page|quit)')
 PLAY_STALL_DROP_S = 15.0  # a client the others waited for this long is dropped (its gate stopped, it froze or it exited)
+# A netplay game ends with its host (relay --end-with-host, protocol 5; docs/NETPLAY.md "When the host leaves"): once
+# player 1 is dropped the others have this long to save the game (their probe's host-left save) and leave, then the
+# relay stops whoever is still there. The host's launcher keeps its relay this long (and a little) after its own X4 closed.
+HOST_LEFT_S = 120.0
+RELAY_CONTROL = 'relay-control.txt'   # the host's own relay's --control-file in the run folder (the host's kick)
 
 
 @dataclass
@@ -103,6 +109,10 @@ class Options:
     adaptive: bool = False  # the adaptive window (protocol 5: relay --adaptive, clients native_gate_lookahead = 'adaptive')
     net_delay_ms: float | None = None  # test rigs: the relay's emulated round trip (net_delay_ms; None: the default)
     window: int | None = None  # a drop-in game's measured fixed window k (window_for_rtt), every client's and the relay's
+    host_left_s: float = 0  # relay --end-with-host (protocol 5 with a stall drop): netplay games, HOST_LEFT_S
+    control_file: Path | None = None  # relay --control-file (protocol 5): the host's kick ('kick K' lines)
+    # relay --host-slot (protocol 5): the slot of the PC that hosts; a continued game hosted by its player K (savedgames.own_slot)
+    host_slot: int = 1
     close_when_over: bool = False  # play: end (close the windows, collect) once every client stopped or exited
     # play with close_when_over: a client whose session ended on its page (SESSION_ENDED) closes when its player chooses
     # (Quit X4, or Back to the Multiplayer page: result 'to_page'), not at once (x4ls lobby --player-closes, the release's)
@@ -494,6 +504,12 @@ def relay_command(o, port, token, run):
         cmd.append('--sync-status')
     if o.stall_drop_ms:
         cmd += ['--stall-drop-ms', f'{o.stall_drop_ms:g}']
+    if o.host_left_s and o.adaptive and o.stall_drop_ms:
+        cmd += ['--end-with-host', f'{o.host_left_s:g}']
+    if o.control_file and o.adaptive:
+        cmd += ['--control-file', str(o.control_file)]
+    if o.host_slot != 1 and o.adaptive:
+        cmd += ['--host-slot', str(o.host_slot)]
     if o.net_delay_ms:
         cmd += ['--latency-ms', f'{o.net_delay_ms:g}']   # a test rig's emulated round trip (net_delay_ms)
     if o.net_delay_ms and os.environ.get('X4LS_NET_DELAY_SLOTS'):
@@ -841,6 +857,43 @@ def yield_focus(pids):
     return moved
 
 
+def bring_to_front(pid):
+    """A person's session, at its first tick: this PC's first client window gets the keyboard focus (7 Dec hand test: the
+    load ended with another window in front; X4 sets up its cursor capture only for an active window, so the mouse did
+    nothing until a stand-up and sit-down). Nothing while a test holds the focus (focus_held). True when it moved."""
+    if focus_held():
+        return False
+    import ctypes
+    from ctypes import wintypes
+    user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+    found = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each(window, _):
+        owner = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(window, ctypes.byref(owner))
+        if owner.value == pid and user32.IsWindowVisible(window) and not found:
+            found.append(window)
+        return True
+    user32.EnumWindows(each, 0)
+    if not found:
+        return False
+    front = user32.GetForegroundWindow()
+    owner = wintypes.DWORD()
+    thread = user32.GetWindowThreadProcessId(front, ctypes.byref(owner)) if front else 0
+    if front and owner.value == pid:
+        return False
+    if user32.IsIconic(found[0]):
+        user32.ShowWindow(found[0], 9)   # SW_RESTORE
+    me = kernel32.GetCurrentThreadId()
+    if thread:
+        user32.AttachThreadInput(me, thread, True)
+    moved = bool(user32.SetForegroundWindow(found[0]))
+    if thread:
+        user32.AttachThreadInput(me, thread, False)
+    return moved
+
+
 def sink_windows(pids):
     """The visible top-level windows of these processes go to the bottom of the z-order without being activated (a
     session made in the background: its capture window covers no other window). Returns how many were moved."""
@@ -1047,6 +1100,9 @@ def run(o: Options, log=print):
                 f'{o.net_delay_ms:g} ms round trip')
         log(f'relay: emulated round trip {o.net_delay_ms:g} ms' + (' (--net-delay 0 or X4LS_NET_DELAY_MS=0: none)'
                                                                    if o.net_delay_ms else ''))
+        if o.play and o.adaptive and o.control_file is None:   # the host's word to its relay (a kick: 'kick K' lines)
+            o.control_file = run_dir / RELAY_CONTROL
+            o.control_file.write_text('', encoding='ascii')
         relay = subprocess.Popen(relay_command(o, port, token, run_dir), cwd=ROOT, stdout=relay_log,
                                  stderr=subprocess.STDOUT)
         state['relay_pid'] = relay.pid
@@ -1217,7 +1273,10 @@ def join(o: JoinOptions, log=print):
                    height=o.height, timeout=o.timeout, play=True, close_when_over=o.close_when_over,
                    ended_waits=o.player_closes,
                    display=o.display, focus=o.focus, never_focus=o.never_focus and not o.focus, tile_skip=o.tile_skip,
-                   client_hook=o.client_hook, own_window=o.own_settings is not None)
+                   client_hook=o.client_hook, own_window=o.own_settings is not None,
+                   # its saves' sidecars record this PC's player, so that a Continue of one here plays it (savedgames.own_slot;
+                   # hl9c, 7 Dec: a joiner's host-left save, recorded without it, was continued as player 1, its own parked)
+                   saved_game={'name': '', 'slot': o.slot})
     import threading
     placed, started = threading.Event(), []
     if play.display or not play.focus:
@@ -1559,6 +1618,20 @@ def monitor_play(o, run_dir, relay, clients, log):
     keeper = periodic.Collector(run_dir / 'saves', o.keep_saves, tick_hz or 30, log, context=periodic.overlay_context(o.overlay),
                                 saved_game=getattr(o, 'saved_game', None))
     chat = chatlog.ChatLog(run_dir)   # RUN/chat.log: the players' chat as the clients applied it
+    # The host left a netplay game (the relay's HOST_LEFT): this PC's relay serves the others while they save, so the
+    # host's launcher waits for it after its own X4 closed (o.host_left_s, and 15 s more), until the relay is done.
+    host_left = {'at': None, 'over': False, 'said': False}
+
+    def serving_the_others():
+        if not (o.host_left_s and host_left['at'] and not host_left['over'] and relay is not None and relay.poll() is None):
+            return False
+        if time.time() - host_left['at'] > o.host_left_s + 15:
+            return False
+        if not host_left['said']:
+            host_left['said'] = True
+            log(f"the host left: this PC's relay serves the other players while they save the game "
+                f"(at most {o.host_left_s:g} s)")
+        return True
 
     def first_desync():
         try:
@@ -1615,8 +1688,18 @@ def monitor_play(o, run_dir, relay, clients, log):
                 for line in relay_tail.lines():
                     if armed_at is None and line.startswith('NATIVE_GATE tick=0 '):
                         armed_at = time.time()
+                        if o.focus and not o.never_focus and clients:   # a person's session: its window in front
+                            try:
+                                if bring_to_front(min(clients, key=lambda c: c[0])[2].pid):
+                                    log('client window brought to the front for play')
+                            except Exception:   # noqa: BLE001 - a window that went away
+                                pass
                     if o.relay_hook:
                         o.relay_hook(line)
+                    if line.startswith('NATIVE_GATE HOST_LEFT ') and host_left['at'] is None:
+                        host_left['at'] = time.time()
+                    elif line.startswith('NATIVE_GATE HOST_LEFT_END ') or RELAY_FAILED.match(line):
+                        host_left['over'] = True
                     notice = PLAY_NOTICE.match(line)
                     if notice:
                         desyncs.write(f'{stamp} {line}\n')
@@ -1677,6 +1760,8 @@ def monitor_play(o, run_dir, relay, clients, log):
                 # a client paused on its ended page stays open for its player's choice (o.ended_waits)
                 waiting = [k for k, _, _ in clients if k in ended and k not in exited] if o.ended_waits and o.close_when_over else []
                 if len(exited) == len(clients):
+                    if serving_the_others():
+                        continue
                     return result('session over' if over and o.close_when_over else 'every X4 window closed')
                 if not over and all(k in stopped or k in exited for k, _, _ in clients):
                     over = True

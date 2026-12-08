@@ -52,6 +52,7 @@ import copy
 import gzip
 import hashlib
 import json
+import os
 import math
 from pathlib import Path
 import re
@@ -587,8 +588,14 @@ def places_of(save, sidecar, players):
 
 
 def player1_walks(sidecar):
-    """Player 1 was on foot at the save (its SAVE_SLOT row): X4's own player loads there, and no session starts from that yet."""
+    """Player 1 was on foot at the save (its SAVE_SLOT row): X4's own player loads there."""
     return bool(((sidecar.get('slots') or {}).get('1') or {}).get('walking'))
+
+
+def player1_foot_blocked(sidecar):
+    """A save with player 1 on foot that no session starts from: only with X4LS_P1_FOOT_SAVES=0, the rule before 7 Dec
+    (753254c1a). Otherwise the session starts with player 1 walking where it stood (the gate's pfoot_walking_start)."""
+    return player1_walks(sidecar) and os.environ.get('X4LS_P1_FOOT_SAVES', '1') == '0'
 
 
 def earlier_save(save, sidecar):
@@ -606,7 +613,7 @@ def earlier_save(save, sidecar):
             data = json.loads(path.read_text(encoding='utf-8'))
         except (OSError, ValueError):
             continue
-        if not isinstance(data, dict) or data.get('format') != sidecar.get('format') or (data.get('game') or {}).get('id') != game or player1_walks(data):
+        if not isinstance(data, dict) or data.get('format') != sidecar.get('format') or (data.get('game') or {}).get('id') != game or player1_foot_blocked(data):
             continue
         file = path.with_name(Path(str(data.get('file') or '')).name)
         if file.is_file() and played(data) < played(sidecar) and (best is None or played(data) > best[0]):
@@ -719,7 +726,33 @@ def watch_copies(session, root, log=print):
     return changed, kept
 
 
-def player_refs(save, sidecar, first, keep, out, log=print):
+def step_definitions(sidecar, first, log=print, overlay=None):
+    """definition(script) for the repoint's lost listeners (native_gate_player_refs.defined_waiting): the scripts' md from
+    this PC's unpacked game data, the first session's overlay (OVERLAY, else the sidecar's) and our own scripts (tools/dev,
+    which the overlays ship), a slot's story copy read as its stock script. Asked only when a repointed step is not one
+    of md.LIB_Generic's; the game data then is found (or unpacked) once."""
+    refs = tools_refs()
+    aliases = {e['copy']: e['script'] for slot in (first.get('slots') or {}).values() for e in slot.get('plots') or []
+               if isinstance(e, dict) and e.get('copy') and e.get('script')}
+    state = {}
+
+    def definition(script):
+        if 'find' not in state:
+            folders = []
+            root = game_data_root(log)
+            if root is not None:
+                root = Path(root)
+                folders += [m for m in sorted(root.glob('*/md')) + sorted(root.glob('*/*/md')) if m.is_dir()]
+            for at in (overlay, sidecar.get('overlay')):
+                if at and (Path(at) / 'md').is_dir():
+                    folders.append(Path(at) / 'md')
+            folders.append(ROOT / 'tools' / 'dev')
+            state['find'] = refs.definitions(folders, aliases, log)
+        return state['find'](script)
+    return definition
+
+
+def player_refs(save, sidecar, first, keep, out, log=print, overlay=None):
     """The continue's repoint of what scripts keep of the players (tools/dev/native_gate_player_refs.py): every reference
     of the save that is not its holder's own current player object, one row each in OUT/player-refs.txt; returns
     {'keep': X4's own player object (16 hex digits) as the scan found it or None, 'edits': one_player's edits, 'block':
@@ -733,16 +766,21 @@ def player_refs(save, sidecar, first, keep, out, log=print):
     stock = {e['script'] for slot in (first.get('slots') or {}).values() for e in slot.get('plots') or []} | set(session_start.session_base_story(first))
     missions = refs.mission_owners(s, scripts, stock)
     log(f"missions: {len(missions)} in the save, owners {','.join(str(k) for k in missions) or '-'} (0: nobody's)")
+    # X4's own active mission is slot 1's after the continue: another player's is taken off in the copy (an older build's save)
+    active, who = refs.active_edit(s, missions)
+    if active:
+        log(f"active mission: X4's own active mission (mission {s.active[1] + 1} of the save) is player {who}'s; player 1 continues "
+            'without one (player ' + str(who) + "'s own comes back from the save's slot rows)")
     wanted = int(keep, 16) if keep else None
     if wanted not in s.players:
         wanted = s.players[0] if len(s.players) == 1 else None
     if wanted is None:
         log("player references: X4's own player object is not named by the sidecar; not repointed")
-        return {'keep': None, 'edits': {}, 'block': None, 'missions': missions}
+        return {'keep': None, 'edits': dict(active), 'block': None, 'missions': missions}
     removed = {o for o in s.players if o != wanted}
     findings, counts = refs.judge(s, objects, removed, scripts, wanted)
     try:
-        p = refs.plan(s, findings, objects, wanted)
+        p = refs.plan(s, findings, objects, wanted, step_definitions(sidecar, first, log, overlay))
     except refs.RefsError as error:
         log(f'player references: NOT repointed ({error}); {len(findings)} finding(s) stay')
         p = None
@@ -755,7 +793,13 @@ def player_refs(save, sidecar, first, keep, out, log=print):
                                              f"(variables {', '.join(p.vars) or '-'}), protected ships signalled "
                                              f"{len(p.ships)} ({p.counts['signal']} reference(s)); named only "
                                              f"{p.counts['none'] + p.counts['unsupported']} (player-refs.txt)" if p else ''))
-    return {'keep': f'{wanted:016x}', 'edits': p.edits if p else {}, 'block': refs.block(p) if p and (p.entries or p.ships) else None,
+    edits = dict(p.edits) if p else {}
+    for line, edit in active.items():
+        if line in edits:   # the line holds a reference to repoint too: the probe's continue repairs it at its claim tick
+            log("active mission: its line holds a player reference as well; repaired in the game, not in the copy")
+        else:
+            edits[line] = edit
+    return {'keep': f'{wanted:016x}', 'edits': edits, 'block': refs.block(p) if p and (p.entries or p.ships) else None,
             'missions': missions}
 
 
@@ -781,7 +825,7 @@ def prepare(o, log=print):
     if out.exists():
         raise ContinueError(f'{out} exists (a session folder is made once; pick a new --out)')
     sidecar = read_sidecar(save, o.session)
-    if player1_walks(sidecar):   # a save nobody can start from is not lost play: the one before it, said
+    if player1_foot_blocked(sidecar):   # a save nobody can start from is not lost play: the one before it, said
         other = earlier_save(save, sidecar)
         if other is None:
             raise ContinueError(f'{save.name}: player 1 was on foot at this save, which cannot start a session yet, and no earlier save of this game is beside it')
@@ -813,7 +857,7 @@ def prepare(o, log=print):
     log(f"continue: {sidecar['name']} ({sidecar.get('title') or '-'}), tick {sidecar['tick']}, {save.stat().st_size / 1e6:.1f} MB")
     rest = None if o.keep_flight else [((sidecar.get('slots') or {}).get(str(k)) or {}).get('ship') for k in range(1, first['players'] + 1)]
     flight = {}
-    refs = player_refs(save, sidecar, first, keep, out, log)
+    refs = player_refs(save, sidecar, first, keep, out, log, o.overlay)
     try:
         kept, removed = one_player(save, prepared, refs['keep'] or keep, rest, flight, refs['edits'])
     except ContinueError:

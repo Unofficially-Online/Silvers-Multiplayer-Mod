@@ -14,7 +14,15 @@
  *            capture on its own client and again at the apply on every client. Without an owner (a conversation MD
  *            started by itself) slot 1 keeps what it could do before.
  *   release  once per tick (the probe's frame): the manager idle again after it left idle ends the ownership; an owner
- *            whose start never left idle loses it after CVO_GRACE ticks.
+ *            whose start never left idle loses it after CVO_GRACE ticks (an answer's: CVO_ANSWER_GRACE, below).
+ *   again    the owner's own start or answer while the manager is still idle (its first one started nothing yet) takes it
+ *            again from that tick, not "busy".
+ *   answer   an answer to a notification's question takes the conversation as a start does (the conversation the ship's
+ *            script starts next is that player's), but many questions start none: the Hyperion sighting's "press F to
+ *            answer" (story_hyperion.xml: a cutscene's interaction, its accept a mission) is answered and nothing talks.
+ *            The game of 7 Dec (0.26.3-pre1, run 131001 ticks 10192 and 10346): player 2's answers took the conversation,
+ *            the manager stayed idle, and for 150 ticks each every further answer and every comm of player 1 and player 2
+ *            was refused as busy (21 refusals; "comm broken for both"). An answer's hold is CVO_ANSWER_GRACE ticks.
  *   events   while the owner is a slot k >= 2, the dispatch of the four conversation events to a listener
  *            (U::ConversationStartedEvent, ...NextSectionEvent, ...ReturnedToSectionEvent, ...FinishedEvent: vtable slot 2)
  *            runs inside slot k's mission call scope with the generation open (lockstep_mission_owners.h mpp_call_enter,
@@ -38,6 +46,7 @@
 #define CVO_EVENTS 4u
 #define CVO_DISPATCH_SLOT 2u
 #define CVO_GRACE 150u
+#define CVO_ANSWER_GRACE 30u    /* ticks an answer holds the conversation while nothing starts (about a second) */
 #define CVO_IDLE 1
 #define CVO_FINISHED 3u   /* cvo_events' finished event */
 #define CVO_ENDED 2u      /* ticks after the release in which a finished event is the ended owner's */
@@ -48,6 +57,8 @@ typedef uint64_t (*cvo_dispatch_fn)(void *,void *,void *,double);   /* (event, l
 static int cvo_armed,cvo_installed;
 static unsigned cvo_owner;
 static uint64_t cvo_owner_tick;
+static unsigned cvo_owner_grace=CVO_GRACE;   /* the owner's hold while the manager stays idle */
+static volatile LONG64 cvo_again;
 static int cvo_owner_left_idle;
 static int cvo_ends_on;           /* native_gate_conversation_ends */
 static unsigned cvo_ended;        /* the owner the last release ended, and that release's tick */
@@ -69,15 +80,20 @@ static unsigned cvo_frame(uint64_t tick) {
         if(cvo_ends_on) {cvo_ended=cvo_owner;cvo_ended_tick=tick;}   /* its finished event comes in the next pass */
         cvo_owner=0;cvo_owner_left_idle=0;InterlockedIncrement64(&cvo_released);
     }
-    else if(tick>cvo_owner_tick+CVO_GRACE) {cvo_owner=0;InterlockedIncrement64(&cvo_expired);}
+    else if(tick>cvo_owner_tick+cvo_owner_grace) {cvo_owner=0;InterlockedIncrement64(&cvo_expired);}
     return cvo_owner;
 }
-/* The apply of slot's replayed start: 1 the conversation is slot's, 0 busy (the same on every client). */
-static int cvo_take(unsigned slot,uint64_t tick) {
+/* The apply of slot's replayed start (grace CVO_GRACE) or answer (CVO_ANSWER_GRACE): 1 the conversation is slot's, 0 busy
+ * (the same on every client). */
+static int cvo_take_for(unsigned slot,uint64_t tick,unsigned grace) {
     if(!cvo_armed || slot<1 || slot>PILOT_SLOTS) return 0;
+    if(cvo_owner==slot && !cvo_owner_left_idle && cvo_idle()) {   /* its own again: nothing started yet */
+        cvo_owner_tick=tick;cvo_owner_grace=grace;InterlockedIncrement64(&cvo_again);return 1;
+    }
     if(cvo_owner || !cvo_idle()) {InterlockedIncrement64(&cvo_busy);return 0;}
-    cvo_owner=slot;cvo_owner_tick=tick;cvo_owner_left_idle=0;InterlockedIncrement64(&cvo_taken);return 1;
+    cvo_owner=slot;cvo_owner_tick=tick;cvo_owner_left_idle=0;cvo_owner_grace=grace;InterlockedIncrement64(&cvo_taken);return 1;
 }
+static __attribute__((unused)) int cvo_take(unsigned slot,uint64_t tick) {return cvo_take_for(slot,tick,CVO_GRACE);}
 /* The conversation's owner slot (0: nobody, or not armed): whose client shows its picture (lockstep_md_media.h talk). */
 static unsigned cvo_owner_now(void) {return cvo_armed?cvo_owner:0;}
 /* May slot answer the conversation of now? Its owner; slot 1 also when nobody owns it (a conversation MD started). */
@@ -246,7 +262,7 @@ static int cvo_arm(void) {
     if(!cvo_screen_pins(image,(uintptr_t)image)) {cvo_why="screen_pins";return 0;}
     if(!cvo_install_at(image)) {cvo_why="install";return 0;}
     if(!cvo_screen_install()) {cvo_restore_at(image);cvo_why="screen_install";return 0;}
-    cvo_state=uimis_conv_state;cvo_owner=0;cvo_owner_tick=0;cvo_owner_left_idle=0;
+    cvo_state=uimis_conv_state;cvo_owner=0;cvo_owner_tick=0;cvo_owner_left_idle=0;cvo_owner_grace=CVO_GRACE;cvo_again=0;
     cvo_taken=cvo_busy=cvo_released=cvo_expired=cvo_dispatches=cvo_scoped=cvo_inside=cvo_unscoped=cvo_leave_failed=cvo_refused=0;
     cvo_dialogs_shown=cvo_dialogs_hidden=cvo_menus_shown=cvo_menus_hidden=0;
     cvc_install();   /* a menu opened on one client cancels nobody else's conversation (lockstep_conversation_cancel.h) */
@@ -258,21 +274,25 @@ static int cvo_check(void) {
     if(cvo_installed && cvo_intact_at(image) && cvo_screen_intact() && cvc_intact()) return 1;
     cvo_why="slot_changed";return 0;
 }
-/* Hot join: "v2|owner:tick:left_idle:ended:ended_tick" ("v1|owner:tick:left_idle": nothing ended). */
+/* Hot join: "v3|owner:tick:left_idle:ended:ended_tick:grace" ("v2|...": the grace CVO_GRACE; "v1|owner:tick:left_idle":
+ * nothing ended). */
 static int cvo_join_state(char *out,size_t cap) {
-    int n=snprintf(out,cap,"v2|%u:%llu:%d:%u:%llu",cvo_owner,(unsigned long long)cvo_owner_tick,cvo_owner_left_idle,
-                   cvo_ended,(unsigned long long)cvo_ended_tick);
+    int n=snprintf(out,cap,"v3|%u:%llu:%d:%u:%llu:%u",cvo_owner,(unsigned long long)cvo_owner_tick,cvo_owner_left_idle,
+                   cvo_ended,(unsigned long long)cvo_ended_tick,cvo_owner_grace);
     return n>0 && (size_t)n<cap?n:0;
 }
 static int cvo_join_restore(const char *text,size_t length) {
-    char copy[64];unsigned owner=0,left=0,ended=0;unsigned long long tick=0,ended_tick=0;char end=0;
+    char copy[64];unsigned owner=0,left=0,ended=0,grace=CVO_GRACE;unsigned long long tick=0,ended_tick=0;char end=0;
     if(!cvo_armed || length<4 || length>=sizeof(copy)) return 0;
     memcpy(copy,text,length);copy[length]=0;
-    if(!strncmp(copy,"v2|",3)) {
+    if(!strncmp(copy,"v3|",3)) {
+        if(sscanf(copy,"v3|%u:%llu:%u:%u:%llu:%u%c",&owner,&tick,&left,&ended,&ended_tick,&grace,&end)!=6 || ended>PILOT_SLOTS ||
+           (grace!=CVO_GRACE && grace!=CVO_ANSWER_GRACE)) return 0;
+    } else if(!strncmp(copy,"v2|",3)) {
         if(sscanf(copy,"v2|%u:%llu:%u:%u:%llu%c",&owner,&tick,&left,&ended,&ended_tick,&end)!=5 || ended>PILOT_SLOTS) return 0;
     } else if(sscanf(copy,"v1|%u:%llu:%u%c",&owner,&tick,&left,&end)!=3) return 0;
     if(owner>PILOT_SLOTS || left>1) return 0;
-    cvo_owner=owner;cvo_owner_tick=tick;cvo_owner_left_idle=(int)left;cvo_ended=ended;cvo_ended_tick=ended_tick;return 1;
+    cvo_owner=owner;cvo_owner_tick=tick;cvo_owner_left_idle=(int)left;cvo_ended=ended;cvo_ended_tick=ended_tick;cvo_owner_grace=grace;return 1;
 }
 static int cvo_status(char *out,size_t cap) {
     int state=-1,current=0;if(cvo_state) cvo_state(&state,&current);
@@ -284,8 +304,8 @@ static int cvo_status(char *out,size_t cap) {
         cvo_dialog_installed,cvo_menu_installed?"menu":"menu_absent",(long long)cvo_dialogs_shown,(long long)cvo_dialogs_hidden,
         (long long)cvo_menus_shown,(long long)cvo_menus_hidden,(unsigned long long)cvo_menu_vtable_rva,
         cvc_installed,(long long)cvc_kept,(long long)cvc_refused,(long long)cvc_passed,cvc_why);
-    if(n>0 && (size_t)n<cap) n+=snprintf(out+n,cap-(size_t)n," ends=%d/%u/%llu/%lld",cvo_ends_on,cvo_ended,
-                                         (unsigned long long)cvo_ended_tick,(long long)cvo_ended_dispatches);
+    if(n>0 && (size_t)n<cap) n+=snprintf(out+n,cap-(size_t)n," ends=%d/%u/%llu/%lld grace=%u again=%lld",cvo_ends_on,cvo_ended,
+                                         (unsigned long long)cvo_ended_tick,(long long)cvo_ended_dispatches,cvo_owner_grace,(long long)cvo_again);
     return n>0 && (size_t)n<cap?n:0;
 }
 /* gate.conversation_ends(1): after gate.conversation_owner(1), before the first tick (native_gate_conversation_ends). */

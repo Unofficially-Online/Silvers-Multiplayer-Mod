@@ -24,7 +24,10 @@ static void test_conversation_owner(void) {
     /* a take: idle and free only */
     assert(!cvo_take(0,100) && !cvo_take(PILOT_SLOTS+1,100));
     assert(cvo_take(2,100) && cvo_owner==2 && cvo_taken==1 && cvo_may(2) && !cvo_may(1) && !cvo_may(3));
-    assert(!cvo_take(3,101) && !cvo_take(2,101) && cvo_busy==2);                       /* somebody owns it */
+    assert(!cvo_take(3,101) && cvo_busy==1);                                           /* somebody owns it */
+    /* its own again while nothing started (header, again): taken from that tick, not busy */
+    {const LONG64 again=cvo_again;assert(cvo_take(2,101) && cvo_owner==2 && cvo_owner_tick==101 && cvo_busy==1 && cvo_again==again+1 && cvo_taken==1);}
+    assert(!cvo_take(3,101) && cvo_busy==2);
     /* the start takes: the manager leaves idle, the owner stays; idle again: released */
     assert(cvo_frame(101)==2);tcvo_state_value=4;tcvo_current_value=1;
     assert(cvo_frame(102)==2 && cvo_owner_left_idle && cvo_frame(500)==2);              /* a long conversation stays its owner's */
@@ -35,9 +38,24 @@ static void test_conversation_owner(void) {
     tcvo_current_value=0;
     /* a start that never took: the grace */
     assert(cvo_take(3,700) && cvo_frame(700+CVO_GRACE)==3 && cvo_frame(701+CVO_GRACE)==0 && cvo_expired==1);
+    /* an answer (header, answer): its short hold; the owner's own answer again renews it; nobody else's in that time */
+    {   const LONG64 expired=cvo_expired;
+        assert(cvo_take_for(2,800,CVO_ANSWER_GRACE) && cvo_owner_grace==CVO_ANSWER_GRACE && cvo_frame(800+CVO_ANSWER_GRACE)==2);
+        assert(!cvo_take(3,800+CVO_ANSWER_GRACE) && cvo_take_for(2,810,CVO_ANSWER_GRACE) && cvo_frame(810+CVO_ANSWER_GRACE)==2);
+        assert(cvo_frame(811+CVO_ANSWER_GRACE)==0 && cvo_expired==expired+1);
+        /* an answer whose conversation starts: kept until the manager is idle again, as a start */
+        assert(cvo_take_for(3,850,CVO_ANSWER_GRACE));tcvo_state_value=4;tcvo_current_value=1;
+        assert(cvo_frame(851)==3 && cvo_frame(851+3*CVO_ANSWER_GRACE)==3);
+        tcvo_state_value=1;tcvo_current_value=0;assert(cvo_frame(852+3*CVO_ANSWER_GRACE)==0 && cvo_expired==expired+1);
+        /* a start after an answer: the start's hold again */
+        assert(cvo_take_for(2,860,CVO_ANSWER_GRACE) && cvo_take(2,861) && cvo_owner_grace==CVO_GRACE && cvo_frame(861+CVO_ANSWER_GRACE+1)==2);
+        cvo_owner=0;
+    }
     assert(cvo_take(1,900) && cvo_may(1) && !cvo_may(2));                                /* slot 1 takes too */
     /* the join state */
-    {char text[64];int n=cvo_join_state(text,sizeof(text));assert(n>0 && !strcmp(text,"v2|1:900:0:0:0"));
+    {char text[64];int n=cvo_join_state(text,sizeof(text));assert(n>0 && !strcmp(text,"v3|1:900:0:0:0:150"));
+     cvo_owner_grace=CVO_ANSWER_GRACE;assert(cvo_join_restore("v3|2:5:0:0:0:30",15) && cvo_owner==2 && cvo_owner_grace==CVO_ANSWER_GRACE);
+     assert(!cvo_join_restore("v3|2:5:0:0:0:31",15) && cvo_join_restore("v2|2:5:0:0:0",12) && cvo_owner_grace==CVO_GRACE);
      cvo_owner=0;assert(cvo_join_restore(text,(size_t)n) && cvo_owner==1 && cvo_owner_tick==900 && !cvo_owner_left_idle);
      assert(cvo_join_restore("v1|2:1234:1",11) && cvo_owner==2 && cvo_owner_tick==1234 && cvo_owner_left_idle==1);
      assert(!cvo_join_restore("v2|2:1:1",8) && !cvo_join_restore("v1|9:1:0",8) && !cvo_join_restore("v1|2:1:2",8) && !cvo_join_restore("v1|2:1:0x",9) &&
@@ -92,7 +110,7 @@ static void test_conversation_owner(void) {
         cvo_ends_on=0;stats.issued=1151;
         assert(cvo_wrappers[CVO_FINISHED]((void*)1,(void*)2,(void*)3,8.0)==15 && !tcvo_generating_seen && cvo_ended_dispatches==2);
         cvo_ends_on=1;pstk_scope_slot=0;
-        {char text[64];int n=cvo_join_state(text,sizeof(text));assert(n>0 && !strcmp(text,"v2|0:1100:0:3:1150"));
+        {char text[64];int n=cvo_join_state(text,sizeof(text));assert(n>0 && !strcmp(text,"v3|0:1100:0:3:1150:150"));
          cvo_ended=0;cvo_ended_tick=0;assert(cvo_join_restore(text,(size_t)n) && cvo_ended==3 && cvo_ended_tick==1150 && !cvo_owner);
          assert(!cvo_join_restore("v2|0:0:0:9:1",12) && !cvo_join_restore("v2|0:0:0:1",10) && !cvo_join_restore("v2|0:0:0:1:5x",13) && cvo_ended==3);
          {char st[768];assert(cvo_status(st,sizeof(st))>0 && strstr(st," ends=1/3/1150/2"));}

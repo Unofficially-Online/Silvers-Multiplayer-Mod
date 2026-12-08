@@ -351,6 +351,52 @@ class Play(unittest.TestCase):
             session.join(session.JoinOptions(relay='relay.example:47000', token='b' * 32, slot=2, clients=2, arm_at=0,
                                              overlay=Path('o'), snapshot=Path('s')))
 
+    def test_the_hosts_launcher_keeps_its_relay_while_the_others_save_after_the_host_left(self):
+        """A netplay host (direct or LAN: the relay on this PC) whose X4 closed: the relay said HOST_LEFT, so the launcher
+        waits for it (the others save and leave) until it stopped them; without HOST_LEFT, or after the relay is done, it
+        returns as before."""
+        class Proc:
+            def __init__(self, pid):
+                self.pid, self.returncode, self.alive = pid, None, True
+
+            def poll(self):
+                return None if self.alive else self.returncode
+
+        for host_left_s, expect_waits in ((120.0, True), (0.0, False)):
+            with self.subTest(host_left_s=host_left_s), tempfile.TemporaryDirectory() as tmp:
+                run_dir, docs = Path(tmp) / 'run', Path(tmp) / 'docs'
+                run_dir.mkdir()
+                pid = profile.PROFILES[0]
+                (docs / str(pid)).mkdir(parents=True)
+                host, relay = Proc(11), Proc(99)
+                (docs / str(pid) / 'x4ls-c1.log').write_text('')
+                relay_log = run_dir / 'relay.log'
+                relay_log.write_text('NATIVE_GATE tick=0 failure=none done=False\n')
+                steps = {'n': 0}
+                lines = ['NATIVE_GATE DROP slot=1 tick=500 waited_ms=0 remaining=2 at=x\n'
+                         'NATIVE_GATE HOST_LEFT tick=500 remaining=2 ends_in_s=120 at=x\n']
+
+                def sleep(_):
+                    steps['n'] += 1
+                    if steps['n'] == 1:
+                        relay_log.write_text(relay_log.read_text() + lines[0])
+                        host.alive, host.returncode = False, 0
+                    elif steps['n'] == 4:   # the others saved and left: the relay stopped the session
+                        relay_log.write_text(relay_log.read_text() + 'NATIVE_GATE tick=620 failure=adaptive_all_dropped_tick_620 done=False\n')
+                    self.assertLess(steps['n'], 8, 'monitor_play ran past the end')
+                said = []
+                keep = session.time.sleep, profile.documents, session.tile
+                session.time.sleep, profile.documents, session.tile = sleep, (lambda: docs), (lambda *a: 2)
+                try:
+                    o = session.Options(clients=1, overlay=Path(tmp), tick_hz=30, play=True, host_left_s=host_left_s)
+                    result = session.monitor_play(o, run_dir, relay, [(1, pid, host)], said.append)
+                finally:
+                    session.time.sleep, profile.documents, session.tile = keep
+                self.assertEqual(result['ended'], 'every X4 window closed')
+                self.assertEqual(steps["n"], 4 if expect_waits else 1, said)
+                self.assertEqual(any('the host left: this PC\'s relay serves the other players' in s for s in said), expect_waits)
+                self.assertIn('NATIVE_GATE HOST_LEFT tick=500', (run_dir / 'desyncs.log').read_text())
+
     def test_errors_and_exits_are_logged_and_the_session_runs_until_every_window_closed(self):
         class Proc:
             def __init__(self, pid):

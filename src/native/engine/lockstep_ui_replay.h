@@ -1312,11 +1312,6 @@ static unsigned uirep_q_pending_of(uint64_t ctl) {
     for(unsigned i=0;i<UIREP_Q_PENDING;i++) if(uirep_q_pending_ctl[i]==ctl && uirep_q_pending_seq[i]>applied) ++n;
     return n;
 }
-static int uirep_slot_ship(uint64_t runtime) {
-    unsigned char *object=runtime?uirep_component(runtime):NULL;
-    for(unsigned i=0;object && i<pilot_slot_count && i<PILOT_SLOTS;i++) if(pilot_slots[i].object==object) return 1;
-    return 0;
-}
 /* The slot (1..N) whose ship the component is, 0 none. */
 static unsigned uirep_ship_slot(uint64_t runtime) {
     unsigned char *object=runtime?uirep_component(runtime):NULL;
@@ -1324,6 +1319,40 @@ static unsigned uirep_ship_slot(uint64_t runtime) {
     return 0;
 }
 static int uirep_other_slot_ship(uint64_t runtime,unsigned slot) {unsigned s=uirep_ship_slot(runtime);return s && s!=slot;}
+/* The ship slot k's player holds a post on now (sits at its helm or at another of its control posts, docked or in
+ * flight; a spacesuit's too): X4's "player occupied ship". Slot 1: X4's own player holds a control position
+ * (pfslot_canon_seated), in the ship around its place; slots 2..N: the slot has its seat and does not walk, its seat's ship
+ * or the ship whose post it took (aboard: several players on one ship). NULL: none (on foot on a station, in its own
+ * docked ship standing, ...). World state, the same on every client at a tick. *unknown: no canonical player yet. */
+static unsigned char *(*uirep_post_ship_test)(unsigned k);   /* tests */
+static unsigned char *uirep_post_ship(unsigned k,int *unknown) {
+    if(uirep_post_ship_test) return uirep_post_ship_test(k);
+    if(k==1) {
+        if(!pslot_p1 || !pnat_base) {*unknown=1;return NULL;}
+        return pfslot_canon_seated()?pfslot_ship_of(pfslot_p1_place()):NULL;
+    }
+    if(k<2 || k>PILOT_SLOTS || !pslots[k].seated || pslots[k].walking) return NULL;
+    return pslots[k].aboard?pslots[k].aboard:pslots[k].ship;
+}
+/* A player holds a post on this ship (any slot). Slot 1 unknown: its own ship counts as held (the rule before). */
+static int uirep_ship_held(const unsigned char *object) {
+    for(unsigned k=1;object && k<=pilot_slot_count && k<=PILOT_SLOTS;k++) {
+        int unknown=0;unsigned char *ship=uirep_post_ship(k,&unknown);
+        if(ship==object || (unknown && pilot_slots[k-1].object==object)) return 1;
+    }
+    return 0;
+}
+/* A ship whose orders no click of slot `slot` may change: another player's ship, or any ship a player holds a post on (a
+ * PlayerController flies it, or a player sits at one of its consoles). A player's own ship it holds no post on is the
+ * fleet ship X4 has it then: on foot on a station, standing in it docked, out in its spacesuit (the playtest of 7 Dec,
+ * player 1 on foot: "Remove all orders and assignments" on its own ship had its queue calls refused and its assignment
+ * removed, 122424 tick 61521; its "Dock at" refused, 134224 tick 4655). */
+static int uirep_slot_ship_for(uint64_t runtime,unsigned slot) {
+    unsigned char *object=runtime?uirep_component(runtime):NULL;
+    if(!object) return 0;
+    unsigned s=uirep_ship_slot(runtime);
+    return (s && s!=slot) || uirep_ship_held(object);
+}
 static uint32_t uirep_num_orders(uint64_t ctl) {
     return uirep_num_orders_override?uirep_num_orders_override(ctl):((uint32_t(*)(uint64_t))(void*)(X4B(pnat_base,UIREP_NUM_ORDERS)))(ctl);
 }
@@ -1349,7 +1378,7 @@ static uint64_t uirep_queue_call(unsigned hook,uint64_t a[UIREP_ARGS]) {
         switch(c->spec[i]) {
         case 'I':
             if(!a[i] || !uirep_component(a[i]) || !uirep_check_of(a[i])) why="unmapped";
-            else if(uirep_slot_ship(a[i])) why="slot_ship";   /* a PlayerController flies it: no queue (the Lua side alike) */
+            else if(uirep_slot_ship_for(a[i],pstk_capture_slot)) why="slot_ship";   /* flown by a player: no queue (the Lua side alike) */
             else {uirep_put_ref(data+n,a[i]);n+=UIREP_REF;}
             break;
         case 'q': if(a[i]>0xffffffffu) why="index";else for(unsigned b=0;b<4;b++) data[n++]=(unsigned char)(a[i]>>(8*b));break;
@@ -1402,7 +1431,7 @@ static int uirep_queue_run(unsigned slot,const unsigned char *data,unsigned n,ch
     }
     if(c->returns==UIREP_RET_ORDER) for(unsigned b=0;b<4;b++) predicted|=(uint32_t)data[at+b]<<(8*b);
     const char *name=uirep_hooks[data[0]].name;uint64_t result=0;
-    if(!gone && uirep_slot_ship(ctl)) {gone=2;}
+    if(!gone && uirep_slot_ship_for(ctl,slot)) {gone=2;}
     if(!gone) {result=uirep_forward(data[0],a);InterlockedIncrement64(&uirep_q_calls);}
     else InterlockedIncrement64(&uirep_q_skipped);
     if(c->returns==UIREP_RET_ORDER && predicted) {   /* numbered on every client alike, whether it ran or not */

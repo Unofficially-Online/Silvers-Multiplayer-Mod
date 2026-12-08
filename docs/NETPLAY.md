@@ -133,6 +133,7 @@ JSON body or in the header `X-X4MP-Auth`.
 | `POST /api/v1/games/{id}/start` | `{secret, stand_in?}` | `{}`: the host starts now with the ready players (the open slots stay joinable if the session has them). `stand_in` (1 Dec): slots of the common load nobody joined, which the host's relay stands in for (a continued game without some saved players; direct mode only, else 409 `stand_in`); they are not given out afterwards |
 | `POST /api/v1/games/{id}/heartbeat` | `{secret or ticket, tick, state}` | `{}`; a game without a heartbeat for 90 s is gone |
 | `POST /api/v1/games/{id}/leave` | `{ticket}` | `{}` |
+| `POST /api/v1/games/{id}/kick` | `{secret, slot}` (0.26.3: the host removes the player of slot 2..8) | `{}`; the removed player's lobby polls answer 403 `removed`; before the start the slot is free again, after it the slot is gone and a relay-mode game's relay drops it at once (`relays.kick`: its control file) |
 | `DELETE /api/v1/games/{id}` | `{secret}` | `{}` |
 | `POST /api/v1/probe` | `{udp_port, tcp_port, nonce}` | the server tries TCP connect and sends one UDP datagram `X4MPPROBE\|1\|<nonce>` to the **request's source IP** only; answers `{tcp: bool, ip}`; the client reports whether the UDP probe arrived; at most 6 per minute per IP |
 | `GET /` | | the lobby view as an HTML page (public games, players, state, release), read-only, no scripts from elsewhere |
@@ -1044,6 +1045,87 @@ simulation, the wire or the declared state reads it.
 - **Deploy (master):** the master's relays get `--sync-status` from `session.relay_command` once the master runs this
   commit; nothing else changes for older releases.
 
+## When the host leaves (7 Dec, 0.26.3)
+
+The 7 Dec playtest (0.26.3-pre1, the host and a friend over the internet): each time the host quit, the relay dropped
+slot 1 (its X4's leave, `DROP slot=1 waited_ms=0`) and played on for player 2 for a few seconds, then the host's
+launcher ended ("every X4 window closed") and took its relay with it (direct mode). Player 2's game stood still with no
+word and no save. Now a netplay game ends with its host, after the others saved it:
+
+- **The relay** (`--end-with-host S`, protocol 5 with a stall drop; `session.HOST_LEFT_S` = 120 s, set by the host's
+  launcher for its own relay (direct, LAN: `netlobby.start_relay`), by the master's relays and by `x4ls serve`): once slot 1
+  is dropped while others play, `NATIVE_GATE HOST_LEFT tick=T remaining=... ends_in_s=S`; the others play on, and once
+  every one of them left (`NGLEAVE`: saved, or the save given up, and its session ended; `HOST_LEFT_END ... why=left`, in
+  hl9b 6 s after the host) or at the latest after S seconds every client still there gets the stop
+  (`failure=host_left_tick_T`, `HOST_LEFT_END ... why=time`). So the host's launcher does not keep a relay for nobody. A drop-in game's relay
+  (protocols 3 and 4, `--join`) has no such phase yet; `x4ls play` sessions none (the others play on, as for tests).
+- **The host's launcher** keeps its relay while that runs: once its own X4 closed and the relay said HOST_LEFT, it waits
+  until the relay is done (the others left or were stopped) or S + 15 s ("the host left: this PC's relay serves the other
+  players while they save the game").
+- **Each other client** (the probe's `mp_menu_session_watch`, `native_gate_host_left`, on unless `false`): the gate's drop
+  mask names slot 1 (and slot 1 had played here: a test's stand-in slot 1 is no host leaving). A notice "The host left the
+  game. It is saved for every player still here, then it ends."; the lowest player still there asks for the host-left save
+  (`ticklog.host_left_save`: a person's save named `host-left`, so every client makes it at one tick and every player is
+  resumed where they were, as with any save; asked in this client's next probe frame, where its click is captured: from
+  the page's watch in onUpdate it was never replayed, live 7 Dec); a person's save that was already on its way serves instead. A player who was
+  dropped holds no save back by walking (`M.gone`: the host who quit on foot). Once it is saved (or failed, or 100 s went
+  by) the client stops its gate and ends its session: the ended page says "The host left the game." and where the save is
+  ("it is under Continue a game on the Multiplayer page"). Rows `HOST_LEFT_SEEN`, `HOST_LEFT_SAVE asked`, `HOST_LEFT_END`.
+  The save is collected by that PC's launcher as any person's save (`RUN/saves/player/host-left-t<T>`).
+- **The relay goes silent** (the host's PC or its connection gone: no LEAVE, no stop): a client whose sync view (NGSYNC,
+  once a second) is older than 60 s for 3 s of its own frames writes its save rows, stops its gate, saves its own world with
+  X4's SaveGame (only it plays that world from then on; `save_010` in the session profile, row `LOCAL_SAVE written`, which
+  `saves.py` hashes itself once X4 has finished writing the file: `RUN/saves/player/connection-lost-t<T>`) and ends its
+  session ("No word from the host for 60 s: the connection was lost."). With reconnect on (`gate.reconnect_status`
+  says `reconnect=1`: resync games) the limit is 660 s, past reconnect's own 600 s, and a client catching up is left alone.
+- **At the first desync** (item 19; `native_gate_desync_save`, on unless `false`): once the host's sync view names the
+  relay's first differing step (`X4LAN_SYNCVIEW.out_first`), the host asks for a save of the session at once
+  (`ticklog.desync_save`: a person's save named `desync`, row `DESYNC_SAVE asked first=<step>`). Every client saves at one
+  tick and each PC keeps its own world's file, so the host's PC has the host's world from right after the split
+  (`RUN/saves/player/desync-t<T>`), a game to continue from. Resync's own save (a hot join's) is not a continuable save.
+- **Who continues these saves:** they are on the other players' PCs. Continue a game there hosts the save with that PC's
+  player as player 1 (the host's ship: the page says so, `savedgames.match_note`). Bringing the save to the host's PC is
+  not built.
+- **Deploy:** the master's relays take `--end-with-host` only after the master is redeployed with this commit; a relay of
+  an older master plays on for the others as before (their probe then ends their session at its own 100 s, saved).
+
+## Continued by any player (7 Dec, 0.26.3)
+
+A player who joined a game (slot 2..N) and later continues that game's save from its own PC hosts it as its own player,
+not as player 1 (docs/LAUNCHER.md "Whoever continues plays its own player"): `HostJob.host_slot`, `SessionStart.slot` and
+`.host_slot`, the master's `host_slot`, the LAN lobby's `host_slot`, the relay's `--host-slot`. Player 1's own player gets
+slot 1 back by its name in the lobby, and anyone missing at the start is parked for that session (the relay's stand-in
+from tick 0, under the adaptive window or the master's relay). Joining such a session once it runs is not built (phase 2:
+a late join into a saved slot, slot 1 included).
+
+- **Needs the master redeployed** for `host_slot` (create answers it back; slot keys may name slot 1; the host's row,
+  start, kick, the lookup and direct start find the host by its slot) and for stand-ins on its relay (`409 stand_in` is
+  left for games with drop-in slots). A master before this still plays every host-is-slot-1 game as before; a continued
+  game hosted by player K on it falls back to the host as player 1 (the page says the server is older).
+- **Probe:** `native_gate_host_slot` (written by the launcher when the host's slot is not 1) moves the host-left watch,
+  the host's desync save and the Remove buttons to that slot. A stand-in slot 1 from the start is no host leaving.
+
+## The host removes a player (7 Dec, 0.26.3)
+
+Playtest item 17 (removing a player did not work): there was no way to remove a player at all. Now the host
+has **Remove** beside each other player: on the Multiplayer page while it hosts (before the start) and on the
+in-session page (Escape, Multiplayer session). The first press asks ("Sure?"), the second sends `KICK|<slot>`
+(slots 2..8; the host is never removed).
+
+- **Before the start:** a master game's host calls `POST /games/{id}/kick`: the slot is free again and the player's next
+  lobby poll is answered 403 `removed` (`LobbyWatch.removed`: "The host removed you from this game."). A LAN game's lobby
+  tells the player `{removed: true}` and closes its connection (`GameHost.kick`).
+- **In the game:** the relay drops the slot at once, from the first step it has not reported (its reports before still
+  count, as for a stall drop), and the others go on without a wait (`AdaptiveBarrier.kick`, protocol 5; rows
+  `NATIVE_GATE KICK` and `DROP ... waited_ms=0`). The relay hears it through its `--control-file` (`kick K` lines, read
+  when the file changes): the host's own relay (direct, LAN: `RUN/relay-control.txt`, written by `nethost.kick`) or the
+  master's (`api_kick` writes the game's relay folder's `control.txt`). A master game's host also calls the API in direct
+  mode, so the master frees the player's ticket. The removed client hears an NGSYNC whose last field is
+  `SYNC_KICKED` (`ee:dead`, in the characters the gate's sync view takes) with its NGDROP; its gate stops and its ended
+  page says "The host removed you from the game." A drop-in game (protocols 3 and 4) has no in-game Remove yet.
+- **Deploy:** the master's kick needs the master redeployed with this commit (an older master answers `not_found`: the
+  host's relay still drops the player in a direct game).
+
 ## Joiner steps and the host's Start (1 Dec)
 
 **The host starts the game.** A full game no longer starts by itself: the host's page enables Start the game once every
@@ -1081,8 +1163,8 @@ second one (contrib/ferrite-restart-notice).
   `ContinueHandOver` through `Flow.hand_over_ready(kind=, game=)`): the `restart` phase with `restart_for`
   (`host`, `join`, `continue`, `alone`), `restart_game` and `restart_cancel`. The page's restart view: "X4 restarts to
   host the game", "X4 will restart into the multiplayer profile to host the game "Friday".", "Your single-player game is
-  not affected: your own profile, saves and settings stay as they are.", "X4 restarts in 5 s." with the bar
-  (`netplay.RESTART_COUNTDOWN_S`; the 'alone' notice 8 s, `CLOSE_NOTICE_S`), **Restart now** (X4 quits at the next
+  not affected: your own profile, saves and settings stay as they are.", "X4 restarts in 2 s." with the bar
+  (`netplay.RESTART_COUNTDOWN_S`, 2 s since 0.26.3, 5 s before; the 'alone' notice 8 s, `CLOSE_NOTICE_S`), **Restart now** (X4 quits at the next
   frame) and **Cancel** (CANCEL: no restart, back to the page). The helper waits for X4 to close only while
   `Flow.restart_pending()`: a Cancel ends that wait, nothing starts and no `X4 RESTART` row is written. The page is
   only in X4's start menu, so no single-player game is open when it restarts.

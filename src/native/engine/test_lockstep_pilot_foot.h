@@ -312,6 +312,40 @@ static void test_pilot_foot(void) {
         assert(pfoot_check(90,NULL,&pnat_controller,pnat_ship,0,0)==1 && pfoot_state==PFOOT_POST);
         assert(pfoot_check(100,controller,&pnat_controller,pnat_ship,0,0)==0 && pfoot_state==PFOOT_SEATED && pnat_controller==controller &&
                pfoot_adopted==adopted+1);
+        /* A save made docked in the pilot's seat (7 Dec, the user's 12:38 save: stop 155 at take+1): the start is docked; a
+         * PlayerController, a ship that does not dock, another ship, a post or standing: not this. Undocked: adopted. */
+        {   const LONG64 ds=pfoot_docked_starts;pfoot_state=PFOOT_SEATED;pnat_controller=NULL;
+            memcpy(player+PFOOT_POSITION,&pilot,4);
+            pfoot_ship_docks_test=test_pfoot_ship_free;assert(!pfoot_docked_start(36,NULL,pnat_ship) && pfoot_state==PFOOT_SEATED);
+            pfoot_ship_docks_test=test_pfoot_ship_docks;
+            assert(!pfoot_docked_start(36,controller,pnat_ship) && !pfoot_docked_start(36,NULL,other) && pfoot_state==PFOOT_SEATED);
+            memcpy(player+PFOOT_POSITION,&gunner,4);assert(!pfoot_docked_start(36,NULL,pnat_ship));
+            memcpy(player+PFOOT_POSITION,&none,4);assert(!pfoot_docked_start(36,NULL,pnat_ship));
+            memcpy(player+PFOOT_POSITION,&pilot,4);
+            assert(pfoot_docked_start(37,NULL,pnat_ship) && pfoot_state==PFOOT_DOCKED && pfoot_docked_starts==ds+1 &&
+                   !strcmp(pfoot_stage,"docked") && pfoot_transition_tick==37 && pfoot_walking() && pfoot_seated_off_controls());
+            assert(pfoot_check(38,NULL,&pnat_controller,pnat_ship,0,0)==1 && pfoot_state==PFOOT_DOCKED && !pnat_controller);
+            assert(pfoot_check(60,controller,&pnat_controller,pnat_ship,0,0)==0 && pfoot_state==PFOOT_SEATED && pnat_controller==controller);
+            {char out[4096];assert(pfoot_status(out,sizeof(out))>0 && strstr(out," docked_starts="));}
+            pfoot_ship_docks_test=NULL;pfoot_docked_starts=ds;memcpy(player+PFOOT_POSITION,&gunner,4);
+        }
+        /* A save made with player 1 on foot (7 Dec): the start walks; a PlayerController, at the pilot's seat or a post, or
+         * without a room: not this. A sit-down then is adopted. */
+        {   const LONG64 ws=pfoot_walking_starts;pfoot_state=PFOOT_SEATED;pnat_controller=NULL;
+            memcpy(player+PFOOT_POSITION,&none,4);
+            assert(!pfoot_walking_start(36,controller,pnat_ship) && pfoot_state==PFOOT_SEATED);
+            memcpy(player+PFOOT_POSITION,&pilot,4);assert(!pfoot_walking_start(36,NULL,pnat_ship));
+            memcpy(player+PFOOT_POSITION,&gunner,4);assert(!pfoot_walking_start(36,NULL,pnat_ship));
+            memcpy(player+PFOOT_POSITION,&none,4);
+            {unsigned char *room_was=NULL,*no=NULL;memcpy(&room_was,player+0x70,8);memcpy(player+0x70,&no,8);
+             assert(!pfoot_walking_start(36,NULL,pnat_ship));memcpy(player+0x70,&room_was,8);}
+            assert(pfoot_walking_start(37,NULL,pnat_ship) && pfoot_state==PFOOT_WALKING && pfoot_walking_starts==ws+1 &&
+                   !strcmp(pfoot_stage,"walking") && pfoot_transition_tick==37 && pfoot_walking() && !pfoot_seated_off_controls());
+            assert(pfoot_check(38,NULL,&pnat_controller,pnat_ship,0,0)==1 && pfoot_state==PFOOT_WALKING && !pnat_controller);
+            assert(pfoot_check(60,controller,&pnat_controller,pnat_ship,0,0)==0 && pfoot_state==PFOOT_SEATED && pnat_controller==controller);
+            {char out[4096];assert(pfoot_status(out,sizeof(out))>0 && strstr(out," walking_starts="));}
+            pfoot_walking_starts=ws;memcpy(player+PFOOT_POSITION,&gunner,4);
+        }
         pfoot_post_player_test=NULL;test_pfoot_post_player=NULL;
         memcpy(pnat_base+PFOOT_PILOT_POSITION,&pilot_was,4);memcpy(pnat_base+PFOOT_POSITION_NONE,&none_was,4);
         pfoot_state=state;pnat_controller=held;pfoot_transition_tick=transition;pfoot_leave_tick=leave;pfoot_stage=stage;pfoot_failed=0;pfoot_why="-";
@@ -544,6 +578,22 @@ static void test_pilot_foot(void) {
             pnat_controller=NULL;test_pfoot_canon_controller=NULL;pstk_space(1);assert(pstk_build.count==2 && pfoot_k1_held==-1);
             pfoot_k1_reconcile();assert(!region[PFOOT_CONTROLS_ENABLED]);pstk_space(0);assert(pstk_build.count==2 && !pfoot_k1_held);
             region[PFOOT_CONTROLS_ENABLED]=0;pstk_space(0);assert(pstk_build.count==3 && !pstk_build.events[2].value && !pfoot_k1_held);
+            /* 7 Dec (the user's refit at a wharf): client 1, slot 1 docked in its seat (no PlayerController): an on edge not
+             * its own leaves the byte set; slot 1 seated with X4's own PlayerController and the byte clear (the undocking
+             * after that, or a save that carried it): set again; X4's lookup without that controller (its stand-up): clear. */
+            {   const int st=pfoot_state;const LONG64 en2=pfoot_k1_enabled;
+                pfoot_state=PFOOT_DOCKED;pnat_controller=NULL;test_pfoot_canon_controller=NULL;region[PFOOT_CONTROLS_ENABLED]=1;pfoot_k1_held=-1;
+                pfoot_k1_reconcile();assert(region[PFOOT_CONTROLS_ENABLED]==1 && pfoot_k1_enabled==en2);
+                pfoot_k1_held=0;pfoot_state=PFOOT_SEATED;pnat_controller=(unsigned char*)test_pnat_controller;region[PFOOT_CONTROLS_ENABLED]=0;
+                pfoot_k1_reconcile();assert(!region[PFOOT_CONTROLS_ENABLED] && pfoot_k1_enabled==en2);
+                test_pfoot_canon_controller=test_pnat_controller;*(uint32_t*)(region+PNAT_COUNTER)=0;
+                {   const int focus=pstk_focus_forced;pstk_focus_forced=-1;   /* the window not active: waits */
+                    pfoot_k1_reconcile();assert(!region[PFOOT_CONTROLS_ENABLED] && pfoot_k1_enabled==en2);
+                    pstk_focus_forced=1;pfoot_k1_reconcile();assert(region[PFOOT_CONTROLS_ENABLED]==1 && pfoot_k1_enabled==en2+1);
+                    pstk_focus_forced=focus;}
+                pfoot_k1_reconcile();assert(pfoot_k1_enabled==en2+1);   /* set: nothing more */
+                pfoot_state=st;pfoot_k1_held=0;pnat_controller=NULL;test_pfoot_canon_controller=NULL;
+            }
             {char out[4096];assert(pfoot_status(out,sizeof(out))>0 && strstr(out," k1_en="));}
             pfslot_armed=farmed;pnat_controller=pc;pstk_scope_slot=scope;region[PFOOT_CONTROLS_ENABLED]=1;memset(&pstk_build,0,sizeof(pstk_build));
             pnat_fn.controller=lookup;InterlockedExchange64(&pfoot_k1_turned,tn);

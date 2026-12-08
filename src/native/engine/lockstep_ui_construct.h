@@ -361,6 +361,7 @@ static void uicons_spec_out(uibuild_writer *w,uint64_t container,const char *spe
 static __attribute__((aligned(16))) unsigned char uicons_arena[0x10000];
 static unsigned uicons_arena_used;
 static uicons_plan uicons_rx_plan;
+static uint64_t uicons_rx_base(void) {return uicons_rx_plan.base;}
 static void *uicons_alloc(uibuild_reader *r,size_t n) {
     size_t need=(n+15)&~(size_t)15;
     if(r->why) return NULL;

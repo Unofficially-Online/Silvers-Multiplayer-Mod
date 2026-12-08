@@ -412,6 +412,166 @@ class SessionEnd(unittest.TestCase):
         self.assertEqual(g.drawn[1].name, 'You left the multiplayer session.')
 
 
+HOST_LEFT = r"""
+; mask, now, asked, written = 0, 100, {}, {}
+gate.poll = function() return {active=active, issued=1830, dropped=mask} end
+function getElapsedTime() return now, 0 end   -- X4's returns two values (hl5, 7 Dec: tonumber(a, 0) failed)
+ticklog.host_left_save = function(tick) asked[#asked+1]=tick; return true end
+ticklog.local_save = function(tick) written[#written+1]='rows'..tick; return function() written[#written+1]='saved'; return 'connection-lost-t'..tick end end
+"""
+
+
+class HostLeft(unittest.TestCase):
+    """7 Dec playtest: the host quit and player 2's game neither saved nor stopped (items 18, 20)."""
+    def run_block(self, extra=''):
+        lua = LuaRuntime()
+        lua.execute(SETUP + ENDED + HOST_LEFT + extra)
+        state, watch = lua.execute(BLOCK + '\nreturn mp_menu, mp_menu.session_watch')
+        return lua, lua.globals(), state, watch
+
+    def logs(self, g):
+        return [g.logs[i] for i in range(1, len(g.logs) + 1)]
+
+    def test_the_lowest_player_still_there_asks_for_the_save_and_each_ends_once_it_is_saved(self):
+        lua, g, state, watch = self.run_block()
+        watch()                                   # the host plays
+        self.assertEqual(len(g.asked), 0)
+        g.mask = 1                                # the relay dropped slot 1
+        watch()
+        self.assertEqual(list(g.asked.values()), [1830])   # player 2 is the lowest: it asks
+        self.assertTrue(any(t.startswith('HOST_LEFT_SEEN slot=2 mask=1 lowest=2 ') for t in self.logs(g)))
+        self.assertEqual(g.ticklog.host_left_since, 1830)
+        self.assertIn('The host left the game', g.notices[1])
+        watch()
+        self.assertEqual((g.stops, state.ended), (0, None))   # waits for the save
+        lua.execute("ticklog.host_left_saved = {name='host-left-t1900', tick=1900}")
+        watch()
+        self.assertEqual(g.stops, 1)
+        ended = [t for t in self.logs(g) if t.startswith('SESSION_ENDED ')]
+        self.assertEqual(ended, ['SESSION_ENDED slot=p2 cause=host_left reason=0 tick=1830 text=Your game was saved as '
+                                 'host-left-t1900: Continue a game on the Multiplayer page has it.'])
+        self.assertEqual(state.ended.title, 'The host left the game.')
+        self.assertIn('[X4LAN] LOBBY REQUEST LEAVE', [g.requests[i] for i in range(1, len(g.requests) + 1)])
+        watch()                                   # nothing more once ended
+        self.assertEqual(g.stops, 1)
+
+    def test_the_mask_of_the_lookahead_status_counts_as_the_chat_reads_it(self):
+        lua, g, state, watch = self.run_block("; gate.poll = function() return {active=active, issued=1830} end; lstat = 'k=4'"
+                                              "; gate.lookahead_status = function() return lstat end")
+        watch()
+        lua.execute("lstat = 'k=4 dropped=01'")
+        watch()
+        self.assertEqual(list(g.asked.values()), [1830])
+        self.assertTrue(any(t.startswith('SESSION_WATCH slot=p2 active=1 dropped=1 poll=nil at=') for t in self.logs(g)), self.logs(g))
+
+    def test_a_higher_slot_waits_and_the_relays_stop_reads_as_the_host_leaving(self):
+        lua, g, state, watch = self.run_block("; cfg.slot = 'p3'; clients = 3")
+        watch()
+        g.mask = 1
+        watch()
+        self.assertEqual(len(g.asked), 0)          # player 2 asks
+        g.ticklog.session_ended('stop', 1)         # the relay's time was over before this client's save
+        self.assertEqual(state.ended.title, 'The host left the game.')
+        self.assertEqual(state.ended.text, 'Your game could not be saved before it ended.')
+
+    def test_without_a_save_it_ends_after_its_wait_and_a_stand_in_slot_1_is_no_host_leaving(self):
+        lua, g, state, watch = self.run_block()
+        watch()
+        g.mask = 1
+        watch()
+        g.now = 100 + 99
+        watch()
+        self.assertEqual(g.stops, 0)
+        g.now = 100 + 100
+        watch()
+        self.assertEqual((g.stops, state.ended.cause), (1, 'host_left'))
+        # slot 1 a stand-in from the start (a test's --solo): never seen playing, so never 'left'
+        lua, g, state, watch = self.run_block('; mask = 1')
+        for _ in range(5):
+            watch()
+        self.assertEqual((len(g.asked), g.stops, state.ended), (0, 0, None))
+        # off
+        lua, g, state, watch = self.run_block('; cfg.native_gate_host_left = false')
+        watch()
+        g.mask = 1
+        watch()
+        self.assertEqual((len(g.asked), g.stops), (0, 0))
+
+    def test_a_game_hosted_by_its_player_2_ends_with_player_2_not_with_slot_1(self):
+        """hostslot (7 Dec): a continued game hosted by its player 2 (native_gate_host_slot = 2). Slot 1 parked from the
+        start or leaving later is a player gone, not the host; the host's slot in the mask is the host leaving, and then
+        the lowest player still there (slot 1 here) asks for the save."""
+        lua, g, state, watch = self.run_block("; cfg.slot = 'p3'; clients = 3; cfg.native_gate_host_slot = 2; mask = 1")
+        for _ in range(3):
+            watch()                                   # slot 1 parked from the start: nobody left
+        g.mask = 1 + 4                                # slot 3 too (a player who quit): still no host leaving
+        watch()
+        self.assertEqual((len(g.asked), g.stops, state.ended), (0, 0, None))
+        lua, g, state, watch = self.run_block("; cfg.slot = 'p1'; clients = 3; cfg.native_gate_host_slot = 2")
+        watch()
+        g.mask = 2                                    # the host (slot 2) left
+        watch()
+        self.assertEqual(list(g.asked.values()), [1830])   # player 1 is the lowest still there: it asks
+        self.assertTrue(any(t.startswith('HOST_LEFT_SEEN slot=1 mask=2 lowest=1 ') for t in self.logs(g)), self.logs(g))
+
+    def test_a_removed_player_is_told_the_host_removed_it(self):
+        lua, g, state, watch = self.run_block("; gate.sync_view = function() return 'age_ms=10 count=9 refused=0 view=1|0|-|0|1:ab|1:30|2|5|ee:dead' end")
+        g.ticklog.session_ended('stop', 193)
+        self.assertEqual(state.ended.text, 'The host removed you from the game.')
+        lua, g, state, watch = self.run_block("; gate.sync_view = function() return 'age_ms=10 count=9 refused=0 view=1|0|-|0|1:ab|1:30|2|5' end")
+        g.ticklog.session_ended('stop', 193)
+        self.assertEqual(state.ended.text, 'Your game did not keep up with the others, so the session went on without it.')
+
+    def test_the_host_asks_for_a_save_at_the_first_desync_once(self):
+        """Item 19 (7 Dec): on a desync the host makes a save, so its PC keeps its own world from right after the split."""
+        extra = ("; cfg.slot = 'p1'; X4LAN_SYNCVIEW = {}; desyncs = {}; "
+                 "ticklog.desync_save = function(step, tick) desyncs[#desyncs+1] = step..'@'..tick; return true end")
+        lua, g, state, watch = self.run_block(extra)
+        watch()
+        self.assertEqual(len(g.desyncs), 0)
+        lua.execute('X4LAN_SYNCVIEW.out_first = 1700')
+        watch()
+        watch()
+        self.assertEqual(list(g.desyncs.values()), ['1700@1830'])   # once
+        lua.execute('X4LAN_SYNCVIEW.out_first = 1900')
+        watch()
+        self.assertEqual(len(g.desyncs), 1)
+        # player 2 does not ask (the host's world is the one to keep); off with native_gate_desync_save = false
+        for more in ("; cfg.slot = 'p2'", '; cfg.native_gate_desync_save = false'):
+            lua, g, state, watch = self.run_block(extra + more + '; X4LAN_SYNCVIEW.out_first = 1700')
+            watch()
+            self.assertEqual(len(g.desyncs), 0, more)
+
+    def test_a_silent_relay_saves_this_world_and_ends_the_session(self):
+        lua, g, state, watch = self.run_block("; view = 'age_ms=500 count=40 refused=0 view=x'; "
+                                              "gate.sync_view = function() return view end")
+        watch()
+        self.assertEqual(g.stops, 0)
+        g.view = 'age_ms=61000 count=40 refused=0 view=x'
+        watch()
+        g.now = 102.9
+        watch()
+        self.assertEqual(g.stops, 0)               # the silence must last 3 s of this client's frames
+        g.now = 103
+        watch()
+        self.assertEqual(g.stops, 1)
+        self.assertEqual(list(g.written.values()), ['rows1830', 'saved'])   # rows before the stop, the save after it
+        self.assertTrue(any(t.startswith('RELAY_SILENT slot=2 age_ms=61000 limit_s=60 ') for t in self.logs(g)))
+        self.assertEqual(state.ended.cause, 'lost')
+        self.assertIn('the connection was lost. This game was saved on this PC (connection-lost-t1830)', state.ended.text)
+        # with reconnect the limit waits out its 600 s; no view yet (count 0) or a client catching up: nothing
+        for extra, view in (("; gate.reconnect_status = function() return 'reconnect=1 catching=0 back=0' end",
+                             'age_ms=61000 count=40 refused=0 view=x'),
+                            ("; gate.reconnect_status = function() return 'reconnect=1 catching=1 back=0' end",
+                             'age_ms=999000 count=40 refused=0 view=x'),
+                            ('', 'age_ms=99000 count=0 refused=0 view=x')):
+            lua, g, state, watch = self.run_block(extra + "; gate.sync_view = function() return '" + view + "' end")
+            for t in (100, 110, 200):
+                g.now = t
+                watch()
+            self.assertEqual(g.stops, 0)
+
+
 MP_CHECK = 30
 
 
