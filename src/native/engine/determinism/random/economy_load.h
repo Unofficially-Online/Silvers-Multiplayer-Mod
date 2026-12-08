@@ -25,7 +25,7 @@
 #define ECO_SITE 0x3f0d95u
 #define ECO_SCHEDULE 0x430cc0u
 #define ECO_SCHEDULE_SIZE 0x72u
-#define ECO_FLOAT_RANGE 0x14ddc90u
+#define ECO_FLOAT_RANGE X4_RVA_RANDOM_FLOAT_RANGE
 #define ECO_DOMAIN 0x58344c45434f4e4fULL   /* "X4LECONO" */
 #define ECO_UNMAPPED 0x7f45434f554e4d50ULL /* "\x7fECOUNMP" */
 #define ECO_STUB 0x20u
@@ -57,7 +57,7 @@ static uint64_t *eco_word(void) {
         return eco_word_fn();
     }
     void **tls = *(void ***)((unsigned char *)NtCurrentTeb() + 0x58);
-    return tls && tls[0] ? (uint64_t *)((unsigned char *)tls[0] + 0x318) : NULL;
+    return tls && tls[0] ? (uint64_t *)((unsigned char *)tls[0] + X4_OFF_THREAD_STATE_RNG_STATE) : NULL;
 }
 
 static void eco_fail(const char *why) {
@@ -99,7 +99,7 @@ static void eco_entry(void *container, double last) {
         SetLastError(error);
     }
     uint64_t next = 0;
-    if (!read_local((unsigned char *)container + 0xa38, &next, 8)) {
+    if (!x4_container_read_next_economy_run_at((unsigned char *)container, &next, 8)) {
         eco_fail("schedule");
         return;
     }

@@ -24,11 +24,12 @@
 
 /* ---- X4's data (9.00 addresses; the build table maps later builds) ---- */
 
-#define CAMOFF_UNIVERSE 0x3d198f8u
+#define CAMOFF_UNIVERSE X4_RVA_UNIVERSE_INSTANCE
 #define CAMOFF_CAMERA 0x3d0u
-#define CAMOFF_LOCAL 0x590u
-#define CAMOFF_MODE 0x868u
-#define CAMOFF_HOLD 0x838u   /* control update's last-run game time; -1.0 = not started */
+#define CAMOFF_LOCAL X4_OFF_CAMERA_OFFSET
+#define CAMOFF_MODE X4_OFF_CAMERA_MODE
+/* control update's last-run game time; -1.0 = not started */
+#define CAMOFF_HOLD X4_OFF_CAMERA_LAST_UPDATE_GAME_TIME
 #define CAMOFF_LIMIT 1.0e7f /* the largest offset per axis, metres */
 
 /* ---- State (written on the UI thread by the apply, and by the restore at the stop) ---- */

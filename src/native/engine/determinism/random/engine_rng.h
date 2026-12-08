@@ -26,8 +26,9 @@
 
 #define ERNG_DOMAIN 0x454e47524546524eULL /* "ENGREFRN" */
 #ifndef ERNG_OWN_PLATFORM
-#define ERNG_SITE 0xea1e3bu /* call Random::FloatRange in OnUpdateEngineParameters */
-#define ERNG_DRAW 0x14ddc90u /* Random::FloatRange(uint64_t *word, float range) */
+/* call Random::FloatRange in OnUpdateEngineParameters */
+#define ERNG_SITE X4_RVA_NAVIGATION_CONTROLLER_UPDATE_ENGINE_PARAMETERS_DELAY_DRAW_CALL
+#define ERNG_DRAW X4_RVA_RANDOM_FLOAT_RANGE /* Random::FloatRange(uint64_t *word, float range) */
 #endif
 #define ERNG_STOP_REASON 136u /* 135 is the shape order module's */
 #ifndef ERNG_OWN_PLATFORM
@@ -133,7 +134,8 @@ static int erng_state(void) {
 static int erng_pins(void) {
     static unsigned char copy[0xd9];
     if (erng_state() < 0 ||
-        !hash_ok(X4P(0xea1d70), 0x2a, "972959c3540466f2dce7bd97d07c4cfa3e74047b237c8a6b098d406062e1ade6") ||
+        !hash_ok(X4P(X4_RVA_NAVIGATION_CONTROLLER_ON_UPDATE_ENGINE_PARAMETERS), 0x2a,
+                 "972959c3540466f2dce7bd97d07c4cfa3e74047b237c8a6b098d406062e1ade6") ||
         !read_local(X4P(0xea1d9f), copy, 0xd9)) {
         return 0;
     }

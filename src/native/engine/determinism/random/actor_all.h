@@ -520,7 +520,7 @@ static void actor_all_weapon_execute(actor_all_ship_fn original, void *self, uin
 /* The calling thread's RNG word, as the per-actor modules read it. */
 static uint64_t *actor_all_tls_rng(void) {
     void **tls = *(void ***)((unsigned char *)NtCurrentTeb() + 0x58);
-    return tls && tls[0] ? (uint64_t *)((unsigned char *)tls[0] + 0x318) : NULL;
+    return tls && tls[0] ? (uint64_t *)((unsigned char *)tls[0] + X4_OFF_THREAD_STATE_RNG_STATE) : NULL;
 }
 #else
 static uint64_t *actor_all_tls_rng(void) {

@@ -115,9 +115,7 @@ site exact_reciprocal_window_b32f33_site  0xb32f33  status=proposed  -- rsqrtss-
 
 class anark_scene
 function update  0x13aa510  pin=0  status=proposed  -- HBOX_SCENE_UPDATE: Anark::CScene slot 5, the presentation's dirty elements into the scene's nodes and the draw lists; pinned, 0x5d bytes (up to its first call by address)
-slot update  5  status=verified  -- AnarkScene slot 5: the scene's per-step update
 field presentation  0x8  status=verified  -- a scene's presentation (the Lua state keeps it in registry[1])
-slot update_28  40  status=proposed  -- vtable + 5*8: the scene's update, must be X4's
 global vtable  0x2bc0e10  status=verified  -- vtable of UI::XAnark::AnarkScene
 
 class anark_start_dialog_event_interface
@@ -156,9 +154,11 @@ class asset_entry
 field expiry  0x18  status=proposed  -- an asset entry's expiry, set at every access (comment only)
 field flags  0x20  status=proposed  -- an asset entry's flags; bit 4 holds it (comment only)
 
+class asset_handle
+global invalid_type  0x31beb04  status=audited  -- the type byte of X4's invalid asset handle (the handle is at 0x31beb00)
+
 class asset_key
 global null_type  0x2f529dc  status=audited  -- the type byte of the null asset key (the key is at 0x2f529d8)
-global no_load_type  0x31beb04  status=audited  -- the type byte of the no-load asset key (the key is at 0x31beb00)
 
 class asset_load_thread
 function loop  0x14dc750  status=proposed  -- XLib::AssetLoadThread's loop (pin 0x1d0)
@@ -177,7 +177,7 @@ field loading  0x104660  status=proposed  -- the loading flag: set, GetAssetInte
 global type_limits  0x297b7e0  status=audited  -- per-type table size (index must be below)
 global instance  0x391bd78  status=audited  -- pointer to the asset manager
 global queue_lock  0x6b60ec0  status=verified  -- the load queue's lock (comment only)
-global sync_load_done  0x6b60ee8  status=audited  -- the loader's semaphore, released after each 0x20 file
+global sync_load_semaphore  0x6b60ee8  status=audited  -- the semaphore a synchronous asset load waits on (the loader releases it)
 global type_counts  0x6b60ef0  status=verified  -- 16 uint32 counts per type (raised by the item load 0x14ba980)
 
 class asset_queue
@@ -292,8 +292,8 @@ rva contains_5be660  0x5be660  status=proposed  -- slot 6 of the cylinder, spher
 function falloff_contains_96e910  0x96e910  pin=0  status=proposed  -- the boundaries' containment: in an excluding one 0, in an including one 1, else 0 (RCF_FALLOFF_CONTAINS)
 
 class boundary_list
-pin test  0x96e800  len=0x103  status=proposed  -- pin 0x103 bytes from 0x96e800 (group field_scan)
-function test_96e800  0x96e800  pin=0  status=proposed  -- a tube's group of capsules, slot 1: in an excluding shape 0, in an including one 1, else 0 (pinned, 0x103) (RCF_GROUP_TEST)
+pin point_included_not_excluded  0x96e800  len=0x103  status=proposed  -- point included not excluded: slot 1 of BoundaryList; Shows exact result rule.
+function point_included_not_excluded_96e800  0x96e800  pin=0  status=proposed  -- point included not excluded: slot 1 of BoundaryList; Shows exact result rule.
 
 class box
 rva get_radius  0xb3520  status=proposed  -- movss xmm0,[rcx+0x20]; ret: the box radius getter (FR_SZ_GETTER)
@@ -1046,39 +1046,39 @@ const playeractivity_travel  0xffb36100  status=proposed  -- colors.xml orange_d
 
 class combat
 function sum_drones  0x4f1eb0  status=proposed  -- pin of the drone path
-function sum_weapons  0x4f2c10  status=proposed  -- pin of the weapon loop
+function sum_weapons  0x4f2c10  status=audited  -- pin of the weapon loop
 function sum_missiles  0x4f40a0  status=proposed  -- pin of the missile path
 function get_attack_strength  0x4f43d0  status=proposed  -- pin of GetAttackStrength
 function apply_damage  0x5209c0  status=proposed  -- pin of the apply's damage call, its first chunk
-field sum_drones_threshold_slot  0x4c  status=proposed  -- Linux: p16 lies at the drone path's [rsp+0x4c] (in_stack)
-const sum_drones_size  0xd5d  status=proposed  -- bytes of the drone path pinned (FDR_W_FN_SIZE; FR29b pins the same range)
-site sum_drones_random_float_range_1_site  0x4f2012  in=sum_drones  kind=call  target=0x14ddc90  status=verified  -- call of random_float_range (0x14ddc90) inside combat_sum_drones; its rel32 goes to the rng stub
-site sum_drones_random_float_range_2_site  0x4f20e3  in=sum_drones  kind=call  target=0x14ddc90  status=verified  -- call of random_float_range (0x14ddc90) inside combat_sum_drones; its rel32 goes to the rng stub
-site sum_drones_spread_site  0x4f2100  in=sum_drones  status=proposed  -- the drone path's spread factor: mulss xmm1,[rip -> 1/pi]; back at 0x4f2108
-site sum_drones_random_float_range_3_site  0x4f23ab  in=sum_drones  kind=call  target=0x14ddc90  status=verified  -- call of random_float_range (0x14ddc90) inside combat_sum_drones; its rel32 goes to the rng stub
-site sum_drones_random_float_range_4_site  0x4f2499  in=sum_drones  kind=call  target=0x14ddc90  status=verified  -- call of random_float_range (0x14ddc90) inside combat_sum_drones; its rel32 goes to the rng stub
-site sum_drones_time_site  0x4f24c1  in=sum_drones  status=proposed  -- the drone path's time factor: mulss xmm0,xmm8 (0.01f); back at 0x4f24c6
-site sum_drones_random_float_range_5_site  0x4f24fb  in=sum_drones  kind=call  target=0x14ddc90  status=verified  -- call of random_float_range (0x14ddc90) inside combat_sum_drones; its rel32 goes to the rng stub
-site sum_drones_random_float_range_6_site  0x4f2511  in=sum_drones  kind=call  target=0x14ddc90  status=verified  -- call of random_float_range (0x14ddc90) inside combat_sum_drones; its rel32 goes to the rng stub
-site sum_drones_roll_site  0x4f252b  in=sum_drones  status=proposed  -- the drone path's roll factor: mulss xmm1,xmm8 (0.01f); back at 0x4f2530
-site sum_drones_random_float_range_7_site  0x4f26a7  in=sum_drones  kind=call  target=0x14ddc90  status=verified  -- call of random_float_range (0x14ddc90) inside combat_sum_drones; its rel32 goes to the rng stub
-site sum_drones_random_float_range_8_site  0x4f26cd  in=sum_drones  kind=call  target=0x14ddc90  status=verified  -- call of random_float_range (0x14ddc90) inside combat_sum_drones; its rel32 goes to the rng stub
-site sum_drones_random_float_range_9_site  0x4f2747  in=sum_drones  kind=call  target=0x14ddc90  status=verified  -- call of random_float_range (0x14ddc90) inside combat_sum_drones; its rel32 goes to the rng stub
-site sum_drones_miss_site  0x4f2778  in=sum_drones  status=proposed  -- the drone path's miss factor: subss xmm1,xmm2; mulss xmm1,[rip -> 0.3/750]; back at 0x4f2784
-site sum_drones_damage_add_1_site  0x4f27a0  in=sum_drones  status=proposed  -- call of damage_add (0xf0260) inside combat_sum_drones; its rel32 goes to the add stub
-site sum_drones_weapon_damage_site  0x4f27e0  in=sum_drones  kind=call  target=0xf1140  status=proposed  -- call of weapon_damage (0xf1140) inside combat_sum_drones; its rel32 goes to the dps stub
-site sum_drones_damage_add_2_site  0x4f2b49  in=sum_drones  status=proposed  -- call of damage_add (0xf0260) inside combat_sum_drones; its rel32 goes to the add stub
-site sum_weapons_random_float_range_1_site  0x4f2e2e  in=sum_weapons  kind=call  target=0x14ddc90  status=verified  -- call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
-site sum_weapons_random_float_range_2_site  0x4f2e79  in=sum_weapons  kind=call  target=0x14ddc90  status=verified  -- call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
-site sum_weapons_random_float_range_3_site  0x4f2f96  in=sum_weapons  kind=call  target=0x14ddc90  status=verified  -- call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
-site sum_weapons_random_float_range_4_site  0x4f31fa  in=sum_weapons  kind=call  target=0x14ddc90  status=verified  -- call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
-site sum_weapons_random_float_range_5_site  0x4f3262  in=sum_weapons  kind=call  target=0x14ddc90  status=verified  -- call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
-site sum_weapons_random_float_range_6_site  0x4f32bd  in=sum_weapons  kind=call  target=0x14ddc90  status=verified  -- call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
-site sum_weapons_random_float_range_7_site  0x4f3558  in=sum_weapons  kind=call  target=0x14ddc90  status=verified  -- call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
-site sum_weapons_random_float_range_8_site  0x4f3587  in=sum_weapons  kind=call  target=0x14ddc90  status=verified  -- call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
-site sum_weapons_weapon_damage_site  0x4f3739  in=sum_weapons  kind=call  target=0xf1140  status=proposed  -- call of weapon_damage (0xf1140) inside combat_sum_weapons; its rel32 goes to the dps stub
-site sum_weapons_damage_add_1_site  0x4f3f4d  in=sum_weapons  status=proposed  -- call of damage_add (0xf0260) inside combat_sum_weapons; its rel32 goes to the add stub
-site sum_weapons_damage_add_2_site  0x4f3f62  in=sum_weapons  status=proposed  -- call of damage_add (0xf0260) inside combat_sum_weapons; its rel32 goes to the add stub
+field sum_weapons_threshold_slot  0x4c  status=proposed  -- Linux: p16 lies at the own-weapons path's [rsp+0x4c] (in_stack)
+const sum_weapons_size  0xd5d  status=proposed  -- bytes of the own-weapons path pinned (FDR_W_FN_SIZE; FR29b pins the same range)
+site sum_weapons_random_float_range_1_site  0x4f2012  in=sum_drones  status=audited  -- call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
+site sum_weapons_random_float_range_2_site  0x4f20e3  in=sum_drones  status=audited  -- call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
+site sum_weapons_spread_site  0x4f2100  in=sum_drones  status=proposed  -- the own-weapons path's spread factor: mulss xmm1,[rip -> 1/pi]; back at 0x4f2108
+site sum_weapons_random_float_range_3_site  0x4f23ab  in=sum_drones  status=audited  -- call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
+site sum_weapons_random_float_range_4_site  0x4f2499  in=sum_drones  status=audited  -- call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
+site sum_weapons_time_site  0x4f24c1  in=sum_drones  status=proposed  -- the own-weapons path's time factor: mulss xmm0,xmm8 (0.01f); back at 0x4f24c6
+site sum_weapons_random_float_range_5_site  0x4f24fb  in=sum_drones  status=audited  -- call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
+site sum_weapons_random_float_range_6_site  0x4f2511  in=sum_drones  status=audited  -- call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
+site sum_weapons_roll_site  0x4f252b  in=sum_drones  status=proposed  -- the own-weapons path's roll factor: mulss xmm1,xmm8 (0.01f); back at 0x4f2530
+site sum_weapons_random_float_range_7_site  0x4f26a7  in=sum_drones  status=audited  -- call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
+site sum_weapons_random_float_range_8_site  0x4f26cd  in=sum_drones  status=audited  -- call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
+site sum_weapons_random_float_range_9_site  0x4f2747  in=sum_drones  status=audited  -- call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
+site sum_weapons_miss_site  0x4f2778  in=sum_drones  status=proposed  -- the own-weapons path's miss factor: subss xmm1,xmm2; mulss xmm1,[rip -> 0.3/750]; back at 0x4f2784
+site sum_weapons_damage_add_1_site  0x4f27a0  in=sum_drones  status=proposed  -- call of damage_add (0xf0260) inside combat_sum_weapons; its rel32 goes to the add stub
+site sum_weapons_weapon_damage_site  0x4f27e0  in=sum_drones  kind=call  target=0xf1140  status=proposed  -- call of weapon_damage (0xf1140) inside combat_sum_weapons; its rel32 goes to the dps stub
+site sum_weapons_damage_add_2_site  0x4f2b49  in=sum_drones  status=proposed  -- call of damage_add (0xf0260) inside combat_sum_weapons; its rel32 goes to the add stub
+site sum_turrets_random_float_range_1_site  0x4f2e2e  in=sum_weapons  status=audited  -- call of random_float_range (0x14ddc90) inside combat_sum_turrets; its rel32 goes to the rng stub
+site sum_turrets_random_float_range_2_site  0x4f2e79  in=sum_weapons  status=audited  -- call of random_float_range (0x14ddc90) inside combat_sum_turrets; its rel32 goes to the rng stub
+site sum_turrets_random_float_range_3_site  0x4f2f96  in=sum_weapons  status=audited  -- call of random_float_range (0x14ddc90) inside combat_sum_turrets; its rel32 goes to the rng stub
+site sum_turrets_random_float_range_4_site  0x4f31fa  in=sum_weapons  status=audited  -- call of random_float_range (0x14ddc90) inside combat_sum_turrets; its rel32 goes to the rng stub
+site sum_turrets_random_float_range_5_site  0x4f3262  in=sum_weapons  status=audited  -- call of random_float_range (0x14ddc90) inside combat_sum_turrets; its rel32 goes to the rng stub
+site sum_turrets_random_float_range_6_site  0x4f32bd  in=sum_weapons  status=audited  -- call of random_float_range (0x14ddc90) inside combat_sum_turrets; its rel32 goes to the rng stub
+site sum_turrets_random_float_range_7_site  0x4f3558  in=sum_weapons  status=audited  -- call of random_float_range (0x14ddc90) inside combat_sum_turrets; its rel32 goes to the rng stub
+site sum_turrets_random_float_range_8_site  0x4f3587  in=sum_weapons  status=audited  -- call of random_float_range (0x14ddc90) inside combat_sum_turrets; its rel32 goes to the rng stub
+site sum_turrets_weapon_damage_site  0x4f3739  in=sum_weapons  kind=call  target=0xf1140  status=proposed  -- call of weapon_damage (0xf1140) inside combat_sum_turrets; its rel32 goes to the dps stub
+site sum_turrets_damage_add_1_site  0x4f3f4d  in=sum_weapons  status=proposed  -- call of damage_add (0xf0260) inside combat_sum_turrets; its rel32 goes to the add stub
+site sum_turrets_damage_add_2_site  0x4f3f62  in=sum_weapons  status=proposed  -- call of damage_add (0xf0260) inside combat_sum_turrets; its rel32 goes to the add stub
 site sum_missiles_damage_add_site  0x4f42fb  in=sum_missiles  status=proposed  -- call of damage_add (0xf0260) inside combat_sum_missiles; its rel32 goes to the add stub
 site get_attack_strength_distance_at_time_1_site  0x4f4b86  in=get_attack_strength  kind=call  target=0x3e1160  status=proposed  -- call of distance_at_time (0x3e1160) inside combat_get_attack_strength; its rel32 goes to the dist stub
 site get_attack_strength_distance_at_time_2_site  0x4f4bce  in=get_attack_strength  kind=call  target=0x3e1160  status=proposed  -- call of distance_at_time (0x3e1160) inside combat_get_attack_strength; its rel32 goes to the dist stub
@@ -1088,17 +1088,17 @@ site get_attack_strength_damage_add_2_site  0x4f5292  in=get_attack_strength  st
 site get_attack_strength_damage_add_3_site  0x4f52f2  in=get_attack_strength  status=proposed  -- call of damage_add (0xf0260) inside combat_get_attack_strength; its rel32 goes to the add stub
 site get_attack_strength_damage_add_4_site  0x4f5352  in=get_attack_strength  status=proposed  -- call of damage_add (0xf0260) inside combat_get_attack_strength; its rel32 goes to the add stub
 site get_attack_strength_damage_add_5_site  0x4f53af  in=get_attack_strength  status=proposed  -- call of damage_add (0xf0260) inside combat_get_attack_strength; its rel32 goes to the add stub
-site get_attack_strength_sum_weapons_site  0x4f55f8  in=get_attack_strength  kind=call  target=0x4f2c10  status=proposed  -- call of sum_weapons (0x4f2c10) inside combat_get_attack_strength; its rel32 goes to the wl stub
+site get_attack_strength_sum_turrets_site  0x4f55f8  in=get_attack_strength  kind=call  target=0x4f2c10  status=verified  -- call of sum_turrets (0x4f2c10) inside combat_get_attack_strength; its rel32 goes to the wl stub
 site get_attack_strength_damage_add_6_site  0x4f5629  in=get_attack_strength  status=proposed  -- call of damage_add (0xf0260) inside combat_get_attack_strength; its rel32 goes to the add stub
 site get_attack_strength_damage_add_7_site  0x4f56e1  in=get_attack_strength  status=proposed  -- call of damage_add (0xf0260) inside combat_get_attack_strength; its rel32 goes to the add stub
 site get_attack_strength_damage_add_8_site  0x4f5764  in=get_attack_strength  status=proposed  -- call of damage_add (0xf0260) inside combat_get_attack_strength; its rel32 goes to the add stub
 site get_attack_strength_damage_add_9_site  0x4f5820  in=get_attack_strength  status=proposed  -- call of damage_add (0xf0260) inside combat_get_attack_strength; its rel32 goes to the add stub
 site get_attack_strength_damage_add_10_site  0x4f58ba  in=get_attack_strength  status=proposed  -- call of damage_add (0xf0260) inside combat_get_attack_strength; its rel32 goes to the add stub
 site get_attack_strength_damage_add_11_site  0x4f5971  in=get_attack_strength  status=proposed  -- call of damage_add (0xf0260) inside combat_get_attack_strength; its rel32 goes to the add stub
-site sum_drones_roll_site_1dedb03  0x1dedb03  status=proposed  -- the drone path's roll factor: divss xmm0,xmm6 (100); mulss xmm0,[rsp+0x48] (the tail); back at 0x1dedb0d
-site sum_drones_spread_site_1dedf9a  0x1dedf9a  status=proposed  -- the drone path's spread factor: divss xmm7,[rip -> pi]; back at 0x1dedfa2
-site sum_drones_time_site_1dee22a  0x1dee22a  status=proposed  -- the drone path's time factor: divss xmm0,xmm6 (100); mulss xmm0,[rsp+0x48] (the tail); back at 0x1dee234
-site sum_drones_miss_site_1dee2c1  0x1dee2c1  status=proposed  -- the drone path's miss factor: movss xmm2,[rip -> 0.3]; mulss xmm2,xmm7; divss xmm2,[rip -> 750]; addss xmm1,xmm2; back at 0x1dee2d9
+site sum_weapons_roll_site_1dedb03  0x1dedb03  status=proposed  -- the own-weapons path's roll factor: divss xmm0,xmm6 (100); mulss xmm0,[rsp+0x48] (the tail); back at 0x1dedb0d
+site sum_weapons_spread_site_1dedf9a  0x1dedf9a  status=proposed  -- the own-weapons path's spread factor: divss xmm7,[rip -> pi]; back at 0x1dedfa2
+site sum_weapons_time_site_1dee22a  0x1dee22a  status=proposed  -- the own-weapons path's time factor: divss xmm0,xmm6 (100); mulss xmm0,[rsp+0x48] (the tail); back at 0x1dee234
+site sum_weapons_miss_site_1dee2c1  0x1dee2c1  status=proposed  -- the own-weapons path's miss factor: movss xmm2,[rip -> 0.3]; mulss xmm2,xmm7; divss xmm2,[rip -> 750]; addss xmm1,xmm2; back at 0x1dee2d9
 
 class comm_action
 rva execute  0x358bd0  status=proposed  -- U::CommAction execute: starts the conversation "default" (comment only)
@@ -1163,24 +1163,19 @@ class constants
 pin constant_double_0_0001  0x2cbe470  len=0x8  status=proposed  -- SHA-256 pin of its 8 bytes (244daf67...)
 global constant_seven_hundred_fifty  0x2c793c0  status=proposed  -- the float 750 the Linux miss site reads; pinned to 0x443b8000
 global constant_miss_slope  0x2cbe0b8  status=proposed  -- the float 0.3/750 the miss site reads; pinned to 0x39d1b718
-global constant_inv_pi  0x2cbe394  status=audited  -- the float 1/pi the spread site reads; pinned to 0x3ea2f983
 global constant_float_half  0x2cbe430  status=verified  -- float 0.5: progress per second on target (checked equal to SCM_RATE; world_position_rng names this address x4_math_constant_7)
 global constant_double_0_0001_2cbe470  0x2cbe470  status=verified  -- .rdata double 1e-4: PostEvent delivers at once what is due before now + this
-global constant_two_over_pi  0x2cbe484  status=audited  -- the float k = 0.636619747f the facing factor reads (FR_FAC_K)
-global constant_one  0x2cbe5d4  status=audited  -- the float 1.0 ComputeLength reads (FR_BL_ONE)
 global constant_lrs_full_seconds  0x2cbe750  status=verified  -- double 0.2: seconds at full power before the charge is lost (checked equal to SCL_FULL)
 global constant_double_one  0x2cbe870  status=verified  -- binary64 constant 1.0 read by the decimal reader (pinned, 8 bytes)
-global constant_two  0x2cbe918  status=audited  -- the float 2.0 (FR_AFF_TWO; also the size block reads it)
 global constant_scan_grace_seconds  0x2cbe920  status=verified  -- double 2.0: two seconds off target before the abort (checked equal to SCM_GRACE_SECONDS)
 global constant_double_ten  0x2cbe9f8  status=verified  -- binary64 constant 10.0 read by the decimal reader (pinned, 8 bytes)
 global constant_double_forty_eight  0x2cbea98  status=verified  -- binary64 constant 48.0 read by the decimal reader (pinned, 8 bytes)
-global constant_pi  0x2cbeab4  status=audited  -- the float pi the angle reads (FR_PG_PI)
 global constant_three_tenths  0x2d286fc  status=proposed  -- the float 0.3 the Linux miss site reads; pinned to 0x3e99999a
-global constant_pi_2e27154  0x2e27154  status=proposed  -- the float pi the Linux spread site reads; pinned to 0x40490fdb
+global constant_pi  0x2e27154  status=proposed  -- the float pi the Linux spread site reads; pinned to 0x40490fdb
 global loadout_range_none  0x31be918  status=verified  -- the range {-1, 0} the generators use (comment)
-const constant_two_over_pi_size  0x3f22f983  status=proposed  -- k's bits as pinned (FR_FAC_K_BITS); the stub carries a copy
-const constant_one_size  0x3f800000  status=proposed  -- 1.0's bits as pinned
-const constant_two_size  0x40000000  status=proposed  -- 2.0's bits as pinned
+const constant_two_over_pi  0x3f22f983  status=proposed  -- k's bits as pinned (FR_FAC_K_BITS); the stub carries a copy
+const constant_one  0x3f800000  status=proposed  -- 1.0's bits as pinned
+const constant_two  0x40000000  status=proposed  -- 2.0's bits as pinned
 const constant_pi_size  0x40490fdb  status=proposed  -- pi's bits as pinned (FR_PG_PI_BITS)
 
 class control_entity
@@ -1199,7 +1194,7 @@ const connection_type_none  0xa  status=proposed  -- connection type 'none' from
 class control_position_action
 function is_possible  0x35b400  pin=0  status=proposed  -- U::ControlPositionAction possible, vtable +8 (UICS_CONTROL_POSSIBLE); pinned, 0x49a bytes
 function execute  0x35b8a0  pin=0  status=proposed  -- U::ControlPositionAction's execute: the seat click (occupant, refusal, leave signal); pinned 0x534 bytes
-rva vslot_4  0x6a1a60  status=proposed  -- U::ControlPositionAction vtable slot 4; pinned 8 bytes
+rva get_static_name_string  0x6a1a60  status=proposed  -- get static name string: slot 4 of ControlPositionAction; Shows a static string. That it is the action name is a guess from the layout; other actions return their own.
 const vtable_slots  0xe  status=proposed  -- the class's vtable has 14 slots (UICS_SHADOW_SLOTS copies 16)
 field position  0x1c  status=verified  -- the action's control position (UICS_ACTION_POSITION)
 slot vtable_execute  5671595  status=proposed  -- ControlPositionAction vtable slot must be 0x35b8a0
@@ -1467,10 +1462,10 @@ class environment_camera
 global vtable  0x2bae0f8  status=verified  -- U::EnvironmentCamera vtable: a shot's environment camera (MFS_ENVIRONMENT_VTABLE)
 
 class episode_module
-function slot1  0xab1100  status=proposed  -- pin, 2703 bytes
-pin start_load_call_word  0xab1a80  len=0x10  in=slot1  status=proposed  -- pin of the 16-byte word
-site start_load_call_word_ab1a80  0xab1a80  in=slot1  status=proposed  -- 16-byte word CASed (rel32 at +3) (ROTATION_LOAD_WORD)
-site start_load_call_site  0xab1a82  in=slot1  kind=call  target=0x9ee7a0  status=proposed  -- call GameClass::Load inside Modules::Ep1 slot 1 (+0x982) (ROTATION_LOAD_SITE)
+function activate_module_start_game  0xab1100  status=proposed  -- activate module start game: slot 1 of Modules::Ep1; Shows start of a game from a gamestart.
+pin start_load_call_word  0xab1a80  len=0x10  in=activate_module_start_game  status=proposed  -- pin of the 16-byte word
+site start_load_call_word_ab1a80  0xab1a80  in=activate_module_start_game  status=proposed  -- 16-byte word CASed (rel32 at +3) (ROTATION_LOAD_WORD)
+site start_load_call_site  0xab1a82  in=activate_module_start_game  kind=call  target=0x9ee7a0  status=proposed  -- call GameClass::Load inside Modules::Ep1 slot 1 (+0x982) (ROTATION_LOAD_SITE)
 global vtable  0x2bbf580  status=audited  -- vtable of Modules::Ep1 (ROTATION_EP1_VTABLE)
 
 class equipment_candidate
@@ -2206,7 +2201,6 @@ const get_slot_offset_angle_back  0xe9c4cc  status=proposed  -- the stub returns
 class pos_rot
 pin posrot_identity_rows  0x23127c0  len=0x30  status=proposed  -- pin of the rotation rows template (SBODY_TEMPLATE_SHA; size on line 75)
 const posrot_size  0x40  status=proposed  -- a PosRot: translation then three rows of 16 bytes
-global posrot_identity_rows_23127c0  0x23127c0  status=audited  -- the three rotation rows slot 876 starts its PosRots from (SBODY_TEMPLATE)
 global identity_posrot_rows  0x2cc01d0  status=proposed  -- the identity rows 0x9fcb90 hands GetOffset (RC_EFFECT_POSROT)
 
 class pose_block
@@ -2281,8 +2275,14 @@ field fraction  0x20  status=proposed  -- fraction (f32, -1 none)
 field component  0x28  status=proposed  -- hit component (+0x00 point, +0x10 normal)
 
 class rdata
+global float_identity_4x4  0x23127c0  status=audited  -- the .rdata 4x4 float identity matrix (pooled)
+global float_inv_pi  0x2cbe394  status=audited  -- the .rdata float 1/pi (pooled)
+global float_two_over_pi  0x2cbe484  status=audited  -- the .rdata float 2/pi (pooled)
+global float_one  0x2cbe5d4  status=audited  -- the .rdata float 1.0 (pooled)
 global double_0_01  0x2cbe610  status=audited  -- the .rdata double 0.01 (pooled; many readers)
 global double_0_1  0x2cbe6e8  status=audited  -- the .rdata double 0.1 (pooled; many readers)
+global float_two  0x2cbe918  status=audited  -- the .rdata float 2.0 (pooled)
+global float_pi  0x2cbeab4  status=audited  -- the .rdata float pi (pooled)
 
 class recast_config
 field bmin  0x18  status=proposed  -- rcConfig bmin (bmax +0x24, tile size +8 cells, cell size +0x10)
@@ -2648,10 +2648,10 @@ rva dispatch  0x974220  status=proposed  -- U::StartDialogEvent::Dispatch (comme
 
 class start_menu
 const assign_return  0xac472d  status=proposed  -- Modules::StartMenu (slot 1) (route ui)
+global vtable  0x2bbf528  status=audited  -- vtable of Modules::StartMenu
 
 class start_menu_module
-function slot1  0xac4120  pin=0  status=proposed  -- Modules::StartMenu vtable slot 1 (expected entry)
-global vtable  0x2bbf528  status=audited  -- vtable of Modules::StartMenu (ROTATION_MENU_VTABLE)
+function activate_module_load_start_menu  0xac4120  pin=0  status=proposed  -- activate module load start menu: slot 1 of Modules::StartMenu; Shows loading of the start menu configuration.
 
 class start_travel_mode_event
 global vtable  0x2bafc38  status=verified  -- vtable of U::StartTravelModeEvent; dispatch 0x973f20 (0x13 bytes pinned)
@@ -2961,7 +2961,6 @@ global vtable  0x2b53918  status=verified  -- vtable of U::VenturePlatform
 class view_cache
 field local_pose  0x28  status=proposed  -- a view cache bank entry: pointer to the published local PosRot, NULL = identity
 const block_size  0x70  status=proposed  -- comment only: bytes of a published pose block (code uses RDISP_BLOCK_BYTES)
-global index_alt  0x38f4ee0  status=audited  -- g_ComponentViewCacheIndexAlt (the bank of a thread with TLS+0x314 set) (RCF_VIEW_INDEX_ALT)
 
 class voice
 function stop  0x14ef7b0  pin=0  status=proposed  -- stops a voice with its emitter (voice, emitter, flag, flag); pinned 0x176
@@ -3004,7 +3003,7 @@ class warp_event
 function dispatch  0x9aa290  pin=0  status=audited  -- U::WarpEvent::Dispatch
 field target_space  0x18  status=audited  -- target space runtime ID
 field transform  0x20  status=audited  -- the requested transform
-field record  0x28  status=audited  -- the warp record (first byte: use the safe-position search)
+field placement  0x28  status=audited  -- the warp's placement options (safe-position search and orientation; a 0x40-byte block)
 site construct  0x9a9d00  status=proposed  -- the out-of-line WarpEvent constructor (jmp to thunk slot 2976; pin 0x17a, tail from +5)
 global vtable  0x2baa8c0  status=verified  -- vtable of U::WarpEvent
 site vtable_dispatch_slot  0x2baa8d0  status=proposed  -- U::WarpEvent vtable 0x2baa8c0 slot 2 entry

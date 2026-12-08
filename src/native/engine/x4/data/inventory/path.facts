@@ -2,7 +2,6 @@
 # Edit names in the inventory or tell x4gen; a section here continues the one of that name in data/.
 
 class agent
-function path_agent_set_flight_control_model  0xe87cf0  status=proposed  -- pin, whole
 const rotation_tail_registers  0x0  status=proposed  -- registers r8=rdi r9=r13; rotation forward stub: at its X4 site the Agent is in RDI and the movement XML in R13
 const result_bank_size  0x60  status=proposed  -- one result bank
 const request_queue_entry_size  0x90  status=proposed  -- bytes of one request queue entry
@@ -264,6 +263,7 @@ class navigation_agent
 function is_linear_model  0xe848c0  status=proposed  -- SHA-256 pin of its first 0x2e bytes on 9.00
 pin construct  0xe85368  len=0x550  status=proposed  -- nav layout pin from +8 of 0xe85360 (a creation hook owns the first eight bytes)
 pin constructor_tail  0xe85772  len=0x22  status=proposed  -- fingerprint, 34 bytes: the constructor's tail ends at +0xf88
+function set_flight_control_model  0xe87cf0  status=proposed  -- the agent makes its flight control model of the asked kind; pin, whole
 function switch_zone  0xe88160  status=proposed  -- SHA-256 pin of its 4760 bytes (0e48033b...)
 function follow_waypoints  0xe8c380  pin=0x14aa  status=proposed  -- SHA-256 pin of its first 0x14aa bytes on 9.00
 function update_part_e8d850  0xe8d850  status=proposed  -- SHA-256 pin of its 1892 bytes (e32a6ed0...)
@@ -292,7 +292,7 @@ const parameter_slots_size  0x540  status=proposed  -- the Agent's first 0x540 b
 const construct_size  0x558  status=proposed  -- pinned length, 1368 bytes
 field path_first  0x6a8  status=audited  -- first path vector {begin +0x6a8, end +0x6b0}
 field path_pending  0x6c0  status=audited  -- the pending path's points {begin, end +0x6c8} (moved into the current path +0x6a8)
-field commands  0x6e0  status=proposed  -- command block
+field probe  0x6e0  status=proposed  -- the obstacle-probe block (its address is the controller's probe +0x48)
 const update_part_e8d850_size  0x764  status=proposed  -- pinned length, 1892 bytes
 const prepare_solver_size  0x800  status=proposed  -- pinned length, 2048 bytes
 field dock_ids  0xa90  status=audited  -- the dock's ID at +0xa90 + read bank * 8
@@ -442,7 +442,7 @@ site update_pathing_set_target_e8d4e1  0xe8d4e1  in=navigation_agent.follow_wayp
 
 class pathing_bank
 field rotation  0x10  status=proposed  -- a pathing bank's rotation rows r0..r2 (+0x10, +0x20, +0x30)
-field velocity  0x40  status=proposed  -- a pathing bank's velocity vector4 (+0x40)
+field linear_velocity  0x40  status=proposed  -- the linear velocity (4 lanes; angular at +0x50)
 field tail_vectors  0x60  status=proposed  -- vectors +0x60..+0xaf (NAVT)
 field references  0xb0  status=proposed  -- two reference runtime IDs
 field mode  0xcc  status=proposed  -- mode word

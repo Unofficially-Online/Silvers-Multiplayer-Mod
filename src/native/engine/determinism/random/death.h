@@ -32,8 +32,8 @@
 #define DEATH_ENTRY 0x2b7fef8u
 #define DEATH_XL_ENTRY 0x2b99ac8u
 /* 'all' (determinism/random/death_all.h): the same listener in ShipMedium's and ShipLarge's slot 8. */
-#define DEATH_M_ENTRY (0x2b82440u + 0x40u)
-#define DEATH_L_ENTRY (0x2b9bff8u + 0x40u)
+#define DEATH_M_ENTRY (X4_RVA_SHIP_MEDIUM_VTABLE + 0x40u)
+#define DEATH_L_ENTRY (X4_RVA_SHIP_LARGE_VTABLE + 0x40u)
 #include "determinism/random/death_all.h"
 #define DEATH_LISTENER 0x7cd610u
 
@@ -103,7 +103,9 @@ static void death_listener(void *self, void *source, double time, unsigned reaso
             uint64_t runtime = 0, key = 0;
             unsigned klass;
             void **slots = *(void ***)((unsigned char *)NtCurrentTeb() + 0x58);
-            uint64_t *word = slots && slots[0] ? (uint64_t *)((unsigned char *)slots[0] + 0x318) : NULL;
+            uint64_t *word = slots && slots[0]
+                                     ? (uint64_t *)((unsigned char *)slots[0] + X4_OFF_THREAD_STATE_RNG_STATE)
+                                     : NULL;
             /* In the load too (a save with a kill due then: determinism/random/event_rng.h), at tick 0. */
             const int admitted = boot_phase == 3;
             if (stats.active && (admitted ? GetCurrentThreadId() == ui_thread : boot_mode != 0) &&
@@ -115,7 +117,7 @@ static void death_listener(void *self, void *source, double time, unsigned reaso
                 const uint64_t saved = *word;
                 if (admitted) {
                     uint64_t clock = 0;
-                    memcpy(&clock, (unsigned char *)slots[0] + 0x300, 8);
+                    memcpy(&clock, (unsigned char *)slots[0] + X4_OFF_THREAD_STATE_GAME_TIME, 8);
                     death_all_note(stats.issued, key, reason, time, clock);
                 }
                 __try {
@@ -288,7 +290,8 @@ static int death_all_status(char *out, size_t capacity) {
 /* ---- Wreck clock (diagnostic) ---- */
 
 /* The wreck controller's pose slot swapped to a recorder; the rows are in death_all.h. */
-#define WRECK_CLOCK_SLOT (0x2c3f5f0u + 6u * 8u)
+#define WRECK_CLOCK_SLOT \
+    (X4_RVA_LINEAR_DECELERATION_CONTROLLER_VTABLE + X4_SLOT_MOVEMENT_CONTROLLER_INTERFACE_POSE * 8u)
 #define WRECK_CLOCK_POSE 0xe27580u
 typedef uint64_t (*wreck_pose_fn)(void *, void *, double, uint64_t);
 static int wreck_clock_installed;

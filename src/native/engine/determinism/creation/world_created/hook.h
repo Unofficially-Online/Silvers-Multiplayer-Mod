@@ -12,8 +12,8 @@ static unsigned created_thread_class(void) {
         return CREATED_MAIN;
     }
     if (created_read((unsigned char *)NtCurrentTeb() + 0x58, &slots, 8) && slots &&
-        created_read(slots, &slot, 8) && slot && created_read((unsigned char *)slot + 0x314, &view, 1) &&
-        view == 1) {
+        created_read(slots, &slot, 8) && slot &&
+        created_read((unsigned char *)slot + X4_OFF_THREAD_STATE_VIEW_SELECTOR, &view, 1) && view == 1) {
         return CREATED_MOVEWORKER;
     }
     return CREATED_OTHER;

@@ -21,7 +21,7 @@
 
 /* ---- X4's code (9.00 addresses; the build table maps later builds) and limits ---- */
 
-#define REGISTRY_MD_RVA 0xb3b090u
+#define REGISTRY_MD_RVA X4_RVA_LUA_EVENT_SINK_RAISE_NUMBER
 #define REGISTRY_MD_BIT (1ULL << 51)
 #define REGISTRY_MD_CAPACITY 128u
 #define REGISTRY_MD_NAME_BYTES 64u
@@ -153,11 +153,11 @@ static void registry_md_snapshot_context(registry_md_event *event, void *holder,
         event->sink = registry_local_rva(target);
     }
     if (slot) {
-        if (read_local((unsigned char *)slot + 0x314, &view, 1)) {
+        if (x4_thread_state_read_view_selector_at((unsigned char *)slot, &view, 1)) {
             event->reads |= 8;
             event->view = view;
         }
-        if (read_local((unsigned char *)slot + 0x300, &event->time, 8)) {
+        if (x4_thread_state_read_game_time_at((unsigned char *)slot, &event->time, 8)) {
             event->reads |= 16;
         }
     }

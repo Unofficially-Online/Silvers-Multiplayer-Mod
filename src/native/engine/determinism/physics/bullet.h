@@ -28,7 +28,7 @@
 #define BULLET_CAP 16384u
 #define BULLET_EVENTS 2048u
 #define BULLET_CREATE 0x83b500u
-#define BULLET_MOVE 0xd4f090u
+#define BULLET_MOVE X4_RVA_BULLET_MOVE
 static const unsigned bullet_entries[2] = {0x2b67d90u, 0x2c43fd8u};
 typedef void **(*bullet_create_fn)(void *, void **, uintptr_t, uintptr_t);
 static void player_bullet_created(void *object);
@@ -110,7 +110,7 @@ static int bullet_register(void *object, weapon_sample *weapon, unsigned actor, 
         !read_local(object, &vtable, 8) || !read_local((unsigned char *)object + 8, &id, 8) || !id) {
         return 0;
     }
-    if (vtable != X4P(0x2c42ac8)) {
+    if (vtable != X4P(X4_RVA_BULLET_VTABLE)) {
         ++bullet_unsupported;
         return 0;
     }
@@ -211,7 +211,8 @@ static void bullet_move(void *self) {
     ++bullet_calls;
     bullet_event *e = bullet_record(s, 0);
     void **tls = *(void ***)((unsigned char *)NtCurrentTeb() + 0x58);
-    uint64_t *rng = tls && tls[0] ? (uint64_t *)((unsigned char *)tls[0] + 0x318) : NULL;
+    uint64_t *rng =
+            tls && tls[0] ? (uint64_t *)((unsigned char *)tls[0] + X4_OFF_THREAD_STATE_RNG_STATE) : NULL;
     if (!rng) {
         ++bullet_failures;
     }

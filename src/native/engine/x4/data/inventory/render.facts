@@ -162,12 +162,11 @@ field first_bank_entries  0x40  status=audited  -- the first view bank's entries
 field rotation  0x60  status=proposed  -- comment only: the local camera's rotation
 const view_bank_bytes  0x2b0  status=proposed  -- RDISP_TABLE_STRIDE: one bank
 field cached_context_count  0x2d0  status=verified  -- per index: number of cached context transforms
-field local_pose  0x590  status=audited  -- local PosRot: translation, then three rows, 4 floats each (CAMFOL_LOCAL)
+field offset  0x590  status=audited  -- the camera offset from its anchor: translation, then three rows, 4 floats each
 field local_posrot_rows  0x5a0  status=verified  -- the camera's local PosRot: three rows
 field anchor  0x770  status=audited  -- the anchor pair: anchor +0x770, attached +0x778, written as one 16-byte block (CAMFOL_ANCHOR)
-field attached  0x778  status=audited  -- the stand-in's attached object (the anchor too)
 field activity_tree  0x790  status=verified  -- a camera's activity tree (MFS_ACTIVITY)
-field control_last_game_time  0x838  status=audited  -- the control update's last-run game time, double; -1.0 = not started (CAMOFF_HOLD)
+field last_update_game_time  0x838  status=audited  -- the game time of the camera's last per-frame update (the real time: +0x840)
 field field_of_view  0x85c  status=verified  -- field of view, float, the value SetFOVOption writes (CAMERA_FOV)
 field mode  0x868  status=audited  -- camera mode, int32: GetOffset's base (CAMFOL_MODE)
 field active  0x870  status=audited  -- byte: the camera is active

@@ -26,7 +26,7 @@ static int shield_refresh_verified;
 static int shield_refresh_native(unsigned char *object) {
     /* X4's getter writes only once the recharge is complete at this thread's clock: run it, then read. */
     if (!shield_refresh_verified) {
-        if (!hash_ok(X4P(0x51f5b0), 210,
+        if (!hash_ok(X4P(X4_RVA_DESTRUCTIBLE_GET_SHIELD_PERCENT), 210,
                      "08ccd11a0e4609d2eb0b02482402e3409ae84a14a40bd9887ce0d45edbefd243") ||
             !hash_ok(X4P(0x79ddb0), 376,
                      "3902e1ea32691f964ebafb2d5d930c34b96a6f4058ffe83de28df3cdc0504a21") ||
@@ -42,7 +42,7 @@ static int shield_refresh_native(unsigned char *object) {
         return 0;
     }
     typedef float (*percent_fn)(void *, double);
-    float percent = ((percent_fn)(X4P(0x51f5b0)))(object, time);
+    float percent = ((percent_fn)(X4P(X4_RVA_DESTRUCTIBLE_GET_SHIELD_PERCENT)))(object, time);
     ++shield_refresh_calls;
     return isfinite(percent) && percent >= 0 && percent <= 100.0f;
 }
@@ -139,7 +139,8 @@ static int shield_state(unsigned char *object, char out[192]) {
         strcpy(out, "none");
         return 1;
     }
-    if (!sample_read(group + 0x90, &source_vtable, 8) || source_vtable != X4P(0x2b19700) ||
+    if (!sample_read(group + 0x90, &source_vtable, 8) ||
+        source_vtable != X4P(X4_RVA_SHIELD_RECHARGE_SOURCE_VTABLE) ||
         !sample_read(group + 0x98, &source_group, 8) || source_group != group ||
         !sample_read(group + 0x10, &begin, 8) || !sample_read(group + 0x18, &end, 8) || end < begin ||
         (end - begin) % 8 || (end - begin) / 8 > 4096 || !sample_read(group + 0x68, &value, 8) ||

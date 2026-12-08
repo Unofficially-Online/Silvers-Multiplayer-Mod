@@ -22,7 +22,7 @@
 
 /* ---- X4's code and data (9.00 addresses; the build table maps later builds) ---- */
 
-#define VEV_POST 0x99a3f0u
+#define VEV_POST X4_RVA_EVENT_SOURCE_POST_EVENT
 #define VEV_POST_SIZE 807u
 #define VEV_POST_SHA "5ca12a5d17041238645af6d6028c718bb3714cc53e9dd6963769d51827087c0d"
 #define VEV_DTOR 0xf04b0u /* the four events' vtable slot 0: their deleting destructor (this, flags) */

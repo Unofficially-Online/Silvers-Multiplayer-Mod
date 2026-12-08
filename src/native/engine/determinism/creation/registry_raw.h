@@ -40,13 +40,17 @@ static int registry_raw_identity(unsigned actor, uint64_t runtime, const dynamic
     if (!o || !reader(o + 8, &actual, 8) || actual != runtime || world_identity_lookup(runtime) ||
         !registry_macro_detail(o, reservation->macro, why) ||
         !registry_owner_detail(o, reservation->owner, why) || !reader(o, &c->type, 8) ||
-        !reader(o + 0x60, &c->macro, 8) || !reader(o + 0x348, &c->faction, 8) ||
-        !reader(o + 0x200, &c->controller, 8) || !c->controller || !reader(c->controller, &type, 8) ||
-        type != X4P(0x2c51158) || !reader((unsigned char *)c->controller + 0x28, &owner, 8) || owner != o ||
-        !reader((unsigned char *)c->controller + 0x30, &c->slots, 8) || (uintptr_t)c->slots < 0xad0 ||
-        !reader((unsigned char *)c->controller + 0x40, &c->agent, 8) ||
+        !reader(o + X4_OFF_COMPONENT_MACRO, &c->macro, 8) ||
+        !reader(o + X4_OFF_OBJECT_TRUE_OWNER, &c->faction, 8) ||
+        !reader(o + X4_OFF_POSITIONAL_MOVEMENT_CONTROLLER, &c->controller, 8) || !c->controller ||
+        !reader(c->controller, &type, 8) || type != X4P(X4_RVA_NAVIGATION_CONTROLLER_VTABLE) ||
+        !reader((unsigned char *)c->controller + X4_OFF_NAVIGATION_CONTROLLER_OWNER, &owner, 8) ||
+        owner != o ||
+        !reader((unsigned char *)c->controller + X4_OFF_NAVIGATION_CONTROLLER_STATE_SLOTS, &c->slots, 8) ||
+        (uintptr_t)c->slots < 0xad0 ||
+        !reader((unsigned char *)c->controller + X4_OFF_NAVIGATION_CONTROLLER_AGENT, &c->agent, 8) ||
         c->agent != (unsigned char *)c->slots - 0xad0 ||
-        !reader((unsigned char *)c->agent + 0xef0, &owner, 8) || owner != o) {
+        !reader((unsigned char *)c->agent + X4_OFF_PATHING_AGENT_OWNER, &owner, 8) || owner != o) {
         return 0;
     }
     if (reservation->bound_tick && (actor_components[actor - 1] != o || actor_ids[actor - 1] != runtime)) {
@@ -80,9 +84,9 @@ static int registry_raw_once(unsigned actor, uint64_t runtime, const dynamic_shi
         return 0;
     }
     *why = "fields";
-    if (!reader((unsigned char *)c->object + 0x70, &c->parent, 8) ||
+    if (!reader((unsigned char *)c->object + X4_OFF_COMPONENT_PARENT, &c->parent, 8) ||
         (c->parent && !reader((unsigned char *)c->parent + 8, &c->parent_runtime, 8)) ||
-        !reader((unsigned char *)c->object + 0x1ec, c->attention, 4) ||
+        !reader((unsigned char *)c->object + X4_OFF_COMPONENT_ATTENTION, c->attention, 4) ||
         !reader((unsigned char *)c->controller + 0xc0, c->controller_time, 12) ||
         !reader((unsigned char *)c->controller + 0xd0, c->controller_time + 12, 9)) {
         return 0;

@@ -26,7 +26,7 @@
 /* ---- X4 facts, modes and limits ---- */
 
 #define FPENV_STOP_REASON 158u
-#define FPENV_HOOK_PTR 0x38f9d58u
+#define FPENV_HOOK_PTR X4_RVA_THREAD_START_HOOK_POINTER
 #define FPENV_HOOK_FN 0x96350u
 #define FPENV_TARGET 0x1f80u
 #define FPENV_CONTROL 0xffc0u

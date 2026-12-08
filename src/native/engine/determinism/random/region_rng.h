@@ -28,16 +28,16 @@
 /* The Linux gate (linux/gate_region.h) defines these for its executable, and its own pins. */
 #ifndef REGION_RNG_SLOT
 #define REGION_RNG_SLOT 0x2b2c270u          /* U::Region's Move slot */
-#define REGION_RNG_MOVE 0x767410u           /* U::Region::Move */
+#define REGION_RNG_MOVE X4_RVA_REGION_MOVE           /* U::Region::Move */
 #define REGION_RNG_MOVE_LENGTH 477u
-#define REGION_RNG_FIELD_VTABLE 0x2c4b2f0u  /* U::Regions::DamageField::vftable */
+#define REGION_RNG_FIELD_VTABLE X4_RVA_DAMAGE_FIELD_VTABLE  /* U::Regions::DamageField::vftable */
 #define REGION_RNG_FIELD_SLOT 0x2c4b330u    /* its per-frame update slot */
 #define REGION_RNG_FIELD_UPDATE 0xee16a0u
 #define REGION_RNG_FIELD_UPDATE_LENGTH 940u
-#define REGION_RNG_FIELDS 0x288u            /* Region field vector begin/end */
+#define REGION_RNG_FIELDS X4_OFF_REGION_FIELDS            /* Region field vector begin/end */
 #endif
-#define REGION_RNG_LAST 0x10f0u             /* DamageField last pass time */
-#define REGION_RNG_DUE 0x10f8u              /* DamageField next pass time */
+#define REGION_RNG_LAST X4_OFF_DAMAGE_FIELD_LAST_PASS_TIME             /* DamageField last pass time */
+#define REGION_RNG_DUE X4_OFF_DAMAGE_FIELD_NEXT_PASS_TIME              /* DamageField next pass time */
 #define REGION_RNG_FIELD_CAP 8u
 #define REGION_RNG_FIELD_MAX 256u
 #define REGION_RNG_TABLE 1024u

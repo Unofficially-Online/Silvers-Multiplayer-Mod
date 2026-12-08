@@ -66,7 +66,7 @@ field last_test_time  0x268  status=audited  -- time of the last hit test
 field next_test_time  0x270  status=audited  -- time of the next hit test
 field start_time  0x278  status=verified  -- start time (the save writes it with 17 digits)
 field hits  0x280  status=verified  -- the bullet's hit count
-field shooter  0x2a0  status=audited  -- the shooter component (the weapon)
+field source_weapon  0x2a0  status=audited  -- the weapon component that fired it
 const size  0x330  status=proposed  -- bullet bytes carried (BULLET)
 const setup_size  0xaa6  status=proposed  -- pinned bytes of bullet_setup
 field slot_move_offset  0x1510  status=proposed  -- vtable +0x1510 = slot 674, U::Bullet Move (comment only)
@@ -359,7 +359,7 @@ field wake_event  0xa8  status=proposed  -- event handle that wakes the pass thr
 class mass_traffic_update_task
 pin run_park  0x8c0756  len=0xeb  status=proposed  -- pin 0xeb bytes: Run's ready, park, wake
 pin run_zone_update  0x8c0aba  len=0xb4  status=proposed  -- pin 0xb4 bytes: Run's per-zone lock and update
-field lock  0x60  status=audited  -- task lock (CRITICAL_SECTION)
+field wake_lock  0x60  status=audited  -- the lock of the park/wake handshake (CRITICAL_SECTION)
 field ready  0x88  status=audited  -- ready byte: pass done, ready for the next kick
 global instance  0x6cf23e0  status=audited  -- pointer to U::MT::MassTrafficUpdateTask
 
@@ -371,8 +371,8 @@ class missile
 global vtable  0x2b04ba8  status=verified  -- vtable of U::Missile
 
 class missile_launcher
-function vfunc1041  0x6093e0  pin=0  status=proposed  -- MissileLauncher vfunc1041 (call at 0x609440); pinned 0x79
-site manual_control_floating_call  0x609440  in=vfunc1041  kind=call  target=0x9fbf50  status=proposed  -- MissileLauncher::vfunc1041 0x6093e0: its call of 0x9fbf50, re-pointed
+function aim_dot_wanted  0x6093e0  pin=0  status=proposed  -- aim dot wanted: slot 1041 of MissileLauncher; The role 'aim dot predicate' comes from its callers' use; X4 has no name here.
+site manual_control_floating_call  0x609440  in=aim_dot_wanted  kind=call  target=0x9fbf50  status=proposed  -- MissileLauncher::vfunc1041 0x6093e0: its call of 0x9fbf50, re-pointed
 global vtable  0x2b02988  status=audited  -- U::MissileLauncher vftable
 site vtable_move_slot  0x2b03e98  status=proposed  -- U::MissileLauncher vtable slot 674 entry (Move)
 
@@ -419,10 +419,6 @@ field scene  0x18  status=proposed  -- the record's physics scene
 field shape_holder  0x20  status=proposed  -- shape holder (refresh due at +0x28)
 field collision_group  0x28  status=proposed  -- collision group
 field collision_filter  0x2c  status=proposed  -- collision filter
-field flags  0x38  status=proposed  -- record flags
-field fixed_mass  0x3a  status=proposed  -- 1 on the second body: mass fixed at creation
-field pre_step  0x40  status=proposed  -- pre-step transform, 32 bytes
-field delta  0x60  status=proposed  -- delta transform, 32 bytes
 site apply_shape_notify_call  0xc7efe  kind=call  target=0x14061e0  status=proposed  -- the apply's NotifyShapeChanged call
 site apply_shape_remove_call  0xc8044  kind=call  target=0x140ce60  status=proposed  -- the apply's RemoveShape call
 site apply_shape_add_call  0xc8290  kind=call  target=0x140cb10  status=proposed  -- the apply's AddShape call
@@ -437,6 +433,7 @@ pin step_prepass_call  0xba640  len=0x28  status=proposed  -- pin 0x28 around th
 pin step_update_call_block  0xba864  len=0x96  status=proposed  -- SHA-256 pin of Scene::Step's 0x96-byte call block (the call's rel32 taken as the original)
 pin step_write_back_sync  0xbb031  len=0x23  status=proposed  -- the write-back's flag +0x4b: read, call, clear (pin 0x23)
 pin init_settings_block  0xc6c00  len=0x123  status=proposed  -- SHA-256 pin of Scene::Init's 0x123-byte settings block (f3b64e33...)
+function step  0xba600  pin=0  status=audited  -- the physics scene step (runs the Jolt update of one scene)
 function step_prepass  0xbdc80  pin=0  status=proposed  -- Scene::Step pre-pass: applies the requests of ready collision files
 field system  0x20  status=proposed  -- the scene's PhysicsSystem
 field anchor  0x40  status=proposed  -- the scene's anchor zone; bodies and casts are relative to it
@@ -445,10 +442,10 @@ const size  0x50  status=proposed  -- a scene object, as 0x83f7d0 allocates it
 const step_update_call_block_size  0x96  status=proposed  -- pinned length, 150 bytes
 const init_settings_block_size  0x123  status=proposed  -- pinned length, 291 bytes
 const body_capacity  0x10000  status=proposed  -- the three sizes X4 passes when it makes a scene (0x83f7d0), used for C, D.. (VSC_BODIES)
-site step_prepass_call_ba65d  0xba65d  in=scene.step  kind=call  target=0xbdc80  status=proposed  -- Scene::Step's pre-pass call
-site step_update_call_site  0xba8f0  in=scene.step  kind=call  target=0x13d3460  status=verified  -- Scene::Step's e8 call of PhysicsSystem::Update; its rel32 is retargeted to our stub
+site step_prepass_call_ba65d  0xba65d  in=step  kind=call  target=0xbdc80  status=proposed  -- Scene::Step's pre-pass call
+site step_update_call_site  0xba8f0  in=step  kind=call  target=0x13d3460  status=verified  -- Scene::Step's e8 call of PhysicsSystem::Update; its rel32 is retargeted to our stub
 global third  0x38f0738  status=verified  -- the third physics scene
-global b  0x38f0740  status=audited  -- scene B ("Cutscene") (VSC_SCENE_B)
+global cutscene  0x38f0740  status=audited  -- the global physics scene X4 names Cutscene
 global main  0x38f0748  status=audited  -- the physics scene X4 creates as "Main" (Zone slot 943 returns it)
 global navigation_lock  0x3949b98  status=audited  -- the lock of the navigation physics scene
 
@@ -464,7 +461,7 @@ function get_bodies_b4540  0xb4540  pin=0  status=proposed  -- GetBodies: fills 
 function update  0x13d3460  pin=0  status=verified  -- JPH::PhysicsSystem::Update; called directly as the original
 field slot_count  0x10  status=verified  -- body slot count
 field bodies  0x20  status=verified  -- body slot list
-field body_count  0x28  status=verified  -- uint32: bodies in the system
+field body_count  0x28  status=audited  -- uint32: bodies in the system
 field free_list_head  0x30  status=verified  -- the body manager's free-list head
 const get_bodies_size  0x11d  status=proposed  -- pinned length, 285 bytes
 field body_interface  0x1b8  status=verified  -- the system's body interface
@@ -477,14 +474,13 @@ field mesh_requests_root  0x708  status=proposed  -- request map of mesh files (
 field mesh_requests_count  0x728  status=proposed  -- count (+0x28 of the map)
 
 class scene
-function step  0xba600  pin=0  status=verified  -- XPhys::Scene::Step, every scene; Jolt jobs run inside it (mark physics_step) (our name was physics_scene_step)
 function render_zone  0x77b890  pin=0  status=proposed  -- scene render helper per rendered zone, draws RNG (comment only)
-site exact_reciprocal_window_baa40_site  0xbaa40  in=step  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in XPhys::Scene::Step +0x440
-site exact_reciprocal_window_baa6d_site  0xbaa6d  in=step  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in XPhys::Scene::Step +0x46d
-site exact_reciprocal_window_baac2_site  0xbaac2  in=step  status=proposed  -- rsqrtss->sqrtss in XPhys::Scene::Step +0x4c2
-site exact_reciprocal_window_baac7_site  0xbaac7  in=step  status=proposed  -- rcpss chain end in XPhys::Scene::Step +0x4c7
-site exact_reciprocal_window_baaf9_site  0xbaaf9  in=step  status=proposed  -- rsqrtss->sqrtss in XPhys::Scene::Step +0x4f9
-site exact_reciprocal_window_baafe_site  0xbaafe  in=step  status=proposed  -- rcpss chain end in XPhys::Scene::Step +0x4fe
+site exact_reciprocal_window_baa40_site  0xbaa40  in=physics_scene.step  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in XPhys::Scene::Step +0x440
+site exact_reciprocal_window_baa6d_site  0xbaa6d  in=physics_scene.step  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in XPhys::Scene::Step +0x46d
+site exact_reciprocal_window_baac2_site  0xbaac2  in=physics_scene.step  status=proposed  -- rsqrtss->sqrtss in XPhys::Scene::Step +0x4c2
+site exact_reciprocal_window_baac7_site  0xbaac7  in=physics_scene.step  status=proposed  -- rcpss chain end in XPhys::Scene::Step +0x4c7
+site exact_reciprocal_window_baaf9_site  0xbaaf9  in=physics_scene.step  status=proposed  -- rsqrtss->sqrtss in XPhys::Scene::Step +0x4f9
+site exact_reciprocal_window_baafe_site  0xbaafe  in=physics_scene.step  status=proposed  -- rcpss chain end in XPhys::Scene::Step +0x4fe
 global vtable  0x2b20990  status=verified  -- vtable of U::Scene
 global state  0x38f0720  status=verified  -- 4 bytes used by Scene::vfunc915: a neighbour
 
@@ -533,9 +529,9 @@ function set_secondary_controller  0x81a760  pin=0  status=proposed  -- U::Weapo
 function clear_primary_controller  0x81a7e0  pin=0  status=proposed  -- (comment only)
 function clear_secondary_controller  0x81a8b0  pin=0  status=proposed  -- (comment only)
 function shoot_at  0x81ac60  pin=0  status=proposed  -- <shoot_at>'s controller installer (weapon, target, list, flag, range, flag); pinned 0x3fc
-function vfunc693  0x81b900  pin=0  status=proposed  -- U::Weapon slot 693: asks for and draws the aim dot; pinned 95 bytes
-function vfunc695  0x81b960  pin=0  status=proposed  -- U::Weapon slot 695: the same; pinned 485 bytes
-function vfunc1041  0x81bb50  pin=0  status=proposed  -- U::Weapon slot 1041: the aim dot predicate (asks slot 16); pinned 108 bytes
+function draw_aim_dot_then_base  0x81b900  pin=0  status=proposed  -- draw aim dot then base: slot 693 of Weapon; Shows the two step shape. That 0x81bbc0 draws the dot is from our pins, not an X4 name.
+function draw_children_and_aim_dot_then_base  0x81b960  pin=0  status=proposed  -- draw children and aim dot then base: slot 695 of Weapon; Shows the child walk and the aim dot step. What the children are is not named in X4 code.
+function aim_dot_wanted  0x81bb50  pin=0  status=proposed  -- aim dot wanted: slot 1041 of Weapon; Shows the predicate chain; meaning of the three globals not decoded.
 function aim_dot_draw  0x81bbc0  pin=0  status=proposed  -- the aim dot's draw; pinned 1914 bytes
 function frame  0x81c960  pin=0  status=proposed  -- U::Weapon vtable slot 985 (byte 0x1ec8): the weapon's frame; pinned 541 bytes
 function get_launch_transform  0x81cb80  pin=0  status=verified  -- U::Weapon::GetLaunchTransform (gun, out): the muzzle frame in the gun's frame; pinned 294 bytes
@@ -561,10 +557,10 @@ const move_turn_target_return  0x8141f5  status=proposed  -- return address in W
 const lead_on_target_is_player_return  0x815636  status=proposed  -- return address in the HUD's lead marker 0x815330 after its slot 16 call
 const shoot_decision_acosf_return  0x8176e2  status=proposed  -- return address of the acosf call (at 0x8176dd) in the shoot decision 0x816d20 (+0x9c2): the aim angle the watch records
 site exact_reciprocal_window_8180c6_site  0x8180c6  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::Weapon::Fire +0x3a6
-const vfunc693_dot_return  0x81b92a  status=proposed  -- return address in Weapon slot 693 (0x81b900) after its slot 1041 call
-const vfunc695_dot_return  0x81bae5  status=proposed  -- return address in Weapon slot 695 (0x81b960) after its slot 1041 call
+const draw_aim_dot_then_base_aim_dot_wanted_return  0x81b92a  status=proposed  -- draw aim dot then base aim dot wanted return: slot 693 of Weapon; Arithmetic only.
+const draw_children_and_aim_dot_aim_dot_wanted_return  0x81bae5  status=proposed  -- draw children and aim dot aim dot wanted return: slot 695 of Weapon; Arithmetic only.
 const aim_dot_ask_return  0x81bb6e  status=proposed  -- return address in 0x81bb50 after its slot 16 call at 0x81bb68
-site manual_control_floating_call  0x81bba3  in=vfunc1041  kind=call  target=0x9fbf50  status=proposed  -- Weapon::vfunc1041 0x81bb50: its call of the floating-view test 0x9fbf50, re-pointed
+site manual_control_floating_call  0x81bba3  in=aim_dot_wanted  kind=call  target=0x9fbf50  status=proposed  -- Weapon::vfunc1041 0x81bb50: its call of the floating-view test 0x9fbf50, re-pointed
 site aim_dot_draw_place_call  0x81bc2e  in=aim_dot_draw  kind=call  target=0x81d700  status=proposed  -- the aim dot's draw 0x81bbc0: its call of the dot's place 0x81d700 (rel32 CAS)
 const aim_dot_draw_colour_return  0x81bfc9  status=proposed  -- return address in the dot's draw 0x81bbc0 after slot 13 (in or out of range colour)
 const launch_frame_sample_site  0x81ca57  status=proposed  -- stack frame of the arc check's sample (comment only)

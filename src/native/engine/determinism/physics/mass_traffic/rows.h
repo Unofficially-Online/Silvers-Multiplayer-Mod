@@ -6,9 +6,9 @@
 static uint64_t mt_camera_hash(uint32_t *mode) {
     unsigned char *universe = NULL, *camera = NULL, local[0x40];
     *mode = UINT32_MAX;
-    if (!read_local(X4P(0x3d198f8), &universe, 8) || !universe || !read_local(universe + 0x3d0, &camera, 8) ||
-        !camera || !read_local(camera + 0x590, local, sizeof(local)) ||
-        !read_local(camera + 0x868, mode, 4)) {
+    if (!read_local(X4P(X4_RVA_UNIVERSE_INSTANCE), &universe, 8) || !universe ||
+        !read_local(universe + 0x3d0, &camera, 8) || !camera ||
+        !read_local(camera + 0x590, local, sizeof(local)) || !read_local(camera + 0x868, mode, 4)) {
         return 0;
     }
     uint64_t h = 0xcbf29ce484222325ULL;

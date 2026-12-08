@@ -12,7 +12,7 @@ static int camfol_eye(const unsigned char *camera, const void *key, float out[3]
     if (!camera || !key || !read_local(X4P(CAMFOL_VIEW_INDEX), &index, 4) || index > 1) {
         return 0;
     }
-    base = camera + 0x40 + index * CAMFOL_BANK;
+    base = camera + X4_OFF_CAMERA_FIRST_BANK_ENTRIES + index * CAMFOL_BANK;
     if (!read_local(base + 0x280, &capacity, 8) || !read_local(base + 0x290, &count, 8) || count > 64) {
         return 0;
     }

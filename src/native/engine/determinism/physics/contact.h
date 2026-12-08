@@ -76,7 +76,8 @@ static void *volatile vsc_extra[VSC_EXTRA];
 /* One body's fields; 0 when a read fails or the body is in no known scene. */
 static int contact_body_read(void *body, contact_body *out) {
     void *record, *component, *type, *shape, *shape_type, *motion, *holder, *scene, *known;
-    static const unsigned scene_rvas[3] = {0x38f0748u, 0x38f0740u, 0x38f0738u};
+    static const unsigned scene_rvas[3] = {X4_RVA_PHYSICS_SCENE_MAIN, X4_RVA_PHYSICS_SCENE_CUTSCENE,
+                                           0x38f0738u};
     memset(out, 0, sizeof(*out));
     out->actor = contact_actor(body);
     out->active_index = out->island_index = UINT32_MAX;

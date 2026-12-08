@@ -174,7 +174,7 @@ static void rid_setatt_cue(const uint32_t *frames, unsigned count, char *cue) {
     if (!object || !read_local(object, &vt, 8)) {
         return;
     }
-    if (!read_local(object + 0x1ec, &level, 4)) {
+    if (!x4_component_read_attention_at(object, &level, 4)) {
         level = -1;
     }
     snprintf(cue, RID_CUE, "att_%x_%d", (unsigned)(X4R(vt)), level);

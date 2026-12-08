@@ -33,19 +33,21 @@
 
 /* ---- X4's code and data (9.00 addresses; the build table maps later builds), and our limits ---- */
 
-#define CAMFOL_ANCHOR 0x770u
+#define CAMFOL_ANCHOR X4_OFF_CAMERA_ANCHOR
 #define CAMFOL_STOP_REASON 138u /* 136 engine refresh, 137 nav octree */
-#define CAMFOL_LOCAL 0x590u     /* local PosRot: translation, then three rows (4 floats each) */
+#define CAMFOL_LOCAL X4_OFF_CAMERA_OFFSET /* local PosRot: translation, then three rows (4 floats each) */
 #define CAMFOL_CHASE_LIMIT 5000.0
-#define CAMFOL_MODE 0x868u      /* GetOffset's base: 1 = the anchor (+0x770) */
+#define CAMFOL_MODE X4_OFF_CAMERA_MODE /* GetOffset's base: 1 = the anchor (+0x770) */
 #define CAMFOL_CHASE_MODE 1
-#define CAMFOL_VIEW_INDEX 0x38f4eb4u /* g_ComponentViewCacheIndex: the published view bank */
+/* g_ComponentViewCacheIndex: the published view bank */
+#define CAMFOL_VIEW_INDEX X4_RVA_COMPONENT_VIEW_CACHE_INDEX
 #define CAMFOL_BANK 0x2b0u
-#define CAMFOL_MODE_TABLE 0x97a6c0u  /* GetOffset's mode jump table (image-relative dwords) */
+/* GetOffset's mode jump table (image-relative dwords) */
+#define CAMFOL_MODE_TABLE X4_RVA_CAMERA_GET_OFFSET_MODE_TABLE
 #define CAMFOL_MODE_ANCHOR 0x97a36eu /* modes 1 and 6: the anchor's transform */
 #define CAMFOL_REFILL_CALL 0x9fe573u /* UniverseFrameUpdate: call 0x979ce0 for each listed camera */
-#define CAMFOL_REFILL 0x979ce0u      /* the camera's view bank refill (0x9799f0: GetOffset per ancestor) */
-#define CAMFOL_RESET_LIMIT 30u   /* resets per window */
+#define CAMFOL_REFILL 0x979ce0u /* the camera's view bank refill (0x9799f0: GetOffset per ancestor) */
+#define CAMFOL_RESET_LIMIT 30u /* resets per window */
 #define CAMFOL_RESET_WINDOW 600u /* ticks */
 
 /* ---- State (the UI thread; camfol_refill reads it on X4's frame thread while slot 6 holds the step) ---- */

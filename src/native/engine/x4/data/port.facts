@@ -1,0 +1,78 @@
+# Facts the Rust ports asked for (RESHAPE inventory port/facts-<module>.tsv names the lines that use them), each with
+# what X4's own code does there and the address: proposed until a blind reading finds it right at a use.
+# Names here must be finished (tools/dev/x4_facts.py unfinished_name).
+
+area component_lifecycle -- the values of a component's lifecycle byte (component +0xd3)
+const dead  0x2  status=proposed  -- a finished component: slot 8 0x3e5730 stores 2 at the end of a kill (0x3d8240 stores 1, dying)
+
+class universe_id_map
+const block_slot_mask  0xfffff  status=proposed  -- a slot's index inside its block: Find 0xced70 masks the slot with 0xfffff (the block is slot >> 20)
+
+class universe_id_map_bucket
+const size  0x20  status=proposed  -- bytes of a bucket: Find 0xced70 finds it at block + (index / 3) * 0x20
+field objects  0x0  type=address  status=proposed  -- the bucket's three object pointers, entry k at +8k: Find 0xced70 returns that word
+const flags_first_bit  0x10  status=proposed  -- entry k's flag nibble starts at bit 16 + 4k of the flags word +0x1c (Find 0xced70)
+const flag_bits  0x4  status=proposed  -- the width of an entry's flag nibble: Find 0xced70 shifts by 4k
+
+class gravidar_sector_entry
+field sector  0x0  type=address  status=proposed  -- the entry's U::Sector: 0x10b34c0 reads the entry's first word, then that sector's flags at +0x1e4
+
+class set_flight_control_model_order
+const size  0x10  status=proposed  -- bytes of the order: QueueSetFlightControlModel 0xeac900 allocates 0x10, vtable at +0, model id at +8
+
+class physics_body_record
+field owner  0x0  type=address  status=proposed  -- the component that made the record: Destructible::CreateBody 0x51b730 stores itself at +0 after CreateBodyRecord 0xbe550
+field dynamic  0x38  type=u8  status=proposed  -- 1 when the body's motion type is dynamic (2): CreateBodyRecord 0xbe550; the write-back 0xbfb00 syncs velocities only then
+field skips_velocity_write_back  0x3a  type=u8  status=proposed  -- CreateBodyRecord 0xbe550 stores its 13th argument here (1 for a destructible's second body, 0x51bb90); set, it picks object layer 3 and the write-back 0xbfb00 leaves the velocities
+field linear_velocity  0x40  status=proposed  -- the body's linear velocity (4 lanes) as the write-back 0xbfb00 last stored it
+field angular_velocity  0x50  status=proposed  -- the body's angular velocity (4 lanes) as the write-back 0xbfb00 last stored it
+field linear_velocity_delta  0x60  status=proposed  -- the write-back 0xbfb00 stores the new linear velocity minus the old (+0x40) here
+field angular_velocity_delta  0x70  status=proposed  -- the write-back 0xbfb00 stores the new angular velocity minus the old (+0x50) here
+
+class jolt_body_manager
+const free_slot_bit  0x1  status=proposed  -- a bodies entry with bit 0 set is a free-list link, no body: BodyLockRead 0xb6950 treats it so
+
+class jolt_shape
+field subtype  0x19  type=u8  status=proposed  -- the shape's subtype byte: CreateBodyRecord 0xbe550 writes 0x11 for X4's defined-mass shape, the mutable compound constructor 0xb8510 writes 8
+const type_decorated  0x2  status=proposed  -- the type byte (+0x18) of a decorated shape: 0xbe550 writes 2; 0xc2c00 follows +0x20 to the inner shape while it is 2
+const type_compound  0x1  status=proposed  -- the type byte (+0x18) of a compound shape: 0xb8510 writes 1; 0xc2c00 walks its sub-shapes (+0x50 count, +0x60 array)
+
+class jolt_motion_properties
+field inverse_inertia_rotation  0x30  status=proposed  -- the inverse inertia's rotation quaternion (4 lanes), after the diagonal at +0x20: the mass setter 0x147eaa0
+
+class jolt_contact_constraint
+field body_1  0x0  type=address  status=proposed  -- the first body: the constraint maker 0x13e43b0 stores it at +0 (the comparator 0x13eb190 compares +0, then +8)
+field body_2  0x8  type=address  status=proposed  -- the second body: 0x13e43b0 stores it at +8
+
+class navigation_controller
+field result_banks  0x38  type=address  status=proposed  -- the agent's result banks (agent +0xe10): CreateAgent 0xeac530 returns it through the controller's fourth out-pointer (0xea8cf0)
+
+class pathing_bank
+field notified  0x15a  type=u8  status=proposed  -- RefreshFromPathingState 0xea2a20 posts ArrivedAtWaypointEvent when +0x159 is set and this is clear, then sets it
+
+class component
+const is_real_class_stub_lea_end  0xa  status=proposed  -- IsRealClass's stub 0x34e4e0: movsxd (3 bytes), then lea rdx,[rip+rel32] with its rel32 at +6, ending at +10: the class bitmap is at stub + 10 + rel32
+
+class navigation_controller
+const refreshed_bank_none  0x2  status=proposed  -- refreshed_bank (+0xc8) before any bank: the controller's setup 0xea4a00 stores 2 there (with refresh time -1.0); RefreshFromPathingState 0xea2a20 stores the bank index 0 or 1
+
+class pathing_bank
+field angular_velocity  0x50  status=proposed  -- the angular velocity (4 lanes): GetVelocityImpl 0xea6290 adds it to the parent's (the linear one at +0x40)
+
+# Slots known only by a byte offset or a wrong value in the inventory, by their index (owner's rule: our name beside
+# the slot number).
+class event
+slot dispatch_to_listener  2  status=proposed  -- dispatch to listener: slot 2 of X4's event classes; the name follows X4's symbol for it, what it hands the listener is not shown
+
+class player
+slot on_get_up_event  537  status=proposed  -- on get up event: slot 537 of U::Player, called only from GetUpEvent::Dispatch; what it does with the event is not read here
+
+class anark_scene
+slot step_clear_draw_lists_and_update  5  status=proposed  -- step, clear draw lists and update: slot 5 of UI::XAnark::AnarkScene; shows a clear, then an update step
+
+# Wave 2, family A (determinism/random: event_rng, actor_all, creation_rng, creation_attach).
+class random
+const step_rotate_bits  0x1e  status=proposed  -- the step rotates the new state right by 30 bits before it stores it: ror at 0x14ddce9 in Random::FloatRange 0x14ddc90 (also in 0x407160)
+
+class universe_id_map
+const find_component_flag  0x4  status=proposed  -- Find 0xced70's flags argument for a component: it returns an entry only when its flag nibble holds these bits; bit 2 is set only through 0x3d2f70 from the U::Component constructor (the FFI exports and IsValidComponent pass 4)

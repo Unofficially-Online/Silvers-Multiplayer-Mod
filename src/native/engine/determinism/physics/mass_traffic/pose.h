@@ -4,8 +4,8 @@
  * point's pose, while no pass runs; the pass threads answer from the copy (region_camera.h). */
 
 #define MT_POSE_SITE 0xef4771u
-#define MT_SEM_DONE 0x3d79108u /* g_semSimDone */
-#define MT_RELEASE_IAT 0x1bc14d8u /* ReleaseSemaphore */
+#define MT_SEM_DONE X4_RVA_MOVE_WORKER_SEM_SIM_DONE /* g_semSimDone */
+#define MT_RELEASE_IAT X4_RVA_IMPORT_RELEASE_SEMAPHORE /* ReleaseSemaphore */
 #define MT_POSE_SLOT (MT_SITES + 1u) /* MT_SITES: the quit site's */
 static int mt_pose_done;
 static volatile LONG64 mt_pose_latches, mt_pose_skips, mt_pose_hits, mt_pose_composed, mt_pose_native,

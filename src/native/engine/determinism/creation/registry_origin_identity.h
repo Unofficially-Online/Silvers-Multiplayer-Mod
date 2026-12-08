@@ -93,7 +93,7 @@ static registry_presence_sample registry_presence_read_once(void *object, uint64
     } else {
         n.raw_controller_type = controller_type;
         n.controller_type = registry_local_rva((void *)(uintptr_t)controller_type);
-        if (controller_type != (uintptr_t)(X4P(0x2c51158))) {
+        if (controller_type != (uintptr_t)(X4P(X4_RVA_NAVIGATION_CONTROLLER_VTABLE))) {
             n.controller_state = PRESENCE_UNSUPPORTED;
         } else {
             int owner_read =

@@ -34,7 +34,8 @@ static void registry_creation_identity_read(registry_creation_identity_record *r
     r->object = t->object;
     r->runtime = t->runtime;
     r->owner = t->true_owner;
-    if (!find || !map || !read_local(X4P(0x6cf1500), &r->map_before, 8) || r->map_before != (uintptr_t)map) {
+    if (!find || !map || !read_local(X4P(X4_RVA_UNIVERSE_ID_MAP), &r->map_before, 8) ||
+        r->map_before != (uintptr_t)map) {
         r->lookup = 4;
         r->error |= RC_LOOKUP;
         return;
@@ -79,7 +80,7 @@ static void registry_creation_identity_read(registry_creation_identity_record *r
     if (memcmp(&again, &r->presence, sizeof(again))) {
         r->error |= RC_LIFETIME;
     }
-    if (!read_local(X4P(0x6cf1500), &r->map_after, 8) || r->map_after != r->map_before) {
+    if (!read_local(X4P(X4_RVA_UNIVERSE_ID_MAP), &r->map_after, 8) || r->map_after != r->map_before) {
         r->error |= RC_LOOKUP;
     }
     if (r->edge == 3) {
@@ -279,10 +280,11 @@ static void registry_creation_trace(unsigned index, unsigned edge) {
     }
     DWORD last = GetLastError();
     void *map = NULL;
-    if (!hash_ok(X4P(0xced70), 184, "3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36") ||
-        !read_local(X4P(0x6cf1500), &map, 8)) {
+    if (!hash_ok(X4P(X4_RVA_UNIVERSE_ID_MAP_FIND), 184,
+                 "3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36") ||
+        !read_local(X4P(X4_RVA_UNIVERSE_ID_MAP), &map, 8)) {
         map = NULL;
     }
-    registry_creation_trace_using(index, edge, (snapshot_find_fn)(X4P(0xced70)), map);
+    registry_creation_trace_using(index, edge, (snapshot_find_fn)(X4P(X4_RVA_UNIVERSE_ID_MAP_FIND)), map);
     SetLastError(last);
 }

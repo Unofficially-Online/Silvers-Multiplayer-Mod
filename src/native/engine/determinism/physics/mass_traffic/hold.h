@@ -54,7 +54,7 @@ static int mt_unhold(mt_pass *p) {
 }
 /* The world's teardown inside a held frame. The gate tick that would give the bytes back waits for that
  * frame to end, so the main thread's frame wait gives them back once the teardown's flag is up. */
-#define MT_APP_FLAGS 0x6adf9fcu
+#define MT_APP_FLAGS X4_RVA_APP_STATE_FLAGS
 #define MT_TEARDOWN 8u
 /* A world teardown under way (also diagnostics/crash_note.h, determinism/attention/region_camera.h). */
 static int mt_world_going(void) {

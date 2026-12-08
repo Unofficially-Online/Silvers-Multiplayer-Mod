@@ -15,7 +15,7 @@
 /* ---- Locating a record's body ---- */
 
 #define BLOOK_TRIGGER 0x410u /* U::TriggerObject: the trigger's physics record */
-#define BLOOK_GTR 0x3db8a0u
+#define BLOOK_GTR X4_RVA_COMPONENT_TRANSFORM_RELATIVE_TO
 #define BLOOK_TEXT 1024u
 typedef void (*blook_gtr_fn)(void *component, float *inout, double time, void *space, unsigned char flag);
 /* The record at object+offset and its Jolt body (session/join/join_body.h join_body_locate's checks). */

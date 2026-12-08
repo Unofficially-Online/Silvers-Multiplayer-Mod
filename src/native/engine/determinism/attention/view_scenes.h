@@ -50,15 +50,15 @@ _Static_assert(
         "VSC_EXTRA (determinism/physics/contact.h): the new scenes C, D (always) and E..H (more than four pilot slots)");
 #define VSC_GRACE 600u
 #define VSC_BODIES 0x10000u
-#define VSC_SCENE_A 0x38f0748u
-#define VSC_SCENE_B 0x38f0740u
+#define VSC_SCENE_A X4_RVA_PHYSICS_SCENE_MAIN
+#define VSC_SCENE_B X4_RVA_PHYSICS_SCENE_CUTSCENE
 #define VSC_ZONE 0x83fe70u
 #define VSC_ZONE_SLOT 0x2b67df8u
 #define VSC_HIGHWAY 0x5f9680u
 #define VSC_HIGHWAY_SLOT 0x2b0af58u
 #define VSC_CTOR 0xba090u
 #define VSC_ANCHOR 0xbd410u
-#define VSC_STEP 0xba600u
+#define VSC_STEP X4_RVA_PHYSICS_SCENE_STEP
 
 /* ---- State (the frame thread at the latch; slot 943's answer reads the table on X4's threads) ---- */
 

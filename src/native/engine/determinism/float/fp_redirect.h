@@ -808,7 +808,7 @@ static inline void fr_bl_seen(unsigned char *segment, uint32_t n) {
     }
     uint32_t native;
     memcpy(&native, segment + 8, 4);
-    const uint32_t ours = sl_arc_length(segment + 0x10, n);
+    const uint32_t ours = sl_arc_length(segment + X4_OFF_BEZIER_SPLINE_COEFFICIENTS, n);
     fr_field(FR_BL, ours, native);
     if (fr_mode == FR_REDIRECT && ours != native) {
         memcpy(segment + 8, &ours, 4);
@@ -1130,7 +1130,7 @@ typedef struct {
  * the time loss p in xmm6 (0x4f248e) with 100 - p in xmm0, the rolled x in xmm0 (0x4f251b) with 100 - x in xmm1, p16
  * in xmm1 (movaps xmm1,xmm14 at 0x4f2774) with 250 in xmm2. */
 static const fdr_site fdr_sites[FDR_SITES]={
-    {0x4f2100u,0x4f2108u,FDR_SPREAD,1,1,0,8,-1,{4,0},{0x3ea2f983u,0},{0x2cbe394u,0},"\xf3\x0f\x59\x0d\x8c\xc2\x7c\x02","spread"},
+    {0x4f2100u,0x4f2108u,FDR_SPREAD,1,1,0,8,-1,{4,0},{0x3ea2f983u,0},{X4_RVA_RDATA_FLOAT_INV_PI,0},"\xf3\x0f\x59\x0d\x8c\xc2\x7c\x02","spread"},
     {0x4f24c1u,0x4f24c6u,FDR_TIME,6,0,0,5,-1,{0,0},{0,0},{0,0},"\xf3\x41\x0f\x59\xc0","time"},
     {0x4f252bu,0x4f2530u,FDR_ROLL,0,1,0,5,-1,{0,0},{0,0},{0,0},"\xf3\x41\x0f\x59\xc8","roll"},
     {0x4f2778u,0x4f2784u,FDR_MISS,1,1,0,12,-1,{8,0},{0x39d1b718u,0},{0x2cbe0b8u,0},"\xf3\x0f\x5c\xca\xf3\x0f\x59\x0d\x34\xb9\x7c\x02","miss"},

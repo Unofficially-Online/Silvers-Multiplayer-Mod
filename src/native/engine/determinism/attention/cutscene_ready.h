@@ -29,16 +29,17 @@
 #define CR_SITE 0x10d7a82u                /* jne after cmp byte [rdx+0x4ee],0 in the native post */
 #define CR_ORIGINAL 0x850fu               /* 0f 85 */
 #define CR_PATCHED 0xe990u                /* 90 e9: the same rel32 from the same next address */
-#define CR_MANAGER 0x3d19900u
+#define CR_MANAGER X4_RVA_CUTSCENE_MANAGER_INSTANCE
 #define CR_ACTIVE 0x30u /* manager: list of active cutscenes (node[0] next, node[2] cutscene) */
-#define CR_FLAG 0x4eeu
-#define CR_KEY 0x480u /* std::string, copied into the event */
-#define CR_ID 0x8u
+#define CR_FLAG X4_OFF_CUTSCENE_READY_POSTED
+#define CR_KEY X4_OFF_CUTSCENE_KEY /* std::string, copied into the event */
+#define CR_ID X4_OFF_CUTSCENE_ID
 #define CR_EXTRA 0x68u
-#define CR_EVENT_VTABLE 0x2c6d7e0u /* U::CutsceneReadyEvent */
-#define CR_ALLOCATE 0x14b7140u /* SMem::Allocate(size, -, -, -, alignment) */
+#define CR_EVENT_VTABLE X4_RVA_CUTSCENE_READY_EVENT_VTABLE /* U::CutsceneReadyEvent */
+#define CR_ALLOCATE X4_RVA_MEMORY_ALLOCATE /* SMem::Allocate(size, -, -, -, alignment) */
 #define CR_COPY 0xd2310u /* std::string copy construct (dst, src) */
-#define CR_POST 0x99a720u /* EventSource::PostEventDeferred(source, event, time) */
+/* EventSource::PostEventDeferred(source, event, time) */
+#define CR_POST X4_RVA_EVENT_SOURCE_POST_EVENT_DEFERRED
 #define CR_DELAY 2.0 /* X4's own fallback in 0x10d7a40 */
 
 /* ---- State ---- */
@@ -139,9 +140,10 @@ static void cr_row(uint64_t tick, int id, const unsigned char *cutscene) {
     uint64_t size = 0, capacity = 0;
     const unsigned char *at = cutscene + CR_KEY;
     key[0] = 0;
-    if (read_local(cutscene + CR_KEY + 0x10, &size, 8) &&
-        read_local(cutscene + CR_KEY + 0x18, &capacity, 8) && size && size < sizeof(key) &&
-        (capacity <= 15 || read_local(cutscene + CR_KEY, &at, 8)) && read_local(at, key, (size_t)size)) {
+    if (read_local(cutscene + CR_KEY + X4_OFF_STD_STRING_SIZE, &size, 8) &&
+        read_local(cutscene + CR_KEY + X4_OFF_STD_STRING_CAPACITY, &capacity, 8) && size &&
+        size < sizeof(key) && (capacity <= 15 || read_local(cutscene + CR_KEY, &at, 8)) &&
+        read_local(at, key, (size_t)size)) {
         key[size] = 0;
     }
     for (unsigned i = 0; key[i]; i++) {
@@ -181,8 +183,8 @@ static int cr_post_ready(unsigned char *manager, unsigned char *cutscene, double
     read_local(cutscene + CR_EXTRA, &extra, 8);
     memset(event, 0, 0x18);
     memcpy(event, &vtable, 8);
-    cr_fn.copy(event + 0x18, cutscene + CR_KEY);
-    memcpy(event + 0x38, &id, 4);
+    cr_fn.copy(event + X4_OFF_CUTSCENE_READY_EVENT_KEY, cutscene + CR_KEY);
+    memcpy(event + X4_OFF_CUTSCENE_READY_EVENT_ID, &id, 4);
     memcpy(event + 0x40, &extra, 8);
     cr_fn.post(manager, event, now);
     cutscene[CR_FLAG] = 1;

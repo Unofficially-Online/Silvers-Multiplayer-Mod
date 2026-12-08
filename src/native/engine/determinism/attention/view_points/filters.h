@@ -190,7 +190,7 @@ static int view_ui_apply(x4_component object, int *result) {
     }
     ++view_points_filter_counts.ui_counts[scope];
     const x4_u64 runtime = x4_component_runtime_id(object);
-    if (runtime.ok && rid_local_of((uint32_t)runtime.value & X4_REGISTRY_INDEX_MASK)) {
+    if (runtime.ok && rid_local_of((uint32_t)runtime.value & X4_UNIVERSE_ID_INDEX_MASK)) {
         ++view_points_filter_counts.ui_local;
         return 0;
     }

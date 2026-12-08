@@ -27,7 +27,7 @@
 /* The scope covers X4's own Move and its recursive child walk; it does not cover event delivery. */
 #define SHIP_ENTRY 0x2b813c8u
 #define SHIP_XL_ENTRY 0x2b9af98u
-#define SHIP_MOVE 0x7cc810u
+#define SHIP_MOVE X4_RVA_SHIP_MOVE
 typedef void (*ship_fn)(void *);
 typedef struct {
     uint64_t tick, calls, rng_before, rng_after;
@@ -72,7 +72,8 @@ static void ship_move(void *self) {
     const int gated = stats.active && boot_phase == 3 && GetCurrentThreadId() == ui_thread;
     if (gated) {
         for (unsigned i = 0; i < ACTOR_CAPACITY; i++) {
-            if (actor_components[i] == self && *(uint64_t *)((unsigned char *)self + 8) == actor_ids[i]) {
+            if (actor_components[i] == self &&
+                *(uint64_t *)((unsigned char *)self + X4_OFF_COMPONENT_RUNTIME_ID) == actor_ids[i]) {
                 s = &ship_samples[i];
                 actor = i + 1;
                 break;
@@ -96,7 +97,8 @@ static void ship_move(void *self) {
     ++s->calls;
     ++ship_calls;
     void **tls = *(void ***)((unsigned char *)NtCurrentTeb() + 0x58);
-    uint64_t *rng = tls && tls[0] ? (uint64_t *)((unsigned char *)tls[0] + 0x318) : NULL;
+    uint64_t *rng =
+            tls && tls[0] ? (uint64_t *)((unsigned char *)tls[0] + X4_OFF_THREAD_STATE_RNG_STATE) : NULL;
     if (!rng) {
         ++ship_failures;
     }

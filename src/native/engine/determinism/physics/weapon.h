@@ -23,10 +23,10 @@
 
 /* Fixture guns are identified by actor and upgrade slot, never by the process-local ID order. */
 #define WEAPON_ENTRY 0x2b69788u
-#define WEAPON_MOVE 0x8132d0u
+#define WEAPON_MOVE X4_RVA_WEAPON_MOVE
 #define WEAPON_SLOTS 32u
 static const unsigned weapon_entries[2] = {WEAPON_ENTRY, 0x2b03e98u};
-static const unsigned weapon_vtables[2] = {0x2b68278u, 0x2b02988u};
+static const unsigned weapon_vtables[2] = {X4_RVA_WEAPON_VTABLE, X4_RVA_MISSILE_LAUNCHER_VTABLE};
 typedef void (*weapon_fn)(void *);
 static int player_weapon_observe(weapon_fn original, void *self);
 typedef struct {
@@ -55,7 +55,7 @@ static int weapon_actor(void *object, unsigned actor) {
         if (entity == actor_components[actor - 1] && id == actor_ids[actor - 1]) {
             return 1;
         }
-        if (!read_local(entity + 0x70, &next, 8) || next == entity) {
+        if (!x4_component_read_parent_at(entity, &next, 8) || next == entity) {
             return 0;
         }
         entity = next;
@@ -160,7 +160,8 @@ static void weapon_move(void *self) {
     ++s->calls;
     ++weapon_calls;
     void **tls = *(void ***)((unsigned char *)NtCurrentTeb() + 0x58);
-    uint64_t *rng = tls && tls[0] ? (uint64_t *)((unsigned char *)tls[0] + 0x318) : NULL;
+    uint64_t *rng =
+            tls && tls[0] ? (uint64_t *)((unsigned char *)tls[0] + X4_OFF_THREAD_STATE_RNG_STATE) : NULL;
     if (!rng) {
         ++weapon_failures;
     }

@@ -31,7 +31,7 @@ static unsigned hyb_inside(const unsigned char *p) {
                 return k + 1;
             }
         }
-        if (!read_local(p + 0x70, &p, 8)) {
+        if (!x4_component_read_parent_at(p, &p, 8)) {
             return 0;
         }
     }
@@ -49,7 +49,7 @@ static unsigned char *hyb_ancestor(unsigned char *p, int klass) {
         if (is_a(p, klass)) {
             return p;
         }
-        if (!read_local(p + 0x70, &p, 8)) {
+        if (!x4_component_read_parent_at(p, &p, 8)) {
             return NULL;
         }
     }

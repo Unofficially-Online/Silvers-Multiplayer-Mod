@@ -143,6 +143,10 @@ def reason_class(why):
         return 'removed by the name audit'
     if 'a value-suffixed name' in why:
         return 'value-suffixed name'
+    if 'a hex-suffixed name' in why:
+        return 'hex-suffixed name'
+    if 'a name repeating its class word' in why:
+        return 'repeated class word'
     if ': rejected (' in why:
         return 'rejected by the name audit'
     if 'on our own pointer' in why:
@@ -328,6 +332,23 @@ def own_pointer(row):
         base_name(base) in NOT_X4
 
 
+def hex_suffixed(name, value):
+    """True when the name's last word is a number in hex: the value itself, or digits mixed with a-f."""
+    last = name.rsplit('_', 1)[-1].lower()
+    if last == f'{value:x}' and len(last) > 2:
+        return True
+    return len(last) >= 2 and re.fullmatch(r'[0-9a-f]+', last) is not None and re.search(r'[0-9]', last) is not None \
+        and re.search(r'[a-f]', last) is not None
+
+
+def repeated_word(name):
+    """True when two neighbouring words of the name are one word (CONSTANTS_CONSTANT, OPTIONS_OPTION)."""
+    words = name.split('_')[1:]
+    if words and words[0] in ('OFF', 'RVA', 'SLOT'):
+        words = words[1:]
+    return any(a.rstrip('S') == b.rstrip('S') for a, b in zip(words, words[1:]))
+
+
 def decide(row, uses_here, generated):
     """(C name, None or a note) to rewrite, or (None, why); why 'quiet' lists nothing."""
     v = row['value']
@@ -378,6 +399,13 @@ def decide(row, uses_here, generated):
         # A value-suffixed name: the 'one name, N values' rule gave this value another value's name, so its meaning
         # was never chosen for it (camera +0x40, view_banks_40, is a bank's entries). Never placed until renamed.
         return None, f'{name}: a value-suffixed name, never chosen for its own value'
+    if hex_suffixed(name, v):
+        # An address or a pin length as the last word (..._2CBEF20, CONSTRUCT_6A): two facts got one name and the
+        # tool told them apart by a number, so neither name says what the fact is. The name audit fails them.
+        return None, f'{name}: a hex-suffixed name, unfinished'
+    if repeated_word(name):
+        # The class word again as the name's first word (CONSTANTS_CONSTANT_PI): no name a reader would choose.
+        return None, f'{name}: a name repeating its class word'
     fits = fits_kind(kind, row)
     literal_unsigned, literal_wide = literal_type(row['text'], v)
     same_type = literal_unsigned == unsigned and literal_wide == (v >= 1 << 32)

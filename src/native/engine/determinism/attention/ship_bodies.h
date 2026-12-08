@@ -33,9 +33,10 @@
 #define SBODY_GTR 0x3db8a0u
 /* its first 0x40 bytes */
 #define SBODY_GTR_SHA "bb8585368571f53e76ee392e85d1477845539c1e2db1ad1abf3a37c8c4dec521"
-#define SBODY_RANGE 0x2cbef20u /* 6.25e10f: (250 km) squared */
+#define SBODY_RANGE X4_RVA_SHIP_PHYSICS_BODY_RANGE_SQUARED /* 6.25e10f: (250 km) squared */
 #define SBODY_RANGE_SHA "a5a31df40962a98e411a9e40c3bd57c5c02621a5e9c54ecfa0ee2c431ef58986"
-#define SBODY_TEMPLATE 0x23127c0u /* the three rotation rows slot 876 starts its PosRots from */
+/* the three rotation rows slot 876 starts its PosRots from */
+#define SBODY_TEMPLATE X4_RVA_RDATA_FLOAT_IDENTITY_4X4
 #define SBODY_TEMPLATE_SHA "31cfe40cbf2cff090f2776a574a157ff4dc1119954f6be87cf98c285b067ee98"
 /* cmp rbx, rdi; je 0x7d8081: X4's player in the anchor zone, too far: no body */
 #define SBODY_ZONE_SITE 0x7d81c0u
@@ -71,7 +72,8 @@ static struct {
 static double *sbody_now_native(void) {
     void **tls = *(void ***)((unsigned char *)NtCurrentTeb() + 0x58);
     unsigned char *block = tls ? (unsigned char *)tls[0] : NULL;
-    return block && block[0x10] ? (double *)(block + 0x300) : NULL;
+    return block && block[X4_OFF_THREAD_STATE_INITIALIZED] ? (double *)(block + X4_OFF_THREAD_STATE_GAME_TIME)
+                                                           : NULL;
 }
 static int sbody_pins(void) {
     static const struct {

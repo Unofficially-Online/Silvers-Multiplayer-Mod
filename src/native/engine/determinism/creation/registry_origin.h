@@ -51,7 +51,7 @@ static void *registry_origin_tls(void) {
 }
 /* The address of the thread's RNG word in that record. */
 static uint64_t *registry_origin_rng(void *slot) {
-    return slot ? (uint64_t *)((unsigned char *)slot + 0x318) : NULL;
+    return slot ? (uint64_t *)((unsigned char *)slot + X4_OFF_THREAD_STATE_RNG_STATE) : NULL;
 }
 
 /* ---- Enable ---- */
@@ -166,8 +166,8 @@ static void registry_origin_capture(registry_pending_origin *n, void *object, ui
     if (s->context && read_local((unsigned char *)s->context + 0x140, &n->context_pc, 8)) {
         n->reads |= 4;
     }
-    if (s->context && read_local((unsigned char *)s->context + 0x120, &entity, 8) && entity &&
-        read_local(entity + 8, &n->entity, 8) && n->entity) {
+    if (s->context && read_local((unsigned char *)s->context + X4_OFF_AI_SCRIPT_CONTEXT_ENTITY, &entity, 8) &&
+        entity && read_local(entity + 8, &n->entity, 8) && n->entity) {
         for (unsigned depth = 0; entity && depth < 16; depth++) {
             if (entity == object) {
                 n->depth = depth;
@@ -175,7 +175,7 @@ static void registry_origin_capture(registry_pending_origin *n, void *object, ui
                 break;
             }
             unsigned char *next = NULL;
-            if (!read_local(entity + 0x70, &next, 8) || next == entity) {
+            if (!x4_component_read_parent_at(entity, &next, 8) || next == entity) {
                 break;
             }
             entity = next;
@@ -188,11 +188,11 @@ static void registry_origin_capture(registry_pending_origin *n, void *object, ui
         strcpy(n->script, "unsupported");
     }
     if (s->tls) {
-        if (read_local((unsigned char *)s->tls + 0x314, &view, 1)) {
+        if (read_local((unsigned char *)s->tls + X4_OFF_THREAD_STATE_VIEW_SELECTOR, &view, 1)) {
             n->view = view;
             n->reads |= 32;
         }
-        if (read_local((unsigned char *)s->tls + 0x300, &n->time, 8)) {
+        if (read_local((unsigned char *)s->tls + X4_OFF_THREAD_STATE_GAME_TIME, &n->time, 8)) {
             n->reads |= 64;
         }
     }

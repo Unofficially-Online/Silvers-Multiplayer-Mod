@@ -21,8 +21,8 @@
 /* ---- The job manager ---- */
 
 #define JOB_QUEUE_ENTRY 0x14bc2d0u
-#define JOB_QUEUE_RUN 0x14bbff0u
-#define JOB_MGR_RVA 0x6cf1540u
+#define JOB_QUEUE_RUN X4_RVA_JOB_THREAD_RUN
+#define JOB_MGR_RVA X4_RVA_JOB_THREAD_MANAGER_INSTANCE
 #define JOB_CS_OFF 0x540u
 #define JOB_SLOTBASE_OFF 0x5b8u
 #define JOB_STRIDE 0xb8u
@@ -85,7 +85,7 @@ static uint64_t job_rng_key(uint64_t tick, uint64_t cb_rva, uint64_t category, u
 }
 static uint64_t *job_rng_tls(void) {
     void **tls = *(void ***)((unsigned char *)NtCurrentTeb() + 0x58);
-    return tls && tls[0] ? (uint64_t *)((unsigned char *)tls[0] + 0x318) : NULL;
+    return tls && tls[0] ? (uint64_t *)((unsigned char *)tls[0] + X4_OFF_THREAD_STATE_RNG_STATE) : NULL;
 }
 /* Per-callback submission ordinal, reset each tick. 0 means "do not key": the buckets are full, or a second
  * thread submitted the same callback this tick. */

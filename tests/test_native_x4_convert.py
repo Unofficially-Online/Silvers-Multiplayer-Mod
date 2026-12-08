@@ -167,6 +167,21 @@ class AuditRules(unittest.TestCase):
         self.assertEqual(done, [])
         self.assertEqual(convert.reason_class(todo[0][2]), 'value-suffixed name')
 
+    def test_a_hex_suffixed_or_repeated_word_name_is_never_placed(self):
+        self.assertTrue(convert.hex_suffixed('X4_RVA_SHIP_BODIES_RANGE_SQUARED_2CBEF20', 0x2cbef20))
+        self.assertTrue(convert.hex_suffixed('X4_RVA_AI_SCRIPT_CONTEXT_CONSTRUCT_6A', 0x10631b0))
+        self.assertFalse(convert.hex_suffixed('X4_RVA_RDATA_DOUBLE_0_01', 0x2cbe610))
+        self.assertFalse(convert.hex_suffixed('X4_RVA_COMBAT_SUM_TURRETS_RANDOM_FLOAT_RANGE_1_SITE', 0x4f2e2e))
+        self.assertFalse(convert.hex_suffixed('X4_RVA_DAMAGE_ADD', 0xf0260))
+        self.assertTrue(convert.repeated_word('X4_RVA_CONSTANTS_CONSTANT_PI'))
+        self.assertTrue(convert.repeated_word('X4_OPTIONS_OPTION_AUTOROLL_SIZE'))
+        self.assertFalse(convert.repeated_word('X4_RVA_RDATA_FLOAT_PI'))
+        self.GENERATED = dict(self.GENERATED, X4_OFF_CAMERA_CAMERA_TRIGGERS=('field', 0x30, True))
+        rows = ['src/native/engine/x.h\t1\t0x30\tfield\tX4_OFF_CAMERA_CAMERA_TRIGGERS\tsingle\tf-attn\tyes\tcamera\tyes\tyes\tyes']
+        _out, done, todo = self.convert(rows, 'a = read_local(camera + 0x30, &p, 8);\n')
+        self.assertEqual(done, [])
+        self.assertEqual(convert.reason_class(todo[0][2]), 'repeated class word')
+
     def test_a_placement_the_audit_removed_stays_a_number(self):
         rows = ['src/native/engine/x.h\t1\t0x30\tfield\tX4_OFF_COMPONENT_PARENT\tsingle\tf-nav\tyes\tcomponent\tyes\tyes\tyes']
         convert.REMOVED[('src/native/engine/x.h', 1, 'X4_OFF_COMPONENT_PARENT')] = "CAN'T TELL"

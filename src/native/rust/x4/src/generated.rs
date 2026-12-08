@@ -26,6 +26,12 @@ crate::handle!(
     Controllable, base = Object
 );
 crate::handle!(
+    UniverseId
+);
+crate::handle!(
+    UniverseIdMap
+);
+crate::handle!(
     /// U::Camera
     Camera
 );
@@ -74,6 +80,45 @@ crate::handle!(
 crate::handle!(
     /// U::CutsceneAnchor: where a cutscene's camera is placed
     CutsceneAnchor, base = Component
+);
+crate::handle!(
+    UniverseIdMapBucket
+);
+crate::handle!(
+    GravidarSectorEntry
+);
+crate::handle!(
+    SetFlightControlModelOrder
+);
+crate::handle!(
+    PhysicsBodyRecord
+);
+crate::handle!(
+    JoltBodyManager
+);
+crate::handle!(
+    JoltShape
+);
+crate::handle!(
+    JoltMotionProperties
+);
+crate::handle!(
+    JoltContactConstraint
+);
+crate::handle!(
+    PathingBank
+);
+crate::handle!(
+    Event
+);
+crate::handle!(
+    Player
+);
+crate::handle!(
+    AnarkScene
+);
+crate::handle!(
+    Random
 );
 crate::handle!(
     /// a 0x28-byte loadout candidate (GenerateLoadout 0x505fb0)
@@ -331,9 +376,6 @@ crate::handle!(
     SequenceControlUnit
 );
 crate::handle!(
-    SetFlightControlModelOrder
-);
-crate::handle!(
     ShakingCameraMovementController
 );
 crate::handle!(
@@ -487,9 +529,6 @@ crate::handle!(
     Config
 );
 crate::handle!(
-    Event
-);
-crate::handle!(
     EventBase
 );
 crate::handle!(
@@ -571,9 +610,6 @@ crate::handle!(
     Memory
 );
 crate::handle!(
-    Random
-);
-crate::handle!(
     RandomizedFormationShape
 );
 crate::handle!(
@@ -646,6 +682,9 @@ crate::handle!(
     CharacterAnimation
 );
 crate::handle!(
+    CharacterBaseClass
+);
+crate::handle!(
     CharacterClass
 );
 crate::handle!(
@@ -695,9 +734,6 @@ crate::handle!(
 );
 crate::handle!(
     NpcSpeech
-);
-crate::handle!(
-    Player
 );
 crate::handle!(
     PlayerAutoPilotBehaviour
@@ -817,9 +853,6 @@ crate::handle!(
     AnarkRenderEngine
 );
 crate::handle!(
-    AnarkScene
-);
-crate::handle!(
     AnarkStartDialogEventInterface
 );
 crate::handle!(
@@ -839,6 +872,9 @@ crate::handle!(
 );
 crate::handle!(
     AssetEntry
+);
+crate::handle!(
+    AssetHandle
 );
 crate::handle!(
     AssetKey
@@ -2110,9 +2146,6 @@ crate::handle!(
     PathingAgent
 );
 crate::handle!(
-    PathingBank
-);
-crate::handle!(
     PathingBatch
 );
 crate::handle!(
@@ -2212,16 +2245,10 @@ crate::handle!(
     JoltBodyLockInterface
 );
 crate::handle!(
-    JoltBodyManager
-);
-crate::handle!(
     JoltCachedContactPoint
 );
 crate::handle!(
     JoltCompoundShape
-);
-crate::handle!(
-    JoltContactConstraint
 );
 crate::handle!(
     JoltContactConstraintManager
@@ -2233,16 +2260,10 @@ crate::handle!(
     JoltDecoratedShape
 );
 crate::handle!(
-    JoltMotionProperties
-);
-crate::handle!(
     JoltMutableCompoundShape
 );
 crate::handle!(
     JoltPhysicsSystem
-);
-crate::handle!(
-    JoltShape
 );
 crate::handle!(
     JoltSubShape
@@ -2291,9 +2312,6 @@ crate::handle!(
 );
 crate::handle!(
     PhysicsBody
-);
-crate::handle!(
-    PhysicsBodyRecord
 );
 crate::handle!(
     PhysicsRecord
@@ -2782,9 +2800,6 @@ crate::handle!(
     GravidarScanEntry
 );
 crate::handle!(
-    GravidarSectorEntry
-);
-crate::handle!(
     GravidarTreeNode
 );
 crate::handle!(
@@ -3047,15 +3062,6 @@ crate::handle!(
 );
 crate::handle!(
     UniverseFrameUpdate
-);
-crate::handle!(
-    UniverseId
-);
-crate::handle!(
-    UniverseIdMap
-);
-crate::handle!(
-    UniverseIdMapBucket
 );
 crate::handle!(
     UniverseMacroMapBehavior
@@ -3339,6 +3345,8 @@ pub mod component {
         pub const CONNECTION_FIND_FILTER: Global = Global { rva: 0x31bc518 };
         /// audited: g_ComponentViewCacheIndex: which view bank is published (0 or 1) (CAMFOL_VIEW_INDEX)
         pub const VIEW_CACHE_INDEX: Global = Global { rva: 0x38f4eb4 };
+        /// audited: the view cache bank just finished (component +0xe0 + bank * 0x80); published into view_cache_index
+        pub const VIEW_CACHE_LATEST_INDEX: Global = Global { rva: 0x38f4ee0 };
         /// checked: the flags byte X4 passes to 0x4a76a0
         pub const CONNECTION_FIND_FLAGS: Global = Global { rva: 0x391be0e };
         /// audited: set when the component view cache has no readers (manual reset); publishing waits on it
@@ -3352,6 +3360,8 @@ pub mod component {
     /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
     pub mod proposed {
         use super::*;
+        /// unverified: IsRealClass's stub 0x34e4e0: movsxd (3 bytes), then lea rdx,[rip+rel32] with its rel32 at +6, ending at +10: the class bitmap is at stub + 10 + rel32
+        pub const IS_REAL_CLASS_STUB_LEA_END: u32 = 0xa;
         /// unverified: the view cache index is 0 or 1 (two banks)
         pub const VIEW_CACHE_BANKS: u32 = 0x1;
         /// unverified: Kill reason after a non-ricochet hit
@@ -3456,8 +3466,8 @@ pub mod component {
         pub const SET_ATTENTION_KEEPS_TEST_SITE: u32 = 0x3d5671;
         /// unverified: SetAttention's store of the new level (comment only)
         pub const SET_ATTENTION_STORE_SITE: u32 = 0x3d56eb;
-        /// unverified: SetAttention's call of slot 701 (comment only)
-        pub const SET_ATTENTION_SLOT_701_CALL_SITE: u32 = 0x3d5740;
+        /// unverified: set attention call attention change handler: slot 701 of Component; Shows only the call of slot 701; address taken from our note, not re-disassembled.
+        pub const SET_ATTENTION_CALL_ATTENTION_CHANGE_HANDLER: u32 = 0x3d5740;
         /// unverified: SetAttention+0xe7: its handler call's return
         pub const SET_ATTENTION_HANDLER_RETURN: u32 = 0x3d5747;
         /// unverified: chain call site inside 0x3d6e50 (comment only)
@@ -3532,9 +3542,9 @@ pub mod component {
             /// unverified: a stored ID's component (+0x6a30); pinned, 34 bytes
             pub const FROM_STORED_ID: Function =
                 Function::new(0x314e80, 0x0, c"", c"component.from_stored_id");
-            /// unverified: X4's attention pass; walks the live child containers through 0x314fa0 (comment)
-            pub const ATTENTION_PASS: Function =
-                Function::new(0x3d5880, 0x0, c"", c"component.attention_pass");
+            /// unverified: propagate attention to children: slot 701 of Component; Shows the level push to both child lists. Does not show why the slot-0x15f0 children are special.
+            pub const PROPAGATE_ATTENTION_TO_CHILDREN: Function =
+                Function::new(0x3d5880, 0x0, c"", c"component.propagate_attention_to_children");
             /// unverified: (component, filter, target, 0): ConnectTo at the target's connection the filter picks; no target = off its parent
             pub const CONNECT_BY_FILTER_3D8420: Function =
                 Function::new(0x3d8420, 0x0, c"", c"component.connect_by_filter_3d8420");
@@ -3804,12 +3814,6 @@ pub mod positional {
     pub const MOVEMENT_CONTROLLER: usize = 0x200;
     /// checked: a component's animations: -> its sequences {begin, end}
     pub const ANIMATIONS: usize = 0x208;
-    /// audited: return address of the nav octree invalidation call (0x7450d3 -> 0x75b130) in slot 586
-    pub const SLOT586_CALL_NAV_OCTREE_INVALIDATE_RETURN: u32 = 0x7450d8;
-    /// audited: return address of the nav octree invalidation call (0x745255 -> 0x75b130) in slot 587
-    pub const SLOT587_CALL_NAV_OCTREE_INVALIDATE_RETURN: u32 = 0x74525a;
-    /// audited: return address of the nav octree invalidation call (0x753510 -> 0x75b130) in slot 701
-    pub const SLOT701_CALL_NAV_OCTREE_INVALIDATE_RETURN: u32 = 0x753515;
     pub mod slot {
         use crate::facts::{Function, Global, Site, SiteKind, Slot};
         /// checked: Positional slot 622 on the cache publication path (comment only)
@@ -3853,10 +3857,16 @@ pub mod positional {
         pub const SET_LOCAL_TRANSFORM_SIZE: u32 = 0x2fe;
         /// unverified: RSHOT_RENDER_SLOT: vtable +0x15a8 = slot 693, Positional's draw (checked in U::Bullet's vtable)
         pub const SLOT_DRAW_OFFSET: usize = 0x15a8;
+        /// unverified: detach registries call nav octree invalidate return: slot 586 of Positional; Arithmetic only.
+        pub const DETACH_REGISTRIES_CALL_NAV_OCTREE_INVALIDATE_RETURN: u32 = 0x7450d8;
+        /// unverified: detach all call nav octree invalidate return: slot 587 of Positional; Arithmetic only.
+        pub const DETACH_ALL_CALL_NAV_OCTREE_INVALIDATE_RETURN: u32 = 0x74525a;
         /// unverified: a render-scope lookup's stack (comment only)
         pub const RENDER_LOOKUP_RETURN_SITE: u32 = 0x751d69;
-        /// unverified: slot 701 asks for the octrees on entering the active range (comment)
-        pub const SLOT701_CALL_REQUEST: u32 = 0x75356e;
+        /// unverified: attention change call nav octree invalidate return: slot 701 of Positional; Arithmetic only.
+        pub const ATTENTION_CHANGE_CALL_NAV_OCTREE_INVALIDATE_RETURN: u32 = 0x753515;
+        /// unverified: attention change call request nav octrees: slot 701 of Positional; Shows the request call.
+        pub const ATTENTION_CHANGE_CALL_REQUEST_NAV_OCTREES: u32 = 0x75356e;
         /// unverified: its call of slot 619 (comment only)
         pub const ATTENTION_CHANGED_ACTIVATE_CALL_SITE: u32 = 0x753981;
         /// unverified: return address of 0x75b0db
@@ -3881,32 +3891,32 @@ pub mod positional {
             /// unverified: U::Positional slot 693, a ship's or station's draw (comment only)
             pub const DRAW: Function =
                 Function::new(0x751770, 0x0, c"", c"positional.draw");
-            /// unverified: U::Positional slot 701: activates objects that turn active (comment only)
-            pub const ATTENTION_CHANGED: Function =
-                Function::new(0x753480, 0x0, c"", c"positional.attention_changed");
+            /// unverified: attention change nav octrees and physics: slot 701 of Positional; Shows octree request or invalidate, physics event, child propagation. The exact level thresholds (1, 7, 8) are read from comparisons; their game meaning is not named in X4 code.
+            pub const ATTENTION_CHANGE_NAV_OCTREES_AND_PHYSICS: Function =
+                Function::new(0x753480, 0x0, c"", c"positional.attention_change_nav_octrees_and_physics");
             /// unverified: Positional vfunc 521: GeneratePropsEvent handler that asks for the interior helper (comment)
             pub const GENERATE_PROPS: Function =
                 Function::new(0x753de0, 0x0, c"", c"positional.generate_props");
-            /// unverified: a caller of the lookup, Positional vfunc 891 (pinned)
-            pub const SLOT891_OCTREE_USER: Function =
-                Function::new(0x75b090, 0x0, c"", c"positional.slot891_octree_user");
+            /// unverified: nav octree lookup first set: slot 891 of Positional; Shows: returns the object's cached nav octree handle, selector 0. Does not show what the two sets (selector 0 and 1) mean.
+            pub const NAV_OCTREE_LOOKUP_FIRST_SET: Function =
+                Function::new(0x75b090, 0x0, c"", c"positional.nav_octree_lookup_first_set");
         }
         pub mod pin {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: the 0x15 code bytes around the invalidation call 0x7450d3
-            pub const SLOT586_INVALIDATE_BLOCK: Function =
-                Function::new(0x7450c3, 0x15, c"319e20feccdc1a56fe75ff1b431e674e595f60f608ba439b391237901515a7de", c"positional.slot586_invalidate_block");
-            /// unverified: the 0x15 code bytes around the invalidation call 0x745255
-            pub const SLOT587_INVALIDATE_BLOCK: Function =
-                Function::new(0x745245, 0x15, c"4d430e5265e716ba160b8d1b05d3246c626afdb3c855cad2cd3b65048ae3b22a", c"positional.slot587_invalidate_block");
-            /// unverified: the 0x15 code bytes around the invalidation call 0x753510
-            pub const SLOT701_INVALIDATE_BLOCK: Function =
-                Function::new(0x753500, 0x15, c"f02cf2c9067105b708a3d4cc149c3c1d6b9c7e9d042cbc78a9f3191dbb17e483", c"positional.slot701_invalidate_block");
+            /// unverified: detach registries nav octree invalidate block bytes: slot 586 of Positional; Pin of bytes only.
+            pub const DETACH_REGISTRIES_NAV_OCTREE_INVALIDATE_BLOCK_BYTES: Function =
+                Function::new(0x7450c3, 0x15, c"319e20feccdc1a56fe75ff1b431e674e595f60f608ba439b391237901515a7de", c"positional.detach_registries_nav_octree_invalidate_block_bytes");
+            /// unverified: detach all nav octree invalidate block bytes: slot 587 of Positional; Pin of bytes only.
+            pub const DETACH_ALL_NAV_OCTREE_INVALIDATE_BLOCK_BYTES: Function =
+                Function::new(0x745245, 0x15, c"4d430e5265e716ba160b8d1b05d3246c626afdb3c855cad2cd3b65048ae3b22a", c"positional.detach_all_nav_octree_invalidate_block_bytes");
+            /// unverified: attention change nav octree invalidate block bytes: slot 701 of Positional; Pin of bytes only.
+            pub const ATTENTION_CHANGE_NAV_OCTREE_INVALIDATE_BLOCK_BYTES: Function =
+                Function::new(0x753500, 0x15, c"f02cf2c9067105b708a3d4cc149c3c1d6b9c7e9d042cbc78a9f3191dbb17e483", c"positional.attention_change_nav_octree_invalidate_block_bytes");
         }
         pub mod site {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: invalidation call in Positional vfunc 586 (e8; row text '7450d3')
-            pub const SLOT586_CALL_INVALIDATE: Site = Site {
+            /// unverified: detach registries call nav octree invalidate: slot 586 of Positional; Shows the call; callee behaviour read from its decompile.
+            pub const DETACH_REGISTRIES_CALL_NAV_OCTREE_INVALIDATE: Site = Site {
                 rva: 0x7450d3,
                 original: &[],
                 within: None,
@@ -3914,8 +3924,8 @@ pub mod positional {
                 kind: SiteKind::Call,
                 modrm: 0x00,
             };
-            /// unverified: invalidation call in Positional vfunc 587 (e8; '745255')
-            pub const SLOT587_CALL_INVALIDATE: Site = Site {
+            /// unverified: detach all call nav octree invalidate: slot 587 of Positional; As above.
+            pub const DETACH_ALL_CALL_NAV_OCTREE_INVALIDATE: Site = Site {
                 rva: 0x745255,
                 original: &[],
                 within: None,
@@ -3941,11 +3951,11 @@ pub mod positional {
                 kind: SiteKind::Other,
                 modrm: 0x00,
             };
-            /// unverified: invalidation call in Positional vfunc 701, the attention change (e8; '753510')
-            pub const SLOT701_CALL_INVALIDATE: Site = Site {
+            /// unverified: attention change call nav octree invalidate: slot 701 of Positional; As above.
+            pub const ATTENTION_CHANGE_CALL_NAV_OCTREE_INVALIDATE: Site = Site {
                 rva: 0x753510,
                 original: &[],
-                within: Some(&crate::generated::positional::proposed::function::ATTENTION_CHANGED),
+                within: Some(&crate::generated::positional::proposed::function::ATTENTION_CHANGE_NAV_OCTREES_AND_PHYSICS),
                 target: 0x75b130,
                 kind: SiteKind::Call,
                 modrm: 0x00,
@@ -3959,11 +3969,11 @@ pub mod positional {
                 kind: SiteKind::Call,
                 modrm: 0x00,
             };
-            /// unverified: lookup call in Positional vfunc 891 (e8; '75b0db')
-            pub const SLOT891_CALL_OCTREE_LOOKUP: Site = Site {
+            /// unverified: nav octree lookup first set call cache get: slot 891 of Positional; Shows the call.
+            pub const NAV_OCTREE_LOOKUP_FIRST_SET_CALL_CACHE_GET: Site = Site {
                 rva: 0x75b0db,
                 original: &[],
-                within: Some(&crate::generated::positional::proposed::function::SLOT891_OCTREE_USER),
+                within: Some(&crate::generated::positional::proposed::function::NAV_OCTREE_LOOKUP_FIRST_SET),
                 target: 0x1092300,
                 kind: SiteKind::Call,
                 modrm: 0x00,
@@ -4368,8 +4378,6 @@ pub mod image {
         pub const BUILD_HOTFIX_FILE_SIZE: u32 = 0x34d8a20;
         /// unverified: X4 9.00: exception directory (.pdata) RVA, size 0xf1e84
         pub const BUILD_900_PDATA_RVA: u32 = 0x6d27000;
-        /// unverified: end of X4.exe's mapped image
-        pub const END_SIZE: u32 = 0x6fa9000;
         /// unverified: a stack frame inside X4.exe (loose bound)
         pub const FRAME_BOUND: u32 = 0x8000000;
         /// unverified: X4 9.00: PE header timestamp
@@ -4384,23 +4392,74 @@ pub mod image {
     }
 }
 
-/// U::ComponentRegistry: the live component of a runtime ID
-pub mod registry {
+pub mod universe_id {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
     use super::*;
-    /// a runtime ID's registry index bits
+    /// a runtime ID's slot bits (slot + 1)
     pub const INDEX_MASK: u32 = 0x1ffffff;
-    pub mod function {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// (map, runtime ID, 4) -> component
-        pub const FIND: Function =
-            Function::new(0xced70, 0xb8, c"3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36", c"registry.find");
-    }
     pub mod global {
         use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// the registry's map pointer
+        /// X4's XLib::AutoIDMap<U::UniverseID> (RTTI; made by the GameClient constructor 0x121c390): the object of each runtime ID
         pub const MAP: Global = Global { rva: 0x6cf1500 };
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: ID = generation << 25 | slot
+        pub const GENERATION_SHIFT: u32 = 0x19;
+        /// unverified: an ID uses 41 bits: 16 of generation above the slot
+        pub const BITS: u32 = 0x29;
+    }
+}
+
+pub mod universe_id_map {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    pub mod function {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// (map, runtime ID, flags) -> the object: its slot, generation and flag nibble must match (0xced70)
+        pub const FIND: Function =
+            Function::new(0xced70, 0xb8, c"3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36", c"universe_id_map.find");
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: a slot's index inside its block: Find 0xced70 masks the slot with 0xfffff (the block is slot >> 20)
+        pub const BLOCK_SLOT_MASK: u32 = 0xfffff;
+        /// unverified: Find 0xced70's flags argument for a component: it returns an entry only when its flag nibble holds these bits; bit 2 is set only through 0x3d2f70 from the U::Component constructor (the FFI exports and IsValidComponent pass 4)
+        pub const FIND_COMPONENT_FLAG: u32 = 0x4;
+        /// unverified: three entries per 32-byte bucket (bucket at block + k*32, line 134)
+        pub const ENTRIES_PER_BUCKET: u32 = 0x3;
+        /// unverified: 2^20 slots per block (index >> 20, index & 0xfffff)
+        pub const BLOCK_SHIFT: u32 = 0x14;
+        /// unverified: a runtime ID's generation above bit 25
+        pub const GENERATION_SHIFT: u32 = 0x19;
+        /// unverified: at most 32 blocks
+        pub const BLOCK_COUNT: u32 = 0x20;
+        /// unverified: AutoIDMap insert counter (qword)
+        pub const INSERT_COUNT: usize = 0x38;
+        /// unverified: AutoIDMap free list head (comment only)
+        pub const FREE_HEAD: usize = 0x50;
+        /// unverified: AutoIDMap free list tail (comment only)
+        pub const FREE_TAIL: usize = 0x54;
+        /// unverified: RSHOT_REGISTRY_BLOCKS: the map's block pointers (8 bytes each, at most 32)
+        pub const BLOCKS: usize = 0x58;
+        /// unverified: a runtime ID's low 25 bits: slot + 1
+        pub const SLOT_MASK: u32 = 0x1ffffff;
+        pub mod site {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: AutoIDMap::InsertAtSlot+0x14d, inc qword [r10+0x38]; pinned, 4 bytes
+            pub const INSERT_AT_SLOT_COUNT_SITE: Site = Site {
+                rva: 0xcc64d,
+                original: &[],
+                within: None,
+                target: 0x0,
+                kind: SiteKind::Other,
+                modrm: 0x00,
+            };
+        }
     }
 }
 
@@ -4417,18 +4476,16 @@ pub mod camera {
     pub const FIRST_BANK_ENTRIES: usize = 0x40;
     /// checked: per index: number of cached context transforms
     pub const CACHED_CONTEXT_COUNT: usize = 0x2d0;
-    /// audited: local PosRot: translation, then three rows, 4 floats each (CAMFOL_LOCAL)
-    pub const LOCAL_POSE: usize = 0x590;
+    /// audited: the camera offset from its anchor: translation, then three rows, 4 floats each
+    pub const OFFSET: usize = 0x590;
     /// checked: the camera's local PosRot: three rows
     pub const LOCAL_POSROT_ROWS: usize = 0x5a0;
     /// audited: the anchor pair: anchor +0x770, attached +0x778, written as one 16-byte block (CAMFOL_ANCHOR)
     pub const ANCHOR: usize = 0x770;
-    /// audited: the stand-in's attached object (the anchor too)
-    pub const ATTACHED: usize = 0x778;
     /// checked: a camera's activity tree (MFS_ACTIVITY)
     pub const ACTIVITY_TREE: usize = 0x790;
-    /// audited: the control update's last-run game time, double; -1.0 = not started (CAMOFF_HOLD)
-    pub const CONTROL_LAST_GAME_TIME: usize = 0x838;
+    /// audited: the game time of the camera's last per-frame update (the real time: +0x840)
+    pub const LAST_UPDATE_GAME_TIME: usize = 0x838;
     /// checked: field of view, float, the value SetFOVOption writes (CAMERA_FOV)
     pub const FIELD_OF_VIEW: usize = 0x85c;
     /// audited: camera mode, int32: GetOffset's base (CAMFOL_MODE)
@@ -4934,8 +4991,8 @@ pub mod ui_controller {
             pub const VBI_HANDLER_SLOT_MOVE: Slot = Slot(8);
             /// unverified: HUDEV_RAISE_SLOT: slot 64 of the CUIController vtable
             pub const RAISE_LUA_EVENT: Slot = Slot(64);
-            /// unverified: call [rax+0x240]: UI::CUIController vfunc 72 0xb3f7c0 (comment only)
-            pub const AT_72: Slot = Slot(72);
+            /// unverified: set soft target: slot 72 of UI::CUIController (value is the slot index, byte offset 0x240); Shows a soft target set. The return rule is result below 6 means success.
+            pub const SET_SOFT_TARGET: Slot = Slot(72);
             /// unverified: UI::CUIController XVbiHandler vtable 0x2bc07d0 slot 1, swapped; used via pilot_present's PRES_UI_ENTRY (lines 67, 76)
             pub const VBI_SLOT_MOVE: Slot = Slot(5734651);
         }
@@ -5103,9 +5160,9 @@ pub mod entity {
             /// unverified: comment only: ConnectTo's Entity vtable slot 624; moves the crowd agent between walkables
             pub const CONNECT_TO: Function =
                 Function::new(0x553660, 0x0, c"", c"entity.connect_to");
-            /// unverified: U::Entity vfunc 24: (self, target, time, room, offset, a, b) reparents into the room
-            pub const HANDLE_CHANGE_ROOM_55D2A0: Function =
-                Function::new(0x55d2a0, 0x0, c"", c"entity.handle_change_room_55d2a0");
+            /// unverified: transport to room at offset: slot 24 of Entity; Shows reparent into a room plus the two events. Does not show the meaning of the two trailing flags.
+            pub const TRANSPORT_TO_ROOM_AT_OFFSET_55D2A0: Function =
+                Function::new(0x55d2a0, 0x0, c"", c"entity.transport_to_room_at_offset_55d2a0");
             /// unverified: U::Entity's action list (slot 615) (comment only)
             pub const ACTION_CONTAINER: Function =
                 Function::new(0x55d9b0, 0x0, c"", c"entity.action_container");
@@ -5124,9 +5181,9 @@ pub mod entity {
         }
         pub mod pin {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: pin 0x26b bytes sha 5a8c319516da4770...
-            pub const HANDLE_CHANGE_ROOM: Function =
-                Function::new(0x55d2a0, 0x26b, c"5a8c319516da4770543b273560bebaf077560c4b5899a7a5f359f87ae4515234", c"entity.handle_change_room");
+            /// unverified: transport to room at offset: slot 24 of Entity; Shows reparent into a room plus the two events. Does not show the meaning of the two trailing flags.
+            pub const TRANSPORT_TO_ROOM_AT_OFFSET: Function =
+                Function::new(0x55d2a0, 0x26b, c"5a8c319516da4770543b273560bebaf077560c4b5899a7a5f359f87ae4515234", c"entity.transport_to_room_at_offset");
             /// unverified: pin 0x184 bytes sha c5003016ebb044f2... (same pin in pilot_foot_doors)
             pub const WALKABLE_ROOM: Function =
                 Function::new(0x75b5f0, 0x184, c"c5003016ebb044f24bc33276d42569ca67c792248f9a8e11f415cb2611061658", c"entity.walkable_room");
@@ -5280,12 +5337,21 @@ pub mod ai_script_context {
         /// checked: SHA-256 pin of its first 0xb5 bytes on 9.00
         pub const CLEAR_WAKE: Function =
             Function::new(0x10669c0, 0xb5, c"ee0472216b11cfa19adbabf701c6147d6841e62850c6704ba0274b1e890c0a8f", c"ai_script_context.clear_wake");
+        /// audited: stores an ExecState at +0x130, makes the call-stack context, runs the interrupt ranges; pin 613 bytes
+        pub const SETUP_CALL_STACK: Function =
+            Function::new(0x1066ba0, 0x265, c"ab00b7598d2b6cce00d9d0135844f47bd2c9a94d9a9fcc1cf9508a994a8d9434", c"ai_script_context.setup_call_stack");
         /// audited: raises one order parameter's event (keyword 0x504) and runs its handlers
         pub const RAISE_ORDER_PARAM_EVENT: Function =
             Function::new(0x10661b0, 0x0, c"", c"ai_script_context.raise_order_param_event");
         /// audited: AIScriptContext::HandleScriptEvent (event delivery)
         pub const HANDLE_SCRIPT_EVENT: Function =
             Function::new(0x1066750, 0x0, c"", c"ai_script_context.handle_script_event");
+    }
+    pub mod pin {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// audited: pin of AI::AIScriptContext::AIScriptContext, 472 bytes
+        pub const CONSTRUCT: Function =
+            Function::new(0x10631b0, 0x1d8, c"b5468455eb7534da2330706d124b3e70c1aedf137869208687e6686adfb2917d", c"ai_script_context.construct");
     }
     pub mod site {
         use crate::facts::{Function, Global, Site, SiteKind, Slot};
@@ -5323,8 +5389,12 @@ pub mod ai_script_context {
         pub const DESTRUCT_SIZE: u32 = 0x1dd;
         /// unverified: the handler constructor returns here in AIScriptContext's constructor (rsi = the AI script)
         pub const CONSTRUCT_HANDLER_RETURN: u32 = 0x106321a;
-        /// unverified: return address of the run-range call in 0x10661b0 (call e8 f1 29 af ff)
-        pub const PROCESS_EVENTS_RUN_RANGE_RETURN: u32 = 0x10662ef;
+        /// unverified: return address of the run_range call in RaiseOrderParamEvent 0x10661b0
+        pub const RAISE_ORDER_PARAM_EVENT_RUN_RANGE_CALL_RETURN: u32 = 0x10662ef;
+        /// unverified: return address of 0x1066ba0's run_range call over the script's interrupt blocks
+        pub const SETUP_CALL_STACK_INTERRUPT_BLOCKS_RUN_RANGE_CALL_RETURN: u32 = 0x1066d8d;
+        /// unverified: return address of 0x1066ba0's run_range call in its loop over the level ranges
+        pub const SETUP_CALL_STACK_LEVEL_RANGES_RUN_RANGE_CALL_RETURN: u32 = 0x1066dc6;
         pub mod function {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
             /// unverified: pin of AIScriptContext's constructor start
@@ -5336,9 +5406,6 @@ pub mod ai_script_context {
             /// unverified: pin of the import; 3437 bytes, atlas size 3435
             pub const IMPORT: Function =
                 Function::new(0x1063750, 0xd6d, c"0d1c301108dac632a0163a03f309310e188c2df418a4222694fcec3ca646c056", c"ai_script_context.import");
-            /// unverified: pin, 613 bytes; unnamed
-            pub const FN_1066BA0: Function =
-                Function::new(0x1066ba0, 0x265, c"ab00b7598d2b6cce00d9d0135844f47bd2c9a94d9a9fcc1cf9508a994a8d9434", c"ai_script_context.fn_1066ba0");
             /// unverified: small helper of PushScriptOntoStack / blocking setup
             pub const STACK_HELPER: Function =
                 Function::new(0xb59ed0, 0x0, c"", c"ai_script_context.stack_helper");
@@ -5348,9 +5415,6 @@ pub mod ai_script_context {
         }
         pub mod pin {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: pin of AI::AIScriptContext::AIScriptContext, 472 bytes
-            pub const CONSTRUCT: Function =
-                Function::new(0x10631b0, 0x1d8, c"b5468455eb7534da2330706d124b3e70c1aedf137869208687e6686adfb2917d", c"ai_script_context.construct");
             /// unverified: SHA-256 pin of its first 0x99 bytes on 9.00
             pub const SET_TIMED_WAKE: Function =
                 Function::new(0x10668b0, 0x99, c"bb690671b43c8f40ebaf0bff539cf960d47c384ccdca73a964304ae1df2fd851", c"ai_script_context.set_timed_wake");
@@ -5668,13 +5732,13 @@ pub mod navigation_controller {
     }
     pub mod site {
         use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: call Random::FloatRange in OnUpdateEngineParameters (the next refresh's delay)
-        pub const ENGINE_REFRESH_DRAW_CALL: Site = Site {
+        /// audited: the random draw of the delay before the next UpdateEngineParametersEvent
+        pub const UPDATE_ENGINE_PARAMETERS_DELAY_DRAW_CALL: Site = Site {
             rva: 0xea1e3b,
             original: &[],
             within: None,
-            target: 0x14ddc90,
-            kind: SiteKind::Call,
+            target: 0x0,
+            kind: SiteKind::Other,
             modrm: 0x00,
         };
         /// audited: jae ->near-or-draw (73 05): 'far' jmp (eb 05), 'every' nop (66 90)
@@ -5722,6 +5786,10 @@ pub mod navigation_controller {
     /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
     pub mod proposed {
         use super::*;
+        /// unverified: the agent's result banks (agent +0xe10): CreateAgent 0xeac530 returns it through the controller's fourth out-pointer (0xea8cf0)
+        pub const RESULT_BANKS: Field<*mut u8> = Field::at(0x38);
+        /// unverified: refreshed_bank (+0xc8) before any bank: the controller's setup 0xea4a00 stores 2 there (with refresh time -1.0); RefreshFromPathingState 0xea2a20 stores the bank index 0 or 1
+        pub const REFRESHED_BANK_NONE: u32 = 0x2;
         /// unverified: bytes moved to the trampoline (two whole instructions)
         pub const SET_VELOCITY_STOLEN_SIZE: u32 = 0x7;
         /// unverified: position, three axis rows and linear velocity read from a slot
@@ -5918,8 +5986,8 @@ pub mod navigation_controller {
         }
         pub mod rva {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: return address of the lazy navigation call inside 0xea4a00 (the hook checks its caller)
-            pub const SHIP_NAVIGATION_SETUP_RETURN: u32 = 0xea4b5e;
+            /// unverified: return address of the constructor's call of 0xea8cf0 (stores the owner at +0x28)
+            pub const CONSTRUCTOR_SET_OWNER_RETURN: u32 = 0xea4b5e;
             /// unverified: the NavigationController base of vfunc7; pinned 0x10
             pub const GET_VELOCITY: u32 = 0xea6280;
             /// unverified: the NavigationController base of vfunc10; pinned 0x66
@@ -6020,8 +6088,8 @@ pub mod walkable_module {
         use super::*;
         pub mod site {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: WalkableModule slot 982 (its bays go)
-            pub const SLOT982_CALL_MAY: Site = Site {
+            /// unverified: handle docking bays call container may take ship: slot 982 of WalkableModule; Callee role from its callers and our note of its bay-state test. The 982 function's own purpose is only that it iterates docking bays (class 0x28).
+            pub const HANDLE_DOCKING_BAYS_CALL_CONTAINER_MAY_TAKE_SHIP: Site = Site {
                 rva: 0x8104e4,
                 original: &[],
                 within: None,
@@ -6048,6 +6116,2008 @@ pub mod cutscene_anchor {
         use crate::facts::{Function, Global, Site, SiteKind, Slot};
         /// checked: vtable of U::CutsceneAnchor
         pub const VTABLE: Global = Global { rva: 0x2ae7450 };
+    }
+}
+
+/// the values of a component's lifecycle byte (component +0xd3)
+pub mod component_lifecycle {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: a finished component: slot 8 0x3e5730 stores 2 at the end of a kill (0x3d8240 stores 1, dying)
+        pub const DEAD: u32 = 0x2;
+    }
+}
+
+pub mod universe_id_map_bucket {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: bytes of a bucket: Find 0xced70 finds it at block + (index / 3) * 0x20
+        pub const SIZE: u32 = 0x20;
+        /// unverified: the bucket's three object pointers, entry k at +8k: Find 0xced70 returns that word
+        pub const OBJECTS: Field<*mut u8> = Field::at(0x0);
+        /// unverified: entry k's flag nibble starts at bit 16 + 4k of the flags word +0x1c (Find 0xced70)
+        pub const FLAGS_FIRST_BIT: u32 = 0x10;
+        /// unverified: the width of an entry's flag nibble: Find 0xced70 shifts by 4k
+        pub const FLAG_BITS: u32 = 0x4;
+        /// unverified: an entry is live when its nibble has bits 0 and 2 (5)
+        pub const LIVE_MASK: u32 = 0x5;
+        /// unverified: bucket +0x18: 16-bit generation per entry
+        pub const GENERATIONS: usize = 0x18;
+        /// unverified: bucket +0x1c: flags, a live nibble per entry at bit 16 + 4e
+        pub const FLAGS: usize = 0x1c;
+    }
+}
+
+pub mod gravidar_sector_entry {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// audited: the entry's zone group vector {begin,end}
+    pub const GROUPS: usize = 0x8;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: the entry's U::Sector: 0x10b34c0 reads the entry's first word, then that sector's flags at +0x1e4
+        pub const SECTOR: Field<*mut u8> = Field::at(0x0);
+    }
+}
+
+pub mod set_flight_control_model_order {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// checked: flight control model, u32 0..6
+    pub const MODE: usize = 0x8;
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: vtable of U::Path::SetFlightControlModelOrder
+        pub const VTABLE: Global = Global { rva: 0x2c51c38 };
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: bytes of the order: QueueSetFlightControlModel 0xeac900 allocates 0x10, vtable at +0, model id at +8
+        pub const SIZE: u32 = 0x10;
+        /// unverified: the highest model mode accepted
+        pub const MODE_MAX: u32 = 0x6;
+        pub mod slot {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: vtable 0x2c51c38 slot 1 must hold 0xe979d0
+            pub const APPLY: Slot = Slot(5809032);
+        }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: pin of vfunc 1, 14 bytes
+            pub const APPLY: Function =
+                Function::new(0xe979d0, 0xe, c"22550dfdea5fb4c9914cf2f22613a65353fd3e1bdd23f9ac64cd7634e7889249", c"set_flight_control_model_order.apply");
+        }
+    }
+}
+
+pub mod physics_body_record {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: the component that made the record: Destructible::CreateBody 0x51b730 stores itself at +0 after CreateBodyRecord 0xbe550
+        pub const OWNER: Field<*mut u8> = Field::at(0x0);
+        /// unverified: 1 when the body's motion type is dynamic (2): CreateBodyRecord 0xbe550; the write-back 0xbfb00 syncs velocities only then
+        pub const DYNAMIC: Field<u8> = Field::at(0x38);
+        /// unverified: CreateBodyRecord 0xbe550 stores its 13th argument here (1 for a destructible's second body, 0x51bb90); set, it picks object layer 3 and the write-back 0xbfb00 leaves the velocities
+        pub const SKIPS_VELOCITY_WRITE_BACK: Field<u8> = Field::at(0x3a);
+        /// unverified: the body's linear velocity (4 lanes) as the write-back 0xbfb00 last stored it
+        pub const LINEAR_VELOCITY: usize = 0x40;
+        /// unverified: the body's angular velocity (4 lanes) as the write-back 0xbfb00 last stored it
+        pub const ANGULAR_VELOCITY: usize = 0x50;
+        /// unverified: the write-back 0xbfb00 stores the new linear velocity minus the old (+0x40) here
+        pub const LINEAR_VELOCITY_DELTA: usize = 0x60;
+        /// unverified: the write-back 0xbfb00 stores the new angular velocity minus the old (+0x50) here
+        pub const ANGULAR_VELOCITY_DELTA: usize = 0x70;
+        /// unverified: the record's body object (its +8 is the BodyID)
+        pub const BODY: usize = 0x10;
+        /// unverified: the record's physics scene
+        pub const SCENE: usize = 0x18;
+        /// unverified: shape holder (refresh due at +0x28)
+        pub const SHAPE_HOLDER: usize = 0x20;
+        /// unverified: collision group
+        pub const COLLISION_GROUP: usize = 0x28;
+        /// unverified: collision filter
+        pub const COLLISION_FILTER: usize = 0x2c;
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: pin 962 bytes; called by the update (remove and re-append)
+            pub const REAPPEND_BODY: Function =
+                Function::new(0xbf3b0, 0x3c2, c"b72407d5e66b9c5bd07321df84a6dd75bffbe6067f1af26d9ce0b1d39c216753", c"physics_body_record.reappend_body");
+        }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: its caller (pin 0xf1)
+            pub const APPLY_READY_REQUESTS: Function =
+                Function::new(0xc7e30, 0xf1, c"b0edab2f0a887d2c18b19abeeebabf79f16d102ccc8e8178d97f3e2dd247ba61", c"physics_body_record.apply_ready_requests");
+            /// unverified: the apply (pin 0x3ce)
+            pub const APPLY_SHAPE: Function =
+                Function::new(0xc7f30, 0x3ce, c"b09b333ed0b3334cc80952263028bcf289468dd49a2d3939b8483643448cd36d", c"physics_body_record.apply_shape");
+        }
+        pub mod site {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the apply's NotifyShapeChanged call
+            pub const APPLY_SHAPE_NOTIFY_CALL: Site = Site {
+                rva: 0xc7efe,
+                original: &[],
+                within: None,
+                target: 0x14061e0,
+                kind: SiteKind::Call,
+                modrm: 0x00,
+            };
+            /// unverified: the apply's RemoveShape call
+            pub const APPLY_SHAPE_REMOVE_CALL: Site = Site {
+                rva: 0xc8044,
+                original: &[],
+                within: None,
+                target: 0x140ce60,
+                kind: SiteKind::Call,
+                modrm: 0x00,
+            };
+            /// unverified: the apply's AddShape call
+            pub const APPLY_SHAPE_ADD_CALL: Site = Site {
+                rva: 0xc8290,
+                original: &[],
+                within: None,
+                target: 0x140cb10,
+                kind: SiteKind::Call,
+                modrm: 0x00,
+            };
+        }
+    }
+}
+
+pub mod jolt_body_manager {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: a bodies entry with bit 0 set is a free-list link, no body: BodyLockRead 0xb6950 treats it so
+        pub const FREE_SLOT_BIT: u32 = 0x1;
+        /// unverified: number of body slots
+        pub const COUNT: usize = 0x0;
+        /// unverified: array of body pointers by BodyID index
+        pub const BODIES: usize = 0x10;
+        /// unverified: sanity bound on the body count
+        pub const MAX: u32 = 0x800000;
+    }
+}
+
+pub mod jolt_shape {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: the shape's subtype byte: CreateBodyRecord 0xbe550 writes 0x11 for X4's defined-mass shape, the mutable compound constructor 0xb8510 writes 8
+        pub const SUBTYPE: Field<u8> = Field::at(0x19);
+        /// unverified: the type byte (+0x18) of a decorated shape: 0xbe550 writes 2; 0xc2c00 follows +0x20 to the inner shape while it is 2
+        pub const TYPE_DECORATED: u32 = 0x2;
+        /// unverified: the type byte (+0x18) of a compound shape: 0xb8510 writes 1; 0xc2c00 walks its sub-shapes (+0x50 count, +0x60 array)
+        pub const TYPE_COMPOUND: u32 = 0x1;
+        /// unverified: EShapeSubType::MutableCompound
+        pub const SUBTYPE_MUTABLE_COMPOUND: u32 = 0x8;
+        /// unverified: X4's defined-mass decorated shape subtype
+        pub const SUBTYPE_DEFINED_MASS: u32 = 0x11;
+        /// unverified: Shape::mShapeType (+0x19 subtype)
+        pub const TYPE: usize = 0x18;
+        /// unverified: a decorated shape's inner shape
+        pub const DECORATED_INNER: usize = 0x20;
+    }
+}
+
+pub mod jolt_motion_properties {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: the inverse inertia's rotation quaternion (4 lanes), after the diagonal at +0x20: the mass setter 0x147eaa0
+        pub const INVERSE_INERTIA_ROTATION: usize = 0x30;
+        /// unverified: linear velocity (+0x10 angular)
+        pub const JOLT_MOTION_VELOCITY: usize = 0x0;
+        /// unverified: MotionProperties inverse inertia diagonal (+0x20..+0x2c) and rotation (+0x30..+0x3c)
+        pub const INVERSE_INERTIA: usize = 0x20;
+        /// unverified: MotionProperties::mInvMass
+        pub const INVERSE_MASS: usize = 0x58;
+        /// unverified: 92 bytes: velocities, inertia, force, torque, inverse mass (before the process-local indices)
+        pub const PORTABLE_SIZE: u32 = 0x5c;
+        /// unverified: first 0x60 bytes of MotionProperties (velocities first)
+        pub const HEAD: u32 = 0x60;
+        /// unverified: mIndexInActiveBodies
+        pub const JOLT_MOTION_ACTIVE_INDEX: usize = 0x70;
+        /// unverified: MotionProperties::mIslandIndex
+        pub const ISLAND_INDEX: usize = 0x74;
+        /// unverified: MotionProperties::mMotionQuality
+        pub const QUALITY: usize = 0x78;
+    }
+}
+
+pub mod jolt_contact_constraint {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: the first body: the constraint maker 0x13e43b0 stores it at +0 (the comparator 0x13eb190 compares +0, then +8)
+        pub const BODY_1: Field<*mut u8> = Field::at(0x0);
+        /// unverified: the second body: 0x13e43b0 stores it at +8
+        pub const BODY_2: Field<*mut u8> = Field::at(0x8);
+        /// unverified: at most four points
+        pub const MAX_POINTS: u32 = 0x4;
+        /// unverified: the sort key
+        pub const SORT_KEY: usize = 0x10;
+        /// unverified: world normal, friction, inverse masses and inertia scales (9 words)
+        pub const HEAD: usize = 0x18;
+        /// unverified: number of points
+        pub const POINT_COUNT: usize = 0x38;
+        /// unverified: first point
+        pub const POINTS: usize = 0x40;
+        /// unverified: one WorldContactPoint (three axis parts + cache pointer)
+        pub const POINT_SIZE: u32 = 0xc8;
+        /// unverified: sizeof(ContactConstraint), both builds
+        pub const SIZE: u32 = 0x360;
+        /// unverified: FNV-1a 64 prime
+        pub const FNV1A_PRIME: u64 = 0x100000001b3;
+        /// unverified: FNV-1a 64 offset basis
+        pub const FNV1A_OFFSET_BASIS: u64 = 0xcbf29ce484222325;
+    }
+}
+
+pub mod pathing_bank {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: RefreshFromPathingState 0xea2a20 posts ArrivedAtWaypointEvent when +0x159 is set and this is clear, then sets it
+        pub const NOTIFIED: Field<u8> = Field::at(0x15a);
+        /// unverified: the angular velocity (4 lanes): GetVelocityImpl 0xea6290 adds it to the parent's (the linear one at +0x40)
+        pub const ANGULAR_VELOCITY: usize = 0x50;
+        /// unverified: a pathing bank's rotation rows r0..r2 (+0x10, +0x20, +0x30)
+        pub const ROTATION: usize = 0x10;
+        /// unverified: the linear velocity (4 lanes; angular at +0x50)
+        pub const LINEAR_VELOCITY: usize = 0x40;
+        /// unverified: vectors +0x60..+0xaf (NAVT)
+        pub const TAIL_VECTORS: usize = 0x60;
+        /// unverified: two reference runtime IDs
+        pub const REFERENCES: usize = 0xb0;
+        /// unverified: mode word
+        pub const MODE: usize = 0xcc;
+        /// unverified: arrival time (double)
+        pub const ETA: usize = 0x150;
+        /// unverified: arrived byte; notified +0x15a, layer +0x15b
+        pub const ARRIVED: usize = 0x159;
+        /// unverified: valid-cache flag (GetTransformImpl 0xea5c10)
+        pub const CACHE_VALID: usize = 0x190;
+    }
+}
+
+pub mod event {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// checked: the source's handle PostEvent stores (a counted reference)
+    pub const CONTEXT: usize = 0x10;
+    /// checked: an event's first field (+0x18: old ID, method, leak ID)
+    pub const FIRST_WORD: usize = 0x18;
+    /// checked: an event's second field (+0x20: new ID, killed ID)
+    pub const SECOND_WORD: usize = 0x20;
+    /// audited: size of a cue's event record copy
+    pub const MD_EVENT_RECORD_SIZE: u32 = 0x48;
+    /// evidenced: the MD event whose first argument is an object (decoded by saved ID)
+    pub const MD_OBJECT_SIGNALLED: u32 = 0x580;
+    /// evidenced: the MD event whose first argument is a cue
+    pub const MD_CUE_SIGNALLED: u32 = 0x637;
+    pub mod slot {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: an event's vtable slot 0, read at the vtable's start: the deleting destructor
+        pub const DELETE: Slot = Slot(0);
+        /// checked: slot 1: the event type ID (the stand-in answers one nobody hears)
+        pub const TYPE: Slot = Slot(1);
+        /// checked: vtable byte offset 8 = slot 1: the event's GetType
+        pub const GET_TYPE: Slot = Slot(8);
+    }
+    pub mod site {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 0..1)
+        pub const BUILD_STARTED_POST_1_38F766: Site = Site {
+            rva: 0x38f766,
+            original: &[],
+            within: None,
+            target: 0x99a3f0,
+            kind: SiteKind::Call,
+            modrm: 0x00,
+        };
+        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 2..2)
+        pub const STATION_BUILT_POST_1_392187: Site = Site {
+            rva: 0x392187,
+            original: &[],
+            within: None,
+            target: 0x99a3f0,
+            kind: SiteKind::Call,
+            modrm: 0x00,
+        };
+        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 3..3)
+        pub const BUILD_FINISHED_COMPONENTS_POST_1_397866: Site = Site {
+            rva: 0x397866,
+            original: &[],
+            within: None,
+            target: 0x99a3f0,
+            kind: SiteKind::Call,
+            modrm: 0x00,
+        };
+        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 4..5)
+        pub const TRADE_COMPLETED_POST_1_40DACC: Site = Site {
+            rva: 0x40dacc,
+            original: &[],
+            within: None,
+            target: 0x99a3f0,
+            kind: SiteKind::Call,
+            modrm: 0x00,
+        };
+        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 6..6)
+        pub const PLAYER_OWNED_OBJECT_DROPPED_OBJECT_POST_1_5252F8: Site = Site {
+            rva: 0x5252f8,
+            original: &[],
+            within: None,
+            target: 0x99a3f0,
+            kind: SiteKind::Call,
+            modrm: 0x00,
+        };
+        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 7..7)
+        pub const PLAYER_OWNED_OBJECT_KILLED_OBJECT_POST_1_6CF6A4: Site = Site {
+            rva: 0x6cf6a4,
+            original: &[],
+            within: None,
+            target: 0x99a3f0,
+            kind: SiteKind::Call,
+            modrm: 0x00,
+        };
+        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 8..8)
+        pub const PLAYER_OWNED_OBJECT_KILLED_POST_1_6CF730: Site = Site {
+            rva: 0x6cf730,
+            original: &[],
+            within: None,
+            target: 0x99a3f0,
+            kind: SiteKind::Call,
+            modrm: 0x00,
+        };
+        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 9..9)
+        pub const BUILD_PLOT_CHANGED_POST_1_7FE143: Site = Site {
+            rva: 0x7fe143,
+            original: &[],
+            within: None,
+            target: 0x99a3f0,
+            kind: SiteKind::Call,
+            modrm: 0x00,
+        };
+        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 10..10)
+        pub const BUILD_PLOT_CHANGED_POST_2_7FE7F9: Site = Site {
+            rva: 0x7fe7f9,
+            original: &[],
+            within: None,
+            target: 0x99a3f0,
+            kind: SiteKind::Call,
+            modrm: 0x00,
+        };
+        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 11..11)
+        pub const PAID_BUILD_PLOT_CHANGED_POST_1_7FEB8F: Site = Site {
+            rva: 0x7feb8f,
+            original: &[],
+            within: None,
+            target: 0x99a3f0,
+            kind: SiteKind::Call,
+            modrm: 0x00,
+        };
+        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 12..12)
+        pub const BOMB_ATTACHED_POST_1_847BFC: Site = Site {
+            rva: 0x847bfc,
+            original: &[],
+            within: None,
+            target: 0x99a3f0,
+            kind: SiteKind::Call,
+            modrm: 0x00,
+        };
+        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 13..13)
+        pub const PLAYER_OWNED_OBJECT_COLLECTED_RESOURCE_POST_1_BBCE8D: Site = Site {
+            rva: 0xbbce8d,
+            original: &[],
+            within: None,
+            target: 0x99a3f0,
+            kind: SiteKind::Call,
+            modrm: 0x00,
+        };
+        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 14..14)
+        pub const BUILD_PLOT_CHANGED_POST_3: Site = Site {
+            rva: 0xe034f6,
+            original: &[],
+            within: None,
+            target: 0x99a3f0,
+            kind: SiteKind::Call,
+            modrm: 0x00,
+        };
+        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 14..14)
+        pub const BUILD_PLOT_CHANGED_POST_4_E03509: Site = Site {
+            rva: 0xe03509,
+            original: &[],
+            within: None,
+            target: 0x99a3f0,
+            kind: SiteKind::Call,
+            modrm: 0x00,
+        };
+        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 15..15)
+        pub const PAID_BUILD_PLOT_CHANGED_POST_2_E035E4: Site = Site {
+            rva: 0xe035e4,
+            original: &[],
+            within: None,
+            target: 0x99a3f0,
+            kind: SiteKind::Call,
+            modrm: 0x00,
+        };
+        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 16..17)
+        pub const TRADE_COMPLETED_POST_2_11F94E8: Site = Site {
+            rva: 0x11f94e8,
+            original: &[],
+            within: None,
+            target: 0x99a3f0,
+            kind: SiteKind::Call,
+            modrm: 0x00,
+        };
+        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 18..18)
+        pub const PLAYER_OWNED_OBJECT_COLLECTED_RESOURCE_POST_2_11FCD15: Site = Site {
+            rva: 0x11fcd15,
+            original: &[],
+            within: None,
+            target: 0x99a3f0,
+            kind: SiteKind::Call,
+            modrm: 0x00,
+        };
+    }
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: U::NavHelperGeneratedEvent (comment)
+        pub const NAV_HELPER_GENERATED_EVENT_VTABLE: Global = Global { rva: 0x2baf4c8 };
+        /// checked: U::NavHelperRegeneratedEvent (comment)
+        pub const NAV_HELPER_REGENERATED_EVENT_VTABLE: Global = Global { rva: 0x2baf570 };
+        /// checked: g_EventDeliveryListenerStackDepth + 0x800 entries (0x4008 bytes)
+        pub const LISTENER_STACK: Global = Global { rva: 0x38f0bb8 };
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: the event's header (vtable and two zeroed fields) before its own fields
+        pub const HEADER_SIZE: u32 = 0x18;
+        /// unverified: comment only: event ID changedhighwaysection
+        pub const CHANGED_HIGHWAY_SECTION: u32 = 0x4b;
+        /// unverified: comment only: event ID changedzone
+        pub const CHANGED_ZONE: u32 = 0x57;
+        /// unverified: the stance event type (comment only)
+        pub const TYPE_STANCE: u32 = 0x86;
+        /// unverified: GeneratePropsEvent's event number (comment)
+        pub const GENERATE_PROPS: u32 = 0xce;
+        /// unverified: comment only: GetUpEvent type tested by 99a210
+        pub const GET_UP: u32 = 0xcf;
+        /// unverified: event kind UpdateFlight cancels after a hit
+        pub const KIND_BULLET_CANCEL: u32 = 0xeb;
+        /// unverified: TriggerAnimationEvent's type, registered for every transition with triggers
+        pub const TYPE_TRIGGER_ANIMATION: u32 = 0x1fc;
+        /// unverified: U::UpdateEngineParametersEvent type id (comment only)
+        pub const TYPE_UPDATE_ENGINE_PARAMETERS: u32 = 0x20f;
+        /// unverified: comment only: build processor ship/station built events 0x39143e..0x391994 (not patched)
+        pub const BUILD_PROCESSOR_BUILT_POSTS: u32 = 0x39143e;
+        /// unverified: comment only: PlayerBuildTaskAdded post (not patched)
+        pub const PLAYER_BUILD_TASK_ADDED_POST: u32 = 0x439b52;
+        /// unverified: comment only: BuildCancelled post (not patched; also 0x43a545)
+        pub const BUILD_CANCELLED_POST: u32 = 0x43a533;
+        /// unverified: comment only: resource collection post (not patched)
+        pub const RESOURCE_COLLECTED_POST: u32 = 0xbf6fd4;
+        pub mod slot {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: dispatch to listener: slot 2 of X4's event classes; the name follows X4's symbol for it, what it hands the listener is not shown
+            pub const DISPATCH_TO_LISTENER: Slot = Slot(2);
+        }
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: event cancel (bullet, 0xeb) after a hit
+            pub const COMPONENT_CANCEL_EVENTS: Function =
+                Function::new(0x99aa90, 0x0, c"", c"event.component_cancel_events");
+        }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: pin from the first question to the end of the post, sha d7f8de2e0eb9fc66...
+            pub const BUILD_STARTED_POST_1: Function =
+                Function::new(0x38f6e9, 0x82, c"d7f8de2e0eb9fc66302593fb025f74a34cdec9de7573f7222f294f04afbe9a48", c"event.build_started_post_1");
+            /// unverified: pin from the first question to the end of the post, sha 33e05dabcf5b424c...
+            pub const STATION_BUILT_POST_1: Function =
+                Function::new(0x3920f3, 0x99, c"33e05dabcf5b424c97f68752499fdeb1b1734d0f8cddf6c4e9173bdfd49a159c", c"event.station_built_post_1");
+            /// unverified: pin from the first question to the end of the post, sha ca9843cad2507c71...
+            pub const BUILD_FINISHED_COMPONENTS_POST_1: Function =
+                Function::new(0x3977d7, 0x94, c"ca9843cad2507c716bbf3c776c558f201a830256b175a7bb6226b2084f50d145", c"event.build_finished_components_post_1");
+            /// unverified: pin from the first question to the end of the post, sha 9bcbf220ed4e7ba7...
+            pub const TRADE_COMPLETED_POST_1: Function =
+                Function::new(0x40da5d, 0x74, c"9bcbf220ed4e7ba760224cec7dd7202b9cce60180ce426e240855f7f724f5f93", c"event.trade_completed_post_1");
+            /// unverified: pin from the first question to the end of the post, sha e3a063e37b515b95...
+            pub const PLAYER_OWNED_OBJECT_DROPPED_OBJECT_POST_1: Function =
+                Function::new(0x5251ce, 0x12f, c"e3a063e37b515b95e20117cd3fa5cc0212ffbc8b4f3f2b01057128d9331bb8de", c"event.player_owned_object_dropped_object_post_1");
+            /// unverified: pin from the first question to the end of the post, sha 3fc90474303e20a7...
+            pub const PLAYER_OWNED_OBJECT_KILLED_OBJECT_POST_1: Function =
+                Function::new(0x6cf616, 0x93, c"3fc90474303e20a7c7a7fe88d4ac3fff5531bd9c0a90151f5c684509d4191680", c"event.player_owned_object_killed_object_post_1");
+            /// unverified: pin from the first question to the end of the post, sha 40d734e73f13c81d...
+            pub const PLAYER_OWNED_OBJECT_KILLED_POST_1: Function =
+                Function::new(0x6cf6af, 0x86, c"40d734e73f13c81dba4074639aa455de558736ac7cffb140533e2f6b881b7aa5", c"event.player_owned_object_killed_post_1");
+            /// unverified: pin from the first question to the end of the post, sha 0d551a55f3fc9601...
+            pub const BUILD_PLOT_CHANGED_POST_1: Function =
+                Function::new(0x7fe070, 0xd8, c"0d551a55f3fc9601547693d7c7efad1acd9bf23eb77272b07d0a2cb1ebec401d", c"event.build_plot_changed_post_1");
+            /// unverified: pin from the first question to the end of the post, sha 7cfbe612db258949...
+            pub const BUILD_PLOT_CHANGED_POST_2: Function =
+                Function::new(0x7fe721, 0xdd, c"7cfbe612db258949045bbc6345e71a78978462b4c30fabcae9254bf59e532ca1", c"event.build_plot_changed_post_2");
+            /// unverified: pin from the first question to the end of the post, sha 41e95ebdbfb3acc9...
+            pub const PAID_BUILD_PLOT_CHANGED_POST_1: Function =
+                Function::new(0x7fead9, 0xbb, c"41e95ebdbfb3acc94f43d1440f6dc98a939acc4f104ee3dfc5b8c95d52cf6a2a", c"event.paid_build_plot_changed_post_1");
+            /// unverified: pin from the first question to the end of the post, sha e8433d768c200164...
+            pub const BOMB_ATTACHED_POST_1: Function =
+                Function::new(0x847b70, 0x91, c"e8433d768c200164dfa05512cebe98854c32f5d708bde28acdee52029d4b4b91", c"event.bomb_attached_post_1");
+            /// unverified: pin from the first question to the end of the post, sha ad8d3780cd988702...
+            pub const PLAYER_OWNED_OBJECT_COLLECTED_RESOURCE_POST_1: Function =
+                Function::new(0xbbcdf1, 0xa1, c"ad8d3780cd98870227803ea45b781fdcc4e47dde2d7a428058263e19f3291e9e", c"event.player_owned_object_collected_resource_post_1");
+            /// unverified: pin from the first question to the end of the post, sha 7bc3b9b237c9ab85...
+            pub const BUILD_PLOT_CHANGED_POST_4: Function =
+                Function::new(0xe0344a, 0xc4, c"7bc3b9b237c9ab854b6a32f1ea5830bbe8307977c87e581537653db3331fb208", c"event.build_plot_changed_post_4");
+            /// unverified: pin from the first question to the end of the post, sha fd5dce2772a951de...
+            pub const PAID_BUILD_PLOT_CHANGED_POST_2: Function =
+                Function::new(0xe03548, 0xa1, c"fd5dce2772a951de91818b0d34206b523da9e1550372b279863868c408c3c972", c"event.paid_build_plot_changed_post_2");
+            /// unverified: pin from the first question to the end of the post, sha 446fac334c0c72fa...
+            pub const TRADE_COMPLETED_POST_2: Function =
+                Function::new(0x11f9471, 0x7c, c"446fac334c0c72fae8283c9259cdc0948b31cf41e6f620577063e93ed4637f21", c"event.trade_completed_post_2");
+            /// unverified: pin from the first question to the end of the post, sha 362280c06ca53522...
+            pub const PLAYER_OWNED_OBJECT_COLLECTED_RESOURCE_POST_2: Function =
+                Function::new(0x11fcc7b, 0x9f, c"362280c06ca535228da1dcc646cead4c0c1042b161edcec19a5529ce4c36054b", c"event.player_owned_object_collected_resource_post_2");
+        }
+        pub mod site {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: question site of BuildStartedEvent: 5-byte call 0xf08b0 (is player-owned) -> call stub
+            pub const BUILD_STARTED_OWNER_QUESTION_1: Site = Site {
+                rva: 0x38f6e9,
+                original: &[],
+                within: None,
+                target: 0xf08b0,
+                kind: SiteKind::Call,
+                modrm: 0x00,
+            };
+            /// unverified: question site of BuildStartedEvent: 5-byte call 0xf08b0 (is player-owned) -> call stub
+            pub const BUILD_STARTED_OWNER_QUESTION_2: Site = Site {
+                rva: 0x38f6fe,
+                original: &[],
+                within: None,
+                target: 0xf08b0,
+                kind: SiteKind::Call,
+                modrm: 0x00,
+            };
+            /// unverified: question site of StationBuiltEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
+            pub const STATION_BUILT_OWNER_QUESTION_1: Site = Site {
+                rva: 0x3920f3,
+                original: &[],
+                within: None,
+                target: 0x0,
+                kind: SiteKind::Other,
+                modrm: 0x00,
+            };
+            /// unverified: question site of BuildFinishedComponentsEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
+            pub const BUILD_FINISHED_COMPONENTS_OWNER_QUESTION_1: Site = Site {
+                rva: 0x3977d7,
+                original: &[],
+                within: None,
+                target: 0x0,
+                kind: SiteKind::Other,
+                modrm: 0x00,
+            };
+            /// unverified: question site of TradeCompletedEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
+            pub const TRADE_COMPLETED_OWNER_QUESTION_1: Site = Site {
+                rva: 0x40da5d,
+                original: &[],
+                within: None,
+                target: 0x0,
+                kind: SiteKind::Other,
+                modrm: 0x00,
+            };
+            /// unverified: question site of TradeCompletedEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
+            pub const TRADE_COMPLETED_OWNER_QUESTION_2: Site = Site {
+                rva: 0x40da72,
+                original: &[],
+                within: None,
+                target: 0x0,
+                kind: SiteKind::Other,
+                modrm: 0x00,
+            };
+            /// unverified: question site of PlayerOwnedObjectDroppedObjectEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
+            pub const PLAYER_OWNED_OBJECT_DROPPED_OBJECT_OWNER_QUESTION_1: Site = Site {
+                rva: 0x5251ce,
+                original: &[],
+                within: None,
+                target: 0x0,
+                kind: SiteKind::Other,
+                modrm: 0x00,
+            };
+            /// unverified: question site of PlayerOwnedObjectKilledObjectEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
+            pub const PLAYER_OWNED_OBJECT_KILLED_OBJECT_OWNER_QUESTION_1: Site = Site {
+                rva: 0x6cf616,
+                original: &[],
+                within: None,
+                target: 0x0,
+                kind: SiteKind::Other,
+                modrm: 0x00,
+            };
+            /// unverified: question site of PlayerOwnedObjectKilledEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
+            pub const PLAYER_OWNED_OBJECT_KILLED_OWNER_QUESTION_1: Site = Site {
+                rva: 0x6cf6af,
+                original: &[],
+                within: None,
+                target: 0x0,
+                kind: SiteKind::Other,
+                modrm: 0x00,
+            };
+            /// unverified: question site of BuildPlotChangedEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
+            pub const BUILD_PLOT_CHANGED_OWNER_QUESTION_1: Site = Site {
+                rva: 0x7fe070,
+                original: &[],
+                within: None,
+                target: 0x0,
+                kind: SiteKind::Other,
+                modrm: 0x00,
+            };
+            /// unverified: question site of BuildPlotChangedEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
+            pub const BUILD_PLOT_CHANGED_OWNER_QUESTION_2: Site = Site {
+                rva: 0x7fe721,
+                original: &[],
+                within: None,
+                target: 0x0,
+                kind: SiteKind::Other,
+                modrm: 0x00,
+            };
+            /// unverified: question site of PaidBuildPlotChangedEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop; records only (a help hint of this client follows)
+            pub const PAID_BUILD_PLOT_CHANGED_OWNER_QUESTION_1: Site = Site {
+                rva: 0x7fead9,
+                original: &[],
+                within: None,
+                target: 0x0,
+                kind: SiteKind::Other,
+                modrm: 0x00,
+            };
+            /// unverified: question site of BombAttachedEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
+            pub const BOMB_ATTACHED_OWNER_QUESTION_1: Site = Site {
+                rva: 0x847b70,
+                original: &[],
+                within: None,
+                target: 0x0,
+                kind: SiteKind::Other,
+                modrm: 0x00,
+            };
+            /// unverified: question site of PlayerOwnedObjectCollectedResourceEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
+            pub const PLAYER_OWNED_OBJECT_COLLECTED_RESOURCE_OWNER_QUESTION_1: Site = Site {
+                rva: 0xbbcdf1,
+                original: &[],
+                within: None,
+                target: 0x0,
+                kind: SiteKind::Other,
+                modrm: 0x00,
+            };
+            /// unverified: question site of BuildPlotChangedEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
+            pub const BUILD_PLOT_CHANGED_OWNER_QUESTION_3: Site = Site {
+                rva: 0xe0344a,
+                original: &[],
+                within: None,
+                target: 0x0,
+                kind: SiteKind::Other,
+                modrm: 0x00,
+            };
+            /// unverified: question site of PaidBuildPlotChangedEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
+            pub const PAID_BUILD_PLOT_CHANGED_OWNER_QUESTION_2: Site = Site {
+                rva: 0xe03548,
+                original: &[],
+                within: None,
+                target: 0x0,
+                kind: SiteKind::Other,
+                modrm: 0x00,
+            };
+            /// unverified: question site of TradeCompletedEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
+            pub const TRADE_COMPLETED_OWNER_QUESTION_3: Site = Site {
+                rva: 0x11f9471,
+                original: &[],
+                within: None,
+                target: 0x0,
+                kind: SiteKind::Other,
+                modrm: 0x00,
+            };
+            /// unverified: question site of TradeCompletedEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
+            pub const TRADE_COMPLETED_OWNER_QUESTION_4: Site = Site {
+                rva: 0x11f9486,
+                original: &[],
+                within: None,
+                target: 0x0,
+                kind: SiteKind::Other,
+                modrm: 0x00,
+            };
+            /// unverified: question site of PlayerOwnedObjectCollectedResourceEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
+            pub const PLAYER_OWNED_OBJECT_COLLECTED_RESOURCE_OWNER_QUESTION_2: Site = Site {
+                rva: 0x11fcc7b,
+                original: &[],
+                within: None,
+                target: 0x0,
+                kind: SiteKind::Other,
+                modrm: 0x00,
+            };
+        }
+    }
+}
+
+pub mod player {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// checked: universe player +0x308: begin of the controlled-object vector
+    pub const CONTROLLED_OBJECTS: usize = 0x308;
+    /// checked: universe player +0x310: end of the controlled-object vector
+    pub const CONTROLLED_OBJECTS_END: usize = 0x310;
+    /// checked: Player +0x398: its inventory (a ware map)
+    pub const INVENTORY: usize = 0x398;
+    /// checked: the Player's own camera (NULL: its first connect makes one)
+    pub const CAMERA: usize = 0x4e8;
+    /// checked: a player's word a rebuilt player starts at its default (a flag at +0x6a0c); carried to a joiner
+    pub const WORD_6A08: usize = 0x6a08;
+    /// checked: byte: the eject holds one controls deactivation
+    pub const EJECT_LOCK: usize = 0x6a0e;
+    /// audited: the ID of the ship the player last controlled
+    pub const LAST_CONTROLLED_SHIP_ID: usize = 0x6a30;
+    /// checked: Player +0x6a38: the bomb ware chosen last
+    pub const BOMB_CHOSEN: usize = 0x6a38;
+    /// checked: the player's bomb list (comment only)
+    pub const BOMBS: usize = 0x6a40;
+    /// checked: Player +0x6a58: the suit's primary weapon groups (vectors of macro pointers, 24 bytes a group)
+    pub const SUIT_WEAPONS_PRIMARY: usize = 0x6a58;
+    /// checked: Player +0x6a70: the suit's secondary weapon groups
+    pub const SUIT_WEAPONS_SECONDARY: usize = 0x6a70;
+    /// checked: Player +0x6a88: the active primary group
+    pub const SUIT_ACTIVE_PRIMARY: usize = 0x6a88;
+    /// checked: Player +0x6a8c: the active secondary group
+    pub const SUIT_ACTIVE_SECONDARY: usize = 0x6a8c;
+    /// checked: player +0x6aac..+0x6ab7: assist, suspended, override, axis, activity
+    pub const ASSIST_ACTIVITY: usize = 0x6aac;
+    /// checked: byte: the player's flight assist is suspended
+    pub const FLIGHT_ASSIST_SUSPENDED: usize = 0x6aad;
+    /// checked: int: the player's activity (travel, scan, long-range scan, SETA; 0 none)
+    pub const ACTIVITY: usize = 0x6ab4;
+    /// checked: the player's control position
+    pub const CONTROL_POSITION: usize = 0x6ab8;
+    /// checked: paint theme; +0x6bc0 the last valid; region 'themes' (0x20 bytes) at line 89
+    pub const PAINT_THEME: usize = 0x6bb8;
+    /// checked: the last valid paint theme (comment; inside the themes region)
+    pub const PAINT_THEME_LAST_VALID: usize = 0x6bc0;
+    /// checked: clothing theme (inside the themes region)
+    pub const CLOTHING_THEME: usize = 0x6bc8;
+    /// checked: the last valid clothing theme (inside the themes region)
+    pub const CLOTHING_THEME_LAST_VALID: usize = 0x6bd0;
+    /// checked: Player +0x6be0: the cursor ray's pick (0x717ed0's raycast), same layout
+    pub const CURSOR_PICK: usize = 0x6be0;
+    /// checked: player +0x6c00..+0x6d37: camera pick, aim, picked component (717ed0 every frame)
+    pub const CAMERA_PICK: usize = 0x6c00;
+    /// checked: comment only: the player's click pick record
+    pub const CLICK_PICK: usize = 0x6c20;
+    /// checked: Player +0x6c60: the camera pick block (0x40 bytes: point, vector +0x10, distance +0x20, component +0x28)
+    pub const PICK_POINT: usize = 0x6c60;
+    /// checked: float: the camera pick's distance (<0 none)
+    pub const PICK_DISTANCE: usize = 0x6c80;
+    /// checked: the camera pick's component
+    pub const PICK_COMPONENT: usize = 0x6c88;
+    /// checked: the pick record's element (comment only)
+    pub const PICK_ELEMENT: usize = 0x6c90;
+    /// checked: a player's time, -1.0 on a new player; carried to a joiner
+    pub const TIME_6E48: usize = 0x6e48;
+    /// checked: a player's second time, -1.0 on a new player; carried to a joiner
+    pub const TIME_6E50: usize = 0x6e50;
+    /// checked: start of the blueprints and research vectors (48 bytes, exchanged whole)
+    pub const BLUEPRINTS: usize = 0x7320;
+    /// checked: research vector {begin,end,capacity}
+    pub const RESEARCH: usize = 0x7338;
+    /// checked: ControlPanelHackMemory (comment only)
+    pub const CONTROL_PANEL_HACK_MEMORY: usize = 0x883b0;
+    /// checked: the player's offer memory (an object with its own vtable)
+    pub const OFFER_MEMORY: usize = 0x890a0;
+    /// audited: hazard check deadline (real time)
+    pub const HAZARD_CHECK_DUE: usize = 0x8a4e0;
+    /// audited: warning click deadline (real time)
+    pub const HAZARD_CLICK_DUE: usize = 0x8a4e8;
+    /// audited: click interval of the last check, -1.0 outside warning distance
+    pub const HAZARD_CLICK_INTERVAL: usize = 0x8a4f0;
+    /// audited: the region music hold
+    pub const REGION_MUSIC_HOLD: usize = 0x8a4f8;
+    /// checked: Player +0x8a538: fleet rebuild deadline (double, game time)
+    pub const FLEET_REBUILD_DUE: usize = 0x8a538;
+    /// checked: Player +0x8a540: the autopilot failure deadline (double; restored by the save import)
+    pub const AUTOPILOT_FAILURE_DUE: usize = 0x8a540;
+    /// checked: player +0x8a550: trigger history bits
+    pub const FIRE_HISTORY: usize = 0x8a550;
+    /// checked: player +0x8a558: last trigger time (double)
+    pub const FIRE_TIME: usize = 0x8a558;
+    /// checked: SCL_RESOURCE: what a charge needs before it starts (non-null)
+    pub const LRS_RESOURCE: usize = 0x8a648;
+    /// checked: SCL_CHARGING: byte, a charge runs (the indicator draws only then)
+    pub const LRS_CHARGING: usize = 0x8a660;
+    /// checked: SCM_TARGET: the scanned component, 0 when no scan runs
+    pub const SCAN_TARGET: usize = 0x8a668;
+    /// checked: SCL_POWER: float, the charge's power; scan_mode keeps the deep scan's progress in the same field
+    pub const SCAN_PROGRESS: usize = 0x8a678;
+    /// checked: SCM_LEVEL: the level the finish discovers the target at
+    pub const SCAN_LEVEL: usize = 0x8a67c;
+    /// checked: SCM_GRACE: double, the time the scan is lost at while off target, -1 on target
+    pub const SCAN_GRACE_UNTIL: usize = 0x8a680;
+    /// checked: the HUD's three-colour scan state, left at its start value (comment only)
+    pub const SCAN_HUD_STATE: usize = 0x8a688;
+    /// checked: byte: the container magnet flag (tested at 0x713248 before the pull 0x735e80)
+    pub const LOOT_MAGNET: usize = 0x8a68c;
+    /// checked: the magnet's loop sound (nonzero while it plays)
+    pub const LOOT_MAGNET_SOUND: usize = 0x8a690;
+    /// checked: comment only: the player's list of interactable containers
+    pub const INTERACTABLES: usize = 0x8a698;
+    /// checked: setting: global loadout level (float bits)
+    pub const GLOBAL_LOADOUT_LEVEL: usize = 0x8a6a8;
+    /// checked: byte: ships wait for the player; +0x8a6b5 taxi waits; region 'waits' at line 91
+    pub const SHIPS_WAIT: usize = 0x8a6b4;
+    /// checked: byte: taxis wait (inside the waits region)
+    pub const TAXI_WAITS: usize = 0x8a6b5;
+    /// checked: vector of ware pointers (4 inline, capacity +0x20, size +0x28); region at line 92
+    pub const ILLEGAL_WARES: usize = 0x8a6d0;
+    /// checked: setting byte: trade loop cargo reservation
+    pub const TRADE_LOOP_CARGO_RESERVATION: usize = 0x8a720;
+    /// checked: per-ship overrides (comment only)
+    pub const TRADE_LOOP_CARGO_RESERVATION_OVERRIDES: usize = 0x8a730;
+    /// checked: U::Player +0x8a780: the last chosen cover faction
+    pub const LAST_COVER_FACTION: usize = 0x8a780;
+    pub mod slot {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: U::Player vtable slot 9 (0x7046e0): the player killed
+        pub const KILLED_VSLOT: Slot = Slot(9);
+        /// checked: Player slot 217, the load path that makes a head (comment only)
+        pub const LOAD: Slot = Slot(217);
+        /// checked: draw indicators then base: slot 695 of Player (value is the slot index); Shows helper calls then base. That the helpers draw an indicator is from our note.
+        pub const DRAW_INDICATORS_THEN_BASE: Slot = Slot(695);
+        /// checked: player vtable byte offset: controls something (with 0: yes)
+        pub const CONTROLS_VSLOT: Slot = Slot(906);
+    }
+    pub mod function {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: pin of the conditions, whole
+        pub const CHECK_CAN_ACTIVATE_SETA: Function =
+            Function::new(0x72ced0, 0x368, c"2698e016ce86a0f7f82c29bac0bc95e0579898445544c94b3f2cf8ff8f13b130", c"player.check_can_activate_seta");
+        /// checked: pin of the cancel, whole
+        pub const CANCEL_SETA: Function =
+            Function::new(0x72d870, 0x246, c"be7af8ed45c41757b6e01c7b498c2cd6307f6ee3976349f654750bc6b10ccc41", c"player.cancel_seta");
+        /// checked: U::Player::GetOccupiedShip (player, out); pinned 0x111 bytes (our name was occupied_ship)
+        pub const GET_OCCUPIED_SHIP: Function =
+            Function::new(0x55b150, 0x0, c"", c"player.get_occupied_ship");
+        /// checked: U::Player::ActivateSeta: the start of the ramp
+        pub const ACTIVATE_SETA: Function =
+            Function::new(0x72d240, 0x0, c"", c"player.activate_seta");
+        /// checked: U::Player::UpdateSetaRamp: X4's SETA step
+        pub const UPDATE_SETA_RAMP: Function =
+            Function::new(0x72dac0, 0x0, c"", c"player.update_seta_ramp");
+    }
+    pub mod site {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: the game over 0x5c3660: call of CancelSeta (reason 2), to our stub
+        pub const GAME_OVER_CANCEL_SETA_SITE: Site = Site {
+            rva: 0x5c36bc,
+            original: &[],
+            within: None,
+            target: 0x72d870,
+            kind: SiteKind::Call,
+            modrm: 0x00,
+        };
+        /// checked: the activity setter 0x710ed0 entering SETA: call of ActivateSeta, to our stub
+        pub const SET_ACTIVITY_ACTIVATE_SETA_SITE: Site = Site {
+            rva: 0x7111d1,
+            original: &[],
+            within: Some(&crate::generated::player::proposed::function::SET_ACTIVITY),
+            target: 0x72d240,
+            kind: SiteKind::Call,
+            modrm: 0x00,
+        };
+        /// checked: U::Player Move (vfunc674 +0x65): call of UpdateSetaRamp, to our stub
+        pub const MOVE_UPDATE_SETA_RAMP_SITE: Site = Site {
+            rva: 0x711445,
+            original: &[],
+            within: Some(&crate::generated::player::proposed::function::MOVE),
+            target: 0x72dac0,
+            kind: SiteKind::Call,
+            modrm: 0x00,
+        };
+        /// checked: call 0x99a3f0: the atmosphere signal's post (e8 rel32)
+        pub const ATMOSPHERE_SIGNAL_POST_CALL: Site = Site {
+            rva: 0x711bd4,
+            original: &[],
+            within: Some(&crate::generated::player::proposed::function::MOVE),
+            target: 0x99a3f0,
+            kind: SiteKind::Call,
+            modrm: 0x00,
+        };
+        /// checked: one of the routine's immediate posts on its player (SignalUnlock events; e8 rel32)
+        pub const SCAN_POST_1: Site = Site {
+            rva: 0x71d9d2,
+            original: &[],
+            within: Some(&crate::generated::player::proposed::function::SCAN_PROGRESS),
+            target: 0x99a3f0,
+            kind: SiteKind::Call,
+            modrm: 0x00,
+        };
+        /// checked: one of the routine's immediate posts on its player
+        pub const SCAN_POST_2: Site = Site {
+            rva: 0x71d9e8,
+            original: &[],
+            within: Some(&crate::generated::player::proposed::function::SCAN_PROGRESS),
+            target: 0x99a3f0,
+            kind: SiteKind::Call,
+            modrm: 0x00,
+        };
+        /// checked: one of the routine's immediate posts on its player
+        pub const SCAN_POST_3: Site = Site {
+            rva: 0x71db78,
+            original: &[],
+            within: Some(&crate::generated::player::proposed::function::SCAN_PROGRESS),
+            target: 0x99a3f0,
+            kind: SiteKind::Call,
+            modrm: 0x00,
+        };
+        /// checked: one of the routine's immediate posts on its player
+        pub const SCAN_POST_4: Site = Site {
+            rva: 0x71ed2a,
+            original: &[],
+            within: Some(&crate::generated::player::proposed::function::SCAN_PROGRESS),
+            target: 0x99a3f0,
+            kind: SiteKind::Call,
+            modrm: 0x00,
+        };
+        /// checked: one of the routine's immediate posts on its player
+        pub const SCAN_POST_5: Site = Site {
+            rva: 0x71efd7,
+            original: &[],
+            within: Some(&crate::generated::player::proposed::function::SCAN_PROGRESS),
+            target: 0x99a3f0,
+            kind: SiteKind::Call,
+            modrm: 0x00,
+        };
+        /// checked: the stock action handler 0xd86c80, STOP (0x7b): call of CancelSeta (reason 9), to our stub
+        pub const ACTION_STOP_CANCEL_SETA_SITE: Site = Site {
+            rva: 0xd86fb4,
+            original: &[],
+            within: Some(&crate::generated::player_controller::proposed::function::ACTION_HANDLER),
+            target: 0x72d870,
+            kind: SiteKind::Call,
+            modrm: 0x00,
+        };
+    }
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: U::Player vtable (1064 slots)
+        pub const VTABLE: Global = Global { rva: 0x2b329a8 };
+        /// checked: the string "playerGetUp"
+        pub const STRING_PLAYER_GET_UP: Global = Global { rva: 0x2b4a908 };
+        /// checked: "entering_hazardous_region" (its lea at 0x711ded)
+        pub const STRING_ENTERING_HAZARDOUS_REGION: Global = Global { rva: 0x2b4a9f0 };
+        /// checked: "entering_atmosphere" (its lea at 0x711b63)
+        pub const STRING_ENTERING_ATMOSPHERE: Global = Global { rva: 0x2b4aa10 };
+        /// checked: SCL_DURATION: float, the charge's drawn duration
+        pub const LRS_CHARGE_DURATION: Global = Global { rva: 0x2f4b6ac };
+        /// checked: SCL_START: double, the charge's start time, -1 while none runs
+        pub const LRS_CHARGE_START: Global = Global { rva: 0x2f4b6c0 };
+        /// audited: the runtime ID of the player's own ship while on autopilot (0 when off)
+        pub const AUTOPILOT_SHIP_ID: Global = Global { rva: 0x2f4b7d8 };
+        /// checked: byte: the undock routine's own 'requested'
+        pub const UNDOCK_CONTEXT_REQUESTED: Global = Global { rva: 0x38f0719 };
+        /// checked: four trigger bytes (primary 0x38f0728, secondary 0x38f072a)
+        pub const TRIGGERS: Global = Global { rva: 0x38f0728 };
+        /// checked: SCL_CAN_ARG: the pointer handed to the can test as its second argument
+        pub const LRS_CAN_ARGUMENT: Global = Global { rva: 0x38f0870 };
+        /// checked: int32: the pilot control position value (runtime)
+        pub const CONTROL_POSITION_PILOT: Global = Global { rva: 0x395cdb0 };
+        /// audited: byte: on a highway
+        pub const ON_HIGHWAY: Global = Global { rva: 0x6b661d0 };
+        /// checked: pointer; its +8 is written by the player init 6fa8e0
+        pub const RENDER_FLAG: Global = Global { rva: 0x6cf1580 };
+        /// checked: soft target manager (+0x40 target)
+        pub const SOFT_TARGET_MANAGER: Global = Global { rva: 0x6cf2210 };
+        /// checked: the control position value of a player that stands (written by 0x716e20)
+        pub const CONTROL_POSITION_NONE: Global = Global { rva: 0x6d113d0 };
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: SCL_SCAN: activity 2, the long-range scan mode
+        pub const ACTIVITY_LONG_RANGE_SCAN: u32 = 0x2;
+        /// unverified: SCM_SCAN: activity 3, the scan mode
+        pub const ACTIVITY_SCAN: u32 = 0x3;
+        /// unverified: activity value of SETA
+        pub const ACTIVITY_SETA: u32 = 0x4;
+        /// unverified: CheckCanActivateSeta reason: hit (danger)
+        pub const SETA_REASON_HIT: u32 = 0x7;
+        /// unverified: CheckCanActivateSeta reason: under fire (danger)
+        pub const SETA_REASON_UNDER_FIRE: u32 = 0xa;
+        /// unverified: bytes of the interactables list words (head, count)
+        pub const INTERACTABLES_SIZE: u32 = 0x10;
+        /// unverified: the expected code starts 0x18 bytes before each call
+        pub const FLUSH_CALL_LEAD: u32 = 0x18;
+        /// unverified: two {begin,end,capacity} vectors
+        pub const LIBRARY_SIZE: u32 = 0x30;
+        /// unverified: bytes of that block
+        pub const CONSTRUCTOR_FIRST_DEADLINE_BLOCK_SIZE: u32 = 0x37;
+        /// unverified: research entry size, the ware first
+        pub const RESEARCH_ENTRY_SIZE: u32 = 0x38;
+        /// unverified: bytes of the pick block
+        pub const CAMERA_PICK_SIZE: u32 = 0x40;
+        /// unverified: match speed state 0x5b (comment only)
+        pub const STATE_MATCH_SPEED: u32 = 0x5b;
+        /// unverified: the pinned prologue through mov r15,rcx (0x711442)
+        pub const MOVE_HEAD_SIZE: u32 = 0x65;
+        /// unverified: bytes of that block
+        pub const MOVE_FLEET_REBUILD_BLOCK_SIZE: u32 = 0xb9;
+        /// unverified: the combat music's last pick (written at 0x70d17a, read at 0x70d18a)
+        pub const COMBAT_MUSIC_PICK: usize = 0x6998;
+        /// unverified: first person controls started (70ecf0 / 70ed50)
+        pub const FIRST_PERSON_CONTROLS: usize = 0x6a0d;
+        /// unverified: byte: the player's yaw / roll axis toggle
+        pub const STEERING_AXIS_TOGGLE: usize = 0x6ab0;
+        /// unverified: Player +0x6dd0: the soft target's UniverseID
+        pub const SOFT_TARGET: usize = 0x6dd0;
+        /// unverified: player +0x6e20: shoot flag
+        pub const BYTE_6E20: usize = 0x6e20;
+        /// unverified: global loadout quantity (float): never initialised by X4, stays X4's (comment only)
+        pub const GLOBAL_LOADOUT_QUANTITY: usize = 0x8a6ac;
+        /// unverified: global loadout quality (float): stays X4's (comment only)
+        pub const GLOBAL_LOADOUT_QUALITY: usize = 0x8a6b0;
+        /// unverified: return of vfunc587's music call, mode 4, the interior edge's reset (call at 0x702c2c); pinned call
+        pub const INTERIOR_RESET_MUSIC_RETURN_SITE: u32 = 0x702c31;
+        /// unverified: return of vfunc113's music call, mode 2 (call at 0x703e3e); pinned call
+        pub const HANDLE_EVENT_SPACE_MUSIC_RETURN_SITE: u32 = 0x703e43;
+        /// unverified: U::Player::vfunc93's menu call return (a docked ship's seat)
+        pub const DOCKED_SEAT_MENU_RETURN: u32 = 0x705292;
+        /// unverified: the readout's call of the request, across two 16-byte blocks (comment only)
+        pub const TARGET_READOUT_REQUEST_CALL_SITE: u32 = 0x705e7c;
+        /// unverified: vfunc212 (CutsceneStartedEvent): the camera's collision sphere (route view)
+        pub const CUTSCENE_STARTED_SPHERE_RETURN: u32 = 0x70608e;
+        /// unverified: vfunc217 (PlayerCameraModeChangedEvent): the camera's collision sphere (route view)
+        pub const CAMERA_MODE_CHANGED_SPHERE_RETURN: u32 = 0x706261;
+        /// unverified: return address of that call (rax overwritten next)
+        pub const ENEMY_WARNING_SOUND_RETURN: u32 = 0x707b6d;
+        /// unverified: return of the fight-music edge's music call, mode 8 (in 0x70d070, call at 0x70d099); pinned call
+        pub const FIGHT_MUSIC_START_RETURN_SITE: u32 = 0x70d09e;
+        /// unverified: return of the combat music step's call (in 0x70d0e0, call at 0x70d1b2); pinned call
+        pub const COMBAT_MUSIC_STEP_RETURN_SITE: u32 = 0x70d1b7;
+        /// unverified: return of the fight-music edge's music call, mode 6 (in 0x70d210, call at 0x70d239); pinned call
+        pub const FIGHT_MUSIC_END_RETURN_SITE: u32 = 0x70d23e;
+        /// unverified: return of the combat check's first music call (call at 0x70d9fe); pinned call
+        pub const CHECK_COMBAT_MUSIC_RETURN_SITE: u32 = 0x70da03;
+        /// unverified: return of the combat check's second music call (call at 0x70db20); pinned call
+        pub const CHECK_COMBAT_MUSIC_SECOND_RETURN_SITE: u32 = 0x70db25;
+        /// unverified: end of 0x70dc50's return-address range
+        pub const SEAT_HELPER_END: u32 = 0x70e0e1;
+        /// unverified: the eject's lea r8 of the equipment filter (rel32 at +3, 7 bytes)
+        pub const EJECT_EQUIPMENT_FILTER_LEA: u32 = 0x70f80e;
+        /// unverified: the eject's mov ecx of the bomb tag id (rel32 at +2, 6 bytes)
+        pub const EJECT_BOMB_TAG_LOAD: u32 = 0x70f835;
+        /// unverified: the eject's mov rcx of the empty connection's macro holder (rel32 at +3, 7 bytes)
+        pub const EJECT_EMPTY_MACRO_LOAD: u32 = 0x70f888;
+        /// unverified: the eject's lea r9 of the weapon walk's mask (rel32 at +3, 7 bytes)
+        pub const EJECT_WEAPON_MASK_LEA: u32 = 0x70fd98;
+        /// unverified: return address of the eject's fade call (at 0x7100ae)
+        pub const EJECT_FADE_RETURN: u32 = 0x7100b3;
+        /// unverified: return address of the suited entry's fade call (at 0x71050d)
+        pub const ENTER_SHIP_FADE_RETURN: u32 = 0x710512;
+        /// unverified: the setter's ChangedPlayerActivityEvent post (comment only)
+        pub const SET_ACTIVITY_EVENT_POST: u32 = 0x7113a3;
+        /// unverified: U::Player vfunc674: query sphere +0x8a520 (route view)
+        pub const SCAN_SPHERE_FIRST_RETURN: u32 = 0x711ab6;
+        /// unverified: lea of the atmosphere signal's name (checked)
+        pub const ATMOSPHERE_SIGNAL_NAME_LEA: u32 = 0x711b63;
+        /// unverified: U::Player vfunc674: query sphere +0x8a528 (route view)
+        pub const SCAN_SPHERE_SECOND_RETURN: u32 = 0x711bf9;
+        /// unverified: lea of the hazard signal's name (checked)
+        pub const HAZARD_SIGNAL_NAME_LEA: u32 = 0x711ded;
+        /// unverified: call 0x99a3f0: the hazard signal's post (resume address)
+        pub const HAZARD_SIGNAL_POST_CALL: u32 = 0x711e5e;
+        /// unverified: return of Player::Move's region ambience call, mode 0 (call at 0x711f1b); pinned call
+        pub const MOVE_AMBIENCE_RETURN_SITE: u32 = 0x711f20;
+        /// unverified: return of Player::Move's region ambience call, mode 1 (call at 0x711ff8); pinned call
+        pub const MOVE_AMBIENCE_SECOND_RETURN_SITE: u32 = 0x711ffd;
+        /// unverified: comment only: the flight control byte test the docking part sits behind
+        pub const MOVE_FLIGHT_CONTROL_TEST: u32 = 0x712160;
+        /// unverified: SCM_BLOCK: U::Player::vfunc674 +0x1847, X4's per-frame scan progress up to 0x712f19; pinned, 0x2f2 bytes
+        pub const UPDATE_SCAN_BLOCK_SITE: u32 = 0x712c27;
+        /// unverified: target of the abort tests' jump (comment only)
+        pub const UPDATE_SCAN_AFTER_TESTS_SITE: u32 = 0x712c8c;
+        /// unverified: target of the body's jump (comment only)
+        pub const UPDATE_SCAN_AFTER_BODY_SITE: u32 = 0x712f15;
+        /// unverified: U::Player::vfunc674 +0x1b39: the per-frame power; pinned, 0x106 bytes, read only
+        pub const UPDATE_LRS_POWER_SITE: u32 = 0x712f19;
+        /// unverified: return of Player::Move's combat/interior edge call, mode 3 (call at 0x713182); pinned call
+        pub const MOVE_COMBAT_EDGE_RETURN_SITE: u32 = 0x713187;
+        /// unverified: return of Player::Move's combat/interior edge call, mode 4 (call at 0x7131be); pinned call
+        pub const MOVE_INTERIOR_EDGE_RETURN_SITE: u32 = 0x7131c3;
+        /// unverified: return address of the player update's fade (move out of an invalid character position, at 0x713c3f)
+        pub const UPDATE_FADE_RETURN: u32 = 0x713c44;
+        /// unverified: end of 0x716670's return-address range
+        pub const SEAT_END: u32 = 0x716d7b;
+        /// unverified: the stand-up 0x716e20: lea 'playerGetUp' ... call raise (pinned 0x33)
+        pub const STAND_UP_RAISE_GETUP_CHUNK: u32 = 0x717126;
+        /// unverified: (comment)
+        pub const STAND_UP_RAISE_SITE: u32 = 0x717154;
+        /// unverified: return address of that raise call
+        pub const STAND_UP_RETURN_RAISE: u32 = 0x717159;
+        /// unverified: inside 0x71b190 (+0xc6): the dock key's notice calls the action entry (comment only)
+        pub const DOCK_KEY_NOTICE_SITE: u32 = 0x71b256;
+        /// unverified: GET_UP case inside U::Player's action handler; posts GetUpEvent (comment only)
+        pub const HANDLE_ACTION_GET_UP_CASE: u32 = 0x71bd80;
+        /// unverified: the case's call of SetLootMagnet (e8, target checked)
+        pub const INPUT_STATE_HANDLER_SET_MAGNET_CALL: u32 = 0x71c7a4;
+        /// unverified: the case's call of the input feedback (e8, target checked)
+        pub const INPUT_STATE_HANDLER_FEEDBACK_CALL: u32 = 0x71c7d1;
+        /// unverified: comment only: one of four calls of the presence test (also 0x73a5e0, 0x73a7f3, 0x73a89c)
+        pub const UPDATE_TRIGGERS_PRESENCE_CALL_1: u32 = 0x73a4fe;
+        pub mod slot {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: on get up event: slot 537 of U::Player, called only from GetUpEvent::Dispatch; what it does with the event is not read here
+            pub const ON_GET_UP_EVENT: Slot = Slot(537);
+            /// unverified: U::Player slots 262 and 264 (comment only)
+            pub const ON_TRAVEL_MODE_EVENT: Slot = Slot(920576);
+            /// unverified: U::Player vtable slot 4 must be EventListener::OnEvent 0x998700
+            pub const VTABLE_ON_EVENT: Slot = Slot(5662009);
+            /// unverified: U::Player vtable 0x2b329a8 slot 24 (ChangeRoomEvent handler), swapped for the wrapper
+            pub const CHANGE_ROOM: Slot = Slot(5662029);
+        }
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: pin 105 bytes sha 95e840fa226e9185...
+            pub const ADD_RESEARCH: Function =
+                Function::new(0x154840, 0x69, c"95e840fa226e9185718ab74929238ce4730f16f86cd3aa0a200e45448e32cef3", c"player.add_research");
+            /// unverified: pin 0xaf2 bytes sha 640162bec27d8b86...
+            pub const CHANGE_PARENT: Function =
+                Function::new(0x702f40, 0xaf2, c"640162bec27d8b862203290b22a1738885db92be92bf6366752a3535f8a47045", c"player.change_parent");
+            /// unverified: literal 0x39-byte compare of the GetUpEvent handler (Player vfunc 537)
+            pub const HANDLE_GET_UP_EVENT: Function =
+                Function::new(0x706cc0, 0x39, c"4348afd1cc87ae418a286394a41325b058e4cb045d8a1110274e125998802718", c"player.handle_get_up_event");
+            /// unverified: pin 0x5c bytes sha b73bbad5c0fa74dd...
+            pub const FIRST_PERSON_UI_ON: Function =
+                Function::new(0x70ecf0, 0x5c, c"b73bbad5c0fa74dd629c48048d0cf3b905d03b7bee3781e1506da882143c869e", c"player.first_person_ui_on");
+            /// unverified: pin 0x181 bytes sha 842523e1e3d4c2f8...
+            pub const FIRST_PERSON_UI_OFF: Function =
+                Function::new(0x70ed50, 0x181, c"842523e1e3d4c2f8c72ade4a317af695befcc0fb48616e7d63aab6f20856a236", c"player.first_person_ui_off");
+            /// unverified: pin 0xa0 bytes sha 799f73503d197052...
+            pub const MAY_STAND_UP: Function =
+                Function::new(0x716d80, 0xa0, c"799f73503d1970523fe2e4f5e9d49765d5f064ee1075a5165a386c928d13d1db", c"player.may_stand_up");
+            /// unverified: pin 0x391 bytes sha 7d20eeec5b27c2a8...
+            pub const PLACE_AT_TAGGED_CONNECTION: Function =
+                Function::new(0x7176f0, 0x391, c"7d20eeec5b27c2a81840902abef34d6bd28c9023a91cd1ebab6c904c7b682d74", c"player.place_at_tagged_connection");
+            /// unverified: pin 0x668 bytes sha d3c3b97836592d28...
+            pub const MAKE_CAMERA: Function =
+                Function::new(0x71a560, 0x668, c"d3c3b97836592d28fd8172139f60804933003eabc690025ca0b3447845674e41", c"player.make_camera");
+            /// unverified: pin 104 bytes sha 420e6e51bc90fa8f...
+            pub const FIND_BLUEPRINT: Function =
+                Function::new(0x721c00, 0x68, c"420e6e51bc90fa8f65a227bcae486604fe824ecf7dfb5517f2952c761ccc9493", c"player.find_blueprint");
+            /// unverified: pin 80 bytes sha 2416b1251318405f...
+            pub const KNOWS_ITEM: Function =
+                Function::new(0x7224f0, 0x50, c"2416b1251318405fe1ad4d8fada62c2ddf03f8fa92b3d1bd5a2364fc92fb1caa", c"player.knows_item");
+            /// unverified: pin 0x137 bytes sha bd8d5b94cce1b917...
+            pub const UPDATE_UNDOCK_CONTEXT: Function =
+                Function::new(0x730df0, 0x137, c"bd8d5b94cce1b91758e02335d28d6f9d6aadc8cabe3e5531baa816feb36ae513", c"player.update_undock_context");
+            /// unverified: pin 0xb4 bytes sha a779d155c57a07c2...
+            pub const REQUEST_GET_UP_CONTEXT: Function =
+                Function::new(0x730f30, 0xb4, c"a779d155c57a07c21652fe22a79373471d06542cf41b872d10e99ade1baa9328", c"player.request_get_up_context");
+            /// unverified: pin 0x8e7 bytes sha 4093c861f4ca1ed1...
+            pub const UPDATE_TRIGGERS: Function =
+                Function::new(0x73a0f0, 0x8e7, c"4093c861f4ca1ed18c97b61590687c169b79f1d3a6d37b51ac5297c03c600e75", c"player.update_triggers");
+            /// unverified: pin 0x71 bytes: the singleton's FPC (class 0x16)
+            pub const IN_COCKPIT: Function =
+                Function::new(0x9fc670, 0x71, c"543cf545335045bfeaae3d2ff0613e2c38eba05eb8dcd6ab978177ab409c952e", c"player.in_cockpit");
+            /// unverified: pin, whole
+            pub const POST_ACTIVITY_CHARGED: Function =
+                Function::new(0x9fd530, 0x18d, c"1a55e8df7619b0e055287eee72b20f1f465d898dfc2d55da7f130d874ea4d819", c"player.post_activity_charged");
+            /// unverified: pin: seated = a control position or class 6 on the chain, sha bb97323466584f50...
+            pub const IS_SEATED: Function =
+                Function::new(0xd7d2e0, 0x84, c"bb97323466584f509d5a158283f79a6a71e421b05b9a6593f1ac88ea64d7c5be", c"player.is_seated");
+            /// unverified: ActivatePlayerControls (Lua export); pinned 0x42 bytes
+            pub const ACTIVATE_CONTROLS: Function =
+                Function::new(0x175a00, 0x0, c"", c"player.activate_controls");
+            /// unverified: DeactivatePlayerControls (Lua export); pinned 0x36 bytes
+            pub const DEACTIVATE_CONTROLS: Function =
+                Function::new(0x179760, 0x0, c"", c"player.deactivate_controls");
+            /// unverified: GetPlayerZoneID; pinned 0x69
+            pub const ZONE_ID: Function =
+                Function::new(0x1a4f90, 0x0, c"", c"player.zone_id");
+            /// unverified: comment only: GetUp export (docked menu's button)
+            pub const GET_UP_1ABA30: Function =
+                Function::new(0x1aba30, 0x0, c"", c"player.get_up_1aba30");
+            /// unverified: GetPlayerControlledShipID; pinned 0x24
+            pub const CONTROLLED_SHIP_ID: Function =
+                Function::new(0x1e9bd0, 0x0, c"", c"player.controlled_ship_id");
+            /// unverified: picks the strongest AmbientSoundField at the player's position (comment only)
+            pub const STRONGEST_AMBIENT_SOUND_FIELD: Function =
+                Function::new(0x3bd520, 0x0, c"", c"player.strongest_ambient_sound_field");
+            /// unverified: the player's ship (player, out); pinned 0x8e
+            pub const SHIP: Function =
+                Function::new(0x55aeb0, 0x0, c"", c"player.ship");
+            /// unverified: Player constructor; pinned 2085
+            pub const CONSTRUCT: Function =
+                Function::new(0x6fa0b0, 0x0, c"", c"player.construct");
+            /// unverified: Player init: singleton, RNG, contexts; pinned 2377
+            pub const INIT: Function =
+                Function::new(0x6fa8e0, 0x0, c"", c"player.init");
+            /// unverified: Player::vfunc578 (HelmetMovementController); pinned 401
+            pub const POST_INIT: Function =
+                Function::new(0x6fb230, 0x0, c"", c"player.post_init");
+            /// unverified: U::Player::vfunc587: the interior edge's reset (comment only)
+            pub const INTERIOR_RESET: Function =
+                Function::new(0x702b10, 0x0, c"", c"player.interior_reset");
+            /// unverified: (player, &entity): the player's speaker among its children; pinned, 0x163 bytes
+            pub const FIND_SPEAKER: Function =
+                Function::new(0x703ac0, 0x0, c"", c"player.find_speaker");
+            /// unverified: U::Player::vfunc113, an event on the player itself: the cluster music (comment only)
+            pub const HANDLE_OWN_EVENT: Function =
+                Function::new(0x703da0, 0x0, c"", c"player.handle_own_event");
+            /// unverified: U::Player::vfunc9: the player killed (Game Over); pinned 1343 bytes
+            pub const KILLED: Function =
+                Function::new(0x7046e0, 0x0, c"", c"player.killed");
+            /// unverified: U::Player::vfunc76: the teleport event (deletes the old controller, kills the old suit, TeleportSuccessfulEvent); pinned 1965 bytes
+            pub const ON_TELEPORT: Function =
+                Function::new(0x7052f0, 0x0, c"", c"player.on_teleport");
+            /// unverified: U::Player vfunc386: reads a new target's name aloud (comment only)
+            pub const TARGET_READOUT: Function =
+                Function::new(0x705b80, 0x0, c"", c"player.target_readout");
+            /// unverified: the enemywarning_nearby sound getter
+            pub const ENEMY_WARNING_NEARBY_SOUND: Function =
+                Function::new(0x707da0, 0x0, c"", c"player.enemy_warning_nearby_sound");
+            /// unverified: draws the charge ring in the player's render (comment only)
+            pub const DRAW_LRS_INDICATOR: Function =
+                Function::new(0x709120, 0x0, c"", c"player.draw_lrs_indicator");
+            /// unverified: U::Player slot 693, PlayerController poses (comment only)
+            pub const DRAW: Function =
+                Function::new(0x7099c0, 0x0, c"", c"player.draw");
+            /// unverified: sets +0x6bb8/+0x6bc0, repaints g_PlayerFaction's; pinned, 0x1ec bytes (line 125)
+            pub const SET_PAINT_THEME: Function =
+                Function::new(0x70a720, 0x0, c"", c"player.set_paint_theme");
+            /// unverified: sets +0x6bc8/+0x6bd0, re-dresses g_PlayerFaction's; pinned, 0xe2 bytes (line 126)
+            pub const SET_CLOTHING_THEME: Function =
+                Function::new(0x70a910, 0x0, c"", c"player.set_clothing_theme");
+            /// unverified: sets the sound manager's listener room from the camera anchor's room (player, 0); pinned 0x2ba
+            pub const SET_LISTENER_ROOM: Function =
+                Function::new(0x70bc10, 0x0, c"", c"player.set_listener_room");
+            /// unverified: fight music edge, mode 8 (comment only)
+            pub const FIGHT_MUSIC_START: Function =
+                Function::new(0x70d070, 0x0, c"", c"player.fight_music_start");
+            /// unverified: the combat check's music step (comment only)
+            pub const COMBAT_MUSIC_STEP: Function =
+                Function::new(0x70d0e0, 0x0, c"", c"player.combat_music_step");
+            /// unverified: fight music edge, mode 6 (comment only)
+            pub const FIGHT_MUSIC_END: Function =
+                Function::new(0x70d210, 0x0, c"", c"player.fight_music_end");
+            /// unverified: the combat check that drives combat music (comment only)
+            pub const CHECK_COMBAT: Function =
+                Function::new(0x70d280, 0x0, c"", c"player.check_combat");
+            /// unverified: the seating helper (a menu caller; ControlStartedEvent's builder)
+            pub const SEAT_HELPER: Function =
+                Function::new(0x70dc50, 0x0, c"", c"player.seat_helper");
+            /// unverified: first controlled is enclosing ship: slot 906 of Player; Shows the identity test. Class 0x70 is a Controllable (ship), per an atlas doc, not proven by this code alone.
+            pub const FIRST_CONTROLLED_IS_ENCLOSING_SHIP: Function =
+                Function::new(0x70e580, 0x0, c"", c"player.first_controlled_is_enclosing_ship");
+            /// unverified: posts FlightControlStarted on the player; pinned 0xe6
+            pub const POST_FLIGHT_STARTED: Function =
+                Function::new(0x70eb10, 0x0, c"", c"player.post_flight_started");
+            /// unverified: posts FlightControlStopped on the player; pinned 0xe6
+            pub const POST_FLIGHT_STOPPED: Function =
+                Function::new(0x70ec00, 0x0, c"", c"player.post_flight_stopped");
+            /// unverified: (player): a FirstPersonController unless the singleton has one
+            pub const MAKE_FPC_70EEE0: Function =
+                Function::new(0x70eee0, 0x0, c"", c"player.make_fpc_70eee0");
+            /// unverified: the eject: a spacesuit next to the ship with the player's equipment, then TeleportTo; pinned 5055 bytes, operands read
+            pub const EJECT: Function =
+                Function::new(0x70efd0, 0x0, c"", c"player.eject");
+            /// unverified: X4's entry of a suited player into a ship (player, suit, room, -, flag); pinned 0xf7
+            pub const ENTER_SHIP_FROM_SUIT: Function =
+                Function::new(0x710390, 0x0, c"", c"player.enter_ship_from_suit");
+            /// unverified: on the universe player's bomb list (comment only)
+            pub const TRIGGER_ALL_BOMBS: Function =
+                Function::new(0x710970, 0x0, c"", c"player.trigger_all_bombs");
+            /// unverified: the player's emergency eject is active (Player+0x6a90); pinned 60 bytes
+            pub const EMERGENCY_EJECT_ACTIVE: Function =
+                Function::new(0x710a90, 0x0, c"", c"player.emergency_eject_active");
+            /// unverified: sets the controller's assist (comment only)
+            pub const FLIGHT_ASSIST_CONTROLLER_ON: Function =
+                Function::new(0x710ad0, 0x0, c"", c"player.flight_assist_controller_on");
+            /// unverified: sets the controller's assist (comment only)
+            pub const FLIGHT_ASSIST_CONTROLLER_OFF: Function =
+                Function::new(0x710cb0, 0x0, c"", c"player.flight_assist_controller_off");
+            /// unverified: UI replay hook FlightAssistToggle (family flight); entry prefix 6 bytes hooked; pinned, 176 bytes
+            pub const TOGGLE_FLIGHT_ASSIST: Function =
+                Function::new(0x710d50, 0x0, c"", c"player.toggle_flight_assist");
+            /// unverified: the activity setter (player, activity); pinned, 1268 bytes
+            pub const SET_ACTIVITY: Function =
+                Function::new(0x710ed0, 0x0, c"", c"player.set_activity");
+            /// unverified: comment only: U::Player::Move (vtable slot 674)
+            pub const MOVE: Function =
+                Function::new(0x7113e0, 0x0, c"", c"player.move");
+            /// unverified: picks the target place (bridge transporter); no draw on this path; pinned 0xcbc
+            pub const TELEPORT_TARGET: Function =
+                Function::new(0x7143c0, 0x0, c"", c"player.teleport_target");
+            /// unverified: a player test force skips (comment only)
+            pub const TELEPORT_CHECK_SECOND: Function =
+                Function::new(0x715080, 0x0, c"", c"player.teleport_check_second");
+            /// unverified: (player, target, control position, 1): 1 = X4 may take the player there; pinned 0x176
+            pub const MAY_TELEPORT_TO: Function =
+                Function::new(0x715330, 0x0, c"", c"player.may_teleport_to");
+            /// unverified: Player::TeleportTo (stands the player on foot in a ship); pinned 4538 bytes
+            pub const TELEPORT_TO: Function =
+                Function::new(0x7154b0, 0x0, c"", c"player.teleport_to");
+            /// unverified: comment only: X4 seats its own player (calls 0x3d8420 with the player slot filter)
+            pub const CONNECT_TO_SEAT: Function =
+                Function::new(0x716670, 0x0, c"", c"player.connect_to_seat");
+            /// unverified: comment only: X4's stand-up (player, 1, 0)
+            pub const STAND_UP: Function =
+                Function::new(0x716e20, 0x0, c"", c"player.stand_up");
+            /// unverified: comment only: 7173f0 (seat reservation, UI anchor camera, chair posts)
+            pub const TAKE_SEAT_CONNECTION: Function =
+                Function::new(0x7173f0, 0x0, c"", c"player.take_seat_connection");
+            /// unverified: (player, target, flag): direct stand-up placement
+            pub const PLACE_AT_CONNECTION_717C30: Function =
+                Function::new(0x717c30, 0x0, c"", c"player.place_at_connection_717c30");
+            /// unverified: the camera pick: crosshair, what is under the cursor; writes the player's device block; pinned 0xe7e
+            pub const FRAME_PICK: Function =
+                Function::new(0x717ed0, 0x0, c"", c"player.frame_pick");
+            /// unverified: the click's pick: records for a click in the world (+0x6c40, +0x6cc0); pinned 0xa00
+            pub const CLICK_PICK: Function =
+                Function::new(0x718d50, 0x0, c"", c"player.click_pick");
+            /// unverified: the camera cursor ray point relative to a component; pinned 0x11e
+            pub const CAMERA_CURSOR_RAY: Function =
+                Function::new(0x719750, 0x0, c"", c"player.camera_cursor_ray");
+            /// unverified: hands a player member map's collected objects to the player (player, objects); reads the player unchecked at 0x719f77; pinned 0x272 bytes in the atlas
+            pub const HAND_OBJECTS: Function =
+                Function::new(0x719e90, 0x0, c"", c"player.hand_objects");
+            /// unverified: the player's camera change; makes a head (comment only)
+            pub const ON_CAMERA_CHANGE: Function =
+                Function::new(0x71abd0, 0x0, c"", c"player.on_camera_change");
+            /// unverified: the player's input-action handler (71bac0 runs it; UNDOCK on foot); pinned 0x525
+            pub const HANDLE_ACTION: Function =
+                Function::new(0x71b190, 0x0, c"", c"player.handle_action");
+            /// unverified: player entity registrations; pinned 1023
+            pub const REGISTER_INPUTS: Function =
+                Function::new(0x71b6c0, 0x0, c"", c"player.register_inputs");
+            /// unverified: U::Player's action handler, which both keys reach; pinned 0xb77 bytes
+            pub const INPUT_ACTION_HANDLER: Function =
+                Function::new(0x71bac0, 0x0, c"", c"player.input_action_handler");
+            /// unverified: the player's own input state handler (LOOTMAGNET case at 0x71c79e)
+            pub const INPUT_STATE_HANDLER: Function =
+                Function::new(0x71c640, 0x0, c"", c"player.input_state_handler");
+            /// unverified: player entity range handler
+            pub const ON_RANGE: Function =
+                Function::new(0x71ca10, 0x0, c"", c"player.on_range");
+            /// unverified: a player's scan and unlock progress (player, flag): six immediate posts; pinned 0x70 head, entry hooked
+            pub const SCAN_PROGRESS: Function =
+                Function::new(0x71cf10, 0x0, c"", c"player.scan_progress");
+            /// unverified: comment only: adds a blueprint
+            pub const ADD_BLUEPRINT: Function =
+                Function::new(0x720e30, 0x0, c"", c"player.add_blueprint");
+            /// unverified: comment only: research add calls the blueprint add
+            pub const ADD_RESEARCH_BLUEPRINTS: Function =
+                Function::new(0x7220f0, 0x0, c"", c"player.add_research_blueprints");
+            /// unverified: the hack itself on X4's player (comment only)
+            pub const HACK_CONTROL_PANEL: Function =
+                Function::new(0x72a150, 0x0, c"", c"player.hack_control_panel");
+            /// unverified: (player, entry, 1): adds to the offer memory and posts PlayerDiscoveredMissionOfferEvent; pinned only
+            pub const DISCOVER_MISSION_OFFER_72B060: Function =
+                Function::new(0x72b060, 0x0, c"", c"player.discover_mission_offer_72b060");
+            /// unverified: UI replay hook AutopilotStop (family autopilot); entry prefix 5 bytes hooked; pinned, 682 bytes
+            pub const STOP_AUTOPILOT: Function =
+                Function::new(0x72bb10, 0x0, c"", c"player.stop_autopilot");
+            /// unverified: X4's toggle (comment only)
+            pub const TOGGLE_AUTOPILOT: Function =
+                Function::new(0x72bdc0, 0x0, c"", c"player.toggle_autopilot");
+            /// unverified: UI replay hook AutopilotStart (family autopilot); entry prefix 7 bytes hooked; pinned, 2047 bytes
+            pub const START_AUTOPILOT: Function =
+                Function::new(0x72bf20, 0x0, c"", c"player.start_autopilot");
+            /// unverified: X4's SETA ramp down
+            pub const RAMP_DOWN_SETA: Function =
+                Function::new(0x72d5f0, 0x0, c"", c"player.ramp_down_seta");
+            /// unverified: UI replay hook QuickDock (family dock); entry prefix 5 bytes hooked; pinned, 1392 bytes
+            pub const QUICK_DOCK: Function =
+                Function::new(0x730ff0, 0x0, c"", c"player.quick_dock");
+            /// unverified: a docked player's step: for a spacesuit the entry 0x710390 (player); pinned 0x75 head
+            pub const DOCK_STEP: Function =
+                Function::new(0x731560, 0x0, c"", c"player.dock_step");
+            /// unverified: the charge's sound, a handle in the player (comment only)
+            pub const LRS_CHARGE_SOUND: Function =
+                Function::new(0x731730, 0x0, c"", c"player.lrs_charge_sound");
+            /// unverified: SCL_CAN: X4's can-scan-now test (player, arg); pinned, 0x90 bytes
+            pub const CAN_LONG_RANGE_SCAN: Function =
+                Function::new(0x731830, 0x0, c"", c"player.can_long_range_scan");
+            /// unverified: the charge's start on the press (start time, drawn duration, +0x8a660 = 1); pinned, 0x16d bytes
+            pub const START_LRS_CHARGE: Function =
+                Function::new(0x731a50, 0x0, c"", c"player.start_lrs_charge");
+            /// unverified: SCL_SEND: the scan itself (player), clears +0x8a660; pinned, 0x93 bytes
+            pub const SEND_LONG_RANGE_SCAN: Function =
+                Function::new(0x731bc0, 0x0, c"", c"player.send_long_range_scan");
+            /// unverified: SCM_CAN: can-scan test (player, target, force); pinned, 0x1a5 bytes
+            pub const CAN_START_SCAN: Function =
+                Function::new(0x734e50, 0x0, c"", c"player.can_start_scan");
+            /// unverified: U::Player's start (player, target, data, force) (comment only)
+            pub const START_SCAN: Function =
+                Function::new(0x735000, 0x0, c"", c"player.start_scan");
+            /// unverified: SCM_ABORT: pinned, 0x220 bytes
+            pub const ABORT_SCAN: Function =
+                Function::new(0x735330, 0x0, c"", c"player.abort_scan");
+            /// unverified: SCM_FINISH (player, target, level): discovers the target, posts Scan Finished; pinned, 0x32d bytes
+            pub const FINISH_SCAN: Function =
+                Function::new(0x735550, 0x0, c"", c"player.finish_scan");
+            /// unverified: SetLootMagnet(player, value): the flag and the loop sound; head pinned by bytes
+            pub const SET_LOOT_MAGNET: Function =
+                Function::new(0x735d80, 0x0, c"", c"player.set_loot_magnet");
+            /// unverified: comment only: keeps the interactables (containers near it at attention 9)
+            pub const REFRESH_INTERACTABLES: Function =
+                Function::new(0x739a80, 0x0, c"", c"player.refresh_interactables");
+            /// unverified: (_, entity, component, trigger): does this entity stand at the trigger
+            pub const TRIGGER_ENTITY_PRESENT_739E30: Function =
+                Function::new(0x739e30, 0x0, c"", c"player.trigger_entity_present_739e30");
+            /// unverified: comment only: one of the two transporter effects (also 0x73b390)
+            pub const START_TRANSPORTER_EFFECT: Function =
+                Function::new(0x73b410, 0x0, c"", c"player.start_transporter_effect");
+            /// unverified: DEPLOY_* key handler (comment only)
+            pub const DEPLOY_KEY: Function =
+                Function::new(0x73ff50, 0x0, c"", c"player.deploy_key");
+            /// unverified: (player, ship): the faction of the player's cover ability table for the ship; pinned 0x224 bytes
+            pub const COVER_ABILITY_FACTION: Function =
+                Function::new(0x741910, 0x0, c"", c"player.cover_ability_faction");
+            /// unverified: GetPlayerSpeed reads the controller's velocity (comment)
+            pub const GET_SPEED: Function =
+                Function::new(0x7463a0, 0x0, c"", c"player.get_speed");
+            /// unverified: allocates 0x8a7e0 bytes; pinned 27
+            pub const ALLOCATE: Function =
+                Function::new(0x879bc0, 0x0, c"", c"player.allocate");
+            /// unverified: the player's ship (class 0x49 ancestor); pinned 0xe9
+            pub const SHIP_OBJECT: Function =
+                Function::new(0x9f7860, 0x0, c"", c"player.ship_object");
+            /// unverified: the local player's occupied ship: universe +0x230 (or none) then U::Player::GetOccupiedShip 0x55b150 (rcx unused, out in rdx); pinned 0x4a bytes
+            pub const LOCAL_PLAYER_OCCUPIED_SHIP: Function =
+                Function::new(0x9f7b30, 0x0, c"", c"player.local_player_occupied_ship");
+            /// unverified: U::GetPlayerControlledShip: the object the universe's player controls; pinned 0x100 bytes
+            pub const CONTROLLED_OBJECT: Function =
+                Function::new(0x9f9250, 0x0, c"", c"player.controlled_object");
+            /// unverified: the listener's camera (MFS_LISTENER); pinned, 0xa7 bytes
+            pub const LISTENER_CAMERA: Function =
+                Function::new(0x9f9ee0, 0x0, c"", c"player.listener_camera");
+            /// unverified: deactivate_cinematic_camera: the post, then the UI's event (MFS_DEACTIVATE); pinned, 0x1a4 bytes
+            pub const DEACTIVATE_CINEMATIC_CAMERA: Function =
+                Function::new(0x9fbd40, 0x0, c"", c"player.deactivate_cinematic_camera");
+            /// unverified: X4's player's soft target (rcx unused, out in rdx): universe +0x230 -> +0x6dd0 ID -> registry; pinned 0x99 bytes
+            pub const SOFT_TARGET: Function =
+                Function::new(0x9fccd0, 0x0, c"", c"player.soft_target");
+            /// unverified: the player's soft target getter (ship, &out) (original target of call 35)
+            pub const GET_SOFT_TARGET: Function =
+                Function::new(0x9fcd70, 0x0, c"", c"player.get_soft_target");
+            /// unverified: start activity; pinned 521
+            pub const START_ACTIVITY: Function =
+                Function::new(0x9fd120, 0x0, c"", c"player.start_activity");
+            /// unverified: UI replay hook StopActivity (family travel); entry prefix 7 bytes hooked; pinned, 501 bytes
+            pub const STOP_ACTIVITY: Function =
+                Function::new(0x9fd330, 0x0, c"", c"player.stop_activity");
+            /// unverified: GetPlayerOccupiedShipID; pinned 0x4b
+            pub const OCCUPIED_SHIP_ID: Function =
+                Function::new(0xb05e30, 0x0, c"", c"player.occupied_ship_id");
+            /// unverified: IsFlightAssistActive; pinned 0x5b bytes
+            pub const IS_FLIGHT_ASSIST_ACTIVE: Function =
+                Function::new(0xb09880, 0x0, c"", c"player.is_flight_assist_active");
+        }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: pin 0xee bytes over GetUp (sha 660225ab26c7338f...)
+            pub const GET_UP: Function =
+                Function::new(0x1aba30, 0xee, c"660225ab26c7338fed04323a4aa29276d76ea24ba91b7f01a0340eb8424fafad", c"player.get_up");
+            /// unverified: pin 0x2d bytes sha b850380e6b515d82...
+            pub const SET_TAXI_WAITS_FOR_PLAYER: Function =
+                Function::new(0x1b9980, 0x2d, c"b850380e6b515d8290b448be2cc37683f34f2db1f2172d4a851f700e4ab39230", c"player.set_taxi_waits_for_player");
+            /// unverified: pin 0x2d bytes sha 4b29fe0d380c7717...
+            pub const SET_TRADE_LOOP_CARGO_RESERVATION: Function =
+                Function::new(0x1b99b0, 0x2d, c"4b29fe0d380c7717b3553f6b53b3a7713d241b7f41101fd1ec49ce0ee15bfa21", c"player.set_trade_loop_cargo_reservation");
+            /// unverified: pin 0x2c bytes sha 5b10946d5bb1cbeb...
+            pub const SET_GLOBAL_LOADOUT_LEVEL: Function =
+                Function::new(0x1dcf40, 0x2c, c"5b10946d5bb1cbebf98cd166aaa30e2d054f11130bfb517aff3d3888bb5cc56e", c"player.set_global_loadout_level");
+            /// unverified: pin 0x2d bytes sha b2cd532721ef3290...
+            pub const SET_SHIPS_WAIT_FOR_PLAYER: Function =
+                Function::new(0x1f0e70, 0x2d, c"b2cd532721ef3290ab8e471e5ad32bf68694f39976a7fe6b062843edd7cd4273", c"player.set_ships_wait_for_player");
+            /// unverified: the constructor -1.0 stores into +0x8a4d8..+0x8a4f8
+            pub const CONSTRUCT_HAZARD_STORES: Function =
+                Function::new(0x6fae1b, 0x26, c"03435aee53a1f81a10fa418ab7506f5e5cb8b6c0ab702033f9b7811b8ef0a57d", c"player.construct_hazard_stores");
+            /// unverified: Player constructor 0x6fa8e0: the first deadline (time + 10 + FloatState(10)), 0x37 bytes through 0x6fae99
+            pub const CONSTRUCTOR_FIRST_DEADLINE_BLOCK: Function =
+                Function::new(0x6fae62, 0x37, c"918a40513ded81b214601672393bfde048983e77cae1bd967e19d98ae5b89250", c"player.constructor_first_deadline_block");
+            /// unverified: pin 0x1a bytes: the teleport's seat passes instant 0
+            pub const TELEPORT_SEAT: Function =
+                Function::new(0x7055ea, 0x1a, c"84c01e697b334e4393034f7160f74f5a749bfc07d8699ab3ef1ac6f6dc2ea1e0", c"player.teleport_seat");
+            /// unverified: 0x59 bytes in vfunc76: TeleportSuccessfulEvent built
+            pub const TELEPORT_SUCCESSFUL_EVENT_BUILD_BLOCK: Function =
+                Function::new(0x7058e5, 0x59, c"291a315822eafec3fadbdf7260f766bca1244f2685bc5db797892c176d6b5fcf", c"player.teleport_successful_event_build_block");
+            /// unverified: 0x11 bytes in vfunc76: its post
+            pub const TELEPORT_SUCCESSFUL_EVENT_POST_BLOCK: Function =
+                Function::new(0x705a64, 0x11, c"643b0d3d441e87bb62301aa2a2da4b06ceb7aafd3388ef24713bcc54635b850a", c"player.teleport_successful_event_post_block");
+            /// unverified: 0x76 bytes in 0x70dc50: ControlStartedEvent built and posted
+            pub const CONTROL_STARTED_EVENT_BUILD_BLOCK: Function =
+                Function::new(0x70e033, 0x76, c"a14a1d34dc1275aed0164ad17a270f8e56dd2070ebaebed4b75a130d9c845ed6", c"player.control_started_event_build_block");
+            /// unverified: 0x76 bytes in 0x70e0f0: ControlStoppedEvent built and posted
+            pub const CONTROL_STOPPED_EVENT_BUILD_BLOCK: Function =
+                Function::new(0x70e4d5, 0x76, c"23b6a4808c652b33071e79b329e685aa4b2deac846ae2da4592fc07a77c01e3e", c"player.control_stopped_event_build_block");
+            /// unverified: pin 0xc5 bytes sha cbfda6c137772e7a...
+            pub const MAKE_FPC: Function =
+                Function::new(0x70eee0, 0xc5, c"cbfda6c137772e7a8e953f36f47af499bd3fcf7ec7e6a208c1024f7377810e39", c"player.make_fpc");
+            /// unverified: 0x94 bytes: the atmosphere signal's build and post
+            pub const ATMOSPHERE_SIGNAL_BLOCK: Function =
+                Function::new(0x711b45, 0x94, c"95f5ba39f7188e21d174782baa19b1451270fcd3f4d2238011cde5d9e6a96092", c"player.atmosphere_signal_block");
+            /// unverified: Player Move (slot 674) from the clock call to the click re-arm, 0x445 bytes
+            pub const MOVE_HAZARD_BLOCK: Function =
+                Function::new(0x711cbc, 0x445, c"510c7ff5166651773abafa2100dceb0d572e5c5a616c05f672ef66251b2cf51d", c"player.move_hazard_block");
+            /// unverified: pin over Player::Move's agent part: index test, walkable, helper, npos write, vfunc 938 (sha 9d670ce6b5b8a9d1...)
+            pub const MOVE_CROWD_AGENT_PART: Function =
+                Function::new(0x71325d, 0xf9, c"9d670ce6b5b8a9d16bb4bc96048929d00bf9aea26177f7e0d4c6993d15322047", c"player.move_crowd_agent_part");
+            /// unverified: deadline test, fleet rebuild record walk and re-arm (time + 60 + FloatState(10)), 0xb9 bytes through 0x713414
+            pub const MOVE_FLEET_REBUILD_BLOCK: Function =
+                Function::new(0x71335b, 0xb9, c"5d029c11031597bf677aac34c109f9a855f497fb42a129b5fcd710b27890da97", c"player.move_fleet_rebuild_block");
+            /// unverified: 0x120 bytes of U::Player update (vfunc674): the invalid-position decision and its TeleportTo call
+            pub const UPDATE_TELEPORT_DECISION_BLOCK: Function =
+                Function::new(0x713600, 0x120, c"08e00ac261731c60f6720c156363151feecaea3094847c03e58aec4a128ece93", c"player.update_teleport_decision_block");
+            /// unverified: 0x3a bytes: the fade call after TeleportTo (0x713c3f)
+            pub const UPDATE_TELEPORT_FADE_BLOCK: Function =
+                Function::new(0x713c11, 0x3a, c"bdf5ab3336e1225540432dfd061f19ee253cff18d734f98bd91d6a0bc5e52aa8", c"player.update_teleport_fade_block");
+            /// unverified: pin 0xae bytes: 716670's lookup, tag and 7173f0 call
+            pub const SEAT_CHAIR_LOOKUP: Function =
+                Function::new(0x716c2e, 0xae, c"68f6a7c3b9e41cfa89532a5fc0326119bc8d8a1ee7d3bd5cba5ae80be606dab4", c"player.seat_chair_lookup");
+            /// unverified: pin 0xce bytes: 716e20's placement and control position none
+            pub const STAND_UP_PLACEMENT: Function =
+                Function::new(0x7172da, 0xce, c"226d36091a9a390a1a7160d252042b0320751337051b8ca18d174d4e12c644fc", c"player.stand_up_placement");
+            /// unverified: pin 0x141 bytes: 7173f0's chair config and its two posts
+            pub const CHAIR_TRIGGER_POSTS: Function =
+                Function::new(0x717458, 0x141, c"b6d39dcba76f0afeec52d49c90baf0fd790bb0bbac51b25afb7868a497d82bf6", c"player.chair_trigger_posts");
+            /// unverified: pin 0x298 bytes sha 91972c68e91f771f...
+            pub const PLACE_AT_CONNECTION: Function =
+                Function::new(0x717c30, 0x298, c"91972c68e91f771f7366c9522d6864ee3bdb8782ade6955fad7f22964e1a06a5", c"player.place_at_connection");
+            /// unverified: pin 77 bytes sha d53a98ef1a96b0fb...
+            pub const HAS_RESEARCHED: Function =
+                Function::new(0x7224a0, 0x4d, c"d53a98ef1a96b0fb1e028a4770b56cad382cdf6889b4830c60fd60f5fab2ea5c", c"player.has_researched");
+            /// unverified: pin 0xe6 bytes (sha 75c9e33ce1173352...)
+            pub const DISCOVER_MISSION_OFFER: Function =
+                Function::new(0x72b060, 0xe6, c"75c9e33ce11733528de1fc70c1e00c0da49756de4ed28535f0d98876c342953d", c"player.discover_mission_offer");
+            /// unverified: pin 0x2bf bytes sha 21d4e03f3429cf82...
+            pub const TRIGGER_ENTITY_PRESENT: Function =
+                Function::new(0x739e30, 0x2bf, c"21d4e03f3429cf82ca133a323968fc86f9d66b4a333ca6086fbe9d0c4f4d5ebf", c"player.trigger_entity_present");
+        }
+        pub mod site {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the player constructor's write of the level (comment only)
+            pub const CONSTRUCT_LOADOUT_LEVEL_SITE: Site = Site {
+                rva: 0x6faffe,
+                original: &[],
+                within: Some(&crate::generated::player::proposed::function::INIT),
+                target: 0x0,
+                kind: SiteKind::Other,
+                modrm: 0x00,
+            };
+            /// unverified: the load's reads of these fields (comment only)
+            pub const LOAD_SETTINGS_SITE: Site = Site {
+                rva: 0x6fdb79,
+                original: &[],
+                within: None,
+                target: 0x0,
+                kind: SiteKind::Other,
+                modrm: 0x00,
+            };
+            /// unverified: the save's writes of these fields (comment only)
+            pub const SAVE_SETTINGS_SITE: Site = Site {
+                rva: 0x701757,
+                original: &[],
+                within: None,
+                target: 0x0,
+                kind: SiteKind::Other,
+                modrm: 0x00,
+            };
+            /// unverified: U::Player::vfunc9's call of the game over (e8 rel32; re-pointed to our guard)
+            pub const KILLED_GAME_OVER_CALL: Site = Site {
+                rva: 0x70498a,
+                original: &[],
+                within: Some(&crate::generated::player::proposed::function::KILLED),
+                target: 0x5c3660,
+                kind: SiteKind::Call,
+                modrm: 0x00,
+            };
+            /// unverified: U::Player 0x705b80's check of speaktargetname; the call is re-pointed (also comment line 103)
+            pub const TARGET_READOUT_OPTION_CALL_SITE: Site = Site {
+                rva: 0x705bc0,
+                original: &[],
+                within: Some(&crate::generated::player::proposed::function::TARGET_READOUT),
+                target: 0x1265960,
+                kind: SiteKind::Call,
+                modrm: 0x00,
+            };
+            /// unverified: in 0x7075d0 (ObjectEnteredPlayerView): call of the sound start for the enemy-nearby alert
+            pub const ENEMY_WARNING_SOUND_CALL: Site = Site {
+                rva: 0x707b68,
+                original: &[],
+                within: None,
+                target: 0x14e8ec0,
+                kind: SiteKind::Call,
+                modrm: 0x00,
+            };
+            /// unverified: the player's combat check entry (AttackedComponentEvent handler; 5 head bytes relocated)
+            pub const COMBAT_CHECK: Site = Site {
+                rva: 0x70d280,
+                original: &[],
+                within: Some(&crate::generated::player::proposed::function::CHECK_COMBAT),
+                target: 0x0,
+                kind: SiteKind::Other,
+                modrm: 0x00,
+            };
+            /// unverified: the activity setter leaving SETA: call of the ramp down, to our stub
+            pub const SET_ACTIVITY_RAMP_DOWN_SETA_SITE: Site = Site {
+                rva: 0x710f48,
+                original: &[],
+                within: Some(&crate::generated::player::proposed::function::SET_ACTIVITY),
+                target: 0x72d5f0,
+                kind: SiteKind::Call,
+                modrm: 0x00,
+            };
+            /// unverified: move post event argument load: slot 674 of Player (Move); Which event not examined.
+            pub const MOVE_POST_EVENT_ARGUMENT_LOAD: Site = Site {
+                rva: 0x711e58,
+                original: &[],
+                within: Some(&crate::generated::player::proposed::function::MOVE),
+                target: 0x0,
+                kind: SiteKind::Other,
+                modrm: 0x00,
+            };
+            /// unverified: the click sound call (E8 to 0x14e94f0), re-pointed by pilot_death.h
+            pub const MOVE_HAZARD_CLICK_SOUND_CALL: Site = Site {
+                rva: 0x7120c5,
+                original: &[],
+                within: Some(&crate::generated::player::proposed::function::MOVE),
+                target: 0x14e94f0,
+                kind: SiteKind::Call,
+                modrm: 0x00,
+            };
+            /// unverified: SCM_SKIP_TESTS: je 0x712c8c becomes jmp, no abort tests
+            pub const UPDATE_SCAN_ABORT_TESTS_SITE: Site = Site {
+                rva: 0x712c34,
+                original: &[],
+                within: Some(&crate::generated::player::proposed::function::MOVE),
+                target: 0x0,
+                kind: SiteKind::Other,
+                modrm: 0x00,
+            };
+            /// unverified: SCM_SKIP_BODY: je 0x712f15 becomes jmp, no progress and no finish
+            pub const UPDATE_SCAN_BODY_SITE: Site = Site {
+                rva: 0x712c90,
+                original: &[],
+                within: Some(&crate::generated::player::proposed::function::MOVE),
+                target: 0x0,
+                kind: SiteKind::Other,
+                modrm: 0x00,
+            };
+            /// unverified: U::Player's update reading +0xb0 (comment only)
+            pub const UPDATE_CUTSCENE_CAMERA_SITE: Site = Site {
+                rva: 0x713041,
+                original: &[],
+                within: Some(&crate::generated::player::proposed::function::MOVE),
+                target: 0x0,
+                kind: SiteKind::Other,
+                modrm: 0x00,
+            };
+            /// unverified: the call to the fade (pvehk_fade) after TeleportTo; checked e8 rel32 (operand at 0x713c40)
+            pub const UPDATE_TELEPORT_FADE_CALL: Site = Site {
+                rva: 0x713c3f,
+                original: &[],
+                within: Some(&crate::generated::player::proposed::function::MOVE),
+                target: 0xfa7330,
+                kind: SiteKind::Call,
+                modrm: 0x00,
+            };
+            /// unverified: call 0x719e90 in U::Player::TradeSubscriptionMemoryType vtable slot 7 (+0x233): routed through a stub
+            pub const TRADE_SUBSCRIPTION_FLUSH_CALL: Site = Site {
+                rva: 0x725d13,
+                original: &[],
+                within: None,
+                target: 0x719e90,
+                kind: SiteKind::Call,
+                modrm: 0x00,
+            };
+            /// unverified: call 0x719e90 in U::Player::ScanMemoryType slot 7 (+0x203)
+            pub const SCAN_MEMORY_FLUSH_CALL: Site = Site {
+                rva: 0x727533,
+                original: &[],
+                within: None,
+                target: 0x719e90,
+                kind: SiteKind::Call,
+                modrm: 0x00,
+            };
+            /// unverified: call 0x719e90 in U::Player::LongRangeScanMemoryType slot 7 (+0x233)
+            pub const LONG_RANGE_SCAN_MEMORY_FLUSH_CALL: Site = Site {
+                rva: 0x7283a3,
+                original: &[],
+                within: None,
+                target: 0x719e90,
+                kind: SiteKind::Call,
+                modrm: 0x00,
+            };
+            /// unverified: call 0x719e90 in U::Player::ControlPanelHackMemoryType slot 7 (+0x141)
+            pub const CONTROL_PANEL_HACK_MEMORY_FLUSH_CALL: Site = Site {
+                rva: 0x7294e1,
+                original: &[],
+                within: None,
+                target: 0x719e90,
+                kind: SiteKind::Call,
+                modrm: 0x00,
+            };
+            /// unverified: the dock core 0x730ff0's call of the entry (dock key, suit at an entry; e8 rel32)
+            pub const DOCK_CORE_SUIT_ENTER_CALL: Site = Site {
+                rva: 0x7313e6,
+                original: &[],
+                within: Some(&crate::generated::player::proposed::function::QUICK_DOCK),
+                target: 0x710390,
+                kind: SiteKind::Call,
+                modrm: 0x00,
+            };
+            /// unverified: 0x731560's call of the entry (the player's update waits for the suit's arrival; e8 rel32)
+            pub const DOCK_STEP_SUIT_ENTER_CALL: Site = Site {
+                rva: 0x7315d5,
+                original: &[],
+                within: Some(&crate::generated::player::proposed::function::DOCK_STEP),
+                target: 0x710390,
+                kind: SiteKind::Call,
+                modrm: 0x00,
+            };
+            /// unverified: entry 5 bytes 48 89 4c 24 08 (mov [rsp+8],rcx) -> jmp to wrapper; trampoline runs the head then jumps to +5
+            pub const TRIGGER_ENTITY_PRESENT_ENTRY: Site = Site {
+                rva: 0x739e30,
+                original: &[],
+                within: Some(&crate::generated::player::proposed::function::TRIGGER_ENTITY_PRESENT_739E30),
+                target: 0x0,
+                kind: SiteKind::Other,
+                modrm: 0x00,
+            };
+            /// unverified: its call of 0x10f2110 (rcx the manager; r9..r11 live across it) (MFS_LISTENER_SITE)
+            pub const LISTENER_CAMERA_SELECT_SITE: Site = Site {
+                rva: 0x9f9f42,
+                original: &[],
+                within: Some(&crate::generated::player::proposed::function::LISTENER_CAMERA),
+                target: 0x0,
+                kind: SiteKind::Other,
+                modrm: 0x00,
+            };
+            /// unverified: resume after the call (MFS_LISTENER_RESUME)
+            pub const LISTENER_CAMERA_SELECT_RESUME: Site = Site {
+                rva: 0x9f9f47,
+                original: &[],
+                within: Some(&crate::generated::player::proposed::function::LISTENER_CAMERA),
+                target: 0x0,
+                kind: SiteKind::Other,
+                modrm: 0x00,
+            };
+            /// unverified: its call of UI::LuaEventSink_Raise (MFS_RAISE_SITE)
+            pub const DEACTIVATE_CINEMATIC_CAMERA_RAISE_SITE: Site = Site {
+                rva: 0x9fbed0,
+                original: &[],
+                within: Some(&crate::generated::player::proposed::function::DEACTIVATE_CINEMATIC_CAMERA),
+                target: 0xb3af30,
+                kind: SiteKind::Call,
+                modrm: 0x00,
+            };
+            /// unverified: U::Player vtable (0x2b329a8) slot 76 entry: the TeleportEvent listener; swapped to our handler
+            pub const VTABLE_TELEPORT_ENTRY: Site = Site {
+                rva: 0x2b32c08,
+                original: &[],
+                within: None,
+                target: 0x0,
+                kind: SiteKind::Other,
+                modrm: 0x00,
+            };
+            /// unverified: U::Player vtable 0x2b329a8 slot 674 (the player entity's Move), pointed at pt_move by CAS
+            pub const VTABLE_MOVE_SLOT: Site = Site {
+                rva: 0x2b33eb8,
+                original: &[],
+                within: None,
+                target: 0x0,
+                kind: SiteKind::Other,
+                modrm: 0x00,
+            };
+        }
+        pub mod rva {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the player's illegal ware test; pinned, 0x5b bytes
+            pub const IS_WARE_ILLEGAL: u32 = 0x154900;
+            /// unverified: SetPlayerTaxiWaitsForPlayer export: writes +0x8a6b5
+            pub const SET_TAXI_WAITS_FOR_PLAYER_1B9980: u32 = 0x1b9980;
+            /// unverified: SetPlayerTradeLoopCargoReservationSetting export: writes +0x8a720
+            pub const SET_TRADE_LOOP_CARGO_RESERVATION_1B99B0: u32 = 0x1b99b0;
+            /// unverified: SetPlayerGlobalLoadoutLevel export: writes +0x8a6a8
+            pub const SET_GLOBAL_LOADOUT_LEVEL_1DCF40: u32 = 0x1dcf40;
+            /// unverified: SetPlayerShipsWaitForPlayer export: writes +0x8a6b4
+            pub const SET_SHIPS_WAIT_FOR_PLAYER_1F0E70: u32 = 0x1f0e70;
+            /// unverified: compares a target with the universe player's +0x8a668 (comment only)
+            pub const IS_SCANNING_TARGET: u32 = 0x3ebaf0;
+            /// unverified: Player::HasResearched; pinned for the research list's place and entry size
+            pub const HAS_RESEARCHED_7224A0: u32 = 0x7224a0;
+            /// unverified: a player test force skips (comment only)
+            pub const TELEPORT_CHECK_FIRST: u32 = 0xcca590;
+        }
+    }
+}
+
+pub mod anark_scene {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// checked: a scene's presentation (the Lua state keeps it in registry[1])
+    pub const PRESENTATION: usize = 0x8;
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: vtable of UI::XAnark::AnarkScene
+        pub const VTABLE: Global = Global { rva: 0x2bc0e10 };
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        pub mod slot {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: step, clear draw lists and update: slot 5 of UI::XAnark::AnarkScene; shows a clear, then an update step
+            pub const STEP_CLEAR_DRAW_LISTS_AND_UPDATE: Slot = Slot(5);
+        }
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: HBOX_SCENE_UPDATE: Anark::CScene slot 5, the presentation's dirty elements into the scene's nodes and the draw lists; pinned, 0x5d bytes (up to its first call by address)
+            pub const UPDATE: Function =
+                Function::new(0x13aa510, 0x0, c"", c"anark_scene.update");
+        }
+    }
+}
+
+pub mod random {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    pub mod function {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// audited: pin sha b979e629881a2dac...
+        pub const FLOAT_RANGE: Function =
+            Function::new(0x14ddc90, 0x20, c"b979e629881a2dacae664e2e1849bc808bf1f2e12be10ab9deeb875f076fc027", c"random.float_range");
+        /// audited: Random::I32State (given state)
+        pub const I32_STATE: Function =
+            Function::new(0x14ddc40, 0x0, c"", c"random.i32_state");
+    }
+    pub mod site {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: original bytes of the call of FloatState (5 bytes; return address 0x14ddd3a), rechecked per call
+        pub const WITH_DISTRIBUTION_FLOAT_STATE_CALL_SITE: Site = Site {
+            rva: 0x14ddd35,
+            original: &[],
+            within: Some(&crate::generated::random::proposed::function::WITH_DISTRIBUTION_14DDD10),
+            target: 0x14ddc90,
+            kind: SiteKind::Call,
+            modrm: 0x00,
+        };
+    }
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: FloatState scale 2^-32 (names.tsv: x4_math_constant_1)
+        pub const FLOAT_STATE_SCALE_2CBE008: Global = Global { rva: 0x2cbe008 };
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: the step rotates the new state right by 30 bits before it stores it: ror at 0x14ddce9 in Random::FloatRange 0x14ddc90 (also in 0x407160)
+        pub const STEP_ROTATE_BITS: u32 = 0x1e;
+        /// unverified: pinned length, 4 bytes
+        pub const FLOAT_STATE_SCALE_SIZE: u32 = 0x4;
+        /// unverified: maximum vector in the sampler's frame
+        pub const SAMPLER_FRAME_MAXIMUM: usize = 0x78;
+        /// unverified: pinned length, 257 bytes
+        pub const WITH_DISTRIBUTION_SIZE: u32 = 0x101;
+        /// unverified: scratch vector in the sampler's frame
+        pub const SAMPLER_FRAME_SCRATCH: usize = 0x178;
+        /// unverified: the sampler's stack frame read by the scope
+        pub const SAMPLER_FRAME_SIZE: u32 = 0x188;
+        /// unverified: FloatState call site reached from the start (comment only)
+        pub const FLOAT_STATE_SITE: u32 = 0x14eefdf;
+        /// unverified: the radius word expected from the patrol's expression
+        pub const POSITION_RADIUS_RESULT: u32 = 0x46c881ce;
+        /// unverified: the sampler's span word (50000.0f) in the patrol's position expression
+        pub const POSITION_SPAN: u32 = 0x47435000;
+        /// unverified: X4's chain step increment (FSC_C)
+        pub const PCG_INCREMENT: u64 = 0x14057b7ef767814f;
+        /// unverified: X4's chain step multiplier (FSC_A); name from determinism/random
+        pub const PCG_MULTIPLIER: u64 = 0x5851f42d4c957f2d;
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: pin, whole
+            pub const U64: Function =
+                Function::new(0x14dde20, 0x61, c"b472ced0db2e62425089baf6b0ef72b29b258f3a8a34fdabcf98b389171121b7", c"random.u64");
+            /// unverified: pin 0x1fb bytes from 0x14f2550 (group sound)
+            pub const I32: Function =
+                Function::new(0x14f2550, 0x1fb, c"c1b248238316a228ce0baac9df613a6b4da43ef9bd4b196a0bb37c026c92c954", c"random.i32");
+            /// unverified: the weighted target pick (Random::I32 on the thread's word)
+            pub const WEIGHTED_PICK: Function =
+                Function::new(0x4759e0, 0x0, c"", c"random.weighted_pick");
+            /// unverified: comment only: draws from the thread's random stream
+            pub const THREAD_DRAW: Function =
+                Function::new(0x97f5b0, 0x0, c"", c"random.thread_draw");
+            /// unverified: Random::SeedThreadState: seeds TLS+0x318 from time and thread id
+            pub const SEED_THREAD_STATE: Function =
+                Function::new(0x14dd110, 0x0, c"", c"random.seed_thread_state");
+            /// unverified: Random::U64State: steps the thread RNG word, returns state % n
+            pub const DRAW_U64: Function =
+                Function::new(0x14ddb30, 0x0, c"", c"random.draw_u64");
+            /// unverified: Random::WithDistribution, the sampler of a random range (patched entry)
+            pub const WITH_DISTRIBUTION_14DDD10: Function =
+                Function::new(0x14ddd10, 0x0, c"", c"random.with_distribution_14ddd10");
+            /// unverified: an int in [0, n) from the thread's random word
+            pub const INT_RANGE: Function =
+                Function::new(0x14ddf70, 0x0, c"", c"random.int_range");
+            /// unverified: double(double mean): an exponential draw from the thread word; pinned, 0x5f bytes (line 513)
+            pub const EXPONENTIAL: Function =
+                Function::new(0x14de000, 0x0, c"", c"random.exponential");
+        }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the whole of Random::FloatRange (0x78 bytes)
+            pub const FLOAT_RANGE_WHOLE: Function =
+                Function::new(0x14ddc90, 0x78, c"584854a7bdbf956043c7756157888674152bd0ffc0a307c00f29537332e8780e", c"random.float_range_whole");
+            /// unverified: pin 257 bytes; Random::WithDistribution (the sampler)
+            pub const WITH_DISTRIBUTION: Function =
+                Function::new(0x14ddd10, 0x101, c"1db1ba392a17c5d2bd2cbca21a6d2f7234bbf6e6c726a0ef0d72594c19acf921", c"random.with_distribution");
+            /// unverified: pin 5 bytes; call to FloatRange inside WithDistribution
+            pub const WITH_DISTRIBUTION_FLOAT_CALL: Function =
+                Function::new(0x14ddd35, 0x5, c"235e19599f498ffd5918d5b133a5d7ebfade3d7c8b0929df1c9d41b97eda6fec", c"random.with_distribution_float_call");
+            /// unverified: SHA-256 pin of its 4 bytes (b7d41d79...)
+            pub const FLOAT_STATE_SCALE: Function =
+                Function::new(0x2cbe008, 0x4, c"b7d41d79e52b4090852073f63ecbadf7dbc031e0004382988b247b05c125ac72", c"random.float_state_scale");
+        }
+        pub mod site {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: bytes=48 89 6c 24 10; WP_SAMPLER (0x14ddd10 Random::WithDistribution) prologue, thunk 3904
+            pub const WITH_DISTRIBUTION_14DDD10_X: Site = Site {
+                rva: 0x14ddd10,
+                original: &[],
+                within: Some(&crate::generated::random::proposed::function::WITH_DISTRIBUTION_14DDD10),
+                target: 0x0,
+                kind: SiteKind::Other,
+                modrm: 0x00,
+            };
+        }
+        pub mod rva {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: Linux image: Random::SeedThreadState
+            pub const LINUX_RANDOM_SEED_THREAD_STATE: u32 = 0x1a47fe0;
+            /// unverified: Linux image: Random::U64State
+            pub const LINUX_RANDOM_DRAW_U64: u32 = 0x1a48590;
+        }
     }
 }
 
@@ -6359,8 +8429,8 @@ pub mod ship {
         pub const STRING_PLAYER_UNDOCK: Global = Global { rva: 0x2b4b620 };
         /// checked: U::Ship virtual table (slot 723 checked)
         pub const VTABLE: Global = Global { rva: 0x2b84a98 };
-        /// audited: float 6.25e10: (250 km)^2, the constant slot 876 compares with (SBODY_RANGE)
-        pub const BODIES_RANGE_SQUARED_2CBEF20: Global = Global { rva: 0x2cbef20 };
+        /// audited: float 6.25e10, (250 km) squared: within it Ship slot 876 wants its physics bodies
+        pub const PHYSICS_BODY_RANGE_SQUARED: Global = Global { rva: 0x2cbef20 };
         /// checked: the name argument of the start
         pub const OWN_SOUND_NAME: Global = Global { rva: 0x2f61360 };
         /// checked: the sound list's one entry (read live: set at X4's start)
@@ -6411,8 +8481,6 @@ pub mod ship {
         pub const SHAPE_FILTER_CONTINUE: u32 = 0x7d4d93;
         /// unverified: continuation for an external camera: return false
         pub const SHAPE_FILTER_RETURN_FALSE: u32 = 0x7d4eb5;
-        /// unverified: return address of the lazy navigation call inside 0xea4a00
-        pub const NAVIGATION_SETUP_RETURN: u32 = 0xea4b5e;
         pub mod slot {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
             /// unverified: U::Ship::vfunc336, handler of RemoveTempComponentEvent (comment only)
@@ -6537,9 +8605,9 @@ pub mod ship {
             /// unverified: the ship has arrived at its dock (ship); pinned 0x84
             pub const DOCK_ARRIVED: Function =
                 Function::new(0x7d1c70, 0x0, c"", c"ship.dock_arrived");
-            /// unverified: Ship vfunc836 (call at 0x7d4d7a; purpose unsure); pinned 0x17f
-            pub const VFUNC836: Function =
-                Function::new(0x7d4d40, 0x0, c"", c"ship.vfunc836");
+            /// unverified: query player ship flag: slot 836 of Ship; Shows a player-ship identity test combined with a bit test. Does not show what the bit means or why the shape filter asks it.
+            pub const QUERY_PLAYER_SHIP_FLAG: Function =
+                Function::new(0x7d4d40, 0x0, c"", c"ship.query_player_ship_flag");
             /// unverified: U::Ship's slot 615 (comment only)
             pub const ACTION_CONTAINER: Function =
                 Function::new(0x7d84d0, 0x0, c"", c"ship.action_container");
@@ -6576,8 +8644,8 @@ pub mod ship {
         }
         pub mod site {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: Ship slot 9 (its state changes), first call
-            pub const SLOT9_CALL_MAY_A: Site = Site {
+            /// unverified: on state change call container may take ship first: slot 9 of Ship; Callee role as for the walkable module site.
+            pub const ON_STATE_CHANGE_CALL_CONTAINER_MAY_TAKE_SHIP_FIRST: Site = Site {
                 rva: 0x7cd805,
                 original: &[],
                 within: None,
@@ -6585,8 +8653,8 @@ pub mod ship {
                 kind: SiteKind::Call,
                 modrm: 0x00,
             };
-            /// unverified: Ship slot 9, second call
-            pub const SLOT9_CALL_MAY_B: Site = Site {
+            /// unverified: on state change call container may take ship second: slot 9 of Ship; As above.
+            pub const ON_STATE_CHANGE_CALL_CONTAINER_MAY_TAKE_SHIP_SECOND: Site = Site {
                 rva: 0x7cd8c5,
                 original: &[],
                 within: None,
@@ -6594,8 +8662,8 @@ pub mod ship {
                 kind: SiteKind::Call,
                 modrm: 0x00,
             };
-            /// unverified: call the stop in U::Ship vtable slot 94
-            pub const VSLOT_94_STOP_TRAVEL_CALL: Site = Site {
+            /// unverified: stop travel mode for self event call stop travel mode: slot 94 of Ship; Shows the call; callee role from its callers' strings.
+            pub const STOP_TRAVEL_MODE_FOR_SELF_EVENT_CALL_STOP_TRAVEL_MODE: Site = Site {
                 rva: 0x7cdf9a,
                 original: &[],
                 within: None,
@@ -6625,7 +8693,7 @@ pub mod ship {
             pub const SHAPE_FILTER_CAMERA_SITE: Site = Site {
                 rva: 0x7d4d7a,
                 original: &[],
-                within: Some(&crate::generated::ship::proposed::function::VFUNC836),
+                within: Some(&crate::generated::ship::proposed::function::QUERY_PLAYER_SHIP_FLAG),
                 target: 0x0,
                 kind: SiteKind::Other,
                 modrm: 0x00,
@@ -7183,9 +9251,9 @@ pub mod sector {
             /// unverified: allocates the zone at a transform and posts AddTempZoneEvent with the thread's game time
             pub const CREATE_TEMP_ZONE: Function =
                 Function::new(0x7877d0, 0x0, c"", c"sector.create_temp_zone");
-            /// unverified: Sector::vfunc701: a sector's kind 2 request at an attention change (comment only)
-            pub const SLOT701: Function =
-                Function::new(0x78d870, 0x0, c"", c"sector.slot701");
+            /// unverified: attention change cache specification: slot 701 of Sector; Shows cache specification add or remove on attention change. Does not show what a cache specification 2 is.
+            pub const ATTENTION_CHANGE_CACHE_SPECIFICATION: Function =
+                Function::new(0x78d870, 0x0, c"", c"sector.attention_change_cache_specification");
             /// unverified: extends the copy at +0x3d8 when +0x440 is set (comment)
             pub const EXTEND_SAFE_POS_CACHE: Function =
                 Function::new(0x78e910, 0x0, c"", c"sector.extend_safe_pos_cache");
@@ -7343,8 +9411,8 @@ pub mod zone {
         pub const FLAG_REMOVED: u32 = 0x20000;
         /// unverified: zone change chain call site (comment only)
         pub const CHANGE_ATTENTION_CALL_SITE: u32 = 0x83afe8;
-        /// unverified: Zone slot 921's call of the pass (comment)
-        pub const SLOT921_CALL_PENDING_PASS: u32 = 0x842030;
+        /// unverified: call process pending physics bodies; Our old name says Zone slot 921; the decompiler places the address in 0x841b70 (called only from 0x8d4ad0). Parent should check.
+        pub const CALL_PROCESS_PENDING_PHYSICS_BODIES: u32 = 0x842030;
         /// unverified: zone's every-step cache specification (kind 3) in U::Zone vfunc 701 (comment only)
         pub const ADD_STEP_SPECIFICATION_SITE: u32 = 0x844063;
         pub mod function {
@@ -7939,8 +10007,8 @@ pub mod container {
         use crate::facts::{Function, Global, Site, SiteKind, Slot};
         /// checked: Container vtable slot 576 (+0x1200): the planned sequence or NULL (UICONS_PLANNED_SLOT)
         pub const PLANNED_SEQUENCE: Slot = Slot(576);
-        /// checked: slot 1103, Container's own function in every container class
-        pub const AT_1103: Slot = Slot(1103);
+        /// checked: raise own entry time to at least: slot 1103 of Container (value is the slot index); See rva row.
+        pub const RAISE_OWN_ENTRY_TIME_TO_AT_LEAST: Slot = Slot(1103);
     }
     pub mod function {
         use crate::facts::{Function, Global, Site, SiteKind, Slot};
@@ -7991,6 +10059,15 @@ pub mod container {
             target: 0x38f4bd0,
             kind: SiteKind::Load,
             modrm: 0x0d,
+        };
+        /// audited: the random draw in the container's scheduling of its next build update
+        pub const SCHEDULE_BUILD_UPDATE_DRAW_CALL: Site = Site {
+            rva: 0x42892e,
+            original: &[],
+            within: None,
+            target: 0x0,
+            kind: SiteKind::Other,
+            modrm: 0x00,
         };
         /// checked: call PostEvent (e8 rel32): its displacement is swapped for a stub's
         pub const POST_SUPPLY_ADDED_POST_SITE: Site = Site {
@@ -8055,15 +10132,6 @@ pub mod container {
             kind: SiteKind::Call,
             modrm: 0x00,
         };
-        /// audited: lookup call (e8; row text '446a8b')
-        pub const SLOT892_CALL_OCTREE_LOOKUP: Site = Site {
-            rva: 0x446a8b,
-            original: &[],
-            within: Some(&crate::generated::container::proposed::function::SLOT892_OCTREE_USER),
-            target: 0x0,
-            kind: SiteKind::Other,
-            modrm: 0x00,
-        };
     }
     pub mod global {
         use crate::facts::{Function, Global, Site, SiteKind, Slot};
@@ -8115,16 +10183,16 @@ pub mod container {
         pub const MAY_STORE_AREA_FLAG_CHECK: u32 = 0x418414;
         /// unverified: its call of 0x41a910 (comment only)
         pub const STATION_FOR_DISPLAY_UPDATE_CALL: u32 = 0x424424;
-        /// unverified: return address of the lookup call 0x446a8b (site + 5): names the site in rows
-        pub const SLOT892_CALL_OCTREE_LOOKUP_RETURN: u32 = 0x446a90;
+        /// unverified: nav octree lookup second set call cache get return: slot 892 of Container; Arithmetic only.
+        pub const NAV_OCTREE_LOOKUP_SECOND_SET_CALL_CACHE_GET_RETURN: u32 = 0x446a90;
         pub mod function {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
             /// unverified: pin 0x9e bytes sha 3bf443e958a6c029...
             pub const HANDLE_TRANSPORTER_TRANSITION: Function =
                 Function::new(0x3f67d0, 0x9e, c"3bf443e958a6c029e54c42dc160a697a53e74843cd9f5173a0c992b557527cec", c"container.handle_transporter_transition");
-            /// unverified: trade offer reschedule (inline PCG on the word), pin 0xe0
-            pub const RESCHEDULE_TRADE_OFFERS: Function =
-                Function::new(0x407160, 0xe0, c"61628271288d5c65b23b62aa6c7ce5e023b577802f1a58d769257569e4401216", c"container.reschedule_trade_offers");
+            /// unverified: cancels the pending UpdateTradeOffersEvent and posts a new one; pinned whole (0xe0 bytes)
+            pub const RESCHEDULE_TRADE_OFFERS_UPDATE: Function =
+                Function::new(0x407160, 0xe0, c"61628271288d5c65b23b62aa6c7ce5e023b577802f1a58d769257569e4401216", c"container.reschedule_trade_offers_update");
             /// unverified: SHA-256 of the 0x16c bytes
             pub const DOCK_DOOR_CHECK: Function =
                 Function::new(0x4154f0, 0x16c, c"164bf9200e717d74a35c9b46bc6cc6d32ab785fdaf9f6f70d64b7ddef610d08e", c"container.dock_door_check");
@@ -8215,9 +10283,9 @@ pub mod container {
             /// unverified: comment only: the re-expression of each carried entity's place
             pub const CARRY_ENTITY_BETWEEN_TRANSPORTERS: Function =
                 Function::new(0x445fc0, 0x0, c"", c"container.carry_entity_between_transporters");
-            /// unverified: a caller of the lookup, vfunc 892 of Container per the atlas (pinned)
-            pub const SLOT892_OCTREE_USER: Function =
-                Function::new(0x446a70, 0x0, c"", c"container.slot892_octree_user");
+            /// unverified: nav octree lookup second set: slot 892 of Container; Shows the second-set lookup (selector 1); Positional's slot 891 uses selector 0. Does not show what the two sets are.
+            pub const NAV_OCTREE_LOOKUP_SECOND_SET: Function =
+                Function::new(0x446a70, 0x0, c"", c"container.nav_octree_lookup_second_set");
             /// unverified: runs on the container, not the new node (comment)
             pub const FN_F28360: Function =
                 Function::new(0xf28360, 0x0, c"", c"container.fn_f28360");
@@ -8401,11 +10469,20 @@ pub mod container {
                 kind: SiteKind::Call,
                 modrm: 0x00,
             };
+            /// unverified: nav octree lookup second set call cache get: slot 892 of Container; Shows the call.
+            pub const NAV_OCTREE_LOOKUP_SECOND_SET_CALL_CACHE_GET: Site = Site {
+                rva: 0x446a8b,
+                original: &[],
+                within: Some(&crate::generated::container::proposed::function::NAV_OCTREE_LOOKUP_SECOND_SET),
+                target: 0x1092300,
+                kind: SiteKind::Call,
+                modrm: 0x00,
+            };
         }
         pub mod rva {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: Container's slot 1103, overridden by no class (the container test)
-            pub const SLOT_1103_FUNCTION: u32 = 0x41a260;
+            /// unverified: raise own entry time to at least: slot 1103 of Container; Shows a max update of an entry time. Does not show what the entries are.
+            pub const RAISE_OWN_ENTRY_TIME_TO_AT_LEAST: u32 = 0x41a260;
         }
     }
 }
@@ -9340,7 +11417,7 @@ pub mod first_person_controller {
         /// unverified: the character's wrapper (VSC_FPC_CHARACTER)
         pub const CHARACTER: usize = 0x270;
         /// unverified: function size of the FPC pose (pin elsewhere; atlas: 1135 bytes)
-        pub const POSE_SIZE: u32 = 0x46f;
+        pub const POSE: u32 = 0x46f;
         /// unverified: comment only: call site of 0xd83220 in the FPC's first update (also 0xd813be seated update, 0x9fa1db view switch)
         pub const FIRST_UPDATE_COPY_CALL: u32 = 0xd7ceaf;
         /// unverified: resume point after sub rsp,0x28 and mov rax,[rip+0x2f966cd] (the universe)
@@ -9368,9 +11445,9 @@ pub mod first_person_controller {
             /// unverified: (char): request or withdraw FIRST_PERSON and FIRST_PERSON_INTERACTION
             pub const REFRESH_INPUT_CONTEXTS: Function =
                 Function::new(0xd81d20, 0x0, c"", c"first_person_controller.refresh_input_contexts");
-            /// unverified: comment only: FPC vfunc 6, the published pose (store at 0xd82010)
-            pub const POSE_D81EC0: Function =
-                Function::new(0xd81ec0, 0x0, c"", c"first_person_controller.pose_d81ec0");
+            /// unverified: pose at time stored or computed: slot 6 of FirstPersonController; Shows the pose output at a time. The computed branch (+0x2e0 set) was not decoded.
+            pub const POSE_AT_TIME_STORED_OR_COMPUTED_D81EC0: Function =
+                Function::new(0xd81ec0, 0x0, c"", c"first_person_controller.pose_at_time_stored_or_computed_d81ec0");
             /// unverified: copies the universe camera's pose into the FPC's base pose; entry hooked (5 bytes 48 83 ec 28 48 -> jmp)
             pub const COPY_CAMERA_BASE_D83220: Function =
                 Function::new(0xd83220, 0x0, c"", c"first_person_controller.copy_camera_base_d83220");
@@ -9395,9 +11472,9 @@ pub mod first_person_controller {
             /// unverified: pin 0x1de bytes over withdraw d81ce0 and refresh d81d20 (sha af55f30ec7fe5322...)
             pub const WITHDRAW_INPUT_CONTEXTS: Function =
                 Function::new(0xd81ce0, 0x1de, c"af55f30ec7fe532266d7dbfaf7d8730a27803cbace6610a79846dca3360d1266", c"first_person_controller.withdraw_input_contexts");
-            /// unverified: pin 0x46f bytes sha b1214c17c25e0ce8...
-            pub const POSE: Function =
-                Function::new(0xd81ec0, 0x46f, c"b1214c17c25e0ce8060da52b5d4a69159dfd89d74975f6bffd3092ec5f77ae8c", c"first_person_controller.pose");
+            /// unverified: pose at time stored or computed: slot 6 of FirstPersonController; Shows the pose output at a time. The computed branch (+0x2e0 set) was not decoded.
+            pub const POSE_AT_TIME_STORED_OR_COMPUTED: Function =
+                Function::new(0xd81ec0, 0x46f, c"b1214c17c25e0ce8060da52b5d4a69159dfd89d74975f6bffd3092ec5f77ae8c", c"first_person_controller.pose_at_time_stored_or_computed");
             /// unverified: pin 0xfd bytes sha 53a8b16b72bb867d...
             pub const COPY_CAMERA_BASE: Function =
                 Function::new(0xd83220, 0xfd, c"53a8b16b72bb867d2eb6a54d59ea18a15bd1c623533de2237c6418a550c10582", c"first_person_controller.copy_camera_base");
@@ -10565,18 +12642,18 @@ pub mod linear_deceleration_controller {
         pub const REBASE_SIZE: u32 = 0x1c5;
         pub mod function {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: slot 6: a wreck's pose at a time
-            pub const POSE_E27580: Function =
-                Function::new(0xe27580, 0x0, c"", c"linear_deceleration_controller.pose_e27580");
+            /// unverified: pose at time decelerating: slot 6 of LinearDecelerationController; Shows the time based pose. The wreck meaning is only from the class name.
+            pub const POSE_AT_TIME_DECELERATING_E27580: Function =
+                Function::new(0xe27580, 0x0, c"", c"linear_deceleration_controller.pose_at_time_decelerating_e27580");
             /// unverified: LinearDecelerationController vfunc 34
             pub const REBASE: Function =
                 Function::new(0xe28a00, 0x0, c"", c"linear_deceleration_controller.rebase");
         }
         pub mod pin {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: SHA-256 pin of its first 0xe4 bytes on 9.00
-            pub const POSE: Function =
-                Function::new(0xe27580, 0xe4, c"f2bcfb54396a41b9e33766dc074482cdcf9cc99244d223b7aebf3ed87d553758", c"linear_deceleration_controller.pose");
+            /// unverified: pose at time decelerating: slot 6 of LinearDecelerationController; Shows the time based pose. The wreck meaning is only from the class name.
+            pub const POSE_AT_TIME_DECELERATING: Function =
+                Function::new(0xe27580, 0xe4, c"f2bcfb54396a41b9e33766dc074482cdcf9cc99244d223b7aebf3ed87d553758", c"linear_deceleration_controller.pose_at_time_decelerating");
             /// unverified: SHA-256 of GetVelocity (reads +0x60, +0x80, +0x90, +0xa0, +0xa8)
             pub const GET_VELOCITY: Function =
                 Function::new(0xe288e0, 0x11e, c"7c12a422d468ce634fde3a13a78827794a39608d4cea6b0b7daf48174f4af4e5", c"linear_deceleration_controller.get_velocity");
@@ -11077,8 +13154,6 @@ pub mod movement_controller {
         use crate::facts::{Function, Global, Site, SiteKind, Slot};
         /// checked: controller vtable[3]: is class (FPC 0x16)
         pub const IS_CLASS: Slot = Slot(3);
-        /// audited: a movement controller's pose (vtable +0x30); the same slot as x4_camera_controller_slot_pose
-        pub const POSE: Slot = Slot(6);
         /// checked: controller vtable[20]: the next controller in the chain
         pub const NEXT: Slot = Slot(20);
         /// checked: vtable byte offset 0x30 (slot 6): the getter form's function
@@ -11099,9 +13174,9 @@ pub mod movement_controller {
         pub const PATHING_STATE_BANK_SIZE: u32 = 0x1a0;
         pub mod function {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: SHA-256 pin of its first 0x2d bytes on 9.00
-            pub const TRANSFORM_CONTROLLER_POSE_AT_20: Function =
-                Function::new(0x46ff70, 0x2d, c"d8d240c4c09c717cd26f198a3dc9917b96cb64649408cf4a0a93259604cbb193", c"movement_controller.transform_controller_pose_at_20");
+            /// unverified: pose constant stored transform: slot 6 of MovementController; Shows a constant stored transform independent of time.
+            pub const POSE_CONSTANT_STORED_TRANSFORM: Function =
+                Function::new(0x46ff70, 0x2d, c"d8d240c4c09c717cd26f198a3dc9917b96cb64649408cf4a0a93259604cbb193", c"movement_controller.pose_constant_stored_transform");
         }
         pub mod pin {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
@@ -11116,6 +13191,11 @@ pub mod movement_controller_interface {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
     use super::*;
+    pub mod slot {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// audited: a movement controller's pose at a time into out (vtable +0x30)
+        pub const POSE: Slot = Slot(6);
+    }
     pub mod global {
         use crate::facts::{Function, Global, Site, SiteKind, Slot};
         /// checked: its vtable
@@ -11283,36 +13363,6 @@ pub mod sequence_control_unit {
     }
 }
 
-pub mod set_flight_control_model_order {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// checked: flight control model, u32 0..6
-    pub const MODE: usize = 0x8;
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: vtable of U::Path::SetFlightControlModelOrder
-        pub const VTABLE: Global = Global { rva: 0x2c51c38 };
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: the highest model mode accepted
-        pub const MODE_MAX: u32 = 0x6;
-        pub mod slot {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: vtable 0x2c51c38 slot 1 must hold 0xe979d0
-            pub const APPLY: Slot = Slot(5809032);
-        }
-        pub mod pin {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: pin of vfunc 1, 14 bytes
-            pub const APPLY: Function =
-                Function::new(0xe979d0, 0xe, c"22550dfdea5fb4c9914cf2f22613a65353fd3e1bdd23f9ac64cd7634e7889249", c"set_flight_control_model_order.apply");
-        }
-    }
-}
-
 pub mod shaking_camera_movement_controller {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -11464,8 +13514,8 @@ pub mod shoot_controller {
             pub const TARGET_VIA: Slot = Slot(18);
             /// unverified: ShootController vtable slot 21 (byte 0xa8): the aim, asked by Weapon::Move at 0x8141c2
             pub const AIM: Slot = Slot(21);
-            /// unverified: byte offset 0xe0 = slot 28 (returns true in Mindless)
-            pub const AT_28: Slot = Slot(28);
+            /// unverified: forward weapon ready query: slot 28 of PlayerShootController (value is the slot index, byte offset 0xe0); Shows the forwarding and the non-null test. What field +0x2e0 holds is not known.
+            pub const FORWARD_WEAPON_READY_QUERY: Slot = Slot(28);
             /// unverified: byte offset 0xf8 = slot 31: set the trigger
             pub const SET_TRIGGER: Slot = Slot(31);
             /// unverified: slot 34 (byte 0x110): locked? (PlayerShootController 0x7e5c00: +0xb8)
@@ -11662,21 +13712,21 @@ pub mod steering_behaviour {
         use super::*;
         /// unverified: per class fields each constructor writes (join_steer_classes), from +0x10
         pub const STATE_RANGES: u32 = 0x10;
-        /// unverified: pinned length, 189 bytes
-        pub const SLOT_6_SIZE: u32 = 0xbd;
-        /// unverified: pinned length, 614 bytes
-        pub const SLOT_7_SIZE: u32 = 0x266;
+        /// unverified: reached by distance test pinned size; Number only.
+        pub const REACHED_BY_DISTANCE_TEST_PINNED_SIZE: u32 = 0xbd;
+        /// unverified: reached by radius and heading test pinned size; Number only.
+        pub const REACHED_BY_RADIUS_AND_HEADING_TEST_PINNED_SIZE: u32 = 0x266;
         pub mod function {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: SHA-256 pin of its 189 bytes (29a4f53d...)
-            pub const SLOT_6: Function =
-                Function::new(0xecce50, 0xbd, c"29a4f53de85b2366df267d731d0aa30e47e8d2b97972b627161628a3d23ed4eb", c"steering_behaviour.slot_6");
+            /// unverified: reached by distance test: slot 6 of steering behaviours (45 classes share it); Shows a distance within reach predicate. Name of the concept (arrival) is ours.
+            pub const REACHED_BY_DISTANCE_TEST: Function =
+                Function::new(0xecce50, 0xbd, c"29a4f53de85b2366df267d731d0aa30e47e8d2b97972b627161628a3d23ed4eb", c"steering_behaviour.reached_by_distance_test");
             /// unverified: GenericSteeringBehaviour's arrival helper (comment)
             pub const GENERIC_STEERING_ARRIVAL: Function =
                 Function::new(0xeca240, 0x0, c"", c"steering_behaviour.generic_steering_arrival");
-            /// unverified: vtable slot 7 of 39 steering behaviour classes; pinned whole
-            pub const SLOT_7_ECCF10: Function =
-                Function::new(0xeccf10, 0x0, c"", c"steering_behaviour.slot_7_eccf10");
+            /// unverified: reached by radius and heading test: slot 7 of steering behaviours (39 classes); Shows a radius plus heading test. The meaning waypoint is ours.
+            pub const REACHED_BY_RADIUS_AND_HEADING_TEST_ECCF10: Function =
+                Function::new(0xeccf10, 0x0, c"", c"steering_behaviour.reached_by_radius_and_heading_test_eccf10");
             /// unverified: lead pursuit (comment)
             pub const LEAD_PURSUIT: Function =
                 Function::new(0xed1d10, 0x0, c"", c"steering_behaviour.lead_pursuit");
@@ -11689,9 +13739,9 @@ pub mod steering_behaviour {
         }
         pub mod pin {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: SHA-256 pin of its 614 bytes (b200de08...)
-            pub const SLOT_7: Function =
-                Function::new(0xeccf10, 0x266, c"b200de0820044acdca15139e69ef7b73c49665c3763173fdd5ca6e1c727333a4", c"steering_behaviour.slot_7");
+            /// unverified: reached by radius and heading test: slot 7 of steering behaviours (39 classes); Shows a radius plus heading test. The meaning waypoint is ours.
+            pub const REACHED_BY_RADIUS_AND_HEADING_TEST: Function =
+                Function::new(0xeccf10, 0x266, c"b200de0820044acdca15139e69ef7b73c49665c3763173fdd5ca6e1c727333a4", c"steering_behaviour.reached_by_radius_and_heading_test");
         }
     }
 }
@@ -12943,463 +14993,6 @@ pub mod config {
     }
 }
 
-pub mod event {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// checked: the source's handle PostEvent stores (a counted reference)
-    pub const CONTEXT: usize = 0x10;
-    /// checked: an event's first field (+0x18: old ID, method, leak ID)
-    pub const FIRST_WORD: usize = 0x18;
-    /// checked: an event's second field (+0x20: new ID, killed ID)
-    pub const SECOND_WORD: usize = 0x20;
-    /// audited: size of a cue's event record copy
-    pub const MD_EVENT_RECORD_SIZE: u32 = 0x48;
-    /// evidenced: the MD event whose first argument is an object (decoded by saved ID)
-    pub const MD_OBJECT_SIGNALLED: u32 = 0x580;
-    /// evidenced: the MD event whose first argument is a cue
-    pub const MD_CUE_SIGNALLED: u32 = 0x637;
-    pub mod slot {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: an event's vtable slot 0, read at the vtable's start: the deleting destructor
-        pub const DELETE: Slot = Slot(0);
-        /// checked: slot 1: the event type ID (the stand-in answers one nobody hears)
-        pub const TYPE: Slot = Slot(1);
-        /// checked: event vtable slot 2: Dispatch(event, listener, source, time)
-        pub const DISPATCH: Slot = Slot(2);
-        /// checked: vtable byte offset 8 = slot 1: the event's GetType
-        pub const GET_TYPE: Slot = Slot(8);
-        /// checked: an event's vtable +0x10: hands itself to one listener
-        pub const DISPATCH_10: Slot = Slot(16);
-    }
-    pub mod site {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 0..1)
-        pub const BUILD_STARTED_POST_1_38F766: Site = Site {
-            rva: 0x38f766,
-            original: &[],
-            within: None,
-            target: 0x99a3f0,
-            kind: SiteKind::Call,
-            modrm: 0x00,
-        };
-        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 2..2)
-        pub const STATION_BUILT_POST_1_392187: Site = Site {
-            rva: 0x392187,
-            original: &[],
-            within: None,
-            target: 0x99a3f0,
-            kind: SiteKind::Call,
-            modrm: 0x00,
-        };
-        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 3..3)
-        pub const BUILD_FINISHED_COMPONENTS_POST_1_397866: Site = Site {
-            rva: 0x397866,
-            original: &[],
-            within: None,
-            target: 0x99a3f0,
-            kind: SiteKind::Call,
-            modrm: 0x00,
-        };
-        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 4..5)
-        pub const TRADE_COMPLETED_POST_1_40DACC: Site = Site {
-            rva: 0x40dacc,
-            original: &[],
-            within: None,
-            target: 0x99a3f0,
-            kind: SiteKind::Call,
-            modrm: 0x00,
-        };
-        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 6..6)
-        pub const PLAYER_OWNED_OBJECT_DROPPED_OBJECT_POST_1_5252F8: Site = Site {
-            rva: 0x5252f8,
-            original: &[],
-            within: None,
-            target: 0x99a3f0,
-            kind: SiteKind::Call,
-            modrm: 0x00,
-        };
-        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 7..7)
-        pub const PLAYER_OWNED_OBJECT_KILLED_OBJECT_POST_1_6CF6A4: Site = Site {
-            rva: 0x6cf6a4,
-            original: &[],
-            within: None,
-            target: 0x99a3f0,
-            kind: SiteKind::Call,
-            modrm: 0x00,
-        };
-        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 8..8)
-        pub const PLAYER_OWNED_OBJECT_KILLED_POST_1_6CF730: Site = Site {
-            rva: 0x6cf730,
-            original: &[],
-            within: None,
-            target: 0x99a3f0,
-            kind: SiteKind::Call,
-            modrm: 0x00,
-        };
-        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 9..9)
-        pub const BUILD_PLOT_CHANGED_POST_1_7FE143: Site = Site {
-            rva: 0x7fe143,
-            original: &[],
-            within: None,
-            target: 0x99a3f0,
-            kind: SiteKind::Call,
-            modrm: 0x00,
-        };
-        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 10..10)
-        pub const BUILD_PLOT_CHANGED_POST_2_7FE7F9: Site = Site {
-            rva: 0x7fe7f9,
-            original: &[],
-            within: None,
-            target: 0x99a3f0,
-            kind: SiteKind::Call,
-            modrm: 0x00,
-        };
-        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 11..11)
-        pub const PAID_BUILD_PLOT_CHANGED_POST_1_7FEB8F: Site = Site {
-            rva: 0x7feb8f,
-            original: &[],
-            within: None,
-            target: 0x99a3f0,
-            kind: SiteKind::Call,
-            modrm: 0x00,
-        };
-        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 12..12)
-        pub const BOMB_ATTACHED_POST_1_847BFC: Site = Site {
-            rva: 0x847bfc,
-            original: &[],
-            within: None,
-            target: 0x99a3f0,
-            kind: SiteKind::Call,
-            modrm: 0x00,
-        };
-        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 13..13)
-        pub const PLAYER_OWNED_OBJECT_COLLECTED_RESOURCE_POST_1_BBCE8D: Site = Site {
-            rva: 0xbbce8d,
-            original: &[],
-            within: None,
-            target: 0x99a3f0,
-            kind: SiteKind::Call,
-            modrm: 0x00,
-        };
-        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 14..14)
-        pub const BUILD_PLOT_CHANGED_POST_3: Site = Site {
-            rva: 0xe034f6,
-            original: &[],
-            within: None,
-            target: 0x99a3f0,
-            kind: SiteKind::Call,
-            modrm: 0x00,
-        };
-        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 14..14)
-        pub const BUILD_PLOT_CHANGED_POST_4_E03509: Site = Site {
-            rva: 0xe03509,
-            original: &[],
-            within: None,
-            target: 0x99a3f0,
-            kind: SiteKind::Call,
-            modrm: 0x00,
-        };
-        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 15..15)
-        pub const PAID_BUILD_PLOT_CHANGED_POST_2_E035E4: Site = Site {
-            rva: 0xe035e4,
-            original: &[],
-            within: None,
-            target: 0x99a3f0,
-            kind: SiteKind::Call,
-            modrm: 0x00,
-        };
-        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 16..17)
-        pub const TRADE_COMPLETED_POST_2_11F94E8: Site = Site {
-            rva: 0x11f94e8,
-            original: &[],
-            within: None,
-            target: 0x99a3f0,
-            kind: SiteKind::Call,
-            modrm: 0x00,
-        };
-        /// checked: post site: 5-byte call EventSource::PostEvent -> call stub (questions 18..18)
-        pub const PLAYER_OWNED_OBJECT_COLLECTED_RESOURCE_POST_2_11FCD15: Site = Site {
-            rva: 0x11fcd15,
-            original: &[],
-            within: None,
-            target: 0x99a3f0,
-            kind: SiteKind::Call,
-            modrm: 0x00,
-        };
-    }
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: U::NavHelperGeneratedEvent (comment)
-        pub const NAV_HELPER_GENERATED_EVENT_VTABLE: Global = Global { rva: 0x2baf4c8 };
-        /// checked: U::NavHelperRegeneratedEvent (comment)
-        pub const NAV_HELPER_REGENERATED_EVENT_VTABLE: Global = Global { rva: 0x2baf570 };
-        /// checked: g_EventDeliveryListenerStackDepth + 0x800 entries (0x4008 bytes)
-        pub const LISTENER_STACK: Global = Global { rva: 0x38f0bb8 };
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: the event's header (vtable and two zeroed fields) before its own fields
-        pub const HEADER_SIZE: u32 = 0x18;
-        /// unverified: comment only: event ID changedhighwaysection
-        pub const CHANGED_HIGHWAY_SECTION: u32 = 0x4b;
-        /// unverified: comment only: event ID changedzone
-        pub const CHANGED_ZONE: u32 = 0x57;
-        /// unverified: the stance event type (comment only)
-        pub const TYPE_STANCE: u32 = 0x86;
-        /// unverified: GeneratePropsEvent's event number (comment)
-        pub const GENERATE_PROPS: u32 = 0xce;
-        /// unverified: comment only: GetUpEvent type tested by 99a210
-        pub const GET_UP: u32 = 0xcf;
-        /// unverified: event kind UpdateFlight cancels after a hit
-        pub const KIND_BULLET_CANCEL: u32 = 0xeb;
-        /// unverified: TriggerAnimationEvent's type, registered for every transition with triggers
-        pub const TYPE_TRIGGER_ANIMATION: u32 = 0x1fc;
-        /// unverified: U::UpdateEngineParametersEvent type id (comment only)
-        pub const TYPE_UPDATE_ENGINE_PARAMETERS: u32 = 0x20f;
-        /// unverified: comment only: build processor ship/station built events 0x39143e..0x391994 (not patched)
-        pub const BUILD_PROCESSOR_BUILT_POSTS: u32 = 0x39143e;
-        /// unverified: comment only: PlayerBuildTaskAdded post (not patched)
-        pub const PLAYER_BUILD_TASK_ADDED_POST: u32 = 0x439b52;
-        /// unverified: comment only: BuildCancelled post (not patched; also 0x43a545)
-        pub const BUILD_CANCELLED_POST: u32 = 0x43a533;
-        /// unverified: comment only: resource collection post (not patched)
-        pub const RESOURCE_COLLECTED_POST: u32 = 0xbf6fd4;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: event cancel (bullet, 0xeb) after a hit
-            pub const COMPONENT_CANCEL_EVENTS: Function =
-                Function::new(0x99aa90, 0x0, c"", c"event.component_cancel_events");
-        }
-        pub mod pin {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: pin from the first question to the end of the post, sha d7f8de2e0eb9fc66...
-            pub const BUILD_STARTED_POST_1: Function =
-                Function::new(0x38f6e9, 0x82, c"d7f8de2e0eb9fc66302593fb025f74a34cdec9de7573f7222f294f04afbe9a48", c"event.build_started_post_1");
-            /// unverified: pin from the first question to the end of the post, sha 33e05dabcf5b424c...
-            pub const STATION_BUILT_POST_1: Function =
-                Function::new(0x3920f3, 0x99, c"33e05dabcf5b424c97f68752499fdeb1b1734d0f8cddf6c4e9173bdfd49a159c", c"event.station_built_post_1");
-            /// unverified: pin from the first question to the end of the post, sha ca9843cad2507c71...
-            pub const BUILD_FINISHED_COMPONENTS_POST_1: Function =
-                Function::new(0x3977d7, 0x94, c"ca9843cad2507c716bbf3c776c558f201a830256b175a7bb6226b2084f50d145", c"event.build_finished_components_post_1");
-            /// unverified: pin from the first question to the end of the post, sha 9bcbf220ed4e7ba7...
-            pub const TRADE_COMPLETED_POST_1: Function =
-                Function::new(0x40da5d, 0x74, c"9bcbf220ed4e7ba760224cec7dd7202b9cce60180ce426e240855f7f724f5f93", c"event.trade_completed_post_1");
-            /// unverified: pin from the first question to the end of the post, sha e3a063e37b515b95...
-            pub const PLAYER_OWNED_OBJECT_DROPPED_OBJECT_POST_1: Function =
-                Function::new(0x5251ce, 0x12f, c"e3a063e37b515b95e20117cd3fa5cc0212ffbc8b4f3f2b01057128d9331bb8de", c"event.player_owned_object_dropped_object_post_1");
-            /// unverified: pin from the first question to the end of the post, sha 3fc90474303e20a7...
-            pub const PLAYER_OWNED_OBJECT_KILLED_OBJECT_POST_1: Function =
-                Function::new(0x6cf616, 0x93, c"3fc90474303e20a7c7a7fe88d4ac3fff5531bd9c0a90151f5c684509d4191680", c"event.player_owned_object_killed_object_post_1");
-            /// unverified: pin from the first question to the end of the post, sha 40d734e73f13c81d...
-            pub const PLAYER_OWNED_OBJECT_KILLED_POST_1: Function =
-                Function::new(0x6cf6af, 0x86, c"40d734e73f13c81dba4074639aa455de558736ac7cffb140533e2f6b881b7aa5", c"event.player_owned_object_killed_post_1");
-            /// unverified: pin from the first question to the end of the post, sha 0d551a55f3fc9601...
-            pub const BUILD_PLOT_CHANGED_POST_1: Function =
-                Function::new(0x7fe070, 0xd8, c"0d551a55f3fc9601547693d7c7efad1acd9bf23eb77272b07d0a2cb1ebec401d", c"event.build_plot_changed_post_1");
-            /// unverified: pin from the first question to the end of the post, sha 7cfbe612db258949...
-            pub const BUILD_PLOT_CHANGED_POST_2: Function =
-                Function::new(0x7fe721, 0xdd, c"7cfbe612db258949045bbc6345e71a78978462b4c30fabcae9254bf59e532ca1", c"event.build_plot_changed_post_2");
-            /// unverified: pin from the first question to the end of the post, sha 41e95ebdbfb3acc9...
-            pub const PAID_BUILD_PLOT_CHANGED_POST_1: Function =
-                Function::new(0x7fead9, 0xbb, c"41e95ebdbfb3acc94f43d1440f6dc98a939acc4f104ee3dfc5b8c95d52cf6a2a", c"event.paid_build_plot_changed_post_1");
-            /// unverified: pin from the first question to the end of the post, sha e8433d768c200164...
-            pub const BOMB_ATTACHED_POST_1: Function =
-                Function::new(0x847b70, 0x91, c"e8433d768c200164dfa05512cebe98854c32f5d708bde28acdee52029d4b4b91", c"event.bomb_attached_post_1");
-            /// unverified: pin from the first question to the end of the post, sha ad8d3780cd988702...
-            pub const PLAYER_OWNED_OBJECT_COLLECTED_RESOURCE_POST_1: Function =
-                Function::new(0xbbcdf1, 0xa1, c"ad8d3780cd98870227803ea45b781fdcc4e47dde2d7a428058263e19f3291e9e", c"event.player_owned_object_collected_resource_post_1");
-            /// unverified: pin from the first question to the end of the post, sha 7bc3b9b237c9ab85...
-            pub const BUILD_PLOT_CHANGED_POST_4: Function =
-                Function::new(0xe0344a, 0xc4, c"7bc3b9b237c9ab854b6a32f1ea5830bbe8307977c87e581537653db3331fb208", c"event.build_plot_changed_post_4");
-            /// unverified: pin from the first question to the end of the post, sha fd5dce2772a951de...
-            pub const PAID_BUILD_PLOT_CHANGED_POST_2: Function =
-                Function::new(0xe03548, 0xa1, c"fd5dce2772a951de91818b0d34206b523da9e1550372b279863868c408c3c972", c"event.paid_build_plot_changed_post_2");
-            /// unverified: pin from the first question to the end of the post, sha 446fac334c0c72fa...
-            pub const TRADE_COMPLETED_POST_2: Function =
-                Function::new(0x11f9471, 0x7c, c"446fac334c0c72fae8283c9259cdc0948b31cf41e6f620577063e93ed4637f21", c"event.trade_completed_post_2");
-            /// unverified: pin from the first question to the end of the post, sha 362280c06ca53522...
-            pub const PLAYER_OWNED_OBJECT_COLLECTED_RESOURCE_POST_2: Function =
-                Function::new(0x11fcc7b, 0x9f, c"362280c06ca535228da1dcc646cead4c0c1042b161edcec19a5529ce4c36054b", c"event.player_owned_object_collected_resource_post_2");
-        }
-        pub mod site {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: question site of BuildStartedEvent: 5-byte call 0xf08b0 (is player-owned) -> call stub
-            pub const BUILD_STARTED_OWNER_QUESTION_1: Site = Site {
-                rva: 0x38f6e9,
-                original: &[],
-                within: None,
-                target: 0xf08b0,
-                kind: SiteKind::Call,
-                modrm: 0x00,
-            };
-            /// unverified: question site of BuildStartedEvent: 5-byte call 0xf08b0 (is player-owned) -> call stub
-            pub const BUILD_STARTED_OWNER_QUESTION_2: Site = Site {
-                rva: 0x38f6fe,
-                original: &[],
-                within: None,
-                target: 0xf08b0,
-                kind: SiteKind::Call,
-                modrm: 0x00,
-            };
-            /// unverified: question site of StationBuiltEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
-            pub const STATION_BUILT_OWNER_QUESTION_1: Site = Site {
-                rva: 0x3920f3,
-                original: &[],
-                within: None,
-                target: 0x0,
-                kind: SiteKind::Other,
-                modrm: 0x00,
-            };
-            /// unverified: question site of BuildFinishedComponentsEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
-            pub const BUILD_FINISHED_COMPONENTS_OWNER_QUESTION_1: Site = Site {
-                rva: 0x3977d7,
-                original: &[],
-                within: None,
-                target: 0x0,
-                kind: SiteKind::Other,
-                modrm: 0x00,
-            };
-            /// unverified: question site of TradeCompletedEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
-            pub const TRADE_COMPLETED_OWNER_QUESTION_1: Site = Site {
-                rva: 0x40da5d,
-                original: &[],
-                within: None,
-                target: 0x0,
-                kind: SiteKind::Other,
-                modrm: 0x00,
-            };
-            /// unverified: question site of TradeCompletedEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
-            pub const TRADE_COMPLETED_OWNER_QUESTION_2: Site = Site {
-                rva: 0x40da72,
-                original: &[],
-                within: None,
-                target: 0x0,
-                kind: SiteKind::Other,
-                modrm: 0x00,
-            };
-            /// unverified: question site of PlayerOwnedObjectDroppedObjectEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
-            pub const PLAYER_OWNED_OBJECT_DROPPED_OBJECT_OWNER_QUESTION_1: Site = Site {
-                rva: 0x5251ce,
-                original: &[],
-                within: None,
-                target: 0x0,
-                kind: SiteKind::Other,
-                modrm: 0x00,
-            };
-            /// unverified: question site of PlayerOwnedObjectKilledObjectEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
-            pub const PLAYER_OWNED_OBJECT_KILLED_OBJECT_OWNER_QUESTION_1: Site = Site {
-                rva: 0x6cf616,
-                original: &[],
-                within: None,
-                target: 0x0,
-                kind: SiteKind::Other,
-                modrm: 0x00,
-            };
-            /// unverified: question site of PlayerOwnedObjectKilledEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
-            pub const PLAYER_OWNED_OBJECT_KILLED_OWNER_QUESTION_1: Site = Site {
-                rva: 0x6cf6af,
-                original: &[],
-                within: None,
-                target: 0x0,
-                kind: SiteKind::Other,
-                modrm: 0x00,
-            };
-            /// unverified: question site of BuildPlotChangedEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
-            pub const BUILD_PLOT_CHANGED_OWNER_QUESTION_1: Site = Site {
-                rva: 0x7fe070,
-                original: &[],
-                within: None,
-                target: 0x0,
-                kind: SiteKind::Other,
-                modrm: 0x00,
-            };
-            /// unverified: question site of BuildPlotChangedEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
-            pub const BUILD_PLOT_CHANGED_OWNER_QUESTION_2: Site = Site {
-                rva: 0x7fe721,
-                original: &[],
-                within: None,
-                target: 0x0,
-                kind: SiteKind::Other,
-                modrm: 0x00,
-            };
-            /// unverified: question site of PaidBuildPlotChangedEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop; records only (a help hint of this client follows)
-            pub const PAID_BUILD_PLOT_CHANGED_OWNER_QUESTION_1: Site = Site {
-                rva: 0x7fead9,
-                original: &[],
-                within: None,
-                target: 0x0,
-                kind: SiteKind::Other,
-                modrm: 0x00,
-            };
-            /// unverified: question site of BombAttachedEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
-            pub const BOMB_ATTACHED_OWNER_QUESTION_1: Site = Site {
-                rva: 0x847b70,
-                original: &[],
-                within: None,
-                target: 0x0,
-                kind: SiteKind::Other,
-                modrm: 0x00,
-            };
-            /// unverified: question site of PlayerOwnedObjectCollectedResourceEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
-            pub const PLAYER_OWNED_OBJECT_COLLECTED_RESOURCE_OWNER_QUESTION_1: Site = Site {
-                rva: 0xbbcdf1,
-                original: &[],
-                within: None,
-                target: 0x0,
-                kind: SiteKind::Other,
-                modrm: 0x00,
-            };
-            /// unverified: question site of BuildPlotChangedEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
-            pub const BUILD_PLOT_CHANGED_OWNER_QUESTION_3: Site = Site {
-                rva: 0xe0344a,
-                original: &[],
-                within: None,
-                target: 0x0,
-                kind: SiteKind::Other,
-                modrm: 0x00,
-            };
-            /// unverified: question site of PaidBuildPlotChangedEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
-            pub const PAID_BUILD_PLOT_CHANGED_OWNER_QUESTION_2: Site = Site {
-                rva: 0xe03548,
-                original: &[],
-                within: None,
-                target: 0x0,
-                kind: SiteKind::Other,
-                modrm: 0x00,
-            };
-            /// unverified: question site of TradeCompletedEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
-            pub const TRADE_COMPLETED_OWNER_QUESTION_3: Site = Site {
-                rva: 0x11f9471,
-                original: &[],
-                within: None,
-                target: 0x0,
-                kind: SiteKind::Other,
-                modrm: 0x00,
-            };
-            /// unverified: question site of TradeCompletedEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
-            pub const TRADE_COMPLETED_OWNER_QUESTION_4: Site = Site {
-                rva: 0x11f9486,
-                original: &[],
-                within: None,
-                target: 0x0,
-                kind: SiteKind::Other,
-                modrm: 0x00,
-            };
-            /// unverified: question site of PlayerOwnedObjectCollectedResourceEvent: 6 bytes ff 90 20 16 00 00 (owner call) -> call stub + nop
-            pub const PLAYER_OWNED_OBJECT_COLLECTED_RESOURCE_OWNER_QUESTION_2: Site = Site {
-                rva: 0x11fcc7b,
-                original: &[],
-                within: None,
-                target: 0x0,
-                kind: SiteKind::Other,
-                modrm: 0x00,
-            };
-        }
-    }
-}
-
 pub mod event_base {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -13784,9 +15377,9 @@ pub mod game_client {
             /// unverified: pin 0x1e9 bytes over the FPC handler registrations and vector push
             pub const INIT_INPUT: Function =
                 Function::new(0x9ed1f0, 0x1e9, c"16fe9769e787fa69363180eb299f39f16cf23e06714eb705ff93ebfcb451337e", c"game_client.init_input");
-            /// unverified: pin, 3153 bytes
-            pub const SLOT1: Function =
-                Function::new(0x122b360, 0xc51, c"e764663920e9cf186717d15f20dff1945ae65239cb04316318aca035b65f1083", c"game_client.slot1");
+            /// unverified: frame move and module switch: slot 1 of GameClient; Shows the per frame move with module switch and progress loading. 3 KB, not read end to end.
+            pub const FRAME_MOVE_AND_MODULE_SWITCH: Function =
+                Function::new(0x122b360, 0xc51, c"e764663920e9cf186717d15f20dff1945ae65239cb04316318aca035b65f1083", c"game_client.frame_move_and_module_switch");
             /// unverified: GameClient::vfunc2: renders every camera of the universe's list in slot 10 (comment only)
             pub const RENDER: Function =
                 Function::new(0x122bfc0, 0x0, c"", c"game_client.render");
@@ -14349,130 +15942,6 @@ pub mod memory {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
             /// unverified: the native free the macro destructor calls
             pub const FREE: u32 = 0x14dbee0;
-        }
-    }
-}
-
-pub mod random {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    pub mod function {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// audited: pin sha b979e629881a2dac...
-        pub const FLOAT_RANGE: Function =
-            Function::new(0x14ddc90, 0x20, c"b979e629881a2dacae664e2e1849bc808bf1f2e12be10ab9deeb875f076fc027", c"random.float_range");
-        /// audited: Random::I32State (given state)
-        pub const I32_STATE: Function =
-            Function::new(0x14ddc40, 0x0, c"", c"random.i32_state");
-    }
-    pub mod site {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: original bytes of the call of FloatState (5 bytes; return address 0x14ddd3a), rechecked per call
-        pub const WITH_DISTRIBUTION_FLOAT_STATE_CALL_SITE: Site = Site {
-            rva: 0x14ddd35,
-            original: &[],
-            within: Some(&crate::generated::random::proposed::function::WITH_DISTRIBUTION_14DDD10),
-            target: 0x14ddc90,
-            kind: SiteKind::Call,
-            modrm: 0x00,
-        };
-    }
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: FloatState scale 2^-32 (names.tsv: x4_math_constant_1)
-        pub const FLOAT_STATE_SCALE_2CBE008: Global = Global { rva: 0x2cbe008 };
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: pinned length, 4 bytes
-        pub const FLOAT_STATE_SCALE_SIZE: u32 = 0x4;
-        /// unverified: output rotate right by 30 (34 left) of X4's generator step
-        pub const STEP_ROTATE: u32 = 0x1e;
-        /// unverified: pinned length, 120 bytes
-        pub const FLOAT_RANGE_SIZE: u32 = 0x78;
-        /// unverified: maximum vector in the sampler's frame
-        pub const SAMPLER_FRAME_MAXIMUM: usize = 0x78;
-        /// unverified: pinned length, 257 bytes
-        pub const WITH_DISTRIBUTION_SIZE: u32 = 0x101;
-        /// unverified: scratch vector in the sampler's frame
-        pub const SAMPLER_FRAME_SCRATCH: usize = 0x178;
-        /// unverified: the sampler's stack frame read by the scope
-        pub const SAMPLER_FRAME_SIZE: u32 = 0x188;
-        /// unverified: FloatState call site reached from the start (comment only)
-        pub const FLOAT_STATE_SITE: u32 = 0x14eefdf;
-        /// unverified: the radius word expected from the patrol's expression
-        pub const POSITION_RADIUS_RESULT: u32 = 0x46c881ce;
-        /// unverified: the sampler's span word (50000.0f) in the patrol's position expression
-        pub const POSITION_SPAN: u32 = 0x47435000;
-        /// unverified: X4's chain step increment (FSC_C)
-        pub const PCG_INCREMENT: u64 = 0x14057b7ef767814f;
-        /// unverified: X4's chain step multiplier (FSC_A); name from determinism/random
-        pub const PCG_MULTIPLIER: u64 = 0x5851f42d4c957f2d;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: pin, whole
-            pub const U64: Function =
-                Function::new(0x14dde20, 0x61, c"b472ced0db2e62425089baf6b0ef72b29b258f3a8a34fdabcf98b389171121b7", c"random.u64");
-            /// unverified: pin 0x1fb bytes from 0x14f2550 (group sound)
-            pub const I32: Function =
-                Function::new(0x14f2550, 0x1fb, c"c1b248238316a228ce0baac9df613a6b4da43ef9bd4b196a0bb37c026c92c954", c"random.i32");
-            /// unverified: the weighted target pick (Random::I32 on the thread's word)
-            pub const WEIGHTED_PICK: Function =
-                Function::new(0x4759e0, 0x0, c"", c"random.weighted_pick");
-            /// unverified: comment only: draws from the thread's random stream
-            pub const THREAD_DRAW: Function =
-                Function::new(0x97f5b0, 0x0, c"", c"random.thread_draw");
-            /// unverified: Random::SeedThreadState: seeds TLS+0x318 from time and thread id
-            pub const SEED_THREAD_STATE: Function =
-                Function::new(0x14dd110, 0x0, c"", c"random.seed_thread_state");
-            /// unverified: Random::U64State: steps the thread RNG word, returns state % n
-            pub const DRAW_U64: Function =
-                Function::new(0x14ddb30, 0x0, c"", c"random.draw_u64");
-            /// unverified: Random::WithDistribution, the sampler of a random range (patched entry)
-            pub const WITH_DISTRIBUTION_14DDD10: Function =
-                Function::new(0x14ddd10, 0x0, c"", c"random.with_distribution_14ddd10");
-            /// unverified: an int in [0, n) from the thread's random word
-            pub const INT_RANGE: Function =
-                Function::new(0x14ddf70, 0x0, c"", c"random.int_range");
-            /// unverified: double(double mean): an exponential draw from the thread word; pinned, 0x5f bytes (line 513)
-            pub const EXPONENTIAL: Function =
-                Function::new(0x14de000, 0x0, c"", c"random.exponential");
-        }
-        pub mod pin {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: pin 0x78 bytes from 0x14ddc90 (group sound)
-            pub const FLOAT_STATE: Function =
-                Function::new(0x14ddc90, 0x78, c"584854a7bdbf956043c7756157888674152bd0ffc0a307c00f29537332e8780e", c"random.float_state");
-            /// unverified: pin 257 bytes; Random::WithDistribution (the sampler)
-            pub const WITH_DISTRIBUTION: Function =
-                Function::new(0x14ddd10, 0x101, c"1db1ba392a17c5d2bd2cbca21a6d2f7234bbf6e6c726a0ef0d72594c19acf921", c"random.with_distribution");
-            /// unverified: pin 5 bytes; call to FloatRange inside WithDistribution
-            pub const WITH_DISTRIBUTION_FLOAT_CALL: Function =
-                Function::new(0x14ddd35, 0x5, c"235e19599f498ffd5918d5b133a5d7ebfade3d7c8b0929df1c9d41b97eda6fec", c"random.with_distribution_float_call");
-            /// unverified: SHA-256 pin of its 4 bytes (b7d41d79...)
-            pub const FLOAT_STATE_SCALE: Function =
-                Function::new(0x2cbe008, 0x4, c"b7d41d79e52b4090852073f63ecbadf7dbc031e0004382988b247b05c125ac72", c"random.float_state_scale");
-        }
-        pub mod site {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: bytes=48 89 6c 24 10; WP_SAMPLER (0x14ddd10 Random::WithDistribution) prologue, thunk 3904
-            pub const WITH_DISTRIBUTION_14DDD10_X: Site = Site {
-                rva: 0x14ddd10,
-                original: &[],
-                within: Some(&crate::generated::random::proposed::function::WITH_DISTRIBUTION_14DDD10),
-                target: 0x0,
-                kind: SiteKind::Other,
-                modrm: 0x00,
-            };
-        }
-        pub mod rva {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: Linux image: Random::SeedThreadState
-            pub const LINUX_RANDOM_SEED_THREAD_STATE: u32 = 0x1a47fe0;
-            /// unverified: Linux image: Random::U64State
-            pub const LINUX_RANDOM_DRAW_U64: u32 = 0x1a48590;
         }
     }
 }
@@ -15250,10 +16719,8 @@ pub mod teb {
         pub const STACK_BASE: usize = 0x8;
         /// unverified: Windows NT_TIB StackLimit (TEB +0x10); StackBase at +0x08: a frame must lie between
         pub const STACK_LIMIT: u32 = 0x10;
-        /// unverified: Windows TEB TLS slot array; slot 0 is X4's TLS block
-        pub const TLS_SLOTS: u32 = 0x58;
-        /// unverified: Windows TEB ThreadLocalStoragePointer (render_rng's name); slot 0 is X4's TLS block
-        pub const TLS_SLOTS_58: usize = 0x58;
+        /// unverified: Windows TEB +0x58: ThreadLocalStoragePointer (slot 0 is X4's TLS block)
+        pub const THREAD_LOCAL_STORAGE_POINTER: usize = 0x58;
     }
 }
 
@@ -15329,8 +16796,8 @@ pub mod thread_state {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
     use super::*;
-    /// audited: nonzero once X4 set the thread up (else X4's on-demand init runs first)
-    pub const READY: usize = 0x10;
+    /// audited: 1 once the thread's thread-local block is initialised (X4's readers call the on-demand init when 0)
+    pub const INITIALIZED: usize = 0x10;
     /// audited: the thread's game time (double)
     pub const GAME_TIME: usize = 0x300;
     /// audited: the thread's view selector word
@@ -15413,8 +16880,6 @@ pub mod tls {
         use super::*;
         /// unverified: TLS+0x314: the thread's view selector (diagnosis)
         pub const THREAD_KIND: u32 = 0x314;
-        /// unverified: the thread's random word at TLS+0x318 (comment only; the code reaches it through interrupt_rng)
-        pub const RANDOM_WORD: u32 = 0x318;
     }
 }
 
@@ -16468,15 +17933,21 @@ pub mod character_animation {
     }
 }
 
-pub mod character_class {
+pub mod character_base_class {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
     use super::*;
     pub mod global {
         use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// audited: XGfx::SCharacterBaseClass vftable (slots 26..28 swapped)
+        /// audited: vtable of XGfx::SCharacterBaseClass
         pub const VTABLE: Global = Global { rva: 0x2c90ac8 };
     }
+}
+
+pub mod character_class {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
     /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
     pub mod proposed {
         use super::*;
@@ -16543,10 +18014,10 @@ pub mod character_virtual {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
     use super::*;
-    /// checked: JPH::CharacterVirtual's PhysicsSystem (VSC_CV_SYSTEM)
+    /// audited: JPH::CharacterVirtual's PhysicsSystem (VSC_CV_SYSTEM)
     pub const SYSTEM: usize = 0x18;
-    /// checked: uint32: its inner body ID, -1 none (VSC_CV_INNER)
-    pub const INNER_BODY: usize = 0x180;
+    /// audited: uint32: its inner body ID, -1 none
+    pub const INNER_BODY_ID: usize = 0x180;
 }
 
 pub mod character_wrapper {
@@ -17307,1106 +18778,6 @@ pub mod npc_speech {
     }
 }
 
-pub mod player {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// checked: universe player +0x308: begin of the controlled-object vector
-    pub const CONTROLLED_OBJECTS: usize = 0x308;
-    /// checked: universe player +0x310: end of the controlled-object vector
-    pub const CONTROLLED_OBJECTS_END: usize = 0x310;
-    /// checked: Player +0x398: its inventory (a ware map)
-    pub const INVENTORY: usize = 0x398;
-    /// checked: the Player's own camera (NULL: its first connect makes one)
-    pub const CAMERA: usize = 0x4e8;
-    /// checked: a player's word a rebuilt player starts at its default (a flag at +0x6a0c); carried to a joiner
-    pub const WORD_6A08: usize = 0x6a08;
-    /// checked: byte: the eject holds one controls deactivation
-    pub const EJECT_LOCK: usize = 0x6a0e;
-    /// audited: the ID of the ship the player last controlled
-    pub const LAST_CONTROLLED_SHIP_ID: usize = 0x6a30;
-    /// checked: Player +0x6a38: the bomb ware chosen last
-    pub const BOMB_CHOSEN: usize = 0x6a38;
-    /// checked: the player's bomb list (comment only)
-    pub const BOMBS: usize = 0x6a40;
-    /// checked: Player +0x6a58: the suit's primary weapon groups (vectors of macro pointers, 24 bytes a group)
-    pub const SUIT_WEAPONS_PRIMARY: usize = 0x6a58;
-    /// checked: Player +0x6a70: the suit's secondary weapon groups
-    pub const SUIT_WEAPONS_SECONDARY: usize = 0x6a70;
-    /// checked: Player +0x6a88: the active primary group
-    pub const SUIT_ACTIVE_PRIMARY: usize = 0x6a88;
-    /// checked: Player +0x6a8c: the active secondary group
-    pub const SUIT_ACTIVE_SECONDARY: usize = 0x6a8c;
-    /// checked: player +0x6aac..+0x6ab7: assist, suspended, override, axis, activity
-    pub const ASSIST_ACTIVITY: usize = 0x6aac;
-    /// checked: byte: the player's flight assist is suspended
-    pub const FLIGHT_ASSIST_SUSPENDED: usize = 0x6aad;
-    /// checked: int: the player's activity (travel, scan, long-range scan, SETA; 0 none)
-    pub const ACTIVITY: usize = 0x6ab4;
-    /// checked: the player's control position
-    pub const CONTROL_POSITION: usize = 0x6ab8;
-    /// checked: paint theme; +0x6bc0 the last valid; region 'themes' (0x20 bytes) at line 89
-    pub const PAINT_THEME: usize = 0x6bb8;
-    /// checked: the last valid paint theme (comment; inside the themes region)
-    pub const PAINT_THEME_LAST_VALID: usize = 0x6bc0;
-    /// checked: clothing theme (inside the themes region)
-    pub const CLOTHING_THEME: usize = 0x6bc8;
-    /// checked: the last valid clothing theme (inside the themes region)
-    pub const CLOTHING_THEME_LAST_VALID: usize = 0x6bd0;
-    /// checked: Player +0x6be0: the cursor ray's pick (0x717ed0's raycast), same layout
-    pub const CURSOR_PICK: usize = 0x6be0;
-    /// checked: player +0x6c00..+0x6d37: camera pick, aim, picked component (717ed0 every frame)
-    pub const CAMERA_PICK: usize = 0x6c00;
-    /// checked: comment only: the player's click pick record
-    pub const CLICK_PICK: usize = 0x6c20;
-    /// checked: Player +0x6c60: the camera pick block (0x40 bytes: point, vector +0x10, distance +0x20, component +0x28)
-    pub const PICK_POINT: usize = 0x6c60;
-    /// checked: float: the camera pick's distance (<0 none)
-    pub const PICK_DISTANCE: usize = 0x6c80;
-    /// checked: the camera pick's component
-    pub const PICK_COMPONENT: usize = 0x6c88;
-    /// checked: the pick record's element (comment only)
-    pub const PICK_ELEMENT: usize = 0x6c90;
-    /// checked: a player's time, -1.0 on a new player; carried to a joiner
-    pub const TIME_6E48: usize = 0x6e48;
-    /// checked: a player's second time, -1.0 on a new player; carried to a joiner
-    pub const TIME_6E50: usize = 0x6e50;
-    /// checked: start of the blueprints and research vectors (48 bytes, exchanged whole)
-    pub const BLUEPRINTS: usize = 0x7320;
-    /// checked: research vector {begin,end,capacity}
-    pub const RESEARCH: usize = 0x7338;
-    /// checked: ControlPanelHackMemory (comment only)
-    pub const CONTROL_PANEL_HACK_MEMORY: usize = 0x883b0;
-    /// checked: the player's offer memory (an object with its own vtable)
-    pub const OFFER_MEMORY: usize = 0x890a0;
-    /// audited: hazard check deadline (real time)
-    pub const HAZARD_CHECK_DUE: usize = 0x8a4e0;
-    /// audited: warning click deadline (real time)
-    pub const HAZARD_CLICK_DUE: usize = 0x8a4e8;
-    /// audited: click interval of the last check, -1.0 outside warning distance
-    pub const HAZARD_CLICK_INTERVAL: usize = 0x8a4f0;
-    /// audited: the region music hold
-    pub const REGION_MUSIC_HOLD: usize = 0x8a4f8;
-    /// checked: Player +0x8a538: fleet rebuild deadline (double, game time)
-    pub const FLEET_REBUILD_DUE: usize = 0x8a538;
-    /// checked: Player +0x8a540: the autopilot failure deadline (double; restored by the save import)
-    pub const AUTOPILOT_FAILURE_DUE: usize = 0x8a540;
-    /// checked: player +0x8a550: trigger history bits
-    pub const FIRE_HISTORY: usize = 0x8a550;
-    /// checked: player +0x8a558: last trigger time (double)
-    pub const FIRE_TIME: usize = 0x8a558;
-    /// checked: SCL_RESOURCE: what a charge needs before it starts (non-null)
-    pub const LRS_RESOURCE: usize = 0x8a648;
-    /// checked: SCL_CHARGING: byte, a charge runs (the indicator draws only then)
-    pub const LRS_CHARGING: usize = 0x8a660;
-    /// checked: SCM_TARGET: the scanned component, 0 when no scan runs
-    pub const SCAN_TARGET: usize = 0x8a668;
-    /// checked: SCL_POWER: float, the charge's power; scan_mode keeps the deep scan's progress in the same field
-    pub const SCAN_PROGRESS: usize = 0x8a678;
-    /// checked: SCM_LEVEL: the level the finish discovers the target at
-    pub const SCAN_LEVEL: usize = 0x8a67c;
-    /// checked: SCM_GRACE: double, the time the scan is lost at while off target, -1 on target
-    pub const SCAN_GRACE_UNTIL: usize = 0x8a680;
-    /// checked: the HUD's three-colour scan state, left at its start value (comment only)
-    pub const SCAN_HUD_STATE: usize = 0x8a688;
-    /// checked: byte: the container magnet flag (tested at 0x713248 before the pull 0x735e80)
-    pub const LOOT_MAGNET: usize = 0x8a68c;
-    /// checked: the magnet's loop sound (nonzero while it plays)
-    pub const LOOT_MAGNET_SOUND: usize = 0x8a690;
-    /// checked: comment only: the player's list of interactable containers
-    pub const INTERACTABLES: usize = 0x8a698;
-    /// checked: setting: global loadout level (float bits)
-    pub const GLOBAL_LOADOUT_LEVEL: usize = 0x8a6a8;
-    /// checked: byte: ships wait for the player; +0x8a6b5 taxi waits; region 'waits' at line 91
-    pub const SHIPS_WAIT: usize = 0x8a6b4;
-    /// checked: byte: taxis wait (inside the waits region)
-    pub const TAXI_WAITS: usize = 0x8a6b5;
-    /// checked: vector of ware pointers (4 inline, capacity +0x20, size +0x28); region at line 92
-    pub const ILLEGAL_WARES: usize = 0x8a6d0;
-    /// checked: setting byte: trade loop cargo reservation
-    pub const TRADE_LOOP_CARGO_RESERVATION: usize = 0x8a720;
-    /// checked: per-ship overrides (comment only)
-    pub const TRADE_LOOP_CARGO_RESERVATION_OVERRIDES: usize = 0x8a730;
-    /// checked: U::Player +0x8a780: the last chosen cover faction
-    pub const LAST_COVER_FACTION: usize = 0x8a780;
-    pub mod slot {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: U::Player vtable slot 9 (0x7046e0): the player killed
-        pub const KILLED_VSLOT: Slot = Slot(9);
-        /// checked: Player slot 217, the load path that makes a head (comment only)
-        pub const LOAD: Slot = Slot(217);
-        /// checked: U::Player vfunc 695, one caller of the indicator (comment only)
-        pub const RENDER_695: Slot = Slot(695);
-        /// checked: player vtable byte offset: controls something (with 0: yes)
-        pub const CONTROLS_VSLOT: Slot = Slot(906);
-    }
-    pub mod function {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: pin of the conditions, whole
-        pub const CHECK_CAN_ACTIVATE_SETA: Function =
-            Function::new(0x72ced0, 0x368, c"2698e016ce86a0f7f82c29bac0bc95e0579898445544c94b3f2cf8ff8f13b130", c"player.check_can_activate_seta");
-        /// checked: pin of the cancel, whole
-        pub const CANCEL_SETA: Function =
-            Function::new(0x72d870, 0x246, c"be7af8ed45c41757b6e01c7b498c2cd6307f6ee3976349f654750bc6b10ccc41", c"player.cancel_seta");
-        /// checked: U::Player::GetOccupiedShip (player, out); pinned 0x111 bytes (our name was occupied_ship)
-        pub const GET_OCCUPIED_SHIP: Function =
-            Function::new(0x55b150, 0x0, c"", c"player.get_occupied_ship");
-        /// checked: U::Player::ActivateSeta: the start of the ramp
-        pub const ACTIVATE_SETA: Function =
-            Function::new(0x72d240, 0x0, c"", c"player.activate_seta");
-        /// checked: U::Player::UpdateSetaRamp: X4's SETA step
-        pub const UPDATE_SETA_RAMP: Function =
-            Function::new(0x72dac0, 0x0, c"", c"player.update_seta_ramp");
-    }
-    pub mod site {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: the game over 0x5c3660: call of CancelSeta (reason 2), to our stub
-        pub const GAME_OVER_CANCEL_SETA_SITE: Site = Site {
-            rva: 0x5c36bc,
-            original: &[],
-            within: None,
-            target: 0x72d870,
-            kind: SiteKind::Call,
-            modrm: 0x00,
-        };
-        /// checked: the activity setter 0x710ed0 entering SETA: call of ActivateSeta, to our stub
-        pub const SET_ACTIVITY_ACTIVATE_SETA_SITE: Site = Site {
-            rva: 0x7111d1,
-            original: &[],
-            within: Some(&crate::generated::player::proposed::function::SET_ACTIVITY),
-            target: 0x72d240,
-            kind: SiteKind::Call,
-            modrm: 0x00,
-        };
-        /// checked: U::Player Move (vfunc674 +0x65): call of UpdateSetaRamp, to our stub
-        pub const MOVE_UPDATE_SETA_RAMP_SITE: Site = Site {
-            rva: 0x711445,
-            original: &[],
-            within: Some(&crate::generated::player::proposed::function::MOVE),
-            target: 0x72dac0,
-            kind: SiteKind::Call,
-            modrm: 0x00,
-        };
-        /// checked: call 0x99a3f0: the atmosphere signal's post (e8 rel32)
-        pub const ATMOSPHERE_SIGNAL_POST_CALL: Site = Site {
-            rva: 0x711bd4,
-            original: &[],
-            within: Some(&crate::generated::player::proposed::function::MOVE),
-            target: 0x99a3f0,
-            kind: SiteKind::Call,
-            modrm: 0x00,
-        };
-        /// checked: one of the routine's immediate posts on its player (SignalUnlock events; e8 rel32)
-        pub const SCAN_POST_1: Site = Site {
-            rva: 0x71d9d2,
-            original: &[],
-            within: Some(&crate::generated::player::proposed::function::SCAN_PROGRESS),
-            target: 0x99a3f0,
-            kind: SiteKind::Call,
-            modrm: 0x00,
-        };
-        /// checked: one of the routine's immediate posts on its player
-        pub const SCAN_POST_2: Site = Site {
-            rva: 0x71d9e8,
-            original: &[],
-            within: Some(&crate::generated::player::proposed::function::SCAN_PROGRESS),
-            target: 0x99a3f0,
-            kind: SiteKind::Call,
-            modrm: 0x00,
-        };
-        /// checked: one of the routine's immediate posts on its player
-        pub const SCAN_POST_3: Site = Site {
-            rva: 0x71db78,
-            original: &[],
-            within: Some(&crate::generated::player::proposed::function::SCAN_PROGRESS),
-            target: 0x99a3f0,
-            kind: SiteKind::Call,
-            modrm: 0x00,
-        };
-        /// checked: one of the routine's immediate posts on its player
-        pub const SCAN_POST_4: Site = Site {
-            rva: 0x71ed2a,
-            original: &[],
-            within: Some(&crate::generated::player::proposed::function::SCAN_PROGRESS),
-            target: 0x99a3f0,
-            kind: SiteKind::Call,
-            modrm: 0x00,
-        };
-        /// checked: one of the routine's immediate posts on its player
-        pub const SCAN_POST_5: Site = Site {
-            rva: 0x71efd7,
-            original: &[],
-            within: Some(&crate::generated::player::proposed::function::SCAN_PROGRESS),
-            target: 0x99a3f0,
-            kind: SiteKind::Call,
-            modrm: 0x00,
-        };
-        /// checked: the stock action handler 0xd86c80, STOP (0x7b): call of CancelSeta (reason 9), to our stub
-        pub const ACTION_STOP_CANCEL_SETA_SITE: Site = Site {
-            rva: 0xd86fb4,
-            original: &[],
-            within: Some(&crate::generated::player_controller::proposed::function::ACTION_HANDLER),
-            target: 0x72d870,
-            kind: SiteKind::Call,
-            modrm: 0x00,
-        };
-    }
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: U::Player vtable (1064 slots)
-        pub const VTABLE: Global = Global { rva: 0x2b329a8 };
-        /// checked: the string "playerGetUp"
-        pub const STRING_PLAYER_GET_UP: Global = Global { rva: 0x2b4a908 };
-        /// checked: "entering_hazardous_region" (its lea at 0x711ded)
-        pub const STRING_ENTERING_HAZARDOUS_REGION: Global = Global { rva: 0x2b4a9f0 };
-        /// checked: "entering_atmosphere" (its lea at 0x711b63)
-        pub const STRING_ENTERING_ATMOSPHERE: Global = Global { rva: 0x2b4aa10 };
-        /// checked: SCL_DURATION: float, the charge's drawn duration
-        pub const LRS_CHARGE_DURATION: Global = Global { rva: 0x2f4b6ac };
-        /// checked: SCL_START: double, the charge's start time, -1 while none runs
-        pub const LRS_CHARGE_START: Global = Global { rva: 0x2f4b6c0 };
-        /// audited: the runtime ID of the player's own ship while on autopilot (0 when off)
-        pub const AUTOPILOT_SHIP_ID: Global = Global { rva: 0x2f4b7d8 };
-        /// checked: byte: the undock routine's own 'requested'
-        pub const UNDOCK_CONTEXT_REQUESTED: Global = Global { rva: 0x38f0719 };
-        /// checked: four trigger bytes (primary 0x38f0728, secondary 0x38f072a)
-        pub const TRIGGERS: Global = Global { rva: 0x38f0728 };
-        /// checked: SCL_CAN_ARG: the pointer handed to the can test as its second argument
-        pub const LRS_CAN_ARGUMENT: Global = Global { rva: 0x38f0870 };
-        /// checked: int32: the pilot control position value (runtime)
-        pub const CONTROL_POSITION_PILOT: Global = Global { rva: 0x395cdb0 };
-        /// audited: byte: on a highway
-        pub const ON_HIGHWAY: Global = Global { rva: 0x6b661d0 };
-        /// checked: pointer; its +8 is written by the player init 6fa8e0
-        pub const RENDER_FLAG: Global = Global { rva: 0x6cf1580 };
-        /// checked: soft target manager (+0x40 target)
-        pub const SOFT_TARGET_MANAGER: Global = Global { rva: 0x6cf2210 };
-        /// checked: the control position value of a player that stands (written by 0x716e20)
-        pub const CONTROL_POSITION_NONE: Global = Global { rva: 0x6d113d0 };
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: SCL_SCAN: activity 2, the long-range scan mode
-        pub const ACTIVITY_LONG_RANGE_SCAN: u32 = 0x2;
-        /// unverified: SCM_SCAN: activity 3, the scan mode
-        pub const ACTIVITY_SCAN: u32 = 0x3;
-        /// unverified: activity value of SETA
-        pub const ACTIVITY_SETA: u32 = 0x4;
-        /// unverified: CheckCanActivateSeta reason: hit (danger)
-        pub const SETA_REASON_HIT: u32 = 0x7;
-        /// unverified: CheckCanActivateSeta reason: under fire (danger)
-        pub const SETA_REASON_UNDER_FIRE: u32 = 0xa;
-        /// unverified: bytes of the interactables list words (head, count)
-        pub const INTERACTABLES_SIZE: u32 = 0x10;
-        /// unverified: the expected code starts 0x18 bytes before each call
-        pub const FLUSH_CALL_LEAD: u32 = 0x18;
-        /// unverified: two {begin,end,capacity} vectors
-        pub const LIBRARY_SIZE: u32 = 0x30;
-        /// unverified: bytes of that block
-        pub const CONSTRUCTOR_FIRST_DEADLINE_BLOCK_SIZE: u32 = 0x37;
-        /// unverified: research entry size, the ware first
-        pub const RESEARCH_ENTRY_SIZE: u32 = 0x38;
-        /// unverified: bytes of the pick block
-        pub const CAMERA_PICK_SIZE: u32 = 0x40;
-        /// unverified: match speed state 0x5b (comment only)
-        pub const STATE_MATCH_SPEED: u32 = 0x5b;
-        /// unverified: the pinned prologue through mov r15,rcx (0x711442)
-        pub const MOVE_HEAD_SIZE: u32 = 0x65;
-        /// unverified: bytes of that block
-        pub const MOVE_FLEET_REBUILD_BLOCK_SIZE: u32 = 0xb9;
-        /// unverified: the combat music's last pick (written at 0x70d17a, read at 0x70d18a)
-        pub const COMBAT_MUSIC_PICK: usize = 0x6998;
-        /// unverified: first person controls started (70ecf0 / 70ed50)
-        pub const FIRST_PERSON_CONTROLS: usize = 0x6a0d;
-        /// unverified: byte: the player's yaw / roll axis toggle
-        pub const STEERING_AXIS_TOGGLE: usize = 0x6ab0;
-        /// unverified: Player +0x6dd0: the soft target's UniverseID
-        pub const SOFT_TARGET: usize = 0x6dd0;
-        /// unverified: player +0x6e20: shoot flag
-        pub const BYTE_6E20: usize = 0x6e20;
-        /// unverified: global loadout quantity (float): never initialised by X4, stays X4's (comment only)
-        pub const GLOBAL_LOADOUT_QUANTITY: usize = 0x8a6ac;
-        /// unverified: global loadout quality (float): stays X4's (comment only)
-        pub const GLOBAL_LOADOUT_QUALITY: usize = 0x8a6b0;
-        /// unverified: return of vfunc587's music call, mode 4, the interior edge's reset (call at 0x702c2c); pinned call
-        pub const INTERIOR_RESET_MUSIC_RETURN_SITE: u32 = 0x702c31;
-        /// unverified: return of vfunc113's music call, mode 2 (call at 0x703e3e); pinned call
-        pub const HANDLE_EVENT_SPACE_MUSIC_RETURN_SITE: u32 = 0x703e43;
-        /// unverified: U::Player::vfunc93's menu call return (a docked ship's seat)
-        pub const DOCKED_SEAT_MENU_RETURN: u32 = 0x705292;
-        /// unverified: the readout's call of the request, across two 16-byte blocks (comment only)
-        pub const TARGET_READOUT_REQUEST_CALL_SITE: u32 = 0x705e7c;
-        /// unverified: vfunc212 (CutsceneStartedEvent): the camera's collision sphere (route view)
-        pub const CUTSCENE_STARTED_SPHERE_RETURN: u32 = 0x70608e;
-        /// unverified: vfunc217 (PlayerCameraModeChangedEvent): the camera's collision sphere (route view)
-        pub const CAMERA_MODE_CHANGED_SPHERE_RETURN: u32 = 0x706261;
-        /// unverified: return address of that call (rax overwritten next)
-        pub const ENEMY_WARNING_SOUND_RETURN: u32 = 0x707b6d;
-        /// unverified: return of the fight-music edge's music call, mode 8 (in 0x70d070, call at 0x70d099); pinned call
-        pub const FIGHT_MUSIC_START_RETURN_SITE: u32 = 0x70d09e;
-        /// unverified: return of the combat music step's call (in 0x70d0e0, call at 0x70d1b2); pinned call
-        pub const COMBAT_MUSIC_STEP_RETURN_SITE: u32 = 0x70d1b7;
-        /// unverified: return of the fight-music edge's music call, mode 6 (in 0x70d210, call at 0x70d239); pinned call
-        pub const FIGHT_MUSIC_END_RETURN_SITE: u32 = 0x70d23e;
-        /// unverified: return of the combat check's first music call (call at 0x70d9fe); pinned call
-        pub const CHECK_COMBAT_MUSIC_RETURN_SITE: u32 = 0x70da03;
-        /// unverified: return of the combat check's second music call (call at 0x70db20); pinned call
-        pub const CHECK_COMBAT_MUSIC_SECOND_RETURN_SITE: u32 = 0x70db25;
-        /// unverified: end of 0x70dc50's return-address range
-        pub const SEAT_HELPER_END: u32 = 0x70e0e1;
-        /// unverified: the eject's lea r8 of the equipment filter (rel32 at +3, 7 bytes)
-        pub const EJECT_EQUIPMENT_FILTER_LEA: u32 = 0x70f80e;
-        /// unverified: the eject's mov ecx of the bomb tag id (rel32 at +2, 6 bytes)
-        pub const EJECT_BOMB_TAG_LOAD: u32 = 0x70f835;
-        /// unverified: the eject's mov rcx of the empty connection's macro holder (rel32 at +3, 7 bytes)
-        pub const EJECT_EMPTY_MACRO_LOAD: u32 = 0x70f888;
-        /// unverified: the eject's lea r9 of the weapon walk's mask (rel32 at +3, 7 bytes)
-        pub const EJECT_WEAPON_MASK_LEA: u32 = 0x70fd98;
-        /// unverified: return address of the eject's fade call (at 0x7100ae)
-        pub const EJECT_FADE_RETURN: u32 = 0x7100b3;
-        /// unverified: return address of the suited entry's fade call (at 0x71050d)
-        pub const ENTER_SHIP_FADE_RETURN: u32 = 0x710512;
-        /// unverified: the setter's ChangedPlayerActivityEvent post (comment only)
-        pub const SET_ACTIVITY_EVENT_POST: u32 = 0x7113a3;
-        /// unverified: U::Player vfunc674: query sphere +0x8a520 (route view)
-        pub const SCAN_SPHERE_FIRST_RETURN: u32 = 0x711ab6;
-        /// unverified: lea of the atmosphere signal's name (checked)
-        pub const ATMOSPHERE_SIGNAL_NAME_LEA: u32 = 0x711b63;
-        /// unverified: U::Player vfunc674: query sphere +0x8a528 (route view)
-        pub const SCAN_SPHERE_SECOND_RETURN: u32 = 0x711bf9;
-        /// unverified: lea of the hazard signal's name (checked)
-        pub const HAZARD_SIGNAL_NAME_LEA: u32 = 0x711ded;
-        /// unverified: call 0x99a3f0: the hazard signal's post (resume address)
-        pub const HAZARD_SIGNAL_POST_CALL: u32 = 0x711e5e;
-        /// unverified: return of Player::Move's region ambience call, mode 0 (call at 0x711f1b); pinned call
-        pub const MOVE_AMBIENCE_RETURN_SITE: u32 = 0x711f20;
-        /// unverified: return of Player::Move's region ambience call, mode 1 (call at 0x711ff8); pinned call
-        pub const MOVE_AMBIENCE_SECOND_RETURN_SITE: u32 = 0x711ffd;
-        /// unverified: comment only: the flight control byte test the docking part sits behind
-        pub const MOVE_FLIGHT_CONTROL_TEST: u32 = 0x712160;
-        /// unverified: SCM_BLOCK: U::Player::vfunc674 +0x1847, X4's per-frame scan progress up to 0x712f19; pinned, 0x2f2 bytes
-        pub const UPDATE_SCAN_BLOCK_SITE: u32 = 0x712c27;
-        /// unverified: target of the abort tests' jump (comment only)
-        pub const UPDATE_SCAN_AFTER_TESTS_SITE: u32 = 0x712c8c;
-        /// unverified: target of the body's jump (comment only)
-        pub const UPDATE_SCAN_AFTER_BODY_SITE: u32 = 0x712f15;
-        /// unverified: U::Player::vfunc674 +0x1b39: the per-frame power; pinned, 0x106 bytes, read only
-        pub const UPDATE_LRS_POWER_SITE: u32 = 0x712f19;
-        /// unverified: return of Player::Move's combat/interior edge call, mode 3 (call at 0x713182); pinned call
-        pub const MOVE_COMBAT_EDGE_RETURN_SITE: u32 = 0x713187;
-        /// unverified: return of Player::Move's combat/interior edge call, mode 4 (call at 0x7131be); pinned call
-        pub const MOVE_INTERIOR_EDGE_RETURN_SITE: u32 = 0x7131c3;
-        /// unverified: return address of the player update's fade (move out of an invalid character position, at 0x713c3f)
-        pub const UPDATE_FADE_RETURN: u32 = 0x713c44;
-        /// unverified: end of 0x716670's return-address range
-        pub const SEAT_END: u32 = 0x716d7b;
-        /// unverified: the stand-up 0x716e20: lea 'playerGetUp' ... call raise (pinned 0x33)
-        pub const STAND_UP_RAISE_GETUP_CHUNK: u32 = 0x717126;
-        /// unverified: (comment)
-        pub const STAND_UP_RAISE_SITE: u32 = 0x717154;
-        /// unverified: return address of that raise call
-        pub const STAND_UP_RETURN_RAISE: u32 = 0x717159;
-        /// unverified: inside 0x71b190 (+0xc6): the dock key's notice calls the action entry (comment only)
-        pub const DOCK_KEY_NOTICE_SITE: u32 = 0x71b256;
-        /// unverified: GET_UP case inside U::Player's action handler; posts GetUpEvent (comment only)
-        pub const HANDLE_ACTION_GET_UP_CASE: u32 = 0x71bd80;
-        /// unverified: the case's call of SetLootMagnet (e8, target checked)
-        pub const INPUT_STATE_HANDLER_SET_MAGNET_CALL: u32 = 0x71c7a4;
-        /// unverified: the case's call of the input feedback (e8, target checked)
-        pub const INPUT_STATE_HANDLER_FEEDBACK_CALL: u32 = 0x71c7d1;
-        /// unverified: comment only: one of four calls of the presence test (also 0x73a5e0, 0x73a7f3, 0x73a89c)
-        pub const UPDATE_TRIGGERS_PRESENCE_CALL_1: u32 = 0x73a4fe;
-        pub mod slot {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: U::Player slots 262 and 264 (comment only)
-            pub const ON_TRAVEL_MODE_EVENT: Slot = Slot(920576);
-            /// unverified: U::Player vtable slot 4 must be EventListener::OnEvent 0x998700
-            pub const VTABLE_ON_EVENT: Slot = Slot(5662009);
-            /// unverified: U::Player vtable 0x2b329a8 slot 24 (ChangeRoomEvent handler), swapped for the wrapper
-            pub const CHANGE_ROOM: Slot = Slot(5662029);
-            /// unverified: U::Player vtable slot 537 must be 0x706cc0
-            pub const VTABLE_SLOT_537: Slot = Slot(5662542);
-        }
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: pin 105 bytes sha 95e840fa226e9185...
-            pub const ADD_RESEARCH: Function =
-                Function::new(0x154840, 0x69, c"95e840fa226e9185718ab74929238ce4730f16f86cd3aa0a200e45448e32cef3", c"player.add_research");
-            /// unverified: pin 0xaf2 bytes sha 640162bec27d8b86...
-            pub const CHANGE_PARENT: Function =
-                Function::new(0x702f40, 0xaf2, c"640162bec27d8b862203290b22a1738885db92be92bf6366752a3535f8a47045", c"player.change_parent");
-            /// unverified: literal 0x39-byte compare of the GetUpEvent handler (Player vfunc 537)
-            pub const HANDLE_GET_UP_EVENT: Function =
-                Function::new(0x706cc0, 0x39, c"4348afd1cc87ae418a286394a41325b058e4cb045d8a1110274e125998802718", c"player.handle_get_up_event");
-            /// unverified: pin 0x5c bytes sha b73bbad5c0fa74dd...
-            pub const FIRST_PERSON_UI_ON: Function =
-                Function::new(0x70ecf0, 0x5c, c"b73bbad5c0fa74dd629c48048d0cf3b905d03b7bee3781e1506da882143c869e", c"player.first_person_ui_on");
-            /// unverified: pin 0x181 bytes sha 842523e1e3d4c2f8...
-            pub const FIRST_PERSON_UI_OFF: Function =
-                Function::new(0x70ed50, 0x181, c"842523e1e3d4c2f8c72ade4a317af695befcc0fb48616e7d63aab6f20856a236", c"player.first_person_ui_off");
-            /// unverified: pin 0xa0 bytes sha 799f73503d197052...
-            pub const MAY_STAND_UP: Function =
-                Function::new(0x716d80, 0xa0, c"799f73503d1970523fe2e4f5e9d49765d5f064ee1075a5165a386c928d13d1db", c"player.may_stand_up");
-            /// unverified: pin 0x391 bytes sha 7d20eeec5b27c2a8...
-            pub const PLACE_AT_TAGGED_CONNECTION: Function =
-                Function::new(0x7176f0, 0x391, c"7d20eeec5b27c2a81840902abef34d6bd28c9023a91cd1ebab6c904c7b682d74", c"player.place_at_tagged_connection");
-            /// unverified: pin 0x668 bytes sha d3c3b97836592d28...
-            pub const MAKE_CAMERA: Function =
-                Function::new(0x71a560, 0x668, c"d3c3b97836592d28fd8172139f60804933003eabc690025ca0b3447845674e41", c"player.make_camera");
-            /// unverified: pin 104 bytes sha 420e6e51bc90fa8f...
-            pub const FIND_BLUEPRINT: Function =
-                Function::new(0x721c00, 0x68, c"420e6e51bc90fa8f65a227bcae486604fe824ecf7dfb5517f2952c761ccc9493", c"player.find_blueprint");
-            /// unverified: pin 80 bytes sha 2416b1251318405f...
-            pub const KNOWS_ITEM: Function =
-                Function::new(0x7224f0, 0x50, c"2416b1251318405fe1ad4d8fada62c2ddf03f8fa92b3d1bd5a2364fc92fb1caa", c"player.knows_item");
-            /// unverified: pin 0x137 bytes sha bd8d5b94cce1b917...
-            pub const UPDATE_UNDOCK_CONTEXT: Function =
-                Function::new(0x730df0, 0x137, c"bd8d5b94cce1b91758e02335d28d6f9d6aadc8cabe3e5531baa816feb36ae513", c"player.update_undock_context");
-            /// unverified: pin 0xb4 bytes sha a779d155c57a07c2...
-            pub const REQUEST_GET_UP_CONTEXT: Function =
-                Function::new(0x730f30, 0xb4, c"a779d155c57a07c21652fe22a79373471d06542cf41b872d10e99ade1baa9328", c"player.request_get_up_context");
-            /// unverified: pin 0x8e7 bytes sha 4093c861f4ca1ed1...
-            pub const UPDATE_TRIGGERS: Function =
-                Function::new(0x73a0f0, 0x8e7, c"4093c861f4ca1ed18c97b61590687c169b79f1d3a6d37b51ac5297c03c600e75", c"player.update_triggers");
-            /// unverified: pin 0x71 bytes: the singleton's FPC (class 0x16)
-            pub const IN_COCKPIT: Function =
-                Function::new(0x9fc670, 0x71, c"543cf545335045bfeaae3d2ff0613e2c38eba05eb8dcd6ab978177ab409c952e", c"player.in_cockpit");
-            /// unverified: pin, whole
-            pub const POST_ACTIVITY_CHARGED: Function =
-                Function::new(0x9fd530, 0x18d, c"1a55e8df7619b0e055287eee72b20f1f465d898dfc2d55da7f130d874ea4d819", c"player.post_activity_charged");
-            /// unverified: pin: seated = a control position or class 6 on the chain, sha bb97323466584f50...
-            pub const IS_SEATED: Function =
-                Function::new(0xd7d2e0, 0x84, c"bb97323466584f509d5a158283f79a6a71e421b05b9a6593f1ac88ea64d7c5be", c"player.is_seated");
-            /// unverified: ActivatePlayerControls (Lua export); pinned 0x42 bytes
-            pub const ACTIVATE_CONTROLS: Function =
-                Function::new(0x175a00, 0x0, c"", c"player.activate_controls");
-            /// unverified: DeactivatePlayerControls (Lua export); pinned 0x36 bytes
-            pub const DEACTIVATE_CONTROLS: Function =
-                Function::new(0x179760, 0x0, c"", c"player.deactivate_controls");
-            /// unverified: GetPlayerZoneID; pinned 0x69
-            pub const ZONE_ID: Function =
-                Function::new(0x1a4f90, 0x0, c"", c"player.zone_id");
-            /// unverified: comment only: GetUp export (docked menu's button)
-            pub const GET_UP_1ABA30: Function =
-                Function::new(0x1aba30, 0x0, c"", c"player.get_up_1aba30");
-            /// unverified: GetPlayerControlledShipID; pinned 0x24
-            pub const CONTROLLED_SHIP_ID: Function =
-                Function::new(0x1e9bd0, 0x0, c"", c"player.controlled_ship_id");
-            /// unverified: picks the strongest AmbientSoundField at the player's position (comment only)
-            pub const STRONGEST_AMBIENT_SOUND_FIELD: Function =
-                Function::new(0x3bd520, 0x0, c"", c"player.strongest_ambient_sound_field");
-            /// unverified: the player's ship (player, out); pinned 0x8e
-            pub const SHIP: Function =
-                Function::new(0x55aeb0, 0x0, c"", c"player.ship");
-            /// unverified: Player constructor; pinned 2085
-            pub const CONSTRUCT: Function =
-                Function::new(0x6fa0b0, 0x0, c"", c"player.construct");
-            /// unverified: Player init: singleton, RNG, contexts; pinned 2377
-            pub const INIT: Function =
-                Function::new(0x6fa8e0, 0x0, c"", c"player.init");
-            /// unverified: Player::vfunc578 (HelmetMovementController); pinned 401
-            pub const POST_INIT: Function =
-                Function::new(0x6fb230, 0x0, c"", c"player.post_init");
-            /// unverified: U::Player::vfunc587: the interior edge's reset (comment only)
-            pub const INTERIOR_RESET: Function =
-                Function::new(0x702b10, 0x0, c"", c"player.interior_reset");
-            /// unverified: (player, &entity): the player's speaker among its children; pinned, 0x163 bytes
-            pub const FIND_SPEAKER: Function =
-                Function::new(0x703ac0, 0x0, c"", c"player.find_speaker");
-            /// unverified: U::Player::vfunc113, an event on the player itself: the cluster music (comment only)
-            pub const HANDLE_OWN_EVENT: Function =
-                Function::new(0x703da0, 0x0, c"", c"player.handle_own_event");
-            /// unverified: U::Player::vfunc9: the player killed (Game Over); pinned 1343 bytes
-            pub const KILLED: Function =
-                Function::new(0x7046e0, 0x0, c"", c"player.killed");
-            /// unverified: U::Player::vfunc76: the teleport event (deletes the old controller, kills the old suit, TeleportSuccessfulEvent); pinned 1965 bytes
-            pub const ON_TELEPORT: Function =
-                Function::new(0x7052f0, 0x0, c"", c"player.on_teleport");
-            /// unverified: U::Player vfunc386: reads a new target's name aloud (comment only)
-            pub const TARGET_READOUT: Function =
-                Function::new(0x705b80, 0x0, c"", c"player.target_readout");
-            /// unverified: the enemywarning_nearby sound getter
-            pub const ENEMY_WARNING_NEARBY_SOUND: Function =
-                Function::new(0x707da0, 0x0, c"", c"player.enemy_warning_nearby_sound");
-            /// unverified: draws the charge ring in the player's render (comment only)
-            pub const DRAW_LRS_INDICATOR: Function =
-                Function::new(0x709120, 0x0, c"", c"player.draw_lrs_indicator");
-            /// unverified: U::Player slot 693, PlayerController poses (comment only)
-            pub const DRAW: Function =
-                Function::new(0x7099c0, 0x0, c"", c"player.draw");
-            /// unverified: sets +0x6bb8/+0x6bc0, repaints g_PlayerFaction's; pinned, 0x1ec bytes (line 125)
-            pub const SET_PAINT_THEME: Function =
-                Function::new(0x70a720, 0x0, c"", c"player.set_paint_theme");
-            /// unverified: sets +0x6bc8/+0x6bd0, re-dresses g_PlayerFaction's; pinned, 0xe2 bytes (line 126)
-            pub const SET_CLOTHING_THEME: Function =
-                Function::new(0x70a910, 0x0, c"", c"player.set_clothing_theme");
-            /// unverified: sets the sound manager's listener room from the camera anchor's room (player, 0); pinned 0x2ba
-            pub const SET_LISTENER_ROOM: Function =
-                Function::new(0x70bc10, 0x0, c"", c"player.set_listener_room");
-            /// unverified: fight music edge, mode 8 (comment only)
-            pub const FIGHT_MUSIC_START: Function =
-                Function::new(0x70d070, 0x0, c"", c"player.fight_music_start");
-            /// unverified: the combat check's music step (comment only)
-            pub const COMBAT_MUSIC_STEP: Function =
-                Function::new(0x70d0e0, 0x0, c"", c"player.combat_music_step");
-            /// unverified: fight music edge, mode 6 (comment only)
-            pub const FIGHT_MUSIC_END: Function =
-                Function::new(0x70d210, 0x0, c"", c"player.fight_music_end");
-            /// unverified: the combat check that drives combat music (comment only)
-            pub const CHECK_COMBAT: Function =
-                Function::new(0x70d280, 0x0, c"", c"player.check_combat");
-            /// unverified: the seating helper (a menu caller; ControlStartedEvent's builder)
-            pub const SEAT_HELPER: Function =
-                Function::new(0x70dc50, 0x0, c"", c"player.seat_helper");
-            /// unverified: Player::vfunc906; pinned 0x1c
-            pub const VFUNC906: Function =
-                Function::new(0x70e580, 0x0, c"", c"player.vfunc906");
-            /// unverified: posts FlightControlStarted on the player; pinned 0xe6
-            pub const POST_FLIGHT_STARTED: Function =
-                Function::new(0x70eb10, 0x0, c"", c"player.post_flight_started");
-            /// unverified: posts FlightControlStopped on the player; pinned 0xe6
-            pub const POST_FLIGHT_STOPPED: Function =
-                Function::new(0x70ec00, 0x0, c"", c"player.post_flight_stopped");
-            /// unverified: (player): a FirstPersonController unless the singleton has one
-            pub const MAKE_FPC_70EEE0: Function =
-                Function::new(0x70eee0, 0x0, c"", c"player.make_fpc_70eee0");
-            /// unverified: the eject: a spacesuit next to the ship with the player's equipment, then TeleportTo; pinned 5055 bytes, operands read
-            pub const EJECT: Function =
-                Function::new(0x70efd0, 0x0, c"", c"player.eject");
-            /// unverified: X4's entry of a suited player into a ship (player, suit, room, -, flag); pinned 0xf7
-            pub const ENTER_SHIP_FROM_SUIT: Function =
-                Function::new(0x710390, 0x0, c"", c"player.enter_ship_from_suit");
-            /// unverified: on the universe player's bomb list (comment only)
-            pub const TRIGGER_ALL_BOMBS: Function =
-                Function::new(0x710970, 0x0, c"", c"player.trigger_all_bombs");
-            /// unverified: the player's emergency eject is active (Player+0x6a90); pinned 60 bytes
-            pub const EMERGENCY_EJECT_ACTIVE: Function =
-                Function::new(0x710a90, 0x0, c"", c"player.emergency_eject_active");
-            /// unverified: sets the controller's assist (comment only)
-            pub const FLIGHT_ASSIST_CONTROLLER_ON: Function =
-                Function::new(0x710ad0, 0x0, c"", c"player.flight_assist_controller_on");
-            /// unverified: sets the controller's assist (comment only)
-            pub const FLIGHT_ASSIST_CONTROLLER_OFF: Function =
-                Function::new(0x710cb0, 0x0, c"", c"player.flight_assist_controller_off");
-            /// unverified: UI replay hook FlightAssistToggle (family flight); entry prefix 6 bytes hooked; pinned, 176 bytes
-            pub const TOGGLE_FLIGHT_ASSIST: Function =
-                Function::new(0x710d50, 0x0, c"", c"player.toggle_flight_assist");
-            /// unverified: the activity setter (player, activity); pinned, 1268 bytes
-            pub const SET_ACTIVITY: Function =
-                Function::new(0x710ed0, 0x0, c"", c"player.set_activity");
-            /// unverified: comment only: U::Player::Move (vtable slot 674)
-            pub const MOVE: Function =
-                Function::new(0x7113e0, 0x0, c"", c"player.move");
-            /// unverified: picks the target place (bridge transporter); no draw on this path; pinned 0xcbc
-            pub const TELEPORT_TARGET: Function =
-                Function::new(0x7143c0, 0x0, c"", c"player.teleport_target");
-            /// unverified: a player test force skips (comment only)
-            pub const TELEPORT_CHECK_SECOND: Function =
-                Function::new(0x715080, 0x0, c"", c"player.teleport_check_second");
-            /// unverified: (player, target, control position, 1): 1 = X4 may take the player there; pinned 0x176
-            pub const MAY_TELEPORT_TO: Function =
-                Function::new(0x715330, 0x0, c"", c"player.may_teleport_to");
-            /// unverified: Player::TeleportTo (stands the player on foot in a ship); pinned 4538 bytes
-            pub const TELEPORT_TO: Function =
-                Function::new(0x7154b0, 0x0, c"", c"player.teleport_to");
-            /// unverified: comment only: X4 seats its own player (calls 0x3d8420 with the player slot filter)
-            pub const CONNECT_TO_SEAT: Function =
-                Function::new(0x716670, 0x0, c"", c"player.connect_to_seat");
-            /// unverified: comment only: X4's stand-up (player, 1, 0)
-            pub const STAND_UP: Function =
-                Function::new(0x716e20, 0x0, c"", c"player.stand_up");
-            /// unverified: comment only: 7173f0 (seat reservation, UI anchor camera, chair posts)
-            pub const TAKE_SEAT_CONNECTION: Function =
-                Function::new(0x7173f0, 0x0, c"", c"player.take_seat_connection");
-            /// unverified: (player, target, flag): direct stand-up placement
-            pub const PLACE_AT_CONNECTION_717C30: Function =
-                Function::new(0x717c30, 0x0, c"", c"player.place_at_connection_717c30");
-            /// unverified: the camera pick: crosshair, what is under the cursor; writes the player's device block; pinned 0xe7e
-            pub const FRAME_PICK: Function =
-                Function::new(0x717ed0, 0x0, c"", c"player.frame_pick");
-            /// unverified: the click's pick: records for a click in the world (+0x6c40, +0x6cc0); pinned 0xa00
-            pub const CLICK_PICK: Function =
-                Function::new(0x718d50, 0x0, c"", c"player.click_pick");
-            /// unverified: the camera cursor ray point relative to a component; pinned 0x11e
-            pub const CAMERA_CURSOR_RAY: Function =
-                Function::new(0x719750, 0x0, c"", c"player.camera_cursor_ray");
-            /// unverified: hands a player member map's collected objects to the player (player, objects); reads the player unchecked at 0x719f77; pinned 0x272 bytes in the atlas
-            pub const HAND_OBJECTS: Function =
-                Function::new(0x719e90, 0x0, c"", c"player.hand_objects");
-            /// unverified: the player's camera change; makes a head (comment only)
-            pub const ON_CAMERA_CHANGE: Function =
-                Function::new(0x71abd0, 0x0, c"", c"player.on_camera_change");
-            /// unverified: the player's input-action handler (71bac0 runs it; UNDOCK on foot); pinned 0x525
-            pub const HANDLE_ACTION: Function =
-                Function::new(0x71b190, 0x0, c"", c"player.handle_action");
-            /// unverified: player entity registrations; pinned 1023
-            pub const REGISTER_INPUTS: Function =
-                Function::new(0x71b6c0, 0x0, c"", c"player.register_inputs");
-            /// unverified: U::Player's action handler, which both keys reach; pinned 0xb77 bytes
-            pub const INPUT_ACTION_HANDLER: Function =
-                Function::new(0x71bac0, 0x0, c"", c"player.input_action_handler");
-            /// unverified: the player's own input state handler (LOOTMAGNET case at 0x71c79e)
-            pub const INPUT_STATE_HANDLER: Function =
-                Function::new(0x71c640, 0x0, c"", c"player.input_state_handler");
-            /// unverified: player entity range handler
-            pub const ON_RANGE: Function =
-                Function::new(0x71ca10, 0x0, c"", c"player.on_range");
-            /// unverified: a player's scan and unlock progress (player, flag): six immediate posts; pinned 0x70 head, entry hooked
-            pub const SCAN_PROGRESS: Function =
-                Function::new(0x71cf10, 0x0, c"", c"player.scan_progress");
-            /// unverified: comment only: adds a blueprint
-            pub const ADD_BLUEPRINT: Function =
-                Function::new(0x720e30, 0x0, c"", c"player.add_blueprint");
-            /// unverified: comment only: research add calls the blueprint add
-            pub const ADD_RESEARCH_BLUEPRINTS: Function =
-                Function::new(0x7220f0, 0x0, c"", c"player.add_research_blueprints");
-            /// unverified: the hack itself on X4's player (comment only)
-            pub const HACK_CONTROL_PANEL: Function =
-                Function::new(0x72a150, 0x0, c"", c"player.hack_control_panel");
-            /// unverified: (player, entry, 1): adds to the offer memory and posts PlayerDiscoveredMissionOfferEvent; pinned only
-            pub const DISCOVER_MISSION_OFFER_72B060: Function =
-                Function::new(0x72b060, 0x0, c"", c"player.discover_mission_offer_72b060");
-            /// unverified: UI replay hook AutopilotStop (family autopilot); entry prefix 5 bytes hooked; pinned, 682 bytes
-            pub const STOP_AUTOPILOT: Function =
-                Function::new(0x72bb10, 0x0, c"", c"player.stop_autopilot");
-            /// unverified: X4's toggle (comment only)
-            pub const TOGGLE_AUTOPILOT: Function =
-                Function::new(0x72bdc0, 0x0, c"", c"player.toggle_autopilot");
-            /// unverified: UI replay hook AutopilotStart (family autopilot); entry prefix 7 bytes hooked; pinned, 2047 bytes
-            pub const START_AUTOPILOT: Function =
-                Function::new(0x72bf20, 0x0, c"", c"player.start_autopilot");
-            /// unverified: X4's SETA ramp down
-            pub const RAMP_DOWN_SETA: Function =
-                Function::new(0x72d5f0, 0x0, c"", c"player.ramp_down_seta");
-            /// unverified: UI replay hook QuickDock (family dock); entry prefix 5 bytes hooked; pinned, 1392 bytes
-            pub const QUICK_DOCK: Function =
-                Function::new(0x730ff0, 0x0, c"", c"player.quick_dock");
-            /// unverified: a docked player's step: for a spacesuit the entry 0x710390 (player); pinned 0x75 head
-            pub const DOCK_STEP: Function =
-                Function::new(0x731560, 0x0, c"", c"player.dock_step");
-            /// unverified: the charge's sound, a handle in the player (comment only)
-            pub const LRS_CHARGE_SOUND: Function =
-                Function::new(0x731730, 0x0, c"", c"player.lrs_charge_sound");
-            /// unverified: SCL_CAN: X4's can-scan-now test (player, arg); pinned, 0x90 bytes
-            pub const CAN_LONG_RANGE_SCAN: Function =
-                Function::new(0x731830, 0x0, c"", c"player.can_long_range_scan");
-            /// unverified: the charge's start on the press (start time, drawn duration, +0x8a660 = 1); pinned, 0x16d bytes
-            pub const START_LRS_CHARGE: Function =
-                Function::new(0x731a50, 0x0, c"", c"player.start_lrs_charge");
-            /// unverified: SCL_SEND: the scan itself (player), clears +0x8a660; pinned, 0x93 bytes
-            pub const SEND_LONG_RANGE_SCAN: Function =
-                Function::new(0x731bc0, 0x0, c"", c"player.send_long_range_scan");
-            /// unverified: SCM_CAN: can-scan test (player, target, force); pinned, 0x1a5 bytes
-            pub const CAN_START_SCAN: Function =
-                Function::new(0x734e50, 0x0, c"", c"player.can_start_scan");
-            /// unverified: U::Player's start (player, target, data, force) (comment only)
-            pub const START_SCAN: Function =
-                Function::new(0x735000, 0x0, c"", c"player.start_scan");
-            /// unverified: SCM_ABORT: pinned, 0x220 bytes
-            pub const ABORT_SCAN: Function =
-                Function::new(0x735330, 0x0, c"", c"player.abort_scan");
-            /// unverified: SCM_FINISH (player, target, level): discovers the target, posts Scan Finished; pinned, 0x32d bytes
-            pub const FINISH_SCAN: Function =
-                Function::new(0x735550, 0x0, c"", c"player.finish_scan");
-            /// unverified: SetLootMagnet(player, value): the flag and the loop sound; head pinned by bytes
-            pub const SET_LOOT_MAGNET: Function =
-                Function::new(0x735d80, 0x0, c"", c"player.set_loot_magnet");
-            /// unverified: comment only: keeps the interactables (containers near it at attention 9)
-            pub const REFRESH_INTERACTABLES: Function =
-                Function::new(0x739a80, 0x0, c"", c"player.refresh_interactables");
-            /// unverified: (_, entity, component, trigger): does this entity stand at the trigger
-            pub const TRIGGER_ENTITY_PRESENT_739E30: Function =
-                Function::new(0x739e30, 0x0, c"", c"player.trigger_entity_present_739e30");
-            /// unverified: comment only: one of the two transporter effects (also 0x73b390)
-            pub const START_TRANSPORTER_EFFECT: Function =
-                Function::new(0x73b410, 0x0, c"", c"player.start_transporter_effect");
-            /// unverified: DEPLOY_* key handler (comment only)
-            pub const DEPLOY_KEY: Function =
-                Function::new(0x73ff50, 0x0, c"", c"player.deploy_key");
-            /// unverified: (player, ship): the faction of the player's cover ability table for the ship; pinned 0x224 bytes
-            pub const COVER_ABILITY_FACTION: Function =
-                Function::new(0x741910, 0x0, c"", c"player.cover_ability_faction");
-            /// unverified: GetPlayerSpeed reads the controller's velocity (comment)
-            pub const GET_SPEED: Function =
-                Function::new(0x7463a0, 0x0, c"", c"player.get_speed");
-            /// unverified: allocates 0x8a7e0 bytes; pinned 27
-            pub const ALLOCATE: Function =
-                Function::new(0x879bc0, 0x0, c"", c"player.allocate");
-            /// unverified: the player's ship (class 0x49 ancestor); pinned 0xe9
-            pub const SHIP_OBJECT: Function =
-                Function::new(0x9f7860, 0x0, c"", c"player.ship_object");
-            /// unverified: the local player's occupied ship: universe +0x230 (or none) then U::Player::GetOccupiedShip 0x55b150 (rcx unused, out in rdx); pinned 0x4a bytes
-            pub const LOCAL_PLAYER_OCCUPIED_SHIP: Function =
-                Function::new(0x9f7b30, 0x0, c"", c"player.local_player_occupied_ship");
-            /// unverified: U::GetPlayerControlledShip: the object the universe's player controls; pinned 0x100 bytes
-            pub const CONTROLLED_OBJECT: Function =
-                Function::new(0x9f9250, 0x0, c"", c"player.controlled_object");
-            /// unverified: the listener's camera (MFS_LISTENER); pinned, 0xa7 bytes
-            pub const LISTENER_CAMERA: Function =
-                Function::new(0x9f9ee0, 0x0, c"", c"player.listener_camera");
-            /// unverified: deactivate_cinematic_camera: the post, then the UI's event (MFS_DEACTIVATE); pinned, 0x1a4 bytes
-            pub const DEACTIVATE_CINEMATIC_CAMERA: Function =
-                Function::new(0x9fbd40, 0x0, c"", c"player.deactivate_cinematic_camera");
-            /// unverified: X4's player's soft target (rcx unused, out in rdx): universe +0x230 -> +0x6dd0 ID -> registry; pinned 0x99 bytes
-            pub const SOFT_TARGET: Function =
-                Function::new(0x9fccd0, 0x0, c"", c"player.soft_target");
-            /// unverified: the player's soft target getter (ship, &out) (original target of call 35)
-            pub const GET_SOFT_TARGET: Function =
-                Function::new(0x9fcd70, 0x0, c"", c"player.get_soft_target");
-            /// unverified: start activity; pinned 521
-            pub const START_ACTIVITY: Function =
-                Function::new(0x9fd120, 0x0, c"", c"player.start_activity");
-            /// unverified: UI replay hook StopActivity (family travel); entry prefix 7 bytes hooked; pinned, 501 bytes
-            pub const STOP_ACTIVITY: Function =
-                Function::new(0x9fd330, 0x0, c"", c"player.stop_activity");
-            /// unverified: GetPlayerOccupiedShipID; pinned 0x4b
-            pub const OCCUPIED_SHIP_ID: Function =
-                Function::new(0xb05e30, 0x0, c"", c"player.occupied_ship_id");
-            /// unverified: IsFlightAssistActive; pinned 0x5b bytes
-            pub const IS_FLIGHT_ASSIST_ACTIVE: Function =
-                Function::new(0xb09880, 0x0, c"", c"player.is_flight_assist_active");
-        }
-        pub mod pin {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: pin 0xee bytes over GetUp (sha 660225ab26c7338f...)
-            pub const GET_UP: Function =
-                Function::new(0x1aba30, 0xee, c"660225ab26c7338fed04323a4aa29276d76ea24ba91b7f01a0340eb8424fafad", c"player.get_up");
-            /// unverified: pin 0x2d bytes sha b850380e6b515d82...
-            pub const SET_TAXI_WAITS_FOR_PLAYER: Function =
-                Function::new(0x1b9980, 0x2d, c"b850380e6b515d8290b448be2cc37683f34f2db1f2172d4a851f700e4ab39230", c"player.set_taxi_waits_for_player");
-            /// unverified: pin 0x2d bytes sha 4b29fe0d380c7717...
-            pub const SET_TRADE_LOOP_CARGO_RESERVATION: Function =
-                Function::new(0x1b99b0, 0x2d, c"4b29fe0d380c7717b3553f6b53b3a7713d241b7f41101fd1ec49ce0ee15bfa21", c"player.set_trade_loop_cargo_reservation");
-            /// unverified: pin 0x2c bytes sha 5b10946d5bb1cbeb...
-            pub const SET_GLOBAL_LOADOUT_LEVEL: Function =
-                Function::new(0x1dcf40, 0x2c, c"5b10946d5bb1cbebf98cd166aaa30e2d054f11130bfb517aff3d3888bb5cc56e", c"player.set_global_loadout_level");
-            /// unverified: pin 0x2d bytes sha b2cd532721ef3290...
-            pub const SET_SHIPS_WAIT_FOR_PLAYER: Function =
-                Function::new(0x1f0e70, 0x2d, c"b2cd532721ef3290ab8e471e5ad32bf68694f39976a7fe6b062843edd7cd4273", c"player.set_ships_wait_for_player");
-            /// unverified: the constructor -1.0 stores into +0x8a4d8..+0x8a4f8
-            pub const CONSTRUCT_HAZARD_STORES: Function =
-                Function::new(0x6fae1b, 0x26, c"03435aee53a1f81a10fa418ab7506f5e5cb8b6c0ab702033f9b7811b8ef0a57d", c"player.construct_hazard_stores");
-            /// unverified: Player constructor 0x6fa8e0: the first deadline (time + 10 + FloatState(10)), 0x37 bytes through 0x6fae99
-            pub const CONSTRUCTOR_FIRST_DEADLINE_BLOCK: Function =
-                Function::new(0x6fae62, 0x37, c"918a40513ded81b214601672393bfde048983e77cae1bd967e19d98ae5b89250", c"player.constructor_first_deadline_block");
-            /// unverified: pin 0x1a bytes: the teleport's seat passes instant 0
-            pub const TELEPORT_SEAT: Function =
-                Function::new(0x7055ea, 0x1a, c"84c01e697b334e4393034f7160f74f5a749bfc07d8699ab3ef1ac6f6dc2ea1e0", c"player.teleport_seat");
-            /// unverified: 0x59 bytes in vfunc76: TeleportSuccessfulEvent built
-            pub const TELEPORT_SUCCESSFUL_EVENT_BUILD_BLOCK: Function =
-                Function::new(0x7058e5, 0x59, c"291a315822eafec3fadbdf7260f766bca1244f2685bc5db797892c176d6b5fcf", c"player.teleport_successful_event_build_block");
-            /// unverified: 0x11 bytes in vfunc76: its post
-            pub const TELEPORT_SUCCESSFUL_EVENT_POST_BLOCK: Function =
-                Function::new(0x705a64, 0x11, c"643b0d3d441e87bb62301aa2a2da4b06ceb7aafd3388ef24713bcc54635b850a", c"player.teleport_successful_event_post_block");
-            /// unverified: 0x76 bytes in 0x70dc50: ControlStartedEvent built and posted
-            pub const CONTROL_STARTED_EVENT_BUILD_BLOCK: Function =
-                Function::new(0x70e033, 0x76, c"a14a1d34dc1275aed0164ad17a270f8e56dd2070ebaebed4b75a130d9c845ed6", c"player.control_started_event_build_block");
-            /// unverified: 0x76 bytes in 0x70e0f0: ControlStoppedEvent built and posted
-            pub const CONTROL_STOPPED_EVENT_BUILD_BLOCK: Function =
-                Function::new(0x70e4d5, 0x76, c"23b6a4808c652b33071e79b329e685aa4b2deac846ae2da4592fc07a77c01e3e", c"player.control_stopped_event_build_block");
-            /// unverified: pin 0xc5 bytes sha cbfda6c137772e7a...
-            pub const MAKE_FPC: Function =
-                Function::new(0x70eee0, 0xc5, c"cbfda6c137772e7a8e953f36f47af499bd3fcf7ec7e6a208c1024f7377810e39", c"player.make_fpc");
-            /// unverified: 0x94 bytes: the atmosphere signal's build and post
-            pub const ATMOSPHERE_SIGNAL_BLOCK: Function =
-                Function::new(0x711b45, 0x94, c"95f5ba39f7188e21d174782baa19b1451270fcd3f4d2238011cde5d9e6a96092", c"player.atmosphere_signal_block");
-            /// unverified: Player Move (slot 674) from the clock call to the click re-arm, 0x445 bytes
-            pub const MOVE_HAZARD_BLOCK: Function =
-                Function::new(0x711cbc, 0x445, c"510c7ff5166651773abafa2100dceb0d572e5c5a616c05f672ef66251b2cf51d", c"player.move_hazard_block");
-            /// unverified: pin over Player::Move's agent part: index test, walkable, helper, npos write, vfunc 938 (sha 9d670ce6b5b8a9d1...)
-            pub const MOVE_CROWD_AGENT_PART: Function =
-                Function::new(0x71325d, 0xf9, c"9d670ce6b5b8a9d16bb4bc96048929d00bf9aea26177f7e0d4c6993d15322047", c"player.move_crowd_agent_part");
-            /// unverified: deadline test, fleet rebuild record walk and re-arm (time + 60 + FloatState(10)), 0xb9 bytes through 0x713414
-            pub const MOVE_FLEET_REBUILD_BLOCK: Function =
-                Function::new(0x71335b, 0xb9, c"5d029c11031597bf677aac34c109f9a855f497fb42a129b5fcd710b27890da97", c"player.move_fleet_rebuild_block");
-            /// unverified: 0x120 bytes of U::Player update (vfunc674): the invalid-position decision and its TeleportTo call
-            pub const UPDATE_TELEPORT_DECISION_BLOCK: Function =
-                Function::new(0x713600, 0x120, c"08e00ac261731c60f6720c156363151feecaea3094847c03e58aec4a128ece93", c"player.update_teleport_decision_block");
-            /// unverified: 0x3a bytes: the fade call after TeleportTo (0x713c3f)
-            pub const UPDATE_TELEPORT_FADE_BLOCK: Function =
-                Function::new(0x713c11, 0x3a, c"bdf5ab3336e1225540432dfd061f19ee253cff18d734f98bd91d6a0bc5e52aa8", c"player.update_teleport_fade_block");
-            /// unverified: pin 0xae bytes: 716670's lookup, tag and 7173f0 call
-            pub const SEAT_CHAIR_LOOKUP: Function =
-                Function::new(0x716c2e, 0xae, c"68f6a7c3b9e41cfa89532a5fc0326119bc8d8a1ee7d3bd5cba5ae80be606dab4", c"player.seat_chair_lookup");
-            /// unverified: pin 0xce bytes: 716e20's placement and control position none
-            pub const STAND_UP_PLACEMENT: Function =
-                Function::new(0x7172da, 0xce, c"226d36091a9a390a1a7160d252042b0320751337051b8ca18d174d4e12c644fc", c"player.stand_up_placement");
-            /// unverified: pin 0x141 bytes: 7173f0's chair config and its two posts
-            pub const CHAIR_TRIGGER_POSTS: Function =
-                Function::new(0x717458, 0x141, c"b6d39dcba76f0afeec52d49c90baf0fd790bb0bbac51b25afb7868a497d82bf6", c"player.chair_trigger_posts");
-            /// unverified: pin 0x298 bytes sha 91972c68e91f771f...
-            pub const PLACE_AT_CONNECTION: Function =
-                Function::new(0x717c30, 0x298, c"91972c68e91f771f7366c9522d6864ee3bdb8782ade6955fad7f22964e1a06a5", c"player.place_at_connection");
-            /// unverified: pin 77 bytes sha d53a98ef1a96b0fb...
-            pub const HAS_RESEARCHED: Function =
-                Function::new(0x7224a0, 0x4d, c"d53a98ef1a96b0fb1e028a4770b56cad382cdf6889b4830c60fd60f5fab2ea5c", c"player.has_researched");
-            /// unverified: pin 0xe6 bytes (sha 75c9e33ce1173352...)
-            pub const DISCOVER_MISSION_OFFER: Function =
-                Function::new(0x72b060, 0xe6, c"75c9e33ce11733528de1fc70c1e00c0da49756de4ed28535f0d98876c342953d", c"player.discover_mission_offer");
-            /// unverified: pin 0x2bf bytes sha 21d4e03f3429cf82...
-            pub const TRIGGER_ENTITY_PRESENT: Function =
-                Function::new(0x739e30, 0x2bf, c"21d4e03f3429cf82ca133a323968fc86f9d66b4a333ca6086fbe9d0c4f4d5ebf", c"player.trigger_entity_present");
-        }
-        pub mod site {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: the player constructor's write of the level (comment only)
-            pub const CONSTRUCT_LOADOUT_LEVEL_SITE: Site = Site {
-                rva: 0x6faffe,
-                original: &[],
-                within: Some(&crate::generated::player::proposed::function::INIT),
-                target: 0x0,
-                kind: SiteKind::Other,
-                modrm: 0x00,
-            };
-            /// unverified: the load's reads of these fields (comment only)
-            pub const LOAD_SETTINGS_SITE: Site = Site {
-                rva: 0x6fdb79,
-                original: &[],
-                within: None,
-                target: 0x0,
-                kind: SiteKind::Other,
-                modrm: 0x00,
-            };
-            /// unverified: the save's writes of these fields (comment only)
-            pub const SAVE_SETTINGS_SITE: Site = Site {
-                rva: 0x701757,
-                original: &[],
-                within: None,
-                target: 0x0,
-                kind: SiteKind::Other,
-                modrm: 0x00,
-            };
-            /// unverified: U::Player::vfunc9's call of the game over (e8 rel32; re-pointed to our guard)
-            pub const KILLED_GAME_OVER_CALL: Site = Site {
-                rva: 0x70498a,
-                original: &[],
-                within: Some(&crate::generated::player::proposed::function::KILLED),
-                target: 0x5c3660,
-                kind: SiteKind::Call,
-                modrm: 0x00,
-            };
-            /// unverified: U::Player 0x705b80's check of speaktargetname; the call is re-pointed (also comment line 103)
-            pub const TARGET_READOUT_OPTION_CALL_SITE: Site = Site {
-                rva: 0x705bc0,
-                original: &[],
-                within: Some(&crate::generated::player::proposed::function::TARGET_READOUT),
-                target: 0x1265960,
-                kind: SiteKind::Call,
-                modrm: 0x00,
-            };
-            /// unverified: in 0x7075d0 (ObjectEnteredPlayerView): call of the sound start for the enemy-nearby alert
-            pub const ENEMY_WARNING_SOUND_CALL: Site = Site {
-                rva: 0x707b68,
-                original: &[],
-                within: None,
-                target: 0x14e8ec0,
-                kind: SiteKind::Call,
-                modrm: 0x00,
-            };
-            /// unverified: the player's combat check entry (AttackedComponentEvent handler; 5 head bytes relocated)
-            pub const COMBAT_CHECK: Site = Site {
-                rva: 0x70d280,
-                original: &[],
-                within: Some(&crate::generated::player::proposed::function::CHECK_COMBAT),
-                target: 0x0,
-                kind: SiteKind::Other,
-                modrm: 0x00,
-            };
-            /// unverified: the activity setter leaving SETA: call of the ramp down, to our stub
-            pub const SET_ACTIVITY_RAMP_DOWN_SETA_SITE: Site = Site {
-                rva: 0x710f48,
-                original: &[],
-                within: Some(&crate::generated::player::proposed::function::SET_ACTIVITY),
-                target: 0x72d5f0,
-                kind: SiteKind::Call,
-                modrm: 0x00,
-            };
-            /// unverified: the argument load of a PostEvent call in U::Player slot 674
-            pub const SLOT674_POST_EVENT_LOAD: Site = Site {
-                rva: 0x711e58,
-                original: &[],
-                within: Some(&crate::generated::player::proposed::function::MOVE),
-                target: 0x0,
-                kind: SiteKind::Other,
-                modrm: 0x00,
-            };
-            /// unverified: the click sound call (E8 to 0x14e94f0), re-pointed by pilot_death.h
-            pub const MOVE_HAZARD_CLICK_SOUND_CALL: Site = Site {
-                rva: 0x7120c5,
-                original: &[],
-                within: Some(&crate::generated::player::proposed::function::MOVE),
-                target: 0x14e94f0,
-                kind: SiteKind::Call,
-                modrm: 0x00,
-            };
-            /// unverified: SCM_SKIP_TESTS: je 0x712c8c becomes jmp, no abort tests
-            pub const UPDATE_SCAN_ABORT_TESTS_SITE: Site = Site {
-                rva: 0x712c34,
-                original: &[],
-                within: Some(&crate::generated::player::proposed::function::MOVE),
-                target: 0x0,
-                kind: SiteKind::Other,
-                modrm: 0x00,
-            };
-            /// unverified: SCM_SKIP_BODY: je 0x712f15 becomes jmp, no progress and no finish
-            pub const UPDATE_SCAN_BODY_SITE: Site = Site {
-                rva: 0x712c90,
-                original: &[],
-                within: Some(&crate::generated::player::proposed::function::MOVE),
-                target: 0x0,
-                kind: SiteKind::Other,
-                modrm: 0x00,
-            };
-            /// unverified: U::Player's update reading +0xb0 (comment only)
-            pub const UPDATE_CUTSCENE_CAMERA_SITE: Site = Site {
-                rva: 0x713041,
-                original: &[],
-                within: Some(&crate::generated::player::proposed::function::MOVE),
-                target: 0x0,
-                kind: SiteKind::Other,
-                modrm: 0x00,
-            };
-            /// unverified: the call to the fade (pvehk_fade) after TeleportTo; checked e8 rel32 (operand at 0x713c40)
-            pub const UPDATE_TELEPORT_FADE_CALL: Site = Site {
-                rva: 0x713c3f,
-                original: &[],
-                within: Some(&crate::generated::player::proposed::function::MOVE),
-                target: 0xfa7330,
-                kind: SiteKind::Call,
-                modrm: 0x00,
-            };
-            /// unverified: call 0x719e90 in U::Player::TradeSubscriptionMemoryType vtable slot 7 (+0x233): routed through a stub
-            pub const TRADE_SUBSCRIPTION_FLUSH_CALL: Site = Site {
-                rva: 0x725d13,
-                original: &[],
-                within: None,
-                target: 0x719e90,
-                kind: SiteKind::Call,
-                modrm: 0x00,
-            };
-            /// unverified: call 0x719e90 in U::Player::ScanMemoryType slot 7 (+0x203)
-            pub const SCAN_MEMORY_FLUSH_CALL: Site = Site {
-                rva: 0x727533,
-                original: &[],
-                within: None,
-                target: 0x719e90,
-                kind: SiteKind::Call,
-                modrm: 0x00,
-            };
-            /// unverified: call 0x719e90 in U::Player::LongRangeScanMemoryType slot 7 (+0x233)
-            pub const LONG_RANGE_SCAN_MEMORY_FLUSH_CALL: Site = Site {
-                rva: 0x7283a3,
-                original: &[],
-                within: None,
-                target: 0x719e90,
-                kind: SiteKind::Call,
-                modrm: 0x00,
-            };
-            /// unverified: call 0x719e90 in U::Player::ControlPanelHackMemoryType slot 7 (+0x141)
-            pub const CONTROL_PANEL_HACK_MEMORY_FLUSH_CALL: Site = Site {
-                rva: 0x7294e1,
-                original: &[],
-                within: None,
-                target: 0x719e90,
-                kind: SiteKind::Call,
-                modrm: 0x00,
-            };
-            /// unverified: the dock core 0x730ff0's call of the entry (dock key, suit at an entry; e8 rel32)
-            pub const DOCK_CORE_SUIT_ENTER_CALL: Site = Site {
-                rva: 0x7313e6,
-                original: &[],
-                within: Some(&crate::generated::player::proposed::function::QUICK_DOCK),
-                target: 0x710390,
-                kind: SiteKind::Call,
-                modrm: 0x00,
-            };
-            /// unverified: 0x731560's call of the entry (the player's update waits for the suit's arrival; e8 rel32)
-            pub const DOCK_STEP_SUIT_ENTER_CALL: Site = Site {
-                rva: 0x7315d5,
-                original: &[],
-                within: Some(&crate::generated::player::proposed::function::DOCK_STEP),
-                target: 0x710390,
-                kind: SiteKind::Call,
-                modrm: 0x00,
-            };
-            /// unverified: entry 5 bytes 48 89 4c 24 08 (mov [rsp+8],rcx) -> jmp to wrapper; trampoline runs the head then jumps to +5
-            pub const TRIGGER_ENTITY_PRESENT_ENTRY: Site = Site {
-                rva: 0x739e30,
-                original: &[],
-                within: Some(&crate::generated::player::proposed::function::TRIGGER_ENTITY_PRESENT_739E30),
-                target: 0x0,
-                kind: SiteKind::Other,
-                modrm: 0x00,
-            };
-            /// unverified: its call of 0x10f2110 (rcx the manager; r9..r11 live across it) (MFS_LISTENER_SITE)
-            pub const LISTENER_CAMERA_SELECT_SITE: Site = Site {
-                rva: 0x9f9f42,
-                original: &[],
-                within: Some(&crate::generated::player::proposed::function::LISTENER_CAMERA),
-                target: 0x0,
-                kind: SiteKind::Other,
-                modrm: 0x00,
-            };
-            /// unverified: resume after the call (MFS_LISTENER_RESUME)
-            pub const LISTENER_CAMERA_SELECT_RESUME: Site = Site {
-                rva: 0x9f9f47,
-                original: &[],
-                within: Some(&crate::generated::player::proposed::function::LISTENER_CAMERA),
-                target: 0x0,
-                kind: SiteKind::Other,
-                modrm: 0x00,
-            };
-            /// unverified: its call of UI::LuaEventSink_Raise (MFS_RAISE_SITE)
-            pub const DEACTIVATE_CINEMATIC_CAMERA_RAISE_SITE: Site = Site {
-                rva: 0x9fbed0,
-                original: &[],
-                within: Some(&crate::generated::player::proposed::function::DEACTIVATE_CINEMATIC_CAMERA),
-                target: 0xb3af30,
-                kind: SiteKind::Call,
-                modrm: 0x00,
-            };
-            /// unverified: U::Player vtable (0x2b329a8) slot 76 entry: the TeleportEvent listener; swapped to our handler
-            pub const VTABLE_TELEPORT_ENTRY: Site = Site {
-                rva: 0x2b32c08,
-                original: &[],
-                within: None,
-                target: 0x0,
-                kind: SiteKind::Other,
-                modrm: 0x00,
-            };
-            /// unverified: U::Player vtable 0x2b329a8 slot 674 (the player entity's Move), pointed at pt_move by CAS
-            pub const VTABLE_MOVE_SLOT: Site = Site {
-                rva: 0x2b33eb8,
-                original: &[],
-                within: None,
-                target: 0x0,
-                kind: SiteKind::Other,
-                modrm: 0x00,
-            };
-        }
-        pub mod rva {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: the player's illegal ware test; pinned, 0x5b bytes
-            pub const IS_WARE_ILLEGAL: u32 = 0x154900;
-            /// unverified: SetPlayerTaxiWaitsForPlayer export: writes +0x8a6b5
-            pub const SET_TAXI_WAITS_FOR_PLAYER_1B9980: u32 = 0x1b9980;
-            /// unverified: SetPlayerTradeLoopCargoReservationSetting export: writes +0x8a720
-            pub const SET_TRADE_LOOP_CARGO_RESERVATION_1B99B0: u32 = 0x1b99b0;
-            /// unverified: SetPlayerGlobalLoadoutLevel export: writes +0x8a6a8
-            pub const SET_GLOBAL_LOADOUT_LEVEL_1DCF40: u32 = 0x1dcf40;
-            /// unverified: SetPlayerShipsWaitForPlayer export: writes +0x8a6b4
-            pub const SET_SHIPS_WAIT_FOR_PLAYER_1F0E70: u32 = 0x1f0e70;
-            /// unverified: compares a target with the universe player's +0x8a668 (comment only)
-            pub const IS_SCANNING_TARGET: u32 = 0x3ebaf0;
-            /// unverified: Player::HasResearched; pinned for the research list's place and entry size
-            pub const HAS_RESEARCHED_7224A0: u32 = 0x7224a0;
-            /// unverified: a player test force skips (comment only)
-            pub const TELEPORT_CHECK_FIRST: u32 = 0xcca590;
-        }
-    }
-}
-
 pub mod player_auto_pilot_behaviour {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -18643,8 +19014,8 @@ pub mod player_controller {
         pub const ASSIST: Slot = Slot(49);
         /// checked: vfunc 50
         pub const AGENT_MODE: Slot = Slot(50);
-        /// checked: vfunc 51 (0xd8dd00): the dock's state for this ship changed
-        pub const DOCK_STATE: Slot = Slot(51);
+        /// checked: slot 51: sets the flight control model (queues the order for the agent)
+        pub const SET_FLIGHT_CONTROL_MODEL: Slot = Slot(51);
         /// checked: vfunc 52 (0xd8dc60): how the ship docks
         pub const DOCK_MODE: Slot = Slot(52);
         /// checked: vfunc 53 (0xd8dbc0): the reference object while docking
@@ -18907,16 +19278,16 @@ pub mod player_controller {
         pub const UPDATE_THROTTLE_SMOOTHING_SITE: u32 = 0xd98251;
         /// unverified: the image's only direct call of the nav upkeep (comment)
         pub const UPDATE_NAVIGATION_CALL_SITE: u32 = 0xd98476;
-        /// unverified: inside PlayerController vfunc33 (0xd97e80), 0xd98622..0xd98669: the start called from the local input axis (comment only)
-        pub const VFUNC33_OWN_SOUNDS_SITE: u32 = 0xd98622;
+        /// unverified: move flight own sounds start site: slot 33 of PlayerController; Only our note describes this range; not re-read.
+        pub const MOVE_FLIGHT_OWN_SOUNDS_START_SITE: u32 = 0xd98622;
         pub mod function {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
             /// unverified: pin, whole
             pub const FROM_AGENT: Function =
                 Function::new(0xd83ae0, 0x2f9, c"8dc02f6d8f93ead6ba5f019efcebfcc668721cfb63bf05de76f6c1b44616cd93", c"player_controller.from_agent");
-            /// unverified: pin, whole
-            pub const INIT_MODEL: Function =
-                Function::new(0xd8dd00, 0x4b, c"a7edf1951f0e2c26938681dab588717ba15cad0c99d840c0ddc1c3a56b02d279", c"player_controller.init_model");
+            /// unverified: PlayerController's SetFlightControlModel (slot 51): queues the order; pin, whole
+            pub const SET_FLIGHT_CONTROL_MODEL: Function =
+                Function::new(0xd8dd00, 0x4b, c"a7edf1951f0e2c26938681dab588717ba15cad0c99d840c0ddc1c3a56b02d279", c"player_controller.set_flight_control_model");
             /// unverified: pin, whole
             pub const RELEASE_FLIGHT: Function =
                 Function::new(0xd9c250, 0x33f, c"3b8bc7c183957b354e5b52bd2a47754504e24a396081aeb586fe4af1a2372e81", c"player_controller.release_flight");
@@ -19136,8 +19507,8 @@ pub mod player_controller {
                 kind: SiteKind::Other,
                 modrm: 0x00,
             };
-            /// unverified: call the disrupt in U::PlayerController vtable slot 22
-            pub const VSLOT_22_DISRUPT_TRAVEL_CALL: Site = Site {
+            /// unverified: compute pose and disrupt travel on contact call disrupt travel: slot 22 of PlayerController; Shows the call on a hard contact. Slot 22 itself takes two 16 float poses and reads the controller's state.
+            pub const COMPUTE_POSE_AND_DISRUPT_TRAVEL_ON_CONTACT_CALL_DISRUPT_TRAVEL: Site = Site {
                 rva: 0xd8d570,
                 original: &[],
                 within: None,
@@ -19220,10 +19591,10 @@ pub mod player_controller {
         }
         pub mod rva {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: return address of the model enqueue call inside 0xd8dd00 (+0x26): the only accepted early caller
-            pub const INIT_MODEL_ENQUEUE_RETURN: u32 = 0xd8dd26;
-            /// unverified: PlayerController vfunc50, one of the inlined authority tests (purpose unsure)
-            pub const VFUNC50: u32 = 0xd9c020;
+            /// unverified: return address of the QueueSetFlightControlModel call in 0xd8dd00
+            pub const QUEUE_SET_FLIGHT_CONTROL_MODEL_RETURN: u32 = 0xd8dd26;
+            /// unverified: flight mode flags test: slot 50 of PlayerController; Shows a predicate over four globals. The globals' meaning is not named in X4 code.
+            pub const FLIGHT_MODE_FLAGS_TEST: u32 = 0xd9c020;
         }
     }
 }
@@ -19344,10 +19715,10 @@ pub mod player_shoot_controller {
     pub const SECONDARY: usize = 0xa2;
     pub mod slot {
         use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: byte offset 0x50 = slot 10, only PlayerShootController's (class pin)
-        pub const AT_10: Slot = Slot(10);
-        /// checked: slot 11 (byte 0x58): the barrel ray's distance (Player +0xa8; Mindless 1.0)
-        pub const AT_11: Slot = Slot(11);
+        /// checked: set aim ray distance: slot 10 of PlayerShootController; As above.
+        pub const SET_AIM_RAY_DISTANCE: Slot = Slot(10);
+        /// checked: get aim ray distance: slot 11 of PlayerShootController; As above.
+        pub const GET_AIM_RAY_DISTANCE: Slot = Slot(11);
     }
     pub mod global {
         use crate::facts::{Function, Global, Site, SiteKind, Slot};
@@ -19386,10 +19757,10 @@ pub mod player_shoot_controller {
         }
         pub mod rva {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: slot 10 implementation (class pin)
-            pub const VFUNC10: u32 = 0x7e5bd0;
-            /// unverified: slot 11 implementation (class pin)
-            pub const VFUNC11: u32 = 0x7e5be0;
+            /// unverified: set aim ray distance: slot 10 of PlayerShootController; Code shows store at +0xa8 only; 'ray distance' comes from our note.
+            pub const SET_AIM_RAY_DISTANCE: u32 = 0x7e5bd0;
+            /// unverified: get aim ray distance: slot 11 of PlayerShootController; As above.
+            pub const GET_AIM_RAY_DISTANCE: u32 = 0x7e5be0;
             /// unverified: PlayerShootController slot 15: X4's manual aim predicate (mouse steering flag, two options); pinned 40 bytes
             pub const MANUAL_AIM: u32 = 0x7e8e60;
         }
@@ -19924,39 +20295,6 @@ pub mod anark_render_engine {
     }
 }
 
-pub mod anark_scene {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// checked: a scene's presentation (the Lua state keeps it in registry[1])
-    pub const PRESENTATION: usize = 0x8;
-    pub mod slot {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: AnarkScene slot 5: the scene's per-step update
-        pub const UPDATE: Slot = Slot(5);
-    }
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: vtable of UI::XAnark::AnarkScene
-        pub const VTABLE: Global = Global { rva: 0x2bc0e10 };
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        pub mod slot {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: vtable + 5*8: the scene's update, must be X4's
-            pub const UPDATE_28: Slot = Slot(40);
-        }
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: HBOX_SCENE_UPDATE: Anark::CScene slot 5, the presentation's dirty elements into the scene's nodes and the draw lists; pinned, 0x5d bytes (up to its first call by address)
-            pub const UPDATE: Function =
-                Function::new(0x13aa510, 0x0, c"", c"anark_scene.update");
-        }
-    }
-}
-
 pub mod anark_start_dialog_event_interface {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -20086,6 +20424,17 @@ pub mod asset_entry {
     }
 }
 
+pub mod asset_handle {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// audited: the type byte of X4's invalid asset handle (the handle is at 0x31beb00)
+        pub const INVALID_TYPE: Global = Global { rva: 0x31beb04 };
+    }
+}
+
 pub mod asset_key {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -20094,8 +20443,6 @@ pub mod asset_key {
         use crate::facts::{Function, Global, Site, SiteKind, Slot};
         /// audited: the type byte of the null asset key (the key is at 0x2f529d8)
         pub const NULL_TYPE: Global = Global { rva: 0x2f529dc };
-        /// audited: the type byte of the no-load asset key (the key is at 0x31beb00)
-        pub const NO_LOAD_TYPE: Global = Global { rva: 0x31beb04 };
     }
 }
 
@@ -20127,8 +20474,8 @@ pub mod asset_manager {
         pub const INSTANCE: Global = Global { rva: 0x391bd78 };
         /// checked: the load queue's lock (comment only)
         pub const QUEUE_LOCK: Global = Global { rva: 0x6b60ec0 };
-        /// audited: the loader's semaphore, released after each 0x20 file
-        pub const SYNC_LOAD_DONE: Global = Global { rva: 0x6b60ee8 };
+        /// audited: the semaphore a synchronous asset load waits on (the loader releases it)
+        pub const SYNC_LOAD_SEMAPHORE: Global = Global { rva: 0x6b60ee8 };
         /// checked: 16 uint32 counts per type (raised by the item load 0x14ba980)
         pub const TYPE_COUNTS: Global = Global { rva: 0x6b60ef0 };
     }
@@ -20732,15 +21079,15 @@ pub mod boundary_list {
         use super::*;
         pub mod function {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: a tube's group of capsules, slot 1: in an excluding shape 0, in an including one 1, else 0 (pinned, 0x103) (RCF_GROUP_TEST)
-            pub const TEST_96E800: Function =
-                Function::new(0x96e800, 0x0, c"", c"boundary_list.test_96e800");
+            /// unverified: point included not excluded: slot 1 of BoundaryList; Shows exact result rule.
+            pub const POINT_INCLUDED_NOT_EXCLUDED_96E800: Function =
+                Function::new(0x96e800, 0x0, c"", c"boundary_list.point_included_not_excluded_96e800");
         }
         pub mod pin {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: pin 0x103 bytes from 0x96e800 (group field_scan)
-            pub const TEST: Function =
-                Function::new(0x96e800, 0x103, c"8a0c83aed49a956414de485bd689bbd05b228f66260ef674f1a020392d3bcec2", c"boundary_list.test");
+            /// unverified: point included not excluded: slot 1 of BoundaryList; Shows exact result rule.
+            pub const POINT_INCLUDED_NOT_EXCLUDED: Function =
+                Function::new(0x96e800, 0x103, c"8a0c83aed49a956414de485bd689bbd05b228f66260ef674f1a020392d3bcec2", c"boundary_list.point_included_not_excluded");
         }
     }
 }
@@ -26842,158 +27189,173 @@ pub mod combat {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
     use super::*;
+    pub mod function {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// audited: pin of the weapon loop
+        pub const SUM_WEAPONS: Function =
+            Function::new(0x4f2c10, 0x1483, c"243aa25732f2844d7981fc1282ab0d7dad0b55f0a9025c0422c520101ffce478", c"combat.sum_weapons");
+    }
     pub mod site {
         use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: call of random_float_range (0x14ddc90) inside combat_sum_drones; its rel32 goes to the rng stub
-        pub const SUM_DRONES_RANDOM_FLOAT_RANGE_1_SITE: Site = Site {
+        /// audited: call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
+        pub const SUM_WEAPONS_RANDOM_FLOAT_RANGE_1_SITE: Site = Site {
             rva: 0x4f2012,
             original: &[],
             within: Some(&crate::generated::combat::proposed::function::SUM_DRONES),
-            target: 0x14ddc90,
-            kind: SiteKind::Call,
+            target: 0x0,
+            kind: SiteKind::Other,
             modrm: 0x00,
         };
-        /// checked: call of random_float_range (0x14ddc90) inside combat_sum_drones; its rel32 goes to the rng stub
-        pub const SUM_DRONES_RANDOM_FLOAT_RANGE_2_SITE: Site = Site {
+        /// audited: call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
+        pub const SUM_WEAPONS_RANDOM_FLOAT_RANGE_2_SITE: Site = Site {
             rva: 0x4f20e3,
             original: &[],
             within: Some(&crate::generated::combat::proposed::function::SUM_DRONES),
-            target: 0x14ddc90,
-            kind: SiteKind::Call,
+            target: 0x0,
+            kind: SiteKind::Other,
             modrm: 0x00,
         };
-        /// checked: call of random_float_range (0x14ddc90) inside combat_sum_drones; its rel32 goes to the rng stub
-        pub const SUM_DRONES_RANDOM_FLOAT_RANGE_3_SITE: Site = Site {
+        /// audited: call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
+        pub const SUM_WEAPONS_RANDOM_FLOAT_RANGE_3_SITE: Site = Site {
             rva: 0x4f23ab,
             original: &[],
             within: Some(&crate::generated::combat::proposed::function::SUM_DRONES),
-            target: 0x14ddc90,
-            kind: SiteKind::Call,
+            target: 0x0,
+            kind: SiteKind::Other,
             modrm: 0x00,
         };
-        /// checked: call of random_float_range (0x14ddc90) inside combat_sum_drones; its rel32 goes to the rng stub
-        pub const SUM_DRONES_RANDOM_FLOAT_RANGE_4_SITE: Site = Site {
+        /// audited: call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
+        pub const SUM_WEAPONS_RANDOM_FLOAT_RANGE_4_SITE: Site = Site {
             rva: 0x4f2499,
             original: &[],
             within: Some(&crate::generated::combat::proposed::function::SUM_DRONES),
-            target: 0x14ddc90,
-            kind: SiteKind::Call,
+            target: 0x0,
+            kind: SiteKind::Other,
             modrm: 0x00,
         };
-        /// checked: call of random_float_range (0x14ddc90) inside combat_sum_drones; its rel32 goes to the rng stub
-        pub const SUM_DRONES_RANDOM_FLOAT_RANGE_5_SITE: Site = Site {
+        /// audited: call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
+        pub const SUM_WEAPONS_RANDOM_FLOAT_RANGE_5_SITE: Site = Site {
             rva: 0x4f24fb,
             original: &[],
             within: Some(&crate::generated::combat::proposed::function::SUM_DRONES),
-            target: 0x14ddc90,
-            kind: SiteKind::Call,
+            target: 0x0,
+            kind: SiteKind::Other,
             modrm: 0x00,
         };
-        /// checked: call of random_float_range (0x14ddc90) inside combat_sum_drones; its rel32 goes to the rng stub
-        pub const SUM_DRONES_RANDOM_FLOAT_RANGE_6_SITE: Site = Site {
+        /// audited: call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
+        pub const SUM_WEAPONS_RANDOM_FLOAT_RANGE_6_SITE: Site = Site {
             rva: 0x4f2511,
             original: &[],
             within: Some(&crate::generated::combat::proposed::function::SUM_DRONES),
-            target: 0x14ddc90,
-            kind: SiteKind::Call,
+            target: 0x0,
+            kind: SiteKind::Other,
             modrm: 0x00,
         };
-        /// checked: call of random_float_range (0x14ddc90) inside combat_sum_drones; its rel32 goes to the rng stub
-        pub const SUM_DRONES_RANDOM_FLOAT_RANGE_7_SITE: Site = Site {
+        /// audited: call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
+        pub const SUM_WEAPONS_RANDOM_FLOAT_RANGE_7_SITE: Site = Site {
             rva: 0x4f26a7,
             original: &[],
             within: Some(&crate::generated::combat::proposed::function::SUM_DRONES),
-            target: 0x14ddc90,
-            kind: SiteKind::Call,
+            target: 0x0,
+            kind: SiteKind::Other,
             modrm: 0x00,
         };
-        /// checked: call of random_float_range (0x14ddc90) inside combat_sum_drones; its rel32 goes to the rng stub
-        pub const SUM_DRONES_RANDOM_FLOAT_RANGE_8_SITE: Site = Site {
+        /// audited: call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
+        pub const SUM_WEAPONS_RANDOM_FLOAT_RANGE_8_SITE: Site = Site {
             rva: 0x4f26cd,
             original: &[],
             within: Some(&crate::generated::combat::proposed::function::SUM_DRONES),
-            target: 0x14ddc90,
-            kind: SiteKind::Call,
+            target: 0x0,
+            kind: SiteKind::Other,
             modrm: 0x00,
         };
-        /// checked: call of random_float_range (0x14ddc90) inside combat_sum_drones; its rel32 goes to the rng stub
-        pub const SUM_DRONES_RANDOM_FLOAT_RANGE_9_SITE: Site = Site {
+        /// audited: call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
+        pub const SUM_WEAPONS_RANDOM_FLOAT_RANGE_9_SITE: Site = Site {
             rva: 0x4f2747,
             original: &[],
             within: Some(&crate::generated::combat::proposed::function::SUM_DRONES),
-            target: 0x14ddc90,
-            kind: SiteKind::Call,
+            target: 0x0,
+            kind: SiteKind::Other,
             modrm: 0x00,
         };
-        /// checked: call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
-        pub const SUM_WEAPONS_RANDOM_FLOAT_RANGE_1_SITE: Site = Site {
+        /// audited: call of random_float_range (0x14ddc90) inside combat_sum_turrets; its rel32 goes to the rng stub
+        pub const SUM_TURRETS_RANDOM_FLOAT_RANGE_1_SITE: Site = Site {
             rva: 0x4f2e2e,
             original: &[],
-            within: Some(&crate::generated::combat::proposed::function::SUM_WEAPONS),
-            target: 0x14ddc90,
-            kind: SiteKind::Call,
+            within: Some(&crate::generated::combat::function::SUM_WEAPONS),
+            target: 0x0,
+            kind: SiteKind::Other,
             modrm: 0x00,
         };
-        /// checked: call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
-        pub const SUM_WEAPONS_RANDOM_FLOAT_RANGE_2_SITE: Site = Site {
+        /// audited: call of random_float_range (0x14ddc90) inside combat_sum_turrets; its rel32 goes to the rng stub
+        pub const SUM_TURRETS_RANDOM_FLOAT_RANGE_2_SITE: Site = Site {
             rva: 0x4f2e79,
             original: &[],
-            within: Some(&crate::generated::combat::proposed::function::SUM_WEAPONS),
-            target: 0x14ddc90,
-            kind: SiteKind::Call,
+            within: Some(&crate::generated::combat::function::SUM_WEAPONS),
+            target: 0x0,
+            kind: SiteKind::Other,
             modrm: 0x00,
         };
-        /// checked: call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
-        pub const SUM_WEAPONS_RANDOM_FLOAT_RANGE_3_SITE: Site = Site {
+        /// audited: call of random_float_range (0x14ddc90) inside combat_sum_turrets; its rel32 goes to the rng stub
+        pub const SUM_TURRETS_RANDOM_FLOAT_RANGE_3_SITE: Site = Site {
             rva: 0x4f2f96,
             original: &[],
-            within: Some(&crate::generated::combat::proposed::function::SUM_WEAPONS),
-            target: 0x14ddc90,
-            kind: SiteKind::Call,
+            within: Some(&crate::generated::combat::function::SUM_WEAPONS),
+            target: 0x0,
+            kind: SiteKind::Other,
             modrm: 0x00,
         };
-        /// checked: call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
-        pub const SUM_WEAPONS_RANDOM_FLOAT_RANGE_4_SITE: Site = Site {
+        /// audited: call of random_float_range (0x14ddc90) inside combat_sum_turrets; its rel32 goes to the rng stub
+        pub const SUM_TURRETS_RANDOM_FLOAT_RANGE_4_SITE: Site = Site {
             rva: 0x4f31fa,
             original: &[],
-            within: Some(&crate::generated::combat::proposed::function::SUM_WEAPONS),
-            target: 0x14ddc90,
-            kind: SiteKind::Call,
+            within: Some(&crate::generated::combat::function::SUM_WEAPONS),
+            target: 0x0,
+            kind: SiteKind::Other,
             modrm: 0x00,
         };
-        /// checked: call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
-        pub const SUM_WEAPONS_RANDOM_FLOAT_RANGE_5_SITE: Site = Site {
+        /// audited: call of random_float_range (0x14ddc90) inside combat_sum_turrets; its rel32 goes to the rng stub
+        pub const SUM_TURRETS_RANDOM_FLOAT_RANGE_5_SITE: Site = Site {
             rva: 0x4f3262,
             original: &[],
-            within: Some(&crate::generated::combat::proposed::function::SUM_WEAPONS),
-            target: 0x14ddc90,
-            kind: SiteKind::Call,
+            within: Some(&crate::generated::combat::function::SUM_WEAPONS),
+            target: 0x0,
+            kind: SiteKind::Other,
             modrm: 0x00,
         };
-        /// checked: call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
-        pub const SUM_WEAPONS_RANDOM_FLOAT_RANGE_6_SITE: Site = Site {
+        /// audited: call of random_float_range (0x14ddc90) inside combat_sum_turrets; its rel32 goes to the rng stub
+        pub const SUM_TURRETS_RANDOM_FLOAT_RANGE_6_SITE: Site = Site {
             rva: 0x4f32bd,
             original: &[],
-            within: Some(&crate::generated::combat::proposed::function::SUM_WEAPONS),
-            target: 0x14ddc90,
-            kind: SiteKind::Call,
+            within: Some(&crate::generated::combat::function::SUM_WEAPONS),
+            target: 0x0,
+            kind: SiteKind::Other,
             modrm: 0x00,
         };
-        /// checked: call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
-        pub const SUM_WEAPONS_RANDOM_FLOAT_RANGE_7_SITE: Site = Site {
+        /// audited: call of random_float_range (0x14ddc90) inside combat_sum_turrets; its rel32 goes to the rng stub
+        pub const SUM_TURRETS_RANDOM_FLOAT_RANGE_7_SITE: Site = Site {
             rva: 0x4f3558,
             original: &[],
-            within: Some(&crate::generated::combat::proposed::function::SUM_WEAPONS),
-            target: 0x14ddc90,
-            kind: SiteKind::Call,
+            within: Some(&crate::generated::combat::function::SUM_WEAPONS),
+            target: 0x0,
+            kind: SiteKind::Other,
             modrm: 0x00,
         };
-        /// checked: call of random_float_range (0x14ddc90) inside combat_sum_weapons; its rel32 goes to the rng stub
-        pub const SUM_WEAPONS_RANDOM_FLOAT_RANGE_8_SITE: Site = Site {
+        /// audited: call of random_float_range (0x14ddc90) inside combat_sum_turrets; its rel32 goes to the rng stub
+        pub const SUM_TURRETS_RANDOM_FLOAT_RANGE_8_SITE: Site = Site {
             rva: 0x4f3587,
             original: &[],
-            within: Some(&crate::generated::combat::proposed::function::SUM_WEAPONS),
-            target: 0x14ddc90,
+            within: Some(&crate::generated::combat::function::SUM_WEAPONS),
+            target: 0x0,
+            kind: SiteKind::Other,
+            modrm: 0x00,
+        };
+        /// checked: call of sum_turrets (0x4f2c10) inside combat_get_attack_strength; its rel32 goes to the wl stub
+        pub const GET_ATTACK_STRENGTH_SUM_TURRETS_SITE: Site = Site {
+            rva: 0x4f55f8,
+            original: &[],
+            within: Some(&crate::generated::combat::proposed::function::GET_ATTACK_STRENGTH),
+            target: 0x4f2c10,
             kind: SiteKind::Call,
             modrm: 0x00,
         };
@@ -27001,18 +27363,15 @@ pub mod combat {
     /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
     pub mod proposed {
         use super::*;
-        /// unverified: Linux: p16 lies at the drone path's [rsp+0x4c] (in_stack)
-        pub const SUM_DRONES_THRESHOLD_SLOT: usize = 0x4c;
-        /// unverified: bytes of the drone path pinned (FDR_W_FN_SIZE; FR29b pins the same range)
-        pub const SUM_DRONES_SIZE: u32 = 0xd5d;
+        /// unverified: Linux: p16 lies at the own-weapons path's [rsp+0x4c] (in_stack)
+        pub const SUM_WEAPONS_THRESHOLD_SLOT: usize = 0x4c;
+        /// unverified: bytes of the own-weapons path pinned (FDR_W_FN_SIZE; FR29b pins the same range)
+        pub const SUM_WEAPONS_SIZE: u32 = 0xd5d;
         pub mod function {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
             /// unverified: pin of the drone path
             pub const SUM_DRONES: Function =
                 Function::new(0x4f1eb0, 0xd5d, c"cc927ad3b0f2b260dbf012aeaadbfc5e65e6d9938c2ff543f46f091c017d4ec2", c"combat.sum_drones");
-            /// unverified: pin of the weapon loop
-            pub const SUM_WEAPONS: Function =
-                Function::new(0x4f2c10, 0x1483, c"243aa25732f2844d7981fc1282ab0d7dad0b55f0a9025c0422c520101ffce478", c"combat.sum_weapons");
             /// unverified: pin of the missile path
             pub const SUM_MISSILES: Function =
                 Function::new(0x4f40a0, 0x325, c"f60980ea94389e067daf6ae2bb5c66971bfac69d4cd7bde93df91aeea3667a93", c"combat.sum_missiles");
@@ -27025,8 +27384,8 @@ pub mod combat {
         }
         pub mod site {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: the drone path's spread factor: mulss xmm1,[rip -> 1/pi]; back at 0x4f2108
-            pub const SUM_DRONES_SPREAD_SITE: Site = Site {
+            /// unverified: the own-weapons path's spread factor: mulss xmm1,[rip -> 1/pi]; back at 0x4f2108
+            pub const SUM_WEAPONS_SPREAD_SITE: Site = Site {
                 rva: 0x4f2100,
                 original: &[],
                 within: Some(&crate::generated::combat::proposed::function::SUM_DRONES),
@@ -27034,8 +27393,8 @@ pub mod combat {
                 kind: SiteKind::Other,
                 modrm: 0x00,
             };
-            /// unverified: the drone path's time factor: mulss xmm0,xmm8 (0.01f); back at 0x4f24c6
-            pub const SUM_DRONES_TIME_SITE: Site = Site {
+            /// unverified: the own-weapons path's time factor: mulss xmm0,xmm8 (0.01f); back at 0x4f24c6
+            pub const SUM_WEAPONS_TIME_SITE: Site = Site {
                 rva: 0x4f24c1,
                 original: &[],
                 within: Some(&crate::generated::combat::proposed::function::SUM_DRONES),
@@ -27043,8 +27402,8 @@ pub mod combat {
                 kind: SiteKind::Other,
                 modrm: 0x00,
             };
-            /// unverified: the drone path's roll factor: mulss xmm1,xmm8 (0.01f); back at 0x4f2530
-            pub const SUM_DRONES_ROLL_SITE: Site = Site {
+            /// unverified: the own-weapons path's roll factor: mulss xmm1,xmm8 (0.01f); back at 0x4f2530
+            pub const SUM_WEAPONS_ROLL_SITE: Site = Site {
                 rva: 0x4f252b,
                 original: &[],
                 within: Some(&crate::generated::combat::proposed::function::SUM_DRONES),
@@ -27052,8 +27411,8 @@ pub mod combat {
                 kind: SiteKind::Other,
                 modrm: 0x00,
             };
-            /// unverified: the drone path's miss factor: subss xmm1,xmm2; mulss xmm1,[rip -> 0.3/750]; back at 0x4f2784
-            pub const SUM_DRONES_MISS_SITE: Site = Site {
+            /// unverified: the own-weapons path's miss factor: subss xmm1,xmm2; mulss xmm1,[rip -> 0.3/750]; back at 0x4f2784
+            pub const SUM_WEAPONS_MISS_SITE: Site = Site {
                 rva: 0x4f2778,
                 original: &[],
                 within: Some(&crate::generated::combat::proposed::function::SUM_DRONES),
@@ -27061,27 +27420,9 @@ pub mod combat {
                 kind: SiteKind::Other,
                 modrm: 0x00,
             };
-            /// unverified: call of damage_add (0xf0260) inside combat_sum_drones; its rel32 goes to the add stub
-            pub const SUM_DRONES_DAMAGE_ADD_1_SITE: Site = Site {
+            /// unverified: call of damage_add (0xf0260) inside combat_sum_weapons; its rel32 goes to the add stub
+            pub const SUM_WEAPONS_DAMAGE_ADD_1_SITE: Site = Site {
                 rva: 0x4f27a0,
-                original: &[],
-                within: Some(&crate::generated::combat::proposed::function::SUM_DRONES),
-                target: 0x0,
-                kind: SiteKind::Other,
-                modrm: 0x00,
-            };
-            /// unverified: call of weapon_damage (0xf1140) inside combat_sum_drones; its rel32 goes to the dps stub
-            pub const SUM_DRONES_WEAPON_DAMAGE_SITE: Site = Site {
-                rva: 0x4f27e0,
-                original: &[],
-                within: Some(&crate::generated::combat::proposed::function::SUM_DRONES),
-                target: 0xf1140,
-                kind: SiteKind::Call,
-                modrm: 0x00,
-            };
-            /// unverified: call of damage_add (0xf0260) inside combat_sum_drones; its rel32 goes to the add stub
-            pub const SUM_DRONES_DAMAGE_ADD_2_SITE: Site = Site {
-                rva: 0x4f2b49,
                 original: &[],
                 within: Some(&crate::generated::combat::proposed::function::SUM_DRONES),
                 target: 0x0,
@@ -27090,27 +27431,45 @@ pub mod combat {
             };
             /// unverified: call of weapon_damage (0xf1140) inside combat_sum_weapons; its rel32 goes to the dps stub
             pub const SUM_WEAPONS_WEAPON_DAMAGE_SITE: Site = Site {
-                rva: 0x4f3739,
+                rva: 0x4f27e0,
                 original: &[],
-                within: Some(&crate::generated::combat::proposed::function::SUM_WEAPONS),
+                within: Some(&crate::generated::combat::proposed::function::SUM_DRONES),
                 target: 0xf1140,
                 kind: SiteKind::Call,
                 modrm: 0x00,
             };
             /// unverified: call of damage_add (0xf0260) inside combat_sum_weapons; its rel32 goes to the add stub
-            pub const SUM_WEAPONS_DAMAGE_ADD_1_SITE: Site = Site {
-                rva: 0x4f3f4d,
+            pub const SUM_WEAPONS_DAMAGE_ADD_2_SITE: Site = Site {
+                rva: 0x4f2b49,
                 original: &[],
-                within: Some(&crate::generated::combat::proposed::function::SUM_WEAPONS),
+                within: Some(&crate::generated::combat::proposed::function::SUM_DRONES),
                 target: 0x0,
                 kind: SiteKind::Other,
                 modrm: 0x00,
             };
-            /// unverified: call of damage_add (0xf0260) inside combat_sum_weapons; its rel32 goes to the add stub
-            pub const SUM_WEAPONS_DAMAGE_ADD_2_SITE: Site = Site {
+            /// unverified: call of weapon_damage (0xf1140) inside combat_sum_turrets; its rel32 goes to the dps stub
+            pub const SUM_TURRETS_WEAPON_DAMAGE_SITE: Site = Site {
+                rva: 0x4f3739,
+                original: &[],
+                within: Some(&crate::generated::combat::function::SUM_WEAPONS),
+                target: 0xf1140,
+                kind: SiteKind::Call,
+                modrm: 0x00,
+            };
+            /// unverified: call of damage_add (0xf0260) inside combat_sum_turrets; its rel32 goes to the add stub
+            pub const SUM_TURRETS_DAMAGE_ADD_1_SITE: Site = Site {
+                rva: 0x4f3f4d,
+                original: &[],
+                within: Some(&crate::generated::combat::function::SUM_WEAPONS),
+                target: 0x0,
+                kind: SiteKind::Other,
+                modrm: 0x00,
+            };
+            /// unverified: call of damage_add (0xf0260) inside combat_sum_turrets; its rel32 goes to the add stub
+            pub const SUM_TURRETS_DAMAGE_ADD_2_SITE: Site = Site {
                 rva: 0x4f3f62,
                 original: &[],
-                within: Some(&crate::generated::combat::proposed::function::SUM_WEAPONS),
+                within: Some(&crate::generated::combat::function::SUM_WEAPONS),
                 target: 0x0,
                 kind: SiteKind::Other,
                 modrm: 0x00,
@@ -27196,15 +27555,6 @@ pub mod combat {
                 kind: SiteKind::Other,
                 modrm: 0x00,
             };
-            /// unverified: call of sum_weapons (0x4f2c10) inside combat_get_attack_strength; its rel32 goes to the wl stub
-            pub const GET_ATTACK_STRENGTH_SUM_WEAPONS_SITE: Site = Site {
-                rva: 0x4f55f8,
-                original: &[],
-                within: Some(&crate::generated::combat::proposed::function::GET_ATTACK_STRENGTH),
-                target: 0x4f2c10,
-                kind: SiteKind::Call,
-                modrm: 0x00,
-            };
             /// unverified: call of damage_add (0xf0260) inside combat_get_attack_strength; its rel32 goes to the add stub
             pub const GET_ATTACK_STRENGTH_DAMAGE_ADD_6_SITE: Site = Site {
                 rva: 0x4f5629,
@@ -27259,8 +27609,8 @@ pub mod combat {
                 kind: SiteKind::Other,
                 modrm: 0x00,
             };
-            /// unverified: the drone path's roll factor: divss xmm0,xmm6 (100); mulss xmm0,[rsp+0x48] (the tail); back at 0x1dedb0d
-            pub const SUM_DRONES_ROLL_SITE_1DEDB03: Site = Site {
+            /// unverified: the own-weapons path's roll factor: divss xmm0,xmm6 (100); mulss xmm0,[rsp+0x48] (the tail); back at 0x1dedb0d
+            pub const SUM_WEAPONS_ROLL_SITE_1DEDB03: Site = Site {
                 rva: 0x1dedb03,
                 original: &[],
                 within: None,
@@ -27268,8 +27618,8 @@ pub mod combat {
                 kind: SiteKind::Other,
                 modrm: 0x00,
             };
-            /// unverified: the drone path's spread factor: divss xmm7,[rip -> pi]; back at 0x1dedfa2
-            pub const SUM_DRONES_SPREAD_SITE_1DEDF9A: Site = Site {
+            /// unverified: the own-weapons path's spread factor: divss xmm7,[rip -> pi]; back at 0x1dedfa2
+            pub const SUM_WEAPONS_SPREAD_SITE_1DEDF9A: Site = Site {
                 rva: 0x1dedf9a,
                 original: &[],
                 within: None,
@@ -27277,8 +27627,8 @@ pub mod combat {
                 kind: SiteKind::Other,
                 modrm: 0x00,
             };
-            /// unverified: the drone path's time factor: divss xmm0,xmm6 (100); mulss xmm0,[rsp+0x48] (the tail); back at 0x1dee234
-            pub const SUM_DRONES_TIME_SITE_1DEE22A: Site = Site {
+            /// unverified: the own-weapons path's time factor: divss xmm0,xmm6 (100); mulss xmm0,[rsp+0x48] (the tail); back at 0x1dee234
+            pub const SUM_WEAPONS_TIME_SITE_1DEE22A: Site = Site {
                 rva: 0x1dee22a,
                 original: &[],
                 within: None,
@@ -27286,8 +27636,8 @@ pub mod combat {
                 kind: SiteKind::Other,
                 modrm: 0x00,
             };
-            /// unverified: the drone path's miss factor: movss xmm2,[rip -> 0.3]; mulss xmm2,xmm7; divss xmm2,[rip -> 750]; addss xmm1,xmm2; back at 0x1dee2d9
-            pub const SUM_DRONES_MISS_SITE_1DEE2C1: Site = Site {
+            /// unverified: the own-weapons path's miss factor: movss xmm2,[rip -> 0.3]; mulss xmm2,xmm7; divss xmm2,[rip -> 750]; addss xmm1,xmm2; back at 0x1dee2d9
+            pub const SUM_WEAPONS_MISS_SITE_1DEE2C1: Site = Site {
                 rva: 0x1dee2c1,
                 original: &[],
                 within: None,
@@ -27546,30 +27896,20 @@ pub mod constants {
     use super::*;
     pub mod global {
         use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// audited: the float 1/pi the spread site reads; pinned to 0x3ea2f983
-        pub const CONSTANT_INV_PI: Global = Global { rva: 0x2cbe394 };
         /// checked: float 0.5: progress per second on target (checked equal to SCM_RATE; world_position_rng names this address x4_math_constant_7)
         pub const CONSTANT_FLOAT_HALF: Global = Global { rva: 0x2cbe430 };
         /// checked: .rdata double 1e-4: PostEvent delivers at once what is due before now + this
         pub const CONSTANT_DOUBLE_0_0001_2CBE470: Global = Global { rva: 0x2cbe470 };
-        /// audited: the float k = 0.636619747f the facing factor reads (FR_FAC_K)
-        pub const CONSTANT_TWO_OVER_PI: Global = Global { rva: 0x2cbe484 };
-        /// audited: the float 1.0 ComputeLength reads (FR_BL_ONE)
-        pub const CONSTANT_ONE: Global = Global { rva: 0x2cbe5d4 };
         /// checked: double 0.2: seconds at full power before the charge is lost (checked equal to SCL_FULL)
         pub const CONSTANT_LRS_FULL_SECONDS: Global = Global { rva: 0x2cbe750 };
         /// checked: binary64 constant 1.0 read by the decimal reader (pinned, 8 bytes)
         pub const CONSTANT_DOUBLE_ONE: Global = Global { rva: 0x2cbe870 };
-        /// audited: the float 2.0 (FR_AFF_TWO; also the size block reads it)
-        pub const CONSTANT_TWO: Global = Global { rva: 0x2cbe918 };
         /// checked: double 2.0: two seconds off target before the abort (checked equal to SCM_GRACE_SECONDS)
         pub const CONSTANT_SCAN_GRACE_SECONDS: Global = Global { rva: 0x2cbe920 };
         /// checked: binary64 constant 10.0 read by the decimal reader (pinned, 8 bytes)
         pub const CONSTANT_DOUBLE_TEN: Global = Global { rva: 0x2cbe9f8 };
         /// checked: binary64 constant 48.0 read by the decimal reader (pinned, 8 bytes)
         pub const CONSTANT_DOUBLE_FORTY_EIGHT: Global = Global { rva: 0x2cbea98 };
-        /// audited: the float pi the angle reads (FR_PG_PI)
-        pub const CONSTANT_PI: Global = Global { rva: 0x2cbeab4 };
         /// checked: the range {-1, 0} the generators use (comment)
         pub const LOADOUT_RANGE_NONE: Global = Global { rva: 0x31be918 };
     }
@@ -27577,11 +27917,11 @@ pub mod constants {
     pub mod proposed {
         use super::*;
         /// unverified: k's bits as pinned (FR_FAC_K_BITS); the stub carries a copy
-        pub const CONSTANT_TWO_OVER_PI_SIZE: u32 = 0x3f22f983;
+        pub const CONSTANT_TWO_OVER_PI: u32 = 0x3f22f983;
         /// unverified: 1.0's bits as pinned
-        pub const CONSTANT_ONE_SIZE: u32 = 0x3f800000;
+        pub const CONSTANT_ONE: u32 = 0x3f800000;
         /// unverified: 2.0's bits as pinned
-        pub const CONSTANT_TWO_SIZE: u32 = 0x40000000;
+        pub const CONSTANT_TWO: u32 = 0x40000000;
         /// unverified: pi's bits as pinned (FR_PG_PI_BITS)
         pub const CONSTANT_PI_SIZE: u32 = 0x40490fdb;
         pub mod pin {
@@ -27599,7 +27939,7 @@ pub mod constants {
             /// unverified: the float 0.3 the Linux miss site reads; pinned to 0x3e99999a
             pub const CONSTANT_THREE_TENTHS: Global = Global { rva: 0x2d286fc };
             /// unverified: the float pi the Linux spread site reads; pinned to 0x40490fdb
-            pub const CONSTANT_PI_2E27154: Global = Global { rva: 0x2e27154 };
+            pub const CONSTANT_PI: Global = Global { rva: 0x2e27154 };
         }
     }
 }
@@ -27691,8 +28031,8 @@ pub mod control_position_action {
         }
         pub mod rva {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: U::ControlPositionAction vtable slot 4; pinned 8 bytes
-            pub const VSLOT_4: u32 = 0x6a1a60;
+            /// unverified: get static name string: slot 4 of ControlPositionAction; Shows a static string. That it is the action name is a guess from the layout; other actions return their own.
+            pub const GET_STATIC_NAME_STRING: u32 = 0x6a1a60;
         }
     }
 }
@@ -29043,9 +29383,9 @@ pub mod episode_module {
         use super::*;
         pub mod function {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: pin, 2703 bytes
-            pub const SLOT1: Function =
-                Function::new(0xab1100, 0xa8f, c"af165a1bad6b94f81c519f9968e3b75750da41baaf1a24ec6d245e00aed8a7c2", c"episode_module.slot1");
+            /// unverified: activate module start game: slot 1 of Modules::Ep1; Shows start of a game from a gamestart.
+            pub const ACTIVATE_MODULE_START_GAME: Function =
+                Function::new(0xab1100, 0xa8f, c"af165a1bad6b94f81c519f9968e3b75750da41baaf1a24ec6d245e00aed8a7c2", c"episode_module.activate_module_start_game");
         }
         pub mod pin {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
@@ -29059,7 +29399,7 @@ pub mod episode_module {
             pub const START_LOAD_CALL_WORD_AB1A80: Site = Site {
                 rva: 0xab1a80,
                 original: &[],
-                within: Some(&crate::generated::episode_module::proposed::function::SLOT1),
+                within: Some(&crate::generated::episode_module::proposed::function::ACTIVATE_MODULE_START_GAME),
                 target: 0x0,
                 kind: SiteKind::Other,
                 modrm: 0x00,
@@ -29068,7 +29408,7 @@ pub mod episode_module {
             pub const START_LOAD_CALL_SITE: Site = Site {
                 rva: 0xab1a82,
                 original: &[],
-                within: Some(&crate::generated::episode_module::proposed::function::SLOT1),
+                within: Some(&crate::generated::episode_module::proposed::function::ACTIVATE_MODULE_START_GAME),
                 target: 0x9ee7a0,
                 kind: SiteKind::Call,
                 modrm: 0x00,
@@ -31993,11 +32333,6 @@ pub mod pos_rot {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
     use super::*;
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// audited: the three rotation rows slot 876 starts its PosRots from (SBODY_TEMPLATE)
-        pub const POSROT_IDENTITY_ROWS_23127C0: Global = Global { rva: 0x23127c0 };
-    }
     /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
     pub mod proposed {
         use super::*;
@@ -32319,10 +32654,22 @@ pub mod rdata {
     use super::*;
     pub mod global {
         use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// audited: the .rdata 4x4 float identity matrix (pooled)
+        pub const FLOAT_IDENTITY_4X4: Global = Global { rva: 0x23127c0 };
+        /// audited: the .rdata float 1/pi (pooled)
+        pub const FLOAT_INV_PI: Global = Global { rva: 0x2cbe394 };
+        /// audited: the .rdata float 2/pi (pooled)
+        pub const FLOAT_TWO_OVER_PI: Global = Global { rva: 0x2cbe484 };
+        /// audited: the .rdata float 1.0 (pooled)
+        pub const FLOAT_ONE: Global = Global { rva: 0x2cbe5d4 };
         /// audited: the .rdata double 0.01 (pooled; many readers)
         pub const DOUBLE_0_01: Global = Global { rva: 0x2cbe610 };
         /// audited: the .rdata double 0.1 (pooled; many readers)
         pub const DOUBLE_0_1: Global = Global { rva: 0x2cbe6e8 };
+        /// audited: the .rdata float 2.0 (pooled)
+        pub const FLOAT_TWO: Global = Global { rva: 0x2cbe918 };
+        /// audited: the .rdata float pi (pooled)
+        pub const FLOAT_PI: Global = Global { rva: 0x2cbeab4 };
     }
 }
 
@@ -33950,6 +34297,11 @@ pub mod start_menu {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
     use super::*;
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// audited: vtable of Modules::StartMenu
+        pub const VTABLE: Global = Global { rva: 0x2bbf528 };
+    }
     /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
     pub mod proposed {
         use super::*;
@@ -33962,19 +34314,14 @@ pub mod start_menu_module {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
     use super::*;
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// audited: vtable of Modules::StartMenu (ROTATION_MENU_VTABLE)
-        pub const VTABLE: Global = Global { rva: 0x2bbf528 };
-    }
     /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
     pub mod proposed {
         use super::*;
         pub mod function {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: Modules::StartMenu vtable slot 1 (expected entry)
-            pub const SLOT1: Function =
-                Function::new(0xac4120, 0x0, c"", c"start_menu_module.slot1");
+            /// unverified: activate module load start menu: slot 1 of Modules::StartMenu; Shows loading of the start menu configuration.
+            pub const ACTIVATE_MODULE_LOAD_START_MENU: Function =
+                Function::new(0xac4120, 0x0, c"", c"start_menu_module.activate_module_load_start_menu");
         }
     }
 }
@@ -35478,11 +35825,6 @@ pub mod view_cache {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
     use super::*;
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// audited: g_ComponentViewCacheIndexAlt (the bank of a thread with TLS+0x314 set) (RCF_VIEW_INDEX_ALT)
-        pub const INDEX_ALT: Global = Global { rva: 0x38f4ee0 };
-    }
     /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
     pub mod proposed {
         use super::*;
@@ -35649,8 +35991,8 @@ pub mod warp_event {
     pub const TARGET_SPACE: usize = 0x18;
     /// audited: the requested transform
     pub const TRANSFORM: usize = 0x20;
-    /// audited: the warp record (first byte: use the safe-position search)
-    pub const RECORD: usize = 0x28;
+    /// audited: the warp's placement options (safe-position search and orientation; a 0x40-byte block)
+    pub const PLACEMENT: usize = 0x28;
     pub mod function {
         use crate::facts::{Function, Global, Site, SiteKind, Slot};
         /// audited: U::WarpEvent::Dispatch
@@ -36074,12 +36416,6 @@ pub mod agent {
         pub const ENTITY_IS_PLAYER: usize = 0xf79;
         /// unverified: the Agent's motion solver
         pub const SOLVER: usize = 0xf80;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: pin, whole
-            pub const PATH_AGENT_SET_FLIGHT_CONTROL_MODEL: Function =
-                Function::new(0xe87cf0, 0x464, c"c9d5c8e4b36b4814dc9bf479faa0c8921aeaf4904465cb827f4f4a0634779f5b", c"agent.path_agent_set_flight_control_model");
-        }
     }
 }
 
@@ -37184,8 +37520,8 @@ pub mod navigation_agent {
         pub const PARAMETER_SLOTS_SIZE: u32 = 0x540;
         /// unverified: pinned length, 1368 bytes
         pub const CONSTRUCT_SIZE: u32 = 0x558;
-        /// unverified: command block
-        pub const COMMANDS: usize = 0x6e0;
+        /// unverified: the obstacle-probe block (its address is the controller's probe +0x48)
+        pub const PROBE: usize = 0x6e0;
         /// unverified: pinned length, 1892 bytes
         pub const UPDATE_PART_E8D850_SIZE: u32 = 0x764;
         /// unverified: pinned length, 2048 bytes
@@ -37255,6 +37591,9 @@ pub mod navigation_agent {
             /// unverified: SHA-256 pin of its first 0x2e bytes on 9.00
             pub const IS_LINEAR_MODEL: Function =
                 Function::new(0xe848c0, 0x2e, c"ed0c1d6a7560bbadeea18ce0b32fe3ca943d8b2e6d3980e8230da9799470ad60", c"navigation_agent.is_linear_model");
+            /// unverified: the agent makes its flight control model of the asked kind; pin, whole
+            pub const SET_FLIGHT_CONTROL_MODEL: Function =
+                Function::new(0xe87cf0, 0x464, c"c9d5c8e4b36b4814dc9bf479faa0c8921aeaf4904465cb827f4f4a0634779f5b", c"navigation_agent.set_flight_control_model");
             /// unverified: SHA-256 pin of its 4760 bytes (0e48033b...)
             pub const SWITCH_ZONE: Function =
                 Function::new(0xe88160, 0x1298, c"0e48033bdb74b55f24f2a490504340d445cc70b07c8606105c97778b99bf84ab", c"navigation_agent.switch_zone");
@@ -37752,32 +38091,6 @@ pub mod pathing_agent {
                 modrm: 0x00,
             };
         }
-    }
-}
-
-pub mod pathing_bank {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: a pathing bank's rotation rows r0..r2 (+0x10, +0x20, +0x30)
-        pub const ROTATION: usize = 0x10;
-        /// unverified: a pathing bank's velocity vector4 (+0x40)
-        pub const VELOCITY: usize = 0x40;
-        /// unverified: vectors +0x60..+0xaf (NAVT)
-        pub const TAIL_VECTORS: usize = 0x60;
-        /// unverified: two reference runtime IDs
-        pub const REFERENCES: usize = 0xb0;
-        /// unverified: mode word
-        pub const MODE: usize = 0xcc;
-        /// unverified: arrival time (double)
-        pub const ETA: usize = 0x150;
-        /// unverified: arrived byte; notified +0x15a, layer +0x15b
-        pub const ARRIVED: usize = 0x159;
-        /// unverified: valid-cache flag (GetTransformImpl 0xea5c10)
-        pub const CACHE_VALID: usize = 0x190;
     }
 }
 
@@ -38540,8 +38853,8 @@ pub mod bullet {
     pub const START_TIME: usize = 0x278;
     /// checked: the bullet's hit count
     pub const HITS: usize = 0x280;
-    /// audited: the shooter component (the weapon)
-    pub const SHOOTER: usize = 0x2a0;
+    /// audited: the weapon component that fired it
+    pub const SOURCE_WEAPON: usize = 0x2a0;
     pub mod function {
         use crate::facts::{Function, Global, Site, SiteKind, Slot};
         /// audited: U::Bullet::Move (vtable slot 674)
@@ -39045,22 +39358,6 @@ pub mod jolt_body_lock_interface {
     }
 }
 
-pub mod jolt_body_manager {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: number of body slots
-        pub const COUNT: usize = 0x0;
-        /// unverified: array of body pointers by BodyID index
-        pub const BODIES: usize = 0x10;
-        /// unverified: sanity bound on the body count
-        pub const MAX: u32 = 0x800000;
-    }
-}
-
 pub mod jolt_cached_contact_point {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -39086,34 +39383,6 @@ pub mod jolt_compound_shape {
         pub const SUB_SHAPE_COUNT: usize = 0x50;
         /// unverified: the sub-shape array
         pub const SUB_SHAPES: usize = 0x60;
-    }
-}
-
-pub mod jolt_contact_constraint {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: at most four points
-        pub const MAX_POINTS: u32 = 0x4;
-        /// unverified: the sort key
-        pub const SORT_KEY: usize = 0x10;
-        /// unverified: world normal, friction, inverse masses and inertia scales (9 words)
-        pub const HEAD: usize = 0x18;
-        /// unverified: number of points
-        pub const POINT_COUNT: usize = 0x38;
-        /// unverified: first point
-        pub const POINTS: usize = 0x40;
-        /// unverified: one WorldContactPoint (three axis parts + cache pointer)
-        pub const POINT_SIZE: u32 = 0xc8;
-        /// unverified: sizeof(ContactConstraint), both builds
-        pub const SIZE: u32 = 0x360;
-        /// unverified: FNV-1a 64 prime
-        pub const FNV1A_PRIME: u64 = 0x100000001b3;
-        /// unverified: FNV-1a 64 offset basis
-        pub const FNV1A_OFFSET_BASIS: u64 = 0xcbf29ce484222325;
     }
 }
 
@@ -39247,32 +39516,6 @@ pub mod jolt_decorated_shape {
     }
 }
 
-pub mod jolt_motion_properties {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: linear velocity (+0x10 angular)
-        pub const JOLT_MOTION_VELOCITY: usize = 0x0;
-        /// unverified: MotionProperties inverse inertia diagonal (+0x20..+0x2c) and rotation (+0x30..+0x3c)
-        pub const INVERSE_INERTIA: usize = 0x20;
-        /// unverified: MotionProperties::mInvMass
-        pub const INVERSE_MASS: usize = 0x58;
-        /// unverified: 92 bytes: velocities, inertia, force, torque, inverse mass (before the process-local indices)
-        pub const PORTABLE_SIZE: u32 = 0x5c;
-        /// unverified: first 0x60 bytes of MotionProperties (velocities first)
-        pub const HEAD: u32 = 0x60;
-        /// unverified: mIndexInActiveBodies
-        pub const JOLT_MOTION_ACTIVE_INDEX: usize = 0x70;
-        /// unverified: MotionProperties::mIslandIndex
-        pub const ISLAND_INDEX: usize = 0x74;
-        /// unverified: MotionProperties::mMotionQuality
-        pub const QUALITY: usize = 0x78;
-    }
-}
-
 pub mod jolt_mutable_compound_shape {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -39324,24 +39567,6 @@ pub mod jolt_physics_system {
                 modrm: 0x00,
             };
         }
-    }
-}
-
-pub mod jolt_shape {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: EShapeSubType::MutableCompound
-        pub const SUBTYPE_MUTABLE_COMPOUND: u32 = 0x8;
-        /// unverified: X4's defined-mass decorated shape subtype
-        pub const SUBTYPE_DEFINED_MASS: u32 = 0x11;
-        /// unverified: Shape::mShapeType (+0x19 subtype)
-        pub const TYPE: usize = 0x18;
-        /// unverified: a decorated shape's inner shape
-        pub const DECORATED_INNER: usize = 0x20;
     }
 }
 
@@ -39863,8 +40088,8 @@ pub mod mass_traffic_update_task {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
     use super::*;
-    /// audited: task lock (CRITICAL_SECTION)
-    pub const LOCK: usize = 0x60;
+    /// audited: the lock of the park/wake handshake (CRITICAL_SECTION)
+    pub const WAKE_LOCK: usize = 0x60;
     /// audited: ready byte: pass done, ready for the next kick
     pub const READY: usize = 0x88;
     pub mod global {
@@ -39926,9 +40151,9 @@ pub mod missile_launcher {
         use super::*;
         pub mod function {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: MissileLauncher vfunc1041 (call at 0x609440); pinned 0x79
-            pub const VFUNC1041: Function =
-                Function::new(0x6093e0, 0x0, c"", c"missile_launcher.vfunc1041");
+            /// unverified: aim dot wanted: slot 1041 of MissileLauncher; The role 'aim dot predicate' comes from its callers' use; X4 has no name here.
+            pub const AIM_DOT_WANTED: Function =
+                Function::new(0x6093e0, 0x0, c"", c"missile_launcher.aim_dot_wanted");
         }
         pub mod site {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
@@ -39936,7 +40161,7 @@ pub mod missile_launcher {
             pub const MANUAL_CONTROL_FLOATING_CALL: Site = Site {
                 rva: 0x609440,
                 original: &[],
-                within: Some(&crate::generated::missile_launcher::proposed::function::VFUNC1041),
+                within: Some(&crate::generated::missile_launcher::proposed::function::AIM_DOT_WANTED),
                 target: 0x9fbf50,
                 kind: SiteKind::Call,
                 modrm: 0x00,
@@ -40099,79 +40324,6 @@ pub mod physics_body {
     }
 }
 
-pub mod physics_body_record {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: the record's body object (its +8 is the BodyID)
-        pub const BODY: usize = 0x10;
-        /// unverified: the record's physics scene
-        pub const SCENE: usize = 0x18;
-        /// unverified: shape holder (refresh due at +0x28)
-        pub const SHAPE_HOLDER: usize = 0x20;
-        /// unverified: collision group
-        pub const COLLISION_GROUP: usize = 0x28;
-        /// unverified: collision filter
-        pub const COLLISION_FILTER: usize = 0x2c;
-        /// unverified: record flags
-        pub const FLAGS: usize = 0x38;
-        /// unverified: 1 on the second body: mass fixed at creation
-        pub const FIXED_MASS: usize = 0x3a;
-        /// unverified: pre-step transform, 32 bytes
-        pub const PRE_STEP: usize = 0x40;
-        /// unverified: delta transform, 32 bytes
-        pub const DELTA: usize = 0x60;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: pin 962 bytes; called by the update (remove and re-append)
-            pub const REAPPEND_BODY: Function =
-                Function::new(0xbf3b0, 0x3c2, c"b72407d5e66b9c5bd07321df84a6dd75bffbe6067f1af26d9ce0b1d39c216753", c"physics_body_record.reappend_body");
-        }
-        pub mod pin {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: its caller (pin 0xf1)
-            pub const APPLY_READY_REQUESTS: Function =
-                Function::new(0xc7e30, 0xf1, c"b0edab2f0a887d2c18b19abeeebabf79f16d102ccc8e8178d97f3e2dd247ba61", c"physics_body_record.apply_ready_requests");
-            /// unverified: the apply (pin 0x3ce)
-            pub const APPLY_SHAPE: Function =
-                Function::new(0xc7f30, 0x3ce, c"b09b333ed0b3334cc80952263028bcf289468dd49a2d3939b8483643448cd36d", c"physics_body_record.apply_shape");
-        }
-        pub mod site {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: the apply's NotifyShapeChanged call
-            pub const APPLY_SHAPE_NOTIFY_CALL: Site = Site {
-                rva: 0xc7efe,
-                original: &[],
-                within: None,
-                target: 0x14061e0,
-                kind: SiteKind::Call,
-                modrm: 0x00,
-            };
-            /// unverified: the apply's RemoveShape call
-            pub const APPLY_SHAPE_REMOVE_CALL: Site = Site {
-                rva: 0xc8044,
-                original: &[],
-                within: None,
-                target: 0x140ce60,
-                kind: SiteKind::Call,
-                modrm: 0x00,
-            };
-            /// unverified: the apply's AddShape call
-            pub const APPLY_SHAPE_ADD_CALL: Site = Site {
-                rva: 0xc8290,
-                original: &[],
-                within: None,
-                target: 0x140cb10,
-                kind: SiteKind::Call,
-                modrm: 0x00,
-            };
-        }
-    }
-}
-
 pub mod physics_record {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -40192,13 +40344,19 @@ pub mod physics_scene {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
     use super::*;
+    pub mod function {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// audited: the physics scene step (runs the Jolt update of one scene)
+        pub const STEP: Function =
+            Function::new(0xba600, 0x0, c"", c"physics_scene.step");
+    }
     pub mod site {
         use crate::facts::{Function, Global, Site, SiteKind, Slot};
         /// checked: Scene::Step's e8 call of PhysicsSystem::Update; its rel32 is retargeted to our stub
         pub const STEP_UPDATE_CALL_SITE: Site = Site {
             rva: 0xba8f0,
             original: &[],
-            within: Some(&crate::generated::scene::function::STEP),
+            within: Some(&crate::generated::physics_scene::function::STEP),
             target: 0x13d3460,
             kind: SiteKind::Call,
             modrm: 0x00,
@@ -40208,8 +40366,8 @@ pub mod physics_scene {
         use crate::facts::{Function, Global, Site, SiteKind, Slot};
         /// checked: the third physics scene
         pub const THIRD: Global = Global { rva: 0x38f0738 };
-        /// audited: scene B ("Cutscene") (VSC_SCENE_B)
-        pub const B: Global = Global { rva: 0x38f0740 };
+        /// audited: the global physics scene X4 names Cutscene
+        pub const CUTSCENE: Global = Global { rva: 0x38f0740 };
         /// audited: the physics scene X4 creates as "Main" (Zone slot 943 returns it)
         pub const MAIN: Global = Global { rva: 0x38f0748 };
         /// audited: the lock of the navigation physics scene
@@ -40259,7 +40417,7 @@ pub mod physics_scene {
             pub const STEP_PREPASS_CALL_BA65D: Site = Site {
                 rva: 0xba65d,
                 original: &[],
-                within: Some(&crate::generated::scene::function::STEP),
+                within: Some(&crate::generated::physics_scene::function::STEP),
                 target: 0xbdc80,
                 kind: SiteKind::Call,
                 modrm: 0x00,
@@ -40290,7 +40448,7 @@ pub mod physics_system {
     pub const SLOT_COUNT: usize = 0x10;
     /// checked: body slot list
     pub const BODIES: usize = 0x20;
-    /// checked: uint32: bodies in the system
+    /// audited: uint32: bodies in the system
     pub const BODY_COUNT: usize = 0x28;
     /// checked: the body manager's free-list head
     pub const FREE_LIST_HEAD: usize = 0x30;
@@ -40346,12 +40504,6 @@ pub mod scene {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
     use super::*;
-    pub mod function {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: XPhys::Scene::Step, every scene; Jolt jobs run inside it (mark physics_step) (our name was physics_scene_step)
-        pub const STEP: Function =
-            Function::new(0xba600, 0x0, c"", c"scene.step");
-    }
     pub mod global {
         use crate::facts::{Function, Global, Site, SiteKind, Slot};
         /// checked: vtable of U::Scene
@@ -40374,7 +40526,7 @@ pub mod scene {
             pub const EXACT_RECIPROCAL_WINDOW_BAA40_SITE: Site = Site {
                 rva: 0xbaa40,
                 original: &[],
-                within: Some(&crate::generated::scene::function::STEP),
+                within: Some(&crate::generated::physics_scene::function::STEP),
                 target: 0x0,
                 kind: SiteKind::Other,
                 modrm: 0x00,
@@ -40383,7 +40535,7 @@ pub mod scene {
             pub const EXACT_RECIPROCAL_WINDOW_BAA6D_SITE: Site = Site {
                 rva: 0xbaa6d,
                 original: &[],
-                within: Some(&crate::generated::scene::function::STEP),
+                within: Some(&crate::generated::physics_scene::function::STEP),
                 target: 0x0,
                 kind: SiteKind::Other,
                 modrm: 0x00,
@@ -40392,7 +40544,7 @@ pub mod scene {
             pub const EXACT_RECIPROCAL_WINDOW_BAAC2_SITE: Site = Site {
                 rva: 0xbaac2,
                 original: &[],
-                within: Some(&crate::generated::scene::function::STEP),
+                within: Some(&crate::generated::physics_scene::function::STEP),
                 target: 0x0,
                 kind: SiteKind::Other,
                 modrm: 0x00,
@@ -40401,7 +40553,7 @@ pub mod scene {
             pub const EXACT_RECIPROCAL_WINDOW_BAAC7_SITE: Site = Site {
                 rva: 0xbaac7,
                 original: &[],
-                within: Some(&crate::generated::scene::function::STEP),
+                within: Some(&crate::generated::physics_scene::function::STEP),
                 target: 0x0,
                 kind: SiteKind::Other,
                 modrm: 0x00,
@@ -40410,7 +40562,7 @@ pub mod scene {
             pub const EXACT_RECIPROCAL_WINDOW_BAAF9_SITE: Site = Site {
                 rva: 0xbaaf9,
                 original: &[],
-                within: Some(&crate::generated::scene::function::STEP),
+                within: Some(&crate::generated::physics_scene::function::STEP),
                 target: 0x0,
                 kind: SiteKind::Other,
                 modrm: 0x00,
@@ -40419,7 +40571,7 @@ pub mod scene {
             pub const EXACT_RECIPROCAL_WINDOW_BAAFE_SITE: Site = Site {
                 rva: 0xbaafe,
                 original: &[],
-                within: Some(&crate::generated::scene::function::STEP),
+                within: Some(&crate::generated::physics_scene::function::STEP),
                 target: 0x0,
                 kind: SiteKind::Other,
                 modrm: 0x00,
@@ -40613,10 +40765,10 @@ pub mod weapon {
         pub const LEAD_ON_TARGET_IS_PLAYER_RETURN: u32 = 0x815636;
         /// unverified: return address of the acosf call (at 0x8176dd) in the shoot decision 0x816d20 (+0x9c2): the aim angle the watch records
         pub const SHOOT_DECISION_ACOSF_RETURN: u32 = 0x8176e2;
-        /// unverified: return address in Weapon slot 693 (0x81b900) after its slot 1041 call
-        pub const VFUNC693_DOT_RETURN: u32 = 0x81b92a;
-        /// unverified: return address in Weapon slot 695 (0x81b960) after its slot 1041 call
-        pub const VFUNC695_DOT_RETURN: u32 = 0x81bae5;
+        /// unverified: draw aim dot then base aim dot wanted return: slot 693 of Weapon; Arithmetic only.
+        pub const DRAW_AIM_DOT_THEN_BASE_AIM_DOT_WANTED_RETURN: u32 = 0x81b92a;
+        /// unverified: draw children and aim dot aim dot wanted return: slot 695 of Weapon; Arithmetic only.
+        pub const DRAW_CHILDREN_AND_AIM_DOT_AIM_DOT_WANTED_RETURN: u32 = 0x81bae5;
         /// unverified: return address in 0x81bb50 after its slot 16 call at 0x81bb68
         pub const AIM_DOT_ASK_RETURN: u32 = 0x81bb6e;
         /// unverified: return address in the dot's draw 0x81bbc0 after slot 13 (in or out of range colour)
@@ -40673,15 +40825,15 @@ pub mod weapon {
             /// unverified: <shoot_at>'s controller installer (weapon, target, list, flag, range, flag); pinned 0x3fc
             pub const SHOOT_AT: Function =
                 Function::new(0x81ac60, 0x0, c"", c"weapon.shoot_at");
-            /// unverified: U::Weapon slot 693: asks for and draws the aim dot; pinned 95 bytes
-            pub const VFUNC693: Function =
-                Function::new(0x81b900, 0x0, c"", c"weapon.vfunc693");
-            /// unverified: U::Weapon slot 695: the same; pinned 485 bytes
-            pub const VFUNC695: Function =
-                Function::new(0x81b960, 0x0, c"", c"weapon.vfunc695");
-            /// unverified: U::Weapon slot 1041: the aim dot predicate (asks slot 16); pinned 108 bytes
-            pub const VFUNC1041: Function =
-                Function::new(0x81bb50, 0x0, c"", c"weapon.vfunc1041");
+            /// unverified: draw aim dot then base: slot 693 of Weapon; Shows the two step shape. That 0x81bbc0 draws the dot is from our pins, not an X4 name.
+            pub const DRAW_AIM_DOT_THEN_BASE: Function =
+                Function::new(0x81b900, 0x0, c"", c"weapon.draw_aim_dot_then_base");
+            /// unverified: draw children and aim dot then base: slot 695 of Weapon; Shows the child walk and the aim dot step. What the children are is not named in X4 code.
+            pub const DRAW_CHILDREN_AND_AIM_DOT_THEN_BASE: Function =
+                Function::new(0x81b960, 0x0, c"", c"weapon.draw_children_and_aim_dot_then_base");
+            /// unverified: aim dot wanted: slot 1041 of Weapon; Shows the predicate chain; meaning of the three globals not decoded.
+            pub const AIM_DOT_WANTED: Function =
+                Function::new(0x81bb50, 0x0, c"", c"weapon.aim_dot_wanted");
             /// unverified: the aim dot's draw; pinned 1914 bytes
             pub const AIM_DOT_DRAW: Function =
                 Function::new(0x81bbc0, 0x0, c"", c"weapon.aim_dot_draw");
@@ -40725,7 +40877,7 @@ pub mod weapon {
             pub const MANUAL_CONTROL_FLOATING_CALL: Site = Site {
                 rva: 0x81bba3,
                 original: &[],
-                within: Some(&crate::generated::weapon::proposed::function::VFUNC1041),
+                within: Some(&crate::generated::weapon::proposed::function::AIM_DOT_WANTED),
                 target: 0x9fbf50,
                 kind: SiteKind::Call,
                 modrm: 0x00,
@@ -42165,10 +42317,6 @@ pub mod ai_call_stack_context {
     /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
     pub mod proposed {
         use super::*;
-        /// unverified: first run-range call in the call-stack context setup 0x1066ba0
-        pub const START_RUN_RANGE_RETURN: u32 = 0x1066d8d;
-        /// unverified: the verified ranged-interrupt caller
-        pub const START_RUN_RANGE_RETURN_SECOND: u32 = 0x1066dc6;
         pub mod slot {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
             /// unverified: AI::AICallStackContext::vfunc242 (comment only)
@@ -42258,8 +42406,8 @@ pub mod ai_director {
         pub const WAKE_TREE: usize = 0x1c0;
         /// unverified: pinned length of AIDirector::Move (copy buffer director[])
         pub const MOVE_SIZE: u32 = 0x140e;
-        /// unverified: run-range call in 0x106afb0 (called by GameClass::Load, AIDirector_RefreshScripts)
-        pub const REFRESH_CONTEXT_RUN_RANGE_RETURN: u32 = 0x106b082;
+        /// unverified: return address of the run_range call in ApplyPatchesToContexts 0x106afb0
+        pub const APPLY_PATCHES_TO_CONTEXTS_RUN_RANGE_CALL_RETURN: u32 = 0x106b082;
         /// unverified: first run-range call in AIDirector::Move
         pub const MOVE_RUN_RANGE_RETURN_1: u32 = 0x106d8db;
         /// unverified: second run-range call in AIDirector::Move
@@ -44034,18 +44182,18 @@ pub mod dock_door_state_listener {
         pub const STARTED_SIZE: u32 = 0x14d;
         pub mod function {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: slot 570; entry swapped
-            pub const STARTED_116EA70: Function =
-                Function::new(0x116ea70, 0x0, c"", c"dock_door_state_listener.started_116ea70");
+            /// unverified: set door entry state by flag: slot 570 of DockDoorStateListener; Shows a state field write chosen by a flag. What states 1 and 3 mean is not shown.
+            pub const SET_DOOR_ENTRY_STATE_BY_FLAG_116EA70: Function =
+                Function::new(0x116ea70, 0x0, c"", c"dock_door_state_listener.set_door_entry_state_by_flag_116ea70");
             /// unverified: slot 569; entry swapped
             pub const FINISHED: Function =
                 Function::new(0x116eb10, 0x0, c"", c"dock_door_state_listener.finished");
         }
         pub mod pin {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: SHA-256 of slot 570's function
-            pub const STARTED: Function =
-                Function::new(0x116ea70, 0x14d, c"55fa984a390574b236272f9b5bf8baf9ac6c39f79ad5d0256cb2c04a9563dd3d", c"dock_door_state_listener.started");
+            /// unverified: set door entry state by flag: slot 570 of DockDoorStateListener; Shows a state field write chosen by a flag. What states 1 and 3 mean is not shown.
+            pub const SET_DOOR_ENTRY_STATE_BY_FLAG: Function =
+                Function::new(0x116ea70, 0x14d, c"55fa984a390574b236272f9b5bf8baf9ac6c39f79ad5d0256cb2c04a9563dd3d", c"dock_door_state_listener.set_door_entry_state_by_flag");
         }
     }
 }
@@ -44089,9 +44237,6 @@ pub mod dock_movement_controller {
             /// unverified: SHA-256 pin of its first 0xf10 bytes on 9.00
             pub const EVALUATE: Function =
                 Function::new(0xd6e810, 0xf10, c"8912c157e4d54e76b1a72b830f2c08bd43c7e155c32577c8e30bd9d122c1cf75", c"dock_movement_controller.evaluate");
-            /// unverified: SHA-256 pin of its first 0x8e3 bytes on 9.00
-            pub const UPDATE: Function =
-                Function::new(0xd6fdf0, 0x8e3, c"22d737103007e0e041ec43fd33ba5714a01b80aecc676e52778cc1cff2678cea", c"dock_movement_controller.update");
         }
     }
 }
@@ -44955,9 +45100,15 @@ pub mod undock_movement_controller {
             /// unverified: SHA-256 pin of its first 0x294 bytes on 9.00
             pub const EVALUATE: Function =
                 Function::new(0xd6e150, 0x294, c"e64ee51008d97447e33dc24ee6769f6e3a18af68d1f3c6ce597885f5ac54ee55", c"undock_movement_controller.evaluate");
-            /// unverified: the undock movement's slot-6 evaluator: the pose at the elapsed time
-            pub const EVALUATE_D6FDF0: Function =
-                Function::new(0xd6fdf0, 0x0, c"", c"undock_movement_controller.evaluate_d6fdf0");
+            /// unverified: pose at elapsed time in phases: slot 6 of UndockMovementController; Shows phase based timing. Per phase geometry not decoded.
+            pub const POSE_AT_ELAPSED_TIME_IN_PHASES_D6FDF0: Function =
+                Function::new(0xd6fdf0, 0x0, c"", c"undock_movement_controller.pose_at_elapsed_time_in_phases_d6fdf0");
+        }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: pose at elapsed time in phases: slot 6 of UndockMovementController; Shows phase based timing. Per phase geometry not decoded.
+            pub const POSE_AT_ELAPSED_TIME_IN_PHASES: Function =
+                Function::new(0xd6fdf0, 0x8e3, c"22d737103007e0e041ec43fd33ba5714a01b80aecc676e52778cc1cff2678cea", c"undock_movement_controller.pose_at_elapsed_time_in_phases");
         }
     }
 }
@@ -45075,18 +45226,6 @@ pub mod build_storage {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
     use super::*;
-    pub mod site {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: call Random::FloatRange in the build storage's update scheduler
-        pub const SCHEDULE_UPDATE_DRAW_CALL: Site = Site {
-            rva: 0x42892e,
-            original: &[],
-            within: None,
-            target: 0x14ddc90,
-            kind: SiteKind::Call,
-            modrm: 0x00,
-        };
-    }
     pub mod global {
         use crate::facts::{Function, Global, Site, SiteKind, Slot};
         /// checked: U::BuildStorage vtable (reach 6 km)
@@ -46260,14 +46399,6 @@ pub mod gravidar_scan_entry {
     }
 }
 
-pub mod gravidar_sector_entry {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// audited: the entry's zone group vector {begin,end}
-    pub const GROUPS: usize = 0x8;
-}
-
 pub mod gravidar_tree_node {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -47113,9 +47244,9 @@ pub mod map {
             /// unverified: the map's display of a ship's order queue (comment)
             pub const ORDER_QUEUE_DISPLAY: Function =
                 Function::new(0xded080, 0x0, c"", c"map.order_queue_display");
-            /// unverified: BuildPlotPlacementMapBehavior vfunc 61 (comment)
-            pub const BUILD_PLOT_PLACEMENT_MAP_SLOT61: Function =
-                Function::new(0xe03190, 0x0, c"", c"map.build_plot_placement_map_slot61");
+            /// unverified: apply build plot placement; It is a helper, not slot 61 itself.
+            pub const APPLY_BUILD_PLOT_PLACEMENT: Function =
+                Function::new(0xe03190, 0x0, c"", c"map.apply_build_plot_placement");
         }
     }
 }
@@ -47863,10 +47994,10 @@ pub mod ui_camera_bridge {
     use super::*;
     pub mod slot {
         use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: takes every head and shake link off the UI camera (comment only)
-        pub const AT_2: Slot = Slot(2);
-        /// checked: takes every head and shake link off the UI camera (comment only)
-        pub const AT_3: Slot = Slot(3);
+        /// checked: get position without link offsets: slot 2 of U::Camera::UICameraBridge (value is the slot index); Shows the position-like vector with link offsets subtracted. Which links (head, shake) from our note.
+        pub const GET_POSITION_WITHOUT_LINK_OFFSETS: Slot = Slot(2);
+        /// checked: get rotation without link offsets: slot 3 of U::Camera::UICameraBridge (value is the slot index); Rotation meaning is a guess from the negated component.
+        pub const GET_ROTATION_WITHOUT_LINK_OFFSETS: Slot = Slot(3);
     }
     pub mod global {
         use crate::facts::{Function, Global, Site, SiteKind, Slot};
@@ -48936,29 +49067,29 @@ pub mod highway {
             kind: SiteKind::Load,
             modrm: 0x0d,
         };
-        /// checked: Highway slot 129, a ship enters (rbx the ship, rsi the highway); block 0x5ff979+0x16
-        pub const SLOT129_CALL_PLAYER_SHIP: Site = Site {
+        /// checked: ship entered call get player ship: slot 129 of Highway; Shows the call.
+        pub const SHIP_ENTERED_CALL_GET_PLAYER_SHIP: Site = Site {
             rva: 0x5ff984,
             original: &[],
-            within: Some(&crate::generated::highway::proposed::function::SLOT129_ENTER),
+            within: Some(&crate::generated::highway::proposed::function::SHIP_ENTERED_ADD_TO_SCENE),
             target: 0x9f7780,
             kind: SiteKind::Call,
             modrm: 0x00,
         };
-        /// checked: Highway slot 130, a ship leaves; block 0x5ffa44+0x10
-        pub const SLOT130_CALL_PLAYER_SHIP: Site = Site {
+        /// checked: ship left call get player ship: slot 130 of Highway; Shows the call.
+        pub const SHIP_LEFT_CALL_GET_PLAYER_SHIP: Site = Site {
             rva: 0x5ffa49,
             original: &[],
-            within: Some(&crate::generated::highway::proposed::function::SLOT130_LEAVE),
+            within: Some(&crate::generated::highway::proposed::function::SHIP_LEFT_REMOVE_FROM_SCENE),
             target: 0x9f7780,
             kind: SiteKind::Call,
             modrm: 0x00,
         };
-        /// checked: Highway slot 701, the scene's start (rdi each ship); block 0x5ffc6c+0x16
-        pub const SLOT701_CALL_PLAYER_SHIP: Site = Site {
+        /// checked: attention change call get player ship: slot 701 of Highway; Shows the call.
+        pub const ATTENTION_CHANGE_CALL_GET_PLAYER_SHIP: Site = Site {
             rva: 0x5ffc70,
             original: &[],
-            within: Some(&crate::generated::highway::proposed::function::SLOT701),
+            within: Some(&crate::generated::highway::proposed::function::ATTENTION_CHANGE_CREATE_OR_DROP_SCENE),
             target: 0x9f7780,
             kind: SiteKind::Call,
             modrm: 0x00,
@@ -48995,9 +49126,9 @@ pub mod highway {
             /// unverified: pin 0x2cb bytes from 0x5f9680 (group scenes)
             pub const GET_PHYSICS_SCENE: Function =
                 Function::new(0x5f9680, 0x2cb, c"91ce15004a86fefc09156f1ae102e65f8bc57fe5b7a89cdeeecdee97f946b8f8", c"highway.get_physics_scene");
-            /// unverified: U::Highway slot 676: the highway's point map (pinned 0x592 with its ret)
-            pub const POINT_MAP_5F6480: Function =
-                Function::new(0x5f6480, 0x0, c"", c"highway.point_map_5f6480");
+            /// unverified: spline coordinates to transform: slot 676 of Highway; Shows the mapping onto the spline. Banking details not decoded.
+            pub const SPLINE_COORDINATES_TO_TRANSFORM_5F6480: Function =
+                Function::new(0x5f6480, 0x0, c"", c"highway.spline_coordinates_to_transform_5f6480");
             /// unverified: the highway's banking (rcx highway, xmm1 t; xmm0 out)
             pub const BANKING: Function =
                 Function::new(0x5f7520, 0x0, c"", c"highway.banking");
@@ -49016,24 +49147,24 @@ pub mod highway {
             /// unverified: U::Highway slot 693 (comment only)
             pub const DRAW: Function =
                 Function::new(0x5fe110, 0x0, c"", c"highway.draw");
-            /// unverified: Highway slot 129 (comment)
-            pub const SLOT129_ENTER: Function =
-                Function::new(0x5ff910, 0x0, c"", c"highway.slot129_enter");
-            /// unverified: Highway slot 130 (comment)
-            pub const SLOT130_LEAVE: Function =
-                Function::new(0x5ff9b0, 0x0, c"", c"highway.slot130_leave");
-            /// unverified: Highway slot 701, the attention change that creates the scene (comment)
-            pub const SLOT701: Function =
-                Function::new(0x5ffb60, 0x0, c"", c"highway.slot701");
+            /// unverified: ship entered add to scene: slot 129 of Highway; Shows entry handling. 0x5f0320's details only by its caller context.
+            pub const SHIP_ENTERED_ADD_TO_SCENE: Function =
+                Function::new(0x5ff910, 0x0, c"", c"highway.ship_entered_add_to_scene");
+            /// unverified: ship left remove from scene: slot 130 of Highway; Same limits as slot 129.
+            pub const SHIP_LEFT_REMOVE_FROM_SCENE: Function =
+                Function::new(0x5ff9b0, 0x0, c"", c"highway.ship_left_remove_from_scene");
+            /// unverified: attention change create or drop scene: slot 701 of Highway; Shows create or drop on attention change. 400 lines, only the main branches read.
+            pub const ATTENTION_CHANGE_CREATE_OR_DROP_SCENE: Function =
+                Function::new(0x5ffb60, 0x0, c"", c"highway.attention_change_create_or_drop_scene");
         }
         pub mod pin {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
             /// unverified: pin 0x64b bytes from 0x5f4a40 (group highway)
             pub const MOVE: Function =
                 Function::new(0x5f4a40, 0x64b, c"e7f21cbee34e028483e8f2c1b6c252b28c84b81ce35bf561aabf318ad663e03b", c"highway.move");
-            /// unverified: sha256=534a95378e34c68c279998a60d78a4f3ca5574ba8379787de3c22651f65396d6; SHA of 0x592 bytes
-            pub const POINT_MAP: Function =
-                Function::new(0x5f6480, 0x592, c"534a95378e34c68c279998a60d78a4f3ca5574ba8379787de3c22651f65396d6", c"highway.point_map");
+            /// unverified: spline coordinates to transform: slot 676 of Highway; Shows the mapping onto the spline. Banking details not decoded.
+            pub const SPLINE_COORDINATES_TO_TRANSFORM: Function =
+                Function::new(0x5f6480, 0x592, c"534a95378e34c68c279998a60d78a4f3ca5574ba8379787de3c22651f65396d6", c"highway.spline_coordinates_to_transform");
             /// unverified: pin 0x492 bytes from 0x5f7a50 (group highway)
             pub const SET_SPLINE_PARAMETER: Function =
                 Function::new(0x5f7a50, 0x492, c"a2fa1dfed033a87f578ac2a037ee185eb3ebcaabb492e259b764830c271d366b", c"highway.set_spline_parameter");
@@ -49249,8 +49380,8 @@ pub mod highway_booster {
                 kind: SiteKind::Call,
                 modrm: 0x00,
             };
-            /// unverified: HighwayBooster slot 870 (rbp the booster); block 0x5ec4a0+0x131
-            pub const SLOT870_CALL_CAMERA: Site = Site {
+            /// unverified: select value by camera ship inside call camera anchor ship: slot 870 of HighwayBooster; Slot 870 writes one of two config values depending on whether that ship is inside the booster's footprint (circle or box test).
+            pub const SELECT_VALUE_BY_CAMERA_SHIP_INSIDE_CALL_CAMERA_ANCHOR_SHIP: Site = Site {
                 rva: 0x5ec5cc,
                 original: &[],
                 within: None,
@@ -49455,27 +49586,27 @@ pub mod highway_scene {
             /// unverified: pin 0x20 bytes from 0x5edf37 (group probe)
             pub const UPDATE_ANCHOR_BLOCK: Function =
                 Function::new(0x5edf37, 0x20, c"1fb71ad5524535981c74939e33591ccc9f76099142b6b24d64f0aee3a99181a8", c"highway_scene.update_anchor_block");
-            /// unverified: pin 0x20 bytes from 0x5ee8be (group probe)
-            pub const SLOT684_ANCHOR_BLOCK: Function =
-                Function::new(0x5ee8be, 0x20, c"836d32ea8cafe977950d4c1185f7948b50147555e0cb100f5996b4b5f72673c3", c"highway_scene.slot684_anchor_block");
+            /// unverified: camera ship is in highway anchor block bytes: slot 684 of HighwayScene; Pin of bytes only.
+            pub const CAMERA_SHIP_IS_IN_HIGHWAY_ANCHOR_BLOCK_BYTES: Function =
+                Function::new(0x5ee8be, 0x20, c"836d32ea8cafe977950d4c1185f7948b50147555e0cb100f5996b4b5f72673c3", c"highway_scene.camera_ship_is_in_highway_anchor_block_bytes");
             /// unverified: pin 0x20 bytes from 0x5ef30d (group probe)
             pub const SPEED_SCALE_ANCHOR_BLOCK: Function =
                 Function::new(0x5ef30d, 0x20, c"a56a9f7618ca61938dcfe1ddade6a02abd9f8c2bc069e40c977ff81c9f70a696", c"highway_scene.speed_scale_anchor_block");
             /// unverified: pin 0x20 bytes from 0x5f154f (group probe)
             pub const BOOSTERS_ANCHOR_BLOCK: Function =
                 Function::new(0x5f154f, 0x20, c"bf692598f540c6be6842931c4fa70dcb69f502c6bed744bce9d10f5ff46d50c3", c"highway_scene.boosters_anchor_block");
-            /// unverified: pin 0x20 bytes from 0xda0a5d (group probe)
-            pub const CONTROLLER_SLOT6_ANCHOR_BLOCK: Function =
-                Function::new(0xda0a5d, 0x20, c"0de18910a848407d8cec25d4369e89b9bb7c81477879adb0e5e22a2f59b3e78b", c"highway_scene.controller_slot6_anchor_block");
-            /// unverified: pin 0x20 bytes from 0xda0ce6 (group probe)
-            pub const CONTROLLER_SLOT7_ANCHOR_BLOCK: Function =
-                Function::new(0xda0ce6, 0x20, c"b3275f876c8ade2cbeb3855df65bd45c77434f3f80a6780b6008aca41c5dc836", c"highway_scene.controller_slot7_anchor_block");
-            /// unverified: pin 0x20 bytes from 0xda0fe1 (group probe)
-            pub const SHIP_CONTROLLER_SLOT6_ANCHOR_BLOCK: Function =
-                Function::new(0xda0fe1, 0x20, c"55bd9e852f3e51b480df49d6d9466ff5ec380a2c95f95237cd65c0c759a57eaa", c"highway_scene.ship_controller_slot6_anchor_block");
-            /// unverified: pin 0x20 bytes from 0xda160b (group probe)
-            pub const SHIP_CONTROLLER_SLOT7_ANCHOR_BLOCK: Function =
-                Function::new(0xda160b, 0x20, c"80342dd70425f28a8551eaca0d4ea0a4f7ec94ba211a4fc7d7b14a21ab686096", c"highway_scene.ship_controller_slot7_anchor_block");
+            /// unverified: pose at time camera ship anchor block bytes: slot 6 of HighwaySceneController; Pin of bytes only.
+            pub const POSE_AT_TIME_CAMERA_SHIP_ANCHOR_BLOCK_BYTES: Function =
+                Function::new(0xda0a5d, 0x20, c"0de18910a848407d8cec25d4369e89b9bb7c81477879adb0e5e22a2f59b3e78b", c"highway_scene.pose_at_time_camera_ship_anchor_block_bytes");
+            /// unverified: pose relative camera ship anchor block bytes: slot 7 of HighwaySceneController; Pin of bytes only.
+            pub const POSE_RELATIVE_CAMERA_SHIP_ANCHOR_BLOCK_BYTES: Function =
+                Function::new(0xda0ce6, 0x20, c"b3275f876c8ade2cbeb3855df65bd45c77434f3f80a6780b6008aca41c5dc836", c"highway_scene.pose_relative_camera_ship_anchor_block_bytes");
+            /// unverified: ship pose at time camera ship anchor block bytes: slot 6 of HighwayShipController; Pin of bytes only.
+            pub const SHIP_POSE_AT_TIME_CAMERA_SHIP_ANCHOR_BLOCK_BYTES: Function =
+                Function::new(0xda0fe1, 0x20, c"55bd9e852f3e51b480df49d6d9466ff5ec380a2c95f95237cd65c0c759a57eaa", c"highway_scene.ship_pose_at_time_camera_ship_anchor_block_bytes");
+            /// unverified: ship pose relative camera ship anchor block bytes: slot 7 of HighwayShipController; Pin of bytes only.
+            pub const SHIP_POSE_RELATIVE_CAMERA_SHIP_ANCHOR_BLOCK_BYTES: Function =
+                Function::new(0xda160b, 0x20, c"80342dd70425f28a8551eaca0d4ea0a4f7ec94ba211a4fc7d7b14a21ab686096", c"highway_scene.ship_pose_relative_camera_ship_anchor_block_bytes");
         }
         pub mod site {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
@@ -49488,8 +49619,8 @@ pub mod highway_scene {
                 kind: SiteKind::Call,
                 modrm: 0x00,
             };
-            /// unverified: HighwayScene slot 684 (rdi the scene); block 0x5ee8c0+0x20
-            pub const SLOT684_CALL_CAMERA: Site = Site {
+            /// unverified: camera ship is in highway call camera anchor ship: slot 684 of HighwayScene; Shows the test; class 0x33 is a highway per our notes.
+            pub const CAMERA_SHIP_IS_IN_HIGHWAY_CALL_CAMERA_ANCHOR_SHIP: Site = Site {
                 rva: 0x5ee8ce,
                 original: &[],
                 within: None,
@@ -49537,8 +49668,8 @@ pub mod highway_scene_controller {
         use super::*;
         pub mod site {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: HighwaySceneController slot 6 (rbx); block 0xda0a38+0x3a
-            pub const SLOT6_CALL_CAMERA: Site = Site {
+            /// unverified: pose at time call camera anchor ship: slot 6 of HighwaySceneController; Shows the call.
+            pub const POSE_AT_TIME_CALL_CAMERA_ANCHOR_SHIP: Site = Site {
                 rva: 0xda0a6d,
                 original: &[],
                 within: None,
@@ -49546,8 +49677,8 @@ pub mod highway_scene_controller {
                 kind: SiteKind::Call,
                 modrm: 0x00,
             };
-            /// unverified: HighwaySceneController slot 7 (rbx); block 0xda0cdc+0x1f
-            pub const SLOT7_CALL_CAMERA: Site = Site {
+            /// unverified: pose relative call camera anchor ship: slot 7 of HighwaySceneController; Shows the call.
+            pub const POSE_RELATIVE_CALL_CAMERA_ANCHOR_SHIP: Site = Site {
                 rva: 0xda0cf6,
                 original: &[],
                 within: None,
@@ -49575,8 +49706,8 @@ pub mod highway_ship_controller {
         use super::*;
         pub mod site {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: HighwayShipController slot 6 (rsi); block 0xda0fe5+0x11
-            pub const SLOT6_CALL_CAMERA: Site = Site {
+            /// unverified: ship pose at time call camera anchor ship: slot 6 of HighwayShipController; Shows the call.
+            pub const SHIP_POSE_AT_TIME_CALL_CAMERA_ANCHOR_SHIP: Site = Site {
                 rva: 0xda0ff1,
                 original: &[],
                 within: None,
@@ -49593,8 +49724,8 @@ pub mod highway_ship_controller {
                 kind: SiteKind::Other,
                 modrm: 0x00,
             };
-            /// unverified: HighwayShipController slot 7 (rdi); block 0xda1618+0x08
-            pub const SLOT7_CALL_CAMERA: Site = Site {
+            /// unverified: ship pose relative call camera anchor ship: slot 7 of HighwayShipController; Shows the call.
+            pub const SHIP_POSE_RELATIVE_CALL_CAMERA_ANCHOR_SHIP: Site = Site {
                 rva: 0xda161b,
                 original: &[],
                 within: None,
@@ -49953,10 +50084,10 @@ pub mod region_manager {
     pub const LOCK: usize = 0x30;
     /// checked: the manager's own store
     pub const STORE: usize = 0x60;
-    /// audited: the stores' pass has work
-    pub const HAS_WORK: usize = 0xf8;
-    /// audited: regions to take out
-    pub const REMOVALS: usize = 0xfc;
+    /// audited: 0/1: the stores pass is armed
+    pub const STORE_PASS_ARMED: usize = 0xf8;
+    /// audited: 0/1: objects wait in the deletion vector (+0x100)
+    pub const DELETIONS_PENDING: usize = 0xfc;
     /// checked: removed fields: begin
     pub const REMOVED_FIELDS_BEGIN: usize = 0x100;
     /// checked: removed fields: end
@@ -50408,80 +50539,6 @@ pub mod universe_frame_update {
     }
 }
 
-pub mod universe_id {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: ID = generation << 25 | slot
-        pub const GENERATION_SHIFT: u32 = 0x19;
-        /// unverified: an ID uses 41 bits: 16 of generation above the slot
-        pub const BITS: u32 = 0x29;
-        /// unverified: an ID's slot bits
-        pub const RUNTIME_ID_INDEX_MASK: u32 = 0x1ffffff;
-    }
-}
-
-pub mod universe_id_map {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: three entries per 32-byte bucket (bucket at block + k*32, line 134)
-        pub const ENTRIES_PER_BUCKET: u32 = 0x3;
-        /// unverified: 2^20 slots per block (index >> 20, index & 0xfffff)
-        pub const BLOCK_SHIFT: u32 = 0x14;
-        /// unverified: a runtime ID's generation above bit 25
-        pub const GENERATION_SHIFT: u32 = 0x19;
-        /// unverified: at most 32 blocks
-        pub const BLOCK_COUNT: u32 = 0x20;
-        /// unverified: AutoIDMap insert counter (qword)
-        pub const INSERT_COUNT: usize = 0x38;
-        /// unverified: AutoIDMap free list head (comment only)
-        pub const FREE_HEAD: usize = 0x50;
-        /// unverified: AutoIDMap free list tail (comment only)
-        pub const FREE_TAIL: usize = 0x54;
-        /// unverified: RSHOT_REGISTRY_BLOCKS: the map's block pointers (8 bytes each, at most 32)
-        pub const BLOCKS: usize = 0x58;
-        /// unverified: a runtime ID's low 25 bits: slot + 1
-        pub const SLOT_MASK: u32 = 0x1ffffff;
-        pub mod site {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: AutoIDMap::InsertAtSlot+0x14d, inc qword [r10+0x38]; pinned, 4 bytes
-            pub const INSERT_AT_SLOT_COUNT_SITE: Site = Site {
-                rva: 0xcc64d,
-                original: &[],
-                within: None,
-                target: 0x0,
-                kind: SiteKind::Other,
-                modrm: 0x00,
-            };
-        }
-    }
-}
-
-pub mod universe_id_map_bucket {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: an entry is live when its nibble has bits 0 and 2 (5)
-        pub const LIVE_MASK: u32 = 0x5;
-        /// unverified: bucket +8e: the entry's object pointer
-        pub const OBJECTS: usize = 0x8;
-        /// unverified: bucket +0x18: 16-bit generation per entry
-        pub const GENERATIONS: usize = 0x18;
-        /// unverified: bucket +0x1c: flags, a live nibble per entry at bit 16 + 4e
-        pub const FLAGS: usize = 0x1c;
-    }
-}
-
 pub mod universe_macro_map_behavior {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -50604,12 +50661,12 @@ pub mod universe_map_behavior {
             /// unverified: an object's icon colour on the map and the HUD radar; pinned, 0x140 bytes
             pub const ICON_COLOUR: Function =
                 Function::new(0xdb6770, 0x0, c"", c"universe_map_behavior.icon_colour");
-            /// unverified: UniverseMapBehavior vfunc11, a map behaviour (comment only)
-            pub const SLOT11: Function =
-                Function::new(0xdb8580, 0x0, c"", c"universe_map_behavior.slot11");
-            /// unverified: UniverseMapBehavior slot 144: the map's requests for what it shows (comment only)
-            pub const SLOT144: Function =
-                Function::new(0xdc3a00, 0x0, c"", c"universe_map_behavior.slot144");
+            /// unverified: update map layers and order paths: slot 11 of UniverseMapBehavior; Shows it builds or refreshes map layers. Details not decoded.
+            pub const UPDATE_MAP_LAYERS_AND_ORDER_PATHS: Function =
+                Function::new(0xdb8580, 0x0, c"", c"universe_map_behavior.update_map_layers_and_order_paths");
+            /// unverified: add shown object to map: slot 144 of UniverseMapBehavior; Shows per object map output. Rest not decoded.
+            pub const ADD_SHOWN_OBJECT_TO_MAP: Function =
+                Function::new(0xdc3a00, 0x0, c"", c"universe_map_behavior.add_shown_object_to_map");
             /// unverified: the other map caller of 0xdcaa00 (comment only)
             pub const REFRESH_SHOWN: Function =
                 Function::new(0xdc8dd0, 0x0, c"", c"universe_map_behavior.refresh_shown");

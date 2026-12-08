@@ -57,7 +57,7 @@ static void attention_execute(attention_fn original, attention_sample *s, unsign
     uint64_t saved = rng ? *rng : 0;
     s->initialized = 0;
     memcpy(&s->due_before, object + 0x2e0, 8);
-    memcpy(&s->level_before, object + 0x1ec, 4);
+    memcpy(&s->level_before, object + X4_OFF_COMPONENT_ATTENTION, 4);
     if (attention_initial && !attention_initialized[actor - 1]) {
         *(double *)(object + 0x2e0) = time - gate_step_dt();
         attention_initialized[actor - 1] = 1;
@@ -83,7 +83,7 @@ static void attention_execute(attention_fn original, attention_sample *s, unsign
         SetLastError(error);
     }
     memcpy(&s->due_after, object + 0x2e0, 8);
-    memcpy(&s->level_after, object + 0x1ec, 4);
+    memcpy(&s->level_after, object + X4_OFF_COMPONENT_ATTENTION, 4);
 }
 #endif
 /* ---- Every portable object (shared with the Linux gate) ---- */
@@ -253,8 +253,9 @@ static void attention_refresh(void *self) {
     if (!actor && admitted && attention_all_armed) {
         void **tls = *(void ***)((unsigned char *)NtCurrentTeb() + 0x58);
         double time = NAN;
-        uint64_t *rng = tls && tls[0] ? (uint64_t *)((unsigned char *)tls[0] + 0x318) : NULL;
-        if (rng && !read_local((unsigned char *)tls[0] + 0x300, &time, 8)) {
+        uint64_t *rng =
+                tls && tls[0] ? (uint64_t *)((unsigned char *)tls[0] + X4_OFF_THREAD_STATE_RNG_STATE) : NULL;
+        if (rng && !read_local((unsigned char *)tls[0] + X4_OFF_THREAD_STATE_GAME_TIME, &time, 8)) {
             time = NAN;
         }
         attention_all_apply(original, self, rng, time);
@@ -273,8 +274,10 @@ static void attention_refresh(void *self) {
     ++attention_calls;
     void **tls = *(void ***)((unsigned char *)NtCurrentTeb() + 0x58);
     double time;
-    uint64_t *rng = tls && tls[0] ? (uint64_t *)((unsigned char *)tls[0] + 0x318) : NULL;
-    if (!rng || !read_local((unsigned char *)tls[0] + 0x300, &time, 8) || !isfinite(time)) {
+    uint64_t *rng =
+            tls && tls[0] ? (uint64_t *)((unsigned char *)tls[0] + X4_OFF_THREAD_STATE_RNG_STATE) : NULL;
+    if (!rng || !read_local((unsigned char *)tls[0] + X4_OFF_THREAD_STATE_GAME_TIME, &time, 8) ||
+        !isfinite(time)) {
         ++attention_failures;
         original(self);
         return;

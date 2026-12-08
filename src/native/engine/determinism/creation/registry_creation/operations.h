@@ -16,7 +16,7 @@ static int registry_creation_scope_matches(const registry_origin_scope *scope, v
     void *entity = NULL;
     uint64_t actual = 0;
     if (!read_local(object ? (unsigned char *)object + 8 : NULL, &actual, 8) || actual != runtime ||
-        !read_local((unsigned char *)scope->context + 0x120, &entity, 8)) {
+        !read_local((unsigned char *)scope->context + X4_OFF_AI_SCRIPT_CONTEXT_ENTITY, &entity, 8)) {
         return 0;
     }
     for (unsigned depth = 0; entity && depth < 16; depth++) {
@@ -24,7 +24,7 @@ static int registry_creation_scope_matches(const registry_origin_scope *scope, v
             return 1;
         }
         void *next = NULL;
-        if (!read_local((unsigned char *)entity + 0x70, &next, 8) || next == entity) {
+        if (!x4_component_read_parent_at((unsigned char *)entity, &next, 8) || next == entity) {
             return 0;
         }
         entity = next;

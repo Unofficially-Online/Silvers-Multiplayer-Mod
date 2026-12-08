@@ -39,14 +39,14 @@
 #define ROTATION_LOAD_THUNK 3712u
 #define ROTATION_TAIL_THUNK 3744u
 #define ROTATION_CLIENT_GLOBAL 0x6cf1520u
-#define ROTATION_CLIENT_VTABLE 0x2c8abd0u
-#define ROTATION_EP1_VTABLE 0x2bbf580u
-#define ROTATION_MENU_VTABLE 0x2bbf528u
-#define ROTATION_MANAGER_GLOBAL 0x6cf21c8u
+#define ROTATION_CLIENT_VTABLE X4_RVA_GAME_CLIENT_VTABLE
+#define ROTATION_EP1_VTABLE X4_RVA_EPISODE_MODULE_VTABLE
+#define ROTATION_MENU_VTABLE X4_RVA_START_MENU_VTABLE
+#define ROTATION_MANAGER_GLOBAL X4_RVA_PATHING_MANAGER_INSTANCE
 #define ROTATION_GAME_THIS 0x3d196f0u
 /* Pinned native Load reads/sets bit 4 here at 9ee7df/9ee801.
  * The adjacent DWORD at 6adfa00 is the graphics adapter setting. */
-#define ROTATION_APP_FLAGS_RVA 0x6adf9fcu
+#define ROTATION_APP_FLAGS_RVA X4_RVA_APP_STATE_FLAGS
 /* ---- Phases, errors, patches and state ---- */
 
 enum rotation_phase {
@@ -329,7 +329,8 @@ static int rotation_code_pins(void) {
            hash_ok(X4P(0x9ec1d0), 4114, "c816ee2042e118c907dcdbb2f40fd74e43d648139eb02f59f0e12669c9c01afd") &&
            hash_ok(X4P(0x122b360), 3153,
                    "e764663920e9cf186717d15f20dff1945ae65239cb04316318aca035b65f1083") &&
-           hash_ok(X4P(0xef4400), 1457, "52bb5fc3c7a2df65acc46fa7c14b0b3d8c20515ccca98cdd97aff11c88cc9130") &&
+           hash_ok(X4P(X4_RVA_MOVE_WORKER_RUN), 1457,
+                   "52bb5fc3c7a2df65acc46fa7c14b0b3d8c20515ccca98cdd97aff11c88cc9130") &&
            hash_ok(X4P(0xe86bb0), 4416, "f9058c5168d815dbde0ae41dc46a62c378907fdd513a8f7c5cee58c711923ba0") &&
            hash_ok(X4P(0x47f730), 320, "5b3553532f6688a3d0b37d6c966693463956bc50f1ac1fa8dfb9d38ad115a311") &&
            hash_ok(X4P(0x47f870), 135, "b1f008ddab998f585c74afe8b5fb827a698653070cb418cf4cf3fc2cf83e92bc") &&
@@ -835,11 +836,15 @@ static int rotation_guard_locked(rotation_call *c, struct x4rx_guard *out) {
     RR_CHECK(readers, RP_READERS, readers, 0);
     RR_CHECK(!rotation_observed_read(d, X4P(ROTATION_APP_FLAGS_RVA), &app, 4), RP_APP_READ, 0, 0);
     RR_CHECK(!(app & 4), RP_APP, app, 4);
-    RR_CHECK(!rotation_observed_read(d, X4P((c->role ? 0x2f4b6f4 : 0x38f4ee4)), &selector, 4),
+    RR_CHECK(!rotation_observed_read(
+                     d, X4P((c->role ? 0x2f4b6f4 : X4_RVA_PATHING_MANAGER_STATE_BUFFER_INDEX_READ)),
+                     &selector, 4),
              RP_SELECTOR_READ, 0, 0);
     RR_CHECK(selector > 1, RP_SELECTOR, selector, 1);
-    RR_CHECK(!rotation_observed_read(d, X4P((c->role ? 0x38f4ee4 : 0x2f4b6f4)), &other, 4), RP_OTHER_READ, 0,
-             0);
+    RR_CHECK(!rotation_observed_read(
+                     d, X4P((c->role ? X4_RVA_PATHING_MANAGER_STATE_BUFFER_INDEX_READ : 0x2f4b6f4)), &other,
+                     4),
+             RP_OTHER_READ, 0, 0);
     RR_CHECK(other != 1 - selector, RP_OTHER, other, 1 - selector);
     if (!rotation_patch_owned_observed(&rotation_patches[0], d) ||
         !rotation_patch_owned_observed(&rotation_patches[1], d)) {

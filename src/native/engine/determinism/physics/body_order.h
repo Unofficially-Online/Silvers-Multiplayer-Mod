@@ -23,7 +23,7 @@
 /* ---- Sites, pins, records and state ---- */
 
 #define BORDER_PASS 0x83e960u
-#define BORDER_LOCK 0x3949b98u
+#define BORDER_LOCK X4_RVA_PHYSICS_SCENE_NAVIGATION_LOCK
 #define BORDER_SET_COUNT 0x2f5dff8u
 #define BORDER_CALLS 3u
 #define BORDER_STOP_REASON 134u

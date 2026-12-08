@@ -8,11 +8,13 @@ field chair_config  0x368  status=proposed  -- the character's chair config (NUL
 class character_animation
 const motion_key_index_mask  0xffffff  status=proposed  -- motion word: 24-bit index, type byte at bits 32..39
 
+class character_base_class
+global vtable  0x2c90ac8  status=audited  -- vtable of XGfx::SCharacterBaseClass
+
 class character_class
 function animation_active  0x129ff00  pin=0  status=proposed  -- vfunc 26: is the animation still active
 function animation_remaining  0x129fff0  pin=0  status=proposed  -- vfunc 27: remaining time (control +0x54)
 slot animation_active  26  status=proposed  -- first of the three answer slots (26, 27, 28)
-global vtable  0x2c90ac8  status=audited  -- XGfx::SCharacterBaseClass vftable (slots 26..28 swapped)
 
 class character_instance_data
 field draw_distance  0x60  status=proposed  -- a float only the body's drawing writes; idle starts only below 8.0 (comment only)
@@ -23,8 +25,8 @@ function find_definition  0x98c5c0  status=proposed  -- pin 0x141 bytes sha b54d
 site find_definition_entry  0x98c5c0  in=find_definition  status=proposed  -- entry 5 bytes 48 89 5c 24 08 (mov [rsp+8],rbx) -> jmp stub; head on a trampoline
 
 class character_virtual
-field system  0x18  status=verified  -- JPH::CharacterVirtual's PhysicsSystem (VSC_CV_SYSTEM)
-field inner_body  0x180  status=verified  -- uint32: its inner body ID, -1 none (VSC_CV_INNER)
+field system  0x18  status=audited  -- JPH::CharacterVirtual's PhysicsSystem (VSC_CV_SYSTEM)
+field inner_body_id  0x180  status=audited  -- uint32: its inner body ID, -1 none
 
 class character_wrapper
 field scene  0x8  status=proposed  -- the scene the character was made in
@@ -71,12 +73,12 @@ class crew_transfer_info2
 const ui_crew_transfer_entry_size  0x20  status=proposed  -- CrewTransferInfo2 entry (static assert); the info is 48 bytes
 
 class entity
-pin handle_change_room  0x55d2a0  len=0x26b  status=proposed  -- pin 0x26b bytes sha 5a8c319516da4770...
+pin transport_to_room_at_offset  0x55d2a0  len=0x26b  status=proposed  -- transport to room at offset: slot 24 of Entity; Shows reparent into a room plus the two events. Does not show the meaning of the two trailing flags.
 pin walkable_room  0x75b5f0  len=0x184  status=proposed  -- pin 0x184 bytes sha c5003016ebb044f2... (same pin in pilot_foot_doors)
 rva get_owner  0x4b7680  status=proposed  -- slot 706: +0x2c8 else +0x2c0 (PSS_OWNER_FN); pinned, 0x14 bytes
 function construct  0x551d70  pin=0  status=proposed  -- Entity base constructor; pinned 583
 function connect_to  0x553660  pin=0  status=proposed  -- comment only: ConnectTo's Entity vtable slot 624; moves the crowd agent between walkables
-function handle_change_room_55d2a0  0x55d2a0  pin=0  status=proposed  -- U::Entity vfunc 24: (self, target, time, room, offset, a, b) reparents into the room
+function transport_to_room_at_offset_55d2a0  0x55d2a0  pin=0  status=proposed  -- transport to room at offset: slot 24 of Entity; Shows reparent into a room plus the two events. Does not show the meaning of the two trailing flags.
 function action_container  0x55d9b0  pin=0  status=proposed  -- U::Entity's action list (slot 615) (comment only)
 function remove_crowd_agent  0x55deb0  pin=0  status=proposed  -- comment only: takes the entity's agent out of the old crowd (calls 0x10869d0)
 function add_crowd_agent  0x55e0a0  pin=0  status=proposed  -- comment only: Entity vtable slot 938, dtCrowd::addAgent in the walkable's crowd
@@ -298,7 +300,7 @@ function combat_music_step  0x70d0e0  pin=0  status=proposed  -- the combat chec
 function fight_music_end  0x70d210  pin=0  status=proposed  -- fight music edge, mode 6 (comment only)
 function check_combat  0x70d280  pin=0  status=proposed  -- the combat check that drives combat music (comment only)
 function seat_helper  0x70dc50  pin=0  status=proposed  -- the seating helper (a menu caller; ControlStartedEvent's builder)
-function vfunc906  0x70e580  pin=0  status=proposed  -- Player::vfunc906; pinned 0x1c
+function first_controlled_is_enclosing_ship  0x70e580  pin=0  status=proposed  -- first controlled is enclosing ship: slot 906 of Player; Shows the identity test. Class 0x70 is a Controllable (ship), per an atlas doc, not proven by this code alone.
 function post_flight_started  0x70eb10  pin=0  status=proposed  -- posts FlightControlStarted on the player; pinned 0xe6
 function post_flight_stopped  0x70ec00  pin=0  status=proposed  -- posts FlightControlStopped on the player; pinned 0xe6
 function make_fpc_70eee0  0x70eee0  pin=0  status=proposed  -- (player): a FirstPersonController unless the singleton has one
@@ -387,7 +389,7 @@ const state_match_speed  0x5b  status=proposed  -- match speed state 0x5b (comme
 const move_head_size  0x65  status=proposed  -- the pinned prologue through mov r15,rcx (0x711442)
 const move_fleet_rebuild_block_size  0xb9  status=proposed  -- bytes of that block
 slot load  217  status=verified  -- Player slot 217, the load path that makes a head (comment only)
-slot render_695  695  status=verified  -- U::Player vfunc 695, one caller of the indicator (comment only)
+slot draw_indicators_then_base  695  status=verified  -- draw indicators then base: slot 695 of Player (value is the slot index); Shows helper calls then base. That the helpers draw an indicator is from our note.
 field controlled_objects  0x308  status=verified  -- universe player +0x308: begin of the controlled-object vector
 field controlled_objects_end  0x310  status=verified  -- universe player +0x310: end of the controlled-object vector
 slot controls_vslot  906  status=verified  -- player vtable byte offset: controls something (with 0: yes)
@@ -458,7 +460,6 @@ field last_cover_faction  0x8a780  status=verified  -- U::Player +0x8a780: the l
 slot on_travel_mode_event  920576  status=proposed  -- U::Player slots 262 and 264 (comment only)
 slot vtable_on_event  5662009  status=proposed  -- U::Player vtable slot 4 must be EventListener::OnEvent 0x998700
 slot change_room  5662029  status=proposed  -- U::Player vtable 0x2b329a8 slot 24 (ChangeRoomEvent handler), swapped for the wrapper
-slot vtable_slot_537  5662542  status=proposed  -- U::Player vtable slot 537 must be 0x706cc0
 site game_over_cancel_seta_site  0x5c36bc  kind=call  target=0x72d870  status=verified  -- the game over 0x5c3660: call of CancelSeta (reason 2), to our stub
 site construct_loadout_level_site  0x6faffe  in=init  status=proposed  -- the player constructor's write of the level (comment only)
 site load_settings_site  0x6fdb79  status=proposed  -- the load's reads of these fields (comment only)
@@ -495,7 +496,7 @@ const atmosphere_signal_name_lea  0x711b63  status=proposed  -- lea of the atmos
 site atmosphere_signal_post_call  0x711bd4  in=move  kind=call  target=0x99a3f0  status=verified  -- call 0x99a3f0: the atmosphere signal's post (e8 rel32)
 const scan_sphere_second_return  0x711bf9  status=proposed  -- U::Player vfunc674: query sphere +0x8a528 (route view)
 const hazard_signal_name_lea  0x711ded  status=proposed  -- lea of the hazard signal's name (checked)
-site slot674_post_event_load  0x711e58  in=move  status=proposed  -- the argument load of a PostEvent call in U::Player slot 674
+site move_post_event_argument_load  0x711e58  in=move  status=proposed  -- move post event argument load: slot 674 of Player (Move); Which event not examined.
 const hazard_signal_post_call  0x711e5e  status=proposed  -- call 0x99a3f0: the hazard signal's post (resume address)
 const move_ambience_return_site  0x711f20  status=proposed  -- return of Player::Move's region ambience call, mode 0 (call at 0x711f1b); pinned call
 const move_ambience_second_return_site  0x711ffd  status=proposed  -- return of Player::Move's region ambience call, mode 1 (call at 0x711ff8); pinned call
@@ -594,7 +595,7 @@ function from_agent  0xd83ae0  status=proposed  -- pin, whole
 pin space_context_callback  0xd88710  len=0x2f7  status=proposed  -- pin, whole
 pin cursor_steering_prologue  0xd88a10  len=0x5c4  status=proposed  -- its first 18 bytes, copied into pnat_cursor_trampoline and compared at the pins
 pin remove_head_link  0xd89840  len=0x7f  status=proposed  -- pin: the class 7 link off at a PlayerController's end, sha 468d2289030d02b2...
-function init_model  0xd8dd00  status=proposed  -- pin, whole
+function set_flight_control_model  0xd8dd00  status=proposed  -- PlayerController's SetFlightControlModel (slot 51): queues the order; pin, whole
 function release_flight  0xd9c250  status=proposed  -- pin, whole
 function take_flight  0xd9c590  status=proposed  -- pin, whole
 function new  0xd83550  pin=0  status=proposed  -- a new PlayerController; pinned 0x313
@@ -614,7 +615,7 @@ function get_velocity  0xd8b3e0  pin=0  status=proposed  -- PlayerController vfu
 function get_acceleration  0xd8b790  pin=0  status=proposed  -- PlayerController vfunc10; pinned 0x218
 function targeted_speed  0xd8c650  pin=0  status=proposed  -- PlayerController vfunc13: the targeted speed (2 travel, 1 boost, 0 full stop, else desired); pinned, 0x116 bytes (pin line 184)
 function request_contexts  0xd8d9d0  pin=0  status=proposed  -- asks for the input contexts (called by 0xd9cc30 and PlayerController vfunc35); pinned 0x1ed bytes
-rva init_model_enqueue_return  0xd8dd26  status=proposed  -- return address of the model enqueue call inside 0xd8dd00 (+0x26): the only accepted early caller
+rva queue_set_flight_control_model_return  0xd8dd26  status=proposed  -- return address of the QueueSetFlightControlModel call in 0xd8dd00
 function agent_has_authority  0xd8dd50  pin=0  status=proposed  -- the authority test: did the Agent fly the ship
 function bind_throttle_range  0xd8ddb0  pin=0  status=proposed  -- throttle range bind; pinned 551
 function update_environment  0xd8dfe0  pin=0  status=proposed  -- the environment init after the take; pinned 0x3fe
@@ -638,7 +639,7 @@ function environment  0xd98e50  pin=0  status=proposed  -- vfunc 34, environment
 function refresh_frame  0xd9b250  pin=0  status=proposed  -- refreshes the frame offsets from the environment zone (reference object +0x19390); pinned 0x150, entry hooked
 function autoroll  0xd9bdd0  pin=0  status=proposed  -- autoroll (comment)
 function set_flight_assist  0xd9bf70  pin=0  status=proposed  -- PlayerController vfunc49 (assist)
-rva vfunc50  0xd9c020  status=proposed  -- PlayerController vfunc50, one of the inlined authority tests (purpose unsure)
+rva flight_mode_flags_test  0xd9c020  status=proposed  -- flight mode flags test: slot 50 of PlayerController; Shows a predicate over four globals. The globals' meaning is not named in X4 code.
 function refresh_contexts  0xd9cc30  pin=0  status=proposed  -- re-evaluates the PlayerController's input contexts (controller present); pinned 0x35 and 0x89 bytes (with its removal tail)
 function set_owner  0xd9cdb0  pin=0  status=proposed  -- vfunc 35, owner; pinned 0xca
 function transform_cache_clear  0xe4d8b0  pin=0  status=proposed  -- clear of the time-keyed map, no lock (comment only)
@@ -659,7 +660,7 @@ slot owner  35  status=verified  -- vfunc 35
 slot environment_change  36  status=verified  -- vfunc 36
 slot assist  49  status=verified  -- vfunc 49 (argument 0 or 1)
 slot agent_mode  50  status=verified  -- vfunc 50
-slot dock_state  51  status=verified  -- vfunc 51 (0xd8dd00): the dock's state for this ship changed
+slot set_flight_control_model  51  status=verified  -- slot 51: sets the flight control model (queues the order for the agent)
 slot dock_mode  52  status=verified  -- vfunc 52 (0xd8dc60): how the ship docks
 slot dock_reference  53  status=verified  -- vfunc 53 (0xd8dbc0): the reference object while docking
 const make_cockpit_head_pin_bytes  0x40  status=proposed  -- HOWN_MAKE_PIN: bytes pinned of 0xd895a0 (0x40 of 0x29a; an allocation site further in is pinned elsewhere)
@@ -732,7 +733,7 @@ site exact_reciprocal_window_d8aebf_site  0xd8aebf  status=proposed  -- rsqrtss 
 site exact_reciprocal_window_d8af23_site  0xd8af23  status=proposed  -- rsqrtss + copy in PlayerController::GetTransform +0x8a3
 const velocity_own_state  0xd8b45a  status=proposed  -- flight-control continuation of vfunc 7
 const acceleration_own_state  0xd8b7e4  status=proposed  -- flight-control continuation of vfunc 10
-site vslot_22_disrupt_travel_call  0xd8d570  kind=call  target=0x6d9600  status=proposed  -- call the disrupt in U::PlayerController vtable slot 22
+site compute_pose_and_disrupt_travel_on_contact_call_disrupt_travel  0xd8d570  kind=call  target=0x6d9600  status=proposed  -- compute pose and disrupt travel on contact call disrupt travel: slot 22 of PlayerController; Shows the call on a hard contact. Slot 22 itself takes two 16 float poses and reads the controller's state.
 site agent_has_authority_entry  0xd8dd50  in=agent_has_authority  status=proposed  -- 16-byte entry patch (mov rax,imm64; jmp rax) to pnat_authority; expected bytes 40 53 48 83 ec 20 48 83 3d 7a da 1b 02 00 48 8b
 site coefficients_fov_site  0xd93052  in=update_coefficients  kind=load  modrm=0x0d  target=0x3d198f8  status=proposed  -- PlayerController coefficients 0xd924d0: in cockpit mode the twelve rotation coefficients scaled by the camera's FOV factor (block 0xd93052..0xd93087); a 5-byte jump to our trampoline
 const coefficients_fov_resume  0xd93087  status=proposed  -- where the coefficient block continues after the FOV scaling
@@ -744,7 +745,7 @@ site update_navigation_authority_test  0xd981c8  in=frame_update  status=audited
 const update_throttle_smoothing_site  0xd98251  status=proposed  -- inside vfunc33: the smoothing; pinned range, 0xc5 bytes (pin line 186)
 site update_navigation_call_upkeep  0xd98470  in=frame_update  status=proposed  -- movaps xmm1,xmm7; mov rcx,rsi; call NavigationController vfunc 33 (11 bytes compared)
 const update_navigation_call_site  0xd98476  status=proposed  -- the image's only direct call of the nav upkeep (comment)
-const vfunc33_own_sounds_site  0xd98622  status=proposed  -- inside PlayerController vfunc33 (0xd97e80), 0xd98622..0xd98669: the start called from the local input axis (comment only)
+const move_flight_own_sounds_start_site  0xd98622  status=proposed  -- move flight own sounds start site: slot 33 of PlayerController; Only our note describes this range; not re-read.
 site exact_reciprocal_window_d99280_site  0xd99280  in=environment  status=proposed  -- rsqrtss + copy in U::PlayerController::vfunc34 +0x430
 site exact_reciprocal_window_d99513_site  0xd99513  in=environment  status=proposed  -- rsqrtss + copy in U::PlayerController::vfunc34 +0x6c3
 site exact_reciprocal_window_d99dee_site  0xd99dee  in=environment  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::PlayerController::vfunc34 +0xf9e
@@ -832,12 +833,12 @@ rva type_getter  0x9745c0  status=proposed  -- U::PlayerResearchAddedEvent::GetT
 const type_player_research_added  0x164  status=proposed  -- event type number of PlayerResearchAddedEvent
 
 class player_shoot_controller
-rva vfunc10  0x7e5bd0  status=proposed  -- slot 10 implementation (class pin)
-rva vfunc11  0x7e5be0  status=proposed  -- slot 11 implementation (class pin)
+rva set_aim_ray_distance  0x7e5bd0  status=proposed  -- set aim ray distance: slot 10 of PlayerShootController; Code shows store at +0xa8 only; 'ray distance' comes from our note.
+rva get_aim_ray_distance  0x7e5be0  status=proposed  -- get aim ray distance: slot 11 of PlayerShootController; As above.
 function aim  0x7e8650  pin=0  status=proposed  -- PlayerShootController slot 21: X4's player aim rules, taken over here (pinned, never called); pinned 1379 bytes
 rva manual_aim  0x7e8e60  status=proposed  -- PlayerShootController slot 15: X4's manual aim predicate (mouse steering flag, two options); pinned 40 bytes
-slot at_10  10  status=verified  -- byte offset 0x50 = slot 10, only PlayerShootController's (class pin)
-slot at_11  11  status=verified  -- slot 11 (byte 0x58): the barrel ray's distance (Player +0xa8; Mindless 1.0)
+slot set_aim_ray_distance  10  status=verified  -- set aim ray distance: slot 10 of PlayerShootController; As above.
+slot get_aim_ray_distance  11  status=verified  -- get aim ray distance: slot 11 of PlayerShootController; As above.
 field primary  0xa1  status=verified  -- primary flag (comment only)
 field secondary  0xa2  status=verified  -- secondary flag (comment only)
 site exact_reciprocal_window_7e89aa_site  0x7e89aa  status=proposed  -- rsqrtss + copy in U::PlayerShootController::vfunc21 +0x35a

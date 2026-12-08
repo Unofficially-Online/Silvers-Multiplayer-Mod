@@ -123,7 +123,7 @@ static int rid_cue_pins(void) {
 static int rid_ai_pins_checked;
 static int rid_ai_pins(void) {
     if (!rid_ai_pins_checked) {
-        rid_ai_pins_checked = hash_ok(X4P(0x10631b0), 0x6a,
+        rid_ai_pins_checked = hash_ok(X4P(X4_RVA_AI_SCRIPT_CONTEXT_CONSTRUCT), 0x6a,
                                       "d5af58d3afae5dab7a78dd9a9b978b83fb8ee8816ecc793d0c531bcfc59440c4") &&
                                               X4P(0xcaab13)[0] == 0xe8
                                       ? 1

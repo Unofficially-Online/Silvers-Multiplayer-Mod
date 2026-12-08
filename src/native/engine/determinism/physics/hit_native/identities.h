@@ -67,7 +67,7 @@ static hitn_projectile *hitn_identify(unsigned char *bullet, uint64_t tick) {
     }
     unsigned char *shooter = NULL;
     unsigned flags = 0, limit = 0;
-    if (!read_local(bullet + 0x2a0, &shooter, 8) || !hitn_bullet_flags(bullet, &flags, &limit)) {
+    if (!x4_bullet_read_source_weapon_at(bullet, &shooter, 8) || !hitn_bullet_flags(bullet, &flags, &limit)) {
         flags |= HITN_UNMAPPED;
     }
     e->shooter = shooter ? world_identity_portable(hitn_runtime(shooter)) : 0;

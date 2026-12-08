@@ -40,20 +40,20 @@ static int created_macro(const unsigned char *object, char name[96], uint64_t *h
     const unsigned char *data;
     name[0] = 0;
     *hash = 1;
-    if (!created_read(object + 0x60, &macro, 8)) {
+    if (!created_read(object + X4_OFF_COMPONENT_MACRO, &macro, 8)) {
         return -1;
     }
     if (!macro) {
         *hash = 0;
         return 0;
     }
-    if (!created_read(macro, &vtable, 8) || vtable != X4P(0x2ba5430) ||
+    if (!created_read(macro, &vtable, 8) || vtable != X4P(X4_RVA_MACRO_VTABLE) ||
         !created_read((unsigned char *)vtable + 18 * 8, &getter, 8) || getter != X4P(0xefb10) ||
-        !created_read(macro + 0x30, &length, 8) || !length || length >= 96 ||
-        !created_read(macro + 0x38, &capacity, 8) || capacity < length) {
+        !created_read(macro + X4_OFF_MACRO_NAME_LENGTH, &length, 8) || !length || length >= 96 ||
+        !created_read(macro + X4_OFF_MACRO_NAME_CAPACITY, &capacity, 8) || capacity < length) {
         return -1;
     }
-    data = macro + 0x20;
+    data = macro + X4_OFF_MACRO_NAME;
     if (capacity >= 16 && (!created_read(data, &data, 8) || !data)) {
         return -1;
     }
@@ -233,7 +233,7 @@ static int created_resolve(uint64_t tick, const created_note_t *batch, unsigned 
         if (created_macro(object, name, &c->macro) < 0) {
             ++created_macro_unknown;
         }
-        if (!created_read(object + 0x70, &parent, 8)) {
+        if (!created_read(object + X4_OFF_COMPONENT_PARENT, &parent, 8)) {
             c->parent_runtime = UINT64_MAX;
         } else if (parent && (!created_read(parent + 8, &c->parent_runtime, 8) || !c->parent_runtime)) {
             c->parent_runtime = UINT64_MAX;
@@ -315,6 +315,7 @@ static int created_frame_with(uint64_t tick, world_hash_find_fn find, void *map)
 }
 #ifndef CREATED_OWN_PLATFORM
 static int created_frame(uint64_t tick) {
-    return created_frame_with(tick, (world_hash_find_fn)(X4P(0xced70)), *(void **)(X4P(0x6cf1500)));
+    return created_frame_with(tick, (world_hash_find_fn)(X4P(X4_RVA_UNIVERSE_ID_MAP_FIND)),
+                              *(void **)(X4P(X4_RVA_UNIVERSE_ID_MAP)));
 }
 #endif

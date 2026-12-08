@@ -54,7 +54,7 @@ static int camfol_engine_values(const unsigned char *camera, void *const pair[2]
     for (unsigned i = 0; i < 2; i++) {
         uintptr_t vtable = 0;
         if (!pair[i] || !read_local(pair[i], &vtable, 8) || vtable < (uintptr_t)image ||
-            vtable >= (uintptr_t)X4P(0x6fa9000u)) {
+            vtable >= (uintptr_t)X4P(X4_RVA_IMAGE_END)) {
             return 0;
         }
     }

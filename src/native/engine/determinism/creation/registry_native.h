@@ -75,7 +75,7 @@ static int registry_identity_check(int ok, const char **stage, const char *failu
 }
 /* The two complete ship classes whose Ship and Object bases sit at offset 0; any other class refuses. */
 static int registry_supported_ship_type(void *type) {
-    return type == X4P(0x2b7feb8) || type == X4P(0x2b99a88);
+    return type == X4P(X4_RVA_SHIP_SMALL_VTABLE) || type == X4P(X4_RVA_SHIP_EXTRA_LARGE_VTABLE);
 }
 static int registry_macro_detail(void *object, const char *expected, const char **stage) {
     void *type, *macro, *getter;
@@ -83,13 +83,13 @@ static int registry_macro_detail(void *object, const char *expected, const char 
                                    "identity_object_type") &&
            registry_identity_check(read_local((unsigned char *)object + 0x60, &macro, 8) && macro, stage,
                                    "identity_macro_pointer") &&
-           registry_identity_check(read_local(macro, &type, 8) && type == X4P(0x2ba5430), stage,
+           registry_identity_check(read_local(macro, &type, 8) && type == X4P(X4_RVA_MACRO_VTABLE), stage,
                                    "identity_macro_type") &&
            registry_identity_check(read_local((unsigned char *)type + 18 * 8, &getter, 8) &&
                                            getter == X4P(0xefb10),
                                    stage, "identity_macro_getter") &&
-           registry_identity_check(registry_string((unsigned char *)macro + 0x20, expected), stage,
-                                   "identity_macro_name");
+           registry_identity_check(registry_string((unsigned char *)macro + X4_OFF_MACRO_NAME, expected),
+                                   stage, "identity_macro_name");
 }
 static int registry_macro(void *object, const char *expected) {
     return registry_macro_detail(object, expected, NULL);
@@ -167,14 +167,14 @@ static void registry_describe_identity(void *object, uint64_t runtime) {
     }
     if (controller) {
         reads |= (unsigned)read_local(controller, &ct, 8) << 8;
-        reads |= (unsigned)read_local(controller + 0x28, &co, 8) << 9;
-        reads |= (unsigned)read_local(controller + 0x30, &slots, 8) << 10;
+        reads |= (unsigned)x4_navigation_controller_read_owner_at(controller, &co, 8) << 9;
+        reads |= (unsigned)x4_navigation_controller_read_state_slots_at(controller, &slots, 8) << 10;
         reads |= (unsigned)read_local(controller + 0x40, &agent, 8) << 11;
     }
     if (agent) {
-        reads |= (unsigned)read_local(agent + 0xef0, &ao, 8) << 12;
+        reads |= (unsigned)x4_pathing_agent_read_owner_at(agent, &ao, 8) << 12;
     }
-    registry_string_note mn = registry_describe_string(macro ? macro + 0x20 : NULL),
+    registry_string_note mn = registry_describe_string(macro ? macro + X4_OFF_MACRO_NAME : NULL),
                          on = registry_describe_string(faction ? faction + 0x10 : NULL);
     uint64_t order = 0;
     unsigned thread = 0;
@@ -440,7 +440,7 @@ static void registry_observe_ai(void *exec, void *context, void *caller) {
     if (tls) {
         read_local(tls, &tls_slot, 8);
     }
-    if (!read_local((unsigned char *)context + 0x120, &entity, 8)) {
+    if (!x4_ai_script_context_read_entity_at((unsigned char *)context, &entity, 8)) {
         return;
     }
     for (unsigned depth = 0; entity && depth < 16; depth++) {
@@ -492,23 +492,24 @@ static int registry_native_ship(unsigned actor, uint64_t runtime, snapshot_find_
         goto refused;
     }
     registry_stage = "identity_controller_type";
-    if (!read_local(controller, &type, 8) || type != X4P(0x2c51158)) {
+    if (!read_local(controller, &type, 8) || type != X4P(X4_RVA_NAVIGATION_CONTROLLER_VTABLE)) {
         goto refused;
     }
     registry_stage = "identity_controller_owner";
-    if (!read_local(controller + 0x28, &owner, 8) || owner != object) {
+    if (!x4_navigation_controller_read_owner_at(controller, &owner, 8) || owner != object) {
         goto refused;
     }
     registry_stage = "identity_slots";
-    if (!read_local(controller + 0x30, &slots, 8) || !slots || (uintptr_t)slots < 0xad0) {
+    if (!x4_navigation_controller_read_state_slots_at(controller, &slots, 8) || !slots ||
+        (uintptr_t)slots < 0xad0) {
         goto refused;
     }
     registry_stage = "identity_parameters";
-    if (!read_local(controller + 0x40, &agent, 8) || agent != slots - 0xad0) {
+    if (!x4_navigation_controller_read_agent_at(controller, &agent, 8) || agent != slots - 0xad0) {
         goto refused;
     }
     registry_stage = "identity_agent_owner";
-    if (!read_local(agent + 0xef0, &owner, 8) || owner != object) {
+    if (!x4_pathing_agent_read_owner_at(agent, &owner, 8) || owner != object) {
         goto refused;
     }
     *out = object;

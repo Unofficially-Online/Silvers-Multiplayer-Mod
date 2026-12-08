@@ -29,10 +29,10 @@ static void wr_run(wr_fn original, uint64_t *rng, const unsigned char *tls, void
     if (listener && read_local((unsigned char *)listener + 8, &runtime, 8) && runtime) {
         key = world_identity_key(runtime, &klass);
     }
-    if (event && read_local((unsigned char *)event + 0x18, &target, 8) && target) {
+    if (event && x4_warp_event_read_target_space_at((unsigned char *)event, &target, 8) && target) {
         space = world_identity_key(target, &space_klass);
     }
-    if (event && read_local((unsigned char *)event + 0x28, &record, 8) && record) {
+    if (event && x4_warp_event_read_placement_at((unsigned char *)event, &record, 8) && record) {
         read_local(record, head, 1);
         read_local(record + 0x30, &direction, 8);
     }
@@ -107,7 +107,7 @@ static __attribute__((noinline)) void wr_dispatch(void *event, void *listener, v
     void **slots = *(void ***)((unsigned char *)NtCurrentTeb() + 0x58);
     unsigned char *tls = slots ? (unsigned char *)slots[0] : NULL;
     wr_run(wr_original_override ? wr_original_override : (wr_fn)(X4P(WR_DISPATCH)),
-           tls ? (uint64_t *)(tls + 0x318) : NULL, tls, event, listener, arg, time);
+           tls ? (uint64_t *)(tls + X4_OFF_THREAD_STATE_RNG_STATE) : NULL, tls, event, listener, arg, time);
 }
 
 /* ---- Install, check, restore ---- */

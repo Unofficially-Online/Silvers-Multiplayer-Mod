@@ -91,7 +91,7 @@ static void mrng_run(unsigned site, mrng_fn original, uint64_t *rng, void *self)
             unsigned char *parent = NULL;
             uint64_t parent_runtime = 0, parent_id = 0;
             unsigned parent_class = 0;
-            if (read_local((unsigned char *)self + 0x70, &parent, 8) && parent &&
+            if (x4_component_read_parent_at((unsigned char *)self, &parent, 8) && parent &&
                 read_local(parent + 8, &parent_runtime, 8) && parent_runtime) {
                 parent_id = world_identity_key(parent_runtime, &parent_class);
             }

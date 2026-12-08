@@ -15,7 +15,7 @@ static void rid_scope(int open) {
  * return is unwound to that frame, whose rsi is SetAttention's object (pinned), and a U::UIElement there
  * routes it to the ui list. Status ui_elements=on:allocations:unwind_failures. */
 #define RID_SETATT_HANDLER_RET 0x3d5747u
-#define RID_UI_ELEMENT_VT 0x2b6cc38u
+#define RID_UI_ELEMENT_VT X4_RVA_UI_ELEMENT_VTABLE
 static int rid_ui_elements_on;
 static volatile LONG64 rid_ui_element_allocs, rid_ui_element_misses;
 static void *rid_frame_register(uint32_t return_rva, int which) {

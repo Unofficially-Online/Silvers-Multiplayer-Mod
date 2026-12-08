@@ -30,10 +30,8 @@ pin player_owned_object_collected_resource_post_2  0x11fcc7b  len=0x9f  status=p
 function component_cancel_events  0x99aa90  pin=0  status=proposed  -- event cancel (bullet, 0xeb) after a hit
 slot delete  0  status=verified  -- an event's vtable slot 0, read at the vtable's start: the deleting destructor
 slot type  1  status=verified  -- slot 1: the event type ID (the stand-in answers one nobody hears)
-slot dispatch  2  status=verified  -- event vtable slot 2: Dispatch(event, listener, source, time)
 slot get_type  8  status=verified  -- vtable byte offset 8 = slot 1: the event's GetType
 field context  0x10  status=verified  -- the source's handle PostEvent stores (a counted reference)
-slot dispatch_10  16  status=verified  -- an event's vtable +0x10: hands itself to one listener
 const header_size  0x18  status=proposed  -- the event's header (vtable and two zeroed fields) before its own fields
 field first_word  0x18  status=verified  -- an event's first field (+0x18: old ID, method, leak ID)
 field second_word  0x20  status=verified  -- an event's second field (+0x20: new ID, killed ID)
@@ -218,7 +216,7 @@ global save_countdown  0x3d198a8  status=verified  -- g_SaveCountdown: an engine
 class game_client
 function init_input  0x9ed1f0  pin=0x1e9  status=proposed  -- pin 0x1e9 bytes over the FPC handler registrations and vector push
 pin init_stores_conversation_manager  0x1224bd1  len=0x7  status=proposed  -- pin 7 bytes inside GameClient::Init (0x1223ce0+0xef1): stores 0x38ee230 (sha 1b9cdf4b576d06ff...)
-function slot1  0x122b360  status=proposed  -- pin, 3153 bytes
+function frame_move_and_module_switch  0x122b360  status=proposed  -- frame move and module switch: slot 1 of GameClient; Shows the per frame move with module switch and progress loading. 3 KB, not read end to end.
 function construct  0x121c390  pin=0  status=verified  -- GameClient constructor registrations; pinned 1835
 function init  0x1223ce0  pin=0  status=verified  -- X4::GameClient::Init (registrations); pinned 11423
 function render  0x122bfc0  pin=0  status=proposed  -- GameClient::vfunc2: renders every camera of the universe's list in slot 10 (comment only)
@@ -335,7 +333,6 @@ global import_enter_critical_section  0x1bc1408  status=verified  -- import cell
 const build_900_file_size  0x34d8820  status=proposed  -- X4 9.00: X4.exe file size
 const build_hotfix_file_size  0x34d8a20  status=proposed  -- hotfix: X4.exe file size
 const build_900_pdata_rva  0x6d27000  status=proposed  -- X4 9.00: exception directory (.pdata) RVA, size 0xf1e84
-const end_size  0x6fa9000  status=proposed  -- end of X4.exe's mapped image
 const frame_bound  0x8000000  status=proposed  -- a stack frame inside X4.exe (loose bound)
 const build_900_pe_timestamp  0x6a1eaded  status=proposed  -- X4 9.00: PE header timestamp
 const build_hotfix_pe_timestamp  0x6b0ef151  status=proposed  -- hotfix: PE header timestamp
@@ -434,7 +431,7 @@ const allocate_alignment  0x10  status=proposed  -- the alignment the macro site
 
 class random
 function float_range  0x14ddc90  pin=0x20  status=audited  -- pin sha b979e629881a2dac...
-pin float_state  0x14ddc90  len=0x78  in=float_range  status=proposed  -- pin 0x78 bytes from 0x14ddc90 (group sound)
+pin float_range_whole  0x14ddc90  len=0x78  in=float_range  status=proposed  -- the whole of Random::FloatRange (0x78 bytes)
 pin with_distribution  0x14ddd10  len=0x101  status=proposed  -- pin 257 bytes; Random::WithDistribution (the sampler)
 pin with_distribution_float_call  0x14ddd35  len=0x5  status=proposed  -- pin 5 bytes; call to FloatRange inside WithDistribution
 function u64  0x14dde20  status=proposed  -- pin, whole
@@ -451,8 +448,6 @@ function exponential  0x14de000  pin=0  status=proposed  -- double(double mean):
 rva linux_random_seed_thread_state  0x1a47fe0  status=proposed  -- Linux image: Random::SeedThreadState
 rva linux_random_draw_u64  0x1a48590  status=proposed  -- Linux image: Random::U64State
 const float_state_scale_size  0x4  status=proposed  -- pinned length, 4 bytes
-const step_rotate  0x1e  status=proposed  -- output rotate right by 30 (34 left) of X4's generator step
-const float_range_size  0x78  status=proposed  -- pinned length, 120 bytes
 field sampler_frame_maximum  0x78  status=proposed  -- maximum vector in the sampler's frame
 const with_distribution_size  0x101  status=proposed  -- pinned length, 257 bytes
 field sampler_frame_scratch  0x178  status=proposed  -- scratch vector in the sampler's frame
@@ -569,8 +564,7 @@ site number_format_double_call_sites_33  0x125f620  kind=call  target=0x13eb20  
 class teb
 field stack_base  0x8  status=proposed  -- TEB stack base (Windows; with +16 the stack limit)
 const stack_limit  0x10  status=proposed  -- Windows NT_TIB StackLimit (TEB +0x10); StackBase at +0x08: a frame must lie between
-const tls_slots  0x58  status=proposed  -- Windows TEB TLS slot array; slot 0 is X4's TLS block
-field tls_slots_58  0x58  status=proposed  -- Windows TEB ThreadLocalStoragePointer (render_rng's name); slot 0 is X4's TLS block
+field thread_local_storage_pointer  0x58  status=proposed  -- Windows TEB +0x58: ThreadLocalStoragePointer (slot 0 is X4's TLS block)
 
 class thread
 function entry_trampoline  0x14b7740  status=proposed  -- pin of XLib::ThreadEntryTrampoline, the thread procedure that calls g_ThreadStartHook
@@ -595,7 +589,7 @@ class thread_local
 const tls_slots  0x58  status=proposed  -- TEB+0x58 ThreadLocalStoragePointer: X4's per-thread record is slot 0
 
 class thread_state
-field ready  0x10  status=audited  -- nonzero once X4 set the thread up (else X4's on-demand init runs first)
+field initialized  0x10  status=audited  -- 1 once the thread's thread-local block is initialised (X4's readers call the on-demand init when 0)
 field game_time  0x300  status=audited  -- the thread's game time (double)
 field view_selector  0x314  status=audited  -- the thread's view selector word
 field rng_state  0x318  status=audited  -- the thread's random number state word
@@ -619,7 +613,6 @@ const speed_size  0x3ff0000000000000  status=proposed  -- speed must read 1.0 (b
 
 class tls
 const thread_kind  0x314  status=proposed  -- TLS+0x314: the thread's view selector (diagnosis)
-const random_word  0x318  status=proposed  -- the thread's random word at TLS+0x318 (comment only; the code reaches it through interrupt_rng)
 
 class x4_map
 field first  0x20  status=audited  -- first node (header)

@@ -7,11 +7,11 @@
  * character is X4's JPH::CharacterVirtual behind the wrapper at FPC+0x270 ([wrapper]+8; 0xc3080, 0x13fbbc0):
  * its PhysicsSystem at +0x18 (the scene's, scene+0x20), its inner body ID at +0x180 (-1: none; else it stays
  * where it is: counted). Its position comes from the FPC's pose in the update itself (0xc4820). */
-#define VSC_FPC_OWNER 0x70u
+#define VSC_FPC_OWNER X4_OFF_MOVEMENT_CONTROLLER_OWNER
 #define VSC_FPC_MADE 0x81u
 #define VSC_FPC_CHARACTER 0x270u
-#define VSC_CV_SYSTEM 0x18u
-#define VSC_CV_INNER 0x180u
+#define VSC_CV_SYSTEM X4_OFF_CHARACTER_VIRTUAL_SYSTEM
+#define VSC_CV_INNER X4_OFF_CHARACTER_VIRTUAL_INNER_BODY_ID
 #define VSC_SCENE_SYSTEM 0x20u
 static void vsc_fpc_rescene(unsigned char *fpc) {
     unsigned char made = 0, *owner = NULL, *wrapper = NULL, *holder = NULL, *character = NULL, *now = NULL,

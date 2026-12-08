@@ -53,12 +53,13 @@
 #define HYB_POSES_MAX 5u              /* 25 + 5 x 36 = 205 of the blob's 240 bytes */
 #define HYB_RECORD_MAX (HYB_HEADER + HYB_POSES_MAX * HYB_ENTRY)
 #define HYB_GRACE 16u                 /* ticks after T before a missing record counts (delay + lookahead) */
-#define HYB_NAV_KIND 0x2c51158u       /* NavigationController vtable RVA (the census' motion domain) */
-#define HYB_BANK 0x38f4ee4u           /* the pathing state's current index */
+/* NavigationController vtable RVA (the census' motion domain) */
+#define HYB_NAV_KIND X4_RVA_NAVIGATION_CONTROLLER_VTABLE
+#define HYB_BANK X4_RVA_PATHING_MANAGER_STATE_BUFFER_INDEX_READ /* the pathing state's current index */
 #define HYB_GETTER_A 0x10ba20u
 #define HYB_GETTER_B 0x46ff70u
-#define HYB_MAP 0x6cf1500u
-#define HYB_FIND 0xced70u
+#define HYB_MAP X4_RVA_UNIVERSE_ID_MAP
+#define HYB_FIND X4_RVA_UNIVERSE_ID_MAP_FIND
 #define HYB_DOMAIN 0x4859425249443131ULL /* "HYBRID11" */
 
 /* ---- State ---- */
@@ -86,7 +87,7 @@ static int hyb_joined;
 static int hyb_back_arm(double tick);
 static unsigned char *hyb_sector[HYB_SLOTS];
 static uint64_t hyb_sector_runtime[HYB_SLOTS], hyb_sector_key[HYB_SLOTS];
-static int hyb_view_index = -1;          /* this client's owned point in the latched list, -1 none */
+static int hyb_view_index = -1; /* this client's owned point in the latched list, -1 none */
 static void hyb_view_index_set(int index) {
     hyb_view_index = index;
 }
@@ -94,7 +95,7 @@ static hyb_member *hyb_members, *hyb_next;
 static unsigned hyb_member_count, hyb_next_count;
 static volatile LONG64 hyb_failures;
 static const char *hyb_why = "none";
-static hyb_find_fn hyb_find_override;  /* tests; NULL: the native find */
+static hyb_find_fn hyb_find_override; /* tests; NULL: the native find */
 /* Counters (status). */
 static volatile LONG64 hyb_eval_inside, hyb_eval_outside;
 static uint64_t hyb_scan_us, hyb_frame_us, hyb_frame_us_max, hyb_rebuilds, hyb_entered, hyb_left,

@@ -128,7 +128,7 @@ static int fsc_build(fsc_ctx_t *c, const unsigned char *body, const unsigned cha
         return 0;
     }
     c->prefilter = close && body[FSC_F_ARRIVAL] != 0;
-    const unsigned char *const falloff = *(const unsigned char *const *)(region + 0x280);
+    const unsigned char *const falloff = *(const unsigned char *const *)(region + X4_OFF_REGION_DEFINITION);
     if (!falloff) {
         return 0; /* X4 answers 1 everywhere: nothing is rejected */
     }

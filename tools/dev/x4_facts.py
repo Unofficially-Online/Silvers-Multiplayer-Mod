@@ -45,7 +45,7 @@ FACT_KINDS = {'field', 'slot', 'function', 'pin', 'site', 'sites', 'global', 'rv
 SITE_KEYS = {'in', 'bytes', 'kind', 'modrm', 'target'}
 KEYS = {'class': {'base', 'id'}, 'area': set(), 'field': {'type', 'getter'}, 'slot': set(), 'function': {'pin', 'end'},
         'pin': {'len', 'in'}, 'site': SITE_KEYS, 'sites': SITE_KEYS, 'site_row': SITE_KEYS, 'global': set(),
-        'rva': set(), 'const': {'type'}, 'table': {'type', 'fields'}}
+        'rva': set(), 'const': {'type', 'at'}, 'table': {'type', 'fields'}}
 # status=audited|verified|evidenced|proposed (tools/dev/x4_verify.py): an inventory fact whose meaning a name audit
 # judged RIGHT; one whose existence a machine check of X4 confirmed (the offset is touched on that class, a function
 # starts there, ...: not what the name claims); one a sampled hand part's evidence names; one only proposed by the
@@ -83,6 +83,20 @@ class Section:
 
     def find(self, kind, name):
         return next((f for f in self.facts if f.kind == kind and f.name == name), None)
+
+
+# Float constants: given by their bits (exact), emitted as a hex float in C and from_bits in Rust.
+FLOATS = {'f32': 32, 'f64': 64}
+
+
+def c_float(f):
+    """The C literal of a float const: a hex float with the same bits (f32: suffix f), and its decimal in a comment."""
+    import struct as _struct
+    if f.attrs['type'] == 'f32':
+        x = _struct.unpack('<f', f.value.to_bytes(4, 'little'))[0]
+        return f'{float.hex(x)}f'
+    x = _struct.unpack('<d', f.value.to_bytes(8, 'little'))[0]
+    return float.hex(x)
 
 
 def number(text, where):
@@ -258,8 +272,12 @@ def validate(sections):
                     problems += check_site(sections, s, {**f.attrs, **attrs}, where)
                 if not f.rows:
                     problems.append(f'{f.where}: a site list without rows')
-            if f.kind == 'const' and f.attrs.get('type', 'unsigned') not in ('unsigned', 'int'):
-                problems.append(f'{f.where}: const type is unsigned or int')
+            if f.kind == 'const' and f.attrs.get('type', 'unsigned') not in ('unsigned', 'int') + tuple(FLOATS):
+                problems.append(f'{f.where}: const type is unsigned, int, f32 or f64')
+            if f.kind == 'const' and f.attrs.get('type') in FLOATS and not 0 <= f.value < 1 << FLOATS[f.attrs['type']]:
+                problems.append(f'{f.where}: a float const is given by its bits: 0x{"0" * 8} (f32) or 16 digits (f64)')
+            if 'at' in f.attrs and f.attrs.get('type') not in FLOATS:
+                problems.append(f'{f.where}: at= (where X4 keeps the constant) is for float consts')
             if f.kind == 'const' and f.value < 0 and f.attrs.get('type') != 'int':
                 problems.append(f'{f.where}: a negative const needs type=int')
             if f.kind == 'table':
@@ -446,6 +464,12 @@ def derive(sections, image):
                 out[f'{s.name}.{f.name}'] = (f.value, size, image.sha(f.value, size))
             if f.kind in ('site', 'pin'):
                 problems += site_in_image(sections, s, f.value, f.attrs, f.where, image)
+            if f.kind == 'const' and 'at' in f.attrs:
+                size = FLOATS[f.attrs['type']] // 8
+                at = number(f.attrs['at'], f.where)
+                kept = int.from_bytes(image.img[at:at + size], 'little') if hasattr(image, 'img') else None
+                if kept != f.value:
+                    problems.append(f'{f.where}: {s.name}.{f.name}: the image holds {kept:#x} at {at:#x}, not {f.value:#x}')
             if f.kind == 'sites':
                 for values, attrs, _d, where in f.rows:
                     problems += site_in_image(sections, s, values[0], {**f.attrs, **attrs}, where, image)
@@ -663,6 +687,8 @@ def emit_c_fact(p, s, f, pins, sections):
         p(f'#define X4_SLOT_{up}_{n} {f.value}u{comment(f.desc)}')
     elif f.kind in ('global', 'rva'):
         p(f'#define X4_RVA_{up}_{n} {c_hex(f.value)}{comment(f.desc)}')
+    elif f.kind == 'const' and f.attrs.get('type') in FLOATS:
+        p(f'#define X4_{up}_{n} {c_float(f)}{comment(f.desc)}')
     elif f.kind == 'const':
         p(f'#define X4_{up}_{n} {c_literal(f, "" if f.attrs.get("type") == "int" else "u")}{comment(f.desc)}')
     elif f.kind == 'function':
@@ -898,6 +924,10 @@ def rust_facts(p, sections, s, facts, pins):
         elif f.kind == 'field':   # no type stated yet: the offset alone
             doc(p, f.desc, 4)
             p(f'    pub const {n}: {"isize" if f.value < 0 else "usize"} = {f.value:#x};')
+        elif f.kind == 'const' and f.attrs.get('type') in FLOATS:
+            doc(p, f.desc, 4)
+            t = f.attrs['type']
+            p(f'    pub const {n}: {t} = {t}::from_bits({f.value:#x});')
         elif f.kind == 'const':
             doc(p, f.desc, 4)
             wide = f.value >= 1 << 32 or f.value < -(1 << 31)

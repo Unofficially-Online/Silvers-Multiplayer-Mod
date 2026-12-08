@@ -9,7 +9,7 @@ static uint64_t tp_thread_word(void) {
     void **tls = *(void ***)((unsigned char *)NtCurrentTeb() + 0x58);
     uint64_t word = 0;
     if (tls && tls[0]) {
-        memcpy(&word, (unsigned char *)tls[0] + 0x318, 8);
+        memcpy(&word, (unsigned char *)tls[0] + X4_OFF_THREAD_STATE_RNG_STATE, 8);
     }
     return word;
 }

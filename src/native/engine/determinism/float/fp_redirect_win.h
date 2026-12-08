@@ -161,7 +161,7 @@ static const unsigned char fr_h_original[5] = {0xf3, 0x41, 0x0f, 0x59, 0xd0}; /*
 #define FR_PG_PIN 0xe9c380u
 #define FR_PG_PIN_SIZE 0x27au
 #define FR_PG_PIN_SHA "de55bc8f392aaeeae12e556805cb1d3087c641c6aa09f9e1daebeccd05aac051"
-#define FR_PG_PI 0x2cbeab4u
+#define FR_PG_PI X4_RVA_RDATA_FLOAT_PI
 #define FR_PG_PI_BITS 0x40490fdbu
 static const unsigned char fr_pg_original[5] = {0xf3, 0x0f, 0x10, 0x05,
                                                 0xf0}; /* movss xmm0,[rip+0x1e225f0], first 5 bytes */
@@ -173,7 +173,7 @@ static const unsigned char fr_pg_original[5] = {0xf3, 0x0f, 0x10, 0x05,
  * that calls fr_aff_seen. Pins: the functions to their rets, the chord slot, and the constants 1.0 and 2.0.
  */
 #define FR_BL_SLOT 0x2a84f20u
-#define FR_BL_VTABLE 0x2a84ef8u
+#define FR_BL_VTABLE X4_RVA_BEZIER_SPLINE_VTABLE
 #define FR_BL_FN 0x14e4f20u
 #define FR_BL_FN_SIZE 0xb6u
 #define FR_BL_FN_SHA "8eb4375492e3517fce22cacdaa6930abbf28386484209a0abe81ed56da4285c6"
@@ -181,13 +181,13 @@ static const unsigned char fr_pg_original[5] = {0xf3, 0x0f, 0x10, 0x05,
 #define FR_BL_CHORD_SIZE 0x60u
 #define FR_BL_CHORD_SHA "f9e05c4148fd736cd2ca9bb900444e7ce6cf24e80ec681977bd2c9bbd545d143"
 #define FR_BL_CHORD_SLOT 0x2a84f08u
-#define FR_BL_ONE 0x2cbe5d4u
+#define FR_BL_ONE X4_RVA_RDATA_FLOAT_ONE
 #define FR_AFF_SITE 0x65a66eu
 #define FR_AFF_BACK 0x65a676u
 #define FR_AFF_PIN 0x65a580u
 #define FR_AFF_PIN_SIZE 0x1c0u
 #define FR_AFF_PIN_SHA "31a326aaa1f30ba766f7541aa404efc8ff455dfe92422dc45e3cc0fad5b70a32"
-#define FR_AFF_TWO 0x2cbe918u
+#define FR_AFF_TWO X4_RVA_RDATA_FLOAT_TWO
 static const unsigned char fr_aff_original[5] = {0xf3, 0x0f, 0x5e, 0xd1,
                                                  0xf3}; /* divss xmm2,xmm1; the mulss's first byte */
 /* The velocity (fr_vel_seen): the Linear step's velocity store on its flagged branch. A jmp on the block's
@@ -210,7 +210,7 @@ static const unsigned char fr_vel_block[FR_VEL_BACK - FR_VEL_SITE] =
  * the step through the view, the block's bytes and the constant. */
 #define FR_FAC_SITE 0xeb3a91u
 #define FR_FAC_BACK 0xeb3aa1u
-#define FR_FAC_K 0x2cbe484u
+#define FR_FAC_K X4_RVA_RDATA_FLOAT_TWO_OVER_PI
 #define FR_FAC_K_BITS 0x3f22f983u
 static const unsigned char fr_fac_block[FR_FAC_BACK - FR_FAC_SITE] = {
         0xf3, 0x0f, 0x59, 0x0d, 0xeb, 0xa9, 0xe0, 0x01, 0x41, 0x0f, 0x28, 0xc5, 0xf3, 0x0f, 0x5c, 0xc1};
@@ -315,7 +315,7 @@ static uint32_t fr_done;
 /* The solver (fsp_run, safe_pos.h): the GetSafePos solver's entry (7 bytes) becomes a jmp to the entry stub;
  * the trampoline replays them and jumps on. With the step chain armed, its entry hook owns those bytes and
  * routes the call here. Pins: the solver through the view, the entry's original bytes raw. */
-#define FR_SP_SOLVER 0x14e4320u
+#define FR_SP_SOLVER X4_RVA_SAFE_POS_SOLVE
 #define FR_SP_RESUME 0x14e4327u
 #define FR_SP_SIZE 0x567u
 #define FR_SP_SHA "20b7ad8293e574399b0f9478be79216349b1981a9c1a4faf7a9e4808153dde07"

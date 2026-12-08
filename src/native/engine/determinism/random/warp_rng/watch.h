@@ -116,7 +116,7 @@ static void wr_watch_note(const void *event, const unsigned char *record, uint64
     wr_watch_t *m = &wr_watch_ring[(uint64_t)w % WR_WATCH_RING];
     memset(m, 0, sizeof(*m));
     const unsigned char *transform = NULL, *pointed = NULL;
-    if (event && read_local((const unsigned char *)event + 0x20, &transform, 8) && transform) {
+    if (event && x4_warp_event_read_transform_at((const unsigned char *)event, &transform, 8) && transform) {
         m->has_transform = (uint8_t)(read_local(transform, m->transform, 0x40) != 0);
     }
     if (record) {

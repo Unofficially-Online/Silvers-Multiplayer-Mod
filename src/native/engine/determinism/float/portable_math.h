@@ -33,7 +33,7 @@
 /* ---- Stop reason, X4 facts and the site record ---- */
 
 #define PMATH_STOP_REASON 156u
-#define PMATH_FMA3_FLAG 0x38edec0u
+#define PMATH_FMA3_FLAG X4_RVA_CRT_USE_FMA3
 #define PMATH_PAGE_ANCHOR 0x1a00000u
 enum pmath_kind {
     PMATH_F1,

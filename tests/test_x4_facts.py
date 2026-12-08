@@ -209,3 +209,24 @@ class Standing(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Floats(unittest.TestCase):
+    """A float const is given by its bits; C gets a hex float with the same bits, Rust from_bits."""
+
+    def test_emitted_bit_exact(self):
+        sections = sections_of('class jolt_motion_properties -- x\n'
+                               'const sphere_inertia_factor  0x40200000  type=f32 -- 2.5\n'
+                               'const half  0x3fe0000000000000  type=f64 -- 0.5\n')
+        c = x4_facts.emit_c(sections, set(), {})
+        self.assertIn('#define X4_JOLT_MOTION_PROPERTIES_SPHERE_INERTIA_FACTOR 0x1.4000000000000p+1f', c)
+        self.assertIn('#define X4_JOLT_MOTION_PROPERTIES_HALF 0x1.0000000000000p-1', c)
+        rust = x4_facts.emit_rust(sections, set(), {})
+        self.assertIn('pub const SPHERE_INERTIA_FACTOR: f32 = f32::from_bits(0x40200000);', rust)
+        self.assertIn('pub const HALF: f64 = f64::from_bits(0x3fe0000000000000);', rust)
+
+    def test_rejected(self):
+        with self.assertRaises(x4_facts.DataError):
+            sections_of('class zone -- x\nconst c 0x140200000 type=f32 -- too wide\n')
+        with self.assertRaises(x4_facts.DataError):
+            sections_of('class zone -- x\nconst c 0x2 at=0x10 -- at= without a float type\n')

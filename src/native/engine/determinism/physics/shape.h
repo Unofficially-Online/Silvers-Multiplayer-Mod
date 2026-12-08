@@ -100,7 +100,8 @@ static int shape_body_slot(unsigned char *manager, uint32_t body_id) {
  * from the scene's body manager; the role keys the stream, so the seeds stay. Anything else fails closed.
  * Never seeded from an address or a process-local BodyID. */
 static int shape_extra_role(unsigned dock, unsigned char *record, unsigned *which) {
-    static const unsigned scene_rvas[3] = {0x38f0748u, 0x38f0740u, 0x38f0738u};
+    static const unsigned scene_rvas[3] = {X4_RVA_PHYSICS_SCENE_MAIN, X4_RVA_PHYSICS_SCENE_CUTSCENE,
+                                           0x38f0738u};
     unsigned char *object, *xbody, *scene, *system, *iface, *manager, *bodies, *body;
     void *userdata, *known;
     uint64_t count, id;
@@ -211,13 +212,13 @@ static int shape_bind_dock(unsigned slot, unsigned char *anchor, unsigned char *
     uint64_t id, anchor_id;
     unsigned char *parent = object;
     if (slot < 1 || slot > 2 || !anchor || !object || anchor == object || !read_local(object, &type, 8) ||
-        type != X4P(0x2adbdc0) || !read_local(object + 8, &id, 8) || !id ||
+        type != X4P(X4_RVA_DOCK_AREA_VTABLE) || !read_local(object + 8, &id, 8) || !id ||
         !read_local(anchor + 8, &anchor_id, 8) || !anchor_id) {
         return 0;
     }
     unsigned i = slot - 1;
     for (unsigned depth = 0; depth < 16 && parent != anchor; depth++) {
-        if (!read_local(parent + 0x70, &parent, 8) || !parent) {
+        if (!x4_component_read_parent_at(parent, &parent, 8) || !parent) {
             return 0;
         }
     }
@@ -374,7 +375,8 @@ static void shape_move(void *record, unsigned char flag) {
     ++shape_calls;
     s->flag = flag;
     void **tls = *(void ***)((unsigned char *)NtCurrentTeb() + 0x58);
-    uint64_t *rng = tls && tls[0] ? (uint64_t *)((unsigned char *)tls[0] + 0x318) : NULL;
+    uint64_t *rng =
+            tls && tls[0] ? (uint64_t *)((unsigned char *)tls[0] + X4_OFF_THREAD_STATE_RNG_STATE) : NULL;
     double time;
     if (!rng || !read_local((unsigned char *)tls[0] + 0x300, &time, 8) || !isfinite(time) ||
         !read_local((unsigned char *)record + 0x20, &holder, 8)) {

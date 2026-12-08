@@ -1,12 +1,14 @@
-# X4.exe's image, the component registry, cameras, the attention computation and the frame's client-local work.
+# X4.exe's image, the map of runtime IDs, cameras, the attention computation and the frame's client-local work.
 
 area image -- X4.exe's mapped image
 rva end  0x6fa9000  -- one past the image's last byte
 
-area registry -- U::ComponentRegistry: the live component of a runtime ID
-global map  0x6cf1500  -- the registry's map pointer
-function find  0xced70  -- (map, runtime ID, 4) -> component
-const index_mask  0x1ffffff  -- a runtime ID's registry index bits
+class universe_id
+global map  0x6cf1500  -- X4's XLib::AutoIDMap<U::UniverseID> (RTTI; made by the GameClient constructor 0x121c390): the object of each runtime ID
+const index_mask  0x1ffffff  -- a runtime ID's slot bits (slot + 1)
+
+class universe_id_map
+function find  0xced70  -- (map, runtime ID, flags) -> the object: its slot, generation and flag nibble must match (0xced70)
 
 class camera -- U::Camera
 function post_events  0x97dff0  end=0x97ee40  -- posts CameraEnteredEvent / CameraLeftEvent; end: its .pdata extent

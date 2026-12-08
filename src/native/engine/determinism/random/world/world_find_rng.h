@@ -181,8 +181,8 @@ static int world_find_registry(world_values_reader read, uint64_t id, uintptr_t 
     }
     uint64_t slot = low - 1, bank_index = slot >> 15;
     slot &= 0x7fff;
-    if (bank_index >= 8 || !read(X4P(0x6cf1750), &map, 8) || !map || map > UINTPTR_MAX - 0x98 ||
-        !read((void *)(map + 0x58 + bank_index * 8), &bank, 8) || !bank ||
+    if (bank_index >= 8 || !read(X4P(X4_RVA_ORDER_REGISTRY_INSTANCE), &map, 8) || !map ||
+        map > UINTPTR_MAX - 0x98 || !read((void *)(map + 0x58 + bank_index * 8), &bank, 8) || !bank ||
         bank > UINTPTR_MAX - ((slot / 3) * 32 + 32)) {
         return 0;
     }
@@ -207,18 +207,19 @@ static int world_find_identity_read(world_values_reader read, uintptr_t context,
     out->exec = exec;
     uintptr_t type = 0;
     if (context < 0x10000 || context > UINTPTR_MAX - 0x150 || exec < 0x10000 || exec > UINTPTR_MAX - 0x20 ||
-        !read((void *)context, &type, 8) || type != (uintptr_t)(X4P(0x2c6a270)) ||
+        !read((void *)context, &type, 8) || type != (uintptr_t)(X4P(X4_RVA_AI_SCRIPT_CONTEXT_VTABLE)) ||
         !read((void *)(context + 8), &out->context_id, 8) || !out->context_id ||
         !read((void *)(context + 0x120), &out->entity, 8) || out->entity < 0x10000 ||
         out->entity > UINTPTR_MAX - 16 || !read((void *)(out->entity + 8), &out->runtime, 8) ||
         !out->runtime || (out->saved = world_identity_lookup(out->runtime)) != WORLD_FIND_SAVED ||
-        !read((void *)(context + 0xd8), &out->script, 8) || !out->script ||
+        !read((void *)(context + X4_OFF_AI_SCRIPT_CONTEXT_SCRIPT), &out->script, 8) || !out->script ||
         out->script > UINTPTR_MAX - 0x5c || !read((void *)(out->script + 0x58), &out->version, 4) ||
         out->version != 10 || !read((void *)(exec + 0x10), &out->program, 8) || !out->program ||
         !read((void *)(context + 0x148), &out->order, 8) || out->order < 0x10000 ||
         out->order > UINTPTR_MAX - 0x78 || !read((void *)out->order, &type, 8) ||
-        type != (uintptr_t)(X4P(0x2c69060)) || !read((void *)(out->order + 8), &out->order_id, 8) ||
-        !out->order_id || !read((void *)(out->order + 0x20), &out->state, 4) ||
+        type != (uintptr_t)(X4P(X4_RVA_AI_ORDER_VTABLE)) ||
+        !read((void *)(out->order + 8), &out->order_id, 8) || !out->order_id ||
+        !read((void *)(out->order + 0x20), &out->state, 4) ||
         !(out->state == 1 || (out->state >= 5 && out->state <= 7)) ||
         !read((void *)(out->order + 0x50), &out->backlink, 8) || out->backlink != context) {
         return 0;
@@ -359,7 +360,8 @@ static unsigned world_find_guards(world_values_event *v, world_action_event *p, 
     unsigned flags = 0;
     if (!v || !p || v->errors || p->errors || !world_values_parent_same(p) ||
         world_values_candidate_current != v || p->before.version != 10 ||
-        p->before.vtable != (uintptr_t)(X4P(0x2c0f3c8)) || p->before.action != (uintptr_t)(X4P(0xb87a30)) ||
+        p->before.vtable != (uintptr_t)(X4P(X4_RVA_FIND_COMPONENT_ACTION_VTABLE)) ||
+        p->before.action != (uintptr_t)(X4P(X4_RVA_FIND_COMPONENT_ACTION_EXECUTE)) ||
         p->before.program_hash != world_find_shape || (p->before.end - p->before.begin) / 8 != 234 ||
         p->before.chance || p->parent || p->depth != 1 || v->caller != 0xb87ae8 || v->kind != 1 ||
         v->arguments[0] != p->before.node + 0xf0 || v->arguments[2] != p->before.frame || v->arguments[3]) {
@@ -393,7 +395,8 @@ static unsigned world_find_guards(world_values_event *v, world_action_event *p, 
     }
     if (!tls || !tls_reader || tls_reader() != tls ||
         !world_action_sample(tls, tls_reader, &rng, (void *)(p ? p->before.exec : 0), &pc, &flags) ||
-        pc != 130 || flags || !world_wait_rng_writable((uint64_t *)((unsigned char *)tls + 0x318))) {
+        pc != 130 || flags ||
+        !world_wait_rng_writable((uint64_t *)((unsigned char *)tls + X4_OFF_THREAD_STATE_RNG_STATE))) {
         why |= WF_TLS;
     }
     return why;

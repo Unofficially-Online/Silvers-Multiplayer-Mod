@@ -33,10 +33,11 @@
 #define VCAM_PAGE 0x2000u /* the stand-ins on the view page, 0x1000 apart */
 #define VCAM_SIZE 0x940u /* a camera object (the shot allocates 0x940) */
 #define VCAM_VTABLE 0x2bae0b8u /* the cutscene camera's vtable; the implementations call slot 1 only */
-#define VCAM_SLOT1 0x9c980u /* mov al,1; ret */
-#define VCAM_MANAGER 0x3d19900u /* the cutscene manager; +0x30 the list of the simulation's cutscenes */
-#define VCAM_MAP 0x6cf1500u
-#define VCAM_FIND 0xced70u
+#define VCAM_SLOT1 X4_RVA_STUB_RETURN_TRUE /* mov al,1; ret */
+/* the cutscene manager; +0x30 the list of the simulation's cutscenes */
+#define VCAM_MANAGER X4_RVA_CUTSCENE_MANAGER_INSTANCE
+#define VCAM_MAP X4_RVA_UNIVERSE_ID_MAP
+#define VCAM_FIND X4_RVA_UNIVERSE_ID_MAP_FIND
 #define VCAM_SITE_END 0x10d5f5bu /* the shot's end: SetAttention(target, 1), the shot in rbx */
 #define VCAM_SITE_SHOT 0x10d831au /* a camera shot's update after it made its camera, the shot in r14 */
 /* CameraAnimated::vfunc2 0x10e22f0's SetAttention after it made its camera, the shot in r14 */
@@ -251,7 +252,7 @@ static void vcam_anchors(void) {
         void *anchor = vcam_resolve(vcam_shown_ids[i]);
         memcpy(record + 0x770, &anchor, 8);
         memcpy(record + 0x778, &anchor, 8);
-        record[0x870] = anchor ? 1 : 0;
+        record[X4_OFF_CAMERA_ACTIVE] = anchor ? 1 : 0;
     }
 }
 /* The latch (the frame thread, under the lock, every client's same tick): ended and orphaned shots stop,

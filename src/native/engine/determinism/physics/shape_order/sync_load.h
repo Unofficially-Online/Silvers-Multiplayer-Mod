@@ -15,7 +15,8 @@ static uint64_t sorder_request_with(sorder_request_fn original, const sorder_loa
     uint8_t null_gen = 0, skip_gen = 0, mark = 0;
     uint32_t null_low = 0, skip_low = 0, low = 0;
     if (!created_read(desc + key_at, &key, 8) || !created_read(X4P(0x2f529dc), &null_gen, 1) ||
-        !created_read(X4P(0x2f529d8), &null_low, 4) || !created_read(X4P(0x31beb04), &skip_gen, 1) ||
+        !created_read(X4P(0x2f529d8), &null_low, 4) ||
+        !created_read(X4P(X4_RVA_ASSET_HANDLE_INVALID_TYPE), &skip_gen, 1) ||
         !created_read(X4P(0x31beb00), &skip_low, 4)) {
         sorder_fail("request");
         return original(cache, desc, r8, r9, a5, a6, a7);

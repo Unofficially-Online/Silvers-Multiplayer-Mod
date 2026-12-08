@@ -44,14 +44,14 @@
 
 /* ---- X4 sites and pins ---- */
 
-#define MT_TASK 0x6cf23e0u        /* U::MT::MassTrafficUpdateTask* */
-#define MT_REGION_TASK 0x6cf21e0u /* U::Regions::RegionManager* */
-#define MT_LOCK 0x3949b28u        /* g_MassTrafficLock */
-#define MT_SEM_START 0x3d79150u   /* g_semSimStart */
+#define MT_TASK X4_RVA_MASS_TRAFFIC_UPDATE_TASK_INSTANCE        /* U::MT::MassTrafficUpdateTask* */
+#define MT_REGION_TASK X4_RVA_REGION_MANAGER_INSTANCE /* U::Regions::RegionManager* */
+#define MT_LOCK X4_RVA_MASS_TRAFFIC_LOCK        /* g_MassTrafficLock */
+#define MT_SEM_START X4_RVA_MOVE_WORKER_SEM_SIM_START   /* g_semSimStart */
 #define MT_TRY_SITE 0x834c6eu     /* U::Zone::Move: call [TryEnterCriticalSection] */
 #define MT_WAIT_SITE 0xef45eau    /* MoveWorker::Run frame start: call [WaitForSingleObject] */
-#define MT_TRY_IAT 0x1bc14c8u
-#define MT_WAIT_IAT 0x1bc14b0u
+#define MT_TRY_IAT X4_RVA_IMPORT_TRY_ENTER_CRITICAL_SECTION
+#define MT_WAIT_IAT X4_RVA_IMPORT_WAIT_FOR_SINGLE_OBJECT
 #define MT_SITES 2u
 #define MT_PINS 7u
 #define MT_PAGE_SIZE 0x1000u
@@ -63,9 +63,9 @@
 #define MT_REGION_TIMEOUT_MS 120000u
 #define MT_STALL_MS 1000u
 #define MT_STALL_FRAMES 6u
-#define MT_READY 0x88u            /* traffic task: pass done, ready for the next kick */
-#define MT_TASK_LOCK 0x60u
-#define MT_REGION_READY 0x140u
+#define MT_READY X4_OFF_MASS_TRAFFIC_UPDATE_TASK_READY /* traffic task: pass done, ready for the next kick */
+#define MT_TASK_LOCK X4_OFF_MASS_TRAFFIC_UPDATE_TASK_WAKE_LOCK
+#define MT_REGION_READY X4_OFF_REGION_MANAGER_READY
 #define MT_REGION_LOCK 0x118u
 
 /* ---- Records and state, shared by the parts ---- */

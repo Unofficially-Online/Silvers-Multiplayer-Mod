@@ -88,7 +88,8 @@ static int thread_rng_census(char *out, size_t capacity) {
         void **slots = NULL, *slot = NULL;
         uint64_t word = 0;
         if (!got || !read_local((unsigned char *)basic.teb + 0x58, &slots, 8) || !slots ||
-            !read_local(slots, &slot, 8) || !slot || !read_local((unsigned char *)slot + 0x318, &word, 8)) {
+            !read_local(slots, &slot, 8) || !slot ||
+            !x4_thread_state_read_rng_state_at((unsigned char *)slot, &word, 8)) {
             ++skipped;
             continue;
         }

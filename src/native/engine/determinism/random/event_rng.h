@@ -29,8 +29,8 @@
 #define EVENT_RNG_STOP_REASON 151u /* 150 is the gravidar wide module's */
 #define EVENT_RNG_STEP_CAP 4096u
 #define EVENT_RNG_RING 16384u
-#define EVENT_RNG_TRADE_EVENT 0x2ac17b8u /* U::UpdateTradeOffersEvent::vftable */
-#define EVENT_RNG_RESCHEDULE 0x407160u   /* trade offer reschedule (inline PCG on TLS+0x318) */
+#define EVENT_RNG_TRADE_EVENT X4_RVA_UPDATE_TRADE_OFFERS_EVENT_VTABLE /* U::UpdateTradeOffersEvent::vftable */
+#define EVENT_RNG_RESCHEDULE 0x407160u /* trade offer reschedule (inline PCG on TLS+0x318) */
 #define EVENT_RNG_FLOAT_RANGE 0x14ddc90u /* Random::FloatRange(uint64_t *word, float range) */
 enum {
     EVENT_RNG_OFF = 0,
@@ -67,7 +67,7 @@ static volatile LONG64 event_rng_rows;
 /* The calling thread's TLS RNG word (tests swap in a local word). */
 static __attribute__((noinline)) uint64_t *event_rng_tls_word(void) {
     void **tls = *(void ***)((unsigned char *)NtCurrentTeb() + 0x58);
-    return tls && tls[0] ? (uint64_t *)((unsigned char *)tls[0] + 0x318) : NULL;
+    return tls && tls[0] ? (uint64_t *)((unsigned char *)tls[0] + X4_OFF_THREAD_STATE_RNG_STATE) : NULL;
 }
 static uint64_t *(*event_rng_word)(void) = event_rng_tls_word;
 static uint32_t event_rng_rva(uint64_t pointer) {

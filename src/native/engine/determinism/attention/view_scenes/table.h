@@ -64,7 +64,8 @@ static int vsc_empty(void *scene) {
     uint32_t num = 1;
     uint64_t active = 1;
     return scene && read_local((unsigned char *)scene + 0x20, &system, 8) && system &&
-           read_local(system + 0x28, &num, 4) && read_local(system + 0x680, &active, 8) && !num && !active;
+           x4_physics_system_read_body_count_at(system, &num, 4) && read_local(system + 0x680, &active, 8) &&
+           !num && !active;
 }
 /* 0 held, still waiting or no scene (an entry beyond vsc_extra_count), 1 free (never used or the grace over),
  * 2 free early (released and empty). */

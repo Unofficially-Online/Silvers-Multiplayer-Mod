@@ -102,8 +102,8 @@ static void bullet_cadence_enter_tls(const void *bullet, bullet_cadence_sample *
         return;
     }
     if (!tls || !read_local(tls + 0x300, &c->now, 8) ||
-        !read_local((const unsigned char *)bullet + 0x270, &c->next, 8) ||
-        !read_local((const unsigned char *)bullet + 0x268, &c->last, 8)) {
+        !x4_bullet_read_next_test_time_at((const unsigned char *)bullet, &c->next, 8) ||
+        !x4_bullet_read_last_test_time_at((const unsigned char *)bullet, &c->last, 8)) {
         ++bullet_cadence_unreadable;
         return;
     }
@@ -234,8 +234,8 @@ static int bullet_cadence_camera(char *out, size_t capacity) {
     unsigned char *universe = NULL, *camera = NULL, *cutscene = NULL, *anchor = NULL, *cut_camera = NULL;
     uint32_t mode = 0, alt = 0, index = 0;
     uint64_t anchor_id = 0;
-    if (!read_local(X4P(0x3d198f8), &universe, 8) || !universe || !read_local(universe + 0x3d0, &camera, 8) ||
-        !camera) {
+    if (!read_local(X4P(X4_RVA_UNIVERSE_INSTANCE), &universe, 8) || !universe ||
+        !read_local(universe + 0x3d0, &camera, 8) || !camera) {
         return snprintf(out, capacity, "none");
     }
     if (read_local(X4P(BULLET_CADENCE_CUTSCENE), &cutscene, 8) && cutscene) {
@@ -246,7 +246,7 @@ static int bullet_cadence_camera(char *out, size_t capacity) {
         read_local(anchor + 8, &anchor_id, 8);
     }
     read_local(X4P(0x38f4eb4), &index, 4);
-    read_local(X4P(0x38f4ee0), &alt, 4);
+    read_local(X4P(X4_RVA_COMPONENT_VIEW_CACHE_LATEST_INDEX), &alt, 4);
     int n = snprintf(out, capacity, "%u:%llx:%u:%u:%u", mode, (unsigned long long)anchor_id,
                      cut_camera != NULL, index, alt);
     for (unsigned i = 0; i < 2 && n > 0 && (size_t)n < capacity; i++) {

@@ -55,7 +55,7 @@ static struct {
  * not made. The held shot still writes its time as the weapon's last shot time, else X4's fire loop never
  * ends. Windows only: the Linux weapon's field is not placed yet. */
 #define WFIRE_NO_SHOT (-1.0)
-#define WFIRE_LASTSHOT 0x310u
+#define WFIRE_LASTSHOT X4_OFF_WEAPON_LAST_SHOT_TIME
 static volatile LONG wfire_hold;
 static volatile LONG64 wfire_held;
 
@@ -137,7 +137,8 @@ static double wfire_shot(void *weapon, void *a2, void *a3, uint64_t shot, uint64
         return original(weapon, a2, a3, shot, a5, a6, a7, a8, a9, a10, a11, a12);
     }
     void **tls = *(void ***)((unsigned char *)NtCurrentTeb() + 0x58);
-    uint64_t *rng = tls && tls[0] ? (uint64_t *)((unsigned char *)tls[0] + 0x318) : NULL;
+    uint64_t *rng =
+            tls && tls[0] ? (uint64_t *)((unsigned char *)tls[0] + X4_OFF_THREAD_STATE_RNG_STATE) : NULL;
     return wfire_run(original, rng, weapon, a2, a3, shot, a5, a6, a7, a8, a9, a10, a11, a12);
 }
 

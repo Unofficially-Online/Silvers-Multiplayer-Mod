@@ -15,7 +15,7 @@ static void *hyb_lookup(uint64_t runtime) {
 static uint32_t hyb_parent_tag(const unsigned char *object) {
     unsigned char *parent = NULL;
     uint64_t id = 0, key;
-    if (!read_local(object + 0x70, &parent, 8) || !parent || !read_local(parent + 8, &id, 8) ||
+    if (!x4_component_read_parent_at(object, &parent, 8) || !parent || !read_local(parent + 8, &id, 8) ||
         !(key = world_identity_portable(id))) {
         return 0;
     }
@@ -45,11 +45,12 @@ static int hyb_read_pose(unsigned char *object, hyb_pose *out) {
     if (!hyb_positional(object)) {
         return 0;
     }
-    if (!read_local(object + 0x200, &controller, 8) || !controller || !read_local(controller, &vtable, 8)) {
+    if (!x4_positional_read_movement_controller_at(object, &controller, 8) || !controller ||
+        !read_local(controller, &vtable, 8)) {
         return 0;
     }
     vtable = pslot_canonical_vtable(vtable);
-    if (vtable < (uintptr_t)image || vtable >= (uintptr_t)(X4P(0x6fa9000))) {
+    if (vtable < (uintptr_t)image || vtable >= (uintptr_t)(X4P(X4_RVA_IMAGE_END))) {
         return 0;
     }
     if (X4R(vtable) == HYB_NAV_KIND) {

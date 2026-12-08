@@ -53,15 +53,14 @@ field entry_vector_capacity  0x48  status=proposed  -- that vector's capacity; 4
 const entry_size  0x70  status=proposed  -- map entry, in blocks {count, next, entries}
 
 class dock_door_state_listener
-pin started  0x116ea70  len=0x14d  status=proposed  -- SHA-256 of slot 570's function
-function started_116ea70  0x116ea70  pin=0  status=proposed  -- slot 570; entry swapped
+pin set_door_entry_state_by_flag  0x116ea70  len=0x14d  status=proposed  -- set door entry state by flag: slot 570 of DockDoorStateListener; Shows a state field write chosen by a flag. What states 1 and 3 mean is not shown.
+function set_door_entry_state_by_flag_116ea70  0x116ea70  pin=0  status=proposed  -- set door entry state by flag: slot 570 of DockDoorStateListener; Shows a state field write chosen by a flag. What states 1 and 3 mean is not shown.
 function finished  0x116eb10  pin=0  status=proposed  -- slot 569; entry swapped
 const started_size  0x14d  status=proposed  -- pinned length
 global vtable  0x2c7ca08  status=verified  -- vtable of U::Animation::DockDoorStateListener
 
 class dock_movement_controller
 pin evaluate  0xd6e810  len=0xf10  status=proposed  -- SHA-256 pin of its first 0xf10 bytes on 9.00
-pin update  0xd6fdf0  len=0x8e3  status=proposed  -- SHA-256 pin of its first 0x8e3 bytes on 9.00
 function evaluate_d6e810  0xd6e810  pin=0  status=audited  -- the dock transform evaluator
 const vectors  0x20  status=proposed  -- vectors 0..3 at +0x20, 4.. at +0x80
 field motion  0x80  status=verified  -- vectors 4.. (poses, initial linear and angular velocity): 8 for dock, 4 for undock
@@ -230,7 +229,7 @@ function on_touch  0x7ce490  pin=0  status=proposed  -- U::Ship vtable slot 539 
 function dock  0x7ced40  pin=0  status=proposed  -- comment only here (code uses PVEHK_DOCKED): the dock a ship is connected to
 function cockpit  0x7cf7c0  pin=0  status=proposed  -- a ship's cockpit (ship +0x410; ship, out); pinned 0x75 bytes
 function dock_arrived  0x7d1c70  pin=0  status=proposed  -- the ship has arrived at its dock (ship); pinned 0x84
-function vfunc836  0x7d4d40  pin=0  status=proposed  -- Ship vfunc836 (call at 0x7d4d7a; purpose unsure); pinned 0x17f
+function query_player_ship_flag  0x7d4d40  pin=0  status=proposed  -- query player ship flag: slot 836 of Ship; Shows a player-ship identity test combined with a bit test. Does not show what the bit means or why the shape filter asks it.
 function action_container  0x7d84d0  pin=0  status=proposed  -- U::Ship's slot 615 (comment only)
 function sound_transmission_from  0x7dca80  pin=0  status=proposed  -- U::Ship vfunc 790 (sound transmission); pinned, 0x3b bytes
 function sound_transmission_to  0x7dcac0  pin=0  status=proposed  -- U::Ship vfunc 791 (sound transmission); pinned, 0x3b bytes
@@ -282,13 +281,13 @@ site stop_travel_post_stopped_call  0x6d9473  kind=call  target=0x99a3f0  status
 const undock_player_ship_raise_undock_chunk  0x72ffdc  status=proposed  -- UndockPlayerShip's core: lea 'playerUndock' ... call raise (pinned 0x33)
 const undock_player_ship_raise_site  0x73000a  status=proposed  -- (comment)
 const undock_player_ship_return_raise  0x73000f  status=proposed  -- return address of that raise call
-site slot9_call_may_a  0x7cd805  kind=call  target=0x418250  status=proposed  -- Ship slot 9 (its state changes), first call
-site slot9_call_may_b  0x7cd8c5  kind=call  target=0x418250  status=proposed  -- Ship slot 9, second call
-site vslot_94_stop_travel_call  0x7cdf9a  kind=call  target=0x6d9190  status=proposed  -- call the stop in U::Ship vtable slot 94
+site on_state_change_call_container_may_take_ship_first  0x7cd805  kind=call  target=0x418250  status=proposed  -- on state change call container may take ship first: slot 9 of Ship; Callee role as for the walkable module site.
+site on_state_change_call_container_may_take_ship_second  0x7cd8c5  kind=call  target=0x418250  status=proposed  -- on state change call container may take ship second: slot 9 of Ship; As above.
+site stop_travel_mode_for_self_event_call_stop_travel_mode  0x7cdf9a  kind=call  target=0x6d9190  status=proposed  -- stop travel mode for self event call stop travel mode: slot 94 of Ship; Shows the call; callee role from its callers' strings.
 site slot93_call_may  0x7ce1cf  status=audited  -- Ship slot 93
 site on_touch_sound_call  0x7ce9d0  in=on_touch  kind=call  target=0x14e8ec0  status=proposed  -- its "collect_drop" call
 site request_store_call_may  0x7d2d43  kind=call  target=0x418250  status=proposed  -- the scripts' request_store_ship of one ship
-site shape_filter_camera_site  0x7d4d7a  in=vfunc836  status=proposed  -- Ship::vfunc836 (XShapeFilter 0x7d4d40): the player camera's ship is excluded only in cockpit mode
+site shape_filter_camera_site  0x7d4d7a  in=query_player_ship_flag  status=proposed  -- Ship::vfunc836 (XShapeFilter 0x7d4d40): the player camera's ship is excluded only in cockpit mode
 const shape_filter_continue  0x7d4d93  status=proposed  -- continuation in cockpit mode
 const shape_filter_return_false  0x7d4eb5  status=proposed  -- continuation for an external camera: return false
 site wants_bodies_answer_no  0x7d8081  in=wants_bodies  status=proposed  -- xor al, al: slot 876's answer no, a jump target of the stubs (SBODY_FALSE)
@@ -298,13 +297,12 @@ site wants_bodies_player_far_site  0x7d82fb  in=wants_bodies  status=proposed  -
 site wants_bodies_answer_yes  0x7d8301  in=wants_bodies  status=proposed  -- mov al, 1: slot 876's answer yes, a jump target of the stubs (SBODY_TRUE)
 site transmission_from_is_open_call_site  0x7dca8c  in=sound_transmission_from  status=proposed  -- call [rax+0x23d8] in U::Ship vfunc 790; original bytes checked (6)
 site transmission_to_is_open_call_site  0x7dcacc  in=sound_transmission_to  status=proposed  -- call [rax+0x23d8] in U::Ship vfunc 791; original bytes checked (6)
-const navigation_setup_return  0xea4b5e  status=proposed  -- return address of the lazy navigation call inside 0xea4a00
 global string_player_undocked  0x2aeca88  status=verified  -- the string "playerUndocked"
 global string_player_undock  0x2b4b620  status=verified  -- the string "playerUndock"
 site vtable_kill_listener_slot  0x2b7fef8  status=proposed  -- U::Ship (S) vtable slot 8: the KillEvent listener, swapped for death_listener
 global vtable  0x2b84a98  status=verified  -- U::Ship virtual table (slot 723 checked)
 site vtable_touch_slot  0x2b85b70  status=proposed  -- U::Ship vtable slot 539 entry
-global bodies_range_squared_2cbef20  0x2cbef20  status=audited  -- float 6.25e10: (250 km)^2, the constant slot 876 compares with (SBODY_RANGE)
+global physics_body_range_squared  0x2cbef20  status=audited  -- float 6.25e10, (250 km) squared: within it Ship slot 876 wants its physics bodies
 global own_sound_name  0x2f61360  status=verified  -- the name argument of the start
 global own_sound_kind  0x395d024  status=verified  -- the sound list's one entry (read live: set at X4's start)
 
@@ -373,7 +371,8 @@ site vtable_touch_slot  0x2b7e810  status=proposed  -- ShipXS vtable slot 539 en
 
 class undock_movement_controller
 function evaluate  0xd6e150  status=proposed  -- SHA-256 pin of its first 0x294 bytes on 9.00
-function evaluate_d6fdf0  0xd6fdf0  pin=0  status=proposed  -- the undock movement's slot-6 evaluator: the pose at the elapsed time
+pin pose_at_elapsed_time_in_phases  0xd6fdf0  len=0x8e3  status=proposed  -- pose at elapsed time in phases: slot 6 of UndockMovementController; Shows phase based timing. Per phase geometry not decoded.
+function pose_at_elapsed_time_in_phases_d6fdf0  0xd6fdf0  pin=0  status=proposed  -- pose at elapsed time in phases: slot 6 of UndockMovementController; Shows phase based timing. Per phase geometry not decoded.
 field traffic_level  0xc0  status=audited  -- the traffic level (container +0xa10; 3 for the player's ship): a key into the dock timing table
 field vertical_launch  0xc4  status=audited  -- 1 for a vertical launch (the bay-frame direction's abs(y) > 0.5): the timing table's second key
 const evaluate_size  0x294  status=proposed  -- pinned bytes of undock_movement_controller_evaluate

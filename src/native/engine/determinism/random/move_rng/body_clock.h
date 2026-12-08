@@ -6,7 +6,7 @@
  * animation. Its three questions to the character animation system (still active, remaining time, elapsed
  * time) go through wrappers that pass through and row each answer while an NPC's Move runs on the
  * simulation thread. Two clients' rows of one person and tick tell whether the answers part. */
-#define BCLK_VTABLE 0x2c90ac8u
+#define BCLK_VTABLE X4_RVA_CHARACTER_BASE_CLASS_VTABLE
 #define BCLK_ROWS 262144u
 typedef struct {
     uint64_t tick, id, value;

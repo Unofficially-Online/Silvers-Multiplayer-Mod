@@ -196,11 +196,11 @@ static unsigned char *nmesh_tls_native(void) {
         return NULL;
     }
     unsigned char *block = slots[0];
-    if (!block[X4_OFF_THREAD_STATE_READY]) {
+    if (!block[X4_OFF_THREAD_STATE_INITIALIZED]) {
         ((void (*)(void))(void *)(X4P(NMESH_TLS_INIT)))();
         ++nmesh_tls_inits;
     }
-    return block[X4_OFF_THREAD_STATE_READY] ? block : NULL;
+    return block[X4_OFF_THREAD_STATE_INITIALIZED] ? block : NULL;
 }
 /* IDs waiting in the four sets and the rebuild list (-1 unreadable). */
 static int64_t nmesh_pending(const unsigned char *cache) {

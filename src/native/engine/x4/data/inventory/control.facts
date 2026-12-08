@@ -80,13 +80,13 @@ pin update_vspeed_write  0xd811b7  len=0x1a  in=update  status=proposed  -- pin 
 function step  0xd81340  pin=0x40  status=proposed  -- pin of its first 0x40 bytes sha 8bff03d7d9524cb6...
 function rebase  0xd81b00  status=proposed  -- pin 0x1db bytes sha 36dc0103859be5aa...
 pin withdraw_input_contexts  0xd81ce0  len=0x1de  status=proposed  -- pin 0x1de bytes over withdraw d81ce0 and refresh d81d20 (sha af55f30ec7fe5322...)
-pin pose  0xd81ec0  len=0x46f  status=proposed  -- pin 0x46f bytes sha b1214c17c25e0ce8...
+pin pose_at_time_stored_or_computed  0xd81ec0  len=0x46f  status=proposed  -- pose at time stored or computed: slot 6 of FirstPersonController; Shows the pose output at a time. The computed branch (+0x2e0 set) was not decoded.
 pin copy_camera_base  0xd83220  len=0xfd  status=proposed  -- pin 0xfd bytes sha 53a8b16b72bb867d...
 rva input_range_d7d5c0  0xd7d5c0  status=proposed  -- FP range handler (FP_YAW, FP_PITCH, FP_WALK, FP_STRAFE, MOUSELOOK 7/8)
 rva input_action_d7d690  0xd7d690  status=proposed  -- FP_RUN action handler
 function look  0xd7f0c0  pin=0  status=proposed  -- comment only: the look step
 function refresh_input_contexts  0xd81d20  pin=0  status=proposed  -- (char): request or withdraw FIRST_PERSON and FIRST_PERSON_INTERACTION
-function pose_d81ec0  0xd81ec0  pin=0  status=proposed  -- comment only: FPC vfunc 6, the published pose (store at 0xd82010)
+function pose_at_time_stored_or_computed_d81ec0  0xd81ec0  pin=0  status=proposed  -- pose at time stored or computed: slot 6 of FirstPersonController; Shows the pose output at a time. The computed branch (+0x2e0 set) was not decoded.
 function copy_camera_base_d83220  0xd83220  pin=0  status=proposed  -- copies the universe camera's pose into the FPC's base pose; entry hooked (5 bytes 48 83 ec 28 48 -> jmp)
 const class_first_person_controller  0x16  status=proposed  -- comment only: movement controller class ID
 const floor_size  0x20  status=proposed  -- bytes of the floor words
@@ -106,7 +106,7 @@ field seated  0x2e0  status=verified  -- byte: in its seat (pose held at +0x2b0.
 field floor  0x380  status=verified  -- floor words: component, part, component id, part
 field floor_component_id  0x390  status=audited  -- the ID of the component the person stands on (its floor; +0x398 the floor part)
 field floor_part  0x398  status=audited  -- the part the walker stands on (component +0x390)
-const pose_size  0x46f  status=proposed  -- function size of the FPC pose (pin elsewhere; atlas: 1135 bytes)
+const pose  0x46f  status=proposed  -- function size of the FPC pose (pin elsewhere; atlas: 1135 bytes)
 const first_update_copy_call  0xd7ceaf  status=proposed  -- comment only: call site of 0xd83220 in the FPC's first update (also 0xd813be seated update, 0x9fa1db view switch)
 site look_device_tests  0xd7f2ed  in=look  kind=load  modrm=0x0d  target=0x6cf1560  status=verified  -- 8-byte word 48 8b 0d <disp32> 80 -> eb 51 (jmp d7f340): skip the four device tests; disp relocated per build
 site exact_reciprocal_window_d8168d_site  0xd8168d  in=step  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::FirstPersonController::vfunc33 +0x34d
@@ -482,9 +482,9 @@ function pose  0xe247a0  pin=0x7f  status=proposed  -- SHA-256 pin of its first 
 const pose_size  0x7f  status=proposed  -- pinned bytes of linear_acceleration_controller_pose
 
 class linear_deceleration_controller
-pin pose  0xe27580  len=0xe4  status=proposed  -- SHA-256 pin of its first 0xe4 bytes on 9.00
+pin pose_at_time_decelerating  0xe27580  len=0xe4  status=proposed  -- pose at time decelerating: slot 6 of LinearDecelerationController; Shows the time based pose. The wreck meaning is only from the class name.
 pin get_velocity  0xe288e0  len=0x11e  status=proposed  -- SHA-256 of GetVelocity (reads +0x60, +0x80, +0x90, +0xa0, +0xa8)
-function pose_e27580  0xe27580  pin=0  status=proposed  -- slot 6: a wreck's pose at a time
+function pose_at_time_decelerating_e27580  0xe27580  pin=0  status=proposed  -- pose at time decelerating: slot 6 of LinearDecelerationController; Shows the time based pose. The wreck meaning is only from the class name.
 rva get_velocity_e288e0  0xe288e0  status=proposed  -- LDC vfunc 7 GetVelocity: v * (1 - tau / D); pinned as the layout proof
 function rebase  0xe28a00  pin=0  status=proposed  -- LinearDecelerationController vfunc 34
 rva base_set_transform  0xe83c60  status=proposed  -- LinearDecelerationController vfunc3 at +0xb8 (transform, time)
@@ -586,9 +586,8 @@ global vtable  0x2b7cf68  status=verified  -- the controller MD/AI <shoot> insta
 
 class movement_controller
 pin transform_controller_pose_at_10  0x10ba20  len=0x25  status=proposed  -- SHA-256 pin of its first 0x25 bytes on 9.00
-function transform_controller_pose_at_20  0x46ff70  pin=0x2d  status=proposed  -- SHA-256 pin of its first 0x2d bytes on 9.00
+function pose_constant_stored_transform  0x46ff70  pin=0x2d  status=proposed  -- pose constant stored transform: slot 6 of MovementController; Shows a constant stored transform independent of time.
 slot is_class  3  status=verified  -- controller vtable[3]: is class (FPC 0x16)
-slot pose  6  status=audited  -- a movement controller's pose (vtable +0x30); the same slot as x4_camera_controller_slot_pose
 slot next  20  status=verified  -- controller vtable[20]: the next controller in the chain
 field pose  0x20  status=audited  -- the controller's pose (4 rows of 16 bytes)
 const transform_controller_pose_at_10_size  0x25  status=proposed  -- pinned bytes of transform_controller_pose_at_10
@@ -601,6 +600,7 @@ field owner  0x70  status=audited  -- the component the controller moves
 const pathing_state_bank_size  0x1a0  status=proposed  -- one pathing state bank: +0 position, +0x10/+0x20/+0x30 axes, +0x40..+0x5f velocities
 
 class movement_controller_interface
+slot pose  6  status=audited  -- a movement controller's pose at a time into out (vtable +0x30)
 global vtable  0x2a34970  status=verified  -- its vtable
 global vbase_vtable  0x2a34b00  status=verified  -- virtual base vtable
 
@@ -622,7 +622,7 @@ function clear_owner  0xea9230  status=evidenced  -- pin, whole
 function on_update_engine_parameters  0xea1d70  pin=0  status=audited  -- the UpdateEngineParametersEvent listener (secondary-vtable slot 389)
 function update_engine_parameters  0xea1e80  pin=0  status=proposed  -- OnUpdateEngineParameters, called through a cast
 function refresh_from_pathing_state_ea2a20  0xea2a20  pin=0  status=proposed  -- X4's refresh of a controller from the pathing state (PATH_DET_REFRESH; comment)
-rva ship_navigation_setup_return  0xea4b5e  status=proposed  -- return address of the lazy navigation call inside 0xea4a00 (the hook checks its caller)
+rva constructor_set_owner_return  0xea4b5e  status=proposed  -- return address of the constructor's call of 0xea8cf0 (stores the owner at +0x28)
 function set_velocity  0xea5790  pin=0  status=verified  -- NavigationController::SetVelocity (vfunc 8), pinned 32 bytes
 rva get_velocity  0xea6280  status=proposed  -- the NavigationController base of vfunc7; pinned 0x10
 function get_velocity_impl  0xea6290  pin=0  status=verified  -- the body the vfunc7 base jumps to (our name was get_velocity_body)
@@ -663,7 +663,7 @@ const update_engine_parameters_size  0xb9f  status=proposed  -- function size pi
 field parameters_owner  0xef0  status=proposed  -- parameter block +0xef0: the owning ship again
 const engine_refresh_ship_register  0x4c8bc6  status=proposed  -- the trampoline's mov r8, rsi: the ship is in rsi at the call (from 0xea1e14)
 site refresh_flight_parameters_call_site  0xd8ddde  in=player_controller.bind_throttle_range  kind=call  target=0xea1e80  status=proposed  -- call rel32 to 0xea1e80 (three: 0xd8ddde, 0xea1d9a, 0xea94ac; the ones no other module pins)
-site engine_refresh_draw_call  0xea1e3b  kind=call  target=0x14ddc90  status=verified  -- call Random::FloatRange in OnUpdateEngineParameters (the next refresh's delay)
+site update_engine_parameters_delay_draw_call  0xea1e3b  status=audited  -- the random draw of the delay before the next UpdateEngineParametersEvent
 site update_engine_parameters_ea1e80  0xea1e80  in=update_engine_parameters  status=proposed  -- bytes=48 8b c4 55 53 56 57 41 54 41 55 41 56 41 57; PARAMS_ENTRY prologue copied into thunk 320 (15 bytes)
 site refresh_from_pathing_state_entry_site  0xea2a20  in=refresh_from_pathing_state_ea2a20  status=proposed  -- original bytes of the entry (mov [rsp+0x20],rsi), replaced by jmp rel32 to the stub
 site refresh_from_pathing_state_resume_site  0xea2a25  in=refresh_from_pathing_state_ea2a20  status=proposed  -- where the trampoline jumps back after replaying the 5 bytes (entry + 5)
@@ -754,7 +754,7 @@ slot is_player  16  status=proposed  -- slot 16 (byte 0x80): a player's controll
 slot target  17  status=proposed  -- slot 17 (byte 0x88): the controller's target
 slot target_via  18  status=proposed  -- slot 18 (byte 0x90): the target for the gimbal's turn
 slot aim  21  status=proposed  -- ShootController vtable slot 21 (byte 0xa8): the aim, asked by Weapon::Move at 0x8141c2
-slot at_28  28  status=proposed  -- byte offset 0xe0 = slot 28 (returns true in Mindless)
+slot forward_weapon_ready_query  28  status=proposed  -- forward weapon ready query: slot 28 of PlayerShootController (value is the slot index, byte offset 0xe0); Shows the forwarding and the non-null test. What field +0x2e0 holds is not known.
 slot set_trigger  31  status=proposed  -- byte offset 0xf8 = slot 31: set the trigger
 slot locked  34  status=proposed  -- slot 34 (byte 0x110): locked? (PlayerShootController 0x7e5c00: +0xb8)
 const words  0x28  status=proposed  -- qwords +0x28, +0x40, +0x48, +0x50, +0x58
@@ -801,16 +801,16 @@ global vbtable  0x2a34cf8  status=verified  -- its vbtable
 global vbase_offset  0x2a34cfc  status=verified  -- vbtable +4 (0x48)
 
 class steering_behaviour
-function slot_6  0xecce50  status=proposed  -- SHA-256 pin of its 189 bytes (29a4f53d...)
-pin slot_7  0xeccf10  len=0x266  status=proposed  -- SHA-256 pin of its 614 bytes (b200de08...)
+function reached_by_distance_test  0xecce50  status=proposed  -- reached by distance test: slot 6 of steering behaviours (45 classes share it); Shows a distance within reach predicate. Name of the concept (arrival) is ours.
+pin reached_by_radius_and_heading_test  0xeccf10  len=0x266  status=proposed  -- reached by radius and heading test: slot 7 of steering behaviours (39 classes); Shows a radius plus heading test. The meaning waypoint is ours.
 function generic_steering_arrival  0xeca240  pin=0  status=proposed  -- GenericSteeringBehaviour's arrival helper (comment)
-function slot_7_eccf10  0xeccf10  pin=0  status=proposed  -- vtable slot 7 of 39 steering behaviour classes; pinned whole
+function reached_by_radius_and_heading_test_eccf10  0xeccf10  pin=0  status=proposed  -- reached by radius and heading test: slot 7 of steering behaviours (39 classes); Shows a radius plus heading test. The meaning waypoint is ours.
 function lead_pursuit  0xed1d10  pin=0  status=proposed  -- lead pursuit (comment)
 function run_away_behaviour  0xed76d0  pin=0  status=proposed  -- RunAwayBehaviour (comment)
 function mine_steering_behaviour  0xed7ba0  pin=0  status=proposed  -- MineSteeringBehaviour (comment)
 const state_ranges  0x10  status=proposed  -- per class fields each constructor writes (join_steer_classes), from +0x10
-const slot_6_size  0xbd  status=proposed  -- pinned length, 189 bytes
-const slot_7_size  0x266  status=proposed  -- pinned length, 614 bytes
+const reached_by_distance_test_pinned_size  0xbd  status=proposed  -- reached by distance test pinned size; Number only.
+const reached_by_radius_and_heading_test_pinned_size  0x266  status=proposed  -- reached by radius and heading test pinned size; Number only.
 
 class steering_flight_control_model
 function set_state  0xec5170  status=proposed  -- SHA-256 pin of its first 0x331 bytes on 9.00
@@ -909,7 +909,7 @@ slot vbi_handler_slot_move  8  status=proposed  -- XVbiHandler vtable + 8: slot 
 field vbi_handler_anark_controller  0x10  status=proposed  -- slot 6's object +0x10: the Anark controller
 field message_manager  0x20  status=proposed  -- the UI's message manager
 slot raise_lua_event  64  status=proposed  -- HUDEV_RAISE_SLOT: slot 64 of the CUIController vtable
-slot at_72  72  status=proposed  -- call [rax+0x240]: UI::CUIController vfunc 72 0xb3f7c0 (comment only)
+slot set_soft_target  72  status=proposed  -- set soft target: slot 72 of UI::CUIController (value is the slot index, byte offset 0x240); Shows a soft target set. The return rule is result below 6 means success.
 field first_person  0x6f  status=proposed  -- byte: first-person controls on
 field lock  0x70  status=proposed  -- the UI controller's critical section, entered at the top of Move and left at the bottom
 slot vbi_slot_move  5734651  status=proposed  -- UI::CUIController XVbiHandler vtable 0x2bc07d0 slot 1, swapped; used via pilot_present's PRES_UI_ENTRY (lines 67, 76)

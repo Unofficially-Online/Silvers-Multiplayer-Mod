@@ -10,7 +10,7 @@ static void *tp_camera(void) {
                   *universe;
     void *camera = NULL;
     if (manager) {
-        read_local(manager + 0xb0, &camera, 8);
+        x4_cutscene_manager_read_camera_at(manager, &camera, 8);
     }
     if (!camera) {
         universe = routed ? rc_page + RC_SHADOW : *(unsigned char *volatile *)(X4P(RC_UNIVERSE));

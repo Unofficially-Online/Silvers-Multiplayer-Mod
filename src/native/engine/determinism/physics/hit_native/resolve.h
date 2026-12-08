@@ -149,9 +149,10 @@ static int hitn_world_apply(void *context, const hit_staged *s, const int64_t wo
                       c->forward[2] * bank[4 * (j + 1) + 2]);
     }
     void **tls = *(void ***)((unsigned char *)NtCurrentTeb() + 0x58);
-    volatile uint64_t *word = hitn_word_override ? hitn_word_override
-                              : tls && tls[0]    ? (volatile uint64_t *)((unsigned char *)tls[0] + 0x318)
-                                                 : NULL;
+    volatile uint64_t *word =
+            hitn_word_override ? hitn_word_override
+            : tls && tls[0] ? (volatile uint64_t *)((unsigned char *)tls[0] + X4_OFF_THREAD_STATE_RNG_STATE)
+                            : NULL;
     if (!word) {
         return 0;
     }

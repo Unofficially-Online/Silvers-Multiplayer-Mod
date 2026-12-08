@@ -76,7 +76,7 @@ static int mt_rng_point(mt_pass *p, uint64_t tick) {
         return sync ? mt_fail(p == &mt_region ? "region_thread" : "thread") : 1;
     }
     uint64_t word;
-    if (!read_local(p->slot + 0x318, &word, 8)) {
+    if (!read_local(p->slot + X4_OFF_THREAD_STATE_RNG_STATE, &word, 8)) {
         return sync ? mt_fail(p == &mt_region ? "region_thread_word" : "thread_word") : 1;
     }
     uint64_t from = sync ? p->seed : p->word;

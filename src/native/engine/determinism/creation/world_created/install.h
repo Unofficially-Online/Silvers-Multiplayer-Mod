@@ -8,7 +8,8 @@ static void *created_alloc(size_t bytes);
 static int created_pins(void) {
     return hash_ok(X4P(CREATED_ENTRY), 268,
                    "5ead430da168fdfe1f4dfb0eb328b7dd6b04cf1dc6a5ee56ea3bcfb133916bd2") &&
-           hash_ok(X4P(0xced70), 184, "3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36");
+           hash_ok(X4P(X4_RVA_UNIVERSE_ID_MAP_FIND), 184,
+                   "3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36");
 }
 static int created_swap(uint64_t expected, uint64_t value) {
     DWORD old, ignored;
@@ -129,8 +130,8 @@ static int created_begin_with(world_hash_find_fn find, void *map) {
 }
 #ifndef CREATED_OWN_PLATFORM
 static int created_begin(void) {
-    return created_begin_with((world_hash_find_fn)(X4P(0xced70)),
-                              created_load_armed ? *(void **)(X4P(0x6cf1500)) : NULL);
+    return created_begin_with((world_hash_find_fn)(X4P(X4_RVA_UNIVERSE_ID_MAP_FIND)),
+                              created_load_armed ? *(void **)(X4P(X4_RVA_UNIVERSE_ID_MAP)) : NULL);
 }
 #endif
 static void created_stop(void) {

@@ -30,7 +30,7 @@ static unsigned hitn_slot_of(unsigned char *component) {
             }
         }
         unsigned char *parent = NULL;
-        if (!read_local(component + 0x70, &parent, 8) || parent == component) {
+        if (!x4_component_read_parent_at(component, &parent, 8) || parent == component) {
             return 0;
         }
         component = parent;

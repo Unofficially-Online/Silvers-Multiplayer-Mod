@@ -17,8 +17,9 @@
 /* ---- The site ---- */
 
 #define BRNG_DOMAIN 0x58344c4255494c44ULL /* "X4LBUILD" */
-#define BRNG_SITE 0x42892eu  /* call Random::FloatRange in the build storage's update scheduler */
-#define BRNG_DRAW 0x14ddc90u /* Random::FloatRange(uint64_t *word, float range) */
+/* call Random::FloatRange in the build storage's update scheduler */
+#define BRNG_SITE X4_RVA_CONTAINER_SCHEDULE_BUILD_UPDATE_DRAW_CALL
+#define BRNG_DRAW X4_RVA_RANDOM_FLOAT_RANGE /* Random::FloatRange(uint64_t *word, float range) */
 #define BRNG_SCHEDULER 0x428800u
 #define BRNG_STOP_REASON 152u /* 150 gravidar wide, 151 event RNG */
 typedef float (*brng_draw_fn)(uint64_t *, float);

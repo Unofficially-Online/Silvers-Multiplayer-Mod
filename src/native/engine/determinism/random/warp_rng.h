@@ -35,7 +35,7 @@
  * restore; the constructor's poster attribution is Windows only. */
 #ifndef WR_OWN_PLATFORM
 #define WR_ENTRY 0x2baa8d0u /* U::WarpEvent's Dispatch slot */
-#define WR_DISPATCH 0x9aa290u /* U::WarpEvent::Dispatch */
+#define WR_DISPATCH X4_RVA_WARP_EVENT_DISPATCH /* U::WarpEvent::Dispatch */
 #define WR_DISPATCH_SIZE 0xc8u
 #define WR_DISPATCH_SHA "521c91033742570080476acc3650f7b916bcc7726216f54d0fd152a52abb364a"
 #define WR_PLACE 0x6cf960u /* OnWarpEvent: record check, radius, safe-position call */
@@ -55,7 +55,7 @@
 #define WR_FRAME_BLOCK_SIZE 0x13au
 #define WR_FRAME_BLOCK_SHA "f48bdaeb1ecd3538bde17180fa91a1fab463ac2deac9eaac8bd09a8490897eca"
 /* U::Component::GetTransformRelativeTo (determinism/navigation/path_transforms.h's PTF_GTR) */
-#define WR_GTRT 0x3db8a0u
+#define WR_GTRT X4_RVA_COMPONENT_TRANSFORM_RELATIVE_TO
 #define WR_GTRT_SIZE 0x465u
 #define WR_GTRT_SHA "6e28847e1ab6eb2e206ec564645b32dee94a0fdd2eefe0884bdedad46da1ad90"
 #define WR_GTRT_ADDR (X4P(WR_GTRT))
@@ -108,7 +108,7 @@ typedef struct {
 } wr_watch_t;
 /* GetTransformRelativeTo(a, out, time, b, flag): one C prototype fits both executables' conventions. */
 typedef void *(*wr_gtrt_fn)(void *, void *, double, void *, unsigned char);
-#define WR_PARENT 0x70u /* the live parent (both executables) */
+#define WR_PARENT X4_OFF_COMPONENT_PARENT /* the live parent (both executables) */
 static wr_gtrt_fn wr_gtrt_override; /* tests only */
 static int wr_gtrt_ok; /* GetTransformRelativeTo pinned at arming: the watched dispatch's own/up only then */
 /* rel: the gate poster's GetTransformRelativeTo positions at the construction, on its thread at its time:

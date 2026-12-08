@@ -21,7 +21,6 @@ global vtable  0x2aaa9d8  status=verified  -- vtable of U::BuildProcessor
 
 class build_storage
 function schedule_update  0x428800  pin=0  status=proposed  -- the scheduler (BuildStorage, time): posts UpdateBuildEvent
-site schedule_update_draw_call  0x42892e  kind=call  target=0x14ddc90  status=verified  -- call Random::FloatRange in the build storage's update scheduler
 const schedule_storage_register  0x4c8bc7  status=proposed  -- the trampoline's mov r8, rdi: the storage is in rdi at the call (from 0x428816)
 global vtable  0x2aaca18  status=verified  -- U::BuildStorage vtable (reach 6 km)
 

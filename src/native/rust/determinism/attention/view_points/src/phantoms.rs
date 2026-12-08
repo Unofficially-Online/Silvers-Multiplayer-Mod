@@ -5,7 +5,7 @@ use core::ffi::c_void;
 use core::ptr::null_mut;
 
 use x4::call::{self, RegistryFind};
-use x4::data::{component, registry};
+use x4::data::{component, universe_id, universe_id_map};
 use x4::{bridge, image, mem, os};
 
 use crate::evaluate::zone_of;
@@ -24,11 +24,11 @@ pub fn extra_engine_lookup(saved: u64, runtime: &mut u64) -> *mut c_void {
     if *runtime == 0 {
         return null_mut();
     }
-    let map = match mem::read::<*mut c_void>(image::p(registry::global::MAP.rva)) {
+    let map = match mem::read::<*mut c_void>(image::p(universe_id::global::MAP.rva)) {
         Some(m) if !m.is_null() => m,
         _ => return null_mut(),
     };
-    let find: RegistryFind = call::function(&registry::function::FIND);
+    let find: RegistryFind = call::function(&universe_id_map::function::FIND);
     let object = find(map, *runtime, REGISTRY_BY_RUNTIME);
     if object.is_null() {
         return null_mut();

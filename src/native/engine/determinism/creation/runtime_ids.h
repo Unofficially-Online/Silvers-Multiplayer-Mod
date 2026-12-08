@@ -53,7 +53,7 @@
 
 /* The Linux gate (linux/gate_runtime_ids.h) defines these for its executable, and its own patch. */
 #ifndef RID_OWN_PLATFORM
-#define RID_MAP 0x6cf1500u
+#define RID_MAP X4_RVA_UNIVERSE_ID_MAP
 #define RID_REMOVE_ENTRY 0xcbe70u
 #define RID_REMOVE_THUNK 192u
 #define RID_F_INSERTS 0x38
@@ -112,7 +112,7 @@ typedef uint64_t (*rid_remove_fn)(void *, uint64_t);
 /* the constructor returns here, in AIScriptContext's constructor; rsi = the AI script */
 #define RID_AI_CREATE 0x106321au
 /* the AI script's name, std::string (ai_script_with: the context's +0xd8 is the script) */
-#define RID_AI_NAME 0x10u
+#define RID_AI_NAME X4_OFF_AI_SCRIPT_NAME
 typedef struct {
     uint64_t hash, count;
     uint32_t frames[RID_FRAMES];

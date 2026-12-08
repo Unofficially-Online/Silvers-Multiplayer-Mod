@@ -124,7 +124,7 @@ static int ppass_stage_enter(uint64_t *saved) {
     if (!tls) {
         return 0;
     }
-    if (!ppar_tls_override && !tls[X4_OFF_THREAD_STATE_READY]) {
+    if (!ppar_tls_override && !tls[X4_OFF_THREAD_STATE_INITIALIZED]) {
         ((void (*)(void))(void *)(X4P(PPASS_TLS_INIT)))();
     }
     memcpy(saved, tls + X4_OFF_THREAD_STATE_GAME_TIME, 8);

@@ -29,27 +29,57 @@ static const struct {
     uint32_t site, target;
     uint8_t kind, scope;
 } fa_w_sites[FA_W_SITES] = {
-        {0xbcda62u, 0x4f43d0u, FA_GAS, FA_IN_EXEC},    {0xbcdac7u, 0x4f43d0u, FA_GAS, FA_IN_EXEC},
-        {0x4f55f8u, 0x4f2c10u, FA_WL, FA_IN_GAS},      {0x4f3739u, 0xf1140u, FA_DPS, FA_IN_WL},
-        {0x4f27e0u, 0xf1140u, FA_DPS, FA_IN_DRONES},   {0x4f3f4du, 0xf0260u, FA_ADD, FA_IN_WL},
-        {0x4f3f62u, 0xf0260u, FA_ADD, FA_IN_WL},       {0x4f5232u, 0xf0260u, FA_ADD, FA_IN_GAS},
-        {0x4f5292u, 0xf0260u, FA_ADD, FA_IN_GAS},      {0x4f52f2u, 0xf0260u, FA_ADD, FA_IN_GAS},
-        {0x4f5352u, 0xf0260u, FA_ADD, FA_IN_GAS},      {0x4f53afu, 0xf0260u, FA_ADD, FA_IN_GAS},
-        {0x4f5629u, 0xf0260u, FA_ADD, FA_IN_GAS},      {0x4f56e1u, 0xf0260u, FA_ADD, FA_IN_GAS},
-        {0x4f5764u, 0xf0260u, FA_ADD, FA_IN_GAS},      {0x4f5820u, 0xf0260u, FA_ADD, FA_IN_GAS},
-        {0x4f58bau, 0xf0260u, FA_ADD, FA_IN_GAS},      {0x4f5971u, 0xf0260u, FA_ADD, FA_IN_GAS},
-        {0x4f42fbu, 0xf0260u, FA_ADD, FA_IN_MISSILES}, {0x4f27a0u, 0xf0260u, FA_ADD, FA_IN_DRONES},
-        {0x4f2b49u, 0xf0260u, FA_ADD, FA_IN_DRONES},   {0x4f2e2eu, 0x14ddc90u, FA_RNG, FA_IN_WL},
-        {0x4f2e79u, 0x14ddc90u, FA_RNG, FA_IN_WL},     {0x4f2f96u, 0x14ddc90u, FA_RNG, FA_IN_WL},
-        {0x4f31fau, 0x14ddc90u, FA_RNG, FA_IN_WL},     {0x4f3262u, 0x14ddc90u, FA_RNG, FA_IN_WL},
-        {0x4f32bdu, 0x14ddc90u, FA_RNG, FA_IN_WL},     {0x4f3558u, 0x14ddc90u, FA_RNG, FA_IN_WL},
-        {0x4f3587u, 0x14ddc90u, FA_RNG, FA_IN_WL},     {0x4f2012u, 0x14ddc90u, FA_RNG, FA_IN_DRONES},
-        {0x4f20e3u, 0x14ddc90u, FA_RNG, FA_IN_DRONES}, {0x4f23abu, 0x14ddc90u, FA_RNG, FA_IN_DRONES},
-        {0x4f2499u, 0x14ddc90u, FA_RNG, FA_IN_DRONES}, {0x4f24fbu, 0x14ddc90u, FA_RNG, FA_IN_DRONES},
-        {0x4f2511u, 0x14ddc90u, FA_RNG, FA_IN_DRONES}, {0x4f26a7u, 0x14ddc90u, FA_RNG, FA_IN_DRONES},
-        {0x4f26cdu, 0x14ddc90u, FA_RNG, FA_IN_DRONES}, {0x4f2747u, 0x14ddc90u, FA_RNG, FA_IN_DRONES},
-        {0x4f4b86u, 0x3e1160u, FA_DIST, FA_IN_GAS},    {0x4f4bceu, 0x3e1160u, FA_DIST, FA_IN_GAS},
-        {0x4f4f68u, 0x3e1160u, FA_DIST, FA_IN_GAS},    {0xbceb0fu, 0x5209c0u, FA_APPLY, FA_IN_APPLY},
+        {0xbcda62u, 0x4f43d0u, FA_GAS, FA_IN_EXEC},
+        {0xbcdac7u, 0x4f43d0u, FA_GAS, FA_IN_EXEC},
+        {0x4f55f8u, 0x4f2c10u, FA_WL, FA_IN_GAS},
+        {0x4f3739u, 0xf1140u, FA_DPS, FA_IN_WL},
+        {0x4f27e0u, 0xf1140u, FA_DPS, FA_IN_DRONES},
+        {0x4f3f4du, 0xf0260u, FA_ADD, FA_IN_WL},
+        {0x4f3f62u, 0xf0260u, FA_ADD, FA_IN_WL},
+        {0x4f5232u, 0xf0260u, FA_ADD, FA_IN_GAS},
+        {0x4f5292u, 0xf0260u, FA_ADD, FA_IN_GAS},
+        {0x4f52f2u, 0xf0260u, FA_ADD, FA_IN_GAS},
+        {0x4f5352u, 0xf0260u, FA_ADD, FA_IN_GAS},
+        {0x4f53afu, 0xf0260u, FA_ADD, FA_IN_GAS},
+        {0x4f5629u, 0xf0260u, FA_ADD, FA_IN_GAS},
+        {0x4f56e1u, 0xf0260u, FA_ADD, FA_IN_GAS},
+        {0x4f5764u, 0xf0260u, FA_ADD, FA_IN_GAS},
+        {0x4f5820u, 0xf0260u, FA_ADD, FA_IN_GAS},
+        {0x4f58bau, 0xf0260u, FA_ADD, FA_IN_GAS},
+        {0x4f5971u, 0xf0260u, FA_ADD, FA_IN_GAS},
+        {0x4f42fbu, 0xf0260u, FA_ADD, FA_IN_MISSILES},
+        {0x4f27a0u, 0xf0260u, FA_ADD, FA_IN_DRONES},
+        {0x4f2b49u, 0xf0260u, FA_ADD, FA_IN_DRONES},
+        {X4_RVA_COMBAT_SUM_TURRETS_RANDOM_FLOAT_RANGE_1_SITE, X4_RVA_RANDOM_FLOAT_RANGE, FA_RNG, FA_IN_WL},
+        {X4_RVA_COMBAT_SUM_TURRETS_RANDOM_FLOAT_RANGE_2_SITE, X4_RVA_RANDOM_FLOAT_RANGE, FA_RNG, FA_IN_WL},
+        {X4_RVA_COMBAT_SUM_TURRETS_RANDOM_FLOAT_RANGE_3_SITE, X4_RVA_RANDOM_FLOAT_RANGE, FA_RNG, FA_IN_WL},
+        {X4_RVA_COMBAT_SUM_TURRETS_RANDOM_FLOAT_RANGE_4_SITE, X4_RVA_RANDOM_FLOAT_RANGE, FA_RNG, FA_IN_WL},
+        {X4_RVA_COMBAT_SUM_TURRETS_RANDOM_FLOAT_RANGE_5_SITE, X4_RVA_RANDOM_FLOAT_RANGE, FA_RNG, FA_IN_WL},
+        {X4_RVA_COMBAT_SUM_TURRETS_RANDOM_FLOAT_RANGE_6_SITE, X4_RVA_RANDOM_FLOAT_RANGE, FA_RNG, FA_IN_WL},
+        {X4_RVA_COMBAT_SUM_TURRETS_RANDOM_FLOAT_RANGE_7_SITE, X4_RVA_RANDOM_FLOAT_RANGE, FA_RNG, FA_IN_WL},
+        {X4_RVA_COMBAT_SUM_TURRETS_RANDOM_FLOAT_RANGE_8_SITE, X4_RVA_RANDOM_FLOAT_RANGE, FA_RNG, FA_IN_WL},
+        {X4_RVA_COMBAT_SUM_WEAPONS_RANDOM_FLOAT_RANGE_1_SITE, X4_RVA_RANDOM_FLOAT_RANGE, FA_RNG,
+         FA_IN_DRONES},
+        {X4_RVA_COMBAT_SUM_WEAPONS_RANDOM_FLOAT_RANGE_2_SITE, X4_RVA_RANDOM_FLOAT_RANGE, FA_RNG,
+         FA_IN_DRONES},
+        {X4_RVA_COMBAT_SUM_WEAPONS_RANDOM_FLOAT_RANGE_3_SITE, X4_RVA_RANDOM_FLOAT_RANGE, FA_RNG,
+         FA_IN_DRONES},
+        {X4_RVA_COMBAT_SUM_WEAPONS_RANDOM_FLOAT_RANGE_4_SITE, X4_RVA_RANDOM_FLOAT_RANGE, FA_RNG,
+         FA_IN_DRONES},
+        {X4_RVA_COMBAT_SUM_WEAPONS_RANDOM_FLOAT_RANGE_5_SITE, X4_RVA_RANDOM_FLOAT_RANGE, FA_RNG,
+         FA_IN_DRONES},
+        {X4_RVA_COMBAT_SUM_WEAPONS_RANDOM_FLOAT_RANGE_6_SITE, X4_RVA_RANDOM_FLOAT_RANGE, FA_RNG,
+         FA_IN_DRONES},
+        {X4_RVA_COMBAT_SUM_WEAPONS_RANDOM_FLOAT_RANGE_7_SITE, X4_RVA_RANDOM_FLOAT_RANGE, FA_RNG,
+         FA_IN_DRONES},
+        {X4_RVA_COMBAT_SUM_WEAPONS_RANDOM_FLOAT_RANGE_8_SITE, X4_RVA_RANDOM_FLOAT_RANGE, FA_RNG,
+         FA_IN_DRONES},
+        {X4_RVA_COMBAT_SUM_WEAPONS_RANDOM_FLOAT_RANGE_9_SITE, X4_RVA_RANDOM_FLOAT_RANGE, FA_RNG,
+         FA_IN_DRONES},
+        {0x4f4b86u, 0x3e1160u, FA_DIST, FA_IN_GAS},
+        {0x4f4bceu, 0x3e1160u, FA_DIST, FA_IN_GAS},
+        {0x4f4f68u, 0x3e1160u, FA_DIST, FA_IN_GAS},
+        {0xbceb0fu, 0x5209c0u, FA_APPLY, FA_IN_APPLY},
 };
 #define FA_W_PINS 11u
 static const struct {
@@ -108,14 +138,14 @@ static uint64_t *fa_tls_rng(void) {
         return fa_test_rng;
     }
     void **slots = *(void ***)((unsigned char *)NtCurrentTeb() + 0x58);
-    return slots && slots[0] ? (uint64_t *)((unsigned char *)slots[0] + 0x318) : NULL;
+    return slots && slots[0] ? (uint64_t *)((unsigned char *)slots[0] + X4_OFF_THREAD_STATE_RNG_STATE) : NULL;
 }
 static double *fa_tls_time(void) {
     if (fa_test_time) {
         return fa_test_time;
     }
     void **slots = *(void ***)((unsigned char *)NtCurrentTeb() + 0x58);
-    return slots && slots[0] ? (double *)((unsigned char *)slots[0] + 0x300) : NULL;
+    return slots && slots[0] ? (double *)((unsigned char *)slots[0] + X4_OFF_THREAD_STATE_GAME_TIME) : NULL;
 }
 
 /* ---- Helpers ---- */
@@ -479,7 +509,7 @@ static int fa_arm(uint64_t first, uint64_t last) {
     fa_native_wl = (fa_w19_fn)(void *)(X4P(0x4f2c10u));
     fa_native_dps = (fa_w4_fn)(void *)(X4P(0xf1140u));
     fa_native_add = (fa_w2_fn)(void *)(X4P(0xf0260u));
-    fa_native_rng = (fa_wrng_fn)(void *)(X4P(0x14ddc90u));
+    fa_native_rng = (fa_wrng_fn)(void *)(X4P(X4_RVA_RANDOM_FLOAT_RANGE));
     fa_native_dist = (fa_wdist_fn)(void *)(X4P(0x3e1160u));
     fa_native_apply = (fa_w6_fn)(void *)(X4P(0x5209c0u));
     fa_installed = 1;

@@ -4,11 +4,12 @@
  * X4's conditions, on the stride's ticks. A pass that began while the byte was held is counted and loud. */
 
 /* the stores' pass has work (set once, some frames after the world's start) */
-#define MT_REGION_WORK 0xf8u
-#define MT_REGION_REMOVALS 0xfcu /* regions to take out */
-#define MT_REGION_SUSPENDED 0x144u /* counted up and down by the world's load and teardown */
-#define MT_REGION_PARKED 0x158u /* the thread waits for its wake event */
-#define MT_REGION_WAKE 0x160u
+#define MT_REGION_WORK X4_OFF_REGION_MANAGER_STORE_PASS_ARMED
+#define MT_REGION_REMOVALS X4_OFF_REGION_MANAGER_DELETIONS_PENDING /* regions to take out */
+/* counted up and down by the world's load and teardown */
+#define MT_REGION_SUSPENDED X4_OFF_REGION_MANAGER_SUSPENDED
+#define MT_REGION_PARKED X4_OFF_REGION_MANAGER_PARKED /* the thread waits for its wake event */
+#define MT_REGION_WAKE X4_OFF_REGION_MANAGER_WAKE_EVENT
 static int mt_region_own;
 static uint64_t mt_region_starts, mt_region_outside, mt_region_outside_tick;
 /* tests only: after the wake, in place of the region thread */

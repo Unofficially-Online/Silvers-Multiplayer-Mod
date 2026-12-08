@@ -378,7 +378,7 @@ site get_production_module_data_update_call  0x28c974  kind=call  target=0x41a91
 
 class map
 function order_queue_display  0xded080  pin=0  status=proposed  -- the map's display of a ship's order queue (comment)
-function build_plot_placement_map_slot61  0xe03190  pin=0  status=proposed  -- BuildPlotPlacementMapBehavior vfunc 61 (comment)
+function apply_build_plot_placement  0xe03190  pin=0  status=proposed  -- apply build plot placement; It is a helper, not slot 61 itself.
 const guidance_route_call_first  0xde4834  status=proposed  -- the map's call of the guidance route (in 0xde4310)
 const guidance_route_call_second  0xde486f  status=proposed  -- the map's second call
 const guidance_route_call_third  0xde48b1  status=proposed  -- the map's third call
@@ -575,8 +575,8 @@ const loadout_ammo_size  0x10  status=proposed  -- UILoadout2's ammo entry (stat
 class ui_camera_bridge
 function place  0x9784f0  pin=0  status=proposed  -- bridge slot 2: the UI camera's place
 function turn  0x978750  pin=0  status=proposed  -- bridge slot 3: the UI camera's turn
-slot at_2  2  status=verified  -- takes every head and shake link off the UI camera (comment only)
-slot at_3  3  status=verified  -- takes every head and shake link off the UI camera (comment only)
+slot get_position_without_link_offsets  2  status=verified  -- get position without link offsets: slot 2 of U::Camera::UICameraBridge (value is the slot index); Shows the position-like vector with link offsets subtracted. Which links (head, shake) from our note.
+slot get_rotation_without_link_offsets  3  status=verified  -- get rotation without link offsets: slot 3 of U::Camera::UICameraBridge (value is the slot index); Rotation meaning is a guess from the negated component.
 const place_pose_return  0x978699  status=proposed  -- return address of the place function's call of a link's slot 49; 8 bytes before it pinned
 const turn_pose_return  0x9789ed  status=proposed  -- return address of the turn function's call of a link's slot 49; 8 bytes before it pinned
 global vtable  0x2bae138  status=verified  -- U::Camera::UICameraBridge virtual table

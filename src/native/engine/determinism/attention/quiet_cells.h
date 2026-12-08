@@ -181,8 +181,9 @@ static int qc_list(qc_region_t *r, int32_t level_unused) {
     r->first = qc_cache.fields;
     r->count = 0;
     EnterCriticalSection(lock);
-    unsigned char *const *const begin = *(unsigned char *const *const *)(r->region + 0x288),
-                                *const *const end = *(unsigned char *const *const *)(r->region + 0x290);
+    unsigned char *const *const begin = *(unsigned char *const *const *)(r->region + X4_OFF_REGION_FIELDS),
+                                *const *const end = *(
+                                        unsigned char *const *const *)(r->region + X4_OFF_REGION_FIELDS_END);
     const size_t n = begin && end > begin ? (size_t)(end - begin) : 0;
     if (n > QC_FIELDS - qc_cache.fields) {
         LeaveCriticalSection(lock);
