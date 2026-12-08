@@ -125,9 +125,10 @@ static int dks_in(unsigned k, const unsigned char *ship) {
 static int dks_on_pad(unsigned k, const unsigned char *ship) {
     unsigned char *fpc = dks_fpc(k), *bay = NULL, *area = NULL, flags = 0;
     uint64_t id = 0;
-    return fpc && read_local(ship + 0x70, &bay, 8) && bay && read_local(fpc + DKS_FPC_AREA_ID, &id, 8) &&
-           id && id == dks_id(bay) && read_local(fpc + DKS_FPC_AREA, &area, 8) && area &&
-           read_local(area + DKS_AREA_FLAGS, &flags, 1) && (flags & 0x10);
+    return fpc && x4_component_read_parent_at(ship, &bay, 8) && bay &&
+           read_local(fpc + DKS_FPC_AREA_ID, &id, 8) && id && id == dks_id(bay) &&
+           read_local(fpc + DKS_FPC_AREA, &area, 8) && area && read_local(area + DKS_AREA_FLAGS, &flags, 1) &&
+           (flags & 0x10);
 }
 /* The ship player k flew last. */
 static int dks_flew(unsigned k, uint64_t ship) {

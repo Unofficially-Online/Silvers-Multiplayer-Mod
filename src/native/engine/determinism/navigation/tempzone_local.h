@@ -47,7 +47,7 @@
 #define TZL_FIND_SIZE 0x1ebu
 #define TZL_FIND_SHA "53cc4c1a65844791e9e04f9fa0f71514601ed48f308fb97d3053141753de17d6"
 #define TZL_FIND_STAMP_RET 0x785abfu /* its call of the stamp returns here */
-#define TZL_STAMP 0x8439d0u /* the zone reference table: a zone's use, time = now */
+#define TZL_STAMP X4_RVA_ZONE_REGISTRY_TOUCH /* the zone reference table: a zone's use, time = now */
 #define TZL_STAMP_SIZE 0xe5u
 #define TZL_STAMP_SHA "beb9456dc0f87efc8dab9374bb0001f5e64ec121b20d15c39b472f2cbddef950"
 /* the map's order display, the route search and the build placement (counted apart) */

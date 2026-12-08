@@ -90,10 +90,10 @@ static uint64_t pstamp_us(LARGE_INTEGER from) {
 static int pstamp_kind(const unsigned char *c, double now, uint32_t bank) {
     double held, eta;
     uint64_t pending;
-    if (*(const volatile uint32_t *)(c + 0xc8) == bank) {
+    if (*(const volatile uint32_t *)(c + X4_OFF_NAVIGATION_CONTROLLER_REFRESHED_BANK) == bank) {
         return PSTAMP_CURRENT;
     }
-    memcpy(&held, c + 0xc0, 8);
+    memcpy(&held, c + X4_OFF_NAVIGATION_CONTROLLER_REFRESH_TIME, 8);
     if (!(now > held)) {
         return PSTAMP_STALE;
     }
@@ -208,7 +208,7 @@ static int pstamp_plain(path_det_sync_fn sync, unsigned char *tls, const volatil
                 if (i + 16 < pstamp_count) {
                     unsigned char *ahead = path_det_items[i + 16].controller;
                     __builtin_prefetch(ahead);
-                    __builtin_prefetch(ahead + 0xc0, 1);
+                    __builtin_prefetch(ahead + X4_OFF_NAVIGATION_CONTROLLER_REFRESH_TIME, 1);
                 }
                 if (i + 8 < pstamp_count) {
                     unsigned char *ahead = path_det_items[i + 8].controller;
@@ -232,8 +232,8 @@ static int pstamp_plain(path_det_sync_fn sync, unsigned char *tls, const volatil
                 uint64_t when = now_word;
                 uint32_t relation = 0;
                 if (kind == PSTAMP_PLAIN) {
-                    memcpy(c + 0xc0, &now_word, 8);
-                    *(volatile uint32_t *)(c + 0xc8) = bank;
+                    memcpy(c + X4_OFF_NAVIGATION_CONTROLLER_REFRESH_TIME, &now_word, 8);
+                    *(volatile uint32_t *)(c + X4_OFF_NAVIGATION_CONTROLLER_REFRESHED_BANK) = bank;
                     ++stamped;
                     ++plain;
                 } else if (kind == PSTAMP_EVENT) {
@@ -241,16 +241,17 @@ static int pstamp_plain(path_det_sync_fn sync, unsigned char *tls, const volatil
                     ++stamped;
                 } /* X4's refresh stores these two */
                 else if (kind == PSTAMP_CURRENT) {
-                    memcpy(&when, c + 0xc0, 8);
+                    memcpy(&when, c + X4_OFF_NAVIGATION_CONTROLLER_REFRESH_TIME, 8);
                     if (path_det_restamp && when != now_word) {
-                        memcpy(c + 0xc0, &now_word, 8);
+                        memcpy(c + X4_OFF_NAVIGATION_CONTROLLER_REFRESH_TIME, &now_word, 8);
                         when = now_word;
                         ++restamped;
                     }
                     ++current;
                 } else {
-                    memcpy(&when, c + 0xc0, 8);
-                    const uint32_t cursor = *(volatile uint32_t *)(c + 0xc8);
+                    memcpy(&when, c + X4_OFF_NAVIGATION_CONTROLLER_REFRESH_TIME, 8);
+                    const uint32_t cursor =
+                            *(volatile uint32_t *)(c + X4_OFF_NAVIGATION_CONTROLLER_REFRESHED_BANK);
                     relation = cursor == 2 ? 2 : 1;
                     ++stale;
                 }
@@ -347,8 +348,9 @@ static int pstamp_rest(path_det_refresh_fn refresh, path_det_sync_fn sync, unsig
                 unsigned char *c = pstamp_late[i];
                 double when;
                 refresh(c);
-                memcpy(&when, c + 0xc0, 8);
-                if (when != now || *(volatile uint32_t *)(c + 0xc8) != pstamp_bank) {
+                memcpy(&when, c + X4_OFF_NAVIGATION_CONTROLLER_REFRESH_TIME, 8);
+                if (when != now ||
+                    *(volatile uint32_t *)(c + X4_OFF_NAVIGATION_CONTROLLER_REFRESHED_BANK) != pstamp_bank) {
                     ++pstamp_unexpected;
                 }
             }

@@ -19,7 +19,8 @@
 #define PTF_CONTROLLER X4_OFF_POSITIONAL_MOVEMENT_CONTROLLER
 #define PTF_CLASS_SLOT 0x11e8u /* IsOfClass(int) */
 #define PTF_CLASS_OBJECT 0x49 /* the class 0xf231e0 stops at: an object with a controller */
-#define PTF_PUBLISHED_BANK 0x38f4eb4u /* the bank index a thread without a view reads */
+/* the bank index a thread without a view reads */
+#define PTF_PUBLISHED_BANK X4_RVA_COMPONENT_VIEW_CACHE_INDEX
 #define PTF_PUBLISHED_PARENT 0xe0u /* + bank * 0x80: the published parent */
 #define PTF_BANK_INDEX 0x38f4ee4u /* g_PathingStateBufferIndex: the read bank */
 typedef void *(*ptf_hier_fn)(void *, float *, void *, uint64_t);

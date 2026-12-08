@@ -133,9 +133,9 @@ static int spline_join_core(void *model, unsigned timeout, spline_front_t *f, in
     }
     void *worker, *vtable;
     unsigned char running;
-    if (!read_local(X4P(0x6cf29c0), &worker, 8) || !worker || !read_local(worker, &vtable, 8) ||
-        vtable != X4P(0x2c68f98) || !read_local((unsigned char *)worker + 0x58, &running, 1) ||
-        running != 1) {
+    if (!read_local(X4P(X4_RVA_SPLINE_CALCULATOR_WORKER), &worker, 8) || !worker ||
+        !read_local(worker, &vtable, 8) || vtable != X4P(X4_RVA_SPLINE_CALCULATOR_WORKER_VTABLE) ||
+        !x4_spline_calculator_read_worker_running_at((unsigned char *)worker, &running, 1) || running != 1) {
         return 0;
     }
     *waited = 1;
@@ -170,8 +170,9 @@ static int spline_join_pending(spline_sample *s, void *model, unsigned timeout) 
 
 static int spline_state(void *model, void *agent, uint32_t values[4]) {
     void *vtable, *owner;
-    if (!read_local(model, &vtable, 8) || vtable != X4P(SPLINE_ENTRY) - 0x70 ||
-        !read_local((unsigned char *)model + 0x10, &owner, 8) || owner != agent ||
+    if (!read_local(model, &vtable, 8) ||
+        vtable != X4P(SPLINE_ENTRY) - X4_SPLINE_FLIGHT_CONTROL_MODEL_UPDATE_SLOT_OFFSET ||
+        !x4_flight_control_model_read_agent_at((unsigned char *)model, &owner, 8) || owner != agent ||
         !read_local((unsigned char *)model + 0xd0, values, 16)) {
         return 0;
     }
@@ -202,7 +203,7 @@ static void spline_observe(flight_fn original, spline_sample *s, void *self, voi
     memcpy(&s->time, &time, 8);
     if (!read_local(self, s->model[0], sizeof(s->model[0])) ||
         !read_local(slot, s->slot[0], sizeof(s->slot[0])) ||
-        !read_local((unsigned char *)agent + 0x340, s->params, sizeof(s->params)) ||
+        !x4_navigation_agent_read_limits_at((unsigned char *)agent, s->params, sizeof(s->params)) ||
         !spline_pending(s, self, 0)) {
         InterlockedIncrement64((volatile LONG64 *)&spline_failures);
     }
@@ -211,7 +212,7 @@ static void spline_observe(flight_fn original, spline_sample *s, void *self, voi
     }
     if (spline_refresh) {
         /* Fresh obstacle geometry; contact membership and avoidance stay X4's. */
-        *(double *)((unsigned char *)self + 0x108) = -1.0;
+        *(double *)((unsigned char *)self + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_OBSTACLES_TIME) = -1.0;
         InterlockedIncrement64((volatile LONG64 *)&spline_refreshes);
     }
     original(self, slot, dt, time, (unsigned char)s->applied_cheap, player);
@@ -258,16 +259,18 @@ static void spline_other(flight_fn original, void *self, void *slot, float dt, d
 static void spline_update(void *self, void *slot, float dt, double time, unsigned char cheap,
                           unsigned char player) {
     void *registry_agent;
-    if (registry_is_observing() && read_local((unsigned char *)self + 0x10, &registry_agent, 8)) {
-        registry_observe_owner(registry_agent, 0xef0, REGISTRY_SPLINE);
+    if (registry_is_observing() &&
+        x4_flight_control_model_read_agent_at((unsigned char *)self, &registry_agent, 8)) {
+        registry_observe_owner(registry_agent, X4_OFF_NAVIGATION_AGENT_COMPONENT, REGISTRY_SPLINE);
     }
     flight_fn original = (flight_fn)(X4P(SPLINE_UPDATE));
     void *agent = NULL, *model = NULL;
     int gated = stats.active && boot_phase == 3;
-    if (gated && read_local((unsigned char *)self + 0x10, &agent, 8)) {
+    if (gated && x4_flight_control_model_read_agent_at((unsigned char *)self, &agent, 8)) {
         for (unsigned i = 0; i < ACTOR_CAPACITY; i++) {
             if (agent_samples[i].agent == agent && agent_identity(i, agent)) {
-                if (!read_local((unsigned char *)agent + 0xf10, &model, 8) || model != self) {
+                if (!x4_navigation_agent_read_flight_model_at((unsigned char *)agent, &model, 8) ||
+                    model != self) {
                     InterlockedIncrement64((volatile LONG64 *)&spline_failures);
                     break;
                 }

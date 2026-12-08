@@ -107,7 +107,8 @@ static int lua_nav_probes(lua_State *L) {
     if (!stats.active || GetCurrentThreadId() != ui_thread || !actor_number_is_ship(actor) ||
         !(object = actor_components[(unsigned)actor - 1]) || !read_local(object + 8, &id, 8) ||
         id != actor_ids[(unsigned)actor - 1] || !read_local(object + 0x200, &controller, 8) || !controller ||
-        !read_local(controller + 0x40, &agent, 8) || !agent || !read_local(X4P(0x38f4ee4), &index, 4) ||
+        !read_local(controller + 0x40, &agent, 8) || !agent ||
+        !read_local(X4P(X4_RVA_PATHING_MANAGER_STATE_BUFFER_INDEX_READ), &index, 4) ||
         !read_local(agent + 0x6e0, ranges, sizeof(ranges)) ||
         !read_local(agent + 0x730, banks, sizeof(banks))) {
         p_lua_pushnil(L);

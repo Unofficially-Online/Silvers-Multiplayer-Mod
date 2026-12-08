@@ -86,7 +86,7 @@ static unsigned char *noct_tls_block(void) {
 }
 /* The engine's release of a reference taken by 0x86fc70 (count +0x40, state +0x44, holder +0x38). */
 static void noct_object_release(unsigned char *object) {
-    if (InterlockedDecrement((volatile LONG *)(object + 0x40))) {
+    if (InterlockedDecrement((volatile LONG *)(object + X4_OFF_COMPONENT_REFERENCE_COUNT))) {
         return;
     }
     if (InterlockedCompareExchange((volatile LONG *)(object + X4_OFF_COMPONENT_REFERENCE_STATE), 3, 2) == 2) {
@@ -213,7 +213,8 @@ static void noct_slot1_with(noct_slot1_fn original, noct_append_fn append, unsig
     }
     unsigned char *object = NULL;
     uint64_t id = 0;
-    if (!created_read(builder + 0x10, &object, 8) || !object || !created_read(object + 8, &id, 8) || !id) {
+    if (!created_read(builder + X4_OFF_OBJECT_NAV_OCTREE_BUILDER_OBJECT, &object, 8) || !object ||
+        !created_read(object + 8, &id, 8) || !id) {
         ++noct_snap_live;
         original(builder);
         return;
@@ -224,17 +225,17 @@ static void noct_slot1_with(noct_slot1_fn original, noct_append_fn append, unsig
         noct_snap *e = noct_snap_find(key);
         int state = e ? e->state : NOCT_S_FREE;
         if (state == NOCT_S_CAPTURED) {
-            memcpy(builder + 0x20, e->box, sizeof(e->box));
+            memcpy(builder + X4_OFF_OBJECT_NAV_OCTREE_BUILDER_BOUNDS, e->box, sizeof(e->box));
             for (uint32_t i = 0; i < e->count; i++) {
                 unsigned char *entry = e->parts + (size_t)i * NOCT_SNAP_ENTRY, *end = NULL, *cap = NULL;
-                memcpy(&end, builder + 0x190, 8);
-                memcpy(&cap, builder + 0x198, 8);
+                memcpy(&end, builder + X4_OFF_OBJECT_NAV_OCTREE_BUILDER_PARTS_END, 8);
+                memcpy(&cap, builder + X4_OFF_OBJECT_NAV_OCTREE_BUILDER_PARTS_CAPACITY, 8);
                 if (end != cap) {
                     memcpy(end, entry, NOCT_SNAP_ENTRY);
                     end += NOCT_SNAP_ENTRY;
-                    memcpy(builder + 0x190, &end, 8);
+                    memcpy(builder + X4_OFF_OBJECT_NAV_OCTREE_BUILDER_PARTS_END, &end, 8);
                 } else {
-                    append(builder + 0x188, end, entry, entry + 0x10);
+                    append(builder + X4_OFF_OBJECT_NAV_OCTREE_BUILDER_PARTS, end, entry, entry + 0x10);
                 }
             }
             ++noct_snap_used;

@@ -20,7 +20,7 @@
 #define NOCT_REPORT_BITS 128u
 #define NOCT_LOOK_FRAME 512u /* distinct lookup rows per frame */
 #define NOCT_SNAPS 16384u /* power of two */
-#define NOCT_SNAP_ENTRY 0x50u
+#define NOCT_SNAP_ENTRY X4_OBJECT_NAV_OCTREE_BUILDER_PART_SIZE
 #define NOCT_SNAP_PARTS 65536u /* parts one scratch collection may hold (never grown) */
 #define NOCT_BUILDER_SIZE 0x1a0u
 #define NOCT_LOOK_RING 16384u
@@ -157,8 +157,11 @@ static noct_look noct_look_frame[NOCT_LOOK_FRAME], noct_look_ring[NOCT_LOOK_RING
 static unsigned noct_look_frame_count;
 static volatile LONG64 noct_looks;
 static uint64_t noct_look_overflow;
-static const unsigned noct_look_returns[9] = {0x446a90u, 0x53f12eu, 0x53fcffu, 0x75b0e0u, 0x7450d8u,
-                                              0x74525au, 0x753515u, 0x784696u, 0};
+static const unsigned noct_look_returns[9] = {0x446a90u, X4_DOCKING_BAY_CALL_OCTREE_LOOKUP_A_RETURN,
+                                              0x53fcffu, X4_POSITIONAL_SLOT891_CALL_OCTREE_LOOKUP_RETURN,
+                                              0x7450d8u, 0x74525au,
+                                              0x753515u, 0x784696u,
+                                              0};
 static const char *const noct_look_sites[10] = {"446a8b", "53f129", "53fcfa", "75b0db", "7450d3",
                                                 "745255", "753510", "784691", "tail",   "other"};
 static const char *const noct_look_results[4] = {"miss", "hidden", "visible", "invalidated"};

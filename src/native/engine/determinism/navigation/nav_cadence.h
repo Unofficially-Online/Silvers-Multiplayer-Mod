@@ -33,8 +33,8 @@
 
 /* ---- X4 facts and the four branch sites ---- */
 
-#define NAV_F_OWNER 0x28
-#define NAV_F_PROBE 0x48
+#define NAV_F_OWNER X4_OFF_NAVIGATION_CONTROLLER_OWNER
+#define NAV_F_PROBE X4_OFF_NAVIGATION_CONTROLLER_PROBE
 #define NAV_CADENCE_SITES 4u
 #define NAV_CADENCE_PIN_A 0xea7866u
 #define NAV_CADENCE_PIN_A_SIZE 0x147u
@@ -455,19 +455,19 @@ static void nav_cadence_fixture_state(const unsigned char *controller, const nav
     unsigned char *agent = NULL, *behaviour = NULL, *vt = NULL, flags[2];
     out->behaviour = 0xffffffffu;
     out->avoid = 0xff;
-    if (read_local(controller + 0x40, &agent, 8) && agent) {
+    if (x4_navigation_controller_read_agent_at(controller, &agent, 8) && agent) {
         if (read_local(agent + 0xf5c, flags, 2)) {
             out->avoid = (unsigned char)((flags[0] ? 1 : 0) | (flags[1] ? 2 : 0));
         }
         if (x4_navigation_agent_read_flight_model_at(agent, &behaviour, 8)) {
             if (!behaviour) {
                 out->behaviour = 0;
-            } else if (read_local(behaviour, &vt, 8) && vt >= image && vt < X4P(0x6fa9000)) {
+            } else if (read_local(behaviour, &vt, 8) && vt >= image && vt < X4P(X4_RVA_IMAGE_END)) {
                 out->behaviour = (uint32_t)(X4R(vt));
             }
         }
     }
-    if (!read_local(controller + 0x28, &ship, 8) || !ship) {
+    if (!x4_navigation_controller_read_owner_at(controller, &ship, 8) || !ship) {
         out->body = out->zone_scene = 3;
         return;
     }
@@ -489,7 +489,7 @@ static void nav_cadence_fixture_state(const unsigned char *controller, const nav
             !read_local((unsigned char *)vtable + 0x11e8, &is_a, 8) || !is_a) {
             break;
         }
-        if (is_a(p, 0x6d)) {
+        if (is_a(p, X4_ZONE_CLASS_ZONE)) {
             if (read_local((unsigned char *)vtable + 0x1d78, &get_scene, 8) && get_scene) {
                 out->zone_scene = nav_cadence_scene_role(get_scene(p));
             }
@@ -530,8 +530,9 @@ static void nav_cadence_fixture_row(const void *controller, const nav_cadence_sa
 static void nav_cadence_watch_row(const void *controller, const nav_cadence_sample *a) {
     unsigned char *ship = NULL;
     uint64_t runtime = 0, saved;
-    if (!nav_cadence_watch_count || !read_local((const unsigned char *)controller + 0x28, &ship, 8) ||
-        !ship || !read_local(ship + 8, &runtime, 8) || !(saved = world_identity_lookup(runtime))) {
+    if (!nav_cadence_watch_count ||
+        !x4_navigation_controller_read_owner_at((const unsigned char *)controller, &ship, 8) || !ship ||
+        !read_local(ship + 8, &runtime, 8) || !(saved = world_identity_lookup(runtime))) {
         return;
     }
     for (unsigned i = 0; i < nav_cadence_watch_count; i++) {

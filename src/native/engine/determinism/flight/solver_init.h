@@ -37,8 +37,8 @@
 /* ---- X4 facts ---- */
 
 #define SINIT_SOLVER 0xd47ac0u
-#define SINIT_SOLVER_BYTES 0x18f60u
-#define SINIT_ALLOCATOR 0x14b7140u
+#define SINIT_SOLVER_BYTES X4_MOTION_SOLVER_SIZE
+#define SINIT_ALLOCATOR X4_RVA_MEMORY_ALLOCATE
 
 /* ---- Modes and state ---- */
 
@@ -673,7 +673,7 @@ static int sinit_overlaps(const void *source, size_t bytes) {
         return 0;
     }
     const unsigned char *s = source;
-    if (s + bytes <= image || s >= X4P(0x6fa9000u)) {
+    if (s + bytes <= image || s >= X4P(X4_RVA_IMAGE_END)) {
         return 0;
     }
     const uint32_t hi = (uint32_t)(X4R(s) + bytes) + 256u;

@@ -70,7 +70,7 @@ static int ppar_walk_lists(void) {
             ppar_job *j = &ppar_jobs[b];
             unsigned char *batch = j->batch;
             uint64_t members = *(uint64_t *)(batch + 8);
-            unsigned char *sentinel = *(unsigned char **)(batch + 0x10),
+            unsigned char *sentinel = *(unsigned char **)(batch + X4_OFF_PATHING_BATCH_SENTINEL),
                           *node = *(unsigned char **)(batch + X4_OFF_PATHING_BATCH_RESUME_NODE);
             if (!sentinel || members > PPAR_MAX_TASKS || t + members > PPAR_MAX_TASKS) {
                 ok = 0;
@@ -105,7 +105,8 @@ static int ppar_walk_lists(void) {
                 if (node == sentinel) {
                     node = *(unsigned char **)(sentinel + 8);
                 }
-                unsigned char *agent = node ? *(unsigned char **)(node + 0x10) : NULL;
+                unsigned char *agent =
+                        node ? *(unsigned char **)(node + X4_OFF_PATHING_LIST_NODE_AGENT) : NULL;
                 if (!node || node == sentinel || !agent) {
                     ok = 0;
                     ppar_stage = "walk";

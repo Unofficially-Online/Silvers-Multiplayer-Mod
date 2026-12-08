@@ -157,7 +157,9 @@ static int ppar_walk_check(void) {
     __try {
         for (unsigned b = 0; b < ppar_pass_batches && ok; b++) {
             const ppar_job *j = &ppar_jobs[b];
-            unsigned char *batch = j->batch, *sentinel = *(unsigned char **)(batch + 0x10), *node = j->start;
+            unsigned char *batch = j->batch,
+                          *sentinel = *(unsigned char **)(batch + X4_OFF_PATHING_BATCH_SENTINEL),
+                          *node = j->start;
             if (*(uint64_t *)(batch + 8) != j->members) {
                 ok = 0;
                 break;
@@ -171,7 +173,8 @@ static int ppar_walk_check(void) {
                     __builtin_prefetch(
                             k[16].node); /* where the walk is due in 16 steps (6 Dec: the chain's misses, up to 1 ms of 19,800 agents) */
                 }
-                if (node != k->node || *(unsigned char **)(node + 0x10) != k->agent) {
+                if (node != k->node ||
+                    *(unsigned char **)(node + X4_OFF_PATHING_LIST_NODE_AGENT) != k->agent) {
                     ok = 0;
                     break;
                 }

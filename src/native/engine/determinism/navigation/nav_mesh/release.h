@@ -10,7 +10,7 @@ static int nmesh_tile_wanted(const unsigned char *rc) {
     }
     float bmin[3], bmax[3], cs = 0;
     int ts = 0;
-    memcpy(bmin, rc + 0x18, 12);
+    memcpy(bmin, rc + X4_OFF_RECAST_CONFIG_BMIN, 12);
     memcpy(bmax, rc + X4_OFF_RECAST_CONFIG_BMAX, 12);
     memcpy(&ts, rc + 8, 4);
     memcpy(&cs, rc + 0x10, 4);
@@ -105,7 +105,7 @@ static void nmesh_swap_held(void) {
         for (unsigned i = 0; i < nmesh_b.nheld; i++) {
             const nmesh_tile *t = &nmesh_b.tiles_held[i];
             nmesh_tile_remove_call(navmesh, nmesh_tile_ref_call(navmesh, t->x, t->z));
-            if (nmesh_tile_add_call(navmesh, t->data, t->size) & 0x80000000u) {
+            if (nmesh_tile_add_call(navmesh, t->data, t->size) & X4_DETOUR_NAV_MESH_STATUS_FAILURE) {
                 nmesh_free_call(t->data);
                 ++nmesh_tiles_failed;
             } else {

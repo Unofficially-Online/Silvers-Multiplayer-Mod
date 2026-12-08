@@ -25,7 +25,8 @@ static uint64_t nmesh_snap_hash(const unsigned char *list, const unsigned char *
              begin = 0, end = 0;
     memcpy(&begin, list, 8);
     memcpy(&end, list + 8, 8);
-    for (uint64_t at = begin; at && end >= begin && at + 0x90u <= end; at += 0x90u) {
+    for (uint64_t at = begin; at && end >= begin && at + X4_NAV_MESH_GATHER_PART_SIZE <= end;
+         at += X4_NAV_MESH_GATHER_PART_SIZE) {
         const unsigned char *e = (const unsigned char *)(uintptr_t)at;
         h = nmesh_snap_xyz(h, e + 0x10, 4);
         h = nmesh_snap_bytes(h, e + 0x50, 1u);
@@ -105,7 +106,7 @@ static uint32_t nmesh_watch_count(void) {
     if (!l || !read_local(l, &begin, 8) || !read_local(l + 8, &end, 8) || end < begin) {
         return 0;
     }
-    return (uint32_t)((end - begin) / 0x90u);
+    return (uint32_t)((end - begin) / X4_NAV_MESH_GATHER_PART_SIZE);
 }
 static int nmesh_watch_here(void) {
     return nmesh_watch_on && nmesh_watch_thread && nmesh_watch_thread == GetCurrentThreadId();
@@ -168,10 +169,10 @@ static void nmesh_watch_rows(const unsigned char *list) {
         end < begin) {
         return;
     }
-    const uint32_t count = (uint32_t)((end - begin) / 0x90u);
+    const uint32_t count = (uint32_t)((end - begin) / X4_NAV_MESH_GATHER_PART_SIZE);
     unsigned owner = 0;
     for (uint32_t i = 0; i < count; i++) {
-        const unsigned char *e = (const unsigned char *)(uintptr_t)(begin + 0x90u * i);
+        const unsigned char *e = (const unsigned char *)(uintptr_t)(begin + X4_NAV_MESH_GATHER_PART_SIZE * i);
         while (owner + 1 < nmesh_nowners && nmesh_owners[owner + 1].start <= i) {
             ++owner;
         }
@@ -190,18 +191,24 @@ static void nmesh_watch_rows(const unsigned char *list) {
             uintptr_t vt = 0;
             if (c) {
                 read_local(c + 8, &r.owner, 8);
-                if (read_local(c, &vt, 8) && vt >= (uintptr_t)image && vt < (uintptr_t)X4P(0x6fa9000u)) {
+                if (read_local(c, &vt, 8) && vt >= (uintptr_t)image &&
+                    vt < (uintptr_t)X4P(X4_RVA_IMAGE_END)) {
                     r.owner_class = (uint32_t)(X4R(vt));
                 }
             }
             r.link_diff = nmesh_owners[owner].link_diff;
             if (c) {
                 unsigned idx = 0;
-                read_local(X4P(0x38f4eb4u), &idx,
+                read_local(X4P(X4_RVA_COMPONENT_VIEW_CACHE_INDEX), &idx,
                            4); /* g_ComponentViewCacheIndex: the bank the gather walked */
                 uint64_t cb = 0, ce = 0;
-                if (idx < 2 && read_local(c + 0xf0 + idx * 0x80u, &cb, 8) &&
-                    read_local(c + X4_OFF_COMPONENT_CACHED_CHILDREN_END + idx * 0x80u, &ce, 8) && ce >= cb) {
+                if (idx < 2 &&
+                    read_local(c + X4_OFF_COMPONENT_VIEW_CHILDREN + idx * X4_OFF_COMPONENT_VIEW_CACHE_STRIDE,
+                               &cb, 8) &&
+                    read_local(c + X4_OFF_COMPONENT_CACHED_CHILDREN_END +
+                                       idx * X4_OFF_COMPONENT_VIEW_CACHE_STRIDE,
+                               &ce, 8) &&
+                    ce >= cb) {
                     r.children = (uint32_t)((ce - cb) / 8u);
                 }
                 const int live = nmesh_live_children(c);
@@ -229,7 +236,7 @@ static void nmesh_watch_rows(const unsigned char *list) {
             const unsigned char *text = geometry + X4_OFF_GEOMETRY_NAME;
             if (x4_geometry_read_name_size_at(geometry, &size, 8) &&
                 x4_geometry_read_name_capacity_at(geometry, &cap, 8)) {
-                if (cap > 0xf) {
+                if (cap > X4_STD_STRING_INLINE_CAPACITY) {
                     x4_geometry_read_name_at(geometry, &text, 8);
                 }
                 size_t n = size < NMESH_NAME - 1 ? (size_t)size : NMESH_NAME - 1;
@@ -291,7 +298,7 @@ static const struct {
 /* An address in X4's image as its RVA, else 0. */
 static uint32_t nmesh_image_rva(const void *p) {
     const uintptr_t v = (uintptr_t)p;
-    return image && v >= (uintptr_t)image && v < (uintptr_t)X4P(0x6fa9000u) ? (uint32_t)(X4R(v)) : 0;
+    return image && v >= (uintptr_t)image && v < (uintptr_t)X4P(X4_RVA_IMAGE_END) ? (uint32_t)(X4R(v)) : 0;
 }
 /* Every rebuild request (any thread): a NAV_MESH_REQ_ROW, then X4's request through the trampoline. */
 static void nmesh_req_hook(void *owner, void *box, void *rsi, void *r15) {

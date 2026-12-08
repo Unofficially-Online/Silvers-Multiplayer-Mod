@@ -64,7 +64,7 @@
 #define TZ_ACTIVE 0x69ed50u /* zone active in the thread's view */
 #define TZ_ACTIVE_SIZE 0x69u
 #define TZ_ACTIVE_SHA "f5655dbf71cf8cd3e6934a4d256dcdc2736f4dce4cfa1fe775c14e0783affd90"
-#define TZ_RELEASE 0x96940u /* release a reference held in *ref */
+#define TZ_RELEASE X4_RVA_COMPONENT_RELEASE_REF /* release a reference held in *ref */
 #define TZ_RELEASE_SIZE 0x3bu
 #define TZ_RELEASE_SHA "3feb054a27005972334deb6bf6ed8b88fb1f79be0753a317af894752550e82b7"
 #define TZ_PATH_BLOCK 0xe91051u /* Agent_UpdatePathing: slot test, create=1, store, create=0 */
@@ -79,7 +79,8 @@
 #define TZ_FLAG X4_RVA_ZONE_TEMP_PENDING_FLAG
 #define TZ_ZONE X4_RVA_ZONE_TEMP_PENDING_ZONE
 #define TZ_LOCK X4_RVA_ZONE_TEMP_PENDING_LOCK
-#define TZ_VIEW 0x38f4eb4u /* g_ComponentViewCacheIndex: the published view the jobs read */
+/* g_ComponentViewCacheIndex: the published view the jobs read */
+#define TZ_VIEW X4_RVA_COMPONENT_VIEW_CACHE_INDEX
 #define TZ_PATH_CREATE 0xe910a6u /* return addresses of the four request calls */
 #define TZ_PATH_FIND 0xe91241u
 #define TZ_SWITCH_CREATE 0xe890a6u
@@ -334,17 +335,17 @@ static void tz_context_enter(tz_context_t *s, unsigned char *tls, uint64_t seed)
     s->seed = s->exit = seed;
     s->time = s->word = 0;
     if (tls) {
-        memcpy(&s->time, tls + 0x300, 8);
-        memcpy(&s->word, tls + 0x318, 8);
-        memcpy(tls + 0x300, &zero, 8);
-        memcpy(tls + 0x318, &seed, 8);
+        memcpy(&s->time, tls + X4_OFF_THREAD_STATE_GAME_TIME, 8);
+        memcpy(&s->word, tls + X4_OFF_THREAD_STATE_RNG_STATE, 8);
+        memcpy(tls + X4_OFF_THREAD_STATE_GAME_TIME, &zero, 8);
+        memcpy(tls + X4_OFF_THREAD_STATE_RNG_STATE, &seed, 8);
     }
 }
 static void tz_context_leave(tz_context_t *s) {
     if (s->tls) {
-        memcpy(&s->exit, s->tls + 0x318, 8);
-        memcpy(s->tls + 0x300, &s->time, 8);
-        memcpy(s->tls + 0x318, &s->word, 8);
+        memcpy(&s->exit, s->tls + X4_OFF_THREAD_STATE_RNG_STATE, 8);
+        memcpy(s->tls + X4_OFF_THREAD_STATE_GAME_TIME, &s->time, 8);
+        memcpy(s->tls + X4_OFF_THREAD_STATE_RNG_STATE, &s->word, 8);
     }
 }
 #else

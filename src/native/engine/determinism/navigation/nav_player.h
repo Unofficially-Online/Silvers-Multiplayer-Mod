@@ -29,7 +29,7 @@
 
 /* PlayerController vtable 0x2c39488 slot 33 */
 #define NAV_PLAYER_ENTRY X4_RVA_PLAYER_CONTROLLER_VTABLE_FRAME_UPDATE
-#define NAV_PLAYER_MOVE 0xd97e80u    /* PlayerController::vfunc33 */
+#define NAV_PLAYER_MOVE X4_RVA_PLAYER_CONTROLLER_FRAME_UPDATE /* PlayerController::vfunc33 */
 #define NAV_PLAYER_HEAD 0x52u        /* prologue through movaps xmm7,xmm1 (0xd97ecf) */
 #define NAV_PLAYER_HEAD_SHA "d64ba241e787c25c58da91288c68312ae3104604244d7d454bae839172e0f4e6"
 #define NAV_PLAYER_BRANCH 0xd981bbu  /* cmp [0x2f4b7d8],r15; jne 0xd98470 */
@@ -38,10 +38,11 @@
 #define NAV_PLAYER_AUTOPILOT X4_RVA_PLAYER_AUTOPILOT_SHIP_ID
 /* the rest of the authority test, through 0xd98201 */
 #define NAV_PLAYER_TESTS X4_RVA_PLAYER_CONTROLLER_UPDATE_NAVIGATION_AUTHORITY_TEST
-#define NAV_PLAYER_FLIGHT 0x2f4b828u /* byte: flight control (0 while the controls are parked) */
+/* byte: flight control (0 while the controls are parked) */
+#define NAV_PLAYER_FLIGHT X4_RVA_PLAYER_CONTROLLER_INPUT_FLIGHT_CONTROL
 #define NAV_PLAYER_HIGHWAY X4_RVA_PLAYER_ON_HIGHWAY /* byte: on a highway */
 #define NAV_PLAYER_ASSIST_SLOT 49u /* vtable +0x188: PlayerController vfunc49 0xd9bf70 (assist), argument 0 */
-#define NAV_PLAYER_OWN 0xd1u /* ship byte: clear = the Agent moves it */
+#define NAV_PLAYER_OWN X4_OFF_COMPONENT_IN_UNIVERSE /* ship byte: clear = the Agent moves it */
 enum {
     NAV_PLAYER_MANUAL,
     NAV_PLAYER_PARKED,
@@ -123,7 +124,7 @@ static int nav_player_branch_of(void *self) {
             }
         }
     }
-    if (!read_local((unsigned char *)self + 0x28, &ship, 8) || !ship ||
+    if (!x4_navigation_controller_read_owner_at((unsigned char *)self, &ship, 8) || !ship ||
         !read_local(ship + NAV_PLAYER_OWN, &own, 1)) {
         return -1;
     }
@@ -141,7 +142,7 @@ static void nav_player_row(const void *controller) {
     if (!nav_cadence_read(controller, &a)) {
         return;
     }
-    if (!read_local((const unsigned char *)controller + 0x28, &ship, 8) || !ship ||
+    if (!x4_navigation_controller_read_owner_at((const unsigned char *)controller, &ship, 8) || !ship ||
         !read_local(ship + 8, &runtime, 8) || !runtime || !(key = world_identity_key(runtime, &klass))) {
         ++nav_player_unmapped;
         return;

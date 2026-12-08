@@ -24,8 +24,8 @@ static int noct_enumerate(unsigned char *cache) {
     for (unsigned flag = 0; flag < 2 && ok; flag++) {
         unsigned char *set = cache + (flag ? 0x350u : 0x310u), *node = NULL;
         uint64_t count = 0;
-        if (!created_read(set + 0x28, &count, 8) || !created_read(set + 0x20, &node, 8) ||
-            count > NOCT_RECORDS) {
+        if (!created_read(set + X4_OFF_X4_POOLED_TREE_COUNT, &count, 8) ||
+            !created_read(set + X4_OFF_X4_POOLED_TREE_FIRST, &node, 8) || count > NOCT_RECORDS) {
             ok = 0;
             break;
         }

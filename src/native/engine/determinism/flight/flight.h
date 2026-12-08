@@ -31,7 +31,7 @@
 /* ---- X4 facts ---- */
 
 #define FLIGHT_ENTRY 0x2c4ea38u
-#define FLIGHT_UPDATE 0xec7200u
+#define FLIGHT_UPDATE X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_STEP
 #define FLIGHT_CTOR 0xec40c0u
 typedef void (*flight_fn)(void *, void *, float, double, unsigned char, unsigned char);
 
@@ -182,7 +182,8 @@ static int flight_identity(unsigned i, const unsigned char *agent, uint64_t *oth
     unsigned char *component = NULL;
     uint64_t id = 0;
     *other = 0;
-    if (!read_local(agent + 0xef0, &component, 8) || !component || !read_local(component + 8, &id, 8)) {
+    if (!x4_navigation_agent_read_component_at(agent, &component, 8) || !component ||
+        !read_local(component + 8, &id, 8)) {
         return 0;
     }
     *other = id;
@@ -195,7 +196,7 @@ static void flight_retire(unsigned i, unsigned site, uint64_t other) {
 }
 /* The fixture this model is, if it still is one. */
 static flight_sample *flight_sample_for(void *self, unsigned *actor) {
-    void *owner = *(void **)((unsigned char *)self + 0x10);
+    void *owner = *(void **)((unsigned char *)self + X4_OFF_FLIGHT_CONTROL_MODEL_AGENT);
     for (unsigned i = 0; i < ACTOR_CAPACITY; i++) {
         if (flight_samples[i].model == self && flight_samples[i].agent == owner) {
             uint64_t other;
@@ -213,7 +214,7 @@ static flight_sample *flight_sample_for(void *self, unsigned *actor) {
 /* ---- Wander start (every new steering model) ---- */
 
 /* The constructor's two random angles start at 0, straight ahead, on every PC: only the wander reads them. */
-#define FLIGHT_WANDER 0x33cu
+#define FLIGHT_WANDER X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_WANDER_ANGLES
 static volatile LONG64 flight_wander_starts;
 static void flight_wander_start(unsigned char *model) {
     if (!model || !stats.active) {
@@ -233,12 +234,13 @@ static void flight_init_model(flight_random_fn random, flight_sample *s, unsigne
     }
     uint64_t rng = actor_seed(0x5354454552494e49ULL, 0, actor, s->init_generation + 1, 0, 0);
     /* Exactly X4's two constructor draws with its float limits; not the model or its orders. */
-    uint32_t bits[2] = {0x40c90fdbu, 0x40490fdbu};
+    uint32_t bits[2] = {X4_STEERING_FLIGHT_CONTROL_MODEL_WANDER_AZIMUTH_LIMIT,
+                        X4_STEERING_FLIGHT_CONTROL_MODEL_WANDER_POLAR_LIMIT};
     float limits[2];
     memcpy(limits, bits, 8);
     float azimuth = random(&rng, limits[0]), polar = random(&rng, limits[1]);
     memcpy(model + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_WANDER_ANGLES, &azimuth, 4);
-    memcpy(model + 0x340, &polar, 4);
+    memcpy(model + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_WANDER_POLAR, &polar, 4);
     s->initialized_model = model;
     ++s->init_generation;
     InterlockedIncrement64((volatile LONG64 *)&flight_inits);
@@ -264,8 +266,9 @@ static void flight_construct_observe(flight_random_fn random, void *result, void
                 flight_retire(i, FLIGHT_FAULT_STALE_AGENT, other);
                 continue;
             }
-            if (result != self || !read_local((unsigned char *)self + 0x10, &owner, 8) || owner != agent ||
-                !read_local(self, &vtable, 8) || vtable != X4P(FLIGHT_ENTRY) - 0x70) {
+            if (result != self || !x4_flight_control_model_read_agent_at((unsigned char *)self, &owner, 8) ||
+                owner != agent || !read_local(self, &vtable, 8) ||
+                vtable != X4P(FLIGHT_ENTRY) - X4_STEERING_FLIGHT_CONTROL_MODEL_UPDATE_SLOT_OFFSET) {
                 flight_fault(FLIGHT_FAULT_CONSTRUCT, i + 1, other, 1);
                 return;
             }
@@ -318,21 +321,24 @@ static int flight_ctor_install(void) {
 
 static int flight_read_avoidance(flight_sample *s, const unsigned char *model, unsigned phase) {
     uintptr_t begin, end, capacity;
-    if (phase > 1 || !read_local(model + 0x88, &s->avoidance_time[phase], 8) ||
+    if (phase > 1 ||
+        !x4_steering_flight_control_model_read_obstacles_time_at(model, &s->avoidance_time[phase], 8) ||
         !x4_steering_flight_control_model_read_obstacles_at(model, &begin, 8) ||
         !x4_steering_flight_control_model_read_obstacles_end_at(model, &end, 8) ||
         !x4_steering_flight_control_model_read_obstacles_capacity_at(model, &capacity, 8) || end < begin ||
-        capacity < end || (end - begin) % 0x80 || (end - begin) / 0x80 > 65536) {
+        capacity < end || (end - begin) % X4_STEERING_FLIGHT_CONTROL_MODEL_OBSTACLE_SIZE ||
+        (end - begin) / X4_STEERING_FLIGHT_CONTROL_MODEL_OBSTACLE_SIZE > 65536) {
         return 0;
     }
     /* A crowded battle may list more obstacles than the copy holds: keep the first, count the rest. */
-    uintptr_t count = (end - begin) / 0x80;
+    uintptr_t count = (end - begin) / X4_STEERING_FLIGHT_CONTROL_MODEL_OBSTACLE_SIZE;
     if (count > FLIGHT_OBSTACLES) {
         count = FLIGHT_OBSTACLES;
         InterlockedIncrement64((volatile LONG64 *)&flight_avoidance_truncated);
     }
     s->avoidance_count[phase] = (unsigned)count;
-    return !count || read_local((void *)begin, s->avoidance[phase], count * 0x80);
+    return !count || read_local((void *)begin, s->avoidance[phase],
+                                count * X4_STEERING_FLIGHT_CONTROL_MODEL_OBSTACLE_SIZE);
 }
 
 /* ---- Keyed update ---- */
@@ -353,7 +359,7 @@ static void flight_execute(flight_fn original, flight_sample *sample, unsigned a
         sample->rng_before = rng ? *rng : 0;
         /* Wrecks have no live pathing cache: fresh contact geometry, not Gravidar's timing. */
         if (flight_avoidance_refresh) {
-            *(double *)((unsigned char *)self + 0x88) = -1.0;
+            *(double *)((unsigned char *)self + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_OBSTACLES_TIME) = -1.0;
             InterlockedIncrement64((volatile LONG64 *)&flight_refreshes);
         }
         solver_scope observed;
@@ -410,8 +416,9 @@ static void flight_update(void *self, void *slot, float dt, double time, unsigne
 static void flight_update_body(void *self, void *slot, float dt, double time, unsigned char cheap,
                                unsigned char player) {
     void *registry_agent;
-    if (registry_is_observing() && read_local((unsigned char *)self + 0x10, &registry_agent, 8)) {
-        registry_observe_owner(registry_agent, 0xef0, REGISTRY_FLIGHT);
+    if (registry_is_observing() &&
+        x4_flight_control_model_read_agent_at((unsigned char *)self, &registry_agent, 8)) {
+        registry_observe_owner(registry_agent, X4_OFF_NAVIGATION_AGENT_COMPONENT, REGISTRY_FLIGHT);
     }
     flight_fn original = (flight_fn)(X4P(FLIGHT_UPDATE));
     flight_sample *sample = NULL;
@@ -447,12 +454,15 @@ static void flight_update_body(void *self, void *slot, float dt, double time, un
     sample->last_cheap = cheap;
     sample->last_player = player;
     memcpy(sample->model_before, self, sizeof(sample->model_before));
-    memcpy(sample->agent_limits, (unsigned char *)sample->agent + 0x340, sizeof(sample->agent_limits));
+    memcpy(sample->agent_limits, (unsigned char *)sample->agent + X4_OFF_NAVIGATION_AGENT_LIMITS,
+           sizeof(sample->agent_limits));
     memcpy(sample->slot_before, slot, sizeof(sample->slot_before));
-    memcpy(sample->params_before, (unsigned char *)sample->agent + 0x340, sizeof(sample->params_before));
-    void *behaviour = *(void **)((unsigned char *)self + 0x70);
+    memcpy(sample->params_before, (unsigned char *)sample->agent + X4_OFF_NAVIGATION_AGENT_LIMITS,
+           sizeof(sample->params_before));
+    void *behaviour = *(void **)((unsigned char *)self + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_BEHAVIOUR);
     if (!behaviour) {
-        behaviour = *(void **)((unsigned char *)self + 0x78);
+        behaviour =
+                *(void **)((unsigned char *)self + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_BEHAVIOUR_FALLBACK);
     }
     sample->behaviour_rva = behaviour ? (uint64_t)(X4R(*(void **)behaviour)) : 0;
     /* Clear the known pointer fields; the rest are local diagnostics. */
@@ -468,7 +478,7 @@ static void flight_update_body(void *self, void *slot, float dt, double time, un
     sample->tls_view = 0;
     if (tls && tls[0]) {
         memcpy(&sample->tls_time, (unsigned char *)tls[0] + X4_OFF_THREAD_STATE_GAME_TIME, 8);
-        memcpy(&sample->tls_view, (unsigned char *)tls[0] + 0x314, 4);
+        memcpy(&sample->tls_view, (unsigned char *)tls[0] + X4_OFF_THREAD_STATE_VIEW_SELECTOR, 4);
     }
     sample->seq_in = (uint64_t)enter;
     sample->thread = GetCurrentThreadId();
@@ -551,7 +561,7 @@ static int flight_register_with(unsigned actor, unsigned char *slots, int init) 
         return 0;
     }
     flight_samples[actor - 1].agent = agent;
-    if (vtable != X4P(FLIGHT_ENTRY) - 0x70) {
+    if (vtable != X4P(FLIGHT_ENTRY) - X4_STEERING_FLIGHT_CONTROL_MODEL_UPDATE_SLOT_OFFSET) {
         flight_samples[actor - 1].model = NULL;
         return 0;
     }

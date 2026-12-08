@@ -66,7 +66,7 @@ static int travel_hash_batch(unsigned char *batch, uint64_t *hash, uint64_t *age
     int ok = 1;
     __try {
         uint64_t members = *(uint64_t *)(batch + 8);
-        unsigned char *sentinel = *(unsigned char **)(batch + 0x10),
+        unsigned char *sentinel = *(unsigned char **)(batch + X4_OFF_PATHING_BATCH_SENTINEL),
                       *node = *(unsigned char **)(batch + X4_OFF_PATHING_BATCH_RESUME_NODE);
         if (!sentinel || members > PATH_DET_CAPACITY) {
             ok = 0;
@@ -79,7 +79,7 @@ static int travel_hash_batch(unsigned char *batch, uint64_t *hash, uint64_t *age
                 ok = 0;
                 break;
             }
-            unsigned char *agent = *(unsigned char **)(node + 0x10),
+            unsigned char *agent = *(unsigned char **)(node + X4_OFF_PATHING_LIST_NODE_AGENT),
                           *object = agent ? *(unsigned char **)(agent + X4_OFF_NAVIGATION_AGENT_COMPONENT)
                                           : NULL;
             uint64_t runtime = object ? *(uint64_t *)(object + 8) : 0,
@@ -232,22 +232,22 @@ static int travel_run_inline(travel_job_fn job, void *payload, unsigned char *tl
             zero = 0, key = lockstep_seed(TRAVEL_DOMAIN, stats.issued, ordinal, 0, 0, 0);
     uint32_t saved_view, zero_view = 0;
     memcpy(&saved_time, tls + X4_OFF_THREAD_STATE_GAME_TIME, 8);
-    memcpy(&saved_previous, tls + 0x328, 8);
+    memcpy(&saved_previous, tls + X4_OFF_THREAD_STATE_PREVIOUS_TIME, 8);
     memcpy(&saved_rng, tls + X4_OFF_THREAD_STATE_RNG_STATE, 8);
-    memcpy(&saved_view, tls + 0x314, 4);
+    memcpy(&saved_view, tls + X4_OFF_THREAD_STATE_VIEW_SELECTOR, 4);
     LARGE_INTEGER start, end;
     QueryPerformanceCounter(&start);
     __try {
         /* A JobThread never syncs TLS game time and reads the published view. */
         memcpy(tls + X4_OFF_THREAD_STATE_GAME_TIME, &zero, 8);
-        memcpy(tls + 0x328, &zero, 8);
-        memcpy(tls + 0x314, &zero_view, 4);
+        memcpy(tls + X4_OFF_THREAD_STATE_PREVIOUS_TIME, &zero, 8);
+        memcpy(tls + X4_OFF_THREAD_STATE_VIEW_SELECTOR, &zero_view, 4);
         memcpy(tls + X4_OFF_THREAD_STATE_RNG_STATE, &key, 8);
         job(payload, NULL);
     } __finally {
         memcpy(tls + X4_OFF_THREAD_STATE_GAME_TIME, &saved_time, 8);
-        memcpy(tls + 0x328, &saved_previous, 8);
-        memcpy(tls + 0x314, &saved_view, 4);
+        memcpy(tls + X4_OFF_THREAD_STATE_PREVIOUS_TIME, &saved_previous, 8);
+        memcpy(tls + X4_OFF_THREAD_STATE_VIEW_SELECTOR, &saved_view, 4);
         memcpy(tls + X4_OFF_THREAD_STATE_RNG_STATE, &saved_rng, 8);
     }
     QueryPerformanceCounter(&end);

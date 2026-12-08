@@ -104,8 +104,10 @@ static uint64_t noct_content(const unsigned char *octree, uint64_t *cells) {
     unsigned char head[0x18], level = 0;
     const unsigned char *begin = NULL, *end = NULL;
     *cells = 0;
-    if (!created_read(octree + 0x10, head, 0x14) || !created_read(octree + 0x40, &level, 1) ||
-        !created_read(octree + 0x28, &begin, 8) || !created_read(octree + 0x30, &end, 8) || end < begin) {
+    if (!created_read(octree + 0x10, head, 0x14) ||
+        !created_read(octree + X4_OFF_NAV_OCTREE_DEPTH, &level, 1) ||
+        !created_read(octree + X4_OFF_NAV_OCTREE_CELLS, &begin, 8) ||
+        !created_read(octree + X4_OFF_NAV_OCTREE_CELLS_END, &end, 8) || end < begin) {
         return 0;
     }
     head[0x14] = level;

@@ -59,9 +59,9 @@ static void nos_note(unsigned site, const void *ret, const void *object) {
         read_local((const unsigned char *)object + 8, &id, 8);
         read_local(object, &vtable, 8);
     }
-    uint32_t klass =
-            vtable >= (uintptr_t)image && X4R(vtable) < 0x6fa9000u ? (uint32_t)(X4R(vtable)) : 0xffffffffu;
-    uint32_t from = (uintptr_t)ret >= (uintptr_t)image && X4R((uintptr_t)ret) < 0x6fa9000u
+    uint32_t klass = vtable >= (uintptr_t)image && X4R(vtable) < X4_RVA_IMAGE_END ? (uint32_t)(X4R(vtable))
+                                                                                  : 0xffffffffu;
+    uint32_t from = (uintptr_t)ret >= (uintptr_t)image && X4R((uintptr_t)ret) < X4_RVA_IMAGE_END
                             ? (uint32_t)(X4R((uintptr_t)ret))
                             : 0xffffffffu;
     uint8_t phase = tick && boot_phase == 3       ? NOS_RUN

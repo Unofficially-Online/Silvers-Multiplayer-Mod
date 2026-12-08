@@ -136,7 +136,7 @@ static void agent_update(void *self, void *commands, float dt, double time, unsi
     }
 }
 static void agent_update_body(void *self, void *commands, float dt, double time, unsigned char cheap) {
-    registry_observe_owner(self, 0xef0, REGISTRY_AGENT);
+    registry_observe_owner(self, X4_OFF_NAVIGATION_AGENT_COMPONENT, REGISTRY_AGENT);
     agent_fn original = (agent_fn)(X4P(AGENT_ORIGINAL));
     agent_sample *s = NULL;
     unsigned actor = 0;
@@ -177,14 +177,15 @@ static void agent_update_body(void *self, void *commands, float dt, double time,
             tls && tls[0] ? (uint64_t *)((unsigned char *)tls[0] + X4_OFF_THREAD_STATE_RNG_STATE) : NULL;
     if (rng) {
         memcpy(&s->tls_time, (unsigned char *)tls[0] + X4_OFF_THREAD_STATE_GAME_TIME, 8);
-        memcpy(&s->tls_view, (unsigned char *)tls[0] + 0x314, 4);
+        memcpy(&s->tls_view, (unsigned char *)tls[0] + X4_OFF_THREAD_STATE_VIEW_SELECTOR, 4);
     }
-    memcpy(s->limits_before, (unsigned char *)self + 0x340, sizeof(s->limits_before));
+    memcpy(s->limits_before, (unsigned char *)self + X4_OFF_NAVIGATION_AGENT_LIMITS,
+           sizeof(s->limits_before));
     if (!rng) {
         InterlockedIncrement64((volatile LONG64 *)&agent_failures);
     }
     agent_execute(original, s, actor, rng, self, commands, dt, time, cheap);
-    memcpy(s->limits_after, (unsigned char *)self + 0x340, sizeof(s->limits_after));
+    memcpy(s->limits_after, (unsigned char *)self + X4_OFF_NAVIGATION_AGENT_LIMITS, sizeof(s->limits_after));
     InterlockedIncrement64((volatile LONG64 *)&agent_calls);
 }
 

@@ -88,13 +88,13 @@ static void nmesh_estimate(const unsigned char *list, const unsigned char *bound
     uint64_t begin = 0, end = 0;
     memcpy(&begin, list, 8);
     memcpy(&end, list + 8, 8);
-    nmesh_b.geoms = end >= begin ? (end - begin) / 0x90u : 0;
+    nmesh_b.geoms = end >= begin ? (end - begin) / X4_NAV_MESH_GATHER_PART_SIZE : 0;
     float e[4];
     int ts = 0;
     float cs = 0;
     memcpy(e, bounds, 16);
     memcpy(&ts, config + 4, 4);
-    memcpy(&cs, config + 0xc, 4);
+    memcpy(&cs, config + X4_OFF_NAV_CONFIG_CELL_SIZE, 4);
     uint64_t tx = 0, tz = 0;
     if (ts > 0 && cs > 0 && isfinite(e[0]) && isfinite(e[2]) && e[0] >= 0 && e[2] >= 0) {
         const float w = 2.0f * e[0] / cs + 0.5f, d = 2.0f * e[2] / cs + 0.5f;

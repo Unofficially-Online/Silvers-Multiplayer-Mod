@@ -23,17 +23,18 @@
 /* appStateFlags: & 8 while the world is torn down (0x9ec1d0 sets it first) */
 #define NMESH_APP_FLAGS X4_RVA_APP_STATE_FLAGS
 #define NMESH_SEMAPHORE X4_OFF_NAV_MESH_CACHE_SEMAPHORE /* cache+0x58: released once per request */
-#define NMESH_RUN_FLAG 0x60u /* cache+0x60: the thread runs while set; cleared only by the cache's shutdown */
-#define NMESH_MAP_LOCK 0xa0u /* cache+0xa0: the published map's lock */
+/* cache+0x60: the thread runs while set; cleared only by the cache's shutdown */
+#define NMESH_RUN_FLAG X4_OFF_NAV_MESH_CACHE_RUNNING
+#define NMESH_MAP_LOCK X4_OFF_NAV_MESH_CACHE_HELPERS_LOCK /* cache+0xa0: the published map's lock */
 /* cache+0xd0: the map's head; the root at +8; node {parent, left, right, .., key +0x20, record +0x28} */
-#define NMESH_MAP 0xd0u
+#define NMESH_MAP X4_OFF_NAV_MESH_CACHE_HELPERS
 /* cache+0x1f0: the sets' and the rebuild list's lock */
 #define NMESH_LIST_LOCK X4_OFF_NAV_MESH_CACHE_REQUESTS_LOCK
 /* cache+0x320: the rebuild list's head node; node {next, prev, id +0x10, box +0x20} */
 #define NMESH_LIST X4_OFF_NAV_MESH_CACHE_REBUILD_LIST
 #define NMESH_LIST_SIZE X4_OFF_NAV_MESH_CACHE_REBUILD_LIST_SIZE
-#define NMESH_RECORD_TIME 0x18u /* record+0x18: its game time */
-#define NMESH_RECORD_LOCK 0x20u /* record+0x20: the navmesh's lock */
+#define NMESH_RECORD_TIME X4_OFF_NAV_HELPER_TIME /* record+0x18: its game time */
+#define NMESH_RECORD_LOCK X4_OFF_NAV_HELPER_LOCK /* record+0x20: the navmesh's lock */
 /* the thread's TLS on demand (as every X4 function does first) */
 #define NMESH_TLS_INIT X4_RVA_THREAD_STATE_INIT
 #define NMESH_TLS_TIME X4_OFF_THREAD_STATE_GAME_TIME
@@ -67,7 +68,8 @@ static const struct {
          5}, /* 9: the gather's link of a component to the object */
         {0x1088ff2u, NMESH_PART_POSE, 5}}; /* 10: the gather's animated part */
 /* The sizes the thread's emptiness test reads (0x1087adb): the four priority sets and the rebuild list. */
-static const unsigned nmesh_count_offsets[5] = {0x248u, 0x288u, 0x2c8u, 0x308u, 0x328u};
+static const unsigned nmesh_count_offsets[5] = {0x248u, 0x288u, 0x2c8u, 0x308u,
+                                                X4_OFF_NAV_MESH_CACHE_REBUILD_LIST_SIZE};
 static const struct {
     unsigned rva, size;
     const char *sha;

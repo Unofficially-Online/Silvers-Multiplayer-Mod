@@ -365,7 +365,7 @@ static int hwp_record_remove(unsigned char *highway, unsigned char *ship) {
 /* ---- The rules ---- */
 
 static unsigned char *hwp_context_highway(const hwp_site *s, unsigned char *ctx) {
-    if (s->ctx == HWP_CTX_CONTROLLER && ctx && !read_local(ctx + 0x70, &ctx, 8)) {
+    if (s->ctx == HWP_CTX_CONTROLLER && ctx && !x4_movement_controller_read_owner_at(ctx, &ctx, 8)) {
         return NULL;
     }
     return hwp_highway_of(ctx);

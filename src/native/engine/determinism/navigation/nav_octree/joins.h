@@ -99,7 +99,7 @@ static int noct_deadline_join(unsigned char *cache, noct_build_fn build, uint64_
         }
         LeaveCriticalSection(&noct_lock);
         for (unsigned k = 0; k < n; k++) {
-            CRITICAL_SECTION *serial = (CRITICAL_SECTION *)(cache + 0x30);
+            CRITICAL_SECTION *serial = (CRITICAL_SECTION *)(cache + X4_OFF_NAV_OCTREE_CACHE_BUILD_LOCK);
             EnterCriticalSection(serial);
             EnterCriticalSection(&noct_lock);
             noct_record *r = noct_find(keys[k]);
@@ -204,7 +204,7 @@ static void noct_replay_build(unsigned char *cache, noct_build_fn build, uint64_
     }
     LeaveCriticalSection(&noct_lock);
     for (unsigned k = 0; k < n; k++) {
-        CRITICAL_SECTION *serial = (CRITICAL_SECTION *)(cache + 0x30);
+        CRITICAL_SECTION *serial = (CRITICAL_SECTION *)(cache + X4_OFF_NAV_OCTREE_CACHE_BUILD_LOCK);
         EnterCriticalSection(serial);
         EnterCriticalSection(&noct_lock);
         noct_record *r = noct_find(keys[k]);

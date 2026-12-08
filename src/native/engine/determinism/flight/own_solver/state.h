@@ -9,7 +9,8 @@
 #define OSOLV_UPDATE 0xd93440u
 #define OSOLV_UPDATE_SIZE 4657u
 #define OSOLV_UPDATE_SHA "b6342c28509fe6964c27cea83c31e82867b38b5e20634afafb93d0d38bb4e5af"
-#define OSOLV_REQUEST 0xe5d380u /* (sub-object, value, axis, epsilon): a wanted velocity */
+/* (sub-object, value, axis, epsilon): a wanted velocity */
+#define OSOLV_REQUEST X4_RVA_VELOCITY_CONTROLLER_REQUEST
 #define OSOLV_REQUEST_SIZE 214u
 #define OSOLV_REQUEST_SHA "ef39acf755eaecacd63bb4b33fe48ad93094952929135412787ef0efe0b3b4b4"
 /* floats: the epsilons 0xd90ed0.. and 0xd91da0.. pass */

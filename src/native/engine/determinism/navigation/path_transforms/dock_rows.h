@@ -40,17 +40,17 @@ static void ptf_dock_row(unsigned site, const unsigned char *a, const unsigned c
     uint64_t pending = 0, list[2] = {0, 0};
     (void)read_local(slot, p, 16);
     if (bank <= 1u) {
-        (void)read_local(agent + 0xaa0 + 0x10u * bank, v, 16);
+        (void)read_local(agent + X4_OFF_NAVIGATION_AGENT_APPROACH + 0x10u * bank, v, 16);
     }
-    (void)read_local(model + 0x2c0, r, 12);
+    (void)x4_steering_flight_control_model_read_target_offset_at(model, r, 12);
     memcpy(in, p, 16);
     memcpy(in + 16, v, 16);
     memcpy(in + 32, r, 12);
     (void)read_local(agent + 0xf5c, in + 44, 1);
     (void)read_local(agent + 0xac8, in + 45, 1);
-    in[46] = read_local(model + 0x360, list, 16) && list[0] == list[1];
+    in[46] = x4_steering_flight_control_model_read_path_at(model, list, 16) && list[0] == list[1];
     in[47] = (unsigned char)bank;
-    (void)read_local(model + 0x378, in + 48, 8);
+    (void)x4_steering_flight_control_model_read_dock_next_check_at(model, in + 48, 8);
     /* The step's range test: the approach point is dock_point's result m applied to v. */
     if (site == PTF_SITE_DOCK) {
         float q[3];
@@ -61,7 +61,7 @@ static void ptf_dock_row(unsigned site, const unsigned char *a, const unsigned c
                 (q[0] - p[0]) * (q[0] - p[0]) + (q[1] - p[1]) * (q[1] - p[1]) + (q[2] - p[2]) * (q[2] - p[2]);
         in[56] = d < r[0] * r[0] + r[1] * r[1] + r[2] * r[2];
     }
-    in[57] = read_local(model + 0x388, &pending, 8) && pending;
+    in[57] = x4_steering_flight_control_model_read_path_job_at(model, &pending, 8) && pending;
     LONG64 index = InterlockedIncrement64(&ptf_rows) - 1;
     ptf_row_t *row = &ptf_ring[(uint64_t)index % PTF_RING];
     InterlockedExchange64(&row->ready, 0);
@@ -194,16 +194,16 @@ static void ptf_gate_note(const unsigned char *model, double time, unsigned char
     } else if (!read_local(X4P(PTF_BANK_INDEX), &bank, 4)) {
         bank = 0xffu;
     }
-    t[0] = read_local(model + 0x388, &pending, 8) && pending;
+    t[0] = x4_steering_flight_control_model_read_path_job_at(model, &pending, 8) && pending;
     t[1] = f5c;
     (void)read_local(agent + 0xac8, t + 2, 1);
     (void)read_local(model + 0x68, &m68, 4);
     t[3] = m68 != 0;
-    t[4] = read_local(model + 0x360, list, 16) && list[0] == list[1];
-    (void)read_local(model + 0x378, &timer, 8);
+    t[4] = x4_steering_flight_control_model_read_path_at(model, list, 16) && list[0] == list[1];
+    (void)x4_steering_flight_control_model_read_dock_next_check_at(model, &timer, 8);
     t[5] = !(time <= timer); /* the step skips the check while time <= timer (NaN: checks) */
     if (bank <= 1u) {
-        (void)read_local(agent + 0xa90 + 8u * bank, &dock, 8);
+        (void)read_local(agent + X4_OFF_NAVIGATION_AGENT_DOCK_IDS + 8u * bank, &dock, 8);
     }
     unsigned klass = WORLD_KEY_NONE;
     const uint64_t key = dock ? world_identity_key(dock, &klass) : 0;

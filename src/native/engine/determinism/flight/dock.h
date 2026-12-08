@@ -59,7 +59,7 @@ static int dock_controller_state(unsigned char *controller, void *object, char o
     if (!x4_movement_controller_read_owner_at(controller, &owner, 8) || owner != object ||
         !x4_movement_controller_read_pose_at(controller, vectors[0], 64) ||
         !read_local(controller + 0x80, vectors[4], undock ? 64 : 128) ||
-        (!undock && !read_local(controller + 0x100, vectors[12], 32)) ||
+        (!undock && !x4_dock_movement_controller_read_initial_velocity_at(controller, vectors[12], 32)) ||
         !x4_movement_controller_read_start_time_at(controller, &time_bits, 8) ||
         !read_local(controller + (undock ? 0xc0 : 0x120), &animation, 4) ||
         !read_local(controller + (undock ? 0xc4 : 0x124), flags, undock ? 1 : 2) || flags[0] > 1 ||
