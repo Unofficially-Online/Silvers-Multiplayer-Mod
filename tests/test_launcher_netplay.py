@@ -806,6 +806,11 @@ class DropIn(FlowCase):
             game = next(iter(master.games.values()))
             self.assertEqual(game['adaptive'], asked, target)
             self.assertEqual(game['pings'], {'eu': 200.0} if asked else {'eu': 31.0}, target)
+            # the next host takes the same port: this one ends first (on Linux a port still held is refused)
+            host.end_session()
+            host.cancel()
+            if host.job is not None and host.job.thread is not None:
+                host.job.thread.join(5)
 
     def test_the_host_sends_a_join_it_saved_to_the_master_compressed(self):
         import gzip
