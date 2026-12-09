@@ -5,6 +5,7 @@
  * Limits: the function and its five calls are pinned, else the drag sends a place every 0.2 s instead.
  * History: docs/native/history/order_drag.md */
 
+#ifndef X4MP_RUST_ORDER_DRAG /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in core/gate.c unless named;
  * the Lua surface is presentation/ui/menus/lua/order_drag_lua.h).
  *   odrag_arm()                          gate.order_drag_arm: the UI replay core, when a drag first needs it
@@ -14,22 +15,8 @@
  *   odrag_restore()                      players/input/pilot_native.h at the stop
  * gate.order_drag_arm also returns odrag_why: the arming step that failed, or "-". */
 
-/* ---- X4 facts ---- */
-
-#define ODRAG_LOCATION 0x1083990u
-#define ODRAG_LOCATION_SIZE 0x7c0u
-#define ODRAG_LOCATION_SHA "3cdb1f307fbb7414b6a1b4d99554e897306251b47f653c72d684ea7b3d19024d"
-static const unsigned char odrag_head[5] = {0x4c, 0x89, 0x4c, 0x24, 0x20}; /* mov [rsp+0x20],r9 */
-static const uint32_t odrag_callers[5] = {0x1f72abu, 0x1f8347u, 0xdbf08fu, 0xded1aeu, 0x1077533u};
-#define ODRAG_SHIP_CLASS 0x70 /* GetOrderLocationData's test of the controllable (vtable +0x11e0) */
-#define ODRAG_QUEUE 0x4b0u /* ...its orders: begin, end (+8) */
-#define ODRAG_DEFAULT 0x4f8u /* ...its default order */
-#define ODRAG_ORDER_ID 8u /* an order: what its script value holds */
-#define ODRAG_VALUE_ORDER 0x11u /* that script value's type */
-#define ODRAG_STUB 0x00u /* on this module's own near page */
-#define ODRAG_TRAMPOLINE 0x20u
-typedef unsigned char (*odrag_fn)(void *definition, void ***components, float *position, float *radius,
-                                  unsigned char planned, const uint32_t *order);
+#include "presentation/ui/menus/order_drag/types.h"
+#include "presentation/ui/menus/order_drag/c_shared.h"
 
 /* ---- State ---- */
 
@@ -187,3 +174,6 @@ static int odrag_arm(void) {
     odrag_why = "-";
     return 1;
 }
+#else
+#include "presentation/ui/menus/order_drag/rust.h"
+#endif

@@ -3,6 +3,7 @@
  * Turn on: native_gate_ui_holds (on in every session).
  * History: docs/native/history/ui_holds.md */
 
+#ifndef X4MP_RUST_UI_HOLDS /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (all from tools/dev/native_gate_probe.lua, UI thread).
  *   lua_ui_holds(1)           what a client's UI refers to holds no temporary component; 1 armed
  *   lua_ui_holds_status()     the UI_HOLDS row and UI_HOLDS_ARMED */
@@ -25,3 +26,9 @@ static int lua_ui_holds_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/ui/replay/ui_holds/rust_check.h"
+#endif
+#else
+#include "presentation/ui/replay/ui_holds/rust_lua.h"
+#endif

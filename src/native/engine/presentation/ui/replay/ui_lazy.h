@@ -6,6 +6,7 @@
  * Limits: the UI shows the state the simulation last brought a container to; rows: native_gate_ui_lazy_rows.
  * History: docs/native/history/ui_lazy.md */
 
+#ifndef X4MP_RUST_UI_LAZY /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in core/gate.c; the Lua surface is presentation/ui/replay/ui_lazy/ui_lazy_lua.h).
  *   ul_window(from, to), ul_arm(mode)   lua_ui_lazy (gate.ui_lazy, the probe): before the snapshot load
  *   ul_cargo, ul_trade, ul_units,       called by X4 through the five detours, any thread
@@ -36,3 +37,6 @@
 #include "presentation/ui/replay/ui_lazy/detours.h"
 #include "presentation/ui/replay/ui_lazy/install.h"
 #include "presentation/ui/replay/ui_lazy/status.h"
+#else
+#include "presentation/ui/replay/ui_lazy/rust.h"
+#endif

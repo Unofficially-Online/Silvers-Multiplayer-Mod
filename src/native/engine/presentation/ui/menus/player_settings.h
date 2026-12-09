@@ -6,6 +6,7 @@
  * Limits: the global loadout quantity and quality stay X4's own and are never exchanged.
  * History: docs/native/history/player_settings.md */
 
+#ifndef X4MP_RUST_PLAYER_SETTINGS /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * Slot k's values live in pss_slots, filled once from X4's player when the slot's faction is first known.
  * Three X4 readers (paint theme, clothing theme, ware illegal) are hooked at their entries and answer
@@ -51,3 +52,6 @@
 #include "presentation/ui/menus/player_settings/scopes.h"
 #include "presentation/ui/menus/player_settings/tables.h"
 #include "presentation/ui/menus/player_settings/arming.h"
+#else
+#include "presentation/ui/menus/player_settings/rust.h"
+#endif

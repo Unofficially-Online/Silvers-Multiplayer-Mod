@@ -6,6 +6,7 @@
  * Limits: a traffic ship a player targets can leave while shown; a camera anchored to one is not covered.
  * History: docs/native/history/ui_holds.md */
 
+#ifndef X4MP_RUST_UI_HOLDS /* the C module; Rust: src/native/rust/engine */
 /* Entry points (the Lua surface is presentation/ui/replay/lua/ui_holds_lua.h).
  *   uih_arm()                     gate.ui_holds(1), the probe: before the first tick
  *   uih_keep_add, uih_keep_drop   called by X4 from the two re-pointed sites, on X4's UI thread
@@ -16,24 +17,7 @@
  *   native_gate_ui_holds   default on; needs native_gate_pilot_foot_bodies. No stop reason: a pin that
  *                          does not match leaves X4 as it is, and the status says so. */
 
-/* ---- X4 code: the hold function, its two UI callers, their call sites ---- */
-
-#define UIH_KEEP 0x6e54c0u
-#define UIH_KEEP_SIZE 0x142u
-#define UIH_KEEP_SHA "5945adcf1a71df19845afecb5b40d9b0046dda6c2e505ab9d8d1d046eede0840"
-#define UIH_ADD 0x8e8070u
-#define UIH_ADD_SIZE 0x19cu
-#define UIH_ADD_SHA "9158d38d408675e7c23b75c7bc9e71eb43f71553d1d7a2ce59dca218e08c7162"
-#define UIH_DROP 0x8e8210u
-#define UIH_DROP_SIZE 0x23du
-#define UIH_DROP_SHA "0b492ddbbb23b0e0545c09d9cdb7904c836393ab47dd49dd8209f6b1aea91942"
-#define UIH_SITE_ADD 0x8e81c9u
-#define UIH_SITE_DROP 0x8e829bu
-#define UIH_STUB_ADD 0xf00u /* on the slots' near page, far behind the others */
-#define UIH_STUB_DROP 0xf20u
-#define UIH_MAP 0x430u /* Universe: the UI's counted map of components (node +0x20 component, +0x28 count) */
-#define UIH_NATIVE 256u
-typedef uint64_t (*uih_keep_fn)(void *, unsigned char);
+#include "presentation/ui/replay/ui_holds/types.h"
 
 /* ---- State ---- */
 
@@ -42,10 +26,7 @@ static uih_keep_fn uih_native_keep; /* the image's 0x6e54c0, a test's */
 static int uih_installed;
 static volatile LONG uih_on;
 static unsigned char uih_patched[2][5];
-static struct {
-    void *component;
-    unsigned count;
-} uih_held[UIH_NATIVE]; /* holds X4 took natively before the arming */
+static uih_held_t uih_held[UIH_NATIVE]; /* holds X4 took natively before the arming */
 /* The spin lock over uih_held. */
 static volatile LONG uih_lock;
 /* Calls kept from the simulation, and calls passed to X4: interlocked. */
@@ -227,3 +208,6 @@ static int uih_status(char *out, size_t capacity) {
     status_append_uint(&row, uih_native_count);
     return status_end(&row);
 }
+#else
+#include "presentation/ui/replay/ui_holds/rust.h"
+#endif

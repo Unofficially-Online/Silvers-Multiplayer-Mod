@@ -11,6 +11,7 @@ players/input/pilot_fresh c
 determinism/scripts/interrupt_origin c
 players/on_foot/foot_predict c
 determinism/navigation/path_determinism c
+players/inventory/ui_inventory c
 session/world_nav c
 session/seta c
 session/world_hash c
@@ -79,3 +80,13 @@ presentation/ui/hud_weapons c
 presentation/ui/input_feedback c
 presentation/ui/ship_sound c
 presentation/render/anim_listeners c
+presentation/ui/replay/ui_holds c
+presentation/ui/ship_open c
+players/missions/ui_missions c
+presentation/ui/menus/player_settings c
+presentation/ui/menus/order_drag c
+presentation/ui/menus/ui_trade c
+presentation/ui/undock_screen c
+presentation/ui/replay/ui_guard c
+presentation/ui/replay/ui_lazy c
+presentation/ui/replay/ui_exports c

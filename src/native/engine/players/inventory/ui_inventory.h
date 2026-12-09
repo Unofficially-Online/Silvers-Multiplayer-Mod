@@ -5,6 +5,7 @@
  * Limits: players 2..N need native_gate_missions_per_player; another player's inventory is refused.
  * History: docs/native/history/ui_inventory.md */
 
+#ifndef X4MP_RUST_UI_INVENTORY /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * The family is Lua (tools/dev/native_gate_ui_inventory_core.lua): a click becomes one Lua-run event of the
  * client's slot, applied on every PC in that slot's scope, where X4's "the player" is the slot's own entity.
@@ -27,40 +28,14 @@
  *   Stop reason: the UI replay's (UIREP_STOP_REASON), for an event it cannot apply.
  *   Status: uiinv_status, one row; tools parse its keys. */
 
-/* ---- The event codec's limits and tags (native_gate_ui_replay_core.lua) ---- */
-
-#define UIINV_KIND_DROP 3u
-#define UIINV_WARE_MAX 64u /* the codec's STRING_MAX */
-#define UIINV_DROP_WARES 15u /* 1 + 2 * wares values stay inside the codec's ITEMS_MAX (32) */
-#define UIINV_TAG_NIL 0u /* native_gate_ui_replay_core.lua TAG */
-#define UIINV_TAG_NUMBER 3u
-#define UIINV_TAG_STRING 4u
-typedef struct {
-    const char *ware;
-    int32_t amount;
-} uiinv_ware_amount; /* the stock UIWareAmount (16 bytes) */
-_Static_assert(sizeof(uiinv_ware_amount) == 16, "UIWareAmount");
+#include "players/inventory/ui_inventory/types.h"
 
 /* ---- The recorded exports ---- */
 
-/* Argument letters (native_gate_ui_inventory_core.lua K.FFI): I a UniverseID, s a string, q an int64, Q a
- * 64-bit ID that is no component (this client's trade deal; the Lua half makes it portable), b a bool. */
-#define UIINV_CALLS 7u
-static const struct {
-    const char *name, *spec;
-} uiinv_calls[UIINV_CALLS] = {{"AddPlayerMoney", "q"},
-                              {"LearnBlueprint", "s"},
-                              {"StartResearch", "sI"},
-                              {"ClearProductionItems", "I"},
-                              {"StartTerraformingProject", "Is"},
-                              {"AbortActiveTerraformingProject", "I"},
-                              {"CancelPlayerInvolvedTradeDeal", "IQb"}};
-/* The menu's answer to a recorded call: nothing for the void ones, "done" for the cancelled deal. */
-static const unsigned char uiinv_call_answer[UIINV_CALLS] = {0, 0, 0, 0, 0, 0, 1};
+#include "players/inventory/ui_inventory/c_shared.h"
 
 /* ---- State (UI thread; the counters are interlocked) ---- */
 
-#define UIINV_RECORD_MAX 2048u
 /* The guard entries claimed at arming. */
 static unsigned uiinv_drop_index = UINT_MAX, uiinv_call_index[UIINV_CALLS];
 /* Armed; a click's scope open; a call of the open scope did not fit. */
@@ -342,3 +317,6 @@ static int uiinv_status(char *out, size_t capacity) {
     status_i64(&row, "lost", uiinv_lost);
     return status_length(&row);
 }
+#else
+#include "players/inventory/ui_inventory/rust.h"
+#endif

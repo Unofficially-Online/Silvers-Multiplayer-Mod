@@ -5,6 +5,7 @@
  * On in every session: native_gate_undock_screen (Windows gate).
  * History: docs/native/history/undock_screen.md */
 
+#ifndef X4MP_RUST_UNDOCK_SCREEN /* the C module; Rust: src/native/rust/engine */
 /* Entry points (the Lua surface is presentation/ui/lua/undock_screen_lua.h).
  *   udscr_arm()                    gate.undock_screen(1): once the image is known (UI thread)
  *   udscr_raise(events, name)      called by X4: the UI's Lua event raise jumps here (UI thread)
@@ -16,43 +17,8 @@
 /* Switches (session defaults: tools/dev/native_gate_defaults.lua).
  *   native_gate_undock_screen   default on; needs native_gate_pilot_stock_slots */
 
-/* ---- X4 sites ---- */
-
-#define UDSCR_RAISE 0xb3af30u /* the UI's Lua event raise (events, &name) */
-#define UDSCR_RAISE_SIZE 0x40u
-#define UDSCR_RAISE_SHA "6249e9c70fc49f4d3880a4a0c54263a3010e2483a7db04ccd7ce2b9c76891824"
-#define UDSCR_UNDOCK_PIN 0x72ffdcu /* UndockPlayerShip's core: lea 'playerUndock' ... call 0xb3af30 */
-#define UDSCR_UNDOCK_PIN_SIZE 0x33u
-#define UDSCR_UNDOCK_PIN_SHA "dcf89666728935c969e2cc2edf3b62e0fb649dcc907cef0adeb54dea70a49ed1"
-#define UDSCR_UNDOCK_RET 0x73000fu /* its return address */
-#define UDSCR_UNDOCK_NAME 0x2b4b620u
-/* the undock's end: the player's ship? lea 'playerUndocked' ... call 0xb3af30 */
-#define UDSCR_UNDOCKED_PIN 0x5426a1u
-#define UDSCR_UNDOCKED_PIN_SIZE 0x52u
-#define UDSCR_UNDOCKED_PIN_SHA "1214d3e2a8ada7ea1d0f31b392b61c12f8a4c183165ddf326fe189d1a78a7e7d"
-#define UDSCR_UNDOCKED_RET 0x5426f3u
-#define UDSCR_UNDOCKED_NAME 0x2aeca88u
-#define UDSCR_GETUP_PIN 0x717126u /* the stand-up: lea 'playerGetUp' ... call 0xb3af30 */
-#define UDSCR_GETUP_PIN_SIZE 0x33u
-#define UDSCR_GETUP_PIN_SHA "f6bbe4796e3e2fd0fa64ce7026482509a0666dac4630ba246f732f0d16ecdc19"
-#define UDSCR_GETUP_RET 0x717159u
-#define UDSCR_GETUP_NAME 0x2b4a908u
-/* CUIController's second vtable: entries 1 sits, 2 on foot, 3 stands up */
-#define UDSCR_PLAN_VTABLE 0x2bc07f0u
-#define UDSCR_PLAN_STAND 0xb3bf00u
-#define UDSCR_PLAN_STAND_SIZE 0x84u
-#define UDSCR_PLAN_STAND_SHA "517ba7298af3321f25153b84dd9a300f4a2a47539bd6b2bf52c5e4518ca5aebd"
-#define UDSCR_STUB 0xa40u /* on the slots' near page (free from 0x980 to 0xeff, 21 Nov) */
-#define UDSCR_TRAMPOLINE 0xa60u /* the raise's first instruction, then on at +5 */
-enum {
-    UDSCR_OTHER = 0,
-    UDSCR_UNDOCK = 1,
-    UDSCR_UNDOCKED = 2,
-    UDSCR_GETUP = 3,
-    UDSCR_SITES = 4
-};
-static const unsigned char udscr_head[5] = {0x48, 0x89, 0x5c, 0x24, 0x08}; /* mov [rsp+8],rbx */
-typedef uint64_t (*udscr_fn)(void *events, void *name);
+#include "presentation/ui/undock_screen/types.h"
+#include "presentation/ui/undock_screen/c_shared.h" /* udscr_head: C in both builds (tests read it) */
 
 /* ---- State (UI thread at arming and restore; the counters interlocked) ---- */
 
@@ -91,16 +57,11 @@ static uint64_t udscr_raise_impl(udscr_fn original, uintptr_t from, void *events
     }
     return original(events, name);
 }
-static __attribute__((noinline)) uint64_t udscr_raise(void *events, void *name) {
-    return udscr_raise_impl(udscr_original_test ? udscr_original_test
-                                                : (udscr_fn)(void *)(pslot_page + UDSCR_TRAMPOLINE),
-                            (uintptr_t)__builtin_return_address(0), events, name);
-}
+#include "presentation/ui/undock_screen/c_kept.h" /* udscr_raise: reads its return address (C) */
 
 /* ---- The game plan's three handlers ---- */
 
-typedef void (*udscr_plan_fn)(void *controller);
-static const unsigned udscr_plan_rva[3] = {PRES_PLAN_COCKPIT, PRES_PLAN_FIRSTPERSON, UDSCR_PLAN_STAND};
+#include "presentation/ui/undock_screen/c_kept_plan.h" /* udscr_plan_rva: C in both builds */
 static int udscr_plan_installed;
 static volatile LONG64 udscr_plan_shown, udscr_plan_held;
 static udscr_plan_fn udscr_plan_original[3]; /* X4's (tests set their own) */
@@ -130,19 +91,7 @@ static void udscr_plan_foot(void *controller) {
 static void udscr_plan_stands(void *controller) {
     udscr_plan_call(2, controller);
 }
-static const udscr_plan_fn udscr_plan_ours[3] = {udscr_plan_sits, udscr_plan_foot, udscr_plan_stands};
-/* The three entries of a vtable: X4's functions out, ours in (1), or back (0). All three or none. */
-static int udscr_plan_swap(void **vtable, const udscr_plan_fn *from, const udscr_plan_fn *to, int protect) {
-    for (unsigned i = 0; i < 3; i++) {
-        if (!pnat_swap8(vtable + 1 + i, (void *)from[i], (void *)to[i], protect)) {
-            while (i-- > 0) {
-                (void)pnat_swap8(vtable + 1 + i, (void *)to[i], (void *)from[i], protect);
-            }
-            return 0;
-        }
-    }
-    return 1;
-}
+#include "presentation/ui/undock_screen/c_kept_swap.h" /* udscr_plan_ours, udscr_plan_swap: C always */
 
 /* ---- Pins ---- */
 
@@ -267,3 +216,6 @@ static int udscr_status(char *out, size_t capacity) {
     status_append_i64(&row, udscr_plan_held);
     return status_length(&row);
 }
+#else
+#include "presentation/ui/undock_screen/rust.h"
+#endif

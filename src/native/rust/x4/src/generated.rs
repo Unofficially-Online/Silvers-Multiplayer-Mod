@@ -321,6 +321,9 @@ crate::handle!(
     ThreadBlock
 );
 crate::handle!(
+    WareFactionVector
+);
+crate::handle!(
     EntitySpeakData
 );
 crate::handle!(
@@ -669,9 +672,6 @@ crate::handle!(
 );
 crate::handle!(
     WareDb
-);
-crate::handle!(
-    WareFactionVector
 );
 crate::handle!(
     WareFilter
@@ -14852,6 +14852,22 @@ pub mod thread_block {
     }
 }
 
+pub mod ware_faction_vector {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: a ware's illegal-factions vector keeps 2 inline: capacity 2 means its data is the vector itself (X4's illegal test, 0x8fa710)
+        pub const ILLEGAL_FACTIONS_INLINE_CAPACITY: u32 = 0x2;
+        /// unverified: capacity of a ware's illegal-factions vector (2 inline)
+        pub const ILLEGAL_FACTIONS_CAPACITY: usize = 0x10;
+        /// unverified: size of a ware's illegal-factions vector (+0x148+0x18)
+        pub const ILLEGAL_FACTIONS_SIZE: usize = 0x18;
+    }
+}
+
 pub mod entity_speak_data {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -19478,20 +19494,6 @@ pub mod ware_db {
         use crate::facts::{Function, Global, Site, SiteKind, Slot};
         /// audited: the ware database pointer
         pub const DATABASE: Global = Global { rva: 0x6cf1620 };
-    }
-}
-
-pub mod ware_faction_vector {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: capacity of a ware's illegal-factions vector (2 inline)
-        pub const ILLEGAL_FACTIONS_CAPACITY: usize = 0x10;
-        /// unverified: size of a ware's illegal-factions vector (+0x148+0x18)
-        pub const ILLEGAL_FACTIONS_SIZE: usize = 0x18;
     }
 }
 

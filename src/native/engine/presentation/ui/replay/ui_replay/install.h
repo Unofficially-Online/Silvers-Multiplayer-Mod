@@ -224,7 +224,12 @@ static int uirep_intact(void) {
 /* The UI guard (presentation/ui/replay/ui_guard.h, included at the end): its pass and restore ride the
  * replay's. */
 static int uiguard_armed;
+#ifndef X4MP_RUST_UI_GUARD
 static const char *uiguard_why_text;
+#else /* the Rust state as presentation/ui/replay/ui_guard/rust.h declares it, needed before it */
+const char **x4uig_state_uiguard_why_text(void);
+#define uiguard_why_text (*x4uig_state_uiguard_why_text())
+#endif
 static int uiguard_pass(uint64_t tick);
 static void uiguard_restore(void);
 static int uirep_guard_pass(uint64_t tick) {

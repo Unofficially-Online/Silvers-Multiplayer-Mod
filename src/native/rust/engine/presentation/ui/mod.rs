@@ -13,6 +13,8 @@ pub mod local_audio;
 pub mod map_specs;
 pub mod own_predict_hud;
 pub mod scan_mode;
+pub mod ship_open;
 pub mod ship_sound;
 pub mod speech_clock;
 pub mod speech_local;
+pub mod undock_screen;

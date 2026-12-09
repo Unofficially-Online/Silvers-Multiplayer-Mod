@@ -3,6 +3,7 @@
  * Turn on: native_gate_ship_sound_open (on in every session; needs native_gate_pilot_present).
  * History: docs/native/history/ship_open.md */
 
+#ifndef X4MP_RUST_SHIP_OPEN /* the C Lua methods; Rust: rust_lua.h */
 /* ---- The open ship's sound ---- */
 
 /* gate.ship_sound_open(on) (native_gate_ship_sound_open): the ship a player 2..N sits in is open to its pilot
@@ -22,3 +23,9 @@ static int lua_ship_sound_open(lua_State *L) {
     p_lua_pushnumber(L, ok);
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/ui/ship_open/rust_check.h"
+#endif
+#else
+#include "presentation/ui/ship_open/rust_lua.h"
+#endif

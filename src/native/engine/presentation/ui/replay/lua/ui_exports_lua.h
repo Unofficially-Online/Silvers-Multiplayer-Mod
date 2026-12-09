@@ -3,6 +3,7 @@
  * Turn on: native_gate_ui_exports = 'observe' | 'block' (off in sessions; soak overlays with --ui-guard).
  * History: docs/native/history/ui_exports.md */
 
+#ifndef X4MP_RUST_UI_EXPORTS /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (tools/dev/native_gate_probe.lua unless named, UI thread).
  *   lua_ui_exports(mode)                'observe' or 'block', before the snapshot load; 1 armed
  *   lua_ui_exports_relay_kinds(n, k)    relay a hooked export; 1 done
@@ -109,3 +110,9 @@ static int lua_ui_exports_relay(lua_State *L) {
     p_lua_pushnumber(L, (double)InterlockedCompareExchange(&ux_relay_depth, 0, 0));
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/ui/replay/ui_exports/rust_check.h"
+#endif
+#else
+#include "presentation/ui/replay/ui_exports/rust_lua.h"
+#endif

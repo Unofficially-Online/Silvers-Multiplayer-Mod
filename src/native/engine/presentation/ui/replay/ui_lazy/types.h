@@ -33,3 +33,9 @@ typedef struct {
     uint32_t chain[UL_CHAIN];
     uint8_t target, klass, blocked, lua, other;
 } ul_row_t;
+/* (target, the call's image return address, the one above it) -> count (query.h; tests read the table). */
+#define UL_CALLERS 1024u
+typedef struct {
+    uint32_t c0, c1, count;
+    uint8_t target, used;
+} ul_caller_t;

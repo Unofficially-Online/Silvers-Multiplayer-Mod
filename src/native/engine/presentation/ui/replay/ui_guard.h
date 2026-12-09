@@ -6,6 +6,7 @@
  * Limits: simulation code calling the same functions passes; a query (check-only flag) passes.
  * History: docs/native/history/ui_guard.md */
 
+#ifndef X4MP_RUST_UI_GUARD /* the C module; Rust: src/native/rust/engine */
 /* Entry points (the Lua surface is presentation/ui/replay/ui_guard/ui_guard_lua.h).
  *   uiguard_pins()                 gate.ui_guard_pins: the pin check, before modules patch X4
  *   uiguard_arm(groups)            gate.ui_guard: after gate.ui_replay, before the first tick
@@ -27,13 +28,16 @@
  *   presentation/ui/replay/ui_guard/types.h    the module's types and constants (no variable, no function)
  *   presentation/ui/replay/ui_guard/entries.h  the group names, the generated table, the state, claims, pins
  *   presentation/ui/replay/ui_guard/decide.h   a call's arguments in the rows, the decision on every call
- *   presentation/ui/replay/ui_guard/code.h     our code near X4's image: shared routine, trampolines, stubs
+ *   presentation/ui/replay/ui_guard/c_kept.h   our code near X4's image (kept C): shared routine, stubs
  *   presentation/ui/replay/ui_guard/install.h  install, check, uninstall, restore; the arming
  *   presentation/ui/replay/ui_guard/status.h   the status row and the refusal rows */
 
 #include "presentation/ui/replay/ui_guard/types.h"
 #include "presentation/ui/replay/ui_guard/entries.h"
 #include "presentation/ui/replay/ui_guard/decide.h"
-#include "presentation/ui/replay/ui_guard/code.h"
+#include "presentation/ui/replay/ui_guard/c_kept.h"
 #include "presentation/ui/replay/ui_guard/install.h"
 #include "presentation/ui/replay/ui_guard/status.h"
+#else
+#include "presentation/ui/replay/ui_guard/rust.h"
+#endif

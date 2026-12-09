@@ -4,6 +4,7 @@
  * Turn on: the 'inventory' family of native_gate_ui_replay (on by default).
  * History: docs/native/history/ui_inventory.md */
 
+#ifndef X4MP_RUST_UI_INVENTORY /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming ---- */
 
 /* gate.ui_inventory(): 1, or 0 and the reason. After gate.ui_replay and gate.ui_guard, before step 1. */
@@ -77,3 +78,9 @@ static int lua_ui_inventory_status(lua_State *L) {
     p_lua_pushlstring(L, text, (size_t)n);
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/inventory/ui_inventory/rust_check.h"
+#endif
+#else
+#include "players/inventory/ui_inventory/rust_lua.h"
+#endif

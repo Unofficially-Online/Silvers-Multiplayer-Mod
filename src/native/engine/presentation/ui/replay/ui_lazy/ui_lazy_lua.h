@@ -3,6 +3,7 @@
  * Turn on: native_gate_ui_lazy = 'key' (on in every session); native_gate_ui_lazy_rows = {from, to} for rows.
  * History: docs/native/history/ui_lazy.md */
 
+#ifndef X4MP_RUST_UI_LAZY /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (all from tools/dev/native_gate_probe.lua, UI thread).
  *   lua_ui_lazy(mode, from, to)   'key', 'block' or 'observe'; from..to the ticks whose every call is a row
  *   lua_ui_lazy_callers()         the simulation's calls per call site (UI_LAZY_CALLERS)
@@ -64,3 +65,9 @@ static int lua_ui_lazy_row(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/ui/replay/ui_lazy/rust_check.h"
+#endif
+#else
+#include "presentation/ui/replay/ui_lazy/rust_lua.h"
+#endif

@@ -3,6 +3,7 @@
  * Turn on: with the UI replay's drag (native_gate_ui_replay; on in every session).
  * History: docs/native/history/order_drag.md */
 
+#ifndef X4MP_RUST_ORDER_DRAG /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (all from tools/dev/native_gate_ui_replay_core.lua, UI thread).
  *   lua_order_drag_arm()          1 armed, and odrag_why: the arming step that failed, or "-"
  *   lua_order_drag(ship, number, component, x, y, z)
@@ -37,3 +38,9 @@ static int lua_order_drag(lua_State *L) {
     p_lua_pushnumber(L, (double)odrag_drawn);
     return 2;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/ui/menus/order_drag/rust_check.h"
+#endif
+#else
+#include "presentation/ui/menus/order_drag/rust_lua.h"
+#endif

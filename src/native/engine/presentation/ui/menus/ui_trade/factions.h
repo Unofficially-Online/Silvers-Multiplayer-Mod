@@ -95,10 +95,6 @@ static int uitrade_account_ensure(unsigned slot) {
 
 /* ---- Faction scope ---- */
 
-/* X4's g_PlayerFaction. */
-static void *volatile *uitrade_player_faction(void) {
-    return (void *volatile *)(X4B(pnat_base, UITRADE_PLAYER_FACTION));
-}
 /* players/factions/research_owner.h: the research view follows the scope. */
 static void rsch_view_enter(unsigned k);
 static void rsch_view_leave(unsigned k); /* players/factions/research_owner.h */

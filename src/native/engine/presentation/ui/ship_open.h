@@ -6,6 +6,7 @@
  * Limits: presentation only; the answer reaches the sound's occlusion and nothing else.
  * History: docs/native/history/ship_open.md */
 
+#ifndef X4MP_RUST_SHIP_OPEN /* the C module; Rust: src/native/rust/engine */
 /* Entry points (the Lua surface is presentation/ui/lua/ship_open_lua.h).
  *   sopen_pins(), sopen_install()   gate.ship_sound_open(1): at arming
  *   sopen_wrapper(ship)             called by X4: ship vtable slot 1147, from the sound's occlusion
@@ -16,31 +17,8 @@
 /* Switches (session defaults: tools/dev/native_gate_defaults.lua).
  *   native_gate_ship_sound_open   default on; needs native_gate_pilot_present. Stop 221: open_slot_lost. */
 
-/* ---- X4 code this module needs ---- */
-
-#define SOPEN_FN 0x7dcb00u
-#define SOPEN_FN_SIZE 0x94u
-#define SOPEN_FN_SHA "b624e50a4fe7876ef5023b4d3ab12826765603bc749efcaa58bfd5bd0eef0f80"
-#define SOPEN_SLOT 0x23d8u /* ship vtable slot 1147 */
-#define SOPEN_VTABLES 6u
-static const unsigned sopen_vtables[SOPEN_VTABLES] = {0x2b84a98u, 0x2b7d738u, 0x2b7feb8u,
-                                                      0x2b82440u, 0x2b9bff8u, 0x2b99a88u};
-static const unsigned sopen_calls_at[4] = {0x3ca630u, 0x3ca6b0u, 0x7dca8cu,
-                                           0x7dcaccu}; /* call qword [rax+0x23d8] */
-static const unsigned char sopen_call_bytes[6] = {0xff, 0x90, 0xd8, 0x23, 0x00, 0x00};
-static const struct {
-    unsigned rva, size;
-    const char *sha;
-} sopen_users[4] = {
-        {0x7dca80u, 0x3bu,
-         "08668aed4302ec64a71779a85f3adb4402fbae89ae7a73b14051269f44fbf7c1"}, /* U::Ship slot 790 */
-        {0x7dcac0u, 0x3bu,
-         "e9b98cb8602a246b4ba5943d4e8a098fa18dd1528fa9c27f48a4fdea149cd970"}, /* U::Ship slot 791 */
-        {0x3ca5d0u, 0x7du,
-         "69aed8ae4d74505cc45fd4f87015b986dbd20596bc08b83597890fed39c2a348"}, /* U::Cockpit slot 790 */
-        {0x3ca650u, 0x7du,
-         "3255755dbd631a94c715471747c79bb1dc7611d41dda23d74037c11a242c32ff"}}; /* U::Cockpit slot 791 */
-typedef unsigned char (*sopen_fn)(void *);
+#include "presentation/ui/ship_open/types.h"
+#include "presentation/ui/ship_open/c_shared.h"
 
 /* ---- State ---- */
 
@@ -164,3 +142,6 @@ static int sopen_status(char *out, size_t capacity) {
     status_append_i64(&row, sopen_slot_answers);
     return status_end(&row);
 }
+#else
+#include "presentation/ui/ship_open/rust.h"
+#endif

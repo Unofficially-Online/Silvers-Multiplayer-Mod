@@ -3,6 +3,7 @@
  * No switch of its own: the trade family of native_gate_ui_replay (on in every session).
  * History: docs/native/history/ui_trade.md */
 
+#ifndef X4MP_RUST_UI_TRADE /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points: gate.* methods on the UI thread. Callers in tools/dev/: the probe is native_gate_probe.lua,
  * the replay core native_gate_ui_replay_core.lua, the build and inventory cores native_gate_ui_build_core.lua
  * and native_gate_ui_inventory_core.lua.
@@ -164,3 +165,9 @@ static int lua_ui_trade_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/ui/menus/ui_trade/rust_check.h"
+#endif
+#else
+#include "presentation/ui/menus/ui_trade/rust_lua.h"
+#endif

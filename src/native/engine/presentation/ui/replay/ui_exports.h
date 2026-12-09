@@ -6,6 +6,7 @@
  * Limits: the census cannot tell the UI's own drawing calls from world writes; arm before the snapshot load.
  * History: docs/native/history/ui_exports.md */
 
+#ifndef X4MP_RUST_UI_EXPORTS /* the C module; Rust: src/native/rust/engine */
 /* Entry points (the Lua surface is presentation/ui/replay/lua/ui_exports_lua.h; others named).
  *   ux_arm(mode)                  gate.ui_exports(mode): UI thread, before the snapshot load
  *   ux_mark_block(name, n)        gate.ui_exports_block, after the arming
@@ -25,31 +26,7 @@
  *   native_gate_ui_exports_test    diagnostic: one client makes an unrelayed UI write at a tick
  *   Stop 195 (UX_STOP_REASON): a redirected table entry no longer holds our stub, stage entry_changed. */
 
-/* ---- Limits and the captured call's record ---- */
-
-#define UX_STOP_REASON 195u /* docs/LOCKSTEP-REGISTRY.txt */
-#define UX_MAX 4096u
-#define UX_STUB 16u
-#define UX_RING 8192u
-#define UX_ROWS_PER_EXPORT 4u
-#define UX_ROWS_PER_TICK 64u
-#define UX_PAGE_BYTES (UX_MAX * UX_STUB + 0x1000u)
-#define UX_KINDS 12u      /* arguments per relayed export */
-#define UX_STRING 64u
-#define UX_RECORD 200u    /* encoded bytes per captured call */
-#define UX_QUEUE 64u
-/* One census row: written by ux_record on any thread, read by ux_row_text. */
-typedef struct {
-    volatile LONG64 ready;
-    uint64_t tick;
-    uint32_t index;
-    uint8_t thread, blocked;
-} ux_row_t;
-enum {
-    UX_OFF = 0,
-    UX_OBSERVE = 1,
-    UX_BLOCK = 2
-};
+#include "presentation/ui/replay/ui_exports/types.h"
 
 /* ---- State ---- */
 
@@ -243,123 +220,9 @@ static uint32_t ux_record(uint32_t index, const unsigned char *frame) {
     InterlockedExchange64(&r->ready, at);
     return !refuse;
 }
-static uint32_t (*const ux_record_ptr)(uint32_t, const unsigned char *) = ux_record;
+#include "presentation/ui/replay/ui_exports/c_kept.h"
 
-/* ---- The common handler and the stubs ---- */
-
-/* The common handler: entry rsp = 8 mod 16 (return address), eax = the export's index. */
-static const unsigned char ux_common_code[] = {
-        0x51, 0x52, 0x41, 0x50, 0x41, 0x51, /* push rcx; push rdx; push r8; push r9 */
-        0x48, 0x83, 0xec, 0x68, /* sub rsp,0x68: shadow 0x20, xmm 0x40, index +0x60; rsp = 0 mod 16 */
-        0xf3, 0x0f, 0x7f, 0x44, 0x24, 0x20, /* movdqu [rsp+0x20],xmm0 */
-        0xf3, 0x0f, 0x7f, 0x4c, 0x24, 0x30, /* movdqu [rsp+0x30],xmm1 */
-        0xf3, 0x0f, 0x7f, 0x54, 0x24, 0x40, /* movdqu [rsp+0x40],xmm2 */
-        0xf3, 0x0f, 0x7f, 0x5c, 0x24, 0x50, /* movdqu [rsp+0x50],xmm3 */
-        0x48, 0x89, 0x44, 0x24, 0x60, /* mov [rsp+0x60],rax */
-        0x89, 0xc1, /* mov ecx,eax */
-        0x48, 0x89, 0xe2, /* mov rdx,rsp: the frame */
-        0x48, 0xb8, 0,    0,    0,    0,    0,    0,    0,    0, /* mov rax,imm64 (ux_record) at +0x2e */
-        0xff, 0xd0, /* call rax */
-        0x41, 0x89, 0xc2, /* mov r10d,eax: the decision */
-        0x48, 0x8b, 0x44, 0x24, 0x60, /* mov rax,[rsp+0x60] */
-        0xf3, 0x0f, 0x6f, 0x44, 0x24, 0x20, /* movdqu xmm0,[rsp+0x20] */
-        0xf3, 0x0f, 0x6f, 0x4c, 0x24, 0x30, 0xf3, 0x0f, 0x6f, 0x54, 0x24,
-        0x40, 0xf3, 0x0f, 0x6f, 0x5c, 0x24, 0x50, 0x48, 0x83, 0xc4, 0x68, /* add rsp,0x68 */
-        0x41, 0x59, 0x41, 0x58, 0x5a, 0x59, /* pop r9; pop r8; pop rdx; pop rcx */
-        0x45, 0x85, 0xd2, /* test r10d,r10d */
-        0x74, 0x10, /* jz refuse */
-        0x49, 0xbb, 0,    0,    0,    0,    0,    0,    0,    0, /* mov r11,imm64 (ux_target) at +0x69 */
-        0x89, 0xc0, /* mov eax,eax (zero-extend the index) */
-        0x41, 0xff, 0x24, 0xc3, /* jmp [r11+rax*8] */
-        0x31, 0xc0, 0xc3, /* refuse: xor eax,eax; ret */
-};
-#define UX_COMMON_RECORD 0x2eu
-#define UX_COMMON_TARGET 0x69u
-/* Page layout: common handler at 0, stubs from 0x1000 (16 bytes each). */
-static void ux_write_code(unsigned char *page, unsigned count) {
-    memset(page, 0xcc, UX_PAGE_BYTES);
-    memcpy(page, ux_common_code, sizeof(ux_common_code));
-    void *record = (void *)ux_record_ptr, *targets = (void *)ux_target;
-    memcpy(page + UX_COMMON_RECORD, &record, 8);
-    memcpy(page + UX_COMMON_TARGET, &targets, 8);
-    for (unsigned i = 0; i < count; i++) {
-        unsigned char *s = page + 0x1000u + i * UX_STUB;
-        s[0] = 0xb8;
-        memcpy(s + 1, &i, 4); /* mov eax,i */
-        int32_t rel = (int32_t)((intptr_t)page - (intptr_t)(s + 10));
-        s[5] = 0xe9;
-        memcpy(s + 6, &rel, 4); /* jmp common */
-    }
-}
-/* The common handler's unwind entry (x4/unwind.h): reached from an export's call (through its stub's jmp), so
- * its caller's return address on top; rcx, rdx, r8, r9 pushed, then sub rsp,0x68. The stubs only jump. */
-static int ux_unwind(unsigned char *page) {
-    static const unwind_op_t ops[5] = {UNWIND_PUSH(1, UW_RCX), UNWIND_PUSH(2, UW_RDX), UNWIND_PUSH(4, UW_R8),
-                                       UNWIND_PUSH(6, UW_R9), UNWIND_ALLOC(10, 0x68)};
-    return unwind_stub_add("ui_exports common", page, sizeof(ux_common_code), 0, ops, 5) != NULL;
-}
-/* A page within 4 GB above the image: the table's entries are 32-bit RVAs. */
-static unsigned char *ux_alloc_page(unsigned char *base, size_t size) {
-    uintptr_t start = ((uintptr_t)base + size + 0xffffu) & ~(uintptr_t)0xffff;
-    for (uintptr_t at = start; at + UX_PAGE_BYTES - (uintptr_t)base < 0xffff0000u; at += 0x10000u) {
-        unsigned char *p = VirtualAlloc((void *)at, UX_PAGE_BYTES, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-        if (p) {
-            return p;
-        }
-    }
-    return NULL;
-}
-
-/* ---- The export table ---- */
-
-/* The export directory of `base` (an image in memory): functions, names, ordinals, count; 0 if malformed. */
-static int ux_directory(unsigned char *base, size_t size, uint32_t **functions, uint32_t **names,
-                        uint16_t **ordinals, uint32_t *count, uint32_t *nfunctions) {
-    IMAGE_DOS_HEADER *dos = (IMAGE_DOS_HEADER *)base;
-    if (size < sizeof(*dos) || dos->e_magic != IMAGE_DOS_SIGNATURE ||
-        (uint32_t)dos->e_lfanew > size - sizeof(IMAGE_NT_HEADERS64)) {
-        return 0;
-    }
-    IMAGE_NT_HEADERS64 *nt = (IMAGE_NT_HEADERS64 *)(base + dos->e_lfanew);
-    IMAGE_DATA_DIRECTORY d = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT];
-    if (!d.VirtualAddress || d.Size < sizeof(IMAGE_EXPORT_DIRECTORY) ||
-        d.VirtualAddress > size - sizeof(IMAGE_EXPORT_DIRECTORY)) {
-        return 0;
-    }
-    IMAGE_EXPORT_DIRECTORY *e = (IMAGE_EXPORT_DIRECTORY *)(base + d.VirtualAddress);
-    if (e->AddressOfFunctions > size || e->AddressOfNames > size || e->AddressOfNameOrdinals > size ||
-        (uint64_t)e->NumberOfFunctions * 4 > size - e->AddressOfFunctions ||
-        (uint64_t)e->NumberOfNames * 4 > size - e->AddressOfNames) {
-        return 0;
-    }
-    *functions = (uint32_t *)(base + e->AddressOfFunctions);
-    *names = (uint32_t *)(base + e->AddressOfNames);
-    *ordinals = (uint16_t *)(base + e->AddressOfNameOrdinals);
-    *count = e->NumberOfNames;
-    *nfunctions = e->NumberOfFunctions;
-    return 1;
-}
-/* 1 if rva lies in an executable section of base: data exports (variables FFI reads) are never redirected. */
-static int ux_code_rva(unsigned char *base, uint32_t rva) {
-    IMAGE_NT_HEADERS64 *nt = (IMAGE_NT_HEADERS64 *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
-    IMAGE_SECTION_HEADER *sec = IMAGE_FIRST_SECTION(nt);
-    for (unsigned i = 0; i < nt->FileHeader.NumberOfSections; i++) {
-        if ((sec[i].Characteristics & IMAGE_SCN_MEM_EXECUTE) && rva >= sec[i].VirtualAddress &&
-            rva - sec[i].VirtualAddress < sec[i].Misc.VirtualSize) {
-            return 1;
-        }
-    }
-    return 0;
-}
-static int ux_set_entry(uint32_t *entry, uint32_t value) {
-    DWORD old, ignored;
-    if (!VirtualProtect(entry, 4, PAGE_READWRITE, &old)) {
-        return 0;
-    }
-    InterlockedExchange((volatile LONG *)entry, (LONG)value);
-    VirtualProtect(entry, 4, old, &ignored);
-    return 1;
-}
+#include "presentation/ui/replay/ui_exports/c_shared.h"
 
 /* ---- Arm, check, restore, marks ---- */
 
@@ -574,3 +437,6 @@ static int ux_status(char *out, size_t cap) {
     status_text(&row, "stage", ux_stage);
     return status_end(&row);
 }
+#else
+#include "presentation/ui/replay/ui_exports/rust.h"
+#endif

@@ -5,6 +5,7 @@
  * Limits: one conversation manager per process; without missions per player only slot 1's calls run.
  * History: docs/native/history/ui_missions.md */
 
+#ifndef X4MP_RUST_UI_MISSIONS /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * Missions (op 0x48): five FFI exports the guard hooks. The capture sends which export, the cue as a
  * reference and the briefing's arguments; every PC calls the export at the apply, in the slot's scope.
@@ -33,6 +34,7 @@
 
 /* Parts, in include order (each needs only the ones above it):
  *   players/missions/ui_missions/types.h     the module's types and constants (no variable, no function)
+ *   players/missions/ui_missions/c_shared.h  kept C: other modules' parts declared here, the two name tables
  *   players/missions/ui_missions/cues.h      cue references: read, check, put and resolve a cue by its ID
  *   players/missions/ui_missions/managers.h  X4's mission and conversation managers, read only
  *   players/missions/ui_missions/capture.h   capture: the UI guard's hook
@@ -42,37 +44,7 @@
 
 #include "players/missions/ui_missions/types.h"
 
-/* ---- Other modules' parts used here (defined behind this file) ---- */
-
-/* Missions per player (players/missions/mission_owners.h): slots 2+ capture and apply in their scope. */
-static int mpp_armed;
-static int mpp_call_enter(unsigned k);
-static int mpp_call_leave(unsigned k);
-static int cvo_armed;
-/* presentation/ui/replay/conversation_owner.h: may this slot act on the conversation (its owner). */
-static int cvo_may(unsigned slot);
-
-/* ---- Families, ops and wire numbers; X4's managers ---- */
-
-static const struct {
-    const char *name;
-    unsigned rva;
-} uimis_exports[UIMIS_KINDS] = {{"", 0},
-                                {"AbortMission", 0x175860u},
-                                {"SetActiveMission", 0x1b7010u},
-                                {"MissionBriefingInteractButtonClicked", 0x1b49c0u},
-                                {"StartBriefing", 0x1bbcb0u},
-                                {"StopBriefing", 0x1bc9e0u}};
-static const char *const uimis_conv_names[UIMIS_CONV_KINDS] = {"",
-                                                               "StartConversationFromMenu",
-                                                               "StartSubConversationFromMenu",
-                                                               "ProceedFromMenu",
-                                                               "ReturnFromMenu",
-                                                               "CancelConversation",
-                                                               "UnsuspendConversation",
-                                                               "SelectDialogOption",
-                                                               "SelectBackOption"};
-static unsigned mdv_interaction_seq(int id); /* presentation/ui/menus/md_media.h */
+#include "players/missions/ui_missions/c_shared.h"
 
 /* ---- State ---- */
 
@@ -95,3 +67,6 @@ static volatile LONG64 uimis_captured[UIMIS_KINDS], uimis_conv_captured[UIMIS_CO
 #include "players/missions/ui_missions/apply.h"
 #include "players/missions/ui_missions/arming.h"
 #include "players/missions/ui_missions/status.h"
+#else
+#include "players/missions/ui_missions/rust.h"
+#endif

@@ -113,6 +113,7 @@ typedef struct { uintptr_t raw; } x4_small_vector; /*  */
 typedef struct { uintptr_t raw; } x4_value; /*  */
 typedef struct { uintptr_t raw; } x4_notification_manager; /*  */
 typedef struct { uintptr_t raw; } x4_thread_block; /* X4's per-thread block (TEB +0x58, slot 0) */
+typedef struct { uintptr_t raw; } x4_ware_faction_vector; /*  */
 typedef struct { uintptr_t raw; } x4_entity_speak_data; /*  */
 typedef struct { uintptr_t raw; } x4_activity_entry; /*  */
 /* a 0x28-byte loadout candidate (GenerateLoadout 0x505fb0) */
@@ -230,7 +231,6 @@ typedef struct { uintptr_t raw; } x4_trade_deal; /*  */
 typedef struct { uintptr_t raw; } x4_trade_registry; /*  */
 typedef struct { uintptr_t raw; } x4_ware; /*  */
 typedef struct { uintptr_t raw; } x4_ware_db; /*  */
-typedef struct { uintptr_t raw; } x4_ware_faction_vector; /*  */
 typedef struct { uintptr_t raw; } x4_ware_filter; /*  */
 typedef struct { uintptr_t raw; } x4_ware_filter_by_equipment; /*  */
 typedef struct { uintptr_t raw; } x4_ware_list; /*  */
@@ -6422,6 +6422,15 @@ static const x4_function x4_fn_notification_manager_raise_interaction = {0x15795
 /* unverified: this thread's game time copy; the canonical shields read it as their clock */
 #define X4_OFF_THREAD_BLOCK_GAME_TIME 0x300u
 
+/* ---- ware_faction_vector ---- */
+
+/* unverified: a ware's illegal-factions vector keeps 2 inline: capacity 2 means its data is the vector itself (X4's illegal test, 0x8fa710) */
+#define X4_WARE_FACTION_VECTOR_ILLEGAL_FACTIONS_INLINE_CAPACITY 0x2u
+/* unverified: capacity of a ware's illegal-factions vector (2 inline) */
+#define X4_OFF_WARE_FACTION_VECTOR_ILLEGAL_FACTIONS_CAPACITY 0x10u
+/* unverified: size of a ware's illegal-factions vector (+0x148+0x18) */
+#define X4_OFF_WARE_FACTION_VECTOR_ILLEGAL_FACTIONS_SIZE 0x18u
+
 /* ---- entity_speak_data ---- */
 
 /* unverified: the speak state X4's subtitle picker 0x563bb0 takes even with the hidden byte (+0x61) set */
@@ -8298,13 +8307,6 @@ static const x4_function x4_fn_ware_is_illegal_to = {0x8fa710u, 0x0u, "", "ware.
 
 #define X4_OFF_WARE_DB_DATABASE_MAP 0x10u /* audited: map of ID hash to ware */
 #define X4_RVA_WARE_DB_DATABASE 0x6cf1620u /* audited: the ware database pointer */
-
-/* ---- ware_faction_vector ---- */
-
-/* unverified: capacity of a ware's illegal-factions vector (2 inline) */
-#define X4_OFF_WARE_FACTION_VECTOR_ILLEGAL_FACTIONS_CAPACITY 0x10u
-/* unverified: size of a ware's illegal-factions vector (+0x148+0x18) */
-#define X4_OFF_WARE_FACTION_VECTOR_ILLEGAL_FACTIONS_SIZE 0x18u
 
 /* ---- ware_filter ---- */
 
@@ -22016,6 +22018,33 @@ static inline int x4_thread_block_is_handle(x4_thread_block handle) {
 #define x4_thread_block_read_game_time(handle, out, size) ((void)sizeof(x4_thread_block_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_THREAD_BLOCK_GAME_TIME), (out), (size)))
 #define x4_thread_block_read_game_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_THREAD_BLOCK_GAME_TIME, (out), (size))
 
+/* ---- ware_faction_vector: sites, tables and accessors ---- */
+
+static inline x4_ware_faction_vector x4_ware_faction_vector_none(void) {
+    x4_ware_faction_vector none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_ware_faction_vector x4_ware_faction_vector_from_raw(uintptr_t raw) {
+    x4_ware_faction_vector handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_ware_faction_vector x4_ware_faction_vector_from_pointer(const void *pointer) {
+    x4_ware_faction_vector handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_ware_faction_vector_pointer(x4_ware_faction_vector ware_faction_vector) {
+    return (void *)ware_faction_vector.raw;
+}
+static inline int x4_ware_faction_vector_is_handle(x4_ware_faction_vector handle) {
+    return handle.raw != 0;
+}
+#define x4_ware_faction_vector_read_illegal_factions_capacity(handle, out, size) ((void)sizeof(x4_ware_faction_vector_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_WARE_FACTION_VECTOR_ILLEGAL_FACTIONS_CAPACITY), (out), (size)))
+#define x4_ware_faction_vector_read_illegal_factions_capacity_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_WARE_FACTION_VECTOR_ILLEGAL_FACTIONS_CAPACITY, (out), (size))
+#define x4_ware_faction_vector_read_illegal_factions_size(handle, out, size) ((void)sizeof(x4_ware_faction_vector_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_WARE_FACTION_VECTOR_ILLEGAL_FACTIONS_SIZE), (out), (size)))
+#define x4_ware_faction_vector_read_illegal_factions_size_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_WARE_FACTION_VECTOR_ILLEGAL_FACTIONS_SIZE, (out), (size))
+
 /* ---- entity_speak_data: sites, tables and accessors ---- */
 
 /* unverified: SpeakNextLine reads the unpaused clock as the line's start (pinned movsd, rip displacement) */
@@ -25470,33 +25499,6 @@ static inline int x4_ware_db_is_handle(x4_ware_db handle) {
 }
 #define x4_ware_db_read_database_map(handle, out, size) ((void)sizeof(x4_ware_db_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_WARE_DB_DATABASE_MAP), (out), (size)))
 #define x4_ware_db_read_database_map_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_WARE_DB_DATABASE_MAP, (out), (size))
-
-/* ---- ware_faction_vector: sites, tables and accessors ---- */
-
-static inline x4_ware_faction_vector x4_ware_faction_vector_none(void) {
-    x4_ware_faction_vector none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_ware_faction_vector x4_ware_faction_vector_from_raw(uintptr_t raw) {
-    x4_ware_faction_vector handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_ware_faction_vector x4_ware_faction_vector_from_pointer(const void *pointer) {
-    x4_ware_faction_vector handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_ware_faction_vector_pointer(x4_ware_faction_vector ware_faction_vector) {
-    return (void *)ware_faction_vector.raw;
-}
-static inline int x4_ware_faction_vector_is_handle(x4_ware_faction_vector handle) {
-    return handle.raw != 0;
-}
-#define x4_ware_faction_vector_read_illegal_factions_capacity(handle, out, size) ((void)sizeof(x4_ware_faction_vector_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_WARE_FACTION_VECTOR_ILLEGAL_FACTIONS_CAPACITY), (out), (size)))
-#define x4_ware_faction_vector_read_illegal_factions_capacity_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_WARE_FACTION_VECTOR_ILLEGAL_FACTIONS_CAPACITY, (out), (size))
-#define x4_ware_faction_vector_read_illegal_factions_size(handle, out, size) ((void)sizeof(x4_ware_faction_vector_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_WARE_FACTION_VECTOR_ILLEGAL_FACTIONS_SIZE), (out), (size)))
-#define x4_ware_faction_vector_read_illegal_factions_size_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_WARE_FACTION_VECTOR_ILLEGAL_FACTIONS_SIZE, (out), (size))
 
 /* ---- ware_filter: sites, tables and accessors ---- */
 

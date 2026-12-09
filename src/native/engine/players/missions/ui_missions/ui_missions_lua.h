@@ -4,6 +4,7 @@
  * Turn on: with the UI missions module (native_gate_ui_replay families 'missions', 'conversation'; on).
  * History: docs/native/history/ui_missions.md */
 
+#ifndef X4MP_RUST_UI_MISSIONS /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming ---- */
 
 /* The capture's reader of a Lua call's number argument, handed to uimis_arm (tests hand their own). */
@@ -169,3 +170,9 @@ static int lua_ui_missions_rows(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/missions/ui_missions/rust_check.h"
+#endif
+#else
+#include "players/missions/ui_missions/rust_lua.h"
+#endif

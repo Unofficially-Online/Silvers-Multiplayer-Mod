@@ -1,5 +1,7 @@
-/* UI guard, part: our code near X4's image: the shared routine, each entry's trampoline and stub,
- * and the region they live in. */
+/* UI guard, part kept in C in both builds: our code near X4's image (the shared routine, each entry's
+ * trampoline and stub, the region they live in; in the Rust build also its writing). The region's size
+ * follows uiguard_count, which the tests swap, and its search is anchored at X4B(pnat_base): the core's
+ * CodePage has neither (CORE-REQUESTS.md, ui-a). */
 
 /* ---- Our code: the shared routine, trampolines, stubs ---- */
 
@@ -132,3 +134,40 @@ static unsigned char *uiguard_alloc(size_t size) {
     }
     return NULL;
 }
+
+#if defined(X4MP_RUST_UI_GUARD) || defined(X4_RUST_BRIDGE) /* every bridge build compiles the imports */
+/* The Rust build's install, its region part (install.h's uiguard_install between the bytes check and the
+ * swaps, up to the unwind entry): the region made once, filled with `fill`, written, made executable, its
+ * unwind entry. 1; 0 refused; -1 the unwind entry refused (the Rust sets the stage "unwind"). */
+static int uiguard_region_write(unsigned char fill) {
+    size_t size = uiguard_size_for(uiguard_count);
+    if (!uiguard_region) {
+        if (!(uiguard_region = uiguard_alloc(size))) {
+            return 0;
+        }
+        uiguard_region_size = size;
+    }
+    DWORD old, ignored;
+    if (!VirtualProtect(uiguard_region, uiguard_region_size, PAGE_READWRITE, &old)) {
+        return 0;
+    }
+    memset(uiguard_region, fill, uiguard_region_size);
+    unsigned shared = uiguard_write_shared(uiguard_region);
+    int ok = shared <= UIGUARD_SHARED;
+    for (unsigned i = 0; ok && i < uiguard_count; i++) {
+        ok = uiguard_write_entry(i, uiguard_stride(i));
+    }
+    if (!VirtualProtect(uiguard_region, uiguard_region_size, PAGE_EXECUTE_READ, &ignored) || !ok) {
+        return 0;
+    }
+    FlushInstructionCache(GetCurrentProcess(), uiguard_region, uiguard_region_size);
+    return uiguard_unwind(shared) ? 1 : -1;
+}
+#endif
+#ifdef X4MP_RUST_UI_GUARD
+/* The entry's group is armed (entries.h's, over the Rust uiguard_groups): the claiming neighbours ask
+ * (ui_compslot, pilot_foot_guard); the Rust asks entries_filter.rs. */
+static int uiguard_selected(const uiguard_entry *e) {
+    return (uiguard_groups >> e->group) & 1u;
+}
+#endif

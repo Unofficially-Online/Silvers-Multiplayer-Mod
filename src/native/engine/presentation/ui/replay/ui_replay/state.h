@@ -22,7 +22,12 @@ static int uitrade_event_ok(unsigned slot, unsigned op, const unsigned char *dat
                             const char **why);
 static int uitrade_pass(uint64_t tick);
 static void uitrade_restore(void);
+#ifndef X4MP_RUST_UI_TRADE
 static const char *uitrade_why_text;
+#else /* the Rust state as presentation/ui/menus/ui_trade/rust.h declares it, needed before it */
+const char **x4uitrade_state_uitrade_why_text(void);
+#define uitrade_why_text (*x4uitrade_state_uitrade_why_text())
+#endif
 
 /* ---- State ---- */
 

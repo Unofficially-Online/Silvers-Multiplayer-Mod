@@ -5,6 +5,7 @@
  * Limits: one faction scope at a time, opened only inside an apply on the frame thread.
  * History: docs/native/history/ui_trade.md */
 
+#ifndef X4MP_RUST_UI_TRADE /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * X4 keeps the player's money on the player faction. So a slot's call runs with g_PlayerFaction set to the
  * owner of that slot's ship: the faction scope. Two kinds of events: Lua globals the Lua core wraps
@@ -44,3 +45,6 @@
 #include "presentation/ui/menus/ui_trade/capture.h"
 #include "presentation/ui/menus/ui_trade/apply.h"
 #include "presentation/ui/menus/ui_trade/install.h"
+#else
+#include "presentation/ui/menus/ui_trade/rust.h"
+#endif

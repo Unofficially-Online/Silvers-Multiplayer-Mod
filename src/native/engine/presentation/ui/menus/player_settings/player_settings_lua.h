@@ -3,6 +3,7 @@
  * No switch of its own: player_settings.h's native_gate_player_settings_per_slot (on in every session).
  * History: docs/native/history/player_settings.md */
 
+#ifndef X4MP_RUST_PLAYER_SETTINGS /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points: gate.* methods on the UI thread. Callers in tools/dev/: the probe is native_gate_probe.lua,
  * the replay core native_gate_ui_replay_core.lua.
  *   gate.player_settings_pins()        the probe, at arming with the other pins
@@ -87,3 +88,9 @@ static int lua_player_settings_themes(lua_State *L) {
     p_lua_pushlstring(L, cloth, strlen(cloth));
     return 2;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/ui/menus/player_settings/rust_check.h"
+#endif
+#else
+#include "presentation/ui/menus/player_settings/rust_lua.h"
+#endif

@@ -30,8 +30,15 @@ static const uifac_pin *uifac_pin_tab = uifac_pin_table; /* tests: none */
 /* ---- Player settings per slot: declared here, included at the end ---- */
 
 /* presentation/ui/menus/player_settings.h (native_gate_player_settings_per_slot). */
+#ifndef X4MP_RUST_PLAYER_SETTINGS
 static int pss_armed;
 static const char *pss_why;
+#else /* the Rust state as presentation/ui/menus/player_settings/rust.h declares it, needed before it */
+int *x4pss_state_pss_armed(void);
+#define pss_armed (*x4pss_state_pss_armed())
+const char **x4pss_state_pss_why(void);
+#define pss_why (*x4pss_state_pss_why())
+#endif
 static int pss_slot_ready(unsigned slot);
 static int pss_apply_enter(unsigned slot);
 static int pss_apply_leave(int commit);
