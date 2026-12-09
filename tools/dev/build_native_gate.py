@@ -104,6 +104,26 @@ RUST = ROOT/'src/native/rust'
 RUST_TARGET = 'x86_64-pc-windows-msvc'
 
 
+def rust_modules(args):
+    """The modules built from Rust: modules.txt's defaults, plus --rust-modules, less --c-modules (docs/NATIVE-RUST.md)."""
+    listed = []
+    path = RUST/'modules.txt'
+    if path.exists():
+        for line in path.read_text(encoding='utf-8').splitlines():
+            line = line.split('#', 1)[0].split()
+            if len(line) == 2:
+                listed.append((line[0], line[1]))
+    def find(name):
+        found = [m for m, _ in listed if m == name or Path(m).name == name]
+        if len(found) != 1:
+            raise SystemExit(f'--rust-modules/--c-modules: "{name}" is not one module of {path}')
+        return found[0]
+    chosen = {m for m, default in listed if default == 'rust'}
+    chosen |= {find(n) for n in args.rust_modules.split(',') if n}
+    chosen -= {find(n) for n in args.c_modules.split(',') if n}
+    return [m for m, _ in listed if m in chosen], [m for m, _ in listed]
+
+
 def build_rust():
     """cargo build of src/native/rust; the library's path. CARGO_TARGET_DIR is the caller's, else .local/cargo-target."""
     env = dict(os.environ)
@@ -124,6 +144,11 @@ def main():
                    help="link the gate's Rust (src/native/rust, docs/NATIVE-RUST.md) into the DLL and every test program")
     p.add_argument('--rust-view-points', action='store_true',
                    help='view points from the Rust port (src/native/rust/view_points) instead of the C module (implies --rust)')
+    p.add_argument('--rust-modules', default='',
+                   help='comma-separated modules of src/native/rust/modules.txt to build from Rust (names or paths), '
+                        'beside those whose default is rust; implies --rust')
+    p.add_argument('--c-modules', default='',
+                   help='comma-separated modules to build from C although their default is rust')
     args = p.parse_args()
     global POOL
     if args.jobs > 1:
@@ -153,11 +178,22 @@ def build(args, p):
                str(ROOT/'src/native/portable_math/portable_decimal.c')]
     common += MONOCYPHER_INCLUDES+MONOCYPHER_SOURCES
     common_c = list(common)   # the C module's flags, for the comparisons with a Rust module
-    args.rust = args.rust or args.rust_view_points
+    selected, ported = rust_modules(args)
+    args.rust = args.rust or args.rust_view_points or bool(selected)
     if args.rust:
         common += ['-DX4_RUST_BRIDGE', str(build_rust())]
+        if ported:   # every ported module's C names have the C module's types (tools/dev/rust_shell.py)
+            # zig cc answers -fsyntax-only with FileNotFound: compile to a scratch object at -O0 and drop it.
+            flags = [str(a) for a in common_c if not str(a).endswith('.c')]
+            check = out/'rust-shell-check.o'
+            subprocess.run(flags + ['-O0', '-DX4_RUST_BRIDGE', '-DX4MP_RUST_SHELL_CHECK', '-c', str(source/'core/gate.c'),
+                                    '-o', str(check)], check=True)
+            check.unlink(missing_ok=True)
     if args.rust_view_points:
         common += ['-DX4MP_RUST_VIEW_POINTS']
+    common += ['-DX4MP_RUST_' + Path(m).name.upper() for m in selected]
+    if selected:
+        print('rust modules:', ' '.join(selected), flush=True)
     compile_(common+['-shared', str(source/'core/gate.c'), '-lbcrypt', '-lws2_32',
                           '-o', str(out/'x4lan_gate_64.dll')], check=True)
     # The relay's wire crypto (tools/dev/native_gate_crypto.py loads it through ctypes).

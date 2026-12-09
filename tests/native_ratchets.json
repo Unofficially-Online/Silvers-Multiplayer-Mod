@@ -22,7 +22,7 @@
     "functions_over_60_lines": 1342,
     "files_over_25_per_folder": 115,
     "top_comments_over_10_lines": 68,
-    "void_pointers_outside_x4": 20462,
+    "void_pointers_outside_x4": 20458,
     "pointer_casts_outside_x4": 15740,
     "read_local_outside_x4": 3878,
     "image_pointers_outside_x4": 11889,

@@ -3,6 +3,9 @@
  * on readable, unreadable, decommitted, freed and guard pages; the costs of both are printed.
  * A naked entry thunk keeps the volatile registers.
  * musl's atan2 in Rust gives the same bits as portable_math's C on 2^27 inputs per MXCSR mode.
+ * Rows from x4::Row equal the C status builder's byte for byte; x4::crt sorts and searches as C's qsort and
+ * bsearch;
+ * x4::lua makes the C methods' Lua calls; x4::math calls the C unit's own math functions.
  * Owned memory only, no X4 image. */
 #include "core/gate.c"
 #ifdef NDEBUG
@@ -17,6 +20,19 @@ uint64_t x4_mem_bench(const unsigned char *source, uint64_t count);
 double x4_rust_atan2(double y, double x);
 double x4pm_atan2(double y, double x);
 void x4_thunk_demo_entry(void);
+int x4_test_row(int kind, char *out, size_t capacity, uint64_t a, double b, int c);
+void x4_test_row_ends(char *out, size_t capacity, uint64_t a, int *ends);
+void x4_test_sort(uint32_t (*items)[2], size_t count);
+int x4_test_search(const uint32_t (*items)[2], size_t count, uint32_t key);
+int x4_test_lua(lua_State *L, size_t capacity);
+double x4_test_math(int kind, double x, double y);
+uint64_t x4_test_cast(int kind, double x);
+uint64_t x4_test_catch(int kind, unsigned code, uintptr_t address, unsigned raise_code);
+int x4_test_finally(unsigned raise_code, int *cleaned);
+uint64_t x4_test_catch_scope(uintptr_t source);
+int x4_test_finally_flow(unsigned raise_code, int leave, int *abnormal);
+uintptr_t x4_test_occupied(uintptr_t entity);
+uint64_t x4_test_words(uint64_t *word);
 
 static double test_rs_seconds(LARGE_INTEGER a, LARGE_INTEGER b) {
     LARGE_INTEGER f;
@@ -247,11 +263,593 @@ static void test_rs_float(void) {
            (unsigned long long)total);
 }
 
+/* ---- x4::Row against the C status builder ---- */
+
+/* The kinds of test_rs_c_row that write several parts (15 to 18). */
+static void test_rs_c_row_parts(status_row *row, int kind, uint64_t a, double b, int c) {
+    switch (kind) {
+        case 15:
+            status_key_indexed(row, "slot", (unsigned)a);
+            status_append_u64(row, a);
+            break;
+        case 16:
+            status_format(row, "turn", "%+.0f", b);
+            break;
+        case 17: {
+            status_word(row, "row");
+            status_u64(row, "a", a);
+            status_separator(row, ";");
+            status_fixed(row, "b", b, 3);
+            status_mark mark = status_mark_here(row);
+            status_text(row, "part", "abcdefghij");
+            status_keep_whole(row, mark, 4);
+            status_int(row, "c", c);
+            mark = status_mark_here(row);
+            status_text(row, "tail", "0123456789");
+            status_keep_whole_or_clear(row, mark, 2);
+            break;
+        }
+        case 18:
+            status_key_join(row, "name", "_keyed");
+            status_append_uint(row, (unsigned)a);
+            status_word(row, "end");
+            break;
+        default:
+            break;
+    }
+}
+
+/* The C twin of x4_test_row's table (src/native/rust/x4/src/selftest.rs). */
+static int test_rs_c_row(int kind, char *out, size_t capacity, uint64_t a, double b, int c) {
+    status_row row = status_begin(out, capacity);
+    switch (kind) {
+        case 0:
+            status_uint(&row, "k", (unsigned)a);
+            break;
+        case 1:
+            status_int(&row, "k", (int)a);
+            break;
+        case 2:
+            status_u64(&row, "k", a);
+            break;
+        case 3:
+            status_i64(&row, "k", (int64_t)a);
+            break;
+        case 4:
+            status_hex(&row, "k", (unsigned)a);
+            break;
+        case 5:
+            status_hex_u64(&row, "k", a);
+            break;
+        case 6:
+            status_hex_digits(&row, "k", (unsigned)a, c);
+            break;
+        case 7:
+            status_hex_u64_digits(&row, "k", a, c);
+            break;
+        case 8:
+            status_hex64(&row, "k", a);
+            break;
+        case 9:
+            status_char(&row, "k", (char)(unsigned char)a);
+            break;
+        case 10:
+            status_text(&row, "k", "word");
+            break;
+        case 11:
+            status_fixed(&row, "k", b, c);
+            break;
+        case 12:
+            status_general(&row, "k", b, c);
+            break;
+        case 13:
+            status_flag(&row, "k", a != 0);
+            break;
+        case 14:
+            status_text(&row, "k", NULL);
+            break;
+        default:
+            test_rs_c_row_parts(&row, kind, a, b, c);
+            break;
+    }
+    return status_length(&row);
+}
+
+/* The integers and buffer sizes every row kind is written with. */
+static const uint64_t test_rs_ints[] = {0,
+                                        1,
+                                        7,
+                                        9,
+                                        10,
+                                        99,
+                                        255,
+                                        256,
+                                        65535,
+                                        0x7fffffffu,
+                                        0x80000000u,
+                                        0xffffffffu,
+                                        0x100000000ull,
+                                        0x123456789abcdefull,
+                                        0x7fffffffffffffffull,
+                                        0x8000000000000000ull,
+                                        0xffffffffffffffffull};
+static const size_t test_rs_capacities[] = {0, 1, 2, 3, 5, 8, 12, 16, 24, 40, 64, 256};
+
+/* One row kind with one set of values, C against Rust at every capacity; answers the rows compared. */
+static uint64_t test_rs_row_capacities(int kind, uint64_t a, double b, int c) {
+    char c_out[300], r_out[300];
+    uint64_t rows = 0;
+    for (size_t ik = 0; ik < sizeof(test_rs_capacities) / sizeof(*test_rs_capacities); ik++) {
+        const size_t capacity = test_rs_capacities[ik];
+        memset(c_out, 0xa5, sizeof(c_out));
+        memset(r_out, 0xa5, sizeof(r_out));
+        const int c_n = test_rs_c_row(kind, c_out, capacity, a, b, c);
+        const int r_n = x4_test_row(kind, r_out, capacity, a, b, c);
+        if (c_n != r_n || memcmp(c_out, r_out, sizeof(c_out))) {
+            printf("rust row: kind %d a %llx b %a c %d capacity %zu: "
+                   "C %d '%.*s' Rust %d '%.*s'\n",
+                   kind, (unsigned long long)a, b, c, capacity, c_n, (int)capacity, c_out, r_n, (int)capacity,
+                   r_out);
+            assert(0);
+        }
+        ++rows;
+    }
+    return rows;
+}
+
+/* A row's ends (status_end, status_end_or_negative, status_fits), C against Rust at every capacity. */
+static void test_rs_row_ends(void) {
+    char c_out[300], r_out[300];
+    int c_ends[3], r_ends[3];
+    for (size_t ik = 0; ik < sizeof(test_rs_capacities) / sizeof(*test_rs_capacities); ik++) {
+        status_row row = status_begin(c_out, test_rs_capacities[ik]);
+        status_word(&row, "row");
+        status_u64(&row, "a", 12345);
+        c_ends[0] = status_end(&row);
+        c_ends[1] = status_end_or_negative(&row);
+        c_ends[2] = status_fits(&row);
+        x4_test_row_ends(r_out, test_rs_capacities[ik], 12345, r_ends);
+        assert(!memcmp(c_ends, r_ends, sizeof(c_ends)));
+    }
+}
+
+static void test_rs_rows(void) {
+    static const double reals[] = {
+            0.0,        1.0,    0.5,  1.5,  2.5,    0.125,        0.1,    1.0 / 3.0, 2.0 / 3.0,
+            123456.789, 1e-7,   1e15, 1e16, 1e17,   1e300,        1e-300, 4.9e-324,  2.2250738585072014e-308,
+            999.9995,   0.0005, 9.5,  10.5, 1234.5, 6.02214076e23};
+    static const int precisions[] = {0, 1, 2, 3, 4, 6, 9, 12, 15, 17, 20, -1};
+    static const int digits[] = {-12, -8, -1, 0, 1, 2, 8, 16, 20};
+    uint64_t rows = 0;
+    for (int kind = 0; kind <= 18; kind++) {
+        for (size_t ia = 0; ia < sizeof(test_rs_ints) / sizeof(*test_rs_ints); ia++) {
+            for (size_t ib = 0; ib < sizeof(reals) / sizeof(*reals) * 2 + 4; ib++) {
+                double b;
+                if (ib < 2 * sizeof(reals) / sizeof(*reals)) {
+                    b = ib % 2 ? -reals[ib / 2] : reals[ib / 2];
+                } else {
+                    static const uint64_t specials[] = {0x7ff0000000000000ull, 0xfff0000000000000ull,
+                                                        0x7ff8000000000000ull, 0xfff8000000000000ull};
+                    memcpy(&b, &specials[ib - 2 * sizeof(reals) / sizeof(*reals)], 8);
+                }
+                const int uses_b = kind == 11 || kind == 12 || kind == 16 || kind == 17;
+                if (!uses_b && ib) {
+                    continue;
+                }
+                const int *cs = kind == 6 || kind == 7 ? digits : precisions;
+                const size_t n_cs = kind == 6 || kind == 7 ? sizeof(digits) / sizeof(*digits)
+                                                           : sizeof(precisions) / sizeof(*precisions);
+                for (size_t ic = 0; ic < n_cs; ic++) {
+                    const int uses_c = kind == 6 || kind == 7 || kind == 11 || kind == 12 || kind == 17;
+                    if (!uses_c && ic) {
+                        continue;
+                    }
+                    rows += test_rs_row_capacities(kind, test_rs_ints[ia], b, cs[ic]);
+                }
+            }
+        }
+    }
+    test_rs_row_ends();
+    printf("rust row: x4::Row equals the C status builder byte for byte (whole buffer, length, ends) "
+           "on %llu rows (integers, hex widths, text, null text, fixed and general incl. halves, "
+           "subnormals, inf, nan, marks, cuts) "
+           "PASS\n",
+           (unsigned long long)rows);
+}
+
+/* ---- x4::crt against qsort and bsearch ---- */
+
+static int test_rs_by_key(const void *a, const void *b) {
+    return (int)((const uint32_t *)a)[0] - (int)((const uint32_t *)b)[0];
+}
+
+static void test_rs_crt(void) {
+    uint32_t c_items[400][2], r_items[400][2];
+    uint64_t seed = 0x9e3779b97f4a7c15ull, sorts = 0, searches = 0;
+    for (size_t n = 2; n <= 400; n += n < 40 ? 1 : 37) {
+        for (int round = 0; round < 8; round++) {
+            for (size_t i = 0; i < n; i++) {
+                seed = seed * 6364136223846793005ull + 1442695040888963407ull;
+                c_items[i][0] = (uint32_t)(seed >> 33) % (round < 4 ? 5u : 1000u);
+                c_items[i][1] = (uint32_t)i;
+            }
+            memcpy(r_items, c_items, n * sizeof(*c_items));
+            qsort(c_items, n, sizeof(*c_items), test_rs_by_key);
+            x4_test_sort(r_items, n);
+            assert(!memcmp(c_items, r_items, n * sizeof(*c_items)));
+            ++sorts;
+            for (uint32_t key = 0; key < 7; key++) {
+                uint32_t probe[2] = {key, 0};
+                const uint32_t (*found)[2] = bsearch(probe, c_items, n, sizeof(*c_items), test_rs_by_key);
+                const int c_index = found ? (int)(found - (const uint32_t (*)[2])c_items) : -1;
+                assert(c_index == x4_test_search((const uint32_t (*)[2])r_items, n, key));
+                ++searches;
+            }
+        }
+    }
+    printf("rust crt: x4::crt sorts as C's qsort (equal keys in the same order) on %llu arrays "
+           "and finds what C's bsearch finds on %llu searches PASS\n",
+           (unsigned long long)sorts, (unsigned long long)searches);
+}
+
+/* ---- x4::lua against the C methods' calls: a fake Lua state records every push ---- */
+
+static char test_rs_lua_log[2048];
+static size_t test_rs_lua_at;
+static double test_rs_lua_number;
+static const char *test_rs_lua_text;
+static void test_rs_lua_note(const char *text, size_t n) {
+    if (test_rs_lua_at + n + 2 < sizeof(test_rs_lua_log)) {
+        memcpy(test_rs_lua_log + test_rs_lua_at, text, n);
+        test_rs_lua_at += n;
+        test_rs_lua_log[test_rs_lua_at++] = '|';
+        test_rs_lua_log[test_rs_lua_at] = 0;
+    }
+}
+static double test_rs_lua_tonumber(lua_State *L, int i) {
+    (void)L;
+    return i == 1 ? test_rs_lua_number : 0;
+}
+static const char *test_rs_lua_tolstring(lua_State *L, int i, size_t *n) {
+    (void)L;
+    if (i != 2 || !test_rs_lua_text) {
+        return NULL;
+    }
+    if (n) {
+        *n = strlen(test_rs_lua_text);
+    }
+    return test_rs_lua_text;
+}
+static void test_rs_lua_pushnumber(lua_State *L, double v) {
+    (void)L;
+    char text[64];
+    test_rs_lua_note(text, (size_t)snprintf(text, sizeof(text), "n%.17g", v));
+}
+static void test_rs_lua_pushnil(lua_State *L) {
+    (void)L;
+    test_rs_lua_note("nil", 3);
+}
+static void test_rs_lua_pushlstring(lua_State *L, const char *s, size_t n) {
+    (void)L;
+    test_rs_lua_note("s", 1);
+    test_rs_lua_note(s, n);
+}
+/* The C twin of x4_test_lua (selftest.rs). Its (uint64_t) of a negative double is what the optimised C does;
+ * the -O0 test build's sanitizer would stop at it. */
+__attribute__((no_sanitize("float-cast-overflow"))) static int test_rs_c_lua(lua_State *L, size_t capacity) {
+    double number = p_lua_tonumber(L, 1);
+    size_t length = 0;
+    const char *s = p_lua_tolstring(L, 2, &length);
+    char text[32] = {0};
+    if (s) {
+        length = length < sizeof(text) ? length : sizeof(text);
+        memcpy(text, s, length);
+    } else {
+        length = 0;
+    }
+    p_lua_pushnumber(L, number * 2.0);
+    p_lua_pushnumber(L, number > 1.0);
+    p_lua_pushnil(L);
+    p_lua_pushlstring(L, text, length);
+    char out[256];
+    capacity = capacity < sizeof(out) ? capacity : sizeof(out);
+    out[0] = 0;
+    status_row row = status_begin(out, capacity);
+    status_u64(&row, "number", (uint64_t)number);
+    status_key(&row, "text");
+    status_append_format(&row, "%.*s", (int)length, text);
+    int n = srow_done("lua_test_status", out, capacity, status_end(&row));
+    if (n) {
+        p_lua_pushlstring(L, out, (size_t)n);
+    } else {
+        p_lua_pushnil(L);
+    }
+    return 5;
+}
+static void test_rs_lua(void) {
+    static const double numbers[] = {0, 1, 2.5, 12345, -3};
+    static const char *texts[] = {NULL, "", "abc", "a longer text of thirty-one by"};
+    static const size_t capacities[] = {8, 12, 20, 40, 256};
+    p_lua_tonumber = test_rs_lua_tonumber;
+    p_lua_tolstring = test_rs_lua_tolstring;
+    p_lua_pushnumber = test_rs_lua_pushnumber;
+    p_lua_pushnil = test_rs_lua_pushnil;
+    p_lua_pushlstring = test_rs_lua_pushlstring;
+    char c_log[sizeof(test_rs_lua_log)];
+    unsigned calls = 0;
+    const int64_t cuts_before = srow_cuts;
+    for (size_t i = 0; i < sizeof(numbers) / sizeof(*numbers); i++) {
+        for (size_t t = 0; t < sizeof(texts) / sizeof(*texts); t++) {
+            for (size_t k = 0; k < sizeof(capacities) / sizeof(*capacities); k++) {
+                test_rs_lua_number = numbers[i];
+                test_rs_lua_text = texts[t];
+                test_rs_lua_at = 0;
+                test_rs_lua_log[0] = 0;
+                assert(test_rs_c_lua(NULL, capacities[k]) == 5);
+                memcpy(c_log, test_rs_lua_log, sizeof(c_log));
+                test_rs_lua_at = 0;
+                test_rs_lua_log[0] = 0;
+                assert(x4_test_lua(NULL, capacities[k]) == 5);
+                if (strcmp(c_log, test_rs_lua_log)) {
+                    printf("rust lua: C %s\nrust lua: Rust %s\n", c_log, test_rs_lua_log);
+                    assert(0);
+                }
+                ++calls;
+            }
+        }
+    }
+    assert(srow_cuts > cuts_before); /* the small buffers were cut and counted, by both */
+    printf("rust lua: x4::lua makes the C method's Lua calls in the same order with the same values "
+           "on %u calls (numbers, strings, nil, flags, status rows cut and whole) PASS\n",
+           calls);
+}
+
+/* ---- x4::math: the C unit's own functions ---- */
+
+static void test_rs_math(void) {
+    uint64_t seed = 12345, checked = 0;
+    for (int i = 0; i < 200000; i++) {
+        seed = seed * 6364136223846793005ull + 1442695040888963407ull;
+        double x, y;
+        uint64_t bx = seed, by = seed * 0x9e3779b97f4a7c15ull;
+        memcpy(&x, &bx, 8);
+        memcpy(&y, &by, 8);
+        if (i % 2) {
+            x = (double)(int64_t)(seed >> 20) / 1048576.0;
+            y = (double)(int64_t)(by >> 24) / 4096.0;
+        }
+        const double c[] = {sin(x),
+                            cos(x),
+                            exp(x),
+                            log(x),
+                            pow(x, y),
+                            atan2(x, y),
+                            fmod(x, y),
+                            floor(x),
+                            sqrt(x),
+                            acos(x),
+                            fabs(x),
+                            (double)sinf((float)x),
+                            (double)sqrtf((float)x)};
+        for (int kind = 0; kind < 13; kind++) {
+            const double r = x4_test_math(kind, x, y);
+            if (memcmp(&c[kind], &r, 8)) {
+                printf("rust math: kind %d x %a y %a: C %a Rust %a\n", kind, x, y, c[kind], r);
+                assert(0);
+            }
+            ++checked;
+        }
+    }
+    printf("rust math: x4::math gives the C unit's bits on %llu calls "
+           "(sin cos exp log pow atan2 fmod floor sqrt acos fabs sinf sqrtf) PASS\n",
+           (unsigned long long)checked);
+}
+
+/* ---- C's float-to-integer casts (x4::float::to_*_c) ---- */
+
+/* The casts of out-of-range doubles are what the optimised C build does (the -O0 sanitizer would stop at
+ * them). */
+__attribute__((no_sanitize("float-cast-overflow"))) static void test_rs_casts(void) {
+    static const double values[] = {0.0,
+                                    -0.0,
+                                    0.5,
+                                    -0.5,
+                                    1.9,
+                                    -1.9,
+                                    2147483647.0,
+                                    2147483648.0,
+                                    -2147483648.0,
+                                    -2147483649.0,
+                                    4294967295.0,
+                                    4294967296.0,
+                                    9.2233720368547758e18,
+                                    9.2233720368547758e18 * 2,
+                                    1.8446744073709552e19,
+                                    -3.0,
+                                    -1e19,
+                                    1e300,
+                                    -1e300};
+    uint64_t checked = 0, seed = 99;
+    for (int i = 0; i < 100000 + (int)(sizeof(values) / sizeof(*values)); i++) {
+        double x;
+        if (i < (int)(sizeof(values) / sizeof(*values))) {
+            x = values[i];
+        } else {
+            seed = seed * 6364136223846793005ull + 1442695040888963407ull;
+            uint64_t bits = seed;
+            memcpy(&x, &bits, 8);
+            if (i % 3) {
+                x = (double)(int64_t)seed / (double)(1ull << (i % 40));
+            }
+        }
+        volatile double v = x;
+        const uint64_t c[4] = {(uint64_t)(uint32_t)(int)v, (uint64_t)(int64_t)v, (uint64_t)(unsigned)v,
+                               (uint64_t)v};
+        for (int kind = 0; kind < 4; kind++) {
+            const uint64_t r = x4_test_cast(kind, x);
+            if (c[kind] != r) {
+                printf("rust cast: kind %d x %a: C %llx Rust %llx\n", kind, x, (unsigned long long)c[kind],
+                       (unsigned long long)r);
+                assert(0);
+            }
+            ++checked;
+        }
+    }
+    printf("rust cast: x4::float's C casts equal the C build's (int)/(int64_t)/(unsigned)/(uint64_t) "
+           "of a double on %llu values (NaN, inf, out of range, negative) PASS\n",
+           (unsigned long long)checked);
+}
+
+/* ---- x4::guard: C's __try for Rust ---- */
+
+/* An exception the Rust guard did not take reaches the C __try around it, as through C frames. */
+static int test_rs_outer(int kind, unsigned code, uintptr_t address, unsigned raise_code, uint64_t *value) {
+    __try {
+        *value = x4_test_catch(kind, code, address, raise_code);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return (int)GetExceptionCode();
+    }
+    return 0;
+}
+static int test_rs_outer_finally(unsigned raise_code, int *cleaned, int *result) {
+    __try {
+        *result = x4_test_finally(raise_code, cleaned);
+    } __except (GetExceptionCode() == raise_code ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
+        return 1;
+    }
+    return 0;
+}
+static void test_rs_guards(void) {
+    const uint64_t fault_av = 0xdead000000000000ull | 0xc0000005u;
+    uint64_t v = 0;
+    for (int kind = 0; kind <= 4; kind++) {
+        /* no fault: the body's value */
+        assert(test_rs_outer(kind, 0xe0424242u, 0, 0, &v) == 0 && v == 7);
+    }
+    /* an access violation: taken by AV, AV-or-guard, any, and the custom read filter; not by one code */
+    assert(test_rs_outer(0, 0, 16, 0, &v) == 0 && v == fault_av);
+    assert(test_rs_outer(1, 0, 16, 0, &v) == 0 && v == fault_av);
+    assert(test_rs_outer(2, 0, 16, 0, &v) == 0 && v == fault_av);
+    assert(test_rs_outer(4, 0, 16, 0, &v) == 0 && v == fault_av);
+    v = 1;
+    assert(test_rs_outer(3, 0xe0424242u, 16, 0, &v) == (int)0xc0000005u &&
+           v == 1); /* passed on to the C __try */
+    /* our own raised code: taken by its own filter and by any; passed on by the AV filters */
+    assert(test_rs_outer(3, 0xe0424242u, 0, 0xe0424242u, &v) == 0 &&
+           v == (0xdead000000000000ull | 0xe0424242u));
+    assert(test_rs_outer(2, 0, 0, 0xe0424242u, &v) == 0 && v == (0xdead000000000000ull | 0xe0424242u));
+    v = 1;
+    assert(test_rs_outer(0, 0, 0, 0xe0424242u, &v) == (int)0xe0424242u && v == 1);
+    assert(test_rs_outer(4, 0, 0, 0xe0424242u, &v) == (int)0xe0424242u && v == 1);
+    /* finally: the cleanup runs after the body, and on the unwind of an exception it does not take */
+    int cleaned = 0, result = 0;
+    assert(test_rs_outer_finally(0, &cleaned, &result) == 0 && cleaned == 1 && result == 5);
+    cleaned = 0;
+    result = -1;
+    assert(test_rs_outer_finally(0xe0777777u, &cleaned, &result) == 1 && cleaned == 1 && result == -1);
+    printf("rust guard: x4::guard::catch takes what its filter (access violation, guard page, any, one code, "
+           "a Rust filter) takes and passes the rest on through its Rust frames; finally's cleanup runs on "
+           "return and on an unwind PASS\n");
+}
+
+/* ---- x4::guard::{catch_scope, finally_flow}: plain reads inside a guard, AbnormalTermination() ---- */
+
+static void test_rs_guard_forms(void) {
+    uint64_t word = 0x1122334455667788ull;
+    assert(x4_test_catch_scope((uintptr_t)&word) == word);
+    assert(x4_test_catch_scope(16) == (0xdead000000000000ull | 0xc0000005u));
+    int abnormal = -1;
+    assert(x4_test_finally_flow(0, 0, &abnormal) == 5 && abnormal == 0); /* ran to its end */
+    abnormal = -1;
+    assert(x4_test_finally_flow(0, 1, &abnormal) == 3 && abnormal == 1); /* C's return out of the __try */
+    abnormal = -1;
+    int caught = 0;
+    __try {
+        x4_test_finally_flow(0xe0777777u, 0, &abnormal);
+    } __except (GetExceptionCode() == 0xe0777777u ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
+        caught = 1;
+    }
+    assert(caught && abnormal == 1); /* an unwind through it */
+    printf("rust guard forms: catch_scope's plain copy is taken by its filter; finally_flow's cleanup sees "
+           "AbnormalTermination() for a normal end, an early leave and an unwind PASS\n");
+}
+
+/* ---- B3e: core methods against the C they stand for ---- */
+
+/* Stand-in objects in our own memory: an entity, three ancestors, a stranger, and its occupied list. */
+static unsigned char test_rs_objects[6][0x400];
+static unsigned char *test_rs_list[70];
+
+/* Shape `shape` of the entity's occupied list and parent chain (see test_rs_occupied). */
+static void test_rs_occupied_shape(int shape) {
+    memset(test_rs_objects, 0, sizeof(test_rs_objects));
+    memset(test_rs_list, 0, sizeof(test_rs_list));
+    for (int i = 0; i < 3; i++) {
+        *(unsigned char **)(test_rs_objects[i] + X4_OFF_COMPONENT_PARENT) = test_rs_objects[i + 1];
+    }
+    unsigned char *entity = test_rs_objects[0];
+    unsigned char **begin = test_rs_list, **end = test_rs_list + 4;
+    switch (shape) {
+        case 0: /* an empty list */
+            end = begin;
+            break;
+        case 1: /* the first entry is an ancestor */
+            test_rs_list[0] = test_rs_objects[2];
+            break;
+        case 2: /* the first non-null entry is an ancestor */
+            test_rs_list[1] = test_rs_objects[3];
+            break;
+        case 3: /* the entry is no ancestor */
+            test_rs_list[0] = test_rs_objects[5];
+            break;
+        case 4: /* no list */
+            begin = NULL;
+            break;
+        case 5: /* the end before the start */
+            begin = test_rs_list + 4;
+            end = test_rs_list;
+            break;
+        case 6: /* the first non-null entry past the scan */
+            end = test_rs_list + 70;
+            test_rs_list[65] = test_rs_objects[2];
+            break;
+        default: /* a parent cycle: the walk stops at its depth */
+            *(unsigned char **)(test_rs_objects[3] + X4_OFF_COMPONENT_PARENT) = test_rs_objects[1];
+            test_rs_list[0] = test_rs_objects[5];
+            break;
+    }
+    *(unsigned char ***)(entity + X4_OFF_ENTITY_OCCUPIED_BEGIN) = begin;
+    *(unsigned char ***)(entity + X4_OFF_ENTITY_OCCUPIED_END) = end;
+}
+
+static void test_rs_occupied(void) {
+    for (int shape = 0; shape < 8; shape++) {
+        test_rs_occupied_shape(shape);
+        x4_component entity = x4_component_from_pointer(test_rs_objects[0]);
+        const uintptr_t c = x4_player_occupied_container(entity).raw;
+        assert(c == x4_test_occupied((uintptr_t)test_rs_objects[0]));
+        assert((shape == 1 || shape == 2) == (c != 0));
+    }
+    assert(x4_test_occupied(0) == 0);
+    uint64_t word = 5;
+    assert(x4_test_words(&word) == ((5ull << 32) | (7u << 24) | (7u << 16) | (9u << 8) | 9u) && word == 9);
+    printf("rust core methods: occupied_container equals x4/player.h's on 8 list and tree shapes; plain and "
+           "interlocked words as C's PASS\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     test_rs_guard();
     test_rs_thunk();
     test_rs_float();
+    test_rs_rows();
+    test_rs_crt();
+    test_rs_lua();
+    test_rs_math();
+    test_rs_casts();
+    test_rs_guards();
+    test_rs_guard_forms();
+    test_rs_occupied();
     test_rs_bench();
     return 0;
 }

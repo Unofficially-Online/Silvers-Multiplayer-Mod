@@ -39,9 +39,9 @@ pub fn status(out: &mut Row<'_>) {
             let mut row = Row::begin(&mut ids);
             for i in 0..count {
                 if i != 0 {
-                    row.text(",");
+                    row.append_text(",");
                 }
-                row.hex64(view_ids.at(i));
+                row.append_hex_u64(view_ids.at(i));
             }
             row.finish();
         }
@@ -51,9 +51,9 @@ pub fn status(out: &mut Row<'_>) {
         let mut row = Row::begin(&mut levels);
         for i in 1..VIEW_LEVELS {
             if i > 1 {
-                row.text("/");
+                row.append_text("/");
             }
-            row.u64(fresh_or_zero(view_frame_levels.at(i)));
+            row.append_u64(fresh_or_zero(view_frame_levels.at(i)));
         }
         row.finish();
     }
@@ -68,62 +68,98 @@ pub fn status(out: &mut Row<'_>) {
     let t = |i: usize| view_trigger_counts.at(i);
     let u = |i: u32| view_ui_counts.at(i as usize);
     let r = out;
-    r.text("mode=").text(mode_name(view_mode.get()));
-    r.text(" armed=").i32(view_active.load(Ordering::Relaxed));
-    r.text(" installed=").i32(view_installed.get());
-    r.text(" frame=").u64(if view_tick.get() == u64::MAX { 0 } else { view_tick.get() });
-    r.text(" source=").text(source);
-    r.text(" viewpoints=").u32(view_count.get());
-    r.text(" ids=");
+    r.append_text("mode=").append_text(mode_name(view_mode.get()));
+    r.append_text(" armed=").append_int(view_active.load(Ordering::Relaxed));
+    r.append_text(" installed=").append_int(view_installed.get());
+    r.append_text(" frame=").append_u64(if view_tick.get() == u64::MAX { 0 } else { view_tick.get() });
+    r.append_text(" source=").append_text(source);
+    r.append_text(" viewpoints=").append_uint(view_count.get());
+    r.append_text(" ids=");
     if view_count.get() != 0 {
-        r.chars(&ids);
+        r.append_chars(&ids);
     } else {
-        r.text("-");
+        r.append_text("-");
     }
-    r.text(" calls=").u64(fresh_or_zero(view_frame_calls.get()));
-    r.text(" evaluations=").u64(fresh_or_zero(view_frame_evaluations.get()));
-    r.text(" levels=").chars(&levels);
-    r.text(" differ=").u64(fresh_or_zero(view_frame_differ.get()));
-    r.text(" total_calls=").u64(view_calls.get());
-    r.text(" total_evaluations=").u64(view_evaluations.get());
-    r.text(" total_differ=").u64(view_differ.get());
-    r.text(" first_differ=").u64(view_first_differ.get());
-    r.text(" refreshes=").u64(view_refreshes.get());
-    r.text(" latches=").u64(view_latches.get());
-    r.text(" unreadable=").u64(view_unreadable.get());
-    r.text(" foreign=").i64(view_foreign.load(Ordering::Relaxed));
-    r.text(" restored=").i32(view_restored.get());
-    r.text(" stage=").cstr(view_stage.get());
-    r.text(" failures=").i64(view_failures.load(Ordering::Relaxed));
-    r.text(" triggers=").text(filter_name(view_trigger_mode.get()));
-    r.text(":").u64(t(0)).text("/").u64(t(1)).text("/").u64(t(2)).text("/").u64(t(3)).text("/").u64(t(4));
-    r.text(" blocked=").u64(view_trigger_blocked.get());
-    r.text(" source_mode=").text(if view_source_mode.get() == VIEW_SOURCE_SHIP { "ship" } else { "player" });
-    r.text(" ship_misses=").u64(view_ship_misses.get());
-    r.text(" cutscene=").u64(t(5)).text("/").u64(t(6)).text("/").u64(t(7)).text("/").u64(t(8));
-    r.text(" callers=");
+    r.append_text(" calls=").append_u64(fresh_or_zero(view_frame_calls.get()));
+    r.append_text(" evaluations=").append_u64(fresh_or_zero(view_frame_evaluations.get()));
+    r.append_text(" levels=").append_chars(&levels);
+    r.append_text(" differ=").append_u64(fresh_or_zero(view_frame_differ.get()));
+    r.append_text(" total_calls=").append_u64(view_calls.get());
+    r.append_text(" total_evaluations=").append_u64(view_evaluations.get());
+    r.append_text(" total_differ=").append_u64(view_differ.get());
+    r.append_text(" first_differ=").append_u64(view_first_differ.get());
+    r.append_text(" refreshes=").append_u64(view_refreshes.get());
+    r.append_text(" latches=").append_u64(view_latches.get());
+    r.append_text(" unreadable=").append_u64(view_unreadable.get());
+    r.append_text(" foreign=").append_i64(view_foreign.load(Ordering::Relaxed));
+    r.append_text(" restored=").append_int(view_restored.get());
+    r.append_text(" stage=").append_ctext(x4::CText::from_c(view_stage.get()));
+    r.append_text(" failures=").append_i64(view_failures.load(Ordering::Relaxed));
+    r.append_text(" triggers=").append_text(filter_name(view_trigger_mode.get()));
+    r.append_text(":")
+        .append_u64(t(0))
+        .append_text("/")
+        .append_u64(t(1))
+        .append_text("/")
+        .append_u64(t(2))
+        .append_text("/")
+        .append_u64(t(3))
+        .append_text("/")
+        .append_u64(t(4));
+    r.append_text(" blocked=").append_u64(view_trigger_blocked.get());
+    r.append_text(" source_mode=").append_text(if view_source_mode.get() == VIEW_SOURCE_SHIP {
+        "ship"
+    } else {
+        "player"
+    });
+    r.append_text(" ship_misses=").append_u64(view_ship_misses.get());
+    r.append_text(" cutscene=")
+        .append_u64(t(5))
+        .append_text("/")
+        .append_u64(t(6))
+        .append_text("/")
+        .append_u64(t(7))
+        .append_text("/")
+        .append_u64(t(8));
+    r.append_text(" callers=");
     if view_rows_armed.get() != 0 {
-        r.chars(&callers);
+        r.append_chars(&callers);
     } else {
-        r.text("-");
+        r.append_text("-");
     }
-    r.text(" callers_other=").u64(view_caller_other.get());
-    r.text(" ui=").text(filter_name(view_ui_mode.get()));
-    r.text(":").u64(u(VIEW_UI_PRESENT)).text("/").u64(u(VIEW_UI_VIEW)).text("/").u64(u(VIEW_UI_DISPATCH));
-    r.text("/").u64(u(VIEW_UI_RENDER)).text("/").u64(u(VIEW_UI_SLOT6)).text("/").u64(u(VIEW_UI_CAMERA));
-    r.text(" ui_blocked=").u64(view_ui_blocked.get());
-    r.text(" ui_local=").u64(view_ui_local.get());
-    r.text(" mask=").hex32(view_slot_mask.get());
-    r.text(" masked=").u64(view_masked.get());
-    r.text(" sector_moves=").u64(view_sector_moves.get());
-    r.text(" phantoms=").u32(view_extra_count.get()).text("/").u32(view_extra_players.get());
-    r.text(" moves=").u64(view_extra_moves.get());
-    r.text(" gone=").u64(view_extra_gone.get());
-    r.text(" point_floor=").u64(view_point_floors.get());
-    r.text(" connect=").i32(crate::sites::connect_installed());
-    r.text("/").i64(view_connect_raises.load(Ordering::Relaxed));
-    r.text("/").i64(view_connect_calls.load(Ordering::Relaxed));
-    r.text(" suits=").u32(view_suits.get());
-    r.text(" present=").i32(x4vp_c_view_present());
-    r.text(" nobody=").hex32(view_nobody_mask.get()).text("/").u64(view_nobody.get());
+    r.append_text(" callers_other=").append_u64(view_caller_other.get());
+    r.append_text(" ui=").append_text(filter_name(view_ui_mode.get()));
+    r.append_text(":")
+        .append_u64(u(VIEW_UI_PRESENT))
+        .append_text("/")
+        .append_u64(u(VIEW_UI_VIEW))
+        .append_text("/")
+        .append_u64(u(VIEW_UI_DISPATCH));
+    r.append_text("/")
+        .append_u64(u(VIEW_UI_RENDER))
+        .append_text("/")
+        .append_u64(u(VIEW_UI_SLOT6))
+        .append_text("/")
+        .append_u64(u(VIEW_UI_CAMERA));
+    r.append_text(" ui_blocked=").append_u64(view_ui_blocked.get());
+    r.append_text(" ui_local=").append_u64(view_ui_local.get());
+    r.append_text(" mask=").append_hex(view_slot_mask.get());
+    r.append_text(" masked=").append_u64(view_masked.get());
+    r.append_text(" sector_moves=").append_u64(view_sector_moves.get());
+    r.append_text(" phantoms=")
+        .append_uint(view_extra_count.get())
+        .append_text("/")
+        .append_uint(view_extra_players.get());
+    r.append_text(" moves=").append_u64(view_extra_moves.get());
+    r.append_text(" gone=").append_u64(view_extra_gone.get());
+    r.append_text(" point_floor=").append_u64(view_point_floors.get());
+    r.append_text(" connect=").append_int(crate::sites::connect_installed());
+    r.append_text("/").append_i64(view_connect_raises.load(Ordering::Relaxed));
+    r.append_text("/").append_i64(view_connect_calls.load(Ordering::Relaxed));
+    r.append_text(" suits=").append_uint(view_suits.get());
+    r.append_text(" present=").append_int(x4vp_c_view_present());
+    r.append_text(" nobody=")
+        .append_hex(view_nobody_mask.get())
+        .append_text("/")
+        .append_u64(view_nobody.get());
 }

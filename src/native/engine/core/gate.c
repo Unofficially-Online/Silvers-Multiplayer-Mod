@@ -41,6 +41,8 @@
 
 /* ---- System headers, and the modules every later one needs first ---- */
 
+/* the gate's unit: a Rust module's shell takes its C symbols from it (x4/rust_imports.h) */
+#define X4_GATE_UNIT 1
 #define WIN32_LEAN_AND_MEAN
 #include <winsock2.h>
 #include <windows.h>
@@ -6551,4 +6553,5 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved) {
 }
 #ifdef X4_RUST_BRIDGE
 #include "x4/rust_bridge.h" /* what the Rust core calls (docs/NATIVE-RUST.md) */
+#include "x4/rust_imports.h" /* what the Rust modules call, after every module (tools/dev/rust_shell.py) */
 #endif

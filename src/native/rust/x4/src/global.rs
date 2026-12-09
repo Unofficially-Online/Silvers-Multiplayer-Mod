@@ -22,11 +22,15 @@ pub struct Global<T>(UnsafeCell<T>);
 #[repr(C, align(16))]
 pub struct Table<T>(pub T);
 
-/// A field of a state struct shared with C (`struct view_points_counts { uint64_t calls; ... }`): C's layout, the
-/// field's own alignment. The struct itself is `#[repr(C, align(16))]` (the rule of `Global`), its static is
-/// exported under the C name, and the module reaches each field as it reaches a `Global`.
+/// A field of a module's state struct (`STATE.counts.calls`): C's layout and the field's own alignment, plain loads
+/// and stores (`get`, `set`, `bump`), never a reference into it, so it stays sound when X4 re-enters the module and
+/// when another thread reads it without the lock, as C allows. The struct itself is `#[repr(C, align(16))]` (the
+/// rule of `Global`); C code reaches a field through the module's `c_api.rs`.
 #[repr(transparent)]
-pub struct Member<T>(UnsafeCell<T>);
+pub struct Cell<T>(UnsafeCell<T>);
+
+/// The pilot's name of `Cell` (determinism/attention/view_points until JOB C).
+pub type Member<T> = Cell<T>;
 
 impl<T> core::ops::Deref for Table<T> {
     type Target = T;
@@ -39,7 +43,7 @@ impl<T> core::ops::Deref for Table<T> {
 // mirrors; readers on other threads read counters and flags whose stale value the module tolerates.
 unsafe impl<T> Sync for Global<T> {}
 // SAFETY: as Global: the module's owner rule for the struct holds for each of its fields.
-unsafe impl<T> Sync for Member<T> {}
+unsafe impl<T> Sync for Cell<T> {}
 
 /// Integer counters: C's `++x` (wrapping, not atomic).
 pub trait Count: Copy {
@@ -140,6 +144,33 @@ macro_rules! cell_api {
             }
         }
 
+        impl<T: Copy, const N: usize, const M: usize> $cell<[[T; N]; M]> {
+            /// Element `[i][j]` of a two-dimensional table (C's `table[i][j]`), without copying a row.
+            #[inline(always)]
+            pub fn at2(&self, i: usize, j: usize) -> T {
+                // SAFETY: an element load inside the table (both indexes are checked); see the Sync rule above.
+                unsafe { (*self.0.get())[i][j] }
+            }
+
+            /// Store element `[i][j]`.
+            #[inline(always)]
+            pub fn set_at2(&self, i: usize, j: usize, value: T) {
+                // SAFETY: an element store inside the table (both indexes are checked); see the Sync rule above.
+                unsafe { (*self.0.get())[i][j] = value }
+            }
+        }
+
+        impl<T: Copy, const N: usize> $cell<[T; N]> {
+            /// The whole array as a slice for `body` (C's static work buffer, one user at a time by the module's
+            /// thread rule: never call it again from inside `body`).
+            #[inline]
+            pub fn with_mut<R>(&self, body: impl FnOnce(&mut [T]) -> R) -> R {
+                // SAFETY: the module's thread rule makes this the only live reference for the call (as C's single
+                // static buffer); the borrow ends with `body`.
+                body(unsafe { &mut *self.0.get() })
+            }
+        }
+
         impl<T: Count, const N: usize> $cell<[T; N]> {
             /// C's `++x[i]`.
             #[inline(always)]
@@ -160,4 +191,4 @@ macro_rules! cell_api {
     };
 }
 cell_api!(Global);
-cell_api!(Member);
+cell_api!(Cell);

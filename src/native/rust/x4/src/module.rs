@@ -43,6 +43,19 @@ impl<const N: usize> Needs<N> {
     pub const fn as_ptr(&'static self) -> *const *const Function {
         (&raw const self.0).cast()
     }
+
+    /// The largest pinned size: the pin buffer this list needs (`x4::PinBuffer<{ NEEDS.largest() }>`).
+    pub const fn largest(&self) -> usize {
+        let mut largest = 0usize;
+        let mut i = 0;
+        while i < N {
+            if self.0[i].size as usize > largest {
+                largest = self.0[i].size as usize;
+            }
+            i += 1;
+        }
+        largest
+    }
 }
 
 const _: () = assert!(size_of::<ModuleV1>() == 72);

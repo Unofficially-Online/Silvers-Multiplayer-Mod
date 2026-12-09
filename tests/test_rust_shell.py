@@ -1,0 +1,310 @@
+"""tools/dev/rust_shell.py: reading c_api.rs, spelling Rust types in C, placing the switch and the checks (offline)."""
+import importlib.util
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location('rust_shell', ROOT / 'tools/dev/rust_shell.py')
+rust_shell = importlib.util.module_from_spec(spec)
+sys.modules['rust_shell'] = rust_shell
+spec.loader.exec_module(rust_shell)
+
+
+class SplitTests(unittest.TestCase):
+    def test_blocks_matches_and_comparisons_stay_one_entry(self):
+        text = ('fn a(x: u32) -> u32 = { let y = match x { 1 => 2, _ => 3 }; if y > 1 { y } else { 0 } }; '
+                'fn b(c: u8) = g(c)')
+        parts = rust_shell.split_top(text, ';')
+        self.assertEqual(len(parts), 2)
+        self.assertTrue(parts[0].endswith('else { 0 } }'))
+
+    def test_generic_commas_do_not_split_parameters(self):
+        parts = rust_shell.split_top('f: Option<extern "C" fn(u64, u32) -> u64>, c: u8', ',')
+        self.assertEqual(parts, ['f: Option<extern "C" fn(u64, u32) -> u64>', 'c: u8'])
+
+    def test_strings_hold_separators(self):
+        self.assertEqual(len(rust_shell.split_top('fn i(s: u8) = "a; b \\" ; c"', ';')), 1)
+
+
+class EntryTests(unittest.TestCase):
+    def api(self):
+        return rust_shell.Api('m/x', Path('c_api.rs'))
+
+    def test_function_with_block_body(self):
+        api = self.api()
+        rust_shell.parse_entry(api, 'functions', 'fn gd_reply(out: *mut c_char, n: usize) -> c_int = { let r = f(out, n); '
+                               'r.value() }', 'c_api.rs')
+        self.assertEqual(api.functions, [('gd_reply', [('out', '*mut c_char'), ('n', 'usize')], 'c_int')])
+
+    def test_layout_names_a_typedef_or_a_struct_tag(self):
+        api = self.api()
+        rust_shell.parse_entry(api, 'layouts', 'type hit_staged = Staged { tick: tick, slot: slot }', 'c_api.rs')
+        rust_shell.parse_entry(api, 'layouts', 'struct acen_sector = SectorCount { runtime }', 'c_api.rs')
+        self.assertEqual(api.layouts[0][:3], ('hit_staged', 'hit_staged', 'Staged'))
+        self.assertEqual(api.layouts[1][:3], ('acen_sector', 'struct acen_sector', 'SectorCount'))
+        self.assertEqual(api.layouts[1][3], [('runtime', 'runtime')])
+
+
+class DeclareTests(unittest.TestCase):
+    structs = {'Staged': 'hit_staged', 'SectorCount': 'struct acen_sector'}
+
+    def test_typedef_and_struct_spellings(self):
+        self.assertEqual(rust_shell.declare('[Staged; 64]', 'ring', self.structs), 'hit_staged ring[64]')
+        self.assertEqual(rust_shell.declare('*mut SectorCount', 'p', self.structs), 'struct acen_sector *p')
+
+    def test_getter_of_an_array(self):
+        self.assertEqual(rust_shell.declare('*mut [u64; 12]', 'get(void)', {}), 'uint64_t (*get(void))[12]')
+
+    def test_function_pointer(self):
+        self.assertEqual(rust_shell.declare('Option<extern "C" fn(u64, c_int) -> u32>', 'cb', {}),
+                         'uint32_t (*cb)(uint64_t, int)')
+
+    def test_const_pointers(self):
+        self.assertEqual(rust_shell.declare('*const c_char', 'text', {}), 'const char *text')
+        self.assertEqual(rust_shell.declare('&u32', 'v', {}), 'const uint32_t *v')
+        self.assertEqual(rust_shell.declare('&mut u32', 'v', {}), 'uint32_t *v')
+
+
+class WrapTests(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.engine = Path(self.folder.name)
+        self.saved = rust_shell.ENGINE
+        rust_shell.ENGINE = self.engine
+
+    def tearDown(self):
+        rust_shell.ENGINE = self.saved
+        self.folder.cleanup()
+
+    def write(self, path, text):
+        path = self.engine / path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding='utf-8')
+        return path
+
+    def test_checks_follow_the_lua_file_when_there_is_one(self):
+        umbrella = self.write('d/m.h', '/* M. */\nstatic int m_value;\n')
+        lua = self.write('d/lua/m_lua.h', '/* Lua of m. */\nstatic int lua_m(lua_State *L) { return 0; }\n')
+        rust_shell.wrap('d/m')
+        include = rust_shell.CHECK_INCLUDE.format(module='d/m')
+        umbrella_text, lua_text = umbrella.read_text(encoding='utf-8'), lua.read_text(encoding='utf-8')
+        self.assertNotIn(include, umbrella_text)
+        self.assertIn(include, lua_text)
+        self.assertIn('#else\n#include "d/m/rust.h"\n#endif\n', umbrella_text)
+        # the Lua methods come where lua_State is known: in the Lua file's place
+        self.assertTrue(lua_text.endswith(include + '#else\n#include "d/m/rust_lua.h"\n#endif\n'))
+        self.assertTrue(rust_shell.wrapped('d/m'))
+        rust_shell.wrap('d/m')
+        self.assertEqual(lua.read_text(encoding='utf-8'), lua_text)  # idempotent
+
+    def test_checks_end_the_umbrella_without_a_lua_file(self):
+        umbrella = self.write('d/n.h', '/* N. */\nstatic int n_value;\n')
+        rust_shell.wrap('d/n')
+        text = umbrella.read_text(encoding='utf-8')
+        self.assertIn(rust_shell.CHECK_INCLUDE.format(module='d/n'), text)
+        self.assertLess(text.index('rust_check.h'), text.index('#include "d/n/rust.h"'))
+        self.assertTrue(rust_shell.wrapped('d/n'))
+
+    def test_the_switch_line_fits_110_columns(self):
+        module = 'presentation/ui/menus/player_settings/player_settings_sites_long'
+        self.write(module + '.h', '/* L. */\nstatic int l_value;\n')
+        rust_shell.wrap(module)
+        lines = (self.engine / (module + '.h')).read_text(encoding='utf-8').splitlines()
+        self.assertTrue(all(len(line) <= 110 for line in lines), max(lines, key=len))
+
+    def test_an_old_wrap_is_upgraded(self):
+        old_include = rust_shell.CHECK_INCLUDE.format(module='d/m')
+        self.write('d/m.h', '/* M. */\n#ifndef X4MP_RUST_M\nstatic int m_value;\n' + old_include
+                   + '#else\n#include "d/m/rust.h"\n#endif\n')
+        lua = self.write('d/lua/m_lua.h', '/* L. */\n#ifndef X4MP_RUST_M\nstatic int lua_m(lua_State *L);\n#endif\n')
+        self.assertFalse(rust_shell.wrapped('d/m'))
+        rust_shell.wrap('d/m')
+        self.assertNotIn(old_include, (self.engine / 'd/m.h').read_text(encoding='utf-8'))
+        self.assertIn(old_include, lua.read_text(encoding='utf-8'))
+        self.assertIn('#include "d/m/rust_lua.h"', lua.read_text(encoding='utf-8'))
+        self.assertTrue(rust_shell.wrapped('d/m'))
+
+    def test_lua_wrappers_go_to_rust_lua_with_a_lua_file(self):
+        self.write('d/m.h', '/* M. */\n')
+        self.write('d/lua/m_lua.h', '/* L. */\n')
+        api = rust_shell.Api('d/m', ROOT / 'src/native/rust/engine/d/m/c_api.rs')
+        api.prefix = 'x4m'
+        api.lua = ['lua_m_status']
+        self.assertNotIn('lua_State', rust_shell.shell(api, {}))
+        self.assertIn('static int lua_m_status(lua_State *L)', rust_shell.shell_lua(api))
+        self.write('d/k.h', '/* K. */\n')
+        api_k = rust_shell.Api('d/k', ROOT / 'src/native/rust/engine/d/k/c_api.rs')
+        api_k.prefix = 'x4k'
+        api_k.lua = ['lua_k']
+        self.assertIn('static int lua_k(lua_State *L)', rust_shell.shell(api_k, {}))
+
+
+class SharedPartTests(WrapTests):
+    def test_c_shared_part_is_included_by_the_shell(self):
+        self.write('d/s.h', '/* S. */\n')
+        self.write('d/s/c_shared.h', '/* shared */\nstatic __thread int s_hint;\n')
+        api = rust_shell.Api('d/s', ROOT / 'src/native/rust/engine/d/s/c_api.rs')
+        api.prefix = 'x4s'
+        self.assertIn('#include "d/s/c_shared.h"', rust_shell.shell(api, {}))
+
+
+class SectionTests(WrapTests):
+    """B3e: hubs, hook targets, C includes, raw identifiers, volatile, the umbrella in its own folder."""
+
+    def api(self):
+        api = rust_shell.Api('d/h', ROOT / 'src/native/rust/engine/d/h/c_api.rs')
+        api.prefix = 'x4h'
+        return api
+
+    def test_hubs_hooks_and_includes(self):
+        self.write('d/h.h', '/* H. */\n')
+        api = self.api()
+        rust_shell.parse_entry(api, 'hubs', 'actor_ids: [Volatile<u64>; 64] = ACTOR_IDS', 'c_api.rs')
+        rust_shell.parse_entry(api, 'functions', '#[hook] fn h_attention(object: Opaque) -> c_int = f(object)',
+                               'c_api.rs')
+        rust_shell.parse_entry(api, 'functions', 'fn h_arm(on: c_int) -> c_int = arm(on)', 'c_api.rs')
+        rust_shell.parse_entry(api, 'c_includes', '"d/h/sites.h"', 'c_api.rs')
+        rust_shell.parse_entry(api, 'c_includes', '"d/cameras.h"', 'c_api.rs')
+        shell = rust_shell.shell(api, {})
+        self.assertIn('extern volatile uint64_t actor_ids[64];', shell)
+        self.assertIn('int x4h_h_attention(void *object);\n#define h_attention x4h_h_attention\n', shell)
+        self.assertNotIn('static inline int h_attention', shell)
+        self.assertIn('static inline int h_arm(int on) {', shell)
+        self.assertTrue(shell.endswith('#include "d/h/sites.h"\n#include "d/cameras.h"\n'))
+        check = rust_shell.check(api, {})
+        self.assertIn('__typeof__(actor_ids), volatile uint64_t[64])', check)
+        self.assertIn('_Generic(&(actor_ids), volatile uint64_t (*)[64]: 1, default: 0) == 1', check)
+        self.assertIn('__typeof__(h_attention), int (void *object))', check)
+
+    def test_a_hook_marker_only_on_functions(self):
+        with self.assertRaises(SystemExit):
+            rust_shell.parse_entry(self.api(), 'imports', '#[hook] fn x(a: u32) = "x(a)"', 'c_api.rs')
+
+    def test_plain_state_asserts_no_volatile(self):
+        api = self.api()
+        rust_shell.parse_entry(api, 'state', 'h_count: u32 = STATE.count', 'c_api.rs')
+        self.assertIn('_Generic(&(h_count), volatile uint32_t *: 1, default: 0) == 0', rust_shell.check(api, {}))
+
+    def test_raw_identifiers_are_c_names(self):
+        api = self.api()
+        rust_shell.parse_entry(api, 'layouts', 'type gpost_item_t = Item { r#type: class_rva, slot: slot }',
+                               'c_api.rs')
+        rust_shell.parse_entry(api, 'functions', 'fn h_kind(r#type: u32) -> u32 = kind(r#type)', 'c_api.rs')
+        self.assertEqual(api.layouts[0][3], [('type', 'class_rva'), ('slot', 'slot')])
+        self.assertEqual(api.functions[0][1], [('type', 'u32')])
+
+    def test_the_umbrella_in_its_own_folder(self):
+        inside = self.write('d/v/v.h', '/* V. */\nstatic int v_mode, v_installed;\n')
+        self.assertEqual(rust_shell.umbrella('d/v'), inside)
+        beside = self.write('d/w.h', '/* W. */\n')
+        self.write('d/w/w.h', '/* a part named like the module */\n')
+        self.assertEqual(rust_shell.umbrella('d/w'), beside)
+        rust_shell.wrap('d/v')
+        self.assertIn('#include "d/v/rust.h"', inside.read_text(encoding='utf-8'))
+
+
+class SpellingTests(unittest.TestCase):
+    def test_core_types(self):
+        self.assertEqual(rust_shell.declare('x4::c::LargeInteger', 'qpc0', {}), 'LARGE_INTEGER qpc0')
+        self.assertEqual(rust_shell.declare('x4::patch::Site', 'call', {}), 'x4_patch_site call')
+        self.assertEqual(rust_shell.declare('[Site; VIEW_SITES]', 'loads', {}), 'x4_patch_site loads[VIEW_SITES]')
+        self.assertEqual(rust_shell.declare('Option<x4::patch::OwnPage<4096>>', 'page', {}), 'unsigned char *page')
+        self.assertEqual(rust_shell.declare('Option<Stub<64>>', 'stub', {}), 'unsigned char *stub')
+        self.assertEqual(rust_shell.declare('CRITICAL_SECTION', 'lock', {}), 'CRITICAL_SECTION lock')
+
+    def test_volatile(self):
+        hook = 'Option<extern "C" fn(u64) -> u64>'
+        self.assertEqual(rust_shell.type_name(f'*mut {hook}', {}), 'uint64_t (*(*))(uint64_t)')
+        self.assertEqual(rust_shell.type_name(f'*mut Volatile<{hook}>', {}), 'uint64_t (*volatile (*))(uint64_t)')
+        self.assertEqual(rust_shell.declare(hook, 'f', {}), 'uint64_t (*f)(uint64_t)')
+        self.assertEqual(rust_shell.declare('Volatile<c_long>', 'x', {}), 'volatile long x')
+        self.assertEqual(rust_shell.declare('*mut Volatile<[i64; 4]>', 'get(void)', {}),
+                         'volatile int64_t (*get(void))[4]')
+
+
+class CheckTests(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.module = Path(self.folder.name)
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def api(self, state_rs):
+        (self.module / 'state.rs').write_text(state_rs, encoding='utf-8')
+        api = rust_shell.Api('d/c', self.module / 'c_api.rs')
+        api.structs = {'Marks': 'struct marks'}
+        return api
+
+    def problems(self, api):
+        saved = rust_shell.ROOT
+        rust_shell.ROOT = self.module.parent
+        try:
+            return rust_shell.problems(api)
+        finally:
+            rust_shell.ROOT = saved
+
+    def test_state_needs_c_layout_and_16_bytes(self):
+        good = self.api('/// State.\n#[repr(C, align(16))]\npub struct State {\n}\n')
+        self.assertEqual(self.problems(good), [])
+        bad = self.api('/// State.\n#[repr(C)]\npub struct State {\n}\n')
+        self.assertEqual(len(self.problems(bad)), 1)
+
+    def test_records_of_the_state_are_in_layouts(self):
+        api = self.api('')
+        api.state = [('c_marks', '[Marks; 8]'), ('c_count', 'u32'), ('c_rows', '[Rows; 4]'),
+                     ('c_armed', 'Volatile<c_long>'), ('c_bits', '[Volatile<u64>; 4]'), ('c_id', '*const c_void')]
+        found = self.problems(api)
+        self.assertEqual(len(found), 1)
+        self.assertIn('Rows', found[0])
+
+
+class UsesTests(unittest.TestCase):
+    def test_definitions(self):
+        text = rust_shell.strip_comments(
+            'static int view_mode, view_installed;\n'
+            'static unsigned view_count = 0, view_latched = 1;\n'
+            'static const char *names[3] = {"a", "b", "c"};\n'
+            'typedef struct {\n    int parent;\n    unsigned capacity;\n} item_t;\n'
+            'typedef int (*apply_fn)(void *context, int claim);\n'
+            'static __attribute__((unused)) item_t item_read(int at) {\n'
+            '    static int local_count;\n'
+            '    if (x &&\n        other_module_call()) {\n    }\n'
+            '    return (item_t){0};\n}\n'
+            'static int (*hook)(int);\n'
+            '#define ITEM_MAX 4\n')
+        names = rust_shell.definitions(text)
+        for name in ('view_mode', 'view_installed', 'view_count', 'view_latched', 'names', 'item_t', 'apply_fn',
+                     'item_read', 'hook', 'ITEM_MAX'):
+            self.assertIn(name, names)
+        for name in ('parent', 'capacity', 'claim', '__attribute__', 'other_module_call', 'local_count'):
+            self.assertNotIn(name, names)
+
+
+class GeneratedFilesTests(unittest.TestCase):
+    def test_the_ratchets_and_the_formatter_leave_the_shells_to_the_generator(self):
+        # rust_shell.py --check compares its files with its output; the native rules count hand-written C only.
+        sys.path.insert(0, str(ROOT / 'tools/dev'))
+        import native_format
+        patterns = native_format.ignore_patterns()
+        engine = ROOT / 'src/native/engine'
+        for name in ('d/m/rust.h', 'd/m/rust_check.h', 'd/m/rust_lua.h', 'x4/rust_imports.h', 'x4/rust_checks.h',
+                     'x4/rust_standalone.h'):
+            self.assertTrue(native_format.ignored(engine / name, patterns), name)
+        for name in ('x4/rust_bridge.h', 'd/m.h', 'd/m/types.h', 'd/m/c_shared.h', 'd/lua/m_lua.h', 'core/gate.c'):
+            self.assertFalse(native_format.ignored(engine / name, patterns), name)
+
+
+class BuildFlagTests(unittest.TestCase):
+    def test_shell_check_compiles_to_a_scratch_object(self):
+        # zig cc answers -fsyntax-only with FileNotFound and warns about an unused -c: an -O0 object it deletes.
+        text = (ROOT / 'tools/dev/build_native_gate.py').read_text(encoding='utf-8')
+        self.assertIn("'-DX4MP_RUST_SHELL_CHECK', '-c'", text)
+        self.assertIn("rust-shell-check.o", text)
+        self.assertNotIn("'-fsyntax-only'", text)
+
+
+if __name__ == '__main__':
+    unittest.main()

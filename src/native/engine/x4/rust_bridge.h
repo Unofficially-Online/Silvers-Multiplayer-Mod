@@ -50,6 +50,80 @@ X4_API int x4c_call_locked(CRITICAL_SECTION *lock, int (*body)(void *), void *co
     return result;
 }
 
+/* ---- Fault guards the Rust side cannot write: a C __try around a Rust body (x4::guard) ---- */
+
+/* Which exceptions a guard takes, and what it saw. kind: 0 access violation, 1 access violation or guard
+ * page, 2 any, 3 one code, 4 the Rust filter `custom` (EXCEPTION_EXECUTE_HANDLER or
+ * EXCEPTION_CONTINUE_SEARCH). */
+typedef struct {
+    int kind;
+    unsigned code;
+    LONG (*custom)(EXCEPTION_POINTERS *info, void *context);
+    void *custom_context;
+    unsigned caught_code;
+    void *caught_address;
+} x4c_guard;
+static LONG x4c_guard_filter(EXCEPTION_POINTERS *info, x4c_guard *guard) {
+    const DWORD code = info->ExceptionRecord->ExceptionCode;
+    LONG verdict;
+    switch (guard->kind) {
+        case 0:
+            verdict = code == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
+                                                         : EXCEPTION_CONTINUE_SEARCH;
+            break;
+        case 1:
+            verdict = code == EXCEPTION_ACCESS_VIOLATION || code == EXCEPTION_GUARD_PAGE
+                              ? EXCEPTION_EXECUTE_HANDLER
+                              : EXCEPTION_CONTINUE_SEARCH;
+            break;
+        case 2:
+            verdict = EXCEPTION_EXECUTE_HANDLER;
+            break;
+        case 3:
+            verdict = code == guard->code ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH;
+            break;
+        default:
+            verdict = guard->custom ? guard->custom(info, guard->custom_context) : EXCEPTION_CONTINUE_SEARCH;
+            break;
+    }
+    if (verdict == EXCEPTION_EXECUTE_HANDLER) {
+        guard->caught_code = code;
+        guard->caught_address = info->ExceptionRecord->ExceptionAddress;
+    }
+    return verdict;
+}
+
+/* body(context) inside __try; 1 when it returned, 0 when the guard's filter took an exception out of it. */
+X4_API int x4c_try(x4c_guard *guard, void (*body)(void *), void *context);
+X4_API int x4c_try(x4c_guard *guard, void (*body)(void *), void *context) {
+    __try {
+        body(context);
+    } __except (x4c_guard_filter(GetExceptionInformation(), guard)) {
+        return 0;
+    }
+    return 1;
+}
+
+/* body(context) inside __try; cleanup(context) in __finally: also when an exception unwinds through. */
+X4_API void x4c_try_finally(void (*body)(void *), void (*cleanup)(void *), void *context);
+X4_API void x4c_try_finally(void (*body)(void *), void (*cleanup)(void *), void *context) {
+    __try {
+        body(context);
+    } __finally {
+        cleanup(context);
+    }
+}
+
+/* body(context) inside __try; cleanup(context, AbnormalTermination()) in __finally. */
+X4_API void x4c_try_finally_flow(void (*body)(void *), void (*cleanup)(void *, int), void *context);
+X4_API void x4c_try_finally_flow(void (*body)(void *), void (*cleanup)(void *, int), void *context) {
+    __try {
+        body(context);
+    } __finally {
+        cleanup(context, AbnormalTermination() ? 1 : 0);
+    }
+}
+
 /* ---- The gate's stack walk (through its stub pages), skip counted from the Rust caller ---- */
 
 X4_API __attribute__((noinline)) unsigned short x4c_unwind_capture(uint32_t skip, uint32_t capacity,
@@ -69,6 +143,122 @@ X4_API int x4c_row_widest(void) {
 #else
     return 0;
 #endif
+}
+
+/* ---- Status rows: one value through this unit's snprintf (the test program's: the widest-value one) ---- */
+
+X4_API int x4c_format_f64(char *out, size_t room, const char *format, double value);
+X4_API int x4c_format_f64(char *out, size_t room, const char *format, double value) {
+    return snprintf(out, room, format, value);
+}
+
+X4_API int x4c_format_f64_precision(char *out, size_t room, const char *format, int precision, double value);
+X4_API int x4c_format_f64_precision(char *out, size_t room, const char *format, int precision, double value) {
+    return snprintf(out, room, format, precision, value);
+}
+
+X4_API int x4c_format_u32(char *out, size_t room, const char *format, unsigned value);
+X4_API int x4c_format_u32(char *out, size_t room, const char *format, unsigned value) {
+    return snprintf(out, room, format, value);
+}
+
+X4_API int x4c_format_i32(char *out, size_t room, const char *format, int value);
+X4_API int x4c_format_i32(char *out, size_t room, const char *format, int value) {
+    return snprintf(out, room, format, value);
+}
+
+X4_API int x4c_format_u64(char *out, size_t room, const char *format, unsigned long long value);
+X4_API int x4c_format_u64(char *out, size_t room, const char *format, unsigned long long value) {
+    return snprintf(out, room, format, value);
+}
+
+X4_API int x4c_format_i64(char *out, size_t room, const char *format, long long value);
+X4_API int x4c_format_i64(char *out, size_t room, const char *format, long long value) {
+    return snprintf(out, room, format, value);
+}
+
+X4_API int x4c_format_text(char *out, size_t room, const char *format, const char *text);
+X4_API int x4c_format_text(char *out, size_t room, const char *format, const char *text) {
+    return snprintf(out, room, format, text);
+}
+
+X4_API int x4c_format_text_precision(char *out, size_t room, const char *format, int precision,
+                                     const char *text);
+X4_API int x4c_format_text_precision(char *out, size_t room, const char *format, int precision,
+                                     const char *text) {
+    return snprintf(out, room, format, precision, text);
+}
+
+/* A Lua status method's answer: a row that fits, or a cut one marked and counted
+ * (diagnostics/status_row.h). */
+X4_API int x4c_srow_done(const char *name, char *out, size_t capacity, int n);
+X4_API int x4c_srow_done(const char *name, char *out, size_t capacity, int n) {
+    return srow_done(name, out, capacity, n);
+}
+
+/* ---- X4's Lua runtime: the functions luaopen_x4lan_gate resolved (core/gate_lua_abi.h) ---- */
+
+X4_API double x4c_lua_tonumber(lua_State *L, int index);
+X4_API double x4c_lua_tonumber(lua_State *L, int index) {
+    return p_lua_tonumber(L, index);
+}
+
+X4_API const char *x4c_lua_tolstring(lua_State *L, int index, size_t *length);
+X4_API const char *x4c_lua_tolstring(lua_State *L, int index, size_t *length) {
+    return p_lua_tolstring(L, index, length);
+}
+
+X4_API void *x4c_lua_touserdata(lua_State *L, int index);
+X4_API void *x4c_lua_touserdata(lua_State *L, int index) {
+    return p_lua_touserdata ? p_lua_touserdata(L, index) : NULL;
+}
+
+X4_API int x4c_lua_has_touserdata(void);
+X4_API int x4c_lua_has_touserdata(void) {
+    return p_lua_touserdata != NULL;
+}
+
+X4_API void x4c_lua_pushnumber(lua_State *L, double value);
+X4_API void x4c_lua_pushnumber(lua_State *L, double value) {
+    p_lua_pushnumber(L, value);
+}
+
+X4_API void x4c_lua_pushnil(lua_State *L);
+X4_API void x4c_lua_pushnil(lua_State *L) {
+    p_lua_pushnil(L);
+}
+
+X4_API void x4c_lua_pushlstring(lua_State *L, const char *text, size_t length);
+X4_API void x4c_lua_pushlstring(lua_State *L, const char *text, size_t length) {
+    p_lua_pushlstring(L, text, length);
+}
+
+X4_API void x4c_lua_createtable(lua_State *L, int array, int hash);
+X4_API void x4c_lua_createtable(lua_State *L, int array, int hash) {
+    p_lua_createtable(L, array, hash);
+}
+
+X4_API void x4c_lua_setfield(lua_State *L, int index, const char *key);
+X4_API void x4c_lua_setfield(lua_State *L, int index, const char *key) {
+    p_lua_setfield(L, index, key);
+}
+
+X4_API int x4c_lua_has_rawseti(void);
+X4_API int x4c_lua_has_rawseti(void) {
+    return p_lua_rawseti != NULL;
+}
+
+X4_API void x4c_lua_rawseti(lua_State *L, int index, int n);
+X4_API void x4c_lua_rawseti(lua_State *L, int index, int n) {
+    p_lua_rawseti(L, index, n);
+}
+
+/* ---- Pins: a module's needs list (x4/function.h) ---- */
+
+X4_API int x4c_require(const x4_function *const *needs, unsigned count, unsigned char *copy, size_t capacity);
+X4_API int x4c_require(const x4_function *const *needs, unsigned count, unsigned char *copy,
+                       size_t capacity) {
+    return x4_require(needs, count, copy, capacity);
 }
 
 /* ---- The gate's state ---- */

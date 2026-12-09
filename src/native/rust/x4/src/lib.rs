@@ -7,37 +7,59 @@
 //!   X4 itself just handed us the object (documented per function).
 //! - X4 functions are called at the addresses the facts name, with the Windows x64 C ABI (`call`).
 //! - Code is changed only by compare-and-swap of aligned 16-byte blocks (`patch`).
-//! - Module state is `Global<T>` (C's plain statics, same layout) or an atomic where C used Interlocked*.
+//! - Module state is one struct of `Cell<T>` fields (C's plain statics, same layout) and atomics where C used
+//!   Interlocked*; never a reference into it.
 //! - Floating point follows C's rules: no fast-math, no FMA contraction, SSE2 only (`float`).
 #![no_std]
 // X4 addresses are values here: a function taking one is safe because it reads through the gate's guard or keeps a
 // contract documented at it (a C prototype's, a fact's pin). That set of functions is the audited boundary.
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
+pub mod address;
 pub mod bridge;
+pub mod c;
 pub mod call;
+pub mod crt;
 pub mod facts;
 pub mod ffi;
 pub mod float;
+pub mod gate;
 #[rustfmt::skip] // x4gen's generator output, byte for byte (x4_facts.py --check)
 pub mod generated;
 pub mod global;
 pub mod guard;
 pub mod handle;
+pub mod hook;
 pub mod image;
+pub mod lua;
+pub mod math;
 pub mod mem;
 pub mod module;
 pub mod os;
+pub mod own;
 pub mod patch;
+pub mod registry;
+pub mod require;
 pub mod row;
+pub mod selftest;
 pub mod stack;
+pub mod state;
 pub mod sync;
 pub mod thunk;
+pub mod tls;
 
+pub use address::Address;
+/// Atomics for the state C changes with Interlocked* (`volatile LONG` = AtomicI32, `volatile LONG64` = AtomicI64).
+pub use core::sync::atomic::{AtomicI32, AtomicI64, AtomicU8, AtomicU32, AtomicU64, Ordering};
 pub use generated as data;
 pub use generated::Component;
-pub use global::Global;
+pub use global::{Cell, Global};
+pub use module::Needs;
+pub use own::{OwnCells, OwnTable};
+pub use require::{PinBuffer, pin_ok, require};
 pub use row::Row;
+pub use state::{CText, FixedList, Flag};
+pub use tls::ThreadLocal;
 
 /// A C `int`.
 pub type CInt = core::ffi::c_int;

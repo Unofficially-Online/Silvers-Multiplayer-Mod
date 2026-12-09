@@ -153,3 +153,42 @@ pub fn image_load_ptr(at: *const u8) -> *mut u8 {
     // SAFETY: `at` is the running image's address of a pointer global named by a fact (or a test's stand-in).
     unsafe { at.cast::<*mut u8>().read_volatile() }
 }
+
+/// The size of one field, named by a non-capturing accessor (for `plain_struct!`'s padding check).
+#[doc(hidden)]
+pub const fn field_size<S, F>(_field: fn(&S) -> &F) -> usize {
+    size_of::<F>()
+}
+
+/// Declare a `#[repr(C)]` record of ours `Plain` (any bytes are a valid value: integers, floats, pointers and arrays
+/// of them), so it can live in an `x4::OwnTable` or be read from memory: `x4::plain_struct!(Pair { from, to, count });`.
+/// Every field must be listed and Plain, and the fields must fill the struct (padding written as explicit pad fields).
+#[macro_export]
+macro_rules! plain_struct {
+    ($name:ident { $( $field:ident ),* $(,)? }) => {
+        const _: () = {
+            #[allow(dead_code)]
+            fn every_field_is_plain(value: &$name) {
+                fn plain<T: $crate::mem::Plain>(_: &T) {}
+                let $name { $( $field ),* } = value;
+                $( plain($field); )*
+            }
+            assert!(
+                ::core::mem::size_of::<$name>() == 0 $( + $crate::mem::field_size(|record: &$name| &record.$field) )*,
+                "plain_struct!: implicit padding; add explicit pad fields"
+            );
+        };
+        // SAFETY: every field is listed (the destructuring names them all), each is Plain (checked above), and they
+        // fill the struct without padding (checked above), so every byte pattern is a valid value.
+        unsafe impl $crate::mem::Plain for $name {}
+    };
+}
+
+/// C's `__builtin_prefetch(p)`: prefetcht0, a hint with no effect on what any load sees.
+#[inline(always)]
+pub fn prefetch(address: crate::Address) {
+    // SAFETY: a prefetch never faults and changes no memory.
+    unsafe {
+        core::arch::x86_64::_mm_prefetch::<{ core::arch::x86_64::_MM_HINT_T0 }>(address.as_c() as *const i8)
+    }
+}

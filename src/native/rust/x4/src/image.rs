@@ -2,7 +2,10 @@
 //!
 //! The map itself is the C gate's (x4/builds.h with the generated build table): one implementation, reached
 //! through the bridge. These are the Rust spellings of X4P, X4B, X4R, X4RB and X4REL.
+use crate::address::Address;
 use crate::bridge;
+use crate::facts::Global;
+use crate::mem::{self, Plain};
 
 /// The image's size in X4 9.00 (end of the last section); addresses at or past it are not X4's code or data.
 pub const IMAGE_SPAN: u32 = crate::generated::image::rva::END;
@@ -56,4 +59,83 @@ pub fn rel(end900: u32, rel32: i32) -> u32 {
 #[inline]
 pub fn contains(pointer: *const u8) -> bool {
     pointer >= base().cast_const() && pointer < p(IMAGE_SPAN).cast_const()
+}
+
+/// An X4 global (a fact) read through the gate's guarded read; None when unreadable.
+#[inline]
+pub fn read_global<T: Plain>(global: &Global) -> Option<T> {
+    mem::read::<T>(p(global.rva))
+}
+
+/// A pointer-sized X4 global read as X4's own code reads it (a plain load, no guard): g_Universe and the like,
+/// which live as long as the image. NULL before X4 made it.
+#[inline]
+pub fn load_global(global: &Global) -> Address {
+    Address::new(mem::image_load_ptr(p(global.rva)) as usize)
+}
+
+/// C's X4B(base, rva): the address of a 9.00 RVA in an image stand-in at `base` (tests) or the image.
+#[inline]
+pub fn address_in(base: Address, rva900: u32) -> Address {
+    base.offset(rva(rva900))
+}
+
+/// An X4 image global read as X4's own code reads it (a plain volatile load, no guard), for globals that live as
+/// long as the image (C's `*(volatile T *)X4P(rva)`).
+#[inline]
+pub fn load_value<T: Plain>(global: &Global) -> T {
+    // SAFETY: a fact's global of the running image (mapped for the process); any bytes are a valid T (Plain).
+    unsafe { p(global.rva).cast::<T>().read_volatile() }
+}
+
+/// An X4 global read as `load_value` reads it, at `base` + the fact's RVA instead of the running image (C's
+/// `*(volatile T *)X4B(base, rva)` where a C test points the base at a stand-in region).
+#[inline]
+pub fn load_value_in<T: Plain>(base: Address, global: &Global) -> T {
+    // SAFETY: C's contract for X4B: `base` is the image or a stand-in region the C test maps over the fact's RVA;
+    // any bytes are a valid T (Plain).
+    unsafe { base.offset(global.rva as usize).as_c().cast::<T>().read_volatile() }
+}
+
+/// An X4 global stored as `store_value` stores it, at `base` + the fact's RVA (C's `*(volatile T *)X4B(base, rva) = v`).
+#[inline]
+pub fn store_value_in<T: Plain>(base: Address, global: &Global, value: T) {
+    // SAFETY: as load_value_in; the region is writable there, as C writes it.
+    unsafe { base.offset(global.rva as usize).as_c().cast::<T>().write_volatile(value) }
+}
+
+/// Store an X4 image global as X4's own code stores it (a plain volatile store, C's `*(volatile T *)X4P(rva) = v`):
+/// the module writes X4's state there, as the C does.
+#[inline]
+pub fn store_value<T: Plain>(global: &Global, value: T) {
+    // SAFETY: a fact's writable global of the running image (its .data), stored as C stores it.
+    unsafe { p(global.rva).cast::<T>().write_volatile(value) }
+}
+
+/// X4P as an Address: the running image's address of a 9.00 RVA.
+#[inline]
+pub fn address(rva900: u32) -> Address {
+    Address::new(p(rva900) as usize)
+}
+
+/// C's X4R as size_t: the 9.00 RVA of any address (not cut to 32 bits; outside the image a large number, as C's).
+#[inline]
+pub fn rva900_of(address: Address) -> usize {
+    rva900((address.value() as isize).wrapping_sub(base() as isize) as usize)
+}
+
+/// The bytes of `call rel32` (an x86 instruction, not an X4 number).
+const CALL_REL32_BYTES: usize = 5;
+/// The opcode of `call rel32`.
+const CALL_REL32_OPCODE: u8 = 0xe8;
+
+/// The 9.00 RVA a `call rel32` ending at `return_rva` calls (a stack frame's caller); None when the 5 bytes before
+/// it are unreadable or not such a call.
+pub fn call_target_before(return_rva: u32) -> Option<u32> {
+    let at = Address::new((p(return_rva) as usize).wrapping_sub(CALL_REL32_BYTES));
+    let call = at.read::<[u8; CALL_REL32_BYTES]>()?;
+    if call[0] != CALL_REL32_OPCODE {
+        return None;
+    }
+    Some(rel(return_rva, i32::from_le_bytes([call[1], call[2], call[3], call[4]])))
 }

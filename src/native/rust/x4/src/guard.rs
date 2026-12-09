@@ -1,4 +1,11 @@
-//! A guarded copy without SEH: what replaces C's `__try { memcpy } __except` in pure Rust.
+//! Faults: C's `__try` for Rust (catch, finally, raise), and a guarded copy without SEH.
+//!
+//! `catch(filter, || body)` is `__try { body } __except (filter) { ... }`: the body runs inside one C `__try` in the
+//! C unit (x4c_try), the filter runs in the first pass exactly as a C filter, a fault skips the rest of the body.
+//! Rust frames inside the body are popped by the Windows unwinder without running anything (as C frames without
+//! `__try`): nothing in a body may rely on `Drop`. `finally(body, cleanup)` is `__try/__finally`.
+//!
+//! The guarded copy:
 //!
 //! The copy is one `rep movsb` in a naked function whose fault point and recovery point are fixed labels. A
 //! vectored exception handler, registered once and LAST (so every other handler sees the fault first, exactly as
@@ -10,9 +17,10 @@
 //! fast-read switch and shows patched code as X4's bytes). This copy is the primitive a Rust-only reader would use
 //! instead of `__try`; its cost per read and per fault is measured by the gate tests (test_x4_rust.c).
 use core::arch::naked_asm;
-use core::ffi::c_void;
+use core::ffi::{c_int, c_void};
 use core::sync::atomic::{AtomicU8, Ordering};
 
+use crate::bridge;
 use crate::os::AddVectoredExceptionHandler;
 
 const EXCEPTION_ACCESS_VIOLATION: u32 = 0xc000_0005;
@@ -135,4 +143,392 @@ pub extern "C" fn x4_mem_bench(source: *const u8, count: u64) -> u64 {
         }
     }
     sum
+}
+
+// ---- C's __try for Rust ----
+
+/// The C shell's guard record (x4c_guard in x4/rust_bridge.h).
+#[repr(C)]
+pub struct CGuard {
+    kind: c_int,
+    code: u32,
+    custom: Option<extern "C" fn(*mut c_void, *mut c_void) -> i32>,
+    custom_context: *mut c_void,
+    caught_code: u32,
+    caught_address: *mut c_void,
+}
+
+/// What a guard's filter answers (C's EXCEPTION_EXECUTE_HANDLER or EXCEPTION_CONTINUE_SEARCH).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Verdict {
+    /// Take the exception: the body ends here, the guard answers Err.
+    Handle,
+    /// Not ours: the search goes on to outer handlers.
+    Search,
+}
+
+/// The exception a custom filter looks at (C's EXCEPTION_POINTERS), read only.
+pub struct ExceptionInfo(*mut c_void);
+
+#[repr(C)]
+struct Pointers {
+    record: *const Record,
+    context: *const u8,
+}
+
+#[repr(C)]
+struct Record {
+    code: u32,
+    flags: u32,
+    next: *const Record,
+    address: *mut c_void,
+    count: u32,
+    parameters: [usize; 15],
+}
+
+/// CONTEXT.Rsp (x64).
+const CONTEXT_RSP: usize = 0x98;
+
+impl ExceptionInfo {
+    /// The EXCEPTION_POINTERS C hands over (a module's filter exported to C, called by a test with a synthetic
+    /// record); None for NULL.
+    pub fn from_c<T>(pointers: *const T) -> Option<ExceptionInfo> {
+        if pointers.is_null() { None } else { Some(ExceptionInfo(pointers.cast_mut().cast())) }
+    }
+
+    /// The pointers' ExceptionRecord is not NULL (C's `p->ExceptionRecord` check).
+    pub fn has_record(&self) -> bool {
+        !self.pointers().record.is_null()
+    }
+
+    /// The pointers' ContextRecord is not NULL (C's `p->ContextRecord` check).
+    pub fn has_context(&self) -> bool {
+        !self.pointers().context.is_null()
+    }
+
+    fn pointers(&self) -> &Pointers {
+        // SAFETY: Windows passes valid EXCEPTION_POINTERS to a filter for the length of the filter call.
+        unsafe { &*self.0.cast::<Pointers>() }
+    }
+
+    fn record(&self) -> &Record {
+        // SAFETY: as above; the record lives as long as the pointers.
+        unsafe { &*self.pointers().record }
+    }
+
+    /// The exception code (GetExceptionCode()).
+    pub fn code(&self) -> u32 {
+        self.record().code
+    }
+
+    /// Where it happened (ExceptionRecord->ExceptionAddress).
+    pub fn address(&self) -> crate::Address {
+        crate::Address::new(self.record().address as usize)
+    }
+
+    /// ExceptionRecord->NumberParameters.
+    pub fn parameter_count(&self) -> u32 {
+        self.record().count
+    }
+
+    /// ExceptionRecord->ExceptionInformation[i] (0 past the count; an access violation's 0 = read/write/execute,
+    /// 1 = the address).
+    pub fn parameter(&self, i: usize) -> usize {
+        if i < self.record().count as usize && i < 15 { self.record().parameters[i] } else { 0 }
+    }
+
+    /// ContextRecord->Rip.
+    pub fn rip(&self) -> u64 {
+        // SAFETY: the CONTEXT record of a filter call is a full x64 CONTEXT; Rip is at 0xf8.
+        unsafe { self.pointers().context.add(CONTEXT_RIP).cast::<u64>().read_unaligned() }
+    }
+
+    /// ContextRecord->Rsp.
+    pub fn rsp(&self) -> u64 {
+        // SAFETY: as rip; Rsp is at 0x98.
+        unsafe { self.pointers().context.add(CONTEXT_RSP).cast::<u64>().read_unaligned() }
+    }
+}
+
+/// Which exceptions a guard takes (the C `__except` filters of the gate's modules).
+#[derive(Clone, Copy)]
+pub enum Filter {
+    /// `GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION`
+    AccessViolation,
+    /// an access violation or a guard-page fault
+    AccessOrGuardPage,
+    /// `EXCEPTION_EXECUTE_HANDLER`: every exception
+    Any,
+    /// one code (our own raised codes 0xe04...)
+    Code(u32),
+    /// a filter function of the module (it may record the exception for a status row)
+    Custom(fn(&ExceptionInfo) -> Verdict),
+}
+
+/// The exception a guard took.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Fault {
+    /// Its code (EXCEPTION_ACCESS_VIOLATION, or one of ours).
+    pub code: u32,
+    /// Where it happened.
+    pub address: crate::Address,
+}
+
+/// The custom filter's way from C back to the Rust function.
+extern "C" fn custom_filter(info: *mut c_void, context: *mut c_void) -> i32 {
+    // SAFETY: context is the fn pointer `catch` stored, alive for the guarded call.
+    let filter = unsafe { *context.cast::<fn(&ExceptionInfo) -> Verdict>() };
+    match filter(&ExceptionInfo(info)) {
+        Verdict::Handle => 1,
+        Verdict::Search => 0,
+    }
+}
+
+/// C's `__try { body } __except (filter) { ... }`: Ok with the body's value, or Err with the exception the filter
+/// took (the rest of the body did not run).
+pub fn catch<R, F: FnOnce() -> R>(filter: Filter, body: F) -> Result<R, Fault> {
+    struct Call<F, R> {
+        body: Option<F>,
+        result: Option<R>,
+    }
+    extern "C" fn trampoline<F: FnOnce() -> R, R>(context: *mut c_void) {
+        // SAFETY: context is the &mut Call passed below, live for the whole C call.
+        let call = unsafe { &mut *context.cast::<Call<F, R>>() };
+        if let Some(body) = call.body.take() {
+            call.result = Some(body());
+        }
+    }
+    let mut custom_fn: fn(&ExceptionInfo) -> Verdict = |_| Verdict::Search;
+    let (kind, code) = match filter {
+        Filter::AccessViolation => (0, 0),
+        Filter::AccessOrGuardPage => (1, 0),
+        Filter::Any => (2, 0),
+        Filter::Code(code) => (3, code),
+        Filter::Custom(f) => {
+            custom_fn = f;
+            (4, 0)
+        }
+    };
+    let mut guard = CGuard {
+        kind,
+        code,
+        custom: Some(custom_filter),
+        custom_context: (&raw mut custom_fn).cast(),
+        caught_code: 0,
+        caught_address: core::ptr::null_mut(),
+    };
+    let mut call = Call { body: Some(body), result: None };
+    // SAFETY: the C shell runs trampoline(&mut call) inside __try with the guard's filter; both records outlive it.
+    let returned = unsafe { bridge::x4c_try(&mut guard, trampoline::<F, R>, (&raw mut call).cast()) } != 0;
+    match (returned, call.result) {
+        (true, Some(result)) => Ok(result),
+        _ => Err(Fault {
+            code: guard.caught_code,
+            address: crate::Address::new(guard.caught_address as usize),
+        }),
+    }
+}
+
+/// C's `__try { body } __finally { cleanup }`: `cleanup` runs after the body, also when an exception unwinds
+/// through it (then the exception goes on; nothing after this call runs).
+pub fn finally<R: Default, F: FnOnce() -> R, C: FnOnce()>(body: F, cleanup: C) -> R {
+    struct Call<F, C, R> {
+        body: Option<F>,
+        cleanup: Option<C>,
+        result: R,
+    }
+    extern "C" fn run_body<F: FnOnce() -> R, C: FnOnce(), R>(context: *mut c_void) {
+        // SAFETY: context is the &mut Call passed below, live for the whole C call.
+        let call = unsafe { &mut *context.cast::<Call<F, C, R>>() };
+        if let Some(body) = call.body.take() {
+            call.result = body();
+        }
+    }
+    extern "C" fn run_cleanup<F: FnOnce() -> R, C: FnOnce(), R>(context: *mut c_void) {
+        // SAFETY: as run_body.
+        let call = unsafe { &mut *context.cast::<Call<F, C, R>>() };
+        if let Some(cleanup) = call.cleanup.take() {
+            cleanup();
+        }
+    }
+    let mut call = Call { body: Some(body), cleanup: Some(cleanup), result: R::default() };
+    // SAFETY: the C shell runs run_body inside __try and run_cleanup in __finally; `call` outlives both.
+    unsafe {
+        bridge::x4c_try_finally(run_body::<F, C, R>, run_cleanup::<F, C, R>, (&raw mut call).cast());
+    }
+    call.result
+}
+
+/// C's `RaiseException(code, 0, 0, NULL)`: our own exception, for a guard with `Filter::Code(code)` above us.
+pub fn raise(code: u32) {
+    // SAFETY: a plain Windows call; the exception unwinds to the guard that takes it.
+    unsafe { crate::os::RaiseException(code, 0, 0, core::ptr::null()) }
+}
+
+/// C's `RaiseException(code, flags, n, arguments)`.
+pub fn raise_with(code: u32, flags: u32, arguments: &[usize]) {
+    // SAFETY: as raise; Windows copies the arguments.
+    unsafe { crate::os::RaiseException(code, flags, arguments.len() as u32, arguments.as_ptr()) }
+}
+
+/// The gate test's entry: catch(filter kind, a body that faults at `address` (0: none) or raises `code`).
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_test_catch(kind: c_int, code: u32, address: usize, raise_code: u32) -> u64 {
+    let filter = match kind {
+        0 => Filter::AccessViolation,
+        1 => Filter::AccessOrGuardPage,
+        2 => Filter::Any,
+        3 => Filter::Code(code),
+        _ => Filter::Custom(|info| {
+            if info.code() == 0xc000_0005 && info.parameter(0) == 0 {
+                Verdict::Handle
+            } else {
+                Verdict::Search
+            }
+        }),
+    };
+    let result = catch(filter, || {
+        if raise_code != 0 {
+            raise(raise_code);
+        }
+        if address != 0 {
+            // A read of a bad address in our own code (the case a guard exists for).
+            let value = core::hint::black_box(address as *const u64);
+            // SAFETY: deliberately faulting read under the guard (the test's purpose).
+            return unsafe { value.read_volatile() };
+        }
+        7
+    });
+    match result {
+        Ok(value) => value,
+        Err(fault) => 0xdead_0000_0000_0000 | u64::from(fault.code),
+    }
+}
+
+/// The gate test's entry: finally(a body that raises `raise_code` (0: none) and answers 5, a cleanup that sets
+/// `*cleaned`).
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_test_finally(raise_code: u32, cleaned: *mut c_int) -> c_int {
+    finally(
+        || {
+            if raise_code != 0 {
+                raise(raise_code);
+            }
+            5
+        },
+        || crate::ffi::put(cleaned, 1),
+    )
+}
+
+// ---- __finally with AbnormalTermination(), and raw copies inside a guard ----
+
+/// How a `finally_flow` body ended, as C's __try block ends.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Flow<R> {
+    /// It ran to its end (AbnormalTermination() is false).
+    Done(R),
+    /// It left by C's `return`, `goto` or `break` out of the __try (AbnormalTermination() is true).
+    Leave(R),
+}
+
+/// C's `__try { body } __finally { cleanup(AbnormalTermination()) }`: `abnormal` is true when the body left early
+/// (`Flow::Leave`) or an exception unwound through it (then the exception goes on; nothing after this call runs).
+pub fn finally_flow<R: Default, F: FnOnce() -> Flow<R>, C: FnOnce(bool)>(body: F, cleanup: C) -> R {
+    struct Call<F, C, R> {
+        body: Option<F>,
+        cleanup: Option<C>,
+        result: R,
+        left: bool,
+    }
+    extern "C" fn run_body<F: FnOnce() -> Flow<R>, C: FnOnce(bool), R>(context: *mut c_void) {
+        // SAFETY: context is the &mut Call passed below, live for the whole C call.
+        let call = unsafe { &mut *context.cast::<Call<F, C, R>>() };
+        if let Some(body) = call.body.take() {
+            match body() {
+                Flow::Done(result) => call.result = result,
+                Flow::Leave(result) => {
+                    call.result = result;
+                    call.left = true;
+                }
+            }
+        }
+    }
+    extern "C" fn run_cleanup<F: FnOnce() -> Flow<R>, C: FnOnce(bool), R>(
+        context: *mut c_void,
+        unwound: c_int,
+    ) {
+        // SAFETY: as run_body.
+        let call = unsafe { &mut *context.cast::<Call<F, C, R>>() };
+        if let Some(cleanup) = call.cleanup.take() {
+            cleanup(unwound != 0 || call.left);
+        }
+    }
+    let mut call = Call { body: Some(body), cleanup: Some(cleanup), result: R::default(), left: false };
+    // SAFETY: the C shell runs run_body inside __try and run_cleanup(AbnormalTermination()) in __finally.
+    unsafe {
+        bridge::x4c_try_finally_flow(run_body::<F, C, R>, run_cleanup::<F, C, R>, (&raw mut call).cast());
+    }
+    call.result
+}
+
+/// Inside `catch_scope`: unguarded reads of X4 memory, as C's code inside a `__try` reads without read_local. A
+/// fault ends the guarded body exactly as it ends C's __try block. The scope cannot leave its closure.
+pub struct Scope {
+    _private: (),
+}
+
+impl Scope {
+    /// Copy `dest.len()` bytes from `source` with a plain copy (C's memcpy inside the __try).
+    pub fn copy(&self, dest: &mut [u8], source: crate::Address) {
+        // SAFETY: a fault in this copy is caught by the enclosing catch_scope's C __try (the only place a Scope
+        // exists); dest is a live slice of ours.
+        unsafe {
+            core::ptr::copy_nonoverlapping(
+                core::hint::black_box(source.as_c().cast_const()),
+                dest.as_mut_ptr(),
+                dest.len(),
+            )
+        }
+    }
+
+    /// A plain load of a value at `source` (C's `*(T *)p` inside the __try).
+    pub fn read<T: crate::mem::Plain>(&self, source: crate::Address) -> T {
+        // SAFETY: as copy; any bytes are a valid T (Plain).
+        unsafe { core::ptr::read_volatile(source.as_c().cast::<T>()) }
+    }
+}
+
+/// C's `__try { body with plain reads } __except (filter) { ... }`: `catch` whose body gets a `Scope` for plain reads
+/// of X4 memory (a fault there is taken by `filter`).
+pub fn catch_scope<R, F: FnOnce(&Scope) -> R>(filter: Filter, body: F) -> Result<R, Fault> {
+    let scope = Scope { _private: () };
+    catch(filter, || body(&scope))
+}
+
+/// The gate test's entry: catch_scope(access violation) copying 8 bytes from `source`; the bytes or a fault marker.
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_test_catch_scope(source: usize) -> u64 {
+    match catch_scope(Filter::AccessViolation, |scope| {
+        let mut bytes = [0u8; 8];
+        scope.copy(&mut bytes, crate::Address::new(source));
+        u64::from_le_bytes(bytes)
+    }) {
+        Ok(value) => value,
+        Err(fault) => 0xdead_0000_0000_0000 | u64::from(fault.code),
+    }
+}
+
+/// The gate test's entry: finally_flow whose body raises `raise_code` (0: none) or leaves early (`leave`), the
+/// cleanup storing AbnormalTermination() into `*abnormal`.
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_test_finally_flow(raise_code: u32, leave: c_int, abnormal: *mut c_int) -> c_int {
+    finally_flow(
+        || {
+            if raise_code != 0 {
+                raise(raise_code);
+            }
+            if leave != 0 { Flow::Leave(3) } else { Flow::Done(5) }
+        },
+        |was_abnormal| crate::ffi::put(abnormal, c_int::from(was_abnormal)),
+    )
 }

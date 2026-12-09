@@ -10,5 +10,12 @@ engine/linux/gate_world_classes.h
 engine/diagnostics/tests/test_status_dump_list.h
 portable_math/exact_reciprocal_emit.h
 portable_math/preload/exact_reciprocal_linux_sites.h
+# Written by tools/dev/rust_shell.py (its --check compares each with its output; they go with the C twin):
+engine/*/rust.h
+engine/*/rust_check.h
+engine/*/rust_lua.h
+engine/x4/rust_imports.h
+engine/x4/rust_checks.h
+engine/x4/rust_standalone.h
 # Derived from musl (its own layout and licence):
 portable_math/musl/*

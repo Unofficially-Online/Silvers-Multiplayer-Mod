@@ -1,9 +1,10 @@
 # The gate's Rust: linked into x4lan_gate_64.dll next to the C unit (docs/NATIVE-RUST.md).
 #   x4           the audited core: every unsafe line of the gate's Rust lives here
-#   <module>     each module its own crate: safe Rust on top of x4 (docs/NATIVE-RUST.md)
+#   engine       every ported module at its purpose path: safe Rust on top of x4 (docs/NATIVE-RUST.md)
+#   determinism/attention/view_points   the pilot's own crate (moves into engine)
 #   gate         the one static library build_native_gate.py links (x4mp_gate.lib)
 [workspace]
-members = ["x4", "determinism/attention/view_points", "gate"]
+members = ["x4", "engine", "determinism/attention/view_points", "gate"]
 resolver = "3"
 
 [workspace.package]

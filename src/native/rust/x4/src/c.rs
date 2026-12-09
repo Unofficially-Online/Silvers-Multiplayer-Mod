@@ -1,0 +1,574 @@
+//! What a module's `c_api.rs` needs while the module's C twin and its C neighbours exist: the C types by their C
+//! names, the conversions at the boundary, C structs and callbacks of the neighbours, and the `c_api!` macro that
+//! tools/dev/rust_shell.py reads to write the module's C shell (docs/NATIVE-RUST.md, RESHAPE\PORT.md 3.2, 4.4.10).
+#![allow(non_camel_case_types)]
+
+use core::ffi::c_void;
+
+pub use core::ffi::{c_char, c_double, c_float, c_int, c_long, c_uint, c_ulong, c_void as void};
+
+use crate::address::Address;
+use crate::generated::Component;
+use crate::mem::Plain;
+use crate::row::Row;
+use crate::state::{CText, Flag};
+
+/// C's `x4_component` (a value handle: NULL is None).
+pub type x4_component = Option<Component>;
+
+/// C's `lua_State` (only ever behind a pointer).
+#[repr(C)]
+pub struct lua_State {
+    _opaque: [u8; 0],
+}
+
+/// C's `SRWLOCK` (pointer-sized), for a neighbour's lock read through a mirror.
+#[repr(C)]
+pub struct SRWLOCK {
+    _raw: usize,
+}
+
+/// C's `CRITICAL_SECTION` (40 bytes; only ever behind a pointer or as `x4::sync::Lock`'s C view).
+#[repr(C, align(8))]
+pub struct CRITICAL_SECTION {
+    _opaque: [u8; 40],
+}
+
+/// C's `LARGE_INTEGER` (QueryPerformanceCounter's out-parameter): its QuadPart. A state field is a `Cell<i64>`,
+/// shown to C as this type.
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct LargeInteger(pub i64);
+
+/// C's `volatile T` in a c_api type (`registry_observing: Volatile<c_long>`): for Rust the type itself; the shell
+/// generator writes C's `volatile` and checks the C declaration has it (and only then).
+pub type Volatile<T> = T;
+
+/// A C `void *` that Rust only keeps and passes back (a callback's context, a sentinel like `(void *)1`): never
+/// read through.
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Opaque(*mut c_void);
+
+// SAFETY: never dereferenced by Rust; it is a value C gave and takes back.
+unsafe impl Sync for Opaque {}
+// SAFETY: as above.
+unsafe impl Send for Opaque {}
+
+impl Opaque {
+    /// C's NULL.
+    pub const NULL: Self = Self(core::ptr::null_mut());
+
+    /// A sentinel value (`(void *)1`).
+    pub const fn of_value(value: usize) -> Self {
+        Self(value as *mut c_void)
+    }
+
+    /// The pointer as a number (identity compares, a key).
+    pub fn value(self) -> usize {
+        self.0 as usize
+    }
+
+    /// C's `p == NULL`.
+    pub fn is_null(self) -> bool {
+        self.0.is_null()
+    }
+}
+
+impl Default for Opaque {
+    fn default() -> Self {
+        Self::NULL
+    }
+}
+
+/// A C struct of ours or of a C neighbour, handed over by pointer (a callback table, a neighbour's record): the
+/// Rust mirror is `#[repr(C)]` with the same field order and types (listed in c_api `layouts`), its writable fields
+/// cells. None for NULL. The reference lives for the call that received the pointer.
+pub fn refer<'a, T>(pointer: *const T) -> Option<&'a T> {
+    // SAFETY: C passes NULL or a valid, aligned T that lives for the call (the C prototype's contract); every
+    // field C may change during the call is a cell in the mirror, so a shared reference is sound.
+    unsafe { pointer.as_ref() }
+}
+
+/// A C array of our own records handed over by pointer and count (a table a C neighbour allocated, rows it
+/// shares): empty for NULL or 0. The records are mirrors whose fields C may write are cells (`x4::cell_struct!`).
+pub fn refer_slice<'a, T>(pointer: *const T, count: usize) -> &'a [T] {
+    if pointer.is_null() || count == 0 {
+        return &[];
+    }
+    // SAFETY: C passes `count` valid, aligned records that live for the call (or for good: a table never freed);
+    // fields C may change are cells, so a shared slice is sound.
+    unsafe { core::slice::from_raw_parts(pointer, count) }
+}
+
+pub use crate::ffi::{cstr, get, put, slice, slice_mut};
+
+/// A C function that reads memory as read_local does (`int (*)(const void *source, void *dest, size_t bytes)`), as
+/// C modules take one so their tests can pass their own: 1 read, 0 not.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug)]
+pub struct Reader(pub Option<extern "C" fn(*const c_void, *mut c_void, usize) -> c_int>);
+
+impl Reader {
+    /// The gate's own guarded read (read_local), as C passes it where a module takes a reader.
+    pub const GATE: Reader = Reader(Some(gate_read));
+
+    /// The value at `address`; None when the reader fails (or is NULL: C would fault, so this ends the process).
+    pub fn read<T: Plain>(self, address: Address) -> Option<T> {
+        let read = self.0.expect("reader callback");
+        let mut value = core::mem::MaybeUninit::<T>::uninit();
+        if read(address.as_c().cast_const().cast(), value.as_mut_ptr().cast(), size_of::<T>()) == 0 {
+            return None;
+        }
+        // SAFETY: the reader wrote size_of::<T>() bytes (its contract on success); any bytes are a valid T (Plain).
+        Some(unsafe { value.assume_init() })
+    }
+
+    /// The bytes at `address` into `buffer` (C's `reader(p, buffer, n)`): false when the reader fails.
+    pub fn read_into(self, address: Address, buffer: &mut [u8]) -> bool {
+        let read = self.0.expect("reader callback");
+        read(address.as_c().cast_const().cast(), buffer.as_mut_ptr().cast(), buffer.len()) != 0
+    }
+}
+
+/// C's `condition ? 1 : 0` for an int result.
+#[inline(always)]
+pub fn flag(condition: bool) -> c_int {
+    c_int::from(condition)
+}
+
+/// C's `if (value)` of an int argument.
+#[inline(always)]
+pub fn is(value: c_int) -> bool {
+    value != 0
+}
+
+/// A status function of C's shape (`int f(char *out, size_t capacity)` answering status_end) over a Rust one.
+pub fn row(out: *mut c_char, capacity: usize, status: impl FnOnce(&mut Row<'_>)) -> c_int {
+    let mut row = Row::begin_c(out, capacity);
+    status(&mut row);
+    row.end()
+}
+
+/// As `row`, for a C status function that answered status_end_or_negative.
+pub fn row_or_negative(out: *mut c_char, capacity: usize, status: impl FnOnce(&mut Row<'_>)) -> c_int {
+    let mut row = Row::begin_c(out, capacity);
+    status(&mut row);
+    row.end_or_negative()
+}
+
+/// As `row`, for a C status function that answered status_length (snprintf's count).
+pub fn row_length(out: *mut c_char, capacity: usize, status: impl FnOnce(&mut Row<'_>)) -> c_int {
+    let mut row = Row::begin_c(out, capacity);
+    status(&mut row);
+    row.length()
+}
+
+/// A part of C's shape that continues a row (status_continue on `out`), answering its length.
+pub fn row_part(out: *mut c_char, capacity: usize, part: impl FnOnce(&mut Row<'_>)) -> c_int {
+    let mut row = Row::continue_c(out, capacity);
+    part(&mut row);
+    row.length()
+}
+
+/// Types that have C's layout `C` exactly (a newtype over it, or itself), so a state field of this type can be
+/// shown to C as a `C`.
+///
+/// # Safety
+/// Implement only for `#[repr(transparent)]` wrappers of `C` (or `C` itself) that accept every value C may store.
+pub unsafe trait SameLayout<C> {}
+
+// SAFETY: a type has its own layout.
+unsafe impl<T> SameLayout<T> for T {}
+// SAFETY: Address is a transparent usize, a pointer's size; any pointer value is a valid Address.
+unsafe impl SameLayout<*mut u8> for Address {}
+// SAFETY: as above.
+unsafe impl SameLayout<*const u8> for Address {}
+// SAFETY: as above.
+unsafe impl SameLayout<*mut c_void> for Address {}
+// SAFETY: as above (C's `const void *`).
+unsafe impl SameLayout<*const c_void> for Address {}
+// SAFETY: CText is a transparent C string pointer.
+unsafe impl SameLayout<*const c_char> for CText {}
+// SAFETY: Opaque is a transparent void pointer.
+unsafe impl SameLayout<*mut c_void> for Opaque {}
+// SAFETY: LargeInteger is a transparent i64 (C's LARGE_INTEGER is a union whose QuadPart covers it).
+unsafe impl SameLayout<LargeInteger> for i64 {}
+// SAFETY: an array of transparent pointer wrappers is the array of the pointers.
+unsafe impl<const N: usize> SameLayout<[*const c_char; N]> for [CText; N] {}
+// SAFETY: as above.
+unsafe impl<const N: usize> SameLayout<[*mut u8; N]> for [Address; N] {}
+// SAFETY: as above.
+unsafe impl<const N: usize> SameLayout<[*mut c_void; N]> for [Opaque; N] {}
+
+/// A state field C reads and writes as a `C` (the getter c_api's `state` section exports).
+///
+/// # Safety
+/// `c_pointer` must give the field's own storage, of C's layout `C`.
+pub unsafe trait CField<C> {
+    /// The field's address, as C sees it.
+    fn c_pointer(&self) -> *mut C;
+}
+
+// SAFETY: a Cell is its T (transparent); T has C's layout (SameLayout).
+unsafe impl<C, T: Copy + SameLayout<C>> CField<C> for crate::global::Cell<T> {
+    fn c_pointer(&self) -> *mut C {
+        self.as_ptr().cast()
+    }
+}
+// SAFETY: a Global is its T at offset 0.
+unsafe impl<C, T: Copy + SameLayout<C>> CField<C> for crate::global::Global<T> {
+    fn c_pointer(&self) -> *mut C {
+        self.as_ptr().cast()
+    }
+}
+// SAFETY: a Flag is a transparent C int.
+unsafe impl CField<c_int> for Flag {
+    fn c_pointer(&self) -> *mut c_int {
+        self.as_ptr()
+    }
+}
+// SAFETY: an AtomicI32 has an i32's layout (C's `volatile LONG` is a 32-bit long on Windows).
+unsafe impl CField<c_long> for core::sync::atomic::AtomicI32 {
+    fn c_pointer(&self) -> *mut c_long {
+        self.as_ptr()
+    }
+}
+// SAFETY: an AtomicI64 has an i64's layout (C's `volatile LONG64`).
+unsafe impl CField<i64> for core::sync::atomic::AtomicI64 {
+    fn c_pointer(&self) -> *mut i64 {
+        self.as_ptr()
+    }
+}
+// SAFETY: an AtomicU64 has a u64's layout.
+unsafe impl CField<u64> for core::sync::atomic::AtomicU64 {
+    fn c_pointer(&self) -> *mut u64 {
+        self.as_ptr()
+    }
+}
+// SAFETY: an AtomicU32 has a u32's layout.
+unsafe impl CField<u32> for core::sync::atomic::AtomicU32 {
+    fn c_pointer(&self) -> *mut u32 {
+        self.as_ptr()
+    }
+}
+// SAFETY: an array of atomics has the layout of the array of their integers (C's `volatile LONG64 counts[N]`).
+unsafe impl<const N: usize> CField<[i64; N]> for [core::sync::atomic::AtomicI64; N] {
+    fn c_pointer(&self) -> *mut [i64; N] {
+        self.as_ptr().cast_mut().cast()
+    }
+}
+// SAFETY: as above.
+unsafe impl<const N: usize> CField<[u64; N]> for [core::sync::atomic::AtomicU64; N] {
+    fn c_pointer(&self) -> *mut [u64; N] {
+        self.as_ptr().cast_mut().cast()
+    }
+}
+// SAFETY: as above (C's `volatile LONG counts[N]`: a 32-bit long).
+unsafe impl<const N: usize> CField<[c_long; N]> for [core::sync::atomic::AtomicI32; N] {
+    fn c_pointer(&self) -> *mut [c_long; N] {
+        self.as_ptr().cast_mut().cast()
+    }
+}
+// SAFETY: as above.
+unsafe impl<const N: usize> CField<[u32; N]> for [core::sync::atomic::AtomicU32; N] {
+    fn c_pointer(&self) -> *mut [u32; N] {
+        self.as_ptr().cast_mut().cast()
+    }
+}
+// SAFETY: our SrwLock is an SRWLOCK at offset 0.
+unsafe impl CField<SRWLOCK> for crate::sync::SrwLock {
+    fn c_pointer(&self) -> *mut SRWLOCK {
+        self.as_ptr().cast()
+    }
+}
+
+/// A state field's type that C may write while Rust holds a shared reference: a cell, a flag, an atomic, or an
+/// array of them.
+///
+/// # Safety
+/// Implement only for types whose every byte is inside an UnsafeCell.
+pub unsafe trait IsCell {}
+// SAFETY: a Cell is an UnsafeCell.
+unsafe impl<T> IsCell for crate::global::Cell<T> {}
+// SAFETY: a Flag is a Cell.
+unsafe impl IsCell for Flag {}
+// SAFETY: atomics are UnsafeCells.
+unsafe impl IsCell for core::sync::atomic::AtomicI32 {}
+// SAFETY: as above.
+unsafe impl IsCell for core::sync::atomic::AtomicI64 {}
+// SAFETY: as above.
+unsafe impl IsCell for core::sync::atomic::AtomicU32 {}
+// SAFETY: as above.
+unsafe impl IsCell for core::sync::atomic::AtomicU64 {}
+// SAFETY: as above.
+unsafe impl IsCell for core::sync::atomic::AtomicU8 {}
+// SAFETY: an array of cells is cells.
+unsafe impl<T: IsCell, const N: usize> IsCell for [T; N] {}
+
+/// A `#[repr(C)]` struct whose every field is a cell (rows two threads write field by field, as C does), so C may
+/// write it through a state getter: `x4::cell_struct!(Marks { tick, at });` (the macro checks every field).
+///
+/// # Safety
+/// Implemented only by `cell_struct!`, which proves each listed field `IsCell`.
+pub unsafe trait CellStruct {}
+// SAFETY: a cell struct's fields are all cells.
+unsafe impl<T: CellStruct> IsCell for T {}
+
+/// Declare a `#[repr(C)]` struct of cells a `CellStruct` (every field must be listed and be a cell).
+#[macro_export]
+macro_rules! cell_struct {
+    ($name:ident { $( $field:ident ),* $(,)? }) => {
+        const _: () = {
+            #[allow(dead_code)]
+            fn every_field_is_a_cell(value: &$name) {
+                fn cell<T: $crate::c::IsCell>(_: &T) {}
+                let $name { $( $field ),* } = value;
+                $( cell($field); )*
+            }
+        };
+        // SAFETY: every field is listed (the destructuring above names them all) and is a cell (checked above).
+        unsafe impl $crate::c::CellStruct for $name {}
+    };
+}
+
+// SAFETY: every byte of a cell struct is inside a cell, so C may write it while Rust holds &T.
+unsafe impl<T: CellStruct> CField<T> for T {
+    fn c_pointer(&self) -> *mut T {
+        (self as *const T).cast_mut()
+    }
+}
+// SAFETY: as above, for an array of cell structs.
+unsafe impl<T: CellStruct, const N: usize> CField<[T; N]> for [T; N] {
+    fn c_pointer(&self) -> *mut [T; N] {
+        (self as *const [T; N]).cast_mut()
+    }
+}
+
+/// The address C sees of a state field (c_api! state getters).
+#[inline(always)]
+pub fn field_pointer<C, F: CField<C>>(field: &F) -> *mut C {
+    field.c_pointer()
+}
+
+/// Compiles only for a type C may write while Rust reads it (`x4::hub!` statics).
+pub const fn assert_cell<T: IsCell>() {}
+
+/// A hub variable: a static C code reads in hot paths under its C name, with no getter call (the shell declares it
+/// `extern`; c_api's `hubs` section checks its C type). Every byte must be a cell (C writes it too).
+/// ```ignore
+/// x4::hub! {
+///     /// The runtime ID of each actor slot (0: empty); bound by the registry, read by the per-ship hooks.
+///     pub static ACTOR_IDS: [AtomicU64; 64] = [const { AtomicU64::new(0) }; 64] => "actor_ids";
+/// }
+/// ```
+#[macro_export]
+macro_rules! hub {
+    ($(#[$doc:meta])* $vis:vis static $name:ident : $ty:ty = $init:expr => $c_name:literal ;) => {
+        $(#[$doc])*
+        #[unsafe(export_name = $c_name)]
+        $vis static $name: $ty = $init;
+        const _: () = $crate::c::assert_cell::<$ty>();
+    };
+}
+
+/// The module's C interface while its C twin exists; tools/dev/rust_shell.py writes the C shell from the same text.
+/// Sections in this order, each optional:
+/// ```ignore
+/// x4::c_api! {
+///     module "diagnostics/census/attention_census" prefix x4acen;
+///     state { acen_every: u32 = STATE.every_ticks; }
+///     hubs { actor_ids: [u64; 64] = ACTOR_IDS; }
+///     functions {
+///         fn acen_arm(every: f64) -> c_int = flag(arm::arm(every));
+///         fn acen_status(out: *mut c_char, capacity: usize) -> c_int = row(out, capacity, status::status);
+///         #[hook] fn acen_attention(object: Opaque) -> c_int = attention::compute(object);
+///     }
+///     lua { lua_attention_census = lua::attention_census; }
+///     imports { fn world_key(runtime: u64, class: &mut u32) -> u64 = "world_identity_key(runtime, class)"; }
+///     constants { ACEN_LEVELS = LEVELS; }
+///     layouts { struct acen_sector = SectorCount { runtime: runtime }; type hit_staged = Staged { tick: tick }; }
+///     c_includes { "diagnostics/census/attention_census/sites.h"; }
+/// }
+/// ```
+/// `hubs`: statics made with `x4::hub!` under the C name (C reads them without a getter call); `#[hook]`: a
+/// function X4 calls through a patch, so the C name is the Rust export itself (`(void *)name` is its address);
+/// `c_includes`: C headers the shell includes at its end, in order.
+#[macro_export]
+macro_rules! c_api {
+    (
+        module $path:literal prefix $prefix:ident;
+        $( state { $( $state:ident : $state_type:ty = $place:expr ; )* } )?
+        $( hubs { $( $hub:ident : $hub_type:ty = $hub_place:path ; )* } )?
+        $( functions { $( $( #[$marker:ident] )? fn $function:ident ( $( $arg:ident : $arg_type:ty ),* $(,)? ) $( -> $result:ty )? = $body:expr ; )* } )?
+        $( lua { $( $method:ident = $method_path:path ; )* } )?
+        $( imports { $( fn $import:ident ( $( $import_arg:ident : $import_type:ty ),* $(,)? ) $( -> $import_result:ty )? = $import_c:literal ; )* } )?
+        $( constants { $( $constant:ident = $constant_value:expr ; )* } )?
+        $( layouts { $( $c_kind:ident $c_struct:ident = $layout_type:ty { $( $c_field:ident : $rust_field:ident ),* $(,)? } ; )* } )?
+        $( c_includes { $( $c_include:literal ; )* } )?
+    ) => {
+        /// The module's state as C sees it: one getter of each field's address per C name.
+        #[allow(non_snake_case, dead_code)]
+        pub mod c_state {
+            #[allow(unused_imports)]
+            use super::*;
+            $( $(
+                #[doc = concat!("The address of C's `", stringify!($state), "`.")]
+                #[unsafe(export_name = concat!(stringify!($prefix), "_state_", stringify!($state)))]
+                pub extern "C" fn $state() -> *mut $state_type {
+                    $crate::c::field_pointer::<$state_type, _>(&$place)
+                }
+            )* )?
+        }
+
+        /// The hub statics C declares `extern` under their C names: each has the C type (checked here).
+        #[allow(non_snake_case, dead_code)]
+        pub mod c_hubs {
+            #[allow(unused_imports)]
+            use super::*;
+            $( $(
+                #[doc = concat!("C's `", stringify!($hub), "` (a hub static): its address as C's type.")]
+                pub fn $hub() -> *mut $hub_type {
+                    $crate::c::field_pointer::<$hub_type, _>(&$hub_place)
+                }
+            )* )?
+        }
+
+        /// The module's functions under their C prototypes.
+        #[allow(non_snake_case, dead_code, clippy::too_many_arguments, clippy::unused_unit)]
+        pub mod c_functions {
+            #[allow(unused_imports)]
+            use super::*;
+            $( $(
+                $( #[doc = concat!("(", stringify!($marker), ")")] )?
+                #[doc = concat!("C's `", stringify!($function), "`.")]
+                #[unsafe(export_name = concat!(stringify!($prefix), "_", stringify!($function)))]
+                pub extern "C" fn $function( $( $arg : $arg_type ),* ) $( -> $result )? {
+                    $body
+                }
+            )* )?
+        }
+
+        /// The module's Lua methods (gate.*) under their C names.
+        #[allow(non_snake_case, dead_code)]
+        pub mod c_lua {
+            #[allow(unused_imports)]
+            use super::*;
+            $( $(
+                #[doc = concat!("C's Lua method `", stringify!($method), "`.")]
+                #[unsafe(export_name = concat!(stringify!($prefix), "_", stringify!($method)))]
+                pub extern "C" fn $method(state: *mut $crate::c::lua_State) -> $crate::c::c_int {
+                    let mut lua = $crate::lua::Lua::from_c(state.cast());
+                    $method_path(&mut lua)
+                }
+            )* )?
+        }
+
+        // What this module asks of C code: each a C expression in tools/dev/rust_shell.py's x4/rust_imports.h.
+        $( $(
+            unsafe extern "C" {
+                #[doc = concat!("C: `", $import_c, "`.")]
+                #[link_name = concat!(stringify!($prefix), "_c_", stringify!($import))]
+                pub safe fn $import( $( $import_arg : $import_type ),* ) $( -> $import_result )?;
+            }
+        )* )?
+
+        /// Values the C side also defines: compared at the test program's start.
+        #[allow(non_snake_case, dead_code)]
+        pub mod c_constants {
+            #[allow(unused_imports)]
+            use super::*;
+            $( $(
+                #[doc = concat!("Rust's value of C's `", stringify!($constant), "`.")]
+                #[unsafe(export_name = concat!(stringify!($prefix), "_const_", stringify!($constant)))]
+                pub extern "C" fn $constant() -> i64 {
+                    ($constant_value) as i64
+                }
+            )* )?
+        }
+
+        /// C structs mirrored in Rust: size and field offsets, compared with C's at the test program's start.
+        #[allow(non_snake_case, dead_code)]
+        pub mod c_layouts {
+            #[allow(unused_imports)]
+            use super::*;
+            $( $(
+                #[doc = concat!("Size and field offsets of the mirror of C's `struct ", stringify!($c_struct), "`.")]
+                #[unsafe(export_name = concat!(stringify!($prefix), "_layout_", stringify!($c_struct)))]
+                pub extern "C" fn $c_struct(index: u32) -> u64 {
+                    let values: &[u64] = &[
+                        size_of::<$layout_type>() as u64,
+                        $( ::core::mem::offset_of!($layout_type, $rust_field) as u64 ),*
+                    ];
+                    if (index as usize) < values.len() { values[index as usize] } else { u64::MAX }
+                }
+            )* )?
+        }
+
+        /// The C twin's path (tools/dev/rust_shell.py checks it against modules.txt).
+        #[allow(dead_code)]
+        pub const C_TWIN: &str = $path;
+
+        /// The C headers the shell includes at its end (tools/dev/rust_shell.py writes them).
+        #[allow(dead_code)]
+        pub const C_INCLUDES: &[&str] = &[ $( $( $c_include ),* )? ];
+    };
+}
+
+/// A value C hands over by pointer (`uint64_t *word`: X4's per-thread random word, or a test's local), read and
+/// written with plain volatile loads and stores as the C does through it. Lives for the call that received it.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug)]
+pub struct Word<T: Plain>(core::ptr::NonNull<T>);
+
+impl<T: Plain> Word<T> {
+    /// The word C pointed at; None for NULL.
+    pub fn from_c(pointer: *mut T) -> Option<Self> {
+        core::ptr::NonNull::new(pointer).map(Self)
+    }
+
+    /// The word at an X4 address (X4's own per-thread word: x4::tls::random_word_address()).
+    pub fn at(address: Address) -> Option<Self> {
+        core::ptr::NonNull::new(address.as_c().cast::<T>()).map(Self)
+    }
+
+    /// C's `*word`.
+    #[inline(always)]
+    pub fn get(self) -> T {
+        // SAFETY: C's contract: a live, aligned T for the call (the same plain load C makes).
+        unsafe { self.0.as_ptr().read_volatile() }
+    }
+
+    /// C's `*word = value`.
+    #[inline(always)]
+    pub fn set(self, value: T) {
+        // SAFETY: as get; the same plain store C makes.
+        unsafe { self.0.as_ptr().write_volatile(value) }
+    }
+
+    /// The pointer C sees.
+    pub fn as_ptr(self) -> *mut T {
+        self.0.as_ptr()
+    }
+}
+
+/// A C string C hands over, read at most `max` bytes far (C's bounded copy loop, strnlen): the bytes before the
+/// first 0 or the first `max`; None for NULL. Plain byte loads, as the C loop makes them.
+pub fn cstr_bounded<'a>(at: *const c_char, max: usize) -> Option<&'a [u8]> {
+    if at.is_null() {
+        return None;
+    }
+    let mut length = 0;
+    // SAFETY: C's contract for this pointer: readable up to its 0 or `max` bytes, which is how far the C loop reads.
+    while length < max && unsafe { at.add(length).read_volatile() } != 0 {
+        length += 1;
+    }
+    // SAFETY: the `length` bytes just read, live for the call.
+    Some(unsafe { core::slice::from_raw_parts(at.cast::<u8>(), length) })
+}
+
+/// read_local through the bridge, with C's reader signature (Reader::GATE).
+extern "C" fn gate_read(source: *const c_void, dest: *mut c_void, bytes: usize) -> c_int {
+    // SAFETY: the C gate's guarded read writes at most `bytes` bytes into `dest`, the reader's contract.
+    unsafe { crate::bridge::x4c_read(source, dest, bytes) }
+}

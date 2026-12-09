@@ -1,0 +1,4 @@
+//! The wire: relay transport, lookahead, NAT, crypto glue (src/native/engine/core/net).
+//! A module of this folder is `pub mod <name>;` below, its files in `<name>/` (docs/NATIVE-RUST.md).
+
+// Modules (one line each, sorted).

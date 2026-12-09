@@ -119,34 +119,34 @@ pub fn row(index: u64, out: &mut Row<'_>) -> bool {
         return false;
     }
     if count > VIEW_ROW_RING as i64 && index < (count - VIEW_ROW_RING as i64) as u64 {
-        out.text("index=").u64(index).text(" evicted=1");
+        out.append_text("index=").append_u64(index).append_text(" evicted=1");
         return true;
     }
     let r = view_row_ring.at((index % VIEW_ROW_RING as u64) as usize);
-    out.text("index=")
-        .u64(index)
-        .text(" tick=")
-        .u64(r.tick)
-        .text(" key=")
-        .hex64_16(r.key)
-        .text(" klass=")
-        .u32(u32::from(r.klass))
-        .text(" vtable=")
-        .hex32_8(r.vtable)
-        .text(" level=")
-        .i32(r.level)
-        .text(" camera=")
-        .i32(r.camera)
-        .text(" trigger=")
-        .hex32_8(r.trigger)
-        .text(" chain=")
-        .hex32_8(r.chain[0])
-        .text(",")
-        .hex32_8(r.chain[1])
-        .text(",")
-        .hex32_8(r.chain[2])
-        .text(",")
-        .hex32_8(r.chain[3]);
+    out.append_text("index=")
+        .append_u64(index)
+        .append_text(" tick=")
+        .append_u64(r.tick)
+        .append_text(" key=")
+        .append_hex64(r.key)
+        .append_text(" klass=")
+        .append_uint(u32::from(r.klass))
+        .append_text(" vtable=")
+        .append_hex_digits(r.vtable, 8)
+        .append_text(" level=")
+        .append_int(r.level)
+        .append_text(" camera=")
+        .append_int(r.camera)
+        .append_text(" trigger=")
+        .append_hex_digits(r.trigger, 8)
+        .append_text(" chain=")
+        .append_hex_digits(r.chain[0], 8)
+        .append_text(",")
+        .append_hex_digits(r.chain[1], 8)
+        .append_text(",")
+        .append_hex_digits(r.chain[2], 8)
+        .append_text(",")
+        .append_hex_digits(r.chain[3], 8);
     true
 }
 
@@ -201,9 +201,9 @@ pub fn callers_text(out: &mut [u8]) {
         let mut item = [0u8; 48];
         let mut row = Row::begin(&mut item);
         if k != 0 {
-            row.text(",");
+            row.append_text(",");
         }
-        row.hex32(c.trigger).text("/").hex32(c.caller).text(":").u64(c.count);
+        row.append_hex(c.trigger).append_text("/").append_hex(c.caller).append_text(":").append_u64(c.count);
         let n = row.finish();
         if n == 0 || k + n + 1 > cap {
             break;

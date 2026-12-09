@@ -34,24 +34,7 @@ impl Lock {
 
     /// Enter and leave around `body`; the leave also runs when an SEH exception unwinds through `body`.
     pub fn with<R: Copy + Default, F: FnOnce() -> R>(&self, body: F) -> R {
-        struct Call<F, R> {
-            body: Option<F>,
-            result: R,
-        }
-        extern "C" fn trampoline<F: FnOnce() -> R, R>(context: *mut c_void) -> c_int {
-            // SAFETY: context is the &mut Call the caller below passes, live for the whole C call.
-            let call = unsafe { &mut *context.cast::<Call<F, R>>() };
-            if let Some(body) = call.body.take() {
-                call.result = body();
-            }
-            0
-        }
-        let mut call = Call { body: Some(body), result: R::default() };
-        // SAFETY: the C shell enters the section, calls trampoline(&mut call) inside __try, leaves in __finally.
-        unsafe {
-            bridge::x4c_call_locked(self.raw(), trampoline::<F, R>, (&raw mut call).cast());
-        }
-        call.result
+        call_locked(self.raw(), body)
     }
 
     /// Enter and leave around `body` without the SEH shell (for bodies that never run X4's code).
@@ -68,5 +51,119 @@ impl Lock {
 impl Default for Lock {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+unsafe extern "system" {
+    fn AcquireSRWLockExclusive(lock: *mut c_void);
+    fn ReleaseSRWLockExclusive(lock: *mut c_void);
+    fn AcquireSRWLockShared(lock: *mut c_void);
+    fn ReleaseSRWLockShared(lock: *mut c_void);
+}
+
+/// A Windows SRWLOCK of our own (C's `static SRWLOCK lock = SRWLOCK_INIT;`), 16-aligned (see Global); C sees it as an
+/// SRWLOCK through the module's c_api.rs. Not recursive. Nothing is left on an unwind, as C's plain
+/// Acquire/Release pairs leave nothing either.
+#[repr(C, align(16))]
+pub struct SrwLock(UnsafeCell<usize>);
+
+// SAFETY: an SRWLOCK is made to be shared between threads; Windows serializes access.
+unsafe impl Sync for SrwLock {}
+
+impl SrwLock {
+    /// SRWLOCK_INIT.
+    pub const fn new() -> Self {
+        Self(UnsafeCell::new(0))
+    }
+
+    fn raw(&self) -> *mut c_void {
+        self.0.get().cast()
+    }
+
+    /// AcquireSRWLockExclusive, `body`, ReleaseSRWLockExclusive.
+    pub fn with_exclusive<R>(&self, body: impl FnOnce() -> R) -> R {
+        // SAFETY: our own initialized SRWLOCK.
+        unsafe { AcquireSRWLockExclusive(self.raw()) };
+        let result = body();
+        // SAFETY: acquired just now by this thread.
+        unsafe { ReleaseSRWLockExclusive(self.raw()) };
+        result
+    }
+
+    /// AcquireSRWLockShared, `body`, ReleaseSRWLockShared.
+    pub fn with_shared<R>(&self, body: impl FnOnce() -> R) -> R {
+        // SAFETY: our own initialized SRWLOCK.
+        unsafe { AcquireSRWLockShared(self.raw()) };
+        let result = body();
+        // SAFETY: acquired just now by this thread.
+        unsafe { ReleaseSRWLockShared(self.raw()) };
+        result
+    }
+
+    /// The address C sees (`SRWLOCK *`).
+    pub fn as_ptr(&self) -> *mut c_void {
+        self.raw()
+    }
+}
+
+impl Default for SrwLock {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// One of X4's own CRITICAL_SECTIONs (a lock inside an X4 object or global), entered as the gate's C enters it.
+#[derive(Clone, Copy, Debug)]
+pub struct X4Lock(crate::address::Address);
+
+impl X4Lock {
+    /// The CRITICAL_SECTION at `address` in X4's memory.
+    pub fn at(address: crate::address::Address) -> Self {
+        Self(address)
+    }
+
+    /// EnterCriticalSection, `body`, LeaveCriticalSection (C's plain pair: nothing is left on an unwind).
+    pub fn plain<R>(self, body: impl FnOnce() -> R) -> R {
+        // SAFETY: X4's own initialized CRITICAL_SECTION, as the C module's EnterCriticalSection call assumes.
+        unsafe { EnterCriticalSection(self.0.as_c().cast()) };
+        let result = body();
+        // SAFETY: entered just now by this thread.
+        unsafe { LeaveCriticalSection(self.0.as_c().cast()) };
+        result
+    }
+
+    /// As `plain`, and the section is left also when an SEH exception unwinds through `body` (C's
+    /// __try/__finally around the pair).
+    pub fn with<R: Copy + Default, F: FnOnce() -> R>(self, body: F) -> R {
+        call_locked(self.0.as_c().cast(), body)
+    }
+}
+
+/// Enter `section`, run `body` inside the C core's __try/__finally shell (x4c_call_locked), leave on every exit.
+fn call_locked<R: Copy + Default, F: FnOnce() -> R>(section: *mut c_void, body: F) -> R {
+    struct Call<F, R> {
+        body: Option<F>,
+        result: R,
+    }
+    extern "C" fn trampoline<F: FnOnce() -> R, R>(context: *mut c_void) -> c_int {
+        // SAFETY: context is the &mut Call passed below, live for the whole C call.
+        let call = unsafe { &mut *context.cast::<Call<F, R>>() };
+        if let Some(body) = call.body.take() {
+            call.result = body();
+        }
+        0
+    }
+    let mut call = Call { body: Some(body), result: R::default() };
+    // SAFETY: the C shell enters the section, calls trampoline(&mut call) inside __try, leaves in __finally.
+    unsafe {
+        bridge::x4c_call_locked(section, trampoline::<F, R>, (&raw mut call).cast());
+    }
+    call.result
+}
+
+// SAFETY: a Lock is the CRITICAL_SECTION's 40 bytes at offset 0 inside an UnsafeCell (C enters it by pointer).
+unsafe impl crate::c::CField<crate::c::CRITICAL_SECTION> for Lock {
+    fn c_pointer(&self) -> *mut crate::c::CRITICAL_SECTION {
+        self.0.get().cast()
     }
 }

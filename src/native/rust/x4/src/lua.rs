@@ -1,0 +1,138 @@
+//! Lua methods (gate.*): the arguments X4's Lua passes and the results we push, through the Lua runtime functions
+//! luaopen_x4lan_gate resolved from X4's lua51_64.dll (core/gate_lua_abi.h), the same calls the C methods make.
+//!
+//! A method is `fn name(lua: &mut Lua) -> i32` (the count of results it pushed), registered under its C name by
+//! the module's c_api.rs, so gate.c's method list stays as it is.
+use core::ffi::{CStr, c_char, c_int, c_void};
+
+use crate::bridge;
+use crate::row::Row;
+use crate::state::CText;
+
+/// One call of a Lua method: X4's `lua_State`.
+pub struct Lua {
+    state: *mut c_void,
+}
+
+impl Lua {
+    /// The state X4 passed to the method (c_api.rs only).
+    pub fn from_c(state: *mut c_void) -> Self {
+        Self { state }
+    }
+
+    /// Argument `index` as a number (lua_tonumber: 0 when it is not one).
+    pub fn number(&self, index: i32) -> f64 {
+        // SAFETY: the C wrapper calls X4's lua_tonumber on the live state of this call.
+        unsafe { bridge::x4c_lua_tonumber(self.state, index) }
+    }
+
+    /// Argument `index` as text (lua_tolstring); None when it is not a string or a number.
+    pub fn text(&self, index: i32) -> Option<&[u8]> {
+        let mut length = 0usize;
+        // SAFETY: as number; the string lives on Lua's stack for the rest of this call.
+        let text = unsafe { bridge::x4c_lua_tolstring(self.state, index, &mut length) };
+        if text.is_null() {
+            return None;
+        }
+        // SAFETY: Lua's string of `length` bytes, alive while the method runs (the borrow of self).
+        Some(unsafe { core::slice::from_raw_parts(text.cast::<u8>(), length) })
+    }
+
+    /// Argument `index` as the C string Lua holds (for C code that keeps the pointer during the call); NULL when it
+    /// is not a string or a number.
+    pub fn text_c(&self, index: i32) -> CText {
+        // SAFETY: as number; NULL for a length pointer is allowed by lua_tolstring.
+        CText::from_c(unsafe { bridge::x4c_lua_tolstring(self.state, index, core::ptr::null_mut()) })
+    }
+
+    /// The runtime offered lua_touserdata (it is optional: C checks `p_lua_touserdata`).
+    pub fn has_userdata() -> bool {
+        // SAFETY: a plain getter.
+        unsafe { bridge::x4c_lua_has_touserdata() != 0 }
+    }
+
+    /// Argument `index` as a userdata's address (lua_touserdata); NULL when it is none or the runtime lacks it.
+    pub fn userdata(&self, index: i32) -> crate::Address {
+        // SAFETY: as number.
+        crate::Address::new(unsafe { bridge::x4c_lua_touserdata(self.state, index) } as usize)
+    }
+
+    /// lua_pushnumber
+    pub fn push_number(&mut self, value: f64) {
+        // SAFETY: as number.
+        unsafe { bridge::x4c_lua_pushnumber(self.state, value) }
+    }
+
+    /// C's `p_lua_pushnumber(L, ok)` of a condition: 1 or 0.
+    pub fn push_flag(&mut self, condition: bool) {
+        self.push_number(f64::from(u8::from(condition)));
+    }
+
+    /// lua_pushnil
+    pub fn push_nil(&mut self) {
+        // SAFETY: as number.
+        unsafe { bridge::x4c_lua_pushnil(self.state) }
+    }
+
+    /// lua_pushlstring of our bytes.
+    pub fn push_text(&mut self, text: &[u8]) {
+        // SAFETY: as number; Lua copies the bytes.
+        unsafe { bridge::x4c_lua_pushlstring(self.state, text.as_ptr().cast::<c_char>(), text.len()) }
+    }
+
+    /// lua_createtable
+    pub fn new_table(&mut self, array: i32, hash: i32) {
+        // SAFETY: as number.
+        unsafe { bridge::x4c_lua_createtable(self.state, array, hash) }
+    }
+
+    /// lua_setfield
+    pub fn set_field(&mut self, index: i32, key: &CStr) {
+        // SAFETY: as number; the key is a NUL-terminated string Lua copies.
+        unsafe { bridge::x4c_lua_setfield(self.state, index, key.as_ptr()) }
+    }
+
+    /// The runtime offered lua_rawseti (it is optional: C checks `p_lua_rawseti`).
+    pub fn has_set_index() -> bool {
+        // SAFETY: a plain getter.
+        unsafe { bridge::x4c_lua_has_rawseti() != 0 }
+    }
+
+    /// lua_rawseti; only after `has_set_index()` answered true, as C checks first.
+    pub fn set_index(&mut self, index: i32, n: i32) {
+        if !Self::has_set_index() {
+            return;
+        }
+        // SAFETY: as number; the function exists (checked above).
+        unsafe { bridge::x4c_lua_rawseti(self.state, index, n) }
+    }
+
+    /// A status method's whole body: `out[0] = 0`, build the row with `build` (which answers what the C status
+    /// function answered: `row.end()` or another end), then srow_done, then push the row or nil. As C's
+    /// `int n = srow_done(name, out, sizeof(out), status(out, sizeof(out))); n ? pushlstring : pushnil`.
+    pub fn push_status_row(
+        &mut self,
+        name: &CStr,
+        out: &mut [u8],
+        build: impl FnOnce(&mut Row<'_>) -> c_int,
+    ) {
+        if out.is_empty() {
+            self.push_nil();
+            return;
+        }
+        out[0] = 0;
+        let answer = {
+            let mut row = Row::begin(out);
+            build(&mut row)
+        };
+        // SAFETY: the C function reads the name and reads/writes `out` within its capacity.
+        let n = unsafe {
+            bridge::x4c_srow_done(name.as_ptr(), out.as_mut_ptr().cast::<c_char>(), out.len(), answer)
+        };
+        if n != 0 {
+            self.push_text(&out[..n as usize]);
+        } else {
+            self.push_nil();
+        }
+    }
+}

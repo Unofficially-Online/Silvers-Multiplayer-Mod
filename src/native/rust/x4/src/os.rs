@@ -29,6 +29,9 @@ unsafe extern "system" {
     pub(crate) fn AddVectoredExceptionHandler(first: u32, handler: *const c_void) -> *mut c_void;
     pub(crate) fn QueryPerformanceCounter(count: *mut i64) -> i32;
     pub(crate) fn QueryPerformanceFrequency(frequency: *mut i64) -> i32;
+    fn GetLastError() -> u32;
+    pub(crate) fn RaiseException(code: u32, flags: u32, count: u32, arguments: *const usize);
+    fn SetLastError(code: u32);
 }
 
 /// This thread's id.
@@ -46,11 +49,50 @@ pub fn module_loaded(name: &[u16]) -> bool {
     unsafe { !GetModuleHandleW(name.as_ptr()).is_null() }
 }
 
+/// A DLL of that name is loaded (C's `GetModuleHandleA(name) != NULL`).
+#[inline]
+pub fn module_loaded_c(name: &core::ffi::CStr) -> bool {
+    // SAFETY: a NUL-terminated string that lives for the call.
+    unsafe { !GetModuleHandleA(name.as_ptr()).is_null() }
+}
+
 /// Release memory this crate allocated (or a test's VirtualAlloc'd stand-in).
 #[inline]
 pub fn release(address: *mut u8) -> bool {
     // SAFETY: VirtualFree checks its argument; a pointer not from VirtualAlloc fails and changes nothing.
     unsafe { VirtualFree(address.cast(), 0, MEM_RELEASE) != 0 }
+}
+
+/// QueryPerformanceCounter's count.
+#[inline]
+pub fn performance_counter() -> i64 {
+    let mut count = 0i64;
+    // SAFETY: an out-parameter on the stack.
+    unsafe { QueryPerformanceCounter(&mut count) };
+    count
+}
+
+/// QueryPerformanceFrequency's counts per second.
+#[inline]
+pub fn performance_frequency() -> i64 {
+    let mut frequency = 0i64;
+    // SAFETY: an out-parameter on the stack.
+    unsafe { QueryPerformanceFrequency(&mut frequency) };
+    frequency
+}
+
+/// GetLastError (a hook that calls Windows keeps X4's value: C saves and puts it back).
+#[inline]
+pub fn last_error() -> u32 {
+    // SAFETY: no arguments.
+    unsafe { GetLastError() }
+}
+
+/// SetLastError
+#[inline]
+pub fn set_last_error(code: u32) {
+    // SAFETY: a value argument.
+    unsafe { SetLastError(code) }
 }
 
 /// A performance-counter reading in nanoseconds (benchmarks).
@@ -72,4 +114,47 @@ pub fn capture_rtl(skip: u32, frames: &mut [*mut c_void]) -> usize {
         RtlCaptureStackBackTrace(skip, frames.len() as u32, frames.as_mut_ptr(), core::ptr::null_mut())
             as usize
     }
+}
+
+unsafe extern "system" {
+    fn GetModuleHandleA(name: *const core::ffi::c_char) -> *mut c_void;
+    fn GetAsyncKeyState(key: i32) -> i16;
+    fn GetForegroundWindow() -> *mut c_void;
+    fn GetWindowThreadProcessId(window: *mut c_void, process: *mut u32) -> u32;
+    fn GetCurrentProcessId() -> u32;
+    fn MapVirtualKeyW(code: u32, map: u32) -> u32;
+}
+
+/// The CPU's time-stamp counter (rdtsc).
+#[inline(always)]
+pub fn timestamp_counter() -> u64 {
+    // SAFETY: rdtsc reads a counter; it has no memory effects.
+    unsafe { core::arch::x86_64::_rdtsc() }
+}
+
+/// GetAsyncKeyState(key): the key's state bits.
+#[inline]
+pub fn async_key_state(key: i32) -> i16 {
+    // SAFETY: a value argument.
+    unsafe { GetAsyncKeyState(key) }
+}
+
+/// This process owns the foreground window (C's GetForegroundWindow + GetWindowThreadProcessId ==
+/// GetCurrentProcessId; false without a foreground window).
+pub fn foreground_window_is_ours() -> bool {
+    // SAFETY: plain Windows calls; the process id is an out-parameter on the stack.
+    unsafe {
+        let window = GetForegroundWindow();
+        let mut process = 0u32;
+        !window.is_null()
+            && GetWindowThreadProcessId(window, &mut process) != 0
+            && process == GetCurrentProcessId()
+    }
+}
+
+/// MapVirtualKeyW(code, map).
+#[inline]
+pub fn map_virtual_key(code: u32, map: u32) -> u32 {
+    // SAFETY: value arguments.
+    unsafe { MapVirtualKeyW(code, map) }
 }

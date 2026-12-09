@@ -1,6 +1,10 @@
 #include "diagnostics/tests/test_wide_snprintf.h" /* the test program's snprintf: vsnprintf, or every integer at its widest (diagnostics/tests/test_status_row.h) */
 #define snprintf test_wide_snprintf
 #include "core/gate.c"
+#ifdef X4_RUST_BRIDGE
+/* the Rust modules' constants and struct layouts against C's (tools/dev/rust_shell.py) */
+#include "x4/rust_checks.h"
+#endif
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
@@ -2128,6 +2132,10 @@ static void test_check_turns(void) {
 __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0); /* unbuffered: a crash keeps every line before it */
     assert(argc <= 2);
+#ifdef X4_RUST_BRIDGE
+    printf("rust shells: %u constants and layout values of the Rust modules equal C's PASS\n",
+           x4_rust_shell_checks());
+#endif
     unwind_added_hook =
             test_unwind_check_added; /* every stub entry a test adds is checked (x4/tests/test_unwind.h) */
     lookahead_redundant =

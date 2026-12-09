@@ -45,7 +45,50 @@ impl Function {
     pub fn address(&self) -> *mut u8 {
         crate::image::p(self.rva)
     }
+
+    /// The running build's address of the entry, as an Address.
+    #[inline]
+    pub fn entry(&self) -> crate::Address {
+        crate::Address::new(self.address() as usize)
+    }
+
+    /// The pinned function as a typed C function pointer (a value to hand to C or to store): `F` is the
+    /// `extern "C" fn` type of the fact's prototype.
+    #[inline]
+    pub fn as_c_fn<F: CFn>(&self) -> F {
+        crate::call::function::<F>(self)
+    }
 }
+
+/// `extern "C" fn` pointer types (0 to 12 arguments): the only types a fact's address may become.
+pub trait CFn: Copy + sealed::Sealed {}
+
+/// The seal: no type outside this crate is a CFn.
+mod sealed {
+    /// Implemented for `extern "C" fn` types only.
+    pub trait Sealed {}
+}
+
+/// CFn for `extern "C" fn(A, ..) -> R` of one arity.
+macro_rules! c_fn_types {
+    ($($arg:ident),*) => {
+        impl<R, $($arg),*> sealed::Sealed for extern "C" fn($($arg),*) -> R {}
+        impl<R, $($arg),*> CFn for extern "C" fn($($arg),*) -> R {}
+    };
+}
+c_fn_types!();
+c_fn_types!(A);
+c_fn_types!(A, B);
+c_fn_types!(A, B, C);
+c_fn_types!(A, B, C, D);
+c_fn_types!(A, B, C, D, E);
+c_fn_types!(A, B, C, D, E, F);
+c_fn_types!(A, B, C, D, E, F, G);
+c_fn_types!(A, B, C, D, E, F, G, H);
+c_fn_types!(A, B, C, D, E, F, G, H, I);
+c_fn_types!(A, B, C, D, E, F, G, H, I, J);
+c_fn_types!(A, B, C, D, E, F, G, H, I, J, K);
+c_fn_types!(A, B, C, D, E, F, G, H, I, J, K, L);
 
 /// A global of X4's image (a pointer or a record) at a 9.00 RVA.
 #[derive(Clone, Copy, Debug)]

@@ -10,7 +10,7 @@ use crate::facts::{Function, Slot};
 use crate::generated::Component;
 use crate::mem;
 
-/// A slot-703 implementation: the object's attention level.
+/// X4's ComputeAttention of an object (a virtual function): its attention level.
 pub type ComputeAttention = extern "C" fn(*mut c_void) -> c_int;
 /// U::Component::SetAttention(object, level).
 pub type SetAttention = extern "C" fn(*mut c_void, c_int);

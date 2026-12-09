@@ -24,3 +24,25 @@ pub fn image_rvas(raw: &[*mut c_void], out: &mut [u32]) -> usize {
     }
     n
 }
+
+/// The largest stack window a module takes (frames).
+pub const WINDOW_MAX: usize = 64;
+
+/// unwind_capture of `out.len()` frames (at most WINDOW_MAX), `skip` frames above the caller left out; the image's
+/// ones as 9.00 RVAs into `out`, innermost first; the count. Inlined into the caller: the skip counts its frames.
+#[inline(always)]
+pub fn capture_rvas(skip: u32, out: &mut [u32]) -> usize {
+    let mut raw = [core::ptr::null_mut::<c_void>(); WINDOW_MAX];
+    let take = out.len().min(WINDOW_MAX);
+    let found = capture(skip, &mut raw[..take]);
+    image_rvas(&raw[..found], out)
+}
+
+/// As `capture_rvas`, by RtlCaptureStackBackTrace (which stops at the gate's stub pages).
+#[inline(always)]
+pub fn unwind_rvas(skip: u32, out: &mut [u32]) -> usize {
+    let mut raw = [core::ptr::null_mut::<c_void>(); WINDOW_MAX];
+    let take = out.len().min(WINDOW_MAX);
+    let found = crate::os::capture_rtl(skip, &mut raw[..take]);
+    image_rvas(&raw[..found], out)
+}

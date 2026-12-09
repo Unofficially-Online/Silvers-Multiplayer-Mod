@@ -2,6 +2,7 @@
 //! It holds the core and every Rust module; each module crate is named here so its exports are linked.
 #![no_std]
 
+extern crate engine;
 extern crate view_points;
 extern crate x4;
 

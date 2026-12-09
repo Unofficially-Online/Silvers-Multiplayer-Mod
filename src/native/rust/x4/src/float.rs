@@ -241,3 +241,66 @@ pub fn floor(x: f64) -> f64 {
     let truncated = f64::from_bits(bits & !fraction);
     if x < 0.0 { truncated - 1.0 } else { truncated }
 }
+
+// ---- C's float-to-integer conversions (Rust's `as` saturates and maps NaN to 0; C's instruction does not) ----
+
+/// cvttsd2si with a 64-bit destination: truncation; NaN and out of range give i64::MIN.
+#[inline(always)]
+fn cvttsd2si64(x: f64) -> i64 {
+    let r: i64;
+    // SAFETY: one SSE2 instruction on registers.
+    unsafe {
+        core::arch::asm!("cvttsd2si {r}, {x}", r = out(reg) r, x = in(xmm_reg) x, options(pure, nomem, nostack))
+    };
+    r
+}
+
+/// cvttsd2si with a 32-bit destination: truncation; NaN and out of range give i32::MIN.
+#[inline(always)]
+fn cvttsd2si32(x: f64) -> i32 {
+    let r: i32;
+    // SAFETY: one SSE2 instruction on registers.
+    unsafe {
+        core::arch::asm!("cvttsd2si {r:e}, {x}", r = out(reg) r, x = in(xmm_reg) x, options(pure, nomem, nostack))
+    };
+    r
+}
+
+/// C's `(int)x` as the gate's C build compiles it (cvttsd2si: NaN and out of range give INT_MIN).
+#[inline(always)]
+pub fn to_i32_c(x: f64) -> i32 {
+    cvttsd2si32(x)
+}
+
+/// C's `(int64_t)x` / `(long long)x` (cvttsd2si: NaN and out of range give INT64_MIN).
+#[inline(always)]
+pub fn to_i64_c(x: f64) -> i64 {
+    cvttsd2si64(x)
+}
+
+/// C's `(unsigned)x`: clang converts to 64 bits and keeps the low 32 (a negative x wraps).
+#[inline(always)]
+pub fn to_u32_c(x: f64) -> u32 {
+    cvttsd2si64(x) as u32
+}
+
+/// C's `(uint64_t)x` as clang compiles it for SSE2: `a = (int64)x`, `b = (int64)(x - 2^63)`, `a | (b & (a >> 63))`
+/// (a negative x wraps; NaN and 2^64 and above give 2^63).
+#[inline(always)]
+pub fn to_u64_c(x: f64) -> u64 {
+    const TWO_63: f64 = 9_223_372_036_854_775_808.0;
+    let a = cvttsd2si64(x);
+    let b = cvttsd2si64(x - TWO_63);
+    (a | (b & (a >> 63))) as u64
+}
+
+/// The gate test's entry: one C-style conversion by number (0 i32, 1 i64, 2 u32, 3 u64), as bits.
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_test_cast(kind: core::ffi::c_int, x: f64) -> u64 {
+    match kind {
+        0 => to_i32_c(x) as u32 as u64,
+        1 => to_i64_c(x) as u64,
+        2 => u64::from(to_u32_c(x)),
+        _ => to_u64_c(x),
+    }
+}
