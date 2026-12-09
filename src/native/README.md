@@ -27,7 +27,7 @@
 | `presentation/render/` | what each client draws between steps: frames, display, shots, smoothing, animation clocks |
 | `presentation/ui/` | HUD, map, scan, speech and sound per client; `replay/` (UI events replayed), `menus/` |
 | `session/` | saves, leave, SETA, world hash; `join/` (hot join) |
-| `diagnostics/` | status rows, crash notes; `census/`, `watches/`, `traces/`, `transitions/`, `world_trace/` |
+| `diagnostics/` | status rows, crash notes; `census/`, `watches/`, `traces/`, `world_trace/` |
 | `linux/` | the native Linux gate, frozen as it is (written off; kept buildable, not extended) |
 
 `engine/build.py` and `engine/signatures.py` are the Zig pin and signature helper the build tools import.

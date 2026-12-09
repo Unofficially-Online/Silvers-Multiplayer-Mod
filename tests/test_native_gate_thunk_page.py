@@ -18,7 +18,7 @@ INSTALLERS = {
     'damage':736, 'flight':640, 'gravidar':704, 'interrupt':800, 'interrupt_step':896,
     'mass':512, 'nested_action':1024, 'npc_deadline':1344, 'npc_enqueue':1216,
     'npc_finish':1280, 'npc_ready':1664, 'npc_rng':1088, 'npc_speak':1152,
-    'params':320, 'registry_md':2432, 'request':2496, 'shape':384, 'solver':2304,
+    'params':320, 'registry_md':2432, 'shape':384,
     'world_identity':944, 'world_created':448,
 }
 
@@ -32,6 +32,8 @@ class ThunkPageSourceTests(unittest.TestCase):
         self.assertIn(code('if(!thunk_slot_ready(32)) return 0;'), code((ROOT/'core/gate.c').read_text()))
         self.assertIn(code('if(!thunk_slot_ready(2560+i*64)) return 0;'),
                       code(module(ROOT/'diagnostics/world_trace/world_queue.h')))
+        # The request entry's trampoline (slot 2496) is written by the pilot inputs' install only.
+        self.assertIn(code('!thunk_slot_ready(REQUEST_TRAMPOLINE)'), code((ROOT/'players/input/pilot_inputs/pass.h').read_text()))
 
     def test_no_live_thunk_protection_or_write_operations(self):
         for path in SOURCES:
@@ -57,10 +59,9 @@ class ThunkPageSourceTests(unittest.TestCase):
         self.assertNotRegex(emit, r'VirtualProtect|RtlAddFunctionTable|\b\w+_swap\s*\(')
         # Wait stays independently owned and is emitted only in the private phase.
         self.assertEqual(emit.count('world_wait_prepare_thunk(page)'), 1)
-        self.assertEqual(emit.count('transition_emit_page(page)'), 1)
 
     def test_prefix_unwind_registration_precedes_only_its_feature_publication(self):
-        for stem, offset in (('params', 320), ('attention', 576), ('damage', 736), ('solver', 2304)):
+        for stem, offset in (('params', 320), ('attention', 576), ('damage', 736)):
             text = code(module(MODULES[stem]))
             body = text[text.index(code(f'static int {stem}_install(')):]
             with self.subTest(stem=stem):

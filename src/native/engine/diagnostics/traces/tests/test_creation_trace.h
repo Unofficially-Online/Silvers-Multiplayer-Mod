@@ -806,7 +806,7 @@ static void test_creation_native_image(void) {
     registry_observing = saved_observing;
     memcpy(actor_components + ACTOR_DYNAMIC_FIRST - 1, saved_components, sizeof(saved_components));
     memcpy(actor_ids + ACTOR_DYNAMIC_FIRST - 1, saved_ids, sizeof(saved_ids));
-    request_closing = world_queue_restoring = world_wait_restoring = 0;
+    world_queue_restoring = world_wait_restoring = 0;
     assert(RtlDeleteFunctionTable(&thunk_unwind_functions[4]));
     thunk_unwind_bases[4] = 0;
     assert(VirtualFree(thunk, 0, MEM_RELEASE));

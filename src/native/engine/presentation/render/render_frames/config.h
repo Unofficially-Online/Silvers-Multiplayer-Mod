@@ -81,14 +81,14 @@ static int64_t rf_present_estimate(void) {
 static int wire_adaptive;
 /* Everything a render-only frame relies on; rf_missing names the first gap. */
 static int rf_ready(void) {
-    const char *missing = !rf_fps                                                             ? "off"
-                          : !stats.active                                                     ? "inactive"
-                          : !boot_mode || boot_phase != 3                                     ? "boot"
-                          : !dt_installed                                                     ? "dt_word"
-                          : !wire_lookahead && !wire_adaptive                                 ? "lookahead"
-                          : portable_wire_enabled || gd_enabled || portable_native_configured ? "transport"
-                          : !path_installed || !(path_options & 1) ? "serial_pathing"
-                          : !gravidar_installed                    ? "radar_serial"
+    const char *missing = !rf_fps                                               ? "off"
+                          : !stats.active                                       ? "inactive"
+                          : !boot_mode || boot_phase != 3                       ? "boot"
+                          : !dt_installed                                       ? "dt_word"
+                          : !wire_lookahead && !wire_adaptive                   ? "lookahead"
+                          : portable_wire_enabled || portable_native_configured ? "transport"
+                          : !path_installed || !(path_options & 1)              ? "serial_pathing"
+                          : !gravidar_installed                                 ? "radar_serial"
                           : !render_rng_installed || render_rng_mode != RENDER_RNG_SPLIT ||
                                           !InterlockedCompareExchange(&render_rng_active, 0, 0)
                                   ? "render_rng_split"

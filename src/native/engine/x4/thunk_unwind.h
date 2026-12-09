@@ -9,7 +9,7 @@
  *                                         320 diagnostics/traces/params_trace.h
  *                                         576 determinism/attention/attention.h
  *                                         736 determinism/physics/damage.h
- *                                        2304 diagnostics/traces/solver.h
+ *                                        2304 (the removed solver observer's; never prepared now)
  *                                        3456 diagnostics/traces/creation_trace.h
  *   thunk_unwind_prepare_using(o, add)  tests, with a fake RtlAddFunctionTable
  *   thunk_unwind_at(offset)             x4/thunk_emit.h: a slot's recipe, to check and emit the slot

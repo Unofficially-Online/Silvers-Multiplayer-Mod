@@ -135,20 +135,6 @@ static void test_world_unknown_identity(void) {
     assert(r.before.owner.d[0] == 4095 && r.before.owner.d[1] == WUI_REG_OK &&
            r.before.owner.d[2] == WUI_TYPE_OK);
     unsigned good_reads = r.reads, good_bytes = r.bytes;
-    transition_registry_identity identity;
-    for (unsigned i = 0; i < 10; i++) {
-        wui_object o = {0};
-        wui_reader reader = {0};
-        const wui_api api = {f, test_wui_read, test_wui_saved, test_wui_stop, test_wui_stub};
-        wui_result one = {0};
-        reader.api = &api;
-        reader.result = &one;
-        reader.image = (uintptr_t)f->image;
-        assert(wui_object_read(&reader, &o, (uintptr_t)f->objects[i], 1));
-        assert(transition_registry_once(read_local, f->image + 0x6cf1500, o.q[1], o.q[0], &identity));
-        assert(identity.registry == o.q[4] && identity.page == o.q[5] && identity.block == o.q[6] &&
-               identity.runtime == o.q[7]);
-    }
     if (f->stub_loaded) {
         r.boundary = 3;
         for (unsigned p = 0; p < 2; p++) {

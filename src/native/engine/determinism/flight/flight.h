@@ -362,10 +362,7 @@ static void flight_execute(flight_fn original, flight_sample *sample, unsigned a
             *(double *)((unsigned char *)self + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_OBSTACLES_TIME) = -1.0;
             InterlockedIncrement64((volatile LONG64 *)&flight_refreshes);
         }
-        solver_scope observed;
-        solver_scope_begin(&observed, 2, self, sample->agent, slot, actor);
         original(self, slot, dt, time, flight_full ? 0 : cheap, player);
-        solver_scope_end(&observed);
         sample->rng_after = rng ? *rng : 0;
     } __finally {
         DWORD error = GetLastError();
@@ -428,9 +425,6 @@ static void flight_update_body(void *self, void *slot, float dt, double time, un
         sample = flight_sample_for(self, &actor);
     }
     if (!sample) {
-        /* Kind 0 publishes nothing: nested models cannot inherit a saved owner's solver bracket. */
-        solver_scope excluded;
-        solver_scope_begin(&excluded, 0, self, NULL, slot, 0);
         world_trace_event *event = world_trace_begin(WT_STEERING, self, slot, dt, time, cheap, player);
         if (stats.active && boot_phase == 3 && actor_all_on()) {
             actor_all_flight_execute(original, self, slot, dt, time, cheap, player, actor_all_tls_rng());
@@ -438,7 +432,6 @@ static void flight_update_body(void *self, void *slot, float dt, double time, un
             original(self, slot, dt, time, cheap, player);
         }
         world_trace_end(event);
-        solver_scope_end(&excluded);
         return;
     }
     if (sample->tick != stats.issued) {

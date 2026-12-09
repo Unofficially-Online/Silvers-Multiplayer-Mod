@@ -63,7 +63,7 @@ do
  assert(slot and tonumber(slot)<=clients,wire3 and 'native gate slot outside its client count' or 'native gate requires two players')
  -- These fixtures bind two players and the 8-hex protocol 2 commands.
  assert(not wire3 or not (cfg.native_gate_command_test or cfg.native_gate_management_test or cfg.native_gate_construction_test or
-  cfg.native_gate_player_probe or cfg.native_gate_docking_state or cfg.native_gate_docking_shape_rng or cfg.native_gate_docking_shape_refresh or
+  cfg.native_gate_docking_state or cfg.native_gate_docking_shape_rng or cfg.native_gate_docking_shape_refresh or
   cfg.native_gate_creation_rng_schema or cfg.native_gate_registry_creation_schema),'two-player fixtures require native gate wire 2')
 end
 -- Protocol 4 (opt-in): a permit window of native_gate_lookahead = k ticks over
@@ -147,8 +147,8 @@ do
   assert(not cfg.native_gate_player_tour,'scenario fixtures exclude native_gate_player_tour')
  end
  if highway then
-  assert(not cfg.native_gate_pilot_inputs and not cfg.native_gate_player_probe and not cfg.native_gate_player_orders,
-   'the highway fixture flies the player ship by autopilot; it excludes pilot inputs, player probes and player orders')
+  assert(not cfg.native_gate_pilot_inputs and not cfg.native_gate_player_orders,
+   'the highway fixture flies the player ship by autopilot; it excludes pilot inputs and player orders')
  end
  local leave=highway=='fly' and 2430 or 930
  local super_at=highway=='fly' and 3030 or 1230
@@ -237,7 +237,7 @@ if rolling_slices ~= nil then
   cfg.native_gate_world_detail_rows==false, 'rolling census requires schema 2 and hashes-only output')
  for _,key in ipairs({'native_gate_join', 'native_gate_world_hash_join', 'native_gate_world_pages_window',
   'native_gate_world_trace_ticks', 'native_gate_world_health_ticks', 'native_gate_world_nav_stride',
-  'native_gate_nav_cadence_watch', 'native_gate_motion_watch_zones', 'native_gate_player_probe'}) do
+  'native_gate_nav_cadence_watch', 'native_gate_motion_watch_zones'}) do
   assert(not cfg[key], 'rolling census does not support '..key)
  end
  assert(not cfg.native_gate_world_hash_watch or #cfg.native_gate_world_hash_watch==0,
@@ -323,7 +323,7 @@ local function input_section(name,owner,adapter)
 end
 if cfg.native_gate_player_orders then
  assert(wire3,'player orders need the protocol 3 input wire (native_gate_clients)')
- assert(not cfg.native_gate_command_test and not X4LAN_NATIVE_PLAYER_COMMANDS,'player orders exclude the two-player command adapters')
+ assert(not cfg.native_gate_command_test,'player orders exclude the two-player command adapter')
  local orders=assert(X4LAN_NATIVE_PLAYER_ORDERS,'player order adapter missing')
  orders.bind(gate)
  -- apply gets the orders payload of every slot, proposal(tick, budget) stages this client's blob.
@@ -993,8 +993,6 @@ do
   'native_gate_fp_attack_capture must be {first,last} ticks 1 <= first <= last, with native_gate_fp_redirect, world identities and gate.fp_attack')
  assert(ids==nil or (w~=nil and type(ids)=='table' and #ids<=32),'native_gate_fp_attack_watch must be up to 32 saved IDs, with native_gate_fp_attack_capture')
 end
-local diagnostic=cfg.native_gate_player_probe=='diagnostic-getup'
-if diagnostic then assert(cfg.slot=='p1' and cfg.native_gate_diagnostic_contract=='diagnostic-getup-1','invalid local diagnostic contract') end
 local snapshot=cfg.native_gate_snapshot_sha
 local fixed
 if not snapshot then
@@ -8041,22 +8039,6 @@ local function frame()
    log(string.format('X4_BUILD number=%d name=%s unmapped=%d first=%x',number or 0,tostring(name),unmapped or 0,first or 0))
    if number and number~=611726 and not cfg.native_gate_cross_build then data=data..'|X4_BUILD_1|'..number end
   end
-  if cfg.native_gate_player_probe=='agreed-getup' or diagnostic then
-   assert(cfg.native_gate_world_hash_stride==1 and cfg.native_gate_player_transition_observer and
-    cfg.native_gate_player_origin_token=='1|0000000000011e12|00000000000ae79c|1|120' and
-    not cfg.native_gate_command_test and not cfg.native_gate_management_test and not cfg.native_gate_construction_test,'GetUp exclusive strict fixture configuration')
-   data=data..(diagnostic and '|PLAYER_GETUP_LOCAL_PLAN_1:diagnostic-getup-1:1:' or '|PLAYER_GETUP_PLAN_1:')..X4LAN_SHA256.digest(cfg.token)..':1:30:120:0000000000011e12:00000000000ae79c'
-  end
-  if cfg.native_gate_player_transition_queue_evidence~=nil then
-   assert(cfg.native_gate_player_transition_queue_evidence==true and diagnostic and cfg.native_gate_player_transition_observer==true and
-    cfg.native_gate_player_transition_manifest=='2|00000000000ae79c/p/ship_arg_s_scout_01_a_macro/player' and
-    cfg.native_gate_player_transition_last_tick==120,'queue evidence requires exact local GetUp plan')
-   data=data..'|PLAYER_TRANSITION_QUEUE_DIAG_1'
-  end
-  if cfg.native_gate_player_transition_prebind_receipt~=nil then
-   assert(cfg.native_gate_player_transition_prebind_receipt==true and cfg.native_gate_player_transition_queue_evidence==true and diagnostic,'prebind receipt requires exact local queue evidence')
-   data=data..'|PLAYER_TRANSITION_PREBIND_1'
-  end
   if cfg.native_gate_creation_rng_schema or cfg.native_gate_creation_rng_manifest then
    data=assert(X4LAN_NATIVE_CREATION_RNG,'construction RNG module missing').preimage(cfg,data)
   end
@@ -8095,13 +8077,10 @@ local function frame()
     +(cfg.native_gate_docking_shape_rng and 17592186044416 or 0)
     +(cfg.native_gate_docking_shape_refresh and 35184372088832 or 0)
     +(cfg.native_gate_world_identities and 70368744177664 or 0)
-    +(cfg.native_gate_player_solver_observer and 1125899906842624 or 0)
     +(cfg.native_gate_npc_rng and 140737488355328 or 0)
     +(cfg.native_gate_npc_diag and 281474976710656 or 0)
     +(cfg.native_gate_npc_deadline and 562949953421312 or 0)
     +(cfg.native_gate_registry_md_trace and 2251799813685248 or 0)
-    +(cfg.native_gate_player_request_observer and 4503599627370496 or 0)
-  if diagnostic then assert(options==70377334178981 and snapshot and cfg.native_gate_world_trace_early and cfg.native_gate_world_queue_trace,'diagnostic passive observer contract') end
   -- Before start/boot; a reloaded UI repeats the identical configuration.
   if wire3 and not (gate.wire and gate.wire(3,clients)==1) then ticklog.refuse('wire=3 clients='..clients);done=true;return end
   -- Protocol 4 window; a DLL without gate.lookahead refuses instead of running protocol 3.
@@ -8704,7 +8683,7 @@ local function frame()
    -- the watch rows never saw it. This brackets it the same way and logs its own
    -- NAV_CADENCE_ROW lines (id=0, saved = the player ship's key). Default off.
    if cfg.native_gate_nav_player then
-    assert(cfg.native_gate_nav_player==true and not cfg.native_gate_player_observer and gate.nav_player and gate.nav_player_status and
+    assert(cfg.native_gate_nav_player==true and gate.nav_player and gate.nav_player_status and
      gate.nav_player()==1,'nav player refused')
     log('NAV_PLAYER_ARMED')
    end
@@ -8883,11 +8862,6 @@ local function frame()
   -- Read-only: one TRANSITION_ROW per TransitionEvent delivered to a gate
   -- (highway entries): gate and ship keys, the event's post time, the delivery
   -- time. Needs the world identities. Default off.
-  if cfg.native_gate_transition_rows then
-   assert(cfg.native_gate_transition_rows==true and snapshot and cfg.native_gate_world_identities and gate.transition_rows and
-    gate.transition_rows_status and gate.transition_row and gate.transition_rows()==1,'transition rows refused')
-   log('TRANSITION_ROWS_ARMED')
-  end
   -- Tempzones of the parallel pathing pass: one new zone may be pending, and
   -- natively the first job thread to reach the slot gets it, at its position.
   -- 'order' (or true) parks the slot for each joined pass and grants the
@@ -10193,8 +10167,6 @@ local function frame()
   if cfg.native_gate_world_trace_early then
    assert(snapshot and gate.world_trace_config(table.concat(cfg.native_gate_world_hash_watch,','),cfg.native_gate_world_trace_ticks)==1,'early world trace manifest refused')
    if cfg.native_gate_world_queue_trace then assert(gate.world_queue_trace_config()==1,'world queue trace configuration refused') end
-   if cfg.native_gate_player_transition_observer then assert(X4LAN_NATIVE_TRANSITION,'transition adapter missing').configure(gate) end
-   if cfg.native_gate_player_origin_token then assert(X4LAN_NATIVE_ORIGIN,'origin adapter missing').configure(gate) end
    if cfg.native_gate_world_wait_manifest then assert(gate.world_wait_trace_config(cfg.native_gate_world_wait_manifest)==1,'world wait trace configuration refused') end
    if cfg.native_gate_world_wait_rng_manifest then assert(gate.world_wait_rng_config(cfg.native_gate_world_wait_rng_manifest)==1,'world Wait RNG experiment configuration refused') end
    if cfg.native_gate_world_action_manifest then assert(gate.world_action_trace_config(cfg.native_gate_world_action_manifest)==1,'world action trace configuration refused') end
@@ -10244,7 +10216,7 @@ local function frame()
    if source=='wire' and X4LAN_NATIVE_ADAPTIVE then delay=(gate.adaptive_plan and gate.adaptive_plan()) or X4LAN_NATIVE_ADAPTIVE.kmax+2 end
    local suppress=cfg.native_gate_pilot_suppress_local
    assert(snapshot and cfg.native_gate_pilot_inputs==true and cfg.native_gate_serial_pathing and cfg.native_gate_world_identities and
-    not cfg.native_gate_player_request_observer and type(slots)=='table' and #slots>=1 and #slots<=PILOT_SLOTS_MAX and
+    type(slots)=='table' and #slots>=1 and #slots<=PILOT_SLOTS_MAX and
     (source=='script' or (source=='wire' and type(gate.propose)=='function')) and type(window)=='table' and #window==2 and
     (suppress==nil or suppress==true) and (cfg.native_gate_pilot_capture==nil or cfg.native_gate_pilot_capture==true) and
     gate.pilot_inputs and gate.pilot_inputs(table.concat(slots,','),source,delay,window[1],window[2],suppress and 1 or 0)==1,'pilot inputs refused')
@@ -10970,9 +10942,6 @@ local function frame()
  if cfg.native_gate_navmesh_post_observe and (s.active == 0 or s.boot_phase >= 3) then
    row_cursors.drain_navmesh_post(s.boot_phase >= 3)
  end
- if diagnostic and s.active==0 and not assert(X4LAN_NATIVE_DIAGNOSTIC,'diagnostic adapter missing').drain(gate,false) then return end
- if cfg.native_gate_player_transition_observer then assert(X4LAN_NATIVE_TRANSITION,'transition adapter missing').drain(gate,s.active==0) end
- if cfg.native_gate_player_origin_token then assert(X4LAN_NATIVE_ORIGIN,'origin adapter missing').drain(gate,s.active==0) end
  drain_registry_md(s)
  if creation_trace then creation_trace(s.active==0) end
  if creation_rng then creation_rng(s.active==0) end
@@ -11015,8 +10984,6 @@ local function frame()
    if join_joiner and not join_restored then X4LAN_JOIN_CORE.log_unpaired(gate,log) end
   end
   if cfg.native_gate_peer_window then log('PEER_STOP '..tostring(gate.peer_status())) end
-  if cfg.native_gate_player_observer then assert(X4LAN_NATIVE_PLAYER_TRACE,'player observer adapter missing')(gate,true) end
-  if cfg.native_gate_player_probe=='agreed-fire' then assert(X4LAN_NATIVE_PLAYER_FIRE_TRACE,'player firing adapter missing')(gate,true) end
   if (tonumber(s.registry_count) or 0)>0 then
    log('SHIP_REGISTRY_STOP count='..s.registry_count..' failures='..s.registry_failures..' data='..s.registry_evidence)
   end
@@ -11142,7 +11109,6 @@ local function frame()
     for i=0,4095 do local row=gate.unwind_row(i);if not row then break end;log('UNWIND_ROW '..row) end
    end
   end
-  if cfg.native_gate_transition_rows then log('TRANSITION_ROWS_STOP '..tostring(gate.transition_rows_status())) end
   if cfg.native_gate_tempzone_order then log('TEMPZONE_ORDER_STOP '..tostring(gate.tempzone_order_status())) end
   if cfg.native_gate_warp_exit and gate.warp_exit_status then log('WARP_EXIT_STOP '..tostring(gate.warp_exit_status())) end
   if cfg.native_gate_flight_limits and gate.flight_limits_status then log('FLIGHT_LIMITS_STOP '..tostring(gate.flight_limits_status())) end
@@ -11432,9 +11398,6 @@ local function frame()
  if cfg.native_gate_command_test then
   assert(s.wire_version==2,'native command wire version mismatch')
   input_state=assert(X4LAN_NATIVE_COMMANDS,'native command adapter missing').apply(tick,s.input1,s.input2)
- elseif X4LAN_NATIVE_PLAYER_COMMANDS then
-  assert(s.wire_version==2,'native player wire version mismatch')
-  input_state=assert(X4LAN_NATIVE_PLAYER_COMMANDS,'native player command adapter missing').apply(tick,s.input1,s.input2)
  else
   assert((not s.input1 or s.input1=='00000000') and (not s.input2 or s.input2=='00000000'),'unexpected native commands')
  end
@@ -11714,13 +11677,6 @@ local function frame()
    local row=gate.warp_rng_row(row_cursors.warp_rng)
    if not row then break end
    log('WARP_RNG_ROW '..row);row_cursors.warp_rng=row_cursors.warp_rng+1
-  end
- end
- if cfg.native_gate_transition_rows then
-  for _=1,8192 do
-   local row=gate.transition_row(row_cursors.transition)
-   if not row then break end
-   log('TRANSITION_ROW '..row);row_cursors.transition=row_cursors.transition+1
   end
  end
  if cfg.native_gate_tempzone_order then
@@ -12051,7 +12007,6 @@ local function frame()
   end
  end
  if parts then parts[#parts+1]={'test',#data} end
- if cfg.native_gate_player_probe then data=data..'|'..assert(X4LAN_NATIVE_PLAYER,'native player probe missing')(tick,gate) end
  if parts then parts[#parts+1]={'player',#data} end
  -- These are mandatory diagnostic receipts even when status thinning is enabled.
  -- Do not append them to data: observation must not change the comparison contract.
@@ -12181,7 +12136,6 @@ local function frame()
   if parts_shown and type(parts_only)=='table' and pilot_receipt then ticklog.write('DIGEST_PILOT tick='..tick..' '..pilot_receipt) end
  end
  local command=cfg.native_gate_command_test and X4LAN_NATIVE_COMMANDS.proposal(tick) or '00000000'
- if X4LAN_NATIVE_PLAYER_COMMANDS then command=X4LAN_NATIVE_PLAYER_COMMANDS.proposal(tick) end
  if wire3 then
   -- Protocol 5: a quiet tick seals the empty proposal; the adapters keep their inputs for a later tick.
   local blob
@@ -13359,10 +13313,6 @@ SetScript('onUpdate',function()
  -- Info lines raised at the start menu (refusals before the snapshot load) again once a game is on screen.
  local defaults=X4LAN_NATIVE_GATE_DEFAULTS
  if defaults and #defaults.pending>0 then defaults.flush_notices(not ffi.C.IsStartmenu()) end
- if done and diagnostic and native_owned then
-  pcall(function() assert(X4LAN_NATIVE_DIAGNOSTIC,'diagnostic adapter missing').drain(gate,true) end)
-  return
- end
  local probe_started=(cfg.native_gate_frame_timing or X4LAN_SYNCVIEW and X4LAN_SYNCVIEW.on) and gate and gate.qpc_us and gate.qpc_us()
  -- A presenting client's UI slot runs as its slot's player; the probe reads and reports as the canonical one.
  local paused=gate and gate.pilot_present_pause and gate.pilot_present_pause()
@@ -13411,11 +13361,6 @@ SetScript('onUpdate',function()
      ticklog.try(row_cursors.stop_navmesh_post, (tonumber(status.boot_phase) or 0) >= 3, true)
    end
    if gate.pilot_why then pcall(function() local why=gate.pilot_why();if why then log('PILOT_STOP_WHY '..why) end end) end
-   if cfg.native_gate_player_transition_observer and X4LAN_NATIVE_TRANSITION then
-    local drained,why=pcall(X4LAN_NATIVE_TRANSITION.drain,gate,true)
-    if not drained then log('PLAYER_TRANSITION_DRAIN_ERROR '..tostring(why)) end
-   end
-   if cfg.native_gate_player_origin_token and X4LAN_NATIVE_ORIGIN then ticklog.try(X4LAN_NATIVE_ORIGIN.drain,gate,true) end
    if cfg.native_gate_render_rng_split then ticklog.try(function() log('RENDER_RNG_SPLIT_STOP '..tostring(gate.render_rng_split_status())) end) end
    if cfg.native_gate_spline_join_all and gate.spline_join_all_status then ticklog.try(function() log('SPLINE_JOIN_ALL_STOP '..tostring(gate.spline_join_all_status())) end) end
    if cfg.native_gate_ui_guard then ticklog.try(function() log('UI_GUARD_STOP '..tostring(gate.ui_guard_status())) end) end
@@ -13433,7 +13378,6 @@ SetScript('onUpdate',function()
    if cfg.native_gate_solver_init and gate.solver_init_status then ticklog.try(function() log('SOLVER_INIT_STOP '..tostring(gate.solver_init_status()))
     ticklog.solver_init_sites(cfg.native_gate_solver_init=='verify') end) end
    if cfg.native_gate_warp_rng then ticklog.try(function() log('WARP_RNG_STOP '..tostring(gate.warp_rng_status())) end) end
-   if cfg.native_gate_transition_rows then ticklog.try(function() log('TRANSITION_ROWS_STOP '..tostring(gate.transition_rows_status())) end) end
    if cfg.native_gate_tempzone_order then ticklog.try(function() log('TEMPZONE_ORDER_STOP '..tostring(gate.tempzone_order_status())) end) end
    if cfg.native_gate_warp_exit and gate.warp_exit_status then ticklog.try(function() log('WARP_EXIT_STOP '..tostring(gate.warp_exit_status())) end) end
    if cfg.native_gate_flight_limits and gate.flight_limits_status then ticklog.try(function() log('FLIGHT_LIMITS_STOP '..tostring(gate.flight_limits_status())) end) end
@@ -13530,8 +13474,6 @@ SetScript('onUpdate',function()
    if pilot_view.own_throttle then ticklog.try(function() log('OWN_THROTTLE_STOP '..tostring(gate.own_throttle_status())) end) end
    if pilot_view.hits then ticklog.try(function() log('HIT_CLAIMS_STOP '..tostring(gate.hit_claims_status())) end) end
    if pilot_view.fire then ticklog.try(function() log('PILOT_FIRE_STOP '..tostring(gate.pilot_fire_status())) end) end
-   if cfg.native_gate_player_observer and X4LAN_NATIVE_PLAYER_TRACE then ticklog.try(X4LAN_NATIVE_PLAYER_TRACE,gate,true) end
-   if cfg.native_gate_player_probe=='agreed-fire' and X4LAN_NATIVE_PLAYER_FIRE_TRACE then ticklog.try(X4LAN_NATIVE_PLAYER_FIRE_TRACE,gate,true) end
    if cfg.native_gate_world_trace_ticks then
     ticklog.try(function()
      drain_world_trace();log('WORLD_TRACE_STOP '..assert(gate.world_trace_status()))

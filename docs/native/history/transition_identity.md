@@ -30,3 +30,9 @@ not hold the object alive: the comment in the source said so, and every status r
 The test builds registry pages in its own memory, runs X4's real Find code from the pinned image on them (when the
 image is present), and checks that the guard and Find agree on every lane, page and generation case, including
 the three flag bits taken away one at a time and a changed generation.
+
+## Removed (8 Dec 2026)
+
+The module, its Lua methods, switches, tests and tools were removed with the cut of the get-up fixture and the
+protocol-2 player probe (group 3 of the 8 Dec cut proposal, accepted by the owner). Its stop reason number, if it
+had one, stays reserved. The code is in the history before that commit.

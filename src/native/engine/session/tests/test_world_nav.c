@@ -562,12 +562,13 @@ static void exact_image(const char *path) {
         X4B(mapped, entries[i])[0] = 0xe9;
         memcpy(X4B(mapped, entries[i]) + 1, &relative, 4);
     }
+    /* Site 0's only hook was the transition module's (removed in the 8 Dec cut): a jump there is refused. */
+    TEST(!world_nav_layout_pins());
+    memcpy(X4B(mapped, entries[0]), prefixes[0], 8);
     TEST(world_nav_layout_pins());
-    for (unsigned i = 0; i < 2; i++) {
-        X4B(mapped, entries[i])[1] ^= 1;
-        TEST(!world_nav_layout_pins());
-        X4B(mapped, entries[i])[1] ^= 1;
-    }
+    X4B(mapped, entries[1])[1] ^= 1;
+    TEST(!world_nav_layout_pins());
+    X4B(mapped, entries[1])[1] ^= 1;
     for (unsigned i = 0; i < 2; i++) {
         memcpy(X4B(mapped, entries[i]), prefixes[i], 8);
     }

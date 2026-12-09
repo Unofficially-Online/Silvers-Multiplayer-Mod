@@ -11,7 +11,6 @@ import sys
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from native_gate_wait_manifest import wait_manifest
 from native_world_wait_rng import manifest_wire as wait_rng_manifest_wire
-from native_transition_manifest import manifest as transition_manifest
 from native_world_action import manifest_wire as action_manifest_wire
 from native_world_find_rng import manifest_wire as find_manifest_wire,verify_input_files as find_verify_inputs
 from native_world_position_rng import manifest_wire as position_rng_wire
@@ -323,15 +322,6 @@ def main():
     p.add_argument('--damage-diag', action='store_true', help='read-only native fixture shield absorption and caller trace')
     p.add_argument('--contact-diag', action='store_true', help='read-only native collision manifolds and settings involving fixture ships')
     p.add_argument('--world-identities', action='store_true', help='read-only saved-to-runtime UniverseID import capture; snapshot boot only')
-    p.add_argument('--player-probe', choices=('observe','native-local-negative','agreed-singleton','agreed-throttle','authority-negative','agreed-fire','agreed-getup','diagnostic-getup'), help='hash native singleton; local/authority negative actions or admitted p1-only native controls (never two independent players)')
-    p.add_argument('--player-observer', action='store_true', help='read-only native update/trigger context trace; first admitted UI onward')
-    p.add_argument('--player-weapon-rng', action='store_true', help='default-off saved-player/gun native launch RNG scope; bullet Move RNG stays native')
-    p.add_argument('--player-request-observer', action='store_true', help='read-only native request/Agent queue observer; no pilot authority or input writes')
-    p.add_argument('--player-transition-observer', action='store_true', help='read-only controller transfer and deferred model receipts; optional separate manifest supports initial Nav/Player watches; requires observe-only player probe and early queue trace')
-    p.add_argument('--player-transition-manifest', type=Path, help='separate schema2 saved Nav/Player watch JSON; read-only, requires transition observer')
-    p.add_argument('--player-transition-queue-evidence', action='store_true', help='copied early/unmatched queue diagnostics for the exclusive local GetUp fixture; never accepted tickets')
-    p.add_argument('--player-transition-prebind-receipt', action='store_true', help='prospective ordinary-return/bind proof for the one selected initialization model order; requires copied queue diagnostics')
-    p.add_argument('--player-solver-observer', action='store_true', help='read-only existing player/12 registered fixture solver calls; no additional native control context')
     p.add_argument('--world-hash-stride', type=int, help='hash every imported component at tick1 and every N ticks; read-only, requires --world-identities')
     p.add_argument('--world-hash-schema', choices=('WORLD_IMPORTED_1','WORLD_IMPORTED_2'), default='WORLD_IMPORTED_1', help='opt-in enriched Nav timing/owned pending state; legacy raw timing remains the default')
     p.add_argument('--world-hash-shields', action='store_true',
@@ -396,22 +386,8 @@ def main():
                         'fixtures are always bare (the default stack needs the battle snapshot and the Windows modules)')
     p.add_argument('--out', type=Path, required=True)
     args = p.parse_args()
-    if args.session_clients and (args.command_test or args.player_probe or args.docking_state or args.docking_shape_rng):
-        p.error('--session-clients excludes the two-player command, player and docking fixtures')
-    if args.player_probe:
-        if not args.snapshot or args.mode!='battle':p.error('--player-probe requires a battle snapshot')
-        if (args.player_probe.startswith('agreed-') or args.player_probe=='authority-negative') and args.command_test:p.error('native singleton and tactical command plans are exclusive')
-        args.world_identities = True
-    if args.player_probe=='agreed-fire':
-        if not (args.player_observer and (args.weapon_rng or args.weapon_diag) and (args.bullet_rng or args.bullet_diag) and args.damage_diag):
-            p.error('--player-probe agreed-fire requires player/weapon/bullet/damage observers')
-    if args.player_weapon_rng and args.player_probe!='agreed-fire':p.error('--player-weapon-rng requires agreed-fire')
-    if args.player_request_observer and not (args.player_solver_observer and (args.agent_diag or args.agent_rng or args.agent_full)):
-        p.error('--player-request-observer requires --player-solver-observer and an Agent observer')
-    if args.player_solver_observer and not (args.player_observer and args.serial_pathing and (args.flight_diag or args.flight_rng or args.flight_full)):
-        p.error('--player-solver-observer requires --serial-pathing, --player-observer and a flight observer')
-    if args.player_observer and args.player_probe not in ('observe','agreed-throttle','agreed-fire'):
-        p.error('--player-observer requires observe, agreed-throttle or agreed-fire player probe')
+    if args.session_clients and (args.command_test or args.docking_state or args.docking_shape_rng):
+        p.error('--session-clients excludes the two-player command and docking fixtures')
     if args.registry_md_trace and (not args.world_identities or not args.serial_pathing or not (args.ai_diag or args.ai_rng) or not (args.interrupt_diag or args.interrupt_rng)):
         p.error('--registry-md-trace requires --world-identities, --serial-pathing, --ai-diag or --ai-rng, and --interrupt-diag or --interrupt-rng')
     if args.snapshot_prebind and (not args.snapshot or args.mode!='battle' or not args.world_identities or not args.serial_pathing):
@@ -427,7 +403,7 @@ def main():
     player_order_lines=None
     if args.player_orders:
         if args.mode!='battle' or not args.snapshot:p.error('--player-orders requires a battle snapshot')
-        if args.command_test or (args.player_probe and args.player_probe!='observe'):p.error('--player-orders excludes tactical and native player command plans')
+        if args.command_test:p.error('--player-orders excludes the tactical command plan')
         if not args.session_clients:p.error('--player-orders needs --session-clients (native input wire 3)')
         args.world_identities=True
         actors={}
@@ -499,31 +475,6 @@ def main():
         if args.world_trace_ticks is None:p.error('--world-trace-early requires --world-trace-ticks')
         args.ai_diag=True
     if args.world_queue_trace and not args.world_trace_early:p.error('--world-queue-trace requires --world-trace-early')
-    if args.player_transition_observer and (args.player_probe not in ('observe','agreed-getup','diagnostic-getup') or not args.world_queue_trace or args.command_test):
-        p.error('--player-transition-observer requires observe/agreed-getup, --world-queue-trace and no tactical command plan')
-    transition_wire=None;transition_last=None
-    if args.player_transition_manifest:
-        if not args.player_transition_observer or not args.snapshot:p.error('--player-transition-manifest requires snapshot and transition observer')
-        try:transition_wire,transition_last=transition_manifest(json.loads(args.player_transition_manifest.read_text()),args.snapshot,_snapshot_starts)
-        except (ValueError,TypeError,KeyError,OSError,ET.ParseError) as error:p.error(str(error))
-    if args.player_transition_queue_evidence and (args.player_probe!='diagnostic-getup' or not args.player_transition_manifest or not args.player_transition_observer):
-        p.error('--player-transition-queue-evidence requires the explicit diagnostic-getup selected watch')
-    if args.player_transition_prebind_receipt and not args.player_transition_queue_evidence:
-        p.error('--player-transition-prebind-receipt requires --player-transition-queue-evidence')
-    if args.player_probe in ('agreed-getup','diagnostic-getup'):
-        if (not args.player_transition_observer or args.world_hash_stride!=1 or
-            transition_wire!='2|00000000000ae79c/p/ship_arg_s_scout_01_a_macro/player' or transition_last!=120 or
-            hashlib.sha256(args.snapshot.read_bytes()).hexdigest()!='7816351056e6040d92ae9a4619ae2e15a577fa26a19134f11e20746317e61aa8'):
-            p.error('agreed-getup requires the pinned snapshot, exact controlled-ship watch120, and strict world hash stride1')
-    if args.player_probe=='diagnostic-getup':
-        allowed={'serial_pathing','world_identities','flight_diag','ai_diag','agent_diag','ship_diag','nav_diag','spline_diag',
-                 'world_trace_early','world_queue_trace','player_transition_observer','player_transition_queue_evidence','player_transition_prebind_receipt'}
-        forbidden=[name for name,value in vars(args).items() if value is True and name not in allowed]
-        if forbidden or any(getattr(args,key,None) for key in ('world_wait_manifest','world_wait_rng_manifest','world_action_manifest',
-            'world_find_rng_manifest','command_test','command_replay')):
-            p.error('diagnostic-getup permits only its explicit passive observation contract: '+','.join(forbidden))
-        if not args.serial_pathing or not args.world_identities or not args.world_trace_early or not args.world_queue_trace:
-            p.error('diagnostic-getup requires serial pathing, saved identities and complete configured passive trace dependencies')
     action_wire=None
     if args.world_values and not args.world_action_manifest:p.error('--world-values requires --world-action-manifest')
     if args.world_safe_position and not args.world_position:p.error('--world-safe-position requires --world-position and its Action/Values dependencies')
@@ -680,18 +631,6 @@ def main():
     if args.mode == 'battle':
         shutil.copy2(root/'tools/dev/native_gate_battle.xml', args.out/'md/native_gate_battle.xml')
     ui_files = 'ui/native_gate_probe.lua\n'
-    if args.player_probe:
-        shutil.copy2(root/'tools/dev/native_gate_player.lua',args.out/'ui/native_gate_player.lua')
-        ui_files = 'ui/native_gate_player.lua\n'+ui_files
-    if args.player_transition_observer:
-        shutil.copy2(root/'tools/dev/native_gate_transition.lua',args.out/'ui/native_gate_transition.lua')
-        ui_files = 'ui/native_gate_transition.lua\n'+ui_files
-    if args.player_probe in ('agreed-getup','diagnostic-getup'):
-        shutil.copy2(root/'tools/dev/native_gate_player_origin.lua',args.out/'ui/native_gate_player_origin.lua')
-        ui_files = 'ui/native_gate_player_origin.lua\n'+ui_files
-    if args.player_probe=='diagnostic-getup':
-        shutil.copy2(root/'tools/dev/native_gate_getup_diagnostic.lua',args.out/'ui/native_gate_getup_diagnostic.lua')
-        ui_files = 'ui/native_gate_getup_diagnostic.lua\n'+ui_files
     if args.order_state:
         shutil.copy2(root/'tools/dev/native_gate_orders.lua', args.out/'ui/native_gate_orders.lua')
         ui_files = 'ui/native_gate_orders.lua\n'+ui_files
@@ -735,7 +674,7 @@ def main():
         ui_files = 'ui/native_gate_inputs_core.lua\nui/native_gate_ffi_relay_core.lua\n'+ui_files
     # The session defaults (native_gate_defaults.lua): a battle snapshot session on the Windows gate runs the default stack;
     # every other overlay is the bare gate, said in its config and in the probe's log (DEFAULTS_OFF).
-    fixtures = [name for name in ('command_test', 'player_probe', 'docking_state', 'docking_shape_rng', 'docking_shape_refresh')
+    fixtures = [name for name in ('command_test', 'docking_state', 'docking_shape_rng', 'docking_shape_refresh')
                 if getattr(args, name, None)]
     bare_why = ('--bare' if args.bare else 'the Linux gate runs the core subset' if args.gate_so else
                 'a fixed-tick boot' if not args.snapshot else 'clock mode' if args.mode != 'battle' else
@@ -1400,20 +1339,6 @@ X4LAN_CONFIG.slot = "@X4LANE_SLOT@"
             if args.world_position:config.write('X4LAN_CONFIG.native_gate_world_position = true\n')
             if find_wire:config.write('X4LAN_CONFIG.native_gate_world_find_rng_manifest = '+json.dumps(find_wire)+'\n')
             if position_rng_manifest:config.write('X4LAN_CONFIG.native_gate_world_position_rng_manifest = '+json.dumps(position_rng_manifest)+'\n')
-            if args.player_probe:config.write(f'X4LAN_CONFIG.native_gate_player_probe = "{args.player_probe}"\n')
-            if args.player_probe=='diagnostic-getup':config.write('X4LAN_CONFIG.native_gate_diagnostic_contract = "diagnostic-getup-1"\n')
-            if args.player_probe in ('agreed-getup','diagnostic-getup'):
-                config.write('X4LAN_CONFIG.native_gate_player_origin_token = "1|0000000000011e12|00000000000ae79c|1|120"\n')
-            if args.player_observer:config.write('X4LAN_CONFIG.native_gate_player_observer = true\n')
-            if args.player_request_observer:config.write('X4LAN_CONFIG.native_gate_player_request_observer = true\n')
-            if args.player_transition_observer:config.write('X4LAN_CONFIG.native_gate_player_transition_observer = true\n')
-            if args.player_transition_queue_evidence:config.write('X4LAN_CONFIG.native_gate_player_transition_queue_evidence = true\n')
-            if args.player_transition_prebind_receipt:config.write('X4LAN_CONFIG.native_gate_player_transition_prebind_receipt = true\n')
-            if transition_wire:
-                config.write('X4LAN_CONFIG.native_gate_player_transition_manifest = '+json.dumps(transition_wire)+'\n')
-                config.write('X4LAN_CONFIG.native_gate_player_transition_last_tick = '+str(transition_last)+'\n')
-            if args.player_solver_observer:config.write('X4LAN_CONFIG.native_gate_player_solver_observer = true\n')
-            if args.player_weapon_rng:config.write('X4LAN_CONFIG.native_gate_player_weapon_rng = true\n')
     if args.registry_md_trace:
         with (args.out/'ui/config.lua.append').open('a') as config:
             config.write('X4LAN_CONFIG.native_gate_registry_md_trace = true\n')

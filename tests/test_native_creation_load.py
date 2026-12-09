@@ -78,7 +78,7 @@ class LoadAcknowledgements(unittest.TestCase):
         start=source.index("SetScript('onUpdate',function()");abort=source[start:source.index(chr(10)+'end)'+chr(10),start)+5]
         lua=LuaRuntime();lua.execute('''
           ticklog={flush=function() end,notice=function() end,try=function(fn,...) return pcall(fn,...) end};pilot_view={}
-          cfg={native_gate_registry_creation_schema=1,native_gate_creation_rng_schema=1,native_gate_player_observer=true}
+          cfg={native_gate_registry_creation_schema=1,native_gate_creation_rng_schema=1}
           logs={};stops=0;done=false;armed=false;native_owned=true
           log=function(s)logs[#logs+1]=s end
           gate={stop=function()stops=stops+1 end,poll=function()return {active=0,restored=1,issued=0}end}

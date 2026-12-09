@@ -150,14 +150,6 @@ static int join_config_refused(const join_tables *t, char *why, size_t cap) {
         snprintf(why, cap, "boot_bind:world_trace");
         return 1;
     }
-    if (origin_started) {
-        snprintf(why, cap, "boot_bind:origin");
-        return 1;
-    }
-    if (transition_saved_count) {
-        snprintf(why, cap, "boot_bind:transition");
-        return 1;
-    }
     if (!snapshot_configured) {
         return 0;
     }

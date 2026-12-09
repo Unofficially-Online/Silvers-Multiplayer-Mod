@@ -63,7 +63,6 @@ static unsigned join_audit(join_tables *t) {
             {"player_timer", pt_installed, "unaudited"},
             {"hazard_check", hzc_installed, "stateless"},
             {"warp_rng", wr_installed, "unaudited"},
-            {"transition_rows", trr_installed, "unaudited"},
             {"tempzone_order", tz_installed, "unaudited"},
             {"gravidar_wide", gwide_active, "unaudited"},
             {"supply_rows", spr_installed, "unaudited"},

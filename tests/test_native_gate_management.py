@@ -14,20 +14,6 @@ from build_native_management_overlay import compose
 
 
 class ManagementAdmissionTests(unittest.TestCase):
-    def test_management_composer_refuses_native_player_probe(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            base=Path(tmp)/'base';(base/'ui').mkdir(parents=True)
-            (base/'ui/native_gate_probe.lua').write_text((ROOT/'tools/dev/native_gate_probe.lua').read_text())
-            (base/'ui.xml.files').write_text('ui/native_gate_probe.lua\n')
-            for mode in ('observe','native-local-negative'):
-                (base/'ui/config.lua.append').write_text('X4LAN_CONFIG.native_gate_command_test = "coop"\nX4LAN_CONFIG.native_gate_order_state = true\nX4LAN_CONFIG.native_gate_snapshot_sha = "test"\nX4LAN_CONFIG.native_gate_player_probe = "'+mode+'"\n')
-                manifest={str(p.relative_to(base)):hashlib.sha256(p.read_bytes()).hexdigest() for p in base.rglob('*') if p.is_file() and p.name!='x4lane-manifest.json'}
-                (base/'x4lane-manifest.json').write_text(json.dumps(manifest))
-                output=Path(tmp)/mode
-                with self.subTest(mode=mode),self.assertRaisesRegex(ValueError,'combined diagnostic not implemented: native_gate_player_probe'):
-                    compose(base,output)
-                self.assertFalse(output.exists())
-
     def fixture(self):
         lua=LuaRuntime(unpack_returned_tuples=True)
         module=lua.execute(SOURCE)

@@ -53,3 +53,9 @@ and a log analyser can tell a missing row from a repeated one. The status row en
 receipt is an observation, not a lease on the X4 object
 and not a record of queue clean-up after an exception. The adapter (`tools/dev/native_gate_transition.lua`) and the
 analyser (`tools/dev/native_transition_prebind.py`) both require them to be zero.
+
+## Removed (8 Dec 2026)
+
+The module, its Lua methods, switches, tests and tools were removed with the cut of the get-up fixture and the
+protocol-2 player probe (group 3 of the 8 Dec cut proposal, accepted by the owner). Its stop reason number, if it
+had one, stays reserved. The code is in the history before that commit.

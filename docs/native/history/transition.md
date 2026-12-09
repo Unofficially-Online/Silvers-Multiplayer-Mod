@@ -67,3 +67,9 @@ The status row carries several fixed zeros (`atomic_lease`, `generation_exclusio
 `early_import_coverage`, `raw_world_coverage`, `queue_exception_cleanup`) and `raw_pointers=1`. They state on every
 run what the evidence does not cover, and the adapter requires them. The direct-call counters (`exception_schema=1
 direct_calls direct_returns direct_unwinds`) were added on 28 Oct, when the hooks learned to clean up when X4 throws.
+
+## Removed (8 Dec 2026)
+
+The module, its Lua methods, switches, tests and tools were removed with the cut of the get-up fixture and the
+protocol-2 player probe (group 3 of the 8 Dec cut proposal, accepted by the owner). Its stop reason number, if it
+had one, stays reserved. The code is in the history before that commit.

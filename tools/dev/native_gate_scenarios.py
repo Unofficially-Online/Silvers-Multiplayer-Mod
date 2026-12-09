@@ -36,7 +36,7 @@ OWNED = ('native_gate_missions', 'native_gate_highway', 'native_gate_highway_sup
 MD = {'missions': 'native_gate_missions.xml', 'highway': 'native_gate_highway.xml'}
 # Base options the scenario fixtures refuse (the probe refuses them too).
 REFUSED = {'none': (), 'missions': ('native_gate_player_tour',),
-           'highway': ('native_gate_player_tour', 'native_gate_pilot_inputs', 'native_gate_player_probe', 'native_gate_player_orders')}
+           'highway': ('native_gate_player_tour', 'native_gate_pilot_inputs', 'native_gate_player_orders')}
 # Lines of interest in a client debug log, without the per-client log prefix.
 PAYLOAD = re.compile(r'\[X4LAN\] (NATIVE_GATE (?:MISSION|HIGHWAY|HIGHWAY_TRACE|SCENARIO) .*?)\s*$')
 
@@ -405,7 +405,7 @@ def rebased_config(base_text, lines):
     values = parse_config(base_text)
     if 'native_gate_snapshot_sha' not in values or 'native_gate_snapshot_fixture' not in values:
         raise ValueError('base overlay needs the snapshot boot and its fixture manifest')
-    for key in ('native_gate_player_origin_token', 'native_gate_player_transition_manifest', 'native_gate_npc_pilot'):
+    for key in ('native_gate_npc_pilot',):
         if key in values:
             raise ValueError(f'base overlay has snapshot-005-specific option {key}; rebuild it for the new snapshot')
     replaced = {LINE.match(line)[1]: line for line in lines}

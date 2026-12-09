@@ -60,7 +60,6 @@
 #include "determinism/random/tests/test_warp_rng.h"
 #include "determinism/physics/tests/test_island_order.h"
 #include "determinism/flight/tests/test_solver_init.h"
-#include "diagnostics/transitions/tests/test_transition_rows.h"
 #include "determinism/navigation/tests/test_tempzone_order.h"
 #include "determinism/scripts/radar/tests/test_gravidar_posts.h"
 #include "determinism/scripts/radar/tests/test_gravidar_wide.h"
@@ -1386,282 +1385,6 @@ static void test_world_hash_semantics(void) {
     world_identity_count = 0;
     world_class_count = 0;
 }
-static void test_player_value(void *context, unsigned code, float value) {
-    assert(context == (void *)123 && code == 0x6e && value == 0.5f);
-    ++test_calls;
-}
-static void test_player_authority(void) {
-    stats.issued = 30;
-    player_action_tick = 0;
-    test_calls = 0;
-    assert(!player_throttle_once(test_player_value, (void *)123, 30, 2, 7, 7, 0.5));
-    assert(!player_throttle_once(test_player_value, (void *)123, 30, 1, 7, 8, 0.5));
-    assert(!player_throttle_once(test_player_value, (void *)123, 29, 1, 7, 7, 0.5));
-    assert(!player_throttle_once(test_player_value, (void *)123, 30, 1, 7, 7, NAN));
-    assert(!player_throttle_once(test_player_value, (void *)123, 30, 1, 7, 7, 1.01));
-    assert(!player_throttle_once(test_player_value, NULL, 30, 1, 7, 7, 0.5));
-    assert(test_calls == 0);
-    assert(player_throttle_once(test_player_value, (void *)123, 30, 1, 7, 7, 0.5));
-    assert(test_calls == 1 && player_action_tick == 30);
-    assert(!player_throttle_once(test_player_value, (void *)123, 30, 1, 7, 7, 0.5));
-    assert(test_calls == 1);
-    stats.issued = 0;
-    player_action_tick = 0;
-    test_calls = 0;
-}
-static void test_player_update_original(void *self, double time) {
-    ++test_calls;
-    *(double *)((unsigned char *)self + 0xf0) = time;
-    *(float *)(X4P(0x2f4b764)) = 0.5f;
-}
-static uintptr_t test_player_shoot_original(void *self, void *weapon) {
-    assert(weapon == player_observer_object);
-    ++test_calls;
-    ((unsigned char *)self)[0xa0] = 1;
-    return 0x1234567800000001ULL;
-}
-static void test_player_observation(void) {
-    unsigned char controller[0x19600] = {0}, object[0x80] = {0}, shoot[0xc0] = {0};
-    *(void **)(controller + 0x28) = object;
-    *(uint64_t *)(object + 8) = 777;
-    world_identities = VirtualAlloc(NULL, sizeof(*world_identities) * WORLD_IDENTITY_CAPACITY,
-                                    MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-    assert(world_identities && world_identity_record(777, 123));
-    player_observer_object = object;
-    player_observer_controller = controller;
-    player_observer_actor = 123;
-    stats.active = 0;
-    test_calls = 0;
-    player_update_observe(test_player_update_original, controller, 1.0);
-    assert(test_calls == 1 && player_observer_count == 0);
-    stats.active = 1;
-    stats.issued = 5;
-    boot_phase = 3;
-    ui_thread = GetCurrentThreadId();
-    player_update_observe(test_player_update_original, controller, 2.0);
-    player_observation *s = &player_observations[0];
-    double before, after;
-    memcpy(&before, s->local[0], 8);
-    memcpy(&after, s->local[1], 8);
-    assert(test_calls == 2 && player_observer_count == 1 && s->ready && s->valid && s->role == 1 &&
-           s->actor == 123 && s->owner == 123 && before == 1.0 && after == 2.0 && !player_observer_failures);
-    assert(player_shoot_observe(test_player_shoot_original, shoot, object) == 0x1234567800000001ULL);
-    assert(test_calls == 3 && player_observations[1].local[0][0] == 0 &&
-           player_observations[1].local[1][0] == 1 && player_observations[1].result == 1 &&
-           player_observations[1].valid);
-    player_observer_count = PLAYER_OBSERVER_CAPACITY;
-    player_update_observe(test_player_update_original, controller, 3.0);
-    assert(test_calls == 4 && player_observer_failures == 1); /* Overflow never duplicates/skips native. */
-    *(void **)(X4P(PLAYER_UPDATE_ENTRY)) = (void *)123;
-    *(void **)(X4P(PLAYER_SHOOT_ENTRY)) = (void *)player_shoot_observer;
-    player_update_installed = player_shoot_installed = 1;
-    player_observer_restore();
-    assert(player_update_installed && !player_shoot_installed && !player_observer_restored &&
-           *(void **)(X4P(PLAYER_UPDATE_ENTRY)) == (void *)123);
-    *(void **)(X4P(PLAYER_UPDATE_ENTRY)) = (void *)player_update_observer;
-    player_observer_restore();
-    assert(player_observer_restored && !player_update_installed);
-    stats.issued = 1;
-    assert(!player_observer_install(controller, 123) && !player_observer_enabled_tick);
-    VirtualFree(world_identities, 0, MEM_RELEASE);
-    world_identities = NULL;
-    world_identity_count = 0;
-    memset(player_observations, 0, sizeof(player_observations));
-    player_observer_count = player_observer_failures = 0;
-    player_observer_restored = 0;
-    player_observer_actor = 0;
-    player_observer_controller = player_observer_object = NULL;
-    stats.active = 0;
-    stats.issued = 0;
-    boot_phase = 0;
-    ui_thread = 0;
-    test_calls = 0;
-}
-static void test_player_trigger_original(unsigned code, unsigned char pressed) {
-    assert(code == 0x18);
-    ++test_calls;
-    X4P(0x38f0728)[0] = pressed;
-    player_fire_player[0x8a550] = pressed;
-}
-static unsigned char test_player_projectile[0x300];
-static void test_player_gun_original(void *self) {
-    (void)self;
-    ++test_calls;
-    assert(player_gun_context);
-    player_bullet_created(test_player_projectile);
-}
-static void test_player_bullet_original(void *self) {
-    ++test_calls;
-    assert(player_projectile_context);
-    ++*(int *)((unsigned char *)self + 0x280);
-    damage_event event = {.actor = 1};
-    double amount = 2.0, before = 100.0, after = 98.0;
-    memcpy(&event.amount, &amount, 8);
-    memcpy(&event.absorbed, &amount, 8);
-    memcpy(&event.before[0], &before, 8);
-    memcpy(&event.after[0], &after, 8);
-    player_damage_observed(&event);
-}
-static void test_player_fire(void) {
-    unsigned char universe[0x240] = {0}, object[0x80] = {0}, gun[0x80] = {0};
-    unsigned char *player = calloc(1, 0x8a600);
-    assert(player);
-    *(void **)(X4P(0x3d198f8)) = universe;
-    *(void **)(universe + 0x230) = player;
-    *(uint64_t *)(player + 8) = 777;
-    world_identities = VirtualAlloc(NULL, sizeof(*world_identities) * WORLD_IDENTITY_CAPACITY,
-                                    MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-    assert(world_identities && world_identity_record(777, 123) && world_identity_record(778, 124) &&
-           world_identity_record(779, 125));
-    player_fire_player = player;
-    player_fire_player_saved = 123;
-    test_calls = 0;
-    player_action_tick = 0;
-    memset(X4P(0x38f0728), 0, 6);
-    assert(!player_trigger_apply(test_player_trigger_original, 1, 2) && !test_calls);
-    assert(player_trigger_apply(test_player_trigger_original, 1, 1) && test_calls == 1 &&
-           player_action_tick == 1);
-    assert(!player_trigger_apply(test_player_trigger_original, 2, 1) && test_calls == 1);
-    X4P(0x38f072c)[0] = 1;
-    assert(!player_trigger_apply(test_player_trigger_original, 2, 0) && test_calls == 1);
-    X4P(0x38f072c)[0] = 0;
-    assert(player_trigger_apply(test_player_trigger_original, 2, 0) && test_calls == 2);
-    *(uint64_t *)(player + 8) = 999;
-    assert(!player_trigger_apply(test_player_trigger_original, 3, 1) && test_calls == 2);
-    *(uint64_t *)(player + 8) = 777;
-    stats.active = 1;
-    stats.issued = 3;
-    boot_phase = 3;
-    ui_thread = GetCurrentThreadId();
-    player_fire_enabled = 1;
-    player_observer_object = object;
-    player_observer_actor = 124;
-    *(uint64_t *)(object + 8) = 778;
-    *(void **)gun = X4P(weapon_vtables[0]);
-    *(uint64_t *)(gun + 8) = 779;
-    *(void **)(gun + 0x70) = object;
-    *(void **)test_player_projectile = X4P(0x2c42ac8);
-    *(uint64_t *)(test_player_projectile + 8) = 780;
-    actor_ids[0] = 778;
-    test_calls = 0;
-    test_rng = 47;
-    assert(player_weapon_observe(test_player_gun_original, gun) && test_calls == 1 && !player_gun_context);
-    assert(player_projectile_count == 1 && player_fire_events[0].gun == 125 &&
-           player_fire_events[0].spawn == 1);
-    assert(player_bullet_observe(test_player_bullet_original, test_player_projectile) && test_calls == 2 &&
-           !player_projectile_context);
-    assert(test_rng == 47 && player_fire_event_count == 4 && player_fire_moves == 1 &&
-           player_fire_damage == 1 && !player_fire_failures);
-    assert(player_fire_events[1].kind == 2 && player_fire_events[2].kind == 4 &&
-           player_fire_events[2].target == 124 && player_fire_events[3].kind == 3);
-    *(uint64_t *)(test_player_projectile + 8) = 999;
-    assert(!player_bullet_observe(test_player_bullet_original, test_player_projectile) && test_calls == 2);
-    player_fire_enabled = 0;
-    assert(!player_weapon_observe(test_player_gun_original, gun) && test_calls == 2);
-    free(player);
-    VirtualFree(world_identities, 0, MEM_RELEASE);
-    world_identities = NULL;
-    world_identity_count = 0;
-    memset(player_guns, 0, sizeof(player_guns));
-    memset(player_projectiles, 0, sizeof(player_projectiles));
-    memset(player_fire_events, 0, sizeof(player_fire_events));
-    player_gun_count = player_projectile_count = player_fire_event_count = 0;
-    player_fire_moves = player_fire_damage = 0;
-    player_fire_player = NULL;
-    player_fire_player_saved = player_observer_actor = 0;
-    player_observer_object = NULL;
-    stats.active = 0;
-    stats.issued = 0;
-    boot_phase = 0;
-    ui_thread = 0;
-    player_action_tick = 0;
-    test_calls = 0;
-    actor_ids[0] = 0;
-    *(void **)(X4P(0x3d198f8)) = NULL;
-}
-static player_gun test_nested_gun;
-static void test_launch_inner(void *self) {
-    (void)self;
-    ++test_calls;
-    assert(player_gun_context == &test_nested_gun && test_rng == player_launch_seed(7, 124, 126, 1));
-    test_rng += 17;
-}
-static void test_launch_outer(void *self) {
-    (void)self;
-    ++test_calls;
-    assert(test_rng == player_launch_seed(7, 124, 125, 1));
-    player_launch_event *outer = player_launch_context;
-    test_rng += 9;
-    uint64_t before = test_rng;
-    player_weapon_scope(test_launch_inner, &test_nested_gun, test_nested_gun.object, &test_rng);
-    assert(test_rng == before && player_launch_context == outer && player_gun_context->saved == 125);
-    player_bullet_created(test_player_projectile);
-    *(double *)(test_player_projectile + 0x268) = 8.0;
-    *(double *)(test_player_projectile + 0x270) = 8.1;
-    *(double *)(test_player_projectile + 0x278) = 8.0;
-}
-static void test_launch_noop(void *self) {
-    (void)self;
-    ++test_calls;
-}
-static void test_player_launch_rng(void) {
-    unsigned char a[0x80] = {0}, b[0x80] = {0};
-    *(void **)a = *(void **)b = X4P(weapon_vtables[0]);
-    player_gun gun = {.object = a, .saved = 125, .tick = 7, .calls = 1};
-    test_nested_gun = (player_gun){.object = b, .saved = 126, .tick = 7, .calls = 1};
-    stats.issued = 7;
-    player_observer_actor = 124;
-    test_calls = 0;
-    test_rng = 47;
-    assert(!player_launch_enable());
-    uint64_t seed = player_launch_seed(7, 124, 125, 1);
-    assert(seed == 0x4e23dfabd32d0b4aULL); /* Independent validator golden tuple. */
-    assert(seed != player_launch_seed(8, 124, 125, 1) && seed != player_launch_seed(7, 125, 125, 1) &&
-           seed != player_launch_seed(7, 124, 126, 1) && seed != player_launch_seed(7, 124, 125, 2));
-    player_weapon_scope(test_launch_noop, &gun, a, &test_rng);
-    assert(test_calls == 1 && !player_launch_count && test_rng == 47 && !player_gun_context);
-    player_weapon_seeded = 1;
-    player_fire_enabled = 1;
-    test_calls = 0;
-    memset(test_player_projectile, 0, sizeof(test_player_projectile));
-    *(void **)test_player_projectile = X4P(0x2c42ac8);
-    *(uint64_t *)(test_player_projectile + 8) = 780;
-    *(double *)(test_player_projectile + 0x268) = -1.0;
-    player_weapon_scope(test_launch_outer, &gun, a, &test_rng);
-    assert(test_calls == 2 && test_rng == 47 && !player_gun_context && !player_launch_context);
-    assert(player_launch_count == 3 && player_launch_scopes == 2 && player_launch_restored == 2 &&
-           !player_launch_failures);
-    assert(player_launch_events[0].seed == seed && player_launch_events[0].after == seed + 9 &&
-           player_launch_events[0].original == 1 && player_launch_events[0].valid);
-    assert(player_launch_events[1].caller == seed + 9 && player_launch_events[1].restored == seed + 9 &&
-           player_launch_events[1].valid);
-    double pre, post;
-    memcpy(&pre, &player_launch_events[2].pre[0], 8);
-    memcpy(&post, &player_launch_events[2].post[0], 8);
-    assert(player_launch_events[2].kind == 2 && player_launch_events[2].spawn == 1 && pre == -1.0 &&
-           post == 8.0 && player_launch_events[2].valid);
-    player_weapon_scope(test_launch_noop, &gun, a, NULL);
-    assert(test_calls == 3 && test_rng == 47 && player_launch_failures == 1 &&
-           !player_launch_events[3].valid && player_launch_events[3].original == 1);
-    player_launch_count = PLAYER_LAUNCH_CAP;
-    player_weapon_scope(test_launch_noop, &gun, a, &test_rng);
-    assert(test_calls == 4 && test_rng == 47 && player_launch_failures == 3 && !player_gun_context &&
-           !player_launch_context);
-    player_launch_count = 0;
-    *(void **)a = X4P(weapon_vtables[1]);
-    player_weapon_scope(test_launch_noop, &gun, a, &test_rng);
-    assert(test_calls == 5 && test_rng == 47 && player_launch_failures == 4);
-    memset(player_launch_events, 0, sizeof(player_launch_events));
-    player_launch_count = 0;
-    player_launch_scopes = player_launch_restored = player_launch_failures = 0;
-    player_weapon_seeded = player_fire_enabled = 0;
-    memset(player_projectiles, 0, sizeof(player_projectiles));
-    memset(player_fire_events, 0, sizeof(player_fire_events));
-    player_projectile_count = player_fire_event_count = 0;
-    player_observer_actor = 0;
-    stats.issued = 0;
-    test_calls = 0;
-}
 static void test_actor_registry_roles(void) {
     for (unsigned i = 1; i <= 12; i++) {
         assert(actor_is_ship(i) && !actor_is_dock(i));
@@ -1942,7 +1665,6 @@ static void test_dynamic_registry(void) {
     stats.issued = 0;
     boot_phase = 0;
 }
-#include "diagnostics/traces/tests/test_solver.h"
 #include "determinism/scripts/md/tests/test_script_rng.h"
 #include "determinism/scripts/md/tests/test_script_rng_md.h"
 #include "determinism/scripts/md/tests/test_script_rng_perf.h"
@@ -2145,7 +1867,6 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     }
     test_build_map();
     if (argc == 2) {
-        test_solver_native_image(argv[1]);
         test_registry_md_native_image(argv[1]);
         test_request_native_image(argv[1]);
         test_registry_origin_native_image(argv[1]);
@@ -2188,7 +1909,6 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
         test_nav_octree_native_image(argv[1]);
         test_nav_mesh_native_image(argv[1]);
         test_warp_rng_native_image(argv[1]);
-        test_transition_rows_native_image(argv[1]);
         test_tempzone_order_native_image(argv[1]);
         test_gravidar_posts_native_image(argv[1]);
         test_event_rng_native_image(argv[1]);
@@ -2465,7 +2185,6 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     test_mem_count();
     test_code_protect();
     test_registry_md_options();
-    test_player_authority();
     test_actor_registry_roles();
     char first[9] = "unchange", second[9] = "unchange";
     const char *prefix = "NGGO|2|test|1|61";
@@ -2496,13 +2215,7 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     test_status_dump("start");
     test_crowd_watch();
     test_pilot_foot_agent();
-    test_solver_abi(NULL);
-    test_solver_observation();
-    test_request_observation();
     assert(image);
-    test_player_observation();
-    test_player_fire();
-    test_player_launch_rng();
     assert(image);
     test_contacts();
     test_dock_shape_identity();
@@ -2600,7 +2313,6 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     test_island_order();
     test_solver_init();
     test_contact_orient();
-    test_transition_rows();
     test_tempzone_order();
     test_gravidar_posts();
     test_gravidar_wide();

@@ -727,7 +727,7 @@ static int seta_arm(int rule, unsigned skip) {
         seta_why = "needs_stock_and_travel";
         return 0;
     }
-    if (portable_wire_enabled || gd_enabled) {
+    if (portable_wire_enabled) {
         seta_why = "transport";
         return 0;
     }

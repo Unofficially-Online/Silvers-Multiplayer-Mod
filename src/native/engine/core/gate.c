@@ -634,9 +634,6 @@ static int accept_ui(void) {
 #include "determinism/creation/registry_fixture.h"
 static void snapshot_import_capture(void *, uint64_t, uint64_t);
 static void world_trace_import_capture(void *, uint64_t, uint64_t);
-static void transition_import_capture(void *, uint64_t, uint64_t);
-static void origin_import_capture(void *, uint64_t, uint64_t);
-static void origin_transition_edge(uint64_t);
 static void portable_import_capture(void *, uint64_t, uint64_t);
 /* Hot join (session/join/join.h): the joiner's import maps the save's IDs to the session's portable keys. */
 static int join_import_active(void);
@@ -656,8 +653,6 @@ static int read_local_fast;
 static int gate_play_mode;
 static int hex_words(char *, size_t, const uint32_t *, unsigned);
 #include "core/seed.h"
-#include "diagnostics/traces/solver_scope.h"
-#include "diagnostics/traces/request_scope.h"
 #include "determinism/creation/world_identity.h"
 #include "determinism/random/actor_all.h"
 #include "diagnostics/world_trace/world_trace.h"
@@ -692,7 +687,6 @@ static int pslot_vtable_is_copy(uintptr_t vtable);
 #include "players/player_timer.h"
 #include "determinism/scripts/hazard_check.h" /* the hazard check and warning on the tick grid */
 #include "determinism/random/warp_rng.h"
-#include "diagnostics/transitions/transition_rows.h"
 #include "determinism/navigation/tempzone_order.h"
 #include "determinism/physics/shield_state.h"
 #include "determinism/flight/dock.h"
@@ -726,12 +720,8 @@ static int pslot_vtable_is_copy(uintptr_t vtable);
 #include "determinism/random/world/world_position_rng_pins.h"
 #include "determinism/random/world/world_position_rng_config.h"
 #include "diagnostics/world_trace/world_position/world_safe_position.h"
-#include "players/player_observer.h"
 #include "session/snapshot_fixture.h"
-#include "diagnostics/traces/solver.h"
 #include "diagnostics/traces/request.h"
-#include "players/player_fire.h"
-#include "players/player_rng.h"
 #include "determinism/creation/registry_native.h"
 #include "determinism/creation/registry_raw.h"
 #include "determinism/creation/registry_origin_identity.h"
@@ -746,8 +736,6 @@ static int pslot_vtable_is_copy(uintptr_t vtable);
 static ULONGLONG boot_limit_ms(void) {
     return portable_wire_enabled ? portable_wire_startup_ms : BOOT_LIMIT_MS;
 }
-#include "diagnostics/transitions/transition.h"
-#include "players/player_origin_native.h"
 /* The world hash's two navigation entries (session/world_hash/items.h): X4's bytes or our thunk's jump. */
 static int world_nav_live_prefixes(void) {
     static const unsigned char original[8] = {0x48, 0x89, 0x5c, 0x24, 0x10, 0x48, 0x89, 0x6c};
@@ -773,12 +761,7 @@ static int world_nav_live_prefixes(void) {
                 return 0;
             }
         } else {
-            unsigned char expected[64] = {0};
-            if (!transition_encode(expected, expected + 32, X4P(sites[i]), (void *)transition_transfer, 0,
-                                   0) ||
-                !thunk_bytes_match(2816, expected, sizeof(expected))) {
-                return 0;
-            }
+            return 0; /* site 0 had only the removed transition module's hook */
         }
     }
     return 1;
@@ -786,7 +769,6 @@ static int world_nav_live_prefixes(void) {
 
 /* ---- Modules: navigation, the players' slots, presentation ---- */
 
-#include "diagnostics/transitions/player_getup_native.h"
 #include "determinism/random/creation_rng.h"
 #include "determinism/creation/registry_creation.h"
 #include "determinism/navigation/path_determinism.h"
@@ -1311,11 +1293,11 @@ static int gate_sites_owned(void) {
              !weapon_owned() || !bullet_owned() || !bullet_cadence_owned() || !speak_timer_owned() ||
              !cr_owned() || !nav_cadence_owned() || !nav_player_owned() || !ss_owned() || !pt_owned() ||
              !wr_owned() || !iorder_owned() || !gshadow_owned() || !gplay_owned() || !gturn_owned() ||
-             !corient_owned() || !trr_owned() || !tz_owned() || !gwide_owned() || !view_owned() ||
-             !mt_owned() || !rc_owned() || !wfire_owned() || !motion_order_owned() || !ptrace_owned() ||
-             !sorder_owned() || !cplay_owned() || !erng_owned() || !eev_owned() || !brng_owned() ||
-             !spr_owned() || !ul_owned() || !noct_owned() || !nmesh_owned() || !pmath_owned() ||
-             !spo_owned() || !nrw_owned() || !wai_owned() || !scw_owned() || !navs_owned() || !xrcp_owned() ||
+             !corient_owned() || !tz_owned() || !gwide_owned() || !view_owned() || !mt_owned() ||
+             !rc_owned() || !wfire_owned() || !motion_order_owned() || !ptrace_owned() || !sorder_owned() ||
+             !cplay_owned() || !erng_owned() || !eev_owned() || !brng_owned() || !spr_owned() ||
+             !ul_owned() || !noct_owned() || !nmesh_owned() || !pmath_owned() || !spo_owned() ||
+             !nrw_owned() || !wai_owned() || !scw_owned() || !navs_owned() || !xrcp_owned() ||
              !fpenv_owned() || !pdec_owned() || !pbud_owned() || !ptf_owned() || !bpose_owned() ||
              !sw_owned() || !ll_owned() || !oc_owned() || !po_owned() || !ma_owned() || !br_owned() ||
              !eco_owned() ||
@@ -1437,9 +1419,6 @@ static const char *gate_sites_unowned(void) {
     }
     if (!corient_owned()) {
         return "!corient_owned()";
-    }
-    if (!trr_owned()) {
-        return "!trr_owned()";
     }
     if (!tz_owned()) {
         return "!tz_owned()";
@@ -1688,7 +1667,6 @@ static const char *gate_unowned_detail; /* recorded at stop reason 3 */
 
 /* ---- The stop ---- */
 
-#include "diagnostics/traces/getup_diagnostic_transport.h"
 static void join_jobinit_restore(void); /* session/join/join.h: a version 13 joiner's JobEngine::Init call */
 static void join_bootev_restore(void); /* session/join/join.h: a version 13 joiner's boot event passes */
 static void join_rule_restore(void);
@@ -1708,7 +1686,7 @@ static void finish(unsigned reason) {
     chome_restore();
     sprof_restore(); /* reads only: the sampler ends before anything is restored under it */
     world_record_join(); /* the census record being written (reads the gate's own capture tables only) */
-    int transport_owned = portable_wire_enabled || gd_enabled;
+    int transport_owned = portable_wire_enabled;
     AcquireSRWLockExclusive(&portable_wire_lock);
     if (transport_owned && portable_wire_finish_started) {
         ReleaseSRWLockExclusive(&portable_wire_lock);
@@ -1725,7 +1703,6 @@ static void finish(unsigned reason) {
         InterlockedExchange(&portable_wire_restore_complete, 0);
     }
     rotation_native_stop();
-    pgetup_stop(&getup_ledger);
     registry_creation_stop(); /* Additive evidence admission closes before native active clears. */
     created_stop(); /* No created identity is recorded once STOP has begun. */
     creation_rng_stop(); /* Close admission under the same lock as the first RNG write. */
@@ -1806,15 +1783,11 @@ static void finish(unsigned reason) {
     ReleaseSRWLockExclusive(&portable_wire_lock);
     InterlockedExchange(&world_trace_enabled, 0);
     rotation_native_restore();
-    origin_restore();
-    transition_restore();
     hitn_restore(); /* the call site goes back before the claims' slot ships are released */
     pfire_restore(); /* triggers still ours are cleared */
     patk_restore(); /* the attacked-event decision back to X4's */
     fnot_restore(); /* the faction notices' questions and posts back to X4's */
-    pilot_restore(); /* Before the shared request entry's observer restore. */
-    request_restore();
-    solver_restore();
+    pilot_restore();
     world_safe_position_stop();
     world_position_restore();
     world_find_restore();
@@ -1823,7 +1796,6 @@ static void finish(unsigned reason) {
     world_wait_restore();
     ai_wait_restore(); /* after world_wait_restore: the entry is shared */
     world_queue_restore();
-    player_observer_restore();
     creation_restore();
     spawn_rng_restore(); /* the Generate entry word; the creation trace never owns it at the same time */
     registry_origin_close();
@@ -1884,7 +1856,6 @@ static void finish(unsigned reason) {
     iorder_restore();
     sinit_restore();
     corient_restore();
-    trr_restore();
     tzl_restore(); /* before the zone order: its entries hold no state */
     tz_restore();
     nav_player_restore(); /* the player controller entry first: it counts through the cadence */
@@ -1970,9 +1941,6 @@ static void finish(unsigned reason) {
         stats.restored = 0;
     }
     if (wr_installed) {
-        stats.restored = 0;
-    }
-    if (trr_installed) {
         stats.restored = 0;
     }
     if (tz_installed) {
@@ -2156,7 +2124,7 @@ static void finish(unsigned reason) {
         stats.restored = 0;
     }
     restore_dt();
-    if (!portable_wire_draining && !(gd_enabled && boot_phase == 3)) {
+    if (!portable_wire_draining) {
         close_connection();
     }
     if (transport_owned) {
@@ -2172,10 +2140,6 @@ static void dclk_main_restore(void); /* presentation/render/display_clock.h */
 static void gate_original_once(tick_fn original, void *frame, unsigned char loading) {
     rmid_draw_due(1); /* FrameTick flips the lists: a midstep picture still waiting is drawn first */
     sclock_frame(); /* speech_clock.h: the unpaused clock's start, right before tick 1's frame */
-    if (gd_enabled && boot_phase == 3) {
-        gd_original(original, frame, loading);
-        return;
-    }
     int counted = portable_native_configured && boot_phase == 3, claimed = 0;
     if (counted && portable_wire_enabled) {
         /* Claimed against a stop without a lock held across FrameTick: its Lua callbacks may stop the gate.
@@ -2996,11 +2960,6 @@ static void gate_tick_body(void *frame, unsigned char loading) {
             gate_original_once(original, frame, loading);
             return;
         }
-        if (trr_installed && !trr_check()) {
-            finish(TRR_STOP_REASON);
-            gate_original_once(original, frame, loading);
-            return;
-        }
         if (tz_installed && (check_turn(CHECK_TURN_TZ) || tz_failures) && !tz_check()) {
             finish(TZ_STOP_REASON);
             gate_original_once(original, frame, loading);
@@ -3340,11 +3299,6 @@ static void gate_tick_body(void *frame, unsigned char loading) {
         gate_original_once(original, frame, loading);
         return;
     }
-    if (origin_failed() || getup_failed()) {
-        finish(74);
-        gate_original_once(original, frame, loading);
-        return;
-    }
     if (snapshot_configured &&
         (snapshot_failures || (stats.issued >= join_tick_base() + 4 && snapshot_enrolled != 12))) {
         finish(74);
@@ -3439,16 +3393,6 @@ static void gate_tick_body(void *frame, unsigned char loading) {
     }
     if (!world_trace_bind()) {
         InterlockedIncrement64(&world_trace_early_failures);
-        finish(74);
-        gate_original_once(original, frame, loading);
-        return;
-    }
-    if (!transition_saved_bind()) {
-        finish(74);
-        gate_original_once(original, frame, loading);
-        return;
-    }
-    if (!origin_bind()) {
         finish(74);
         gate_original_once(original, frame, loading);
         return;
@@ -3555,18 +3499,14 @@ static void gate_tick_body(void *frame, unsigned char loading) {
         gate_original_once(original, frame, loading);
         return;
     }
-    /* Wire crypto covers the protocol 3/4 relay path only; the portable and GetUp transports are refused. */
-    if (wcg.armed && (portable_wire_enabled || gd_enabled)) {
+    /* Wire crypto covers the protocol 3/4 relay path only; the portable transport is refused. */
+    if (wcg.armed && portable_wire_enabled) {
         finish(WCG_STOP_INVALID);
         gate_original_once(original, frame, loading);
         return;
     }
     if (portable_wire_enabled) {
         portable_transport_tick(original, frame, loading);
-        return;
-    }
-    if (gd_enabled) {
-        gd_tick(original, frame, loading);
         return;
     }
     pfresh_seal(stats.completed, blob_proposal); /* the step is over, its report not written yet */
@@ -3911,6 +3851,7 @@ static int lua_start(lua_State *L) {
 #include "core/net/lua/adaptive_lua.h"
 #include "core/lua/tick_rate_lua.h" /* gate.tick_dynamic, tick_test_load, tick_dynamic_status, tick_now */
 /* The probe's option mask (tools/dev/native_gate_probe.lua): one bit per module, a whole number < 2^53. */
+#define SOLVER_OPTION (1ULL << 50) /* reserved: the removed solver observer's bit, still checked as before */
 static int boot_option_mask_valid(double options) {
     return isfinite(options) && options >= 0 && options <= 9007199254740991.0 && floor(options) == options &&
            !((uint64_t)options & ~(1125899906842623ULL | SOLVER_OPTION | REGISTRY_MD_BIT | REQUEST_OPTION));
@@ -4082,7 +4023,7 @@ static int lua_boot(lua_State *L) {
 static int lua_load_requested(lua_State *L) {
     int ok = boot_mode && stats.active && boot_phase == 0 && GetCurrentThreadId() == ui_thread;
     if (ok) {
-        ok = getup_extensions_load_ready() && stats.active && boot_phase == 0;
+        ok = stats.active && boot_phase == 0;
     }
     if (ok) {
         boot_phase = 1;
@@ -4132,7 +4073,6 @@ static int lua_index_arg(lua_State *L, int at, uint64_t *index) {
 #include "determinism/physics/lua/contact_orient_lua.h"
 #include "diagnostics/traces/lua/fit_rows_lua.h"
 #include "determinism/physics/lua/constraint_trace_lua.h"
-#include "diagnostics/transitions/lua/transition_rows_lua.h"
 #include "determinism/navigation/lua/tempzone_order_lua.h"
 #include "determinism/random/warp_rng/warp_rng_lua.h"
 #include "determinism/scripts/lua/hazard_check_lua.h"
@@ -5209,9 +5149,6 @@ static int lua_observer_status(lua_State *L) {
 #include "diagnostics/world_trace/world_position/world_position_lua.h"
 #include "diagnostics/world_trace/world_position/lua/world_safe_position_lua.h"
 #include "determinism/random/world/lua/world_position_rng_lua.h"
-#include "diagnostics/transitions/lua/transition_lua.h"
-#include "players/lua/player_origin_lua.h"
-#include "diagnostics/transitions/lua/player_getup_lua.h"
 #include "players/input/pilot_inputs/pilot_inputs_lua.h"
 #include "players/slots/pilot_slots/pilot_slots_lua.h"
 #include "players/slots/lua/pilot_room_attention_lua.h"
@@ -5270,7 +5207,6 @@ static int lua_observer_status(lua_State *L) {
 #include "session/join/lua/join_pctl_lua.h"
 #include "determinism/physics/lua/shield_state_lua.h"
 #include "session/world_hash/world_hash_lua.h"
-#include "players/player.h"
 #include "determinism/random/lua/ship_lua.h"
 #include "determinism/random/lua/actor_all_lua.h"
 #include "determinism/navigation/lua/tempzone_local_lua.h"
@@ -5484,9 +5420,6 @@ GATE_EXPORT int luaopen_x4lan_gate(lua_State *L) {
     METHOD(fit_rows);
     METHOD(fit_row);
     METHOD(fit_status);
-    METHOD(transition_rows);
-    METHOD(transition_rows_status);
-    METHOD(transition_row);
     METHOD(tempzone_order);
     METHOD(tempzone_live);
     METHOD(tempzone_record);
@@ -6091,27 +6024,6 @@ GATE_EXPORT int luaopen_x4lan_gate(lua_State *L) {
     METHOD(world_position_rng_cursor);
     METHOD(world_position_rng_status);
     METHOD(world_position_rng_row);
-    METHOD(player_transition_config);
-    METHOD(player_transition_status);
-    METHOD(player_transition_row);
-    METHOD(player_transition_watch_config);
-    METHOD(player_transition_ticket);
-    METHOD(player_transition_watch);
-    METHOD(player_transition_queue_evidence_config);
-    METHOD(player_transition_queue_evidence_status);
-    METHOD(player_transition_queue_evidence_row);
-    METHOD(player_transition_prebind_config);
-    METHOD(player_transition_prebind_status);
-    METHOD(player_transition_prebind_row);
-    METHOD(player_origin_config);
-    METHOD(player_origin_status);
-    METHOD(player_origin_ticket);
-    METHOD(player_origin_edge);
-    METHOD(player_getup_config);
-    METHOD(player_getup_batch);
-    METHOD(player_getup_state);
-    METHOD(player_getup_status);
-    METHOD(player_getup_diagnostic_status);
     METHOD(portable_config);
     METHOD(portable_ready);
     METHOD(portable_status);
@@ -6123,23 +6035,6 @@ GATE_EXPORT int luaopen_x4lan_gate(lua_State *L) {
     METHOD(portable_rotation_rejection);
     METHOD(portable_transport);
     METHOD(portable_cancel);
-    METHOD(player_controls);
-    METHOD(player_throttle);
-    METHOD(player_observe_enable);
-    METHOD(player_observe);
-    METHOD(player_solver_enable);
-    METHOD(player_solver_event);
-    METHOD(player_request_enable);
-    METHOD(player_request_event);
-    METHOD(player_request_scope);
-    METHOD(player_fire_enable);
-    METHOD(player_trigger);
-    METHOD(player_target);
-    METHOD(player_fire_state);
-    METHOD(player_fire_event);
-    METHOD(player_trigger_cleanup);
-    METHOD(player_launch_enable);
-    METHOD(player_launch_event);
     METHOD(pilot_inputs);
     METHOD(pilot_inputs_status);
     METHOD(pilot_why);

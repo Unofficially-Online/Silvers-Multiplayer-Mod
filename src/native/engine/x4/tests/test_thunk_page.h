@@ -74,7 +74,7 @@ static void test_thunk_native_image(void) {
     invalid.kind = 999;
     assert(!thunk_emit_slot(bounded, &invalid));
     assert(!memcmp(bounded, untouched, sizeof(bounded)));
-    assert(sizeof(thunk_recipes) / sizeof(*thunk_recipes) == 68);
+    assert(sizeof(thunk_recipes) / sizeof(*thunk_recipes) == 67);
     for (unsigned i = 0; i < sizeof(thunk_recipes) / sizeof(*thunk_recipes); i++) {
         const thunk_recipe *r = &thunk_recipes[i];
         assert(r->offset >= end && r->offset + r->size <= 4096 && thunk_slot_ready(r->offset));
@@ -121,9 +121,6 @@ static void test_thunk_native_image(void) {
     /* Independently retained, actual-image emitters agree with the production
      * recipes for the mixed ABI / AL / registered-unwind stubs. */
     unsigned char expected[320] = {0};
-    assert(solver_emit_thunks(expected, expected + 64, X4P(SOLVER_RVA), (void *)solver_dispatch));
-    assert(!memcmp(expected, thunk + 2304, 128));
-    memset(expected, 0, sizeof(expected));
     assert(request_emit_thunks(expected, expected + 32, X4P(REQUEST_RVA), (void *)request_dispatch));
     assert(!memcmp(expected, thunk + 2496, 64));
     memset(expected, 0, sizeof(expected));

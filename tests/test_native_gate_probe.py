@@ -657,9 +657,9 @@ class SnapshotProbeTests(unittest.TestCase):
         self.assertEqual(self.lua.globals().loads,0)
         self.assertTrue(any('hybrid refused armed=1 active=0 why=none' in line for line in self.lua.globals().logs.values()))
 
-    def test_pilot_requires_its_prerequisites_and_an_exclusive_request_entry(self):
+    def test_pilot_requires_its_prerequisites(self):
         cases=['X4LAN_CONFIG.native_gate_serial_pathing=nil','X4LAN_CONFIG.native_gate_world_identities=nil',
-               'X4LAN_CONFIG.native_gate_player_request_observer=true',"X4LAN_CONFIG.native_gate_pilot_source='wire'",
+               "X4LAN_CONFIG.native_gate_pilot_source='wire'",
                "X4LAN_CONFIG.native_gate_pilot_source='keys'",'X4LAN_CONFIG.native_gate_pilot_slots={}',
                "X4LAN_CONFIG.native_gate_pilot_slots={'1','2','3','4','5'}",'X4LAN_CONFIG.native_gate_pilot_inputs=1',
                'X4LAN_CONFIG.native_gate_pilot_suppress_local=false','X4LAN_CONFIG.native_gate_pilot_window={30}']
@@ -1540,38 +1540,6 @@ class SnapshotProbeTests(unittest.TestCase):
             self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
             self.assertEqual(self.lua.globals().loads,0,config)
             self.assertTrue(any('physics trace saved rows refused' in line for line in self.lua.globals().logs.values()),config)
-
-    def test_transition_rows_arm_before_loading_and_drain_every_admitted_tick(self):
-        self.lua.execute('''
-          X4LAN_CONFIG.native_gate_world_identities=true
-          X4LAN_CONFIG.native_gate_transition_rows=true
-          local gate=package.loadlib('gate')();calls=0
-          gate.transition_rows=function(...) assert(select('#',...)==0);calls=calls+1;return 1 end
-          gate.transition_rows_status=function() return 'installed=1 calls=2 rows=1' end
-          rows={'index=0 tick=1 ordinal=1 gate=s:000000000001fd20 class=02c34050 object=s:000000000008bddc flag=1 time=0 now=0 ui=1'}
-          gate.transition_row=function(i) return rows[i+1] end
-        ''')
-        self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
-        self.assertEqual(self.lua.globals().calls,1);self.assertEqual(self.lua.globals().loads,1)
-        self.lua.execute('state.boot_phase=3;state.issued=1;is_menu=false;update();update()')
-        lines=list(self.lua.globals().logs.values())
-        self.assertTrue(any('TRANSITION_ROWS_ARMED' in line for line in lines))
-        self.assertEqual(sum('TRANSITION_ROW index=0 tick=1 ordinal=1 gate=s:000000000001fd20' in line for line in lines),1)
-        self.lua.execute('state.active=0;state.reason=1;update()')
-        self.assertTrue(any('TRANSITION_ROWS_STOP installed=1' in line for line in self.lua.globals().logs.values()))
-        for config in ("X4LAN_CONFIG.native_gate_transition_rows=true",
-                       "X4LAN_CONFIG.native_gate_world_identities=true;X4LAN_CONFIG.native_gate_transition_rows='all'",
-                       "X4LAN_CONFIG.native_gate_world_identities=true;X4LAN_CONFIG.native_gate_transition_rows=true;native=0"):
-            self.setUp()
-            self.lua.execute(config+'''
-              local gate=package.loadlib('gate')()
-              gate.transition_rows=function() return native or 1 end
-              gate.transition_rows_status=function() return 'stage=pins' end
-              gate.transition_row=function() return nil end
-            ''')
-            self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
-            self.assertEqual(self.lua.globals().loads,0)
-            self.assertTrue(any('transition rows refused' in line for line in self.lua.globals().logs.values()),config)
 
     def test_tempzone_order_arms_before_loading_and_logs_status_and_rows_every_admitted_tick(self):
         for value,mode,tsnap in (('true','order',True),("'order'",'order',True),("'observe'",'observe',False)):
@@ -3853,7 +3821,6 @@ class SnapshotProbeTests(unittest.TestCase):
         self.assertTrue(any('NAV_PLAYER tick=1 installed=1 frame=1 rows=0' in line for line in self.lua.globals().logs.values()))
         for config,why in (("X4LAN_CONFIG.native_gate_nav_player=true",'nav player needs native_gate_nav_cadence'),
                            ("X4LAN_CONFIG.native_gate_nav_rng=true;X4LAN_CONFIG.native_gate_nav_cadence='far';X4LAN_CONFIG.native_gate_nav_player=1",'nav player refused'),
-                           ("X4LAN_CONFIG.native_gate_nav_rng=true;X4LAN_CONFIG.native_gate_nav_cadence='far';X4LAN_CONFIG.native_gate_nav_player=true;X4LAN_CONFIG.native_gate_player_observer=true",'nav player refused'),
                            ("X4LAN_CONFIG.native_gate_nav_rng=true;X4LAN_CONFIG.native_gate_nav_cadence='far';X4LAN_CONFIG.native_gate_nav_player=true;native=0",'nav player refused')):
             self.setUp()
             self.lua.execute(config+'''

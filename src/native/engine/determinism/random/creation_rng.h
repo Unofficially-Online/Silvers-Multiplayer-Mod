@@ -80,8 +80,7 @@ static int creation_rng_composition(void) {
            ship_seeded && weapon_seeded && nav_seeded && shape_seeded && bullet_seeded && death_seeded &&
            attention_seeded && gravidar_seeded && interrupt_seeded && !world_wait_started &&
            !world_wait_rng_started && !world_find_started && !world_action_started && !world_values_started &&
-           !player_fire_enabled && !player_weapon_seeded && !transition_started && !origin_started &&
-           !getup_ledger.configured && !rotation_configured;
+           !rotation_configured;
 }
 static void creation_rng_failure_locked(creation_rng_record *r, unsigned error) {
     if (!error) {

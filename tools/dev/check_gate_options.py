@@ -25,7 +25,7 @@ NAMED = {'REQUEST_OPTION': 1 << 52, 'SOLVER_OPTION': 1 << 50, 'REGISTRY_MD_BIT':
 
 def option_bits():
     probe = (ROOT/'tools/dev/native_gate_probe.lua').read_text()
-    block = probe[probe.index('local options=(cfg.native_gate_serial_pathing'):probe.index('if diagnostic then assert(options==')]
+    block = probe[probe.index('local options=(cfg.native_gate_serial_pathing'):probe.index('-- Before start/boot; a reloaded UI repeats the identical configuration.')]
     return [(k, int(v)) for k, v in re.findall(r'cfg\.(native_gate_\w+) and (\d+)', block)]
 
 
@@ -205,7 +205,6 @@ PROBE_REQUIRES_ALL = {
     'native_gate_gravidar_deadlines': (('true',), ('native_gate_world_identities', 'native_gate_gravidar_time_sync')),
     'native_gate_weapon_fire_rng': (('true',), ('native_gate_world_identities',)),
     'native_gate_warp_rng': (('true', 'split', 'observe'), ('native_gate_world_identities',)),
-    'native_gate_transition_rows': (('true',), ('native_gate_world_identities',)),
     'native_gate_tempzone_order': (('true', 'order', 'observe'), ('native_gate_world_identities', 'native_gate_serial_pathing')),
     'native_gate_tempzone_live': (('true',), ('native_gate_tempzone_order',)),
     'native_gate_tempzone_record': (('true',), ('native_gate_tempzone_order', 'native_gate_region_pass')),
@@ -1152,9 +1151,6 @@ def probe_rules(config_text, enabled):
     if re.search(r'X4LAN_CONFIG\.native_gate_nav_player\s*=\s*true\b', config_text):
         if not re.search(r'X4LAN_CONFIG\.native_gate_nav_cadence\s*=\s*(?!false\b|nil\b)\S', config_text):
             failures.append(dict(rule='native_gate_nav_player needs native_gate_nav_cadence', bits=['native_gate_nav_cadence']))
-        if re.search(r'X4LAN_CONFIG\.native_gate_player_observer\s*=\s*true\b', config_text):
-            failures.append(dict(rule='native_gate_nav_player excludes native_gate_player_observer (one owner of PlayerController slot 33)',
-                                 bits=['native_gate_player_observer']))
     if re.search(r'X4LAN_CONFIG\.native_gate_viewpoint_policy\s*=\s*(?!false\b|nil\b)\S', config_text) and \
        not re.search(r'X4LAN_CONFIG\.native_gate_(?:mass_traffic|highway)_camera\s*=\s*(?!false\b|nil\b)\S', config_text):
         failures.append(dict(rule='native_gate_viewpoint_policy needs native_gate_mass_traffic_camera or native_gate_highway_camera',

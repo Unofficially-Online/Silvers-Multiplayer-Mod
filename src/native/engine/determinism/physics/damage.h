@@ -29,7 +29,6 @@ typedef struct {
     int priority;
     uint32_t stack[8];
 } damage_event;
-static void player_damage_observed(const damage_event *event);
 static damage_event damage_events[DAMAGE_EVENTS];
 static unsigned damage_event_count;
 static uint64_t damage_calls, damage_original_word, damage_patched_word;
@@ -93,7 +92,6 @@ static double damage_absorb(void *group, void *victim, double amount, int priori
         }
     }
     double result = damage_observe(original, e, group, victim, amount, priority, time);
-    player_damage_observed(e);
     return result;
 }
 

@@ -28,7 +28,6 @@
 static const unsigned weapon_entries[2] = {WEAPON_ENTRY, 0x2b03e98u};
 static const unsigned weapon_vtables[2] = {X4_RVA_WEAPON_VTABLE, X4_RVA_MISSILE_LAUNCHER_VTABLE};
 typedef void (*weapon_fn)(void *);
-static int player_weapon_observe(weapon_fn original, void *self);
 typedef struct {
     void *object;
     uint64_t id, tick, calls, rng_before, rng_after, spawns;
@@ -143,9 +142,6 @@ static void weapon_move(void *self) {
         }
     }
     if (!s) {
-        if (player_weapon_observe(original, self)) {
-            return;
-        }
         if (stats.active && boot_phase == 3 && GetCurrentThreadId() == ui_thread && actor_all_on()) {
             actor_all_weapon_execute(original, self, actor_all_tls_rng());
         } else {

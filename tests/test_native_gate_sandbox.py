@@ -239,7 +239,7 @@ class SandboxBuilderTests(unittest.TestCase):
 
     def test_overlay_refuses_bases_that_cannot_run_the_sandbox(self):
         cases = {'X4LAN_CONFIG.native_gate_command_test = "coop"\n': 'native_gate_command_test',
-                 'X4LAN_CONFIG.native_gate_player_request_observer = true\n': 'native_gate_player_request_observer'}
+                 'X4LAN_CONFIG.native_gate_docking_state = true\n': 'native_gate_docking_state'}
         with tempfile.TemporaryDirectory() as d:
             for i, (line, key) in enumerate(cases.items()):
                 base = self.make_base(Path(d)/str(i), BASE_CONFIG+line)

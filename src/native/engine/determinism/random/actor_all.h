@@ -22,8 +22,8 @@
  *   actor_all_row(index, ...)       Lua gate.actor_rng_row(): one row per keyed scope that drew
  *   actor_all_status(out, cap)      Lua gate.actor_rng_all_status(): the ACTOR_RNG_ALL row
  * Armed by actor_all_arm() (Lua gate.actor_rng_all(), before the load). Also used by others:
- * actor_all_on, actor_all_tls_rng, actor_all_steps, actor_all_ship_depth, actor_all_ship_watch (no setter since
- * the draw watch was removed) and the path_lean hints (determinism/navigation/path_parallel.h).
+ * actor_all_on, actor_all_tls_rng, actor_all_steps, actor_all_ship_depth and the path_lean hints
+ * (determinism/navigation/path_parallel.h).
  * The Linux gate defines ACTOR_ALL_OWN_PLATFORM and ACTOR_ALL_AGENT_OBJECT.
  * The Lua methods are in determinism/random/lua/actor_all_lua.h. */
 
@@ -292,10 +292,6 @@ static void actor_all_count(unsigned path, unsigned field) {
 
 /* ---- The five scopes: ship, agent, and the steering, navigation and weapon fallbacks ---- */
 
-/* Optional observer of ship scopes (none is set since the draw watch was removed): open=1 once the
- * scope word is set, open=0 before the caller's word is restored (-1 when an
- * exception unwinds the scope); sim thread. */
-static void (*actor_all_ship_watch)(int open, uint64_t id, uint64_t *rng);
 /* Ship Move, sim thread, no fixture match. */
 typedef void (*actor_all_ship_fn)(void *);
 static void actor_all_ship_execute(actor_all_ship_fn original, void *self, uint64_t *rng) {
@@ -319,16 +315,9 @@ static void actor_all_ship_execute(actor_all_ship_fn original, void *self, uint6
             actor_all_key(ACTOR_ALL_SHIP, stats.issued, id, 0, actor_all_ordinal(ACTOR_ALL_SHIP, id), 0), id,
             klass, t0, timed);
     ++actor_all_ship_depth;
-    void (*watch)(int, uint64_t, uint64_t *) = actor_all_ship_watch;
-    if (watch) {
-        watch(1, id, rng);
-    }
     __try {
         original(self);
     } __finally {
-        if (watch) {
-            watch(AbnormalTermination() ? -1 : 0, id, rng);
-        }
         --actor_all_ship_depth;
         actor_all_close(&c, rng);
         if (AbnormalTermination()) {

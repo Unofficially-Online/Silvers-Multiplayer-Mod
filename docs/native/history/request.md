@@ -66,3 +66,11 @@ a step), and a quarter of each pathing thread's agent updates going to the gate'
 `request_admit` taking one global lock exclusively, twice per agent, on all eight pathing threads, only to learn that
 the observer was not installed. With `native_gate_path_lean` (a default) an uninstalled observer admits nothing
 without the lock.
+
+## Observer removed (8 Dec 2026)
+
+The request observer (records, snapshots, scopes, the observe path and request_api.h) was removed with the cut of
+the get-up fixture and the protocol-2 player probe (group 3 of the 8 Dec cut proposal, accepted by the owner).
+What stays: request/entry.h (the patch site, its pins and the test emitter) and the dispatch, which now calls the
+original through the trampoline, as the observer did when it was not armed. Boot option bit 52 is still accepted
+and validated as before. The code is in the history before that commit.

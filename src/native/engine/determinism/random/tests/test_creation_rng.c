@@ -583,7 +583,7 @@ static void configuration_guards(void) {
         CHECK(!creation_rng_configure(manifest, sizeof(manifest) - 1, preimage, sizeof(preimage) - 1));
         CHECK(!creation_rng_count && *(uint64_t *)(tls + 0x318) == caller_word);
     }
-    for (unsigned which = 0; which < 10; which++) {
+    for (unsigned which = 0; which < 5; which++) {
         reset();
         if (which == 0) {
             world_wait_started = 1;
@@ -600,26 +600,9 @@ static void configuration_guards(void) {
         if (which == 4) {
             world_values_started = 1;
         }
-        if (which == 5) {
-            player_fire_enabled = 1;
-        }
-        if (which == 6) {
-            player_weapon_seeded = 1;
-        }
-        if (which == 7) {
-            transition_started = 1;
-        }
-        if (which == 8) {
-            origin_started = 1;
-        }
-        if (which == 9) {
-            getup_ledger.configured = 1;
-        }
         CHECK(!creation_rng_configure(manifest, sizeof(manifest) - 1, preimage, sizeof(preimage) - 1));
         world_wait_started = world_wait_rng_started = world_find_started = world_action_started =
                 world_values_started = 0;
-        player_fire_enabled = player_weapon_seeded = transition_started = origin_started =
-                getup_ledger.configured = 0;
     }
     reset();
     rotation_configured = 1;

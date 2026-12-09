@@ -38,3 +38,9 @@ unwind data stay allocated after restore, because an original that was admitted 
 The trampoline bytes are written into the thunk page at startup in every session, whether the observer is used or
 not, so that a disabled observer adds no startup pin of its own. The world hash accepts the transfer's entry in
 either form, original or our exact jump (core/gate.c `world_nav_live_prefixes`).
+
+## Removed (8 Dec 2026)
+
+The module, its Lua methods, switches, tests and tools were removed with the cut of the get-up fixture and the
+protocol-2 player probe (group 3 of the 8 Dec cut proposal, accepted by the owner). Its stop reason number, if it
+had one, stays reserved. The code is in the history before that commit.

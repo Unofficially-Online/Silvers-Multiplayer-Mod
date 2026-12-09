@@ -272,9 +272,9 @@ class CreationTraceTests(unittest.TestCase):
                 lua=LuaRuntime(unpack_returned_tuples=True);lua.execute((ROOT/'tools/dev/native_creation_trace.lua').read_text())
                 lua.globals().failure=failure
                 lua.execute('''logs={};stops=0;native_owned=true;armed=true;done=false;stopped=false
-                  ticklog={flush=function() end,notice=function() end,try=function(fn,...) return pcall(fn,...) end};pilot_view={}
+                  ticklog={flush=function() end,notice=function() end,try=function(fn,...) return pcall(fn,...) end};pilot_view={hits=true}
                   log=function(s)logs[#logs+1]=s end
-                  cfg={native_gate_creation_trace_schema=1,native_gate_construction_test=true,native_gate_registry_md_trace=true,native_gate_player_observer=true}
+                  cfg={native_gate_creation_trace_schema=1,native_gate_construction_test=true,native_gate_registry_md_trace=true}
                   gate={poll=function()return {creation_trace_schema=1,active=stopped and 0 or 1,restored=stopped and 1 or 0,issued=5}end,
                     creation_trace_config=function()return 1 end,
                     stop=function()stopped=true;stops=stops+1;return 1 end,
@@ -284,7 +284,7 @@ class CreationTraceTests(unittest.TestCase):
                       return 'schema=1 index='..i..' part='..p..' complete=1 x=0'
                     end}
                   creation_trace=X4LAN_NATIVE_CREATION_TRACE.new(gate,cfg,log)
-                  X4LAN_NATIVE_PLAYER_TRACE=function()log('OTHER_DRAIN')end
+                  gate.hit_claims_status=function()log('OTHER_DRAIN');return 'ok' end
                   frame=function()if done then return end;creation_trace(false);error('original action failed')end
                   SetScript=function(name,handler)assert(name=='onUpdate');callback=handler end
                 ''')

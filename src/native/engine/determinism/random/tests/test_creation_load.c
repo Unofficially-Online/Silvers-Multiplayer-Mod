@@ -75,7 +75,6 @@ static void creation_load_lua(void) {
 static void creation_load_reset(unsigned registry, unsigned ack_mode) {
     CHECK(registry <= 1 && (ack_mode == 1 || ack_mode == 2));
     rc_clear();
-    player_fire_enabled = 0;
     reset_before_activity();
     creation_rng_started = 0;
     creation_rng_acks = 0;
@@ -314,9 +313,6 @@ static void creation_load_mutation(unsigned which) {
         case 49:
             flight_seeded = 0;
             break;
-        case 50:
-            player_fire_enabled = 1;
-            break;
         case 51:
             registry_creation_sequence = 1;
             break;
@@ -367,7 +363,8 @@ static void creation_load_mutations(void) {
     for (unsigned registry = 0; registry <= 1; registry++) {
         for (unsigned stage = 0; stage <= (registry ? 1u : 0u); stage++) {
             for (unsigned which = 1; which <= 64; which++) {
-                if (!registry && ((which >= 51 && which <= 60) || which == 64)) {
+                if (which == 50 ||
+                    (!registry && ((which >= 51 && which <= 60) || which == 64))) { /* 50: removed probe */
                     continue;
                 }
                 if (stage && which == 64) {

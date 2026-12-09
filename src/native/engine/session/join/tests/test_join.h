@@ -2843,12 +2843,6 @@ static void test_join_config_refused(void) {
     InterlockedExchange(&world_trace_early, 1);
     assert(join_config_refused(&t, why, sizeof(why)) && !strcmp(why, "boot_bind:world_trace"));
     InterlockedExchange(&world_trace_early, 0);
-    origin_started = 1;
-    assert(join_config_refused(&t, why, sizeof(why)) && !strcmp(why, "boot_bind:origin"));
-    origin_started = 0;
-    transition_saved_count = 1;
-    assert(join_config_refused(&t, why, sizeof(why)) && !strcmp(why, "boot_bind:transition"));
-    transition_saved_count = 0;
     snapshot_configured = 0;
     memset(snapshot_actors, 0, sizeof(snapshot_actors));
     puts("hot join configuration: the fixture's saved IDs against the package (unmapped, a created identity, a session before tick 4), "

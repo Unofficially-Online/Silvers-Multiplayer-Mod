@@ -6,9 +6,7 @@
 
 /* Entry points (any caller runs on the UI thread, at arm time):
  *   thunk_page_rx(page)                  core/gate.c make_thunk_using and the checks: the page is ours and RX
- *   thunk_bytes_match(offset, bytes, n)  a slot holds these bytes: x4/thunk_emit.h, core/gate.c,
- *                                        players/player_origin_native.h,
- *                                        diagnostics/transitions/transition_hooks.h
+ *   thunk_bytes_match(offset, bytes, n)  a slot holds these bytes: x4/thunk_emit.h, core/gate.c
  *   thunk_slot_ready(offset)             declared here, defined in x4/thunk_emit.h: a slot holds its recipe
  * No switches. The page pointer is core/gate.c's `thunk`. */
 

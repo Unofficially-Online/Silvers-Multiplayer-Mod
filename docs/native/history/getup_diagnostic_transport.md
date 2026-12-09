@@ -30,3 +30,9 @@ The same day local get-up permits were refused once the spline observer lost own
 
 The gate moved to N clients and input wire 3 the next day. The transport still requires the two-client wire 2 and
 the fixture's exact boot options, and its tools have not changed since 28 Oct.
+
+## Removed (8 Dec 2026)
+
+The module, its Lua methods, switches, tests and tools were removed with the cut of the get-up fixture and the
+protocol-2 player probe (group 3 of the 8 Dec cut proposal, accepted by the owner). Its stop reason number, if it
+had one, stays reserved. The code is in the history before that commit.

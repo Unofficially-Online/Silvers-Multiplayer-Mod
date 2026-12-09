@@ -34,3 +34,9 @@ never used as an X4 context.
 
 ## 2026-12-02: both X4 builds
 Addresses map through the build table to the hotfix build.
+
+## Removed (8 Dec 2026)
+
+The module, its Lua methods, switches, tests and tools were removed with the cut of the get-up fixture and the
+protocol-2 player probe (group 3 of the 8 Dec cut proposal, accepted by the owner). Its stop reason number, if it
+had one, stays reserved. The code is in the history before that commit.

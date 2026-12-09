@@ -383,9 +383,9 @@ Core (core/gate.c; the Linux gate uses the same numbers where ported):
   61/62 gravidar          64 gravidar registration
   65/66 damage            67/68 interrupt
   69/70 contact           71/72 world identity
-  74 snapshot / world trace / origin / get-up      75 registry MD / origin / creation
+  74 snapshot / world trace (origin, get-up removed) 75 registry MD / origin / creation
   76 portable transport   77 receive timeout option
-  78 portable wire / get-up diagnostic transport    79 path determinism
+  78 portable wire (get-up transport removed)       79 path determinism
   80 event order          81 job RNG (removed, reserved)
   82 script RNG           83 gravidar keys / time
   84 AI schedule          85 travel
@@ -430,7 +430,7 @@ Modules (define, owner):
   142 PT_STOP_REASON            players/player_timer.h
   143 WR_STOP_REASON            determinism/random/warp_rng.h
   144 TZ_STOP_REASON            determinism/navigation/tempzone_order.h
-  145 TRR_STOP_REASON           diagnostics/transitions/transition_rows.h (was 144, shared with the tempzone order)
+  145 TRR_STOP_REASON           diagnostics/transitions/transition_rows.h (removed in the 8 Dec cut; number reserved) (was 144, shared with the tempzone order)
   146 WX_STOP_REASON            linux/gate_warp_exit.h (native_gate_warp_exit, Linux gate only: the gate exit sum in the
                                 Windows order; whys entry_changed, block_changed)
   147 UDV_STOP_REASON           session/userdata.h (native_gate_userdata_view, a default: the profile userdata as one

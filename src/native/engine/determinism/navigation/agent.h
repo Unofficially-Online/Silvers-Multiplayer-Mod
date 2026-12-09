@@ -102,10 +102,7 @@ static void agent_execute(agent_fn original, agent_sample *s, unsigned actor, ui
             *rng = actor_seed(0x4147454e545f524eULL, stats.issued, actor, 0, s->calls, 0);
         }
         s->rng_before = rng ? *rng : 0;
-        request_agent_scope observed;
-        request_agent_begin(&observed, actor, self);
         original(self, commands, dt, time, agent_full ? 0 : cheap);
-        request_agent_end(&observed);
         s->rng_after = rng ? *rng : 0;
     } __finally {
         DWORD error = GetLastError();
@@ -150,9 +147,6 @@ static void agent_update_body(void *self, void *commands, float dt, double time,
         }
     }
     if (!s) {
-        /* An unregistered nested Agent shadows a registered parent's input provenance. */
-        request_agent_scope excluded;
-        request_agent_begin(&excluded, 0, self);
         world_trace_event *event = world_trace_begin(WT_AGENT, self, NULL, dt, time, cheap, 0);
         if (stats.active && boot_phase == 3 && actor_all_on()) {
             actor_all_agent_execute(original, self, commands, dt, time, cheap, actor_all_tls_rng());
@@ -160,7 +154,6 @@ static void agent_update_body(void *self, void *commands, float dt, double time,
             original(self, commands, dt, time, cheap);
         }
         world_trace_end(event);
-        request_agent_end(&excluded);
         return;
     }
     if (s->tick != stats.issued) {

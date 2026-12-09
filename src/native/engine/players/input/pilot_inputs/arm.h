@@ -94,8 +94,7 @@ static int pilot_arm(const char *manifest, unsigned source, unsigned delay, uint
     }
     if (!stats.active || !boot_mode || boot_phase || stats.issued || GetCurrentThreadId() != ui_thread ||
         !thunk || !path_installed || !(path_options & 1) || !world_identity_installed ||
-        (boot_options & REQUEST_OPTION) || request_installed ||
-        InterlockedCompareExchange(&pilot_entry_owner, 0, 0)) {
+        (boot_options & REQUEST_OPTION) || InterlockedCompareExchange(&pilot_entry_owner, 0, 0)) {
         return 0;
     }
     memset(pilot_slots, 0, sizeof(pilot_slots));

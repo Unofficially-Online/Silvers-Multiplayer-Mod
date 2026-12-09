@@ -1,4 +1,4 @@
-/* Request observer, part: the tests' thunk emitter, the observer's install and restore, the pins. */
+/* Request entry, part: the tests' thunk emitter and the pins of the pilot inputs' install. */
 
 /* ---- Test emitter ---- */
 
@@ -22,57 +22,22 @@ static __attribute__((unused)) int request_emit_thunks(unsigned char *trampoline
     return 1;
 }
 
-/* ---- Observer install and restore ---- */
+/* ---- The six call sites (the pilot inputs' product path) ---- */
 
-static void request_restore(void) {
-    AcquireSRWLockExclusive(&request_admission_lock);
-    request_closing = 1;
-    if (request_open > request_restore_open) {
-        request_restore_open = request_open;
-        InterlockedIncrement(&request_failures);
-    }
-    if (request_installed) {
-        request_restored = request_swap(request_patched_word, request_original_word);
-        if (request_restored) {
-            request_installed = 0;
+/* A Steering step's request: group 0 angular, 1 linear; axis 0..2. 0 for any other caller. */
+static int request_site(uintptr_t caller, unsigned *group, unsigned *axis) {
+    static const uintptr_t sites[] = {0xec91cc, 0xec91ee, 0xec9210, 0xec9230, 0xec9252, 0xec9274};
+    for (unsigned i = 0; i < 6; i++) {
+        if (caller == sites[i]) {
+            *group = i / 3;
+            *axis = i % 3;
+            return 1;
         }
     }
-    ReleaseSRWLockExclusive(&request_admission_lock);
-}
-static int request_pins(void);
-/* At tick 1 on the UI thread, with the solver, Agent, flight and path modules installed. */
-static int request_install(void) {
-    if (!(boot_options & REQUEST_OPTION) || !boot_mode || !stats.active || stats.issued != 1 ||
-        boot_phase != 3 || !solver_installed || !agent_installed || !flight_installed || !path_installed ||
-        !(path_options & 1) || request_enabled_tick || GetCurrentThreadId() != ui_thread ||
-        InterlockedCompareExchange(&pilot_entry_owner, 0, 0) || !request_pins()) {
-        return 0;
-    }
-    intptr_t distance = (intptr_t)(thunk + REQUEST_DISPATCH) - (intptr_t)(X4P(REQUEST_RVA) + 5);
-    if (distance < INT32_MIN || distance > INT32_MAX) {
-        return 0;
-    }
-    if (!thunk_slot_ready(2496)) {
-        return 0;
-    }
-    memcpy(&request_original_word, X4P(REQUEST_RVA), 8);
-    request_patched_word = request_original_word;
-    unsigned char *p = (unsigned char *)&request_patched_word;
-    p[0] = 0xe9;
-    int32_t rel = (int32_t)distance;
-    memcpy(p + 1, &rel, 4);
-    if (!request_swap(request_original_word, request_patched_word)) {
-        return 0;
-    }
-    AcquireSRWLockExclusive(&request_admission_lock);
-    request_installed = 1;
-    request_closing = 0;
-    request_enabled_tick = stats.issued;
-    ReleaseSRWLockExclusive(&request_admission_lock);
-    return 1;
+    return 0;
 }
 
-/* ---- Pins (both the observer's and the pilot inputs' install) ---- */
+/* ---- Pins (the pilot inputs' install) ---- */
 
 static int tsnap_unpatched_hash(unsigned rva, ULONG length, const char *expected);
 static int request_pins(void) {

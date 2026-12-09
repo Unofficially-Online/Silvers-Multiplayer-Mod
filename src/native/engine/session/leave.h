@@ -118,8 +118,7 @@ static int leave_due(void) {
 /* finish() (any thread, the gate still active) and the shutdown's wait (main thread): once per process.
  * NGLEAVE|1|<token>|<slot>|<reason>, LEAVE_COPIES times. */
 static void leave_tell(unsigned reason) {
-    if (!leave_playing() || portable_wire_enabled || gd_enabled || wire_version < 3 ||
-        connection == INVALID_SOCKET) {
+    if (!leave_playing() || portable_wire_enabled || wire_version < 3 || connection == INVALID_SOCKET) {
         return;
     }
     if (gate_wire_sealed() && GetCurrentThreadId() != main_thread) {
@@ -141,8 +140,7 @@ static void leave_tell(unsigned reason) {
  * past its stall drop. The unsealed wire only, and never once the gate left. 1 sent. */
 static volatile LONG64 leave_busy_sent;
 static int leave_busy_tell(uint64_t tick, uint64_t ms) {
-    if (!leave_playing() || portable_wire_enabled || gd_enabled || wire_version < 3 ||
-        connection == INVALID_SOCKET) {
+    if (!leave_playing() || portable_wire_enabled || wire_version < 3 || connection == INVALID_SOCKET) {
         return 0;
     }
     if (gate_wire_sealed() || InterlockedCompareExchange(&leave_told, 0, 0)) {

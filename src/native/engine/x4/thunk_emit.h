@@ -8,7 +8,7 @@
  *   thunk_prepare_page(page)         core/gate.c make_thunk_using: once at the gate's start, before RX
  *   thunk_slot_ready(offset)         every hook's installer, at arm: the slot holds its recipe's bytes
  *   thunk_emit_slot, thunk_recipe_at tests (x4/tests/test_thunk_page.h and the modules' own tests)
- * No switches. Slots 2752..2975 are written by their own modules: world wait, transition, player origin. */
+ * No switches. Slots 2752..2815 are written by the world wait; 2816..2975 belonged to removed modules. */
 
 /* ---- Recipe table ---- */
 
@@ -83,7 +83,6 @@ static const thunk_recipe thunk_recipes[] = {
     {2016,16,THUNK_JUMP,0,0,0,(void*)script_rng_md_check,{0}},
     {2032,16,THUNK_JUMP,0,0,0,(void*)boot_hold_move,{0}},
     {2048,256,THUNK_PAIR,CONTACT_PROPERTIES_ENTRY,5,32,(void*)contact_properties_update,{0x48,0x89,0x5c,0x24,0x08}},
-    {2304,128,THUNK_UNWIND_PAIR,SOLVER_RVA,6,64,(void*)solver_dispatch,{0x40,0x53,0x48,0x83,0xec,0x60}},
     {2432,64,THUNK_PAIR,REGISTRY_MD_RVA,5,32,(void*)registry_md_record,{0x48,0x89,0x5c,0x24,0x08}},
     {2496,64,THUNK_PAIR,REQUEST_RVA,5,32,(void*)request_dispatch,{0x48,0x89,0x5c,0x24,0x08}},
     {2560,64,THUNK_PAIR,0xeacd40,5,32,(void*)world_queue_enqueue,{0x48,0x89,0x5c,0x24,0x10}},
@@ -270,16 +269,6 @@ static int thunk_prepare_page(unsigned char *page) {
     }
 #ifdef WORLD_WAIT_ENTRY
     world_wait_prepare_thunk(page); /* Separately owned 2752..2815. */
-#endif
-#ifdef TRANSITION_TRANSFER
-    if (!transition_emit_page(page)) {
-        return 0; /* Separately owned 2816..2943. */
-    }
-#endif
-#ifdef PORIGIN_STUB
-    if (!origin_emit_page(page)) {
-        return 0; /* Separately owned 2944..2975. */
-    }
 #endif
     return 1;
 }

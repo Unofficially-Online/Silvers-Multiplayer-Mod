@@ -27,3 +27,9 @@ the explicit transfer, publication and enqueue records.
 The tickets are private to the saved watch. They never create raw world queue rows and never change the world
 queue's coverage or which of its errors are accepted. Commands of other classes count as `queue_other`, unknown
 recipients as `queue_unknown`, and a call on an imported ship before the bind as `prebind`.
+
+## Removed (8 Dec 2026)
+
+The module, its Lua methods, switches, tests and tools were removed with the cut of the get-up fixture and the
+protocol-2 player probe (group 3 of the 8 Dec cut proposal, accepted by the owner). Its stop reason number, if it
+had one, stays reserved. The code is in the history before that commit.

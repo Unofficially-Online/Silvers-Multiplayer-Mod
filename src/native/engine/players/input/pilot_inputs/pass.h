@@ -195,7 +195,7 @@ static int pilot_install(void) {
     if (pilot_installed) {
         return 1;
     }
-    if (!pilot_armed || !stats.active || request_installed || (boot_options & REQUEST_OPTION) || !thunk ||
+    if (!pilot_armed || !stats.active || (boot_options & REQUEST_OPTION) || !thunk ||
         GetCurrentThreadId() != ui_thread || !request_pins() || !pilot_pins() ||
         (pilot_suppress && !pilot_suppress_pins()) || !thunk_slot_ready(REQUEST_TRAMPOLINE)) {
         return 0;

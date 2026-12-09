@@ -4,7 +4,6 @@
 // Subfolders.
 pub mod census;
 pub mod traces;
-pub mod transitions;
 pub mod watches;
 pub mod world_trace;
 

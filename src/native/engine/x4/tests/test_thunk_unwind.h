@@ -282,7 +282,7 @@ static int test_tu_install(unsigned which) {
         case 2:
             return damage_install();
         default:
-            return solver_install();
+            return 0; /* 3: the removed solver observer's slot 2304 has no installer */
     }
 }
 static void test_tu_restore(unsigned which) {
@@ -297,7 +297,6 @@ static void test_tu_restore(unsigned which) {
             damage_restore();
             break;
         default:
-            solver_restore();
             break;
     }
 }
@@ -321,7 +320,7 @@ static void test_tu_native_image(void) {
     unsigned char frozen[4096];
     memcpy(frozen, thunk, 4096);
     test_tu_add_calls = 0;
-    for (unsigned i = 0; i < 4; i++) {
+    for (unsigned i = 0; i < 3; i++) { /* 3 (2304): the removed solver observer's slot has no thunk recipe */
         const thunk_unwind_recipe *u = &thunk_unwind_recipes[i];
         const thunk_recipe *r = thunk_recipe_at(u->offset);
         DWORD64 base = 0;
@@ -361,14 +360,13 @@ static void test_tu_native_image(void) {
     assert(VirtualFree(other, 0, MEM_RELEASE));
     thunk = base;
     assert(!thunk_unwind_prepare(0) && !thunk_unwind_prepare_using(320, NULL));
-    assert(!stats.active && !boot_mode && !solver_installed && !params_installed && !attention_installed &&
-           !damage_installed);
+    assert(!stats.active && !boot_mode && !params_installed && !attention_installed && !damage_installed);
     boot_mode = 1;
     stats.active = 1;
     stats.issued = 1;
     boot_phase = 3;
     ui_thread = GetCurrentThreadId();
-    player_observer_enabled_tick = flight_installed = path_installed = 1;
+    flight_installed = path_installed = 1;
     path_options = 1;
     boot_options = SOLVER_OPTION | 1;
     X4P(ATTENTION_ENTRY + 187)[0] ^= 1;
@@ -378,6 +376,9 @@ static void test_tu_native_image(void) {
     test_tu_release = CreateEventW(NULL, TRUE, FALSE, NULL);
     assert(test_tu_entered && test_tu_release);
     for (unsigned i = 0; i < 4; i++) {
+        if (i == 3) {
+            continue; /* 2304: the removed solver observer's slot */
+        }
         const thunk_unwind_recipe *u = &thunk_unwind_recipes[i];
         const thunk_recipe *r = thunk_recipe_at(u->offset);
         unsigned char original[64];
@@ -409,10 +410,8 @@ static void test_tu_native_image(void) {
             memcpy(&params_patched_word, X4P(r->entry), 16);
         } else if (i == 1) {
             memcpy(&attention_patched_word, X4P(r->entry), 8);
-        } else if (i == 2) {
-            memcpy(&damage_patched_word, X4P(r->entry), 8);
         } else {
-            memcpy(&solver_patched_word, X4P(r->entry), 8);
+            memcpy(&damage_patched_word, X4P(r->entry), 8);
         }
         test_tu_which = i;
         test_tu_calls = 0;
@@ -431,7 +430,7 @@ static void test_tu_native_image(void) {
         assert(VirtualProtect(X4P(r->entry) + r->prefix_size, 64, old, &ignored));
         test_tu_unwind_offsets(i);
     }
-    assert(params_restored && attention_restored && damage_restored && solver_restored);
+    assert(params_restored && attention_restored && damage_restored);
     CloseHandle(test_tu_entered);
     CloseHandle(test_tu_release);
     assert(!params_swap(params_original_word ^ 1, params_patched_word) && thunk_unwind_prepare(320));
@@ -441,23 +440,20 @@ static void test_tu_native_image(void) {
     attention_restored = 0;
     damage_original_word = damage_patched_word = 0;
     damage_restored = 0;
-    solver_original_word = solver_patched_word = 0;
-    solver_restored = 0;
-    solver_enabled_tick = 0;
     boot_mode = 0;
     stats.active = 0;
     stats.issued = 0;
     boot_phase = 0;
     ui_thread = 0;
-    player_observer_enabled_tick = flight_installed = path_installed = 0;
+    flight_installed = path_installed = 0;
     path_options = 0;
     boot_options = 0;
     /* Test allocations alone are retired, after every worker has returned. */
-    for (unsigned i = 0; i < 4; i++) {
+    for (unsigned i = 0; i < 3; i++) { /* 3 (2304) is never registered now */
         assert(RtlDeleteFunctionTable(&thunk_unwind_functions[i]));
         thunk_unwind_bases[i] = 0;
     }
     assert(VirtualFree(thunk, 0, MEM_RELEASE));
     thunk = prior;
-    puts("four prefix-only unwind records: instruction progress, MOV/JMP, exact ABI, registration/tamper/base guards and STOP with open originals verified");
+    puts("three prefix-only unwind records: instruction progress, MOV/JMP, exact ABI, registration/tamper/base guards and STOP with open originals verified");
 }

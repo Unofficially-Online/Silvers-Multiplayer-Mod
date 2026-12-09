@@ -23,7 +23,7 @@
  *   world_queue_tls()                     X4's block of this thread: here, world_action.h, world_values.h,
  *                                         world_position/
  *   world_queue_model_pins(), the observer pointers
- *                                         diagnostics/transitions/transition_hooks.h, when it arms */
+ *                                         nobody since the 8 Dec cut (the transition observer's) */
 
 /* Switches and status (session defaults: tools/dev/native_gate_defaults.lua).
  *   native_gate_world_queue_trace   diagnostic, off; needs native_gate_world_trace_early
@@ -78,7 +78,7 @@ typedef struct {
     unsigned char payload[WORLD_TRACE_COMMAND_BYTES];
 } world_queue_event;
 
-/* ---- Observers (set once by diagnostics/transitions/transition_hooks.h) ---- */
+/* ---- Observers (set by the transition observer, removed in the 8 Dec cut: now always NULL) ---- */
 
 /* Get a copy of an event on the stack, never a ledger entry or an order to keep. */
 static void *(*world_queue_model_begin)(const world_queue_event *, void *);

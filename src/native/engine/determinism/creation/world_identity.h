@@ -484,8 +484,6 @@ static unsigned char world_identity_observe(world_identity_fn original, void *ob
         snapshot_import_capture(object, runtime, saved);
         world_trace_import_capture(object, runtime, saved);
         portable_import_capture(object, runtime, saved);
-        transition_import_capture(object, runtime, saved);
-        origin_import_capture(object, runtime, saved);
     }
     return result;
 }

@@ -31,8 +31,6 @@
 #define BULLET_MOVE X4_RVA_BULLET_MOVE
 static const unsigned bullet_entries[2] = {0x2b67d90u, 0x2c43fd8u};
 typedef void **(*bullet_create_fn)(void *, void **, uintptr_t, uintptr_t);
-static void player_bullet_created(void *object);
-static int player_bullet_observe(weapon_fn original, void *self);
 /* Hit-test cadence counters (determinism/physics/bullet_cadence.h); inert unless armed. */
 typedef struct {
     double now, next, last;
@@ -137,7 +135,6 @@ static void **bullet_create(void *zone, void **out, uintptr_t macro, uintptr_t f
             }
         } else {
             ++bullet_outside;
-            player_bullet_created(*result);
         }
     }
     return result;
@@ -197,9 +194,7 @@ static void bullet_move(void *self) {
     bullet_cadence_enter(self, &cadence);
     if (!s || !read_local((unsigned char *)self + 8, &id, 8) || s->id != id) {
         ++bullet_unknown;
-        if (!player_bullet_observe(original, self)) {
-            original(self);
-        }
+        original(self);
         bullet_cadence_leave(self, &cadence, 1);
         return;
     }

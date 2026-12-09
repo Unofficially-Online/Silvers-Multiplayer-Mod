@@ -10,7 +10,7 @@
  *   world_trace_import_capture(o, id, saved)  determinism/creation/world_identity.h: each imported object
  *   world_trace_bind()                        the first admitted frame, main thread: bind, else stop 74
  *   world_trace_boundary(kind)                around the pathing join of each step: a snapshot, else stop 74
- *   world_trace_import_lock, _imports         read by diagnostics/transitions/transition.h, world_queue.h */
+ *   world_trace_import_lock, _imports         read by world_queue.h */
 
 /* Switches and status (session defaults: tools/dev/native_gate_defaults.lua).
  *   native_gate_world_trace_early   diagnostic, off: the watch list is native_gate_world_hash_watch

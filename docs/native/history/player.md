@@ -28,3 +28,9 @@ takes the controller, an action id and a value; the trigger handler (`0x7e8ef0`)
   per admitted tick, and released by the cleanup call before the probe ends.
 - player_rng was a separate experiment: it seeds the thread RNG word around one gun call, keyed by tick, ship, gun
   and call count, and restores the caller's word after it. Bullet movement stays native.
+
+## Removed (8 Dec 2026)
+
+The module, its Lua methods, switches, tests and tools were removed with the cut of the get-up fixture and the
+protocol-2 player probe (group 3 of the 8 Dec cut proposal, accepted by the owner). Its stop reason number, if it
+had one, stays reserved. The code is in the history before that commit.

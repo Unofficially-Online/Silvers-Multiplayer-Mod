@@ -251,7 +251,7 @@ class NavPlayerOptionTests(unittest.TestCase):
     def failures(self, text):
         return [f['rule'] for f in module.check(text)[1] if 'nav_player' in f['rule']]
 
-    def test_needs_the_nav_module_cadence_snapshot_and_no_player_observer(self):
+    def test_needs_the_nav_module_cadence_and_snapshot(self):
         ok = BASE+self.NAV+'X4LAN_CONFIG.native_gate_nav_player = true\n'
         self.assertEqual(self.failures(ok), [])
         self.assertEqual(self.failures(ok+'X4LAN_CONFIG.native_gate_nav_probe_init = true\n'), [])
@@ -259,7 +259,6 @@ class NavPlayerOptionTests(unittest.TestCase):
         self.assertEqual(len(self.failures(BASE+'X4LAN_CONFIG.native_gate_nav_rng = true\nX4LAN_CONFIG.native_gate_nav_player = true\n')), 1)
         self.assertEqual(len(self.failures(self.NAV+'X4LAN_CONFIG.native_gate_nav_player = true\n')), 1)
         self.assertEqual(len(self.failures(BASE+self.NAV+'X4LAN_CONFIG.native_gate_nav_player = \'on\'\n')), 1)
-        self.assertEqual(len(self.failures(ok+'X4LAN_CONFIG.native_gate_player_observer = true\n')), 1)
         self.assertEqual(self.failures(BASE+self.NAV+'X4LAN_CONFIG.native_gate_nav_player = false\n'), [])
 
 
@@ -697,18 +696,6 @@ class WarpRngOptionTests(unittest.TestCase):
         self.assertEqual(len(self.failures(BASE+'X4LAN_CONFIG.native_gate_warp_rng = true\n')), 1)
         self.assertEqual(len(self.failures(BASE+ids+"X4LAN_CONFIG.native_gate_warp_rng = 'key'\n")), 1)
         self.assertEqual(self.failures(BASE+'X4LAN_CONFIG.native_gate_warp_rng = false\n'), [])
-
-
-class TransitionRowsOptionTests(unittest.TestCase):
-    def failures(self, text):
-        return [f['rule'] for f in module.check(text)[1] if 'transition_rows' in f['rule']]
-
-    def test_true_needs_the_world_identities_and_snapshot(self):
-        ids = 'X4LAN_CONFIG.native_gate_world_identities = true\n'
-        self.assertEqual(self.failures(BASE+ids+'X4LAN_CONFIG.native_gate_transition_rows = true\n'), [])
-        self.assertEqual(len(self.failures(BASE+'X4LAN_CONFIG.native_gate_transition_rows = true\n')), 1)
-        self.assertEqual(len(self.failures(BASE+ids+"X4LAN_CONFIG.native_gate_transition_rows = 'all'\n")), 1)
-        self.assertEqual(self.failures(BASE+'X4LAN_CONFIG.native_gate_transition_rows = false\n'), [])
 
 
 class GravidarPostsOptionTests(unittest.TestCase):

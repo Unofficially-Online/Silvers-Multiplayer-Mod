@@ -215,8 +215,6 @@ def build(args, p):
                               str(source/'determinism/random/world/tests/test_world_position_rng_frame.S'),'-lbcrypt','-lws2_32','-o',str(out/'test_world_position_rng.exe')],check=True)
         compile_(common+['-DNDEBUG',str(source/'diagnostics/world_trace/world_position/tests/test_world_safe_position.c'),str(source/'diagnostics/world_trace/world_position/tests/test_world_position_frame.S'),
                               str(source/'diagnostics/world_trace/world_position/tests/test_world_safe_position_frame.S'),'-lbcrypt','-lws2_32','-o',str(out/'test_world_safe_position.exe')],check=True)
-        compile_(common+[str(source/'diagnostics/transitions/tests/test_transition.c'), '-lbcrypt', '-lws2_32',
-                              '-o', str(out/'test_transition.exe')], check=True)
         compile_(common+[str(source/'determinism/random/tests/test_creation_forward.c'),
                               '-o', str(out/'test_creation_forward.exe')], check=True)
         compile_(common+['-shared', str(source/'determinism/random/tests/test_creation_rng.c'), '-lbcrypt', '-lws2_32',
@@ -227,14 +225,6 @@ def build(args, p):
                               '-o',str(out/'test_creation_load.dll')],check=True)
         compile_(common+[str(source/'determinism/random/tests/test_actor_unwind.c'), '-lbcrypt', '-lws2_32',
                               '-o', str(out/'test_actor_unwind.exe')], check=True)
-        compile_(common+[str(source/'players/tests/test_player_origin.c'),
-                              '-o', str(out/'test_player_origin.exe')], check=True)
-        compile_(common+[str(source/'diagnostics/transitions/tests/test_player_getup.c'),
-                              '-o', str(out/'test_player_getup.exe')], check=True)
-        compile_(common+[str(source/'diagnostics/transitions/tests/test_getup_diagnostic_wire.c'),
-                              '-o', str(out/'test_getup_diagnostic_wire.exe')], check=True)
-        compile_(common+[str(source/'diagnostics/traces/tests/test_getup_diagnostic_transport.c'), '-lbcrypt', '-lws2_32',
-                              '-o', str(out/'test_getup_diagnostic_transport.exe')], check=True)
         compile_(common+[str(source/'core/net/tests/test_portable_wire.c'),
                               '-o', str(out/'test_portable_wire.exe')], check=True)
         portable = source/'core/net/tests/test_portable_windows.c'
@@ -288,11 +278,6 @@ def build(args, p):
             export=out/'safe-position-owned-export.log'
             run([str(out/'test_world_safe_position.exe'),str(args.native_image.resolve()),str(export)],check=True)
             run([sys.executable,str(ROOT/'tools/dev/check_native_world_safe_position.py'),str(export)],check=True)
-        transition_env=dict(os.environ,X4LAN_TRANSITION_QUEUE_DIAG_TEST_LOG=str(out/'transition-queue-diag-owned.log'),
-                            X4LAN_TRANSITION_PREBIND_TEST_LOG=str(out/'transition-prebind-owned.log'))
-        run([str(out/'test_transition.exe')]+([str(args.native_image.resolve())] if args.native_image else []), check=True,env=transition_env)
-        run([sys.executable,str(ROOT/'tools/dev/check_native_transition_queue_diag.py'),transition_env['X4LAN_TRANSITION_QUEUE_DIAG_TEST_LOG']],check=True)
-        run([sys.executable,str(ROOT/'tools/dev/check_native_transition_prebind.py'),transition_env['X4LAN_TRANSITION_PREBIND_TEST_LOG']],check=True)
         run([str(out/'test_creation_forward.exe')], check=True)
         if args.native_image:
             run([sys.executable, '-c', 'import ctypes,sys; d=ctypes.CDLL(sys.argv[1]); '
@@ -321,12 +306,6 @@ def build(args, p):
                 str(out/'test_creation_load.dll')],capture_output=True,text=True)
             if control.returncode!=97:fail('construction Load active-CHECK control did not fail')
         run([str(out/'test_actor_unwind.exe')], check=True)
-        run([str(out/'test_player_origin.exe')], check=True)
-        run([str(out/'test_player_getup.exe')], check=True)
-        run([str(out/'test_getup_diagnostic_wire.exe')], check=True)
-        run([sys.executable,str(ROOT/'tools/dev/test_getup_diagnostic_transport.py'),
-                        '--exe',str(out/'test_getup_diagnostic_transport.exe'),'--out',str(out/'getup-diagnostic-transport.json')]+
-                        (['--status',str(ROOT/'.local/native-lockstep/getup-diagnostic-c-status.txt')] if args.native_image else []),check=True)
         run([str(out/'test_portable_wire.exe')], check=True)
         if portable.exists():
             run([str(out/'test_portable_windows.exe')], check=True)

@@ -67,9 +67,9 @@ OWNED = re.compile(r'native_gate_pilot_[a-z_]+|native_gate_world_hash_stride|nat
                    r'native_gate_bullet_cadence|native_gate_nav_cadence|native_gate_weapon_diag|native_gate_actor_diag|native_gate_trace_stride|'
                    r'native_gate_battle_engage|native_gate_clients|native_gate_view_points|native_gate_actor_rng_all')
 # Base options that cannot run with wire piloting, or would steer the sandbox.
-REFUSED = ('native_gate_command_test', 'native_gate_management_test', 'native_gate_construction_test', 'native_gate_player_probe',
+REFUSED = ('native_gate_command_test', 'native_gate_management_test', 'native_gate_construction_test',
            'native_gate_docking_state', 'native_gate_docking_shape_rng', 'native_gate_docking_shape_refresh',
-           'native_gate_creation_rng_schema', 'native_gate_registry_creation_schema', 'native_gate_player_request_observer',
+           'native_gate_creation_rng_schema', 'native_gate_registry_creation_schema',
            'native_gate_player_tour', 'native_gate_big_war',
            'native_gate_big_spawn')
 # Diagnostic row output only (the keyed streams stay): about 40 % of the per-tick log
