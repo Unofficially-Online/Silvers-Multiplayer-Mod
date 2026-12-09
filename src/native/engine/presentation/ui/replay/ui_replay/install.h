@@ -238,7 +238,12 @@ static int uirep_guard_pass(uint64_t tick) {
            (uiguard_pass(tick) || uirep_fail(uiguard_why_text));
 }
 static int uimis_ready(void); /* players/missions/ui_missions.h, included at the end */
+#ifndef X4MP_RUST_UI_MISSIONS
 static const char *uimis_why;
+#else /* the Rust state as players/missions/ui_missions/rust.h declares it, needed before it */
+const char **x4uimis_state_uimis_why(void);
+#define uimis_why (*x4uimis_state_uimis_why())
+#endif
 /* Lua found a problem (a refused section, a reference): the next pass stops, on the frame thread. */
 static void uirep_async_fail(const char *why) {
     uirep_fail(why);

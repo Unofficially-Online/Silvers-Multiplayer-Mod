@@ -82,7 +82,12 @@ enum {
 };
 /* native_gate_runtime_ids (determinism/creation/runtime_ids.h): who allocates, and from which list. */
 #ifndef CREATED_OWN_PLATFORM
+#ifndef X4MP_RUST_RUNTIME_IDS
 static int rid_mode;
+#else /* the Rust state as determinism/creation/runtime_ids/rust.h declares it, needed before it */
+int *x4rid_state_rid_mode(void);
+#define rid_mode (*x4rid_state_rid_mode())
+#endif
 static uint64_t rid_assign(void *object, void *caller);
 #endif
 enum {
