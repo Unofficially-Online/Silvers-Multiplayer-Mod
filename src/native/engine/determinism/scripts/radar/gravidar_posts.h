@@ -6,6 +6,7 @@
  * native_gate_gravidar_posts_probe = {unit, contact} rows every apply of one unit.
  * History: docs/native/history/gravidar_posts.md */
 
+#ifndef X4MP_RUST_GRAVIDAR_POSTS /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in core/gate.c unless named).
  * The gate.* methods are in determinism/scripts/radar/lua/gravidar_posts_lua.h.
  *   gpost_arm(keyed)                         lua_gravidar_posts, UI thread before the first admitted frame
@@ -19,40 +20,7 @@
  *   native_gate_gravidar_posts         diagnostic, off; needs native_gate_gravidar_key_all
  *   native_gate_gravidar_posts_probe   diagnostic: {unit, contact} saved IDs; the contact may be created */
 
-/* ---- Constants and the row ---- */
-
-#define GPOST_RING 4096u
-#define GPOST_LIST 8u
-#define GPOST_SET_MAX 4096u
-#define GPOST_TICK_ROWS 2048u
-#define GPOST_ENTRIES_MAX 65536u /* entries walked per row */
-#define GPOST_CHUNK 64u
-#define GPOST_EDGE 0.97f
-#define GPOST_FIND X4_RVA_UNIVERSE_ID_MAP_FIND
-#define GPOST_MAP X4_RVA_UNIVERSE_ID_MAP
-#define GPOST_WORKER GWIDE_WORKER
-enum {
-    GPOST_FOUND = 1
-};
-typedef void *(*gpost_find_fn)(void *, uint64_t, uint32_t);
-/* klass WORLD_KEY_*; type: vtable RVA of an unmapped contact; floats as bits; group in the sector, wide: the
- * list. */
-typedef struct {
-    uint64_t key, runtime;
-    uint32_t klass, type, pos[3], d, bound, vis, size, group;
-    uint8_t flags, state, wide;
-} gpost_item_t;
-typedef struct {
-    uint64_t tick, unit, time;
-    uint32_t now, old, added, removed, edges, pos[3], range, factor, size, vis, group, groups;
-    uint8_t unit_klass, flags, state, wide;
-    gpost_item_t plus[GPOST_LIST], minus[GPOST_LIST], edge[GPOST_LIST];
-} gpost_row_t;
-/* The scanning unit's inputs as floats (the pair bound). */
-typedef struct {
-    float pos[3], range, factor, size;
-    uint64_t runtime;
-} gpost_scanner_t;
+#include "determinism/scripts/radar/gravidar_posts/types.h"
 
 /* ---- State ---- */
 
@@ -691,3 +659,6 @@ static int gpost_status(char *out, size_t cap) {
     status_hex64(&row, "digest", gpost_digest);
     return status_end(&row);
 }
+#else
+#include "determinism/scripts/radar/gravidar_posts/rust.h"
+#endif

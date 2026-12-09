@@ -6,6 +6,7 @@
  * Limits: one failed check withdraws the portable callers for the rest of the session.
  * History: docs/native/history/interrupt_origin.md */
 
+#ifndef X4MP_RUST_INTERRUPT_ORIGIN /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers named; registry_* in determinism/creation/, creation_trace in diagnostics/traces/).
  *   interrupt_origin_prepare()       npc/npc_pilot.h, registry_origin.h: after the AI and interrupt hooks
  *   interrupt_origin_read(address)   interrupt.h, registry_origin.h, registry_creation.h, creation_trace.h
@@ -13,10 +14,7 @@
 
 /* ---- Known call sites ---- */
 
-typedef struct {
-    uint32_t caller;
-    unsigned char call[5];
-} interrupt_callsite;
+#include "determinism/scripts/interrupt_origin/types.h"
 static const interrupt_callsite interrupt_callsites[] = {
         {0x10662ef, {0xe8, 0xf1, 0x29, 0xaf, 0xff}}, {0x1066d8d, {0xe8, 0x53, 0x1f, 0xaf, 0xff}},
         {0x1066dc6, {0xe8, 0x1a, 0x1f, 0xaf, 0xff}}, {0x106b082, {0xe8, 0x5e, 0xdc, 0xae, 0xff}},
@@ -24,10 +22,6 @@ static const interrupt_callsite interrupt_callsites[] = {
         {0x106e34f, {0xe8, 0x91, 0xa9, 0xae, 0xff}}, {0x106fef1, {0xe8, 0xef, 0x8d, 0xae, 0xff}},
         {0x10a7996, {0xe8, 0x4a, 0x13, 0xab, 0xff}},
 };
-typedef struct {
-    uint64_t raw, caller;
-    unsigned source;
-} interrupt_origin;
 static int interrupt_origin_ready;
 
 /* ---- Ownership and pins ---- */
@@ -102,3 +96,9 @@ static __attribute__((unused)) interrupt_origin interrupt_origin_read(uintptr_t 
     }
     return result;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/scripts/interrupt_origin/rust_check.h"
+#endif
+#else
+#include "determinism/scripts/interrupt_origin/rust.h"
+#endif

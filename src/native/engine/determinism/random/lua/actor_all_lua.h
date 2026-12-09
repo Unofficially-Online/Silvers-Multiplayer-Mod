@@ -3,6 +3,7 @@
  * core/gate.c includes this file at the place these functions had in the unit.
  * History: docs/native/history/actor_all.md */
 
+#ifndef X4MP_RUST_ACTOR_ALL /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming ---- */
 
 /* native_gate_actor_rng_all: before the load, after the boot installed the seeded agent and ship modules. */
@@ -62,3 +63,9 @@ static int lua_actor_rng_all_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/random/actor_all/rust_check.h"
+#endif
+#else
+#include "determinism/random/actor_all/rust_lua.h"
+#endif

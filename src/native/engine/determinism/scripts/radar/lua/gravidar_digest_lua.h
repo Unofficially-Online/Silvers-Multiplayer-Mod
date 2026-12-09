@@ -3,6 +3,7 @@
  * and answers the status row; gravidar_digest_row(index) reads a row.
  * Module: determinism/scripts/radar/gravidar_digest.h. */
 
+#ifndef X4MP_RUST_GRAVIDAR_DIGEST /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Turn on ---- */
 
 static int lua_gravidar_digest(lua_State *L) {
@@ -40,3 +41,9 @@ static int lua_gravidar_digest_row(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/scripts/radar/gravidar_digest/rust_check.h"
+#endif
+#else
+#include "determinism/scripts/radar/gravidar_digest/rust_lua.h"
+#endif

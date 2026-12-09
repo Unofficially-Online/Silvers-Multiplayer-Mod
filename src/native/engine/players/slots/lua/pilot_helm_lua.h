@@ -3,6 +3,7 @@
  * Turn on: native_gate_pilot_helm = true (session default).
  * History: docs/native/history/pilot_helm.md */
 
+#ifndef X4MP_RUST_PILOT_HELM /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming ---- */
 
 /* gate.pilot_helm(): the ship's NPC pilot leaves the seat a slot 2..N takes and comes back at its stand-up,
@@ -18,3 +19,9 @@ static int lua_pilot_helm(lua_State *L) {
     p_lua_pushlstring(L, pstk_arm_why, strlen(pstk_arm_why));
     return 2;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/slots/pilot_helm/rust_check.h"
+#endif
+#else
+#include "players/slots/pilot_helm/rust_lua.h"
+#endif

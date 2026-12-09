@@ -5,4 +5,16 @@
 determinism/creation/registry c
 determinism/flight/dock c
 players/input/pilot_fresh c
+determinism/scripts/interrupt_origin c
 session/world_nav c
+determinism/physics/hit_claims c
+determinism/scripts/interrupt_faults c
+determinism/scripts/radar/gravidar_digest c
+determinism/scripts/radar/gravidar_posts c
+determinism/scripts/text_hash c
+players/input/input_times c
+players/slots/pilot_helm c
+players/slots/pilot_start c
+presentation/ui/replay/ui_keys c
+determinism/random/event_rng c
+determinism/random/actor_all c

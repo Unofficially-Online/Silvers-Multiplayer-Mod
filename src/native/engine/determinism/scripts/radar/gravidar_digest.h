@@ -5,6 +5,7 @@
  * native_gate_gravidar_digest_rows = N adds a row per change (every change for N ticks, then factors only).
  * Limits: units without a portable key are counted only. History: docs/native/history/gravidar_digest.md */
 
+#ifndef X4MP_RUST_GRAVIDAR_DIGEST /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in core/gate.c unless named).
  * The gate.* methods are in determinism/scripts/radar/lua/gravidar_digest_lua.h.
  *   gdig_arm(rows)               lua_gravidar_digest, UI thread before the first step
@@ -17,33 +18,7 @@
  *   native_gate_gravidar_digest        diagnostic, off
  *   native_gate_gravidar_digest_rows   diagnostic: N = rows of every change for N ticks, then of factors */
 
-/* ---- Constants ---- */
-
-#define GDIG_WORKER X4_RVA_GRAVIDAR_INSTANCE
-#define GDIG_VTABLE X4_RVA_GRAVIDAR_VTABLE
-#define GDIG_ACTIVE X4_RVA_ACTIVE_GRAVIDAR_UNIT_VTABLE /* AI::ActiveGravidarUnit::vftable */
-#define GDIG_SECTOR X4_RVA_SECTOR_VTABLE /* U::Sector::vftable */
-#define GDIG_BUCKETS X4_GRAVIDAR_UNIT_BUCKETS
-#define GDIG_NODE_CAP 200000u
-#define GDIG_SECTOR_CAP 4096u
-#define GDIG_TABLE 131072u
-#define GDIG_RING 32768u
-#define GDIG_ROW_TICKS_MAX 1000000u
-enum {
-    GDIG_ROW_ACTIVE = 0,
-    GDIG_ROW_PASSIVE = 1,
-    GDIG_ROW_SECTOR = 2
-};
-typedef struct {
-    uint64_t key, times;
-    uint32_t factor, extra;
-    uint8_t kind;
-} gdig_last_t;
-typedef struct {
-    uint64_t tick, key, v[3];
-    uint32_t factor, extra;
-    uint8_t kind, klass, first;
-} gdig_row_t;
+#include "determinism/scripts/radar/gravidar_digest/types.h"
 
 /* ---- State ---- */
 
@@ -457,3 +432,6 @@ static int gdig_row(uint64_t index, char *out, size_t capacity) {
     }
     return status_end(&row);
 }
+#else
+#include "determinism/scripts/radar/gravidar_digest/rust.h"
+#endif

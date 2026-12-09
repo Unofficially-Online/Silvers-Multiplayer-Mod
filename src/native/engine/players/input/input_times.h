@@ -6,6 +6,7 @@
  * Limits: a ring of 64 ticks; the histograms are cleared at each row.
  * History: docs/native/history/input_times.md */
 
+#ifndef X4MP_RUST_INPUT_TIMES /* the C module; Rust: src/native/rust/engine */
 /* Entry points.
  *   itime_mark(stage, tick)   as each stage happens: pilot_stock (keys, mouse, capture), core/net/adaptive.h
  *                             (permit, send), presentation/render/render_frames.h (send); main or UI thread
@@ -16,34 +17,10 @@
 
 /* ---- Stages and intervals ---- */
 
-#define ITIME_RING 64u
-#define ITIME_BINS 1600u
-enum {
-    ITIME_KEYS,
-    ITIME_MOUSE,
-    ITIME_CAPTURE,
-    ITIME_SEND,
-    ITIME_PERMIT,
-    ITIME_STAGES
-};
-enum {
-    ITIME_PERIOD,
-    ITIME_KEYS_CAPTURE,
-    ITIME_MOUSE_CAPTURE,
-    ITIME_CAPTURE_SEND,
-    ITIME_SEND_PERMIT,
-    ITIME_PERMIT_START,
-    ITIME_START_APPLY,
-    ITIME_ALL,
-    ITIME_SPANS
-};
+#include "players/input/input_times/types.h"
 static const char *const itime_names[ITIME_SPANS] = {"period",       "keys_capture", "mouse_capture",
                                                      "capture_send", "send_permit",  "permit_start",
                                                      "start_apply",  "all"};
-typedef struct {
-    uint64_t tick;
-    int64_t at[ITIME_STAGES];
-} itime_row;
 
 /* ---- State ---- */
 
@@ -143,3 +120,6 @@ static int itime_status(char *out, size_t capacity, unsigned delay) {
     memset(itime_counts, 0, sizeof(itime_counts));
     return n > 0 && (size_t)n < capacity ? n : 0;
 }
+#else
+#include "players/input/input_times/rust.h"
+#endif

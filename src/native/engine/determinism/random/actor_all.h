@@ -6,6 +6,7 @@
  * On in every session: native_gate_actor_rng_all = true (needs the agent and ship RNG, world identities).
  * History: docs/native/history/actor_all.md */
 
+#ifndef X4MP_RUST_ACTOR_ALL /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * A fixture actor takes its own module's path as before. A ship nested in an open fixture or umbrella scope
  * (a docked ship moved by its carrier's walk) continues the enclosing stream. A ship without a portable ID
@@ -35,33 +36,7 @@
 
 /* ---- Paths and fields ---- */
 
-#define ACTOR_ALL_SHARDS 64u
-#define ACTOR_ALL_ORDINALS 16384u
-#define ACTOR_ALL_PROBES 64u
-#define ACTOR_ALL_STEP_CAP 1024u
-#define ACTOR_ALL_TIMED_MASK 15u
-enum {
-    ACTOR_ALL_SHIP,
-    ACTOR_ALL_AGENT,
-    ACTOR_ALL_FLIGHT,
-    ACTOR_ALL_NAV,
-    ACTOR_ALL_WEAPON,
-    ACTOR_ALL_PATHS
-};
-enum {
-    AA_KEYED,
-    AA_NESTED,
-    AA_UNMAPPED,
-    AA_CREATED,
-    AA_DRAWN,
-    AA_DRAWS,
-    AA_UNKNOWN,
-    AA_KEYSET,
-    AA_DRAWSET,
-    AA_TIMED,
-    AA_TICKS,
-    AA_FIELDS
-};
+#include "determinism/random/actor_all/types.h"
 static const char *const actor_all_names[ACTOR_ALL_PATHS] = {"ship", "agent", "flight", "nav", "weapon"};
 static const uint64_t actor_all_domains[ACTOR_ALL_PATHS] = {
         0x58344c4153484950ULL, /* "X4LASHIP" */
@@ -76,9 +51,6 @@ static const uint64_t actor_all_domains[ACTOR_ALL_PATHS] = {
 /* Tallies: each thread owns one shard (plain adds, single writer) until the
  * shards run out; later threads share the last shard with atomic adds. The
  * boundary reads them while no scope runs (MoveWorker and pathing joined). */
-typedef struct {
-    uint64_t v[ACTOR_ALL_PATHS][AA_FIELDS];
-} __attribute__((aligned(64))) actor_all_shard;
 static actor_all_shard actor_all_shards[ACTOR_ALL_SHARDS];
 static volatile LONG actor_all_shard_next;
 #ifndef ACTOR_ALL_OWN_PLATFORM /* the Linux gate keeps these per thread its own way (gate_actor_all.h) */
@@ -93,13 +65,7 @@ static volatile LONG64 actor_all_failures;
 /* Open fixture or umbrella scopes: ship scopes on the sim thread only, agent
  * scopes per thread (the pathing JobThreads run agents in parallel). */
 static unsigned actor_all_ship_depth;
-#ifndef ACTOR_ALL_OWN_PLATFORM
-static _Thread_local unsigned actor_all_agent_depth;
-#endif
-typedef struct {
-    uint64_t id;
-    uint32_t path, count, epoch;
-} actor_all_slot;
+#include "determinism/random/actor_all/c_shared.h"
 static actor_all_slot actor_all_slots[ACTOR_ALL_ORDINALS];
 static uint32_t actor_all_epoch;
 static uint64_t actor_all_epoch_tick = UINT64_MAX;
@@ -114,9 +80,6 @@ static int actor_all_on(void) {
 
 /* The Linux gate shares the scopes, keys, tallies, rows and status. The guarded read, the thread's word,
  * the agent's object offset and the hooks are its own; the three fallbacks are Windows only. */
-#ifndef ACTOR_ALL_AGENT_OBJECT
-#define ACTOR_ALL_AGENT_OBJECT 0xef0
-#endif
 #ifndef ACTOR_ALL_OWN_PLATFORM
 /* Guarded copy (clang's __try covers faults only inside calls). */
 static __attribute__((noinline)) void actor_all_copy(void *dest, const void *source, size_t bytes) {
@@ -225,11 +188,6 @@ typedef struct {
 /* Scope rows (diagnostic, native_gate_actor_rng_rows): one per keyed scope that drew, or whose draws could
  * not be counted. Any thread writes (agent and flight scopes run on the pathing workers): an interlocked
  * ring, read after the join. */
-#define ACTOR_ALL_ROW_RING 16384u
-typedef struct {
-    uint64_t tick, id;
-    uint32_t path, draws;
-} actor_all_row_t;
 static actor_all_row_t actor_all_ring[ACTOR_ALL_ROW_RING];
 static volatile LONG64 actor_all_rows;
 static volatile LONG actor_all_rows_armed;
@@ -293,7 +251,6 @@ static void actor_all_count(unsigned path, unsigned field) {
 /* ---- The five scopes: ship, agent, and the steering, navigation and weapon fallbacks ---- */
 
 /* Ship Move, sim thread, no fixture match. */
-typedef void (*actor_all_ship_fn)(void *);
 static void actor_all_ship_execute(actor_all_ship_fn original, void *self, uint64_t *rng) {
     int timed = actor_all_timed();
     uint64_t t0 = timed ? __builtin_ia32_rdtsc() : 0;
@@ -327,13 +284,9 @@ static void actor_all_ship_execute(actor_all_ship_fn original, void *self, uint6
 }
 
 /* Pathing Agent update, any thread, no fixture match. */
-typedef void (*actor_all_agent_fn)(void *, void *, float, double, unsigned char);
 /* path_lean: the identity of the agent whose update follows on this thread, as the parallel pathing pass's
  * key stage found it (the same read and lookup; the simulation is parked in between). Set and cleared
  * around each update by ppar_run_group. */
-static __thread const void *actor_all_hint_agent;
-static __thread uint64_t actor_all_hint_id;
-static __thread unsigned actor_all_hint_klass;
 
 static void actor_all_agent_execute(actor_all_agent_fn original, void *self, void *commands, float dt,
                                     double time, unsigned char cheap, uint64_t *rng) {
@@ -393,7 +346,6 @@ static void actor_all_agent_execute(actor_all_agent_fn original, void *self, voi
 }
 #ifndef ACTOR_ALL_OWN_PLATFORM
 /* Steering update outside an agent scope (fallback). */
-typedef void (*actor_all_flight_fn)(void *, void *, float, double, unsigned char, unsigned char);
 static void actor_all_flight_execute(actor_all_flight_fn original, void *self, void *slot, float dt,
                                      double time, unsigned char cheap, unsigned char player, uint64_t *rng) {
     int timed = actor_all_timed();
@@ -435,7 +387,6 @@ static void actor_all_flight_execute(actor_all_flight_fn original, void *self, v
 }
 
 /* Navigation upkeep outside a ship scope (fallback, sim thread). */
-typedef void (*actor_all_nav_fn)(void *, double);
 static void actor_all_nav_execute(actor_all_nav_fn original, void *self, double time, uint64_t *rng) {
     int timed = actor_all_timed();
     uint64_t t0 = timed ? __builtin_ia32_rdtsc() : 0;
@@ -623,3 +574,6 @@ static int actor_all_status(char *out, size_t capacity) {
     }
     return status_end(&row);
 }
+#else
+#include "determinism/random/actor_all/rust.h"
+#endif

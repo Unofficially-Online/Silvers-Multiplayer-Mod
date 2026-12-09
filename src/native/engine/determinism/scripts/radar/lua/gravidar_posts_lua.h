@@ -3,6 +3,7 @@
  * gravidar_posts_status() and gravidar_post_row(index) read them.
  * Module: determinism/scripts/radar/gravidar_posts.h. */
 
+#ifndef X4MP_RUST_GRAVIDAR_POSTS /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Turn on ---- */
 
 static int lua_gravidar_posts(lua_State *L) {
@@ -69,3 +70,9 @@ static int lua_gravidar_post_row(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/scripts/radar/gravidar_posts/rust_check.h"
+#endif
+#else
+#include "determinism/scripts/radar/gravidar_posts/rust_lua.h"
+#endif

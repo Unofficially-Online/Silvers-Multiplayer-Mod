@@ -5,6 +5,7 @@
  * Used by hit_native (on in every session: native_gate_hit_claims = 'victim') and by the input adapter.
  * No X4 access: the world is behind callbacks. History: docs/native/history/hit_claims.md */
 
+#ifndef X4MP_RUST_HIT_CLAIMS /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * A blob sealed at report tick s = r-1-k is admitted at tick r (k: the lookahead window). A claim's observe
  * tick lies at most HIT_WINDOW ticks before s. Incoming claims apply at r, outgoing ones at observe + delay.
@@ -48,3 +49,9 @@ static uint64_t hit_counts[HIT_RESULTS], hit_receipt_total, hit_stage_overflow;
 #include "determinism/physics/hit_claims/codec.h"
 #include "determinism/physics/hit_claims/staging.h"
 #include "determinism/physics/hit_claims/resolve.h"
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/physics/hit_claims/rust_check.h"
+#endif
+#else
+#include "determinism/physics/hit_claims/rust.h"
+#endif

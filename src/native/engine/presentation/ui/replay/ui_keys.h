@@ -5,6 +5,7 @@
  * No switch of its own: always there for the chat (tools/dev/native_gate_chat.lua). Never the simulation.
  * History: docs/native/history/ui_keys.md */
 
+#ifndef X4MP_RUST_UI_KEYS /* the C module; Rust: src/native/rust/engine */
 /* Entry points: Lua methods registered in core/gate.c, called by tools/dev/native_gate_chat.lua on X4's UI
  * thread at every chat poll.
  *   lua_ui_key          gate.ui_key(vk): GetAsyncKeyState in front, 0 behind, nil outside 1..254
@@ -91,3 +92,9 @@ static int lua_ui_key_map(lua_State *L) {
     p_lua_pushnumber(L, (double)MapVirtualKeyW((UINT)code, (UINT)map));
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/ui/replay/ui_keys/rust_check.h"
+#endif
+#else
+#include "presentation/ui/replay/ui_keys/rust.h"
+#endif

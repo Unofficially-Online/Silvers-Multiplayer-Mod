@@ -7,3 +7,6 @@ pub mod npc;
 pub mod radar;
 
 // Modules (one line each, sorted).
+pub mod interrupt_faults;
+pub mod interrupt_origin;
+pub mod text_hash;

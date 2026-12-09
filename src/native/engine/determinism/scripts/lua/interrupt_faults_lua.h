@@ -2,6 +2,7 @@
  * interrupt_fault_row(index) one fault of the ring.
  * Module: determinism/scripts/interrupt_faults.h. */
 
+#ifndef X4MP_RUST_INTERRUPT_FAULTS /* the C Lua methods; Rust: rust_lua.h */
 static int lua_interrupt_faults(lua_State *L) {
     char out[1024];
     int n = accept_ui() ? ifault_status(out, sizeof(out)) : 0;
@@ -26,3 +27,9 @@ static int lua_interrupt_fault_row(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/scripts/interrupt_faults/rust_check.h"
+#endif
+#else
+#include "determinism/scripts/interrupt_faults/rust_lua.h"
+#endif

@@ -34,7 +34,8 @@ PROBE_FOOT = missions.PROBE_MISSIONS + r'''
   gate.pilot_chair=function() calls[#calls+1]='chair';if CHAIR_REFUSAL then return 0,CHAIR_REFUSAL end;return 1 end
   gate.pilot_helm=function() calls[#calls+1]='helm';if HELM_REFUSAL then return 0,HELM_REFUSAL end;return 1 end
 '''
-HELM_H = (ENGINE/'players/slots/pilot_helm.h').read_text(encoding='utf-8')
+HELM_H = ((ENGINE/'players/slots/pilot_helm.h').read_text(encoding='utf-8') +  # the module and its types part
+          (ENGINE/'players/slots/pilot_helm/types.h').read_text(encoding='utf-8'))
 BODY_H = module(ENGINE/'players/on_foot/pilot_foot_body.h')
 SLOTS_H = module(ENGINE/'players/on_foot/pilot_foot_slots.h')
 PROBE = (ROOT/'tools/dev/native_gate_probe.lua').read_text(encoding='utf-8')

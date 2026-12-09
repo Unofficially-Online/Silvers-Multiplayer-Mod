@@ -6,6 +6,7 @@
  * Limits: with native_gate_interrupt_rng (excluded) a fault stops the gate, reason 68, alike on every client.
  * History: docs/native/history/interrupt_faults.md */
 
+#ifndef X4MP_RUST_INTERRUPT_FAULTS /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in core/gate.c unless named).
  * The gate.* methods are in determinism/scripts/lua/interrupt_faults_lua.h.
  *   interrupt_fault(site, ...)   interrupt.h, interrupt_step.h, npc/nested_action.h, npc/npc_action.h
@@ -15,39 +16,13 @@
 
 /* ---- Fault sites ---- */
 
-enum {
-    IFAULT_THREAD,
-    IFAULT_READ,
-    IFAULT_END,
-    IFAULT_UNWIND,
-    IFAULT_EVENT_UNWIND,
-    IFAULT_STEP_RNG,
-    IFAULT_STEP_READ,
-    IFAULT_STEP_AFTER,
-    IFAULT_STEP_UNWIND,
-    IFAULT_ACTION_RNG,
-    IFAULT_ACTION_DEPTH,
-    IFAULT_ACTION_FRAME,
-    IFAULT_ACTION_READ,
-    IFAULT_ACTION_AFTER,
-    IFAULT_ACTION_UNWIND,
-    IFAULT_NPC_RNG,
-    IFAULT_NPC_NAME,
-    IFAULT_NPC_DEPTH,
-    IFAULT_NPC_FRAME,
-    IFAULT_NPC_READ,
-    IFAULT_NPC_AFTER,
-    IFAULT_NPC_UNWIND,
-    IFAULT_SITES
-};
+#include "determinism/scripts/interrupt_faults/types.h"
 static const char *const ifault_names[IFAULT_SITES] = {
         "thread",      "read",         "end",           "unwind",     "event_unwind", "step_rng",
         "step_read",   "step_after",   "step_unwind",   "action_rng", "action_depth", "action_frame",
         "action_read", "action_after", "action_unwind", "npc_rng",    "npc_name",     "npc_depth",
         "npc_frame",   "npc_read",     "npc_after",     "npc_unwind",
 };
-#define IFAULT_ROWS_PER_SITE 4u
-#define IFAULT_RING (IFAULT_SITES * IFAULT_ROWS_PER_SITE)
 typedef struct {
     volatile LONG64 ready;
     uint64_t tick, pc;
@@ -148,3 +123,6 @@ static int ifault_status(char *out, size_t cap) {
     }
     return status_end(&row);
 }
+#else
+#include "determinism/scripts/interrupt_faults/rust.h"
+#endif

@@ -6,6 +6,7 @@
  * named is gone: the slot keeps its seat (event nostart).
  * History: docs/native/history/pilot_start.md */
 
+#ifndef X4MP_RUST_PILOT_START /* the C module; Rust: src/native/rust/engine */
 /* Entry points.
  *   pstart_pass(k, tick)       players/slots/pilot_death.h, the slot pass: every admitted tick while
  * pstart[k]
@@ -16,7 +17,7 @@
 
 /* ---- Constants and test hook ---- */
 
-#define PSTART_LAG 2u /* ticks into the window: the walking hook is live by then (pfslot_pass from take on) */
+#include "players/slots/pilot_start/types.h" /* PSTART_LAG */
 static uint64_t (*pstart_reverse_test)(uint64_t saved); /* tests: in place of the world's identities */
 static uint64_t pstart_runtime(uint64_t saved) {
     return !saved ? 0 : pstart_reverse_test ? pstart_reverse_test(saved) : pilot_reverse(saved);
@@ -149,3 +150,6 @@ static int pstart_pass(unsigned k, uint64_t tick) {
     pdeath_event("board", k);
     return 1;
 }
+#else
+#include "players/slots/pilot_start/rust.h"
+#endif

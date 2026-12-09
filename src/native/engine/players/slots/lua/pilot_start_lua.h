@@ -3,6 +3,7 @@
  * Turn on: always, from the save.
  * History: docs/native/history/pilot_start.md */
 
+#ifndef X4MP_RUST_PILOT_START /* the C Lua methods; Rust: rust_lua.h */
 /* ---- A continued session's slot start ---- */
 
 /* gate.pilot_slot_start_foot(slot, room, x, y, z, forward x, forward z[, post]) and
@@ -73,3 +74,9 @@ static int lua_pilot_slot_start_suit(lua_State *L) {
     p_lua_pushnumber(L, ok);
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/slots/pilot_start/rust_check.h"
+#endif
+#else
+#include "players/slots/pilot_start/rust_lua.h"
+#endif
