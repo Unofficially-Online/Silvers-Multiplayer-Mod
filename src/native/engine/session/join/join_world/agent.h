@@ -189,8 +189,6 @@ static void join_admit_pend(const join_tables *s, const join_tables *mine) {
         }
     }
 }
-static void join_admit_specdrop(const join_tables *s,
-                                const join_tables *mine); /* session/join/join_specdrop.h (opt-in) */
 static int join_pbnk_cmp(const void *a, const void *b) {
     uint64_t x = ((const join_pbnk_rec *)a)->portable, y = ((const join_pbnk_rec *)b)->portable;
     return x < y ? -1 : x > y;

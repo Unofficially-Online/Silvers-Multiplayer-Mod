@@ -135,7 +135,6 @@
 #include "players/on_foot/tests/test_pilot_foot_slots.h"
 #include "players/slots/tests/test_pilot_join.h"
 #include "session/join/tests/test_join_passes.h"
-#include "session/join/tests/test_join_specdrop.h"
 #include "session/join/tests/test_join_pctl.h"
 #include "players/slots/tests/test_pilot_death_foot.h"
 #include "players/input/tests/test_pilot_device.h"
@@ -2471,7 +2470,6 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     test_pilot_join_tables();
     test_pilot_join_modules();
     test_join_passes();
-    test_join_specdrop();
     test_join_pctl();
     test_pilot_eye();
     test_pilot_walk_camera();

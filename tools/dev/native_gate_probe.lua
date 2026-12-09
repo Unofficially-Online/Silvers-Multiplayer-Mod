@@ -372,7 +372,6 @@ if cfg.native_gate_join then
  for _,key in ipairs({'native_gate_hybrid','native_gate_player_orders'}) do
   assert(not cfg[key],'hot join: '..key..' keeps Lua state across ticks that the join package does not carry')
  end
- if cfg.native_gate_join_evq_dump then assert(gate.join_evq_dump and gate.join_evq_dump(1)==1,'join evq dump refused') end
  if cfg.native_gate_join_precise then   -- savers write the join save at full precision, a version 13 joiner reads it exactly
   assert(gate.join_precise and gate.join_precise(1)==1,'join precise save refused')
  end
@@ -489,9 +488,6 @@ if cfg.native_gate_join then
  if cfg.native_gate_join_warp then   -- a joiner takes the session's pending warps' destinations (WARP)
   assert(gate.join_warp and gate.join_warp(1)==1,'join warp refused')
  end
- if cfg.native_gate_join_rprt then   -- JOIN_RPRT: the watched ships' re-parent transforms (diagnostic)
-  assert(gate.join_rprt and gate.join_rprt(1)==1,'join rprt refused')
- end
  if cfg.native_gate_join_agcb_nav then   -- AGCB: the nav ships' Agent command blocks too (agcb=)
   assert(gate.join_agcb_nav and gate.join_agcb_nav(1)==1,'join agcb nav refused')
  end
@@ -509,9 +505,6 @@ if cfg.native_gate_join then
  end
  if cfg.native_gate_join_porders then   -- PORD: the joiner drops the queued Path orders its load left (pord=)
   assert(gate.join_porders and gate.join_porders(1)==1,'join porders refused')
- end
- if cfg.native_gate_join_bp~=nil then   -- JOIN_BP (diagnostic): a one-shot int3 at an image RVA after the admission (join_bp=)
-  assert(type(cfg.native_gate_join_bp)=='string' and gate.join_bp and gate.join_bp(cfg.native_gate_join_bp)==1,'join bp refused')
  end
  if cfg.native_gate_join_undk then   -- UNDK writes the session's undocking behaviours at the admission (undk=)
   assert(gate.join_undk and gate.join_undk(1)==1,'join undk refused')
@@ -594,9 +587,6 @@ if cfg.native_gate_join then
  if cfg.native_gate_join_pend then   -- a joiner takes the session's pending view cache flags (PEND)
   assert(gate.join_pend and gate.join_pend(1)==1,'join pend refused')
  end
- if cfg.native_gate_join_specdrop then   -- and clears the load's one-shot view cache specifications (session/join/join_specdrop.h)
-  assert(gate.join_specdrop and gate.join_specdrop(1)==1,'join specdrop refused')
- end
  if cfg.native_gate_join_viewf_bits~=nil then   -- the bits of the session's VIEWF flag words a joiner takes (1 parent, 8 pose; 0 off)
   local m=cfg.native_gate_join_viewf_bits
   assert(type(m)=='number' and gate.join_viewf_bits and gate.join_viewf_bits(m)==1,'join viewf bits refused')
@@ -604,7 +594,6 @@ if cfg.native_gate_join then
  if cfg.native_gate_join_view_skip then   -- diagnostic: view-bank writes a joiner's admission leaves out (1 VIEWF, 2 VIEWK, 4 VIEWP, 8 GRAVD)
   assert(gate.join_view_skip and gate.join_view_skip(cfg.native_gate_join_view_skip)==1,'join view skip refused')
  end
- if cfg.native_gate_join_buildp then assert(gate.join_buildp and gate.join_buildp(1)==1,'join buildp refused') end   -- diagnostic rows
  if cfg.native_gate_join_ids then   -- a joiner's saved objects take the session's runtime IDs in its load (needs runtime IDs set mode)
   assert(cfg.native_gate_runtime_ids~=nil and cfg.native_gate_runtime_ids~='observe' and cfg.native_gate_created_identities and
    gate.join_ids and gate.join_ids(1)==1,'join ids refused')
@@ -635,19 +624,10 @@ if cfg.native_gate_join then
   local n=cfg.native_gate_join_refwatch_at
   assert(type(n)=='number' and gate.join_refwatch_at and gate.join_refwatch_at(n)==n,'native_gate_join_refwatch_at needs 1 .. 100000')
  end
- if cfg.native_gate_join_jobdump~=nil then   -- JOIN_JOBDUMP (diagnostic): up to 8 jobs by the FNV-1a hash of their ID (16 hex digits)
-  local jd=cfg.native_gate_join_jobdump
-  assert(type(jd)=='table' and #jd>=1 and #jd<=8 and gate.join_jobdump,'native_gate_join_jobdump needs 1..8 job hashes')
-  for i=1,#jd do assert(type(jd[i])=='string' and gate.join_jobdump(jd[i])==1,'invalid join jobdump hash') end
- end
  if cfg.native_gate_world_static~=nil then   -- WORLD_STATIC rows (uncompared statics' published poses) at these ticks (diagnostic)
   local ticks=cfg.native_gate_world_static
   assert(type(ticks)=='table' and #ticks>=1 and #ticks<=8 and gate.world_static,'native_gate_world_static needs {tick,...}, 1..8 ticks')
   for _,t in ipairs(ticks) do assert(type(t)=='number' and gate.world_static(t)==1,'native_gate_world_static refused a tick') end
- end
- if cfg.native_gate_join_jobcnt_at~=nil then   -- JOIN_JOBCNT rows after this step (diagnostic)
-  local n=cfg.native_gate_join_jobcnt_at
-  assert(type(n)=='number' and gate.join_jobcnt_at and gate.join_jobcnt_at(n)==n,'native_gate_join_jobcnt_at needs 1 .. 100000')
  end
  if cfg.native_gate_join_refwatch_from~=nil then   -- a saver arms those fields from this step on (snapshot objects; diagnostic)
   local n=cfg.native_gate_join_refwatch_from
@@ -11260,7 +11240,7 @@ local function frame()
   assert(base and tick==base+1,'join: first tick '..tick..' after the tick base '..tostring(base))
   X4LAN_JOIN_CORE.restore_text(gate.join_lua_state())
   join_restored=true
-  log('JOIN_ADMITTED base='..base..' '..tostring(gate.join_status())..(gate.join_passes_status and tostring(gate.join_passes_status()) or '')..(gate.join_specdrop_status and tostring(gate.join_specdrop_status()) or '')..(gate.join_pctl_status and tostring(gate.join_pctl_status()) or ''))
+  log('JOIN_ADMITTED base='..base..' '..tostring(gate.join_status())..(gate.join_passes_status and tostring(gate.join_passes_status()) or '')..(gate.join_pctl_status and tostring(gate.join_pctl_status()) or ''))
   X4LAN_JOIN_CORE.log_unpaired(gate,log)
  end
  ticklog.ui_events.tick=tick

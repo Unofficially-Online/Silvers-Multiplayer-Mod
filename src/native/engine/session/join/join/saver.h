@@ -162,9 +162,6 @@ static void join_boundary(uint64_t completed) {
     if (join_rx.based && join_rx.admitted) {
         join_shgr_late(completed); /* the joiner: SHGR's groups made since the admission */
     }
-    if (join_watch.armed && (completed == join_watch.tick + 1 || completed == join_watch.tick + 2)) {
-        join_ai_watch_dump(completed == join_watch.tick + 1 ? 't' : 'u', completed);
-    }
     join_watch_probe(completed); /* both sides: the watched objects after T+1, T+2 (diagnostic) */
     /* Version 13: the low-attention published poses back after the load's publication; some land after
      * T+2. */
@@ -509,6 +506,4 @@ static void join_boundary(uint64_t completed) {
     join_tables_free(&t);
     join_t1_arm(completed);
     join_watch_arm(completed);
-    join_ai_watch_dump('s', completed);
-    join_job_watch_dump('s'); /* the capture listed the linear models' targets at T */
 }

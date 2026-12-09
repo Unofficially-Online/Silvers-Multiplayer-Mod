@@ -1,5 +1,4 @@
-/* Join part: PORD, the joiner's drop of queued Path orders, and JOIN_BP, the one-shot breakpoint.
- * Included by session/join/join.h only. */
+/* Join part: PORD, the joiner's drop of queued Path orders. Included by session/join/join.h only. */
 
 /* ---- PORD: the joiner's queued Path orders ---- */
 
@@ -86,96 +85,6 @@ static void join_pord_text(char *out, size_t cap, const uint32_t *v, const uint3
         at += (size_t)snprintf(out + at, cap - at, "%s%x=%u", k ? "," : "", v[k], n[k]);
     }
     if (!at) {
-        snprintf(out, cap, "-");
-    }
-}
-
-/* ---- JOIN_BP: a one-shot breakpoint after the admission (diagnostic) ---- */
-
-/* native_gate_join_bp = '<hex RVA>': one int3 at that image RVA, armed at the end of the joiner's admission.
- * Its first hit, on any thread, puts the byte back, keeps the gate tick, rcx, rdx, r8, r9 and the first
- * JOIN_BP_CHAIN code addresses of the stack as RVAs, and resumes. It tells what calls a function first after
- * the admission. Status join_bp=rva:state(0 off 1 armed 2 hit 3 failed):tick:rcx:rdx:r8:r9:chain. */
-#define JOIN_BP_CHAIN 14u
-#define JOIN_BP_TEXT_END 0x1bc1000u
-static uint32_t join_bp_rva;
-static volatile LONG join_bp_state;
-static unsigned char join_bp_saved;
-static uint64_t join_bp_tick, join_bp_regs[4];
-static uint32_t join_bp_chain[JOIN_BP_CHAIN];
-static unsigned join_bp_nchain;
-#ifndef JOIN_OWN_PLATFORM
-static LONG CALLBACK join_bp_handler(EXCEPTION_POINTERS *e) {
-    if (e->ExceptionRecord->ExceptionCode != EXCEPTION_BREAKPOINT || !join_bp_rva) {
-        return EXCEPTION_CONTINUE_SEARCH;
-    }
-    unsigned char *at = (unsigned char *)e->ExceptionRecord->ExceptionAddress;
-    if (at != X4P(join_bp_rva)) {
-        return EXCEPTION_CONTINUE_SEARCH;
-    }
-    if (InterlockedCompareExchange(&join_bp_state, 2, 1) != 1) {
-        /* Another thread of a parallel pass can hit the same int3 before the first restored the byte: it
-         * resumes at the instruction, which is the original byte again or soon will be. */
-        if (InterlockedCompareExchange(&join_bp_state, 2, 2) == 2) {
-            e->ContextRecord->Rip = (DWORD64)(uintptr_t)at;
-            return EXCEPTION_CONTINUE_EXECUTION;
-        }
-        return EXCEPTION_CONTINUE_SEARCH;
-    }
-    DWORD old, ignored;
-    if (VirtualProtect(at, 1, PAGE_EXECUTE_READWRITE, &old)) {
-        *at = join_bp_saved;
-        VirtualProtect(at, 1, old, &ignored);
-    }
-    FlushInstructionCache(GetCurrentProcess(), at, 1);
-    CONTEXT *c = e->ContextRecord;
-    join_bp_tick = stats.issued;
-    join_bp_regs[0] = c->Rcx;
-    join_bp_regs[1] = c->Rdx;
-    join_bp_regs[2] = c->R8;
-    join_bp_regs[3] = c->R9;
-    join_bp_nchain = 0;
-    for (unsigned k = 0; k < 0x200u && join_bp_nchain < JOIN_BP_CHAIN; k++) {
-        uintptr_t v = 0;
-        if (!read_local((void *)(uintptr_t)(c->Rsp + 8u * k), &v, 8)) {
-            break;
-        }
-        if (v > (uintptr_t)X4P(0x1000u) && v < (uintptr_t)X4P(JOIN_BP_TEXT_END)) {
-            join_bp_chain[join_bp_nchain++] = (uint32_t)(X4R(v));
-        }
-    }
-    c->Rip = (DWORD64)(uintptr_t)at;
-    return EXCEPTION_CONTINUE_EXECUTION;
-}
-static void join_bp_arm(void) {
-    static PVOID handler;
-    if (!join_bp_rva || join_bp_state) {
-        return;
-    }
-    unsigned char *at = X4P(join_bp_rva);
-    DWORD old, ignored;
-    if (join_bp_rva < 0x1000u || join_bp_rva >= JOIN_BP_TEXT_END || !read_local(at, &join_bp_saved, 1) ||
-        join_bp_saved == 0xcc || (!handler && !(handler = AddVectoredExceptionHandler(1, join_bp_handler))) ||
-        !VirtualProtect(at, 1, PAGE_EXECUTE_READWRITE, &old)) {
-        InterlockedExchange(&join_bp_state, 3);
-        return;
-    }
-    InterlockedExchange(&join_bp_state, 1);
-    *at = 0xcc;
-    VirtualProtect(at, 1, old, &ignored);
-    FlushInstructionCache(GetCurrentProcess(), at, 1);
-}
-#else
-static void join_bp_arm(void) {
-}
-#endif
-static void join_bp_text(char *out, size_t cap) {
-    size_t at = 0;
-    out[0] = 0;
-    for (unsigned i = 0; i < join_bp_nchain && at + 12 < cap; i++) {
-        at += (size_t)snprintf(out + at, cap - at, "%s%x", i ? "," : "", join_bp_chain[i]);
-    }
-    if (!join_bp_nchain) {
         snprintf(out, cap, "-");
     }
 }

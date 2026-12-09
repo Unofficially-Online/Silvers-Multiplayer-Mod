@@ -476,8 +476,6 @@ static int join_admit(void) {
         return join_fail_rx(JOIN_WHY_CAPTURE, "pilot_absent");
     }
     join_admit_mpp(); /* the missions-per-player table, before step T+1's claims */
-    join_ai_watch_dump('j', join_rx.t.gate.tick);
-    join_job_watch_dump('j'); /* diagnostic (native_gate_join_watch) */
     stats.issued = stats.completed = stats.report_tick = join_rx.t.gate.tick;
     stats.game = want;
     stats.real = want_real;
@@ -489,7 +487,6 @@ static int join_admit(void) {
         int64_t c = join_pord_walk(join_pord_on, join_pord_vt, join_pord_vtn);
         join_pord_count = c < 0 ? (uint64_t)-1 : (uint64_t)c;
     } /* PORD */
-    join_bp_arm(); /* diagnostic (native_gate_join_bp) */
     /* The join's quiet traffic (determinism/physics/mass_traffic.h): the joiner's first frames T+1, T+2 as
      * the session's; its first frame's traffic kick is held here. */
     if (mt_quiet_at(join_rx.t.gate.tick, join_rx.t.gate.tick) && mt_quiet(join_rx.t.gate.tick + 1) &&

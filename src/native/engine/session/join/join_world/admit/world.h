@@ -341,7 +341,6 @@ static int join_admit_world(void) {
         memcpy(&now, &s->gate.game, 8);
         join_evq_census(now, &join_rx.evq_sources, &join_rx.evq_events, &join_rx.evq_due, &join_rx.evq_fault,
                         join_rx.evq_top, sizeof(join_rx.evq_top));
-        join_evq_dump('j', now);
     }
     if (s->version >= 13 && s->nviewf && (join_viewf_write || join_viewf_bits)) {
         join_viewf_hist_note(); /* diagnostic */
@@ -357,7 +356,6 @@ static int join_admit_world(void) {
         join_watch.runtime[i] = join_watch_runtime(s, &mine, join_watch.portable[i]); /* diagnostic */
     }
     join_watch_dump('j', s->gate.tick);
-    join_bays_dump(&mine, 'j', s->gate.tick); /* diagnostic */
     /* version 13: the job engine's schedule (main thread, phase 3: its update does not run) */
     if (s->version >= 13 && s->njobe) {
         unsigned char *e = join_jobe_engine();
@@ -448,10 +446,6 @@ static int join_admit_world(void) {
     }
     if (s->version >= 13) {
         join_admit_pbnk(s, &mine); /* the pilot slot ships' pathing state banks */
-    }
-    if (s->version >= 13) {
-        /* the load's one-shot view cache specifications, after SPEC and VIEWK (opt-in) */
-        join_admit_specdrop(s, &mine);
     }
     if (s->version >= 13) {
         join_admit_pend(s, &mine); /* the pending view cache flags (opt-in) */

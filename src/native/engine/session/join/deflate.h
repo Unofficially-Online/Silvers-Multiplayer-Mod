@@ -27,15 +27,9 @@
 
 #define GZD_WINDOW 32768u
 #define GZD_HASH_BITS 16u
-#ifndef GZD_CHAIN
 #define GZD_CHAIN 64u /* chain positions tried at most (a quarter after a match of GZD_GOOD) */
-#endif
-#ifndef GZD_NICE
 #define GZD_NICE 128u /* a match this long ends the search */
-#endif
-#ifndef GZD_LAZY
 #define GZD_LAZY 16u /* a match this long is taken without looking at the next position */
-#endif
 #define GZD_GOOD 8u
 #define GZD_MIN 4u
 #define GZD_MAX 258u

@@ -1203,3 +1203,5 @@ sections above. Layouts and addresses are X4 9.00's. T is the join's step.
 The joiner's own bullets after its load are paired with the session's census by macro and start time (`+0x278`), the
 shooter first where both sides name one. A pair is "apart" when a word differs outside the pointers and the runtime
 ID (`+8`); the flight's words (`+0x260` on) are compared first.
+
+removed by cut group 6a (hot-join closed rows)

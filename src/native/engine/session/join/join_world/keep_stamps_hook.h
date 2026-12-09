@@ -12,6 +12,7 @@
  * puts it back after it. The transforms returned are the same, since the getter reads the bank by the global
  * selector. Status keep_stamps=on:listed:held set:pending:spec:missing:over:seen:kept. Windows only (the call
  * sites). */
+#define JOIN_PCF_FN 0x3d46b0u /* PropagateCacheFlags, called from the five sites of session/join/join.h */
 #define JOIN_KS_MAX 1024u
 #define JOIN_KS_CURSOR 0xc8u
 #define JOIN_KS_SELECTOR 0x38f4ee4u /* g_PathingStateBufferIndex (JOIN_READ_SELECTOR, PATH_DET_READ_BANK) */
@@ -57,22 +58,6 @@ static __attribute__((noinline)) void join_pcf_hook(void *object, uint32_t view,
                 InterlockedIncrement64(&join_ks_kept);
                 return;
             }
-        }
-    }
-    if (flags && (*flags & 8u)) {
-        for (unsigned i = 0; i < join_watch.n && i < JOIN_WATCH_MAX; i++) {
-            if (!object || join_watch.object[i] != (unsigned char *)object) {
-                continue;
-            }
-            const LONG k = InterlockedIncrement(&join_pcf_n) - 1;
-            if (k < 0 || (ULONG)k >= JOIN_PCF_ROWS) {
-                InterlockedIncrement64(&join_pcf_dropped);
-                break;
-            }
-            const uintptr_t ret = (uintptr_t)__builtin_return_address(0);
-            join_pcf_rows[k] = (join_pcf_row){
-                    stats.issued, ret >= (uintptr_t)image ? (uint32_t)(X4R(ret)) : 0u, *flags, view, i};
-            break;
         }
     }
     join_pcf_call(object, view, flags);

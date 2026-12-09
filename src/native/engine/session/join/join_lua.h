@@ -32,9 +32,9 @@
  *   On in play sessions (tools/build_play_overlay.py): join_shoot_far
  *   Default on in the gate, false turns it off: join_mpp_admit
  *   Tuning: join_save_level (1..9, unset raw), join_capture_threads (0..8)
- *   Diagnostic, off: join_evq_dump, join_buildp, join_viewf_write, join_viewf_bits, join_view_skip,
- *     join_shpw, join_shpw_words, join_npca, join_jobw, join_rprt, join_agcb_nav, join_bp,
- *     join_attn_states, join_pend, join_watch, join_watch_span, join_jobcnt_at, join_jobdump,
+ *   Diagnostic, off: join_viewf_write, join_viewf_bits, join_view_skip,
+ *     join_shpw, join_shpw_words, join_npca, join_jobw, join_agcb_nav,
+ *     join_attn_states, join_pend, join_watch, join_watch_span,
  *     join_refwatch, join_refwatch_peek, join_refwatch_at, join_refwatch_from, join_traffic_watch
  * Every key is native_gate_<name>; every Lua name is gate.<name>. */
 
@@ -167,13 +167,6 @@ static int lua_join_lua_state(lua_State *L) {
 
 /* ---- Switches and their arguments (set before gate.join_load; defaults in the Switches list) ---- */
 
-/* gate.join_evq_dump(on): every pending event at the capture and at the admission into the crash note and log
- * (diagnostic). */
-static int lua_join_evq_dump(lua_State *L) {
-    join_evq_dump_on = p_lua_tonumber(L, 1) != 0.0;
-    p_lua_pushnumber(L, 1);
-    return 1;
-}
 /* gate.join_hold_boot_events(on): a version 13 joiner holds its boot event passes until its admission (before
  * join_load). */
 static int lua_join_hold_boot_events(lua_State *L) {
@@ -201,13 +194,6 @@ static int lua_join_precise(lua_State *L) {
  * (session/join/join_ids.h). */
 static int lua_join_ids(lua_State *L) {
     join_ids_on = p_lua_tonumber(L, 1) != 0.0;
-    p_lua_pushnumber(L, 1);
-    return 1;
-}
-/* gate.join_buildp(on): JOIN_BUILDP rows after T+1 and T+14 on both sides (session/join/join_world.h;
- * diagnostic, with the watch). */
-static int lua_join_buildp(lua_State *L) {
-    join_buildp_on = p_lua_tonumber(L, 1) != 0.0;
     p_lua_pushnumber(L, 1);
     return 1;
 }
@@ -426,13 +412,6 @@ static int lua_join_warp(lua_State *L) {
     p_lua_pushnumber(L, 1);
     return 1;
 }
-/* gate.join_rprt(on): JOIN_RPRT, the re-parent transforms of the watched ships' linear models (diagnostic;
- * session/join/join_world.h). */
-static int lua_join_rprt(lua_State *L) {
-    join_rprt_on = p_lua_tonumber(L, 1) != 0.0;
-    p_lua_pushnumber(L, 1);
-    return 1;
-}
 /* gate.join_agcb_nav(on): AGCB writes the nav ships' Agent blocks too (session/join/join_world.h). */
 static int lua_join_agcb_nav(lua_State *L) {
     join_agcb_nav_on = p_lua_tonumber(L, 1) != 0.0;
@@ -472,20 +451,6 @@ static int lua_join_gravp_settled(lua_State *L) {
 static int lua_join_porders(lua_State *L) {
     join_pord_on = p_lua_tonumber(L, 1) != 0.0;
     p_lua_pushnumber(L, 1);
-    return 1;
-}
-/* gate.join_bp(rva): JOIN_BP's one-shot int3 at that image RVA (hex text), armed at the admission's end
- * (diagnostic); 1, 0 refused. */
-static int lua_join_bp(lua_State *L) {
-    size_t n = 0;
-    const char *t = p_lua_tolstring(L, 1, &n);
-    char *end = NULL;
-    unsigned long v = t && n ? strtoul(t, &end, 16) : 0;
-    const int ok = t && n && end && !*end && v >= 0x1000ul && v < JOIN_BP_TEXT_END;
-    if (ok) {
-        join_bp_rva = (uint32_t)v;
-    }
-    p_lua_pushnumber(L, ok);
     return 1;
 }
 /* gate.join_undk(on): UNDK writes the session's undocking behaviours at the admission
@@ -718,37 +683,6 @@ static int lua_join_watch(lua_State *L) {
         }
     }
     p_lua_pushnumber(L, ok ? (double)join_watch_add(id) : 0.0);
-    return 1;
-}
-/* gate.join_jobcnt_at(n): JOIN_JOBCNT rows after step n (1 .. 100000); n, 0 refused. */
-static int lua_join_jobcnt_at(lua_State *L) {
-    const double n = p_lua_tonumber(L, 1);
-    const int ok = isfinite(n) && floor(n) == n && n >= 1.0 && n <= 100000.0;
-    if (ok) {
-        join_jobcnt_at = (uint64_t)n;
-    }
-    p_lua_pushnumber(L, ok ? n : 0.0);
-    return 1;
-}
-/* gate.join_jobdump(hash): one more job for JOIN_JOBDUMP (16 hex digits, the FNV-1a hash of its ID); 1, 0
- * refused. */
-static int lua_join_jobdump(lua_State *L) {
-    size_t length = 0;
-    const char *text = p_lua_tolstring(L, 1, &length);
-    uint64_t id = 0;
-    int ok = text && length == 16;
-    for (size_t i = 0; ok && i < 16; i++) {
-        const char c = text[i];
-        unsigned v = c >= '0' && c <= '9'   ? (unsigned)(c - '0')
-                     : c >= 'a' && c <= 'f' ? (unsigned)(c - 'a' + 10)
-                                            : 16u;
-        if (v > 15u) {
-            ok = 0;
-        } else {
-            id = id << 4 | v;
-        }
-    }
-    p_lua_pushnumber(L, ok && join_jobdump_add(id) ? 1.0 : 0.0);
     return 1;
 }
 /* gate.join_refwatch(spec): one JOIN_REFWATCH field, '<portable>:<deref>/<deref>:<offset>:<len>' (hex;

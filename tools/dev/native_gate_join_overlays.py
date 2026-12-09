@@ -64,7 +64,7 @@ def sha256(path):
 ID_TOKEN = re.compile(r'(?<![0-9a-f])[0-9a-f]{16}(?![0-9a-f])')
 # keys whose 16-hex-digit values are no saved IDs: native_gate_join_watch and native_gate_join_refwatch name portable IDs (saved or
 # created), the same on every side; the gate resolves them through its own ID table (session/join/join_world.h join_watch)
-NOT_SAVED_IDS = frozenset({'native_gate_join_watch', 'native_gate_join_refwatch', 'native_gate_join_jobdump'})
+NOT_SAVED_IDS = frozenset({'native_gate_join_watch', 'native_gate_join_refwatch'})
 # keys that also take created keys (CREATED_BIT, a created identity of the package): the motion watch resolves them through the
 # gate's created table (diagnostics/watches/motion_watch.h; j1-342's docked minelayers were built in the session)
 CREATED_OK = frozenset({'native_gate_motion_watch'})
@@ -338,7 +338,7 @@ def ids_sets(sets):
 #   native_gate_join_anit          the session's pending animation ticks with their fence/cockpit listeners, the joiner's own
 #                                  removed (ANIT, EVQT PAYLOAD records; d17: the session's T+4 fence tick on a bay). d19 with
 #                                  all three, T=7764: digest 0 at the handover (13321), every census to 16200 equal
-# Off by default: SHPW and specdrop (negative), PEND (no gain measured).
+# Off by default: SHPW (negative), PEND (no gain measured).
 JOIN_DEFAULT_ON = ('native_gate_join_rcnt', 'native_gate_join_trdn', 'native_gate_join_passes_admit', 'native_gate_join_pctl',
                    'native_gate_join_ecos', 'native_gate_join_jobg', 'native_gate_join_engr',
                    'native_gate_join_shape_refresh', 'native_gate_join_bnds', 'native_gate_join_code', 'native_gate_join_omgs',

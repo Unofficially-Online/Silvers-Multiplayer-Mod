@@ -1650,9 +1650,8 @@ static const char *gate_unowned_detail; /* recorded at stop reason 3 */
 
 static void join_jobinit_restore(void); /* session/join/join.h: a version 13 joiner's JobEngine::Init call */
 static void join_bootev_restore(void); /* session/join/join.h: a version 13 joiner's boot event passes */
-static void join_rule_restore(void);
-static void join_pcf_restore(void);
-static void join_rprt_restore(void); /* session/join/join.h: JOIN_WATCHPCF's call sites (diagnostic) */
+static void
+join_pcf_restore(void); /* session/join/join.h: the keep-stamps hold's PropagateCacheFlags sites */
 static void join_fmt_restore(void); /* session/join/join_precise.h: the full-precision join save */
 static void join_parse_restore(void);
 static void join_sref_restore(void); /* session/join/join_sref.h: the <ref> writers' and readers' calls */
@@ -1790,8 +1789,6 @@ static void finish(unsigned reason) {
     join_jobinit_restore();
     join_bootev_restore();
     join_pcf_restore();
-    join_rprt_restore();
-    join_rule_restore();
     join_fmt_restore();
     join_parse_restore();
     join_sref_restore();
@@ -2560,7 +2557,6 @@ static void gate_step(tick_fn original, void *frame, unsigned char loading, LARG
 #include "session/periodic_save.h" /* every client saves at the same tick boundaries */
 #include "players/factions/research_owner.h" /* research per faction: a finished module credits its owner */
 #include "session/join/join_passes.h" /* hot join: the joiner's pass of T at its admission */
-#include "session/join/join_specdrop.h" /* hot join: the load's one-shot view cache specifications */
 #include "session/join/join_pctl.h" /* hot join: X4's own PlayerController's values at T */
 
 /* ---- Hot join's answers for earlier modules ---- */
@@ -5152,7 +5148,6 @@ static int lua_observer_status(lua_State *L) {
 #include "session/lua/periodic_save_lua.h"
 #include "players/factions/lua/research_owner_lua.h"
 #include "session/join/lua/join_passes_lua.h"
-#include "session/join/lua/join_specdrop_lua.h"
 #include "session/join/lua/join_pctl_lua.h"
 #include "determinism/physics/lua/shield_state_lua.h"
 #include "session/world_hash/world_hash_lua.h"
@@ -5979,8 +5974,6 @@ GATE_EXPORT int luaopen_x4lan_gate(lua_State *L) {
     METHOD(pilot_dump);
     METHOD(join_passes_admit);
     METHOD(join_passes_status);
-    METHOD(join_specdrop);
-    METHOD(join_specdrop_status);
     METHOD(join_pctl);
     METHOD(join_pctl_state);
     METHOD(join_pctl_status);
@@ -6262,7 +6255,6 @@ GATE_EXPORT int luaopen_x4lan_gate(lua_State *L) {
     METHOD(traffic_quiet_at);
     METHOD(join_lua_state);
     METHOD(join_status);
-    METHOD(join_evq_dump);
     METHOD(join_watch);
     METHOD(join_watch_span);
     METHOD(join_refwatch);
@@ -6273,7 +6265,6 @@ GATE_EXPORT int luaopen_x4lan_gate(lua_State *L) {
     METHOD(join_hold_boot_events);
     METHOD(join_precise);
     METHOD(join_ids);
-    METHOD(join_buildp);
     METHOD(join_view_skip);
     METHOD(join_viewf_write);
     METHOD(join_viewf_bits);
@@ -6331,18 +6322,14 @@ GATE_EXPORT int luaopen_x4lan_gate(lua_State *L) {
     METHOD(join_cue_ids);
     METHOD(join_ares);
     METHOD(join_undk);
-    METHOD(join_bp);
     METHOD(join_porders);
     METHOD(join_gravp_settled);
     METHOD(join_lstn);
     METHOD(join_fobj);
     METHOD(join_srcs);
     METHOD(join_agcb_nav);
-    METHOD(join_rprt);
     METHOD(join_bnds);
     METHOD(join_omgs);
-    METHOD(join_jobdump);
-    METHOD(join_jobcnt_at);
     METHOD(join_unpaired);
 #undef METHOD
     return 1;

@@ -112,9 +112,8 @@ static int join_viewk_shape(const join_viewk_rec *k, uint32_t nk, const join_vie
 
 /* ---- The EVQ census and the GRAV capture ---- */
 
-/* The pending events at the saver's capture: the census for the JOIN status row, and the diagnostic dump. */
+/* The pending events at the saver's capture: the census for the JOIN status row. */
 static void join_capture_evq_census(double now) {
-    join_evq_dump('s', now);
     join_evq_census(now, &join_cap.evq_sources, &join_cap.evq_events, &join_cap.evq_due, &join_cap.evq_fault,
                     join_cap.evq_top, sizeof(join_cap.evq_top));
 }

@@ -446,3 +446,5 @@ admits them; the record types are in `join/records.h` and `join/records_v13.h`; 
 - SMOV (v13): a load left a laser tower wreck's engine without the static controller the session's had, one object
   apart at T+1 and the nav mesh apart from T+28.
 - BAYF (v13): a docking bay's flag `+0x36c`, which the undock queue's serve asks for; a load leaves every bay at 1.
+
+removed by cut group 6a (hot-join closed rows)

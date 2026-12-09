@@ -1153,7 +1153,7 @@ python tools/x4ls.py new-session --base-start x4ep1_gamestart_discover --players
   leader moves, not in the radar (found and fixed the same day: the next bullets but two). Also open: the
   join was not tried with the zone table off.
 - Tried and dropped: `native_gate_join_viewf_bits=8` and `native_gate_join_pend` with
-  `native_gate_join_specdrop` (the diagnostics that keep the joiner's load from republishing at all) each
+  `native_gate_join_specdrop` (removed by cut group 6a) (the diagnostics that keep the joiner's load from republishing at all) each
   parted the runtime IDs two ticks after the join.
 - Rig notes for a late join on one PC: a joiner takes its settings from the overlay's `play-recipe.json`, not
   from the host's config; the join watch and a per-object census of the joiner's first capture are slow enough

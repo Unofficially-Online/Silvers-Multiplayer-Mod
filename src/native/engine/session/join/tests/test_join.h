@@ -12840,7 +12840,7 @@ static void test_join_ares(void) {
         join_ares_written = 1;
         join_ares_unmapped = 2;
         assert(join_status(status, sizeof(status)) && strstr(status, " ares=1:1:0:0:2 ") &&
-               strstr(status, " join_bp=0:0:0:0:0:0:0:- "));
+               !strstr(status, " join_bp="));
         join_ares_on = 0;
         join_ares_written = join_ares_unmapped = 0;
     }
@@ -13149,59 +13149,6 @@ static void test_join_srcs(void) {
     printf("join SRCS: each keyed listener's sources from its own list by portable ID, a one-source move registered for the types "
            "of its entry and the old source dropped, equal, left and missing PASS\n");
 }
-/* JOIN_RPRT: a watched ship's model gets a row (matrix, +0x70 before and after); another model none. */
-static float trprt_called;
-static void trprt_original(void *model, const float *m) {
-    float v[4];
-    memcpy(v, (unsigned char *)model + 0x70, 16);
-    v[0] += m[0];
-    memcpy((unsigned char *)model + 0x70, v, 16);
-    trprt_called += 1.0f;
-}
-static void test_join_rprt(void) {
-    void (*orig)(void *, const float *) = join_rprt_original;
-    join_rprt_original = trprt_original;
-    static _Alignas(16) unsigned char obj[0x300], ctl[0x80], agent[0x100], model[0x100], other[0x100];
-    memset(obj, 0, sizeof(obj));
-    memset(ctl, 0, sizeof(ctl));
-    memset(model, 0, sizeof(model));
-    memset(other, 0, sizeof(other));
-    {
-        uintptr_t c = (uintptr_t)ctl, vt = (uintptr_t)X4P(JOIN_NAV_VTABLE), a = (uintptr_t)agent;
-        memcpy(obj + JOIN_CONTROLLER, &c, 8);
-        memcpy(ctl, &vt, 8);
-        memcpy(ctl + 0x40, &a, 8);
-        memcpy(model + 0x10, &a, 8);
-    }
-    const unsigned keep = join_watch.n;
-    unsigned char *keep_obj = join_watch.object[0];
-    uint64_t keep_id = join_watch.portable[0];
-    join_watch.n = 1;
-    join_watch.object[0] = obj;
-    join_watch.portable[0] = 0x99d18u;
-    join_rprt_n = 0;
-    join_rprt_shown = 0;
-    float m[16];
-    for (unsigned k = 0; k < 16; k++) {
-        m[k] = (float)k + 0.5f;
-    }
-    {
-        float v[4] = {1, 2, 3, 0};
-        memcpy(model + 0x70, v, 16);
-    }
-    join_rprt_hook(model, m);
-    join_rprt_hook(other, m);
-    assert(trprt_called == 2.0f && join_rprt_n == 1 && join_rprt_rows[0].watched == 0 &&
-           !memcmp(join_rprt_rows[0].m, m, sizeof(m)) && join_rprt_rows[0].before[0] == 1.0f &&
-           join_rprt_rows[0].after[0] == 1.5f);
-    join_watch.n = keep;
-    join_watch.object[0] = keep_obj;
-    join_watch.portable[0] = keep_id;
-    join_rprt_n = 0;
-    join_rprt_shown = 0;
-    join_rprt_original = orig;
-    printf("join RPRT: a watched ship's re-parent transform recorded with its plan before and after, another model's not PASS\n");
-}
 /* AGCB for a nav ship: written only with join_agcb_nav_on. */
 static _Alignas(16) unsigned char tagcb_obj[0x300], tagcb_ctl[0x80], tagcb_agent[0x1000];
 static unsigned char *tagcb_objs[1];
@@ -13256,43 +13203,6 @@ static void test_join_agcb_nav(void) {
     join_world_find = find;
     join_world_map = map;
     printf("join AGCB nav: a nav ship's Agent block left without the option, written with it, equal again PASS\n");
-}
-/* JOIN_BP: the first hit restores the byte and resumes; a second thread trapped on the same int3 (a parallel
- * pass, w1z214) resumes too instead of falling through to the process's crash; a breakpoint not armed is not
- * ours. */
-static void test_join_bp_late(void) {
-    const uint32_t rva = 0x1000u;
-    unsigned char keep = X4P(rva)[0];
-    uint64_t stack[4] = {0, 0, 0, 0};
-    EXCEPTION_RECORD er;
-    CONTEXT ctx;
-    EXCEPTION_POINTERS ep = {&er, &ctx};
-    memset(&er, 0, sizeof(er));
-    memset(&ctx, 0, sizeof(ctx));
-    er.ExceptionCode = EXCEPTION_BREAKPOINT;
-    er.ExceptionAddress = X4P(rva);
-    ctx.Rsp = (DWORD64)(uintptr_t)stack;
-    join_bp_rva = rva;
-    join_bp_saved = 0x48;
-    join_bp_state = 1;
-    X4P(rva)[0] = 0xcc;
-    assert(join_bp_handler(&ep) == EXCEPTION_CONTINUE_EXECUTION && join_bp_state == 2 &&
-           X4P(rva)[0] == 0x48 && ctx.Rip == (DWORD64)(uintptr_t)(X4P(rva)));
-    ctx.Rip = 0;
-    assert(join_bp_handler(&ep) == EXCEPTION_CONTINUE_EXECUTION &&
-           ctx.Rip == (DWORD64)(uintptr_t)(X4P(rva))); /* the late hit */
-    join_bp_state = 0;
-    assert(join_bp_handler(&ep) == EXCEPTION_CONTINUE_SEARCH);
-    er.ExceptionAddress = X4P(rva) + 1u;
-    join_bp_state = 2;
-    assert(join_bp_handler(&ep) == EXCEPTION_CONTINUE_SEARCH); /* another address */
-    join_bp_rva = 0;
-    join_bp_state = 0;
-    join_bp_tick = 0;
-    join_bp_nchain = 0;
-    memset(join_bp_regs, 0, sizeof(join_bp_regs));
-    X4P(rva)[0] = keep;
-    printf("join BP: the first hit restores and resumes, a late hit of another thread resumes, others pass PASS\n");
 }
 static void test_join_warp(void) {
     twarp_build(0, 0x10);
@@ -13443,7 +13353,5 @@ static void test_join(void) {
     test_join_ares();
     test_join_undk();
     test_join_srcs();
-    test_join_bp_late();
     test_join_agcb_nav();
-    test_join_rprt();
 }

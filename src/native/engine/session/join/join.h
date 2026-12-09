@@ -49,7 +49,7 @@
  *   native_gate_join_jobg                join default: the jobs' generator words written at the admission
  *   native_gate_join_mpp_admit           unset: on; false leaves the missions table to the probe
  *   native_gate_join_jobw                experiment, off: the jobs' state words written
- *   native_gate_join_watch, _bp, _jobdump, _jobcnt_at   diagnostic rows, off
+ *   native_gate_join_watch               diagnostic rows, off
  *   Stop reason: JOIN_STOP_REASON (200), a strict refusal at the admission.
  *   Status: join_status, the JOIN row (gate.join_status); join_unpaired_row (gate.join_unpaired). */
 
@@ -64,7 +64,7 @@
  *   package_write.h    the portable digest and the package bytes
  *   package_read.h     the package's hashes, shapes and order checked
  *   files.h            file read, write and hash
- *   pins.h             X4's code as shipped and as it runs, the engine's globals, the AI watch rows
+ *   pins.h             X4's code as shipped and as it runs, the engine's globals
  *   (session/join/join_precise.h, join_ids.h and join_sref.h are included here)
  *   engine_save.h      X4's save call, the thread's clock block, the deflate level
  *   modules_cues.h     the MODULES section (which armed module the package carries); CUEI: the save's
@@ -75,10 +75,9 @@
  *   saver.h            arm, the capture of every table, the busy test, the boundary
  *   joiner_import.h    the joiner's ID map, the import observer, its refusals
  *   jobs.h             JobEngine::Init without its spawns, JOBS and JOBG
- *   job_rows.h         diagnostic rows of the jobs: dump, queue, counts, code counter, raw words, watch
  *   boot_events.h      the joiner's boot event passes held, and which kept events are due
  *   boot_repost.h      the kept events posted again, the hooks' install and restore, the PCF watch
- *   path_orders.h      PORD: the joiner's drop of queued Path orders; JOIN_BP, the one-shot breakpoint
+ *   path_orders.h      PORD: the joiner's drop of queued Path orders
  *   joiner_load.h      the package's load, the probe's Lua state, own, handover
  *   admit_ai_md.h      wake tree, wake vectors and MD heap restored
  *   admit.h            clocks, counters, runtime IDs, absent slots, the admission itself
@@ -106,7 +105,6 @@
 #include "session/join/join/saver.h"
 #include "session/join/join/joiner_import.h"
 #include "session/join/join/jobs.h"
-#include "session/join/join/job_rows.h"
 #include "session/join/join/boot_events.h"
 #include "session/join/join/boot_repost.h"
 #include "session/join/join/path_orders.h"

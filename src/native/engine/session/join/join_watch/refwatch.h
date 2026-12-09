@@ -1,5 +1,5 @@
-/* Join world part: REFWATCH, hardware write and execution breakpoints on watched fields (diagnostic).
- * Included by session/join/join_world.h only. */
+/* Join watch part: REFWATCH, hardware write and execution breakpoints on watched fields. Included by
+ * session/join/join_watch.h only. */
 
 /* ---- REFWATCH (diagnostic) ---- */
 

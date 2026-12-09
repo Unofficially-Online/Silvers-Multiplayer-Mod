@@ -206,49 +206,6 @@ static void join_evq_census(double now, uint32_t *sources, uint32_t *events, uin
                                lo[j] - now, hi[j] - now);
     }
 }
-/* native_gate_join_evq_dump (diagnostic, off): one JOIN_EVQ_ROW per pending event (side s at the capture, j
- * at the admission; the source as a portable key or r:runtime, the class RVA, the time relative to T), once,
- * to the crash note and the log. */
-static int join_evq_dump_on;
-static void join_evq_dump(char side, double now) {
-    uint64_t count = 0;
-    unsigned char *node = NULL;
-    size_t cap = 4u << 20, at = 0;
-    char *out;
-    if (!join_evq_dump_on || !join_read(join_evq_at(JOIN_EVQ_COUNT), &count, 8) || !count ||
-        !join_read(join_evq_at(JOIN_EVQ_LEFT), &node, 8) || !(out = malloc(cap))) {
-        return;
-    }
-    uint32_t row = 0;
-    for (uint64_t i = 0; i < count && i < 200000u && node; i++, node = join_evq_next(node)) {
-        unsigned char *src = NULL, *q = NULL, *e = NULL;
-        uint64_t n = 0, runtime = 0;
-        unsigned klass;
-        if (!join_read(node + 0x28, &src, 8) || !src || !join_read(src + 8, &runtime, 8) ||
-            !join_read(src + 0x20, &q, 8) || !q || !join_read(q + 0x28, &n, 8) ||
-            !join_read(q + 0x20, &e, 8)) {
-            continue;
-        }
-        uint64_t key = runtime ? join_key(runtime, &klass) : 0;
-        for (uint32_t k = 0; k < n && k < 4096u && e && at + 160 < cap; k++, e = join_evq_next(e)) {
-            unsigned char *ev = NULL;
-            uintptr_t v = 0;
-            double t = 0;
-            if (!join_read(e + 0x28, &ev, 8) || !ev || !join_read(ev, &v, 8) || !join_read(e + 0x20, &t, 8)) {
-                break;
-            }
-            uint32_t rva = v >= (uintptr_t)image && X4R(v) < JOIN_FLIGHT_IMAGE ? (uint32_t)(X4R(v)) : 0u;
-            at += (size_t)snprintf(
-                    out + at, cap - at,
-                    "[X4LAN] NATIVE_GATE JOIN_EVQ_ROW side=%c row=%u k=%u src=%s%llx cls=%x t=%.9f\r\n", side,
-                    row++, k, key ? "" : "r:", (unsigned long long)(key ? key : runtime), rva, t - now);
-        }
-    }
-    if (at) {
-        crash_note_write(out, (int)at);
-    }
-    free(out);
-}
 
 /* ---- EVQT and ANIT: pending events rebuilt (version 13) ---- */
 

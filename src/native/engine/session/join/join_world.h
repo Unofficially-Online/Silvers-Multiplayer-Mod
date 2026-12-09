@@ -25,15 +25,7 @@
  *   join_jobe_hold()                 during the joiner's load imports: X4's job engine kept idle
  *   join_code_hold(begin)            players/slots/pilot_join.h, around the in-window resume
  *   join_pcf_hook(object, view, f)   called by X4 at its PropagateCacheFlags call sites (x4/thunk_emit.h)
- *   join_watch_arm(tick)             at the capture and the admission: the watch's steps (diagnostic)
- *   join_watch_probe(completed)      every step: the join watch and its dumps (diagnostic)
- *   join_watch_add(portable)         session/join/join_lua.h, gate.join_watch (diagnostic)
- *   join_rw_add, join_rw_peek_add    session/join/join_lua.h: refwatch fields (diagnostic)
- *   join_rw_load_prepare(t)          joiner's load: refwatch targets (diagnostic)
- *   join_rw_load_hit(object, id)     session/join/join_ids.h, during the load (diagnostic)
- *   join_evq_dump(side, now)         session/join/join_lua.h and the capture (diagnostic)
- *   join_rule_restore()              core/gate.c at the stop: X4's vtable entries back
- *   join_rprt_restore()              core/gate.c at the stop: X4's vtable entry back
+ *   join_watch_*, join_rw_*          the join watch and REFWATCH (diagnostic): session/join/join_watch.h
  * Inside the module: join_capture_* run in the saver's walk or worker pool, join_admit_* in the
  * joiner's admission (both in the second half). */
 
@@ -50,10 +42,7 @@
  *   native_gate_join_viewf_write     diagnostic, off: the joiner writes the session's view flags
  *   native_gate_join_viewf_bits      diagnostic, 0: only these bits of them (tried and dropped)
  *   native_gate_join_view_skip       diagnostic, 0: view writes left out (1, 2, 4, 8)
- *   native_gate_join_evq_dump        diagnostic: one row per pending event
- *   native_gate_join_watch           diagnostic: watched object rows; _watch_span 2 steps
- *   native_gate_join_refwatch        diagnostic: breakpoint rows; _at, _from, _peek
- *   native_gate_join_rprt, _buildp   diagnostic rows with the watch; _jobcnt_at too */
+ *   native_gate_join_watch, _refwatch  diagnostic: session/join/join_watch.h */
 
 /* Entry points: the capture walk and the joiner (callers in session/join/join.h unless named).
  *   join_capture_world(t, now)       the saver, at the stop of step T: the object walk on the main thread,
@@ -63,7 +52,7 @@
  *                                    0 is a strict refusal
  *   join_shgr_late(completed)        every tick boundary on an admitted joiner: shield groups X4 made late
  *   join_runtime_of(mine, portable)  session/join/join_body.h too: the joiner's runtime ID of a portable ID
- *   join_poke(at, want, n)           session/join/join_specdrop.h too: X4 bytes written where they differ
+ *   join_poke(at, want, n)           X4 bytes written where they differ
  *   join_world_row(rows, fmt, ...)   session/join/join_body.h too: one sampled admission row
  *   join_flight_alloc(bytes)         determinism/scripts/engine_event.h too: X4's own allocator
  *   join_attn_post_on                join_boot_events: during ATTN set, swapped PostEvent sites drop events
@@ -83,7 +72,7 @@
  * the BULLET pairing, JOIN_EVQT_DIFF and the created-identity rows. */
 
 /* Parts, in include order (each needs only the ones above it); folder session/join/join_world/.
- * The sections of versions 2 to 13 and the join watch:
+ * The sections of versions 2 to 13:
  *   health.h             the object lookup, the offsets of versions 2 and 3, HEALTH, POSE, SHIELD
  *   navigation.h         NAV, NAVT, KEYS (version 3); PATH's offsets and shape check (version 4)
  *   flight_1.h           FLIGHT, SPLINE, AGENT (versions 5, 6)
@@ -97,13 +86,9 @@
  *   radar_units.h        the radar units, GRAVN, GRAVQ (version 12)
  *   events.h             JOBE and the job hold, EVQ, EVQT, ANIT's listeners (versions 12, 13)
  *   radar_views.h        GRAVD, GRAVB, VIEWL (version 13)
- *   watch_hooks.h        the join watch's state, WATCHPCF rows, WATCHRULE, WATCHAIM (diagnostic)
  *   keep_stamps_hook.h   the keep-stamps hold in X4's PropagateCacheFlags calls
- *   watch_rprt.h         RPRT, the watch's helpers, WATCHREFS, REFCOUNTS (diagnostic)
- *   refwatch.h           REFWATCH: hardware write and execution breakpoints (diagnostic)
- *   watch_dumps.h        OBJSAMPLE, NPCSLOT, LSTN, RSTORE, RGNOBJ, RECYF rows (diagnostic)
- *   watch_dump.h         the watch's rows of each watched object (diagnostic)
- *   watch_probe.h        BAYS, BUILDP, SHIPCODE rows and the watch's step probe (diagnostic)
+ *   lookups.h            the NPC, bay, listener and region constants and the listener key of the captures
+ *   (session/join/join_watch.h, the join watch and REFWATCH, a diagnostic tool kept in C, is included here)
  * The saver's capture (capture/):
  *   capture/views_weapons.h     VIEWK; SHOOT, ATTK, LIVEF, SPEC, NAVC (version 13)
  *   capture/animation.h         IKV, ANIS, ANIL: skeleton joints and part animations
@@ -150,13 +135,9 @@
 #include "session/join/join_world/radar_units.h"
 #include "session/join/join_world/events.h"
 #include "session/join/join_world/radar_views.h"
-#include "session/join/join_world/watch_hooks.h"
 #include "session/join/join_world/keep_stamps_hook.h"
-#include "session/join/join_world/watch_rprt.h"
-#include "session/join/join_world/refwatch.h"
-#include "session/join/join_world/watch_dumps.h"
-#include "session/join/join_world/watch_dump.h"
-#include "session/join/join_world/watch_probe.h"
+#include "session/join/join_world/lookups.h"
+#include "session/join/join_watch.h"
 #include "session/join/join_world/capture/views_weapons.h"
 #include "session/join/join_world/capture/animation.h"
 #include "session/join/join_world/capture/objects_1.h"

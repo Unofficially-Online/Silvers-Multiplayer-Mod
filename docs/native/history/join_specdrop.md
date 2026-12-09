@@ -34,3 +34,5 @@ the list's count. It needs join package version 13 or later.
 In late-join tests, `native_gate_join_pend` together with `native_gate_join_specdrop` parted the shared runtime IDs
 two ticks after the join, so the pair was dropped. The drift after a late join was found elsewhere (fleet leaders'
 rotations behind gates, see the join history). The switch stayed as a diagnostic, off by default.
+
+removed by cut group 6a (hot-join closed rows)

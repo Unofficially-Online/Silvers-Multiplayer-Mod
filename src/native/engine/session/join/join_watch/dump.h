@@ -1,5 +1,4 @@
-/* Join world part: the join watch's rows of each watched object (diagnostic). Included by
- * session/join/join_world.h only. */
+/* Join watch part: the watch's rows of each watched object. Included by session/join/join_watch.h only. */
 
 /* ---- The watch dump (diagnostic) ---- */
 
@@ -10,39 +9,6 @@ static void join_watch_dump(char side, uint64_t tick) {
     if (!join_watch.n) {
         return;
     }
-    {
-        size_t cap = 1u << 20;
-        char *o = malloc(cap);
-        if (o) {
-            const size_t at = join_rstore_dump(o, cap, side, tick);
-            if (at) {
-                crash_note_write(o, (int)at);
-            }
-            free(o);
-        }
-    }
-    if (side == 't' || side == 'k' || side == 's') {
-        join_npcslot_dump(side, tick);
-    }
-    if (side == 't' || side == 'k' || side == 's') {
-        join_jobdump(side, tick);
-        join_jobq_dump(side, tick);
-    }
-    if (side == 't') {
-        join_objsample_dump(tick);
-    }
-    if (side == 't') {
-        join_refcounts_dump(tick);
-    }
-    /* JOIN_WATCHPCF's call sites, once; the thunk page exists from the gate's start */
-    {
-        static int tried;
-        if (!tried && thunk) {
-            tried = 1;
-            (void)join_pcf_install();
-        }
-    }
-    join_rprt_install();
     const uint32_t cur = join_view_index();
     size_t cap = 1u << 18, at = 0;
     char *out = malloc(cap);
@@ -59,25 +25,6 @@ static void join_watch_dump(char side, uint64_t tick) {
                                    side, (unsigned long long)tick,
                                    (unsigned long long)join_watch.portable[i]);
             continue;
-        }
-        /* JOIN_WATCHREFS after T+1, T+50 and T+57 */
-        {
-            const uint64_t rel = tick - join_watch.tick;
-            if ((rel == 1u || rel == 50u || rel == 57u) && at + 65536u < cap) {
-                at += join_watch_refs(out + at, cap - at, side, tick, join_watch.portable[i], level);
-            }
-        }
-        if (at + 65536u < cap) {
-            /* JOIN_LSTN: its listeners in order */
-            at += join_lstn_dump(out + at, cap - at, side, tick, join_watch.portable[i], level);
-        }
-        if (at + 65536u < cap) {
-            /* JOIN_RGNOBJ: a region's objects */
-            at += join_rgnobj_dump(out + at, cap - at, side, tick, join_watch.portable[i], level);
-        }
-        if (at + 65536u < cap) {
-            /* JOIN_RECYF: a recyclable's field lists */
-            at += join_recyf_dump(out + at, cap - at, side, tick, join_watch.portable[i], level);
         }
         for (unsigned lvl = 0; lvl < JOIN_WATCH_LEVELS && level && at + 2600 < cap; lvl++) {
             uintptr_t vt = 0;
@@ -714,58 +661,6 @@ static void join_watch_dump(char side, uint64_t tick) {
             level = join_watch_live(parent);
         }
     }
-    /* the transform publications of the watched objects since the last dump */
-    {
-        LONG n = join_pcf_n;
-        if (n > (LONG)JOIN_PCF_ROWS) {
-            n = (LONG)JOIN_PCF_ROWS;
-        }
-        for (LONG k = 0; k < n && at + 200 < cap; k++) {
-            const join_pcf_row *r = &join_pcf_rows[k];
-            at += (size_t)snprintf(
-                    out + at, cap - at,
-                    "[X4LAN] NATIVE_GATE JOIN_WATCHPCF side=%c tick=%llu at=%llu id=%llx site=%x flags=%x view=%u\r\n",
-                    side, (unsigned long long)tick, (unsigned long long)r->tick,
-                    (unsigned long long)join_watch.portable[r->watched], r->site, r->flags, r->view);
-        }
-        at += (size_t)snprintf(
-                out + at, cap - at,
-                "[X4LAN] NATIVE_GATE JOIN_WATCHPCF side=%c tick=%llu rows=%ld calls=%lld dropped=%lld sites=%x\r\n",
-                side, (unsigned long long)tick, (long)n, (long long)join_pcf_calls,
-                (long long)join_pcf_dropped, join_pcf_mask);
-        InterlockedExchange(&join_pcf_n, 0);
-    }
-    /* JOIN_RPRT: the relative transforms handed to watched ships' linear models since the last dump */
-    {
-        LONG n = join_rprt_n;
-        if (n > (LONG)JOIN_RPRT_ROWS) {
-            n = (LONG)JOIN_RPRT_ROWS;
-        }
-        for (LONG k = join_rprt_shown; k < n && at + 700 < cap; k++) {
-            const join_rprt_row *r = &join_rprt_rows[k];
-            at += (size_t)snprintf(
-                    out + at, cap - at,
-                    "[X4LAN] NATIVE_GATE JOIN_RPRT side=%c tick=%llu at=%llu id=%llx thread=%u m=", side,
-                    (unsigned long long)tick, (unsigned long long)r->tick,
-                    (unsigned long long)join_watch.portable[r->watched], r->thread);
-            at += join_watch_hex(out + at, cap - at, (const unsigned char *)r->m, sizeof(r->m));
-            at += (size_t)snprintf(out + at, cap - at, " before=");
-            at += join_watch_hex(out + at, cap - at, (const unsigned char *)r->before, 16);
-            at += (size_t)snprintf(out + at, cap - at, " after=");
-            at += join_watch_hex(out + at, cap - at, (const unsigned char *)r->after, 16);
-            at += (size_t)snprintf(out + at, cap - at, "\r\n");
-        }
-        if (n > join_rprt_shown) {
-            join_rprt_shown = n;
-        }
-        if (join_rprt_on) {
-            at += (size_t)snprintf(
-                    out + at, cap - at,
-                    "[X4LAN] NATIVE_GATE JOIN_RPRT side=%c tick=%llu installed=%d calls=%lld rows=%ld\r\n",
-                    side, (unsigned long long)tick, join_rprt_installed, (long long)join_rprt_calls,
-                    (long)join_rprt_n);
-        }
-    }
     /* JOIN_WATCHACOS: the request checks' aim angles since the last dump (determinism/float/portable_math.h)
      */
     {
@@ -787,60 +682,6 @@ static void join_watch_dump(char side, uint64_t tick) {
                 "[X4LAN] NATIVE_GATE JOIN_WATCHACOS side=%c tick=%llu rows=%ld dropped=%lld\r\n", side,
                 (unsigned long long)tick, (long)n, (long long)pmath_acos_dropped);
         InterlockedExchange(&pmath_acos_n, 0);
-    }
-    /* JOIN_WATCHAIM: the aim points since the last dump (installed with JOIN_WATCHRULE) */
-    {
-        LONG n = join_aim_n;
-        if (n > (LONG)JOIN_AIM_ROWS) {
-            n = (LONG)JOIN_AIM_ROWS;
-        }
-        for (LONG k = 0; k < n && at + 400 < cap; k++) {
-            const join_aim_row *r = &join_aim_rows[k];
-            at += (size_t)snprintf(
-                    out + at, cap - at,
-                    "[X4LAN] NATIVE_GATE JOIN_WATCHAIM side=%c tick=%llu at=%llu target=%llx weapon=%llx "
-                    "origin=%08x,%08x,%08x aim=%08x,%08x,%08x result=%u rot=",
-                    side, (unsigned long long)tick, (unsigned long long)r->tick,
-                    (unsigned long long)join_watch_key(r->target),
-                    (unsigned long long)join_watch_key(r->weapon), r->origin[0], r->origin[1], r->origin[2],
-                    r->aim[0], r->aim[1], r->aim[2], r->result);
-            for (unsigned q = 0; q < 12u; q++) {
-                at += (size_t)snprintf(out + at, cap - at, "%s%08x", q ? "," : "", r->rot[q]);
-            }
-            at += (size_t)snprintf(
-                    out + at, cap - at,
-                    " thread=%u now=%016llx sel=%u nav=%u refresh=%016llx cursor=%u cache=%08x,%08x,%08x,%08x sel2=%u flags=%x\r\n",
-                    r->thread, (unsigned long long)r->now, r->sel, r->navok, (unsigned long long)r->refresh,
-                    r->cursor, r->cache[0], r->cache[1], r->cache[2], r->cache[3], r->sel2, r->flags);
-        }
-        at += (size_t)snprintf(
-                out + at, cap - at,
-                "[X4LAN] NATIVE_GATE JOIN_WATCHAIM side=%c tick=%llu rows=%ld dropped=%lld installed=%d\r\n",
-                side, (unsigned long long)tick, (long)n, (long long)join_aim_dropped, join_aim_installed);
-        InterlockedExchange(&join_aim_n, 0);
-    }
-    /* JOIN_WATCHRULE: the line-of-fire rulings since the last dump (installed at the first dump) */
-    {
-        join_rule_install();
-        LONG n = join_rule_n;
-        if (n > (LONG)JOIN_RULE_ROWS) {
-            n = (LONG)JOIN_RULE_ROWS;
-        }
-        for (LONG k = 0; k < n && at + 256 < cap; k++) {
-            const join_rule_row *r = &join_rule_rows[k];
-            at += (size_t)snprintf(
-                    out + at, cap - at,
-                    "[X4LAN] NATIVE_GATE JOIN_WATCHRULE side=%c tick=%llu at=%llu hit=%llx target=%llx shooter=%llx flag=%u result=%u\r\n",
-                    side, (unsigned long long)tick, (unsigned long long)r->tick,
-                    (unsigned long long)join_watch_key(r->hit), (unsigned long long)join_watch_key(r->target),
-                    (unsigned long long)join_watch_key(r->shooter), r->flag, r->result);
-        }
-        at += (size_t)snprintf(
-                out + at, cap - at,
-                "[X4LAN] NATIVE_GATE JOIN_WATCHRULE side=%c tick=%llu rows=%ld calls=%lld dropped=%lld installed=%d\r\n",
-                side, (unsigned long long)tick, (long)n, (long long)join_rule_calls,
-                (long long)join_rule_dropped, join_rule_installed);
-        InterlockedExchange(&join_rule_n, 0);
     }
     /* JOIN_GRAVB (with the watch): the radar worker's mapped bounds maps, per map its size and up to 32
      * entries. The player's radar update copies an ID's base entry into the write buffer, extends it by its
