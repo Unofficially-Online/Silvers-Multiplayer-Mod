@@ -6,6 +6,7 @@ determinism/creation/registry c
 determinism/flight/dock c
 players/input/pilot_fresh c
 determinism/scripts/interrupt_origin c
+players/on_foot/foot_predict c
 session/world_nav c
 determinism/physics/hit_claims c
 determinism/scripts/interrupt_faults c

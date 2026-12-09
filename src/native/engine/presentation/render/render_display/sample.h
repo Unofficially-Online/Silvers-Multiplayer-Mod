@@ -17,11 +17,7 @@ static int
 rfoot_own_air(void); /* render_foot.h: in the air 1, on the ground 0, unknown -1 (after rfoot_own_landing) */
 /* The own walk's prediction (players/on_foot/foot_predict.h, native_gate_foot_predict): the step's sample,
  * the frame's shown camera. */
-static void fpred_sample(unsigned char *anchor, unsigned char *room, const rdisp_xf *m2, int landed, int air);
-static void fpred_frame(double s_cam, double s_time);
-static int fpred_leads(void);
-static int fpred_pose(rdisp_xf *out);
-static int fpred_armed;
+#include "players/on_foot/foot_predict/forward.h"
 /* This client's own player walks (outside every scope: the gate's own state of the slot). */
 static int rdisp_walk_own(void) {
     const unsigned own = pstk_capture_slot ? pstk_capture_slot : 1u;

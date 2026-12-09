@@ -6,6 +6,7 @@
  * Limits: display only; the crouch's eye height, a jump's rise and the interaction pick come at the delay.
  * History: docs/native/history/foot_predict.md */
 
+#ifndef X4MP_RUST_FOOT_PREDICT /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * Each step it reads this client's camera in its room (the view bank's entry 2), the own slot's applied and
  * pending stock records, and the input delay. It folds the records into X4's walking bank as X4's handlers
@@ -75,3 +76,6 @@ static uint64_t fpred_row_seq;
 #include "players/on_foot/foot_predict/mouse.h"
 #include "players/on_foot/foot_predict/display.h"
 #include "players/on_foot/foot_predict/arming.h"
+#else
+#include "players/on_foot/foot_predict/rust.h"
+#endif

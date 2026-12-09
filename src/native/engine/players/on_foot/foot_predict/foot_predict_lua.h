@@ -3,6 +3,7 @@
  * The probe arms it before the start (native_gate_foot_predict, on by default) and drains the rows.
  * History: docs/native/history/foot_predict.md */
 
+#ifndef X4MP_RUST_FOOT_PREDICT /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming ---- */
 
 /* gate.foot_predict(mode): 'present' | 'observe'. */
@@ -47,3 +48,9 @@ static int lua_foot_predict_row(lua_State *L) {
     p_lua_pushnumber(L, (double)next);
     return 2;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/on_foot/foot_predict/rust_check.h"
+#endif
+#else
+#include "players/on_foot/foot_predict/rust_lua.h"
+#endif

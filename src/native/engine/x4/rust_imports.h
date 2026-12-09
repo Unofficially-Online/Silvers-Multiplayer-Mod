@@ -103,6 +103,162 @@ X4_API uint64_t x4iorg_c_interrupt_original_word(void) {
     return interrupt_original_word;
 }
 
+/* ---- players/on_foot/foot_predict ---- */
+
+X4_API double x4fpred_c_tick_dt(void);
+X4_API double x4fpred_c_tick_dt(void) {
+    return gate_tick_dt();
+}
+X4_API uint64_t x4fpred_c_issued(void);
+X4_API uint64_t x4fpred_c_issued(void) {
+    return stats.issued;
+}
+X4_API unsigned x4fpred_c_pilot_delay(void);
+X4_API unsigned x4fpred_c_pilot_delay(void) {
+    return pilot_delay;
+}
+X4_API unsigned x4fpred_c_capture_slot(void);
+X4_API unsigned x4fpred_c_capture_slot(void) {
+    return pstk_capture_slot;
+}
+X4_API int x4fpred_c_used(void);
+X4_API int x4fpred_c_used(void) {
+    return used;
+}
+X4_API int x4fpred_c_accept_ui(void);
+X4_API int x4fpred_c_accept_ui(void) {
+    return accept_ui();
+}
+X4_API int x4fpred_c_camera_mode(void);
+X4_API int x4fpred_c_camera_mode(void) {
+    return rdisp_camera_mode;
+}
+X4_API double x4fpred_c_s_camera(void);
+X4_API double x4fpred_c_s_camera(void) {
+    return rdisp_s_camera;
+}
+X4_API double x4fpred_c_s_time(void);
+X4_API double x4fpred_c_s_time(void) {
+    return rdisp_s_time;
+}
+X4_API int x4fpred_c_record_applied(unsigned slot, uint64_t t, pstk_record *r);
+X4_API int x4fpred_c_record_applied(unsigned slot, uint64_t t, pstk_record *r) {
+    (void)slot;
+    (void)t;
+    (void)r;
+    return opred_record_applied(slot, t, r);
+}
+X4_API int x4fpred_c_record_pending(unsigned slot, int own, uint64_t t, pstk_record *r);
+X4_API int x4fpred_c_record_pending(unsigned slot, int own, uint64_t t, pstk_record *r) {
+    (void)slot;
+    (void)own;
+    (void)t;
+    (void)r;
+    return opred_record_pending(slot, own, t, r);
+}
+X4_API void x4fpred_c_c_motion_of(const rdisp_xf *a, const rdisp_xf *b, double *dp, double *w);
+X4_API void x4fpred_c_c_motion_of(const rdisp_xf *a, const rdisp_xf *b, double *dp, double *w) {
+    (void)a;
+    (void)b;
+    (void)dp;
+    (void)w;
+    rdisp_motion_of(a, b, dp, w);
+}
+X4_API void x4fpred_c_c_advance(const rdisp_xf *b, const double *dp, const double *w, double s, rdisp_xf *out);
+X4_API void x4fpred_c_c_advance(const rdisp_xf *b, const double *dp, const double *w, double s, rdisp_xf *out) {
+    (void)b;
+    (void)dp;
+    (void)w;
+    (void)s;
+    (void)out;
+    rdisp_advance(b, dp, w, s, out);
+}
+X4_API double x4fpred_c_c_norm3(const double *v);
+X4_API double x4fpred_c_c_norm3(const double *v) {
+    (void)v;
+    return rdisp_norm3(v);
+}
+X4_API uint64_t x4fpred_c_cam_count(void);
+X4_API uint64_t x4fpred_c_cam_count(void) {
+    return rdisp_cam.count;
+}
+X4_API unsigned char *x4fpred_c_cam_entry_key(unsigned i);
+X4_API unsigned char *x4fpred_c_cam_entry_key(unsigned i) {
+    (void)i;
+    return rdisp_entry_key(rdisp_cam.bytes, i);
+}
+X4_API unsigned char *x4fpred_c_image(void);
+X4_API unsigned char *x4fpred_c_image(void) {
+    return image;
+}
+X4_API int x4fpred_c_sample_read_u64(unsigned char *key, uint64_t *out);
+X4_API int x4fpred_c_sample_read_u64(unsigned char *key, uint64_t *out) {
+    (void)key;
+    (void)out;
+    return sample_read(key, out, 8);
+}
+X4_API double x4fpred_c_reach_of(uint32_t vt);
+X4_API double x4fpred_c_reach_of(uint32_t vt) {
+    (void)vt;
+    return rdisp_reach_of(vt);
+}
+X4_API void x4fpred_c_c_mul(const double *a, const double *b, double *out);
+X4_API void x4fpred_c_c_mul(const double *a, const double *b, double *out) {
+    (void)a;
+    (void)b;
+    (void)out;
+    predict_mul(a, b, out);
+}
+X4_API void x4fpred_c_c_mul_transposed(const double *a, const double *b, double *out);
+X4_API void x4fpred_c_c_mul_transposed(const double *a, const double *b, double *out) {
+    (void)a;
+    (void)b;
+    (void)out;
+    predict_mul_transposed(a, b, out);
+}
+X4_API void x4fpred_c_c_log(const double *e, double *w);
+X4_API void x4fpred_c_c_log(const double *e, double *w) {
+    (void)e;
+    (void)w;
+    predict_log(e, w);
+}
+X4_API void x4fpred_c_c_exp(const double *w, double *e);
+X4_API void x4fpred_c_c_exp(const double *w, double *e) {
+    (void)w;
+    (void)e;
+    predict_exp(w, e);
+}
+X4_API void x4fpred_c_c_orthonormalize(double *r);
+X4_API void x4fpred_c_c_orthonormalize(double *r) {
+    (void)r;
+    predict_orthonormalize(r);
+}
+X4_API double x4fpred_c_c_angle(const double *a, const double *b);
+X4_API double x4fpred_c_c_angle(const double *a, const double *b) {
+    (void)a;
+    (void)b;
+    return predict_angle(a, b);
+}
+X4_API unsigned char *x4fpred_c_input(void);
+X4_API unsigned char *x4fpred_c_input(void) {
+    return pfoot_input();
+}
+X4_API int x4fpred_c_sensitivity(unsigned char *input, int range, float *value);
+X4_API int x4fpred_c_sensitivity(unsigned char *input, int range, float *value) {
+    (void)input;
+    (void)range;
+    (void)value;
+    return pfoot_sensitivity(input, range, value);
+}
+X4_API int64_t x4fpred_c_qpc(void);
+X4_API int64_t x4fpred_c_qpc(void) {
+    return rf_qpc();
+}
+X4_API int64_t x4fpred_c_freq(void);
+X4_API int64_t x4fpred_c_freq(void) {
+    return rf_freq();
+}
+
 /* ---- determinism/physics/hit_claims ---- */
 
 X4_API uint64_t x4hitc_c_lockstep_seed(uint64_t domain, uint64_t tick, uint64_t actor, uint64_t stream, uint64_t ordinal, uint64_t detail);

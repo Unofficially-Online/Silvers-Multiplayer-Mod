@@ -23,6 +23,48 @@ int64_t x4iorg_const_AI_WORD(void);
 int64_t x4iorg_const_INTERRUPT_ENTRY(void);
 uint64_t x4iorg_layout_interrupt_callsite(uint32_t index);
 uint64_t x4iorg_layout_interrupt_origin(uint32_t index);
+int64_t x4fpred_const_PILOT_SLOTS(void);
+int64_t x4fpred_const_PSTK_EVENTS_MAX(void);
+int64_t x4fpred_const_PSTK_ACTION(void);
+int64_t x4fpred_const_PSTK_STATE(void);
+int64_t x4fpred_const_PSTK_RANGE(void);
+int64_t x4fpred_const_PSTK_SPACE(void);
+int64_t x4fpred_const_RDISP_CHAIN_MAX(void);
+int64_t x4fpred_const_FPRED_OFF(void);
+int64_t x4fpred_const_FPRED_PRESENT(void);
+int64_t x4fpred_const_FPRED_OBSERVE(void);
+int64_t x4fpred_const_FPRED_RESET_ROOM(void);
+int64_t x4fpred_const_FPRED_RESET_GAP(void);
+int64_t x4fpred_const_FPRED_RESET_STEP(void);
+int64_t x4fpred_const_FPRED_RESET_WALK(void);
+int64_t x4fpred_const_FPRED_RESETS(void);
+int64_t x4fpred_const_FPRED_KEYS(void);
+int64_t x4fpred_const_FPRED_HORIZON_MAX(void);
+int64_t x4fpred_const_FPRED_HIST(void);
+int64_t x4fpred_const_FPRED_CHECKS(void);
+int64_t x4fpred_const_FPRED_LAGS(void);
+int64_t x4fpred_const_FPRED_RESP(void);
+int64_t x4fpred_const_FPRED_WALLS(void);
+int64_t x4fpred_const_FPRED_SEEN(void);
+int64_t x4fpred_const_FPRED_PEND(void);
+int64_t x4fpred_const_FPRED_ROWS(void);
+int64_t x4fpred_const_FPRED_FEATURES(void);
+int64_t x4fpred_const_FPRED_GUARD_TICKS(void);
+int64_t x4fpred_const_FPRED_STUCK_TICKS(void);
+int64_t x4fpred_const_FPRED_COMMIT(void);
+int64_t x4fpred_const_FPRED_STEADY(void);
+int64_t x4fpred_const_FPRED_LAT_TICKS(void);
+int64_t x4fpred_const_FPRED_RAW_MIN(void);
+uint64_t x4fpred_layout_rdisp_xf(uint32_t index);
+uint64_t x4fpred_layout_pstk_event(uint32_t index);
+uint64_t x4fpred_layout_pstk_record(uint32_t index);
+uint64_t x4fpred_layout_fpred_bank(uint32_t index);
+uint64_t x4fpred_layout_fpred_in(uint32_t index);
+uint64_t x4fpred_layout_fpred_fit(uint32_t index);
+uint64_t x4fpred_layout_fpred_check(uint32_t index);
+uint64_t x4fpred_layout_fpred_err(uint32_t index);
+uint64_t x4fpred_layout_fpred_row(uint32_t index);
+uint64_t x4fpred_layout_fpred_slot(uint32_t index);
 int64_t x4wnav_const_WORLD_NAV_BANK_BYTES(void);
 int64_t x4wnav_const_WORLD_NAV_RAW_BYTES(void);
 int64_t x4wnav_const_WORLD_NAV_TIMING_BYTES(void);
@@ -375,6 +417,926 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4iorg_layout_interrupt_origin(3u) != (uint64_t)(offsetof(interrupt_origin, source))) {
         printf("rust shells: determinism/scripts/interrupt_origin: interrupt_origin: offsetof(interrupt_origin, source) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_const_PILOT_SLOTS() != (int64_t)(PILOT_SLOTS)) {
+        printf("rust shells: players/on_foot/foot_predict: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_const_PSTK_EVENTS_MAX() != (int64_t)(PSTK_EVENTS_MAX)) {
+        printf("rust shells: players/on_foot/foot_predict: PSTK_EVENTS_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_const_PSTK_ACTION() != (int64_t)(PSTK_ACTION)) {
+        printf("rust shells: players/on_foot/foot_predict: PSTK_ACTION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_const_PSTK_STATE() != (int64_t)(PSTK_STATE)) {
+        printf("rust shells: players/on_foot/foot_predict: PSTK_STATE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_const_PSTK_RANGE() != (int64_t)(PSTK_RANGE)) {
+        printf("rust shells: players/on_foot/foot_predict: PSTK_RANGE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_const_PSTK_SPACE() != (int64_t)(PSTK_SPACE)) {
+        printf("rust shells: players/on_foot/foot_predict: PSTK_SPACE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_const_RDISP_CHAIN_MAX() != (int64_t)(RDISP_CHAIN_MAX)) {
+        printf("rust shells: players/on_foot/foot_predict: RDISP_CHAIN_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_const_FPRED_OFF() != (int64_t)(FPRED_OFF)) {
+        printf("rust shells: players/on_foot/foot_predict: FPRED_OFF differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_const_FPRED_PRESENT() != (int64_t)(FPRED_PRESENT)) {
+        printf("rust shells: players/on_foot/foot_predict: FPRED_PRESENT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_const_FPRED_OBSERVE() != (int64_t)(FPRED_OBSERVE)) {
+        printf("rust shells: players/on_foot/foot_predict: FPRED_OBSERVE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_const_FPRED_RESET_ROOM() != (int64_t)(FPRED_RESET_ROOM)) {
+        printf("rust shells: players/on_foot/foot_predict: FPRED_RESET_ROOM differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_const_FPRED_RESET_GAP() != (int64_t)(FPRED_RESET_GAP)) {
+        printf("rust shells: players/on_foot/foot_predict: FPRED_RESET_GAP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_const_FPRED_RESET_STEP() != (int64_t)(FPRED_RESET_STEP)) {
+        printf("rust shells: players/on_foot/foot_predict: FPRED_RESET_STEP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_const_FPRED_RESET_WALK() != (int64_t)(FPRED_RESET_WALK)) {
+        printf("rust shells: players/on_foot/foot_predict: FPRED_RESET_WALK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_const_FPRED_RESETS() != (int64_t)(FPRED_RESETS)) {
+        printf("rust shells: players/on_foot/foot_predict: FPRED_RESETS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_const_FPRED_KEYS() != (int64_t)(FPRED_KEYS)) {
+        printf("rust shells: players/on_foot/foot_predict: FPRED_KEYS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_const_FPRED_HORIZON_MAX() != (int64_t)(FPRED_HORIZON_MAX)) {
+        printf("rust shells: players/on_foot/foot_predict: FPRED_HORIZON_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_const_FPRED_HIST() != (int64_t)(FPRED_HIST)) {
+        printf("rust shells: players/on_foot/foot_predict: FPRED_HIST differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_const_FPRED_CHECKS() != (int64_t)(FPRED_CHECKS)) {
+        printf("rust shells: players/on_foot/foot_predict: FPRED_CHECKS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_const_FPRED_LAGS() != (int64_t)(FPRED_LAGS)) {
+        printf("rust shells: players/on_foot/foot_predict: FPRED_LAGS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_const_FPRED_RESP() != (int64_t)(FPRED_RESP)) {
+        printf("rust shells: players/on_foot/foot_predict: FPRED_RESP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_const_FPRED_WALLS() != (int64_t)(FPRED_WALLS)) {
+        printf("rust shells: players/on_foot/foot_predict: FPRED_WALLS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_const_FPRED_SEEN() != (int64_t)(FPRED_SEEN)) {
+        printf("rust shells: players/on_foot/foot_predict: FPRED_SEEN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_const_FPRED_PEND() != (int64_t)(FPRED_PEND)) {
+        printf("rust shells: players/on_foot/foot_predict: FPRED_PEND differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_const_FPRED_ROWS() != (int64_t)(FPRED_ROWS)) {
+        printf("rust shells: players/on_foot/foot_predict: FPRED_ROWS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_const_FPRED_FEATURES() != (int64_t)(FPRED_FEATURES)) {
+        printf("rust shells: players/on_foot/foot_predict: FPRED_FEATURES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_const_FPRED_GUARD_TICKS() != (int64_t)(FPRED_GUARD_TICKS)) {
+        printf("rust shells: players/on_foot/foot_predict: FPRED_GUARD_TICKS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_const_FPRED_STUCK_TICKS() != (int64_t)(FPRED_STUCK_TICKS)) {
+        printf("rust shells: players/on_foot/foot_predict: FPRED_STUCK_TICKS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_const_FPRED_COMMIT() != (int64_t)(FPRED_COMMIT)) {
+        printf("rust shells: players/on_foot/foot_predict: FPRED_COMMIT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_const_FPRED_STEADY() != (int64_t)(FPRED_STEADY)) {
+        printf("rust shells: players/on_foot/foot_predict: FPRED_STEADY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_const_FPRED_LAT_TICKS() != (int64_t)(FPRED_LAT_TICKS)) {
+        printf("rust shells: players/on_foot/foot_predict: FPRED_LAT_TICKS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_const_FPRED_RAW_MIN() != (int64_t)(FPRED_RAW_MIN)) {
+        printf("rust shells: players/on_foot/foot_predict: FPRED_RAW_MIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_rdisp_xf(0u) != (uint64_t)(sizeof(rdisp_xf))) {
+        printf("rust shells: players/on_foot/foot_predict: rdisp_xf: sizeof(rdisp_xf) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_rdisp_xf(1u) != (uint64_t)(offsetof(rdisp_xf, r))) {
+        printf("rust shells: players/on_foot/foot_predict: rdisp_xf: offsetof(rdisp_xf, r) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_rdisp_xf(2u) != (uint64_t)(offsetof(rdisp_xf, t))) {
+        printf("rust shells: players/on_foot/foot_predict: rdisp_xf: offsetof(rdisp_xf, t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_pstk_event(0u) != (uint64_t)(sizeof(pstk_event))) {
+        printf("rust shells: players/on_foot/foot_predict: pstk_event: sizeof(pstk_event) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_pstk_event(1u) != (uint64_t)(offsetof(pstk_event, kind))) {
+        printf("rust shells: players/on_foot/foot_predict: pstk_event: offsetof(pstk_event, kind) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_pstk_event(2u) != (uint64_t)(offsetof(pstk_event, id))) {
+        printf("rust shells: players/on_foot/foot_predict: pstk_event: offsetof(pstk_event, id) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_pstk_event(3u) != (uint64_t)(offsetof(pstk_event, value))) {
+        printf("rust shells: players/on_foot/foot_predict: pstk_event: offsetof(pstk_event, value) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_pstk_record(0u) != (uint64_t)(sizeof(pstk_record))) {
+        printf("rust shells: players/on_foot/foot_predict: pstk_record: sizeof(pstk_record) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_pstk_record(1u) != (uint64_t)(offsetof(pstk_record, flags))) {
+        printf("rust shells: players/on_foot/foot_predict: pstk_record: offsetof(pstk_record, flags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_pstk_record(2u) != (uint64_t)(offsetof(pstk_record, capture16))) {
+        printf("rust shells: players/on_foot/foot_predict: pstk_record: offsetof(pstk_record, capture16) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_pstk_record(3u) != (uint64_t)(offsetof(pstk_record, cursor))) {
+        printf("rust shells: players/on_foot/foot_predict: pstk_record: offsetof(pstk_record, cursor) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_pstk_record(4u) != (uint64_t)(offsetof(pstk_record, aim))) {
+        printf("rust shells: players/on_foot/foot_predict: pstk_record: offsetof(pstk_record, aim) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_pstk_record(5u) != (uint64_t)(offsetof(pstk_record, steer))) {
+        printf("rust shells: players/on_foot/foot_predict: pstk_record: offsetof(pstk_record, steer) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_pstk_record(6u) != (uint64_t)(offsetof(pstk_record, view))) {
+        printf("rust shells: players/on_foot/foot_predict: pstk_record: offsetof(pstk_record, view) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_pstk_record(7u) != (uint64_t)(offsetof(pstk_record, fov))) {
+        printf("rust shells: players/on_foot/foot_predict: pstk_record: offsetof(pstk_record, fov) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_pstk_record(8u) != (uint64_t)(offsetof(pstk_record, target))) {
+        printf("rust shells: players/on_foot/foot_predict: pstk_record: offsetof(pstk_record, target) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_pstk_record(9u) != (uint64_t)(offsetof(pstk_record, count))) {
+        printf("rust shells: players/on_foot/foot_predict: pstk_record: offsetof(pstk_record, count) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_pstk_record(10u) != (uint64_t)(offsetof(pstk_record, events))) {
+        printf("rust shells: players/on_foot/foot_predict: pstk_record: offsetof(pstk_record, events) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_pstk_record(11u) != (uint64_t)(offsetof(pstk_record, pick))) {
+        printf("rust shells: players/on_foot/foot_predict: pstk_record: offsetof(pstk_record, pick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_pstk_record(12u) != (uint64_t)(offsetof(pstk_record, pick_point))) {
+        printf("rust shells: players/on_foot/foot_predict: pstk_record: offsetof(pstk_record, pick_point) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_pstk_record(13u) != (uint64_t)(offsetof(pstk_record, pick_vector))) {
+        printf("rust shells: players/on_foot/foot_predict: pstk_record: offsetof(pstk_record, pick_vector) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_pstk_record(14u) != (uint64_t)(offsetof(pstk_record, pick_distance))) {
+        printf("rust shells: players/on_foot/foot_predict: pstk_record: offsetof(pstk_record, pick_distance) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_pstk_record(15u) != (uint64_t)(offsetof(pstk_record, has_ledger))) {
+        printf("rust shells: players/on_foot/foot_predict: pstk_record: offsetof(pstk_record, has_ledger) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_pstk_record(16u) != (uint64_t)(offsetof(pstk_record, ledger))) {
+        printf("rust shells: players/on_foot/foot_predict: pstk_record: offsetof(pstk_record, ledger) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_bank(0u) != (uint64_t)(sizeof(fpred_bank))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_bank: sizeof(fpred_bank) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_bank(1u) != (uint64_t)(offsetof(fpred_bank, key))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_bank: offsetof(fpred_bank, key) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_bank(2u) != (uint64_t)(offsetof(fpred_bank, run))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_bank: offsetof(fpred_bank, run) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_bank(3u) != (uint64_t)(offsetof(fpred_bank, tapped))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_bank: offsetof(fpred_bank, tapped) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_bank(4u) != (uint64_t)(offsetof(fpred_bank, axis))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_bank: offsetof(fpred_bank, axis) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_bank(5u) != (uint64_t)(offsetof(fpred_bank, mouse))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_bank: offsetof(fpred_bank, mouse) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_bank(6u) != (uint64_t)(offsetof(fpred_bank, tap))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_bank: offsetof(fpred_bank, tap) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_in(0u) != (uint64_t)(sizeof(fpred_in))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_in: sizeof(fpred_in) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_in(1u) != (uint64_t)(offsetof(fpred_in, fwd))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_in: offsetof(fpred_in, fwd) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_in(2u) != (uint64_t)(offsetof(fpred_in, strafe))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_in: offsetof(fpred_in, strafe) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_in(3u) != (uint64_t)(offsetof(fpred_in, turn))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_in: offsetof(fpred_in, turn) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_in(4u) != (uint64_t)(offsetof(fpred_in, look))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_in: offsetof(fpred_in, look) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_in(5u) != (uint64_t)(offsetof(fpred_in, mouse))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_in: offsetof(fpred_in, mouse) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_in(6u) != (uint64_t)(offsetof(fpred_in, run))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_in: offsetof(fpred_in, run) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_in(7u) != (uint64_t)(offsetof(fpred_in, slow))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_in: offsetof(fpred_in, slow) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_in(8u) != (uint64_t)(offsetof(fpred_in, crouch))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_in: offsetof(fpred_in, crouch) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_in(9u) != (uint64_t)(offsetof(fpred_in, analog))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_in: offsetof(fpred_in, analog) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_fit(0u) != (uint64_t)(sizeof(fpred_fit))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_fit: sizeof(fpred_fit) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_fit(1u) != (uint64_t)(offsetof(fpred_fit, sxx))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_fit: offsetof(fpred_fit, sxx) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_fit(2u) != (uint64_t)(offsetof(fpred_fit, sxy))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_fit: offsetof(fpred_fit, sxy) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_fit(3u) != (uint64_t)(offsetof(fpred_fit, syy))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_fit: offsetof(fpred_fit, syy) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_fit(4u) != (uint64_t)(offsetof(fpred_fit, n))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_fit: offsetof(fpred_fit, n) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_fit(5u) != (uint64_t)(offsetof(fpred_fit, moved))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_fit: offsetof(fpred_fit, moved) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_check(0u) != (uint64_t)(sizeof(fpred_check))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_check: sizeof(fpred_check) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_check(1u) != (uint64_t)(offsetof(fpred_check, due))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_check: offsetof(fpred_check, due) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_check(2u) != (uint64_t)(offsetof(fpred_check, epoch))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_check: offsetof(fpred_check, epoch) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_check(3u) != (uint64_t)(offsetof(fpred_check, model))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_check: offsetof(fpred_check, model) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_check(4u) != (uint64_t)(offsetof(fpred_check, hold))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_check: offsetof(fpred_check, hold) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_err(0u) != (uint64_t)(sizeof(fpred_err))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_err: sizeof(fpred_err) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_err(1u) != (uint64_t)(offsetof(fpred_err, n))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_err: offsetof(fpred_err, n) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_err(2u) != (uint64_t)(offsetof(fpred_err, model))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_err: offsetof(fpred_err, model) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_err(3u) != (uint64_t)(offsetof(fpred_err, hold))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_err: offsetof(fpred_err, hold) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_row(0u) != (uint64_t)(sizeof(fpred_row))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_row: sizeof(fpred_row) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_row(1u) != (uint64_t)(offsetof(fpred_row, seq))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_row: offsetof(fpred_row, seq) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_row(2u) != (uint64_t)(offsetof(fpred_row, tick))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_row: offsetof(fpred_row, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_row(3u) != (uint64_t)(offsetof(fpred_row, lag))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_row: offsetof(fpred_row, lag) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_row(4u) != (uint64_t)(offsetof(fpred_row, h))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_row: offsetof(fpred_row, h) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_row(5u) != (uint64_t)(offsetof(fpred_row, got))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_row: offsetof(fpred_row, got) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_row(6u) != (uint64_t)(offsetof(fpred_row, ready))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_row: offsetof(fpred_row, ready) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_row(7u) != (uint64_t)(offsetof(fpred_row, keys))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_row: offsetof(fpred_row, keys) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_row(8u) != (uint64_t)(offsetof(fpred_row, guard))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_row: offsetof(fpred_row, guard) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_row(9u) != (uint64_t)(offsetof(fpred_row, lead))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_row: offsetof(fpred_row, lead) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_row(10u) != (uint64_t)(offsetof(fpred_row, speed))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_row: offsetof(fpred_row, speed) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_row(11u) != (uint64_t)(offsetof(fpred_row, corr_m))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_row: offsetof(fpred_row, corr_m) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_row(12u) != (uint64_t)(offsetof(fpred_row, corr_rad))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_row: offsetof(fpred_row, corr_rad) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_row(13u) != (uint64_t)(offsetof(fpred_row, err_m))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_row: offsetof(fpred_row, err_m) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_row(14u) != (uint64_t)(offsetof(fpred_row, err_rad))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_row: offsetof(fpred_row, err_rad) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_row(15u) != (uint64_t)(offsetof(fpred_row, now_m))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_row: offsetof(fpred_row, now_m) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_row(16u) != (uint64_t)(offsetof(fpred_row, now_rad))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_row: offsetof(fpred_row, now_rad) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_row(17u) != (uint64_t)(offsetof(fpred_row, yaw_rate))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_row: offsetof(fpred_row, yaw_rate) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(0u) != (uint64_t)(sizeof(fpred_slot))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: sizeof(fpred_slot) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(1u) != (uint64_t)(offsetof(fpred_slot, have))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, have) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(2u) != (uint64_t)(offsetof(fpred_slot, have_v))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, have_v) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(3u) != (uint64_t)(offsetof(fpred_slot, have_v_prev))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, have_v_prev) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(4u) != (uint64_t)(offsetof(fpred_slot, have_motion))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, have_motion) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(5u) != (uint64_t)(offsetof(fpred_slot, slope))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, slope) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(6u) != (uint64_t)(offsetof(fpred_slot, tick))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(7u) != (uint64_t)(offsetof(fpred_slot, epoch))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, epoch) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(8u) != (uint64_t)(offsetof(fpred_slot, anchor))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, anchor) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(9u) != (uint64_t)(offsetof(fpred_slot, room))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, room) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(10u) != (uint64_t)(offsetof(fpred_slot, pose))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, pose) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(11u) != (uint64_t)(offsetof(fpred_slot, up))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, up) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(12u) != (uint64_t)(offsetof(fpred_slot, v))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, v) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(13u) != (uint64_t)(offsetof(fpred_slot, v_prev))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, v_prev) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(14u) != (uint64_t)(offsetof(fpred_slot, dp))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, dp) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(15u) != (uint64_t)(offsetof(fpred_slot, w))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, w) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(16u) != (uint64_t)(offsetof(fpred_slot, dpsi))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, dpsi) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(17u) != (uint64_t)(offsetof(fpred_slot, grad))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, grad) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(18u) != (uint64_t)(offsetof(fpred_slot, v_un))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, v_un) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(19u) != (uint64_t)(offsetof(fpred_slot, bank_valid))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, bank_valid) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(20u) != (uint64_t)(offsetof(fpred_slot, bank_tick))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, bank_tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(21u) != (uint64_t)(offsetof(fpred_slot, bank))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, bank) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(22u) != (uint64_t)(offsetof(fpred_slot, hist_bank))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, hist_bank) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(23u) != (uint64_t)(offsetof(fpred_slot, hist))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, hist) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(24u) != (uint64_t)(offsetof(fpred_slot, hist_tick))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, hist_tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(25u) != (uint64_t)(offsetof(fpred_slot, mouse))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, mouse) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(26u) != (uint64_t)(offsetof(fpred_slot, rate))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, rate) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(27u) != (uint64_t)(offsetof(fpred_slot, gain))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, gain) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(28u) != (uint64_t)(offsetof(fpred_slot, rate_acc))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, rate_acc) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(29u) != (uint64_t)(offsetof(fpred_slot, rate_last))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, rate_last) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(30u) != (uint64_t)(offsetof(fpred_slot, rate_last_valid))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, rate_last_valid) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(31u) != (uint64_t)(offsetof(fpred_slot, lag))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, lag) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(32u) != (uint64_t)(offsetof(fpred_slot, turn_on))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, turn_on) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(33u) != (uint64_t)(offsetof(fpred_slot, turn_on_n))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, turn_on_n) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(34u) != (uint64_t)(offsetof(fpred_slot, turn_off))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, turn_off) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(35u) != (uint64_t)(offsetof(fpred_slot, turn_off_n))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, turn_off_n) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(36u) != (uint64_t)(offsetof(fpred_slot, rel_rate))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, rel_rate) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(37u) != (uint64_t)(offsetof(fpred_slot, guard))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, guard) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(38u) != (uint64_t)(offsetof(fpred_slot, now_m))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, now_m) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(39u) != (uint64_t)(offsetof(fpred_slot, now_rad))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, now_rad) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(40u) != (uint64_t)(offsetof(fpred_slot, seen))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, seen) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(41u) != (uint64_t)(offsetof(fpred_slot, seen_at))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, seen_at) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(42u) != (uint64_t)(offsetof(fpred_slot, guard_at))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, guard_at) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(43u) != (uint64_t)(offsetof(fpred_slot, walls))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, walls) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(44u) != (uint64_t)(offsetof(fpred_slot, wall_at))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, wall_at) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(45u) != (uint64_t)(offsetof(fpred_slot, small))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, small) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(46u) != (uint64_t)(offsetof(fpred_slot, stuck))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, stuck) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(47u) != (uint64_t)(offsetof(fpred_slot, have_want))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, have_want) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(48u) != (uint64_t)(offsetof(fpred_slot, want))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, want) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(49u) != (uint64_t)(offsetof(fpred_slot, pend))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, pend) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(50u) != (uint64_t)(offsetof(fpred_slot, theta))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, theta) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(51u) != (uint64_t)(offsetof(fpred_slot, P))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, P) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(52u) != (uint64_t)(offsetof(fpred_slot, sign))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, sign) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(53u) != (uint64_t)(offsetof(fpred_slot, pitch_max))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, pitch_max) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(54u) != (uint64_t)(offsetof(fpred_slot, used))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, used) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(55u) != (uint64_t)(offsetof(fpred_slot, err_p))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, err_p) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(56u) != (uint64_t)(offsetof(fpred_slot, err_a))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, err_a) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(57u) != (uint64_t)(offsetof(fpred_slot, ready_p))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, ready_p) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(58u) != (uint64_t)(offsetof(fpred_slot, ready_a))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, ready_a) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(59u) != (uint64_t)(offsetof(fpred_slot, checks))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, checks) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(60u) != (uint64_t)(offsetof(fpred_slot, path_valid))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, path_valid) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(61u) != (uint64_t)(offsetof(fpred_slot, path_model_p))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, path_model_p) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(62u) != (uint64_t)(offsetof(fpred_slot, path_model_a))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, path_model_a) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(63u) != (uint64_t)(offsetof(fpred_slot, path_motion))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, path_motion) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(64u) != (uint64_t)(offsetof(fpred_slot, path_tick))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, path_tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(65u) != (uint64_t)(offsetof(fpred_slot, path_epoch))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, path_epoch) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(66u) != (uint64_t)(offsetof(fpred_slot, path_n))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, path_n) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(67u) != (uint64_t)(offsetof(fpred_slot, h))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, h) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(68u) != (uint64_t)(offsetof(fpred_slot, path))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, path) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(69u) != (uint64_t)(offsetof(fpred_slot, live))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, live) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(70u) != (uint64_t)(offsetof(fpred_slot, lead))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, lead) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(71u) != (uint64_t)(offsetof(fpred_slot, cp))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, cp) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(72u) != (uint64_t)(offsetof(fpred_slot, cr))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, cr) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(73u) != (uint64_t)(offsetof(fpred_slot, s0_time))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, s0_time) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(74u) != (uint64_t)(offsetof(fpred_slot, path_dp))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, path_dp) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(75u) != (uint64_t)(offsetof(fpred_slot, path_w))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, path_w) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(76u) != (uint64_t)(offsetof(fpred_slot, path_up))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, path_up) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fpred_layout_fpred_slot(77u) != (uint64_t)(offsetof(fpred_slot, path_v_un))) {
+        printf("rust shells: players/on_foot/foot_predict: fpred_slot: offsetof(fpred_slot, path_v_un) differs\n");
         abort();
     }
     ++checked;

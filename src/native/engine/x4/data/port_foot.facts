@@ -1,0 +1,9 @@
+# Facts of the foot lane (players/on_foot), entered by the lane's owner (RESHAPE\FACTS-SELF-SERVICE.md). Names are X4's
+# own where its name tables have them; proposed until a blind reading finds them right at a use.
+# Names here must be finished (tools/dev/x4_facts.py unfinished_name).
+
+class input
+const state_fp_move_backward  0x1b  status=proposed  -- input state FP_MOVE_BACKWARD (X4's state name table at 0x22b97c0)
+const state_fp_strafe_right  0x21  status=proposed  -- input state FP_STRAFE_RIGHT (X4's state name table at 0x22b97c0)
+const range_mouselook_pitch  0x8  status=proposed  -- input range MOUSELOOK_PITCH (X4's range name table at 0x22b9530 + 0x10 * id)
+const range_fp_yaw  0xd  status=proposed  -- input range FP_YAW, the first of the first-person axes 0xd..0x10 (yaw, pitch, walk, strafe)

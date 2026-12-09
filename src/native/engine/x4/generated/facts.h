@@ -70,6 +70,7 @@ typedef struct { uintptr_t raw; } x4_gravidar_zone_group; /*  */
 typedef struct { uintptr_t raw; } x4_container; /*  */
 typedef struct { uintptr_t raw; } x4_weapon; /*  */
 typedef struct { uintptr_t raw; } x4_zone; /*  */
+typedef struct { uintptr_t raw; } x4_input; /*  */
 /* a 0x28-byte loadout candidate (GenerateLoadout 0x505fb0) */
 typedef struct { uintptr_t raw; } x4_equipment_candidate;
 typedef struct { uintptr_t raw; } x4_std_list; /* MSVC std::list header */
@@ -123,7 +124,6 @@ typedef struct { uintptr_t raw; } x4_flight_point; /*  */
 typedef struct { uintptr_t raw; } x4_flight_point_vector; /*  */
 typedef struct { uintptr_t raw; } x4_forced_flight_control_model; /*  */
 typedef struct { uintptr_t raw; } x4_holo_map_camera_movement_controller; /*  */
-typedef struct { uintptr_t raw; } x4_input; /*  */
 typedef struct { uintptr_t raw; } x4_input_action; /*  */
 typedef struct { uintptr_t raw; } x4_input_config; /*  */
 typedef struct { uintptr_t raw; } x4_input_context_node; /*  */
@@ -5057,6 +5057,133 @@ static const x4_function x4_fn_zone_collect_cached_waypoints = {0x8afaf0u, 0x0u,
 #define X4_RVA_ZONE_TEMP_PENDING_ZONE 0x3d72c40u /* audited: the waiting zone, held with a reference */
 #define X4_RVA_ZONE_TEMP_PENDING_LOCK 0x3d72c48u /* audited: CRITICAL_SECTION over the flag and the zone */
 
+/* ---- input ---- */
+
+/* unverified: input state FP_MOVE_BACKWARD (X4's state name table at 0x22b97c0) */
+#define X4_INPUT_STATE_FP_MOVE_BACKWARD 0x1bu
+/* unverified: input state FP_STRAFE_RIGHT (X4's state name table at 0x22b97c0) */
+#define X4_INPUT_STATE_FP_STRAFE_RIGHT 0x21u
+/* unverified: input range MOUSELOOK_PITCH (X4's range name table at 0x22b9530 + 0x10 * id) */
+#define X4_INPUT_RANGE_MOUSELOOK_PITCH 0x8u
+/* unverified: input range FP_YAW, the first of the first-person axes 0xd..0x10 (yaw, pitch, walk, strafe) */
+#define X4_INPUT_RANGE_FP_YAW 0xdu
+#define X4_RVA_INPUT_WITHDRAW_CONTEXT 0x1252850u /* unverified: pin 241 bytes sha 5fe3f1305271b133... */
+static const x4_function x4_fn_input_withdraw_context = {0x1252850u, 0xf1u, "5fe3f1305271b133209201783f6adffe36e8ab1e64ccdd5eff7ecbbd9302d7f4", "input.withdraw_context"};
+#define X4_RVA_INPUT_BASE_MOVE 0xdcc80u /* unverified: XIn::Base::Move, slot 4 (comment only) */
+static const x4_function x4_fn_input_base_move = {0xdcc80u, 0x0u, "", "input.base_move"};
+#define X4_RVA_INPUT_SET_MOUSE_STEERING_MODE 0xdd030u /* unverified: sets the mouse steering mode */
+static const x4_function x4_fn_input_set_mouse_steering_mode = {0xdd030u, 0x0u, "", "input.set_mouse_steering_mode"};
+#define X4_RVA_INPUT_SET_DIRECT_MOUSE_STEERING 0xdd080u /* unverified: sets direct mouse steering */
+static const x4_function x4_fn_input_set_direct_mouse_steering = {0xdd080u, 0x0u, "", "input.set_direct_mouse_steering"};
+/* unverified: X4's refresh of the cursor mode on the input object (called via pnat_fn.steer_reset) */
+#define X4_RVA_INPUT_RESET_CURSOR_MODE 0xddb60u
+static const x4_function x4_fn_input_reset_cursor_mode = {0xddb60u, 0x0u, "", "input.reset_cursor_mode"};
+/* unverified: X4's input update (called by XIn::Base::Move; calls the dispatchers) */
+#define X4_RVA_INPUT_UPDATE 0x1250170u
+static const x4_function x4_fn_input_update = {0x1250170u, 0x0u, "", "input.update"};
+/* unverified: pinned caller on the dispatch path (called by 0x1250170; role unsure) */
+#define X4_RVA_INPUT_PROCESS_EVENTS_A 0x1251fe0u
+static const x4_function x4_fn_input_process_events_a = {0x1251fe0u, 0x0u, "", "input.process_events_a"};
+/* unverified: pinned caller on the dispatch path (role unsure) */
+#define X4_RVA_INPUT_PROCESS_EVENTS_B 0x1252320u
+static const x4_function x4_fn_input_process_events_b = {0x1252320u, 0x0u, "", "input.process_events_b"};
+/* unverified: pushes an input context with a priority (comment only) */
+#define X4_RVA_INPUT_PUSH_CONTEXT 0x1252950u
+static const x4_function x4_fn_input_push_context = {0x1252950u, 0x0u, "", "input.push_context"};
+#define X4_RVA_INPUT_POP_CONTEXT 0x1252af0u /* unverified: undo of the context push (comment only) */
+static const x4_function x4_fn_input_pop_context = {0x1252af0u, 0x0u, "", "input.pop_context"};
+/* unverified: registers a handler for an action ID (comment only) */
+#define X4_RVA_INPUT_REGISTER_ACTION_HANDLER 0x1255610u
+static const x4_function x4_fn_input_register_action_handler = {0x1255610u, 0x0u, "", "input.register_action_handler"};
+/* unverified: undo of the key registration (comment only) */
+#define X4_RVA_INPUT_UNREGISTER_ACTION_HANDLER 0x12558d0u
+static const x4_function x4_fn_input_unregister_action_handler = {0x12558d0u, 0x0u, "", "input.unregister_action_handler"};
+/* unverified: the input feedback: ticker and voice for an input (manager, id, state, kind, unused, value) */
+#define X4_RVA_INPUT_FEEDBACK 0x1257a20u
+static const x4_function x4_fn_input_feedback = {0x1257a20u, 0x0u, "", "input.feedback"};
+#define X4_INPUT_RANGE_STICK_AXES 0x1u /* unverified: stick ranges 1..3: yaw, pitch, roll */
+#define X4_INPUT_FEEDBACK_STATE_ON 0x2u /* unverified: the feedback state argument for magnet on */
+#define X4_INPUT_RANGE_THROTTLE_AXIS 0x4u /* unverified: OTHR_ID_AXIS: the throttle axis (absolute) */
+/* unverified: requester ID of the PlayerController (FPC: 5) */
+#define X4_INPUT_REQUESTER_PLAYER_CONTROLLER 0x6u
+#define X4_INPUT_RANGE_MOUSELOOK_YAW 0x7u /* unverified: input range MOUSELOOK_YAW (8 = MOUSELOOK_PITCH) */
+#define X4_INPUT_CONTEXT_SPACE 0x8u /* unverified: input context id SPACE (the only one 0xd88710 handles) */
+/* unverified: the wheel range, an impulse of its own tick (also line 775; own_throttle's OTHR_ID_WHEEL) */
+#define X4_INPUT_RANGE_THROTTLE_WHEEL 0xau
+/* unverified: input context FIRST_PERSON (a SPACE edge resets the bank; 0xd7d6c0) */
+#define X4_INPUT_CONTEXT_FIRST_PERSON 0xdu
+#define X4_INPUT_STATE_DECELERATE 0xeu /* unverified: OTHR_ID_DECELERATE: held decelerate key */
+#define X4_INPUT_STATE_FULL_FORWARD 0xfu /* unverified: OTHR_ID_FULL_FORWARD */
+/* unverified: FP ranges 0xd..0x10 (FP_YAW, FP_PITCH, FP_WALK, FP_STRAFE) */
+#define X4_INPUT_RANGE_FP_STRAFE 0x10u
+#define X4_OFF_INPUT_CONTEXT_CALLBACKS 0x10u /* unverified: context callback vector begin (+0x18 end) */
+#define X4_INPUT_STATE_BOOST 0x11u /* unverified: OTHR_ID_BOOST */
+#define X4_INPUT_FEEDBACK_STATE_OFF 0x14u /* unverified: the feedback state argument for magnet off */
+#define X4_OFF_INPUT_CONTEXT_CALLBACKS_END 0x18u /* unverified: context callback vector end */
+/* unverified: input state FP_MOVE_FORWARD; 0x1a..0x24 are the walk states through FP_JUMP (raw hex in code) */
+#define X4_INPUT_STATE_FP_MOVE_FORWARD 0x1au
+#define X4_OFF_INPUT_INVERTED_RANGE_NODE_ID 0x1cu /* unverified: the range id in a node of that set */
+/* unverified: movement key states for the latency: 0x1a, 0x1b, 0x20, 0x21, 0x57 (raw hex in code; 0x20/0x21 strafe by the enum order) */
+#define X4_INPUT_STATE_FP_STRAFE_LEFT 0x20u
+#define X4_INPUT_STATE_FP_JUMP 0x24u /* unverified: input state FP_JUMP (raw hex in code) */
+#define X4_INPUT_ACTION_MAP_SIZE 0x40u /* unverified: one kind's handler map (states, ranges) */
+#define X4_INPUT_CONTEXT_UNDOCK_ACTION 0x46u /* unverified: UNDOCK_ACTION context */
+#define X4_INPUT_CONTEXT_GET_UP 0x47u /* unverified: the seat's get-up context (requester 6) */
+#define X4_INPUT_FEEDBACK_KIND_MAGNET 0x4du /* unverified: the feedback kind argument of the magnet case */
+#define X4_INPUT_STATE_FP_RUN_FORWARD 0x57u /* unverified: input state FP_RUN_FORWARD (raw hex in code) */
+#define X4_INPUT_STATE_INVERT_THROTTLE 0x5au /* unverified: OTHR_ID_INVERT */
+#define X4_INPUT_STATE_MATCH_SPEED 0x5bu /* unverified: OTHR_ID_MATCH */
+/* unverified: INPUT_STATE_FP_INTERACTION_MENU_MOUSECLICK */
+#define X4_INPUT_STATE_FP_INTERACTION_MENU_MOUSECLICK 0x78u
+/* unverified: OTHR_ID_STOP: the stop action (pilot_stock's PSTK_ACTION_STOP) */
+#define X4_INPUT_ACTION_STOP 0x7bu
+#define X4_INPUT_ACTION_DOCK 0xafu /* unverified: input action DOCK_ACTION */
+#define X4_INPUT_ACTION_TOGGLE_AUTOPILOT 0xb3u /* unverified: TOGGLE_AUTOPILOT action id (comment only) */
+#define X4_INPUT_ACTION_UNDOCK 0xd3u /* unverified: input action UNDOCK */
+/* unverified: input action FP_RUN, toggles the run flag (raw hex in code) */
+#define X4_INPUT_ACTION_FP_RUN 0xdcu
+/* unverified: TOGGLE_FLIGHT_ASSIST action id (comment only) */
+#define X4_INPUT_ACTION_TOGGLE_FLIGHT_ASSIST 0xddu
+#define X4_INPUT_ACTION_GET_UP 0x115u /* unverified: INPUT_ACTION_GET_UP */
+/* unverified: OTHR_ID_TRAVEL: the travel drive key (an action, toggles) */
+#define X4_INPUT_ACTION_TRAVEL 0x12fu
+#define X4_INPUT_ACTION_AMMO 0x141u /* unverified: ammo action id (comment only) */
+#define X4_INPUT_ACTION_TOGGLE_COVER 0x179u /* unverified: INPUT_ACTION_TOGGLE_COVER */
+#define X4_INPUT_ACTION_TOGGLE_STANCE 0x17du /* unverified: INPUT_ACTION_TOGGLE_STANCE */
+#define X4_OFF_INPUT_LOOK_HELD 0x197u /* unverified: byte at [holder+8]+0x197 */
+#define X4_OFF_INPUT_CONTEXT_REQUESTS 0x4c50u /* unverified: set of context requests (+8 root, +0x28 count) */
+/* unverified: the set of inverted range ids (tree: left +8, right +0x10, id +0x1c) */
+#define X4_OFF_INPUT_INVERTED_RANGES 0x6340u
+/* unverified: map range id (+0x1c) -> sensitivity (+0x20); root at +8, left +8, right +0x10 */
+#define X4_OFF_INPUT_SENSITIVITIES 0x6380u
+/* unverified: input object +0x63e0: the action handler maps (0x40 per kind) */
+#define X4_OFF_INPUT_MAPPING 0x63e0u
+#define X4_OFF_INPUT_DEVICE 0x64a0u /* unverified: the input device (vtable +0x50: active) */
+#define X4_OFF_INPUT_MOUSE 0x64a8u /* unverified: XIn::Mouse inside the input object (comment only) */
+#define X4_OFF_INPUT_THROTTLE_AXIS_MODE 0x8e20u /* unverified: byte: throttle axis mode */
+/* unverified: the cursor object (vtable slot 1: steering off, slot 2: direct off) */
+#define X4_OFF_INPUT_CURSOR 0x8fe0u
+/* unverified: input object +0x9058: direct mouse steering */
+#define X4_OFF_INPUT_DIRECT_MOUSE_STEERING_ACTIVE 0x9058u
+#define X4_OFF_INPUT_INVERTED_STEERING 0x905bu /* unverified: bytes 0x905b, 0x905c: inverted steering */
+/* unverified: input object: this client's FIRST_PERSON context byte */
+#define X4_OFF_INPUT_FIRST_PERSON_CONTEXT 0x9063u
+#define X4_OFF_INPUT_SPACE_FLAG_A 0x9064u /* unverified: input object +0x9064: set with the flight control */
+/* unverified: 3 bytes: adaptive joystick steering (+0x9129 or +0x912b) */
+#define X4_OFF_INPUT_ADAPTIVE_STEERING 0x9129u
+#define X4_OFF_INPUT_YAW_INTO_ROLL 0x912cu /* unverified: bytes 0x912c..0x912f: yaw into roll */
+/* checked: byte: direct mouse steering saved at a SPACE off edge */
+#define X4_RVA_INPUT_PLAYER_CONTROLLER_SAVED_DIRECT_MOUSE_STEERING 0x38f4db5u
+/* checked: byte: mouse steering mode saved at a SPACE off edge */
+#define X4_RVA_INPUT_SAVED_MOUSE_STEERING_MODE 0x38f4db6u
+#define X4_RVA_INPUT_WALKING_BANK_WALK 0x38f4e68u /* checked: comment only: FP_WALK's bank value = -value */
+/* checked: comment only: FP_JUMP's held byte in the walking bank (state 0x24) */
+#define X4_RVA_INPUT_WALKING_BANK_JUMP 0x38f4e7bu
+#define X4_RVA_INPUT_MANAGER 0x6cf1560u /* checked: the global holding X4's input object */
+#define X4_RVA_INPUT_LOOK_HOLDER 0x6cf1568u /* checked: [*+8]+0x197 must be clear for mouse look */
+/* checked: the input feedback manager (the notice's owner) */
+#define X4_RVA_INPUT_FEEDBACK_MANAGER 0x6cf1890u
+
 /* ---- equipment_candidate ---- */
 
 /* a 0x28-byte loadout candidate (GenerateLoadout 0x505fb0) */
@@ -5935,125 +6062,6 @@ static const x4_function x4_fn_holo_map_camera_movement_controller_holomap_camer
 #define X4_OFF_HOLO_MAP_CAMERA_MOVEMENT_CONTROLLER_HOLOMAP_CAMERA_CONTROLLER_HOLOMAP 0x90u
 /* checked: vtable of U::HoloMapCameraMovementController */
 #define X4_RVA_HOLO_MAP_CAMERA_MOVEMENT_CONTROLLER_HOLOMAP_CAMERA_CONTROLLER_VTABLE 0x2c3fba0u
-
-/* ---- input ---- */
-
-#define X4_RVA_INPUT_WITHDRAW_CONTEXT 0x1252850u /* unverified: pin 241 bytes sha 5fe3f1305271b133... */
-static const x4_function x4_fn_input_withdraw_context = {0x1252850u, 0xf1u, "5fe3f1305271b133209201783f6adffe36e8ab1e64ccdd5eff7ecbbd9302d7f4", "input.withdraw_context"};
-#define X4_RVA_INPUT_BASE_MOVE 0xdcc80u /* unverified: XIn::Base::Move, slot 4 (comment only) */
-static const x4_function x4_fn_input_base_move = {0xdcc80u, 0x0u, "", "input.base_move"};
-#define X4_RVA_INPUT_SET_MOUSE_STEERING_MODE 0xdd030u /* unverified: sets the mouse steering mode */
-static const x4_function x4_fn_input_set_mouse_steering_mode = {0xdd030u, 0x0u, "", "input.set_mouse_steering_mode"};
-#define X4_RVA_INPUT_SET_DIRECT_MOUSE_STEERING 0xdd080u /* unverified: sets direct mouse steering */
-static const x4_function x4_fn_input_set_direct_mouse_steering = {0xdd080u, 0x0u, "", "input.set_direct_mouse_steering"};
-/* unverified: X4's refresh of the cursor mode on the input object (called via pnat_fn.steer_reset) */
-#define X4_RVA_INPUT_RESET_CURSOR_MODE 0xddb60u
-static const x4_function x4_fn_input_reset_cursor_mode = {0xddb60u, 0x0u, "", "input.reset_cursor_mode"};
-/* unverified: X4's input update (called by XIn::Base::Move; calls the dispatchers) */
-#define X4_RVA_INPUT_UPDATE 0x1250170u
-static const x4_function x4_fn_input_update = {0x1250170u, 0x0u, "", "input.update"};
-/* unverified: pinned caller on the dispatch path (called by 0x1250170; role unsure) */
-#define X4_RVA_INPUT_PROCESS_EVENTS_A 0x1251fe0u
-static const x4_function x4_fn_input_process_events_a = {0x1251fe0u, 0x0u, "", "input.process_events_a"};
-/* unverified: pinned caller on the dispatch path (role unsure) */
-#define X4_RVA_INPUT_PROCESS_EVENTS_B 0x1252320u
-static const x4_function x4_fn_input_process_events_b = {0x1252320u, 0x0u, "", "input.process_events_b"};
-/* unverified: pushes an input context with a priority (comment only) */
-#define X4_RVA_INPUT_PUSH_CONTEXT 0x1252950u
-static const x4_function x4_fn_input_push_context = {0x1252950u, 0x0u, "", "input.push_context"};
-#define X4_RVA_INPUT_POP_CONTEXT 0x1252af0u /* unverified: undo of the context push (comment only) */
-static const x4_function x4_fn_input_pop_context = {0x1252af0u, 0x0u, "", "input.pop_context"};
-/* unverified: registers a handler for an action ID (comment only) */
-#define X4_RVA_INPUT_REGISTER_ACTION_HANDLER 0x1255610u
-static const x4_function x4_fn_input_register_action_handler = {0x1255610u, 0x0u, "", "input.register_action_handler"};
-/* unverified: undo of the key registration (comment only) */
-#define X4_RVA_INPUT_UNREGISTER_ACTION_HANDLER 0x12558d0u
-static const x4_function x4_fn_input_unregister_action_handler = {0x12558d0u, 0x0u, "", "input.unregister_action_handler"};
-/* unverified: the input feedback: ticker and voice for an input (manager, id, state, kind, unused, value) */
-#define X4_RVA_INPUT_FEEDBACK 0x1257a20u
-static const x4_function x4_fn_input_feedback = {0x1257a20u, 0x0u, "", "input.feedback"};
-#define X4_INPUT_RANGE_STICK_AXES 0x1u /* unverified: stick ranges 1..3: yaw, pitch, roll */
-#define X4_INPUT_FEEDBACK_STATE_ON 0x2u /* unverified: the feedback state argument for magnet on */
-#define X4_INPUT_RANGE_THROTTLE_AXIS 0x4u /* unverified: OTHR_ID_AXIS: the throttle axis (absolute) */
-/* unverified: requester ID of the PlayerController (FPC: 5) */
-#define X4_INPUT_REQUESTER_PLAYER_CONTROLLER 0x6u
-#define X4_INPUT_RANGE_MOUSELOOK_YAW 0x7u /* unverified: input range MOUSELOOK_YAW (8 = MOUSELOOK_PITCH) */
-#define X4_INPUT_CONTEXT_SPACE 0x8u /* unverified: input context id SPACE (the only one 0xd88710 handles) */
-/* unverified: the wheel range, an impulse of its own tick (also line 775; own_throttle's OTHR_ID_WHEEL) */
-#define X4_INPUT_RANGE_THROTTLE_WHEEL 0xau
-/* unverified: input context FIRST_PERSON (a SPACE edge resets the bank; 0xd7d6c0) */
-#define X4_INPUT_CONTEXT_FIRST_PERSON 0xdu
-#define X4_INPUT_STATE_DECELERATE 0xeu /* unverified: OTHR_ID_DECELERATE: held decelerate key */
-#define X4_INPUT_STATE_FULL_FORWARD 0xfu /* unverified: OTHR_ID_FULL_FORWARD */
-/* unverified: FP ranges 0xd..0x10 (FP_YAW, FP_PITCH, FP_WALK, FP_STRAFE) */
-#define X4_INPUT_RANGE_FP_STRAFE 0x10u
-#define X4_OFF_INPUT_CONTEXT_CALLBACKS 0x10u /* unverified: context callback vector begin (+0x18 end) */
-#define X4_INPUT_STATE_BOOST 0x11u /* unverified: OTHR_ID_BOOST */
-#define X4_INPUT_FEEDBACK_STATE_OFF 0x14u /* unverified: the feedback state argument for magnet off */
-#define X4_OFF_INPUT_CONTEXT_CALLBACKS_END 0x18u /* unverified: context callback vector end */
-/* unverified: input state FP_MOVE_FORWARD; 0x1a..0x24 are the walk states through FP_JUMP (raw hex in code) */
-#define X4_INPUT_STATE_FP_MOVE_FORWARD 0x1au
-#define X4_OFF_INPUT_INVERTED_RANGE_NODE_ID 0x1cu /* unverified: the range id in a node of that set */
-/* unverified: movement key states for the latency: 0x1a, 0x1b, 0x20, 0x21, 0x57 (raw hex in code; 0x20/0x21 strafe by the enum order) */
-#define X4_INPUT_STATE_FP_STRAFE_LEFT 0x20u
-#define X4_INPUT_STATE_FP_JUMP 0x24u /* unverified: input state FP_JUMP (raw hex in code) */
-#define X4_INPUT_ACTION_MAP_SIZE 0x40u /* unverified: one kind's handler map (states, ranges) */
-#define X4_INPUT_CONTEXT_UNDOCK_ACTION 0x46u /* unverified: UNDOCK_ACTION context */
-#define X4_INPUT_CONTEXT_GET_UP 0x47u /* unverified: the seat's get-up context (requester 6) */
-#define X4_INPUT_FEEDBACK_KIND_MAGNET 0x4du /* unverified: the feedback kind argument of the magnet case */
-#define X4_INPUT_STATE_FP_RUN_FORWARD 0x57u /* unverified: input state FP_RUN_FORWARD (raw hex in code) */
-#define X4_INPUT_STATE_INVERT_THROTTLE 0x5au /* unverified: OTHR_ID_INVERT */
-#define X4_INPUT_STATE_MATCH_SPEED 0x5bu /* unverified: OTHR_ID_MATCH */
-/* unverified: INPUT_STATE_FP_INTERACTION_MENU_MOUSECLICK */
-#define X4_INPUT_STATE_FP_INTERACTION_MENU_MOUSECLICK 0x78u
-/* unverified: OTHR_ID_STOP: the stop action (pilot_stock's PSTK_ACTION_STOP) */
-#define X4_INPUT_ACTION_STOP 0x7bu
-#define X4_INPUT_ACTION_DOCK 0xafu /* unverified: input action DOCK_ACTION */
-#define X4_INPUT_ACTION_TOGGLE_AUTOPILOT 0xb3u /* unverified: TOGGLE_AUTOPILOT action id (comment only) */
-#define X4_INPUT_ACTION_UNDOCK 0xd3u /* unverified: input action UNDOCK */
-/* unverified: input action FP_RUN, toggles the run flag (raw hex in code) */
-#define X4_INPUT_ACTION_FP_RUN 0xdcu
-/* unverified: TOGGLE_FLIGHT_ASSIST action id (comment only) */
-#define X4_INPUT_ACTION_TOGGLE_FLIGHT_ASSIST 0xddu
-#define X4_INPUT_ACTION_GET_UP 0x115u /* unverified: INPUT_ACTION_GET_UP */
-/* unverified: OTHR_ID_TRAVEL: the travel drive key (an action, toggles) */
-#define X4_INPUT_ACTION_TRAVEL 0x12fu
-#define X4_INPUT_ACTION_AMMO 0x141u /* unverified: ammo action id (comment only) */
-#define X4_INPUT_ACTION_TOGGLE_COVER 0x179u /* unverified: INPUT_ACTION_TOGGLE_COVER */
-#define X4_INPUT_ACTION_TOGGLE_STANCE 0x17du /* unverified: INPUT_ACTION_TOGGLE_STANCE */
-#define X4_OFF_INPUT_LOOK_HELD 0x197u /* unverified: byte at [holder+8]+0x197 */
-#define X4_OFF_INPUT_CONTEXT_REQUESTS 0x4c50u /* unverified: set of context requests (+8 root, +0x28 count) */
-/* unverified: the set of inverted range ids (tree: left +8, right +0x10, id +0x1c) */
-#define X4_OFF_INPUT_INVERTED_RANGES 0x6340u
-/* unverified: map range id (+0x1c) -> sensitivity (+0x20); root at +8, left +8, right +0x10 */
-#define X4_OFF_INPUT_SENSITIVITIES 0x6380u
-/* unverified: input object +0x63e0: the action handler maps (0x40 per kind) */
-#define X4_OFF_INPUT_MAPPING 0x63e0u
-#define X4_OFF_INPUT_DEVICE 0x64a0u /* unverified: the input device (vtable +0x50: active) */
-#define X4_OFF_INPUT_MOUSE 0x64a8u /* unverified: XIn::Mouse inside the input object (comment only) */
-#define X4_OFF_INPUT_THROTTLE_AXIS_MODE 0x8e20u /* unverified: byte: throttle axis mode */
-/* unverified: the cursor object (vtable slot 1: steering off, slot 2: direct off) */
-#define X4_OFF_INPUT_CURSOR 0x8fe0u
-/* unverified: input object +0x9058: direct mouse steering */
-#define X4_OFF_INPUT_DIRECT_MOUSE_STEERING_ACTIVE 0x9058u
-#define X4_OFF_INPUT_INVERTED_STEERING 0x905bu /* unverified: bytes 0x905b, 0x905c: inverted steering */
-/* unverified: input object: this client's FIRST_PERSON context byte */
-#define X4_OFF_INPUT_FIRST_PERSON_CONTEXT 0x9063u
-#define X4_OFF_INPUT_SPACE_FLAG_A 0x9064u /* unverified: input object +0x9064: set with the flight control */
-/* unverified: 3 bytes: adaptive joystick steering (+0x9129 or +0x912b) */
-#define X4_OFF_INPUT_ADAPTIVE_STEERING 0x9129u
-#define X4_OFF_INPUT_YAW_INTO_ROLL 0x912cu /* unverified: bytes 0x912c..0x912f: yaw into roll */
-/* checked: byte: direct mouse steering saved at a SPACE off edge */
-#define X4_RVA_INPUT_PLAYER_CONTROLLER_SAVED_DIRECT_MOUSE_STEERING 0x38f4db5u
-/* checked: byte: mouse steering mode saved at a SPACE off edge */
-#define X4_RVA_INPUT_SAVED_MOUSE_STEERING_MODE 0x38f4db6u
-#define X4_RVA_INPUT_WALKING_BANK_WALK 0x38f4e68u /* checked: comment only: FP_WALK's bank value = -value */
-/* checked: comment only: FP_JUMP's held byte in the walking bank (state 0x24) */
-#define X4_RVA_INPUT_WALKING_BANK_JUMP 0x38f4e7bu
-#define X4_RVA_INPUT_MANAGER 0x6cf1560u /* checked: the global holding X4's input object */
-#define X4_RVA_INPUT_LOOK_HOLDER 0x6cf1568u /* checked: [*+8]+0x197 must be clear for mouse look */
-/* checked: the input feedback manager (the notice's owner) */
-#define X4_RVA_INPUT_FEEDBACK_MANAGER 0x6cf1890u
 
 /* ---- input_action ---- */
 
@@ -20335,6 +20343,65 @@ static inline int x4_zone_is_handle(x4_zone handle) {
 #define x4_zone_read_reservations_count(handle, out, size) ((void)sizeof(x4_zone_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ZONE_RESERVATIONS_COUNT), (out), (size)))
 #define x4_zone_read_reservations_count_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ZONE_RESERVATIONS_COUNT, (out), (size))
 
+/* ---- input: sites, tables and accessors ---- */
+
+static inline x4_input x4_input_none(void) {
+    x4_input none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_input x4_input_from_raw(uintptr_t raw) {
+    x4_input handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_input x4_input_from_pointer(const void *pointer) {
+    x4_input handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_input_pointer(x4_input input) {
+    return (void *)input.raw;
+}
+static inline int x4_input_is_handle(x4_input handle) {
+    return handle.raw != 0;
+}
+#define x4_input_read_context_callbacks(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_CONTEXT_CALLBACKS), (out), (size)))
+#define x4_input_read_context_callbacks_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_CONTEXT_CALLBACKS, (out), (size))
+#define x4_input_read_context_callbacks_end(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_CONTEXT_CALLBACKS_END), (out), (size)))
+#define x4_input_read_context_callbacks_end_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_CONTEXT_CALLBACKS_END, (out), (size))
+#define x4_input_read_inverted_range_node_id(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_INVERTED_RANGE_NODE_ID), (out), (size)))
+#define x4_input_read_inverted_range_node_id_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_INVERTED_RANGE_NODE_ID, (out), (size))
+#define x4_input_read_look_held(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_LOOK_HELD), (out), (size)))
+#define x4_input_read_look_held_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_LOOK_HELD, (out), (size))
+#define x4_input_read_context_requests(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_CONTEXT_REQUESTS), (out), (size)))
+#define x4_input_read_context_requests_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_CONTEXT_REQUESTS, (out), (size))
+#define x4_input_read_inverted_ranges(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_INVERTED_RANGES), (out), (size)))
+#define x4_input_read_inverted_ranges_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_INVERTED_RANGES, (out), (size))
+#define x4_input_read_sensitivities(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_SENSITIVITIES), (out), (size)))
+#define x4_input_read_sensitivities_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_SENSITIVITIES, (out), (size))
+#define x4_input_read_mapping(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_MAPPING), (out), (size)))
+#define x4_input_read_mapping_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_MAPPING, (out), (size))
+#define x4_input_read_device(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_DEVICE), (out), (size)))
+#define x4_input_read_device_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_DEVICE, (out), (size))
+#define x4_input_read_mouse(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_MOUSE), (out), (size)))
+#define x4_input_read_mouse_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_MOUSE, (out), (size))
+#define x4_input_read_throttle_axis_mode(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_THROTTLE_AXIS_MODE), (out), (size)))
+#define x4_input_read_throttle_axis_mode_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_THROTTLE_AXIS_MODE, (out), (size))
+#define x4_input_read_cursor(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_CURSOR), (out), (size)))
+#define x4_input_read_cursor_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_CURSOR, (out), (size))
+#define x4_input_read_direct_mouse_steering_active(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_DIRECT_MOUSE_STEERING_ACTIVE), (out), (size)))
+#define x4_input_read_direct_mouse_steering_active_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_DIRECT_MOUSE_STEERING_ACTIVE, (out), (size))
+#define x4_input_read_inverted_steering(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_INVERTED_STEERING), (out), (size)))
+#define x4_input_read_inverted_steering_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_INVERTED_STEERING, (out), (size))
+#define x4_input_read_first_person_context(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_FIRST_PERSON_CONTEXT), (out), (size)))
+#define x4_input_read_first_person_context_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_FIRST_PERSON_CONTEXT, (out), (size))
+#define x4_input_read_space_flag_a(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_SPACE_FLAG_A), (out), (size)))
+#define x4_input_read_space_flag_a_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_SPACE_FLAG_A, (out), (size))
+#define x4_input_read_adaptive_steering(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_ADAPTIVE_STEERING), (out), (size)))
+#define x4_input_read_adaptive_steering_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_ADAPTIVE_STEERING, (out), (size))
+#define x4_input_read_yaw_into_roll(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_YAW_INTO_ROLL), (out), (size)))
+#define x4_input_read_yaw_into_roll_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_YAW_INTO_ROLL, (out), (size))
+
 /* ---- equipment_candidate: sites, tables and accessors ---- */
 
 static inline x4_equipment_candidate x4_equipment_candidate_none(void) {
@@ -21895,65 +21962,6 @@ static inline int x4_holo_map_camera_movement_controller_is_handle(x4_holo_map_c
 }
 #define x4_holo_map_camera_movement_controller_read_holomap_camera_controller_holomap(handle, out, size) ((void)sizeof(x4_holo_map_camera_movement_controller_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_HOLO_MAP_CAMERA_MOVEMENT_CONTROLLER_HOLOMAP_CAMERA_CONTROLLER_HOLOMAP), (out), (size)))
 #define x4_holo_map_camera_movement_controller_read_holomap_camera_controller_holomap_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_HOLO_MAP_CAMERA_MOVEMENT_CONTROLLER_HOLOMAP_CAMERA_CONTROLLER_HOLOMAP, (out), (size))
-
-/* ---- input: sites, tables and accessors ---- */
-
-static inline x4_input x4_input_none(void) {
-    x4_input none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_input x4_input_from_raw(uintptr_t raw) {
-    x4_input handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_input x4_input_from_pointer(const void *pointer) {
-    x4_input handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_input_pointer(x4_input input) {
-    return (void *)input.raw;
-}
-static inline int x4_input_is_handle(x4_input handle) {
-    return handle.raw != 0;
-}
-#define x4_input_read_context_callbacks(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_CONTEXT_CALLBACKS), (out), (size)))
-#define x4_input_read_context_callbacks_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_CONTEXT_CALLBACKS, (out), (size))
-#define x4_input_read_context_callbacks_end(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_CONTEXT_CALLBACKS_END), (out), (size)))
-#define x4_input_read_context_callbacks_end_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_CONTEXT_CALLBACKS_END, (out), (size))
-#define x4_input_read_inverted_range_node_id(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_INVERTED_RANGE_NODE_ID), (out), (size)))
-#define x4_input_read_inverted_range_node_id_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_INVERTED_RANGE_NODE_ID, (out), (size))
-#define x4_input_read_look_held(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_LOOK_HELD), (out), (size)))
-#define x4_input_read_look_held_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_LOOK_HELD, (out), (size))
-#define x4_input_read_context_requests(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_CONTEXT_REQUESTS), (out), (size)))
-#define x4_input_read_context_requests_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_CONTEXT_REQUESTS, (out), (size))
-#define x4_input_read_inverted_ranges(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_INVERTED_RANGES), (out), (size)))
-#define x4_input_read_inverted_ranges_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_INVERTED_RANGES, (out), (size))
-#define x4_input_read_sensitivities(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_SENSITIVITIES), (out), (size)))
-#define x4_input_read_sensitivities_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_SENSITIVITIES, (out), (size))
-#define x4_input_read_mapping(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_MAPPING), (out), (size)))
-#define x4_input_read_mapping_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_MAPPING, (out), (size))
-#define x4_input_read_device(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_DEVICE), (out), (size)))
-#define x4_input_read_device_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_DEVICE, (out), (size))
-#define x4_input_read_mouse(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_MOUSE), (out), (size)))
-#define x4_input_read_mouse_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_MOUSE, (out), (size))
-#define x4_input_read_throttle_axis_mode(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_THROTTLE_AXIS_MODE), (out), (size)))
-#define x4_input_read_throttle_axis_mode_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_THROTTLE_AXIS_MODE, (out), (size))
-#define x4_input_read_cursor(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_CURSOR), (out), (size)))
-#define x4_input_read_cursor_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_CURSOR, (out), (size))
-#define x4_input_read_direct_mouse_steering_active(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_DIRECT_MOUSE_STEERING_ACTIVE), (out), (size)))
-#define x4_input_read_direct_mouse_steering_active_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_DIRECT_MOUSE_STEERING_ACTIVE, (out), (size))
-#define x4_input_read_inverted_steering(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_INVERTED_STEERING), (out), (size)))
-#define x4_input_read_inverted_steering_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_INVERTED_STEERING, (out), (size))
-#define x4_input_read_first_person_context(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_FIRST_PERSON_CONTEXT), (out), (size)))
-#define x4_input_read_first_person_context_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_FIRST_PERSON_CONTEXT, (out), (size))
-#define x4_input_read_space_flag_a(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_SPACE_FLAG_A), (out), (size)))
-#define x4_input_read_space_flag_a_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_SPACE_FLAG_A, (out), (size))
-#define x4_input_read_adaptive_steering(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_ADAPTIVE_STEERING), (out), (size)))
-#define x4_input_read_adaptive_steering_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_ADAPTIVE_STEERING, (out), (size))
-#define x4_input_read_yaw_into_roll(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_YAW_INTO_ROLL), (out), (size)))
-#define x4_input_read_yaw_into_roll_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_YAW_INTO_ROLL, (out), (size))
 
 /* ---- input_action: sites, tables and accessors ---- */
 

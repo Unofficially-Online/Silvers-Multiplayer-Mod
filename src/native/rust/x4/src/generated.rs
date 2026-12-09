@@ -195,6 +195,9 @@ crate::handle!(
     Zone, base = Component
 );
 crate::handle!(
+    Input
+);
+crate::handle!(
     /// a 0x28-byte loadout candidate (GenerateLoadout 0x505fb0)
     EquipmentCandidate
 );
@@ -349,9 +352,6 @@ crate::handle!(
 );
 crate::handle!(
     HoloMapCameraMovementController
-);
-crate::handle!(
-    Input
 );
 crate::handle!(
     InputAction
@@ -11836,6 +11836,189 @@ pub mod zone {
     }
 }
 
+pub mod input {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: byte: direct mouse steering saved at a SPACE off edge
+        pub const PLAYER_CONTROLLER_SAVED_DIRECT_MOUSE_STEERING: Global = Global { rva: 0x38f4db5 };
+        /// checked: byte: mouse steering mode saved at a SPACE off edge
+        pub const SAVED_MOUSE_STEERING_MODE: Global = Global { rva: 0x38f4db6 };
+        /// checked: comment only: FP_WALK's bank value = -value
+        pub const WALKING_BANK_WALK: Global = Global { rva: 0x38f4e68 };
+        /// checked: comment only: FP_JUMP's held byte in the walking bank (state 0x24)
+        pub const WALKING_BANK_JUMP: Global = Global { rva: 0x38f4e7b };
+        /// checked: the global holding X4's input object
+        pub const MANAGER: Global = Global { rva: 0x6cf1560 };
+        /// checked: [*+8]+0x197 must be clear for mouse look
+        pub const LOOK_HOLDER: Global = Global { rva: 0x6cf1568 };
+        /// checked: the input feedback manager (the notice's owner)
+        pub const FEEDBACK_MANAGER: Global = Global { rva: 0x6cf1890 };
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: input state FP_MOVE_BACKWARD (X4's state name table at 0x22b97c0)
+        pub const STATE_FP_MOVE_BACKWARD: u32 = 0x1b;
+        /// unverified: input state FP_STRAFE_RIGHT (X4's state name table at 0x22b97c0)
+        pub const STATE_FP_STRAFE_RIGHT: u32 = 0x21;
+        /// unverified: input range MOUSELOOK_PITCH (X4's range name table at 0x22b9530 + 0x10 * id)
+        pub const RANGE_MOUSELOOK_PITCH: u32 = 0x8;
+        /// unverified: input range FP_YAW, the first of the first-person axes 0xd..0x10 (yaw, pitch, walk, strafe)
+        pub const RANGE_FP_YAW: u32 = 0xd;
+        /// unverified: stick ranges 1..3: yaw, pitch, roll
+        pub const RANGE_STICK_AXES: u32 = 0x1;
+        /// unverified: the feedback state argument for magnet on
+        pub const FEEDBACK_STATE_ON: u32 = 0x2;
+        /// unverified: OTHR_ID_AXIS: the throttle axis (absolute)
+        pub const RANGE_THROTTLE_AXIS: u32 = 0x4;
+        /// unverified: requester ID of the PlayerController (FPC: 5)
+        pub const REQUESTER_PLAYER_CONTROLLER: u32 = 0x6;
+        /// unverified: input range MOUSELOOK_YAW (8 = MOUSELOOK_PITCH)
+        pub const RANGE_MOUSELOOK_YAW: u32 = 0x7;
+        /// unverified: input context id SPACE (the only one 0xd88710 handles)
+        pub const CONTEXT_SPACE: u32 = 0x8;
+        /// unverified: the wheel range, an impulse of its own tick (also line 775; own_throttle's OTHR_ID_WHEEL)
+        pub const RANGE_THROTTLE_WHEEL: u32 = 0xa;
+        /// unverified: input context FIRST_PERSON (a SPACE edge resets the bank; 0xd7d6c0)
+        pub const CONTEXT_FIRST_PERSON: u32 = 0xd;
+        /// unverified: OTHR_ID_DECELERATE: held decelerate key
+        pub const STATE_DECELERATE: u32 = 0xe;
+        /// unverified: OTHR_ID_FULL_FORWARD
+        pub const STATE_FULL_FORWARD: u32 = 0xf;
+        /// unverified: FP ranges 0xd..0x10 (FP_YAW, FP_PITCH, FP_WALK, FP_STRAFE)
+        pub const RANGE_FP_STRAFE: u32 = 0x10;
+        /// unverified: context callback vector begin (+0x18 end)
+        pub const CONTEXT_CALLBACKS: usize = 0x10;
+        /// unverified: OTHR_ID_BOOST
+        pub const STATE_BOOST: u32 = 0x11;
+        /// unverified: the feedback state argument for magnet off
+        pub const FEEDBACK_STATE_OFF: u32 = 0x14;
+        /// unverified: context callback vector end
+        pub const CONTEXT_CALLBACKS_END: usize = 0x18;
+        /// unverified: input state FP_MOVE_FORWARD; 0x1a..0x24 are the walk states through FP_JUMP (raw hex in code)
+        pub const STATE_FP_MOVE_FORWARD: u32 = 0x1a;
+        /// unverified: the range id in a node of that set
+        pub const INVERTED_RANGE_NODE_ID: usize = 0x1c;
+        /// unverified: movement key states for the latency: 0x1a, 0x1b, 0x20, 0x21, 0x57 (raw hex in code; 0x20/0x21 strafe by the enum order)
+        pub const STATE_FP_STRAFE_LEFT: u32 = 0x20;
+        /// unverified: input state FP_JUMP (raw hex in code)
+        pub const STATE_FP_JUMP: u32 = 0x24;
+        /// unverified: one kind's handler map (states, ranges)
+        pub const ACTION_MAP_SIZE: u32 = 0x40;
+        /// unverified: UNDOCK_ACTION context
+        pub const CONTEXT_UNDOCK_ACTION: u32 = 0x46;
+        /// unverified: the seat's get-up context (requester 6)
+        pub const CONTEXT_GET_UP: u32 = 0x47;
+        /// unverified: the feedback kind argument of the magnet case
+        pub const FEEDBACK_KIND_MAGNET: u32 = 0x4d;
+        /// unverified: input state FP_RUN_FORWARD (raw hex in code)
+        pub const STATE_FP_RUN_FORWARD: u32 = 0x57;
+        /// unverified: OTHR_ID_INVERT
+        pub const STATE_INVERT_THROTTLE: u32 = 0x5a;
+        /// unverified: OTHR_ID_MATCH
+        pub const STATE_MATCH_SPEED: u32 = 0x5b;
+        /// unverified: INPUT_STATE_FP_INTERACTION_MENU_MOUSECLICK
+        pub const STATE_FP_INTERACTION_MENU_MOUSECLICK: u32 = 0x78;
+        /// unverified: OTHR_ID_STOP: the stop action (pilot_stock's PSTK_ACTION_STOP)
+        pub const ACTION_STOP: u32 = 0x7b;
+        /// unverified: input action DOCK_ACTION
+        pub const ACTION_DOCK: u32 = 0xaf;
+        /// unverified: TOGGLE_AUTOPILOT action id (comment only)
+        pub const ACTION_TOGGLE_AUTOPILOT: u32 = 0xb3;
+        /// unverified: input action UNDOCK
+        pub const ACTION_UNDOCK: u32 = 0xd3;
+        /// unverified: input action FP_RUN, toggles the run flag (raw hex in code)
+        pub const ACTION_FP_RUN: u32 = 0xdc;
+        /// unverified: TOGGLE_FLIGHT_ASSIST action id (comment only)
+        pub const ACTION_TOGGLE_FLIGHT_ASSIST: u32 = 0xdd;
+        /// unverified: INPUT_ACTION_GET_UP
+        pub const ACTION_GET_UP: u32 = 0x115;
+        /// unverified: OTHR_ID_TRAVEL: the travel drive key (an action, toggles)
+        pub const ACTION_TRAVEL: u32 = 0x12f;
+        /// unverified: ammo action id (comment only)
+        pub const ACTION_AMMO: u32 = 0x141;
+        /// unverified: INPUT_ACTION_TOGGLE_COVER
+        pub const ACTION_TOGGLE_COVER: u32 = 0x179;
+        /// unverified: INPUT_ACTION_TOGGLE_STANCE
+        pub const ACTION_TOGGLE_STANCE: u32 = 0x17d;
+        /// unverified: byte at [holder+8]+0x197
+        pub const LOOK_HELD: usize = 0x197;
+        /// unverified: set of context requests (+8 root, +0x28 count)
+        pub const CONTEXT_REQUESTS: usize = 0x4c50;
+        /// unverified: the set of inverted range ids (tree: left +8, right +0x10, id +0x1c)
+        pub const INVERTED_RANGES: usize = 0x6340;
+        /// unverified: map range id (+0x1c) -> sensitivity (+0x20); root at +8, left +8, right +0x10
+        pub const SENSITIVITIES: usize = 0x6380;
+        /// unverified: input object +0x63e0: the action handler maps (0x40 per kind)
+        pub const MAPPING: usize = 0x63e0;
+        /// unverified: the input device (vtable +0x50: active)
+        pub const DEVICE: usize = 0x64a0;
+        /// unverified: XIn::Mouse inside the input object (comment only)
+        pub const MOUSE: usize = 0x64a8;
+        /// unverified: byte: throttle axis mode
+        pub const THROTTLE_AXIS_MODE: usize = 0x8e20;
+        /// unverified: the cursor object (vtable slot 1: steering off, slot 2: direct off)
+        pub const CURSOR: usize = 0x8fe0;
+        /// unverified: input object +0x9058: direct mouse steering
+        pub const DIRECT_MOUSE_STEERING_ACTIVE: usize = 0x9058;
+        /// unverified: bytes 0x905b, 0x905c: inverted steering
+        pub const INVERTED_STEERING: usize = 0x905b;
+        /// unverified: input object: this client's FIRST_PERSON context byte
+        pub const FIRST_PERSON_CONTEXT: usize = 0x9063;
+        /// unverified: input object +0x9064: set with the flight control
+        pub const SPACE_FLAG_A: usize = 0x9064;
+        /// unverified: 3 bytes: adaptive joystick steering (+0x9129 or +0x912b)
+        pub const ADAPTIVE_STEERING: usize = 0x9129;
+        /// unverified: bytes 0x912c..0x912f: yaw into roll
+        pub const YAW_INTO_ROLL: usize = 0x912c;
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: pin 241 bytes sha 5fe3f1305271b133...
+            pub const WITHDRAW_CONTEXT: Function =
+                Function::new(0x1252850, 0xf1, c"5fe3f1305271b133209201783f6adffe36e8ab1e64ccdd5eff7ecbbd9302d7f4", c"input.withdraw_context");
+            /// unverified: XIn::Base::Move, slot 4 (comment only)
+            pub const BASE_MOVE: Function =
+                Function::new(0xdcc80, 0x0, c"", c"input.base_move");
+            /// unverified: sets the mouse steering mode
+            pub const SET_MOUSE_STEERING_MODE: Function =
+                Function::new(0xdd030, 0x0, c"", c"input.set_mouse_steering_mode");
+            /// unverified: sets direct mouse steering
+            pub const SET_DIRECT_MOUSE_STEERING: Function =
+                Function::new(0xdd080, 0x0, c"", c"input.set_direct_mouse_steering");
+            /// unverified: X4's refresh of the cursor mode on the input object (called via pnat_fn.steer_reset)
+            pub const RESET_CURSOR_MODE: Function =
+                Function::new(0xddb60, 0x0, c"", c"input.reset_cursor_mode");
+            /// unverified: X4's input update (called by XIn::Base::Move; calls the dispatchers)
+            pub const UPDATE: Function =
+                Function::new(0x1250170, 0x0, c"", c"input.update");
+            /// unverified: pinned caller on the dispatch path (called by 0x1250170; role unsure)
+            pub const PROCESS_EVENTS_A: Function =
+                Function::new(0x1251fe0, 0x0, c"", c"input.process_events_a");
+            /// unverified: pinned caller on the dispatch path (role unsure)
+            pub const PROCESS_EVENTS_B: Function =
+                Function::new(0x1252320, 0x0, c"", c"input.process_events_b");
+            /// unverified: pushes an input context with a priority (comment only)
+            pub const PUSH_CONTEXT: Function =
+                Function::new(0x1252950, 0x0, c"", c"input.push_context");
+            /// unverified: undo of the context push (comment only)
+            pub const POP_CONTEXT: Function =
+                Function::new(0x1252af0, 0x0, c"", c"input.pop_context");
+            /// unverified: registers a handler for an action ID (comment only)
+            pub const REGISTER_ACTION_HANDLER: Function =
+                Function::new(0x1255610, 0x0, c"", c"input.register_action_handler");
+            /// unverified: undo of the key registration (comment only)
+            pub const UNREGISTER_ACTION_HANDLER: Function =
+                Function::new(0x12558d0, 0x0, c"", c"input.unregister_action_handler");
+            /// unverified: the input feedback: ticker and voice for an input (manager, id, state, kind, unused, value)
+            pub const FEEDBACK: Function =
+                Function::new(0x1257a20, 0x0, c"", c"input.feedback");
+        }
+    }
+}
+
 /// a 0x28-byte loadout candidate (GenerateLoadout 0x505fb0)
 pub mod equipment_candidate {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
@@ -14056,181 +14239,6 @@ pub mod holo_map_camera_movement_controller {
             /// unverified: slot 49: reads the centre, rotation and distance (comment only)
             pub const HOLOMAP_CAMERA_CONTROLLER_POSE: Function =
                 Function::new(0xda25a0, 0x0, c"", c"holo_map_camera_movement_controller.holomap_camera_controller_pose");
-        }
-    }
-}
-
-pub mod input {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: byte: direct mouse steering saved at a SPACE off edge
-        pub const PLAYER_CONTROLLER_SAVED_DIRECT_MOUSE_STEERING: Global = Global { rva: 0x38f4db5 };
-        /// checked: byte: mouse steering mode saved at a SPACE off edge
-        pub const SAVED_MOUSE_STEERING_MODE: Global = Global { rva: 0x38f4db6 };
-        /// checked: comment only: FP_WALK's bank value = -value
-        pub const WALKING_BANK_WALK: Global = Global { rva: 0x38f4e68 };
-        /// checked: comment only: FP_JUMP's held byte in the walking bank (state 0x24)
-        pub const WALKING_BANK_JUMP: Global = Global { rva: 0x38f4e7b };
-        /// checked: the global holding X4's input object
-        pub const MANAGER: Global = Global { rva: 0x6cf1560 };
-        /// checked: [*+8]+0x197 must be clear for mouse look
-        pub const LOOK_HOLDER: Global = Global { rva: 0x6cf1568 };
-        /// checked: the input feedback manager (the notice's owner)
-        pub const FEEDBACK_MANAGER: Global = Global { rva: 0x6cf1890 };
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: stick ranges 1..3: yaw, pitch, roll
-        pub const RANGE_STICK_AXES: u32 = 0x1;
-        /// unverified: the feedback state argument for magnet on
-        pub const FEEDBACK_STATE_ON: u32 = 0x2;
-        /// unverified: OTHR_ID_AXIS: the throttle axis (absolute)
-        pub const RANGE_THROTTLE_AXIS: u32 = 0x4;
-        /// unverified: requester ID of the PlayerController (FPC: 5)
-        pub const REQUESTER_PLAYER_CONTROLLER: u32 = 0x6;
-        /// unverified: input range MOUSELOOK_YAW (8 = MOUSELOOK_PITCH)
-        pub const RANGE_MOUSELOOK_YAW: u32 = 0x7;
-        /// unverified: input context id SPACE (the only one 0xd88710 handles)
-        pub const CONTEXT_SPACE: u32 = 0x8;
-        /// unverified: the wheel range, an impulse of its own tick (also line 775; own_throttle's OTHR_ID_WHEEL)
-        pub const RANGE_THROTTLE_WHEEL: u32 = 0xa;
-        /// unverified: input context FIRST_PERSON (a SPACE edge resets the bank; 0xd7d6c0)
-        pub const CONTEXT_FIRST_PERSON: u32 = 0xd;
-        /// unverified: OTHR_ID_DECELERATE: held decelerate key
-        pub const STATE_DECELERATE: u32 = 0xe;
-        /// unverified: OTHR_ID_FULL_FORWARD
-        pub const STATE_FULL_FORWARD: u32 = 0xf;
-        /// unverified: FP ranges 0xd..0x10 (FP_YAW, FP_PITCH, FP_WALK, FP_STRAFE)
-        pub const RANGE_FP_STRAFE: u32 = 0x10;
-        /// unverified: context callback vector begin (+0x18 end)
-        pub const CONTEXT_CALLBACKS: usize = 0x10;
-        /// unverified: OTHR_ID_BOOST
-        pub const STATE_BOOST: u32 = 0x11;
-        /// unverified: the feedback state argument for magnet off
-        pub const FEEDBACK_STATE_OFF: u32 = 0x14;
-        /// unverified: context callback vector end
-        pub const CONTEXT_CALLBACKS_END: usize = 0x18;
-        /// unverified: input state FP_MOVE_FORWARD; 0x1a..0x24 are the walk states through FP_JUMP (raw hex in code)
-        pub const STATE_FP_MOVE_FORWARD: u32 = 0x1a;
-        /// unverified: the range id in a node of that set
-        pub const INVERTED_RANGE_NODE_ID: usize = 0x1c;
-        /// unverified: movement key states for the latency: 0x1a, 0x1b, 0x20, 0x21, 0x57 (raw hex in code; 0x20/0x21 strafe by the enum order)
-        pub const STATE_FP_STRAFE_LEFT: u32 = 0x20;
-        /// unverified: input state FP_JUMP (raw hex in code)
-        pub const STATE_FP_JUMP: u32 = 0x24;
-        /// unverified: one kind's handler map (states, ranges)
-        pub const ACTION_MAP_SIZE: u32 = 0x40;
-        /// unverified: UNDOCK_ACTION context
-        pub const CONTEXT_UNDOCK_ACTION: u32 = 0x46;
-        /// unverified: the seat's get-up context (requester 6)
-        pub const CONTEXT_GET_UP: u32 = 0x47;
-        /// unverified: the feedback kind argument of the magnet case
-        pub const FEEDBACK_KIND_MAGNET: u32 = 0x4d;
-        /// unverified: input state FP_RUN_FORWARD (raw hex in code)
-        pub const STATE_FP_RUN_FORWARD: u32 = 0x57;
-        /// unverified: OTHR_ID_INVERT
-        pub const STATE_INVERT_THROTTLE: u32 = 0x5a;
-        /// unverified: OTHR_ID_MATCH
-        pub const STATE_MATCH_SPEED: u32 = 0x5b;
-        /// unverified: INPUT_STATE_FP_INTERACTION_MENU_MOUSECLICK
-        pub const STATE_FP_INTERACTION_MENU_MOUSECLICK: u32 = 0x78;
-        /// unverified: OTHR_ID_STOP: the stop action (pilot_stock's PSTK_ACTION_STOP)
-        pub const ACTION_STOP: u32 = 0x7b;
-        /// unverified: input action DOCK_ACTION
-        pub const ACTION_DOCK: u32 = 0xaf;
-        /// unverified: TOGGLE_AUTOPILOT action id (comment only)
-        pub const ACTION_TOGGLE_AUTOPILOT: u32 = 0xb3;
-        /// unverified: input action UNDOCK
-        pub const ACTION_UNDOCK: u32 = 0xd3;
-        /// unverified: input action FP_RUN, toggles the run flag (raw hex in code)
-        pub const ACTION_FP_RUN: u32 = 0xdc;
-        /// unverified: TOGGLE_FLIGHT_ASSIST action id (comment only)
-        pub const ACTION_TOGGLE_FLIGHT_ASSIST: u32 = 0xdd;
-        /// unverified: INPUT_ACTION_GET_UP
-        pub const ACTION_GET_UP: u32 = 0x115;
-        /// unverified: OTHR_ID_TRAVEL: the travel drive key (an action, toggles)
-        pub const ACTION_TRAVEL: u32 = 0x12f;
-        /// unverified: ammo action id (comment only)
-        pub const ACTION_AMMO: u32 = 0x141;
-        /// unverified: INPUT_ACTION_TOGGLE_COVER
-        pub const ACTION_TOGGLE_COVER: u32 = 0x179;
-        /// unverified: INPUT_ACTION_TOGGLE_STANCE
-        pub const ACTION_TOGGLE_STANCE: u32 = 0x17d;
-        /// unverified: byte at [holder+8]+0x197
-        pub const LOOK_HELD: usize = 0x197;
-        /// unverified: set of context requests (+8 root, +0x28 count)
-        pub const CONTEXT_REQUESTS: usize = 0x4c50;
-        /// unverified: the set of inverted range ids (tree: left +8, right +0x10, id +0x1c)
-        pub const INVERTED_RANGES: usize = 0x6340;
-        /// unverified: map range id (+0x1c) -> sensitivity (+0x20); root at +8, left +8, right +0x10
-        pub const SENSITIVITIES: usize = 0x6380;
-        /// unverified: input object +0x63e0: the action handler maps (0x40 per kind)
-        pub const MAPPING: usize = 0x63e0;
-        /// unverified: the input device (vtable +0x50: active)
-        pub const DEVICE: usize = 0x64a0;
-        /// unverified: XIn::Mouse inside the input object (comment only)
-        pub const MOUSE: usize = 0x64a8;
-        /// unverified: byte: throttle axis mode
-        pub const THROTTLE_AXIS_MODE: usize = 0x8e20;
-        /// unverified: the cursor object (vtable slot 1: steering off, slot 2: direct off)
-        pub const CURSOR: usize = 0x8fe0;
-        /// unverified: input object +0x9058: direct mouse steering
-        pub const DIRECT_MOUSE_STEERING_ACTIVE: usize = 0x9058;
-        /// unverified: bytes 0x905b, 0x905c: inverted steering
-        pub const INVERTED_STEERING: usize = 0x905b;
-        /// unverified: input object: this client's FIRST_PERSON context byte
-        pub const FIRST_PERSON_CONTEXT: usize = 0x9063;
-        /// unverified: input object +0x9064: set with the flight control
-        pub const SPACE_FLAG_A: usize = 0x9064;
-        /// unverified: 3 bytes: adaptive joystick steering (+0x9129 or +0x912b)
-        pub const ADAPTIVE_STEERING: usize = 0x9129;
-        /// unverified: bytes 0x912c..0x912f: yaw into roll
-        pub const YAW_INTO_ROLL: usize = 0x912c;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: pin 241 bytes sha 5fe3f1305271b133...
-            pub const WITHDRAW_CONTEXT: Function =
-                Function::new(0x1252850, 0xf1, c"5fe3f1305271b133209201783f6adffe36e8ab1e64ccdd5eff7ecbbd9302d7f4", c"input.withdraw_context");
-            /// unverified: XIn::Base::Move, slot 4 (comment only)
-            pub const BASE_MOVE: Function =
-                Function::new(0xdcc80, 0x0, c"", c"input.base_move");
-            /// unverified: sets the mouse steering mode
-            pub const SET_MOUSE_STEERING_MODE: Function =
-                Function::new(0xdd030, 0x0, c"", c"input.set_mouse_steering_mode");
-            /// unverified: sets direct mouse steering
-            pub const SET_DIRECT_MOUSE_STEERING: Function =
-                Function::new(0xdd080, 0x0, c"", c"input.set_direct_mouse_steering");
-            /// unverified: X4's refresh of the cursor mode on the input object (called via pnat_fn.steer_reset)
-            pub const RESET_CURSOR_MODE: Function =
-                Function::new(0xddb60, 0x0, c"", c"input.reset_cursor_mode");
-            /// unverified: X4's input update (called by XIn::Base::Move; calls the dispatchers)
-            pub const UPDATE: Function =
-                Function::new(0x1250170, 0x0, c"", c"input.update");
-            /// unverified: pinned caller on the dispatch path (called by 0x1250170; role unsure)
-            pub const PROCESS_EVENTS_A: Function =
-                Function::new(0x1251fe0, 0x0, c"", c"input.process_events_a");
-            /// unverified: pinned caller on the dispatch path (role unsure)
-            pub const PROCESS_EVENTS_B: Function =
-                Function::new(0x1252320, 0x0, c"", c"input.process_events_b");
-            /// unverified: pushes an input context with a priority (comment only)
-            pub const PUSH_CONTEXT: Function =
-                Function::new(0x1252950, 0x0, c"", c"input.push_context");
-            /// unverified: undo of the context push (comment only)
-            pub const POP_CONTEXT: Function =
-                Function::new(0x1252af0, 0x0, c"", c"input.pop_context");
-            /// unverified: registers a handler for an action ID (comment only)
-            pub const REGISTER_ACTION_HANDLER: Function =
-                Function::new(0x1255610, 0x0, c"", c"input.register_action_handler");
-            /// unverified: undo of the key registration (comment only)
-            pub const UNREGISTER_ACTION_HANDLER: Function =
-                Function::new(0x12558d0, 0x0, c"", c"input.unregister_action_handler");
-            /// unverified: the input feedback: ticker and voice for an input (manager, id, state, kind, unused, value)
-            pub const FEEDBACK: Function =
-                Function::new(0x1257a20, 0x0, c"", c"input.feedback");
         }
     }
 }

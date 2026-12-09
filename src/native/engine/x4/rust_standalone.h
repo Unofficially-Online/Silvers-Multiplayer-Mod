@@ -320,6 +320,122 @@ void x4evrng_c_world_key_none_c(void);
 void x4evrng_c_world_key_none_c(void) {
     __builtin_trap();
 }
+void x4fpred_c_accept_ui(void);
+void x4fpred_c_accept_ui(void) {
+    __builtin_trap();
+}
+void x4fpred_c_c_advance(void);
+void x4fpred_c_c_advance(void) {
+    __builtin_trap();
+}
+void x4fpred_c_c_angle(void);
+void x4fpred_c_c_angle(void) {
+    __builtin_trap();
+}
+void x4fpred_c_c_exp(void);
+void x4fpred_c_c_exp(void) {
+    __builtin_trap();
+}
+void x4fpred_c_c_log(void);
+void x4fpred_c_c_log(void) {
+    __builtin_trap();
+}
+void x4fpred_c_c_motion_of(void);
+void x4fpred_c_c_motion_of(void) {
+    __builtin_trap();
+}
+void x4fpred_c_c_mul(void);
+void x4fpred_c_c_mul(void) {
+    __builtin_trap();
+}
+void x4fpred_c_c_mul_transposed(void);
+void x4fpred_c_c_mul_transposed(void) {
+    __builtin_trap();
+}
+void x4fpred_c_c_norm3(void);
+void x4fpred_c_c_norm3(void) {
+    __builtin_trap();
+}
+void x4fpred_c_c_orthonormalize(void);
+void x4fpred_c_c_orthonormalize(void) {
+    __builtin_trap();
+}
+void x4fpred_c_cam_count(void);
+void x4fpred_c_cam_count(void) {
+    __builtin_trap();
+}
+void x4fpred_c_cam_entry_key(void);
+void x4fpred_c_cam_entry_key(void) {
+    __builtin_trap();
+}
+void x4fpred_c_camera_mode(void);
+void x4fpred_c_camera_mode(void) {
+    __builtin_trap();
+}
+void x4fpred_c_capture_slot(void);
+void x4fpred_c_capture_slot(void) {
+    __builtin_trap();
+}
+void x4fpred_c_freq(void);
+void x4fpred_c_freq(void) {
+    __builtin_trap();
+}
+void x4fpred_c_image(void);
+void x4fpred_c_image(void) {
+    __builtin_trap();
+}
+void x4fpred_c_input(void);
+void x4fpred_c_input(void) {
+    __builtin_trap();
+}
+void x4fpred_c_issued(void);
+void x4fpred_c_issued(void) {
+    __builtin_trap();
+}
+void x4fpred_c_pilot_delay(void);
+void x4fpred_c_pilot_delay(void) {
+    __builtin_trap();
+}
+void x4fpred_c_qpc(void);
+void x4fpred_c_qpc(void) {
+    __builtin_trap();
+}
+void x4fpred_c_reach_of(void);
+void x4fpred_c_reach_of(void) {
+    __builtin_trap();
+}
+void x4fpred_c_record_applied(void);
+void x4fpred_c_record_applied(void) {
+    __builtin_trap();
+}
+void x4fpred_c_record_pending(void);
+void x4fpred_c_record_pending(void) {
+    __builtin_trap();
+}
+void x4fpred_c_s_camera(void);
+void x4fpred_c_s_camera(void) {
+    __builtin_trap();
+}
+void x4fpred_c_s_time(void);
+void x4fpred_c_s_time(void) {
+    __builtin_trap();
+}
+void x4fpred_c_sample_read_u64(void);
+void x4fpred_c_sample_read_u64(void) {
+    __builtin_trap();
+}
+void x4fpred_c_sensitivity(void);
+void x4fpred_c_sensitivity(void) {
+    __builtin_trap();
+}
+void x4fpred_c_tick_dt(void);
+void x4fpred_c_tick_dt(void) {
+    __builtin_trap();
+}
+void x4fpred_c_used(void);
+void x4fpred_c_used(void) {
+    __builtin_trap();
+}
 void x4gdig_c_accept_ui(void);
 void x4gdig_c_accept_ui(void) {
     __builtin_trap();
