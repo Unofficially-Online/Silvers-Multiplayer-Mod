@@ -101,35 +101,6 @@ __attribute__((noinline)) static unsigned char spl_queue(void *data, void *lines
     }
     return result;
 }
-static void spl_queue_install(void) {
-    DWORD old, ignored;
-    if (spl_queue_installed || !pslot_page || !hash_ok(X4P(SPL_QUEUE), SPL_QUEUE_SIZE, SPL_QUEUE_SHA) ||
-        memcmp(X4B(pnat_base, SPL_QUEUE), spl_queue_head, 5)) {
-        return;
-    }
-    if (!VirtualProtect(pslot_page, PVIEW_PAGE, PAGE_READWRITE, &old)) {
-        return;
-    }
-    pview_abs_jump(pslot_page + SPL_QUEUE_STUB, (void *)spl_queue);
-    memcpy(pslot_page + SPL_QUEUE_TRAMPOLINE, spl_queue_head, 5);
-    pview_abs_jump(pslot_page + SPL_QUEUE_TRAMPOLINE + 5, X4B(pnat_base, SPL_QUEUE) + 5);
-    if (!VirtualProtect(pslot_page, PVIEW_PAGE, PAGE_EXECUTE_READ, &ignored)) {
-        return;
-    }
-    FlushInstructionCache(GetCurrentProcess(), pslot_page, PVIEW_PAGE);
-    const int32_t rel =
-            (int32_t)((intptr_t)(pslot_page + SPL_QUEUE_STUB) - (intptr_t)(X4B(pnat_base, SPL_QUEUE) + 5));
-    spl_queue_patched[0] = 0xe9;
-    memcpy(spl_queue_patched + 1, &rel, 4);
-    if (pview_cas(SPL_QUEUE, spl_queue_head, spl_queue_patched, 5)) {
-        spl_queue_installed = 1;
-    }
-}
-static void spl_queue_restore(void) {
-    if (spl_queue_installed && pview_cas(SPL_QUEUE, spl_queue_patched, spl_queue_head, 5)) {
-        spl_queue_installed = 0;
-    }
-}
 
 /* ---- The target readout's option check ---- */
 

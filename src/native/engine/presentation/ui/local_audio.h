@@ -6,6 +6,7 @@
  * Limits: no fight-music edges for players 2..N yet; stop reason 256 when a patched site changes.
  * History: docs/native/history/local_audio.md */
 
+#ifndef X4MP_RUST_LOCAL_AUDIO /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in core/gate.c; the Lua surface is presentation/ui/lua/local_audio_lua.h).
  *   laud_arm()                    gate.local_audio(1): before the first tick (frame thread); a rerun: on
  *   laud_check()                  every gate frame: a lost site stops the gate with LAUD_STOP_REASON
@@ -19,55 +20,7 @@
 /* Switches (session defaults: tools/dev/native_gate_defaults.lua).
  *   native_gate_local_audio   default on. A fault in the space-music walk ends it on this client only. */
 
-/* ---- X4 facts and the near page ---- */
-
-#define LAUD_STOP_REASON 256u
-#define LAUD_MUSIC 0x14f2cd0u /* the music call (state, mode, &hash) */
-#define LAUD_MUSIC_SIZE 0x914u
-#define LAUD_MUSIC_SHA "4d385aaaf0435ce4c0341ab83896306463b8da846958dba1dc4701ebf4b3d21e"
-#define LAUD_MUSIC_STATE 0x6cf2218u /* the music state's pointer */
-#define LAUD_MODE_SPACE 2u /* vfunc113's mode: the space's music */
-#define LAUD_SPACE_CLASS 0x57u
-/* StaticComponentCheckerByHasMusic (an object: its vtable, slot 3 the test) */
-#define LAUD_SPACE_FILTER 0x31b4bd8u
-#define LAUD_SPACE_DATA 0x7aeaa0u /* a macro's data (the space's +0x60) */
-#define LAUD_SPACE_DATA_SIZE 0xc1u
-#define LAUD_SPACE_DATA_SHA "bc6f9fdb7f8744bd7ef3138c7bba8cd652f0ecb81eee82be310695e05fd52e5a"
-#define LAUD_SPACE_MUSIC 0x328u /* the data's music id (FNV hash; empty = LAUD_EMPTY) */
-#define LAUD_IS_CLASS 0x11e8u /* component vtable: IsClass (slot 573) */
-#define LAUD_EMPTY 0x811c9dc5ull
-#define LAUD_DEPTH 16u
-#define LAUD_COLLECT 0x3cbba0u /* Collectable::vfunc539 */
-#define LAUD_COLLECT_SIZE 0x262u
-#define LAUD_COLLECT_SHA "2f2796380ce96e0e6d900e5e929b84271ce5f18fa134704810b17f70b9e1dbf6"
-#define LAUD_COLLECT_SOUND 0x3cbdc3u /* call 0x14e8ec0: "collect_drop" for X4's player's ship */
-#define LAUD_COLLECT_TAKE 0x3cbdd1u /* call [rax+0x2168]: the take (rcx the drop, rdx the collector) */
-#define LAUD_TAKE_SLOT 0x2168u
-#define LAUD_SOUND 0x14e8ec0u /* the sound start (players/slots/pilot_present.h PRES_SOURCE) */
-#define LAUD_SOUND_MANAGER 0x6cf15b8u
-#define LAUD_SOUND_NONE 0x6b63b90u /* the collect sound's third argument (stock) */
-#define LAUD_COLLECT_NAME 0x2a19290u /* "collect_drop" */
-#define LAUD_PLAYER_SHIP 0x9f9250u /* X4's player's controlled ship (rcx unused, out) */
-#define LAUD_PLAYER_SHIP_SIZE 0x3du
-#define LAUD_PLAYER_SHIP_SHA "fa2ba1dc9f3212678efa99513b09b8ef37c5d3ee9e4ba6d428fd2b0cae18410c"
-#define LAUD_PAGE_MUSIC 0x00u /* on this module's near page: jmp to laud_music_entry */
-#define LAUD_PAGE_MUSIC_TRAMP 0x40u /* mov [rsp+8],rbx; jmp music+5 */
-#define LAUD_PAGE_SOUND 0x80u /* jmp to laud_collect_sound */
-#define LAUD_PAGE_TAKE 0xc0u /* jmp to laud_collect_take */
-/* The music call's Player sites (their return addresses): the call is about the player X4 moves there. */
-static const uint32_t laud_player_sites[] = {0x703e43u, 0x70d09eu, 0x70d1b7u, 0x70d23eu, 0x70da03u, 0x70db25u,
-                                             0x711f20u, 0x711ffdu, 0x713187u, 0x7131c3u, 0x702c31u};
-#define LAUD_PLAYER_SITES (sizeof(laud_player_sites) / sizeof(*laud_player_sites))
-static const unsigned char laud_music_head[5] = {0x48, 0x89, 0x5c, 0x24, 0x08}; /* mov [rsp+8],rbx */
-static const unsigned char laud_take_call[6] = {0xff, 0x90, 0x68, 0x21, 0x00, 0x00}; /* call [rax+0x2168] */
-typedef void (*laud_music_fn)(void *state, uint32_t mode, const uint64_t *hash);
-typedef uint64_t (*laud_sound_fn)(void *, void *, void *, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t,
-                                  uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
-typedef void *(*laud_take_fn)(void *drop, void *collector);
-typedef void **(*laud_out_fn)(void *, void **);
-typedef unsigned char (*laud_class_fn)(const void *object, uint32_t class_id);
-typedef unsigned char (*laud_filter_fn)(const void *filter, const void *object);
-typedef const unsigned char *(*laud_data_fn)(const void *macro);
+#include "presentation/ui/local_audio/types.h"
 
 /* ---- State ---- */
 
@@ -83,19 +36,7 @@ static int laud_walk_off; /* a fault in the walk: no more walks on this client *
  * thread. */
 static volatile LONG64 laud_calls, laud_own, laud_dropped, laud_other, laud_spaces, laud_walk_faults;
 static volatile LONG64 laud_collect_p1, laud_collect_dropped, laud_collect_own;
-/* X4's functions (laud_pins), or a test's. */
-static struct {
-    laud_music_fn music;
-    laud_sound_fn sound;
-    laud_out_fn player_ship;
-    laud_class_fn is_class;
-    laud_filter_fn has_music;
-    laud_data_fn space_data;
-    const void *filter;
-    void **music_state;
-    void **sound_manager;
-    const void *sound_none;
-} laud_fn;
+static laud_fns laud_fn; /* X4's functions (laud_pins), or a test's */
 static unsigned (*laud_thread_test)(void); /* tests: 1 on the frame thread */
 static int laud_frame_thread(void) {
     return laud_thread_test ? (int)laud_thread_test() : GetCurrentThreadId() == ui_thread;
@@ -113,13 +54,7 @@ static uint64_t laud_collect_id(void) {
     }
     return h;
 }
-/* 1 when the call that returns to ret calls target. */
-static int laud_call_pin(uint32_t ret, uint32_t target) {
-    const unsigned char *call = X4P(ret - 5u);
-    int32_t rel;
-    memcpy(&rel, call + 1, 4);
-    return call[0] == 0xe8 && rel == X4D(target, ret);
-}
+#include "presentation/ui/local_audio/c_kept_pin.h" /* the call pin: reads X4's code */
 static int laud_pins(void) {
     if (!hash_ok(X4P(LAUD_MUSIC), LAUD_MUSIC_SIZE, LAUD_MUSIC_SHA) ||
         memcmp(X4P(LAUD_MUSIC), laud_music_head, 5) || (LAUD_MUSIC & 15u)) {
@@ -206,15 +141,7 @@ static int laud_music_keep(uintptr_t back) {
     InterlockedIncrement64(&laud_dropped);
     return 0;
 }
-static laud_music_fn laud_music_original(void) {
-    return laud_page ? (laud_music_fn)(void *)(laud_page + LAUD_PAGE_MUSIC_TRAMP) : laud_fn.music;
-}
-static __attribute__((noinline)) void laud_music_entry(void *state, uint32_t mode, const uint64_t *hash) {
-    if (!laud_music_keep((uintptr_t)__builtin_return_address(0))) {
-        return;
-    }
-    laud_music_original()(state, mode, hash);
-}
+#include "presentation/ui/local_audio/c_kept_entry.h" /* the music entry (its return address) */
 
 /* ---- Music: players 2..N's space music ---- */
 
@@ -344,78 +271,7 @@ static __attribute__((noinline)) void *laud_collect_take(void *drop, void *colle
 
 static void laud_restore(void);
 static void laud_reset(void);
-/* gate.local_audio(1): before the first tick, on the frame thread. */
-static int laud_arm(void) {
-    DWORD old, ignored;
-    if (laud_installed) {
-        laud_on = 1;
-        return 1;
-    }
-    if (stats.issued || !pnat_base || !image) {
-        laud_why = stats.issued ? "late" : "no_image";
-        return 0;
-    }
-    if (!laud_pins()) {
-        laud_why = "pins";
-        return 0;
-    }
-    if (!laud_page && !(laud_page = pslot_alloc_page())) {
-        laud_why = "page";
-        return 0;
-    }
-    if (!VirtualProtect(laud_page, PVIEW_PAGE, PAGE_READWRITE, &old)) {
-        laud_why = "protect";
-        return 0;
-    }
-    memset(laud_page, 0xcc, 0x100);
-    pview_abs_jump(laud_page + LAUD_PAGE_MUSIC, (void *)laud_music_entry);
-    memcpy(laud_page + LAUD_PAGE_MUSIC_TRAMP, laud_music_head, 5);
-    pview_abs_jump(laud_page + LAUD_PAGE_MUSIC_TRAMP + 5, X4B(pnat_base, LAUD_MUSIC) + 5);
-    pview_abs_jump(laud_page + LAUD_PAGE_SOUND, (void *)laud_collect_sound);
-    pview_abs_jump(laud_page + LAUD_PAGE_TAKE, (void *)laud_collect_take);
-    if (!VirtualProtect(laud_page, PVIEW_PAGE, PAGE_EXECUTE_READ, &ignored)) {
-        laud_why = "protect";
-        return 0;
-    }
-    FlushInstructionCache(GetCurrentProcess(), laud_page, PVIEW_PAGE);
-    const intptr_t dm = (intptr_t)(laud_page + LAUD_PAGE_MUSIC) - (intptr_t)(X4B(pnat_base, LAUD_MUSIC) + 5);
-    const intptr_t ds =
-            (intptr_t)(laud_page + LAUD_PAGE_SOUND) - (intptr_t)(X4B(pnat_base, LAUD_COLLECT_SOUND) + 5);
-    const intptr_t dt =
-            (intptr_t)(laud_page + LAUD_PAGE_TAKE) - (intptr_t)(X4B(pnat_base, LAUD_COLLECT_TAKE) + 5);
-    if (dm < INT32_MIN || dm > INT32_MAX || ds < INT32_MIN || ds > INT32_MAX || dt < INT32_MIN ||
-        dt > INT32_MAX) {
-        laud_why = "page";
-        return 0;
-    }
-    int32_t rel = (int32_t)dm;
-    laud_music_patched[0] = 0xe9;
-    memcpy(laud_music_patched + 1, &rel, 4);
-    memcpy(laud_sound_original, X4B(pnat_base, LAUD_COLLECT_SOUND), 5);
-    rel = (int32_t)ds;
-    laud_sound_patched[0] = 0xe8;
-    memcpy(laud_sound_patched + 1, &rel, 4);
-    rel = (int32_t)dt;
-    laud_take_patched[0] = 0xe8;
-    memcpy(laud_take_patched + 1, &rel, 4);
-    laud_take_patched[5] = 0x90;
-    laud_reset();
-    laud_on = 1; /* the first arming: counters from 0 */
-    if (!pview_cas(LAUD_MUSIC, laud_music_head, laud_music_patched, 5)) {
-        laud_on = 0;
-        laud_why = "music_entry";
-        return 0;
-    }
-    laud_installed = 1; /* the restore below puts back what is ours */
-    if (!pview_cas(LAUD_COLLECT_SOUND, laud_sound_original, laud_sound_patched, 5) ||
-        !pview_cas(LAUD_COLLECT_TAKE, laud_take_call, laud_take_patched, 6)) {
-        laud_restore();
-        laud_why = "collect_site";
-        return 0;
-    }
-    laud_why = "-";
-    return 1;
-}
+#include "presentation/ui/local_audio/c_kept.h" /* the arm: the near page and the three sites */
 /* Every gate frame: every site still ours (0: lost, stop LAUD_STOP_REASON). */
 static int laud_check(void) {
     if (!laud_installed) {
@@ -480,3 +336,6 @@ static int laud_status(char *out, size_t capacity) {
     status_text(&row, "why", laud_why);
     return status_end(&row);
 }
+#else
+#include "presentation/ui/local_audio/rust.h"
+#endif

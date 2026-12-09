@@ -3,6 +3,7 @@
  * Turn on: native_gate_anim_listeners (on in every session); native_gate_anim_watch for the watch.
  * History: docs/native/history/anim_listeners.md */
 
+#ifndef X4MP_RUST_ANIM_LISTENERS /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (all from tools/dev/native_gate_probe.lua, UI thread).
  *   lua_anim_listeners(1|2)        1 the scopes and cache builds, 2 the scopes only ('scopes'); 1 armed
  *   lua_anim_listeners_status()    the ANIM_LISTENERS row
@@ -62,3 +63,9 @@ static int lua_anim_listeners_row(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/render/anim_listeners/rust_check.h"
+#endif
+#else
+#include "presentation/render/anim_listeners/rust_lua.h"
+#endif

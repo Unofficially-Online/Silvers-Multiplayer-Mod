@@ -6,6 +6,7 @@
  * Limits: a listener nobody's simulation serves waits until the next simulated set.
  * History: docs/native/history/anim_listeners.md */
 
+#ifndef X4MP_RUST_ANIM_LISTENERS /* the C module; Rust: src/native/rust/engine */
 /* Entry points (the Lua surface is presentation/render/lua/anim_listeners_lua.h).
  *   animl_arm(cache_rule)            gate.anim_listeners(1|2): UI thread, before the first step
  *   animl_serve(controller, state)   called by X4: the serve function's entry, any thread that sets a state
@@ -20,26 +21,7 @@
  *   native_gate_anim_watch       diagnostic: the listed objects' set-states as ANIM_SET_ROW rows
  * No stop reason: a refusal at arming names why in the row. */
 
-/* ---- X4's set-state and its listener list ---- */
-
-#define ANIML_SITE 0x116a2ceu /* set-state 0x116a1f0: call 0x1169a90 (controller, state), the only caller */
-#define ANIML_TARGET 0x1169a90u
-#define ANIML_TARGET_SIZE 0x223u
-#define ANIML_TARGET_SHA "6ca3c51ed68726e7e9ba2a89fb8983c19751e7fe4a60e49530cdfc95f3d465a9"
-#define ANIML_PIN 0x116a295u /* the set-state's last chunk, the call inside */
-#define ANIML_PIN_SIZE 0x50u
-#define ANIML_PIN_SHA "77d814665f4d32f3e3ef9981aee8efa52c1cbfaeeb50aa2578ae3ed69a6b8ee3"
-#define ANIML_STUB 0x520u /* on the slots' near page, after the due lookup's (0x500) */
-#define ANIML_TRAMPOLINE 0x540u /* the function's first instruction, then on at +5 */
-static const unsigned char animl_head[5] = {0x48, 0x89, 0x5c, 0x24, 0x10}; /* mov [rsp+0x10],rbx */
-#define ANIML_WAIT_BEGIN 0x40u /* controller: the waiting listeners, begin and end */
-#define ANIML_WAIT_END 0x48u
-#define ANIML_CACHE_LO 0x3d4a80u /* U::Component::BuildCache, its runtime function [0x3d4a80, 0x3d517f) */
-#define ANIML_CACHE_HI 0x3d517fu
-#define ANIML_CACHE_SIZE 0x6ffu /* the join's pin of its start (session/join/join.h) */
-#define ANIML_CACHE_SHA "c8bd534299f639285476f5738e8674a4e14dec04d8004b792eadfa11d92ec91c"
-#define ANIML_FRAMES 32u
-typedef void (*animl_fn)(void *controller, void *state);
+#include "presentation/render/anim_listeners/types.h"
 
 /* ---- State ---- */
 
@@ -56,15 +38,6 @@ static unsigned animl_last_scope;
 /* The served posts' count, digest and rows: the thread that sets a state writes, the UI thread reads rows. */
 static volatile LONG64 animl_served;
 static uint64_t animl_served_digest = 0xcbf29ce484222325ULL;
-#define ANIML_RING 4096u
-/* A diagnostic build may keep more of a served post's stack (-DANIML_ROW_FRAMES=20u). */
-#ifndef ANIML_ROW_FRAMES
-#define ANIML_ROW_FRAMES 8u
-#endif
-typedef struct {
-    uint64_t tick, state, owner;
-    uint32_t scope, count, classes[4], frames[ANIML_ROW_FRAMES];
-} animl_row;
 static animl_row animl_ring[ANIML_RING];
 static animl_fn animl_original_test; /* tests: X4's function */
 static unsigned (*animl_scope_test)(void); /* tests: the scope */
@@ -93,7 +66,7 @@ static uint64_t animl_fnv(uint64_t h, const void *data, size_t n) {
 /* One served post into the digest and the ring: the listeners' classes in their waiting order.
  * A class is its vtable's RVA; 0 for one outside the image. */
 static void animl_note_served(unsigned char *controller, void **begin, void **end, void *state,
-                              unsigned scope, void *const *frames, USHORT got) {
+                              unsigned scope, void **frames, USHORT got) {
     uint64_t tick = stats.issued, s = 0, n = (uint64_t)(end - begin);
     uint64_t h = animl_served_digest;
     animl_row row;
@@ -192,7 +165,7 @@ static int animl_row_text(uint64_t index, char *out, size_t cap) {
 /* ---- Cache builds on the stack ---- */
 
 /* Whether a captured stack holds a frame of the cache build. */
-static int animl_under_cache(void *const *frames, USHORT got) {
+static int animl_under_cache(void **frames, USHORT got) {
     for (USHORT i = 0; i < got; i++) {
         uintptr_t f = (uintptr_t)frames[i];
         if (pnat_base && f > (uintptr_t)X4B(pnat_base, ANIML_CACHE_LO) &&
@@ -209,12 +182,6 @@ static int animl_under_cache(void *const *frames, USHORT got) {
  * A row holds the tick, the owner's portable key, the state, the scope and eight X4 return addresses.
  * The scope is view_ui_scope's, 7 under a cache build, 0 the simulation's own. Nothing is changed by it. */
 static unsigned char *join_object(uint64_t runtime); /* session/join/join_world.h */
-#define ANIMW_MAX 8u
-#define ANIMW_RING 8192u
-typedef struct {
-    uint64_t tick, owner, state;
-    uint32_t scope, frames[8];
-} animw_row;
 /* The watched objects: UI thread (Lua). The rows: the setting thread writes, the UI thread reads. */
 static uint64_t animw_watch[ANIMW_MAX];
 static unsigned animw_count;
@@ -401,57 +368,7 @@ static __attribute__((noinline)) void animl_serve(void *controller, void *state)
 
 /* ---- Arm and restore ---- */
 
-/* gate.anim_listeners(1) for scopes and cache builds, (2) for the scopes only, once the pilot modules know
- * the game's image. 1: the entry is hooked, or was with the same rule. */
-static int animl_arm(int cache_rule) {
-    DWORD old, ignored;
-    int32_t rel = 0;
-    if (animl_installed) {
-        return animl_cache_rule == cache_rule;
-    }
-    if (!pnat_base) {
-        animl_why = "no_image";
-        return 0;
-    }
-    if (cache_rule && !hash_ok(X4B(pnat_base, ANIML_CACHE_LO), ANIML_CACHE_SIZE, ANIML_CACHE_SHA)) {
-        animl_why = "cache_pin";
-        return 0;
-    }
-    animl_cache_rule = cache_rule;
-    if (!pslot_page && !(pslot_page = pslot_alloc_page())) {
-        animl_why = "page";
-        return 0;
-    }
-    if (!hash_ok(X4B(pnat_base, ANIML_PIN), ANIML_PIN_SIZE, ANIML_PIN_SHA) ||
-        !hash_ok(X4B(pnat_base, ANIML_TARGET), ANIML_TARGET_SIZE, ANIML_TARGET_SHA) ||
-        memcmp(X4B(pnat_base, ANIML_TARGET), animl_head, sizeof(animl_head))) {
-        animl_why = "pins";
-        return 0;
-    }
-    if (!VirtualProtect(pslot_page, PVIEW_PAGE, PAGE_READWRITE, &old)) {
-        animl_why = "protect";
-        return 0;
-    }
-    pview_abs_jump(pslot_page + ANIML_STUB, (void *)animl_serve);
-    memcpy(pslot_page + ANIML_TRAMPOLINE, animl_head, sizeof(animl_head));
-    pview_abs_jump(pslot_page + ANIML_TRAMPOLINE + sizeof(animl_head),
-                   X4B(pnat_base, ANIML_TARGET) + sizeof(animl_head));
-    if (!VirtualProtect(pslot_page, PVIEW_PAGE, PAGE_EXECUTE_READ, &ignored)) {
-        animl_why = "protect";
-        return 0;
-    }
-    FlushInstructionCache(GetCurrentProcess(), pslot_page, PVIEW_PAGE);
-    rel = (int32_t)((intptr_t)(pslot_page + ANIML_STUB) - (intptr_t)(X4B(pnat_base, ANIML_TARGET) + 5));
-    animl_patched[0] = 0xe9;
-    memcpy(animl_patched + 1, &rel, 4);
-    if (!pview_cas(ANIML_TARGET, animl_head, animl_patched, 5)) {
-        animl_why = "entry";
-        return 0;
-    }
-    animl_installed = 1;
-    animl_why = "-";
-    return 1;
-}
+#include "presentation/render/anim_listeners/c_kept.h"
 /* At the stop: X4's entry back. */
 static void animl_restore(void) {
     if (animl_installed && pview_cas(ANIML_TARGET, animl_patched, animl_head, 5)) {
@@ -492,3 +409,6 @@ static int animl_status(char *out, size_t capacity) {
     status_hex64(&row, "digest", animl_served_digest);
     return status_length(&row);
 }
+#else
+#include "presentation/render/anim_listeners/rust.h"
+#endif

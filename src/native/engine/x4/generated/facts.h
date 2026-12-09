@@ -94,6 +94,9 @@ typedef struct { uintptr_t raw; } x4_small_vector; /*  */
 typedef struct { uintptr_t raw; } x4_value; /*  */
 typedef struct { uintptr_t raw; } x4_notification_manager; /*  */
 typedef struct { uintptr_t raw; } x4_thread_block; /* X4's per-thread block (TEB +0x58, slot 0) */
+typedef struct { uintptr_t raw; } x4_entity_speak_data; /*  */
+typedef struct { uintptr_t raw; } x4_cutscene_manager; /*  */
+typedef struct { uintptr_t raw; } x4_activity_entry; /*  */
 /* a 0x28-byte loadout candidate (GenerateLoadout 0x505fb0) */
 typedef struct { uintptr_t raw; } x4_equipment_candidate;
 typedef struct { uintptr_t raw; } x4_std_list; /* MSVC std::list header */
@@ -283,7 +286,6 @@ typedef struct { uintptr_t raw; } x4_conversation_next_section_event; /*  */
 typedef struct { uintptr_t raw; } x4_conversation_returned_to_section_event; /*  */
 typedef struct { uintptr_t raw; } x4_conversation_started_event; /*  */
 typedef struct { uintptr_t raw; } x4_crew_transfer_info2; /*  */
-typedef struct { uintptr_t raw; } x4_entity_speak_data; /*  */
 typedef struct { uintptr_t raw; } x4_npc_animation_state; /*  */
 typedef struct { uintptr_t raw; } x4_npc_created_event; /*  */
 typedef struct { uintptr_t raw; } x4_npc_generator; /*  */
@@ -822,7 +824,6 @@ typedef struct { uintptr_t raw; } x4_camera_view_bank; /*  */
 typedef struct { uintptr_t raw; } x4_camera_view_entry; /*  */
 typedef struct { uintptr_t raw; } x4_cutscene; /*  */
 typedef struct { uintptr_t raw; } x4_cutscene_descriptor; /*  */
-typedef struct { uintptr_t raw; } x4_cutscene_manager; /*  */
 typedef struct { uintptr_t raw; } x4_cutscene_ready_event; /*  */
 typedef struct { uintptr_t raw; } x4_cutscene_shot; /*  */
 typedef struct { uintptr_t raw; } x4_effect; /*  */
@@ -1072,6 +1073,8 @@ static const x4_function x4_pin_component_is_own_property_for_ui_whole = {0x8c71
 #define X4_COMPONENT_CLASS_POSITIONAL 0x4du
 /* unverified: the stored hull value the census and WORLD_HEALTH read (8 bytes) */
 #define X4_OFF_COMPONENT_HULL 0x280u
+/* unverified: the flags (cached parent + pose) X4's map behaviours pass to AddCacheSpecification 0x3d5180 with truncation class 0x49 */
+#define X4_COMPONENT_CACHE_SPEC_FLAGS_PARENT_AND_POSE 0x9u
 /* unverified: SHA-256 of the 36-byte body every pure IsRealClass stub shares (its rel32 at +6 zeroed; it points at the bitmap) */
 #define X4_RVA_COMPONENT_IS_REAL_CLASS_STUB 0x11e0u
 static const x4_function x4_pin_component_is_real_class_stub = {0x11e0u, 0x24u, "00db8eccbc42775a4ec480b71df17f84d80a52c81bbcc70ae0df4abe858ebfda", "component.is_real_class_stub"};
@@ -5819,6 +5822,153 @@ static const x4_function x4_fn_notification_manager_raise_interaction = {0x15795
 /* unverified: this thread's game time copy; the canonical shields read it as their clock */
 #define X4_OFF_THREAD_BLOCK_GAME_TIME 0x300u
 
+/* ---- entity_speak_data ---- */
+
+/* unverified: the speak state X4's subtitle picker 0x563bb0 takes even with the hidden byte (+0x61) set */
+#define X4_ENTITY_SPEAK_DATA_SUBTITLE_HIDDEN_IGNORED_STATE 0x4u
+/* unverified: SpeakNextLine body from +0x10, 0x6c6 bytes, sites reset before hashing */
+#define X4_RVA_ENTITY_SPEAK_DATA_SPEAK_NEXT_LINE_BLOCK 0x561340u
+static const x4_function x4_pin_entity_speak_data_speak_next_line_block = {0x561340u, 0x6c6u, "8c135b9a88e8627b0735963bead8048abf0b530deff6c98621d04367a2a9d478", "entity_speak_data.speak_next_line_block"};
+/* unverified: OnSpeakFinished from +0x10 (after the entry patch), 0x523 bytes */
+#define X4_RVA_ENTITY_SPEAK_DATA_ON_SPEAK_FINISHED_BODY 0x5625a0u
+static const x4_function x4_pin_entity_speak_data_on_speak_finished_body = {0x5625a0u, 0x523u, "2d2a5cc8133bdd0e89c19a847d072d1b1894dddc66493137a82c18faaffa2c7a", "entity_speak_data.on_speak_finished_body"};
+/* audited: first 0x150 bytes of the ticker (up to the deadline word) */
+#define X4_RVA_ENTITY_SPEAK_DATA_TICK_HEAD 0x563d30u
+static const x4_function x4_fn_entity_speak_data_tick_head = {0x563d30u, 0x150u, "ed172734d9e208e4362f3ace721a011af63837b3c9a5ee6e34090fd2994b663c", "entity_speak_data.tick_head"};
+/* unverified: ticker 0x563e90..+0x120 (between the deadline and ready words) */
+#define X4_RVA_ENTITY_SPEAK_DATA_TICK_MIDDLE 0x563e90u
+static const x4_function x4_pin_entity_speak_data_tick_middle = {0x563e90u, 0x120u, "6f0439b83aa9f3e49fb13aa9f9d95a8addcbe2da5e5abec96cb851fe4b67e9bb", "entity_speak_data.tick_middle"};
+/* unverified: ticker 0x563fc0..+0x383 (after the ready word) */
+#define X4_RVA_ENTITY_SPEAK_DATA_TICK_TAIL 0x563fc0u
+static const x4_function x4_pin_entity_speak_data_tick_tail = {0x563fc0u, 0x383u, "b1adad699b2f404f4143a80a1c78c96a20767d62515294a19861fc8e2c3dae79", "entity_speak_data.tick_tail"};
+/* unverified: interruptions of a line (InterruptSpeakAction and friends) (comment only) */
+#define X4_RVA_ENTITY_SPEAK_DATA_INTERRUPT 0x55c9d0u
+static const x4_function x4_fn_entity_speak_data_interrupt = {0x55c9d0u, 0x0u, "", "entity_speak_data.interrupt"};
+/* evidenced: U::EntitySpeakData::SpeakNextLine(this): starts the voice; pinned head, 0x40 bytes (also comment lines 5, 31, 107) */
+#define X4_RVA_ENTITY_SPEAK_DATA_SPEAK_NEXT_LINE 0x561330u
+static const x4_function x4_fn_entity_speak_data_speak_next_line = {0x561330u, 0x0u, "", "entity_speak_data.speak_next_line"};
+/* unverified: U::EntitySpeakData::Speak: queues or starts a speech request */
+#define X4_RVA_ENTITY_SPEAK_DATA_SPEAK 0x561a10u
+static const x4_function x4_fn_entity_speak_data_speak = {0x561a10u, 0x0u, "", "entity_speak_data.speak"};
+/* evidenced: U::EntitySpeakData::OnSpeakFinished(this, interrupted); entry hooked (rows only) (also comment line 595) */
+#define X4_RVA_ENTITY_SPEAK_DATA_ON_SPEAK_FINISHED 0x562590u
+static const x4_function x4_fn_entity_speak_data_on_speak_finished = {0x562590u, 0x0u, "", "entity_speak_data.on_speak_finished"};
+/* unverified: (speak data, priority): ends its line unless its priority is above (state 8); pinned, 0x4e bytes */
+#define X4_RVA_ENTITY_SPEAK_DATA_CUT 0x562ba0u
+static const x4_function x4_fn_entity_speak_data_cut = {0x562ba0u, 0x0u, "", "entity_speak_data.cut"};
+/* unverified: the subtitle update that calls the picker (comment only) */
+#define X4_RVA_ENTITY_SPEAK_DATA_UPDATE_SUBTITLE 0x563a10u
+static const x4_function x4_fn_entity_speak_data_update_subtitle = {0x563a10u, 0x0u, "", "entity_speak_data.update_subtitle"};
+/* unverified: picks the HUD's subtitle line from the set of text lines; replaced whole; pinned, 0xb0 bytes (also comment line 179) */
+#define X4_RVA_ENTITY_SPEAK_DATA_PICK_SUBTITLE 0x563bb0u
+/* unverified: inserts a speak data into the set of text lines (comment only) */
+#define X4_RVA_ENTITY_SPEAK_DATA_SET_INSERT 0x5b65f0u
+static const x4_function x4_fn_entity_speak_data_set_insert = {0x5b65f0u, 0x0u, "", "entity_speak_data.set_insert"};
+/* evidenced: speak state 3: waiting for the sound's length */
+#define X4_ENTITY_SPEAK_DATA_STATE_WAITING_FOR_AUDIO 0x3u
+#define X4_ENTITY_SPEAK_DATA_STATE_VOICED_LINE_PLAYING 0x5u /* audited: a voiced line still playing */
+/* unverified: offset of the jmp inside the patched word (unwind entry NPC_READY_WORD+7) */
+#define X4_ENTITY_SPEAK_DATA_TICK_STORE_DURATION_SITE_SIZE 0x7u
+#define X4_OFF_ENTITY_SPEAK_DATA_ENTITY_ID 0x8u /* checked: the speaking entity's runtime ID */
+#define X4_OFF_ENTITY_SPEAK_DATA_STATE 0x10u /* audited: the speak data's state (also lines 258, 351, 439) */
+/* audited: the voice sound's handle; 0 for a text line (also comment line 178, line 656) */
+#define X4_OFF_ENTITY_SPEAK_DATA_VOICE_HANDLE 0x14u
+/* audited: line duration (double), the store the stub repeats */
+#define X4_OFF_ENTITY_SPEAK_DATA_DURATION 0x18u
+/* audited: the line's start on the unpaused clock (also lines 613, 656, 668) */
+#define X4_OFF_ENTITY_SPEAK_DATA_LINE_START 0x20u
+#define X4_OFF_ENTITY_SPEAK_DATA_PAGE 0x28u /* audited: text page of the line (u32) */
+#define X4_OFF_ENTITY_SPEAK_DATA_LINE 0x2cu /* audited: text line id (u32) */
+#define X4_OFF_ENTITY_SPEAK_DATA_OFFSET 0x30u /* checked: the line's offset (rows only) */
+/* checked: the line vector {begin, end} (+0x40 its end; also line 615) */
+#define X4_OFF_ENTITY_SPEAK_DATA_LINES 0x38u
+/* checked: the index of the line in progress (also line 613) */
+#define X4_OFF_ENTITY_SPEAK_DATA_LINE_INDEX 0x50u
+#define X4_OFF_ENTITY_SPEAK_DATA_VARIANT 0x54u /* unverified: the line's variant (rows only) */
+#define X4_OFF_ENTITY_SPEAK_DATA_PRIORITY 0x58u /* checked: the line's priority (also lines 413, 487, 531) */
+/* unverified: byte: a line between two NPCs (also lines 393, 439) */
+#define X4_OFF_ENTITY_SPEAK_DATA_NPC_TO_NPC 0x5eu
+/* checked: byte the picker's second choice requires clear */
+#define X4_OFF_ENTITY_SPEAK_DATA_SUBTITLE_WAITING 0x60u
+/* unverified: byte the picker skips unless state 4 (also comment line 185) */
+#define X4_OFF_ENTITY_SPEAK_DATA_SUBTITLE_HIDDEN 0x61u
+#define X4_OFF_ENTITY_SPEAK_DATA_FLAGS 0x90u /* audited: three flag bytes (timer, interruption) */
+/* unverified: bit mask of states the picker leaves out: 0, 2, 6, 7 */
+#define X4_ENTITY_SPEAK_DATA_SUBTITLE_SKIPPED_STATES 0xc5u
+#define X4_ENTITY_SPEAK_DATA_SPEAK_NEXT_LINE_BLOCK_SIZE 0x6c6u /* unverified: pinned block length */
+/* unverified: the je that starts the voice sound; speak_timer's second site, two nops when muted (comment only) */
+#define X4_ENTITY_SPEAK_DATA_SPEAK_NEXT_LINE_VOICE_BRANCH_SITE 0x56163bu
+/* unverified: the request's refusal path (comment only) */
+#define X4_ENTITY_SPEAK_DATA_REQUEST_REFUSED_SITE 0x561e87u
+/* unverified: the request's first walk; pinned, 0x73 bytes (also comment line 487) */
+#define X4_ENTITY_SPEAK_DATA_REQUEST_FIRST_WALK_BLOCK 0x561fcdu
+/* unverified: X4's jl 0x561e87 after its priority compare; the stub jumps back there */
+#define X4_ENTITY_SPEAK_DATA_REQUEST_FIRST_WALK_COMPARE_SITE 0x562032u
+/* unverified: the walk's in-order step; the stub's skip target */
+#define X4_ENTITY_SPEAK_DATA_REQUEST_FIRST_WALK_NEXT_SITE 0x562040u
+/* unverified: the cut walk's empty test and acceptance; pinned, 0x79 bytes */
+#define X4_ENTITY_SPEAK_DATA_REQUEST_CUT_WALK_BLOCK 0x562098u
+/* unverified: X4's acceptance in the cut walk, to 0x5620d9 (comment only; also line 437) */
+#define X4_ENTITY_SPEAK_DATA_REQUEST_CUT_ACCEPT_SITE 0x5620a1u
+/* unverified: the walk's climb, the loop's end and the call; pinned, 0x31 bytes (with X4's call bytes) */
+#define X4_ENTITY_SPEAK_DATA_REQUEST_CUT_NEXT_BLOCK 0x5621e6u
+/* unverified: where the stub jumps back after the original store */
+#define X4_ENTITY_SPEAK_DATA_TICK_STORE_DURATION_CONTINUE 0x563fbcu
+/* checked: the speak data set's header (its end) (also comment lines 179, 394) */
+#define X4_RVA_ENTITY_SPEAK_DATA_SET 0x2f57660u
+/* checked: pointer to the speak data set's first node */
+#define X4_RVA_ENTITY_SPEAK_DATA_SET_FIRST 0x2f57680u
+
+/* ---- cutscene_manager ---- */
+
+/* unverified: the manager's cutscenes that end in its next list pass (a sentinel pointer, as the list at +0x30) */
+#define X4_OFF_CUTSCENE_MANAGER_FINISHED 0x50u
+/* unverified: pin of the manager's frame update (reads the list at +0x30) */
+#define X4_RVA_CUTSCENE_MANAGER_FRAME_UPDATE 0x10f1930u
+static const x4_function x4_fn_cutscene_manager_frame_update = {0x10f1930u, 0x11bu, "7ccdec616bd2aa0b537f47f7cc7c208573da921a22a967f6b09e6f2d9c6d8b10", "cutscene_manager.frame_update"};
+/* unverified: the manager's start (MDV_START); pinned, 0x1ed bytes */
+#define X4_RVA_CUTSCENE_MANAGER_START 0x10f1310u
+static const x4_function x4_fn_cutscene_manager_start = {0x10f1310u, 0x0u, "", "cutscene_manager.start"};
+/* unverified: the manager's stop by cutscene ID, reason 1 (MDV_STOP); pinned, 0xbd bytes */
+#define X4_RVA_CUTSCENE_MANAGER_STOP_BY_ID 0x10f1630u
+static const x4_function x4_fn_cutscene_manager_stop_by_id = {0x10f1630u, 0x0u, "", "cutscene_manager.stop_by_id"};
+/* unverified: stop the abortable cinematic ones (MFS_STOP_CINEMATIC); pinned, 0x10b bytes */
+#define X4_RVA_CUTSCENE_MANAGER_STOP_CINEMATIC 0x10f16f0u
+static const x4_function x4_fn_cutscene_manager_stop_cinematic = {0x10f16f0u, 0x0u, "", "cutscene_manager.stop_cinematic"};
+/* unverified: stop the first abortable cutscene of the list (MFS_STOP_FIRST); pinned, 0xb1 bytes */
+#define X4_RVA_CUTSCENE_MANAGER_STOP_FIRST_ABORTABLE 0x10f1800u
+static const x4_function x4_fn_cutscene_manager_stop_first_abortable = {0x10f1800u, 0x0u, "", "cutscene_manager.stop_first_abortable"};
+/* unverified: a list's pass: ends a stopped cutscene, the presentation's end inside (MFS_PASS); pinned, 0x6ae bytes */
+#define X4_RVA_CUTSCENE_MANAGER_LIST_PASS 0x10f1a50u
+static const x4_function x4_fn_cutscene_manager_list_pass = {0x10f1a50u, 0x0u, "", "cutscene_manager.list_pass"};
+/* unverified: the camera of the first cutscene with a letterbox or cinematic mode (MFS_SELECT); pinned, 0x64 bytes */
+#define X4_RVA_CUTSCENE_MANAGER_SOUND_CAMERA 0x10f2110u
+/* unverified: the cutscene's keys' handler (id) (MFS_KEY); pinned, 0x54e bytes with its two jump tables */
+#define X4_RVA_CUTSCENE_MANAGER_KEY_HANDLER 0x10f2180u
+static const x4_function x4_fn_cutscene_manager_key_handler = {0x10f2180u, 0x0u, "", "cutscene_manager.key_handler"};
+/* checked: the manager's cutscene list (MFS_LIST; same as md_media) */
+#define X4_OFF_CUTSCENE_MANAGER_CUTSCENES 0x30u
+/* checked: the cinematic cutscenes' list (comment only) */
+#define X4_OFF_CUTSCENE_MANAGER_CINEMATIC_LIST 0x40u
+#define X4_OFF_CUTSCENE_MANAGER_ON 0xa0u /* checked: byte: the manager runs (line 218) */
+/* checked: the current notification cutscene pointer; read by X4's request to speak (lines 226, 234, 240, 438, 445) */
+#define X4_OFF_CUTSCENE_MANAGER_NOTIFICATION_CUTSCENE 0xa8u
+/* audited: the manager's camera; on a stand-in manager the stand-in camera */
+#define X4_OFF_CUTSCENE_MANAGER_CAMERA 0xb0u
+/* checked: the shot's environment camera (comment only) */
+#define X4_OFF_CUTSCENE_MANAGER_SHOT_ENVIRONMENT_CAMERA 0xb8u
+#define X4_OFF_CUTSCENE_MANAGER_MODE 0xc0u /* checked: a mode word passed to the start (line 238) */
+/* unverified: mov rcx,r15: r15 holds the cutscene in the pass (mfs_leave_load bytes) */
+#define X4_CUTSCENE_MANAGER_LIST_PASS_CUTSCENE_REGISTER 0x10f1c00u
+#define X4_RVA_CUTSCENE_MANAGER_INSTANCE 0x3d19900u /* audited: the cutscene manager's pointer (CR_MANAGER) */
+
+/* ---- activity_entry ---- */
+
+/* unverified: int: an activity tree entry's priority; the camera's recompute takes the highest entry */
+#define X4_OFF_ACTIVITY_ENTRY_PRIORITY 0x0u
+/* unverified: byte: the camera draws while its highest-priority entry's byte is set */
+#define X4_OFF_ACTIVITY_ENTRY_ON 0x4u
+
 /* ---- equipment_candidate ---- */
 
 /* a 0x28-byte loadout candidate (GenerateLoadout 0x505fb0) */
@@ -8694,101 +8844,6 @@ static const x4_function x4_fn_conversation_started_event_dispatch = {0x9c6df0u,
 
 /* unverified: CrewTransferInfo2 entry (static assert); the info is 48 bytes */
 #define X4_CREW_TRANSFER_INFO2_UI_CREW_TRANSFER_ENTRY_SIZE 0x20u
-
-/* ---- entity_speak_data ---- */
-
-/* unverified: SpeakNextLine body from +0x10, 0x6c6 bytes, sites reset before hashing */
-#define X4_RVA_ENTITY_SPEAK_DATA_SPEAK_NEXT_LINE_BLOCK 0x561340u
-static const x4_function x4_pin_entity_speak_data_speak_next_line_block = {0x561340u, 0x6c6u, "8c135b9a88e8627b0735963bead8048abf0b530deff6c98621d04367a2a9d478", "entity_speak_data.speak_next_line_block"};
-/* unverified: OnSpeakFinished from +0x10 (after the entry patch), 0x523 bytes */
-#define X4_RVA_ENTITY_SPEAK_DATA_ON_SPEAK_FINISHED_BODY 0x5625a0u
-static const x4_function x4_pin_entity_speak_data_on_speak_finished_body = {0x5625a0u, 0x523u, "2d2a5cc8133bdd0e89c19a847d072d1b1894dddc66493137a82c18faaffa2c7a", "entity_speak_data.on_speak_finished_body"};
-/* audited: first 0x150 bytes of the ticker (up to the deadline word) */
-#define X4_RVA_ENTITY_SPEAK_DATA_TICK_HEAD 0x563d30u
-static const x4_function x4_fn_entity_speak_data_tick_head = {0x563d30u, 0x150u, "ed172734d9e208e4362f3ace721a011af63837b3c9a5ee6e34090fd2994b663c", "entity_speak_data.tick_head"};
-/* unverified: ticker 0x563e90..+0x120 (between the deadline and ready words) */
-#define X4_RVA_ENTITY_SPEAK_DATA_TICK_MIDDLE 0x563e90u
-static const x4_function x4_pin_entity_speak_data_tick_middle = {0x563e90u, 0x120u, "6f0439b83aa9f3e49fb13aa9f9d95a8addcbe2da5e5abec96cb851fe4b67e9bb", "entity_speak_data.tick_middle"};
-/* unverified: ticker 0x563fc0..+0x383 (after the ready word) */
-#define X4_RVA_ENTITY_SPEAK_DATA_TICK_TAIL 0x563fc0u
-static const x4_function x4_pin_entity_speak_data_tick_tail = {0x563fc0u, 0x383u, "b1adad699b2f404f4143a80a1c78c96a20767d62515294a19861fc8e2c3dae79", "entity_speak_data.tick_tail"};
-/* unverified: interruptions of a line (InterruptSpeakAction and friends) (comment only) */
-#define X4_RVA_ENTITY_SPEAK_DATA_INTERRUPT 0x55c9d0u
-static const x4_function x4_fn_entity_speak_data_interrupt = {0x55c9d0u, 0x0u, "", "entity_speak_data.interrupt"};
-/* evidenced: U::EntitySpeakData::SpeakNextLine(this): starts the voice; pinned head, 0x40 bytes (also comment lines 5, 31, 107) */
-#define X4_RVA_ENTITY_SPEAK_DATA_SPEAK_NEXT_LINE 0x561330u
-static const x4_function x4_fn_entity_speak_data_speak_next_line = {0x561330u, 0x0u, "", "entity_speak_data.speak_next_line"};
-/* unverified: U::EntitySpeakData::Speak: queues or starts a speech request */
-#define X4_RVA_ENTITY_SPEAK_DATA_SPEAK 0x561a10u
-static const x4_function x4_fn_entity_speak_data_speak = {0x561a10u, 0x0u, "", "entity_speak_data.speak"};
-/* evidenced: U::EntitySpeakData::OnSpeakFinished(this, interrupted); entry hooked (rows only) (also comment line 595) */
-#define X4_RVA_ENTITY_SPEAK_DATA_ON_SPEAK_FINISHED 0x562590u
-static const x4_function x4_fn_entity_speak_data_on_speak_finished = {0x562590u, 0x0u, "", "entity_speak_data.on_speak_finished"};
-/* unverified: (speak data, priority): ends its line unless its priority is above (state 8); pinned, 0x4e bytes */
-#define X4_RVA_ENTITY_SPEAK_DATA_CUT 0x562ba0u
-static const x4_function x4_fn_entity_speak_data_cut = {0x562ba0u, 0x0u, "", "entity_speak_data.cut"};
-/* unverified: the subtitle update that calls the picker (comment only) */
-#define X4_RVA_ENTITY_SPEAK_DATA_UPDATE_SUBTITLE 0x563a10u
-static const x4_function x4_fn_entity_speak_data_update_subtitle = {0x563a10u, 0x0u, "", "entity_speak_data.update_subtitle"};
-/* unverified: picks the HUD's subtitle line from the set of text lines; replaced whole; pinned, 0xb0 bytes (also comment line 179) */
-#define X4_RVA_ENTITY_SPEAK_DATA_PICK_SUBTITLE 0x563bb0u
-/* unverified: inserts a speak data into the set of text lines (comment only) */
-#define X4_RVA_ENTITY_SPEAK_DATA_SET_INSERT 0x5b65f0u
-static const x4_function x4_fn_entity_speak_data_set_insert = {0x5b65f0u, 0x0u, "", "entity_speak_data.set_insert"};
-/* evidenced: speak state 3: waiting for the sound's length */
-#define X4_ENTITY_SPEAK_DATA_STATE_WAITING_FOR_AUDIO 0x3u
-#define X4_ENTITY_SPEAK_DATA_STATE_VOICED_LINE_PLAYING 0x5u /* audited: a voiced line still playing */
-/* unverified: offset of the jmp inside the patched word (unwind entry NPC_READY_WORD+7) */
-#define X4_ENTITY_SPEAK_DATA_TICK_STORE_DURATION_SITE_SIZE 0x7u
-#define X4_OFF_ENTITY_SPEAK_DATA_ENTITY_ID 0x8u /* checked: the speaking entity's runtime ID */
-#define X4_OFF_ENTITY_SPEAK_DATA_STATE 0x10u /* audited: the speak data's state (also lines 258, 351, 439) */
-/* audited: the voice sound's handle; 0 for a text line (also comment line 178, line 656) */
-#define X4_OFF_ENTITY_SPEAK_DATA_VOICE_HANDLE 0x14u
-/* audited: line duration (double), the store the stub repeats */
-#define X4_OFF_ENTITY_SPEAK_DATA_DURATION 0x18u
-/* audited: the line's start on the unpaused clock (also lines 613, 656, 668) */
-#define X4_OFF_ENTITY_SPEAK_DATA_LINE_START 0x20u
-#define X4_OFF_ENTITY_SPEAK_DATA_PAGE 0x28u /* audited: text page of the line (u32) */
-#define X4_OFF_ENTITY_SPEAK_DATA_LINE 0x2cu /* audited: text line id (u32) */
-#define X4_OFF_ENTITY_SPEAK_DATA_OFFSET 0x30u /* checked: the line's offset (rows only) */
-/* checked: the line vector {begin, end} (+0x40 its end; also line 615) */
-#define X4_OFF_ENTITY_SPEAK_DATA_LINES 0x38u
-/* checked: the index of the line in progress (also line 613) */
-#define X4_OFF_ENTITY_SPEAK_DATA_LINE_INDEX 0x50u
-#define X4_OFF_ENTITY_SPEAK_DATA_VARIANT 0x54u /* unverified: the line's variant (rows only) */
-#define X4_OFF_ENTITY_SPEAK_DATA_PRIORITY 0x58u /* checked: the line's priority (also lines 413, 487, 531) */
-/* unverified: byte: a line between two NPCs (also lines 393, 439) */
-#define X4_OFF_ENTITY_SPEAK_DATA_NPC_TO_NPC 0x5eu
-/* checked: byte the picker's second choice requires clear */
-#define X4_OFF_ENTITY_SPEAK_DATA_SUBTITLE_WAITING 0x60u
-/* unverified: byte the picker skips unless state 4 (also comment line 185) */
-#define X4_OFF_ENTITY_SPEAK_DATA_SUBTITLE_HIDDEN 0x61u
-#define X4_OFF_ENTITY_SPEAK_DATA_FLAGS 0x90u /* audited: three flag bytes (timer, interruption) */
-/* unverified: bit mask of states the picker leaves out: 0, 2, 6, 7 */
-#define X4_ENTITY_SPEAK_DATA_SUBTITLE_SKIPPED_STATES 0xc5u
-#define X4_ENTITY_SPEAK_DATA_SPEAK_NEXT_LINE_BLOCK_SIZE 0x6c6u /* unverified: pinned block length */
-/* unverified: the je that starts the voice sound; speak_timer's second site, two nops when muted (comment only) */
-#define X4_ENTITY_SPEAK_DATA_SPEAK_NEXT_LINE_VOICE_BRANCH_SITE 0x56163bu
-/* unverified: the request's refusal path (comment only) */
-#define X4_ENTITY_SPEAK_DATA_REQUEST_REFUSED_SITE 0x561e87u
-/* unverified: the request's first walk; pinned, 0x73 bytes (also comment line 487) */
-#define X4_ENTITY_SPEAK_DATA_REQUEST_FIRST_WALK_BLOCK 0x561fcdu
-/* unverified: X4's jl 0x561e87 after its priority compare; the stub jumps back there */
-#define X4_ENTITY_SPEAK_DATA_REQUEST_FIRST_WALK_COMPARE_SITE 0x562032u
-/* unverified: the walk's in-order step; the stub's skip target */
-#define X4_ENTITY_SPEAK_DATA_REQUEST_FIRST_WALK_NEXT_SITE 0x562040u
-/* unverified: the cut walk's empty test and acceptance; pinned, 0x79 bytes */
-#define X4_ENTITY_SPEAK_DATA_REQUEST_CUT_WALK_BLOCK 0x562098u
-/* unverified: X4's acceptance in the cut walk, to 0x5620d9 (comment only; also line 437) */
-#define X4_ENTITY_SPEAK_DATA_REQUEST_CUT_ACCEPT_SITE 0x5620a1u
-/* unverified: the walk's climb, the loop's end and the call; pinned, 0x31 bytes (with X4's call bytes) */
-#define X4_ENTITY_SPEAK_DATA_REQUEST_CUT_NEXT_BLOCK 0x5621e6u
-/* unverified: where the stub jumps back after the original store */
-#define X4_ENTITY_SPEAK_DATA_TICK_STORE_DURATION_CONTINUE 0x563fbcu
-/* checked: the speak data set's header (its end) (also comment lines 179, 394) */
-#define X4_RVA_ENTITY_SPEAK_DATA_SET 0x2f57660u
-/* checked: pointer to the speak data set's first node */
-#define X4_RVA_ENTITY_SPEAK_DATA_SET_FIRST 0x2f57680u
 
 /* ---- npc_animation_state ---- */
 
@@ -13827,47 +13882,6 @@ static const x4_function x4_fn_cutscene_update = {0x10e9a60u, 0x0u, "", "cutscen
 /* unverified: the notification's ID (comment only) */
 #define X4_OFF_CUTSCENE_DESCRIPTOR_NOTIFICATION_ID 0xa4u
 #define X4_CUTSCENE_DESCRIPTOR_SIZE 0xb0u /* unverified: size of a cutscene descriptor (comment only) */
-
-/* ---- cutscene_manager ---- */
-
-/* unverified: pin of the manager's frame update (reads the list at +0x30) */
-#define X4_RVA_CUTSCENE_MANAGER_FRAME_UPDATE 0x10f1930u
-static const x4_function x4_fn_cutscene_manager_frame_update = {0x10f1930u, 0x11bu, "7ccdec616bd2aa0b537f47f7cc7c208573da921a22a967f6b09e6f2d9c6d8b10", "cutscene_manager.frame_update"};
-/* unverified: the manager's start (MDV_START); pinned, 0x1ed bytes */
-#define X4_RVA_CUTSCENE_MANAGER_START 0x10f1310u
-static const x4_function x4_fn_cutscene_manager_start = {0x10f1310u, 0x0u, "", "cutscene_manager.start"};
-/* unverified: the manager's stop by cutscene ID, reason 1 (MDV_STOP); pinned, 0xbd bytes */
-#define X4_RVA_CUTSCENE_MANAGER_STOP_BY_ID 0x10f1630u
-static const x4_function x4_fn_cutscene_manager_stop_by_id = {0x10f1630u, 0x0u, "", "cutscene_manager.stop_by_id"};
-/* unverified: stop the abortable cinematic ones (MFS_STOP_CINEMATIC); pinned, 0x10b bytes */
-#define X4_RVA_CUTSCENE_MANAGER_STOP_CINEMATIC 0x10f16f0u
-static const x4_function x4_fn_cutscene_manager_stop_cinematic = {0x10f16f0u, 0x0u, "", "cutscene_manager.stop_cinematic"};
-/* unverified: stop the first abortable cutscene of the list (MFS_STOP_FIRST); pinned, 0xb1 bytes */
-#define X4_RVA_CUTSCENE_MANAGER_STOP_FIRST_ABORTABLE 0x10f1800u
-static const x4_function x4_fn_cutscene_manager_stop_first_abortable = {0x10f1800u, 0x0u, "", "cutscene_manager.stop_first_abortable"};
-/* unverified: a list's pass: ends a stopped cutscene, the presentation's end inside (MFS_PASS); pinned, 0x6ae bytes */
-#define X4_RVA_CUTSCENE_MANAGER_LIST_PASS 0x10f1a50u
-static const x4_function x4_fn_cutscene_manager_list_pass = {0x10f1a50u, 0x0u, "", "cutscene_manager.list_pass"};
-/* unverified: the camera of the first cutscene with a letterbox or cinematic mode (MFS_SELECT); pinned, 0x64 bytes */
-#define X4_RVA_CUTSCENE_MANAGER_SOUND_CAMERA 0x10f2110u
-/* unverified: the cutscene's keys' handler (id) (MFS_KEY); pinned, 0x54e bytes with its two jump tables */
-#define X4_RVA_CUTSCENE_MANAGER_KEY_HANDLER 0x10f2180u
-static const x4_function x4_fn_cutscene_manager_key_handler = {0x10f2180u, 0x0u, "", "cutscene_manager.key_handler"};
-/* checked: the manager's cutscene list (MFS_LIST; same as md_media) */
-#define X4_OFF_CUTSCENE_MANAGER_CUTSCENES 0x30u
-/* checked: the cinematic cutscenes' list (comment only) */
-#define X4_OFF_CUTSCENE_MANAGER_CINEMATIC_LIST 0x40u
-#define X4_OFF_CUTSCENE_MANAGER_ON 0xa0u /* checked: byte: the manager runs (line 218) */
-/* checked: the current notification cutscene pointer; read by X4's request to speak (lines 226, 234, 240, 438, 445) */
-#define X4_OFF_CUTSCENE_MANAGER_NOTIFICATION_CUTSCENE 0xa8u
-/* audited: the manager's camera; on a stand-in manager the stand-in camera */
-#define X4_OFF_CUTSCENE_MANAGER_CAMERA 0xb0u
-/* checked: the shot's environment camera (comment only) */
-#define X4_OFF_CUTSCENE_MANAGER_SHOT_ENVIRONMENT_CAMERA 0xb8u
-#define X4_OFF_CUTSCENE_MANAGER_MODE 0xc0u /* checked: a mode word passed to the start (line 238) */
-/* unverified: mov rcx,r15: r15 holds the cutscene in the pass (mfs_leave_load bytes) */
-#define X4_CUTSCENE_MANAGER_LIST_PASS_CUTSCENE_REGISTER 0x10f1c00u
-#define X4_RVA_CUTSCENE_MANAGER_INSTANCE 0x3d19900u /* audited: the cutscene manager's pointer (CR_MANAGER) */
 
 /* ---- cutscene_ready_event ---- */
 
@@ -21342,6 +21356,181 @@ static inline int x4_thread_block_is_handle(x4_thread_block handle) {
 #define x4_thread_block_read_game_time(handle, out, size) ((void)sizeof(x4_thread_block_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_THREAD_BLOCK_GAME_TIME), (out), (size)))
 #define x4_thread_block_read_game_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_THREAD_BLOCK_GAME_TIME, (out), (size))
 
+/* ---- entity_speak_data: sites, tables and accessors ---- */
+
+/* unverified: SpeakNextLine reads the unpaused clock as the line's start (pinned movsd, rip displacement) */
+#define X4_RVA_ENTITY_SPEAK_DATA_SPEAK_NEXT_LINE_CLOCK_READ_SITE 0x561392u
+static const x4_site x4_site_entity_speak_data_speak_next_line_clock_read_site = {0x561392u, 0u, NULL, &x4_fn_entity_speak_data_speak_next_line, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: je rel8 past the voice sound start (+0x30b); speech_local patches it to two nops */
+#define X4_RVA_ENTITY_SPEAK_DATA_SPEAK_NEXT_LINE_MUTE_SITE 0x56163bu
+static const x4_site x4_site_entity_speak_data_speak_next_line_mute_site = {0x56163bu, 0u, NULL, &x4_fn_entity_speak_data_speak_next_line, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: jne rel8 to the sound path in SpeakNextLine (+0x49d); patched to two nops */
+#define X4_RVA_ENTITY_SPEAK_DATA_SPEAK_NEXT_LINE_SOUND_PATH_SITE 0x5617cdu
+static const x4_site x4_site_entity_speak_data_speak_next_line_sound_path_site = {0x5617cdu, 0u, NULL, &x4_fn_entity_speak_data_speak_next_line, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: 5-byte jmp at the entry to thunk 1216; original bytes in thunk_emit.h */
+#define X4_RVA_ENTITY_SPEAK_DATA_SPEECH_REQUEST_ENTRY_SITE 0x561a10u
+static const x4_site x4_site_entity_speak_data_speech_request_entry_site = {0x561a10u, 0u, NULL, &x4_fn_entity_speak_data_speak, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: cmp r10d,7 / je 0x562040 (5 bytes); becomes a jmp to the stub */
+#define X4_RVA_ENTITY_SPEAK_DATA_REQUEST_FIRST_WALK_TEST_SITE 0x562028u
+static const x4_site x4_site_entity_speak_data_request_first_walk_test_site = {0x562028u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: the request's call of 0x562ba0 for the line its walk met; re-pointed */
+#define X4_RVA_ENTITY_SPEAK_DATA_REQUEST_CUT_CALL_SITE 0x562212u
+static const x4_site x4_site_entity_speak_data_request_cut_call_site = {0x562212u, 0u, NULL, NULL, 0x562ba0u, X4_SITE_CALL, 0x00};
+/* unverified: a call of SpeakNextLine in the request; re-pointed */
+#define X4_RVA_ENTITY_SPEAK_DATA_REQUEST_SPEAK_NEXT_LINE_CALL_SITE 0x562575u
+static const x4_site x4_site_entity_speak_data_request_speak_next_line_call_site = {0x562575u, 0u, NULL, NULL, 0x561330u, X4_SITE_CALL, 0x00};
+/* unverified: a call of SpeakNextLine in OnSpeakFinished; re-pointed */
+#define X4_RVA_ENTITY_SPEAK_DATA_ON_SPEAK_FINISHED_SPEAK_NEXT_LINE_CALL_SITE 0x5628cbu
+static const x4_site x4_site_entity_speak_data_on_speak_finished_speak_next_line_call_site = {0x5628cbu, 0u, NULL, &x4_fn_entity_speak_data_on_speak_finished, 0x561330u, X4_SITE_CALL, 0x00};
+/* unverified: 16 bytes in the speech ticker (+0x150); jmp at +5 and 3 nops over cmp dword [r10+0x128],0xb */
+#define X4_RVA_ENTITY_SPEAK_DATA_TICK_AUDIO_FINISHED_SITE 0x563e80u
+static const x4_site x4_site_entity_speak_data_tick_audio_finished_site = {0x563e80u, 0u, NULL, &x4_fn_entity_speak_data_tick_head, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: 16 bytes in the speech ticker (+0x280); jmp at +7 over movsd [rdi+0x18],xmm1 */
+#define X4_RVA_ENTITY_SPEAK_DATA_TICK_STORE_DURATION_SITE 0x563fb0u
+static const x4_site x4_site_entity_speak_data_tick_store_duration_site = {0x563fb0u, 0u, NULL, &x4_fn_entity_speak_data_tick_head, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: the 0.05 s speech ticker reads the clock to end a line (pinned movsd) */
+#define X4_RVA_ENTITY_SPEAK_DATA_TICK_CLOCK_READ_SITE 0x5640d4u
+static const x4_site x4_site_entity_speak_data_tick_clock_read_site = {0x5640d4u, 0u, NULL, &x4_fn_entity_speak_data_tick_head, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: a call of SpeakNextLine in the 0.05 s ticker 0x563d30; re-pointed */
+#define X4_RVA_ENTITY_SPEAK_DATA_TICK_SPEAK_NEXT_LINE_CALL_SITE 0x564108u
+static const x4_site x4_site_entity_speak_data_tick_speak_next_line_call_site = {0x564108u, 0u, NULL, &x4_fn_entity_speak_data_tick_head, 0x561330u, X4_SITE_CALL, 0x00};
+static inline x4_entity_speak_data x4_entity_speak_data_none(void) {
+    x4_entity_speak_data none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_entity_speak_data x4_entity_speak_data_from_raw(uintptr_t raw) {
+    x4_entity_speak_data handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_entity_speak_data x4_entity_speak_data_from_pointer(const void *pointer) {
+    x4_entity_speak_data handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_entity_speak_data_pointer(x4_entity_speak_data entity_speak_data) {
+    return (void *)entity_speak_data.raw;
+}
+static inline int x4_entity_speak_data_is_handle(x4_entity_speak_data handle) {
+    return handle.raw != 0;
+}
+#define x4_entity_speak_data_read_entity_id(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_ENTITY_ID), (out), (size)))
+#define x4_entity_speak_data_read_entity_id_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_ENTITY_ID, (out), (size))
+#define x4_entity_speak_data_read_state(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_STATE), (out), (size)))
+#define x4_entity_speak_data_read_state_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_STATE, (out), (size))
+#define x4_entity_speak_data_read_voice_handle(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_VOICE_HANDLE), (out), (size)))
+#define x4_entity_speak_data_read_voice_handle_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_VOICE_HANDLE, (out), (size))
+#define x4_entity_speak_data_read_duration(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_DURATION), (out), (size)))
+#define x4_entity_speak_data_read_duration_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_DURATION, (out), (size))
+#define x4_entity_speak_data_read_line_start(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_LINE_START), (out), (size)))
+#define x4_entity_speak_data_read_line_start_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_LINE_START, (out), (size))
+#define x4_entity_speak_data_read_page(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_PAGE), (out), (size)))
+#define x4_entity_speak_data_read_page_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_PAGE, (out), (size))
+#define x4_entity_speak_data_read_line(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_LINE), (out), (size)))
+#define x4_entity_speak_data_read_line_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_LINE, (out), (size))
+#define x4_entity_speak_data_read_offset(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_OFFSET), (out), (size)))
+#define x4_entity_speak_data_read_offset_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_OFFSET, (out), (size))
+#define x4_entity_speak_data_read_lines(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_LINES), (out), (size)))
+#define x4_entity_speak_data_read_lines_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_LINES, (out), (size))
+#define x4_entity_speak_data_read_line_index(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_LINE_INDEX), (out), (size)))
+#define x4_entity_speak_data_read_line_index_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_LINE_INDEX, (out), (size))
+#define x4_entity_speak_data_read_variant(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_VARIANT), (out), (size)))
+#define x4_entity_speak_data_read_variant_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_VARIANT, (out), (size))
+#define x4_entity_speak_data_read_priority(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_PRIORITY), (out), (size)))
+#define x4_entity_speak_data_read_priority_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_PRIORITY, (out), (size))
+#define x4_entity_speak_data_read_npc_to_npc(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_NPC_TO_NPC), (out), (size)))
+#define x4_entity_speak_data_read_npc_to_npc_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_NPC_TO_NPC, (out), (size))
+#define x4_entity_speak_data_read_subtitle_waiting(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_SUBTITLE_WAITING), (out), (size)))
+#define x4_entity_speak_data_read_subtitle_waiting_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_SUBTITLE_WAITING, (out), (size))
+#define x4_entity_speak_data_read_subtitle_hidden(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_SUBTITLE_HIDDEN), (out), (size)))
+#define x4_entity_speak_data_read_subtitle_hidden_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_SUBTITLE_HIDDEN, (out), (size))
+#define x4_entity_speak_data_read_flags(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_FLAGS), (out), (size)))
+#define x4_entity_speak_data_read_flags_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_FLAGS, (out), (size))
+
+/* ---- cutscene_manager: sites, tables and accessors ---- */
+
+/* unverified: the frame update's call of the presentation for each cutscene (MFS_ENTER_SITE) */
+#define X4_RVA_CUTSCENE_MANAGER_FRAME_UPDATE_ENTER_SITE 0x10f1974u
+static const x4_site x4_site_cutscene_manager_frame_update_enter_site = {0x10f1974u, 0u, NULL, &x4_fn_cutscene_manager_frame_update, 0x10ea140u, X4_SITE_CALL, 0x00};
+/* unverified: cmp [r15+0x4e9],0; je over the presentation's end (comment only) */
+#define X4_RVA_CUTSCENE_MANAGER_LIST_PASS_END_TEST_SITE 0x10f1bf2u
+static const x4_site x4_site_cutscene_manager_list_pass_end_test_site = {0x10f1bf2u, 0u, NULL, &x4_fn_cutscene_manager_list_pass, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: mov edx,2: the end's first instruction (MFS_LEAVE_SITE) */
+#define X4_RVA_CUTSCENE_MANAGER_LIST_PASS_LEAVE_SITE 0x10f1c00u
+static const x4_site x4_site_cutscene_manager_list_pass_leave_site = {0x10f1c00u, 0u, NULL, &x4_fn_cutscene_manager_list_pass, 0x0u, X4_SITE_OTHER, 0x00};
+/* checked: resume after the leave site (MFS_LEAVE_RESUME) */
+#define X4_RVA_CUTSCENE_MANAGER_LIST_PASS_LEAVE_RESUME 0x10f1c05u
+static const x4_site x4_site_cutscene_manager_list_pass_leave_resume = {0x10f1c05u, 0u, NULL, &x4_fn_cutscene_manager_list_pass, 0x6cf1560u, X4_SITE_LOAD, 0x0d};
+/* unverified: mov [r15+0x450],rdi: the end's last instruction (MFS_DONE_SITE) */
+#define X4_RVA_CUTSCENE_MANAGER_LIST_PASS_DONE_SITE 0x10f1d98u
+static const x4_site x4_site_cutscene_manager_list_pass_done_site = {0x10f1d98u, 0u, NULL, &x4_fn_cutscene_manager_list_pass, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: resume after the done site; also the je target past the end (MFS_DONE_RESUME) */
+#define X4_RVA_CUTSCENE_MANAGER_LIST_PASS_DONE_RESUME 0x10f1d9fu
+static const x4_site x4_site_cutscene_manager_list_pass_done_resume = {0x10f1d9fu, 0u, NULL, &x4_fn_cutscene_manager_list_pass, 0x0u, X4_SITE_OTHER, 0x00};
+static inline x4_cutscene_manager x4_cutscene_manager_none(void) {
+    x4_cutscene_manager none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_cutscene_manager x4_cutscene_manager_from_raw(uintptr_t raw) {
+    x4_cutscene_manager handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_cutscene_manager x4_cutscene_manager_from_pointer(const void *pointer) {
+    x4_cutscene_manager handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_cutscene_manager_pointer(x4_cutscene_manager cutscene_manager) {
+    return (void *)cutscene_manager.raw;
+}
+static inline int x4_cutscene_manager_is_handle(x4_cutscene_manager handle) {
+    return handle.raw != 0;
+}
+#define x4_cutscene_manager_read_finished(handle, out, size) ((void)sizeof(x4_cutscene_manager_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUTSCENE_MANAGER_FINISHED), (out), (size)))
+#define x4_cutscene_manager_read_finished_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUTSCENE_MANAGER_FINISHED, (out), (size))
+#define x4_cutscene_manager_read_cutscenes(handle, out, size) ((void)sizeof(x4_cutscene_manager_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUTSCENE_MANAGER_CUTSCENES), (out), (size)))
+#define x4_cutscene_manager_read_cutscenes_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUTSCENE_MANAGER_CUTSCENES, (out), (size))
+#define x4_cutscene_manager_read_cinematic_list(handle, out, size) ((void)sizeof(x4_cutscene_manager_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUTSCENE_MANAGER_CINEMATIC_LIST), (out), (size)))
+#define x4_cutscene_manager_read_cinematic_list_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUTSCENE_MANAGER_CINEMATIC_LIST, (out), (size))
+#define x4_cutscene_manager_read_on(handle, out, size) ((void)sizeof(x4_cutscene_manager_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUTSCENE_MANAGER_ON), (out), (size)))
+#define x4_cutscene_manager_read_on_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUTSCENE_MANAGER_ON, (out), (size))
+#define x4_cutscene_manager_read_notification_cutscene(handle, out, size) ((void)sizeof(x4_cutscene_manager_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUTSCENE_MANAGER_NOTIFICATION_CUTSCENE), (out), (size)))
+#define x4_cutscene_manager_read_notification_cutscene_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUTSCENE_MANAGER_NOTIFICATION_CUTSCENE, (out), (size))
+#define x4_cutscene_manager_read_camera(handle, out, size) ((void)sizeof(x4_cutscene_manager_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUTSCENE_MANAGER_CAMERA), (out), (size)))
+#define x4_cutscene_manager_read_camera_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUTSCENE_MANAGER_CAMERA, (out), (size))
+#define x4_cutscene_manager_read_shot_environment_camera(handle, out, size) ((void)sizeof(x4_cutscene_manager_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUTSCENE_MANAGER_SHOT_ENVIRONMENT_CAMERA), (out), (size)))
+#define x4_cutscene_manager_read_shot_environment_camera_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUTSCENE_MANAGER_SHOT_ENVIRONMENT_CAMERA, (out), (size))
+#define x4_cutscene_manager_read_mode(handle, out, size) ((void)sizeof(x4_cutscene_manager_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUTSCENE_MANAGER_MODE), (out), (size)))
+#define x4_cutscene_manager_read_mode_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUTSCENE_MANAGER_MODE, (out), (size))
+
+/* ---- activity_entry: sites, tables and accessors ---- */
+
+static inline x4_activity_entry x4_activity_entry_none(void) {
+    x4_activity_entry none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_activity_entry x4_activity_entry_from_raw(uintptr_t raw) {
+    x4_activity_entry handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_activity_entry x4_activity_entry_from_pointer(const void *pointer) {
+    x4_activity_entry handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_activity_entry_pointer(x4_activity_entry activity_entry) {
+    return (void *)activity_entry.raw;
+}
+static inline int x4_activity_entry_is_handle(x4_activity_entry handle) {
+    return handle.raw != 0;
+}
+#define x4_activity_entry_read_priority(handle, out, size) ((void)sizeof(x4_activity_entry_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ACTIVITY_ENTRY_PRIORITY), (out), (size)))
+#define x4_activity_entry_read_priority_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ACTIVITY_ENTRY_PRIORITY, (out), (size))
+#define x4_activity_entry_read_on(handle, out, size) ((void)sizeof(x4_activity_entry_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ACTIVITY_ENTRY_ON), (out), (size)))
+#define x4_activity_entry_read_on_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ACTIVITY_ENTRY_ON, (out), (size))
+
 /* ---- equipment_candidate: sites, tables and accessors ---- */
 
 static inline x4_equipment_candidate x4_equipment_candidate_none(void) {
@@ -27164,97 +27353,6 @@ static inline void *x4_crew_transfer_info2_pointer(x4_crew_transfer_info2 crew_t
 static inline int x4_crew_transfer_info2_is_handle(x4_crew_transfer_info2 handle) {
     return handle.raw != 0;
 }
-
-/* ---- entity_speak_data: sites, tables and accessors ---- */
-
-/* unverified: SpeakNextLine reads the unpaused clock as the line's start (pinned movsd, rip displacement) */
-#define X4_RVA_ENTITY_SPEAK_DATA_SPEAK_NEXT_LINE_CLOCK_READ_SITE 0x561392u
-static const x4_site x4_site_entity_speak_data_speak_next_line_clock_read_site = {0x561392u, 0u, NULL, &x4_fn_entity_speak_data_speak_next_line, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: je rel8 past the voice sound start (+0x30b); speech_local patches it to two nops */
-#define X4_RVA_ENTITY_SPEAK_DATA_SPEAK_NEXT_LINE_MUTE_SITE 0x56163bu
-static const x4_site x4_site_entity_speak_data_speak_next_line_mute_site = {0x56163bu, 0u, NULL, &x4_fn_entity_speak_data_speak_next_line, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: jne rel8 to the sound path in SpeakNextLine (+0x49d); patched to two nops */
-#define X4_RVA_ENTITY_SPEAK_DATA_SPEAK_NEXT_LINE_SOUND_PATH_SITE 0x5617cdu
-static const x4_site x4_site_entity_speak_data_speak_next_line_sound_path_site = {0x5617cdu, 0u, NULL, &x4_fn_entity_speak_data_speak_next_line, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: 5-byte jmp at the entry to thunk 1216; original bytes in thunk_emit.h */
-#define X4_RVA_ENTITY_SPEAK_DATA_SPEECH_REQUEST_ENTRY_SITE 0x561a10u
-static const x4_site x4_site_entity_speak_data_speech_request_entry_site = {0x561a10u, 0u, NULL, &x4_fn_entity_speak_data_speak, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: cmp r10d,7 / je 0x562040 (5 bytes); becomes a jmp to the stub */
-#define X4_RVA_ENTITY_SPEAK_DATA_REQUEST_FIRST_WALK_TEST_SITE 0x562028u
-static const x4_site x4_site_entity_speak_data_request_first_walk_test_site = {0x562028u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: the request's call of 0x562ba0 for the line its walk met; re-pointed */
-#define X4_RVA_ENTITY_SPEAK_DATA_REQUEST_CUT_CALL_SITE 0x562212u
-static const x4_site x4_site_entity_speak_data_request_cut_call_site = {0x562212u, 0u, NULL, NULL, 0x562ba0u, X4_SITE_CALL, 0x00};
-/* unverified: a call of SpeakNextLine in the request; re-pointed */
-#define X4_RVA_ENTITY_SPEAK_DATA_REQUEST_SPEAK_NEXT_LINE_CALL_SITE 0x562575u
-static const x4_site x4_site_entity_speak_data_request_speak_next_line_call_site = {0x562575u, 0u, NULL, NULL, 0x561330u, X4_SITE_CALL, 0x00};
-/* unverified: a call of SpeakNextLine in OnSpeakFinished; re-pointed */
-#define X4_RVA_ENTITY_SPEAK_DATA_ON_SPEAK_FINISHED_SPEAK_NEXT_LINE_CALL_SITE 0x5628cbu
-static const x4_site x4_site_entity_speak_data_on_speak_finished_speak_next_line_call_site = {0x5628cbu, 0u, NULL, &x4_fn_entity_speak_data_on_speak_finished, 0x561330u, X4_SITE_CALL, 0x00};
-/* unverified: 16 bytes in the speech ticker (+0x150); jmp at +5 and 3 nops over cmp dword [r10+0x128],0xb */
-#define X4_RVA_ENTITY_SPEAK_DATA_TICK_AUDIO_FINISHED_SITE 0x563e80u
-static const x4_site x4_site_entity_speak_data_tick_audio_finished_site = {0x563e80u, 0u, NULL, &x4_fn_entity_speak_data_tick_head, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: 16 bytes in the speech ticker (+0x280); jmp at +7 over movsd [rdi+0x18],xmm1 */
-#define X4_RVA_ENTITY_SPEAK_DATA_TICK_STORE_DURATION_SITE 0x563fb0u
-static const x4_site x4_site_entity_speak_data_tick_store_duration_site = {0x563fb0u, 0u, NULL, &x4_fn_entity_speak_data_tick_head, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: the 0.05 s speech ticker reads the clock to end a line (pinned movsd) */
-#define X4_RVA_ENTITY_SPEAK_DATA_TICK_CLOCK_READ_SITE 0x5640d4u
-static const x4_site x4_site_entity_speak_data_tick_clock_read_site = {0x5640d4u, 0u, NULL, &x4_fn_entity_speak_data_tick_head, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: a call of SpeakNextLine in the 0.05 s ticker 0x563d30; re-pointed */
-#define X4_RVA_ENTITY_SPEAK_DATA_TICK_SPEAK_NEXT_LINE_CALL_SITE 0x564108u
-static const x4_site x4_site_entity_speak_data_tick_speak_next_line_call_site = {0x564108u, 0u, NULL, &x4_fn_entity_speak_data_tick_head, 0x561330u, X4_SITE_CALL, 0x00};
-static inline x4_entity_speak_data x4_entity_speak_data_none(void) {
-    x4_entity_speak_data none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_entity_speak_data x4_entity_speak_data_from_raw(uintptr_t raw) {
-    x4_entity_speak_data handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_entity_speak_data x4_entity_speak_data_from_pointer(const void *pointer) {
-    x4_entity_speak_data handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_entity_speak_data_pointer(x4_entity_speak_data entity_speak_data) {
-    return (void *)entity_speak_data.raw;
-}
-static inline int x4_entity_speak_data_is_handle(x4_entity_speak_data handle) {
-    return handle.raw != 0;
-}
-#define x4_entity_speak_data_read_entity_id(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_ENTITY_ID), (out), (size)))
-#define x4_entity_speak_data_read_entity_id_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_ENTITY_ID, (out), (size))
-#define x4_entity_speak_data_read_state(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_STATE), (out), (size)))
-#define x4_entity_speak_data_read_state_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_STATE, (out), (size))
-#define x4_entity_speak_data_read_voice_handle(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_VOICE_HANDLE), (out), (size)))
-#define x4_entity_speak_data_read_voice_handle_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_VOICE_HANDLE, (out), (size))
-#define x4_entity_speak_data_read_duration(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_DURATION), (out), (size)))
-#define x4_entity_speak_data_read_duration_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_DURATION, (out), (size))
-#define x4_entity_speak_data_read_line_start(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_LINE_START), (out), (size)))
-#define x4_entity_speak_data_read_line_start_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_LINE_START, (out), (size))
-#define x4_entity_speak_data_read_page(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_PAGE), (out), (size)))
-#define x4_entity_speak_data_read_page_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_PAGE, (out), (size))
-#define x4_entity_speak_data_read_line(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_LINE), (out), (size)))
-#define x4_entity_speak_data_read_line_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_LINE, (out), (size))
-#define x4_entity_speak_data_read_offset(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_OFFSET), (out), (size)))
-#define x4_entity_speak_data_read_offset_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_OFFSET, (out), (size))
-#define x4_entity_speak_data_read_lines(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_LINES), (out), (size)))
-#define x4_entity_speak_data_read_lines_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_LINES, (out), (size))
-#define x4_entity_speak_data_read_line_index(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_LINE_INDEX), (out), (size)))
-#define x4_entity_speak_data_read_line_index_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_LINE_INDEX, (out), (size))
-#define x4_entity_speak_data_read_variant(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_VARIANT), (out), (size)))
-#define x4_entity_speak_data_read_variant_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_VARIANT, (out), (size))
-#define x4_entity_speak_data_read_priority(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_PRIORITY), (out), (size)))
-#define x4_entity_speak_data_read_priority_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_PRIORITY, (out), (size))
-#define x4_entity_speak_data_read_npc_to_npc(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_NPC_TO_NPC), (out), (size)))
-#define x4_entity_speak_data_read_npc_to_npc_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_NPC_TO_NPC, (out), (size))
-#define x4_entity_speak_data_read_subtitle_waiting(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_SUBTITLE_WAITING), (out), (size)))
-#define x4_entity_speak_data_read_subtitle_waiting_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_SUBTITLE_WAITING, (out), (size))
-#define x4_entity_speak_data_read_subtitle_hidden(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_SUBTITLE_HIDDEN), (out), (size)))
-#define x4_entity_speak_data_read_subtitle_hidden_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_SUBTITLE_HIDDEN, (out), (size))
-#define x4_entity_speak_data_read_flags(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_FLAGS), (out), (size)))
-#define x4_entity_speak_data_read_flags_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_FLAGS, (out), (size))
 
 /* ---- npc_animation_state: sites, tables and accessors ---- */
 
@@ -44070,61 +44168,6 @@ static inline int x4_cutscene_descriptor_is_handle(x4_cutscene_descriptor handle
 #define x4_cutscene_descriptor_read_cutscene_id_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUTSCENE_DESCRIPTOR_CUTSCENE_ID, (out), (size))
 #define x4_cutscene_descriptor_read_notification_id(handle, out, size) ((void)sizeof(x4_cutscene_descriptor_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUTSCENE_DESCRIPTOR_NOTIFICATION_ID), (out), (size)))
 #define x4_cutscene_descriptor_read_notification_id_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUTSCENE_DESCRIPTOR_NOTIFICATION_ID, (out), (size))
-
-/* ---- cutscene_manager: sites, tables and accessors ---- */
-
-/* unverified: the frame update's call of the presentation for each cutscene (MFS_ENTER_SITE) */
-#define X4_RVA_CUTSCENE_MANAGER_FRAME_UPDATE_ENTER_SITE 0x10f1974u
-static const x4_site x4_site_cutscene_manager_frame_update_enter_site = {0x10f1974u, 0u, NULL, &x4_fn_cutscene_manager_frame_update, 0x10ea140u, X4_SITE_CALL, 0x00};
-/* unverified: cmp [r15+0x4e9],0; je over the presentation's end (comment only) */
-#define X4_RVA_CUTSCENE_MANAGER_LIST_PASS_END_TEST_SITE 0x10f1bf2u
-static const x4_site x4_site_cutscene_manager_list_pass_end_test_site = {0x10f1bf2u, 0u, NULL, &x4_fn_cutscene_manager_list_pass, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: mov edx,2: the end's first instruction (MFS_LEAVE_SITE) */
-#define X4_RVA_CUTSCENE_MANAGER_LIST_PASS_LEAVE_SITE 0x10f1c00u
-static const x4_site x4_site_cutscene_manager_list_pass_leave_site = {0x10f1c00u, 0u, NULL, &x4_fn_cutscene_manager_list_pass, 0x0u, X4_SITE_OTHER, 0x00};
-/* checked: resume after the leave site (MFS_LEAVE_RESUME) */
-#define X4_RVA_CUTSCENE_MANAGER_LIST_PASS_LEAVE_RESUME 0x10f1c05u
-static const x4_site x4_site_cutscene_manager_list_pass_leave_resume = {0x10f1c05u, 0u, NULL, &x4_fn_cutscene_manager_list_pass, 0x6cf1560u, X4_SITE_LOAD, 0x0d};
-/* unverified: mov [r15+0x450],rdi: the end's last instruction (MFS_DONE_SITE) */
-#define X4_RVA_CUTSCENE_MANAGER_LIST_PASS_DONE_SITE 0x10f1d98u
-static const x4_site x4_site_cutscene_manager_list_pass_done_site = {0x10f1d98u, 0u, NULL, &x4_fn_cutscene_manager_list_pass, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: resume after the done site; also the je target past the end (MFS_DONE_RESUME) */
-#define X4_RVA_CUTSCENE_MANAGER_LIST_PASS_DONE_RESUME 0x10f1d9fu
-static const x4_site x4_site_cutscene_manager_list_pass_done_resume = {0x10f1d9fu, 0u, NULL, &x4_fn_cutscene_manager_list_pass, 0x0u, X4_SITE_OTHER, 0x00};
-static inline x4_cutscene_manager x4_cutscene_manager_none(void) {
-    x4_cutscene_manager none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_cutscene_manager x4_cutscene_manager_from_raw(uintptr_t raw) {
-    x4_cutscene_manager handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_cutscene_manager x4_cutscene_manager_from_pointer(const void *pointer) {
-    x4_cutscene_manager handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_cutscene_manager_pointer(x4_cutscene_manager cutscene_manager) {
-    return (void *)cutscene_manager.raw;
-}
-static inline int x4_cutscene_manager_is_handle(x4_cutscene_manager handle) {
-    return handle.raw != 0;
-}
-#define x4_cutscene_manager_read_cutscenes(handle, out, size) ((void)sizeof(x4_cutscene_manager_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUTSCENE_MANAGER_CUTSCENES), (out), (size)))
-#define x4_cutscene_manager_read_cutscenes_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUTSCENE_MANAGER_CUTSCENES, (out), (size))
-#define x4_cutscene_manager_read_cinematic_list(handle, out, size) ((void)sizeof(x4_cutscene_manager_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUTSCENE_MANAGER_CINEMATIC_LIST), (out), (size)))
-#define x4_cutscene_manager_read_cinematic_list_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUTSCENE_MANAGER_CINEMATIC_LIST, (out), (size))
-#define x4_cutscene_manager_read_on(handle, out, size) ((void)sizeof(x4_cutscene_manager_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUTSCENE_MANAGER_ON), (out), (size)))
-#define x4_cutscene_manager_read_on_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUTSCENE_MANAGER_ON, (out), (size))
-#define x4_cutscene_manager_read_notification_cutscene(handle, out, size) ((void)sizeof(x4_cutscene_manager_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUTSCENE_MANAGER_NOTIFICATION_CUTSCENE), (out), (size)))
-#define x4_cutscene_manager_read_notification_cutscene_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUTSCENE_MANAGER_NOTIFICATION_CUTSCENE, (out), (size))
-#define x4_cutscene_manager_read_camera(handle, out, size) ((void)sizeof(x4_cutscene_manager_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUTSCENE_MANAGER_CAMERA), (out), (size)))
-#define x4_cutscene_manager_read_camera_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUTSCENE_MANAGER_CAMERA, (out), (size))
-#define x4_cutscene_manager_read_shot_environment_camera(handle, out, size) ((void)sizeof(x4_cutscene_manager_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUTSCENE_MANAGER_SHOT_ENVIRONMENT_CAMERA), (out), (size)))
-#define x4_cutscene_manager_read_shot_environment_camera_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUTSCENE_MANAGER_SHOT_ENVIRONMENT_CAMERA, (out), (size))
-#define x4_cutscene_manager_read_mode(handle, out, size) ((void)sizeof(x4_cutscene_manager_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUTSCENE_MANAGER_MODE), (out), (size)))
-#define x4_cutscene_manager_read_mode_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUTSCENE_MANAGER_MODE, (out), (size))
 
 /* ---- cutscene_ready_event: sites, tables and accessors ---- */
 

@@ -3,6 +3,7 @@
  * Turn on: native_gate_local_audio (on in every session).
  * History: docs/native/history/local_audio.md */
 
+#ifndef X4MP_RUST_LOCAL_AUDIO /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (all from tools/dev/native_gate_probe.lua).
  *   lua_local_audio(1)          music and the collect sound of this client's own player; 1 armed
  *   lua_local_audio_status()    the LOCAL_AUDIO row */
@@ -25,3 +26,9 @@ static int lua_local_audio_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/ui/local_audio/rust_check.h"
+#endif
+#else
+#include "presentation/ui/local_audio/rust_lua.h"
+#endif

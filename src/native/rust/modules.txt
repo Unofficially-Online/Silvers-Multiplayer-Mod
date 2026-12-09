@@ -66,3 +66,16 @@ players/player_colours c
 players/camera/fpc_base c
 presentation/render/head_own c
 presentation/render/own_predict c
+presentation/ui/own_predict_hud c
+presentation/ui/hud_events c
+presentation/ui/speech_local c
+presentation/ui/map_specs c
+presentation/ui/menus/md_fullscreen c
+presentation/ui/menus/md_media c
+presentation/ui/menus/md_presentation c
+presentation/ui/local_audio c
+presentation/ui/scan_mode c
+presentation/ui/hud_weapons c
+presentation/ui/input_feedback c
+presentation/ui/ship_sound c
+presentation/render/anim_listeners c

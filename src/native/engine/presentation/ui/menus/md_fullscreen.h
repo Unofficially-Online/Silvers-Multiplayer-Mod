@@ -6,6 +6,7 @@
  * Limits: a joiner during a scene presents it (the join package carries no owner).
  * History: docs/native/history/md_fullscreen.md */
 
+#ifndef X4MP_RUST_MD_FULLSCREEN /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * md_media.h's action hook notes the slot whose cue made each full-screen cutscene. On another slot's client
  * the manager's call of the presentation comes here and X4's presentation does not run. The shots' cameras
@@ -32,14 +33,19 @@
  * No stop reason: pins that do not hold refuse the arm, and X4 keeps its own way. */
 
 /* Parts, in include order (each needs only the ones above it):
- *   presentation/ui/menus/md_fullscreen/sites.h     X4's code, offsets and our stubs' bytes; the state
+ *   presentation/ui/menus/md_fullscreen/types.h     X4's code, offsets and our stubs' bytes, the entry type
+ *   presentation/ui/menus/md_fullscreen/sites.h     the state
  *   presentation/ui/menus/md_fullscreen/table.h     the scene table, the owner from the action
  *   presentation/ui/menus/md_fullscreen/hide.h      another slot's scene: its cameras, end and listener
  *   presentation/ui/menus/md_fullscreen/keys.h      the scene's keys through the stock record
  *   presentation/ui/menus/md_fullscreen/install.h   arm, install, the frame, restore, the status row */
 
+#include "presentation/ui/menus/md_fullscreen/types.h"
 #include "presentation/ui/menus/md_fullscreen/sites.h"
 #include "presentation/ui/menus/md_fullscreen/table.h"
 #include "presentation/ui/menus/md_fullscreen/hide.h"
 #include "presentation/ui/menus/md_fullscreen/keys.h"
 #include "presentation/ui/menus/md_fullscreen/install.h"
+#else
+#include "presentation/ui/menus/md_fullscreen/rust.h"
+#endif

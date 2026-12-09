@@ -1,0 +1,15 @@
+# Facts of the ui-b lane (presentation/ui frames, map, tint; presentation/render): each with what X4's own code does
+# there; proposed until a blind reading finds it right at a use (RESHAPE\FACTS-SELF-SERVICE.md).
+
+class entity_speak_data
+const subtitle_hidden_ignored_state  0x4  status=proposed  -- the speak state X4's subtitle picker 0x563bb0 takes even with the hidden byte (+0x61) set
+
+class component
+const cache_spec_flags_parent_and_pose  0x9  status=proposed  -- the flags (cached parent + pose) X4's map behaviours pass to AddCacheSpecification 0x3d5180 with truncation class 0x49
+
+class cutscene_manager
+field finished  0x50  status=proposed  -- the manager's cutscenes that end in its next list pass (a sentinel pointer, as the list at +0x30)
+
+class activity_entry
+field priority  0x0  status=proposed  -- int: an activity tree entry's priority; the camera's recompute takes the highest entry
+field on  0x4  status=proposed  -- byte: the camera draws while its highest-priority entry's byte is set

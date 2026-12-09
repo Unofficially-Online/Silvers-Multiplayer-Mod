@@ -268,6 +268,15 @@ crate::handle!(
     ThreadBlock
 );
 crate::handle!(
+    EntitySpeakData
+);
+crate::handle!(
+    CutsceneManager
+);
+crate::handle!(
+    ActivityEntry
+);
+crate::handle!(
     /// a 0x28-byte loadout candidate (GenerateLoadout 0x505fb0)
     EquipmentCandidate
 );
@@ -830,9 +839,6 @@ crate::handle!(
 );
 crate::handle!(
     CrewTransferInfo2
-);
-crate::handle!(
-    EntitySpeakData
 );
 crate::handle!(
     NpcAnimationState
@@ -2449,9 +2455,6 @@ crate::handle!(
     CutsceneDescriptor
 );
 crate::handle!(
-    CutsceneManager
-);
-crate::handle!(
     CutsceneReadyEvent
 );
 crate::handle!(
@@ -3390,6 +3393,8 @@ pub mod component {
         pub const CLASS_POSITIONAL: u32 = 0x4d;
         /// unverified: the stored hull value the census and WORLD_HEALTH read (8 bytes)
         pub const HULL: usize = 0x280;
+        /// unverified: the flags (cached parent + pose) X4's map behaviours pass to AddCacheSpecification 0x3d5180 with truncation class 0x49
+        pub const CACHE_SPEC_FLAGS_PARENT_AND_POSE: u32 = 0x9;
         /// unverified: the view cache index is 0 or 1 (two banks)
         pub const VIEW_CACHE_BANKS: u32 = 0x1;
         /// unverified: Kill reason after a non-ricochet hit
@@ -13539,6 +13544,382 @@ pub mod thread_block {
     }
 }
 
+pub mod entity_speak_data {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// evidenced: speak state 3: waiting for the sound's length
+    pub const STATE_WAITING_FOR_AUDIO: u32 = 0x3;
+    /// audited: a voiced line still playing
+    pub const STATE_VOICED_LINE_PLAYING: u32 = 0x5;
+    /// checked: the speaking entity's runtime ID
+    pub const ENTITY_ID: usize = 0x8;
+    /// audited: the speak data's state (also lines 258, 351, 439)
+    pub const STATE: usize = 0x10;
+    /// audited: the voice sound's handle; 0 for a text line (also comment line 178, line 656)
+    pub const VOICE_HANDLE: usize = 0x14;
+    /// audited: line duration (double), the store the stub repeats
+    pub const DURATION: usize = 0x18;
+    /// audited: the line's start on the unpaused clock (also lines 613, 656, 668)
+    pub const LINE_START: usize = 0x20;
+    /// audited: text page of the line (u32)
+    pub const PAGE: usize = 0x28;
+    /// audited: text line id (u32)
+    pub const LINE: usize = 0x2c;
+    /// checked: the line's offset (rows only)
+    pub const OFFSET: usize = 0x30;
+    /// checked: the line vector {begin, end} (+0x40 its end; also line 615)
+    pub const LINES: usize = 0x38;
+    /// checked: the index of the line in progress (also line 613)
+    pub const LINE_INDEX: usize = 0x50;
+    /// checked: the line's priority (also lines 413, 487, 531)
+    pub const PRIORITY: usize = 0x58;
+    /// checked: byte the picker's second choice requires clear
+    pub const SUBTITLE_WAITING: usize = 0x60;
+    /// audited: three flag bytes (timer, interruption)
+    pub const FLAGS: usize = 0x90;
+    pub mod function {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// audited: first 0x150 bytes of the ticker (up to the deadline word)
+        pub const TICK_HEAD: Function =
+            Function::new(0x563d30, 0x150, c"ed172734d9e208e4362f3ace721a011af63837b3c9a5ee6e34090fd2994b663c", c"entity_speak_data.tick_head");
+        /// evidenced: U::EntitySpeakData::SpeakNextLine(this): starts the voice; pinned head, 0x40 bytes (also comment lines 5, 31, 107)
+        pub const SPEAK_NEXT_LINE: Function =
+            Function::new(0x561330, 0x0, c"", c"entity_speak_data.speak_next_line");
+        /// evidenced: U::EntitySpeakData::OnSpeakFinished(this, interrupted); entry hooked (rows only) (also comment line 595)
+        pub const ON_SPEAK_FINISHED: Function =
+            Function::new(0x562590, 0x0, c"", c"entity_speak_data.on_speak_finished");
+    }
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: the speak data set's header (its end) (also comment lines 179, 394)
+        pub const SET: Global = Global { rva: 0x2f57660 };
+        /// checked: pointer to the speak data set's first node
+        pub const SET_FIRST: Global = Global { rva: 0x2f57680 };
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: the speak state X4's subtitle picker 0x563bb0 takes even with the hidden byte (+0x61) set
+        pub const SUBTITLE_HIDDEN_IGNORED_STATE: u32 = 0x4;
+        /// unverified: offset of the jmp inside the patched word (unwind entry NPC_READY_WORD+7)
+        pub const TICK_STORE_DURATION_SITE_SIZE: u32 = 0x7;
+        /// unverified: the line's variant (rows only)
+        pub const VARIANT: usize = 0x54;
+        /// unverified: byte: a line between two NPCs (also lines 393, 439)
+        pub const NPC_TO_NPC: usize = 0x5e;
+        /// unverified: byte the picker skips unless state 4 (also comment line 185)
+        pub const SUBTITLE_HIDDEN: usize = 0x61;
+        /// unverified: bit mask of states the picker leaves out: 0, 2, 6, 7
+        pub const SUBTITLE_SKIPPED_STATES: u32 = 0xc5;
+        /// unverified: pinned block length
+        pub const SPEAK_NEXT_LINE_BLOCK_SIZE: u32 = 0x6c6;
+        /// unverified: the je that starts the voice sound; speak_timer's second site, two nops when muted (comment only)
+        pub const SPEAK_NEXT_LINE_VOICE_BRANCH_SITE: u32 = 0x56163b;
+        /// unverified: the request's refusal path (comment only)
+        pub const REQUEST_REFUSED_SITE: u32 = 0x561e87;
+        /// unverified: the request's first walk; pinned, 0x73 bytes (also comment line 487)
+        pub const REQUEST_FIRST_WALK_BLOCK: u32 = 0x561fcd;
+        /// unverified: X4's jl 0x561e87 after its priority compare; the stub jumps back there
+        pub const REQUEST_FIRST_WALK_COMPARE_SITE: u32 = 0x562032;
+        /// unverified: the walk's in-order step; the stub's skip target
+        pub const REQUEST_FIRST_WALK_NEXT_SITE: u32 = 0x562040;
+        /// unverified: the cut walk's empty test and acceptance; pinned, 0x79 bytes
+        pub const REQUEST_CUT_WALK_BLOCK: u32 = 0x562098;
+        /// unverified: X4's acceptance in the cut walk, to 0x5620d9 (comment only; also line 437)
+        pub const REQUEST_CUT_ACCEPT_SITE: u32 = 0x5620a1;
+        /// unverified: the walk's climb, the loop's end and the call; pinned, 0x31 bytes (with X4's call bytes)
+        pub const REQUEST_CUT_NEXT_BLOCK: u32 = 0x5621e6;
+        /// unverified: where the stub jumps back after the original store
+        pub const TICK_STORE_DURATION_CONTINUE: u32 = 0x563fbc;
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: interruptions of a line (InterruptSpeakAction and friends) (comment only)
+            pub const INTERRUPT: Function =
+                Function::new(0x55c9d0, 0x0, c"", c"entity_speak_data.interrupt");
+            /// unverified: U::EntitySpeakData::Speak: queues or starts a speech request
+            pub const SPEAK: Function =
+                Function::new(0x561a10, 0x0, c"", c"entity_speak_data.speak");
+            /// unverified: (speak data, priority): ends its line unless its priority is above (state 8); pinned, 0x4e bytes
+            pub const CUT: Function =
+                Function::new(0x562ba0, 0x0, c"", c"entity_speak_data.cut");
+            /// unverified: the subtitle update that calls the picker (comment only)
+            pub const UPDATE_SUBTITLE: Function =
+                Function::new(0x563a10, 0x0, c"", c"entity_speak_data.update_subtitle");
+            /// unverified: inserts a speak data into the set of text lines (comment only)
+            pub const SET_INSERT: Function =
+                Function::new(0x5b65f0, 0x0, c"", c"entity_speak_data.set_insert");
+        }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: SpeakNextLine body from +0x10, 0x6c6 bytes, sites reset before hashing
+            pub const SPEAK_NEXT_LINE_BLOCK: Function =
+                Function::new(0x561340, 0x6c6, c"8c135b9a88e8627b0735963bead8048abf0b530deff6c98621d04367a2a9d478", c"entity_speak_data.speak_next_line_block");
+            /// unverified: OnSpeakFinished from +0x10 (after the entry patch), 0x523 bytes
+            pub const ON_SPEAK_FINISHED_BODY: Function =
+                Function::new(0x5625a0, 0x523, c"2d2a5cc8133bdd0e89c19a847d072d1b1894dddc66493137a82c18faaffa2c7a", c"entity_speak_data.on_speak_finished_body");
+            /// unverified: ticker 0x563e90..+0x120 (between the deadline and ready words)
+            pub const TICK_MIDDLE: Function =
+                Function::new(0x563e90, 0x120, c"6f0439b83aa9f3e49fb13aa9f9d95a8addcbe2da5e5abec96cb851fe4b67e9bb", c"entity_speak_data.tick_middle");
+            /// unverified: ticker 0x563fc0..+0x383 (after the ready word)
+            pub const TICK_TAIL: Function =
+                Function::new(0x563fc0, 0x383, c"b1adad699b2f404f4143a80a1c78c96a20767d62515294a19861fc8e2c3dae79", c"entity_speak_data.tick_tail");
+        }
+        pub mod site {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: SpeakNextLine reads the unpaused clock as the line's start (pinned movsd, rip displacement)
+            pub const SPEAK_NEXT_LINE_CLOCK_READ_SITE: Site = Site::new(
+                0x561392,
+                &[],
+                Some(&crate::generated::entity_speak_data::function::SPEAK_NEXT_LINE),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: je rel8 past the voice sound start (+0x30b); speech_local patches it to two nops
+            pub const SPEAK_NEXT_LINE_MUTE_SITE: Site = Site::new(
+                0x56163b,
+                &[],
+                Some(&crate::generated::entity_speak_data::function::SPEAK_NEXT_LINE),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: jne rel8 to the sound path in SpeakNextLine (+0x49d); patched to two nops
+            pub const SPEAK_NEXT_LINE_SOUND_PATH_SITE: Site = Site::new(
+                0x5617cd,
+                &[],
+                Some(&crate::generated::entity_speak_data::function::SPEAK_NEXT_LINE),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: 5-byte jmp at the entry to thunk 1216; original bytes in thunk_emit.h
+            pub const SPEECH_REQUEST_ENTRY_SITE: Site = Site::new(
+                0x561a10,
+                &[],
+                Some(&crate::generated::entity_speak_data::proposed::function::SPEAK),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: cmp r10d,7 / je 0x562040 (5 bytes); becomes a jmp to the stub
+            pub const REQUEST_FIRST_WALK_TEST_SITE: Site = Site::new(
+                0x562028,
+                &[],
+                None,
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: the request's call of 0x562ba0 for the line its walk met; re-pointed
+            pub const REQUEST_CUT_CALL_SITE: Site = Site::new(
+                0x562212,
+                &[],
+                None,
+                0x562ba0,
+                SiteKind::Call,
+                0x00,
+            );
+            /// unverified: a call of SpeakNextLine in the request; re-pointed
+            pub const REQUEST_SPEAK_NEXT_LINE_CALL_SITE: Site = Site::new(
+                0x562575,
+                &[],
+                None,
+                0x561330,
+                SiteKind::Call,
+                0x00,
+            );
+            /// unverified: a call of SpeakNextLine in OnSpeakFinished; re-pointed
+            pub const ON_SPEAK_FINISHED_SPEAK_NEXT_LINE_CALL_SITE: Site = Site::new(
+                0x5628cb,
+                &[],
+                Some(&crate::generated::entity_speak_data::function::ON_SPEAK_FINISHED),
+                0x561330,
+                SiteKind::Call,
+                0x00,
+            );
+            /// unverified: 16 bytes in the speech ticker (+0x150); jmp at +5 and 3 nops over cmp dword [r10+0x128],0xb
+            pub const TICK_AUDIO_FINISHED_SITE: Site = Site::new(
+                0x563e80,
+                &[],
+                Some(&crate::generated::entity_speak_data::function::TICK_HEAD),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: 16 bytes in the speech ticker (+0x280); jmp at +7 over movsd [rdi+0x18],xmm1
+            pub const TICK_STORE_DURATION_SITE: Site = Site::new(
+                0x563fb0,
+                &[],
+                Some(&crate::generated::entity_speak_data::function::TICK_HEAD),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: the 0.05 s speech ticker reads the clock to end a line (pinned movsd)
+            pub const TICK_CLOCK_READ_SITE: Site = Site::new(
+                0x5640d4,
+                &[],
+                Some(&crate::generated::entity_speak_data::function::TICK_HEAD),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: a call of SpeakNextLine in the 0.05 s ticker 0x563d30; re-pointed
+            pub const TICK_SPEAK_NEXT_LINE_CALL_SITE: Site = Site::new(
+                0x564108,
+                &[],
+                Some(&crate::generated::entity_speak_data::function::TICK_HEAD),
+                0x561330,
+                SiteKind::Call,
+                0x00,
+            );
+        }
+        pub mod rva {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: picks the HUD's subtitle line from the set of text lines; replaced whole; pinned, 0xb0 bytes (also comment line 179)
+            pub const PICK_SUBTITLE: u32 = 0x563bb0;
+        }
+    }
+}
+
+pub mod cutscene_manager {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// checked: the manager's cutscene list (MFS_LIST; same as md_media)
+    pub const CUTSCENES: usize = 0x30;
+    /// checked: the cinematic cutscenes' list (comment only)
+    pub const CINEMATIC_LIST: usize = 0x40;
+    /// checked: byte: the manager runs (line 218)
+    pub const ON: usize = 0xa0;
+    /// checked: the current notification cutscene pointer; read by X4's request to speak (lines 226, 234, 240, 438, 445)
+    pub const NOTIFICATION_CUTSCENE: usize = 0xa8;
+    /// audited: the manager's camera; on a stand-in manager the stand-in camera
+    pub const CAMERA: usize = 0xb0;
+    /// checked: the shot's environment camera (comment only)
+    pub const SHOT_ENVIRONMENT_CAMERA: usize = 0xb8;
+    /// checked: a mode word passed to the start (line 238)
+    pub const MODE: usize = 0xc0;
+    pub mod site {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: resume after the leave site (MFS_LEAVE_RESUME)
+        pub const LIST_PASS_LEAVE_RESUME: Site = Site::new(
+            0x10f1c05,
+            &[],
+            Some(&crate::generated::cutscene_manager::proposed::function::LIST_PASS),
+            0x6cf1560,
+            SiteKind::Load,
+            0x0d,
+        );
+    }
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// audited: the cutscene manager's pointer (CR_MANAGER)
+        pub const INSTANCE: Global = Global { rva: 0x3d19900 };
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: the manager's cutscenes that end in its next list pass (a sentinel pointer, as the list at +0x30)
+        pub const FINISHED: usize = 0x50;
+        /// unverified: mov rcx,r15: r15 holds the cutscene in the pass (mfs_leave_load bytes)
+        pub const LIST_PASS_CUTSCENE_REGISTER: u32 = 0x10f1c00;
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: pin of the manager's frame update (reads the list at +0x30)
+            pub const FRAME_UPDATE: Function =
+                Function::new(0x10f1930, 0x11b, c"7ccdec616bd2aa0b537f47f7cc7c208573da921a22a967f6b09e6f2d9c6d8b10", c"cutscene_manager.frame_update");
+            /// unverified: the manager's start (MDV_START); pinned, 0x1ed bytes
+            pub const START: Function =
+                Function::new(0x10f1310, 0x0, c"", c"cutscene_manager.start");
+            /// unverified: the manager's stop by cutscene ID, reason 1 (MDV_STOP); pinned, 0xbd bytes
+            pub const STOP_BY_ID: Function =
+                Function::new(0x10f1630, 0x0, c"", c"cutscene_manager.stop_by_id");
+            /// unverified: stop the abortable cinematic ones (MFS_STOP_CINEMATIC); pinned, 0x10b bytes
+            pub const STOP_CINEMATIC: Function =
+                Function::new(0x10f16f0, 0x0, c"", c"cutscene_manager.stop_cinematic");
+            /// unverified: stop the first abortable cutscene of the list (MFS_STOP_FIRST); pinned, 0xb1 bytes
+            pub const STOP_FIRST_ABORTABLE: Function =
+                Function::new(0x10f1800, 0x0, c"", c"cutscene_manager.stop_first_abortable");
+            /// unverified: a list's pass: ends a stopped cutscene, the presentation's end inside (MFS_PASS); pinned, 0x6ae bytes
+            pub const LIST_PASS: Function =
+                Function::new(0x10f1a50, 0x0, c"", c"cutscene_manager.list_pass");
+            /// unverified: the cutscene's keys' handler (id) (MFS_KEY); pinned, 0x54e bytes with its two jump tables
+            pub const KEY_HANDLER: Function =
+                Function::new(0x10f2180, 0x0, c"", c"cutscene_manager.key_handler");
+        }
+        pub mod site {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the frame update's call of the presentation for each cutscene (MFS_ENTER_SITE)
+            pub const FRAME_UPDATE_ENTER_SITE: Site = Site::new(
+                0x10f1974,
+                &[],
+                Some(&crate::generated::cutscene_manager::proposed::function::FRAME_UPDATE),
+                0x10ea140,
+                SiteKind::Call,
+                0x00,
+            );
+            /// unverified: cmp [r15+0x4e9],0; je over the presentation's end (comment only)
+            pub const LIST_PASS_END_TEST_SITE: Site = Site::new(
+                0x10f1bf2,
+                &[],
+                Some(&crate::generated::cutscene_manager::proposed::function::LIST_PASS),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: mov edx,2: the end's first instruction (MFS_LEAVE_SITE)
+            pub const LIST_PASS_LEAVE_SITE: Site = Site::new(
+                0x10f1c00,
+                &[],
+                Some(&crate::generated::cutscene_manager::proposed::function::LIST_PASS),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: mov [r15+0x450],rdi: the end's last instruction (MFS_DONE_SITE)
+            pub const LIST_PASS_DONE_SITE: Site = Site::new(
+                0x10f1d98,
+                &[],
+                Some(&crate::generated::cutscene_manager::proposed::function::LIST_PASS),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: resume after the done site; also the je target past the end (MFS_DONE_RESUME)
+            pub const LIST_PASS_DONE_RESUME: Site = Site::new(
+                0x10f1d9f,
+                &[],
+                Some(&crate::generated::cutscene_manager::proposed::function::LIST_PASS),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+        }
+        pub mod rva {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the camera of the first cutscene with a letterbox or cinematic mode (MFS_SELECT); pinned, 0x64 bytes
+            pub const SOUND_CAMERA: u32 = 0x10f2110;
+        }
+    }
+}
+
+pub mod activity_entry {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: int: an activity tree entry's priority; the camera's recompute takes the highest entry
+        pub const PRIORITY: usize = 0x0;
+        /// unverified: byte: the camera draws while its highest-priority entry's byte is set
+        pub const ON: usize = 0x4;
+    }
+}
+
 /// a 0x28-byte loadout candidate (GenerateLoadout 0x505fb0)
 pub mod equipment_candidate {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
@@ -21570,244 +21951,6 @@ pub mod crew_transfer_info2 {
         use super::*;
         /// unverified: CrewTransferInfo2 entry (static assert); the info is 48 bytes
         pub const UI_CREW_TRANSFER_ENTRY_SIZE: u32 = 0x20;
-    }
-}
-
-pub mod entity_speak_data {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// evidenced: speak state 3: waiting for the sound's length
-    pub const STATE_WAITING_FOR_AUDIO: u32 = 0x3;
-    /// audited: a voiced line still playing
-    pub const STATE_VOICED_LINE_PLAYING: u32 = 0x5;
-    /// checked: the speaking entity's runtime ID
-    pub const ENTITY_ID: usize = 0x8;
-    /// audited: the speak data's state (also lines 258, 351, 439)
-    pub const STATE: usize = 0x10;
-    /// audited: the voice sound's handle; 0 for a text line (also comment line 178, line 656)
-    pub const VOICE_HANDLE: usize = 0x14;
-    /// audited: line duration (double), the store the stub repeats
-    pub const DURATION: usize = 0x18;
-    /// audited: the line's start on the unpaused clock (also lines 613, 656, 668)
-    pub const LINE_START: usize = 0x20;
-    /// audited: text page of the line (u32)
-    pub const PAGE: usize = 0x28;
-    /// audited: text line id (u32)
-    pub const LINE: usize = 0x2c;
-    /// checked: the line's offset (rows only)
-    pub const OFFSET: usize = 0x30;
-    /// checked: the line vector {begin, end} (+0x40 its end; also line 615)
-    pub const LINES: usize = 0x38;
-    /// checked: the index of the line in progress (also line 613)
-    pub const LINE_INDEX: usize = 0x50;
-    /// checked: the line's priority (also lines 413, 487, 531)
-    pub const PRIORITY: usize = 0x58;
-    /// checked: byte the picker's second choice requires clear
-    pub const SUBTITLE_WAITING: usize = 0x60;
-    /// audited: three flag bytes (timer, interruption)
-    pub const FLAGS: usize = 0x90;
-    pub mod function {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// audited: first 0x150 bytes of the ticker (up to the deadline word)
-        pub const TICK_HEAD: Function =
-            Function::new(0x563d30, 0x150, c"ed172734d9e208e4362f3ace721a011af63837b3c9a5ee6e34090fd2994b663c", c"entity_speak_data.tick_head");
-        /// evidenced: U::EntitySpeakData::SpeakNextLine(this): starts the voice; pinned head, 0x40 bytes (also comment lines 5, 31, 107)
-        pub const SPEAK_NEXT_LINE: Function =
-            Function::new(0x561330, 0x0, c"", c"entity_speak_data.speak_next_line");
-        /// evidenced: U::EntitySpeakData::OnSpeakFinished(this, interrupted); entry hooked (rows only) (also comment line 595)
-        pub const ON_SPEAK_FINISHED: Function =
-            Function::new(0x562590, 0x0, c"", c"entity_speak_data.on_speak_finished");
-    }
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: the speak data set's header (its end) (also comment lines 179, 394)
-        pub const SET: Global = Global { rva: 0x2f57660 };
-        /// checked: pointer to the speak data set's first node
-        pub const SET_FIRST: Global = Global { rva: 0x2f57680 };
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: offset of the jmp inside the patched word (unwind entry NPC_READY_WORD+7)
-        pub const TICK_STORE_DURATION_SITE_SIZE: u32 = 0x7;
-        /// unverified: the line's variant (rows only)
-        pub const VARIANT: usize = 0x54;
-        /// unverified: byte: a line between two NPCs (also lines 393, 439)
-        pub const NPC_TO_NPC: usize = 0x5e;
-        /// unverified: byte the picker skips unless state 4 (also comment line 185)
-        pub const SUBTITLE_HIDDEN: usize = 0x61;
-        /// unverified: bit mask of states the picker leaves out: 0, 2, 6, 7
-        pub const SUBTITLE_SKIPPED_STATES: u32 = 0xc5;
-        /// unverified: pinned block length
-        pub const SPEAK_NEXT_LINE_BLOCK_SIZE: u32 = 0x6c6;
-        /// unverified: the je that starts the voice sound; speak_timer's second site, two nops when muted (comment only)
-        pub const SPEAK_NEXT_LINE_VOICE_BRANCH_SITE: u32 = 0x56163b;
-        /// unverified: the request's refusal path (comment only)
-        pub const REQUEST_REFUSED_SITE: u32 = 0x561e87;
-        /// unverified: the request's first walk; pinned, 0x73 bytes (also comment line 487)
-        pub const REQUEST_FIRST_WALK_BLOCK: u32 = 0x561fcd;
-        /// unverified: X4's jl 0x561e87 after its priority compare; the stub jumps back there
-        pub const REQUEST_FIRST_WALK_COMPARE_SITE: u32 = 0x562032;
-        /// unverified: the walk's in-order step; the stub's skip target
-        pub const REQUEST_FIRST_WALK_NEXT_SITE: u32 = 0x562040;
-        /// unverified: the cut walk's empty test and acceptance; pinned, 0x79 bytes
-        pub const REQUEST_CUT_WALK_BLOCK: u32 = 0x562098;
-        /// unverified: X4's acceptance in the cut walk, to 0x5620d9 (comment only; also line 437)
-        pub const REQUEST_CUT_ACCEPT_SITE: u32 = 0x5620a1;
-        /// unverified: the walk's climb, the loop's end and the call; pinned, 0x31 bytes (with X4's call bytes)
-        pub const REQUEST_CUT_NEXT_BLOCK: u32 = 0x5621e6;
-        /// unverified: where the stub jumps back after the original store
-        pub const TICK_STORE_DURATION_CONTINUE: u32 = 0x563fbc;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: interruptions of a line (InterruptSpeakAction and friends) (comment only)
-            pub const INTERRUPT: Function =
-                Function::new(0x55c9d0, 0x0, c"", c"entity_speak_data.interrupt");
-            /// unverified: U::EntitySpeakData::Speak: queues or starts a speech request
-            pub const SPEAK: Function =
-                Function::new(0x561a10, 0x0, c"", c"entity_speak_data.speak");
-            /// unverified: (speak data, priority): ends its line unless its priority is above (state 8); pinned, 0x4e bytes
-            pub const CUT: Function =
-                Function::new(0x562ba0, 0x0, c"", c"entity_speak_data.cut");
-            /// unverified: the subtitle update that calls the picker (comment only)
-            pub const UPDATE_SUBTITLE: Function =
-                Function::new(0x563a10, 0x0, c"", c"entity_speak_data.update_subtitle");
-            /// unverified: inserts a speak data into the set of text lines (comment only)
-            pub const SET_INSERT: Function =
-                Function::new(0x5b65f0, 0x0, c"", c"entity_speak_data.set_insert");
-        }
-        pub mod pin {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: SpeakNextLine body from +0x10, 0x6c6 bytes, sites reset before hashing
-            pub const SPEAK_NEXT_LINE_BLOCK: Function =
-                Function::new(0x561340, 0x6c6, c"8c135b9a88e8627b0735963bead8048abf0b530deff6c98621d04367a2a9d478", c"entity_speak_data.speak_next_line_block");
-            /// unverified: OnSpeakFinished from +0x10 (after the entry patch), 0x523 bytes
-            pub const ON_SPEAK_FINISHED_BODY: Function =
-                Function::new(0x5625a0, 0x523, c"2d2a5cc8133bdd0e89c19a847d072d1b1894dddc66493137a82c18faaffa2c7a", c"entity_speak_data.on_speak_finished_body");
-            /// unverified: ticker 0x563e90..+0x120 (between the deadline and ready words)
-            pub const TICK_MIDDLE: Function =
-                Function::new(0x563e90, 0x120, c"6f0439b83aa9f3e49fb13aa9f9d95a8addcbe2da5e5abec96cb851fe4b67e9bb", c"entity_speak_data.tick_middle");
-            /// unverified: ticker 0x563fc0..+0x383 (after the ready word)
-            pub const TICK_TAIL: Function =
-                Function::new(0x563fc0, 0x383, c"b1adad699b2f404f4143a80a1c78c96a20767d62515294a19861fc8e2c3dae79", c"entity_speak_data.tick_tail");
-        }
-        pub mod site {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: SpeakNextLine reads the unpaused clock as the line's start (pinned movsd, rip displacement)
-            pub const SPEAK_NEXT_LINE_CLOCK_READ_SITE: Site = Site::new(
-                0x561392,
-                &[],
-                Some(&crate::generated::entity_speak_data::function::SPEAK_NEXT_LINE),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: je rel8 past the voice sound start (+0x30b); speech_local patches it to two nops
-            pub const SPEAK_NEXT_LINE_MUTE_SITE: Site = Site::new(
-                0x56163b,
-                &[],
-                Some(&crate::generated::entity_speak_data::function::SPEAK_NEXT_LINE),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: jne rel8 to the sound path in SpeakNextLine (+0x49d); patched to two nops
-            pub const SPEAK_NEXT_LINE_SOUND_PATH_SITE: Site = Site::new(
-                0x5617cd,
-                &[],
-                Some(&crate::generated::entity_speak_data::function::SPEAK_NEXT_LINE),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: 5-byte jmp at the entry to thunk 1216; original bytes in thunk_emit.h
-            pub const SPEECH_REQUEST_ENTRY_SITE: Site = Site::new(
-                0x561a10,
-                &[],
-                Some(&crate::generated::entity_speak_data::proposed::function::SPEAK),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: cmp r10d,7 / je 0x562040 (5 bytes); becomes a jmp to the stub
-            pub const REQUEST_FIRST_WALK_TEST_SITE: Site = Site::new(
-                0x562028,
-                &[],
-                None,
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: the request's call of 0x562ba0 for the line its walk met; re-pointed
-            pub const REQUEST_CUT_CALL_SITE: Site = Site::new(
-                0x562212,
-                &[],
-                None,
-                0x562ba0,
-                SiteKind::Call,
-                0x00,
-            );
-            /// unverified: a call of SpeakNextLine in the request; re-pointed
-            pub const REQUEST_SPEAK_NEXT_LINE_CALL_SITE: Site = Site::new(
-                0x562575,
-                &[],
-                None,
-                0x561330,
-                SiteKind::Call,
-                0x00,
-            );
-            /// unverified: a call of SpeakNextLine in OnSpeakFinished; re-pointed
-            pub const ON_SPEAK_FINISHED_SPEAK_NEXT_LINE_CALL_SITE: Site = Site::new(
-                0x5628cb,
-                &[],
-                Some(&crate::generated::entity_speak_data::function::ON_SPEAK_FINISHED),
-                0x561330,
-                SiteKind::Call,
-                0x00,
-            );
-            /// unverified: 16 bytes in the speech ticker (+0x150); jmp at +5 and 3 nops over cmp dword [r10+0x128],0xb
-            pub const TICK_AUDIO_FINISHED_SITE: Site = Site::new(
-                0x563e80,
-                &[],
-                Some(&crate::generated::entity_speak_data::function::TICK_HEAD),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: 16 bytes in the speech ticker (+0x280); jmp at +7 over movsd [rdi+0x18],xmm1
-            pub const TICK_STORE_DURATION_SITE: Site = Site::new(
-                0x563fb0,
-                &[],
-                Some(&crate::generated::entity_speak_data::function::TICK_HEAD),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: the 0.05 s speech ticker reads the clock to end a line (pinned movsd)
-            pub const TICK_CLOCK_READ_SITE: Site = Site::new(
-                0x5640d4,
-                &[],
-                Some(&crate::generated::entity_speak_data::function::TICK_HEAD),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: a call of SpeakNextLine in the 0.05 s ticker 0x563d30; re-pointed
-            pub const TICK_SPEAK_NEXT_LINE_CALL_SITE: Site = Site::new(
-                0x564108,
-                &[],
-                Some(&crate::generated::entity_speak_data::function::TICK_HEAD),
-                0x561330,
-                SiteKind::Call,
-                0x00,
-            );
-        }
-        pub mod rva {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: picks the HUD's subtitle line from the set of text lines; replaced whole; pinned, 0xb0 bytes (also comment line 179)
-            pub const PICK_SUBTITLE: u32 = 0x563bb0;
-        }
     }
 }
 
@@ -42637,126 +42780,6 @@ pub mod cutscene_descriptor {
         pub const NOTIFICATION_ID: usize = 0xa4;
         /// unverified: size of a cutscene descriptor (comment only)
         pub const SIZE: u32 = 0xb0;
-    }
-}
-
-pub mod cutscene_manager {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// checked: the manager's cutscene list (MFS_LIST; same as md_media)
-    pub const CUTSCENES: usize = 0x30;
-    /// checked: the cinematic cutscenes' list (comment only)
-    pub const CINEMATIC_LIST: usize = 0x40;
-    /// checked: byte: the manager runs (line 218)
-    pub const ON: usize = 0xa0;
-    /// checked: the current notification cutscene pointer; read by X4's request to speak (lines 226, 234, 240, 438, 445)
-    pub const NOTIFICATION_CUTSCENE: usize = 0xa8;
-    /// audited: the manager's camera; on a stand-in manager the stand-in camera
-    pub const CAMERA: usize = 0xb0;
-    /// checked: the shot's environment camera (comment only)
-    pub const SHOT_ENVIRONMENT_CAMERA: usize = 0xb8;
-    /// checked: a mode word passed to the start (line 238)
-    pub const MODE: usize = 0xc0;
-    pub mod site {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: resume after the leave site (MFS_LEAVE_RESUME)
-        pub const LIST_PASS_LEAVE_RESUME: Site = Site::new(
-            0x10f1c05,
-            &[],
-            Some(&crate::generated::cutscene_manager::proposed::function::LIST_PASS),
-            0x6cf1560,
-            SiteKind::Load,
-            0x0d,
-        );
-    }
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// audited: the cutscene manager's pointer (CR_MANAGER)
-        pub const INSTANCE: Global = Global { rva: 0x3d19900 };
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: mov rcx,r15: r15 holds the cutscene in the pass (mfs_leave_load bytes)
-        pub const LIST_PASS_CUTSCENE_REGISTER: u32 = 0x10f1c00;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: pin of the manager's frame update (reads the list at +0x30)
-            pub const FRAME_UPDATE: Function =
-                Function::new(0x10f1930, 0x11b, c"7ccdec616bd2aa0b537f47f7cc7c208573da921a22a967f6b09e6f2d9c6d8b10", c"cutscene_manager.frame_update");
-            /// unverified: the manager's start (MDV_START); pinned, 0x1ed bytes
-            pub const START: Function =
-                Function::new(0x10f1310, 0x0, c"", c"cutscene_manager.start");
-            /// unverified: the manager's stop by cutscene ID, reason 1 (MDV_STOP); pinned, 0xbd bytes
-            pub const STOP_BY_ID: Function =
-                Function::new(0x10f1630, 0x0, c"", c"cutscene_manager.stop_by_id");
-            /// unverified: stop the abortable cinematic ones (MFS_STOP_CINEMATIC); pinned, 0x10b bytes
-            pub const STOP_CINEMATIC: Function =
-                Function::new(0x10f16f0, 0x0, c"", c"cutscene_manager.stop_cinematic");
-            /// unverified: stop the first abortable cutscene of the list (MFS_STOP_FIRST); pinned, 0xb1 bytes
-            pub const STOP_FIRST_ABORTABLE: Function =
-                Function::new(0x10f1800, 0x0, c"", c"cutscene_manager.stop_first_abortable");
-            /// unverified: a list's pass: ends a stopped cutscene, the presentation's end inside (MFS_PASS); pinned, 0x6ae bytes
-            pub const LIST_PASS: Function =
-                Function::new(0x10f1a50, 0x0, c"", c"cutscene_manager.list_pass");
-            /// unverified: the cutscene's keys' handler (id) (MFS_KEY); pinned, 0x54e bytes with its two jump tables
-            pub const KEY_HANDLER: Function =
-                Function::new(0x10f2180, 0x0, c"", c"cutscene_manager.key_handler");
-        }
-        pub mod site {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: the frame update's call of the presentation for each cutscene (MFS_ENTER_SITE)
-            pub const FRAME_UPDATE_ENTER_SITE: Site = Site::new(
-                0x10f1974,
-                &[],
-                Some(&crate::generated::cutscene_manager::proposed::function::FRAME_UPDATE),
-                0x10ea140,
-                SiteKind::Call,
-                0x00,
-            );
-            /// unverified: cmp [r15+0x4e9],0; je over the presentation's end (comment only)
-            pub const LIST_PASS_END_TEST_SITE: Site = Site::new(
-                0x10f1bf2,
-                &[],
-                Some(&crate::generated::cutscene_manager::proposed::function::LIST_PASS),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: mov edx,2: the end's first instruction (MFS_LEAVE_SITE)
-            pub const LIST_PASS_LEAVE_SITE: Site = Site::new(
-                0x10f1c00,
-                &[],
-                Some(&crate::generated::cutscene_manager::proposed::function::LIST_PASS),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: mov [r15+0x450],rdi: the end's last instruction (MFS_DONE_SITE)
-            pub const LIST_PASS_DONE_SITE: Site = Site::new(
-                0x10f1d98,
-                &[],
-                Some(&crate::generated::cutscene_manager::proposed::function::LIST_PASS),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: resume after the done site; also the je target past the end (MFS_DONE_RESUME)
-            pub const LIST_PASS_DONE_RESUME: Site = Site::new(
-                0x10f1d9f,
-                &[],
-                Some(&crate::generated::cutscene_manager::proposed::function::LIST_PASS),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-        }
-        pub mod rva {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: the camera of the first cutscene with a letterbox or cinematic mode (MFS_SELECT); pinned, 0x64 bytes
-            pub const SOUND_CAMERA: u32 = 0x10f2110;
-        }
     }
 }
 

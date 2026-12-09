@@ -62,82 +62,11 @@ static void spl_next(void *data) {
 /* ---- Where a line ends (rows only) ---- */
 
 /* OnSpeakFinished's entry jumps to spl_finish: a SPEECH_END row per call with its callers, then X4's own. */
-#define SPL_FINISH 0x562590u
-#define SPL_FINISH_STUB 0xac0u /* on the slots' near page (free from 0xac0 to 0xbff after the cut's) */
-#define SPL_FINISH_TRAMPOLINE 0xae0u
-typedef void (*spl_finish_fn)(void *, unsigned char);
-static const unsigned char spl_finish_head[5] = {0x48, 0x89, 0x5c, 0x24, 0x18}; /* mov [rsp+0x18],rbx */
 static unsigned char spl_finish_patched[5];
 static int spl_finish_installed;
 static spl_finish_fn spl_finish_original; /* tests: in place of the trampoline */
 static volatile LONG64 spl_finish_calls;
-static void spl_finish_row(void *data, unsigned char interrupted, uintptr_t caller) {
-    const unsigned at = spl_row(3, data, NULL, spl_speaker_owner(data), 0) % SPL_ROWS;
-    uint32_t index = 0;
-    uint64_t start = 0, duration = 0, clock = 0;
-    uintptr_t span[2] = {0, 0};
-    (void)read_local((unsigned char *)data + 0x50, &index, 4);
-    (void)read_local((unsigned char *)data + 0x20, &start, 8);
-    (void)read_local((unsigned char *)data + 0x18, &duration, 8);
-    (void)read_local(X4P(0x6b60e48u), &clock, 8);
-    if (read_local((unsigned char *)data + 0x38, span, sizeof(span)) && span[1] >= span[0]) {
-        spl_rows[at].count = (unsigned)((span[1] - span[0]) / 0x30);
-    }
-    const uintptr_t base = (uintptr_t)image;
-    spl_rows[at].first = caller >= base && caller < X4B(base, 0x6fa9000u) ? X4RB(base, caller) : caller;
-    spl_rows[at].result = interrupted;
-    spl_rows[at].line[0] = index;
-    spl_rows[at].chosen = clock;
-    spl_rows[at].start = start;
-    spl_rows[at].duration = duration;
-    /* X4's callers above the direct one: which interruption, which request, the ticker */
-    void *frames[SPL_CHAIN + 2];
-    const USHORT got = spl_finish_original ? 0 : unwind_capture(1, SPL_CHAIN + 2, frames, NULL);
-    for (unsigned i = 0, k = 0; i < got && k < SPL_CHAIN; i++) {
-        const uintptr_t f = (uintptr_t)frames[i];
-        if (f >= base && f < X4B(base, 0x6fa9000u)) {
-            spl_rows[at].chain[k++] = (uint32_t)(X4RB(base, f));
-        }
-    }
-}
-__attribute__((noinline)) static void spl_finish(void *data, unsigned char interrupted) {
-    const spl_finish_fn original = spl_finish_original
-                                           ? spl_finish_original
-                                           : (spl_finish_fn)(void *)(pslot_page + SPL_FINISH_TRAMPOLINE);
-    if (spl_armed && stats.active && data && GetCurrentThreadId() == ui_thread) {
-        InterlockedIncrement64(&spl_finish_calls);
-        spl_finish_row(data, interrupted, (uintptr_t)__builtin_return_address(0));
-    }
-    original(data, interrupted);
-}
-static void spl_finish_install(void) {
-    DWORD old, ignored;
-    if (spl_finish_installed || !pslot_page || memcmp(X4B(pnat_base, SPL_FINISH), spl_finish_head, 5)) {
-        return;
-    }
-    if (!VirtualProtect(pslot_page, PVIEW_PAGE, PAGE_READWRITE, &old)) {
-        return;
-    }
-    pview_abs_jump(pslot_page + SPL_FINISH_STUB, (void *)spl_finish);
-    memcpy(pslot_page + SPL_FINISH_TRAMPOLINE, spl_finish_head, 5);
-    pview_abs_jump(pslot_page + SPL_FINISH_TRAMPOLINE + 5, X4B(pnat_base, SPL_FINISH) + 5);
-    if (!VirtualProtect(pslot_page, PVIEW_PAGE, PAGE_EXECUTE_READ, &ignored)) {
-        return;
-    }
-    FlushInstructionCache(GetCurrentProcess(), pslot_page, PVIEW_PAGE);
-    const int32_t rel =
-            (int32_t)((intptr_t)(pslot_page + SPL_FINISH_STUB) - (intptr_t)(X4B(pnat_base, SPL_FINISH) + 5));
-    spl_finish_patched[0] = 0xe9;
-    memcpy(spl_finish_patched + 1, &rel, 4);
-    if (pview_cas(SPL_FINISH, spl_finish_head, spl_finish_patched, 5)) {
-        spl_finish_installed = 1;
-    }
-}
-static void spl_finish_restore(void) {
-    if (spl_finish_installed && pview_cas(SPL_FINISH, spl_finish_patched, spl_finish_head, 5)) {
-        spl_finish_installed = 0;
-    }
-}
+#include "presentation/ui/speech_local/c_kept.h" /* the near page's writes, the line end's entry */
 
 /* ---- Duration changes (rows only) ---- */
 
@@ -158,11 +87,7 @@ static void spl_change_row(unsigned kind, void *data, uint64_t old, uint64_t now
     spl_rows[at].start = start;
     spl_rows[at].duration = clock;
 }
-#define SPL_DURS 64u
-static struct {
-    const void *data;
-    uint64_t start, duration;
-} spl_durs[SPL_DURS];
+static spl_dur_entry spl_durs[SPL_DURS];
 static void spl_dur_scan(unsigned char *begin, unsigned char *end) {
     unsigned char *node = begin;
     for (unsigned guard = 0; node && node != end && guard < 4096u; guard++) {

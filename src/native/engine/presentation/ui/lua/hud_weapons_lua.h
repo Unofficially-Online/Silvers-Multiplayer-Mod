@@ -3,6 +3,7 @@
  * Turn on: native_gate_hud_weapons (on in every session).
  * History: docs/native/history/hud_weapons.md */
 
+#ifndef X4MP_RUST_HUD_WEAPONS /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (all from tools/dev/native_gate_probe.lua, UI thread).
  *   lua_hud_weapons()           the weapon panel's active weapons by X4's group rule for the player the HUD
  *                               presents; 1 armed
@@ -26,3 +27,9 @@ static int lua_hud_weapons_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/ui/hud_weapons/rust_check.h"
+#endif
+#else
+#include "presentation/ui/hud_weapons/rust_lua.h"
+#endif

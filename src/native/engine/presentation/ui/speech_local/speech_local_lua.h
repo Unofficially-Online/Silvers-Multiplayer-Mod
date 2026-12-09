@@ -3,6 +3,7 @@
  * Turn on: native_gate_speech_local (on in every session).
  * History: docs/native/history/speech_local.md */
 
+#ifndef X4MP_RUST_SPEECH_LOCAL /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (UI thread).
  *   lua_speech_local()            the probe, before the first tick, after the speak timer; 1 armed
  *   lua_speech_conv_note(id, k)   tools/dev/native_gate_ui_replay_core.lua: at the apply of slot k's
@@ -75,3 +76,9 @@ static int lua_speech_local_rows(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/ui/speech_local/rust_check.h"
+#endif
+#else
+#include "presentation/ui/speech_local/rust_lua.h"
+#endif

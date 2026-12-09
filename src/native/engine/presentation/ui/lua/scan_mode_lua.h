@@ -3,6 +3,7 @@
  * Turn on: native_gate_scan_mode (on in every session).
  * History: docs/native/history/scan_mode.md */
 
+#ifndef X4MP_RUST_SCAN_MODE /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (UI thread).
  *   lua_scan_mode(1)          the probe, after the stock slots and the UI replay; 1 armed
  *   lua_scan_mode_status()    the probe: the SCAN_MODE row
@@ -45,3 +46,9 @@ static int lua_scan_diag(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/ui/scan_mode/rust_check.h"
+#endif
+#else
+#include "presentation/ui/scan_mode/rust_lua.h"
+#endif

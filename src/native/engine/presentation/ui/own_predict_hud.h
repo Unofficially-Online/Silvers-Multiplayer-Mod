@@ -6,6 +6,7 @@
  * Limits: render-only frames run no UI step, so markers use the mean display offset of the last step.
  * History: docs/native/history/own_predict_hud.md */
 
+#ifndef X4MP_RUST_OWN_PREDICT_HUD /* the C module; Rust: src/native/rust/engine */
 /* Entry points (the Lua bindings are in presentation/render/own_predict/own_predict_lua.h).
  *   ophud_arm()              gate.own_predict_hud_arm: at arming (UI thread)
  *   ophud_ui_move(self)      called by X4: UI::CUIController::Move's entry, on a client with no presentation
@@ -23,7 +24,7 @@
 /* ---- State (UI thread) ---- */
 
 static int ophud_armed, ophud_open, ophud_presented, ophud_followed, ophud_ui_installed, ophud_restored;
-static int ophud_in_ui; /* inside a UI entry that closes the scope at its return */
+#include "presentation/ui/own_predict_hud/c_shared.h"
 static uint64_t ophud_enters, ophud_applied, ophud_nested, ophud_unbalanced, ophud_ui_calls, ophud_forced,
         ophud_outside;
 static const char *ophud_why = "-";
@@ -161,3 +162,9 @@ static int ophud_status(char *out, size_t cap) {
     status_fixed(&row, "offset", opred_hud_offset(), 3);
     return status_length(&row);
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/ui/own_predict_hud/rust_check.h"
+#endif
+#else
+#include "presentation/ui/own_predict_hud/rust.h"
+#endif

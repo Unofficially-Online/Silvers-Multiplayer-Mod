@@ -6,6 +6,7 @@
  * Limits: spoken lines and the target monitor's picture run everywhere (speech_local.h, md_media.h).
  * History: docs/native/history/md_presentation.md */
 
+#ifndef X4MP_RUST_MD_PRESENTATION /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * The 13 actions below are Scripts::*Action objects; MD's interpreter calls their vtable slot 3.
  * Each slot points at a wrapper. In an MD frame of a cue that slot k owns (mpp_show_slot), a client whose
@@ -31,30 +32,7 @@
 
 /* ---- X4 code this module needs ---- */
 
-typedef void (*mdp_fn)(void *, void *, void *);
-#define MDP_ACTIONS 13u
-#define MDP_SLOT 0x18u /* vtable slot 3: the action's execute */
-static const struct {
-    const char *name;
-    uint32_t vtable, execute;
-} mdp_actions[MDP_ACTIONS] = {{"show_help", 0x2c0f760u, 0xb7a1b0u},
-                              {"show_help_multi", 0x2c0f6e8u, 0xb7b1e0u},
-                              {"show_help_overlay", 0x2c0f710u, 0xb7bfb0u},
-                              {"remove_help_overlay", 0x2c0f7d8u, 0xb7c290u},
-                              {"remove_help", 0x2c0f7b0u, 0xb7dfe0u},
-                              {"show_notification", 0x2c0e0c0u, 0xbb9ab0u},
-                              {"open_menu", 0x2c0c550u, 0xbf4320u},
-                              {"set_cockpit_tint", 0x2c0b5e0u, 0xc08b80u},
-                              {"unlock_achievement", 0x2c0aaf8u, 0xc1e8d0u},
-                              {"fade_screen", 0x2c0a458u, 0xc32f10u},
-                              {"music", 0x2c0abe8u, 0xc1db30u},
-                              {"play_sound", 0x2c0abc0u, 0xc1d8e0u},
-                              {"set_ambient_sound_state", 0x2c0ac60u, 0xc1e530u}};
-/* Rows of the table the rules below name. */
-#define MDP_OPEN_MENU 6u
-#define MDP_HELP_LAST 4u
-/* The node type of the conversation's own menu. */
-#define MDP_CONV_MENU 0x7f0u
+#include "presentation/ui/menus/md_presentation/types.h"
 
 /* ---- State ---- */
 
@@ -158,23 +136,7 @@ MDP_WRAP(9)
 MDP_WRAP(10)
 MDP_WRAP(11)
 MDP_WRAP(12)
-static const mdp_fn mdp_wrappers[MDP_ACTIONS] = {mdp_wrap_0,  mdp_wrap_1,  mdp_wrap_2, mdp_wrap_3, mdp_wrap_4,
-                                                 mdp_wrap_5,  mdp_wrap_6,  mdp_wrap_7, mdp_wrap_8, mdp_wrap_9,
-                                                 mdp_wrap_10, mdp_wrap_11, mdp_wrap_12};
-
-/* ---- Install, help switch, restore ---- */
-
-/* One vtable slot from expected to value by compare-and-swap; 1 when it held expected. */
-static int mdp_slot_swap(unsigned i, void *expected, void *value) {
-    void **slot = (void **)(X4P(mdp_actions[i].vtable) + MDP_SLOT);
-    DWORD old, ignored;
-    if (!VirtualProtect(slot, 8, PAGE_READWRITE, &old)) {
-        return 0;
-    }
-    void *actual = InterlockedCompareExchangePointer((PVOID volatile *)slot, value, expected);
-    VirtualProtect(slot, 8, old, &ignored);
-    return actual == expected;
-}
+#include "presentation/ui/menus/md_presentation/c_kept_slot.h" /* the wrappers' table, the slot swap */
 /* Every slot back that still holds our wrapper; 1 when none of ours is left. */
 static int mdp_uninstall(void) {
     int clean = 1;
@@ -226,8 +188,7 @@ static int mdp_arm(void) {
     mdp_why = "-";
     mdp_menu_kept = mdp_menu_cancelled = 0;
     mdp_help_held = 0;
-    mdp_menu_on = hash_ok(X4P(0xbf4500u), 0xa5u,
-                          "50719254f93854ed58cc683d48d1b6d107daaec95d89d8c4cd797cf6434c5184") &&
+    mdp_menu_on = hash_ok(X4P(MDP_MENU_PIN), MDP_MENU_PIN_SIZE, MDP_MENU_PIN_SHA) &&
                   hash_ok(X4P(CONV_CANCEL), CONV_CANCEL_SIZE, CONV_CANCEL_SHA);
     return 1;
 }
@@ -290,28 +251,7 @@ static int mdp_status(char *out, size_t capacity) {
 
 /* ---- MD's menu state ---- */
 
-/* The property evaluator's call of "is a full-screen menu displayed" for player.isinfullscreenmenu. */
-#define MDM_SITE 0xcdaa75u
-#define MDM_PIN 0xcdaa55u /* 64 bytes around the site: this property's and its neighbours' evaluation */
-#define MDM_PIN_SHA "6bff3d2b92c3f1b4ee546d2eae00c355e212004eb0a5f0196d4b9e2e749c5215"
-static const unsigned char mdm_stock[5] = {0xe8, 0x96, 0x2c, 0xbf, 0xff}; /* call 0x8cd710 */
-static const unsigned char mdm_patched[5] = {0x31, 0xc0, 0x90, 0x90, 0x90}; /* xor eax,eax; nop x3 */
-static int mdm_pin_image(void) {
-    return hash_ok(X4P(MDM_PIN), 64, MDM_PIN_SHA);
-}
-static int (*mdm_pin)(void) = mdm_pin_image; /* tests replace it */
-/* Five bytes of the site from expected to value; 0 when the site holds something else. */
-static int mdm_write(const unsigned char *expected, const unsigned char *value) {
-    unsigned char *at = X4P(MDM_SITE);
-    DWORD old, ignored;
-    if (memcmp(at, expected, 5) || !VirtualProtect(at, 5, PAGE_EXECUTE_READWRITE, &old)) {
-        return 0;
-    }
-    memcpy(at, value, 5);
-    VirtualProtect(at, 5, old, &ignored);
-    FlushInstructionCache(GetCurrentProcess(), at, 5);
-    return 1;
-}
+#include "presentation/ui/menus/md_presentation/c_kept_menu.h" /* the menu state's site and its write */
 /* gate.md_menu_state(1): after the gate's start, before the first tick, on the frame thread. */
 static int mdm_arm(void) {
     if (mdm_armed) {
@@ -357,3 +297,6 @@ static int mdm_status(char *out, size_t capacity) {
     status_text(&row, "why", mdm_why);
     return status_end(&row);
 }
+#else
+#include "presentation/ui/menus/md_presentation/rust.h"
+#endif

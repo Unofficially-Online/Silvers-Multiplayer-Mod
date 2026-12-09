@@ -6,6 +6,7 @@
  * Limits: a joiner during a call gets no picture. Players 2+ answer a question only with conversation owners.
  * History: docs/native/history/md_media.md */
 
+#ifndef X4MP_RUST_MD_MEDIA /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * PlayCutsceneAction's target-monitor branch only makes a Notification; X4 leaves its picture to each UI.
  * Here the notification the action made starts its cutscene at once on every client, as the UI's
@@ -47,3 +48,6 @@
 #include "presentation/ui/menus/md_media/answers.h"
 #include "presentation/ui/menus/md_media/install.h"
 #include "presentation/ui/menus/md_media/frame.h"
+#else
+#include "presentation/ui/menus/md_media/rust.h"
+#endif

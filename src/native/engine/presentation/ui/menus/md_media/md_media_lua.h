@@ -4,6 +4,7 @@
  * Turn on: native_gate_md_media (on in every session).
  * History: docs/native/history/md_media.md */
 
+#ifndef X4MP_RUST_MD_MEDIA /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (UI thread).
  *   mdv_lua_priority, _start, _stop, _release   called by X4: GetNotificationPriority, StartCutscene,
  *                                 StopCutscene and ReleaseNotification jump here (any Lua state of the UI, on
@@ -16,55 +17,11 @@
  *   lua_md_media_question()       the replay core and the bots: the interaction ID of the live notification
  *                                 that asks something on this client, 0 none (the scripted tests' click)
  *   lua_md_media_status()         the probe: the MD_MEDIA_STATUS row */
-
-/* ---- The UI's four functions ---- */
-
-static int mdv_lua_id(lua_State *L, int index) {
-    const double v = p_lua_tonumber(L, index);
-    return isfinite(v) && v >= 1.0 && v < 2147483648.0 && floor(v) == v ? (int)v : 0;
-}
-static int
-mdv_lua_priority(lua_State *L) { /* GetNotificationPriority(id): nothing for another player's notification */
-    if (mdv_live()) {
-        const int id = mdv_lua_id(L, 1);
-        if (id && (mdv_ui_note(id, 0) & 2)) {
-            return 0;
-        }
-    }
-    return mdv_ui_original[0](L);
-}
-static int
-mdv_lua_start(lua_State *L) { /* StartCutscene(descriptor, target[, interrupt]): ours runs already */
-    if (mdv_live() && p_lua_touserdata) {
-        const int id = mdv_ui_cutscene(p_lua_touserdata(L, 1));
-        if (id > 0) {
-            p_lua_pushnumber(L, (double)id);
-            return 1;
-        }
-        if (!id) {
-            return 0;
-        }
-    }
-    return mdv_ui_original[1](L);
-}
-static int mdv_lua_stop(lua_State *L) { /* StopCutscene(id): the simulation ends ours */
-    if (mdv_live()) {
-        const int id = mdv_lua_id(L, 1);
-        if (id && mdv_ui_keep(id)) {
-            return 0;
-        }
-    }
-    return mdv_ui_original[2](L);
-}
-static int mdv_lua_release(lua_State *L) { /* ReleaseNotification(id): the simulation removes ours */
-    if (mdv_live()) {
-        const int id = mdv_lua_id(L, 1);
-        if (id && (mdv_ui_note(id, 1) & 1)) {
-            return 0;
-        }
-    }
-    return mdv_ui_original[3](L);
-}
+#else
+#include "presentation/ui/menus/md_media/rust_lua.h"
+#endif
+#include "presentation/ui/menus/lua/md_media_ui_hooks.h" /* the UI's four hooks: C in both builds */
+#ifndef X4MP_RUST_MD_MEDIA
 
 /* ---- Lua bindings ---- */
 
@@ -99,3 +56,7 @@ static int lua_md_media_status(lua_State *L) {
     p_lua_pushlstring(L, out, (size_t)(n > 0 ? n : 0));
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/ui/menus/md_media/rust_check.h"
+#endif
+#endif

@@ -6,6 +6,7 @@
  * Limits: presentation only, UI thread only; no Linux twin.
  * History: docs/native/history/hud_weapons.md */
 
+#ifndef X4MP_RUST_HUD_WEAPONS /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in core/gate.c; the Lua surface is presentation/ui/lua/hud_weapons_lua.h).
  *   hudw_arm()                       gate.hud_weapons: in a session (UI thread); a rerun after a UI reload: 1
  *   hudw_primary(w), hudw_secondary(w)
@@ -17,49 +18,7 @@
 /* Switches (session defaults: tools/dev/native_gate_defaults.lua).
  *   native_gate_hud_weapons   default on; needs native_gate_pilot_fire */
 
-/* ---- X4's facts ---- */
-
-#define HUDW_STOP_REASON 248u
-/* the weapon's primary active test: controller class 5, or class 6 with +0xa1 */
-#define HUDW_PRIMARY 0x81d530u
-#define HUDW_SECONDARY 0x81d590u /* the secondary one: class 6 with +0xa2 */
-#define HUDW_CONTROLLER 0x318u /* the weapon's shoot controller */
-#define HUDW_PLAYER_VTABLE 0x2b7d1a8u /* U::PlayerShootController: its flags are X4's own answer */
-#define HUDW_ID 0x08u /* a component's UniverseID */
-#define HUDW_GROUPS 0x638u /* the ship's primary groups (vectors of UniverseIDs, 0x18 each) */
-#define HUDW_ACTIVE 0x668u /* ... the active one (int32, < 0 none) */
-#define HUDW_GROUPS2 0x650u /* the secondary groups */
-#define HUDW_ACTIVE2 0x66cu
-#define HUDW_UNIVERSE 0x3d198f8u /* g_Universe: +0x230 X4's player */
-#define HUDW_PLAYER 0x230u
-#define HUDW_PARENT 0x70u
-#define HUDW_IS_CLASS 0x11e8u /* component vtable: of class? (this, class) */
-#define HUDW_SHIP_CLASS 0x75u /* the readers' occupied ship: the player's first parent of this class */
-#define HUDW_DEPTH 16u
-#define HUDW_PAGE 0x1000u
-#define HUDW_SITES 8u
-static const struct {
-    unsigned rva, target;
-    const char *reader;
-} hudw_sites[HUDW_SITES] = {
-        {0xb0607fu, HUDW_PRIMARY, "GetPrimaryWeapon"},    {0xb06c9fu, HUDW_SECONDARY, "GetSecondaryWeapon"},
-        {0xb07fd9u, HUDW_SECONDARY, "GetWeaponDetails"},  {0xb07fe0u, HUDW_PRIMARY, "GetWeaponDetails"},
-        {0xb08479u, HUDW_SECONDARY, "GetWeaponDetails2"}, {0xb08480u, HUDW_PRIMARY, "GetWeaponDetails2"},
-        {0xb08949u, HUDW_SECONDARY, "GetWeaponDetails3"}, {0xb08950u, HUDW_PRIMARY, "GetWeaponDetails3"}};
-static const struct {
-    unsigned rva, size;
-    const char *sha;
-} hudw_pins_list[] = {
-        {HUDW_PRIMARY, 0x5fu, "369b33693045fe9914da4c91804955073a2725acb7ae048b952e685803fb9e8d"},
-        {HUDW_SECONDARY, 0x44u, "d47bf016074ff9fb79ca3549380b57e2c6a02f19d0f2d5d04ccbe245b716e7dd"},
-        {0xb087c4u, 0x5du,
-         "274caa843980f5b1508d3f9faa78f2ea81f1d7d25962ccf73d2ff63b0a3bbcdb"}, /* GetWeaponDetails3: the ship walk */
-        {0x4e4800u, 0x49u,
-         "65fe5f9eeae964f687317af978ed99b3cf38d0d012abdfe1f213513b5f7a3e1c"}, /* the active primary group */
-        {0x4e4850u, 0x49u,
-         "32ca6f8c65b4f8e6b63335ef6847647e672a4689d4a9872812de0ce0f0cc0338"}}; /* the active secondary group */
-#define HUDW_PIN_COUNT (sizeof(hudw_pins_list) / sizeof(*hudw_pins_list))
-typedef unsigned char (*hudw_test_fn)(void *);
+#include "presentation/ui/hud_weapons/types.h"
 
 /* ---- State ---- */
 
@@ -68,9 +27,7 @@ static int hudw_armed, hudw_installed;
 static const char *hudw_why = "-", *hudw_check_why = "-";
 static unsigned char *hudw_page;
 static unsigned char hudw_patched[HUDW_SITES][5];
-static struct {
-    hudw_test_fn primary, secondary;
-} hudw_fn; /* X4's (hudw_pins), or a test's */
+static hudw_functions hudw_fn; /* X4's (hudw_pins), or a test's */
 static unsigned char *(*hudw_ship_test)(void); /* tests: in place of the universe's player and its walk */
 static int hudw_thread_any; /* tests: any thread asks */
 /* The readers' counters: the UI thread (interlocked). */
@@ -175,25 +132,9 @@ static unsigned char hudw_secondary(void *weapon) {
     return hudw_rule((unsigned char *)weapon, 1, hudw_fn.secondary(weapon));
 }
 
-/* ---- The trampolines and the sites ---- */
+/* ---- The trampolines and the sites (c_kept_call.h, c_kept.h: kept C) ---- */
 
-/* The page: two trampolines, jmp [rip]; abs64 (hudw_primary at +0, hudw_secondary at +0x20). */
-static void hudw_write_trampolines(unsigned char *p) {
-    static const unsigned char jmp[6] = {0xff, 0x25, 0, 0, 0, 0};
-    void *t[2] = {(void *)hudw_primary, (void *)hudw_secondary};
-    for (unsigned i = 0; i < 2; i++) {
-        memcpy(p + i * 0x20u, jmp, 6);
-        memcpy(p + i * 0x20u + 6, &t[i], 8);
-    }
-}
-static unsigned char *hudw_trampoline(unsigned target) {
-    return hudw_page + (target == HUDW_SECONDARY ? 0x20u : 0u);
-}
-static void hudw_call(unsigned rva, const unsigned char *to, unsigned char out[5]) {
-    const int32_t rel = (int32_t)((intptr_t)to - (intptr_t)(X4P(rva) + 5));
-    out[0] = 0xe8;
-    memcpy(out + 1, &rel, 4);
-}
+#include "presentation/ui/hud_weapons/c_kept_call.h"
 static int hudw_pins(void) {
     for (unsigned i = 0; i < HUDW_PIN_COUNT; i++) {
         if (!hash_ok(X4P(hudw_pins_list[i].rva), hudw_pins_list[i].size, hudw_pins_list[i].sha)) {
@@ -213,86 +154,7 @@ static int hudw_pins(void) {
     hudw_fn.secondary = (hudw_test_fn)(void *)(X4P(HUDW_SECONDARY));
     return 1;
 }
-static unsigned char *hudw_alloc_page(void) {
-    uintptr_t at = (uintptr_t)(X4P(hudw_sites[0].rva)) & ~(uintptr_t)65535;
-    for (uintptr_t distance = 65536; distance < 0x70000000; distance += 65536) {
-        for (int sign = -1; sign <= 1; sign += 2) {
-            unsigned char *p = VirtualAlloc((void *)(sign < 0 ? at - distance : at + distance), HUDW_PAGE,
-                                            MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-            if (!p) {
-                continue;
-            }
-            int reach = 1;
-            for (unsigned i = 0; i < HUDW_SITES; i++) {
-                const intptr_t d = (intptr_t)p - (intptr_t)(X4P(hudw_sites[i].rva) + 5);
-                if (!(d > INT32_MIN + 0x10000 && d < INT32_MAX - 0x10000)) {
-                    reach = 0;
-                }
-            }
-            if (reach) {
-                return p;
-            }
-            VirtualFree(p, 0, MEM_RELEASE);
-        }
-    }
-    return NULL;
-}
-static void hudw_uninstall(void);
-/* The trampolines and the eight sites (CAS of each call). 0 refused: nothing left written. */
-static int hudw_install(void) {
-    if (hudw_installed) {
-        return 1;
-    }
-    if (!hudw_page) {
-        hudw_page = hudw_alloc_page();
-    }
-    if (!hudw_page) {
-        hudw_why = "page";
-        return 0;
-    }
-    DWORD old, ignored;
-    if (!VirtualProtect(hudw_page, HUDW_PAGE, PAGE_READWRITE, &old)) {
-        hudw_why = "page";
-        return 0;
-    }
-    memset(hudw_page, 0xcc, 0x40);
-    hudw_write_trampolines(hudw_page);
-    if (!VirtualProtect(hudw_page, HUDW_PAGE, PAGE_EXECUTE_READ, &ignored)) {
-        hudw_why = "page";
-        return 0;
-    }
-    FlushInstructionCache(GetCurrentProcess(), hudw_page, HUDW_PAGE);
-    hudw_installed = 1; /* before the sites: a reader that reaches one already answers */
-    for (unsigned i = 0; i < HUDW_SITES; i++) {
-        unsigned char original[5];
-        hudw_call(hudw_sites[i].rva, X4P(hudw_sites[i].target), original);
-        hudw_call(hudw_sites[i].rva, hudw_trampoline(hudw_sites[i].target), hudw_patched[i]);
-        if (!view_cas_bytes(hudw_sites[i].rva, original, hudw_patched[i], 5)) {
-            for (unsigned j = 0; j < i; j++) {
-                unsigned char back[5];
-                hudw_call(hudw_sites[j].rva, X4P(hudw_sites[j].target), back);
-                (void)view_cas_bytes(hudw_sites[j].rva, hudw_patched[j], back, 5);
-            }
-            hudw_installed = 0;
-            hudw_why = "site";
-            return 0;
-        }
-    }
-    return 1;
-}
-static void hudw_uninstall(void) {
-    if (!hudw_installed) {
-        return;
-    }
-    hudw_installed = 0; /* the rule answers X4's from here on */
-    for (unsigned i = 0; i < HUDW_SITES; i++) {
-        unsigned char original[5];
-        hudw_call(hudw_sites[i].rva, X4P(hudw_sites[i].target), original);
-        if (!view_cas_bytes(hudw_sites[i].rva, hudw_patched[i], original, 5)) {
-            hudw_why = "restore";
-        }
-    }
-}
+#include "presentation/ui/hud_weapons/c_kept.h"
 /* Every gate tick (core/gate.c, stop HUDW_STOP_REASON). */
 static int hudw_check(void) {
     if (!hudw_installed) {
@@ -354,3 +216,6 @@ static int hudw_status(char *out, size_t capacity) {
     }
     return status_end(&row);
 }
+#else
+#include "presentation/ui/hud_weapons/rust.h"
+#endif

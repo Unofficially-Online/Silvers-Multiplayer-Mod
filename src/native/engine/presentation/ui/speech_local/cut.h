@@ -7,19 +7,6 @@
  * ordered by heap addresses, each client's own; here the requesting player's line with the lowest portable
  * key is ended, the same on every client. Another player's line goes on. */
 /* call 0x562ba0: mov edx,0x7fffffff / mov rcx,r9 (the line the walk met) before it */
-#define SPL_CUT_SITE 0x562212u
-#define SPL_CUT 0x562ba0u /* (speak data, priority): ends its line unless its priority (+0x58) is above */
-#define SPL_CUT_SIZE 0x4eu
-#define SPL_CUT_SHA "0f1debda638d6ef1c1d95d71e8d8984fde0f2f46a184d4deae95bf2199255333"
-/* the walk's empty test and its acceptance of a node, through the in-order step */
-#define SPL_CUT_WALK 0x562098u
-#define SPL_CUT_WALK_SIZE 0x79u
-#define SPL_CUT_WALK_SHA "afaede0a3a0dc9c98d52a7ce43aed4fad733b846192d880cafa72318388cc7f9"
-#define SPL_CUT_NEXT 0x5621e6u /* the step's climb, the loop's end, and the call (X4's bytes at the site) */
-#define SPL_CUT_NEXT_SIZE 0x31u
-#define SPL_CUT_NEXT_SHA "7375360b9537aa148ea5e81ad3315ec0e511bbfa47edbd3dc4380167ecab3146"
-#define SPL_CUT_STUB 0xaa0u /* on the slots' near page (free from 0xaa0 to 0xbff) */
-typedef unsigned char (*spl_cut_fn)(void *, int);
 static spl_cut_fn spl_cut_original; /* tests: in place of X4's cut */
 static unsigned char *spl_cut_begin,
         *spl_cut_end; /* tests: the set's first node and its header (NULL: X4's) */
@@ -119,33 +106,11 @@ static unsigned char spl_cut(void *first, int priority) {
     InterlockedIncrement64(&spl_cut_ended);
     return cut(best, priority);
 }
-static void spl_cut_install(void) {
-    if (spl_cut_installed || !spl_queue_installed || !pslot_page || !spl_cut_pins(image)) {
-        return;
-    }
-    if (pres_site_install(SPL_CUT_SITE, SPL_CUT, SPL_CUT_STUB, (void *)spl_cut, spl_cut_patched)) {
-        spl_cut_installed = 1;
-    }
-}
-static void spl_cut_restore(void) {
-    if (spl_cut_installed && pres_site_uninstall(SPL_CUT_SITE, SPL_CUT, spl_cut_patched)) {
-        spl_cut_installed = 0;
-    }
-}
 
 /* ---- The request's first walk, per player too ---- */
 
 /* X4 refuses a new line while any line in progress has a higher priority, whoever's it is. Here another
  * player's line never holds a request back; the requesting player's lines meet X4's own compare. */
-#define SPL_FIRST_WALK 0x561fcdu
-#define SPL_FIRST_WALK_SIZE 0x73u
-#define SPL_FIRST_WALK_SHA "9377ac67e64743948fb533650cc4a162a548b1e2fc6ac4aa2160e2d7a7eaeab4"
-#define SPL_FIRST_SITE 0x562028u /* cmp r10d,7 / je 0x562040: 41 83 fa 07 74 (one 16-byte block) */
-#define SPL_FIRST_COMPARE 0x562032u /* X4's jl 0x561e87 after its cmp r11d,[r9+0x58] */
-#define SPL_FIRST_NEXT 0x562040u /* the walk's in-order step */
-#define SPL_FIRST_STUB 0x9c0u /* on the slots' near page (0x9a0..0xa3f free) */
-#define SPL_FIRST_STUB_SIZE 0x60u
-static const unsigned char spl_first_head[5] = {0x41, 0x83, 0xfa, 0x07, 0x74};
 static unsigned char spl_first_patched[5];
 static int spl_first_installed;
 static volatile LONG64 spl_first_same_n, spl_first_other, spl_first_plain;
@@ -166,58 +131,4 @@ static unsigned char spl_first_same(const unsigned char *sd) {
     }
     InterlockedIncrement64(&spl_first_other);
     return 0;
-}
-/* The stub inside X4's walk: X4's state-7 skip, then spl_first_same with the walk's registers kept; the
- * requester's player goes on to X4's compare, another player's gets equal flags, so X4's refusal is not
- * taken. */
-static void spl_first_stub_write(unsigned char *p, const void *fn, const void *compare, const void *next) {
-    static const unsigned char code[70] = {
-            0x41, 0x83, 0xfa, 0x07, /*  0 cmp r10d,7 */
-            0x74, 0x3a, /*  4 je next (64) */
-            0x51, 0x41, 0x50, 0x41, 0x51, 0x41, 0x52, 0x41, 0x53, /*  6 push rcx, r8, r9, r10, r11 */
-            0x48, 0x83, 0xec, 0x28, /* 15 sub rsp,0x28 */
-            0x4c, 0x89, 0xc9, /* 19 mov rcx,r9 */
-            0xff, 0x15, 0x2c, 0x00, 0x00, 0x00, /* 22 call [rip+44]: fn at 72 */
-            0x48, 0x83, 0xc4, 0x28, /* 28 add rsp,0x28 */
-            0x41, 0x5b, 0x41, 0x5a, 0x41, 0x59, 0x41, 0x58, 0x59, /* 32 pop r11, r10, r9, r8, rcx */
-            0x84, 0xc0, /* 41 test al,al */
-            0x74, 0x0a, /* 43 jz other (55) */
-            0x45, 0x3b, 0x59, 0x58, /* 45 cmp r11d,[r9+0x58] (X4's) */
-            0xff, 0x25, 0x19, 0x00, 0x00, 0x00, /* 49 jmp [rip+25]: compare at 80 */
-            0x45, 0x39, 0xdb, /* 55 other: cmp r11d,r11d */
-            0xff, 0x25, 0x10, 0x00, 0x00, 0x00, /* 58 jmp [rip+16]: compare at 80 */
-            0xff, 0x25, 0x12, 0x00, 0x00, 0x00}; /* 64 next: jmp [rip+18]: next at 88 */
-    memset(p, 0xcc, SPL_FIRST_STUB_SIZE);
-    memcpy(p, code, sizeof(code));
-    memcpy(p + 72, &fn, 8);
-    memcpy(p + 80, &compare, 8);
-    memcpy(p + 88, &next, 8);
-}
-static void spl_first_install(void) {
-    DWORD old, ignored;
-    if (spl_first_installed || !spl_queue_installed || !pslot_page || !spl_first_pins(image) ||
-        memcmp(X4B(pnat_base, SPL_FIRST_SITE), spl_first_head, 5)) {
-        return;
-    }
-    if (!VirtualProtect(pslot_page, PVIEW_PAGE, PAGE_READWRITE, &old)) {
-        return;
-    }
-    spl_first_stub_write(pslot_page + SPL_FIRST_STUB, (const void *)spl_first_same,
-                         X4B(pnat_base, SPL_FIRST_COMPARE), X4B(pnat_base, SPL_FIRST_NEXT));
-    if (!VirtualProtect(pslot_page, PVIEW_PAGE, PAGE_EXECUTE_READ, &ignored)) {
-        return;
-    }
-    FlushInstructionCache(GetCurrentProcess(), pslot_page, PVIEW_PAGE);
-    const int32_t rel = (int32_t)((intptr_t)(pslot_page + SPL_FIRST_STUB) -
-                                  (intptr_t)(X4B(pnat_base, SPL_FIRST_SITE) + 5));
-    spl_first_patched[0] = 0xe9;
-    memcpy(spl_first_patched + 1, &rel, 4);
-    if (pview_cas(SPL_FIRST_SITE, spl_first_head, spl_first_patched, 5)) {
-        spl_first_installed = 1;
-    }
-}
-static void spl_first_restore(void) {
-    if (spl_first_installed && pview_cas(SPL_FIRST_SITE, spl_first_patched, spl_first_head, 5)) {
-        spl_first_installed = 0;
-    }
 }

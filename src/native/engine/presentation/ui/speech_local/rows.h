@@ -4,15 +4,7 @@
 
 /* A ring of rows, cheap (requests and starts are a few a minute): SPEECH_REQUEST, SPEECH_START, SPEECH_CUT,
  * SPEECH_END and SPEECH_DUR. gate.speech_local_rows() hands the new ones to the probe's log. */
-#define SPL_ROWS 64u
-#define SPL_CHAIN 6u
-static struct {
-    uint64_t tick, speaker, first, chosen, start, duration, offset;
-    uint32_t line[2], chain[SPL_CHAIN];
-    unsigned kind, count, owner, scope, muted, all, same, variant;
-    int state[2], result;
-    char cue[56];
-} spl_rows[SPL_ROWS];
+static spl_row_entry spl_rows[SPL_ROWS];
 static unsigned spl_rows_written, spl_rows_read;
 static int spl_data_state(void *data) {
     int state = -1;

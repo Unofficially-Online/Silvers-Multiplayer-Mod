@@ -3,6 +3,7 @@
  * Turn on: native_gate_map_specs (on in every session; 'observe' only counts).
  * History: docs/native/history/map_specs.md */
 
+#ifndef X4MP_RUST_MAP_SPECS /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (all from tools/dev/native_gate_probe.lua).
  *   lua_map_specs(1|2)        1 block, 2 observe: a client's map asks for no view-cache refresh of its own
  *   lua_map_specs_status()    the MAP_SPECS row */
@@ -25,3 +26,9 @@ static int lua_map_specs_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/ui/map_specs/rust_check.h"
+#endif
+#else
+#include "presentation/ui/map_specs/rust_lua.h"
+#endif

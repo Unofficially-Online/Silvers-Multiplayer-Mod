@@ -3,6 +3,7 @@
  * Turn on: native_gate_hud_ship_refresh and native_gate_missions_per_player (both on in every session).
  * History: docs/native/history/hud_events.md */
 
+#ifndef X4MP_RUST_HUD_EVENTS /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (UI thread).
  *   lua_hud_event(kind)       tools/dev/native_gate_ui_replay_core.lua: 1 weaponGroupChanged,
  *                             2 teleportSucceeded; 1 queued
@@ -27,3 +28,9 @@ static int lua_hud_event_status(lua_State *L) {
     p_lua_pushlstring(L, out, (size_t)(n > 0 ? n : 0));
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/ui/hud_events/rust_check.h"
+#endif
+#else
+#include "presentation/ui/hud_events/rust_lua.h"
+#endif

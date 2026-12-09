@@ -3,6 +3,7 @@
  * Turn on: native_gate_missions_per_player, native_gate_help_per_player (both on); the menu state: always.
  * History: docs/native/history/md_presentation.md */
 
+#ifndef X4MP_RUST_MD_PRESENTATION /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (the probe, frame thread, unless named).
  *   lua_md_presentation(1)          with missions per player, before the first tick; 1 armed
  *   lua_md_presentation_help(on)    right after the arm: the help of a frame nobody owns; 1 set
@@ -40,3 +41,9 @@ static int lua_md_menu_state_status(lua_State *L) {
     p_lua_pushlstring(L, out, (size_t)(n > 0 ? n : 0));
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/ui/menus/md_presentation/rust_check.h"
+#endif
+#else
+#include "presentation/ui/menus/md_presentation/rust_lua.h"
+#endif

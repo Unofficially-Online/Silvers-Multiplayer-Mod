@@ -1234,6 +1234,227 @@ int64_t x4opred_const_PREDICT_ANGULAR_NOISE(void);
 uint64_t x4opred_layout_opred_command(uint32_t index);
 uint64_t x4opred_layout_opred_axis(uint32_t index);
 uint64_t x4opred_layout_opred_rate(uint32_t index);
+int64_t x4ophud_const_PRES_UI_MOVE(void);
+int64_t x4ophud_const_PRES_UI_ENTRY(void);
+int64_t x4hudev_const_PILOT_SLOTS(void);
+int64_t x4hudev_const_HUDEV_PIN_COUNT(void);
+int64_t x4hudev_const_HUDEV_MISSION_PIN_COUNT(void);
+int64_t x4hudev_const_HUDEV_KINDS(void);
+int64_t x4hudev_const_HUDEV_WEAPONS(void);
+int64_t x4hudev_const_HUDEV_SHIP(void);
+int64_t x4hudev_const_HUDEV_UI(void);
+int64_t x4hudev_const_HUDEV_UI_CELL(void);
+int64_t x4hudev_const_HUDEV_HINT_SIZE(void);
+int64_t x4hudev_const_HUDEV_HINT_MISSION(void);
+int64_t x4hudev_const_HUDEV_RAISE(void);
+int64_t x4hudev_const_HUDEV_RAISE_SLOT(void);
+int64_t x4hudev_const_HUDEV_VTABLE(void);
+int64_t x4hudev_const_HUDEV_INFO(void);
+int64_t x4hudev_const_HUDEV_ALLOCATE(void);
+int64_t x4hudev_const_HUDEV_POST(void);
+int64_t x4hudev_const_HUDEV_HINT(void);
+int64_t x4hudev_const_HUDEV_HINT_TYPE(void);
+int64_t x4hudev_const_MPP_MGR_ACTIVE(void);
+uint64_t x4hudev_layout_hudev_mission_fns(uint32_t index);
+int64_t x4spl_const_PILOT_SLOTS(void);
+int64_t x4spl_const_IFB_ROWS(void);
+int64_t x4spl_const_SPL_SPEAKERS(void);
+int64_t x4spl_const_SPL_KIND_READOUT(void);
+int64_t x4spl_const_SPL_KIND_CUE(void);
+int64_t x4spl_const_SPL_KIND_CONV(void);
+int64_t x4spl_const_SPL_STARTED(void);
+int64_t x4spl_const_SPL_ROWS(void);
+int64_t x4spl_const_SPL_CHAIN(void);
+int64_t x4spl_const_SPL_DURS(void);
+int64_t x4spl_const_SPL_CUT_NEXT_SIZE(void);
+int64_t x4spl_const_SPL_PICK_BEGIN(void);
+int64_t x4spl_const_SPL_PICK_END(void);
+int64_t x4spl_const_SPL_CUT(void);
+int64_t x4spl_const_SPL_CUT_SITE(void);
+int64_t x4spl_const_SPL_CUT_NEXT(void);
+int64_t x4spl_const_SPL_NEXT(void);
+int64_t x4spl_const_SPL_OPTION(void);
+int64_t x4spl_const_SPL_SPEAKER(void);
+uint64_t x4spl_layout_spl_speaker_entry(uint32_t index);
+uint64_t x4spl_layout_spl_started_entry(uint32_t index);
+uint64_t x4spl_layout_spl_row_entry(uint32_t index);
+uint64_t x4spl_layout_spl_dur_entry(uint32_t index);
+int64_t x4mspec_const_MSPEC_OFF(void);
+int64_t x4mspec_const_MSPEC_BLOCK(void);
+int64_t x4mspec_const_MSPEC_OBSERVE(void);
+int64_t x4mspec_const_MSPEC_WANTS(void);
+int64_t x4mspec_const_MSPEC_TRAMPOLINE(void);
+int64_t x4mspec_const_MSPEC_KIND_VIEW(void);
+int64_t x4mspec_const_MSPEC_MAP_FLAGS(void);
+int64_t x4mspec_const_MSPEC_MAP_TRUNCATION(void);
+int64_t x4mspec_const_MSPEC_CLASS_SECTOR(void);
+int64_t x4mspec_const_MSPEC_CLASS_HIGHWAY(void);
+int64_t x4mspec_const_MSPEC_FN(void);
+int64_t x4mspec_const_VIEW_UI_SCOPES(void);
+int64_t x4mspec_const_VIEW_UI_NONE(void);
+int64_t x4mspec_const_VIEW_UI_PRESENT(void);
+int64_t x4mspec_const_VIEW_UI_VIEW(void);
+int64_t x4mspec_const_VIEW_UI_DISPATCH(void);
+int64_t x4mspec_const_VIEW_UI_RENDER(void);
+int64_t x4mspec_const_VIEW_UI_SLOT6(void);
+int64_t x4mspec_const_VIEW_UI_CAMERA(void);
+uint64_t x4mspec_layout_mspec_want(uint32_t index);
+int64_t x4mfs_const_PILOT_SLOTS(void);
+int64_t x4mfs_const_PSTK_ACTION(void);
+int64_t x4mfs_const_MFS_MAX(void);
+int64_t x4mfs_const_MFS_CAMERAS(void);
+int64_t x4mfs_const_MFS_LIST_MAX(void);
+int64_t x4mfs_const_MFS_TREE_MAX(void);
+int64_t x4mfs_const_MFS_HIDE_PRIORITY(void);
+int64_t x4mfs_const_MFS_KEY_ID(void);
+int64_t x4mfs_const_MFS_KEY_STOP(void);
+int64_t x4mfs_const_MFS_KEY_MAP(void);
+int64_t x4mfs_const_MFS_ID(void);
+int64_t x4mfs_const_MFS_FULL(void);
+int64_t x4mfs_const_MFS_LETTERBOX(void);
+int64_t x4mfs_const_MFS_CINEMATIC(void);
+int64_t x4mfs_const_MFS_ENTERED(void);
+int64_t x4mfs_const_MFS_ABORTABLE(void);
+int64_t x4mfs_const_MFS_SHOTS(void);
+int64_t x4mfs_const_MFS_NODE_LEFT(void);
+int64_t x4mfs_const_MFS_NODE_RIGHT(void);
+int64_t x4mfs_const_MFS_NODE_SHOT(void);
+int64_t x4mfs_const_MFS_SHOT_CAMERA(void);
+int64_t x4mfs_const_MFS_SHOT_ENVIRONMENT(void);
+int64_t x4mfs_const_MFS_SHOT_PLAYBACK(void);
+int64_t x4mfs_const_MFS_PLAYBACK_CUTSCENE(void);
+int64_t x4mfs_const_MFS_ACTIVITY(void);
+int64_t x4mfs_const_MFS_LIST(void);
+int64_t x4mfs_const_MFS_FINISHED(void);
+int64_t x4mfs_const_MFS_MANAGER(void);
+int64_t x4mfs_const_MFS_OVERLAY_VTABLE(void);
+int64_t x4mfs_const_MFS_ENVIRONMENT_VTABLE(void);
+int64_t x4mfs_const_MFS_ENTER(void);
+int64_t x4mfs_const_MFS_INSERT(void);
+int64_t x4mfs_const_MFS_RECOMPUTE(void);
+int64_t x4mfs_const_MFS_SELECT(void);
+int64_t x4mfs_const_MFS_KEY(void);
+int64_t x4mfs_const_MFS_RAISE(void);
+uint64_t x4mfs_layout_mfs_t(uint32_t index);
+uint64_t x4mfs_layout_mfs_fns(uint32_t index);
+int64_t x4mdv_const_MDV_MAX(void);
+int64_t x4mdv_const_MDV_LIST_MAX(void);
+int64_t x4mdv_const_MDV_UI(void);
+int64_t x4mdv_const_MDV_MANAGER(void);
+int64_t x4mdv_const_MDV_NOTES(void);
+int64_t x4mdv_const_MDV_ACTION(void);
+int64_t x4mdv_const_MDV_ACTION_VTABLE(void);
+int64_t x4mdv_const_MDV_MAKE(void);
+int64_t x4mdv_const_MDV_START(void);
+int64_t x4mdv_const_MDV_STOP(void);
+int64_t x4mdv_const_MDV_FIND(void);
+int64_t x4mdv_const_MDV_REMOVE(void);
+int64_t x4mdv_const_MDV_TARGET(void);
+int64_t x4mdv_const_MDV_INTERACTION(void);
+int64_t x4mdv_const_MDV_RAISE(void);
+int64_t x4mdv_const_MDV_ADD(void);
+uint64_t x4mdv_layout_mdv_t(uint32_t index);
+uint64_t x4mdv_layout_mdv_fns(uint32_t index);
+int64_t x4mdp_const_MDP_ACTIONS(void);
+int64_t x4mdp_const_MDP_OPEN_MENU(void);
+int64_t x4mdp_const_MDP_HELP_LAST(void);
+int64_t x4mdp_const_MDP_CONV_MENU(void);
+int64_t x4mdp_const_PILOT_SLOTS(void);
+int64_t x4laud_const_LAUD_MUSIC(void);
+int64_t x4laud_const_LAUD_MUSIC_STATE(void);
+int64_t x4laud_const_LAUD_MODE_SPACE(void);
+int64_t x4laud_const_LAUD_SPACE_CLASS(void);
+int64_t x4laud_const_LAUD_SPACE_FILTER(void);
+int64_t x4laud_const_LAUD_SPACE_DATA(void);
+int64_t x4laud_const_LAUD_SPACE_MUSIC(void);
+int64_t x4laud_const_LAUD_IS_CLASS(void);
+int64_t x4laud_const_LAUD_EMPTY(void);
+int64_t x4laud_const_LAUD_DEPTH(void);
+int64_t x4laud_const_LAUD_COLLECT(void);
+int64_t x4laud_const_LAUD_COLLECT_SOUND(void);
+int64_t x4laud_const_LAUD_COLLECT_TAKE(void);
+int64_t x4laud_const_LAUD_TAKE_SLOT(void);
+int64_t x4laud_const_LAUD_SOUND(void);
+int64_t x4laud_const_LAUD_SOUND_MANAGER(void);
+int64_t x4laud_const_LAUD_SOUND_NONE(void);
+int64_t x4laud_const_LAUD_COLLECT_NAME(void);
+int64_t x4laud_const_LAUD_PLAYER_SHIP(void);
+int64_t x4laud_const_PILOT_SLOTS(void);
+uint64_t x4laud_layout_laud_fns(uint32_t index);
+int64_t x4scm_const_SCM_ACTIVITY(void);
+int64_t x4scm_const_SCM_SCAN(void);
+int64_t x4scm_const_SCM_KEY_CASE(void);
+int64_t x4scm_const_SCM_TARGET(void);
+int64_t x4scm_const_SCM_PROGRESS(void);
+int64_t x4scm_const_SCM_LEVEL(void);
+int64_t x4scm_const_SCM_GRACE(void);
+int64_t x4scm_const_SCM_ALIVE(void);
+int64_t x4scm_const_SCM_BLOCK(void);
+int64_t x4scm_const_SCM_SKIP_TESTS(void);
+int64_t x4scm_const_SCM_SKIP_BODY(void);
+int64_t x4scm_const_SCM_CAN(void);
+int64_t x4scm_const_SCM_ABORT(void);
+int64_t x4scm_const_SCM_FINISH(void);
+int64_t x4scm_const_SCM_GRACE_SECONDS(void);
+int64_t x4scm_const_SCM_RATE(void);
+int64_t x4scm_const_PILOT_SLOTS(void);
+int64_t x4scm_const_PRES_TARGET(void);
+uint64_t x4scm_layout_scm_fns(uint32_t index);
+int64_t x4hudw_const_HUDW_SITES(void);
+int64_t x4hudw_const_HUDW_PIN_COUNT(void);
+int64_t x4hudw_const_HUDW_DEPTH(void);
+int64_t x4hudw_const_PILOT_SLOTS(void);
+int64_t x4hudw_const_HUDW_PRIMARY(void);
+int64_t x4hudw_const_HUDW_SECONDARY(void);
+int64_t x4hudw_const_HUDW_CONTROLLER(void);
+int64_t x4hudw_const_HUDW_PLAYER_VTABLE(void);
+int64_t x4hudw_const_HUDW_ID(void);
+int64_t x4hudw_const_HUDW_GROUPS(void);
+int64_t x4hudw_const_HUDW_ACTIVE(void);
+int64_t x4hudw_const_HUDW_GROUPS2(void);
+int64_t x4hudw_const_HUDW_ACTIVE2(void);
+int64_t x4hudw_const_HUDW_UNIVERSE(void);
+int64_t x4hudw_const_HUDW_PLAYER(void);
+int64_t x4hudw_const_HUDW_PARENT(void);
+int64_t x4hudw_const_HUDW_SHIP_CLASS(void);
+uint64_t x4hudw_layout_hudw_functions(uint32_t index);
+int64_t x4ifb_const_IFB_HEAD_SIZE(void);
+int64_t x4ifb_const_IFB_ROWS(void);
+int64_t x4ifb_const_IFB_TRAMPOLINE(void);
+int64_t x4ifb_const_IFB_TEST_COUNT(void);
+int64_t x4ifb_const_IFB_ENTRY_CALL_COUNT(void);
+int64_t x4ifb_const_IFB_WORKER(void);
+int64_t x4ifb_const_IFB_STATE(void);
+uint64_t x4ifb_layout_ifb_row_t(uint32_t index);
+int64_t x4ss_const_SS_OFF(void);
+int64_t x4ss_const_SS_SPLIT(void);
+int64_t x4ss_const_SS_OBSERVE(void);
+int64_t x4ss_const_SS_VTABLES(void);
+int64_t x4ss_const_SS_SLOT(void);
+int64_t x4ss_const_SS_TARGET(void);
+int64_t x4ss_const_SS_DOMAIN(void);
+int64_t x4animl_const_ANIML_TARGET(void);
+int64_t x4animl_const_ANIML_WAIT_BEGIN(void);
+int64_t x4animl_const_ANIML_WAIT_END(void);
+int64_t x4animl_const_ANIML_CACHE_LO(void);
+int64_t x4animl_const_ANIML_CACHE_HI(void);
+int64_t x4animl_const_ANIML_STUB(void);
+int64_t x4animl_const_ANIML_TRAMPOLINE(void);
+int64_t x4animl_const_ANIML_FRAMES(void);
+int64_t x4animl_const_ANIML_RING(void);
+int64_t x4animl_const_ANIML_ROW_FRAMES(void);
+int64_t x4animl_const_ANIMW_MAX(void);
+int64_t x4animl_const_ANIMW_RING(void);
+int64_t x4animl_const_VIEW_UI_SCOPES(void);
+int64_t x4animl_const_VIEW_UI_NONE(void);
+int64_t x4animl_const_VIEW_UI_PRESENT(void);
+int64_t x4animl_const_VIEW_UI_VIEW(void);
+int64_t x4animl_const_VIEW_UI_DISPATCH(void);
+int64_t x4animl_const_VIEW_UI_RENDER(void);
+int64_t x4animl_const_VIEW_UI_SLOT6(void);
+int64_t x4animl_const_VIEW_UI_CAMERA(void);
+uint64_t x4animl_layout_animl_row(uint32_t index);
+uint64_t x4animl_layout_animw_row(uint32_t index);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
     if (x4view_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
@@ -12473,6 +12694,1641 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4opred_layout_opred_rate(13u) != (uint64_t)(offsetof(opred_rate, ap_checks))) {
         printf("rust shells: presentation/render/own_predict: opred_rate: offsetof(opred_rate, ap_checks) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ophud_const_PRES_UI_MOVE() != X4_RUST_CONST_BITS(PRES_UI_MOVE)) {
+        printf("rust shells: presentation/ui/own_predict_hud: PRES_UI_MOVE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ophud_const_PRES_UI_ENTRY() != X4_RUST_CONST_BITS(PRES_UI_ENTRY)) {
+        printf("rust shells: presentation/ui/own_predict_hud: PRES_UI_ENTRY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudev_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
+        printf("rust shells: presentation/ui/hud_events: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudev_const_HUDEV_PIN_COUNT() != X4_RUST_CONST_BITS(HUDEV_PIN_COUNT)) {
+        printf("rust shells: presentation/ui/hud_events: HUDEV_PIN_COUNT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudev_const_HUDEV_MISSION_PIN_COUNT() != X4_RUST_CONST_BITS(HUDEV_MISSION_PIN_COUNT)) {
+        printf("rust shells: presentation/ui/hud_events: HUDEV_MISSION_PIN_COUNT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudev_const_HUDEV_KINDS() != X4_RUST_CONST_BITS(HUDEV_KINDS)) {
+        printf("rust shells: presentation/ui/hud_events: HUDEV_KINDS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudev_const_HUDEV_WEAPONS() != X4_RUST_CONST_BITS(HUDEV_WEAPONS)) {
+        printf("rust shells: presentation/ui/hud_events: HUDEV_WEAPONS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudev_const_HUDEV_SHIP() != X4_RUST_CONST_BITS(HUDEV_SHIP)) {
+        printf("rust shells: presentation/ui/hud_events: HUDEV_SHIP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudev_const_HUDEV_UI() != X4_RUST_CONST_BITS(HUDEV_UI)) {
+        printf("rust shells: presentation/ui/hud_events: HUDEV_UI differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudev_const_HUDEV_UI_CELL() != X4_RUST_CONST_BITS(HUDEV_UI_CELL)) {
+        printf("rust shells: presentation/ui/hud_events: HUDEV_UI_CELL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudev_const_HUDEV_HINT_SIZE() != X4_RUST_CONST_BITS(HUDEV_HINT_SIZE)) {
+        printf("rust shells: presentation/ui/hud_events: HUDEV_HINT_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudev_const_HUDEV_HINT_MISSION() != X4_RUST_CONST_BITS(HUDEV_HINT_MISSION)) {
+        printf("rust shells: presentation/ui/hud_events: HUDEV_HINT_MISSION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudev_const_HUDEV_RAISE() != X4_RUST_CONST_BITS(HUDEV_RAISE)) {
+        printf("rust shells: presentation/ui/hud_events: HUDEV_RAISE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudev_const_HUDEV_RAISE_SLOT() != X4_RUST_CONST_BITS(HUDEV_RAISE_SLOT)) {
+        printf("rust shells: presentation/ui/hud_events: HUDEV_RAISE_SLOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudev_const_HUDEV_VTABLE() != X4_RUST_CONST_BITS(HUDEV_VTABLE)) {
+        printf("rust shells: presentation/ui/hud_events: HUDEV_VTABLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudev_const_HUDEV_INFO() != X4_RUST_CONST_BITS(HUDEV_INFO)) {
+        printf("rust shells: presentation/ui/hud_events: HUDEV_INFO differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudev_const_HUDEV_ALLOCATE() != X4_RUST_CONST_BITS(HUDEV_ALLOCATE)) {
+        printf("rust shells: presentation/ui/hud_events: HUDEV_ALLOCATE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudev_const_HUDEV_POST() != X4_RUST_CONST_BITS(HUDEV_POST)) {
+        printf("rust shells: presentation/ui/hud_events: HUDEV_POST differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudev_const_HUDEV_HINT() != X4_RUST_CONST_BITS(HUDEV_HINT)) {
+        printf("rust shells: presentation/ui/hud_events: HUDEV_HINT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudev_const_HUDEV_HINT_TYPE() != X4_RUST_CONST_BITS(HUDEV_HINT_TYPE)) {
+        printf("rust shells: presentation/ui/hud_events: HUDEV_HINT_TYPE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudev_const_MPP_MGR_ACTIVE() != X4_RUST_CONST_BITS(MPP_MGR_ACTIVE)) {
+        printf("rust shells: presentation/ui/hud_events: MPP_MGR_ACTIVE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudev_layout_hudev_mission_fns(0u) != (uint64_t)(sizeof(hudev_mission_fns))) {
+        printf("rust shells: presentation/ui/hud_events: hudev_mission_fns: sizeof(hudev_mission_fns) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudev_layout_hudev_mission_fns(1u) != (uint64_t)(offsetof(hudev_mission_fns, info))) {
+        printf("rust shells: presentation/ui/hud_events: hudev_mission_fns: offsetof(hudev_mission_fns, info) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudev_layout_hudev_mission_fns(2u) != (uint64_t)(offsetof(hudev_mission_fns, allocate))) {
+        printf("rust shells: presentation/ui/hud_events: hudev_mission_fns: offsetof(hudev_mission_fns, allocate) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudev_layout_hudev_mission_fns(3u) != (uint64_t)(offsetof(hudev_mission_fns, post))) {
+        printf("rust shells: presentation/ui/hud_events: hudev_mission_fns: offsetof(hudev_mission_fns, post) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudev_layout_hudev_mission_fns(4u) != (uint64_t)(offsetof(hudev_mission_fns, now))) {
+        printf("rust shells: presentation/ui/hud_events: hudev_mission_fns: offsetof(hudev_mission_fns, now) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudev_layout_hudev_mission_fns(5u) != (uint64_t)(offsetof(hudev_mission_fns, manager))) {
+        printf("rust shells: presentation/ui/hud_events: hudev_mission_fns: offsetof(hudev_mission_fns, manager) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudev_layout_hudev_mission_fns(6u) != (uint64_t)(offsetof(hudev_mission_fns, enter))) {
+        printf("rust shells: presentation/ui/hud_events: hudev_mission_fns: offsetof(hudev_mission_fns, enter) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudev_layout_hudev_mission_fns(7u) != (uint64_t)(offsetof(hudev_mission_fns, leave))) {
+        printf("rust shells: presentation/ui/hud_events: hudev_mission_fns: offsetof(hudev_mission_fns, leave) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
+        printf("rust shells: presentation/ui/speech_local: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_const_IFB_ROWS() != X4_RUST_CONST_BITS(IFB_ROWS)) {
+        printf("rust shells: presentation/ui/speech_local: IFB_ROWS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_const_SPL_SPEAKERS() != X4_RUST_CONST_BITS(SPL_SPEAKERS)) {
+        printf("rust shells: presentation/ui/speech_local: SPL_SPEAKERS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_const_SPL_KIND_READOUT() != X4_RUST_CONST_BITS(SPL_KIND_READOUT)) {
+        printf("rust shells: presentation/ui/speech_local: SPL_KIND_READOUT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_const_SPL_KIND_CUE() != X4_RUST_CONST_BITS(SPL_KIND_CUE)) {
+        printf("rust shells: presentation/ui/speech_local: SPL_KIND_CUE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_const_SPL_KIND_CONV() != X4_RUST_CONST_BITS(SPL_KIND_CONV)) {
+        printf("rust shells: presentation/ui/speech_local: SPL_KIND_CONV differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_const_SPL_STARTED() != X4_RUST_CONST_BITS(SPL_STARTED)) {
+        printf("rust shells: presentation/ui/speech_local: SPL_STARTED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_const_SPL_ROWS() != X4_RUST_CONST_BITS(SPL_ROWS)) {
+        printf("rust shells: presentation/ui/speech_local: SPL_ROWS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_const_SPL_CHAIN() != X4_RUST_CONST_BITS(SPL_CHAIN)) {
+        printf("rust shells: presentation/ui/speech_local: SPL_CHAIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_const_SPL_DURS() != X4_RUST_CONST_BITS(SPL_DURS)) {
+        printf("rust shells: presentation/ui/speech_local: SPL_DURS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_const_SPL_CUT_NEXT_SIZE() != X4_RUST_CONST_BITS(SPL_CUT_NEXT_SIZE)) {
+        printf("rust shells: presentation/ui/speech_local: SPL_CUT_NEXT_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_const_SPL_PICK_BEGIN() != X4_RUST_CONST_BITS(SPL_PICK_BEGIN)) {
+        printf("rust shells: presentation/ui/speech_local: SPL_PICK_BEGIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_const_SPL_PICK_END() != X4_RUST_CONST_BITS(SPL_PICK_END)) {
+        printf("rust shells: presentation/ui/speech_local: SPL_PICK_END differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_const_SPL_CUT() != X4_RUST_CONST_BITS(SPL_CUT)) {
+        printf("rust shells: presentation/ui/speech_local: SPL_CUT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_const_SPL_CUT_SITE() != X4_RUST_CONST_BITS(SPL_CUT_SITE)) {
+        printf("rust shells: presentation/ui/speech_local: SPL_CUT_SITE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_const_SPL_CUT_NEXT() != X4_RUST_CONST_BITS(SPL_CUT_NEXT)) {
+        printf("rust shells: presentation/ui/speech_local: SPL_CUT_NEXT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_const_SPL_NEXT() != X4_RUST_CONST_BITS(SPL_NEXT)) {
+        printf("rust shells: presentation/ui/speech_local: SPL_NEXT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_const_SPL_OPTION() != X4_RUST_CONST_BITS(SPL_OPTION)) {
+        printf("rust shells: presentation/ui/speech_local: SPL_OPTION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_const_SPL_SPEAKER() != X4_RUST_CONST_BITS(SPL_SPEAKER)) {
+        printf("rust shells: presentation/ui/speech_local: SPL_SPEAKER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_layout_spl_speaker_entry(0u) != (uint64_t)(sizeof(spl_speaker_entry))) {
+        printf("rust shells: presentation/ui/speech_local: spl_speaker_entry: sizeof(spl_speaker_entry) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_layout_spl_speaker_entry(1u) != (uint64_t)(offsetof(spl_speaker_entry, id))) {
+        printf("rust shells: presentation/ui/speech_local: spl_speaker_entry: offsetof(spl_speaker_entry, id) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_layout_spl_speaker_entry(2u) != (uint64_t)(offsetof(spl_speaker_entry, owner))) {
+        printf("rust shells: presentation/ui/speech_local: spl_speaker_entry: offsetof(spl_speaker_entry, owner) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_layout_spl_speaker_entry(3u) != (uint64_t)(offsetof(spl_speaker_entry, kind))) {
+        printf("rust shells: presentation/ui/speech_local: spl_speaker_entry: offsetof(spl_speaker_entry, kind) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_layout_spl_started_entry(0u) != (uint64_t)(sizeof(spl_started_entry))) {
+        printf("rust shells: presentation/ui/speech_local: spl_started_entry: sizeof(spl_started_entry) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_layout_spl_started_entry(1u) != (uint64_t)(offsetof(spl_started_entry, data))) {
+        printf("rust shells: presentation/ui/speech_local: spl_started_entry: offsetof(spl_started_entry, data) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_layout_spl_started_entry(2u) != (uint64_t)(offsetof(spl_started_entry, muted))) {
+        printf("rust shells: presentation/ui/speech_local: spl_started_entry: offsetof(spl_started_entry, muted) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_layout_spl_row_entry(0u) != (uint64_t)(sizeof(spl_row_entry))) {
+        printf("rust shells: presentation/ui/speech_local: spl_row_entry: sizeof(spl_row_entry) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_layout_spl_row_entry(1u) != (uint64_t)(offsetof(spl_row_entry, tick))) {
+        printf("rust shells: presentation/ui/speech_local: spl_row_entry: offsetof(spl_row_entry, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_layout_spl_row_entry(2u) != (uint64_t)(offsetof(spl_row_entry, speaker))) {
+        printf("rust shells: presentation/ui/speech_local: spl_row_entry: offsetof(spl_row_entry, speaker) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_layout_spl_row_entry(3u) != (uint64_t)(offsetof(spl_row_entry, first))) {
+        printf("rust shells: presentation/ui/speech_local: spl_row_entry: offsetof(spl_row_entry, first) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_layout_spl_row_entry(4u) != (uint64_t)(offsetof(spl_row_entry, chosen))) {
+        printf("rust shells: presentation/ui/speech_local: spl_row_entry: offsetof(spl_row_entry, chosen) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_layout_spl_row_entry(5u) != (uint64_t)(offsetof(spl_row_entry, start))) {
+        printf("rust shells: presentation/ui/speech_local: spl_row_entry: offsetof(spl_row_entry, start) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_layout_spl_row_entry(6u) != (uint64_t)(offsetof(spl_row_entry, duration))) {
+        printf("rust shells: presentation/ui/speech_local: spl_row_entry: offsetof(spl_row_entry, duration) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_layout_spl_row_entry(7u) != (uint64_t)(offsetof(spl_row_entry, offset))) {
+        printf("rust shells: presentation/ui/speech_local: spl_row_entry: offsetof(spl_row_entry, offset) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_layout_spl_row_entry(8u) != (uint64_t)(offsetof(spl_row_entry, line))) {
+        printf("rust shells: presentation/ui/speech_local: spl_row_entry: offsetof(spl_row_entry, line) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_layout_spl_row_entry(9u) != (uint64_t)(offsetof(spl_row_entry, chain))) {
+        printf("rust shells: presentation/ui/speech_local: spl_row_entry: offsetof(spl_row_entry, chain) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_layout_spl_row_entry(10u) != (uint64_t)(offsetof(spl_row_entry, kind))) {
+        printf("rust shells: presentation/ui/speech_local: spl_row_entry: offsetof(spl_row_entry, kind) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_layout_spl_row_entry(11u) != (uint64_t)(offsetof(spl_row_entry, count))) {
+        printf("rust shells: presentation/ui/speech_local: spl_row_entry: offsetof(spl_row_entry, count) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_layout_spl_row_entry(12u) != (uint64_t)(offsetof(spl_row_entry, owner))) {
+        printf("rust shells: presentation/ui/speech_local: spl_row_entry: offsetof(spl_row_entry, owner) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_layout_spl_row_entry(13u) != (uint64_t)(offsetof(spl_row_entry, scope))) {
+        printf("rust shells: presentation/ui/speech_local: spl_row_entry: offsetof(spl_row_entry, scope) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_layout_spl_row_entry(14u) != (uint64_t)(offsetof(spl_row_entry, muted))) {
+        printf("rust shells: presentation/ui/speech_local: spl_row_entry: offsetof(spl_row_entry, muted) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_layout_spl_row_entry(15u) != (uint64_t)(offsetof(spl_row_entry, all))) {
+        printf("rust shells: presentation/ui/speech_local: spl_row_entry: offsetof(spl_row_entry, all) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_layout_spl_row_entry(16u) != (uint64_t)(offsetof(spl_row_entry, same))) {
+        printf("rust shells: presentation/ui/speech_local: spl_row_entry: offsetof(spl_row_entry, same) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_layout_spl_row_entry(17u) != (uint64_t)(offsetof(spl_row_entry, variant))) {
+        printf("rust shells: presentation/ui/speech_local: spl_row_entry: offsetof(spl_row_entry, variant) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_layout_spl_row_entry(18u) != (uint64_t)(offsetof(spl_row_entry, state))) {
+        printf("rust shells: presentation/ui/speech_local: spl_row_entry: offsetof(spl_row_entry, state) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_layout_spl_row_entry(19u) != (uint64_t)(offsetof(spl_row_entry, result))) {
+        printf("rust shells: presentation/ui/speech_local: spl_row_entry: offsetof(spl_row_entry, result) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_layout_spl_row_entry(20u) != (uint64_t)(offsetof(spl_row_entry, cue))) {
+        printf("rust shells: presentation/ui/speech_local: spl_row_entry: offsetof(spl_row_entry, cue) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_layout_spl_dur_entry(0u) != (uint64_t)(sizeof(spl_dur_entry))) {
+        printf("rust shells: presentation/ui/speech_local: spl_dur_entry: sizeof(spl_dur_entry) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_layout_spl_dur_entry(1u) != (uint64_t)(offsetof(spl_dur_entry, data))) {
+        printf("rust shells: presentation/ui/speech_local: spl_dur_entry: offsetof(spl_dur_entry, data) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_layout_spl_dur_entry(2u) != (uint64_t)(offsetof(spl_dur_entry, start))) {
+        printf("rust shells: presentation/ui/speech_local: spl_dur_entry: offsetof(spl_dur_entry, start) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4spl_layout_spl_dur_entry(3u) != (uint64_t)(offsetof(spl_dur_entry, duration))) {
+        printf("rust shells: presentation/ui/speech_local: spl_dur_entry: offsetof(spl_dur_entry, duration) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mspec_const_MSPEC_OFF() != X4_RUST_CONST_BITS(MSPEC_OFF)) {
+        printf("rust shells: presentation/ui/map_specs: MSPEC_OFF differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mspec_const_MSPEC_BLOCK() != X4_RUST_CONST_BITS(MSPEC_BLOCK)) {
+        printf("rust shells: presentation/ui/map_specs: MSPEC_BLOCK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mspec_const_MSPEC_OBSERVE() != X4_RUST_CONST_BITS(MSPEC_OBSERVE)) {
+        printf("rust shells: presentation/ui/map_specs: MSPEC_OBSERVE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mspec_const_MSPEC_WANTS() != X4_RUST_CONST_BITS(MSPEC_WANTS)) {
+        printf("rust shells: presentation/ui/map_specs: MSPEC_WANTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mspec_const_MSPEC_TRAMPOLINE() != X4_RUST_CONST_BITS(MSPEC_TRAMPOLINE)) {
+        printf("rust shells: presentation/ui/map_specs: MSPEC_TRAMPOLINE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mspec_const_MSPEC_KIND_VIEW() != X4_RUST_CONST_BITS(MSPEC_KIND_VIEW)) {
+        printf("rust shells: presentation/ui/map_specs: MSPEC_KIND_VIEW differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mspec_const_MSPEC_MAP_FLAGS() != X4_RUST_CONST_BITS(MSPEC_MAP_FLAGS)) {
+        printf("rust shells: presentation/ui/map_specs: MSPEC_MAP_FLAGS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mspec_const_MSPEC_MAP_TRUNCATION() != X4_RUST_CONST_BITS(MSPEC_MAP_TRUNCATION)) {
+        printf("rust shells: presentation/ui/map_specs: MSPEC_MAP_TRUNCATION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mspec_const_MSPEC_CLASS_SECTOR() != X4_RUST_CONST_BITS(MSPEC_CLASS_SECTOR)) {
+        printf("rust shells: presentation/ui/map_specs: MSPEC_CLASS_SECTOR differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mspec_const_MSPEC_CLASS_HIGHWAY() != X4_RUST_CONST_BITS(MSPEC_CLASS_HIGHWAY)) {
+        printf("rust shells: presentation/ui/map_specs: MSPEC_CLASS_HIGHWAY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mspec_const_MSPEC_FN() != X4_RUST_CONST_BITS(MSPEC_FN)) {
+        printf("rust shells: presentation/ui/map_specs: MSPEC_FN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mspec_const_VIEW_UI_SCOPES() != X4_RUST_CONST_BITS(VIEW_UI_SCOPES)) {
+        printf("rust shells: presentation/ui/map_specs: VIEW_UI_SCOPES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mspec_const_VIEW_UI_NONE() != X4_RUST_CONST_BITS(VIEW_UI_NONE)) {
+        printf("rust shells: presentation/ui/map_specs: VIEW_UI_NONE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mspec_const_VIEW_UI_PRESENT() != X4_RUST_CONST_BITS(VIEW_UI_PRESENT)) {
+        printf("rust shells: presentation/ui/map_specs: VIEW_UI_PRESENT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mspec_const_VIEW_UI_VIEW() != X4_RUST_CONST_BITS(VIEW_UI_VIEW)) {
+        printf("rust shells: presentation/ui/map_specs: VIEW_UI_VIEW differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mspec_const_VIEW_UI_DISPATCH() != X4_RUST_CONST_BITS(VIEW_UI_DISPATCH)) {
+        printf("rust shells: presentation/ui/map_specs: VIEW_UI_DISPATCH differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mspec_const_VIEW_UI_RENDER() != X4_RUST_CONST_BITS(VIEW_UI_RENDER)) {
+        printf("rust shells: presentation/ui/map_specs: VIEW_UI_RENDER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mspec_const_VIEW_UI_SLOT6() != X4_RUST_CONST_BITS(VIEW_UI_SLOT6)) {
+        printf("rust shells: presentation/ui/map_specs: VIEW_UI_SLOT6 differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mspec_const_VIEW_UI_CAMERA() != X4_RUST_CONST_BITS(VIEW_UI_CAMERA)) {
+        printf("rust shells: presentation/ui/map_specs: VIEW_UI_CAMERA differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mspec_layout_mspec_want(0u) != (uint64_t)(sizeof(mspec_want))) {
+        printf("rust shells: presentation/ui/map_specs: mspec_want: sizeof(mspec_want) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mspec_layout_mspec_want(1u) != (uint64_t)(offsetof(mspec_want, runtime))) {
+        printf("rust shells: presentation/ui/map_specs: mspec_want: offsetof(mspec_want, runtime) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mspec_layout_mspec_want(2u) != (uint64_t)(offsetof(mspec_want, tick))) {
+        printf("rust shells: presentation/ui/map_specs: mspec_want: offsetof(mspec_want, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_PSTK_ACTION() != X4_RUST_CONST_BITS(PSTK_ACTION)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: PSTK_ACTION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_MAX() != X4_RUST_CONST_BITS(MFS_MAX)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_CAMERAS() != X4_RUST_CONST_BITS(MFS_CAMERAS)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_CAMERAS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_LIST_MAX() != X4_RUST_CONST_BITS(MFS_LIST_MAX)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_LIST_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_TREE_MAX() != X4_RUST_CONST_BITS(MFS_TREE_MAX)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_TREE_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_HIDE_PRIORITY() != X4_RUST_CONST_BITS(MFS_HIDE_PRIORITY)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_HIDE_PRIORITY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_KEY_ID() != X4_RUST_CONST_BITS(MFS_KEY_ID)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_KEY_ID differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_KEY_STOP() != X4_RUST_CONST_BITS(MFS_KEY_STOP)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_KEY_STOP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_KEY_MAP() != X4_RUST_CONST_BITS(MFS_KEY_MAP)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_KEY_MAP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_ID() != X4_RUST_CONST_BITS(MFS_ID)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_ID differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_FULL() != X4_RUST_CONST_BITS(MFS_FULL)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_FULL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_LETTERBOX() != X4_RUST_CONST_BITS(MFS_LETTERBOX)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_LETTERBOX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_CINEMATIC() != X4_RUST_CONST_BITS(MFS_CINEMATIC)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_CINEMATIC differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_ENTERED() != X4_RUST_CONST_BITS(MFS_ENTERED)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_ENTERED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_ABORTABLE() != X4_RUST_CONST_BITS(MFS_ABORTABLE)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_ABORTABLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_SHOTS() != X4_RUST_CONST_BITS(MFS_SHOTS)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_SHOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_NODE_LEFT() != X4_RUST_CONST_BITS(MFS_NODE_LEFT)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_NODE_LEFT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_NODE_RIGHT() != X4_RUST_CONST_BITS(MFS_NODE_RIGHT)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_NODE_RIGHT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_NODE_SHOT() != X4_RUST_CONST_BITS(MFS_NODE_SHOT)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_NODE_SHOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_SHOT_CAMERA() != X4_RUST_CONST_BITS(MFS_SHOT_CAMERA)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_SHOT_CAMERA differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_SHOT_ENVIRONMENT() != X4_RUST_CONST_BITS(MFS_SHOT_ENVIRONMENT)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_SHOT_ENVIRONMENT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_SHOT_PLAYBACK() != X4_RUST_CONST_BITS(MFS_SHOT_PLAYBACK)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_SHOT_PLAYBACK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_PLAYBACK_CUTSCENE() != X4_RUST_CONST_BITS(MFS_PLAYBACK_CUTSCENE)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_PLAYBACK_CUTSCENE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_ACTIVITY() != X4_RUST_CONST_BITS(MFS_ACTIVITY)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_ACTIVITY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_LIST() != X4_RUST_CONST_BITS(MFS_LIST)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_LIST differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_FINISHED() != X4_RUST_CONST_BITS(MFS_FINISHED)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_FINISHED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_MANAGER() != X4_RUST_CONST_BITS(MFS_MANAGER)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_MANAGER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_OVERLAY_VTABLE() != X4_RUST_CONST_BITS(MFS_OVERLAY_VTABLE)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_OVERLAY_VTABLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_ENVIRONMENT_VTABLE() != X4_RUST_CONST_BITS(MFS_ENVIRONMENT_VTABLE)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_ENVIRONMENT_VTABLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_ENTER() != X4_RUST_CONST_BITS(MFS_ENTER)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_ENTER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_INSERT() != X4_RUST_CONST_BITS(MFS_INSERT)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_INSERT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_RECOMPUTE() != X4_RUST_CONST_BITS(MFS_RECOMPUTE)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_RECOMPUTE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_SELECT() != X4_RUST_CONST_BITS(MFS_SELECT)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_SELECT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_KEY() != X4_RUST_CONST_BITS(MFS_KEY)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_KEY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_const_MFS_RAISE() != X4_RUST_CONST_BITS(MFS_RAISE)) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: MFS_RAISE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_layout_mfs_t(0u) != (uint64_t)(sizeof(mfs_t))) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: mfs_t: sizeof(mfs_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_layout_mfs_t(1u) != (uint64_t)(offsetof(mfs_t, cutscene))) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: mfs_t: offsetof(mfs_t, cutscene) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_layout_mfs_t(2u) != (uint64_t)(offsetof(mfs_t, id))) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: mfs_t: offsetof(mfs_t, id) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_layout_mfs_t(3u) != (uint64_t)(offsetof(mfs_t, owner))) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: mfs_t: offsetof(mfs_t, owner) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_layout_mfs_t(4u) != (uint64_t)(offsetof(mfs_t, cameras))) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: mfs_t: offsetof(mfs_t, cameras) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_layout_mfs_t(5u) != (uint64_t)(offsetof(mfs_t, used))) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: mfs_t: offsetof(mfs_t, used) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_layout_mfs_t(6u) != (uint64_t)(offsetof(mfs_t, counted))) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: mfs_t: offsetof(mfs_t, counted) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_layout_mfs_t(7u) != (uint64_t)(offsetof(mfs_t, camera))) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: mfs_t: offsetof(mfs_t, camera) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_layout_mfs_fns(0u) != (uint64_t)(sizeof(mfs_fns))) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: mfs_fns: sizeof(mfs_fns) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_layout_mfs_fns(1u) != (uint64_t)(offsetof(mfs_fns, enter))) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: mfs_fns: offsetof(mfs_fns, enter) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_layout_mfs_fns(2u) != (uint64_t)(offsetof(mfs_fns, insert))) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: mfs_fns: offsetof(mfs_fns, insert) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_layout_mfs_fns(3u) != (uint64_t)(offsetof(mfs_fns, recompute))) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: mfs_fns: offsetof(mfs_fns, recompute) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_layout_mfs_fns(4u) != (uint64_t)(offsetof(mfs_fns, select))) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: mfs_fns: offsetof(mfs_fns, select) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_layout_mfs_fns(5u) != (uint64_t)(offsetof(mfs_fns, key))) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: mfs_fns: offsetof(mfs_fns, key) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mfs_layout_mfs_fns(6u) != (uint64_t)(offsetof(mfs_fns, raise))) {
+        printf("rust shells: presentation/ui/menus/md_fullscreen: mfs_fns: offsetof(mfs_fns, raise) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_const_MDV_MAX() != X4_RUST_CONST_BITS(MDV_MAX)) {
+        printf("rust shells: presentation/ui/menus/md_media: MDV_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_const_MDV_LIST_MAX() != X4_RUST_CONST_BITS(MDV_LIST_MAX)) {
+        printf("rust shells: presentation/ui/menus/md_media: MDV_LIST_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_const_MDV_UI() != X4_RUST_CONST_BITS(MDV_UI)) {
+        printf("rust shells: presentation/ui/menus/md_media: MDV_UI differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_const_MDV_MANAGER() != X4_RUST_CONST_BITS(MDV_MANAGER)) {
+        printf("rust shells: presentation/ui/menus/md_media: MDV_MANAGER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_const_MDV_NOTES() != X4_RUST_CONST_BITS(MDV_NOTES)) {
+        printf("rust shells: presentation/ui/menus/md_media: MDV_NOTES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_const_MDV_ACTION() != X4_RUST_CONST_BITS(MDV_ACTION)) {
+        printf("rust shells: presentation/ui/menus/md_media: MDV_ACTION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_const_MDV_ACTION_VTABLE() != X4_RUST_CONST_BITS(MDV_ACTION_VTABLE)) {
+        printf("rust shells: presentation/ui/menus/md_media: MDV_ACTION_VTABLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_const_MDV_MAKE() != X4_RUST_CONST_BITS(MDV_MAKE)) {
+        printf("rust shells: presentation/ui/menus/md_media: MDV_MAKE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_const_MDV_START() != X4_RUST_CONST_BITS(MDV_START)) {
+        printf("rust shells: presentation/ui/menus/md_media: MDV_START differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_const_MDV_STOP() != X4_RUST_CONST_BITS(MDV_STOP)) {
+        printf("rust shells: presentation/ui/menus/md_media: MDV_STOP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_const_MDV_FIND() != X4_RUST_CONST_BITS(MDV_FIND)) {
+        printf("rust shells: presentation/ui/menus/md_media: MDV_FIND differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_const_MDV_REMOVE() != X4_RUST_CONST_BITS(MDV_REMOVE)) {
+        printf("rust shells: presentation/ui/menus/md_media: MDV_REMOVE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_const_MDV_TARGET() != X4_RUST_CONST_BITS(MDV_TARGET)) {
+        printf("rust shells: presentation/ui/menus/md_media: MDV_TARGET differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_const_MDV_INTERACTION() != X4_RUST_CONST_BITS(MDV_INTERACTION)) {
+        printf("rust shells: presentation/ui/menus/md_media: MDV_INTERACTION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_const_MDV_RAISE() != X4_RUST_CONST_BITS(MDV_RAISE)) {
+        printf("rust shells: presentation/ui/menus/md_media: MDV_RAISE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_const_MDV_ADD() != X4_RUST_CONST_BITS(MDV_ADD)) {
+        printf("rust shells: presentation/ui/menus/md_media: MDV_ADD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_layout_mdv_t(0u) != (uint64_t)(sizeof(mdv_t))) {
+        printf("rust shells: presentation/ui/menus/md_media: mdv_t: sizeof(mdv_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_layout_mdv_t(1u) != (uint64_t)(offsetof(mdv_t, note))) {
+        printf("rust shells: presentation/ui/menus/md_media: mdv_t: offsetof(mdv_t, note) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_layout_mdv_t(2u) != (uint64_t)(offsetof(mdv_t, desc))) {
+        printf("rust shells: presentation/ui/menus/md_media: mdv_t: offsetof(mdv_t, desc) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_layout_mdv_t(3u) != (uint64_t)(offsetof(mdv_t, end))) {
+        printf("rust shells: presentation/ui/menus/md_media: mdv_t: offsetof(mdv_t, end) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_layout_mdv_t(4u) != (uint64_t)(offsetof(mdv_t, id))) {
+        printf("rust shells: presentation/ui/menus/md_media: mdv_t: offsetof(mdv_t, id) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_layout_mdv_t(5u) != (uint64_t)(offsetof(mdv_t, cutscene))) {
+        printf("rust shells: presentation/ui/menus/md_media: mdv_t: offsetof(mdv_t, cutscene) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_layout_mdv_t(6u) != (uint64_t)(offsetof(mdv_t, owner))) {
+        printf("rust shells: presentation/ui/menus/md_media: mdv_t: offsetof(mdv_t, owner) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_layout_mdv_t(7u) != (uint64_t)(offsetof(mdv_t, seq))) {
+        printf("rust shells: presentation/ui/menus/md_media: mdv_t: offsetof(mdv_t, seq) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_layout_mdv_t(8u) != (uint64_t)(offsetof(mdv_t, used))) {
+        printf("rust shells: presentation/ui/menus/md_media: mdv_t: offsetof(mdv_t, used) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_layout_mdv_fns(0u) != (uint64_t)(sizeof(mdv_fns))) {
+        printf("rust shells: presentation/ui/menus/md_media: mdv_fns: sizeof(mdv_fns) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_layout_mdv_fns(1u) != (uint64_t)(offsetof(mdv_fns, action))) {
+        printf("rust shells: presentation/ui/menus/md_media: mdv_fns: offsetof(mdv_fns, action) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_layout_mdv_fns(2u) != (uint64_t)(offsetof(mdv_fns, make))) {
+        printf("rust shells: presentation/ui/menus/md_media: mdv_fns: offsetof(mdv_fns, make) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_layout_mdv_fns(3u) != (uint64_t)(offsetof(mdv_fns, start))) {
+        printf("rust shells: presentation/ui/menus/md_media: mdv_fns: offsetof(mdv_fns, start) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_layout_mdv_fns(4u) != (uint64_t)(offsetof(mdv_fns, stop))) {
+        printf("rust shells: presentation/ui/menus/md_media: mdv_fns: offsetof(mdv_fns, stop) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_layout_mdv_fns(5u) != (uint64_t)(offsetof(mdv_fns, find))) {
+        printf("rust shells: presentation/ui/menus/md_media: mdv_fns: offsetof(mdv_fns, find) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_layout_mdv_fns(6u) != (uint64_t)(offsetof(mdv_fns, remove))) {
+        printf("rust shells: presentation/ui/menus/md_media: mdv_fns: offsetof(mdv_fns, remove) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_layout_mdv_fns(7u) != (uint64_t)(offsetof(mdv_fns, target))) {
+        printf("rust shells: presentation/ui/menus/md_media: mdv_fns: offsetof(mdv_fns, target) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_layout_mdv_fns(8u) != (uint64_t)(offsetof(mdv_fns, now))) {
+        printf("rust shells: presentation/ui/menus/md_media: mdv_fns: offsetof(mdv_fns, now) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_layout_mdv_fns(9u) != (uint64_t)(offsetof(mdv_fns, interaction))) {
+        printf("rust shells: presentation/ui/menus/md_media: mdv_fns: offsetof(mdv_fns, interaction) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_layout_mdv_fns(10u) != (uint64_t)(offsetof(mdv_fns, raise))) {
+        printf("rust shells: presentation/ui/menus/md_media: mdv_fns: offsetof(mdv_fns, raise) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdv_layout_mdv_fns(11u) != (uint64_t)(offsetof(mdv_fns, add))) {
+        printf("rust shells: presentation/ui/menus/md_media: mdv_fns: offsetof(mdv_fns, add) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdp_const_MDP_ACTIONS() != X4_RUST_CONST_BITS(MDP_ACTIONS)) {
+        printf("rust shells: presentation/ui/menus/md_presentation: MDP_ACTIONS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdp_const_MDP_OPEN_MENU() != X4_RUST_CONST_BITS(MDP_OPEN_MENU)) {
+        printf("rust shells: presentation/ui/menus/md_presentation: MDP_OPEN_MENU differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdp_const_MDP_HELP_LAST() != X4_RUST_CONST_BITS(MDP_HELP_LAST)) {
+        printf("rust shells: presentation/ui/menus/md_presentation: MDP_HELP_LAST differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdp_const_MDP_CONV_MENU() != X4_RUST_CONST_BITS(MDP_CONV_MENU)) {
+        printf("rust shells: presentation/ui/menus/md_presentation: MDP_CONV_MENU differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdp_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
+        printf("rust shells: presentation/ui/menus/md_presentation: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4laud_const_LAUD_MUSIC() != X4_RUST_CONST_BITS(LAUD_MUSIC)) {
+        printf("rust shells: presentation/ui/local_audio: LAUD_MUSIC differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4laud_const_LAUD_MUSIC_STATE() != X4_RUST_CONST_BITS(LAUD_MUSIC_STATE)) {
+        printf("rust shells: presentation/ui/local_audio: LAUD_MUSIC_STATE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4laud_const_LAUD_MODE_SPACE() != X4_RUST_CONST_BITS(LAUD_MODE_SPACE)) {
+        printf("rust shells: presentation/ui/local_audio: LAUD_MODE_SPACE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4laud_const_LAUD_SPACE_CLASS() != X4_RUST_CONST_BITS(LAUD_SPACE_CLASS)) {
+        printf("rust shells: presentation/ui/local_audio: LAUD_SPACE_CLASS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4laud_const_LAUD_SPACE_FILTER() != X4_RUST_CONST_BITS(LAUD_SPACE_FILTER)) {
+        printf("rust shells: presentation/ui/local_audio: LAUD_SPACE_FILTER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4laud_const_LAUD_SPACE_DATA() != X4_RUST_CONST_BITS(LAUD_SPACE_DATA)) {
+        printf("rust shells: presentation/ui/local_audio: LAUD_SPACE_DATA differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4laud_const_LAUD_SPACE_MUSIC() != X4_RUST_CONST_BITS(LAUD_SPACE_MUSIC)) {
+        printf("rust shells: presentation/ui/local_audio: LAUD_SPACE_MUSIC differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4laud_const_LAUD_IS_CLASS() != X4_RUST_CONST_BITS(LAUD_IS_CLASS)) {
+        printf("rust shells: presentation/ui/local_audio: LAUD_IS_CLASS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4laud_const_LAUD_EMPTY() != X4_RUST_CONST_BITS(LAUD_EMPTY)) {
+        printf("rust shells: presentation/ui/local_audio: LAUD_EMPTY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4laud_const_LAUD_DEPTH() != X4_RUST_CONST_BITS(LAUD_DEPTH)) {
+        printf("rust shells: presentation/ui/local_audio: LAUD_DEPTH differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4laud_const_LAUD_COLLECT() != X4_RUST_CONST_BITS(LAUD_COLLECT)) {
+        printf("rust shells: presentation/ui/local_audio: LAUD_COLLECT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4laud_const_LAUD_COLLECT_SOUND() != X4_RUST_CONST_BITS(LAUD_COLLECT_SOUND)) {
+        printf("rust shells: presentation/ui/local_audio: LAUD_COLLECT_SOUND differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4laud_const_LAUD_COLLECT_TAKE() != X4_RUST_CONST_BITS(LAUD_COLLECT_TAKE)) {
+        printf("rust shells: presentation/ui/local_audio: LAUD_COLLECT_TAKE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4laud_const_LAUD_TAKE_SLOT() != X4_RUST_CONST_BITS(LAUD_TAKE_SLOT)) {
+        printf("rust shells: presentation/ui/local_audio: LAUD_TAKE_SLOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4laud_const_LAUD_SOUND() != X4_RUST_CONST_BITS(LAUD_SOUND)) {
+        printf("rust shells: presentation/ui/local_audio: LAUD_SOUND differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4laud_const_LAUD_SOUND_MANAGER() != X4_RUST_CONST_BITS(LAUD_SOUND_MANAGER)) {
+        printf("rust shells: presentation/ui/local_audio: LAUD_SOUND_MANAGER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4laud_const_LAUD_SOUND_NONE() != X4_RUST_CONST_BITS(LAUD_SOUND_NONE)) {
+        printf("rust shells: presentation/ui/local_audio: LAUD_SOUND_NONE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4laud_const_LAUD_COLLECT_NAME() != X4_RUST_CONST_BITS(LAUD_COLLECT_NAME)) {
+        printf("rust shells: presentation/ui/local_audio: LAUD_COLLECT_NAME differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4laud_const_LAUD_PLAYER_SHIP() != X4_RUST_CONST_BITS(LAUD_PLAYER_SHIP)) {
+        printf("rust shells: presentation/ui/local_audio: LAUD_PLAYER_SHIP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4laud_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
+        printf("rust shells: presentation/ui/local_audio: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4laud_layout_laud_fns(0u) != (uint64_t)(sizeof(laud_fns))) {
+        printf("rust shells: presentation/ui/local_audio: laud_fns: sizeof(laud_fns) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4laud_layout_laud_fns(1u) != (uint64_t)(offsetof(laud_fns, music))) {
+        printf("rust shells: presentation/ui/local_audio: laud_fns: offsetof(laud_fns, music) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4laud_layout_laud_fns(2u) != (uint64_t)(offsetof(laud_fns, sound))) {
+        printf("rust shells: presentation/ui/local_audio: laud_fns: offsetof(laud_fns, sound) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4laud_layout_laud_fns(3u) != (uint64_t)(offsetof(laud_fns, player_ship))) {
+        printf("rust shells: presentation/ui/local_audio: laud_fns: offsetof(laud_fns, player_ship) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4laud_layout_laud_fns(4u) != (uint64_t)(offsetof(laud_fns, is_class))) {
+        printf("rust shells: presentation/ui/local_audio: laud_fns: offsetof(laud_fns, is_class) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4laud_layout_laud_fns(5u) != (uint64_t)(offsetof(laud_fns, has_music))) {
+        printf("rust shells: presentation/ui/local_audio: laud_fns: offsetof(laud_fns, has_music) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4laud_layout_laud_fns(6u) != (uint64_t)(offsetof(laud_fns, space_data))) {
+        printf("rust shells: presentation/ui/local_audio: laud_fns: offsetof(laud_fns, space_data) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4laud_layout_laud_fns(7u) != (uint64_t)(offsetof(laud_fns, filter))) {
+        printf("rust shells: presentation/ui/local_audio: laud_fns: offsetof(laud_fns, filter) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4laud_layout_laud_fns(8u) != (uint64_t)(offsetof(laud_fns, music_state))) {
+        printf("rust shells: presentation/ui/local_audio: laud_fns: offsetof(laud_fns, music_state) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4laud_layout_laud_fns(9u) != (uint64_t)(offsetof(laud_fns, sound_manager))) {
+        printf("rust shells: presentation/ui/local_audio: laud_fns: offsetof(laud_fns, sound_manager) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4laud_layout_laud_fns(10u) != (uint64_t)(offsetof(laud_fns, sound_none))) {
+        printf("rust shells: presentation/ui/local_audio: laud_fns: offsetof(laud_fns, sound_none) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4scm_const_SCM_ACTIVITY() != X4_RUST_CONST_BITS(SCM_ACTIVITY)) {
+        printf("rust shells: presentation/ui/scan_mode: SCM_ACTIVITY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4scm_const_SCM_SCAN() != X4_RUST_CONST_BITS(SCM_SCAN)) {
+        printf("rust shells: presentation/ui/scan_mode: SCM_SCAN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4scm_const_SCM_KEY_CASE() != X4_RUST_CONST_BITS(SCM_KEY_CASE)) {
+        printf("rust shells: presentation/ui/scan_mode: SCM_KEY_CASE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4scm_const_SCM_TARGET() != X4_RUST_CONST_BITS(SCM_TARGET)) {
+        printf("rust shells: presentation/ui/scan_mode: SCM_TARGET differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4scm_const_SCM_PROGRESS() != X4_RUST_CONST_BITS(SCM_PROGRESS)) {
+        printf("rust shells: presentation/ui/scan_mode: SCM_PROGRESS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4scm_const_SCM_LEVEL() != X4_RUST_CONST_BITS(SCM_LEVEL)) {
+        printf("rust shells: presentation/ui/scan_mode: SCM_LEVEL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4scm_const_SCM_GRACE() != X4_RUST_CONST_BITS(SCM_GRACE)) {
+        printf("rust shells: presentation/ui/scan_mode: SCM_GRACE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4scm_const_SCM_ALIVE() != X4_RUST_CONST_BITS(SCM_ALIVE)) {
+        printf("rust shells: presentation/ui/scan_mode: SCM_ALIVE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4scm_const_SCM_BLOCK() != X4_RUST_CONST_BITS(SCM_BLOCK)) {
+        printf("rust shells: presentation/ui/scan_mode: SCM_BLOCK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4scm_const_SCM_SKIP_TESTS() != X4_RUST_CONST_BITS(SCM_SKIP_TESTS)) {
+        printf("rust shells: presentation/ui/scan_mode: SCM_SKIP_TESTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4scm_const_SCM_SKIP_BODY() != X4_RUST_CONST_BITS(SCM_SKIP_BODY)) {
+        printf("rust shells: presentation/ui/scan_mode: SCM_SKIP_BODY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4scm_const_SCM_CAN() != X4_RUST_CONST_BITS(SCM_CAN)) {
+        printf("rust shells: presentation/ui/scan_mode: SCM_CAN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4scm_const_SCM_ABORT() != X4_RUST_CONST_BITS(SCM_ABORT)) {
+        printf("rust shells: presentation/ui/scan_mode: SCM_ABORT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4scm_const_SCM_FINISH() != X4_RUST_CONST_BITS(SCM_FINISH)) {
+        printf("rust shells: presentation/ui/scan_mode: SCM_FINISH differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4scm_const_SCM_GRACE_SECONDS() != X4_RUST_CONST_BITS(SCM_GRACE_SECONDS)) {
+        printf("rust shells: presentation/ui/scan_mode: SCM_GRACE_SECONDS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4scm_const_SCM_RATE() != X4_RUST_CONST_BITS(SCM_RATE)) {
+        printf("rust shells: presentation/ui/scan_mode: SCM_RATE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4scm_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
+        printf("rust shells: presentation/ui/scan_mode: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4scm_const_PRES_TARGET() != X4_RUST_CONST_BITS(PRES_TARGET)) {
+        printf("rust shells: presentation/ui/scan_mode: PRES_TARGET differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4scm_layout_scm_fns(0u) != (uint64_t)(sizeof(scm_fns))) {
+        printf("rust shells: presentation/ui/scan_mode: scm_fns: sizeof(scm_fns) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4scm_layout_scm_fns(1u) != (uint64_t)(offsetof(scm_fns, can))) {
+        printf("rust shells: presentation/ui/scan_mode: scm_fns: offsetof(scm_fns, can) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4scm_layout_scm_fns(2u) != (uint64_t)(offsetof(scm_fns, abort))) {
+        printf("rust shells: presentation/ui/scan_mode: scm_fns: offsetof(scm_fns, abort) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4scm_layout_scm_fns(3u) != (uint64_t)(offsetof(scm_fns, finish))) {
+        printf("rust shells: presentation/ui/scan_mode: scm_fns: offsetof(scm_fns, finish) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudw_const_HUDW_SITES() != X4_RUST_CONST_BITS(HUDW_SITES)) {
+        printf("rust shells: presentation/ui/hud_weapons: HUDW_SITES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudw_const_HUDW_PIN_COUNT() != X4_RUST_CONST_BITS(HUDW_PIN_COUNT)) {
+        printf("rust shells: presentation/ui/hud_weapons: HUDW_PIN_COUNT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudw_const_HUDW_DEPTH() != X4_RUST_CONST_BITS(HUDW_DEPTH)) {
+        printf("rust shells: presentation/ui/hud_weapons: HUDW_DEPTH differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudw_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
+        printf("rust shells: presentation/ui/hud_weapons: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudw_const_HUDW_PRIMARY() != X4_RUST_CONST_BITS(HUDW_PRIMARY)) {
+        printf("rust shells: presentation/ui/hud_weapons: HUDW_PRIMARY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudw_const_HUDW_SECONDARY() != X4_RUST_CONST_BITS(HUDW_SECONDARY)) {
+        printf("rust shells: presentation/ui/hud_weapons: HUDW_SECONDARY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudw_const_HUDW_CONTROLLER() != X4_RUST_CONST_BITS(HUDW_CONTROLLER)) {
+        printf("rust shells: presentation/ui/hud_weapons: HUDW_CONTROLLER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudw_const_HUDW_PLAYER_VTABLE() != X4_RUST_CONST_BITS(HUDW_PLAYER_VTABLE)) {
+        printf("rust shells: presentation/ui/hud_weapons: HUDW_PLAYER_VTABLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudw_const_HUDW_ID() != X4_RUST_CONST_BITS(HUDW_ID)) {
+        printf("rust shells: presentation/ui/hud_weapons: HUDW_ID differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudw_const_HUDW_GROUPS() != X4_RUST_CONST_BITS(HUDW_GROUPS)) {
+        printf("rust shells: presentation/ui/hud_weapons: HUDW_GROUPS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudw_const_HUDW_ACTIVE() != X4_RUST_CONST_BITS(HUDW_ACTIVE)) {
+        printf("rust shells: presentation/ui/hud_weapons: HUDW_ACTIVE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudw_const_HUDW_GROUPS2() != X4_RUST_CONST_BITS(HUDW_GROUPS2)) {
+        printf("rust shells: presentation/ui/hud_weapons: HUDW_GROUPS2 differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudw_const_HUDW_ACTIVE2() != X4_RUST_CONST_BITS(HUDW_ACTIVE2)) {
+        printf("rust shells: presentation/ui/hud_weapons: HUDW_ACTIVE2 differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudw_const_HUDW_UNIVERSE() != X4_RUST_CONST_BITS(HUDW_UNIVERSE)) {
+        printf("rust shells: presentation/ui/hud_weapons: HUDW_UNIVERSE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudw_const_HUDW_PLAYER() != X4_RUST_CONST_BITS(HUDW_PLAYER)) {
+        printf("rust shells: presentation/ui/hud_weapons: HUDW_PLAYER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudw_const_HUDW_PARENT() != X4_RUST_CONST_BITS(HUDW_PARENT)) {
+        printf("rust shells: presentation/ui/hud_weapons: HUDW_PARENT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudw_const_HUDW_SHIP_CLASS() != X4_RUST_CONST_BITS(HUDW_SHIP_CLASS)) {
+        printf("rust shells: presentation/ui/hud_weapons: HUDW_SHIP_CLASS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudw_layout_hudw_functions(0u) != (uint64_t)(sizeof(hudw_functions))) {
+        printf("rust shells: presentation/ui/hud_weapons: hudw_functions: sizeof(hudw_functions) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudw_layout_hudw_functions(1u) != (uint64_t)(offsetof(hudw_functions, primary))) {
+        printf("rust shells: presentation/ui/hud_weapons: hudw_functions: offsetof(hudw_functions, primary) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4hudw_layout_hudw_functions(2u) != (uint64_t)(offsetof(hudw_functions, secondary))) {
+        printf("rust shells: presentation/ui/hud_weapons: hudw_functions: offsetof(hudw_functions, secondary) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ifb_const_IFB_HEAD_SIZE() != X4_RUST_CONST_BITS(IFB_HEAD_SIZE)) {
+        printf("rust shells: presentation/ui/input_feedback: IFB_HEAD_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ifb_const_IFB_ROWS() != X4_RUST_CONST_BITS(IFB_ROWS)) {
+        printf("rust shells: presentation/ui/input_feedback: IFB_ROWS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ifb_const_IFB_TRAMPOLINE() != X4_RUST_CONST_BITS(IFB_TRAMPOLINE)) {
+        printf("rust shells: presentation/ui/input_feedback: IFB_TRAMPOLINE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ifb_const_IFB_TEST_COUNT() != X4_RUST_CONST_BITS(IFB_TEST_COUNT)) {
+        printf("rust shells: presentation/ui/input_feedback: IFB_TEST_COUNT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ifb_const_IFB_ENTRY_CALL_COUNT() != X4_RUST_CONST_BITS(IFB_ENTRY_CALL_COUNT)) {
+        printf("rust shells: presentation/ui/input_feedback: IFB_ENTRY_CALL_COUNT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ifb_const_IFB_WORKER() != X4_RUST_CONST_BITS(IFB_WORKER)) {
+        printf("rust shells: presentation/ui/input_feedback: IFB_WORKER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ifb_const_IFB_STATE() != X4_RUST_CONST_BITS(IFB_STATE)) {
+        printf("rust shells: presentation/ui/input_feedback: IFB_STATE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ifb_layout_ifb_row_t(0u) != (uint64_t)(sizeof(ifb_row_t))) {
+        printf("rust shells: presentation/ui/input_feedback: ifb_row_t: sizeof(ifb_row_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ifb_layout_ifb_row_t(1u) != (uint64_t)(offsetof(ifb_row_t, tick))) {
+        printf("rust shells: presentation/ui/input_feedback: ifb_row_t: offsetof(ifb_row_t, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ifb_layout_ifb_row_t(2u) != (uint64_t)(offsetof(ifb_row_t, site))) {
+        printf("rust shells: presentation/ui/input_feedback: ifb_row_t: offsetof(ifb_row_t, site) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ifb_layout_ifb_row_t(3u) != (uint64_t)(offsetof(ifb_row_t, caller))) {
+        printf("rust shells: presentation/ui/input_feedback: ifb_row_t: offsetof(ifb_row_t, caller) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ifb_layout_ifb_row_t(4u) != (uint64_t)(offsetof(ifb_row_t, line))) {
+        printf("rust shells: presentation/ui/input_feedback: ifb_row_t: offsetof(ifb_row_t, line) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ifb_layout_ifb_row_t(5u) != (uint64_t)(offsetof(ifb_row_t, owner))) {
+        printf("rust shells: presentation/ui/input_feedback: ifb_row_t: offsetof(ifb_row_t, owner) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ifb_layout_ifb_row_t(6u) != (uint64_t)(offsetof(ifb_row_t, kind))) {
+        printf("rust shells: presentation/ui/input_feedback: ifb_row_t: offsetof(ifb_row_t, kind) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ifb_layout_ifb_row_t(7u) != (uint64_t)(offsetof(ifb_row_t, text))) {
+        printf("rust shells: presentation/ui/input_feedback: ifb_row_t: offsetof(ifb_row_t, text) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ifb_layout_ifb_row_t(8u) != (uint64_t)(offsetof(ifb_row_t, voice))) {
+        printf("rust shells: presentation/ui/input_feedback: ifb_row_t: offsetof(ifb_row_t, voice) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ifb_layout_ifb_row_t(9u) != (uint64_t)(offsetof(ifb_row_t, state))) {
+        printf("rust shells: presentation/ui/input_feedback: ifb_row_t: offsetof(ifb_row_t, state) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ifb_layout_ifb_row_t(10u) != (uint64_t)(offsetof(ifb_row_t, drew))) {
+        printf("rust shells: presentation/ui/input_feedback: ifb_row_t: offsetof(ifb_row_t, drew) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ss_const_SS_OFF() != X4_RUST_CONST_BITS(SS_OFF)) {
+        printf("rust shells: presentation/ui/ship_sound: SS_OFF differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ss_const_SS_SPLIT() != X4_RUST_CONST_BITS(SS_SPLIT)) {
+        printf("rust shells: presentation/ui/ship_sound: SS_SPLIT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ss_const_SS_OBSERVE() != X4_RUST_CONST_BITS(SS_OBSERVE)) {
+        printf("rust shells: presentation/ui/ship_sound: SS_OBSERVE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ss_const_SS_VTABLES() != X4_RUST_CONST_BITS(SS_VTABLES)) {
+        printf("rust shells: presentation/ui/ship_sound: SS_VTABLES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ss_const_SS_SLOT() != X4_RUST_CONST_BITS(SS_SLOT)) {
+        printf("rust shells: presentation/ui/ship_sound: SS_SLOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ss_const_SS_TARGET() != X4_RUST_CONST_BITS(SS_TARGET)) {
+        printf("rust shells: presentation/ui/ship_sound: SS_TARGET differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ss_const_SS_DOMAIN() != X4_RUST_CONST_BITS(SS_DOMAIN)) {
+        printf("rust shells: presentation/ui/ship_sound: SS_DOMAIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_const_ANIML_TARGET() != X4_RUST_CONST_BITS(ANIML_TARGET)) {
+        printf("rust shells: presentation/render/anim_listeners: ANIML_TARGET differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_const_ANIML_WAIT_BEGIN() != X4_RUST_CONST_BITS(ANIML_WAIT_BEGIN)) {
+        printf("rust shells: presentation/render/anim_listeners: ANIML_WAIT_BEGIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_const_ANIML_WAIT_END() != X4_RUST_CONST_BITS(ANIML_WAIT_END)) {
+        printf("rust shells: presentation/render/anim_listeners: ANIML_WAIT_END differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_const_ANIML_CACHE_LO() != X4_RUST_CONST_BITS(ANIML_CACHE_LO)) {
+        printf("rust shells: presentation/render/anim_listeners: ANIML_CACHE_LO differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_const_ANIML_CACHE_HI() != X4_RUST_CONST_BITS(ANIML_CACHE_HI)) {
+        printf("rust shells: presentation/render/anim_listeners: ANIML_CACHE_HI differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_const_ANIML_STUB() != X4_RUST_CONST_BITS(ANIML_STUB)) {
+        printf("rust shells: presentation/render/anim_listeners: ANIML_STUB differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_const_ANIML_TRAMPOLINE() != X4_RUST_CONST_BITS(ANIML_TRAMPOLINE)) {
+        printf("rust shells: presentation/render/anim_listeners: ANIML_TRAMPOLINE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_const_ANIML_FRAMES() != X4_RUST_CONST_BITS(ANIML_FRAMES)) {
+        printf("rust shells: presentation/render/anim_listeners: ANIML_FRAMES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_const_ANIML_RING() != X4_RUST_CONST_BITS(ANIML_RING)) {
+        printf("rust shells: presentation/render/anim_listeners: ANIML_RING differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_const_ANIML_ROW_FRAMES() != X4_RUST_CONST_BITS(ANIML_ROW_FRAMES)) {
+        printf("rust shells: presentation/render/anim_listeners: ANIML_ROW_FRAMES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_const_ANIMW_MAX() != X4_RUST_CONST_BITS(ANIMW_MAX)) {
+        printf("rust shells: presentation/render/anim_listeners: ANIMW_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_const_ANIMW_RING() != X4_RUST_CONST_BITS(ANIMW_RING)) {
+        printf("rust shells: presentation/render/anim_listeners: ANIMW_RING differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_const_VIEW_UI_SCOPES() != X4_RUST_CONST_BITS(VIEW_UI_SCOPES)) {
+        printf("rust shells: presentation/render/anim_listeners: VIEW_UI_SCOPES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_const_VIEW_UI_NONE() != X4_RUST_CONST_BITS(VIEW_UI_NONE)) {
+        printf("rust shells: presentation/render/anim_listeners: VIEW_UI_NONE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_const_VIEW_UI_PRESENT() != X4_RUST_CONST_BITS(VIEW_UI_PRESENT)) {
+        printf("rust shells: presentation/render/anim_listeners: VIEW_UI_PRESENT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_const_VIEW_UI_VIEW() != X4_RUST_CONST_BITS(VIEW_UI_VIEW)) {
+        printf("rust shells: presentation/render/anim_listeners: VIEW_UI_VIEW differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_const_VIEW_UI_DISPATCH() != X4_RUST_CONST_BITS(VIEW_UI_DISPATCH)) {
+        printf("rust shells: presentation/render/anim_listeners: VIEW_UI_DISPATCH differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_const_VIEW_UI_RENDER() != X4_RUST_CONST_BITS(VIEW_UI_RENDER)) {
+        printf("rust shells: presentation/render/anim_listeners: VIEW_UI_RENDER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_const_VIEW_UI_SLOT6() != X4_RUST_CONST_BITS(VIEW_UI_SLOT6)) {
+        printf("rust shells: presentation/render/anim_listeners: VIEW_UI_SLOT6 differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_const_VIEW_UI_CAMERA() != X4_RUST_CONST_BITS(VIEW_UI_CAMERA)) {
+        printf("rust shells: presentation/render/anim_listeners: VIEW_UI_CAMERA differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_layout_animl_row(0u) != (uint64_t)(sizeof(animl_row))) {
+        printf("rust shells: presentation/render/anim_listeners: animl_row: sizeof(animl_row) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_layout_animl_row(1u) != (uint64_t)(offsetof(animl_row, tick))) {
+        printf("rust shells: presentation/render/anim_listeners: animl_row: offsetof(animl_row, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_layout_animl_row(2u) != (uint64_t)(offsetof(animl_row, state))) {
+        printf("rust shells: presentation/render/anim_listeners: animl_row: offsetof(animl_row, state) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_layout_animl_row(3u) != (uint64_t)(offsetof(animl_row, owner))) {
+        printf("rust shells: presentation/render/anim_listeners: animl_row: offsetof(animl_row, owner) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_layout_animl_row(4u) != (uint64_t)(offsetof(animl_row, scope))) {
+        printf("rust shells: presentation/render/anim_listeners: animl_row: offsetof(animl_row, scope) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_layout_animl_row(5u) != (uint64_t)(offsetof(animl_row, count))) {
+        printf("rust shells: presentation/render/anim_listeners: animl_row: offsetof(animl_row, count) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_layout_animl_row(6u) != (uint64_t)(offsetof(animl_row, classes))) {
+        printf("rust shells: presentation/render/anim_listeners: animl_row: offsetof(animl_row, classes) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_layout_animl_row(7u) != (uint64_t)(offsetof(animl_row, frames))) {
+        printf("rust shells: presentation/render/anim_listeners: animl_row: offsetof(animl_row, frames) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_layout_animw_row(0u) != (uint64_t)(sizeof(animw_row))) {
+        printf("rust shells: presentation/render/anim_listeners: animw_row: sizeof(animw_row) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_layout_animw_row(1u) != (uint64_t)(offsetof(animw_row, tick))) {
+        printf("rust shells: presentation/render/anim_listeners: animw_row: offsetof(animw_row, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_layout_animw_row(2u) != (uint64_t)(offsetof(animw_row, owner))) {
+        printf("rust shells: presentation/render/anim_listeners: animw_row: offsetof(animw_row, owner) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_layout_animw_row(3u) != (uint64_t)(offsetof(animw_row, state))) {
+        printf("rust shells: presentation/render/anim_listeners: animw_row: offsetof(animw_row, state) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_layout_animw_row(4u) != (uint64_t)(offsetof(animw_row, scope))) {
+        printf("rust shells: presentation/render/anim_listeners: animw_row: offsetof(animw_row, scope) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4animl_layout_animw_row(5u) != (uint64_t)(offsetof(animw_row, frames))) {
+        printf("rust shells: presentation/render/anim_listeners: animw_row: offsetof(animw_row, frames) differs\n");
         abort();
     }
     ++checked;

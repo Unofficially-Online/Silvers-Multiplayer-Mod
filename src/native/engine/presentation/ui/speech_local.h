@@ -6,6 +6,7 @@
  * Limits: only the voice and its subtitle differ per client; lines and timers stay simulation state.
  * History: docs/native/history/speech_local.md */
 
+#ifndef X4MP_RUST_SPEECH_LOCAL /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * The answer (mute or play) sits in the speak timer's mute site in SpeakNextLine. Once per step the probe's
  * frame decides it from where this client's player is; an MD frame of a cue a player owns holds that owner's
@@ -42,7 +43,9 @@
  *   presentation/ui/speech_local/owners.h     speakers' owners: the notes, the request's hook, the readout
  *   presentation/ui/speech_local/cut.h        one line at a time per player: the cut, the first walk
  *   presentation/ui/speech_local/lines.h      line starts, line ends and duration changes
- *   presentation/ui/speech_local/control.h    the line hooks' install, arm, frame, restore, status */
+ *   presentation/ui/speech_local/control.h    arm, frame, restore, status
+ * C kept while the module moves to Rust: speech_local/c_shared.h (the catch-up test, from state.h) and
+ * speech_local/c_kept.h (from lines.h: the near page's writes, the line end's entry). */
 
 #include "presentation/ui/speech_local/types.h"
 #include "presentation/ui/speech_local/state.h"
@@ -53,3 +56,6 @@
 #include "presentation/ui/speech_local/cut.h"
 #include "presentation/ui/speech_local/lines.h"
 #include "presentation/ui/speech_local/control.h"
+#else
+#include "presentation/ui/speech_local/rust.h"
+#endif

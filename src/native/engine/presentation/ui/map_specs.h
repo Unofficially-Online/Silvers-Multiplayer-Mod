@@ -6,6 +6,7 @@
  * Limits: a far object on the map shows the pose the simulation last published for it.
  * History: docs/native/history/map_specs.md */
 
+#ifndef X4MP_RUST_MAP_SPECS /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in core/gate.c unless named; the Lua surface is presentation/ui/lua/map_specs_lua.h).
  *   mspec_arm(mode)              gate.map_specs(1 block | 2 observe): before the first tick (frame thread)
  *   mspec_add(component, ...)    called by X4: AddCacheSpecification's entry jumps here, any thread
@@ -18,22 +19,7 @@
 /* Switches (session defaults: tools/dev/native_gate_defaults.lua).
  *   native_gate_map_specs   'block' (default, true) | 'observe': the calls are counted and pass */
 
-/* ---- The entry hook ---- */
-
-#define MSPEC_FN 0x3d5180u
-#define MSPEC_SIZE 0x2beu
-#define MSPEC_SHA "17388f6d9addb32bb2d58a5e8bfd300095e3130a026538c3d99bcd7231d2698a"
-#define MSPEC_STOP_REASON 255u
-#define MSPEC_KIND_VIEW 8u /* the map behaviours' kind (and the HUD radar's, a RadarBehavior too) */
-#define MSPEC_STUB 0x00u /* on this module's own near page */
-#define MSPEC_TRAMPOLINE 0x40u
-enum {
-    MSPEC_OFF = 0,
-    MSPEC_BLOCK = 1,
-    MSPEC_OBSERVE = 2
-};
-typedef void (*mspec_fn)(void *, uint32_t, const uint32_t *, uint32_t, double);
-static const unsigned char mspec_head[5] = {0x44, 0x89, 0x4c, 0x24, 0x20}; /* mov [rsp+0x20],r9d */
+#include "presentation/ui/map_specs/types.h"
 
 /* ---- State ---- */
 
@@ -51,14 +37,6 @@ static unsigned (*mspec_scope_test)(void); /* tests: the scope */
 /* ---- What the map asked for ---- */
 
 /* What this client's map and radar asked for (frame thread; presentation/ui/map_fresh.h sends it). */
-#define MSPEC_MAP_FLAGS 9u /* the cached parent and the pose */
-#define MSPEC_MAP_TRUNCATION 0x49u /* class 'object': nothing below an object */
-#define MSPEC_CLASS_SECTOR 0x58u
-#define MSPEC_CLASS_HIGHWAY 0x33u
-#define MSPEC_WANTS 64u
-typedef struct {
-    uint64_t runtime, tick;
-} mspec_want;
 static mspec_want mspec_wants[MSPEC_WANTS];
 static volatile LONG64 mspec_asked_sector, mspec_asked_highway, mspec_asked_other, mspec_wants_full;
 static unsigned (*mspec_class_test)(const void *component); /* tests */
@@ -136,59 +114,7 @@ static __attribute__((noinline)) void mspec_add(void *component, uint32_t kind, 
 
 /* ---- Arming, tick check, stop ---- */
 
-/* gate.map_specs(1) block, (2) observe: before the first tick, on the frame thread. */
-static int mspec_arm(int mode) {
-    DWORD old, ignored;
-    int32_t rel;
-    if (mspec_installed) {
-        if (mode == MSPEC_BLOCK || mode == MSPEC_OBSERVE) {
-            mspec_mode = mode;
-        }
-        return mspec_mode == mode;
-    }
-    if (mode != MSPEC_BLOCK && mode != MSPEC_OBSERVE) {
-        mspec_why = "mode";
-        return 0;
-    }
-    if (stats.issued || !pnat_base) {
-        mspec_why = stats.issued ? "late" : "no_image";
-        return 0;
-    }
-    if (!hash_ok(X4B(pnat_base, MSPEC_FN), MSPEC_SIZE, MSPEC_SHA) ||
-        memcmp(X4B(pnat_base, MSPEC_FN), mspec_head, sizeof(mspec_head))) {
-        mspec_why = "pins";
-        return 0;
-    }
-    if (!mspec_page && !(mspec_page = pslot_alloc_page())) {
-        mspec_why = "page";
-        return 0;
-    }
-    if (!VirtualProtect(mspec_page, PVIEW_PAGE, PAGE_READWRITE, &old)) {
-        mspec_why = "protect";
-        return 0;
-    }
-    pview_abs_jump(mspec_page + MSPEC_STUB, (void *)mspec_add);
-    memcpy(mspec_page + MSPEC_TRAMPOLINE, mspec_head, sizeof(mspec_head));
-    pview_abs_jump(mspec_page + MSPEC_TRAMPOLINE + sizeof(mspec_head),
-                   X4B(pnat_base, MSPEC_FN) + sizeof(mspec_head));
-    if (!VirtualProtect(mspec_page, PVIEW_PAGE, PAGE_EXECUTE_READ, &ignored)) {
-        mspec_why = "protect";
-        return 0;
-    }
-    FlushInstructionCache(GetCurrentProcess(), mspec_page, PVIEW_PAGE);
-    rel = (int32_t)((intptr_t)(mspec_page + MSPEC_STUB) - (intptr_t)(X4B(pnat_base, MSPEC_FN) + 5));
-    mspec_patched[0] = 0xe9;
-    memcpy(mspec_patched + 1, &rel, 4);
-    mspec_mode = mode;
-    if (!pview_cas(MSPEC_FN, mspec_head, mspec_patched, 5)) {
-        mspec_mode = MSPEC_OFF;
-        mspec_why = "entry";
-        return 0;
-    }
-    mspec_installed = 1;
-    mspec_why = "-";
-    return 1;
-}
+#include "presentation/ui/map_specs/c_kept.h" /* the arm: the near page's stub and trampoline, the jump */
 /* Every gate tick: the entry still jumps to us (0: lost, stop MSPEC_STOP_REASON). */
 static int mspec_intact(void) {
     return !mspec_installed || !memcmp(X4B(pnat_base, MSPEC_FN), mspec_patched, 5);
@@ -234,3 +160,6 @@ static int mspec_status(char *out, size_t capacity) {
     status_text(&row, "why", mspec_why);
     return status_end(&row);
 }
+#else
+#include "presentation/ui/map_specs/rust.h"
+#endif

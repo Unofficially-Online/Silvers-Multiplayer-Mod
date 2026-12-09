@@ -5,6 +5,7 @@
  * Turn on: native_gate_ship_sound_rng = 'split' (on in every session); 'observe' only counts. Stop 140.
  * History: docs/native/history/ship_sound.md */
 
+#ifndef X4MP_RUST_SHIP_SOUND /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in core/gate.c; the Lua surface is presentation/ui/lua/ship_sound_lua.h).
  *   ss_arm(mode)                gate.ship_sound_rng: before the first admitted frame (main thread)
  *   ss_wrapper(...)             called by X4: ship vtable slot 1143 of the seven ship classes, any thread
@@ -16,23 +17,7 @@
 /* Switches (session defaults: tools/dev/native_gate_defaults.lua).
  *   native_gate_ship_sound_rng   'split' (default) | 'observe': counts; X4 keeps the caller's word */
 
-/* ---- X4 code this module needs, and our seed domain ---- */
-
-#define SS_TARGET 0x7c8bc0u
-#define SS_BODY 0x98u
-#define SS_BODY_SHA "2cba1e39c86ca249094efd80bbad0003454208e3f71ad9d95fbbe36061fd1ff3"
-#define SS_SLOT 0x23b8u
-#define SS_VTABLES 7u
-#define SS_STOP_REASON 140u /* 132 is the weapon fire module's */
-#define SS_DOMAIN 0x58344c5353444e44ULL /* "X4LSSDND" */
-enum {
-    SS_OFF,
-    SS_SPLIT,
-    SS_OBSERVE
-};
-static const unsigned ss_vtables[SS_VTABLES] = {0x2b84a98u, 0x2b7d738u, 0x2b7feb8u, 0x2b82440u,
-                                                0x2b9bff8u, 0x2b99a88u, 0x2b789b0u};
-typedef uintptr_t (*ss_fn)(void *, void *, void *, uintptr_t);
+#include "presentation/ui/ship_sound/types.h"
 
 /* ---- State ---- */
 
@@ -230,3 +215,6 @@ static int ss_status(char *out, size_t capacity) {
     status_i64(&row, "failures", ss_failures);
     return status_end(&row);
 }
+#else
+#include "presentation/ui/ship_sound/rust.h"
+#endif

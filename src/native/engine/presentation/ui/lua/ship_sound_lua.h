@@ -3,6 +3,7 @@
  * Turn on: native_gate_ship_sound_rng = 'split' (on in every session; 'observe' only counts).
  * History: docs/native/history/ship_sound.md */
 
+#ifndef X4MP_RUST_SHIP_SOUND /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (all from tools/dev/native_gate_probe.lua).
  *   lua_ship_sound_rng(mode)        'split' or 'observe'; 1 armed
  *   lua_ship_sound_rng_status()     the SHIP_SOUND_RNG row */
@@ -30,3 +31,9 @@ static int lua_ship_sound_rng_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/ui/ship_sound/rust_check.h"
+#endif
+#else
+#include "presentation/ui/ship_sound/rust_lua.h"
+#endif
