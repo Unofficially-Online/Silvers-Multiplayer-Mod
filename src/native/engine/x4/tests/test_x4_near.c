@@ -688,6 +688,7 @@ static void test_xn_swap_code(void) {
 }
 
 #include "x4/tests/test_x4_near_calls.h"
+#include "x4/tests/test_x4_near_regions.h"
 
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -704,6 +705,7 @@ int main(void) {
     test_xn_cas();
     test_xn_swap_code();
     test_xn_calls();
+    test_xn_regions();
     printf("x4 near (B4b) tests PASS\n");
     return 0;
 }

@@ -6,7 +6,8 @@
 //! function, reached through the bridge below: the same checks, the same refusals, the same bytes written in the
 //! same order, and one list of installed sites for C and Rust, so every fingerprint still reads X4's bytes.
 //! `Set` installs, checks and restores a run of sites by a policy. `OwnPage` (with its `Word`s, the pointer slots
-//! rewritten loads and calls read) and `Stub` (a jump to our code) are our pages within rel32 reach of X4's code.
+//! rewritten loads and calls read) and `Stub` (a jump to our code) are our pages within rel32 reach of X4's code;
+//! `CodeRegion` is a region of our code whose size is known only at run time (near the image, or above it).
 //! Not offered until a module needs one, so refused by the compiler: the kinds entry, jump, slot and bytes, the
 //! write ways other than the block compare-and-swap, and a site written into a test's own image.
 use core::ffi::{c_char, c_int};
@@ -18,6 +19,7 @@ mod code;
 mod freeze;
 mod near_selftest;
 mod page;
+mod region;
 mod saving;
 mod selftest;
 mod set;
@@ -32,6 +34,7 @@ pub use block::{
 pub use code::{CodePage, CodeWriter};
 pub use freeze::{Frozen, MAX_THREADS, freeze};
 pub use page::{Anchor, OwnPage, Reach, Stub, Word, alloc_near, disp_fits, disp_to, make_jump_stub};
+pub use region::{CodeRegion, RegionWriter};
 pub use saving::{Answer, Entry, StubBytes, saving_stub_into};
 pub use set::{Policy, Set};
 pub use site::{Site, SiteState};

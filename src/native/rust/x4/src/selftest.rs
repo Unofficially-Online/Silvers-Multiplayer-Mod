@@ -302,6 +302,9 @@ mod calls;
 /// Batch R3's Windows calls (wait_any, heap, reserve/commit, UTF-16, files, SHA-256, status text).
 mod os;
 
+/// Batch R4's run-time-sized code regions, export table entries and C-heap blocks.
+mod regions;
+
 mod b3i {
     use crate::facts::Function;
     use crate::module::Needs;

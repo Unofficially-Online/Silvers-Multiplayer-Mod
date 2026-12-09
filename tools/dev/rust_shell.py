@@ -292,7 +292,8 @@ PRIMITIVES = {
     'CRITICAL_SECTION': 'CRITICAL_SECTION', 'Site': 'x4_patch_site', 'LuaState': 'lua_State *',
 }
 NEEDS = re.compile(r'Needs<\s*(\w+)\s*>')   # x4::Needs<N>: an array of N `const x4_function *`
-OWN_PAGE = re.compile(r'Option<\s*(?:OwnPage|Stub|CodePage)\s*<[^<>]*>\s*>')   # our page or stub: C's `unsigned char *`
+OWN_PAGE = re.compile(r'Option<\s*(?:(?:OwnPage|Stub|CodePage)\s*<[^<>]*>|CodeRegion)\s*>')   # our page/stub/region: `unsigned char *`
+OWN_TABLE = re.compile(r'Option<\s*(?:CBlock|RunTable)\s*<\s*(.+?)\s*>\s*>')   # x4::crt::CBlock<T>, x4::own::RunTable<T>: `T *`
 
 
 def declare(kind, declarator, structs, const=False, volatile=False):
@@ -300,6 +301,11 @@ def declare(kind, declarator, structs, const=False, volatile=False):
     kind = re.sub(r'\b(?:[A-Za-z_]\w*::)+', '', kind.strip())   # x4::c::c_int, x4::patch::Site
     if OWN_PAGE.fullmatch(kind):
         kind = 'Address'
+    m = OWN_TABLE.fullmatch(kind)
+    if m:
+        return declare(f'*mut {m.group(1)}', declarator, structs, const, volatile)
+    if re.fullmatch(r'Option<\s*ExportEntry\s*>', kind):   # x4::exports::ExportEntry: C's `uint32_t *`
+        return declare('*mut u32', declarator, structs, const, volatile)
     m = re.fullmatch(r'Volatile<\s*(.+)\s*>', kind)
     if m:
         return declare(m.group(1), declarator, structs, const, volatile=True)

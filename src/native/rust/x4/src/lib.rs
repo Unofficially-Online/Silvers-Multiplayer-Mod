@@ -22,6 +22,7 @@ pub mod c;
 pub mod call;
 pub mod crt;
 pub mod crypto;
+pub mod exports;
 pub mod facts;
 pub mod ffi;
 pub mod float;

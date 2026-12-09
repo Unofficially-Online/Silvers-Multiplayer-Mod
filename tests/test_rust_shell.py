@@ -266,6 +266,14 @@ class SpellingTests(unittest.TestCase):
         self.assertEqual(rust_shell.declare('[Site; VIEW_SITES]', 'loads', {}), 'x4_patch_site loads[VIEW_SITES]')
         self.assertEqual(rust_shell.declare('Option<x4::patch::OwnPage<4096>>', 'page', {}), 'unsigned char *page')
         self.assertEqual(rust_shell.declare('Option<CodePage<256>>', 'mpp_page', {}), 'unsigned char *mpp_page')
+        # core R4: a run-time-sized code region, a C-heap block, a run-time table, an export table entry.
+        self.assertEqual(rust_shell.declare('Option<x4::patch::CodeRegion>', 'uiguard_region', {}),
+                         'unsigned char *uiguard_region')
+        self.assertEqual(rust_shell.declare('Option<CBlock<c_char>>', 'key', {}), 'char *key')
+        self.assertEqual(rust_shell.declare('Option<x4::crt::CBlock<*mut c_char>>', 'keys', {}), 'char **keys')
+        self.assertEqual(rust_shell.declare('Option<RunTable<u64>>', 'items', {}), 'uint64_t *items')
+        self.assertEqual(rust_shell.declare('[Option<ExportEntry>; 3]', 'udv_entries', {}),
+                         'uint32_t *udv_entries[3]')
         # x4::Needs<N> (core B3i): C's `const x4_function *const name[N]`, its getter a pointer to that array.
         self.assertEqual(rust_shell.declare('x4::Needs<12>', 'view_points_needs', {}),
                          'const x4_function *const view_points_needs[12]')

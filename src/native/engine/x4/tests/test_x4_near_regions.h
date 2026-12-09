@@ -1,0 +1,324 @@
+/* Batch R4 against the C modules' own code (x4/src/selftest/regions.rs): CodeRegion::near_in finds the
+ * region uiguard_alloc's search finds (ui_guard/c_kept.h: anchor, order, reach test) and its size is the
+ * allocation's; CodeRegion::above finds the page udv_alloc_page's search finds (session/userdata.h); the
+ * write session is uiguard_region_write's (read-write, the fill, the body, execute-read even after a refused
+ * body, the flush); ExportTable answers as ux_directory and its entries as udv_find_entries reads them,
+ * ExportEntry::set as ux_set_entry (ui_exports/c_shared.h); CBlock lives on the heap C's malloc, realloc and
+ * free use. */
+#include <malloc.h>
+
+unsigned char *x4_test_region_near(unsigned char *base, uint32_t rva900, size_t size, size_t span,
+                                   uint32_t lo, uint32_t hi, uint32_t refuse, uint32_t *shown,
+                                   size_t *size_out);
+unsigned char *x4_test_region_above(unsigned char *base, size_t image_size, size_t size);
+int x4_test_region_write(unsigned char *region, unsigned char fill, int op, size_t offset,
+                         const unsigned char *bytes, size_t length, const void *target,
+                         const unsigned char *resume, int *wrote);
+int x4_test_region_holds(unsigned char *region, size_t offset, const unsigned char *bytes, size_t length,
+                         size_t jump_at, const void *target);
+int x4_test_exports(unsigned char *base, size_t size, const char *name, uint32_t *counts, uint32_t **entries,
+                    int *named, size_t capacity);
+int x4_test_export_set(uint32_t *entry, uint32_t value, uint32_t *before);
+void *x4_test_c_block(int op, void *block, size_t count, const unsigned char *text, size_t *room);
+int64_t x4_test_c_text_length(char *text);
+
+/* uiguard_alloc's search and reach test (ui_guard/c_kept.h); the size and the entry RVAs as arguments. */
+static unsigned char *test_xr_c_near(unsigned char *base, uint32_t rva900, size_t size, uint32_t lo,
+                                     uint32_t hi) {
+    uintptr_t at = (uintptr_t)(X4B(base, rva900)) & ~(uintptr_t)65535;
+    for (uintptr_t distance = 65536; distance < 0x70000000; distance += 65536) {
+        for (int sign = -1; sign <= 1; sign += 2) {
+            unsigned char *p = VirtualAlloc((void *)(sign < 0 ? at - distance : at + distance), size,
+                                            MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+            if (!p) {
+                continue;
+            }
+            intptr_t a = (intptr_t)p - (intptr_t)(X4B(base, lo)),
+                     b = (intptr_t)(p + size) - (intptr_t)(X4B(base, hi));
+            if (a > INT32_MIN + 0x10000 && a < INT32_MAX - 0x10000 && b > INT32_MIN + 0x10000 &&
+                b < INT32_MAX - 0x10000) {
+                return p;
+            }
+            VirtualFree(p, 0, MEM_RELEASE);
+        }
+    }
+    return NULL;
+}
+/* udv_alloc_page's search (session/userdata.h). */
+static unsigned char *test_xr_c_above(unsigned char *base, size_t size) {
+    uintptr_t start = ((uintptr_t)base + size + 0xffffu) & ~(uintptr_t)0xffff;
+    for (uintptr_t at = start; at + 0x1000u - (uintptr_t)base < 0xffff0000u; at += 0x10000u) {
+        unsigned char *p = VirtualAlloc((void *)at, 0x1000u, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+        if (p) {
+            return p;
+        }
+    }
+    return NULL;
+}
+static DWORD test_xr_protection(const void *p) {
+    MEMORY_BASIC_INFORMATION info;
+    assert(VirtualQuery(p, &info, sizeof(info)) == sizeof(info));
+    return info.Protect;
+}
+static int test_xr_answer(void) {
+    return 0x5eed;
+}
+
+/* The searches near and above `stand_in` against C's. */
+static void test_xr_search(unsigned char *stand_in) {
+    uint32_t shown = 0;
+    size_t size = 0;
+    /* near: the same first region as C's search; its size the allocation's (0x1100 asked: two pages) */
+    unsigned char *rust =
+            x4_test_region_near(stand_in, 0x800000, 0x1100, 0x70000000, 0x1000, 0x700000, 0, &shown, &size);
+    assert(rust && shown >= 1 && size == 0x2000);
+    assert(VirtualFree(rust, 0, MEM_RELEASE));
+    unsigned char *c = test_xr_c_near(stand_in, 0x800000, 0x1100, 0x1000, 0x700000);
+    assert(c == rust);
+    assert(VirtualFree(c, 0, MEM_RELEASE));
+    /* two acceptable regions refused, the third taken; a short span with every candidate refused: none */
+    unsigned char *third =
+            x4_test_region_near(stand_in, 0x800000, 0x1100, 0x70000000, 0x1000, 0x700000, 2, &shown, &size);
+    assert(third && third != rust && shown >= 3 && size == 0x2000);
+    assert(VirtualFree(third, 0, MEM_RELEASE));
+    assert(x4_test_region_near(stand_in, 0x800000, 0x1000, 0x30000, 0x1000, 0x700000, UINT32_MAX, &shown,
+                               &size) == NULL &&
+           shown <= 4 && size == 0);
+    /* above: the same page as C's search; none when no page can end below 4 GiB - 64 KiB of the base */
+    unsigned char *above = x4_test_region_above(stand_in, 0x800000, 0x1000);
+    assert(above && above >= stand_in + 0x800000 && (uintptr_t)above % 0x10000 == 0);
+    assert(VirtualFree(above, 0, MEM_RELEASE));
+    unsigned char *c_above = test_xr_c_above(stand_in, 0x800000);
+    assert(c_above == above);
+    assert(VirtualFree(c_above, 0, MEM_RELEASE));
+    assert(x4_test_region_above(stand_in, 0xffff0000u, 0x1000) == NULL);
+    assert(test_xr_c_above(stand_in, 0xffff0000u) == NULL);
+}
+/* The write session on a region of ours near `stand_in`. */
+static void test_xr_session(unsigned char *stand_in) {
+    uint32_t shown = 0;
+    size_t size = 0;
+    unsigned char *region =
+            x4_test_region_near(stand_in, 0x800000, 0x1100, 0x70000000, 0x1000, 0x700000, 0, &shown, &size);
+    assert(region && size == 0x2000);
+    int wrote = -1;
+    assert(x4_test_region_write(region, 0xcc, 0, 0, NULL, 0, NULL, NULL, &wrote) == 1 && wrote == 0);
+    assert(test_xr_protection(region) == PAGE_EXECUTE_READ &&
+           test_xr_protection(region + 0x1fff) == PAGE_EXECUTE_READ);
+    for (size_t i = 0; i < 0x2000; i++) {
+        assert(region[i] == 0xcc);
+    }
+    /* bytes, a jump to our code, a trampoline back: as memcpy + pview_abs_jump write them */
+    static const unsigned char moved[3] = {0x48, 0x89, 0xc8};
+    unsigned char *const resume = stand_in + 0x1234;
+    assert(x4_test_region_write(region, 0xcc, 1, 0x40, moved, 3, (const void *)test_xr_answer, resume,
+                                &wrote) == 1 &&
+           wrote == 1);
+    unsigned char want[3 + 14 + 3 + 14];
+    memcpy(want, moved, 3);
+    pview_abs_jump(want + 3, (const void *)test_xr_answer);
+    memcpy(want + 17, moved, 3);
+    pview_abs_jump(want + 20, resume);
+    assert(!memcmp(region + 0x40, want, sizeof(want)) && region[0x3f] == 0xcc &&
+           region[0x40 + sizeof(want)] == 0xcc && test_xr_protection(region) == PAGE_EXECUTE_READ);
+    assert(x4_test_region_holds(region, 0x40, moved, 3, 0x43, (const void *)test_xr_answer) == 7);
+    assert(x4_test_region_holds(region, 0x41, moved, 3, 0x40, (const void *)test_xr_answer) == 4);
+    assert((x4_test_region_holds(region, 0x1fff, moved, 3, 0x43, NULL) & 3) == 0);
+    /* the region runs: its first bytes jump to our function */
+    assert(x4_test_region_write(region, 0xcc, 1, 0, NULL, 0, (const void *)test_xr_answer, resume, &wrote) ==
+           1);
+    assert(((int (*)(void))(void *)region)() == 0x5eed);
+    /* a refused body: false, the fill done, the region executable again (C's order); a write past the
+     * region refused, nothing written there */
+    assert(x4_test_region_write(region, 0x90, 2, 0, NULL, 0, NULL, NULL, &wrote) == 0);
+    assert(region[0] == 0x90 && region[0x1fff] == 0x90 && test_xr_protection(region) == PAGE_EXECUTE_READ);
+    assert(x4_test_region_write(region, 0xcc, 3, 0x1ffe, moved, 3, NULL, NULL, &wrote) == 0 && wrote == 0);
+    assert(region[0x1ffe] == 0xcc && region[0x1fff] == 0xcc &&
+           test_xr_protection(region) == PAGE_EXECUTE_READ);
+    assert(x4_test_region_write(region, 0xcc, 3, 0x1ffd, moved, 3, NULL, NULL, &wrote) == 1 && wrote == 1);
+    assert(!memcmp(region + 0x1ffd, moved, 3));
+    assert(VirtualFree(region, 0, MEM_RELEASE));
+}
+static void test_xr_regions(void) {
+    unsigned char *const stand_in = VirtualAlloc(NULL, 0x800000, MEM_RESERVE, PAGE_NOACCESS);
+    assert(stand_in);
+    test_xr_search(stand_in);
+    test_xr_session(stand_in);
+    assert(VirtualFree(stand_in, 0, MEM_RELEASE));
+}
+
+/* A small image with an export table: 4 functions, 3 names (GetUserData, GetUserDataSigned, SetUserData). */
+#define TEST_XR_IMAGE 0x3000u
+static void test_xr_image(unsigned char *img) {
+    memset(img, 0, TEST_XR_IMAGE);
+    IMAGE_DOS_HEADER *dos = (IMAGE_DOS_HEADER *)img;
+    dos->e_magic = IMAGE_DOS_SIGNATURE;
+    dos->e_lfanew = 0x80;
+    IMAGE_NT_HEADERS64 *nt = (IMAGE_NT_HEADERS64 *)(img + 0x80);
+    nt->Signature = IMAGE_NT_SIGNATURE;
+    nt->FileHeader.Machine = IMAGE_FILE_MACHINE_AMD64;
+    nt->OptionalHeader.Magic = IMAGE_NT_OPTIONAL_HDR64_MAGIC;
+    nt->OptionalHeader.NumberOfRvaAndSizes = 16;
+    nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].VirtualAddress = 0x1000;
+    nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].Size = 0x500;
+    IMAGE_EXPORT_DIRECTORY *e = (IMAGE_EXPORT_DIRECTORY *)(img + 0x1000);
+    e->NumberOfFunctions = 4;
+    e->NumberOfNames = 3;
+    e->AddressOfFunctions = 0x1100;
+    e->AddressOfNames = 0x1200;
+    e->AddressOfNameOrdinals = 0x1300;
+    uint32_t *functions = (uint32_t *)(img + 0x1100), *names = (uint32_t *)(img + 0x1200);
+    uint16_t *ordinals = (uint16_t *)(img + 0x1300);
+    for (unsigned i = 0; i < 4; i++) {
+        functions[i] = 0x2000 + 0x10 * i;
+    }
+    names[0] = 0x1400;
+    names[1] = 0x1410;
+    names[2] = 0x1430;
+    memcpy(img + 0x1400, "GetUserData", 12);
+    memcpy(img + 0x1410, "GetUserDataSigned", 18);
+    memcpy(img + 0x1430, "SetUserData", 12);
+    ordinals[0] = 2;
+    ordinals[1] = 0;
+    ordinals[2] = 3;
+}
+/* Rust's ExportTable against ux_directory (and udv_find_entries' entry reads) on `img` of `size` bytes. */
+static int test_xr_same_table(unsigned char *img, size_t size) {
+    uint32_t *functions, *names, count = 0, nfunctions = 0, counts[2] = {0, 0};
+    uint16_t *ordinals;
+    uint32_t *entries[3] = {NULL, NULL, NULL};
+    int named[3] = {-1, -1, -1};
+    const int c = ux_directory(img, size, &functions, &names, &ordinals, &count, &nfunctions);
+    const int rust = x4_test_exports(img, size, "GetUserDataSigned", counts, entries, named, 3);
+    assert(rust == c);
+    if (!c) {
+        return 0;
+    }
+    assert(counts[0] == count && counts[1] == nfunctions);
+    for (uint32_t i = 0; i < 3 && i < count; i++) {
+        const int fits = names[i] < size && ordinals[i] < nfunctions;
+        assert(entries[i] == (fits ? &functions[ordinals[i]] : NULL));
+        assert(named[i] == (names[i] < size && !strcmp((const char *)img + names[i], "GetUserDataSigned")));
+    }
+    return 1;
+}
+
+/* Every refusal of ux_directory, each on a fresh image: the number of images. */
+static unsigned test_xr_damaged(unsigned char *img) {
+    unsigned cases = 0;
+    for (int damage = 0; damage < 11; damage++) {
+        test_xr_image(img);
+        IMAGE_NT_HEADERS64 *nt = (IMAGE_NT_HEADERS64 *)(img + 0x80);
+        IMAGE_DATA_DIRECTORY *d = &nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT];
+        IMAGE_EXPORT_DIRECTORY *e = (IMAGE_EXPORT_DIRECTORY *)(img + 0x1000);
+        size_t size = TEST_XR_IMAGE;
+        switch (damage) {
+            case 0:
+                ((IMAGE_DOS_HEADER *)img)->e_magic = 0x584d;
+                break;
+            case 1:
+                ((IMAGE_DOS_HEADER *)img)->e_lfanew = (LONG)(TEST_XR_IMAGE - sizeof(IMAGE_NT_HEADERS64) + 1);
+                break;
+            case 2:
+                d->VirtualAddress = 0;
+                break;
+            case 3:
+                d->Size = sizeof(IMAGE_EXPORT_DIRECTORY) - 1;
+                break;
+            case 4:
+                size = 0x1000 + sizeof(IMAGE_EXPORT_DIRECTORY) - 1;
+                break;
+            case 5:
+                e->AddressOfFunctions = TEST_XR_IMAGE + 1;
+                break;
+            case 6:
+                e->AddressOfNameOrdinals = TEST_XR_IMAGE + 1;
+                break;
+            case 7:
+                e->NumberOfFunctions = (TEST_XR_IMAGE - 0x1100) / 4 + 1;
+                break;
+            case 8:
+                e->NumberOfNames = 0x40000001u;
+                break;
+            case 9:
+                size = 63;
+                break;
+            default:
+                size = 100;
+                break; /* e_lfanew passes by size_t's wrap (C's check), the directory does not */
+        }
+        assert(test_xr_same_table(img, size) == 0);
+        cases++;
+    }
+    return cases;
+}
+
+static void test_xr_exports(void) {
+    unsigned char *img = VirtualAlloc(NULL, TEST_XR_IMAGE, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    assert(img);
+    test_xr_image(img);
+    assert(test_xr_same_table(img, TEST_XR_IMAGE) == 1);
+    unsigned cases = 1 + test_xr_damaged(img);
+    /* a name past the image and an ordinal past the functions: those names lead to no entry */
+    test_xr_image(img);
+    ((uint32_t *)(img + 0x1200))[1] = TEST_XR_IMAGE;
+    ((uint16_t *)(img + 0x1300))[2] = 4;
+    assert(test_xr_same_table(img, TEST_XR_IMAGE) == 1);
+    cases++;
+    /* ux_set_entry and ExportEntry::set on a read-only table: swapped, the protection back */
+    test_xr_image(img);
+    DWORD old;
+    assert(VirtualProtect(img, TEST_XR_IMAGE, PAGE_READONLY, &old));
+    uint32_t *functions = (uint32_t *)(img + 0x1100), before = 0;
+    assert(x4_test_export_set(&functions[2], 0x2abc, &before) == 1 && before == 0x2020 &&
+           functions[2] == 0x2abc && test_xr_protection(&functions[2]) == PAGE_READONLY);
+    assert(ux_set_entry(&functions[3], 0x2def) == 1 && functions[3] == 0x2def &&
+           test_xr_protection(&functions[3]) == PAGE_READONLY);
+    assert(x4_test_export_set(&functions[2], 0x2020, NULL) == 1 && functions[2] == 0x2020);
+    assert(x4_test_export_set(NULL, 1, NULL) == -1);
+    unsigned char *gone = VirtualAlloc(NULL, 4096, MEM_RESERVE, PAGE_NOACCESS);
+    assert(gone && x4_test_export_set((uint32_t *)(gone + 8), 1, NULL) == 0 &&
+           ux_set_entry((uint32_t *)(gone + 8), 1) == 0);
+    assert(VirtualFree(gone, 0, MEM_RELEASE));
+    assert(VirtualFree(img, 0, MEM_RELEASE));
+    printf("x4 near: ExportTable answers as ux_directory on %u images (11 refusals, a name and an ordinal "
+           "past their tables), ExportEntry::set as ux_set_entry (read-only table, unmapped) PASS\n",
+           cases);
+}
+
+static void test_xr_c_heap(void) {
+    size_t room = 0;
+    uint64_t *block = x4_test_c_block(0, NULL, 5, NULL, &room);
+    assert(block && room >= 5 && room == _msize(block) / 8);
+    for (unsigned i = 0; i < 5; i++) {
+        assert(block[i] == i);
+    }
+    block[4] = 99;
+    uint64_t *grown = x4_test_c_block(1, block, 1000, NULL, &room);
+    assert(grown && room >= 1000 && grown[0] == 0 && grown[3] == 3 && grown[4] == 99);
+    assert(x4_test_c_block(1, grown, SIZE_MAX / 8 + 1, NULL, &room) == NULL && room == 0);
+    assert(grown[4] == 99);
+    free(grown); /* C's free takes a block Rust made: one heap */
+    void *c_block = malloc(64);
+    assert(c_block && x4_test_c_block(2, c_block, 0, NULL, &room) == NULL);
+    char *text = x4_test_c_block(3, NULL, 3, (const unsigned char *)"abc\0def", &room);
+    assert(text && !strcmp(text, "abc") && room == _msize(text) && room >= 4);
+    assert(x4_test_c_text_length(text) == 3);
+    free(text);
+    char *empty = x4_test_c_block(3, NULL, 0, (const unsigned char *)"", &room);
+    assert(empty && empty[0] == 0 && x4_test_c_text_length(empty) == 0);
+    free(empty);
+    char *c_text = malloc(6);
+    assert(c_text);
+    memcpy(c_text, "hello", 6);
+    assert(x4_test_c_text_length(c_text) == 5 && x4_test_c_text_length(NULL) == -1);
+    free(c_text);
+}
+
+static void test_xn_regions(void) {
+    test_xr_regions();
+    test_xr_exports();
+    test_xr_c_heap();
+    printf("x4 near: R4 code regions (near_in as uiguard_alloc, above as udv_alloc_page, the write "
+           "session as uiguard_region_write) and C-heap blocks (malloc, realloc, free shared with C) PASS\n");
+}
