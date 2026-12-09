@@ -325,6 +325,12 @@ int64_t x4hzc_const_HZC_CLICK_DUE(void);
 int64_t x4hzc_const_HZC_INTERVAL(void);
 int64_t x4hzc_const_HZC_HOLD(void);
 int64_t x4hzc_const_HZC_INDEXES(void);
+int64_t x4wire_const_GATE_CLIENTS_MAX(void);
+int64_t x4wire_const_GATE_BLOB_HEX_MAX(void);
+int64_t x4wire_const_GATE_STATE_MAX(void);
+int64_t x4wire_const_GATE_PERMIT_MAX(void);
+int64_t x4wire_const_GATE_LOOKAHEAD_MAX(void);
+int64_t x4wire_const_GATE_FORWARD_MAX(void);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
     if (x4reg_const_ACTOR_FIXTURE_COUNT() != X4_RUST_CONST_BITS(ACTOR_FIXTURE_COUNT)) {
@@ -3534,6 +3540,36 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4hzc_const_HZC_INDEXES() != X4_RUST_CONST_BITS(HZC_INDEXES)) {
         printf("rust shells: determinism/scripts/hazard_check: HZC_INDEXES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wire_const_GATE_CLIENTS_MAX() != X4_RUST_CONST_BITS(GATE_CLIENTS_MAX)) {
+        printf("rust shells: core/net/wire: GATE_CLIENTS_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wire_const_GATE_BLOB_HEX_MAX() != X4_RUST_CONST_BITS(GATE_BLOB_HEX_MAX)) {
+        printf("rust shells: core/net/wire: GATE_BLOB_HEX_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wire_const_GATE_STATE_MAX() != X4_RUST_CONST_BITS(GATE_STATE_MAX)) {
+        printf("rust shells: core/net/wire: GATE_STATE_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wire_const_GATE_PERMIT_MAX() != X4_RUST_CONST_BITS(GATE_PERMIT_MAX)) {
+        printf("rust shells: core/net/wire: GATE_PERMIT_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wire_const_GATE_LOOKAHEAD_MAX() != X4_RUST_CONST_BITS(GATE_LOOKAHEAD_MAX)) {
+        printf("rust shells: core/net/wire: GATE_LOOKAHEAD_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wire_const_GATE_FORWARD_MAX() != X4_RUST_CONST_BITS(GATE_FORWARD_MAX)) {
+        printf("rust shells: core/net/wire: GATE_FORWARD_MAX differs from C's\n");
         abort();
     }
     ++checked;

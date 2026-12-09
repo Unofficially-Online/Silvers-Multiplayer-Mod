@@ -5,6 +5,7 @@
  * Limits: blobs are opaque here, their meaning is the adapter's; a changed own proposal fails closed.
  * History: docs/native/history/wire.md */
 
+#ifndef X4MP_RUST_WIRE /* the C module; Rust: src/native/rust/engine */
 /* Entry points (main thread, the gate's permit wait, unless named). Included first in core/gate.c and by
  * wire-only test units, so it uses no gate globals.
  *   gate_permit_inputs(reply, prefix, slot, proposal, a, b)   protocol 2: core/gate.c, the Linux gate
@@ -18,6 +19,8 @@
 
 /* Switches: none here; gate.wire chooses the protocol.
  * Stop 56 (core/gate.c, lookahead.h, adaptive.h): the relay returned a different own proposal. */
+
+#include "core/net/wire/types.h"
 
 /* ---- Protocol 2 commands ---- */
 
@@ -55,18 +58,9 @@ static int gate_permit_inputs(const char *reply, const char *prefix, unsigned sl
     return 1;
 }
 
-/* ---- Protocol 3 blobs and limits ---- */
+/* ---- Protocol 3 blobs ---- */
 
-/* One proposal per client and frame: 0..480 lowercase hex characters, whole bytes. Limits as in the relay.
- * Inline: wire-only test units include this header without using protocol 3. */
-#define GATE_CLIENTS_MAX 8u
-#define GATE_BLOB_HEX_MAX 480u
-#define GATE_STATE_MAX 1024u  /* NGSTATE with a maximal blob is at most 649 bytes */
-#define GATE_PERMIT_MAX 8192u /* NGGO for eight maximal blobs is at most 3,912 bytes */
-/* Protocol 4 (core/net/lookahead.h): the widest permit window in ticks; LOOKAHEAD_MAX in the relay. */
-#define GATE_LOOKAHEAD_MAX 8u
-/* Relay forwarding (adaptive.h): the widest window k+m on forwarded copies; the relay's FORWARD_MAX. */
-#define GATE_FORWARD_MAX 16u
+/* Limits: wire/types.h. Inline: wire-only test units include this header without using protocol 3. */
 static inline int gate_blob_span(const char *s, size_t n) {
     if (!s || n > GATE_BLOB_HEX_MAX || n % 2) {
         return 0;
@@ -123,3 +117,9 @@ static inline int gate_permit_blobs(const char *reply, size_t length, const char
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "core/net/wire/rust_check.h"
+#endif
+#else
+#include "core/net/wire/rust.h"
+#endif

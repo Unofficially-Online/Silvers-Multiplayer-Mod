@@ -23,3 +23,4 @@ players/slots/pilot_join c
 determinism/physics/body c
 presentation/ui/speech_clock c
 determinism/scripts/hazard_check c
+core/net/wire c
