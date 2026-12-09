@@ -6,6 +6,7 @@
  * Turn on: native_gate_pilot_fresh = true (on unless false; protocol 5).
  * History: docs/native/history/pilot_fresh.md */
 
+#ifndef X4MP_RUST_PILOT_FRESH /* the C module; Rust: src/native/rust/engine */
 /* Entry points.
  *   pfresh_note(controller)   players/input/pilot_stock.h: each step's cursor read (main thread)
  *   pfresh_seal(tick, blob)   core/gate.c: the step is over, its report not written yet (main thread)
@@ -140,3 +141,6 @@ static int pfresh_status(char *out, size_t capacity) {
                      (unsigned long long)pfresh_changed, (unsigned long long)pfresh_refused, pfresh_why);
     return n > 0 && (size_t)n < capacity ? n : 0;
 }
+#else
+#include "players/input/pilot_fresh/rust.h"
+#endif

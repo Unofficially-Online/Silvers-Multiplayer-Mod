@@ -3,6 +3,7 @@
  * Turn on: native_gate_pilot_fresh = true (on unless false).
  * History: docs/native/history/pilot_fresh.md */
 
+#ifndef X4MP_RUST_PILOT_FRESH /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming ---- */
 
 /* gate.pilot_fresh(1|0): the steering cursor read again right before its report (pilot_fresh.h). */
@@ -15,3 +16,9 @@ static int lua_pilot_fresh(lua_State *L) {
     p_lua_pushnumber(L, ok);
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/input/pilot_fresh/rust_check.h"
+#endif
+#else
+#include "players/input/pilot_fresh/rust_lua.h"
+#endif

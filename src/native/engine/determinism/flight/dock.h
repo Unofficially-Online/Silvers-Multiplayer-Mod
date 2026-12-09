@@ -5,6 +5,7 @@
  * Limits: vector padding and pointers that differ per process are left out.
  * History: docs/native/history/dock.md */
 
+#ifndef X4MP_RUST_DOCK /* the C module; Rust: src/native/rust/engine */
 /* Entry points (any thread that holds the census; both only read).
  *   dock_state_pins()                       session/world_hash.h at census setup, core/gate.c lua_dock_actor:
  *                                           X4's three evaluator functions unchanged
@@ -15,10 +16,7 @@
  * Status: none. The text is a census field: DOCKCTL_1 (377 characters) or UNDOCKCTL_1 (233).
  * session/join/join_world.h reads the same layout itself (join_dock_read). */
 
-/* ---- X4 facts ---- */
-
-#define DOCK_CONTROLLER_VTABLE X4_RVA_DOCK_MOVEMENT_CONTROLLER_VTABLE
-#define UNDOCK_CONTROLLER_VTABLE X4_RVA_UNDOCK_MOVEMENT_CONTROLLER_VTABLE
+#include "determinism/flight/dock/types.h"
 
 /* ---- Pins ---- */
 
@@ -91,3 +89,9 @@ static int dock_controller_state(unsigned char *controller, void *object, char o
     }
     return n == (undock ? 233 : 377);
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/flight/dock/rust_check.h"
+#endif
+#else
+#include "determinism/flight/dock/rust.h"
+#endif

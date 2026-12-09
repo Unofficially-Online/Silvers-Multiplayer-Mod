@@ -212,6 +212,50 @@ void x4c_unwind_capture(void);
 void x4c_unwind_capture(void) {
     __builtin_trap();
 }
+void x4pfresh_c_accept(void);
+void x4pfresh_c_accept(void) {
+    __builtin_trap();
+}
+void x4pfresh_c_adaptive(void);
+void x4pfresh_c_adaptive(void) {
+    __builtin_trap();
+}
+void x4pfresh_c_capturing(void);
+void x4pfresh_c_capturing(void) {
+    __builtin_trap();
+}
+void x4pfresh_c_focused(void);
+void x4pfresh_c_focused(void) {
+    __builtin_trap();
+}
+void x4pfresh_c_image_base(void);
+void x4pfresh_c_image_base(void) {
+    __builtin_trap();
+}
+void x4pfresh_c_live(void);
+void x4pfresh_c_live(void) {
+    __builtin_trap();
+}
+void x4pfresh_c_local_active(void);
+void x4pfresh_c_local_active(void) {
+    __builtin_trap();
+}
+void x4pfresh_c_local_pointer(void);
+void x4pfresh_c_local_pointer(void) {
+    __builtin_trap();
+}
+void x4pfresh_c_pstk_cursor_run(void);
+void x4pfresh_c_pstk_cursor_run(void) {
+    __builtin_trap();
+}
+void x4pfresh_c_stats_issued(void);
+void x4pfresh_c_stats_issued(void) {
+    __builtin_trap();
+}
+void x4pfresh_c_unhex_raw(void);
+void x4pfresh_c_unhex_raw(void) {
+    __builtin_trap();
+}
 void x4reg_c_dynamic_ship_handle(void);
 void x4reg_c_dynamic_ship_handle(void) {
     __builtin_trap();

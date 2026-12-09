@@ -13,6 +13,61 @@ X4_API uint64_t x4reg_c_dynamic_ship_handle(unsigned index) {
     return dynamic_ships[index].handle;
 }
 
+/* ---- players/input/pilot_fresh ---- */
+
+X4_API int x4pfresh_c_accept(void);
+X4_API int x4pfresh_c_accept(void) {
+    return accept_ui();
+}
+X4_API unsigned char *x4pfresh_c_image_base(void);
+X4_API unsigned char *x4pfresh_c_image_base(void) {
+    return pnat_base;
+}
+X4_API int x4pfresh_c_live(void);
+X4_API int x4pfresh_c_live(void) {
+    return pnat_is_live();
+}
+X4_API int x4pfresh_c_focused(void);
+X4_API int x4pfresh_c_focused(void) {
+    return pstk_focused();
+}
+X4_API int x4pfresh_c_capturing(void);
+X4_API int x4pfresh_c_capturing(void) {
+    return pstk_capturing;
+}
+X4_API int x4pfresh_c_local_active(void);
+X4_API int x4pfresh_c_local_active(void) {
+    return pstk_local_active;
+}
+X4_API int x4pfresh_c_adaptive(void);
+X4_API int x4pfresh_c_adaptive(void) {
+    return wire_adaptive;
+}
+X4_API uint64_t x4pfresh_c_stats_issued(void);
+X4_API uint64_t x4pfresh_c_stats_issued(void) {
+    return stats.issued;
+}
+X4_API void x4pfresh_c_pstk_cursor_run(unsigned char *controller, uint32_t scope);
+X4_API void x4pfresh_c_pstk_cursor_run(unsigned char *controller, uint32_t scope) {
+    (void)controller;
+    (void)scope;
+    pstk_cursor_run(controller, scope);
+}
+X4_API const pstk_local *x4pfresh_c_local_pointer(uint32_t index);
+X4_API const pstk_local *x4pfresh_c_local_pointer(uint32_t index) {
+    (void)index;
+    return &pstk_locals[index];
+}
+X4_API int x4pfresh_c_unhex_raw(const char *text, size_t length, uint8_t *out, size_t capacity, unsigned *n);
+X4_API int x4pfresh_c_unhex_raw(const char *text, size_t length, uint8_t *out, size_t capacity, unsigned *n) {
+    (void)text;
+    (void)length;
+    (void)out;
+    (void)capacity;
+    (void)n;
+    return pearly_unhex(text, length, out, capacity, n);
+}
+
 /* ---- the view points pilot, while its C module is selected: never called ---- */
 
 #ifndef X4MP_RUST_VIEW_POINTS

@@ -14,6 +14,11 @@ int64_t x4reg_const_ACTOR_NONE(void);
 int64_t x4reg_const_ACTOR_FIXTURE_SHIP(void);
 int64_t x4reg_const_ACTOR_DOCK_ANCHOR(void);
 int64_t x4reg_const_ACTOR_DYNAMIC_SHIP(void);
+int64_t x4pfresh_const_PSTK_RING(void);
+int64_t x4pfresh_const_PSTK_BYTES_MAX(void);
+int64_t x4pfresh_const_PSTK_FLAG_CURSOR(void);
+int64_t x4pfresh_const_PNAT_INPUT(void);
+uint64_t x4pfresh_layout_pstk_local(uint32_t index);
 int64_t x4wnav_const_WORLD_NAV_BANK_BYTES(void);
 int64_t x4wnav_const_WORLD_NAV_RAW_BYTES(void);
 int64_t x4wnav_const_WORLD_NAV_TIMING_BYTES(void);
@@ -72,6 +77,56 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4reg_const_ACTOR_DYNAMIC_SHIP() != (int64_t)(ACTOR_DYNAMIC_SHIP)) {
         printf("rust shells: determinism/creation/registry: ACTOR_DYNAMIC_SHIP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfresh_const_PSTK_RING() != (int64_t)(PSTK_RING)) {
+        printf("rust shells: players/input/pilot_fresh: PSTK_RING differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfresh_const_PSTK_BYTES_MAX() != (int64_t)(PSTK_BYTES_MAX)) {
+        printf("rust shells: players/input/pilot_fresh: PSTK_BYTES_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfresh_const_PSTK_FLAG_CURSOR() != (int64_t)(PSTK_FLAG_CURSOR)) {
+        printf("rust shells: players/input/pilot_fresh: PSTK_FLAG_CURSOR differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfresh_const_PNAT_INPUT() != (int64_t)(PNAT_INPUT)) {
+        printf("rust shells: players/input/pilot_fresh: PNAT_INPUT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfresh_layout_pstk_local(0u) != (uint64_t)(sizeof(pstk_local))) {
+        printf("rust shells: players/input/pilot_fresh: pstk_local: sizeof(pstk_local) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfresh_layout_pstk_local(1u) != (uint64_t)(offsetof(pstk_local, capture))) {
+        printf("rust shells: players/input/pilot_fresh: pstk_local: offsetof(pstk_local, capture) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfresh_layout_pstk_local(2u) != (uint64_t)(offsetof(pstk_local, apply))) {
+        printf("rust shells: players/input/pilot_fresh: pstk_local: offsetof(pstk_local, apply) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfresh_layout_pstk_local(3u) != (uint64_t)(offsetof(pstk_local, length))) {
+        printf("rust shells: players/input/pilot_fresh: pstk_local: offsetof(pstk_local, length) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfresh_layout_pstk_local(4u) != (uint64_t)(offsetof(pstk_local, used))) {
+        printf("rust shells: players/input/pilot_fresh: pstk_local: offsetof(pstk_local, used) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfresh_layout_pstk_local(5u) != (uint64_t)(offsetof(pstk_local, bytes))) {
+        printf("rust shells: players/input/pilot_fresh: pstk_local: offsetof(pstk_local, bytes) differs\n");
         abort();
     }
     ++checked;

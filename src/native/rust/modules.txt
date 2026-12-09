@@ -3,4 +3,6 @@
 # builds the "rust" ones from Rust; --rust-modules / --c-modules override. tools/dev/rust_shell.py writes their
 # C shells from src/native/rust/engine/<module>/c_api.rs.
 determinism/creation/registry c
+determinism/flight/dock c
+players/input/pilot_fresh c
 session/world_nav c
