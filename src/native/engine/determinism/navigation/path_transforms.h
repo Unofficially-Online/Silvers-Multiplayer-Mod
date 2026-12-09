@@ -7,6 +7,7 @@
  * Diagnostics: PATH_TRANSFORMS rows, dock rows, the row window. Windows gate (Linux: linux/gate_path*.h).
  * History: docs/native/history/path_transforms.md */
 
+#ifndef X4MP_RUST_PATH_TRANSFORMS /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * Each site's call goes to a stub on a page near the image, which jumps to its hook. On a pathing job in a
  * joined pass (no view, admitted frame), with b a live ancestor of a, a chain holding an object without an
@@ -46,7 +47,8 @@
  * siblings, parents=calls/differing, time, sites=name:calls. Rows: PATH_TRANSFORMS (ptf_row_text). */
 
 /* Parts, in include order (each needs only the ones above it):
- *   determinism/navigation/path_transforms/state.h       X4 facts, sites, modes, limits and state
+ *   determinism/navigation/path_transforms/types.h       X4 facts, sites, modes, limits and records
+ *   determinism/navigation/path_transforms/state.h       state
  *   determinism/navigation/path_transforms/chains.h      portable keys, live chains and the rows of a call
  *   determinism/navigation/path_transforms/compose.h     composition
  *   determinism/navigation/path_transforms/dock_rows.h   dock rows and dock gate rows (diagnostic)
@@ -54,6 +56,7 @@
  *   determinism/navigation/path_transforms/install.h     the stubs' page, original bytes, arm, check
  *   determinism/navigation/path_transforms/status.h      the status row */
 
+#include "determinism/navigation/path_transforms/types.h"
 #include "determinism/navigation/path_transforms/state.h"
 #include "determinism/navigation/path_transforms/chains.h"
 #include "determinism/navigation/path_transforms/compose.h"
@@ -61,3 +64,6 @@
 #include "determinism/navigation/path_transforms/sites.h"
 #include "determinism/navigation/path_transforms/install.h"
 #include "determinism/navigation/path_transforms/status.h"
+#else
+#include "determinism/navigation/path_transforms/rust.h"
+#endif

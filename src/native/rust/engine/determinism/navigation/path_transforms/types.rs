@@ -1,0 +1,225 @@
+//! Path transforms' constants, modes, outcomes, sites and records (C: determinism/navigation/path_transforms/types.h).
+use x4::data::{navigation_agent, steering_flight_control_model};
+use x4::facts::Site;
+use x4::{Address, AtomicI64, Cell};
+
+/// Links a live chain is followed at most.
+pub const DEPTH: usize = 32;
+/// Sites redirected: five pathing calls and the Steering step's two dock calls.
+pub const SITES: usize = 7;
+/// The first dock site; sites from here on are the Steering step's.
+pub const SITE_DOCK: u32 = 5;
+/// The formation call, whose calls of the window's ticks are rows.
+pub const SITE_FORMATION: u32 = 4;
+/// Rows kept in the ring.
+pub const RING: usize = 4096;
+/// Rows written in one tick at most.
+pub const ROWS_PER_TICK: i64 = 256;
+/// The gate stop asked for on a failure or a changed site (179 is the fp redirect's).
+pub const STOP_REASON: u32 = 180;
+/// Ships the dock gate table holds (a power of two).
+pub const GATES: usize = 16384;
+/// Ticks without an update after which a ship is forgotten, and the sweep's period.
+pub const GATE_FORGET: u64 = 600;
+/// Bytes of the stubs' page.
+pub const PAGE_BYTES: usize = 0x1000;
+/// Bytes from one stub to the next on the page.
+pub const STUB_STRIDE: u32 = 0x10;
+/// Bytes of the stubs together (C's `0x10u * PTF_SITES`).
+pub const STUBS_BYTES: u32 = STUB_STRIDE * SITES as u32;
+/// Margin a site's displacement to the page keeps from the rel32 limits (C's 0x10000).
+pub const REACH_MARGIN: i64 = 0x10000;
+/// Ticks a row window spans at most.
+pub const WINDOW_TICKS: u64 = 600;
+/// Return addresses a window row keeps.
+pub const CHAIN_FRAMES: usize = 8;
+/// Return addresses a window row looks at.
+pub const CHAIN_LOOK: usize = 24;
+/// Floats of a transform matrix.
+pub const MATRIX: usize = 16;
+/// Bytes of a dock row's inputs (its `native` floats).
+pub const INPUT_BYTES: usize = 64;
+/// Bytes of a dock gate row's entry tuple.
+pub const TUPLE_BYTES: usize = 32;
+/// A transform matrix as X4 lays it out (position, then three axes, each four floats).
+pub type Matrix = [f32; MATRIX];
+/// The identity transform the sibling compose starts b's chain from.
+pub const IDENTITY: Matrix = [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+
+x4::c_enum! {
+    /// What the sites do (native_gate_path_transforms).
+    pub Mode: i32 {
+        /// Not armed.
+        OFF = 0,
+        /// The default: composed results replace X4's view-cache results.
+        SIM = 1,
+        /// Both are computed and compared; X4's result stays.
+        OBSERVE = 2,
+        /// As 'sim', and spans of spaces and siblings composed too (an experiment).
+        ALL = 3,
+    }
+}
+
+x4::c_enum! {
+    /// What one call did (outcome= of dock and window rows).
+    pub Outcome: u32 {
+        /// Not on a pathing job in a joined pass: X4's call.
+        OUTSIDE = 0,
+        /// A flagged, empty or self call: X4's call.
+        TRIVIAL = 1,
+        /// A link with a NavigationController: X4's call.
+        NAV = 2,
+        /// b is not a live ancestor of a: X4's call.
+        NOT_ANCESTOR = 3,
+        /// Spaces only in 'sim': X4's call.
+        SPACES = 4,
+        /// A composition failed: X4's call, the stage set.
+        FAILURE = 5,
+        /// Compared ('observe'): X4's result.
+        OBSERVE = 6,
+        /// The composed result replaced X4's.
+        DIVERTED = 7,
+    }
+}
+
+/// The outcome names of rows, by outcome.
+pub const OUTCOME_NAMES: [&str; 8] =
+    ["outside", "trivial", "nav", "not_ancestor", "spaces", "failure", "observe", "diverted"];
+
+/// What kind of row a ring row is (its `dock` field).
+pub mod row_kind {
+    /// A row of a call.
+    pub const CALL: u32 = 0;
+    /// A dock row: `native` holds the range test's inputs.
+    pub const DOCK: u32 = 1;
+    /// A row of a call that names the stepping ship (the dock rows' option).
+    pub const WITH_SHIP: u32 = 2;
+    /// A dock gate row: `native` holds the entry tuple and the counts.
+    pub const DOCK_GATE: u32 = 3;
+}
+
+/// One redirected call: the fact of its `call rel32` and its name in rows.
+pub struct SiteCall {
+    /// The call instruction (its rel32 follows the opcode).
+    pub site: &'static Site,
+    /// Its name in rows and the status.
+    pub name: &'static str,
+}
+
+/// The seven calls of the hierarchy transform, in C's order (ptf_sites).
+pub const SITE_CALLS: [SiteCall; SITES] = [
+    SiteCall { site: &navigation_agent::proposed::site::PATHING_HIERARCHY_WALK_CALL_NEXT, name: "walk" },
+    SiteCall { site: &navigation_agent::proposed::site::PATHING_HIERARCHY_WALK_CALL_END, name: "walk_end" },
+    SiteCall { site: &navigation_agent::site::POINT_SPACE_TRANSFORM_CALL, name: "point_space" },
+    SiteCall { site: &navigation_agent::proposed::site::FN_E93FD0_CALL_AGENT_SPACE, name: "agent_space" },
+    SiteCall { site: &navigation_agent::proposed::site::WINGMAN_TARGET_CALL, name: "formation" },
+    SiteCall { site: &steering_flight_control_model::proposed::site::DOCK_POINT_CALL, name: "dock_point" },
+    SiteCall { site: &steering_flight_control_model::proposed::site::DOCK_FRAME_CALL, name: "dock_frame" },
+];
+
+/// One call of a site as X4 made it: GetWorldTransform-like (a, out, b, flag); `out` is 16 floats.
+#[derive(Clone, Copy)]
+pub struct Call {
+    /// Which site (index into SITE_CALLS).
+    pub site: u32,
+    /// The component whose transform is asked.
+    pub a: Address,
+    /// The 16 floats X4 passed: the input and the result.
+    pub out: Address,
+    /// The frame it is asked in.
+    pub b: Address,
+    /// X4's flag argument (a low byte set: a call this module leaves alone).
+    pub flag: u64,
+}
+
+/// A portable reference (C's ptf_ref_t): the key of a component or of its nearest keyed ancestor, its class, the
+/// links walked (0xff: none found).
+#[repr(C)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub struct PortableRef {
+    /// The portable key, 0 none.
+    pub key: u64,
+    /// World identity's class of the key.
+    pub klass: u32,
+    /// Links walked up to the keyed one.
+    pub depth: u32,
+}
+x4::plain_struct!(PortableRef { key, klass, depth });
+
+/// A row of the ring (C's ptf_row_t), written field by field; `ready` is the row's index + 1 once written.
+#[repr(C)]
+pub struct RowCells {
+    /// The row's index + 1 when complete, 0 while being written.
+    pub ready: AtomicI64,
+    /// The tick it was written in.
+    pub tick: Cell<u64>,
+    /// The site (index into SITE_CALLS).
+    pub site: Cell<u32>,
+    /// The mode at the time.
+    pub mode: Cell<u32>,
+    /// 1 when the composed result differed from X4's.
+    pub differs: Cell<u32>,
+    /// 1 when the chain held an object.
+    pub object: Cell<u32>,
+    /// a's portable reference.
+    pub a: Cell<PortableRef>,
+    /// b's portable reference.
+    pub b: Cell<PortableRef>,
+    /// The object's portable reference.
+    pub obj: Cell<PortableRef>,
+    /// The object's controller vtable RVA; in dock and window rows the thread class.
+    pub ctrl_vt: Cell<u32>,
+    /// The pass time (bits shown in the row).
+    pub time: Cell<f64>,
+    /// The composed result.
+    pub sim: Cell<Matrix>,
+    /// X4's result; dock rows: the inputs; window rows: the return chain; gate rows: tuple and counts.
+    pub native: Cell<Matrix>,
+    /// A window or dock row's outcome + 1; 0 other rows.
+    pub win: Cell<u32>,
+    /// The stepping ship's reference (dock rows' option).
+    pub ship: Cell<PortableRef>,
+    /// The row kind (row_kind).
+    pub dock: Cell<u32>,
+}
+x4::cell_struct!(RowCells {
+    ready,
+    tick,
+    site,
+    mode,
+    differs,
+    object,
+    a,
+    b,
+    obj,
+    ctrl_vt,
+    time,
+    sim,
+    native,
+    win,
+    ship,
+    dock
+});
+
+const _: () = assert!(size_of::<RowCells>() == 256);
+
+/// A ship of the dock gate table (C's ptf_gate_t): its runtime ID, last update's tick, its full and cheap
+/// updates, the last entry tuple. Under the gate lock.
+#[repr(C)]
+pub struct GateCells {
+    /// The ship, NULL: a free entry.
+    pub ship: Cell<Address>,
+    /// Its runtime ID.
+    pub id: Cell<u64>,
+    /// The tick of its last update.
+    pub seen: Cell<u64>,
+    /// Its full updates.
+    pub full: Cell<u64>,
+    /// Its cheap updates.
+    pub cheap: Cell<u64>,
+    /// The last entry tuple.
+    pub tuple: Cell<[u8; TUPLE_BYTES]>,
+}
+x4::cell_struct!(GateCells { ship, id, seen, full, cheap, tuple });
+
+const _: () = assert!(size_of::<GateCells>() == 72);

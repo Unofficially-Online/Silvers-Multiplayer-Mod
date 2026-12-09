@@ -3,6 +3,7 @@
  * native_gate_nav_diag. core/gate.c includes this file where the function stood in the unit.
  * History: docs/native/history/nav.md */
 
+#ifndef X4MP_RUST_NAV /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Fixture rows (diagnostic) ---- */
 
 /* gate.nav(actor): fixture ship actor's last navigation upkeep, the NAV row; nil when not installed. */
@@ -26,3 +27,9 @@ static int lua_nav(lua_State *L) {
     p_lua_pushlstring(L, out, (size_t)status_length(&row));
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/navigation/nav/rust_check.h"
+#endif
+#else
+#include "determinism/navigation/nav/rust_lua.h"
+#endif

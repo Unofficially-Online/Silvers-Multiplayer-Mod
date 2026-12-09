@@ -1,0 +1,450 @@
+//! What the C unit sees of path transforms while C code still reads it (tools/dev/rust_shell.py), the hooks X4
+//! calls through the stubs, and the calls into X4 with raw pointers.
+use core::ffi::c_void;
+
+use x4::c::{Volatile, c_char, c_int, c_long, c_uint, flag};
+use x4::data::{
+    component, navigation_agent, navigation_controller, object, pathing_manager, positional, thread_state,
+};
+use x4::hook::Code;
+use x4::{Address, Row};
+
+use super::calls_resolve::{call_from_x4, call_resolve};
+use super::gates_count::{gate_find, gate_note, gates_sweep};
+use super::original_view_write::{original_write, overlaps};
+use super::sites_arm::{arm, check, dock_rows_arm, owned, pinned, restore, site_state, window_set};
+use super::state::STATE;
+use super::status_write::{REF_TEXT, ref_text, row_find, row_text_write, status_write};
+use super::transforms_compose::{Context, is_on};
+use super::types::{
+    Call, DEPTH, GATE_FORGET, GATES, GateCells, Matrix, Mode, Outcome, PortableRef, RING, ROWS_PER_TICK,
+    RowCells, SITE_DOCK, SITE_FORMATION, SITES, STOP_REASON,
+};
+use super::{chains_read, lua_export};
+
+/// X4's hierarchy transform: (a, out[16], b, flag) -> result (C's ptf_hier_fn).
+pub type HierFn = extern "C" fn(*mut c_void, *mut f32, *mut c_void, u64) -> *mut c_void;
+/// X4's GetTransformRelativeTo: (a, m[16], time, b, flag) (C's ptf_gtr_fn).
+pub type GtrFn = extern "C" fn(*mut c_void, *mut f32, f64, *mut c_void, u8);
+/// X4's pathing hierarchy walk: (m[16], velocity, &from, &to) (C's ptf_walk_fn).
+pub type WalkFn = extern "C" fn(*mut f32, *mut c_void, *mut *mut c_void, *mut *mut c_void);
+/// A test's stand-in for the hierarchy transform (None in the game).
+pub type HierNative = Option<HierFn>;
+/// A test's stand-in for GetTransformRelativeTo (None in the game).
+pub type GtrNative = Option<GtrFn>;
+/// A test's stand-in for the pathing walk (None in the game).
+pub type WalkNative = Option<WalkFn>;
+/// A test's bank index (C's `const uint32_t *`), NULL in the game.
+pub type BankPointer = *const u32;
+/// No test bank.
+pub const NO_BANK: BankPointer = core::ptr::null();
+/// The pinned argument setups and pass-time accesses (C's ptf_pins).
+pub const PINS: usize = 7;
+
+/// X4's call (or the test's) on the call's arguments: its result.
+pub fn hier_call(native: HierFn, call: &Call) -> Address {
+    let result = native(call.a.as_c().cast(), call.out.as_c().cast(), call.b.as_c().cast(), call.flag);
+    Address::new(result as usize)
+}
+
+/// GetTransformRelativeTo of `a` in `b`'s frame at `time` into `m` (X4 reads and writes it).
+pub fn gtr_call(gtr: GtrFn, a: Address, m: &mut Matrix, time: f64, b: Address) {
+    gtr(a.as_c().cast(), m.as_mut_ptr(), time, b.as_c().cast(), 0);
+}
+
+/// X4's pathing walk (or the test's) from `a` up to `b`, composing into `m`.
+pub fn walk_call(walk: WalkFn, m: &mut Matrix, a: Address, b: Address) {
+    let mut from: *mut c_void = a.as_c().cast();
+    let mut to: *mut c_void = b.as_c().cast();
+    walk(m.as_mut_ptr(), core::ptr::null_mut(), &mut from, &mut to);
+}
+
+/// The pathing walk: the test's stand-in, else X4's.
+pub fn walk_function() -> WalkFn {
+    STATE.tests.walk_native.get().unwrap_or_else(|| {
+        x4::image::address(navigation_agent::proposed::function::PATHING_HIERARCHY_WALK.rva)
+            .as_c_fn::<WalkFn>()
+            .expect("the pathing walk")
+    })
+}
+
+/// The hierarchy transform: the test's stand-in, else X4's.
+pub fn hier_function() -> HierFn {
+    STATE.tests.hier_native.get().unwrap_or_else(|| {
+        x4::image::address(component::proposed::function::GET_WORLD_TRANSFORM.rva)
+            .as_c_fn::<HierFn>()
+            .expect("the hierarchy transform")
+    })
+}
+
+/// GetTransformRelativeTo: the test's stand-in, else X4's.
+pub fn gtr_function() -> GtrFn {
+    STATE.tests.gtr_native.get().unwrap_or_else(|| {
+        x4::image::address(component::function::TRANSFORM_RELATIVE_TO.rva)
+            .as_c_fn::<GtrFn>()
+            .expect("GetTransformRelativeTo")
+    })
+}
+
+/// X4's IsClass answer for `link` (the entry read by `Component::is_class_fn`), called as C calls it.
+pub fn is_class_call(is_class: x4::call::IsClassByte, link: Address, class_id: u32) -> u8 {
+    is_class(link.as_c().cast(), class_id as c_int)
+}
+
+/// The test's published bank index, None in the game.
+pub fn test_bank() -> Option<u32> {
+    x4::c::Word::from_c(STATE.tests.bank.get().cast_mut()).map(x4::c::Word::get)
+}
+
+/// The test's pathing read bank, None in the game.
+pub fn test_read_bank() -> Option<u32> {
+    x4::c::Word::from_c(STATE.tests.read_bank.get().cast_mut()).map(x4::c::Word::get)
+}
+
+/// World identity's class "none".
+pub fn world_key_none() -> u32 {
+    world_key_none_c()
+}
+
+/// The portable key of a runtime ID (world_identity.h); writes the class.
+pub fn world_identity_key(runtime: u64, klass: &mut u32) -> u64 {
+    world_identity_key_c(runtime, klass)
+}
+
+/// pilot_slots' canonical form of a controller vtable.
+pub fn canonical_vtable(vtable: usize) -> usize {
+    canonical_vtable_c(vtable)
+}
+
+/// The Agent whose update this thread runs (agent.h), NULL none.
+pub fn agent_current() -> Address {
+    agent_current_c()
+}
+
+/// The steering model whose update this thread runs (flight.h), NULL none.
+pub fn flight_current_model() -> Address {
+    flight_current_model_c()
+}
+
+/// The steering update's slot record (flight.h), NULL none.
+pub fn flight_current_slot() -> Address {
+    flight_current_slot_c()
+}
+
+/// This thread's depth inside dock sites' walks (C's thread-local the tests read).
+pub fn dock_depth() -> u32 {
+    dock_depth_c()
+}
+
+/// Set this thread's depth inside dock sites' walks.
+pub fn dock_depth_set(depth: u32) {
+    let _ = dock_depth_set_c(depth);
+}
+
+/// This thread's pathing class (core/gate.c).
+pub fn thread_class() -> u32 {
+    thread_class_c()
+}
+
+/// The pathing class of a joined pass's job.
+pub fn pass_class() -> u32 {
+    pass_class_c()
+}
+
+/// The serial pathing join is installed.
+pub fn path_installed() -> bool {
+    path_installed_c() != 0
+}
+
+/// The pathing options.
+pub fn path_options() -> u32 {
+    path_options_c()
+}
+
+/// A status method may answer now (core/gate.c).
+pub fn accept_ui() -> bool {
+    accept_ui_c() != 0
+}
+
+/// view_points' 4-byte compare-and-swap of X4's code at `rva` (outside the patch registry).
+pub fn view_cas_bytes(rva: u32, expected: &[u8; 4], value: &[u8; 4]) -> bool {
+    view_cas_bytes_c(rva, expected, value) != 0
+}
+
+/// The pathing walk's pin.
+pub fn walk_pinned() -> bool {
+    walk_pinned_c() != 0
+}
+
+/// Pin `i` of C's ptf_pins table.
+pub fn pin_holds(i: usize) -> bool {
+    pin_holds_c(i as c_uint) != 0
+}
+
+/// The call X4 made at site `site`.
+fn hook_call(site: u32, a: *mut c_void, out: *mut f32, b: *mut c_void, flag: u64) -> *mut c_void {
+    let call = Call {
+        site,
+        a: Address::new(a as usize),
+        out: Address::new(out as usize),
+        b: Address::new(b as usize),
+        flag,
+    };
+    call_from_x4(&call).as_c().cast()
+}
+
+/// Hook of site 0 (walk).
+extern "C" fn ptf_hook0(a: *mut c_void, out: *mut f32, b: *mut c_void, flag: u64) -> *mut c_void {
+    hook_call(0, a, out, b, flag)
+}
+
+/// Hook of site 1 (walk_end).
+extern "C" fn ptf_hook1(a: *mut c_void, out: *mut f32, b: *mut c_void, flag: u64) -> *mut c_void {
+    hook_call(1, a, out, b, flag)
+}
+
+/// Hook of site 2 (point_space).
+extern "C" fn ptf_hook2(a: *mut c_void, out: *mut f32, b: *mut c_void, flag: u64) -> *mut c_void {
+    hook_call(2, a, out, b, flag)
+}
+
+/// Hook of site 3 (agent_space).
+extern "C" fn ptf_hook3(a: *mut c_void, out: *mut f32, b: *mut c_void, flag: u64) -> *mut c_void {
+    hook_call(3, a, out, b, flag)
+}
+
+/// Hook of site 4 (formation).
+extern "C" fn ptf_hook4(a: *mut c_void, out: *mut f32, b: *mut c_void, flag: u64) -> *mut c_void {
+    hook_call(4, a, out, b, flag)
+}
+
+/// Hook of site 5 (dock_point).
+extern "C" fn ptf_hook5(a: *mut c_void, out: *mut f32, b: *mut c_void, flag: u64) -> *mut c_void {
+    hook_call(5, a, out, b, flag)
+}
+
+/// Hook of site 6 (dock_frame).
+extern "C" fn ptf_hook6(a: *mut c_void, out: *mut f32, b: *mut c_void, flag: u64) -> *mut c_void {
+    hook_call(6, a, out, b, flag)
+}
+
+/// The hook of site `i` (C's ptf_hook: the last one for any other index).
+pub fn hook_code(i: usize) -> Code {
+    let hook: HierFn = match i {
+        0 => ptf_hook0,
+        1 => ptf_hook1,
+        2 => ptf_hook2,
+        3 => ptf_hook3,
+        4 => ptf_hook4,
+        5 => ptf_hook5,
+        _ => ptf_hook6,
+    };
+    Code::of::<HierFn>(hook)
+}
+
+/// C's ptf_call_using: one call with the context a C test gives.
+#[allow(clippy::too_many_arguments)]
+fn call_using(
+    site: c_uint,
+    a: *mut c_void,
+    out: *mut f32,
+    b: *mut c_void,
+    flag: u64,
+    class: c_uint,
+    tls: *const u8,
+    native: HierNative,
+    gtr: GtrNative,
+    manager: *const u8,
+) -> *mut c_void {
+    let call = Call {
+        site,
+        a: Address::new(a as usize),
+        out: Address::new(out as usize),
+        b: Address::new(b as usize),
+        flag,
+    };
+    let context = Context {
+        class,
+        tls: Address::new(tls as usize),
+        native: native.expect("ptf_call_using: native"),
+        gtr: gtr.expect("ptf_call_using: gtr"),
+        manager: Address::new(manager as usize),
+    };
+    call_resolve(&call, &context).as_c().cast()
+}
+
+/// C's ptf_gate_find: the entry of a ship, NULL none.
+fn gate_entry(ship: *const u8) -> *mut GateCells {
+    let Some(table) = STATE.gates.table.get() else {
+        return core::ptr::null_mut();
+    };
+    match gate_find(&table, Address::new(ship as usize)) {
+        Some(i) => table.as_ptr().wrapping_add(i),
+        None => core::ptr::null_mut(),
+    }
+}
+
+/// C's ptf_row_text: the row of an index into `out`, the caller's buffer untouched when there is none.
+fn row_text(index: u64, out: *mut c_char, capacity: usize) -> c_int {
+    let Some(slot) = row_find(index) else {
+        return 0;
+    };
+    let mut row = Row::begin_c(out, capacity);
+    row_text_write(index, slot, &mut row)
+}
+
+/// C's ptf_ref_text into `out` (char[40]).
+fn ref_text_c(out: *mut c_char, r: PortableRef) {
+    let mut text = [0u8; REF_TEXT];
+    let n = ref_text(r, &mut text);
+    let room = x4::c::slice_mut(out.cast::<u8>(), REF_TEXT);
+    room[..n].copy_from_slice(&text[..n]);
+    room[n] = 0;
+}
+
+x4::c_api! {
+    module "determinism/navigation/path_transforms" prefix x4ptf;
+    state {
+        ptf_walk_native: Option<extern "C" fn(*mut f32, *mut c_void, *mut *mut c_void, *mut *mut c_void)> =
+            STATE.tests.walk_native;
+        ptf_hier_native: Option<extern "C" fn(*mut c_void, *mut f32, *mut c_void, u64) -> *mut c_void> =
+            STATE.tests.hier_native;
+        ptf_gtr_native: Option<extern "C" fn(*mut c_void, *mut f32, f64, *mut c_void, u8)> = STATE.tests.gtr_native;
+        ptf_test_tls: Address = STATE.tests.tls;
+        ptf_test_bank: *const u32 = STATE.tests.bank;
+        ptf_test_read_bank: *const u32 = STATE.tests.read_bank;
+        ptf_mode: c_int = STATE.mode;
+        ptf_installed: c_int = STATE.installed;
+        ptf_restored: c_int = STATE.restored;
+        ptf_done: c_uint = STATE.done;
+        ptf_active: Volatile<c_long> = STATE.active;
+        ptf_page: *mut u8 = STATE.page;
+        ptf_stage: *const c_char = STATE.stage;
+        ptf_site_calls: [Volatile<i64>; 7] = STATE.counts.site_calls;
+        ptf_outside: Volatile<i64> = STATE.counts.outside;
+        ptf_trivial: Volatile<i64> = STATE.counts.trivial;
+        ptf_spaces: Volatile<i64> = STATE.counts.spaces;
+        ptf_diverted: Volatile<i64> = STATE.counts.diverted;
+        ptf_objects: Volatile<i64> = STATE.counts.objects;
+        ptf_nav: Volatile<i64> = STATE.counts.nav;
+        ptf_not_ancestor: Volatile<i64> = STATE.counts.not_ancestor;
+        ptf_differs: Volatile<i64> = STATE.counts.differs;
+        ptf_failures: Volatile<i64> = STATE.counts.failures;
+        ptf_rows: Volatile<i64> = STATE.counts.rows;
+        ptf_dropped: Volatile<i64> = STATE.counts.dropped;
+        ptf_tick_rows: Volatile<i64> = STATE.counts.tick_rows;
+        ptf_dock_agents: Volatile<i64> = STATE.counts.dock_agents;
+        ptf_siblings: Volatile<i64> = STATE.counts.siblings;
+        ptf_parent_calls: Volatile<i64> = STATE.counts.parent_calls;
+        ptf_parent_differs: Volatile<i64> = STATE.counts.parent_differs;
+        ptf_last_time: f64 = STATE.last_time;
+        ptf_window_from: u64 = STATE.rows.window_from;
+        ptf_window_to: u64 = STATE.rows.window_to;
+        ptf_window_all: c_int = STATE.rows.window_all;
+        ptf_ring: *mut RowCells = STATE.ring;
+        ptf_dock_rows: c_int = STATE.rows.dock_rows;
+        ptf_gate_count: c_uint = STATE.gates.count;
+    }
+    functions {
+        fn ptf_on() -> c_int = flag(is_on());
+        fn ptf_arm(mode: c_int) -> c_int = flag(arm(Mode(mode)));
+        fn ptf_window(from: u64, to: u64) -> c_int = flag(window_set(from, to));
+        fn ptf_dock_rows_arm() -> c_int = flag(dock_rows_arm());
+        fn ptf_restore() = restore();
+        fn ptf_check() -> c_int = flag(check());
+        fn ptf_owned() -> c_int = flag(owned());
+        fn ptf_pinned() -> c_int = flag(pinned());
+        fn ptf_site_state(i: c_uint) -> c_int = site_state(i as usize).to_c();
+        fn ptf_call_using(site: c_uint, a: *mut c_void, out: *mut f32, b: *mut c_void, flag: u64, cls: c_uint,
+            tls: *const u8, native: Option<extern "C" fn(*mut c_void, *mut f32, *mut c_void, u64) -> *mut c_void>,
+            gtr: Option<extern "C" fn(*mut c_void, *mut f32, f64, *mut c_void, u8)>, manager: *const u8)
+            -> *mut c_void = call_using(site, a, out, b, flag, cls, tls, native, gtr, manager);
+        fn ptf_gate_note(model: *const u8, time: f64, cheap: u8) =
+            gate_note(Address::new(model as usize), time, cheap != 0);
+        fn ptf_gate_sweep(now: u64) = gates_sweep(now);
+        fn ptf_gate_find(ship: *const u8) -> *mut GateCells = gate_entry(ship);
+        fn ptf_overlaps(source: *const c_void, bytes: usize) -> c_int =
+            flag(overlaps(Address::new(source as usize), bytes));
+        fn ptf_unpatch_copy(source: *const c_void, copy: *mut c_void, bytes: usize) =
+            original_write(Address::new(source as usize), bytes, x4::c::slice_mut(copy.cast::<u8>(), bytes));
+        fn ptf_ref(component: *const u8) -> PortableRef = chains_read::ref_read(Address::new(component as usize));
+        fn ptf_ref_text(out: *mut c_char, r: PortableRef) = ref_text_c(out, r);
+        fn ptf_row_text(index: u64, out: *mut c_char, capacity: usize) -> c_int = row_text(index, out, capacity);
+        fn ptf_status(out: *mut c_char, capacity: usize) -> c_int = {
+            let mut row = Row::begin_c(out, capacity);
+            status_write(&mut row)
+        };
+    }
+    lua {
+        lua_path_transforms = lua_export::path_transforms;
+        lua_path_transforms_status = lua_export::path_transforms_status;
+        lua_path_transforms_dock_rows = lua_export::path_transforms_dock_rows;
+        lua_path_transforms_rows_all = lua_export::path_transforms_rows_all;
+        lua_path_transforms_row = lua_export::path_transforms_row;
+    }
+    imports {
+        fn world_identity_key_c(runtime: u64, klass: &mut c_uint) -> u64 = "world_identity_key(runtime, klass)";
+        fn world_key_none_c() -> c_uint = "WORLD_KEY_NONE";
+        fn canonical_vtable_c(vtable: usize) -> usize = "pslot_canonical_vtable(vtable)";
+        fn agent_current_c() -> Address = "agent_current";
+        fn flight_current_model_c() -> Address = "flight_current_model";
+        fn flight_current_slot_c() -> Address = "flight_current_slot";
+        fn dock_depth_c() -> c_uint = "ptf_dock_depth";
+        fn dock_depth_set_c(depth: c_uint) -> c_uint = "(ptf_dock_depth = depth)";
+        fn thread_class_c() -> c_uint = "path_thread_class()";
+        fn pass_class_c() -> c_uint = "PATH_THREAD_PASS";
+        fn path_installed_c() -> c_int = "path_installed";
+        fn path_options_c() -> c_uint = "path_options";
+        fn accept_ui_c() -> c_int = "accept_ui()";
+        fn view_cas_bytes_c(rva: c_uint, expected: &[u8; 4], value: &[u8; 4]) -> c_int =
+            "view_cas_bytes(rva, *expected, *value, 4)";
+        fn walk_pinned_c() -> c_int = "hash_ok(X4P(PTF_WALK), PTF_WALK_SIZE, PTF_WALK_SHA)";
+        fn pin_holds_c(i: c_uint) -> c_int = "hash_ok(X4P(ptf_pins[i].rva), ptf_pins[i].size, ptf_pins[i].sha)";
+    }
+    constants {
+        PTF_DEPTH = DEPTH;
+        PTF_SITES = SITES;
+        PTF_SITE_DOCK = SITE_DOCK;
+        PTF_SITE_FORMATION = SITE_FORMATION;
+        PTF_RING = RING;
+        PTF_ROWS_PER_TICK = ROWS_PER_TICK;
+        PTF_STOP_REASON = STOP_REASON;
+        PTF_GATES = GATES;
+        PTF_GATE_FORGET = GATE_FORGET;
+        PTF_OFF = Mode::OFF.0;
+        PTF_SIM = Mode::SIM.0;
+        PTF_OBSERVE = Mode::OBSERVE.0;
+        PTF_ALL = Mode::ALL.0;
+        PTF_OUT_OUTSIDE = Outcome::OUTSIDE.0;
+        PTF_OUT_TRIVIAL = Outcome::TRIVIAL.0;
+        PTF_OUT_NAV = Outcome::NAV.0;
+        PTF_OUT_NOT_ANCESTOR = Outcome::NOT_ANCESTOR.0;
+        PTF_OUT_SPACES = Outcome::SPACES.0;
+        PTF_OUT_FAILURE = Outcome::FAILURE.0;
+        PTF_OUT_OBSERVE = Outcome::OBSERVE.0;
+        PTF_OUT_DIVERTED = Outcome::DIVERTED.0;
+        PTF_HIER = component::proposed::function::GET_WORLD_TRANSFORM.rva;
+        PTF_HIER_SIZE = component::proposed::function::GET_WORLD_TRANSFORM.size;
+        PTF_GTR = component::function::TRANSFORM_RELATIVE_TO.rva;
+        PTF_GTR_SIZE = component::proposed::pin::TRANSFORM_RELATIVE_TO_465.size;
+        PTF_WALK = navigation_agent::proposed::function::PATHING_HIERARCHY_WALK.rva;
+        PTF_MANAGER = pathing_manager::global::INSTANCE.rva;
+        PTF_PASS_TIME = pathing_manager::PASS_TIME;
+        PTF_NAV_VTABLE = navigation_controller::global::VTABLE.rva;
+        PTF_TLS_VIEW = thread_state::VIEW_SELECTOR;
+        PTF_PARENT = component::PARENT.offset;
+        PTF_CONTROLLER = positional::MOVEMENT_CONTROLLER;
+        PTF_CLASS_OBJECT = object::proposed::CLASS_OBJECT;
+        PTF_PUBLISHED_BANK = component::global::VIEW_CACHE_INDEX.rva;
+        PTF_PUBLISHED_PARENT = component::VIEW_CACHE;
+        PTF_BANK_INDEX = pathing_manager::global::STATE_BUFFER_INDEX_READ.rva;
+    }
+    layouts {
+        type ptf_ref_t = PortableRef { key: key, klass: klass, depth: depth };
+        type ptf_row_t = RowCells {
+            ready: ready, tick: tick, site: site, mode: mode, differs: differs, object: object, a: a, b: b, obj: obj,
+            ctrl_vt: ctrl_vt, time: time, sim: sim, native: native, win: win, ship: ship, dock: dock
+        };
+        type ptf_gate_t = GateCells { ship: ship, id: id, seen: seen, full: full, cheap: cheap, tuple: tuple };
+    }
+}

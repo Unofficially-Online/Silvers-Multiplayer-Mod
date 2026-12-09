@@ -7,6 +7,7 @@
  * On in every session: native_gate_nav_cadence = 'far', _nav_probe_init, _nav_params_init (needs nav_rng).
  * History: docs/native/history/nav_cadence.md */
 
+#ifndef X4MP_RUST_NAV_CADENCE /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in core/gate.c unless named).
  *   nav_cadence_arm(mode)                  gate.nav_cadence: UI thread, before the first frame
  *   nav_probe_arm(), nav_params_arm()      gate.nav_probe_init, gate.nav_params_init: after it
@@ -28,42 +29,22 @@
  * Stop reason 95: a site changed, or the upkeep could not be read.
  * Linux: linux/gate_nav.h (frozen) defines NAV_CADENCE_OWN_PLATFORM and shares the deadlines. */
 
+#include "determinism/navigation/nav_cadence/types.h"
+
 /* The Linux gate (linux/gate_nav.h) has its own sites and hook and shares the deadline set-up below. */
 #ifndef NAV_CADENCE_OWN_PLATFORM
 
 /* ---- X4 facts and the four branch sites ---- */
 
-#define NAV_F_OWNER X4_OFF_NAVIGATION_CONTROLLER_OWNER
-#define NAV_F_PROBE X4_OFF_NAVIGATION_CONTROLLER_PROBE
-#define NAV_CADENCE_SITES 4u
-#define NAV_CADENCE_PIN_A 0xea7866u
-#define NAV_CADENCE_PIN_A_SIZE 0x147u
-#define NAV_CADENCE_PIN_A_SHA "401b3a3662a733a64afb2c08769015bf2b8b8c4669845f72f6dcaa8fe92509ab"
-#define NAV_CADENCE_PIN_B X4_NAVIGATION_CONTROLLER_UPDATE_PROBE_SCHEDULE
-#define NAV_CADENCE_PIN_B_SIZE 0x87u
-#define NAV_CADENCE_PIN_B_SHA "f6e8a6b73096312e4fc0974e88f230fb80f8028c9c03823c07d7a907967a0f06"
-enum {
-    NAV_CADENCE_OFF,
-    NAV_CADENCE_FAR,
-    NAV_CADENCE_EVERY,
-    NAV_CADENCE_OBSERVE
-};
 /* Little-endian 2-byte values: original, 'far' (distant), 'every' (equal to original when untouched). */
-static const struct {
-    unsigned rva;
-    uint16_t original, distant, every;
-} nav_cadence_sites[NAV_CADENCE_SITES] = {{0xea795cu, 0x0573u, 0x05ebu, 0x9066u},
-                                          {0xea7977u, 0x1473u, 0x14ebu, 0x1473u},
-                                          {0xea7c0bu, 0x4272u, 0x9066u, 0x42ebu},
-                                          {0xea7c21u, 0x1773u, 0x17ebu, 0x1773u}};
+static const nav_cadence_site_t nav_cadence_sites[NAV_CADENCE_SITES] = {
+        {0xea795cu, 0x0573u, 0x05ebu, 0x9066u},
+        {0xea7977u, 0x1473u, 0x14ebu, 0x1473u},
+        {0xea7c0bu, 0x4272u, 0x9066u, 0x42ebu},
+        {0xea7c21u, 0x1773u, 0x17ebu, 0x1773u}};
 
 /* ---- State and counts ---- */
 
-/* [group: 0 fixture, 1 other] calls, then per block (params, probes)
- * refreshed/now/mid (0.5-1 s)/slow (1-2 s). */
-typedef struct {
-    uint64_t calls, refresh[2], now[2], mid[2], slow[2];
-} nav_cadence_counts;
 static int nav_cadence_mode, nav_cadence_installed, nav_cadence_restored, nav_cadence_patched;
 static volatile LONG nav_cadence_active;
 static nav_cadence_counts nav_cadence_frame[2], nav_cadence_total[2];
@@ -181,7 +162,6 @@ static int nav_cadence_read(const unsigned char *controller, nav_cadence_sample 
 /* A loaded ship's obstacle-probe deadline came from unkeyed draws while loading, so each client had its own.
  * Before each admitted upkeep call: avoidance off pins the deadline to the frame's time - dt; avoidance on at
  * the first call per portable ID sets it the same way, once. A re-enabled probe then runs at once. */
-#define NAV_PROBE_TABLE 65536u
 static uint64_t nav_probe_table[NAV_PROBE_TABLE];
 static unsigned nav_probe_count;
 static int nav_probe_armed;
@@ -222,8 +202,6 @@ static uint64_t nav_controller_key(const unsigned char *controller, unsigned *kl
 }
 /* Created IDs carry their creation tick (determinism/creation/world_created.h:
  * CREATED_BIT | tick << CREATED_TICK_SHIFT | hash; load-created objects tick 0). */
-#define NAV_CREATED_TICK_SHIFT 40u
-#define NAV_CREATED_TICK_LIMIT 0x7fffffULL
 static uint64_t nav_created_tick(uint64_t key) {
     return (key >> NAV_CREATED_TICK_SHIFT) & NAV_CREATED_TICK_LIMIT;
 }
@@ -409,24 +387,11 @@ static void nav_cadence_class(nav_cadence_counts *f, nav_cadence_counts *t, unsi
 /* Every change of a fixture's or watched ship's refresh state (enables and deadlines of both blocks), its
  * ship's attention, main physics body and zone scene, and its flight behaviour with two flags, after each
  * upkeep call. The probe block is the pathing Agent's avoidance block. */
-#define NAV_CADENCE_RING 4096u
-typedef struct {
-    uint64_t tick;
-    double params, probe;
-    int attention;
-    uint32_t behaviour;
-    unsigned char params_on, probe_on, probe_present, body, zone_scene, avoid;
-} nav_cadence_state;
-#define NAV_CADENCE_WATCH 128u /* the world-hash watch list (64) plus native_gate_nav_cadence_watch */
 static nav_cadence_state nav_cadence_last[ACTOR_CAPACITY], nav_cadence_watch_last[NAV_CADENCE_WATCH];
 static unsigned char nav_cadence_seen[ACTOR_CAPACITY], nav_cadence_watch_seen[NAV_CADENCE_WATCH];
 static uint64_t nav_cadence_watch_ids[NAV_CADENCE_WATCH]; /* saved IDs of watched non-fixture ships */
 static unsigned nav_cadence_watch_count;
-static struct {
-    unsigned actor;
-    uint64_t saved;
-    nav_cadence_state state;
-} nav_cadence_ring[NAV_CADENCE_RING];
+static nav_cadence_ring_t nav_cadence_ring[NAV_CADENCE_RING];
 static volatile LONG64 nav_cadence_rows;
 /* 0 none, 1 the Main scene (g_PhysicsSceneA 0x38f0748), 2 another scene, 3 unreadable. */
 static unsigned char nav_cadence_scene_role(const void *scene) {
@@ -816,4 +781,7 @@ static int nav_cadence_status(char *out, size_t capacity) {
     status_u64(&row, "params_created", nav_params_created);
     return status_end(&row);
 }
+#endif
+#else
+#include "determinism/navigation/nav_cadence/rust.h"
 #endif

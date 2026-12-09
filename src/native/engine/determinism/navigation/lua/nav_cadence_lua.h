@@ -4,6 +4,7 @@
  * where these functions stood in the unit.
  * History: docs/native/history/nav_cadence.md */
 
+#ifndef X4MP_RUST_NAV_CADENCE /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming ---- */
 
 /* gate.nav_cadence(mode): 'far', 'every' or 'observe', before the first frame; 1 armed. */
@@ -84,3 +85,9 @@ static int lua_nav_cadence_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/navigation/nav_cadence/rust_check.h"
+#endif
+#else
+#include "determinism/navigation/nav_cadence/rust_lua.h"
+#endif

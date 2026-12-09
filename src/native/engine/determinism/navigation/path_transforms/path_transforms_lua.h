@@ -4,6 +4,7 @@
  * where these functions stood in the unit.
  * History: docs/native/history/path_transforms.md */
 
+#ifndef X4MP_RUST_PATH_TRANSFORMS /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming and status ---- */
 
 /* gate.path_transforms(mode, from, to): native_gate_path_transforms, mode 'sim', 'observe' or 'all'; from and
@@ -68,3 +69,9 @@ static int lua_path_transforms_row(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/navigation/path_transforms/rust_check.h"
+#endif
+#else
+#include "determinism/navigation/path_transforms/rust_lua.h"
+#endif

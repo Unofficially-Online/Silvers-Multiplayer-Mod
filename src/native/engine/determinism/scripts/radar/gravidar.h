@@ -6,6 +6,7 @@
  * _radar_rng, _radar_initial_refresh, _gravidar_key_all, _gravidar_time_sync, _gravidar_overlap = 'shadow'
  * (all on). Limits: failures stop the gate (61, 62, 64, 83). History: docs/native/history/gravidar.md */
 
+#ifndef X4MP_RUST_GRAVIDAR /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * X4's MoveWorker publishes the radar results and kicks the next pass; that call goes through a thunk to
  * gravidar_defer, which publishes nothing once the session runs. The gate publishes in its own frame
@@ -53,24 +54,7 @@
 
 /* ---- Sites and state ---- */
 
-#include <tlhelp32.h>
-#define GRAVIDAR_WORD 0xef45d8u
-#define GRAVIDAR_PUBLISH X4_RVA_GRAVIDAR_PUBLISH_RESULTS
-#define GRAVIDAR_UNIT_ENTRY 0x2c67648u
-#define GRAVIDAR_UNIT_APPLY 0x10acd70u
-typedef void (*gravidar_publish_fn)(void *, unsigned char);
-typedef void (*gravidar_unit_fn)(void *, void *, void *);
-#define GRAVIDAR_CONTACT_LIMIT 256u
-typedef struct {
-    unsigned present, count;
-    uint64_t ids[GRAVIDAR_CONTACT_LIMIT];
-} gravidar_contacts;
-/* Read-only copies of old/input/applied primary and secondary sets, followed by
- * the two native added-contact sets. Raw IDs are local diagnostics, not hashes. */
-typedef struct {
-    uint64_t tick, calls, time, before[3], after[3], rng_before, rng_after;
-    gravidar_contacts contacts[8];
-} gravidar_sample;
+#include "determinism/scripts/radar/gravidar/types.h"
 /* The install (boot), the frame counters (MoveWorker), the fixture actors' samples (UI thread at
  * registration, Gravidar thread in gravidar_unit); failures from every thread (Interlocked). */
 static gravidar_sample gravidar_samples[ACTOR_CAPACITY];
@@ -93,3 +77,6 @@ static unsigned gravidar_inits;
 #include "determinism/scripts/radar/gravidar/watch.h"
 #include "determinism/scripts/radar/gravidar/keyed.h"
 #include "determinism/scripts/radar/gravidar/install.h"
+#else
+#include "determinism/scripts/radar/gravidar/rust.h"
+#endif

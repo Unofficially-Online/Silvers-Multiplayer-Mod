@@ -15,7 +15,9 @@ session/world_nav c
 session/seta c
 session/world_hash c
 determinism/physics/hit_claims c
+determinism/scripts/find_order c
 determinism/scripts/interrupt_faults c
+determinism/scripts/radar/gravidar c
 determinism/scripts/radar/gravidar_digest c
 determinism/scripts/radar/gravidar_posts c
 determinism/scripts/text_hash c
@@ -49,3 +51,9 @@ players/factions/faction_present c
 determinism/attention/quiet_cells c
 determinism/attention/mining_near c
 core/net/wire_crypto_gate c
+determinism/navigation/path_transforms c
+determinism/navigation/nav c
+determinism/navigation/nav_cadence c
+determinism/scripts/loadout_order c
+determinism/navigation/highway_players c
+determinism/scripts/order_canon c

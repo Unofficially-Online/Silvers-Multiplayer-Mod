@@ -231,6 +231,21 @@ crate::handle!(
     MsvcString
 );
 crate::handle!(
+    SteeringFlightControlModel
+);
+crate::handle!(
+    FindSpaceInRangeAction
+);
+crate::handle!(
+    StdVector
+);
+crate::handle!(
+    SmallVector
+);
+crate::handle!(
+    Value
+);
+crate::handle!(
     NotificationManager
 );
 crate::handle!(
@@ -485,9 +500,6 @@ crate::handle!(
 );
 crate::handle!(
     SteeringBehaviour
-);
-crate::handle!(
-    SteeringFlightControlModel
 );
 crate::handle!(
     SteeringModel
@@ -1348,9 +1360,6 @@ crate::handle!(
     FindObjectSurfaceAction
 );
 crate::handle!(
-    FindSpaceInRangeAction
-);
-crate::handle!(
     FindWaitingJobShipAction
 );
 crate::handle!(
@@ -1816,9 +1825,6 @@ crate::handle!(
     SmallFactionVector
 );
 crate::handle!(
-    SmallVector
-);
-crate::handle!(
     Solver
 );
 crate::handle!(
@@ -1877,9 +1883,6 @@ crate::handle!(
 );
 crate::handle!(
     StdString
-);
-crate::handle!(
-    StdVector
 );
 crate::handle!(
     SteerClearBehaviour
@@ -1994,9 +1997,6 @@ crate::handle!(
 );
 crate::handle!(
     UserData
-);
-crate::handle!(
-    Value
 );
 crate::handle!(
     ValueSource
@@ -5669,6 +5669,12 @@ pub mod active_gravidar_unit {
             pub const APPLY_SCAN_ENTRY: Function =
                 Function::new(0x10acd70, 0x0, c"", c"active_gravidar_unit.apply_scan_entry");
         }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the whole of slot 7 of AI::ActiveGravidarUnit 0x10acd70 (2262 bytes), hashed before its vtable entry is swapped
+            pub const APPLY_SCAN_ENTRY_WHOLE: Function =
+                Function::new(0x10acd70, 0x8d6, c"a1f8ae33a9b8c9494c231878651d7a146767b3a44b5fd94f651afcafc04ab6df", c"active_gravidar_unit.apply_scan_entry_whole");
+        }
         pub mod site {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
             /// unverified: the 8-byte entry of slot 7 in the AI::ActiveGravidarUnit vtable 0x2c67610, holding 0x10acd70
@@ -5908,6 +5914,15 @@ pub mod navigation_controller {
         }
         pub mod pin {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the first 32 bytes of NavigationController's per-frame update (vfunc 33), checked before its vtable entry is swapped
+            pub const UPDATE_HEAD: Function =
+                Function::new(0xea77f0, 0x20, c"acc248e006b7b6889930478f2b42aa2d7a011fc1107095b78229142f08336964", c"navigation_controller.update_head");
+            /// unverified: the parameter scheduling block of NavigationController's per-frame update (327 bytes, holding two of nav_cadence's four branch sites), hashed with every site read as its original branch
+            pub const UPDATE_PARAMS_SCHEDULE: Function =
+                Function::new(0xea7866, 0x147, c"401b3a3662a733a64afb2c08769015bf2b8b8c4669845f72f6dcaa8fe92509ab", c"navigation_controller.update_params_schedule");
+            /// unverified: the probe scheduling block of the per-frame update (135 bytes, holding the other two branch sites), hashed with every site read as its original branch
+            pub const UPDATE_PROBE_SCHEDULE: Function =
+                Function::new(0xea7bd9, 0x87, c"f6e8a6b73096312e4fc0974e88f230fb80f8028c9c03823c07d7a907967a0f06", c"navigation_controller.update_probe_schedule");
             /// unverified: the whole of RefreshFromPathingState 0xea2a20 over its .pdata chunks (0x219 bytes)
             pub const REFRESH_FROM_PATHING_STATE_WHOLE: Function =
                 Function::new(0xea2a20, 0x219, c"d301bea94b279ddce92ced403bafdd17a90ed2eb83c5cc5944cf2ae600fc4a4f", c"navigation_controller.refresh_from_pathing_state_whole");
@@ -10506,6 +10521,12 @@ pub mod gravidar {
             /// unverified: Init 0x10aff30's enable-and-kick tail (0x54 bytes)
             pub const INIT_ENABLE_KICK_CODE: Function =
                 Function::new(0x10b0fd0, 0x54, c"def46a64a906241ae9d43a461a99eaed6a13a6ab8aead15c9b9341f775d12cc9", c"gravidar.init_enable_kick_code");
+            /// unverified: the whole of AI::Gravidar::Run 0x10ae0e0 (slot 1, the radar thread loop), 4686 bytes, hashed before the publish call is moved to the thunk
+            pub const RUN_WHOLE: Function =
+                Function::new(0x10ae0e0, 0x124e, c"7fdbcc2998badaec41dea9b363938be23b24be94c881eb74c203cfd899be342c", c"gravidar.run_whole");
+            /// unverified: the whole of the Gravidar publish 0x10b12c0 (317 bytes) that MoveWorker::Run calls first in every frame
+            pub const PUBLISH_RESULTS_WHOLE: Function =
+                Function::new(0x10b12c0, 0x13d, c"89362a2325ff0149e2e41e08628ad92eb2405e592c3dfc6f3e3e148667399daa", c"gravidar.publish_results_whole");
         }
         pub mod site {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
@@ -12701,6 +12722,355 @@ pub mod msvc_string {
         pub const CAPACITY: u32 = 0x18;
         /// unverified: MSVC std::string: length +16, capacity +24, inline buffer when capacity < 16
         pub const LENGTH: u32 = 0x10;
+    }
+}
+
+pub mod steering_flight_control_model {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// checked: target's runtime ID
+    pub const TARGET_ID: usize = 0x60;
+    /// audited: the active steering behaviour
+    pub const BEHAVIOUR: usize = 0x70;
+    /// audited: the behaviour when +0x70 is null
+    pub const BEHAVIOUR_FALLBACK: usize = 0x78;
+    /// checked: class 0x49 ancestor ID
+    pub const TARGET_ANCESTOR_ID: usize = 0x80;
+    /// checked: obstacle publication time (set to -1 to rebuild contact geometry)
+    pub const OBSTACLES_TIME: usize = 0x88;
+    /// audited: obstacle vector {begin +0x90, end +0x98, capacity +0xa0}
+    pub const OBSTACLES: usize = 0x90;
+    /// audited: (see 0x90)
+    pub const OBSTACLES_END: usize = 0x98;
+    /// audited: (see 0x90)
+    pub const OBSTACLES_CAPACITY: usize = 0xa0;
+    /// checked: 3 bytes of model state
+    pub const STATE_A8: usize = 0xa8;
+    /// checked: 8 bytes of model state
+    pub const STATE_AC: usize = 0xac;
+    /// checked: 32 bytes
+    pub const WANTED_VELOCITIES: usize = 0x1d0;
+    /// audited: the target's position relative to the ship, in the ship's frame
+    pub const TARGET_OFFSET: usize = 0x2c0;
+    /// audited: two random angles the run-away and mine steering wander by
+    pub const WANDER_ANGLES: usize = 0x33c;
+    /// checked: wander polar angle; also Agent +0x340 the flight parameters (0x60 / 0x1a0 bytes read)
+    pub const WANDER_POLAR: usize = 0x340;
+    /// audited: vector of FlightPoints
+    pub const PATH: usize = 0x360;
+    /// audited: model +0x378: the next check time
+    pub const DOCK_NEXT_CHECK: usize = 0x378;
+    /// audited: pending async path job
+    pub const PATH_JOB: usize = 0x388;
+    pub mod function {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// audited: the Steering step that makes the six requests
+        pub const STEP: Function =
+            Function::new(0xec7200, 0x0, c"", c"steering_flight_control_model.step");
+    }
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: vtable of U::Path::SteeringFlightControlModel
+        pub const VTABLE: Global = Global { rva: 0x2c4e9c8 };
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: int set by the constructor 0xec40c0; the Steering step 0xec7200 clears +0x6e while it is 0, takes its dock branch only when it is not 0 and copies it to +0x318
+        pub const DOCK_ALLOWED: Field<i32> = Field::at(0x68);
+        /// unverified: carried ranges (join_steer_ranges): +0x20, +0x68, +0xa8, +0xb8, +0x120, +0x1c0, +0x1d0, +0x1f0, +0x270, +0x280, +0x330, +0x350, +0x378, +0x390
+        pub const STATE_RANGES: u32 = 0x20;
+        /// unverified: Update's offset in the vtable (slot 14); also model +0x70 the behaviour (else +0x78)
+        pub const UPDATE_SLOT_OFFSET: u32 = 0x70;
+        /// unverified: bytes per obstacle entry
+        pub const OBSTACLE_SIZE: u32 = 0x80;
+        /// unverified: pinned bytes of steering_flight_control_model_set_state
+        pub const SET_STATE_SIZE: u32 = 0x331;
+        /// unverified: bytes of the model copied raw (diagnostic)
+        pub const SIZE: u32 = 0x3a0;
+        /// unverified: pinned length, 10109 bytes
+        pub const STEP_SIZE: u32 = 0x277d;
+        /// unverified: argument setup of dock_point (0x17 bytes pinned)
+        pub const DOCK_POINT_SETUP: u32 = 0xec7cec;
+        /// unverified: argument setup of dock_frame (0x17 pinned)
+        pub const DOCK_FRAME_SETUP: u32 = 0xec7e09;
+        /// unverified: pi as float: the constructor's polar limit
+        pub const WANDER_POLAR_LIMIT: u32 = 0x40490fdb;
+        /// unverified: 2*pi as float: the constructor's azimuth limit
+        pub const WANDER_AZIMUTH_LIMIT: u32 = 0x40c90fdb;
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: SHA-256 pin of its first 0x331 bytes on 9.00
+            pub const SET_STATE: Function =
+                Function::new(0xec5170, 0x331, c"c85544125d12764df08c3c112d7a751fe184f63e122527bbf7e9fa85630ed08e", c"steering_flight_control_model.set_state");
+            /// unverified: the wander, the only reader of the angles (comment)
+            pub const WANDER: Function =
+                Function::new(0xecc2d0, 0x0, c"", c"steering_flight_control_model.wander");
+            /// unverified: the steering model's dock path job (comment)
+            pub const DOCK_PATH_JOB: Function =
+                Function::new(0xecc6f0, 0x0, c"", c"steering_flight_control_model.dock_path_job");
+        }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: SHA-256 pin of the 5-byte call of the first request (returns to 0xec91cc)
+            pub const STEP_REQUEST_CALL_1: Function =
+                Function::new(0xec91c7, 0x5, c"63d718a279939ef0f627d716dc194730c66e61ce05bb42bb382696d27046fe2e", c"steering_flight_control_model.step_request_call_1");
+            /// unverified: SHA-256 pin of the 5-byte call of the second request
+            pub const STEP_REQUEST_CALL_2: Function =
+                Function::new(0xec91e9, 0x5, c"c01b130a5c7534d91ce911815a4170b2e65f81a382cc79afff72100623a729c3", c"steering_flight_control_model.step_request_call_2");
+            /// unverified: SHA-256 pin of the 5-byte call of the third request
+            pub const STEP_REQUEST_CALL_3: Function =
+                Function::new(0xec920b, 0x5, c"a758f665596b9690079ab7f214579f51486195e394cfac6917b974c60f497cf8", c"steering_flight_control_model.step_request_call_3");
+            /// unverified: SHA-256 pin of the 5-byte call of the fourth request
+            pub const STEP_REQUEST_CALL_4: Function =
+                Function::new(0xec922b, 0x5, c"e147e23010699a356a075bdf80b5ce746b8cb7a83b9b9b64e05fe4d6a46aff32", c"steering_flight_control_model.step_request_call_4");
+            /// unverified: SHA-256 pin of the 5-byte call of the fifth request
+            pub const STEP_REQUEST_CALL_5: Function =
+                Function::new(0xec924d, 0x5, c"e9e7351993e36ff6bd05550b036968b03c6d572a1c35e352958ddd2ff391e973", c"steering_flight_control_model.step_request_call_5");
+            /// unverified: SHA-256 pin of the 5-byte call of the sixth request
+            pub const STEP_REQUEST_CALL_6: Function =
+                Function::new(0xec926f, 0x5, c"a8ce9a44abb9c4d5dd86e745bba614dcf005ac1755f07bf185c80f593a27f903", c"steering_flight_control_model.step_request_call_6");
+        }
+        pub mod site {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the model's constructor (pinned 1532): first 5 bytes become a jump to the thunk
+            pub const CONSTRUCT: Site = Site::new(
+                0xec40c0,
+                &[],
+                None,
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: rsqrtss->sqrtss + rcpss chain end in SetState +0x23f
+            pub const EXACT_RECIPROCAL_WINDOW_EC53AF_SITE: Site = Site::new(
+                0xec53af,
+                &[],
+                Some(&crate::generated::steering_flight_control_model::proposed::function::SET_STATE),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: site 'dock_point': the dock's position for the range test
+            pub const DOCK_POINT_CALL: Site = Site::new(
+                0xec7cfe,
+                &[],
+                Some(&crate::generated::steering_flight_control_model::function::STEP),
+                0x3dde10,
+                SiteKind::Call,
+                0x00,
+            );
+            /// unverified: site 'dock_frame': the dock's frame for the approach
+            pub const DOCK_FRAME_CALL: Site = Site::new(
+                0xec7e1b,
+                &[],
+                Some(&crate::generated::steering_flight_control_model::function::STEP),
+                0x3dde10,
+                SiteKind::Call,
+                0x00,
+            );
+            /// unverified: rsqrtss->sqrtss + rcpss chain end in lockstep_flight_update +0x1303
+            pub const EXACT_RECIPROCAL_WINDOW_EC8503_SITE: Site = Site::new(
+                0xec8503,
+                &[],
+                Some(&crate::generated::steering_flight_control_model::function::STEP),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: original bytes of the entry (the same 7 bytes as the route job's)
+            pub const DOCK_PATH_JOB_ENTRY_SITE: Site = Site::new(
+                0xecc6f0,
+                &[],
+                Some(&crate::generated::steering_flight_control_model::proposed::function::DOCK_PATH_JOB),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: where the trampoline resumes (entry + 7)
+            pub const DOCK_PATH_JOB_RESUME_SITE: Site = Site::new(
+                0xecc6f7,
+                &[],
+                Some(&crate::generated::steering_flight_control_model::proposed::function::DOCK_PATH_JOB),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: the Update entry of SteeringFlightControlModel's vtable (vtable = entry - 0x70); swapped to our wrapper
+            pub const VTABLE_UPDATE: Site = Site::new(
+                0x2c4ea38,
+                &[],
+                None,
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+        }
+        pub mod global {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: FLIGHT_ENTRY - 0x70 = the Steering model's vtable (0x2c4e9c8)
+            pub const STEERING_FLIGHT_MODEL_VTABLE_UPDATE: Global = Global { rva: 0x2c4ea38 };
+        }
+        pub mod rva {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: return address of the step's first velocity request (angular controller, axis 0)
+            pub const STEP_REQUEST_RETURN_1: u32 = 0xec91cc;
+            /// unverified: return address of the angular controller, axis 1 request
+            pub const STEP_REQUEST_RETURN_2: u32 = 0xec91ee;
+            /// unverified: return address of the angular controller, axis 2 request
+            pub const STEP_REQUEST_RETURN_3: u32 = 0xec9210;
+            /// unverified: return address of the linear controller, axis 0 request
+            pub const STEP_REQUEST_RETURN_4: u32 = 0xec9230;
+            /// unverified: return address of the linear controller, axis 1 request
+            pub const STEP_REQUEST_RETURN_5: u32 = 0xec9252;
+            /// unverified: return address of the linear controller, axis 2 request
+            pub const STEP_REQUEST_RETURN_6: u32 = 0xec9274;
+        }
+    }
+}
+
+pub mod find_space_in_range_action {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    pub mod function {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// audited: FindSpaceInRangeAction::Execute
+        pub const EXECUTE: Function =
+            Function::new(0xb8a890, 0x0, c"", c"find_space_in_range_action.execute");
+        /// evidenced: result store from the range tree (declaration, tree, exec)
+        pub const STORE_RESULT: Function =
+            Function::new(0xc602e0, 0x0, c"", c"find_space_in_range_action.store_result");
+    }
+    pub mod site {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// audited: E8 to the range store; rel32 CAS to a thunk slot
+        pub const STORE_CALL: Site = Site::new(
+            0xb8af09,
+            &[],
+            Some(&crate::generated::find_space_in_range_action::function::EXECUTE),
+            0x0,
+            SiteKind::Other,
+            0x00,
+        );
+    }
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: FindSpaceInRangeAction vtable (comment)
+        pub const VTABLE: Global = Global { rva: 0x2c0f660 };
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: writes the range tree's components into the result list
+            pub const STORE_TREE_COMPONENTS: Function =
+                Function::new(0xd2ada0, 0x0, c"", c"find_space_in_range_action.store_tree_components");
+        }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the whole of FindSpaceInRangeAction::Execute (1779 bytes: the range tree's layout, the filter and the store call), hashed before the store call is moved to the thunk
+            pub const EXECUTE_WHOLE: Function =
+                Function::new(0xb8a890, 0x6f3, c"ee0fa41fbaaf6089224fd3a63ec2cb8a197993d4b8f8e62d5a49dc6fa48530b1", c"find_space_in_range_action.execute_whole");
+            /// unverified: the whole of the range finds' result store (declaration, tree, exec), 539 bytes, whose in-order walk the sort relies on
+            pub const STORE_RESULT_WHOLE: Function =
+                Function::new(0xc602e0, 0x21b, c"bb0d89f37086bed1f87cdaaccb1df8be8511483fbd38eec978176d3cc296a449", c"find_space_in_range_action.store_result_whole");
+            /// unverified: the whole of the store's in-order walk of the range tree (789 bytes): the node layout and the successor step the sort rewrites along
+            pub const STORE_TREE_COMPONENTS_WHOLE: Function =
+                Function::new(0xd2ada0, 0x315, c"4537797de1b6f7d80f86f69d89cadeae6dba24dd841008cacba55f3405dc84ec", c"find_space_in_range_action.store_tree_components_whole");
+        }
+    }
+}
+
+pub mod std_vector {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: the first element: the pick 0x5012f0 compares it with +8 for an empty candidate list and walks its entries from it
+        pub const BEGIN: usize = 0x0;
+        /// unverified: one past the last element: the pick 0x5012f0's empty test against +0
+        pub const END: usize = 0x8;
+        /// unverified: sizeof std::vector (begin, end, capacity): the stride between the two batch vectors
+        pub const SIZE: u32 = 0x18;
+    }
+}
+
+pub mod small_vector {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// evidenced: capacity word; 4 = the items are inline
+    pub const CAPACITY: usize = 0x20;
+    /// evidenced: item count
+    pub const COUNT: usize = 0x28;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: the items inline while CAPACITY holds the inline capacity, else the pointer to them: the ware sort 0x316f60 walks param or *param by +0x20 == 4
+        pub const ITEMS: usize = 0x0;
+        /// unverified: capacity while the items sit inline in the vector
+        pub const INLINE_CAPACITY: u32 = 0x4;
+        /// unverified: pinned bytes of small_vector_push_back
+        pub const PUSH_BACK_SIZE: u32 = 0x65;
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: SHA-256 pin of its first 0x65 bytes on 9.00
+            pub const PUSH_BACK: Function =
+                Function::new(0xcb8c0, 0x65, c"b2f9352e8770022e5f4f53684e661cddb5b653ecf1ef4987d5d94d27acc1dee9", c"small_vector.push_back");
+        }
+    }
+}
+
+pub mod value {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// checked: Value payload (pointer / number) at +8
+    pub const SCRIPT_VALUE_PAYLOAD: usize = 0x8;
+    /// audited: value type tag 10: a component (the general Scripts value type; 0xc5fdc0)
+    pub const TYPE_COMPONENT: u32 = 0xa;
+    /// evidenced: value tag 18: a cue
+    pub const SCRIPT_VALUE_TYPE_CUE: u32 = 0x12;
+    /// evidenced: Value type of a ware
+    pub const SCRIPT_VALUE_TYPE_WARE: u32 = 0x47;
+    /// evidenced: Value type of a macro
+    pub const SCRIPT_VALUE_TYPE_MACRO: u32 = 0x50;
+    pub mod function {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// audited: unnamed; called by 0xccc4a0 and 0x110ef50
+        pub const SCRIPT_VALUE_FORMAT_NAME: Function =
+            Function::new(0xccc890, 0x0, c"", c"value.script_value_format_name");
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: a script Value's type tag (int at +0: 0x47 ware, 0x50 macro, 0x11 order ...), next to the payload at +8; the table comparator compares two Values' payloads at 0xcca8bf only once their tags matched (order_canon's detour reads it there)
+        pub const SCRIPT_VALUE_TYPE: usize = 0x0;
+        /// unverified: a Value's tag 0..9: a number
+        pub const SCRIPT_VALUE_TAG_NUMERIC_MAX: u32 = 0x9;
+        /// unverified: script Value type tag of an order
+        pub const SCRIPT_VALUE_TYPE_ORDER: u32 = 0x11;
+        /// unverified: a Value's tag 0x63: a counted position object
+        pub const SCRIPT_VALUE_TAG_POSITION: u32 = 0x63;
+        /// unverified: Value type tag of a script-context Value
+        pub const SCRIPT_VALUE_TYPE_SCRIPT_CONTEXT: u32 = 0x66;
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: pin; 764 bytes, atlas size 687
+            pub const SCRIPT_VALUE_RELEASE: Function =
+                Function::new(0xcccaa0, 0x2fc, c"2cad3f743d517fcf15feb516ede74ad1e5b37dafb3e57a322a2d04ddff6a27e1", c"value.script_value_release");
+            /// unverified: pin, whole
+            pub const SCRIPT_VALUE_FN_D16B10: Function =
+                Function::new(0xd16b10, 0xa7, c"08e545be47b1bbae4d80047f8cbf2c58e4cb3b1e0bf03fa522fd7542123917b2", c"value.script_value_fn_d16b10");
+            /// unverified: a script Value's less-than (by type, then payload)
+            pub const LESS: Function =
+                Function::new(0xcca610, 0x0, c"", c"value.less");
+        }
     }
 }
 
@@ -16590,209 +16960,6 @@ pub mod steering_behaviour {
             /// unverified: reached by radius and heading test: slot 7 of steering behaviours (39 classes); Shows a radius plus heading test. The meaning waypoint is ours.
             pub const REACHED_BY_RADIUS_AND_HEADING_TEST: Function =
                 Function::new(0xeccf10, 0x266, c"b200de0820044acdca15139e69ef7b73c49665c3763173fdd5ca6e1c727333a4", c"steering_behaviour.reached_by_radius_and_heading_test");
-        }
-    }
-}
-
-pub mod steering_flight_control_model {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// checked: target's runtime ID
-    pub const TARGET_ID: usize = 0x60;
-    /// audited: the active steering behaviour
-    pub const BEHAVIOUR: usize = 0x70;
-    /// audited: the behaviour when +0x70 is null
-    pub const BEHAVIOUR_FALLBACK: usize = 0x78;
-    /// checked: class 0x49 ancestor ID
-    pub const TARGET_ANCESTOR_ID: usize = 0x80;
-    /// checked: obstacle publication time (set to -1 to rebuild contact geometry)
-    pub const OBSTACLES_TIME: usize = 0x88;
-    /// audited: obstacle vector {begin +0x90, end +0x98, capacity +0xa0}
-    pub const OBSTACLES: usize = 0x90;
-    /// audited: (see 0x90)
-    pub const OBSTACLES_END: usize = 0x98;
-    /// audited: (see 0x90)
-    pub const OBSTACLES_CAPACITY: usize = 0xa0;
-    /// checked: 3 bytes of model state
-    pub const STATE_A8: usize = 0xa8;
-    /// checked: 8 bytes of model state
-    pub const STATE_AC: usize = 0xac;
-    /// checked: 32 bytes
-    pub const WANTED_VELOCITIES: usize = 0x1d0;
-    /// audited: the target's position relative to the ship, in the ship's frame
-    pub const TARGET_OFFSET: usize = 0x2c0;
-    /// audited: two random angles the run-away and mine steering wander by
-    pub const WANDER_ANGLES: usize = 0x33c;
-    /// checked: wander polar angle; also Agent +0x340 the flight parameters (0x60 / 0x1a0 bytes read)
-    pub const WANDER_POLAR: usize = 0x340;
-    /// audited: vector of FlightPoints
-    pub const PATH: usize = 0x360;
-    /// audited: model +0x378: the next check time
-    pub const DOCK_NEXT_CHECK: usize = 0x378;
-    /// audited: pending async path job
-    pub const PATH_JOB: usize = 0x388;
-    pub mod function {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// audited: the Steering step that makes the six requests
-        pub const STEP: Function =
-            Function::new(0xec7200, 0x0, c"", c"steering_flight_control_model.step");
-    }
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: vtable of U::Path::SteeringFlightControlModel
-        pub const VTABLE: Global = Global { rva: 0x2c4e9c8 };
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: carried ranges (join_steer_ranges): +0x20, +0x68, +0xa8, +0xb8, +0x120, +0x1c0, +0x1d0, +0x1f0, +0x270, +0x280, +0x330, +0x350, +0x378, +0x390
-        pub const STATE_RANGES: u32 = 0x20;
-        /// unverified: Update's offset in the vtable (slot 14); also model +0x70 the behaviour (else +0x78)
-        pub const UPDATE_SLOT_OFFSET: u32 = 0x70;
-        /// unverified: bytes per obstacle entry
-        pub const OBSTACLE_SIZE: u32 = 0x80;
-        /// unverified: pinned bytes of steering_flight_control_model_set_state
-        pub const SET_STATE_SIZE: u32 = 0x331;
-        /// unverified: bytes of the model copied raw (diagnostic)
-        pub const SIZE: u32 = 0x3a0;
-        /// unverified: pinned length, 10109 bytes
-        pub const STEP_SIZE: u32 = 0x277d;
-        /// unverified: argument setup of dock_point (0x17 bytes pinned)
-        pub const DOCK_POINT_SETUP: u32 = 0xec7cec;
-        /// unverified: argument setup of dock_frame (0x17 pinned)
-        pub const DOCK_FRAME_SETUP: u32 = 0xec7e09;
-        /// unverified: pi as float: the constructor's polar limit
-        pub const WANDER_POLAR_LIMIT: u32 = 0x40490fdb;
-        /// unverified: 2*pi as float: the constructor's azimuth limit
-        pub const WANDER_AZIMUTH_LIMIT: u32 = 0x40c90fdb;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: SHA-256 pin of its first 0x331 bytes on 9.00
-            pub const SET_STATE: Function =
-                Function::new(0xec5170, 0x331, c"c85544125d12764df08c3c112d7a751fe184f63e122527bbf7e9fa85630ed08e", c"steering_flight_control_model.set_state");
-            /// unverified: the wander, the only reader of the angles (comment)
-            pub const WANDER: Function =
-                Function::new(0xecc2d0, 0x0, c"", c"steering_flight_control_model.wander");
-            /// unverified: the steering model's dock path job (comment)
-            pub const DOCK_PATH_JOB: Function =
-                Function::new(0xecc6f0, 0x0, c"", c"steering_flight_control_model.dock_path_job");
-        }
-        pub mod pin {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: SHA-256 pin of the 5-byte call of the first request (returns to 0xec91cc)
-            pub const STEP_REQUEST_CALL_1: Function =
-                Function::new(0xec91c7, 0x5, c"63d718a279939ef0f627d716dc194730c66e61ce05bb42bb382696d27046fe2e", c"steering_flight_control_model.step_request_call_1");
-            /// unverified: SHA-256 pin of the 5-byte call of the second request
-            pub const STEP_REQUEST_CALL_2: Function =
-                Function::new(0xec91e9, 0x5, c"c01b130a5c7534d91ce911815a4170b2e65f81a382cc79afff72100623a729c3", c"steering_flight_control_model.step_request_call_2");
-            /// unverified: SHA-256 pin of the 5-byte call of the third request
-            pub const STEP_REQUEST_CALL_3: Function =
-                Function::new(0xec920b, 0x5, c"a758f665596b9690079ab7f214579f51486195e394cfac6917b974c60f497cf8", c"steering_flight_control_model.step_request_call_3");
-            /// unverified: SHA-256 pin of the 5-byte call of the fourth request
-            pub const STEP_REQUEST_CALL_4: Function =
-                Function::new(0xec922b, 0x5, c"e147e23010699a356a075bdf80b5ce746b8cb7a83b9b9b64e05fe4d6a46aff32", c"steering_flight_control_model.step_request_call_4");
-            /// unverified: SHA-256 pin of the 5-byte call of the fifth request
-            pub const STEP_REQUEST_CALL_5: Function =
-                Function::new(0xec924d, 0x5, c"e9e7351993e36ff6bd05550b036968b03c6d572a1c35e352958ddd2ff391e973", c"steering_flight_control_model.step_request_call_5");
-            /// unverified: SHA-256 pin of the 5-byte call of the sixth request
-            pub const STEP_REQUEST_CALL_6: Function =
-                Function::new(0xec926f, 0x5, c"a8ce9a44abb9c4d5dd86e745bba614dcf005ac1755f07bf185c80f593a27f903", c"steering_flight_control_model.step_request_call_6");
-        }
-        pub mod site {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: the model's constructor (pinned 1532): first 5 bytes become a jump to the thunk
-            pub const CONSTRUCT: Site = Site::new(
-                0xec40c0,
-                &[],
-                None,
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: rsqrtss->sqrtss + rcpss chain end in SetState +0x23f
-            pub const EXACT_RECIPROCAL_WINDOW_EC53AF_SITE: Site = Site::new(
-                0xec53af,
-                &[],
-                Some(&crate::generated::steering_flight_control_model::proposed::function::SET_STATE),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: site 'dock_point': the dock's position for the range test
-            pub const DOCK_POINT_CALL: Site = Site::new(
-                0xec7cfe,
-                &[],
-                Some(&crate::generated::steering_flight_control_model::function::STEP),
-                0x3dde10,
-                SiteKind::Call,
-                0x00,
-            );
-            /// unverified: site 'dock_frame': the dock's frame for the approach
-            pub const DOCK_FRAME_CALL: Site = Site::new(
-                0xec7e1b,
-                &[],
-                Some(&crate::generated::steering_flight_control_model::function::STEP),
-                0x3dde10,
-                SiteKind::Call,
-                0x00,
-            );
-            /// unverified: rsqrtss->sqrtss + rcpss chain end in lockstep_flight_update +0x1303
-            pub const EXACT_RECIPROCAL_WINDOW_EC8503_SITE: Site = Site::new(
-                0xec8503,
-                &[],
-                Some(&crate::generated::steering_flight_control_model::function::STEP),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: original bytes of the entry (the same 7 bytes as the route job's)
-            pub const DOCK_PATH_JOB_ENTRY_SITE: Site = Site::new(
-                0xecc6f0,
-                &[],
-                Some(&crate::generated::steering_flight_control_model::proposed::function::DOCK_PATH_JOB),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: where the trampoline resumes (entry + 7)
-            pub const DOCK_PATH_JOB_RESUME_SITE: Site = Site::new(
-                0xecc6f7,
-                &[],
-                Some(&crate::generated::steering_flight_control_model::proposed::function::DOCK_PATH_JOB),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: the Update entry of SteeringFlightControlModel's vtable (vtable = entry - 0x70); swapped to our wrapper
-            pub const VTABLE_UPDATE: Site = Site::new(
-                0x2c4ea38,
-                &[],
-                None,
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-        }
-        pub mod global {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: FLIGHT_ENTRY - 0x70 = the Steering model's vtable (0x2c4e9c8)
-            pub const STEERING_FLIGHT_MODEL_VTABLE_UPDATE: Global = Global { rva: 0x2c4ea38 };
-        }
-        pub mod rva {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: return address of the step's first velocity request (angular controller, axis 0)
-            pub const STEP_REQUEST_RETURN_1: u32 = 0xec91cc;
-            /// unverified: return address of the angular controller, axis 1 request
-            pub const STEP_REQUEST_RETURN_2: u32 = 0xec91ee;
-            /// unverified: return address of the angular controller, axis 2 request
-            pub const STEP_REQUEST_RETURN_3: u32 = 0xec9210;
-            /// unverified: return address of the linear controller, axis 0 request
-            pub const STEP_REQUEST_RETURN_4: u32 = 0xec9230;
-            /// unverified: return address of the linear controller, axis 1 request
-            pub const STEP_REQUEST_RETURN_5: u32 = 0xec9252;
-            /// unverified: return address of the linear controller, axis 2 request
-            pub const STEP_REQUEST_RETURN_6: u32 = 0xec9274;
         }
     }
 }
@@ -31723,48 +31890,6 @@ pub mod find_object_surface_action {
     }
 }
 
-pub mod find_space_in_range_action {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    pub mod function {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// audited: FindSpaceInRangeAction::Execute
-        pub const EXECUTE: Function =
-            Function::new(0xb8a890, 0x0, c"", c"find_space_in_range_action.execute");
-        /// evidenced: result store from the range tree (declaration, tree, exec)
-        pub const STORE_RESULT: Function =
-            Function::new(0xc602e0, 0x0, c"", c"find_space_in_range_action.store_result");
-    }
-    pub mod site {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// audited: E8 to the range store; rel32 CAS to a thunk slot
-        pub const STORE_CALL: Site = Site::new(
-            0xb8af09,
-            &[],
-            Some(&crate::generated::find_space_in_range_action::function::EXECUTE),
-            0x0,
-            SiteKind::Other,
-            0x00,
-        );
-    }
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: FindSpaceInRangeAction vtable (comment)
-        pub const VTABLE: Global = Global { rva: 0x2c0f660 };
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: writes the range tree's components into the result list
-            pub const STORE_TREE_COMPONENTS: Function =
-                Function::new(0xd2ada0, 0x0, c"", c"find_space_in_range_action.store_tree_components");
-        }
-    }
-}
-
 pub mod find_waiting_job_ship_action {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -35474,30 +35599,6 @@ pub mod small_faction_vector {
     }
 }
 
-pub mod small_vector {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// evidenced: capacity word; 4 = the items are inline
-    pub const CAPACITY: usize = 0x20;
-    /// evidenced: item count
-    pub const COUNT: usize = 0x28;
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: capacity while the items sit inline in the vector
-        pub const INLINE_CAPACITY: u32 = 0x4;
-        /// unverified: pinned bytes of small_vector_push_back
-        pub const PUSH_BACK_SIZE: u32 = 0x65;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: SHA-256 pin of its first 0x65 bytes on 9.00
-            pub const PUSH_BACK: Function =
-                Function::new(0xcb8c0, 0x65, c"b2f9352e8770022e5f4f53684e661cddb5b653ecf1ef4987d5d94d27acc1dee9", c"small_vector.push_back");
-        }
-    }
-}
-
 pub mod solver {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -36110,18 +36211,6 @@ pub mod std_string {
             pub const ASSIGN: Function =
                 Function::new(0x975a0, 0x10a, c"f5bb7819b2592ba6d7f6e097700da97dc4e357ea11ca89567919568d85df3e7d", c"std_string.assign");
         }
-    }
-}
-
-pub mod std_vector {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: sizeof std::vector (begin, end, capacity): the stride between the two batch vectors
-        pub const SIZE: u32 = 0x18;
     }
 }
 
@@ -37019,52 +37108,6 @@ pub mod user_data {
             /// unverified: pin of the remove, whole
             pub const USERDATA_REMOVE: Function =
                 Function::new(0x1265360, 0xd0, c"1ed4a3ae50af615214e7dcebed0d29884ddcfcd407c0d11230e0a4fa00ba9e23", c"user_data.userdata_remove");
-        }
-    }
-}
-
-pub mod value {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// checked: Value payload (pointer / number) at +8
-    pub const SCRIPT_VALUE_PAYLOAD: usize = 0x8;
-    /// audited: value type tag 10: a component (the general Scripts value type; 0xc5fdc0)
-    pub const TYPE_COMPONENT: u32 = 0xa;
-    /// evidenced: value tag 18: a cue
-    pub const SCRIPT_VALUE_TYPE_CUE: u32 = 0x12;
-    /// evidenced: Value type of a ware
-    pub const SCRIPT_VALUE_TYPE_WARE: u32 = 0x47;
-    /// evidenced: Value type of a macro
-    pub const SCRIPT_VALUE_TYPE_MACRO: u32 = 0x50;
-    pub mod function {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// audited: unnamed; called by 0xccc4a0 and 0x110ef50
-        pub const SCRIPT_VALUE_FORMAT_NAME: Function =
-            Function::new(0xccc890, 0x0, c"", c"value.script_value_format_name");
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: a Value's tag 0..9: a number
-        pub const SCRIPT_VALUE_TAG_NUMERIC_MAX: u32 = 0x9;
-        /// unverified: script Value type tag of an order
-        pub const SCRIPT_VALUE_TYPE_ORDER: u32 = 0x11;
-        /// unverified: a Value's tag 0x63: a counted position object
-        pub const SCRIPT_VALUE_TAG_POSITION: u32 = 0x63;
-        /// unverified: Value type tag of a script-context Value
-        pub const SCRIPT_VALUE_TYPE_SCRIPT_CONTEXT: u32 = 0x66;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: pin; 764 bytes, atlas size 687
-            pub const SCRIPT_VALUE_RELEASE: Function =
-                Function::new(0xcccaa0, 0x2fc, c"2cad3f743d517fcf15feb516ede74ad1e5b37dafb3e57a322a2d04ddff6a27e1", c"value.script_value_release");
-            /// unverified: pin, whole
-            pub const SCRIPT_VALUE_FN_D16B10: Function =
-                Function::new(0xd16b10, 0xa7, c"08e545be47b1bbae4d80047f8cbf2c58e4cb3b1e0bf03fa522fd7542123917b2", c"value.script_value_fn_d16b10");
-            /// unverified: a script Value's less-than (by type, then payload)
-            pub const LESS: Function =
-                Function::new(0xcca610, 0x0, c"", c"value.less");
         }
     }
 }

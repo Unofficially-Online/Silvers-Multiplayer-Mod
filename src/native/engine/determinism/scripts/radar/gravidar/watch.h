@@ -3,23 +3,6 @@
 /* For up to GRAVIDAR_WATCH_MAX watched saved IDs, each keyed apply records the unit's sets before and after
  * the call. A contact is its portable key or, without one, its runtime ID marked unmapped. Sets are sorted.
  */
-#define GRAVIDAR_WATCH_MAX 8u
-#define GRAVIDAR_WATCH_RING 128u
-enum {
-    GRAVIDAR_WATCH_SAVED = 0,
-    GRAVIDAR_WATCH_CREATED = 1,
-    GRAVIDAR_WATCH_UNMAPPED = 2
-};
-typedef struct {
-    unsigned present, count;
-    uint64_t ids[GRAVIDAR_CONTACT_LIMIT];
-    uint8_t klass[GRAVIDAR_CONTACT_LIMIT];
-} gravidar_watch_set_t;
-typedef struct {
-    uint64_t tick, unit, ordinal;
-    unsigned ok;
-    gravidar_watch_set_t sets[8];
-} gravidar_watch_row_t;
 static uint64_t gravidar_watch_ids[GRAVIDAR_WATCH_MAX];
 static volatile LONG gravidar_watch_count;
 static gravidar_watch_row_t gravidar_watch_ring[GRAVIDAR_WATCH_RING];

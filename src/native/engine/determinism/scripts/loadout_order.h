@@ -5,6 +5,8 @@
  * Limits: an order that cannot be set (over 64 nodes, an unreadable macro ID) stops the session (stop 172).
  * History: docs/native/history/loadout_order.md */
 
+#ifndef X4MP_RUST_LOADOUT_ORDER /* the C module; Rust: src/native/rust/engine */
+
 /* How it works.
  * Six calls of GetWantedSupplyOrders and its helpers go through stubs to our entries, and its two rest loops
  * are replaced by ll_rest (the same arithmetic, the nodes in ID order). The generators' result maps are
@@ -29,96 +31,20 @@
  *   native_gate_loadout_order_rows   diagnostic: {from, to} ticks, at most 600; needs the world identities
  * Stop reason: LL_STOP_REASON. */
 
-/* ---- Limits and X4 facts ---- */
-
-#define LL_CALLS 6u /* the call sites that go through our stubs */
-#define LL_DETOURS 2u /* the rest loops replaced */
-#define LL_STOP_REASON 172u /* 170 UI lazy, 171 supply wants */
-#define LL_RING 8192u /* rows kept */
-#define LL_SHOWN 4u /* macros in a row */
-#define LL_NODES 64u /* nodes of a map we can put in order */
-#define LL_NAME 96u /* bytes of a macro ID */
-#define LL_ROW_NAME 40u /* bytes of a macro ID in a row */
-#define LL_STUB 0x20u /* bytes per call stub on our page */
-#define LL_DETOUR_BASE 0x100u /* where the rest-loop stubs start on our page */
-#define LL_DETOUR_STUB 0x40u /* bytes per rest-loop stub */
-#define LL_PIN_MAX 0x100u /* bytes of a rest loop at most */
-enum {
-    LL_OFF = 0,
-    LL_OBSERVE = 1,
-    LL_CANONICAL = 2
-};
-enum {
-    LL_WARES = 0,
-    LL_AMMO = 1,
-    LL_DEPLOYABLE = 2,
-    LL_UNIT = 3,
-    LL_EXISTING = 4,
-    LL_PICK = 5
-};
-enum {
-    LL_KIND_OUT = 0,
-    LL_KIND_REMAINDER = 1
-};
-/* LL_OWN_PLATFORM (gate_loadout_order.h on Linux) defines ll_calls and ll_detours with the same fields, its
- * macro name, stock and ware list readers and everything from the stubs to the per-tick check; the rest is
- * shared. */
-#ifndef LL_OWN_PLATFORM
-static const struct {
-    uint32_t site, target;
-    const char *sha, *name;
-} ll_calls[LL_CALLS] = {
-        {0x429c64u, 0x316f60u, "824dd2eea992444cbb1b8aa05564f34627e1359548b24cecc4571562e3de02a0", "wares"},
-        {0x42a40eu, 0x505730u, "1cb70eae526272a4dda0045d976ac6393637d930682ef3e7657788788e3e2899", "ammo"},
-        {0x42a6eeu, 0x5046b0u, "4c25ab4e0059b68fefd46ad2afd30dd28e00199074372c9ea197cc1774b6457f",
-         "deployable"},
-        {0x42a9a8u, 0x503c40u, "9c874524f1b4e146145bf9c38bcd7c252acfca4b73c7435c6ddd4692712d2142", "unit"},
-        {0x505ef8u, 0x504970u, "f663ae604c41fb681bf47edc162293ce39bf852cc645b3e6ec59a8925313bd17",
-         "existing"},
-        {0x504e20u, 0x5012f0u, "a1f0319aea4b671dd0482eb0109725d6daaa3c15a8bddff39c152df63bbe8d93", "pick"},
-};
-static const struct {
-    uint32_t site, exit;
-    const char *sha;
-    unsigned char orig[5];
-    const char *name;
-} ll_detours[LL_DETOURS] = {
-        {0x503349u,
-         0x5033e4u,
-         "f9b809017723f6d34fe3e7ac4cab2fb0a101bbda159fdc3f0e06dee636b1891c",
-         {0x49, 0x8b, 0x4a, 0x28, 0x48},
-         "remainder"},
-        {0x5043ceu,
-         0x504464u,
-         "11be163bb0f4d421389849cea464493ac0044704854d5de8cecf0c37be875de0",
-         {0x4c, 0x8b, 0x5d, 0x57, 0x49},
-         "remainder2"},
-};
-#endif
+#include "determinism/scripts/loadout_order/types.h"
 
 /* ---- State ---- */
 
-typedef uint64_t (*ll_fn)(void *, void *, void *, void *, void *, void *, void *, void *);
-/* One row of the window: written by the evaluating thread, published by `ready` = its index. */
-typedef struct {
-    volatile LONG64 ready;
-    uint64_t tick, key, ptr[LL_SHOWN];
-    int32_t amount[LL_SHOWN], stock[LL_SHOWN];
-    uint32_t count, todo, rem;
-    char name[LL_SHOWN][LL_ROW_NAME];
-    uint8_t site, klass, kind, moved;
-} ll_row_t;
 /* Install (UI thread at arm, main thread at the check and the stop). */
 static int ll_mode, ll_installed, ll_restored;
 static unsigned ll_done; /* bit i: call i; bit LL_CALLS + j: rest loop j */
-static unsigned char *ll_page;
+#include "determinism/scripts/loadout_order/c_shared.h"
 static ll_row_t *ll_ring;
 /* Counters: rows and failures Interlocked; the rest by the thread that evaluates a station (rows only). */
 static volatile LONG64 ll_rows, ll_failures;
 static uint64_t ll_from, ll_to, ll_count[LL_CALLS], ll_rests, ll_moved, ll_relinked;
 static const char *ll_stage = "idle";
 static ll_fn ll_native[LL_CALLS]; /* tests substitute */
-static _Thread_local const void *ll_current; /* the container the generator on this thread works for */
 static void ll_fail(const char *why) {
     ll_stage = why;
     InterlockedIncrement64(&ll_failures);
@@ -551,198 +477,7 @@ static uint64_t ll_pick_entry(void *a, void *b, void *c, void *d, void *e, void 
     }
     return ll_forward(LL_PICK, a, b, c, d, e, f, g, h);
 }
-static const ll_fn ll_entries[LL_CALLS] = {ll_wares_entry, ll_ammo_entry,     ll_deployable_entry,
-                                           ll_unit_entry,  ll_existing_entry, ll_pick_entry};
-
-/* ---- Stubs and install ---- */
-
-/* The Linux gate has its own stubs, install and checks. */
-#ifndef LL_OWN_PLATFORM
-static void ll_write_stub(unsigned char *p, unsigned i) {
-    static const unsigned char code[6] = {0xff, 0x25, 0, 0, 0, 0};
-    void *t = (void *)ll_entries[i];
-    memcpy(p, code, 6);
-    memcpy(p + 6, &t, 8);
-}
-/* Reached by jmp at the start of the rest loop, stack aligned as there:
- * 0x503349: map r10, todo ebx, left r11d (read back at 0x5033e4);
- * 0x5043ce: map [rbp+0x57], todo and left r10d (read back at 0x504464).
- * The loops' volatile registers are not used after them. */
-static void ll_write_detour(unsigned char *p, unsigned j, const void *exit) {
-    static const unsigned char head0[8] = {0x4c, 0x89, 0xd1, 0x89, 0xda,
-                                           0x45, 0x89, 0xd8}; /* mov rcx,r10; mov edx,ebx; mov r8d,r11d */
-    static const unsigned char head1[10] = {
-            0x48, 0x8b, 0x4d, 0x57, 0x44,
-            0x89, 0xd2, 0x45, 0x89, 0xd0}; /* mov rcx,[rbp+0x57]; mov edx,r10d; mov r8d,r10d */
-    unsigned n = 0;
-    int32_t d;
-    void *entry = (void *)ll_rest;
-    memset(p, 0xcc, LL_DETOUR_STUB);
-    if (j == 0) {
-        memcpy(p, head0, sizeof(head0));
-        n = sizeof(head0);
-    } else {
-        memcpy(p, head1, sizeof(head1));
-        n = sizeof(head1);
-    }
-    p[n++] = 0x41;
-    p[n++] = 0xb9;
-    p[n++] = (unsigned char)j;
-    p[n++] = 0;
-    p[n++] = 0;
-    p[n++] = 0; /* mov r9d,j */
-    p[n++] = 0x48;
-    p[n++] = 0x83;
-    p[n++] = 0xec;
-    p[n++] = 0x20; /* sub rsp,0x20 */
-    p[n++] = 0xff;
-    p[n++] = 0x15;
-    d = (int32_t)(0x30 - (n + 4));
-    memcpy(p + n, &d, 4);
-    n += 4; /* call [rip] -> +0x30 */
-    p[n++] = 0x48;
-    p[n++] = 0x83;
-    p[n++] = 0xc4;
-    p[n++] = 0x20; /* add rsp,0x20 */
-    p[n++] = 0x41;
-    p[n++] = 0x89;
-    p[n++] = j == 0 ? 0xc3 : 0xc2; /* mov r11d/r10d,eax */
-    p[n++] = 0xff;
-    p[n++] = 0x25;
-    d = (int32_t)(0x38 - (n + 4));
-    memcpy(p + n, &d, 4);
-    n += 4; /* jmp [rip] -> +0x38 */
-    memcpy(p + 0x30, &entry, 8);
-    memcpy(p + 0x38, &exit, 8);
-}
-static unsigned char *ll_detour_stub(unsigned j) {
-    return ll_page + LL_DETOUR_BASE + LL_DETOUR_STUB * j;
-}
-static int32_t ll_call_rel(unsigned i, const void *target) {
-    return (int32_t)((intptr_t)target - (intptr_t)(X4P(ll_calls[i].site) + 5));
-}
-static int32_t ll_detour_rel(unsigned j) {
-    return (int32_t)((intptr_t)ll_detour_stub(j) - (intptr_t)(X4P(ll_detours[j].site) + 5));
-}
-/* 0 original, 1 ours, -1 anything else. */
-static int ll_call_state(unsigned i) {
-    unsigned char now[5];
-    if (!read_local(X4P(ll_calls[i].site), now, 5) || now[0] != 0xe8) {
-        return -1;
-    }
-    int32_t d;
-    memcpy(&d, now + 1, 4);
-    if (d == ll_call_rel(i, X4P(ll_calls[i].target))) {
-        return 0;
-    }
-    if (ll_page && d == ll_call_rel(i, ll_page + LL_STUB * i)) {
-        return 1;
-    }
-    return -1;
-}
-static int ll_detour_state(unsigned j) {
-    unsigned char now[5];
-    if (!read_local(X4P(ll_detours[j].site), now, 5)) {
-        return -1;
-    }
-    if (!memcmp(now, ll_detours[j].orig, 5)) {
-        return 0;
-    }
-    if (ll_page && now[0] == 0xe9) {
-        int32_t d;
-        memcpy(&d, now + 1, 4);
-        if (d == ll_detour_rel(j)) {
-            return 1;
-        }
-    }
-    return -1;
-}
-static int ll_pins(void) {
-    for (unsigned i = 0; i < LL_CALLS; i++) {
-        unsigned char copy[0x20];
-        if (ll_call_state(i) < 0 || !read_local(X4P(ll_calls[i].site) - 0x10, copy, sizeof(copy))) {
-            return 0;
-        }
-        int32_t d = ll_call_rel(i, X4P(ll_calls[i].target));
-        memcpy(copy + 0x11, &d, 4);
-        if (!hash_ok(copy, sizeof(copy), ll_calls[i].sha)) {
-            return 0;
-        }
-    }
-    for (unsigned j = 0; j < LL_DETOURS; j++) {
-        unsigned char copy[LL_PIN_MAX];
-        unsigned size = ll_detours[j].exit - ll_detours[j].site;
-        if (ll_detour_state(j) < 0 || size > sizeof(copy) ||
-            !read_local(X4P(ll_detours[j].site), copy, size)) {
-            return 0;
-        }
-        memcpy(copy, ll_detours[j].orig, 5);
-        if (!hash_ok(copy, size, ll_detours[j].sha)) {
-            return 0;
-        }
-    }
-    return 1;
-}
-static unsigned char *ll_alloc_page(void) {
-    uintptr_t at = (uintptr_t)(X4P(0x480000u)) & ~(uintptr_t)65535;
-    for (uintptr_t distance = 65536; distance < 0x70000000; distance += 65536) {
-        for (int sign = -1; sign <= 1; sign += 2) {
-            uintptr_t candidate = sign < 0 ? at - distance : at + distance;
-            unsigned char *p =
-                    VirtualAlloc((void *)candidate, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-            if (!p) {
-                continue;
-            }
-            int ok = 1;
-            for (unsigned i = 0; i < LL_CALLS && ok; i++) {
-                intptr_t d = (intptr_t)p - (intptr_t)(X4P(ll_calls[i].site) + 5);
-                ok = d > INT32_MIN + 0x1000 && d < INT32_MAX - 0x1000;
-            }
-            for (unsigned j = 0; j < LL_DETOURS && ok; j++) {
-                intptr_t d = (intptr_t)p - (intptr_t)(X4P(ll_detours[j].site) + 5);
-                ok = d > INT32_MIN + 0x1000 && d < INT32_MAX - 0x1000;
-            }
-            if (ok) {
-                return p;
-            }
-            VirtualFree(p, 0, MEM_RELEASE);
-        }
-    }
-    return NULL;
-}
-static int ll_call_cas(unsigned i, int32_t expected, int32_t value) {
-    unsigned char e[4], v[4];
-    memcpy(e, &expected, 4);
-    memcpy(v, &value, 4);
-    return view_cas_bytes(ll_calls[i].site + 1, e, v, 4);
-}
-static void ll_restore(void) {
-    if (!ll_installed) {
-        return;
-    }
-    for (unsigned i = 0; i < LL_CALLS; i++) {
-        if ((ll_done >> i) & 1u && ll_call_state(i) == 1 &&
-            ll_call_cas(i, ll_call_rel(i, ll_page + LL_STUB * i), ll_call_rel(i, X4P(ll_calls[i].target)))) {
-            ll_done &= ~(1u << i);
-        }
-    }
-    for (unsigned j = 0; j < LL_DETOURS; j++) {
-        if (!((ll_done >> (LL_CALLS + j)) & 1u) || ll_detour_state(j) != 1) {
-            continue;
-        }
-        unsigned char now[5];
-        memcpy(now, X4P(ll_detours[j].site), 5);
-        if (view_cas_bytes(ll_detours[j].site, now, ll_detours[j].orig, 5)) {
-            ll_done &= ~(1u << (LL_CALLS + j));
-        }
-    }
-    if (!ll_done) {
-        ll_installed = 0;
-        ll_restored = 1;
-        ll_mode = LL_OFF;
-    }
-}
-#endif
+#include "determinism/scripts/loadout_order/c_kept.h"
 /* The row window; a configuration rerun with the same window is accepted. Before arming. */
 static int ll_window(uint64_t from, uint64_t to) {
     if (ll_installed) {
@@ -756,152 +491,7 @@ static int ll_window(uint64_t from, uint64_t to) {
     ll_to = to;
     return 1;
 }
-#ifndef LL_OWN_PLATFORM
-static void ll_write_code(void) {
-    for (unsigned i = 0; i < LL_CALLS; i++) {
-        ll_write_stub(ll_page + LL_STUB * i, i);
-    }
-    for (unsigned j = 0; j < LL_DETOURS; j++) {
-        ll_write_detour(ll_detour_stub(j), j, X4P(ll_detours[j].exit));
-    }
-}
-/* The detours' unwind entries (x4/unwind.h): each runs in its loop's frame (jumped to), sub rsp,0x20 after
- * its moves. */
-static int ll_unwind(void) {
-    for (unsigned j = 0; j < LL_DETOURS; j++) {
-        const unwind_op_t ops[1] = {UNWIND_ALLOC((j == 0 ? 8u : 10u) + 10u, 0x20)};
-        if (!unwind_stub_add("loadout_order", ll_detour_stub(j), LL_DETOUR_STUB, ll_detours[j].site, ops,
-                             1)) {
-            return 0;
-        }
-    }
-    return 1;
-}
-/* Before the snapshot load and the first admitted frame, on the MoveWorker; a rerun with the same mode is
- * accepted. */
-static int ll_arm(int mode) {
-    if (ll_installed) {
-        return stats.active && ll_mode == mode;
-    }
-    if (mode != LL_OBSERVE && mode != LL_CANONICAL) {
-        ll_stage = "mode";
-        return 0;
-    }
-    if (!stats.active || !boot_mode || boot_phase || stats.issued || GetCurrentThreadId() != ui_thread) {
-        return 0;
-    }
-    if (ll_to && !world_identity_installed) {
-        ll_stage = "needs";
-        return 0;
-    }
-    for (unsigned i = 0; i < LL_CALLS; i++) {
-        if (ll_call_state(i) != 0) {
-            ll_stage = "pins";
-            return 0;
-        }
-    }
-    for (unsigned j = 0; j < LL_DETOURS; j++) {
-        if (ll_detour_state(j) != 0) {
-            ll_stage = "pins";
-            return 0;
-        }
-    }
-    if (!ll_pins()) {
-        ll_stage = "pins";
-        return 0;
-    }
-    if (!ll_ring) {
-        ll_ring = VirtualAlloc(NULL, sizeof(ll_row_t) * LL_RING, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-    }
-    if (!ll_page) {
-        ll_page = ll_alloc_page();
-    }
-    if (!ll_ring || !ll_page) {
-        ll_stage = "page";
-        return 0;
-    }
-    DWORD old, ignored;
-    if (!VirtualProtect(ll_page, 0x1000, PAGE_READWRITE, &old)) {
-        ll_stage = "page";
-        return 0;
-    }
-    ll_write_code();
-    if (!VirtualProtect(ll_page, 0x1000, PAGE_EXECUTE_READ, &ignored)) {
-        ll_stage = "page";
-        return 0;
-    }
-    FlushInstructionCache(GetCurrentProcess(), ll_page, 0x1000);
-    if (!ll_unwind()) {
-        ll_stage = "unwind";
-        return 0;
-    }
-    memset(ll_count, 0, sizeof(ll_count));
-    ll_rests = ll_moved = ll_relinked = 0;
-    ll_rows = 0;
-    ll_failures = 0;
-    ll_restored = 0;
-    ll_mode = mode;
-    ll_installed = 1;
-    for (unsigned i = 0; i < LL_CALLS; i++) {
-        if (!ll_call_cas(i, ll_call_rel(i, X4P(ll_calls[i].target)), ll_call_rel(i, ll_page + LL_STUB * i))) {
-            ll_stage = "cas";
-            ll_restore();
-            ll_installed = 0;
-            ll_mode = LL_OFF;
-            return 0;
-        }
-        ll_done |= 1u << i;
-    }
-    for (unsigned j = 0; j < LL_DETOURS; j++) {
-        unsigned char patch[5] = {0xe9};
-        int32_t d = ll_detour_rel(j);
-        memcpy(patch + 1, &d, 4);
-        if (!view_cas_bytes(ll_detours[j].site, ll_detours[j].orig, patch, 5)) {
-            ll_stage = "cas";
-            ll_restore();
-            ll_installed = 0;
-            ll_mode = LL_OFF;
-            return 0;
-        }
-        ll_done |= 1u << (LL_CALLS + j);
-    }
-    ll_stage = "armed";
-    return 1;
-}
-static int ll_owned(void) {
-    for (unsigned i = 0; i < LL_CALLS; i++) {
-        if ((ll_done >> i) & 1u) {
-            unsigned char want[14];
-            ll_write_stub(want, i);
-            if (ll_call_state(i) != 1 || memcmp(ll_page + LL_STUB * i, want, 14)) {
-                return 0;
-            }
-        }
-    }
-    for (unsigned j = 0; j < LL_DETOURS; j++) {
-        if ((ll_done >> (LL_CALLS + j)) & 1u) {
-            unsigned char want[LL_DETOUR_STUB];
-            ll_write_detour(want, j, X4P(ll_detours[j].exit));
-            if (ll_detour_state(j) != 1 || memcmp(ll_detour_stub(j), want, LL_DETOUR_STUB)) {
-                return 0;
-            }
-        }
-    }
-    return 1;
-}
-static int ll_check(void) {
-    if (InterlockedCompareExchange64(&ll_failures, 0, 0)) {
-        return 0;
-    }
-    const char *why = !ll_owned() ? "site_changed" : !ll_pins() ? "block_changed" : NULL;
-    if (why) {
-        ll_stage = why;
-        InterlockedIncrement64(&ll_failures);
-        return 0;
-    }
-    return 1;
-}
-#endif
+#include "determinism/scripts/loadout_order/c_kept_arm.h"
 
 /* ---- Status and rows ---- */
 
@@ -982,3 +572,6 @@ static int ll_status(char *out, size_t cap) {
     status_i64(&row, "failures", ll_failures);
     return status_end(&row);
 }
+#else
+#include "determinism/scripts/loadout_order/rust.h"
+#endif

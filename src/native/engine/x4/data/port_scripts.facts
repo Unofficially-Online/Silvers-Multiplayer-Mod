@@ -1,0 +1,32 @@
+# Facts of the scripts lane (determinism/scripts, paths, navigation), entered by the lane's owner
+# (RESHAPE\FACTS-SELF-SERVICE.md); proposed until a blind reading finds them right at a use.
+
+class steering_flight_control_model
+field dock_allowed  0x68  type=i32  status=proposed  -- int set by the constructor 0xec40c0; the Steering step 0xec7200 clears +0x6e while it is 0, takes its dock branch only when it is not 0 and copies it to +0x318
+
+class navigation_controller
+pin update_head  0xea77f0  len=0x20  in=update  status=proposed  -- the first 32 bytes of NavigationController's per-frame update (vfunc 33), checked before its vtable entry is swapped
+pin update_params_schedule  0xea7866  len=0x147  in=update  status=proposed  -- the parameter scheduling block of NavigationController's per-frame update (327 bytes, holding two of nav_cadence's four branch sites), hashed with every site read as its original branch
+pin update_probe_schedule  0xea7bd9  len=0x87  in=update  status=proposed  -- the probe scheduling block of the per-frame update (135 bytes, holding the other two branch sites), hashed with every site read as its original branch
+
+class gravidar
+pin run_whole  0x10ae0e0  len=0x124e  in=run  status=proposed  -- the whole of AI::Gravidar::Run 0x10ae0e0 (slot 1, the radar thread loop), 4686 bytes, hashed before the publish call is moved to the thunk
+pin publish_results_whole  0x10b12c0  len=0x13d  in=publish_results  status=proposed  -- the whole of the Gravidar publish 0x10b12c0 (317 bytes) that MoveWorker::Run calls first in every frame
+
+class active_gravidar_unit
+pin apply_scan_entry_whole  0x10acd70  len=0x8d6  in=apply_scan_entry  status=proposed  -- the whole of slot 7 of AI::ActiveGravidarUnit 0x10acd70 (2262 bytes), hashed before its vtable entry is swapped
+
+class find_space_in_range_action
+pin execute_whole  0xb8a890  len=0x6f3  in=execute  status=proposed  -- the whole of FindSpaceInRangeAction::Execute (1779 bytes: the range tree's layout, the filter and the store call), hashed before the store call is moved to the thunk
+pin store_result_whole  0xc602e0  len=0x21b  in=store_result  status=proposed  -- the whole of the range finds' result store (declaration, tree, exec), 539 bytes, whose in-order walk the sort relies on
+pin store_tree_components_whole  0xd2ada0  len=0x315  in=store_tree_components  status=proposed  -- the whole of the store's in-order walk of the range tree (789 bytes): the node layout and the successor step the sort rewrites along
+
+class std_vector
+field begin  0x0  status=proposed  -- the first element: the pick 0x5012f0 compares it with +8 for an empty candidate list and walks its entries from it
+field end  0x8  status=proposed  -- one past the last element: the pick 0x5012f0's empty test against +0
+
+class small_vector
+field items  0x0  status=proposed  -- the items inline while CAPACITY holds the inline capacity, else the pointer to them: the ware sort 0x316f60 walks param or *param by +0x20 == 4
+
+class value
+field script_value_type  0x0  status=proposed  -- a script Value's type tag (int at +0: 0x47 ware, 0x50 macro, 0x11 order ...), next to the payload at +8; the table comparator compares two Values' payloads at 0xcca8bf only once their tags matched (order_canon's detour reads it there)

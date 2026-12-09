@@ -3,6 +3,7 @@
  * gravidar(actor) and gravidar_contacts(actor, stage) read a fixture actor's samples.
  * Module: determinism/scripts/radar/gravidar.h. */
 
+#ifndef X4MP_RUST_GRAVIDAR /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Keys and time ---- */
 
 static int lua_gravidar_key(lua_State *L) {
@@ -176,3 +177,9 @@ static int lua_gravidar_contacts(lua_State *L) {
     p_lua_pushlstring(L, out, (size_t)status_length(&row));
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/scripts/radar/gravidar/rust_check.h"
+#endif
+#else
+#include "determinism/scripts/radar/gravidar/rust_lua.h"
+#endif

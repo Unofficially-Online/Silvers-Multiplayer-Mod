@@ -5,6 +5,7 @@
  * On in every session: native_gate_nav_rng, native_gate_nav_initial_refresh (NAV rows: native_gate_nav_diag).
  * History: docs/native/history/nav.md */
 
+#ifndef X4MP_RUST_NAV /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in core/gate.c).
  *   nav_install(seed, initial_refresh)   boot, with boot option bit 16, 17 or 18; stop 41 if it fails
  *   nav_move(self, time)                 called by X4 through the swapped vtable entry; UI thread only
@@ -19,30 +20,10 @@
  * Stop reason 41: the install failed.
  * Status: none here; gate.nav gives the samples (the NAV rows), gate.poll the counters. */
 
-/* ---- X4 facts ---- */
-
-#define NAV_ENTRY 0x2c51260u
-#define NAV_MOVE 0xea77f0u
-typedef void (*nav_fn)(void *, double);
-
-/* ---- Refresh cadence hooks (defined in determinism/navigation/nav_cadence.h) ---- */
-
-/* Refresh cadence counters (determinism/navigation/nav_cadence.h); inert unless armed. */
-typedef struct {
-    double time, params, probe;
-    unsigned char params_on, probe_on;
-    unsigned valid;
-} nav_cadence_sample;
-static void nav_cadence_enter(const void *controller, double time, nav_cadence_sample *c);
-static void nav_cadence_leave(const void *controller, const nav_cadence_sample *c, unsigned other,
-                              unsigned actor);
+#include "determinism/navigation/nav/types.h"
 
 /* ---- Samples ---- */
 
-typedef struct {
-    uint64_t tick, calls, time, deadline_before, deadline_after, rng_before, rng_after;
-    unsigned initialized;
-} nav_sample;
 static nav_sample nav_samples[ACTOR_CAPACITY];
 /* Set on the UI thread at install and restore. */
 static int nav_installed, nav_restored, nav_seeded, nav_initial_refresh;
@@ -176,3 +157,6 @@ static void nav_restore(void) {
         nav_installed = 0;
     }
 }
+#else
+#include "determinism/navigation/nav/rust.h"
+#endif

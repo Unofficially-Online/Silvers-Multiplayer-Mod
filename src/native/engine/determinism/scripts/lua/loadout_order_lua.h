@@ -2,6 +2,7 @@
  * 'observe' or 'canonical', with rows for the ticks from..to; _status() and _row(index) read it.
  * Module: determinism/scripts/loadout_order.h. */
 
+#ifndef X4MP_RUST_LOADOUT_ORDER /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Turn on ---- */
 
 static int lua_loadout_order(lua_State *L) {
@@ -46,3 +47,9 @@ static int lua_loadout_order_row(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/scripts/loadout_order/rust_check.h"
+#endif
+#else
+#include "determinism/scripts/loadout_order/rust_lua.h"
+#endif

@@ -1,0 +1,20 @@
+//! Path transforms: the pathing jobs read the simulation's transforms, not one client's view caches. Five
+//! pathing calls and the Steering step's two dock calls of X4's hierarchy transform go through stubs on a page
+//! near the image; on a pathing job inside a joined pass the result is composed up the live parent chain at the
+//! pass's game time ('sim'), or by X4's own pathing walk for the dock calls; 'observe' compares both.
+//! On in every session (native_gate_path_transforms = 'sim'). Stop reason 180. Diagnostics: PATH_TRANSFORMS rows,
+//! dock rows, the row window. History: docs/native/history/path_transforms.md
+mod c_api;
+mod calls_resolve;
+mod chains_read;
+mod gates_count;
+mod lua_export;
+mod original_view_write;
+mod rows_write;
+mod sites_arm;
+mod state;
+mod status_write;
+mod transforms_compose;
+mod types;
+
+pub use state::STATE;

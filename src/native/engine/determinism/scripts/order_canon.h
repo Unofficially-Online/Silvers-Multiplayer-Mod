@@ -5,6 +5,7 @@
  * Limits: a candidate list that cannot be ordered stops the session (stop 173).
  * History: docs/native/history/order_canon.md */
 
+#ifndef X4MP_RUST_ORDER_CANON /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * The 14 calls of GenerateLoadout's candidate pick go through one stub to oc_pick, which sorts the candidates
  * by macro ID first ('canonical'). The script table comparator is detoured where it compares the values
@@ -33,66 +34,14 @@
  *   native_gate_address_order      diagnostic: the tick of the second sample (census_address_order.py)
  * Stop reason: OC_STOP_REASON. */
 
-/* ---- X4 facts and limits ---- */
-
-#define OC_PICKS 14u
-/* the candidate pick that GenerateLoadout calls */
-#define OC_TARGET X4_RVA_DEFENSIBLE_PICK_EQUIPMENT_CANDIDATE
-#define OC_LESS_SITE 0xcca8bfu /* the table comparator's compare of the values themselves */
-#define OC_LESS_BACK 0xcca8cau /* after the three replaced instructions */
-#define OC_LESS_SIZE 11u
-#define OC_LESS_SHA "2560d50ea78fe4306bface1ff13aaf7a28076ddc1a1c9543e31f6b3dc88b94a1"
-#define OC_STOP_REASON 173u /* 172 loadout order */
-#define OC_RING 8192u /* rows kept */
-#define OC_SHOWN 4u /* macros named in a row */
-#define OC_STUB_PICK 0x00u /* the stubs' places on our page */
-#define OC_STUB_LESS 0x40u
-#define OC_TYPE_WARE X4_VALUE_SCRIPT_VALUE_TYPE_WARE /* script value types */
-#define OC_TYPE_MACRO X4_VALUE_SCRIPT_VALUE_TYPE_MACRO
-#define OC_WARE_ID X4_OFF_WARE_ID /* the ID string in a ware and in a macro */
-#define OC_MACRO_ID X4_OFF_MACRO_NAME
-enum {
-    OC_OFF = 0,
-    OC_OBSERVE = 1,
-    OC_CANONICAL = 2
-};
-static const struct {
-    uint32_t site;
-    const char *sha;
-} oc_picks[OC_PICKS] = {
-        {0x5065feu, "5d4e33d8d1174c682669c3e5eab3b5611d2c89f1b047799a44105e5aa4124423"},
-        {0x506638u, "cd5f8e8de30ba4f4726fda10cefb4a708bc92b4b0772ed00bdf89529d4e3a50d"},
-        {0x506b5au, "020f7103cc79e2ef034f3a4545b9bfeaaab565d2805b27feb3e983e03cf87287"},
-        {0x506b90u, "7135051389c97c4f8a19a8765b3e0153cc41083d1f76a29f1a7f500fb403bfe8"},
-        {0x506f06u, "e92fe4e94b2eea9f6c1aeef4de18f6dde4f96c239c082e1d93ef9f772928603c"},
-        {0x50737au, "c0726a17e4f01fb00bdd1d7ca5831716ab34a5c2cad5280c4c35aed80b127d89"},
-        {0x5073bau, "a74533857961d2f2cb6bf77fa01f3ece06fe6694fb599c30bd2b806722bb7830"},
-        {0x507a11u, "ecd1a1e5be562dbc64bc124049655ea5d889cacdcdd4dd83e83bf3db73b281e0"},
-        {0x507a4au, "4e555f6187d2cc685abedaf88ff4c07c3ed3f2ff71838fb5b74b84773a5985d1"},
-        {0x507f26u, "d619d321f90e098e8c9d807a184fead2c3afad914f555115ea572db5706add3e"},
-        {0x507f5eu, "12dee695aff4d7165493179b90ec3e42f4f3ba71e134876680532499f462b588"},
-        {0x5086a0u, "9720819bfc2f8351e4ad5375bdedf07c932334f17a24f9656cc234606211c7ff"},
-        {0x508e9fu, "c3c495412dad6bff4d87286402b7d3bcf54c59e9f3e2b1192d894127947e352a"},
-        {0x508ed9u, "8b8d49773fd6da91bc35c934ed303a4c2b41676873e6bac8982aae0d3be62da9"},
-};
-static const unsigned char oc_less_orig[OC_LESS_SIZE] = {0x48, 0x8b, 0x47, 0x08, 0x48, 0x39,
-                                                         0x43, 0x08, 0x0f, 0x92, 0xc0};
+#include "determinism/scripts/order_canon/types.h"
 
 /* ---- State ---- */
 
-typedef uint64_t (*oc_fn)(void *, void *, void *, void *, void *, void *, void *, void *);
-/* One row of the window: written by the picking thread, published by `ready` = its index. */
-typedef struct {
-    volatile LONG64 ready;
-    uint64_t tick, ptr[OC_SHOWN];
-    uint32_t site, count;
-    char name[OC_SHOWN][LL_ROW_NAME];
-    uint8_t moved;
-} oc_row_t;
 /* Install (UI thread at arm, main thread at the check and the stop). */
 static int oc_mode, oc_installed, oc_restored;
 static unsigned oc_done; /* bit i: pick site i; bit OC_PICKS: the comparator */
-static unsigned char *oc_page;
+#include "determinism/scripts/order_canon/c_shared.h"
 static oc_row_t *oc_ring;
 /* Counters: rows and failures Interlocked; the rest by the thread that picks or compares (rows only). */
 static volatile LONG64 oc_rows, oc_failures;
@@ -230,161 +179,7 @@ static __attribute__((noinline)) uint64_t oc_pick(uint32_t site, void *a, void *
     oc_fn fn = oc_native ? oc_native : (oc_fn)(void *)(X4P(OC_TARGET));
     return fn(a, b, c, d, e, f, g, h);
 }
-static uint64_t oc_pick_entry(void *a, void *b, void *c, void *d, void *e, void *f, void *g, void *h) {
-    uintptr_t back = (uintptr_t)__builtin_return_address(0);
-    uint32_t site = back >= (uintptr_t)X4P(5) && back < (uintptr_t)X4P(X4_RVA_IMAGE_END)
-                            ? (uint32_t)(X4R(back) - 5)
-                            : 0;
-    return oc_pick(site, a, b, c, d, e, f, g, h);
-}
-
-/* ---- Stubs and install ---- */
-
-static void oc_write_pick_stub(unsigned char *p) {
-    static const unsigned char code[6] = {0xff, 0x25, 0, 0, 0, 0};
-    void *t = (void *)oc_pick_entry;
-    memcpy(p, code, 6);
-    memcpy(p + 6, &t, 8);
-}
-/* Reached by jmp at 0xcca8bf: values rbx and rdi; 0xcca8ca reads al only. The stack is aligned as there. */
-static void oc_write_less_stub(unsigned char *p, const void *back) {
-    static const unsigned char head[6] = {0x48, 0x89, 0xd9, 0x48, 0x89, 0xfa}; /* mov rcx,rbx; mov rdx,rdi */
-    unsigned n = 0;
-    int32_t d;
-    void *entry = (void *)oc_less;
-    memset(p, 0xcc, 0x40);
-    memcpy(p, head, sizeof(head));
-    n = sizeof(head);
-    p[n++] = 0x48;
-    p[n++] = 0x83;
-    p[n++] = 0xec;
-    p[n++] = 0x20; /* sub rsp,0x20 */
-    p[n++] = 0xff;
-    p[n++] = 0x15;
-    d = (int32_t)(0x30 - (n + 4));
-    memcpy(p + n, &d, 4);
-    n += 4; /* call [rip] -> +0x30 */
-    p[n++] = 0x48;
-    p[n++] = 0x83;
-    p[n++] = 0xc4;
-    p[n++] = 0x20; /* add rsp,0x20 */
-    p[n++] = 0xff;
-    p[n++] = 0x25;
-    d = (int32_t)(0x38 - (n + 4));
-    memcpy(p + n, &d, 4);
-    n += 4; /* jmp [rip] -> +0x38 */
-    memcpy(p + 0x30, &entry, 8);
-    memcpy(p + 0x38, &back, 8);
-}
-static int32_t oc_pick_rel(unsigned i, const void *target) {
-    return (int32_t)((intptr_t)target - (intptr_t)(X4P(oc_picks[i].site) + 5));
-}
-static int32_t oc_less_rel(void) {
-    return (int32_t)((intptr_t)(oc_page + OC_STUB_LESS) - (intptr_t)(X4P(OC_LESS_SITE) + 5));
-}
-static int oc_pick_state(unsigned i) {
-    unsigned char now[5];
-    if (!read_local(X4P(oc_picks[i].site), now, 5) || now[0] != 0xe8) {
-        return -1;
-    }
-    int32_t d;
-    memcpy(&d, now + 1, 4);
-    if (d == oc_pick_rel(i, X4P(OC_TARGET))) {
-        return 0;
-    }
-    if (oc_page && d == oc_pick_rel(i, oc_page + OC_STUB_PICK)) {
-        return 1;
-    }
-    return -1;
-}
-static int oc_less_state(void) {
-    unsigned char now[OC_LESS_SIZE];
-    if (!read_local(X4P(OC_LESS_SITE), now, sizeof(now))) {
-        return -1;
-    }
-    if (!memcmp(now, oc_less_orig, sizeof(now))) {
-        return 0;
-    }
-    if (oc_page && now[0] == 0xe9 && !memcmp(now + 5, oc_less_orig + 5, OC_LESS_SIZE - 5)) {
-        int32_t d;
-        memcpy(&d, now + 1, 4);
-        if (d == oc_less_rel()) {
-            return 1;
-        }
-    }
-    return -1;
-}
-static int oc_pins(void) {
-    for (unsigned i = 0; i < OC_PICKS; i++) {
-        unsigned char copy[0x20];
-        if (oc_pick_state(i) < 0 || !read_local(X4P(oc_picks[i].site) - 0x10, copy, sizeof(copy))) {
-            return 0;
-        }
-        int32_t d = oc_pick_rel(i, X4P(OC_TARGET));
-        memcpy(copy + 0x11, &d, 4);
-        if (!hash_ok(copy, sizeof(copy), oc_picks[i].sha)) {
-            return 0;
-        }
-    }
-    return oc_less_state() >= 0 && hash_ok(oc_less_orig, OC_LESS_SIZE, OC_LESS_SHA);
-}
-/* A page within rel32 reach of every site, searched outward from a point between them. */
-static unsigned char *oc_alloc_page(void) {
-    uintptr_t at = (uintptr_t)(X4P(0x800000u)) & ~(uintptr_t)65535;
-    for (uintptr_t distance = 65536; distance < 0x70000000; distance += 65536) {
-        for (int sign = -1; sign <= 1; sign += 2) {
-            uintptr_t candidate = sign < 0 ? at - distance : at + distance;
-            unsigned char *p =
-                    VirtualAlloc((void *)candidate, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-            if (!p) {
-                continue;
-            }
-            int ok = 1;
-            for (unsigned i = 0; i < OC_PICKS && ok; i++) {
-                intptr_t d = (intptr_t)p - (intptr_t)(X4P(oc_picks[i].site) + 5);
-                ok = d > INT32_MIN + 0x1000 && d < INT32_MAX - 0x1000;
-            }
-            {
-                intptr_t d = (intptr_t)p - (intptr_t)(X4P(OC_LESS_SITE) + 5);
-                ok = ok && d > INT32_MIN + 0x1000 && d < INT32_MAX - 0x1000;
-            }
-            if (ok) {
-                return p;
-            }
-            VirtualFree(p, 0, MEM_RELEASE);
-        }
-    }
-    return NULL;
-}
-static int oc_pick_cas(unsigned i, int32_t expected, int32_t value) {
-    unsigned char e[4], v[4];
-    memcpy(e, &expected, 4);
-    memcpy(v, &value, 4);
-    return view_cas_bytes(oc_picks[i].site + 1, e, v, 4);
-}
-static void oc_restore(void) {
-    if (!oc_installed) {
-        return;
-    }
-    for (unsigned i = 0; i < OC_PICKS; i++) {
-        if ((oc_done >> i) & 1u && oc_pick_state(i) == 1 &&
-            oc_pick_cas(i, oc_pick_rel(i, oc_page + OC_STUB_PICK), oc_pick_rel(i, X4P(OC_TARGET)))) {
-            oc_done &= ~(1u << i);
-        }
-    }
-    if ((oc_done >> OC_PICKS) & 1u && oc_less_state() == 1) {
-        unsigned char now[5];
-        memcpy(now, X4P(OC_LESS_SITE), 5);
-        if (view_cas_bytes(OC_LESS_SITE, now, oc_less_orig, 5)) {
-            oc_done &= ~(1u << OC_PICKS);
-        }
-    }
-    if (!oc_done) {
-        oc_installed = 0;
-        oc_restored = 1;
-        oc_mode = OC_OFF;
-    }
-}
+#include "determinism/scripts/order_canon/c_kept.h"
 static int oc_window(uint64_t from, uint64_t to) {
     if (oc_installed) {
         return from == oc_from && to == oc_to;
@@ -397,125 +192,7 @@ static int oc_window(uint64_t from, uint64_t to) {
     oc_to = to;
     return 1;
 }
-static void oc_write_code(void) {
-    oc_write_pick_stub(oc_page + OC_STUB_PICK);
-    oc_write_less_stub(oc_page + OC_STUB_LESS, X4P(OC_LESS_BACK));
-}
-/* The less stub's unwind entry (x4/unwind.h): it runs in the sort's frame, jumped to from OC_LESS_SITE,
- * and its moves are followed by sub rsp,0x20. */
-static int oc_unwind(void) {
-    static const unwind_op_t ops[1] = {UNWIND_ALLOC(10, 0x20)};
-    return unwind_stub_add("order_canon", oc_page + OC_STUB_LESS, 0x40, OC_LESS_SITE, ops, 1) != NULL;
-}
-/* Before the snapshot load and the first admitted frame, on the MoveWorker; a rerun with the same mode is
- * accepted. */
-static int oc_arm(int mode) {
-    if (oc_installed) {
-        return stats.active && oc_mode == mode;
-    }
-    if (mode != OC_OBSERVE && mode != OC_CANONICAL) {
-        oc_stage = "mode";
-        return 0;
-    }
-    if (!stats.active || !boot_mode || boot_phase || stats.issued || GetCurrentThreadId() != ui_thread) {
-        return 0;
-    }
-    for (unsigned i = 0; i < OC_PICKS; i++) {
-        if (oc_pick_state(i) != 0) {
-            oc_stage = "pins";
-            return 0;
-        }
-    }
-    if (oc_less_state() != 0 || !oc_pins()) {
-        oc_stage = "pins";
-        return 0;
-    }
-    if (!oc_ring) {
-        oc_ring = VirtualAlloc(NULL, sizeof(oc_row_t) * OC_RING, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-    }
-    if (!oc_page) {
-        oc_page = oc_alloc_page();
-    }
-    if (!oc_ring || !oc_page) {
-        oc_stage = "page";
-        return 0;
-    }
-    DWORD old, ignored;
-    if (!VirtualProtect(oc_page, 0x1000, PAGE_READWRITE, &old)) {
-        oc_stage = "page";
-        return 0;
-    }
-    oc_write_code();
-    if (!VirtualProtect(oc_page, 0x1000, PAGE_EXECUTE_READ, &ignored)) {
-        oc_stage = "page";
-        return 0;
-    }
-    FlushInstructionCache(GetCurrentProcess(), oc_page, 0x1000);
-    if (!oc_unwind()) {
-        oc_stage = "unwind";
-        return 0;
-    }
-    oc_picks_seen = oc_moved = oc_less_ware = oc_less_macro = oc_inverted_ware = oc_inverted_macro = 0;
-    oc_rows = 0;
-    oc_failures = 0;
-    oc_restored = 0;
-    oc_mode = mode;
-    oc_installed = 1;
-    for (unsigned i = 0; i < OC_PICKS; i++) {
-        if (!oc_pick_cas(i, oc_pick_rel(i, X4P(OC_TARGET)), oc_pick_rel(i, oc_page + OC_STUB_PICK))) {
-            oc_stage = "cas";
-            oc_restore();
-            oc_installed = 0;
-            oc_mode = OC_OFF;
-            return 0;
-        }
-        oc_done |= 1u << i;
-    }
-    unsigned char patch[5] = {0xe9};
-    int32_t d = oc_less_rel();
-    memcpy(patch + 1, &d, 4);
-    if (!view_cas_bytes(OC_LESS_SITE, oc_less_orig, patch, 5)) {
-        oc_stage = "cas";
-        oc_restore();
-        oc_installed = 0;
-        oc_mode = OC_OFF;
-        return 0;
-    }
-    oc_done |= 1u << OC_PICKS;
-    oc_stage = "armed";
-    return 1;
-}
-static int oc_owned(void) {
-    for (unsigned i = 0; i < OC_PICKS; i++) {
-        if ((oc_done >> i) & 1u && oc_pick_state(i) != 1) {
-            return 0;
-        }
-    }
-    if ((oc_done >> OC_PICKS) & 1u && oc_less_state() != 1) {
-        return 0;
-    }
-    if (oc_done) {
-        unsigned char pick[14], less[0x40];
-        oc_write_pick_stub(pick);
-        oc_write_less_stub(less, X4P(OC_LESS_BACK));
-        if (memcmp(oc_page + OC_STUB_PICK, pick, 14) || memcmp(oc_page + OC_STUB_LESS, less, 0x40)) {
-            return 0;
-        }
-    }
-    return 1;
-}
-static int oc_check(void) {
-    if (InterlockedCompareExchange64(&oc_failures, 0, 0)) {
-        return 0;
-    }
-    const char *why = !oc_owned() ? "site_changed" : !oc_pins() ? "block_changed" : NULL;
-    if (why) {
-        oc_stage = why;
-        InterlockedIncrement64(&oc_failures);
-        return 0;
-    }
-    return 1;
-}
+#include "determinism/scripts/order_canon/c_kept_arm.h"
 
 /* ---- Status and rows ---- */
 
@@ -585,23 +262,6 @@ static int oc_status(char *out, size_t cap) {
 
 /* native_gate_address_order: the macro and ware databases listed in address order, read only, at arm and at a
  * tick. The databases are maps of the ID's hash to the object. */
-#define AO_IDS_PER_ROW 32u
-#define AO_RING 8192u /* rows kept */
-#define AO_MAX 200000u /* entries of one map at most */
-#define AO_MACRO_DB X4_RVA_MACRO_DB_INSTANCE
-#define AO_MACRO_MAP X4_OFF_MACRO_DB_DATABASE_MAP
-#define AO_WARE_DB X4_RVA_WARE_DB_DATABASE
-#define AO_WARE_MAP X4_OFF_WARE_DB_DATABASE_MAP
-typedef struct {
-    uint64_t address;
-    uint32_t id;
-} ao_entry_t;
-typedef struct {
-    uint32_t ids[AO_IDS_PER_ROW];
-    uint64_t at;
-    uint32_t total, part, count;
-    uint8_t when, kind, partial;
-} ao_row_t;
 /* Rows and samples (UI thread at arm and at the tick; rows Interlocked). */
 static ao_row_t *ao_ring;
 static volatile LONG64 ao_rows;
@@ -791,3 +451,6 @@ static int ao_status(char *out, size_t cap) {
     status_text(&row, "stage", ao_stage);
     return status_end(&row);
 }
+#else
+#include "determinism/scripts/order_canon/rust.h"
+#endif

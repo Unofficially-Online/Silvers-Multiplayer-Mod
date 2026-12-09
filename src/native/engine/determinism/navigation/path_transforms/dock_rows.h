@@ -88,15 +88,8 @@ static void ptf_dock_row(unsigned site, const unsigned char *a, const unsigned c
 /* A row per ship whenever the dock branch's entry tuple changes, read at the start of every Steering update:
  * from its first update with the dock flag set (new=1) to the first without, when the ship is forgotten.
  * Keyed by the ship and its runtime ID. Ships without an update for PTF_GATE_FORGET ticks are forgotten at
- * the next multiple of it, the same on every client. Read-only. */
-#define PTF_GATES 16384u
-#define PTF_GATE_FORGET 600u
-/* A ship: its runtime ID, the tick of its last update, its full and cheap updates, the last tuple. */
-typedef struct {
-    const unsigned char *ship;
-    uint64_t id, seen, full, cheap;
-    unsigned char tuple[32];
-} ptf_gate_t;
+ * the next multiple of it, the same on every client. Read-only. (PTF_GATES, PTF_GATE_FORGET, ptf_gate_t:
+ * types.h.) */
 /* The table, allocated at the dock rows' arm; under ptf_gate_lock: the Steering updates, the gate tick. */
 static ptf_gate_t *ptf_gates;
 static unsigned ptf_gate_count;

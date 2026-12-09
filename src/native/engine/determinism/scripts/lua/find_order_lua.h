@@ -2,6 +2,7 @@
  * FIND_ORDER_SORT; _status() and _row(index) read it.
  * Module: determinism/scripts/find_order.h. */
 
+#ifndef X4MP_RUST_FIND_ORDER /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Turn on ---- */
 
 static int lua_find_order(lua_State *L) {
@@ -40,3 +41,9 @@ static int lua_find_order_row(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/scripts/find_order/rust_check.h"
+#endif
+#else
+#include "determinism/scripts/find_order/rust_lua.h"
+#endif

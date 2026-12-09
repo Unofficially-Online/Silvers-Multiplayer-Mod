@@ -4,33 +4,12 @@
  * 'before' and 'after' (diagnostic): at the pass point, the two passes in a fixed order. 'shadow': at the
  * pass point, the worker lock held over the publish so the pass starts once the shadow window is open. Every
  * mode joins the radar pass right after the pathing join. */
-enum {
-    GRAVIDAR_OVERLAP_OFF,
-    GRAVIDAR_OVERLAP_EARLY,
-    GRAVIDAR_OVERLAP_PASS,
-    GRAVIDAR_OVERLAP_BEFORE,
-    GRAVIDAR_OVERLAP_AFTER,
-    GRAVIDAR_OVERLAP_SHADOW
-};
-#define GRAVIDAR_OVERLAP_AT_PASS(mode) ((mode) >= GRAVIDAR_OVERLAP_PASS && (mode) <= GRAVIDAR_OVERLAP_SHADOW)
-static int gshadow_install(void);
-static void gshadow_restore(void);
-static void gshadow_window_open(void);
-static void gshadow_window_close(void);
-static void gshadow_cow(void *unit);
-static int gshadow_status(char *out, size_t capacity);
-static void gshadow_verify(void *worker);   /* determinism/scripts/radar/gravidar_shadow.h */
-static int gscan_status(char *out, size_t capacity);
-static void gplay_kick(void *worker);
-static void gplay_done(void);
-/* gravidar_players.h: every player's sector in every pass. */
-static void gplay_restore(void);
 static volatile LONG gravidar_overlap;
 static int gravidar_pending; /* a kicked pass not joined yet (MoveWorker) */
 /* native_gate_gravidar_first (candidate, excluded): the modes at the pass point publish before the route
  * calculator's first drain instead of after it, still after every pre-release module. */
 static volatile LONG gravidar_first;
-static CRITICAL_SECTION *gravidar_held; /* 'after': the worker lock held over the pathing pass (MoveWorker) */
+#include "determinism/scripts/radar/gravidar/c_shared.h"
 static uint64_t gravidar_overlap_kicks, gravidar_overlap_joins, gravidar_overlap_wait_us,
         gravidar_overlap_sum_wait_us, gravidar_overlap_idle;
 static int gravidar_kick(gravidar_publish_fn original, void *worker, unsigned timeout) {
@@ -79,53 +58,7 @@ static int gravidar_join(void *worker, unsigned timeout) {
     }
     return ok;
 }
-/* At the pass point (path_release): 'pass' kicks; 'before' kicks and joins; 'after' takes the worker lock
- * once the worker is idle, then kicks (the publish takes the same lock again on this thread). 0 on any
- * refusal (nothing held then). 'shadow' holds the worker lock over the publish only: the woken pass waits at
- * Run's first lock until the window is open. */
-static int gravidar_pass_kick(int mode, gravidar_publish_fn original, void *worker, unsigned timeout) {
-    if (mode == GRAVIDAR_OVERLAP_SHADOW) {
-        if (!gravidar_wait(worker, timeout)) {
-            return 0;
-        }
-        CRITICAL_SECTION *lock = (CRITICAL_SECTION *)((unsigned char *)worker + 0x6960);
-        EnterCriticalSection(lock);
-        const int ok = gravidar_kick(original, worker, timeout);
-        /* The woken pass waits for this lock. */
-        if (ok) {
-            gplay_kick(worker);
-            gshadow_window_open();
-        }
-        LeaveCriticalSection(lock);
-        return ok;
-    }
-    if (mode == GRAVIDAR_OVERLAP_AFTER) {
-        if (!gravidar_wait(worker, timeout)) {
-            return 0;
-        }
-        gravidar_held = (CRITICAL_SECTION *)((unsigned char *)worker + 0x6960);
-        EnterCriticalSection(gravidar_held);
-    }
-    if (!gravidar_kick(original, worker, timeout)) {
-        if (gravidar_held) {
-            CRITICAL_SECTION *held = gravidar_held;
-            gravidar_held = NULL;
-            LeaveCriticalSection(held);
-        }
-        return 0;
-    }
-    return mode == GRAVIDAR_OVERLAP_BEFORE ? gravidar_join(worker, timeout) : 1;
-}
-/* 'after': the pathing pass joined (or abandoned), the Gravidar thread may run its pass. 'shadow': the window
- * closes. */
-static void gravidar_hold_end(void) {
-    if (gravidar_held) {
-        CRITICAL_SECTION *held = gravidar_held;
-        gravidar_held = NULL;
-        LeaveCriticalSection(held);
-    }
-    gshadow_window_close();
-}
+#include "determinism/scripts/radar/gravidar/c_kept_hold.h"
 /* 'early', 'pass', 'before', 'after' or 'shadow' (a NULL text: 'early', the key's first meaning); 0 for
  * anything else. */
 static int gravidar_overlap_mode_of(const char *text, size_t length) {

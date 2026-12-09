@@ -31,21 +31,35 @@ static death_event de[2];
 static attention_sample ats[2];
 static gravidar_sample gs[2];
 static interrupt_sample outer_interrupt;
-static int *seed_flags[WRITERS] = {&flight_seeded, &ai_seeded,        &agent_seeded,    &ship_seeded,
-                                   &weapon_seeded, &nav_seeded,       &shape_seeded,    &bullet_seeded,
-                                   &death_seeded,  &attention_seeded, &gravidar_seeded, &interrupt_seeded};
-static volatile LONG64 *failures[WRITERS] = {(volatile LONG64 *)&flight_failures,
-                                             (volatile LONG64 *)&ai_failures,
-                                             (volatile LONG64 *)&agent_failures,
-                                             (volatile LONG64 *)&ship_failures,
-                                             (volatile LONG64 *)&weapon_failures,
-                                             (volatile LONG64 *)&nav_failures,
-                                             (volatile LONG64 *)&shape_failures,
-                                             (volatile LONG64 *)&bullet_failures,
-                                             (volatile LONG64 *)&death_failures,
-                                             (volatile LONG64 *)&attention_failures,
-                                             &gravidar_failures,
-                                             &interrupt_failures};
+/* Filled at the start of main: a module in Rust gives its variables through functions, not addresses. */
+static int *seed_flags[WRITERS];
+static volatile LONG64 *failures[WRITERS];
+static void writers_point(void) {
+    seed_flags[0] = &flight_seeded;
+    seed_flags[1] = &ai_seeded;
+    seed_flags[2] = &agent_seeded;
+    seed_flags[3] = &ship_seeded;
+    seed_flags[4] = &weapon_seeded;
+    seed_flags[5] = &nav_seeded;
+    seed_flags[6] = &shape_seeded;
+    seed_flags[7] = &bullet_seeded;
+    seed_flags[8] = &death_seeded;
+    seed_flags[9] = &attention_seeded;
+    seed_flags[10] = &gravidar_seeded;
+    seed_flags[11] = &interrupt_seeded;
+    failures[0] = (volatile LONG64 *)&flight_failures;
+    failures[1] = (volatile LONG64 *)&ai_failures;
+    failures[2] = (volatile LONG64 *)&agent_failures;
+    failures[3] = (volatile LONG64 *)&ship_failures;
+    failures[4] = (volatile LONG64 *)&weapon_failures;
+    failures[5] = (volatile LONG64 *)&nav_failures;
+    failures[6] = (volatile LONG64 *)&shape_failures;
+    failures[7] = (volatile LONG64 *)&bullet_failures;
+    failures[8] = (volatile LONG64 *)&death_failures;
+    failures[9] = (volatile LONG64 *)&attention_failures;
+    failures[10] = &gravidar_failures;
+    failures[11] = &interrupt_failures;
+}
 static const char *names[WRITERS] = {"flight", "ai",     "agent", "ship",      "weapon",   "nav",
                                      "shape",  "bullet", "death", "attention", "gravidar", "range"};
 /* Captured independently from the unchanged 74ced4a production helpers using
@@ -512,6 +526,7 @@ int main(int argc, char **argv) {
     if (argc >= 2) {
         x4_select_file(argv[1]);   /* the build of the image the native checks read (x4/builds.h) */
     }
+    writers_point();
     test_tls = *(void ***)((unsigned char *)NtCurrentTeb() + 0x58);
     assert(test_tls);
     __try {

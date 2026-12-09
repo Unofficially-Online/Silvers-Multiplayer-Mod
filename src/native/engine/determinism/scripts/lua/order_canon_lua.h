@@ -2,6 +2,7 @@
  * address_order(tick) arms the address order census. Each has its _status() and _row(index).
  * Module: determinism/scripts/order_canon.h. */
 
+#ifndef X4MP_RUST_ORDER_CANON /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Order canon ---- */
 
 /* order_canon(mode, from, to): 'observe' or 'canonical'; the row window in ticks is optional. */
@@ -81,3 +82,9 @@ static int lua_address_order_row(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/scripts/order_canon/rust_check.h"
+#endif
+#else
+#include "determinism/scripts/order_canon/rust_lua.h"
+#endif

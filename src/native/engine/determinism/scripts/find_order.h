@@ -5,6 +5,7 @@
  * Limits: objects without a portable identity keep their native relative order; failures stop (stop 92).
  * History: docs/native/history/find_order.md */
 
+#ifndef X4MP_RUST_FIND_ORDER /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * Each find's call of its result store goes through a thunk to our wrapper, which then tail-jumps to the
  * store, so the native return address stays. 'sort' rewrites the candidates in place: a repeated object keeps
@@ -28,62 +29,10 @@
  *   native_gate_find_order   'sort' (default) | 'observe'
  * Stop reason: 92 (core/gate.c), after any failure. */
 
-/* ---- X4 facts and limits ---- */
-
-/* The Linux gate (linux/gate_find_order.h) defines these for its executable, and its own hook, pins and swap.
- */
-#ifndef FIND_ORDER_OWN_PLATFORM
-#define FIND_ORDER_EXECUTE X4_RVA_FIND_COMPONENT_ACTION_EXECUTE /* FindComponentAction::Execute */
-#define FIND_ORDER_SITE X4_RVA_FIND_COMPONENT_ACTION_STORE_CALL /* E8 -> FIND_ORDER_ASSIGN */
-/* result store: (declaration, vector*, exec, component) */
-#define FIND_ORDER_ASSIGN X4_RVA_SCRIPTS_FIND_STORE_RESULT
-#define FIND_ORDER_THUNK 4080u
-/* FindSpaceInRangeAction::Execute, 0x6f3 bytes */
-#define FIND_ORDER_SPACE_EXECUTE X4_RVA_FIND_SPACE_IN_RANGE_ACTION_EXECUTE
-#define FIND_ORDER_SPACE_SITE X4_RVA_FIND_SPACE_IN_RANGE_ACTION_STORE_CALL /* E8 -> FIND_ORDER_SPACE_ASSIGN */
-/* result store from the range tree: (declaration, tree, exec), 0x21b bytes */
-#define FIND_ORDER_SPACE_ASSIGN X4_RVA_FIND_SPACE_IN_RANGE_ACTION_STORE_RESULT
-/* its in-order walk of the tree, 0x315 bytes */
-#define FIND_ORDER_SPACE_STORE 0xd2ada0u
-#define FIND_ORDER_SPACE_THUNK 48u
-#endif
-#define FIND_ORDER_SPACE_MAX 4096u /* nodes of one range tree (X4 9.00: a few hundred sectors) */
-/* steps of one in-order successor (red-black height of 4096 nodes <= 24) */
-#define FIND_ORDER_SPACE_DEPTH 128u
-enum {
-    FIND_ORDER_SITE_COMPONENT = 0,
-    FIND_ORDER_SITE_SPACE = 1
-};
-#define FIND_ORDER_MAX 16384u
-#define FIND_ORDER_SCOPES 1024u
-#define FIND_ORDER_RING 4096u
-#define FIND_ORDER_IDS 32u
-enum {
-    FIND_ORDER_OFF = 0,
-    FIND_ORDER_OBSERVE = 1,
-    FIND_ORDER_SORT = 2
-};
+#include "determinism/scripts/find_order/types.h"
 
 /* ---- State ---- */
 
-typedef uintptr_t (*find_assign_fn)(void *, void *, void *, void *);
-/* Runtime ID -> portable key and its WORLD_KEY_* class. */
-typedef uint64_t (*find_order_lookup_fn)(uint64_t, unsigned *);
-typedef struct {
-    uint64_t saved;
-    uintptr_t pointer;
-    uint32_t index, klass;
-} find_order_entry; /* saved: portable key, 0 none */
-typedef struct {
-    uint64_t tick, scope;
-    uint32_t count, used;
-} find_order_scope_t;
-typedef struct {
-    uint64_t tick, scope, ordinal, set, native, ids[FIND_ORDER_IDS];
-    uint32_t raw, duplicates, unmapped, count, moved, shown;
-    uint8_t mode, site;
-    char name[64];
-} find_order_row_t;
 /* Install (UI thread at arm, main thread at the stop). */
 static volatile LONG find_order_active;
 static int find_order_armed, find_order_installed, find_order_restored, find_order_mode,
@@ -499,22 +448,7 @@ static void find_order_space_process(uintptr_t back, void *tree, int (*reader)(c
 
 /* The Linux gate has its own hooks, pins and swap. */
 #ifndef FIND_ORDER_OWN_PLATFORM
-/* noinline: the return address is the native caller's (the thunk jumps); the tail jump keeps it for the
- * native store and any observer behind it. */
-static __attribute__((noinline)) uintptr_t find_order_assign(void *declaration, void *vector, void *exec,
-                                                             void *component) {
-    find_order_process((uintptr_t)__builtin_return_address(0), vector, read_local, world_identity_key);
-    __attribute__((musttail)) return ((find_assign_fn)(X4P(FIND_ORDER_ASSIGN)))(declaration, vector, exec,
-                                                                                component);
-}
-/* The range finds' store takes (declaration, tree, exec); the fourth register
- * passes through untouched, as with the first site. */
-static __attribute__((noinline)) uintptr_t find_order_space_assign(void *declaration, void *tree, void *exec,
-                                                                   void *spare) {
-    find_order_space_process((uintptr_t)__builtin_return_address(0), tree, read_local, world_identity_key);
-    __attribute__((musttail)) return ((find_assign_fn)(X4P(FIND_ORDER_SPACE_ASSIGN)))(declaration, tree, exec,
-                                                                                      spare);
-}
+#include "determinism/scripts/find_order/c_kept.h"
 /* Execute with the call site (the store's entry may carry another observer). */
 static int find_order_pinned(void) {
     return hash_ok(X4P(FIND_ORDER_EXECUTE), 275,
@@ -530,24 +464,7 @@ static int find_order_space_pinned(void) {
            hash_ok(X4P(FIND_ORDER_SPACE_STORE), 0x315,
                    "4537797de1b6f7d80f86f69d89cadeae6dba24dd841008cacba55f3405dc84ec");
 }
-/* The rel32 at site+1 sits inside one 64-byte line: one locked CAS. */
-static int find_order_site_swap(unsigned site, int32_t expected, int32_t value) {
-    unsigned char *rel = X4P(site) + 1;
-    DWORD old, ignored;
-    if (((uintptr_t)rel & 63) > 60 || !VirtualProtect(rel, 4, PAGE_EXECUTE_READWRITE, &old)) {
-        return 0;
-    }
-    int32_t actual = (int32_t)InterlockedCompareExchange((volatile LONG *)rel, (LONG)value, (LONG)expected);
-    VirtualProtect(rel, 4, old, &ignored);
-    FlushInstructionCache(GetCurrentProcess(), X4P(site), 5);
-    return actual == expected;
-}
-static int find_order_swap(int32_t expected, int32_t value) {
-    return find_order_site_swap(FIND_ORDER_SITE, expected, value);
-}
-static int find_order_space_swap(int32_t expected, int32_t value) {
-    return find_order_site_swap(FIND_ORDER_SPACE_SITE, expected, value);
-}
+#include "determinism/scripts/find_order/c_kept_swap.h"
 #endif
 /* E8 at site to target; the rel32 that sends it to the thunk slot instead. */
 static int find_order_site_prepare(unsigned site, unsigned target, unsigned slot, int32_t *original,
@@ -732,3 +649,6 @@ static int find_order_row(uint64_t index, char *out, size_t cap) {
     status_text(&row, "site", r->site == FIND_ORDER_SITE_SPACE ? "space" : "component");
     return status_end(&row);
 }
+#else
+#include "determinism/scripts/find_order/rust.h"
+#endif
