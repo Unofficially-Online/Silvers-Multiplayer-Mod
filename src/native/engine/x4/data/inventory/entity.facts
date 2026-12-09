@@ -73,12 +73,12 @@ class crew_transfer_info2
 const ui_crew_transfer_entry_size  0x20  status=proposed  -- CrewTransferInfo2 entry (static assert); the info is 48 bytes
 
 class entity
-pin transport_to_room_at_offset  0x55d2a0  len=0x26b  status=proposed  -- transport to room at offset: slot 24 of Entity; Shows reparent into a room plus the two events. Does not show the meaning of the two trailing flags.
+pin transport_to_room_at_offset_whole  0x55d2a0  len=0x26b  status=proposed  -- the whole of transport_to_room_at_offset 0x55d2a0 over its chained .pdata chunks (0x26b bytes)
 pin walkable_room  0x75b5f0  len=0x184  status=proposed  -- pin 0x184 bytes sha c5003016ebb044f2... (same pin in pilot_foot_doors)
 rva get_owner  0x4b7680  status=proposed  -- slot 706: +0x2c8 else +0x2c0 (PSS_OWNER_FN); pinned, 0x14 bytes
 function construct  0x551d70  pin=0  status=proposed  -- Entity base constructor; pinned 583
 function connect_to  0x553660  pin=0  status=proposed  -- comment only: ConnectTo's Entity vtable slot 624; moves the crowd agent between walkables
-function transport_to_room_at_offset_55d2a0  0x55d2a0  pin=0  status=proposed  -- transport to room at offset: slot 24 of Entity; Shows reparent into a room plus the two events. Does not show the meaning of the two trailing flags.
+function transport_to_room_at_offset  0x55d2a0  pin=0  status=proposed  -- transport_to_room_at_offset (slot 24 of U::Entity; U::Player keeps it): reparents the entity into a room at an offset and posts the two room-change events
 function action_container  0x55d9b0  pin=0  status=proposed  -- U::Entity's action list (slot 615) (comment only)
 function remove_crowd_agent  0x55deb0  pin=0  status=proposed  -- comment only: takes the entity's agent out of the old crowd (calls 0x10869d0)
 function add_crowd_agent  0x55e0a0  pin=0  status=proposed  -- comment only: Entity vtable slot 938, dtCrowd::addAgent in the walkable's crowd
@@ -271,11 +271,7 @@ function activate_controls  0x175a00  pin=0  status=proposed  -- ActivatePlayerC
 function deactivate_controls  0x179760  pin=0  status=proposed  -- DeactivatePlayerControls (Lua export); pinned 0x36 bytes
 function zone_id  0x1a4f90  pin=0  status=proposed  -- GetPlayerZoneID; pinned 0x69
 function get_up_1aba30  0x1aba30  pin=0  status=proposed  -- comment only: GetUp export (docked menu's button)
-rva set_taxi_waits_for_player_1b9980  0x1b9980  status=proposed  -- SetPlayerTaxiWaitsForPlayer export: writes +0x8a6b5
-rva set_trade_loop_cargo_reservation_1b99b0  0x1b99b0  status=proposed  -- SetPlayerTradeLoopCargoReservationSetting export: writes +0x8a720
-rva set_global_loadout_level_1dcf40  0x1dcf40  status=proposed  -- SetPlayerGlobalLoadoutLevel export: writes +0x8a6a8
 function controlled_ship_id  0x1e9bd0  pin=0  status=proposed  -- GetPlayerControlledShipID; pinned 0x24
-rva set_ships_wait_for_player_1f0e70  0x1f0e70  status=proposed  -- SetPlayerShipsWaitForPlayer export: writes +0x8a6b4
 function strongest_ambient_sound_field  0x3bd520  pin=0  status=proposed  -- picks the strongest AmbientSoundField at the player's position (comment only)
 rva is_scanning_target  0x3ebaf0  status=proposed  -- compares a target with the universe player's +0x8a668 (comment only)
 function ship  0x55aeb0  pin=0  status=proposed  -- the player's ship (player, out); pinned 0x8e
@@ -317,7 +313,7 @@ function teleport_target  0x7143c0  pin=0  status=proposed  -- picks the target 
 function teleport_check_second  0x715080  pin=0  status=proposed  -- a player test force skips (comment only)
 function may_teleport_to  0x715330  pin=0  status=proposed  -- (player, target, control position, 1): 1 = X4 may take the player there; pinned 0x176
 function teleport_to  0x7154b0  pin=0  status=proposed  -- Player::TeleportTo (stands the player on foot in a ship); pinned 4538 bytes
-function connect_to_seat  0x716670  pin=0  status=proposed  -- comment only: X4 seats its own player (calls 0x3d8420 with the player slot filter)
+function enter_control_position  0x716670  pin=0  status=proposed  -- (player, control position, ...): connects the player to the control position through connect_by_filter 0x3d8420 with the player-slot filter 0x2f60e70, then stores the control mode
 function take_seat_connection  0x7173f0  pin=0  status=proposed  -- comment only: 7173f0 (seat reservation, UI anchor camera, chair posts)
 function place_at_connection_717c30  0x717c30  pin=0  status=proposed  -- (player, target, flag): direct stand-up placement
 function frame_pick  0x717ed0  pin=0  status=proposed  -- the camera pick: crosshair, what is under the cursor; writes the player's device block; pinned 0xe7e
@@ -447,7 +443,6 @@ field scan_hud_state  0x8a688  status=verified  -- the HUD's three-colour scan s
 field loot_magnet  0x8a68c  status=verified  -- byte: the container magnet flag (tested at 0x713248 before the pull 0x735e80)
 field loot_magnet_sound  0x8a690  status=verified  -- the magnet's loop sound (nonzero while it plays)
 field interactables  0x8a698  status=verified  -- comment only: the player's list of interactable containers
-field global_loadout_level  0x8a6a8  status=verified  -- setting: global loadout level (float bits)
 field global_loadout_quantity  0x8a6ac  status=proposed  -- global loadout quantity (float): never initialised by X4, stays X4's (comment only)
 field global_loadout_quality  0x8a6b0  status=proposed  -- global loadout quality (float): stays X4's (comment only)
 field ships_wait  0x8a6b4  status=verified  -- byte: ships wait for the player; +0x8a6b5 taxi waits; region 'waits' at line 91
@@ -458,7 +453,6 @@ field trade_loop_cargo_reservation_overrides  0x8a730  status=verified  -- per-s
 field last_cover_faction  0x8a780  status=verified  -- U::Player +0x8a780: the last chosen cover faction
 slot on_travel_mode_event  920576  status=proposed  -- U::Player slots 262 and 264 (comment only)
 slot vtable_on_event  5662009  status=proposed  -- U::Player vtable slot 4 must be EventListener::OnEvent 0x998700
-slot change_room  5662029  status=proposed  -- U::Player vtable 0x2b329a8 slot 24 (ChangeRoomEvent handler), swapped for the wrapper
 site game_over_cancel_seta_site  0x5c36bc  kind=call  target=0x72d870  status=verified  -- the game over 0x5c3660: call of CancelSeta (reason 2), to our stub
 site construct_loadout_level_site  0x6faffe  in=init  status=proposed  -- the player constructor's write of the level (comment only)
 site load_settings_site  0x6fdb79  status=proposed  -- the load's reads of these fields (comment only)

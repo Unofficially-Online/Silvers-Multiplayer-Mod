@@ -4,8 +4,7 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
 
 use x4::c::{Opaque, flag, refer, row};
 use x4::data::{
-    event_source, game_client, memory, mission_manager, mission_objective_hint_update_event, ui,
-    ui_controller,
+    event_source, game_client, memory, mission_manager, mission_objective_hint_update_event, ui_controller,
 };
 use x4::{Address, CText, Component, image};
 
@@ -228,7 +227,7 @@ x4::c_api! {
         HUDEV_WEAPONS = WEAPONS;
         HUDEV_SHIP = SHIP;
         HUDEV_UI = game_client::global::INSTANCE.rva;
-        HUDEV_UI_CELL = ui::proposed::ROOT_CONTROLLER_HOLDER;
+        HUDEV_UI_CELL = x4::data::game_client::UI_CONTROLLER_CELL;
         HUDEV_HINT_SIZE = HINT_BYTES;
         HUDEV_HINT_MISSION = HINT_MISSION;
         HUDEV_RAISE = ui_controller::proposed::function::RAISE_LUA_EVENT.rva;

@@ -173,9 +173,7 @@ class trade_registry
 const find_size  0xb8  status=proposed  -- pinned bytes of trade_registry_find
 
 class trade_rule_manager
-pin list_rules  0x807670  len=0xe9  status=proposed  -- pin 0xe9 bytes sha f555920bd25d3ff5...
 function create  0x807760  status=proposed  -- pin 0x17a bytes sha 6e48da6d49d2a250...
-function list_rules_807670  0x807670  pin=0  status=proposed  -- trade rule lister
 global instance  0x6cf17d8  status=verified  -- pointer to the world's trade rule manager
 
 class ware

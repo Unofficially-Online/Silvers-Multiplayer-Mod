@@ -1,6 +1,6 @@
 //! The UI's controller: X4's game client -> its root controller holder -> the controller, if it is X4's class with
 //! X4's raise in its slot.
-use x4::data::{game_client, ui, ui_controller};
+use x4::data::{game_client, ui_controller};
 use x4::{Address, Component, image};
 
 use super::c_api;
@@ -16,7 +16,7 @@ pub fn controller() -> Option<Component> {
         Some(controller) => controller,
         None => {
             let client = pointer_at(image::address(game_client::global::INSTANCE.rva))?;
-            let holder = pointer_at(client.offset(ui::proposed::ROOT_CONTROLLER_HOLDER))?;
+            let holder = pointer_at(client.offset(x4::data::game_client::UI_CONTROLLER_CELL))?;
             // C reads the controller without a NULL test here; the check below refuses NULL.
             Address::new(holder.read::<usize>()?)
         }

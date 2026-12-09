@@ -117,7 +117,6 @@ field state  0x128  status=proposed  -- audio source state (u32), compared with 
 
 class camera
 function has_animation_controller  0x70eaa0  status=proposed  -- pin: an AnimationCameraController (class 6) on the chain, sha aa7e69d816c8b34b...
-pin refill_view_bank  0x9799f0  len=0x2f0  status=proposed  -- pin of the refill's walk: GetOffset relative to each ancestor
 function refill_view_banks  0x979ce0  status=proposed  -- pin of the refill, whole
 function get_cached_transform  0x979ef0  status=proposed  -- pin 0x264 bytes from 0x979ef0 (group region)
 pin get_offset  0x97a300  len=0x1d0  status=proposed  -- pin Camera::GetOffset (the chain's test), sha 917a4cccca3ee8fb...
@@ -138,7 +137,6 @@ function get_sector  0x9fca10  status=proposed  -- pin 0xb8 bytes from 0x9fca10 
 function get_cluster  0x9fcad0  status=proposed  -- pin 0xb8 bytes from 0x9fcad0 (group traffic)
 function get_active_offset  0x9fcb90  status=proposed  -- pin 0x80 bytes from 0x9fcb90 (group effects)
 function get_cached_position  0x9fcc10  status=proposed  -- pin 0x80 bytes from 0x9fcc10 (group region)
-function refill_view_bank_9799f0  0x9799f0  pin=0  status=proposed  -- the view-bank refill (slot 3); pinned, 0x2e6 bytes
 function prepass  0x97a160  pin=0  status=proposed  -- HBOX_BLOCKS: a camera's view matrices emptied (X4's pre-pass); pinned, 0xde bytes (render_midstep pins it too)
 function get_offset_97a300  0x97a300  pin=0  status=proposed  -- Camera::GetOffset (RCF_CAMERA_OFFSET)
 function fov_factor  0x97c140  pin=0  status=proposed  -- the camera FOV factor; pinned at its entry (0x40 bytes)
@@ -191,16 +189,11 @@ function update  0x10e22f0  pin=0x810  status=proposed  -- pin of the animated u
 site update_set_attention_return  0x10e2b00  in=update  status=proposed  -- return address of CameraAnimated::vfunc2's SetAttention; the shot in r14 (VCAM_SITE_ANIMATED)
 
 class camera_view_bank
-const inline_capacity  0x8  status=proposed  -- a bank whose capacity is 8 holds its entries inline; else +0 points at them
-field entries  0x10  status=proposed  -- RDISP_TABLE_ENTRIES: inline entries or the heap pointer
+field entries  0x10  status=proposed  -- the bank's entry vector (a view_entry_vector): the camera refill 0x9799f0 passes bank+0x10 (lea at 0x979a82)
 field parent  0x30  status=proposed  -- the bank's parent object
 field entries_40  0x40  status=proposed  -- cached entries inline, 0x50 bytes each
-const entry_bytes  0x50  status=proposed  -- RDISP_ENTRY: {key, pad, translation, three rotation rows}
-field capacity_280  0x280  status=proposed  -- u64: the bank's capacity (8 = entries inline)
-field capacity  0x290  status=proposed  -- RDISP_TABLE_CAPACITY (u64)
-field count  0x2a0  status=proposed  -- RDISP_TABLE_COUNT (u64)
-field capacity_2c0  0x2c0  status=proposed  -- the bank's entry capacity, uint64
-field count_2d0  0x2d0  status=proposed  -- the bank's entry count, uint64
+field capacity  0x290  status=proposed  -- the entry vector's capacity, bank-relative (+0x10 + view_entry_vector.capacity)
+field count  0x2a0  status=proposed  -- the entry vector's count, bank-relative (+0x10 + view_entry_vector.count); the camera refill 0x9799f0 clears it first
 
 class camera_view_entry
 field translation  0x10  status=proposed  -- an entry's translation
@@ -278,13 +271,9 @@ const size  0x48  status=proposed  -- the event's allocation size, as 0x10d7a40 
 global vtable  0x2c6d7e0  status=audited  -- U::CutsceneReadyEvent vtable (CR_EVENT_VTABLE)
 
 class cutscene_shot
-function end  0x10d5f00  status=proposed  -- pin of the shot's end, whole (its SetAttention at 0x10d5f5b)
 pin target  0x1102ae0  len=0x6a  status=proposed  -- pin of the lookup of the shot's target from its ID (shot+0x20), whole
-field camera  0x18  status=proposed  -- the camera the shot made
-field target_id  0x20  status=proposed  -- runtime ID of the shot's target
 field owner  0x50  status=proposed  -- the shot's owner (its +0x70 is the cutscene)
 field cutscene  0x70  status=proposed  -- a Cutscenes::Shot's cutscene (MFS_PLAYBACK_CUTSCENE)
-site end_set_attention_return  0x10d5f5b  in=end  status=proposed  -- return address of the shot end's SetAttention(target, 1); the shot in rbx (VCAM_SITE_END)
 
 class effect
 function create  0xd717a0  pin=0  status=proposed  -- effect creator, draws RNG (comment only)

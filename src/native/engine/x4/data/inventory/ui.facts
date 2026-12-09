@@ -214,10 +214,6 @@ site autopilot_on_release_call  0xd9ca77  in=autopilot_on  kind=call  target=0xd
 site autopilot_off_bar_site  0xd9cad4  status=proposed  -- 8 bytes mov rcx,[rcx]; test rcx,rcx; je before call [rax+0x88]
 site autopilot_off_take_sequence  0xd9cc01  kind=call  target=0xd8dd50  status=proposed  -- 7 bytes call 0xd8dd50; movzx edx,al; mov rcx,rbx (then call 0xd9c590, to 0xd9cc11)
 
-class hud_colours
-slot set  104  status=proposed  -- HUD colour object slot (byte offset 0x340): set r,g,b
-slot reset  105  status=proposed  -- HUD colour object slot (byte offset 0x348): reset to defaults
-
 class lua
 function get_user_data  0x1ad670  status=proposed  -- pin of GetUserData
 function get_user_data_signed  0x1ad7e0  status=proposed  -- pin of GetUserDataSigned
@@ -225,7 +221,6 @@ function set_user_data  0x1ba0b0  status=proposed  -- pin of SetUserData
 pin set_fov_option  0x2a8515  len=0x97  status=proposed  -- pin of Lua::SetFOVOption (0x2a8440) +0xd5: the player camera, mode and FOV accesses
 function get_owner_details  0xafdfd0  status=proposed  -- pin of the Lua export GetOwnerDetails
 function get_ask_to_signal_for_faction  0x186cd0  pin=0  status=proposed  -- GetAskToSignalForFaction; pinned, 0x20 bytes
-function get_control_panel_info  0x18ad60  pin=0  status=proposed  -- GetControlPanelInfo(out, slot) (UICS_PANEL_INFO); pinned, 1234 bytes
 function get_current_player_logo  0x18bda0  pin=0  status=proposed  -- GetCurrentPlayerLogo: slot 706, +0x280 +0x578; pinned, 0xfa bytes
 function get_default_response_to_signal_for_faction2  0x18c7e0  pin=0  status=proposed  -- GetDefaultResponseToSignalForFaction2: argument 1 rewritten; pinned, 0x20 bytes
 function get_faction_default_weapon_mode  0x18e9d0  pin=0  status=proposed  -- GetFactionDefaultWeaponMode: argument 0 rewritten; pinned, 0x20 bytes
@@ -250,7 +245,6 @@ function teleport_player_to  0x2019c0  pin=0  status=proposed  -- TeleportPlayer
 function add_macro_to_construction_map  0x22c580  pin=0  status=proposed  -- AddMacroToConstructionMap: the database and the view; pinned, 0xf2 bytes
 function get_player_money  0x288080  pin=0  status=proposed  -- Lua GetPlayerMoney: the account walk; pinned, 0x95 bytes
 function open_menu  0x2d46a0  pin=0  status=proposed  -- Lua::OpenMenu (comment only)
-function get_message_details3  0xb03b70  pin=0  status=proposed  -- GetMessageDetails3(out, id) (UICS_DETAILS); pinned, 0x58 bytes
 function raise_player_interaction_event  0xb0d970  pin=0  status=proposed  -- the UI's RaisePlayerInteractionEvent export (comment only)
 function notify_on_start_dialog  0xb0ff30  pin=0  status=proposed  -- Lua::NotifyOnStartDialog (comment only)
 function perform_action  0xb10b70  pin=0  status=proposed  -- Lua global PerformAction(messageID, n): claimed guard entry (comment; found by name)
@@ -538,7 +532,6 @@ const input_feedback_state_deactivated  0x14  status=proposed  -- the notice sta
 const input_feedback_state_unavailable  0x22  status=proposed  -- the notice state "unavailable"
 slot menu_interface_slot_open_menu  59  status=proposed  -- slot 59 (+0x1d8) of the UI menu interface: open a menu (hooked)
 const action_notice_kind  0x4d  status=proposed  -- third argument of the action notice, as 71b190 passes it for UNDOCK
-field root_controller_holder  0x3b8  status=proposed  -- holder of the UI controller pointer
 const get_num_order_location_data_location_call  0x1f72ab  status=proposed  -- call of the order location function in GetNumOrderLocationData
 const get_order_location_data_location_call  0x1f8347  status=proposed  -- call in GetOrderLocationData
 const music_call_site  0xac515d  status=proposed  -- a UI call of the music system (StartIntroAnimation and friends) (comment only)
@@ -819,7 +812,6 @@ field presenter  0x8  status=proposed  -- the UI manager's presenter
 global instance  0x6cf18f8  status=verified  -- the UI manager; +8 its presenter
 
 class ui_message
-rva by_id  0xad6ec0  status=proposed  -- the UI message of an id (UICS_MESSAGE); pinned, 0xa8 bytes
 field action_container  0x90  status=proposed  -- the message's action container (UICS_MESSAGE_CONTAINER)
 
 class ui_message_manager

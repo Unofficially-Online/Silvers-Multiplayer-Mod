@@ -226,6 +226,7 @@ function on_input_3  0x122d970  pin=0  status=proposed  -- GameClient input hand
 field userdata  0x178  status=verified  -- userdata document that GetUserData asks
 field userdata_signed  0x1a8  status=verified  -- second userdata document, asked with +0x178 by GetUserDataSigned and MD userdatasigned
 field module  0x2a0  status=verified  -- the current game module
+field ui_controller_cell  0x3b8  status=verified  -- the cell holding the pointer to the UI controller (the UI controller is [[GameClient + 0x3b8]])
 const move_call_universe_frame_update  0x9fe5a4  status=proposed  -- the UniverseFrameUpdate call in GameClient::Move (comment)
 site shutdown_wait_call  0x1226a0a  status=proposed  -- Shutdown: call [WaitForSingleObject] on the MoveWorker thread
 global vtable  0x2c8abd0  status=audited  -- vtable of X4::GameClient (ROTATION_CLIENT_VTABLE)

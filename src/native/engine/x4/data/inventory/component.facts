@@ -10,17 +10,17 @@ pin set_attention_3d5660  0x3d5660  len=0x1d  in=set_attention  status=proposed 
 pin set_attention_body  0x3d5683  len=0xc4  in=set_attention  status=proposed  -- pin of SetAttention after that call through its handler call
 function change_parent  0x3d7010  status=proposed  -- pin 0x9d2 bytes sha bab31fa2e3f80a0c...
 function disconnect  0x3d8240  status=proposed  -- pin 0x144 bytes sha f087638cc9205c49...
-pin connect_by_filter  0x3d8420  len=0x89  status=proposed  -- pin 0x89 bytes sha 46a8f865b44c4e32...
+pin connect_by_filter_whole  0x3d8420  len=0x89  status=proposed  -- the whole of connect_by_filter 0x3d8420 over its chained .pdata chunks (0x89 bytes)
 function find_cached_ancestor  0x3d91e0  status=proposed  -- pin 0xdb bytes from 0x3d91e0 (group region)
-pin set_in_universe  0x3d9460  len=0x1ae  status=proposed  -- pin 0x1ae bytes sha 5754e5297dee0c7d...
+pin set_in_universe_whole  0x3d9460  len=0x1ae  status=proposed  -- the whole of set_in_universe 0x3d9460 over its chained .pdata chunks (0x1ae bytes)
 function transform_relative_to  0x3db8a0  pin=0x40  status=audited  -- pin 0x40 bytes from 0x3db8a0 (group policy)
-pin transform_relative_to_465  0x3db8a0  len=0x465  in=transform_relative_to  status=proposed  -- pin 0x465 bytes sha 6e28847e1ab6eb2e...
+pin transform_relative_to_whole  0x3db8a0  len=0x465  in=transform_relative_to  status=proposed  -- the whole of transform_relative_to 0x3db8a0 (its .pdata extent, 0x465 bytes)
 function get_world_transform  0x3dde10  status=proposed  -- sha256=3b757e4ac925248a081c1a675a3491b28a368289fb7434ced473c75dd073d0eb; SHA
 function cached_distance_sq_to  0x3e0e70  pin=0x2ec  status=proposed  -- pin 0x2ec bytes from 0x3e0e70 (group region)
 pin get_camera_offset  0x3e2ca0  len=0x172  status=proposed  -- pin 0x172 bytes from 0x3e2ca0 (group traffic)
 pin get_cached_offset_to_camera  0x3e35d0  len=0x17d  status=proposed  -- pin 0x17d bytes from 0x3e35d0 (group traffic)
 function get_camera_distance_sq  0x3e3a60  pin=0x2fa  status=proposed  -- pin 0x2fa bytes from 0x3e3a60 (group traffic)
-pin kill_recursive  0x3e5240  len=0x241  status=proposed  -- pin 0x241 bytes sha ff09d24ee15551fb...
+pin kill_recursive_whole  0x3e5240  len=0x241  status=proposed  -- the whole of kill_recursive 0x3e5240 over its chained .pdata chunks (0x241 bytes)
 function get_cached_cluster  0x490040  status=proposed  -- pin 0x7b bytes from 0x490040 (group region)
 function creation_setter  0x745e00  status=proposed  -- pin of the creation setter (whole body)
 function connection_transform  0x74be30  status=proposed  -- pin 0x437 bytes sha 28bb0f12f429c465...
@@ -39,9 +39,9 @@ function construct  0x3d2400  pin=0  status=verified  -- Component::Component (A
 rva constructor_assign_return  0x3d2431  status=proposed  -- return address: AssignNewID returns here in U::Component::Component (route key)
 function add_cache_specification  0x3d5180  pin=0  status=verified  -- MSPEC_FN: AddCacheSpecification(component, kind, &flags, truncation class, interval); pinned, 0x2be bytes
 function attention_change_toggle_sound_and_propagate_to_children  0x3d5880  pin=0  status=audited  -- attention change (slot 701 of Component, called by SetAttention 0x3d5660): on a change of the attention flag starts (slot 785) or stops (slot 786) the component's sound loop, and propagates the level to its children
-function connect_by_filter_3d8420  0x3d8420  pin=0  status=proposed  -- (component, filter, target, 0): ConnectTo at the target's connection the filter picks; no target = off its parent
+function connect_by_filter  0x3d8420  pin=0  status=proposed  -- (component, filter, target, r9): connects the component to the first connection of the target the filter accepts
 function get_or_make_connection  0x3d87e0  pin=0  status=proposed  -- the connection's get-or-make, called from the import
-function set_in_universe_3d9460  0x3d9460  pin=0  status=proposed  -- (component, flag): sets the in-universe byte down its children
+function set_in_universe  0x3d9460  pin=0  status=proposed  -- (component, flag): compares the flag with in_universe (+0xd1), writes it and passes the change on
 function velocity  0x3dc040  pin=0  status=proposed  -- a component's velocity (component, out 8 floats, time, space, 0, 1, NULL); pinned 0x643
 function get_transform_and_velocity_relative_to  0x3dc690  pin=0  status=verified  -- GetTransform with velocity (the eject place's); pinned 0xa48 (our name was transform_and_velocity)
 function render_walk  0x3de630  pin=0  status=proposed  -- the render walk composing model-views from pose blocks; pinned, 0x7e5 bytes
@@ -52,7 +52,7 @@ function get_cached_offset_to_camera_3e35d0  0x3e35d0  pin=0  status=proposed  -
 function get_camera_vector  0x3e3d80  pin=0  status=proposed  -- HighwayBooster's second camera vector (original target of call 33)
 function cached_distance_sq_to_camera  0x3e40a0  pin=0  status=proposed  -- GetCachedDistanceSqToCamera (original target of call 21)
 function kill  0x3e51b0  pin=0  status=audited  -- U::Component::Kill (vfunc681, +0x1548)
-function kill_recursive_3e5240  0x3e5240  pin=0  status=proposed  -- U::Component::KillRecursive
+function kill_recursive  0x3e5240  pin=0  status=verified  -- U::Component::KillRecursive: unless the component's spare_on_kill (slot 641) answers true it marks the component dying and kills it and its descendants
 function ui_association_set_target  0x3e73f0  pin=0  status=proposed  -- target set (association, offset, flag); pinned, 355 bytes
 function ui_association_clear_target  0x3e7560  pin=0  status=proposed  -- target clear (association); pinned, 288 bytes
 function start_sounds  0x3e7ee0  pin=0  status=proposed  -- the start's call into the sound code (comment only)
@@ -101,17 +101,14 @@ field reference_count  0x40  status=audited  -- reference count
 field reference_state  0x44  status=audited  -- reference state, 1 -> 2 when handed out
 const collect_descendants_view_index_alt_load_disp  0x48  status=proposed  -- offset inside collect_descendants 0x85dbe0 of the rel32 of the cmovne load of the alternate view cache index (0x85dc25); masked in the walk pin
 field ui_association  0x48  status=verified  -- UI::ICom::UIAssociation inside a component
-const class_object  0x49  status=proposed  -- class id 0x49: object
 const class_player  0x4c  status=proposed  -- class id 0x4c: player (factory case)
 const class_stand_up_target  0x4d  status=proposed  -- class ID of a stand-up / chair target (716e20, 7173f0)
-const class_room  0x54  status=proposed  -- class id 0x54: room
 const class_space  0x57  status=proposed  -- X4 class id of a space (cluster/sector) in the music walk of Player::vfunc113
 const class_sector  0x58  status=evidenced  -- MSPEC_CLASS_SECTOR: class id of a sector
 field definition  0x58  status=verified  -- component +0x58: its definition (e20370: [owner]+0x58)
 field macro  0x60  status=audited  -- the object's U::Macro
 const set_attention_size  0x64  status=proposed  -- pinned bytes of component_set_attention
 field creation_mode  0x68  status=verified  -- dword hashed into topology (stored by Create)
-const class_zone  0x6d  status=proposed  -- class id 0x6d: zone
 const class_container  0x6f  status=proposed  -- class id 0x6f: container
 const class_ship  0x70  status=proposed  -- class id 0x70: a ship (diagnosis)
 const class_occupiable_ship  0x75  status=proposed  -- HUDW_SHIP_CLASS: the readers' occupied ship is the player's first parent of class 0x75
@@ -184,7 +181,6 @@ site set_attention_post_event_call_site_2  0x3d584b  kind=call  target=0x99a3f0 
 const attention_chain_call_site  0x3d6fc2  status=proposed  -- chain call site inside 0x3d6e50 (comment only)
 site connect_propagate_cache_flags_call_site  0x3d76aa  in=change_parent  kind=call  target=0x3d46b0  status=verified  -- a call of PropagateCacheFlags (JOIN_WATCHPCF, diagnostic)
 site frame_transform_head  0x3df3f0  in=frame_transform  status=proposed  -- original bytes of its first 9 bytes (cmp, je rel32), replaced by a jmp
-site kill_recursive_spare_query  0x3e525b  in=kill_recursive_3e5240  status=proposed  -- 6-byte call [rax+0x1408] (ff 90 08 14 00 00, then 84 c0 checked) -> 5-byte call to the kill guard stub; must sit in one 16-byte block
 site kill_notice_post_call  0x3e5563  kind=call  target=0x99a3f0  status=verified  -- U::Component::NotifyKiller: the actor's post of the KilledComponentEvent (e8 rel32)
 const render_lookup_return_site  0x3e6c2e  status=proposed  -- a render-scope lookup's stack (comment only)
 site exact_reciprocal_window_3ebc22_site  0x3ebc22  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::Component::CreateOrientation +0xf2
@@ -263,19 +259,14 @@ const find_load_second  0xcedcb  status=proposed  -- Find+0x5b: the same
 const find_load_third  0xcedd8  status=proposed  -- Find+0x68: the same
 const find_load_fourth  0xcedfc  status=proposed  -- Find+0x8c: the same
 
-class component_view
-const pending_flags  0x7  status=proposed  -- view flags 1, 2, 4 pending (VIEWK)
-field children_10  0x10  status=proposed  -- published children vector
-field pose  0x28  status=proposed  -- published pose pointer
-field attention_38  0x38  status=proposed  -- published attention (u32)
-field flags  0x3c  status=proposed  -- view flags word
-const size  0x80  status=proposed  -- one view block of the view cache
-
 class component_view_cache
 function publish  0xef41e0  pin=0  status=proposed  -- the only caller of the frame update, on the MoveWorker (comment)
+const pending_flags  0x7  status=proposed  -- view flags 1, 2, 4 pending (VIEWK)
 field children  0x10  status=proposed  -- RDISP_VC_CHILDREN: begin/end of the children vector
 field pose_block  0x28  status=proposed  -- view-cache entry +0x28: the pose block (PosRot, row 0 = translation); +0 the cached parent
-const bytes  0x80  status=proposed  -- one bank's view cache (comment only; PREDICT_VIEW_STRIDE; render_display's name)
+field attention  0x38  status=proposed  -- the published attention (u32)
+field flags  0x3c  status=proposed  -- view flags word
+const pose_block_size  0x70  status=proposed  -- bytes of a published pose block (the block +0x28 points at)
 const publish_index_write  0xef42cc  status=proposed  -- the one write of g_ComponentViewCacheIndex (comment)
 global worker_index2  0x2f4b71c  status=verified  -- MoveWorker's second view-bank index (comment only)
 global readers  0x3d79110  status=audited  -- the pathing batches' reader count the publish waits for (comment)
@@ -535,7 +526,6 @@ rva is_known_to  0x6d3d50  status=proposed  -- comment only: Object vfunc755
 function owned_by_player_faction  0x6defa0  pin=0  status=proposed  -- comment only: owned by g_PlayerFaction
 function make_spaces_known  0x6df090  pin=0  status=proposed  -- comment only: object, zone, sector, cluster at an owner or player ship change
 const warp_yield_origin_site_size  0x15  status=proposed  -- pinned bytes of object_warp_yield_origin_site
-const class_object  0x49  status=proposed  -- class 0x49: an object with a controller (where the walk stops)
 const attention_timer_site_size  0xb4  status=proposed  -- pinned bytes of object_attention_timer_site
 slot entered_live_view  375  status=verified  -- left +0xbc0, entered player view +0xbd0, left +0xbd8
 slot set_cover_vslot  722  status=verified  -- Object / Entity slot 722: set the cover (faction, notify)

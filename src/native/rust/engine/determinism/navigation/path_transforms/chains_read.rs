@@ -1,7 +1,7 @@
 //! Portable keys and live chains: what a call's components are and how they hang together, by guarded reads.
 use x4::Address;
 use x4::data::{
-    component, controller, flight_control_model, image, navigation_agent, navigation_controller, object,
+    class_id, component, controller, flight_control_model, image, navigation_agent, navigation_controller,
 };
 use x4::guard::{self, Filter};
 
@@ -76,7 +76,7 @@ pub fn ref_read(component_at: Address) -> PortableRef {
 /// None where C answers "not an ancestor" (unreadable or NULL vtable or entry, a fault in the call).
 fn is_object(link: Address) -> Option<bool> {
     let is_class = link.component()?.is_class_fn()?;
-    guard::catch(Filter::Any, || c_api::is_class_call(is_class, link, object::proposed::CLASS_OBJECT))
+    guard::catch(Filter::Any, || c_api::is_class_call(is_class, link, class_id::proposed::OBJECT))
         .ok()
         .map(|answer| answer != 0)
 }

@@ -126,7 +126,7 @@ x4::c_api! {
         MSPEC_TRAMPOLINE = TRAMPOLINE;
         MSPEC_KIND_VIEW = component::proposed::CACHE_SPEC_KIND_VIEW;
         MSPEC_MAP_FLAGS = component::proposed::CACHE_SPEC_FLAGS_PARENT_AND_POSE;
-        MSPEC_MAP_TRUNCATION = component::proposed::CLASS_OBJECT;
+        MSPEC_MAP_TRUNCATION = x4::data::class_id::proposed::OBJECT;
         MSPEC_CLASS_SECTOR = component::CLASS_SECTOR;
         MSPEC_CLASS_HIGHWAY = component::proposed::CLASS_HIGHWAY;
         MSPEC_FN = component::function::ADD_CACHE_SPECIFICATION.rva;

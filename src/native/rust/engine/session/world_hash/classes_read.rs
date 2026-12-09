@@ -1,6 +1,6 @@
 //! A vtable's class bitmap, read from its pure IsRealClass stub without calling it (C: world_class_words,
 //! world_class_has, world_class_flags).
-use x4::data::{component, image as image_facts};
+use x4::data::{class_id, component, image as image_facts};
 use x4::{Address, image, mem};
 
 use super::c_api::reader;
@@ -82,7 +82,7 @@ pub fn flags(vtable: usize) -> u32 {
         let classes = [
             (component::proposed::CLASS_DESTRUCTIBLE, CLASS_DESTRUCTIBLE),
             (component::proposed::CLASS_POSITIONAL, CLASS_POSITIONAL),
-            (component::proposed::CLASS_OBJECT, CLASS_OBJECT),
+            (class_id::proposed::OBJECT, CLASS_OBJECT),
         ];
         flags = 0;
         for (klass, flag) in classes {

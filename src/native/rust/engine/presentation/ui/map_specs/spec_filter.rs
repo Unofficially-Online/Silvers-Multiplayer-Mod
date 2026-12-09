@@ -28,7 +28,7 @@ pub fn class(object: Address) -> u32 {
 pub fn note(object: Address, flags: u32, truncation: u32) {
     let class = if !object.is_null()
         && flags == component::proposed::CACHE_SPEC_FLAGS_PARENT_AND_POSE
-        && truncation == component::proposed::CLASS_OBJECT
+        && truncation == x4::data::class_id::proposed::OBJECT
     {
         class(object)
     } else {

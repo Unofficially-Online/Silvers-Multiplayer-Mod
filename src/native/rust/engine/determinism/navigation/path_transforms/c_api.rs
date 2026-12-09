@@ -4,7 +4,7 @@ use core::ffi::c_void;
 
 use x4::c::{Volatile, c_char, c_int, c_long, c_uint, flag};
 use x4::data::{
-    component, navigation_agent, navigation_controller, object, pathing_manager, positional, thread_state,
+    class_id, component, navigation_agent, navigation_controller, pathing_manager, positional, thread_state,
 };
 use x4::hook::Code;
 use x4::{Address, Row};
@@ -426,7 +426,7 @@ x4::c_api! {
         PTF_HIER = component::proposed::function::GET_WORLD_TRANSFORM.rva;
         PTF_HIER_SIZE = component::proposed::function::GET_WORLD_TRANSFORM.size;
         PTF_GTR = component::function::TRANSFORM_RELATIVE_TO.rva;
-        PTF_GTR_SIZE = component::proposed::pin::TRANSFORM_RELATIVE_TO_465.size;
+        PTF_GTR_SIZE = component::proposed::pin::TRANSFORM_RELATIVE_TO_WHOLE.size;
         PTF_WALK = navigation_agent::proposed::function::PATHING_HIERARCHY_WALK.rva;
         PTF_MANAGER = pathing_manager::global::INSTANCE.rva;
         PTF_PASS_TIME = pathing_manager::PASS_TIME;
@@ -434,7 +434,7 @@ x4::c_api! {
         PTF_TLS_VIEW = thread_state::VIEW_SELECTOR;
         PTF_PARENT = component::PARENT.offset;
         PTF_CONTROLLER = positional::MOVEMENT_CONTROLLER;
-        PTF_CLASS_OBJECT = object::proposed::CLASS_OBJECT;
+        PTF_CLASS_OBJECT = class_id::proposed::OBJECT;
         PTF_PUBLISHED_BANK = component::global::VIEW_CACHE_INDEX.rva;
         PTF_PUBLISHED_PARENT = component::VIEW_CACHE;
         PTF_BANK_INDEX = pathing_manager::global::STATE_BUFFER_INDEX_READ.rva;

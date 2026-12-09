@@ -127,7 +127,7 @@ fn site_swap(i: usize, expected: Address, value: Address) -> bool {
 /// the pathing walk, then the seven pinned argument setups and pass-time accesses (C's ptf_pinned, in its order).
 pub fn pinned() -> bool {
     if !x4::pin_ok(&component::proposed::function::GET_WORLD_TRANSFORM)
-        || !x4::pin_ok(&component::proposed::pin::TRANSFORM_RELATIVE_TO_465)
+        || !x4::pin_ok(&component::proposed::pin::TRANSFORM_RELATIVE_TO_WHOLE)
         || !c_api::walk_pinned()
     {
         return false;

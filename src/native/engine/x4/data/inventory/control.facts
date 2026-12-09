@@ -64,7 +64,6 @@ site exact_reciprocal_window_573b55_site  0x573b55  status=proposed  -- rsqrtss 
 global vtable  0x2ad0e30  status=verified  -- vtable of U::CrowdAgentController (a walking NPC's controller)
 
 class first_person_action
-field inner  0x8  status=verified  -- the inner action a FirstPersonAction holds (line 515)
 global vtable  0x2ae9150  status=verified  -- U::FirstPersonAction vtable: a person's one action on foot (UICS_CLASS_PERSON)
 
 class first_person_controller
@@ -886,7 +885,6 @@ global vtable  0x2ad0c20  status=verified  -- U::UIAnchorController virtual tabl
 
 area ui_controller
 pin move_b3bad0  0xb3bad0  len=0xce  in=move  status=proposed  -- pin of a routed body (rid_local_bodies)
-rva is_fullscreen_menu_displayed  0x8cd710  status=proposed  -- is any full-screen menu displayed (the export IsFullscreenMenuDisplayed jumps here)
 function frame  0xb380f0  pin=0  status=proposed  -- the UI's frame: hands an unnamed event on as genericEvent (comment only)
 function anark_controller_fire_named_event  0xb39970  pin=0  status=proposed  -- fires an event on every presentation's contract; pinned, 0xde bytes
 function anark_controller_fire_generic_event  0xb39a50  pin=0  status=proposed  -- the UI's event queue: name and named flag; pinned, 0xff bytes
@@ -900,6 +898,8 @@ field vbi_handler_anark_controller  0x10  status=proposed  -- slot 6's object +0
 field message_manager  0x20  status=proposed  -- the UI's message manager
 slot raise_lua_event  64  status=proposed  -- HUDEV_RAISE_SLOT: slot 64 of the CUIController vtable
 slot set_soft_target  72  status=proposed  -- set soft target: slot 72 of UI::CUIController (value is the slot index, byte offset 0x240); Shows a soft target set. The return rule is result below 6 means success.
+slot update_hud_colors  104  status=proposed  -- slot 104 of the UI controller (byte offset 0x340): set the HUD colours r, g, b
+slot reset_hud_colors  105  status=proposed  -- slot 105 of the UI controller (byte offset 0x348): reset the HUD colours to the defaults
 field first_person  0x6f  status=proposed  -- byte: first-person controls on
 field lock  0x70  status=proposed  -- the UI controller's critical section, entered at the top of Move and left at the bottom
 slot vbi_slot_move  5734651  status=proposed  -- UI::CUIController XVbiHandler vtable 0x2bc07d0 slot 1, swapped; used via pilot_present's PRES_UI_ENTRY (lines 67, 76)

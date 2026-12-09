@@ -259,9 +259,7 @@ class blacklist
 function construct  0x370650  pin=0x40  status=proposed  -- pin 0x40 bytes sha 678fa7d3394ea243...
 
 class blacklist_manager
-pin rule_manager_list_rules  0x371280  len=0xef  status=proposed  -- pin 0xef bytes sha c3be85141dfcc583...
 function create  0x371370  status=proposed  -- pin 0x180 bytes sha e41961553b67efcf...
-function rule_manager_list_rules_371280  0x371280  pin=0  status=proposed  -- blacklist/fight rule lister (+0x30, +0x38, +0x28 [rule]); in-order walk
 global instance  0x6cf1850  status=verified  -- pointer to the world's blacklist manager
 
 class blocking_action
@@ -1042,7 +1040,6 @@ class collected_power_up_event
 global vtable  0x2ac1668  status=verified  -- U::CollectedPowerUpEvent vtable (0x18: no fields)
 
 class colour_map
-function apply_colour_blind  0x1238c20  pin=0  status=proposed  -- (colour map, &argb): colour-blind transform in place; pinned, 0x2bc bytes
 global instance  0x6cf1588  status=verified  -- the colour map (named colours, colour-blind modes)
 const playeractivity_long_range_scan  0xff4dfcff  status=proposed  -- colors.xml cyan_bright_glow ARGB of 9.00 (game data copy)
 const playeractivity_scan  0xffb300b3  status=proposed  -- colors.xml magenta_dark_glow ARGB of 9.00 (game data copy)
@@ -1194,7 +1191,6 @@ pin connection_type  0x8d3f60  len=0xa6  status=proposed  -- maps a control posi
 const connection_type_none  0xa  status=proposed  -- connection type 'none' from 8d3f60
 
 class control_position_action
-function is_possible  0x35b400  pin=0  status=proposed  -- U::ControlPositionAction possible, vtable +8 (UICS_CONTROL_POSSIBLE); pinned, 0x49a bytes
 rva get_action_type_string  0x6a1a60  status=proposed  -- slot 4 of ControlPositionAction: returns the static string 0x2f53408, which GetCompSlotPlayerActions stores as the action's type (slot 3 gives its text); no .pdata entry
 const vtable_slots  0xe  status=proposed  -- the class's vtable has 14 slots (UICS_SHADOW_SLOTS copies 16)
 field position  0x1c  status=verified  -- the action's control position (UICS_ACTION_POSITION)
@@ -1554,7 +1550,6 @@ const row_floats  0x5  status=proposed  -- a radii row is five floats (row += 5)
 
 class fight_rule_manager
 pin create_owner  0x179279  len=0x3d  status=proposed  -- pin 0x3d bytes sha 0112b3a0455b647f...
-const create_owner_size  0x179285  status=proposed  -- comment only: CreateFightRule's owner write (the pin starts at 0x179279)
 global instance  0x6cf1878  status=verified  -- pointer to the world's fight rule manager
 
 class filter
@@ -1675,7 +1670,6 @@ const pending_change  0x40000  status=proposed  -- RMID_GFX_PENDING: a graphics 
 global pending_flags  0x6adfbc0  status=verified  -- RMID_GFX_FLAGS: g_GraphicsPendingFlags
 
 class hack_panel_action
-function execute  0x362b40  pin=0  status=proposed  -- its execute, vtable +0x10 (UICS_HACK_EXECUTE); pinned, 908 bytes
 function is_possible  0x3637c0  pin=0  status=proposed  -- its possible test (comment only)
 global vtable  0x2b45600  status=verified  -- U::HackPanelAction vtable (UICS_CLASS_HACK)
 
@@ -1699,7 +1693,6 @@ function holomap_construct  0xe186c0  status=proposed  -- pin of a routed body (
 function holomap_construct_second  0xe189d0  status=proposed  -- pin of a routed body (rid_local_bodies)
 function holomap_from_id  0x1beb30  pin=0  status=proposed  -- holomap ID -> U::HoloMap (class 0x3a) or NULL (UICONS_HOLOMAP_OF); pinned, 0x4f bytes
 function add_holo_map  0x22c270  pin=0  status=proposed  -- AddHoloMap: the map scene hung into the player's room (comment only)
-function holomap_move  0xe18f30  pin=0  status=proposed  -- HoloMap vfunc674 (atlas: uif_holomap_move); checked as a slot target, not pinned
 function holomap_cursor  0xe1c840  pin=0  status=proposed  -- the cursor the pan reads (comment only)
 function holomap_pan_from_cursor  0xe1d030  pin=0  status=proposed  -- the pan from the cursor against the grab point (comment only)
 function holomap_keys_and_zoom  0xe1d810  pin=0  status=proposed  -- the map keys and the zoom target (comment only)
@@ -2006,9 +1999,6 @@ site frame_tick_call_12ae9d2  0x12ae9d2  kind=call  target=0xfa2d70  status=prop
 class matrix
 function set_rotation_yaw_pitch_roll  0x34bff0  pin=0  status=verified  -- Math::Matrix_SetRotationYawPitchRoll (rcx bank, xmm1..3 yaw pitch roll; rows +0x10..+0x3f)
 
-class message_details
-field layout  0x0  status=proposed  -- GetMessageDetails3's out struct: poi, component, type, connection, flags[8] (uics_message_details)
-
 class message_manager
 function on_ship_entered  0xad8610  status=proposed  -- pin of a routed body (rid_local_bodies)
 function on_player_target  0xad96d0  status=proposed  -- pin of a routed body (rid_local_bodies)
@@ -2098,7 +2088,6 @@ const length  0x10  status=proposed  -- MSVC std::string: length +16, capacity +
 
 class multi_action_container
 function perform  0x350d60  pin=0  status=proposed  -- perform(index) of U::MultiActionContainer (UICS_MULTI_PERFORM); hooked through the replay table
-field actions_end  0x18  status=verified  -- end of the actions vector
 
 class music
 const mode_keep_pick_first  0x4  status=proposed  -- modes 4 and 5 keep the last pick without a check
@@ -2344,7 +2333,6 @@ function walkable_stand_up_connection  0x771430  status=proposed  -- pin 0x8a by
 function trigger_animation_event  0x73a9e0  pin=0  status=proposed  -- comment only: TriggerAnimationEvent to the room (4 activate, 0x23 deactivate)
 function on_airlock_cycled  0x773340  pin=0  status=proposed  -- the room's handler of U::AirlockCycledEvent (U::Room slot 536) (comment only)
 const attention_player_room  0xb  status=proposed  -- the attention level X4 gives the player's own room
-const class_walkable_room  0x54  status=proposed  -- class ID: walkable room
 slot accepts_teleport  627  status=verified  -- byte offset 0x1398 (slot 627): the room's answer, 0 = refuse
 site compute_attention_universe_load_site  0x76e572  in=compute_attention  kind=load  modrm=0x05  target=0x3d198f8  status=proposed  -- view_points' rewritten g_Universe load in the room compute (comment only)
 const attention_notifier_call_site  0x76e6da  status=proposed  -- inside the room's notifier 0x76e6a0 (comment only)
@@ -2356,21 +2344,8 @@ field locator_type_descriptor  0xc  status=proposed  -- MSVC locator: type descr
 field locator_hierarchy  0x10  status=proposed  -- MSVC locator: class hierarchy RVA
 field locator_self  0x14  status=proposed  -- MSVC locator: its own RVA
 
-class rule
-field owner  0x0  status=proposed  -- comment: a rule's +0 is its owner faction
-
 class rule_manager
-field id_counter  0x0  status=proposed  -- comment: +0 the ID counter (int32), ++ on create
 field tree_header  0x10  status=proposed  -- the rule tree's header (end sentinel)
-field tree_root  0x18  status=proposed  -- the tree's root
-field tree_leftmost  0x30  status=proposed  -- the leftmost node
-field rule_count  0x38  status=proposed  -- number of rules
-
-class rule_tree_node
-field left  0x8  status=proposed  -- node left (+0 parent)
-field right  0x10  status=proposed  -- node right
-field id  0x20  status=proposed  -- node key: the rule ID (int32)
-field rule  0x28  status=proposed  -- node value: the rule (rule +0 = its owner faction)
 
 class runtime_id_map
 field lock  0x10  status=proposed  -- CRITICAL_SECTION of X4's runtime ID map
@@ -2455,7 +2430,6 @@ class set_build_plot_action
 site exact_reciprocal_window_c2c76e_site  0xc2c76e  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in Scripts::SetBuildPlotAction::Execute +0x12e
 
 class set_cockpit_tint_action
-function execute  0xc08b80  pin=0  status=verified  -- Scripts::SetCockpitTintAction::Execute
 global vtable  0x2c0b5e0  status=verified  -- vtable of Scripts::SetCockpitTintAction
 
 class set_require_final_position_order
@@ -2495,10 +2469,13 @@ class shared
 rva stub_return_zero  0xb3d60  status=proposed  -- 3-byte shared stub at AIOrder vtable slot 1
 
 class shot_camera
+function release  0x10d5f00  status=proposed  -- ShotCamera's release (a Cutscenes::ShotCamera member called from Cutscenes::Shot slot 2 0x10e4fd0): frees the overlay camera (+0x18) and the second camera (+0x48), clears the target ID (+0x20) and calls SetAttention(target, 1); pinned whole (0x85 bytes)
 function update  0x10d7f60  pin=0x3ba  status=proposed  -- pin of ShotCamera::vfunc2 up to its SetAttention
 field overlay_camera  0x18  status=verified  -- a shot's U::OverlayCamera (MFS_SHOT_CAMERA)
+field target_id  0x20  status=verified  -- the target component's runtime ID: 0x1102ae0 resolves it; the release 0x10d5f00 clears it
 field environment_camera  0x48  status=verified  -- a shot's U::EnvironmentCamera (MFS_SHOT_ENVIRONMENT)
 field playback  0x50  status=verified  -- a shot's Cutscenes::Shot (MFS_SHOT_PLAYBACK)
+site release_set_attention_return  0x10d5f5b  in=release  status=proposed  -- return address of the release's SetAttention(target, 1) call in ShotCamera's release 0x10d5f00
 site update_set_attention_return  0x10d831a  in=update  status=proposed  -- return address of a camera shot's SetAttention after it made its camera; the shot in r14 (VCAM_SITE_SHOT)
 const update_site  0x10d8bc6  status=proposed  -- a cutscene shot's own update, inside ShotCamera slot 2 (comment only)
 
@@ -2952,9 +2929,10 @@ field end  0x8  status=verified  -- a std::vector's end pointer (+8; begin at +0
 class venture_platform
 global vtable  0x2b53918  status=verified  -- vtable of U::VenturePlatform
 
-class view_cache
-field local_pose  0x28  status=proposed  -- a view cache bank entry: pointer to the published local PosRot, NULL = identity
-const block_size  0x70  status=proposed  -- comment only: bytes of a published pose block (code uses RDISP_BLOCK_BYTES)
+class view_entry_vector
+const inline_capacity  0x8  status=proposed  -- a vector whose capacity is 8 holds its entries inline; else +0 points at them (push 0xa69820)
+const entry_size  0x50  status=proposed  -- bytes of one entry: key, pad, translation, three rotation rows (8 inline entries fill +0..+0x280)
+field capacity  0x280  status=proposed  -- the vector's capacity: 8 while the entries are inline, else the heap block's; the push 0xa69820 compares it with the count
 
 class voice
 function stop  0x14ef7b0  pin=0  status=proposed  -- stops a voice with its emitter (voice, emitter, flag, flag); pinned 0x176

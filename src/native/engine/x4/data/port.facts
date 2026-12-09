@@ -239,3 +239,102 @@ rva nav_octree_lookup_without_trigger_parts_call_cache_get_return  0x75b0e0  sta
 
 class zone
 site static_teardown_call_pending_body_pass  0x842030  kind=call  target=0x83e960  status=audited  -- name audit (blind slots S-44): the call of 0x83e960 (a pass over pending physics bodies, among other work) inside the static teardown 0x841b70
+
+# Wave 2 (determinism/attention view neighbours, determinism/scripts/npc family; x4facts2's sheets).
+class cutscene_manager
+field second_cutscene_list  0x50  status=proposed  -- a second list head the frame update 0x10f1930 hands to the same list pass 0x10f1a50 as the list at +0x30; how the two lists differ is not shown
+
+class script_event_handler
+field event_first_value_type  0x20  status=proposed  -- the type tag (4 bytes) of the first value of the handler's event record (id at +0x18, 16-byte values at +0x20, +0x30, +0x40, +0x50): OnObjectSignalled 0xcb7590 sets it to 10 or 0
+field event_second_value_type  0x30  status=proposed  -- the type tag of the second value of the handler's event record (OnObjectSignalled 0xcb7590 stores string values there)
+
+# The camera view banks' small vector (x4facts2's re-check of camera_anchor): one vector type, used at bank +0x10.
+class view_entry_vector -- X4's small vector of 0x50-byte view entries: 8 inline entries (+0..+0x27f) or a heap pointer at +0
+field count  0x290  status=proposed  -- the number of entries: the push 0xa69820 appends at this index and increments it
+
+# Players/factions (ui_faction; x4facts2b's sheet): the rule managers' lister, typed manager fields, the player setters.
+class rule_manager
+function list_owned_rule_ids  0x371280  pin=0  status=proposed  -- lists the IDs of the rules a faction owns: an in-order walk of the manager's rule tree (+0x30 leftmost, +0x38 count), reading each node's rule (+0x28) and its owner (+0); used by GetAllBlacklists 0x1808d0 and the fight-rule lister
+pin list_owned_rule_ids_whole  0x371280  len=0xef  in=list_owned_rule_ids  status=proposed  -- the whole lister 0x371280 over its .pdata chunks (0xee bytes) plus the one int3 pad byte after it
+field id_counter  0x0  type=i32  status=proposed  -- the last rule ID given out: the create functions increment it and use the result as the new rule's ID
+field tree_root  0x18  type=address  status=proposed  -- the rule tree's root node (an x4_tree_node; the header at +0x10 is laid out like one)
+field tree_leftmost  0x30  type=address  status=proposed  -- the rule tree's leftmost node, where the in-order walk starts
+field rule_count  0x38  type=u64  status=proposed  -- the number of rules in the tree
+
+class trade_rule_manager
+function list_owned_rule_ids  0x807670  pin=0  status=proposed  -- the trade rule manager's own lister of the IDs of the rules a faction owns
+pin list_owned_rule_ids_to_ret  0x807670  len=0xe9  in=list_owned_rule_ids  status=proposed  -- the lister 0x807670 from its start up to and including the ret at 0x807758 (the no-return call after it is left out)
+
+class rule
+field owner  0x0  type=address  status=proposed  -- the faction that owns the rule; the same +0 in a blacklist (0x78 bytes), a fight rule (0x70) and a trade rule (0x50)
+
+class player
+field global_loadout_level  0x8a6a8  type=f32  status=verified  -- setting: the player's global loadout level (a float)
+
+# Presentation/ui (ui_frames, map_fresh, mode_tint; x4facts2b's sheets): pins the C takes, a typed count.
+class ui
+pin is_fullscreen_menu_displayed  0x8cd710  len=0x6a  status=proposed  -- is any full-screen menu displayed: walks the menus' global tree (the export IsFullscreenMenuDisplayed jumps here; no .pdata of its own, so the pin is the one fact): 0x6a bytes
+
+class set_cockpit_tint_action
+function execute  0xc08b80  pin=0x444  status=verified  -- Scripts::SetCockpitTintAction::Execute; the pin covers 0x444 of its 0x450 bytes
+
+class colour_map
+function apply_colour_blind  0x1238c20  pin=0  status=proposed  -- (colour map, &argb): the colour-blind transform in place
+pin apply_colour_blind_whole  0x1238c20  len=0x2bc  in=apply_colour_blind  status=proposed  -- the whole of apply_colour_blind 0x1238c20 over its .pdata chunks: 0x2bc bytes
+
+class universe
+field camera_count  0x3c0  type=u64  status=proposed  -- the number of cameras in the universe's camera list (+0x2c0, eight bytes each)
+
+class holo_map
+function move  0xe18f30  status=proposed  -- HoloMap::Move (slot 674 of the component vtable); pinned whole (0x23f bytes)
+
+class camera
+function refill_view_bank  0x9799f0  status=proposed  -- the camera view-bank refill: fills a camera's view bank, an entry per ancestor (GetOffset relative to each); pinned whole (0x2e6 bytes)
+
+# Presentation/ui/menus (ui_compslot; rp-n3's worklist): the pins the C takes, the message details, the containers.
+class ui_message
+pin by_id  0xad6ec0  len=0xa8  status=proposed  -- the UI message of an id (no .pdata start of its own, so the pin is the one fact): 0xa8 bytes
+
+class lua
+function get_message_details3  0xb03b70  status=proposed  -- GetMessageDetails3(out, id): fills a message_details; pinned whole (0x58 bytes)
+function get_control_panel_info  0x18ad60  pin=0  status=proposed  -- GetControlPanelInfo(out, slot): fills a control_panel_info
+pin get_control_panel_info_whole  0x18ad60  len=0x4d2  in=get_control_panel_info  status=proposed  -- the whole of GetControlPanelInfo 0x18ad60 over its .pdata chunks: 0x4d2 bytes
+
+class control_position_action
+function is_possible  0x35b400  pin=0  status=proposed  -- U::ControlPositionAction's is-possible (slot 1, vtable +8)
+pin is_possible_whole  0x35b400  len=0x49a  in=is_possible  status=proposed  -- the whole of is_possible 0x35b400 over its .pdata chunks: 0x49a bytes
+
+class hack_panel_action
+function execute  0x362b40  pin=0x38c  status=proposed  -- U::HackPanelAction's execute (slot 2, vtable +0x10); the pin covers 0x38c of its 0x38d bytes
+
+class message_details -- GetMessageDetails3's out record (the Lua FFI's message details)
+field poi_id  0x0  type=u64  status=proposed  -- the point of interest's ID
+field component_id  0x8  type=u64  status=proposed  -- the message's component ID
+field type  0x10  type=address  status=proposed  -- the message type string
+field connection  0x18  type=address  status=proposed  -- the connection name string
+field flags  0x20  status=proposed  -- eight flag bytes
+const size  0x28  status=proposed  -- bytes of the record
+
+class single_action_container
+field action  0x10  type=address  status=proposed  -- the container's one action (an action object: +0 its vtable)
+
+class multi_action_container
+field actions_begin  0x10  type=address  status=proposed  -- the begin of the container's vector of action pointers
+field actions_end  0x18  type=address  status=proposed  -- the end of that vector
+
+class first_person_action
+field inner_action  0x8  type=address  status=proposed  -- the action the first-person action wraps (a CommAction in the C's use)
+
+# Wave 2, second facts owner (players/on_foot/pilot_foot_body; x4facts2c's sheet): the kill guard's call site with
+# the bytes the C checks, the player's control-position seating (its filter load and its connect call), and the
+# room handler's slot on U::Entity (the inventory held an address as the slot number).
+class component
+site kill_recursive_call_spare_on_kill  0x3e525b  in=kill_recursive  kind=call_through  bytes=ff900814000084c0  status=proposed  -- KillRecursive's first call: call [rax+0x1408] (spare_on_kill, slot 641), then test al,al; a true answer returns before any kill
+
+class player
+site enter_control_position_load_player_slot_filter  0x71673b  in=enter_control_position  kind=other  bytes=488d15  target=connection_filter.player_slot  status=proposed  -- lea rdx,[rip+d32] of the player-slot filter 0x2f60e70 (7 bytes), connect_by_filter's second argument
+site enter_control_position_call_connect_by_filter  0x716745  in=enter_control_position  kind=call  target=component.connect_by_filter  status=proposed  -- call rel32 connect_by_filter 0x3d8420 (player, filter, control position, 0)
+rva enter_control_position_call_connect_by_filter_return  0x71674a  status=proposed  -- return address of that call (the control mode store at 0x71674d follows)
+
+class entity
+slot transport_to_room_at_offset  24  status=proposed  -- transport_to_room_at_offset (slot 24 of U::Entity): U::Player's vtable 0x2b329a8 keeps it (its entry 0x2b32a68 holds 0x55d2a0)
