@@ -2,6 +2,7 @@
  * Turn on: native_gate_join_passes_admit, a join default: on in every play session with joinable slots.
  * Module: session/join/join_passes.h. History: docs/native/history/join_passes.md */
 
+#ifndef X4MP_RUST_JOIN_PASSES /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming and status ---- */
 
 static int lua_join_passes_admit(lua_State *L) {
@@ -19,3 +20,9 @@ static int lua_join_passes_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "session/join/join_passes/rust_check.h"
+#endif
+#else
+#include "session/join/join_passes/rust_lua.h"
+#endif

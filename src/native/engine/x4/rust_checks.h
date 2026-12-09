@@ -1663,6 +1663,83 @@ int64_t x4uxp_const_UX_QUEUE(void);
 int64_t x4uxp_const_UX_OFF(void);
 int64_t x4uxp_const_UX_OBSERVE(void);
 int64_t x4uxp_const_UX_BLOCK(void);
+int64_t x4peer_const_PEER_VERSION(void);
+int64_t x4peer_const_PEER_RING(void);
+int64_t x4peer_const_PEER_STOP_MISMATCH(void);
+int64_t x4peer_const_PEER_STOP_EQUIVOCATION(void);
+int64_t x4peer_const_PEER_DATAGRAM_MAX(void);
+int64_t x4peer_const_PEER_SIGNATURE_HEX_MAX(void);
+int64_t x4peer_const_PEER_HELLO_MS(void);
+int64_t x4peer_const_PEER_OFF(void);
+int64_t x4peer_const_PEER_HELLO(void);
+int64_t x4peer_const_PEER_ACTIVE(void);
+int64_t x4peer_const_PEER_REFUSED(void);
+int64_t x4peer_const_PEER_FAILED(void);
+int64_t x4peer_const_LOOKAHEAD_STOP_CONFLICT(void);
+uint64_t x4peer_layout_peer_entry(uint32_t index);
+uint64_t x4peer_layout_wc_key(uint32_t index);
+uint64_t x4peer_layout_sockaddr_in(uint32_t index);
+int64_t x4ad_const_ADAPT_ENTRIES(void);
+int64_t x4ad_const_ADAPT_EPOCH_MAX(void);
+int64_t x4ad_const_ADAPT_LOOK(void);
+int64_t x4ad_const_ADAPT_STOP_PLAN(void);
+int64_t x4ad_const_ADAPT_STOP_SOURCE(void);
+int64_t x4ad_const_ADAPT_STOP_QUIET(void);
+int64_t x4ad_const_ADAPT_STOP_DROPPED(void);
+int64_t x4ad_const_ADAPT_STOP_PILOT(void);
+int64_t x4ad_const_ADAPT_PILOT_MAX(void);
+int64_t x4ad_const_ADAPT_STOP_FORWARD(void);
+int64_t x4ad_const_ADAPT_STOP_FORWARD_TWICE(void);
+int64_t x4ad_const_ADAPT_FWD_RING(void);
+int64_t x4ad_const_LOOKAHEAD_RING(void);
+int64_t x4ad_const_LOOKAHEAD_STOP_AHEAD(void);
+int64_t x4ad_const_LOOKAHEAD_STOP_CONFLICT(void);
+int64_t x4ad_const_LOOKAHEAD_RESEND_MS(void);
+int64_t x4ad_const_TRATE_STOP_REASON(void);
+uint64_t x4ad_layout_adapt_entry(uint32_t index);
+uint64_t x4ad_layout_adapt_permit(uint32_t index);
+uint64_t x4ad_layout_trate_entry(uint32_t index);
+int64_t x4nat_const_NAT_PEERS_MAX(void);
+int64_t x4nat_const_NAT_CANDIDATES_MAX(void);
+int64_t x4nat_const_NAT_REQUEST_MIN(void);
+int64_t x4nat_const_NAT_DATAGRAM_MAX(void);
+int64_t x4nat_const_NAT_FIELDS_MAX(void);
+int64_t x4nat_const_NAT_NONCES(void);
+int64_t x4nat_const_NAT_SEEN(void);
+int64_t x4nat_const_NAT_VALID(void);
+uint64_t x4nat_layout_nat_addr(uint32_t index);
+uint64_t x4nat_layout_nat_config(uint32_t index);
+uint64_t x4nat_layout_nat_candidate(uint32_t index);
+uint64_t x4nat_layout_nat_peer(uint32_t index);
+uint64_t x4nat_layout_nat_core(uint32_t index);
+uint64_t x4nat_layout_nat_msg(uint32_t index);
+uint64_t x4nat_layout_nat_fields(uint32_t index);
+int64_t x4jpc_const_PJOIN_PCTL_WORDS(void);
+int64_t x4jbd_const_JOIN_BODY_RECORD(void);
+int64_t x4jbd_const_JOIN_BODY_MOTION_BYTES(void);
+uint64_t x4jbd_layout_join_body_rec(uint32_t index);
+int64_t x4jps_const_MT_SYNC(void);
+int64_t x4jps_const_MT_TIMEOUT_MS(void);
+int64_t x4jps_const_MT_READY(void);
+int64_t x4jps_const_MT_TASK_LOCK(void);
+int64_t x4jps_const_MT_REGION_READY(void);
+int64_t x4jps_const_MT_REGION_LOCK(void);
+int64_t x4jsr_const_JOIN_SREF_ROT(void);
+int64_t x4jsr_const_JOIN_SREF_POS(void);
+int64_t x4jsr_const_JOIN_SREF_CAP(void);
+int64_t x4jsr_const_JOIN_SREF_AHEAD(void);
+uint64_t x4jsr_layout_join_sref_rec(uint32_t index);
+int64_t x4gzd_const_GZD_WINDOW(void);
+int64_t x4gzd_const_GZD_HASH_BITS(void);
+int64_t x4gzd_const_GZD_CHAIN(void);
+int64_t x4gzd_const_GZD_NICE(void);
+int64_t x4gzd_const_GZD_LAZY(void);
+int64_t x4gzd_const_GZD_GOOD(void);
+int64_t x4gzd_const_GZD_MIN(void);
+int64_t x4gzd_const_GZD_MAX(void);
+int64_t x4gzd_const_GZD_BLOCK_SYMS(void);
+int64_t x4gzd_const_GZD_THREADS_MAX(void);
+uint64_t x4gzd_layout_gzd_out(uint32_t index);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
     if (x4view_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
@@ -15657,6 +15734,1071 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4uxp_const_UX_BLOCK() != X4_RUST_CONST_BITS(UX_BLOCK)) {
         printf("rust shells: presentation/ui/replay/ui_exports: UX_BLOCK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_const_PEER_VERSION() != X4_RUST_CONST_BITS(PEER_VERSION)) {
+        printf("rust shells: core/net/peer: PEER_VERSION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_const_PEER_RING() != X4_RUST_CONST_BITS(PEER_RING)) {
+        printf("rust shells: core/net/peer: PEER_RING differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_const_PEER_STOP_MISMATCH() != X4_RUST_CONST_BITS(PEER_STOP_MISMATCH)) {
+        printf("rust shells: core/net/peer: PEER_STOP_MISMATCH differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_const_PEER_STOP_EQUIVOCATION() != X4_RUST_CONST_BITS(PEER_STOP_EQUIVOCATION)) {
+        printf("rust shells: core/net/peer: PEER_STOP_EQUIVOCATION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_const_PEER_DATAGRAM_MAX() != X4_RUST_CONST_BITS(PEER_DATAGRAM_MAX)) {
+        printf("rust shells: core/net/peer: PEER_DATAGRAM_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_const_PEER_SIGNATURE_HEX_MAX() != X4_RUST_CONST_BITS(PEER_SIGNATURE_HEX_MAX)) {
+        printf("rust shells: core/net/peer: PEER_SIGNATURE_HEX_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_const_PEER_HELLO_MS() != X4_RUST_CONST_BITS(PEER_HELLO_MS)) {
+        printf("rust shells: core/net/peer: PEER_HELLO_MS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_const_PEER_OFF() != X4_RUST_CONST_BITS(PEER_OFF)) {
+        printf("rust shells: core/net/peer: PEER_OFF differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_const_PEER_HELLO() != X4_RUST_CONST_BITS(PEER_HELLO)) {
+        printf("rust shells: core/net/peer: PEER_HELLO differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_const_PEER_ACTIVE() != X4_RUST_CONST_BITS(PEER_ACTIVE)) {
+        printf("rust shells: core/net/peer: PEER_ACTIVE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_const_PEER_REFUSED() != X4_RUST_CONST_BITS(PEER_REFUSED)) {
+        printf("rust shells: core/net/peer: PEER_REFUSED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_const_PEER_FAILED() != X4_RUST_CONST_BITS(PEER_FAILED)) {
+        printf("rust shells: core/net/peer: PEER_FAILED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_const_LOOKAHEAD_STOP_CONFLICT() != X4_RUST_CONST_BITS(LOOKAHEAD_STOP_CONFLICT)) {
+        printf("rust shells: core/net/peer: LOOKAHEAD_STOP_CONFLICT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_layout_peer_entry(0u) != (uint64_t)(sizeof(peer_entry))) {
+        printf("rust shells: core/net/peer: peer_entry: sizeof(peer_entry) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_layout_peer_entry(1u) != (uint64_t)(offsetof(peer_entry, tick))) {
+        printf("rust shells: core/net/peer: peer_entry: offsetof(peer_entry, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_layout_peer_entry(2u) != (uint64_t)(offsetof(peer_entry, used))) {
+        printf("rust shells: core/net/peer: peer_entry: offsetof(peer_entry, used) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_layout_peer_entry(3u) != (uint64_t)(offsetof(peer_entry, have))) {
+        printf("rust shells: core/net/peer: peer_entry: offsetof(peer_entry, have) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_layout_peer_entry(4u) != (uint64_t)(offsetof(peer_entry, final))) {
+        printf("rust shells: core/net/peer: peer_entry: offsetof(peer_entry, final) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_layout_peer_entry(5u) != (uint64_t)(offsetof(peer_entry, ran))) {
+        printf("rust shells: core/net/peer: peer_entry: offsetof(peer_entry, ran) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_layout_peer_entry(6u) != (uint64_t)(offsetof(peer_entry, complete_us))) {
+        printf("rust shells: core/net/peer: peer_entry: offsetof(peer_entry, complete_us) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_layout_peer_entry(7u) != (uint64_t)(offsetof(peer_entry, permit_us))) {
+        printf("rust shells: core/net/peer: peer_entry: offsetof(peer_entry, permit_us) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_layout_peer_entry(8u) != (uint64_t)(offsetof(peer_entry, blobs))) {
+        printf("rust shells: core/net/peer: peer_entry: offsetof(peer_entry, blobs) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_layout_wc_key(0u) != (uint64_t)(sizeof(wc_key))) {
+        printf("rust shells: core/net/peer: wc_key: sizeof(wc_key) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_layout_wc_key(1u) != (uint64_t)(offsetof(wc_key, base))) {
+        printf("rust shells: core/net/peer: wc_key: offsetof(wc_key, base) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_layout_wc_key(2u) != (uint64_t)(offsetof(wc_key, channel))) {
+        printf("rust shells: core/net/peer: wc_key: offsetof(wc_key, channel) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_layout_wc_key(3u) != (uint64_t)(offsetof(wc_key, sender))) {
+        printf("rust shells: core/net/peer: wc_key: offsetof(wc_key, sender) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_layout_wc_key(4u) != (uint64_t)(offsetof(wc_key, receiver))) {
+        printf("rust shells: core/net/peer: wc_key: offsetof(wc_key, receiver) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_layout_wc_key(5u) != (uint64_t)(offsetof(wc_key, generation))) {
+        printf("rust shells: core/net/peer: wc_key: offsetof(wc_key, generation) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_layout_wc_key(6u) != (uint64_t)(offsetof(wc_key, epoch_shift))) {
+        printf("rust shells: core/net/peer: wc_key: offsetof(wc_key, epoch_shift) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_layout_sockaddr_in(0u) != (uint64_t)(sizeof(struct sockaddr_in))) {
+        printf("rust shells: core/net/peer: struct sockaddr_in: sizeof(struct sockaddr_in) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_layout_sockaddr_in(1u) != (uint64_t)(offsetof(struct sockaddr_in, sin_family))) {
+        printf("rust shells: core/net/peer: struct sockaddr_in: offsetof(struct sockaddr_in, sin_family) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_layout_sockaddr_in(2u) != (uint64_t)(offsetof(struct sockaddr_in, sin_port))) {
+        printf("rust shells: core/net/peer: struct sockaddr_in: offsetof(struct sockaddr_in, sin_port) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_layout_sockaddr_in(3u) != (uint64_t)(offsetof(struct sockaddr_in, sin_addr))) {
+        printf("rust shells: core/net/peer: struct sockaddr_in: offsetof(struct sockaddr_in, sin_addr) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4peer_layout_sockaddr_in(4u) != (uint64_t)(offsetof(struct sockaddr_in, sin_zero))) {
+        printf("rust shells: core/net/peer: struct sockaddr_in: offsetof(struct sockaddr_in, sin_zero) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_const_ADAPT_ENTRIES() != X4_RUST_CONST_BITS(ADAPT_ENTRIES)) {
+        printf("rust shells: core/net/adaptive: ADAPT_ENTRIES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_const_ADAPT_EPOCH_MAX() != X4_RUST_CONST_BITS(ADAPT_EPOCH_MAX)) {
+        printf("rust shells: core/net/adaptive: ADAPT_EPOCH_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_const_ADAPT_LOOK() != X4_RUST_CONST_BITS(ADAPT_LOOK)) {
+        printf("rust shells: core/net/adaptive: ADAPT_LOOK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_const_ADAPT_STOP_PLAN() != X4_RUST_CONST_BITS(ADAPT_STOP_PLAN)) {
+        printf("rust shells: core/net/adaptive: ADAPT_STOP_PLAN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_const_ADAPT_STOP_SOURCE() != X4_RUST_CONST_BITS(ADAPT_STOP_SOURCE)) {
+        printf("rust shells: core/net/adaptive: ADAPT_STOP_SOURCE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_const_ADAPT_STOP_QUIET() != X4_RUST_CONST_BITS(ADAPT_STOP_QUIET)) {
+        printf("rust shells: core/net/adaptive: ADAPT_STOP_QUIET differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_const_ADAPT_STOP_DROPPED() != X4_RUST_CONST_BITS(ADAPT_STOP_DROPPED)) {
+        printf("rust shells: core/net/adaptive: ADAPT_STOP_DROPPED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_const_ADAPT_STOP_PILOT() != X4_RUST_CONST_BITS(ADAPT_STOP_PILOT)) {
+        printf("rust shells: core/net/adaptive: ADAPT_STOP_PILOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_const_ADAPT_PILOT_MAX() != X4_RUST_CONST_BITS(ADAPT_PILOT_MAX)) {
+        printf("rust shells: core/net/adaptive: ADAPT_PILOT_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_const_ADAPT_STOP_FORWARD() != X4_RUST_CONST_BITS(ADAPT_STOP_FORWARD)) {
+        printf("rust shells: core/net/adaptive: ADAPT_STOP_FORWARD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_const_ADAPT_STOP_FORWARD_TWICE() != X4_RUST_CONST_BITS(ADAPT_STOP_FORWARD_TWICE)) {
+        printf("rust shells: core/net/adaptive: ADAPT_STOP_FORWARD_TWICE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_const_ADAPT_FWD_RING() != X4_RUST_CONST_BITS(ADAPT_FWD_RING)) {
+        printf("rust shells: core/net/adaptive: ADAPT_FWD_RING differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_const_LOOKAHEAD_RING() != X4_RUST_CONST_BITS(LOOKAHEAD_RING)) {
+        printf("rust shells: core/net/adaptive: LOOKAHEAD_RING differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_const_LOOKAHEAD_STOP_AHEAD() != X4_RUST_CONST_BITS(LOOKAHEAD_STOP_AHEAD)) {
+        printf("rust shells: core/net/adaptive: LOOKAHEAD_STOP_AHEAD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_const_LOOKAHEAD_STOP_CONFLICT() != X4_RUST_CONST_BITS(LOOKAHEAD_STOP_CONFLICT)) {
+        printf("rust shells: core/net/adaptive: LOOKAHEAD_STOP_CONFLICT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_const_LOOKAHEAD_RESEND_MS() != X4_RUST_CONST_BITS(LOOKAHEAD_RESEND_MS)) {
+        printf("rust shells: core/net/adaptive: LOOKAHEAD_RESEND_MS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_const_TRATE_STOP_REASON() != X4_RUST_CONST_BITS(TRATE_STOP_REASON)) {
+        printf("rust shells: core/net/adaptive: TRATE_STOP_REASON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_layout_adapt_entry(0u) != (uint64_t)(sizeof(adapt_entry))) {
+        printf("rust shells: core/net/adaptive: adapt_entry: sizeof(adapt_entry) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_layout_adapt_entry(1u) != (uint64_t)(offsetof(adapt_entry, start))) {
+        printf("rust shells: core/net/adaptive: adapt_entry: offsetof(adapt_entry, start) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_layout_adapt_entry(2u) != (uint64_t)(offsetof(adapt_entry, lag))) {
+        printf("rust shells: core/net/adaptive: adapt_entry: offsetof(adapt_entry, lag) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_layout_adapt_entry(3u) != (uint64_t)(offsetof(adapt_entry, pilot))) {
+        printf("rust shells: core/net/adaptive: adapt_entry: offsetof(adapt_entry, pilot) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_layout_adapt_permit(0u) != (uint64_t)(sizeof(adapt_permit))) {
+        printf("rust shells: core/net/adaptive: adapt_permit: sizeof(adapt_permit) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_layout_adapt_permit(1u) != (uint64_t)(offsetof(adapt_permit, tick))) {
+        printf("rust shells: core/net/adaptive: adapt_permit: offsetof(adapt_permit, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_layout_adapt_permit(2u) != (uint64_t)(offsetof(adapt_permit, source))) {
+        printf("rust shells: core/net/adaptive: adapt_permit: offsetof(adapt_permit, source) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_layout_adapt_permit(3u) != (uint64_t)(offsetof(adapt_permit, used))) {
+        printf("rust shells: core/net/adaptive: adapt_permit: offsetof(adapt_permit, used) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_layout_adapt_permit(4u) != (uint64_t)(offsetof(adapt_permit, gap))) {
+        printf("rust shells: core/net/adaptive: adapt_permit: offsetof(adapt_permit, gap) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_layout_adapt_permit(5u) != (uint64_t)(offsetof(adapt_permit, epoch))) {
+        printf("rust shells: core/net/adaptive: adapt_permit: offsetof(adapt_permit, epoch) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_layout_adapt_permit(6u) != (uint64_t)(offsetof(adapt_permit, mask))) {
+        printf("rust shells: core/net/adaptive: adapt_permit: offsetof(adapt_permit, mask) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_layout_adapt_permit(7u) != (uint64_t)(offsetof(adapt_permit, entry))) {
+        printf("rust shells: core/net/adaptive: adapt_permit: offsetof(adapt_permit, entry) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_layout_adapt_permit(8u) != (uint64_t)(offsetof(adapt_permit, blobs))) {
+        printf("rust shells: core/net/adaptive: adapt_permit: offsetof(adapt_permit, blobs) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_layout_trate_entry(0u) != (uint64_t)(sizeof(trate_entry))) {
+        printf("rust shells: core/net/adaptive: trate_entry: sizeof(trate_entry) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_layout_trate_entry(1u) != (uint64_t)(offsetof(trate_entry, epoch))) {
+        printf("rust shells: core/net/adaptive: trate_entry: offsetof(trate_entry, epoch) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_layout_trate_entry(2u) != (uint64_t)(offsetof(trate_entry, start))) {
+        printf("rust shells: core/net/adaptive: trate_entry: offsetof(trate_entry, start) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ad_layout_trate_entry(3u) != (uint64_t)(offsetof(trate_entry, hz))) {
+        printf("rust shells: core/net/adaptive: trate_entry: offsetof(trate_entry, hz) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_const_NAT_PEERS_MAX() != X4_RUST_CONST_BITS(NAT_PEERS_MAX)) {
+        printf("rust shells: core/net/nat: NAT_PEERS_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_const_NAT_CANDIDATES_MAX() != X4_RUST_CONST_BITS(NAT_CANDIDATES_MAX)) {
+        printf("rust shells: core/net/nat: NAT_CANDIDATES_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_const_NAT_REQUEST_MIN() != X4_RUST_CONST_BITS(NAT_REQUEST_MIN)) {
+        printf("rust shells: core/net/nat: NAT_REQUEST_MIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_const_NAT_DATAGRAM_MAX() != X4_RUST_CONST_BITS(NAT_DATAGRAM_MAX)) {
+        printf("rust shells: core/net/nat: NAT_DATAGRAM_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_const_NAT_FIELDS_MAX() != X4_RUST_CONST_BITS(NAT_FIELDS_MAX)) {
+        printf("rust shells: core/net/nat: NAT_FIELDS_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_const_NAT_NONCES() != X4_RUST_CONST_BITS(NAT_NONCES)) {
+        printf("rust shells: core/net/nat: NAT_NONCES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_const_NAT_SEEN() != X4_RUST_CONST_BITS(NAT_SEEN)) {
+        printf("rust shells: core/net/nat: NAT_SEEN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_const_NAT_VALID() != X4_RUST_CONST_BITS(NAT_VALID)) {
+        printf("rust shells: core/net/nat: NAT_VALID differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_addr(0u) != (uint64_t)(sizeof(nat_addr))) {
+        printf("rust shells: core/net/nat: nat_addr: sizeof(nat_addr) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_addr(1u) != (uint64_t)(offsetof(nat_addr, ip))) {
+        printf("rust shells: core/net/nat: nat_addr: offsetof(nat_addr, ip) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_addr(2u) != (uint64_t)(offsetof(nat_addr, port))) {
+        printf("rust shells: core/net/nat: nat_addr: offsetof(nat_addr, port) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_config(0u) != (uint64_t)(sizeof(nat_config))) {
+        printf("rust shells: core/net/nat: nat_config: sizeof(nat_config) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_config(1u) != (uint64_t)(offsetof(nat_config, slot))) {
+        printf("rust shells: core/net/nat: nat_config: offsetof(nat_config, slot) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_config(2u) != (uint64_t)(offsetof(nat_config, clients))) {
+        printf("rust shells: core/net/nat: nat_config: offsetof(nat_config, clients) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_config(3u) != (uint64_t)(offsetof(nat_config, token))) {
+        printf("rust shells: core/net/nat: nat_config: offsetof(nat_config, token) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_config(4u) != (uint64_t)(offsetof(nat_config, instance))) {
+        printf("rust shells: core/net/nat: nat_config: offsetof(nat_config, instance) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_config(5u) != (uint64_t)(offsetof(nat_config, server))) {
+        printf("rust shells: core/net/nat: nat_config: offsetof(nat_config, server) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_config(6u) != (uint64_t)(offsetof(nat_config, lan))) {
+        printf("rust shells: core/net/nat: nat_config: offsetof(nat_config, lan) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_config(7u) != (uint64_t)(offsetof(nat_config, mapped))) {
+        printf("rust shells: core/net/nat: nat_config: offsetof(nat_config, mapped) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_config(8u) != (uint64_t)(offsetof(nat_config, want))) {
+        printf("rust shells: core/net/nat: nat_config: offsetof(nat_config, want) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_config(9u) != (uint64_t)(offsetof(nat_config, share_lan))) {
+        printf("rust shells: core/net/nat: nat_config: offsetof(nat_config, share_lan) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_config(10u) != (uint64_t)(offsetof(nat_config, allow_loopback))) {
+        printf("rust shells: core/net/nat: nat_config: offsetof(nat_config, allow_loopback) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_config(11u) != (uint64_t)(offsetof(nat_config, hello_ms))) {
+        printf("rust shells: core/net/nat: nat_config: offsetof(nat_config, hello_ms) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_config(12u) != (uint64_t)(offsetof(nat_config, classify_ms))) {
+        printf("rust shells: core/net/nat: nat_config: offsetof(nat_config, classify_ms) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_config(13u) != (uint64_t)(offsetof(nat_config, ask_ms))) {
+        printf("rust shells: core/net/nat: nat_config: offsetof(nat_config, ask_ms) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_config(14u) != (uint64_t)(offsetof(nat_config, ask_timeout_ms))) {
+        printf("rust shells: core/net/nat: nat_config: offsetof(nat_config, ask_timeout_ms) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_config(15u) != (uint64_t)(offsetof(nat_config, probe_ms))) {
+        printf("rust shells: core/net/nat: nat_config: offsetof(nat_config, probe_ms) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_config(16u) != (uint64_t)(offsetof(nat_config, punch_ms))) {
+        printf("rust shells: core/net/nat: nat_config: offsetof(nat_config, punch_ms) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_config(17u) != (uint64_t)(offsetof(nat_config, upgrade_ms))) {
+        printf("rust shells: core/net/nat: nat_config: offsetof(nat_config, upgrade_ms) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_config(18u) != (uint64_t)(offsetof(nat_config, keepalive_ms))) {
+        printf("rust shells: core/net/nat: nat_config: offsetof(nat_config, keepalive_ms) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_config(19u) != (uint64_t)(offsetof(nat_config, keepalive_fast_ms))) {
+        printf("rust shells: core/net/nat: nat_config: offsetof(nat_config, keepalive_fast_ms) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_config(20u) != (uint64_t)(offsetof(nat_config, dead_ms))) {
+        printf("rust shells: core/net/nat: nat_config: offsetof(nat_config, dead_ms) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_config(21u) != (uint64_t)(offsetof(nat_config, retry_ms))) {
+        printf("rust shells: core/net/nat: nat_config: offsetof(nat_config, retry_ms) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_config(22u) != (uint64_t)(offsetof(nat_config, refresh_ms))) {
+        printf("rust shells: core/net/nat: nat_config: offsetof(nat_config, refresh_ms) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_config(23u) != (uint64_t)(offsetof(nat_config, attempts_max))) {
+        printf("rust shells: core/net/nat: nat_config: offsetof(nat_config, attempts_max) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_candidate(0u) != (uint64_t)(sizeof(nat_candidate))) {
+        printf("rust shells: core/net/nat: nat_candidate: sizeof(nat_candidate) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_candidate(1u) != (uint64_t)(offsetof(nat_candidate, addr))) {
+        printf("rust shells: core/net/nat: nat_candidate: offsetof(nat_candidate, addr) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_candidate(2u) != (uint64_t)(offsetof(nat_candidate, kind))) {
+        printf("rust shells: core/net/nat: nat_candidate: offsetof(nat_candidate, kind) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_candidate(3u) != (uint64_t)(offsetof(nat_candidate, confirmed))) {
+        printf("rust shells: core/net/nat: nat_candidate: offsetof(nat_candidate, confirmed) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(0u) != (uint64_t)(sizeof(nat_peer))) {
+        printf("rust shells: core/net/nat: nat_peer: sizeof(nat_peer) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(1u) != (uint64_t)(offsetof(nat_peer, state))) {
+        printf("rust shells: core/net/nat: nat_peer: offsetof(nat_peer, state) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(2u) != (uint64_t)(offsetof(nat_peer, attempts))) {
+        printf("rust shells: core/net/nat: nat_peer: offsetof(nat_peer, attempts) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(3u) != (uint64_t)(offsetof(nat_peer, mapping))) {
+        printf("rust shells: core/net/nat: nat_peer: offsetof(nat_peer, mapping) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(4u) != (uint64_t)(offsetof(nat_peer, filter))) {
+        printf("rust shells: core/net/nat: nat_peer: offsetof(nat_peer, filter) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(5u) != (uint64_t)(offsetof(nat_peer, ncand))) {
+        printf("rust shells: core/net/nat: nat_peer: offsetof(nat_peer, ncand) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(6u) != (uint64_t)(offsetof(nat_peer, nvalid))) {
+        printf("rust shells: core/net/nat: nat_peer: offsetof(nat_peer, nvalid) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(7u) != (uint64_t)(offsetof(nat_peer, decided))) {
+        printf("rust shells: core/net/nat: nat_peer: offsetof(nat_peer, decided) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(8u) != (uint64_t)(offsetof(nat_peer, keyed))) {
+        printf("rust shells: core/net/nat: nat_peer: offsetof(nat_peer, keyed) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(9u) != (uint64_t)(offsetof(nat_peer, selected))) {
+        printf("rust shells: core/net/nat: nat_peer: offsetof(nat_peer, selected) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(10u) != (uint64_t)(offsetof(nat_peer, ask_since))) {
+        printf("rust shells: core/net/nat: nat_peer: offsetof(nat_peer, ask_since) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(11u) != (uint64_t)(offsetof(nat_peer, next_ask))) {
+        printf("rust shells: core/net/nat: nat_peer: offsetof(nat_peer, next_ask) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(12u) != (uint64_t)(offsetof(nat_peer, punch_until))) {
+        printf("rust shells: core/net/nat: nat_peer: offsetof(nat_peer, punch_until) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(13u) != (uint64_t)(offsetof(nat_peer, next_probe))) {
+        printf("rust shells: core/net/nat: nat_peer: offsetof(nat_peer, next_probe) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(14u) != (uint64_t)(offsetof(nat_peer, upgrade_until))) {
+        printf("rust shells: core/net/nat: nat_peer: offsetof(nat_peer, upgrade_until) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(15u) != (uint64_t)(offsetof(nat_peer, last_heard))) {
+        printf("rust shells: core/net/nat: nat_peer: offsetof(nat_peer, last_heard) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(16u) != (uint64_t)(offsetof(nat_peer, next_keepalive))) {
+        printf("rust shells: core/net/nat: nat_peer: offsetof(nat_peer, next_keepalive) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(17u) != (uint64_t)(offsetof(nat_peer, retry_at))) {
+        printf("rust shells: core/net/nat: nat_peer: offsetof(nat_peer, retry_at) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(18u) != (uint64_t)(offsetof(nat_peer, direct_since))) {
+        printf("rust shells: core/net/nat: nat_peer: offsetof(nat_peer, direct_since) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(19u) != (uint64_t)(offsetof(nat_peer, instance))) {
+        printf("rust shells: core/net/nat: nat_peer: offsetof(nat_peer, instance) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(20u) != (uint64_t)(offsetof(nat_peer, key))) {
+        printf("rust shells: core/net/nat: nat_peer: offsetof(nat_peer, key) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(21u) != (uint64_t)(offsetof(nat_peer, cand))) {
+        printf("rust shells: core/net/nat: nat_peer: offsetof(nat_peer, cand) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(22u) != (uint64_t)(offsetof(nat_peer, path))) {
+        printf("rust shells: core/net/nat: nat_peer: offsetof(nat_peer, path) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(23u) != (uint64_t)(offsetof(nat_peer, valid))) {
+        printf("rust shells: core/net/nat: nat_peer: offsetof(nat_peer, valid) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(24u) != (uint64_t)(offsetof(nat_peer, out))) {
+        printf("rust shells: core/net/nat: nat_peer: offsetof(nat_peer, out) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(25u) != (uint64_t)(offsetof(nat_peer, seen))) {
+        printf("rust shells: core/net/nat: nat_peer: offsetof(nat_peer, seen) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(26u) != (uint64_t)(offsetof(nat_peer, out_next))) {
+        printf("rust shells: core/net/nat: nat_peer: offsetof(nat_peer, out_next) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(27u) != (uint64_t)(offsetof(nat_peer, seen_next))) {
+        printf("rust shells: core/net/nat: nat_peer: offsetof(nat_peer, seen_next) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(28u) != (uint64_t)(offsetof(nat_peer, nvalid_next))) {
+        printf("rust shells: core/net/nat: nat_peer: offsetof(nat_peer, nvalid_next) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(29u) != (uint64_t)(offsetof(nat_peer, rtt_ms))) {
+        printf("rust shells: core/net/nat: nat_peer: offsetof(nat_peer, rtt_ms) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(30u) != (uint64_t)(offsetof(nat_peer, probes_sent))) {
+        printf("rust shells: core/net/nat: nat_peer: offsetof(nat_peer, probes_sent) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(31u) != (uint64_t)(offsetof(nat_peer, acks_received))) {
+        printf("rust shells: core/net/nat: nat_peer: offsetof(nat_peer, acks_received) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(32u) != (uint64_t)(offsetof(nat_peer, paths_lost))) {
+        printf("rust shells: core/net/nat: nat_peer: offsetof(nat_peer, paths_lost) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_peer(33u) != (uint64_t)(offsetof(nat_peer, reason))) {
+        printf("rust shells: core/net/nat: nat_peer: offsetof(nat_peer, reason) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_core(0u) != (uint64_t)(sizeof(nat_core))) {
+        printf("rust shells: core/net/nat: nat_core: sizeof(nat_core) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_core(1u) != (uint64_t)(offsetof(nat_core, cfg))) {
+        printf("rust shells: core/net/nat: nat_core: offsetof(nat_core, cfg) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_core(2u) != (uint64_t)(offsetof(nat_core, instance_hex))) {
+        printf("rust shells: core/net/nat: nat_core: offsetof(nat_core, instance_hex) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_core(3u) != (uint64_t)(offsetof(nat_core, rkey))) {
+        printf("rust shells: core/net/nat: nat_core: offsetof(nat_core, rkey) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_core(4u) != (uint64_t)(offsetof(nat_core, seq))) {
+        printf("rust shells: core/net/nat: nat_core: offsetof(nat_core, seq) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_core(5u) != (uint64_t)(offsetof(nat_core, nonce_counter))) {
+        printf("rust shells: core/net/nat: nat_core: offsetof(nat_core, nonce_counter) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_core(6u) != (uint64_t)(offsetof(nat_core, start_ms))) {
+        printf("rust shells: core/net/nat: nat_core: offsetof(nat_core, start_ms) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_core(7u) != (uint64_t)(offsetof(nat_core, next_hello))) {
+        printf("rust shells: core/net/nat: nat_core: offsetof(nat_core, next_hello) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_core(8u) != (uint64_t)(offsetof(nat_core, classify_until))) {
+        printf("rust shells: core/net/nat: nat_core: offsetof(nat_core, classify_until) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_core(9u) != (uint64_t)(offsetof(nat_core, final_hello_seq))) {
+        printf("rust shells: core/net/nat: nat_core: offsetof(nat_core, final_hello_seq) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_core(10u) != (uint64_t)(offsetof(nat_core, seen))) {
+        printf("rust shells: core/net/nat: nat_core: offsetof(nat_core, seen) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_core(11u) != (uint64_t)(offsetof(nat_core, seen_ok))) {
+        printf("rust shells: core/net/nat: nat_core: offsetof(nat_core, seen_ok) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_core(12u) != (uint64_t)(offsetof(nat_core, ftest_ok))) {
+        printf("rust shells: core/net/nat: nat_core: offsetof(nat_core, ftest_ok) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_core(13u) != (uint64_t)(offsetof(nat_core, alt_contacted))) {
+        printf("rust shells: core/net/nat: nat_core: offsetof(nat_core, alt_contacted) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_core(14u) != (uint64_t)(offsetof(nat_core, classified))) {
+        printf("rust shells: core/net/nat: nat_core: offsetof(nat_core, classified) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_core(15u) != (uint64_t)(offsetof(nat_core, registered))) {
+        printf("rust shells: core/net/nat: nat_core: offsetof(nat_core, registered) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_core(16u) != (uint64_t)(offsetof(nat_core, closed))) {
+        printf("rust shells: core/net/nat: nat_core: offsetof(nat_core, closed) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_core(17u) != (uint64_t)(offsetof(nat_core, started))) {
+        printf("rust shells: core/net/nat: nat_core: offsetof(nat_core, started) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_core(18u) != (uint64_t)(offsetof(nat_core, mapping))) {
+        printf("rust shells: core/net/nat: nat_core: offsetof(nat_core, mapping) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_core(19u) != (uint64_t)(offsetof(nat_core, filter))) {
+        printf("rust shells: core/net/nat: nat_core: offsetof(nat_core, filter) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_core(20u) != (uint64_t)(offsetof(nat_core, peer))) {
+        printf("rust shells: core/net/nat: nat_core: offsetof(nat_core, peer) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_msg(0u) != (uint64_t)(sizeof(nat_msg))) {
+        printf("rust shells: core/net/nat: nat_msg: sizeof(nat_msg) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_msg(1u) != (uint64_t)(offsetof(nat_msg, data))) {
+        printf("rust shells: core/net/nat: nat_msg: offsetof(nat_msg, data) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_msg(2u) != (uint64_t)(offsetof(nat_msg, length))) {
+        printf("rust shells: core/net/nat: nat_msg: offsetof(nat_msg, length) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_msg(3u) != (uint64_t)(offsetof(nat_msg, bad))) {
+        printf("rust shells: core/net/nat: nat_msg: offsetof(nat_msg, bad) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_fields(0u) != (uint64_t)(sizeof(nat_fields))) {
+        printf("rust shells: core/net/nat: nat_fields: sizeof(nat_fields) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_fields(1u) != (uint64_t)(offsetof(nat_fields, buffer))) {
+        printf("rust shells: core/net/nat: nat_fields: offsetof(nat_fields, buffer) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_fields(2u) != (uint64_t)(offsetof(nat_fields, f))) {
+        printf("rust shells: core/net/nat: nat_fields: offsetof(nat_fields, f) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nat_layout_nat_fields(3u) != (uint64_t)(offsetof(nat_fields, n))) {
+        printf("rust shells: core/net/nat: nat_fields: offsetof(nat_fields, n) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4jpc_const_PJOIN_PCTL_WORDS() != X4_RUST_CONST_BITS(PJOIN_PCTL_WORDS)) {
+        printf("rust shells: session/join/join_pctl: PJOIN_PCTL_WORDS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4jbd_const_JOIN_BODY_RECORD() != X4_RUST_CONST_BITS(JOIN_BODY_RECORD)) {
+        printf("rust shells: session/join/join_body: JOIN_BODY_RECORD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4jbd_const_JOIN_BODY_MOTION_BYTES() != X4_RUST_CONST_BITS(JOIN_BODY_MOTION_BYTES)) {
+        printf("rust shells: session/join/join_body: JOIN_BODY_MOTION_BYTES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4jbd_layout_join_body_rec(0u) != (uint64_t)(sizeof(join_body_rec))) {
+        printf("rust shells: session/join/join_body: join_body_rec: sizeof(join_body_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4jbd_layout_join_body_rec(1u) != (uint64_t)(offsetof(join_body_rec, portable))) {
+        printf("rust shells: session/join/join_body: join_body_rec: offsetof(join_body_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4jbd_layout_join_body_rec(2u) != (uint64_t)(offsetof(join_body_rec, which))) {
+        printf("rust shells: session/join/join_body: join_body_rec: offsetof(join_body_rec, which) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4jbd_layout_join_body_rec(3u) != (uint64_t)(offsetof(join_body_rec, flags))) {
+        printf("rust shells: session/join/join_body: join_body_rec: offsetof(join_body_rec, flags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4jbd_layout_join_body_rec(4u) != (uint64_t)(offsetof(join_body_rec, pose))) {
+        printf("rust shells: session/join/join_body: join_body_rec: offsetof(join_body_rec, pose) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4jbd_layout_join_body_rec(5u) != (uint64_t)(offsetof(join_body_rec, motion))) {
+        printf("rust shells: session/join/join_body: join_body_rec: offsetof(join_body_rec, motion) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4jbd_layout_join_body_rec(6u) != (uint64_t)(offsetof(join_body_rec, pad))) {
+        printf("rust shells: session/join/join_body: join_body_rec: offsetof(join_body_rec, pad) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4jbd_layout_join_body_rec(7u) != (uint64_t)(offsetof(join_body_rec, pre))) {
+        printf("rust shells: session/join/join_body: join_body_rec: offsetof(join_body_rec, pre) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4jbd_layout_join_body_rec(8u) != (uint64_t)(offsetof(join_body_rec, delta))) {
+        printf("rust shells: session/join/join_body: join_body_rec: offsetof(join_body_rec, delta) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4jps_const_MT_SYNC() != X4_RUST_CONST_BITS(MT_SYNC)) {
+        printf("rust shells: session/join/join_passes: MT_SYNC differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4jps_const_MT_TIMEOUT_MS() != X4_RUST_CONST_BITS(MT_TIMEOUT_MS)) {
+        printf("rust shells: session/join/join_passes: MT_TIMEOUT_MS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4jps_const_MT_READY() != X4_RUST_CONST_BITS(MT_READY)) {
+        printf("rust shells: session/join/join_passes: MT_READY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4jps_const_MT_TASK_LOCK() != X4_RUST_CONST_BITS(MT_TASK_LOCK)) {
+        printf("rust shells: session/join/join_passes: MT_TASK_LOCK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4jps_const_MT_REGION_READY() != X4_RUST_CONST_BITS(MT_REGION_READY)) {
+        printf("rust shells: session/join/join_passes: MT_REGION_READY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4jps_const_MT_REGION_LOCK() != X4_RUST_CONST_BITS(MT_REGION_LOCK)) {
+        printf("rust shells: session/join/join_passes: MT_REGION_LOCK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4jsr_const_JOIN_SREF_ROT() != X4_RUST_CONST_BITS(JOIN_SREF_ROT)) {
+        printf("rust shells: session/join/join_sref: JOIN_SREF_ROT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4jsr_const_JOIN_SREF_POS() != X4_RUST_CONST_BITS(JOIN_SREF_POS)) {
+        printf("rust shells: session/join/join_sref: JOIN_SREF_POS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4jsr_const_JOIN_SREF_CAP() != X4_RUST_CONST_BITS(JOIN_SREF_CAP)) {
+        printf("rust shells: session/join/join_sref: JOIN_SREF_CAP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4jsr_const_JOIN_SREF_AHEAD() != X4_RUST_CONST_BITS(JOIN_SREF_AHEAD)) {
+        printf("rust shells: session/join/join_sref: JOIN_SREF_AHEAD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4jsr_layout_join_sref_rec(0u) != (uint64_t)(sizeof(join_sref_rec))) {
+        printf("rust shells: session/join/join_sref: join_sref_rec: sizeof(join_sref_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4jsr_layout_join_sref_rec(1u) != (uint64_t)(offsetof(join_sref_rec, kind))) {
+        printf("rust shells: session/join/join_sref: join_sref_rec: offsetof(join_sref_rec, kind) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4jsr_layout_join_sref_rec(2u) != (uint64_t)(offsetof(join_sref_rec, pad))) {
+        printf("rust shells: session/join/join_sref: join_sref_rec: offsetof(join_sref_rec, pad) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4jsr_layout_join_sref_rec(3u) != (uint64_t)(offsetof(join_sref_rec, value))) {
+        printf("rust shells: session/join/join_sref: join_sref_rec: offsetof(join_sref_rec, value) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4gzd_const_GZD_WINDOW() != X4_RUST_CONST_BITS(GZD_WINDOW)) {
+        printf("rust shells: session/join/deflate: GZD_WINDOW differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gzd_const_GZD_HASH_BITS() != X4_RUST_CONST_BITS(GZD_HASH_BITS)) {
+        printf("rust shells: session/join/deflate: GZD_HASH_BITS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gzd_const_GZD_CHAIN() != X4_RUST_CONST_BITS(GZD_CHAIN)) {
+        printf("rust shells: session/join/deflate: GZD_CHAIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gzd_const_GZD_NICE() != X4_RUST_CONST_BITS(GZD_NICE)) {
+        printf("rust shells: session/join/deflate: GZD_NICE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gzd_const_GZD_LAZY() != X4_RUST_CONST_BITS(GZD_LAZY)) {
+        printf("rust shells: session/join/deflate: GZD_LAZY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gzd_const_GZD_GOOD() != X4_RUST_CONST_BITS(GZD_GOOD)) {
+        printf("rust shells: session/join/deflate: GZD_GOOD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gzd_const_GZD_MIN() != X4_RUST_CONST_BITS(GZD_MIN)) {
+        printf("rust shells: session/join/deflate: GZD_MIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gzd_const_GZD_MAX() != X4_RUST_CONST_BITS(GZD_MAX)) {
+        printf("rust shells: session/join/deflate: GZD_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gzd_const_GZD_BLOCK_SYMS() != X4_RUST_CONST_BITS(GZD_BLOCK_SYMS)) {
+        printf("rust shells: session/join/deflate: GZD_BLOCK_SYMS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gzd_const_GZD_THREADS_MAX() != X4_RUST_CONST_BITS(GZD_THREADS_MAX)) {
+        printf("rust shells: session/join/deflate: GZD_THREADS_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gzd_layout_gzd_out(0u) != (uint64_t)(sizeof(gzd_out))) {
+        printf("rust shells: session/join/deflate: gzd_out: sizeof(gzd_out) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4gzd_layout_gzd_out(1u) != (uint64_t)(offsetof(gzd_out, data))) {
+        printf("rust shells: session/join/deflate: gzd_out: offsetof(gzd_out, data) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4gzd_layout_gzd_out(2u) != (uint64_t)(offsetof(gzd_out, size))) {
+        printf("rust shells: session/join/deflate: gzd_out: offsetof(gzd_out, size) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4gzd_layout_gzd_out(3u) != (uint64_t)(offsetof(gzd_out, cap))) {
+        printf("rust shells: session/join/deflate: gzd_out: offsetof(gzd_out, cap) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4gzd_layout_gzd_out(4u) != (uint64_t)(offsetof(gzd_out, bits))) {
+        printf("rust shells: session/join/deflate: gzd_out: offsetof(gzd_out, bits) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4gzd_layout_gzd_out(5u) != (uint64_t)(offsetof(gzd_out, nbits))) {
+        printf("rust shells: session/join/deflate: gzd_out: offsetof(gzd_out, nbits) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4gzd_layout_gzd_out(6u) != (uint64_t)(offsetof(gzd_out, failed))) {
+        printf("rust shells: session/join/deflate: gzd_out: offsetof(gzd_out, failed) differs\n");
         abort();
     }
     ++checked;

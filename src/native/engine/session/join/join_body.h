@@ -5,6 +5,7 @@
  * Limits: a body the joiner lacks keeps X4's own state. Broad phase bounds stay the joiner's.
  * History: docs/native/history/join_body.md */
 
+#ifndef X4MP_RUST_JOIN_BODY /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * Each U::Destructible with an XPhys record gives one BODY record per record (0, 1), sorted by portable ID.
  * The body is found by the same chain as determinism/physics/body.h body_state, its ID and user data checked.
@@ -24,9 +25,8 @@
  *   Status: the JOIN status fields body=written:equal:pose:motion:record:missing:shape, body_cap= and
  *   body_make= (session/join/join.h). */
 
-#define JOIN_BODY_RECORD 0x260u /* U::Destructible: two XPhys records */
-#define JOIN_BODY_MOTION_BYTES 92u
-static void join_world_row(unsigned *rows, const char *format, ...); /* session/join/join_world.h, below */
+#include "session/join/join_body/types.h"
+#include "session/join/join_body/c_shared.h"
 
 /* ---- State (main thread: the saver's walk and the joiner's admission) ---- */
 
@@ -187,3 +187,9 @@ static void join_admit_body(const join_tables *s, const join_tables *mine) {
         }
     }
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "session/join/join_body/rust_check.h"
+#endif
+#else
+#include "session/join/join_body/rust.h"
+#endif

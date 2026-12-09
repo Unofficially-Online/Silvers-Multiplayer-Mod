@@ -49,8 +49,7 @@ typedef int nat_socket;
 #define NAT_NO_SOCKET (-1)
 #endif
 #include <stdlib.h>
-#include "core/net/nat.h"
-#include "core/net/nat_portmap.h"
+#include "core/net/nat_portmap.h" /* nat.h comes through it, once (its Rust shell has no guard) */
 
 /* ---- Platform ---- */
 

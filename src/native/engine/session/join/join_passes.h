@@ -5,6 +5,7 @@
  * Limits: a module that is not armed is skipped. A failed step refuses the admission.
  * History: docs/native/history/join_passes.md */
 
+#ifndef X4MP_RUST_JOIN_PASSES /* the C module; Rust: src/native/rust/engine */
 /* How it works: four steps on the main thread, the MoveWorker parked at its frame start.
  *   1. The loading frame's synced passes waited out and seeded for the pass of T with key(T-1).
  *   2. The slot ships resolved, the view points latched without a refresh, the stand-ins written and the
@@ -234,3 +235,6 @@ static int jpass_status(char *out, size_t capacity) {
                     jpass_done, jpass_why, (unsigned long long)jpass_steps, (unsigned long long)jpass_kicks,
                     (unsigned long long)jpass_wait_us);
 }
+#else
+#include "session/join/join_passes/rust.h"
+#endif

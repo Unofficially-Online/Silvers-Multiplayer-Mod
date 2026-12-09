@@ -5,6 +5,7 @@
  * Limits: only when the joiner's controller steers the same ship. It never refuses a join.
  * History: docs/native/history/join_pctl.md */
 
+#ifndef X4MP_RUST_JOIN_PCTL /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * The saver's package line: join_pctl = v1|<the controlled ship's runtime ID>|<the words>.
  * Each word is 16 hex digits, in pjoin_pctl_offsets order (players/slots/pilot_join.h).
@@ -173,4 +174,7 @@ static int jpctl_status(char *out, size_t capacity) {
     return snprintf(out, capacity, " jpctl=%d:%llu:%s", jpctl_armed, (unsigned long long)jpctl_written,
                     jpctl_why);
 }
+#endif
+#else
+#include "session/join/join_pctl/rust.h"
 #endif

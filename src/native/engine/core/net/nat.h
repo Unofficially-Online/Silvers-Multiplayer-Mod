@@ -5,6 +5,7 @@
  * Limits: a peer is DIRECT only after a nonce round trip over that exact address; anything else is RELAY.
  * History: docs/native/history/nat.md */
 
+#ifndef X4MP_RUST_NAT /* the C module; Rust: src/native/rust/engine */
 /* Entry points (peer.h on the main thread's gate waits, unless named).
  *   nat_config_defaults, nat_core_init       when the peer socket opens (peer_traversal_start)
  *   nat_core_input(n, now, from, data, ...)  every NGNAT datagram on the peer socket
@@ -22,113 +23,8 @@
 
 #ifndef LOCKSTEP_NAT_H
 #define LOCKSTEP_NAT_H
-#include <stdarg.h>
-#include <stddef.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <string.h>
-#include "core/sha256.h"
-
-/* ---- Sizes, kinds and the configuration ---- */
-
-#define NAT_PEERS_MAX 8u           /* slots 1..8, GATE_CLIENTS_MAX */
-#define NAT_CANDIDATES_MAX 6u
-#define NAT_REQUEST_MIN 256u       /* rendezvous requests are padded to this; replies are never larger */
-#define NAT_DATAGRAM_MAX 512u
-#define NAT_FIELDS_MAX 20u
-#define NAT_NONCES 32u             /* outstanding probe nonces per peer (round trip measurement) */
-#define NAT_SEEN 32u               /* received probe nonces per peer (replay refusal) */
-#define NAT_VALID 4u               /* addresses that delivered authenticated messages per peer */
-
-typedef struct {
-    uint32_t ip;
-    uint16_t port;
-} nat_addr;   /* host byte order; ip 0 = none */
-typedef void (*nat_send_fn)(void *context, nat_addr to, const char *data, size_t length);
-
-enum {
-    NAT_PATH_PENDING = 0,
-    NAT_PATH_DIRECT = 1,
-    NAT_PATH_RELAY = 2
-};
-enum {
-    NAT_MAP_UNKNOWN = 0,
-    NAT_MAP_OPEN = 1,
-    NAT_MAP_EIM = 2,
-    NAT_MAP_EDM = 3
-};
-enum {
-    NAT_FILTER_UNKNOWN = 0,
-    NAT_FILTER_OPEN = 1,
-    NAT_FILTER_PORT = 2
-};
-/* Candidate kinds in rising preference. */
-enum {
-    NAT_CAND_PRFLX = 1,
-    NAT_CAND_PUBLIC = 2,
-    NAT_CAND_MAPPED = 3,
-    NAT_CAND_LAN = 4
-};
-enum {
-    NAT_PEER_OFF = 0,
-    NAT_PEER_ASKING,
-    NAT_PEER_PROBING,
-    NAT_PEER_DIRECT,
-    NAT_PEER_RELAY
-};
-
-static const char *const nat_mapping_names[] = {"unknown", "open", "eim", "edm"};
-static const char *const nat_filter_names[] = {"unknown", "open", "port"};
-
-typedef struct {
-    unsigned slot, clients;          /* own slot 1..clients, clients 2..8 */
-    char token[33];                 /* the session token (32 lowercase hex); keys the rendezvous MAC */
-    unsigned char instance[8];      /* random per process start (the caller's OS random source) */
-    nat_addr server[2];             /* the relay's rendezvous ports P and P+1 */
-    nat_addr lan;                   /* own local address:port of the link socket, or none */
-    nat_addr mapped;                /* external address:port from PCP/NAT-PMP/UPnP, or none */
-    unsigned want;                  /* bit k: find a path to slot k (0: every other slot) */
-    int share_lan; /* publish lan; the relay passes it only to peers with the same public IP */
-    int allow_loopback; /* tests only: 127/8 candidates */
-    uint32_t hello_ms, classify_ms, ask_ms, ask_timeout_ms, probe_ms, punch_ms, upgrade_ms, keepalive_ms,
-            keepalive_fast_ms, dead_ms, retry_ms, refresh_ms;
-    unsigned attempts_max;
-} nat_config;
-
-typedef struct {
-    nat_addr addr;
-    unsigned kind;
-    int confirmed;
-} nat_candidate;
-
-typedef struct {
-    unsigned state, attempts, mapping, filter, ncand, nvalid;
-    int decided, keyed, selected;
-    uint64_t ask_since, next_ask, punch_until, next_probe, upgrade_until, last_heard, next_keepalive,
-            retry_at, direct_since;
-    unsigned char instance[8], key[16];
-    nat_candidate cand[NAT_CANDIDATES_MAX];
-    nat_addr path, valid[NAT_VALID];
-    struct {
-        uint64_t nonce, sent;
-    } out[NAT_NONCES];
-    uint64_t seen[NAT_SEEN];
-    unsigned out_next, seen_next, nvalid_next;
-    uint32_t rtt_ms;
-    uint64_t probes_sent, acks_received, paths_lost;
-    const char *reason;
-} nat_peer;
-
-typedef struct {
-    nat_config cfg;
-    char instance_hex[17];
-    unsigned char rkey[32];
-    uint64_t seq, nonce_counter, start_ms, next_hello, classify_until, final_hello_seq;
-    nat_addr seen[2];
-    int seen_ok[2], ftest_ok, alt_contacted, classified, registered, closed, started;
-    unsigned mapping, filter;
-    nat_peer peer[NAT_PEERS_MAX + 1];
-} nat_core;
+#include "core/net/nat/types.h"
+#include "core/net/nat/digest.h" /* the C HMAC's digest */
 
 /* ---- Primitives ---- */
 
@@ -267,32 +163,11 @@ static inline int nat_ip_unusable(uint32_t ip) {
 
 /* ---- Messages ---- */
 
-/* NGNAT|1|TYPE|...|mac; mac = the first 16 bytes of HMAC-SHA256(key, everything before "|mac"). */
-typedef struct {
-    char data[NAT_DATAGRAM_MAX + 1];
-    size_t length;
-    int bad;
-} nat_msg;
 static inline void nat_msg_start(nat_msg *m, const char *type) {
     m->bad = 0;
     m->length = (size_t)snprintf(m->data, sizeof(m->data), "NGNAT|1|%s", type);
 }
-static inline void nat_msg_addf(nat_msg *m, const char *format, ...) {
-    va_list list;
-    va_start(list, format);
-    if (m->length + 1 >= NAT_DATAGRAM_MAX) {
-        m->bad = 1;
-    } else {
-        m->data[m->length++] = '|';
-        int n = vsnprintf(m->data + m->length, NAT_DATAGRAM_MAX - m->length, format, list);
-        if (n < 0 || (size_t)n >= NAT_DATAGRAM_MAX - m->length) {
-            m->bad = 1;
-        } else {
-            m->length += (size_t)n;
-        }
-    }
-    va_end(list);
-}
+#include "core/net/nat/c_format.h"
 /* pad_to: rendezvous requests carry a '.' pad field so that the whole datagram is pad_to bytes. */
 static inline int nat_msg_seal(nat_msg *m, const unsigned char *key, size_t key_length, size_t pad_to) {
     if (pad_to) {
@@ -317,11 +192,6 @@ static inline int nat_msg_seal(nat_msg *m, const unsigned char *key, size_t key_
     m->length += 32;
     return 1;
 }
-typedef struct {
-    char buffer[NAT_DATAGRAM_MAX + 1];
-    char *f[NAT_FIELDS_MAX];
-    unsigned n;
-} nat_fields;
 static inline int nat_split(const char *data, size_t length, nat_fields *out) {
     if (length < 6 || length > NAT_DATAGRAM_MAX || memcmp(data, "NGNAT|", 6)) {
         return 0;
@@ -427,9 +297,7 @@ static inline const char *nat_core_init(nat_core *n, const nat_config *c) {
     n->closed = 0;
     return 0;
 }
-static inline int nat_wanted(const nat_core *n, unsigned k) {
-    return k >= 1 && k <= n->cfg.clients && (n->cfg.want >> k & 1u);
-}
+#include "core/net/nat/c_kept.h"
 
 /* ---- Sending ---- */
 
@@ -987,15 +855,6 @@ static inline int nat_core_path(const nat_core *n, unsigned k, nat_addr *path, u
     }
     return p->decided ? NAT_PATH_RELAY : NAT_PATH_PENDING;
 }
-static inline const char *nat_core_reason(const nat_core *n, unsigned k) {
-    if (n->closed) {
-        return "closed";
-    }
-    if (!nat_wanted(n, k)) {
-        return "not_wanted";
-    }
-    return n->peer[k].reason ? n->peer[k].reason : "pending";
-}
 /* The slot whose authenticated NGNAT messages came from this address (0: none). The
  * link layer still authenticates its own records (roadmap B8). */
 static inline unsigned nat_core_peer_of(const nat_core *n, nat_addr from) {
@@ -1053,24 +912,10 @@ static inline void nat_core_close(nat_core *n, nat_send_fn send, void *context) 
     }
     n->closed = 1;
 }
-/* One line for logs: own classification and every wanted peer's state. */
-static inline int nat_core_describe(const nat_core *n, char *out, size_t capacity) {
-    static const char *const states[] = {"off", "asking", "probing", "direct", "relay"};
-    char a[24], b[24];
-    nat_addr_format(n->seen[0], a, sizeof(a));
-    nat_addr_format(n->seen[1], b, sizeof(b));
-    size_t used = (size_t)snprintf(
-            out, capacity, "slot=%u mapping=%s filter=%s public=%s alt=%s registered=%d", n->cfg.slot,
-            nat_mapping_names[n->mapping], nat_filter_names[n->filter], a, b, n->registered);
-    for (unsigned k = 1; k <= n->cfg.clients && used < capacity; k++) {
-        if (!nat_wanted(n, k)) {
-            continue;
-        }
-        const nat_peer *p = &n->peer[k];
-        nat_addr_format(p->state == NAT_PEER_DIRECT ? p->path : (nat_addr){0, 0}, a, sizeof(a));
-        used += (size_t)snprintf(out + used, capacity - used, " peer%u=%s/%s/%s/rtt%u", k, states[p->state],
-                                 nat_core_reason(n, k), a, (unsigned)p->rtt_ms);
-    }
-    return (int)used;
-}
+#endif
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "core/net/nat/rust_check.h"
+#endif
+#else
+#include "core/net/nat/rust.h"
 #endif

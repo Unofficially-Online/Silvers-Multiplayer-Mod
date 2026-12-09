@@ -2,7 +2,10 @@
 //! A module of this folder is `pub mod <name>;` below, its files in `<name>/` (docs/NATIVE-RUST.md).
 
 // Modules (one line each, sorted).
+pub mod adaptive;
 pub mod lookahead;
+pub mod nat;
+pub mod peer;
 pub mod sync_view;
 pub mod wire;
 pub mod wire_crypto;

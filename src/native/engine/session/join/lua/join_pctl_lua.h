@@ -3,6 +3,7 @@
  * Turn on: native_gate_join_pctl, a join default: on in every play session with joinable slots.
  * Module: session/join/join_pctl.h. History: docs/native/history/join_pctl.md */
 
+#ifndef X4MP_RUST_JOIN_PCTL /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming ---- */
 
 static int lua_join_pctl(lua_State *L) {
@@ -32,3 +33,9 @@ static int lua_join_pctl_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "session/join/join_pctl/rust_check.h"
+#endif
+#else
+#include "session/join/join_pctl/rust_lua.h"
+#endif

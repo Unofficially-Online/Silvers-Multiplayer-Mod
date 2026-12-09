@@ -5,6 +5,7 @@
  * Limits: no peer links, no wire crypto; a permit off the schedule stops the session.
  * History: docs/native/history/adaptive.md */
 
+#ifndef X4MP_RUST_ADAPTIVE /* the C module; Rust: src/native/rust/engine */
 /* How it works (docs/LOCKSTEP-NSLOT-WIRE.txt, PROTOCOL 5, FORWARDING; tools/dev/native_gate_adaptive.py).
  * A proposal sealed with tick c applies at c+L(c). A larger lag leaves gap permits without inputs; a
  * smaller one by d makes the d ticks before c quiet: sealed empty, carried by no permit. Each permit names
@@ -38,32 +39,7 @@
 
 /* ---- State ---- */
 
-#define LOCKSTEP_ADAPTIVE 1
-/* the newest entries kept (a ring by epoch-1); a schedule of one pilot delay has at most these */
-#define ADAPT_ENTRIES 32u
-#define ADAPT_EPOCH_MAX 1000000u
-#define ADAPT_LOOK 8u /* entries a tick near now can be governed by */
-#define ADAPT_STOP_PLAN 190u
-#define ADAPT_STOP_SOURCE 191u
-#define ADAPT_STOP_QUIET 192u
-#define ADAPT_STOP_DROPPED 193u
-#define ADAPT_STOP_PILOT 194u
-#define ADAPT_PILOT_MAX 30u /* PILOT_DELAY_MAX */
-#define ADAPT_STOP_FORWARD 114u /* a tick run on forwarded copies: its permit names other inputs */
-#define ADAPT_STOP_FORWARD_TWICE 115u /* two different forwarded copies of one proposal */
-#define ADAPT_FWD_RING 32u
-typedef struct {
-    uint64_t start;
-    unsigned lag, pilot;
-} adapt_entry;
-typedef struct {
-    uint64_t tick, source;
-    int used, gap;
-    unsigned epoch, mask;
-    adapt_entry entry;
-    char blobs[GATE_CLIENTS_MAX][GATE_BLOB_HEX_MAX + 1];
-} adapt_permit;
-static int wire_adaptive; /* gate.lookahead_adaptive(kmax): protocol 5 */
+#include "core/net/adaptive/types.h"
 static unsigned adapt_kmax; /* largest window this client follows (rings hold kmax+1) */
 static unsigned adapt_epoch, adapt_mask; /* entries held; dropped slots so far */
 static adapt_entry adapt_entries[ADAPT_ENTRIES];
@@ -75,24 +51,10 @@ static unsigned adapt_e0(void) {
     return adapt_epoch > ADAPT_LOOK ? adapt_epoch - ADAPT_LOOK : 0;
 }
 static uint64_t adapt_cursor; /* the next non-quiet proposal tick a permit must carry */
-static uint64_t adapt_source;
-int adapt_source_set; /* the last taken permit's proposal tick (s.inputs_tick) */
+#include "core/net/adaptive/c_shared.h"
 static adapt_permit adapt_permits[LOOKAHEAD_RING];
 static char adapt_scratch[GATE_CLIENTS_MAX][GATE_BLOB_HEX_MAX + 1];
 static LARGE_INTEGER adapt_empty; /* when the socket was last found empty */
-/* Forwarding: the copies by proposal tick (have: a bit per slot), the ticks run on them (checked against
- * their permits), F. */
-typedef struct {
-    uint64_t source;
-    unsigned have, used;
-    char blobs[GATE_CLIENTS_MAX][GATE_BLOB_HEX_MAX + 1];
-} adapt_fwd;
-typedef struct {
-    uint64_t tick, source;
-    unsigned used, mask;
-    int gap;
-    char blobs[GATE_CLIENTS_MAX][GATE_BLOB_HEX_MAX + 1];
-} adapt_run;
 static int adapt_forward; /* gate.adaptive_forward(1) */
 /* W = k+m, the forwarding window: 8, or what the relay grants (NGFWDW, up to GATE_FORWARD_MAX) once every
  * client said it can. It says only how far a client may run ahead of the confirmations; inputs stay the
@@ -104,12 +66,9 @@ static uint64_t adapt_conf[LOOKAHEAD_RING]; /* tick+1 of a confirmed tick (its p
 static uint64_t adapt_final; /* F */
 static uint64_t adapt_fwd_runs, adapt_fwd_checked, adapt_fwd_received, adapt_fwd_dupes, adapt_fwd_stale,
         adapt_fwd_hellos;
-static uint64_t adapt_pings, adapt_gaps, adapt_ready, adapt_idle, adapt_resends, adapt_stale,
-        adapt_duplicates, adapt_ahead_max;
+static uint64_t adapt_pings, adapt_gaps, adapt_idle, adapt_resends, adapt_stale, adapt_duplicates,
+        adapt_ahead_max;
 static const char *adapt_why = "none";
-/* Journal replay (test only: X4LAN_REPLAY_INPUTS=1, read once at configure; the relay's --replay-journal):
- * the own slot carries the recorded player's proposal, so the own-slot comparison is skipped and counted. */
-static int adapt_replay;
 static uint64_t adapt_replay_own;
 static void adapt_reset(void) {
     memset(adapt_entries, 0, sizeof(adapt_entries));
@@ -957,3 +916,6 @@ static int adapt_status(char *out, size_t capacity) {
             (unsigned long long)adapt_replay_own);
     return n > 0 && (size_t)n < capacity ? n : 0;
 }
+#else
+#include "core/net/adaptive/rust.h"
+#endif

@@ -1,0 +1,180 @@
+//! The receive side: one datagram read into a stop reason (the sync view, NGSTOP, NGFWD, NGFWDW, NGDROP, NGPING
+//! answered with NGPONG and the hold time, NGGO), the socket drained without blocking, and the wait for the next
+//! tick's permit. Time values decide only stops, resends and the pong's hold, never which inputs a tick gets.
+use x4::data::timer;
+use x4::net::{WSAETIMEDOUT, WSAEWOULDBLOCK};
+use x4::{Row, image, math};
+
+use super::c_api::count_ready;
+use super::c_api::{
+    completed_tick, decode_decimal, elapsed_us, own_slot, receive_sync_view, relay_bytes_queued, relay_recv,
+    relay_send, session_timeout_ms, session_token, set_wait_game_delta, step_watch_wait, step_watch_waited,
+    wait_game_delta, wait_game_time, window_closed,
+};
+use super::copies_decode::receive_copy;
+use super::entries_set::refuse;
+use super::heads_encode::{encode_head, usable};
+use super::permits_apply::take;
+use super::permits_decode::receive_permit;
+use super::reports_write::resend_overdue;
+use super::state::STATE;
+use super::types::{
+    DRAIN_MAX, FWD_TOP_MAX, HEAD_BYTES, PONG_BYTES, PONG_HELD_MAX_US, STOP_CLOCK_DRIFT, STOP_DROPPED,
+    STOP_RELAY, STOP_SOCKET, STOP_TIMEOUT, STOP_WINDOW_CLOSED,
+};
+
+/// Whether `text` is exactly `<kind>|5|<token>|<slot>|<decimal>` (C's adapt_matches); the decimal into `value` when
+/// it has digits.
+fn matches(text: &[u8], kind: &str, value: &mut u64) -> bool {
+    let mut head = [0u8; HEAD_BYTES];
+    let n = encode_head(kind, &mut head);
+    let Some(head) = usable(&head, n) else {
+        return false;
+    };
+    if text.len() <= head.len() || text[..head.len()] != *head {
+        return false;
+    }
+    let digits = decode_decimal(&text[head.len()..], value);
+    digits != 0 && head.len() + digits == text.len()
+}
+
+/// One datagram of `count` bytes in `reply`, read `held_us` after it may have arrived (C's adapt_datagram): 0 to go
+/// on, else the stop reason. `reply[count]` becomes 0; a datagram with a 0 inside is ignored.
+pub fn read_datagram(reply: &mut [u8], count: usize, held_us: u64) -> u32 {
+    let mut value = 0;
+    reply[count] = 0;
+    if reply.iter().position(|&c| c == 0) != Some(count) {
+        return 0;
+    }
+    let text = &reply[..count];
+    if receive_sync_view(text) {
+        return 0; // the relay's sync view: presentation only
+    }
+    if matches(text, "NGSTOP", &mut value) {
+        return if value <= completed_tick() { STOP_RELAY } else { 0 };
+    }
+    if text.starts_with(b"NGFWD|5|") {
+        return receive_copy(text);
+    }
+    if matches(text, "NGFWDW", &mut value) {
+        // the relay's grant: wider only, within this client's rings
+        if STATE.forward.get() != 0
+            && value > u64::from(STATE.forward_top.get())
+            && value <= u64::from(FWD_TOP_MAX)
+        {
+            STATE.forward_top.set(value as u32);
+        }
+        return 0;
+    }
+    if matches(text, "NGDROP", &mut value) {
+        refuse(c"dropped");
+        return STOP_DROPPED;
+    }
+    if matches(text, "NGPING", &mut value) {
+        answer_ping(value, held_us);
+        return 0;
+    }
+    receive_permit(Some(text), completed_tick())
+}
+
+/// NGPONG|5|<token>|<slot>|<nonce>|<held_us> with plain send() (not the wire crypto), when it fits 128 bytes.
+fn answer_ping(nonce: u64, held_us: u64) {
+    let mut pong = [0u8; PONG_BYTES];
+    let n = {
+        let mut row = Row::begin(&mut pong);
+        row.append_text("NGPONG|5|").append_ctext(session_token()).append_text("|");
+        row.append_uint(own_slot()).append_text("|").append_u64(nonce).append_text("|");
+        row.append_u64(if held_us > PONG_HELD_MAX_US { PONG_HELD_MAX_US } else { held_us });
+        row.length()
+    };
+    if n > 0 && (n as usize) < PONG_BYTES {
+        relay_send(&pong, n);
+        STATE.pings.bump();
+    }
+}
+
+/// A failed receive's stop: a socket error other than a time-out or "nothing waiting" stops (8), else go on (0).
+fn receive_error_stop() -> u32 {
+    let error = x4::net::last_error();
+    if error != WSAETIMEDOUT && error != WSAEWOULDBLOCK { STOP_SOCKET } else { 0 }
+}
+
+/// Every datagram already queued, without blocking and at most DRAIN_MAX per call (C's adapt_drain); a ping's hold
+/// is the time since the queue was last found empty. 0 or the stop reason.
+pub fn drain(reply: &mut [u8]) -> u32 {
+    for _ in 0..DRAIN_MAX {
+        let mut queued: u32 = 0;
+        if relay_bytes_queued(&mut queued) != 0 {
+            return 0;
+        }
+        let now = x4::os::performance_counter();
+        if queued == 0 {
+            STATE.empty_qpc.set(now);
+            return 0;
+        }
+        let Ok(count) = usize::try_from(relay_recv(reply)) else {
+            return receive_error_stop();
+        };
+        let reason = read_datagram(reply, count, elapsed_us(STATE.empty_qpc.get(), now));
+        if reason != 0 {
+            return reason;
+        }
+    }
+    0
+}
+
+/// Waits for the permit of completed+1 and takes it (C's adapt_wait): 0 when taken, otherwise the stop reason.
+pub fn wait(reply: &mut [u8]) -> u32 {
+    let want = completed_tick().wrapping_add(1);
+    let start_ms = x4::net::tick_count_ms();
+    let mut blocked = false;
+    loop {
+        let now_ms = x4::net::tick_count_ms();
+        let drift = math::fabs(image::load_value::<f64>(&timer::global::GAME_TIME) - wait_game_time());
+        if drift > wait_game_delta() {
+            set_wait_game_delta(drift);
+        }
+        if drift > 0.0 {
+            return STOP_CLOCK_DRIFT;
+        }
+        if window_closed() {
+            return STOP_WINDOW_CLOSED;
+        }
+        let reason = drain(reply);
+        if reason != 0 {
+            return reason;
+        }
+        let reason = take(want);
+        if reason == 1 {
+            if !blocked {
+                count_ready();
+            }
+            return 0;
+        }
+        if reason != 0 {
+            return reason - 1;
+        }
+        if now_ms.wrapping_sub(start_ms) > u64::from(session_timeout_ms()) {
+            return STOP_TIMEOUT;
+        }
+        resend_overdue(completed_tick(), now_ms);
+        blocked = true;
+        // The queue was just found empty: what this receive returns arrived while it blocked (held 0).
+        step_watch_wait();
+        let count = relay_recv(reply);
+        step_watch_waited(); // diagnostics/watches/step_watch.h: the relay's wait
+        let Ok(count) = usize::try_from(count) else {
+            let stop = receive_error_stop();
+            if stop != 0 {
+                return stop;
+            }
+            STATE.empty_qpc.set(x4::os::performance_counter());
+            STATE.idle.bump();
+            continue;
+        };
+        let reason = read_datagram(reply, count, 0);
+        if reason != 0 {
+            return reason;
+        }
+    }
+}

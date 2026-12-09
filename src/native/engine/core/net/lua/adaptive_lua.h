@@ -4,6 +4,7 @@
  * Limits: arm before gate.start or gate.boot; after a UI reload only the same values return 1.
  * History: docs/native/history/adaptive.md */
 
+#ifndef X4MP_RUST_ADAPTIVE /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (UI thread, the probe).
  *   gate.lookahead_adaptive(kmax)   after gate.wire(3, N), before the start: the relay picks windows 1..kmax
  *   gate.adaptive_forward(on)       after gate.lookahead_adaptive, before the start: run on forwarded copies
@@ -92,3 +93,9 @@ static void adapt_push(lua_State *L) {
     p_lua_pushnumber(L, adapt_mask);
     p_lua_setfield(L, -2, "dropped");
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "core/net/adaptive/rust_check.h"
+#endif
+#else
+#include "core/net/adaptive/rust_lua.h"
+#endif

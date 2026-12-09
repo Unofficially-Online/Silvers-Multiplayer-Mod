@@ -5,6 +5,7 @@
  * Limits: a peer copy unlike the permit stops (104), two different copies of one record (108).
  * History: docs/native/history/peer.md */
 
+#ifndef X4MP_RUST_PEER /* the C module; Rust: src/native/rust/engine */
 /* How it works (docs/LOCKSTEP-NSLOT-WIRE.txt, PEER LINKS).
  * A second UDP socket says NGPHELLO to the relay until it answers with every peer's address (NGPADDR) or
  * refuses (NGPREFUSE: relay only). Every sealed proposal then goes once to each reachable peer (NGPREC). F is
@@ -29,116 +30,14 @@
 
 /* ---- Constants and states ---- */
 
-#ifndef _WIN32
-#include <sys/select.h>
-typedef socklen_t peer_socklen;
-#else
-typedef int peer_socklen;
-#endif
-#include "core/net/nat.h" /* the NAT traversal core; the wire crypto comes with wire_crypto_gate.h */
-#define PEER_VERSION 1u
-#define PEER_RING 32u /* apply ticks; a live record is never more than 2k+m+3 <= 19 past F */
-#define PEER_STOP_MISMATCH 104u /* a peer copy differs from the relay's permit (102, 103: lookahead) */
-#define PEER_STOP_EQUIVOCATION 108u /* two different peer copies of one record (105 is the Linux gate's) */
-#define PEER_DATAGRAM_MAX 2048u
-#define PEER_SIGNATURE_HEX_MAX 256u
-#define PEER_HELLO_MS 100u
-enum {
-    PEER_OFF,
-    PEER_HELLO,
-    PEER_ACTIVE,
-    PEER_REFUSED,
-    PEER_FAILED
-};
+#include "core/net/peer/types.h"
 
 /* ---- Interfaces and stubs ---- */
 
-/* The stubs stay for sessions without the real modules, and for tests. The real ones are below:
- * peer_nat_traversal (gate.peer_links(m, P)) and the wire crypto records (gate.wire_crypto). */
-typedef struct {
-    const char *name;
-    /* The port for the peer socket (0: any), asked once before it is bound; UPnP maps it first. */
-    unsigned (*local_port)(void);
-    /* After NGPADDR, every frame until decided: 1 = send slot's records to *route from sock;
-     * 0 = unreachable, that slot's records come only with the relay's permits; -1 = still
-     * punching. advertised = the address the relay saw for that player's peer socket. */
-    int (*route)(SOCKET sock, unsigned slot, const struct sockaddr_in *advertised, struct sockaddr_in *route);
-    /* A datagram on the peer socket that is neither a relay answer nor a routed peer's: 1 consumed. */
-    int (*datagram)(SOCKET sock, const struct sockaddr_in *from, const char *data, size_t length);
-} peer_nat_api;
-typedef struct {
-    const char *name;
-    /* AEAD under the session key (the module owns nonces and framing): the sealed length in
-     * out, 0 = do not send. */
-    size_t (*seal)(const char *plain, size_t length, char *out, size_t capacity);
-    /* The plain length in out (capacity leaves room for a terminating zero), 0 = not sealed
-     * with the session key: the datagram is dropped, never fatal. */
-    size_t (*open)(const char *sealed, size_t length, char *out, size_t capacity);
-    /* This player's signature over record[0..length), lowercase hex, zero-terminated, at most
-     * PEER_SIGNATURE_HEX_MAX characters: 1 ok, 0 = do not send. */
-    int (*sign)(const char *record, size_t length, char *signature, size_t capacity);
-    /* 1: signature[0..signature_length) is slot's (public key from the relay) over record. */
-    int (*verify)(unsigned slot, const char *record, size_t length, const char *signature,
-                  size_t signature_length);
-} peer_crypto_api;
-static unsigned peer_stub_port(void) {
-    return 0;
-}
-static int peer_stub_route(SOCKET sock, unsigned slot, const struct sockaddr_in *advertised,
-                           struct sockaddr_in *route) {
-    (void)sock;
-    (void)slot;
-    *route = *advertised;
-    return 1;
-}
-static int peer_stub_datagram(SOCKET sock, const struct sockaddr_in *from, const char *data, size_t length) {
-    (void)sock;
-    (void)from;
-    (void)data;
-    (void)length;
-    return 0;
-}
-static size_t peer_stub_copy(const char *in, size_t length, char *out, size_t capacity) {
-    if (!in || length >= capacity) {
-        return 0;
-    }
-    memcpy(out, in, length);
-    out[length] = 0;
-    return length;
-}
-static int peer_stub_sign(const char *record, size_t length, char *signature, size_t capacity) {
-    (void)record;
-    (void)length;
-    if (!capacity) {
-        return 0;
-    }
-    signature[0] = 0;
-    return 1;
-}
-static int peer_stub_verify(unsigned slot, const char *record, size_t length, const char *signature,
-                            size_t signature_length) {
-    (void)slot;
-    (void)record;
-    (void)length;
-    (void)signature;
-    return signature_length == 0;
-}
-/* The stubs reach every advertised address and neither encrypt nor sign: a forged record
- * can then stop a session (the permit check), but never be applied unnoticed. */
-static const peer_nat_api peer_nat_stub = {"stub", peer_stub_port, peer_stub_route, peer_stub_datagram};
-static const peer_crypto_api peer_crypto_stub = {"stub", peer_stub_copy, peer_stub_copy, peer_stub_sign,
-                                                 peer_stub_verify};
-static const peer_nat_api *peer_nat = &peer_nat_stub;
-static const peer_crypto_api *peer_crypto = &peer_crypto_stub;
+#include "core/net/peer/c_stubs.h"
 
 /* ---- State ---- */
 
-typedef struct {
-    uint64_t tick;
-    unsigned used, have, final, ran; /* have: bit slot-1 per record held */
-    LONGLONG complete_us, permit_us; /* all N records held / the permit arrived */
-    char blobs[GATE_CLIENTS_MAX][GATE_BLOB_HEX_MAX + 1];
-} peer_entry;
 static peer_entry peer_entries[PEER_RING];
 static int peer_window = -1; /* gate.peer_links(m): -1 off (default) */
 static unsigned peer_state, peer_routed, peer_pending;
@@ -150,10 +49,7 @@ static int peer_hello_sent;
 static uint64_t peer_sent, peer_received, peer_dropped, peer_duplicates, peer_stale, peer_runs, peer_first,
         peer_relay_first, peer_lead_us, peer_behind_max, peer_unreachable;
 static char peer_scratch[PEER_DATAGRAM_MAX], peer_plain[PEER_DATAGRAM_MAX];
-/* The real modules' state (below): the NAT core on the peer socket, the wire crypto's peer keys. */
-static nat_core peer_traversal;
-static unsigned peer_rendezvous; /* P; 0: the stub's routes (NGPADDR) */
-static int peer_traversal_started;
+#include "core/net/peer/c_shared.h"
 static wc_tx peer_wc_tx;
 static wc_key peer_wc_keys[WC_SLOTS_MAX];
 static int peer_wc_ready;
@@ -308,111 +204,7 @@ static void peer_send(const struct sockaddr_in *to, const char *data, size_t len
         sendto(peer_socket, data, (int)length, 0, (const struct sockaddr *)to, sizeof(*to));
     }
 }
-/* ---- NAT traversal: the real module ---- */
-
-/* The core runs on the peer socket itself: hole punching needs the socket whose mapping the rendezvous saw.
- * Datagrams starting NGNAT| are the core's. A slot's route is the core's DIRECT path; RELAY means its records
- * come only with the permits. Without P the stub routes to the addresses the relay saw (NGPADDR). */
-static nat_addr peer_nat_addr(const struct sockaddr_in *a) {
-    nat_addr n;
-    n.ip = ntohl(a->sin_addr.s_addr);
-    n.port = ntohs(a->sin_port);
-    return n;
-}
-static void peer_traversal_send(void *context, nat_addr to, const char *data, size_t length) {
-    (void)context;
-    struct sockaddr_in a;
-    memset(&a, 0, sizeof(a));
-    a.sin_family = AF_INET;
-    a.sin_addr.s_addr = htonl(to.ip);
-    a.sin_port = htons(to.port);
-    peer_send(&a, data, length);
-}
-/* Once the peer socket is open: the rendezvous at the relay's address; the LAN candidate is this host's
- * address toward the relay with the peer socket's port. A refused start leaves the core closed: all RELAY. */
-static void peer_traversal_start(void) {
-    if (peer_traversal_started || peer_socket == INVALID_SOCKET) {
-        return;
-    }
-    peer_traversal_started = 1;
-    nat_config c;
-    nat_config_defaults(&c);
-    c.slot = stats.slot;
-    c.clients = wire_clients;
-    memcpy(c.token, secret, 32);
-    c.token[32] = 0;
-    nat_addr relay = peer_nat_addr(&peer_relay);
-    c.server[0].ip = c.server[1].ip = relay.ip;
-    c.server[0].port = (uint16_t)peer_rendezvous;
-    c.server[1].port = (uint16_t)(peer_rendezvous + 1u);
-    c.allow_loopback = nat_ip_loopback(relay.ip);
-    struct sockaddr_in local, bound;
-    peer_socklen size = sizeof(bound);
-    memset(&local, 0, sizeof(local));
-    memset(&bound, 0, sizeof(bound));
-    if (!getsockname(peer_socket, (struct sockaddr *)&bound, &size)) {
-        size = sizeof(local);
-        if (!getsockname(connection, (struct sockaddr *)&local, &size) && local.sin_addr.s_addr) {
-            c.lan.ip = ntohl(local.sin_addr.s_addr);
-            c.lan.port = ntohs(bound.sin_port);
-        }
-    }
-    if (!gate_crypto_random(c.instance, 8) || nat_core_init(&peer_traversal, &c)) {
-        memset(&peer_traversal, 0, sizeof(peer_traversal));
-        peer_traversal.closed = 1;
-    }
-}
-static unsigned peer_traversal_port(void) {
-    return 0;
-}
-static int peer_traversal_route(SOCKET sock, unsigned slot, const struct sockaddr_in *advertised,
-                                struct sockaddr_in *route) {
-    (void)sock;
-    (void)advertised;
-    nat_addr path;
-    memset(&path, 0, sizeof(path));
-    int decided = nat_core_path(&peer_traversal, slot, &path, NULL);
-    if (decided == NAT_PATH_PENDING) {
-        return -1;
-    }
-    if (decided != NAT_PATH_DIRECT) {
-        return 0;
-    }
-    memset(route, 0, sizeof(*route));
-    route->sin_family = AF_INET;
-    route->sin_addr.s_addr = htonl(path.ip);
-    route->sin_port = htons(path.port);
-    return 1;
-}
-static int peer_traversal_datagram(SOCKET sock, const struct sockaddr_in *from, const char *data,
-                                   size_t length) {
-    (void)sock;
-    return nat_core_input(&peer_traversal, GetTickCount64(), peer_nat_addr(from), data, length,
-                          peer_traversal_send, NULL);
-}
-static const peer_nat_api peer_nat_traversal = {"traversal", peer_traversal_port, peer_traversal_route,
-                                                peer_traversal_datagram};
-/* Every poll: the core's timers (rendezvous, probes, keep-alives), from the moment the peer socket exists. */
-static void peer_traversal_service(ULONGLONG now) {
-    if (peer_nat != &peer_nat_traversal || peer_socket == INVALID_SOCKET) {
-        return;
-    }
-    peer_traversal_start();
-    nat_core_poll(&peer_traversal, now, peer_traversal_send, NULL);
-}
-/* gate.peer_links(m, P): P = 0 (the stub) or 1024..65534; once started only the identical P. */
-static int peer_nat_configure(unsigned port, int started) {
-    int valid = !port || (port >= 1024u && port <= 65534u);
-    if (started) {
-        return valid && port == peer_rendezvous;
-    }
-    if (!valid) {
-        return 0;
-    }
-    peer_rendezvous = port;
-    peer_nat = port ? &peer_nat_traversal : &peer_nat_stub;
-    return 1;
-}
+#include "core/net/peer/c_traversal.h"
 
 /* ---- Wire crypto: the real module ---- */
 
@@ -940,3 +732,9 @@ static int peer_status(char *out, size_t capacity) {
             (unsigned long long)peer_forged);
     return n > 0 && (size_t)n < capacity ? n : 0;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "core/net/peer/rust_check.h"
+#endif
+#else
+#include "core/net/peer/rust.h"
+#endif

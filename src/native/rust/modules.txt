@@ -90,3 +90,11 @@ presentation/ui/undock_screen c
 presentation/ui/replay/ui_guard c
 presentation/ui/replay/ui_lazy c
 presentation/ui/replay/ui_exports c
+core/net/peer c
+core/net/adaptive c
+core/net/nat c
+session/join/join_pctl c
+session/join/join_body c
+session/join/join_passes c
+session/join/join_sref c
+session/join/deflate c

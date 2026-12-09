@@ -5,6 +5,11 @@
  * periodic saves use it with native_gate_save_gzip (off by default).
  * History: docs/native/history/deflate.md */
 
+#ifndef X4MP_RUST_DEFLATE /* the C module; Rust: src/native/rust/engine */
+#pragma once
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
 /* How it works.
  * The input is cut into chunks, and each chunk is compressed on its own with its own window and blocks.
  * A chunk other than the last ends on an empty stored block, so the chunks put end to end are one stream.
@@ -18,34 +23,14 @@
  *   gzd_chunk_bytes                 tests make the chunks small */
 
 /* Switches and status: none of its own (see Turn on). */
-#pragma once
-#include <stdint.h>
-#include <stdlib.h>
-#include <string.h>
 
 /* ---- Limits ---- */
 
-#define GZD_WINDOW 32768u
-#define GZD_HASH_BITS 16u
-#define GZD_CHAIN 64u /* chain positions tried at most (a quarter after a match of GZD_GOOD) */
-#define GZD_NICE 128u /* a match this long ends the search */
-#define GZD_LAZY 16u /* a match this long is taken without looking at the next position */
-#define GZD_GOOD 8u
-#define GZD_MIN 4u
-#define GZD_MAX 258u
-#define GZD_BLOCK_SYMS 32768u
-#define GZD_THREADS_MAX 16u
+#include "session/join/deflate/types.h"
 static size_t gzd_chunk_bytes = (size_t)4u << 20; /* tests make it small */
 
 /* ---- Bit writer ---- */
 
-typedef struct {
-    unsigned char *data;
-    size_t size, cap;
-    uint64_t bits;
-    unsigned nbits;
-    int failed;
-} gzd_out;
 static int gzd_reserve(gzd_out *o, size_t more) {
     if (o->failed) {
         return 0;
@@ -250,7 +235,6 @@ static inline void gzd_dist_sym(unsigned dist, unsigned *code, unsigned *extra, 
 /* ---- One block ---- */
 
 /* The symbols: sl a literal byte, or a match length when sd, its distance, is not 0. */
-static const uint8_t gzd_cl_order[19] = {16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15};
 static int gzd_block(gzd_out *o, const uint16_t *sl, const uint16_t *sd, unsigned ns, int final) {
     uint32_t fl[286] = {0}, fd[30] = {0}, fc[19] = {0};
     uint8_t ll[286], ld[30], lc[19], all[286 + 30], rs[286 + 30], rx[286 + 30];
@@ -557,110 +541,10 @@ static uint32_t gzd_crc(uint32_t crc, const unsigned char *p, size_t n) {
     return ~crc;
 }
 
-/* ---- The whole input: chunks on worker threads ---- */
-
-typedef struct {
-    const unsigned char *in;
-    size_t n, chunks;
-    gzd_out *out;
-    volatile long next, failed;
-} gzd_job;
-static void gzd_work(gzd_job *j) {
-    for (;;) {
-#ifdef _WIN32
-        const long k = InterlockedIncrement(&j->next) - 1;
+#include "session/join/deflate/c_kept.h"
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "session/join/deflate/rust_check.h"
+#endif
 #else
-        const long k = __sync_fetch_and_add(&j->next, 1);
+#include "session/join/deflate/rust.h"
 #endif
-        if (k < 0 || (size_t)k >= j->chunks || j->failed) {
-            return;
-        }
-        const size_t at = (size_t)k * gzd_chunk_bytes,
-                     len = j->n - at < gzd_chunk_bytes ? j->n - at : gzd_chunk_bytes;
-        if (!gzd_chunk(j->in + at, len, (size_t)k + 1u == j->chunks, &j->out[k])) {
-            j->failed = 1;
-        }
-    }
-}
-#ifdef _WIN32
-/* The helpers keep the caller's (normal) priority: a burst of about a second on eight threads. */
-static DWORD WINAPI gzd_thread(void *arg) {
-    gzd_work(arg);
-    return 0;
-}
-#endif
-/* in[0..n) as gzip into *out (malloc'd; the caller frees *out->data): every byte of it, header and trailer
- * included. */
-static int gzd_gzip(const unsigned char *in, size_t n, unsigned threads, gzd_out *result) {
-    gzd_crc_init();
-    memset(result, 0, sizeof(*result));
-    gzd_job j;
-    memset(&j, 0, sizeof(j));
-    j.in = in;
-    j.n = n;
-    j.chunks = n ? (n + gzd_chunk_bytes - 1u) / gzd_chunk_bytes : 1u;
-    j.out = calloc(j.chunks, sizeof(*j.out));
-    if (!j.out) {
-        return 0;
-    }
-    if (threads < 1u) {
-        threads = 1u;
-    }
-    if (threads > GZD_THREADS_MAX) {
-        threads = GZD_THREADS_MAX;
-    }
-    if (threads > j.chunks) {
-        threads = (unsigned)j.chunks;
-    }
-#ifdef _WIN32
-    HANDLE pool[GZD_THREADS_MAX];
-    unsigned started = 0;
-    for (unsigned t = 1; t < threads; t++) {
-        pool[started] = CreateThread(NULL, 0, gzd_thread, &j, 0, NULL);
-        if (pool[started]) {
-            started++;
-        }
-    }
-#endif
-    const uint32_t crc = gzd_crc(0, in, n); /* beside the workers */
-    gzd_work(&j);
-#ifdef _WIN32
-    for (unsigned t = 0; t < started; t++) {
-        WaitForSingleObject(pool[t], INFINITE);
-        CloseHandle(pool[t]);
-    }
-#endif
-    size_t total = 18u;
-    int ok = !j.failed;
-    for (size_t k = 0; k < j.chunks; k++) {
-        total += j.out[k].size;
-        if (j.out[k].failed) {
-            ok = 0;
-        }
-    }
-    if (ok) {
-        result->data = malloc(total);
-        if (!result->data) {
-            ok = 0;
-        }
-    }
-    if (ok) {
-        static const unsigned char header[10] = {0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff};
-        memcpy(result->data, header, 10);
-        result->size = 10;
-        for (size_t k = 0; k < j.chunks; k++) {
-            memcpy(result->data + result->size, j.out[k].data, j.out[k].size);
-            result->size += j.out[k].size;
-        }
-        const uint32_t isize = (uint32_t)n;
-        memcpy(result->data + result->size, &crc, 4);
-        memcpy(result->data + result->size + 4, &isize, 4);
-        result->size += 8;
-        result->cap = total;
-    }
-    for (size_t k = 0; k < j.chunks; k++) {
-        free(j.out[k].data);
-    }
-    free(j.out);
-    return ok;
-}
