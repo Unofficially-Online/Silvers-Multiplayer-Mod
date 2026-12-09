@@ -1,4 +1,5 @@
-//! The few Windows network and clock calls the net lane's Rust makes (Winsock 2 and kernel32), declared by hand: the
+//! The few Windows network, clock and environment calls the net lane's Rust makes (Winsock 2, kernel32, bcrypt;
+//! GetEnvironmentVariableA because os.rs lacks it), declared by hand: the
 //! C unit's link already brings ws2_32 and kernel32. Written by the net lane (RESHAPE\CORE-REQUESTS.md "net:
 //! x4::crypto and x4::net"). A socket is C's SOCKET value, passed through unchanged; answers are Winsock's own.
 
@@ -19,6 +20,74 @@ pub const WSAETIMEDOUT: i32 = 10060;
 /// `BCRYPT_USE_SYSTEM_PREFERRED_RNG` of bcrypt.h: BCryptGenRandom with the system's generator (no handle).
 pub const BCRYPT_USE_SYSTEM_PREFERRED_RNG: u32 = 0x0000_0002;
 
+/// `INVALID_SOCKET` of winsock2.h: no socket.
+pub const INVALID_SOCKET: Socket = usize::MAX;
+/// `AF_INET` of winsock2.h: IPv4.
+pub const AF_INET: u16 = 2;
+/// `SOCK_DGRAM` of winsock2.h: datagrams.
+pub const SOCK_DGRAM: i32 = 2;
+/// `IPPROTO_UDP` of winsock2.h: UDP.
+pub const IPPROTO_UDP: i32 = 17;
+/// `INADDR_LOOPBACK` of winsock2.h, host byte order: 127.0.0.1.
+pub const INADDR_LOOPBACK: u32 = 0x7f00_0001;
+/// `INADDR_ANY` of winsock2.h: every local address.
+pub const INADDR_ANY: u32 = 0;
+/// `FD_SETSIZE` of winsock2.h: sockets an fd_set holds.
+pub const FD_SETSIZE: usize = 64;
+
+/// C's `struct sockaddr_in` (16 bytes) as Winsock stores it: the port and the address in network byte order.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SocketAddress {
+    /// sin_family (AF_INET).
+    pub family: u16,
+    /// sin_port, network byte order.
+    pub port: u16,
+    /// sin_addr.s_addr, network byte order.
+    pub address: u32,
+    /// sin_zero.
+    pub zero: [u8; 8],
+}
+
+impl SocketAddress {
+    /// All zero (C's memset).
+    pub const ZERO: SocketAddress = SocketAddress { family: 0, port: 0, address: 0, zero: [0; 8] };
+
+    /// An AF_INET address from a host-order IPv4 address and port (C's htonl / htons), the rest zero.
+    pub const fn ipv4(ip: u32, port: u16) -> SocketAddress {
+        SocketAddress { family: AF_INET, port: port.to_be(), address: ip.to_be(), zero: [0; 8] }
+    }
+
+    /// The IPv4 address in host byte order (C's ntohl).
+    pub const fn ip(&self) -> u32 {
+        u32::from_be(self.address)
+    }
+
+    /// The port in host byte order (C's ntohs).
+    pub const fn port_number(&self) -> u16 {
+        u16::from_be(self.port)
+    }
+}
+
+/// C's `struct timeval` of winsock2.h (two longs).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct TimeValue {
+    /// tv_sec.
+    pub seconds: i32,
+    /// tv_usec.
+    pub microseconds: i32,
+}
+
+/// C's `fd_set` of winsock2.h: a count and up to FD_SETSIZE sockets.
+#[repr(C)]
+struct FdSet {
+    /// fd_count.
+    count: u32,
+    /// fd_array.
+    sockets: [Socket; FD_SETSIZE],
+}
+
 unsafe extern "system" {
     fn GetTickCount64() -> u64;
     fn ioctlsocket(socket: Socket, command: i32, argument: *mut u32) -> i32;
@@ -26,7 +95,39 @@ unsafe extern "system" {
     fn send(socket: Socket, data: *const u8, length: i32, flags: i32) -> i32;
     fn recv(socket: Socket, buffer: *mut u8, length: i32, flags: i32) -> i32;
     fn BCryptGenRandom(algorithm: *mut core::ffi::c_void, buffer: *mut u8, length: u32, flags: u32) -> i32;
+    fn socket(family: i32, kind: i32, protocol: i32) -> Socket;
+    fn bind(socket: Socket, address: *const SocketAddress, length: i32) -> i32;
+    fn getpeername(socket: Socket, address: *mut SocketAddress, length: *mut i32) -> i32;
+    fn getsockname(socket: Socket, address: *mut SocketAddress, length: *mut i32) -> i32;
+    fn sendto(
+        socket: Socket,
+        data: *const u8,
+        length: i32,
+        flags: i32,
+        to: *const SocketAddress,
+        size: i32,
+    ) -> i32;
+    fn recvfrom(
+        socket: Socket,
+        buffer: *mut u8,
+        length: i32,
+        flags: i32,
+        from: *mut SocketAddress,
+        size: *mut i32,
+    ) -> i32;
+    fn closesocket(socket: Socket) -> i32;
+    fn select(
+        top: i32,
+        readable: *mut FdSet,
+        writable: *mut FdSet,
+        failed: *mut FdSet,
+        wait: *const TimeValue,
+    ) -> i32;
+    fn GetEnvironmentVariableA(name: *const core::ffi::c_char, out: *mut u8, size: u32) -> u32;
 }
+
+/// sizeof(struct sockaddr_in).
+const ADDRESS_BYTES: i32 = core::mem::size_of::<SocketAddress>() as i32;
 
 /// GetTickCount64: milliseconds since Windows started.
 #[inline]
@@ -84,4 +185,95 @@ pub fn random_bytes(out: &mut [u8]) -> i32 {
     unsafe {
         BCryptGenRandom(core::ptr::null_mut(), out.as_mut_ptr(), length, BCRYPT_USE_SYSTEM_PREFERRED_RNG)
     }
+}
+
+/// `socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)`: a new UDP socket, or INVALID_SOCKET (then `last_error` says why).
+#[inline]
+pub fn open_udp() -> Socket {
+    // SAFETY: no pointers.
+    unsafe { socket(i32::from(AF_INET), SOCK_DGRAM, IPPROTO_UDP) }
+}
+
+/// `bind(socket, address, sizeof(struct sockaddr_in))`: 0, or SOCKET_ERROR.
+#[inline]
+pub fn bind_to(socket: Socket, address: &SocketAddress) -> i32 {
+    // SAFETY: Winsock reads the 16-byte address through the reference.
+    unsafe { bind(socket, address, ADDRESS_BYTES) }
+}
+
+/// `getpeername(socket, address, length)`: 0 with the connected peer's address, or SOCKET_ERROR.
+#[inline]
+pub fn peer_address(socket: Socket, address: &mut SocketAddress, length: &mut i32) -> i32 {
+    assert!(*length <= ADDRESS_BYTES, "x4::net::peer_address: length past the address");
+    // SAFETY: Winsock writes at most `*length` (<= 16) bytes into the address and the length back.
+    unsafe { getpeername(socket, address, length) }
+}
+
+/// `getsockname(socket, address, length)`: 0 with the socket's own address, or SOCKET_ERROR.
+#[inline]
+pub fn local_address(socket: Socket, address: &mut SocketAddress, length: &mut i32) -> i32 {
+    assert!(*length <= ADDRESS_BYTES, "x4::net::local_address: length past the address");
+    // SAFETY: Winsock writes at most `*length` (<= 16) bytes into the address and the length back.
+    unsafe { getsockname(socket, address, length) }
+}
+
+/// `sendto(socket, data, length, 0, to, sizeof(struct sockaddr_in))` (C's int length, at most `data.len()` when
+/// positive): the bytes sent, or SOCKET_ERROR.
+#[inline]
+pub fn send_to(socket: Socket, data: &[u8], length: i32, to: &SocketAddress) -> i32 {
+    assert!(
+        usize::try_from(length).map_or(true, |n| n <= data.len()),
+        "x4::net::send_to: length past the data"
+    );
+    // SAFETY: Winsock reads at most `length` bytes of `data` (checked above) and the 16-byte address.
+    unsafe { sendto(socket, data.as_ptr(), length, 0, to, ADDRESS_BYTES) }
+}
+
+/// `recvfrom(socket, buffer, capacity, 0, from, from_length)` (C's int capacity, at most `buffer.len()` when
+/// positive): the bytes received with the sender's address, or SOCKET_ERROR.
+#[inline]
+pub fn recv_from(
+    socket: Socket,
+    buffer: &mut [u8],
+    capacity: i32,
+    from: &mut SocketAddress,
+    from_length: &mut i32,
+) -> i32 {
+    assert!(
+        usize::try_from(capacity).map_or(true, |n| n <= buffer.len()),
+        "x4::net::recv_from: capacity past the buffer"
+    );
+    assert!(*from_length <= ADDRESS_BYTES, "x4::net::recv_from: length past the address");
+    // SAFETY: Winsock writes at most `capacity` bytes into `buffer` and at most `*from_length` (<= 16) into `from`.
+    unsafe { recvfrom(socket, buffer.as_mut_ptr(), capacity, 0, from, from_length) }
+}
+
+/// `closesocket(socket)`: 0, or SOCKET_ERROR.
+#[inline]
+pub fn close(socket: Socket) -> i32 {
+    // SAFETY: no pointers; Winsock checks the socket value.
+    unsafe { closesocket(socket) }
+}
+
+/// `select(top, &readable, NULL, NULL, &wait)` over `sockets` added in order by FD_SET (a socket already in the
+/// set or past FD_SETSIZE is skipped, as the macro does): the sockets readable, 0 on time-out, or SOCKET_ERROR.
+pub fn wait_readable(top: i32, sockets: &[Socket], wait: &TimeValue) -> i32 {
+    let mut set = FdSet { count: 0, sockets: [0; FD_SETSIZE] };
+    for &s in sockets {
+        let held = &set.sockets[..set.count as usize];
+        if !held.contains(&s) && (set.count as usize) < FD_SETSIZE {
+            set.sockets[set.count as usize] = s;
+            set.count += 1;
+        }
+    }
+    // SAFETY: Winsock reads and rewrites the set and reads the time value; the other sets are NULL.
+    unsafe { select(top, &mut set, core::ptr::null_mut(), core::ptr::null_mut(), wait) }
+}
+
+/// `GetEnvironmentVariableA(name, out, out.len())`: the value's length without its 0 when it fit, the size
+/// needed when it did not, 0 when unset (then `os::last_error` says ERROR_ENVVAR_NOT_FOUND).
+pub fn environment_variable(name: &core::ffi::CStr, out: &mut [u8]) -> u32 {
+    let size = u32::try_from(out.len()).expect("x4::net::environment_variable: over 4 GiB");
+    // SAFETY: Windows reads the 0-terminated name and writes at most `size` bytes into `out`.
+    unsafe { GetEnvironmentVariableA(name.as_ptr(), out.as_mut_ptr(), size) }
 }
