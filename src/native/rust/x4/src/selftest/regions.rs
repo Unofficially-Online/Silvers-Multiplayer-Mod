@@ -196,3 +196,75 @@ pub extern "C" fn x4_test_c_block(
 pub extern "C" fn x4_test_c_text_length(text: *mut c_char) -> i64 {
     CBlock::<c_char>::from_c(text).map_or(-1, |b| b.with_text(|t| t.len() as i64))
 }
+
+/// Batch R5: os::module_handle(name[..length]) (NULL when not loaded; `terminated` 0 drops the terminating 0).
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_test_module_handle(name: *const u16, length: usize, terminated: c_int) -> *mut c_void {
+    let mut wide = [0u16; 64];
+    let units = ffi::slice(name, length.min(63));
+    wide[..units.len()].copy_from_slice(units);
+    let end = if terminated != 0 { units.len() + 1 } else { units.len() };
+    crate::os::module_handle(&wide[..end]).map_or(core::ptr::null_mut(), |a| a.value() as *mut c_void)
+}
+
+/// Batch R5: CodePage::<4096>::write_executable on `page`: `refuse` nonzero makes the body refuse; else a jump to
+/// `target` at `offset`. The session's answer as 0/1.
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_test_write_executable(
+    page: *mut u8,
+    offset: u32,
+    target: *const c_void,
+    refuse: c_int,
+) -> c_int {
+    let Some(page) = crate::patch::CodePage::<4096>::from_c(page) else {
+        return -1;
+    };
+    c_int::from(
+        page.write_executable(|w| refuse == 0 && Code::from_c(target).is_some_and(|t| w.jump(offset, t))),
+    )
+}
+
+/// The words a test router reads (a module's state in miniature).
+#[repr(C)]
+pub struct RouteTest {
+    /// The object routed to ours.
+    controller: crate::AtomicU64,
+    /// Calls routed to ours, per router.
+    hits: [crate::AtomicI64; 2],
+    /// Our targets, per router.
+    ours: [crate::AtomicU64; 2],
+    /// X4's targets, per router.
+    original: [crate::AtomicU64; 2],
+}
+
+/// The test router's words.
+static ROUTE_TEST: RouteTest = RouteTest {
+    controller: crate::AtomicU64::new(0),
+    hits: [crate::AtomicI64::new(0), crate::AtomicI64::new(0)],
+    ours: [crate::AtomicU64::new(0), crate::AtomicU64::new(0)],
+    original: [crate::AtomicU64::new(0), crate::AtomicU64::new(0)],
+};
+
+crate::vtable_router!(x4_test_router, ROUTE_TEST, RouteTest, controller: controller, hits: hits[1], ours: ours[1],
+    original: original[1]);
+
+/// Batch R5: aim the test router (its words at index 1) and answer its address.
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_test_router_aim(
+    controller: u64,
+    ours: *const c_void,
+    original: *const c_void,
+) -> *const c_void {
+    use crate::Ordering::SeqCst;
+    ROUTE_TEST.controller.store(controller, SeqCst);
+    ROUTE_TEST.ours[1].store(ours as u64, SeqCst);
+    ROUTE_TEST.original[1].store(original as u64, SeqCst);
+    Code::of(x4_test_router as unsafe extern "C" fn()).as_c()
+}
+
+/// Batch R5: the test router's counters: index 1 + 1000 * index 0 (index 0 must stay 0).
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_test_router_hits() -> i64 {
+    use crate::Ordering::SeqCst;
+    ROUTE_TEST.hits[1].load(SeqCst) + 1000 * ROUTE_TEST.hits[0].load(SeqCst)
+}

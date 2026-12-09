@@ -62,6 +62,17 @@ pub fn module_loaded(name: &[u16]) -> bool {
     unsafe { !GetModuleHandleW(name.as_ptr()).is_null() }
 }
 
+/// The base of a loaded DLL (C's `GetModuleHandleW(name)`, ui_lazy's lua51_64.dll; `name` UTF-16 with a terminating
+/// 0, refused otherwise); None when it is not loaded. Its headers are then read through the gate's guarded read.
+pub fn module_handle(name: &[u16]) -> Option<crate::Address> {
+    if name.last() != Some(&0) {
+        return None;
+    }
+    // SAFETY: a NUL-terminated wide string that lives for the call.
+    let handle = unsafe { GetModuleHandleW(name.as_ptr()) };
+    (!handle.is_null()).then(|| crate::Address::new(handle as usize))
+}
+
 /// The function `name` a loaded DLL exports (C's `GetProcAddress(GetModuleHandleW(module), name)`; `module` UTF-16
 /// with a terminating 0, refused otherwise); None when the DLL is not loaded or has no such export. X4's Lua runtime
 /// (`lua::export`), kernel32's and ntdll's calls a module looks up before it arms. The answer becomes a typed

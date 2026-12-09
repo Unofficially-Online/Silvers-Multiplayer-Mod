@@ -185,3 +185,38 @@ macro_rules! return_address_hook {
         }
     };
 }
+
+/// A router X4's vtable slot is aimed at (pilot_native's naked pnat_vf6 / pnat_vf7 / pnat_vf10): when the call's
+/// first argument (rcx, the object) equals the word `controller`, ONE `lock inc` of the counter `hits[i]` and a
+/// jump through the word `ours[i]`; otherwise a jump through the word `original[i]`. Nothing else is touched, so
+/// every register and stack argument reaches the target as X4 passed it. The words are fields of a module's state
+/// static (`STATE` of type `State`, `#[repr(C)]`; an array field with its index), read by RIP-relative loads:
+/// ```ignore
+/// x4::vtable_router!(pnat_vf6, STATE, State, controller: route_controller, hits: vf_hits[0], ours: vf_base[0],
+///     original: vf_orig[0]);
+/// // aimed by: Code::of(pnat_vf6 as unsafe extern "C" fn()).address()
+/// ```
+#[macro_export]
+macro_rules! vtable_router {
+    ($entry:ident, $state:path, $State:ty, controller: $controller:ident, hits: $hits:ident[$hit:expr],
+     ours: $ours:ident[$our:expr], original: $original:ident[$orig:expr]) => {
+        /// # Safety
+        /// Only X4's call through the vtable slot reaches it; the target words hold functions of that slot's type.
+        #[unsafe(naked)]
+        pub unsafe extern "C" fn $entry() {
+            ::core::arch::naked_asm!(
+                "cmp rcx, qword ptr [rip + {state} + {controller}]",
+                "jne 2f",
+                "lock inc qword ptr [rip + {state} + {hits}]",
+                "jmp qword ptr [rip + {state} + {ours}]",
+                "2:",
+                "jmp qword ptr [rip + {state} + {original}]",
+                state = sym $state,
+                controller = const ::core::mem::offset_of!($State, $controller),
+                hits = const ::core::mem::offset_of!($State, $hits) + 8 * $hit,
+                ours = const ::core::mem::offset_of!($State, $ours) + 8 * $our,
+                original = const ::core::mem::offset_of!($State, $original) + 8 * $orig,
+            )
+        }
+    };
+}

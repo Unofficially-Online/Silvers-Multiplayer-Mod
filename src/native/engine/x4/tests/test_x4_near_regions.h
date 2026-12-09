@@ -315,10 +315,65 @@ static void test_xr_c_heap(void) {
     free(c_text);
 }
 
+void *x4_test_module_handle(const uint16_t *name, size_t length, int terminated);
+int x4_test_write_executable(unsigned char *page, uint32_t offset, const void *target, int refuse);
+
+const void *x4_test_router_aim(uint64_t controller, const void *ours, const void *original);
+int64_t x4_test_router_hits(void);
+typedef int64_t (*test_xr_six_fn)(void *, int64_t, int64_t, int64_t, int64_t, int64_t);
+__attribute__((noinline)) static int64_t test_xr_ours(void *self, int64_t a, int64_t b, int64_t c, int64_t d,
+                                                      int64_t e) {
+    return (int64_t)(uintptr_t)self + a + 10 * b + 100 * c + 1000 * d + 10000 * e;
+}
+__attribute__((noinline)) static int64_t test_xr_original(void *self, int64_t a, int64_t b, int64_t c,
+                                                          int64_t d, int64_t e) {
+    return -test_xr_ours(self, a, b, c, d, e) - 7;
+}
+/* x4::vtable_router! = pilot_native's naked routers: the controller to ours (counted), any other object to
+ * X4's, every register and stack argument passed on. */
+static void test_xr_router(void) {
+    static int controller, other;
+    test_xr_six_fn volatile router = (test_xr_six_fn)x4_test_router_aim(
+            (uint64_t)(uintptr_t)&controller, (const void *)test_xr_ours, (const void *)test_xr_original);
+    assert(router(&controller, 1, 2, 3, 4, 5) == test_xr_ours(&controller, 1, 2, 3, 4, 5) &&
+           x4_test_router_hits() == 1);
+    assert(router(&other, 6, 7, 8, 9, 10) == test_xr_original(&other, 6, 7, 8, 9, 10) &&
+           x4_test_router_hits() == 1);
+    assert(router(&controller, -1, 0, 0, 0, 3) == test_xr_ours(&controller, -1, 0, 0, 0, 3) &&
+           x4_test_router_hits() == 2);
+}
+
+/* Batch R5: os::module_handle = GetModuleHandleW; CodePage::write_executable = pilot_aim_present's session
+ * (VirtualProtect read-write-execute, the stub, execute-read, flush); the vtable router. */
+static void test_xr_r5(void) {
+    test_xr_router();
+    static const uint16_t kernel[] = {'k', 'e', 'r', 'n', 'e', 'l', '3', '2', '.', 'd', 'l', 'l'};
+    static const uint16_t missing[] = {'n', 'o', 'n', 'e', '.', 'd', 'l', 'l'};
+    assert(x4_test_module_handle(kernel, 12, 1) == (void *)GetModuleHandleW(L"kernel32.dll") &&
+           x4_test_module_handle(kernel, 12, 1) != NULL);
+    assert(x4_test_module_handle(kernel, 12, 0) == NULL && x4_test_module_handle(missing, 8, 1) == NULL);
+    unsigned char *page = VirtualAlloc(NULL, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READ);
+    assert(page);
+    assert(x4_test_write_executable(page, 0x20, (const void *)test_xr_answer, 0) == 1);
+    unsigned char want[14];
+    pview_abs_jump(want, (const void *)test_xr_answer);
+    assert(!memcmp(page + 0x20, want, 14) && test_xr_protection(page) == PAGE_EXECUTE_READ);
+    assert(((int (*)(void))(void *)(page + 0x20))() == 0x5eed);
+    /* a refused body: false, the page left read-write-execute as C leaves it */
+    assert(x4_test_write_executable(page, 0x20, NULL, 1) == 0 &&
+           test_xr_protection(page) == PAGE_EXECUTE_READWRITE);
+    assert(x4_test_write_executable(page, 4090, (const void *)test_xr_answer, 0) == 0);
+    assert(VirtualFree(page, 0, MEM_RELEASE));
+    printf("x4 near: R5 os::module_handle as GetModuleHandleW, CodePage::write_executable as "
+           "pilot_aim_present's session (read-write-execute, execute-read, flush; a refused body), "
+           "vtable_router! as pilot_native's routers PASS\n");
+}
+
 static void test_xn_regions(void) {
     test_xr_regions();
     test_xr_exports();
     test_xr_c_heap();
+    test_xr_r5();
     printf("x4 near: R4 code regions (near_in as uiguard_alloc, above as udv_alloc_page, the write "
            "session as uiguard_region_write) and C-heap blocks (malloc, realloc, free shared with C) PASS\n");
 }
