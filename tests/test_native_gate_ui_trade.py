@@ -246,7 +246,7 @@ class ExchangeMenuTests(unittest.TestCase):
         self.assertEqual(calls, ['SetVirtualCargoMode(id:500;true;-1)@player', 'SetVirtualCargoMode(id:400;true;-1)@player'])   # the applies only
         self.assertTrue(any('UI_TRADE_EXCHANGE_SHOWN tick=51 wares=0/2 ok=true' in x for x in values(g.logs)), values(g.logs))
         self.assertTrue(any('UI_MENUS_WAIT' in x and 'name=exchange state=done' in x for x in values(g.logs)), values(g.logs))
-        # a menu with an amount set already is left as it is; a plain trade (no exchange) too
+        # a menu with an amount set already is left as it is
         lua.execute(r"""
           MENU.contextMenuData={wareexchange=true,currentShip=500ULL,component=400ULL,orders={[1]=5},yoffset=100}
           LOCAL=1;env.SetVirtualCargoMode(make_id('500'),true,-1);LOCAL=0
@@ -254,6 +254,99 @@ class ExchangeMenuTests(unittest.TestCase):
         p2 = values(g.pushed)[-1]
         lua.execute(f"DUE={{[60]='1:{p2[1]}:{p2[2]}'}};S.frame(60)")
         self.assertEqual(values(g.reads), ['init'])
+
+    # The plain trade mode (the game of 9 Dec 2026): the menu's ship cargo after trades is GetCargoAfterTradeOrders(ship),
+    # which reads the virtual cargo of the same replayed SetVirtualCargoMode; read before the mode ran it was empty, so a
+    # station's buy offer (the ship sells: a miner's ore) was never active. The menu reads again once the mode landed.
+    TRADE_MENU = r"""
+      reads={};frames={};VCARGO={}
+      -- slots 3 and 8 have ships too (the trade family's apply asks for the slot's own ship); a second player ship 600
+      SLOT_SHIPS['103']=3;SLOT_SHIPS['108']=8;KNOWN['103']='10310310';KNOWN['108']='10810810';KNOWN['600']='60606060'
+      OWNERS['103']='player';OWNERS['108']='player';OWNERS['600']='player'
+      local function stock_mode(ship,on) VCARGO[DEC(ship)]=on and true or nil end
+      local record_mode=env.SetVirtualCargoMode
+      env.SetVirtualCargoMode=function(ship,on,n) record_mode(ship,on,n);stock_mode(ship,on) end
+      HOLD={['500']={ore=800},['600']={ore=300,silicon=400}}
+      -- X4: without its second argument only the virtual cargo, empty while the ship has no mode
+      env.GetCargoAfterTradeOrders=function(ship) local d=DEC(ship);return VCARGO[d] and HOLD[d] or {} end
+      MENU={name='MapMenu',shown=true,contextMenuMode='trade',topRows={},selectedRows={},
+        contextMenuData={currentShip=500ULL,component=300ULL,orders={},yoffset=100}}
+      function MENU.initTradeContextData()   -- menu_map.lua: the mode, then the cargo read at once; the station buys ore
+        local c=MENU.contextMenuData
+        local ship=make_id(string.format('%.0f',tonumber(c.currentShip)))
+        env.SetVirtualCargoMode(ship,true,-1)
+        c.currentcargo=env.GetCargoAfterTradeOrders(ship)
+        c.buyoffers={{ware='ore',active=c.currentcargo.ore~=nil}}
+        reads[#reads+1]=DEC(ship)..':'..tostring(c.buyoffers[1].active);return 1,3
+      end
+      function MENU.updateTradeContextDimensions(w,i) MENU.tradeContext={width=800,shipheight=200,buttonheight=100} end
+      function MENU.createContextFrame(w,h,x,y) frames[#frames+1]=tostring(w)..'x'..tostring(h)..'@'..tostring(y) end
+      env.Menus={MENU}
+      env.Helper={borderSize=2,viewHeight=1080,frameBorder=10}
+      env.GetCurRealTime=function() return 1 end
+    """
+
+    def trade_menu(self, slot):
+        lua, g = client(coop=True)
+        lua.execute(self.TRADE_MENU)
+        lua.execute(f"""
+          S=X4LAN_UI_REPLAY_CORE.session({{gate=gate,C=C,env=env,log=log,mask=1024,slot_ships=function() return SLOT_SHIPS end,
+            own_slot={slot},slots=8,menus=function() return env.Menus end}})
+          S.frame(48)
+          LOCAL=1;MENU.initTradeContextData();LOCAL=0   -- the person's open: the menu's own first read
+          S.frame(49)
+        """)
+        return lua, g
+
+    def land(self, lua, g, slot, tick, records):
+        due = ';'.join(f'{slot}:{p[1]}:{p[2]}' for p in records)
+        lua.execute(f"DUE={{[{tick}]='{due}'}};S.frame({tick});S.frame({tick + 1})")
+
+    def test_the_trade_menu_reads_the_ships_cargo_again_once_its_mode_landed_for_every_slot(self):
+        for slot in (1, 2, 3, 8):
+            with self.subTest(slot=slot):
+                lua, g = self.trade_menu(slot)
+                pushed = values(g.pushed)
+                self.assertEqual(len(pushed), 1)                      # the open's mode, captured: nothing ran here
+                self.assertEqual(values(g.reads), ['500:false'])      # the open read an empty cargo: the sale greyed out
+                self.land(lua, g, slot, 50, pushed)
+                self.assertEqual(values(g.reads), ['500:false', '500:true'])   # read again: the ore sale is active
+                self.assertEqual(values(g.frames), ['800x302@100'])
+                self.assertEqual(len(values(g.pushed)), 1)            # the read again sent no mode again
+                self.assertEqual(values(g.stock_calls), ['SetVirtualCargoMode(id:500;true;-1)@player'])   # the apply only
+                self.assertTrue(any(f'UI_TRADE_EXCHANGE_SHOWN tick=50 wares=-1/-1 ok=true mode=trade cargo=0/1' in x
+                                    for x in values(g.logs)), values(g.logs))
+                lua.execute('S.frame(53);S.frame(54)')
+                self.assertEqual(len(values(g.reads)), 2)             # once per open
+
+    def test_the_trade_menu_reads_again_after_the_ship_dropdown_changes_the_ship(self):
+        lua, g = self.trade_menu(3)
+        self.land(lua, g, 3, 50, values(g.pushed))
+        # menu_map.lua dropdownShip: the old ship's mode off, the new one's off, orders cleared, then the menu's read
+        lua.execute(r"""
+          LOCAL=1
+          env.SetVirtualCargoMode(make_id('500'),false);env.SetVirtualCargoMode(make_id('600'),false)
+          MENU.contextMenuData.currentShip=600ULL;MENU.contextMenuData.orders={}
+          MENU.initTradeContextData()
+          LOCAL=0
+          S.frame(55)
+        """)
+        new = values(g.pushed)[1:]
+        self.assertEqual(len(new), 3)
+        self.assertEqual(values(g.reads)[-1], '600:false')
+        self.land(lua, g, 3, 56, new)
+        self.assertEqual(values(g.reads), ['500:false', '500:true', '600:false', '600:true'])
+
+    def test_another_players_mode_and_a_set_amount_leave_the_trade_menu_as_it_is(self):
+        lua, g = self.trade_menu(2)
+        pushed = values(g.pushed)
+        # the same record applied as slot 1's: not this client's own open
+        self.land(lua, g, 1, 50, pushed)
+        self.assertEqual(values(g.reads), ['500:false'])
+        lua, g = self.trade_menu(2)
+        lua.execute("MENU.contextMenuData.orders={[1]=-5}")   # the person set an amount before the mode landed
+        self.land(lua, g, 2, 50, values(g.pushed))
+        self.assertEqual(values(g.reads), ['500:false'])
 
 
 class ApplyTests(unittest.TestCase):

@@ -7670,6 +7670,14 @@ end
 -- again, as its own ship dropdown does (dropdownShip: initTradeContextData, createContextFrame) and as its open sizes it:
 -- once per open, before an amount is set. Display only: the modes it asks for again are on already (not sent again),
 -- what reaches the game is the menu's Confirm as before. Row UI_TRADE_EXCHANGE_SHOWN (the wares it now lists).
+-- The plain trade mode too (the game of 9 Dec 2026: no trade could be set for a mining ship; the menu showed it empty after
+-- its trades although it had none queued): the menu's own ship cargo is GetCargoAfterTradeOrders(ship) [F 9.00:
+-- Lua 0x2b1350; without its second argument it only reads the virtual cargo, 0x400210 on container+0x710], read at once
+-- after the same SetVirtualCargoMode. Read before the mode had run, it is empty: every ware's amount after trades 0, and a
+-- station's buy offer (the ship sells) is active only for a ware in that cargo, so no sale could be set (buying does not ask
+-- the cargo: freighters seemed fine, a miner only sells). Every player, every ship's owner. Now the trade mode reads again
+-- the same way; once per mode wait (an open, or the ship dropdown's change of ship, which sets the new ship's mode). Row
+-- fields mode= (exchange|trade) and cargo= (the wares of the ship's cargo after trades, before/after the read).
 T.EXCHANGE_KEEP=10
 function T.exchange_wait(R,S,p)
  local U=S.menus
@@ -7679,20 +7687,28 @@ function T.exchange_wait(R,S,p)
  w={need=1,seen=0,tick=U.tick}
  w.x=U.wait{name='exchange',keep=T.EXCHANGE_KEEP,
   landed=function(what) if tostring(what):find('^SetVirtualCargoMode') then w.seen=w.seen+1 end;return w.seen>=w.need end,
-  redraw=function() T.exchange_redraw(R,S,p) end}
+  redraw=function() T.exchange_redraw(R,S,p,w) end}
  R.exchange_wait=w
 end
-function T.exchange_redraw(R,S,p)
+function T.ware_count(t)
+ if type(t)~='table' then return -1 end
+ local n=0
+ for _ in pairs(t) do n=n+1 end
+ return n
+end
+function T.exchange_redraw(R,S,p,w)
  local env=p.env
  local menu
  for _,m in ipairs(type(env.Menus)=='table' and env.Menus or {}) do
   if type(m)=='table' and m.name=='MapMenu' and m.shown and m.contextMenuMode=='trade' then menu=m end
  end
  local c=menu and type(menu.contextMenuData)=='table' and menu.contextMenuData or nil
- if not c or not c.wareexchange or c.x4lan_exchange_read then return end
+ local read=w or true   -- once per wait: an open, or a change of ship in the menu's dropdown (a wait of its own)
+ if not c or c.x4lan_exchange_read==read then return end
  for _,amount in pairs(type(c.orders)=='table' and c.orders or {}) do if amount~=0 then return end end
- c.x4lan_exchange_read=true
+ c.x4lan_exchange_read=read
  local before=type(c.waredatalist)=='table' and #c.waredatalist or -1
+ local cargo_before=T.ware_count(c.currentcargo)
  local function refresh()
   local numwarerows,numinforows=menu.initTradeContextData()
   menu.updateTradeContextDimensions(numwarerows,numinforows)
@@ -7707,8 +7723,9 @@ function T.exchange_redraw(R,S,p)
  local ok,why=pcall(refresh)
  R.vcargo_quiet=false
  R.exchange_shown=R.exchange_shown+1
- p.log(string.format('UI_TRADE_EXCHANGE_SHOWN tick=%s wares=%s/%s ok=%s%s',tostring(S.menus and S.menus.tick),tostring(before),
-  tostring(type(c.waredatalist)=='table' and #c.waredatalist or -1),tostring(ok),ok and '' or ' why='..tostring(why):sub(1,120)))
+ p.log(string.format('UI_TRADE_EXCHANGE_SHOWN tick=%s wares=%s/%s ok=%s mode=%s cargo=%d/%d%s',tostring(S.menus and S.menus.tick),
+  tostring(before),tostring(type(c.waredatalist)=='table' and #c.waredatalist or -1),tostring(ok),c.wareexchange and 'exchange' or 'trade',
+  cargo_before,T.ware_count(c.currentcargo),ok and '' or ' why='..tostring(why):sub(1,120)))
 end
 -- Scripted use for runs without people (native_gate_ui_replay_script): the stock entries as the menus call them, captured as
 -- a person's click is. A ship argument is a slot number or a saved ID; without one, this client's own slot ship.
