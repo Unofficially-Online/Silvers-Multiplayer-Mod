@@ -248,7 +248,7 @@ pin update_teleport_decision_block  0x713600  len=0x120  status=proposed  -- 0x1
 pin update_teleport_fade_block  0x713c11  len=0x3a  status=proposed  -- 0x3a bytes: the fade call after TeleportTo (0x713c3f)
 pin seat_chair_lookup  0x716c2e  len=0xae  status=proposed  -- pin 0xae bytes: 716670's lookup, tag and 7173f0 call
 function may_stand_up  0x716d80  status=proposed  -- pin 0xa0 bytes sha 799f73503d197052...
-pin stand_up_placement  0x7172da  len=0xce  status=proposed  -- pin 0xce bytes: 716e20's placement and control position none
+pin stand_up_placement  0x7172da  len=0xce  in=signal_pilot_return_to_chair  status=proposed  -- pin 0xce bytes: 716e20's placement and control position none
 pin chair_trigger_posts  0x717458  len=0x141  status=proposed  -- pin 0x141 bytes: 7173f0's chair config and its two posts
 function place_at_tagged_connection  0x7176f0  status=proposed  -- pin 0x391 bytes sha 7d20eeec5b27c2a8...
 pin place_at_connection  0x717c30  len=0x298  status=proposed  -- pin 0x298 bytes sha 91972c68e91f771f...
@@ -318,7 +318,6 @@ function teleport_check_second  0x715080  pin=0  status=proposed  -- a player te
 function may_teleport_to  0x715330  pin=0  status=proposed  -- (player, target, control position, 1): 1 = X4 may take the player there; pinned 0x176
 function teleport_to  0x7154b0  pin=0  status=proposed  -- Player::TeleportTo (stands the player on foot in a ship); pinned 4538 bytes
 function connect_to_seat  0x716670  pin=0  status=proposed  -- comment only: X4 seats its own player (calls 0x3d8420 with the player slot filter)
-function stand_up  0x716e20  pin=0  status=proposed  -- comment only: X4's stand-up (player, 1, 0)
 function take_seat_connection  0x7173f0  pin=0  status=proposed  -- comment only: 7173f0 (seat reservation, UI anchor camera, chair posts)
 function place_at_connection_717c30  0x717c30  pin=0  status=proposed  -- (player, target, flag): direct stand-up placement
 function frame_pick  0x717ed0  pin=0  status=proposed  -- the camera pick: crosshair, what is under the cursor; writes the player's device block; pinned 0xe7e
@@ -591,7 +590,7 @@ class player_cap_ship_source
 global vtable  0x2be7d78  status=verified  -- vtable UI::ICom::PlayerCapShipSource
 
 class player_controller
-function from_agent  0xd83ae0  status=proposed  -- pin, whole
+function construct_from  0xd83ae0  status=proposed  -- PlayerController constructor from a former navigation controller (runs the transfer constructor 0xea4c00, then stores its own vtable); pin, whole
 pin space_context_callback  0xd88710  len=0x2f7  status=proposed  -- pin, whole
 pin cursor_steering_prologue  0xd88a10  len=0x5c4  status=proposed  -- its first 18 bytes, copied into pnat_cursor_trampoline and compared at the pins
 pin remove_head_link  0xd89840  len=0x7f  status=proposed  -- pin: the class 7 link off at a PlayerController's end, sha 468d2289030d02b2...

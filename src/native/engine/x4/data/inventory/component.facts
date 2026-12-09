@@ -83,12 +83,9 @@ function import  0x8e2ec0  pin=0  status=proposed  -- comment only: the componen
 function common_ancestor  0xf231e0  pin=0  status=proposed  -- the walk's choice of stops (comment)
 const view_cache_banks  0x1  status=proposed  -- the view cache index is 0 or 1 (two banks)
 const kill_reason_hit  0x2  status=proposed  -- Kill reason after a non-ricochet hit
-const attention_level_adjacent  0x6  status=proposed  -- crossing level 6 posts ChangedAdjacentZoneAttentionEvent
 field is_real_class_stub_displacement  0x6  status=proposed  -- the stub's rel32 to the class bitmap
 const cache_spec_kind_one_shot  0x7  status=proposed  -- cache-specification kind the load adds: one-shot (same as JOIN_SPEC_ONE_SHOT in join_world)
 const cache_spec_kind_view  0x8  status=proposed  -- MSPEC_KIND_VIEW: the map behaviours' (and HUD radar's) cache specification kind
-const attention_level_near  0x9  status=proposed  -- level 9: the interior nav helper and the full physics compound
-const attention_in_room  0xb  status=proposed  -- attention level inroom (11)
 const attention_levels  0xc  status=proposed  -- attention levels 0..11 (ACEN_LEVELS)
 const kill_method_removed  0xd  status=proposed  -- kill method 13 'removed' (what vfunc76 kills the player's old suit with)
 const class_id_temporary_source  0xe  status=proposed  -- class id 0xe of another temporary source (comment only)
@@ -99,10 +96,10 @@ const class_docking_bay  0x28  status=proposed  -- class id of a docking bay (co
 field sound_emitter  0x30  status=verified  -- a component's sound emitter interface
 const class_highway  0x33  status=proposed  -- MSPEC_CLASS_HIGHWAY: class id of a highway
 const release_ref_size  0x3b  status=proposed  -- pinned length (59 bytes)
-const collect_descendants_bank_rel_offset  0x3c  status=proposed  -- code offset of the rel32 to g_ComponentViewCacheIndex in the walk (masked in the pin)
+const collect_descendants_view_index_load_disp  0x3c  status=proposed  -- offset inside collect_descendants 0x85dbe0 of the rel32 of the load of the component view cache index (mov eax,[rip+..] at 0x85dc1a); masked in the walk pin
 field reference_count  0x40  status=audited  -- reference count
 field reference_state  0x44  status=audited  -- reference state, 1 -> 2 when handed out
-const collect_descendants_mover_bank_rel_offset  0x48  status=proposed  -- code offset of the rel32 to the MoveWorker's view bank index in the walk
+const collect_descendants_view_index_alt_load_disp  0x48  status=proposed  -- offset inside collect_descendants 0x85dbe0 of the rel32 of the cmovne load of the alternate view cache index (0x85dc25); masked in the walk pin
 field ui_association  0x48  status=verified  -- UI::ICom::UIAssociation inside a component
 const class_object  0x49  status=proposed  -- class id 0x49: object
 const class_player  0x4c  status=proposed  -- class id 0x4c: player (factory case)
@@ -124,7 +121,7 @@ field view_cache_stride  0x80  status=verified  -- bytes per view slot of the co
 field attachments  0xa0  status=verified  -- the first live child container (+0xa0; the other at +0xa8)
 field children  0xa8  status=verified  -- the second live child container: {.., blocks begin +8, end +0x10, .., count +0x20}, blocks of 0x20
 field connections  0xc0  status=verified  -- component +0xc0: its connections
-const collect_descendants_grow_rel_offset  0xc9  status=proposed  -- code offset of the rel32 to the vector growth call in the walk
+const collect_descendants_grow_call_disp  0xc9  status=proposed  -- offset inside collect_descendants 0x85dbe0 of the rel32 of the call of the vector grow 0x126820 (call at 0x85dca8); masked in the walk pin
 field part_flag  0xd0  status=verified  -- the setter refuses a part with it set
 field lifecycle  0xd3  status=verified  -- byte: 0 alive, 1 dying, 2 dead
 field hold_count  0xd4  status=verified  -- int32 hold count; an unheld parentless component is killed 'removed'
@@ -146,7 +143,6 @@ field subtree_spec_count  0x1e8  status=verified  -- specification entries in th
 field word_238  0x238  status=proposed  -- unnamed pointer (watch)
 slot class_id_vslot  570  status=verified  -- component vtable byte offset 0x11d0 (slot 570): its class id
 slot is_real_class  572  status=verified  -- slot 572: the class-bitmap stub
-field physics_records  0x260  status=proposed  -- two XPhys record pointers (0x260, 0x268): f-phys's name
 slot action_container  615  status=verified  -- vtable +0x1338: the component's action container for a connection (comment only)
 slot can_contain  616  status=verified  -- predicate (watch)
 slot spare_on_kill  641  status=verified  -- vtable +0x1408 (slot 641): spare this component from KillRecursive (1 = return at once)
@@ -170,7 +166,6 @@ const build_cache_size  0x6ff  status=proposed  -- pinned length (the whole func
 const get_world_transform_size  0x811  status=proposed  -- pinned length
 const loader_component_size  0x8e8  status=proposed  -- the loader's component blocks (comment)
 const default_source_component_size  0x4bf8  status=proposed  -- component blocks from U::DefaultSource (comment)
-const id_generation_mask  0xffff  status=proposed  -- the generation part of a runtime ID, shifted left by 25 (names.tsv)
 const view_flag_active  0x10000  status=proposed  -- view word flag: in its sector as that bank saw it
 const flag_no_parent  0x20000  status=proposed  -- flags bit (+0x1e4): the component has no parent (set and cleared by the connect 0x3d7010)
 const view_flag_removed  0x40000  status=proposed  -- view word flag: removed as that bank saw it
@@ -412,7 +407,7 @@ global vtable  0x2a8f1f0  status=verified  -- vtable of U::Container
 
 class controllable
 function take_control  0x4500a0  status=proposed  -- pin, whole
-function release  0x450380  status=proposed  -- pin, whole
+function rebuild_navigation_controller  0x450380  status=proposed  -- rebuild navigation controller (slot 1075 of Controllable): among other steps builds a NavigationController from the current controller (0xea4c00) and registers it with the pathing manager (0xeac960); pin, whole
 function import_orders  0x107b450  status=proposed  -- pin 5231 bytes; from Controllable import (vfunc568)
 function is_player_coverable  0x44d0e0  pin=0  status=proposed  -- Controllable vtable slot 723: whether the player's cover can go on it; pinned 0x6d bytes
 function control_entity  0x44d680  pin=0  status=proposed  -- GetControlEntity: entity at the pilot post (comment only)
@@ -420,6 +415,7 @@ function defaults_of_macro  0x493ae0  pin=0  status=proposed  -- (macro): a cont
 const class_controllable  0x70  status=proposed  -- class id 0x70 (controllable)
 slot is_player_coverable_vslot  723  status=verified  -- Controllable slot 723
 field orders  0x4b0  status=verified  -- order queue begin; end at +8
+field current_order_index  0x4e0  status=verified  -- the current order's index into the orders (+0x4b0): the FFI CanCancelCurrentOrder 0x1f32f0 reads it on a controllable
 field default_order  0x4f8  status=verified  -- default order
 global vtable  0x2a8ce88  status=verified  -- vtable of U::Controllable
 
@@ -485,6 +481,7 @@ function post_attacked_event  0x51ff10  pin=0  status=proposed  -- the attacked-
 function attacked_by  0x5203f0  pin=0  status=proposed  -- Destructible attacked-by handler (method, attacker, weapon, victim, time); relation boost; pinned 0x3d3 bytes
 const set_movement_controller_size  0x20  status=proposed  -- pinned length, 32 bytes
 const create_physics_bodies_size  0xef  status=proposed  -- pinned bytes of destructible_create_physics_bodies
+field physics_records  0x260  status=audited  -- two XPhys body-record pointers, written only by U::Destructible code (0x51bb90, 0x51bc80, 0x515360)
 field hull  0x280  status=verified  -- the hull value, a double
 field shield_group  0x290  status=verified  -- the shield group the object reads
 field attacker  0x298  status=verified  -- attacker's runtime ID
@@ -589,9 +586,7 @@ site exact_reciprocal_window_1096053_site  0x1096053  in=collect  status=propose
 site vtable_collect  0x2c68f70  status=proposed  -- vfunc 1's vtable entry; swapped to our snapshot wrapper (8-byte compare-and-swap)
 
 class object_signalled_event
-function construct  0x9cb6f0  pin=0  status=audited  -- U::ObjectSignalledEvent's constructor (event, &param, &param2, &param3); 0x30-byte event; pinned 0x163 bytes
 function dispatch  0x9cb930  pin=0  status=audited  -- ObjectSignalledEvent::Dispatch (vtable slot 2)
-const size  0x30  status=proposed  -- bytes of U::ObjectSignalledEvent
 global vtable  0x2ba7018  status=verified  -- U::ObjectSignalledEvent vtable
 
 class positional

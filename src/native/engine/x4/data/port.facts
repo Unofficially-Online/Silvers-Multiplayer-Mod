@@ -23,11 +23,12 @@ const size  0x10  status=proposed  -- bytes of the order: QueueSetFlightControlM
 class physics_body_record
 field owner  0x0  type=address  status=proposed  -- the component that made the record: Destructible::CreateBody 0x51b730 stores itself at +0 after CreateBodyRecord 0xbe550
 field dynamic  0x38  type=u8  status=proposed  -- 1 when the body's motion type is dynamic (2): CreateBodyRecord 0xbe550; the write-back 0xbfb00 syncs velocities only then
-field skips_velocity_write_back  0x3a  type=u8  status=proposed  -- CreateBodyRecord 0xbe550 stores its 13th argument here (1 for a destructible's second body, 0x51bb90); set, it picks object layer 3 and the write-back 0xbfb00 leaves the velocities
-field linear_velocity  0x40  status=proposed  -- the body's linear velocity (4 lanes) as the write-back 0xbfb00 last stored it
+field no_feedback  0x3a  type=u8  status=audited  -- name audit (blind wave 1 W1-77): CreateBodyRecord 0xbe550 stores its 13th argument here (1 for a destructible's second body, 0x51bb90); set, it stops the velocity write-back 0xbfb00 and the mass update and activation on a shape change (0xc22b0, 0xc1b30, 0xc7e30, 0xc0240, 0xbff80), and picks object layer 3
+field velocities  0x40  status=audited  -- name audit (blind wave 1 W1-46): the body's linear (+0x40) and angular (+0x50) velocity, 4 lanes each, as the write-back 0xbfb00 last stored them (one 32-byte read)
 field angular_velocity  0x50  status=proposed  -- the body's angular velocity (4 lanes) as the write-back 0xbfb00 last stored it
-field linear_velocity_delta  0x60  status=proposed  -- the write-back 0xbfb00 stores the new linear velocity minus the old (+0x40) here
+field velocity_deltas  0x60  status=audited  -- name audit (blind wave 1 W1-47): the change of the linear (+0x60) and angular (+0x70) velocity the write-back 0xbfb00 stores (new minus old; one 32-byte read)
 field angular_velocity_delta  0x70  status=proposed  -- the write-back 0xbfb00 stores the new angular velocity minus the old (+0x50) here
+const flag_byte_count  0x4  status=proposed  -- the record's four flag bytes +0x38..+0x3b (dynamic, +0x39, no_feedback, +0x3b), read together by a diagnostic: start at dynamic
 
 class jolt_body_manager
 const free_slot_bit  0x1  status=proposed  -- a bodies entry with bit 0 set is a free-list link, no body: BodyLockRead 0xb6950 treats it so
@@ -45,10 +46,10 @@ field body_1  0x0  type=address  status=proposed  -- the first body: the constra
 field body_2  0x8  type=address  status=proposed  -- the second body: 0x13e43b0 stores it at +8
 
 class navigation_controller
-field result_banks  0x38  type=address  status=proposed  -- the agent's result banks (agent +0xe10): CreateAgent 0xeac530 returns it through the controller's fourth out-pointer (0xea8cf0)
+field formation_banks  0x38  type=address  status=audited  -- name audit (blind wave 1 W1-247): points at the agent's formation banks (agent +0xe10), which 0xe953b0 fills from the formation pointers (+0xf20 / +0xf18); CreateAgent 0xeac530 hands it out through the controller's fourth out-pointer (0xea8cf0)
 
-class pathing_bank
-field notified  0x15a  type=u8  status=proposed  -- RefreshFromPathingState 0xea2a20 posts ArrivedAtWaypointEvent when +0x159 is set and this is clear, then sets it
+class pathing_state
+field notified  0x15a  type=u8  status=audited  -- name audit (blind wave 1 W1-252..259): RefreshFromPathingState 0xea2a20 posts ArrivedAtWaypointEvent when arrived (+0x159) is set and this is clear, then sets it
 
 class component
 const is_real_class_stub_lea_end  0xa  status=proposed  -- IsRealClass's stub 0x34e4e0: movsxd (3 bytes), then lea rdx,[rip+rel32] with its rel32 at +6, ending at +10: the class bitmap is at stub + 10 + rel32
@@ -56,7 +57,7 @@ const is_real_class_stub_lea_end  0xa  status=proposed  -- IsRealClass's stub 0x
 class navigation_controller
 const refreshed_bank_none  0x2  status=proposed  -- refreshed_bank (+0xc8) before any bank: the controller's setup 0xea4a00 stores 2 there (with refresh time -1.0); RefreshFromPathingState 0xea2a20 stores the bank index 0 or 1
 
-class pathing_bank
+class pathing_state
 field angular_velocity  0x50  status=proposed  -- the angular velocity (4 lanes): GetVelocityImpl 0xea6290 adds it to the parent's (the linear one at +0x40)
 
 # Slots known only by a byte offset or a wrong value in the inventory, by their index (owner's rule: our name beside
@@ -76,3 +77,139 @@ const step_rotate_bits  0x1e  status=proposed  -- the step rotates the new state
 
 class universe_id_map
 const find_component_flag  0x4  status=proposed  -- Find 0xced70's flags argument for a component: it returns an entry only when its flag nibble holds these bits; bit 2 is set only through 0x3d2f70 from the U::Component constructor (the FFI exports and IsValidComponent pass 4)
+
+# Wave 1 blind audit (determinism/scripts/interrupt_origin): the nine return addresses of direct calls of the
+# ExecState run_range 0xb58ce0 (e8 rel32 five bytes before each), named by the blind reader, and the six functions
+# the module pins, each whole: its .pdata extent, the length and SHA-256 the module checks.
+class ai_script_context
+rva raise_order_param_event_run_range_return  0x10662ef  status=audited  -- return address of RaiseOrderParamEvent 0x10661b0's call of run_range (e8 at 0x10662ea): runs the order parameter's event handlers
+rva setup_call_stack_patch_run_range_return  0x1066d8d  status=audited  -- return address of the run_range call at 0x1066d88 in 0x1066ba0's loop over the script's version-gated patch blocks (+0xe0) newer than the context's version
+rva setup_call_stack_init_run_range_return  0x1066dc6  status=audited  -- return address of the run_range call at 0x1066dc1: on a fresh start (parameter below 0) 0x1066ba0 runs the script's whole action list (+0xb0), then jumps to the label
+function raise_order_param_event  0x10661b0  status=audited  -- raises one order parameter's event (keyword 0x504) and runs its handlers; pinned whole (0x2e6 bytes)
+
+class ai_director
+rva apply_patches_to_contexts_run_range_return  0x106b082  status=audited  -- return address of ApplyPatchesToContexts 0x106afb0's call of run_range (e8 at 0x106b07d): runs a context's newer patch blocks
+rva move_interrupt_handler_run_range_return  0x106d8db  status=audited  -- return address of the run_range call at 0x106d8d6 in Move 0x106d250: runs each queued event's handler actions (context +0xc0, events of 0x50 bytes)
+rva move_blocking_interrupt_run_range_return  0x106e2f4  status=audited  -- return address of the run_range call at 0x106e2ef in Move 0x106d250: runs the blocking action's range +0x40..+0x48 (wake flag 4)
+rva move_attention_change_run_range_return  0x106e34f  status=audited  -- return address of the run_range call at 0x106e34a in Move 0x106d250: runs the blocking action's range +0x50..+0x58 when the attention block changed
+rva abort_context_stack_run_range_return  0x106fef1  status=audited  -- return address of the run_range call at 0x106feec in 0x106fd90, which aborts a context's script stack
+function move  0x106d250  status=evidenced  -- AIDirector::Move, called only from the universe frame update (call at 0x9fe08e); pinned whole (0x140e bytes; the gate's AI patch word is put back to X4's bytes before hashing)
+function apply_patches_to_contexts  0x106afb0  pin=0  status=audited  -- walks the director's contexts and runs each script's patch blocks newer than the context's saved version
+pin apply_patches_to_contexts_whole  0x106afb0  len=0x1cc  in=apply_patches_to_contexts  status=proposed  -- the whole of ApplyPatchesToContexts 0x106afb0: its five contiguous .pdata chunks, 0x1cc bytes
+function abort_context_stack  0x106fd90  status=audited  -- aborts a context's script stack; pinned whole (0x27f bytes)
+
+class exec_state
+function run_range  0xb58ce0  status=evidenced  -- runs a range of an ExecState's program (interrupt handlers); pinned whole (0x2e7 bytes; the gate's entry patch word is put back to X4's bytes before hashing)
+
+class include_interrupt_actions_action
+rva execute_run_range_return  0x10a7996  status=audited  -- return address of IncludeInterruptActionsAction::Execute 0x10a7930's call of run_range (e8 at 0x10a7991)
+function execute  0x10a7930  status=audited  -- IncludeInterruptActionsAction::Execute; pinned whole (0x1d0 bytes)
+
+# Wave 2 (determinism/navigation/path_determinism; x4facts2's sheet): the module's pinned stretches as pins with the
+# length and SHA-256 it checks, the pass budget's initial value, the batch list node.
+class navigation_controller
+const transition_entry_size  0x10  status=proposed  -- bytes of one bank's transition entry: RefreshFromPathingState 0xea2a20 indexes [+0x50] by bank (shl 4 at 0xea2a9e, add at 0xea2aa2)
+
+class pathing_manager
+const pass_budget_default_seconds  0x3f50624dd2f1a9fc  type=f64  at=0xeabb8f  status=proposed  -- the pass budget the manager's constructor stores (0.001 s): movabs at 0xeabb8d, stored to +0x218 at 0xeabb97
+field batches_second_end  0x1a0  status=proposed  -- end of the second batch vector (+0x198): RunPass 0xeae3c0 walks +0x198..+0x1a0 before +0x180..+0x188; AssignAgentToBatch 0xeaf2b0 puts an agent there when its flight model reports kind 3
+pin update_batch_before_agent_call  0xeaecc0  len=0xb0  in=update_batch  status=proposed  -- UpdateBatch 0xeaecc0 from its start up to the rel32 of its per-agent call (e8 at 0xeaed6f): 0xb0 bytes
+pin update_batch_after_agent_call  0xeaed74  len=0x161  in=update_batch  status=proposed  -- UpdateBatch from the per-agent call's return address 0xeaed74: 0x161 bytes
+pin construct_budget_store  0xeabb8d  len=0x11  status=proposed  -- the manager constructor's store of the pass budget: movabs rax (0.001) at 0xeabb8d, mov [r14+0x218],rax at 0xeabb97
+
+class pathing_batch_node -- a node of a pathing batch's agent list (0x18 bytes, made and linked by the push 0xf16880)
+field next  0x8  type=address  status=proposed  -- the next node: the push 0xf16880 links the new node through +8; UpdateBatch 0xeaecc0 walks +8
+field agent  0x10  type=address  status=proposed  -- the agent the node holds: the push 0xf16880 stores its agent argument at +0x10; UpdateBatch hands it on
+
+class player_controller
+pin get_transform_whole  0xd8a680  len=0xd58  in=get_transform  status=proposed  -- the whole of get_transform (slot 6 of U::PlayerController) 0xd8a680 over its .pdata chunks: 0xd58 bytes
+
+# Wave 2 (players/slots/pilot_start, pilot_helm; x4facts2's sheets): the functions pilot_helm hashes, pinned whole
+# with the length and SHA-256 it checks; its three .rdata texts as pins of their bytes (text and NUL); class ids
+# from X4's own class-name table 0x22c6790 (read by name-to-id 0x315080).
+class ship
+function control_position_occupant  0x456160  status=proposed  -- (object, &out, connection type): looks the type up in the object's defaults map and, when an entry exists, fills out through 0x4935a0; pinned whole (0xab bytes)
+function aipilot_entity  0x44f380  pin=0  status=proposed  -- (ship, &out): the entity in the post table (+0x418, 16-byte entries, entity at +8) at the index of the pilot-role object 0x38f4d00, if it is an entity (class 0x2c)
+pin aipilot_entity_whole  0x44f380  len=0x7d  in=aipilot_entity  status=proposed  -- the whole of 0x44f380 over its .pdata chunks (0x7d bytes)
+function has_aipilot_at_work  0x44f2d0  status=proposed  -- (ship): while the pilot-role object 0x38f4d00 exists, whether the control-entity lookup 0x44d680 finds an entity; pinned whole (0x35 bytes)
+function has_control_entity_at_other_post  0x44f710  status=proposed  -- (ship): while the post object 0x38f4df8 exists, whether the control-entity lookup 0x44d680 finds an entity; pinned whole (0x2d bytes)
+
+class room
+function control_position_occupant  0x771600  status=proposed  -- (room, &out, connection type): the same lookup as ship.control_position_occupant 0x456160 for a room's seat; pinned whole (0xab bytes)
+
+class script_parameters
+function find_value  0x622980  status=proposed  -- (table, &category, &name): finds the category in the table's map (+0x10/+0x18), then the name in its inner map; returns where the value lies or null (the FFI GetAutosaveIntervalOption 0x23b3e0 calls it on the configuration's +0x5300); pinned whole (0xfa bytes)
+pin text_npcstatemachine  0x2ac2480  len=0x10  status=proposed  -- the .rdata text "npcstatemachine" and its NUL: the parameter category the seat click and the pilot's return signal use
+pin text_signal_leavechair  0x2ac2468  len=0x12  status=proposed  -- the .rdata text "signal_leavechair" and its NUL: ControlPositionAction slot 2 (0x35b8a0) builds this parameter name
+pin text_signal_pilotreturntochair  0x2b4a778  len=0x1a  status=proposed  -- the .rdata text "signal_pilotreturntochair" and its NUL: 0x716e20 builds this parameter name
+
+class script_value
+function allocate_copy  0xd199b0  status=proposed  -- (out, value): allocates a new 16-byte value (SMem::Allocate 0x10) and copies the given value into it, reference-counted kinds included; pinned whole (0x80 bytes)
+
+class object_signalled_event
+function construct  0x9cb6f0  status=audited  -- U::ObjectSignalledEvent's constructor (event, &param, &param2, &param3); pinned whole (0x163 bytes)
+const size  0x30  status=proposed  -- bytes of the event: the FFI SignalObjectWithNPCSeed 0x2014c0 allocates 0x30 (mov ecx,0x30 at 0x201607) before the constructor 0x9cb6f0
+const alignment  0x10  status=proposed  -- the same allocation passes 0x10 as SMem::Allocate's alignment (0x2015ff)
+
+class control_position_action
+function execute  0x35b8a0  status=proposed  -- execute (slot 2 of U::ControlPositionAction): builds the parameter name 'signal_leavechair' and tests the current order (state 6, definition +0x115); pinned whole (0x534 bytes)
+
+class player
+function signal_pilot_return_to_chair  0x716e20  status=proposed  -- (object, flag, flag): builds the parameter name 'signal_pilotreturntochair' and signals with it; called from Controllable slot 719 and Player slot 76; pinned whole (0x5c9 bytes)
+
+class control_position
+const connection_type_pilot  0x7  status=proposed  -- the type index connection_type 0x8d3f60 returns for the pilot control position (global 0x395cdb0); 0x456160 passes 7 on to 0x4935a0
+
+class class_id
+const room  0x54  status=proposed  -- class id of 'room' in X4's class-name table 0x22c6790 (name to id 0x315080)
+const npc  0x48  status=proposed  -- class id of 'npc' in X4's class-name table 0x22c6790 (name to id 0x315080)
+
+area movement_controller_kind -- the kind ids a movement controller's is_class (slot 3) answers: a controller is kind k when it says so
+const any  0x1a  status=proposed  -- every movement controller answers 0x1a: PlayerController 0xd63960, NavigationController 0xe84e80, StaticMovementController 0x10b5b0
+const navigation  0x2e  status=proposed  -- NavigationController's is_class 0xe84e80 answers 0x2e (and 0x1a); PlayerController 0xd63960 also answers it (derived)
+const player  0x2f  status=proposed  -- only PlayerController's is_class 0xd63960 answers 0x2f (lea eax,[rdx-0x2e]; cmp eax,1)
+const static  0x29  status=proposed  -- StaticMovementController's is_class 0x10b5b0 answers 0x29 (and 0x1a)
+
+
+# Wave 1 blind audit: the TransitionEvent vtable and its dispatch slot (the old slot fact held the entry address).
+class transition_event
+global vtable  0x2ba9f90  status=audited  -- name audit (blind wave 1 W1-170): U::TransitionEvent's vtable (RTTI); its entry at +0x10 holds Dispatch 0x9abe30
+slot dispatch  2  status=audited  -- name audit (blind wave 1 W1-170): dispatch (slot 2 of U::TransitionEvent): the vtable entry 0x2ba9fa0 holds Dispatch 0x9abe30
+
+# Wave 2 (determinism/flight/dock, players/input/pilot_fresh, determinism/attention/view_points; x4facts2's sheets).
+class dock_movement_controller
+const motion_size  0x80  status=proposed  -- bytes of the motion block (+0x80..+0xff): get_transform 0xd6e810 reads up to +0xfc, the initial velocity follows at +0x100
+const initial_velocity_size  0x20  status=proposed  -- the initial velocity's two 16-byte rows (linear +0x100, angular +0x110): get_transform 0xd6e810 reads +0x100..+0x118
+
+class undock_movement_controller
+field motion  0x80  status=proposed  -- four 16-byte rows get_transform 0xd6fdf0 reads (+0x80..+0xbc), before the traffic level (+0xc0); what each row holds is not shown
+const motion_size  0x40  status=proposed  -- bytes of the motion block: get_transform 0xd6fdf0 reads +0x80..+0xbc
+
+class movement_controller
+slot get_transform  6  status=proposed  -- get_transform (slot 6): the transform at a given time; the dock (0xd6e810), undock (0xd6fdf0) and base (0x46ff70) controllers override it
+
+area attention_level -- X4's attention levels: its level-name table 0x22c5420 pairs each name with its id (1 unknown .. 11 inroom)
+const unknown  0x1  status=proposed  -- 'unknown' (1): SetAttention 0x3d5660 replaces it by compute_attention (slot 703; cmp at 0x3d566c, call at 0x3d567d) when in_universe (+0xd1) is set, else stores it; ConnectTo 0x3d7010 passes it (0x3d6fb5)
+global names  0x22c5420  status=proposed  -- X4's attention level-name table: entries of a name pointer and the level id
+
+class xin_base -- XIn::Base, X4's input object (constructor 0xd4150; the global input.manager 0x6cf1560 holds it)
+rva mouse_steering_active  0xdd200  status=proposed  -- returns 1 when (+0x9056 or +0x9057) and +0x9062 and (not +0x9059 or +0x9128); called by the cursor steering 0xd88a10 (0xd88a87) and the script keyword evaluator 0xcd5910 (keyword 0x3b1); a leaf function without a .pdata entry
+
+# Wave 2 (determinism/scripts/radar family; x4facts2's sheets): code addresses as rva and pins, two vtable entries.
+class move_worker
+rva run_publish_call_return  0xef45de  status=proposed  -- return address of the call of 0x10b12c0 at 0xef45d9 in MoveWorker::Run 0xef4400 (mov edx,-1 starts here)
+
+class gravidar
+rva run_player_entry_block  0x10aef3a  status=proposed  -- Run+0xe5a: mov rdx,[r12+0x68d0] (the player entry's index) opens the block that scans the player's entry
+rva run_turn_next  0x10af101  status=proposed  -- Run+0x1021: lea rax,[r15+1], the turn loop's next-entry step (a je's target)
+pin init_sector_insert_code  0x10b0233  len=0xdd  in=init  status=proposed  -- Init 0x10aff30 +0x303: the address-ordered insertion of sectors into the list (0xdd bytes)
+pin init_enable_kick_code  0x10b0fd0  len=0x54  in=init  status=proposed  -- Init 0x10aff30's enable-and-kick tail (0x54 bytes)
+
+class active_gravidar_unit
+site apply_scan_entry_vtable_entry  0x2c67648  kind=slot  target=0x10acd70  status=proposed  -- the 8-byte entry of slot 7 in the AI::ActiveGravidarUnit vtable 0x2c67610, holding 0x10acd70
+
+class sector
+site move_vtable_entry  0x2b1ff58  kind=slot  target=0x784230  status=proposed  -- the 8-byte entry of slot 674 (Component Move) in the U::Sector vtable 0x2b1ea48 (+0x1510), holding U::Sector::Move 0x784230
+
+class gravidar_zone_group
+field key  0x0  type=address  status=proposed  -- the component pointer the groups are sorted and searched by: 0x10cae90 compares the first qword; 0x10b1810 compares it with a source pointer and counts references at +0x40/+0x44

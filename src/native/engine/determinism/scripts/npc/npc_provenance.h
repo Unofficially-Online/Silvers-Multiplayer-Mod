@@ -250,7 +250,7 @@ static uint64_t npc_provenance_cue_token(uint64_t id) {
 static npc_provenance_value npc_provenance_decode(unsigned event, unsigned slot, unsigned tag,
                                                   uint64_t payload) {
     npc_provenance_value value = {tag, 0, 0};
-    if (slot == 0 && event == X4_EVENT_MD_OBJECT_SIGNALLED && tag == X4_VALUE_MD_VALUE_TYPE_COMPONENT) {
+    if (slot == 0 && event == X4_EVENT_MD_OBJECT_SIGNALLED && tag == X4_VALUE_TYPE_COMPONENT) {
         value.value = world_identity_lookup(payload);
         value.kind = value.value ? 1 : 2;
     } else if (slot == 0 && (event == 0x580 || event == X4_EVENT_MD_CUE_SIGNALLED) && tag == 0) {

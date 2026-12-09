@@ -253,6 +253,7 @@ field lrs_duration_max  0x4d38  status=proposed  -- float: the charge duration's
 field solver_configuration  0x5054  status=proposed  -- 8 bytes of solver configuration
 field needs_horizon  0x5160  status=proposed  -- the need maps' horizon in seconds (double)
 field script_parameters  0x5300  status=proposed  -- game configuration +0x5300: the script parameter table
+global instance  0x6cf1538  status=verified  -- pointer to X4's game configuration object (game_parameters): the FFI GetAutosaveIntervalOption 0x23b3e0 reads its script parameter table at +0x5300
 
 area game_render
 pin move_121c1f0  0x121c1f0  len=0x6a  in=move  status=proposed  -- pin of a routed body (rid_local_bodies)

@@ -8,7 +8,6 @@ const request_queue_entry_size  0x90  status=proposed  -- bytes of one request q
 const flight_params_size  0x140  status=proposed  -- bytes of the agent's flight parameter block (agent +0x340) the request rows dump
 const flight_parameter_copy_size  0x19c  status=proposed  -- what the slot copy 0xe84970 copies
 const flight_parameter_slot_size  0x1a0  status=proposed  -- slots at Agent + 0x1a0 x selector
-const navigation_agent_state_banks_size  0x340  status=proposed  -- both state banks copied (2 x 0x1a0)
 field own_flight_parameters  0x340  status=proposed  -- the third slot, own copy
 field flight_limits  0x364  status=proposed  -- eight floats from Agent +0x364: the flight limits the Steering clamp reads (forward, reverse, x, y, three angular)
 const flight_flags  0x4d0  status=proposed  -- flag bytes +0x4d0..+0x4d3, +0xf33 retarget, +0xf5e, +0xf5f, +0xf77, +0xf79, +0xf7a
@@ -19,7 +18,6 @@ field path  0x6a8  status=proposed  -- the agent's FlightPoint vector begin/end 
 field pending_waypoints  0x6c0  status=proposed  -- waypoints not applied yet
 field navigation_agent_probe_due  0xac0  status=proposed  -- obstacle-probe deadline and the byte after it (9 bytes copied)
 field navigation_agent_state_banks  0xad0  status=proposed  -- the Agent's two state banks
-field result_banks  0xe10  status=proposed  -- two result banks by pathing selector
 field navigation_agent_component  0xef0  status=proposed  -- the ship whose Agent it is
 const route_ids  0xef8  status=proposed  -- IDs compared with the waypoints: +0xef8, +0xf08, +0xf48, +0xf60
 field navigation_agent_flight_model  0xf10  status=verified  -- the Agent's flight model
@@ -67,8 +65,7 @@ pin frame_start_wait  0xef45de  len=0x17  in=run  status=proposed  -- pin 0x17 b
 pin mass_traffic_kick  0xef4777  len=0x5d  in=run  status=proposed  -- pin 0x5d bytes: the mass traffic kick
 pin region_kick  0xef47d4  len=0x6a  in=run  status=proposed  -- pin 0x6a bytes: the region kick
 const frame_scratch_bytes  0x50  status=proposed  -- RMID_SCRATCH_BYTES
-site run_gravidar_publish_call_site  0xef45d8  in=run  status=proposed  -- 8-byte word in MoveWorker::Run (+0x1d8) holding the publish call's rel32 at +2 (call ends at 0xef45de); CAS'd to thunk slot 704
-const run_gravidar_publish_call_end  0xef45de  status=proposed  -- end of the publish call (rel32 base)
+site run_publish_call_word  0xef45d8  in=run  status=proposed  -- the 8-byte word at 0xef45d8 in MoveWorker::Run 0xef4400 that the gate swaps atomically: the last byte of the mov at 0xef45d2, the call of 0x10b12c0 at 0xef45d9 (5 bytes) and 2 bytes of the next mov; no instruction starts here
 const run_start_wait_site  0xef45ea  status=proposed  -- wait for g_semSimStart (comment only)
 site frame_start_wait_call  0xef45ea  in=run  status=proposed  -- MoveWorker::Run frame start: call [WaitForSingleObject] (g_semSimStart)
 site pathing_release  0xef4609  in=run  status=proposed  -- pinned 24 bytes from 0xef4609
@@ -252,6 +249,7 @@ site build_call_make  0x1093308  in=build  kind=call  target=0x1094100  status=p
 global instance  0x6cf19f8  status=audited  -- AI::NavOctreeCache* (the singleton that builds object octrees on its own thread)
 
 class nav_point
+field reference  0x10  status=audited  -- a component runtime ID (0xe8bd20): a field of the base U::NavPoint (vtable 0x2ae9380), which FlightPoint copy constructor 0xeaa6f0 copies
 const size  0x60  status=proposed  -- U::NavPoint
 global vtable  0x2ae9380  status=verified  -- vtable of U::NavPoint
 
@@ -266,8 +264,8 @@ pin constructor_tail  0xe85772  len=0x22  status=proposed  -- fingerprint, 34 by
 function set_flight_control_model  0xe87cf0  status=proposed  -- the agent makes its flight control model of the asked kind; pin, whole
 function switch_zone  0xe88160  status=proposed  -- SHA-256 pin of its 4760 bytes (0e48033b...)
 function follow_waypoints  0xe8c380  pin=0x14aa  status=proposed  -- SHA-256 pin of its first 0x14aa bytes on 9.00
-function update_part_e8d850  0xe8d850  status=proposed  -- SHA-256 pin of its 1892 bytes (e32a6ed0...)
-function update_part_e8dfc0  0xe8dfc0  status=proposed  -- SHA-256 pin of its 4180 bytes (3ceb3030...)
+function check_path_targets  0xe8d850  status=audited  -- checks each path point target (+0x10); posts TargetInvalidEvent and clears the path when one is gone or out of range
+function append_queued_flight_point  0xe8dfc0  status=audited  -- prepares one queued FlightPoint (agent +0x6c0) and appends it to the path +0x6a8 through 0xe89ed0
 pin update_tail  0xe8f020  len=0x22d  status=proposed  -- SHA-256 pin of its first 0x22d bytes on 9.00
 function update  0xe8f250  status=audited  -- nav layout pin, whole
 pin travel_block  0xe9189d  len=0x59  in=update  status=proposed  -- fingerprint, 89 bytes: the travel decision block
@@ -286,6 +284,7 @@ const switch_zone_temp_zone_request_size  0xdf  status=proposed  -- compared len
 const state_bank_size  0x1a0  status=proposed  -- one pathing-state bank
 const update_temp_zone_request_size  0x1f5  status=proposed  -- compared length (501 bytes)
 const update_tail_size  0x22d  status=proposed  -- pinned bytes of navigation_agent_update_tail
+const state_banks_size  0x340  status=audited  -- bytes of the two pathing-state banks at +0xad0 (2 * 0x1a0)
 field limits  0x340  status=audited  -- the update's limits (0x140 bytes read)
 const command_block_size  0x400  status=proposed  -- AGCB block bytes
 const parameter_slots_size  0x540  status=proposed  -- the Agent's first 0x540 bytes: three 0x1a0 flight parameter slots
@@ -293,7 +292,6 @@ const construct_size  0x558  status=proposed  -- pinned length, 1368 bytes
 field path_first  0x6a8  status=audited  -- first path vector {begin +0x6a8, end +0x6b0}
 field path_pending  0x6c0  status=audited  -- the pending path's points {begin, end +0x6c8} (moved into the current path +0x6a8)
 field probe  0x6e0  status=proposed  -- the obstacle-probe block (its address is the controller's probe +0x48)
-const update_part_e8d850_size  0x764  status=proposed  -- pinned length, 1892 bytes
 const prepare_solver_size  0x800  status=proposed  -- pinned length, 2048 bytes
 field dock_ids  0xa90  status=audited  -- the dock's ID at +0xa90 + read bank * 8
 field approach  0xaa0  status=audited  -- the approach vector at +0xaa0 + bank*0x10
@@ -301,8 +299,8 @@ field probe_due  0xac0  status=proposed  -- obstacle-probe deadline (comment)
 field probe_enabled  0xac8  status=proposed  -- agent+0xac8 (dock branch input)
 field state_banks  0xad0  status=audited  -- the Agent's two pathing-state banks (0x1a0 each)
 field bank_path_point_count  0xb90  status=audited  -- the count of 0x90-byte path points in pathing bank 0 (+ bank * 0x1a0)
-field parameters_e10  0xe10  status=proposed  -- flight parameters
-field pending  0xed0  status=proposed  -- two 16-byte pending entries
+field formation_banks  0xe10  status=audited  -- the formation state banks: 0xe953b0 fills them from the formation pointers (+0xf20 / +0xf18)
+field transitions  0xed0  status=audited  -- zone and component transitions along the path (ID and count; 0xe89b90, 0xe8f250), handed to the controller +0x50 transitions
 field component  0xef0  status=audited  -- the ship whose Agent it is (registry owner; path_transforms names it)
 field flight_model  0xf10  status=audited  -- the Agent's flight model (+0xf10)
 field formation  0xf20  status=audited  -- the Agent's formation (NULL: none); travel_determinism's row calls +0xf20 formation_leader
@@ -311,7 +309,6 @@ field avoid_flags  0xf5c  status=proposed  -- two avoidance flags +0xf5c/+0xf5d 
 field waypoint_travel_flag  0xf7b  status=proposed  -- the leader's waypoint flag, rewritten by the leader's own update (comment)
 field motion_solver  0xf80  status=proposed  -- the Agent's motion solver (NSOLV_AGENT_BLOCK)
 field padding  0xf88  status=proposed  -- allocation padding after the last field (+0xf80) of the 0xf90-byte agent
-const update_part_e8dfc0_size  0x1054  status=proposed  -- pinned length, 4180 bytes
 const switch_zone_size  0x1298  status=proposed  -- pinned length, 4760 bytes
 const follow_waypoints_size  0x14aa  status=proposed  -- pinned bytes of navigation_agent_follow_waypoints
 const update_size  0x2975  status=proposed  -- pinned length, 10613 bytes
@@ -351,11 +348,6 @@ class navigation_probe
 field due  0x3e0  status=audited  -- obstacle-probe deadline (probe block +0x3e0 = Agent +0xac0)
 field enabled  0x3e8  status=audited  -- byte: avoidance on (probe block +0x3e8 = Agent +0xac8)
 
-class navigation_state
-field transform  0x0  status=proposed  -- four float xyz vectors at +0,+0x10,+0x20,+0x30: position and basis
-field refs  0xb0  status=proposed  -- two runtime IDs (ref_b0, ref_b8)
-const size  0x1a0  status=proposed  -- one movement state bank (read or write)
-
 class path_agent
 function fn_ea17a0  0xea17a0  status=proposed  -- pin, 201 bytes; unnamed in the atlas
 const state_bank_size  0x1a0  status=proposed  -- size of one pathing state bank (X4RX_BANK_SIZE)
@@ -375,10 +367,6 @@ class path_batch
 function construct_list  0xf16920  status=proposed  -- pin, 94 bytes
 function vector_reserve  0xf1fad0  pin=0xca  status=proposed  -- pin, 202 bytes (atlas: function 201 bytes)
 function destroy_range  0xf28870  status=proposed  -- pin, 128 bytes
-field count  0x8  status=proposed  -- a batch's member count
-field sentinel  0x10  status=proposed  -- a batch's list sentinel
-field cursor  0x18  status=proposed  -- a batch's cursor
-const size  0x20  status=proposed  -- a batch: kind byte +0, count +8, sentinel +0x10, cursor +0x18 (WLAY_BATCH)
 
 class path_corridor
 pin move_position  0x151c320  len=0x38c  status=proposed  -- SHA-256 of movePosition
@@ -402,7 +390,6 @@ field flight_point_data  0x20  status=proposed  -- the point's mat4
 class path_queue_entry
 field runtime_id  0x10  status=proposed  -- the entry's object runtime ID
 field resource  0x18  status=proposed  -- the entry's resource reference
-const size  0x90  status=proposed  -- one entry of an Agent's path queue
 
 class pathing
 function octree_user_a  0x109f480  pin=0  status=proposed  -- a pathing function that reads the octree maps (comment)
@@ -440,22 +427,12 @@ site create_e85360  0xe85360  in=create  status=proposed  -- bytes=48 89 5c 24 1
 site update_pathing_first_point_e8cef6  0xe8cef6  in=navigation_agent.follow_waypoints  status=proposed  -- UpdatePathing 0xe8c380 bytes 0xe8cef6..0xe8cf55 (stack args, point load, call, SetTarget call)
 site update_pathing_set_target_e8d4e1  0xe8d4e1  in=navigation_agent.follow_waypoints  status=proposed  -- UpdatePathing bytes 0xe8d4e1..+0x1ff: the conversions before SetTarget 0xe8d774
 
-class pathing_bank
-field rotation  0x10  status=proposed  -- a pathing bank's rotation rows r0..r2 (+0x10, +0x20, +0x30)
-field linear_velocity  0x40  status=proposed  -- the linear velocity (4 lanes; angular at +0x50)
-field tail_vectors  0x60  status=proposed  -- vectors +0x60..+0xaf (NAVT)
-field references  0xb0  status=proposed  -- two reference runtime IDs
-field mode  0xcc  status=proposed  -- mode word
-field eta  0x150  status=proposed  -- arrival time (double)
-field arrived  0x159  status=proposed  -- arrived byte; notified +0x15a, layer +0x15b
-field cache_valid  0x190  status=proposed  -- valid-cache flag (GetTransformImpl 0xea5c10)
-
 class pathing_batch
 function push  0xf16880  status=proposed  -- SHA-256 pin of its first 0x99 bytes on 9.00
-field member_count  0x8  status=proposed  -- the batch's member count
-field sentinel  0x10  status=proposed  -- batch +0x10 sentinel; node +0x10 the agent
+field member_count  0x8  status=proposed  -- the agent list's member count (the list starts at +8): the push 0xf16880 increments it (0xf168ac)
+field sentinel  0x10  status=proposed  -- the agent list's end (sentinel) node: the push 0xf16880, called with batch+8, compares the new cursor with batch+0x10 and wraps to the node after it
 field resume_node  0x18  status=audited  -- the agent list node the next UpdateBatch starts from (left where the time budget cut it)
-const size  0x20  status=proposed  -- flag +0, count +8, sentinel +0x10, cursor +0x18
+const size  0x20  status=proposed  -- bytes of a batch: RunPass 0xeae3c0 steps both batch vectors by 0x20; AssignAgentToBatch 0xeaf2b0 indexes index*0x20
 const push_size  0x99  status=proposed  -- pinned bytes of pathing_batch_push
 
 class pathing_batch_job
@@ -498,7 +475,7 @@ const update_batch_clock_block_size  0x56  status=proposed  -- bytes of the cloc
 const update_batch_kind1_full_index  0x64  status=proposed  -- UpdateBatch: a kind 1 batch's agents up to this index (the first 101) keep the full update
 const run_pass_temp_zone_clear_size  0x79  status=proposed  -- compared length (121 bytes)
 const wait_and_swap_buffers_size  0x7b  status=proposed  -- pinned bytes of pathing_manager_wait_and_swap_buffers
-field state  0x84  status=verified  -- 8 bytes copied: the manager's run state
+field worker_thread_state  0x84  status=audited  -- the worker thread run state: 0 idle, 1 started, 2 running (0xeabee0, PathingManager::Run)
 field waited  0x88  status=verified  -- 0 until WaitAndSwapBuffers waited
 field loading  0x89  status=proposed  -- a byte: 1 while the pathing state loads
 field order_lock  0x90  status=verified  -- the lock around the order swap
@@ -525,7 +502,6 @@ const run_size  0x262  status=proposed  -- pinned bytes of pathing_manager_run
 const remove_agent_size  0x3c5  status=proposed  -- pinned bytes of pathing_manager_remove_agent
 const run_pass_size  0x4a0  status=proposed  -- pinned bytes of pathing_manager_run_pass
 const barrier_semaphore_create  0xeabb3b  status=proposed  -- 17 bytes pinned: the barrier semaphore made with initial 0, maximum 1
-const construct_budget_store  0xeabb8d  status=proposed  -- the manager constructor's store of the 1 ms budget (17 bytes pinned)
 const store_pass_time  0xeac058  status=proposed  -- the pass time's store (0x37 pinned; at 0xeac06f)
 site run_call_run_pass  0xeac0dd  in=run  kind=call  target=0xeae3c0  status=verified  -- PathingManager::Run's call of RunPass (e8 rel32), redirected to our page
 site set_path_call_eac470  0xeac470  in=routine_eac380  status=proposed  -- PathingManager 0xeac380 bytes 0xeac470..+0x2d around the path set call
@@ -541,7 +517,6 @@ site run_pass_barrier_wait_call  0xeae9c8  in=run_pass  status=proposed  -- RunP
 const update_batch_readers_enter  0xeaecec  status=proposed  -- UpdateBatch's view cache reader registration, to 0xeaed35, replayed (comment)
 const update_batch_pass_time  0xeaed5b  status=proposed  -- UpdateBatch's read of the pass time (0x10 pinned)
 site update_batch_call_agent  0xeaed70  in=update_batch  status=proposed  -- rel32 of UpdateBatch's call of the Agent update (0xeaed6f), redirected to the thunk +256
-const update_batch_after_agent_call  0xeaed74  status=proposed  -- UpdateBatch after the agent hook's rel32 (pinned 353)
 site update_batch_agent_return  0xeaed74  in=update_batch  status=audited  -- the return address of UpdateBatch's per-agent call
 site update_batch_clock_block  0xeaeda6  in=update_batch  status=proposed  -- the wall-clock budget block inside UpdateBatch, replaced by a count compare (0x56 bytes, pinned whole)
 site update_batch_turn_cheap  0xeaedfe  in=update_batch  status=proposed  -- the block's exit that turns the rest of the batch cheap
@@ -552,21 +527,23 @@ global order_unlock_import  0x1bc1410  status=verified  -- IAT slot of the match
 global state_buffer_index_write  0x2f4b6f4  status=audited  -- g_PathingStateBufferIndex2: the bank written this frame
 global state_buffer_index_read  0x38f4ee4  status=audited  -- the pathing state bank read this frame, 0 or 1 (state_buffer_index_write: the one written)
 global instance  0x6cf21c8  status=audited  -- g_PathingManager (ROTATION_MANAGER_GLOBAL)
-const pass_budget_default  0x3f50624dd2f1a9fc  status=proposed  -- 0.001 s as double bits: X4's budget
 
 class pathing_order_node
 field order  0x18  status=proposed  -- list node: the U::Path::*Order
 
 class pathing_state
+field transform  0x0  status=audited  -- four float xyz vectors at +0, +0x10, +0x20, +0x30: position and basis
 const vectors  0x10  status=proposed  -- six xyz vectors at +0, stride 16 (SIMD lane 4 unused)
-field velocity  0x40  status=proposed  -- 32 bytes of velocity state in a bank
+field rotation  0x10  status=proposed  -- a pathing bank's rotation rows r0..r2 (+0x10, +0x20, +0x30)
+field linear_velocity  0x40  status=proposed  -- the linear velocity (4 lanes; the angular one at +0x50): GetVelocityImpl 0xea6290 reads it
 field bank_first  0x60  status=proposed  -- field of the pathing state bank the head reads (comment only)
 field bank_second  0x70  status=proposed  -- field of the pathing state bank the head reads (comment only)
-field references  0xb0  status=proposed  -- two runtime IDs a bank references
-field mode  0xcc  status=proposed  -- 4 mode bytes
+field references  0xb0  status=audited  -- two runtime IDs a bank references
+field flight_behaviour  0xcc  status=audited  -- the flight behaviour type (SetFlightBehaviourOrder; flight model slot 11)
 field approaching_waypoint_time  0x150  status=audited  -- the time the approaching-waypoint event fires (-1: none)
-field bank_flags  0x159  status=proposed  -- 2 bank bytes
-field layer  0x15b  status=proposed  -- layer byte
+field arrived  0x159  status=audited  -- arrived byte: RefreshFromPathingState 0xea2a20 posts ArrivedAtWaypointEvent when it is set and notified (+0x15a) is clear
+field mass_traffic  0x15b  status=audited  -- set when agent +0xf5e is set and flight model slot 15 returns 4 (MassTraffic)
+field cache_valid  0x190  status=proposed  -- valid-cache flag (GetTransformImpl 0xea5c10)
 const bank_size  0x1a0  status=audited  -- bytes per pathing-state bank
 
 class travel_drive

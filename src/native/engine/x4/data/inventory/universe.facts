@@ -360,7 +360,6 @@ field resource_areas  0x3f8  status=verified  -- {begin, end} of the sector's re
 field safe_pos_extend  0x440  status=verified  -- set: the copy is extended (comment)
 field has_gravidar_field  0x442  status=audited  -- byte: the sector holds a Gravidar field
 field radar_factor_due  0x448  status=audited  -- next radar factor pass time (double)
-slot move  5652459  status=proposed  -- U::Sector vtable slot 674 (Move): address of the slot, swapped
 site spatial_query_job_post_call  0x77e693  in=spatial_query_job_body  kind=call  target=0x99a720  status=verified  -- the area body only post (the sector event); call detoured through our page
 site queue_spatial_query_job_call  0x78057a  in=queue_spatial_query_job  kind=call  target=0x14bc2d0  status=proposed  -- the QueueJob call of the resource area request
 site destructor_call_invalidate  0x784691  kind=call  target=0x75b130  status=proposed  -- invalidation call in Sector's destructor (e8; '784691')
@@ -417,11 +416,11 @@ function player_occupied_ship  0x9f7a40  pin=0  status=proposed  -- U::GetPlayer
 function player_controllable_id  0x9f9800  pin=0  status=proposed  -- X4's player's controllable's runtime ID (returned), pinned 0x150
 function frame_update  0x9fdef0  pin=0  status=proposed  -- comment only: U::UniverseFrameUpdate
 field ui_held_components_root  0x8  status=proposed  -- the map header's root pointer (UIH_MAP + 8)
-const cameras  0x58  status=proposed  -- (count+0x58)*8 = 0x2c0 + count*8: end of the camera array (0x58*8 = RMID_CAMERAS)
+const cameras_word_index  0x58  status=proposed  -- the camera array as an 8-byte word index into the universe: 0x58 * 8 = +0x2c0 (cameras)
 const cameras_with_count_size  0x108  status=proposed  -- bytes from the camera list to the end of its count (0x2c0..0x3c8)
 field root  0x228  status=proposed  -- [Universe+0x228]: the tree whose slot 674 moves the world (comment only)
 field room_change_exempt_set  0x240  status=proposed  -- comment only: the Universe's set the room handler skips (not asked by the gate)
-field cameras_2c0  0x2c0  status=proposed  -- the universe's camera list (pointers), written in the stand-in universe
+field cameras  0x2c0  status=audited  -- inline array of up to 32 Camera pointers
 field camera_count  0x3c0  status=proposed  -- the camera list's count, u64
 field shown_camera  0x3c8  status=proposed  -- the camera of the picture
 field player_camera  0x3d0  status=proposed  -- the player camera (CAMOFF_CAMERA)
@@ -477,11 +476,12 @@ field insert_count  0x38  status=proposed  -- AutoIDMap insert counter (qword)
 field free_head  0x50  status=proposed  -- AutoIDMap free list head (comment only)
 field free_tail  0x54  status=proposed  -- AutoIDMap free list tail (comment only)
 field blocks  0x58  status=proposed  -- RSHOT_REGISTRY_BLOCKS: the map's block pointers (8 bytes each, at most 32)
+const generation_mask  0xffff  status=audited  -- the 16-bit generation of a runtime ID (above generation_shift): Find 0xced70 and Remove 0xcbe70 mask it with 0xffff
 site insert_at_slot_count_site  0xcc64d  status=proposed  -- AutoIDMap::InsertAtSlot+0x14d, inc qword [r10+0x38]; pinned, 4 bytes
 const slot_mask  0x1ffffff  status=proposed  -- a runtime ID's low 25 bits: slot + 1
 
 class universe_id_map_bucket
-const live_mask  0x5  status=proposed  -- an entry is live when its nibble has bits 0 and 2 (5)
+const occupied_component_flags  0x5  status=audited  -- an entry flag nibble of an occupied component entry: bit 0 occupied, bit 2 set only through 0x3d2f70 from the U::Component constructor (what Find 0xced70 asks with 4)
 field generations  0x18  status=proposed  -- bucket +0x18: 16-bit generation per entry
 field flags  0x1c  status=proposed  -- bucket +0x1c: flags, a live nibble per entry at bit 16 + 4e
 

@@ -47,7 +47,6 @@ function pose  0x986a10  pin=0  status=proposed  -- CameraMovementController pos
 slot is_of_class  3  status=verified  -- IsOfClass (vtable +0x18)
 slot apply_pose  49  status=verified  -- (link, out PosRot, time, replace): the link's own pose onto out (vtable +0x188)
 slot finished  54  status=verified  -- over at the frame's time (vtable +0x1b0); the render's test at 0x983186
-field next  0x80  status=verified  -- a movement controller's next link
 
 class controller
 slot is_class  3  status=evidenced  -- IsClass(class) on a controller
@@ -184,7 +183,6 @@ function copy_construct  0xeaa6f0  status=proposed  -- SHA-256 pin of its first 
 function destruct  0xeaa760  status=proposed  -- SHA-256 pin of its first 0x214 bytes on 9.00
 function assign  0xeaa980  status=proposed  -- SHA-256 pin of its first 0x202 bytes on 9.00
 function build  0x6e0810  pin=0  status=proposed  -- the function holding the 4 order call sites; 0x620 bytes pinned with the calls restored
-field reference  0x10  status=verified  -- reference runtime ID
 field connection  0x18  status=verified  -- connection
 const data  0x20  status=proposed  -- carried: +0x20..+0x67, +0x70..+0x8f (+0x7f per process); sub-point +0x20..+0x5f
 field sub_point  0x68  status=verified  -- owned U::NavPoint
@@ -280,13 +278,8 @@ field device  0x64a0  status=proposed  -- the input device (vtable +0x50: active
 field mouse  0x64a8  status=proposed  -- XIn::Mouse inside the input object (comment only)
 field throttle_axis_mode  0x8e20  status=proposed  -- byte: throttle axis mode
 field cursor  0x8fe0  status=proposed  -- the cursor object (vtable slot 1: steering off, slot 2: direct off)
-field mouse_steering  0x9053  status=proposed  -- input object +0x9053: aim by mouse
-field mouse_steering_mode_active  0x9056  status=proposed  -- input object +0x9056: mouse steering
-field mouse_steering_2  0x9057  status=proposed  -- input object +0x9057: mouse steering (second byte)
 field direct_mouse_steering_active  0x9058  status=proposed  -- input object +0x9058: direct mouse steering
-field mouse_steering_4  0x9059  status=proposed  -- input object +0x9059
 field inverted_steering  0x905b  status=proposed  -- bytes 0x905b, 0x905c: inverted steering
-field space_flag_b  0x9062  status=proposed  -- input object +0x9062: the player's flight input switch
 field first_person_context  0x9063  status=proposed  -- input object: this client's FIRST_PERSON context byte
 field space_flag_a  0x9064  status=proposed  -- input object +0x9064: set with the flight control
 field adaptive_steering  0x9129  status=proposed  -- 3 bytes: adaptive joystick steering (+0x9129 or +0x912b)
@@ -295,7 +288,6 @@ global player_controller_saved_direct_mouse_steering  0x38f4db5  status=verified
 global saved_mouse_steering_mode  0x38f4db6  status=verified  -- byte: mouse steering mode saved at a SPACE off edge
 global walking_bank_walk  0x38f4e68  status=verified  -- comment only: FP_WALK's bank value = -value
 global walking_bank_jump  0x38f4e7b  status=verified  -- comment only: FP_JUMP's held byte in the walking bank (state 0x24)
-global game_config  0x6cf1538  status=verified  -- pointer to the config X4's aim reads (+0x190 range factor, +0xc8 cone, +0x294 lock min distance)
 global manager  0x6cf1560  status=verified  -- the global holding X4's input object
 global look_holder  0x6cf1568  status=verified  -- [*+8]+0x197 must be clear for mouse look
 global feedback_manager  0x6cf1890  status=verified  -- the input feedback manager (the notice's owner)
@@ -345,8 +337,6 @@ class input_manager
 const mapping_size  0x40  status=proposed  -- one InputMapping multimap is 0x40 bytes
 field object_flight_control  0xce0  status=proposed  -- byte: flight control on (read by the bank reset into 0x2f4b828)
 field mappings  0x63e0  status=proposed  -- input +0x63e0: three multimaps (action, state, range), 0x40 apart (d898c0)
-field steering_mode_block  0x9053  status=proposed  -- X4 input object +0x9053..+0x9062: the steering mode bytes (cursor steering when [0] and [3] or [4] and [0xf], and not [6] unless the override)
-field steering_override  0x9128  status=proposed  -- X4 input object +0x9128: byte that allows cursor steering with +0x9059 set
 
 class input_mapping
 function dispatch_action  0x1255cd0  pin=0  status=proposed  -- InputMapping action dispatcher (equal range, every handler); pinned 0xf9
@@ -461,7 +451,6 @@ class input_object
 field sensitivity_map  0x6380  status=proposed  -- comment only: the options' sensitivity map
 field raw_mouse_seen  0x66fa  status=proposed  -- byte: raw mouse moves seen
 field raw_mouse_counts  0x6730  status=proposed  -- X4's input object: raw mouse move counters, int x at +0x6730, y at +0x6734 (taken by the step's poll)
-field mouse_look_on  0x9053  status=proposed  -- byte: X4's mouse look on
 const poll_raw_mouse_take  0xdc94c  status=proposed  -- comment only: the step's poll takes the counters (slot 4)
 const window_proc_raw_mouse_add  0x12aecff  status=proposed  -- comment only: the window procedure adds raw moves to the counters
 
@@ -593,7 +582,6 @@ field pose  0x20  status=audited  -- the controller's pose (4 rows of 16 bytes)
 const transform_controller_pose_at_10_size  0x25  status=proposed  -- pinned bytes of transform_controller_pose_at_10
 const transform_controller_pose_at_20_size  0x2d  status=proposed  -- pinned bytes of transform_controller_pose_at_20
 field state_banks  0x30  status=proposed  -- controller +0x30: the two pathing state banks (0x1a0 each)
-slot get_transform  48  status=verified  -- vtable byte offset 0x30 (slot 6): the getter form's function
 const transform_size  0x40  status=proposed  -- position and three rows, 4 floats each
 field start_time  0x60  status=audited  -- the movement's start time (double)
 field owner  0x70  status=audited  -- the component the controller moves
@@ -609,7 +597,7 @@ site exact_reciprocal_window_7e7272_site  0x7e7272  status=proposed  -- rsqrtss-
 global vtable  0x2b7cdf8  status=verified  -- fight scripts' controller, several targets
 
 class navigation_controller
-pin refresh_from_pathing_state  0xea2a20  len=0x219  status=proposed  -- nav layout pin (schema 2), whole
+pin refresh_from_pathing_state_whole  0xea2a20  len=0x219  status=proposed  -- the whole of RefreshFromPathingState 0xea2a20 over its .pdata chunks (0x219 bytes)
 function post_transition_events  0xea35e0  status=proposed  -- nav layout pin, whole
 function construct  0xea4a00  status=proposed  -- pin of the fresh NavigationController constructor
 function construct_from  0xea4c00  status=audited  -- pin, whole
@@ -621,7 +609,7 @@ function create  0xea8cf0  status=proposed  -- pin of the controller's create (w
 function clear_owner  0xea9230  status=evidenced  -- pin, whole
 function on_update_engine_parameters  0xea1d70  pin=0  status=audited  -- the UpdateEngineParametersEvent listener (secondary-vtable slot 389)
 function update_engine_parameters  0xea1e80  pin=0  status=proposed  -- OnUpdateEngineParameters, called through a cast
-function refresh_from_pathing_state_ea2a20  0xea2a20  pin=0  status=proposed  -- X4's refresh of a controller from the pathing state (PATH_DET_REFRESH; comment)
+function refresh_from_pathing_state  0xea2a20  pin=0  status=verified  -- RefreshFromPathingState: past the refresh time (+0xc0) it stores the time, and when the bank differs from +0xc8 it stores the bank and hands the bank's transition entry (+0x50 + bank*16) to 0xea35e0
 rva constructor_set_owner_return  0xea4b5e  status=proposed  -- return address of the constructor's call of 0xea8cf0 (stores the owner at +0x28)
 function set_velocity  0xea5790  pin=0  status=verified  -- NavigationController::SetVelocity (vfunc 8), pinned 32 bytes
 rva get_velocity  0xea6280  status=proposed  -- the NavigationController base of vfunc7; pinned 0x10
@@ -665,8 +653,8 @@ const engine_refresh_ship_register  0x4c8bc6  status=proposed  -- the trampoline
 site refresh_flight_parameters_call_site  0xd8ddde  in=player_controller.bind_throttle_range  kind=call  target=0xea1e80  status=proposed  -- call rel32 to 0xea1e80 (three: 0xd8ddde, 0xea1d9a, 0xea94ac; the ones no other module pins)
 site update_engine_parameters_delay_draw_call  0xea1e3b  status=audited  -- the random draw of the delay before the next UpdateEngineParametersEvent
 site update_engine_parameters_ea1e80  0xea1e80  in=update_engine_parameters  status=proposed  -- bytes=48 8b c4 55 53 56 57 41 54 41 55 41 56 41 57; PARAMS_ENTRY prologue copied into thunk 320 (15 bytes)
-site refresh_from_pathing_state_entry_site  0xea2a20  in=refresh_from_pathing_state_ea2a20  status=proposed  -- original bytes of the entry (mov [rsp+0x20],rsi), replaced by jmp rel32 to the stub
-site refresh_from_pathing_state_resume_site  0xea2a25  in=refresh_from_pathing_state_ea2a20  status=proposed  -- where the trampoline jumps back after replaying the 5 bytes (entry + 5)
+site refresh_from_pathing_state_entry_site  0xea2a20  in=refresh_from_pathing_state  status=proposed  -- original bytes of the entry (mov [rsp+0x20],rsi), replaced by jmp rel32 to the stub
+site refresh_from_pathing_state_resume_site  0xea2a25  in=refresh_from_pathing_state  status=proposed  -- where the trampoline jumps back after replaying the 5 bytes (entry + 5)
 site construct_from_entry_site  0xea4c00  in=construct_from  status=proposed  -- original bytes of the transfer's entry (mov [rsp+0x10],rbx), 5 bytes replaced by a jmp
 site set_velocity_head  0xea5790  in=set_velocity  status=proposed  -- original bytes of its first 12 bytes, 7 of them replaced
 const update_params_schedule  0xea7866  status=proposed  -- the parameter scheduling block in vfunc 33 (pinned 0x147 bytes, sites read as original)
@@ -684,6 +672,9 @@ site clear_owner_remove_events_call  0xea9267  in=clear_owner  kind=call  target
 global vtable  0x2c51158  status=audited  -- U::NavigationController vtable RVA: the census's motion domain (HYB_NAV_KIND)
 site vtable_set_velocity  0x2c51198  status=proposed  -- the SetVelocity entry (slot 8) of NavigationController's vtable 0x2c51158; swapped to our wrapper
 site vtable_update  0x2c51260  status=proposed  -- slot 33 entry of NavigationController's vtable 0x2c51158; swapped to our wrapper
+
+class nestable_movement_controller_base
+field nested  0x80  status=audited  -- the nested controller of NestableMovementControllerBase (its slots 4, 7, 8)
 
 class path_control
 function construct  0xd48150  status=proposed  -- SHA-256 pin of its first 0x518 bytes on 9.00
@@ -719,8 +710,8 @@ global vtable  0x2c80090  status=verified  -- U::Animation::SequenceControlUnit 
 
 class set_flight_control_model_order
 pin apply  0xe979d0  len=0xe  status=proposed  -- pin of vfunc 1, 14 bytes
-const mode_max  0x6  status=proposed  -- the highest model mode accepted
-field mode  0x8  status=verified  -- flight control model, u32 0..6
+const model_max  0x6  status=audited  -- the last flight control model id (0xe87cf0 switch)
+field model  0x8  status=audited  -- the flight control model id 0..6 (Agent::SetFlightControlModel 0xe87cf0 switches on it)
 slot apply  5809032  status=proposed  -- vtable 0x2c51c38 slot 1 must hold 0xe979d0
 global vtable  0x2c51c38  status=verified  -- vtable of U::Path::SetFlightControlModelOrder
 

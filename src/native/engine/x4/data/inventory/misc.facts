@@ -189,6 +189,11 @@ global vtable  0x2ab1130  status=verified  -- vtable of U::Attachment
 class attacked_event
 field owned_attacked_event_attacker_id  0x28  status=verified  -- PlayerOwnedObjectAttackedObjectEvent +0x28: the attacker's ID
 
+area attention_level
+const adjacentzone  0x6  status=proposed  -- X4's attention level 6, 'adjacentzone' in its level-name table 0x22c5420; crossing it posts ChangedAdjacentZoneAttentionEvent
+const nearby  0x9  status=proposed  -- X4's attention level 9, 'nearby' in its level-name table 0x22c5420; Ship ComputeAttention 0x7d5110 (slot 703) returns it for a ship on the parent chain of the universe's +0x230 object or when 0x3e50e0(ship, 0) holds
+const inroom  0xb  status=proposed  -- X4's attention level 11, 'inroom' in its level-name table 0x22c5420
+
 class auto_id_map
 rva find  0x153100  status=proposed  -- comment only: the ID map lookup of the property
 field insert_count  0x38  status=proposed  -- count of insertions into the AutoIDMap
@@ -375,12 +380,11 @@ site pilot_claim_load  0xbbe301  in=execute  status=proposed  -- 10 bytes mov rc
 site claim_call  0xbbe38d  in=execute  status=proposed  -- 6 bytes call [rax+0x1f40]: the target's Claim(pilot, faction) (crosses a 16-byte block: written whole)
 
 class class_id
-const room  0x19  status=proposed  -- class id of a room
-const player_controller  0x2f  status=proposed  -- class id of a PlayerController (movement controller chain test)
 const highway  0x33  status=proposed  -- class ID: highway (every kind)
 const bullet  0xb  status=proposed  -- excluded class: bullets
 const cluster  0xf  status=proposed  -- class id of a cluster
 const component  0x16  status=proposed  -- class id Component
+const controlroom  0x19  status=proposed  -- class id of 'controlroom' in X4's class-name table 0x22c6790 (name to id 0x315080)
 const cutscene_anchor  0x20  status=proposed  -- excluded class
 const destructible  0x24  status=proposed  -- class ID: destructible (hull and shields hashed)
 const effect_object  0x2a  status=proposed  -- excluded class
@@ -1186,14 +1190,11 @@ field is_hack  0x2c  status=proposed  -- ishack byte of the Lua FFI's ControlPan
 const size  0x40  status=proposed  -- bytes of ControlPanelInfo reserved (UICS_PANEL_INFO_BYTES)
 
 class control_position
-pin connection_type  0x8d3f60  len=0xa6  status=proposed  -- pin 0xa6 bytes sha 6be169d571c8b043...
-rva connection_type_8d3f60  0x8d3f60  status=proposed  -- (position) -> connection type (0xa none)
-const connection_type_pilot  0x7  status=proposed  -- connection type of the pilot position
+pin connection_type  0x8d3f60  len=0xa6  status=proposed  -- maps a control position value to its type index 0..9 (0xa none) by comparing it with ten position globals; the pilot position 0x395cdb0 gives 7; the whole leaf function (0xa6 bytes, no .pdata entry)
 const connection_type_none  0xa  status=proposed  -- connection type 'none' from 8d3f60
 
 class control_position_action
 function is_possible  0x35b400  pin=0  status=proposed  -- U::ControlPositionAction possible, vtable +8 (UICS_CONTROL_POSSIBLE); pinned, 0x49a bytes
-function execute  0x35b8a0  pin=0  status=proposed  -- U::ControlPositionAction's execute: the seat click (occupant, refusal, leave signal); pinned 0x534 bytes
 rva get_static_name_string  0x6a1a60  status=proposed  -- get static name string: slot 4 of ControlPositionAction; Shows a static string. That it is the action name is a guess from the layout; other actions return their own.
 const vtable_slots  0xe  status=proposed  -- the class's vtable has 14 slots (UICS_SHADOW_SLOTS copies 16)
 field position  0x1c  status=verified  -- the action's control position (UICS_ACTION_POSITION)
@@ -1713,7 +1714,7 @@ field holomap_grab_point  0x350  status=verified  -- (comment only)
 field holomap_rotation  0x360  status=verified  -- rotation, approaching +0x390 (comment only)
 field holomap_rotation_target  0x390  status=verified  -- (comment only)
 field holomap_distance  0x3dc  status=verified  -- (comment only)
-field holomap_flag_454  0x454  status=verified  -- an unnamed byte flag logged as f454
+field zoom_axis_moves_height  0x454  status=audited  -- 0xe1d810: clear, the zoom axis changes the distance target; set, it moves the centre target height
 global holomap_vtable  0x2c2cee0  status=verified  -- RRADAR_HOLOMAP_VT
 
 class i_com
@@ -1758,10 +1759,6 @@ global query_performance_counter  0x1bc1480  status=audited  -- the import slot 
 global wait_for_single_object  0x1bc14b0  status=audited  -- KERNEL32!WaitForSingleObject import slot: the cache thread's wait on its semaphore
 global try_enter_critical_section  0x1bc14c8  status=audited  -- IAT entry TryEnterCriticalSection
 global release_semaphore  0x1bc14d8  status=audited  -- IAT entry ReleaseSemaphore
-
-class include_interrupt_actions_action
-function execute  0x10a7930  pin=0  status=audited  -- IncludeInterruptActionsAction::Execute
-const execute_run_range_return  0x10a7996  status=proposed  -- run-range call in IncludeInterruptActionsAction::Execute
 
 class influence_list
 function sweep  0xa213a0  pin=0  status=proposed  -- sweeps expired timed influences when due (+0x40 vs TLS game time)
@@ -2345,10 +2342,8 @@ class room
 function walkable_connection_record  0x7713c0  status=proposed  -- pin 0x6b bytes sha 21d7e35b1eda7bb3...
 function walkable_stand_up_connection  0x771430  status=proposed  -- pin 0x8a bytes sha 5334855facc9ccec...
 function trigger_animation_event  0x73a9e0  pin=0  status=proposed  -- comment only: TriggerAnimationEvent to the room (4 activate, 0x23 deactivate)
-function control_position_occupant  0x771600  pin=0  status=proposed  -- (room, &out, connection type) -> the same for a room's seat (an L/XL bridge); pinned 0xab bytes
 function on_airlock_cycled  0x773340  pin=0  status=proposed  -- the room's handler of U::AirlockCycledEvent (U::Room slot 536) (comment only)
 const attention_player_room  0xb  status=proposed  -- the attention level X4 gives the player's own room
-const class_room  0x19  status=proposed  -- class ID: room (a small ship's cockpit)
 const class_walkable_room  0x54  status=proposed  -- class ID: walkable room
 slot accepts_teleport  627  status=verified  -- byte offset 0x1398 (slot 627): the room's answer, 0 = refuse
 site compute_attention_universe_load_site  0x76e572  in=compute_attention  kind=load  modrm=0x05  target=0x3d198f8  status=proposed  -- view_points' rewritten g_Universe load in the room compute (comment only)
@@ -2356,7 +2351,7 @@ const attention_notifier_call_site  0x76e6da  status=proposed  -- inside the roo
 global vtable  0x2b26a78  status=verified  -- U::Room vtable
 
 class rtti
-const complete_object_locator  -0x8  type=int  status=proposed  -- MSVC: the vtable's word before slot 0
+const locator_pointer_before_vtable  -0x8  type=int  status=audited  -- how far before a vtable its complete-object-locator pointer sits (vtable[-1])
 field locator_type_descriptor  0xc  status=proposed  -- MSVC locator: type descriptor RVA
 field locator_hierarchy  0x10  status=proposed  -- MSVC locator: class hierarchy RVA
 field locator_self  0x14  status=proposed  -- MSVC locator: its own RVA
@@ -2798,8 +2793,7 @@ site build_lanes_collect_site  0x8ad25d  in=build_lanes  kind=call  target=0x8af
 class transition_event
 function dispatch  0x9abe30  status=verified  -- pin of Dispatch, whole (TRR_DISPATCH_SHA)
 field object_id  0x18  status=verified  -- the transiting ship's runtime ID (the slot-29 call reads it)
-field flag  0x20  status=verified  -- the event's flag byte (passed to the listener's slot 29)
-slot dispatch  5723124  status=proposed  -- slot 2 of the TransitionEvent vtable 0x2ba9f90 (its RVA, the image's only reference to Dispatch): the entry swapped (TRR_ENTRY)
+field warp_immediately  0x20  status=audited  -- byte Dispatch 0x9abe30 passes to listener slot 29: the gate handlers 0xd9fb50 / 0x5ce690 then send event 0x21f at once, before the deferred warp event
 
 class transport_player_to_target_action
 function execute  0xef3bf0  status=proposed  -- pin 0x442 bytes sha 35f2a5c63f574bd6...
@@ -2894,7 +2888,7 @@ function less  0xcca610  pin=0  status=proposed  -- a script Value's less-than (
 function script_value_format_name  0xccc890  pin=0  status=audited  -- unnamed; called by 0xccc4a0 and 0x110ef50
 field script_value_payload  0x8  status=verified  -- Value payload (pointer / number) at +8
 const script_value_tag_numeric_max  0x9  status=proposed  -- a Value's tag 0..9: a number
-const md_value_type_component  0xa  status=evidenced  -- a Value's tag 0xa: a component, its runtime ID at +8
+const type_component  0xa  status=audited  -- value type tag 10: a component (the general Scripts value type; 0xc5fdc0)
 const script_value_type_order  0x11  status=proposed  -- script Value type tag of an order
 const script_value_type_cue  0x12  status=evidenced  -- value tag 18: a cue
 const script_value_type_ware  0x47  status=evidenced  -- Value type of a ware
@@ -2922,10 +2916,10 @@ site step_chain_site_pt  0xe8cf11  in=navigation_agent.follow_waypoints  kind=ca
 site step_chain_site_pt_w1  0xe8d502  in=navigation_agent.follow_waypoints  kind=call  target=0xe8bd20  status=proposed  -- call site whose rel32 the step chain swaps to its 'pt_w1' stub (target STC_PT_CONVERT)
 site step_chain_site_pt_w2  0xe8d60f  in=navigation_agent.follow_waypoints  kind=call  target=0xe8bd20  status=proposed  -- call site whose rel32 the step chain swaps to its 'pt_w2' stub (target STC_PT_CONVERT)
 site step_chain_site_pt_w3  0xe8d6bc  in=navigation_agent.follow_waypoints  kind=call  target=0xe8bd20  status=proposed  -- call site whose rel32 the step chain swaps to its 'pt_w3' stub (target STC_PT_CONVERT)
-site step_chain_site_pc_clr1  0xe8ddc4  in=navigation_agent.update_part_e8d850  kind=call  target=0xe89f10  status=proposed  -- call site whose rel32 the step chain swaps to its 'pc_clr1' stub (target 0xe89f10)
-site step_chain_site_pc_clr2  0xe8deac  in=navigation_agent.update_part_e8d850  kind=call  target=0xe89f10  status=proposed  -- call site whose rel32 the step chain swaps to its 'pc_clr2' stub (target 0xe89f10)
-site step_chain_site_pc_clr3  0xe8df92  in=navigation_agent.update_part_e8d850  kind=call  target=0xe89f10  status=proposed  -- call site whose rel32 the step chain swaps to its 'pc_clr3' stub (target 0xe89f10)
-site step_chain_site_pc_vec  0xe8ef47  in=navigation_agent.update_part_e8dfc0  kind=call  target=0xe89ed0  status=proposed  -- call site whose rel32 the step chain swaps to its 'pc_vec' stub (target 0xe89ed0)
+site step_chain_site_pc_clr1  0xe8ddc4  in=navigation_agent.check_path_targets  kind=call  target=0xe89f10  status=proposed  -- call site whose rel32 the step chain swaps to its 'pc_clr1' stub (target 0xe89f10)
+site step_chain_site_pc_clr2  0xe8deac  in=navigation_agent.check_path_targets  kind=call  target=0xe89f10  status=proposed  -- call site whose rel32 the step chain swaps to its 'pc_clr2' stub (target 0xe89f10)
+site step_chain_site_pc_clr3  0xe8df92  in=navigation_agent.check_path_targets  kind=call  target=0xe89f10  status=proposed  -- call site whose rel32 the step chain swaps to its 'pc_clr3' stub (target 0xe89f10)
+site step_chain_site_pc_vec  0xe8ef47  in=navigation_agent.append_queued_flight_point  kind=call  target=0xe89ed0  status=proposed  -- call site whose rel32 the step chain swaps to its 'pc_vec' stub (target 0xe89ed0)
 site step_chain_site_pc_clr4  0xe8f60d  in=navigation_agent.update  kind=call  target=0xe89f10  status=proposed  -- call site whose rel32 the step chain swaps to its 'pc_clr4' stub (target 0xe89f10)
 site step_chain_site_pc_clr5  0xe90152  in=navigation_agent.update  kind=call  target=0xe89f10  status=proposed  -- call site whose rel32 the step chain swaps to its 'pc_clr5' stub (target 0xe89f10)
 site step_chain_site_pc_add  0xe95f7e  kind=call  target=0xe89e40  status=proposed  -- call site whose rel32 the step chain swaps to its 'pc_add' stub (target 0xe89e40)
@@ -3070,6 +3064,14 @@ const default_distance_curve  0x14f4810  status=proposed  -- X4's default distan
 global sound_class_volumes_c  0x29dfe90  status=verified  -- a third table of 7 class volume factors (the gain is their product with the master's)
 global sound_class_volumes_b  0x2f4bba8  status=verified  -- a second table of 7 class volume factors
 global sound_class_volumes_a  0x2f4bbc8  status=verified  -- a table of 7 class volume factors (floats)
+
+class xin_base
+field mouse_input_switch  0x9053  status=proposed  -- a byte 0xdcf00 sets from its argument (switching it off calls 0xdd620(this, 1), which tells the listeners +0x8fb8..+0x8fc0 and, with +0x9056 set, the device +0x8fe0 slot 1); UpdateDirectInputDevice 0xdad90 and 0xdc8c0 test it; its meaning in words is not shown
+field mouse_steering_mode_a  0x9056  status=proposed  -- one of the two bytes either of which, with flight_input_on (+0x9062), turns mouse steering on in 0xdd200; 0xdcf00 also uses it to decide whether to stop the device +0x8fe0
+field mouse_steering_mode_b  0x9057  status=proposed  -- the other byte of 0xdd200 either-test (with +0x9056)
+field mouse_steering_blocker  0x9059  status=proposed  -- when set, 0xdd200 allows mouse steering only with steering_override (+0x9128); 0xdc8c0, 0xddb60, 0xde7e0 test the same pair
+field flight_input_on  0x9062  status=proposed  -- required by 0xdd200 for mouse steering
+field steering_override  0x9128  status=proposed  -- the byte that lets mouse steering through while mouse_steering_blocker (+0x9059) is set (0xdd200; the same pair in 0xdc8c0, 0xddb60, 0xde7e0)
 
 class zlib
 const deflate_init_level_site_size  0xb  status=proposed  -- bytes rewritten at the level site

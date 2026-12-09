@@ -20,31 +20,22 @@ site vtable_handle_script_event_entry  0x2c6a260  status=proposed  -- AICallStac
 
 class ai_director
 function wake_tree_erase  0xb4b810  status=proposed  -- SHA-256 pin of its first 0x9b bytes on 9.00
-pin move_block_361  0x106d5b1  len=0x28  status=audited  -- the block at Move+0x361 (the script name format)
-pin move_exec_state_run_call_region  0x106e3e0  len=0x30  status=audited  -- the 0x30 bytes around the ExecState_Run call in AIDirector::Move
+pin move_block_361  0x106d5b1  len=0x28  in=move  status=audited  -- the block at Move+0x361 (the script name format)
+pin move_exec_state_run_call_region  0x106e3e0  len=0x30  in=move  status=audited  -- the 0x30 bytes around the ExecState_Run call in AIDirector::Move
 function request_wake  0x106f910  status=verified  -- SHA-256 pin of its first 0x67 bytes on 9.00
 function wake_tree_insert  0x10c85d0  status=proposed  -- SHA-256 pin of its first 0x150 bytes on 9.00
 function import_saved_slot  0xb5a060  pin=0  status=proposed  -- saved blocking index to program slot (called by AIDirector_Import)
 function import  0x1069000  pin=0  status=verified  -- AIDirector_Import: puts every saved script context back
-function apply_patches_to_contexts  0x106afb0  pin=0  status=audited  -- runs the patch blocks of every context's script newer than its saved version
-function move  0x106d250  pin=0  status=evidenced  -- AIDirector::Move, pinned with our AI word undone
-function abort_context_stack  0x106fd90  pin=0  status=audited  -- atlas label maybe_AIDirector_AbortContextStack
 const request_wake_size  0x67  status=proposed  -- pinned bytes of ai_director_request_wake
 const wake_tree_erase_size  0x9b  status=proposed  -- pinned bytes of ai_director_wake_tree_erase
 const wake_tree_insert_size  0x150  status=proposed  -- pinned bytes of ai_director_wake_tree_insert
 field wake_tree  0x1c0  status=proposed  -- the timed wake tree header
 field wake_vectors  0x200  status=verified  -- two {begin,end,capacity} vectors of context pointers (+0x200, +0x218); index +0x230
 field wake_vector_index  0x230  status=verified  -- the vector RequestWake appends to
-const move_size  0x140e  status=proposed  -- pinned length of AIDirector::Move (copy buffer director[])
 const import_reattach_return  0x1069bfc  status=audited  -- return address of the Reattach call (0x1069bf9) in AIDirector_Import
-const apply_patches_to_contexts_run_range_call_return  0x106b082  status=proposed  -- return address of the run_range call in ApplyPatchesToContexts 0x106afb0
-const move_run_range_return_1  0x106d8db  status=proposed  -- first run-range call in AIDirector::Move
-const move_run_range_return_2  0x106e2f4  status=proposed  -- second run-range call in AIDirector::Move
-const move_run_range_return_3  0x106e34f  status=proposed  -- third run-range call in AIDirector::Move
 site move_exec_state_run_call_word  0x106e3f0  in=move  status=audited  -- the 16-byte word around the ExecState_Run call in AIDirector::Move
 const move_exec_state_run_return  0x106e3fb  status=evidenced  -- AIDirector::Move's ExecState_Run return
 const stack_end_site  0x106e629  status=proposed  -- the script's end without its own end, in 0x106d250 (comment only)
-const abort_context_stack_run_range_return  0x106fef1  status=proposed  -- run-range call in 0x106fd90 (maybe AIDirector_AbortContextStack)
 global instance  0x6cf15f0  status=verified  -- g_AIDirector
 
 class ai_order
@@ -73,7 +64,6 @@ pin set_timed_wake  0x10668b0  len=0x99  status=proposed  -- SHA-256 pin of its 
 function clear_wake  0x10669c0  status=verified  -- SHA-256 pin of its first 0xb5 bytes on 9.00
 function setup_call_stack  0x1066ba0  status=audited  -- stores an ExecState at +0x130, makes the call-stack context, runs the interrupt ranges; pin 613 bytes
 function stack_helper  0xb59ed0  pin=0  status=proposed  -- small helper of PushScriptOntoStack / blocking setup
-function raise_order_param_event  0x10661b0  pin=0  status=audited  -- raises one order parameter's event (keyword 0x504) and runs its handlers
 function handle_script_event  0x1066750  pin=0  status=audited  -- AIScriptContext::HandleScriptEvent (event delivery)
 function set_timed_wake_10668b0  0x10668b0  pin=0  status=proposed  -- AIScriptContext_SetTimedWake
 field id  0x8  status=verified  -- the context's own ID
@@ -81,6 +71,7 @@ field event_arg0_type  0x20  status=audited  -- first event argument type (u32)
 field event_arg0_value  0x28  status=audited  -- first event argument value (u64)
 field event_arg1_type  0x30  status=audited  -- second event argument type (u32)
 const ref_type_ai_script_context  0x66  status=evidenced  -- script-ref type id 102 of AIScriptContext (ScriptRefBase<AIScriptContext,102>)
+const script_ref_type  0x66  status=audited  -- type number 102 of Scripts::ScriptRefBase<AI::AIScriptContext,102> (RTTI): the type tag of a script reference to an AI script context
 const set_timed_wake_size  0x99  status=proposed  -- pinned bytes of ai_script_context_set_timed_wake
 field script_ref_base  0xa8  status=verified  -- offset of the ScriptRefBase inside AIScriptContext (context = ref - 0xa8)
 field list_prev  0xb0  status=verified  -- previous context on the global list
@@ -100,9 +91,6 @@ field wake_positions  0x1b0  status=verified  -- its index in wake vector 0 and 
 const construct_size  0x1d8  status=proposed  -- pinned bytes of ai_script_context_construct
 const destruct_size  0x1dd  status=proposed  -- pinned bytes of ai_script_context_destruct
 const construct_handler_return  0x106321a  status=proposed  -- the handler constructor returns here in AIScriptContext's constructor (rsi = the AI script)
-const raise_order_param_event_run_range_call_return  0x10662ef  status=proposed  -- return address of the run_range call in RaiseOrderParamEvent 0x10661b0
-const setup_call_stack_interrupt_blocks_run_range_call_return  0x1066d8d  status=proposed  -- return address of 0x1066ba0's run_range call over the script's interrupt blocks
-const setup_call_stack_level_ranges_run_range_call_return  0x1066dc6  status=proposed  -- return address of 0x1066ba0's run_range call in its loop over the level ranges
 global vtable  0x2c6a270  status=audited  -- AI::AIScriptContext vftable
 site vtable_on_gravidar_has_scanned_entry  0x2c6a970  status=proposed  -- vtable 0x2c6a270 slot 224 entry, swapped for radar_handler; original = 0xcb3da0
 site vtable_handle_script_event_entry  0x2c6b418  status=evidenced  -- vtable 0x2c6a270 slot 565 entry, swapped for interrupt_event; original = 0x1066750
@@ -180,7 +168,6 @@ field module  0x150  status=proposed  -- the definition's script module
 class exec_state
 function run  0xb58bb0  status=audited  -- pin of ExecState_Run with the original bytes of the two patched words put back (NPC_EXEC_ENTRY, NESTED_ACTION_WORD)
 function step  0xb58b00  pin=0  status=evidenced  -- runs one script instruction of an ExecState (atlas: lockstep_interrupt_step_entry); patched entry, jmp to thunk 896
-function run_range  0xb58ce0  pin=0  status=evidenced  -- runs a range of an ExecState's program (interrupt handlers); atlas lockstep_interrupt_entry
 field program  0x10  status=audited  -- the script program (node array bounds)
 field program_counter  0x18  status=audited  -- program counter (node index); also exec+0x18 in ai.h
 field blocking_action_index  0x20  status=audited  -- the program index of the action that blocked (program counter - 1)
@@ -188,8 +175,6 @@ field ai_exec_state_action_start_time  0x28  status=audited  -- saved action sta
 field flags  0x30  status=audited  -- ExecState flags (u16)
 field context_data  0x40  status=audited  -- the data word of the context Value at +0x38
 const tag_md  0x5d  status=proposed  -- ExecState tag of the other (MD?) context
-const tag_ai_script  0x66  status=proposed  -- ExecState owner tag 0x66: an AI script context
-const run_range_size  0x2e7  status=proposed  -- pinned length of the run-range entry (copy buffer irq[]); interrupt.h pins 741
 site step_entry_site  0xb58b00  in=step  status=proposed  -- 5-byte jmp at the function entry; original bytes kept in thunk_emit.h slot 896
 site run_entry_site  0xb58bb0  in=run  status=proposed  -- 5-byte jmp at the entry to thunk 1088; original bytes in thunk_emit.h
 site run_action_call_site  0xb58ca0  in=run  status=proposed  -- 16-byte word in ExecState_Run (+0xf0); the 6-byte action call at +4 becomes call rel32 + nop to thunk 1024
@@ -331,10 +316,7 @@ const execute_ui_return  0x1135ea6  status=proposed  -- return address behind ca
 global vtable  0x2c74740  status=verified  -- vtable; slot 3 must be its Execute
 
 class md_value
-field md_event_keyword  0x0  status=proposed  -- an event record +0: the event's keyword (32 bits)
-field event_value_type  0x8  status=proposed  -- cue event +8: the value's type
 const type_component  0xa  status=proposed  -- an MD value's type 0xa: a component
-field event_value_id  0x10  status=proposed  -- cue event +0x10: the component ID
 
 class order
 function definition_location  0x1083990  pin=0  status=proposed  -- evaluates an order definition <location> (component, place, radius); UI callers only
@@ -414,14 +396,19 @@ const create_position_return_radius  0xc6fb6f  status=proposed  -- return addres
 const get_safe_pos_return_outer  0xc72905  status=proposed  -- return address in GetSafePos's evaluation after its call of the CreatePosition outer
 
 class script_event_handler
-pin on_gravidar_has_scanned  0xcb3da0  len=0x73  status=proposed  -- SHA-256 pin of its 115 bytes (7c63edce...)
+pin on_gravidar_has_scanned_whole  0xcb3da0  len=0x73  status=proposed  -- the whole of OnGravidarHasScanned 0xcb3da0 over its .pdata chunks (0x73 bytes)
 function construct  0xcaab00  pin=0  status=audited  -- comment only: called at constructor +0x65 (gives the instance its ID)
 rva assign_return  0xcaab18  status=proposed  -- return address: AssignNewID returns here in the ScriptEventHandler constructor
-function on_gravidar_has_scanned_cb3da0  0xcb3da0  pin=0  status=proposed  -- listener slot 224 for GravidarHasScannedEvent; the hook calls it directly as the original
+function on_gravidar_has_scanned  0xcb3da0  pin=0  status=verified  -- Scripts::ScriptEventHandler::OnGravidarHasScanned (slot 224): fills the handler current script-event record (+0x18) with the event keyword and the scanned source ID, then calls slot 565 HandleScriptEvent
 function on_object_signalled  0xcb7590  pin=0  status=audited  -- ScriptEventHandler::OnObjectSignalled
 field event_id  0x18  status=audited  -- the keyword ID of the event being handled (0: none)
 const on_gravidar_has_scanned_size  0x73  status=proposed  -- pinned length, 115 bytes
 const assign_call  0xcaab13  status=proposed  -- the E8 to AssignNewID in the ScriptEventHandler constructor
+
+class script_event_record
+field keyword  0x0  status=audited  -- a Scripts event record: its keyword int at +0 (EventRecord_Clear 0xc58820)
+field first_value_type  0x8  status=audited  -- a Scripts event record: the first value type tag at +8 (EventRecord_Clear 0xc58820)
+field first_value_id  0x10  status=audited  -- a Scripts event record: the first value payload at +0x10 (a component runtime ID when the tag is 10)
 
 class script_exec_state
 field program  0x10  status=proposed  -- the program the exec state runs
@@ -461,12 +448,6 @@ field argument  0x28  status=proposed  -- the action node +0x28 passed as first 
 field declaration  0xf0  status=proposed  -- the action node's result declaration
 const type_conversation_menu  0x7f0  status=proposed  -- node type of the conversation's own open_menu (MDP_CONV_MENU, line 63)
 
-class script_parameters
-function parameter_find  0x622980  pin=0  status=proposed  -- (table, &category, &name) -> where the parameter's value lies, NULL none; pinned 0xfa bytes
-const string_signal_leavechair  0x2ac2468  status=proposed  -- .rdata string "signal_leavechair"
-const string_npcstatemachine  0x2ac2480  status=proposed  -- .rdata string "npcstatemachine" (the parameter category)
-const string_signal_pilotreturntochair  0x2b4a778  status=proposed  -- .rdata string "signal_pilotreturntochair"
-
 class script_program
 field end  0x8  status=proposed  -- end of the node pointer list
 
@@ -486,7 +467,6 @@ function copy  0x325610  status=proposed  -- pin 144 bytes; small value helper (
 function release  0x3256a0  status=proposed  -- pin 144 bytes; small value helper (15 callers)
 function to_number  0xccd920  status=proposed  -- pin 76 bytes; called by EvaluateRandomRange and ApplyOperator
 function format  0xcd4760  status=proposed  -- pin 800 bytes; called by the debug text actions
-function copy_d199b0  0xd199b0  pin=0  status=proposed  -- (out, value) -> a copy of a script value; pinned 0x80 bytes
 const kind_component_3  0x3  status=proposed  -- typed value kind of the assigned result
 const kind_component  0xa  status=proposed  -- script value kind 10 = a component
 const tag_position  0x63  status=proposed  -- Value tag of a position (payload +0x20)

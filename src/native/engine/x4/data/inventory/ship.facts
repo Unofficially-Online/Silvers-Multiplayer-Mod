@@ -12,7 +12,6 @@ global vtable  0x2aa0628  status=verified  -- U::Cockpit vtable
 class cockpit_head_camera_movement_controller
 pin is_of_class  0x9778e0  len=0x1b  status=proposed  -- pin class 7's IsOfClass, sha df61489cf196cab0...; also compared with vtable slot 3 (line 146)
 function pose  0x988af0  pin=0  status=proposed  -- slot 49: the head link's own pose onto out; vtable slot swapped
-field own_pose  0x20  status=verified  -- a head link's own pose: position, then three rotation rows
 field player_controller  0x90  status=verified  -- HOWN_OWNER: the PlayerController the head sways with (also map_watch)
 global vtable  0x2bae898  status=verified  -- vtable of U::CockpitHeadCameraMovementController (class 7), the seated head link
 
@@ -60,16 +59,14 @@ const started_size  0x14d  status=proposed  -- pinned length
 global vtable  0x2c7ca08  status=verified  -- vtable of U::Animation::DockDoorStateListener
 
 class dock_movement_controller
-pin evaluate  0xd6e810  len=0xf10  status=proposed  -- SHA-256 pin of its first 0xf10 bytes on 9.00
-function evaluate_d6e810  0xd6e810  pin=0  status=audited  -- the dock transform evaluator
-const vectors  0x20  status=proposed  -- vectors 0..3 at +0x20, 4.. at +0x80
-field motion  0x80  status=verified  -- vectors 4.. (poses, initial linear and angular velocity): 8 for dock, 4 for undock
+function construct  0xd6e150  status=audited  -- a DockMovementController constructor (factory 0xd67970 case 0x14, vtable 0x2c3fdc0); pinned whole (0x294 bytes)
+pin get_transform_whole  0xd6e810  len=0xf10  status=proposed  -- the whole of get_transform 0xd6e810 over its .pdata chunks (0xf10 bytes)
+function get_transform  0xd6e810  pin=0  status=proposed  -- get_transform (slot 6 of U::DockMovementController): the transform at a given time (out transform, time, flag); compares the time with the start +0x60 and reads the pose +0x20..+0x5f, the block +0x80..+0xff, +0x100..+0x11f, +0x120, +0x124 and +0x125
+field motion  0x80  status=verified  -- eight 16-byte rows get_transform 0xd6e810 reads (+0x80..+0xff), between the pose and the initial velocity; the constructor 0xd6e150 clears them; what each row holds is not shown
 field initial_velocity  0x100  status=audited  -- the dock movement's initial linear velocity (angular at +0x110)
 field traffic_level  0x120  status=audited  -- the traffic level (3 for the player's ship, else the container's +0xa10): a key into the dock timing table
 field vertical_approach  0x124  status=audited  -- 1 for a vertical approach (one byte; +0x125 is the bay macro's flag)
 field pointers  0x128  status=proposed  -- qwords +0x70, +0x78, +0x128 (watch)
-const update_size  0x8e3  status=proposed  -- pinned bytes of dock_movement_controller_update
-const evaluate_size  0xf10  status=proposed  -- pinned bytes of dock_movement_controller_evaluate
 global vtable  0x2c3fdc0  status=audited  -- U::DockMovementController vtable
 
 class docking_bay
@@ -191,10 +188,6 @@ function wants_bodies  0x7d7f60  status=proposed  -- pin of Ship slot 876, whole
 pin bodies_range_squared  0x2cbef20  len=0x4  status=proposed  -- pin of the 250 km constant (SBODY_RANGE_SHA; size on line 75)
 function build_from_macro  0x133d70  pin=0  status=proposed  -- builds a ship when the cache has none (comment only)
 function macro_data  0x328f30  pin=0  status=proposed  -- (macro): a ship's defaults (stances +0x1450, wrap +0x1468); pinned 0xc1 bytes
-function has_aipilot_at_work  0x44f2d0  pin=0  status=proposed  -- (ship) -> an aipilot control entity at work (the teleport's test); pinned 0x35 bytes
-function aipilot_entity  0x44f380  pin=0  status=proposed  -- (ship, &out) -> the aipilot post's entity (class 0x2c), the stand-up's lookup; pinned 0x7d bytes
-function has_control_entity_at_other_post  0x44f710  pin=0  status=proposed  -- (ship) -> a control entity at the post 0x38f4df8 (the click's refusal); pinned 0x2d bytes
-function control_position_occupant  0x456160  pin=0  status=proposed  -- (ship, &out, connection type) -> the entity in that control position's seat; pinned 0xab bytes
 function find_weapon_of_macro  0x4d08a0  pin=0  status=proposed  -- a ship's weapon of a macro (ship, &weapon, description); pinned 0x23d
 rva active_primary_group  0x4e4800  status=proposed  -- the active primary group getter; pinned, 0x49 bytes
 rva active_secondary_group  0x4e4850  status=proposed  -- the active secondary group getter; pinned, 0x49 bytes
@@ -260,7 +253,6 @@ field capabilities  0x450  status=verified  -- u64 bit set of the ship's capabil
 slot start_own_sounds  1143  status=verified  -- slot 1143 (byte offset): starts the ship's own sound set
 slot stop_own_sounds  1144  status=verified  -- slot 1144 (byte offset)
 slot is_open_to_pilot  1147  status=verified  -- vtable byte offset of ship slot 1147
-field current_order_index  0x4e0  status=verified  -- ship +0x4e0: the current order's index
 field primary_weapon_groups  0x638  status=proposed  -- ship +0x638: vector of primary weapon groups (0x18 each, vectors of IDs)
 field secondary_weapon_groups  0x650  status=proposed  -- ship +0x650: vector of secondary groups (as group cycle 0x4e4e20 reads)
 field secondary_active_group  0x66c  status=proposed  -- ship +0x66c: active secondary group index (i32)
@@ -370,12 +362,10 @@ class ship_xs
 site vtable_touch_slot  0x2b7e810  status=proposed  -- ShipXS vtable slot 539 entry
 
 class undock_movement_controller
-function evaluate  0xd6e150  status=proposed  -- SHA-256 pin of its first 0x294 bytes on 9.00
-pin pose_at_elapsed_time_in_phases  0xd6fdf0  len=0x8e3  status=proposed  -- pose at elapsed time in phases: slot 6 of UndockMovementController; Shows phase based timing. Per phase geometry not decoded.
-function pose_at_elapsed_time_in_phases_d6fdf0  0xd6fdf0  pin=0  status=proposed  -- pose at elapsed time in phases: slot 6 of UndockMovementController; Shows phase based timing. Per phase geometry not decoded.
+pin get_transform_whole  0xd6fdf0  len=0x8e3  status=proposed  -- the whole of get_transform 0xd6fdf0 over its .pdata chunks (0x8e3 bytes)
+function get_transform  0xd6fdf0  pin=0  status=proposed  -- get_transform (slot 6 of U::UndockMovementController): elapsed = time - start (+0x60); phase timing from the table keyed by +0xc0 and +0xc4 (0x628b40); reads the pose +0x20..+0x5f and +0x80..+0xbf
 field traffic_level  0xc0  status=audited  -- the traffic level (container +0xa10; 3 for the player's ship): a key into the dock timing table
 field vertical_launch  0xc4  status=audited  -- 1 for a vertical launch (the bay-frame direction's abs(y) > 0.5): the timing table's second key
-const evaluate_size  0x294  status=proposed  -- pinned bytes of undock_movement_controller_evaluate
 global vtable  0x2c3e568  status=audited  -- the undocking movement controller's vtable
 
 class undock_path_behaviour

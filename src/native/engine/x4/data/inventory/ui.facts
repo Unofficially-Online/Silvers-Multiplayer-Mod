@@ -113,13 +113,9 @@ field command_list  0x69b0  status=verified  -- private list (sentinel, size +0x
 field mapped_bounds_buffers  0x6e10  status=verified  -- two maps, 0x40 bytes each
 field mapped_bounds_base  0x6e90  status=verified  -- the base map
 const run_ready_barrier  0x10ae24c  status=proposed  -- Run's own lock barrier where a kicked pass waits (named in the comment)
-const run_player_entry_block  0x10aef3a  status=proposed  -- Run+0xe5a: the block for the player's entry (mov rdx,[r12+0x68d0]); our stub jumps here
 site run_more_sectors_site  0x10aefd5  in=run  status=proposed  -- Run+0xef5: mov rax,0xcccccccccccccccd after the player's entry (10 bytes), jumps to our stub
 site run_turn_shift_site  0x10aefe5  in=run  status=proposed  -- shr rsi,3 in Run (+0xf05): the shift of count/10, its immediate byte at +3 is rewritten to 4 or 5
 site run_turn_skip_site  0x10af001  in=run  status=proposed  -- Run+0xf21: cmp r15,[r12+0x68d0]; je next (14 bytes), jumps to our stub
-const run_turn_next  0x10af101  status=proposed  -- Run+0x1021: the turn loop's next entry (target of the je)
-const init_sector_insert_code  0x10b0233  status=proposed  -- Init's address-ordered sector insertion (pinned, 221 bytes from +0x303)
-const init_enable_kick_code  0x10b0fd0  status=proposed  -- Init's enable-and-kick tail (pinned, 84 bytes from +0x10a0)
 site new_passive_unit_create_site  0x10b2b93  in=new_passive_unit  status=proposed  -- mov dword [rsp+0x20],0x10 opening the maker's create path (+0xf3): becomes call stub; nop
 site scan_sector_walk_call_site  0x10b3770  in=scan_sector  status=audited  -- call 0x85dbe0 in the Gravidar sector scan (+0x2b0): redirected to our walk
 const scan_sector_gather_call  0x10b37ba  status=proposed  -- the gather's call of the maker (named in the comment)
@@ -140,7 +136,7 @@ rva on_changed_attention  0x10ad730  status=proposed  -- GravidarListener::OnCha
 
 class gravidar_scan_entry
 field runtime_id  0x0  status=proposed  -- the entry's object runtime ID
-field sector_id  0x8  status=proposed  -- the scan entry's sector runtime ID
+field component_id  0x8  status=proposed  -- the runtime ID of the second component the scan-entry maker 0x10caef0 is given (zero if none)
 field contacts  0x10  status=audited  -- the entry's primary contact set (new before the apply, previous after the swap)
 field second_contacts  0x28  status=audited  -- second set (named in the comment)
 field position  0x70  status=evidenced  -- position in the sector (3 floats)
@@ -159,7 +155,7 @@ class gravidar_tree_node
 field unit  0x28  status=proposed  -- unit (children +8, +0x10)
 
 class gravidar_unit
-field owner  0x8  status=verified  -- owner's runtime ID
+field owner_id  0x8  status=audited  -- the owner runtime ID (an ID, not a pointer), copied by the GravidarUnit constructor 0x10ac0c0
 field viewer  0x10  status=verified  -- viewer whose player view last took it
 field lock  0x18  status=audited  -- CRITICAL_SECTION of a gravidar unit (active and passive)
 field state  0x40  status=verified  -- 16 bytes carried (+0x40..+0x4f)
@@ -228,7 +224,6 @@ function get_user_data_signed  0x1ad7e0  status=proposed  -- pin of GetUserDataS
 function set_user_data  0x1ba0b0  status=proposed  -- pin of SetUserData
 pin set_fov_option  0x2a8515  len=0x97  status=proposed  -- pin of Lua::SetFOVOption (0x2a8440) +0xd5: the player camera, mode and FOV accesses
 function get_owner_details  0xafdfd0  status=proposed  -- pin of the Lua export GetOwnerDetails
-function add_player_money  0x1762d0  pin=0  status=proposed  -- AddPlayerMoney export; pinned, 0x2d bytes
 function get_ask_to_signal_for_faction  0x186cd0  pin=0  status=proposed  -- GetAskToSignalForFaction; pinned, 0x20 bytes
 function get_control_panel_info  0x18ad60  pin=0  status=proposed  -- GetControlPanelInfo(out, slot) (UICS_PANEL_INFO); pinned, 1234 bytes
 function get_current_player_logo  0x18bda0  pin=0  status=proposed  -- GetCurrentPlayerLogo: slot 706, +0x280 +0x578; pinned, 0xfa bytes
@@ -390,20 +385,20 @@ const kind_construction  0x2  status=proposed  -- the kind argument meaning a co
 slot is_kind  3  status=proposed  -- behaviour vtable slot 3 (+0x18): kind test; kind 2 = a construction map (UICONS_BEHAVIOR_KIND)
 
 class map_input
-global range_1c  0x38f4d80  status=verified  -- map input range 0x1c, float (handler 0xe1c710); own RVA, the hotfix orders these globals differently
-global range_1b  0x38f4d84  status=verified  -- map input range 0x1b, float (handler 0xe1c710); own RVA, the hotfix orders these globals differently
-global range_1a  0x38f4d88  status=verified  -- map input range 0x1a, float (handler 0xe1c710); own RVA, the hotfix orders these globals differently
-global range_19  0x38f4d8c  status=verified  -- map input range 0x19, float (handler 0xe1c710); own RVA, the hotfix orders these globals differently
-global range_27  0x38f4d90  status=verified  -- map input range 0x27, float (handler 0xe1c710); own RVA, the hotfix orders these globals differently
-global range_26  0x38f4d94  status=verified  -- map input range 0x26 (negated), float (handler 0xe1c710); own RVA, the hotfix orders these globals differently
-global state_0  0x38f4dac  status=verified  -- map input state byte 0 (handler 0xe1c280); own RVA per build
-global state_1  0x38f4dad  status=verified  -- map input state byte 1 (handler 0xe1c280); own RVA per build
-global state_2  0x38f4dae  status=verified  -- map input state byte 2 (handler 0xe1c280); own RVA per build
-global state_3  0x38f4daf  status=verified  -- map input state byte 3 (handler 0xe1c280); own RVA per build
-global state_4  0x38f4db0  status=verified  -- map input state byte 4 (handler 0xe1c280); own RVA per build
-global state_5  0x38f4db1  status=verified  -- map input state byte 5 (handler 0xe1c280); own RVA per build
-global state_6  0x38f4db2  status=verified  -- map input state byte 6 (handler 0xe1c280); own RVA per build
-global state_7  0x38f4db3  status=verified  -- map input state byte 7 (handler 0xe1c280); own RVA per build
+global map_rotate_up_down_range  0x38f4d80  status=audited  -- input range 0x1c INPUT_RANGE_MAP_ROTATE_UP_DOWN, stored by the jump table at 0xe1c710
+global map_rotate_left_right_range  0x38f4d84  status=audited  -- input range 0x1b INPUT_RANGE_MAP_ROTATE_LEFT_RIGHT (0xe1c710)
+global map_pan_up_down_range  0x38f4d88  status=audited  -- input range 0x1a INPUT_RANGE_MAP_PAN_UP_DOWN (0xe1c710)
+global map_pan_left_right_range  0x38f4d8c  status=audited  -- input range 0x19 INPUT_RANGE_MAP_PAN_LEFT_RIGHT (0xe1c710)
+global map_zoom_out_range  0x38f4d90  status=audited  -- input range 0x27 INPUT_RANGE_MAP_ZOOM_OUT (0xe1c710)
+global map_zoom_in_range_negated  0x38f4d94  status=audited  -- input range 0x26 INPUT_RANGE_MAP_ZOOM_IN, stored negated (0xe1c710)
+global map_pan_right_state  0x38f4dac  status=audited  -- input state 0x28 INPUT_STATE_MAP_PAN_RIGHT (state handler 0xe1c280)
+global map_pan_left_state  0x38f4dad  status=audited  -- input state 0x27 INPUT_STATE_MAP_PAN_LEFT (0xe1c280)
+global map_zoom_out_state  0x38f4dae  status=audited  -- input state 0x26 INPUT_STATE_MAP_ZOOM_OUT (0xe1c280)
+global map_zoom_in_state  0x38f4daf  status=audited  -- input state 0x25 INPUT_STATE_MAP_ZOOM_IN (0xe1c280)
+global map_rotate_right_state  0x38f4db0  status=audited  -- input state 0x2c INPUT_STATE_MAP_ROTATE_RIGHT (0xe1c280)
+global map_rotate_left_state  0x38f4db1  status=audited  -- input state 0x2b INPUT_STATE_MAP_ROTATE_LEFT (0xe1c280)
+global map_pan_down_state  0x38f4db2  status=audited  -- input state 0x2a INPUT_STATE_MAP_PAN_DOWN (0xe1c280)
+global map_pan_up_state  0x38f4db3  status=audited  -- input state 0x29 INPUT_STATE_MAP_PAN_UP (0xe1c280)
 
 class map_node
 field left  0x8  status=proposed  -- std::map node left child
@@ -597,6 +592,7 @@ class ui_export
 function ffi_activate_object  0x175930  pin=0  status=proposed  -- UI guard entry (FFI export ActivateObject, group flight); hooked prefix 5 bytes; pinned, 196 bytes
 function ffi_add_cluster  0x175a50  pin=0  status=proposed  -- UI guard entry (FFI export AddCluster, group editor); hooked prefix 5 bytes; pinned, 512 bytes
 function ffi_add_gate_connection  0x175d90  pin=0  status=proposed  -- UI guard entry (FFI export AddGateConnection, group editor); hooked prefix 5 bytes; pinned, 300 bytes
+function ffi_add_player_money  0x1762d0  pin=0  status=audited  -- the PE / FFI export AddPlayerMoney 0x1762d0, like its ui_export siblings
 function ffi_add_research  0x176300  pin=0  status=proposed  -- UI guard entry (FFI export AddResearch, group cheat); hooked prefix 7 bytes; pinned, 242 bytes
 function ffi_add_sector  0x176400  pin=0  status=proposed  -- UI guard entry (FFI export AddSector, group editor); hooked prefix 5 bytes; pinned, 512 bytes
 function ffi_clear_production_items  0x177d90  pin=0  status=proposed  -- UI guard entry (FFI export ClearProductionItems, group build); hooked prefix 5 bytes; pinned, 188 bytes

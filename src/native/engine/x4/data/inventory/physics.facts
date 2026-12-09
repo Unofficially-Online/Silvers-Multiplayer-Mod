@@ -176,7 +176,7 @@ class jolt_body_lock_interface
 field manager  0x8  status=proposed  -- BodyManager behind the lock interface
 
 class jolt_body_manager
-field count  0x0  status=proposed  -- number of body slots
+field bodies_size  0x0  status=audited  -- the size of the body slot array, free slots included (the live count is at +0x18)
 field bodies  0x10  status=proposed  -- array of body pointers by BodyID index
 const max  0x800000  status=proposed  -- sanity bound on the body count
 
@@ -464,7 +464,7 @@ field bodies  0x20  status=verified  -- body slot list
 field body_count  0x28  status=audited  -- uint32: bodies in the system
 field free_list_head  0x30  status=verified  -- the body manager's free-list head
 const get_bodies_size  0x11d  status=proposed  -- pinned length, 285 bytes
-field body_interface  0x1b8  status=verified  -- the system's body interface
+field body_interface_no_lock_lock_interface  0x1b8  status=audited  -- PhysicsSystem::Init 0x13d3200 stores +0x198 here: the no-lock BodyInterface whose first member is its lock-interface pointer (the locking one at +0x1d0)
 field deterministic_simulation  0x2ac  status=proposed  -- mDeterministicSimulation
 field active_bodies  0x680  status=proposed  -- u64: bodies in its active list
 field step_list  0x690  status=proposed  -- the step list of BodyIDs

@@ -57,8 +57,8 @@ static int gravidar_initialize_unit_with(unsigned actor, void *unit, double time
     void *vtable;
     uint64_t id;
     if (!actor_is_ship(actor) || !isfinite(time) || !read_local(unit, &vtable, 8) ||
-        vtable != X4P(X4_RVA_ACTIVE_GRAVIDAR_UNIT_VTABLE) || !x4_gravidar_unit_read_owner_at(unit, &id, 8) ||
-        !id || id != actor_ids[actor - 1]) {
+        vtable != X4P(X4_RVA_ACTIVE_GRAVIDAR_UNIT_VTABLE) ||
+        !x4_gravidar_unit_read_owner_id_at(unit, &id, 8) || !id || id != actor_ids[actor - 1]) {
         return 0;
     }
     if (gravidar_initialized[actor - 1]) {
