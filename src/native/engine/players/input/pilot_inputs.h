@@ -60,8 +60,7 @@
  *   pilot_inputs/pass.h            the pass, the Steering substitution, pins, install, restore
  *   pilot_device.h                 the device sampler (own module)
  *   pilot_inputs/capture.h         this client's capture
- *   pilot_inputs/status.h          the stop reason and the status rows
- *   players/camera/pilot_camera.h  camera follow (own module) */
+ *   pilot_inputs/status.h          the stop reason and the status rows */
 
 #include "players/input/pilot_inputs/shared.h"
 #include "players/input/pilot_inputs/presence.h"
@@ -76,4 +75,3 @@
 #include "players/input/pilot_device.h"
 #include "players/input/pilot_inputs/capture.h"
 #include "players/input/pilot_inputs/status.h"
-#include "players/camera/pilot_camera.h"

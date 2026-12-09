@@ -585,8 +585,6 @@ def pilot_lines(args, plan):
             raise ValueError(f'--fire-slots is a list of slots 1..{args.players}, each once')
     if args.present and not stock:
         raise ValueError('--present needs --source stock')
-    if args.present and args.camera_follow:
-        raise ValueError("--present excludes --camera-follow (each client sits in its own ship with X4's own camera)")
     if stock and not args.capture_log:
         raise ValueError('--source stock needs the capture rows')
     lines = ['X4LAN_CONFIG.native_gate_pilot_inputs = true',
@@ -622,7 +620,6 @@ def pilot_lines(args, plan):
                          f'X4LAN_CONFIG.native_gate_pilot_stock_script = {sandbox.lua_list([repr(s) for s in STOCK_DEMOS[:args.players]])}')
         if args.present:
             lines.append('X4LAN_CONFIG.native_gate_pilot_present = ' + ('true' if args.present == 'hud' else "'camera'"))
-            lines.append("X4LAN_CONFIG.native_gate_camera_anchor = nil  -- a play base's chase camera: X4's own camera instead")
         if args.death:
             lines.append('X4LAN_CONFIG.native_gate_pilot_death = true')
         if args.respawn is not None:
@@ -635,8 +632,8 @@ def pilot_lines(args, plan):
             lines.append('X4LAN_CONFIG.native_gate_pilot_foot_bodies = true')
         if args.foot_slots:
             lines.append('X4LAN_CONFIG.native_gate_pilot_foot_slots = true')
-    elif args.invert or args.camera_follow:
-        raise ValueError('--invert and --camera-follow need human pilots (--source wire or stock)')
+    elif args.invert:
+        raise ValueError('--invert needs human pilots (--source wire or stock)')
     if args.crash_note:
         lines.append('X4LAN_CONFIG.native_gate_crash_note = true')
     if args.capture_log:
@@ -648,11 +645,6 @@ def pilot_lines(args, plan):
         lines.append(f'X4LAN_CONFIG.native_gate_pilot_fire_slots = {sandbox.lua_list([str(s) for s in args.fire_slots])}')
     if args.hit_claims:
         lines.append('X4LAN_CONFIG.native_gate_hit_claims = ' + ('false' if args.hit_claims == 'off' else repr(args.hit_claims)))
-    if args.camera_follow:
-        # Clients whose slot ship is not the occupied one watch it through the stock target view.
-        follow = ['false' if s == args.occupied_ship else 'true' for s in ships]
-        lines.append('-- camera follow: client cameras differ; attention uses view_points, other camera reads remain')
-        lines.append(f'X4LAN_CONFIG.native_gate_pilot_camera_follow = {sandbox.lua_list(follow)}')
     if args.block_orders:
         # Human sessions: orders, travel, SETA and autopilot from the stock menus would run on one client
         # only (the probe's pilot order block, as in the sandbox). The UI replay opens what it captures.
@@ -1100,7 +1092,6 @@ def build_parser():
     common.add_argument('--devices', type=lambda t: t.split(','), help='wire: one of kbm|xinput|both|none per client')
     common.add_argument('--pads', type=lambda t: [int(v) for v in t.split(',')], help='wire: XInput pad index per client')
     common.add_argument('--invert', default='', help='wire: comma list of axes to invert on every client')
-    common.add_argument('--camera-follow', action='store_true', help='wire: clients not in the occupied ship watch their own ship')
     common.add_argument('--world-stride', type=int)
     common.add_argument('--trace-stride', type=int, default=60)
     common.add_argument('--battle', choices=('calm', 'engage'), default='engage',

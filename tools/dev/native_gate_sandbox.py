@@ -31,10 +31,7 @@ Defaults (snapshot capture 005):
                              client 2 flies it with an XInput pad. Keep both slot ships in
                              one sector (physics scene per local sector is not yet keyed).
   cameras                    both clients stay in the cockpit of slot 1 (both occupy it), so
-                             both views are identical. --camera-follow (variant 2) makes
-                             client 2 watch its own ship through the stock target view; the
-                             attention viewpoints (native_gate_view_points='players') are in
-                             every build, but other camera/player-position reads remain.
+                             both views are identical.
   --battle engage            (default) the scripted 6v6 runs: slot 2's Attack order keeps its
                              Steering model alive (it is hunted by Xenon actor 9 and its own
                              AI shoots back). --battle calm never sends Engage, but then the
@@ -73,7 +70,7 @@ OWNED = re.compile(r'native_gate_pilot_[a-z_]+|native_gate_world_hash_stride|nat
 REFUSED = ('native_gate_command_test', 'native_gate_management_test', 'native_gate_construction_test', 'native_gate_player_probe',
            'native_gate_docking_state', 'native_gate_docking_shape_rng', 'native_gate_docking_shape_refresh',
            'native_gate_creation_rng_schema', 'native_gate_registry_creation_schema', 'native_gate_player_request_observer',
-           'native_gate_player_tour', 'native_gate_camera_perturb', 'native_gate_big_war',
+           'native_gate_player_tour', 'native_gate_big_war',
            'native_gate_big_spawn')
 # Diagnostic row output only (the keyed streams stay): about 40 % of the per-tick log
 # volume of the full stack; dropped unless --full-logs.
@@ -120,8 +117,6 @@ def sandbox_lines(args):
     slots_all = stock and args.stock_slots == 'all'
     if args.present and not slots_all:
         raise ValueError('--present needs --controls stock --stock-slots all')
-    if args.present and args.camera_follow:
-        raise ValueError('--present excludes --camera-follow (client 2 sits in its own ship with X4\'s own camera)')
     if args.stock_script2 and not slots_all:
         raise ValueError('--stock-script2 needs --stock-slots all (client 2 captures only when slot 2 is a stock slot)')
     if stock:
@@ -167,7 +162,6 @@ def sandbox_lines(args):
             lines.append(f'X4LAN_CONFIG.native_gate_pilot_stock_script = {lua_list(scripts)}')
         if args.present:
             lines.append('X4LAN_CONFIG.native_gate_pilot_present = ' + ('true' if args.present == 'hud' else "'camera'"))
-            lines.append("X4LAN_CONFIG.native_gate_camera_anchor = nil  -- a play base's chase camera: X4's own camera instead")
             lines.append("-- --present: the fixture fighter shows no cockpit and this builder cannot move a scout here; "
                          "use native_gate_players.py --source stock --present")
     elif stock:
@@ -194,12 +188,6 @@ def sandbox_lines(args):
     lines.append('X4LAN_CONFIG.native_gate_pilot_ship_state = true')
     if args.observe_native and not args.capture_log:
         raise ValueError('--observe-native needs the capture rows')
-    if args.camera_follow:
-        # Variant 2. Slot 1 is the occupied ship: its cockpit is already right; only
-        # client 2 follows. Needs the simulation-viewpoint fix (not on this branch).
-        follow = ['false' if args.slot1 == PLAYER_SHIP or not args.follow1 else 'true', 'true']
-        lines.append('-- camera follow: client cameras differ; attention uses view_points, other camera reads remain')
-        lines.append(f'X4LAN_CONFIG.native_gate_pilot_camera_follow = {lua_list(follow)}')
     predict = [args.predict1, args.predict2]
     if any(mode != 'off' for mode in predict):
         # Presentation prediction on the named client(s) only; never in the declared state.
@@ -413,9 +401,6 @@ def build_parser():
     common.add_argument('--world-stride', type=int, default=1800, help='world census capture stride (~3 s per capture)')
     common.add_argument('--battle', choices=('calm', 'engage'), default='engage')
     common.add_argument('--trace-stride', type=int, default=60, help='log per-actor diagnostic rows every N ticks (log volume only)')
-    common.add_argument('--camera-follow', action='store_true',
-                        help='variant 2: client 2 watches its own ship (needs the simulation-viewpoint fix; desyncs without it)')
-    common.add_argument('--follow1', action='store_true', help='also follow slot 1 on client 1 (only if slot 1 is not the player ship)')
     common.add_argument('--no-capture-log', dest='capture_log', action='store_false', help='omit PILOT_CAPTURE rows')
     common.add_argument('--observe-native', action='store_true',
                         help='also log the native processed channels in each PILOT_CAPTURE row (observation only)')

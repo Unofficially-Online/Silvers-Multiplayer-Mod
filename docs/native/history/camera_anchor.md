@@ -129,3 +129,9 @@ running build, so its entry for mode 1 is mapped back to 9.00 (`x4_rva900`) befo
 
 A pilot slot nobody is at is no view point any more (native_gate_view_present), so the latched list is no longer
 indexed by slot: the followed ship is found by its slot (`view_index_of_slot`).
+
+## Removed (8 Dec 2026)
+
+The module, its Lua methods, switches, tests and tools were removed with the cut of code no game reaches (group 1
+of the 8 Dec cut proposal, accepted by the owner). Its stop reason number, if it had one, stays reserved. The code
+is in the history before that commit.

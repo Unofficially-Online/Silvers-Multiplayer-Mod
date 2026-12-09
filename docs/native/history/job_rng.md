@@ -39,3 +39,9 @@ behaviour. It stayed off by default; restore unpatches the entry, and jobs in fl
 It is armed once at boot, before the load, like the boot RNG anchor; a loading-UI reload that reruns the probe's
 configuration with the same mode is accepted. Rows are read one per call (never one huge line per tick): the probe
 walks absolute indices until nil, and an evicted row reports `evicted=1` so the walk goes on.
+
+## Removed (8 Dec 2026)
+
+The module, its Lua methods, switches, tests and tools were removed with the cut of code no game reaches (group 1
+of the 8 Dec cut proposal, accepted by the owner). Its stop reason number, if it had one, stays reserved. The code
+is in the history before that commit.

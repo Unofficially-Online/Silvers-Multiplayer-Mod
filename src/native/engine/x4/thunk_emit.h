@@ -109,7 +109,6 @@ static const thunk_recipe thunk_recipes[] = {
     {3840,32,THUNK_JUMP,0,0,0,(void*)world_position_transform,{0}},
     {3872,32,THUNK_POSITION_RADIUS,0,0,0,(void*)world_position_radius,{0}},
     {3904,64,THUNK_PAIR,WP_SAMPLER,5,32,(void*)world_position_sampler,{0x48,0x89,0x6c,0x24,0x10}},
-    {3968,64,THUNK_PAIR,JOB_QUEUE_ENTRY,5,32,(void*)job_rng_queue,{0x48,0x89,0x5c,0x24,0x10}},
         // clang-format on
         {4032, 16, THUNK_JUMP, 0, 0, 0, (void *)md_resume_delay, {0}},
         {4048, 16, THUNK_JUMP, 0, 0, 0, (void *)travel_queue, {0}},

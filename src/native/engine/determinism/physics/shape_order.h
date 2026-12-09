@@ -17,7 +17,7 @@
  *   sorder_restore()                  at the stop
  *   sorder_status, sorder_row_text    Lua gate.shape_order_status, gate.shape_order_row
  *   sorder_hang_base, _hang_text      diagnostics/watches/step_watch.h, its watch thread during a hang
- *   sorder_entry, sorder_native_loader   also presentation/render/anim_load.h and character_play.h
+ *   sorder_entry, sorder_native_loader   also presentation/render/character_play.h
  * The Lua methods are in determinism/physics/shape_order/shape_order_lua.h. */
 
 /* Switches (session defaults: tools/dev/native_gate_defaults.lua).

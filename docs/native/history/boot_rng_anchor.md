@@ -23,3 +23,9 @@ The probe's configuration block runs again after a reload of the loading UI. Onc
 The keyed script RNG (`md/script_rng.h`, native_gate_script_rng with its boot scope) replaced this approach: every
 draw is keyed by its owner, not by one shared word. The anchor is excluded from the session defaults, and the
 script RNG refuses its boot scope while the anchor is armed.
+
+## Removed (8 Dec 2026)
+
+The module, its Lua methods, switches, tests and tools were removed with the cut of code no game reaches (group 1
+of the 8 Dec cut proposal, accepted by the owner). Its stop reason number, if it had one, stays reserved. The code
+is in the history before that commit.

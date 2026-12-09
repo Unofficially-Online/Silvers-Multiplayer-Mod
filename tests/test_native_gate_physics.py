@@ -26,9 +26,6 @@ MOCKS = '''
     if final==1 then finals[#finals+1]=kind end
     if i<2 then return 'index='..i..' tick='..state.issued..' kind='..kind end
   end
-  gate.body_order=function(mode) order[#order+1]='order:'..mode;return order_native or 1 end
-  gate.body_order_status=function() return 'mode=sort installed=1 stage=armed' end
-  gate.body_order_row=function(i,final) if i<1 then return 'index='..i..' tick=1 mode=sort pos=0 order=0' end end
   gate.shape_order=function(mode) order[#order+1]='shape:'..tostring(mode);return shape_native or 1 end
   gate.shape_order_status=function() return 'installed=1 moves=0 stage=armed' end
   gate.shape_order_row=function(i) if i<1 then return 'index='..i..' tick=1 from=8 to=0 children=9' end end
@@ -51,27 +48,22 @@ class PhysicsProbeTests(unittest.TestCase):
           X4LAN_CONFIG.native_gate_created_identities=true
           X4LAN_CONFIG.native_gate_portable_created=true
           X4LAN_CONFIG.native_gate_physics_trace=40
-          X4LAN_CONFIG.native_gate_body_order='sort'
         ''')
         self.lua.execute(probe.SOURCE);self.lua.execute('update();update();update()')
         self.assertEqual(self.lua.globals().loads, 1)
-        self.assertEqual(list(self.lua.globals().order.values()), ['portable', 'trace:40', 'order:sort'])
+        self.assertEqual(list(self.lua.globals().order.values()), ['portable', 'trace:40'])
         self.lua.execute('state.boot_phase=3;state.issued=1;is_menu=false')
         self.lua.execute(probe.SOURCE);self.lua.execute('update();state.issued=2;update()')
         lines = list(self.lua.globals().logs.values())
         self.assertTrue(any('PHYSICS_TRACE_ARMED rows=40' in line for line in lines))
-        self.assertTrue(any('BODY_ORDER_ARMED mode=sort' in line for line in lines))
         for name in ('PHYSICS_STEP', 'PHYSICS_BODY', 'PHYSICS_CONTACT'):
             self.assertEqual(sum(f'NATIVE_GATE {name} index=' in line for line in lines), 2, name)  # drained once, cursor kept
-        self.assertEqual(sum('NATIVE_GATE BODY_ORDER_ROW index=0' in line for line in lines), 1)
         self.assertTrue(any('PHYSICS_TRACE tick=1 installed=1' in line for line in lines))
-        self.assertTrue(any('BODY_ORDER tick=2 mode=sort' in line for line in lines))
         self.assertFalse(any('ERROR' in line for line in lines))
         self.lua.execute("state.active=0;state.completed=2;setmetatable(state,{__index=function() return 0 end})")
         self.lua.execute('update()')
         lines = list(self.lua.globals().logs.values())
         self.assertTrue(any('PHYSICS_TRACE_STOP installed=1' in line for line in lines))
-        self.assertTrue(any('BODY_ORDER_STOP mode=sort' in line for line in lines))
         self.assertEqual(sorted(set(self.lua.globals().finals.values())), [0, 1, 2])  # the stop drain takes the last tick's rows
 
     def test_shape_order_arms_logs_rows_and_stops(self):
@@ -127,12 +119,6 @@ class PhysicsProbeTests(unittest.TestCase):
             ('X4LAN_CONFIG.native_gate_world_identities=true;X4LAN_CONFIG.native_gate_physics_trace=-1', 'physics trace refused'),
             ('X4LAN_CONFIG.native_gate_world_identities=true;X4LAN_CONFIG.native_gate_physics_trace=1.5', 'physics trace refused'),
             ('X4LAN_CONFIG.native_gate_world_identities=true;X4LAN_CONFIG.native_gate_physics_trace=40;trace_native=0', 'physics trace refused'),
-            ('X4LAN_CONFIG.native_gate_world_identities=true;X4LAN_CONFIG.native_gate_created_identities=true;'
-             "X4LAN_CONFIG.native_gate_body_order='sort'", 'body order refused'),
-            ('X4LAN_CONFIG.native_gate_world_identities=true;X4LAN_CONFIG.native_gate_created_identities=true;'
-             "X4LAN_CONFIG.native_gate_portable_created=true;X4LAN_CONFIG.native_gate_body_order='yes'", 'body order refused'),
-            ('X4LAN_CONFIG.native_gate_world_identities=true;X4LAN_CONFIG.native_gate_created_identities=true;'
-             "X4LAN_CONFIG.native_gate_portable_created=true;X4LAN_CONFIG.native_gate_body_order='sort';order_native=0", 'body order refused'),
             ("X4LAN_CONFIG.native_gate_shape_order='yes'", 'shape order refused'),
             ('X4LAN_CONFIG.native_gate_shape_order=true;shape_native=0', 'shape order refused'),
             ("X4LAN_CONFIG.native_gate_shape_order='WAIT'", 'shape order refused'),
@@ -199,16 +185,6 @@ class PhysicsOptionTests(unittest.TestCase):
                          ['native_gate_physics_trace needs native_gate_world_identities'])
         self.assertEqual(self.failures('X4LAN_CONFIG.native_gate_world_identities = true\nX4LAN_CONFIG.native_gate_physics_trace = 40\n',
                                        'physics_trace'), ['native_gate_physics_trace needs the snapshot boot'])
-
-    def test_body_order_modes_and_identities(self):
-        for value in ("'sort'", '"observe"', 'false', 'nil'):
-            self.assertEqual(self.failures(BASE+IDENTITIES+'X4LAN_CONFIG.native_gate_body_order = %s\n' % value, 'body_order'), [], value)
-        self.assertEqual(len(self.failures(BASE+IDENTITIES+"X4LAN_CONFIG.native_gate_body_order = 'on'\n", 'body_order')), 1)
-        self.assertEqual(len(self.failures(BASE+IDENTITIES+'X4LAN_CONFIG.native_gate_body_order = true\n', 'body_order')), 1)
-        partial = BASE+'X4LAN_CONFIG.native_gate_world_identities = true\nX4LAN_CONFIG.native_gate_created_identities = true\n'
-        self.assertEqual(len(self.failures(partial+"X4LAN_CONFIG.native_gate_body_order = 'sort'\n", 'body_order')), 1)
-        self.assertEqual(len(self.failures(IDENTITIES+"X4LAN_CONFIG.native_gate_body_order = 'sort'\n", 'body_order')), 1)
-
 
 if __name__ == '__main__':
     unittest.main()

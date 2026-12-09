@@ -43,84 +43,6 @@ static void test_rr_reset(int mode) {
     render_rng_failures = 0;
     test_rr_calls = test_rr_throw = test_rr_new_ids = test_rr_reseed = 0;
 }
-static void test_render_rng_camera(void) {
-    static unsigned char universe[0x400], camera[0x900], other[0x900];
-    uint64_t saved_issued = stats.issued;
-    DWORD saved_ui = ui_thread;
-    uint32_t mode = 0;
-    float fov = 1.25f, value;
-    *(unsigned char **)(X4P(CAMERA_UNIVERSE)) = universe;
-    *(unsigned char **)(universe + CAMERA_PLAYER) = camera;
-    memcpy(camera + CAMERA_FOV, &fov, 4);
-    memcpy(camera + CAMERA_MODE, &mode, 4);
-    stats.active = 0;
-    assert(!camera_perturb_apply(1) && !strcmp(camera_perturb_stage, "guard"));
-    stats.active = 1;
-    ui_thread = GetCurrentThreadId();
-    camera_perturb_verified = 0;
-    assert(!camera_perturb_apply(1) && !strcmp(camera_perturb_stage, "pins") &&
-           !camera_perturb_saved); /* not the X4 image */
-    camera_perturb_verified = 1;
-    camera_perturb_failures = 0;
-    assert(camera_perturb_apply(1));
-    memcpy(&value, camera + CAMERA_FOV, 4);
-    assert(value == 1.25f * 0.7f);
-    assert(camera_perturb_apply(2));
-    memcpy(&value, camera + CAMERA_FOV, 4);
-    assert(value == 1.25f * 0.4f);
-    assert(camera_perturb_apply(4));
-    memcpy(&value, camera + CAMERA_FOV, 4);
-    assert(value == 1.25f);
-    mode = 3;
-    memcpy(camera + CAMERA_MODE, &mode, 4); /* FOV not live: left alone, counted */
-    assert(camera_perturb_apply(5) && camera_perturb_skipped == 1 && !strcmp(camera_perturb_stage, "mode"));
-    mode = 4;
-    memcpy(camera + CAMERA_MODE, &mode, 4);
-    assert(camera_perturb_apply(6));
-    memcpy(&value, camera + CAMERA_FOV, 4);
-    assert(value == 1.25f * 0.4f && camera_perturb_calls == 4);
-    char status[384];
-    assert(camera_perturb_status(status, sizeof(status)) &&
-           strstr(status, "tick=6 calls=4 skipped=1 factor=0.40 original=1.250000"));
-    /* Another writer: fail closed, and never overwrite its value on restore. */
-    float foreign = 2.0f;
-    memcpy(camera + CAMERA_FOV, &foreign, 4);
-    assert(!camera_perturb_apply(7) && !strcmp(camera_perturb_stage, "fov_changed") &&
-           camera_perturb_failures == 1);
-    camera_perturb_restore();
-    memcpy(&value, camera + CAMERA_FOV, 4);
-    assert(!camera_perturb_restored && value == 2.0f);
-    memcpy(camera + CAMERA_FOV, &camera_perturb_written, 4);
-    *(unsigned char **)(universe + CAMERA_PLAYER) = other;
-    assert(!camera_perturb_apply(8) && !strcmp(camera_perturb_stage, "camera_replaced"));
-    camera_perturb_restore();
-    assert(!camera_perturb_restored && !strcmp(camera_perturb_stage, "restore_camera"));
-    *(unsigned char **)(universe + CAMERA_PLAYER) = camera;
-    camera_perturb_restore();
-    memcpy(&value, camera + CAMERA_FOV, 4);
-    assert(camera_perturb_restored && value == 1.25f);
-    camera_perturb_restore();
-    assert(camera_perturb_restored); /* idempotent */
-    /* Worst-width status. */
-    camera_perturb_tick = camera_perturb_calls = camera_perturb_skipped = camera_perturb_failures =
-            UINT64_MAX;
-    float huge = -3.4e38f;
-    memcpy(&camera_perturb_original, &huge, 4);
-    memcpy(&camera_perturb_written, &huge, 4);
-    camera_perturb_stage = "restore_foreign";
-    int n = camera_perturb_status(status, sizeof(status));
-    assert(n > 0 && n < (int)sizeof(status));
-    camera_perturb_verified = camera_perturb_saved = camera_perturb_restored = 0;
-    camera_perturb_camera = NULL;
-    camera_perturb_original = camera_perturb_written = 0;
-    camera_perturb_tick = camera_perturb_calls = camera_perturb_skipped = camera_perturb_failures = 0;
-    camera_perturb_stage = "idle";
-    *(unsigned char **)(X4P(CAMERA_UNIVERSE)) = NULL;
-    stats.active = 0;
-    stats.issued = saved_issued;
-    ui_thread = saved_ui;
-    printf("camera FOV perturbation apply/skip/fail-closed/restore tests PASS\n");
-}
 static void test_render_rng(void) {
     uint64_t saved_issued = stats.issued;
     DWORD saved_ui = ui_thread;
@@ -273,7 +195,6 @@ static void test_render_rng(void) {
     stats.issued = saved_issued;
     ui_thread = saved_ui;
     printf("render RNG split step model/swap/exception/observe/CAS/foreign-patch/status tests PASS\n");
-    test_render_rng_camera();
 }
 static void test_render_rng_native_image(const char *path) {
     FILE *file = fopen(path, "rb");
@@ -332,19 +253,7 @@ static void test_render_rng_native_image(const char *path) {
     assert(!memcmp(X4P(0xef4614), "\xff\x15", 2) && !memcmp(X4P(0xef4681), "\x48\x8b\x3d", 3));
     memcpy(&rel, X4P(0xef4684), 4);
     assert(X4REL(0xef4688, rel) == TABLE_RVA);
-    camera_perturb_verified = 0;
-    assert(camera_perturb_pins());
-    memcpy(&rel, X4P(0x2a8518), 4);
-    assert(X4REL(0x2a851c, rel) == CAMERA_UNIVERSE);
-    assert(!memcmp(X4P(0x2a852c), "\x48\x8b\x9b\xd0\x03\x00\x00", 7) &&
-           !memcmp(X4P(0x2a855f), "\x8b\x83\x68\x08\x00\x00", 6) &&
-           !memcmp(X4P(0x2a85a4), "\xf3\x0f\x11\x8b\x5c\x08\x00\x00", 8));
-    X4P(0x2a85a8)[0] ^= 1;
-    camera_perturb_verified = 0;
-    assert(!camera_perturb_pins());
-    X4P(0x2a85a8)[0] ^= 1;
-    camera_perturb_verified = 0;
     assert(VirtualFree(image, 0, MEM_RELEASE));
     image = prior;
-    puts("render RNG split and camera perturbation native pins, entries, step constants and tamper refusals verified");
+    puts("render RNG split native pins, entries, step constants and tamper refusals verified");
 }

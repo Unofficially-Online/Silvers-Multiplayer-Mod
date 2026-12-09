@@ -44,6585 +44,6284 @@ static __attribute__((noinline)) void test_status_dump_one_12(void) {
     TEST_STATUS_DUMP("attention_all_status", attention_all_status(o, c));
 }
 static __attribute__((noinline)) void test_status_dump_one_13(void) {
-    TEST_STATUS_DUMP("camfol_status", camfol_status(o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_14(void) {
-    TEST_STATUS_DUMP("camoff_status", camoff_status(o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_15(void) {
-    TEST_STATUS_DUMP("camera_perturb_status", camera_perturb_status(o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_16(void) {
     TEST_STATUS_DUMP("cr_status", cr_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_17(void) {
+static __attribute__((noinline)) void test_status_dump_one_14(void) {
     TEST_STATUS_DUMP("fsc_status", fsc_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_18(void) {
+static __attribute__((noinline)) void test_status_dump_one_15(void) {
     TEST_STATUS_DUMP("hyb_status", hyb_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_19(void) {
+static __attribute__((noinline)) void test_status_dump_one_16(void) {
     TEST_STATUS_DUMP("qc_status", qc_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_20(void) {
+static __attribute__((noinline)) void test_status_dump_one_17(void) {
     TEST_STATUS_DUMP("rc_effect_row((uint64_t)0)", rc_effect_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_21(void) {
+static __attribute__((noinline)) void test_status_dump_one_18(void) {
     TEST_STATUS_DUMP("rc_effect_row((uint64_t)1)", rc_effect_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_22(void) {
+static __attribute__((noinline)) void test_status_dump_one_19(void) {
     TEST_STATUS_DUMP("rc_effect_row((uint64_t)2)", rc_effect_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_23(void) {
+static __attribute__((noinline)) void test_status_dump_one_20(void) {
     TEST_STATUS_DUMP("rc_effect_row((uint64_t)7)", rc_effect_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_24(void) {
+static __attribute__((noinline)) void test_status_dump_one_21(void) {
     TEST_STATUS_DUMP("rc_effect_row((uint64_t)~0ull)", rc_effect_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_25(void) {
+static __attribute__((noinline)) void test_status_dump_one_22(void) {
     TEST_STATUS_DUMP("rc_hw_row((uint64_t)0)", rc_hw_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_26(void) {
+static __attribute__((noinline)) void test_status_dump_one_23(void) {
     TEST_STATUS_DUMP("rc_hw_row((uint64_t)1)", rc_hw_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_27(void) {
+static __attribute__((noinline)) void test_status_dump_one_24(void) {
     TEST_STATUS_DUMP("rc_hw_row((uint64_t)2)", rc_hw_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_28(void) {
+static __attribute__((noinline)) void test_status_dump_one_25(void) {
     TEST_STATUS_DUMP("rc_hw_row((uint64_t)7)", rc_hw_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_29(void) {
+static __attribute__((noinline)) void test_status_dump_one_26(void) {
     TEST_STATUS_DUMP("rc_hw_row((uint64_t)~0ull)", rc_hw_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_30(void) {
+static __attribute__((noinline)) void test_status_dump_one_27(void) {
     TEST_STATUS_DUMP("rc_pick_row((uint64_t)0)", rc_pick_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_31(void) {
+static __attribute__((noinline)) void test_status_dump_one_28(void) {
     TEST_STATUS_DUMP("rc_pick_row((uint64_t)1)", rc_pick_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_32(void) {
+static __attribute__((noinline)) void test_status_dump_one_29(void) {
     TEST_STATUS_DUMP("rc_pick_row((uint64_t)2)", rc_pick_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_33(void) {
+static __attribute__((noinline)) void test_status_dump_one_30(void) {
     TEST_STATUS_DUMP("rc_pick_row((uint64_t)7)", rc_pick_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_34(void) {
+static __attribute__((noinline)) void test_status_dump_one_31(void) {
     TEST_STATUS_DUMP("rc_pick_row((uint64_t)~0ull)", rc_pick_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_35(void) {
+static __attribute__((noinline)) void test_status_dump_one_32(void) {
     TEST_STATUS_DUMP("rc_status", rc_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_36(void) {
+static __attribute__((noinline)) void test_status_dump_one_33(void) {
     TEST_STATUS_DUMP("sbody_status", sbody_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_37(void) {
+static __attribute__((noinline)) void test_status_dump_one_34(void) {
     TEST_STATUS_DUMP("tp_status", ((void)tp_status(o, c), 0));
 }
-static __attribute__((noinline)) void test_status_dump_one_38(void) {
+static __attribute__((noinline)) void test_status_dump_one_35(void) {
     TEST_STATUS_DUMP("vcam_status", vcam_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_39(void) {
+static __attribute__((noinline)) void test_status_dump_one_36(void) {
     TEST_STATUS_DUMP("vev_status", vev_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_40(void) {
+static __attribute__((noinline)) void test_status_dump_one_37(void) {
     TEST_STATUS_DUMP("view_row((uint64_t)0)", view_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_41(void) {
+static __attribute__((noinline)) void test_status_dump_one_38(void) {
     TEST_STATUS_DUMP("view_row((uint64_t)1)", view_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_42(void) {
+static __attribute__((noinline)) void test_status_dump_one_39(void) {
     TEST_STATUS_DUMP("view_row((uint64_t)2)", view_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_43(void) {
+static __attribute__((noinline)) void test_status_dump_one_40(void) {
     TEST_STATUS_DUMP("view_row((uint64_t)7)", view_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_44(void) {
+static __attribute__((noinline)) void test_status_dump_one_41(void) {
     TEST_STATUS_DUMP("view_row((uint64_t)~0ull)", view_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_45(void) {
+static __attribute__((noinline)) void test_status_dump_one_42(void) {
     TEST_STATUS_DUMP("view_status", view_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_46(void) {
+static __attribute__((noinline)) void test_status_dump_one_43(void) {
     TEST_STATUS_DUMP("vsc_ask_text", vsc_ask_text(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_47(void) {
+static __attribute__((noinline)) void test_status_dump_one_44(void) {
     TEST_STATUS_DUMP("glocal_status", glocal_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_48(void) {
+static __attribute__((noinline)) void test_status_dump_one_45(void) {
     TEST_STATUS_DUMP("ma_row((uint64_t)0)", ma_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_49(void) {
+static __attribute__((noinline)) void test_status_dump_one_46(void) {
     TEST_STATUS_DUMP("ma_row((uint64_t)1)", ma_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_50(void) {
+static __attribute__((noinline)) void test_status_dump_one_47(void) {
     TEST_STATUS_DUMP("ma_row((uint64_t)2)", ma_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_51(void) {
+static __attribute__((noinline)) void test_status_dump_one_48(void) {
     TEST_STATUS_DUMP("ma_row((uint64_t)7)", ma_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_52(void) {
+static __attribute__((noinline)) void test_status_dump_one_49(void) {
     TEST_STATUS_DUMP("ma_row((uint64_t)~0ull)", ma_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_53(void) {
+static __attribute__((noinline)) void test_status_dump_one_50(void) {
     TEST_STATUS_DUMP("ma_status", ma_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_54(void) {
+static __attribute__((noinline)) void test_status_dump_one_51(void) {
     TEST_STATUS_DUMP("registry_creation_status", registry_creation_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_55(void) {
+static __attribute__((noinline)) void test_status_dump_one_52(void) {
     TEST_STATUS_DUMP("registry_creation_identity_format((unsigned)0 (unsigned)0)",
                      registry_creation_identity_format((unsigned)0, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_56(void) {
+static __attribute__((noinline)) void test_status_dump_one_53(void) {
     TEST_STATUS_DUMP("registry_creation_identity_format((unsigned)1 (unsigned)0)",
                      registry_creation_identity_format((unsigned)1, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_57(void) {
+static __attribute__((noinline)) void test_status_dump_one_54(void) {
     TEST_STATUS_DUMP("registry_creation_identity_format((unsigned)0 (unsigned)1)",
                      registry_creation_identity_format((unsigned)0, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_58(void) {
+static __attribute__((noinline)) void test_status_dump_one_55(void) {
     TEST_STATUS_DUMP("registry_creation_identity_format((unsigned)2 (unsigned)1)",
                      registry_creation_identity_format((unsigned)2, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_59(void) {
+static __attribute__((noinline)) void test_status_dump_one_56(void) {
     TEST_STATUS_DUMP("registry_creation_identity_format((unsigned)~0ull (unsigned)~0ull)",
                      registry_creation_identity_format((unsigned)~0ull, (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_60(void) {
+static __attribute__((noinline)) void test_status_dump_one_57(void) {
     TEST_STATUS_DUMP("registry_creation_operation_format((unsigned)0)",
                      registry_creation_operation_format((unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_61(void) {
+static __attribute__((noinline)) void test_status_dump_one_58(void) {
     TEST_STATUS_DUMP("registry_creation_operation_format((unsigned)1)",
                      registry_creation_operation_format((unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_62(void) {
+static __attribute__((noinline)) void test_status_dump_one_59(void) {
     TEST_STATUS_DUMP("registry_creation_operation_format((unsigned)2)",
                      registry_creation_operation_format((unsigned)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_63(void) {
+static __attribute__((noinline)) void test_status_dump_one_60(void) {
     TEST_STATUS_DUMP("registry_creation_operation_format((unsigned)7)",
                      registry_creation_operation_format((unsigned)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_64(void) {
+static __attribute__((noinline)) void test_status_dump_one_61(void) {
     TEST_STATUS_DUMP("registry_creation_operation_format((unsigned)~0ull)",
                      registry_creation_operation_format((unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_65(void) {
+static __attribute__((noinline)) void test_status_dump_one_62(void) {
     TEST_STATUS_DUMP("registry_md_format((unsigned)0)", registry_md_format((unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_66(void) {
+static __attribute__((noinline)) void test_status_dump_one_63(void) {
     TEST_STATUS_DUMP("registry_md_format((unsigned)1)", registry_md_format((unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_67(void) {
+static __attribute__((noinline)) void test_status_dump_one_64(void) {
     TEST_STATUS_DUMP("registry_md_format((unsigned)2)", registry_md_format((unsigned)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_68(void) {
+static __attribute__((noinline)) void test_status_dump_one_65(void) {
     TEST_STATUS_DUMP("registry_md_format((unsigned)7)", registry_md_format((unsigned)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_69(void) {
+static __attribute__((noinline)) void test_status_dump_one_66(void) {
     TEST_STATUS_DUMP("registry_md_format((unsigned)~0ull)", registry_md_format((unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_70(void) {
+static __attribute__((noinline)) void test_status_dump_one_67(void) {
     TEST_STATUS_DUMP("registry_update_format((unsigned)0)", registry_update_format((unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_71(void) {
+static __attribute__((noinline)) void test_status_dump_one_68(void) {
     TEST_STATUS_DUMP("registry_update_format((unsigned)1)", registry_update_format((unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_72(void) {
+static __attribute__((noinline)) void test_status_dump_one_69(void) {
     TEST_STATUS_DUMP("registry_update_format((unsigned)2)", registry_update_format((unsigned)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_73(void) {
+static __attribute__((noinline)) void test_status_dump_one_70(void) {
     TEST_STATUS_DUMP("registry_update_format((unsigned)7)", registry_update_format((unsigned)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_74(void) {
+static __attribute__((noinline)) void test_status_dump_one_71(void) {
     TEST_STATUS_DUMP("registry_update_format((unsigned)~0ull)", registry_update_format((unsigned)~0ull, o,
                      c));
 }
-static __attribute__((noinline)) void test_status_dump_one_75(void) {
+static __attribute__((noinline)) void test_status_dump_one_72(void) {
     TEST_STATUS_DUMP("registry_origin_format((unsigned)0)", registry_origin_format((unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_76(void) {
+static __attribute__((noinline)) void test_status_dump_one_73(void) {
     TEST_STATUS_DUMP("registry_origin_format((unsigned)1)", registry_origin_format((unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_77(void) {
+static __attribute__((noinline)) void test_status_dump_one_74(void) {
     TEST_STATUS_DUMP("registry_origin_format((unsigned)2)", registry_origin_format((unsigned)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_78(void) {
+static __attribute__((noinline)) void test_status_dump_one_75(void) {
     TEST_STATUS_DUMP("registry_origin_format((unsigned)7)", registry_origin_format((unsigned)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_79(void) {
+static __attribute__((noinline)) void test_status_dump_one_76(void) {
     TEST_STATUS_DUMP("registry_origin_format((unsigned)~0ull)", registry_origin_format((unsigned)~0ull, o,
                      c));
 }
-static __attribute__((noinline)) void test_status_dump_one_80(void) {
+static __attribute__((noinline)) void test_status_dump_one_77(void) {
     TEST_STATUS_DUMP("registry_origin_identity_format((unsigned)0)",
                      registry_origin_identity_format((unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_81(void) {
+static __attribute__((noinline)) void test_status_dump_one_78(void) {
     TEST_STATUS_DUMP("registry_origin_identity_format((unsigned)1)",
                      registry_origin_identity_format((unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_82(void) {
+static __attribute__((noinline)) void test_status_dump_one_79(void) {
     TEST_STATUS_DUMP("registry_origin_identity_format((unsigned)2)",
                      registry_origin_identity_format((unsigned)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_83(void) {
+static __attribute__((noinline)) void test_status_dump_one_80(void) {
     TEST_STATUS_DUMP("registry_origin_identity_format((unsigned)7)",
                      registry_origin_identity_format((unsigned)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_84(void) {
+static __attribute__((noinline)) void test_status_dump_one_81(void) {
     TEST_STATUS_DUMP("registry_origin_identity_format((unsigned)~0ull)",
                      registry_origin_identity_format((unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_85(void) {
+static __attribute__((noinline)) void test_status_dump_one_82(void) {
     TEST_STATUS_DUMP("rid_remove_row((uint64_t)0)", rid_remove_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_86(void) {
+static __attribute__((noinline)) void test_status_dump_one_83(void) {
     TEST_STATUS_DUMP("rid_remove_row((uint64_t)1)", rid_remove_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_87(void) {
+static __attribute__((noinline)) void test_status_dump_one_84(void) {
     TEST_STATUS_DUMP("rid_remove_row((uint64_t)2)", rid_remove_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_88(void) {
+static __attribute__((noinline)) void test_status_dump_one_85(void) {
     TEST_STATUS_DUMP("rid_remove_row((uint64_t)7)", rid_remove_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_89(void) {
+static __attribute__((noinline)) void test_status_dump_one_86(void) {
     TEST_STATUS_DUMP("rid_remove_row((uint64_t)~0ull)", rid_remove_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_90(void) {
+static __attribute__((noinline)) void test_status_dump_one_87(void) {
     TEST_STATUS_DUMP("rid_row((uint64_t)0)", rid_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_91(void) {
+static __attribute__((noinline)) void test_status_dump_one_88(void) {
     TEST_STATUS_DUMP("rid_row((uint64_t)1)", rid_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_92(void) {
+static __attribute__((noinline)) void test_status_dump_one_89(void) {
     TEST_STATUS_DUMP("rid_row((uint64_t)2)", rid_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_93(void) {
+static __attribute__((noinline)) void test_status_dump_one_90(void) {
     TEST_STATUS_DUMP("rid_row((uint64_t)7)", rid_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_94(void) {
+static __attribute__((noinline)) void test_status_dump_one_91(void) {
     TEST_STATUS_DUMP("rid_row((uint64_t)~0ull)", rid_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_95(void) {
+static __attribute__((noinline)) void test_status_dump_one_92(void) {
     TEST_STATUS_DUMP("rid_status", rid_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_96(void) {
+static __attribute__((noinline)) void test_status_dump_one_93(void) {
     TEST_STATUS_DUMP("rid_map_row", rid_map_row(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_97(void) {
+static __attribute__((noinline)) void test_status_dump_one_94(void) {
     TEST_STATUS_DUMP("rid_caller_row((unsigned)0)", rid_caller_row((unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_98(void) {
+static __attribute__((noinline)) void test_status_dump_one_95(void) {
     TEST_STATUS_DUMP("rid_caller_row((unsigned)1)", rid_caller_row((unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_99(void) {
+static __attribute__((noinline)) void test_status_dump_one_96(void) {
     TEST_STATUS_DUMP("rid_caller_row((unsigned)2)", rid_caller_row((unsigned)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_100(void) {
+static __attribute__((noinline)) void test_status_dump_one_97(void) {
     TEST_STATUS_DUMP("rid_caller_row((unsigned)7)", rid_caller_row((unsigned)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_101(void) {
+static __attribute__((noinline)) void test_status_dump_one_98(void) {
     TEST_STATUS_DUMP("rid_caller_row((unsigned)~0ull)", rid_caller_row((unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_102(void) {
+static __attribute__((noinline)) void test_status_dump_one_99(void) {
     TEST_STATUS_DUMP("created_status", created_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_103(void) {
+static __attribute__((noinline)) void test_status_dump_one_100(void) {
     TEST_STATUS_DUMP("created_row_text((uint64_t)0)", created_row_text((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_104(void) {
+static __attribute__((noinline)) void test_status_dump_one_101(void) {
     TEST_STATUS_DUMP("created_row_text((uint64_t)1)", created_row_text((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_105(void) {
+static __attribute__((noinline)) void test_status_dump_one_102(void) {
     TEST_STATUS_DUMP("created_row_text((uint64_t)2)", created_row_text((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_106(void) {
+static __attribute__((noinline)) void test_status_dump_one_103(void) {
     TEST_STATUS_DUMP("created_row_text((uint64_t)7)", created_row_text((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_107(void) {
+static __attribute__((noinline)) void test_status_dump_one_104(void) {
     TEST_STATUS_DUMP("created_row_text((uint64_t)~0ull)", created_row_text((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_108(void) {
+static __attribute__((noinline)) void test_status_dump_one_105(void) {
     TEST_STATUS_DUMP("dks_status", dks_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_109(void) {
+static __attribute__((noinline)) void test_status_dump_one_106(void) {
     TEST_STATUS_DUMP("flight_fault_row((uint64_t)0)", flight_fault_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_110(void) {
+static __attribute__((noinline)) void test_status_dump_one_107(void) {
     TEST_STATUS_DUMP("flight_fault_row((uint64_t)1)", flight_fault_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_111(void) {
+static __attribute__((noinline)) void test_status_dump_one_108(void) {
     TEST_STATUS_DUMP("flight_fault_row((uint64_t)2)", flight_fault_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_112(void) {
+static __attribute__((noinline)) void test_status_dump_one_109(void) {
     TEST_STATUS_DUMP("flight_fault_row((uint64_t)7)", flight_fault_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_113(void) {
+static __attribute__((noinline)) void test_status_dump_one_110(void) {
     TEST_STATUS_DUMP("flight_fault_row((uint64_t)~0ull)", flight_fault_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_114(void) {
+static __attribute__((noinline)) void test_status_dump_one_111(void) {
     TEST_STATUS_DUMP("flight_fault_status", flight_fault_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_115(void) {
+static __attribute__((noinline)) void test_status_dump_one_112(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("nsolv_ship_row((uint64_t)0 (int)0) zero", nsolv_ship_row(test_status_dump_record(),
                      (uint64_t)0, (int)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_116(void) {
+static __attribute__((noinline)) void test_status_dump_one_113(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("nsolv_ship_row((uint64_t)1 (int)0) zero", nsolv_ship_row(test_status_dump_record(),
                      (uint64_t)1, (int)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_117(void) {
+static __attribute__((noinline)) void test_status_dump_one_114(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("nsolv_ship_row((uint64_t)0 (int)1) zero", nsolv_ship_row(test_status_dump_record(),
                      (uint64_t)0, (int)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_118(void) {
+static __attribute__((noinline)) void test_status_dump_one_115(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("nsolv_ship_row((uint64_t)2 (int)1) zero", nsolv_ship_row(test_status_dump_record(),
                      (uint64_t)2, (int)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_119(void) {
+static __attribute__((noinline)) void test_status_dump_one_116(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("nsolv_ship_row((uint64_t)~0ull (int)~0ull) zero",
                      nsolv_ship_row(test_status_dump_record(), (uint64_t)~0ull, (int)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_120(void) {
+static __attribute__((noinline)) void test_status_dump_one_117(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("nsolv_ship_row((uint64_t)0 (int)0) pattern", nsolv_ship_row(test_status_dump_record(),
                      (uint64_t)0, (int)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_121(void) {
+static __attribute__((noinline)) void test_status_dump_one_118(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("nsolv_ship_row((uint64_t)1 (int)0) pattern", nsolv_ship_row(test_status_dump_record(),
                      (uint64_t)1, (int)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_122(void) {
+static __attribute__((noinline)) void test_status_dump_one_119(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("nsolv_ship_row((uint64_t)0 (int)1) pattern", nsolv_ship_row(test_status_dump_record(),
                      (uint64_t)0, (int)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_123(void) {
+static __attribute__((noinline)) void test_status_dump_one_120(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("nsolv_ship_row((uint64_t)2 (int)1) pattern", nsolv_ship_row(test_status_dump_record(),
                      (uint64_t)2, (int)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_124(void) {
+static __attribute__((noinline)) void test_status_dump_one_121(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("nsolv_ship_row((uint64_t)~0ull (int)~0ull) pattern",
                      nsolv_ship_row(test_status_dump_record(), (uint64_t)~0ull, (int)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_125(void) {
+static __attribute__((noinline)) void test_status_dump_one_122(void) {
     TEST_STATUS_DUMP("nsolv_frame((uint64_t)0)", nsolv_frame((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_126(void) {
+static __attribute__((noinline)) void test_status_dump_one_123(void) {
     TEST_STATUS_DUMP("nsolv_frame((uint64_t)1)", nsolv_frame((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_127(void) {
+static __attribute__((noinline)) void test_status_dump_one_124(void) {
     TEST_STATUS_DUMP("nsolv_frame((uint64_t)2)", nsolv_frame((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_128(void) {
+static __attribute__((noinline)) void test_status_dump_one_125(void) {
     TEST_STATUS_DUMP("nsolv_frame((uint64_t)7)", nsolv_frame((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_129(void) {
+static __attribute__((noinline)) void test_status_dump_one_126(void) {
     TEST_STATUS_DUMP("nsolv_frame((uint64_t)~0ull)", nsolv_frame((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_130(void) {
+static __attribute__((noinline)) void test_status_dump_one_127(void) {
     TEST_STATUS_DUMP("nsolv_status", nsolv_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_131(void) {
+static __attribute__((noinline)) void test_status_dump_one_128(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("osolv_pair(distinct) zero", osolv_pair(o, c, "text1", (int)3, 6.25, 7.5));
 }
-static __attribute__((noinline)) void test_status_dump_one_132(void) {
+static __attribute__((noinline)) void test_status_dump_one_129(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("osolv_pair(zeros) zero", osolv_pair(o, c, "text1", (int)0, 1.25, 1.25));
 }
-static __attribute__((noinline)) void test_status_dump_one_133(void) {
+static __attribute__((noinline)) void test_status_dump_one_130(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("osolv_pair(distinct) pattern", osolv_pair(o, c, "text1", (int)3, 6.25, 7.5));
 }
-static __attribute__((noinline)) void test_status_dump_one_134(void) {
+static __attribute__((noinline)) void test_status_dump_one_131(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("osolv_pair(zeros) pattern", osolv_pair(o, c, "text1", (int)0, 1.25, 1.25));
 }
-static __attribute__((noinline)) void test_status_dump_one_135(void) {
+static __attribute__((noinline)) void test_status_dump_one_132(void) {
     TEST_STATUS_DUMP("osolv_frame((uint64_t)0)", osolv_frame((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_136(void) {
+static __attribute__((noinline)) void test_status_dump_one_133(void) {
     TEST_STATUS_DUMP("osolv_frame((uint64_t)1)", osolv_frame((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_137(void) {
+static __attribute__((noinline)) void test_status_dump_one_134(void) {
     TEST_STATUS_DUMP("osolv_frame((uint64_t)2)", osolv_frame((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_138(void) {
+static __attribute__((noinline)) void test_status_dump_one_135(void) {
     TEST_STATUS_DUMP("osolv_frame((uint64_t)7)", osolv_frame((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_139(void) {
+static __attribute__((noinline)) void test_status_dump_one_136(void) {
     TEST_STATUS_DUMP("osolv_frame((uint64_t)~0ull)", osolv_frame((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_140(void) {
+static __attribute__((noinline)) void test_status_dump_one_137(void) {
     TEST_STATUS_DUMP("osolv_delta_text((uint64_t)0)", osolv_delta_text((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_141(void) {
+static __attribute__((noinline)) void test_status_dump_one_138(void) {
     TEST_STATUS_DUMP("osolv_delta_text((uint64_t)1)", osolv_delta_text((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_142(void) {
+static __attribute__((noinline)) void test_status_dump_one_139(void) {
     TEST_STATUS_DUMP("osolv_delta_text((uint64_t)2)", osolv_delta_text((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_143(void) {
+static __attribute__((noinline)) void test_status_dump_one_140(void) {
     TEST_STATUS_DUMP("osolv_delta_text((uint64_t)7)", osolv_delta_text((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_144(void) {
+static __attribute__((noinline)) void test_status_dump_one_141(void) {
     TEST_STATUS_DUMP("osolv_delta_text((uint64_t)~0ull)", osolv_delta_text((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_145(void) {
+static __attribute__((noinline)) void test_status_dump_one_142(void) {
     TEST_STATUS_DUMP("osolv_dump_text((unsigned)0)", osolv_dump_text((unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_146(void) {
+static __attribute__((noinline)) void test_status_dump_one_143(void) {
     TEST_STATUS_DUMP("osolv_dump_text((unsigned)1)", osolv_dump_text((unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_147(void) {
+static __attribute__((noinline)) void test_status_dump_one_144(void) {
     TEST_STATUS_DUMP("osolv_dump_text((unsigned)2)", osolv_dump_text((unsigned)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_148(void) {
+static __attribute__((noinline)) void test_status_dump_one_145(void) {
     TEST_STATUS_DUMP("osolv_dump_text((unsigned)7)", osolv_dump_text((unsigned)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_149(void) {
+static __attribute__((noinline)) void test_status_dump_one_146(void) {
     TEST_STATUS_DUMP("osolv_dump_text((unsigned)~0ull)", osolv_dump_text((unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_150(void) {
+static __attribute__((noinline)) void test_status_dump_one_147(void) {
     TEST_STATUS_DUMP("osolv_status", osolv_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_151(void) {
+static __attribute__((noinline)) void test_status_dump_one_148(void) {
     TEST_STATUS_DUMP("spo_status", spo_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_152(void) {
+static __attribute__((noinline)) void test_status_dump_one_149(void) {
     TEST_STATUS_DUMP("sinit_status", sinit_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_153(void) {
+static __attribute__((noinline)) void test_status_dump_one_150(void) {
     TEST_STATUS_DUMP("sinit_site_text((unsigned)0)", sinit_site_text((unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_154(void) {
+static __attribute__((noinline)) void test_status_dump_one_151(void) {
     TEST_STATUS_DUMP("sinit_site_text((unsigned)1)", sinit_site_text((unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_155(void) {
+static __attribute__((noinline)) void test_status_dump_one_152(void) {
     TEST_STATUS_DUMP("sinit_site_text((unsigned)2)", sinit_site_text((unsigned)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_156(void) {
+static __attribute__((noinline)) void test_status_dump_one_153(void) {
     TEST_STATUS_DUMP("sinit_site_text((unsigned)7)", sinit_site_text((unsigned)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_157(void) {
+static __attribute__((noinline)) void test_status_dump_one_154(void) {
     TEST_STATUS_DUMP("sinit_site_text((unsigned)~0ull)", sinit_site_text((unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_158(void) {
+static __attribute__((noinline)) void test_status_dump_one_155(void) {
     TEST_STATUS_DUMP("sinit_row_text((unsigned)0)", sinit_row_text((unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_159(void) {
+static __attribute__((noinline)) void test_status_dump_one_156(void) {
     TEST_STATUS_DUMP("sinit_row_text((unsigned)1)", sinit_row_text((unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_160(void) {
+static __attribute__((noinline)) void test_status_dump_one_157(void) {
     TEST_STATUS_DUMP("sinit_row_text((unsigned)2)", sinit_row_text((unsigned)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_161(void) {
+static __attribute__((noinline)) void test_status_dump_one_158(void) {
     TEST_STATUS_DUMP("sinit_row_text((unsigned)7)", sinit_row_text((unsigned)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_162(void) {
+static __attribute__((noinline)) void test_status_dump_one_159(void) {
     TEST_STATUS_DUMP("sinit_row_text((unsigned)~0ull)", sinit_row_text((unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_163(void) {
+static __attribute__((noinline)) void test_status_dump_one_160(void) {
     TEST_STATUS_DUMP("scw_status", scw_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_164(void) {
+static __attribute__((noinline)) void test_status_dump_one_161(void) {
     TEST_STATUS_DUMP("pdec_status", pdec_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_165(void) {
+static __attribute__((noinline)) void test_status_dump_one_162(void) {
     TEST_STATUS_DUMP("xrcp_status", xrcp_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_166(void) {
+static __attribute__((noinline)) void test_status_dump_one_163(void) {
     TEST_STATUS_DUMP("fa_status", fa_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_167(void) {
+static __attribute__((noinline)) void test_status_dump_one_164(void) {
     TEST_STATUS_DUMP("fa_row((uint64_t)0)", fa_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_168(void) {
+static __attribute__((noinline)) void test_status_dump_one_165(void) {
     TEST_STATUS_DUMP("fa_row((uint64_t)1)", fa_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_169(void) {
+static __attribute__((noinline)) void test_status_dump_one_166(void) {
     TEST_STATUS_DUMP("fa_row((uint64_t)2)", fa_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_170(void) {
+static __attribute__((noinline)) void test_status_dump_one_167(void) {
     TEST_STATUS_DUMP("fa_row((uint64_t)7)", fa_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_171(void) {
+static __attribute__((noinline)) void test_status_dump_one_168(void) {
     TEST_STATUS_DUMP("fa_row((uint64_t)~0ull)", fa_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_172(void) {
+static __attribute__((noinline)) void test_status_dump_one_169(void) {
     TEST_STATUS_DUMP("fpenv_status", fpenv_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_173(void) {
+static __attribute__((noinline)) void test_status_dump_one_170(void) {
     TEST_STATUS_DUMP("fr_status", fr_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_174(void) {
+static __attribute__((noinline)) void test_status_dump_one_171(void) {
     TEST_STATUS_DUMP("fr_row((uint64_t)0)", fr_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_175(void) {
+static __attribute__((noinline)) void test_status_dump_one_172(void) {
     TEST_STATUS_DUMP("fr_row((uint64_t)1)", fr_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_176(void) {
+static __attribute__((noinline)) void test_status_dump_one_173(void) {
     TEST_STATUS_DUMP("fr_row((uint64_t)2)", fr_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_177(void) {
+static __attribute__((noinline)) void test_status_dump_one_174(void) {
     TEST_STATUS_DUMP("fr_row((uint64_t)7)", fr_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_178(void) {
+static __attribute__((noinline)) void test_status_dump_one_175(void) {
     TEST_STATUS_DUMP("fr_row((uint64_t)~0ull)", fr_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_179(void) {
+static __attribute__((noinline)) void test_status_dump_one_176(void) {
     TEST_STATUS_DUMP("fr_status_win", fr_status_win(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_180(void) {
+static __attribute__((noinline)) void test_status_dump_one_177(void) {
     TEST_STATUS_DUMP("rotation_rejection_text((unsigned)0)", rotation_rejection_text((unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_181(void) {
+static __attribute__((noinline)) void test_status_dump_one_178(void) {
     TEST_STATUS_DUMP("rotation_rejection_text((unsigned)1)", rotation_rejection_text((unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_182(void) {
+static __attribute__((noinline)) void test_status_dump_one_179(void) {
     TEST_STATUS_DUMP("rotation_rejection_text((unsigned)2)", rotation_rejection_text((unsigned)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_183(void) {
+static __attribute__((noinline)) void test_status_dump_one_180(void) {
     TEST_STATUS_DUMP("rotation_rejection_text((unsigned)7)", rotation_rejection_text((unsigned)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_184(void) {
+static __attribute__((noinline)) void test_status_dump_one_181(void) {
     TEST_STATUS_DUMP("rotation_rejection_text((unsigned)~0ull)", rotation_rejection_text((unsigned)~0ull, o,
                      c));
 }
-static __attribute__((noinline)) void test_status_dump_one_185(void) {
+static __attribute__((noinline)) void test_status_dump_one_182(void) {
     TEST_STATUS_DUMP("pmath_status", pmath_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_186(void) {
+static __attribute__((noinline)) void test_status_dump_one_183(void) {
     TEST_STATUS_DUMP("gsw_status", gsw_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_187(void) {
+static __attribute__((noinline)) void test_status_dump_one_184(void) {
     TEST_STATUS_DUMP("hwp_status", hwp_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_188(void) {
+static __attribute__((noinline)) void test_status_dump_one_185(void) {
     TEST_STATUS_DUMP("nav_cadence_row((uint64_t)0)", nav_cadence_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_189(void) {
+static __attribute__((noinline)) void test_status_dump_one_186(void) {
     TEST_STATUS_DUMP("nav_cadence_row((uint64_t)1)", nav_cadence_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_190(void) {
+static __attribute__((noinline)) void test_status_dump_one_187(void) {
     TEST_STATUS_DUMP("nav_cadence_row((uint64_t)2)", nav_cadence_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_191(void) {
+static __attribute__((noinline)) void test_status_dump_one_188(void) {
     TEST_STATUS_DUMP("nav_cadence_row((uint64_t)7)", nav_cadence_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_192(void) {
+static __attribute__((noinline)) void test_status_dump_one_189(void) {
     TEST_STATUS_DUMP("nav_cadence_row((uint64_t)~0ull)", nav_cadence_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_193(void) {
+static __attribute__((noinline)) void test_status_dump_one_190(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("nav_cadence_counts_text zero", nav_cadence_counts_text(o, c,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_194(void) {
+static __attribute__((noinline)) void test_status_dump_one_191(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("nav_cadence_counts_text pattern", nav_cadence_counts_text(o, c,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_195(void) {
+static __attribute__((noinline)) void test_status_dump_one_192(void) {
     TEST_STATUS_DUMP("nav_cadence_status", nav_cadence_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_196(void) {
+static __attribute__((noinline)) void test_status_dump_one_193(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("nrw_row_kind(distinct) zero", nrw_row_kind(o, c, "text1", (uint64_t)3, (int)4,
                      (uintptr_t)5, test_status_dump_record(), (int)6, (int)7, "text1", "text1"));
 }
-static __attribute__((noinline)) void test_status_dump_one_197(void) {
+static __attribute__((noinline)) void test_status_dump_one_194(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("nrw_row_kind(zeros) zero", nrw_row_kind(o, c, "text1", (uint64_t)0, (int)0,
                      (uintptr_t)0, test_status_dump_record(), (int)0, (int)0, "text1", "text1"));
 }
-static __attribute__((noinline)) void test_status_dump_one_198(void) {
+static __attribute__((noinline)) void test_status_dump_one_195(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("nrw_row_kind(distinct) pattern", nrw_row_kind(o, c, "text1", (uint64_t)3, (int)4,
                      (uintptr_t)5, test_status_dump_record(), (int)6, (int)7, "text1", "text1"));
 }
-static __attribute__((noinline)) void test_status_dump_one_199(void) {
+static __attribute__((noinline)) void test_status_dump_one_196(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("nrw_row_kind(zeros) pattern", nrw_row_kind(o, c, "text1", (uint64_t)0, (int)0,
                      (uintptr_t)0, test_status_dump_record(), (int)0, (int)0, "text1", "text1"));
 }
-static __attribute__((noinline)) void test_status_dump_one_200(void) {
+static __attribute__((noinline)) void test_status_dump_one_197(void) {
     TEST_STATUS_DUMP("nlh_status", nlh_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_201(void) {
+static __attribute__((noinline)) void test_status_dump_one_198(void) {
     TEST_STATUS_DUMP("nmesh_row_text((uint64_t)0)", nmesh_row_text((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_202(void) {
+static __attribute__((noinline)) void test_status_dump_one_199(void) {
     TEST_STATUS_DUMP("nmesh_row_text((uint64_t)1)", nmesh_row_text((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_203(void) {
+static __attribute__((noinline)) void test_status_dump_one_200(void) {
     TEST_STATUS_DUMP("nmesh_row_text((uint64_t)2)", nmesh_row_text((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_204(void) {
+static __attribute__((noinline)) void test_status_dump_one_201(void) {
     TEST_STATUS_DUMP("nmesh_row_text((uint64_t)7)", nmesh_row_text((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_205(void) {
+static __attribute__((noinline)) void test_status_dump_one_202(void) {
     TEST_STATUS_DUMP("nmesh_row_text((uint64_t)~0ull)", nmesh_row_text((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_206(void) {
+static __attribute__((noinline)) void test_status_dump_one_203(void) {
     TEST_STATUS_DUMP("nmesh_status", nmesh_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_207(void) {
+static __attribute__((noinline)) void test_status_dump_one_204(void) {
     TEST_STATUS_DUMP("nmesh_req_row_text((uint64_t)0)", nmesh_req_row_text((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_208(void) {
+static __attribute__((noinline)) void test_status_dump_one_205(void) {
     TEST_STATUS_DUMP("nmesh_req_row_text((uint64_t)1)", nmesh_req_row_text((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_209(void) {
+static __attribute__((noinline)) void test_status_dump_one_206(void) {
     TEST_STATUS_DUMP("nmesh_req_row_text((uint64_t)2)", nmesh_req_row_text((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_210(void) {
+static __attribute__((noinline)) void test_status_dump_one_207(void) {
     TEST_STATUS_DUMP("nmesh_req_row_text((uint64_t)7)", nmesh_req_row_text((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_211(void) {
+static __attribute__((noinline)) void test_status_dump_one_208(void) {
     TEST_STATUS_DUMP("nmesh_req_row_text((uint64_t)~0ull)", nmesh_req_row_text((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_212(void) {
+static __attribute__((noinline)) void test_status_dump_one_209(void) {
     TEST_STATUS_DUMP("nmesh_geom_row_text((uint64_t)0)", nmesh_geom_row_text((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_213(void) {
+static __attribute__((noinline)) void test_status_dump_one_210(void) {
     TEST_STATUS_DUMP("nmesh_geom_row_text((uint64_t)1)", nmesh_geom_row_text((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_214(void) {
+static __attribute__((noinline)) void test_status_dump_one_211(void) {
     TEST_STATUS_DUMP("nmesh_geom_row_text((uint64_t)2)", nmesh_geom_row_text((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_215(void) {
+static __attribute__((noinline)) void test_status_dump_one_212(void) {
     TEST_STATUS_DUMP("nmesh_geom_row_text((uint64_t)7)", nmesh_geom_row_text((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_216(void) {
+static __attribute__((noinline)) void test_status_dump_one_213(void) {
     TEST_STATUS_DUMP("nmesh_geom_row_text((uint64_t)~0ull)", nmesh_geom_row_text((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_217(void) {
+static __attribute__((noinline)) void test_status_dump_one_214(void) {
     TEST_STATUS_DUMP("noct_row_text((uint64_t)0)", noct_row_text((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_218(void) {
+static __attribute__((noinline)) void test_status_dump_one_215(void) {
     TEST_STATUS_DUMP("noct_row_text((uint64_t)1)", noct_row_text((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_219(void) {
+static __attribute__((noinline)) void test_status_dump_one_216(void) {
     TEST_STATUS_DUMP("noct_row_text((uint64_t)2)", noct_row_text((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_220(void) {
+static __attribute__((noinline)) void test_status_dump_one_217(void) {
     TEST_STATUS_DUMP("noct_row_text((uint64_t)7)", noct_row_text((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_221(void) {
+static __attribute__((noinline)) void test_status_dump_one_218(void) {
     TEST_STATUS_DUMP("noct_row_text((uint64_t)~0ull)", noct_row_text((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_222(void) {
+static __attribute__((noinline)) void test_status_dump_one_219(void) {
     TEST_STATUS_DUMP("noct_look_text((uint64_t)0)", noct_look_text((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_223(void) {
+static __attribute__((noinline)) void test_status_dump_one_220(void) {
     TEST_STATUS_DUMP("noct_look_text((uint64_t)1)", noct_look_text((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_224(void) {
+static __attribute__((noinline)) void test_status_dump_one_221(void) {
     TEST_STATUS_DUMP("noct_look_text((uint64_t)2)", noct_look_text((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_225(void) {
+static __attribute__((noinline)) void test_status_dump_one_222(void) {
     TEST_STATUS_DUMP("noct_look_text((uint64_t)7)", noct_look_text((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_226(void) {
+static __attribute__((noinline)) void test_status_dump_one_223(void) {
     TEST_STATUS_DUMP("noct_look_text((uint64_t)~0ull)", noct_look_text((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_227(void) {
+static __attribute__((noinline)) void test_status_dump_one_224(void) {
     TEST_STATUS_DUMP("noct_status", noct_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_228(void) {
-    TEST_STATUS_DUMP("nos_row((uint64_t)0)", nos_row((uint64_t)0, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_229(void) {
-    TEST_STATUS_DUMP("nos_row((uint64_t)1)", nos_row((uint64_t)1, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_230(void) {
-    TEST_STATUS_DUMP("nos_row((uint64_t)2)", nos_row((uint64_t)2, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_231(void) {
-    TEST_STATUS_DUMP("nos_row((uint64_t)7)", nos_row((uint64_t)7, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_232(void) {
-    TEST_STATUS_DUMP("nos_row((uint64_t)~0ull)", nos_row((uint64_t)~0ull, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_233(void) {
-    TEST_STATUS_DUMP("nos_status", nos_status(o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_234(void) {
+static __attribute__((noinline)) void test_status_dump_one_225(void) {
     TEST_STATUS_DUMP("nav_player_status", nav_player_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_235(void) {
+static __attribute__((noinline)) void test_status_dump_one_226(void) {
     TEST_STATUS_DUMP("navs_row(distinct)", navs_row(o, c, (uint64_t)3, (unsigned)4, 'f', 8.75, (uint64_t)7,
                      (unsigned)8, 'j', (uint64_t)10, 15.0, (long long)12));
 }
-static __attribute__((noinline)) void test_status_dump_one_236(void) {
+static __attribute__((noinline)) void test_status_dump_one_227(void) {
     TEST_STATUS_DUMP("navs_row(zeros)", navs_row(o, c, (uint64_t)0, (unsigned)0, 'a', 1.25, (uint64_t)0,
                      (unsigned)0, 'a', (uint64_t)0, 1.25, (long long)0));
 }
-static __attribute__((noinline)) void test_status_dump_one_237(void) {
+static __attribute__((noinline)) void test_status_dump_one_228(void) {
     TEST_STATUS_DUMP("navs_status", navs_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_238(void) {
+static __attribute__((noinline)) void test_status_dump_one_229(void) {
     TEST_STATUS_DUMP("pbud_status", pbud_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_239(void) {
+static __attribute__((noinline)) void test_status_dump_one_230(void) {
     TEST_STATUS_DUMP("path_det_status", path_det_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_240(void) {
+static __attribute__((noinline)) void test_status_dump_one_231(void) {
     TEST_STATUS_DUMP("ppar_keyed_status", ppar_keyed_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_241(void) {
+static __attribute__((noinline)) void test_status_dump_one_232(void) {
     TEST_STATUS_DUMP("ppar_status", ppar_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_242(void) {
+static __attribute__((noinline)) void test_status_dump_one_233(void) {
     TEST_STATUS_DUMP("ppass_status", ppass_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_243(void) {
+static __attribute__((noinline)) void test_status_dump_one_234(void) {
     TEST_STATUS_DUMP("pstamp_status", pstamp_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_244(void) {
+static __attribute__((noinline)) void test_status_dump_one_235(void) {
     TEST_STATUS_DUMP("ptf_row_text((uint64_t)0)", ptf_row_text((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_245(void) {
+static __attribute__((noinline)) void test_status_dump_one_236(void) {
     TEST_STATUS_DUMP("ptf_row_text((uint64_t)1)", ptf_row_text((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_246(void) {
+static __attribute__((noinline)) void test_status_dump_one_237(void) {
     TEST_STATUS_DUMP("ptf_row_text((uint64_t)2)", ptf_row_text((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_247(void) {
+static __attribute__((noinline)) void test_status_dump_one_238(void) {
     TEST_STATUS_DUMP("ptf_row_text((uint64_t)7)", ptf_row_text((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_248(void) {
+static __attribute__((noinline)) void test_status_dump_one_239(void) {
     TEST_STATUS_DUMP("ptf_row_text((uint64_t)~0ull)", ptf_row_text((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_249(void) {
+static __attribute__((noinline)) void test_status_dump_one_240(void) {
     TEST_STATUS_DUMP("ptf_status", ptf_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_250(void) {
+static __attribute__((noinline)) void test_status_dump_one_241(void) {
     TEST_STATUS_DUMP("tzl_status", tzl_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_251(void) {
+static __attribute__((noinline)) void test_status_dump_one_242(void) {
     TEST_STATUS_DUMP("tz_row((uint64_t)0)", tz_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_252(void) {
+static __attribute__((noinline)) void test_status_dump_one_243(void) {
     TEST_STATUS_DUMP("tz_row((uint64_t)1)", tz_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_253(void) {
+static __attribute__((noinline)) void test_status_dump_one_244(void) {
     TEST_STATUS_DUMP("tz_row((uint64_t)2)", tz_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_254(void) {
+static __attribute__((noinline)) void test_status_dump_one_245(void) {
     TEST_STATUS_DUMP("tz_row((uint64_t)7)", tz_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_255(void) {
+static __attribute__((noinline)) void test_status_dump_one_246(void) {
     TEST_STATUS_DUMP("tz_row((uint64_t)~0ull)", tz_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_256(void) {
+static __attribute__((noinline)) void test_status_dump_one_247(void) {
     TEST_STATUS_DUMP("tz_status", tz_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_257(void) {
+static __attribute__((noinline)) void test_status_dump_one_248(void) {
     TEST_STATUS_DUMP("travel_join_row((uint64_t)0)", travel_join_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_258(void) {
+static __attribute__((noinline)) void test_status_dump_one_249(void) {
     TEST_STATUS_DUMP("travel_join_row((uint64_t)1)", travel_join_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_259(void) {
+static __attribute__((noinline)) void test_status_dump_one_250(void) {
     TEST_STATUS_DUMP("travel_join_row((uint64_t)2)", travel_join_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_260(void) {
+static __attribute__((noinline)) void test_status_dump_one_251(void) {
     TEST_STATUS_DUMP("travel_join_row((uint64_t)7)", travel_join_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_261(void) {
+static __attribute__((noinline)) void test_status_dump_one_252(void) {
     TEST_STATUS_DUMP("travel_join_row((uint64_t)~0ull)", travel_join_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_262(void) {
+static __attribute__((noinline)) void test_status_dump_one_253(void) {
     TEST_STATUS_DUMP("travel_status", travel_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_263(void) {
+static __attribute__((noinline)) void test_status_dump_one_254(void) {
     TEST_STATUS_DUMP("tsnap_status", tsnap_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_264(void) {
+static __attribute__((noinline)) void test_status_dump_one_255(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("blook_part((unsigned)0) zero", blook_part(test_status_dump_record(), (unsigned)0,
                      "text1", o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_265(void) {
+static __attribute__((noinline)) void test_status_dump_one_256(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("blook_part((unsigned)1) zero", blook_part(test_status_dump_record(), (unsigned)1,
                      "text1", o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_266(void) {
+static __attribute__((noinline)) void test_status_dump_one_257(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("blook_part((unsigned)2) zero", blook_part(test_status_dump_record(), (unsigned)2,
                      "text1", o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_267(void) {
+static __attribute__((noinline)) void test_status_dump_one_258(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("blook_part((unsigned)7) zero", blook_part(test_status_dump_record(), (unsigned)7,
                      "text1", o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_268(void) {
+static __attribute__((noinline)) void test_status_dump_one_259(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("blook_part((unsigned)~0ull) zero", blook_part(test_status_dump_record(),
                      (unsigned)~0ull, "text1", o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_269(void) {
+static __attribute__((noinline)) void test_status_dump_one_260(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("blook_part((unsigned)0) pattern", blook_part(test_status_dump_record(), (unsigned)0,
                      "text1", o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_270(void) {
+static __attribute__((noinline)) void test_status_dump_one_261(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("blook_part((unsigned)1) pattern", blook_part(test_status_dump_record(), (unsigned)1,
                      "text1", o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_271(void) {
+static __attribute__((noinline)) void test_status_dump_one_262(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("blook_part((unsigned)2) pattern", blook_part(test_status_dump_record(), (unsigned)2,
                      "text1", o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_272(void) {
+static __attribute__((noinline)) void test_status_dump_one_263(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("blook_part((unsigned)7) pattern", blook_part(test_status_dump_record(), (unsigned)7,
                      "text1", o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_273(void) {
+static __attribute__((noinline)) void test_status_dump_one_264(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("blook_part((unsigned)~0ull) pattern", blook_part(test_status_dump_record(),
                      (unsigned)~0ull, "text1", o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_274(void) {
+static __attribute__((noinline)) void test_status_dump_one_265(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("body_mass_census_text zero", body_mass_census_text(test_status_dump_record(), o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_275(void) {
+static __attribute__((noinline)) void test_status_dump_one_266(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("body_mass_census_text pattern", body_mass_census_text(test_status_dump_record(), o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_276(void) {
-    TEST_STATUS_DUMP("border_row_text((uint64_t)0 (int)0)", border_row_text((uint64_t)0, (int)0, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_277(void) {
-    TEST_STATUS_DUMP("border_row_text((uint64_t)1 (int)0)", border_row_text((uint64_t)1, (int)0, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_278(void) {
-    TEST_STATUS_DUMP("border_row_text((uint64_t)0 (int)1)", border_row_text((uint64_t)0, (int)1, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_279(void) {
-    TEST_STATUS_DUMP("border_row_text((uint64_t)2 (int)1)", border_row_text((uint64_t)2, (int)1, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_280(void) {
-    TEST_STATUS_DUMP("border_row_text((uint64_t)~0ull (int)~0ull)", border_row_text((uint64_t)~0ull,
-                     (int)~0ull, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_281(void) {
-    TEST_STATUS_DUMP("border_status", border_status(o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_282(void) {
+static __attribute__((noinline)) void test_status_dump_one_267(void) {
     TEST_STATUS_DUMP("bpose_row_text((uint64_t)0)", bpose_row_text((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_283(void) {
+static __attribute__((noinline)) void test_status_dump_one_268(void) {
     TEST_STATUS_DUMP("bpose_row_text((uint64_t)1)", bpose_row_text((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_284(void) {
+static __attribute__((noinline)) void test_status_dump_one_269(void) {
     TEST_STATUS_DUMP("bpose_row_text((uint64_t)2)", bpose_row_text((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_285(void) {
+static __attribute__((noinline)) void test_status_dump_one_270(void) {
     TEST_STATUS_DUMP("bpose_row_text((uint64_t)7)", bpose_row_text((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_286(void) {
+static __attribute__((noinline)) void test_status_dump_one_271(void) {
     TEST_STATUS_DUMP("bpose_row_text((uint64_t)~0ull)", bpose_row_text((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_287(void) {
+static __attribute__((noinline)) void test_status_dump_one_272(void) {
     TEST_STATUS_DUMP("bpose_status", bpose_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_288(void) {
+static __attribute__((noinline)) void test_status_dump_one_273(void) {
     TEST_STATUS_DUMP("bullet_cadence_status", bullet_cadence_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_289(void) {
+static __attribute__((noinline)) void test_status_dump_one_274(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("ctrace_text zero", ctrace_text(test_status_dump_record(), o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_290(void) {
+static __attribute__((noinline)) void test_status_dump_one_275(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("ctrace_text pattern", ctrace_text(test_status_dump_record(), o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_291(void) {
+static __attribute__((noinline)) void test_status_dump_one_276(void) {
     TEST_STATUS_DUMP("ctrace_status", ctrace_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_292(void) {
+static __attribute__((noinline)) void test_status_dump_one_277(void) {
     TEST_STATUS_DUMP("corient_status", corient_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_293(void) {
+static __attribute__((noinline)) void test_status_dump_one_278(void) {
     TEST_STATUS_DUMP("hitn_status", hitn_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_294(void) {
+static __attribute__((noinline)) void test_status_dump_one_279(void) {
     TEST_STATUS_DUMP("wai_status", wai_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_295(void) {
+static __attribute__((noinline)) void test_status_dump_one_280(void) {
     TEST_STATUS_DUMP("wai_text((unsigned)0 (unsigned)0)", wai_text((unsigned)0, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_296(void) {
+static __attribute__((noinline)) void test_status_dump_one_281(void) {
     TEST_STATUS_DUMP("wai_text((unsigned)1 (unsigned)0)", wai_text((unsigned)1, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_297(void) {
+static __attribute__((noinline)) void test_status_dump_one_282(void) {
     TEST_STATUS_DUMP("wai_text((unsigned)0 (unsigned)1)", wai_text((unsigned)0, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_298(void) {
+static __attribute__((noinline)) void test_status_dump_one_283(void) {
     TEST_STATUS_DUMP("wai_text((unsigned)2 (unsigned)1)", wai_text((unsigned)2, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_299(void) {
+static __attribute__((noinline)) void test_status_dump_one_284(void) {
     TEST_STATUS_DUMP("wai_text((unsigned)~0ull (unsigned)~0ull)", wai_text((unsigned)~0ull, (unsigned)~0ull,
                      o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_300(void) {
+static __attribute__((noinline)) void test_status_dump_one_285(void) {
     TEST_STATUS_DUMP("iorder_status", iorder_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_301(void) {
+static __attribute__((noinline)) void test_status_dump_one_286(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("mt_pass_text zero", mt_pass_text(test_status_dump_record(), o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_302(void) {
+static __attribute__((noinline)) void test_status_dump_one_287(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("mt_pass_text pattern", mt_pass_text(test_status_dump_record(), o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_303(void) {
+static __attribute__((noinline)) void test_status_dump_one_288(void) {
     TEST_STATUS_DUMP("mt_status", mt_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_304(void) {
+static __attribute__((noinline)) void test_status_dump_one_289(void) {
     TEST_STATUS_DUMP("mt_region_status", mt_region_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_305(void) {
+static __attribute__((noinline)) void test_status_dump_one_290(void) {
     TEST_STATUS_DUMP("phyc_status", phyc_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_306(void) {
+static __attribute__((noinline)) void test_status_dump_one_291(void) {
     TEST_STATUS_DUMP("sorder_hang_text", sorder_hang_text(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_307(void) {
+static __attribute__((noinline)) void test_status_dump_one_292(void) {
     TEST_STATUS_DUMP("sorder_row_text((uint64_t)0)", sorder_row_text((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_308(void) {
+static __attribute__((noinline)) void test_status_dump_one_293(void) {
     TEST_STATUS_DUMP("sorder_row_text((uint64_t)1)", sorder_row_text((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_309(void) {
+static __attribute__((noinline)) void test_status_dump_one_294(void) {
     TEST_STATUS_DUMP("sorder_row_text((uint64_t)2)", sorder_row_text((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_310(void) {
+static __attribute__((noinline)) void test_status_dump_one_295(void) {
     TEST_STATUS_DUMP("sorder_row_text((uint64_t)7)", sorder_row_text((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_311(void) {
+static __attribute__((noinline)) void test_status_dump_one_296(void) {
     TEST_STATUS_DUMP("sorder_row_text((uint64_t)~0ull)", sorder_row_text((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_312(void) {
+static __attribute__((noinline)) void test_status_dump_one_297(void) {
     TEST_STATUS_DUMP("sorder_status", sorder_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_313(void) {
+static __attribute__((noinline)) void test_status_dump_one_298(void) {
     TEST_STATUS_DUMP("wfire_status", wfire_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_314(void) {
+static __attribute__((noinline)) void test_status_dump_one_299(void) {
     TEST_STATUS_DUMP("zpend_status", zpend_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_315(void) {
+static __attribute__((noinline)) void test_status_dump_one_300(void) {
     TEST_STATUS_DUMP("actor_all_row((uint64_t)0)", actor_all_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_316(void) {
+static __attribute__((noinline)) void test_status_dump_one_301(void) {
     TEST_STATUS_DUMP("actor_all_row((uint64_t)1)", actor_all_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_317(void) {
+static __attribute__((noinline)) void test_status_dump_one_302(void) {
     TEST_STATUS_DUMP("actor_all_row((uint64_t)2)", actor_all_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_318(void) {
+static __attribute__((noinline)) void test_status_dump_one_303(void) {
     TEST_STATUS_DUMP("actor_all_row((uint64_t)7)", actor_all_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_319(void) {
+static __attribute__((noinline)) void test_status_dump_one_304(void) {
     TEST_STATUS_DUMP("actor_all_row((uint64_t)~0ull)", actor_all_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_320(void) {
+static __attribute__((noinline)) void test_status_dump_one_305(void) {
     TEST_STATUS_DUMP("actor_all_status", actor_all_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_321(void) {
+static __attribute__((noinline)) void test_status_dump_one_306(void) {
     TEST_STATUS_DUMP("brng_status", brng_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_322(void) {
+static __attribute__((noinline)) void test_status_dump_one_307(void) {
     TEST_STATUS_DUMP("creation_rng_receipt", creation_rng_receipt(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_323(void) {
+static __attribute__((noinline)) void test_status_dump_one_308(void) {
     TEST_STATUS_DUMP("creation_rng_status", creation_rng_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_324(void) {
+static __attribute__((noinline)) void test_status_dump_one_309(void) {
     TEST_STATUS_DUMP("creation_rng_ack_status", creation_rng_ack_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_325(void) {
+static __attribute__((noinline)) void test_status_dump_one_310(void) {
     TEST_STATUS_DUMP("creation_rng_row((unsigned)0 (unsigned)0)", creation_rng_row((unsigned)0, (unsigned)0,
                      o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_326(void) {
+static __attribute__((noinline)) void test_status_dump_one_311(void) {
     TEST_STATUS_DUMP("creation_rng_row((unsigned)1 (unsigned)0)", creation_rng_row((unsigned)1, (unsigned)0,
                      o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_327(void) {
+static __attribute__((noinline)) void test_status_dump_one_312(void) {
     TEST_STATUS_DUMP("creation_rng_row((unsigned)0 (unsigned)1)", creation_rng_row((unsigned)0, (unsigned)1,
                      o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_328(void) {
+static __attribute__((noinline)) void test_status_dump_one_313(void) {
     TEST_STATUS_DUMP("creation_rng_row((unsigned)2 (unsigned)1)", creation_rng_row((unsigned)2, (unsigned)1,
                      o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_329(void) {
+static __attribute__((noinline)) void test_status_dump_one_314(void) {
     TEST_STATUS_DUMP("creation_rng_row((unsigned)~0ull (unsigned)~0ull)", creation_rng_row((unsigned)~0ull,
                      (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_330(void) {
+static __attribute__((noinline)) void test_status_dump_one_315(void) {
     TEST_STATUS_DUMP("death_all_status", death_all_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_331(void) {
+static __attribute__((noinline)) void test_status_dump_one_316(void) {
     TEST_STATUS_DUMP("death_all_row((uint64_t)0)", death_all_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_332(void) {
+static __attribute__((noinline)) void test_status_dump_one_317(void) {
     TEST_STATUS_DUMP("death_all_row((uint64_t)1)", death_all_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_333(void) {
+static __attribute__((noinline)) void test_status_dump_one_318(void) {
     TEST_STATUS_DUMP("death_all_row((uint64_t)2)", death_all_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_334(void) {
+static __attribute__((noinline)) void test_status_dump_one_319(void) {
     TEST_STATUS_DUMP("death_all_row((uint64_t)7)", death_all_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_335(void) {
+static __attribute__((noinline)) void test_status_dump_one_320(void) {
     TEST_STATUS_DUMP("death_all_row((uint64_t)~0ull)", death_all_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_336(void) {
+static __attribute__((noinline)) void test_status_dump_one_321(void) {
     TEST_STATUS_DUMP("wreck_clock_row((uint64_t)0)", wreck_clock_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_337(void) {
+static __attribute__((noinline)) void test_status_dump_one_322(void) {
     TEST_STATUS_DUMP("wreck_clock_row((uint64_t)1)", wreck_clock_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_338(void) {
+static __attribute__((noinline)) void test_status_dump_one_323(void) {
     TEST_STATUS_DUMP("wreck_clock_row((uint64_t)2)", wreck_clock_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_339(void) {
+static __attribute__((noinline)) void test_status_dump_one_324(void) {
     TEST_STATUS_DUMP("wreck_clock_row((uint64_t)7)", wreck_clock_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_340(void) {
+static __attribute__((noinline)) void test_status_dump_one_325(void) {
     TEST_STATUS_DUMP("wreck_clock_row((uint64_t)~0ull)", wreck_clock_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_341(void) {
+static __attribute__((noinline)) void test_status_dump_one_326(void) {
     TEST_STATUS_DUMP("eco_status", eco_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_342(void) {
+static __attribute__((noinline)) void test_status_dump_one_327(void) {
     TEST_STATUS_DUMP("erng_status", erng_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_343(void) {
+static __attribute__((noinline)) void test_status_dump_one_328(void) {
     TEST_STATUS_DUMP("event_rng_row((uint64_t)0)", event_rng_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_344(void) {
+static __attribute__((noinline)) void test_status_dump_one_329(void) {
     TEST_STATUS_DUMP("event_rng_row((uint64_t)1)", event_rng_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_345(void) {
+static __attribute__((noinline)) void test_status_dump_one_330(void) {
     TEST_STATUS_DUMP("event_rng_row((uint64_t)2)", event_rng_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_346(void) {
+static __attribute__((noinline)) void test_status_dump_one_331(void) {
     TEST_STATUS_DUMP("event_rng_row((uint64_t)7)", event_rng_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_347(void) {
+static __attribute__((noinline)) void test_status_dump_one_332(void) {
     TEST_STATUS_DUMP("event_rng_row((uint64_t)~0ull)", event_rng_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_348(void) {
+static __attribute__((noinline)) void test_status_dump_one_333(void) {
     TEST_STATUS_DUMP("event_rng_status", event_rng_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_349(void) {
-    TEST_STATUS_DUMP("job_rng_status", job_rng_status(o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_350(void) {
-    TEST_STATUS_DUMP("job_rng_row((uint64_t)0)", job_rng_row((uint64_t)0, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_351(void) {
-    TEST_STATUS_DUMP("job_rng_row((uint64_t)1)", job_rng_row((uint64_t)1, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_352(void) {
-    TEST_STATUS_DUMP("job_rng_row((uint64_t)2)", job_rng_row((uint64_t)2, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_353(void) {
-    TEST_STATUS_DUMP("job_rng_row((uint64_t)7)", job_rng_row((uint64_t)7, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_354(void) {
-    TEST_STATUS_DUMP("job_rng_row((uint64_t)~0ull)", job_rng_row((uint64_t)~0ull, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_355(void) {
+static __attribute__((noinline)) void test_status_dump_one_334(void) {
     TEST_STATUS_DUMP("mrng_row_text((uint64_t)0)", mrng_row_text((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_356(void) {
+static __attribute__((noinline)) void test_status_dump_one_335(void) {
     TEST_STATUS_DUMP("mrng_row_text((uint64_t)1)", mrng_row_text((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_357(void) {
+static __attribute__((noinline)) void test_status_dump_one_336(void) {
     TEST_STATUS_DUMP("mrng_row_text((uint64_t)2)", mrng_row_text((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_358(void) {
+static __attribute__((noinline)) void test_status_dump_one_337(void) {
     TEST_STATUS_DUMP("mrng_row_text((uint64_t)7)", mrng_row_text((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_359(void) {
+static __attribute__((noinline)) void test_status_dump_one_338(void) {
     TEST_STATUS_DUMP("mrng_row_text((uint64_t)~0ull)", mrng_row_text((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_360(void) {
+static __attribute__((noinline)) void test_status_dump_one_339(void) {
     TEST_STATUS_DUMP("bclk_row_text((uint64_t)0)", bclk_row_text((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_361(void) {
+static __attribute__((noinline)) void test_status_dump_one_340(void) {
     TEST_STATUS_DUMP("bclk_row_text((uint64_t)1)", bclk_row_text((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_362(void) {
+static __attribute__((noinline)) void test_status_dump_one_341(void) {
     TEST_STATUS_DUMP("bclk_row_text((uint64_t)2)", bclk_row_text((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_363(void) {
+static __attribute__((noinline)) void test_status_dump_one_342(void) {
     TEST_STATUS_DUMP("bclk_row_text((uint64_t)7)", bclk_row_text((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_364(void) {
+static __attribute__((noinline)) void test_status_dump_one_343(void) {
     TEST_STATUS_DUMP("bclk_row_text((uint64_t)~0ull)", bclk_row_text((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_365(void) {
+static __attribute__((noinline)) void test_status_dump_one_344(void) {
     TEST_STATUS_DUMP("mrng_status", mrng_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_366(void) {
+static __attribute__((noinline)) void test_status_dump_one_345(void) {
     TEST_STATUS_DUMP("prng_row_text((uint64_t)0)", prng_row_text((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_367(void) {
+static __attribute__((noinline)) void test_status_dump_one_346(void) {
     TEST_STATUS_DUMP("prng_row_text((uint64_t)1)", prng_row_text((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_368(void) {
+static __attribute__((noinline)) void test_status_dump_one_347(void) {
     TEST_STATUS_DUMP("prng_row_text((uint64_t)2)", prng_row_text((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_369(void) {
+static __attribute__((noinline)) void test_status_dump_one_348(void) {
     TEST_STATUS_DUMP("prng_row_text((uint64_t)7)", prng_row_text((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_370(void) {
+static __attribute__((noinline)) void test_status_dump_one_349(void) {
     TEST_STATUS_DUMP("prng_row_text((uint64_t)~0ull)", prng_row_text((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_371(void) {
+static __attribute__((noinline)) void test_status_dump_one_350(void) {
     TEST_STATUS_DUMP("prng_status", prng_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_372(void) {
+static __attribute__((noinline)) void test_status_dump_one_351(void) {
     TEST_STATUS_DUMP("region_rng_status", region_rng_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_373(void) {
+static __attribute__((noinline)) void test_status_dump_one_352(void) {
     TEST_STATUS_DUMP("region_rng_row((uint64_t)0)", region_rng_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_374(void) {
+static __attribute__((noinline)) void test_status_dump_one_353(void) {
     TEST_STATUS_DUMP("region_rng_row((uint64_t)1)", region_rng_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_375(void) {
+static __attribute__((noinline)) void test_status_dump_one_354(void) {
     TEST_STATUS_DUMP("region_rng_row((uint64_t)2)", region_rng_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_376(void) {
+static __attribute__((noinline)) void test_status_dump_one_355(void) {
     TEST_STATUS_DUMP("region_rng_row((uint64_t)7)", region_rng_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_377(void) {
+static __attribute__((noinline)) void test_status_dump_one_356(void) {
     TEST_STATUS_DUMP("region_rng_row((uint64_t)~0ull)", region_rng_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_378(void) {
+static __attribute__((noinline)) void test_status_dump_one_357(void) {
     TEST_STATUS_DUMP("ship_ml_status", ship_ml_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_379(void) {
+static __attribute__((noinline)) void test_status_dump_one_358(void) {
     TEST_STATUS_DUMP("spawn_rng_status", spawn_rng_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_380(void) {
+static __attribute__((noinline)) void test_status_dump_one_359(void) {
     TEST_STATUS_DUMP("spawn_rng_row((uint64_t)0)", spawn_rng_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_381(void) {
+static __attribute__((noinline)) void test_status_dump_one_360(void) {
     TEST_STATUS_DUMP("spawn_rng_row((uint64_t)1)", spawn_rng_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_382(void) {
+static __attribute__((noinline)) void test_status_dump_one_361(void) {
     TEST_STATUS_DUMP("spawn_rng_row((uint64_t)2)", spawn_rng_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_383(void) {
+static __attribute__((noinline)) void test_status_dump_one_362(void) {
     TEST_STATUS_DUMP("spawn_rng_row((uint64_t)7)", spawn_rng_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_384(void) {
+static __attribute__((noinline)) void test_status_dump_one_363(void) {
     TEST_STATUS_DUMP("spawn_rng_row((uint64_t)~0ull)", spawn_rng_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_385(void) {
+static __attribute__((noinline)) void test_status_dump_one_364(void) {
     TEST_STATUS_DUMP("swseed_status", swseed_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_386(void) {
-    TEST_STATUS_DUMP("thread_rng_census", thread_rng_census(o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_387(void) {
+static __attribute__((noinline)) void test_status_dump_one_365(void) {
     TEST_STATUS_DUMP("tboot_status", tboot_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_388(void) {
+static __attribute__((noinline)) void test_status_dump_one_366(void) {
     TEST_STATUS_DUMP("wr_row((uint64_t)0)", wr_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_389(void) {
+static __attribute__((noinline)) void test_status_dump_one_367(void) {
     TEST_STATUS_DUMP("wr_row((uint64_t)1)", wr_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_390(void) {
+static __attribute__((noinline)) void test_status_dump_one_368(void) {
     TEST_STATUS_DUMP("wr_row((uint64_t)2)", wr_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_391(void) {
+static __attribute__((noinline)) void test_status_dump_one_369(void) {
     TEST_STATUS_DUMP("wr_row((uint64_t)7)", wr_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_392(void) {
+static __attribute__((noinline)) void test_status_dump_one_370(void) {
     TEST_STATUS_DUMP("wr_row((uint64_t)~0ull)", wr_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_393(void) {
+static __attribute__((noinline)) void test_status_dump_one_371(void) {
     TEST_STATUS_DUMP("wr_status", wr_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_394(void) {
+static __attribute__((noinline)) void test_status_dump_one_372(void) {
     TEST_STATUS_DUMP("world_find_status", world_find_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_395(void) {
+static __attribute__((noinline)) void test_status_dump_one_373(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_find_format((unsigned)0 (unsigned)0) zero",
                      world_find_format(test_status_dump_record(), (unsigned)0, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_396(void) {
+static __attribute__((noinline)) void test_status_dump_one_374(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_find_format((unsigned)1 (unsigned)0) zero",
                      world_find_format(test_status_dump_record(), (unsigned)1, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_397(void) {
+static __attribute__((noinline)) void test_status_dump_one_375(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_find_format((unsigned)0 (unsigned)1) zero",
                      world_find_format(test_status_dump_record(), (unsigned)0, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_398(void) {
+static __attribute__((noinline)) void test_status_dump_one_376(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_find_format((unsigned)2 (unsigned)1) zero",
                      world_find_format(test_status_dump_record(), (unsigned)2, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_399(void) {
+static __attribute__((noinline)) void test_status_dump_one_377(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_find_format((unsigned)~0ull (unsigned)~0ull) zero",
                      world_find_format(test_status_dump_record(), (unsigned)~0ull, (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_400(void) {
+static __attribute__((noinline)) void test_status_dump_one_378(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_find_format((unsigned)0 (unsigned)0) pattern",
                      world_find_format(test_status_dump_record(), (unsigned)0, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_401(void) {
+static __attribute__((noinline)) void test_status_dump_one_379(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_find_format((unsigned)1 (unsigned)0) pattern",
                      world_find_format(test_status_dump_record(), (unsigned)1, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_402(void) {
+static __attribute__((noinline)) void test_status_dump_one_380(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_find_format((unsigned)0 (unsigned)1) pattern",
                      world_find_format(test_status_dump_record(), (unsigned)0, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_403(void) {
+static __attribute__((noinline)) void test_status_dump_one_381(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_find_format((unsigned)2 (unsigned)1) pattern",
                      world_find_format(test_status_dump_record(), (unsigned)2, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_404(void) {
+static __attribute__((noinline)) void test_status_dump_one_382(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_find_format((unsigned)~0ull (unsigned)~0ull) pattern",
                      world_find_format(test_status_dump_record(), (unsigned)~0ull, (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_405(void) {
+static __attribute__((noinline)) void test_status_dump_one_383(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("wpr_format((unsigned)0 (unsigned)0) zero", wpr_format(test_status_dump_record(),
                      (unsigned)0, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_406(void) {
+static __attribute__((noinline)) void test_status_dump_one_384(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("wpr_format((unsigned)1 (unsigned)0) zero", wpr_format(test_status_dump_record(),
                      (unsigned)1, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_407(void) {
+static __attribute__((noinline)) void test_status_dump_one_385(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("wpr_format((unsigned)0 (unsigned)1) zero", wpr_format(test_status_dump_record(),
                      (unsigned)0, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_408(void) {
+static __attribute__((noinline)) void test_status_dump_one_386(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("wpr_format((unsigned)2 (unsigned)1) zero", wpr_format(test_status_dump_record(),
                      (unsigned)2, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_409(void) {
+static __attribute__((noinline)) void test_status_dump_one_387(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("wpr_format((unsigned)~0ull (unsigned)~0ull) zero", wpr_format(test_status_dump_record(),
                      (unsigned)~0ull, (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_410(void) {
+static __attribute__((noinline)) void test_status_dump_one_388(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("wpr_format((unsigned)0 (unsigned)0) pattern", wpr_format(test_status_dump_record(),
                      (unsigned)0, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_411(void) {
+static __attribute__((noinline)) void test_status_dump_one_389(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("wpr_format((unsigned)1 (unsigned)0) pattern", wpr_format(test_status_dump_record(),
                      (unsigned)1, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_412(void) {
+static __attribute__((noinline)) void test_status_dump_one_390(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("wpr_format((unsigned)0 (unsigned)1) pattern", wpr_format(test_status_dump_record(),
                      (unsigned)0, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_413(void) {
+static __attribute__((noinline)) void test_status_dump_one_391(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("wpr_format((unsigned)2 (unsigned)1) pattern", wpr_format(test_status_dump_record(),
                      (unsigned)2, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_414(void) {
+static __attribute__((noinline)) void test_status_dump_one_392(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("wpr_format((unsigned)~0ull (unsigned)~0ull) pattern",
                      wpr_format(test_status_dump_record(), (unsigned)~0ull, (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_415(void) {
+static __attribute__((noinline)) void test_status_dump_one_393(void) {
     TEST_STATUS_DUMP("wpr_status", wpr_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_416(void) {
+static __attribute__((noinline)) void test_status_dump_one_394(void) {
     TEST_STATUS_DUMP("ai_wait_status", ai_wait_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_417(void) {
+static __attribute__((noinline)) void test_status_dump_one_395(void) {
     TEST_STATUS_DUMP("ai_wait_row((uint64_t)0)", ai_wait_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_418(void) {
+static __attribute__((noinline)) void test_status_dump_one_396(void) {
     TEST_STATUS_DUMP("ai_wait_row((uint64_t)1)", ai_wait_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_419(void) {
+static __attribute__((noinline)) void test_status_dump_one_397(void) {
     TEST_STATUS_DUMP("ai_wait_row((uint64_t)2)", ai_wait_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_420(void) {
+static __attribute__((noinline)) void test_status_dump_one_398(void) {
     TEST_STATUS_DUMP("ai_wait_row((uint64_t)7)", ai_wait_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_421(void) {
+static __attribute__((noinline)) void test_status_dump_one_399(void) {
     TEST_STATUS_DUMP("ai_wait_row((uint64_t)~0ull)", ai_wait_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_422(void) {
-    TEST_STATUS_DUMP("boot_rng_anchor_status", boot_rng_anchor_status(o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_423(void) {
+static __attribute__((noinline)) void test_status_dump_one_400(void) {
     TEST_STATUS_DUMP("co_row_text((uint64_t)0)", co_row_text((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_424(void) {
+static __attribute__((noinline)) void test_status_dump_one_401(void) {
     TEST_STATUS_DUMP("co_row_text((uint64_t)1)", co_row_text((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_425(void) {
+static __attribute__((noinline)) void test_status_dump_one_402(void) {
     TEST_STATUS_DUMP("co_row_text((uint64_t)2)", co_row_text((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_426(void) {
+static __attribute__((noinline)) void test_status_dump_one_403(void) {
     TEST_STATUS_DUMP("co_row_text((uint64_t)7)", co_row_text((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_427(void) {
+static __attribute__((noinline)) void test_status_dump_one_404(void) {
     TEST_STATUS_DUMP("co_row_text((uint64_t)~0ull)", co_row_text((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_428(void) {
+static __attribute__((noinline)) void test_status_dump_one_405(void) {
     TEST_STATUS_DUMP("co_status", co_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_429(void) {
+static __attribute__((noinline)) void test_status_dump_one_406(void) {
     TEST_STATUS_DUMP("eev_status", eev_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_430(void) {
+static __attribute__((noinline)) void test_status_dump_one_407(void) {
     TEST_STATUS_DUMP("event_order_row((uint64_t)0)", event_order_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_431(void) {
+static __attribute__((noinline)) void test_status_dump_one_408(void) {
     TEST_STATUS_DUMP("event_order_row((uint64_t)1)", event_order_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_432(void) {
+static __attribute__((noinline)) void test_status_dump_one_409(void) {
     TEST_STATUS_DUMP("event_order_row((uint64_t)2)", event_order_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_433(void) {
+static __attribute__((noinline)) void test_status_dump_one_410(void) {
     TEST_STATUS_DUMP("event_order_row((uint64_t)7)", event_order_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_434(void) {
+static __attribute__((noinline)) void test_status_dump_one_411(void) {
     TEST_STATUS_DUMP("event_order_row((uint64_t)~0ull)", event_order_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_435(void) {
+static __attribute__((noinline)) void test_status_dump_one_412(void) {
     TEST_STATUS_DUMP("event_order_status", event_order_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_436(void) {
+static __attribute__((noinline)) void test_status_dump_one_413(void) {
     TEST_STATUS_DUMP("find_order_status", find_order_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_437(void) {
+static __attribute__((noinline)) void test_status_dump_one_414(void) {
     TEST_STATUS_DUMP("find_order_row((uint64_t)0)", find_order_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_438(void) {
+static __attribute__((noinline)) void test_status_dump_one_415(void) {
     TEST_STATUS_DUMP("find_order_row((uint64_t)1)", find_order_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_439(void) {
+static __attribute__((noinline)) void test_status_dump_one_416(void) {
     TEST_STATUS_DUMP("find_order_row((uint64_t)2)", find_order_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_440(void) {
+static __attribute__((noinline)) void test_status_dump_one_417(void) {
     TEST_STATUS_DUMP("find_order_row((uint64_t)7)", find_order_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_441(void) {
+static __attribute__((noinline)) void test_status_dump_one_418(void) {
     TEST_STATUS_DUMP("find_order_row((uint64_t)~0ull)", find_order_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_442(void) {
+static __attribute__((noinline)) void test_status_dump_one_419(void) {
     TEST_STATUS_DUMP("hzc_status", hzc_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_443(void) {
+static __attribute__((noinline)) void test_status_dump_one_420(void) {
     TEST_STATUS_DUMP("ifault_row((uint64_t)0)", ifault_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_444(void) {
+static __attribute__((noinline)) void test_status_dump_one_421(void) {
     TEST_STATUS_DUMP("ifault_row((uint64_t)1)", ifault_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_445(void) {
+static __attribute__((noinline)) void test_status_dump_one_422(void) {
     TEST_STATUS_DUMP("ifault_row((uint64_t)2)", ifault_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_446(void) {
+static __attribute__((noinline)) void test_status_dump_one_423(void) {
     TEST_STATUS_DUMP("ifault_row((uint64_t)7)", ifault_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_447(void) {
+static __attribute__((noinline)) void test_status_dump_one_424(void) {
     TEST_STATUS_DUMP("ifault_row((uint64_t)~0ull)", ifault_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_448(void) {
+static __attribute__((noinline)) void test_status_dump_one_425(void) {
     TEST_STATUS_DUMP("ifault_status", ifault_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_449(void) {
+static __attribute__((noinline)) void test_status_dump_one_426(void) {
     TEST_STATUS_DUMP("ll_row((uint64_t)0)", ll_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_450(void) {
+static __attribute__((noinline)) void test_status_dump_one_427(void) {
     TEST_STATUS_DUMP("ll_row((uint64_t)1)", ll_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_451(void) {
+static __attribute__((noinline)) void test_status_dump_one_428(void) {
     TEST_STATUS_DUMP("ll_row((uint64_t)2)", ll_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_452(void) {
+static __attribute__((noinline)) void test_status_dump_one_429(void) {
     TEST_STATUS_DUMP("ll_row((uint64_t)7)", ll_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_453(void) {
+static __attribute__((noinline)) void test_status_dump_one_430(void) {
     TEST_STATUS_DUMP("ll_row((uint64_t)~0ull)", ll_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_454(void) {
+static __attribute__((noinline)) void test_status_dump_one_431(void) {
     TEST_STATUS_DUMP("ll_status", ll_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_455(void) {
+static __attribute__((noinline)) void test_status_dump_one_432(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_wait_format((unsigned)0 (unsigned)0) zero",
                      world_wait_format(test_status_dump_record(), (unsigned)0, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_456(void) {
+static __attribute__((noinline)) void test_status_dump_one_433(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_wait_format((unsigned)1 (unsigned)0) zero",
                      world_wait_format(test_status_dump_record(), (unsigned)1, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_457(void) {
+static __attribute__((noinline)) void test_status_dump_one_434(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_wait_format((unsigned)0 (unsigned)1) zero",
                      world_wait_format(test_status_dump_record(), (unsigned)0, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_458(void) {
+static __attribute__((noinline)) void test_status_dump_one_435(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_wait_format((unsigned)2 (unsigned)1) zero",
                      world_wait_format(test_status_dump_record(), (unsigned)2, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_459(void) {
+static __attribute__((noinline)) void test_status_dump_one_436(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_wait_format((unsigned)~0ull (unsigned)~0ull) zero",
                      world_wait_format(test_status_dump_record(), (unsigned)~0ull, (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_460(void) {
+static __attribute__((noinline)) void test_status_dump_one_437(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_wait_format((unsigned)0 (unsigned)0) pattern",
                      world_wait_format(test_status_dump_record(), (unsigned)0, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_461(void) {
+static __attribute__((noinline)) void test_status_dump_one_438(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_wait_format((unsigned)1 (unsigned)0) pattern",
                      world_wait_format(test_status_dump_record(), (unsigned)1, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_462(void) {
+static __attribute__((noinline)) void test_status_dump_one_439(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_wait_format((unsigned)0 (unsigned)1) pattern",
                      world_wait_format(test_status_dump_record(), (unsigned)0, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_463(void) {
+static __attribute__((noinline)) void test_status_dump_one_440(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_wait_format((unsigned)2 (unsigned)1) pattern",
                      world_wait_format(test_status_dump_record(), (unsigned)2, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_464(void) {
+static __attribute__((noinline)) void test_status_dump_one_441(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_wait_format((unsigned)~0ull (unsigned)~0ull) pattern",
                      world_wait_format(test_status_dump_record(), (unsigned)~0ull, (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_465(void) {
+static __attribute__((noinline)) void test_status_dump_one_442(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_wait_rng_format((unsigned)0) zero",
                      world_wait_rng_format(test_status_dump_record(), (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_466(void) {
+static __attribute__((noinline)) void test_status_dump_one_443(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_wait_rng_format((unsigned)1) zero",
                      world_wait_rng_format(test_status_dump_record(), (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_467(void) {
+static __attribute__((noinline)) void test_status_dump_one_444(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_wait_rng_format((unsigned)2) zero",
                      world_wait_rng_format(test_status_dump_record(), (unsigned)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_468(void) {
+static __attribute__((noinline)) void test_status_dump_one_445(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_wait_rng_format((unsigned)7) zero",
                      world_wait_rng_format(test_status_dump_record(), (unsigned)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_469(void) {
+static __attribute__((noinline)) void test_status_dump_one_446(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_wait_rng_format((unsigned)~0ull) zero",
                      world_wait_rng_format(test_status_dump_record(), (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_470(void) {
+static __attribute__((noinline)) void test_status_dump_one_447(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_wait_rng_format((unsigned)0) pattern",
                      world_wait_rng_format(test_status_dump_record(), (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_471(void) {
+static __attribute__((noinline)) void test_status_dump_one_448(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_wait_rng_format((unsigned)1) pattern",
                      world_wait_rng_format(test_status_dump_record(), (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_472(void) {
+static __attribute__((noinline)) void test_status_dump_one_449(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_wait_rng_format((unsigned)2) pattern",
                      world_wait_rng_format(test_status_dump_record(), (unsigned)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_473(void) {
+static __attribute__((noinline)) void test_status_dump_one_450(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_wait_rng_format((unsigned)7) pattern",
                      world_wait_rng_format(test_status_dump_record(), (unsigned)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_474(void) {
+static __attribute__((noinline)) void test_status_dump_one_451(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_wait_rng_format((unsigned)~0ull) pattern",
                      world_wait_rng_format(test_status_dump_record(), (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_475(void) {
+static __attribute__((noinline)) void test_status_dump_one_452(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("cue_path_text zero", cue_path_text(test_status_dump_record(), o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_476(void) {
+static __attribute__((noinline)) void test_status_dump_one_453(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("cue_path_text pattern", cue_path_text(test_status_dump_record(), o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_477(void) {
+static __attribute__((noinline)) void test_status_dump_one_454(void) {
     TEST_STATUS_DUMP("md_resume_status", md_resume_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_478(void) {
+static __attribute__((noinline)) void test_status_dump_one_455(void) {
     TEST_STATUS_DUMP("md_resume_row((uint64_t)0)", md_resume_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_479(void) {
+static __attribute__((noinline)) void test_status_dump_one_456(void) {
     TEST_STATUS_DUMP("md_resume_row((uint64_t)1)", md_resume_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_480(void) {
+static __attribute__((noinline)) void test_status_dump_one_457(void) {
     TEST_STATUS_DUMP("md_resume_row((uint64_t)2)", md_resume_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_481(void) {
+static __attribute__((noinline)) void test_status_dump_one_458(void) {
     TEST_STATUS_DUMP("md_resume_row((uint64_t)7)", md_resume_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_482(void) {
+static __attribute__((noinline)) void test_status_dump_one_459(void) {
     TEST_STATUS_DUMP("md_resume_row((uint64_t)~0ull)", md_resume_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_483(void) {
+static __attribute__((noinline)) void test_status_dump_one_460(void) {
     TEST_STATUS_DUMP("script_rng_row((uint64_t)0)", script_rng_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_484(void) {
+static __attribute__((noinline)) void test_status_dump_one_461(void) {
     TEST_STATUS_DUMP("script_rng_row((uint64_t)1)", script_rng_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_485(void) {
+static __attribute__((noinline)) void test_status_dump_one_462(void) {
     TEST_STATUS_DUMP("script_rng_row((uint64_t)2)", script_rng_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_486(void) {
+static __attribute__((noinline)) void test_status_dump_one_463(void) {
     TEST_STATUS_DUMP("script_rng_row((uint64_t)7)", script_rng_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_487(void) {
+static __attribute__((noinline)) void test_status_dump_one_464(void) {
     TEST_STATUS_DUMP("script_rng_row((uint64_t)~0ull)", script_rng_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_488(void) {
+static __attribute__((noinline)) void test_status_dump_one_465(void) {
     TEST_STATUS_DUMP("script_rng_status", script_rng_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_489(void) {
+static __attribute__((noinline)) void test_status_dump_one_466(void) {
     TEST_STATUS_DUMP("md_timed_status", md_timed_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_490(void) {
+static __attribute__((noinline)) void test_status_dump_one_467(void) {
     TEST_STATUS_DUMP("speech_time_row_text((uint64_t)0)", speech_time_row_text((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_491(void) {
+static __attribute__((noinline)) void test_status_dump_one_468(void) {
     TEST_STATUS_DUMP("speech_time_row_text((uint64_t)1)", speech_time_row_text((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_492(void) {
+static __attribute__((noinline)) void test_status_dump_one_469(void) {
     TEST_STATUS_DUMP("speech_time_row_text((uint64_t)2)", speech_time_row_text((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_493(void) {
+static __attribute__((noinline)) void test_status_dump_one_470(void) {
     TEST_STATUS_DUMP("speech_time_row_text((uint64_t)7)", speech_time_row_text((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_494(void) {
+static __attribute__((noinline)) void test_status_dump_one_471(void) {
     TEST_STATUS_DUMP("speech_time_row_text((uint64_t)~0ull)", speech_time_row_text((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_495(void) {
+static __attribute__((noinline)) void test_status_dump_one_472(void) {
     TEST_STATUS_DUMP("speech_time_status", speech_time_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_496(void) {
+static __attribute__((noinline)) void test_status_dump_one_473(void) {
     TEST_STATUS_DUMP("speak_timer_status", speak_timer_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_497(void) {
+static __attribute__((noinline)) void test_status_dump_one_474(void) {
     TEST_STATUS_DUMP("oc_row((uint64_t)0)", oc_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_498(void) {
+static __attribute__((noinline)) void test_status_dump_one_475(void) {
     TEST_STATUS_DUMP("oc_row((uint64_t)1)", oc_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_499(void) {
+static __attribute__((noinline)) void test_status_dump_one_476(void) {
     TEST_STATUS_DUMP("oc_row((uint64_t)2)", oc_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_500(void) {
+static __attribute__((noinline)) void test_status_dump_one_477(void) {
     TEST_STATUS_DUMP("oc_row((uint64_t)7)", oc_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_501(void) {
+static __attribute__((noinline)) void test_status_dump_one_478(void) {
     TEST_STATUS_DUMP("oc_row((uint64_t)~0ull)", oc_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_502(void) {
+static __attribute__((noinline)) void test_status_dump_one_479(void) {
     TEST_STATUS_DUMP("oc_status", oc_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_503(void) {
+static __attribute__((noinline)) void test_status_dump_one_480(void) {
     TEST_STATUS_DUMP("ao_row((uint64_t)0)", ao_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_504(void) {
+static __attribute__((noinline)) void test_status_dump_one_481(void) {
     TEST_STATUS_DUMP("ao_row((uint64_t)1)", ao_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_505(void) {
+static __attribute__((noinline)) void test_status_dump_one_482(void) {
     TEST_STATUS_DUMP("ao_row((uint64_t)2)", ao_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_506(void) {
+static __attribute__((noinline)) void test_status_dump_one_483(void) {
     TEST_STATUS_DUMP("ao_row((uint64_t)7)", ao_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_507(void) {
+static __attribute__((noinline)) void test_status_dump_one_484(void) {
     TEST_STATUS_DUMP("ao_row((uint64_t)~0ull)", ao_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_508(void) {
+static __attribute__((noinline)) void test_status_dump_one_485(void) {
     TEST_STATUS_DUMP("ao_status", ao_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_509(void) {
+static __attribute__((noinline)) void test_status_dump_one_486(void) {
     TEST_STATUS_DUMP("po_row((uint64_t)0)", po_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_510(void) {
+static __attribute__((noinline)) void test_status_dump_one_487(void) {
     TEST_STATUS_DUMP("po_row((uint64_t)1)", po_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_511(void) {
+static __attribute__((noinline)) void test_status_dump_one_488(void) {
     TEST_STATUS_DUMP("po_row((uint64_t)2)", po_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_512(void) {
+static __attribute__((noinline)) void test_status_dump_one_489(void) {
     TEST_STATUS_DUMP("po_row((uint64_t)7)", po_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_513(void) {
+static __attribute__((noinline)) void test_status_dump_one_490(void) {
     TEST_STATUS_DUMP("po_row((uint64_t)~0ull)", po_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_514(void) {
+static __attribute__((noinline)) void test_status_dump_one_491(void) {
     TEST_STATUS_DUMP("po_status", po_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_515(void) {
+static __attribute__((noinline)) void test_status_dump_one_492(void) {
     TEST_STATUS_DUMP("gravidar_key_status", gravidar_key_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_516(void) {
+static __attribute__((noinline)) void test_status_dump_one_493(void) {
     TEST_STATUS_DUMP("gravidar_overlap_status", gravidar_overlap_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_517(void) {
+static __attribute__((noinline)) void test_status_dump_one_494(void) {
     TEST_STATUS_DUMP("gravidar_watch_row_text((uint64_t)0)", gravidar_watch_row_text((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_518(void) {
+static __attribute__((noinline)) void test_status_dump_one_495(void) {
     TEST_STATUS_DUMP("gravidar_watch_row_text((uint64_t)1)", gravidar_watch_row_text((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_519(void) {
+static __attribute__((noinline)) void test_status_dump_one_496(void) {
     TEST_STATUS_DUMP("gravidar_watch_row_text((uint64_t)2)", gravidar_watch_row_text((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_520(void) {
+static __attribute__((noinline)) void test_status_dump_one_497(void) {
     TEST_STATUS_DUMP("gravidar_watch_row_text((uint64_t)7)", gravidar_watch_row_text((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_521(void) {
+static __attribute__((noinline)) void test_status_dump_one_498(void) {
     TEST_STATUS_DUMP("gravidar_watch_row_text((uint64_t)~0ull)", gravidar_watch_row_text((uint64_t)~0ull, o,
                      c));
 }
-static __attribute__((noinline)) void test_status_dump_one_522(void) {
+static __attribute__((noinline)) void test_status_dump_one_499(void) {
     TEST_STATUS_DUMP("gravidar_watch_set_text((uint64_t)0 (unsigned)0)", gravidar_watch_set_text((uint64_t)0,
                      (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_523(void) {
+static __attribute__((noinline)) void test_status_dump_one_500(void) {
     TEST_STATUS_DUMP("gravidar_watch_set_text((uint64_t)1 (unsigned)0)", gravidar_watch_set_text((uint64_t)1,
                      (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_524(void) {
+static __attribute__((noinline)) void test_status_dump_one_501(void) {
     TEST_STATUS_DUMP("gravidar_watch_set_text((uint64_t)0 (unsigned)1)", gravidar_watch_set_text((uint64_t)0,
                      (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_525(void) {
+static __attribute__((noinline)) void test_status_dump_one_502(void) {
     TEST_STATUS_DUMP("gravidar_watch_set_text((uint64_t)2 (unsigned)1)", gravidar_watch_set_text((uint64_t)2,
                      (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_526(void) {
+static __attribute__((noinline)) void test_status_dump_one_503(void) {
     TEST_STATUS_DUMP("gravidar_watch_set_text((uint64_t)~0ull (unsigned)~0ull)",
                      gravidar_watch_set_text((uint64_t)~0ull, (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_527(void) {
+static __attribute__((noinline)) void test_status_dump_one_504(void) {
     TEST_STATUS_DUMP("gravidar_watch_status", gravidar_watch_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_528(void) {
+static __attribute__((noinline)) void test_status_dump_one_505(void) {
     TEST_STATUS_DUMP("gdl_status", gdl_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_529(void) {
+static __attribute__((noinline)) void test_status_dump_one_506(void) {
     TEST_STATUS_DUMP("gdig_status", gdig_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_530(void) {
+static __attribute__((noinline)) void test_status_dump_one_507(void) {
     TEST_STATUS_DUMP("gdig_row((uint64_t)0)", gdig_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_531(void) {
+static __attribute__((noinline)) void test_status_dump_one_508(void) {
     TEST_STATUS_DUMP("gdig_row((uint64_t)1)", gdig_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_532(void) {
+static __attribute__((noinline)) void test_status_dump_one_509(void) {
     TEST_STATUS_DUMP("gdig_row((uint64_t)2)", gdig_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_533(void) {
+static __attribute__((noinline)) void test_status_dump_one_510(void) {
     TEST_STATUS_DUMP("gdig_row((uint64_t)7)", gdig_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_534(void) {
+static __attribute__((noinline)) void test_status_dump_one_511(void) {
     TEST_STATUS_DUMP("gdig_row((uint64_t)~0ull)", gdig_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_535(void) {
+static __attribute__((noinline)) void test_status_dump_one_512(void) {
     TEST_STATUS_DUMP("gscan_status", gscan_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_536(void) {
+static __attribute__((noinline)) void test_status_dump_one_513(void) {
     TEST_STATUS_DUMP("gplay_status", gplay_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_537(void) {
+static __attribute__((noinline)) void test_status_dump_one_514(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("gpost_list((unsigned)0) zero", gpost_list(o, c, test_status_dump_record(),
                      (unsigned)0));
 }
-static __attribute__((noinline)) void test_status_dump_one_538(void) {
+static __attribute__((noinline)) void test_status_dump_one_515(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("gpost_list((unsigned)1) zero", gpost_list(o, c, test_status_dump_record(),
                      (unsigned)1));
 }
-static __attribute__((noinline)) void test_status_dump_one_539(void) {
+static __attribute__((noinline)) void test_status_dump_one_516(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("gpost_list((unsigned)2) zero", gpost_list(o, c, test_status_dump_record(),
                      (unsigned)2));
 }
-static __attribute__((noinline)) void test_status_dump_one_540(void) {
+static __attribute__((noinline)) void test_status_dump_one_517(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("gpost_list((unsigned)7) zero", gpost_list(o, c, test_status_dump_record(),
                      (unsigned)7));
 }
-static __attribute__((noinline)) void test_status_dump_one_541(void) {
+static __attribute__((noinline)) void test_status_dump_one_518(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("gpost_list((unsigned)~0ull) zero", gpost_list(o, c, test_status_dump_record(),
                      (unsigned)~0ull));
 }
-static __attribute__((noinline)) void test_status_dump_one_542(void) {
+static __attribute__((noinline)) void test_status_dump_one_519(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("gpost_list((unsigned)0) pattern", gpost_list(o, c, test_status_dump_record(),
                      (unsigned)0));
 }
-static __attribute__((noinline)) void test_status_dump_one_543(void) {
+static __attribute__((noinline)) void test_status_dump_one_520(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("gpost_list((unsigned)1) pattern", gpost_list(o, c, test_status_dump_record(),
                      (unsigned)1));
 }
-static __attribute__((noinline)) void test_status_dump_one_544(void) {
+static __attribute__((noinline)) void test_status_dump_one_521(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("gpost_list((unsigned)2) pattern", gpost_list(o, c, test_status_dump_record(),
                      (unsigned)2));
 }
-static __attribute__((noinline)) void test_status_dump_one_545(void) {
+static __attribute__((noinline)) void test_status_dump_one_522(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("gpost_list((unsigned)7) pattern", gpost_list(o, c, test_status_dump_record(),
                      (unsigned)7));
 }
-static __attribute__((noinline)) void test_status_dump_one_546(void) {
+static __attribute__((noinline)) void test_status_dump_one_523(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("gpost_list((unsigned)~0ull) pattern", gpost_list(o, c, test_status_dump_record(),
                      (unsigned)~0ull));
 }
-static __attribute__((noinline)) void test_status_dump_one_547(void) {
+static __attribute__((noinline)) void test_status_dump_one_524(void) {
     TEST_STATUS_DUMP("gpost_row((uint64_t)0)", gpost_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_548(void) {
+static __attribute__((noinline)) void test_status_dump_one_525(void) {
     TEST_STATUS_DUMP("gpost_row((uint64_t)1)", gpost_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_549(void) {
+static __attribute__((noinline)) void test_status_dump_one_526(void) {
     TEST_STATUS_DUMP("gpost_row((uint64_t)2)", gpost_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_550(void) {
+static __attribute__((noinline)) void test_status_dump_one_527(void) {
     TEST_STATUS_DUMP("gpost_row((uint64_t)7)", gpost_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_551(void) {
+static __attribute__((noinline)) void test_status_dump_one_528(void) {
     TEST_STATUS_DUMP("gpost_row((uint64_t)~0ull)", gpost_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_552(void) {
+static __attribute__((noinline)) void test_status_dump_one_529(void) {
     TEST_STATUS_DUMP("gpost_status", gpost_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_553(void) {
+static __attribute__((noinline)) void test_status_dump_one_530(void) {
     TEST_STATUS_DUMP("ai_sched_status", ai_sched_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_554(void) {
+static __attribute__((noinline)) void test_status_dump_one_531(void) {
     TEST_STATUS_DUMP("ai_sched_fallbacks", ai_sched_fallbacks(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_555(void) {
+static __attribute__((noinline)) void test_status_dump_one_532(void) {
     TEST_STATUS_DUMP("gshadow_status", gshadow_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_556(void) {
+static __attribute__((noinline)) void test_status_dump_one_533(void) {
     TEST_STATUS_DUMP("gwide_status", gwide_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_557(void) {
+static __attribute__((noinline)) void test_status_dump_one_534(void) {
     TEST_STATUS_DUMP("rwalk_status", rwalk_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_558(void) {
+static __attribute__((noinline)) void test_status_dump_one_535(void) {
     TEST_STATUS_DUMP("tsw_status", tsw_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_559(void) {
+static __attribute__((noinline)) void test_status_dump_one_536(void) {
     TEST_STATUS_DUMP("tsw_row_text((uint64_t)0)", tsw_row_text((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_560(void) {
+static __attribute__((noinline)) void test_status_dump_one_537(void) {
     TEST_STATUS_DUMP("tsw_row_text((uint64_t)1)", tsw_row_text((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_561(void) {
+static __attribute__((noinline)) void test_status_dump_one_538(void) {
     TEST_STATUS_DUMP("tsw_row_text((uint64_t)2)", tsw_row_text((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_562(void) {
+static __attribute__((noinline)) void test_status_dump_one_539(void) {
     TEST_STATUS_DUMP("tsw_row_text((uint64_t)7)", tsw_row_text((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_563(void) {
+static __attribute__((noinline)) void test_status_dump_one_540(void) {
     TEST_STATUS_DUMP("tsw_row_text((uint64_t)~0ull)", tsw_row_text((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_564(void) {
+static __attribute__((noinline)) void test_status_dump_one_541(void) {
     TEST_STATUS_DUMP("areaj_row_next", areaj_row_next(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_565(void) {
+static __attribute__((noinline)) void test_status_dump_one_542(void) {
     TEST_STATUS_DUMP("areaj_status", areaj_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_566(void) {
+static __attribute__((noinline)) void test_status_dump_one_543(void) {
     TEST_STATUS_DUMP("tsig_status", tsig_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_567(void) {
+static __attribute__((noinline)) void test_status_dump_one_544(void) {
     TEST_STATUS_DUMP("wlay_status", wlay_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_568(void) {
+static __attribute__((noinline)) void test_status_dump_one_545(void) {
     TEST_STATUS_DUMP("acen_status", acen_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_569(void) {
+static __attribute__((noinline)) void test_status_dump_one_546(void) {
     TEST_STATUS_DUMP("acen_row((unsigned)0)", acen_row((unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_570(void) {
+static __attribute__((noinline)) void test_status_dump_one_547(void) {
     TEST_STATUS_DUMP("acen_row((unsigned)1)", acen_row((unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_571(void) {
+static __attribute__((noinline)) void test_status_dump_one_548(void) {
     TEST_STATUS_DUMP("acen_row((unsigned)2)", acen_row((unsigned)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_572(void) {
+static __attribute__((noinline)) void test_status_dump_one_549(void) {
     TEST_STATUS_DUMP("acen_row((unsigned)7)", acen_row((unsigned)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_573(void) {
+static __attribute__((noinline)) void test_status_dump_one_550(void) {
     TEST_STATUS_DUMP("acen_row((unsigned)~0ull)", acen_row((unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_574(void) {
+static __attribute__((noinline)) void test_status_dump_one_551(void) {
     TEST_STATUS_DUMP("bord_status", bord_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_575(void) {
+static __attribute__((noinline)) void test_status_dump_one_552(void) {
     TEST_STATUS_DUMP("bord_row_text((unsigned)0)", bord_row_text((unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_576(void) {
+static __attribute__((noinline)) void test_status_dump_one_553(void) {
     TEST_STATUS_DUMP("bord_row_text((unsigned)1)", bord_row_text((unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_577(void) {
+static __attribute__((noinline)) void test_status_dump_one_554(void) {
     TEST_STATUS_DUMP("bord_row_text((unsigned)2)", bord_row_text((unsigned)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_578(void) {
+static __attribute__((noinline)) void test_status_dump_one_555(void) {
     TEST_STATUS_DUMP("bord_row_text((unsigned)7)", bord_row_text((unsigned)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_579(void) {
+static __attribute__((noinline)) void test_status_dump_one_556(void) {
     TEST_STATUS_DUMP("bord_row_text((unsigned)~0ull)", bord_row_text((unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_580(void) {
+static __attribute__((noinline)) void test_status_dump_one_557(void) {
     TEST_STATUS_DUMP("br_row((uint64_t)0)", br_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_581(void) {
+static __attribute__((noinline)) void test_status_dump_one_558(void) {
     TEST_STATUS_DUMP("br_row((uint64_t)1)", br_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_582(void) {
+static __attribute__((noinline)) void test_status_dump_one_559(void) {
     TEST_STATUS_DUMP("br_row((uint64_t)2)", br_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_583(void) {
+static __attribute__((noinline)) void test_status_dump_one_560(void) {
     TEST_STATUS_DUMP("br_row((uint64_t)7)", br_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_584(void) {
+static __attribute__((noinline)) void test_status_dump_one_561(void) {
     TEST_STATUS_DUMP("br_row((uint64_t)~0ull)", br_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_585(void) {
+static __attribute__((noinline)) void test_status_dump_one_562(void) {
     TEST_STATUS_DUMP("br_status", br_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_586(void) {
+static __attribute__((noinline)) void test_status_dump_one_563(void) {
     TEST_STATUS_DUMP("cov_status", cov_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_587(void) {
+static __attribute__((noinline)) void test_status_dump_one_564(void) {
     TEST_STATUS_DUMP("cov_row((uint64_t)0)", cov_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_588(void) {
+static __attribute__((noinline)) void test_status_dump_one_565(void) {
     TEST_STATUS_DUMP("cov_row((uint64_t)1)", cov_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_589(void) {
+static __attribute__((noinline)) void test_status_dump_one_566(void) {
     TEST_STATUS_DUMP("cov_row((uint64_t)2)", cov_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_590(void) {
+static __attribute__((noinline)) void test_status_dump_one_567(void) {
     TEST_STATUS_DUMP("cov_row((uint64_t)7)", cov_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_591(void) {
+static __attribute__((noinline)) void test_status_dump_one_568(void) {
     TEST_STATUS_DUMP("cov_row((uint64_t)~0ull)", cov_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_592(void) {
+static __attribute__((noinline)) void test_status_dump_one_569(void) {
     TEST_STATUS_DUMP("sprof_status", sprof_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_593(void) {
+static __attribute__((noinline)) void test_status_dump_one_570(void) {
     TEST_STATUS_DUMP("sprof_row((unsigned)0)", sprof_row((unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_594(void) {
+static __attribute__((noinline)) void test_status_dump_one_571(void) {
     TEST_STATUS_DUMP("sprof_row((unsigned)1)", sprof_row((unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_595(void) {
+static __attribute__((noinline)) void test_status_dump_one_572(void) {
     TEST_STATUS_DUMP("sprof_row((unsigned)2)", sprof_row((unsigned)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_596(void) {
+static __attribute__((noinline)) void test_status_dump_one_573(void) {
     TEST_STATUS_DUMP("sprof_row((unsigned)7)", sprof_row((unsigned)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_597(void) {
+static __attribute__((noinline)) void test_status_dump_one_574(void) {
     TEST_STATUS_DUMP("sprof_row((unsigned)~0ull)", sprof_row((unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_598(void) {
+static __attribute__((noinline)) void test_status_dump_one_575(void) {
     TEST_STATUS_DUMP("sprof_spike_row", sprof_spike_row(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_599(void) {
+static __attribute__((noinline)) void test_status_dump_one_576(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("scen_format(distinct) zero", scen_format(test_status_dump_record(), (unsigned)3,
                      (unsigned)4, (unsigned)5, (unsigned)6, test_status_dump_record(),
                      test_status_dump_record(), o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_600(void) {
+static __attribute__((noinline)) void test_status_dump_one_577(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("scen_format(zeros) zero", scen_format(test_status_dump_record(), (unsigned)0,
                      (unsigned)0, (unsigned)0, (unsigned)0, test_status_dump_record(),
                      test_status_dump_record(), o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_601(void) {
+static __attribute__((noinline)) void test_status_dump_one_578(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("scen_format(distinct) pattern", scen_format(test_status_dump_record(), (unsigned)3,
                      (unsigned)4, (unsigned)5, (unsigned)6, test_status_dump_record(),
                      test_status_dump_record(), o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_602(void) {
+static __attribute__((noinline)) void test_status_dump_one_579(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("scen_format(zeros) pattern", scen_format(test_status_dump_record(), (unsigned)0,
                      (unsigned)0, (unsigned)0, (unsigned)0, test_status_dump_record(),
                      test_status_dump_record(), o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_603(void) {
+static __attribute__((noinline)) void test_status_dump_one_580(void) {
     TEST_STATUS_DUMP("spr_row((uint64_t)0)", spr_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_604(void) {
+static __attribute__((noinline)) void test_status_dump_one_581(void) {
     TEST_STATUS_DUMP("spr_row((uint64_t)1)", spr_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_605(void) {
+static __attribute__((noinline)) void test_status_dump_one_582(void) {
     TEST_STATUS_DUMP("spr_row((uint64_t)2)", spr_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_606(void) {
+static __attribute__((noinline)) void test_status_dump_one_583(void) {
     TEST_STATUS_DUMP("spr_row((uint64_t)7)", spr_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_607(void) {
+static __attribute__((noinline)) void test_status_dump_one_584(void) {
     TEST_STATUS_DUMP("spr_row((uint64_t)~0ull)", spr_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_608(void) {
+static __attribute__((noinline)) void test_status_dump_one_585(void) {
     TEST_STATUS_DUMP("spr_status", spr_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_609(void) {
+static __attribute__((noinline)) void test_status_dump_one_586(void) {
     TEST_STATUS_DUMP("sw_row((uint64_t)0)", sw_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_610(void) {
+static __attribute__((noinline)) void test_status_dump_one_587(void) {
     TEST_STATUS_DUMP("sw_row((uint64_t)1)", sw_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_611(void) {
+static __attribute__((noinline)) void test_status_dump_one_588(void) {
     TEST_STATUS_DUMP("sw_row((uint64_t)2)", sw_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_612(void) {
+static __attribute__((noinline)) void test_status_dump_one_589(void) {
     TEST_STATUS_DUMP("sw_row((uint64_t)7)", sw_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_613(void) {
+static __attribute__((noinline)) void test_status_dump_one_590(void) {
     TEST_STATUS_DUMP("sw_row((uint64_t)~0ull)", sw_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_614(void) {
+static __attribute__((noinline)) void test_status_dump_one_591(void) {
     TEST_STATUS_DUMP("sw_status", sw_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_615(void) {
+static __attribute__((noinline)) void test_status_dump_one_592(void) {
     TEST_STATUS_DUMP("memory_status", memory_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_616(void) {
+static __attribute__((noinline)) void test_status_dump_one_593(void) {
     TEST_STATUS_DUMP("srow_status", srow_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_617(void) {
+static __attribute__((noinline)) void test_status_dump_one_594(void) {
     TEST_STATUS_DUMP("creation_status", creation_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_618(void) {
+static __attribute__((noinline)) void test_status_dump_one_595(void) {
     TEST_STATUS_DUMP("creation_row((unsigned)0 (unsigned)0)", creation_row((unsigned)0, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_619(void) {
+static __attribute__((noinline)) void test_status_dump_one_596(void) {
     TEST_STATUS_DUMP("creation_row((unsigned)1 (unsigned)0)", creation_row((unsigned)1, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_620(void) {
+static __attribute__((noinline)) void test_status_dump_one_597(void) {
     TEST_STATUS_DUMP("creation_row((unsigned)0 (unsigned)1)", creation_row((unsigned)0, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_621(void) {
+static __attribute__((noinline)) void test_status_dump_one_598(void) {
     TEST_STATUS_DUMP("creation_row((unsigned)2 (unsigned)1)", creation_row((unsigned)2, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_622(void) {
+static __attribute__((noinline)) void test_status_dump_one_599(void) {
     TEST_STATUS_DUMP("creation_row((unsigned)~0ull (unsigned)~0ull)", creation_row((unsigned)~0ull,
                      (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_623(void) {
+static __attribute__((noinline)) void test_status_dump_one_600(void) {
     TEST_STATUS_DUMP("fit_text((uint64_t)0)", fit_text((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_624(void) {
+static __attribute__((noinline)) void test_status_dump_one_601(void) {
     TEST_STATUS_DUMP("fit_text((uint64_t)1)", fit_text((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_625(void) {
+static __attribute__((noinline)) void test_status_dump_one_602(void) {
     TEST_STATUS_DUMP("fit_text((uint64_t)2)", fit_text((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_626(void) {
+static __attribute__((noinline)) void test_status_dump_one_603(void) {
     TEST_STATUS_DUMP("fit_text((uint64_t)7)", fit_text((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_627(void) {
+static __attribute__((noinline)) void test_status_dump_one_604(void) {
     TEST_STATUS_DUMP("fit_text((uint64_t)~0ull)", fit_text((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_628(void) {
+static __attribute__((noinline)) void test_status_dump_one_605(void) {
     TEST_STATUS_DUMP("fitw_status", fitw_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_629(void) {
+static __attribute__((noinline)) void test_status_dump_one_606(void) {
     TEST_STATUS_DUMP("ptrace_row(distinct)", ptrace_row((unsigned)3, (uint64_t)4, (int)5, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_630(void) {
+static __attribute__((noinline)) void test_status_dump_one_607(void) {
     TEST_STATUS_DUMP("ptrace_row(zeros)", ptrace_row((unsigned)0, (uint64_t)0, (int)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_631(void) {
+static __attribute__((noinline)) void test_status_dump_one_608(void) {
     TEST_STATUS_DUMP("ptrace_status", ptrace_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_632(void) {
+static __attribute__((noinline)) void test_status_dump_one_609(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("request_hex((int)0 (unsigned)0) zero", request_hex(o, c, (int)0, "text1",
                      test_status_dump_record(), (unsigned)0));
 }
-static __attribute__((noinline)) void test_status_dump_one_633(void) {
+static __attribute__((noinline)) void test_status_dump_one_610(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("request_hex((int)1 (unsigned)0) zero", request_hex(o, c, (int)1, "text1",
                      test_status_dump_record(), (unsigned)0));
 }
-static __attribute__((noinline)) void test_status_dump_one_634(void) {
+static __attribute__((noinline)) void test_status_dump_one_611(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("request_hex((int)0 (unsigned)1) zero", request_hex(o, c, (int)0, "text1",
                      test_status_dump_record(), (unsigned)1));
 }
-static __attribute__((noinline)) void test_status_dump_one_635(void) {
+static __attribute__((noinline)) void test_status_dump_one_612(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("request_hex((int)2 (unsigned)1) zero", request_hex(o, c, (int)2, "text1",
                      test_status_dump_record(), (unsigned)1));
 }
-static __attribute__((noinline)) void test_status_dump_one_636(void) {
+static __attribute__((noinline)) void test_status_dump_one_613(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("request_hex((int)~0ull (unsigned)~0ull) zero", request_hex(o, c, (int)~0ull, "text1",
                      test_status_dump_record(), (unsigned)~0ull));
 }
-static __attribute__((noinline)) void test_status_dump_one_637(void) {
+static __attribute__((noinline)) void test_status_dump_one_614(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("request_hex((int)0 (unsigned)0) pattern", request_hex(o, c, (int)0, "text1",
                      test_status_dump_record(), (unsigned)0));
 }
-static __attribute__((noinline)) void test_status_dump_one_638(void) {
+static __attribute__((noinline)) void test_status_dump_one_615(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("request_hex((int)1 (unsigned)0) pattern", request_hex(o, c, (int)1, "text1",
                      test_status_dump_record(), (unsigned)0));
 }
-static __attribute__((noinline)) void test_status_dump_one_639(void) {
+static __attribute__((noinline)) void test_status_dump_one_616(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("request_hex((int)0 (unsigned)1) pattern", request_hex(o, c, (int)0, "text1",
                      test_status_dump_record(), (unsigned)1));
 }
-static __attribute__((noinline)) void test_status_dump_one_640(void) {
+static __attribute__((noinline)) void test_status_dump_one_617(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("request_hex((int)2 (unsigned)1) pattern", request_hex(o, c, (int)2, "text1",
                      test_status_dump_record(), (unsigned)1));
 }
-static __attribute__((noinline)) void test_status_dump_one_641(void) {
+static __attribute__((noinline)) void test_status_dump_one_618(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("request_hex((int)~0ull (unsigned)~0ull) pattern", request_hex(o, c, (int)~0ull, "text1",
                      test_status_dump_record(), (unsigned)~0ull));
 }
-static __attribute__((noinline)) void test_status_dump_one_642(void) {
+static __attribute__((noinline)) void test_status_dump_one_619(void) {
     TEST_STATUS_DUMP("st_status", st_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_643(void) {
+static __attribute__((noinline)) void test_status_dump_one_620(void) {
     TEST_STATUS_DUMP("st_row((uint64_t)0)", st_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_644(void) {
+static __attribute__((noinline)) void test_status_dump_one_621(void) {
     TEST_STATUS_DUMP("st_row((uint64_t)1)", st_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_645(void) {
+static __attribute__((noinline)) void test_status_dump_one_622(void) {
     TEST_STATUS_DUMP("st_row((uint64_t)2)", st_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_646(void) {
+static __attribute__((noinline)) void test_status_dump_one_623(void) {
     TEST_STATUS_DUMP("st_row((uint64_t)7)", st_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_647(void) {
+static __attribute__((noinline)) void test_status_dump_one_624(void) {
     TEST_STATUS_DUMP("st_row((uint64_t)~0ull)", st_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_648(void) {
+static __attribute__((noinline)) void test_status_dump_one_625(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("transition_state_format((unsigned)0) zero",
                      transition_state_format(test_status_dump_record(), (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_649(void) {
+static __attribute__((noinline)) void test_status_dump_one_626(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("transition_state_format((unsigned)1) zero",
                      transition_state_format(test_status_dump_record(), (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_650(void) {
+static __attribute__((noinline)) void test_status_dump_one_627(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("transition_state_format((unsigned)2) zero",
                      transition_state_format(test_status_dump_record(), (unsigned)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_651(void) {
+static __attribute__((noinline)) void test_status_dump_one_628(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("transition_state_format((unsigned)7) zero",
                      transition_state_format(test_status_dump_record(), (unsigned)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_652(void) {
+static __attribute__((noinline)) void test_status_dump_one_629(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("transition_state_format((unsigned)~0ull) zero",
                      transition_state_format(test_status_dump_record(), (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_653(void) {
+static __attribute__((noinline)) void test_status_dump_one_630(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("transition_state_format((unsigned)0) pattern",
                      transition_state_format(test_status_dump_record(), (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_654(void) {
+static __attribute__((noinline)) void test_status_dump_one_631(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("transition_state_format((unsigned)1) pattern",
                      transition_state_format(test_status_dump_record(), (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_655(void) {
+static __attribute__((noinline)) void test_status_dump_one_632(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("transition_state_format((unsigned)2) pattern",
                      transition_state_format(test_status_dump_record(), (unsigned)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_656(void) {
+static __attribute__((noinline)) void test_status_dump_one_633(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("transition_state_format((unsigned)7) pattern",
                      transition_state_format(test_status_dump_record(), (unsigned)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_657(void) {
+static __attribute__((noinline)) void test_status_dump_one_634(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("transition_state_format((unsigned)~0ull) pattern",
                      transition_state_format(test_status_dump_record(), (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_658(void) {
+static __attribute__((noinline)) void test_status_dump_one_635(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("transition_format((unsigned)0) zero", transition_format(test_status_dump_record(),
                      (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_659(void) {
+static __attribute__((noinline)) void test_status_dump_one_636(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("transition_format((unsigned)1) zero", transition_format(test_status_dump_record(),
                      (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_660(void) {
+static __attribute__((noinline)) void test_status_dump_one_637(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("transition_format((unsigned)2) zero", transition_format(test_status_dump_record(),
                      (unsigned)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_661(void) {
+static __attribute__((noinline)) void test_status_dump_one_638(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("transition_format((unsigned)7) zero", transition_format(test_status_dump_record(),
                      (unsigned)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_662(void) {
+static __attribute__((noinline)) void test_status_dump_one_639(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("transition_format((unsigned)~0ull) zero", transition_format(test_status_dump_record(),
                      (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_663(void) {
+static __attribute__((noinline)) void test_status_dump_one_640(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("transition_format((unsigned)0) pattern", transition_format(test_status_dump_record(),
                      (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_664(void) {
+static __attribute__((noinline)) void test_status_dump_one_641(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("transition_format((unsigned)1) pattern", transition_format(test_status_dump_record(),
                      (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_665(void) {
+static __attribute__((noinline)) void test_status_dump_one_642(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("transition_format((unsigned)2) pattern", transition_format(test_status_dump_record(),
                      (unsigned)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_666(void) {
+static __attribute__((noinline)) void test_status_dump_one_643(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("transition_format((unsigned)7) pattern", transition_format(test_status_dump_record(),
                      (unsigned)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_667(void) {
+static __attribute__((noinline)) void test_status_dump_one_644(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("transition_format((unsigned)~0ull) pattern",
                      transition_format(test_status_dump_record(), (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_668(void) {
+static __attribute__((noinline)) void test_status_dump_one_645(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("transition_diag_format((unsigned)0) zero",
                      transition_diag_format(test_status_dump_record(), (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_669(void) {
+static __attribute__((noinline)) void test_status_dump_one_646(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("transition_diag_format((unsigned)1) zero",
                      transition_diag_format(test_status_dump_record(), (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_670(void) {
+static __attribute__((noinline)) void test_status_dump_one_647(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("transition_diag_format((unsigned)2) zero",
                      transition_diag_format(test_status_dump_record(), (unsigned)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_671(void) {
+static __attribute__((noinline)) void test_status_dump_one_648(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("transition_diag_format((unsigned)7) zero",
                      transition_diag_format(test_status_dump_record(), (unsigned)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_672(void) {
+static __attribute__((noinline)) void test_status_dump_one_649(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("transition_diag_format((unsigned)~0ull) zero",
                      transition_diag_format(test_status_dump_record(), (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_673(void) {
+static __attribute__((noinline)) void test_status_dump_one_650(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("transition_diag_format((unsigned)0) pattern",
                      transition_diag_format(test_status_dump_record(), (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_674(void) {
+static __attribute__((noinline)) void test_status_dump_one_651(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("transition_diag_format((unsigned)1) pattern",
                      transition_diag_format(test_status_dump_record(), (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_675(void) {
+static __attribute__((noinline)) void test_status_dump_one_652(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("transition_diag_format((unsigned)2) pattern",
                      transition_diag_format(test_status_dump_record(), (unsigned)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_676(void) {
+static __attribute__((noinline)) void test_status_dump_one_653(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("transition_diag_format((unsigned)7) pattern",
                      transition_diag_format(test_status_dump_record(), (unsigned)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_677(void) {
+static __attribute__((noinline)) void test_status_dump_one_654(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("transition_diag_format((unsigned)~0ull) pattern",
                      transition_diag_format(test_status_dump_record(), (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_678(void) {
+static __attribute__((noinline)) void test_status_dump_one_655(void) {
     TEST_STATUS_DUMP("trr_row((uint64_t)0)", trr_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_679(void) {
+static __attribute__((noinline)) void test_status_dump_one_656(void) {
     TEST_STATUS_DUMP("trr_row((uint64_t)1)", trr_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_680(void) {
+static __attribute__((noinline)) void test_status_dump_one_657(void) {
     TEST_STATUS_DUMP("trr_row((uint64_t)2)", trr_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_681(void) {
+static __attribute__((noinline)) void test_status_dump_one_658(void) {
     TEST_STATUS_DUMP("trr_row((uint64_t)7)", trr_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_682(void) {
+static __attribute__((noinline)) void test_status_dump_one_659(void) {
     TEST_STATUS_DUMP("trr_row((uint64_t)~0ull)", trr_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_683(void) {
+static __attribute__((noinline)) void test_status_dump_one_660(void) {
     TEST_STATUS_DUMP("trr_status", trr_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_684(void) {
+static __attribute__((noinline)) void test_status_dump_one_661(void) {
     TEST_STATUS_DUMP("ankw_status", ankw_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_685(void) {
-    TEST_STATUS_DUMP("bw_text((uint64_t)0)", bw_text((uint64_t)0, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_686(void) {
-    TEST_STATUS_DUMP("bw_text((uint64_t)1)", bw_text((uint64_t)1, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_687(void) {
-    TEST_STATUS_DUMP("bw_text((uint64_t)2)", bw_text((uint64_t)2, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_688(void) {
-    TEST_STATUS_DUMP("bw_text((uint64_t)7)", bw_text((uint64_t)7, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_689(void) {
-    TEST_STATUS_DUMP("bw_text((uint64_t)~0ull)", bw_text((uint64_t)~0ull, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_690(void) {
-    TEST_STATUS_DUMP("bw_status", bw_status(o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_691(void) {
-    TEST_STATUS_DUMP("bdw_text((uint64_t)0)", bdw_text((uint64_t)0, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_692(void) {
-    TEST_STATUS_DUMP("bdw_text((uint64_t)1)", bdw_text((uint64_t)1, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_693(void) {
-    TEST_STATUS_DUMP("bdw_text((uint64_t)2)", bdw_text((uint64_t)2, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_694(void) {
-    TEST_STATUS_DUMP("bdw_text((uint64_t)7)", bdw_text((uint64_t)7, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_695(void) {
-    TEST_STATUS_DUMP("bdw_text((uint64_t)~0ull)", bdw_text((uint64_t)~0ull, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_696(void) {
-    TEST_STATUS_DUMP("bdw_status", bdw_status(o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_697(void) {
+static __attribute__((noinline)) void test_status_dump_one_662(void) {
     TEST_STATUS_DUMP("cwatch_status", cwatch_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_698(void) {
-    TEST_STATUS_DUMP("dw_row((uint64_t)0)", dw_row((uint64_t)0, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_699(void) {
-    TEST_STATUS_DUMP("dw_row((uint64_t)1)", dw_row((uint64_t)1, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_700(void) {
-    TEST_STATUS_DUMP("dw_row((uint64_t)2)", dw_row((uint64_t)2, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_701(void) {
-    TEST_STATUS_DUMP("dw_row((uint64_t)7)", dw_row((uint64_t)7, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_702(void) {
-    TEST_STATUS_DUMP("dw_row((uint64_t)~0ull)", dw_row((uint64_t)~0ull, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_703(void) {
-    TEST_STATUS_DUMP("dw_stray_row((uint64_t)0)", dw_stray_row((uint64_t)0, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_704(void) {
-    TEST_STATUS_DUMP("dw_stray_row((uint64_t)1)", dw_stray_row((uint64_t)1, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_705(void) {
-    TEST_STATUS_DUMP("dw_stray_row((uint64_t)2)", dw_stray_row((uint64_t)2, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_706(void) {
-    TEST_STATUS_DUMP("dw_stray_row((uint64_t)7)", dw_stray_row((uint64_t)7, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_707(void) {
-    TEST_STATUS_DUMP("dw_stray_row((uint64_t)~0ull)", dw_stray_row((uint64_t)~0ull, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_708(void) {
-    TEST_STATUS_DUMP("dw_status", dw_status(o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_709(void) {
+static __attribute__((noinline)) void test_status_dump_one_663(void) {
     TEST_STATUS_DUMP("fxc_status", fxc_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_710(void) {
-    TEST_STATUS_DUMP("hlw_text((uint64_t)0)", hlw_text((uint64_t)0, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_711(void) {
-    TEST_STATUS_DUMP("hlw_text((uint64_t)1)", hlw_text((uint64_t)1, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_712(void) {
-    TEST_STATUS_DUMP("hlw_text((uint64_t)2)", hlw_text((uint64_t)2, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_713(void) {
-    TEST_STATUS_DUMP("hlw_text((uint64_t)7)", hlw_text((uint64_t)7, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_714(void) {
-    TEST_STATUS_DUMP("hlw_text((uint64_t)~0ull)", hlw_text((uint64_t)~0ull, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_715(void) {
-    TEST_STATUS_DUMP("hlw_status", hlw_status(o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_716(void) {
+static __attribute__((noinline)) void test_status_dump_one_664(void) {
     TEST_STATUS_DUMP("mwatch_row", mwatch_row(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_717(void) {
+static __attribute__((noinline)) void test_status_dump_one_665(void) {
     TEST_STATUS_DUMP("motion_door_row((uint64_t)0)", motion_door_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_718(void) {
+static __attribute__((noinline)) void test_status_dump_one_666(void) {
     TEST_STATUS_DUMP("motion_door_row((uint64_t)1)", motion_door_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_719(void) {
+static __attribute__((noinline)) void test_status_dump_one_667(void) {
     TEST_STATUS_DUMP("motion_door_row((uint64_t)2)", motion_door_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_720(void) {
+static __attribute__((noinline)) void test_status_dump_one_668(void) {
     TEST_STATUS_DUMP("motion_door_row((uint64_t)7)", motion_door_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_721(void) {
+static __attribute__((noinline)) void test_status_dump_one_669(void) {
     TEST_STATUS_DUMP("motion_door_row((uint64_t)~0ull)", motion_door_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_722(void) {
+static __attribute__((noinline)) void test_status_dump_one_670(void) {
     TEST_STATUS_DUMP("motion_refresh_row((uint64_t)0)", motion_refresh_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_723(void) {
+static __attribute__((noinline)) void test_status_dump_one_671(void) {
     TEST_STATUS_DUMP("motion_refresh_row((uint64_t)1)", motion_refresh_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_724(void) {
+static __attribute__((noinline)) void test_status_dump_one_672(void) {
     TEST_STATUS_DUMP("motion_refresh_row((uint64_t)2)", motion_refresh_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_725(void) {
+static __attribute__((noinline)) void test_status_dump_one_673(void) {
     TEST_STATUS_DUMP("motion_refresh_row((uint64_t)7)", motion_refresh_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_726(void) {
+static __attribute__((noinline)) void test_status_dump_one_674(void) {
     TEST_STATUS_DUMP("motion_refresh_row((uint64_t)~0ull)", motion_refresh_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_727(void) {
+static __attribute__((noinline)) void test_status_dump_one_675(void) {
     TEST_STATUS_DUMP("motion_event_row((uint64_t)0)", motion_event_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_728(void) {
+static __attribute__((noinline)) void test_status_dump_one_676(void) {
     TEST_STATUS_DUMP("motion_event_row((uint64_t)1)", motion_event_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_729(void) {
+static __attribute__((noinline)) void test_status_dump_one_677(void) {
     TEST_STATUS_DUMP("motion_event_row((uint64_t)2)", motion_event_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_730(void) {
+static __attribute__((noinline)) void test_status_dump_one_678(void) {
     TEST_STATUS_DUMP("motion_event_row((uint64_t)7)", motion_event_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_731(void) {
+static __attribute__((noinline)) void test_status_dump_one_679(void) {
     TEST_STATUS_DUMP("motion_event_row((uint64_t)~0ull)", motion_event_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_732(void) {
+static __attribute__((noinline)) void test_status_dump_one_680(void) {
     TEST_STATUS_DUMP("motion_order_row((uint64_t)0)", motion_order_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_733(void) {
+static __attribute__((noinline)) void test_status_dump_one_681(void) {
     TEST_STATUS_DUMP("motion_order_row((uint64_t)1)", motion_order_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_734(void) {
+static __attribute__((noinline)) void test_status_dump_one_682(void) {
     TEST_STATUS_DUMP("motion_order_row((uint64_t)2)", motion_order_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_735(void) {
+static __attribute__((noinline)) void test_status_dump_one_683(void) {
     TEST_STATUS_DUMP("motion_order_row((uint64_t)7)", motion_order_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_736(void) {
+static __attribute__((noinline)) void test_status_dump_one_684(void) {
     TEST_STATUS_DUMP("motion_order_row((uint64_t)~0ull)", motion_order_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_737(void) {
+static __attribute__((noinline)) void test_status_dump_one_685(void) {
     TEST_STATUS_DUMP("motion_target_row((uint64_t)0)", motion_target_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_738(void) {
+static __attribute__((noinline)) void test_status_dump_one_686(void) {
     TEST_STATUS_DUMP("motion_target_row((uint64_t)1)", motion_target_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_739(void) {
+static __attribute__((noinline)) void test_status_dump_one_687(void) {
     TEST_STATUS_DUMP("motion_target_row((uint64_t)2)", motion_target_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_740(void) {
+static __attribute__((noinline)) void test_status_dump_one_688(void) {
     TEST_STATUS_DUMP("motion_target_row((uint64_t)7)", motion_target_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_741(void) {
+static __attribute__((noinline)) void test_status_dump_one_689(void) {
     TEST_STATUS_DUMP("motion_target_row((uint64_t)~0ull)", motion_target_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_742(void) {
+static __attribute__((noinline)) void test_status_dump_one_690(void) {
     TEST_STATUS_DUMP("motion_watch_row((uint64_t)0)", motion_watch_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_743(void) {
+static __attribute__((noinline)) void test_status_dump_one_691(void) {
     TEST_STATUS_DUMP("motion_watch_row((uint64_t)1)", motion_watch_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_744(void) {
+static __attribute__((noinline)) void test_status_dump_one_692(void) {
     TEST_STATUS_DUMP("motion_watch_row((uint64_t)2)", motion_watch_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_745(void) {
+static __attribute__((noinline)) void test_status_dump_one_693(void) {
     TEST_STATUS_DUMP("motion_watch_row((uint64_t)7)", motion_watch_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_746(void) {
+static __attribute__((noinline)) void test_status_dump_one_694(void) {
     TEST_STATUS_DUMP("motion_watch_row((uint64_t)~0ull)", motion_watch_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_747(void) {
+static __attribute__((noinline)) void test_status_dump_one_695(void) {
     TEST_STATUS_DUMP("motion_watch_digest((uint64_t)0)", motion_watch_digest((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_748(void) {
+static __attribute__((noinline)) void test_status_dump_one_696(void) {
     TEST_STATUS_DUMP("motion_watch_digest((uint64_t)1)", motion_watch_digest((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_749(void) {
+static __attribute__((noinline)) void test_status_dump_one_697(void) {
     TEST_STATUS_DUMP("motion_watch_digest((uint64_t)2)", motion_watch_digest((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_750(void) {
+static __attribute__((noinline)) void test_status_dump_one_698(void) {
     TEST_STATUS_DUMP("motion_watch_digest((uint64_t)7)", motion_watch_digest((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_751(void) {
+static __attribute__((noinline)) void test_status_dump_one_699(void) {
     TEST_STATUS_DUMP("motion_watch_digest((uint64_t)~0ull)", motion_watch_digest((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_752(void) {
+static __attribute__((noinline)) void test_status_dump_one_700(void) {
     TEST_STATUS_DUMP("motion_spline_row((uint64_t)0)", motion_spline_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_753(void) {
+static __attribute__((noinline)) void test_status_dump_one_701(void) {
     TEST_STATUS_DUMP("motion_spline_row((uint64_t)1)", motion_spline_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_754(void) {
+static __attribute__((noinline)) void test_status_dump_one_702(void) {
     TEST_STATUS_DUMP("motion_spline_row((uint64_t)2)", motion_spline_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_755(void) {
+static __attribute__((noinline)) void test_status_dump_one_703(void) {
     TEST_STATUS_DUMP("motion_spline_row((uint64_t)7)", motion_spline_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_756(void) {
+static __attribute__((noinline)) void test_status_dump_one_704(void) {
     TEST_STATUS_DUMP("motion_spline_row((uint64_t)~0ull)", motion_spline_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_757(void) {
+static __attribute__((noinline)) void test_status_dump_one_705(void) {
     TEST_STATUS_DUMP("motion_watch_status", motion_watch_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_758(void) {
+static __attribute__((noinline)) void test_status_dump_one_706(void) {
     TEST_STATUS_DUMP("nst_status", nst_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_759(void) {
+static __attribute__((noinline)) void test_status_dump_one_707(void) {
     TEST_STATUS_DUMP("nst_rows((uint64_t)0)", nst_rows(o, c, (uint64_t)0));
 }
-static __attribute__((noinline)) void test_status_dump_one_760(void) {
+static __attribute__((noinline)) void test_status_dump_one_708(void) {
     TEST_STATUS_DUMP("nst_rows((uint64_t)1)", nst_rows(o, c, (uint64_t)1));
 }
-static __attribute__((noinline)) void test_status_dump_one_761(void) {
+static __attribute__((noinline)) void test_status_dump_one_709(void) {
     TEST_STATUS_DUMP("nst_rows((uint64_t)2)", nst_rows(o, c, (uint64_t)2));
 }
-static __attribute__((noinline)) void test_status_dump_one_762(void) {
+static __attribute__((noinline)) void test_status_dump_one_710(void) {
     TEST_STATUS_DUMP("nst_rows((uint64_t)7)", nst_rows(o, c, (uint64_t)7));
 }
-static __attribute__((noinline)) void test_status_dump_one_763(void) {
+static __attribute__((noinline)) void test_status_dump_one_711(void) {
     TEST_STATUS_DUMP("nst_rows((uint64_t)~0ull)", nst_rows(o, c, (uint64_t)~0ull));
 }
-static __attribute__((noinline)) void test_status_dump_one_764(void) {
+static __attribute__((noinline)) void test_status_dump_one_712(void) {
     TEST_STATUS_DUMP("nrw_status", nrw_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_765(void) {
+static __attribute__((noinline)) void test_status_dump_one_713(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("rqw_row(distinct) zero", rqw_row(o, c, (uint64_t)3, (unsigned)4, (uint64_t)5,
                      (uint64_t)6, (long)7, (uint64_t)8, (uint64_t)9, (long long)10, (long long)11,
                      (uint64_t)12, (uint64_t)13, (uint64_t)14, (long long)15, (long long)16, (long long)17,
                      (long long)18, (long long)19, "text1", "text1"));
 }
-static __attribute__((noinline)) void test_status_dump_one_766(void) {
+static __attribute__((noinline)) void test_status_dump_one_714(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("rqw_row(zeros) zero", rqw_row(o, c, (uint64_t)0, (unsigned)0, (uint64_t)0, (uint64_t)0,
                      (long)0, (uint64_t)0, (uint64_t)0, (long long)0, (long long)0, (uint64_t)0, (uint64_t)0,
                      (uint64_t)0, (long long)0, (long long)0, (long long)0, (long long)0, (long long)0,
                      "text1", "text1"));
 }
-static __attribute__((noinline)) void test_status_dump_one_767(void) {
+static __attribute__((noinline)) void test_status_dump_one_715(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("rqw_row(distinct) pattern", rqw_row(o, c, (uint64_t)3, (unsigned)4, (uint64_t)5,
                      (uint64_t)6, (long)7, (uint64_t)8, (uint64_t)9, (long long)10, (long long)11,
                      (uint64_t)12, (uint64_t)13, (uint64_t)14, (long long)15, (long long)16, (long long)17,
                      (long long)18, (long long)19, "text1", "text1"));
 }
-static __attribute__((noinline)) void test_status_dump_one_768(void) {
+static __attribute__((noinline)) void test_status_dump_one_716(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("rqw_row(zeros) pattern", rqw_row(o, c, (uint64_t)0, (unsigned)0, (uint64_t)0,
                      (uint64_t)0, (long)0, (uint64_t)0, (uint64_t)0, (long long)0, (long long)0, (uint64_t)0,
                      (uint64_t)0, (uint64_t)0, (long long)0, (long long)0, (long long)0, (long long)0,
                      (long long)0, "text1", "text1"));
 }
-static __attribute__((noinline)) void test_status_dump_one_769(void) {
+static __attribute__((noinline)) void test_status_dump_one_717(void) {
     TEST_STATUS_DUMP("rqw_job_row(distinct)", rqw_job_row(o, c, (uint64_t)3, (long)4, (int)5, (uint64_t)6,
                      (long long)7, 11.25, 12.5));
 }
-static __attribute__((noinline)) void test_status_dump_one_770(void) {
+static __attribute__((noinline)) void test_status_dump_one_718(void) {
     TEST_STATUS_DUMP("rqw_job_row(zeros)", rqw_job_row(o, c, (uint64_t)0, (long)0, (int)0, (uint64_t)0,
                      (long long)0, 1.25, 1.25));
 }
-static __attribute__((noinline)) void test_status_dump_one_771(void) {
+static __attribute__((noinline)) void test_status_dump_one_719(void) {
     TEST_STATUS_DUMP("scw_row(distinct)", scw_row(o, c, (uint64_t)3, (int)4, (long long)5, (uint64_t)6,
                      (int)7, (long long)8, (unsigned long)9, (uint32_t)10, (uint64_t)11));
 }
-static __attribute__((noinline)) void test_status_dump_one_772(void) {
+static __attribute__((noinline)) void test_status_dump_one_720(void) {
     TEST_STATUS_DUMP("scw_row(zeros)", scw_row(o, c, (uint64_t)0, (int)0, (long long)0, (uint64_t)0, (int)0,
                      (long long)0, (unsigned long)0, (uint32_t)0, (uint64_t)0));
 }
-static __attribute__((noinline)) void test_status_dump_one_773(void) {
+static __attribute__((noinline)) void test_status_dump_one_721(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("scw_xform_row(distinct) zero", scw_xform_row(o, c, (uint64_t)3, (unsigned)4,
                      (uint64_t)5, (uint32_t)6, (uint64_t)7, (uint64_t)8, test_status_dump_record(),
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_774(void) {
+static __attribute__((noinline)) void test_status_dump_one_722(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("scw_xform_row(zeros) zero", scw_xform_row(o, c, (uint64_t)0, (unsigned)0, (uint64_t)0,
                      (uint32_t)0, (uint64_t)0, (uint64_t)0, test_status_dump_record(),
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_775(void) {
+static __attribute__((noinline)) void test_status_dump_one_723(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("scw_xform_row(distinct) pattern", scw_xform_row(o, c, (uint64_t)3, (unsigned)4,
                      (uint64_t)5, (uint32_t)6, (uint64_t)7, (uint64_t)8, test_status_dump_record(),
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_776(void) {
+static __attribute__((noinline)) void test_status_dump_one_724(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("scw_xform_row(zeros) pattern", scw_xform_row(o, c, (uint64_t)0, (unsigned)0,
                      (uint64_t)0, (uint32_t)0, (uint64_t)0, (uint64_t)0, test_status_dump_record(),
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_777(void) {
+static __attribute__((noinline)) void test_status_dump_one_725(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("swatch_text(distinct) zero", swatch_text((uint64_t)3, (uint64_t)4, (unsigned)5,
                      test_status_dump_record(), test_status_dump_record(), o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_778(void) {
+static __attribute__((noinline)) void test_status_dump_one_726(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("swatch_text(zeros) zero", swatch_text((uint64_t)0, (uint64_t)0, (unsigned)0,
                      test_status_dump_record(), test_status_dump_record(), o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_779(void) {
+static __attribute__((noinline)) void test_status_dump_one_727(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("swatch_text(distinct) pattern", swatch_text((uint64_t)3, (uint64_t)4, (unsigned)5,
                      test_status_dump_record(), test_status_dump_record(), o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_780(void) {
+static __attribute__((noinline)) void test_status_dump_one_728(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("swatch_text(zeros) pattern", swatch_text((uint64_t)0, (uint64_t)0, (unsigned)0,
                      test_status_dump_record(), test_status_dump_record(), o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_781(void) {
+static __attribute__((noinline)) void test_status_dump_one_729(void) {
     TEST_STATUS_DUMP("swatch_status", swatch_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_782(void) {
-    TEST_STATUS_DUMP("wreck_row((uint64_t)0)", wreck_row((uint64_t)0, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_783(void) {
-    TEST_STATUS_DUMP("wreck_row((uint64_t)1)", wreck_row((uint64_t)1, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_784(void) {
-    TEST_STATUS_DUMP("wreck_row((uint64_t)2)", wreck_row((uint64_t)2, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_785(void) {
-    TEST_STATUS_DUMP("wreck_row((uint64_t)7)", wreck_row((uint64_t)7, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_786(void) {
-    TEST_STATUS_DUMP("wreck_row((uint64_t)~0ull)", wreck_row((uint64_t)~0ull, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_787(void) {
-    TEST_STATUS_DUMP("wreck_write_row((uint64_t)0)", wreck_write_row((uint64_t)0, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_788(void) {
-    TEST_STATUS_DUMP("wreck_write_row((uint64_t)1)", wreck_write_row((uint64_t)1, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_789(void) {
-    TEST_STATUS_DUMP("wreck_write_row((uint64_t)2)", wreck_write_row((uint64_t)2, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_790(void) {
-    TEST_STATUS_DUMP("wreck_write_row((uint64_t)7)", wreck_write_row((uint64_t)7, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_791(void) {
-    TEST_STATUS_DUMP("wreck_write_row((uint64_t)~0ull)", wreck_write_row((uint64_t)~0ull, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_792(void) {
-    TEST_STATUS_DUMP("wreck_status", wreck_status(o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_793(void) {
+static __attribute__((noinline)) void test_status_dump_one_730(void) {
     TEST_STATUS_DUMP("world_action_status", world_action_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_794(void) {
+static __attribute__((noinline)) void test_status_dump_one_731(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_action_format((unsigned)0 (unsigned)0) zero",
                      world_action_format(test_status_dump_record(), (unsigned)0, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_795(void) {
+static __attribute__((noinline)) void test_status_dump_one_732(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_action_format((unsigned)1 (unsigned)0) zero",
                      world_action_format(test_status_dump_record(), (unsigned)1, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_796(void) {
+static __attribute__((noinline)) void test_status_dump_one_733(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_action_format((unsigned)0 (unsigned)1) zero",
                      world_action_format(test_status_dump_record(), (unsigned)0, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_797(void) {
+static __attribute__((noinline)) void test_status_dump_one_734(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_action_format((unsigned)2 (unsigned)1) zero",
                      world_action_format(test_status_dump_record(), (unsigned)2, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_798(void) {
+static __attribute__((noinline)) void test_status_dump_one_735(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_action_format((unsigned)~0ull (unsigned)~0ull) zero",
                      world_action_format(test_status_dump_record(), (unsigned)~0ull, (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_799(void) {
+static __attribute__((noinline)) void test_status_dump_one_736(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_action_format((unsigned)0 (unsigned)0) pattern",
                      world_action_format(test_status_dump_record(), (unsigned)0, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_800(void) {
+static __attribute__((noinline)) void test_status_dump_one_737(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_action_format((unsigned)1 (unsigned)0) pattern",
                      world_action_format(test_status_dump_record(), (unsigned)1, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_801(void) {
+static __attribute__((noinline)) void test_status_dump_one_738(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_action_format((unsigned)0 (unsigned)1) pattern",
                      world_action_format(test_status_dump_record(), (unsigned)0, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_802(void) {
+static __attribute__((noinline)) void test_status_dump_one_739(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_action_format((unsigned)2 (unsigned)1) pattern",
                      world_action_format(test_status_dump_record(), (unsigned)2, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_803(void) {
+static __attribute__((noinline)) void test_status_dump_one_740(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_action_format((unsigned)~0ull (unsigned)~0ull) pattern",
                      world_action_format(test_status_dump_record(), (unsigned)~0ull, (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_804(void) {
+static __attribute__((noinline)) void test_status_dump_one_741(void) {
     TEST_STATUS_DUMP("world_values_status", world_values_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_805(void) {
+static __attribute__((noinline)) void test_status_dump_one_742(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_values_format((unsigned)0 (unsigned)0) zero",
                      world_values_format(test_status_dump_record(), (unsigned)0, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_806(void) {
+static __attribute__((noinline)) void test_status_dump_one_743(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_values_format((unsigned)1 (unsigned)0) zero",
                      world_values_format(test_status_dump_record(), (unsigned)1, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_807(void) {
+static __attribute__((noinline)) void test_status_dump_one_744(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_values_format((unsigned)0 (unsigned)1) zero",
                      world_values_format(test_status_dump_record(), (unsigned)0, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_808(void) {
+static __attribute__((noinline)) void test_status_dump_one_745(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_values_format((unsigned)2 (unsigned)1) zero",
                      world_values_format(test_status_dump_record(), (unsigned)2, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_809(void) {
+static __attribute__((noinline)) void test_status_dump_one_746(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_values_format((unsigned)~0ull (unsigned)~0ull) zero",
                      world_values_format(test_status_dump_record(), (unsigned)~0ull, (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_810(void) {
+static __attribute__((noinline)) void test_status_dump_one_747(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_values_format((unsigned)0 (unsigned)0) pattern",
                      world_values_format(test_status_dump_record(), (unsigned)0, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_811(void) {
+static __attribute__((noinline)) void test_status_dump_one_748(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_values_format((unsigned)1 (unsigned)0) pattern",
                      world_values_format(test_status_dump_record(), (unsigned)1, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_812(void) {
+static __attribute__((noinline)) void test_status_dump_one_749(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_values_format((unsigned)0 (unsigned)1) pattern",
                      world_values_format(test_status_dump_record(), (unsigned)0, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_813(void) {
+static __attribute__((noinline)) void test_status_dump_one_750(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_values_format((unsigned)2 (unsigned)1) pattern",
                      world_values_format(test_status_dump_record(), (unsigned)2, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_814(void) {
+static __attribute__((noinline)) void test_status_dump_one_751(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_values_format((unsigned)~0ull (unsigned)~0ull) pattern",
                      world_values_format(test_status_dump_record(), (unsigned)~0ull, (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_815(void) {
+static __attribute__((noinline)) void test_status_dump_one_752(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_unknown_identity_format((unsigned)0 (unsigned)0) zero",
                      world_unknown_identity_format(test_status_dump_record(), (unsigned)0, (unsigned)0, o,
                      c));
 }
-static __attribute__((noinline)) void test_status_dump_one_816(void) {
+static __attribute__((noinline)) void test_status_dump_one_753(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_unknown_identity_format((unsigned)1 (unsigned)0) zero",
                      world_unknown_identity_format(test_status_dump_record(), (unsigned)1, (unsigned)0, o,
                      c));
 }
-static __attribute__((noinline)) void test_status_dump_one_817(void) {
+static __attribute__((noinline)) void test_status_dump_one_754(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_unknown_identity_format((unsigned)0 (unsigned)1) zero",
                      world_unknown_identity_format(test_status_dump_record(), (unsigned)0, (unsigned)1, o,
                      c));
 }
-static __attribute__((noinline)) void test_status_dump_one_818(void) {
+static __attribute__((noinline)) void test_status_dump_one_755(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_unknown_identity_format((unsigned)2 (unsigned)1) zero",
                      world_unknown_identity_format(test_status_dump_record(), (unsigned)2, (unsigned)1, o,
                      c));
 }
-static __attribute__((noinline)) void test_status_dump_one_819(void) {
+static __attribute__((noinline)) void test_status_dump_one_756(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_unknown_identity_format((unsigned)~0ull (unsigned)~0ull) zero",
                      world_unknown_identity_format(test_status_dump_record(), (unsigned)~0ull,
                      (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_820(void) {
+static __attribute__((noinline)) void test_status_dump_one_757(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_unknown_identity_format((unsigned)0 (unsigned)0) pattern",
                      world_unknown_identity_format(test_status_dump_record(), (unsigned)0, (unsigned)0, o,
                      c));
 }
-static __attribute__((noinline)) void test_status_dump_one_821(void) {
+static __attribute__((noinline)) void test_status_dump_one_758(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_unknown_identity_format((unsigned)1 (unsigned)0) pattern",
                      world_unknown_identity_format(test_status_dump_record(), (unsigned)1, (unsigned)0, o,
                      c));
 }
-static __attribute__((noinline)) void test_status_dump_one_822(void) {
+static __attribute__((noinline)) void test_status_dump_one_759(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_unknown_identity_format((unsigned)0 (unsigned)1) pattern",
                      world_unknown_identity_format(test_status_dump_record(), (unsigned)0, (unsigned)1, o,
                      c));
 }
-static __attribute__((noinline)) void test_status_dump_one_823(void) {
+static __attribute__((noinline)) void test_status_dump_one_760(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_unknown_identity_format((unsigned)2 (unsigned)1) pattern",
                      world_unknown_identity_format(test_status_dump_record(), (unsigned)2, (unsigned)1, o,
                      c));
 }
-static __attribute__((noinline)) void test_status_dump_one_824(void) {
+static __attribute__((noinline)) void test_status_dump_one_761(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_unknown_identity_format((unsigned)~0ull (unsigned)~0ull) pattern",
                      world_unknown_identity_format(test_status_dump_record(), (unsigned)~0ull,
                      (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_825(void) {
+static __attribute__((noinline)) void test_status_dump_one_762(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_values_unknown_format((unsigned)0) zero",
                      world_values_unknown_format(test_status_dump_record(), (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_826(void) {
+static __attribute__((noinline)) void test_status_dump_one_763(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_values_unknown_format((unsigned)1) zero",
                      world_values_unknown_format(test_status_dump_record(), (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_827(void) {
+static __attribute__((noinline)) void test_status_dump_one_764(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_values_unknown_format((unsigned)2) zero",
                      world_values_unknown_format(test_status_dump_record(), (unsigned)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_828(void) {
+static __attribute__((noinline)) void test_status_dump_one_765(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_values_unknown_format((unsigned)7) zero",
                      world_values_unknown_format(test_status_dump_record(), (unsigned)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_829(void) {
+static __attribute__((noinline)) void test_status_dump_one_766(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_values_unknown_format((unsigned)~0ull) zero",
                      world_values_unknown_format(test_status_dump_record(), (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_830(void) {
+static __attribute__((noinline)) void test_status_dump_one_767(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_values_unknown_format((unsigned)0) pattern",
                      world_values_unknown_format(test_status_dump_record(), (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_831(void) {
+static __attribute__((noinline)) void test_status_dump_one_768(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_values_unknown_format((unsigned)1) pattern",
                      world_values_unknown_format(test_status_dump_record(), (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_832(void) {
+static __attribute__((noinline)) void test_status_dump_one_769(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_values_unknown_format((unsigned)2) pattern",
                      world_values_unknown_format(test_status_dump_record(), (unsigned)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_833(void) {
+static __attribute__((noinline)) void test_status_dump_one_770(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_values_unknown_format((unsigned)7) pattern",
                      world_values_unknown_format(test_status_dump_record(), (unsigned)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_834(void) {
+static __attribute__((noinline)) void test_status_dump_one_771(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_values_unknown_format((unsigned)~0ull) pattern",
                      world_values_unknown_format(test_status_dump_record(), (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_835(void) {
+static __attribute__((noinline)) void test_status_dump_one_772(void) {
     TEST_STATUS_DUMP("gps_status", gps_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_836(void) {
+static __attribute__((noinline)) void test_status_dump_one_773(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("gps_format((unsigned)0 (unsigned)0) zero", gps_format(test_status_dump_record(),
                      (unsigned)0, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_837(void) {
+static __attribute__((noinline)) void test_status_dump_one_774(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("gps_format((unsigned)1 (unsigned)0) zero", gps_format(test_status_dump_record(),
                      (unsigned)1, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_838(void) {
+static __attribute__((noinline)) void test_status_dump_one_775(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("gps_format((unsigned)0 (unsigned)1) zero", gps_format(test_status_dump_record(),
                      (unsigned)0, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_839(void) {
+static __attribute__((noinline)) void test_status_dump_one_776(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("gps_format((unsigned)2 (unsigned)1) zero", gps_format(test_status_dump_record(),
                      (unsigned)2, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_840(void) {
+static __attribute__((noinline)) void test_status_dump_one_777(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("gps_format((unsigned)~0ull (unsigned)~0ull) zero", gps_format(test_status_dump_record(),
                      (unsigned)~0ull, (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_841(void) {
+static __attribute__((noinline)) void test_status_dump_one_778(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("gps_format((unsigned)0 (unsigned)0) pattern", gps_format(test_status_dump_record(),
                      (unsigned)0, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_842(void) {
+static __attribute__((noinline)) void test_status_dump_one_779(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("gps_format((unsigned)1 (unsigned)0) pattern", gps_format(test_status_dump_record(),
                      (unsigned)1, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_843(void) {
+static __attribute__((noinline)) void test_status_dump_one_780(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("gps_format((unsigned)0 (unsigned)1) pattern", gps_format(test_status_dump_record(),
                      (unsigned)0, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_844(void) {
+static __attribute__((noinline)) void test_status_dump_one_781(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("gps_format((unsigned)2 (unsigned)1) pattern", gps_format(test_status_dump_record(),
                      (unsigned)2, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_845(void) {
+static __attribute__((noinline)) void test_status_dump_one_782(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("gps_format((unsigned)~0ull (unsigned)~0ull) pattern",
                      gps_format(test_status_dump_record(), (unsigned)~0ull, (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_846(void) {
+static __attribute__((noinline)) void test_status_dump_one_783(void) {
     TEST_STATUS_DUMP("wp_status", wp_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_847(void) {
+static __attribute__((noinline)) void test_status_dump_one_784(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("wp_format((unsigned)0 (unsigned)0) zero", wp_format(test_status_dump_record(),
                      (unsigned)0, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_848(void) {
+static __attribute__((noinline)) void test_status_dump_one_785(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("wp_format((unsigned)1 (unsigned)0) zero", wp_format(test_status_dump_record(),
                      (unsigned)1, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_849(void) {
+static __attribute__((noinline)) void test_status_dump_one_786(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("wp_format((unsigned)0 (unsigned)1) zero", wp_format(test_status_dump_record(),
                      (unsigned)0, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_850(void) {
+static __attribute__((noinline)) void test_status_dump_one_787(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("wp_format((unsigned)2 (unsigned)1) zero", wp_format(test_status_dump_record(),
                      (unsigned)2, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_851(void) {
+static __attribute__((noinline)) void test_status_dump_one_788(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("wp_format((unsigned)~0ull (unsigned)~0ull) zero", wp_format(test_status_dump_record(),
                      (unsigned)~0ull, (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_852(void) {
+static __attribute__((noinline)) void test_status_dump_one_789(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("wp_format((unsigned)0 (unsigned)0) pattern", wp_format(test_status_dump_record(),
                      (unsigned)0, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_853(void) {
+static __attribute__((noinline)) void test_status_dump_one_790(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("wp_format((unsigned)1 (unsigned)0) pattern", wp_format(test_status_dump_record(),
                      (unsigned)1, (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_854(void) {
+static __attribute__((noinline)) void test_status_dump_one_791(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("wp_format((unsigned)0 (unsigned)1) pattern", wp_format(test_status_dump_record(),
                      (unsigned)0, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_855(void) {
+static __attribute__((noinline)) void test_status_dump_one_792(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("wp_format((unsigned)2 (unsigned)1) pattern", wp_format(test_status_dump_record(),
                      (unsigned)2, (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_856(void) {
+static __attribute__((noinline)) void test_status_dump_one_793(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("wp_format((unsigned)~0ull (unsigned)~0ull) pattern",
                      wp_format(test_status_dump_record(), (unsigned)~0ull, (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_857(void) {
+static __attribute__((noinline)) void test_status_dump_one_794(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_queue_format((unsigned)0) zero", world_queue_format(test_status_dump_record(),
                      (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_858(void) {
+static __attribute__((noinline)) void test_status_dump_one_795(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_queue_format((unsigned)1) zero", world_queue_format(test_status_dump_record(),
                      (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_859(void) {
+static __attribute__((noinline)) void test_status_dump_one_796(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_queue_format((unsigned)2) zero", world_queue_format(test_status_dump_record(),
                      (unsigned)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_860(void) {
+static __attribute__((noinline)) void test_status_dump_one_797(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_queue_format((unsigned)7) zero", world_queue_format(test_status_dump_record(),
                      (unsigned)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_861(void) {
+static __attribute__((noinline)) void test_status_dump_one_798(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_queue_format((unsigned)~0ull) zero", world_queue_format(test_status_dump_record(),
                      (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_862(void) {
+static __attribute__((noinline)) void test_status_dump_one_799(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_queue_format((unsigned)0) pattern", world_queue_format(test_status_dump_record(),
                      (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_863(void) {
+static __attribute__((noinline)) void test_status_dump_one_800(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_queue_format((unsigned)1) pattern", world_queue_format(test_status_dump_record(),
                      (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_864(void) {
+static __attribute__((noinline)) void test_status_dump_one_801(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_queue_format((unsigned)2) pattern", world_queue_format(test_status_dump_record(),
                      (unsigned)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_865(void) {
+static __attribute__((noinline)) void test_status_dump_one_802(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_queue_format((unsigned)7) pattern", world_queue_format(test_status_dump_record(),
                      (unsigned)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_866(void) {
+static __attribute__((noinline)) void test_status_dump_one_803(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_queue_format((unsigned)~0ull) pattern",
                      world_queue_format(test_status_dump_record(), (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_867(void) {
+static __attribute__((noinline)) void test_status_dump_one_804(void) {
     TEST_STATUS_DUMP("fpcb_status", fpcb_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_868(void) {
-    TEST_STATUS_DUMP("pilot_camera_status", pilot_camera_status(o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_869(void) {
+static __attribute__((noinline)) void test_status_dump_one_805(void) {
     TEST_STATUS_DUMP("peye_status", peye_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_870(void) {
+static __attribute__((noinline)) void test_status_dump_one_806(void) {
     TEST_STATUS_DUMP("phz_status", phz_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_871(void) {
+static __attribute__((noinline)) void test_status_dump_one_807(void) {
     TEST_STATUS_DUMP("pwcam_status", pwcam_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_872(void) {
+static __attribute__((noinline)) void test_status_dump_one_808(void) {
     TEST_STATUS_DUMP("cacc_status", cacc_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_873(void) {
+static __attribute__((noinline)) void test_status_dump_one_809(void) {
     TEST_STATUS_DUMP("fnot_status", fnot_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_874(void) {
+static __attribute__((noinline)) void test_status_dump_one_810(void) {
     TEST_STATUS_DUMP("fpres_status", fpres_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_875(void) {
+static __attribute__((noinline)) void test_status_dump_one_811(void) {
     TEST_STATUS_DUMP("rsch_receipt", rsch_receipt(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_876(void) {
+static __attribute__((noinline)) void test_status_dump_one_812(void) {
     TEST_STATUS_DUMP("rsch_status", rsch_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_877(void) {
+static __attribute__((noinline)) void test_status_dump_one_813(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("uifac_run((unsigned)0) zero", uifac_run((unsigned)0, "text1", "text1", o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_878(void) {
+static __attribute__((noinline)) void test_status_dump_one_814(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("uifac_run((unsigned)1) zero", uifac_run((unsigned)1, "text1", "text1", o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_879(void) {
+static __attribute__((noinline)) void test_status_dump_one_815(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("uifac_run((unsigned)2) zero", uifac_run((unsigned)2, "text1", "text1", o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_880(void) {
+static __attribute__((noinline)) void test_status_dump_one_816(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("uifac_run((unsigned)7) zero", uifac_run((unsigned)7, "text1", "text1", o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_881(void) {
+static __attribute__((noinline)) void test_status_dump_one_817(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("uifac_run((unsigned)~0ull) zero", uifac_run((unsigned)~0ull, "text1", "text1", o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_882(void) {
+static __attribute__((noinline)) void test_status_dump_one_818(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("uifac_run((unsigned)0) pattern", uifac_run((unsigned)0, "text1", "text1", o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_883(void) {
+static __attribute__((noinline)) void test_status_dump_one_819(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("uifac_run((unsigned)1) pattern", uifac_run((unsigned)1, "text1", "text1", o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_884(void) {
+static __attribute__((noinline)) void test_status_dump_one_820(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("uifac_run((unsigned)2) pattern", uifac_run((unsigned)2, "text1", "text1", o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_885(void) {
+static __attribute__((noinline)) void test_status_dump_one_821(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("uifac_run((unsigned)7) pattern", uifac_run((unsigned)7, "text1", "text1", o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_886(void) {
+static __attribute__((noinline)) void test_status_dump_one_822(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("uifac_run((unsigned)~0ull) pattern", uifac_run((unsigned)~0ull, "text1", "text1", o,
                      c));
 }
-static __attribute__((noinline)) void test_status_dump_one_887(void) {
+static __attribute__((noinline)) void test_status_dump_one_823(void) {
     TEST_STATUS_DUMP("uifac_status", uifac_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_888(void) {
+static __attribute__((noinline)) void test_status_dump_one_824(void) {
     TEST_STATUS_DUMP("itime_status((unsigned)0)", itime_status(o, c, (unsigned)0));
 }
-static __attribute__((noinline)) void test_status_dump_one_889(void) {
+static __attribute__((noinline)) void test_status_dump_one_825(void) {
     TEST_STATUS_DUMP("itime_status((unsigned)1)", itime_status(o, c, (unsigned)1));
 }
-static __attribute__((noinline)) void test_status_dump_one_890(void) {
+static __attribute__((noinline)) void test_status_dump_one_826(void) {
     TEST_STATUS_DUMP("itime_status((unsigned)2)", itime_status(o, c, (unsigned)2));
 }
-static __attribute__((noinline)) void test_status_dump_one_891(void) {
+static __attribute__((noinline)) void test_status_dump_one_827(void) {
     TEST_STATUS_DUMP("itime_status((unsigned)7)", itime_status(o, c, (unsigned)7));
 }
-static __attribute__((noinline)) void test_status_dump_one_892(void) {
+static __attribute__((noinline)) void test_status_dump_one_828(void) {
     TEST_STATUS_DUMP("itime_status((unsigned)~0ull)", itime_status(o, c, (unsigned)~0ull));
 }
-static __attribute__((noinline)) void test_status_dump_one_893(void) {
+static __attribute__((noinline)) void test_status_dump_one_829(void) {
     TEST_STATUS_DUMP("paim_status", paim_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_894(void) {
+static __attribute__((noinline)) void test_status_dump_one_830(void) {
     TEST_STATUS_DUMP("pilot_device_status", pilot_device_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_895(void) {
+static __attribute__((noinline)) void test_status_dump_one_831(void) {
     TEST_STATUS_DUMP("pearly_status", pearly_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_896(void) {
+static __attribute__((noinline)) void test_status_dump_one_832(void) {
     TEST_STATUS_DUMP("pfresh_status", pfresh_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_897(void) {
+static __attribute__((noinline)) void test_status_dump_one_833(void) {
     TEST_STATUS_DUMP("pilot_why_text", pilot_why_text(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_898(void) {
+static __attribute__((noinline)) void test_status_dump_one_834(void) {
     TEST_STATUS_DUMP("pmag_text", pmag_text(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_899(void) {
+static __attribute__((noinline)) void test_status_dump_one_835(void) {
     TEST_STATUS_DUMP("pilot_absent_text", pilot_absent_text(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_900(void) {
+static __attribute__((noinline)) void test_status_dump_one_836(void) {
     TEST_STATUS_DUMP("pilot_pending", pilot_pending(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_901(void) {
+static __attribute__((noinline)) void test_status_dump_one_837(void) {
     TEST_STATUS_DUMP("pilot_status", pilot_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_902(void) {
+static __attribute__((noinline)) void test_status_dump_one_838(void) {
     TEST_STATUS_DUMP("pnat_status", pnat_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_903(void) {
+static __attribute__((noinline)) void test_status_dump_one_839(void) {
     TEST_STATUS_DUMP("predict_row", predict_row(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_904(void) {
+static __attribute__((noinline)) void test_status_dump_one_840(void) {
     TEST_STATUS_DUMP("predict_status", predict_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_905(void) {
+static __attribute__((noinline)) void test_status_dump_one_841(void) {
     TEST_STATUS_DUMP("predict_raw((unsigned)0)", predict_raw((unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_906(void) {
+static __attribute__((noinline)) void test_status_dump_one_842(void) {
     TEST_STATUS_DUMP("predict_raw((unsigned)1)", predict_raw((unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_907(void) {
+static __attribute__((noinline)) void test_status_dump_one_843(void) {
     TEST_STATUS_DUMP("predict_raw((unsigned)2)", predict_raw((unsigned)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_908(void) {
+static __attribute__((noinline)) void test_status_dump_one_844(void) {
     TEST_STATUS_DUMP("predict_raw((unsigned)7)", predict_raw((unsigned)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_909(void) {
+static __attribute__((noinline)) void test_status_dump_one_845(void) {
     TEST_STATUS_DUMP("predict_raw((unsigned)~0ull)", predict_raw((unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_910(void) {
+static __attribute__((noinline)) void test_status_dump_one_846(void) {
     TEST_STATUS_DUMP("pib_text", pib_text(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_911(void) {
+static __attribute__((noinline)) void test_status_dump_one_847(void) {
     TEST_STATUS_DUMP("pstk_status", pstk_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_912(void) {
+static __attribute__((noinline)) void test_status_dump_one_848(void) {
     TEST_STATUS_DUMP("pview_status", pview_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_913(void) {
+static __attribute__((noinline)) void test_status_dump_one_849(void) {
     TEST_STATUS_DUMP("uiinv_status", uiinv_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_914(void) {
+static __attribute__((noinline)) void test_status_dump_one_850(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("origin_ticket_format((unsigned)0) zero", origin_ticket_format(test_status_dump_record(),
                      (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_915(void) {
+static __attribute__((noinline)) void test_status_dump_one_851(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("origin_ticket_format((unsigned)1) zero", origin_ticket_format(test_status_dump_record(),
                      (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_916(void) {
+static __attribute__((noinline)) void test_status_dump_one_852(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("origin_ticket_format((unsigned)2) zero", origin_ticket_format(test_status_dump_record(),
                      (unsigned)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_917(void) {
+static __attribute__((noinline)) void test_status_dump_one_853(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("origin_ticket_format((unsigned)7) zero", origin_ticket_format(test_status_dump_record(),
                      (unsigned)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_918(void) {
+static __attribute__((noinline)) void test_status_dump_one_854(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("origin_ticket_format((unsigned)~0ull) zero",
                      origin_ticket_format(test_status_dump_record(), (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_919(void) {
+static __attribute__((noinline)) void test_status_dump_one_855(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("origin_ticket_format((unsigned)0) pattern",
                      origin_ticket_format(test_status_dump_record(), (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_920(void) {
+static __attribute__((noinline)) void test_status_dump_one_856(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("origin_ticket_format((unsigned)1) pattern",
                      origin_ticket_format(test_status_dump_record(), (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_921(void) {
+static __attribute__((noinline)) void test_status_dump_one_857(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("origin_ticket_format((unsigned)2) pattern",
                      origin_ticket_format(test_status_dump_record(), (unsigned)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_922(void) {
+static __attribute__((noinline)) void test_status_dump_one_858(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("origin_ticket_format((unsigned)7) pattern",
                      origin_ticket_format(test_status_dump_record(), (unsigned)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_923(void) {
+static __attribute__((noinline)) void test_status_dump_one_859(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("origin_ticket_format((unsigned)~0ull) pattern",
                      origin_ticket_format(test_status_dump_record(), (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_924(void) {
+static __attribute__((noinline)) void test_status_dump_one_860(void) {
     TEST_STATUS_DUMP("mpp_switch_rows_text", mpp_switch_rows_text(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_925(void) {
+static __attribute__((noinline)) void test_status_dump_one_861(void) {
     TEST_STATUS_DUMP("mpp_notice_rows_text", mpp_notice_rows_text(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_926(void) {
+static __attribute__((noinline)) void test_status_dump_one_862(void) {
     TEST_STATUS_DUMP("mpp_status", mpp_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_927(void) {
+static __attribute__((noinline)) void test_status_dump_one_863(void) {
     TEST_STATUS_DUMP("amw_status", amw_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_928(void) {
+static __attribute__((noinline)) void test_status_dump_one_864(void) {
     TEST_STATUS_DUMP("ofd_status", ofd_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_929(void) {
+static __attribute__((noinline)) void test_status_dump_one_865(void) {
     TEST_STATUS_DUMP("uimis_state_text", uimis_state_text(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_930(void) {
+static __attribute__((noinline)) void test_status_dump_one_866(void) {
     TEST_STATUS_DUMP("uimis_status", uimis_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_931(void) {
+static __attribute__((noinline)) void test_status_dump_one_867(void) {
     TEST_STATUS_DUMP("ffig_status", ffig_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_932(void) {
+static __attribute__((noinline)) void test_status_dump_one_868(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("fpred_row_text((uint64_t)0) zero", fpred_row_text((uint64_t)0, o, c,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_933(void) {
+static __attribute__((noinline)) void test_status_dump_one_869(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("fpred_row_text((uint64_t)1) zero", fpred_row_text((uint64_t)1, o, c,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_934(void) {
+static __attribute__((noinline)) void test_status_dump_one_870(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("fpred_row_text((uint64_t)2) zero", fpred_row_text((uint64_t)2, o, c,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_935(void) {
+static __attribute__((noinline)) void test_status_dump_one_871(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("fpred_row_text((uint64_t)7) zero", fpred_row_text((uint64_t)7, o, c,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_936(void) {
+static __attribute__((noinline)) void test_status_dump_one_872(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("fpred_row_text((uint64_t)~0ull) zero", fpred_row_text((uint64_t)~0ull, o, c,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_937(void) {
+static __attribute__((noinline)) void test_status_dump_one_873(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("fpred_row_text((uint64_t)0) pattern", fpred_row_text((uint64_t)0, o, c,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_938(void) {
+static __attribute__((noinline)) void test_status_dump_one_874(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("fpred_row_text((uint64_t)1) pattern", fpred_row_text((uint64_t)1, o, c,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_939(void) {
+static __attribute__((noinline)) void test_status_dump_one_875(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("fpred_row_text((uint64_t)2) pattern", fpred_row_text((uint64_t)2, o, c,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_940(void) {
+static __attribute__((noinline)) void test_status_dump_one_876(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("fpred_row_text((uint64_t)7) pattern", fpred_row_text((uint64_t)7, o, c,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_941(void) {
+static __attribute__((noinline)) void test_status_dump_one_877(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("fpred_row_text((uint64_t)~0ull) pattern", fpred_row_text((uint64_t)~0ull, o, c,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_942(void) {
+static __attribute__((noinline)) void test_status_dump_one_878(void) {
     TEST_STATUS_DUMP("fpred_status", fpred_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_943(void) {
+static __attribute__((noinline)) void test_status_dump_one_879(void) {
     TEST_STATUS_DUMP("pfoot_diag", pfoot_diag(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_944(void) {
+static __attribute__((noinline)) void test_status_dump_one_880(void) {
     TEST_STATUS_DUMP("pfoot_status", pfoot_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_945(void) {
+static __attribute__((noinline)) void test_status_dump_one_881(void) {
     TEST_STATUS_DUMP("pfbody_status", pfbody_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_946(void) {
+static __attribute__((noinline)) void test_status_dump_one_882(void) {
     TEST_STATUS_DUMP("pchair_status", pchair_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_947(void) {
+static __attribute__((noinline)) void test_status_dump_one_883(void) {
     TEST_STATUS_DUMP("pfslot_status", pfslot_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_948(void) {
+static __attribute__((noinline)) void test_status_dump_one_884(void) {
     TEST_STATUS_DUMP("pcol_status", pcol_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_949(void) {
+static __attribute__((noinline)) void test_status_dump_one_885(void) {
     TEST_STATUS_DUMP("pt_status", pt_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_950(void) {
+static __attribute__((noinline)) void test_status_dump_one_886(void) {
     TEST_STATUS_DUMP("pcov_look((unsigned)0)", pcov_look((unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_951(void) {
+static __attribute__((noinline)) void test_status_dump_one_887(void) {
     TEST_STATUS_DUMP("pcov_look((unsigned)1)", pcov_look((unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_952(void) {
+static __attribute__((noinline)) void test_status_dump_one_888(void) {
     TEST_STATUS_DUMP("pcov_look((unsigned)2)", pcov_look((unsigned)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_953(void) {
+static __attribute__((noinline)) void test_status_dump_one_889(void) {
     TEST_STATUS_DUMP("pcov_look((unsigned)7)", pcov_look((unsigned)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_954(void) {
+static __attribute__((noinline)) void test_status_dump_one_890(void) {
     TEST_STATUS_DUMP("pcov_look((unsigned)~0ull)", pcov_look((unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_955(void) {
+static __attribute__((noinline)) void test_status_dump_one_891(void) {
     TEST_STATUS_DUMP("pcov_status", pcov_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_956(void) {
+static __attribute__((noinline)) void test_status_dump_one_892(void) {
     TEST_STATUS_DUMP("patk_status", patk_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_957(void) {
+static __attribute__((noinline)) void test_status_dump_one_893(void) {
     TEST_STATUS_DUMP("pbomb_status", pbomb_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_958(void) {
+static __attribute__((noinline)) void test_status_dump_one_894(void) {
     TEST_STATUS_DUMP("pkup_status", pkup_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_959(void) {
+static __attribute__((noinline)) void test_status_dump_one_895(void) {
     TEST_STATUS_DUMP("pvehk_computer_status", pvehk_computer_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_960(void) {
+static __attribute__((noinline)) void test_status_dump_one_896(void) {
     TEST_STATUS_DUMP("pvehk_kinds_status", pvehk_kinds_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_961(void) {
+static __attribute__((noinline)) void test_status_dump_one_897(void) {
     TEST_STATUS_DUMP("pvehk_place_status", pvehk_place_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_962(void) {
+static __attribute__((noinline)) void test_status_dump_one_898(void) {
     TEST_STATUS_DUMP("pdeath_status", pdeath_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_963(void) {
+static __attribute__((noinline)) void test_status_dump_one_899(void) {
     TEST_STATUS_DUMP("pfire_status", pfire_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_964(void) {
+static __attribute__((noinline)) void test_status_dump_one_900(void) {
     TEST_STATUS_DUMP("phelm_status", phelm_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_965(void) {
+static __attribute__((noinline)) void test_status_dump_one_901(void) {
     TEST_STATUS_DUMP("pjoin_status_text", pjoin_status_text(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_966(void) {
+static __attribute__((noinline)) void test_status_dump_one_902(void) {
     TEST_STATUS_DUMP("pjoin_tables_state((uint64_t)0)", pjoin_tables_state(o, c, (uint64_t)0));
 }
-static __attribute__((noinline)) void test_status_dump_one_967(void) {
+static __attribute__((noinline)) void test_status_dump_one_903(void) {
     TEST_STATUS_DUMP("pjoin_tables_state((uint64_t)1)", pjoin_tables_state(o, c, (uint64_t)1));
 }
-static __attribute__((noinline)) void test_status_dump_one_968(void) {
+static __attribute__((noinline)) void test_status_dump_one_904(void) {
     TEST_STATUS_DUMP("pjoin_tables_state((uint64_t)2)", pjoin_tables_state(o, c, (uint64_t)2));
 }
-static __attribute__((noinline)) void test_status_dump_one_969(void) {
+static __attribute__((noinline)) void test_status_dump_one_905(void) {
     TEST_STATUS_DUMP("pjoin_tables_state((uint64_t)7)", pjoin_tables_state(o, c, (uint64_t)7));
 }
-static __attribute__((noinline)) void test_status_dump_one_970(void) {
+static __attribute__((noinline)) void test_status_dump_one_906(void) {
     TEST_STATUS_DUMP("pjoin_tables_state((uint64_t)~0ull)", pjoin_tables_state(o, c, (uint64_t)~0ull));
 }
-static __attribute__((noinline)) void test_status_dump_one_971(void) {
+static __attribute__((noinline)) void test_status_dump_one_907(void) {
     TEST_STATUS_DUMP("pjoin_m5_put((int)0 (uint64_t)0)", pjoin_m5_put(o, c, (int)0, (uint64_t)0));
 }
-static __attribute__((noinline)) void test_status_dump_one_972(void) {
+static __attribute__((noinline)) void test_status_dump_one_908(void) {
     TEST_STATUS_DUMP("pjoin_m5_put((int)1 (uint64_t)0)", pjoin_m5_put(o, c, (int)1, (uint64_t)0));
 }
-static __attribute__((noinline)) void test_status_dump_one_973(void) {
+static __attribute__((noinline)) void test_status_dump_one_909(void) {
     TEST_STATUS_DUMP("pjoin_m5_put((int)0 (uint64_t)1)", pjoin_m5_put(o, c, (int)0, (uint64_t)1));
 }
-static __attribute__((noinline)) void test_status_dump_one_974(void) {
+static __attribute__((noinline)) void test_status_dump_one_910(void) {
     TEST_STATUS_DUMP("pjoin_m5_put((int)2 (uint64_t)1)", pjoin_m5_put(o, c, (int)2, (uint64_t)1));
 }
-static __attribute__((noinline)) void test_status_dump_one_975(void) {
+static __attribute__((noinline)) void test_status_dump_one_911(void) {
     TEST_STATUS_DUMP("pjoin_m5_put((int)~0ull (uint64_t)~0ull)", pjoin_m5_put(o, c, (int)~0ull,
                      (uint64_t)~0ull));
 }
-static __attribute__((noinline)) void test_status_dump_one_976(void) {
+static __attribute__((noinline)) void test_status_dump_one_912(void) {
     TEST_STATUS_DUMP("pres_sound_status", pres_sound_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_977(void) {
+static __attribute__((noinline)) void test_status_dump_one_913(void) {
     TEST_STATUS_DUMP("pres_source_status", pres_source_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_978(void) {
+static __attribute__((noinline)) void test_status_dump_one_914(void) {
     TEST_STATUS_DUMP("pres_play_status", pres_play_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_979(void) {
+static __attribute__((noinline)) void test_status_dump_one_915(void) {
     TEST_STATUS_DUMP("psctx_status", psctx_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_980(void) {
+static __attribute__((noinline)) void test_status_dump_one_916(void) {
     TEST_STATUS_DUMP("pres_status", pres_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_981(void) {
+static __attribute__((noinline)) void test_status_dump_one_917(void) {
     TEST_STATUS_DUMP("prat_status((int)0)", prat_status(o, c, (int)0));
 }
-static __attribute__((noinline)) void test_status_dump_one_982(void) {
+static __attribute__((noinline)) void test_status_dump_one_918(void) {
     TEST_STATUS_DUMP("prat_status((int)1)", prat_status(o, c, (int)1));
 }
-static __attribute__((noinline)) void test_status_dump_one_983(void) {
+static __attribute__((noinline)) void test_status_dump_one_919(void) {
     TEST_STATUS_DUMP("prat_status((int)2)", prat_status(o, c, (int)2));
 }
-static __attribute__((noinline)) void test_status_dump_one_984(void) {
+static __attribute__((noinline)) void test_status_dump_one_920(void) {
     TEST_STATUS_DUMP("prat_status((int)7)", prat_status(o, c, (int)7));
 }
-static __attribute__((noinline)) void test_status_dump_one_985(void) {
+static __attribute__((noinline)) void test_status_dump_one_921(void) {
     TEST_STATUS_DUMP("prat_status((int)~0ull)", prat_status(o, c, (int)~0ull));
 }
-static __attribute__((noinline)) void test_status_dump_one_986(void) {
+static __attribute__((noinline)) void test_status_dump_one_922(void) {
     TEST_STATUS_DUMP("pslot_callers_text", pslot_callers_text(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_987(void) {
+static __attribute__((noinline)) void test_status_dump_one_923(void) {
     TEST_STATUS_DUMP("pslot_status", pslot_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_988(void) {
+static __attribute__((noinline)) void test_status_dump_one_924(void) {
     TEST_STATUS_DUMP("pslot_refusal_text", pslot_refusal_text(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_989(void) {
+static __attribute__((noinline)) void test_status_dump_one_925(void) {
     TEST_STATUS_DUMP("ptele_status", ptele_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_990(void) {
+static __attribute__((noinline)) void test_status_dump_one_926(void) {
     TEST_STATUS_DUMP("ptran_status", ptran_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_991(void) {
+static __attribute__((noinline)) void test_status_dump_one_927(void) {
     TEST_STATUS_DUMP("ptrv_status", ptrv_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_992(void) {
+static __attribute__((noinline)) void test_status_dump_one_928(void) {
     TEST_STATUS_DUMP("tast_status", tast_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_993(void) {
+static __attribute__((noinline)) void test_status_dump_one_929(void) {
     TEST_STATUS_DUMP("vps_status", vps_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_994(void) {
+static __attribute__((noinline)) void test_status_dump_one_930(void) {
     TEST_STATUS_DUMP("vpl_status", vpl_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_995(void) {
+static __attribute__((noinline)) void test_status_dump_one_931(void) {
     TEST_STATUS_DUMP("vpl_census_text", vpl_census_text(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_996(void) {
+static __attribute__((noinline)) void test_status_dump_one_932(void) {
     TEST_STATUS_DUMP("uirh_status", uirh_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_997(void) {
+static __attribute__((noinline)) void test_status_dump_one_933(void) {
     TEST_STATUS_DUMP("animc_hold_row_text((uint64_t)0)", animc_hold_row_text((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_998(void) {
+static __attribute__((noinline)) void test_status_dump_one_934(void) {
     TEST_STATUS_DUMP("animc_hold_row_text((uint64_t)1)", animc_hold_row_text((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_999(void) {
+static __attribute__((noinline)) void test_status_dump_one_935(void) {
     TEST_STATUS_DUMP("animc_hold_row_text((uint64_t)2)", animc_hold_row_text((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1000(void) {
+static __attribute__((noinline)) void test_status_dump_one_936(void) {
     TEST_STATUS_DUMP("animc_hold_row_text((uint64_t)7)", animc_hold_row_text((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1001(void) {
+static __attribute__((noinline)) void test_status_dump_one_937(void) {
     TEST_STATUS_DUMP("animc_hold_row_text((uint64_t)~0ull)", animc_hold_row_text((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1002(void) {
+static __attribute__((noinline)) void test_status_dump_one_938(void) {
     TEST_STATUS_DUMP("animc_definition_row_text((unsigned)0)", animc_definition_row_text((unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1003(void) {
+static __attribute__((noinline)) void test_status_dump_one_939(void) {
     TEST_STATUS_DUMP("animc_definition_row_text((unsigned)1)", animc_definition_row_text((unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1004(void) {
+static __attribute__((noinline)) void test_status_dump_one_940(void) {
     TEST_STATUS_DUMP("animc_definition_row_text((unsigned)2)", animc_definition_row_text((unsigned)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1005(void) {
+static __attribute__((noinline)) void test_status_dump_one_941(void) {
     TEST_STATUS_DUMP("animc_definition_row_text((unsigned)7)", animc_definition_row_text((unsigned)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1006(void) {
+static __attribute__((noinline)) void test_status_dump_one_942(void) {
     TEST_STATUS_DUMP("animc_definition_row_text((unsigned)~0ull)", animc_definition_row_text((unsigned)~0ull,
                      o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1007(void) {
+static __attribute__((noinline)) void test_status_dump_one_943(void) {
     TEST_STATUS_DUMP("animc_status", animc_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1008(void) {
+static __attribute__((noinline)) void test_status_dump_one_944(void) {
     TEST_STATUS_DUMP("animl_row_text((uint64_t)0)", animl_row_text((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1009(void) {
+static __attribute__((noinline)) void test_status_dump_one_945(void) {
     TEST_STATUS_DUMP("animl_row_text((uint64_t)1)", animl_row_text((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1010(void) {
+static __attribute__((noinline)) void test_status_dump_one_946(void) {
     TEST_STATUS_DUMP("animl_row_text((uint64_t)2)", animl_row_text((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1011(void) {
+static __attribute__((noinline)) void test_status_dump_one_947(void) {
     TEST_STATUS_DUMP("animl_row_text((uint64_t)7)", animl_row_text((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1012(void) {
+static __attribute__((noinline)) void test_status_dump_one_948(void) {
     TEST_STATUS_DUMP("animl_row_text((uint64_t)~0ull)", animl_row_text((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1013(void) {
+static __attribute__((noinline)) void test_status_dump_one_949(void) {
     TEST_STATUS_DUMP("animw_row_text((uint64_t)0)", animw_row_text((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1014(void) {
+static __attribute__((noinline)) void test_status_dump_one_950(void) {
     TEST_STATUS_DUMP("animw_row_text((uint64_t)1)", animw_row_text((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1015(void) {
+static __attribute__((noinline)) void test_status_dump_one_951(void) {
     TEST_STATUS_DUMP("animw_row_text((uint64_t)2)", animw_row_text((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1016(void) {
+static __attribute__((noinline)) void test_status_dump_one_952(void) {
     TEST_STATUS_DUMP("animw_row_text((uint64_t)7)", animw_row_text((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1017(void) {
+static __attribute__((noinline)) void test_status_dump_one_953(void) {
     TEST_STATUS_DUMP("animw_row_text((uint64_t)~0ull)", animw_row_text((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1018(void) {
+static __attribute__((noinline)) void test_status_dump_one_954(void) {
     TEST_STATUS_DUMP("animl_status", animl_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1019(void) {
-    TEST_STATUS_DUMP("animld_row_text((uint64_t)0)", animld_row_text((uint64_t)0, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_1020(void) {
-    TEST_STATUS_DUMP("animld_row_text((uint64_t)1)", animld_row_text((uint64_t)1, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_1021(void) {
-    TEST_STATUS_DUMP("animld_row_text((uint64_t)2)", animld_row_text((uint64_t)2, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_1022(void) {
-    TEST_STATUS_DUMP("animld_row_text((uint64_t)7)", animld_row_text((uint64_t)7, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_1023(void) {
-    TEST_STATUS_DUMP("animld_row_text((uint64_t)~0ull)", animld_row_text((uint64_t)~0ull, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_1024(void) {
-    TEST_STATUS_DUMP("animld_status", animld_status(o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_1025(void) {
+static __attribute__((noinline)) void test_status_dump_one_955(void) {
     TEST_STATUS_DUMP("cplay_row_text((uint64_t)0)", cplay_row_text((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1026(void) {
+static __attribute__((noinline)) void test_status_dump_one_956(void) {
     TEST_STATUS_DUMP("cplay_row_text((uint64_t)1)", cplay_row_text((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1027(void) {
+static __attribute__((noinline)) void test_status_dump_one_957(void) {
     TEST_STATUS_DUMP("cplay_row_text((uint64_t)2)", cplay_row_text((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1028(void) {
+static __attribute__((noinline)) void test_status_dump_one_958(void) {
     TEST_STATUS_DUMP("cplay_row_text((uint64_t)7)", cplay_row_text((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1029(void) {
+static __attribute__((noinline)) void test_status_dump_one_959(void) {
     TEST_STATUS_DUMP("cplay_row_text((uint64_t)~0ull)", cplay_row_text((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1030(void) {
+static __attribute__((noinline)) void test_status_dump_one_960(void) {
     TEST_STATUS_DUMP("cplay_status", cplay_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1031(void) {
+static __attribute__((noinline)) void test_status_dump_one_961(void) {
     TEST_STATUS_DUMP("dclk_status", dclk_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1032(void) {
+static __attribute__((noinline)) void test_status_dump_one_962(void) {
     TEST_STATUS_DUMP("esc_status", esc_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1033(void) {
+static __attribute__((noinline)) void test_status_dump_one_963(void) {
     TEST_STATUS_DUMP("hown_status", hown_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1034(void) {
+static __attribute__((noinline)) void test_status_dump_one_964(void) {
     TEST_STATUS_DUMP("opred_row", opred_row(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1035(void) {
+static __attribute__((noinline)) void test_status_dump_one_965(void) {
     TEST_STATUS_DUMP("opred_status", opred_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1036(void) {
+static __attribute__((noinline)) void test_status_dump_one_966(void) {
     TEST_STATUS_DUMP("othr_status", othr_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1037(void) {
+static __attribute__((noinline)) void test_status_dump_one_967(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("othr_row((int)0 (uint64_t)0) zero", othr_row(test_status_dump_record(), (int)0,
                      (uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1038(void) {
+static __attribute__((noinline)) void test_status_dump_one_968(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("othr_row((int)1 (uint64_t)0) zero", othr_row(test_status_dump_record(), (int)1,
                      (uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1039(void) {
+static __attribute__((noinline)) void test_status_dump_one_969(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("othr_row((int)0 (uint64_t)1) zero", othr_row(test_status_dump_record(), (int)0,
                      (uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1040(void) {
+static __attribute__((noinline)) void test_status_dump_one_970(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("othr_row((int)2 (uint64_t)1) zero", othr_row(test_status_dump_record(), (int)2,
                      (uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1041(void) {
+static __attribute__((noinline)) void test_status_dump_one_971(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("othr_row((int)~0ull (uint64_t)~0ull) zero", othr_row(test_status_dump_record(),
                      (int)~0ull, (uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1042(void) {
+static __attribute__((noinline)) void test_status_dump_one_972(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("othr_row((int)0 (uint64_t)0) pattern", othr_row(test_status_dump_record(), (int)0,
                      (uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1043(void) {
+static __attribute__((noinline)) void test_status_dump_one_973(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("othr_row((int)1 (uint64_t)0) pattern", othr_row(test_status_dump_record(), (int)1,
                      (uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1044(void) {
+static __attribute__((noinline)) void test_status_dump_one_974(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("othr_row((int)0 (uint64_t)1) pattern", othr_row(test_status_dump_record(), (int)0,
                      (uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1045(void) {
+static __attribute__((noinline)) void test_status_dump_one_975(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("othr_row((int)2 (uint64_t)1) pattern", othr_row(test_status_dump_record(), (int)2,
                      (uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1046(void) {
+static __attribute__((noinline)) void test_status_dump_one_976(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("othr_row((int)~0ull (uint64_t)~0ull) pattern", othr_row(test_status_dump_record(),
                      (int)~0ull, (uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1047(void) {
+static __attribute__((noinline)) void test_status_dump_one_977(void) {
     TEST_STATUS_DUMP("park_status", park_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1048(void) {
+static __attribute__((noinline)) void test_status_dump_one_978(void) {
     TEST_STATUS_DUMP("paimp_status", paimp_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1049(void) {
+static __attribute__((noinline)) void test_status_dump_one_979(void) {
     TEST_STATUS_DUMP("rahead_status", rahead_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1050(void) {
+static __attribute__((noinline)) void test_status_dump_one_980(void) {
     TEST_STATUS_DUMP("rdisp_status", rdisp_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1051(void) {
+static __attribute__((noinline)) void test_status_dump_one_981(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("rdisp_row_text((uint64_t)0) zero", rdisp_row_text((uint64_t)0, o, c,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1052(void) {
+static __attribute__((noinline)) void test_status_dump_one_982(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("rdisp_row_text((uint64_t)1) zero", rdisp_row_text((uint64_t)1, o, c,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1053(void) {
+static __attribute__((noinline)) void test_status_dump_one_983(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("rdisp_row_text((uint64_t)2) zero", rdisp_row_text((uint64_t)2, o, c,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1054(void) {
+static __attribute__((noinline)) void test_status_dump_one_984(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("rdisp_row_text((uint64_t)7) zero", rdisp_row_text((uint64_t)7, o, c,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1055(void) {
+static __attribute__((noinline)) void test_status_dump_one_985(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("rdisp_row_text((uint64_t)~0ull) zero", rdisp_row_text((uint64_t)~0ull, o, c,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1056(void) {
+static __attribute__((noinline)) void test_status_dump_one_986(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("rdisp_row_text((uint64_t)0) pattern", rdisp_row_text((uint64_t)0, o, c,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1057(void) {
+static __attribute__((noinline)) void test_status_dump_one_987(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("rdisp_row_text((uint64_t)1) pattern", rdisp_row_text((uint64_t)1, o, c,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1058(void) {
+static __attribute__((noinline)) void test_status_dump_one_988(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("rdisp_row_text((uint64_t)2) pattern", rdisp_row_text((uint64_t)2, o, c,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1059(void) {
+static __attribute__((noinline)) void test_status_dump_one_989(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("rdisp_row_text((uint64_t)7) pattern", rdisp_row_text((uint64_t)7, o, c,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1060(void) {
+static __attribute__((noinline)) void test_status_dump_one_990(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("rdisp_row_text((uint64_t)~0ull) pattern", rdisp_row_text((uint64_t)~0ull, o, c,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1061(void) {
+static __attribute__((noinline)) void test_status_dump_one_991(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("rpace_stat_text zero", rpace_stat_text(test_status_dump_record(), "text1", o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1062(void) {
+static __attribute__((noinline)) void test_status_dump_one_992(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("rpace_stat_text pattern", rpace_stat_text(test_status_dump_record(), "text1", o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1063(void) {
+static __attribute__((noinline)) void test_status_dump_one_993(void) {
     TEST_STATUS_DUMP("rpace_status", rpace_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1064(void) {
+static __attribute__((noinline)) void test_status_dump_one_994(void) {
     TEST_STATUS_DUMP("rdisp_wide_status", rdisp_wide_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1065(void) {
+static __attribute__((noinline)) void test_status_dump_one_995(void) {
     TEST_STATUS_DUMP("rfoot_status", rfoot_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1066(void) {
+static __attribute__((noinline)) void test_status_dump_one_996(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("rfoot_row_text((uint64_t)0) zero", rfoot_row_text((uint64_t)0, o, c,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1067(void) {
+static __attribute__((noinline)) void test_status_dump_one_997(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("rfoot_row_text((uint64_t)1) zero", rfoot_row_text((uint64_t)1, o, c,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1068(void) {
+static __attribute__((noinline)) void test_status_dump_one_998(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("rfoot_row_text((uint64_t)2) zero", rfoot_row_text((uint64_t)2, o, c,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1069(void) {
+static __attribute__((noinline)) void test_status_dump_one_999(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("rfoot_row_text((uint64_t)7) zero", rfoot_row_text((uint64_t)7, o, c,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1070(void) {
+static __attribute__((noinline)) void test_status_dump_one_1000(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("rfoot_row_text((uint64_t)~0ull) zero", rfoot_row_text((uint64_t)~0ull, o, c,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1071(void) {
+static __attribute__((noinline)) void test_status_dump_one_1001(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("rfoot_row_text((uint64_t)0) pattern", rfoot_row_text((uint64_t)0, o, c,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1072(void) {
+static __attribute__((noinline)) void test_status_dump_one_1002(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("rfoot_row_text((uint64_t)1) pattern", rfoot_row_text((uint64_t)1, o, c,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1073(void) {
+static __attribute__((noinline)) void test_status_dump_one_1003(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("rfoot_row_text((uint64_t)2) pattern", rfoot_row_text((uint64_t)2, o, c,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1074(void) {
+static __attribute__((noinline)) void test_status_dump_one_1004(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("rfoot_row_text((uint64_t)7) pattern", rfoot_row_text((uint64_t)7, o, c,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1075(void) {
+static __attribute__((noinline)) void test_status_dump_one_1005(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("rfoot_row_text((uint64_t)~0ull) pattern", rfoot_row_text((uint64_t)~0ull, o, c,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1076(void) {
+static __attribute__((noinline)) void test_status_dump_one_1006(void) {
     TEST_STATUS_DUMP("rf_status", rf_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1077(void) {
+static __attribute__((noinline)) void test_status_dump_one_1007(void) {
     TEST_STATUS_DUMP("rf_split", rf_split(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1078(void) {
+static __attribute__((noinline)) void test_status_dump_one_1008(void) {
     TEST_STATUS_DUMP("rmid_present_status", rmid_present_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1079(void) {
+static __attribute__((noinline)) void test_status_dump_one_1009(void) {
     TEST_STATUS_DUMP("rmid_status", rmid_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1080(void) {
+static __attribute__((noinline)) void test_status_dump_one_1010(void) {
     TEST_STATUS_DUMP("rradar_status", rradar_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1081(void) {
+static __attribute__((noinline)) void test_status_dump_one_1011(void) {
     TEST_STATUS_DUMP("render_rng_status", render_rng_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1082(void) {
+static __attribute__((noinline)) void test_status_dump_one_1012(void) {
     TEST_STATUS_DUMP("rshot_status", rshot_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1083(void) {
+static __attribute__((noinline)) void test_status_dump_one_1013(void) {
     TEST_STATUS_DUMP("rsm_status((unsigned)0)", rsm_status(o, c, (unsigned)0));
 }
-static __attribute__((noinline)) void test_status_dump_one_1084(void) {
+static __attribute__((noinline)) void test_status_dump_one_1014(void) {
     TEST_STATUS_DUMP("rsm_status((unsigned)1)", rsm_status(o, c, (unsigned)1));
 }
-static __attribute__((noinline)) void test_status_dump_one_1085(void) {
+static __attribute__((noinline)) void test_status_dump_one_1015(void) {
     TEST_STATUS_DUMP("rsm_status((unsigned)2)", rsm_status(o, c, (unsigned)2));
 }
-static __attribute__((noinline)) void test_status_dump_one_1086(void) {
+static __attribute__((noinline)) void test_status_dump_one_1016(void) {
     TEST_STATUS_DUMP("rsm_status((unsigned)7)", rsm_status(o, c, (unsigned)7));
 }
-static __attribute__((noinline)) void test_status_dump_one_1087(void) {
+static __attribute__((noinline)) void test_status_dump_one_1017(void) {
     TEST_STATUS_DUMP("rsm_status((unsigned)~0ull)", rsm_status(o, c, (unsigned)~0ull));
 }
-static __attribute__((noinline)) void test_status_dump_one_1088(void) {
+static __attribute__((noinline)) void test_status_dump_one_1018(void) {
     TEST_STATUS_DUMP("txf_status", txf_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1089(void) {
+static __attribute__((noinline)) void test_status_dump_one_1019(void) {
     TEST_STATUS_DUMP("hbox_status", hbox_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1090(void) {
+static __attribute__((noinline)) void test_status_dump_one_1020(void) {
     TEST_STATUS_DUMP("hudev_status", hudev_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1091(void) {
+static __attribute__((noinline)) void test_status_dump_one_1021(void) {
     TEST_STATUS_DUMP("hudw_status", hudw_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1092(void) {
+static __attribute__((noinline)) void test_status_dump_one_1022(void) {
     TEST_STATUS_DUMP("ifb_rows_text", ifb_rows_text(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1093(void) {
+static __attribute__((noinline)) void test_status_dump_one_1023(void) {
     TEST_STATUS_DUMP("ifb_status", ifb_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1094(void) {
+static __attribute__((noinline)) void test_status_dump_one_1024(void) {
     TEST_STATUS_DUMP("laud_status", laud_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1095(void) {
+static __attribute__((noinline)) void test_status_dump_one_1025(void) {
     TEST_STATUS_DUMP("mfresh_row((uint64_t)0)", mfresh_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1096(void) {
+static __attribute__((noinline)) void test_status_dump_one_1026(void) {
     TEST_STATUS_DUMP("mfresh_row((uint64_t)1)", mfresh_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1097(void) {
+static __attribute__((noinline)) void test_status_dump_one_1027(void) {
     TEST_STATUS_DUMP("mfresh_row((uint64_t)2)", mfresh_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1098(void) {
+static __attribute__((noinline)) void test_status_dump_one_1028(void) {
     TEST_STATUS_DUMP("mfresh_row((uint64_t)7)", mfresh_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1099(void) {
+static __attribute__((noinline)) void test_status_dump_one_1029(void) {
     TEST_STATUS_DUMP("mfresh_row((uint64_t)~0ull)", mfresh_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1100(void) {
+static __attribute__((noinline)) void test_status_dump_one_1030(void) {
     TEST_STATUS_DUMP("mfresh_status", mfresh_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1101(void) {
+static __attribute__((noinline)) void test_status_dump_one_1031(void) {
     TEST_STATUS_DUMP("mspec_status", mspec_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1102(void) {
+static __attribute__((noinline)) void test_status_dump_one_1032(void) {
     TEST_STATUS_DUMP("mfs_status", mfs_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1103(void) {
+static __attribute__((noinline)) void test_status_dump_one_1033(void) {
     TEST_STATUS_DUMP("mdv_status", mdv_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1104(void) {
+static __attribute__((noinline)) void test_status_dump_one_1034(void) {
     TEST_STATUS_DUMP("mdp_status", mdp_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1105(void) {
+static __attribute__((noinline)) void test_status_dump_one_1035(void) {
     TEST_STATUS_DUMP("mdm_status", mdm_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1106(void) {
+static __attribute__((noinline)) void test_status_dump_one_1036(void) {
     TEST_STATUS_DUMP("pss_state_text", pss_state_text(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1107(void) {
+static __attribute__((noinline)) void test_status_dump_one_1037(void) {
     TEST_STATUS_DUMP("pss_status", pss_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1108(void) {
+static __attribute__((noinline)) void test_status_dump_one_1038(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("uibuild_step((unsigned)0 (uint64_t)0) zero", uibuild_step((unsigned)0, (uint64_t)0, o,
                      c, test_status_dump_record(), test_status_dump_record(), test_status_dump_record(),
                      TEST_STATUS_DUMP_NAME, test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1109(void) {
+static __attribute__((noinline)) void test_status_dump_one_1039(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("uibuild_step((unsigned)1 (uint64_t)0) zero", uibuild_step((unsigned)1, (uint64_t)0, o,
                      c, test_status_dump_record(), test_status_dump_record(), test_status_dump_record(),
                      TEST_STATUS_DUMP_NAME, test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1110(void) {
+static __attribute__((noinline)) void test_status_dump_one_1040(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("uibuild_step((unsigned)0 (uint64_t)1) zero", uibuild_step((unsigned)0, (uint64_t)1, o,
                      c, test_status_dump_record(), test_status_dump_record(), test_status_dump_record(),
                      TEST_STATUS_DUMP_NAME, test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1111(void) {
+static __attribute__((noinline)) void test_status_dump_one_1041(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("uibuild_step((unsigned)2 (uint64_t)1) zero", uibuild_step((unsigned)2, (uint64_t)1, o,
                      c, test_status_dump_record(), test_status_dump_record(), test_status_dump_record(),
                      TEST_STATUS_DUMP_NAME, test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1112(void) {
+static __attribute__((noinline)) void test_status_dump_one_1042(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("uibuild_step((unsigned)~0ull (uint64_t)~0ull) zero", uibuild_step((unsigned)~0ull,
                      (uint64_t)~0ull, o, c, test_status_dump_record(), test_status_dump_record(),
                      test_status_dump_record(), TEST_STATUS_DUMP_NAME, test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1113(void) {
+static __attribute__((noinline)) void test_status_dump_one_1043(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("uibuild_step((unsigned)0 (uint64_t)0) pattern", uibuild_step((unsigned)0, (uint64_t)0,
                      o, c, test_status_dump_record(), test_status_dump_record(), test_status_dump_record(),
                      TEST_STATUS_DUMP_NAME, test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1114(void) {
+static __attribute__((noinline)) void test_status_dump_one_1044(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("uibuild_step((unsigned)1 (uint64_t)0) pattern", uibuild_step((unsigned)1, (uint64_t)0,
                      o, c, test_status_dump_record(), test_status_dump_record(), test_status_dump_record(),
                      TEST_STATUS_DUMP_NAME, test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1115(void) {
+static __attribute__((noinline)) void test_status_dump_one_1045(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("uibuild_step((unsigned)0 (uint64_t)1) pattern", uibuild_step((unsigned)0, (uint64_t)1,
                      o, c, test_status_dump_record(), test_status_dump_record(), test_status_dump_record(),
                      TEST_STATUS_DUMP_NAME, test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1116(void) {
+static __attribute__((noinline)) void test_status_dump_one_1046(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("uibuild_step((unsigned)2 (uint64_t)1) pattern", uibuild_step((unsigned)2, (uint64_t)1,
                      o, c, test_status_dump_record(), test_status_dump_record(), test_status_dump_record(),
                      TEST_STATUS_DUMP_NAME, test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1117(void) {
+static __attribute__((noinline)) void test_status_dump_one_1047(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("uibuild_step((unsigned)~0ull (uint64_t)~0ull) pattern", uibuild_step((unsigned)~0ull,
                      (uint64_t)~0ull, o, c, test_status_dump_record(), test_status_dump_record(),
                      test_status_dump_record(), TEST_STATUS_DUMP_NAME, test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1118(void) {
+static __attribute__((noinline)) void test_status_dump_one_1048(void) {
     TEST_STATUS_DUMP("uibuild_status", uibuild_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1119(void) {
+static __attribute__((noinline)) void test_status_dump_one_1049(void) {
     TEST_STATUS_DUMP("uics_status", uics_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1120(void) {
+static __attribute__((noinline)) void test_status_dump_one_1050(void) {
     TEST_STATUS_DUMP("uitrade_status", uitrade_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1121(void) {
+static __attribute__((noinline)) void test_status_dump_one_1051(void) {
     TEST_STATUS_DUMP("mtint_look", mtint_look(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1122(void) {
+static __attribute__((noinline)) void test_status_dump_one_1052(void) {
     TEST_STATUS_DUMP("ophud_status", ophud_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1123(void) {
+static __attribute__((noinline)) void test_status_dump_one_1053(void) {
     TEST_STATUS_DUMP("cvo_status", cvo_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1124(void) {
-    TEST_STATUS_DUMP("uic_row((uint64_t)0)", uic_row((uint64_t)0, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_1125(void) {
-    TEST_STATUS_DUMP("uic_row((uint64_t)1)", uic_row((uint64_t)1, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_1126(void) {
-    TEST_STATUS_DUMP("uic_row((uint64_t)2)", uic_row((uint64_t)2, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_1127(void) {
-    TEST_STATUS_DUMP("uic_row((uint64_t)7)", uic_row((uint64_t)7, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_1128(void) {
-    TEST_STATUS_DUMP("uic_row((uint64_t)~0ull)", uic_row((uint64_t)~0ull, o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_1129(void) {
-    TEST_STATUS_DUMP("uic_status", uic_status(o, c));
-}
-static __attribute__((noinline)) void test_status_dump_one_1130(void) {
+static __attribute__((noinline)) void test_status_dump_one_1054(void) {
     TEST_STATUS_DUMP("ux_row_text((uint64_t)0)", ux_row_text((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1131(void) {
+static __attribute__((noinline)) void test_status_dump_one_1055(void) {
     TEST_STATUS_DUMP("ux_row_text((uint64_t)1)", ux_row_text((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1132(void) {
+static __attribute__((noinline)) void test_status_dump_one_1056(void) {
     TEST_STATUS_DUMP("ux_row_text((uint64_t)2)", ux_row_text((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1133(void) {
+static __attribute__((noinline)) void test_status_dump_one_1057(void) {
     TEST_STATUS_DUMP("ux_row_text((uint64_t)7)", ux_row_text((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1134(void) {
+static __attribute__((noinline)) void test_status_dump_one_1058(void) {
     TEST_STATUS_DUMP("ux_row_text((uint64_t)~0ull)", ux_row_text((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1135(void) {
+static __attribute__((noinline)) void test_status_dump_one_1059(void) {
     TEST_STATUS_DUMP("ux_status", ux_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1136(void) {
+static __attribute__((noinline)) void test_status_dump_one_1060(void) {
     TEST_STATUS_DUMP("uiguard_status", uiguard_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1137(void) {
+static __attribute__((noinline)) void test_status_dump_one_1061(void) {
     TEST_STATUS_DUMP("uih_status", uih_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1138(void) {
+static __attribute__((noinline)) void test_status_dump_one_1062(void) {
     TEST_STATUS_DUMP("ul_callers_text", ul_callers_text(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1139(void) {
+static __attribute__((noinline)) void test_status_dump_one_1063(void) {
     TEST_STATUS_DUMP("ul_row((uint64_t)0)", ul_row((uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1140(void) {
+static __attribute__((noinline)) void test_status_dump_one_1064(void) {
     TEST_STATUS_DUMP("ul_row((uint64_t)1)", ul_row((uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1141(void) {
+static __attribute__((noinline)) void test_status_dump_one_1065(void) {
     TEST_STATUS_DUMP("ul_row((uint64_t)2)", ul_row((uint64_t)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1142(void) {
+static __attribute__((noinline)) void test_status_dump_one_1066(void) {
     TEST_STATUS_DUMP("ul_row((uint64_t)7)", ul_row((uint64_t)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1143(void) {
+static __attribute__((noinline)) void test_status_dump_one_1067(void) {
     TEST_STATUS_DUMP("ul_row((uint64_t)~0ull)", ul_row((uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1144(void) {
+static __attribute__((noinline)) void test_status_dump_one_1068(void) {
     TEST_STATUS_DUMP("ul_status", ul_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1145(void) {
+static __attribute__((noinline)) void test_status_dump_one_1069(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("uirep_describe((uint64_t)0) zero", ((void)uirep_describe(test_status_dump_record(),
                      (uint64_t)0, o, c), 0));
 }
-static __attribute__((noinline)) void test_status_dump_one_1146(void) {
+static __attribute__((noinline)) void test_status_dump_one_1070(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("uirep_describe((uint64_t)1) zero", ((void)uirep_describe(test_status_dump_record(),
                      (uint64_t)1, o, c), 0));
 }
-static __attribute__((noinline)) void test_status_dump_one_1147(void) {
+static __attribute__((noinline)) void test_status_dump_one_1071(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("uirep_describe((uint64_t)2) zero", ((void)uirep_describe(test_status_dump_record(),
                      (uint64_t)2, o, c), 0));
 }
-static __attribute__((noinline)) void test_status_dump_one_1148(void) {
+static __attribute__((noinline)) void test_status_dump_one_1072(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("uirep_describe((uint64_t)7) zero", ((void)uirep_describe(test_status_dump_record(),
                      (uint64_t)7, o, c), 0));
 }
-static __attribute__((noinline)) void test_status_dump_one_1149(void) {
+static __attribute__((noinline)) void test_status_dump_one_1073(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("uirep_describe((uint64_t)~0ull) zero", ((void)uirep_describe(test_status_dump_record(),
                      (uint64_t)~0ull, o, c), 0));
 }
-static __attribute__((noinline)) void test_status_dump_one_1150(void) {
+static __attribute__((noinline)) void test_status_dump_one_1074(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("uirep_describe((uint64_t)0) pattern", ((void)uirep_describe(test_status_dump_record(),
                      (uint64_t)0, o, c), 0));
 }
-static __attribute__((noinline)) void test_status_dump_one_1151(void) {
+static __attribute__((noinline)) void test_status_dump_one_1075(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("uirep_describe((uint64_t)1) pattern", ((void)uirep_describe(test_status_dump_record(),
                      (uint64_t)1, o, c), 0));
 }
-static __attribute__((noinline)) void test_status_dump_one_1152(void) {
+static __attribute__((noinline)) void test_status_dump_one_1076(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("uirep_describe((uint64_t)2) pattern", ((void)uirep_describe(test_status_dump_record(),
                      (uint64_t)2, o, c), 0));
 }
-static __attribute__((noinline)) void test_status_dump_one_1153(void) {
+static __attribute__((noinline)) void test_status_dump_one_1077(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("uirep_describe((uint64_t)7) pattern", ((void)uirep_describe(test_status_dump_record(),
                      (uint64_t)7, o, c), 0));
 }
-static __attribute__((noinline)) void test_status_dump_one_1154(void) {
+static __attribute__((noinline)) void test_status_dump_one_1078(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("uirep_describe((uint64_t)~0ull) pattern",
                      ((void)uirep_describe(test_status_dump_record(), (uint64_t)~0ull, o, c), 0));
 }
-static __attribute__((noinline)) void test_status_dump_one_1155(void) {
+static __attribute__((noinline)) void test_status_dump_one_1079(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("uirep_queue_run((unsigned)0 (unsigned)0) zero", uirep_queue_run((unsigned)0,
                      test_status_dump_record(), (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1156(void) {
+static __attribute__((noinline)) void test_status_dump_one_1080(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("uirep_queue_run((unsigned)1 (unsigned)0) zero", uirep_queue_run((unsigned)1,
                      test_status_dump_record(), (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1157(void) {
+static __attribute__((noinline)) void test_status_dump_one_1081(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("uirep_queue_run((unsigned)0 (unsigned)1) zero", uirep_queue_run((unsigned)0,
                      test_status_dump_record(), (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1158(void) {
+static __attribute__((noinline)) void test_status_dump_one_1082(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("uirep_queue_run((unsigned)2 (unsigned)1) zero", uirep_queue_run((unsigned)2,
                      test_status_dump_record(), (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1159(void) {
+static __attribute__((noinline)) void test_status_dump_one_1083(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("uirep_queue_run((unsigned)~0ull (unsigned)~0ull) zero", uirep_queue_run((unsigned)~0ull,
                      test_status_dump_record(), (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1160(void) {
+static __attribute__((noinline)) void test_status_dump_one_1084(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("uirep_queue_run((unsigned)0 (unsigned)0) pattern", uirep_queue_run((unsigned)0,
                      test_status_dump_record(), (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1161(void) {
+static __attribute__((noinline)) void test_status_dump_one_1085(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("uirep_queue_run((unsigned)1 (unsigned)0) pattern", uirep_queue_run((unsigned)1,
                      test_status_dump_record(), (unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1162(void) {
+static __attribute__((noinline)) void test_status_dump_one_1086(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("uirep_queue_run((unsigned)0 (unsigned)1) pattern", uirep_queue_run((unsigned)0,
                      test_status_dump_record(), (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1163(void) {
+static __attribute__((noinline)) void test_status_dump_one_1087(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("uirep_queue_run((unsigned)2 (unsigned)1) pattern", uirep_queue_run((unsigned)2,
                      test_status_dump_record(), (unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1164(void) {
+static __attribute__((noinline)) void test_status_dump_one_1088(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("uirep_queue_run((unsigned)~0ull (unsigned)~0ull) pattern",
                      uirep_queue_run((unsigned)~0ull, test_status_dump_record(), (unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1165(void) {
+static __attribute__((noinline)) void test_status_dump_one_1089(void) {
     TEST_STATUS_DUMP("uirep_status", uirep_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1166(void) {
+static __attribute__((noinline)) void test_status_dump_one_1090(void) {
     TEST_STATUS_DUMP("scl_look((unsigned)0 1.25)", scl_look(o, c, (unsigned)0, 1.25));
 }
-static __attribute__((noinline)) void test_status_dump_one_1167(void) {
+static __attribute__((noinline)) void test_status_dump_one_1091(void) {
     TEST_STATUS_DUMP("scl_look((unsigned)1 1.25)", scl_look(o, c, (unsigned)1, 1.25));
 }
-static __attribute__((noinline)) void test_status_dump_one_1168(void) {
+static __attribute__((noinline)) void test_status_dump_one_1092(void) {
     TEST_STATUS_DUMP("scl_look((unsigned)0 2.5)", scl_look(o, c, (unsigned)0, 2.5));
 }
-static __attribute__((noinline)) void test_status_dump_one_1169(void) {
+static __attribute__((noinline)) void test_status_dump_one_1093(void) {
     TEST_STATUS_DUMP("scl_look((unsigned)2 2.5)", scl_look(o, c, (unsigned)2, 2.5));
 }
-static __attribute__((noinline)) void test_status_dump_one_1170(void) {
+static __attribute__((noinline)) void test_status_dump_one_1094(void) {
     TEST_STATUS_DUMP("scl_look((unsigned)~0ull -3.5)", scl_look(o, c, (unsigned)~0ull, -3.5));
 }
-static __attribute__((noinline)) void test_status_dump_one_1171(void) {
+static __attribute__((noinline)) void test_status_dump_one_1095(void) {
     TEST_STATUS_DUMP("scl_status", scl_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1172(void) {
+static __attribute__((noinline)) void test_status_dump_one_1096(void) {
     TEST_STATUS_DUMP("scm_scan_diag", scm_scan_diag(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1173(void) {
+static __attribute__((noinline)) void test_status_dump_one_1097(void) {
     TEST_STATUS_DUMP("scm_status", scm_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1174(void) {
+static __attribute__((noinline)) void test_status_dump_one_1098(void) {
     TEST_STATUS_DUMP("sopen_status", sopen_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1175(void) {
+static __attribute__((noinline)) void test_status_dump_one_1099(void) {
     TEST_STATUS_DUMP("ss_status", ss_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1176(void) {
+static __attribute__((noinline)) void test_status_dump_one_1100(void) {
     TEST_STATUS_DUMP("sclock_status", sclock_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1177(void) {
+static __attribute__((noinline)) void test_status_dump_one_1101(void) {
     TEST_STATUS_DUMP("spl_status", spl_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1178(void) {
+static __attribute__((noinline)) void test_status_dump_one_1102(void) {
     TEST_STATUS_DUMP("spl_rows_text", spl_rows_text(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1179(void) {
+static __attribute__((noinline)) void test_status_dump_one_1103(void) {
     TEST_STATUS_DUMP("uif_status", uif_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1180(void) {
+static __attribute__((noinline)) void test_status_dump_one_1104(void) {
     TEST_STATUS_DUMP("udscr_status", udscr_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1181(void) {
+static __attribute__((noinline)) void test_status_dump_one_1105(void) {
     TEST_STATUS_DUMP("boot_hold_status", boot_hold_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1182(void) {
+static __attribute__((noinline)) void test_status_dump_one_1106(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("join_cue_detail((uintptr_t)0) zero", ((void)join_cue_detail(test_status_dump_record(),
                      (uintptr_t)0, o, c), 0));
 }
-static __attribute__((noinline)) void test_status_dump_one_1183(void) {
+static __attribute__((noinline)) void test_status_dump_one_1107(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("join_cue_detail((uintptr_t)1) zero", ((void)join_cue_detail(test_status_dump_record(),
                      (uintptr_t)1, o, c), 0));
 }
-static __attribute__((noinline)) void test_status_dump_one_1184(void) {
+static __attribute__((noinline)) void test_status_dump_one_1108(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("join_cue_detail((uintptr_t)2) zero", ((void)join_cue_detail(test_status_dump_record(),
                      (uintptr_t)2, o, c), 0));
 }
-static __attribute__((noinline)) void test_status_dump_one_1185(void) {
+static __attribute__((noinline)) void test_status_dump_one_1109(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("join_cue_detail((uintptr_t)7) zero", ((void)join_cue_detail(test_status_dump_record(),
                      (uintptr_t)7, o, c), 0));
 }
-static __attribute__((noinline)) void test_status_dump_one_1186(void) {
+static __attribute__((noinline)) void test_status_dump_one_1110(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("join_cue_detail((uintptr_t)~0ull) zero",
                      ((void)join_cue_detail(test_status_dump_record(), (uintptr_t)~0ull, o, c), 0));
 }
-static __attribute__((noinline)) void test_status_dump_one_1187(void) {
+static __attribute__((noinline)) void test_status_dump_one_1111(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("join_cue_detail((uintptr_t)0) pattern",
                      ((void)join_cue_detail(test_status_dump_record(), (uintptr_t)0, o, c), 0));
 }
-static __attribute__((noinline)) void test_status_dump_one_1188(void) {
+static __attribute__((noinline)) void test_status_dump_one_1112(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("join_cue_detail((uintptr_t)1) pattern",
                      ((void)join_cue_detail(test_status_dump_record(), (uintptr_t)1, o, c), 0));
 }
-static __attribute__((noinline)) void test_status_dump_one_1189(void) {
+static __attribute__((noinline)) void test_status_dump_one_1113(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("join_cue_detail((uintptr_t)2) pattern",
                      ((void)join_cue_detail(test_status_dump_record(), (uintptr_t)2, o, c), 0));
 }
-static __attribute__((noinline)) void test_status_dump_one_1190(void) {
+static __attribute__((noinline)) void test_status_dump_one_1114(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("join_cue_detail((uintptr_t)7) pattern",
                      ((void)join_cue_detail(test_status_dump_record(), (uintptr_t)7, o, c), 0));
 }
-static __attribute__((noinline)) void test_status_dump_one_1191(void) {
+static __attribute__((noinline)) void test_status_dump_one_1115(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("join_cue_detail((uintptr_t)~0ull) pattern",
                      ((void)join_cue_detail(test_status_dump_record(), (uintptr_t)~0ull, o, c), 0));
 }
-static __attribute__((noinline)) void test_status_dump_one_1192(void) {
+static __attribute__((noinline)) void test_status_dump_one_1116(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("join_pord_text zero", ((void)join_pord_text(o, c, test_status_dump_record(),
                      test_status_dump_record()), 0));
 }
-static __attribute__((noinline)) void test_status_dump_one_1193(void) {
+static __attribute__((noinline)) void test_status_dump_one_1117(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("join_pord_text pattern", ((void)join_pord_text(o, c, test_status_dump_record(),
                      test_status_dump_record()), 0));
 }
-static __attribute__((noinline)) void test_status_dump_one_1194(void) {
+static __attribute__((noinline)) void test_status_dump_one_1118(void) {
     TEST_STATUS_DUMP("join_status", join_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1195(void) {
+static __attribute__((noinline)) void test_status_dump_one_1119(void) {
     TEST_STATUS_DUMP("jpass_status", jpass_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1196(void) {
+static __attribute__((noinline)) void test_status_dump_one_1120(void) {
     TEST_STATUS_DUMP("jpctl_status", jpctl_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1197(void) {
+static __attribute__((noinline)) void test_status_dump_one_1121(void) {
     TEST_STATUS_DUMP("join_specdrop_status", join_specdrop_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1198(void) {
+static __attribute__((noinline)) void test_status_dump_one_1122(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("join_path_prime_native zero", join_path_prime_native(test_status_dump_record(), o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1199(void) {
+static __attribute__((noinline)) void test_status_dump_one_1123(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("join_path_prime_native pattern", join_path_prime_native(test_status_dump_record(), o,
                      c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1200(void) {
+static __attribute__((noinline)) void test_status_dump_one_1124(void) {
     TEST_STATUS_DUMP("join_rw_rows_text('a' (uint64_t)0)", join_rw_rows_text(o, c, 'a', (uint64_t)0));
 }
-static __attribute__((noinline)) void test_status_dump_one_1201(void) {
+static __attribute__((noinline)) void test_status_dump_one_1125(void) {
     TEST_STATUS_DUMP("join_rw_rows_text('b' (uint64_t)0)", join_rw_rows_text(o, c, 'b', (uint64_t)0));
 }
-static __attribute__((noinline)) void test_status_dump_one_1202(void) {
+static __attribute__((noinline)) void test_status_dump_one_1126(void) {
     TEST_STATUS_DUMP("join_rw_rows_text('a' (uint64_t)1)", join_rw_rows_text(o, c, 'a', (uint64_t)1));
 }
-static __attribute__((noinline)) void test_status_dump_one_1203(void) {
+static __attribute__((noinline)) void test_status_dump_one_1127(void) {
     TEST_STATUS_DUMP("join_rw_rows_text('c' (uint64_t)1)", join_rw_rows_text(o, c, 'c', (uint64_t)1));
 }
-static __attribute__((noinline)) void test_status_dump_one_1204(void) {
+static __attribute__((noinline)) void test_status_dump_one_1128(void) {
     TEST_STATUS_DUMP("join_rw_rows_text('a' (uint64_t)~0ull)", join_rw_rows_text(o, c, 'a', (uint64_t)~0ull));
 }
-static __attribute__((noinline)) void test_status_dump_one_1205(void) {
+static __attribute__((noinline)) void test_status_dump_one_1129(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("join_lstn_dump(distinct) zero", join_lstn_dump(o, c, 'd', (uint64_t)4, (uint64_t)5,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1206(void) {
+static __attribute__((noinline)) void test_status_dump_one_1130(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("join_lstn_dump(zeros) zero", join_lstn_dump(o, c, 'a', (uint64_t)0, (uint64_t)0,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1207(void) {
+static __attribute__((noinline)) void test_status_dump_one_1131(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("join_lstn_dump(distinct) pattern", join_lstn_dump(o, c, 'd', (uint64_t)4, (uint64_t)5,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1208(void) {
+static __attribute__((noinline)) void test_status_dump_one_1132(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("join_lstn_dump(zeros) pattern", join_lstn_dump(o, c, 'a', (uint64_t)0, (uint64_t)0,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1209(void) {
+static __attribute__((noinline)) void test_status_dump_one_1133(void) {
     TEST_STATUS_DUMP("join_rstore_dump('a' (uint64_t)0)", join_rstore_dump(o, c, 'a', (uint64_t)0));
 }
-static __attribute__((noinline)) void test_status_dump_one_1210(void) {
+static __attribute__((noinline)) void test_status_dump_one_1134(void) {
     TEST_STATUS_DUMP("join_rstore_dump('b' (uint64_t)0)", join_rstore_dump(o, c, 'b', (uint64_t)0));
 }
-static __attribute__((noinline)) void test_status_dump_one_1211(void) {
+static __attribute__((noinline)) void test_status_dump_one_1135(void) {
     TEST_STATUS_DUMP("join_rstore_dump('a' (uint64_t)1)", join_rstore_dump(o, c, 'a', (uint64_t)1));
 }
-static __attribute__((noinline)) void test_status_dump_one_1212(void) {
+static __attribute__((noinline)) void test_status_dump_one_1136(void) {
     TEST_STATUS_DUMP("join_rstore_dump('c' (uint64_t)1)", join_rstore_dump(o, c, 'c', (uint64_t)1));
 }
-static __attribute__((noinline)) void test_status_dump_one_1213(void) {
+static __attribute__((noinline)) void test_status_dump_one_1137(void) {
     TEST_STATUS_DUMP("join_rstore_dump('a' (uint64_t)~0ull)", join_rstore_dump(o, c, 'a', (uint64_t)~0ull));
 }
-static __attribute__((noinline)) void test_status_dump_one_1214(void) {
+static __attribute__((noinline)) void test_status_dump_one_1138(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("join_rgnobj_dump(distinct) zero", join_rgnobj_dump(o, c, 'd', (uint64_t)4, (uint64_t)5,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1215(void) {
+static __attribute__((noinline)) void test_status_dump_one_1139(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("join_rgnobj_dump(zeros) zero", join_rgnobj_dump(o, c, 'a', (uint64_t)0, (uint64_t)0,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1216(void) {
+static __attribute__((noinline)) void test_status_dump_one_1140(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("join_rgnobj_dump(distinct) pattern", join_rgnobj_dump(o, c, 'd', (uint64_t)4,
                      (uint64_t)5, test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1217(void) {
+static __attribute__((noinline)) void test_status_dump_one_1141(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("join_rgnobj_dump(zeros) pattern", join_rgnobj_dump(o, c, 'a', (uint64_t)0, (uint64_t)0,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1218(void) {
+static __attribute__((noinline)) void test_status_dump_one_1142(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("join_recyf_dump(distinct) zero", join_recyf_dump(o, c, 'd', (uint64_t)4, (uint64_t)5,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1219(void) {
+static __attribute__((noinline)) void test_status_dump_one_1143(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("join_recyf_dump(zeros) zero", join_recyf_dump(o, c, 'a', (uint64_t)0, (uint64_t)0,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1220(void) {
+static __attribute__((noinline)) void test_status_dump_one_1144(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("join_recyf_dump(distinct) pattern", join_recyf_dump(o, c, 'd', (uint64_t)4, (uint64_t)5,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1221(void) {
+static __attribute__((noinline)) void test_status_dump_one_1145(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("join_recyf_dump(zeros) pattern", join_recyf_dump(o, c, 'a', (uint64_t)0, (uint64_t)0,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1222(void) {
+static __attribute__((noinline)) void test_status_dump_one_1146(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("join_watch_refs(distinct) zero", join_watch_refs(o, c, 'd', (uint64_t)4, (uint64_t)5,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1223(void) {
+static __attribute__((noinline)) void test_status_dump_one_1147(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("join_watch_refs(zeros) zero", join_watch_refs(o, c, 'a', (uint64_t)0, (uint64_t)0,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1224(void) {
+static __attribute__((noinline)) void test_status_dump_one_1148(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("join_watch_refs(distinct) pattern", join_watch_refs(o, c, 'd', (uint64_t)4, (uint64_t)5,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1225(void) {
+static __attribute__((noinline)) void test_status_dump_one_1149(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("join_watch_refs(zeros) pattern", join_watch_refs(o, c, 'a', (uint64_t)0, (uint64_t)0,
                      test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1226(void) {
+static __attribute__((noinline)) void test_status_dump_one_1150(void) {
     TEST_STATUS_DUMP("seta_status", seta_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1227(void) {
+static __attribute__((noinline)) void test_status_dump_one_1151(void) {
     TEST_STATUS_DUMP("udv_status", udv_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1228(void) {
+static __attribute__((noinline)) void test_status_dump_one_1152(void) {
     TEST_STATUS_DUMP("world_spread_status", world_spread_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1229(void) {
+static __attribute__((noinline)) void test_status_dump_one_1153(void) {
     TEST_STATUS_DUMP("world_nav_status", world_nav_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1230(void) {
+static __attribute__((noinline)) void test_status_dump_one_1154(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_record_text zero", world_record_text(o, c, test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1231(void) {
+static __attribute__((noinline)) void test_status_dump_one_1155(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_record_text pattern", world_record_text(o, c, test_status_dump_record()));
 }
-static __attribute__((noinline)) void test_status_dump_one_1232(void) {
+static __attribute__((noinline)) void test_status_dump_one_1156(void) {
     TEST_STATUS_DUMP("world_record_status", world_record_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1233(void) {
+static __attribute__((noinline)) void test_status_dump_one_1157(void) {
     TEST_STATUS_DUMP("world_health_row((unsigned)0 (uint64_t)0)", world_health_row((unsigned)0, (uint64_t)0,
                      o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1234(void) {
+static __attribute__((noinline)) void test_status_dump_one_1158(void) {
     TEST_STATUS_DUMP("world_health_row((unsigned)1 (uint64_t)0)", world_health_row((unsigned)1, (uint64_t)0,
                      o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1235(void) {
+static __attribute__((noinline)) void test_status_dump_one_1159(void) {
     TEST_STATUS_DUMP("world_health_row((unsigned)0 (uint64_t)1)", world_health_row((unsigned)0, (uint64_t)1,
                      o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1236(void) {
+static __attribute__((noinline)) void test_status_dump_one_1160(void) {
     TEST_STATUS_DUMP("world_health_row((unsigned)2 (uint64_t)1)", world_health_row((unsigned)2, (uint64_t)1,
                      o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1237(void) {
+static __attribute__((noinline)) void test_status_dump_one_1161(void) {
     TEST_STATUS_DUMP("world_health_row((unsigned)~0ull (uint64_t)~0ull)", world_health_row((unsigned)~0ull,
                      (uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1238(void) {
+static __attribute__((noinline)) void test_status_dump_one_1162(void) {
     TEST_STATUS_DUMP("world_controller_row((unsigned)0 (uint64_t)0)", world_controller_row((unsigned)0,
                      (uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1239(void) {
+static __attribute__((noinline)) void test_status_dump_one_1163(void) {
     TEST_STATUS_DUMP("world_controller_row((unsigned)1 (uint64_t)0)", world_controller_row((unsigned)1,
                      (uint64_t)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1240(void) {
+static __attribute__((noinline)) void test_status_dump_one_1164(void) {
     TEST_STATUS_DUMP("world_controller_row((unsigned)0 (uint64_t)1)", world_controller_row((unsigned)0,
                      (uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1241(void) {
+static __attribute__((noinline)) void test_status_dump_one_1165(void) {
     TEST_STATUS_DUMP("world_controller_row((unsigned)2 (uint64_t)1)", world_controller_row((unsigned)2,
                      (uint64_t)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1242(void) {
+static __attribute__((noinline)) void test_status_dump_one_1166(void) {
     TEST_STATUS_DUMP("world_controller_row((unsigned)~0ull (uint64_t)~0ull)",
                      world_controller_row((unsigned)~0ull, (uint64_t)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1243(void) {
+static __attribute__((noinline)) void test_status_dump_one_1167(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("world_static_banks zero", ((void)world_static_banks(test_status_dump_record(), o, c),
                      0));
 }
-static __attribute__((noinline)) void test_status_dump_one_1244(void) {
+static __attribute__((noinline)) void test_status_dump_one_1168(void) {
     test_status_dump_scratch_pattern();
     TEST_STATUS_DUMP("world_static_banks pattern", ((void)world_static_banks(test_status_dump_record(), o, c),
                      0));
 }
-static __attribute__((noinline)) void test_status_dump_one_1245(void) {
+static __attribute__((noinline)) void test_status_dump_one_1169(void) {
     TEST_STATUS_DUMP("code_protect_status", code_protect_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1246(void) {
+static __attribute__((noinline)) void test_status_dump_one_1170(void) {
     TEST_STATUS_DUMP("unwind_status", unwind_status(o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1247(void) {
+static __attribute__((noinline)) void test_status_dump_one_1171(void) {
     TEST_STATUS_DUMP("unwind_row((unsigned)0)", unwind_row((unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1248(void) {
+static __attribute__((noinline)) void test_status_dump_one_1172(void) {
     TEST_STATUS_DUMP("unwind_row((unsigned)1)", unwind_row((unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1249(void) {
+static __attribute__((noinline)) void test_status_dump_one_1173(void) {
     TEST_STATUS_DUMP("unwind_row((unsigned)2)", unwind_row((unsigned)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1250(void) {
+static __attribute__((noinline)) void test_status_dump_one_1174(void) {
     TEST_STATUS_DUMP("unwind_row((unsigned)7)", unwind_row((unsigned)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1251(void) {
+static __attribute__((noinline)) void test_status_dump_one_1175(void) {
     TEST_STATUS_DUMP("unwind_row((unsigned)~0ull)", unwind_row((unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1252(void) {
+static __attribute__((noinline)) void test_status_dump_one_1176(void) {
     TEST_STATUS_DUMP("unwind_audit_row((unsigned)0)", unwind_audit_row((unsigned)0, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1253(void) {
+static __attribute__((noinline)) void test_status_dump_one_1177(void) {
     TEST_STATUS_DUMP("unwind_audit_row((unsigned)1)", unwind_audit_row((unsigned)1, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1254(void) {
+static __attribute__((noinline)) void test_status_dump_one_1178(void) {
     TEST_STATUS_DUMP("unwind_audit_row((unsigned)2)", unwind_audit_row((unsigned)2, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1255(void) {
+static __attribute__((noinline)) void test_status_dump_one_1179(void) {
     TEST_STATUS_DUMP("unwind_audit_row((unsigned)7)", unwind_audit_row((unsigned)7, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1256(void) {
+static __attribute__((noinline)) void test_status_dump_one_1180(void) {
     TEST_STATUS_DUMP("unwind_audit_row((unsigned)~0ull)", unwind_audit_row((unsigned)~0ull, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1257(void) {
+static __attribute__((noinline)) void test_status_dump_one_1181(void) {
     __typeof__(chome_stage) const saved = chome_stage;
     chome_stage = NULL;
     TEST_STATUS_DUMP("chome_status null chome_stage", chome_status(o, c));
     chome_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1258(void) {
+static __attribute__((noinline)) void test_status_dump_one_1182(void) {
     __typeof__(adapt_why) const saved = adapt_why;
     adapt_why = NULL;
     TEST_STATUS_DUMP("adapt_status null adapt_why", adapt_status(o, c));
     adapt_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1259(void) {
+static __attribute__((noinline)) void test_status_dump_one_1183(void) {
     __typeof__(scf_stage) const saved = scf_stage;
     scf_stage = NULL;
     TEST_STATUS_DUMP("scf_status null scf_stage", scf_status(o, c));
     scf_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1260(void) {
+static __attribute__((noinline)) void test_status_dump_one_1184(void) {
     __typeof__(trate_why) const saved = trate_why;
     trate_why = NULL;
     TEST_STATUS_DUMP("trate_status null trate_why", trate_status(o, c));
     trate_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1261(void) {
+static __attribute__((noinline)) void test_status_dump_one_1185(void) {
     __typeof__(attention_all_stage) const saved = attention_all_stage;
     attention_all_stage = NULL;
     TEST_STATUS_DUMP("attention_all_status null attention_all_stage", attention_all_status(o, c));
     attention_all_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1262(void) {
-    __typeof__(camfol_stage) const saved = camfol_stage;
-    camfol_stage = NULL;
-    TEST_STATUS_DUMP("camfol_status null camfol_stage", camfol_status(o, c));
-    camfol_stage = saved;
-}
-static __attribute__((noinline)) void test_status_dump_one_1263(void) {
-    __typeof__(camoff_stage) const saved = camoff_stage;
-    camoff_stage = NULL;
-    TEST_STATUS_DUMP("camoff_status null camoff_stage", camoff_status(o, c));
-    camoff_stage = saved;
-}
-static __attribute__((noinline)) void test_status_dump_one_1264(void) {
-    __typeof__(camera_perturb_stage) const saved = camera_perturb_stage;
-    camera_perturb_stage = NULL;
-    TEST_STATUS_DUMP("camera_perturb_status null camera_perturb_stage", camera_perturb_status(o, c));
-    camera_perturb_stage = saved;
-}
-static __attribute__((noinline)) void test_status_dump_one_1265(void) {
+static __attribute__((noinline)) void test_status_dump_one_1186(void) {
     __typeof__(cr_stage) const saved = cr_stage;
     cr_stage = NULL;
     TEST_STATUS_DUMP("cr_status null cr_stage", cr_status(o, c));
     cr_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1266(void) {
+static __attribute__((noinline)) void test_status_dump_one_1187(void) {
     __typeof__(hyb_why) const saved = hyb_why;
     hyb_why = NULL;
     TEST_STATUS_DUMP("hyb_status null hyb_why", hyb_status(o, c));
     hyb_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1267(void) {
+static __attribute__((noinline)) void test_status_dump_one_1188(void) {
     __typeof__(rc_stage) const saved = rc_stage;
     rc_stage = NULL;
     TEST_STATUS_DUMP("rc_status null rc_stage", rc_status(o, c));
     rc_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1268(void) {
+static __attribute__((noinline)) void test_status_dump_one_1189(void) {
     __typeof__(sbody_why) const saved = sbody_why;
     sbody_why = NULL;
     TEST_STATUS_DUMP("sbody_status null sbody_why", sbody_status(o, c));
     sbody_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1269(void) {
+static __attribute__((noinline)) void test_status_dump_one_1190(void) {
     __typeof__(sbody_check_why) const saved = sbody_check_why;
     sbody_check_why = NULL;
     TEST_STATUS_DUMP("sbody_status null sbody_check_why", sbody_status(o, c));
     sbody_check_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1270(void) {
+static __attribute__((noinline)) void test_status_dump_one_1191(void) {
     __typeof__(vcam_why) const saved = vcam_why;
     vcam_why = NULL;
     TEST_STATUS_DUMP("vcam_status null vcam_why", vcam_status(o, c));
     vcam_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1271(void) {
+static __attribute__((noinline)) void test_status_dump_one_1192(void) {
     __typeof__(vev_why) const saved = vev_why;
     vev_why = NULL;
     TEST_STATUS_DUMP("vev_status null vev_why", vev_status(o, c));
     vev_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1272(void) {
+static __attribute__((noinline)) void test_status_dump_one_1193(void) {
     __typeof__(glocal_stage) const saved = glocal_stage;
     glocal_stage = NULL;
     TEST_STATUS_DUMP("glocal_status null glocal_stage", glocal_status(o, c));
     glocal_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1273(void) {
+static __attribute__((noinline)) void test_status_dump_one_1194(void) {
     __typeof__(ma_stage) const saved = ma_stage;
     ma_stage = NULL;
     TEST_STATUS_DUMP("ma_status null ma_stage", ma_status(o, c));
     ma_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1274(void) {
+static __attribute__((noinline)) void test_status_dump_one_1195(void) {
     __typeof__(rid_stage) const saved = rid_stage;
     rid_stage = NULL;
     TEST_STATUS_DUMP("rid_status null rid_stage", rid_status(o, c));
     rid_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1275(void) {
+static __attribute__((noinline)) void test_status_dump_one_1196(void) {
     __typeof__(created_stage) const saved = created_stage;
     created_stage = NULL;
     TEST_STATUS_DUMP("created_status null created_stage", created_status(o, c));
     created_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1276(void) {
+static __attribute__((noinline)) void test_status_dump_one_1197(void) {
     __typeof__(dks_why) const saved = dks_why;
     dks_why = NULL;
     TEST_STATUS_DUMP("dks_status null dks_why", dks_status(o, c));
     dks_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1277(void) {
+static __attribute__((noinline)) void test_status_dump_one_1198(void) {
     __typeof__(dks_check_why) const saved = dks_check_why;
     dks_check_why = NULL;
     TEST_STATUS_DUMP("dks_status null dks_check_why", dks_status(o, c));
     dks_check_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1278(void) {
+static __attribute__((noinline)) void test_status_dump_one_1199(void) {
     __typeof__(nsolv_stage) const saved = nsolv_stage;
     nsolv_stage = NULL;
     TEST_STATUS_DUMP("nsolv_status null nsolv_stage", nsolv_status(o, c));
     nsolv_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1279(void) {
+static __attribute__((noinline)) void test_status_dump_one_1200(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("osolv_pair(distinct) null name", osolv_pair(o, c, NULL, (int)3, 6.25, 7.5));
 }
-static __attribute__((noinline)) void test_status_dump_one_1280(void) {
+static __attribute__((noinline)) void test_status_dump_one_1201(void) {
     __typeof__(osolv_stage) const saved = osolv_stage;
     osolv_stage = NULL;
     TEST_STATUS_DUMP("osolv_status null osolv_stage", osolv_status(o, c));
     osolv_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1281(void) {
+static __attribute__((noinline)) void test_status_dump_one_1202(void) {
     __typeof__(spo_stage) const saved = spo_stage;
     spo_stage = NULL;
     TEST_STATUS_DUMP("spo_status null spo_stage", spo_status(o, c));
     spo_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1282(void) {
+static __attribute__((noinline)) void test_status_dump_one_1203(void) {
     __typeof__(sinit_stage) const saved = sinit_stage;
     sinit_stage = NULL;
     TEST_STATUS_DUMP("sinit_status null sinit_stage", sinit_status(o, c));
     sinit_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1283(void) {
+static __attribute__((noinline)) void test_status_dump_one_1204(void) {
     __typeof__(scw_stage) const saved = scw_stage;
     scw_stage = NULL;
     TEST_STATUS_DUMP("scw_status null scw_stage", scw_status(o, c));
     scw_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1284(void) {
+static __attribute__((noinline)) void test_status_dump_one_1205(void) {
     __typeof__(pdec_stage) const saved = pdec_stage;
     pdec_stage = NULL;
     TEST_STATUS_DUMP("pdec_status null pdec_stage", pdec_status(o, c));
     pdec_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1285(void) {
+static __attribute__((noinline)) void test_status_dump_one_1206(void) {
     __typeof__(xrcp_stage) const saved = xrcp_stage;
     xrcp_stage = NULL;
     TEST_STATUS_DUMP("xrcp_status null xrcp_stage", xrcp_status(o, c));
     xrcp_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1286(void) {
+static __attribute__((noinline)) void test_status_dump_one_1207(void) {
     __typeof__(fa_stage) const saved = fa_stage;
     fa_stage = NULL;
     TEST_STATUS_DUMP("fa_status null fa_stage", fa_status(o, c));
     fa_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1287(void) {
+static __attribute__((noinline)) void test_status_dump_one_1208(void) {
     __typeof__(fpenv_stage) const saved = fpenv_stage;
     fpenv_stage = NULL;
     TEST_STATUS_DUMP("fpenv_status null fpenv_stage", fpenv_status(o, c));
     fpenv_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1288(void) {
+static __attribute__((noinline)) void test_status_dump_one_1209(void) {
     __typeof__(fr_stage) const saved = fr_stage;
     fr_stage = NULL;
     TEST_STATUS_DUMP("fr_status null fr_stage", fr_status(o, c));
     fr_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1289(void) {
+static __attribute__((noinline)) void test_status_dump_one_1210(void) {
     __typeof__(fsp_stage) const saved = fsp_stage;
     fsp_stage = NULL;
     TEST_STATUS_DUMP("fr_status null fsp_stage", fr_status(o, c));
     fsp_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1290(void) {
+static __attribute__((noinline)) void test_status_dump_one_1211(void) {
     __typeof__(fdr_stage) const saved = fdr_stage;
     fdr_stage = NULL;
     TEST_STATUS_DUMP("fr_status null fdr_stage", fr_status(o, c));
     fdr_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1291(void) {
+static __attribute__((noinline)) void test_status_dump_one_1212(void) {
     __typeof__(fr_stage) const saved = fr_stage;
     fr_stage = NULL;
     TEST_STATUS_DUMP("fr_status_win null fr_stage", fr_status_win(o, c));
     fr_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1292(void) {
+static __attribute__((noinline)) void test_status_dump_one_1213(void) {
     __typeof__(fsp_stage) const saved = fsp_stage;
     fsp_stage = NULL;
     TEST_STATUS_DUMP("fr_status_win null fsp_stage", fr_status_win(o, c));
     fsp_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1293(void) {
+static __attribute__((noinline)) void test_status_dump_one_1214(void) {
     __typeof__(fdr_stage) const saved = fdr_stage;
     fdr_stage = NULL;
     TEST_STATUS_DUMP("fr_status_win null fdr_stage", fr_status_win(o, c));
     fdr_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1294(void) {
+static __attribute__((noinline)) void test_status_dump_one_1215(void) {
     __typeof__(pmath_stage) const saved = pmath_stage;
     pmath_stage = NULL;
     TEST_STATUS_DUMP("pmath_status null pmath_stage", pmath_status(o, c));
     pmath_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1295(void) {
+static __attribute__((noinline)) void test_status_dump_one_1216(void) {
     __typeof__(gsw_why) const saved = gsw_why;
     gsw_why = NULL;
     TEST_STATUS_DUMP("gsw_status null gsw_why", gsw_status(o, c));
     gsw_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1296(void) {
+static __attribute__((noinline)) void test_status_dump_one_1217(void) {
     __typeof__(gsw_check_why) const saved = gsw_check_why;
     gsw_check_why = NULL;
     TEST_STATUS_DUMP("gsw_status null gsw_check_why", gsw_status(o, c));
     gsw_check_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1297(void) {
+static __attribute__((noinline)) void test_status_dump_one_1218(void) {
     __typeof__(hwp_why) const saved = hwp_why;
     hwp_why = NULL;
     TEST_STATUS_DUMP("hwp_status null hwp_why", hwp_status(o, c));
     hwp_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1298(void) {
+static __attribute__((noinline)) void test_status_dump_one_1219(void) {
     __typeof__(hwp_check_why) const saved = hwp_check_why;
     hwp_check_why = NULL;
     TEST_STATUS_DUMP("hwp_status null hwp_check_why", hwp_status(o, c));
     hwp_check_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1299(void) {
+static __attribute__((noinline)) void test_status_dump_one_1220(void) {
     __typeof__(nav_cadence_stage) const saved = nav_cadence_stage;
     nav_cadence_stage = NULL;
     TEST_STATUS_DUMP("nav_cadence_status null nav_cadence_stage", nav_cadence_status(o, c));
     nav_cadence_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1300(void) {
+static __attribute__((noinline)) void test_status_dump_one_1221(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("nrw_row_kind(distinct) null kind", nrw_row_kind(o, c, NULL, (uint64_t)3, (int)4,
                      (uintptr_t)5, test_status_dump_record(), (int)6, (int)7, "text1", "text1"));
 }
-static __attribute__((noinline)) void test_status_dump_one_1301(void) {
+static __attribute__((noinline)) void test_status_dump_one_1222(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("nrw_row_kind(distinct) null scope", nrw_row_kind(o, c, "text1", (uint64_t)3, (int)4,
                      (uintptr_t)5, test_status_dump_record(), (int)6, (int)7, NULL, "text1"));
 }
-static __attribute__((noinline)) void test_status_dump_one_1302(void) {
+static __attribute__((noinline)) void test_status_dump_one_1223(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("nrw_row_kind(distinct) null frames", nrw_row_kind(o, c, "text1", (uint64_t)3, (int)4,
                      (uintptr_t)5, test_status_dump_record(), (int)6, (int)7, "text1", NULL));
 }
-static __attribute__((noinline)) void test_status_dump_one_1303(void) {
+static __attribute__((noinline)) void test_status_dump_one_1224(void) {
     __typeof__(nlh_stage) const saved = nlh_stage;
     nlh_stage = NULL;
     TEST_STATUS_DUMP("nlh_status null nlh_stage", nlh_status(o, c));
     nlh_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1304(void) {
+static __attribute__((noinline)) void test_status_dump_one_1225(void) {
     __typeof__(nmesh_stage) const saved = nmesh_stage;
     nmesh_stage = NULL;
     TEST_STATUS_DUMP("nmesh_status null nmesh_stage", nmesh_status(o, c));
     nmesh_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1305(void) {
+static __attribute__((noinline)) void test_status_dump_one_1226(void) {
     __typeof__(noct_stage) const saved = noct_stage;
     noct_stage = NULL;
     TEST_STATUS_DUMP("noct_status null noct_stage", noct_status(o, c));
     noct_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1306(void) {
+static __attribute__((noinline)) void test_status_dump_one_1227(void) {
     __typeof__(nav_player_stage) const saved = nav_player_stage;
     nav_player_stage = NULL;
     TEST_STATUS_DUMP("nav_player_status null nav_player_stage", nav_player_status(o, c));
     nav_player_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1307(void) {
+static __attribute__((noinline)) void test_status_dump_one_1228(void) {
     __typeof__(navs_stage) const saved = navs_stage;
     navs_stage = NULL;
     TEST_STATUS_DUMP("navs_status null navs_stage", navs_status(o, c));
     navs_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1308(void) {
+static __attribute__((noinline)) void test_status_dump_one_1229(void) {
     __typeof__(pbud_stage) const saved = pbud_stage;
     pbud_stage = NULL;
     TEST_STATUS_DUMP("pbud_status null pbud_stage", pbud_status(o, c));
     pbud_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1309(void) {
+static __attribute__((noinline)) void test_status_dump_one_1230(void) {
     __typeof__(path_det_stage) const saved = path_det_stage;
     path_det_stage = NULL;
     TEST_STATUS_DUMP("path_det_status null path_det_stage", path_det_status(o, c));
     path_det_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1310(void) {
+static __attribute__((noinline)) void test_status_dump_one_1231(void) {
     __typeof__(ppar_stage) const saved = ppar_stage;
     ppar_stage = NULL;
     TEST_STATUS_DUMP("ppar_status null ppar_stage", ppar_status(o, c));
     ppar_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1311(void) {
+static __attribute__((noinline)) void test_status_dump_one_1232(void) {
     __typeof__(ppass_stage) const saved = ppass_stage;
     ppass_stage = NULL;
     TEST_STATUS_DUMP("ppass_status null ppass_stage", ppass_status(o, c));
     ppass_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1312(void) {
+static __attribute__((noinline)) void test_status_dump_one_1233(void) {
     __typeof__(pstamp_stage) const saved = pstamp_stage;
     pstamp_stage = NULL;
     TEST_STATUS_DUMP("pstamp_status null pstamp_stage", pstamp_status(o, c));
     pstamp_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1313(void) {
+static __attribute__((noinline)) void test_status_dump_one_1234(void) {
     __typeof__(ptf_stage) const saved = ptf_stage;
     ptf_stage = NULL;
     TEST_STATUS_DUMP("ptf_status null ptf_stage", ptf_status(o, c));
     ptf_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1314(void) {
+static __attribute__((noinline)) void test_status_dump_one_1235(void) {
     __typeof__(tzl_why) const saved = tzl_why;
     tzl_why = NULL;
     TEST_STATUS_DUMP("tzl_status null tzl_why", tzl_status(o, c));
     tzl_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1315(void) {
+static __attribute__((noinline)) void test_status_dump_one_1236(void) {
     __typeof__(tz_stage) const saved = tz_stage;
     tz_stage = NULL;
     TEST_STATUS_DUMP("tz_status null tz_stage", tz_status(o, c));
     tz_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1316(void) {
+static __attribute__((noinline)) void test_status_dump_one_1237(void) {
     __typeof__(travel_stage) const saved = travel_stage;
     travel_stage = NULL;
     TEST_STATUS_DUMP("travel_status null travel_stage", travel_status(o, c));
     travel_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1317(void) {
+static __attribute__((noinline)) void test_status_dump_one_1238(void) {
     __typeof__(tsnap_stage) const saved = tsnap_stage;
     tsnap_stage = NULL;
     TEST_STATUS_DUMP("tsnap_status null tsnap_stage", tsnap_status(o, c));
     tsnap_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1318(void) {
+static __attribute__((noinline)) void test_status_dump_one_1239(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("blook_part((unsigned)0) null tag", blook_part(test_status_dump_record(), (unsigned)0,
                      NULL, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1319(void) {
-    __typeof__(border_stage) const saved = border_stage;
-    border_stage = NULL;
-    TEST_STATUS_DUMP("border_status null border_stage", border_status(o, c));
-    border_stage = saved;
-}
-static __attribute__((noinline)) void test_status_dump_one_1320(void) {
+static __attribute__((noinline)) void test_status_dump_one_1240(void) {
     __typeof__(bpose_stage) const saved = bpose_stage;
     bpose_stage = NULL;
     TEST_STATUS_DUMP("bpose_status null bpose_stage", bpose_status(o, c));
     bpose_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1321(void) {
+static __attribute__((noinline)) void test_status_dump_one_1241(void) {
     __typeof__(bullet_cadence_stage) const saved = bullet_cadence_stage;
     bullet_cadence_stage = NULL;
     TEST_STATUS_DUMP("bullet_cadence_status null bullet_cadence_stage", bullet_cadence_status(o, c));
     bullet_cadence_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1322(void) {
+static __attribute__((noinline)) void test_status_dump_one_1242(void) {
     __typeof__(corient_stage) const saved = corient_stage;
     corient_stage = NULL;
     TEST_STATUS_DUMP("corient_status null corient_stage", corient_status(o, c));
     corient_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1323(void) {
+static __attribute__((noinline)) void test_status_dump_one_1243(void) {
     __typeof__(hitn_stage) const saved = hitn_stage;
     hitn_stage = NULL;
     TEST_STATUS_DUMP("hitn_status null hitn_stage", hitn_status(o, c));
     hitn_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1324(void) {
+static __attribute__((noinline)) void test_status_dump_one_1244(void) {
     __typeof__(wai_stage) const saved = wai_stage;
     wai_stage = NULL;
     TEST_STATUS_DUMP("wai_status null wai_stage", wai_status(o, c));
     wai_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1325(void) {
+static __attribute__((noinline)) void test_status_dump_one_1245(void) {
     __typeof__(iorder_stage) const saved = iorder_stage;
     iorder_stage = NULL;
     TEST_STATUS_DUMP("iorder_status null iorder_stage", iorder_status(o, c));
     iorder_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1326(void) {
+static __attribute__((noinline)) void test_status_dump_one_1246(void) {
     __typeof__(mt_stage) const saved = mt_stage;
     mt_stage = NULL;
     TEST_STATUS_DUMP("mt_status null mt_stage", mt_status(o, c));
     mt_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1327(void) {
+static __attribute__((noinline)) void test_status_dump_one_1247(void) {
     __typeof__(pgone_stage) const saved = pgone_stage;
     pgone_stage = NULL;
     TEST_STATUS_DUMP("mt_status null pgone_stage", mt_status(o, c));
     pgone_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1328(void) {
+static __attribute__((noinline)) void test_status_dump_one_1248(void) {
     __typeof__(mt_stage) const saved = mt_stage;
     mt_stage = NULL;
     TEST_STATUS_DUMP("mt_region_status null mt_stage", mt_region_status(o, c));
     mt_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1329(void) {
+static __attribute__((noinline)) void test_status_dump_one_1249(void) {
     __typeof__(phyc_stage) const saved = phyc_stage;
     phyc_stage = NULL;
     TEST_STATUS_DUMP("phyc_status null phyc_stage", phyc_status(o, c));
     phyc_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1330(void) {
+static __attribute__((noinline)) void test_status_dump_one_1250(void) {
     __typeof__(sorder_stage) const saved = sorder_stage;
     sorder_stage = NULL;
     TEST_STATUS_DUMP("sorder_status null sorder_stage", sorder_status(o, c));
     sorder_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1331(void) {
+static __attribute__((noinline)) void test_status_dump_one_1251(void) {
     __typeof__(wfire_stage) const saved = wfire_stage;
     wfire_stage = NULL;
     TEST_STATUS_DUMP("wfire_status null wfire_stage", wfire_status(o, c));
     wfire_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1332(void) {
+static __attribute__((noinline)) void test_status_dump_one_1252(void) {
     __typeof__(zpend_why) const saved = zpend_why;
     zpend_why = NULL;
     TEST_STATUS_DUMP("zpend_status null zpend_why", zpend_status(o, c));
     zpend_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1333(void) {
+static __attribute__((noinline)) void test_status_dump_one_1253(void) {
     __typeof__(brng_stage) const saved = brng_stage;
     brng_stage = NULL;
     TEST_STATUS_DUMP("brng_status null brng_stage", brng_status(o, c));
     brng_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1334(void) {
+static __attribute__((noinline)) void test_status_dump_one_1254(void) {
     __typeof__(eco_stage) const saved = eco_stage;
     eco_stage = NULL;
     TEST_STATUS_DUMP("eco_status null eco_stage", eco_status(o, c));
     eco_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1335(void) {
+static __attribute__((noinline)) void test_status_dump_one_1255(void) {
     __typeof__(erng_stage) const saved = erng_stage;
     erng_stage = NULL;
     TEST_STATUS_DUMP("erng_status null erng_stage", erng_status(o, c));
     erng_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1336(void) {
+static __attribute__((noinline)) void test_status_dump_one_1256(void) {
     __typeof__(event_rng_stage) const saved = event_rng_stage;
     event_rng_stage = NULL;
     TEST_STATUS_DUMP("event_rng_status null event_rng_stage", event_rng_status(o, c));
     event_rng_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1337(void) {
+static __attribute__((noinline)) void test_status_dump_one_1257(void) {
     __typeof__(mrng_stage) const saved = mrng_stage;
     mrng_stage = NULL;
     TEST_STATUS_DUMP("mrng_status null mrng_stage", mrng_status(o, c));
     mrng_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1338(void) {
+static __attribute__((noinline)) void test_status_dump_one_1258(void) {
     __typeof__(prng_why) const saved = prng_why;
     prng_why = NULL;
     TEST_STATUS_DUMP("prng_status null prng_why", prng_status(o, c));
     prng_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1339(void) {
+static __attribute__((noinline)) void test_status_dump_one_1259(void) {
     __typeof__(prng_check_why) const saved = prng_check_why;
     prng_check_why = NULL;
     TEST_STATUS_DUMP("prng_status null prng_check_why", prng_status(o, c));
     prng_check_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1340(void) {
+static __attribute__((noinline)) void test_status_dump_one_1260(void) {
     __typeof__(swseed_why) const saved = swseed_why;
     swseed_why = NULL;
     TEST_STATUS_DUMP("swseed_status null swseed_why", swseed_status(o, c));
     swseed_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1341(void) {
+static __attribute__((noinline)) void test_status_dump_one_1261(void) {
     __typeof__(tboot_why) const saved = tboot_why;
     tboot_why = NULL;
     TEST_STATUS_DUMP("tboot_status null tboot_why", tboot_status(o, c));
     tboot_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1342(void) {
+static __attribute__((noinline)) void test_status_dump_one_1262(void) {
     __typeof__(tboot_check_why) const saved = tboot_check_why;
     tboot_check_why = NULL;
     TEST_STATUS_DUMP("tboot_status null tboot_check_why", tboot_status(o, c));
     tboot_check_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1343(void) {
+static __attribute__((noinline)) void test_status_dump_one_1263(void) {
     __typeof__(wr_stage) const saved = wr_stage;
     wr_stage = NULL;
     TEST_STATUS_DUMP("wr_status null wr_stage", wr_status(o, c));
     wr_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1344(void) {
+static __attribute__((noinline)) void test_status_dump_one_1264(void) {
     __typeof__(co_stage) const saved = co_stage;
     co_stage = NULL;
     TEST_STATUS_DUMP("co_status null co_stage", co_status(o, c));
     co_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1345(void) {
+static __attribute__((noinline)) void test_status_dump_one_1265(void) {
     __typeof__(eev_why) const saved = eev_why;
     eev_why = NULL;
     TEST_STATUS_DUMP("eev_status null eev_why", eev_status(o, c));
     eev_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1346(void) {
+static __attribute__((noinline)) void test_status_dump_one_1266(void) {
     __typeof__(event_order_stage) const saved = event_order_stage;
     event_order_stage = NULL;
     TEST_STATUS_DUMP("event_order_status null event_order_stage", event_order_status(o, c));
     event_order_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1347(void) {
+static __attribute__((noinline)) void test_status_dump_one_1267(void) {
     __typeof__(hzc_stage) const saved = hzc_stage;
     hzc_stage = NULL;
     TEST_STATUS_DUMP("hzc_status null hzc_stage", hzc_status(o, c));
     hzc_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1348(void) {
+static __attribute__((noinline)) void test_status_dump_one_1268(void) {
     __typeof__(ll_stage) const saved = ll_stage;
     ll_stage = NULL;
     TEST_STATUS_DUMP("ll_status null ll_stage", ll_status(o, c));
     ll_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1349(void) {
+static __attribute__((noinline)) void test_status_dump_one_1269(void) {
     __typeof__(speak_timer_stage) const saved = speak_timer_stage;
     speak_timer_stage = NULL;
     TEST_STATUS_DUMP("speak_timer_status null speak_timer_stage", speak_timer_status(o, c));
     speak_timer_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1350(void) {
+static __attribute__((noinline)) void test_status_dump_one_1270(void) {
     __typeof__(oc_stage) const saved = oc_stage;
     oc_stage = NULL;
     TEST_STATUS_DUMP("oc_status null oc_stage", oc_status(o, c));
     oc_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1351(void) {
+static __attribute__((noinline)) void test_status_dump_one_1271(void) {
     __typeof__(ao_stage) const saved = ao_stage;
     ao_stage = NULL;
     TEST_STATUS_DUMP("ao_status null ao_stage", ao_status(o, c));
     ao_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1352(void) {
+static __attribute__((noinline)) void test_status_dump_one_1272(void) {
     __typeof__(po_stage) const saved = po_stage;
     po_stage = NULL;
     TEST_STATUS_DUMP("po_status null po_stage", po_status(o, c));
     po_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1353(void) {
+static __attribute__((noinline)) void test_status_dump_one_1273(void) {
     __typeof__(gshadow_stage) const saved = gshadow_stage;
     gshadow_stage = NULL;
     TEST_STATUS_DUMP("gravidar_overlap_status null gshadow_stage", gravidar_overlap_status(o, c));
     gshadow_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1354(void) {
+static __attribute__((noinline)) void test_status_dump_one_1274(void) {
     __typeof__(gdl_stage) const saved = gdl_stage;
     gdl_stage = NULL;
     TEST_STATUS_DUMP("gdl_status null gdl_stage", gdl_status(o, c));
     gdl_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1355(void) {
+static __attribute__((noinline)) void test_status_dump_one_1275(void) {
     __typeof__(gdig_stage) const saved = gdig_stage;
     gdig_stage = NULL;
     TEST_STATUS_DUMP("gdig_status null gdig_stage", gdig_status(o, c));
     gdig_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1356(void) {
+static __attribute__((noinline)) void test_status_dump_one_1276(void) {
     __typeof__(gplay_stage) const saved = gplay_stage;
     gplay_stage = NULL;
     TEST_STATUS_DUMP("gplay_status null gplay_stage", gplay_status(o, c));
     gplay_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1357(void) {
+static __attribute__((noinline)) void test_status_dump_one_1277(void) {
     __typeof__(ai_sched_stage) const saved = ai_sched_stage;
     ai_sched_stage = NULL;
     TEST_STATUS_DUMP("ai_sched_status null ai_sched_stage", ai_sched_status(o, c));
     ai_sched_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1358(void) {
+static __attribute__((noinline)) void test_status_dump_one_1278(void) {
     __typeof__(gshadow_stage) const saved = gshadow_stage;
     gshadow_stage = NULL;
     TEST_STATUS_DUMP("gshadow_status null gshadow_stage", gshadow_status(o, c));
     gshadow_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1359(void) {
+static __attribute__((noinline)) void test_status_dump_one_1279(void) {
     __typeof__(gwide_stage) const saved = gwide_stage;
     gwide_stage = NULL;
     TEST_STATUS_DUMP("gwide_status null gwide_stage", gwide_status(o, c));
     gwide_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1360(void) {
+static __attribute__((noinline)) void test_status_dump_one_1280(void) {
     __typeof__(rwalk_stage) const saved = rwalk_stage;
     rwalk_stage = NULL;
     TEST_STATUS_DUMP("rwalk_status null rwalk_stage", rwalk_status(o, c));
     rwalk_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1361(void) {
+static __attribute__((noinline)) void test_status_dump_one_1281(void) {
     __typeof__(tsw_why) const saved = tsw_why;
     tsw_why = NULL;
     TEST_STATUS_DUMP("tsw_status null tsw_why", tsw_status(o, c));
     tsw_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1362(void) {
+static __attribute__((noinline)) void test_status_dump_one_1282(void) {
     __typeof__(areaj_why) const saved = areaj_why;
     areaj_why = NULL;
     TEST_STATUS_DUMP("areaj_status null areaj_why", areaj_status(o, c));
     areaj_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1363(void) {
+static __attribute__((noinline)) void test_status_dump_one_1283(void) {
     __typeof__(areaj_defer_why) const saved = areaj_defer_why;
     areaj_defer_why = NULL;
     TEST_STATUS_DUMP("areaj_status null areaj_defer_why", areaj_status(o, c));
     areaj_defer_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1364(void) {
+static __attribute__((noinline)) void test_status_dump_one_1284(void) {
     __typeof__(tsig_stage) const saved = tsig_stage;
     tsig_stage = NULL;
     TEST_STATUS_DUMP("tsig_status null tsig_stage", tsig_status(o, c));
     tsig_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1365(void) {
+static __attribute__((noinline)) void test_status_dump_one_1285(void) {
     __typeof__(wlay_stage) const saved = wlay_stage;
     wlay_stage = NULL;
     TEST_STATUS_DUMP("wlay_status null wlay_stage", wlay_status(o, c));
     wlay_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1366(void) {
+static __attribute__((noinline)) void test_status_dump_one_1286(void) {
     __typeof__(br_stage) const saved = br_stage;
     br_stage = NULL;
     TEST_STATUS_DUMP("br_status null br_stage", br_status(o, c));
     br_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1367(void) {
+static __attribute__((noinline)) void test_status_dump_one_1287(void) {
     __typeof__(cov_stage) const saved = cov_stage;
     cov_stage = NULL;
     TEST_STATUS_DUMP("cov_status null cov_stage", cov_status(o, c));
     cov_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1368(void) {
+static __attribute__((noinline)) void test_status_dump_one_1288(void) {
     __typeof__(sprof_stage) const saved = sprof_stage;
     sprof_stage = NULL;
     TEST_STATUS_DUMP("sprof_status null sprof_stage", sprof_status(o, c));
     sprof_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1369(void) {
+static __attribute__((noinline)) void test_status_dump_one_1289(void) {
     __typeof__(spr_stage) const saved = spr_stage;
     spr_stage = NULL;
     TEST_STATUS_DUMP("spr_status null spr_stage", spr_status(o, c));
     spr_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1370(void) {
+static __attribute__((noinline)) void test_status_dump_one_1290(void) {
     __typeof__(sw_stage) const saved = sw_stage;
     sw_stage = NULL;
     TEST_STATUS_DUMP("sw_status null sw_stage", sw_status(o, c));
     sw_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1371(void) {
+static __attribute__((noinline)) void test_status_dump_one_1291(void) {
     __typeof__(fitw_stage) const saved = fitw_stage;
     fitw_stage = NULL;
     TEST_STATUS_DUMP("fitw_status null fitw_stage", fitw_status(o, c));
     fitw_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1372(void) {
+static __attribute__((noinline)) void test_status_dump_one_1292(void) {
     __typeof__(ptrace_stage) const saved = ptrace_stage;
     ptrace_stage = NULL;
     TEST_STATUS_DUMP("ptrace_status null ptrace_stage", ptrace_status(o, c));
     ptrace_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1373(void) {
+static __attribute__((noinline)) void test_status_dump_one_1293(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("request_hex((int)0 (unsigned)0) null name", request_hex(o, c, (int)0, NULL,
                      test_status_dump_record(), (unsigned)0));
 }
-static __attribute__((noinline)) void test_status_dump_one_1374(void) {
+static __attribute__((noinline)) void test_status_dump_one_1294(void) {
     __typeof__(st_stage) const saved = st_stage;
     st_stage = NULL;
     TEST_STATUS_DUMP("st_status null st_stage", st_status(o, c));
     st_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1375(void) {
+static __attribute__((noinline)) void test_status_dump_one_1295(void) {
     __typeof__(st_chain_stage) const saved = st_chain_stage;
     st_chain_stage = NULL;
     TEST_STATUS_DUMP("st_status null st_chain_stage", st_status(o, c));
     st_chain_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1376(void) {
+static __attribute__((noinline)) void test_status_dump_one_1296(void) {
     __typeof__(trr_stage) const saved = trr_stage;
     trr_stage = NULL;
     TEST_STATUS_DUMP("trr_status null trr_stage", trr_status(o, c));
     trr_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1377(void) {
+static __attribute__((noinline)) void test_status_dump_one_1297(void) {
     __typeof__(ankw_why) const saved = ankw_why;
     ankw_why = NULL;
     TEST_STATUS_DUMP("ankw_status null ankw_why", ankw_status(o, c));
     ankw_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1378(void) {
-    __typeof__(bw_stage) const saved = bw_stage;
-    bw_stage = NULL;
-    TEST_STATUS_DUMP("bw_status null bw_stage", bw_status(o, c));
-    bw_stage = saved;
-}
-static __attribute__((noinline)) void test_status_dump_one_1379(void) {
-    __typeof__(bdw_stage) const saved = bdw_stage;
-    bdw_stage = NULL;
-    TEST_STATUS_DUMP("bdw_status null bdw_stage", bdw_status(o, c));
-    bdw_stage = saved;
-}
-static __attribute__((noinline)) void test_status_dump_one_1380(void) {
+static __attribute__((noinline)) void test_status_dump_one_1298(void) {
     __typeof__(cwatch_why) const saved = cwatch_why;
     cwatch_why = NULL;
     TEST_STATUS_DUMP("cwatch_status null cwatch_why", cwatch_status(o, c));
     cwatch_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1381(void) {
-    __typeof__(dw_stage) const saved = dw_stage;
-    dw_stage = NULL;
-    TEST_STATUS_DUMP("dw_status null dw_stage", dw_status(o, c));
-    dw_stage = saved;
-}
-static __attribute__((noinline)) void test_status_dump_one_1382(void) {
-    __typeof__(hlw_stage) const saved = hlw_stage;
-    hlw_stage = NULL;
-    TEST_STATUS_DUMP("hlw_status null hlw_stage", hlw_status(o, c));
-    hlw_stage = saved;
-}
-static __attribute__((noinline)) void test_status_dump_one_1383(void) {
+static __attribute__((noinline)) void test_status_dump_one_1299(void) {
     __typeof__(nst_stage) const saved = nst_stage;
     nst_stage = NULL;
     TEST_STATUS_DUMP("nst_status null nst_stage", nst_status(o, c));
     nst_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1384(void) {
+static __attribute__((noinline)) void test_status_dump_one_1300(void) {
     __typeof__(nrw_stage) const saved = nrw_stage;
     nrw_stage = NULL;
     TEST_STATUS_DUMP("nrw_status null nrw_stage", nrw_status(o, c));
     nrw_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1385(void) {
+static __attribute__((noinline)) void test_status_dump_one_1301(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("rqw_row(distinct) null rk", rqw_row(o, c, (uint64_t)3, (unsigned)4, (uint64_t)5,
                      (uint64_t)6, (long)7, (uint64_t)8, (uint64_t)9, (long long)10, (long long)11,
                      (uint64_t)12, (uint64_t)13, (uint64_t)14, (long long)15, (long long)16, (long long)17,
                      (long long)18, (long long)19, NULL, "text1"));
 }
-static __attribute__((noinline)) void test_status_dump_one_1386(void) {
+static __attribute__((noinline)) void test_status_dump_one_1302(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("rqw_row(distinct) null sk", rqw_row(o, c, (uint64_t)3, (unsigned)4, (uint64_t)5,
                      (uint64_t)6, (long)7, (uint64_t)8, (uint64_t)9, (long long)10, (long long)11,
                      (uint64_t)12, (uint64_t)13, (uint64_t)14, (long long)15, (long long)16, (long long)17,
                      (long long)18, (long long)19, "text1", NULL));
 }
-static __attribute__((noinline)) void test_status_dump_one_1387(void) {
+static __attribute__((noinline)) void test_status_dump_one_1303(void) {
     __typeof__(swatch_stage) const saved = swatch_stage;
     swatch_stage = NULL;
     TEST_STATUS_DUMP("swatch_status null swatch_stage", swatch_status(o, c));
     swatch_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1388(void) {
+static __attribute__((noinline)) void test_status_dump_one_1304(void) {
     __typeof__(fpcb_why) const saved = fpcb_why;
     fpcb_why = NULL;
     TEST_STATUS_DUMP("fpcb_status null fpcb_why", fpcb_status(o, c));
     fpcb_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1389(void) {
-    __typeof__(pilot_camera_stage) const saved = pilot_camera_stage;
-    pilot_camera_stage = NULL;
-    TEST_STATUS_DUMP("pilot_camera_status null pilot_camera_stage", pilot_camera_status(o, c));
-    pilot_camera_stage = saved;
-}
-static __attribute__((noinline)) void test_status_dump_one_1390(void) {
+static __attribute__((noinline)) void test_status_dump_one_1305(void) {
     __typeof__(peye_stage) const saved = peye_stage;
     peye_stage = NULL;
     TEST_STATUS_DUMP("peye_status null peye_stage", peye_status(o, c));
     peye_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1391(void) {
+static __attribute__((noinline)) void test_status_dump_one_1306(void) {
     __typeof__(cacc_why) const saved = cacc_why;
     cacc_why = NULL;
     TEST_STATUS_DUMP("cacc_status null cacc_why", cacc_status(o, c));
     cacc_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1392(void) {
+static __attribute__((noinline)) void test_status_dump_one_1307(void) {
     __typeof__(fpres_why) const saved = fpres_why;
     fpres_why = NULL;
     TEST_STATUS_DUMP("fpres_status null fpres_why", fpres_status(o, c));
     fpres_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1393(void) {
+static __attribute__((noinline)) void test_status_dump_one_1308(void) {
     __typeof__(rsch_why) const saved = rsch_why;
     rsch_why = NULL;
     TEST_STATUS_DUMP("rsch_status null rsch_why", rsch_status(o, c));
     rsch_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1394(void) {
+static __attribute__((noinline)) void test_status_dump_one_1309(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("uifac_run((unsigned)0) null self", uifac_run((unsigned)0, NULL, "text1", o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1395(void) {
+static __attribute__((noinline)) void test_status_dump_one_1310(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("uifac_run((unsigned)0) null refused", uifac_run((unsigned)0, "text1", NULL, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1396(void) {
+static __attribute__((noinline)) void test_status_dump_one_1311(void) {
     __typeof__(uifac_why) const saved = uifac_why;
     uifac_why = NULL;
     TEST_STATUS_DUMP("uifac_status null uifac_why", uifac_status(o, c));
     uifac_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1397(void) {
+static __attribute__((noinline)) void test_status_dump_one_1312(void) {
     __typeof__(paim_why) const saved = paim_why;
     paim_why = NULL;
     TEST_STATUS_DUMP("paim_status null paim_why", paim_status(o, c));
     paim_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1398(void) {
+static __attribute__((noinline)) void test_status_dump_one_1313(void) {
     __typeof__(pearly_why) const saved = pearly_why;
     pearly_why = NULL;
     TEST_STATUS_DUMP("pearly_status null pearly_why", pearly_status(o, c));
     pearly_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1399(void) {
+static __attribute__((noinline)) void test_status_dump_one_1314(void) {
     __typeof__(pfresh_why) const saved = pfresh_why;
     pfresh_why = NULL;
     TEST_STATUS_DUMP("pfresh_status null pfresh_why", pfresh_status(o, c));
     pfresh_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1400(void) {
+static __attribute__((noinline)) void test_status_dump_one_1315(void) {
     __typeof__(pfoot_stage) const saved = pfoot_stage;
     pfoot_stage = NULL;
     TEST_STATUS_DUMP("pilot_why_text null pfoot_stage", pilot_why_text(o, c));
     pfoot_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1401(void) {
+static __attribute__((noinline)) void test_status_dump_one_1316(void) {
     __typeof__(pfoot_why) const saved = pfoot_why;
     pfoot_why = NULL;
     TEST_STATUS_DUMP("pilot_why_text null pfoot_why", pilot_why_text(o, c));
     pfoot_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1402(void) {
+static __attribute__((noinline)) void test_status_dump_one_1317(void) {
     __typeof__(pfbody_stage) const saved = pfbody_stage;
     pfbody_stage = NULL;
     TEST_STATUS_DUMP("pilot_why_text null pfbody_stage", pilot_why_text(o, c));
     pfbody_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1403(void) {
+static __attribute__((noinline)) void test_status_dump_one_1318(void) {
     __typeof__(pfbody_why) const saved = pfbody_why;
     pfbody_why = NULL;
     TEST_STATUS_DUMP("pilot_why_text null pfbody_why", pilot_why_text(o, c));
     pfbody_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1404(void) {
+static __attribute__((noinline)) void test_status_dump_one_1319(void) {
     __typeof__(pfslot_stage) const saved = pfslot_stage;
     pfslot_stage = NULL;
     TEST_STATUS_DUMP("pilot_why_text null pfslot_stage", pilot_why_text(o, c));
     pfslot_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1405(void) {
+static __attribute__((noinline)) void test_status_dump_one_1320(void) {
     __typeof__(pfslot_why) const saved = pfslot_why;
     pfslot_why = NULL;
     TEST_STATUS_DUMP("pilot_why_text null pfslot_why", pilot_why_text(o, c));
     pfslot_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1406(void) {
+static __attribute__((noinline)) void test_status_dump_one_1321(void) {
     __typeof__(ptele_stage) const saved = ptele_stage;
     ptele_stage = NULL;
     TEST_STATUS_DUMP("pilot_why_text null ptele_stage", pilot_why_text(o, c));
     ptele_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1407(void) {
+static __attribute__((noinline)) void test_status_dump_one_1322(void) {
     __typeof__(ptele_why) const saved = ptele_why;
     ptele_why = NULL;
     TEST_STATUS_DUMP("pilot_why_text null ptele_why", pilot_why_text(o, c));
     ptele_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1408(void) {
+static __attribute__((noinline)) void test_status_dump_one_1323(void) {
     __typeof__(pslot_stage) const saved = pslot_stage;
     pslot_stage = NULL;
     TEST_STATUS_DUMP("pilot_why_text null pslot_stage", pilot_why_text(o, c));
     pslot_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1409(void) {
+static __attribute__((noinline)) void test_status_dump_one_1324(void) {
     __typeof__(pslot_why) const saved = pslot_why;
     pslot_why = NULL;
     TEST_STATUS_DUMP("pilot_why_text null pslot_why", pilot_why_text(o, c));
     pslot_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1410(void) {
+static __attribute__((noinline)) void test_status_dump_one_1325(void) {
     __typeof__(pdeath_stage) const saved = pdeath_stage;
     pdeath_stage = NULL;
     TEST_STATUS_DUMP("pilot_why_text null pdeath_stage", pilot_why_text(o, c));
     pdeath_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1411(void) {
+static __attribute__((noinline)) void test_status_dump_one_1326(void) {
     __typeof__(pdeath_why) const saved = pdeath_why;
     pdeath_why = NULL;
     TEST_STATUS_DUMP("pilot_why_text null pdeath_why", pilot_why_text(o, c));
     pdeath_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1412(void) {
+static __attribute__((noinline)) void test_status_dump_one_1327(void) {
     __typeof__(pres_stage) const saved = pres_stage;
     pres_stage = NULL;
     TEST_STATUS_DUMP("pilot_why_text null pres_stage", pilot_why_text(o, c));
     pres_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1413(void) {
+static __attribute__((noinline)) void test_status_dump_one_1328(void) {
     __typeof__(pres_why) const saved = pres_why;
     pres_why = NULL;
     TEST_STATUS_DUMP("pilot_why_text null pres_why", pilot_why_text(o, c));
     pres_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1414(void) {
+static __attribute__((noinline)) void test_status_dump_one_1329(void) {
     __typeof__(psctx_check_why) const saved = psctx_check_why;
     psctx_check_why = NULL;
     TEST_STATUS_DUMP("pilot_why_text null psctx_check_why", pilot_why_text(o, c));
     psctx_check_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1415(void) {
+static __attribute__((noinline)) void test_status_dump_one_1330(void) {
     __typeof__(uirep_stage_name) const saved = uirep_stage_name;
     uirep_stage_name = NULL;
     TEST_STATUS_DUMP("pilot_why_text null uirep_stage_name", pilot_why_text(o, c));
     uirep_stage_name = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1416(void) {
+static __attribute__((noinline)) void test_status_dump_one_1331(void) {
     __typeof__(uirep_why) const saved = uirep_why;
     uirep_why = NULL;
     TEST_STATUS_DUMP("pilot_why_text null uirep_why", pilot_why_text(o, c));
     uirep_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1417(void) {
+static __attribute__((noinline)) void test_status_dump_one_1332(void) {
     __typeof__(pjoin_resume_why) const saved = pjoin_resume_why;
     pjoin_resume_why = NULL;
     TEST_STATUS_DUMP("pilot_why_text null pjoin_resume_why", pilot_why_text(o, c));
     pjoin_resume_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1418(void) {
+static __attribute__((noinline)) void test_status_dump_one_1333(void) {
     __typeof__(pilot_stage) const saved = pilot_stage;
     pilot_stage = NULL;
     TEST_STATUS_DUMP("pilot_status null pilot_stage", pilot_status(o, c));
     pilot_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1419(void) {
+static __attribute__((noinline)) void test_status_dump_one_1334(void) {
     __typeof__(pnat_stage) const saved = pnat_stage;
     pnat_stage = NULL;
     TEST_STATUS_DUMP("pilot_status null pnat_stage", pilot_status(o, c));
     pnat_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1420(void) {
+static __attribute__((noinline)) void test_status_dump_one_1335(void) {
     __typeof__(pslot_stage) const saved = pslot_stage;
     pslot_stage = NULL;
     TEST_STATUS_DUMP("pilot_status null pslot_stage", pilot_status(o, c));
     pslot_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1421(void) {
+static __attribute__((noinline)) void test_status_dump_one_1336(void) {
     __typeof__(pslot_why) const saved = pslot_why;
     pslot_why = NULL;
     TEST_STATUS_DUMP("pilot_status null pslot_why", pilot_status(o, c));
     pslot_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1422(void) {
+static __attribute__((noinline)) void test_status_dump_one_1337(void) {
     __typeof__(pres_stage) const saved = pres_stage;
     pres_stage = NULL;
     TEST_STATUS_DUMP("pilot_status null pres_stage", pilot_status(o, c));
     pres_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1423(void) {
+static __attribute__((noinline)) void test_status_dump_one_1338(void) {
     __typeof__(pres_why) const saved = pres_why;
     pres_why = NULL;
     TEST_STATUS_DUMP("pilot_status null pres_why", pilot_status(o, c));
     pres_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1424(void) {
+static __attribute__((noinline)) void test_status_dump_one_1339(void) {
     __typeof__(pres_refused_region) const saved = pres_refused_region;
     pres_refused_region = NULL;
     TEST_STATUS_DUMP("pilot_status null pres_refused_region", pilot_status(o, c));
     pres_refused_region = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1425(void) {
+static __attribute__((noinline)) void test_status_dump_one_1340(void) {
     __typeof__(pdeath_stage) const saved = pdeath_stage;
     pdeath_stage = NULL;
     TEST_STATUS_DUMP("pilot_status null pdeath_stage", pilot_status(o, c));
     pdeath_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1426(void) {
+static __attribute__((noinline)) void test_status_dump_one_1341(void) {
     __typeof__(pdeath_why) const saved = pdeath_why;
     pdeath_why = NULL;
     TEST_STATUS_DUMP("pilot_status null pdeath_why", pilot_status(o, c));
     pdeath_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1427(void) {
+static __attribute__((noinline)) void test_status_dump_one_1342(void) {
     __typeof__(pvehk_due_why) const saved = pvehk_due_why;
     pvehk_due_why = NULL;
     TEST_STATUS_DUMP("pilot_status null pvehk_due_why", pilot_status(o, c));
     pvehk_due_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1428(void) {
+static __attribute__((noinline)) void test_status_dump_one_1343(void) {
     __typeof__(pvehk_launch_why) const saved = pvehk_launch_why;
     pvehk_launch_why = NULL;
     TEST_STATUS_DUMP("pilot_status null pvehk_launch_why", pilot_status(o, c));
     pvehk_launch_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1429(void) {
+static __attribute__((noinline)) void test_status_dump_one_1344(void) {
     __typeof__(pfoot_stage) const saved = pfoot_stage;
     pfoot_stage = NULL;
     TEST_STATUS_DUMP("pilot_status null pfoot_stage", pilot_status(o, c));
     pfoot_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1430(void) {
+static __attribute__((noinline)) void test_status_dump_one_1345(void) {
     __typeof__(ptele_stage) const saved = ptele_stage;
     ptele_stage = NULL;
     TEST_STATUS_DUMP("pilot_status null ptele_stage", pilot_status(o, c));
     ptele_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1431(void) {
+static __attribute__((noinline)) void test_status_dump_one_1346(void) {
     __typeof__(ptele_why) const saved = ptele_why;
     ptele_why = NULL;
     TEST_STATUS_DUMP("pilot_status null ptele_why", pilot_status(o, c));
     ptele_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1432(void) {
+static __attribute__((noinline)) void test_status_dump_one_1347(void) {
     __typeof__(pnat_stage) const saved = pnat_stage;
     pnat_stage = NULL;
     TEST_STATUS_DUMP("pnat_status null pnat_stage", pnat_status(o, c));
     pnat_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1433(void) {
+static __attribute__((noinline)) void test_status_dump_one_1348(void) {
     __typeof__(pslot_stage) const saved = pslot_stage;
     pslot_stage = NULL;
     TEST_STATUS_DUMP("pnat_status null pslot_stage", pnat_status(o, c));
     pslot_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1434(void) {
+static __attribute__((noinline)) void test_status_dump_one_1349(void) {
     __typeof__(pslot_why) const saved = pslot_why;
     pslot_why = NULL;
     TEST_STATUS_DUMP("pnat_status null pslot_why", pnat_status(o, c));
     pslot_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1435(void) {
+static __attribute__((noinline)) void test_status_dump_one_1350(void) {
     __typeof__(pres_stage) const saved = pres_stage;
     pres_stage = NULL;
     TEST_STATUS_DUMP("pnat_status null pres_stage", pnat_status(o, c));
     pres_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1436(void) {
+static __attribute__((noinline)) void test_status_dump_one_1351(void) {
     __typeof__(pres_why) const saved = pres_why;
     pres_why = NULL;
     TEST_STATUS_DUMP("pnat_status null pres_why", pnat_status(o, c));
     pres_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1437(void) {
+static __attribute__((noinline)) void test_status_dump_one_1352(void) {
     __typeof__(pres_refused_region) const saved = pres_refused_region;
     pres_refused_region = NULL;
     TEST_STATUS_DUMP("pnat_status null pres_refused_region", pnat_status(o, c));
     pres_refused_region = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1438(void) {
+static __attribute__((noinline)) void test_status_dump_one_1353(void) {
     __typeof__(peye_stage) const saved = peye_stage;
     peye_stage = NULL;
     TEST_STATUS_DUMP("pnat_status null peye_stage", pnat_status(o, c));
     peye_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1439(void) {
+static __attribute__((noinline)) void test_status_dump_one_1354(void) {
     __typeof__(pdeath_stage) const saved = pdeath_stage;
     pdeath_stage = NULL;
     TEST_STATUS_DUMP("pnat_status null pdeath_stage", pnat_status(o, c));
     pdeath_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1440(void) {
+static __attribute__((noinline)) void test_status_dump_one_1355(void) {
     __typeof__(pdeath_why) const saved = pdeath_why;
     pdeath_why = NULL;
     TEST_STATUS_DUMP("pnat_status null pdeath_why", pnat_status(o, c));
     pdeath_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1441(void) {
+static __attribute__((noinline)) void test_status_dump_one_1356(void) {
     __typeof__(pvehk_due_why) const saved = pvehk_due_why;
     pvehk_due_why = NULL;
     TEST_STATUS_DUMP("pnat_status null pvehk_due_why", pnat_status(o, c));
     pvehk_due_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1442(void) {
+static __attribute__((noinline)) void test_status_dump_one_1357(void) {
     __typeof__(pvehk_launch_why) const saved = pvehk_launch_why;
     pvehk_launch_why = NULL;
     TEST_STATUS_DUMP("pnat_status null pvehk_launch_why", pnat_status(o, c));
     pvehk_launch_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1443(void) {
+static __attribute__((noinline)) void test_status_dump_one_1358(void) {
     __typeof__(pkup_why) const saved = pkup_why;
     pkup_why = NULL;
     TEST_STATUS_DUMP("pnat_status null pkup_why", pnat_status(o, c));
     pkup_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1444(void) {
+static __attribute__((noinline)) void test_status_dump_one_1359(void) {
     __typeof__(pfoot_stage) const saved = pfoot_stage;
     pfoot_stage = NULL;
     TEST_STATUS_DUMP("pnat_status null pfoot_stage", pnat_status(o, c));
     pfoot_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1445(void) {
+static __attribute__((noinline)) void test_status_dump_one_1360(void) {
     __typeof__(pfoot_why) const saved = pfoot_why;
     pfoot_why = NULL;
     TEST_STATUS_DUMP("pnat_status null pfoot_why", pnat_status(o, c));
     pfoot_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1446(void) {
+static __attribute__((noinline)) void test_status_dump_one_1361(void) {
     __typeof__(pfbody_stage) const saved = pfbody_stage;
     pfbody_stage = NULL;
     TEST_STATUS_DUMP("pnat_status null pfbody_stage", pnat_status(o, c));
     pfbody_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1447(void) {
+static __attribute__((noinline)) void test_status_dump_one_1362(void) {
     __typeof__(pfbody_why) const saved = pfbody_why;
     pfbody_why = NULL;
     TEST_STATUS_DUMP("pnat_status null pfbody_why", pnat_status(o, c));
     pfbody_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1448(void) {
+static __attribute__((noinline)) void test_status_dump_one_1363(void) {
     __typeof__(pfslot_stage) const saved = pfslot_stage;
     pfslot_stage = NULL;
     TEST_STATUS_DUMP("pnat_status null pfslot_stage", pnat_status(o, c));
     pfslot_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1449(void) {
+static __attribute__((noinline)) void test_status_dump_one_1364(void) {
     __typeof__(pfslot_why) const saved = pfslot_why;
     pfslot_why = NULL;
     TEST_STATUS_DUMP("pnat_status null pfslot_why", pnat_status(o, c));
     pfslot_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1450(void) {
+static __attribute__((noinline)) void test_status_dump_one_1365(void) {
     __typeof__(pchair_stage) const saved = pchair_stage;
     pchair_stage = NULL;
     TEST_STATUS_DUMP("pnat_status null pchair_stage", pnat_status(o, c));
     pchair_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1451(void) {
+static __attribute__((noinline)) void test_status_dump_one_1366(void) {
     __typeof__(pchair_why) const saved = pchair_why;
     pchair_why = NULL;
     TEST_STATUS_DUMP("pnat_status null pchair_why", pnat_status(o, c));
     pchair_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1452(void) {
+static __attribute__((noinline)) void test_status_dump_one_1367(void) {
     __typeof__(phelm_stage) const saved = phelm_stage;
     phelm_stage = NULL;
     TEST_STATUS_DUMP("pnat_status null phelm_stage", pnat_status(o, c));
     phelm_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1453(void) {
+static __attribute__((noinline)) void test_status_dump_one_1368(void) {
     __typeof__(phelm_why) const saved = phelm_why;
     phelm_why = NULL;
     TEST_STATUS_DUMP("pnat_status null phelm_why", pnat_status(o, c));
     phelm_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1454(void) {
+static __attribute__((noinline)) void test_status_dump_one_1369(void) {
     __typeof__(ptele_stage) const saved = ptele_stage;
     ptele_stage = NULL;
     TEST_STATUS_DUMP("pnat_status null ptele_stage", pnat_status(o, c));
     ptele_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1455(void) {
+static __attribute__((noinline)) void test_status_dump_one_1370(void) {
     __typeof__(ptele_why) const saved = ptele_why;
     ptele_why = NULL;
     TEST_STATUS_DUMP("pnat_status null ptele_why", pnat_status(o, c));
     ptele_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1456(void) {
+static __attribute__((noinline)) void test_status_dump_one_1371(void) {
     __typeof__(predict_stage) const saved = predict_stage;
     predict_stage = NULL;
     TEST_STATUS_DUMP("predict_status null predict_stage", predict_status(o, c));
     predict_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1457(void) {
+static __attribute__((noinline)) void test_status_dump_one_1372(void) {
     __typeof__(pslot_stage) const saved = pslot_stage;
     pslot_stage = NULL;
     TEST_STATUS_DUMP("pstk_status null pslot_stage", pstk_status(o, c));
     pslot_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1458(void) {
+static __attribute__((noinline)) void test_status_dump_one_1373(void) {
     __typeof__(pslot_why) const saved = pslot_why;
     pslot_why = NULL;
     TEST_STATUS_DUMP("pstk_status null pslot_why", pstk_status(o, c));
     pslot_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1459(void) {
+static __attribute__((noinline)) void test_status_dump_one_1374(void) {
     __typeof__(pres_stage) const saved = pres_stage;
     pres_stage = NULL;
     TEST_STATUS_DUMP("pstk_status null pres_stage", pstk_status(o, c));
     pres_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1460(void) {
+static __attribute__((noinline)) void test_status_dump_one_1375(void) {
     __typeof__(pres_why) const saved = pres_why;
     pres_why = NULL;
     TEST_STATUS_DUMP("pstk_status null pres_why", pstk_status(o, c));
     pres_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1461(void) {
+static __attribute__((noinline)) void test_status_dump_one_1376(void) {
     __typeof__(pres_refused_region) const saved = pres_refused_region;
     pres_refused_region = NULL;
     TEST_STATUS_DUMP("pstk_status null pres_refused_region", pstk_status(o, c));
     pres_refused_region = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1462(void) {
+static __attribute__((noinline)) void test_status_dump_one_1377(void) {
     __typeof__(peye_stage) const saved = peye_stage;
     peye_stage = NULL;
     TEST_STATUS_DUMP("pstk_status null peye_stage", pstk_status(o, c));
     peye_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1463(void) {
+static __attribute__((noinline)) void test_status_dump_one_1378(void) {
     __typeof__(pdeath_stage) const saved = pdeath_stage;
     pdeath_stage = NULL;
     TEST_STATUS_DUMP("pstk_status null pdeath_stage", pstk_status(o, c));
     pdeath_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1464(void) {
+static __attribute__((noinline)) void test_status_dump_one_1379(void) {
     __typeof__(pdeath_why) const saved = pdeath_why;
     pdeath_why = NULL;
     TEST_STATUS_DUMP("pstk_status null pdeath_why", pstk_status(o, c));
     pdeath_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1465(void) {
+static __attribute__((noinline)) void test_status_dump_one_1380(void) {
     __typeof__(pvehk_due_why) const saved = pvehk_due_why;
     pvehk_due_why = NULL;
     TEST_STATUS_DUMP("pstk_status null pvehk_due_why", pstk_status(o, c));
     pvehk_due_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1466(void) {
+static __attribute__((noinline)) void test_status_dump_one_1381(void) {
     __typeof__(pvehk_launch_why) const saved = pvehk_launch_why;
     pvehk_launch_why = NULL;
     TEST_STATUS_DUMP("pstk_status null pvehk_launch_why", pstk_status(o, c));
     pvehk_launch_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1467(void) {
+static __attribute__((noinline)) void test_status_dump_one_1382(void) {
     __typeof__(pkup_why) const saved = pkup_why;
     pkup_why = NULL;
     TEST_STATUS_DUMP("pstk_status null pkup_why", pstk_status(o, c));
     pkup_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1468(void) {
+static __attribute__((noinline)) void test_status_dump_one_1383(void) {
     __typeof__(pfoot_stage) const saved = pfoot_stage;
     pfoot_stage = NULL;
     TEST_STATUS_DUMP("pstk_status null pfoot_stage", pstk_status(o, c));
     pfoot_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1469(void) {
+static __attribute__((noinline)) void test_status_dump_one_1384(void) {
     __typeof__(pfoot_why) const saved = pfoot_why;
     pfoot_why = NULL;
     TEST_STATUS_DUMP("pstk_status null pfoot_why", pstk_status(o, c));
     pfoot_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1470(void) {
+static __attribute__((noinline)) void test_status_dump_one_1385(void) {
     __typeof__(pfbody_stage) const saved = pfbody_stage;
     pfbody_stage = NULL;
     TEST_STATUS_DUMP("pstk_status null pfbody_stage", pstk_status(o, c));
     pfbody_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1471(void) {
+static __attribute__((noinline)) void test_status_dump_one_1386(void) {
     __typeof__(pfbody_why) const saved = pfbody_why;
     pfbody_why = NULL;
     TEST_STATUS_DUMP("pstk_status null pfbody_why", pstk_status(o, c));
     pfbody_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1472(void) {
+static __attribute__((noinline)) void test_status_dump_one_1387(void) {
     __typeof__(pfslot_stage) const saved = pfslot_stage;
     pfslot_stage = NULL;
     TEST_STATUS_DUMP("pstk_status null pfslot_stage", pstk_status(o, c));
     pfslot_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1473(void) {
+static __attribute__((noinline)) void test_status_dump_one_1388(void) {
     __typeof__(pfslot_why) const saved = pfslot_why;
     pfslot_why = NULL;
     TEST_STATUS_DUMP("pstk_status null pfslot_why", pstk_status(o, c));
     pfslot_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1474(void) {
+static __attribute__((noinline)) void test_status_dump_one_1389(void) {
     __typeof__(pchair_stage) const saved = pchair_stage;
     pchair_stage = NULL;
     TEST_STATUS_DUMP("pstk_status null pchair_stage", pstk_status(o, c));
     pchair_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1475(void) {
+static __attribute__((noinline)) void test_status_dump_one_1390(void) {
     __typeof__(pchair_why) const saved = pchair_why;
     pchair_why = NULL;
     TEST_STATUS_DUMP("pstk_status null pchair_why", pstk_status(o, c));
     pchair_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1476(void) {
+static __attribute__((noinline)) void test_status_dump_one_1391(void) {
     __typeof__(phelm_stage) const saved = phelm_stage;
     phelm_stage = NULL;
     TEST_STATUS_DUMP("pstk_status null phelm_stage", pstk_status(o, c));
     phelm_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1477(void) {
+static __attribute__((noinline)) void test_status_dump_one_1392(void) {
     __typeof__(phelm_why) const saved = phelm_why;
     phelm_why = NULL;
     TEST_STATUS_DUMP("pstk_status null phelm_why", pstk_status(o, c));
     phelm_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1478(void) {
+static __attribute__((noinline)) void test_status_dump_one_1393(void) {
     __typeof__(ptele_stage) const saved = ptele_stage;
     ptele_stage = NULL;
     TEST_STATUS_DUMP("pstk_status null ptele_stage", pstk_status(o, c));
     ptele_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1479(void) {
+static __attribute__((noinline)) void test_status_dump_one_1394(void) {
     __typeof__(ptele_why) const saved = ptele_why;
     ptele_why = NULL;
     TEST_STATUS_DUMP("pstk_status null ptele_why", pstk_status(o, c));
     ptele_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1480(void) {
+static __attribute__((noinline)) void test_status_dump_one_1395(void) {
     __typeof__(mpp_hook_why) const saved = mpp_hook_why;
     mpp_hook_why = NULL;
     TEST_STATUS_DUMP("mpp_status null mpp_hook_why", mpp_status(o, c));
     mpp_hook_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1481(void) {
+static __attribute__((noinline)) void test_status_dump_one_1396(void) {
     __typeof__(amw_why) const saved = amw_why;
     amw_why = NULL;
     TEST_STATUS_DUMP("mpp_status null amw_why", mpp_status(o, c));
     amw_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1482(void) {
+static __attribute__((noinline)) void test_status_dump_one_1397(void) {
     __typeof__(ofd_why) const saved = ofd_why;
     ofd_why = NULL;
     TEST_STATUS_DUMP("mpp_status null ofd_why", mpp_status(o, c));
     ofd_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1483(void) {
+static __attribute__((noinline)) void test_status_dump_one_1398(void) {
     __typeof__(amw_why) const saved = amw_why;
     amw_why = NULL;
     TEST_STATUS_DUMP("amw_status null amw_why", amw_status(o, c));
     amw_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1484(void) {
+static __attribute__((noinline)) void test_status_dump_one_1399(void) {
     __typeof__(ofd_why) const saved = ofd_why;
     ofd_why = NULL;
     TEST_STATUS_DUMP("ofd_status null ofd_why", ofd_status(o, c));
     ofd_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1485(void) {
+static __attribute__((noinline)) void test_status_dump_one_1400(void) {
     __typeof__(uimis_why) const saved = uimis_why;
     uimis_why = NULL;
     TEST_STATUS_DUMP("uimis_status null uimis_why", uimis_status(o, c));
     uimis_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1486(void) {
+static __attribute__((noinline)) void test_status_dump_one_1401(void) {
     __typeof__(ffig_why) const saved = ffig_why;
     ffig_why = NULL;
     TEST_STATUS_DUMP("ffig_status null ffig_why", ffig_status(o, c));
     ffig_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1487(void) {
+static __attribute__((noinline)) void test_status_dump_one_1402(void) {
     __typeof__(fpred_stage) const saved = fpred_stage;
     fpred_stage = NULL;
     TEST_STATUS_DUMP("fpred_status null fpred_stage", fpred_status(o, c));
     fpred_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1488(void) {
+static __attribute__((noinline)) void test_status_dump_one_1403(void) {
     __typeof__(pfoot_stage) const saved = pfoot_stage;
     pfoot_stage = NULL;
     TEST_STATUS_DUMP("pfoot_status null pfoot_stage", pfoot_status(o, c));
     pfoot_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1489(void) {
+static __attribute__((noinline)) void test_status_dump_one_1404(void) {
     __typeof__(pfoot_why) const saved = pfoot_why;
     pfoot_why = NULL;
     TEST_STATUS_DUMP("pfoot_status null pfoot_why", pfoot_status(o, c));
     pfoot_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1490(void) {
+static __attribute__((noinline)) void test_status_dump_one_1405(void) {
     __typeof__(pfbody_stage) const saved = pfbody_stage;
     pfbody_stage = NULL;
     TEST_STATUS_DUMP("pfbody_status null pfbody_stage", pfbody_status(o, c));
     pfbody_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1491(void) {
+static __attribute__((noinline)) void test_status_dump_one_1406(void) {
     __typeof__(pfbody_why) const saved = pfbody_why;
     pfbody_why = NULL;
     TEST_STATUS_DUMP("pfbody_status null pfbody_why", pfbody_status(o, c));
     pfbody_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1492(void) {
+static __attribute__((noinline)) void test_status_dump_one_1407(void) {
     __typeof__(pchair_stage) const saved = pchair_stage;
     pchair_stage = NULL;
     TEST_STATUS_DUMP("pchair_status null pchair_stage", pchair_status(o, c));
     pchair_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1493(void) {
+static __attribute__((noinline)) void test_status_dump_one_1408(void) {
     __typeof__(pchair_why) const saved = pchair_why;
     pchair_why = NULL;
     TEST_STATUS_DUMP("pchair_status null pchair_why", pchair_status(o, c));
     pchair_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1494(void) {
+static __attribute__((noinline)) void test_status_dump_one_1409(void) {
     __typeof__(pfslot_stage) const saved = pfslot_stage;
     pfslot_stage = NULL;
     TEST_STATUS_DUMP("pfslot_status null pfslot_stage", pfslot_status(o, c));
     pfslot_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1495(void) {
+static __attribute__((noinline)) void test_status_dump_one_1410(void) {
     __typeof__(pfslot_why) const saved = pfslot_why;
     pfslot_why = NULL;
     TEST_STATUS_DUMP("pfslot_status null pfslot_why", pfslot_status(o, c));
     pfslot_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1496(void) {
+static __attribute__((noinline)) void test_status_dump_one_1411(void) {
     __typeof__(pchair_stage) const saved = pchair_stage;
     pchair_stage = NULL;
     TEST_STATUS_DUMP("pfslot_status null pchair_stage", pfslot_status(o, c));
     pchair_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1497(void) {
+static __attribute__((noinline)) void test_status_dump_one_1412(void) {
     __typeof__(pchair_why) const saved = pchair_why;
     pchair_why = NULL;
     TEST_STATUS_DUMP("pfslot_status null pchair_why", pfslot_status(o, c));
     pchair_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1498(void) {
+static __attribute__((noinline)) void test_status_dump_one_1413(void) {
     __typeof__(phelm_stage) const saved = phelm_stage;
     phelm_stage = NULL;
     TEST_STATUS_DUMP("pfslot_status null phelm_stage", pfslot_status(o, c));
     phelm_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1499(void) {
+static __attribute__((noinline)) void test_status_dump_one_1414(void) {
     __typeof__(phelm_why) const saved = phelm_why;
     phelm_why = NULL;
     TEST_STATUS_DUMP("pfslot_status null phelm_why", pfslot_status(o, c));
     phelm_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1500(void) {
+static __attribute__((noinline)) void test_status_dump_one_1415(void) {
     __typeof__(pcol_why) const saved = pcol_why;
     pcol_why = NULL;
     TEST_STATUS_DUMP("pcol_status null pcol_why", pcol_status(o, c));
     pcol_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1501(void) {
+static __attribute__((noinline)) void test_status_dump_one_1416(void) {
     __typeof__(pt_stage) const saved = pt_stage;
     pt_stage = NULL;
     TEST_STATUS_DUMP("pt_status null pt_stage", pt_status(o, c));
     pt_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1502(void) {
+static __attribute__((noinline)) void test_status_dump_one_1417(void) {
     __typeof__(pcov_why) const saved = pcov_why;
     pcov_why = NULL;
     TEST_STATUS_DUMP("pcov_status null pcov_why", pcov_status(o, c));
     pcov_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1503(void) {
+static __attribute__((noinline)) void test_status_dump_one_1418(void) {
     __typeof__(patk_stage) const saved = patk_stage;
     patk_stage = NULL;
     TEST_STATUS_DUMP("patk_status null patk_stage", patk_status(o, c));
     patk_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1504(void) {
+static __attribute__((noinline)) void test_status_dump_one_1419(void) {
     __typeof__(pbomb_why) const saved = pbomb_why;
     pbomb_why = NULL;
     TEST_STATUS_DUMP("pbomb_status null pbomb_why", pbomb_status(o, c));
     pbomb_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1505(void) {
+static __attribute__((noinline)) void test_status_dump_one_1420(void) {
     __typeof__(pbomb_check_why) const saved = pbomb_check_why;
     pbomb_check_why = NULL;
     TEST_STATUS_DUMP("pbomb_status null pbomb_check_why", pbomb_status(o, c));
     pbomb_check_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1506(void) {
+static __attribute__((noinline)) void test_status_dump_one_1421(void) {
     __typeof__(pkup_why) const saved = pkup_why;
     pkup_why = NULL;
     TEST_STATUS_DUMP("pkup_status null pkup_why", pkup_status(o, c));
     pkup_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1507(void) {
+static __attribute__((noinline)) void test_status_dump_one_1422(void) {
     __typeof__(pdeath_stage) const saved = pdeath_stage;
     pdeath_stage = NULL;
     TEST_STATUS_DUMP("pdeath_status null pdeath_stage", pdeath_status(o, c));
     pdeath_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1508(void) {
+static __attribute__((noinline)) void test_status_dump_one_1423(void) {
     __typeof__(pdeath_why) const saved = pdeath_why;
     pdeath_why = NULL;
     TEST_STATUS_DUMP("pdeath_status null pdeath_why", pdeath_status(o, c));
     pdeath_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1509(void) {
+static __attribute__((noinline)) void test_status_dump_one_1424(void) {
     __typeof__(pvehk_due_why) const saved = pvehk_due_why;
     pvehk_due_why = NULL;
     TEST_STATUS_DUMP("pdeath_status null pvehk_due_why", pdeath_status(o, c));
     pvehk_due_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1510(void) {
+static __attribute__((noinline)) void test_status_dump_one_1425(void) {
     __typeof__(pvehk_launch_why) const saved = pvehk_launch_why;
     pvehk_launch_why = NULL;
     TEST_STATUS_DUMP("pdeath_status null pvehk_launch_why", pdeath_status(o, c));
     pvehk_launch_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1511(void) {
+static __attribute__((noinline)) void test_status_dump_one_1426(void) {
     __typeof__(pkup_why) const saved = pkup_why;
     pkup_why = NULL;
     TEST_STATUS_DUMP("pdeath_status null pkup_why", pdeath_status(o, c));
     pkup_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1512(void) {
+static __attribute__((noinline)) void test_status_dump_one_1427(void) {
     __typeof__(pfire_last_class) const saved = pfire_last_class;
     pfire_last_class = NULL;
     TEST_STATUS_DUMP("pfire_status null pfire_last_class", pfire_status(o, c));
     pfire_last_class = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1513(void) {
+static __attribute__((noinline)) void test_status_dump_one_1428(void) {
     __typeof__(pfire_stage) const saved = pfire_stage;
     pfire_stage = NULL;
     TEST_STATUS_DUMP("pfire_status null pfire_stage", pfire_status(o, c));
     pfire_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1514(void) {
+static __attribute__((noinline)) void test_status_dump_one_1429(void) {
     __typeof__(patk_stage) const saved = patk_stage;
     patk_stage = NULL;
     TEST_STATUS_DUMP("pfire_status null patk_stage", pfire_status(o, c));
     patk_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1515(void) {
+static __attribute__((noinline)) void test_status_dump_one_1430(void) {
     __typeof__(phelm_stage) const saved = phelm_stage;
     phelm_stage = NULL;
     TEST_STATUS_DUMP("phelm_status null phelm_stage", phelm_status(o, c));
     phelm_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1516(void) {
+static __attribute__((noinline)) void test_status_dump_one_1431(void) {
     __typeof__(phelm_why) const saved = phelm_why;
     phelm_why = NULL;
     TEST_STATUS_DUMP("phelm_status null phelm_why", phelm_status(o, c));
     phelm_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1517(void) {
+static __attribute__((noinline)) void test_status_dump_one_1432(void) {
     __typeof__(pres_stage) const saved = pres_stage;
     pres_stage = NULL;
     TEST_STATUS_DUMP("pres_status null pres_stage", pres_status(o, c));
     pres_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1518(void) {
+static __attribute__((noinline)) void test_status_dump_one_1433(void) {
     __typeof__(pres_why) const saved = pres_why;
     pres_why = NULL;
     TEST_STATUS_DUMP("pres_status null pres_why", pres_status(o, c));
     pres_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1519(void) {
+static __attribute__((noinline)) void test_status_dump_one_1434(void) {
     __typeof__(pres_refused_region) const saved = pres_refused_region;
     pres_refused_region = NULL;
     TEST_STATUS_DUMP("pres_status null pres_refused_region", pres_status(o, c));
     pres_refused_region = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1520(void) {
+static __attribute__((noinline)) void test_status_dump_one_1435(void) {
     __typeof__(peye_stage) const saved = peye_stage;
     peye_stage = NULL;
     TEST_STATUS_DUMP("pres_status null peye_stage", pres_status(o, c));
     peye_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1521(void) {
+static __attribute__((noinline)) void test_status_dump_one_1436(void) {
     __typeof__(pslot_stage) const saved = pslot_stage;
     pslot_stage = NULL;
     TEST_STATUS_DUMP("pslot_status null pslot_stage", pslot_status(o, c));
     pslot_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1522(void) {
+static __attribute__((noinline)) void test_status_dump_one_1437(void) {
     __typeof__(pslot_why) const saved = pslot_why;
     pslot_why = NULL;
     TEST_STATUS_DUMP("pslot_status null pslot_why", pslot_status(o, c));
     pslot_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1523(void) {
+static __attribute__((noinline)) void test_status_dump_one_1438(void) {
     __typeof__(ptele_stage) const saved = ptele_stage;
     ptele_stage = NULL;
     TEST_STATUS_DUMP("ptele_status null ptele_stage", ptele_status(o, c));
     ptele_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1524(void) {
+static __attribute__((noinline)) void test_status_dump_one_1439(void) {
     __typeof__(ptele_why) const saved = ptele_why;
     ptele_why = NULL;
     TEST_STATUS_DUMP("ptele_status null ptele_why", ptele_status(o, c));
     ptele_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1525(void) {
+static __attribute__((noinline)) void test_status_dump_one_1440(void) {
     __typeof__(ptrv_why) const saved = ptrv_why;
     ptrv_why = NULL;
     TEST_STATUS_DUMP("ptrv_status null ptrv_why", ptrv_status(o, c));
     ptrv_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1526(void) {
+static __attribute__((noinline)) void test_status_dump_one_1441(void) {
     __typeof__(ptrv_check_why) const saved = ptrv_check_why;
     ptrv_check_why = NULL;
     TEST_STATUS_DUMP("ptrv_status null ptrv_check_why", ptrv_status(o, c));
     ptrv_check_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1527(void) {
+static __attribute__((noinline)) void test_status_dump_one_1442(void) {
     __typeof__(tast_why) const saved = tast_why;
     tast_why = NULL;
     TEST_STATUS_DUMP("tast_status null tast_why", tast_status(o, c));
     tast_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1528(void) {
+static __attribute__((noinline)) void test_status_dump_one_1443(void) {
     __typeof__(tast_check_why) const saved = tast_check_why;
     tast_check_why = NULL;
     TEST_STATUS_DUMP("tast_status null tast_check_why", tast_status(o, c));
     tast_check_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1529(void) {
+static __attribute__((noinline)) void test_status_dump_one_1444(void) {
     __typeof__(vps_stage) const saved = vps_stage;
     vps_stage = NULL;
     TEST_STATUS_DUMP("vps_status null vps_stage", vps_status(o, c));
     vps_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1530(void) {
+static __attribute__((noinline)) void test_status_dump_one_1445(void) {
     __typeof__(vps_why) const saved = vps_why;
     vps_why = NULL;
     TEST_STATUS_DUMP("vps_status null vps_why", vps_status(o, c));
     vps_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1531(void) {
+static __attribute__((noinline)) void test_status_dump_one_1446(void) {
     __typeof__(vpl_stage) const saved = vpl_stage;
     vpl_stage = NULL;
     TEST_STATUS_DUMP("vpl_status null vpl_stage", vpl_status(o, c));
     vpl_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1532(void) {
+static __attribute__((noinline)) void test_status_dump_one_1447(void) {
     __typeof__(vps_stage) const saved = vps_stage;
     vps_stage = NULL;
     TEST_STATUS_DUMP("vpl_status null vps_stage", vpl_status(o, c));
     vps_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1533(void) {
+static __attribute__((noinline)) void test_status_dump_one_1448(void) {
     __typeof__(vps_why) const saved = vps_why;
     vps_why = NULL;
     TEST_STATUS_DUMP("vpl_status null vps_why", vpl_status(o, c));
     vps_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1534(void) {
+static __attribute__((noinline)) void test_status_dump_one_1449(void) {
     __typeof__(animc_why) const saved = animc_why;
     animc_why = NULL;
     TEST_STATUS_DUMP("animc_status null animc_why", animc_status(o, c));
     animc_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1535(void) {
+static __attribute__((noinline)) void test_status_dump_one_1450(void) {
     __typeof__(animc_check_why) const saved = animc_check_why;
     animc_check_why = NULL;
     TEST_STATUS_DUMP("animc_status null animc_check_why", animc_status(o, c));
     animc_check_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1536(void) {
+static __attribute__((noinline)) void test_status_dump_one_1451(void) {
     __typeof__(animl_why) const saved = animl_why;
     animl_why = NULL;
     TEST_STATUS_DUMP("animl_status null animl_why", animl_status(o, c));
     animl_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1537(void) {
-    __typeof__(animld_why) const saved = animld_why;
-    animld_why = NULL;
-    TEST_STATUS_DUMP("animld_status null animld_why", animld_status(o, c));
-    animld_why = saved;
-}
-static __attribute__((noinline)) void test_status_dump_one_1538(void) {
-    __typeof__(animld_check_why) const saved = animld_check_why;
-    animld_check_why = NULL;
-    TEST_STATUS_DUMP("animld_status null animld_check_why", animld_status(o, c));
-    animld_check_why = saved;
-}
-static __attribute__((noinline)) void test_status_dump_one_1539(void) {
+static __attribute__((noinline)) void test_status_dump_one_1452(void) {
     __typeof__(cplay_stage) const saved = cplay_stage;
     cplay_stage = NULL;
     TEST_STATUS_DUMP("cplay_status null cplay_stage", cplay_status(o, c));
     cplay_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1540(void) {
+static __attribute__((noinline)) void test_status_dump_one_1453(void) {
     __typeof__(esc_why) const saved = esc_why;
     esc_why = NULL;
     TEST_STATUS_DUMP("esc_status null esc_why", esc_status(o, c));
     esc_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1541(void) {
+static __attribute__((noinline)) void test_status_dump_one_1454(void) {
     __typeof__(hown_why) const saved = hown_why;
     hown_why = NULL;
     TEST_STATUS_DUMP("hown_status null hown_why", hown_status(o, c));
     hown_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1542(void) {
+static __attribute__((noinline)) void test_status_dump_one_1455(void) {
     __typeof__(opred_stage) const saved = opred_stage;
     opred_stage = NULL;
     TEST_STATUS_DUMP("opred_status null opred_stage", opred_status(o, c));
     opred_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1543(void) {
+static __attribute__((noinline)) void test_status_dump_one_1456(void) {
     __typeof__(othr_why) const saved = othr_why;
     othr_why = NULL;
     TEST_STATUS_DUMP("othr_status null othr_why", othr_status(o, c));
     othr_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1544(void) {
+static __attribute__((noinline)) void test_status_dump_one_1457(void) {
     __typeof__(park_stage) const saved = park_stage;
     park_stage = NULL;
     TEST_STATUS_DUMP("park_status null park_stage", park_status(o, c));
     park_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1545(void) {
+static __attribute__((noinline)) void test_status_dump_one_1458(void) {
     __typeof__(park_why) const saved = park_why;
     park_why = NULL;
     TEST_STATUS_DUMP("park_status null park_why", park_status(o, c));
     park_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1546(void) {
+static __attribute__((noinline)) void test_status_dump_one_1459(void) {
     __typeof__(paimp_why) const saved = paimp_why;
     paimp_why = NULL;
     TEST_STATUS_DUMP("paimp_status null paimp_why", paimp_status(o, c));
     paimp_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1547(void) {
+static __attribute__((noinline)) void test_status_dump_one_1460(void) {
     __typeof__(rdisp_stage) const saved = rdisp_stage;
     rdisp_stage = NULL;
     TEST_STATUS_DUMP("rdisp_status null rdisp_stage", rdisp_status(o, c));
     rdisp_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1548(void) {
+static __attribute__((noinline)) void test_status_dump_one_1461(void) {
     __typeof__(rdisp_why) const saved = rdisp_why;
     rdisp_why = NULL;
     TEST_STATUS_DUMP("rdisp_status null rdisp_why", rdisp_status(o, c));
     rdisp_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1549(void) {
+static __attribute__((noinline)) void test_status_dump_one_1462(void) {
     test_status_dump_scratch_zero();
     TEST_STATUS_DUMP("rpace_stat_text null p", rpace_stat_text(test_status_dump_record(), NULL, o, c));
 }
-static __attribute__((noinline)) void test_status_dump_one_1550(void) {
+static __attribute__((noinline)) void test_status_dump_one_1463(void) {
     __typeof__(rfoot_stage) const saved = rfoot_stage;
     rfoot_stage = NULL;
     TEST_STATUS_DUMP("rfoot_status null rfoot_stage", rfoot_status(o, c));
     rfoot_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1551(void) {
+static __attribute__((noinline)) void test_status_dump_one_1464(void) {
     __typeof__(rfoot_why) const saved = rfoot_why;
     rfoot_why = NULL;
     TEST_STATUS_DUMP("rfoot_status null rfoot_why", rfoot_status(o, c));
     rfoot_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1552(void) {
+static __attribute__((noinline)) void test_status_dump_one_1465(void) {
     __typeof__(rf_missing) const saved = rf_missing;
     rf_missing = NULL;
     TEST_STATUS_DUMP("rf_status null rf_missing", rf_status(o, c));
     rf_missing = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1553(void) {
+static __attribute__((noinline)) void test_status_dump_one_1466(void) {
     __typeof__(rf_stage) const saved = rf_stage;
     rf_stage = NULL;
     TEST_STATUS_DUMP("rf_status null rf_stage", rf_status(o, c));
     rf_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1554(void) {
+static __attribute__((noinline)) void test_status_dump_one_1467(void) {
     __typeof__(rf_why) const saved = rf_why;
     rf_why = NULL;
     TEST_STATUS_DUMP("rf_status null rf_why", rf_status(o, c));
     rf_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1555(void) {
+static __attribute__((noinline)) void test_status_dump_one_1468(void) {
     __typeof__(rmid_stage) const saved = rmid_stage;
     rmid_stage = NULL;
     TEST_STATUS_DUMP("rmid_status null rmid_stage", rmid_status(o, c));
     rmid_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1556(void) {
+static __attribute__((noinline)) void test_status_dump_one_1469(void) {
     __typeof__(rmid_why) const saved = rmid_why;
     rmid_why = NULL;
     TEST_STATUS_DUMP("rmid_status null rmid_why", rmid_status(o, c));
     rmid_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1557(void) {
+static __attribute__((noinline)) void test_status_dump_one_1470(void) {
     __typeof__(rmid_skip) const saved = rmid_skip;
     rmid_skip = NULL;
     TEST_STATUS_DUMP("rmid_status null rmid_skip", rmid_status(o, c));
     rmid_skip = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1558(void) {
+static __attribute__((noinline)) void test_status_dump_one_1471(void) {
     __typeof__(rradar_stage) const saved = rradar_stage;
     rradar_stage = NULL;
     TEST_STATUS_DUMP("rradar_status null rradar_stage", rradar_status(o, c));
     rradar_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1559(void) {
+static __attribute__((noinline)) void test_status_dump_one_1472(void) {
     __typeof__(rradar_why) const saved = rradar_why;
     rradar_why = NULL;
     TEST_STATUS_DUMP("rradar_status null rradar_why", rradar_status(o, c));
     rradar_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1560(void) {
+static __attribute__((noinline)) void test_status_dump_one_1473(void) {
     __typeof__(render_rng_stage) const saved = render_rng_stage;
     render_rng_stage = NULL;
     TEST_STATUS_DUMP("render_rng_status null render_rng_stage", render_rng_status(o, c));
     render_rng_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1561(void) {
+static __attribute__((noinline)) void test_status_dump_one_1474(void) {
     __typeof__(rshot_stage) const saved = rshot_stage;
     rshot_stage = NULL;
     TEST_STATUS_DUMP("rshot_status null rshot_stage", rshot_status(o, c));
     rshot_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1562(void) {
+static __attribute__((noinline)) void test_status_dump_one_1475(void) {
     __typeof__(rshot_why) const saved = rshot_why;
     rshot_why = NULL;
     TEST_STATUS_DUMP("rshot_status null rshot_why", rshot_status(o, c));
     rshot_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1563(void) {
+static __attribute__((noinline)) void test_status_dump_one_1476(void) {
     __typeof__(txf_stage) const saved = txf_stage;
     txf_stage = NULL;
     TEST_STATUS_DUMP("txf_status null txf_stage", txf_status(o, c));
     txf_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1564(void) {
+static __attribute__((noinline)) void test_status_dump_one_1477(void) {
     __typeof__(hbox_why) const saved = hbox_why;
     hbox_why = NULL;
     TEST_STATUS_DUMP("hbox_status null hbox_why", hbox_status(o, c));
     hbox_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1565(void) {
+static __attribute__((noinline)) void test_status_dump_one_1478(void) {
     __typeof__(hudev_why) const saved = hudev_why;
     hudev_why = NULL;
     TEST_STATUS_DUMP("hudev_status null hudev_why", hudev_status(o, c));
     hudev_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1566(void) {
+static __attribute__((noinline)) void test_status_dump_one_1479(void) {
     __typeof__(hudw_why) const saved = hudw_why;
     hudw_why = NULL;
     TEST_STATUS_DUMP("hudw_status null hudw_why", hudw_status(o, c));
     hudw_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1567(void) {
+static __attribute__((noinline)) void test_status_dump_one_1480(void) {
     __typeof__(hudw_check_why) const saved = hudw_check_why;
     hudw_check_why = NULL;
     TEST_STATUS_DUMP("hudw_status null hudw_check_why", hudw_status(o, c));
     hudw_check_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1568(void) {
+static __attribute__((noinline)) void test_status_dump_one_1481(void) {
     __typeof__(ifb_why) const saved = ifb_why;
     ifb_why = NULL;
     TEST_STATUS_DUMP("ifb_status null ifb_why", ifb_status(o, c));
     ifb_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1569(void) {
+static __attribute__((noinline)) void test_status_dump_one_1482(void) {
     __typeof__(laud_why) const saved = laud_why;
     laud_why = NULL;
     TEST_STATUS_DUMP("laud_status null laud_why", laud_status(o, c));
     laud_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1570(void) {
+static __attribute__((noinline)) void test_status_dump_one_1483(void) {
     __typeof__(mspec_why) const saved = mspec_why;
     mspec_why = NULL;
     TEST_STATUS_DUMP("mspec_status null mspec_why", mspec_status(o, c));
     mspec_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1571(void) {
+static __attribute__((noinline)) void test_status_dump_one_1484(void) {
     __typeof__(mfs_why) const saved = mfs_why;
     mfs_why = NULL;
     TEST_STATUS_DUMP("mfs_status null mfs_why", mfs_status(o, c));
     mfs_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1572(void) {
+static __attribute__((noinline)) void test_status_dump_one_1485(void) {
     __typeof__(mdv_why) const saved = mdv_why;
     mdv_why = NULL;
     TEST_STATUS_DUMP("mdv_status null mdv_why", mdv_status(o, c));
     mdv_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1573(void) {
+static __attribute__((noinline)) void test_status_dump_one_1486(void) {
     __typeof__(mdp_why) const saved = mdp_why;
     mdp_why = NULL;
     TEST_STATUS_DUMP("mdp_status null mdp_why", mdp_status(o, c));
     mdp_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1574(void) {
+static __attribute__((noinline)) void test_status_dump_one_1487(void) {
     __typeof__(mdm_why) const saved = mdm_why;
     mdm_why = NULL;
     TEST_STATUS_DUMP("mdm_status null mdm_why", mdm_status(o, c));
     mdm_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1575(void) {
+static __attribute__((noinline)) void test_status_dump_one_1488(void) {
     __typeof__(pss_stage) const saved = pss_stage;
     pss_stage = NULL;
     TEST_STATUS_DUMP("pss_status null pss_stage", pss_status(o, c));
     pss_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1576(void) {
+static __attribute__((noinline)) void test_status_dump_one_1489(void) {
     __typeof__(pss_why) const saved = pss_why;
     pss_why = NULL;
     TEST_STATUS_DUMP("pss_status null pss_why", pss_status(o, c));
     pss_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1577(void) {
+static __attribute__((noinline)) void test_status_dump_one_1490(void) {
     __typeof__(pss_refused_region) const saved = pss_refused_region;
     pss_refused_region = NULL;
     TEST_STATUS_DUMP("pss_status null pss_refused_region", pss_status(o, c));
     pss_refused_region = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1578(void) {
+static __attribute__((noinline)) void test_status_dump_one_1491(void) {
     __typeof__(uicons_last_why) const saved = uicons_last_why;
     uicons_last_why = NULL;
     TEST_STATUS_DUMP("uibuild_status null uicons_last_why", uibuild_status(o, c));
     uicons_last_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1579(void) {
+static __attribute__((noinline)) void test_status_dump_one_1492(void) {
     __typeof__(uitrade_stage) const saved = uitrade_stage;
     uitrade_stage = NULL;
     TEST_STATUS_DUMP("uitrade_status null uitrade_stage", uitrade_status(o, c));
     uitrade_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1580(void) {
+static __attribute__((noinline)) void test_status_dump_one_1493(void) {
     __typeof__(uitrade_why_text) const saved = uitrade_why_text;
     uitrade_why_text = NULL;
     TEST_STATUS_DUMP("uitrade_status null uitrade_why_text", uitrade_status(o, c));
     uitrade_why_text = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1581(void) {
+static __attribute__((noinline)) void test_status_dump_one_1494(void) {
     __typeof__(mtint_why) const saved = mtint_why;
     mtint_why = NULL;
     TEST_STATUS_DUMP("mtint_look null mtint_why", mtint_look(o, c));
     mtint_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1582(void) {
+static __attribute__((noinline)) void test_status_dump_one_1495(void) {
     __typeof__(ophud_why) const saved = ophud_why;
     ophud_why = NULL;
     TEST_STATUS_DUMP("ophud_status null ophud_why", ophud_status(o, c));
     ophud_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1583(void) {
+static __attribute__((noinline)) void test_status_dump_one_1496(void) {
     __typeof__(cvo_why) const saved = cvo_why;
     cvo_why = NULL;
     TEST_STATUS_DUMP("cvo_status null cvo_why", cvo_status(o, c));
     cvo_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1584(void) {
+static __attribute__((noinline)) void test_status_dump_one_1497(void) {
     __typeof__(cvc_why) const saved = cvc_why;
     cvc_why = NULL;
     TEST_STATUS_DUMP("cvo_status null cvc_why", cvo_status(o, c));
     cvc_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1585(void) {
-    __typeof__(uic_stage) const saved = uic_stage;
-    uic_stage = NULL;
-    TEST_STATUS_DUMP("uic_status null uic_stage", uic_status(o, c));
-    uic_stage = saved;
-}
-static __attribute__((noinline)) void test_status_dump_one_1586(void) {
+static __attribute__((noinline)) void test_status_dump_one_1498(void) {
     __typeof__(ux_stage) const saved = ux_stage;
     ux_stage = NULL;
     TEST_STATUS_DUMP("ux_status null ux_stage", ux_status(o, c));
     ux_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1587(void) {
+static __attribute__((noinline)) void test_status_dump_one_1499(void) {
     __typeof__(uiguard_stage) const saved = uiguard_stage;
     uiguard_stage = NULL;
     TEST_STATUS_DUMP("uiguard_status null uiguard_stage", uiguard_status(o, c));
     uiguard_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1588(void) {
+static __attribute__((noinline)) void test_status_dump_one_1500(void) {
     __typeof__(uiguard_why_text) const saved = uiguard_why_text;
     uiguard_why_text = NULL;
     TEST_STATUS_DUMP("uiguard_status null uiguard_why_text", uiguard_status(o, c));
     uiguard_why_text = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1589(void) {
+static __attribute__((noinline)) void test_status_dump_one_1501(void) {
     __typeof__(ul_stage) const saved = ul_stage;
     ul_stage = NULL;
     TEST_STATUS_DUMP("ul_status null ul_stage", ul_status(o, c));
     ul_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1590(void) {
+static __attribute__((noinline)) void test_status_dump_one_1502(void) {
     __typeof__(uirep_stage_name) const saved = uirep_stage_name;
     uirep_stage_name = NULL;
     TEST_STATUS_DUMP("uirep_status null uirep_stage_name", uirep_status(o, c));
     uirep_stage_name = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1591(void) {
+static __attribute__((noinline)) void test_status_dump_one_1503(void) {
     __typeof__(uirep_why) const saved = uirep_why;
     uirep_why = NULL;
     TEST_STATUS_DUMP("uirep_status null uirep_why", uirep_status(o, c));
     uirep_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1592(void) {
+static __attribute__((noinline)) void test_status_dump_one_1504(void) {
     __typeof__(scl_why) const saved = scl_why;
     scl_why = NULL;
     TEST_STATUS_DUMP("scl_status null scl_why", scl_status(o, c));
     scl_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1593(void) {
+static __attribute__((noinline)) void test_status_dump_one_1505(void) {
     __typeof__(scm_why) const saved = scm_why;
     scm_why = NULL;
     TEST_STATUS_DUMP("scm_status null scm_why", scm_status(o, c));
     scm_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1594(void) {
+static __attribute__((noinline)) void test_status_dump_one_1506(void) {
     __typeof__(scm_scan_why) const saved = scm_scan_why;
     scm_scan_why = NULL;
     TEST_STATUS_DUMP("scm_status null scm_scan_why", scm_status(o, c));
     scm_scan_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1595(void) {
+static __attribute__((noinline)) void test_status_dump_one_1507(void) {
     __typeof__(ss_stage) const saved = ss_stage;
     ss_stage = NULL;
     TEST_STATUS_DUMP("ss_status null ss_stage", ss_status(o, c));
     ss_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1596(void) {
+static __attribute__((noinline)) void test_status_dump_one_1508(void) {
     __typeof__(sclock_stage) const saved = sclock_stage;
     sclock_stage = NULL;
     TEST_STATUS_DUMP("sclock_status null sclock_stage", sclock_status(o, c));
     sclock_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1597(void) {
+static __attribute__((noinline)) void test_status_dump_one_1509(void) {
     __typeof__(spl_stage) const saved = spl_stage;
     spl_stage = NULL;
     TEST_STATUS_DUMP("spl_status null spl_stage", spl_status(o, c));
     spl_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1598(void) {
+static __attribute__((noinline)) void test_status_dump_one_1510(void) {
     __typeof__(uif_stage) const saved = uif_stage;
     uif_stage = NULL;
     TEST_STATUS_DUMP("uif_status null uif_stage", uif_status(o, c));
     uif_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1599(void) {
+static __attribute__((noinline)) void test_status_dump_one_1511(void) {
     __typeof__(uif_why) const saved = uif_why;
     uif_why = NULL;
     TEST_STATUS_DUMP("uif_status null uif_why", uif_status(o, c));
     uif_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1600(void) {
+static __attribute__((noinline)) void test_status_dump_one_1512(void) {
     __typeof__(udscr_why) const saved = udscr_why;
     udscr_why = NULL;
     TEST_STATUS_DUMP("udscr_status null udscr_why", udscr_status(o, c));
     udscr_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1601(void) {
+static __attribute__((noinline)) void test_status_dump_one_1513(void) {
     __typeof__(boot_hold_stage) const saved = boot_hold_stage;
     boot_hold_stage = NULL;
     TEST_STATUS_DUMP("boot_hold_status null boot_hold_stage", boot_hold_status(o, c));
     boot_hold_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1602(void) {
+static __attribute__((noinline)) void test_status_dump_one_1514(void) {
     __typeof__(join_hwcf_why) const saved = join_hwcf_why;
     join_hwcf_why = NULL;
     TEST_STATUS_DUMP("join_status null join_hwcf_why", join_status(o, c));
     join_hwcf_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1603(void) {
+static __attribute__((noinline)) void test_status_dump_one_1515(void) {
     __typeof__(join_smov_why) const saved = join_smov_why;
     join_smov_why = NULL;
     TEST_STATUS_DUMP("join_status null join_smov_why", join_status(o, c));
     join_smov_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1604(void) {
+static __attribute__((noinline)) void test_status_dump_one_1516(void) {
     __typeof__(jpass_why) const saved = jpass_why;
     jpass_why = NULL;
     TEST_STATUS_DUMP("jpass_status null jpass_why", jpass_status(o, c));
     jpass_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1605(void) {
+static __attribute__((noinline)) void test_status_dump_one_1517(void) {
     __typeof__(jpctl_why) const saved = jpctl_why;
     jpctl_why = NULL;
     TEST_STATUS_DUMP("jpctl_status null jpctl_why", jpctl_status(o, c));
     jpctl_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1606(void) {
+static __attribute__((noinline)) void test_status_dump_one_1518(void) {
     __typeof__(seta_why) const saved = seta_why;
     seta_why = NULL;
     TEST_STATUS_DUMP("seta_status null seta_why", seta_status(o, c));
     seta_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1607(void) {
+static __attribute__((noinline)) void test_status_dump_one_1519(void) {
     __typeof__(udv_why) const saved = udv_why;
     udv_why = NULL;
     TEST_STATUS_DUMP("udv_status null udv_why", udv_status(o, c));
     udv_why = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1608(void) {
+static __attribute__((noinline)) void test_status_dump_one_1520(void) {
     __typeof__(world_nav_stage) const saved = world_nav_stage;
     world_nav_stage = NULL;
     TEST_STATUS_DUMP("world_nav_status null world_nav_stage", world_nav_status(o, c));
     world_nav_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1609(void) {
+static __attribute__((noinline)) void test_status_dump_one_1521(void) {
     __typeof__(world_record_stage) const saved = world_record_stage;
     world_record_stage = NULL;
     TEST_STATUS_DUMP("world_record_status null world_record_stage", world_record_status(o, c));
     world_record_stage = saved;
 }
-static __attribute__((noinline)) void test_status_dump_one_1610(void) {
+static __attribute__((noinline)) void test_status_dump_one_1522(void) {
     __typeof__(unwind_why) const saved = unwind_why;
     unwind_why = NULL;
     TEST_STATUS_DUMP("unwind_status null unwind_why", unwind_status(o, c));
@@ -8212,98 +7911,6 @@ static __attribute__((noinline)) void test_status_dump_calls_30(void) {
     test_status_dump_one_1520();
     test_status_dump_one_1521();
     test_status_dump_one_1522();
-    test_status_dump_one_1523();
-    test_status_dump_one_1524();
-    test_status_dump_one_1525();
-    test_status_dump_one_1526();
-    test_status_dump_one_1527();
-    test_status_dump_one_1528();
-    test_status_dump_one_1529();
-    test_status_dump_one_1530();
-    test_status_dump_one_1531();
-    test_status_dump_one_1532();
-    test_status_dump_one_1533();
-    test_status_dump_one_1534();
-    test_status_dump_one_1535();
-    test_status_dump_one_1536();
-    test_status_dump_one_1537();
-    test_status_dump_one_1538();
-    test_status_dump_one_1539();
-    test_status_dump_one_1540();
-    test_status_dump_one_1541();
-    test_status_dump_one_1542();
-    test_status_dump_one_1543();
-    test_status_dump_one_1544();
-    test_status_dump_one_1545();
-    test_status_dump_one_1546();
-    test_status_dump_one_1547();
-    test_status_dump_one_1548();
-    test_status_dump_one_1549();
-}
-static __attribute__((noinline)) void test_status_dump_calls_31(void) {
-    test_status_dump_one_1550();
-    test_status_dump_one_1551();
-    test_status_dump_one_1552();
-    test_status_dump_one_1553();
-    test_status_dump_one_1554();
-    test_status_dump_one_1555();
-    test_status_dump_one_1556();
-    test_status_dump_one_1557();
-    test_status_dump_one_1558();
-    test_status_dump_one_1559();
-    test_status_dump_one_1560();
-    test_status_dump_one_1561();
-    test_status_dump_one_1562();
-    test_status_dump_one_1563();
-    test_status_dump_one_1564();
-    test_status_dump_one_1565();
-    test_status_dump_one_1566();
-    test_status_dump_one_1567();
-    test_status_dump_one_1568();
-    test_status_dump_one_1569();
-    test_status_dump_one_1570();
-    test_status_dump_one_1571();
-    test_status_dump_one_1572();
-    test_status_dump_one_1573();
-    test_status_dump_one_1574();
-    test_status_dump_one_1575();
-    test_status_dump_one_1576();
-    test_status_dump_one_1577();
-    test_status_dump_one_1578();
-    test_status_dump_one_1579();
-    test_status_dump_one_1580();
-    test_status_dump_one_1581();
-    test_status_dump_one_1582();
-    test_status_dump_one_1583();
-    test_status_dump_one_1584();
-    test_status_dump_one_1585();
-    test_status_dump_one_1586();
-    test_status_dump_one_1587();
-    test_status_dump_one_1588();
-    test_status_dump_one_1589();
-    test_status_dump_one_1590();
-    test_status_dump_one_1591();
-    test_status_dump_one_1592();
-    test_status_dump_one_1593();
-    test_status_dump_one_1594();
-    test_status_dump_one_1595();
-    test_status_dump_one_1596();
-    test_status_dump_one_1597();
-    test_status_dump_one_1598();
-    test_status_dump_one_1599();
-}
-static __attribute__((noinline)) void test_status_dump_calls_32(void) {
-    test_status_dump_one_1600();
-    test_status_dump_one_1601();
-    test_status_dump_one_1602();
-    test_status_dump_one_1603();
-    test_status_dump_one_1604();
-    test_status_dump_one_1605();
-    test_status_dump_one_1606();
-    test_status_dump_one_1607();
-    test_status_dump_one_1608();
-    test_status_dump_one_1609();
-    test_status_dump_one_1610();
 }
 static void test_status_dump_calls_part_0(void) {
     test_status_dump_calls_0();
@@ -8337,8 +7944,6 @@ static void test_status_dump_calls_part_0(void) {
     test_status_dump_calls_28();
     test_status_dump_calls_29();
     test_status_dump_calls_30();
-    test_status_dump_calls_31();
-    test_status_dump_calls_32();
 }
 static void test_status_dump_calls(void) {
     test_status_dump_calls_part_0();

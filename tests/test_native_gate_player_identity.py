@@ -987,13 +987,11 @@ class PlayersBuilderTests(unittest.TestCase):
         self.assertIn('X4LAN_CONFIG.native_gate_player_orders = true', lines)
         self.assertIn('X4LAN_CONFIG.native_gate_pilot_block_orders = true', lines)
         self.assertEqual(orders_plan['owners'], {S1: 1, S2: 2})
-        lines, _, _ = self.block('--players', '3', '--camera-follow', '--devices', 'kbm,xinput,xinput', '--pads', '0,0,1')
-        self.assertIn('X4LAN_CONFIG.native_gate_pilot_camera_follow = {false,true,true}', lines)
 
     def test_invalid_sessions_are_refused(self):
         bad = [('--players', '9'), ('--players', '1'), ('--source', 'script', '--ships', S1 + ',0000000000176c95'),
                ('--source', 'script', '--create', '2=ship_arg_s_fighter_01_a_macro@0,100000,-600'),
-               ('--source', 'script', '--camera-follow'), ('--setup-tick', '26', '--source', 'script'),
+               ('--setup-tick', '26', '--source', 'script'),
                ('--players', '3', '--devices', 'kbm,xinput'), ('--relation', '1-3=allied'),
                ('--mode', 'coop', '--relation', '1-2=hostile'), ('--ships', S1 + ',' + S1)]
         for argv in bad:
@@ -1104,7 +1102,6 @@ class PlayersBuilderTests(unittest.TestCase):
         self.assertEqual(checker.pilot_present_rules(full, set(re.findall(r'X4LAN_CONFIG\.(native_gate_\w+)\s*=\s*true\b', full))), [])
         for argv, why in ((['--source', 'script', '--present'], '--present needs --source stock'),
                           (['--source', 'script', '--stock-script', 'demo'], '--stock-script needs --source stock'),
-                          (['--source', 'stock', '--present', '--camera-follow'], '--present excludes --camera-follow'),
                           (['--source', 'stock', '--invert', 'pitch'], '--invert needs the device sampler'),
                           (['--source', 'stock', '--window', '30', '600'], 'the identity must be ready')):
             with self.subTest(argv=argv), self.assertRaises(ValueError) as caught:
@@ -1349,13 +1346,11 @@ class PlayersBuilderTests(unittest.TestCase):
             self.assertEqual(text.count('native_gate_loadout_order ='), 1)
             self.assertIn("native_gate_loadout_order = 'observe'", text)
             self.assertIn('native_gate_keep = 1', text)
-            # --present takes a play base's chase camera out; the checker accepts the result.
-            anchored = self.make_base(root / 'b3', BASE_CONFIG + "X4LAN_CONFIG.native_gate_camera_anchor = 'own'\n")
-            code, _ = run_main('overlay', '--base', str(anchored), '--out', str(root / 'p'), '--probe', str(DEV / 'native_gate_probe.lua'),
-                               '--players', '4', '--source', 'stock', '--present')
+            # --present: the checker accepts the result.
+            code, _ = run_main('overlay', '--base', str(self.make_base(root / 'b3')), '--out', str(root / 'p'),
+                               '--probe', str(DEV / 'native_gate_probe.lua'), '--players', '4', '--source', 'stock', '--present')
             text = (root / 'p/ui/config.lua.append').read_text()
             self.assertEqual(code, 0)
-            self.assertNotIn("native_gate_camera_anchor = 'own'", text)
             checker = load('check_gate_options_for_present', DEV / 'check_gate_options.py')
             self.assertEqual(checker.pilot_present_rules(text, set(re.findall(r'X4LAN_CONFIG\.(native_gate_\w+)\s*=\s*true\b', text))), [])
             # A 3-player overlay as the base of a 4-player one: its players block is replaced, nothing of the plan stays.
@@ -1378,12 +1373,11 @@ class PlayersBuilderTests(unittest.TestCase):
             with self.assertRaises(ValueError) as caught:
                 players.build_overlay(args)
             self.assertIn('no player identity hook', str(caught.exception))
-            # The builder sets the attention viewpoints itself, so camera follow needs nothing from the base.
+            # The builder sets the attention viewpoints itself.
             code, _ = run_main('overlay', '--base', str(base), '--out', str(root / 'o4'), '--probe', str(DEV / 'native_gate_probe.lua'),
-                               '--players', '3', '--camera-follow', '--devices', 'kbm,xinput,both')
+                               '--players', '3', '--devices', 'kbm,xinput,both')
             text = (root / 'o4/ui/config.lua.append').read_text()
             self.assertEqual(text.count('native_gate_view_points'), 1)
-            self.assertIn('native_gate_pilot_camera_follow = {false,true,true}', text)
             self.assertIn("native_gate_pilot_device = {'kbm','xinput','both'}", text)
             self.assertIn('native_gate_pilot_pad = {0,0,1}', text)
             base2 = self.make_base(root / 'b2', BASE_CONFIG + 'X4LAN_CONFIG.native_gate_player_orders = true\n')

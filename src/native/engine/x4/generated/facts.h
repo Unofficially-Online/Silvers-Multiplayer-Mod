@@ -4925,6 +4925,7 @@ static const x4_function x4_fn_zone_collect_cached_waypoints = {0x8afaf0u, 0x0u,
 #define X4_RVA_ZONE_VTABLE 0x2b66080u
 /* checked: 0x10 bytes used by U::Zone::Move (8419b0): a neighbour, not player state */
 #define X4_RVA_ZONE_MOVE_STATE 0x2f4b6c8u
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* checked: count of the pending body set (head at 0x2f5dfd0) */
 #define X4_RVA_ZONE_PHYSICS_PENDING_SET_COUNT 0x2f5dff8u
 #define X4_RVA_ZONE_REFERENCE_TABLE 0x2f5e400u /* checked: tree header (+0x20 leftmost, +0x28 size) */

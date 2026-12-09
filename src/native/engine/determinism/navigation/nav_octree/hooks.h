@@ -299,8 +299,6 @@ static void noct_request(void *cache, uint64_t id, uint32_t flag) {
     noct_request_with((noct_request_fn)(void *)(X4P(NOCT_REQUEST)), cache, id, flag);
 }
 static void noct_invalidate(void *object) {
-    nos_note(noct_site_of(__builtin_return_address(0), 1), __builtin_return_address(0),
-             object); /* census-zone counts, determinism/navigation/nav_octree_sites.h */
     noct_invalidate_with((noct_invalidate_fn)(void *)(X4P(NOCT_INVALIDATE)),
                          noct_site_of(__builtin_return_address(0), 1), object);
 }

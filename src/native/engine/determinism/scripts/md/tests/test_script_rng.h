@@ -602,9 +602,6 @@ static void test_script_rng(void) {
     boot_options = 0;
     assert(!script_rng_arm(SCRIPT_RNG_KEY, 4, 0, 0) && !script_rng_arm(SCRIPT_RNG_KEY, 8, 0, 0) &&
            !script_rng_arm(SCRIPT_RNG_KEY, 0, 0, 0));
-    boot_rng_anchor_armed = 1;
-    assert(!script_rng_arm(SCRIPT_RNG_OBSERVE, 7, 0, 0));
-    boot_rng_anchor_armed = 0;
     assert(!script_rng_arm(SCRIPT_RNG_KEY, 3, 1, 4) &&
            !script_rng_arm(SCRIPT_RNG_KEY, 3, 0, SCRIPT_RNG_OPT_NATURAL) &&
            !script_rng_arm(
@@ -612,7 +609,7 @@ static void test_script_rng(void) {
                    SCRIPT_RNG_OPT_UNMAPPED)); /* unknown bit, natural rows without export, no AI kind */
     assert(!script_rng_arm(SCRIPT_RNG_KEY, 3, 0, 0)); /* pins fail on the placeholder image */
     assert(!script_rng_armed && !npc_exec_installed && !script_rng_cue_installed &&
-           !script_rng_stack_installed && !script_rng_phase2_armed());
+           !script_rng_stack_installed);
     interrupt_installed = interrupt_event_installed = nested_action_installed = world_identity_installed = 0;
     *(void **)(X4P(SCRIPT_RNG_CUE_SLOT)) = X4P(SCRIPT_RNG_CUE_HANDLER);
     *(void **)(X4P(SCRIPT_RNG_STACK_SLOT)) = X4P(SCRIPT_RNG_STACK_HANDLER);

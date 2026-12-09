@@ -42,8 +42,6 @@ static int ptrace_begin(unsigned char *system) {
             continue;
         }
         ptrace_identity(body, &b->id);
-        bdw_note(body, b->id.key,
-                 b->id.which); /* native_gate_body_watch (diagnostics/watches/body_watch_win.h) */
         if (!ptrace_state(body, b)) {
             return ptrace_fail("body");
         }
@@ -133,7 +131,6 @@ static void ptrace_end(uint32_t result) {
     r->cforeign = (uint32_t)(InterlockedCompareExchange64(&ptrace_foreign, 0, 0) - ptrace_cur.foreign);
     ptrace_push_step(r);
     ++ptrace_steps;
-    bdw_step_end(r->tick);
 }
 /* Scene::Step's Update call, through the stub: the step's rows around X4's original. */
 static uint32_t ptrace_update(void *system, float dt, int steps, void *allocator, void *jobs) {

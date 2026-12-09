@@ -37,3 +37,9 @@ In the first run with it the only difference was the tail jump reached from `Des
 menu's background universe, which runs on wall-clock time between the arming and the load and is destroyed by the
 load (its sectors' destructors invalidate then). No record existed then, and the IDs are not handed out again, so
 nothing after the load can see them. Menu rows are expected to differ; load and run rows must not.
+
+## Removed (8 Dec 2026)
+
+The module, its Lua methods, switches, tests and tools were removed with the cut of code no game reaches (group 1
+of the 8 Dec cut proposal, accepted by the owner). Its stop reason number, if it had one, stays reserved. The code
+is in the history before that commit.

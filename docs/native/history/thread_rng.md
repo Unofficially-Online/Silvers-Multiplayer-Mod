@@ -14,3 +14,9 @@ and the name pairs roles across processes.
 ## 2 Dec
 
 The image-end test moved onto the build table (X4B / X4RB) for the X4 hotfix of 2 Dec.
+
+## Removed (8 Dec 2026)
+
+The module, its Lua methods, switches, tests and tools were removed with the cut of code no game reaches (group 1
+of the 8 Dec cut proposal, accepted by the owner). Its stop reason number, if it had one, stays reserved. The code
+is in the history before that commit.

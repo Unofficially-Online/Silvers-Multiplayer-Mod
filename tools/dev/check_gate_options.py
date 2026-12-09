@@ -113,7 +113,6 @@ PROBE_OPTIONS = {
     'native_gate_hud_weapons': (('true',), (), None),
     'native_gate_pilot_bomb': (('true',), (), None),
     'native_gate_anim_clock': (('true', 'ends', 'next', 'events'), (), None),
-    'native_gate_anim_load': (('observe', 'sync'), (), None),   # presentation/render/anim_load.h, stop reason 250
     'native_gate_present_rng': (('true', 'effect', 'combat', 'hooks'), (), None),   # determinism/random/present_rng.h, stop reason 251
     'native_gate_cover_slots': (('true',), (), None),
     'native_gate_sound_rng': (('split',), (), None),
@@ -173,7 +172,6 @@ PROBE_OPTIONS = {
     'native_gate_motion_watch_digest': (('true',), (), None),
     'native_gate_rng_rows': (('true',), (), None),
     'native_gate_motion_watch_doors': (('true',), (), None),
-    'native_gate_wreck_watch': (('true',), (), None),
     'native_gate_motion_watch_splines': (('true',), ('native_gate_spline_diag', 'native_gate_spline_refresh', 'native_gate_spline_join'), 'spline'),
     'native_gate_gravidar_digest': (('true',), (), None),
     'native_gate_nav_probe_init': (('true',), ('native_gate_nav_rng', 'native_gate_nav_diag', 'native_gate_nav_initial_refresh'), 'nav'),
@@ -239,7 +237,6 @@ PROBE_REQUIRES_ALL = {
     'native_gate_event_rng': (('observe', 'key'), ('native_gate_world_identities', 'native_gate_event_order')),
     'native_gate_build_rng': (('true',), ('native_gate_world_identities',)),
     'native_gate_economy_load_rng': (('true',), ('native_gate_world_identities',)),
-    'native_gate_ui_cargo': (('block', 'observe'), ('native_gate_world_identities',)),
     'native_gate_supply_rows': (('true',), ('native_gate_world_identities',)),
     'native_gate_ui_lazy': (('block', 'observe', 'key'), ('native_gate_world_identities',)),
     'native_gate_ui_exports': (('observe', 'block'), ()),
@@ -254,8 +251,6 @@ PROBE_REQUIRES_ALL = {
     'native_gate_nav_mesh_release': (('agreed', 'model'), ('native_gate_nav_mesh',)),   # 'async' builds released by agreement
     'native_gate_nav_mesh_watch': (('true',), ('native_gate_nav_mesh',)),   # NAV_MESH_REQ_ROW / NAV_MESH_GEOM_ROW (diagnostic)
     'native_gate_character_play': (('observe', 'sync'), ()),   # presentation/render/character_play.h, stop reason 188
-    'native_gate_body_order': (('sort', 'observe'),
-                               ('native_gate_world_identities', 'native_gate_created_identities', 'native_gate_portable_created')),
     'native_gate_virtual_players': (('observe', 'construct'), ('native_gate_serial_pathing',)),
     'native_gate_spline_join_all': (('true',), ('native_gate_spline_join',)),
 }
@@ -465,10 +460,6 @@ def pilot_present_rules(config_text, enabled):
         failures.append(dict(rule='native_gate_pilot_present needs native_gate_pilot_stock_slots', bits=['native_gate_pilot_stock_slots']))
     if 'native_gate_render_rng_split' not in enabled:
         failures.append(dict(rule='native_gate_pilot_present needs native_gate_render_rng_split', bits=['native_gate_render_rng_split']))
-    for name in ('native_gate_pilot_camera_follow', 'native_gate_camera_anchor'):
-        other = lua_value(config_text, name)
-        if other is not None and other not in ('false', 'nil'):
-            failures.append(dict(rule=f'native_gate_pilot_present excludes {name}', bits=[name]))
     return failures
 
 
@@ -1083,14 +1074,6 @@ def probe_rules(config_text, enabled):
        not re.search(r'X4LAN_CONFIG\.native_gate_clients\s*=\s*(?:[2-8]\b|@X4LANE_CLIENTS@)', config_text):
         failures.append(dict(rule="native_gate_nav_octree = 'agreed' needs the protocol 3 input wire (native_gate_clients)",
                              bits=['native_gate_clients']))
-    for value in re.findall(r'X4LAN_CONFIG\.native_gate_nav_octree_sites\s*=\s*([^\s;]+)', config_text):
-        value = value.strip('\'"')
-        if value in ('false', 'nil'): continue
-        if value != 'true':
-            failures.append(dict(rule='native_gate_nav_octree_sites must be true', bits=[value]))
-        if not re.search(r'X4LAN_CONFIG\.native_gate_nav_octree\s*=\s*[\'"](deadline|agreed)[\'"]', config_text):
-            failures.append(dict(rule="native_gate_nav_octree_sites needs native_gate_nav_octree = 'deadline' or 'agreed'",
-                                 bits=['native_gate_nav_octree']))
     for value in re.findall(r'X4LAN_CONFIG\.native_gate_nav_octree_delay\s*=\s*([^\s;]+)', config_text):
         if value == 'nil': continue
         if not re.fullmatch(r'[1-9][0-9]{0,3}', value) or int(value) > 3600:
@@ -1160,22 +1143,6 @@ def probe_rules(config_text, enabled):
         if value.strip('\'"') == 'sort' and missing:
             failures.append(dict(rule='native_gate_gravidar_wide sort needs native_gate_radar_serial, native_gate_world_identities '
                                       '(the gated Gravidar publish, zone keys)', bits=missing))
-    for value in re.findall(r'X4LAN_CONFIG\.native_gate_draw_watch\s*=\s*([^\n;]+)', config_text):
-        value = value.split('--')[0].strip()
-        if value in ('false', 'nil'): continue
-        ids = re.findall(r"['\"]([0-9a-f]{16})['\"]", value)
-        if not (value.startswith('{') and value.endswith('}')) or not 1 <= len(ids) <= 4 or \
-           len(ids) != len([v for v in value[1:-1].split(',') if v.strip()]):
-            failures.append(dict(rule='native_gate_draw_watch must be a list of one to four 16-digit saved IDs', bits=[value]))
-        if not re.search(r'X4LAN_CONFIG\.native_gate_actor_rng_all\s*=\s*true\b', config_text):
-            failures.append(dict(rule='native_gate_draw_watch needs native_gate_actor_rng_all', bits=['native_gate_actor_rng_all']))
-    if re.search(r'X4LAN_CONFIG\.native_gate_draw_watch_frame\s*=\s*(?!false\b|nil\b)\S', config_text):
-        if not re.search(r'X4LAN_CONFIG\.native_gate_draw_watch_frame\s*=\s*true\b', config_text):
-            failures.append(dict(rule='native_gate_draw_watch_frame must be true', bits=['native_gate_draw_watch_frame']))
-        if not re.search(r'X4LAN_CONFIG\.native_gate_seed_rng\s*=\s*true\b', config_text):
-            failures.append(dict(rule='native_gate_draw_watch_frame needs native_gate_seed_rng', bits=['native_gate_seed_rng']))
-        if re.search(r'X4LAN_CONFIG\.native_gate_draw_watch\s*=\s*(?!false\b|nil\b)\S', config_text):
-            failures.append(dict(rule='native_gate_draw_watch_frame excludes native_gate_draw_watch', bits=['native_gate_draw_watch']))
     if re.search(r'X4LAN_CONFIG\.native_gate_actor_rng_rows\s*=\s*true\b', config_text) and \
        not re.search(r'X4LAN_CONFIG\.native_gate_actor_rng_all\s*=\s*true\b', config_text):
         failures.append(dict(rule='native_gate_actor_rng_rows needs native_gate_actor_rng_all', bits=['native_gate_actor_rng_all']))
@@ -1192,13 +1159,6 @@ def probe_rules(config_text, enabled):
        not re.search(r'X4LAN_CONFIG\.native_gate_(?:mass_traffic|highway)_camera\s*=\s*(?!false\b|nil\b)\S', config_text):
         failures.append(dict(rule='native_gate_viewpoint_policy needs native_gate_mass_traffic_camera or native_gate_highway_camera',
                              bits=['native_gate_mass_traffic_camera', 'native_gate_highway_camera']))
-    if re.search(r'X4LAN_CONFIG\.native_gate_camera_anchor\s*=\s*(?!false\b|nil\b)\S', config_text):
-        if not re.search(r'X4LAN_CONFIG\.native_gate_view_points\s*=\s*(?!false\b|nil\b)\S', config_text):
-            failures.append(dict(rule='native_gate_camera_anchor needs native_gate_view_points', bits=['native_gate_view_points']))
-        if re.search(r'X4LAN_CONFIG\.native_gate_camera_offset\s*=\s*(?!false\b|nil\b)\S', config_text):
-            failures.append(dict(rule='native_gate_camera_anchor excludes native_gate_camera_offset', bits=['native_gate_camera_offset']))
-        if re.search(r'X4LAN_CONFIG\.native_gate_pilot_camera_follow\s*=\s*(?!false\b|nil\b)\S', config_text):
-            failures.append(dict(rule='native_gate_camera_anchor excludes native_gate_pilot_camera_follow', bits=['native_gate_pilot_camera_follow']))
     if re.search(r'X4LAN_CONFIG\.native_gate_view_rows\s*=\s*true\b', config_text) and \
        not re.search(r'X4LAN_CONFIG\.native_gate_view_points\s*=\s*(?!false\b|nil\b)\S', config_text):
         failures.append(dict(rule='native_gate_view_rows needs native_gate_view_points', bits=['native_gate_view_points']))
@@ -1398,10 +1358,6 @@ def probe_rules(config_text, enabled):
             failures.append(dict(rule='native_gate_physics_trace_from must be a tick 1..1000000', bits=[value]))
         elif not rows or int(rows.group(1)) < int(value):
             failures.append(dict(rule='native_gate_physics_trace_from needs native_gate_physics_trace >= from', bits=['native_gate_physics_trace']))
-    # Diagnostic rows only: the wreck watch reads the motion watch's list.
-    if (re.search(r'X4LAN_CONFIG\.native_gate_wreck_watch\s*=\s*true\b', config_text) and
-            not re.search(r'X4LAN_CONFIG\.native_gate_motion_watch\s*=\s*\{', config_text)):
-        failures.append(dict(rule='native_gate_wreck_watch needs native_gate_motion_watch', bits=['native_gate_motion_watch']))
     # Diagnostic rows only: script RNG rows of a tick window.
     for value in re.findall(r'X4LAN_CONFIG\.native_gate_script_rng_rows_window\s*=\s*([^\n;]+)', config_text):
         value = value.strip()

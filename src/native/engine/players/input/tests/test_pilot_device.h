@@ -1,6 +1,5 @@
 /* Device sampler (pure mapping, focus rule, fake device API, once-per-tick
- * capture, wire capture integration) and camera follow (RNG word kept, ID
- * insert count, rate limit, own ship, refusals). No real device is read. */
+ * capture, wire capture integration). No real device is read. */
 static void pilot_device_reset(void) {
     memset(&pilot_device_cfg, 0, sizeof(pilot_device_cfg));
     memset(&pilot_device_mem, 0, sizeof(pilot_device_mem));
@@ -9,14 +8,6 @@ static void pilot_device_reset(void) {
     pilot_device_api_active = NULL;
     pilot_device_armed = pilot_device_xinput = 0;
     pilot_device_tick = pilot_device_samples = pilot_device_unfocused = 0;
-}
-static void pilot_camera_reset(void) {
-    pilot_camera_enabled = pilot_camera_held = 0;
-    pilot_camera_stage = "off";
-    pilot_camera_tick = pilot_camera_last_attempt = pilot_camera_attempts = pilot_camera_applied =
-            pilot_camera_hold_ticks = 0;
-    pilot_camera_lost = pilot_camera_refused = pilot_camera_steps = pilot_camera_unknown = pilot_camera_ids =
-            pilot_camera_target = 0;
 }
 /* Fake operating-system device state. */
 static HWND test_dev_window;
@@ -85,33 +76,6 @@ static pilot_device_sample test_dev_keys(uint32_t keys) {
 }
 static int test_dev_near(int16_t value, int16_t expected) {
     return value >= expected - 1 && value <= expected + 1;
-}
-/* Camera fakes: the switch draws thread RNG and allocates IDs like the native one. */
-static uint64_t test_cam_current, test_cam_word, test_cam_inserts;
-static unsigned test_cam_possible = 1, test_cam_accept = 1, test_cam_draws = 5, test_cam_new_ids = 2,
-                test_cam_scramble, test_cam_set_calls, test_cam_possible_calls, test_cam_current_calls;
-static uint64_t test_cam_get(void) {
-    ++test_cam_current_calls;
-    return test_cam_current;
-}
-static unsigned char test_cam_is_possible(uint64_t target, unsigned char force) {
-    assert(target == 0xa200 && force == 1);
-    ++test_cam_possible_calls;
-    return (unsigned char)test_cam_possible;
-}
-static void test_cam_set(uint64_t target, unsigned char force) {
-    assert(target == 0xa200 && force == 1);
-    ++test_cam_set_calls;
-    for (unsigned i = 0; i < test_cam_draws; i++) {
-        test_cam_word = render_rng_step(test_cam_word);
-    }
-    if (test_cam_scramble) {
-        test_cam_word ^= 0x5a5a5a5a5a5a5a5aULL; /* not reachable by stepping */
-    }
-    test_cam_inserts += test_cam_new_ids;
-    if (test_cam_accept) {
-        test_cam_current = target;
-    }
 }
 static void test_pilot_device(void) {
     pilot_device_memory m;
@@ -473,109 +437,4 @@ static void test_pilot_device(void) {
     pilot_captures = captures;
     pilot_device_reset();
     printf("pilot device sampler mapping/focus/fake-api/once-per-tick/wire-capture tests PASS\n");
-}
-static void test_pilot_camera(void) {
-    static const pilot_camera_api api = {test_cam_set, test_cam_is_possible, test_cam_get};
-    uint64_t saved_issued = stats.issued;
-    unsigned saved_slot = stats.slot;
-    pilot_camera_reset();
-    assert(!pilot_camera_arm() && !pilot_camera_enabled); /* needs the armed prototype */
-    assert(!strcmp(pilot_camera_step_using(&api, 30, &test_cam_word, &test_cam_inserts), "off"));
-    memset(pilot_slots, 0, sizeof(pilot_slots));
-    pilot_slot_count = 2;
-    pilot_armed = 1;
-    stats.slot = 2;
-    pilot_slots[0].saved = 0xae79c;
-    pilot_slots[0].runtime = 0xa100;
-    pilot_slots[0].resolved = 1;
-    pilot_slots[0].player = 1;
-    pilot_slots[1].saved = 0x176ad5;
-    pilot_slots[1].runtime = 0xa200;
-    pilot_slots[1].resolved = 1;
-    assert(pilot_camera_arm() && pilot_camera_arm() && !strcmp(pilot_camera_stage, "armed"));
-    test_cam_current = 0;
-    test_cam_word = 0x1234567890abcdefULL;
-    test_cam_inserts = 100;
-    test_cam_set_calls = test_cam_possible_calls = test_cam_current_calls = 0;
-    assert(!strcmp(pilot_camera_step_using(&api, 30, NULL, NULL), "thread") && !test_cam_current_calls);
-    /* First step: switch, keep the caller's RNG word, count the draws and IDs. */
-    assert(!strcmp(pilot_camera_step_using(&api, 30, &test_cam_word, &test_cam_inserts), "applied"));
-    assert(test_cam_word == 0x1234567890abcdefULL && pilot_camera_steps == 5 && pilot_camera_ids == 2 &&
-           test_cam_inserts == 102);
-    assert(test_cam_set_calls == 1 && test_cam_possible_calls == 1 && pilot_camera_attempts == 1 &&
-           pilot_camera_applied == 1 && pilot_camera_held);
-    assert(pilot_camera_target == 0x176ad5);
-    /* Held: one getter call, no switch. */
-    unsigned gets = test_cam_current_calls;
-    assert(!strcmp(pilot_camera_step_using(&api, 31, &test_cam_word, &test_cam_inserts), "held") &&
-           test_cam_current_calls == gets + 1 && test_cam_set_calls == 1);
-    assert(pilot_camera_hold_ticks == 1);
-    /* The game resets the view: counted as lost, retried no sooner than RETRY ticks after the last attempt. */
-    test_cam_current = 0;
-    assert(!strcmp(pilot_camera_step_using(&api, 40, &test_cam_word, &test_cam_inserts), "waiting") &&
-           pilot_camera_lost == 1 && test_cam_set_calls == 1);
-    assert(!strcmp(
-            pilot_camera_step_using(&api, 30 + PILOT_CAMERA_RETRY - 1, &test_cam_word, &test_cam_inserts),
-            "waiting"));
-    assert(!strcmp(pilot_camera_step_using(&api, 30 + PILOT_CAMERA_RETRY, &test_cam_word, &test_cam_inserts),
-                   "applied") &&
-           test_cam_set_calls == 2);
-    assert(test_cam_word == 0x1234567890abcdefULL && pilot_camera_steps == 10 && pilot_camera_ids == 4 &&
-           pilot_camera_lost == 1);
-    /* Refused and not-applied attempts are counted; the word is still kept. */
-    test_cam_current = 0;
-    test_cam_possible = 0;
-    assert(!strcmp(pilot_camera_step_using(&api, 200, &test_cam_word, &test_cam_inserts), "not_possible") &&
-           pilot_camera_refused == 1 && test_cam_set_calls == 2);
-    test_cam_possible = 1;
-    test_cam_accept = 0;
-    assert(!strcmp(pilot_camera_step_using(&api, 300, &test_cam_word, &test_cam_inserts), "not_applied") &&
-           test_cam_set_calls == 3);
-    assert(test_cam_word == 0x1234567890abcdefULL && pilot_camera_steps == 15);
-    test_cam_accept = 1;
-    pilot_camera_attempts = PILOT_CAMERA_ATTEMPTS;
-    assert(!strcmp(pilot_camera_step_using(&api, 400, &test_cam_word, &test_cam_inserts),
-                   "attempts_exhausted") &&
-           test_cam_set_calls == 3);
-    /* An unknown draw count (word replaced, not stepped) is counted, not guessed; the word is still kept. */
-    pilot_camera_attempts = 1;
-    pilot_camera_last_attempt = 0;
-    test_cam_scramble = 1;
-    test_cam_current = 0;
-    test_cam_word = 0x1111;
-    {
-        uint64_t before = pilot_camera_unknown, steps = pilot_camera_steps;
-        assert(!strcmp(pilot_camera_step_using(&api, 500, &test_cam_word, &test_cam_inserts), "applied") &&
-               pilot_camera_unknown == before + 1 && pilot_camera_steps == steps && test_cam_word == 0x1111);
-    }
-    test_cam_scramble = 0;
-    test_cam_draws = 5;
-    test_cam_new_ids = 2;
-    /* The occupied ship's client never switches; unresolved and missing slots refuse. */
-    unsigned sets = test_cam_set_calls;
-    gets = test_cam_current_calls;
-    stats.slot = 1;
-    assert(!strcmp(pilot_camera_step_using(&api, 600, &test_cam_word, &test_cam_inserts), "own_ship") &&
-           test_cam_set_calls == sets && test_cam_current_calls == gets);
-    stats.slot = 3;
-    assert(!strcmp(pilot_camera_step_using(&api, 600, &test_cam_word, &test_cam_inserts), "no_slot"));
-    stats.slot = 2;
-    pilot_slots[1].resolved = 0;
-    assert(!strcmp(pilot_camera_step_using(&api, 600, &test_cam_word, &test_cam_inserts), "unresolved"));
-    pilot_slots[1].resolved = 1;
-    char text[512];
-    assert(pilot_camera_status(text, sizeof(text)) &&
-           strstr(text, "stage=unresolved tick=600 target=0000000000176ad5"));
-    /* The real entry refuses outside an active gate (no native call is made). */
-    LONG active = stats.active;
-    stats.active = 0;
-    assert(!strcmp(pilot_camera_step(700), "guard"));
-    stats.active = active;
-    pilot_camera_reset();
-    memset(pilot_slots, 0, sizeof(pilot_slots));
-    pilot_slot_count = 0;
-    pilot_armed = 0;
-    stats.issued = saved_issued;
-    stats.slot = saved_slot;
-    printf("pilot camera follow word/ids/rate/own-ship/refusal tests PASS\n");
 }

@@ -202,7 +202,6 @@ X4LAN_CONFIG.native_gate_pilot_capture_source = {'stock','stock'}
 X4LAN_CONFIG.native_gate_pilot_device = {false,false}
 X4LAN_CONFIG.native_gate_pilot_stock_script = {'demo','demo2'}
 X4LAN_CONFIG.native_gate_pilot_present = true
-X4LAN_CONFIG.native_gate_camera_anchor = nil  -- a play base's chase camera: X4's own camera instead
 X4LAN_CONFIG.native_gate_pilot_capture = true
 X4LAN_CONFIG.native_gate_pilot_ship_state = true
 X4LAN_CONFIG.native_gate_pilot_block_orders = true

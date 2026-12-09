@@ -33,3 +33,9 @@ desync tick.
 - The calling thread's registers are set by a short helper thread while it waits, since a thread cannot set its own
   debug registers through SetThreadContext. Threads created after arming are not watched.
 - It arms at the end of the first tick's physics step and disarms at the end of the last tick's.
+
+## Removed (8 Dec 2026)
+
+The module, its Lua methods, switches, tests and tools were removed with the cut of code no game reaches (group 1
+of the 8 Dec cut proposal, accepted by the owner). Its stop reason number, if it had one, stays reserved. The code
+is in the history before that commit.

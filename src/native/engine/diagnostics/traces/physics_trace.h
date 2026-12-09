@@ -24,8 +24,7 @@
  *   ptrace_check()                   every tick: sites and pins unchanged, else stop 133
  *   ptrace_restore()                 at the stop: the call and the slots back
  *   ptrace_row(kind, i, final)       gate.physics_trace_row: one PHYSICS_STEP, _BODY, _CONTACT or _CHILD row
- *   ptrace_status(out, capacity)     gate.physics_trace_status (srow_done)
- * diagnostics/watches/body_watch_win.h is fed from ptrace_begin and ptrace_end. */
+ *   ptrace_status(out, capacity)     gate.physics_trace_status (srow_done) */
 
 /* Switches and status (session defaults: tools/dev/native_gate_defaults.lua; all diagnostic, off).
  *   native_gate_physics_trace                  N: step rows every tick, body and contact rows for ticks 1..N

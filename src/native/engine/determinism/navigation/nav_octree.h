@@ -30,7 +30,7 @@
  *   noct_join_export, _export_shown      session/join/join.h: the saver's capture
  *   noct_join_adopt, _adopt_shown        session/join/join.h: the joiner's admission, main thread
  *   noct_join_replay_until               set by session/join/join.h at the admission and at the handover
- *   noct_installed, noct_mode            gate.nav_octree_sites (arming nav_octree_sites.h); join.h's audit
+ *   noct_installed, noct_mode            join.h's audit
  *   noct_pop, noct_build                 called by X4 through the stubs: the builder thread's loop
  *   noct_octree, noct_existing           called by X4 through the stubs inside a build: the builder thread,
  *                                        or a join's inline build on the main thread

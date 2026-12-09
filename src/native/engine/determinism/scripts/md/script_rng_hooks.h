@@ -11,7 +11,6 @@
  *   script_rng_owned()                          every gate tick (also determinism/creation/guidance_local.h)
  *   script_rng_restore()                        at the stop: the two vtable entries back
  *   script_rng_status(out, capacity)            the SCRIPT_RNG status row
- *   script_rng_phase2_armed()                   gate.boot_rng_anchor: refuses the anchor
  *   script_rng_cue_event, script_rng_stack_event   called by X4 through the swapped vtable entries
  *   script_rng_event_run(...)                   also md/script_rng_md.h
  *   script_rng_mute_keyword, script_rng_muted   set and read by session/join/join.h */
@@ -160,9 +159,6 @@ static int script_rng_arm(int mode, unsigned mask, int rows, unsigned options) {
     if (mode == SCRIPT_RNG_KEY && (ai_seeded || interrupt_seeded || (boot_options & 140737488355328ULL))) {
         return 0;
     }
-    if ((mask & SCRIPT_RNG_BOOT) && boot_rng_anchor_armed) {
-        return 0;
-    }
     if (!script_rng_pinned(mask)) {
         return 0;
     }
@@ -201,9 +197,6 @@ refuse:
     return 0;
 }
 #endif
-static int script_rng_phase2_armed(void) {
-    return script_rng_armed && (script_rng_mask & SCRIPT_RNG_BOOT);
-}
 /* Open scopes still restore their own words; the ExecState_Run entry is
  * restored with the interrupt hooks (npc_exec_restore). */
 static void script_rng_restore(void) {

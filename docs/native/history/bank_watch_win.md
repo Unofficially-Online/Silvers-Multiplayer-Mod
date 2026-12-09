@@ -31,3 +31,9 @@ buffer index.
 No later commit records what the watch found. Native Linux work was given up on 4 Dec 2026, and nothing has armed
 the watch since: beyond the probe's arming code and the defaults entry, no tool, run recipe or doc names
 `native_gate_bank_watch`.
+
+## Removed (8 Dec 2026)
+
+The module, its Lua methods, switches, tests and tools were removed with the cut of code no game reaches (group 1
+of the 8 Dec cut proposal, accepted by the owner). Its stop reason number, if it had one, stays reserved. The code
+is in the history before that commit.

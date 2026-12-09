@@ -2691,23 +2691,8 @@ local function drain_constraints()
  assert(gate.constraint_clear()==1,'constraint trace clear refused')
 end
 -- The Steering flight integration's calls (native_gate_fit_rows = {first,last}, both gates): FIT_ROW lines as they come.
-local fit_cursor,bank_watch_cursor=0,0
-local body_watch_cursor=0
+local fit_cursor=0
 local function drain_fit_rows()
- if cfg.native_gate_body_watch then -- hardware write watches on one physics body's position (Windows gate)
-  for _=1,1024 do
-   local row=gate.body_watch_row(body_watch_cursor)
-   if not row then break end
-   log('BODY_WATCH_ROW '..row);body_watch_cursor=body_watch_cursor+1
-  end
- end
- if cfg.native_gate_bank_watch then -- hardware write watches on a ship's pathing banks (Windows gate)
-  for _=1,4096 do
-   local row=gate.bank_watch_row(bank_watch_cursor)
-   if not row then break end
-   log('BANK_WATCH_ROW '..row);bank_watch_cursor=bank_watch_cursor+1
-  end
- end
  if not cfg.native_gate_fit_rows then return end
  for _=1,8192 do
   local row=gate.fit_row(fit_cursor)
@@ -2781,10 +2766,8 @@ if cfg.native_gate_join and cfg.native_gate_join_pctl and X4LAN_JOIN_CORE then
  X4LAN_JOIN_CORE.provide('join_pctl',function() return gate.join_pctl_state() or '-' end,function(text) end)
 end
 local probe_last_us -- previous frame() wall time, native_gate_frame_timing only
-local camera_perturb=false -- this client perturbs its camera (native_gate_camera_perturb)
-local camera_offset -- {x,y,z} when this client moves its camera (native_gate_camera_offset); {follow=slot} for native_gate_camera_anchor
 local nav_cadence_cursor=0
-local row_cursors={solver_init=0,coverage=0,step_trace=0,fp_redirect=0,fp_attack=0,view=0,policy=0,highway=0,command_order=0,actor_rng=0,draw_watch=0,draw_watch_stray=0,warp_rng=0,transition=0,tempzone=0,gravidar_post=0,physics={[0]=0,0,0,0},body_order=0,shape_order=0,character_play=0,anim_load=0,present_rng=0,nav_octree=0,nav_octree_lookup=0,nav_mesh=0,nav_mesh_req=0,nav_mesh_geom=0,anim_hold=0,anim_served=0,vplayer_map=0,vplayer_spike='',event_rng=0,build_rng=0,economy_load_rng=0,ui_cargo=0,supply=0,ui_lazy=0,supply_wants=0,loadout_order=0,order_canon=0,address_order=0,pick_order=0,macro_arena=0,path_transforms=0,body_pose=0,render_display=0,ui_exports=0,runtime_ids=0} -- one upvalue: frame() is at LuaJIT's limit of 60
+local row_cursors={solver_init=0,coverage=0,step_trace=0,fp_redirect=0,fp_attack=0,view=0,policy=0,highway=0,command_order=0,actor_rng=0,warp_rng=0,transition=0,tempzone=0,gravidar_post=0,physics={[0]=0,0,0,0},shape_order=0,character_play=0,present_rng=0,nav_octree=0,nav_octree_lookup=0,nav_mesh=0,nav_mesh_req=0,nav_mesh_geom=0,anim_hold=0,anim_served=0,vplayer_map=0,vplayer_spike='',event_rng=0,build_rng=0,economy_load_rng=0,supply=0,ui_lazy=0,supply_wants=0,loadout_order=0,order_canon=0,address_order=0,pick_order=0,macro_arena=0,path_transforms=0,body_pose=0,render_display=0,ui_exports=0,runtime_ids=0} -- one upvalue: frame() is at LuaJIT's limit of 60
 row_cursors.navmesh_post = 0
 row_cursors.render_foot = 0
 row_cursors.drain_navmesh_post = function(can_resolve)
@@ -2841,16 +2824,6 @@ local world_safe_position_rows
 local world_position_rows
 local world_position_rng_rows
 local world_find_rows=0
-local job_rng_cursor=0
-local function drain_job_rng()
- if not cfg.native_gate_job_rng then return end
- local emitted=0
- while emitted<4096 do
-  local row=gate.job_rng_row(job_rng_cursor)
-  if not row then break end
-  log('JOB_RNG '..row);job_rng_cursor=job_rng_cursor+1;emitted=emitted+1
- end
-end
 -- Event census rows: one bounded C row per log line, absolute cursor.
 local event_row_cursor=0
 local function drain_event_rows(limit)
@@ -2866,13 +2839,13 @@ end
 -- Gravidar watch rows (header per keyed apply of a watched unit, then its nonempty sets),
 -- speech lines routed to the game-clock deadline (native_gate_speech_game_time),
 -- effect deferral rows (native_gate_effect_rows), Jolt step/body/contact rows
--- (native_gate_physics_trace), physics body order rows (native_gate_body_order),
+-- (native_gate_physics_trace),
 -- moved compound children (native_gate_shape_order), body animation starts (native_gate_character_play), finished nav octree builds
 -- (native_gate_nav_octree) and per-ship motion, AI move order and flight model
 -- target rows (native_gate_motion_watch and native_gate_motion_watch_orders).
 -- final (at stop) also takes body, contact and order rows of the current tick.
 local gravidar_watch_cursor,speech_time_cursor,effect_row_cursor,motion_watch_cursor=0,0,0,0
-local motion_cursors={order=0,target=0,event=0,refresh=0,door=0,spline=0,wreck=0,wreck_write=0} -- one upvalue for the order-row kinds, door, spline request and wreck rows
+local motion_cursors={order=0,target=0,event=0,refresh=0,door=0,spline=0} -- one upvalue for the order-row kinds, door and spline request rows
 local physics_row_names={[0]='PHYSICS_STEP ','PHYSICS_BODY ','PHYSICS_CONTACT ','PHYSICS_CHILD '}
 local function drain_gravidar_watch(final)
  local f=final and 1 or 0
@@ -2883,13 +2856,6 @@ local function drain_gravidar_watch(final)
     if not row then break end
     log(physics_row_names[kind]..row);row_cursors.physics[kind]=row_cursors.physics[kind]+1
    end
-  end
- end
- if cfg.native_gate_body_order then
-  for _=1,70000 do
-   local row=gate.body_order_row(row_cursors.body_order,f)
-   if not row then break end
-   log('BODY_ORDER_ROW '..row);row_cursors.body_order=row_cursors.body_order+1
   end
  end
  if cfg.native_gate_shape_order then
@@ -2911,13 +2877,6 @@ local function drain_gravidar_watch(final)
    local row=gate.present_rng_row(row_cursors.present_rng)
    if not row then break end
    ticklog.present_rng(row);row_cursors.present_rng=row_cursors.present_rng+1
-  end
- end
- if cfg.native_gate_anim_load then -- animation sets made in play, their first read and the read that loaded them: written at once
-  for _=1,8192 do
-   local row=gate.anim_load_row(row_cursors.anim_load)
-   if not row then break end
-   ticklog.write('ANIM_LOAD_ROW '..row);row_cursors.anim_load=row_cursors.anim_load+1
   end
  end
  if cfg.native_gate_nav_octree then
@@ -3070,13 +3029,6 @@ local function drain_gravidar_watch(final)
    log('SUPPLY_POST_ROW '..row);row_cursors.supply=row_cursors.supply+1
   end
  end
- if cfg.native_gate_ui_cargo then -- UI cargo/production queries in admitted frames (native_gate_ui_cargo)
-  for _=1,16384 do
-   local row=gate.ui_cargo_row(row_cursors.ui_cargo)
-   if not row then break end
-   log('UI_CARGO_ROW '..row);row_cursors.ui_cargo=row_cursors.ui_cargo+1
-  end
- end
  -- native_gate_event_rng_play_rows = true writes them in play mode too (long soaks without world pages).
  if cfg.native_gate_event_rng and (not cfg.native_gate_play_mode or cfg.native_gate_event_rng_play_rows) then -- due-event deliveries whose listeners drew (native_gate_event_rng)
   for _=1,16384 do
@@ -3133,15 +3085,6 @@ local function drain_gravidar_watch(final)
     local row=gate.motion_watch_spline_row(motion_cursors.spline)
     if not row then break end
     ticklog.write('MOTION_SPLINE '..row);motion_cursors.spline=motion_cursors.spline+1
-   end
-  end
-  if cfg.native_gate_wreck_watch then -- watched ships' wreck controllers and their writes (rare): written at once
-   for _,kind in ipairs({{'wreck','WRECK ',gate.wreck_watch_row},{'wreck_write','WRECK_WRITE ',gate.wreck_watch_write_row}}) do
-    for _=1,4096 do
-     local row=kind[3](motion_cursors[kind[1]])
-     if not row then break end
-     ticklog.write(kind[2]..row);motion_cursors[kind[1]]=motion_cursors[kind[1]]+1
-    end
    end
   end
  end
@@ -3492,7 +3435,6 @@ end
 -- applied-request receipt of this tick's pathing pass for the state hash.
 local pilot_proposal
 local pilot_records -- this tick's admitted pilot section of every slot (wire source)
-local pilot_camera_follow,pilot_camera_stage=false,nil -- this client follows its own slot ship (presentation only)
 -- predict: presentation prediction on this client ('observe' or 'present'), raw: its RAW rows;
 -- hits: hit claims armed (blobs are input containers, gate.input_split/input_mux); fire:
 -- pilot firing mode; stock: 'capture' | 'replay' (stock piloting), the stock slots (set), its
@@ -6949,14 +6891,6 @@ local function pilot_frame(s,tick)
   local diff=gate.pilot_present_diff()
   if diff then log('PILOT_PRESENT_DIFF tick='..tick..' '..diff) end
  end
- -- Camera follow: presentation only, never part of the declared state. Logged
- -- when its stage changes and every 600 ticks.
- local window=cfg.native_gate_pilot_window or {30,600}
- if pilot_camera_follow and tick>=window[1] and tick<=window[2] then
-  local stage=gate.pilot_camera(tick)
-  if stage~=pilot_camera_stage or ticklog.due(tick,600) then log('PILOT_CAMERA tick='..tick..' '..tostring(gate.pilot_camera_status())) end
-  pilot_camera_stage=stage
- end
  local receipt=assert(gate.pilot_inputs_frame(),'pilot receipt unavailable')
  -- Stock piloting: this tick's replayed record, flight state and settings fingerprint (every client).
  if pilot_view.stock then receipt=receipt..'|'..assert(gate.pilot_stock_frame(),'pilot stock receipt unavailable') end
@@ -6972,7 +6906,6 @@ local function pilot_frame(s,tick)
   if cfg.native_gate_hud_weapons and gate.hud_weapons_status and ticklog.due(tick,600) then ticklog.status('HUD_WEAPONS_STATUS',tick,gate.hud_weapons_status) end
   if cfg.native_gate_pilot_bomb and gate.pilot_bomb_status and ticklog.due(tick,600) then ticklog.status('PILOT_BOMB_STATUS',tick,gate.pilot_bomb_status) end
   if cfg.native_gate_anim_clock and gate.anim_clock_status and ticklog.due(tick,600) then ticklog.status('ANIM_CLOCK',tick,gate.anim_clock_status) end
-  if cfg.native_gate_anim_load and gate.anim_load_status and ticklog.due(tick,600) then ticklog.status('ANIM_LOAD',tick,gate.anim_load_status) end
   if cfg.native_gate_present_rng and gate.present_rng_status and ticklog.due(tick,600) then ticklog.status('PRESENT_RNG',tick,gate.present_rng_status) end
   -- Runs without people (native_gate_pilot_aim_script = {{from,to,x,y,z,fire,mode},...}): this client's own record carries
   -- an aim between the two ticks, with the trigger when fire: a manual aim at that point of its ship's frame (x mirrored
@@ -8526,11 +8459,6 @@ local function frame()
     'decimal refused '..tostring(gate.decimal_status and gate.decimal_status()))
    log('DECIMAL_ARMED '..tostring(gate.decimal_status()))
   end
-  if cfg.native_gate_boot_rng_anchor then
-   assert(snapshot and type(cfg.native_gate_boot_rng_anchor)=='string' and cfg.native_gate_boot_rng_anchor:match('^[0-9a-f]+$') and
-    #cfg.native_gate_boot_rng_anchor==16 and gate.boot_rng_anchor and gate.boot_rng_anchor(cfg.native_gate_boot_rng_anchor,cfg.native_gate_boot_rng_anchor_mask or 7)==1,'boot RNG anchor refused')
-   log('BOOT_RNG_ANCHOR_ARMED seed='..cfg.native_gate_boot_rng_anchor)
-  end
   -- Bit 1 stamps every batched NavigationController once per frame after the
   -- serial pathing join; bit 2 lifts the pathing QPC budget. Default off.
   if cfg.native_gate_path_determinism then
@@ -8941,20 +8869,6 @@ local function frame()
   -- fixture ship as the velocity solve's sort leaves it (normal, masses, each point's three axis parts, the warm-start
   -- lambdas) with the lambdas the solve stored in the contact cache. Through the island order's stub (installed here
   -- when the island order is off: Jolt's own keys then). Diagnostic, default off.
-  -- native_gate_body_watch = {'<saved ID>', which, first, last}: hardware write watches on that owner's physics body
-  -- (record which: 0 +0x260, 1 +0x268, 2 another) from tick first's step to tick last's; needs the physics trace.
-  if cfg.native_gate_body_watch then
-   local w=cfg.native_gate_body_watch
-   assert(type(w)=='table' and #w==4 and cfg.native_gate_physics_trace and gate.body_watch and gate.body_watch_row and
-    gate.body_watch(w[1],w[2],w[3],w[4])==1,'body watch refused '..tostring(gate.body_watch_status and gate.body_watch_status()))
-   log('BODY_WATCH_CONFIGURED '..tostring(gate.body_watch_status()))
-  end
-  if cfg.native_gate_bank_watch then
-   local w=cfg.native_gate_bank_watch
-   assert(type(w)=='table' and #w==3 and gate.bank_watch and gate.bank_watch_row and gate.bank_watch(w[1],w[2],w[3])==1,
-    'bank watch refused '..tostring(gate.bank_watch_status and gate.bank_watch_status()))
-   log('BANK_WATCH_CONFIGURED '..tostring(gate.bank_watch_status()))
-  end
   if cfg.native_gate_fit_rows then
    local w=cfg.native_gate_fit_rows
    assert(type(w)=='table' and #w==2 and gate.fit_rows and gate.fit_row and gate.fit_status and gate.fit_rows(w[1],w[2])==1,
@@ -9521,17 +9435,8 @@ local function frame()
      gate.motion_watch_orders()==1,'motion watch orders refused')
     log('MOTION_ORDERS_ARMED')
    end
-   -- Wreck rows (diagnostic, diagnostics/watches/wreck_watch.h): each frame the LinearDecelerationController of a watched
-   -- ship (its start pose and time, velocities, duration) and its physics record, and every write to it
-   -- (velocity, physics write-back, force, rebase, transform, a new controller) with the caller chain.
-   if cfg.native_gate_wreck_watch then
-    assert(cfg.native_gate_wreck_watch==true and gate.wreck_watch and gate.wreck_watch_frame and gate.wreck_watch_row and gate.wreck_watch_write_row and
-     gate.wreck_watch_status and gate.wreck_watch()==1,'wreck watch refused '..tostring(gate.wreck_watch_status and gate.wreck_watch_status()))
-    log('WRECK_WATCH_ARMED')
-   end
   end
   assert(not cfg.native_gate_motion_watch_orders or cfg.native_gate_motion_watch,'motion watch orders need native_gate_motion_watch')
-  assert(not cfg.native_gate_wreck_watch or cfg.native_gate_motion_watch,'wreck watch needs native_gate_motion_watch')
   assert(cfg.native_gate_rng_rows==nil or cfg.native_gate_rng_rows==true,'native_gate_rng_rows must be true')
   assert(not (cfg.native_gate_motion_watch_zones or cfg.native_gate_motion_watch_digest or cfg.native_gate_motion_watch_doors or
    cfg.native_gate_motion_watch_splines) or cfg.native_gate_motion_watch,
@@ -9715,14 +9620,6 @@ local function frame()
     log('ANIM_CLOCK_REST_ARMED')
    end
   end
-  -- An animated part's animation file is loaded before the simulation reads it, on every client: a set made in play is made
-  -- with its file, a set read in play is loaded before the read (presentation/render/anim_load.h; 'observe': rows only). Before the load.
-  if cfg.native_gate_anim_load then
-   local mode=cfg.native_gate_anim_load
-   assert((mode=='sync' or mode=='observe') and gate.anim_load and gate.anim_load_status and gate.anim_load_row and gate.anim_load(mode)==1,
-    'anim load refused '..tostring(gate.anim_load_status and gate.anim_load_status()))
-   log('ANIM_LOAD_ARMED mode='..mode)
-  end
   -- A client's own effects (SpawnEffect) and its player's combat check draw from a private word, never from the simulation's:
   -- inside a keyed ship scope one client's effect or combat pick moved every later draw of that scope (determinism/random/present_rng.h).
   if cfg.native_gate_present_rng then
@@ -9738,15 +9635,6 @@ local function frame()
     gate.build_rng_status and gate.build_rng()==1,
     'build rng refused '..tostring(gate.build_rng_status and gate.build_rng_status()))
    log('BUILD_RNG_ARMED')
-  end
-  -- The UI's cargo/production queries (GetCargo, GetStorageData, ...) no longer bring the
-  -- container up to date in admitted frames ('block'), or are only counted ('observe').
-  -- Needs the world identities (row keys). Default off.
-  if cfg.native_gate_ui_cargo then
-   local mode=cfg.native_gate_ui_cargo
-   assert((mode=='block' or mode=='observe') and cfg.native_gate_world_identities and gate.ui_cargo and gate.ui_cargo_status and
-    gate.ui_cargo_row and gate.ui_cargo(mode)==1,'ui cargo refused '..tostring(gate.ui_cargo_status and gate.ui_cargo_status()))
-   log('UI_CARGO_ARMED mode='..mode)
   end
   -- Diagnostic: one SUPPLY_POST_ROW per SupplyWaresAddedEvent a station posts in an admitted
   -- frame (key, due, thread, eight return addresses). Needs the world identities. Default off.
@@ -9840,80 +9728,6 @@ local function frame()
     gate.region_camera_frame and gate.region_camera_status and gate.region_camera('effect_rows')==1,
     'effect rows refused '..tostring(gate.region_camera_status and gate.region_camera_status()))
    log('EFFECT_ROWS_ARMED')
-  end
-  -- Parity-leak harness: on the named client only (1/2 or 'p1'/'p2'), change
-  -- the player camera's field of view every admitted tick. Presentation only:
-  -- no command, event, ID, RNG draw or option write. Default off.
-  if cfg.native_gate_camera_perturb then
-   local target=cfg.native_gate_camera_perturb
-   if type(target)=='string' then target=tonumber(target:match('^p([12])$')) end
-   assert((target==1 or target==2) and gate.camera_perturb and gate.camera_perturb_status,'camera perturbation refused')
-   camera_perturb=target==tonumber(cfg.slot:sub(2))
-   log('CAMERA_PERTURB_ARMED slot=p'..target..' local='..tostring(camera_perturb))
-  end
-  -- Camera A/B harness: on the named client only, move the player camera by
-  -- (x, y, z) metres in its anchor's frame through the camera's local position
-  -- (no view API, no event or component); every admitted tick it pauses the
-  -- camera's control update (look input and smoothing; the camera still follows
-  -- its anchor) so the value is held, and fails closed if anything else
-  -- rewrites it. Default off.
-  if cfg.native_gate_camera_offset then
-   local o=cfg.native_gate_camera_offset
-   local target=type(o)=='table' and o.client
-   if type(target)=='string' then target=tonumber(target:match('^p([12])$')) end
-   local finite=function(v) return type(v)=='number' and v==v and v>-1e7 and v<1e7 end
-   assert(type(o)=='table' and (target==1 or target==2) and finite(o.x or 0) and finite(o.y or 0) and finite(o.z or 0) and
-    ((o.x or 0)~=0 or (o.y or 0)~=0 or (o.z or 0)~=0) and gate.camera_offset and gate.camera_offset_status,'camera offset refused')
-   if target==tonumber(cfg.slot:sub(2)) then camera_offset={o.x or 0,o.y or 0,o.z or 0} end
-   log('CAMERA_OFFSET_ARMED slot=p'..target..' local='..tostring(camera_offset~=nil)..' offset='..(o.x or 0)..','..(o.y or 0)..','..(o.z or 0))
-  end
-  -- Presentation harness: on one client the player camera follows another pilot slot's
-  -- latched ship (its anchor pair), the control update paused as for the offset, from a chase
-  -- view (back/up metres in the ship's frame, default 40/10; 0/0 keeps the camera's own offset).
-  -- 'own' (or {own=true, back=, up=}) is the play binding: every client whose pilot slot is not 1
-  -- follows its own slot's ship (slot 1's ship is the player object; its client keeps the native
-  -- camera). Needs view points; excludes native_gate_camera_offset and native_gate_pilot_camera_follow
-  -- (the stock target view, which also writes the anchor). Default off.
-  if cfg.native_gate_camera_anchor then
-   local o=cfg.native_gate_camera_anchor
-   local own=o=='own' or (type(o)=='table' and o.own==true)
-   local mine=tonumber(tostring(cfg.slot or ''):match('^p(%d)$'))
-   local target,slot=mine,mine
-   if not own then
-    target=type(o)=='table' and o.client;slot=type(o)=='table' and o.slot
-    if type(target)=='string' then target=tonumber(target:match('^p([12])$')) end
-   end
-   local back,up=type(o)=='table' and o.back or 40,type(o)=='table' and o.up or 10
-   assert((own and mine and mine>=1 and mine<=PILOT_SLOTS_MAX or type(o)=='table' and (target==1 or target==2) and (slot==1 or slot==2)) and
-    not cfg.native_gate_camera_offset and
-    not cfg.native_gate_pilot_camera_follow and type(back)=='number' and type(up)=='number' and back==back and up==up and
-    math.abs(back)<=5000 and math.abs(up)<=5000 and
-    cfg.native_gate_view_points and gate.camera_anchor and gate.camera_anchor_status,'camera anchor refused')
-   -- Orbit key map (free look): true = Ctrl+J/L yaw, Ctrl+I/K pitch, Ctrl+U/O zoom in/out, Ctrl+P reset
-   -- (unbound in X4's default maps); 'numpad' = 4/6/8/2, +/-, 5 (shared with X4's camera keys);
-   -- a table names keys: {modifier='CONTROL'|'SHIFT'|'NONE', yaw_left='J', ..., reset='P'}.
-   local spec=type(o)=='table' and o.orbit or nil
-   local orbit=(spec==true or spec=='numpad' or type(spec)=='table') and 1 or 0
-   local vk={CONTROL=0x11,SHIFT=0x10,NONE=0,UP=0x26,DOWN=0x28,LEFT=0x25,RIGHT=0x27,PRIOR=0x21,NEXT=0x22,HOME=0x24,END=0x23,
-             INSERT=0x2d,DELETE=0x2e,ADD=0x6b,SUBTRACT=0x6d,MULTIPLY=0x6a,DIVIDE=0x6f,DECIMAL=0x6e}
-   for i=0,9 do vk['NUMPAD'..i]=0x60+i;vk[tostring(i)]=0x30+i end
-   for i=1,12 do vk['F'..i]=0x6f+i end
-   for c=65,90 do vk[string.char(c)]=c end
-   local names={'modifier','yaw_left','yaw_right','pitch_up','pitch_down','zoom_in','zoom_out','reset'}
-   local map={modifier='CONTROL',yaw_left='J',yaw_right='L',pitch_up='I',pitch_down='K',zoom_in='U',zoom_out='O',reset='P'}
-   if spec=='numpad' then map={modifier='NONE',yaw_left='NUMPAD4',yaw_right='NUMPAD6',pitch_up='NUMPAD8',pitch_down='NUMPAD2',
-                               zoom_in='ADD',zoom_out='SUBTRACT',reset='NUMPAD5'} end
-   if type(spec)=='table' then for _,k in ipairs(names) do if spec[k]~=nil then map[k]=spec[k] end end end
-   local keys,known={},spec==nil or spec==false or orbit==1
-   for i,k in ipairs(names) do keys[i]=type(map[k])=='string' and vk[map[k]:upper()] or -1;known=known and (orbit==0 or keys[i]>=0) end
-   assert(known and (orbit==0 or keys[1]==0 or keys[1]==0x10 or keys[1]==0x11),'camera anchor refused')
-   if target==mine and (not own or slot>=2) then
-    camera_offset={follow=slot,back=back,up=up,orbit=orbit}
-    if orbit==1 then assert(gate.camera_anchor_keys and gate.camera_anchor_keys(unpack(keys))==1,'camera anchor keys refused') end
-   end
-   local named={};if orbit==1 then for i,k in ipairs(names) do named[i]=k..'='..map[k] end end
-   log('CAMERA_ANCHOR_ARMED client='..(own and 'own' or 'p'..target)..' local='..tostring(camera_offset~=nil)..' slot='..slot..' chase='..back..','..up..' orbit='..orbit..
-       (orbit==1 and ' keys='..table.concat(named,',') or ''))
   end
   if cfg.native_gate_gravidar_key_all then
    assert(snapshot and cfg.native_gate_radar_serial and cfg.native_gate_world_identities and gate.gravidar_key and gate.gravidar_key()==1,'Gravidar unit keying refused')
@@ -10095,11 +9909,6 @@ local function frame()
   else
    assert(cfg.native_gate_gravidar_load_pass==nil and cfg.native_gate_gravidar_sector_order==nil,'AI schedule refused: Gravidar load pass/sector order need native_gate_ai_schedule')
   end
-  if cfg.native_gate_job_rng then
-   assert(snapshot and (cfg.native_gate_job_rng=='observe' or cfg.native_gate_job_rng=='key') and
-    gate.job_rng and gate.job_rng(cfg.native_gate_job_rng)==1,'job RNG hook refused')
-   log('JOB_RNG_ARMED mode='..cfg.native_gate_job_rng)
-  end
   -- Delivers each due-event batch in (time, saved ID) source order instead of
   -- heap-address order. Needs the saved identities; default off.
   if cfg.native_gate_event_order then
@@ -10202,18 +10011,6 @@ local function frame()
     gate.physics_trace_from and gate.physics_trace_from(from)==1,
     'physics trace from refused '..tostring(gate.physics_trace_status and gate.physics_trace_status()))
    log('PHYSICS_TRACE_FROM_ARMED from='..from)
-  end
-  -- Physics bodies of the frame's queued objects (attention/parent changes)
-  -- created in portable order: 'sort' runs each object's drop and creation by
-  -- saved ID, created ID, then this frame's creation order instead of heap
-  -- address order (so BodyIDs agree); 'observe' records the rows only. Needs
-  -- world, created and portable created identities. Default off.
-  if cfg.native_gate_body_order then
-   local mode=cfg.native_gate_body_order
-   assert(snapshot and (mode=='sort' or mode=='observe') and cfg.native_gate_world_identities and cfg.native_gate_created_identities and
-    cfg.native_gate_portable_created and gate.body_order and gate.body_order_status and gate.body_order_row and gate.body_order(mode)==1,
-    'body order refused '..tostring(gate.body_order_status and gate.body_order_status()))
-   log('BODY_ORDER_ARMED mode='..mode)
   end
   -- A ship part whose collision file finishes loading after the ship was built
   -- gets its real child shape appended at the end of the compound; true keeps
@@ -10319,17 +10116,6 @@ local function frame()
     log('NAV_MESH_WATCH_ARMED')
    end
   end
-  -- Read-only: every nav octree invalidation through the module's stubs
-  -- counted by (phase menu/load/run, site, return address, object class,
-  -- thread; menu rows may differ between clients, load and run rows not);
-  -- NAV_OCTREE_SITE rows at the first admitted tick and at the stop,
-  -- NAV_OCTREE_SITES per tick. Needs native_gate_nav_octree 'deadline' or
-  -- 'agreed'. Default off.
-  if cfg.native_gate_nav_octree_sites then
-   assert(cfg.native_gate_nav_octree_sites==true and (cfg.native_gate_nav_octree=='deadline' or cfg.native_gate_nav_octree=='agreed') and
-    gate.nav_octree_sites and gate.nav_octree_sites_status and gate.nav_octree_site_row and gate.nav_octree_sites()==1,'nav octree sites refused')
-   log('NAV_OCTREE_SITES_ARMED')
-  end
   -- Every ship with a portable identity (saved; created with portable created
   -- keys) gets its own RNG stream in Ship Move (sim thread) and the pathing
   -- Agent update (JobThreads), like the fixture actors; fixtures are unchanged.
@@ -10350,29 +10136,8 @@ local function frame()
     assert(cfg.native_gate_actor_rng_rows==true and gate.actor_rng_rows and gate.actor_rng_rows()==1,'actor RNG rows refused')
     log('ACTOR_RNG_ROWS_ARMED')
    end
-   -- Who writes a watched ship's word inside its ship scope: a hardware write
-   -- breakpoint while the scope is open; one DRAW_WATCH_ROW per store (rip,
-   -- six callers, value). Up to four saved IDs. Default off.
-   if cfg.native_gate_draw_watch then
-    local list=cfg.native_gate_draw_watch
-    assert(type(list)=='table' and #list>=1 and #list<=4 and gate.draw_watch_add and gate.draw_watch and gate.draw_watch_status and
-     gate.draw_watch_row and gate.draw_watch_stray,'draw watch refused')
-    for _,id in ipairs(list) do
-     assert(type(id)=='string' and #id==16 and id:match('^[0-9a-f]+$') and gate.draw_watch_add(id)==1,'draw watch refused '..tostring(id))
-    end
-    assert(gate.draw_watch()==1,'draw watch refused '..tostring(gate.draw_watch_status()))
-    log('DRAW_WATCH_ARMED ids='..#list)
-   end
   end
   assert(not cfg.native_gate_actor_rng_rows or cfg.native_gate_actor_rng_all,'actor RNG rows need native_gate_actor_rng_all')
-  assert(not cfg.native_gate_draw_watch or cfg.native_gate_actor_rng_all,'draw watch needs native_gate_actor_rng_all')
-  -- Who draws from the frame's own word: a hardware write breakpoint from the frame's
-  -- seed to this probe's update, a DRAW_WATCH_ROW per frame-level draw. Diagnostic, default off.
-  if cfg.native_gate_draw_watch_frame then
-   assert(cfg.native_gate_draw_watch_frame==true and cfg.native_gate_seed_rng and not cfg.native_gate_draw_watch and gate.draw_watch_frame and gate.draw_watch_frame_end and
-    gate.draw_watch_status and gate.draw_watch_row and gate.draw_watch_stray and gate.draw_watch_frame()==1,'draw watch frame refused')
-   log('DRAW_WATCH_FRAME_ARMED')
-  end
   -- Per-script RNG streams on the sim thread: mask 1 AI scripts, 2 MD cues,
   -- 4 also boot phase 2. Rides on the interrupt/nested hooks and saved IDs.
   -- Options, default off: native_gate_script_rng_natural=true also exports a
@@ -10393,7 +10158,6 @@ local function frame()
     (natural==nil or (natural==true and cfg.native_gate_script_rng_rows==true)) and
     (trace==nil or (trace==true and cfg.native_gate_script_rng_rows==true)) and
     (unmapped==nil or (unmapped=='key' and mask%2==1)) and
-    not (mask>=4 and cfg.native_gate_boot_rng_anchor) and
     not (mode=='key' and (cfg.native_gate_ai_rng or cfg.native_gate_interrupt_rng or cfg.native_gate_npc_rng)) and
     gate.script_rng and gate.script_rng(mode,mask,cfg.native_gate_script_rng_rows and 1 or 0,options)==1,'script RNG hook refused')
    log('SCRIPT_RNG_ARMED mode='..mode..' mask='..mask..' options='..options)
@@ -10687,7 +10451,6 @@ local function frame()
    if cfg.native_gate_pilot_present~=nil then
     assert(cfg.native_gate_pilot_present==true or cfg.native_gate_pilot_present=='camera','pilot present refused: native_gate_pilot_present must be true or camera')
     assert(cfg.native_gate_pilot_stock==true and cfg.native_gate_pilot_stock_slots~=nil,'pilot present refused: needs stock slots')
-    assert(not own(cfg.native_gate_pilot_camera_follow) and not cfg.native_gate_camera_anchor,'pilot present refused: excludes camera follow and anchor')
     assert(gate.pilot_present,'pilot present refused: gate without pilot_present')
     -- A walking slot shows no controlled ship on its own client: no cockpit HUD, no radar (players/slots/pilot_present.h).
     if cfg.native_gate_pilot_present_walk_hud~=nil and cfg.native_gate_pilot_present_walk_hud~=false then
@@ -11083,14 +10846,6 @@ local function frame()
     for k=2,8 do named[#named+1]=k..'='..tostring(gate.mpp_first and gate.mpp_first('X4LAN_CoverP'..k,k)) end
     log('COVER_SLOTS_ARMED slot='..slot..' scripts='..table.concat(named,',')..' '..tostring(gate.cover_slots_status()))
    end
-   -- Camera follow: this client watches its own slot ship through the stock
-   -- target view unless that ship is the occupied one. Differing cameras need
-   -- the render RNG split (slot 10 draws stay off the simulation word).
-   if own(cfg.native_gate_pilot_camera_follow) then
-    assert(own(cfg.native_gate_pilot_camera_follow)==true and cfg.native_gate_render_rng_split==true and
-     gate.pilot_camera_follow and gate.pilot_camera_follow()==1,'pilot camera anchor refused')
-    pilot_camera_follow=true;log('PILOT_CAMERA_ARMED slot='..slot)
-   end
    assert(cfg.native_gate_pilot_ship_state==nil or (cfg.native_gate_pilot_ship_state==true and gate.pilot_ship),'pilot ship state refused')
    assert(cfg.native_gate_pilot_block_orders==nil or cfg.native_gate_pilot_block_orders==true,'pilot order block refused')
    -- The orders UI capture wraps the same menu entries: one owner for the order menus.
@@ -11326,7 +11081,6 @@ local function frame()
    end
   end
   if cfg.native_gate_world_identities then log('WORLD_IDENTITY_STOP calls='..s.world_identity_calls..' count='..s.world_identity_count..' late='..s.world_identity_late..' restored='..s.world_identity_restored..' failures='..s.world_identity_failures) end
-  if cfg.native_gate_boot_rng_anchor then log('BOOT_RNG_ANCHOR_STOP '..tostring(gate.boot_rng_anchor_status())) end
   if cfg.native_gate_path_determinism then log('PATH_DETERMINISM_STOP '..tostring(gate.path_determinism_status())) end
   ticklog.nav_holds_stop()
   if cfg.native_gate_virtual_players then
@@ -11403,7 +11157,6 @@ local function frame()
   if cfg.native_gate_weave_phase and gate.weave_phase_status then log('WEAVE_PHASE_STOP '..tostring(gate.weave_phase_status())) end
   if cfg.native_gate_contact_mass and gate.contact_mass_status then log('CONTACT_MASS_STOP '..tostring(gate.contact_mass_status())) end
   if cfg.native_gate_ik_wrap and gate.ik_wrap_status then log('IK_WRAP_STOP '..tostring(gate.ik_wrap_status())) end
-  if cfg.native_gate_draw_watch or cfg.native_gate_draw_watch_frame then log('DRAW_WATCH_STOP '..tostring(gate.draw_watch_status())) end
   if cfg.native_gate_attention_all then log('ATTENTION_ALL_STOP '..tostring(gate.attention_all_status())) end
   if cfg.native_gate_view_points then log('VIEW_POINTS_STOP '..tostring(gate.view_points_status())) end
   if cfg.native_gate_mass_traffic then log('MASS_TRAFFIC_STOP '..tostring(gate.mass_traffic_status())) end
@@ -11425,36 +11178,24 @@ local function frame()
   if cfg.native_gate_fp_env then log('FP_ENV_STOP '..tostring(gate.fp_env_status())) end
   if cfg.native_gate_decimal then log('DECIMAL_STOP '..tostring(gate.decimal_status())) end
   if cfg.native_gate_motion_watch then log('MOTION_WATCH_STOP '..tostring(gate.motion_watch_status())) end
-  if cfg.native_gate_wreck_watch then log('WRECK_WATCH_STOP '..tostring(gate.wreck_watch_status())) end
   if cfg.native_gate_physics_trace~=nil then log('PHYSICS_TRACE_STOP '..tostring(gate.physics_trace_status())) end
-  if cfg.native_gate_body_order then log('BODY_ORDER_STOP '..tostring(gate.body_order_status())) end
   if cfg.native_gate_shape_order then log('SHAPE_ORDER_STOP '..tostring(gate.shape_order_status())) end
   if cfg.native_gate_character_play then log('CHARACTER_PLAY_STOP '..tostring(gate.character_play_status())) end
   if cfg.native_gate_nav_octree then log('NAV_OCTREE_STOP '..tostring(gate.nav_octree_status())) end
   if cfg.native_gate_nav_mesh then log('NAV_MESH_STOP '..tostring(gate.nav_mesh_status())) end
-  if cfg.native_gate_nav_octree_sites then
-   log('NAV_OCTREE_SITES_STOP '..tostring(gate.nav_octree_sites_status()))
-   for i=0,511 do local row=gate.nav_octree_site_row(i);if not row then break end;if not row:find(' free$') then log('NAV_OCTREE_SITE at=stop '..row) end end
-  end
   if cfg.native_gate_region_camera or cfg.native_gate_region_fields or cfg.native_gate_mass_traffic_camera or cfg.native_gate_effect_camera or cfg.native_gate_effect_rows or cfg.native_gate_highway_camera or cfg.native_gate_physics_scenes or cfg.native_gate_camera_context or cfg.native_gate_shape_refresh or cfg.native_gate_mining_camera or
    cfg.native_gate_xs_camera or cfg.native_gate_camera_probe or cfg.native_gate_highway_rows or cfg.native_gate_highway_speed or cfg.native_gate_sound_rng or cfg.native_gate_traffic_views or cfg.native_gate_traffic_rows then
    log('REGION_CAMERA_STOP '..tostring(gate.region_camera_status()))
   end
-  if camera_perturb then log('CAMERA_PERTURB_STOP '..tostring(gate.camera_perturb_status())) end
-  if camera_offset then
-   if camera_offset.follow then log('CAMERA_ANCHOR_STOP '..tostring(gate.camera_anchor_status()))
-   else log('CAMERA_OFFSET_STOP '..tostring(gate.camera_offset_status())) end
-  end
   if cfg.native_gate_pilot_inputs then log('PILOT_INPUTS_STOP '..tostring(gate.pilot_inputs_status())) end
-  if pilot_camera_follow then log('PILOT_CAMERA_STOP '..tostring(gate.pilot_camera_status())) end
   if pilot_view.predict then log('PILOT_PREDICT_STOP '..tostring(gate.pilot_predict_status())) end
   if pilot_view.own_predict then log('OWN_PREDICT_STOP '..tostring(gate.own_predict_status())) end
   if pilot_view.own_throttle then log('OWN_THROTTLE_STOP '..tostring(gate.own_throttle_status())) end
   if pilot_view.hits then log('HIT_CLAIMS_STOP '..tostring(gate.hit_claims_status())) end
   if pilot_view.fire then log('PILOT_FIRE_STOP '..tostring(gate.pilot_fire_status())) end
   if cfg.native_gate_gravidar_key_all or cfg.native_gate_gravidar_time_sync then log('GRAVIDAR_KEY_STOP '..tostring(gate.gravidar_key_status())) end
-  if cfg.native_gate_gravidar_watch or cfg.native_gate_speech_game_time or cfg.native_gate_physics_trace~=nil or cfg.native_gate_body_order or
-     cfg.native_gate_shape_order or cfg.native_gate_character_play or cfg.native_gate_nav_octree or cfg.native_gate_nav_mesh or cfg.native_gate_event_rng or cfg.native_gate_build_rng or cfg.native_gate_economy_load_rng or cfg.native_gate_ui_cargo or cfg.native_gate_supply_rows or cfg.native_gate_ui_lazy or cfg.native_gate_supply_wants~=nil or cfg.native_gate_loadout_order or cfg.native_gate_order_canon or cfg.native_gate_address_order or cfg.native_gate_pick_order or cfg.native_gate_macro_arena then
+  if cfg.native_gate_gravidar_watch or cfg.native_gate_speech_game_time or cfg.native_gate_physics_trace~=nil or
+     cfg.native_gate_shape_order or cfg.native_gate_character_play or cfg.native_gate_nav_octree or cfg.native_gate_nav_mesh or cfg.native_gate_event_rng or cfg.native_gate_build_rng or cfg.native_gate_economy_load_rng or cfg.native_gate_supply_rows or cfg.native_gate_ui_lazy or cfg.native_gate_supply_wants~=nil or cfg.native_gate_loadout_order or cfg.native_gate_order_canon or cfg.native_gate_address_order or cfg.native_gate_pick_order or cfg.native_gate_macro_arena then
    drain_gravidar_watch(true)
   end
   if cfg.native_gate_gravidar_watch then log('GRAVIDAR_WATCH_STOP '..tostring(gate.gravidar_watch_status())) end
@@ -11466,7 +11207,6 @@ local function frame()
    if fallback then log('AI_SCHEDULE_FALLBACK stop=1 '..fallback) end
    log('AI_SCHEDULE_STOP '..tostring(gate.ai_schedule_status()))
   end
-  if cfg.native_gate_job_rng then drain_job_rng();log('JOB_RNG_STOP '..tostring(gate.job_rng_status())) end
   if cfg.native_gate_event_order then drain_event_rows();log('EVENT_ORDER_STOP '..tostring(gate.event_order_status())) end
   if cfg.native_gate_event_rng then log('EVENT_RNG_STOP '..tostring(gate.event_rng_status())) end
   if cfg.native_gate_build_rng then log('BUILD_RNG_STOP '..tostring(gate.build_rng_status())) end
@@ -11483,9 +11223,7 @@ local function frame()
   if cfg.native_gate_anim_clock and gate.anim_clock_def_row then -- rule 'events': the definitions it read (ANIM_CLOCK_DEF_ROW, 512 at most)
    for i=0,511 do local row=gate.anim_clock_def_row(i);if not row then break end;log('ANIM_CLOCK_DEF_ROW '..row) end
   end
-  if cfg.native_gate_anim_load and gate.anim_load_status then log('ANIM_LOAD_STOP '..tostring(gate.anim_load_status())) end
   if cfg.native_gate_present_rng and gate.present_rng_status then log('PRESENT_RNG_STOP '..tostring(gate.present_rng_status())) end
-  if cfg.native_gate_ui_cargo then log('UI_CARGO_STOP '..tostring(gate.ui_cargo_status())) end
   if cfg.native_gate_supply_rows then log('SUPPLY_ROWS_STOP '..tostring(gate.supply_rows_status())) end
   if cfg.native_gate_ui_lazy then log('UI_LAZY_STOP '..tostring(gate.ui_lazy_status())) end
   if cfg.native_gate_ui_exports then log('UI_EXPORTS_STOP '..tostring(gate.ui_exports_status())) end
@@ -11866,13 +11604,9 @@ local function frame()
  end
  if cfg.native_gate_motion_watch then assert(gate.motion_watch_frame(tick)==1,'motion watch frame failed') end
  if profile then profile.split('m_trace') end
- if cfg.native_gate_wreck_watch then assert(gate.wreck_watch_frame(tick)==1,'wreck watch frame failed') end
  if cfg.native_gate_coverage then gate.coverage_frame(tick) end
  if cfg.native_gate_physics_trace~=nil then
   ticklog.status('PHYSICS_TRACE',tick,gate.physics_trace_status,'physics trace status unavailable')
- end
- if cfg.native_gate_body_order then
-  ticklog.status('BODY_ORDER',tick,gate.body_order_status,'body order status unavailable')
  end
  if cfg.native_gate_shape_order then
   ticklog.status('SHAPE_ORDER',tick,gate.shape_order_status,'shape order status unavailable')
@@ -11884,13 +11618,6 @@ local function frame()
   ticklog.status('NAV_OCTREE',tick,gate.nav_octree_status,'nav octree status unavailable')
  end
  if cfg.native_gate_nav_mesh then ticklog.status('NAV_MESH',tick,gate.nav_mesh_status,'nav mesh status unavailable') end
- if cfg.native_gate_nav_octree_sites then
-  log('NAV_OCTREE_SITES tick='..tick..' '..assert(gate.nav_octree_sites_status(),'nav octree sites status unavailable'))
-  if not row_cursors.nav_octree_sites then -- the load phase is complete at the first admitted tick
-   row_cursors.nav_octree_sites=true
-   for i=0,511 do local row=gate.nav_octree_site_row(i);if not row then break end;if not row:find(' free$') then log('NAV_OCTREE_SITE at=first '..row) end end
-  end
- end
  if cfg.native_gate_mass_traffic then
   ticklog.status('MASS_TRAFFIC',tick,gate.mass_traffic_status,'mass traffic status unavailable')
  end
@@ -12059,16 +11786,6 @@ local function frame()
  if cfg.native_gate_gravidar_overlap~=nil or cfg.native_gate_gravidar_overlap_test~=nil then
   ticklog.overlap_rows(tick)
  end
- if cfg.native_gate_thread_rng_census then
-  -- Native log lines are cut near 8 KiB: header plus rows in chunks of 40 threads.
-  local census=assert(gate.thread_rng(),'thread RNG census unavailable')
-  local head,rows=assert(census:match('^(.-) rows=(.*)$'))
-  local chunk,part,parts={},0,{}
-  for row in rows:gmatch('[^,]+') do chunk[#chunk+1]=row;if #chunk==40 then parts[#parts+1]=table.concat(chunk,',');chunk={} end end
-  if #chunk>0 then parts[#parts+1]=table.concat(chunk,',') end
-  log('THREAD_RNG tick='..tick..' '..head..' parts='..#parts)
-  for i,rows in ipairs(parts) do log('THREAD_RNG_PART tick='..tick..' part='..i..' rows='..rows) end
- end
  if cfg.native_gate_path_determinism then ticklog.status('PATH_DETERMINISM',tick,gate.path_determinism_status,'path determinism status unavailable') end
  ticklog.nav_holds(tick)
  if profile then profile.split('m_body') end
@@ -12201,17 +11918,6 @@ local function frame()
   if cfg.native_gate_nav_player then ticklog.status('NAV_PLAYER',tick,gate.nav_player_status,'nav player status unavailable') end
  end
  -- Applied here, in slot 6, so this tick's render (slot 10) already uses it.
- if camera_offset and camera_offset.follow then
-  assert(gate.camera_anchor(tick,camera_offset.follow,camera_offset.back,camera_offset.up,camera_offset.orbit)==1,'camera anchor failed '..tostring(gate.camera_anchor_status()))
-  ticklog.status('CAMERA_ANCHOR',tick,gate.camera_anchor_status,'camera anchor status unavailable')
- elseif camera_offset then
-  assert(gate.camera_offset(tick,camera_offset[1],camera_offset[2],camera_offset[3])==1,'camera offset failed '..tostring(gate.camera_offset_status()))
-  ticklog.status('CAMERA_OFFSET',tick,gate.camera_offset_status,'camera offset status unavailable')
- end
- if camera_perturb then
-  assert(gate.camera_perturb(tick)==1,'camera perturbation failed '..tostring(gate.camera_perturb_status()))
-  ticklog.status('CAMERA_PERTURB',tick,gate.camera_perturb_status,'camera perturbation status unavailable')
- end
  if cfg.native_gate_gravidar_key_all or cfg.native_gate_gravidar_time_sync then ticklog.status('GRAVIDAR_KEY',tick,gate.gravidar_key_status) end
  if cfg.native_gate_fork_save then ticklog.fork_save(tick) end
  if profile then profile.split('m_speech') end
@@ -12225,10 +11931,8 @@ local function frame()
   if fallback and fallback~=ai_schedule_fallback then log('AI_SCHEDULE_FALLBACK tick='..tick..' '..fallback) end
   ai_schedule_fallback=fallback
  end
- if cfg.native_gate_job_rng then ticklog.status('JOB_RNG_STATUS',tick,gate.job_rng_status);drain_job_rng() end
  if cfg.native_gate_event_order then ticklog.status('EVENT_ORDER',tick,gate.event_order_status,'event order status unavailable');drain_event_rows(16384) end
  if cfg.native_gate_event_rng then ticklog.status('EVENT_RNG',tick,gate.event_rng_status,'event RNG status unavailable') end
- if cfg.native_gate_ui_cargo then ticklog.status('UI_CARGO',tick,gate.ui_cargo_status,'UI cargo status unavailable') end
  if cfg.native_gate_ui_lazy then ticklog.status('UI_LAZY',tick,gate.ui_lazy_status,'UI lazy status unavailable') end
  if cfg.native_gate_ui_lazy and gate.ui_lazy_callers then ticklog.status('UI_LAZY_CALLERS',tick,gate.ui_lazy_callers,'UI lazy callers unavailable') end
  if cfg.native_gate_ui_exports then
@@ -12263,29 +11967,6 @@ local function frame()
    if not row then break end
    ticklog.write('ACTOR_RNG_ROW '..row);row_cursors.actor_rng=row_cursors.actor_rng+1 -- every tick: soaks keep them all
   end
- end
- if cfg.native_gate_draw_watch or cfg.native_gate_draw_watch_frame then
-  -- Every tick, not only written ticks; in frame mode with native_gate_trace_window the rows of its ticks only (a frame
-  -- draws about 150 times).
-  local w=cfg.native_gate_draw_watch_frame and cfg.native_gate_trace_window
-  local keep=not w or (w[1]<=tick and tick<=w[2])
-  for _=1,4096 do
-   local row=gate.draw_watch_row(row_cursors.draw_watch)
-   if not row then break end
-   if keep then ticklog.write('DRAW_WATCH_ROW '..row) end
-   row_cursors.draw_watch=row_cursors.draw_watch+1
-  end
-  -- Sampled stray single steps (classification in the status).
-  for _=1,64 do
-   local row=gate.draw_watch_stray(row_cursors.draw_watch_stray)
-   if not row then break end
-   log('DRAW_WATCH_STRAY '..row);row_cursors.draw_watch_stray=row_cursors.draw_watch_stray+1
-  end
- end
- if cfg.native_gate_boot_rng_anchor and tick==1 then
-  local anchor=assert(gate.boot_rng_anchor_status(),'boot RNG anchor status unavailable')
-  log('BOOT_RNG_ANCHOR '..anchor)
-  assert(anchor:match(' applied=1 ') and anchor:match(' failures=0 ') and anchor:match(' late=0$'),'boot RNG anchor not applied before load completed')
  end
  if profile then profile.split('m_rng') end
  if profile then profile.mark('modules') end
@@ -13684,7 +13365,6 @@ SetScript('onUpdate',function()
  end
  local probe_started=(cfg.native_gate_frame_timing or X4LAN_SYNCVIEW and X4LAN_SYNCVIEW.on) and gate and gate.qpc_us and gate.qpc_us()
  -- A presenting client's UI slot runs as its slot's player; the probe reads and reports as the canonical one.
- if cfg.native_gate_draw_watch_frame and gate and gate.draw_watch_frame_end then gate.draw_watch_frame_end() end
  local paused=gate and gate.pilot_present_pause and gate.pilot_present_pause()
  -- The HUD's display scope (presentation/ui/own_predict_hud.h) closes for the probe's frame like the presentation's: the gate's
  -- modules read the simulated poses. It opens again below with this tick's own display pose.
@@ -13773,7 +13453,6 @@ SetScript('onUpdate',function()
    if cfg.native_gate_path_transforms then ticklog.try(function() log('PATH_TRANSFORMS_STOP '..tostring(gate.path_transforms_status())) end) end
    if cfg.native_gate_body_pose then ticklog.try(function() log('BODY_POSE_STOP '..tostring(gate.body_pose_status())) end) end
    if cfg.native_gate_gravidar_wide then ticklog.try(function() log('GRAVIDAR_WIDE_STOP '..tostring(gate.gravidar_wide_status())) end) end
-   if cfg.native_gate_draw_watch or cfg.native_gate_draw_watch_frame then ticklog.try(function() log('DRAW_WATCH_STOP '..tostring(gate.draw_watch_status())) end) end
    if cfg.native_gate_attention_all then ticklog.try(function() log('ATTENTION_ALL_STOP '..tostring(gate.attention_all_status())) end) end
    if cfg.native_gate_view_points then ticklog.try(function() log('VIEW_POINTS_STOP '..tostring(gate.view_points_status())) end) end
    if cfg.native_gate_mass_traffic then ticklog.try(function() log('MASS_TRAFFIC_STOP '..tostring(gate.mass_traffic_status())) end) end
@@ -13808,10 +13487,8 @@ SetScript('onUpdate',function()
    if cfg.native_gate_anim_clock and gate.anim_clock_def_row then ticklog.try(function()
     for i=0,511 do local row=gate.anim_clock_def_row(i);if not row then break end;log('ANIM_CLOCK_DEF_ROW '..row) end
    end) end
-   if cfg.native_gate_anim_load and gate.anim_load_status then ticklog.try(function() log('ANIM_LOAD_STOP '..tostring(gate.anim_load_status())) end) end
    if cfg.native_gate_present_rng and gate.present_rng_status then ticklog.try(function() log('PRESENT_RNG_STOP '..tostring(gate.present_rng_status())) end) end
    if cfg.native_gate_economy_load_rng then ticklog.try(function() log('ECONOMY_LOAD_RNG_STOP '..tostring(gate.economy_load_rng_status())) end) end
-   if cfg.native_gate_ui_cargo then ticklog.try(function() log('UI_CARGO_STOP '..tostring(gate.ui_cargo_status())) end) end
    if cfg.native_gate_supply_rows then ticklog.try(function() log('SUPPLY_ROWS_STOP '..tostring(gate.supply_rows_status())) end) end
    if cfg.native_gate_ui_lazy then ticklog.try(function() log('UI_LAZY_STOP '..tostring(gate.ui_lazy_status())) end) end
    if cfg.native_gate_supply_wants~=nil then ticklog.try(function() log('SUPPLY_WANTS_STOP '..tostring(gate.supply_wants_status())) end) end
@@ -13824,22 +13501,16 @@ SetScript('onUpdate',function()
    if cfg.native_gate_pick_order then ticklog.try(function() log('PICK_ORDER_STOP '..tostring(gate.pick_order_status())) end) end
    if cfg.native_gate_macro_arena then ticklog.try(function() log('MACRO_ARENA_STOP '..tostring(gate.macro_arena_status())) end) end
    if cfg.native_gate_address_order then ticklog.try(function() log('ADDRESS_ORDER_STOP '..tostring(gate.address_order_status())) end) end
-   if cfg.native_gate_physics_trace~=nil or cfg.native_gate_body_order or cfg.native_gate_shape_order or cfg.native_gate_character_play or cfg.native_gate_nav_octree or cfg.native_gate_build_rng or cfg.native_gate_economy_load_rng then ticklog.try(drain_gravidar_watch,true) end
+   if cfg.native_gate_physics_trace~=nil or cfg.native_gate_shape_order or cfg.native_gate_character_play or cfg.native_gate_nav_octree or cfg.native_gate_build_rng or cfg.native_gate_economy_load_rng then ticklog.try(drain_gravidar_watch,true) end
    if cfg.native_gate_physics_trace~=nil then ticklog.try(function() log('PHYSICS_TRACE_STOP '..tostring(gate.physics_trace_status())) end) end
-   if cfg.native_gate_body_order then ticklog.try(function() log('BODY_ORDER_STOP '..tostring(gate.body_order_status())) end) end
    if cfg.native_gate_shape_order then ticklog.try(function() log('SHAPE_ORDER_STOP '..tostring(gate.shape_order_status())) end) end
    if cfg.native_gate_character_play then ticklog.try(function() log('CHARACTER_PLAY_STOP '..tostring(gate.character_play_status())) end) end
    if cfg.native_gate_nav_octree then ticklog.try(function() log('NAV_OCTREE_STOP '..tostring(gate.nav_octree_status())) end) end
    if cfg.native_gate_nav_mesh then ticklog.try(function() log('NAV_MESH_STOP '..tostring(gate.nav_mesh_status())) end) end
-   if cfg.native_gate_nav_octree_sites then ticklog.try(function()
-    log('NAV_OCTREE_SITES_STOP '..tostring(gate.nav_octree_sites_status()))
-    for i=0,511 do local row=gate.nav_octree_site_row(i);if not row then break end;if not row:find(' free$') then log('NAV_OCTREE_SITE at=stop '..row) end end
-   end) end
    if cfg.native_gate_region_camera or cfg.native_gate_region_fields or cfg.native_gate_mass_traffic_camera or cfg.native_gate_effect_camera or cfg.native_gate_effect_rows or cfg.native_gate_highway_camera or cfg.native_gate_physics_scenes or cfg.native_gate_camera_context or cfg.native_gate_shape_refresh or cfg.native_gate_mining_camera or
    cfg.native_gate_xs_camera or cfg.native_gate_camera_probe or cfg.native_gate_highway_rows or cfg.native_gate_highway_speed or cfg.native_gate_sound_rng or cfg.native_gate_traffic_views or cfg.native_gate_traffic_rows then
     ticklog.try(function() log('REGION_CAMERA_STOP '..tostring(gate.region_camera_status())) end)
    end
-   if camera_perturb then ticklog.try(function() log('CAMERA_PERTURB_STOP '..tostring(gate.camera_perturb_status())) end) end
    if cfg.native_gate_pilot_inputs then ticklog.try(function() log('PILOT_INPUTS_STOP '..tostring(gate.pilot_inputs_status())) end) end
    if X4LAN_NATIVE_ADAPTIVE then ticklog.try(function() log('ADAPTIVE_STOP '..tostring(gate.adaptive_status())) end)
    elseif (cfg.native_gate_lookahead or 0)>0 then ticklog.try(function() log('LOOKAHEAD_STOP '..tostring(gate.lookahead_status())) end) end
@@ -13854,7 +13525,6 @@ SetScript('onUpdate',function()
    if cfg.native_gate_render_foot and gate.render_foot_status then ticklog.try(function() log('RENDER_FOOT_STOP '..tostring(gate.render_foot_status())) end) end
    if cfg.native_gate_foot_predict and gate.foot_predict_status then ticklog.try(function() log('FOOT_PREDICT_STOP '..tostring(gate.foot_predict_status())) end) end
    if cfg.native_gate_peer_window then ticklog.try(function() log('PEER_STOP '..tostring(gate.peer_status())) end) end
-   if pilot_camera_follow then ticklog.try(function() log('PILOT_CAMERA_STOP '..tostring(gate.pilot_camera_status())) end) end
    if pilot_view.predict then ticklog.try(function() log('PILOT_PREDICT_STOP '..tostring(gate.pilot_predict_status())) end) end
    if pilot_view.own_predict then ticklog.try(function() log('OWN_PREDICT_STOP '..tostring(gate.own_predict_status())) end) end
    if pilot_view.own_throttle then ticklog.try(function() log('OWN_THROTTLE_STOP '..tostring(gate.own_throttle_status())) end) end

@@ -386,7 +386,7 @@ Core (core/gate.c; the Linux gate uses the same numbers where ported):
   74 snapshot / world trace / origin / get-up      75 registry MD / origin / creation
   76 portable transport   77 receive timeout option
   78 portable wire / get-up diagnostic transport    79 path determinism
-  80 event order          81 job RNG
+  80 event order          81 job RNG (removed, reserved)
   82 script RNG           83 gravidar keys / time
   84 AI schedule          85 travel
   86 MD timed / boot hold 87 MD resume
@@ -394,7 +394,7 @@ Core (core/gate.c; the Linux gate uses the same numbers where ported):
   90 render RNG           92 find order
   93 region RNG           94 bullet cadence (the Linux gate's: LXBC_STOP_REASON 94)
   95 nav cadence / nav player                       96 world created (CREATED_STOP_REASON)
-  97 view                 98 camera offset         99 test harness close only
+  97 view                 98 camera offset (removed, reserved)   99 test harness close only
 
 Modules (define, owner):
   100 MT_STOP_REASON            determinism/physics/mass_traffic.h; on the Linux gate LMT_STOP_REASON (linux/gate_mass_traffic.h)
@@ -419,14 +419,14 @@ Modules (define, owner):
   131 CO_STOP_REASON            determinism/scripts/command_order.h
   132 WFIRE_STOP_REASON         determinism/physics/weapon_fire.h
   133 PTRACE_STOP_REASON        diagnostics/traces/physics_trace.h
-  134 BORDER_STOP_REASON        determinism/physics/body_order.h
+  134 BORDER_STOP_REASON        determinism/physics/body_order.h (removed in the 8 Dec cut; number reserved)
   135 SORDER_STOP_REASON        determinism/physics/shape_order.h
   136 ERNG_STOP_REASON          determinism/random/engine_rng.h
   137 NOCT_STOP_REASON          determinism/navigation/nav_octree.h
-  138 CAMFOL_STOP_REASON        determinism/attention/camera_anchor.h
+  138 CAMFOL_STOP_REASON        determinism/attention/camera_anchor.h (removed in the 8 Dec cut; number reserved)
   139 SPEAK_TIMER_STOP          determinism/scripts/npc/speak_timer.h (was 130)
   140 SS_STOP_REASON            presentation/ui/ship_sound.h
-  141 DW_STOP_REASON            diagnostics/watches/draw_watch.h
+  141 DW_STOP_REASON            diagnostics/watches/draw_watch.h (removed in the 8 Dec cut; number reserved)
   142 PT_STOP_REASON            players/player_timer.h
   143 WR_STOP_REASON            determinism/random/warp_rng.h
   144 TZ_STOP_REASON            determinism/navigation/tempzone_order.h
@@ -440,7 +440,7 @@ Modules (define, owner):
   150 GWIDE_STOP_REASON         determinism/scripts/radar/gravidar_wide.h
   151 EVENT_RNG_STOP_REASON     determinism/random/event_rng.h; Linux port LINUX_EVENT_RNG_STOP_REASON
   152 BRNG_STOP_REASON          determinism/random/build_rng.h; Linux port LINUX_BUILD_RNG_STOP_REASON
-  153 UIC_STOP_REASON           presentation/ui/replay/ui_cargo.h
+  153 UIC_STOP_REASON           presentation/ui/replay/ui_cargo.h (removed in the 8 Dec cut; number reserved)
   154 SPR_STOP_REASON           diagnostics/census/supply_rows.h
   155 PSTK_STOP_REASON          players/input/pilot_stock.h
   156 PMATH_STOP_REASON         determinism/float/portable_math.h
@@ -678,7 +678,7 @@ Modules (define, owner):
                                 control unit's call in the sequence's sample (0x1165f91) no longer jump to its stub; why
                                 site_lost. The pins refuse the arming: pins; a page or CAS failure: page, site; status
                                 ANIM_CLOCK)
-  250 ANIMLD_STOP_REASON        presentation/render/anim_load.h (native_gate_anim_load, an opt-in 'sync': an animated part's
+  250 ANIMLD_STOP_REASON        presentation/render/anim_load.h (REMOVED in the 8 Dec cut; number reserved) (native_gate_anim_load, an opt-in 'sync': an animated part's
                                 animation file loaded before the simulation reads it, the same on every client; the
                                 reader's entry (0x1165340), the instance init's call (0x755145) or the making's call
                                 (0x11620a7) no longer ours: entry_lost, init_site_lost, site_lost; a synchronous load

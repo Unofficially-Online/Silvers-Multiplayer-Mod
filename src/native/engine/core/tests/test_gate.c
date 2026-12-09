@@ -51,7 +51,6 @@
 #include "presentation/render/tests/test_head_own.h"
 #include "players/on_foot/tests/test_foot_figure.h"
 #include "players/on_foot/tests/test_pilot_foot_transport.h"
-#include "diagnostics/watches/tests/test_draw_watch.h"
 #include "players/tests/test_player_timer.h"
 #include "determinism/scripts/tests/test_hazard_check.h"
 #include "determinism/random/tests/test_warp_rng.h"
@@ -59,7 +58,6 @@
 #include "determinism/flight/tests/test_solver_init.h"
 #include "diagnostics/transitions/tests/test_transition_rows.h"
 #include "determinism/navigation/tests/test_tempzone_order.h"
-#include "determinism/navigation/tests/test_nav_octree_sites.h"
 #include "determinism/scripts/radar/tests/test_gravidar_posts.h"
 #include "determinism/scripts/radar/tests/test_gravidar_wide.h"
 #include "determinism/scripts/tests/test_command_order.h"
@@ -67,7 +65,6 @@
 #include "determinism/attention/tests/test_hybrid.h"
 #include "diagnostics/census/tests/test_sample_profile.h"
 #include "diagnostics/census/tests/test_attention_census.h"
-#include "determinism/attention/tests/test_camera_offset.h"
 #include "presentation/ui/replay/tests/test_ui_keys.h"
 #include "determinism/physics/tests/test_mass_traffic.h"
 #include "players/tests/test_player_gone.h"
@@ -102,7 +99,6 @@
 #include "determinism/physics/tests/test_contact_orient.h"
 #include "determinism/float/tests/test_decimal.h"
 #include "diagnostics/watches/tests/test_motion_watch.h"
-#include "diagnostics/watches/tests/test_wreck_watch.h"
 #include "players/input/tests/test_pilot_inputs.h"
 #include "players/input/tests/test_pilot_native.h"
 #include "players/input/tests/test_pilot_aim.h"
@@ -1943,7 +1939,6 @@ static void test_dynamic_registry(void) {
     boot_phase = 0;
 }
 #include "diagnostics/traces/tests/test_solver.h"
-#include "determinism/random/tests/test_job_rng.h"
 #include "determinism/scripts/md/tests/test_script_rng.h"
 #include "determinism/scripts/md/tests/test_script_rng_md.h"
 #include "determinism/scripts/md/tests/test_script_rng_perf.h"
@@ -1987,14 +1982,12 @@ static void test_dynamic_registry(void) {
 #include "determinism/random/tests/test_ship_ml.h"
 #include "determinism/navigation/tests/test_nav_params_created.h"
 #include "diagnostics/traces/tests/test_physics_trace.h"
-#include "determinism/physics/tests/test_body_order.h"
 #include "determinism/physics/tests/test_shape_order.h"
 #include "determinism/navigation/tests/test_nav_octree.h"
 #include "determinism/navigation/tests/test_nav_mesh.h"
 #include "presentation/render/tests/test_character_play.h"
 #include "determinism/random/tests/test_event_rng.h"
 #include "determinism/random/tests/test_build_rng.h"
-#include "presentation/ui/replay/tests/test_ui_cargo.h"
 #include "diagnostics/census/tests/test_supply_rows.h"
 #include "presentation/ui/replay/tests/test_ui_lazy.h"
 #include "presentation/ui/replay/tests/test_ui_exports.h"
@@ -2015,7 +2008,6 @@ static void test_dynamic_registry(void) {
 #include "diagnostics/traces/tests/test_ik_diag.h"
 #include "determinism/physics/tests/test_body_look.h"
 #include "presentation/render/tests/test_anim_clock.h"
-#include "presentation/render/tests/test_anim_load.h"
 #include "determinism/random/tests/test_present_rng.h"
 #include "players/missions/tests/test_mission_owners.h"
 #include "players/missions/tests/test_mission_waypoint.h"
@@ -2171,9 +2163,7 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
         test_region_camera_native_image(argv[1]);
         test_weapon_fire_native_image(argv[1]);
         test_motion_watch_native_image(argv[1]);
-        test_wreck_watch_native_image(argv[1]);
         test_view_points_native_image(argv[1]);
-        test_camera_offset_native_image(argv[1]);
         test_mass_traffic_native_image(argv[1]);
         test_predict_native_image(argv[1]);
         test_spawn_rng_native_image(argv[1]);
@@ -2182,7 +2172,6 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
         test_gdl_native_image(argv[1]);
         test_ship_sound_native_image(argv[1]);
         test_physics_trace_native_image(argv[1]);
-        test_body_order_native_image(argv[1]);
         test_shape_order_native_image(argv[1]);
         test_character_play_native_image(argv[1]);
         test_player_timer_native_image(argv[1]);
@@ -2196,7 +2185,6 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
         test_gravidar_posts_native_image(argv[1]);
         test_event_rng_native_image(argv[1]);
         test_build_rng_native_image(argv[1]);
-        test_ui_cargo_native_image(argv[1]);
         test_supply_rows_native_image(argv[1]);
         test_ui_lazy_native_image(argv[1]);
         test_gravidar_wide_native_image(argv[1]);
@@ -2240,7 +2228,6 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
         test_hud_weapons_image(argv[1]);
         test_pilot_bomb_image(argv[1]);
         test_anim_clock_image(argv[1]);
-        test_anim_load_image(argv[1]);
         test_ship_ml_image(argv[1]);
         test_cover_slots_image(argv[1]);
         test_pilot_foot_image(argv[1]);
@@ -2599,8 +2586,6 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     test_pilot_helm();
     test_pilot_stand_seed();
     test_pilot_stand_settle();
-    test_draw_watch();
-    test_draw_watch_frame();
     test_player_timer();
     test_hazard_check();
     test_warp_rng();
@@ -2609,7 +2594,6 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     test_contact_orient();
     test_transition_rows();
     test_tempzone_order();
-    test_nav_octree_sites();
     test_gravidar_posts();
     test_gravidar_wide();
     test_gravidar_wide_sort();
@@ -2625,7 +2609,6 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     test_hybrid();
     test_sample_profile();
     test_attention_census();
-    test_camera_offset();
     test_ui_keys();
     test_mass_traffic();
     test_mass_traffic_quit();
@@ -2663,7 +2646,6 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     test_anim_clock();
     test_anim_clock_contexts();
     test_anim_clock_catch_up();
-    test_anim_load();
     test_present_rng();
     test_mission_owners();
     test_mission_owner_switch();
@@ -2727,7 +2709,6 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     test_decimal();
     test_event_rng();
     test_build_rng();
-    test_ui_cargo();
     test_supply_rows();
     test_ui_lazy();
     test_ui_exports();
@@ -2742,15 +2723,11 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     test_macro_arena();
     test_build_rows();
     test_economy_load();
-    test_camera_follow();
     test_motion_watch();
-    test_wreck_watch();
     test_motion_zone();
     test_motion_doors();
     test_motion_spline();
     test_physics_trace();
-    test_body_watch();
-    test_body_order();
     test_shape_order();
     test_nav_octree();
     test_nav_octree_deadline();
@@ -2809,7 +2786,6 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     test_ui_construct();
     test_player_settings();
     test_pilot_device();
-    test_pilot_camera();
     test_pilot_predict();
     test_own_predict();
     test_pilot_early();
@@ -4586,7 +4562,6 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     assert(!flight_read_avoidance(&sample, obstacle_model, 1));
     test_check_turns();
     test_radar_walk();
-    test_job_rng();
     test_script_rng();
     test_mdt_timed();
     test_script_rng_perf();

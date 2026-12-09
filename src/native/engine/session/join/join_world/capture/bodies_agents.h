@@ -27,7 +27,7 @@ static int join_bupd_class(uintptr_t vtable) {
 /* ---- LDC: the drifting objects' linear deceleration controllers ---- */
 
 /* A drifting object's controller computes its pose and velocities in closed form from the time asked, and the
- * scene sets the body from them every step (layout: diagnostics/watches/wreck_watch.h). The save rounds them,
+ * scene sets the body from them every step. The save rounds them,
  * so a joiner's wreck drifted on another path. The saver writes each controller's fields; the joiner's
  * admission writes them into its loaded controller, before BODY. Pinned by GetVelocity's bytes: on a mismatch
  * nothing is written. Counted in the JOIN status row (ldc=, ldc_cap=). */

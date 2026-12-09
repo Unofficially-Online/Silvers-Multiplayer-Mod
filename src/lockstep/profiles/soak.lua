@@ -47,7 +47,6 @@ X4LAN_CONFIG.native_gate_viewpoint_standins = 4
 X4LAN_CONFIG.native_gate_tempzone_order = 'order'
 X4LAN_CONFIG.native_gate_nav_octree = 'agreed'
 X4LAN_CONFIG.native_gate_nav_octree_snapshot = true
-X4LAN_CONFIG.native_gate_camera_anchor = 'own'
 X4LAN_CONFIG.native_gate_camera_context = 'view'
 X4LAN_CONFIG.native_gate_event_rng = 'key'
 X4LAN_CONFIG.native_gate_build_rng = true

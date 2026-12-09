@@ -53,3 +53,9 @@ a row only if it is a draw at frame level: the word before it was the frame's an
 
 Found: over 3,600 ticks all 7,244 frame-level draws were identical on both clients (docs/LAUNCHER.md, the soak profile).
 seed_rng became a session default.
+
+## Removed (8 Dec 2026)
+
+The module, its Lua methods, switches, tests and tools were removed with the cut of code no game reaches (group 1
+of the 8 Dec cut proposal, accepted by the owner). Its stop reason number, if it had one, stays reserved. The code
+is in the history before that commit.

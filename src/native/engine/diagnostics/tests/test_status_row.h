@@ -30,7 +30,6 @@
     X(hud_weapons_status)             \
     X(pilot_bomb_status)              \
     X(anim_clock_status)              \
-    X(anim_load_status)               \
     X(present_rng_status)             \
     X(sample_profile_status)          \
     X(nav_local_hold_status)          \
@@ -59,7 +58,6 @@
     X(tempzone_local_status)          \
     X(weapon_fire_rng_status)         \
     X(physics_trace_status)           \
-    X(body_order_status)              \
     X(shape_order_status)             \
     X(character_play_status)          \
     X(nav_octree_status)              \
@@ -132,15 +130,10 @@
     X(world_nav_status)               \
     X(nav_cadence_status)             \
     X(nav_player_status)              \
-    X(camera_anchor_status)           \
-    X(camera_offset_status)           \
-    X(camera_perturb_status)          \
     X(gravidar_key_status)            \
     X(ai_schedule_status)             \
-    X(job_rng_status)                 \
     X(event_order_status)             \
     X(event_rng_status)               \
-    X(ui_cargo_status)                \
     X(ui_lazy_status)                 \
     X(ui_lazy_callers)                \
     X(ui_exports_status)              \

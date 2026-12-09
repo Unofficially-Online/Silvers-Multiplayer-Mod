@@ -663,7 +663,6 @@ static int hex_words(char *, size_t, const uint32_t *, unsigned);
 #include "determinism/scripts/interrupt.h"
 #include "core/timer_resolution.h"
 #include "core/cpu_home.h" /* the cores with the large L3 cache (native_gate_cpu_home) */
-#include "determinism/random/job_rng.h"
 #include "determinism/scripts/md/script_rng_hooks.h"
 #include "determinism/scripts/md/script_rng_md.h"
 #include "session/boot_hold.h"
@@ -687,7 +686,6 @@ static int pslot_vtable_is_copy(uintptr_t vtable);
 #include "determinism/navigation/nav_player.h"
 #include "presentation/ui/ship_sound.h"
 #include "determinism/random/move_rng.h"
-#include "diagnostics/watches/draw_watch.h"
 #include "players/player_timer.h"
 #include "determinism/scripts/hazard_check.h" /* the hazard check and warning on the tick grid */
 #include "determinism/random/warp_rng.h"
@@ -797,9 +795,7 @@ static int world_nav_live_prefixes(void) {
 #include "determinism/scripts/event_order.h"
 #include "determinism/scripts/radar/gravidar_round_robin.h"
 #include "presentation/render/render_rng.h"
-#include "determinism/attention/camera_perturb.h"
 #include "diagnostics/census/border_census.h" /* what crosses a sector border between scripts */
-#include "determinism/attention/camera_offset.h"
 #include "players/input/pilot_inputs.h"
 #include "players/input/pilot_predict.h"
 #include "determinism/physics/hit_native.h"
@@ -874,7 +870,6 @@ static int world_nav_live_prefixes(void) {
 #include "determinism/attention/hybrid.h" /* hybrid sectors, slice H1 (native_gate_hybrid, default off) */
 #include "diagnostics/census/sample_profile.h"
 #include "diagnostics/census/attention_census.h" /* what the universe holds at each attention level */
-#include "determinism/attention/camera_anchor.h"
 #include "determinism/physics/mass_traffic.h"
 #include "diagnostics/watches/step_watch.h" /* STEP_HANG lines when X4 holds the main thread 2 s or longer */
 #include "determinism/attention/region_camera.h"
@@ -883,7 +878,6 @@ static int world_nav_live_prefixes(void) {
 #include "players/slots/pilot_attack.h" /* slot k's attacks are its player's (armed with the fire lease) */
 #include "players/factions/faction_notices.h" /* a company notice about player k's ship is player k's */
 #include "determinism/random/build_rng.h"
-#include "presentation/ui/replay/ui_cargo.h"
 #include "diagnostics/census/supply_rows.h"
 #include "presentation/ui/replay/ui_lazy.h"
 #include "presentation/ui/replay/ui_exports.h"
@@ -897,7 +891,6 @@ static int world_nav_live_prefixes(void) {
 #include "determinism/random/economy_load.h"
 #include "diagnostics/watches/motion_watch.h"
 #include "determinism/scripts/engine_event.h" /* engine refresh kept when a ship's controls change hands */
-#include "diagnostics/watches/wreck_watch.h"
 
 /* ---- The step trace's X4 sites (diagnostics/traces/step_trace.h; diagnostic) ---- */
 
@@ -1121,23 +1114,17 @@ static int cov_load(void) {
 
 /* ---- Modules: watches, ordering, navigation meshes, floating point ---- */
 
-#include "diagnostics/watches/body_watch_win.h" /* hardware write watches on one physics body's position */
-#include "diagnostics/watches/health_watch_win.h" /* hardware write watches on one object's hull and shield */
 #include "diagnostics/traces/physics_trace.h"
-#include "determinism/physics/body_order.h"
 #include "determinism/physics/shape_order.h"
 #include "determinism/physics/island_order.h" /* island contacts solved in portable order */
 #include "determinism/scripts/radar/gravidar_shadow.h" /* the Gravidar pass beside the pathing pass */
 #include "determinism/flight/solver_init.h" /* every motion solver starts from zero bytes */
 #include "diagnostics/traces/fit_rows.h" /* the Steering flight integration's calls */
 #include "diagnostics/traces/fit_trace_win.h"
-#include "diagnostics/watches/bank_watch_win.h" /* hardware write watches on a ship's pathing banks */
 #include "determinism/physics/contact_orient.h" /* contact pairs' bodies in portable order */
-#include "determinism/navigation/nav_octree_sites.h"
 #include "determinism/navigation/nav_octree.h"
 #include "determinism/navigation/nav_mesh.h"
 #include "presentation/render/character_play.h"
-#include "presentation/render/anim_load.h" /* an animated part's file loaded before the simulation reads it */
 #include "determinism/random/present_rng.h" /* a client's own effects draw from a private word */
 #include "determinism/scripts/radar/gravidar_digest.h"
 #include "determinism/scripts/radar/gravidar_deadlines.h"
@@ -1322,13 +1309,13 @@ static int gate_sites_owned(void) {
              !cr_owned() || !nav_cadence_owned() || !nav_player_owned() || !ss_owned() || !pt_owned() ||
              !wr_owned() || !iorder_owned() || !gshadow_owned() || !gplay_owned() || !gturn_owned() ||
              !corient_owned() || !trr_owned() || !tz_owned() || !gwide_owned() || !view_owned() ||
-             !mt_owned() || !rc_owned() || !wfire_owned() || !motion_order_owned() || !wreck_owned() ||
-             !ptrace_owned() || !border_owned() || !sorder_owned() || !cplay_owned() || !erng_owned() ||
-             !eev_owned() || !brng_owned() || !uic_owned() || !spr_owned() || !ul_owned() || !noct_owned() ||
-             !nmesh_owned() || !pmath_owned() || !spo_owned() || !nrw_owned() || !wai_owned() ||
-             !scw_owned() || !navs_owned() || !xrcp_owned() || !fpenv_owned() || !pdec_owned() ||
-             !pbud_owned() || !ptf_owned() || !bpose_owned() || !sw_owned() || !ll_owned() || !oc_owned() ||
-             !po_owned() || !ma_owned() || !br_owned() || !eco_owned() ||
+             !mt_owned() || !rc_owned() || !wfire_owned() || !motion_order_owned() || !ptrace_owned() ||
+             !sorder_owned() || !cplay_owned() || !erng_owned() || !eev_owned() || !brng_owned() ||
+             !spr_owned() || !ul_owned() || !noct_owned() || !nmesh_owned() || !pmath_owned() ||
+             !spo_owned() || !nrw_owned() || !wai_owned() || !scw_owned() || !navs_owned() || !xrcp_owned() ||
+             !fpenv_owned() || !pdec_owned() || !pbud_owned() || !ptf_owned() || !bpose_owned() ||
+             !sw_owned() || !ll_owned() || !oc_owned() || !po_owned() || !ma_owned() || !br_owned() ||
+             !eco_owned() ||
              (attention_installed && *(uint64_t *)(X4P(ATTENTION_ENTRY)) != attention_patched_word) ||
              (mass_installed && *(uint64_t *)(X4P(MASS_ENTRY)) != mass_patched_word) ||
              (death_installed && *(void **)(X4P(DEATH_ENTRY)) != (void *)death_listener) ||
@@ -1341,7 +1328,6 @@ static int gate_sites_owned(void) {
              (ai_installed && *(unsigned __int128 *)(X4P(AI_WORD)) != ai_patched_word) ||
              (radar_installed && *(void **)(X4P(RADAR_ENTRY)) != (void *)radar_handler) ||
              (interrupt_installed && *(uint64_t *)(X4P(INTERRUPT_ENTRY)) != interrupt_patched_word) ||
-             (job_rng_installed && *(uint64_t *)(X4P(JOB_QUEUE_ENTRY)) != job_rng_patched_word) ||
              !script_rng_owned() || !md_timed_owned() || !boot_hold_owned() || !md_resume_owned() ||
              !find_order_owned() || !region_rng_owned() || !ai_wait_owned() || !spawn_rng_owned() ||
              !gdl_owned() ||
@@ -1473,14 +1459,8 @@ static const char *gate_sites_unowned(void) {
     if (!motion_order_owned()) {
         return "!motion_order_owned()";
     }
-    if (!wreck_owned()) {
-        return "!wreck_owned()";
-    }
     if (!ptrace_owned()) {
         return "!ptrace_owned()";
-    }
-    if (!border_owned()) {
-        return "!border_owned()";
     }
     if (!sorder_owned()) {
         return "!sorder_owned()";
@@ -1493,9 +1473,6 @@ static const char *gate_sites_unowned(void) {
     }
     if (!brng_owned()) {
         return "!brng_owned()";
-    }
-    if (!uic_owned()) {
-        return "!uic_owned()";
     }
     if (!spr_owned()) {
         return "!spr_owned()";
@@ -1598,9 +1575,6 @@ static const char *gate_sites_unowned(void) {
     }
     if ((interrupt_installed && *(uint64_t *)(X4P(INTERRUPT_ENTRY)) != interrupt_patched_word)) {
         return "(interrupt_installed && *(uint64_t*)(image+INTERRUPT_ENTRY)!=interrupt_patched_word)";
-    }
-    if ((job_rng_installed && *(uint64_t *)(X4P(JOB_QUEUE_ENTRY)) != job_rng_patched_word)) {
-        return "(job_rng_installed && *(uint64_t*)(image+JOB_QUEUE_ENTRY)!=job_rng_patched_word)";
     }
     if (!script_rng_owned()) {
         return "!script_rng_owned()";
@@ -1767,9 +1741,6 @@ static void finish(unsigned reason) {
     rfoot_restore(); /* the radar camera, the bullets and the people on foot likewise */
     fpred_restore(); /* the own walk's prediction: nothing drawn any more */
     render_rng_restore();
-    camera_perturb_restore();
-    camoff_restore();
-    camfol_restore();
     view_restore();
     mt_restore();
     rc_restore();
@@ -1788,13 +1759,9 @@ static void finish(unsigned reason) {
     pbomb_uninstall();
     animc_uninstall();
     pcov_uninstall();
-    uic_restore();
     spr_restore();
     ul_restore();
     fitw_restore();
-    bw_restore();
-    bdw_restore();
-    hlw_restore();
     ux_restore();
     udv_restore();
     spo_restore();
@@ -1825,18 +1792,14 @@ static void finish(unsigned reason) {
     br_restore();
     eco_restore();
     motion_order_restore();
-    wreck_restore();
     st_restore();
     fr_restore();
     ptrace_restore();
-    border_restore();
     sorder_restore();
     cplay_restore();
-    animld_uninstall();
     prng_uninstall();
     noct_restore();
     nmesh_restore(); /* opens the builds first: a build waiting in a stub runs as natively */
-    nos_restore();
     ReleaseSRWLockExclusive(&portable_wire_lock);
     InterlockedExchange(&world_trace_enabled, 0);
     rotation_native_restore();
@@ -1863,7 +1826,6 @@ static void finish(unsigned reason) {
     registry_origin_close();
     registry_md_restore();
     world_identity_restore();
-    job_rng_restore();
     script_rng_restore();
     md_timed_restore();
     boot_hold_restore();
@@ -1922,7 +1884,6 @@ static void finish(unsigned reason) {
     trr_restore();
     tzl_restore(); /* before the zone order: its entries hold no state */
     tz_restore();
-    dw_stop();
     nav_player_restore(); /* the player controller entry first: it counts through the cadence */
     nav_cadence_restore(); /* the code sites first, then the Move wrapper that counts for them */
     nav_restore();
@@ -2089,16 +2050,10 @@ static void finish(unsigned reason) {
     if (animc_installed) {
         stats.restored = 0;
     }
-    if (animld_installed) {
-        stats.restored = 0;
-    }
     if (prng_installed) {
         stats.restored = 0;
     }
     if (pcov_installed) {
-        stats.restored = 0;
-    }
-    if (uic_installed) {
         stats.restored = 0;
     }
     if (spr_installed) {
@@ -2143,8 +2098,7 @@ static void finish(unsigned reason) {
     if (motion_order_installed) {
         stats.restored = 0;
     }
-    if (ptrace_installed || border_installed || sorder_installed || noct_installed || nmesh_installed ||
-        cplay_installed) {
+    if (ptrace_installed || sorder_installed || noct_installed || nmesh_installed || cplay_installed) {
         stats.restored = 0;
     }
     if (registry_md_owned && !registry_md_restored) {
@@ -2421,7 +2375,6 @@ static BOOL WINAPI path_release(HANDLE semaphore, LONG count, LPLONG previous) {
         uint64_t seed = lockstep_seed(0x4e41544956454741ULL, stats.issued, 0, 0, 0, 0);
         *(uint64_t *)((unsigned char *)slots[0] + 0x318) = seed;
         ++rng_seeds;
-        dw_frame_begin((uint64_t *)((unsigned char *)slots[0] + 0x318));
     }
     if (!(path_options & 1)) {
         gravidar_hold_end();
@@ -2759,11 +2712,6 @@ static void gate_tick_body(void *frame, unsigned char loading) {
             gate_original_once(original, frame, loading);
             return;
         }
-        if (job_rng_installed && job_rng_failures) {
-            finish(81);
-            gate_original_once(original, frame, loading);
-            return;
-        }
         if (script_rng_armed && script_rng_failures) {
             finish(82);
             gate_original_once(original, frame, loading);
@@ -2966,11 +2914,6 @@ static void gate_tick_body(void *frame, unsigned char loading) {
             gate_original_once(original, frame, loading);
             return;
         }
-        if ((dw_armed || dw_frame_armed) && !dw_check()) {
-            finish(DW_STOP_REASON);
-            gate_original_once(original, frame, loading);
-            return;
-        }
         if (pt_installed && !pt_check()) {
             finish(PT_STOP_REASON);
             gate_original_once(original, frame, loading);
@@ -3075,16 +3018,6 @@ static void gate_tick_body(void *frame, unsigned char loading) {
             gate_original_once(original, frame, loading);
             return;
         }
-        if (camoff_applied && !camoff_check()) {
-            finish(98);
-            gate_original_once(original, frame, loading);
-            return;
-        }
-        if (camfol_applied && !camfol_check()) {
-            finish(CAMFOL_STOP_REASON);
-            gate_original_once(original, frame, loading);
-            return;
-        }
         if (mt_installed && (check_turn(CHECK_TURN_MT) || mt_failures) && !mt_check()) {
             finish(MT_STOP_REASON);
             gate_original_once(original, frame, loading);
@@ -3165,11 +3098,6 @@ static void gate_tick_body(void *frame, unsigned char loading) {
             gate_original_once(original, frame, loading);
             return;
         }
-        if (uic_installed && !uic_check()) {
-            finish(UIC_STOP_REASON);
-            gate_original_once(original, frame, loading);
-            return;
-        }
         if (spr_installed && !spr_check()) {
             finish(SPR_STOP_REASON);
             gate_original_once(original, frame, loading);
@@ -3191,7 +3119,6 @@ static void gate_tick_body(void *frame, unsigned char loading) {
             return;
         }
     }
-    bw_tick();
     if (checks_due) {
         if (pmath_installed && !pmath_check()) {
             finish(PMATH_STOP_REASON);
@@ -3304,11 +3231,6 @@ static void gate_tick_body(void *frame, unsigned char loading) {
             gate_original_once(original, frame, loading);
             return;
         }
-        if (border_installed && !border_check()) {
-            finish(BORDER_STOP_REASON);
-            gate_original_once(original, frame, loading);
-            return;
-        }
         if (sorder_installed && (check_turn(CHECK_TURN_SORDER) || sorder_failures || sorder_cur.pending) &&
             !sorder_check()) {
             finish(SORDER_STOP_REASON);
@@ -3326,11 +3248,6 @@ static void gate_tick_body(void *frame, unsigned char loading) {
         /* native_gate_area_jobs_defer: the area jobs due now posted, in request order. */
         if ((areaj_defer_on || areaj_in_flight()) && !areaj_release(stats.issued, AREAJ_JOIN_MS)) {
             finish(AREAJ_STOP_REASON);
-            gate_original_once(original, frame, loading);
-            return;
-        }
-        if (animld_installed && !animld_check()) {
-            finish(ANIMLD_STOP_REASON);
             gate_original_once(original, frame, loading);
             return;
         }
@@ -4173,8 +4090,6 @@ static int lua_load_requested(lua_State *L) {
 
 /* ---- Lua methods: the gate's own, between the modules' lua/ files ---- */
 
-#include "determinism/random/thread_rng.h"
-#include "determinism/random/lua/thread_rng_lua.h"
 #include "determinism/scripts/radar/gravidar_wide/gravidar_wide_lua.h"
 #include "determinism/scripts/radar/lua/gravidar_posts_lua.h"
 /* A Lua argument that is a whole number in 0..2^53: an index. */
@@ -4199,7 +4114,6 @@ static int lua_index_arg(lua_State *L, int at, uint64_t *index) {
 #include "players/on_foot/foot_predict/foot_predict_lua.h"
 #include "core/lua/cpu_home_lua.h"
 #include "core/lua/timer_resolution_lua.h"
-#include "determinism/scripts/lua/boot_rng_anchor_lua.h"
 #include "determinism/scripts/radar/lua/gravidar_round_robin_lua.h"
 #include "determinism/navigation/lua/path_determinism_lua.h"
 #include "presentation/render/lua/render_rng_lua.h"
@@ -4207,8 +4121,6 @@ static int lua_index_arg(lua_State *L, int at, uint64_t *index) {
 #include "presentation/ui/lua/speech_clock_lua.h"
 #include "determinism/scripts/npc/lua/speak_timer_lua.h"
 #include "presentation/ui/speech_local/speech_local_lua.h"
-#include "diagnostics/watches/lua/draw_watch_lua.h"
-#include "diagnostics/watches/lua/wreck_watch_lua.h"
 #include "diagnostics/watches/motion_watch/motion_watch_lua.h"
 #include "determinism/flight/lua/solver_init_lua.h"
 #include "determinism/physics/lua/island_order_lua.h"
@@ -4216,9 +4128,6 @@ static int lua_index_arg(lua_State *L, int at, uint64_t *index) {
 #include "x4/lua/unwind_lua.h"
 #include "determinism/physics/lua/contact_orient_lua.h"
 #include "diagnostics/traces/lua/fit_rows_lua.h"
-#include "diagnostics/watches/lua/bank_watch_win_lua.h"
-#include "diagnostics/watches/lua/body_watch_win_lua.h"
-#include "diagnostics/watches/lua/health_watch_win_lua.h"
 #include "determinism/physics/lua/constraint_trace_lua.h"
 #include "diagnostics/transitions/lua/transition_rows_lua.h"
 #include "determinism/navigation/lua/tempzone_order_lua.h"
@@ -4347,18 +4256,14 @@ static int lua_fast_reads(lua_State *L) {
 #include "session/lua/userdata_lua.h"
 #include "presentation/ui/replay/lua/ui_exports_lua.h"
 #include "presentation/ui/replay/ui_lazy/ui_lazy_lua.h"
-#include "presentation/ui/replay/lua/ui_cargo_lua.h"
 #include "determinism/random/lua/build_rng_lua.h"
 #include "determinism/random/lua/engine_rng_lua.h"
 #include "diagnostics/traces/physics_trace/physics_trace_lua.h"
 #include "determinism/physics/shape_order/shape_order_lua.h"
 #include "presentation/render/character_play/character_play_lua.h"
 #include "determinism/random/lua/present_rng_lua.h"
-#include "presentation/render/lua/anim_load_lua.h"
-#include "determinism/navigation/lua/nav_octree_sites_lua.h"
 #include "determinism/navigation/nav_octree/nav_octree_lua.h"
 #include "determinism/navigation/nav_mesh/nav_mesh_lua.h"
-#include "determinism/physics/lua/body_order_lua.h"
 #include "determinism/attention/lua/quiet_cells_lua.h"
 #include "determinism/attention/field_scan/field_scan_lua.h"
 #include "determinism/attention/region_camera/region_camera_lua.h"
@@ -4366,10 +4271,7 @@ static int lua_fast_reads(lua_State *L) {
 #include "determinism/scripts/radar/lua/gravidar_digest_lua.h"
 #include "diagnostics/census/sample_profile/sample_profile_lua.h"
 #include "determinism/physics/mass_traffic/mass_traffic_lua.h"
-#include "determinism/attention/camera_anchor/camera_anchor_lua.h"
-#include "determinism/attention/lua/camera_offset_lua.h"
 #include "diagnostics/census/lua/border_census_lua.h"
-#include "determinism/attention/lua/camera_perturb_lua.h"
 #include "determinism/navigation/lua/travel_snapshot_lua.h"
 #include "determinism/navigation/path_parallel/path_parallel_lua.h"
 #include "determinism/navigation/lua/path_pass_lua.h"
@@ -4377,7 +4279,6 @@ static int lua_fast_reads(lua_State *L) {
 #include "determinism/scripts/radar/lua/gravidar_turn_lua.h"
 #include "determinism/scripts/radar/gravidar_players/gravidar_players_lua.h"
 #include "determinism/navigation/lua/travel_determinism_lua.h"
-#include "determinism/random/lua/job_rng_lua.h"
 #include "determinism/random/lua/event_rng_lua.h"
 #include "determinism/scripts/lua/event_order_lua.h"
 #include "determinism/scripts/md/script_rng/script_rng_lua.h"
@@ -5313,7 +5214,6 @@ static int lua_observer_status(lua_State *L) {
 #include "players/slots/lua/pilot_room_attention_lua.h"
 #include "players/slots/pilot_join/pilot_join_lua.h"
 #include "players/input/lua/pilot_device_lua.h"
-#include "players/camera/lua/pilot_camera_lua.h"
 #include "players/input/pilot_native/pilot_native_lua.h"
 #include "players/input/pilot_stock/pilot_stock_lua.h"
 #include "players/slots/pilot_present/pilot_present_lua.h"
@@ -5468,8 +5368,6 @@ GATE_EXPORT int luaopen_x4lan_gate(lua_State *L) {
     METHOD(full_speed);
     METHOD(cpu_home);
     METHOD(cpu_home_status);
-    METHOD(boot_rng_anchor);
-    METHOD(boot_rng_anchor_status);
     METHOD(path_determinism);
     METHOD(path_determinism_status);
     METHOD(path_determinism_restamp);
@@ -5490,7 +5388,6 @@ GATE_EXPORT int luaopen_x4lan_gate(lua_State *L) {
     METHOD(ai_schedule);
     METHOD(ai_schedule_status);
     METHOD(ai_schedule_fallbacks);
-    METHOD(thread_rng);
     METHOD(event_order);
     METHOD(event_order_status);
     METHOD(event_rows);
@@ -5521,9 +5418,6 @@ GATE_EXPORT int luaopen_x4lan_gate(lua_State *L) {
     METHOD(gravidar_post_row);
     METHOD(gravidar_wide);
     METHOD(gravidar_wide_status);
-    METHOD(job_rng);
-    METHOD(job_rng_status);
-    METHOD(job_rng_row);
     METHOD(flight);
     METHOD(avoidance);
     METHOD(ai);
@@ -5536,8 +5430,6 @@ GATE_EXPORT int luaopen_x4lan_gate(lua_State *L) {
     METHOD(event_rng_row);
     METHOD(render_rng_split);
     METHOD(render_rng_split_status);
-    METHOD(camera_perturb);
-    METHOD(camera_perturb_status);
     METHOD(bullet_cadence);
     METHOD(bullet_cadence_status);
     METHOD(speak_timer);
@@ -5556,12 +5448,6 @@ GATE_EXPORT int luaopen_x4lan_gate(lua_State *L) {
     METHOD(nav_cadence_row);
     METHOD(nav_cadence_watch);
     METHOD(nav_probe_init);
-    METHOD(draw_watch_add);
-    METHOD(draw_watch_frame);
-    METHOD(draw_watch_frame_end);
-    METHOD(draw_watch);
-    METHOD(draw_watch_status);
-    METHOD(draw_watch_row);
     METHOD(nav_params_init);
     METHOD(nav_player);
     METHOD(nav_player_status);
@@ -5573,7 +5459,6 @@ GATE_EXPORT int luaopen_x4lan_gate(lua_State *L) {
     METHOD(command_order_rows);
     METHOD(ship_sound_rng);
     METHOD(ship_sound_rng_status);
-    METHOD(draw_watch_stray);
     METHOD(player_timer);
     METHOD(player_timer_status);
     METHOD(hazard_check);
@@ -5596,16 +5481,6 @@ GATE_EXPORT int luaopen_x4lan_gate(lua_State *L) {
     METHOD(fit_rows);
     METHOD(fit_row);
     METHOD(fit_status);
-    METHOD(bank_watch);
-    METHOD(bank_watch_row);
-    METHOD(bank_watch_status);
-    METHOD(body_watch);
-    METHOD(body_watch_row);
-    METHOD(body_watch_status);
-    METHOD(health_watch);
-    METHOD(health_watch_tick);
-    METHOD(health_watch_row);
-    METHOD(health_watch_status);
     METHOD(transition_rows);
     METHOD(transition_rows_status);
     METHOD(transition_row);
@@ -5730,11 +5605,6 @@ GATE_EXPORT int luaopen_x4lan_gate(lua_State *L) {
     METHOD(motion_watch_target_row);
     METHOD(motion_watch_event_row);
     METHOD(motion_watch_refresh_row);
-    METHOD(wreck_watch);
-    METHOD(wreck_watch_frame);
-    METHOD(wreck_watch_row);
-    METHOD(wreck_watch_write_row);
-    METHOD(wreck_watch_status);
     METHOD(engine_refresh_rng);
     METHOD(engine_refresh_rng_status);
     METHOD(build_rng);
@@ -5753,9 +5623,6 @@ GATE_EXPORT int luaopen_x4lan_gate(lua_State *L) {
     METHOD(dock_store);
     METHOD(dock_store_status);
     METHOD(build_rng_status);
-    METHOD(ui_cargo);
-    METHOD(ui_cargo_status);
-    METHOD(ui_cargo_row);
     METHOD(supply_rows);
     METHOD(supply_rows_status);
     METHOD(supply_row);
@@ -5936,9 +5803,6 @@ GATE_EXPORT int luaopen_x4lan_gate(lua_State *L) {
     METHOD(physics_trace);
     METHOD(physics_trace_status);
     METHOD(physics_trace_row);
-    METHOD(body_order);
-    METHOD(body_order_status);
-    METHOD(body_order_row);
     METHOD(physics_trace_children);
     METHOD(physics_trace_saved);
     METHOD(physics_trace_from);
@@ -5954,9 +5818,6 @@ GATE_EXPORT int luaopen_x4lan_gate(lua_State *L) {
     METHOD(character_near_activation);
     METHOD(character_play_noload);
     METHOD(character_view_loads);
-    METHOD(anim_load);
-    METHOD(anim_load_status);
-    METHOD(anim_load_row);
     METHOD(present_rng);
     METHOD(present_rng_status);
     METHOD(present_rng_row);
@@ -5967,9 +5828,6 @@ GATE_EXPORT int luaopen_x4lan_gate(lua_State *L) {
     METHOD(nav_octree_report);
     METHOD(nav_octree_agree);
     METHOD(nav_octree_lookup_row);
-    METHOD(nav_octree_sites);
-    METHOD(nav_octree_sites_status);
-    METHOD(nav_octree_site_row);
     METHOD(nav_mesh);
     METHOD(nav_mesh_window);
     METHOD(nav_mesh_report);
@@ -5981,11 +5839,6 @@ GATE_EXPORT int luaopen_x4lan_gate(lua_State *L) {
     METHOD(nav_mesh_watch);
     METHOD(nav_mesh_req_row);
     METHOD(nav_mesh_geom_row);
-    METHOD(camera_offset);
-    METHOD(camera_offset_status);
-    METHOD(camera_anchor);
-    METHOD(camera_anchor_keys);
-    METHOD(camera_anchor_status);
     METHOD(ui_holds);
     METHOD(ui_holds_status);
     METHOD(view_events);
@@ -6329,9 +6182,6 @@ GATE_EXPORT int luaopen_x4lan_gate(lua_State *L) {
     METHOD(pilot_pending);
     METHOD(pilot_present_seat_camera);
     METHOD(pilot_device);
-    METHOD(pilot_camera_follow);
-    METHOD(pilot_camera);
-    METHOD(pilot_camera_status);
     METHOD(pilot_ship);
     METHOD(pilot_native_capture);
     METHOD(pilot_foot_walking);

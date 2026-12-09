@@ -13,10 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'tools/dev'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import census_clients
 import census_events
-import census_jobs
 import census_perf
 import census_scripts
-import census_threads
 import census_world
 import compare_native_world
 from test_census_events import client as event_log
@@ -129,29 +127,6 @@ class StreamCensusTests(unittest.TestCase):
             self.assertIsNone(result['pairs']['client2']['first_drawset_tick'])
             self.assertEqual(result['pairs']['client3']['first_drawset_tick'], 1)
             self.assertEqual(result['pairs']['client3']['scripts']['exec/move.idle']['draw_mismatch'], 1)
-
-    def test_threads_and_jobs_per_client(self):
-        def threads(word):
-            return ''.join(f'NATIVE_GATE THREAD_RNG tick={t} threads=1 skipped=0 ui=7 main=8 rows=abc:7:{word*(t+1):016x}\n' for t in (1, 2))
-        with tempfile.TemporaryDirectory() as d:
-            run = make_run(d, [threads(1), threads(1), threads(2)])
-            with mock.patch.object(census_threads, 'steps', lambda pairs, counter, limit: [1]*len(pairs)):
-                result = census_threads.analyse(run, Path('unused'), 10)
-            self.assertEqual(sorted(result['pairs']), ['client2', 'client3'])
-            self.assertIsNone(result['pairs']['client2']['active']['abc#1']['first_word_difference'])
-            self.assertEqual(result['pairs']['client3']['active']['abc#1']['first_word_difference'], 1)
-
-        def jobs(exit):
-            return (f'NATIVE_GATE JOB_RNG index=0 tick=1 key={"1"*16} cb=10 body=20 ord=0 cat=1 tid=5 seeded=1 '
-                    f'seed={"2"*16} exit={exit:016x}\n')
-        def count(rows, counter, limit):
-            for r in rows.values(): r['draws'] = int(r['exit'], 16)
-        with tempfile.TemporaryDirectory() as d:
-            run = make_run(d, [jobs(3), jobs(3), jobs(4)])
-            with mock.patch.object(census_jobs, 'count_draws', count):
-                result = census_jobs.analyse(run, Path('unused'), 10)
-            self.assertEqual(result['pairs']['client2']['bodies']['10/20']['draw_mismatch'], 0)
-            self.assertEqual(result['pairs']['client3']['bodies']['10/20']['draw_mismatch'], 1)
 
     def test_perf_native_breakdown_covers_every_client(self):
         def timing(frame):

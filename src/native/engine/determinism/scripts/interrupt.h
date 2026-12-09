@@ -23,7 +23,6 @@
 
 /* Parts, in include order (each needs only the ones above it):
  *   scripts/interrupt_faults.h     what the observers could not record
- *   scripts/boot_rng_anchor.h      the boot RNG anchor experiment
  *   scripts/interrupt_origin.h     which known X4 call started a run
  *   scripts/interrupt_step.h       one row per instruction of an observed run
  *   scripts/npc/nested_action.h    every script action; the NPC observers and the script RNG */
@@ -58,7 +57,6 @@ static uint64_t *interrupt_rng(void) {
     void **tls = *(void ***)((unsigned char *)NtCurrentTeb() + 0x58);
     return tls && tls[0] ? (uint64_t *)((unsigned char *)tls[0] + X4_OFF_THREAD_STATE_RNG_STATE) : NULL;
 }
-#include "determinism/scripts/boot_rng_anchor.h"
 #include "determinism/scripts/interrupt_origin.h"
 #include "determinism/scripts/interrupt_step.h"
 #include "determinism/scripts/npc/nested_action.h"
@@ -208,7 +206,6 @@ static uintptr_t interrupt_observe(interrupt_fn original, uint64_t *rng, void *e
 static __attribute__((noinline)) uintptr_t interrupt_run(void *exec, void *program, uint64_t begin,
                                                          uint64_t end, unsigned char mode) {
     uintptr_t caller = (uintptr_t)__builtin_return_address(0);
-    boot_rng_anchor_apply(BOOT_ANCHOR_RUN);
     return interrupt_observe((interrupt_fn)(thunk + 800), interrupt_rng(), exec, program, begin, end, mode,
                              caller);
 }
@@ -247,7 +244,6 @@ static void interrupt_event_observe(interrupt_event_fn original, uint64_t *rng, 
 }
 static __attribute__((noinline)) void interrupt_event(void *context) {
     uintptr_t caller = (uintptr_t)__builtin_return_address(0);
-    boot_rng_anchor_apply(BOOT_ANCHOR_EVENT);
     interrupt_event_observe((interrupt_event_fn)(X4P(INTERRUPT_EVENT_HANDLER)), interrupt_rng(), context,
                             caller);
 }

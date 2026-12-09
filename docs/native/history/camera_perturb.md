@@ -25,3 +25,9 @@ the original value goes back by compare-and-swap, unless another writer replaced
 ## 2026-12-02: one gate for both X4 builds
 
 The pin of SetFOVOption's body is mapped to the hotfix build through the build table like every other pin.
+
+## Removed (8 Dec 2026)
+
+The module, its Lua methods, switches, tests and tools were removed with the cut of code no game reaches (group 1
+of the 8 Dec cut proposal, accepted by the owner). Its stop reason number, if it had one, stays reserved. The code
+is in the history before that commit.

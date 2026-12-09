@@ -37,3 +37,9 @@ uses 0.5 on every client, whatever the profile or the options menu says.
 
 The Lua that armed the watch lived in a local replay overlay, never in the repository. No tool, doc or probe line calls
 `gate.health_watch`.
+
+## Removed (8 Dec 2026)
+
+The module, its Lua methods, switches, tests and tools were removed with the cut of code no game reaches (group 1
+of the 8 Dec cut proposal, accepted by the owner). Its stop reason number, if it had one, stays reserved. The code
+is in the history before that commit.

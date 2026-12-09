@@ -686,16 +686,13 @@ class SnapshotProbeTests(unittest.TestCase):
     PILOT_SANDBOX = PILOT_PREREQUISITES+'''
       X4LAN_CONFIG.native_gate_pilot_source='script'
       X4LAN_CONFIG.native_gate_pilot_window={30,600}
-      local gate=package.loadlib('gate')();device_calls={};follow_calls=0;camera_calls={}
+      local gate=package.loadlib('gate')();device_calls={}
       gate.pilot_inputs=function() return 1 end
       gate.pilot_inputs_status=function() return 'armed=1 source=script failures=0' end
       gate.pilot_inputs_frame=function() return 'PILOT_1:1:0:0000000000000000' end
       gate.pilot_device=function(kind,pad,invert) device_calls[#device_calls+1]=kind..':'..pad..':'..invert;return 1,1 end
       gate.render_rng_split=function(mode) assert(mode=='split');return 1 end
       gate.render_rng_split_status=function() return 'mode=split' end
-      gate.pilot_camera_follow=function() follow_calls=follow_calls+1;return 1 end
-      gate.pilot_camera=function(tick) camera_calls[#camera_calls+1]=tick;return tick<32 and 'applied' or 'held' end
-      gate.pilot_camera_status=function() return 'stage=test' end
       X4LAN_SHA256.digest=function(data) hashed_data=data;return string.rep('b',64) end
     '''
 
@@ -743,43 +740,6 @@ class SnapshotProbeTests(unittest.TestCase):
             self.lua.execute(SOURCE);self.lua.execute('update()')
             lines=list(self.lua.globals().logs.values())
             self.assertTrue(any('pilot device refused' in line or 'pilot invert' in line for line in lines),case)
-            self.assertEqual(self.lua.globals().loads,0,case)
-
-    def test_pilot_camera_follow_runs_from_window_start_logs_changes_and_stays_out_of_the_hash(self):
-        self.lua.execute(self.PILOT_SANDBOX+'''
-          X4LAN_CONFIG.slot='p2'
-          X4LAN_CONFIG.native_gate_render_rng_split=true
-          X4LAN_CONFIG.native_gate_pilot_camera_follow={false,true}
-        ''')
-        lines=self.run_admitted([29,30,31,32,33])
-        self.assertEqual(self.lua.globals().follow_calls,2)
-        self.assertEqual(list(self.lua.globals().camera_calls.values()),[30,31,32,33])
-        camera=[line for line in lines if 'PILOT_CAMERA tick=' in line]
-        self.assertEqual(len(camera),2)  # applied at 30, held from 32
-        self.assertIn('PILOT_CAMERA tick=30 stage=test',camera[0]);self.assertIn('PILOT_CAMERA tick=32 stage=test',camera[1])
-        self.assertTrue(any('PILOT_CAMERA_ARMED slot=2' in line for line in lines))
-        self.assertNotIn('stage',self.lua.globals().hashed_data)
-        self.lua.execute("state.active=0;state.completed=1;setmetatable(state,{__index=function() return 0 end});update()")
-        self.assertTrue(any('PILOT_CAMERA_STOP stage=test' in line for line in self.lua.globals().logs.values()))
-        # The occupied ship's client (false entry) never arms or calls the camera.
-        self.setUp()
-        self.lua.execute(self.PILOT_SANDBOX+'''
-          X4LAN_CONFIG.native_gate_render_rng_split=true
-          X4LAN_CONFIG.native_gate_pilot_camera_follow={false,true}
-        ''')
-        self.run_admitted([30,31])
-        self.assertEqual(self.lua.globals().follow_calls,0);self.assertEqual(len(self.lua.globals().camera_calls),0)
-        # Differing cameras require the render RNG split.
-        for case in ('X4LAN_CONFIG.native_gate_render_rng_split=nil',"X4LAN_CONFIG.native_gate_render_rng_split='observe'",
-                     "X4LAN_CONFIG.native_gate_pilot_camera_follow='yes'","package.loadlib('gate')().pilot_camera_follow=function() return 0 end"):
-            self.setUp()
-            self.lua.execute(self.PILOT_SANDBOX+'''
-              X4LAN_CONFIG.native_gate_render_rng_split=true
-              X4LAN_CONFIG.native_gate_pilot_camera_follow=true
-              package.loadlib('gate')().render_rng_split=function() return 1 end
-            '''+case)
-            self.lua.execute(SOURCE);self.lua.execute('update()')
-            self.assertTrue(any('pilot camera anchor refused' in line for line in self.lua.globals().logs.values()),case)
             self.assertEqual(self.lua.globals().loads,0,case)
 
     def test_pilot_predict_arms_per_client_logs_rows_and_stays_out_of_the_hash(self):
@@ -1765,77 +1725,6 @@ class SnapshotProbeTests(unittest.TestCase):
             self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
             self.assertEqual(self.lua.globals().loads,0)
             self.assertTrue(any('body pose refused' in line for line in self.lua.globals().logs.values()),config)
-
-    def test_frame_watch_arms_before_the_load_ends_before_the_frame_and_drains_rows(self):
-        self.lua.execute('''
-          X4LAN_CONFIG.native_gate_seed_rng=true
-          X4LAN_CONFIG.native_gate_draw_watch_frame=true
-          local gate=package.loadlib('gate')();order={};rows={'index=0 tick=777 id=0000000000000000 store=1 rip=i014ddcc2 chain=i014eefe4 word=0000000000000001'}
-          gate.draw_watch_frame=function(...) assert(select('#',...)==0);order[#order+1]='arm';return 1 end
-          gate.draw_watch_frame_end=function() order[#order+1]='end';return 0 end
-          gate.draw_watch_status=function() return 'frame=1' end
-          gate.draw_watch_row=function(i) return rows[i+1] end
-          gate.draw_watch_stray=function() return nil end
-        ''')
-        self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
-        self.assertEqual(self.lua.globals().loads,1)
-        calls=list(self.lua.globals().order.values())
-        self.assertEqual(calls.count('arm'),1)
-        self.assertEqual(calls[calls.index('arm')+1:].count('arm'),0)
-        self.assertIn('end',calls)
-        self.lua.execute('state.boot_phase=3;state.issued=1;is_menu=false;update()')
-        lines=list(self.lua.globals().logs.values())
-        self.assertTrue(any('DRAW_WATCH_FRAME_ARMED' in line for line in lines))
-        self.assertTrue(any('DRAW_WATCH_ROW index=0 tick=777 id=0000000000000000 store=1 rip=i014ddcc2' in line for line in lines))
-
-    def test_frame_watch_refused_without_the_seed_or_with_the_list(self):
-        block=SOURCE[SOURCE.index("  if cfg.native_gate_draw_watch_frame then"):SOURCE.index("   log('DRAW_WATCH_FRAME_ARMED')")]
-        self.assertIn('cfg.native_gate_seed_rng and not cfg.native_gate_draw_watch',block)
-        self.assertIn("'draw watch frame refused'",block)
-
-    def test_draw_watch_arms_its_ids_after_the_all_ship_rng_and_drains_rows(self):
-        self.lua.execute('''
-          X4LAN_CONFIG.native_gate_world_identities=true
-          X4LAN_CONFIG.native_gate_agent_rng=true
-          X4LAN_CONFIG.native_gate_ship_rng=true
-          X4LAN_CONFIG.native_gate_actor_rng_all=true
-          X4LAN_CONFIG.native_gate_draw_watch={'00000000000ae79c'}
-          local gate=package.loadlib('gate')();order={};rows={'index=0 tick=777 id=00000000000ae79c store=1 rip=i014ddcc2 chain=i014eefe4,-00000000,-00000000,-00000000 word=1'}
-          gate.actor_rng_all=function() order[#order+1]='all';return 1 end
-          gate.actor_rng_all_status=function() return 'armed=1' end
-          gate.draw_watch_add=function(id) order[#order+1]='add '..id;return 1 end
-          gate.draw_watch=function(...) assert(select('#',...)==0);order[#order+1]='arm';return 1 end
-          gate.draw_watch_status=function() return 'armed=1 ids=1' end
-          gate.draw_watch_row=function(i) return rows[i+1] end
-          strays={'row=0 stray=1 tick=777 mine=1 active=0 armed=1 admitted=1 dr6=ffff0ff1 rip=g0009b64b chain=g0007d301'}
-          gate.draw_watch_stray=function(i) return strays[i+1] end
-        ''')
-        self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
-        self.assertEqual(list(self.lua.globals().order.values()),['all','add 00000000000ae79c','arm']);self.assertEqual(self.lua.globals().loads,1)
-        self.lua.execute('state.boot_phase=3;state.issued=1;is_menu=false;update()')
-        lines=list(self.lua.globals().logs.values())
-        self.assertTrue(any('DRAW_WATCH_ARMED ids=1' in line for line in lines))
-        self.assertTrue(any('DRAW_WATCH_ROW index=0 tick=777 id=00000000000ae79c store=1 rip=i014ddcc2' in line for line in lines))
-        self.assertEqual(sum('DRAW_WATCH_STRAY row=0 stray=1 tick=777 mine=1' in line for line in lines),1)
-        for config,why in (("X4LAN_CONFIG.native_gate_draw_watch={'00000000000ae79c'}",'draw watch needs native_gate_actor_rng_all'),
-                           ("X4LAN_CONFIG.native_gate_world_identities=true;X4LAN_CONFIG.native_gate_agent_rng=true;X4LAN_CONFIG.native_gate_ship_rng=true;"
-                            "X4LAN_CONFIG.native_gate_actor_rng_all=true;X4LAN_CONFIG.native_gate_draw_watch={'ae79c'}",'draw watch refused'),
-                           ("X4LAN_CONFIG.native_gate_world_identities=true;X4LAN_CONFIG.native_gate_agent_rng=true;X4LAN_CONFIG.native_gate_ship_rng=true;"
-                            "X4LAN_CONFIG.native_gate_actor_rng_all=true;X4LAN_CONFIG.native_gate_draw_watch={'00000000000ae79c'};native=0",'draw watch refused')):
-            self.setUp()
-            self.lua.execute(config+'''
-              local gate=package.loadlib('gate')()
-              gate.actor_rng_all=function() return 1 end
-              gate.actor_rng_all_status=function() return 'armed=1' end
-              gate.draw_watch_add=function() return 1 end
-              gate.draw_watch=function() return native or 1 end
-              gate.draw_watch_status=function() return 'stage=self_test' end
-              gate.draw_watch_row=function() return nil end
-              gate.draw_watch_stray=function() return nil end
-            ''')
-            self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
-            self.assertEqual(self.lua.globals().loads,0)
-            self.assertTrue(any(why in line for line in self.lua.globals().logs.values()),why)
 
     def test_actor_rng_rows_arm_after_the_all_ship_rng_and_drain_every_admitted_tick(self):
         self.lua.execute('''
@@ -3749,54 +3638,6 @@ class SnapshotProbeTests(unittest.TestCase):
             self.assertEqual(self.lua.globals().loads,0)
             self.assertTrue(any(why in line for line in self.lua.globals().logs.values()),why)
 
-    def test_wreck_watch_arms_after_the_watch_and_drains_at_once(self):
-        self.lua.execute("""
-          X4LAN_CONFIG.native_gate_motion_watch={'0000000000176ad5'}
-          X4LAN_CONFIG.native_gate_wreck_watch=true
-          local gate=package.loadlib('gate')();order={};frames={}
-          gate.motion_watch=function(id) order[#order+1]='watch';return 1 end
-          gate.motion_watch_frame=function(t) order[#order+1]='mframe';return 1 end
-          gate.motion_watch_row=function() return nil end
-          gate.motion_watch_status=function() return 'watched=1' end
-          gate.wreck_watch=function(...) assert(select('#',...)==0);order[#order+1]='wreck';return 1 end
-          gate.wreck_watch_frame=function(t) order[#order+1]='wframe';frames[#frames+1]=t;return 1 end
-          gate.wreck_watch_status=function() return 'armed=1' end
-          local rows={'index=0 tick=2466 saved=0000000000176ad5 attention=2 ctrl=02c3f5f0 seq=2 ldc=2021 body=-'}
-          gate.wreck_watch_row=function(i) return rows[i+1] end
-          local writes={'index=0 tick=2492 saved=0000000000176ad5 kind=physics depth=0 ui=1'}
-          gate.wreck_watch_write_row=function(i) return writes[i+1] end
-        """)
-        self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
-        self.assertEqual(self.lua.globals().loads,1)
-        self.assertEqual(list(self.lua.globals().order.values())[:2],['watch','wreck'])
-        self.assertTrue(any('WRECK_WATCH_ARMED' in line for line in self.lua.globals().logs.values()))
-        self.lua.execute('state.boot_phase=3;state.issued=1;is_menu=false')
-        self.lua.execute(SOURCE);self.lua.execute('update();state.issued=2;update()')
-        order=list(self.lua.globals().order.values())
-        self.assertIn('wframe',order);self.assertLess(order.index('mframe'),order.index('wframe'))
-        logs=list(self.lua.globals().logs.values())
-        self.assertEqual(sum('WRECK index=0 tick=2466 saved=0000000000176ad5 attention=2 ctrl=02c3f5f0 seq=2' in line for line in logs),1)
-        self.assertEqual(sum('WRECK_WRITE index=0 tick=2492 saved=0000000000176ad5 kind=physics' in line for line in logs),1)
-        for config,why in (("X4LAN_CONFIG.native_gate_wreck_watch=true",'wreck watch needs native_gate_motion_watch'),
-                           ("X4LAN_CONFIG.native_gate_motion_watch={'0000000000176ad5'};X4LAN_CONFIG.native_gate_wreck_watch=true;native=0",'wreck watch refused'),
-                           ("X4LAN_CONFIG.native_gate_motion_watch={'0000000000176ad5'};X4LAN_CONFIG.native_gate_wreck_watch=1",'wreck watch refused')):
-            self.setUp()
-            self.lua.execute(config+"""
-              local gate=package.loadlib('gate')()
-              gate.motion_watch=function() return 1 end
-              gate.motion_watch_frame=function() return 1 end
-              gate.motion_watch_row=function() return nil end
-              gate.motion_watch_status=function() return 'watched=1' end
-              gate.wreck_watch=function() return native or 1 end
-              gate.wreck_watch_frame=function() return 1 end
-              gate.wreck_watch_row=function() return nil end
-              gate.wreck_watch_write_row=function() return nil end
-              gate.wreck_watch_status=function() return 'armed=0' end
-            """)
-            self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
-            self.assertEqual(self.lua.globals().loads,0,config)
-            self.assertTrue(any(why in line for line in self.lua.globals().logs.values()),why)
-
     def test_physics_trace_from_arms_after_the_trace(self):
         self.lua.execute('''
           X4LAN_CONFIG.native_gate_world_identities=true
@@ -4443,206 +4284,6 @@ class SnapshotProbeTests(unittest.TestCase):
             self.assertTrue(any('mass traffic refused' in line for line in self.lua.globals().logs.values()))
             self.assertEqual(self.lua.globals().mass_calls,1 if called else None)
 
-    def test_camera_offset_runs_only_on_the_named_client_every_admitted_tick(self):
-        for client,slot,local in (('2','p2',True),("'p2'",'p2',True),('2','p1',False),("'p1'",'p1',True)):
-            self.setUp()
-            self.lua.execute('''
-              X4LAN_CONFIG.slot='%s'
-              X4LAN_CONFIG.native_gate_camera_offset={client=%s,y=70000}
-              local gate=package.loadlib('gate')();applied={}
-              gate.camera_offset=function(tick,x,y,z) assert(x==0 and y==70000 and z==0);applied[#applied+1]=tick;return 1 end
-              gate.camera_offset_status=function() return 'tick='..(applied[#applied] or 0)..' calls='..#applied..' failures=0' end
-            ''' % (slot,client))
-            self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
-            self.assertEqual(self.lua.globals().loads,1);self.assertEqual(len(self.lua.globals().applied),0)
-            self.lua.execute('state.boot_phase=3;state.issued=1;is_menu=false')
-            self.lua.execute(SOURCE);self.lua.execute('update();state.issued=2;update();%sstate.active=0;state.reason=1;update()' % STOP_FIELDS)
-            lines=list(self.lua.globals().logs.values())
-            self.assertEqual(list(self.lua.globals().applied.values()),[1,2] if local else [])
-            self.assertTrue(any('CAMERA_OFFSET_ARMED slot=p' in line and 'local='+str(local).lower()+' offset=0,70000,0' in line for line in lines))
-            self.assertEqual(any('CAMERA_OFFSET tick=2 tick=2 calls=2' in line for line in lines),local)
-            self.assertEqual(any('CAMERA_OFFSET_STOP' in line for line in lines),local)
-            self.assertFalse(any('ERROR' in line for line in lines))
-
-    def test_camera_anchor_runs_only_on_the_named_client_with_the_slot(self):
-        for client,slot,local,chase,expect in (('2','p2',True,'','40,10'),("'p2'",'p2',True,',back=0,up=0','0,0'),('2','p1',False,'','40,10'),
-                                               ('2','p2',True,',back=-25.5,up=4','-25.5,4')):
-            self.setUp()
-            self.lua.execute('''
-              X4LAN_CONFIG.slot='%s'
-              X4LAN_CONFIG.native_gate_view_points='players'
-              X4LAN_CONFIG.native_gate_camera_anchor={client=%s,slot=2%s}
-              local gate=package.loadlib('gate')();applied={};chase={}
-              gate.view_points=function() return 1 end
-              gate.view_points_frame=function() return 1 end
-              gate.view_points_status=function() return 'mode=players' end
-              gate.camera_anchor=function(tick,slot,back,up,orbit,...) assert(slot==2 and orbit==0 and select('#',...)==0);applied[#applied+1]=tick;chase[#chase+1]=back..','..up;return 1 end
-              gate.camera_anchor_status=function() return 'tick='..(applied[#applied] or 0)..' calls='..#applied..' failures=0' end
-            ''' % (slot,client,chase))
-            self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
-            self.assertEqual(self.lua.globals().loads,1);self.assertEqual(len(self.lua.globals().applied),0)
-            self.lua.execute('state.boot_phase=3;state.issued=1;is_menu=false')
-            self.lua.execute(SOURCE);self.lua.execute('update();state.issued=2;update();%sstate.active=0;state.reason=1;update()' % STOP_FIELDS)
-            lines=list(self.lua.globals().logs.values())
-            self.assertEqual(list(self.lua.globals().applied.values()),[1,2] if local else [])
-            self.assertEqual(set(self.lua.globals().chase.values()),{expect} if local else set())
-            self.assertTrue(any('CAMERA_ANCHOR_ARMED client=p2 local='+str(local).lower()+' slot=2 chase='+expect in line for line in lines))
-            self.assertEqual(any('CAMERA_ANCHOR tick=2 tick=2 calls=2' in line for line in lines),local)
-            self.assertEqual(any('CAMERA_ANCHOR_STOP' in line for line in lines),local)
-            self.assertFalse(any('CAMERA_OFFSET' in line for line in lines))
-            self.assertFalse(any('ERROR' in line for line in lines))
-        for value in ("{client=2,slot=3}","{client=3,slot=2}","{client=2}","true","{client=2,slot=2,back=6000}","{client=2,slot=2,up=0/0}",
-                      "{client=2,slot=2,back='far'}",
-                      "{client=2,slot=2};X4LAN_CONFIG.native_gate_camera_offset={client=2,z=1}",
-                      "{client=2,slot=2};X4LAN_CONFIG.native_gate_view_points=nil",
-                      "{client=2,slot=2};X4LAN_CONFIG.native_gate_pilot_camera_follow=true"):
-            self.setUp()
-            self.lua.execute('X4LAN_CONFIG.native_gate_view_points="players";X4LAN_CONFIG.native_gate_camera_anchor=%s;local gate=package.loadlib("gate")();'
-                             'gate.view_points=function() return 1 end;gate.view_points_frame=function() return 1 end;'
-                             'gate.view_points_status=function() return "x" end;gate.camera_offset=function() return 1 end;'
-                             'gate.camera_offset_status=function() return "x" end;'
-                             'gate.camera_anchor=function() return 1 end;gate.camera_anchor_status=function() return "x" end' % value)
-            self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
-            self.assertEqual(self.lua.globals().loads,0,value)
-            self.assertTrue(any('camera anchor refused' in line for line in self.lua.globals().logs.values()),value)
-
-    def test_camera_anchor_own_follows_the_local_slot_except_slot_one(self):
-        for slot,value,local,expect in (('p2',"'own'",True,'slot=2 chase=40,10'),('p1',"'own'",False,'slot=1 chase=40,10'),
-                                       ('p2',"{own=true,back=60,up=12}",True,'slot=2 chase=60,12')):
-            self.setUp()
-            self.lua.execute('''
-              X4LAN_CONFIG.slot='%s'
-              X4LAN_CONFIG.native_gate_view_points='players'
-              X4LAN_CONFIG.native_gate_camera_anchor=%s
-              local gate=package.loadlib('gate')();applied={}
-              gate.view_points=function() return 1 end
-              gate.view_points_frame=function() return 1 end
-              gate.view_points_status=function() return 'mode=players' end
-              gate.camera_anchor=function(tick,slot,back,up) applied[#applied+1]=slot..':'..back..','..up;return 1 end
-              gate.camera_anchor_status=function() return 'tick=1 calls='..#applied..' failures=0' end
-            ''' % (slot,value))
-            self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
-            self.assertEqual(self.lua.globals().loads,1)
-            self.lua.execute('state.boot_phase=3;state.issued=1;is_menu=false')
-            self.lua.execute(SOURCE);self.lua.execute('update();state.issued=2;update()')
-            lines=list(self.lua.globals().logs.values())
-            self.assertTrue(any('CAMERA_ANCHOR_ARMED client=own local='+str(local).lower()+' '+expect in line for line in lines),(slot,value))
-            applied=list(self.lua.globals().applied.values())
-            self.assertEqual(bool(applied),local)
-            if local: self.assertTrue(all(a.startswith('2:') for a in applied))
-        # orbit=true passes 1 to the gate (the keypad turns the chase rig on that client)
-        self.setUp()
-        self.lua.execute('''
-          X4LAN_CONFIG.slot='p2'
-          X4LAN_CONFIG.native_gate_view_points='players'
-          X4LAN_CONFIG.native_gate_camera_anchor={own=true,orbit=true}
-          local gate=package.loadlib('gate')();orbits={}
-          gate.view_points=function() return 1 end
-          gate.view_points_frame=function() return 1 end
-          gate.view_points_status=function() return 'mode=players' end
-          gate.camera_anchor=function(tick,slot,back,up,orbit) orbits[#orbits+1]=orbit;return 1 end
-          gate.camera_anchor_keys=function(...) anchor_keys={...};return 1 end
-          gate.camera_anchor_status=function() return 'tick=1 failures=0' end
-        ''')
-        self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
-        self.lua.execute('state.boot_phase=3;state.issued=1;is_menu=false')
-        self.lua.execute(SOURCE);self.lua.execute('update();state.issued=2;update()')
-        self.assertEqual(set(self.lua.globals().orbits.values()),{1})
-        self.assertTrue(any('CAMERA_ANCHOR_ARMED client=own local=true slot=2 chase=40,10 orbit=1 keys=modifier=CONTROL,yaw_left=J,yaw_right=L,'
-                            'pitch_up=I,pitch_down=K,zoom_in=U,zoom_out=O,reset=P' in line for line in self.lua.globals().logs.values()))
-        self.assertEqual(list(self.lua.globals().anchor_keys.values()),[0x11,ord('J'),ord('L'),ord('I'),ord('K'),ord('U'),ord('O'),ord('P')])
-        # 'numpad' and a named map pass their virtual keys
-        for spec,expect in (("'numpad'",[0,0x64,0x66,0x68,0x62,0x6b,0x6d,0x65]),
-                            ("{modifier='SHIFT',yaw_left='left',yaw_right='RIGHT',reset='HOME'}",[0x10,0x25,0x27,ord('I'),ord('K'),ord('U'),ord('O'),0x24])):
-            self.setUp()
-            self.lua.execute('''
-              X4LAN_CONFIG.slot='p2'
-              X4LAN_CONFIG.native_gate_view_points='players'
-              X4LAN_CONFIG.native_gate_camera_anchor={own=true,orbit=%s}
-              local gate=package.loadlib('gate')()
-              gate.view_points=function() return 1 end
-              gate.view_points_frame=function() return 1 end
-              gate.view_points_status=function() return 'mode=players' end
-              gate.camera_anchor=function() return 1 end
-              gate.camera_anchor_keys=function(...) anchor_keys={...};return 1 end
-              gate.camera_anchor_status=function() return 'tick=1 failures=0' end
-            ''' % spec)
-            self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
-            self.assertEqual(self.lua.globals().loads,1,spec)
-            self.assertEqual(list(self.lua.globals().anchor_keys.values()),expect,spec)
-        for value in ("{own=false}","'mine'","{own=true,orbit='yes'}","{own=true,orbit={yaw_left='NOPE'}}","{own=true,orbit={modifier='ALT'}}"):
-            self.setUp()
-            self.lua.execute('X4LAN_CONFIG.slot="p2";X4LAN_CONFIG.native_gate_view_points="players";X4LAN_CONFIG.native_gate_camera_anchor=%s;'
-                             'local gate=package.loadlib("gate")();gate.view_points=function() return 1 end;gate.view_points_frame=function() return 1 end;'
-                             'gate.view_points_status=function() return "x" end;gate.camera_anchor=function() return 1 end;gate.camera_anchor_status=function() return "x" end' % value)
-            self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
-            self.assertEqual(self.lua.globals().loads,0,value)
-            self.assertTrue(any('camera anchor refused' in line for line in self.lua.globals().logs.values()),value)
-
-    def test_camera_offset_refuses_invalid_settings_and_fails_closed(self):
-        for value in ('{client=3,x=1}',"{client='p3',x=1}",'{client=1}','{client=1,x=2e7}','{client=1,x=0/0}','true',"'p1'"):
-            self.setUp()
-            self.lua.execute('X4LAN_CONFIG.native_gate_camera_offset=%s;local gate=package.loadlib("gate")();'
-                             'gate.camera_offset=function() return 1 end;gate.camera_offset_status=function() return "x" end' % value)
-            self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
-            self.assertEqual(self.lua.globals().loads,0,value)
-            self.assertTrue(any('camera offset refused' in line for line in self.lua.globals().logs.values()),value)
-        self.setUp()
-        self.lua.execute('''
-          X4LAN_CONFIG.native_gate_camera_offset={client=1,z=5000}
-          local gate=package.loadlib('gate')()
-          gate.camera_offset=function() return 0 end
-          gate.camera_offset_status=function() return 'stage=overwritten failures=1' end
-          state.boot_phase=3;state.issued=1;is_menu=false
-        ''')
-        self.lua.execute(SOURCE);self.lua.execute('update()')
-        lines=list(self.lua.globals().logs.values())
-        self.assertEqual(self.lua.globals().state.active,0);self.assertEqual(self.lua.globals().reports,0)
-        self.assertTrue(any('ERROR' in line and 'camera offset failed stage=overwritten' in line for line in lines))
-
-    def test_camera_perturbation_runs_only_on_the_named_client_every_admitted_tick(self):
-        for target,slot,local in (('2','p2',True),("'p2'",'p2',True),('2','p1',False),("'p1'",'p1',True)):
-            self.setUp()
-            self.lua.execute('''
-              X4LAN_CONFIG.slot='%s'
-              X4LAN_CONFIG.native_gate_camera_perturb=%s
-              local gate=package.loadlib('gate')();perturbed={}
-              gate.camera_perturb=function(tick) perturbed[#perturbed+1]=tick;return 1 end
-              gate.camera_perturb_status=function() return 'tick='..(perturbed[#perturbed] or 0)..' calls='..#perturbed..' failures=0' end
-            ''' % (slot,target))
-            self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
-            self.assertEqual(self.lua.globals().loads,1);self.assertEqual(len(self.lua.globals().perturbed),0)
-            self.lua.execute('state.boot_phase=3;state.issued=1;is_menu=false')
-            self.lua.execute(SOURCE);self.lua.execute('update();state.issued=2;update();%sstate.active=0;state.reason=1;update()' % STOP_FIELDS)
-            lines=list(self.lua.globals().logs.values())
-            self.assertEqual(list(self.lua.globals().perturbed.values()),[1,2] if local else [])
-            self.assertTrue(any('CAMERA_PERTURB_ARMED slot=p%s local=%s' % (slot[1] if local else '2',str(local).lower()) in line for line in lines))
-            self.assertEqual(any('CAMERA_PERTURB tick=2 tick=2 calls=2' in line for line in lines),local)
-            self.assertEqual(any('CAMERA_PERTURB_STOP' in line for line in lines),local)
-            self.assertFalse(any('ERROR' in line for line in lines))
-
-    def test_camera_perturbation_refuses_invalid_targets_and_fails_closed(self):
-        for target in ('3',"'p3'",'true','0',"'2'"):
-            self.setUp()
-            self.lua.execute('X4LAN_CONFIG.native_gate_camera_perturb=%s;local gate=package.loadlib("gate")();'
-                             'gate.camera_perturb=function() return 1 end;gate.camera_perturb_status=function() return "x" end' % target)
-            self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
-            self.assertEqual(self.lua.globals().loads,0)
-            self.assertTrue(any('camera perturbation refused' in line for line in self.lua.globals().logs.values()))
-        self.setUp()
-        self.lua.execute('''
-          X4LAN_CONFIG.native_gate_camera_perturb=1
-          local gate=package.loadlib('gate')()
-          gate.camera_perturb=function() return 0 end
-          gate.camera_perturb_status=function() return 'stage=fov_changed failures=1' end
-          state.boot_phase=3;state.issued=1;is_menu=false
-        ''')
-        self.lua.execute(SOURCE);self.lua.execute('update()')
-        lines=list(self.lua.globals().logs.values())
-        self.assertEqual(self.lua.globals().state.active,0);self.assertEqual(self.lua.globals().reports,0)
-        self.assertTrue(any('ERROR' in line and 'camera perturbation failed stage=fov_changed' in line for line in lines))
-        self.assertTrue(any('CAMERA_PERTURB_STOP stage=fov_changed' in line for line in lines))
-
     def test_travel_determinism_requires_serial_pathing_and_the_lifted_budget(self):
         for serial,mask,value in (('false','3','true'),('true','1','true'),('true','nil','true'),('true','3',"'1'")):
             self.setUp()
@@ -4896,9 +4537,7 @@ class SnapshotProbeTests(unittest.TestCase):
                ("'on'",'3','',False),("'key'",'4','',False),("'key'",'8','',False),("'key'",'1.5','',False),("'key'","'3'",'',False),
                ("'key'",'3','X4LAN_CONFIG.native_gate_script_rng_rows=1',False),
                ("'key'",'3','X4LAN_CONFIG.native_gate_ai_rng=true',False),("'key'",'3','X4LAN_CONFIG.native_gate_interrupt_rng=true',False),
-               ("'key'",'3','X4LAN_CONFIG.native_gate_npc_rng=true',False),("'observe'",'3','X4LAN_CONFIG.native_gate_npc_rng=true;gate.npc_exec=function() return 0 end;gate.npc_exec_clear=function() return 1 end',True),
-               ("'observe'",'7',"X4LAN_CONFIG.native_gate_boot_rng_anchor='0123456789abcdef'",False),
-               ("'observe'",'3',"X4LAN_CONFIG.native_gate_boot_rng_anchor='0123456789abcdef'",True))
+               ("'key'",'3','X4LAN_CONFIG.native_gate_npc_rng=true',False),("'observe'",'3','X4LAN_CONFIG.native_gate_npc_rng=true;gate.npc_exec=function() return 0 end;gate.npc_exec_clear=function() return 1 end',True))
         for mode,mask,extra,accepted in cases:
             self.setUp()
             self.lua.execute(self.SCRIPT_RNG_PREREQUISITES+'''
@@ -4906,7 +4545,6 @@ class SnapshotProbeTests(unittest.TestCase):
               X4LAN_CONFIG.native_gate_script_rng_mask=%s
               %s
               local gate=package.loadlib('gate')()
-              gate.boot_rng_anchor=function() return 1 end
               gate.script_rng=function(mode,mask,rows) assert(rows==0);arm_calls=(arm_calls or 0)+1;return 1 end
             ''' % (mode,mask,extra))
             self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
@@ -5457,39 +5095,6 @@ class SnapshotProbeTests(unittest.TestCase):
         rows = [line.split('BUILD_RNG_ROW ')[1] for line in lines if 'BUILD_RNG_ROW ' in line]
         self.assertEqual(rows, ['index=0 phase=2', 'index=1 phase=2'])
         self.assertFalse(any('ERROR' in line for line in lines))
-
-    def test_ui_cargo_arms_logs_status_and_drains_rows(self):
-        self.lua.execute('''
-          X4LAN_CONFIG.native_gate_world_identities=true
-          X4LAN_CONFIG.native_gate_ui_cargo='block'
-          local gate=package.loadlib('gate')();modes={}
-          gate.ui_cargo=function(mode) modes[#modes+1]=mode;return 1 end
-          gate.ui_cargo_status=function() return 'installed=1 mode=block frame=1 blocked=2' end
-          gate.ui_cargo_row=function(i) if i<2 then return 'index='..i..' tick=1 site=GetStorageData class=saved key=0000000000043cc2 blocked=1' end end
-        ''')
-        self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
-        self.assertEqual(list(self.lua.globals().modes.values()),['block']);self.assertEqual(self.lua.globals().loads,1)
-        self.lua.execute('state.boot_phase=3;state.issued=1;is_menu=false')
-        self.lua.execute(SOURCE);self.lua.execute('update()')
-        lines=list(self.lua.globals().logs.values())
-        self.assertTrue(any('UI_CARGO_ARMED mode=block' in line for line in lines))
-        self.assertTrue(any('UI_CARGO tick=1 installed=1 mode=block' in line for line in lines))
-        rows=[line for line in lines if 'NATIVE_GATE UI_CARGO_ROW ' in line]
-        self.assertEqual([row.split('UI_CARGO_ROW ')[1].split(' ')[0] for row in rows],['index=0','index=1'])
-        self.assertFalse(any('ERROR' in line for line in lines))
-        for mode,identities,native in (("'key'",'true',1),("'block'",'false',1),('true','true',1),("'observe'",'true',0)):
-            self.setUp()
-            self.lua.execute('''
-              X4LAN_CONFIG.native_gate_world_identities=%s
-              X4LAN_CONFIG.native_gate_ui_cargo=%s
-              local gate=package.loadlib('gate')()
-              gate.ui_cargo=function() return %d end
-              gate.ui_cargo_status=function() return 'stage=pins' end
-              gate.ui_cargo_row=function() end
-            ''' % (identities,mode,native))
-            self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
-            self.assertEqual(self.lua.globals().loads,0,(mode,identities,native))
-            self.assertTrue(any('ui cargo refused' in line for line in self.lua.globals().logs.values()),(mode,identities,native))
 
     def test_supply_rows_arm_and_drain_rows(self):
         self.lua.execute('''

@@ -69,8 +69,8 @@ static int view_present_arm(double mode) {
     return 1;
 }
 /* The index in the latched list of pilot slot `slot`'s view point; -1 none. A slot left out moves the later
- * ones up, so an index is not a slot. */
-static int view_index_of_slot(unsigned slot) {
+ * ones up, so an index is not a slot. Only the tests call it since the chase camera was cut. */
+__attribute__((unused)) static int view_index_of_slot(unsigned slot) {
     for (unsigned i = 0; view_latched && i < view_count && i < VIEW_MAX; i++) {
         if (view_slots[i] == slot) {
             return (int)i;

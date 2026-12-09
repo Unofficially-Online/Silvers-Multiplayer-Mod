@@ -664,7 +664,7 @@ static void test_pilot_native_image(const char *path) {
             {0xd9cc30, 137, "2f09f72542b0e0526df12d2df393b4c5fb2a2a909ac4539162a8125417f6ee27"},
             {0x1252850, 241, "5fe3f1305271b133209201783f6adffe36e8ab1e64ccdd5eff7ecbbd9302d7f4"},
             {0xd8dd50, 81, "d819afff6cb97c4b41d44bfb9a52a6290cf93cc53659d34ac994e1428cbc0600"},
-            /* Camera follow (players/camera/pilot_camera.h). */
+            /* Camera follow (its module was removed on 8 Dec; the bytes are still pinned here). */
             {0x1b9230, 56, "0e2bf084c10d06627552f4e24838c733974245484eaa3aea6ed6d313fee3cb39"},
             {0x1b3750, 56, "33ed5545283ccc7429d7af1752b1daf356a7ab5e73d74edec87b16e3b3e3fc73"},
             {0xafd280, 41, "1676383ebd57066fefa93ca02e48f3167bbebf4e6cf2c9fb3b1259ef9bb4d4ef"},

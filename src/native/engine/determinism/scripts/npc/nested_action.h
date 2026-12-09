@@ -185,7 +185,6 @@ static void nested_action_chain(void *node, void *exec, void *frame) {
     }
 }
 static void nested_action_run(void *node, void *exec, void *frame) {
-    boot_rng_anchor_apply(BOOT_ANCHOR_ACTION);
     world_action_callback_fn observer =
             (world_action_callback_fn)InterlockedCompareExchangePointer(&world_action_callback, NULL, NULL);
     if (observer) {

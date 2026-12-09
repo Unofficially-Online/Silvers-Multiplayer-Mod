@@ -72,7 +72,6 @@ PROBE_STUBS = '''
                 report=function(tick) reports=reports+1;state.report_tick=tick;return 1 end,stop=function() state.active=0;return 1 end}
               gate.pilot_inputs=function(...) calls[#calls+1]='inputs:'..table.concat({...},'/');return 1 end
               gate.pilot_device=function(kind,pad,invert) calls[#calls+1]='device:'..kind;return 1,1 end
-              gate.pilot_camera_follow=function() calls[#calls+1]='follow';return 1 end
               gate.pilot_native=function(requests) calls[#calls+1]='native:'..requests;return 1 end
               gate.pilot_native_refusals=function() return nil end
               gate.render_rng_split=function(mode) return mode=='split' and 1 or 0 end
@@ -146,19 +145,12 @@ class SandboxBuilderTests(unittest.TestCase):
         self.assertIn('X4LAN_CONFIG.native_gate_pilot_delay = 5', lines)
         self.assertIn('X4LAN_CONFIG.native_gate_pilot_window = {40,900}', lines)
         self.assertIn('X4LAN_CONFIG.native_gate_world_hash_stride = 300', lines)
-        for key in ('camera_follow', 'battle_engage', 'pilot_capture'):
+        for key in ('battle_engage', 'pilot_capture'):
             self.assertFalse(any(key in line for line in lines), key)
         self.assertIn('X4LAN_CONFIG.native_gate_battle_engage = false', config_args('--battle', 'calm'))
         self.assertIn('X4LAN_CONFIG.native_gate_pilot_observe_native = true', config_args('--observe-native'))
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
             sandbox.main(['config', '--observe-native', '--no-capture-log'])
-        follow = config_args('--camera-follow')  # variant 2: client 2 watches its own ship
-        self.assertEqual([line for line in follow if line not in config_args()],
-                         ['-- camera follow: client cameras differ; attention uses view_points, other camera reads remain',
-                          'X4LAN_CONFIG.native_gate_pilot_camera_follow = {false,true}'])
-        lines = config_args('--slot1', '0000000000176a13', '--follow1', '--camera-follow')
-        self.assertIn('X4LAN_CONFIG.native_gate_pilot_camera_follow = {true,true}', lines)
-        self.assertFalse(any('camera_follow' in line for line in config_args('--follow1')))
         self.assertFalse(any('pilot_predict' in line for line in config_args()))
         self.assertEqual([line for line in config_args('--predict1', 'present') if line not in config_args()],
                          ['-- presentation prediction (reports/LOCKSTEP-PREDICTION-20261029.txt)',
@@ -247,7 +239,6 @@ class SandboxBuilderTests(unittest.TestCase):
 
     def test_overlay_refuses_bases_that_cannot_run_the_sandbox(self):
         cases = {'X4LAN_CONFIG.native_gate_command_test = "coop"\n': 'native_gate_command_test',
-                 'X4LAN_CONFIG.native_gate_camera_perturb = 2\n': 'native_gate_camera_perturb',
                  'X4LAN_CONFIG.native_gate_player_request_observer = true\n': 'native_gate_player_request_observer'}
         with tempfile.TemporaryDirectory() as d:
             for i, (line, key) in enumerate(cases.items()):
@@ -264,10 +255,8 @@ class SandboxBuilderTests(unittest.TestCase):
             self.assertRaises(ValueError, sandbox.merged_config, BASE_CONFIG.replace('X4LAN_CONFIG.native_gate_snapshot_fixture', '-- '), [])
 
     def test_block_through_the_probe_arms_device_camera_and_ship_state_on_each_client(self):
-        for variant, slot, device, follow in (([], 'p1', 'kind=kbm pad=0', False), ([], 'p2', 'kind=xinput pad=0', False),
-                                              (['--camera-follow'], 'p1', 'kind=kbm pad=0', False),
-                                              (['--camera-follow'], 'p2', 'kind=xinput pad=0', True)):
-            lines = [line.replace('@X4LANE_CLIENTS@', '2') for line in config_args(*variant)]
+        for slot, device in (('p1', 'kind=kbm pad=0'), ('p2', 'kind=xinput pad=0')):
+            lines = [line.replace('@X4LANE_CLIENTS@', '2') for line in config_args()]
             lua = probe_runtime(slot)
             lua.execute('\n'.join(lines)+"\nX4LAN_CONFIG.native_gate_world_hash_schema='WORLD_IMPORTED_2'")
             lua.execute(MUX);lua.execute(PROBE);lua.execute('update();update();update()')
@@ -277,7 +266,6 @@ class SandboxBuilderTests(unittest.TestCase):
             calls = list(lua.globals().calls.values())
             self.assertEqual(calls[0], 'inputs:00000000000ae79c,0000000000176ad5/wire/3/30/18000/1')
             self.assertIn('device:'+device.split()[0].split('=')[1], calls)
-            self.assertEqual('follow' in calls, follow)
             self.assertTrue(any('PILOT_DEVICE_ARMED '+device in line for line in logs))
 
 

@@ -7,7 +7,7 @@
  * the first four watched objects. From the dump after T+1 to the end of the watch span each field has a
  * hardware write breakpoint on every thread. The vectored handler records the tick, the slot, the value, the
  * instruction and six callers, and continues; JOIN_REFWATCH rows at each dump. Limits: the exception round
- * trips cost time on the writing threads (see diagnostics/watches/draw_watch.h). */
+ * trips cost time on the writing threads. */
 #ifndef JOIN_OWN_PLATFORM
 #include <tlhelp32.h>
 #endif

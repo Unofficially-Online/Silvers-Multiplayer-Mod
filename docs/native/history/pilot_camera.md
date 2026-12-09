@@ -38,3 +38,9 @@ called for the occupied ship: its cockpit view is already right.
 `native_gate_pilot_present` (client k presents slot k: camera, HUD, UI) replaced this follow camera. The session
 defaults list `native_gate_pilot_camera_follow` as excluded, and the option checks refuse it together with
 `native_gate_pilot_present` or `native_gate_camera_anchor`.
+
+## Removed (8 Dec 2026)
+
+The module, its Lua methods, switches, tests and tools were removed with the cut of code no game reaches (group 1
+of the 8 Dec cut proposal, accepted by the owner). Its stop reason number, if it had one, stays reserved. The code
+is in the history before that commit.
