@@ -1,0 +1,329 @@
+//! What the C unit sees of faction present while C code still reads it (tools/dev/rust_shell.py), its calls into X4
+//! (the trampolines, the vtables) and C tests' stand-ins, and its C neighbours: pilot_present's scope variables,
+//! ui_trade's player faction cell, owners and slot factions, the other scopes' saved factions, research_owner's
+//! library swap, pilot_slots' near page, view points' after-connect hook, the status registry.
+use x4::c::*;
+use x4::data::{
+    character_library, component, faction, faction_table, faction_tree_node as node, info_manager, known_set,
+};
+use x4::facts::Function;
+use x4::hook::Code;
+use x4::patch::CodePage;
+use x4::{Address, CText, image};
+
+use super::state::STATE;
+use super::types::*;
+use super::{answers_resolve, discover_apply, entries_install, lua_export, presence_arm, scope_apply};
+use super::{status_write, tree_read, tree_write};
+
+/// X4's "known to": (set, faction) -> known (fpres_known_fn).
+pub type KnownFn = extern "C" fn(*mut void, *mut void) -> u8;
+/// X4's "info unlocked": (manager, kind, component) -> unlocked (fpres_info_fn).
+pub type InfoFn = extern "C" fn(*mut void, c_int, *mut u8) -> u8;
+/// X4's character lookup: (definitions, tags, a3, factions, flag, a6) -> definition (fpres_cast_fn).
+pub type CastFn = extern "C" fn(*mut void, *mut void, *mut void, *mut u8, u8, *mut void) -> *mut void;
+/// A C test's owner of a component (fpres_owner_test).
+pub type OwnerFn = extern "C" fn(*mut void) -> *mut void;
+/// A C test's tree anchor (fpres_anchor_test).
+pub type AnchorFn = extern "C" fn() -> Address;
+/// A C test's faction of a slot (fpres_slot_faction_test).
+pub type SlotFactionFn = extern "C" fn(c_uint) -> *mut void;
+/// A C test's SetKnown (fpres_set_known_test).
+pub type SetKnownFn = extern "C" fn(*mut void, *mut void);
+/// X4's IsClass through a space's vtable: (space, class) -> byte answer.
+type IsClassFn = extern "C" fn(*mut void, c_int) -> u8;
+/// X4's SetKnown through a space's vtable: (space, faction, 1).
+type SetKnownSlotFn = extern "C" fn(*mut void, *mut void, u8);
+
+/// The status method's buffer (`char out[1024]`).
+pub const STATUS_BYTES: usize = 1024;
+
+/// C's hash_ok(X4B(base, rva), size, sha) on a pinned function.
+pub fn pin_holds_in(base: Address, pin: &Function) -> bool {
+    x4::mem::hash_ok_at(image::address_in(base, pin.rva).as_c(), pin.size, pin.sha())
+}
+
+/// pilot_slots' near page (pslot_page), None when there is none.
+pub fn slots_code_page() -> Option<CodePage<PAGE_BYTES>> {
+    CodePage::from_c(slots_page().as_c())
+}
+
+/// The tree node that holds a faction (C's `faction - FPRES_N_FACTION`).
+pub fn node_of(faction_at: Address) -> Address {
+    Address::new(faction_at.value().wrapping_sub(node::proposed::FACTION))
+}
+
+/// The cell of g_PlayerFaction (fpres_cell: a C test's (C data, c_shared.h), else ui_trade's).
+pub fn cell() -> Address {
+    if cell_test_set() != 0 { cell_from_test() } else { player_faction_cell() }
+}
+
+/// Slot k's own faction (a C test's, else ui_trade's).
+pub fn slot_faction(k: c_uint) -> Address {
+    match STATE.slot_faction_test.get() {
+        Some(test) => Address::new(test(k) as usize),
+        None => trade_slot_faction(k),
+    }
+}
+
+/// A component's owner faction (a C test's, else ui_trade's).
+pub fn owner_of(object: Opaque) -> Address {
+    match STATE.owner_test.get() {
+        Some(test) => Address::new(test(object.value() as *mut void) as usize),
+        None => trade_owner(object),
+    }
+}
+
+/// X4's own code at a trampoline of pilot_slots' page, as C casts `pslot_page + offset`.
+fn trampoline<F: x4::facts::CFn>(offset: u32) -> F {
+    Address::new(slots_page().value().wrapping_add(offset as usize)).as_c_fn::<F>().expect("trampoline")
+}
+
+/// "known to" as the entry calls it: a C test's, else X4's through the trampoline.
+pub fn known_original() -> KnownFn {
+    STATE.known_test.get().unwrap_or_else(|| trampoline::<KnownFn>(KNOWN_TRAMPOLINE))
+}
+
+/// One call of "known to".
+pub fn known_call(original: KnownFn, set: Opaque, faction_at: Opaque) -> u8 {
+    original(set.value() as *mut void, faction_at.value() as *mut void)
+}
+
+/// "info unlocked" as the entry calls it: a C test's, else X4's through the trampoline.
+pub fn info_original() -> InfoFn {
+    STATE.info_test.get().unwrap_or_else(|| trampoline::<InfoFn>(INFO_TRAMPOLINE))
+}
+
+/// One call of "info unlocked".
+pub fn info_call(original: InfoFn, manager: Opaque, kind: c_int, component_at: Address) -> u8 {
+    original(manager.value() as *mut void, kind, component_at.as_c())
+}
+
+/// The character lookup as the entry calls it: a C test's, else X4's through the trampoline.
+pub fn cast_original() -> CastFn {
+    STATE.cast_test.get().unwrap_or_else(|| trampoline::<CastFn>(CAST_TRAMPOLINE))
+}
+
+/// One call of the character lookup with the caller's factions.
+pub fn cast_call(original: CastFn, first: [Opaque; 3], factions: Address, flag: u8, a6: Opaque) -> Opaque {
+    let [definitions, tags, a3] = first.map(|v| v.value() as *mut void);
+    Opaque::of_value(original(definitions, tags, a3, factions.as_c(), flag, a6.value() as *mut void) as usize)
+}
+
+/// One call of the character lookup with our list in the caller's place (C's `asked` on the stack).
+pub fn cast_asked(original: CastFn, first: [Opaque; 3], asked: &mut [u8], flag: u8, a6: Opaque) -> Opaque {
+    let [definitions, tags, a3] = first.map(|v| v.value() as *mut void);
+    Opaque::of_value(
+        original(definitions, tags, a3, asked.as_mut_ptr(), flag, a6.value() as *mut void) as usize
+    )
+}
+
+/// The "known to" wrapper the entry's stub reaches: the hook under its C name.
+pub fn known_code() -> Code {
+    Code::of::<KnownFn>(c_functions::fpres_known_to)
+}
+
+/// The "info unlocked" wrapper the entry's stub reaches.
+pub fn info_code() -> Code {
+    Code::of::<InfoFn>(c_functions::fpres_info)
+}
+
+/// The character lookup's wrapper the entry's stub reaches.
+pub fn cast_code() -> Code {
+    Code::of::<CastFn>(c_functions::fpres_cast)
+}
+
+/// "known to"'s first two instructions as X4 has them (fpres_known_head).
+pub fn known_head() -> [u8; LONG_HEAD_BYTES] {
+    core::array::from_fn(|i| known_head_byte(i as c_uint))
+}
+
+/// "info unlocked"'s first two instructions as X4 has them (fpres_info_head).
+pub fn info_head() -> [u8; LONG_HEAD_BYTES] {
+    core::array::from_fn(|i| info_head_byte(i as c_uint))
+}
+
+/// The character lookup's first instruction as X4 has it (fpres_cast_head).
+pub fn cast_head() -> [u8; JUMP_BYTES] {
+    core::array::from_fn(|i| cast_head_byte(i as c_uint))
+}
+
+/// Entry i of the lookup's pins (fpres_pin_table): its RVA, its bytes, how many count.
+pub fn pin_at(i: c_uint) -> (u32, [u8; PIN_BYTES], usize) {
+    let bytes = core::array::from_fn(|j| pin_byte(i, j as c_uint));
+    (pin_rva(i), bytes, usize::from(pin_size(i)).min(PIN_BYTES))
+}
+
+/// X4's IsClass through the space's vtable (slot 573 is_class: a plain entry load, the byte answer).
+pub fn is_class(vtable: Address, space: Address, class: u32) -> u8 {
+    let entry = vtable.offset(component::slot::IS_CLASS.offset()).load_plain::<usize>();
+    let call = Address::new(entry).as_c_fn::<IsClassFn>().expect("is_class entry");
+    call(space.as_c().cast(), class as c_int)
+}
+
+/// X4's SetKnown(owner, 1) through the space's vtable (slot 758 set_known).
+pub fn set_known(vtable: Address, space: Address, owner: Address) {
+    let entry = vtable.offset(component::slot::SET_KNOWN.offset()).load_plain::<usize>();
+    let call = Address::new(entry).as_c_fn::<SetKnownSlotFn>().expect("set_known entry");
+    call(space.as_c().cast(), owner.as_c().cast(), 1);
+}
+
+/// A C test's SetKnown in X4's place.
+pub fn set_known_by_test(test: SetKnownFn, space: Address, owner: Address) {
+    test(space.as_c().cast(), owner.as_c().cast());
+}
+
+/// The Lua status method's text: `out[0] = 0`, the row, srow_done; the length kept, 0 when none.
+pub fn status_done(out: &mut [u8; STATUS_BYTES]) -> usize {
+    out[0] = 0;
+    let pointer = out.as_mut_ptr().cast::<c_char>();
+    let answer = row(pointer, STATUS_BYTES, status_write::status);
+    let n = srow_done(CText::of(c"faction_present_status"), pointer, STATUS_BYTES, answer);
+    usize::try_from(n).unwrap_or(0)
+}
+
+/// An address C hands over, as ours.
+fn at(pointer: *const u8) -> Address {
+    Address::new(pointer as usize)
+}
+
+/// A C string C hands over (a faction id), its bytes before the NUL; C reads it unchecked.
+fn id_of(id: *const c_char) -> &'static [u8] {
+    cstr(id).expect("faction id")
+}
+
+x4::c_api! {
+    module "players/factions/faction_present" prefix x4fpres;
+    state {
+        fpres_anchor_test: Option<extern "C" fn() -> Address> = STATE.anchor_test;
+        fpres_armed: c_int = STATE.armed;
+        fpres_broken: Volatile<i64> = STATE.broken;
+        fpres_cast_player: Volatile<i64> = STATE.cast_player;
+        fpres_cast_test: Option<extern "C" fn(*mut void, *mut void, *mut void, *mut u8, u8, *mut void) -> *mut void> =
+            STATE.cast_test;
+        fpres_changed: Volatile<i64> = STATE.changed;
+        fpres_discover_on: c_int = STATE.discover_on;
+        fpres_discovered: Volatile<i64> = STATE.discovered;
+        fpres_info_own: Volatile<i64> = STATE.info_own;
+        fpres_info_test: Option<extern "C" fn(*mut void, c_int, *mut u8) -> u8> = STATE.info_test;
+        fpres_known_shared: Volatile<i64> = STATE.known_shared;
+        fpres_known_test: Option<extern "C" fn(*mut void, *mut void) -> u8> = STATE.known_test;
+        fpres_owner_test: Option<extern "C" fn(*mut void) -> *mut void> = STATE.owner_test;
+        fpres_refused: Volatile<i64> = STATE.refused;
+        fpres_set_known_test: Option<extern "C" fn(*mut void, *mut void)> = STATE.set_known_test;
+        fpres_sim_scopes: Volatile<i64> = STATE.sim_scopes;
+        fpres_slot_faction_test: Option<extern "C" fn(c_uint) -> *mut void> = STATE.slot_faction_test;
+        fpres_slot_last: c_uint = STATE.slot_last;
+        fpres_swaps: Volatile<i64> = STATE.swaps;
+        fpres_why: CText = STATE.why;
+    }
+    functions {
+        #[hook] fn fpres_known_to(set: *mut void, faction: *mut void) -> u8 =
+            answers_resolve::known_to(Opaque::of_value(set as usize), Opaque::of_value(faction as usize));
+        #[hook] fn fpres_info(manager: *mut void, kind: c_int, component: *mut u8) -> u8 =
+            answers_resolve::info(Opaque::of_value(manager as usize), kind, at(component));
+        #[hook] fn fpres_cast(definitions: *mut void, tags: *mut void, a3: *mut void, factions: *mut u8, flag: u8,
+            a6: *mut void) -> *mut void = answers_resolve::cast(
+                Opaque::of_value(definitions as usize), Opaque::of_value(tags as usize), Opaque::of_value(a3 as usize),
+                at(factions), flag, Opaque::of_value(a6 as usize)).value() as *mut void;
+        fn fpres_arm() -> c_int = flag(presence_arm::arm());
+        fn fpres_restore() = presence_arm::restore();
+        fn fpres_enter(slot: c_uint) -> c_int = flag(scope_apply::enter(slot));
+        fn fpres_leave() = scope_apply::leave();
+        fn fpres_sim_enter(container: *mut void) -> c_int = flag(scope_apply::sim_enter(Opaque::of_value(container as usize)));
+        fn fpres_sim_leave() = scope_apply::sim_leave();
+        fn fpres_pool_faction(faction: *const u8) -> c_int = flag(answers_resolve::pool_faction(at(faction)));
+        fn fpres_discover(object: *mut void) = discover_apply::discover(Opaque::of_value(object as usize));
+        fn fpres_status(out: *mut c_char, capacity: usize) -> c_int = row(out, capacity, status_write::status);
+        fn fpres_true_player() -> *mut void = answers_resolve::true_player().value() as *mut void;
+        fn fpres_get(at_c: *const u8) -> *mut void = tree_read::link(at(at_c)).as_c().cast();
+        fn fpres_put(at_c: *mut u8, value: *mut void) = tree_write::put(at(at_c), Address::new(value as usize));
+        fn fpres_key(at_c: *const u8) -> u64 = tree_read::word(at(at_c));
+        fn fpres_hash(id: *const c_char) -> u64 = tree_read::hash(id_of(id));
+        fn fpres_find(anchor: *const u8, key: u64) -> Address = tree_read::find(at(anchor), key);
+        fn fpres_listed(anchor: *const u8, faction: *const u8) -> c_int =
+            flag(tree_read::listed(at(anchor), at(faction)));
+        fn fpres_named(faction: *const u8, id: *const c_char) -> c_int =
+            flag(tree_read::named(at(faction), id_of(id)));
+        fn fpres_exchange(anchor: *mut u8, a: *mut u8, b: *mut u8) = tree_write::exchange(at(anchor), at(a), at(b));
+        fn fpres_pins() -> c_int = flag(entries_install::pins());
+    }
+    lua {
+        lua_faction_discover = lua_export::faction_discover;
+        lua_faction_present = lua_export::faction_present;
+        lua_faction_present_status = lua_export::faction_present_status;
+        lua_faction_present_open = lua_export::faction_present_open;
+    }
+    imports {
+        fn pnat_base() -> Address = "pnat_base";
+        fn slots_page() -> Address = "pslot_page";
+        fn slots_page_alloc() -> Address = "(pslot_page = pslot_alloc_page())";
+        fn open() -> c_int = "fpres_open";
+        fn set_open(on: c_int) = "(void)(fpres_open = on)";
+        fn canonical() -> Opaque = "fpres_canonical";
+        fn set_canonical(value: Opaque) = "(void)(fpres_canonical = value)";
+        fn sim_slot() -> c_uint = "fpres_sim_slot";
+        fn set_sim_slot(k: c_uint) = "(void)(fpres_sim_slot = k)";
+        fn sim_saved() -> Opaque = "fpres_sim_saved";
+        fn set_sim_saved(value: Opaque) = "(void)(fpres_sim_saved = value)";
+        fn trade_scope_open() -> c_int = "(int)(uitrade_scope_open != 0)";
+        fn trade_scope_saved() -> Opaque = "(void *)uitrade_scope_saved";
+        fn mission_faction_open() -> c_int = "(int)(mpp_faction_open != 0)";
+        fn mission_faction_saved() -> Opaque = "(void *)mpp_faction_saved";
+        fn faction_view_open() -> c_int = "(int)(uifac_view_open != 0)";
+        fn faction_view_saved() -> Opaque = "(void *)uifac_view_saved";
+        fn stock_scope_slot() -> c_int = "(int)(pstk_scope_slot != 0)";
+        fn cell_test_set() -> c_int = "fpres_cell_test != NULL";
+        fn cell_from_test() -> Address = "(unsigned char *)fpres_cell_test()";
+        fn player_faction_cell() -> Address = "(unsigned char *)uitrade_player_faction()";
+        fn trade_slot_faction(k: c_uint) -> Address = "(unsigned char *)uitrade_slot_faction(k)";
+        fn trade_owner(object: Opaque) -> Address = "(unsigned char *)uitrade_owner(object)";
+        fn research_view_enter(k: c_uint) = "rsch_view_enter(k)";
+        fn research_view_leave(k: c_uint) = "rsch_view_leave(k)";
+        fn after_connect_is_discover() -> c_int = "view_after_connect == fpres_discover";
+        fn after_connect_clear() = "(void)(view_after_connect = NULL)";
+        fn after_connect_set() = "(void)(view_after_connect = fpres_discover)";
+        fn known_head_byte(i: c_uint) -> u8 = "fpres_known_head[i]";
+        fn info_head_byte(i: c_uint) -> u8 = "fpres_info_head[i]";
+        fn cast_head_byte(i: c_uint) -> u8 = "fpres_cast_head[i]";
+        fn pin_count() -> c_uint = "(unsigned)FPRES_PINS";
+        fn pin_rva(i: c_uint) -> u32 = "fpres_pin_table[i].rva";
+        fn pin_size(i: c_uint) -> u8 = "fpres_pin_table[i].size";
+        fn pin_byte(i: c_uint, j: c_uint) -> u8 = "fpres_pin_table[i].bytes[j]";
+        fn ui_thread() -> u32 = "ui_thread";
+        fn accept_ui() -> c_int = "accept_ui()";
+        fn srow_done(name: CText, out: *mut c_char, capacity: usize, n: c_int) -> c_int =
+            "srow_done(name, out, capacity, n)";
+    }
+    constants {
+        PILOT_SLOTS = LAST_SLOT;
+        PVIEW_PAGE = PAGE_BYTES;
+        FPRES_TABLE = faction_table::global::INSTANCE.rva;
+        FPRES_ANCHOR = faction_table::proposed::TREE_ANCHOR;
+        FPRES_BEGIN = faction_table::proposed::TREE_LEFTMOST;
+        FPRES_N_PARENT = node::proposed::PARENT;
+        FPRES_N_LEFT = node::proposed::LEFT;
+        FPRES_N_RIGHT = node::proposed::RIGHT;
+        FPRES_N_KEY = node::proposed::KEY;
+        FPRES_N_FACTION = node::proposed::FACTION;
+        FPRES_F_HASH = faction::proposed::ID_HASH;
+        FPRES_F_ID = faction::proposed::ID;
+        FPRES_F_ID_SIZE = faction::proposed::ID_SIZE;
+        FPRES_DEPTH = TREE_DEPTH;
+        FPRES_KNOWN = known_set::proposed::pin::CONTAINS.rva;
+        FPRES_KNOWN_SIZE = known_set::proposed::pin::CONTAINS.size;
+        FPRES_KNOWN_YES = known_set::proposed::CONTAINS_YES;
+        FPRES_KNOWN_STUB = KNOWN_STUB;
+        FPRES_KNOWN_TRAMPOLINE = KNOWN_TRAMPOLINE;
+        FPRES_INFO = info_manager::proposed::function::IS_UNLOCKED_FOR_PLAYER.rva;
+        FPRES_INFO_SIZE = info_manager::proposed::function::IS_UNLOCKED_FOR_PLAYER.size;
+        FPRES_INFO_STUB = INFO_STUB;
+        FPRES_INFO_TRAMPOLINE = INFO_TRAMPOLINE;
+        FPRES_CAST = character_library::proposed::function::FIND_DEFINITION.rva;
+        FPRES_CAST_SIZE = character_library::proposed::function::FIND_DEFINITION.size;
+        FPRES_CAST_STUB = CAST_STUB;
+        FPRES_CAST_TRAMPOLINE = CAST_TRAMPOLINE;
+        FPRES_SET_KNOWN_SLOT = component::slot::SET_KNOWN.0;
+        FPRES_IS_CLASS_SLOT = component::slot::IS_CLASS.0;
+    }
+}

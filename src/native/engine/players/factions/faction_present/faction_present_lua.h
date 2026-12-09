@@ -4,6 +4,7 @@
  * Turn on: native_gate_faction_present and native_gate_faction_discover (both on by default).
  * History: docs/native/history/faction_present.md */
 
+#ifndef X4MP_RUST_FACTION_PRESENT /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming ---- */
 
 /* gate.faction_discover(1): a player's own faction discovers the zone, sector and cluster its ship enters;
@@ -36,3 +37,9 @@ static int lua_faction_present_open(lua_State *L) {
     p_lua_pushnumber(L, fpres_open && GetCurrentThreadId() == ui_thread);
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/factions/faction_present/rust_check.h"
+#endif
+#else
+#include "players/factions/faction_present/rust_lua.h"
+#endif

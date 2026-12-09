@@ -30,6 +30,7 @@
 #define PFSLOT_TARGET_CLASS 0x4d /* vtable +0x11e0 (716e20) */
 #define PFSLOT_CONN_NONE 0xa
 #define PFSLOT_DOMAIN 0x50464f4f54534cULL /* "PFOOTSL" */
+typedef void *pfslot_pair[2]; /* a seat lookup's {target, connection} */
 typedef struct {
     unsigned char (*may_stand)(void *); /* 716d80 */
     void (*make_fpc)(void *); /* 70eee0 */

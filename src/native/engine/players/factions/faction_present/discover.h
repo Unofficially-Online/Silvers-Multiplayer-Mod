@@ -5,8 +5,6 @@
 /* X4 makes the spaces a ship enters known only to X4's player faction. After X4's recompute of a view point's
  * ship at each re-parent, a ship of a player's own faction makes its zone, sector and cluster known to that
  * faction, by X4's own SetKnown. */
-#define FPRES_SET_KNOWN_SLOT 758u
-#define FPRES_IS_CLASS_SLOT 573u
 static volatile LONG64 fpres_discovered;
 static int fpres_discover_on; /* native_gate_faction_discover (gate.faction_discover) */
 static void (*fpres_set_known_test)(void *space, void *faction); /* tests: X4's SetKnown */

@@ -4,6 +4,7 @@
  * gate.pilot_foot_walking(slot). Turn on: native_gate_pilot_foot_slots, _pilot_chair, _pfslot_seed and
  * _pfslot_settle (on by default). History: docs/native/history/pilot_foot_slots.md */
 
+#ifndef X4MP_RUST_PILOT_FOOT_SLOTS /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming, the chair and test readings ---- */
 
 /* gate.pilot_foot_slots(): slots 2..N get up and walk on every client (players/on_foot/pilot_foot_slots.h).
@@ -116,3 +117,9 @@ static int lua_pilot_foot_walking(lua_State *L) {
     p_lua_pushnumber(L, walking);
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/on_foot/pilot_foot_slots/rust_check.h"
+#endif
+#else
+#include "players/on_foot/pilot_foot_slots/rust_lua.h"
+#endif

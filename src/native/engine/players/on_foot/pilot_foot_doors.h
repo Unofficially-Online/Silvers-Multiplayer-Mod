@@ -5,6 +5,7 @@
  * Limits: no stop reason; when a pin differs the doors stay as X4 has them.
  * History: docs/native/history/pilot_foot_doors.md */
 
+#ifndef X4MP_RUST_PILOT_FOOT_DOORS /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * X4's presence test has four calls, all in the trigger walk of the player's update. Its entry jumps to
  * our wrapper. The wrapper runs X4's own answer through a trampoline. When that answer is no, it runs X4's
@@ -25,24 +26,11 @@
  *   Status: doors=installed/asks/slot_asks/opened/other_room/far in the bodies' row (pfbody_status); opened
  *   counts a trigger nobody else stood at, held by a slot's player. */
 
+#include "players/on_foot/pilot_foot_doors/types.h"
+
 /* ---- X4 code we call and patch ---- */
 
-#define PFDOOR_PRESENT 0x739e30u
-#define PFDOOR_PRESENT_SIZE 0x2bfu
-#define PFDOOR_PRESENT_SHA "21d4e03f3429cf82ca133a323968fc86f9d66b4a333ca6086fbe9d0c4f4d5ebf"
-#define PFDOOR_PASS 0x73a0f0u
-#define PFDOOR_PASS_SIZE 0x8e7u
-#define PFDOOR_PASS_SHA "4093c861f4ca1ed18c97b61590687c169b79f1d3a6d37b51ac5297c03c600e75"
-#define PFDOOR_ROOM 0x75b5f0u /* (positional, out room, 1): the room an entity stands in */
-#define PFDOOR_ROOM_SIZE 0x184u
-#define PFDOOR_ROOM_SHA "c5003016ebb044f24bc33276d42569ca67c792248f9a8e11f415cb2611061658"
-#define PFDOOR_FILTER 0x558740u /* (entity, trigger + 0x20): the trigger's own condition on the entity */
-#define PFDOOR_FILTER_SIZE 0xf0u
-#define PFDOOR_FILTER_SHA "a33a0032429d1223183b89f2cb3ac372e98d390d3b65d11f5ea90a713e260956"
-#define PFDOOR_STUB 0xf80u /* the slots' near page, after the figure's (0xf60): the entry's jump */
-#define PFDOOR_TRAMPOLINE 0xfa0u /* X4's first instruction, then a jump to the rest (5 + 14 bytes) */
-static const unsigned char pfdoor_head[5] = {0x48, 0x89, 0x4c, 0x24, 0x08}; /* mov [rsp+8],rcx */
-typedef uint64_t (*pfdoor_present_fn)(void *, void *, void *, void *);
+#include "players/on_foot/pilot_foot_doors/c_shared.h" /* pfdoor_head (tests read it) */
 
 /* ---- State ---- */
 
@@ -51,11 +39,7 @@ typedef uint64_t (*pfdoor_present_fn)(void *, void *, void *, void *);
 static pfdoor_present_fn pfdoor_native;
 static unsigned char pfdoor_patched[5];
 /* Main thread: the last trigger's answer, kept for the rest of that tick's walk of it. */
-static struct {
-    const void *component, *trigger;
-    uint64_t tick;
-    int present, valid;
-} pfdoor_last;
+static pfdoor_kept pfdoor_last;
 
 /* ---- Who walks ---- */
 
@@ -67,8 +51,6 @@ static unsigned char *(*pfdoor_walker_of)(unsigned) = pfdoor_walker;
 
 /* ---- X4's test for a slot's player ---- */
 
-typedef void **(*pfdoor_room_fn)(void *, void **, unsigned char);
-typedef unsigned char (*pfdoor_filter_fn)(void *, void *);
 /* X4's room and filter functions, set at install (a test may set its own). */
 static pfdoor_room_fn pfdoor_room;
 static pfdoor_filter_fn pfdoor_filter;
@@ -233,3 +215,9 @@ static void pfdoor_install(int on) {
         }
     }
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/on_foot/pilot_foot_doors/rust_check.h"
+#endif
+#else
+#include "players/on_foot/pilot_foot_doors/rust.h"
+#endif

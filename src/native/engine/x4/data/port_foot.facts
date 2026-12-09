@@ -7,3 +7,28 @@ const state_fp_move_backward  0x1b  status=proposed  -- input state FP_MOVE_BACK
 const state_fp_strafe_right  0x21  status=proposed  -- input state FP_STRAFE_RIGHT (X4's state name table at 0x22b97c0)
 const range_mouselook_pitch  0x8  status=proposed  -- input range MOUSELOOK_PITCH (X4's range name table at 0x22b9530 + 0x10 * id)
 const range_fp_yaw  0xd  status=proposed  -- input range FP_YAW, the first of the first-person axes 0xd..0x10 (yaw, pitch, walk, strafe)
+
+class walking_bank
+global pitch_triple_head  0x38f4e4c  status=proposed  -- 8 bytes: the two lanes before look_pitch (a 12-byte triple ending in it); FP's first update 0xd7cdb0 zeroes them, the walking update 0xd7f8d0 writes them
+global third_triple_head  0x38f4e58  status=proposed  -- 8 bytes: the first two lanes of the bank's third 12-byte triple; zeroed by the FP first update 0xd7cdb0, written by the walking update 0xd7f8d0
+global third_triple_tail  0x38f4e60  status=proposed  -- 4 bytes: the third triple's last lane; zeroed by the FP first update 0xd7cdb0, written by 0xd7cc30 and the walking update
+global walk_triple_head  0x38f4e64  status=proposed  -- 8 bytes: the first two lanes of the triple holding FP_WALK's value (+0x68); zeroed by the FP first update 0xd7cdb0
+global walk_triple_tail  0x38f4e6c  status=proposed  -- 4 bytes: that triple's last lane; zeroed by the FP first update 0xd7cdb0, written by 0xd7cc30 and the walking update
+global held_state_bytes_low  0x38f4e78  status=proposed  -- 4 bytes: the held bytes the FP state handler 0xd7d3b0 writes for states 0x22, 0x23, FP_JUMP and the run flag; zeroed by the FP first update
+global held_state_bytes_middle  0x38f4e84  status=proposed  -- 8 bytes: the held bytes 0xd7d3b0 writes for states 0x1c..0x21, 0x57 and FP forward (0x1a); zeroed by the FP first update 0xd7cdb0
+global held_state_bytes_high  0x38f4e8c  status=proposed  -- 4 bytes from FP backward's held byte (state 0x1b, 0xd7d3b0); zeroed by the FP first update 0xd7cdb0
+global held_state_byte_end  0x38f4e90  status=proposed  -- 1 byte after the held bytes; zeroed by the FP first update 0xd7cdb0 and by MD InputLockAction
+
+class player_controller
+field controlled  0x28  type=address  status=proposed  -- the ship the PlayerController flies: X4's take (ship vtable slot 1074) sets it to the ship that made it
+
+class presentation
+pin hover_pick_cast_span  0x7181f9  len=0x3d  status=proposed  -- the hover pick's cast call (0x718231) with the 0x38 bytes before it: the exclude argument's store and the call, as foot_figure pins them
+pin hover_pick_retry_cast_span  0x7187e3  len=0x3d  status=proposed  -- the hover pick retry's cast call (0x71881b) with the 0x38 bytes before it (its exclude store)
+pin click_pick_cast_span  0x719087  len=0x3d  status=proposed  -- the click pick's cast call (0x7190bf) with the 0x38 bytes before it (its exclude store)
+pin click_pick_retry_cast_span  0x7194d2  len=0x3d  status=proposed  -- the click pick retry's cast call (0x71950a) with the 0x38 bytes before it (its exclude store)
+
+class character_faction_list
+field capacity  0x10  status=proposed  -- the character lookup's factions argument (a small vector): its capacity; 2 = the two inline slots at +0 hold the data
+field size  0x18  status=proposed  -- its size (faction pointers in it)
+const inline_capacity  2  status=proposed  -- the capacity while the faction pointers sit inline at +0 (else +0 points at them)

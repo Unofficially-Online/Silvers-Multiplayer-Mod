@@ -5,6 +5,7 @@
  * Limits: whom a person greets still asks for X4's player. No stop reason: without the pin X4's test stands.
  * History: docs/native/history/pilot_foot_people.md */
 
+#ifndef X4MP_RUST_PILOT_FOOT_PEOPLE /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * NPC::Move makes a person's click body only while X4's player is on foot. The five bytes after that
  * test become a call to a stub of ours. The stub sets al as those bytes did and ORs in a cell. The cell
@@ -20,14 +21,11 @@
  *   No stop reason: when the pin differs, X4's own test stands.
  *   Status: people=installed/cell/changes in the bodies' row (pfbody_status). */
 
+#include "players/on_foot/pilot_foot_people/types.h"
+
 /* ---- The patched test in NPC::Move ---- */
 
-#define PFPPL_TEST 0x6bc494u /* cmp [rcx+0x6ab8],eax; sete al; test al,al; je; the attention test, its jl */
-#define PFPPL_TEST_SIZE 0x2eu
-#define PFPPL_TEST_SHA "66cf43bd1a4ca94d5e53c851796ffd2b5617c6f8b2038120f450f408023595d7"
-#define PFPPL_SITE 0x6bc49au
-#define PFPPL_STUB_SIZE 16u
-static const unsigned char pfppl_original[5] = {0x0f, 0x94, 0xc0, 0x84, 0xc0}; /* sete al; test al,al */
+#include "players/on_foot/pilot_foot_people/c_shared.h" /* pfppl_original (tests read it) */
 
 /* ---- State (UI thread, at arming and restore) ---- */
 
@@ -114,3 +112,9 @@ static void pfppl_install(int on) {
         }
     }
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/on_foot/pilot_foot_people/rust_check.h"
+#endif
+#else
+#include "players/on_foot/pilot_foot_people/rust.h"
+#endif

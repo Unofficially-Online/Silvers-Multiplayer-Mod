@@ -5,6 +5,7 @@
  * Limits: presentation only, this client only. A refused arming installs nothing (FOOT_FIGURE_REFUSED).
  * History: docs/native/history/foot_figure.md */
 
+#ifndef X4MP_RUST_FOOT_FIGURE /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * Drawing: X4's NPC draw entry points at ffig_draw, which marks the thread while this client's own figure is
  * drawn; the entry's call that queues the body points at ffig_body, which queues nothing on a marked thread.
@@ -24,18 +25,10 @@
  *   Stop reason: none. A refused arming answers 0 with why=reason@rva; the probe logs FOOT_FIGURE_REFUSED.
  *   Status: ffig_status, one row; tools parse its keys. */
 
+#include "players/on_foot/foot_figure/types.h"
+
 /* ---- X4 code we hook: the draw ---- */
 
-#define FFIG_NPC_VTABLE 0x2b38a48u
-#define FFIG_DRAW_SLOT 693u
-#define FFIG_DRAW 0x6bec90u
-/* its first 0x40 bytes */
-#define FFIG_DRAW_SHA "81786975fb288cff97eaf4bdf0ea0795867bf0d5bf4e2d0d664c5c6a6c470e82"
-#define FFIG_BODY 0x382a70u
-#define FFIG_BODY_SITE 0x6bf405u /* the NPC routine's call of it */
-#define FFIG_BODY_STUB 0xf60u /* on the slots' near page, after the transporter's (0xf40) */
-typedef void (*ffig_draw_fn)(void *, void *, unsigned char, uint32_t, uint32_t, void *);
-typedef void (*ffig_body_fn)(void *, void *, unsigned char, float, uint64_t, uint64_t, uint64_t, uint64_t);
 /* The draw's state: X4's functions and the patch (UI thread at arming and restore). */
 static ffig_draw_fn ffig_native; /* the image's, a test's */
 static ffig_body_fn ffig_body_native;
@@ -43,25 +36,10 @@ static ffig_body_fn ffig_body_native;
 static volatile LONG64 ffig_own_id, ffig_skips;
 static int ffig_installed;
 static unsigned char ffig_site_patched[5];
-static __thread int ffig_hiding; /* this thread draws this client's own figure */
+#include "players/on_foot/foot_figure/c_shared.h" /* ffig_hiding, ffig_pick_sites (tests read them) */
 
 /* ---- X4 code we hook: the crosshair's picks ---- */
 
-#define FFIG_PICK_SITES 4u
-#define FFIG_PICK_STUB 0x80u /* bytes of one site's stub on the figure's page (108 used) */
-static const struct {
-    unsigned call, store;
-    const char *sha;
-} ffig_pick_sites[FFIG_PICK_SITES] = {
-        /* sha: call-0x38 .. call+5 */
-        {0x718231u, 0x71820au,
-         "99c164670e37cda720cb4159af4e2c46892e591e2ba58ab815ff16ae509986b3"}, /* the hover pick: a10 = r15 (0) */
-        {0x71881bu, 0x7187f7u,
-         "59e9b952aab2bfd62f8dfacd0e3582b730705bc0ed23dd2104cf7142ad0e80bc"}, /* ...its retry: r15 (0) */
-        {0x7190bfu, 0x719098u,
-         "22ca0aeaf15a15af856f4841cbeace6ff4d100751cfd442402d73b3c3203322c"}, /* the click's pick: rsi */
-        {0x71950au, 0x7194e6u,
-         "2b335b3844156dd7dd4a3b2038101edbf8fd6e9b73dade41059b405ea1a5c2e5"}}; /* ...its retry: rsi */
 /* The picks' patches (UI thread at arming and restore). */
 static unsigned char *ffig_page; /* its own near page */
 static unsigned char ffig_pick_store[FFIG_PICK_SITES][5], ffig_pick_patched[FFIG_PICK_SITES][5];
@@ -361,3 +339,6 @@ static int ffig_status(char *out, size_t capacity) {
     status_append_hex(&row, ffig_why_rva);
     return status_end(&row);
 }
+#else
+#include "players/on_foot/foot_figure/rust.h"
+#endif

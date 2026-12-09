@@ -25,7 +25,7 @@ static int pfslot_seed_arm(void) {
     return 1;
 }
 static void pfslot_seed(pslot_slot *s, unsigned char *fpc) {
-    void *out[2] = {NULL, NULL};
+    pfslot_pair out = {NULL, NULL};
     int position = 0;
     __attribute__((aligned(16))) float base[16];
     if (!pfslot_seed_on) {
@@ -45,6 +45,16 @@ static void pfslot_seed(pslot_slot *s, unsigned char *fpc) {
     }
     memcpy(fpc + PFSLOT_FPC_BASE, base, sizeof(base));
     InterlockedIncrement64(&pfslot_seeded);
+}
+/* The same seed by the player and the room it is under: the Rust build's export (c_kept.h's pfslot_seed);
+ * unused in the C build. */
+__attribute__((unused)) static void pfslot_seed_player(unsigned char *player, unsigned char *at,
+                                                       unsigned char *fpc) {
+    pslot_slot s; /* the seed reads only the player and the room it is under (pslot_at) */
+    memset(&s, 0, sizeof(s));
+    s.player = player;
+    s.room = at;
+    pfslot_seed(&s, fpc);
 }
 /* ---- The stand-up's own pose (settle, a stopgap) ---- */
 

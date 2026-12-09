@@ -71,6 +71,9 @@ typedef struct { uintptr_t raw; } x4_container; /*  */
 typedef struct { uintptr_t raw; } x4_weapon; /*  */
 typedef struct { uintptr_t raw; } x4_zone; /*  */
 typedef struct { uintptr_t raw; } x4_input; /*  */
+typedef struct { uintptr_t raw; } x4_walking_bank; /*  */
+typedef struct { uintptr_t raw; } x4_presentation; /*  */
+typedef struct { uintptr_t raw; } x4_character_faction_list; /*  */
 typedef struct { uintptr_t raw; } x4_scene; /*  */
 typedef struct { uintptr_t raw; } x4_x_phys; /*  */
 typedef struct { uintptr_t raw; } x4_npc; /*  */
@@ -547,7 +550,6 @@ typedef struct { uintptr_t raw; } x4_pos_rot; /*  */
 typedef struct { uintptr_t raw; } x4_pose_block; /*  */
 typedef struct { uintptr_t raw; } x4_position_expression; /*  */
 typedef struct { uintptr_t raw; } x4_position_value; /*  */
-typedef struct { uintptr_t raw; } x4_presentation; /*  */
 typedef struct { uintptr_t raw; } x4_process_build_task_action; /*  */
 typedef struct { uintptr_t raw; } x4_processing_module; /*  */
 typedef struct { uintptr_t raw; } x4_program; /*  */
@@ -680,7 +682,6 @@ typedef struct { uintptr_t raw; } x4_voice; /*  */
 typedef struct { uintptr_t raw; } x4_volumetric_cloud_field; /*  */
 typedef struct { uintptr_t raw; } x4_wait_action; /*  */
 typedef struct { uintptr_t raw; } x4_walk_mesh; /*  */
-typedef struct { uintptr_t raw; } x4_walking_bank; /*  */
 typedef struct { uintptr_t raw; } x4_warp_event; /*  */
 typedef struct { uintptr_t raw; } x4_warp_record; /*  */
 typedef struct { uintptr_t raw; } x4_welding_mass_traffic_behavior; /*  */
@@ -3591,6 +3592,8 @@ static const x4_function x4_fn_pathing_manager_clear_list = {0xf16790u, 0x0u, ""
 static const x4_function x4_pin_player_controller_get_transform_whole = {0xd8a680u, 0xd58u, "b0b97f49d47dc07a8093fce44c74184f39020b66a00b67ea8c26953db9a32f6d", "player_controller.get_transform_whole"};
 /* audited: name audit (blind slots S-61): in PlayerController's move: the block that starts the strafe-left ship sound (the occupied ship's slot 1143) */
 #define X4_RVA_PLAYER_CONTROLLER_MOVE_STRAFE_LEFT_SOUND_START 0xd98622u
+/* unverified: the ship the PlayerController flies: X4's take (ship vtable slot 1074) sets it to the ship that made it */
+#define X4_OFF_PLAYER_CONTROLLER_CONTROLLED 0x28u
 /* unverified: PlayerController constructor from a former navigation controller (runs the transfer constructor 0xea4c00, then stores its own vtable); pin, whole */
 #define X4_RVA_PLAYER_CONTROLLER_CONSTRUCT_FROM 0xd83ae0u
 static const x4_function x4_fn_player_controller_construct_from = {0xd83ae0u, 0x2f9u, "8dc02f6d8f93ead6ba5f019efcebfcc668721cfb63bf05de76f6c1b44616cd93", "player_controller.construct_from"};
@@ -5193,6 +5196,78 @@ static const x4_function x4_fn_input_feedback = {0x1257a20u, 0x0u, "", "input.fe
 #define X4_RVA_INPUT_LOOK_HOLDER 0x6cf1568u /* checked: [*+8]+0x197 must be clear for mouse look */
 /* checked: the input feedback manager (the notice's owner) */
 #define X4_RVA_INPUT_FEEDBACK_MANAGER 0x6cf1890u
+
+/* ---- walking_bank ---- */
+
+/* unverified: 8 bytes: the two lanes before look_pitch (a 12-byte triple ending in it); FP's first update 0xd7cdb0 zeroes them, the walking update 0xd7f8d0 writes them */
+#define X4_RVA_WALKING_BANK_PITCH_TRIPLE_HEAD 0x38f4e4cu
+/* unverified: 8 bytes: the first two lanes of the bank's third 12-byte triple; zeroed by the FP first update 0xd7cdb0, written by the walking update 0xd7f8d0 */
+#define X4_RVA_WALKING_BANK_THIRD_TRIPLE_HEAD 0x38f4e58u
+/* unverified: 4 bytes: the third triple's last lane; zeroed by the FP first update 0xd7cdb0, written by 0xd7cc30 and the walking update */
+#define X4_RVA_WALKING_BANK_THIRD_TRIPLE_TAIL 0x38f4e60u
+/* unverified: 8 bytes: the first two lanes of the triple holding FP_WALK's value (+0x68); zeroed by the FP first update 0xd7cdb0 */
+#define X4_RVA_WALKING_BANK_WALK_TRIPLE_HEAD 0x38f4e64u
+/* unverified: 4 bytes: that triple's last lane; zeroed by the FP first update 0xd7cdb0, written by 0xd7cc30 and the walking update */
+#define X4_RVA_WALKING_BANK_WALK_TRIPLE_TAIL 0x38f4e6cu
+/* unverified: 4 bytes: the held bytes the FP state handler 0xd7d3b0 writes for states 0x22, 0x23, FP_JUMP and the run flag; zeroed by the FP first update */
+#define X4_RVA_WALKING_BANK_HELD_STATE_BYTES_LOW 0x38f4e78u
+/* unverified: 8 bytes: the held bytes 0xd7d3b0 writes for states 0x1c..0x21, 0x57 and FP forward (0x1a); zeroed by the FP first update 0xd7cdb0 */
+#define X4_RVA_WALKING_BANK_HELD_STATE_BYTES_MIDDLE 0x38f4e84u
+/* unverified: 4 bytes from FP backward's held byte (state 0x1b, 0xd7d3b0); zeroed by the FP first update 0xd7cdb0 */
+#define X4_RVA_WALKING_BANK_HELD_STATE_BYTES_HIGH 0x38f4e8cu
+/* unverified: 1 byte after the held bytes; zeroed by the FP first update 0xd7cdb0 and by MD InputLockAction */
+#define X4_RVA_WALKING_BANK_HELD_STATE_BYTE_END 0x38f4e90u
+#define X4_WALKING_BANK_SIZE 0x54u /* unverified: size of the walking bank */
+/* checked: the walking bank 0x38f4e40..0x38f4e93 (process globals the FP handlers write) */
+#define X4_RVA_WALKING_BANK_INSTANCE 0x38f4e40u
+#define X4_RVA_WALKING_BANK_LOOK_YAW 0x38f4e48u /* checked: mouse look yaw (float) */
+#define X4_RVA_WALKING_BANK_LOOK_PITCH 0x38f4e54u /* checked: mouse look pitch (float) */
+/* checked: time of the last forward press (double-tap run), -1.0 after a reset */
+#define X4_RVA_WALKING_BANK_LAST_FORWARD_PRESS 0x38f4e70u
+/* checked: the FPC's input contexts requested (d81d20); client local */
+#define X4_RVA_WALKING_BANK_CONTEXTS_REQUESTED 0x38f4e7cu
+#define X4_RVA_WALKING_BANK_FIRST_PERSON 0x38f4e7du /* checked: the bank's FIRST_PERSON flag */
+/* checked: count inside the bank that seats, conversations, menus move; FP requested only at zero */
+#define X4_RVA_WALKING_BANK_SEAT_COUNT 0x38f4e80u
+
+/* ---- presentation ---- */
+
+/* unverified: the hover pick's cast call (0x718231) with the 0x38 bytes before it: the exclude argument's store and the call, as foot_figure pins them */
+#define X4_RVA_PRESENTATION_HOVER_PICK_CAST_SPAN 0x7181f9u
+static const x4_function x4_pin_presentation_hover_pick_cast_span = {0x7181f9u, 0x3du, "99c164670e37cda720cb4159af4e2c46892e591e2ba58ab815ff16ae509986b3", "presentation.hover_pick_cast_span"};
+/* unverified: the hover pick retry's cast call (0x71881b) with the 0x38 bytes before it (its exclude store) */
+#define X4_RVA_PRESENTATION_HOVER_PICK_RETRY_CAST_SPAN 0x7187e3u
+static const x4_function x4_pin_presentation_hover_pick_retry_cast_span = {0x7187e3u, 0x3du, "59e9b952aab2bfd62f8dfacd0e3582b730705bc0ed23dd2104cf7142ad0e80bc", "presentation.hover_pick_retry_cast_span"};
+/* unverified: the click pick's cast call (0x7190bf) with the 0x38 bytes before it (its exclude store) */
+#define X4_RVA_PRESENTATION_CLICK_PICK_CAST_SPAN 0x719087u
+static const x4_function x4_pin_presentation_click_pick_cast_span = {0x719087u, 0x3du, "22ca0aeaf15a15af856f4841cbeace6ff4d100751cfd442402d73b3c3203322c", "presentation.click_pick_cast_span"};
+/* unverified: the click pick retry's cast call (0x71950a) with the 0x38 bytes before it (its exclude store) */
+#define X4_RVA_PRESENTATION_CLICK_PICK_RETRY_CAST_SPAN 0x7194d2u
+static const x4_function x4_pin_presentation_click_pick_retry_cast_span = {0x7194d2u, 0x3du, "2b335b3844156dd7dd4a3b2038101edbf8fd6e9b73dade41059b405ea1a5c2e5", "presentation.click_pick_retry_cast_span"};
+/* unverified: pin call-0x38 .. call+5 of the hover pick's cast call, sha 99c164670e37cda7... */
+#define X4_RVA_PRESENTATION_HOVER_PICK_CAST 0x718231u
+static const x4_function x4_pin_presentation_hover_pick_cast = {0x718231u, 0x3du, "bb8093df28b957a1156eddca15d62ce574f5a290b2f6db8360fe0cbbe95b8878", "presentation.hover_pick_cast"};
+/* unverified: pin call-0x38 .. call+5, sha 59e9b952aab2bfd6... */
+#define X4_RVA_PRESENTATION_HOVER_PICK_RETRY_CAST 0x71881bu
+static const x4_function x4_pin_presentation_hover_pick_retry_cast = {0x71881bu, 0x3du, "061b6e8d538e0fafe30bcd15fdfad862b62907a8577fc61d4ccf2ae891aeb418", "presentation.hover_pick_retry_cast"};
+/* unverified: pin call-0x38 .. call+5, sha 22ca0aeaf15a15af...; the call itself crosses a 16-byte block */
+#define X4_RVA_PRESENTATION_CLICK_PICK_CAST 0x7190bfu
+static const x4_function x4_pin_presentation_click_pick_cast = {0x7190bfu, 0x3du, "b8550b9b869ee24ded2489474a3b63f8c3c1875a9dcb517b8ff0a2deb41d5758", "presentation.click_pick_cast"};
+/* unverified: pin call-0x38 .. call+5, sha 2b335b3844156dd7... */
+#define X4_RVA_PRESENTATION_CLICK_PICK_RETRY_CAST 0x71950au
+static const x4_function x4_pin_presentation_click_pick_retry_cast = {0x71950au, 0x3du, "1da7b3b5ae49f03b037a02f9f423f33ecd5aac5425cd69d7031a783c65ebfc19", "presentation.click_pick_retry_cast"};
+/* unverified: [rsp+0x48] = a10, the exclude component, at the CastRayClosest call; checked in the store's form */
+#define X4_PRESENTATION_CAST_RAY_EXCLUDE_STACK_SLOT 0x48u
+/* unverified: [rsp+0x50] = a11, exclude descendants/ancestors flag; the stub clears it */
+#define X4_PRESENTATION_CAST_RAY_EXCLUDE_RELATIVES_STACK_SLOT 0x50u
+
+/* ---- character_faction_list ---- */
+
+/* unverified: the character lookup's factions argument (a small vector): its capacity; 2 = the two inline slots at +0 hold the data */
+#define X4_OFF_CHARACTER_FACTION_LIST_CAPACITY 0x10u
+#define X4_OFF_CHARACTER_FACTION_LIST_SIZE 0x18u /* unverified: its size (faction pointers in it) */
+/* unverified: the capacity while the faction pointers sit inline at +0 (else +0 points at them) */
+#define X4_CHARACTER_FACTION_LIST_INLINE_CAPACITY 2u
 
 /* ---- scene ---- */
 
@@ -10830,25 +10905,6 @@ static const x4_function x4_pin_pos_rot_posrot_identity_rows = {0x23127c0u, 0x30
 /* unverified: the position object's three floats (+0x20); its reference count at +0 */
 #define X4_OFF_POSITION_VALUE_SCRIPT_POSITION_VALUE_COORDINATES 0x20u
 
-/* ---- presentation ---- */
-
-/* unverified: pin call-0x38 .. call+5 of the hover pick's cast call, sha 99c164670e37cda7... */
-#define X4_RVA_PRESENTATION_HOVER_PICK_CAST 0x718231u
-static const x4_function x4_pin_presentation_hover_pick_cast = {0x718231u, 0x3du, "bb8093df28b957a1156eddca15d62ce574f5a290b2f6db8360fe0cbbe95b8878", "presentation.hover_pick_cast"};
-/* unverified: pin call-0x38 .. call+5, sha 59e9b952aab2bfd6... */
-#define X4_RVA_PRESENTATION_HOVER_PICK_RETRY_CAST 0x71881bu
-static const x4_function x4_pin_presentation_hover_pick_retry_cast = {0x71881bu, 0x3du, "061b6e8d538e0fafe30bcd15fdfad862b62907a8577fc61d4ccf2ae891aeb418", "presentation.hover_pick_retry_cast"};
-/* unverified: pin call-0x38 .. call+5, sha 22ca0aeaf15a15af...; the call itself crosses a 16-byte block */
-#define X4_RVA_PRESENTATION_CLICK_PICK_CAST 0x7190bfu
-static const x4_function x4_pin_presentation_click_pick_cast = {0x7190bfu, 0x3du, "b8550b9b869ee24ded2489474a3b63f8c3c1875a9dcb517b8ff0a2deb41d5758", "presentation.click_pick_cast"};
-/* unverified: pin call-0x38 .. call+5, sha 2b335b3844156dd7... */
-#define X4_RVA_PRESENTATION_CLICK_PICK_RETRY_CAST 0x71950au
-static const x4_function x4_pin_presentation_click_pick_retry_cast = {0x71950au, 0x3du, "1da7b3b5ae49f03b037a02f9f423f33ecd5aac5425cd69d7031a783c65ebfc19", "presentation.click_pick_retry_cast"};
-/* unverified: [rsp+0x48] = a10, the exclude component, at the CastRayClosest call; checked in the store's form */
-#define X4_PRESENTATION_CAST_RAY_EXCLUDE_STACK_SLOT 0x48u
-/* unverified: [rsp+0x50] = a11, exclude descendants/ancestors flag; the stub clears it */
-#define X4_PRESENTATION_CAST_RAY_EXCLUDE_RELATIVES_STACK_SLOT 0x50u
-
 /* ---- process_build_task_action ---- */
 
 /* unverified: pin of 32 bytes from the call - 0x10 */
@@ -11843,21 +11899,6 @@ static const x4_function x4_fn_walk_mesh_request_rebuild = {0x75b440u, 0x0u, "",
 #define X4_WALK_MESH_REQUEST_REBUILD_HEAD 0x40u /* unverified: bytes of the request's head that are pinned */
 /* unverified: every rebuild request puts the ID into the busy set (comment) */
 #define X4_WALK_MESH_REQUEST_REBUILD_MARK_BUSY 0x75b538u
-
-/* ---- walking_bank ---- */
-
-#define X4_WALKING_BANK_SIZE 0x54u /* unverified: size of the walking bank */
-/* checked: the walking bank 0x38f4e40..0x38f4e93 (process globals the FP handlers write) */
-#define X4_RVA_WALKING_BANK_INSTANCE 0x38f4e40u
-#define X4_RVA_WALKING_BANK_LOOK_YAW 0x38f4e48u /* checked: mouse look yaw (float) */
-#define X4_RVA_WALKING_BANK_LOOK_PITCH 0x38f4e54u /* checked: mouse look pitch (float) */
-/* checked: time of the last forward press (double-tap run), -1.0 after a reset */
-#define X4_RVA_WALKING_BANK_LAST_FORWARD_PRESS 0x38f4e70u
-/* checked: the FPC's input contexts requested (d81d20); client local */
-#define X4_RVA_WALKING_BANK_CONTEXTS_REQUESTED 0x38f4e7cu
-#define X4_RVA_WALKING_BANK_FIRST_PERSON 0x38f4e7du /* checked: the bank's FIRST_PERSON flag */
-/* checked: count inside the bank that seats, conversations, menus move; FP requested only at zero */
-#define X4_RVA_WALKING_BANK_SEAT_COUNT 0x38f4e80u
 
 /* ---- warp_event ---- */
 
@@ -19395,6 +19436,8 @@ static inline void *x4_player_controller_pointer(x4_player_controller player_con
 static inline int x4_player_controller_is_handle(x4_player_controller handle) {
     return handle.raw != 0;
 }
+#define x4_player_controller_read_controlled(handle, out, size) ((void)sizeof(x4_player_controller_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_PLAYER_CONTROLLER_CONTROLLED), (out), (size)))
+#define x4_player_controller_read_controlled_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_PLAYER_CONTROLLER_CONTROLLED, (out), (size))
 #define x4_player_controller_read_root_value(handle, out, size) ((void)sizeof(x4_player_controller_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_PLAYER_CONTROLLER_ROOT_VALUE), (out), (size)))
 #define x4_player_controller_read_root_value_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_PLAYER_CONTROLLER_ROOT_VALUE, (out), (size))
 #define x4_player_controller_read_bound(handle, out, size) ((void)sizeof(x4_player_controller_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_PLAYER_CONTROLLER_BOUND), (out), (size)))
@@ -20448,6 +20491,91 @@ static inline int x4_input_is_handle(x4_input handle) {
 #define x4_input_read_adaptive_steering_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_ADAPTIVE_STEERING, (out), (size))
 #define x4_input_read_yaw_into_roll(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_YAW_INTO_ROLL), (out), (size)))
 #define x4_input_read_yaw_into_roll_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_YAW_INTO_ROLL, (out), (size))
+
+/* ---- walking_bank: sites, tables and accessors ---- */
+
+static inline x4_walking_bank x4_walking_bank_none(void) {
+    x4_walking_bank none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_walking_bank x4_walking_bank_from_raw(uintptr_t raw) {
+    x4_walking_bank handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_walking_bank x4_walking_bank_from_pointer(const void *pointer) {
+    x4_walking_bank handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_walking_bank_pointer(x4_walking_bank walking_bank) {
+    return (void *)walking_bank.raw;
+}
+static inline int x4_walking_bank_is_handle(x4_walking_bank handle) {
+    return handle.raw != 0;
+}
+
+/* ---- presentation: sites, tables and accessors ---- */
+
+/* unverified: mov [rsp+0x48],r15: a10 (exclude) store of the hover pick's CastRayClosest call; jmp to stub */
+#define X4_RVA_PRESENTATION_HOVER_PICK_EXCLUDE_STORE 0x71820au
+static const x4_site x4_site_presentation_hover_pick_exclude_store = {0x71820au, 0u, NULL, &x4_fn_player_frame_pick, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: mov [rsp+0x48],r15: exclude store of the hover pick's retry cast */
+#define X4_RVA_PRESENTATION_HOVER_PICK_RETRY_EXCLUDE_STORE 0x7187f7u
+static const x4_site x4_site_presentation_hover_pick_retry_exclude_store = {0x7187f7u, 0u, NULL, &x4_fn_player_frame_pick, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: mov [rsp+0x48],rsi: exclude store of the click pick's cast */
+#define X4_RVA_PRESENTATION_CLICK_PICK_EXCLUDE_STORE 0x719098u
+static const x4_site x4_site_presentation_click_pick_exclude_store = {0x719098u, 0u, NULL, &x4_fn_player_click_pick, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: mov [rsp+0x48],rsi: exclude store of the click pick's retry cast */
+#define X4_RVA_PRESENTATION_CLICK_PICK_RETRY_EXCLUDE_STORE 0x7194e6u
+static const x4_site x4_site_presentation_click_pick_retry_exclude_store = {0x7194e6u, 0u, NULL, &x4_fn_player_click_pick, 0x0u, X4_SITE_OTHER, 0x00};
+static inline x4_presentation x4_presentation_none(void) {
+    x4_presentation none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_presentation x4_presentation_from_raw(uintptr_t raw) {
+    x4_presentation handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_presentation x4_presentation_from_pointer(const void *pointer) {
+    x4_presentation handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_presentation_pointer(x4_presentation presentation) {
+    return (void *)presentation.raw;
+}
+static inline int x4_presentation_is_handle(x4_presentation handle) {
+    return handle.raw != 0;
+}
+
+/* ---- character_faction_list: sites, tables and accessors ---- */
+
+static inline x4_character_faction_list x4_character_faction_list_none(void) {
+    x4_character_faction_list none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_character_faction_list x4_character_faction_list_from_raw(uintptr_t raw) {
+    x4_character_faction_list handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_character_faction_list x4_character_faction_list_from_pointer(const void *pointer) {
+    x4_character_faction_list handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_character_faction_list_pointer(x4_character_faction_list character_faction_list) {
+    return (void *)character_faction_list.raw;
+}
+static inline int x4_character_faction_list_is_handle(x4_character_faction_list handle) {
+    return handle.raw != 0;
+}
+#define x4_character_faction_list_read_capacity(handle, out, size) ((void)sizeof(x4_character_faction_list_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CHARACTER_FACTION_LIST_CAPACITY), (out), (size)))
+#define x4_character_faction_list_read_capacity_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CHARACTER_FACTION_LIST_CAPACITY, (out), (size))
+#define x4_character_faction_list_read_size(handle, out, size) ((void)sizeof(x4_character_faction_list_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CHARACTER_FACTION_LIST_SIZE), (out), (size)))
+#define x4_character_faction_list_read_size_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CHARACTER_FACTION_LIST_SIZE, (out), (size))
 
 /* ---- scene: sites, tables and accessors ---- */
 
@@ -35996,41 +36124,6 @@ static inline int x4_position_value_is_handle(x4_position_value handle) {
 #define x4_position_value_read_script_position_value_coordinates(handle, out, size) ((void)sizeof(x4_position_value_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_POSITION_VALUE_SCRIPT_POSITION_VALUE_COORDINATES), (out), (size)))
 #define x4_position_value_read_script_position_value_coordinates_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_POSITION_VALUE_SCRIPT_POSITION_VALUE_COORDINATES, (out), (size))
 
-/* ---- presentation: sites, tables and accessors ---- */
-
-/* unverified: mov [rsp+0x48],r15: a10 (exclude) store of the hover pick's CastRayClosest call; jmp to stub */
-#define X4_RVA_PRESENTATION_HOVER_PICK_EXCLUDE_STORE 0x71820au
-static const x4_site x4_site_presentation_hover_pick_exclude_store = {0x71820au, 0u, NULL, &x4_fn_player_frame_pick, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: mov [rsp+0x48],r15: exclude store of the hover pick's retry cast */
-#define X4_RVA_PRESENTATION_HOVER_PICK_RETRY_EXCLUDE_STORE 0x7187f7u
-static const x4_site x4_site_presentation_hover_pick_retry_exclude_store = {0x7187f7u, 0u, NULL, &x4_fn_player_frame_pick, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: mov [rsp+0x48],rsi: exclude store of the click pick's cast */
-#define X4_RVA_PRESENTATION_CLICK_PICK_EXCLUDE_STORE 0x719098u
-static const x4_site x4_site_presentation_click_pick_exclude_store = {0x719098u, 0u, NULL, &x4_fn_player_click_pick, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: mov [rsp+0x48],rsi: exclude store of the click pick's retry cast */
-#define X4_RVA_PRESENTATION_CLICK_PICK_RETRY_EXCLUDE_STORE 0x7194e6u
-static const x4_site x4_site_presentation_click_pick_retry_exclude_store = {0x7194e6u, 0u, NULL, &x4_fn_player_click_pick, 0x0u, X4_SITE_OTHER, 0x00};
-static inline x4_presentation x4_presentation_none(void) {
-    x4_presentation none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_presentation x4_presentation_from_raw(uintptr_t raw) {
-    x4_presentation handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_presentation x4_presentation_from_pointer(const void *pointer) {
-    x4_presentation handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_presentation_pointer(x4_presentation presentation) {
-    return (void *)presentation.raw;
-}
-static inline int x4_presentation_is_handle(x4_presentation handle) {
-    return handle.raw != 0;
-}
-
 /* ---- process_build_task_action: sites, tables and accessors ---- */
 
 /* unverified: call of the build start 0x393990 inside ProcessBuildTaskAction::Execute 0xb9b060 (+0x411): displacement swapped ('start') */
@@ -39588,29 +39681,6 @@ static inline void *x4_walk_mesh_pointer(x4_walk_mesh walk_mesh) {
     return (void *)walk_mesh.raw;
 }
 static inline int x4_walk_mesh_is_handle(x4_walk_mesh handle) {
-    return handle.raw != 0;
-}
-
-/* ---- walking_bank: sites, tables and accessors ---- */
-
-static inline x4_walking_bank x4_walking_bank_none(void) {
-    x4_walking_bank none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_walking_bank x4_walking_bank_from_raw(uintptr_t raw) {
-    x4_walking_bank handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_walking_bank x4_walking_bank_from_pointer(const void *pointer) {
-    x4_walking_bank handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_walking_bank_pointer(x4_walking_bank walking_bank) {
-    return (void *)walking_bank.raw;
-}
-static inline int x4_walking_bank_is_handle(x4_walking_bank handle) {
     return handle.raw != 0;
 }
 

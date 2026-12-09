@@ -39,3 +39,9 @@ determinism/random/move_rng c
 determinism/random/swarm_seed c
 determinism/creation/macro_arena c
 determinism/random/region_rng c
+players/on_foot/pilot_foot_slots c
+players/on_foot/pilot_foot_agent c
+players/on_foot/foot_figure c
+players/on_foot/pilot_foot_doors c
+players/on_foot/pilot_foot_people c
+players/factions/faction_present c

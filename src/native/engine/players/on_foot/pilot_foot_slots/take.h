@@ -71,7 +71,6 @@ static int pfslot_take(unsigned k) {
  *   another ship of the slot's own faction, alive, nobody else's: the seat changes there, in the next pass
  *   any other: nothing (counted foreign)
  * Status reseat=done/foreign. */
-static void *uitrade_owner(void *object); /* presentation/ui/menus/ui_trade.h */
 static int (*pfslot_owner_test)(unsigned char *ship,
                                 unsigned char *seat); /* tests: 1 = one faction owns both */
 static volatile LONG64 pfslot_reseats, pfslot_foreign;
@@ -210,8 +209,4 @@ static int pfslot_reseat(unsigned k) {
     InterlockedIncrement64(&pfslot_reseats);
     return 1;
 }
-static int phelm_sit(unsigned k);
-static void phelm_stand(unsigned k);
-static int phelm_status(char *out, size_t capacity);
-static int
-        phelm_armed; /* players/slots/pilot_helm.h (native_gate_pilot_helm); phelm_failed: players/input/pilot_inputs.h */
+#include "players/on_foot/pilot_foot_slots/forward.h" /* pilot_helm's (both builds) */

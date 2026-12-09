@@ -6,6 +6,7 @@
  * Limits: native_gate_faction_discover is off in mixed Windows/Linux games (no Linux twin).
  * History: docs/native/history/faction_present.md */
 
+#ifndef X4MP_RUST_FACTION_PRESENT /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * Entering client k's presentation scope, the player faction's node and slot k's faction's node change
  * places and keys in X4's faction tree, and the factions their hash and id; leaving, the same exchange puts
@@ -44,85 +45,29 @@
  *   players/factions/faction_present/discover.h  discoveries of a player's own ships
  *   players/factions/faction_present/arming.h    arming, restore and the status row */
 
-/* ---- The faction tree ---- */
-
-/* X4's faction table, its tree nodes and the faction objects inside them. */
-#define FPRES_TABLE 0x6cf15f8u
-#define FPRES_ANCHOR 0x10u
-#define FPRES_BEGIN 0x20u /* anchor: the leftmost node */
-#define FPRES_N_PARENT 0x0u
-#define FPRES_N_LEFT 0x8u
-#define FPRES_N_RIGHT 0x10u
-#define FPRES_N_KEY 0x20u
-#define FPRES_N_FACTION 0x30u
-#define FPRES_F_HASH 0x8u
-#define FPRES_F_ID 0x10u
-#define FPRES_F_ID_SIZE 0x20u
-#define FPRES_DEPTH 64u
-typedef struct {
-    uint32_t rva;
-    uint8_t size;
-    uint8_t bytes[9];
-} fpres_pin;
-/* The inlined lookup of GetNumAllFactionShips (table, anchor, root, key, left, right, the faction in the node) and the
- * id read of 0xafe073 (a short string's size test at +0x28, its text at +0x10). */
-static const fpres_pin fpres_pin_table[] = {
-        {0x198977u, 3, {0x48, 0x8b, 0x15}},
-        {0x19897eu, 4, {0x48, 0x83, 0xc2, 0x10}},
-        {0x198985u, 4, {0x48, 0x8b, 0x42, 0x08}},
-        {0x198990u, 4, {0x4c, 0x39, 0x48, 0x20}},
-        {0x198999u, 4, {0x48, 0x8b, 0x40, 0x08}},
-        {0x19899fu, 4, {0x48, 0x8b, 0x40, 0x10}},
-        {0x1989b9u, 4, {0x4c, 0x8d, 0x41, 0x30}},
-        {0xafe073u, 9, {0x48, 0x83, 0x7a, 0x28, 0x10, 0x48, 0x8d, 0x42, 0x10}}};
-#define FPRES_PINS (sizeof(fpres_pin_table) / sizeof(*fpres_pin_table))
+#include "players/factions/faction_present/types.h"
+#include "players/factions/faction_present/c_shared.h" /* the pins' table, the heads (tests read them) */
 
 /* ---- X4's "known to" entry ---- */
 
-#define FPRES_KNOWN 0x4b73b0u /* (the set of an object or a space, a faction): known to it */
-#define FPRES_KNOWN_SIZE 0x64u
-#define FPRES_KNOWN_SHA "3ccec8825ab4042f6a2fe0df55d796be29d56682ae50973987440a0cab16eb55"
-#define FPRES_KNOWN_YES 0x4b7411u /* its "mov al,1; ret", where the first test jumps */
-/* on the slots' near page: free between the animation listeners' (to 0x553) and 0x900 */
-#define FPRES_KNOWN_STUB 0x580u
-#define FPRES_KNOWN_TRAMPOLINE 0x5e0u /* its first two instructions, the short jump as a near one; then on */
-static const unsigned char fpres_known_head[6] = {0x80, 0x79, 0x72,
-                                                  0x00, 0x75, 0x5b}; /* the test for all, its jump to yes */
 static unsigned char fpres_known_patched[5];
 static int fpres_known_installed;
 static volatile LONG64 fpres_known_shared;
-typedef unsigned char (*fpres_known_fn)(void *set, void *faction);
 static fpres_known_fn fpres_known_test; /* tests: X4's function */
 
 /* ---- X4's "info unlocked" entry ---- */
 
-#define FPRES_INFO 0x643ef0u /* (the info manager, the kind, a component): unlocked for the player */
-#define FPRES_INFO_SIZE 0xb5u
-#define FPRES_INFO_SHA "65f0973c25788c0a6e9bbfb629e2e6847128993e318597862b06666528b54844"
-#define FPRES_INFO_STUB 0x5a0u /* on the slots' near page, after the "known to" stub */
-#define FPRES_INFO_TRAMPOLINE 0x5c0u /* the function's first two instructions, then on at +6 */
-static const unsigned char fpres_info_head[6] = {0x40, 0x53, 0x48,
-                                                 0x83, 0xec, 0x20}; /* push rbx; sub rsp,0x20 */
 static unsigned char fpres_info_patched[5];
 static int fpres_info_installed;
 static volatile LONG64 fpres_info_own;
-typedef unsigned char (*fpres_info_fn)(void *manager, int kind, unsigned char *component);
 static fpres_info_fn fpres_info_test; /* tests: X4's function */
 static void *(*fpres_owner_test)(void *component); /* tests: a component's owner */
 
 /* ---- X4's character lookup entry ---- */
 
-#define FPRES_CAST 0x98c5c0u /* the character definition for (tags, factions, ...) or NULL */
-#define FPRES_CAST_SIZE 0x141u
-#define FPRES_CAST_SHA "b54d1e77690836d58b93d9f3f3212037cee82180638521a981b855b3b8f2be2b"
-#define FPRES_CAST_STUB 0x600u /* on the slots' near page, after the "known to" trampoline (to 0x5f8) */
-#define FPRES_CAST_TRAMPOLINE 0x620u /* its first instruction, then on at +5 */
-static const unsigned char fpres_cast_head[5] = {0x48, 0x89, 0x5c, 0x24, 0x08}; /* mov [rsp+8],rbx */
 static unsigned char fpres_cast_patched[5];
 static int fpres_cast_installed;
 static volatile LONG64 fpres_cast_player;
-typedef void *(*fpres_cast_fn)(void *definitions, void *tags, void *a3, unsigned char *factions,
-                               unsigned char flag, void *a6);
 static fpres_cast_fn fpres_cast_test; /* tests: X4's function */
 
 /* ---- State (frame thread; the counters are interlocked) ---- */
@@ -137,7 +82,6 @@ static volatile LONG64 fpres_swaps, fpres_refused, fpres_changed, fpres_broken, 
 static unsigned fpres_slot_last;
 /* Test hooks: the tree's anchor, g_PlayerFaction's cell, a slot's faction. */
 static unsigned char *(*fpres_anchor_test)(void);
-static void *volatile *(*fpres_cell_test)(void);
 static void *(*fpres_slot_faction_test)(unsigned slot);
 
 #include "players/factions/faction_present/answers.h"
@@ -145,3 +89,6 @@ static void *(*fpres_slot_faction_test)(unsigned slot);
 #include "players/factions/faction_present/install.h"
 #include "players/factions/faction_present/discover.h"
 #include "players/factions/faction_present/arming.h"
+#else
+#include "players/factions/faction_present/rust.h"
+#endif

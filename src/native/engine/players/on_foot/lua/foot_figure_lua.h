@@ -3,6 +3,7 @@
  * Turn on: with native_gate_foot_avatars (on by default).
  * History: docs/native/history/foot_figure.md */
 
+#ifndef X4MP_RUST_FOOT_FIGURE /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming and status ---- */
 
 /* gate.foot_figure_own(id): this client's own player's stand-in figure (0: none), not drawn here. */
@@ -22,3 +23,9 @@ static int lua_foot_figure_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/on_foot/foot_figure/rust_check.h"
+#endif
+#else
+#include "players/on_foot/foot_figure/rust_lua.h"
+#endif

@@ -39,7 +39,7 @@ static unsigned char *pfslot_fpc_of(unsigned char *player) {
 /* The seat's connection and its record for P_k's control position, as X4's stand-up and sit-down find them:
  * on the ship, else on the docked ancestor (or the ship's cockpit room). out = {target, connection}, both
  * NULL when there is none; returns the record or NULL. Callers catch faults. */
-static unsigned char *pfslot_seat_lookup(pslot_slot *s, void *out[2]) {
+static unsigned char *pfslot_seat_lookup(pslot_slot *s, pfslot_pair out) {
     unsigned char *ship = pfslot_ancestor(s->player, PFSLOT_SHIP_CLASS),
                   *dock = pfslot_ancestor(s->player, PFSLOT_DOCK_CLASS);
     if (!dock && ship) {
@@ -69,10 +69,19 @@ static unsigned char *pfslot_seat_lookup(pslot_slot *s, void *out[2]) {
     }
     return record;
 }
+/* The same lookup by the player alone: the Rust build's export (c_kept.h's pfslot_seat_lookup passes
+ * s->player); unused in the C build. */
+__attribute__((unused)) static unsigned char *pfslot_seat_lookup_player(unsigned char *player,
+                                                                        pfslot_pair out) {
+    pslot_slot s; /* the lookup reads only the player */
+    memset(&s, 0, sizeof(s));
+    s.player = player;
+    return pfslot_seat_lookup(&s, out);
+}
 /* The stand-up's placement, in scope k with this client's first-person flags held, after the FPC's first
  * update: 2 tagged, 1 direct, 0 none found (P_k stands where the first update put it, at its seat). */
 static int pfslot_place(pslot_slot *s) {
-    void *out[2] = {NULL, NULL};
+    pfslot_pair out = {NULL, NULL};
     unsigned char *record = pfslot_seat_lookup(s, out);
     if (!out[0] || !out[1] || !pfslot_is(out[0], PFSLOT_TARGET_CLASS, 0x11e0u)) {
         return 0;

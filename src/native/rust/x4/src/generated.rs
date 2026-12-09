@@ -198,6 +198,15 @@ crate::handle!(
     Input
 );
 crate::handle!(
+    WalkingBank
+);
+crate::handle!(
+    Presentation
+);
+crate::handle!(
+    CharacterFactionList
+);
+crate::handle!(
     Scene
 );
 crate::handle!(
@@ -1623,9 +1632,6 @@ crate::handle!(
     PositionValue
 );
 crate::handle!(
-    Presentation
-);
-crate::handle!(
     ProcessBuildTaskAction
 );
 crate::handle!(
@@ -2020,9 +2026,6 @@ crate::handle!(
 );
 crate::handle!(
     WalkMesh
-);
-crate::handle!(
-    WalkingBank
 );
 crate::handle!(
     WarpEvent
@@ -8859,6 +8862,8 @@ pub mod player_controller {
     /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
     pub mod proposed {
         use super::*;
+        /// unverified: the ship the PlayerController flies: X4's take (ship vtable slot 1074) sets it to the ship that made it
+        pub const CONTROLLED: Field<*mut u8> = Field::at(0x28);
         /// unverified: input action id of the primary fire trigger
         pub const INPUT_ACTION_FIRE_PRIMARY: u32 = 0x18;
         /// unverified: root +0x20: 8 bytes recorded
@@ -12026,6 +12031,152 @@ pub mod input {
             pub const FEEDBACK: Function =
                 Function::new(0x1257a20, 0x0, c"", c"input.feedback");
         }
+    }
+}
+
+pub mod walking_bank {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: the walking bank 0x38f4e40..0x38f4e93 (process globals the FP handlers write)
+        pub const INSTANCE: Global = Global { rva: 0x38f4e40 };
+        /// checked: mouse look yaw (float)
+        pub const LOOK_YAW: Global = Global { rva: 0x38f4e48 };
+        /// checked: mouse look pitch (float)
+        pub const LOOK_PITCH: Global = Global { rva: 0x38f4e54 };
+        /// checked: time of the last forward press (double-tap run), -1.0 after a reset
+        pub const LAST_FORWARD_PRESS: Global = Global { rva: 0x38f4e70 };
+        /// checked: the FPC's input contexts requested (d81d20); client local
+        pub const CONTEXTS_REQUESTED: Global = Global { rva: 0x38f4e7c };
+        /// checked: the bank's FIRST_PERSON flag
+        pub const FIRST_PERSON: Global = Global { rva: 0x38f4e7d };
+        /// checked: count inside the bank that seats, conversations, menus move; FP requested only at zero
+        pub const SEAT_COUNT: Global = Global { rva: 0x38f4e80 };
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: size of the walking bank
+        pub const SIZE: u32 = 0x54;
+        pub mod global {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: 8 bytes: the two lanes before look_pitch (a 12-byte triple ending in it); FP's first update 0xd7cdb0 zeroes them, the walking update 0xd7f8d0 writes them
+            pub const PITCH_TRIPLE_HEAD: Global = Global { rva: 0x38f4e4c };
+            /// unverified: 8 bytes: the first two lanes of the bank's third 12-byte triple; zeroed by the FP first update 0xd7cdb0, written by the walking update 0xd7f8d0
+            pub const THIRD_TRIPLE_HEAD: Global = Global { rva: 0x38f4e58 };
+            /// unverified: 4 bytes: the third triple's last lane; zeroed by the FP first update 0xd7cdb0, written by 0xd7cc30 and the walking update
+            pub const THIRD_TRIPLE_TAIL: Global = Global { rva: 0x38f4e60 };
+            /// unverified: 8 bytes: the first two lanes of the triple holding FP_WALK's value (+0x68); zeroed by the FP first update 0xd7cdb0
+            pub const WALK_TRIPLE_HEAD: Global = Global { rva: 0x38f4e64 };
+            /// unverified: 4 bytes: that triple's last lane; zeroed by the FP first update 0xd7cdb0, written by 0xd7cc30 and the walking update
+            pub const WALK_TRIPLE_TAIL: Global = Global { rva: 0x38f4e6c };
+            /// unverified: 4 bytes: the held bytes the FP state handler 0xd7d3b0 writes for states 0x22, 0x23, FP_JUMP and the run flag; zeroed by the FP first update
+            pub const HELD_STATE_BYTES_LOW: Global = Global { rva: 0x38f4e78 };
+            /// unverified: 8 bytes: the held bytes 0xd7d3b0 writes for states 0x1c..0x21, 0x57 and FP forward (0x1a); zeroed by the FP first update 0xd7cdb0
+            pub const HELD_STATE_BYTES_MIDDLE: Global = Global { rva: 0x38f4e84 };
+            /// unverified: 4 bytes from FP backward's held byte (state 0x1b, 0xd7d3b0); zeroed by the FP first update 0xd7cdb0
+            pub const HELD_STATE_BYTES_HIGH: Global = Global { rva: 0x38f4e8c };
+            /// unverified: 1 byte after the held bytes; zeroed by the FP first update 0xd7cdb0 and by MD InputLockAction
+            pub const HELD_STATE_BYTE_END: Global = Global { rva: 0x38f4e90 };
+        }
+    }
+}
+
+pub mod presentation {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: [rsp+0x48] = a10, the exclude component, at the CastRayClosest call; checked in the store's form
+        pub const CAST_RAY_EXCLUDE_STACK_SLOT: u32 = 0x48;
+        /// unverified: [rsp+0x50] = a11, exclude descendants/ancestors flag; the stub clears it
+        pub const CAST_RAY_EXCLUDE_RELATIVES_STACK_SLOT: u32 = 0x50;
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the hover pick's cast call (0x718231) with the 0x38 bytes before it: the exclude argument's store and the call, as foot_figure pins them
+            pub const HOVER_PICK_CAST_SPAN: Function =
+                Function::new(0x7181f9, 0x3d, c"99c164670e37cda720cb4159af4e2c46892e591e2ba58ab815ff16ae509986b3", c"presentation.hover_pick_cast_span");
+            /// unverified: the hover pick retry's cast call (0x71881b) with the 0x38 bytes before it (its exclude store)
+            pub const HOVER_PICK_RETRY_CAST_SPAN: Function =
+                Function::new(0x7187e3, 0x3d, c"59e9b952aab2bfd62f8dfacd0e3582b730705bc0ed23dd2104cf7142ad0e80bc", c"presentation.hover_pick_retry_cast_span");
+            /// unverified: the click pick's cast call (0x7190bf) with the 0x38 bytes before it (its exclude store)
+            pub const CLICK_PICK_CAST_SPAN: Function =
+                Function::new(0x719087, 0x3d, c"22ca0aeaf15a15af856f4841cbeace6ff4d100751cfd442402d73b3c3203322c", c"presentation.click_pick_cast_span");
+            /// unverified: the click pick retry's cast call (0x71950a) with the 0x38 bytes before it (its exclude store)
+            pub const CLICK_PICK_RETRY_CAST_SPAN: Function =
+                Function::new(0x7194d2, 0x3d, c"2b335b3844156dd7dd4a3b2038101edbf8fd6e9b73dade41059b405ea1a5c2e5", c"presentation.click_pick_retry_cast_span");
+            /// unverified: pin call-0x38 .. call+5 of the hover pick's cast call, sha 99c164670e37cda7...
+            pub const HOVER_PICK_CAST: Function =
+                Function::new(0x718231, 0x3d, c"bb8093df28b957a1156eddca15d62ce574f5a290b2f6db8360fe0cbbe95b8878", c"presentation.hover_pick_cast");
+            /// unverified: pin call-0x38 .. call+5, sha 59e9b952aab2bfd6...
+            pub const HOVER_PICK_RETRY_CAST: Function =
+                Function::new(0x71881b, 0x3d, c"061b6e8d538e0fafe30bcd15fdfad862b62907a8577fc61d4ccf2ae891aeb418", c"presentation.hover_pick_retry_cast");
+            /// unverified: pin call-0x38 .. call+5, sha 22ca0aeaf15a15af...; the call itself crosses a 16-byte block
+            pub const CLICK_PICK_CAST: Function =
+                Function::new(0x7190bf, 0x3d, c"b8550b9b869ee24ded2489474a3b63f8c3c1875a9dcb517b8ff0a2deb41d5758", c"presentation.click_pick_cast");
+            /// unverified: pin call-0x38 .. call+5, sha 2b335b3844156dd7...
+            pub const CLICK_PICK_RETRY_CAST: Function =
+                Function::new(0x71950a, 0x3d, c"1da7b3b5ae49f03b037a02f9f423f33ecd5aac5425cd69d7031a783c65ebfc19", c"presentation.click_pick_retry_cast");
+        }
+        pub mod site {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: mov [rsp+0x48],r15: a10 (exclude) store of the hover pick's CastRayClosest call; jmp to stub
+            pub const HOVER_PICK_EXCLUDE_STORE: Site = Site::new(
+                0x71820a,
+                &[],
+                Some(&crate::generated::player::proposed::function::FRAME_PICK),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: mov [rsp+0x48],r15: exclude store of the hover pick's retry cast
+            pub const HOVER_PICK_RETRY_EXCLUDE_STORE: Site = Site::new(
+                0x7187f7,
+                &[],
+                Some(&crate::generated::player::proposed::function::FRAME_PICK),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: mov [rsp+0x48],rsi: exclude store of the click pick's cast
+            pub const CLICK_PICK_EXCLUDE_STORE: Site = Site::new(
+                0x719098,
+                &[],
+                Some(&crate::generated::player::proposed::function::CLICK_PICK),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: mov [rsp+0x48],rsi: exclude store of the click pick's retry cast
+            pub const CLICK_PICK_RETRY_EXCLUDE_STORE: Site = Site::new(
+                0x7194e6,
+                &[],
+                Some(&crate::generated::player::proposed::function::CLICK_PICK),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+        }
+    }
+}
+
+pub mod character_faction_list {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: the character lookup's factions argument (a small vector): its capacity; 2 = the two inline slots at +0 hold the data
+        pub const CAPACITY: usize = 0x10;
+        /// unverified: its size (faction pointers in it)
+        pub const SIZE: usize = 0x18;
+        /// unverified: the capacity while the faction pointers sit inline at +0 (else +0 points at them)
+        pub const INLINE_CAPACITY: u32 = 2;
     }
 }
 
@@ -34029,74 +34180,6 @@ pub mod position_value {
     }
 }
 
-pub mod presentation {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: [rsp+0x48] = a10, the exclude component, at the CastRayClosest call; checked in the store's form
-        pub const CAST_RAY_EXCLUDE_STACK_SLOT: u32 = 0x48;
-        /// unverified: [rsp+0x50] = a11, exclude descendants/ancestors flag; the stub clears it
-        pub const CAST_RAY_EXCLUDE_RELATIVES_STACK_SLOT: u32 = 0x50;
-        pub mod pin {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: pin call-0x38 .. call+5 of the hover pick's cast call, sha 99c164670e37cda7...
-            pub const HOVER_PICK_CAST: Function =
-                Function::new(0x718231, 0x3d, c"bb8093df28b957a1156eddca15d62ce574f5a290b2f6db8360fe0cbbe95b8878", c"presentation.hover_pick_cast");
-            /// unverified: pin call-0x38 .. call+5, sha 59e9b952aab2bfd6...
-            pub const HOVER_PICK_RETRY_CAST: Function =
-                Function::new(0x71881b, 0x3d, c"061b6e8d538e0fafe30bcd15fdfad862b62907a8577fc61d4ccf2ae891aeb418", c"presentation.hover_pick_retry_cast");
-            /// unverified: pin call-0x38 .. call+5, sha 22ca0aeaf15a15af...; the call itself crosses a 16-byte block
-            pub const CLICK_PICK_CAST: Function =
-                Function::new(0x7190bf, 0x3d, c"b8550b9b869ee24ded2489474a3b63f8c3c1875a9dcb517b8ff0a2deb41d5758", c"presentation.click_pick_cast");
-            /// unverified: pin call-0x38 .. call+5, sha 2b335b3844156dd7...
-            pub const CLICK_PICK_RETRY_CAST: Function =
-                Function::new(0x71950a, 0x3d, c"1da7b3b5ae49f03b037a02f9f423f33ecd5aac5425cd69d7031a783c65ebfc19", c"presentation.click_pick_retry_cast");
-        }
-        pub mod site {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: mov [rsp+0x48],r15: a10 (exclude) store of the hover pick's CastRayClosest call; jmp to stub
-            pub const HOVER_PICK_EXCLUDE_STORE: Site = Site::new(
-                0x71820a,
-                &[],
-                Some(&crate::generated::player::proposed::function::FRAME_PICK),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: mov [rsp+0x48],r15: exclude store of the hover pick's retry cast
-            pub const HOVER_PICK_RETRY_EXCLUDE_STORE: Site = Site::new(
-                0x7187f7,
-                &[],
-                Some(&crate::generated::player::proposed::function::FRAME_PICK),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: mov [rsp+0x48],rsi: exclude store of the click pick's cast
-            pub const CLICK_PICK_EXCLUDE_STORE: Site = Site::new(
-                0x719098,
-                &[],
-                Some(&crate::generated::player::proposed::function::CLICK_PICK),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: mov [rsp+0x48],rsi: exclude store of the click pick's retry cast
-            pub const CLICK_PICK_RETRY_EXCLUDE_STORE: Site = Site::new(
-                0x7194e6,
-                &[],
-                Some(&crate::generated::player::proposed::function::CLICK_PICK),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-        }
-    }
-}
-
 pub mod process_build_task_action {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -37482,35 +37565,6 @@ pub mod walk_mesh {
             pub const REQUEST_REBUILD: Function =
                 Function::new(0x75b440, 0x0, c"", c"walk_mesh.request_rebuild");
         }
-    }
-}
-
-pub mod walking_bank {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: the walking bank 0x38f4e40..0x38f4e93 (process globals the FP handlers write)
-        pub const INSTANCE: Global = Global { rva: 0x38f4e40 };
-        /// checked: mouse look yaw (float)
-        pub const LOOK_YAW: Global = Global { rva: 0x38f4e48 };
-        /// checked: mouse look pitch (float)
-        pub const LOOK_PITCH: Global = Global { rva: 0x38f4e54 };
-        /// checked: time of the last forward press (double-tap run), -1.0 after a reset
-        pub const LAST_FORWARD_PRESS: Global = Global { rva: 0x38f4e70 };
-        /// checked: the FPC's input contexts requested (d81d20); client local
-        pub const CONTEXTS_REQUESTED: Global = Global { rva: 0x38f4e7c };
-        /// checked: the bank's FIRST_PERSON flag
-        pub const FIRST_PERSON: Global = Global { rva: 0x38f4e7d };
-        /// checked: count inside the bank that seats, conversations, menus move; FP requested only at zero
-        pub const SEAT_COUNT: Global = Global { rva: 0x38f4e80 };
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: size of the walking bank
-        pub const SIZE: u32 = 0x54;
     }
 }
 
