@@ -4,6 +4,18 @@
  * every C symbol it asks for is here as a trap (never called by such a program). */
 #ifndef X4_RUST_STANDALONE_H
 #define X4_RUST_STANDALONE_H
+void x4_test_hot_c_test_lock_at(void);
+void x4_test_hot_c_test_lock_at(void) {
+    __builtin_trap();
+}
+void x4_test_hot_c_test_thread_word_at(void);
+void x4_test_hot_c_test_thread_word_at(void) {
+    __builtin_trap();
+}
+void x4_test_hot_c_test_word_at(void);
+void x4_test_hot_c_test_word_at(void) {
+    __builtin_trap();
+}
 void x4aall_c_accept_ui_c(void);
 void x4aall_c_accept_ui_c(void) {
     __builtin_trap();
@@ -180,12 +192,28 @@ void x4body_c_ui_thread(void);
 void x4body_c_ui_thread(void) {
     __builtin_trap();
 }
+void x4c_accept_ui(void);
+void x4c_accept_ui(void) {
+    __builtin_trap();
+}
 void x4c_call_locked(void);
 void x4c_call_locked(void) {
     __builtin_trap();
 }
+void x4c_code_cas(void);
+void x4c_code_cas(void) {
+    __builtin_trap();
+}
 void x4c_code_protect(void);
 void x4c_code_protect(void) {
+    __builtin_trap();
+}
+void x4c_copy_guarded(void);
+void x4c_copy_guarded(void) {
+    __builtin_trap();
+}
+void x4c_expect(void);
+void x4c_expect(void) {
     __builtin_trap();
 }
 void x4c_format_f64(void);
@@ -220,24 +248,24 @@ void x4c_format_u64(void);
 void x4c_format_u64(void) {
     __builtin_trap();
 }
-void x4c_gate_active(void);
-void x4c_gate_active(void) {
+void x4c_gate_active_at(void);
+void x4c_gate_active_at(void) {
     __builtin_trap();
 }
-void x4c_gate_boot_mode(void);
-void x4c_gate_boot_mode(void) {
+void x4c_gate_boot_mode_at(void);
+void x4c_gate_boot_mode_at(void) {
     __builtin_trap();
 }
-void x4c_gate_boot_phase(void);
-void x4c_gate_boot_phase(void) {
+void x4c_gate_boot_phase_at(void);
+void x4c_gate_boot_phase_at(void) {
     __builtin_trap();
 }
-void x4c_gate_tick(void);
-void x4c_gate_tick(void) {
+void x4c_gate_tick_at(void);
+void x4c_gate_tick_at(void) {
     __builtin_trap();
 }
-void x4c_gate_ui_thread(void);
-void x4c_gate_ui_thread(void) {
+void x4c_gate_ui_thread_at(void);
+void x4c_gate_ui_thread_at(void) {
     __builtin_trap();
 }
 void x4c_hash_ok(void);
@@ -348,6 +376,10 @@ void x4c_rva900(void);
 void x4c_rva900(void) {
     __builtin_trap();
 }
+void x4c_rva900_in_image(void);
+void x4c_rva900_in_image(void) {
+    __builtin_trap();
+}
 void x4c_srow_done(void);
 void x4c_srow_done(void) {
     __builtin_trap();
@@ -370,6 +402,10 @@ void x4c_thunk_trampoline(void) {
 }
 void x4c_thunk_unwind_prepare(void);
 void x4c_thunk_unwind_prepare(void) {
+    __builtin_trap();
+}
+void x4c_tls_index(void);
+void x4c_tls_index(void) {
     __builtin_trap();
 }
 void x4c_try(void);

@@ -41,6 +41,32 @@ unsafe impl<T> Plain for *const T {}
 // SAFETY: arrays of plain values are plain.
 unsafe impl<T: Plain, const N: usize> Plain for [T; N] {}
 
+/// T at any alignment: a volatile access through it is one plain `mov` as C's `*(volatile T *)p` compiles to on x64,
+/// and a debug build does not refuse an address that is not aligned for T (C's code does not either).
+#[repr(C, packed)]
+#[derive(Clone, Copy)]
+struct Unaligned<T: Copy>(T);
+
+/// C's `*(volatile T *)p` at any alignment.
+///
+/// # Safety
+/// `p` is readable for `size_of::<T>()` bytes (the C's own contract at that place).
+#[inline(always)]
+pub(crate) unsafe fn load_volatile<T: Plain>(p: *const T) -> T {
+    // SAFETY: the caller's contract; Unaligned<T> has alignment 1 and T's size, any bytes are a valid T (Plain).
+    unsafe { p.cast::<Unaligned<T>>().read_volatile().0 }
+}
+
+/// C's `*(volatile T *)p = value` at any alignment.
+///
+/// # Safety
+/// `p` is writable for `size_of::<T>()` bytes (the C's own contract at that place).
+#[inline(always)]
+pub(crate) unsafe fn store_volatile<T: Plain>(p: *mut T, value: T) {
+    // SAFETY: the caller's contract; Unaligned<T> has alignment 1 and T's size.
+    unsafe { p.cast::<Unaligned<T>>().write_volatile(Unaligned(value)) }
+}
+
 /// The bytes at `source` into `dest`; false when any of them is unreadable (then `dest` may be partly written).
 #[inline]
 pub fn read_bytes(source: *const u8, dest: &mut [u8]) -> bool {

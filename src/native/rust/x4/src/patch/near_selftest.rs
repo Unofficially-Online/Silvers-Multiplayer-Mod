@@ -475,3 +475,32 @@ pub extern "C" fn x4_near_selftest_protect(at: *mut u8, size: usize, protect: u3
     super::block::flush_code(address, size);
     old
 }
+
+/// swap_code at `at` of width `size` (1, 2 or 8 bytes; the low bytes of `expected` / `value`): whether the word held
+/// `expected` (and now holds `value`); -1 for another width.
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_near_selftest_swap_code(at: *mut u8, size: u32, expected: u64, value: u64) -> c_int {
+    let at = Address::new(at as usize);
+    match size {
+        1 => c_int::from(super::block::swap_code(at, expected as u8, value as u8)),
+        2 => c_int::from(super::block::swap_code(at, expected as u16, value as u16)),
+        8 => c_int::from(super::block::swap_code(at, expected, value)),
+        _ => -1,
+    }
+}
+
+/// cas_bytes(rva900, expected[n], value[m]): 1 written, 0 not.
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_near_selftest_cas_bytes(
+    rva900: u32,
+    expected: *const u8,
+    n: u32,
+    value: *const u8,
+    m: u32,
+) -> c_int {
+    c_int::from(super::block::cas_bytes(
+        rva900,
+        ffi::slice(expected, n as usize),
+        ffi::slice(value, m as usize),
+    ))
+}

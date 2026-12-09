@@ -157,6 +157,7 @@ class Api:
         self.functions = []  # (C name, [(arg, type)], result type or None)
         self.lua = []        # C name
         self.imports = []    # (name, [(arg, type)], result type or None, C expression)
+        self.c_vars = []     # (name, Rust type, C lvalue, thread): C variables Rust reads and writes in place
         self.constants = []  # C name
         self.layouts = []    # (C struct tag, Rust type, [(C field, Rust field)])
 
@@ -193,7 +194,7 @@ def parse_api(module):
         raise SystemExit(f'{source}: module "{head.group(1)}" is not "{module}" (modules.txt)')
     api.prefix = head.group(2)
     rest = body[head.end():]
-    for match in re.finditer(r'\b(state|hubs|functions|lua|imports|constants|layouts|c_includes)\s*\{', rest):
+    for match in re.finditer(r'\b(state|hubs|functions|lua|imports|c_vars|constants|layouts|c_includes)\s*\{', rest):
         if split_top(rest[:match.start()], '{') and rest[:match.start()].count('{') != rest[:match.start()].count('}'):
             continue
         section = match.group(1)
@@ -240,6 +241,11 @@ def parse_entry(api, section, entry, source):
             if not (value.startswith('"') and value.endswith('"')):
                 fail()
             api.imports.append((m.group(2), args, result, value[1:-1].encode().decode('unicode_escape')))
+    elif section == 'c_vars':
+        m = re.fullmatch(r'(#\[\s*thread\s*\]\s*)?(\w+)\s*:\s*(.+?)\s*=\s*"(.+)"', entry)
+        if not m:
+            fail()
+        api.c_vars.append((m.group(2), m.group(3), m.group(4).encode().decode('unicode_escape'), bool(m.group(1))))
     elif section == 'lua':
         m = re.match(r'(\w+)\s*=\s*(.+)$', entry)
         if not m:
@@ -274,7 +280,7 @@ PRIMITIVES = {
     'CRITICAL_SECTION': 'CRITICAL_SECTION', 'Site': 'x4_patch_site',
 }
 NEEDS = re.compile(r'Needs<\s*(\w+)\s*>')   # x4::Needs<N>: an array of N `const x4_function *`
-OWN_PAGE = re.compile(r'Option<\s*(?:OwnPage|Stub)\s*<[^<>]*>\s*>')   # our page or stub: C's `unsigned char *`
+OWN_PAGE = re.compile(r'Option<\s*(?:OwnPage|Stub|CodePage)\s*<[^<>]*>\s*>')   # our page or stub: C's `unsigned char *`
 
 
 def declare(kind, declarator, structs, const=False, volatile=False):
@@ -402,6 +408,17 @@ def shell_lua(api):
     return '\n'.join(lines) + '\n'
 
 
+def top_volatile(kind):
+    """Whether a state type is the variable's own volatile (`Volatile<T>` or an array of them, not a Volatile inside
+    a pointer or a function type), and the type without that Volatile."""
+    m = re.fullmatch(r'\[(.+);\s*(\w+)\]', kind)
+    if m:
+        volatile, inner = top_volatile(m.group(1).strip())
+        return volatile, f'[{inner}; {m.group(2)}]'
+    m = re.fullmatch(r'Volatile<\s*(.+?)\s*>', kind)
+    return (True, m.group(1)) if m else (False, kind)
+
+
 def check(api, structs):
     lines = [GENERATED.format(source=api.source.relative_to(ROOT).as_posix()),
              f'/* {api.module}: every C name of c_api.rs has the C module\'s type (compiled with the C module). */']
@@ -409,8 +426,8 @@ def check(api, structs):
         lines.append(f'_Static_assert(__builtin_types_compatible_p(__typeof__({name}), {type_name(kind, structs)}), '
                      f'"c_api.rs state {name}: not the C type");')
         plain = re.sub(r'\b(?:[A-Za-z_]\w*::)+', '', kind.strip())
-        wanted = 1 if 'Volatile<' in plain else 0   # `Volatile<T>`, or an array of them
-        inner = re.sub(r'Volatile<\s*([^<>]*?)\s*>', r'\1', plain)
+        volatile, inner = top_volatile(plain)   # `Volatile<T>`, or an array of them: the variable's own volatile
+        wanted = 1 if volatile else 0
         pointer = type_name(f'*mut Volatile<{inner}>', structs)
         lines.append(f'_Static_assert(_Generic(&({name}), {pointer}: 1, default: 0) == {wanted}, '
                      f'"c_api.rs state {name}: C\'s volatile is spelled x4::c::Volatile<T> there, and only then");')
@@ -424,13 +441,18 @@ def check(api, structs):
     return '\n'.join(lines) + '\n'
 
 
+def name_c_text(lvalue):
+    """A C lvalue as text inside a C string literal (quotes and backslashes escaped)."""
+    return lvalue.replace('\\', '\\\\').replace('"', '\\"')
+
+
 def imports(apis):
     lines = [GENERATED.format(source="every module's c_api.rs (imports)"),
              '/* What the Rust modules ask of C code, one wrapper each; included at the end of core/gate.c in Rust',
              ' * builds, after every module, so a wrapper reaches its neighbour whether it is C or Rust. */',
              '#ifndef X4_RUST_IMPORTS_H', '#define X4_RUST_IMPORTS_H']
     for api in apis:
-        if not api.imports:
+        if not api.imports and not api.c_vars:
             continue
         lines += ['', f'/* ---- {api.module} ---- */', '']
         structs = api.structs
@@ -442,6 +464,27 @@ def imports(apis):
             for arg, _ in args:
                 lines.append(f'    (void){arg};')
             lines.append(f'    return {expression};' if result else f'    {expression};')
+            lines.append('}')
+        for name, kind, lvalue, thread in api.c_vars:
+            # The variable's address (x4::c::CVar) or, for a thread-local, its offset in the gate's static TLS
+            # block (x4::c::CThreadVar), asked once; the type is checked against C's own.
+            export = f'{api.prefix}_c_{name}_at'
+            typed = declare(f'*mut {kind}', 'typed', structs)
+            if thread:
+                lines.append(f'X4_API size_t {export}(void);')
+                lines.append(f'X4_API size_t {export}(void) {{')
+            else:
+                signature = declare(f'*mut {kind}', f'{export}(void)', structs)
+                lines.append(f'X4_API {signature};')
+                lines.append(f'X4_API {signature} {{')
+            lines.append(f'    {typed} = 0;')
+            lines.append(f'    _Static_assert(__builtin_types_compatible_p(__typeof__({lvalue}), __typeof__(*typed)),')
+            lines.append(f'                   "c_api.rs c_vars {name}: not the type of {name_c_text(lvalue)}");')
+            lines.append('    (void)typed;')
+            if thread:
+                lines.append(f'    return (size_t)((unsigned char *)&({lvalue}) - x4c_tls_block());')
+            else:
+                lines.append(f'    return (void *)&({lvalue});')
             lines.append('}')
     lines.append('#endif')
     return '\n'.join(lines) + '\n'
@@ -505,6 +548,8 @@ def standalone(apis):
     for api in apis:
         for name, _, _, _ in api.imports:
             names.add(f'{api.prefix}_c_{name}')
+        for name, _, _, _ in api.c_vars:
+            names.add(f'{api.prefix}_c_{name}_at')
     lines = [GENERATED.format(source='the Rust library\'s externs and c_api imports'),
              '/* A test program that includes a Rust module without core/gate.c still links the whole Rust library:',
              ' * every C symbol it asks for is here as a trap (never called by such a program). */',
@@ -527,14 +572,45 @@ def record_type(kind):
         if not m:
             break
         kind = m.group(1).strip()
-    if kind in PRIMITIVES or OWN_PAGE.fullmatch(kind) or kind.startswith('Option<') or kind == '()':
+    if (kind in PRIMITIVES or OWN_PAGE.fullmatch(kind) or NEEDS.fullmatch(kind) or kind.startswith('Option<')
+            or kind == '()'):
         return None
     return kind
+
+
+THREAD_LOCAL = re.compile(r'\b(?:_Thread_local|__thread|__declspec\s*\(\s*thread\s*\))')
+C_DECLARATIONS = []   # (path, text) of the engine's C, read once
+
+
+def c_declaration(name):
+    """The file-scope `static` declaration of a C variable in the engine's C (tests and the Linux gate left out)."""
+    if not C_DECLARATIONS:
+        for path in sorted(ENGINE.rglob('*.[ch]')):
+            if 'tests' in path.parts or 'linux' in path.parts or path.name.startswith('test_'):
+                continue
+            C_DECLARATIONS.append((path, path.read_text(encoding='utf-8', errors='replace')))
+    pattern = re.compile(rf'^[ \t]*static\b[^;(=]*\b{re.escape(name)}\b[^;(]*[;=\[]', re.M)
+    for _, text in C_DECLARATIONS:
+        m = pattern.search(text)
+        if m:
+            return m.group(0)
+    return None
 
 
 def problems(api):
     """What the module's Rust breaks of the rules the shells rest on (PORT.md 3.3, 4.4.10)."""
     found = []
+    for name, _, lvalue, thread in api.c_vars:
+        # A thread-local's address differs per thread: it must be a CThreadVar (#[thread]), a static must not be.
+        base = re.match(r'[\s(]*([A-Za-z_]\w*)', lvalue)
+        declaration = c_declaration(base.group(1)) if base else None
+        if declaration is None:
+            found.append(f'{api.source.relative_to(ROOT).as_posix()}: c_vars {name}: no file-scope static '
+                         f'declaration of {lvalue!r} in the engine\'s C')
+        elif bool(THREAD_LOCAL.search(declaration)) != thread:
+            found.append(f'{api.source.relative_to(ROOT).as_posix()}: c_vars {name}: C declares it '
+                         f'{"a thread-local" if not thread else "no thread-local"}: '
+                         f'{"mark it #[thread]" if not thread else "drop #[thread]"}')
     for name, kind in api.state + api.hubs:
         record = record_type(kind)
         if record and record not in api.structs:

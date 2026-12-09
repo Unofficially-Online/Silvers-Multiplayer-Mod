@@ -42,3 +42,10 @@ pub fn frame_thread() -> u32 {
 pub fn on_frame_thread() -> bool {
     os::thread_id() == frame_thread()
 }
+
+/// C's `accept_ui()`: the caller is the frame thread, or (while a snapshot's first frames run) becomes it. The
+/// common answer (already the frame thread) is read inline; every other case is C's own function.
+#[inline(always)]
+pub fn accept_frame_thread() -> bool {
+    on_frame_thread() || bridge::accept_ui() != 0
+}

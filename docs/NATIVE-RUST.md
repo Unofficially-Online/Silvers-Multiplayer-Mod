@@ -119,6 +119,17 @@ More sections and spellings `c_api!` has:
   `x4::hub!` under its C name; the shell declares it `extern` (no getter call).
 - `#[hook] fn name(..)` in `functions`: a function X4 calls through a patch; the C name is the Rust export itself
   (`#define name <export>`), so `(void *)name` in a C test is the hook's address.
+- `c_vars { agent_depth: c_int = "agent_depth"; }` (after `imports`): a C-owned variable on a hot path, read and
+  written in place (`c_api::agent_depth.get()` / `.set(v)`, an `x4::c::CVar`): the shell writes one function
+  giving its address (type checked against C's), asked once; every access after that is an inline plain load or
+  store, where an `imports` getter is a call per read. `x4::gate`'s tick, session, boot and frame thread are read
+  so too. Thread-locals (`x4::ThreadLocal`) read and write the TEB's slot inline (no TlsGetValue call), and
+  `x4::lockstep::{mix, seed}` are C's `lockstep_mix` / `lockstep_seed` inline (test_x4_rust.c compares them on
+  5,000,000 inputs): the three hot-path costs of the first measured ports. A neighbour's `static SRWLOCK` is a
+  `c_vars` entry of type `SRWLOCK`, taken in place with `.with_shared(|| ..)` / `.with_exclusive(|| ..)`.
+  `image::rva900_in(pointer, end900)` is a pointer's 9.00 RVA inside the image in one call (event_rng_rva's
+  expression); `image::expect_bytes(rva900, &bytes)` is X4EXPECT. Plain loads and stores (`load_plain`,
+  `store_plain`, `image::load_value*` / `store_value*`, `Scope::read`) accept any alignment, as C's x64 code does.
 - `c_includes { "folder/module/sites.h"; }`: C headers the shell includes at its end, in order.
 - `x4::c::Volatile<T>` where C declares `volatile T` (checked both ways), `x4::c::LargeInteger`,
   `CRITICAL_SECTION` (an `x4::sync::Lock` field), `x4::patch::Site`, `Option<OwnPage<N>>` (C's `unsigned char *`);
@@ -210,6 +221,9 @@ bytes outside the patch registry. The Rust forms keep C's bytes, order and prote
   (C's never did).
 - Modules whose C makes its own protect / swap / flush order compose `protect_code(at, size, PAGE_*)`,
   `cas_block(at, expected, value)` (the bare 16-byte CAS: the bytes found) and `flush_code(at, size)` in C's order.
+- `patch::swap_code(at, expected, value)` (u8, u16 or u64) = the modules' own VirtualProtect (Windows', not the
+  gate's code_protect) + one interlocked compare-and-swap at any alignment + the protection back + the flush:
+  pilot_foot's look word, runtime_ids' Remove entry, cutscene_ready's site, swarm_seed's prefix byte.
 - `x4::virtual_call_shim!(pub name, query = f, slot = SLOT)`: the naked entry for X4's 6-byte `call [rax+slot]`
   rewritten to a 5-byte call (pilot_foot_body's kill guard): `f(object)` nonzero answers 1, 0 makes X4's call.
 - Stack and fault state: `x4::Register`; `ExceptionInfo::register(r)` and `frames()`; `guard::FrameWalk::here()`

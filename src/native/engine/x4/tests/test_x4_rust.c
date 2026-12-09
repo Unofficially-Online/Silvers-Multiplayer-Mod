@@ -41,6 +41,26 @@ int64_t x4_test_b3i_const_X4_TEST_S30(void);
 int64_t x4_test_b3i_const_X4_TEST_F64(void);
 int64_t x4_test_b3i_const_X4_TEST_F32(void);
 const x4_function *const (*x4_test_b3i_state_test_needs(void))[2];
+uint32_t x4_test_tls(int kind, uint64_t before, uint64_t value);
+uint64_t x4_test_tls_bench(uint64_t rounds);
+uint64_t x4_test_c_var(uint64_t add);
+uint64_t x4_test_c_thread_var(uint64_t add);
+uint64_t x4_test_c_thread_var_bench(uint64_t rounds);
+uint64_t x4_test_c_lock(int shared, uint64_t (*probe)(void));
+uint64_t **x4_test_ptrs_state_test_shadow(void);
+const void *(*x4_test_ptrs_state_test_handlers(void))[3];
+size_t x4_test_ptrs_read(uint32_t which);
+uint64_t x4_test_unaligned(uintptr_t at, uint64_t value);
+uint64_t x4_test_rva900_in(uint64_t pointer, uint32_t end900);
+uint64_t x4_test_long(uintptr_t at, int32_t expected, int32_t value);
+size_t x4_test_frames_below(size_t window, uint32_t end900, uint32_t *out, size_t capacity);
+uintptr_t x4_test_expect(uint32_t rva900, const unsigned char *bytes, size_t length);
+uint32_t x4_test_catch_copy(uintptr_t source);
+uint64_t x4_test_value_in(uintptr_t base, uint32_t rva, int store, uint64_t value);
+void x4_test_gate_vars(uint64_t *out);
+uint64_t x4_test_mix(uint64_t x);
+uint64_t x4_test_seed(uint64_t domain, uint64_t tick, uint64_t actor, uint64_t stream, uint64_t ordinal,
+                      uint64_t detail);
 uint64_t x4_test_call_at(uintptr_t entry, uint64_t id, const char *first, const char *second, float x,
                          float y, double z);
 
@@ -1015,6 +1035,301 @@ static void test_rs_b3i(void) {
            "constants answer their bits; a needs list reads as C's const x4_function *const [2] PASS\n");
 }
 
+/* The hot-path core (CORE-REQUESTS "Hot-path cost"): a c_vars entry over x4c_test_word (x4/rust_bridge.h),
+ * thread-locals, the gate's variables, the mix. */
+static _Thread_local uint64_t test_rs_hot_tls;
+static DWORD WINAPI test_rs_hot_thread(void *record) {
+    uint32_t *const answers = record;
+    answers[0] = x4_test_tls(0, 0x123456789abcdef0ull, 0x5555);
+    answers[1] = x4_test_tls(1, 7, 0x6666);
+    answers[2] = x4c_test_thread_word == 0 && x4_test_c_thread_var(3) == 3 && x4c_test_thread_word == 3;
+    return 0;
+}
+static uint64_t test_rs_hot_next(uint64_t *x) {
+    *x ^= *x << 13;
+    *x ^= *x >> 7;
+    *x ^= *x << 17;
+    return *x;
+}
+static void test_rs_hot_mix(void) {
+    /* Seed and mix: Rust's inline copies answer C's bits on edge values and 4,000,000 + 1,000,000 inputs. */
+    static const uint64_t edges[] = {0,
+                                     1,
+                                     2,
+                                     0x7fffffffffffffffull,
+                                     0x8000000000000000ull,
+                                     UINT64_MAX,
+                                     0x58344c5345454432ull,
+                                     0xbf58476d1ce4e5b9ull,
+                                     0x94d049bb133111ebull};
+    for (unsigned i = 0; i < sizeof(edges) / sizeof(edges[0]); i++) {
+        assert(x4_test_mix(edges[i]) == lockstep_mix(edges[i]));
+        for (unsigned j = 0; j < sizeof(edges) / sizeof(edges[0]); j++) {
+            assert(x4_test_seed(edges[i], edges[j], edges[i], edges[j], edges[i], edges[j]) ==
+                   lockstep_seed(edges[i], edges[j], edges[i], edges[j], edges[i], edges[j]));
+        }
+    }
+    uint64_t x = 0x9e3779b97f4a7c15ull;
+    for (unsigned i = 0; i < 4000000u; i++) {
+        const uint64_t v = test_rs_hot_next(&x);
+        assert(x4_test_mix(v) == lockstep_mix(v));
+    }
+    for (unsigned i = 0; i < 1000000u; i++) {
+        const uint64_t a = test_rs_hot_next(&x), b = test_rs_hot_next(&x), c = test_rs_hot_next(&x);
+        const uint64_t d = test_rs_hot_next(&x), e = test_rs_hot_next(&x), f = test_rs_hot_next(&x);
+        assert(x4_test_seed(a, b, c, d, e, f) == lockstep_seed(a, b, c, d, e, f));
+    }
+}
+static void test_rs_hot_words(void) {
+    /* Plain loads and stores at an address not aligned for the type, as C's x64 code makes them. */
+    {
+        unsigned char bytes[24] = {0};
+        for (unsigned off = 1; off < 8; off++) {
+            const uint64_t value = 0x0102030405060708ull * off;
+            assert(x4_test_unaligned((uintptr_t)(bytes + off), value) == value);
+            uint64_t back = 0;
+            memcpy(&back, bytes + off, 8);
+            assert(back == value);
+        }
+    }
+    /* Address::compare_exchange_i32 / increment_i32 = InterlockedCompareExchange / InterlockedIncrement. */
+    {
+        volatile LONG word = 1;
+        assert(x4_test_long((uintptr_t)&word, 1, 2) == ((3ull << 32) | 1u) && word == 3);
+        assert(x4_test_long((uintptr_t)&word, 1, 9) == ((4ull << 32) | 3u) &&
+               word == 4); /* stale: unchanged */
+        word = -1;
+        assert(x4_test_long((uintptr_t)&word, 5, 5) == (((uint64_t)0u << 32) | 0xffffffffu) && word == 0);
+    }
+}
+static void test_rs_hot_frames(void) {
+    /* stack::capture_rvas_below: no image, no frames; with this program as the image, its frames below the
+     * end. */
+    {
+        unsigned char *const saved_image = image;
+        const unsigned saved_build = x4_build;
+        uint32_t rvas[8];
+        image = NULL;
+        assert(x4_test_frames_below(40, 0x1bc0000u, rvas, 8) == 0);
+        image = (unsigned char *)GetModuleHandleW(NULL);
+        x4_build = 0;
+        const size_t got = x4_test_frames_below(40, 0x1bc0000u, rvas, 8);
+        assert(got >= 1 && got <= 8);
+        for (size_t i = 0; i < got; i++) {
+            assert(rvas[i] < 0x1bc0000u);
+        }
+        assert(x4_test_frames_below(40, 0x1bc0000u, rvas, 1) == 1);
+        assert(x4_test_frames_below(40, 0, rvas, 8) == 0); /* an end at the base keeps none */
+        image = saved_image;
+        x4_build = saved_build;
+    }
+    /* image::expect_bytes = X4EXPECT: a build-table byte row on the build that moved it, the literal
+     * otherwise. */
+    {
+        const unsigned saved_build = x4_build;
+        for (unsigned build = 0; build < X4_BUILDS; build++) {
+            x4_build = build;
+            const x4_build_info *b = &x4_builds[build];
+            for (unsigned i = 0; i < b->nbytes && i < 8; i++) {
+                const unsigned char *lit = (const unsigned char *)b->bytes[i].bytes900;
+                assert(x4_test_expect(b->bytes[i].rva, lit, b->bytes[i].length) ==
+                       (uintptr_t)X4EXPECT(b->bytes[i].rva, lit, b->bytes[i].length));
+            }
+            static const unsigned char none[3] = {1, 2, 3};
+            assert(x4_test_expect(0x1000u, none, 3) == (uintptr_t)none);
+        }
+        x4_build = saved_build;
+    }
+}
+static void test_rs_hot_rva(void) {
+    /* image::rva900_in = event_rng_rva's inline expression, on both build rows, around the base and the end,
+     * with and without an image. */
+    {
+        const unsigned saved_build = x4_build;
+        unsigned char *const saved_image = image;
+        static unsigned char stand_in[64];
+        const uint32_t end900 = 0x6fa9000u;
+        for (unsigned build = 0; build < 2; build++) {
+            x4_build = build;
+            for (unsigned with_image = 0; with_image < 2; with_image++) {
+                image = with_image ? stand_in : NULL;
+                const uintptr_t base = (uintptr_t)image, end = (uintptr_t)X4B(stand_in, end900);
+                const uint64_t pointers[] = {0,
+                                             1,
+                                             (uint64_t)base - 1,
+                                             base,
+                                             base + 0x1000u,
+                                             base + 0x2345678u,
+                                             (uint64_t)end - 1,
+                                             end,
+                                             end + 1,
+                                             UINT64_MAX};
+                for (unsigned i = 0; i < sizeof(pointers) / sizeof(pointers[0]); i++) {
+                    const uint64_t p = pointers[i];
+                    const uint64_t c = base && p >= base && p < (uintptr_t)X4B(base, end900)
+                                               ? (uint64_t)(uint32_t)(X4RB(base, p))
+                                               : UINT64_MAX;
+                    assert(x4_test_rva900_in(p, end900) == c);
+                }
+            }
+        }
+        image = saved_image;
+        x4_build = saved_build;
+    }
+}
+static void test_rs_hot_reads(void) {
+    test_rs_hot_words();
+    test_rs_hot_frames();
+    test_rs_hot_rva();
+    /* guard::catch_copy (one C call) answers as catch_scope's copy: readable, unreadable, NULL, page edge. */
+    {
+        SYSTEM_INFO si;
+        GetSystemInfo(&si);
+        const size_t page = si.dwPageSize;
+        unsigned char *two = VirtualAlloc(NULL, 2 * page, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+        DWORD old = 0;
+        assert(two && VirtualProtect(two + page, page, PAGE_NOACCESS, &old));
+        const uint64_t bytes = 0x0807060504030201ull;
+        memcpy(two + page - 8, &bytes, 8);
+        assert(x4_test_catch_copy((uintptr_t)(two + page - 8)) == 7u);
+        assert(x4_test_catch_copy((uintptr_t)(two + page - 4)) == 0u);
+        assert(x4_test_catch_copy((uintptr_t)(two + page)) == 0u);
+        assert(x4_test_catch_copy(16) == 0u);
+        assert(VirtualFree(two, 0, MEM_RELEASE));
+    }
+    /* image::load_value_in / store_value_in relocate the 9.00 RVA per build as C's X4B does: on the hotfix
+     * row of the build table, at an RVA the hotfix moved. */
+    {
+        const unsigned saved_build = x4_build;
+        assert(X4_BUILDS >= 2);
+        x4_build = 1;
+        uint32_t moved = 0;
+        for (uint32_t r = 0x1000u; r < 0x6000000u && !moved; r += 0x1000u) {
+            if (x4_rva(r) != r) {
+                moved = r;
+            }
+        }
+        assert(moved);
+        uint64_t word = 0x1234;
+        const uintptr_t base = (uintptr_t)&word - x4_rva(moved);
+        assert((uintptr_t)X4B((unsigned char *)base, moved) == (uintptr_t)&word);
+        assert(x4_test_value_in(base, moved, 0, 0) == 0x1234);
+        assert(x4_test_value_in(base, moved, 1, 0x5678) == 0x5678 && word == 0x5678);
+        x4_build = saved_build;
+    }
+}
+/* What C can take of x4c_test_lock while Rust holds it: bit 0 exclusive, bit 1 shared (each released
+ * again). */
+static uint64_t test_rs_hot_lock_probe(void) {
+    uint64_t taken = 0;
+    if (TryAcquireSRWLockExclusive(&x4c_test_lock)) {
+        ReleaseSRWLockExclusive(&x4c_test_lock);
+        taken |= 1;
+    }
+    if (TryAcquireSRWLockShared(&x4c_test_lock)) {
+        ReleaseSRWLockShared(&x4c_test_lock);
+        taken |= 2;
+    }
+    return taken;
+}
+static void test_rs_hot_vars(void) {
+    /* A C-owned SRWLOCK through c_vars (CVar<SRWLOCK>): exclusive keeps C out, shared lets C share; free
+     * after. */
+    assert(x4_test_c_lock(0, test_rs_hot_lock_probe) == 0);
+    assert(x4_test_c_lock(1, test_rs_hot_lock_probe) == 2);
+    assert(test_rs_hot_lock_probe() == 3);
+    /* State entries over Addresses spelled `uint64_t *` and `const void *[3]`: C's stores are Rust's
+     * values. */
+    uint64_t vt[2] = {0, 0};
+    *x4_test_ptrs_state_test_shadow() = &vt[1];
+    assert(x4_test_ptrs_read(0) == (size_t)&vt[1]);
+    const void *const handler = (const void *)test_rs_hot_lock_probe;
+    (*x4_test_ptrs_state_test_handlers())[2] = handler;
+    assert(x4_test_ptrs_read(3) == (size_t)handler && x4_test_ptrs_read(1) == 0);
+    /* c_vars: Rust reads and writes the C variable in place. */
+    x4c_test_word = 40;
+    assert(x4_test_c_var(2) == 42 && x4c_test_word == 42);
+    x4c_test_word = UINT64_MAX;
+    assert(x4_test_c_var(1) == 0 && x4c_test_word == 0);
+    /* The gate's variables as x4::gate reads them, without a call each. */
+    const gate_stats saved = stats;
+    const int saved_mode = boot_mode, saved_phase = boot_phase;
+    const DWORD saved_thread = ui_thread;
+    stats.issued = 0x123456789ull;
+    stats.active = 1;
+    boot_mode = -2;
+    boot_phase = 3;
+    ui_thread = 0xabcd;
+    uint64_t vars[5];
+    x4_test_gate_vars(vars);
+    assert(vars[0] == 0x123456789ull && vars[1] == 1 && vars[2] == (uint64_t)(int64_t)-2 && vars[3] == 3 &&
+           vars[4] == 0xabcd);
+    stats.issued = 7;
+    x4_test_gate_vars(vars);
+    assert(vars[0] == 7);
+    stats = saved;
+    boot_mode = saved_mode, boot_phase = saved_phase, ui_thread = saved_thread;
+}
+static void test_rs_hot(void) {
+    test_rs_hot_mix();
+    test_rs_hot_reads();
+    test_rs_hot_vars();
+    /* Thread-locals on the TEB's slots: a low index, then (after 64 slots are taken) an expansion slot, on
+     * this thread and on a new one that never stored any (its expansion array is made by the first store). */
+    const uint32_t low = x4_test_tls(0, 0x123456789abcdef0ull, 0x1111);
+    assert(low != UINT32_MAX);
+    DWORD taken[80];
+    unsigned n_taken = 0;
+    while (n_taken < 80) {
+        taken[n_taken] = TlsAlloc();
+        assert(taken[n_taken] != TLS_OUT_OF_INDEXES);
+        if (taken[n_taken++] >= 64) {
+            break;
+        }
+    }
+    const uint32_t high = x4_test_tls(1, 7, 0x2222);
+    assert(high != UINT32_MAX && high >= 64);
+    x4c_test_thread_word = 5;
+    assert(x4_test_c_thread_var(1) == 6 && x4c_test_thread_word == 6);
+    uint32_t answers[3] = {0, 0, 0};
+    HANDLE worker = CreateThread(NULL, 0, test_rs_hot_thread, answers, 0, NULL);
+    assert(worker && WaitForSingleObject(worker, INFINITE) == WAIT_OBJECT_0 && CloseHandle(worker));
+    assert(answers[0] == low && answers[1] == high && answers[2] == 1);
+    assert(x4c_test_thread_word == 6 && x4_test_c_thread_var(0) == 6); /* the other thread had its own copy */
+    /* this thread's values stayed */
+    assert(x4_test_tls(0, 0x1111, 0x3333) == low && x4_test_tls(1, 0x2222, 0x4444) == high);
+    for (unsigned i = 0; i < n_taken; i++) {
+        TlsFree(taken[i]);
+    }
+    /* Cost: a thread-local get + set, C's _Thread_local against x4::ThreadLocal (printed, not asserted). */
+    const uint64_t rounds = 20000000u;
+    LARGE_INTEGER t0, t1, t2, frequency;
+    QueryPerformanceFrequency(&frequency);
+    QueryPerformanceCounter(&t0);
+    for (uint64_t i = 0; i < rounds; i++) {
+        test_rs_hot_tls = *(volatile uint64_t *)&test_rs_hot_tls + 1;
+    }
+    QueryPerformanceCounter(&t1);
+    const uint64_t rust_end = x4_test_tls_bench(rounds);
+    QueryPerformanceCounter(&t2);
+    assert(test_rs_hot_tls == rounds && rust_end == 0x3333 + rounds);
+    LARGE_INTEGER t3;
+    const uint64_t c_var_end = x4_test_c_thread_var_bench(rounds);
+    QueryPerformanceCounter(&t3);
+    assert(c_var_end == 6 + rounds && x4c_test_thread_word == 6 + rounds);
+    const double ns = 1e9 / (double)frequency.QuadPart / (double)rounds;
+    printf("rust core hot path: lockstep_mix / lockstep_seed in Rust equal C's on 4000000 / 1000000 "
+           "inputs; c_vars entries (a static, a thread-local on two threads) and x4::gate read C's "
+           "variables in place; x4::ThreadLocal on TEB slots (index %u and expansion index %u, a new "
+           "thread); guard::catch_copy answers as catch_scope's copy; image::load_value_in / "
+           "store_value_in relocate as X4B on the hotfix row PASS\n",
+           low, high);
+    printf("rust core hot path cost: thread-local get+set C %.2f ns, x4::ThreadLocal %.2f ns, "
+           "C's _Thread_local from Rust (#[thread] c_vars) %.2f ns\n",
+           (double)(t1.QuadPart - t0.QuadPart) * ns, (double)(t2.QuadPart - t1.QuadPart) * ns,
+           (double)(t3.QuadPart - t2.QuadPart) * ns);
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     test_rs_guard();
@@ -1033,6 +1348,7 @@ int main(void) {
     test_rs_call_at();
     test_rs_b3h();
     test_rs_b3i();
+    test_rs_hot();
     test_rs_bench();
     return 0;
 }

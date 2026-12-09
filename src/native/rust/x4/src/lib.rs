@@ -33,6 +33,7 @@ pub mod guard;
 pub mod handle;
 pub mod hook;
 pub mod image;
+pub mod lockstep;
 pub mod lua;
 pub mod math;
 pub mod mem;

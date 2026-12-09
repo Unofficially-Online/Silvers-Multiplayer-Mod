@@ -6,12 +6,16 @@
 //! re-implements them.
 use core::ffi::{c_char, c_int, c_void};
 
+use crate::c::CVar;
+
 unsafe extern "C" {
     pub(crate) fn x4c_read(source: *const c_void, dest: *mut c_void, bytes: usize) -> c_int;
     pub(crate) fn x4c_rva(rva: usize) -> usize;
     pub(crate) fn x4c_rva900(rva: usize) -> usize;
-    pub(crate) fn x4c_hash_ok(data: *const c_void, length: u32, expected: *const c_char) -> c_int;
     pub(crate) fn x4c_image() -> *mut u8;
+    pub(crate) fn x4c_rva900_in_image(pointer: u64, end900: u32) -> u64;
+    pub(crate) fn x4c_expect(rva900: usize, expected: *const u8, length: usize) -> *const u8;
+    pub(crate) fn x4c_hash_ok(data: *const c_void, length: u32, expected: *const c_char) -> c_int;
     pub(crate) fn x4c_call_locked(
         lock: *mut c_void,
         body: extern "C" fn(*mut c_void) -> c_int,
@@ -77,50 +81,80 @@ unsafe extern "C" {
         copy: *mut u8,
         capacity: usize,
     ) -> c_int;
-    fn x4c_gate_tick() -> u64;
-    fn x4c_gate_active() -> u32;
-    fn x4c_gate_boot_mode() -> c_int;
-    fn x4c_gate_boot_phase() -> c_int;
-    fn x4c_gate_ui_thread() -> u32;
+    safe fn x4c_gate_tick_at() -> *mut u64;
+    safe fn x4c_gate_active_at() -> *mut u32;
+    safe fn x4c_gate_boot_mode_at() -> *mut c_int;
+    safe fn x4c_gate_boot_phase_at() -> *mut c_int;
+    safe fn x4c_gate_ui_thread_at() -> *mut u32;
+    safe fn x4c_accept_ui() -> c_int;
+    safe fn x4c_tls_index() -> u32;
+    fn x4c_copy_guarded(dest: *mut c_void, source: *const c_void, n: usize) -> c_int;
 }
 
+/// C's `stats.issued`, read in place.
+static TICK: CVar<u64> = CVar::new(x4c_gate_tick_at);
+/// C's `stats.active`, read in place.
+static ACTIVE: CVar<u32> = CVar::new(x4c_gate_active_at);
+/// C's `boot_mode`, read in place.
+static BOOT_MODE: CVar<c_int> = CVar::new(x4c_gate_boot_mode_at);
+/// C's `boot_phase`, read in place.
+static BOOT_PHASE: CVar<c_int> = CVar::new(x4c_gate_boot_phase_at);
+/// C's `ui_thread`, read in place.
+static UI_THREAD: CVar<u32> = CVar::new(x4c_gate_ui_thread_at);
+
 /// The gate's tick: the last admitted frame (`stats.issued`).
-#[inline]
+#[inline(always)]
 pub fn tick() -> u64 {
-    // SAFETY: a plain getter of a C static.
-    unsafe { x4c_gate_tick() }
+    TICK.get()
 }
 
 /// The gate runs a session (`stats.active`).
-#[inline]
+#[inline(always)]
 pub fn active() -> u32 {
-    // SAFETY: a plain getter of a C static.
-    unsafe { x4c_gate_active() }
+    ACTIVE.get()
 }
 
 /// The gate's boot mode (`boot_mode`): loading a snapshot.
-#[inline]
+#[inline(always)]
 pub fn boot_mode() -> c_int {
-    // SAFETY: a plain getter of a C static.
-    unsafe { x4c_gate_boot_mode() }
+    BOOT_MODE.get()
 }
 
 /// The boot phase (`boot_phase`); 3 = the session's frames are admitted.
-#[inline]
+#[inline(always)]
 pub fn boot_phase() -> c_int {
-    // SAFETY: a plain getter of a C static.
-    unsafe { x4c_gate_boot_phase() }
+    BOOT_PHASE.get()
 }
 
 /// X4's frame thread, the MoveWorker (`ui_thread`).
-#[inline]
+#[inline(always)]
 pub fn ui_thread() -> u32 {
-    // SAFETY: a plain getter of a C static.
-    unsafe { x4c_gate_ui_thread() }
+    UI_THREAD.get()
 }
 
 /// Loading evaluations are not compared: rows start with the first admitted frame.
-#[inline]
+#[inline(always)]
 pub fn loading() -> bool {
     boot_mode() != 0 && boot_phase() != 3
+}
+
+/// C's `accept_ui()` itself (the frame thread's adoption while a snapshot's first frames run).
+#[cold]
+#[inline(never)]
+pub fn accept_ui() -> c_int {
+    x4c_accept_ui()
+}
+
+/// The gate's TLS index (C's `_tls_index`).
+#[cold]
+#[inline(never)]
+pub fn tls_index() -> u32 {
+    x4c_tls_index()
+}
+
+/// C's guarded plain copy (x4c_copy_guarded): `source`'s bytes into `dest` under an access-violation __try.
+#[inline]
+pub fn copy_guarded(dest: &mut [u8], source: crate::Address) -> bool {
+    // SAFETY: dest is a live slice of ours; a fault reading source is taken by the C function's __except.
+    unsafe { x4c_copy_guarded(dest.as_mut_ptr().cast(), source.as_c().cast_const().cast(), dest.len()) != 0 }
 }

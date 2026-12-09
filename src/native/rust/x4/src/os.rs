@@ -14,6 +14,7 @@ unsafe extern "system" {
     fn GetModuleHandleW(name: *const u16) -> *mut c_void;
     pub(crate) fn VirtualAlloc(address: *mut c_void, size: usize, kind: u32, protect: u32) -> *mut c_void;
     pub(crate) fn VirtualFree(address: *mut c_void, size: usize, kind: u32) -> i32;
+    pub(crate) fn VirtualProtect(address: *mut c_void, size: usize, protect: u32, old: *mut u32) -> i32;
     pub(crate) fn FlushInstructionCache(process: *mut c_void, address: *const c_void, size: usize) -> i32;
     pub(crate) fn GetCurrentProcess() -> *mut c_void;
     pub(crate) fn RtlCaptureStackBackTrace(

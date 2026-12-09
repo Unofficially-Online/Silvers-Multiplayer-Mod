@@ -38,6 +38,28 @@ pub fn capture_rvas(skip: u32, out: &mut [u32]) -> usize {
     image_rvas(&raw[..found], out)
 }
 
+/// unwind_capture of `window` frames (at most WINDOW_MAX) when the image is known (none otherwise), `skip` frames
+/// above the caller left out; the frames with image <= frame < X4P(end900) as 9.00 RVAs (X4R) into `out`, innermost
+/// first, until `out` is full; the count (view_scenes' ask rows: their X4 frames below the code's end).
+#[inline(always)]
+pub fn capture_rvas_below(skip: u32, window: usize, end900: u32, out: &mut [u32]) -> usize {
+    let mut raw = [core::ptr::null_mut::<c_void>(); WINDOW_MAX];
+    let found = if image::base().is_null() { 0 } else { capture(skip, &mut raw[..window.min(WINDOW_MAX)]) };
+    let (base, end) = (image::base().cast_const(), image::p(end900).cast_const());
+    let mut n = 0;
+    for &frame in &raw[..found] {
+        if n == out.len() {
+            break;
+        }
+        let p = frame.cast::<u8>().cast_const();
+        if p >= base && p < end {
+            out[n] = image::r(p);
+            n += 1;
+        }
+    }
+    n
+}
+
 /// As `capture_rvas`, by RtlCaptureStackBackTrace (which stops at the gate's stub pages).
 #[inline(always)]
 pub fn unwind_rvas(skip: u32, out: &mut [u32]) -> usize {

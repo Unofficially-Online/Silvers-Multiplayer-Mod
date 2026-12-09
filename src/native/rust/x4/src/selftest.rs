@@ -317,3 +317,236 @@ mod b3i {
         constants { X4_TEST_S30 = X4_TEST_S30; X4_TEST_F64 = X4_TEST_F64; X4_TEST_F32 = X4_TEST_F32; }
     }
 }
+
+/// The hot-path core (CORE-REQUESTS "Hot-path cost"), read back by test_x4_rust.c: a `c_vars` entry over a C test
+/// variable, the gate's own variables in place, thread-locals on the TEB's slots, the inline seed mix.
+mod hot {
+    use crate::ThreadLocal;
+    use crate::c::{SRWLOCK, c_int};
+
+    /// A thread-local allocated by the first test call (before the C test fills the first 64 Windows slots).
+    static TEST_LOW: ThreadLocal<u64> = ThreadLocal::new(0x1234_5678_9abc_def0);
+    /// A thread-local allocated after the C test filled the first 64 slots: an expansion slot.
+    static TEST_HIGH: ThreadLocal<u32> = ThreadLocal::new(7);
+
+    crate::c_api! {
+        module "x4/selftest" prefix x4_test_hot;
+        c_vars {
+            test_word: u64 = "x4c_test_word";
+            #[thread] test_thread_word: u64 = "x4c_test_thread_word";
+            test_lock: SRWLOCK = "x4c_test_lock";
+        }
+    }
+
+    unsafe extern "C" {
+        /// The address function c_vars links to (named here too, so rust_standalone.h traps it).
+        safe fn x4_test_hot_c_test_word_at() -> *mut u64;
+        /// The offset function the #[thread] entry links to (named here for rust_standalone.h too).
+        safe fn x4_test_hot_c_test_thread_word_at() -> usize;
+        /// The address function of the C lock's entry (named here for rust_standalone.h too).
+        safe fn x4_test_hot_c_test_lock_at() -> *mut crate::c::SRWLOCK;
+    }
+
+    /// C's lock through `c_vars` (CVar<SRWLOCK>): taken shared (`shared` nonzero) or exclusive around a call of C's
+    /// `probe`, which answers what it could take of the same lock meanwhile; u64::MAX when the address is not C's.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn x4_test_c_lock(shared: c_int, probe: extern "C" fn() -> u64) -> u64 {
+        if test_lock.as_ptr() != x4_test_hot_c_test_lock_at() {
+            return u64::MAX;
+        }
+        if shared != 0 { test_lock.with_shared(|| probe()) } else { test_lock.with_exclusive(|| probe()) }
+    }
+
+    /// Thread-local check `kind` (0: the low one, 1: the high one) on this thread: the value `before`, a set and
+    /// get, Windows' own TlsGetValue reading the same slot; answers the Windows index, or u32::MAX on a difference.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn x4_test_tls(kind: c_int, before: u64, value: u64) -> u32 {
+        if kind == 0 {
+            let index = TEST_LOW.windows_index();
+            let fresh = TEST_LOW.get() == before;
+            TEST_LOW.set(value);
+            let same = TEST_LOW.get() == value
+                && crate::tls::slot_by_windows(index) == value ^ 0x1234_5678_9abc_def0;
+            if fresh && same { index } else { u32::MAX }
+        } else {
+            let index = TEST_HIGH.windows_index();
+            let fresh = u64::from(TEST_HIGH.get()) == before;
+            TEST_HIGH.set(value as u32);
+            let same = TEST_HIGH.get() == value as u32
+                && crate::tls::slot_by_windows(index) == u64::from(value as u32 ^ 7);
+            if fresh && same { index } else { u32::MAX }
+        }
+    }
+
+    /// `rounds` get-and-set steps of a thread-local (the cost C's `_Thread_local` step is compared with).
+    #[unsafe(no_mangle)]
+    pub extern "C" fn x4_test_tls_bench(rounds: u64) -> u64 {
+        for _ in 0..rounds {
+            TEST_LOW.set(TEST_LOW.get().wrapping_add(1));
+        }
+        TEST_LOW.get()
+    }
+
+    /// The C test variable through `c_vars`: adds `add` in place, answers the value read back.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn x4_test_c_var(add: u64) -> u64 {
+        assert!(test_word.as_ptr() == x4_test_hot_c_test_word_at(), "c_vars: another address");
+        test_word.set(test_word.get().wrapping_add(add));
+        test_word.get()
+    }
+
+    /// The C thread-local through a `#[thread]` c_vars entry on this thread: adds `add` in place, answers the value
+    /// read back (u64::MAX when its address is not C's offset in this thread's block).
+    #[unsafe(no_mangle)]
+    pub extern "C" fn x4_test_c_thread_var(add: u64) -> u64 {
+        let expected = crate::tls::static_block().offset(x4_test_hot_c_test_thread_word_at());
+        if test_thread_word.as_ptr() != expected.as_c().cast::<u64>() {
+            return u64::MAX;
+        }
+        test_thread_word.set(test_thread_word.get().wrapping_add(add));
+        test_thread_word.get()
+    }
+
+    /// `rounds` get-and-set steps of the C thread-local through `#[thread]` c_vars (the cost compared with C's).
+    #[unsafe(no_mangle)]
+    pub extern "C" fn x4_test_c_thread_var_bench(rounds: u64) -> u64 {
+        for _ in 0..rounds {
+            test_thread_word.set(test_thread_word.get().wrapping_add(1));
+        }
+        test_thread_word.get()
+    }
+
+    /// The gate's variables as x4::gate reads them: tick, active, boot mode, boot phase, frame thread, in order.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn x4_test_gate_vars(out: *mut u64) {
+        let at = crate::Address::new(out as usize);
+        at.store_plain::<u64>(crate::gate::tick());
+        at.offset(8).store_plain::<u64>(u64::from(crate::gate::active()));
+        at.offset(16).store_plain::<u64>(crate::gate::boot_mode() as u64);
+        at.offset(24).store_plain::<u64>(crate::gate::boot_phase() as u64);
+        at.offset(32).store_plain::<u64>(u64::from(crate::gate::frame_thread()));
+    }
+
+    /// guard::catch_copy of 8 bytes at `source` beside catch_scope's copy: bit 0 catch_copy copied, bit 1
+    /// catch_scope copied, bit 2 both copied the same bytes.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn x4_test_catch_copy(source: usize) -> u32 {
+        use crate::guard::{self, Filter};
+        let at = crate::Address::new(source);
+        let mut one = [0u8; 8];
+        let mut two = [0u8; 8];
+        let a = guard::catch_copy(&mut one, at);
+        let b = guard::catch_scope(Filter::AccessViolation, |scope| scope.copy(&mut two, at)).is_ok();
+        u32::from(a) | (u32::from(b) << 1) | (u32::from(a && b && one == two) << 2)
+    }
+
+    /// image::load_value_in at `base` for a global at the 9.00 RVA `rva` (C's X4B: relocated per build); with
+    /// `store` nonzero, image::store_value_in of `value` first.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn x4_test_value_in(base: usize, rva: u32, store: c_int, value: u64) -> u64 {
+        let global = crate::facts::Global { rva };
+        if store != 0 {
+            crate::image::store_value_in::<u64>(crate::Address::new(base), &global, value);
+        }
+        crate::image::load_value_in::<u64>(crate::Address::new(base), &global)
+    }
+
+    /// Plain accesses at `at` (any alignment, as C's `*(volatile uint64_t *)p`): stores `value` with
+    /// Address::store_plain, answers Address::load_plain beside guard::Scope::read (u64::MAX when they differ).
+    #[unsafe(no_mangle)]
+    pub extern "C" fn x4_test_unaligned(at: usize, value: u64) -> u64 {
+        let at = crate::Address::new(at);
+        at.store_plain::<u64>(value);
+        let plain = at.load_plain::<u64>();
+        let scoped =
+            crate::guard::catch_scope(crate::guard::Filter::AccessViolation, |scope| scope.read::<u64>(at));
+        if matches!(scoped, Ok(read) if read == plain) { plain } else { u64::MAX }
+    }
+
+    /// image::expect_bytes(rva900, bytes[length]): the address of the bytes it answers.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn x4_test_expect(rva900: u32, bytes: *const u8, length: usize) -> usize {
+        crate::image::expect_bytes(rva900, crate::ffi::slice(bytes, length)).as_ptr() as usize
+    }
+
+    /// Address::compare_exchange_i32 then increment_i32 on the LONG at `at`: the CAS's previous value, the
+    /// increment's new value in the high half.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn x4_test_long(at: usize, expected: i32, new: i32) -> u64 {
+        let at = crate::Address::new(at);
+        let previous = at.compare_exchange_i32(expected, new);
+        let next = at.increment_i32();
+        (u64::from(next as u32) << 32) | u64::from(previous as u32)
+    }
+
+    /// stack::capture_rvas_below(0, window, end900, out[capacity]): the count.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn x4_test_frames_below(
+        window: usize,
+        end900: u32,
+        out: *mut u32,
+        capacity: usize,
+    ) -> usize {
+        crate::stack::capture_rvas_below(0, window, end900, crate::ffi::slice_mut(out, capacity))
+    }
+
+    /// image::rva900_in(pointer, end900): the RVA, or u64::MAX for None.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn x4_test_rva900_in(pointer: u64, end900: u32) -> u64 {
+        crate::image::rva900_in(pointer, end900).map_or(u64::MAX, u64::from)
+    }
+
+    /// Rust's `lockstep_mix` (x4::lockstep::mix).
+    #[unsafe(no_mangle)]
+    pub extern "C" fn x4_test_mix(x: u64) -> u64 {
+        crate::lockstep::mix(x)
+    }
+
+    /// Rust's `lockstep_seed` (x4::lockstep::seed).
+    #[unsafe(no_mangle)]
+    pub extern "C" fn x4_test_seed(
+        domain: u64,
+        tick: u64,
+        actor: u64,
+        stream: u64,
+        ordinal: u64,
+        detail: u64,
+    ) -> u64 {
+        crate::lockstep::seed(domain, tick, actor, stream, ordinal, detail)
+    }
+}
+
+/// State entries spelled as C pointers over Addresses (CORE-REQUESTS "uint64_t * state entry", pilot_foot's
+/// `const void *[3]`): C reads them through the state getters as `uint64_t *` and `const void *[3]`.
+mod pointer_state {
+    use core::ffi::c_void;
+
+    use crate::Address;
+    use crate::global::Cell;
+
+    /// The test state: a word pointer and three handler pointers, both as Addresses.
+    pub struct State {
+        /// C's `uint64_t *` (test_x4_rust.c stores `&vt[1]` and reads it back).
+        pub shadow: Cell<Address>,
+        /// C's `const void *[3]`.
+        pub handlers: Cell<[Address; 3]>,
+    }
+
+    /// The one test state.
+    pub static STATE: State =
+        State { shadow: Cell::new(Address::NULL), handlers: Cell::new([Address::NULL; 3]) };
+
+    crate::c_api! {
+        module "x4/selftest" prefix x4_test_ptrs;
+        state { test_shadow: *mut u64 = STATE.shadow; test_handlers: [*const c_void; 3] = STATE.handlers; }
+    }
+
+    /// The Addresses Rust holds: `which` 0 the shadow pointer, 1..=3 a handler.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn x4_test_ptrs_read(which: u32) -> usize {
+        match which {
+            0 => STATE.shadow.get().value(),
+            n => STATE.handlers.get()[(n - 1) as usize].value(),
+        }
+    }
+}

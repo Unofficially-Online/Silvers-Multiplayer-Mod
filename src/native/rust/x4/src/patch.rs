@@ -24,8 +24,8 @@ mod site;
 mod unwind;
 
 pub use block::{
-    PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_READWRITE, call_bytes, cas_block, flush_code, jump_bytes,
-    protect_code, rel32, swap_block, write_code, write_jump,
+    CodeWord, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_READWRITE, call_bytes, cas_block, flush_code,
+    jump_bytes, protect_code, rel32, swap_block, swap_code, write_code, write_jump,
 };
 pub use code::{CodePage, CodeWriter};
 pub use page::{Anchor, OwnPage, Reach, Stub, Word, alloc_near, disp_fits, disp_to, make_jump_stub};
@@ -62,4 +62,5 @@ unsafe extern "C" {
     fn x4c_patch_restore(site: *mut site::Record) -> c_int;
     fn x4c_patch_swap(site: *const site::Record, expected: *const u8, value: *const u8) -> c_int;
     fn x4c_code_protect(address: *mut u8, size: usize, protect: u32, old: *mut u32) -> c_int;
+    fn x4c_code_cas(rva: u32, expected: *const u8, value: *const u8, n: u32) -> c_int;
 }

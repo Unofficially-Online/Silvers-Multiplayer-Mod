@@ -4,7 +4,7 @@
 //! fingerprint sees what it saw before).
 use crate::address::Address;
 use crate::image;
-use crate::os::{self, FlushInstructionCache, GetCurrentProcess};
+use crate::os::{self, FlushInstructionCache, GetCurrentProcess, VirtualProtect};
 
 /// The bytes of `call rel32` / `jmp rel32`.
 pub(crate) const REL32_INSTRUCTION: usize = 5;
@@ -88,6 +88,99 @@ pub fn swap_block(base: Address, rva: u32, expected: &[u8], value: &[u8]) -> boo
         FlushInstructionCache(GetCurrentProcess(), block.cast_const().cast(), BLOCK as usize);
     }
     ok
+}
+
+/// C's view_cas_bytes / x4_code_compare_and_swap(rva900, expected, value, n) (x4/patch.h, through the bridge):
+/// `value` in place of `expected` at the 9.00 RVA by a compare-and-swap of each aligned 16-byte block the bytes
+/// touch, the blocks already written put back when a later one fails; whether all were written. Refused (false,
+/// nothing written) when the slices differ in length (C has one n).
+pub fn cas_bytes(rva900: u32, expected: &[u8], value: &[u8]) -> bool {
+    if expected.len() != value.len() {
+        return false;
+    }
+    // SAFETY: the C library function reads both buffers for n bytes and checks the image itself.
+    unsafe { super::x4c_code_cas(rva900, expected.as_ptr(), value.as_ptr(), expected.len() as u32) != 0 }
+}
+
+/// A word of X4's code swapped as the modules' own C sequence does it with Windows' VirtualProtect (not the gate's
+/// code_protect): pilot_foot's look site and runtime_ids' Remove entry (u64), cutscene_ready's site (u16),
+/// swarm_seed's prefix byte (u8). VirtualProtect(at, size, PAGE_EXECUTE_READWRITE) (refused: false, nothing
+/// changed); ONE interlocked compare-and-swap of `value` for `expected` (`lock cmpxchg`, at any alignment as C's
+/// InterlockedCompareExchange64 / 16 / _InterlockedCompareExchange8); the old protection back (its answer ignored,
+/// as C); FlushInstructionCache(at, size); whether the word held `expected` (C's `actual == expected`).
+pub fn swap_code<T: CodeWord>(at: Address, expected: T, value: T) -> bool {
+    let p = at.as_c();
+    let size = size_of::<T>();
+    let mut old = 0u32;
+    // SAFETY: Windows checks the range and answers failure (an unmapped or NULL address is refused).
+    if unsafe { VirtualProtect(p.cast(), size, os::PAGE_EXECUTE_READWRITE, &mut old) } == 0 {
+        return false;
+    }
+    // SAFETY: the word is mapped (VirtualProtect accepted it) and now writable: C's interlocked access there.
+    let actual = unsafe { T::compare_exchange(p, expected, value) };
+    let mut ignored = 0u32;
+    // SAFETY: the protection the word had, back (C ignores the answer); then C's flush of the word.
+    unsafe {
+        VirtualProtect(p.cast(), size, old, &mut ignored);
+        FlushInstructionCache(GetCurrentProcess(), p.cast_const().cast(), size);
+    }
+    actual == expected
+}
+
+/// The widths `swap_code` swaps, each with its `lock cmpxchg` (x64 accepts any alignment, as for C's calls).
+pub trait CodeWord: Copy + PartialEq + sealed::Sealed {
+    /// `lock cmpxchg [at], value` with `expected` in the accumulator: the word `at` held.
+    ///
+    /// # Safety
+    /// `at` is mapped and writable for `size_of::<Self>()` bytes.
+    unsafe fn compare_exchange(at: *mut u8, expected: Self, value: Self) -> Self;
+}
+
+mod sealed {
+    /// Only the widths below.
+    pub trait Sealed {}
+    impl Sealed for u8 {}
+    impl Sealed for u16 {}
+    impl Sealed for u64 {}
+}
+
+impl CodeWord for u8 {
+    #[inline]
+    unsafe fn compare_exchange(at: *mut u8, expected: u8, value: u8) -> u8 {
+        let mut actual = expected;
+        // SAFETY: the caller's contract.
+        unsafe {
+            core::arch::asm!("lock cmpxchg byte ptr [{at}], {value}", at = in(reg) at, value = in(reg_byte) value,
+                inout("al") actual, options(nostack));
+        }
+        actual
+    }
+}
+
+impl CodeWord for u16 {
+    #[inline]
+    unsafe fn compare_exchange(at: *mut u8, expected: u16, value: u16) -> u16 {
+        let mut actual = expected;
+        // SAFETY: the caller's contract.
+        unsafe {
+            core::arch::asm!("lock cmpxchg word ptr [{at}], {value:x}", at = in(reg) at, value = in(reg) value,
+                inout("ax") actual, options(nostack));
+        }
+        actual
+    }
+}
+
+impl CodeWord for u64 {
+    #[inline]
+    unsafe fn compare_exchange(at: *mut u8, expected: u64, value: u64) -> u64 {
+        let mut actual = expected;
+        // SAFETY: the caller's contract.
+        unsafe {
+            core::arch::asm!("lock cmpxchg qword ptr [{at}], {value}", at = in(reg) at, value = in(reg) value,
+                inout("rax") actual, options(nostack));
+        }
+        actual
+    }
 }
 
 /// C's bare `__sync_val_compare_and_swap` on an `unsigned __int128` of X4's code, for the modules that make their

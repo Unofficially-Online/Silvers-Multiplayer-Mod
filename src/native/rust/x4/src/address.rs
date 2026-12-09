@@ -98,15 +98,16 @@ impl Address {
     /// code reads it); a fault there faults as C's does.
     #[inline(always)]
     pub fn load_plain<T: Plain>(self) -> T {
-        // SAFETY: the module's C makes this same unguarded load here (its contract: a live, aligned T).
-        unsafe { (self.0 as *const T).read_volatile() }
+        // SAFETY: the module's C makes this same unguarded load here (its contract: a live T; any alignment, as
+        // C's x64 code).
+        unsafe { crate::mem::load_volatile(self.0 as *const T) }
     }
 
     /// A plain store at this address, exactly where the C makes one (`*(volatile T *)p = v`).
     #[inline(always)]
     pub fn store_plain<T: Plain>(self, value: T) {
-        // SAFETY: the module's C makes this same unguarded store here (its contract: a live, aligned T).
-        unsafe { (self.0 as *mut T).write_volatile(value) }
+        // SAFETY: the module's C makes this same unguarded store here (its contract: a live T; any alignment).
+        unsafe { crate::mem::store_volatile(self.0 as *mut T, value) }
     }
 
     /// C's InterlockedCompareExchange64(p, new, expected) on a word here: the previous value (lock cmpxchg).
@@ -126,6 +127,26 @@ impl Address {
         // SAFETY: the module's C makes this same interlocked access here (an aligned 4-byte LONG).
         let word = unsafe { core::sync::atomic::AtomicI32::from_ptr(self.0 as *mut i32) };
         word.fetch_sub(1, core::sync::atomic::Ordering::SeqCst).wrapping_sub(1)
+    }
+
+    /// C's InterlockedCompareExchange on an X4 LONG here: `new` in place of `expected` when it still holds it; the
+    /// previous value.
+    #[inline(always)]
+    pub fn compare_exchange_i32(self, expected: i32, new: i32) -> i32 {
+        // SAFETY: the module's C makes this same interlocked access here (an aligned 4-byte LONG).
+        let word = unsafe { core::sync::atomic::AtomicI32::from_ptr(self.0 as *mut i32) };
+        let order = core::sync::atomic::Ordering::SeqCst;
+        match word.compare_exchange(expected, new, order, order) {
+            Ok(previous) | Err(previous) => previous,
+        }
+    }
+
+    /// C's InterlockedIncrement on an X4 LONG here: the new value.
+    #[inline(always)]
+    pub fn increment_i32(self) -> i32 {
+        // SAFETY: the module's C makes this same interlocked access here (an aligned 4-byte LONG).
+        let word = unsafe { core::sync::atomic::AtomicI32::from_ptr(self.0 as *mut i32) };
+        word.fetch_add(1, core::sync::atomic::Ordering::SeqCst).wrapping_add(1)
     }
 
     /// C's InterlockedCompareExchange64(p, 0, 0) used as a read: a SeqCst load of the word here.

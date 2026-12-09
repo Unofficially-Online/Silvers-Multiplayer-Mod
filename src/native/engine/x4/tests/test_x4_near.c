@@ -45,6 +45,9 @@ int32_t x4_near_selftest_decrement(LONG *at);
 int x4_near_selftest_cas(unsigned char *at, const unsigned char *expected, const unsigned char *value,
                          unsigned char *found);
 uint32_t x4_near_selftest_protect(unsigned char *at, size_t size, uint32_t protect);
+int x4_near_selftest_cas_bytes(uint32_t rva900, const unsigned char *expected, uint32_t n,
+                               const unsigned char *value, uint32_t m);
+int x4_near_selftest_swap_code(unsigned char *at, uint32_t size, uint64_t expected, uint64_t value);
 
 enum {
     XN_FILL,
@@ -370,6 +373,22 @@ static void test_xn_swaps(void) {
     assert(test_xn_protection(image + XN_RX_BLOCK) == PAGE_EXECUTE_READ);
     assert(pview_cas(XN_RX_BLOCK + 2, ours, x4, 5) && !memcmp(image + XN_RX_BLOCK + 2, x4, 5));
     assert(test_xn_protection(image + XN_RX_BLOCK) == PAGE_EXECUTE_READ);
+    /* patch::cas_bytes = x4_code_compare_and_swap: across two blocks, back again, stale refused, unequal
+     * lengths refused. */
+    {
+        unsigned char was[20], ours20[20];
+        memcpy(was, image + XN_BLOCK + 6, 20);
+        for (unsigned i = 0; i < 20; i++) {
+            ours20[i] = (unsigned char)(0xa0 + i);
+        }
+        assert(x4_near_selftest_cas_bytes(XN_BLOCK + 6, was, 20, ours20, 20) == 1 &&
+               !memcmp(image + XN_BLOCK + 6, ours20, 20));
+        assert(x4_near_selftest_cas_bytes(XN_BLOCK + 6, was, 20, ours20, 20) == 0); /* stale */
+        assert(x4_code_compare_and_swap(XN_BLOCK + 6, ours20, was, 20) &&
+               !memcmp(image + XN_BLOCK + 6, was, 20));
+        assert(x4_near_selftest_cas_bytes(XN_BLOCK + 6, was, 20, ours20, 19) == 0 &&
+               !memcmp(image + XN_BLOCK + 6, was, 20));
+    }
     /* C's pview_cas and Rust's swap_block counting on one block from four threads: no update lost. */
     unsigned char block[16];
     memset(image + XN_COUNTER, 0, 4);
@@ -589,6 +608,83 @@ static void test_xn_cas(void) {
     printf("x4 near: cas_block (swapped, stale, misaligned refused), protect_code, flush_code PASS\n");
 }
 
+/* The C modules' own code-word swaps, spelled out: pilot_foot's pfoot_look_swap and runtime_ids' rid_swap (8
+ * bytes), cutscene_ready's cr_swap (2), swarm_seed's swseed_swap (1). */
+static int test_xn_c_swap_code(unsigned char *at, uint32_t size, uint64_t expected, uint64_t value) {
+    DWORD old, ignored;
+    if (!VirtualProtect(at, size, PAGE_EXECUTE_READWRITE, &old)) {
+        return 0;
+    }
+    uint64_t actual = 0;
+    if (size == 8) {
+        actual = (uint64_t)InterlockedCompareExchange64((volatile LONG64 *)at, (LONG64)value,
+                                                        (LONG64)expected);
+    } else if (size == 2) {
+        actual = (uint16_t)InterlockedCompareExchange16((volatile SHORT *)at, (SHORT)value, (SHORT)expected);
+    } else {
+        actual =
+                (unsigned char)_InterlockedCompareExchange8((volatile char *)at, (char)value, (char)expected);
+    }
+    VirtualProtect(at, size, old, &ignored);
+    FlushInstructionCache(GetCurrentProcess(), at, size);
+    return actual == expected;
+}
+static void test_xn_swap_code(void) {
+    /* patch::swap_code = the C sequences: same answers, same bytes, the page's RX protection back, at every
+     * alignment and width; a stale expectation changes nothing; an unmapped or NULL word is refused. */
+    static const uint32_t sizes[] = {8, 2, 1};
+    unsigned char *page = VirtualAlloc(NULL, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    DWORD old = 0;
+    assert(page);
+    for (unsigned i = 0; i < 64; i++) {
+        page[i] = (unsigned char)(0x40 + i);
+    }
+    assert(VirtualProtect(page, 4096, PAGE_EXECUTE_READ, &old));
+    unsigned cases = 0;
+    for (unsigned k = 0; k < 3; k++) {
+        const uint32_t size = sizes[k];
+        const uint64_t mask = size == 8 ? UINT64_MAX : (1ull << (8 * size)) - 1;
+        for (unsigned off = 0; off < 16; off++) {
+            unsigned char *const rust = page + off, *const c = page + 32 + off;
+            uint64_t r0 = 0, c0 = 0;
+            memcpy(&r0, rust, size);
+            memcpy(&c0, c, size);
+            const uint64_t pr = (r0 ^ 0xe9e9e9e9e9ull) & mask, pc = (c0 ^ 0xe9e9e9e9e9ull) & mask;
+            uint64_t now_r = 0, now_c = 0;
+            assert(x4_near_selftest_swap_code(rust, size, r0, pr) == 1 &&
+                   test_xn_c_swap_code(c, size, c0, pc) == 1);
+            memcpy(&now_r, rust, size);
+            memcpy(&now_c, c, size);
+            assert(now_r == pr && now_c == pc);
+            assert(test_xn_protection(rust) == PAGE_EXECUTE_READ &&
+                   test_xn_protection(c) == PAGE_EXECUTE_READ);
+            assert(x4_near_selftest_swap_code(rust, size, r0, 0) == 0 &&
+                   test_xn_c_swap_code(c, size, c0, 0) == 0);
+            memcpy(&now_r, rust, size);
+            memcpy(&now_c, c, size);
+            assert(now_r == pr && now_c == pc); /* stale: unchanged */
+            assert(x4_near_selftest_swap_code(rust, size, pr, r0) == 1 &&
+                   test_xn_c_swap_code(c, size, pc, c0) == 1);
+            memcpy(&now_r, rust, size);
+            memcpy(&now_c, c, size);
+            assert(now_r == r0 && now_c == c0);
+            cases += 3;
+        }
+        assert(x4_near_selftest_swap_code(NULL, size, 0, 1) == 0 &&
+               test_xn_c_swap_code(NULL, size, 0, 1) == 0);
+    }
+    assert(x4_near_selftest_swap_code(page, 4, 0, 1) == -1);
+    assert(VirtualFree(page, 0, MEM_RELEASE));
+    unsigned char *gone = VirtualAlloc(NULL, 4096, MEM_RESERVE, PAGE_NOACCESS); /* reserved, not committed */
+    assert(gone && x4_near_selftest_swap_code(gone + 8, 8, 0, 1) == 0 &&
+           test_xn_c_swap_code(gone + 8, 8, 0, 1) == 0);
+    assert(VirtualFree(gone, 0, MEM_RELEASE));
+    printf("x4 near: swap_code = the C modules' VirtualProtect + interlocked compare-and-swap (8, 2, 1 "
+           "bytes) + flush "
+           "over %u cases (16 alignments, stale, unmapped, NULL) PASS\n",
+           cases);
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     test_xn_image();
@@ -602,6 +698,7 @@ int main(void) {
     test_xn_shim();
     test_xn_walks();
     test_xn_cas();
+    test_xn_swap_code();
     printf("x4 near (B4b) tests PASS\n");
     return 0;
 }

@@ -16,6 +16,11 @@ X4_API int x4c_read(const void *source, void *dest, size_t bytes) {
     return read_local(source, dest, bytes);
 }
 
+X4_API unsigned char *x4c_image(void);
+X4_API unsigned char *x4c_image(void) {
+    return image;
+}
+
 X4_API size_t x4c_rva(size_t rva);
 X4_API size_t x4c_rva(size_t rva) {
     return x4_rva(rva);
@@ -26,14 +31,24 @@ X4_API size_t x4c_rva900(size_t rva) {
     return x4_rva900(rva);
 }
 
+/* image && image <= pointer < X4B(image, end900) ? (uint32_t)X4RB(image, pointer) : UINT64_MAX, in one call
+ * (x4::image::rva900_in: a hot path's vtable RVA, as event_rng_rva computes it inline). */
+X4_API const unsigned char *x4c_expect(size_t rva900, const unsigned char *expected, size_t length);
+X4_API const unsigned char *x4c_expect(size_t rva900, const unsigned char *expected, size_t length) {
+    return (const unsigned char *)X4EXPECT(rva900, expected, length);
+}
+
+X4_API uint64_t x4c_rva900_in_image(uint64_t pointer, uint32_t end900);
+X4_API uint64_t x4c_rva900_in_image(uint64_t pointer, uint32_t end900) {
+    const uintptr_t base = (uintptr_t)image;
+    return base && pointer >= base && pointer < (uintptr_t)X4B(base, end900)
+                   ? (uint64_t)(uint32_t)X4RB(base, pointer)
+                   : UINT64_MAX;
+}
+
 X4_API int x4c_hash_ok(const void *data, uint32_t length, const char *expected);
 X4_API int x4c_hash_ok(const void *data, uint32_t length, const char *expected) {
     return hash_ok(data, (ULONG)length, expected);
-}
-
-X4_API unsigned char *x4c_image(void);
-X4_API unsigned char *x4c_image(void) {
-    return image;
 }
 
 /* ---- SEH the Rust side cannot write: a lock left on every exit, an unwind included ---- */
@@ -99,6 +114,21 @@ X4_API int x4c_try(x4c_guard *guard, void (*body)(void *), void *context) {
     __try {
         body(context);
     } __except (x4c_guard_filter(GetExceptionInformation(), guard)) {
+        return 0;
+    }
+    return 1;
+}
+
+/* C's `__try { copy(dest, source, n); } __except (access violation)` in one call, no body callback: the
+ * plain guarded copy of the hot paths (x4::guard::catch_copy), through sample_read's opaque copy (a direct
+ * memcpy is a builtin clang assumes cannot fault, so its __try would not cover it). 1 copied, 0 when an
+ * access violation took it. */
+X4_API int x4c_copy_guarded(void *dest, const void *source, size_t n);
+X4_API int x4c_copy_guarded(void *dest, const void *source, size_t n) {
+    __try {
+        sample_copy_fn(dest, source, n); /* opaque: the compiler takes memcpy for a call that cannot fault */
+    } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
+                                                                 : EXCEPTION_CONTINUE_SEARCH) {
         return 0;
     }
     return 1;
@@ -263,29 +293,68 @@ X4_API int x4c_require(const x4_function *const *needs, unsigned count, unsigned
 
 /* ---- The gate's state ---- */
 
-X4_API uint64_t x4c_gate_tick(void);
-X4_API uint64_t x4c_gate_tick(void) {
-    return stats.issued;
+/* The gate's own variables by address: Rust (x4::bridge, x4::c::CVar) asks each once and reads in place. */
+X4_API uint64_t *x4c_gate_tick_at(void);
+X4_API uint64_t *x4c_gate_tick_at(void) {
+    return &stats.issued;
 }
 
-X4_API uint32_t x4c_gate_active(void);
-X4_API uint32_t x4c_gate_active(void) {
-    return stats.active;
+X4_API uint32_t *x4c_gate_active_at(void);
+X4_API uint32_t *x4c_gate_active_at(void) {
+    return &stats.active;
 }
 
-X4_API int x4c_gate_boot_mode(void);
-X4_API int x4c_gate_boot_mode(void) {
-    return boot_mode;
+X4_API int *x4c_gate_boot_mode_at(void);
+X4_API int *x4c_gate_boot_mode_at(void) {
+    return &boot_mode;
 }
 
-X4_API int x4c_gate_boot_phase(void);
-X4_API int x4c_gate_boot_phase(void) {
-    return boot_phase;
+X4_API int *x4c_gate_boot_phase_at(void);
+X4_API int *x4c_gate_boot_phase_at(void) {
+    return &boot_phase;
 }
 
-X4_API uint32_t x4c_gate_ui_thread(void);
-X4_API uint32_t x4c_gate_ui_thread(void) {
-    return ui_thread;
+X4_API uint32_t *x4c_gate_ui_thread_at(void);
+X4_API uint32_t *x4c_gate_ui_thread_at(void) {
+    return (uint32_t *)&ui_thread;
+}
+
+X4_API int x4c_accept_ui(void);
+X4_API int x4c_accept_ui(void) {
+    return accept_ui();
+}
+
+/* The gate's static TLS (its _Thread_local variables): the module's TLS index and this thread's block. A
+ * c_vars entry marked #[thread] gives Rust its variable's offset in the block (x4::c::CThreadVar). */
+extern unsigned long _tls_index;
+X4_API uint32_t x4c_tls_index(void);
+X4_API uint32_t x4c_tls_index(void) {
+    return (uint32_t)_tls_index;
+}
+
+X4_API unsigned char *x4c_tls_block(void);
+X4_API unsigned char *x4c_tls_block(void) {
+    /* TEB + 0x58: ThreadLocalStoragePointer */
+    return (*(unsigned char ***)((unsigned char *)NtCurrentTeb() + 0x58))[_tls_index];
+}
+
+/* The hot-path self-test's variables (x4/tests/test_x4_rust.c): what module c_vars entries reach in place. */
+static uint64_t x4c_test_word;
+static _Thread_local uint64_t x4c_test_thread_word;
+X4_API uint64_t *x4_test_hot_c_test_word_at(void);
+X4_API uint64_t *x4_test_hot_c_test_word_at(void) {
+    return &x4c_test_word;
+}
+
+X4_API size_t x4_test_hot_c_test_thread_word_at(void);
+X4_API size_t x4_test_hot_c_test_thread_word_at(void) {
+    return (size_t)((unsigned char *)&x4c_test_thread_word - x4c_tls_block());
+}
+
+static SRWLOCK x4c_test_lock = SRWLOCK_INIT;
+X4_API SRWLOCK *x4_test_hot_c_test_lock_at(void);
+X4_API SRWLOCK *x4_test_hot_c_test_lock_at(void) {
+    return &x4c_test_lock;
 }
 
 #endif
@@ -296,6 +365,11 @@ X4_API uint32_t x4c_gate_ui_thread(void) {
  * code_protect, and the thunk page's checks. So C and Rust aim, write, check and list patch sites one way. */
 #ifndef X4_RUST_BRIDGE_PATCH_H
 #define X4_RUST_BRIDGE_PATCH_H
+
+X4_API int x4c_code_cas(unsigned rva, const unsigned char *expected, const unsigned char *value, unsigned n);
+X4_API int x4c_code_cas(unsigned rva, const unsigned char *expected, const unsigned char *value, unsigned n) {
+    return x4_code_compare_and_swap(rva, expected, value, n);
+}
 
 X4_API void x4c_patch_aim_load(x4_patch_site *site, const x4_site *fact, const char *owner,
                                const unsigned char *slot);

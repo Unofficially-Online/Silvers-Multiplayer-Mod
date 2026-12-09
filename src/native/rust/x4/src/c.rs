@@ -188,6 +188,8 @@ unsafe impl SameLayout<*const u8> for Address {}
 unsafe impl SameLayout<*mut c_void> for Address {}
 // SAFETY: as above (C's `const void *`).
 unsafe impl SameLayout<*const c_void> for Address {}
+// SAFETY: as above (C's `uint64_t *`: a word C reads through it; the Address only carries the value).
+unsafe impl SameLayout<*mut u64> for Address {}
 // SAFETY: CText is a transparent C string pointer.
 unsafe impl SameLayout<*const c_char> for CText {}
 // SAFETY: Opaque is a transparent void pointer.
@@ -198,6 +200,8 @@ unsafe impl SameLayout<LargeInteger> for i64 {}
 unsafe impl<const N: usize> SameLayout<[*const c_char; N]> for [CText; N] {}
 // SAFETY: as above.
 unsafe impl<const N: usize> SameLayout<[*mut u8; N]> for [Address; N] {}
+// SAFETY: as above (C's `const void *name[N]`).
+unsafe impl<const N: usize> SameLayout<[*const c_void; N]> for [Address; N] {}
 // SAFETY: as above.
 unsafe impl<const N: usize> SameLayout<[*mut c_void; N]> for [Opaque; N] {}
 // SAFETY: a Component is a transparent NonNull pointer, so Option<Component> is the pointer with None as NULL.
@@ -442,6 +446,10 @@ macro_rules! hub {
 ///     c_includes { "diagnostics/census/attention_census/sites.h"; }
 /// }
 /// ```
+/// `c_vars { stats_active: c_long = "stats.active"; }`: a C-owned variable Rust reads and writes in place
+/// (`c_api::stats_active.get()`), without a call per access; the generator checks the type against C's. A C
+/// `_Thread_local` is marked `#[thread] depth: c_uint = "actor_all_agent_depth";` (the generator refuses a
+/// thread-local without the mark and the mark on a plain static).
 /// `hubs`: statics made with `x4::hub!` under the C name (C reads them without a getter call); `#[hook]`: a
 /// function X4 calls through a patch, so the C name is the Rust export itself (`(void *)name` is its address);
 /// `c_includes`: C headers the shell includes at its end, in order.
@@ -454,6 +462,7 @@ macro_rules! c_api {
         $( functions { $( $( #[$marker:ident] )? fn $function:ident ( $( $arg:ident : $arg_type:ty ),* $(,)? ) $( -> $result:ty )? = $body:expr ; )* } )?
         $( lua { $( $method:ident = $method_path:path ; )* } )?
         $( imports { $( fn $import:ident ( $( $import_arg:ident : $import_type:ty ),* $(,)? ) $( -> $import_result:ty )? = $import_c:literal ; )* } )?
+        $( c_vars { $( $( #[$c_var_marker:ident] )? $c_var:ident : $c_var_type:ty = $c_var_c:literal ; )* } )?
         $( constants { $( $constant:ident = $constant_value:expr ; )* } )?
         $( layouts { $( $c_kind:ident $c_struct:ident = $layout_type:ty { $( $c_field:ident : $rust_field:ident ),* $(,)? } ; )* } )?
         $( c_includes { $( $c_include:literal ; )* } )?
@@ -524,6 +533,11 @@ macro_rules! c_api {
             }
         )* )?
 
+        // C-owned variables read and written in place (x4::c::CVar, x4::c::CThreadVar): asked of C once.
+        $( $(
+            $crate::c_var! { $( #[$c_var_marker] )? $prefix $c_var : $c_var_type = $c_var_c }
+        )* )?
+
         /// Values the C side also defines: compared at the test program's start.
         #[allow(non_snake_case, dead_code)]
         pub mod c_constants {
@@ -572,6 +586,141 @@ macro_rules! c_api {
         pub const C_INCLUDES: &[&str] = &[ $( $( $c_include ),* )? ];
     };
 }
+
+/// One `c_vars` entry of `c_api!`: a C static (`CVar`) or, marked `#[thread]`, a C `_Thread_local` (`CThreadVar`).
+#[doc(hidden)]
+#[macro_export]
+macro_rules! c_var {
+    (#[thread] $prefix:ident $c_var:ident : $c_var_type:ty = $c_var_c:literal) => {
+        #[allow(non_upper_case_globals)]
+        #[doc = concat!("C's `", $c_var_c, "` (a thread-local), read and written in place on the calling thread.")]
+        pub static $c_var: $crate::c::CThreadVar<$c_var_type> = {
+            unsafe extern "C" {
+                #[link_name = concat!(stringify!($prefix), "_c_", stringify!($c_var), "_at")]
+                safe fn locate() -> usize;
+            }
+            $crate::c::CThreadVar::new(locate)
+        };
+    };
+    ($prefix:ident $c_var:ident : $c_var_type:ty = $c_var_c:literal) => {
+        #[allow(non_upper_case_globals)]
+        #[doc = concat!("C's `", $c_var_c, "`, read and written in place.")]
+        pub static $c_var: $crate::c::CVar<$c_var_type> = {
+            unsafe extern "C" {
+                #[link_name = concat!(stringify!($prefix), "_c_", stringify!($c_var), "_at")]
+                safe fn locate() -> *mut $c_var_type;
+            }
+            $crate::c::CVar::new(locate)
+        };
+    };
+}
+
+/// A C `_Thread_local` variable that Rust reads and writes in place on the calling thread, as C's code does: at its
+/// offset in the gate's static TLS block of the thread (`gs:[0x58][_tls_index] + offset`, C's own access). The
+/// offset is asked of C once (`locate`, a function the generated C shell defines) and kept.
+pub struct CThreadVar<T: Plain> {
+    offset: core::sync::atomic::AtomicUsize,
+    locate: extern "C" fn() -> usize,
+    kind: core::marker::PhantomData<T>,
+}
+
+impl<T: Plain> CThreadVar<T> {
+    /// A thread-local whose offset in the static TLS block `locate` gives.
+    pub const fn new(locate: extern "C" fn() -> usize) -> Self {
+        Self {
+            offset: core::sync::atomic::AtomicUsize::new(usize::MAX),
+            locate,
+            kind: core::marker::PhantomData,
+        }
+    }
+
+    /// The calling thread's copy of the variable.
+    #[inline(always)]
+    pub fn as_ptr(&self) -> *mut T {
+        let offset = self.offset.load(core::sync::atomic::Ordering::Relaxed);
+        let offset = if offset == usize::MAX { self.locate_now() } else { offset };
+        crate::tls::static_block().offset(offset).as_c().cast::<T>()
+    }
+
+    /// The first use: C gives the offset (the same for every thread, so a race only repeats the store).
+    #[cold]
+    #[inline(never)]
+    fn locate_now(&self) -> usize {
+        let offset = (self.locate)();
+        self.offset.store(offset, core::sync::atomic::Ordering::Relaxed);
+        offset
+    }
+
+    /// C's `x` on this thread (a plain load, as C's code reads it).
+    #[inline(always)]
+    pub fn get(&self) -> T {
+        // SAFETY: this thread's copy of a C thread-local of type T (the shell's _Static_assert checks the type); the
+        // block lives while the thread runs; any bytes are a valid T (Plain).
+        unsafe { self.as_ptr().read_volatile() }
+    }
+
+    /// C's `x = value` on this thread (a plain store, as C's code writes it).
+    #[inline(always)]
+    pub fn set(&self, value: T) {
+        // SAFETY: as get.
+        unsafe { self.as_ptr().write_volatile(value) }
+    }
+}
+
+// SAFETY: the cell holds an offset only (an atomic); every access is to the calling thread's own copy.
+unsafe impl<T: Plain> Sync for CThreadVar<T> {}
+
+/// A C-owned variable (a C static, a struct field of one) that Rust reads and writes in place, as C's own code
+/// does: plain volatile loads and stores at its address. The address is asked of C once (`locate`, a function the
+/// generated C shell defines) and kept; every later access is inline. Made by c_api's `c_vars` section.
+pub struct CVar<T> {
+    at: core::sync::atomic::AtomicPtr<T>,
+    locate: extern "C" fn() -> *mut T,
+}
+
+impl<T> CVar<T> {
+    /// A variable whose address `locate` gives.
+    pub const fn new(locate: extern "C" fn() -> *mut T) -> Self {
+        Self { at: core::sync::atomic::AtomicPtr::new(core::ptr::null_mut()), locate }
+    }
+
+    /// The variable's address (asked of C on the first use).
+    #[inline(always)]
+    pub fn as_ptr(&self) -> *mut T {
+        let at = self.at.load(core::sync::atomic::Ordering::Relaxed);
+        if at.is_null() { self.locate_now() } else { at }
+    }
+
+    /// The first use: C gives the address (the same value for every thread, so a race only repeats the store).
+    #[cold]
+    #[inline(never)]
+    fn locate_now(&self) -> *mut T {
+        let at = (self.locate)();
+        assert!(!at.is_null(), "a C variable without an address");
+        self.at.store(at, core::sync::atomic::Ordering::Relaxed);
+        at
+    }
+}
+
+impl<T: Plain> CVar<T> {
+    /// C's `x` (a plain load, as C's code reads it).
+    #[inline(always)]
+    pub fn get(&self) -> T {
+        // SAFETY: the address of a C static of type T (the shell's _Static_assert checks the type), live for the
+        // process; any bytes are a valid T (Plain).
+        unsafe { self.as_ptr().read_volatile() }
+    }
+
+    /// C's `x = value` (a plain store, as C's code writes it).
+    #[inline(always)]
+    pub fn set(&self, value: T) {
+        // SAFETY: as get.
+        unsafe { self.as_ptr().write_volatile(value) }
+    }
+}
+
+// SAFETY: the cell holds an address only (an atomic); the variable's accesses are C's own plain ones.
+unsafe impl<T> Sync for CVar<T> {}
 
 /// A value C hands over by pointer (`uint64_t *word`: X4's per-thread random word, or a test's local), read and
 /// written with plain volatile loads and stores as the C does through it. Lives for the call that received it.

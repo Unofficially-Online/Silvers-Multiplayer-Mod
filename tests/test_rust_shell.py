@@ -215,6 +215,17 @@ class SectionTests(WrapTests):
         rust_shell.parse_entry(api, 'state', 'h_objects: [*mut c_void; 30] = STATE.objects', 'c_api.rs')
         self.assertIn('_Generic(&(h_objects), void *volatile (*)[30]: 1, default: 0) == 0', rust_shell.check(api, {}))
 
+    def test_a_volatile_inside_a_function_type_is_not_the_variables(self):
+        # mission_owners' `void *volatile *(*mpp_faction_cell)(void)`: the variable itself is not volatile.
+        api = self.api()
+        rust_shell.parse_entry(api, 'state', 'mpp_faction_cell: Option<extern "C" fn() -> *mut Volatile<*mut c_void>>'
+                               ' = STATE.faction_cell', 'c_api.rs')
+        checks = rust_shell.check(api, {})
+        self.assertIn('__typeof__(mpp_faction_cell), void *volatile *(*)(void))', checks)
+        self.assertIn('_Generic(&(mpp_faction_cell), void *volatile *(*volatile (*))(void): 1, default: 0) == 0', checks)
+        self.assertEqual(rust_shell.top_volatile('[Volatile<u64>; 4]'), (True, '[u64; 4]'))
+        self.assertEqual(rust_shell.top_volatile('*mut Volatile<u64>'), (False, '*mut Volatile<u64>'))
+
     def test_raw_identifiers_are_c_names(self):
         api = self.api()
         rust_shell.parse_entry(api, 'layouts', 'type gpost_item_t = Item { r#type: class_rva, slot: slot }',
@@ -239,6 +250,7 @@ class SpellingTests(unittest.TestCase):
         self.assertEqual(rust_shell.declare('x4::patch::Site', 'call', {}), 'x4_patch_site call')
         self.assertEqual(rust_shell.declare('[Site; VIEW_SITES]', 'loads', {}), 'x4_patch_site loads[VIEW_SITES]')
         self.assertEqual(rust_shell.declare('Option<x4::patch::OwnPage<4096>>', 'page', {}), 'unsigned char *page')
+        self.assertEqual(rust_shell.declare('Option<CodePage<256>>', 'mpp_page', {}), 'unsigned char *mpp_page')
         # x4::Needs<N> (core B3i): C's `const x4_function *const name[N]`, its getter a pointer to that array.
         self.assertEqual(rust_shell.declare('x4::Needs<12>', 'view_points_needs', {}),
                          'const x4_function *const view_points_needs[12]')
@@ -298,6 +310,46 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(self.problems(good), [])
         bad = self.api('/// State.\n#[repr(C)]\npub struct State {\n}\n')
         self.assertEqual(len(self.problems(bad)), 1)
+
+    def test_a_needs_list_is_no_record(self):
+        self.assertIsNone(rust_shell.record_type('Needs<12>'))
+        self.assertIsNone(rust_shell.record_type('x4::Needs<NEEDED_FUNCTIONS>'))
+        self.assertEqual(rust_shell.record_type('[Marks; 8]'), 'Marks')
+
+    def test_c_vars_reach_c_variables_in_place(self):
+        api = rust_shell.Api('d/m', Path('c_api.rs'))
+        api.prefix = 'x4m'
+        rust_shell.parse_entry(api, 'c_vars', 'stats_active: u32 = "stats.active"', 'c_api.rs')
+        rust_shell.parse_entry(api, 'c_vars', 'depth: c_int = "agent_depth"', 'c_api.rs')
+        rust_shell.parse_entry(api, 'c_vars', '#[thread] hint: u64 = "actor_all_hint_id"', 'c_api.rs')
+        self.assertEqual(api.c_vars, [('stats_active', 'u32', 'stats.active', False),
+                                      ('depth', 'c_int', 'agent_depth', False),
+                                      ('hint', 'u64', 'actor_all_hint_id', True)])
+        with self.assertRaises(SystemExit):
+            rust_shell.parse_entry(api, 'c_vars', 'x: u32 = stats.active', 'c_api.rs')
+        api.structs = {}
+        text = rust_shell.imports([api])
+        self.assertIn('X4_API uint32_t *x4m_c_stats_active_at(void) {', text)
+        self.assertIn('    uint32_t *typed = 0;\n'
+                      '    _Static_assert(__builtin_types_compatible_p(__typeof__(stats.active), __typeof__(*typed)),',
+                      text)
+        self.assertIn('    return (void *)&(stats.active);', text)
+        self.assertIn('X4_API int *x4m_c_depth_at(void);', text)
+        self.assertIn('X4_API size_t x4m_c_hint_at(void) {', text)
+        self.assertIn('    return (size_t)((unsigned char *)&(actor_all_hint_id) - x4c_tls_block());', text)
+
+    def test_c_vars_thread_mark_follows_c(self):
+        api = rust_shell.Api('d/m', ROOT / 'src/native/rust/engine/d/m/c_api.rs')
+        api.prefix = 'x4m'
+        api.structs = {}
+        rust_shell.parse_entry(api, 'c_vars', 'hint: u64 = "actor_all_hint_id"', 'c_api.rs')
+        rust_shell.parse_entry(api, 'c_vars', '#[thread] lean: c_int = "lean_mode"', 'c_api.rs')
+        rust_shell.parse_entry(api, 'c_vars', 'tick: u64 = "stats.issued"', 'c_api.rs')
+        rust_shell.parse_entry(api, 'c_vars', '#[thread] depth: c_uint = "actor_all_agent_depth"', 'c_api.rs')
+        found = [p for p in rust_shell.problems(api) if 'c_vars' in p]
+        self.assertEqual(len(found), 2, found)
+        self.assertIn('c_vars hint: C declares it a thread-local: mark it #[thread]', found[0])
+        self.assertIn('c_vars lean: C declares it no thread-local: drop #[thread]', found[1])
 
     def test_records_of_the_state_are_in_layouts(self):
         api = self.api('')

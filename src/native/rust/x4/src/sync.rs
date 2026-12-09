@@ -112,6 +112,34 @@ impl Default for SrwLock {
     }
 }
 
+/// A neighbour's SRWLOCK that C owns (C's `static SRWLOCK created_lock`), reached in place through a c_api
+/// `c_vars` entry (`created_lock: SRWLOCK = "created_lock";`) and taken as the C module takes it. Not recursive;
+/// nothing is left on an unwind, as C's plain Acquire/Release pairs leave nothing either.
+impl crate::c::CVar<crate::c::SRWLOCK> {
+    /// AcquireSRWLockExclusive, `body`, ReleaseSRWLockExclusive on C's lock.
+    pub fn with_exclusive<R>(&self, body: impl FnOnce() -> R) -> R {
+        let lock = self.as_ptr().cast::<c_void>();
+        // SAFETY: the address of C's static SRWLOCK (the shell's _Static_assert checks the type), live for the
+        // process, initialised by C (SRWLOCK_INIT or zero).
+        unsafe { AcquireSRWLockExclusive(lock) };
+        let result = body();
+        // SAFETY: acquired just now by this thread.
+        unsafe { ReleaseSRWLockExclusive(lock) };
+        result
+    }
+
+    /// AcquireSRWLockShared, `body`, ReleaseSRWLockShared on C's lock.
+    pub fn with_shared<R>(&self, body: impl FnOnce() -> R) -> R {
+        let lock = self.as_ptr().cast::<c_void>();
+        // SAFETY: as with_exclusive.
+        unsafe { AcquireSRWLockShared(lock) };
+        let result = body();
+        // SAFETY: acquired just now by this thread.
+        unsafe { ReleaseSRWLockShared(lock) };
+        result
+    }
+}
+
 /// One of X4's own CRITICAL_SECTIONs (a lock inside an X4 object or global), entered as the gate's C enters it.
 #[derive(Clone, Copy, Debug)]
 pub struct X4Lock(crate::address::Address);

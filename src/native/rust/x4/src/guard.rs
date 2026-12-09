@@ -617,8 +617,16 @@ impl Scope {
     /// A plain load of a value at `source` (C's `*(T *)p` inside the __try).
     pub fn read<T: crate::mem::Plain>(&self, source: crate::Address) -> T {
         // SAFETY: as copy; any bytes are a valid T (Plain).
-        unsafe { core::ptr::read_volatile(source.as_c().cast::<T>()) }
+        unsafe { crate::mem::load_volatile(source.as_c().cast::<T>()) }
     }
+}
+
+/// C's `__try { memcpy(dest, source, n); } __except (access violation)`: the same answer as
+/// `catch_scope(Filter::AccessViolation, |scope| scope.copy(dest, source)).is_ok()` in one C call (no closure, no
+/// fault record), for hot paths whose C guards a plain copy. True when copied.
+#[inline]
+pub fn catch_copy(dest: &mut [u8], source: crate::Address) -> bool {
+    crate::bridge::copy_guarded(dest, source)
 }
 
 /// C's `__try { body with plain reads } __except (filter) { ... }`: `catch` whose body gets a `Scope` for plain reads

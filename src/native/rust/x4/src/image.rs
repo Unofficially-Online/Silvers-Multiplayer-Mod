@@ -57,6 +57,26 @@ pub fn rel(end900: u32, rel32: i32) -> u32 {
     rva900((rva(end900) as i64).wrapping_add(i64::from(rel32)) as usize) as u32
 }
 
+/// The 9.00 RVA of `pointer` when the image is known and image <= pointer < X4B(image, end900), cut to 32 bits as
+/// C's `(uint32_t)X4RB(image, pointer)`; None otherwise. ONE call into C (a hot path's vtable RVA, C's
+/// event_rng_rva), where `base`, `b` and `rva900` make three to six.
+#[inline]
+pub fn rva900_in(pointer: u64, end900: u32) -> Option<u32> {
+    // SAFETY: a pure function of the image base and the build table.
+    let answer = unsafe { bridge::x4c_rva900_in_image(pointer, end900) };
+    (answer != u64::MAX).then_some(answer as u32)
+}
+
+/// C's X4EXPECT(rva900, bytes, len): the running build's bytes for these 9.00 code bytes at that RVA when the build
+/// table has a row for them (a moved rel32 or RIP-relative field), else `bytes` themselves.
+pub fn expect_bytes(rva900: u32, bytes: &[u8]) -> &[u8] {
+    // SAFETY: x4_expect answers `bytes` or a row of the generated build table (static, `bytes.len()` long).
+    unsafe {
+        let at = bridge::x4c_expect(rva900 as usize, bytes.as_ptr(), bytes.len());
+        if at.is_null() { bytes } else { core::slice::from_raw_parts(at, bytes.len()) }
+    }
+}
+
 /// Inside the image: base <= pointer < X4P(IMAGE_SPAN).
 #[inline]
 pub fn contains(pointer: *const u8) -> bool {
@@ -87,23 +107,25 @@ pub fn address_in(base: Address, rva900: u32) -> Address {
 #[inline]
 pub fn load_value<T: Plain>(global: &Global) -> T {
     // SAFETY: a fact's global of the running image (mapped for the process); any bytes are a valid T (Plain).
-    unsafe { p(global.rva).cast::<T>().read_volatile() }
+    unsafe { crate::mem::load_volatile(p(global.rva).cast::<T>()) }
 }
 
-/// An X4 global read as `load_value` reads it, at `base` + the fact's RVA instead of the running image (C's
-/// `*(volatile T *)X4B(base, rva)` where a C test points the base at a stand-in region).
+/// An X4 global read as `load_value` reads it, at the fact's RVA in the running build relative to `base` instead
+/// of the running image (C's `*(volatile T *)X4B(base, rva)`, relocated per build like `address_in`, where a C test
+/// points the base at a stand-in region).
 #[inline]
 pub fn load_value_in<T: Plain>(base: Address, global: &Global) -> T {
     // SAFETY: C's contract for X4B: `base` is the image or a stand-in region the C test maps over the fact's RVA;
     // any bytes are a valid T (Plain).
-    unsafe { base.offset(global.rva as usize).as_c().cast::<T>().read_volatile() }
+    unsafe { crate::mem::load_volatile(address_in(base, global.rva).as_c().cast::<T>()) }
 }
 
-/// An X4 global stored as `store_value` stores it, at `base` + the fact's RVA (C's `*(volatile T *)X4B(base, rva) = v`).
+/// An X4 global stored as `store_value` stores it, at the fact's RVA in the running build relative to `base` (C's
+/// `*(volatile T *)X4B(base, rva) = v`).
 #[inline]
 pub fn store_value_in<T: Plain>(base: Address, global: &Global, value: T) {
     // SAFETY: as load_value_in; the region is writable there, as C writes it.
-    unsafe { base.offset(global.rva as usize).as_c().cast::<T>().write_volatile(value) }
+    unsafe { crate::mem::store_volatile(address_in(base, global.rva).as_c().cast::<T>(), value) }
 }
 
 /// Store an X4 image global as X4's own code stores it (a plain volatile store, C's `*(volatile T *)X4P(rva) = v`):
@@ -111,7 +133,7 @@ pub fn store_value_in<T: Plain>(base: Address, global: &Global, value: T) {
 #[inline]
 pub fn store_value<T: Plain>(global: &Global, value: T) {
     // SAFETY: a fact's writable global of the running image (its .data), stored as C stores it.
-    unsafe { p(global.rva).cast::<T>().write_volatile(value) }
+    unsafe { crate::mem::store_volatile(p(global.rva).cast::<T>(), value) }
 }
 
 /// X4P as an Address: the running image's address of a 9.00 RVA.
