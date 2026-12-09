@@ -5,6 +5,7 @@
  * Limits: the arithmetic must stay the same in both gates, so change it in both or not at all.
  * History: docs/native/history/mining_near.md */
 
+#ifndef X4MP_RUST_MINING_NEAR /* the C module; Rust: src/native/rust/engine */
 /* Entry points (both called by region_camera.h's rc_mining_near and linux/gate_mining_camera.h).
  *   rc_mining_dist2(f, v, pos)  inside X4's region object search, through the mining group's jump thunk
  *   rc_mining_is_near(best)     right after the loop over the view points
@@ -13,7 +14,7 @@
 
 #ifndef LOCKSTEP_MINING_NEAR_H
 #define LOCKSTEP_MINING_NEAR_H
-#define RC_MINING_NEAR_SQ 2.5e9f /* (50 km)^2, as the native test compares */
+#include "determinism/attention/mining_near/types.h"
 
 /* ---- Distance (single precision, the same expressions in both gates) ---- */
 
@@ -29,4 +30,10 @@ static float rc_mining_dist2(const float f[16], const float v[16], const float p
 static int rc_mining_is_near(float best) {
     return best >= 0 && best < RC_MINING_NEAR_SQ;
 }
+#endif
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/attention/mining_near/rust_check.h"
+#endif
+#else
+#include "determinism/attention/mining_near/rust.h"
 #endif

@@ -45,3 +45,5 @@ players/on_foot/foot_figure c
 players/on_foot/pilot_foot_doors c
 players/on_foot/pilot_foot_people c
 players/factions/faction_present c
+determinism/attention/quiet_cells c
+determinism/attention/mining_near c

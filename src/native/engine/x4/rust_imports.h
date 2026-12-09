@@ -4087,4 +4087,58 @@ X4_API int x4fpres_c_srow_done(const char *name, char *out, size_t capacity, int
     (void)n;
     return srow_done(name, out, capacity, n);
 }
+
+/* ---- determinism/attention/quiet_cells ---- */
+
+X4_API int64_t x4qc_c_store_gave_way(void);
+X4_API int64_t x4qc_c_store_gave_way(void) {
+    return rc_fs_gave_way;
+}
+X4_API unsigned char *x4qc_c_current_store(void);
+X4_API unsigned char *x4qc_c_current_store(void) {
+    return rc_fs_store_of((unsigned)rc_fs_current);
+}
+X4_API unsigned char *x4qc_c_store_level_next(unsigned char *level);
+X4_API unsigned char *x4qc_c_store_level_next(unsigned char *level) {
+    (void)level;
+    return rc_fill_next(level);
+}
+X4_API unsigned char *x4qc_c_fill_slot(unsigned char *object, unsigned offset);
+X4_API unsigned char *x4qc_c_fill_slot(unsigned char *object, unsigned offset) {
+    (void)object;
+    (void)offset;
+    return rc_fill_slot(object, offset);
+}
+X4_API unsigned char *x4qc_c_transform_native(void);
+X4_API unsigned char *x4qc_c_transform_native(void) {
+    return X4P(RCF_QUIET_TRANSFORM);
+}
+X4_API unsigned char *x4qc_c_list_lock_test(void);
+X4_API unsigned char *x4qc_c_list_lock_test(void) {
+    return (unsigned char *)qc_list_lock_test;
+}
+X4_API unsigned char *x4qc_c_list_lock_native(void);
+X4_API unsigned char *x4qc_c_list_lock_native(void) {
+    return X4P(RCF_QUIET_LIST_LOCK);
+}
+X4_API unsigned char *x4qc_c_radii_test(void);
+X4_API unsigned char *x4qc_c_radii_test(void) {
+    return (unsigned char *)(uintptr_t)qc_radii_test;
+}
+X4_API unsigned char *x4qc_c_radii_global(void);
+X4_API unsigned char *x4qc_c_radii_global(void) {
+    return X4P(RC_FILL_RADII);
+}
+X4_API int x4qc_c_accept_ui(void);
+X4_API int x4qc_c_accept_ui(void) {
+    return accept_ui();
+}
+X4_API int x4qc_c_status_done_c(const char *name, char *out, size_t capacity, int answer);
+X4_API int x4qc_c_status_done_c(const char *name, char *out, size_t capacity, int answer) {
+    (void)name;
+    (void)out;
+    (void)capacity;
+    (void)answer;
+    return srow_done(name, out, capacity, answer);
+}
 #endif

@@ -2992,6 +2992,50 @@ void x4pstart_c_watch_start(void);
 void x4pstart_c_watch_start(void) {
     __builtin_trap();
 }
+void x4qc_c_accept_ui(void);
+void x4qc_c_accept_ui(void) {
+    __builtin_trap();
+}
+void x4qc_c_current_store(void);
+void x4qc_c_current_store(void) {
+    __builtin_trap();
+}
+void x4qc_c_fill_slot(void);
+void x4qc_c_fill_slot(void) {
+    __builtin_trap();
+}
+void x4qc_c_list_lock_native(void);
+void x4qc_c_list_lock_native(void) {
+    __builtin_trap();
+}
+void x4qc_c_list_lock_test(void);
+void x4qc_c_list_lock_test(void) {
+    __builtin_trap();
+}
+void x4qc_c_radii_global(void);
+void x4qc_c_radii_global(void) {
+    __builtin_trap();
+}
+void x4qc_c_radii_test(void);
+void x4qc_c_radii_test(void) {
+    __builtin_trap();
+}
+void x4qc_c_status_done_c(void);
+void x4qc_c_status_done_c(void) {
+    __builtin_trap();
+}
+void x4qc_c_store_gave_way(void);
+void x4qc_c_store_gave_way(void) {
+    __builtin_trap();
+}
+void x4qc_c_store_level_next(void);
+void x4qc_c_store_level_next(void) {
+    __builtin_trap();
+}
+void x4qc_c_transform_native(void);
+void x4qc_c_transform_native(void) {
+    __builtin_trap();
+}
 void x4reg_c_dynamic_ship_handle(void);
 void x4reg_c_dynamic_ship_handle(void) {
     __builtin_trap();

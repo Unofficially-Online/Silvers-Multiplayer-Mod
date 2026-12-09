@@ -5,6 +5,7 @@
  * Limits: in 'check' a quiet entry that X4 changes after all switches the skip off for the session.
  * History: docs/native/history/quiet_cells.md */
 
+#ifndef X4MP_RUST_QUIET_CELLS /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * The region camera's stub of X4's generation call (rc_fs_generate) asks qc_generate first. Each region's
  * bounds, transform and fields are read once per pass of a store, through X4's own functions. An entry is
@@ -25,58 +26,14 @@
  * No stop reason of its own: a difference in 'check' switches the skip off (fault=). */
 
 #pragma once
-#include <emmintrin.h>
-
-/* ---- X4's data and our limits ---- */
-
-enum {
-    QC_OFF,
-    QC_CHECK,
-    QC_SKIP
-};
-#define QC_REGIONS 512u /* regions of one cluster's list */
-#define QC_FIELDS 8192u /* fields of all those regions */
-#define QC_KEYS 64u /* keys of an entry's map compared in check mode */
-/* an entry's map of fields: head here, root +8; a node: left +8, right +0x10, key +0x20 */
-#define QC_E_MAP 0x10u
-#define QC_E_COUNT 0x38u /* its size */
-#define QC_E_MAP2 0x8a0u /* the second map (0xee66a0 erases from both), its size +0x28 */
-#define QC_E_ZONE 0x8e0u
-#define QC_E_LOCK 0x8f0u
+#include "determinism/attention/quiet_cells/types.h"
 
 /* ---- State (the region thread, under the try-lock qc_busy; counters interlocked) ---- */
 
-typedef struct {
-    const unsigned char *field;
-    int32_t level;
-    float radius;
-    int makes;
-} qc_field_t;
-typedef struct {
-    unsigned char *region;
-    __m128 pos, col0, col1, col2, lo, hi; /* its transform (0x3dde10) as the box test uses it; its bounds */
-    unsigned first, count;
-    int listed; /* its fields in qc_fields, read at the first cell inside it */
-} qc_region_t;
 static int qc_mode;
 static volatile LONG qc_fault;
 static volatile LONG64 qc_epoch; /* a new pass of a store, or the pass gave way: everything read again */
-static struct {
-    LONG64 epoch, gave_way;
-    unsigned char *const *begin, *const *end;
-    int usable;
-    unsigned regions, fields;
-    unsigned levels;
-} qc_cache;
-#define QC_LEVELS 8u
-/* A level of the pass's store: the regions with a field of that level, and those of them in reach of its
- * window of cells. */
-typedef struct {
-    int32_t s;
-    unsigned all, close;
-    __m128 camera, reach;
-    uint16_t any[QC_REGIONS], near_by[QC_REGIONS];
-} qc_level_t;
+static qc_cache_t qc_cache;
 static qc_level_t qc_levels[QC_LEVELS];
 static int qc_every_region; /* tests only: every entry against every region, as before */
 static unsigned (*qc_count_test)(int32_t s); /* tests only: a level's number of entries */
@@ -86,13 +43,8 @@ static volatile LONG64 qc_asked, qc_quiet, qc_skipped, qc_active, qc_active_same
         qc_no_reader, qc_no_room, qc_no_list, qc_field_reads;
 static volatile LONG qc_most_regions, qc_most_fields, qc_busy;
 static volatile LONG64 qc_contended;
-typedef void *(*qc_bounds_fn)(void *);
-typedef void *(*qc_transform_fn)(void *, void *, void *, uint32_t);
-typedef unsigned char (*qc_makes_fn)(void *);
-typedef float (*qc_size_fn)(void *);
 static qc_transform_fn qc_transform_test; /* tests only: in place of 0x3dde10 */
-static CRITICAL_SECTION *qc_list_lock_test; /* tests only: in place of 0x3946a30 */
-static const float *const *qc_radii_test; /* tests only: in place of the radii table's {begin, end} */
+#include "determinism/attention/quiet_cells/c_shared.h" /* the list lock's and the radii's test hooks */
 
 /* ---- The regions of a pass ---- */
 
@@ -434,13 +386,6 @@ static int qc_entry_quiet(unsigned char *entry, const float *camera, unsigned ch
 
 /* ---- Check mode ---- */
 
-/* What a quiet entry must still be after X4's call. */
-typedef struct {
-    uintptr_t zone;
-    uint64_t count, count2;
-    unsigned keys;
-    uintptr_t key[QC_KEYS];
-} qc_state_t;
 static void qc_walk(const unsigned char *node, qc_state_t *s, unsigned depth) {
     if (!node || depth > 64u) {
         return;
@@ -477,7 +422,6 @@ static int qc_state_same(const qc_state_t *a, const qc_state_t *b) {
 
 /* X4's call for an entry, or not. `reader`: the pass's view cache registration is held. Returns 1 when X4
  * was not called. */
-typedef uint64_t (*qc_generate_fn)(void *, void *, void *, void *, void *, uint32_t, unsigned char);
 static int qc_generate(qc_generate_fn native, int reader, void *entry, void *centre, void *list, void *sector,
                        void *regions, uint32_t size, unsigned char flag, uint64_t *result) {
     if (qc_mode == QC_OFF || qc_fault) {
@@ -550,3 +494,6 @@ static int qc_status(char *out, size_t capacity) {
     status_u64(&row, "contended", qc_contended);
     return status_end(&row);
 }
+#else
+#include "determinism/attention/quiet_cells/rust.h"
+#endif

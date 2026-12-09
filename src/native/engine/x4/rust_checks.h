@@ -752,6 +752,23 @@ int64_t x4fpres_const_FPRES_CAST_STUB(void);
 int64_t x4fpres_const_FPRES_CAST_TRAMPOLINE(void);
 int64_t x4fpres_const_FPRES_SET_KNOWN_SLOT(void);
 int64_t x4fpres_const_FPRES_IS_CLASS_SLOT(void);
+int64_t x4qc_const_QC_OFF(void);
+int64_t x4qc_const_QC_CHECK(void);
+int64_t x4qc_const_QC_SKIP(void);
+int64_t x4qc_const_QC_REGIONS(void);
+int64_t x4qc_const_QC_FIELDS(void);
+int64_t x4qc_const_QC_KEYS(void);
+int64_t x4qc_const_QC_LEVELS(void);
+int64_t x4qc_const_QC_E_MAP(void);
+int64_t x4qc_const_QC_E_COUNT(void);
+int64_t x4qc_const_QC_E_MAP2(void);
+int64_t x4qc_const_QC_E_ZONE(void);
+int64_t x4qc_const_QC_E_LOCK(void);
+int64_t x4qc_const_RC_FS_ENTRY(void);
+uint64_t x4qc_layout_qc_cache_t(uint32_t index);
+uint64_t x4qc_layout_qc_level_t(uint32_t index);
+uint64_t x4qc_layout_qc_state_t(uint32_t index);
+int64_t x4mnear_const_RC_MINING_NEAR_SQ(void);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
     if (x4view_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
@@ -7841,6 +7858,191 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4fpres_const_FPRES_IS_CLASS_SLOT() != X4_RUST_CONST_BITS(FPRES_IS_CLASS_SLOT)) {
         printf("rust shells: players/factions/faction_present: FPRES_IS_CLASS_SLOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_const_QC_OFF() != X4_RUST_CONST_BITS(QC_OFF)) {
+        printf("rust shells: determinism/attention/quiet_cells: QC_OFF differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_const_QC_CHECK() != X4_RUST_CONST_BITS(QC_CHECK)) {
+        printf("rust shells: determinism/attention/quiet_cells: QC_CHECK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_const_QC_SKIP() != X4_RUST_CONST_BITS(QC_SKIP)) {
+        printf("rust shells: determinism/attention/quiet_cells: QC_SKIP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_const_QC_REGIONS() != X4_RUST_CONST_BITS(QC_REGIONS)) {
+        printf("rust shells: determinism/attention/quiet_cells: QC_REGIONS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_const_QC_FIELDS() != X4_RUST_CONST_BITS(QC_FIELDS)) {
+        printf("rust shells: determinism/attention/quiet_cells: QC_FIELDS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_const_QC_KEYS() != X4_RUST_CONST_BITS(QC_KEYS)) {
+        printf("rust shells: determinism/attention/quiet_cells: QC_KEYS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_const_QC_LEVELS() != X4_RUST_CONST_BITS(QC_LEVELS)) {
+        printf("rust shells: determinism/attention/quiet_cells: QC_LEVELS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_const_QC_E_MAP() != X4_RUST_CONST_BITS(QC_E_MAP)) {
+        printf("rust shells: determinism/attention/quiet_cells: QC_E_MAP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_const_QC_E_COUNT() != X4_RUST_CONST_BITS(QC_E_COUNT)) {
+        printf("rust shells: determinism/attention/quiet_cells: QC_E_COUNT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_const_QC_E_MAP2() != X4_RUST_CONST_BITS(QC_E_MAP2)) {
+        printf("rust shells: determinism/attention/quiet_cells: QC_E_MAP2 differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_const_QC_E_ZONE() != X4_RUST_CONST_BITS(QC_E_ZONE)) {
+        printf("rust shells: determinism/attention/quiet_cells: QC_E_ZONE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_const_QC_E_LOCK() != X4_RUST_CONST_BITS(QC_E_LOCK)) {
+        printf("rust shells: determinism/attention/quiet_cells: QC_E_LOCK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_const_RC_FS_ENTRY() != X4_RUST_CONST_BITS(RC_FS_ENTRY)) {
+        printf("rust shells: determinism/attention/quiet_cells: RC_FS_ENTRY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_layout_qc_cache_t(0u) != (uint64_t)(sizeof(qc_cache_t))) {
+        printf("rust shells: determinism/attention/quiet_cells: qc_cache_t: sizeof(qc_cache_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_layout_qc_cache_t(1u) != (uint64_t)(offsetof(qc_cache_t, epoch))) {
+        printf("rust shells: determinism/attention/quiet_cells: qc_cache_t: offsetof(qc_cache_t, epoch) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_layout_qc_cache_t(2u) != (uint64_t)(offsetof(qc_cache_t, gave_way))) {
+        printf("rust shells: determinism/attention/quiet_cells: qc_cache_t: offsetof(qc_cache_t, gave_way) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_layout_qc_cache_t(3u) != (uint64_t)(offsetof(qc_cache_t, begin))) {
+        printf("rust shells: determinism/attention/quiet_cells: qc_cache_t: offsetof(qc_cache_t, begin) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_layout_qc_cache_t(4u) != (uint64_t)(offsetof(qc_cache_t, end))) {
+        printf("rust shells: determinism/attention/quiet_cells: qc_cache_t: offsetof(qc_cache_t, end) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_layout_qc_cache_t(5u) != (uint64_t)(offsetof(qc_cache_t, usable))) {
+        printf("rust shells: determinism/attention/quiet_cells: qc_cache_t: offsetof(qc_cache_t, usable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_layout_qc_cache_t(6u) != (uint64_t)(offsetof(qc_cache_t, regions))) {
+        printf("rust shells: determinism/attention/quiet_cells: qc_cache_t: offsetof(qc_cache_t, regions) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_layout_qc_cache_t(7u) != (uint64_t)(offsetof(qc_cache_t, fields))) {
+        printf("rust shells: determinism/attention/quiet_cells: qc_cache_t: offsetof(qc_cache_t, fields) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_layout_qc_cache_t(8u) != (uint64_t)(offsetof(qc_cache_t, levels))) {
+        printf("rust shells: determinism/attention/quiet_cells: qc_cache_t: offsetof(qc_cache_t, levels) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_layout_qc_level_t(0u) != (uint64_t)(sizeof(qc_level_t))) {
+        printf("rust shells: determinism/attention/quiet_cells: qc_level_t: sizeof(qc_level_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_layout_qc_level_t(1u) != (uint64_t)(offsetof(qc_level_t, s))) {
+        printf("rust shells: determinism/attention/quiet_cells: qc_level_t: offsetof(qc_level_t, s) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_layout_qc_level_t(2u) != (uint64_t)(offsetof(qc_level_t, all))) {
+        printf("rust shells: determinism/attention/quiet_cells: qc_level_t: offsetof(qc_level_t, all) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_layout_qc_level_t(3u) != (uint64_t)(offsetof(qc_level_t, close))) {
+        printf("rust shells: determinism/attention/quiet_cells: qc_level_t: offsetof(qc_level_t, close) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_layout_qc_level_t(4u) != (uint64_t)(offsetof(qc_level_t, camera))) {
+        printf("rust shells: determinism/attention/quiet_cells: qc_level_t: offsetof(qc_level_t, camera) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_layout_qc_level_t(5u) != (uint64_t)(offsetof(qc_level_t, reach))) {
+        printf("rust shells: determinism/attention/quiet_cells: qc_level_t: offsetof(qc_level_t, reach) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_layout_qc_level_t(6u) != (uint64_t)(offsetof(qc_level_t, any))) {
+        printf("rust shells: determinism/attention/quiet_cells: qc_level_t: offsetof(qc_level_t, any) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_layout_qc_level_t(7u) != (uint64_t)(offsetof(qc_level_t, near_by))) {
+        printf("rust shells: determinism/attention/quiet_cells: qc_level_t: offsetof(qc_level_t, near_by) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_layout_qc_state_t(0u) != (uint64_t)(sizeof(qc_state_t))) {
+        printf("rust shells: determinism/attention/quiet_cells: qc_state_t: sizeof(qc_state_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_layout_qc_state_t(1u) != (uint64_t)(offsetof(qc_state_t, zone))) {
+        printf("rust shells: determinism/attention/quiet_cells: qc_state_t: offsetof(qc_state_t, zone) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_layout_qc_state_t(2u) != (uint64_t)(offsetof(qc_state_t, count))) {
+        printf("rust shells: determinism/attention/quiet_cells: qc_state_t: offsetof(qc_state_t, count) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_layout_qc_state_t(3u) != (uint64_t)(offsetof(qc_state_t, count2))) {
+        printf("rust shells: determinism/attention/quiet_cells: qc_state_t: offsetof(qc_state_t, count2) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_layout_qc_state_t(4u) != (uint64_t)(offsetof(qc_state_t, keys))) {
+        printf("rust shells: determinism/attention/quiet_cells: qc_state_t: offsetof(qc_state_t, keys) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4qc_layout_qc_state_t(5u) != (uint64_t)(offsetof(qc_state_t, key))) {
+        printf("rust shells: determinism/attention/quiet_cells: qc_state_t: offsetof(qc_state_t, key) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mnear_const_RC_MINING_NEAR_SQ() != X4_RUST_CONST_BITS(RC_MINING_NEAR_SQ)) {
+        printf("rust shells: determinism/attention/mining_near: RC_MINING_NEAR_SQ differs from C's\n");
         abort();
     }
     ++checked;
