@@ -1712,6 +1712,131 @@ X4_API int x4pjoin_c_scan_store_name(const char *name, unsigned *k) {
     return sscanf(name, "store%u=", k);
 }
 
+/* ---- determinism/physics/body ---- */
+
+X4_API int x4body_c_sample_read_address(unsigned char *at, unsigned char **value);
+X4_API int x4body_c_sample_read_address(unsigned char *at, unsigned char **value) {
+    (void)at;
+    (void)value;
+    return sample_read(at, value, 8);
+}
+X4_API int x4body_c_sample_read_u64(unsigned char *at, uint64_t *value);
+X4_API int x4body_c_sample_read_u64(unsigned char *at, uint64_t *value) {
+    (void)at;
+    (void)value;
+    return sample_read(at, value, 8);
+}
+X4_API int x4body_c_sample_read_u32(unsigned char *at, uint32_t *value);
+X4_API int x4body_c_sample_read_u32(unsigned char *at, uint32_t *value) {
+    (void)at;
+    (void)value;
+    return sample_read(at, value, 4);
+}
+X4_API int x4body_c_sample_read_bytes2(unsigned char *at, uint8_t (*bytes)[2]);
+X4_API int x4body_c_sample_read_bytes2(unsigned char *at, uint8_t (*bytes)[2]) {
+    (void)at;
+    (void)bytes;
+    return sample_read(at, bytes, 2);
+}
+X4_API int x4body_c_sample_read_words8(unsigned char *at, uint32_t (*words)[8]);
+X4_API int x4body_c_sample_read_words8(unsigned char *at, uint32_t (*words)[8]) {
+    (void)at;
+    (void)words;
+    return sample_read(at, words, 32);
+}
+X4_API int x4body_c_sample_read_words32(unsigned char *at, uint32_t (*words)[32]);
+X4_API int x4body_c_sample_read_words32(unsigned char *at, uint32_t (*words)[32]) {
+    (void)at;
+    (void)words;
+    return sample_read(at, words, 128);
+}
+X4_API int x4body_c_stats_active(void);
+X4_API int x4body_c_stats_active(void) {
+    return stats.active != 0;
+}
+X4_API unsigned x4body_c_ui_thread(void);
+X4_API unsigned x4body_c_ui_thread(void) {
+    return ui_thread;
+}
+X4_API int x4body_c_actor_number_is_ship_c(double actor);
+X4_API int x4body_c_actor_number_is_ship_c(double actor) {
+    (void)actor;
+    return actor_number_is_ship(actor);
+}
+X4_API unsigned char *x4body_c_actor_component(unsigned slot);
+X4_API unsigned char *x4body_c_actor_component(unsigned slot) {
+    (void)slot;
+    return actor_components[slot];
+}
+X4_API uint64_t x4body_c_actor_id(unsigned slot);
+X4_API uint64_t x4body_c_actor_id(unsigned slot) {
+    (void)slot;
+    return actor_ids[slot];
+}
+
+/* ---- presentation/ui/speech_clock ---- */
+
+X4_API uint64_t x4sclock_c_completed(void);
+X4_API uint64_t x4sclock_c_completed(void) {
+    return stats.completed;
+}
+X4_API int x4sclock_c_accept_ui_c(void);
+X4_API int x4sclock_c_accept_ui_c(void) {
+    return accept_ui();
+}
+
+/* ---- determinism/scripts/hazard_check ---- */
+
+X4_API int x4hzc_c_stats_active(void);
+X4_API int x4hzc_c_stats_active(void) {
+    return stats.active;
+}
+X4_API uint64_t x4hzc_c_stats_issued(void);
+X4_API uint64_t x4hzc_c_stats_issued(void) {
+    return stats.issued;
+}
+X4_API int x4hzc_c_boot_mode(void);
+X4_API int x4hzc_c_boot_mode(void) {
+    return boot_mode;
+}
+X4_API int x4hzc_c_boot_phase(void);
+X4_API int x4hzc_c_boot_phase(void) {
+    return boot_phase;
+}
+X4_API uint32_t x4hzc_c_ui_thread(void);
+X4_API uint32_t x4hzc_c_ui_thread(void) {
+    return ui_thread;
+}
+X4_API int x4hzc_c_accept_ui(void);
+X4_API int x4hzc_c_accept_ui(void) {
+    return accept_ui();
+}
+X4_API unsigned x4hzc_c_gate_tick_hz(void);
+X4_API unsigned x4hzc_c_gate_tick_hz(void) {
+    return gate_tick_hz;
+}
+X4_API uint64_t x4hzc_c_lockstep_mix(uint64_t x);
+X4_API uint64_t x4hzc_c_lockstep_mix(uint64_t x) {
+    (void)x;
+    return lockstep_mix(x);
+}
+X4_API int x4hzc_c_pt_installed(void);
+X4_API int x4hzc_c_pt_installed(void) {
+    return pt_installed;
+}
+X4_API int x4hzc_c_pt_hazard_install(void);
+X4_API int x4hzc_c_pt_hazard_install(void) {
+    return (pt_hazard_after = hzc_after, pt_hazard_before = hzc_before, 1);
+}
+X4_API int x4hzc_c_pt_hazard_lost(void);
+X4_API int x4hzc_c_pt_hazard_lost(void) {
+    return (!pt_installed || pt_hazard_before != hzc_before || pt_hazard_after != hzc_after);
+}
+X4_API int x4hzc_c_pt_hazard_remove(void);
+X4_API int x4hzc_c_pt_hazard_remove(void) {
+    return (pt_hazard_before = NULL, pt_hazard_after = NULL, 1);
+}
+
 /* ---- the view points pilot, while its C module is selected: never called ---- */
 
 #ifndef X4MP_RUST_VIEW_POINTS

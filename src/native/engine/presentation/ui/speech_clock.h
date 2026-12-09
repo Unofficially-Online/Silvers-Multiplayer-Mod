@@ -5,6 +5,7 @@
  * Limits: forward only; a clock already past the value refuses. A joiner takes the saver's clock instead.
  * History: docs/native/history/speech_clock.md */
 
+#ifndef X4MP_RUST_SPEECH_CLOCK /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in core/gate.c unless named;
  * the Lua surface is presentation/ui/lua/speech_clock_lua.h).
  *   sclock_arm()                  gate.speech_clock: at arming (UI thread), before the first tick
@@ -16,20 +17,7 @@
 /* Switches (session defaults: tools/dev/native_gate_defaults.lua).
  *   native_gate_speech_clock   default on. Nothing is restored at the stop: the clock only runs on. */
 
-/* ---- X4's clock and its four access sites ---- */
-
-#define SCLOCK_CLOCK 0x6b60e48u
-#define SCLOCK_LOCK 0x6b60e10u
-#define SCLOCK_VALUE 65536.0
-#define SCLOCK_STOP 196u /* docs/LOCKSTEP-REGISTRY.txt */
-#define SCLOCK_SITES 4u
-// clang-format off: tools/dev/x4_build_table.py reads the numbers near these bytes by line
-#ifndef SCLOCK_OWN_PLATFORM
-static const uint32_t sclock_site[SCLOCK_SITES]={0x561392u,0x5640d4u,0xfa3352u,0xfa335eu};
-/* movsd xmm6,[rip+d] (reads) and movsd xmm0,[rip+d] / movsd [rip+d],xmm0 (the update), d naming SCLOCK_CLOCK. */
-static const unsigned char sclock_code[SCLOCK_SITES][4]={{0xf2,0x0f,0x10,0x35},{0xf2,0x0f,0x10,0x35},{0xf2,0x0f,0x10,0x05},{0xf2,0x0f,0x11,0x05}};
-#endif
-// clang-format on
+#include "presentation/ui/speech_clock/types.h"
 
 /* ---- State (UI thread at arming; main thread afterwards; a joiner's admission) ---- */
 
@@ -153,3 +141,6 @@ static int sclock_status(char *out, size_t capacity) {
     status_i64(&row, "failures", sclock_failures);
     return status_end(&row);
 }
+#else
+#include "presentation/ui/speech_clock/rust.h"
+#endif

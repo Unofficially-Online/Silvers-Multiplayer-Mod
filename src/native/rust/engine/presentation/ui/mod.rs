@@ -6,3 +6,4 @@ pub mod menus;
 pub mod replay;
 
 // Modules (one line each, sorted).
+pub mod speech_clock;

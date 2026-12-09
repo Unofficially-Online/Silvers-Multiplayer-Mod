@@ -6,6 +6,7 @@
  * Limits: raw motion words are not a portable digest; interpret only fields whose meaning is known.
  * History: docs/native/history/body.md */
 
+#ifndef X4MP_RUST_BODY /* the C module; Rust: src/native/rust/engine */
 /* Entry points.
  *   body_state(object, which, out)   Lua gate.body, UI thread: the BODY rows
  * The Lua methods are in determinism/physics/lua/body_lua.h. */
@@ -73,3 +74,6 @@ static int body_state(unsigned char *object, unsigned which, char out[1024]) {
     }
     return 1;
 }
+#else
+#include "determinism/physics/body/rust.h"
+#endif

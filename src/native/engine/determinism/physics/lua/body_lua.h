@@ -3,6 +3,7 @@
  * core/gate.c includes this file at the place these functions had in the unit.
  * History: docs/native/history/body.md */
 
+#ifndef X4MP_RUST_BODY /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Rows ---- */
 
 static int lua_body(lua_State *L) {
@@ -24,3 +25,9 @@ static int lua_body(lua_State *L) {
     p_lua_pushlstring(L, out, strlen(out));
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/physics/body/rust_check.h"
+#endif
+#else
+#include "determinism/physics/body/rust_lua.h"
+#endif

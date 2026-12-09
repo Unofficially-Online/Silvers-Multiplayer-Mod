@@ -308,6 +308,23 @@ int64_t x4pjoin_const_VPS_SINGLETON(void);
 uint64_t x4pjoin_layout_pjoin_slot_rx(uint32_t index);
 uint64_t x4pjoin_layout_pstk_staged(uint32_t index);
 uint64_t x4pjoin_layout_pilot_staged(uint32_t index);
+int64_t x4sclock_const_SCLOCK_CLOCK(void);
+int64_t x4sclock_const_SCLOCK_LOCK(void);
+int64_t x4sclock_const_SCLOCK_VALUE(void);
+int64_t x4sclock_const_SCLOCK_SITES(void);
+int64_t x4hzc_const_HZC_BLOCK(void);
+int64_t x4hzc_const_HZC_BLOCK_SIZE(void);
+int64_t x4hzc_const_HZC_INIT(void);
+int64_t x4hzc_const_HZC_INIT_SIZE(void);
+int64_t x4hzc_const_HZC_CLOCK(void);
+int64_t x4hzc_const_HZC_CLOCK_SIZE(void);
+int64_t x4hzc_const_HZC_POST_MOVS(void);
+int64_t x4hzc_const_HZC_CLICK_CALL(void);
+int64_t x4hzc_const_HZC_DUE(void);
+int64_t x4hzc_const_HZC_CLICK_DUE(void);
+int64_t x4hzc_const_HZC_INTERVAL(void);
+int64_t x4hzc_const_HZC_HOLD(void);
+int64_t x4hzc_const_HZC_INDEXES(void);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
     if (x4reg_const_ACTOR_FIXTURE_COUNT() != X4_RUST_CONST_BITS(ACTOR_FIXTURE_COUNT)) {
@@ -3432,6 +3449,91 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4pjoin_layout_pilot_staged(3u) != (uint64_t)(offsetof(pilot_staged, bytes))) {
         printf("rust shells: players/slots/pilot_join: pilot_staged: offsetof(pilot_staged, bytes) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4sclock_const_SCLOCK_CLOCK() != X4_RUST_CONST_BITS(SCLOCK_CLOCK)) {
+        printf("rust shells: presentation/ui/speech_clock: SCLOCK_CLOCK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4sclock_const_SCLOCK_LOCK() != X4_RUST_CONST_BITS(SCLOCK_LOCK)) {
+        printf("rust shells: presentation/ui/speech_clock: SCLOCK_LOCK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4sclock_const_SCLOCK_VALUE() != X4_RUST_CONST_BITS(SCLOCK_VALUE)) {
+        printf("rust shells: presentation/ui/speech_clock: SCLOCK_VALUE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4sclock_const_SCLOCK_SITES() != X4_RUST_CONST_BITS(SCLOCK_SITES)) {
+        printf("rust shells: presentation/ui/speech_clock: SCLOCK_SITES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hzc_const_HZC_BLOCK() != X4_RUST_CONST_BITS(HZC_BLOCK)) {
+        printf("rust shells: determinism/scripts/hazard_check: HZC_BLOCK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hzc_const_HZC_BLOCK_SIZE() != X4_RUST_CONST_BITS(HZC_BLOCK_SIZE)) {
+        printf("rust shells: determinism/scripts/hazard_check: HZC_BLOCK_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hzc_const_HZC_INIT() != X4_RUST_CONST_BITS(HZC_INIT)) {
+        printf("rust shells: determinism/scripts/hazard_check: HZC_INIT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hzc_const_HZC_INIT_SIZE() != X4_RUST_CONST_BITS(HZC_INIT_SIZE)) {
+        printf("rust shells: determinism/scripts/hazard_check: HZC_INIT_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hzc_const_HZC_CLOCK() != X4_RUST_CONST_BITS(HZC_CLOCK)) {
+        printf("rust shells: determinism/scripts/hazard_check: HZC_CLOCK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hzc_const_HZC_CLOCK_SIZE() != X4_RUST_CONST_BITS(HZC_CLOCK_SIZE)) {
+        printf("rust shells: determinism/scripts/hazard_check: HZC_CLOCK_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hzc_const_HZC_POST_MOVS() != X4_RUST_CONST_BITS(HZC_POST_MOVS)) {
+        printf("rust shells: determinism/scripts/hazard_check: HZC_POST_MOVS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hzc_const_HZC_CLICK_CALL() != X4_RUST_CONST_BITS(HZC_CLICK_CALL)) {
+        printf("rust shells: determinism/scripts/hazard_check: HZC_CLICK_CALL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hzc_const_HZC_DUE() != X4_RUST_CONST_BITS(HZC_DUE)) {
+        printf("rust shells: determinism/scripts/hazard_check: HZC_DUE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hzc_const_HZC_CLICK_DUE() != X4_RUST_CONST_BITS(HZC_CLICK_DUE)) {
+        printf("rust shells: determinism/scripts/hazard_check: HZC_CLICK_DUE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hzc_const_HZC_INTERVAL() != X4_RUST_CONST_BITS(HZC_INTERVAL)) {
+        printf("rust shells: determinism/scripts/hazard_check: HZC_INTERVAL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hzc_const_HZC_HOLD() != X4_RUST_CONST_BITS(HZC_HOLD)) {
+        printf("rust shells: determinism/scripts/hazard_check: HZC_HOLD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hzc_const_HZC_INDEXES() != X4_RUST_CONST_BITS(HZC_INDEXES)) {
+        printf("rust shells: determinism/scripts/hazard_check: HZC_INDEXES differs from C's\n");
         abort();
     }
     ++checked;

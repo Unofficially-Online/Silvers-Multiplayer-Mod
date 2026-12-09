@@ -3,6 +3,7 @@
  * player timer.
  * Module: determinism/scripts/hazard_check.h. */
 
+#ifndef X4MP_RUST_HAZARD_CHECK /* the C Lua methods; Rust: rust_lua.h */
 static int lua_hazard_check(lua_State *L) {
     p_lua_pushnumber(L, hzc_arm());
     return 1;
@@ -19,3 +20,9 @@ static int lua_hazard_check_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/scripts/hazard_check/rust_check.h"
+#endif
+#else
+#include "determinism/scripts/hazard_check/rust_lua.h"
+#endif

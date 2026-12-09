@@ -26,6 +26,6 @@
     "pointer_casts_outside_x4": 14408,
     "read_local_outside_x4": 3499,
     "image_pointers_outside_x4": 10814,
-    "loose_globals": 14134
+    "loose_globals": 14133
   }
 }
