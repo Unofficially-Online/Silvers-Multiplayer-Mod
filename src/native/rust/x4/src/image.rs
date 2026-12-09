@@ -130,18 +130,38 @@ pub fn rva900_of(address: Address) -> usize {
 /// RVA (plain reads of the image, no guard and no patch-aware view; a fault there faults as C's).
 #[inline]
 pub fn text_is(rva900: u32, text: &CStr) -> bool {
-    bytes_are(address(rva900), text.to_bytes_with_nul())
+    holds_bytes(address(rva900), text.to_bytes_with_nul())
 }
 
 /// C's `!memcmp(X4B(base, rva900), text, strlen(text) + 1)`: `text_is` in the image or a C test's stand-in at `base`.
 #[inline]
 pub fn text_is_in(base: Address, rva900: u32, text: &CStr) -> bool {
-    bytes_are(address_in(base, rva900), text.to_bytes_with_nul())
+    holds_bytes(address_in(base, rva900), text.to_bytes_with_nul())
+}
+
+/// C's `!memcmp(X4P(rva900), bytes, n)`: the running image holds `bytes` at a 9.00 RVA (plain reads, no guard; a
+/// fault there faults as C's).
+#[inline]
+pub fn bytes_are(rva900: u32, bytes: &[u8]) -> bool {
+    holds_bytes(address(rva900), bytes)
+}
+
+/// C's `!memcmp(X4B(base, rva900), bytes, n)`: the image or a C test's stand-in at `base` holds `bytes` there.
+#[inline]
+pub fn bytes_are_in(base: Address, rva900: u32, bytes: &[u8]) -> bool {
+    holds_bytes(address_in(base, rva900), bytes)
+}
+
+/// C's `memcpy(out, X4B(base, rva900), N)`: N bytes of the image or a C test's stand-in at `base` (plain reads).
+#[inline]
+pub fn bytes_in<const N: usize>(base: Address, rva900: u32) -> [u8; N] {
+    // SAFETY: as bytes_are: C's contract for its plain memcpy of the image.
+    unsafe { address_in(base, rva900).as_c().cast::<[u8; N]>().read_unaligned() }
 }
 
 /// Whether the bytes at `at` are `bytes` (C's memcmp answering 0; plain reads).
 #[inline]
-fn bytes_are(at: Address, bytes: &[u8]) -> bool {
+fn holds_bytes(at: Address, bytes: &[u8]) -> bool {
     // SAFETY: C's contract for its memcmp of the image: `at` is in the image (or a C test's stand-in mapped over the
     // RVA) with bytes.len() readable bytes there, which nobody writes; a fault there faults as C's memcmp.
     let image_bytes = unsafe { core::slice::from_raw_parts(at.as_c().cast_const(), bytes.len()) };

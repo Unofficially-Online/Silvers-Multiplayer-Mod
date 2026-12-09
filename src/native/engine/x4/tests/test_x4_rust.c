@@ -35,6 +35,12 @@ uintptr_t x4_test_occupied(uintptr_t entity);
 uint64_t x4_test_words(uint64_t *word);
 int x4_test_is_class_live(uintptr_t object, int class_id);
 int x4_test_text_is(uintptr_t base, uint32_t rva900, const char *text);
+int x4_test_is_class_fn(uintptr_t object, int live, int class_id);
+uint64_t x4_test_threads(uint64_t *record);
+int64_t x4_test_b3i_const_X4_TEST_S30(void);
+int64_t x4_test_b3i_const_X4_TEST_F64(void);
+int64_t x4_test_b3i_const_X4_TEST_F32(void);
+const x4_function *const (*x4_test_b3i_state_test_needs(void))[2];
 uint64_t x4_test_call_at(uintptr_t entry, uint64_t id, const char *first, const char *second, float x,
                          float y, double z);
 
@@ -948,6 +954,67 @@ static void test_rs_call_at(void) {
            "f64 on the stack) on 3 cases; NULL answers None PASS\n");
 }
 
+/* C's two IsClass forms that check the entry for NULL (determinism/attention/region_camera): both reads
+ * guarded (live 0, rc_is_class) or a plain entry load (live 1, policy.h); 1 or 0 the byte answer, 2 none. */
+static int test_rs_is_class_fn_c(void *object, int live, int class_id) {
+    void **vtable = NULL;
+    unsigned char (*is_class)(void *, int) = NULL;
+    if (!object || !read_local(object, &vtable, 8) || !vtable) {
+        return 2;
+    }
+    if (live) {
+        is_class = (unsigned char (*)(void *, int))vtable[X4_SLOT_COMPONENT_IS_CLASS];
+    } else if (!read_local((unsigned char *)vtable + 8u * X4_SLOT_COMPONENT_IS_CLASS, &is_class, 8)) {
+        return 2;
+    }
+    return is_class ? is_class(object, class_id) != 0 : 2;
+}
+
+static void test_rs_b3h(void) {
+    void *const vtable = test_rs_isa_vtable;
+    unsigned n = 0;
+    for (int entry = 0; entry < 2; entry++) {
+        test_rs_isa_vtable[X4_SLOT_COMPONENT_IS_CLASS] = entry ? (void *)test_rs_isa : NULL;
+        for (int shape = 0; shape < 3; shape++) {
+            void *const v = shape == 1 ? NULL : vtable;
+            memcpy(test_rs_isa_object, &v, sizeof(v));
+            void *const object = shape == 2 ? (void *)16 : (void *)test_rs_isa_object;
+            for (int live = 0; live < 2; live++) {
+                for (int class_id = 7; class_id <= 8; class_id++, n++) {
+                    assert(x4_test_is_class_fn((uintptr_t)object, live, class_id) ==
+                           test_rs_is_class_fn_c(object, live, class_id));
+                }
+            }
+        }
+    }
+    memcpy(test_rs_isa_object, &vtable, sizeof(vtable));
+    assert(x4_test_is_class_fn((uintptr_t)test_rs_isa_object, 1, 7) == 1);
+    uint64_t record[3] = {0, 0, 0};
+    assert(x4_test_threads(record) == 0x3ffu && record[0] == 41);
+    printf("rust core B3h: is_class_fn / is_class_fn_live answer as C's guarded and plain-entry forms on %u "
+           "cases; x4::thread starts, suspends, resumes, waits, signals and closes as Windows does PASS\n",
+           n);
+}
+
+/* Core B3i: a c_api constant whose Rust const carries the C name answers the value (FAQ S30); floats
+ * answer their bits; a needs list in c_api `state` is C's `const x4_function *const [N]` (view_points). */
+static void test_rs_b3i(void) {
+    assert(x4_test_b3i_const_X4_TEST_S30() == 0x5330);
+    const double f64 = 0.004;
+    const float f32 = -1.5f;
+    uint64_t f64_bits = 0;
+    uint32_t f32_bits = 0;
+    memcpy(&f64_bits, &f64, 8);
+    memcpy(&f32_bits, &f32, 4);
+    assert(x4_test_b3i_const_X4_TEST_F64() == (int64_t)f64_bits);
+    assert(x4_test_b3i_const_X4_TEST_F32() == (int64_t)f32_bits);
+    const x4_function *const *needs = *x4_test_b3i_state_test_needs();
+    assert(needs[0]->rva == 0x1000 && needs[0]->size == 8 && needs[1]->rva == 0x2000 && needs[1]->size == 16);
+    assert(x4_test_b3i_state_test_needs() == x4_test_b3i_state_test_needs());
+    printf("rust core B3i: a c_api constant named like its C constant answers its value; double and float "
+           "constants answer their bits; a needs list reads as C's const x4_function *const [2] PASS\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     test_rs_guard();
@@ -964,6 +1031,8 @@ int main(void) {
     test_rs_is_class_live();
     test_rs_text_is();
     test_rs_call_at();
+    test_rs_b3h();
+    test_rs_b3i();
     test_rs_bench();
     return 0;
 }

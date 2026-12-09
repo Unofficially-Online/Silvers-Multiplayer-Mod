@@ -205,6 +205,53 @@ unsafe impl SameLayout<*mut c_void> for Option<crate::generated::Component> {}
 // SAFETY: as above, element by element.
 unsafe impl<const N: usize> SameLayout<[*mut c_void; N]> for [Option<crate::generated::Component>; N] {}
 
+/// A c_api constant's value as the 64 bits C's start check compares: an integer by value (C's int64_t cast), a
+/// float by its bits (C's check copies the macro's double or float bits the same way), so 0.004 never equals 0.
+pub trait ConstBits: Copy {
+    /// The 64 bits C's check compares.
+    fn c_bits(self) -> i64;
+}
+
+/// Integers: C's `(int64_t)` cast of the value.
+macro_rules! const_bits_int {
+    ($($t:ty),*) => { $(
+        impl ConstBits for $t {
+            #[allow(clippy::cast_lossless, clippy::cast_possible_wrap)]
+            fn c_bits(self) -> i64 {
+                self as i64
+            }
+        }
+    )* };
+}
+const_bits_int!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize);
+
+impl ConstBits for f64 {
+    /// The double's 64 bits.
+    fn c_bits(self) -> i64 {
+        i64::from_ne_bytes(self.to_bits().to_ne_bytes())
+    }
+}
+
+impl ConstBits for f32 {
+    /// The float's 32 bits, zero-extended.
+    fn c_bits(self) -> i64 {
+        i64::from(self.to_bits())
+    }
+}
+
+/// The value c_api's `constants` getter answers (ConstBits).
+pub fn const_bits<T: ConstBits>(value: T) -> i64 {
+    value.c_bits()
+}
+
+// SAFETY: a needs list is its array of `&'static Function` (transparent) = C's `const x4_function *const [N]`; C's
+// type is const, so C only reads it through this pointer.
+unsafe impl<const N: usize> CField<crate::module::Needs<N>> for crate::module::Needs<N> {
+    fn c_pointer(&self) -> *mut crate::module::Needs<N> {
+        core::ptr::from_ref(self).cast_mut()
+    }
+}
+
 /// A state field C reads and writes as a `C` (the getter c_api's `state` section exports).
 ///
 /// # Safety
@@ -483,10 +530,17 @@ macro_rules! c_api {
             #[allow(unused_imports)]
             use super::*;
             $( $(
+                // One module per constant: the exported function is not named like the constant, so a Rust const
+                // that shares the C name is the value read here, not the function itself (FAQ S30).
                 #[doc = concat!("Rust's value of C's `", stringify!($constant), "`.")]
-                #[unsafe(export_name = concat!(stringify!($prefix), "_const_", stringify!($constant)))]
-                pub extern "C" fn $constant() -> i64 {
-                    ($constant_value) as i64
+                pub mod $constant {
+                    #[allow(unused_imports)]
+                    use super::super::*;
+                    #[doc = concat!("Rust's value of C's `", stringify!($constant), "`, as C's test program reads it.")]
+                    #[unsafe(export_name = concat!(stringify!($prefix), "_const_", stringify!($constant)))]
+                    pub extern "C" fn c_value() -> i64 {
+                        $crate::c::const_bits($constant_value)
+                    }
                 }
             )* )?
         }

@@ -4,6 +4,21 @@
  * start (core/tests/test_gate.c). */
 #ifndef X4_RUST_CHECKS_H
 #define X4_RUST_CHECKS_H
+/* A constant as the 64 bits Rust answers (x4::c::ConstBits): an integer by value, a double or float by its
+ * bits, so a float macro is compared exactly. */
+static inline int64_t x4_rust_const_int(int64_t v) { return v; }
+static inline int64_t x4_rust_const_f64(double v) {
+    uint64_t b;
+    __builtin_memcpy(&b, &v, 8);
+    return (int64_t)b;
+}
+static inline int64_t x4_rust_const_f32(float v) {
+    uint32_t b;
+    __builtin_memcpy(&b, &v, 4);
+    return (int64_t)b;
+}
+#define X4_RUST_CONST_BITS(v) _Generic((v), double: x4_rust_const_f64, float: x4_rust_const_f32, \
+                                    default: x4_rust_const_int)(v)
 int64_t x4reg_const_ACTOR_FIXTURE_COUNT(void);
 int64_t x4reg_const_ACTOR_DOCK_FIRST(void);
 int64_t x4reg_const_ACTOR_DOCK_LAST(void);
@@ -275,72 +290,72 @@ uint64_t x4aall_layout_actor_all_slot(uint32_t index);
 uint64_t x4aall_layout_actor_all_row_t(uint32_t index);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
-    if (x4reg_const_ACTOR_FIXTURE_COUNT() != (int64_t)(ACTOR_FIXTURE_COUNT)) {
+    if (x4reg_const_ACTOR_FIXTURE_COUNT() != X4_RUST_CONST_BITS(ACTOR_FIXTURE_COUNT)) {
         printf("rust shells: determinism/creation/registry: ACTOR_FIXTURE_COUNT differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4reg_const_ACTOR_DOCK_FIRST() != (int64_t)(ACTOR_DOCK_FIRST)) {
+    if (x4reg_const_ACTOR_DOCK_FIRST() != X4_RUST_CONST_BITS(ACTOR_DOCK_FIRST)) {
         printf("rust shells: determinism/creation/registry: ACTOR_DOCK_FIRST differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4reg_const_ACTOR_DOCK_LAST() != (int64_t)(ACTOR_DOCK_LAST)) {
+    if (x4reg_const_ACTOR_DOCK_LAST() != X4_RUST_CONST_BITS(ACTOR_DOCK_LAST)) {
         printf("rust shells: determinism/creation/registry: ACTOR_DOCK_LAST differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4reg_const_ACTOR_DYNAMIC_FIRST() != (int64_t)(ACTOR_DYNAMIC_FIRST)) {
+    if (x4reg_const_ACTOR_DYNAMIC_FIRST() != X4_RUST_CONST_BITS(ACTOR_DYNAMIC_FIRST)) {
         printf("rust shells: determinism/creation/registry: ACTOR_DYNAMIC_FIRST differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4reg_const_ACTOR_DYNAMIC_COUNT() != (int64_t)(ACTOR_DYNAMIC_COUNT)) {
+    if (x4reg_const_ACTOR_DYNAMIC_COUNT() != X4_RUST_CONST_BITS(ACTOR_DYNAMIC_COUNT)) {
         printf("rust shells: determinism/creation/registry: ACTOR_DYNAMIC_COUNT differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4reg_const_ACTOR_CAPACITY() != (int64_t)(ACTOR_CAPACITY)) {
+    if (x4reg_const_ACTOR_CAPACITY() != X4_RUST_CONST_BITS(ACTOR_CAPACITY)) {
         printf("rust shells: determinism/creation/registry: ACTOR_CAPACITY differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4reg_const_ACTOR_NONE() != (int64_t)(ACTOR_NONE)) {
+    if (x4reg_const_ACTOR_NONE() != X4_RUST_CONST_BITS(ACTOR_NONE)) {
         printf("rust shells: determinism/creation/registry: ACTOR_NONE differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4reg_const_ACTOR_FIXTURE_SHIP() != (int64_t)(ACTOR_FIXTURE_SHIP)) {
+    if (x4reg_const_ACTOR_FIXTURE_SHIP() != X4_RUST_CONST_BITS(ACTOR_FIXTURE_SHIP)) {
         printf("rust shells: determinism/creation/registry: ACTOR_FIXTURE_SHIP differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4reg_const_ACTOR_DOCK_ANCHOR() != (int64_t)(ACTOR_DOCK_ANCHOR)) {
+    if (x4reg_const_ACTOR_DOCK_ANCHOR() != X4_RUST_CONST_BITS(ACTOR_DOCK_ANCHOR)) {
         printf("rust shells: determinism/creation/registry: ACTOR_DOCK_ANCHOR differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4reg_const_ACTOR_DYNAMIC_SHIP() != (int64_t)(ACTOR_DYNAMIC_SHIP)) {
+    if (x4reg_const_ACTOR_DYNAMIC_SHIP() != X4_RUST_CONST_BITS(ACTOR_DYNAMIC_SHIP)) {
         printf("rust shells: determinism/creation/registry: ACTOR_DYNAMIC_SHIP differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4pfresh_const_PSTK_RING() != (int64_t)(PSTK_RING)) {
+    if (x4pfresh_const_PSTK_RING() != X4_RUST_CONST_BITS(PSTK_RING)) {
         printf("rust shells: players/input/pilot_fresh: PSTK_RING differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4pfresh_const_PSTK_BYTES_MAX() != (int64_t)(PSTK_BYTES_MAX)) {
+    if (x4pfresh_const_PSTK_BYTES_MAX() != X4_RUST_CONST_BITS(PSTK_BYTES_MAX)) {
         printf("rust shells: players/input/pilot_fresh: PSTK_BYTES_MAX differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4pfresh_const_PSTK_FLAG_CURSOR() != (int64_t)(PSTK_FLAG_CURSOR)) {
+    if (x4pfresh_const_PSTK_FLAG_CURSOR() != X4_RUST_CONST_BITS(PSTK_FLAG_CURSOR)) {
         printf("rust shells: players/input/pilot_fresh: PSTK_FLAG_CURSOR differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4pfresh_const_PNAT_INPUT() != (int64_t)(PNAT_INPUT)) {
+    if (x4pfresh_const_PNAT_INPUT() != X4_RUST_CONST_BITS(PNAT_INPUT)) {
         printf("rust shells: players/input/pilot_fresh: PNAT_INPUT differs from C's\n");
         abort();
     }
@@ -375,12 +390,12 @@ static unsigned x4_rust_shell_checks(void) {
         abort();
     }
     ++checked;
-    if (x4iorg_const_AI_WORD() != (int64_t)(AI_WORD)) {
+    if (x4iorg_const_AI_WORD() != X4_RUST_CONST_BITS(AI_WORD)) {
         printf("rust shells: determinism/scripts/interrupt_origin: AI_WORD differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4iorg_const_INTERRUPT_ENTRY() != (int64_t)(INTERRUPT_ENTRY)) {
+    if (x4iorg_const_INTERRUPT_ENTRY() != X4_RUST_CONST_BITS(INTERRUPT_ENTRY)) {
         printf("rust shells: determinism/scripts/interrupt_origin: INTERRUPT_ENTRY differs from C's\n");
         abort();
     }
@@ -420,162 +435,162 @@ static unsigned x4_rust_shell_checks(void) {
         abort();
     }
     ++checked;
-    if (x4fpred_const_PILOT_SLOTS() != (int64_t)(PILOT_SLOTS)) {
+    if (x4fpred_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
         printf("rust shells: players/on_foot/foot_predict: PILOT_SLOTS differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4fpred_const_PSTK_EVENTS_MAX() != (int64_t)(PSTK_EVENTS_MAX)) {
+    if (x4fpred_const_PSTK_EVENTS_MAX() != X4_RUST_CONST_BITS(PSTK_EVENTS_MAX)) {
         printf("rust shells: players/on_foot/foot_predict: PSTK_EVENTS_MAX differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4fpred_const_PSTK_ACTION() != (int64_t)(PSTK_ACTION)) {
+    if (x4fpred_const_PSTK_ACTION() != X4_RUST_CONST_BITS(PSTK_ACTION)) {
         printf("rust shells: players/on_foot/foot_predict: PSTK_ACTION differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4fpred_const_PSTK_STATE() != (int64_t)(PSTK_STATE)) {
+    if (x4fpred_const_PSTK_STATE() != X4_RUST_CONST_BITS(PSTK_STATE)) {
         printf("rust shells: players/on_foot/foot_predict: PSTK_STATE differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4fpred_const_PSTK_RANGE() != (int64_t)(PSTK_RANGE)) {
+    if (x4fpred_const_PSTK_RANGE() != X4_RUST_CONST_BITS(PSTK_RANGE)) {
         printf("rust shells: players/on_foot/foot_predict: PSTK_RANGE differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4fpred_const_PSTK_SPACE() != (int64_t)(PSTK_SPACE)) {
+    if (x4fpred_const_PSTK_SPACE() != X4_RUST_CONST_BITS(PSTK_SPACE)) {
         printf("rust shells: players/on_foot/foot_predict: PSTK_SPACE differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4fpred_const_RDISP_CHAIN_MAX() != (int64_t)(RDISP_CHAIN_MAX)) {
+    if (x4fpred_const_RDISP_CHAIN_MAX() != X4_RUST_CONST_BITS(RDISP_CHAIN_MAX)) {
         printf("rust shells: players/on_foot/foot_predict: RDISP_CHAIN_MAX differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4fpred_const_FPRED_OFF() != (int64_t)(FPRED_OFF)) {
+    if (x4fpred_const_FPRED_OFF() != X4_RUST_CONST_BITS(FPRED_OFF)) {
         printf("rust shells: players/on_foot/foot_predict: FPRED_OFF differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4fpred_const_FPRED_PRESENT() != (int64_t)(FPRED_PRESENT)) {
+    if (x4fpred_const_FPRED_PRESENT() != X4_RUST_CONST_BITS(FPRED_PRESENT)) {
         printf("rust shells: players/on_foot/foot_predict: FPRED_PRESENT differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4fpred_const_FPRED_OBSERVE() != (int64_t)(FPRED_OBSERVE)) {
+    if (x4fpred_const_FPRED_OBSERVE() != X4_RUST_CONST_BITS(FPRED_OBSERVE)) {
         printf("rust shells: players/on_foot/foot_predict: FPRED_OBSERVE differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4fpred_const_FPRED_RESET_ROOM() != (int64_t)(FPRED_RESET_ROOM)) {
+    if (x4fpred_const_FPRED_RESET_ROOM() != X4_RUST_CONST_BITS(FPRED_RESET_ROOM)) {
         printf("rust shells: players/on_foot/foot_predict: FPRED_RESET_ROOM differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4fpred_const_FPRED_RESET_GAP() != (int64_t)(FPRED_RESET_GAP)) {
+    if (x4fpred_const_FPRED_RESET_GAP() != X4_RUST_CONST_BITS(FPRED_RESET_GAP)) {
         printf("rust shells: players/on_foot/foot_predict: FPRED_RESET_GAP differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4fpred_const_FPRED_RESET_STEP() != (int64_t)(FPRED_RESET_STEP)) {
+    if (x4fpred_const_FPRED_RESET_STEP() != X4_RUST_CONST_BITS(FPRED_RESET_STEP)) {
         printf("rust shells: players/on_foot/foot_predict: FPRED_RESET_STEP differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4fpred_const_FPRED_RESET_WALK() != (int64_t)(FPRED_RESET_WALK)) {
+    if (x4fpred_const_FPRED_RESET_WALK() != X4_RUST_CONST_BITS(FPRED_RESET_WALK)) {
         printf("rust shells: players/on_foot/foot_predict: FPRED_RESET_WALK differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4fpred_const_FPRED_RESETS() != (int64_t)(FPRED_RESETS)) {
+    if (x4fpred_const_FPRED_RESETS() != X4_RUST_CONST_BITS(FPRED_RESETS)) {
         printf("rust shells: players/on_foot/foot_predict: FPRED_RESETS differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4fpred_const_FPRED_KEYS() != (int64_t)(FPRED_KEYS)) {
+    if (x4fpred_const_FPRED_KEYS() != X4_RUST_CONST_BITS(FPRED_KEYS)) {
         printf("rust shells: players/on_foot/foot_predict: FPRED_KEYS differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4fpred_const_FPRED_HORIZON_MAX() != (int64_t)(FPRED_HORIZON_MAX)) {
+    if (x4fpred_const_FPRED_HORIZON_MAX() != X4_RUST_CONST_BITS(FPRED_HORIZON_MAX)) {
         printf("rust shells: players/on_foot/foot_predict: FPRED_HORIZON_MAX differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4fpred_const_FPRED_HIST() != (int64_t)(FPRED_HIST)) {
+    if (x4fpred_const_FPRED_HIST() != X4_RUST_CONST_BITS(FPRED_HIST)) {
         printf("rust shells: players/on_foot/foot_predict: FPRED_HIST differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4fpred_const_FPRED_CHECKS() != (int64_t)(FPRED_CHECKS)) {
+    if (x4fpred_const_FPRED_CHECKS() != X4_RUST_CONST_BITS(FPRED_CHECKS)) {
         printf("rust shells: players/on_foot/foot_predict: FPRED_CHECKS differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4fpred_const_FPRED_LAGS() != (int64_t)(FPRED_LAGS)) {
+    if (x4fpred_const_FPRED_LAGS() != X4_RUST_CONST_BITS(FPRED_LAGS)) {
         printf("rust shells: players/on_foot/foot_predict: FPRED_LAGS differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4fpred_const_FPRED_RESP() != (int64_t)(FPRED_RESP)) {
+    if (x4fpred_const_FPRED_RESP() != X4_RUST_CONST_BITS(FPRED_RESP)) {
         printf("rust shells: players/on_foot/foot_predict: FPRED_RESP differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4fpred_const_FPRED_WALLS() != (int64_t)(FPRED_WALLS)) {
+    if (x4fpred_const_FPRED_WALLS() != X4_RUST_CONST_BITS(FPRED_WALLS)) {
         printf("rust shells: players/on_foot/foot_predict: FPRED_WALLS differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4fpred_const_FPRED_SEEN() != (int64_t)(FPRED_SEEN)) {
+    if (x4fpred_const_FPRED_SEEN() != X4_RUST_CONST_BITS(FPRED_SEEN)) {
         printf("rust shells: players/on_foot/foot_predict: FPRED_SEEN differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4fpred_const_FPRED_PEND() != (int64_t)(FPRED_PEND)) {
+    if (x4fpred_const_FPRED_PEND() != X4_RUST_CONST_BITS(FPRED_PEND)) {
         printf("rust shells: players/on_foot/foot_predict: FPRED_PEND differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4fpred_const_FPRED_ROWS() != (int64_t)(FPRED_ROWS)) {
+    if (x4fpred_const_FPRED_ROWS() != X4_RUST_CONST_BITS(FPRED_ROWS)) {
         printf("rust shells: players/on_foot/foot_predict: FPRED_ROWS differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4fpred_const_FPRED_FEATURES() != (int64_t)(FPRED_FEATURES)) {
+    if (x4fpred_const_FPRED_FEATURES() != X4_RUST_CONST_BITS(FPRED_FEATURES)) {
         printf("rust shells: players/on_foot/foot_predict: FPRED_FEATURES differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4fpred_const_FPRED_GUARD_TICKS() != (int64_t)(FPRED_GUARD_TICKS)) {
+    if (x4fpred_const_FPRED_GUARD_TICKS() != X4_RUST_CONST_BITS(FPRED_GUARD_TICKS)) {
         printf("rust shells: players/on_foot/foot_predict: FPRED_GUARD_TICKS differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4fpred_const_FPRED_STUCK_TICKS() != (int64_t)(FPRED_STUCK_TICKS)) {
+    if (x4fpred_const_FPRED_STUCK_TICKS() != X4_RUST_CONST_BITS(FPRED_STUCK_TICKS)) {
         printf("rust shells: players/on_foot/foot_predict: FPRED_STUCK_TICKS differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4fpred_const_FPRED_COMMIT() != (int64_t)(FPRED_COMMIT)) {
+    if (x4fpred_const_FPRED_COMMIT() != X4_RUST_CONST_BITS(FPRED_COMMIT)) {
         printf("rust shells: players/on_foot/foot_predict: FPRED_COMMIT differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4fpred_const_FPRED_STEADY() != (int64_t)(FPRED_STEADY)) {
+    if (x4fpred_const_FPRED_STEADY() != X4_RUST_CONST_BITS(FPRED_STEADY)) {
         printf("rust shells: players/on_foot/foot_predict: FPRED_STEADY differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4fpred_const_FPRED_LAT_TICKS() != (int64_t)(FPRED_LAT_TICKS)) {
+    if (x4fpred_const_FPRED_LAT_TICKS() != X4_RUST_CONST_BITS(FPRED_LAT_TICKS)) {
         printf("rust shells: players/on_foot/foot_predict: FPRED_LAT_TICKS differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4fpred_const_FPRED_RAW_MIN() != (int64_t)(FPRED_RAW_MIN)) {
+    if (x4fpred_const_FPRED_RAW_MIN() != X4_RUST_CONST_BITS(FPRED_RAW_MIN)) {
         printf("rust shells: players/on_foot/foot_predict: FPRED_RAW_MIN differs from C's\n");
         abort();
     }
@@ -1340,37 +1355,37 @@ static unsigned x4_rust_shell_checks(void) {
         abort();
     }
     ++checked;
-    if (x4wnav_const_WORLD_NAV_BANK_BYTES() != (int64_t)(WORLD_NAV_BANK_BYTES)) {
+    if (x4wnav_const_WORLD_NAV_BANK_BYTES() != X4_RUST_CONST_BITS(WORLD_NAV_BANK_BYTES)) {
         printf("rust shells: session/world_nav: WORLD_NAV_BANK_BYTES differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4wnav_const_WORLD_NAV_RAW_BYTES() != (int64_t)(WORLD_NAV_RAW_BYTES)) {
+    if (x4wnav_const_WORLD_NAV_RAW_BYTES() != X4_RUST_CONST_BITS(WORLD_NAV_RAW_BYTES)) {
         printf("rust shells: session/world_nav: WORLD_NAV_RAW_BYTES differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4wnav_const_WORLD_NAV_TIMING_BYTES() != (int64_t)(WORLD_NAV_TIMING_BYTES)) {
+    if (x4wnav_const_WORLD_NAV_TIMING_BYTES() != X4_RUST_CONST_BITS(WORLD_NAV_TIMING_BYTES)) {
         printf("rust shells: session/world_nav: WORLD_NAV_TIMING_BYTES differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4wnav_const_WORLD_NAV_MOTION_BYTES() != (int64_t)(WORLD_NAV_MOTION_BYTES)) {
+    if (x4wnav_const_WORLD_NAV_MOTION_BYTES() != X4_RUST_CONST_BITS(WORLD_NAV_MOTION_BYTES)) {
         printf("rust shells: session/world_nav: WORLD_NAV_MOTION_BYTES differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4wnav_const_WORLD_NAV_NULL() != (int64_t)(WORLD_NAV_NULL)) {
+    if (x4wnav_const_WORLD_NAV_NULL() != X4_RUST_CONST_BITS(WORLD_NAV_NULL)) {
         printf("rust shells: session/world_nav: WORLD_NAV_NULL differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4wnav_const_WORLD_NAV_SAVED() != (int64_t)(WORLD_NAV_SAVED)) {
+    if (x4wnav_const_WORLD_NAV_SAVED() != X4_RUST_CONST_BITS(WORLD_NAV_SAVED)) {
         printf("rust shells: session/world_nav: WORLD_NAV_SAVED differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4wnav_const_WORLD_NAV_UNKNOWN() != (int64_t)(WORLD_NAV_UNKNOWN)) {
+    if (x4wnav_const_WORLD_NAV_UNKNOWN() != X4_RUST_CONST_BITS(WORLD_NAV_UNKNOWN)) {
         printf("rust shells: session/world_nav: WORLD_NAV_UNKNOWN differs from C's\n");
         abort();
     }
@@ -1495,262 +1510,262 @@ static unsigned x4_rust_shell_checks(void) {
         abort();
     }
     ++checked;
-    if (x4hitc_const_INPUT_MUX_TAG() != (int64_t)(INPUT_MUX_TAG)) {
+    if (x4hitc_const_INPUT_MUX_TAG() != X4_RUST_CONST_BITS(INPUT_MUX_TAG)) {
         printf("rust shells: determinism/physics/hit_claims: INPUT_MUX_TAG differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_INPUT_MUX_VERSION() != (int64_t)(INPUT_MUX_VERSION)) {
+    if (x4hitc_const_INPUT_MUX_VERSION() != X4_RUST_CONST_BITS(INPUT_MUX_VERSION)) {
         printf("rust shells: determinism/physics/hit_claims: INPUT_MUX_VERSION differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_INPUT_MUX_MAX() != (int64_t)(INPUT_MUX_MAX)) {
+    if (x4hitc_const_INPUT_MUX_MAX() != X4_RUST_CONST_BITS(INPUT_MUX_MAX)) {
         printf("rust shells: determinism/physics/hit_claims: INPUT_MUX_MAX differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_INPUT_KIND_PILOT() != (int64_t)(INPUT_KIND_PILOT)) {
+    if (x4hitc_const_INPUT_KIND_PILOT() != X4_RUST_CONST_BITS(INPUT_KIND_PILOT)) {
         printf("rust shells: determinism/physics/hit_claims: INPUT_KIND_PILOT differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_INPUT_KIND_CHAT() != (int64_t)(INPUT_KIND_CHAT)) {
+    if (x4hitc_const_INPUT_KIND_CHAT() != X4_RUST_CONST_BITS(INPUT_KIND_CHAT)) {
         printf("rust shells: determinism/physics/hit_claims: INPUT_KIND_CHAT differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_INPUT_CHAT_VERSION() != (int64_t)(INPUT_CHAT_VERSION)) {
+    if (x4hitc_const_INPUT_CHAT_VERSION() != X4_RUST_CONST_BITS(INPUT_CHAT_VERSION)) {
         printf("rust shells: determinism/physics/hit_claims: INPUT_CHAT_VERSION differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_INPUT_KIND_HITS() != (int64_t)(INPUT_KIND_HITS)) {
+    if (x4hitc_const_INPUT_KIND_HITS() != X4_RUST_CONST_BITS(INPUT_KIND_HITS)) {
         printf("rust shells: determinism/physics/hit_claims: INPUT_KIND_HITS differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_INPUT_KIND_JOIN() != (int64_t)(INPUT_KIND_JOIN)) {
+    if (x4hitc_const_INPUT_KIND_JOIN() != X4_RUST_CONST_BITS(INPUT_KIND_JOIN)) {
         printf("rust shells: determinism/physics/hit_claims: INPUT_KIND_JOIN differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_INPUT_JOIN_VERSION() != (int64_t)(INPUT_JOIN_VERSION)) {
+    if (x4hitc_const_INPUT_JOIN_VERSION() != X4_RUST_CONST_BITS(INPUT_JOIN_VERSION)) {
         printf("rust shells: determinism/physics/hit_claims: INPUT_JOIN_VERSION differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_INPUT_KIND_SAVE() != (int64_t)(INPUT_KIND_SAVE)) {
+    if (x4hitc_const_INPUT_KIND_SAVE() != X4_RUST_CONST_BITS(INPUT_KIND_SAVE)) {
         printf("rust shells: determinism/physics/hit_claims: INPUT_KIND_SAVE differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_INPUT_SAVE_VERSION() != (int64_t)(INPUT_SAVE_VERSION)) {
+    if (x4hitc_const_INPUT_SAVE_VERSION() != X4_RUST_CONST_BITS(INPUT_SAVE_VERSION)) {
         printf("rust shells: determinism/physics/hit_claims: INPUT_SAVE_VERSION differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_INPUT_SAVE_BYTES() != (int64_t)(INPUT_SAVE_BYTES)) {
+    if (x4hitc_const_INPUT_SAVE_BYTES() != X4_RUST_CONST_BITS(INPUT_SAVE_BYTES)) {
         printf("rust shells: determinism/physics/hit_claims: INPUT_SAVE_BYTES differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_INPUT_KIND_NAVMESH() != (int64_t)(INPUT_KIND_NAVMESH)) {
+    if (x4hitc_const_INPUT_KIND_NAVMESH() != X4_RUST_CONST_BITS(INPUT_KIND_NAVMESH)) {
         printf("rust shells: determinism/physics/hit_claims: INPUT_KIND_NAVMESH differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_INPUT_NAVMESH_BYTES() != (int64_t)(INPUT_NAVMESH_BYTES)) {
+    if (x4hitc_const_INPUT_NAVMESH_BYTES() != X4_RUST_CONST_BITS(INPUT_NAVMESH_BYTES)) {
         printf("rust shells: determinism/physics/hit_claims: INPUT_NAVMESH_BYTES differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_INPUT_KIND_OCTREE() != (int64_t)(INPUT_KIND_OCTREE)) {
+    if (x4hitc_const_INPUT_KIND_OCTREE() != X4_RUST_CONST_BITS(INPUT_KIND_OCTREE)) {
         printf("rust shells: determinism/physics/hit_claims: INPUT_KIND_OCTREE differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_INPUT_OCTREE_BYTES() != (int64_t)(INPUT_OCTREE_BYTES)) {
+    if (x4hitc_const_INPUT_OCTREE_BYTES() != X4_RUST_CONST_BITS(INPUT_OCTREE_BYTES)) {
         printf("rust shells: determinism/physics/hit_claims: INPUT_OCTREE_BYTES differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_INPUT_KIND_ORDERS() != (int64_t)(INPUT_KIND_ORDERS)) {
+    if (x4hitc_const_INPUT_KIND_ORDERS() != X4_RUST_CONST_BITS(INPUT_KIND_ORDERS)) {
         printf("rust shells: determinism/physics/hit_claims: INPUT_KIND_ORDERS differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_INPUT_KIND_STOCK() != (int64_t)(INPUT_KIND_STOCK)) {
+    if (x4hitc_const_INPUT_KIND_STOCK() != X4_RUST_CONST_BITS(INPUT_KIND_STOCK)) {
         printf("rust shells: determinism/physics/hit_claims: INPUT_KIND_STOCK differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_INPUT_STOCK_VERSION() != (int64_t)(INPUT_STOCK_VERSION)) {
+    if (x4hitc_const_INPUT_STOCK_VERSION() != X4_RUST_CONST_BITS(INPUT_STOCK_VERSION)) {
         printf("rust shells: determinism/physics/hit_claims: INPUT_STOCK_VERSION differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_INPUT_KIND_UI() != (int64_t)(INPUT_KIND_UI)) {
+    if (x4hitc_const_INPUT_KIND_UI() != X4_RUST_CONST_BITS(INPUT_KIND_UI)) {
         printf("rust shells: determinism/physics/hit_claims: INPUT_KIND_UI differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_INPUT_UI_VERSION() != (int64_t)(INPUT_UI_VERSION)) {
+    if (x4hitc_const_INPUT_UI_VERSION() != X4_RUST_CONST_BITS(INPUT_UI_VERSION)) {
         printf("rust shells: determinism/physics/hit_claims: INPUT_UI_VERSION differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_INPUT_KIND_FFI() != (int64_t)(INPUT_KIND_FFI)) {
+    if (x4hitc_const_INPUT_KIND_FFI() != X4_RUST_CONST_BITS(INPUT_KIND_FFI)) {
         printf("rust shells: determinism/physics/hit_claims: INPUT_KIND_FFI differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_INPUT_FFI_VERSION() != (int64_t)(INPUT_FFI_VERSION)) {
+    if (x4hitc_const_INPUT_FFI_VERSION() != X4_RUST_CONST_BITS(INPUT_FFI_VERSION)) {
         printf("rust shells: determinism/physics/hit_claims: INPUT_FFI_VERSION differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_INPUT_KIND_HYBRID() != (int64_t)(INPUT_KIND_HYBRID)) {
+    if (x4hitc_const_INPUT_KIND_HYBRID() != X4_RUST_CONST_BITS(INPUT_KIND_HYBRID)) {
         printf("rust shells: determinism/physics/hit_claims: INPUT_KIND_HYBRID differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_INPUT_HYBRID_VERSION() != (int64_t)(INPUT_HYBRID_VERSION)) {
+    if (x4hitc_const_INPUT_HYBRID_VERSION() != X4_RUST_CONST_BITS(INPUT_HYBRID_VERSION)) {
         printf("rust shells: determinism/physics/hit_claims: INPUT_HYBRID_VERSION differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_INPUT_KIND_MAPVIEW() != (int64_t)(INPUT_KIND_MAPVIEW)) {
+    if (x4hitc_const_INPUT_KIND_MAPVIEW() != X4_RUST_CONST_BITS(INPUT_KIND_MAPVIEW)) {
         printf("rust shells: determinism/physics/hit_claims: INPUT_KIND_MAPVIEW differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_INPUT_MAPVIEW_VERSION() != (int64_t)(INPUT_MAPVIEW_VERSION)) {
+    if (x4hitc_const_INPUT_MAPVIEW_VERSION() != X4_RUST_CONST_BITS(INPUT_MAPVIEW_VERSION)) {
         printf("rust shells: determinism/physics/hit_claims: INPUT_MAPVIEW_VERSION differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_INPUT_MAPVIEW_OP() != (int64_t)(INPUT_MAPVIEW_OP)) {
+    if (x4hitc_const_INPUT_MAPVIEW_OP() != X4_RUST_CONST_BITS(INPUT_MAPVIEW_OP)) {
         printf("rust shells: determinism/physics/hit_claims: INPUT_MAPVIEW_OP differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_INPUT_MAPVIEW_MAX() != (int64_t)(INPUT_MAPVIEW_MAX)) {
+    if (x4hitc_const_INPUT_MAPVIEW_MAX() != X4_RUST_CONST_BITS(INPUT_MAPVIEW_MAX)) {
         printf("rust shells: determinism/physics/hit_claims: INPUT_MAPVIEW_MAX differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_PILOT_RECORD_BYTES() != (int64_t)(PILOT_RECORD_BYTES)) {
+    if (x4hitc_const_PILOT_RECORD_BYTES() != X4_RUST_CONST_BITS(PILOT_RECORD_BYTES)) {
         printf("rust shells: determinism/physics/hit_claims: PILOT_RECORD_BYTES differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_PILOT_RECORD_VERSION() != (int64_t)(PILOT_RECORD_VERSION)) {
+    if (x4hitc_const_PILOT_RECORD_VERSION() != X4_RUST_CONST_BITS(PILOT_RECORD_VERSION)) {
         printf("rust shells: determinism/physics/hit_claims: PILOT_RECORD_VERSION differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_HIT_CLAIM_BYTES() != (int64_t)(HIT_CLAIM_BYTES)) {
+    if (x4hitc_const_HIT_CLAIM_BYTES() != X4_RUST_CONST_BITS(HIT_CLAIM_BYTES)) {
         printf("rust shells: determinism/physics/hit_claims: HIT_CLAIM_BYTES differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_HIT_CLAIM_VERSION() != (int64_t)(HIT_CLAIM_VERSION)) {
+    if (x4hitc_const_HIT_CLAIM_VERSION() != X4_RUST_CONST_BITS(HIT_CLAIM_VERSION)) {
         printf("rust shells: determinism/physics/hit_claims: HIT_CLAIM_VERSION differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_HIT_CLAIMS_MAX() != (int64_t)(HIT_CLAIMS_MAX)) {
+    if (x4hitc_const_HIT_CLAIMS_MAX() != X4_RUST_CONST_BITS(HIT_CLAIMS_MAX)) {
         printf("rust shells: determinism/physics/hit_claims: HIT_CLAIMS_MAX differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_HIT_INCOMING() != (int64_t)(HIT_INCOMING)) {
+    if (x4hitc_const_HIT_INCOMING() != X4_RUST_CONST_BITS(HIT_INCOMING)) {
         printf("rust shells: determinism/physics/hit_claims: HIT_INCOMING differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_HIT_OUTGOING() != (int64_t)(HIT_OUTGOING)) {
+    if (x4hitc_const_HIT_OUTGOING() != X4_RUST_CONST_BITS(HIT_OUTGOING)) {
         printf("rust shells: determinism/physics/hit_claims: HIT_OUTGOING differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_HIT_WINDOW() != (int64_t)(HIT_WINDOW)) {
+    if (x4hitc_const_HIT_WINDOW() != X4_RUST_CONST_BITS(HIT_WINDOW)) {
         printf("rust shells: determinism/physics/hit_claims: HIT_WINDOW differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_HIT_RING() != (int64_t)(HIT_RING)) {
+    if (x4hitc_const_HIT_RING() != X4_RUST_CONST_BITS(HIT_RING)) {
         printf("rust shells: determinism/physics/hit_claims: HIT_RING differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_HIT_SLOTS() != (int64_t)(HIT_SLOTS)) {
+    if (x4hitc_const_HIT_SLOTS() != X4_RUST_CONST_BITS(HIT_SLOTS)) {
         printf("rust shells: determinism/physics/hit_claims: HIT_SLOTS differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_HIT_STAGED_MAX() != (int64_t)(HIT_STAGED_MAX)) {
+    if (x4hitc_const_HIT_STAGED_MAX() != X4_RUST_CONST_BITS(HIT_STAGED_MAX)) {
         printf("rust shells: determinism/physics/hit_claims: HIT_STAGED_MAX differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_HIT_CONSUMED_CAP() != (int64_t)(HIT_CONSUMED_CAP)) {
+    if (x4hitc_const_HIT_CONSUMED_CAP() != X4_RUST_CONST_BITS(HIT_CONSUMED_CAP)) {
         printf("rust shells: determinism/physics/hit_claims: HIT_CONSUMED_CAP differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_HIT_POINT_UNIT_MM() != (int64_t)(HIT_POINT_UNIT_MM)) {
+    if (x4hitc_const_HIT_POINT_UNIT_MM() != X4_RUST_CONST_BITS(HIT_POINT_UNIT_MM)) {
         printf("rust shells: determinism/physics/hit_claims: HIT_POINT_UNIT_MM differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_HIT_TOLERANCE_MM() != (int64_t)(HIT_TOLERANCE_MM)) {
+    if (x4hitc_const_HIT_TOLERANCE_MM() != X4_RUST_CONST_BITS(HIT_TOLERANCE_MM)) {
         printf("rust shells: determinism/physics/hit_claims: HIT_TOLERANCE_MM differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_HIT_POINT_MARGIN_MM() != (int64_t)(HIT_POINT_MARGIN_MM)) {
+    if (x4hitc_const_HIT_POINT_MARGIN_MM() != X4_RUST_CONST_BITS(HIT_POINT_MARGIN_MM)) {
         printf("rust shells: determinism/physics/hit_claims: HIT_POINT_MARGIN_MM differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_HIT_DEFER_TICKS() != (int64_t)(HIT_DEFER_TICKS)) {
+    if (x4hitc_const_HIT_DEFER_TICKS() != X4_RUST_CONST_BITS(HIT_DEFER_TICKS)) {
         printf("rust shells: determinism/physics/hit_claims: HIT_DEFER_TICKS differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_HIT_STAGED_DEFERRED() != (int64_t)(HIT_STAGED_DEFERRED)) {
+    if (x4hitc_const_HIT_STAGED_DEFERRED() != X4_RUST_CONST_BITS(HIT_STAGED_DEFERRED)) {
         printf("rust shells: determinism/physics/hit_claims: HIT_STAGED_DEFERRED differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_HIT_DOMAIN() != (int64_t)(HIT_DOMAIN)) {
+    if (x4hitc_const_HIT_DOMAIN() != X4_RUST_CONST_BITS(HIT_DOMAIN)) {
         printf("rust shells: determinism/physics/hit_claims: HIT_DOMAIN differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_HIT_PROJECTILE_DOMAIN() != (int64_t)(HIT_PROJECTILE_DOMAIN)) {
+    if (x4hitc_const_HIT_PROJECTILE_DOMAIN() != X4_RUST_CONST_BITS(HIT_PROJECTILE_DOMAIN)) {
         printf("rust shells: determinism/physics/hit_claims: HIT_PROJECTILE_DOMAIN differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_HIT_POLICY_SHOOTER() != (int64_t)(HIT_POLICY_SHOOTER)) {
+    if (x4hitc_const_HIT_POLICY_SHOOTER() != X4_RUST_CONST_BITS(HIT_POLICY_SHOOTER)) {
         printf("rust shells: determinism/physics/hit_claims: HIT_POLICY_SHOOTER differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_HIT_POLICY_VICTIM() != (int64_t)(HIT_POLICY_VICTIM)) {
+    if (x4hitc_const_HIT_POLICY_VICTIM() != X4_RUST_CONST_BITS(HIT_POLICY_VICTIM)) {
         printf("rust shells: determinism/physics/hit_claims: HIT_POLICY_VICTIM differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_HIT_POLICY_FIRST() != (int64_t)(HIT_POLICY_FIRST)) {
+    if (x4hitc_const_HIT_POLICY_FIRST() != X4_RUST_CONST_BITS(HIT_POLICY_FIRST)) {
         printf("rust shells: determinism/physics/hit_claims: HIT_POLICY_FIRST differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4hitc_const_HIT_RESULTS() != (int64_t)(HIT_RESULTS)) {
+    if (x4hitc_const_HIT_RESULTS() != X4_RUST_CONST_BITS(HIT_RESULTS)) {
         printf("rust shells: determinism/physics/hit_claims: HIT_RESULTS differs from C's\n");
         abort();
     }
@@ -2065,152 +2080,152 @@ static unsigned x4_rust_shell_checks(void) {
         abort();
     }
     ++checked;
-    if (x4ifault_const_IFAULT_ROWS_PER_SITE() != (int64_t)(IFAULT_ROWS_PER_SITE)) {
+    if (x4ifault_const_IFAULT_ROWS_PER_SITE() != X4_RUST_CONST_BITS(IFAULT_ROWS_PER_SITE)) {
         printf("rust shells: determinism/scripts/interrupt_faults: IFAULT_ROWS_PER_SITE differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4ifault_const_IFAULT_ACTION_AFTER() != (int64_t)(IFAULT_ACTION_AFTER)) {
+    if (x4ifault_const_IFAULT_ACTION_AFTER() != X4_RUST_CONST_BITS(IFAULT_ACTION_AFTER)) {
         printf("rust shells: determinism/scripts/interrupt_faults: IFAULT_ACTION_AFTER differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4ifault_const_IFAULT_ACTION_DEPTH() != (int64_t)(IFAULT_ACTION_DEPTH)) {
+    if (x4ifault_const_IFAULT_ACTION_DEPTH() != X4_RUST_CONST_BITS(IFAULT_ACTION_DEPTH)) {
         printf("rust shells: determinism/scripts/interrupt_faults: IFAULT_ACTION_DEPTH differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4ifault_const_IFAULT_ACTION_FRAME() != (int64_t)(IFAULT_ACTION_FRAME)) {
+    if (x4ifault_const_IFAULT_ACTION_FRAME() != X4_RUST_CONST_BITS(IFAULT_ACTION_FRAME)) {
         printf("rust shells: determinism/scripts/interrupt_faults: IFAULT_ACTION_FRAME differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4ifault_const_IFAULT_ACTION_READ() != (int64_t)(IFAULT_ACTION_READ)) {
+    if (x4ifault_const_IFAULT_ACTION_READ() != X4_RUST_CONST_BITS(IFAULT_ACTION_READ)) {
         printf("rust shells: determinism/scripts/interrupt_faults: IFAULT_ACTION_READ differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4ifault_const_IFAULT_ACTION_RNG() != (int64_t)(IFAULT_ACTION_RNG)) {
+    if (x4ifault_const_IFAULT_ACTION_RNG() != X4_RUST_CONST_BITS(IFAULT_ACTION_RNG)) {
         printf("rust shells: determinism/scripts/interrupt_faults: IFAULT_ACTION_RNG differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4ifault_const_IFAULT_ACTION_UNWIND() != (int64_t)(IFAULT_ACTION_UNWIND)) {
+    if (x4ifault_const_IFAULT_ACTION_UNWIND() != X4_RUST_CONST_BITS(IFAULT_ACTION_UNWIND)) {
         printf("rust shells: determinism/scripts/interrupt_faults: IFAULT_ACTION_UNWIND differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4ifault_const_IFAULT_END() != (int64_t)(IFAULT_END)) {
+    if (x4ifault_const_IFAULT_END() != X4_RUST_CONST_BITS(IFAULT_END)) {
         printf("rust shells: determinism/scripts/interrupt_faults: IFAULT_END differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4ifault_const_IFAULT_EVENT_UNWIND() != (int64_t)(IFAULT_EVENT_UNWIND)) {
+    if (x4ifault_const_IFAULT_EVENT_UNWIND() != X4_RUST_CONST_BITS(IFAULT_EVENT_UNWIND)) {
         printf("rust shells: determinism/scripts/interrupt_faults: IFAULT_EVENT_UNWIND differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4ifault_const_IFAULT_NPC_AFTER() != (int64_t)(IFAULT_NPC_AFTER)) {
+    if (x4ifault_const_IFAULT_NPC_AFTER() != X4_RUST_CONST_BITS(IFAULT_NPC_AFTER)) {
         printf("rust shells: determinism/scripts/interrupt_faults: IFAULT_NPC_AFTER differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4ifault_const_IFAULT_NPC_DEPTH() != (int64_t)(IFAULT_NPC_DEPTH)) {
+    if (x4ifault_const_IFAULT_NPC_DEPTH() != X4_RUST_CONST_BITS(IFAULT_NPC_DEPTH)) {
         printf("rust shells: determinism/scripts/interrupt_faults: IFAULT_NPC_DEPTH differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4ifault_const_IFAULT_NPC_FRAME() != (int64_t)(IFAULT_NPC_FRAME)) {
+    if (x4ifault_const_IFAULT_NPC_FRAME() != X4_RUST_CONST_BITS(IFAULT_NPC_FRAME)) {
         printf("rust shells: determinism/scripts/interrupt_faults: IFAULT_NPC_FRAME differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4ifault_const_IFAULT_NPC_NAME() != (int64_t)(IFAULT_NPC_NAME)) {
+    if (x4ifault_const_IFAULT_NPC_NAME() != X4_RUST_CONST_BITS(IFAULT_NPC_NAME)) {
         printf("rust shells: determinism/scripts/interrupt_faults: IFAULT_NPC_NAME differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4ifault_const_IFAULT_NPC_READ() != (int64_t)(IFAULT_NPC_READ)) {
+    if (x4ifault_const_IFAULT_NPC_READ() != X4_RUST_CONST_BITS(IFAULT_NPC_READ)) {
         printf("rust shells: determinism/scripts/interrupt_faults: IFAULT_NPC_READ differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4ifault_const_IFAULT_NPC_RNG() != (int64_t)(IFAULT_NPC_RNG)) {
+    if (x4ifault_const_IFAULT_NPC_RNG() != X4_RUST_CONST_BITS(IFAULT_NPC_RNG)) {
         printf("rust shells: determinism/scripts/interrupt_faults: IFAULT_NPC_RNG differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4ifault_const_IFAULT_NPC_UNWIND() != (int64_t)(IFAULT_NPC_UNWIND)) {
+    if (x4ifault_const_IFAULT_NPC_UNWIND() != X4_RUST_CONST_BITS(IFAULT_NPC_UNWIND)) {
         printf("rust shells: determinism/scripts/interrupt_faults: IFAULT_NPC_UNWIND differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4ifault_const_IFAULT_READ() != (int64_t)(IFAULT_READ)) {
+    if (x4ifault_const_IFAULT_READ() != X4_RUST_CONST_BITS(IFAULT_READ)) {
         printf("rust shells: determinism/scripts/interrupt_faults: IFAULT_READ differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4ifault_const_IFAULT_STEP_AFTER() != (int64_t)(IFAULT_STEP_AFTER)) {
+    if (x4ifault_const_IFAULT_STEP_AFTER() != X4_RUST_CONST_BITS(IFAULT_STEP_AFTER)) {
         printf("rust shells: determinism/scripts/interrupt_faults: IFAULT_STEP_AFTER differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4ifault_const_IFAULT_STEP_READ() != (int64_t)(IFAULT_STEP_READ)) {
+    if (x4ifault_const_IFAULT_STEP_READ() != X4_RUST_CONST_BITS(IFAULT_STEP_READ)) {
         printf("rust shells: determinism/scripts/interrupt_faults: IFAULT_STEP_READ differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4ifault_const_IFAULT_STEP_RNG() != (int64_t)(IFAULT_STEP_RNG)) {
+    if (x4ifault_const_IFAULT_STEP_RNG() != X4_RUST_CONST_BITS(IFAULT_STEP_RNG)) {
         printf("rust shells: determinism/scripts/interrupt_faults: IFAULT_STEP_RNG differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4ifault_const_IFAULT_STEP_UNWIND() != (int64_t)(IFAULT_STEP_UNWIND)) {
+    if (x4ifault_const_IFAULT_STEP_UNWIND() != X4_RUST_CONST_BITS(IFAULT_STEP_UNWIND)) {
         printf("rust shells: determinism/scripts/interrupt_faults: IFAULT_STEP_UNWIND differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4ifault_const_IFAULT_THREAD() != (int64_t)(IFAULT_THREAD)) {
+    if (x4ifault_const_IFAULT_THREAD() != X4_RUST_CONST_BITS(IFAULT_THREAD)) {
         printf("rust shells: determinism/scripts/interrupt_faults: IFAULT_THREAD differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4ifault_const_IFAULT_UNWIND() != (int64_t)(IFAULT_UNWIND)) {
+    if (x4ifault_const_IFAULT_UNWIND() != X4_RUST_CONST_BITS(IFAULT_UNWIND)) {
         printf("rust shells: determinism/scripts/interrupt_faults: IFAULT_UNWIND differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4gdig_const_GDIG_NODE_CAP() != (int64_t)(GDIG_NODE_CAP)) {
+    if (x4gdig_const_GDIG_NODE_CAP() != X4_RUST_CONST_BITS(GDIG_NODE_CAP)) {
         printf("rust shells: determinism/scripts/radar/gravidar_digest: GDIG_NODE_CAP differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4gdig_const_GDIG_SECTOR_CAP() != (int64_t)(GDIG_SECTOR_CAP)) {
+    if (x4gdig_const_GDIG_SECTOR_CAP() != X4_RUST_CONST_BITS(GDIG_SECTOR_CAP)) {
         printf("rust shells: determinism/scripts/radar/gravidar_digest: GDIG_SECTOR_CAP differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4gdig_const_GDIG_TABLE() != (int64_t)(GDIG_TABLE)) {
+    if (x4gdig_const_GDIG_TABLE() != X4_RUST_CONST_BITS(GDIG_TABLE)) {
         printf("rust shells: determinism/scripts/radar/gravidar_digest: GDIG_TABLE differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4gdig_const_GDIG_RING() != (int64_t)(GDIG_RING)) {
+    if (x4gdig_const_GDIG_RING() != X4_RUST_CONST_BITS(GDIG_RING)) {
         printf("rust shells: determinism/scripts/radar/gravidar_digest: GDIG_RING differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4gdig_const_GDIG_ROW_TICKS_MAX() != (int64_t)(GDIG_ROW_TICKS_MAX)) {
+    if (x4gdig_const_GDIG_ROW_TICKS_MAX() != X4_RUST_CONST_BITS(GDIG_ROW_TICKS_MAX)) {
         printf("rust shells: determinism/scripts/radar/gravidar_digest: GDIG_ROW_TICKS_MAX differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4gdig_const_WORLD_KEY_CREATED() != (int64_t)(WORLD_KEY_CREATED)) {
+    if (x4gdig_const_WORLD_KEY_CREATED() != X4_RUST_CONST_BITS(WORLD_KEY_CREATED)) {
         printf("rust shells: determinism/scripts/radar/gravidar_digest: WORLD_KEY_CREATED differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4gdig_const_WORLD_KEY_NONE() != (int64_t)(WORLD_KEY_NONE)) {
+    if (x4gdig_const_WORLD_KEY_NONE() != X4_RUST_CONST_BITS(WORLD_KEY_NONE)) {
         printf("rust shells: determinism/scripts/radar/gravidar_digest: WORLD_KEY_NONE differs from C's\n");
         abort();
     }
@@ -2290,57 +2305,57 @@ static unsigned x4_rust_shell_checks(void) {
         abort();
     }
     ++checked;
-    if (x4gpost_const_GPOST_RING() != (int64_t)(GPOST_RING)) {
+    if (x4gpost_const_GPOST_RING() != X4_RUST_CONST_BITS(GPOST_RING)) {
         printf("rust shells: determinism/scripts/radar/gravidar_posts: GPOST_RING differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4gpost_const_GPOST_LIST() != (int64_t)(GPOST_LIST)) {
+    if (x4gpost_const_GPOST_LIST() != X4_RUST_CONST_BITS(GPOST_LIST)) {
         printf("rust shells: determinism/scripts/radar/gravidar_posts: GPOST_LIST differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4gpost_const_GPOST_SET_MAX() != (int64_t)(GPOST_SET_MAX)) {
+    if (x4gpost_const_GPOST_SET_MAX() != X4_RUST_CONST_BITS(GPOST_SET_MAX)) {
         printf("rust shells: determinism/scripts/radar/gravidar_posts: GPOST_SET_MAX differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4gpost_const_GPOST_TICK_ROWS() != (int64_t)(GPOST_TICK_ROWS)) {
+    if (x4gpost_const_GPOST_TICK_ROWS() != X4_RUST_CONST_BITS(GPOST_TICK_ROWS)) {
         printf("rust shells: determinism/scripts/radar/gravidar_posts: GPOST_TICK_ROWS differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4gpost_const_GPOST_ENTRIES_MAX() != (int64_t)(GPOST_ENTRIES_MAX)) {
+    if (x4gpost_const_GPOST_ENTRIES_MAX() != X4_RUST_CONST_BITS(GPOST_ENTRIES_MAX)) {
         printf("rust shells: determinism/scripts/radar/gravidar_posts: GPOST_ENTRIES_MAX differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4gpost_const_GPOST_CHUNK() != (int64_t)(GPOST_CHUNK)) {
+    if (x4gpost_const_GPOST_CHUNK() != X4_RUST_CONST_BITS(GPOST_CHUNK)) {
         printf("rust shells: determinism/scripts/radar/gravidar_posts: GPOST_CHUNK differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4gpost_const_GWIDE_ENTRY() != (int64_t)(GWIDE_ENTRY)) {
+    if (x4gpost_const_GWIDE_ENTRY() != X4_RUST_CONST_BITS(GWIDE_ENTRY)) {
         printf("rust shells: determinism/scripts/radar/gravidar_posts: GWIDE_ENTRY differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4gpost_const_GWIDE_GROUP() != (int64_t)(GWIDE_GROUP)) {
+    if (x4gpost_const_GWIDE_GROUP() != X4_RUST_CONST_BITS(GWIDE_GROUP)) {
         printf("rust shells: determinism/scripts/radar/gravidar_posts: GWIDE_GROUP differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4gpost_const_WORLD_KEY_SAVED() != (int64_t)(WORLD_KEY_SAVED)) {
+    if (x4gpost_const_WORLD_KEY_SAVED() != X4_RUST_CONST_BITS(WORLD_KEY_SAVED)) {
         printf("rust shells: determinism/scripts/radar/gravidar_posts: WORLD_KEY_SAVED differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4gpost_const_WORLD_KEY_CREATED() != (int64_t)(WORLD_KEY_CREATED)) {
+    if (x4gpost_const_WORLD_KEY_CREATED() != X4_RUST_CONST_BITS(WORLD_KEY_CREATED)) {
         printf("rust shells: determinism/scripts/radar/gravidar_posts: WORLD_KEY_CREATED differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4gpost_const_WORLD_KEY_NONE() != (int64_t)(WORLD_KEY_NONE)) {
+    if (x4gpost_const_WORLD_KEY_NONE() != X4_RUST_CONST_BITS(WORLD_KEY_NONE)) {
         printf("rust shells: determinism/scripts/radar/gravidar_posts: WORLD_KEY_NONE differs from C's\n");
         abort();
     }
@@ -2530,87 +2545,87 @@ static unsigned x4_rust_shell_checks(void) {
         abort();
     }
     ++checked;
-    if (x4itime_const_ITIME_RING() != (int64_t)(ITIME_RING)) {
+    if (x4itime_const_ITIME_RING() != X4_RUST_CONST_BITS(ITIME_RING)) {
         printf("rust shells: players/input/input_times: ITIME_RING differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4itime_const_ITIME_BINS() != (int64_t)(ITIME_BINS)) {
+    if (x4itime_const_ITIME_BINS() != X4_RUST_CONST_BITS(ITIME_BINS)) {
         printf("rust shells: players/input/input_times: ITIME_BINS differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4itime_const_ITIME_KEYS() != (int64_t)(ITIME_KEYS)) {
+    if (x4itime_const_ITIME_KEYS() != X4_RUST_CONST_BITS(ITIME_KEYS)) {
         printf("rust shells: players/input/input_times: ITIME_KEYS differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4itime_const_ITIME_MOUSE() != (int64_t)(ITIME_MOUSE)) {
+    if (x4itime_const_ITIME_MOUSE() != X4_RUST_CONST_BITS(ITIME_MOUSE)) {
         printf("rust shells: players/input/input_times: ITIME_MOUSE differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4itime_const_ITIME_CAPTURE() != (int64_t)(ITIME_CAPTURE)) {
+    if (x4itime_const_ITIME_CAPTURE() != X4_RUST_CONST_BITS(ITIME_CAPTURE)) {
         printf("rust shells: players/input/input_times: ITIME_CAPTURE differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4itime_const_ITIME_SEND() != (int64_t)(ITIME_SEND)) {
+    if (x4itime_const_ITIME_SEND() != X4_RUST_CONST_BITS(ITIME_SEND)) {
         printf("rust shells: players/input/input_times: ITIME_SEND differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4itime_const_ITIME_PERMIT() != (int64_t)(ITIME_PERMIT)) {
+    if (x4itime_const_ITIME_PERMIT() != X4_RUST_CONST_BITS(ITIME_PERMIT)) {
         printf("rust shells: players/input/input_times: ITIME_PERMIT differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4itime_const_ITIME_STAGES() != (int64_t)(ITIME_STAGES)) {
+    if (x4itime_const_ITIME_STAGES() != X4_RUST_CONST_BITS(ITIME_STAGES)) {
         printf("rust shells: players/input/input_times: ITIME_STAGES differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4itime_const_ITIME_PERIOD() != (int64_t)(ITIME_PERIOD)) {
+    if (x4itime_const_ITIME_PERIOD() != X4_RUST_CONST_BITS(ITIME_PERIOD)) {
         printf("rust shells: players/input/input_times: ITIME_PERIOD differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4itime_const_ITIME_KEYS_CAPTURE() != (int64_t)(ITIME_KEYS_CAPTURE)) {
+    if (x4itime_const_ITIME_KEYS_CAPTURE() != X4_RUST_CONST_BITS(ITIME_KEYS_CAPTURE)) {
         printf("rust shells: players/input/input_times: ITIME_KEYS_CAPTURE differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4itime_const_ITIME_MOUSE_CAPTURE() != (int64_t)(ITIME_MOUSE_CAPTURE)) {
+    if (x4itime_const_ITIME_MOUSE_CAPTURE() != X4_RUST_CONST_BITS(ITIME_MOUSE_CAPTURE)) {
         printf("rust shells: players/input/input_times: ITIME_MOUSE_CAPTURE differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4itime_const_ITIME_CAPTURE_SEND() != (int64_t)(ITIME_CAPTURE_SEND)) {
+    if (x4itime_const_ITIME_CAPTURE_SEND() != X4_RUST_CONST_BITS(ITIME_CAPTURE_SEND)) {
         printf("rust shells: players/input/input_times: ITIME_CAPTURE_SEND differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4itime_const_ITIME_SEND_PERMIT() != (int64_t)(ITIME_SEND_PERMIT)) {
+    if (x4itime_const_ITIME_SEND_PERMIT() != X4_RUST_CONST_BITS(ITIME_SEND_PERMIT)) {
         printf("rust shells: players/input/input_times: ITIME_SEND_PERMIT differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4itime_const_ITIME_PERMIT_START() != (int64_t)(ITIME_PERMIT_START)) {
+    if (x4itime_const_ITIME_PERMIT_START() != X4_RUST_CONST_BITS(ITIME_PERMIT_START)) {
         printf("rust shells: players/input/input_times: ITIME_PERMIT_START differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4itime_const_ITIME_START_APPLY() != (int64_t)(ITIME_START_APPLY)) {
+    if (x4itime_const_ITIME_START_APPLY() != X4_RUST_CONST_BITS(ITIME_START_APPLY)) {
         printf("rust shells: players/input/input_times: ITIME_START_APPLY differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4itime_const_ITIME_ALL() != (int64_t)(ITIME_ALL)) {
+    if (x4itime_const_ITIME_ALL() != X4_RUST_CONST_BITS(ITIME_ALL)) {
         printf("rust shells: players/input/input_times: ITIME_ALL differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4itime_const_ITIME_SPANS() != (int64_t)(ITIME_SPANS)) {
+    if (x4itime_const_ITIME_SPANS() != X4_RUST_CONST_BITS(ITIME_SPANS)) {
         printf("rust shells: players/input/input_times: ITIME_SPANS differs from C's\n");
         abort();
     }
@@ -2630,137 +2645,137 @@ static unsigned x4_rust_shell_checks(void) {
         abort();
     }
     ++checked;
-    if (x4phelm_const_PILOT_SLOTS() != (int64_t)(PILOT_SLOTS)) {
+    if (x4phelm_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
         printf("rust shells: players/slots/pilot_helm: PILOT_SLOTS differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4phelm_const_PHELM_STOP_REASON() != (int64_t)(PHELM_STOP_REASON)) {
+    if (x4phelm_const_PHELM_STOP_REASON() != X4_RUST_CONST_BITS(PHELM_STOP_REASON)) {
         printf("rust shells: players/slots/pilot_helm: PHELM_STOP_REASON differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4phelm_const_PHELM_DOMAIN() != (int64_t)(PHELM_DOMAIN)) {
+    if (x4phelm_const_PHELM_DOMAIN() != X4_RUST_CONST_BITS(PHELM_DOMAIN)) {
         printf("rust shells: players/slots/pilot_helm: PHELM_DOMAIN differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4phelm_const_PHELM_LEAVE() != (int64_t)(PHELM_LEAVE)) {
+    if (x4phelm_const_PHELM_LEAVE() != X4_RUST_CONST_BITS(PHELM_LEAVE)) {
         printf("rust shells: players/slots/pilot_helm: PHELM_LEAVE differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4phelm_const_PHELM_RETURN() != (int64_t)(PHELM_RETURN)) {
+    if (x4phelm_const_PHELM_RETURN() != X4_RUST_CONST_BITS(PHELM_RETURN)) {
         printf("rust shells: players/slots/pilot_helm: PHELM_RETURN differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4phelm_const_PHELM_OCCUPANT() != (int64_t)(PHELM_OCCUPANT)) {
+    if (x4phelm_const_PHELM_OCCUPANT() != X4_RUST_CONST_BITS(PHELM_OCCUPANT)) {
         printf("rust shells: players/slots/pilot_helm: PHELM_OCCUPANT differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4phelm_const_PHELM_ROOM_OCCUPANT() != (int64_t)(PHELM_ROOM_OCCUPANT)) {
+    if (x4phelm_const_PHELM_ROOM_OCCUPANT() != X4_RUST_CONST_BITS(PHELM_ROOM_OCCUPANT)) {
         printf("rust shells: players/slots/pilot_helm: PHELM_ROOM_OCCUPANT differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4phelm_const_PHELM_AIPILOT() != (int64_t)(PHELM_AIPILOT)) {
+    if (x4phelm_const_PHELM_AIPILOT() != X4_RUST_CONST_BITS(PHELM_AIPILOT)) {
         printf("rust shells: players/slots/pilot_helm: PHELM_AIPILOT differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4phelm_const_PHELM_AT_WORK() != (int64_t)(PHELM_AT_WORK)) {
+    if (x4phelm_const_PHELM_AT_WORK() != X4_RUST_CONST_BITS(PHELM_AT_WORK)) {
         printf("rust shells: players/slots/pilot_helm: PHELM_AT_WORK differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4phelm_const_PHELM_OTHER_POST() != (int64_t)(PHELM_OTHER_POST)) {
+    if (x4phelm_const_PHELM_OTHER_POST() != X4_RUST_CONST_BITS(PHELM_OTHER_POST)) {
         printf("rust shells: players/slots/pilot_helm: PHELM_OTHER_POST differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4phelm_const_PHELM_PARAM() != (int64_t)(PHELM_PARAM)) {
+    if (x4phelm_const_PHELM_PARAM() != X4_RUST_CONST_BITS(PHELM_PARAM)) {
         printf("rust shells: players/slots/pilot_helm: PHELM_PARAM differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4phelm_const_PHELM_VALUE() != (int64_t)(PHELM_VALUE)) {
+    if (x4phelm_const_PHELM_VALUE() != X4_RUST_CONST_BITS(PHELM_VALUE)) {
         printf("rust shells: players/slots/pilot_helm: PHELM_VALUE differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4phelm_const_PHELM_SIGNAL() != (int64_t)(PHELM_SIGNAL)) {
+    if (x4phelm_const_PHELM_SIGNAL() != X4_RUST_CONST_BITS(PHELM_SIGNAL)) {
         printf("rust shells: players/slots/pilot_helm: PHELM_SIGNAL differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4phelm_const_PHELM_ALLOCATE() != (int64_t)(PHELM_ALLOCATE)) {
+    if (x4phelm_const_PHELM_ALLOCATE() != X4_RUST_CONST_BITS(PHELM_ALLOCATE)) {
         printf("rust shells: players/slots/pilot_helm: PHELM_ALLOCATE differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4phelm_const_PHELM_POST() != (int64_t)(PHELM_POST)) {
+    if (x4phelm_const_PHELM_POST() != X4_RUST_CONST_BITS(PHELM_POST)) {
         printf("rust shells: players/slots/pilot_helm: PHELM_POST differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4phelm_const_PHELM_CLICK() != (int64_t)(PHELM_CLICK)) {
+    if (x4phelm_const_PHELM_CLICK() != X4_RUST_CONST_BITS(PHELM_CLICK)) {
         printf("rust shells: players/slots/pilot_helm: PHELM_CLICK differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4phelm_const_PHELM_STAND() != (int64_t)(PHELM_STAND)) {
+    if (x4phelm_const_PHELM_STAND() != X4_RUST_CONST_BITS(PHELM_STAND)) {
         printf("rust shells: players/slots/pilot_helm: PHELM_STAND differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4phelm_const_PHELM_CONFIG() != (int64_t)(PHELM_CONFIG)) {
+    if (x4phelm_const_PHELM_CONFIG() != X4_RUST_CONST_BITS(PHELM_CONFIG)) {
         printf("rust shells: players/slots/pilot_helm: PHELM_CONFIG differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4phelm_const_PHELM_PARAMS() != (int64_t)(PHELM_PARAMS)) {
+    if (x4phelm_const_PHELM_PARAMS() != X4_RUST_CONST_BITS(PHELM_PARAMS)) {
         printf("rust shells: players/slots/pilot_helm: PHELM_PARAMS differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4phelm_const_PHELM_EVENT_SIZE() != (int64_t)(PHELM_EVENT_SIZE)) {
+    if (x4phelm_const_PHELM_EVENT_SIZE() != X4_RUST_CONST_BITS(PHELM_EVENT_SIZE)) {
         printf("rust shells: players/slots/pilot_helm: PHELM_EVENT_SIZE differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4phelm_const_PHELM_PILOT_TYPE() != (int64_t)(PHELM_PILOT_TYPE)) {
+    if (x4phelm_const_PHELM_PILOT_TYPE() != X4_RUST_CONST_BITS(PHELM_PILOT_TYPE)) {
         printf("rust shells: players/slots/pilot_helm: PHELM_PILOT_TYPE differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4phelm_const_PHELM_ROOM_CLASS() != (int64_t)(PHELM_ROOM_CLASS)) {
+    if (x4phelm_const_PHELM_ROOM_CLASS() != X4_RUST_CONST_BITS(PHELM_ROOM_CLASS)) {
         printf("rust shells: players/slots/pilot_helm: PHELM_ROOM_CLASS differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4phelm_const_PHELM_NPC_CLASS() != (int64_t)(PHELM_NPC_CLASS)) {
+    if (x4phelm_const_PHELM_NPC_CLASS() != X4_RUST_CONST_BITS(PHELM_NPC_CLASS)) {
         printf("rust shells: players/slots/pilot_helm: PHELM_NPC_CLASS differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4phelm_const_PHELM_SHIP_CLASS() != (int64_t)(PHELM_SHIP_CLASS)) {
+    if (x4phelm_const_PHELM_SHIP_CLASS() != X4_RUST_CONST_BITS(PHELM_SHIP_CLASS)) {
         printf("rust shells: players/slots/pilot_helm: PHELM_SHIP_CLASS differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4phelm_const_PHELM_ORDERS() != (int64_t)(PHELM_ORDERS)) {
+    if (x4phelm_const_PHELM_ORDERS() != X4_RUST_CONST_BITS(PHELM_ORDERS)) {
         printf("rust shells: players/slots/pilot_helm: PHELM_ORDERS differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4phelm_const_PHELM_ORDER_NOW() != (int64_t)(PHELM_ORDER_NOW)) {
+    if (x4phelm_const_PHELM_ORDER_NOW() != X4_RUST_CONST_BITS(PHELM_ORDER_NOW)) {
         printf("rust shells: players/slots/pilot_helm: PHELM_ORDER_NOW differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4phelm_const_PHELM_ORDER_CRITICAL() != (int64_t)(PHELM_ORDER_CRITICAL)) {
+    if (x4phelm_const_PHELM_ORDER_CRITICAL() != X4_RUST_CONST_BITS(PHELM_ORDER_CRITICAL)) {
         printf("rust shells: players/slots/pilot_helm: PHELM_ORDER_CRITICAL differs from C's\n");
         abort();
     }
@@ -2885,32 +2900,32 @@ static unsigned x4_rust_shell_checks(void) {
         abort();
     }
     ++checked;
-    if (x4pstart_const_PILOT_SLOTS() != (int64_t)(PILOT_SLOTS)) {
+    if (x4pstart_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
         printf("rust shells: players/slots/pilot_start: PILOT_SLOTS differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4pstart_const_PSTART_LAG() != (int64_t)(PSTART_LAG)) {
+    if (x4pstart_const_PSTART_LAG() != X4_RUST_CONST_BITS(PSTART_LAG)) {
         printf("rust shells: players/slots/pilot_start: PSTART_LAG differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4pstart_const_PSLOT_POST_NAME_MAX() != (int64_t)(PSLOT_POST_NAME_MAX)) {
+    if (x4pstart_const_PSLOT_POST_NAME_MAX() != X4_RUST_CONST_BITS(PSLOT_POST_NAME_MAX)) {
         printf("rust shells: players/slots/pilot_start: PSLOT_POST_NAME_MAX differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4pstart_const_PSTART_NONE() != (int64_t)(PSTART_NONE)) {
+    if (x4pstart_const_PSTART_NONE() != X4_RUST_CONST_BITS(PSTART_NONE)) {
         printf("rust shells: players/slots/pilot_start: PSTART_NONE differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4pstart_const_PSTART_FOOT() != (int64_t)(PSTART_FOOT)) {
+    if (x4pstart_const_PSTART_FOOT() != X4_RUST_CONST_BITS(PSTART_FOOT)) {
         printf("rust shells: players/slots/pilot_start: PSTART_FOOT differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4pstart_const_PSTART_SUIT() != (int64_t)(PSTART_SUIT)) {
+    if (x4pstart_const_PSTART_SUIT() != X4_RUST_CONST_BITS(PSTART_SUIT)) {
         printf("rust shells: players/slots/pilot_start: PSTART_SUIT differs from C's\n");
         abort();
     }
@@ -2940,57 +2955,57 @@ static unsigned x4_rust_shell_checks(void) {
         abort();
     }
     ++checked;
-    if (x4uikeys_const_PNAT_INPUT() != (int64_t)(PNAT_INPUT)) {
+    if (x4uikeys_const_PNAT_INPUT() != X4_RUST_CONST_BITS(PNAT_INPUT)) {
         printf("rust shells: presentation/ui/replay/ui_keys: PNAT_INPUT differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4evrng_const_EVENT_RNG_DOMAIN() != (int64_t)(EVENT_RNG_DOMAIN)) {
+    if (x4evrng_const_EVENT_RNG_DOMAIN() != X4_RUST_CONST_BITS(EVENT_RNG_DOMAIN)) {
         printf("rust shells: determinism/random/event_rng: EVENT_RNG_DOMAIN differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4evrng_const_EVENT_RNG_STOP_REASON() != (int64_t)(EVENT_RNG_STOP_REASON)) {
+    if (x4evrng_const_EVENT_RNG_STOP_REASON() != X4_RUST_CONST_BITS(EVENT_RNG_STOP_REASON)) {
         printf("rust shells: determinism/random/event_rng: EVENT_RNG_STOP_REASON differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4evrng_const_EVENT_RNG_STEP_CAP() != (int64_t)(EVENT_RNG_STEP_CAP)) {
+    if (x4evrng_const_EVENT_RNG_STEP_CAP() != X4_RUST_CONST_BITS(EVENT_RNG_STEP_CAP)) {
         printf("rust shells: determinism/random/event_rng: EVENT_RNG_STEP_CAP differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4evrng_const_EVENT_RNG_RING() != (int64_t)(EVENT_RNG_RING)) {
+    if (x4evrng_const_EVENT_RNG_RING() != X4_RUST_CONST_BITS(EVENT_RNG_RING)) {
         printf("rust shells: determinism/random/event_rng: EVENT_RNG_RING differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4evrng_const_EVENT_RNG_TRADE_EVENT() != (int64_t)(EVENT_RNG_TRADE_EVENT)) {
+    if (x4evrng_const_EVENT_RNG_TRADE_EVENT() != X4_RUST_CONST_BITS(EVENT_RNG_TRADE_EVENT)) {
         printf("rust shells: determinism/random/event_rng: EVENT_RNG_TRADE_EVENT differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4evrng_const_EVENT_RNG_RESCHEDULE() != (int64_t)(EVENT_RNG_RESCHEDULE)) {
+    if (x4evrng_const_EVENT_RNG_RESCHEDULE() != X4_RUST_CONST_BITS(EVENT_RNG_RESCHEDULE)) {
         printf("rust shells: determinism/random/event_rng: EVENT_RNG_RESCHEDULE differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4evrng_const_EVENT_RNG_FLOAT_RANGE() != (int64_t)(EVENT_RNG_FLOAT_RANGE)) {
+    if (x4evrng_const_EVENT_RNG_FLOAT_RANGE() != X4_RUST_CONST_BITS(EVENT_RNG_FLOAT_RANGE)) {
         printf("rust shells: determinism/random/event_rng: EVENT_RNG_FLOAT_RANGE differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4evrng_const_EVENT_RNG_OFF() != (int64_t)(EVENT_RNG_OFF)) {
+    if (x4evrng_const_EVENT_RNG_OFF() != X4_RUST_CONST_BITS(EVENT_RNG_OFF)) {
         printf("rust shells: determinism/random/event_rng: EVENT_RNG_OFF differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4evrng_const_EVENT_RNG_OBSERVE() != (int64_t)(EVENT_RNG_OBSERVE)) {
+    if (x4evrng_const_EVENT_RNG_OBSERVE() != X4_RUST_CONST_BITS(EVENT_RNG_OBSERVE)) {
         printf("rust shells: determinism/random/event_rng: EVENT_RNG_OBSERVE differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4evrng_const_EVENT_RNG_KEY() != (int64_t)(EVENT_RNG_KEY)) {
+    if (x4evrng_const_EVENT_RNG_KEY() != X4_RUST_CONST_BITS(EVENT_RNG_KEY)) {
         printf("rust shells: determinism/random/event_rng: EVENT_RNG_KEY differs from C's\n");
         abort();
     }
@@ -3050,127 +3065,127 @@ static unsigned x4_rust_shell_checks(void) {
         abort();
     }
     ++checked;
-    if (x4aall_const_ACTOR_ALL_SHARDS() != (int64_t)(ACTOR_ALL_SHARDS)) {
+    if (x4aall_const_ACTOR_ALL_SHARDS() != X4_RUST_CONST_BITS(ACTOR_ALL_SHARDS)) {
         printf("rust shells: determinism/random/actor_all: ACTOR_ALL_SHARDS differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4aall_const_ACTOR_ALL_ORDINALS() != (int64_t)(ACTOR_ALL_ORDINALS)) {
+    if (x4aall_const_ACTOR_ALL_ORDINALS() != X4_RUST_CONST_BITS(ACTOR_ALL_ORDINALS)) {
         printf("rust shells: determinism/random/actor_all: ACTOR_ALL_ORDINALS differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4aall_const_ACTOR_ALL_PROBES() != (int64_t)(ACTOR_ALL_PROBES)) {
+    if (x4aall_const_ACTOR_ALL_PROBES() != X4_RUST_CONST_BITS(ACTOR_ALL_PROBES)) {
         printf("rust shells: determinism/random/actor_all: ACTOR_ALL_PROBES differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4aall_const_ACTOR_ALL_STEP_CAP() != (int64_t)(ACTOR_ALL_STEP_CAP)) {
+    if (x4aall_const_ACTOR_ALL_STEP_CAP() != X4_RUST_CONST_BITS(ACTOR_ALL_STEP_CAP)) {
         printf("rust shells: determinism/random/actor_all: ACTOR_ALL_STEP_CAP differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4aall_const_ACTOR_ALL_TIMED_MASK() != (int64_t)(ACTOR_ALL_TIMED_MASK)) {
+    if (x4aall_const_ACTOR_ALL_TIMED_MASK() != X4_RUST_CONST_BITS(ACTOR_ALL_TIMED_MASK)) {
         printf("rust shells: determinism/random/actor_all: ACTOR_ALL_TIMED_MASK differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4aall_const_ACTOR_ALL_ROW_RING() != (int64_t)(ACTOR_ALL_ROW_RING)) {
+    if (x4aall_const_ACTOR_ALL_ROW_RING() != X4_RUST_CONST_BITS(ACTOR_ALL_ROW_RING)) {
         printf("rust shells: determinism/random/actor_all: ACTOR_ALL_ROW_RING differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4aall_const_ACTOR_ALL_AGENT_OBJECT() != (int64_t)(ACTOR_ALL_AGENT_OBJECT)) {
+    if (x4aall_const_ACTOR_ALL_AGENT_OBJECT() != X4_RUST_CONST_BITS(ACTOR_ALL_AGENT_OBJECT)) {
         printf("rust shells: determinism/random/actor_all: ACTOR_ALL_AGENT_OBJECT differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4aall_const_ACTOR_ALL_SHIP() != (int64_t)(ACTOR_ALL_SHIP)) {
+    if (x4aall_const_ACTOR_ALL_SHIP() != X4_RUST_CONST_BITS(ACTOR_ALL_SHIP)) {
         printf("rust shells: determinism/random/actor_all: ACTOR_ALL_SHIP differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4aall_const_ACTOR_ALL_AGENT() != (int64_t)(ACTOR_ALL_AGENT)) {
+    if (x4aall_const_ACTOR_ALL_AGENT() != X4_RUST_CONST_BITS(ACTOR_ALL_AGENT)) {
         printf("rust shells: determinism/random/actor_all: ACTOR_ALL_AGENT differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4aall_const_ACTOR_ALL_FLIGHT() != (int64_t)(ACTOR_ALL_FLIGHT)) {
+    if (x4aall_const_ACTOR_ALL_FLIGHT() != X4_RUST_CONST_BITS(ACTOR_ALL_FLIGHT)) {
         printf("rust shells: determinism/random/actor_all: ACTOR_ALL_FLIGHT differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4aall_const_ACTOR_ALL_NAV() != (int64_t)(ACTOR_ALL_NAV)) {
+    if (x4aall_const_ACTOR_ALL_NAV() != X4_RUST_CONST_BITS(ACTOR_ALL_NAV)) {
         printf("rust shells: determinism/random/actor_all: ACTOR_ALL_NAV differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4aall_const_ACTOR_ALL_WEAPON() != (int64_t)(ACTOR_ALL_WEAPON)) {
+    if (x4aall_const_ACTOR_ALL_WEAPON() != X4_RUST_CONST_BITS(ACTOR_ALL_WEAPON)) {
         printf("rust shells: determinism/random/actor_all: ACTOR_ALL_WEAPON differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4aall_const_ACTOR_ALL_PATHS() != (int64_t)(ACTOR_ALL_PATHS)) {
+    if (x4aall_const_ACTOR_ALL_PATHS() != X4_RUST_CONST_BITS(ACTOR_ALL_PATHS)) {
         printf("rust shells: determinism/random/actor_all: ACTOR_ALL_PATHS differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4aall_const_AA_KEYED() != (int64_t)(AA_KEYED)) {
+    if (x4aall_const_AA_KEYED() != X4_RUST_CONST_BITS(AA_KEYED)) {
         printf("rust shells: determinism/random/actor_all: AA_KEYED differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4aall_const_AA_NESTED() != (int64_t)(AA_NESTED)) {
+    if (x4aall_const_AA_NESTED() != X4_RUST_CONST_BITS(AA_NESTED)) {
         printf("rust shells: determinism/random/actor_all: AA_NESTED differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4aall_const_AA_UNMAPPED() != (int64_t)(AA_UNMAPPED)) {
+    if (x4aall_const_AA_UNMAPPED() != X4_RUST_CONST_BITS(AA_UNMAPPED)) {
         printf("rust shells: determinism/random/actor_all: AA_UNMAPPED differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4aall_const_AA_CREATED() != (int64_t)(AA_CREATED)) {
+    if (x4aall_const_AA_CREATED() != X4_RUST_CONST_BITS(AA_CREATED)) {
         printf("rust shells: determinism/random/actor_all: AA_CREATED differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4aall_const_AA_DRAWN() != (int64_t)(AA_DRAWN)) {
+    if (x4aall_const_AA_DRAWN() != X4_RUST_CONST_BITS(AA_DRAWN)) {
         printf("rust shells: determinism/random/actor_all: AA_DRAWN differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4aall_const_AA_DRAWS() != (int64_t)(AA_DRAWS)) {
+    if (x4aall_const_AA_DRAWS() != X4_RUST_CONST_BITS(AA_DRAWS)) {
         printf("rust shells: determinism/random/actor_all: AA_DRAWS differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4aall_const_AA_UNKNOWN() != (int64_t)(AA_UNKNOWN)) {
+    if (x4aall_const_AA_UNKNOWN() != X4_RUST_CONST_BITS(AA_UNKNOWN)) {
         printf("rust shells: determinism/random/actor_all: AA_UNKNOWN differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4aall_const_AA_KEYSET() != (int64_t)(AA_KEYSET)) {
+    if (x4aall_const_AA_KEYSET() != X4_RUST_CONST_BITS(AA_KEYSET)) {
         printf("rust shells: determinism/random/actor_all: AA_KEYSET differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4aall_const_AA_DRAWSET() != (int64_t)(AA_DRAWSET)) {
+    if (x4aall_const_AA_DRAWSET() != X4_RUST_CONST_BITS(AA_DRAWSET)) {
         printf("rust shells: determinism/random/actor_all: AA_DRAWSET differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4aall_const_AA_TIMED() != (int64_t)(AA_TIMED)) {
+    if (x4aall_const_AA_TIMED() != X4_RUST_CONST_BITS(AA_TIMED)) {
         printf("rust shells: determinism/random/actor_all: AA_TIMED differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4aall_const_AA_TICKS() != (int64_t)(AA_TICKS)) {
+    if (x4aall_const_AA_TICKS() != X4_RUST_CONST_BITS(AA_TICKS)) {
         printf("rust shells: determinism/random/actor_all: AA_TICKS differs from C's\n");
         abort();
     }
     ++checked;
-    if (x4aall_const_AA_FIELDS() != (int64_t)(AA_FIELDS)) {
+    if (x4aall_const_AA_FIELDS() != X4_RUST_CONST_BITS(AA_FIELDS)) {
         printf("rust shells: determinism/random/actor_all: AA_FIELDS differs from C's\n");
         abort();
     }

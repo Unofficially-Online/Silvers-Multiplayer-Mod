@@ -75,14 +75,7 @@ impl Component {
     ///
     /// A NULL entry raises the access violation C's call through NULL raises, for the caller's guard to take.
     pub fn is_class_live(self, class_id: c_int) -> Option<bool> {
-        let vtable = mem::read::<*const usize>(self.ptr())?;
-        if vtable.is_null() {
-            return None;
-        }
-        let slot = crate::generated::component::slot::IS_CLASS;
-        // SAFETY: the vtable pointer was read (guarded) from the object and is not NULL; C loads this entry with a
-        // plain load at the same moment, so a fault here is C's fault, taken by the caller's guard as in C.
-        let entry = unsafe { vtable.add(slot.0 as usize).read_volatile() };
+        let entry = self.is_class_entry_live()?;
         if entry == 0 {
             crate::guard::raise_with(EXCEPTION_ACCESS_VIOLATION, 0, &[EXECUTE_FAULT, 0]);
             return None;
@@ -90,6 +83,37 @@ impl Component {
         // SAFETY: a non-null entry of the object's vtable at the IsClass slot is X4's IsClass (the slot fact).
         let is_class = unsafe { core::mem::transmute::<usize, IsClassByte>(entry) };
         Some(is_class(self.ptr().cast(), class_id) != 0)
+    }
+
+    /// X4's IsClass function of the object, read as the C modules that check it for NULL read it (region_camera's
+    /// policy and shape): a guarded read of the vtable pointer, a plain load of the entry; None when the vtable
+    /// pointer is unreadable or NULL, or the entry is NULL. The caller calls it as C does.
+    pub fn is_class_fn_live(self) -> Option<IsClassByte> {
+        let entry = self.is_class_entry_live()?;
+        if entry == 0 {
+            return None;
+        }
+        // SAFETY: as is_class_live.
+        Some(unsafe { core::mem::transmute::<usize, IsClassByte>(entry) })
+    }
+
+    /// X4's IsClass function of an object that may be gone, both reads guarded (region_camera's rc_is_class); None
+    /// when either read fails or the entry is NULL. Its answer is X4's byte (AL), as those modules read it.
+    pub fn is_class_fn(self) -> Option<IsClassByte> {
+        vtable_entry::<IsClassByte>(self, crate::generated::component::slot::IS_CLASS)
+    }
+
+    /// The IsClass entry of the object's vtable: a guarded read of the vtable pointer (None when unreadable or
+    /// NULL), then a plain load of the entry as C's plain-load modules make it (0 when the entry is NULL).
+    fn is_class_entry_live(self) -> Option<usize> {
+        let vtable = mem::read::<*const usize>(self.ptr())?;
+        if vtable.is_null() {
+            return None;
+        }
+        let slot = crate::generated::component::slot::IS_CLASS;
+        // SAFETY: the vtable pointer was read (guarded) from the object and is not NULL; C loads this entry with a
+        // plain load at the same moment, so a fault here is C's fault, taken by the caller's guard as in C.
+        Some(unsafe { vtable.add(slot.0 as usize).read_volatile() })
     }
 }
 

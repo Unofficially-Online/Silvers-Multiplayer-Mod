@@ -1,0 +1,157 @@
+//! Threads, events and semaphores as the C modules use them: the same Windows calls (CreateThread,
+//! WaitForSingleObject, CloseHandle, SuspendThread, ResumeThread, SetThreadPriority, CreateEventW, SetEvent,
+//! ResetEvent, CreateSemaphoreW, ReleaseSemaphore, Sleep) with C's arguments, in the order the module makes them.
+//! A handle is kept in state as C keeps its HANDLE (`Cell<Option<Handle>>`, None = NULL).
+use core::ffi::c_void;
+use core::ptr::NonNull;
+
+use crate::Address;
+
+/// A thread's entry, C's `DWORD WINAPI entry(LPVOID argument)`.
+pub type Entry = extern "system" fn(Address) -> u32;
+
+/// CreateThread's flag: the stack size is a reservation (STACK_SIZE_PARAM_IS_A_RESERVATION).
+pub const STACK_RESERVATION: u32 = 0x0001_0000;
+/// CreateThread's flag: the thread starts suspended (CREATE_SUSPENDED).
+pub const START_SUSPENDED: u32 = 0x0000_0004;
+/// A wait without a time limit (INFINITE).
+pub const WAIT_FOREVER: u32 = u32::MAX;
+/// A wait's answer when the object was signalled (WAIT_OBJECT_0).
+pub const WAIT_SIGNALLED: u32 = 0;
+/// A wait's answer when the time ran out (WAIT_TIMEOUT).
+pub const WAIT_TIMED_OUT: u32 = 0x102;
+
+unsafe extern "system" {
+    fn CreateThread(
+        attributes: *mut c_void,
+        stack: usize,
+        entry: Entry,
+        argument: Address,
+        flags: u32,
+        id: *mut u32,
+    ) -> *mut c_void;
+    fn WaitForSingleObject(handle: *mut c_void, milliseconds: u32) -> u32;
+    fn CloseHandle(handle: *mut c_void) -> i32;
+    fn SuspendThread(handle: *mut c_void) -> u32;
+    fn ResumeThread(handle: *mut c_void) -> u32;
+    fn SetThreadPriority(handle: *mut c_void, priority: i32) -> i32;
+    fn CreateEventW(
+        attributes: *mut c_void,
+        manual_reset: i32,
+        initial: i32,
+        name: *const u16,
+    ) -> *mut c_void;
+    fn SetEvent(handle: *mut c_void) -> i32;
+    fn ResetEvent(handle: *mut c_void) -> i32;
+    fn CreateSemaphoreW(attributes: *mut c_void, initial: i32, maximum: i32, name: *const u16)
+    -> *mut c_void;
+    fn ReleaseSemaphore(handle: *mut c_void, count: i32, previous: *mut i32) -> i32;
+    fn Sleep(milliseconds: u32);
+}
+
+/// A Windows handle (a thread, an event, a semaphore) as C holds its HANDLE; `Option<Handle>` is C's HANDLE with
+/// None for NULL.
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Handle(NonNull<c_void>);
+
+// SAFETY: a Handle is a transparent non-null pointer, so Option<Handle> is C's HANDLE with None as NULL.
+unsafe impl crate::c::SameLayout<*mut c_void> for Option<Handle> {}
+
+/// The handle of a Windows call's answer; None for NULL (the call failed).
+fn handle_of(raw: *mut c_void) -> Option<Handle> {
+    NonNull::new(raw).map(Handle)
+}
+
+/// C's `CreateThread(NULL, stack, entry, argument, flags, NULL)`: the new thread's handle, None when it failed.
+pub fn start(stack: usize, entry: Entry, argument: Address, flags: u32) -> Option<Handle> {
+    // SAFETY: a plain Windows call with C's arguments; the entry has the start routine's ABI.
+    handle_of(unsafe {
+        CreateThread(core::ptr::null_mut(), stack, entry, argument, flags, core::ptr::null_mut())
+    })
+}
+
+/// C's `CreateEventW(NULL, manual_reset, initially_set, NULL)`: an unnamed event, None when it failed.
+pub fn event_create(manual_reset: bool, initially_set: bool) -> Option<Handle> {
+    // SAFETY: a plain Windows call.
+    handle_of(unsafe {
+        CreateEventW(
+            core::ptr::null_mut(),
+            i32::from(manual_reset),
+            i32::from(initially_set),
+            core::ptr::null(),
+        )
+    })
+}
+
+/// C's `CreateSemaphoreW(NULL, initial, maximum, NULL)`: an unnamed semaphore, None when it failed.
+pub fn semaphore_create(initial: i32, maximum: i32) -> Option<Handle> {
+    // SAFETY: a plain Windows call.
+    handle_of(unsafe { CreateSemaphoreW(core::ptr::null_mut(), initial, maximum, core::ptr::null()) })
+}
+
+/// C's `Sleep(milliseconds)`.
+pub fn sleep(milliseconds: u32) {
+    // SAFETY: a plain Windows call.
+    unsafe { Sleep(milliseconds) }
+}
+
+impl Handle {
+    /// The handle of a HANDLE C hands over (c_api.rs, a neighbour's handle); None for NULL.
+    pub fn from_raw(raw: *mut c_void) -> Option<Handle> {
+        handle_of(raw)
+    }
+
+    /// The raw HANDLE (a status row's hex, a C neighbour's argument).
+    pub fn raw(self) -> *mut c_void {
+        self.0.as_ptr()
+    }
+
+    /// C's `WaitForSingleObject(handle, milliseconds)`: WAIT_SIGNALLED, WAIT_TIMED_OUT or Windows' other answers.
+    pub fn wait(self, milliseconds: u32) -> u32 {
+        // SAFETY: a plain Windows call on a handle C would pass the same way.
+        unsafe { WaitForSingleObject(self.raw(), milliseconds) }
+    }
+
+    /// C's `CloseHandle(handle)`: true when Windows closed it. The handle must not be used afterwards.
+    pub fn close(self) -> bool {
+        // SAFETY: as wait.
+        unsafe { CloseHandle(self.raw()) != 0 }
+    }
+
+    /// C's `SuspendThread(handle)`: the previous suspend count (u32::MAX when it failed).
+    pub fn suspend(self) -> u32 {
+        // SAFETY: as wait.
+        unsafe { SuspendThread(self.raw()) }
+    }
+
+    /// C's `ResumeThread(handle)`: the previous suspend count (u32::MAX when it failed).
+    pub fn resume(self) -> u32 {
+        // SAFETY: as wait.
+        unsafe { ResumeThread(self.raw()) }
+    }
+
+    /// C's `SetThreadPriority(handle, priority)`: true when Windows took it.
+    pub fn set_priority(self, priority: i32) -> bool {
+        // SAFETY: as wait.
+        unsafe { SetThreadPriority(self.raw(), priority) != 0 }
+    }
+
+    /// C's `SetEvent(handle)`: true when Windows set it.
+    pub fn set(self) -> bool {
+        // SAFETY: as wait.
+        unsafe { SetEvent(self.raw()) != 0 }
+    }
+
+    /// C's `ResetEvent(handle)`: true when Windows reset it.
+    pub fn reset(self) -> bool {
+        // SAFETY: as wait.
+        unsafe { ResetEvent(self.raw()) != 0 }
+    }
+
+    /// C's `ReleaseSemaphore(handle, count, NULL)`: true when Windows released it.
+    pub fn release(self, count: i32) -> bool {
+        // SAFETY: as wait.
+        unsafe { ReleaseSemaphore(self.raw(), count, core::ptr::null_mut()) != 0 }
+    }
+}

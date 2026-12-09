@@ -13,14 +13,26 @@ use core::ffi::{c_char, c_int};
 
 use crate::facts;
 
+mod block;
+mod code;
+mod near_selftest;
 mod page;
+mod saving;
 mod selftest;
 mod set;
 mod site;
+mod unwind;
 
+pub use block::{
+    PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_READWRITE, call_bytes, cas_block, flush_code, jump_bytes,
+    protect_code, rel32, swap_block, write_code, write_jump,
+};
+pub use code::{CodePage, CodeWriter};
 pub use page::{Anchor, OwnPage, Reach, Stub, Word, alloc_near, disp_fits, disp_to, make_jump_stub};
+pub use saving::{Answer, Entry, StubBytes, saving_stub_into};
 pub use set::{Policy, Set};
 pub use site::{Site, SiteState};
+pub use unwind::{UnwindOp, add_unwind};
 
 // The C library itself (src/native/engine/x4/rust_bridge.h, "Patch sites (B4)"): x4/patch.h's functions on a
 // `Site`'s record, and the gate's code_protect.

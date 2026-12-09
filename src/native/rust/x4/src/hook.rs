@@ -57,6 +57,12 @@ impl Code {
         self.0.as_ptr().cast_const()
     }
 
+    /// The code's address (a site's rel32 target, the jump a near-page session writes).
+    #[inline]
+    pub fn address(self) -> crate::Address {
+        crate::Address::new(self.0.as_ptr() as usize)
+    }
+
     /// The address as a byte pointer (the core's rel32 arithmetic).
     #[inline]
     pub(crate) const fn as_bytes(self) -> *const u8 {

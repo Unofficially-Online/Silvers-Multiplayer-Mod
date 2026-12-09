@@ -191,6 +191,37 @@ Why the main ones:
 - `test_x4_patch.exe` (`--rust --test`) drives each of these against the C library on a stand-in image of our own
   code: the same records as C twins, the same bytes, the one list, the same refusals, and the code calling Rust.
 
+## Near-page code (core B4b)
+
+The C modules around pilot_slots' near page write their stubs, trampolines and jumps themselves and swap X4's
+bytes outside the patch registry. The Rust forms keep C's bytes, order and protection changes:
+- `patch::CodePage<SIZE>` (C's `unsigned char *` page: `from_c` for pslot_page or a pslot_alloc_page page,
+  `CodePage::near(&fact, accept)` for a module's own) and `page.write(|code| ...)`, one write session:
+  code_protect RW, the body, code_protect RX, flush. The writer puts `fill_int3`, `copy`, `jump` (to our code),
+  `jump_back` (into X4's), `trampoline` (stolen bytes + jump back) and `count_and_return` (a counter stub on a
+  `Word`) at runtime offsets. Every write is checked against the page: refused, nothing written, where the C
+  would write past the page (a declared deviation; no C caller asks it). `address_at`, `holds`, `holds_jump` read.
+- `patch::saving_stub_into` / `StubBytes<ROOM>` = psnd_stub byte for byte (`Answer`, `Entry`), `then_jump` a
+  second exit; `UnwindOp` (`saving_stub(entry)` = psnd_unwind's ops) and `add_unwind(base, name, begin, size,
+  site_rva, ops)` = unwind_stub_add_in (C, through the bridge).
+- `patch::swap_block(base, rva, expected, value)` = pview_cas: one `lock cmpxchg16b` of the aligned block, the
+  same checks; Rust callers use it directly. `write_code(at, bytes)` = the plain protected write some modules
+  make. `rel32`, `call_bytes`, `jump_bytes`, `write_jump` build the site bytes. Neither write joins the registry
+  (C's never did).
+- Modules whose C makes its own protect / swap / flush order compose `protect_code(at, size, PAGE_*)`,
+  `cas_block(at, expected, value)` (the bare 16-byte CAS: the bytes found) and `flush_code(at, size)` in C's order.
+- `x4::virtual_call_shim!(pub name, query = f, slot = SLOT)`: the naked entry for X4's 6-byte `call [rax+slot]`
+  rewritten to a 5-byte call (pilot_foot_body's kill guard): `f(object)` nonzero answers 1, 0 makes X4's call.
+- Stack and fault state: `x4::Register`; `ExceptionInfo::register(r)` and `frames()`; `guard::FrameWalk::here()`
+  (the caller's registers, C's RtlCaptureContext) with `rip`, `rsp`, `register`, `set_rip`, `step` (table, else a
+  leaf's return address through the guarded read) and `step_by_table`. `X4Lock::leave_if_owned()` after a fault
+  skipped X4's LeaveCriticalSection; `Address::decrement_i32()` = InterlockedDecrement on an X4 LONG.
+- `rust_shell.py --wrap` keeps an umbrella's includes of OTHER modules in the middle of its body outside the
+  switch, after the Rust part (two `#ifndef` blocks), so those modules see the Rust functions.
+- `test_x4_near.exe` (`--rust --test`) compares every byte with the C modules' functions, runs the stubs, catches
+  a fault through a stub's unwind entry, has C and Rust swap one block from four threads at once, runs the shim
+  on a stand-in call site, and walks stacks from a captured context and from a fault.
+
 ## The boundary with the C unit
 
 - `rust_bridge.h` exports the C gate's own implementations to Rust: `x4c_read` (read_local), the build map, the pin

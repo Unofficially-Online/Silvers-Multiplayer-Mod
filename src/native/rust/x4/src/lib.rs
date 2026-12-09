@@ -6,7 +6,8 @@
 //! - X4 memory is read through the gate's one guarded read (`mem`), never by a plain dereference, except where
 //!   X4 itself just handed us the object (documented per function).
 //! - X4 functions are called at the addresses the facts name, with the Windows x64 C ABI (`call`).
-//! - Code is changed only by compare-and-swap of aligned 16-byte blocks (`patch`).
+//! - Code is changed only through `patch`: compare-and-swap of aligned 16-byte blocks, and the plain protected
+//!   write (`patch::write_code`) only where the C module made one.
 //! - Module state is one struct of `Cell<T>` fields (C's plain statics, same layout) and atomics where C used
 //!   Interlocked*; never a reference into it.
 //! - Floating point follows C's rules: no fast-math, no FMA contraction, SSE2 only (`float`).
@@ -38,6 +39,7 @@ pub mod module;
 pub mod os;
 pub mod own;
 pub mod patch;
+pub mod register;
 pub mod registry;
 pub mod require;
 pub mod row;
@@ -45,6 +47,7 @@ pub mod selftest;
 pub mod stack;
 pub mod state;
 pub mod sync;
+pub mod thread;
 pub mod thunk;
 pub mod tls;
 
@@ -56,6 +59,7 @@ pub use generated::Component;
 pub use global::{Cell, Global};
 pub use module::Needs;
 pub use own::{OwnCells, OwnTable};
+pub use register::Register;
 pub use require::{PinBuffer, pin_ok, require};
 pub use row::Row;
 pub use state::{CText, FixedList, Flag};

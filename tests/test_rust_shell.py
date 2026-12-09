@@ -126,6 +126,29 @@ class WrapTests(unittest.TestCase):
         self.assertIn('#include "d/m/rust_lua.h"', lua.read_text(encoding='utf-8'))
         self.assertTrue(rust_shell.wrapped('d/m'))
 
+    def test_includes_of_other_modules_stay_outside_the_switch(self):
+        # pilot_present's form: its own modules come in the middle and use its functions (rust.h gives them).
+        body = ('static int p_hold(void) { return 1; }\n\n/* ---- Own modules ---- */\n\n'
+                '#include "e/eye.h"\n#include "e/walk.h" /* a walk */\n\n/* ---- Parts ---- */\n\n'
+                '#include "d/p/scope.h"\n#include "d/p/status.h"\n')
+        umbrella = self.write('d/p.h', '/* P. */\n' + body)
+        rust_shell.wrap('d/p')
+        text = umbrella.read_text(encoding='utf-8')
+        rust = '#else\n#include "d/p/rust.h"\n#endif\n'
+        self.assertEqual(text, '/* P. */\n#ifndef X4MP_RUST_P /* ' + rust_shell.UMBRELLA_NOTE + ' */\n'
+                         'static int p_hold(void) { return 1; }\n\n/* ---- Own modules ---- */\n' + rust
+                         + '#include "e/eye.h"\n#include "e/walk.h" /* a walk */\n#ifndef X4MP_RUST_P\n\n'
+                         '/* ---- Parts ---- */\n\n#include "d/p/scope.h"\n#include "d/p/status.h"\n'
+                         + rust_shell.CHECK_INCLUDE.format(module='d/p') + '#endif\n')
+        self.assertTrue(rust_shell.wrapped('d/p'))
+        rust_shell.wrap('d/p')
+        self.assertEqual(umbrella.read_text(encoding='utf-8'), text)  # idempotent
+        # code between the includes of other modules is refused, nothing written
+        bad = self.write('d/q.h', '/* Q. */\nstatic int q;\n#include "e/eye.h"\nstatic int r;\n#include "e/walk.h"\n')
+        with self.assertRaises(SystemExit):
+            rust_shell.wrap('d/q')
+        self.assertNotIn('#ifndef', bad.read_text(encoding='utf-8'))
+
     def test_lua_wrappers_go_to_rust_lua_with_a_lua_file(self):
         self.write('d/m.h', '/* M. */\n')
         self.write('d/lua/m_lua.h', '/* L. */\n')
@@ -216,6 +239,18 @@ class SpellingTests(unittest.TestCase):
         self.assertEqual(rust_shell.declare('x4::patch::Site', 'call', {}), 'x4_patch_site call')
         self.assertEqual(rust_shell.declare('[Site; VIEW_SITES]', 'loads', {}), 'x4_patch_site loads[VIEW_SITES]')
         self.assertEqual(rust_shell.declare('Option<x4::patch::OwnPage<4096>>', 'page', {}), 'unsigned char *page')
+        # x4::Needs<N> (core B3i): C's `const x4_function *const name[N]`, its getter a pointer to that array.
+        self.assertEqual(rust_shell.declare('x4::Needs<12>', 'view_points_needs', {}),
+                         'const x4_function *const view_points_needs[12]')
+        self.assertEqual(rust_shell.declare('*mut Needs<12>', 'get(void)', {}), 'const x4_function *const (*get(void))[12]')
+        self.assertEqual(rust_shell.type_name('Needs<VIEW_NEEDS>', {}), 'const x4_function *const[VIEW_NEEDS]')
+
+    def test_float_constants_compare_bits(self):
+        api = rust_shell.Api.__new__(rust_shell.Api)
+        api.module, api.prefix, api.constants, api.layouts = 'a/b', 'x4ab', ['AB_MOUSE'], []
+        text = rust_shell.checks([api])
+        self.assertIn('x4ab_const_AB_MOUSE() != X4_RUST_CONST_BITS(AB_MOUSE)', text)
+        self.assertIn('_Generic((v), double: x4_rust_const_f64, float: x4_rust_const_f32', text)
         self.assertEqual(rust_shell.declare('Option<Stub<64>>', 'stub', {}), 'unsigned char *stub')
         self.assertEqual(rust_shell.declare('CRITICAL_SECTION', 'lock', {}), 'CRITICAL_SECTION lock')
 

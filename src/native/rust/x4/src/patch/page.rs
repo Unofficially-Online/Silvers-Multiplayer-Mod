@@ -107,6 +107,20 @@ impl Word {
         Address::new(unsafe { self.0.as_ptr().read_volatile() } as usize)
     }
 
+    /// The word's value (a plain volatile load: C's `*(volatile LONG64 *)p`, e.g. a stub's counter).
+    #[inline]
+    pub fn get(self) -> u64 {
+        // SAFETY: as store_code, a load.
+        unsafe { self.0.as_ptr().read_volatile() }
+    }
+
+    /// Set the word's value (a plain volatile store: C's `*(volatile LONG64 *)p = v`).
+    #[inline]
+    pub fn set(self, value: u64) {
+        // SAFETY: as store_code.
+        unsafe { self.0.as_ptr().write_volatile(value) }
+    }
+
     /// The address as C sees it: c_api.rs and the core only.
     #[inline]
     pub const fn as_c(self) -> *mut u64 {

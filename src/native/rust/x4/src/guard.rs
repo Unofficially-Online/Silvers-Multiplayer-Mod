@@ -248,6 +248,129 @@ impl ExceptionInfo {
         // SAFETY: as rip; Rsp is at 0x98.
         unsafe { self.pointers().context.add(CONTEXT_RSP).cast::<u64>().read_unaligned() }
     }
+
+    /// A general register of the ContextRecord (C's `c->Rcx` and the like).
+    pub fn register(&self, register: crate::Register) -> u64 {
+        // SAFETY: as rip; the integer registers are at 0x78 + 8 n in machine order.
+        unsafe { self.pointers().context.add(context_register(register)).cast::<u64>().read_unaligned() }
+    }
+
+    /// A walk of the stack from the fault (C's `CONTEXT walk = *c`).
+    pub fn frames(&self) -> FrameWalk {
+        let mut walk = FrameWalk { context: [0; CONTEXT_SIZE] };
+        // SAFETY: the ContextRecord of a filter call is a full x64 CONTEXT (CONTEXT_SIZE bytes).
+        unsafe {
+            core::ptr::copy_nonoverlapping(self.pointers().context, walk.context.as_mut_ptr(), CONTEXT_SIZE)
+        };
+        walk
+    }
+}
+
+/// sizeof(CONTEXT) on x64.
+const CONTEXT_SIZE: usize = 0x4d0;
+/// CONTEXT.Rax; each next general register 8 bytes on, in machine order.
+const CONTEXT_RAX: usize = 0x78;
+/// UNW_FLAG_NHANDLER.
+const UNW_FLAG_NHANDLER: u32 = 0;
+
+/// The CONTEXT offset of a general register.
+const fn context_register(register: crate::Register) -> usize {
+    CONTEXT_RAX + 8 * register.number() as usize
+}
+
+/// A stack walk: a CONTEXT (16-aligned, as Windows wants it) unwound frame by frame by the image's unwind tables
+/// (the C modules' RtlLookupFunctionEntry + RtlVirtualUnwind loop).
+#[repr(C, align(16))]
+pub struct FrameWalk {
+    context: [u8; CONTEXT_SIZE],
+}
+
+impl FrameWalk {
+    /// The caller's own registers now (C's RtlCaptureContext in the calling function): always inlined, so the
+    /// walk starts in the caller's frame, which stays live while it walks.
+    #[inline(always)]
+    pub fn here() -> FrameWalk {
+        let mut walk = FrameWalk { context: [0; CONTEXT_SIZE] };
+        // SAFETY: a CONTEXT-sized, 16-aligned buffer of ours.
+        unsafe { crate::os::RtlCaptureContext(walk.context.as_mut_ptr().cast()) };
+        walk
+    }
+
+    /// A u64 of the CONTEXT.
+    fn get(&self, offset: usize) -> u64 {
+        u64::from_le_bytes(self.context[offset..offset + 8].try_into().unwrap_or([0; 8]))
+    }
+
+    /// Set a u64 of the CONTEXT.
+    fn put(&mut self, offset: usize, value: u64) {
+        self.context[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
+    }
+
+    /// The frame's Rip (0 when the walk ran out).
+    #[inline]
+    pub fn rip(&self) -> u64 {
+        self.get(CONTEXT_RIP)
+    }
+
+    /// The frame's Rsp.
+    #[inline]
+    pub fn rsp(&self) -> u64 {
+        self.get(CONTEXT_RSP)
+    }
+
+    /// A general register as the unwind left it for this frame (C's `c.Rdi` after RtlVirtualUnwind).
+    #[inline]
+    pub fn register(&self, register: crate::Register) -> u64 {
+        self.get(context_register(register))
+    }
+
+    /// Go on from another place (C's `c.Rip = resume` before walking on).
+    #[inline]
+    pub fn set_rip(&mut self, rip: u64) {
+        self.put(CONTEXT_RIP, rip);
+    }
+
+    /// One frame up, by the unwind table at Rip; false (the walk unchanged) when Rip has none (C's `break` of the
+    /// table-only walks).
+    pub fn step_by_table(&mut self) -> bool {
+        let mut module = 0u64;
+        let rip = self.rip();
+        // SAFETY: Windows' own lookup of a code address; null when there is no table.
+        let function = unsafe { crate::os::RtlLookupFunctionEntry(rip, &mut module, core::ptr::null_mut()) };
+        if function.is_null() {
+            return false;
+        }
+        let (mut handler, mut frame) = (core::ptr::null_mut(), 0u64);
+        // SAFETY: the entry just found for this Rip and our 16-aligned CONTEXT, as the C loop calls it.
+        unsafe {
+            crate::os::RtlVirtualUnwind(
+                UNW_FLAG_NHANDLER,
+                module,
+                rip,
+                function,
+                self.context.as_mut_ptr().cast(),
+                &mut handler,
+                &mut frame,
+                core::ptr::null_mut(),
+            )
+        };
+        true
+    }
+
+    /// One frame up as pres_fault_describe and rid_frame_at walk: by the unwind table at Rip, else a leaf (the
+    /// return address read at Rsp through the gate's guarded read, Rsp + 8); false when that read fails.
+    pub fn step(&mut self) -> bool {
+        if self.step_by_table() {
+            return true;
+        }
+        let rsp = self.rsp();
+        let Some(back) = crate::Address::new(rsp as usize).read::<u64>() else {
+            return false;
+        };
+        self.put(CONTEXT_RIP, back);
+        self.put(CONTEXT_RSP, rsp.wrapping_add(8));
+        true
+    }
 }
 
 /// Which exceptions a guard takes (the C `__except` filters of the gate's modules).

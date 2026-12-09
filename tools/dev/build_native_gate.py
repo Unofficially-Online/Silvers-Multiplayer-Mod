@@ -239,6 +239,8 @@ def build(args, p):
                      check=True)
             compile_(common+[str(source/'x4/tests/test_x4_patch.c'), '-lbcrypt', '-lws2_32', '-o', str(out/'test_x4_patch.exe')],
                      check=True)
+            compile_(common+[str(source/'x4/tests/test_x4_near.c'), '-lbcrypt', '-lws2_32', '-o', str(out/'test_x4_near.exe')],
+                     check=True)
         if args.rust_view_points:   # the view points' text from both languages
             dump = source/'determinism/attention/view_points/tests/test_view_points_dump.c'
             compile_(common+[str(dump), '-lbcrypt', '-lws2_32', '-o', str(out/'test_view_points_dump_rs.exe')], check=True)
@@ -305,6 +307,7 @@ def build(args, p):
         if args.rust:
             run([str(out/'test_x4_rust.exe')], check=True)
             run([str(out/'test_x4_patch.exe')], check=True)
+            run([str(out/'test_x4_near.exe')], check=True)
         if args.rust_view_points:
             texts = []
             for variant in ('c', 'rs'):

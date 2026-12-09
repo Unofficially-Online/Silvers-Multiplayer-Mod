@@ -357,6 +357,14 @@ X4_API BOOL x4c_code_protect(LPVOID address, SIZE_T size, DWORD protect, PDWORD 
     return code_protect(address, size, protect, old);
 }
 
+/* An unwind entry of our code on a near page (x4::patch::add_unwind, core B4b); 1 registered. */
+X4_API int x4c_unwind_stub_add_in(const unsigned char *base, const char *name, const unsigned char *begin,
+                                  unsigned size, uint32_t site, const unwind_op_t *ops, unsigned count);
+X4_API int x4c_unwind_stub_add_in(const unsigned char *base, const char *name, const unsigned char *begin,
+                                  unsigned size, uint32_t site, const unwind_op_t *ops, unsigned count) {
+    return unwind_stub_add_in(base, name, begin, size, site, ops, count) != NULL;
+}
+
 /* The thunk page (x4::thunk::Slot). */
 
 X4_API unsigned char *x4c_thunk_page(void);

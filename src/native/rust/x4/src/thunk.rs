@@ -157,6 +157,45 @@ macro_rules! register_thunk {
     };
 }
 
+/// A naked entry `$name` for X4's 6-byte `call [rax+slot]` rewritten to a 5-byte `call` of it (through a jump on
+/// a near page): the return skips X4's leftover 6th byte; `$query: extern "C" fn(object) -> c_int` is asked with
+/// X4's object (rcx), X4's argument registers kept around it; 0 makes X4's own virtual call (`jmp [[rcx]+slot]`,
+/// rcx..r9 as X4 had them), nonzero answers `al = 1` here (C's pfbody_kill_entry; `slot` is a `facts::Slot`).
+/// Entered as X4 calls (rsp 8 mod 16). Its code is `Code::of::<unsafe extern "C" fn()>($name)`.
+#[macro_export]
+macro_rules! virtual_call_shim {
+    ($vis:vis $name:ident, query = $query:path, slot = $slot:expr) => {
+        /// # Safety
+        /// Only X4's rewritten call site calls it, with X4's object in rcx.
+        #[unsafe(naked)]
+        $vis unsafe extern "C" fn $name() {
+            core::arch::naked_asm!(
+                "inc qword ptr [rsp]",
+                "push rcx",
+                "push rdx",
+                "push r8",
+                "push r9",
+                "sub rsp, 0x28",
+                "call {query}",
+                "add rsp, 0x28",
+                "pop r9",
+                "pop r8",
+                "pop rdx",
+                "pop rcx",
+                "test eax, eax",
+                "jnz 2f",
+                "mov rax, qword ptr [rcx]",
+                "jmp qword ptr [rax + {slot}]",
+                "2:",
+                "mov al, 1",
+                "ret",
+                query = sym $query,
+                slot = const $crate::facts::Slot::offset($slot),
+            )
+        }
+    };
+}
+
 /// The demonstration hook the gate test calls through `x4_thunk_demo`: rax = 2*rcx + rdx, xmm0 low = xmm1 low.
 pub extern "C" fn demo_hook(registers: &mut Registers) {
     registers.rax = registers.rcx.wrapping_mul(2).wrapping_add(registers.rdx);

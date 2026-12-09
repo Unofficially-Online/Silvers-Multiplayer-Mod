@@ -284,6 +284,10 @@ void x4c_unwind_capture(void);
 void x4c_unwind_capture(void) {
     __builtin_trap();
 }
+void x4c_unwind_stub_add_in(void);
+void x4c_unwind_stub_add_in(void) {
+    __builtin_trap();
+}
 void x4evrng_c_accept_ui_c(void);
 void x4evrng_c_accept_ui_c(void) {
     __builtin_trap();

@@ -242,3 +242,78 @@ pub extern "C" fn x4_test_call_at(
     type Shape = extern "C" fn(u64, *const c_char, *const c_char, f32, f32, f64) -> u64;
     crate::Address::new(entry).as_c_fn::<Shape>().map_or(u64::MAX, |call| call(id, first, second, x, y, z))
 }
+
+/// Component::is_class_fn (live 0) or is_class_fn_live (live 1) of a stand-in object, called with the class: 1 or 0
+/// its byte answer, 2 None (no object, unreadable or NULL vtable, NULL entry).
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_test_is_class_fn(object: usize, live: c_int, class_id: c_int) -> c_int {
+    let entry = crate::Address::new(object).component().and_then(|component| {
+        let found = if live != 0 { component.is_class_fn_live() } else { component.is_class_fn() };
+        found.map(|is_class| (component, is_class))
+    });
+    entry.map_or(2, |(component, is_class)| c_int::from(is_class(component.ptr().cast(), class_id) != 0))
+}
+
+/// The test thread's entry: writes 41 into the record's first word, sets its event, releases its semaphore.
+extern "system" fn test_thread_entry(record: crate::Address) -> u32 {
+    use crate::thread::Handle;
+    record.store_plain::<u64>(41);
+    let event = Handle::from_raw(record.offset(8).load_plain::<usize>() as *mut c_void);
+    let semaphore = Handle::from_raw(record.offset(16).load_plain::<usize>() as *mut c_void);
+    let set = event.is_some_and(Handle::set);
+    let released = semaphore.is_some_and(|handle| handle.release(1));
+    u32::from(set) | (u32::from(released) << 1)
+}
+
+/// x4::thread on a C record of three words (answer, event, semaphore): one bit per step that answered as Windows
+/// documents it, from bit 0: event, semaphore, suspended start with a 4 MB reservation, priority, resume, event
+/// signalled, semaphore signalled, thread ended, reset event times out, all handles closed.
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_test_threads(record: *mut u64) -> u64 {
+    use crate::thread::{self, WAIT_FOREVER, WAIT_SIGNALLED, WAIT_TIMED_OUT};
+    let at = crate::Address::new(record as usize);
+    let event = thread::event_create(true, false);
+    let semaphore = thread::semaphore_create(0, 2);
+    at.offset(8).store_plain::<usize>(event.map_or(0, |handle| handle.raw() as usize));
+    at.offset(16).store_plain::<usize>(semaphore.map_or(0, |handle| handle.raw() as usize));
+    let flags = thread::STACK_RESERVATION | thread::START_SUSPENDED;
+    let worker = thread::start(4 << 20, test_thread_entry, at, flags);
+    let mut bits = u64::from(event.is_some()) | (u64::from(semaphore.is_some()) << 1);
+    bits |= u64::from(worker.is_some()) << 2;
+    let (Some(event), Some(semaphore), Some(worker)) = (event, semaphore, worker) else { return bits };
+    bits |= u64::from(worker.set_priority(-1)) << 3;
+    bits |= u64::from(worker.resume() == 1) << 4;
+    bits |= u64::from(event.wait(WAIT_FOREVER) == WAIT_SIGNALLED) << 5;
+    bits |= u64::from(semaphore.wait(WAIT_FOREVER) == WAIT_SIGNALLED) << 6;
+    bits |= u64::from(worker.wait(WAIT_FOREVER) == WAIT_SIGNALLED) << 7;
+    bits |= u64::from(event.reset() && event.wait(0) == WAIT_TIMED_OUT) << 8;
+    thread::sleep(0);
+    bits |= u64::from(event.close() && semaphore.close() && worker.close()) << 9;
+    bits
+}
+
+/// Core B3i's two c_api forms, read back by test_x4_rust.c: a `constants` entry whose Rust const carries the C
+/// name (FAQ S30: the getter must answer the value, not its own address) and a needs list in `state`.
+mod b3i {
+    use crate::facts::Function;
+    use crate::module::Needs;
+
+    /// A constant named exactly like the C side's name for it.
+    const X4_TEST_S30: i64 = 0x5330;
+    /// A double constant (compared by its bits).
+    const X4_TEST_F64: f64 = 0.004;
+    /// A float constant (compared by its bits).
+    const X4_TEST_F32: f32 = -1.5;
+    /// First stand-in X4 function of the test needs list.
+    static TEST_FIRST: Function = Function::new(0x1000, 8, c"", c"test.first");
+    /// Second stand-in X4 function of the test needs list.
+    static TEST_SECOND: Function = Function::new(0x2000, 16, c"", c"test.second");
+    /// The needs list C reads as `const x4_function *const [2]`.
+    static TEST_NEEDS: Needs<2> = Needs([&TEST_FIRST, &TEST_SECOND]);
+
+    crate::c_api! {
+        module "x4/selftest" prefix x4_test_b3i;
+        state { test_needs: Needs<2> = TEST_NEEDS; }
+        constants { X4_TEST_S30 = X4_TEST_S30; X4_TEST_F64 = X4_TEST_F64; X4_TEST_F32 = X4_TEST_F32; }
+    }
+}

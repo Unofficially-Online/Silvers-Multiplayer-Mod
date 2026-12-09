@@ -273,6 +273,7 @@ PRIMITIVES = {
     'CText': 'const char *', 'Flag': 'int', 'bool': None, 'LargeInteger': 'LARGE_INTEGER',
     'CRITICAL_SECTION': 'CRITICAL_SECTION', 'Site': 'x4_patch_site',
 }
+NEEDS = re.compile(r'Needs<\s*(\w+)\s*>')   # x4::Needs<N>: an array of N `const x4_function *`
 OWN_PAGE = re.compile(r'Option<\s*(?:OwnPage|Stub)\s*<[^<>]*>\s*>')   # our page or stub: C's `unsigned char *`
 
 
@@ -285,6 +286,9 @@ def declare(kind, declarator, structs, const=False, volatile=False):
     if m:
         return declare(m.group(1), declarator, structs, const, volatile=True)
     space = ' ' if declarator and not declarator.startswith('[') else ''
+    m = NEEDS.fullmatch(kind)
+    if m:   # x4::Needs<N>: a module's needs list, C's `const x4_function *const name[N]`
+        return f'const x4_function *const{space}{declarator}[{m.group(1)}]'
     m = re.fullmatch(r'Option<\s*(?:unsafe\s+)?extern\s+"C"\s+fn\s*\((.*)\)\s*(?:->\s*(.+))?>', kind)
     if m:
         params = ', '.join(declare(t, '', structs) for t in split_top(m.group(1), ',')) or 'void'
@@ -300,7 +304,7 @@ def declare(kind, declarator, structs, const=False, volatile=False):
         inner = f'*volatile {declarator}'.rstrip() if volatile else f'*{declarator}'   # a volatile pointer
         pointee = m.group(2).strip()
         bare = re.sub(r'^Volatile<\s*(.*?)\s*>$', r'\1', pointee)
-        if bare.startswith('[') or re.match(r'Option<\s*extern', bare):
+        if bare.startswith('[') or NEEDS.fullmatch(bare) or re.match(r'Option<\s*extern', bare):
             inner = f'({inner})'
         return declare(pointee, inner, structs, const=pointee_const)
     m = re.fullmatch(r'\[(.+);\s*(\w+)\]', kind)
@@ -458,7 +462,16 @@ def imports(apis):
 def checks(apis):
     lines = [GENERATED.format(source="every module's c_api.rs (constants, layouts)"),
              '/* Constants and struct layouts the Rust modules share with C: compared once at the test program\'s',
-             ' * start (core/tests/test_gate.c). */', '#ifndef X4_RUST_CHECKS_H', '#define X4_RUST_CHECKS_H']
+             ' * start (core/tests/test_gate.c). */', '#ifndef X4_RUST_CHECKS_H', '#define X4_RUST_CHECKS_H',
+             '/* A constant as the 64 bits Rust answers (x4::c::ConstBits): an integer by value, a double or float by its',
+             ' * bits, so a float macro is compared exactly. */',
+             'static inline int64_t x4_rust_const_int(int64_t v) { return v; }',
+             'static inline int64_t x4_rust_const_f64(double v) {',
+             '    uint64_t b;', '    __builtin_memcpy(&b, &v, 8);', '    return (int64_t)b;', '}',
+             'static inline int64_t x4_rust_const_f32(float v) {',
+             '    uint32_t b;', '    __builtin_memcpy(&b, &v, 4);', '    return (int64_t)b;', '}',
+             '#define X4_RUST_CONST_BITS(v) _Generic((v), double: x4_rust_const_f64, float: x4_rust_const_f32, \\',
+             '                                    default: x4_rust_const_int)(v)']
     for api in apis:
         for name in api.constants:
             lines.append(f'int64_t {api.prefix}_const_{name}(void);')
@@ -467,7 +480,7 @@ def checks(apis):
     lines += ['static unsigned x4_rust_shell_checks(void) {', '    unsigned checked = 0;']
     for api in apis:
         for name in api.constants:
-            lines.append(f'    if ({api.prefix}_const_{name}() != (int64_t)({name})) {{')
+            lines.append(f'    if ({api.prefix}_const_{name}() != X4_RUST_CONST_BITS({name})) {{')
             lines.append(f'        printf("rust shells: {api.module}: {name} differs from C\'s\\n");')
             lines.append('        abort();')
             lines.append('    }')
@@ -602,21 +615,57 @@ def check_home(module):
     return luas[-1] if luas else umbrella(module)
 
 
+FOREIGN_INCLUDE = re.compile(r'^#include "([^"]+)"[^\n]*\n', re.M)
+
+
+def foreign_run(body, module):
+    """Where the umbrella includes OTHER modules in the middle of its body (pilot_present's own modules, which use
+    its functions): (start, end) of the lines from the first such include to the end of the last; None when there
+    is none. Only those includes, blank lines and comment lines may lie between them."""
+    runs = [m for m in FOREIGN_INCLUDE.finditer(body) if not m.group(1).startswith(module + '/')]
+    if not runs:
+        return None
+    start, end = runs[0].start(), runs[-1].end()
+    for line in body[start:end].splitlines():
+        stripped = line.strip()
+        if stripped and not FOREIGN_INCLUDE.match(line + '\n') and not (stripped.startswith('/*')
+                                                                        and stripped.endswith('*/')):
+            raise SystemExit(f'{module}: code between the includes of other modules: {stripped}')
+    return start, end
+
+
+def unswitched(body, define):
+    """The body without an earlier switch of this tool (one block, or two around the includes of other modules)."""
+    opening = re.match(rf'#ifndef {define}\b[^\n]*\n', body)
+    if not opening:
+        return body
+    body = body[opening.end():]
+    middle = re.search(rf'#else\n#include "[^"]*/rust(_lua)?\.h"\n#endif\n(.*?)#ifndef {define}\n', body, re.S)
+    if middle:
+        body = body[:middle.start()] + middle.group(2) + body[middle.end():]
+    cut = body.rstrip().rfind('#endif')
+    body = body[:cut]
+    return re.sub(r'#else\n#include "[^"]*/rust(_lua)?\.h"\n?\s*$', '', body.rstrip() + '\n')
+
+
 def switched(text, define, module, rust_include, with_check, note):
     """The file's text as the Rust switch wants it: `#ifndef define` (the C, then the type checks when this file
-    holds them) `#else` the Rust part `#endif`; an older switch of this tool is rebuilt the same way."""
+    holds them) `#else` the Rust part `#endif`; an older switch of this tool is rebuilt the same way. When the body
+    includes other modules in its middle, those lines stay outside the switch, after the Rust part (they use the
+    module's functions, which rust.h then gives): `#ifndef` the C before them `#else` the Rust part `#endif`, the
+    includes, `#ifndef` the C after them (and the checks) `#endif`."""
     top = re.match(r'(\s*/\*.*?\*/\s*\n)', text, re.S)
     head = top.group(1) if top else ''
-    body = text[len(head):]
-    opening = re.match(rf'#ifndef {define}\b[^\n]*\n', body)
-    if opening:
-        body = body[opening.end():]
-        cut = body.rstrip().rfind('#endif')
-        body = body[:cut]
-        body = re.sub(r'#else\n#include "[^"]*/rust(_lua)?\.h"\n?\s*$', '', body.rstrip() + '\n')
-    body = body.replace(CHECK_INCLUDE.format(module=module), '').rstrip()
+    body = unswitched(text[len(head):], define)
+    body = body.replace(CHECK_INCLUDE.format(module=module), '').rstrip() + '\n'
     check = CHECK_INCLUDE.format(module=module) if with_check else ''
-    return f'{head}#ifndef {define} /* {note} */\n{body}\n{check}#else\n#include "{rust_include}"\n#endif\n'
+    rust = f'#else\n#include "{rust_include}"\n#endif\n'
+    run = foreign_run(body, module)
+    if run is None:
+        return f'{head}#ifndef {define} /* {note} */\n{body.rstrip()}\n{check}{rust}'
+    before, includes, after = body[:run[0]], body[run[0]:run[1]], body[run[1]:]
+    return (f'{head}#ifndef {define} /* {note} */\n{before.rstrip()}\n{rust}{includes}#ifndef {define}\n'
+            f'{after.rstrip()}\n{check}#endif\n')
 
 
 def wrapped(module):

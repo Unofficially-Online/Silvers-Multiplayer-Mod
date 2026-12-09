@@ -137,7 +137,22 @@ impl X4Lock {
     pub fn with<R: Copy + Default, F: FnOnce() -> R>(self, body: F) -> R {
         call_locked(self.0.as_c().cast(), body)
     }
+
+    /// After a fault skipped X4's own LeaveCriticalSection: leave the section when this thread owns it (C's plain
+    /// read of `OwningThread == (HANDLE)GetCurrentThreadId()`, then LeaveCriticalSection); whether it left.
+    pub fn leave_if_owned(self) -> bool {
+        let owner = self.0.offset(OWNING_THREAD).load_plain::<usize>();
+        if owner != crate::os::thread_id() as usize {
+            return false;
+        }
+        // SAFETY: X4's own initialized CRITICAL_SECTION that this thread owns (checked just now), as C's call.
+        unsafe { LeaveCriticalSection(self.0.as_c().cast()) };
+        true
+    }
 }
+
+/// CRITICAL_SECTION.OwningThread (x64).
+const OWNING_THREAD: usize = 0x10;
 
 /// Enter `section`, run `body` inside the C core's __try/__finally shell (x4c_call_locked), leave on every exit.
 fn call_locked<R: Copy + Default, F: FnOnce() -> R>(section: *mut c_void, body: F) -> R {

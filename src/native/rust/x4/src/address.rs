@@ -120,6 +120,14 @@ impl Address {
         }
     }
 
+    /// C's InterlockedDecrement on an X4 LONG here (e.g. dropping a lookup's reference): the new value.
+    #[inline(always)]
+    pub fn decrement_i32(self) -> i32 {
+        // SAFETY: the module's C makes this same interlocked access here (an aligned 4-byte LONG).
+        let word = unsafe { core::sync::atomic::AtomicI32::from_ptr(self.0 as *mut i32) };
+        word.fetch_sub(1, core::sync::atomic::Ordering::SeqCst).wrapping_sub(1)
+    }
+
     /// C's InterlockedCompareExchange64(p, 0, 0) used as a read: a SeqCst load of the word here.
     #[inline(always)]
     pub fn load_seqcst_u64(self) -> u64 {

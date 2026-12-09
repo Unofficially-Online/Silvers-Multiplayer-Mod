@@ -7,6 +7,7 @@ pub(crate) const MEM_RESERVE: u32 = 0x2000;
 pub(crate) const MEM_RELEASE: u32 = 0x8000;
 pub(crate) const PAGE_READWRITE: u32 = 0x04;
 pub(crate) const PAGE_EXECUTE_READ: u32 = 0x20;
+pub(crate) const PAGE_EXECUTE_READWRITE: u32 = 0x40;
 
 unsafe extern "system" {
     fn GetCurrentThreadId() -> u32;
@@ -29,6 +30,18 @@ unsafe extern "system" {
     pub(crate) fn QueryPerformanceFrequency(frequency: *mut i64) -> i32;
     fn GetLastError() -> u32;
     pub(crate) fn RaiseException(code: u32, flags: u32, count: u32, arguments: *const usize);
+    pub(crate) fn RtlCaptureContext(context: *mut c_void);
+    pub(crate) fn RtlLookupFunctionEntry(pc: u64, image_base: *mut u64, history: *mut c_void) -> *mut c_void;
+    pub(crate) fn RtlVirtualUnwind(
+        handler_type: u32,
+        image_base: u64,
+        pc: u64,
+        function: *mut c_void,
+        context: *mut c_void,
+        handler_data: *mut *mut c_void,
+        establisher_frame: *mut u64,
+        context_pointers: *mut c_void,
+    ) -> *mut c_void;
     fn SetLastError(code: u32);
 }
 
