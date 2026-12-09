@@ -26,6 +26,7 @@ unsafe extern "system" {
     pub(crate) fn InitializeCriticalSection(section: *mut c_void);
     pub(crate) fn EnterCriticalSection(section: *mut c_void);
     pub(crate) fn LeaveCriticalSection(section: *mut c_void);
+    pub(crate) fn TryEnterCriticalSection(section: *mut c_void) -> i32;
     pub(crate) fn AddVectoredExceptionHandler(first: u32, handler: *const c_void) -> *mut c_void;
     pub(crate) fn QueryPerformanceCounter(count: *mut i64) -> i32;
     pub(crate) fn QueryPerformanceFrequency(frequency: *mut i64) -> i32;
@@ -59,6 +60,24 @@ pub fn module_loaded(name: &[u16]) -> bool {
     debug_assert!(name.last() == Some(&0));
     // SAFETY: a NUL-terminated wide string that lives for the call.
     unsafe { !GetModuleHandleW(name.as_ptr()).is_null() }
+}
+
+/// The function `name` a loaded DLL exports (C's `GetProcAddress(GetModuleHandleW(module), name)`; `module` UTF-16
+/// with a terminating 0, refused otherwise); None when the DLL is not loaded or has no such export. X4's Lua runtime
+/// (`lua::export`), kernel32's and ntdll's calls a module looks up before it arms. The answer becomes a typed
+/// function by `Address::as_c_fn::<F>()`.
+pub fn export(module: &[u16], name: &core::ffi::CStr) -> Option<crate::Address> {
+    if module.last() != Some(&0) {
+        return None;
+    }
+    // SAFETY: a NUL-terminated wide string that lives for the call.
+    let handle = unsafe { GetModuleHandleW(module.as_ptr()) };
+    if handle.is_null() {
+        return None;
+    }
+    // SAFETY: a module handle Windows just gave and a NUL-terminated name.
+    let function = unsafe { GetProcAddress(handle, name.as_ptr()) };
+    (!function.is_null()).then(|| crate::Address::new(function as usize))
 }
 
 /// A DLL of that name is loaded (C's `GetModuleHandleA(name) != NULL`).
@@ -130,6 +149,7 @@ pub fn capture_rtl(skip: u32, frames: &mut [*mut c_void]) -> usize {
 
 unsafe extern "system" {
     fn GetModuleHandleA(name: *const core::ffi::c_char) -> *mut c_void;
+    fn GetProcAddress(module: *mut c_void, name: *const core::ffi::c_char) -> *mut c_void;
     fn GetAsyncKeyState(key: i32) -> i16;
     fn GetForegroundWindow() -> *mut c_void;
     fn GetWindowThreadProcessId(window: *mut c_void, process: *mut u32) -> u32;

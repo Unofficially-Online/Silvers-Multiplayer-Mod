@@ -45,6 +45,7 @@ uint32_t x4_test_tls(int kind, uint64_t before, uint64_t value);
 uint64_t x4_test_tls_bench(uint64_t rounds);
 uint64_t x4_test_c_var(uint64_t add);
 uint64_t x4_test_c_thread_var(uint64_t add);
+uint64_t x4_test_thread_records(size_t i, uint64_t add);
 uint64_t x4_test_c_thread_var_bench(uint64_t rounds);
 uint64_t x4_test_c_lock(int shared, uint64_t (*probe)(void));
 uint64_t **x4_test_ptrs_state_test_shadow(void);
@@ -63,6 +64,8 @@ uint64_t x4_test_seed(uint64_t domain, uint64_t tick, uint64_t actor, uint64_t s
                       uint64_t detail);
 uint64_t x4_test_call_at(uintptr_t entry, uint64_t id, const char *first, const char *second, float x,
                          float y, double z);
+
+#include "x4/tests/test_x4_rust_threads.h"
 
 static double test_rs_seconds(LARGE_INTEGER a, LARGE_INTEGER b) {
     LARGE_INTEGER f;
@@ -1042,7 +1045,9 @@ static DWORD WINAPI test_rs_hot_thread(void *record) {
     uint32_t *const answers = record;
     answers[0] = x4_test_tls(0, 0x123456789abcdef0ull, 0x5555);
     answers[1] = x4_test_tls(1, 7, 0x6666);
-    answers[2] = x4c_test_thread_word == 0 && x4_test_c_thread_var(3) == 3 && x4c_test_thread_word == 3;
+    answers[2] = x4c_test_thread_word == 0 && x4_test_c_thread_var(3) == 3 && x4c_test_thread_word == 3 &&
+                 x4c_test_records[5].object == 0 && x4_test_thread_records(5, 3) == 3 &&
+                 x4c_test_records[5].seq == 1 && x4c_test_records[0].company == 1;
     return 0;
 }
 static uint64_t test_rs_hot_next(uint64_t *x) {
@@ -1270,6 +1275,28 @@ static void test_rs_hot_vars(void) {
     stats = saved;
     boot_mode = saved_mode, boot_phase = saved_phase, ui_thread = saved_thread;
 }
+/* Takes TLS slots until one of the expansion slots (64 and up) is taken; the count taken (taken[] has 80). */
+static unsigned test_rs_hot_take_slots(DWORD *taken) {
+    unsigned n_taken = 0;
+    while (n_taken < 80) {
+        taken[n_taken] = TlsAlloc();
+        assert(taken[n_taken] != TLS_OUT_OF_INDEXES);
+        if (taken[n_taken++] >= 64) {
+            break;
+        }
+    }
+    return n_taken;
+}
+/* Records of more than 8 bytes per thread (#[thread_own]): C writes what Rust reads, and back. */
+static void test_rs_hot_records(void) {
+    x4c_test_records[5].object = 10;
+    x4c_test_records[18].seq = 4;
+    assert(x4_test_thread_records(5, 7) == 17 && x4c_test_records[5].object == 17 &&
+           x4c_test_records[5].seq == 1);
+    assert(x4_test_thread_records(18, 0) == 0 && x4c_test_records[18].seq == 5 &&
+           x4c_test_records[0].company == 2);
+    assert(x4_test_thread_records(19, 1) == UINT64_MAX && x4c_test_records[0].company == 2);
+}
 static void test_rs_hot(void) {
     test_rs_hot_mix();
     test_rs_hot_reads();
@@ -1279,23 +1306,18 @@ static void test_rs_hot(void) {
     const uint32_t low = x4_test_tls(0, 0x123456789abcdef0ull, 0x1111);
     assert(low != UINT32_MAX);
     DWORD taken[80];
-    unsigned n_taken = 0;
-    while (n_taken < 80) {
-        taken[n_taken] = TlsAlloc();
-        assert(taken[n_taken] != TLS_OUT_OF_INDEXES);
-        if (taken[n_taken++] >= 64) {
-            break;
-        }
-    }
+    const unsigned n_taken = test_rs_hot_take_slots(taken);
     const uint32_t high = x4_test_tls(1, 7, 0x2222);
     assert(high != UINT32_MAX && high >= 64);
     x4c_test_thread_word = 5;
     assert(x4_test_c_thread_var(1) == 6 && x4c_test_thread_word == 6);
+    test_rs_hot_records();
     uint32_t answers[3] = {0, 0, 0};
     HANDLE worker = CreateThread(NULL, 0, test_rs_hot_thread, answers, 0, NULL);
     assert(worker && WaitForSingleObject(worker, INFINITE) == WAIT_OBJECT_0 && CloseHandle(worker));
     assert(answers[0] == low && answers[1] == high && answers[2] == 1);
     assert(x4c_test_thread_word == 6 && x4_test_c_thread_var(0) == 6); /* the other thread had its own copy */
+    assert(x4c_test_records[5].object == 17 && x4c_test_records[0].company == 2); /* and its own records */
     /* this thread's values stayed */
     assert(x4_test_tls(0, 0x1111, 0x3333) == low && x4_test_tls(1, 0x2222, 0x4444) == high);
     for (unsigned i = 0; i < n_taken; i++) {
@@ -1349,6 +1371,7 @@ int main(void) {
     test_rs_b3h();
     test_rs_b3i();
     test_rs_hot();
+    test_rs_threads();
     test_rs_bench();
     return 0;
 }

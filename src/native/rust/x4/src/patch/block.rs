@@ -103,12 +103,27 @@ pub fn cas_bytes(rva900: u32, expected: &[u8], value: &[u8]) -> bool {
 }
 
 /// A word of X4's code swapped as the modules' own C sequence does it with Windows' VirtualProtect (not the gate's
-/// code_protect): pilot_foot's look site and runtime_ids' Remove entry (u64), cutscene_ready's site (u16),
-/// swarm_seed's prefix byte (u8). VirtualProtect(at, size, PAGE_EXECUTE_READWRITE) (refused: false, nothing
-/// changed); ONE interlocked compare-and-swap of `value` for `expected` (`lock cmpxchg`, at any alignment as C's
-/// InterlockedCompareExchange64 / 16 / _InterlockedCompareExchange8); the old protection back (its answer ignored,
-/// as C); FlushInstructionCache(at, size); whether the word held `expected` (C's `actual == expected`).
+/// code_protect): pilot_foot's look site and runtime_ids' Remove entry (u64), find_order's call displacement (u32),
+/// cutscene_ready's site (u16), swarm_seed's prefix byte (u8). VirtualProtect(at, size, PAGE_EXECUTE_READWRITE)
+/// (refused: false, nothing changed); ONE interlocked compare-and-swap of `value` for `expected` (`lock cmpxchg`, at
+/// any alignment as C's InterlockedCompareExchange64 / InterlockedCompareExchange / 16 / _InterlockedCompareExchange8);
+/// the old protection back (its answer ignored, as C); FlushInstructionCache(at, size); whether the word held
+/// `expected` (C's `actual == expected`).
 pub fn swap_code<T: CodeWord>(at: Address, expected: T, value: T) -> bool {
+    swap_code_flushing(at, expected, value, at, size_of::<T>())
+}
+
+/// `swap_code` whose flush covers the given instruction instead of the word alone: find_order's swap of an
+/// `e8 rel32` call's displacement (u32 at site + 1) flushes the whole 5-byte call at `site`, as C's
+/// FlushInstructionCache(site, 5) after InterlockedCompareExchange on site + 1. The caller's checks come first (C's
+/// "the displacement stays inside one 64-byte line").
+pub fn swap_code_flushing<T: CodeWord>(
+    at: Address,
+    expected: T,
+    value: T,
+    flush: Address,
+    flush_size: usize,
+) -> bool {
     let p = at.as_c();
     let size = size_of::<T>();
     let mut old = 0u32;
@@ -122,9 +137,42 @@ pub fn swap_code<T: CodeWord>(at: Address, expected: T, value: T) -> bool {
     // SAFETY: the protection the word had, back (C ignores the answer); then C's flush of the word.
     unsafe {
         VirtualProtect(p.cast(), size, old, &mut ignored);
-        FlushInstructionCache(GetCurrentProcess(), p.cast_const().cast(), size);
+        FlushInstructionCache(GetCurrentProcess(), flush.as_c().cast_const().cast(), flush_size);
     }
     actual == expected
+}
+
+/// An entry of one of X4's vtables (or another pointer X4 calls through) swapped as script_rng_slot_swap, vsc_swap,
+/// mdp_slot_swap, fpcb_ui_swap and pnat_swap8(.., 1) do it: VirtualProtect(entry, 8, PAGE_READWRITE) (refused: false,
+/// nothing changed); ONE InterlockedCompareExchangePointer of `value` for `expected`; the old protection back (its
+/// answer ignored); no flush (data, not code); whether the entry held `expected`. pnat_swap8 refuses an entry that
+/// is not 8-aligned before anything: its callers check `entry` first.
+pub fn swap_entry(entry: Address, expected: Address, value: Address) -> bool {
+    let p = entry.as_c();
+    let mut old = 0u32;
+    // SAFETY: Windows checks the range and answers failure (an unmapped or NULL address is refused).
+    if unsafe { VirtualProtect(p.cast(), 8, os::PAGE_READWRITE, &mut old) } == 0 {
+        return false;
+    }
+    // SAFETY: the entry is mapped (VirtualProtect accepted it) and now writable: C's interlocked access there.
+    let actual = unsafe { u64::compare_exchange(p, expected.value() as u64, value.value() as u64) };
+    let mut ignored = 0u32;
+    // SAFETY: the protection the entry had, back (C ignores the answer).
+    unsafe { VirtualProtect(p.cast(), 8, old, &mut ignored) };
+    actual == expected.value() as u64
+}
+
+/// pnat_swap8(entry, expected, value, 0): the entry is already writable (a page of ours, or one the caller
+/// unprotected); refused (false, nothing done) when it is not 8-aligned; ONE InterlockedCompareExchangePointer;
+/// whether the entry held `expected`. A write fault faults as C's.
+pub fn swap_entry_unprotected(entry: Address, expected: Address, value: Address) -> bool {
+    if entry.value() & 7 != 0 {
+        return false;
+    }
+    // SAFETY: the caller's contract above (C's: the entry is writable); x64 cmpxchg on an aligned qword.
+    let actual =
+        unsafe { u64::compare_exchange(entry.as_c(), expected.value() as u64, value.value() as u64) };
+    actual == expected.value() as u64
 }
 
 /// The widths `swap_code` swaps, each with its `lock cmpxchg` (x64 accepts any alignment, as for C's calls).
@@ -141,6 +189,7 @@ mod sealed {
     pub trait Sealed {}
     impl Sealed for u8 {}
     impl Sealed for u16 {}
+    impl Sealed for u32 {}
     impl Sealed for u64 {}
 }
 
@@ -165,6 +214,19 @@ impl CodeWord for u16 {
         unsafe {
             core::arch::asm!("lock cmpxchg word ptr [{at}], {value:x}", at = in(reg) at, value = in(reg) value,
                 inout("ax") actual, options(nostack));
+        }
+        actual
+    }
+}
+
+impl CodeWord for u32 {
+    #[inline]
+    unsafe fn compare_exchange(at: *mut u8, expected: u32, value: u32) -> u32 {
+        let mut actual = expected;
+        // SAFETY: the caller's contract.
+        unsafe {
+            core::arch::asm!("lock cmpxchg dword ptr [{at}], {value:e}", at = in(reg) at, value = in(reg) value,
+                inout("eax") actual, options(nostack));
         }
         actual
     }

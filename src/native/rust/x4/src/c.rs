@@ -190,6 +190,10 @@ unsafe impl SameLayout<*mut c_void> for Address {}
 unsafe impl SameLayout<*const c_void> for Address {}
 // SAFETY: as above (C's `uint64_t *`: a word C reads through it; the Address only carries the value).
 unsafe impl SameLayout<*mut u64> for Address {}
+// SAFETY: as above (C's `CRITICAL_SECTION *`: a lock C enters through it; x4::sync::X4Lock::at takes the value).
+unsafe impl SameLayout<*mut CRITICAL_SECTION> for Address {}
+// SAFETY: as above (C's `unsigned char **`: a pointer cell C reads and writes through it).
+unsafe impl SameLayout<*mut *mut u8> for Address {}
 // SAFETY: CText is a transparent C string pointer.
 unsafe impl SameLayout<*const c_char> for CText {}
 // SAFETY: Opaque is a transparent void pointer.
@@ -449,7 +453,10 @@ macro_rules! hub {
 /// `c_vars { stats_active: c_long = "stats.active"; }`: a C-owned variable Rust reads and writes in place
 /// (`c_api::stats_active.get()`), without a call per access; the generator checks the type against C's. A C
 /// `_Thread_local` is marked `#[thread] depth: c_uint = "actor_all_agent_depth";` (the generator refuses a
-/// thread-local without the mark and the mark on a plain static).
+/// thread-local without the mark and the mark on a plain static). A thread-local the MODULE owns (any plain size: a
+/// record, an array of records) is marked `#[thread_own] records: [Record; 19] = "fnot_records";`: its C module
+/// defines it while selected, the generated shell (`static _Thread_local`, zero on every thread) while the Rust is,
+/// so C's tests and neighbours read the same name in place either way.
 /// `hubs`: statics made with `x4::hub!` under the C name (C reads them without a getter call); `#[hook]`: a
 /// function X4 calls through a patch, so the C name is the Rust export itself (`(void *)name` is its address);
 /// `c_includes`: C headers the shell includes at its end, in order.
@@ -591,6 +598,9 @@ macro_rules! c_api {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! c_var {
+    (#[thread_own] $prefix:ident $c_var:ident : $c_var_type:ty = $c_var_c:literal) => {
+        $crate::c_var! { #[thread] $prefix $c_var : $c_var_type = $c_var_c }
+    };
     (#[thread] $prefix:ident $c_var:ident : $c_var_type:ty = $c_var_c:literal) => {
         #[allow(non_upper_case_globals)]
         #[doc = concat!("C's `", $c_var_c, "` (a thread-local), read and written in place on the calling thread.")]
@@ -664,6 +674,38 @@ impl<T: Plain> CThreadVar<T> {
     pub fn set(&self, value: T) {
         // SAFETY: as get.
         unsafe { self.as_ptr().write_volatile(value) }
+    }
+}
+
+impl<T: Plain> CThreadVar<T> {
+    /// C's `x` changed in place on this thread: a copy given to `change`, then stored back (one thread's own copy:
+    /// nothing else writes it meanwhile unless `change` itself calls code that does).
+    #[inline]
+    pub fn modify<R>(&self, change: impl FnOnce(&mut T) -> R) -> R {
+        let mut value = self.get();
+        let result = change(&mut value);
+        self.set(value);
+        result
+    }
+}
+
+impl<T: Plain, const N: usize> CThreadVar<[T; N]> {
+    /// C's `x[i]` on this thread (one element read in place, not the whole array); None past the end.
+    #[inline(always)]
+    pub fn at(&self, i: usize) -> Option<T> {
+        // SAFETY: element i < N of this thread's copy of a C `T x[N]`; any bytes are a valid T (Plain).
+        (i < N).then(|| unsafe { self.as_ptr().cast::<T>().add(i).read_volatile() })
+    }
+
+    /// C's `x[i] = value` on this thread (one element written in place); false (nothing written) past the end.
+    #[inline(always)]
+    pub fn set_at(&self, i: usize, value: T) -> bool {
+        if i >= N {
+            return false;
+        }
+        // SAFETY: as at.
+        unsafe { self.as_ptr().cast::<T>().add(i).write_volatile(value) };
+        true
     }
 }
 

@@ -65,6 +65,9 @@ class DeclareTests(unittest.TestCase):
         self.assertEqual(rust_shell.declare('*const c_char', 'text', {}), 'const char *text')
         self.assertEqual(rust_shell.declare('&u32', 'v', {}), 'const uint32_t *v')
         self.assertEqual(rust_shell.declare('&mut u32', 'v', {}), 'uint32_t *v')
+        self.assertEqual(rust_shell.declare('*const *mut c_void', 'frames', {}), 'void *const *frames')
+        self.assertEqual(rust_shell.declare('*mut *const c_char', 'texts', {}), 'const char **texts')
+        self.assertEqual(rust_shell.declare('x4::lua::LuaState', 'state', {}), 'lua_State *state')
 
 
 class WrapTests(unittest.TestCase):
@@ -337,6 +340,22 @@ class CheckTests(unittest.TestCase):
         self.assertIn('X4_API int *x4m_c_depth_at(void);', text)
         self.assertIn('X4_API size_t x4m_c_hint_at(void) {', text)
         self.assertIn('    return (size_t)((unsigned char *)&(actor_all_hint_id) - x4c_tls_block());', text)
+
+    def test_own_thread_locals_are_defined_by_the_shell(self):
+        api = rust_shell.Api('d/m', ROOT / 'src/native/rust/engine/d/m/c_api.rs')
+        api.prefix = 'x4m'
+        api.structs = {}
+        rust_shell.parse_entry(api, 'c_vars', '#[thread_own] records: [u64; 19] = "fnot_records"', 'c_api.rs')
+        rust_shell.parse_entry(api, 'c_vars', '#[thread_own] seq: u32 = "fnot_seq"', 'c_api.rs')
+        with self.assertRaises(SystemExit):   # an own thread-local is a plain C name, not an lvalue
+            rust_shell.parse_entry(api, 'c_vars', '#[thread_own] x: u32 = "a.b"', 'c_api.rs')
+        self.assertEqual(api.c_vars, [('records', '[u64; 19]', 'fnot_records', True), ('seq', 'u32', 'fnot_seq', True)])
+        shell = rust_shell.shell(api, {})
+        self.assertIn('static _Thread_local uint64_t fnot_records[19];', shell)
+        self.assertIn('static _Thread_local uint32_t fnot_seq;', shell)
+        text = rust_shell.imports([api])
+        self.assertIn('X4_API size_t x4m_c_records_at(void) {', text)
+        self.assertIn('    return (size_t)((unsigned char *)&(fnot_records) - x4c_tls_block());', text)
 
     def test_c_vars_thread_mark_follows_c(self):
         api = rust_shell.Api('d/m', ROOT / 'src/native/rust/engine/d/m/c_api.rs')

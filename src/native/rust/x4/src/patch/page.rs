@@ -255,10 +255,20 @@ pub fn disp_fits(rva: u32, length: u32, target: *const u8) -> bool {
 /// A page of our own near the image (read-write), found by probing outward from `anchor` in 64 KiB steps up to
 /// 0x70000000 away, nearer first, below before above; `accept` decides (and may fill it); a refused page is
 /// released and the search goes on. Null when none.
-pub fn alloc_near(anchor: *const u8, size: usize, mut accept: impl FnMut(*mut u8) -> bool) -> *mut u8 {
+pub fn alloc_near(anchor: *const u8, size: usize, accept: impl FnMut(*mut u8) -> bool) -> *mut u8 {
+    alloc_near_within(anchor, size, SEARCH_SPAN, accept)
+}
+
+/// `alloc_near` whose probes stop before `span` (cover_slots' and pilot_travel's searches end at 0x60000000).
+pub fn alloc_near_within(
+    anchor: *const u8,
+    size: usize,
+    span: usize,
+    mut accept: impl FnMut(*mut u8) -> bool,
+) -> *mut u8 {
     let at = (anchor as usize) & !(SEARCH_STEP - 1);
     let mut distance = SEARCH_STEP;
-    while distance < SEARCH_SPAN {
+    while distance < span {
         for below in [true, false] {
             let candidate = if below { at.wrapping_sub(distance) } else { at.wrapping_add(distance) };
             // SAFETY: VirtualAlloc at a hint either maps fresh memory or fails.

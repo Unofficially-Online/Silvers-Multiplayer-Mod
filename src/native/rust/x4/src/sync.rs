@@ -7,7 +7,9 @@ use core::cell::UnsafeCell;
 use core::ffi::{c_int, c_void};
 
 use crate::bridge;
-use crate::os::{EnterCriticalSection, InitializeCriticalSection, LeaveCriticalSection};
+use crate::os::{
+    EnterCriticalSection, InitializeCriticalSection, LeaveCriticalSection, TryEnterCriticalSection,
+};
 
 /// A CRITICAL_SECTION's 40 bytes, 16-aligned (see Global) (C declares it `extern CRITICAL_SECTION name;`).
 #[repr(C, align(16))]
@@ -164,6 +166,24 @@ impl X4Lock {
     /// __try/__finally around the pair).
     pub fn with<R: Copy + Default, F: FnOnce() -> R>(self, body: F) -> R {
         call_locked(self.0.as_c().cast(), body)
+    }
+
+    /// EnterCriticalSection alone (C's enter in one call, left by `leave` in a later one, as gravidar's hold).
+    pub fn enter(self) {
+        // SAFETY: X4's own initialized CRITICAL_SECTION, as the C module's EnterCriticalSection call assumes.
+        unsafe { EnterCriticalSection(self.0.as_c().cast()) };
+    }
+
+    /// LeaveCriticalSection alone, of a section this thread entered by `enter` or `try_enter`.
+    pub fn leave(self) {
+        // SAFETY: as enter; the caller entered it (C's own rule for its pair).
+        unsafe { LeaveCriticalSection(self.0.as_c().cast()) };
+    }
+
+    /// C's `TryEnterCriticalSection(section)`: true when this thread now holds it (leave it with `leave`).
+    pub fn try_enter(self) -> bool {
+        // SAFETY: as enter.
+        unsafe { TryEnterCriticalSection(self.0.as_c().cast()) != 0 }
     }
 
     /// After a fault skipped X4's own LeaveCriticalSection: leave the section when this thread owns it (C's plain

@@ -14,6 +14,8 @@ unsafe extern "C" {
     pub(crate) fn x4c_rva900(rva: usize) -> usize;
     pub(crate) fn x4c_image() -> *mut u8;
     pub(crate) fn x4c_rva900_in_image(pointer: u64, end900: u32) -> u64;
+    pub(crate) fn x4c_cprot_enter();
+    pub(crate) fn x4c_cprot_leave();
     pub(crate) fn x4c_expect(rva900: usize, expected: *const u8, length: usize) -> *const u8;
     pub(crate) fn x4c_hash_ok(data: *const c_void, length: u32, expected: *const c_char) -> c_int;
     pub(crate) fn x4c_call_locked(

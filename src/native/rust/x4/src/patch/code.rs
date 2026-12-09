@@ -53,6 +53,24 @@ impl<const SIZE: usize> CodePage<SIZE> {
         NonNull::new(page).map(Self)
     }
 
+    /// `near` as the modules that anchor at the image stand-in their tests may redirect: the search starts at
+    /// `base` + the running build's RVA of `rva900` (C's `X4B(pnat_base, rva)`, player_settings' and own_throttle's
+    /// searches) and its probes stop before `span` (0x70000000 for those two, 0x60000000 for cover_slots and
+    /// pilot_travel); the same order, refusals and release as `near`.
+    pub fn near_in(
+        base: Address,
+        rva900: u32,
+        span: usize,
+        mut accept: impl FnMut(Self) -> bool,
+    ) -> Option<Self> {
+        const { assert!(SIZE > 0) };
+        let anchor = image::b(base.as_c().cast_const(), rva900);
+        let page = super::page::alloc_near_within(anchor, SIZE, span, |candidate| {
+            NonNull::new(candidate).is_some_and(|start| accept(Self(start)))
+        });
+        NonNull::new(page).map(Self)
+    }
+
     /// One write session (C's): code_protect(page, SIZE, PAGE_READWRITE) [refused: false, nothing written]; `body`
     /// [false: false, the page left writable, as the C returns there]; code_protect(page, SIZE,
     /// PAGE_EXECUTE_READ) [refused: false, no flush]; FlushInstructionCache(page, SIZE); true.

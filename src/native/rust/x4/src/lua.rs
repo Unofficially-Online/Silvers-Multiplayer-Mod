@@ -9,6 +9,35 @@ use crate::bridge;
 use crate::row::Row;
 use crate::state::CText;
 
+/// X4's Lua runtime by name: a function lua51_64.dll exports (C's GetProcAddress(GetModuleHandleW(L"lua51_64.dll"),
+/// name), as own_throttle, player_colours and hud_boxes resolve theirs); None when the runtime is not loaded or lacks
+/// it. A module resolves its whole table at once and refuses when any is missing (C's resolve-all):
+/// ```ignore
+/// type GetTop = extern "C" fn(LuaState) -> CInt;
+/// let gettop = lua::export(c"lua_gettop")?.as_c_fn::<GetTop>()?;
+/// ```
+pub fn export(name: &CStr) -> Option<crate::Address> {
+    /// "lua51_64.dll" in UTF-16 with its terminating 0.
+    const RUNTIME: [u16; 13] = {
+        let name = b"lua51_64.dll\0";
+        let mut wide = [0u16; 13];
+        let mut i = 0;
+        while i < wide.len() {
+            wide[i] = name[i] as u16;
+            i += 1;
+        }
+        wide
+    };
+    crate::os::export(&RUNTIME, name)
+}
+
+/// X4's `lua_State *` as a value: the argument of a Lua C function X4 calls (a hook of type
+/// `extern "C" fn(LuaState) -> CInt`) and the first argument of the runtime's functions found by `export`. Rust
+/// never reads through it.
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct LuaState(*mut c_void);
+
 /// One call of a Lua method: X4's `lua_State`.
 pub struct Lua {
     state: *mut c_void,
@@ -18,6 +47,16 @@ impl Lua {
     /// The state X4 passed to the method (c_api.rs only).
     pub fn from_c(state: *mut c_void) -> Self {
         Self { state }
+    }
+
+    /// The state of a Lua C function X4 called (a hook's argument), for the safe calls below.
+    pub fn from_state(state: LuaState) -> Self {
+        Self { state: state.0 }
+    }
+
+    /// The state as a value, for the runtime's functions a module found by `export`.
+    pub fn state(&self) -> LuaState {
+        LuaState(self.state)
     }
 
     /// Argument `index` as a number (lua_tonumber: 0 when it is not one).

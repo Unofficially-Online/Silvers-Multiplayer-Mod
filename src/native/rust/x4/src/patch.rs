@@ -15,6 +15,7 @@ use crate::facts;
 
 mod block;
 mod code;
+mod freeze;
 mod near_selftest;
 mod page;
 mod saving;
@@ -25,9 +26,11 @@ mod unwind;
 
 pub use block::{
     CodeWord, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_READWRITE, call_bytes, cas_block, flush_code,
-    jump_bytes, protect_code, rel32, swap_block, swap_code, write_code, write_jump,
+    jump_bytes, protect_code, rel32, swap_block, swap_code, swap_code_flushing, swap_entry,
+    swap_entry_unprotected, write_code, write_jump,
 };
 pub use code::{CodePage, CodeWriter};
+pub use freeze::{Frozen, MAX_THREADS, freeze};
 pub use page::{Anchor, OwnPage, Reach, Stub, Word, alloc_near, disp_fits, disp_to, make_jump_stub};
 pub use saving::{Answer, Entry, StubBytes, saving_stub_into};
 pub use set::{Policy, Set};

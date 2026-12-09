@@ -60,7 +60,7 @@ impl Function {
     }
 }
 
-/// `extern "C" fn` pointer types (0 to 12 arguments): the only types a fact's address may become.
+/// `extern "C" fn` pointer types (0 to 16 arguments): the only types a fact's address may become.
 pub trait CFn: Copy + sealed::Sealed {}
 
 /// The seal: no type outside this crate is a CFn.
@@ -89,6 +89,10 @@ c_fn_types!(A, B, C, D, E, F, G, H, I);
 c_fn_types!(A, B, C, D, E, F, G, H, I, J);
 c_fn_types!(A, B, C, D, E, F, G, H, I, J, K);
 c_fn_types!(A, B, C, D, E, F, G, H, I, J, K, L);
+c_fn_types!(A, B, C, D, E, F, G, H, I, J, K, L, M);
+c_fn_types!(A, B, C, D, E, F, G, H, I, J, K, L, M, N);
+c_fn_types!(A, B, C, D, E, F, G, H, I, J, K, L, M, N, O);
+c_fn_types!(A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P);
 
 /// A global of X4's image (a pointer or a record) at a 9.00 RVA.
 #[derive(Clone, Copy, Debug)]

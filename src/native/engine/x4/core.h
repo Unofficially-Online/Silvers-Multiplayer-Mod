@@ -68,6 +68,30 @@ typedef struct {
     int ok;
     int value;
 } x4_bool;
+typedef struct {
+    int ok;
+    int8_t value;
+} x4_i8;
+typedef struct {
+    int ok;
+    uint16_t value;
+} x4_u16;
+typedef struct {
+    int ok;
+    int16_t value;
+} x4_i16;
+typedef struct {
+    int ok;
+    int64_t value;
+} x4_i64;
+typedef struct {
+    int ok;
+    float value;
+} x4_f32;
+typedef struct {
+    int ok;
+    double value;
+} x4_f64;
 
 /* A handle of any class is null when there is no object or it could not be read. */
 #define x4_is_null(handle) ((handle).raw == 0)
@@ -93,6 +117,44 @@ static inline x4_u32 x4_read_u32(uintptr_t address) {
 static inline x4_u64 x4_read_u64(uintptr_t address) {
     x4_u64 result = {0, 0};
     result.ok = read_local((const void *)address, &result.value, 8);
+    return result;
+}
+static inline x4_i8 x4_read_i8(uintptr_t address) {
+    x4_i8 result = {0, 0};
+    result.ok = read_local((const void *)address, &result.value, sizeof result.value);
+    return result;
+}
+static inline x4_u16 x4_read_u16(uintptr_t address) {
+    x4_u16 result = {0, 0};
+    result.ok = read_local((const void *)address, &result.value, sizeof result.value);
+    return result;
+}
+static inline x4_i16 x4_read_i16(uintptr_t address) {
+    x4_i16 result = {0, 0};
+    result.ok = read_local((const void *)address, &result.value, sizeof result.value);
+    return result;
+}
+static inline x4_i64 x4_read_i64(uintptr_t address) {
+    x4_i64 result = {0, 0};
+    result.ok = read_local((const void *)address, &result.value, sizeof result.value);
+    return result;
+}
+static inline x4_f32 x4_read_f32(uintptr_t address) {
+    x4_f32 result = {0, 0};
+    result.ok = read_local((const void *)address, &result.value, sizeof result.value);
+    return result;
+}
+static inline x4_f64 x4_read_f64(uintptr_t address) {
+    x4_f64 result = {0, 0};
+    result.ok = read_local((const void *)address, &result.value, sizeof result.value);
+    return result;
+}
+/* A one-byte flag: value is the byte as stored (0 = false). */
+static inline x4_bool x4_read_bool(uintptr_t address) {
+    x4_bool result = {0, 0};
+    uint8_t byte = 0;
+    result.ok = read_local((const void *)address, &byte, 1);
+    result.value = byte;
     return result;
 }
 /* An address stored at `address`; 0 when it cannot be read. */

@@ -476,7 +476,7 @@ pub extern "C" fn x4_near_selftest_protect(at: *mut u8, size: usize, protect: u3
     old
 }
 
-/// swap_code at `at` of width `size` (1, 2 or 8 bytes; the low bytes of `expected` / `value`): whether the word held
+/// swap_code at `at` of width `size` (1, 2, 4 or 8 bytes; the low bytes of `expected` / `value`): whether the word held
 /// `expected` (and now holds `value`); -1 for another width.
 #[unsafe(no_mangle)]
 pub extern "C" fn x4_near_selftest_swap_code(at: *mut u8, size: u32, expected: u64, value: u64) -> c_int {
@@ -484,6 +484,7 @@ pub extern "C" fn x4_near_selftest_swap_code(at: *mut u8, size: u32, expected: u
     match size {
         1 => c_int::from(super::block::swap_code(at, expected as u8, value as u8)),
         2 => c_int::from(super::block::swap_code(at, expected as u16, value as u16)),
+        4 => c_int::from(super::block::swap_code(at, expected as u32, value as u32)),
         8 => c_int::from(super::block::swap_code(at, expected, value)),
         _ => -1,
     }

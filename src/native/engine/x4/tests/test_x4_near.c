@@ -619,6 +619,8 @@ static int test_xn_c_swap_code(unsigned char *at, uint32_t size, uint64_t expect
     if (size == 8) {
         actual = (uint64_t)InterlockedCompareExchange64((volatile LONG64 *)at, (LONG64)value,
                                                         (LONG64)expected);
+    } else if (size == 4) {
+        actual = (uint32_t)InterlockedCompareExchange((volatile LONG *)at, (LONG)value, (LONG)expected);
     } else if (size == 2) {
         actual = (uint16_t)InterlockedCompareExchange16((volatile SHORT *)at, (SHORT)value, (SHORT)expected);
     } else {
@@ -632,7 +634,7 @@ static int test_xn_c_swap_code(unsigned char *at, uint32_t size, uint64_t expect
 static void test_xn_swap_code(void) {
     /* patch::swap_code = the C sequences: same answers, same bytes, the page's RX protection back, at every
      * alignment and width; a stale expectation changes nothing; an unmapped or NULL word is refused. */
-    static const uint32_t sizes[] = {8, 2, 1};
+    static const uint32_t sizes[] = {8, 4, 2, 1};
     unsigned char *page = VirtualAlloc(NULL, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     DWORD old = 0;
     assert(page);
@@ -641,7 +643,7 @@ static void test_xn_swap_code(void) {
     }
     assert(VirtualProtect(page, 4096, PAGE_EXECUTE_READ, &old));
     unsigned cases = 0;
-    for (unsigned k = 0; k < 3; k++) {
+    for (unsigned k = 0; k < 4; k++) {
         const uint32_t size = sizes[k];
         const uint64_t mask = size == 8 ? UINT64_MAX : (1ull << (8 * size)) - 1;
         for (unsigned off = 0; off < 16; off++) {
@@ -673,17 +675,19 @@ static void test_xn_swap_code(void) {
         assert(x4_near_selftest_swap_code(NULL, size, 0, 1) == 0 &&
                test_xn_c_swap_code(NULL, size, 0, 1) == 0);
     }
-    assert(x4_near_selftest_swap_code(page, 4, 0, 1) == -1);
+    assert(x4_near_selftest_swap_code(page, 3, 0, 1) == -1);
     assert(VirtualFree(page, 0, MEM_RELEASE));
     unsigned char *gone = VirtualAlloc(NULL, 4096, MEM_RESERVE, PAGE_NOACCESS); /* reserved, not committed */
     assert(gone && x4_near_selftest_swap_code(gone + 8, 8, 0, 1) == 0 &&
            test_xn_c_swap_code(gone + 8, 8, 0, 1) == 0);
     assert(VirtualFree(gone, 0, MEM_RELEASE));
-    printf("x4 near: swap_code = the C modules' VirtualProtect + interlocked compare-and-swap (8, 2, 1 "
+    printf("x4 near: swap_code = the C modules' VirtualProtect + interlocked compare-and-swap (8, 4, 2, 1 "
            "bytes) + flush "
            "over %u cases (16 alignments, stale, unmapped, NULL) PASS\n",
            cases);
 }
+
+#include "x4/tests/test_x4_near_calls.h"
 
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -699,6 +703,7 @@ int main(void) {
     test_xn_walks();
     test_xn_cas();
     test_xn_swap_code();
+    test_xn_calls();
     printf("x4 near (B4b) tests PASS\n");
     return 0;
 }

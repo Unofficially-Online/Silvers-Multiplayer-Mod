@@ -46,6 +46,17 @@ X4_API uint64_t x4c_rva900_in_image(uint64_t pointer, uint32_t end900) {
                    : UINT64_MAX;
 }
 
+/* The page-protection lock (x4/code_protect.h) around the Rust thread freezer (patch::freeze), taken as
+   pmath_freeze takes it. */
+X4_API void x4c_cprot_enter(void);
+X4_API void x4c_cprot_enter(void) {
+    cprot_enter();
+}
+X4_API void x4c_cprot_leave(void);
+X4_API void x4c_cprot_leave(void) {
+    cprot_leave();
+}
+
 X4_API int x4c_hash_ok(const void *data, uint32_t length, const char *expected);
 X4_API int x4c_hash_ok(const void *data, uint32_t length, const char *expected) {
     return hash_ok(data, (ULONG)length, expected);
@@ -349,6 +360,17 @@ X4_API uint64_t *x4_test_hot_c_test_word_at(void) {
 X4_API size_t x4_test_hot_c_test_thread_word_at(void);
 X4_API size_t x4_test_hot_c_test_thread_word_at(void) {
     return (size_t)((unsigned char *)&x4c_test_thread_word - x4c_tls_block());
+}
+
+/* A module-owned per-thread record array (c_vars #[thread_own]): more than a TLS slot's 8 bytes. */
+typedef struct {
+    uint64_t object;
+    uint32_t company, seq;
+} x4c_test_record;
+static _Thread_local x4c_test_record x4c_test_records[19];
+X4_API size_t x4_test_hot_c_test_records_at(void);
+X4_API size_t x4_test_hot_c_test_records_at(void) {
+    return (size_t)((unsigned char *)&x4c_test_records - x4c_tls_block());
 }
 
 static SRWLOCK x4c_test_lock = SRWLOCK_INIT;

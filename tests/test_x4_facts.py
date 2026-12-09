@@ -92,6 +92,14 @@ class Data(unittest.TestCase):
         self.assertIn('#define x4_component_read_attention_at(object, out, size) '
                       'read_local((const unsigned char *)(object) + X4_OFF_COMPONENT_ATTENTION, (out), (size))', text)
 
+    def test_every_field_type_has_its_c_reader(self):
+        # A typed field's generated getter returns x4_read_<type>(..): core.h has one reader and one result type
+        # per type the data may name (a `type=f64` field once made a getter of a reader that did not exist).
+        core = (x4_facts.ROOT / 'src/native/engine/x4/core.h').read_text(encoding='utf-8')
+        for c_type, short in x4_facts.SCALARS.values():
+            self.assertIn(f'static inline x4_{short} x4_read_{short}(uintptr_t address) {{', core)
+            self.assertIn(f'}} x4_{short};', core)
+
     def test_rejected(self):
         cases = {
             'class zone -- x\nfield a 0x10 type=i32 -- x\nfield a 0x18 type=i32 -- x\n': 'again',

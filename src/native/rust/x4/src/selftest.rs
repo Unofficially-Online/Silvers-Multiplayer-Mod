@@ -294,6 +294,11 @@ pub extern "C" fn x4_test_threads(record: *mut u64) -> u64 {
 
 /// Core B3i's two c_api forms, read back by test_x4_rust.c: a `constants` entry whose Rust const carries the C
 /// name (FAQ S30: the getter must answer the value, not its own address) and a needs list in `state`.
+mod threads;
+
+/// Batch R2 part 2's calls (return-address entries, vtable entries, wide C calls, exports, near_in).
+mod calls;
+
 mod b3i {
     use crate::facts::Function;
     use crate::module::Needs;
@@ -334,6 +339,7 @@ mod hot {
         c_vars {
             test_word: u64 = "x4c_test_word";
             #[thread] test_thread_word: u64 = "x4c_test_thread_word";
+            #[thread_own] test_records: [TestRecord; 19] = "x4c_test_records";
             test_lock: SRWLOCK = "x4c_test_lock";
         }
     }
@@ -343,6 +349,8 @@ mod hot {
         safe fn x4_test_hot_c_test_word_at() -> *mut u64;
         /// The offset function the #[thread] entry links to (named here for rust_standalone.h too).
         safe fn x4_test_hot_c_test_thread_word_at() -> usize;
+        /// The offset function of the #[thread_own] records (named here for rust_standalone.h too).
+        safe fn x4_test_hot_c_test_records_at() -> usize;
         /// The address function of the C lock's entry (named here for rust_standalone.h too).
         safe fn x4_test_hot_c_test_lock_at() -> *mut crate::c::SRWLOCK;
     }
@@ -405,6 +413,35 @@ mod hot {
         }
         test_thread_word.set(test_thread_word.get().wrapping_add(add));
         test_thread_word.get()
+    }
+
+    /// A per-thread record of the self-test (C's `x4c_test_record`): more than a TLS slot's 8 bytes.
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct TestRecord {
+        object: u64,
+        company: u32,
+        seq: u32,
+    }
+    crate::plain_struct!(TestRecord { object, company, seq });
+
+    /// The module-owned thread-local records (`#[thread_own]`) on this thread: record `i` gets `add` on its object
+    /// and one more seq in place, record 0 one more company through `modify`; answers record i's object (u64::MAX
+    /// past the end or when the address is not C's offset in this thread's block).
+    #[unsafe(no_mangle)]
+    pub extern "C" fn x4_test_thread_records(i: usize, add: u64) -> u64 {
+        let expected = crate::tls::static_block().offset(x4_test_hot_c_test_records_at());
+        if test_records.as_ptr().cast::<u8>() != expected.as_c()
+            || test_records.set_at(19, TestRecord::default())
+        {
+            return u64::MAX;
+        }
+        let Some(mut record) = test_records.at(i) else { return u64::MAX };
+        record.object = record.object.wrapping_add(add);
+        record.seq += 1;
+        test_records.set_at(i, record);
+        test_records.modify(|all| all[0].company += 1);
+        test_records.at(i).map_or(u64::MAX, |r| r.object)
     }
 
     /// `rounds` get-and-set steps of the C thread-local through `#[thread]` c_vars (the cost compared with C's).

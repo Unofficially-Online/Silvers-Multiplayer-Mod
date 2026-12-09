@@ -8,6 +8,10 @@ void x4_test_hot_c_test_lock_at(void);
 void x4_test_hot_c_test_lock_at(void) {
     __builtin_trap();
 }
+void x4_test_hot_c_test_records_at(void);
+void x4_test_hot_c_test_records_at(void) {
+    __builtin_trap();
+}
 void x4_test_hot_c_test_thread_word_at(void);
 void x4_test_hot_c_test_thread_word_at(void) {
     __builtin_trap();
@@ -266,6 +270,14 @@ void x4c_code_protect(void) {
 }
 void x4c_copy_guarded(void);
 void x4c_copy_guarded(void) {
+    __builtin_trap();
+}
+void x4c_cprot_enter(void);
+void x4c_cprot_enter(void) {
+    __builtin_trap();
+}
+void x4c_cprot_leave(void);
+void x4c_cprot_leave(void) {
     __builtin_trap();
 }
 void x4c_expect(void);

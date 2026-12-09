@@ -71,6 +71,14 @@ impl<T: Plain> FieldValue for T {
     }
 }
 
+/// A `type=bool` field: the byte as stored, nonzero = true (C's x4_read_bool and its `value != 0`).
+impl FieldValue for bool {
+    #[inline]
+    fn read_field(object: *const u8, field: Field<Self>) -> Option<Self> {
+        mem::read_at::<u8>(object, field.offset).map(|byte| byte != 0)
+    }
+}
+
 impl crate::generated::Component {
     /// The raw pointer C's prototypes use.
     #[inline]

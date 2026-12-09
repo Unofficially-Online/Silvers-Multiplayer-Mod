@@ -158,6 +158,7 @@ class Api:
         self.lua = []        # C name
         self.imports = []    # (name, [(arg, type)], result type or None, C expression)
         self.c_vars = []     # (name, Rust type, C lvalue, thread): C variables Rust reads and writes in place
+        self.own_threads = []  # c_vars marked #[thread_own]: thread-locals the shell defines while the module is Rust
         self.constants = []  # C name
         self.layouts = []    # (C struct tag, Rust type, [(C field, Rust field)])
 
@@ -242,10 +243,15 @@ def parse_entry(api, section, entry, source):
                 fail()
             api.imports.append((m.group(2), args, result, value[1:-1].encode().decode('unicode_escape')))
     elif section == 'c_vars':
-        m = re.fullmatch(r'(#\[\s*thread\s*\]\s*)?(\w+)\s*:\s*(.+?)\s*=\s*"(.+)"', entry)
+        m = re.fullmatch(r'(#\[\s*thread(_own)?\s*\]\s*)?(\w+)\s*:\s*(.+?)\s*=\s*"(.+)"', entry)
         if not m:
             fail()
-        api.c_vars.append((m.group(2), m.group(3), m.group(4).encode().decode('unicode_escape'), bool(m.group(1))))
+        lvalue = m.group(5).encode().decode('unicode_escape')
+        if m.group(2):   # #[thread_own]: the module's own thread-local, under a plain C name
+            if not re.fullmatch(r'[A-Za-z_]\w*', lvalue):
+                fail()
+            api.own_threads.append((m.group(3), m.group(4), lvalue))
+        api.c_vars.append((m.group(3), m.group(4), lvalue, bool(m.group(1))))
     elif section == 'lua':
         m = re.match(r'(\w+)\s*=\s*(.+)$', entry)
         if not m:
@@ -277,7 +283,7 @@ PRIMITIVES = {
     'c_double': 'double', 'c_float': 'float', 'c_void': 'void', 'void': 'void', 'x4_component': 'x4_component',
     'SRWLOCK': 'SRWLOCK', 'lua_State': 'lua_State', 'Opaque': 'void *', 'Address': 'unsigned char *',
     'CText': 'const char *', 'Flag': 'int', 'bool': None, 'LargeInteger': 'LARGE_INTEGER',
-    'CRITICAL_SECTION': 'CRITICAL_SECTION', 'Site': 'x4_patch_site',
+    'CRITICAL_SECTION': 'CRITICAL_SECTION', 'Site': 'x4_patch_site', 'LuaState': 'lua_State *',
 }
 NEEDS = re.compile(r'Needs<\s*(\w+)\s*>')   # x4::Needs<N>: an array of N `const x4_function *`
 OWN_PAGE = re.compile(r'Option<\s*(?:OwnPage|Stub|CodePage)\s*<[^<>]*>\s*>')   # our page or stub: C's `unsigned char *`
@@ -307,7 +313,10 @@ def declare(kind, declarator, structs, const=False, volatile=False):
         pointee_const = m.group(1) in ('const', None) and not kind.startswith('*mut')
         if kind.startswith('&'):
             pointee_const = not m.group(1)
-        inner = f'*volatile {declarator}'.rstrip() if volatile else f'*{declarator}'   # a volatile pointer
+        # this pointer itself const (the pointee of a `*const *mut T`: C's `T *const *`) or volatile
+        inner = ('*' + ('const ' if const else '') + ('volatile ' if volatile else '') + declarator).rstrip()
+        if inner.endswith(('const', 'volatile')) and declarator:
+            inner += ' '
         pointee = m.group(2).strip()
         bare = re.sub(r'^Volatile<\s*(.*?)\s*>$', r'\1', pointee)
         if bare.startswith('[') or NEEDS.fullmatch(bare) or re.match(r'Option<\s*extern', bare):
@@ -355,6 +364,13 @@ def shell(api, structs):
     shared = ENGINE / m / 'c_shared.h'   # variables C neighbours write: C-owned during the transition
     if shared.exists():
         lines.append(f'#include "{m}/c_shared.h"')
+    if api.own_threads:
+        # The module's thread-locals: the C module defines them while it is selected, this shell while the Rust is;
+        # zero on every thread as C's are; the Rust reaches each in place through its c_vars entry (CThreadVar).
+        lines += ['', "/* ---- The module's thread-locals (zero at a thread's start), read in place by the Rust ---- */",
+                  '']
+        for _, kind, lvalue in api.own_threads:
+            lines.append('static _Thread_local ' + declare(kind, lvalue, structs) + ';')
     if api.state:
         lines += ['', '/* ---- State: the Rust fields under the C names ---- */', '']
         for name, kind in api.state:
