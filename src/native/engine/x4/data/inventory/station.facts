@@ -8,6 +8,7 @@ class build_parent
 const class_build_parent  0x6f  status=proposed  -- component class ID of a build parent (UICONS_CLASS_BUILD_PARENT)
 
 class build_plot_placement_map_behavior
+function apply_build_plot_placement  0xe03190  pin=0  status=audited  -- applies a build plot placement; its object is U::BuildPlotPlacementMapBehavior (slots 61/62 0xe02de0 pass it on)
 site exact_reciprocal_window_e01b44_site  0xe01b44  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::BuildPlotPlacementMapBehavior::vfunc144 +0x5e4
 site exact_reciprocal_window_e01d22_site  0xe01d22  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::BuildPlotPlacementMapBehavior::vfunc144 +0x7c2
 

@@ -1195,7 +1195,7 @@ const connection_type_none  0xa  status=proposed  -- connection type 'none' from
 
 class control_position_action
 function is_possible  0x35b400  pin=0  status=proposed  -- U::ControlPositionAction possible, vtable +8 (UICS_CONTROL_POSSIBLE); pinned, 0x49a bytes
-rva get_static_name_string  0x6a1a60  status=proposed  -- get static name string: slot 4 of ControlPositionAction; Shows a static string. That it is the action name is a guess from the layout; other actions return their own.
+rva get_action_type_string  0x6a1a60  status=proposed  -- slot 4 of ControlPositionAction: returns the static string 0x2f53408, which GetCompSlotPlayerActions stores as the action's type (slot 3 gives its text); no .pdata entry
 const vtable_slots  0xe  status=proposed  -- the class's vtable has 14 slots (UICS_SHADOW_SLOTS copies 16)
 field position  0x1c  status=verified  -- the action's control position (UICS_ACTION_POSITION)
 slot vtable_execute  5671595  status=proposed  -- ControlPositionAction vtable slot must be 0x35b8a0

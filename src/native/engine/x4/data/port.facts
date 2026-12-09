@@ -213,3 +213,29 @@ site move_vtable_entry  0x2b1ff58  kind=slot  target=0x784230  status=proposed  
 
 class gravidar_zone_group
 field key  0x0  type=address  status=proposed  -- the component pointer the groups are sorted and searched by: 0x10cae90 compares the first qword; 0x10b1810 compares it with a source pointer and counts references at +0x40/+0x44
+
+# Slot names after their blind reading (name-audit/fixlist-slots.tsv): code addresses filed as constants, as
+# return addresses (rva) and call instructions (site).
+
+class container
+rva nav_octree_lookup_with_trigger_parts_call_cache_get_return  0x446a90  status=audited  -- name audit (blind slots S-48): return address of the call at 0x446a8b of the NavOctreeCache lookup 0x1092300 (kind 1) in 0x446a70
+
+class player_controller
+rva move_strafe_left_sound_start  0xd98622  status=audited  -- name audit (blind slots S-61): in PlayerController's move: the block that starts the strafe-left ship sound (the occupied ship's slot 1143)
+
+class weapon
+rva draw_aim_indicator_then_base_aim_indicator_wanted_return  0x81b92a  status=audited  -- name audit (blind slots S-70): return address of the slot-1041 call (aim indicator wanted) at 0x81b924 in Weapon slot 693 0x81b900
+rva draw_children_and_aim_indicator_aim_indicator_wanted_return  0x81bae5  status=audited  -- name audit (blind slots S-71): return address of the slot-1041 call (aim indicator wanted) at 0x81badf in Weapon slot 695 0x81b960
+
+class component
+rva set_attention_call_attention_change_handler  0x3d5740  status=audited  -- name audit (blind slots S-26): the call [r10+0x15e8] of slot 701 (the attention change handler) inside SetAttention 0x3d5660
+
+class positional
+rva destroy_call_nav_octree_invalidate_return  0x7450d8  status=audited  -- name audit (blind slots S-31): return address of the call at 0x7450d3 of the nav octree invalidate 0x75b130 in Positional slot 586 (destroy)
+rva teardown_for_deletion_call_nav_octree_invalidate_return  0x74525a  status=audited  -- name audit (blind slots S-33): return address of the call at 0x745255 of 0x75b130 in Positional slot 587 (teardown before deletion)
+rva attention_change_call_nav_octree_invalidate_return  0x753515  status=audited  -- name audit (blind slots S-35): return address of the call at 0x753510 of 0x75b130 in Positional slot 701 0x753480
+site attention_change_call_request_nav_octrees  0x75356e  kind=call  target=0x75b280  status=audited  -- name audit (blind slots S-36): the call of 0x75b280 (requests both nav octrees) in Positional slot 701 0x753480
+rva nav_octree_lookup_without_trigger_parts_call_cache_get_return  0x75b0e0  status=audited  -- name audit (blind slots S-38): return address of the call at 0x75b0db of the NavOctreeCache lookup 0x1092300 (kind 0) in 0x75b090
+
+class zone
+site static_teardown_call_pending_body_pass  0x842030  kind=call  target=0x83e960  status=audited  -- name audit (blind slots S-44): the call of 0x83e960 (a pass over pending physics bodies, among other work) inside the static teardown 0x841b70

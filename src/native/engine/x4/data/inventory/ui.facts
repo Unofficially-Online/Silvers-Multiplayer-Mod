@@ -373,7 +373,6 @@ site get_production_module_data_update_call  0x28c974  kind=call  target=0x41a91
 
 class map
 function order_queue_display  0xded080  pin=0  status=proposed  -- the map's display of a ship's order queue (comment)
-function apply_build_plot_placement  0xe03190  pin=0  status=proposed  -- apply build plot placement; It is a helper, not slot 61 itself.
 const guidance_route_call_first  0xde4834  status=proposed  -- the map's call of the guidance route (in 0xde4310)
 const guidance_route_call_second  0xde486f  status=proposed  -- the map's second call
 const guidance_route_call_third  0xde48b1  status=proposed  -- the map's third call

@@ -67,6 +67,9 @@ typedef struct { uintptr_t raw; } x4_move_worker; /*  */
 typedef struct { uintptr_t raw; } x4_gravidar; /*  */
 typedef struct { uintptr_t raw; } x4_sector; /*  */
 typedef struct { uintptr_t raw; } x4_gravidar_zone_group; /*  */
+typedef struct { uintptr_t raw; } x4_container; /*  */
+typedef struct { uintptr_t raw; } x4_weapon; /*  */
+typedef struct { uintptr_t raw; } x4_zone; /*  */
 /* a 0x28-byte loadout candidate (GenerateLoadout 0x505fb0) */
 typedef struct { uintptr_t raw; } x4_equipment_candidate;
 typedef struct { uintptr_t raw; } x4_std_list; /* MSVC std::list header */
@@ -77,7 +80,6 @@ typedef struct { uintptr_t raw; } x4_x4_map; /* X4's own map header (its tree's 
 /* the universe record: the root of X4's world, its local player object and its cameras */
 typedef struct { uintptr_t raw; } x4_universe;
 typedef struct { uintptr_t raw; } x4_cluster; /* U::Cluster: a group of sectors */
-typedef struct { uintptr_t raw; } x4_zone; /* U::Zone: a zone of a sector */
 typedef struct { uintptr_t raw; } x4_component_checker; /*  */
 typedef struct { uintptr_t raw; } x4_component_container; /*  */
 typedef struct { uintptr_t raw; } x4_component_definition; /*  */
@@ -89,7 +91,6 @@ typedef struct { uintptr_t raw; } x4_component_handle; /*  */
 typedef struct { uintptr_t raw; } x4_component_registry; /*  */
 typedef struct { uintptr_t raw; } x4_component_view; /*  */
 typedef struct { uintptr_t raw; } x4_component_view_cache; /*  */
-typedef struct { uintptr_t raw; } x4_container; /*  */
 typedef struct { uintptr_t raw; } x4_controllable_defaults; /*  */
 typedef struct { uintptr_t raw; } x4_defensible; /*  */
 typedef struct { uintptr_t raw; } x4_destructible; /*  */
@@ -795,7 +796,6 @@ typedef struct { uintptr_t raw; } x4_shape; /*  */
 typedef struct { uintptr_t raw; } x4_shape_holder; /*  */
 typedef struct { uintptr_t raw; } x4_turret; /*  */
 typedef struct { uintptr_t raw; } x4_turret_manager; /*  */
-typedef struct { uintptr_t raw; } x4_weapon; /*  */
 typedef struct { uintptr_t raw; } x4_animation; /*  */
 typedef struct { uintptr_t raw; } x4_animation_channel; /*  */
 typedef struct { uintptr_t raw; } x4_animation_container; /*  */
@@ -1057,6 +1057,8 @@ static const x4_function x4_fn_component_connect_to = {0x3d6e50u, 0x1beu, "af2ef
 static const x4_function x4_fn_component_has_camera_anchor = {0x3e50e0u, 0xceu, "c47f943736e0c6a8c1e188bee513ee2757fa2faefed1a6d6f0da199a2a6e4e45", "component.has_camera_anchor"};
 /* unverified: IsRealClass's stub 0x34e4e0: movsxd (3 bytes), then lea rdx,[rip+rel32] with its rel32 at +6, ending at +10: the class bitmap is at stub + 10 + rel32 */
 #define X4_COMPONENT_IS_REAL_CLASS_STUB_LEA_END 0xau
+/* audited: name audit (blind slots S-26): the call [r10+0x15e8] of slot 701 (the attention change handler) inside SetAttention 0x3d5660 */
+#define X4_RVA_COMPONENT_SET_ATTENTION_CALL_ATTENTION_CHANGE_HANDLER 0x3d5740u
 /* unverified: SHA-256 of the 36-byte body every pure IsRealClass stub shares (its rel32 at +6 zeroed; it points at the bitmap) */
 #define X4_RVA_COMPONENT_IS_REAL_CLASS_STUB 0x11e0u
 static const x4_function x4_pin_component_is_real_class_stub = {0x11e0u, 0x24u, "00db8eccbc42775a4ec480b71df17f84d80a52c81bbcc70ae0df4abe858ebfda", "component.is_real_class_stub"};
@@ -1152,9 +1154,9 @@ static const x4_function x4_fn_component_construct = {0x3d2400u, 0x0u, "", "comp
 /* checked: MSPEC_FN: AddCacheSpecification(component, kind, &flags, truncation class, interval); pinned, 0x2be bytes */
 #define X4_RVA_COMPONENT_ADD_CACHE_SPECIFICATION 0x3d5180u
 static const x4_function x4_fn_component_add_cache_specification = {0x3d5180u, 0x0u, "", "component.add_cache_specification"};
-/* unverified: propagate attention to children: slot 701 of Component; Shows the level push to both child lists. Does not show why the slot-0x15f0 children are special. */
-#define X4_RVA_COMPONENT_PROPAGATE_ATTENTION_TO_CHILDREN 0x3d5880u
-static const x4_function x4_fn_component_propagate_attention_to_children = {0x3d5880u, 0x0u, "", "component.propagate_attention_to_children"};
+/* audited: attention change (slot 701 of Component, called by SetAttention 0x3d5660): on a change of the attention flag starts (slot 785) or stops (slot 786) the component's sound loop, and propagates the level to its children */
+#define X4_RVA_COMPONENT_ATTENTION_CHANGE_TOGGLE_SOUND_AND_PROPAGATE_TO_CHILDREN 0x3d5880u
+static const x4_function x4_fn_component_attention_change_toggle_sound_and_propagate_to_children = {0x3d5880u, 0x0u, "", "component.attention_change_toggle_sound_and_propagate_to_children"};
 /* unverified: (component, filter, target, 0): ConnectTo at the target's connection the filter picks; no target = off its parent */
 #define X4_RVA_COMPONENT_CONNECT_BY_FILTER_3D8420 0x3d8420u
 static const x4_function x4_fn_component_connect_by_filter_3d8420 = {0x3d8420u, 0x0u, "", "component.connect_by_filter_3d8420"};
@@ -1406,8 +1408,6 @@ static const x4_function x4_fn_component_common_ancestor = {0xf231e0u, 0x0u, "",
 #define X4_COMPONENT_SET_ATTENTION_KEEPS_TEST_SITE 0x3d5671u
 /* unverified: SetAttention's store of the new level (comment only) */
 #define X4_COMPONENT_SET_ATTENTION_STORE_SITE 0x3d56ebu
-/* unverified: set attention call attention change handler: slot 701 of Component; Shows only the call of slot 701; address taken from our note, not re-disassembled. */
-#define X4_COMPONENT_SET_ATTENTION_CALL_ATTENTION_CHANGE_HANDLER 0x3d5740u
 /* unverified: SetAttention+0xe7: its handler call's return */
 #define X4_COMPONENT_SET_ATTENTION_HANDLER_RETURN 0x3d5747u
 /* unverified: chain call site inside 0x3d6e50 (comment only) */
@@ -1437,12 +1437,20 @@ static const x4_function x4_fn_component_common_ancestor = {0xf231e0u, 0x0u, "",
 /* U::Positional: a component with a place in space */
 #define X4_RVA_POSITIONAL_COMPUTE_ATTENTION 0x753350u /* its slot 703 */
 static const x4_function x4_fn_positional_compute_attention = {0x753350u, 0x127u, "a95dac8c3bf705530eb7892fac20ee67ed612d1d5e0fc5bb60f9eb84864a82d5", "positional.compute_attention"};
-/* unverified: detach registries nav octree invalidate block bytes: slot 586 of Positional; Pin of bytes only. */
-#define X4_RVA_POSITIONAL_DETACH_REGISTRIES_NAV_OCTREE_INVALIDATE_BLOCK_BYTES 0x7450c3u
-static const x4_function x4_pin_positional_detach_registries_nav_octree_invalidate_block_bytes = {0x7450c3u, 0x15u, "319e20feccdc1a56fe75ff1b431e674e595f60f608ba439b391237901515a7de", "positional.detach_registries_nav_octree_invalidate_block_bytes"};
-/* unverified: detach all nav octree invalidate block bytes: slot 587 of Positional; Pin of bytes only. */
-#define X4_RVA_POSITIONAL_DETACH_ALL_NAV_OCTREE_INVALIDATE_BLOCK_BYTES 0x745245u
-static const x4_function x4_pin_positional_detach_all_nav_octree_invalidate_block_bytes = {0x745245u, 0x15u, "4d430e5265e716ba160b8d1b05d3246c626afdb3c855cad2cd3b65048ae3b22a", "positional.detach_all_nav_octree_invalidate_block_bytes"};
+/* audited: name audit (blind slots S-31): return address of the call at 0x7450d3 of the nav octree invalidate 0x75b130 in Positional slot 586 (destroy) */
+#define X4_RVA_POSITIONAL_DESTROY_CALL_NAV_OCTREE_INVALIDATE_RETURN 0x7450d8u
+/* audited: name audit (blind slots S-33): return address of the call at 0x745255 of 0x75b130 in Positional slot 587 (teardown before deletion) */
+#define X4_RVA_POSITIONAL_TEARDOWN_FOR_DELETION_CALL_NAV_OCTREE_INVALIDATE_RETURN 0x74525au
+/* audited: name audit (blind slots S-35): return address of the call at 0x753510 of 0x75b130 in Positional slot 701 0x753480 */
+#define X4_RVA_POSITIONAL_ATTENTION_CHANGE_CALL_NAV_OCTREE_INVALIDATE_RETURN 0x753515u
+/* audited: name audit (blind slots S-38): return address of the call at 0x75b0db of the NavOctreeCache lookup 0x1092300 (kind 0) in 0x75b090 */
+#define X4_RVA_POSITIONAL_NAV_OCTREE_LOOKUP_WITHOUT_TRIGGER_PARTS_CALL_CACHE_GET_RETURN 0x75b0e0u
+/* audited: the nav octree invalidate block in Positional slot 586, the destroy step that takes a kill method (callers pass 0x15, 0xd) */
+#define X4_RVA_POSITIONAL_DESTROY_NAV_OCTREE_INVALIDATE_BLOCK_BYTES 0x7450c3u
+static const x4_function x4_pin_positional_destroy_nav_octree_invalidate_block_bytes = {0x7450c3u, 0x15u, "319e20feccdc1a56fe75ff1b431e674e595f60f608ba439b391237901515a7de", "positional.destroy_nav_octree_invalidate_block_bytes"};
+/* audited: the nav octree invalidate block in Positional slot 587, which tears the object down before deletion (children's 587, frees blocks, queues it in the universe's lists) */
+#define X4_RVA_POSITIONAL_TEARDOWN_FOR_DELETION_NAV_OCTREE_INVALIDATE_BLOCK_BYTES 0x745245u
+static const x4_function x4_pin_positional_teardown_for_deletion_nav_octree_invalidate_block_bytes = {0x745245u, 0x15u, "4d430e5265e716ba160b8d1b05d3246c626afdb3c855cad2cd3b65048ae3b22a", "positional.teardown_for_deletion_nav_octree_invalidate_block_bytes"};
 /* unverified: SHA-256 pin of its 533 bytes (c9f9f2b4...) */
 #define X4_RVA_POSITIONAL_RESET_MOVEMENT 0x745700u
 static const x4_function x4_fn_positional_reset_movement = {0x745700u, 0x215u, "c9f9f2b472bd1073b8aba6d14ae9bc5d3c47b30192ba35a2ceaefff9343788e8", "positional.reset_movement"};
@@ -1482,9 +1490,9 @@ static const x4_function x4_fn_positional_generate_props = {0x753de0u, 0x0u, "",
 /* checked: Positional::InitPartAnimations; pinned, 0x23b bytes */
 #define X4_RVA_POSITIONAL_INIT_PART_ANIMATIONS 0x755110u
 static const x4_function x4_fn_positional_init_part_animations = {0x755110u, 0x0u, "", "positional.init_part_animations"};
-/* unverified: nav octree lookup first set: slot 891 of Positional; Shows: returns the object's cached nav octree handle, selector 0. Does not show what the two sets (selector 0 and 1) mean. */
-#define X4_RVA_POSITIONAL_NAV_OCTREE_LOOKUP_FIRST_SET 0x75b090u
-static const x4_function x4_fn_positional_nav_octree_lookup_first_set = {0x75b090u, 0x0u, "", "positional.nav_octree_lookup_first_set"};
+/* audited: nav octree lookup without trigger parts (slot 891 of Positional): the NavOctreeCache 0x6cf19f8 lookup 0x1092300 of kind 0, the octree whose builder 0x1095830 also skips 'triggerpart'-tagged parts */
+#define X4_RVA_POSITIONAL_NAV_OCTREE_LOOKUP_WITHOUT_TRIGGER_PARTS 0x75b090u
+static const x4_function x4_fn_positional_nav_octree_lookup_without_trigger_parts = {0x75b090u, 0x0u, "", "positional.nav_octree_lookup_without_trigger_parts"};
 /* unverified: registers r9=rax; position radius stub: the X4 resolver's output pointer is in RAX at the site */
 #define X4_POSITIONAL_WORLD_POSITION_RADIUS_REGISTERS 0x0u
 /* audited: a component's movement controller (the player's FPC) */
@@ -1500,19 +1508,10 @@ static const x4_function x4_fn_positional_nav_octree_lookup_first_set = {0x75b09
 #define X4_POSITIONAL_SET_LOCAL_TRANSFORM_SIZE 0x2feu /* unverified: pinned length, 766 bytes */
 /* unverified: RSHOT_RENDER_SLOT: vtable +0x15a8 = slot 693, Positional's draw (checked in U::Bullet's vtable) */
 #define X4_OFF_POSITIONAL_SLOT_DRAW_OFFSET 0x15a8u
-/* unverified: detach registries call nav octree invalidate return: slot 586 of Positional; Arithmetic only. */
-#define X4_POSITIONAL_DETACH_REGISTRIES_CALL_NAV_OCTREE_INVALIDATE_RETURN 0x7450d8u
-/* unverified: detach all call nav octree invalidate return: slot 587 of Positional; Arithmetic only. */
-#define X4_POSITIONAL_DETACH_ALL_CALL_NAV_OCTREE_INVALIDATE_RETURN 0x74525au
 /* unverified: a render-scope lookup's stack (comment only) */
 #define X4_POSITIONAL_RENDER_LOOKUP_RETURN_SITE 0x751d69u
-/* unverified: attention change call nav octree invalidate return: slot 701 of Positional; Arithmetic only. */
-#define X4_POSITIONAL_ATTENTION_CHANGE_CALL_NAV_OCTREE_INVALIDATE_RETURN 0x753515u
-/* unverified: attention change call request nav octrees: slot 701 of Positional; Shows the request call. */
-#define X4_POSITIONAL_ATTENTION_CHANGE_CALL_REQUEST_NAV_OCTREES 0x75356eu
 /* unverified: its call of slot 619 (comment only) */
 #define X4_POSITIONAL_ATTENTION_CHANGED_ACTIVATE_CALL_SITE 0x753981u
-#define X4_POSITIONAL_SLOT891_CALL_OCTREE_LOOKUP_RETURN 0x75b0e0u /* unverified: return address of 0x75b0db */
 #define X4_RVA_POSITIONAL_VTABLE 0x2b30a08u /* checked: vtable of U::Positional */
 
 /* ---- object ---- */
@@ -2837,9 +2836,9 @@ static const x4_function x4_fn_player_check_combat = {0x70d280u, 0x0u, "", "play
 /* unverified: the seating helper (a menu caller; ControlStartedEvent's builder) */
 #define X4_RVA_PLAYER_SEAT_HELPER 0x70dc50u
 static const x4_function x4_fn_player_seat_helper = {0x70dc50u, 0x0u, "", "player.seat_helper"};
-/* unverified: first controlled is enclosing ship: slot 906 of Player; Shows the identity test. Class 0x70 is a Controllable (ship), per an atlas doc, not proven by this code alone. */
-#define X4_RVA_PLAYER_FIRST_CONTROLLED_IS_ENCLOSING_SHIP 0x70e580u
-static const x4_function x4_fn_player_first_controlled_is_enclosing_ship = {0x70e580u, 0x0u, "", "player.first_controlled_is_enclosing_ship"};
+/* audited: slot 906 of Player: whether the first controlled object is the player's nearest 'controllable' (class id 0x70, IsClass slot 573) ancestor; true when the flag argument is 0 */
+#define X4_RVA_PLAYER_FIRST_CONTROLLED_IS_ENCLOSING_CONTROLLABLE 0x70e580u
+static const x4_function x4_fn_player_first_controlled_is_enclosing_controllable = {0x70e580u, 0x0u, "", "player.first_controlled_is_enclosing_controllable"};
 /* unverified: posts FlightControlStarted on the player; pinned 0xe6 */
 #define X4_RVA_PLAYER_POST_FLIGHT_STARTED 0x70eb10u
 static const x4_function x4_fn_player_post_flight_started = {0x70eb10u, 0x0u, "", "player.post_flight_started"};
@@ -3580,6 +3579,8 @@ static const x4_function x4_fn_pathing_manager_clear_list = {0xf16790u, 0x0u, ""
 /* unverified: the whole of get_transform (slot 6 of U::PlayerController) 0xd8a680 over its .pdata chunks: 0xd58 bytes */
 #define X4_RVA_PLAYER_CONTROLLER_GET_TRANSFORM_WHOLE 0xd8a680u
 static const x4_function x4_pin_player_controller_get_transform_whole = {0xd8a680u, 0xd58u, "b0b97f49d47dc07a8093fce44c74184f39020b66a00b67ea8c26953db9a32f6d", "player_controller.get_transform_whole"};
+/* audited: name audit (blind slots S-61): in PlayerController's move: the block that starts the strafe-left ship sound (the occupied ship's slot 1143) */
+#define X4_RVA_PLAYER_CONTROLLER_MOVE_STRAFE_LEFT_SOUND_START 0xd98622u
 /* unverified: PlayerController constructor from a former navigation controller (runs the transfer constructor 0xea4c00, then stores its own vtable); pin, whole */
 #define X4_RVA_PLAYER_CONTROLLER_CONSTRUCT_FROM 0xd83ae0u
 static const x4_function x4_fn_player_controller_construct_from = {0xd83ae0u, 0x2f9u, "8dc02f6d8f93ead6ba5f019efcebfcc668721cfb63bf05de76f6c1b44616cd93", "player_controller.construct_from"};
@@ -3708,8 +3709,8 @@ static const x4_function x4_fn_player_controller_autoroll = {0xd9bdd0u, 0x0u, ""
 /* unverified: PlayerController vfunc49 (assist) */
 #define X4_RVA_PLAYER_CONTROLLER_SET_FLIGHT_ASSIST 0xd9bf70u
 static const x4_function x4_fn_player_controller_set_flight_assist = {0xd9bf70u, 0x0u, "", "player_controller.set_flight_assist"};
-/* unverified: flight mode flags test: slot 50 of PlayerController; Shows a predicate over four globals. The globals' meaning is not named in X4 code. */
-#define X4_RVA_PLAYER_CONTROLLER_FLIGHT_MODE_FLAGS_TEST 0xd9c020u
+/* unverified: slot 50 of PlayerController: true when the in-highway global (set by 0xd8dfe0) or the StopShipInMenu option applies */
+#define X4_RVA_PLAYER_CONTROLLER_IN_HIGHWAY_OR_STOP_SHIP_IN_MENU_TEST 0xd9c020u
 /* unverified: re-evaluates the PlayerController's input contexts (controller present); pinned 0x35 and 0x89 bytes (with its removal tail) */
 #define X4_RVA_PLAYER_CONTROLLER_REFRESH_CONTEXTS 0xd9cc30u
 static const x4_function x4_fn_player_controller_refresh_contexts = {0xd9cc30u, 0x0u, "", "player_controller.refresh_contexts"};
@@ -3864,8 +3865,6 @@ static const x4_function x4_fn_player_controller_is_travelling = {0xea7650u, 0x0
 #define X4_PLAYER_CONTROLLER_UPDATE_THROTTLE_SMOOTHING_SITE 0xd98251u
 /* unverified: the image's only direct call of the nav upkeep (comment) */
 #define X4_PLAYER_CONTROLLER_UPDATE_NAVIGATION_CALL_SITE 0xd98476u
-/* unverified: move flight own sounds start site: slot 33 of PlayerController; Only our note describes this range; not re-read. */
-#define X4_PLAYER_CONTROLLER_MOVE_FLIGHT_OWN_SOUNDS_START_SITE 0xd98622u
 /* audited: vtable of U::PlayerController (controller type before the stand-up; also lines 140, 161) */
 #define X4_RVA_PLAYER_CONTROLLER_VTABLE 0x2c39488u
 /* checked: double 0.5: the lead X4 adds to the five input timers */
@@ -4065,9 +4064,9 @@ static const x4_function x4_fn_ship_cockpit = {0x7cf7c0u, 0x0u, "", "ship.cockpi
 /* unverified: the ship has arrived at its dock (ship); pinned 0x84 */
 #define X4_RVA_SHIP_DOCK_ARRIVED 0x7d1c70u
 static const x4_function x4_fn_ship_dock_arrived = {0x7d1c70u, 0x0u, "", "ship.dock_arrived"};
-/* unverified: query player ship flag: slot 836 of Ship; Shows a player-ship identity test combined with a bit test. Does not show what the bit means or why the shape filter asks it. */
-#define X4_RVA_SHIP_QUERY_PLAYER_SHIP_FLAG 0x7d4d40u
-static const x4_function x4_fn_ship_query_player_ship_flag = {0x7d4d40u, 0x0u, "", "ship.query_player_ship_flag"};
+/* unverified: slot 836 of Ship: true when the ship is the player's ship and bit 32 of the controller word (+0xe8 of the class-0x16 ancestor's +0x398) is set; what the bit means is not shown */
+#define X4_RVA_SHIP_IS_PLAYER_SHIP_AND_CONTROLLER_BIT32_SET 0x7d4d40u
+static const x4_function x4_fn_ship_is_player_ship_and_controller_bit32_set = {0x7d4d40u, 0x0u, "", "ship.is_player_ship_and_controller_bit32_set"};
 #define X4_RVA_SHIP_ACTION_CONTAINER 0x7d84d0u /* unverified: U::Ship's slot 615 (comment only) */
 static const x4_function x4_fn_ship_action_container = {0x7d84d0u, 0x0u, "", "ship.action_container"};
 /* unverified: U::Ship vfunc 790 (sound transmission); pinned, 0x3b bytes */
@@ -4219,8 +4218,8 @@ static const x4_function x4_fn_control_position_action_execute = {0x35b8a0u, 0x5
 /* unverified: U::ControlPositionAction possible, vtable +8 (UICS_CONTROL_POSSIBLE); pinned, 0x49a bytes */
 #define X4_RVA_CONTROL_POSITION_ACTION_IS_POSSIBLE 0x35b400u
 static const x4_function x4_fn_control_position_action_is_possible = {0x35b400u, 0x0u, "", "control_position_action.is_possible"};
-/* unverified: get static name string: slot 4 of ControlPositionAction; Shows a static string. That it is the action name is a guess from the layout; other actions return their own. */
-#define X4_RVA_CONTROL_POSITION_ACTION_GET_STATIC_NAME_STRING 0x6a1a60u
+/* unverified: slot 4 of ControlPositionAction: returns the static string 0x2f53408, which GetCompSlotPlayerActions stores as the action's type (slot 3 gives its text); no .pdata entry */
+#define X4_RVA_CONTROL_POSITION_ACTION_GET_ACTION_TYPE_STRING 0x6a1a60u
 /* unverified: the class's vtable has 14 slots (UICS_SHADOW_SLOTS copies 16) */
 #define X4_CONTROL_POSITION_ACTION_VTABLE_SLOTS 0xeu
 /* checked: the action's control position (UICS_ACTION_POSITION) */
@@ -4618,6 +4617,446 @@ static const x4_function x4_fn_sector_spatial_query_job_thunk = {0x7bbc70u, 0x0u
 #define X4_OFF_GRAVIDAR_ZONE_GROUP_DONE 0x50u /* unverified: done flag (named in the comment) */
 #define X4_GRAVIDAR_ZONE_GROUP_SIZE 0x58u /* unverified: size of one zone group */
 
+/* ---- container ---- */
+
+/* audited: name audit (blind slots S-48): return address of the call at 0x446a8b of the NavOctreeCache lookup 0x1092300 (kind 1) in 0x446a70 */
+#define X4_RVA_CONTAINER_NAV_OCTREE_LOOKUP_WITH_TRIGGER_PARTS_CALL_CACHE_GET_RETURN 0x446a90u
+/* unverified: pin of 32 bytes from the call - 0x10, with the original displacement put back */
+#define X4_RVA_CONTAINER_GET_NUM_SUPPLY_ORDER_RESOURCES_WANTED_SITE 0x1e835fu
+static const x4_function x4_pin_container_get_num_supply_order_resources_wanted_site = {0x1e835fu, 0x20u, "95957f0fbcd1f620d94d0af57296d89a3b13a8d95bf0599088df93aa0e089b15", "container.get_num_supply_order_resources_wanted_site"};
+/* unverified: pin of the 32-byte window from ECO_SITE-0x10 with the original rel32 at +0x11 (sha c9f5937d8d55c962...) */
+#define X4_RVA_CONTAINER_IMPORT_SCHEDULE_ECONOMY_CALL 0x3f0d85u
+static const x4_function x4_pin_container_import_schedule_economy_call = {0x3f0d85u, 0x20u, "c9f5937d8d55c962b4dbf0aec237c65ac64b2c4df43deb7193efd193b080c45f", "container.import_schedule_economy_call"};
+/* unverified: SHA-256 pin of its first 0x18 bytes on 9.00 */
+#define X4_RVA_CONTAINER_STATE_CHANGED_DOCK_DOORS_SITE 0x3f5cf6u
+static const x4_function x4_pin_container_state_changed_dock_doors_site = {0x3f5cf6u, 0x18u, "e57b44669981fcc2a515920902f1a1af77bfd64c7c07d7de7edaeb63f22fb25f", "container.state_changed_dock_doors_site"};
+/* unverified: SHA-256 pin of its first 0x12f bytes on 9.00 */
+#define X4_RVA_CONTAINER_DOCK_DOORS_TAKE_DOWN_SITE 0x3f5d24u
+static const x4_function x4_pin_container_dock_doors_take_down_site = {0x3f5d24u, 0x12fu, "56958ea267b0f589d9c77e4835d758a2634a4fbd498c76300e2e8de2502eb1ce", "container.dock_doors_take_down_site"};
+/* unverified: pin 0x9e bytes sha 3bf443e958a6c029... */
+#define X4_RVA_CONTAINER_HANDLE_TRANSPORTER_TRANSITION 0x3f67d0u
+static const x4_function x4_fn_container_handle_transporter_transition = {0x3f67d0u, 0x9eu, "3bf443e958a6c029e54c42dc160a697a53e74843cd9f5173a0c992b557527cec", "container.handle_transporter_transition"};
+/* unverified: cancels the pending UpdateTradeOffersEvent and posts a new one; pinned whole (0xe0 bytes) */
+#define X4_RVA_CONTAINER_RESCHEDULE_TRADE_OFFERS_UPDATE 0x407160u
+static const x4_function x4_fn_container_reschedule_trade_offers_update = {0x407160u, 0xe0u, "61628271288d5c65b23b62aa6c7ce5e023b577802f1a58d769257569e4401216", "container.reschedule_trade_offers_update"};
+/* unverified: SHA-256 pin of its first 0x2c bytes on 9.00 */
+#define X4_RVA_CONTAINER_TRADE_ARRIVAL_LOOKUP_SITE 0x40e84du
+static const x4_function x4_pin_container_trade_arrival_lookup_site = {0x40e84du, 0x2cu, "f916eff1b81ed775d44f5700413ea76a1a11d9727d523fc9d77282bda312bd79", "container.trade_arrival_lookup_site"};
+#define X4_RVA_CONTAINER_DOCK_DOOR_CHECK 0x4154f0u /* unverified: SHA-256 of the 0x16c bytes */
+static const x4_function x4_fn_container_dock_door_check = {0x4154f0u, 0x16cu, "164bf9200e717d74a35c9b46bc6cc6d32ab785fdaf9f6f70d64b7ddef610d08e", "container.dock_door_check"};
+/* unverified: SHA-256 pin of its first 0x1c bytes on 9.00 */
+#define X4_RVA_CONTAINER_SETUP_DOCK_DOORS 0x417350u
+static const x4_function x4_fn_container_setup_dock_doors = {0x417350u, 0x1cu, "7e9446fc5fb3d891d17c00c71ad41c264e24993741631976ac0562799771e5a0", "container.setup_dock_doors"};
+/* unverified: pin of the first 0x70 bytes (once-per-time check, time store), sha 5b94da94f107e9c0... */
+#define X4_RVA_CONTAINER_UPDATE 0x41a910u
+static const x4_function x4_fn_container_update = {0x41a910u, 0x70u, "5b94da94f107e9c097551381a91e1ff9868ace79480c4cbaf7958292f77f666a", "container.update"};
+/* unverified: SHA-256 pin of its first 0x27 bytes on 9.00 */
+#define X4_RVA_CONTAINER_UPDATE_PRODUCTION_NEEDS_SITE 0x41ac7cu
+static const x4_function x4_pin_container_update_production_needs_site = {0x41ac7cu, 0x27u, "a91d58f056668d7465e097f6cd4e238e0a66b128007be0b9aff810d2c200f0f2", "container.update_production_needs_site"};
+/* unverified: SHA-256 pin of its first 0xa6 bytes on 9.00 */
+#define X4_RVA_CONTAINER_FILL_RESOURCE_NEEDS 0x420aa0u
+static const x4_function x4_fn_container_fill_resource_needs = {0x420aa0u, 0xa6u, "d9adda9b0ad0720f4a9c52d65d4241f0125234b695247f151a84af4ba288c3b6", "container.fill_resource_needs"};
+/* unverified: SHA-256 pin of its first 0x39 bytes on 9.00 */
+#define X4_RVA_CONTAINER_FILL_RESOURCE_NEEDS_MAP_SITE 0x422187u
+static const x4_function x4_pin_container_fill_resource_needs_map_site = {0x422187u, 0x39u, "6c4028e86224372a3bae707937d4ee1d692e996aa4330015e7079e9d994e09ae", "container.fill_resource_needs_map_site"};
+/* unverified: pin with the original call displacement put back */
+#define X4_RVA_CONTAINER_POST_SUPPLY_ADDED 0x428970u
+static const x4_function x4_fn_container_post_supply_added = {0x428970u, 0x114u, "79803a51effc07baf8383b6c2a8cae6d25a38d11cb6bb11b6c962a44775392b6", "container.post_supply_added"};
+/* unverified: pin with the original call displacement put back */
+#define X4_RVA_CONTAINER_POST_SUPPLY_ADDED_SECOND 0x428a90u
+static const x4_function x4_fn_container_post_supply_added_second = {0x428a90u, 0x1ecu, "3f01810558cac1c2bc644ef0ffc452c5a4898f06bd9b62e0a70b85fc8355f7dd", "container.post_supply_added_second"};
+/* unverified: pin with the original call displacement put back; atlas size 0x1c1 */
+#define X4_RVA_CONTAINER_POST_SUPPLY_REMOVED 0x428c80u
+static const x4_function x4_fn_container_post_supply_removed = {0x428c80u, 0x1c2u, "f69d905426da1f0455c02eb483900798d9e671dcec9247ca2ec44c23a72d9846", "container.post_supply_removed"};
+/* unverified: pin with the original call displacement put back */
+#define X4_RVA_CONTAINER_POST_SUPPLY_REMOVED_SECOND 0x428e50u
+static const x4_function x4_fn_container_post_supply_removed_second = {0x428e50u, 0x1dcu, "ebd1d5220bbe66992748b57a046aa56eec27dd223d02faa6989f30ace3a546da", "container.post_supply_removed_second"};
+/* unverified: pin of 32 bytes from the call - 0x10 */
+#define X4_RVA_CONTAINER_SUPPLY_ORDER_LIST_WANTED_SITE 0x42ae77u
+static const x4_function x4_pin_container_supply_order_list_wanted_site = {0x42ae77u, 0x20u, "2321311f49d10860431b17c8f67471eee8d8a88882480984c92b72695ca9085c", "container.supply_order_list_wanted_site"};
+/* unverified: pin of 32 bytes from the call - 0x10 */
+#define X4_RVA_CONTAINER_ON_SUPPLY_WARES_ADDED_WANTED_SITE 0x42b97au
+static const x4_function x4_pin_container_on_supply_wares_added_wanted_site = {0x42b97au, 0x20u, "8a024b8182479b006466a38546a63cc634b8b575b188a910b73616efbc09542c", "container.on_supply_wares_added_wanted_site"};
+/* unverified: pin of 32 bytes from the call - 0x10 */
+#define X4_RVA_CONTAINER_ON_SUPPLY_WARES_ADDED_WANTED_SECOND_SITE 0x42bd8au
+static const x4_function x4_pin_container_on_supply_wares_added_wanted_second_site = {0x42bd8au, 0x20u, "1fc63596ec1f371e16e6a7dcaffd144d97647ae019ca1c3cd438c47814125732", "container.on_supply_wares_added_wanted_second_site"};
+/* unverified: SHA-256 pin of its first 0x1f bytes on 9.00 */
+#define X4_RVA_CONTAINER_OPEN_DOCK_DOORS 0x42dce0u
+static const x4_function x4_fn_container_open_dock_doors = {0x42dce0u, 0x1fu, "3c82ce892684c515967756b81cd37699d05fce74cd3ee2bd107d187a1290201b", "container.open_dock_doors"};
+/* unverified: SHA-256 pin of its first 0x5b bytes on 9.00 */
+#define X4_RVA_CONTAINER_DOCK_DOOR_MAP_REMOVE 0x42de30u
+static const x4_function x4_fn_container_dock_door_map_remove = {0x42de30u, 0x5bu, "f5422eca717f172fdf71daac9320593a027125d9c3d9c52e6df5925f78185543", "container.dock_door_map_remove"};
+/* unverified: SHA-256 pin of its first 0x66 bytes on 9.00 */
+#define X4_RVA_CONTAINER_DOCK_DOOR_MAP_ERASE_SITE 0x42dedcu
+static const x4_function x4_pin_container_dock_door_map_erase_site = {0x42dedcu, 0x66u, "32d38007138ea880c1c224ea84bd102f002d4dac2d37a6055aa4609af7bdb793", "container.dock_door_map_erase_site"};
+#define X4_RVA_CONTAINER_SCHEDULE_ECONOMY 0x430cc0u /* unverified: pin sha 1107bb64251d4f08... */
+static const x4_function x4_fn_container_schedule_economy = {0x430cc0u, 0x72u, "1107bb64251d4f08c36e6dff4e3dc11fa38a45d6ff99063623b00b048bf26522", "container.schedule_economy"};
+/* unverified: SHA-256 pin of its first 0x20 bytes on 9.00 */
+#define X4_RVA_CONTAINER_LOAD_PRICE_SITE 0x490c60u
+static const x4_function x4_pin_container_load_price_site = {0x490c60u, 0x20u, "c9ca1555ea3d235aa8af2a7262086d131cf387beded632d1af24dc8a2ac0e597", "container.load_price_site"};
+/* unverified: SHA-256 pin of its first 0x2e bytes on 9.00 */
+#define X4_RVA_CONTAINER_SAVE_PRICE_SITE 0x491965u
+static const x4_function x4_pin_container_save_price_site = {0x491965u, 0x2eu, "bf76181a9a2406b09a05bfbbd66366f42f277ca6b1daf24ce294bcd7c44d0836", "container.save_price_site"};
+/* unverified: comment only: Container::Import (U::Container vfunc568) */
+#define X4_RVA_CONTAINER_IMPORT 0x3f0530u
+static const x4_function x4_fn_container_import = {0x3f0530u, 0x0u, "", "container.import"};
+/* unverified: U::Container slot 576: the planned sequence (UICONS_PLANNED_FN); pinned, 0x9b bytes */
+#define X4_RVA_CONTAINER_PLANNED_SEQUENCE 0x3f48a0u
+static const x4_function x4_fn_container_planned_sequence = {0x3f48a0u, 0x0u, "", "container.planned_sequence"};
+/* unverified: the container's build context (UICONS_BUILD_CONTEXT); pinned, 0x7d bytes */
+#define X4_RVA_CONTAINER_BUILD_CONTEXT 0x3f76f0u
+static const x4_function x4_fn_container_build_context = {0x3f76f0u, 0x0u, "", "container.build_context"};
+/* unverified: comment only: (container, amount, faction, 0x16) the surplus hand-over */
+#define X4_RVA_CONTAINER_TRANSFER_MONEY 0x3f8320u
+static const x4_function x4_fn_container_transfer_money = {0x3f8320u, 0x0u, "", "container.transfer_money"};
+/* unverified: how X4 makes a container's account, the pattern copied (UITRADE_CONTAINER_ACCOUNT); pinned, 0x5d bytes */
+#define X4_RVA_CONTAINER_CREATE_ACCOUNT 0x3f8720u
+static const x4_function x4_fn_container_create_account = {0x3f8720u, 0x0u, "", "container.create_account"};
+/* unverified: comment only: hands the container's money to the owner faction */
+#define X4_RVA_CONTAINER_DROP_OWN_ACCOUNT 0x3f88e0u
+static const x4_function x4_fn_container_drop_own_account = {0x3f88e0u, 0x0u, "", "container.drop_own_account"};
+/* unverified: comment only: points the container at its owner's account (drops its own) */
+#define X4_RVA_CONTAINER_SET_OWNER_ACCOUNT 0x3f8a00u
+static const x4_function x4_fn_container_set_owner_account = {0x3f8a00u, 0x0u, "", "container.set_owner_account"};
+/* unverified: storage query the map's draw asks (comment only) */
+#define X4_RVA_CONTAINER_STORAGE_FOR_DISPLAY 0x3f9760u
+static const x4_function x4_fn_container_storage_for_display = {0x3f9760u, 0x0u, "", "container.storage_for_display"};
+/* checked: comment only: Container::AddWares, pays a sale's income */
+#define X4_RVA_CONTAINER_ADD_WARES 0x400540u
+static const x4_function x4_fn_container_add_wares = {0x400540u, 0x0u, "", "container.add_wares"};
+#define X4_RVA_CONTAINER_UPDATE_TRADE_OFFERS 0x4079e0u /* checked: comment only: UpdateTradeOffers */
+static const x4_function x4_fn_container_update_trade_offers = {0x4079e0u, 0x0u, "", "container.update_trade_offers"};
+/* unverified: property lookup into UpdateTradeOffers (comment only) */
+#define X4_RVA_CONTAINER_TRADE_OFFER_LOOKUP 0x40a3f0u
+static const x4_function x4_fn_container_trade_offer_lookup = {0x40a3f0u, 0x0u, "", "container.trade_offer_lookup"};
+/* unverified: the search for a pad for a ship that wants to land (comment) */
+#define X4_RVA_CONTAINER_FIND_PAD 0x416220u
+static const x4_function x4_fn_container_find_pad = {0x416220u, 0x0u, "", "container.find_pad"};
+/* unverified: (container, ship, flag, flag, flag): may the docked ship go into internal storage */
+#define X4_RVA_CONTAINER_MAY_STORE_DOCKED_SHIP 0x418250u
+static const x4_function x4_fn_container_may_store_docked_ship = {0x418250u, 0x0u, "", "container.may_store_docked_ship"};
+/* unverified: puts a docked ship into internal storage (comment) */
+#define X4_RVA_CONTAINER_STORE_DOCKED_SHIP 0x4184b0u
+static const x4_function x4_fn_container_store_docked_ship = {0x4184b0u, 0x0u, "", "container.store_docked_ship"};
+/* unverified: raise own entry time to at least: slot 1103 of Container; Shows a max update of an entry time. Does not show what the entries are. */
+#define X4_RVA_CONTAINER_RAISE_OWN_ENTRY_TIME_TO_AT_LEAST 0x41a260u
+/* unverified: -> 0x41a910 at 0x424424 (comment only) */
+#define X4_RVA_CONTAINER_STATION_FOR_DISPLAY_INNER 0x424390u
+static const x4_function x4_fn_container_station_for_display_inner = {0x424390u, 0x0u, "", "container.station_for_display_inner"};
+/* unverified: station query from the map's draw (comment only) */
+#define X4_RVA_CONTAINER_STATION_FOR_DISPLAY 0x4254a0u
+static const x4_function x4_fn_container_station_for_display = {0x4254a0u, 0x0u, "", "container.station_for_display"};
+/* unverified: comment only: bring a container's builds up to a time (held by ui_lazy) */
+#define X4_RVA_CONTAINER_UPDATE_BUILDS 0x4280e0u
+static const x4_function x4_fn_container_update_builds = {0x4280e0u, 0x0u, "", "container.update_builds"};
+/* checked: U::Container::GetWantedSupplyOrders (comment only) */
+#define X4_RVA_CONTAINER_GET_WANTED_SUPPLY_ORDERS 0x429ad0u
+static const x4_function x4_fn_container_get_wanted_supply_orders = {0x429ad0u, 0x0u, "", "container.get_wanted_supply_orders"};
+/* unverified: SupplyWaresAddedEvent listener (comment only) */
+#define X4_RVA_CONTAINER_ON_SUPPLY_WARES_ADDED 0x42b900u
+static const x4_function x4_fn_container_on_supply_wares_added = {0x42b900u, 0x0u, "", "container.on_supply_wares_added"};
+#define X4_RVA_CONTAINER_UPDATE_ECONOMY 0x431f90u /* unverified: comment only: the economy update */
+static const x4_function x4_fn_container_update_economy = {0x431f90u, 0x0u, "", "container.update_economy"};
+/* unverified: (container, out, from, from_conn, to, to_conn, entity, time): carries who stands on the source */
+#define X4_RVA_CONTAINER_CARRY_TRANSPORTER_ENTITIES 0x445bf0u
+static const x4_function x4_fn_container_carry_transporter_entities = {0x445bf0u, 0x0u, "", "container.carry_transporter_entities"};
+/* unverified: comment only: the re-expression of each carried entity's place */
+#define X4_RVA_CONTAINER_CARRY_ENTITY_BETWEEN_TRANSPORTERS 0x445fc0u
+static const x4_function x4_fn_container_carry_entity_between_transporters = {0x445fc0u, 0x0u, "", "container.carry_entity_between_transporters"};
+/* audited: nav octree lookup with trigger parts (slot 892 of Container): the NavOctreeCache lookup 0x1092300 of kind 1, the octree built with 'triggerpart' parts (the 4-tag skip set 0x6d24478) */
+#define X4_RVA_CONTAINER_NAV_OCTREE_LOOKUP_WITH_TRIGGER_PARTS 0x446a70u
+static const x4_function x4_fn_container_nav_octree_lookup_with_trigger_parts = {0x446a70u, 0x0u, "", "container.nav_octree_lookup_with_trigger_parts"};
+/* unverified: runs on the container, not the new node (comment) */
+#define X4_RVA_CONTAINER_FN_F28360 0xf28360u
+static const x4_function x4_fn_container_fn_f28360 = {0xf28360u, 0x0u, "", "container.fn_f28360"};
+/* unverified: pinned bytes of container_state_changed_dock_doors_site */
+#define X4_CONTAINER_STATE_CHANGED_DOCK_DOORS_SITE_SIZE 0x18u
+#define X4_CONTAINER_SETUP_DOCK_DOORS_SIZE 0x1cu /* unverified: pinned bytes of container_setup_dock_doors */
+#define X4_CONTAINER_OPEN_DOCK_DOORS_SIZE 0x1fu /* unverified: pinned bytes of container_open_dock_doors */
+#define X4_CONTAINER_LOAD_PRICE_SITE_SIZE 0x20u /* unverified: pinned bytes of container_load_price_site */
+/* unverified: pinned bytes of container_update_production_needs_site */
+#define X4_CONTAINER_UPDATE_PRODUCTION_NEEDS_SITE_SIZE 0x27u
+/* unverified: pinned bytes of container_trade_arrival_lookup_site */
+#define X4_CONTAINER_TRADE_ARRIVAL_LOOKUP_SITE_SIZE 0x2cu
+#define X4_CONTAINER_SAVE_PRICE_SITE_SIZE 0x2eu /* unverified: pinned bytes of container_save_price_site */
+/* unverified: pinned bytes of container_fill_resource_needs_map_site */
+#define X4_CONTAINER_FILL_RESOURCE_NEEDS_MAP_SITE_SIZE 0x39u
+/* unverified: pinned bytes of container_dock_door_map_remove */
+#define X4_CONTAINER_DOCK_DOOR_MAP_REMOVE_SIZE 0x5bu
+/* unverified: component class ID of a container (UICONS_CLASS_CONTAINER) */
+#define X4_CONTAINER_CLASS_CONTAINER 0x62u
+/* unverified: pinned bytes of container_dock_door_map_erase_site */
+#define X4_CONTAINER_DOCK_DOOR_MAP_ERASE_SITE_SIZE 0x66u
+/* unverified: class ID: container (a ship stored or docked inside) */
+#define X4_CONTAINER_CLASS_CONTAINER_6F 0x6fu
+/* unverified: pinned bytes of container_fill_resource_needs */
+#define X4_CONTAINER_FILL_RESOURCE_NEEDS_SIZE 0xa6u
+/* unverified: pinned bytes of container_dock_doors_take_down_site */
+#define X4_CONTAINER_DOCK_DOORS_TAKE_DOWN_SITE_SIZE 0x12fu
+#define X4_CONTAINER_DOCK_DOOR_CHECK_SIZE 0x16cu /* unverified: pinned length */
+/* checked: Container vtable slot 576 (+0x1200): the planned sequence or NULL (UICONS_PLANNED_SLOT) */
+#define X4_SLOT_CONTAINER_PLANNED_SEQUENCE 576u
+/* checked: comment only here (code uses PSLOT_ROOM): the container's own room */
+#define X4_OFF_CONTAINER_ROOM 0x410u
+/* checked: raise own entry time to at least: slot 1103 of Container (value is the slot index); See rva row. */
+#define X4_SLOT_CONTAINER_RAISE_OWN_ENTRY_TIME_TO_AT_LEAST 1103u
+/* unverified: {begin, end} of the shield recharge groups kept for its children */
+#define X4_OFF_CONTAINER_SHIELD_GROUPS 0x5d8u
+#define X4_OFF_CONTAINER_ACCOUNT 0x700u /* checked: account handle */
+#define X4_OFF_CONTAINER_OWNS_ACCOUNT 0x708u /* checked: byte: the account is the container's own */
+#define X4_OFF_CONTAINER_OVERRIDE_PRICES 0x798u /* checked: small vector of price entries */
+#define X4_OFF_CONTAINER_REFERENCE_PRICES 0x808u /* checked: small vector of price entries */
+#define X4_OFF_CONTAINER_NEXT_TRADE_UPDATE 0x928u /* checked: next trade offer update (-1 after a load) */
+#define X4_OFF_CONTAINER_NEEDS_CURRENT 0x931u /* checked: byte: the need maps are current */
+#define X4_OFF_CONTAINER_NEEDS 0x940u /* checked: first ware need map */
+#define X4_OFF_CONTAINER_NEEDS_SECOND 0x948u /* checked: second ware need map */
+#define X4_OFF_CONTAINER_DOCK_DOORS_READY 0x9c9u /* checked: byte: the dock doors are set up */
+/* checked: the dock doors' map (a tree keyed by the door's component) */
+#define X4_OFF_CONTAINER_DOCK_DOORS 0x9d0u
+/* checked: comment only: game time of the last lazy update */
+#define X4_OFF_CONTAINER_LAST_UPDATE_TIME 0xa18u
+#define X4_OFF_CONTAINER_NEXT_ECONOMY_RUN 0xa38u /* audited: game time of the next economy update */
+#define X4_OFF_CONTAINER_LAST_ECONOMY_RUN 0xa40u /* checked: comment only: the saved last economy run */
+#define X4_OFF_CONTAINER_BUILDS_UPDATED_TIME 0xa58u /* checked: game time the builds were last brought to */
+/* unverified: its call of 0x41a910 (comment only) */
+#define X4_CONTAINER_STORAGE_FOR_DISPLAY_UPDATE_CALL 0x3f9799u
+/* unverified: comment only: call to 0x173c80 inside Container vfunc 85 (the station pays the seller) */
+#define X4_CONTAINER_TRADE_PAY_CALL 0x40ed80u
+#define X4_CONTAINER_FIND_PAD_ALL_BAYS_LAST_SHIP_READ 0x416433u /* audited: 7 code bytes: add rcx,0x6a30 */
+/* unverified: 7 code bytes: add rcx,0x6a30 */
+#define X4_CONTAINER_FIND_PAD_MODULE_BAYS_LAST_SHIP_READ 0x4166a0u
+/* unverified: 19 code bytes compared: the area's flag test */
+#define X4_CONTAINER_MAY_STORE_AREA_FLAG_CHECK 0x418414u
+/* audited: 12 code bytes compared: the player's parents walk */
+#define X4_CONTAINER_MAY_STORE_PLAYER_PARENTS_CHECK 0x41842du
+/* unverified: its call of 0x41a910 (comment only) */
+#define X4_CONTAINER_STATION_FOR_DISPLAY_UPDATE_CALL 0x424424u
+#define X4_RVA_CONTAINER_VTABLE 0x2a8f1f0u /* checked: vtable of U::Container */
+
+/* ---- weapon ---- */
+
+/* audited: name audit (blind slots S-70): return address of the slot-1041 call (aim indicator wanted) at 0x81b924 in Weapon slot 693 0x81b900 */
+#define X4_RVA_WEAPON_DRAW_AIM_INDICATOR_THEN_BASE_AIM_INDICATOR_WANTED_RETURN 0x81b92au
+/* audited: name audit (blind slots S-71): return address of the slot-1041 call (aim indicator wanted) at 0x81badf in Weapon slot 695 0x81b960 */
+#define X4_RVA_WEAPON_DRAW_CHILDREN_AND_AIM_INDICATOR_AIM_INDICATOR_WANTED_RETURN 0x81bae5u
+#define X4_RVA_WEAPON_GET_DAMAGE 0xf1140u /* unverified: pin of per-weapon damage */
+static const x4_function x4_fn_weapon_get_damage = {0xf1140u, 0x27cu, "ea0a487acb82d1ab9aed20b77ccd6255442bf75364d1ef1a34ebfa56ea712af8", "weapon.get_damage"};
+/* unverified: U::Weapon::Fire's slot-998 call block (+0x400), pin 0x80 */
+#define X4_RVA_WEAPON_FIRE_SHOT_LOOP 0x818120u
+static const x4_function x4_pin_weapon_fire_shot_loop = {0x818120u, 0x80u, "706cfd677a54317fd43fcb37f671702cf418c3842da1b2fa4a998bf12291df0b", "weapon.fire_shot_loop"};
+/* checked: U::Weapon::GetLaunchPoint(weapon, index); called directly */
+#define X4_RVA_WEAPON_GET_LAUNCH_POINT 0x5bebc0u
+static const x4_function x4_fn_weapon_get_launch_point = {0x5bebc0u, 0x0u, "", "weapon.get_launch_point"};
+/* unverified: the player's shoot decision; pinned 669 */
+#define X4_RVA_WEAPON_PLAYER_SHOOT_DECISION 0x7e8bc0u
+static const x4_function x4_fn_weapon_player_shoot_decision = {0x7e8bc0u, 0x0u, "", "weapon.player_shoot_decision"};
+/* unverified: trigger handler (9ed1f0 registers); writes the triggers; pinned 448 */
+#define X4_RVA_WEAPON_PLAYER_INPUT_TRIGGER_HANDLER 0x7e8ef0u
+static const x4_function x4_fn_weapon_player_input_trigger_handler = {0x7e8ef0u, 0x0u, "", "weapon.player_input_trigger_handler"};
+#define X4_RVA_WEAPON_ON_INPUT_3 0x7e90b0u /* unverified: weapon input handler (9ed1f0) */
+#define X4_RVA_WEAPON_ON_INPUT_2 0x7eb070u /* unverified: weapon input handler (9ed1f0) */
+static const x4_function x4_fn_weapon_on_input_2 = {0x7eb070u, 0x0u, "", "weapon.on_input_2"};
+#define X4_RVA_WEAPON_ON_INPUT_4 0x7eb160u /* unverified: weapon input handler (9ed1f0) */
+#define X4_RVA_WEAPON_MOVE 0x8132d0u /* audited: U::Weapon::Move (vtable slot 674) */
+static const x4_function x4_fn_weapon_move = {0x8132d0u, 0x0u, "", "weapon.move"};
+/* unverified: the HUD's lead marker (gun, out, target, space); pinned 1232 bytes */
+#define X4_RVA_WEAPON_LEAD_ON_TARGET 0x815330u
+static const x4_function x4_fn_weapon_lead_on_target = {0x815330u, 0x0u, "", "weapon.lead_on_target"};
+/* unverified: the shoot decision in Weapon::Move's path; pinned 4047 bytes */
+#define X4_RVA_WEAPON_SHOOT_DECISION 0x816d20u
+static const x4_function x4_fn_weapon_shoot_decision = {0x816d20u, 0x0u, "", "weapon.shoot_decision"};
+#define X4_RVA_WEAPON_FIRE 0x817d20u /* checked: U::Weapon::Fire; pinned 0x88d bytes */
+static const x4_function x4_fn_weapon_fire = {0x817d20u, 0x0u, "", "weapon.fire"};
+/* unverified: U::Weapon::vfunc998 (slot 998, +0x1f30): one shot; also the U::Turret slot */
+#define X4_RVA_WEAPON_MAKE_SHOT 0x8185b0u
+static const x4_function x4_fn_weapon_make_shot = {0x8185b0u, 0x0u, "", "weapon.make_shot"};
+/* unverified: installs a Mindless controller, sets its trigger, posts the shoot events (gun); pinned 0x1f7 */
+#define X4_RVA_WEAPON_START_SHOOTING 0x819480u
+static const x4_function x4_fn_weapon_start_shooting = {0x819480u, 0x0u, "", "weapon.start_shooting"};
+/* unverified: deletes the gun's shoot controller (gun); pinned 0x25c */
+#define X4_RVA_WEAPON_STOP_SHOOTING 0x819680u
+static const x4_function x4_fn_weapon_stop_shooting = {0x819680u, 0x0u, "", "weapon.stop_shooting"};
+/* unverified: U::Weapon::vfunc999: PlayerShootController(primary) through Launcher::SetShootController (comment only) */
+#define X4_RVA_WEAPON_SET_PRIMARY_CONTROLLER 0x81a6e0u
+static const x4_function x4_fn_weapon_set_primary_controller = {0x81a6e0u, 0x0u, "", "weapon.set_primary_controller"};
+#define X4_RVA_WEAPON_SET_SECONDARY_CONTROLLER 0x81a760u /* unverified: U::Weapon::vfunc1000 (comment only) */
+static const x4_function x4_fn_weapon_set_secondary_controller = {0x81a760u, 0x0u, "", "weapon.set_secondary_controller"};
+#define X4_RVA_WEAPON_CLEAR_PRIMARY_CONTROLLER 0x81a7e0u /* unverified: (comment only) */
+static const x4_function x4_fn_weapon_clear_primary_controller = {0x81a7e0u, 0x0u, "", "weapon.clear_primary_controller"};
+#define X4_RVA_WEAPON_CLEAR_SECONDARY_CONTROLLER 0x81a8b0u /* unverified: (comment only) */
+static const x4_function x4_fn_weapon_clear_secondary_controller = {0x81a8b0u, 0x0u, "", "weapon.clear_secondary_controller"};
+/* unverified: <shoot_at>'s controller installer (weapon, target, list, flag, range, flag); pinned 0x3fc */
+#define X4_RVA_WEAPON_SHOOT_AT 0x81ac60u
+static const x4_function x4_fn_weapon_shoot_at = {0x81ac60u, 0x0u, "", "weapon.shoot_at"};
+/* audited: slot 693 of Weapon: draws the aim indicator (0x81bbc0) when slot 1041 says so, then calls Positional slot 693 */
+#define X4_RVA_WEAPON_DRAW_AIM_INDICATOR_THEN_BASE 0x81b900u
+static const x4_function x4_fn_weapon_draw_aim_indicator_then_base = {0x81b900u, 0x0u, "", "weapon.draw_aim_indicator_then_base"};
+/* audited: slot 695 of Weapon: renders the qualifying children (+0xa0), the aim indicator when slot 1041 says so, then Positional slot 695 */
+#define X4_RVA_WEAPON_DRAW_CHILDREN_AND_AIM_INDICATOR_THEN_BASE 0x81b960u
+static const x4_function x4_fn_weapon_draw_children_and_aim_indicator_then_base = {0x81b960u, 0x0u, "", "weapon.draw_children_and_aim_indicator_then_base"};
+/* audited: aim indicator wanted (slot 1041 of Weapon): the predicate that gates the aim indicator draw 0x81bbc0 ('Weapon - Aim Indicator') */
+#define X4_RVA_WEAPON_AIM_INDICATOR_WANTED 0x81bb50u
+static const x4_function x4_fn_weapon_aim_indicator_wanted = {0x81bb50u, 0x0u, "", "weapon.aim_indicator_wanted"};
+#define X4_RVA_WEAPON_AIM_DOT_DRAW 0x81bbc0u /* unverified: the aim dot's draw; pinned 1914 bytes */
+static const x4_function x4_fn_weapon_aim_dot_draw = {0x81bbc0u, 0x0u, "", "weapon.aim_dot_draw"};
+/* unverified: U::Weapon vtable slot 985 (byte 0x1ec8): the weapon's frame; pinned 541 bytes */
+#define X4_RVA_WEAPON_FRAME 0x81c960u
+static const x4_function x4_fn_weapon_frame = {0x81c960u, 0x0u, "", "weapon.frame"};
+/* checked: U::Weapon::GetLaunchTransform (gun, out): the muzzle frame in the gun's frame; pinned 294 bytes */
+#define X4_RVA_WEAPON_GET_LAUNCH_TRANSFORM 0x81cb80u
+static const x4_function x4_fn_weapon_get_launch_transform = {0x81cb80u, 0x0u, "", "weapon.get_launch_transform"};
+/* unverified: HUDW_PRIMARY: the weapon's primary active test (controller class 5, or class 6 with +0xa1); pinned, 0x5f bytes */
+#define X4_RVA_WEAPON_IS_PRIMARY_ACTIVE 0x81d530u
+static const x4_function x4_fn_weapon_is_primary_active = {0x81d530u, 0x0u, "", "weapon.is_primary_active"};
+/* unverified: HUDW_SECONDARY: the secondary test (class 6 with +0xa2); pinned, 0x44 bytes */
+#define X4_RVA_WEAPON_IS_SECONDARY_ACTIVE 0x81d590u
+static const x4_function x4_fn_weapon_is_secondary_active = {0x81d590u, 0x0u, "", "weapon.is_secondary_active"};
+/* unverified: (gun, out point, space): the aim dot's place; pinned 439 bytes */
+#define X4_RVA_WEAPON_AIM_DOT_PLACE 0x81d700u
+static const x4_function x4_fn_weapon_aim_dot_place = {0x81d700u, 0x0u, "", "weapon.aim_dot_place"};
+/* unverified: lazy refill (gun, now): writes last shot and magazine once the reload passed; pinned 250 bytes */
+#define X4_RVA_WEAPON_REFILL_MAGAZINE 0x81db10u
+static const x4_function x4_fn_weapon_refill_magazine = {0x81db10u, 0x0u, "", "weapon.refill_magazine"};
+/* unverified: a bomb launcher's ammunition from a ware map (weapon, map, chosen ware); pinned 0x19d */
+#define X4_RVA_WEAPON_LAUNCHER_SET_AMMUNITION 0x81e0d0u
+static const x4_function x4_fn_weapon_launcher_set_ammunition = {0x81e0d0u, 0x0u, "", "weapon.launcher_set_ammunition"};
+#define X4_WEAPON_CLASS_BOMB_LAUNCHER 0x7u /* unverified: class id 7: bomb launcher */
+#define X4_OFF_WEAPON_FLAGS 0x30cu /* checked: three flag bytes */
+#define X4_OFF_WEAPON_IS_FIRING 0x30du /* checked: gun +0x30d: a shot is in progress (byte) */
+#define X4_OFF_WEAPON_LAST_SHOT_TIME 0x310u /* audited: the weapon's last shot time */
+#define X4_OFF_WEAPON_SHOOT_CONTROLLER 0x318u /* checked: weapon +0x318: its shoot controller */
+#define X4_OFF_WEAPON_MAGAZINE 0x350u /* checked: gun +0x350: rounds in the magazine (u32) */
+#define X4_OFF_WEAPON_NEXT_MODE_UPDATE 0x360u /* unverified: next weapon-mode update */
+/* checked: vtable byte 0x1ec8 (slot 985): the weapon's frame (0x81c960 on U::Weapon) */
+#define X4_SLOT_WEAPON_FRAME 985u
+/* checked: U::Weapon vtable slot 989 (byte 0x1ee8): the gun's range (gun, 0) */
+#define X4_SLOT_WEAPON_RANGE 989u
+#define X4_SLOT_WEAPON_VTABLE_LAUNCH 998u /* checked: weapon vtable +0x1f30 (slot 998) must be 0x8185b0 */
+#define X4_SLOT_WEAPON_SET_PRIMARY_CONTROLLER 999u /* checked: Weapon slot 999 (comment only) */
+#define X4_SLOT_WEAPON_SET_SECONDARY_CONTROLLER 1000u /* checked: Weapon slot 1000 (comment only) */
+/* checked: U::Weapon vtable slot 1041 (byte 0x2088): draw this gun's aim dot? */
+#define X4_SLOT_WEAPON_DRAWS_AIM_DOT 1041u
+/* unverified: return address in Weapon::Move after its slot 18 call at 0x8141ef */
+#define X4_WEAPON_MOVE_TURN_TARGET_RETURN 0x8141f5u
+/* unverified: return address in the HUD's lead marker 0x815330 after its slot 16 call */
+#define X4_WEAPON_LEAD_ON_TARGET_IS_PLAYER_RETURN 0x815636u
+/* unverified: return address of the acosf call (at 0x8176dd) in the shoot decision 0x816d20 (+0x9c2): the aim angle the watch records */
+#define X4_WEAPON_SHOOT_DECISION_ACOSF_RETURN 0x8176e2u
+/* unverified: return address in 0x81bb50 after its slot 16 call at 0x81bb68 */
+#define X4_WEAPON_AIM_DOT_ASK_RETURN 0x81bb6eu
+/* unverified: return address in the dot's draw 0x81bbc0 after slot 13 (in or out of range colour) */
+#define X4_WEAPON_AIM_DOT_DRAW_COLOUR_RETURN 0x81bfc9u
+/* unverified: stack frame of the arc check's sample (comment only) */
+#define X4_WEAPON_LAUNCH_FRAME_SAMPLE_SITE 0x81ca57u
+/* unverified: return address in the dot's place 0x81d700 after slot 13 */
+#define X4_WEAPON_AIM_DOT_PLACE_TARGET_RETURN 0x81d786u
+/* unverified: return address in the dot's place 0x81d700 after slot 11 */
+#define X4_WEAPON_AIM_DOT_PLACE_REACH_RETURN 0x81d796u
+/* unverified: stack frame of the arc check's sample (comment only) */
+#define X4_WEAPON_SKELETON_FRAME_SAMPLE_SITE 0xe22f12u
+#define X4_RVA_WEAPON_VTABLE 0x2b68278u /* audited: U::Weapon vftable */
+
+/* ---- zone ---- */
+
+#define X4_CLASS_ZONE 0x6d
+#define X4_RVA_ZONE_COMPUTE_ATTENTION 0x843b20u /* its slot 703 */
+static const x4_function x4_fn_zone_compute_attention = {0x843b20u, 0x4a8u, "b92e75128f6a0849de28ef5c913cd2e3c4d724c37edd30c87e25fd9afe099516", "zone.compute_attention"};
+/* unverified: pin 0x1d0 bytes: Zone::Move's traffic part (our displacement read as the original) */
+#define X4_RVA_ZONE_MOVE_TRAFFIC_PART 0x834c59u
+static const x4_function x4_pin_zone_move_traffic_part = {0x834c59u, 0x1d0u, "c96e35677de50f3d166ce64bd2053c256ada2f13115a0bb5db0f4a06ce6152b7", "zone.move_traffic_part"};
+/* unverified: pin 0x60 bytes from 0x834c74 (group traffic_rows) */
+#define X4_RVA_ZONE_MOVE_TRAFFIC_CALLS_BLOCK 0x834c74u
+static const x4_function x4_pin_zone_move_traffic_calls_block = {0x834c74u, 0x60u, "fc9951a39a21bb76a2227956b8c5fc94f0640e42d9db54919d711cf7db89655b", "zone.move_traffic_calls_block"};
+/* unverified: the safe-position search's push direction, given or drawn (pin 0x13e) */
+#define X4_RVA_ZONE_GET_SAFE_POS_DIRECTION_BLOCK 0x836ff3u
+static const x4_function x4_pin_zone_get_safe_pos_direction_block = {0x836ff3u, 0x13eu, "72acb12698119311549d768cef8ae340f9f38623b930c4d70e3c2c537d74aaff", "zone.get_safe_pos_direction_block"};
+#define X4_RVA_ZONE_GET_PHYSICS_SCENE 0x83fe70u /* unverified: pin 0x134 bytes from 0x83fe70 (group scenes) */
+static const x4_function x4_fn_zone_get_physics_scene = {0x83fe70u, 0x134u, "35042feff4f61e35faab624017af0cf53ccf9eecd4352e0f0ec9ada2342fef0e", "zone.get_physics_scene"};
+/* unverified: pin 0x20 bytes from 0x840890 (group probe) */
+#define X4_RVA_ZONE_LINE_OF_SIGHT_CAMERA_BLOCK 0x840890u
+static const x4_function x4_pin_zone_line_of_sight_camera_block = {0x840890u, 0x20u, "47a16fafa4ee1868ac97ec9cdbb55aee383eec52335588977a7f05c18a451bb6", "zone.line_of_sight_camera_block"};
+#define X4_RVA_ZONE_REFERENCE_ADD 0x843810u /* unverified: SHA-256 pin of its first 0x111 bytes on 9.00 */
+static const x4_function x4_fn_zone_reference_add = {0x843810u, 0x111u, "fc442530461bd8deb047f1136990ef3cc97376540fd48dee59562c6dfeee1ec0", "zone.reference_add"};
+#define X4_RVA_ZONE_REFERENCE_RELEASE 0x843930u /* unverified: SHA-256 pin of its first 0x9e bytes on 9.00 */
+static const x4_function x4_fn_zone_reference_release = {0x843930u, 0x9eu, "bca4560484aea022f018e743e61195d74595a3a70b53d98a86958f547f0c0a6c", "zone.reference_release"};
+/* unverified: pin 0x142; set insert ordered by object pointer */
+#define X4_RVA_ZONE_PHYSICS_PENDING_SET_INSERT 0x86a320u
+static const x4_function x4_fn_zone_physics_pending_set_insert = {0x86a320u, 0x142u, "82660d41515d9e91748024301d1e52630d59bf8c297011ea8f54145de7989c18", "zone.physics_pending_set_insert"};
+/* unverified: pin 0x330 bytes from 0x8be450 (group policy) */
+#define X4_RVA_ZONE_UPDATE_TEMP_COMPONENTS 0x8be450u
+static const x4_function x4_fn_zone_update_temp_components = {0x8be450u, 0x330u, "840a76f7a89e7ec2f840707c0252561cb9cbef5fbb4b4fa9fbfb6dbe5c4fb171", "zone.update_temp_components"};
+/* unverified: pin 0x140 bytes from 0x8be780 (group traffic) */
+#define X4_RVA_ZONE_UPDATE_TEMP_COMPONENTS_CAMERA_BLOCK 0x8be780u
+static const x4_function x4_pin_zone_update_temp_components_camera_block = {0x8be780u, 0x140u, "389b2e30f1efde9e317ef419c52d4c0afa6621694f654caabb61bce2a1a1a4f7", "zone.update_temp_components_camera_block"};
+/* unverified: a zone active in the thread's view bank (not destroyed, view flag active, not removed) */
+#define X4_RVA_ZONE_IS_ACTIVE_IN_VIEW 0x69ed50u
+#define X4_RVA_ZONE_MOVE 0x834950u /* checked: U::Zone::Move: the per-zone Move tree (mark zone_move) */
+static const x4_function x4_fn_zone_move = {0x834950u, 0x0u, "", "zone.move"};
+#define X4_RVA_ZONE_GET_SAFE_POS 0x835b80u /* unverified: Zone::GetSafePos */
+static const x4_function x4_fn_zone_get_safe_pos = {0x835b80u, 0x0u, "", "zone.get_safe_pos"};
+/* checked: a temporary zone's kill check (comment; Zone vfunc 15) (our name was kill_check) */
+#define X4_RVA_ZONE_ON_EVENT 0x839de0u
+static const x4_function x4_fn_zone_on_event = {0x839de0u, 0x0u, "", "zone.on_event"};
+/* unverified: comment only: Zone slot 129: makes the zone known to the player faction */
+#define X4_RVA_ZONE_ON_OBJECT_ENTERED 0x83a4b0u
+static const x4_function x4_fn_zone_on_object_entered = {0x83a4b0u, 0x0u, "", "zone.on_object_entered"};
+#define X4_RVA_ZONE_CREATE_BULLET 0x83b500u /* unverified: the zone's bullet create */
+static const x4_function x4_fn_zone_create_bullet = {0x83b500u, 0x0u, "", "zone.create_bullet"};
+/* unverified: the live containment test FindZoneAt and Agent_UpdatePathing use (comment) */
+#define X4_RVA_ZONE_CONTAINS_POSITION 0x83b710u
+static const x4_function x4_fn_zone_contains_position = {0x83b710u, 0x0u, "", "zone.contains_position"};
+/* unverified: the activation walk that linked two zones (comment) */
+#define X4_RVA_ZONE_ACTIVATION_WALK 0x83c0d0u
+static const x4_function x4_fn_zone_activation_walk = {0x83c0d0u, 0x0u, "", "zone.activation_walk"};
+/* unverified: the frame's pending physics-body pass (UniverseFrameUpdate, before Scene::Step) */
+#define X4_RVA_ZONE_PENDING_PHYSICS_PASS 0x83e960u
+static const x4_function x4_fn_zone_pending_physics_pass = {0x83e960u, 0x0u, "", "zone.pending_physics_pass"};
+#define X4_RVA_ZONE_CREATE_BODIES 0x840fd0u /* unverified: calls CreateBody for a waiting zone (comment) */
+static const x4_function x4_fn_zone_create_bodies = {0x840fd0u, 0x0u, "", "zone.create_bodies"};
+/* unverified: walks the zones that wait for their physics bodies (comment) */
+#define X4_RVA_ZONE_CREATE_WAITING_BODIES 0x841110u
+static const x4_function x4_fn_zone_create_waiting_bodies = {0x841110u, 0x0u, "", "zone.create_waiting_bodies"};
+/* unverified: comment only: zone recent-trees insert, pruned by Zone::Move */
+#define X4_RVA_ZONE_INSERT_RECENT_TREE 0x8419b0u
+static const x4_function x4_fn_zone_insert_recent_tree = {0x8419b0u, 0x0u, "", "zone.insert_recent_tree"};
+#define X4_RVA_ZONE_DRAW 0x8429a0u /* unverified: Zone slot 693, animated connections (comment only) */
+static const x4_function x4_fn_zone_draw = {0x8429a0u, 0x0u, "", "zone.draw"};
+/* unverified: ComponentFilterByHasCachedWaypoints: the zone's objects with cached waypoints (original target of call 17) */
+#define X4_RVA_ZONE_COLLECT_CACHED_WAYPOINTS 0x8afaf0u
+static const x4_function x4_fn_zone_collect_cached_waypoints = {0x8afaf0u, 0x0u, "", "zone.collect_cached_waypoints"};
+/* unverified: stub reads [rsp+0x60]: who called the pass (seven pushes and 0x20 above the body's stack pointer at both sites) */
+#define X4_ZONE_PENDING_PASS_CALLER_SLOT 0x60u
+#define X4_ZONE_IS_ACTIVE_IN_VIEW_SIZE 0x69u /* unverified: pinned length (105 bytes) */
+#define X4_ZONE_CLASS_ZONE 0x6du /* audited: class id of a zone (rc_ancestor) */
+#define X4_ZONE_REFERENCE_RELEASE_SIZE 0x9eu /* unverified: pinned bytes of zone_reference_release */
+#define X4_ZONE_CREATE_BULLET_SIZE 0x9fu /* unverified: pinned bytes of zone_create_bullet */
+#define X4_ZONE_REFERENCE_ADD_SIZE 0x111u /* unverified: pinned bytes of zone_reference_add */
+#define X4_SLOT_ZONE_HOLD 617u /* checked: Zone vfunc at +0x1348: hold (add a reference) (comment) */
+#define X4_SLOT_ZONE_RELEASE 618u /* checked: Zone vfunc at +0x1350: release (comment) */
+/* checked: Zone vfunc 943 (+0x1d78): its physics scene (a pure getter) */
+#define X4_SLOT_ZONE_PHYSICS_SCENE 943u
+#define X4_OFF_ZONE_RESERVATIONS 0x3b0u /* checked: reservation tree header */
+#define X4_OFF_ZONE_RESERVATIONS_LEFTMOST 0x3d0u /* unverified: leftmost node */
+#define X4_OFF_ZONE_RESERVATIONS_COUNT 0x3d8u /* unverified: node count */
+#define X4_ZONE_FLAG_REMOVED 0x20000u /* unverified: zone flag: the cell zone is not filled */
+/* unverified: zone change chain call site (comment only) */
+#define X4_ZONE_CHANGE_ATTENTION_CALL_SITE 0x83afe8u
+/* unverified: zone's every-step cache specification (kind 3) in U::Zone vfunc 701 (comment only) */
+#define X4_ZONE_ADD_STEP_SPECIFICATION_SITE 0x844063u
+/* checked: U::Zone vftable (9.00 RVA as stored in the candidate record) */
+#define X4_RVA_ZONE_VTABLE 0x2b66080u
+/* checked: 0x10 bytes used by U::Zone::Move (8419b0): a neighbour, not player state */
+#define X4_RVA_ZONE_MOVE_STATE 0x2f4b6c8u
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
+/* checked: count of the pending body set (head at 0x2f5dfd0) */
+#define X4_RVA_ZONE_PHYSICS_PENDING_SET_COUNT 0x2f5dff8u
+#define X4_RVA_ZONE_REFERENCE_TABLE 0x2f5e400u /* checked: tree header (+0x20 leftmost, +0x28 size) */
+#define X4_RVA_ZONE_REFERENCE_LOCK 0x3949be8u /* checked: g_ZoneRegistryLock critical section */
+/* audited: LONG, process-wide: a new temporary zone waits (one at a time) */
+#define X4_RVA_ZONE_TEMP_PENDING_FLAG 0x3d72b88u
+#define X4_RVA_ZONE_TEMP_PENDING_ZONE 0x3d72c40u /* audited: the waiting zone, held with a reference */
+#define X4_RVA_ZONE_TEMP_PENDING_LOCK 0x3d72c48u /* audited: CRITICAL_SECTION over the flag and the zone */
+
 /* ---- equipment_candidate ---- */
 
 /* a 0x28-byte loadout candidate (GenerateLoadout 0x505fb0) */
@@ -4831,110 +5270,6 @@ static const x4_function x4_fn_cluster_move = {0x3b8280u, 0x0u, "", "cluster.mov
 #define X4_CLUSTER_CLASS_CLUSTER 0xfu /* unverified: class id of a cluster (rc_ancestor) */
 #define X4_RVA_CLUSTER_VTABLE 0x2aa2498u /* checked: vtable of U::Cluster */
 
-/* ---- zone ---- */
-
-/* U::Zone: a zone of a sector */
-#define X4_CLASS_ZONE 0x6d
-#define X4_RVA_ZONE_COMPUTE_ATTENTION 0x843b20u /* its slot 703 */
-static const x4_function x4_fn_zone_compute_attention = {0x843b20u, 0x4a8u, "b92e75128f6a0849de28ef5c913cd2e3c4d724c37edd30c87e25fd9afe099516", "zone.compute_attention"};
-/* unverified: pin 0x1d0 bytes: Zone::Move's traffic part (our displacement read as the original) */
-#define X4_RVA_ZONE_MOVE_TRAFFIC_PART 0x834c59u
-static const x4_function x4_pin_zone_move_traffic_part = {0x834c59u, 0x1d0u, "c96e35677de50f3d166ce64bd2053c256ada2f13115a0bb5db0f4a06ce6152b7", "zone.move_traffic_part"};
-/* unverified: pin 0x60 bytes from 0x834c74 (group traffic_rows) */
-#define X4_RVA_ZONE_MOVE_TRAFFIC_CALLS_BLOCK 0x834c74u
-static const x4_function x4_pin_zone_move_traffic_calls_block = {0x834c74u, 0x60u, "fc9951a39a21bb76a2227956b8c5fc94f0640e42d9db54919d711cf7db89655b", "zone.move_traffic_calls_block"};
-/* unverified: the safe-position search's push direction, given or drawn (pin 0x13e) */
-#define X4_RVA_ZONE_GET_SAFE_POS_DIRECTION_BLOCK 0x836ff3u
-static const x4_function x4_pin_zone_get_safe_pos_direction_block = {0x836ff3u, 0x13eu, "72acb12698119311549d768cef8ae340f9f38623b930c4d70e3c2c537d74aaff", "zone.get_safe_pos_direction_block"};
-#define X4_RVA_ZONE_GET_PHYSICS_SCENE 0x83fe70u /* unverified: pin 0x134 bytes from 0x83fe70 (group scenes) */
-static const x4_function x4_fn_zone_get_physics_scene = {0x83fe70u, 0x134u, "35042feff4f61e35faab624017af0cf53ccf9eecd4352e0f0ec9ada2342fef0e", "zone.get_physics_scene"};
-/* unverified: pin 0x20 bytes from 0x840890 (group probe) */
-#define X4_RVA_ZONE_LINE_OF_SIGHT_CAMERA_BLOCK 0x840890u
-static const x4_function x4_pin_zone_line_of_sight_camera_block = {0x840890u, 0x20u, "47a16fafa4ee1868ac97ec9cdbb55aee383eec52335588977a7f05c18a451bb6", "zone.line_of_sight_camera_block"};
-#define X4_RVA_ZONE_REFERENCE_ADD 0x843810u /* unverified: SHA-256 pin of its first 0x111 bytes on 9.00 */
-static const x4_function x4_fn_zone_reference_add = {0x843810u, 0x111u, "fc442530461bd8deb047f1136990ef3cc97376540fd48dee59562c6dfeee1ec0", "zone.reference_add"};
-#define X4_RVA_ZONE_REFERENCE_RELEASE 0x843930u /* unverified: SHA-256 pin of its first 0x9e bytes on 9.00 */
-static const x4_function x4_fn_zone_reference_release = {0x843930u, 0x9eu, "bca4560484aea022f018e743e61195d74595a3a70b53d98a86958f547f0c0a6c", "zone.reference_release"};
-/* unverified: pin 0x142; set insert ordered by object pointer */
-#define X4_RVA_ZONE_PHYSICS_PENDING_SET_INSERT 0x86a320u
-static const x4_function x4_fn_zone_physics_pending_set_insert = {0x86a320u, 0x142u, "82660d41515d9e91748024301d1e52630d59bf8c297011ea8f54145de7989c18", "zone.physics_pending_set_insert"};
-/* unverified: pin 0x330 bytes from 0x8be450 (group policy) */
-#define X4_RVA_ZONE_UPDATE_TEMP_COMPONENTS 0x8be450u
-static const x4_function x4_fn_zone_update_temp_components = {0x8be450u, 0x330u, "840a76f7a89e7ec2f840707c0252561cb9cbef5fbb4b4fa9fbfb6dbe5c4fb171", "zone.update_temp_components"};
-/* unverified: pin 0x140 bytes from 0x8be780 (group traffic) */
-#define X4_RVA_ZONE_UPDATE_TEMP_COMPONENTS_CAMERA_BLOCK 0x8be780u
-static const x4_function x4_pin_zone_update_temp_components_camera_block = {0x8be780u, 0x140u, "389b2e30f1efde9e317ef419c52d4c0afa6621694f654caabb61bce2a1a1a4f7", "zone.update_temp_components_camera_block"};
-/* unverified: a zone active in the thread's view bank (not destroyed, view flag active, not removed) */
-#define X4_RVA_ZONE_IS_ACTIVE_IN_VIEW 0x69ed50u
-#define X4_RVA_ZONE_MOVE 0x834950u /* checked: U::Zone::Move: the per-zone Move tree (mark zone_move) */
-static const x4_function x4_fn_zone_move = {0x834950u, 0x0u, "", "zone.move"};
-#define X4_RVA_ZONE_GET_SAFE_POS 0x835b80u /* unverified: Zone::GetSafePos */
-static const x4_function x4_fn_zone_get_safe_pos = {0x835b80u, 0x0u, "", "zone.get_safe_pos"};
-/* checked: a temporary zone's kill check (comment; Zone vfunc 15) (our name was kill_check) */
-#define X4_RVA_ZONE_ON_EVENT 0x839de0u
-static const x4_function x4_fn_zone_on_event = {0x839de0u, 0x0u, "", "zone.on_event"};
-/* unverified: comment only: Zone slot 129: makes the zone known to the player faction */
-#define X4_RVA_ZONE_ON_OBJECT_ENTERED 0x83a4b0u
-static const x4_function x4_fn_zone_on_object_entered = {0x83a4b0u, 0x0u, "", "zone.on_object_entered"};
-#define X4_RVA_ZONE_CREATE_BULLET 0x83b500u /* unverified: the zone's bullet create */
-static const x4_function x4_fn_zone_create_bullet = {0x83b500u, 0x0u, "", "zone.create_bullet"};
-/* unverified: the live containment test FindZoneAt and Agent_UpdatePathing use (comment) */
-#define X4_RVA_ZONE_CONTAINS_POSITION 0x83b710u
-static const x4_function x4_fn_zone_contains_position = {0x83b710u, 0x0u, "", "zone.contains_position"};
-/* unverified: the activation walk that linked two zones (comment) */
-#define X4_RVA_ZONE_ACTIVATION_WALK 0x83c0d0u
-static const x4_function x4_fn_zone_activation_walk = {0x83c0d0u, 0x0u, "", "zone.activation_walk"};
-/* unverified: the frame's pending physics-body pass (UniverseFrameUpdate, before Scene::Step) */
-#define X4_RVA_ZONE_PENDING_PHYSICS_PASS 0x83e960u
-static const x4_function x4_fn_zone_pending_physics_pass = {0x83e960u, 0x0u, "", "zone.pending_physics_pass"};
-#define X4_RVA_ZONE_CREATE_BODIES 0x840fd0u /* unverified: calls CreateBody for a waiting zone (comment) */
-static const x4_function x4_fn_zone_create_bodies = {0x840fd0u, 0x0u, "", "zone.create_bodies"};
-/* unverified: walks the zones that wait for their physics bodies (comment) */
-#define X4_RVA_ZONE_CREATE_WAITING_BODIES 0x841110u
-static const x4_function x4_fn_zone_create_waiting_bodies = {0x841110u, 0x0u, "", "zone.create_waiting_bodies"};
-/* unverified: comment only: zone recent-trees insert, pruned by Zone::Move */
-#define X4_RVA_ZONE_INSERT_RECENT_TREE 0x8419b0u
-static const x4_function x4_fn_zone_insert_recent_tree = {0x8419b0u, 0x0u, "", "zone.insert_recent_tree"};
-#define X4_RVA_ZONE_DRAW 0x8429a0u /* unverified: Zone slot 693, animated connections (comment only) */
-static const x4_function x4_fn_zone_draw = {0x8429a0u, 0x0u, "", "zone.draw"};
-/* unverified: ComponentFilterByHasCachedWaypoints: the zone's objects with cached waypoints (original target of call 17) */
-#define X4_RVA_ZONE_COLLECT_CACHED_WAYPOINTS 0x8afaf0u
-static const x4_function x4_fn_zone_collect_cached_waypoints = {0x8afaf0u, 0x0u, "", "zone.collect_cached_waypoints"};
-/* unverified: stub reads [rsp+0x60]: who called the pass (seven pushes and 0x20 above the body's stack pointer at both sites) */
-#define X4_ZONE_PENDING_PASS_CALLER_SLOT 0x60u
-#define X4_ZONE_IS_ACTIVE_IN_VIEW_SIZE 0x69u /* unverified: pinned length (105 bytes) */
-#define X4_ZONE_CLASS_ZONE 0x6du /* audited: class id of a zone (rc_ancestor) */
-#define X4_ZONE_REFERENCE_RELEASE_SIZE 0x9eu /* unverified: pinned bytes of zone_reference_release */
-#define X4_ZONE_CREATE_BULLET_SIZE 0x9fu /* unverified: pinned bytes of zone_create_bullet */
-#define X4_ZONE_REFERENCE_ADD_SIZE 0x111u /* unverified: pinned bytes of zone_reference_add */
-#define X4_SLOT_ZONE_HOLD 617u /* checked: Zone vfunc at +0x1348: hold (add a reference) (comment) */
-#define X4_SLOT_ZONE_RELEASE 618u /* checked: Zone vfunc at +0x1350: release (comment) */
-/* checked: Zone vfunc 943 (+0x1d78): its physics scene (a pure getter) */
-#define X4_SLOT_ZONE_PHYSICS_SCENE 943u
-#define X4_OFF_ZONE_RESERVATIONS 0x3b0u /* checked: reservation tree header */
-#define X4_OFF_ZONE_RESERVATIONS_LEFTMOST 0x3d0u /* unverified: leftmost node */
-#define X4_OFF_ZONE_RESERVATIONS_COUNT 0x3d8u /* unverified: node count */
-#define X4_ZONE_FLAG_REMOVED 0x20000u /* unverified: zone flag: the cell zone is not filled */
-/* unverified: zone change chain call site (comment only) */
-#define X4_ZONE_CHANGE_ATTENTION_CALL_SITE 0x83afe8u
-/* unverified: call process pending physics bodies; Our old name says Zone slot 921; the decompiler places the address in 0x841b70 (called only from 0x8d4ad0). Parent should check. */
-#define X4_ZONE_CALL_PROCESS_PENDING_PHYSICS_BODIES 0x842030u
-/* unverified: zone's every-step cache specification (kind 3) in U::Zone vfunc 701 (comment only) */
-#define X4_ZONE_ADD_STEP_SPECIFICATION_SITE 0x844063u
-/* checked: U::Zone vftable (9.00 RVA as stored in the candidate record) */
-#define X4_RVA_ZONE_VTABLE 0x2b66080u
-/* checked: 0x10 bytes used by U::Zone::Move (8419b0): a neighbour, not player state */
-#define X4_RVA_ZONE_MOVE_STATE 0x2f4b6c8u
-/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
-/* checked: count of the pending body set (head at 0x2f5dfd0) */
-#define X4_RVA_ZONE_PHYSICS_PENDING_SET_COUNT 0x2f5dff8u
-#define X4_RVA_ZONE_REFERENCE_TABLE 0x2f5e400u /* checked: tree header (+0x20 leftmost, +0x28 size) */
-#define X4_RVA_ZONE_REFERENCE_LOCK 0x3949be8u /* checked: g_ZoneRegistryLock critical section */
-/* audited: LONG, process-wide: a new temporary zone waits (one at a time) */
-#define X4_RVA_ZONE_TEMP_PENDING_FLAG 0x3d72b88u
-#define X4_RVA_ZONE_TEMP_PENDING_ZONE 0x3d72c40u /* audited: the waiting zone, held with a reference */
-#define X4_RVA_ZONE_TEMP_PENDING_LOCK 0x3d72c48u /* audited: CRITICAL_SECTION over the flag and the zone */
-
 /* ---- component_checker ---- */
 
 /* unverified: slot 3 of the checker's vtable: the test (checker, object) */
@@ -5051,222 +5386,6 @@ static const x4_function x4_fn_component_view_cache_publish = {0xef41e0u, 0x0u, 
 /* audited: the pathing batches' reader count the publish waits for (comment) */
 #define X4_RVA_COMPONENT_VIEW_CACHE_READERS 0x3d79110u
 #define X4_RVA_COMPONENT_VIEW_CACHE_LOCK 0x3d79118u /* audited: the readers' CRITICAL_SECTION */
-
-/* ---- container ---- */
-
-/* unverified: pin of 32 bytes from the call - 0x10, with the original displacement put back */
-#define X4_RVA_CONTAINER_GET_NUM_SUPPLY_ORDER_RESOURCES_WANTED_SITE 0x1e835fu
-static const x4_function x4_pin_container_get_num_supply_order_resources_wanted_site = {0x1e835fu, 0x20u, "95957f0fbcd1f620d94d0af57296d89a3b13a8d95bf0599088df93aa0e089b15", "container.get_num_supply_order_resources_wanted_site"};
-/* unverified: pin of the 32-byte window from ECO_SITE-0x10 with the original rel32 at +0x11 (sha c9f5937d8d55c962...) */
-#define X4_RVA_CONTAINER_IMPORT_SCHEDULE_ECONOMY_CALL 0x3f0d85u
-static const x4_function x4_pin_container_import_schedule_economy_call = {0x3f0d85u, 0x20u, "c9f5937d8d55c962b4dbf0aec237c65ac64b2c4df43deb7193efd193b080c45f", "container.import_schedule_economy_call"};
-/* unverified: SHA-256 pin of its first 0x18 bytes on 9.00 */
-#define X4_RVA_CONTAINER_STATE_CHANGED_DOCK_DOORS_SITE 0x3f5cf6u
-static const x4_function x4_pin_container_state_changed_dock_doors_site = {0x3f5cf6u, 0x18u, "e57b44669981fcc2a515920902f1a1af77bfd64c7c07d7de7edaeb63f22fb25f", "container.state_changed_dock_doors_site"};
-/* unverified: SHA-256 pin of its first 0x12f bytes on 9.00 */
-#define X4_RVA_CONTAINER_DOCK_DOORS_TAKE_DOWN_SITE 0x3f5d24u
-static const x4_function x4_pin_container_dock_doors_take_down_site = {0x3f5d24u, 0x12fu, "56958ea267b0f589d9c77e4835d758a2634a4fbd498c76300e2e8de2502eb1ce", "container.dock_doors_take_down_site"};
-/* unverified: pin 0x9e bytes sha 3bf443e958a6c029... */
-#define X4_RVA_CONTAINER_HANDLE_TRANSPORTER_TRANSITION 0x3f67d0u
-static const x4_function x4_fn_container_handle_transporter_transition = {0x3f67d0u, 0x9eu, "3bf443e958a6c029e54c42dc160a697a53e74843cd9f5173a0c992b557527cec", "container.handle_transporter_transition"};
-/* unverified: cancels the pending UpdateTradeOffersEvent and posts a new one; pinned whole (0xe0 bytes) */
-#define X4_RVA_CONTAINER_RESCHEDULE_TRADE_OFFERS_UPDATE 0x407160u
-static const x4_function x4_fn_container_reschedule_trade_offers_update = {0x407160u, 0xe0u, "61628271288d5c65b23b62aa6c7ce5e023b577802f1a58d769257569e4401216", "container.reschedule_trade_offers_update"};
-/* unverified: SHA-256 pin of its first 0x2c bytes on 9.00 */
-#define X4_RVA_CONTAINER_TRADE_ARRIVAL_LOOKUP_SITE 0x40e84du
-static const x4_function x4_pin_container_trade_arrival_lookup_site = {0x40e84du, 0x2cu, "f916eff1b81ed775d44f5700413ea76a1a11d9727d523fc9d77282bda312bd79", "container.trade_arrival_lookup_site"};
-#define X4_RVA_CONTAINER_DOCK_DOOR_CHECK 0x4154f0u /* unverified: SHA-256 of the 0x16c bytes */
-static const x4_function x4_fn_container_dock_door_check = {0x4154f0u, 0x16cu, "164bf9200e717d74a35c9b46bc6cc6d32ab785fdaf9f6f70d64b7ddef610d08e", "container.dock_door_check"};
-/* unverified: SHA-256 pin of its first 0x1c bytes on 9.00 */
-#define X4_RVA_CONTAINER_SETUP_DOCK_DOORS 0x417350u
-static const x4_function x4_fn_container_setup_dock_doors = {0x417350u, 0x1cu, "7e9446fc5fb3d891d17c00c71ad41c264e24993741631976ac0562799771e5a0", "container.setup_dock_doors"};
-/* unverified: pin of the first 0x70 bytes (once-per-time check, time store), sha 5b94da94f107e9c0... */
-#define X4_RVA_CONTAINER_UPDATE 0x41a910u
-static const x4_function x4_fn_container_update = {0x41a910u, 0x70u, "5b94da94f107e9c097551381a91e1ff9868ace79480c4cbaf7958292f77f666a", "container.update"};
-/* unverified: SHA-256 pin of its first 0x27 bytes on 9.00 */
-#define X4_RVA_CONTAINER_UPDATE_PRODUCTION_NEEDS_SITE 0x41ac7cu
-static const x4_function x4_pin_container_update_production_needs_site = {0x41ac7cu, 0x27u, "a91d58f056668d7465e097f6cd4e238e0a66b128007be0b9aff810d2c200f0f2", "container.update_production_needs_site"};
-/* unverified: SHA-256 pin of its first 0xa6 bytes on 9.00 */
-#define X4_RVA_CONTAINER_FILL_RESOURCE_NEEDS 0x420aa0u
-static const x4_function x4_fn_container_fill_resource_needs = {0x420aa0u, 0xa6u, "d9adda9b0ad0720f4a9c52d65d4241f0125234b695247f151a84af4ba288c3b6", "container.fill_resource_needs"};
-/* unverified: SHA-256 pin of its first 0x39 bytes on 9.00 */
-#define X4_RVA_CONTAINER_FILL_RESOURCE_NEEDS_MAP_SITE 0x422187u
-static const x4_function x4_pin_container_fill_resource_needs_map_site = {0x422187u, 0x39u, "6c4028e86224372a3bae707937d4ee1d692e996aa4330015e7079e9d994e09ae", "container.fill_resource_needs_map_site"};
-/* unverified: pin with the original call displacement put back */
-#define X4_RVA_CONTAINER_POST_SUPPLY_ADDED 0x428970u
-static const x4_function x4_fn_container_post_supply_added = {0x428970u, 0x114u, "79803a51effc07baf8383b6c2a8cae6d25a38d11cb6bb11b6c962a44775392b6", "container.post_supply_added"};
-/* unverified: pin with the original call displacement put back */
-#define X4_RVA_CONTAINER_POST_SUPPLY_ADDED_SECOND 0x428a90u
-static const x4_function x4_fn_container_post_supply_added_second = {0x428a90u, 0x1ecu, "3f01810558cac1c2bc644ef0ffc452c5a4898f06bd9b62e0a70b85fc8355f7dd", "container.post_supply_added_second"};
-/* unverified: pin with the original call displacement put back; atlas size 0x1c1 */
-#define X4_RVA_CONTAINER_POST_SUPPLY_REMOVED 0x428c80u
-static const x4_function x4_fn_container_post_supply_removed = {0x428c80u, 0x1c2u, "f69d905426da1f0455c02eb483900798d9e671dcec9247ca2ec44c23a72d9846", "container.post_supply_removed"};
-/* unverified: pin with the original call displacement put back */
-#define X4_RVA_CONTAINER_POST_SUPPLY_REMOVED_SECOND 0x428e50u
-static const x4_function x4_fn_container_post_supply_removed_second = {0x428e50u, 0x1dcu, "ebd1d5220bbe66992748b57a046aa56eec27dd223d02faa6989f30ace3a546da", "container.post_supply_removed_second"};
-/* unverified: pin of 32 bytes from the call - 0x10 */
-#define X4_RVA_CONTAINER_SUPPLY_ORDER_LIST_WANTED_SITE 0x42ae77u
-static const x4_function x4_pin_container_supply_order_list_wanted_site = {0x42ae77u, 0x20u, "2321311f49d10860431b17c8f67471eee8d8a88882480984c92b72695ca9085c", "container.supply_order_list_wanted_site"};
-/* unverified: pin of 32 bytes from the call - 0x10 */
-#define X4_RVA_CONTAINER_ON_SUPPLY_WARES_ADDED_WANTED_SITE 0x42b97au
-static const x4_function x4_pin_container_on_supply_wares_added_wanted_site = {0x42b97au, 0x20u, "8a024b8182479b006466a38546a63cc634b8b575b188a910b73616efbc09542c", "container.on_supply_wares_added_wanted_site"};
-/* unverified: pin of 32 bytes from the call - 0x10 */
-#define X4_RVA_CONTAINER_ON_SUPPLY_WARES_ADDED_WANTED_SECOND_SITE 0x42bd8au
-static const x4_function x4_pin_container_on_supply_wares_added_wanted_second_site = {0x42bd8au, 0x20u, "1fc63596ec1f371e16e6a7dcaffd144d97647ae019ca1c3cd438c47814125732", "container.on_supply_wares_added_wanted_second_site"};
-/* unverified: SHA-256 pin of its first 0x1f bytes on 9.00 */
-#define X4_RVA_CONTAINER_OPEN_DOCK_DOORS 0x42dce0u
-static const x4_function x4_fn_container_open_dock_doors = {0x42dce0u, 0x1fu, "3c82ce892684c515967756b81cd37699d05fce74cd3ee2bd107d187a1290201b", "container.open_dock_doors"};
-/* unverified: SHA-256 pin of its first 0x5b bytes on 9.00 */
-#define X4_RVA_CONTAINER_DOCK_DOOR_MAP_REMOVE 0x42de30u
-static const x4_function x4_fn_container_dock_door_map_remove = {0x42de30u, 0x5bu, "f5422eca717f172fdf71daac9320593a027125d9c3d9c52e6df5925f78185543", "container.dock_door_map_remove"};
-/* unverified: SHA-256 pin of its first 0x66 bytes on 9.00 */
-#define X4_RVA_CONTAINER_DOCK_DOOR_MAP_ERASE_SITE 0x42dedcu
-static const x4_function x4_pin_container_dock_door_map_erase_site = {0x42dedcu, 0x66u, "32d38007138ea880c1c224ea84bd102f002d4dac2d37a6055aa4609af7bdb793", "container.dock_door_map_erase_site"};
-#define X4_RVA_CONTAINER_SCHEDULE_ECONOMY 0x430cc0u /* unverified: pin sha 1107bb64251d4f08... */
-static const x4_function x4_fn_container_schedule_economy = {0x430cc0u, 0x72u, "1107bb64251d4f08c36e6dff4e3dc11fa38a45d6ff99063623b00b048bf26522", "container.schedule_economy"};
-/* unverified: SHA-256 pin of its first 0x20 bytes on 9.00 */
-#define X4_RVA_CONTAINER_LOAD_PRICE_SITE 0x490c60u
-static const x4_function x4_pin_container_load_price_site = {0x490c60u, 0x20u, "c9ca1555ea3d235aa8af2a7262086d131cf387beded632d1af24dc8a2ac0e597", "container.load_price_site"};
-/* unverified: SHA-256 pin of its first 0x2e bytes on 9.00 */
-#define X4_RVA_CONTAINER_SAVE_PRICE_SITE 0x491965u
-static const x4_function x4_pin_container_save_price_site = {0x491965u, 0x2eu, "bf76181a9a2406b09a05bfbbd66366f42f277ca6b1daf24ce294bcd7c44d0836", "container.save_price_site"};
-/* unverified: comment only: Container::Import (U::Container vfunc568) */
-#define X4_RVA_CONTAINER_IMPORT 0x3f0530u
-static const x4_function x4_fn_container_import = {0x3f0530u, 0x0u, "", "container.import"};
-/* unverified: U::Container slot 576: the planned sequence (UICONS_PLANNED_FN); pinned, 0x9b bytes */
-#define X4_RVA_CONTAINER_PLANNED_SEQUENCE 0x3f48a0u
-static const x4_function x4_fn_container_planned_sequence = {0x3f48a0u, 0x0u, "", "container.planned_sequence"};
-/* unverified: the container's build context (UICONS_BUILD_CONTEXT); pinned, 0x7d bytes */
-#define X4_RVA_CONTAINER_BUILD_CONTEXT 0x3f76f0u
-static const x4_function x4_fn_container_build_context = {0x3f76f0u, 0x0u, "", "container.build_context"};
-/* unverified: comment only: (container, amount, faction, 0x16) the surplus hand-over */
-#define X4_RVA_CONTAINER_TRANSFER_MONEY 0x3f8320u
-static const x4_function x4_fn_container_transfer_money = {0x3f8320u, 0x0u, "", "container.transfer_money"};
-/* unverified: how X4 makes a container's account, the pattern copied (UITRADE_CONTAINER_ACCOUNT); pinned, 0x5d bytes */
-#define X4_RVA_CONTAINER_CREATE_ACCOUNT 0x3f8720u
-static const x4_function x4_fn_container_create_account = {0x3f8720u, 0x0u, "", "container.create_account"};
-/* unverified: comment only: hands the container's money to the owner faction */
-#define X4_RVA_CONTAINER_DROP_OWN_ACCOUNT 0x3f88e0u
-static const x4_function x4_fn_container_drop_own_account = {0x3f88e0u, 0x0u, "", "container.drop_own_account"};
-/* unverified: comment only: points the container at its owner's account (drops its own) */
-#define X4_RVA_CONTAINER_SET_OWNER_ACCOUNT 0x3f8a00u
-static const x4_function x4_fn_container_set_owner_account = {0x3f8a00u, 0x0u, "", "container.set_owner_account"};
-/* unverified: storage query the map's draw asks (comment only) */
-#define X4_RVA_CONTAINER_STORAGE_FOR_DISPLAY 0x3f9760u
-static const x4_function x4_fn_container_storage_for_display = {0x3f9760u, 0x0u, "", "container.storage_for_display"};
-/* checked: comment only: Container::AddWares, pays a sale's income */
-#define X4_RVA_CONTAINER_ADD_WARES 0x400540u
-static const x4_function x4_fn_container_add_wares = {0x400540u, 0x0u, "", "container.add_wares"};
-#define X4_RVA_CONTAINER_UPDATE_TRADE_OFFERS 0x4079e0u /* checked: comment only: UpdateTradeOffers */
-static const x4_function x4_fn_container_update_trade_offers = {0x4079e0u, 0x0u, "", "container.update_trade_offers"};
-/* unverified: property lookup into UpdateTradeOffers (comment only) */
-#define X4_RVA_CONTAINER_TRADE_OFFER_LOOKUP 0x40a3f0u
-static const x4_function x4_fn_container_trade_offer_lookup = {0x40a3f0u, 0x0u, "", "container.trade_offer_lookup"};
-/* unverified: the search for a pad for a ship that wants to land (comment) */
-#define X4_RVA_CONTAINER_FIND_PAD 0x416220u
-static const x4_function x4_fn_container_find_pad = {0x416220u, 0x0u, "", "container.find_pad"};
-/* unverified: (container, ship, flag, flag, flag): may the docked ship go into internal storage */
-#define X4_RVA_CONTAINER_MAY_STORE_DOCKED_SHIP 0x418250u
-static const x4_function x4_fn_container_may_store_docked_ship = {0x418250u, 0x0u, "", "container.may_store_docked_ship"};
-/* unverified: puts a docked ship into internal storage (comment) */
-#define X4_RVA_CONTAINER_STORE_DOCKED_SHIP 0x4184b0u
-static const x4_function x4_fn_container_store_docked_ship = {0x4184b0u, 0x0u, "", "container.store_docked_ship"};
-/* unverified: raise own entry time to at least: slot 1103 of Container; Shows a max update of an entry time. Does not show what the entries are. */
-#define X4_RVA_CONTAINER_RAISE_OWN_ENTRY_TIME_TO_AT_LEAST 0x41a260u
-/* unverified: -> 0x41a910 at 0x424424 (comment only) */
-#define X4_RVA_CONTAINER_STATION_FOR_DISPLAY_INNER 0x424390u
-static const x4_function x4_fn_container_station_for_display_inner = {0x424390u, 0x0u, "", "container.station_for_display_inner"};
-/* unverified: station query from the map's draw (comment only) */
-#define X4_RVA_CONTAINER_STATION_FOR_DISPLAY 0x4254a0u
-static const x4_function x4_fn_container_station_for_display = {0x4254a0u, 0x0u, "", "container.station_for_display"};
-/* unverified: comment only: bring a container's builds up to a time (held by ui_lazy) */
-#define X4_RVA_CONTAINER_UPDATE_BUILDS 0x4280e0u
-static const x4_function x4_fn_container_update_builds = {0x4280e0u, 0x0u, "", "container.update_builds"};
-/* checked: U::Container::GetWantedSupplyOrders (comment only) */
-#define X4_RVA_CONTAINER_GET_WANTED_SUPPLY_ORDERS 0x429ad0u
-static const x4_function x4_fn_container_get_wanted_supply_orders = {0x429ad0u, 0x0u, "", "container.get_wanted_supply_orders"};
-/* unverified: SupplyWaresAddedEvent listener (comment only) */
-#define X4_RVA_CONTAINER_ON_SUPPLY_WARES_ADDED 0x42b900u
-static const x4_function x4_fn_container_on_supply_wares_added = {0x42b900u, 0x0u, "", "container.on_supply_wares_added"};
-#define X4_RVA_CONTAINER_UPDATE_ECONOMY 0x431f90u /* unverified: comment only: the economy update */
-static const x4_function x4_fn_container_update_economy = {0x431f90u, 0x0u, "", "container.update_economy"};
-/* unverified: (container, out, from, from_conn, to, to_conn, entity, time): carries who stands on the source */
-#define X4_RVA_CONTAINER_CARRY_TRANSPORTER_ENTITIES 0x445bf0u
-static const x4_function x4_fn_container_carry_transporter_entities = {0x445bf0u, 0x0u, "", "container.carry_transporter_entities"};
-/* unverified: comment only: the re-expression of each carried entity's place */
-#define X4_RVA_CONTAINER_CARRY_ENTITY_BETWEEN_TRANSPORTERS 0x445fc0u
-static const x4_function x4_fn_container_carry_entity_between_transporters = {0x445fc0u, 0x0u, "", "container.carry_entity_between_transporters"};
-/* unverified: nav octree lookup second set: slot 892 of Container; Shows the second-set lookup (selector 1); Positional's slot 891 uses selector 0. Does not show what the two sets are. */
-#define X4_RVA_CONTAINER_NAV_OCTREE_LOOKUP_SECOND_SET 0x446a70u
-static const x4_function x4_fn_container_nav_octree_lookup_second_set = {0x446a70u, 0x0u, "", "container.nav_octree_lookup_second_set"};
-/* unverified: runs on the container, not the new node (comment) */
-#define X4_RVA_CONTAINER_FN_F28360 0xf28360u
-static const x4_function x4_fn_container_fn_f28360 = {0xf28360u, 0x0u, "", "container.fn_f28360"};
-/* unverified: pinned bytes of container_state_changed_dock_doors_site */
-#define X4_CONTAINER_STATE_CHANGED_DOCK_DOORS_SITE_SIZE 0x18u
-#define X4_CONTAINER_SETUP_DOCK_DOORS_SIZE 0x1cu /* unverified: pinned bytes of container_setup_dock_doors */
-#define X4_CONTAINER_OPEN_DOCK_DOORS_SIZE 0x1fu /* unverified: pinned bytes of container_open_dock_doors */
-#define X4_CONTAINER_LOAD_PRICE_SITE_SIZE 0x20u /* unverified: pinned bytes of container_load_price_site */
-/* unverified: pinned bytes of container_update_production_needs_site */
-#define X4_CONTAINER_UPDATE_PRODUCTION_NEEDS_SITE_SIZE 0x27u
-/* unverified: pinned bytes of container_trade_arrival_lookup_site */
-#define X4_CONTAINER_TRADE_ARRIVAL_LOOKUP_SITE_SIZE 0x2cu
-#define X4_CONTAINER_SAVE_PRICE_SITE_SIZE 0x2eu /* unverified: pinned bytes of container_save_price_site */
-/* unverified: pinned bytes of container_fill_resource_needs_map_site */
-#define X4_CONTAINER_FILL_RESOURCE_NEEDS_MAP_SITE_SIZE 0x39u
-/* unverified: pinned bytes of container_dock_door_map_remove */
-#define X4_CONTAINER_DOCK_DOOR_MAP_REMOVE_SIZE 0x5bu
-/* unverified: component class ID of a container (UICONS_CLASS_CONTAINER) */
-#define X4_CONTAINER_CLASS_CONTAINER 0x62u
-/* unverified: pinned bytes of container_dock_door_map_erase_site */
-#define X4_CONTAINER_DOCK_DOOR_MAP_ERASE_SITE_SIZE 0x66u
-/* unverified: class ID: container (a ship stored or docked inside) */
-#define X4_CONTAINER_CLASS_CONTAINER_6F 0x6fu
-/* unverified: pinned bytes of container_fill_resource_needs */
-#define X4_CONTAINER_FILL_RESOURCE_NEEDS_SIZE 0xa6u
-/* unverified: pinned bytes of container_dock_doors_take_down_site */
-#define X4_CONTAINER_DOCK_DOORS_TAKE_DOWN_SITE_SIZE 0x12fu
-#define X4_CONTAINER_DOCK_DOOR_CHECK_SIZE 0x16cu /* unverified: pinned length */
-/* checked: Container vtable slot 576 (+0x1200): the planned sequence or NULL (UICONS_PLANNED_SLOT) */
-#define X4_SLOT_CONTAINER_PLANNED_SEQUENCE 576u
-/* checked: comment only here (code uses PSLOT_ROOM): the container's own room */
-#define X4_OFF_CONTAINER_ROOM 0x410u
-/* checked: raise own entry time to at least: slot 1103 of Container (value is the slot index); See rva row. */
-#define X4_SLOT_CONTAINER_RAISE_OWN_ENTRY_TIME_TO_AT_LEAST 1103u
-/* unverified: {begin, end} of the shield recharge groups kept for its children */
-#define X4_OFF_CONTAINER_SHIELD_GROUPS 0x5d8u
-#define X4_OFF_CONTAINER_ACCOUNT 0x700u /* checked: account handle */
-#define X4_OFF_CONTAINER_OWNS_ACCOUNT 0x708u /* checked: byte: the account is the container's own */
-#define X4_OFF_CONTAINER_OVERRIDE_PRICES 0x798u /* checked: small vector of price entries */
-#define X4_OFF_CONTAINER_REFERENCE_PRICES 0x808u /* checked: small vector of price entries */
-#define X4_OFF_CONTAINER_NEXT_TRADE_UPDATE 0x928u /* checked: next trade offer update (-1 after a load) */
-#define X4_OFF_CONTAINER_NEEDS_CURRENT 0x931u /* checked: byte: the need maps are current */
-#define X4_OFF_CONTAINER_NEEDS 0x940u /* checked: first ware need map */
-#define X4_OFF_CONTAINER_NEEDS_SECOND 0x948u /* checked: second ware need map */
-#define X4_OFF_CONTAINER_DOCK_DOORS_READY 0x9c9u /* checked: byte: the dock doors are set up */
-/* checked: the dock doors' map (a tree keyed by the door's component) */
-#define X4_OFF_CONTAINER_DOCK_DOORS 0x9d0u
-/* checked: comment only: game time of the last lazy update */
-#define X4_OFF_CONTAINER_LAST_UPDATE_TIME 0xa18u
-#define X4_OFF_CONTAINER_NEXT_ECONOMY_RUN 0xa38u /* audited: game time of the next economy update */
-#define X4_OFF_CONTAINER_LAST_ECONOMY_RUN 0xa40u /* checked: comment only: the saved last economy run */
-#define X4_OFF_CONTAINER_BUILDS_UPDATED_TIME 0xa58u /* checked: game time the builds were last brought to */
-/* unverified: its call of 0x41a910 (comment only) */
-#define X4_CONTAINER_STORAGE_FOR_DISPLAY_UPDATE_CALL 0x3f9799u
-/* unverified: comment only: call to 0x173c80 inside Container vfunc 85 (the station pays the seller) */
-#define X4_CONTAINER_TRADE_PAY_CALL 0x40ed80u
-#define X4_CONTAINER_FIND_PAD_ALL_BAYS_LAST_SHIP_READ 0x416433u /* audited: 7 code bytes: add rcx,0x6a30 */
-/* unverified: 7 code bytes: add rcx,0x6a30 */
-#define X4_CONTAINER_FIND_PAD_MODULE_BAYS_LAST_SHIP_READ 0x4166a0u
-/* unverified: 19 code bytes compared: the area's flag test */
-#define X4_CONTAINER_MAY_STORE_AREA_FLAG_CHECK 0x418414u
-/* audited: 12 code bytes compared: the player's parents walk */
-#define X4_CONTAINER_MAY_STORE_PLAYER_PARENTS_CHECK 0x41842du
-/* unverified: its call of 0x41a910 (comment only) */
-#define X4_CONTAINER_STATION_FOR_DISPLAY_UPDATE_CALL 0x424424u
-/* unverified: nav octree lookup second set call cache get return: slot 892 of Container; Arithmetic only. */
-#define X4_CONTAINER_NAV_OCTREE_LOOKUP_SECOND_SET_CALL_CACHE_GET_RETURN 0x446a90u
-#define X4_RVA_CONTAINER_VTABLE 0x2a8f1f0u /* checked: vtable of U::Container */
 
 /* ---- controllable_defaults ---- */
 
@@ -5568,9 +5687,9 @@ static const x4_function x4_fn_first_person_controller_rebase = {0xd81b00u, 0x1d
 /* unverified: pin 0x1de bytes over withdraw d81ce0 and refresh d81d20 (sha af55f30ec7fe5322...) */
 #define X4_RVA_FIRST_PERSON_CONTROLLER_WITHDRAW_INPUT_CONTEXTS 0xd81ce0u
 static const x4_function x4_pin_first_person_controller_withdraw_input_contexts = {0xd81ce0u, 0x1deu, "af55f30ec7fe532266d7dbfaf7d8730a27803cbace6610a79846dca3360d1266", "first_person_controller.withdraw_input_contexts"};
-/* unverified: pose at time stored or computed: slot 6 of FirstPersonController; Shows the pose output at a time. The computed branch (+0x2e0 set) was not decoded. */
-#define X4_RVA_FIRST_PERSON_CONTROLLER_POSE_AT_TIME_STORED_OR_COMPUTED 0xd81ec0u
-static const x4_function x4_pin_first_person_controller_pose_at_time_stored_or_computed = {0xd81ec0u, 0x46fu, "b1214c17c25e0ce8060da52b5d4a69159dfd89d74975f6bffd3092ec5f77ae8c", "first_person_controller.pose_at_time_stored_or_computed"};
+/* audited: the whole of 0xd81ec0 over its .pdata chunks; pose at time (slot 6 of FirstPersonController): the local transform (+0x20) on a copy of the camera pose (+0x2a0, from 0xd83220), or, walking, head bob (0xd7f5b0) and the floor pose (0xd7e230) */
+#define X4_RVA_FIRST_PERSON_CONTROLLER_POSE_AT_TIME_ON_CAMERA_BASE_OR_WALKING_WITH_BOB_AND_FLOOR_WHOLE 0xd81ec0u
+static const x4_function x4_pin_first_person_controller_pose_at_time_on_camera_base_or_walking_with_bob_and_floor_whole = {0xd81ec0u, 0x46fu, "b1214c17c25e0ce8060da52b5d4a69159dfd89d74975f6bffd3092ec5f77ae8c", "first_person_controller.pose_at_time_on_camera_base_or_walking_with_bob_and_floor_whole"};
 /* unverified: pin 0xfd bytes sha 53a8b16b72bb867d... */
 #define X4_RVA_FIRST_PERSON_CONTROLLER_COPY_CAMERA_BASE 0xd83220u
 static const x4_function x4_pin_first_person_controller_copy_camera_base = {0xd83220u, 0xfdu, "53a8b16b72bb867d2eb6a54d59ea18a15bd1c623533de2237c6418a550c10582", "first_person_controller.copy_camera_base"};
@@ -5582,9 +5701,9 @@ static const x4_function x4_fn_first_person_controller_look = {0xd7f0c0u, 0x0u, 
 /* unverified: (char): request or withdraw FIRST_PERSON and FIRST_PERSON_INTERACTION */
 #define X4_RVA_FIRST_PERSON_CONTROLLER_REFRESH_INPUT_CONTEXTS 0xd81d20u
 static const x4_function x4_fn_first_person_controller_refresh_input_contexts = {0xd81d20u, 0x0u, "", "first_person_controller.refresh_input_contexts"};
-/* unverified: pose at time stored or computed: slot 6 of FirstPersonController; Shows the pose output at a time. The computed branch (+0x2e0 set) was not decoded. */
-#define X4_RVA_FIRST_PERSON_CONTROLLER_POSE_AT_TIME_STORED_OR_COMPUTED_D81EC0 0xd81ec0u
-static const x4_function x4_fn_first_person_controller_pose_at_time_stored_or_computed_d81ec0 = {0xd81ec0u, 0x0u, "", "first_person_controller.pose_at_time_stored_or_computed_d81ec0"};
+/* audited: pose at time (slot 6 of FirstPersonController): the local transform (+0x20) on a copy of the camera pose (+0x2a0, from 0xd83220), or, walking, head bob (0xd7f5b0) and the floor pose (0xd7e230) */
+#define X4_RVA_FIRST_PERSON_CONTROLLER_POSE_AT_TIME_ON_CAMERA_BASE_OR_WALKING_WITH_BOB_AND_FLOOR 0xd81ec0u
+static const x4_function x4_fn_first_person_controller_pose_at_time_on_camera_base_or_walking_with_bob_and_floor = {0xd81ec0u, 0x0u, "", "first_person_controller.pose_at_time_on_camera_base_or_walking_with_bob_and_floor"};
 /* unverified: copies the universe camera's pose into the FPC's base pose; entry hooked (5 bytes 48 83 ec 28 48 -> jmp) */
 #define X4_RVA_FIRST_PERSON_CONTROLLER_COPY_CAMERA_BASE_D83220 0xd83220u
 static const x4_function x4_fn_first_person_controller_copy_camera_base_d83220 = {0xd83220u, 0x0u, "", "first_person_controller.copy_camera_base_d83220"};
@@ -6495,8 +6614,6 @@ static const x4_function x4_fn_shoot_controller_solve_intercept = {0x7e7460u, 0x
 #define X4_SLOT_SHOOT_CONTROLLER_TARGET_VIA 18u
 /* unverified: ShootController vtable slot 21 (byte 0xa8): the aim, asked by Weapon::Move at 0x8141c2 */
 #define X4_SLOT_SHOOT_CONTROLLER_AIM 21u
-/* unverified: forward weapon ready query: slot 28 of PlayerShootController (value is the slot index, byte offset 0xe0); Shows the forwarding and the non-null test. What field +0x2e0 holds is not known. */
-#define X4_SLOT_SHOOT_CONTROLLER_FORWARD_WEAPON_READY_QUERY 28u
 #define X4_SLOT_SHOOT_CONTROLLER_SET_TRIGGER 31u /* unverified: byte offset 0xf8 = slot 31: set the trigger */
 /* unverified: slot 34 (byte 0x110): locked? (PlayerShootController 0x7e5c00: +0xb8) */
 #define X4_SLOT_SHOOT_CONTROLLER_LOCKED 34u
@@ -8289,6 +8406,8 @@ static const x4_function x4_fn_player_shoot_controller_aim = {0x7e8650u, 0x0u, "
 #define X4_SLOT_PLAYER_SHOOT_CONTROLLER_SET_AIM_RAY_DISTANCE 10u
 /* checked: get aim ray distance: slot 11 of PlayerShootController; As above. */
 #define X4_SLOT_PLAYER_SHOOT_CONTROLLER_GET_AIM_RAY_DISTANCE 11u
+/* audited: slot 28 of PlayerShootController 0x7e8640: forwards to the weapon, whose slot 1003 tells whether its ammo (+0x2e0) is non-zero; other shoot controllers return false (0xb38c0) */
+#define X4_SLOT_PLAYER_SHOOT_CONTROLLER_FORWARD_WEAPON_HAS_USABLE_AMMO_QUERY 28u
 #define X4_OFF_PLAYER_SHOOT_CONTROLLER_PRIMARY 0xa1u /* checked: primary flag (comment only) */
 #define X4_OFF_PLAYER_SHOOT_CONTROLLER_SECONDARY 0xa2u /* checked: secondary flag (comment only) */
 /* checked: X4's player's gun controller (one client's alone) */
@@ -12870,9 +12989,9 @@ static const x4_function x4_pin_mass_traffic_update_task_run_zone_update = {0x8c
 
 /* ---- missile_launcher ---- */
 
-/* unverified: aim dot wanted: slot 1041 of MissileLauncher; The role 'aim dot predicate' comes from its callers' use; X4 has no name here. */
-#define X4_RVA_MISSILE_LAUNCHER_AIM_DOT_WANTED 0x6093e0u
-static const x4_function x4_fn_missile_launcher_aim_dot_wanted = {0x6093e0u, 0x0u, "", "missile_launcher.aim_dot_wanted"};
+/* audited: aim indicator wanted (slot 1041 of MissileLauncher): the predicate that gates the draw 0x81bbc0, whose X4 string is 'Weapon - Aim Indicator' */
+#define X4_RVA_MISSILE_LAUNCHER_AIM_INDICATOR_WANTED 0x6093e0u
+static const x4_function x4_fn_missile_launcher_aim_indicator_wanted = {0x6093e0u, 0x0u, "", "missile_launcher.aim_indicator_wanted"};
 #define X4_RVA_MISSILE_LAUNCHER_VTABLE 0x2b02988u /* audited: U::MissileLauncher vftable */
 
 /* ---- missile_turret ---- */
@@ -13064,129 +13183,6 @@ static const x4_function x4_pin_turret_manager_update_target_block = {0x4ef3afu,
 /* unverified: the weapon-mode update (manager, turret): returns while turret +0x360 lies ahead, else sets it to now + 1 + FloatState(0.5) */
 #define X4_RVA_TURRET_MANAGER_UPDATE_WEAPON_MODE 0x4ef380u
 static const x4_function x4_fn_turret_manager_update_weapon_mode = {0x4ef380u, 0x0u, "", "turret_manager.update_weapon_mode"};
-
-/* ---- weapon ---- */
-
-#define X4_RVA_WEAPON_GET_DAMAGE 0xf1140u /* unverified: pin of per-weapon damage */
-static const x4_function x4_fn_weapon_get_damage = {0xf1140u, 0x27cu, "ea0a487acb82d1ab9aed20b77ccd6255442bf75364d1ef1a34ebfa56ea712af8", "weapon.get_damage"};
-/* unverified: U::Weapon::Fire's slot-998 call block (+0x400), pin 0x80 */
-#define X4_RVA_WEAPON_FIRE_SHOT_LOOP 0x818120u
-static const x4_function x4_pin_weapon_fire_shot_loop = {0x818120u, 0x80u, "706cfd677a54317fd43fcb37f671702cf418c3842da1b2fa4a998bf12291df0b", "weapon.fire_shot_loop"};
-/* checked: U::Weapon::GetLaunchPoint(weapon, index); called directly */
-#define X4_RVA_WEAPON_GET_LAUNCH_POINT 0x5bebc0u
-static const x4_function x4_fn_weapon_get_launch_point = {0x5bebc0u, 0x0u, "", "weapon.get_launch_point"};
-/* unverified: the player's shoot decision; pinned 669 */
-#define X4_RVA_WEAPON_PLAYER_SHOOT_DECISION 0x7e8bc0u
-static const x4_function x4_fn_weapon_player_shoot_decision = {0x7e8bc0u, 0x0u, "", "weapon.player_shoot_decision"};
-/* unverified: trigger handler (9ed1f0 registers); writes the triggers; pinned 448 */
-#define X4_RVA_WEAPON_PLAYER_INPUT_TRIGGER_HANDLER 0x7e8ef0u
-static const x4_function x4_fn_weapon_player_input_trigger_handler = {0x7e8ef0u, 0x0u, "", "weapon.player_input_trigger_handler"};
-#define X4_RVA_WEAPON_ON_INPUT_3 0x7e90b0u /* unverified: weapon input handler (9ed1f0) */
-#define X4_RVA_WEAPON_ON_INPUT_2 0x7eb070u /* unverified: weapon input handler (9ed1f0) */
-static const x4_function x4_fn_weapon_on_input_2 = {0x7eb070u, 0x0u, "", "weapon.on_input_2"};
-#define X4_RVA_WEAPON_ON_INPUT_4 0x7eb160u /* unverified: weapon input handler (9ed1f0) */
-#define X4_RVA_WEAPON_MOVE 0x8132d0u /* audited: U::Weapon::Move (vtable slot 674) */
-static const x4_function x4_fn_weapon_move = {0x8132d0u, 0x0u, "", "weapon.move"};
-/* unverified: the HUD's lead marker (gun, out, target, space); pinned 1232 bytes */
-#define X4_RVA_WEAPON_LEAD_ON_TARGET 0x815330u
-static const x4_function x4_fn_weapon_lead_on_target = {0x815330u, 0x0u, "", "weapon.lead_on_target"};
-/* unverified: the shoot decision in Weapon::Move's path; pinned 4047 bytes */
-#define X4_RVA_WEAPON_SHOOT_DECISION 0x816d20u
-static const x4_function x4_fn_weapon_shoot_decision = {0x816d20u, 0x0u, "", "weapon.shoot_decision"};
-#define X4_RVA_WEAPON_FIRE 0x817d20u /* checked: U::Weapon::Fire; pinned 0x88d bytes */
-static const x4_function x4_fn_weapon_fire = {0x817d20u, 0x0u, "", "weapon.fire"};
-/* unverified: U::Weapon::vfunc998 (slot 998, +0x1f30): one shot; also the U::Turret slot */
-#define X4_RVA_WEAPON_MAKE_SHOT 0x8185b0u
-static const x4_function x4_fn_weapon_make_shot = {0x8185b0u, 0x0u, "", "weapon.make_shot"};
-/* unverified: installs a Mindless controller, sets its trigger, posts the shoot events (gun); pinned 0x1f7 */
-#define X4_RVA_WEAPON_START_SHOOTING 0x819480u
-static const x4_function x4_fn_weapon_start_shooting = {0x819480u, 0x0u, "", "weapon.start_shooting"};
-/* unverified: deletes the gun's shoot controller (gun); pinned 0x25c */
-#define X4_RVA_WEAPON_STOP_SHOOTING 0x819680u
-static const x4_function x4_fn_weapon_stop_shooting = {0x819680u, 0x0u, "", "weapon.stop_shooting"};
-/* unverified: U::Weapon::vfunc999: PlayerShootController(primary) through Launcher::SetShootController (comment only) */
-#define X4_RVA_WEAPON_SET_PRIMARY_CONTROLLER 0x81a6e0u
-static const x4_function x4_fn_weapon_set_primary_controller = {0x81a6e0u, 0x0u, "", "weapon.set_primary_controller"};
-#define X4_RVA_WEAPON_SET_SECONDARY_CONTROLLER 0x81a760u /* unverified: U::Weapon::vfunc1000 (comment only) */
-static const x4_function x4_fn_weapon_set_secondary_controller = {0x81a760u, 0x0u, "", "weapon.set_secondary_controller"};
-#define X4_RVA_WEAPON_CLEAR_PRIMARY_CONTROLLER 0x81a7e0u /* unverified: (comment only) */
-static const x4_function x4_fn_weapon_clear_primary_controller = {0x81a7e0u, 0x0u, "", "weapon.clear_primary_controller"};
-#define X4_RVA_WEAPON_CLEAR_SECONDARY_CONTROLLER 0x81a8b0u /* unverified: (comment only) */
-static const x4_function x4_fn_weapon_clear_secondary_controller = {0x81a8b0u, 0x0u, "", "weapon.clear_secondary_controller"};
-/* unverified: <shoot_at>'s controller installer (weapon, target, list, flag, range, flag); pinned 0x3fc */
-#define X4_RVA_WEAPON_SHOOT_AT 0x81ac60u
-static const x4_function x4_fn_weapon_shoot_at = {0x81ac60u, 0x0u, "", "weapon.shoot_at"};
-/* unverified: draw aim dot then base: slot 693 of Weapon; Shows the two step shape. That 0x81bbc0 draws the dot is from our pins, not an X4 name. */
-#define X4_RVA_WEAPON_DRAW_AIM_DOT_THEN_BASE 0x81b900u
-static const x4_function x4_fn_weapon_draw_aim_dot_then_base = {0x81b900u, 0x0u, "", "weapon.draw_aim_dot_then_base"};
-/* unverified: draw children and aim dot then base: slot 695 of Weapon; Shows the child walk and the aim dot step. What the children are is not named in X4 code. */
-#define X4_RVA_WEAPON_DRAW_CHILDREN_AND_AIM_DOT_THEN_BASE 0x81b960u
-static const x4_function x4_fn_weapon_draw_children_and_aim_dot_then_base = {0x81b960u, 0x0u, "", "weapon.draw_children_and_aim_dot_then_base"};
-/* unverified: aim dot wanted: slot 1041 of Weapon; Shows the predicate chain; meaning of the three globals not decoded. */
-#define X4_RVA_WEAPON_AIM_DOT_WANTED 0x81bb50u
-static const x4_function x4_fn_weapon_aim_dot_wanted = {0x81bb50u, 0x0u, "", "weapon.aim_dot_wanted"};
-#define X4_RVA_WEAPON_AIM_DOT_DRAW 0x81bbc0u /* unverified: the aim dot's draw; pinned 1914 bytes */
-static const x4_function x4_fn_weapon_aim_dot_draw = {0x81bbc0u, 0x0u, "", "weapon.aim_dot_draw"};
-/* unverified: U::Weapon vtable slot 985 (byte 0x1ec8): the weapon's frame; pinned 541 bytes */
-#define X4_RVA_WEAPON_FRAME 0x81c960u
-static const x4_function x4_fn_weapon_frame = {0x81c960u, 0x0u, "", "weapon.frame"};
-/* checked: U::Weapon::GetLaunchTransform (gun, out): the muzzle frame in the gun's frame; pinned 294 bytes */
-#define X4_RVA_WEAPON_GET_LAUNCH_TRANSFORM 0x81cb80u
-static const x4_function x4_fn_weapon_get_launch_transform = {0x81cb80u, 0x0u, "", "weapon.get_launch_transform"};
-/* unverified: HUDW_PRIMARY: the weapon's primary active test (controller class 5, or class 6 with +0xa1); pinned, 0x5f bytes */
-#define X4_RVA_WEAPON_IS_PRIMARY_ACTIVE 0x81d530u
-static const x4_function x4_fn_weapon_is_primary_active = {0x81d530u, 0x0u, "", "weapon.is_primary_active"};
-/* unverified: HUDW_SECONDARY: the secondary test (class 6 with +0xa2); pinned, 0x44 bytes */
-#define X4_RVA_WEAPON_IS_SECONDARY_ACTIVE 0x81d590u
-static const x4_function x4_fn_weapon_is_secondary_active = {0x81d590u, 0x0u, "", "weapon.is_secondary_active"};
-/* unverified: (gun, out point, space): the aim dot's place; pinned 439 bytes */
-#define X4_RVA_WEAPON_AIM_DOT_PLACE 0x81d700u
-static const x4_function x4_fn_weapon_aim_dot_place = {0x81d700u, 0x0u, "", "weapon.aim_dot_place"};
-/* unverified: lazy refill (gun, now): writes last shot and magazine once the reload passed; pinned 250 bytes */
-#define X4_RVA_WEAPON_REFILL_MAGAZINE 0x81db10u
-static const x4_function x4_fn_weapon_refill_magazine = {0x81db10u, 0x0u, "", "weapon.refill_magazine"};
-/* unverified: a bomb launcher's ammunition from a ware map (weapon, map, chosen ware); pinned 0x19d */
-#define X4_RVA_WEAPON_LAUNCHER_SET_AMMUNITION 0x81e0d0u
-static const x4_function x4_fn_weapon_launcher_set_ammunition = {0x81e0d0u, 0x0u, "", "weapon.launcher_set_ammunition"};
-#define X4_WEAPON_CLASS_BOMB_LAUNCHER 0x7u /* unverified: class id 7: bomb launcher */
-#define X4_OFF_WEAPON_FLAGS 0x30cu /* checked: three flag bytes */
-#define X4_OFF_WEAPON_IS_FIRING 0x30du /* checked: gun +0x30d: a shot is in progress (byte) */
-#define X4_OFF_WEAPON_LAST_SHOT_TIME 0x310u /* audited: the weapon's last shot time */
-#define X4_OFF_WEAPON_SHOOT_CONTROLLER 0x318u /* checked: weapon +0x318: its shoot controller */
-#define X4_OFF_WEAPON_MAGAZINE 0x350u /* checked: gun +0x350: rounds in the magazine (u32) */
-#define X4_OFF_WEAPON_NEXT_MODE_UPDATE 0x360u /* unverified: next weapon-mode update */
-/* checked: vtable byte 0x1ec8 (slot 985): the weapon's frame (0x81c960 on U::Weapon) */
-#define X4_SLOT_WEAPON_FRAME 985u
-/* checked: U::Weapon vtable slot 989 (byte 0x1ee8): the gun's range (gun, 0) */
-#define X4_SLOT_WEAPON_RANGE 989u
-#define X4_SLOT_WEAPON_VTABLE_LAUNCH 998u /* checked: weapon vtable +0x1f30 (slot 998) must be 0x8185b0 */
-#define X4_SLOT_WEAPON_SET_PRIMARY_CONTROLLER 999u /* checked: Weapon slot 999 (comment only) */
-#define X4_SLOT_WEAPON_SET_SECONDARY_CONTROLLER 1000u /* checked: Weapon slot 1000 (comment only) */
-/* checked: U::Weapon vtable slot 1041 (byte 0x2088): draw this gun's aim dot? */
-#define X4_SLOT_WEAPON_DRAWS_AIM_DOT 1041u
-/* unverified: return address in Weapon::Move after its slot 18 call at 0x8141ef */
-#define X4_WEAPON_MOVE_TURN_TARGET_RETURN 0x8141f5u
-/* unverified: return address in the HUD's lead marker 0x815330 after its slot 16 call */
-#define X4_WEAPON_LEAD_ON_TARGET_IS_PLAYER_RETURN 0x815636u
-/* unverified: return address of the acosf call (at 0x8176dd) in the shoot decision 0x816d20 (+0x9c2): the aim angle the watch records */
-#define X4_WEAPON_SHOOT_DECISION_ACOSF_RETURN 0x8176e2u
-/* unverified: draw aim dot then base aim dot wanted return: slot 693 of Weapon; Arithmetic only. */
-#define X4_WEAPON_DRAW_AIM_DOT_THEN_BASE_AIM_DOT_WANTED_RETURN 0x81b92au
-/* unverified: draw children and aim dot aim dot wanted return: slot 695 of Weapon; Arithmetic only. */
-#define X4_WEAPON_DRAW_CHILDREN_AND_AIM_DOT_AIM_DOT_WANTED_RETURN 0x81bae5u
-/* unverified: return address in 0x81bb50 after its slot 16 call at 0x81bb68 */
-#define X4_WEAPON_AIM_DOT_ASK_RETURN 0x81bb6eu
-/* unverified: return address in the dot's draw 0x81bbc0 after slot 13 (in or out of range colour) */
-#define X4_WEAPON_AIM_DOT_DRAW_COLOUR_RETURN 0x81bfc9u
-/* unverified: stack frame of the arc check's sample (comment only) */
-#define X4_WEAPON_LAUNCH_FRAME_SAMPLE_SITE 0x81ca57u
-/* unverified: return address in the dot's place 0x81d700 after slot 13 */
-#define X4_WEAPON_AIM_DOT_PLACE_TARGET_RETURN 0x81d786u
-/* unverified: return address in the dot's place 0x81d700 after slot 11 */
-#define X4_WEAPON_AIM_DOT_PLACE_REACH_RETURN 0x81d796u
-/* unverified: stack frame of the arc check's sample (comment only) */
-#define X4_WEAPON_SKELETON_FRAME_SAMPLE_SITE 0xe22f12u
-#define X4_RVA_WEAPON_VTABLE 0x2b68278u /* audited: U::Weapon vftable */
 
 /* ---- animation ---- */
 
@@ -14394,12 +14390,12 @@ static const x4_function x4_fn_cockpit_state_listener_on_state = {0x116e230u, 0x
 
 /* ---- dock_door_state_listener ---- */
 
-/* unverified: set door entry state by flag: slot 570 of DockDoorStateListener; Shows a state field write chosen by a flag. What states 1 and 3 mean is not shown. */
-#define X4_RVA_DOCK_DOOR_STATE_LISTENER_SET_DOOR_ENTRY_STATE_BY_FLAG 0x116ea70u
-static const x4_function x4_pin_dock_door_state_listener_set_door_entry_state_by_flag = {0x116ea70u, 0x14du, "55fa984a390574b236272f9b5bf8baf9ac6c39f79ad5d0256cb2c04a9563dd3d", "dock_door_state_listener.set_door_entry_state_by_flag"};
-/* unverified: set door entry state by flag: slot 570 of DockDoorStateListener; Shows a state field write chosen by a flag. What states 1 and 3 mean is not shown. */
-#define X4_RVA_DOCK_DOOR_STATE_LISTENER_SET_DOOR_ENTRY_STATE_BY_FLAG_116EA70 0x116ea70u
-static const x4_function x4_fn_dock_door_state_listener_set_door_entry_state_by_flag_116ea70 = {0x116ea70u, 0x0u, "", "dock_door_state_listener.set_door_entry_state_by_flag_116ea70"};
+/* audited: the whole of 0x116ea70 over its .pdata chunks; slot 570 of DockDoorStateListener, called when a door animation starts (0x1169a90, call at 0x1169c50): sets the door entry +0x60 to 1 or 3 by the listener's direction (+0x28, set by Container::Move 0x41a430) */
+#define X4_RVA_DOCK_DOOR_STATE_LISTENER_ON_ANIMATION_STARTED_MARK_DOOR_MOVING_WHOLE 0x116ea70u
+static const x4_function x4_pin_dock_door_state_listener_on_animation_started_mark_door_moving_whole = {0x116ea70u, 0x14du, "55fa984a390574b236272f9b5bf8baf9ac6c39f79ad5d0256cb2c04a9563dd3d", "dock_door_state_listener.on_animation_started_mark_door_moving_whole"};
+/* audited: slot 570 of DockDoorStateListener, called when a door animation starts (0x1169a90, call at 0x1169c50): sets the door entry +0x60 to 1 or 3 by the listener's direction (+0x28, set by Container::Move 0x41a430) */
+#define X4_RVA_DOCK_DOOR_STATE_LISTENER_ON_ANIMATION_STARTED_MARK_DOOR_MOVING 0x116ea70u
+static const x4_function x4_fn_dock_door_state_listener_on_animation_started_mark_door_moving = {0x116ea70u, 0x0u, "", "dock_door_state_listener.on_animation_started_mark_door_moving"};
 #define X4_RVA_DOCK_DOOR_STATE_LISTENER_FINISHED 0x116eb10u /* unverified: slot 569; entry swapped */
 static const x4_function x4_fn_dock_door_state_listener_finished = {0x116eb10u, 0x0u, "", "dock_door_state_listener.finished"};
 #define X4_DOCK_DOOR_STATE_LISTENER_STARTED_SIZE 0x14du /* unverified: pinned length */
@@ -14652,6 +14648,9 @@ static const x4_function x4_fn_ship_small_set_controller = {0x6cd8b0u, 0x27u, "9
 
 /* ---- build_plot_placement_map_behavior ---- */
 
+/* audited: applies a build plot placement; its object is U::BuildPlotPlacementMapBehavior (slots 61/62 0xe02de0 pass it on) */
+#define X4_RVA_BUILD_PLOT_PLACEMENT_MAP_BEHAVIOR_APPLY_BUILD_PLOT_PLACEMENT 0xe03190u
+static const x4_function x4_fn_build_plot_placement_map_behavior_apply_build_plot_placement = {0xe03190u, 0x0u, "", "build_plot_placement_map_behavior.apply_build_plot_placement"};
 
 /* ---- build_processor ---- */
 
@@ -15400,9 +15399,6 @@ static const x4_function x4_fn_lua_global_add_ui_triggered_event = {0xb1c7c0u, 0
 /* unverified: the map's display of a ship's order queue (comment) */
 #define X4_RVA_MAP_ORDER_QUEUE_DISPLAY 0xded080u
 static const x4_function x4_fn_map_order_queue_display = {0xded080u, 0x0u, "", "map.order_queue_display"};
-/* unverified: apply build plot placement; It is a helper, not slot 61 itself. */
-#define X4_RVA_MAP_APPLY_BUILD_PLOT_PLACEMENT 0xe03190u
-static const x4_function x4_fn_map_apply_build_plot_placement = {0xe03190u, 0x0u, "", "map.apply_build_plot_placement"};
 /* unverified: the map's call of the guidance route (in 0xde4310) */
 #define X4_MAP_GUIDANCE_ROUTE_CALL_FIRST 0xde4834u
 #define X4_MAP_GUIDANCE_ROUTE_CALL_SECOND 0xde486fu /* unverified: the map's second call */
@@ -16548,9 +16544,9 @@ static const x4_function x4_fn_highway_ship_entered_add_to_scene = {0x5ff910u, 0
 /* unverified: ship left remove from scene: slot 130 of Highway; Same limits as slot 129. */
 #define X4_RVA_HIGHWAY_SHIP_LEFT_REMOVE_FROM_SCENE 0x5ff9b0u
 static const x4_function x4_fn_highway_ship_left_remove_from_scene = {0x5ff9b0u, 0x0u, "", "highway.ship_left_remove_from_scene"};
-/* unverified: attention change create or drop scene: slot 701 of Highway; Shows create or drop on attention change. 400 lines, only the main branches read. */
-#define X4_RVA_HIGHWAY_ATTENTION_CHANGE_CREATE_OR_DROP_SCENE 0x5ffb60u
-static const x4_function x4_fn_highway_attention_change_create_or_drop_scene = {0x5ffb60u, 0x0u, "", "highway.attention_change_create_or_drop_scene"};
+/* audited: attention change (slot 701 of Highway): at level 5 loads or releases the tube configuration and ad signs (0x5ff8b0 / 0x5fdfb0), at level 8 creates or destroys the HighwayScene */
+#define X4_RVA_HIGHWAY_ATTENTION_CHANGE_TUBE_SETUP_AND_SCENE 0x5ffb60u
+static const x4_function x4_fn_highway_attention_change_tube_setup_and_scene = {0x5ffb60u, 0x0u, "", "highway.attention_change_tube_setup_and_scene"};
 #define X4_HIGHWAY_CLASS_HIGHWAY 0x33u /* unverified: class id the stock lookup skips: a highway */
 #define X4_HIGHWAY_APPEND_JUNCTION_SIZE 0xacu /* unverified: pinned length */
 #define X4_HIGHWAY_NEAREST_JUNCTION_SIZE 0x146u /* unverified: pinned length */
@@ -16626,18 +16622,6 @@ static const x4_function x4_pin_highway_scene_speed_scale_anchor_block = {0x5ef3
 /* unverified: pin 0x20 bytes from 0x5f154f (group probe) */
 #define X4_RVA_HIGHWAY_SCENE_BOOSTERS_ANCHOR_BLOCK 0x5f154fu
 static const x4_function x4_pin_highway_scene_boosters_anchor_block = {0x5f154fu, 0x20u, "bf692598f540c6be6842931c4fa70dcb69f502c6bed744bce9d10f5ff46d50c3", "highway_scene.boosters_anchor_block"};
-/* unverified: pose at time camera ship anchor block bytes: slot 6 of HighwaySceneController; Pin of bytes only. */
-#define X4_RVA_HIGHWAY_SCENE_POSE_AT_TIME_CAMERA_SHIP_ANCHOR_BLOCK_BYTES 0xda0a5du
-static const x4_function x4_pin_highway_scene_pose_at_time_camera_ship_anchor_block_bytes = {0xda0a5du, 0x20u, "0de18910a848407d8cec25d4369e89b9bb7c81477879adb0e5e22a2f59b3e78b", "highway_scene.pose_at_time_camera_ship_anchor_block_bytes"};
-/* unverified: pose relative camera ship anchor block bytes: slot 7 of HighwaySceneController; Pin of bytes only. */
-#define X4_RVA_HIGHWAY_SCENE_POSE_RELATIVE_CAMERA_SHIP_ANCHOR_BLOCK_BYTES 0xda0ce6u
-static const x4_function x4_pin_highway_scene_pose_relative_camera_ship_anchor_block_bytes = {0xda0ce6u, 0x20u, "b3275f876c8ade2cbeb3855df65bd45c77434f3f80a6780b6008aca41c5dc836", "highway_scene.pose_relative_camera_ship_anchor_block_bytes"};
-/* unverified: ship pose at time camera ship anchor block bytes: slot 6 of HighwayShipController; Pin of bytes only. */
-#define X4_RVA_HIGHWAY_SCENE_SHIP_POSE_AT_TIME_CAMERA_SHIP_ANCHOR_BLOCK_BYTES 0xda0fe1u
-static const x4_function x4_pin_highway_scene_ship_pose_at_time_camera_ship_anchor_block_bytes = {0xda0fe1u, 0x20u, "55bd9e852f3e51b480df49d6d9466ff5ec380a2c95f95237cd65c0c759a57eaa", "highway_scene.ship_pose_at_time_camera_ship_anchor_block_bytes"};
-/* unverified: ship pose relative camera ship anchor block bytes: slot 7 of HighwayShipController; Pin of bytes only. */
-#define X4_RVA_HIGHWAY_SCENE_SHIP_POSE_RELATIVE_CAMERA_SHIP_ANCHOR_BLOCK_BYTES 0xda160bu
-static const x4_function x4_pin_highway_scene_ship_pose_relative_camera_ship_anchor_block_bytes = {0xda160bu, 0x20u, "80342dd70425f28a8551eaca0d4ea0a4f7ec94ba211a4fc7d7b14a21ab686096", "highway_scene.ship_pose_relative_camera_ship_anchor_block_bytes"};
 #define X4_RVA_HIGHWAY_SCENE_UPDATE 0x5edf00u /* unverified: HighwayScene slot 674 (comment) */
 static const x4_function x4_fn_highway_scene_update = {0x5edf00u, 0x0u, "", "highway_scene.update"};
 #define X4_RVA_HIGHWAY_SCENE_SPEED_SCALE 0x5ef2c0u /* unverified: (comment) */
@@ -16658,9 +16642,21 @@ static const x4_function x4_fn_highway_scene_create = {0x5ff650u, 0x0u, "", "hig
 
 /* ---- highway_scene_controller ---- */
 
+/* audited: the camera ship anchor block in HighwaySceneController slot 6 (pose at time) */
+#define X4_RVA_HIGHWAY_SCENE_CONTROLLER_POSE_AT_TIME_CAMERA_SHIP_ANCHOR_BLOCK_BYTES 0xda0a5du
+static const x4_function x4_pin_highway_scene_controller_pose_at_time_camera_ship_anchor_block_bytes = {0xda0a5du, 0x20u, "0de18910a848407d8cec25d4369e89b9bb7c81477879adb0e5e22a2f59b3e78b", "highway_scene_controller.pose_at_time_camera_ship_anchor_block_bytes"};
+/* audited: the camera ship anchor block in HighwaySceneController slot 7, which returns the velocity (linear and angular; the base 0x47ff80 takes (pose(t+0.25) - pose(t)) * 4) */
+#define X4_RVA_HIGHWAY_SCENE_CONTROLLER_VELOCITY_AT_TIME_CAMERA_SHIP_ANCHOR_BLOCK_BYTES 0xda0ce6u
+static const x4_function x4_pin_highway_scene_controller_velocity_at_time_camera_ship_anchor_block_bytes = {0xda0ce6u, 0x20u, "b3275f876c8ade2cbeb3855df65bd45c77434f3f80a6780b6008aca41c5dc836", "highway_scene_controller.velocity_at_time_camera_ship_anchor_block_bytes"};
 
 /* ---- highway_ship_controller ---- */
 
+/* audited: the camera ship anchor block in HighwayShipController slot 6 (pose at time) */
+#define X4_RVA_HIGHWAY_SHIP_CONTROLLER_POSE_AT_TIME_CAMERA_SHIP_ANCHOR_BLOCK_BYTES 0xda0fe1u
+static const x4_function x4_pin_highway_ship_controller_pose_at_time_camera_ship_anchor_block_bytes = {0xda0fe1u, 0x20u, "55bd9e852f3e51b480df49d6d9466ff5ec380a2c95f95237cd65c0c759a57eaa", "highway_ship_controller.pose_at_time_camera_ship_anchor_block_bytes"};
+/* audited: the camera ship anchor block in HighwayShipController slot 7 (velocity at time) */
+#define X4_RVA_HIGHWAY_SHIP_CONTROLLER_VELOCITY_AT_TIME_CAMERA_SHIP_ANCHOR_BLOCK_BYTES 0xda160bu
+static const x4_function x4_pin_highway_ship_controller_velocity_at_time_camera_ship_anchor_block_bytes = {0xda160bu, 0x20u, "80342dd70425f28a8551eaca0d4ea0a4f7ec94ba211a4fc7d7b14a21ab686096", "highway_ship_controller.velocity_at_time_camera_ship_anchor_block_bytes"};
 #define X4_RVA_HIGHWAY_SHIP_CONTROLLER_VTABLE 0xda0f20u /* checked: HighwayShipController (comment) */
 /* checked: U::HighwayShipController vtable: a ship riding a highway as traffic */
 #define X4_RVA_HIGHWAY_SHIP_CONTROLLER_VTABLE_2C3F090 0x2c3f090u
@@ -17001,9 +16997,9 @@ static const x4_function x4_fn_universe_map_behavior_cinematic_location = {0x9fb
 /* unverified: an object's icon colour on the map and the HUD radar; pinned, 0x140 bytes */
 #define X4_RVA_UNIVERSE_MAP_BEHAVIOR_ICON_COLOUR 0xdb6770u
 static const x4_function x4_fn_universe_map_behavior_icon_colour = {0xdb6770u, 0x0u, "", "universe_map_behavior.icon_colour"};
-/* unverified: update map layers and order paths: slot 11 of UniverseMapBehavior; Shows it builds or refreshes map layers. Details not decoded. */
-#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_UPDATE_MAP_LAYERS_AND_ORDER_PATHS 0xdb8580u
-static const x4_function x4_fn_universe_map_behavior_update_map_layers_and_order_paths = {0xdb8580u, 0x0u, "", "universe_map_behavior.update_map_layers_and_order_paths"};
+/* audited: the map's render pass (HoloMap render slot 915 0xe197f0 calls it with the camera): one render queue per 'Universe Map - *' layer filled with gate links, highways, order and defence paths, objects, icons */
+#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_RENDER_MAP_LAYERS_FOR_CAMERA 0xdb8580u
+static const x4_function x4_fn_universe_map_behavior_render_map_layers_for_camera = {0xdb8580u, 0x0u, "", "universe_map_behavior.render_map_layers_for_camera"};
 /* unverified: add shown object to map: slot 144 of UniverseMapBehavior; Shows per object map output. Rest not decoded. */
 #define X4_RVA_UNIVERSE_MAP_BEHAVIOR_ADD_SHOWN_OBJECT_TO_MAP 0xdc3a00u
 static const x4_function x4_fn_universe_map_behavior_add_shown_object_to_map = {0xdc3a00u, 0x0u, "", "universe_map_behavior.add_shown_object_to_map"};
@@ -17251,12 +17247,15 @@ static inline x4_i32 x4_component_attention(x4_component component) {
 
 /* ---- positional: sites, tables and accessors ---- */
 
-/* unverified: detach registries call nav octree invalidate: slot 586 of Positional; Shows the call; callee behaviour read from its decompile. */
-#define X4_RVA_POSITIONAL_DETACH_REGISTRIES_CALL_NAV_OCTREE_INVALIDATE 0x7450d3u
-static const x4_site x4_site_positional_detach_registries_call_nav_octree_invalidate = {0x7450d3u, 0u, NULL, NULL, 0x75b130u, X4_SITE_CALL, 0x00};
-/* unverified: detach all call nav octree invalidate: slot 587 of Positional; As above. */
-#define X4_RVA_POSITIONAL_DETACH_ALL_CALL_NAV_OCTREE_INVALIDATE 0x745255u
-static const x4_site x4_site_positional_detach_all_call_nav_octree_invalidate = {0x745255u, 0u, NULL, NULL, 0x75b130u, X4_SITE_CALL, 0x00};
+/* audited: name audit (blind slots S-36): the call of 0x75b280 (requests both nav octrees) in Positional slot 701 0x753480 */
+#define X4_RVA_POSITIONAL_ATTENTION_CHANGE_CALL_REQUEST_NAV_OCTREES 0x75356eu
+static const x4_site x4_site_positional_attention_change_call_request_nav_octrees = {0x75356eu, 0u, NULL, NULL, 0x75b280u, X4_SITE_CALL, 0x00};
+/* audited: the call of the nav octree invalidate 0x75b130 in Positional slot 586 (destroy) */
+#define X4_RVA_POSITIONAL_DESTROY_CALL_NAV_OCTREE_INVALIDATE 0x7450d3u
+static const x4_site x4_site_positional_destroy_call_nav_octree_invalidate = {0x7450d3u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+/* audited: the call of the nav octree invalidate 0x75b130 in Positional slot 587 (teardown before deletion) */
+#define X4_RVA_POSITIONAL_TEARDOWN_FOR_DELETION_CALL_NAV_OCTREE_INVALIDATE 0x745255u
+static const x4_site x4_site_positional_teardown_for_deletion_call_nav_octree_invalidate = {0x745255u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
 /* unverified: original bytes of the call rbp: the creation setter (2 bytes; return address 0x7458c7), rechecked per call */
 #define X4_RVA_POSITIONAL_RESET_MOVEMENT_SETTER_CALL_SITE 0x7458c5u
 static const x4_site x4_site_positional_reset_movement_setter_call_site = {0x7458c5u, 0u, NULL, &x4_fn_positional_reset_movement, 0x0u, X4_SITE_OTHER, 0x00};
@@ -17269,9 +17268,9 @@ static const x4_site x4_site_positional_attention_change_call_nav_octree_invalid
 /* unverified: InitPartAnimations' call of 0x880d10 (rcx the template part); re-pointed */
 #define X4_RVA_POSITIONAL_INIT_PART_ANIMATIONS_PART_SET_CALL_SITE 0x755145u
 static const x4_site x4_site_positional_init_part_animations_part_set_call_site = {0x755145u, 0u, NULL, NULL, 0x880d10u, X4_SITE_CALL, 0x00};
-/* unverified: nav octree lookup first set call cache get: slot 891 of Positional; Shows the call. */
-#define X4_RVA_POSITIONAL_NAV_OCTREE_LOOKUP_FIRST_SET_CALL_CACHE_GET 0x75b0dbu
-static const x4_site x4_site_positional_nav_octree_lookup_first_set_call_cache_get = {0x75b0dbu, 0u, NULL, &x4_fn_positional_nav_octree_lookup_first_set, 0x1092300u, X4_SITE_CALL, 0x00};
+/* audited: the call of the NavOctreeCache lookup 0x1092300 with kind 0 in 0x75b090 */
+#define X4_RVA_POSITIONAL_NAV_OCTREE_LOOKUP_WITHOUT_TRIGGER_PARTS_CALL_CACHE_GET 0x75b0dbu
+static const x4_site x4_site_positional_nav_octree_lookup_without_trigger_parts_call_cache_get = {0x75b0dbu, 0u, NULL, &x4_fn_positional_nav_octree_lookup_without_trigger_parts, 0x0u, X4_SITE_OTHER, 0x00};
 /* unverified: bytes=48 8b c4 48 89 58 10; WP_OUTER (0xc6f7b0) prologue, thunk 3776 */
 #define X4_RVA_POSITIONAL_WORLD_POSITION_OUTER_C6F7B0 0xc6f7b0u
 static const x4_site x4_site_positional_world_position_outer_c6f7b0 = {0xc6f7b0u, 0u, NULL, &x4_fn_positional_world_position_outer, 0x0u, X4_SITE_OTHER, 0x00};
@@ -18153,9 +18152,9 @@ static inline int x4_room_is_handle(x4_room handle) {
 
 /* ---- walkable_module: sites, tables and accessors ---- */
 
-/* unverified: handle docking bays call container may take ship: slot 982 of WalkableModule; Callee role from its callers and our note of its bay-state test. The 982 function's own purpose is only that it iterates docking bays (class 0x28). */
-#define X4_RVA_WALKABLE_MODULE_HANDLE_DOCKING_BAYS_CALL_CONTAINER_MAY_TAKE_SHIP 0x8104e4u
-static const x4_site x4_site_walkable_module_handle_docking_bays_call_container_may_take_ship = {0x8104e4u, 0u, NULL, NULL, 0x418250u, X4_SITE_CALL, 0x00};
+/* audited: in slot 982 of WalkableModule (vacates the module's docking bays: stores docked ships or force-undocks them): the call of 0x418250, the core of X4's CanPutShipIntoStorage export */
+#define X4_RVA_WALKABLE_MODULE_VACATE_DOCKING_BAYS_CALL_CONTAINER_MAY_TAKE_SHIP 0x8104e4u
+static const x4_site x4_site_walkable_module_vacate_docking_bays_call_container_may_take_ship = {0x8104e4u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
 static inline x4_walkable_module x4_walkable_module_none(void) {
     x4_walkable_module none = {0};
     return none;
@@ -18712,9 +18711,9 @@ static const x4_site x4_site_player_move_update_seta_ramp_site = {0x711445u, 0u,
 /* checked: call 0x99a3f0: the atmosphere signal's post (e8 rel32) */
 #define X4_RVA_PLAYER_ATMOSPHERE_SIGNAL_POST_CALL 0x711bd4u
 static const x4_site x4_site_player_atmosphere_signal_post_call = {0x711bd4u, 0u, NULL, &x4_fn_player_move, 0x99a3f0u, X4_SITE_CALL, 0x00};
-/* unverified: move post event argument load: slot 674 of Player (Move); Which event not examined. */
-#define X4_RVA_PLAYER_MOVE_POST_EVENT_ARGUMENT_LOAD 0x711e58u
-static const x4_site x4_site_player_move_post_event_argument_load = {0x711e58u, 0u, NULL, &x4_fn_player_move, 0x0u, X4_SITE_OTHER, 0x00};
+/* audited: in Player::Move: mov rdx,rsi before the PostEvent 0x99a3f0 that posts the entering_atmosphere ObjectSignalledEvent (constructor 0x9cb6f0) */
+#define X4_RVA_PLAYER_MOVE_POST_ENTERING_ATMOSPHERE_SIGNAL_EVENT_LOAD 0x711e58u
+static const x4_site x4_site_player_move_post_entering_atmosphere_signal_event_load = {0x711e58u, 0u, NULL, &x4_fn_player_move, 0x0u, X4_SITE_OTHER, 0x00};
 /* unverified: the click sound call (E8 to 0x14e94f0), re-pointed by pilot_death.h */
 #define X4_RVA_PLAYER_MOVE_HAZARD_CLICK_SOUND_CALL 0x7120c5u
 static const x4_site x4_site_player_move_hazard_click_sound_call = {0x7120c5u, 0u, NULL, &x4_fn_player_move, 0x14e94f0u, X4_SITE_CALL, 0x00};
@@ -19218,9 +19217,9 @@ static const x4_site x4_site_player_controller_exact_reciprocal_window_d8aebf_si
 /* unverified: rsqrtss + copy in PlayerController::GetTransform +0x8a3 */
 #define X4_RVA_PLAYER_CONTROLLER_EXACT_RECIPROCAL_WINDOW_D8AF23_SITE 0xd8af23u
 static const x4_site x4_site_player_controller_exact_reciprocal_window_d8af23_site = {0xd8af23u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: compute pose and disrupt travel on contact call disrupt travel: slot 22 of PlayerController; Shows the call on a hard contact. Slot 22 itself takes two 16 float poses and reads the controller's state. */
-#define X4_RVA_PLAYER_CONTROLLER_COMPUTE_POSE_AND_DISRUPT_TRAVEL_ON_CONTACT_CALL_DISRUPT_TRAVEL 0xd8d570u
-static const x4_site x4_site_player_controller_compute_pose_and_disrupt_travel_on_contact_call_disrupt_travel = {0xd8d570u, 0u, NULL, NULL, 0x6d9600u, X4_SITE_CALL, 0x00};
+/* audited: in PlayerController's pose computation: the call of 0x6d9600 (stop travel mode) made when the forward speed flips sign or halves above speed 1 */
+#define X4_RVA_PLAYER_CONTROLLER_COMPUTE_POSE_CALL_DISRUPT_TRAVEL_ON_FORWARD_SPEED_DROP 0xd8d570u
+static const x4_site x4_site_player_controller_compute_pose_call_disrupt_travel_on_forward_speed_drop = {0xd8d570u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
 /* unverified: 16-byte entry patch (mov rax,imm64; jmp rax) to pnat_authority; expected bytes 40 53 48 83 ec 20 48 83 3d 7a da 1b 02 00 48 8b */
 #define X4_RVA_PLAYER_CONTROLLER_AGENT_HAS_AUTHORITY_ENTRY 0xd8dd50u
 static const x4_site x4_site_player_controller_agent_has_authority_entry = {0xd8dd50u, 0u, NULL, &x4_fn_player_controller_agent_has_authority, 0x0u, X4_SITE_OTHER, 0x00};
@@ -19367,15 +19366,15 @@ static const x4_site x4_site_ship_stop_travel_post_charge_aborted_call = {0x6d92
 /* checked: the stop's PostEvent of TravelModeStopped */
 #define X4_RVA_SHIP_STOP_TRAVEL_POST_STOPPED_CALL 0x6d9473u
 static const x4_site x4_site_ship_stop_travel_post_stopped_call = {0x6d9473u, 0u, NULL, NULL, 0x99a3f0u, X4_SITE_CALL, 0x00};
-/* unverified: on state change call container may take ship first: slot 9 of Ship; Callee role as for the walkable module site. */
-#define X4_RVA_SHIP_ON_STATE_CHANGE_CALL_CONTAINER_MAY_TAKE_SHIP_FIRST 0x7cd805u
-static const x4_site x4_site_ship_on_state_change_call_container_may_take_ship_first = {0x7cd805u, 0u, NULL, NULL, 0x418250u, X4_SITE_CALL, 0x00};
-/* unverified: on state change call container may take ship second: slot 9 of Ship; As above. */
-#define X4_RVA_SHIP_ON_STATE_CHANGE_CALL_CONTAINER_MAY_TAKE_SHIP_SECOND 0x7cd8c5u
-static const x4_site x4_site_ship_on_state_change_call_container_may_take_ship_second = {0x7cd8c5u, 0u, NULL, NULL, 0x418250u, X4_SITE_CALL, 0x00};
-/* unverified: stop travel mode for self event call stop travel mode: slot 94 of Ship; Shows the call; callee role from its callers' strings. */
-#define X4_RVA_SHIP_STOP_TRAVEL_MODE_FOR_SELF_EVENT_CALL_STOP_TRAVEL_MODE 0x7cdf9au
-static const x4_site x4_site_ship_stop_travel_mode_for_self_event_call_stop_travel_mode = {0x7cdf9au, 0u, NULL, NULL, 0x6d9190u, X4_SITE_CALL, 0x00};
+/* audited: in Ship slot 9, the KilledEvent handler (KilledEvent::Dispatch 0x9a2a40 calls listener +0x48): the call of 0x418250 on the branch for kill method 12 */
+#define X4_RVA_SHIP_ON_KILLED_CALL_CONTAINER_MAY_TAKE_SHIP_FOR_KILL_METHOD_12 0x7cd805u
+static const x4_site x4_site_ship_on_killed_call_container_may_take_ship_for_kill_method_12 = {0x7cd805u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+/* audited: in Ship slot 9, the KilledEvent handler: the call of 0x418250 on the branch for the other kill methods */
+#define X4_RVA_SHIP_ON_KILLED_CALL_CONTAINER_MAY_TAKE_SHIP_FOR_OTHER_KILL_METHODS 0x7cd8c5u
+static const x4_site x4_site_ship_on_killed_call_container_may_take_ship_for_other_kill_methods = {0x7cd8c5u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+/* audited: in Ship slot 94, the DockingStartedEvent handler (Dispatch 0x9b30d0 calls +0x2f0): the call that stops travel mode */
+#define X4_RVA_SHIP_ON_DOCKING_STARTED_CALL_STOP_TRAVEL_MODE 0x7cdf9au
+static const x4_site x4_site_ship_on_docking_started_call_stop_travel_mode = {0x7cdf9au, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
 #define X4_RVA_SHIP_SLOT93_CALL_MAY 0x7ce1cfu /* audited: Ship slot 93 */
 static const x4_site x4_site_ship_slot93_call_may = {0x7ce1cfu, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
 #define X4_RVA_SHIP_ON_TOUCH_SOUND_CALL 0x7ce9d0u /* unverified: its "collect_drop" call */
@@ -19385,7 +19384,7 @@ static const x4_site x4_site_ship_on_touch_sound_call = {0x7ce9d0u, 0u, NULL, &x
 static const x4_site x4_site_ship_request_store_call_may = {0x7d2d43u, 0u, NULL, NULL, 0x418250u, X4_SITE_CALL, 0x00};
 /* unverified: Ship::vfunc836 (XShapeFilter 0x7d4d40): the player camera's ship is excluded only in cockpit mode */
 #define X4_RVA_SHIP_SHAPE_FILTER_CAMERA_SITE 0x7d4d7au
-static const x4_site x4_site_ship_shape_filter_camera_site = {0x7d4d7au, 0u, NULL, &x4_fn_ship_query_player_ship_flag, 0x0u, X4_SITE_OTHER, 0x00};
+static const x4_site x4_site_ship_shape_filter_camera_site = {0x7d4d7au, 0u, NULL, &x4_fn_ship_is_player_ship_and_controller_bit32_set, 0x0u, X4_SITE_OTHER, 0x00};
 /* unverified: xor al, al: slot 876's answer no, a jump target of the stubs (SBODY_FALSE) */
 #define X4_RVA_SHIP_WANTS_BODIES_ANSWER_NO 0x7d8081u
 static const x4_site x4_site_ship_wants_bodies_answer_no = {0x7d8081u, 0u, NULL, &x4_fn_ship_wants_bodies, 0x0u, X4_SITE_OTHER, 0x00};
@@ -19988,6 +19987,287 @@ static inline int x4_gravidar_zone_group_is_handle(x4_gravidar_zone_group handle
 #define x4_gravidar_zone_group_read_done(handle, out, size) ((void)sizeof(x4_gravidar_zone_group_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_GRAVIDAR_ZONE_GROUP_DONE), (out), (size)))
 #define x4_gravidar_zone_group_read_done_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_GRAVIDAR_ZONE_GROUP_DONE, (out), (size))
 
+/* ---- container: sites, tables and accessors ---- */
+
+/* audited: CanPutShipIntoStorage (the interact menu): call of the rule */
+#define X4_RVA_CONTAINER_CAN_PUT_SHIP_INTO_STORAGE_CALL_MAY 0x1def5au
+static const x4_site x4_site_container_can_put_ship_into_storage_call_may = {0x1def5au, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+/* checked: call GetWantedSupplyOrders in GetNumSupplyOrderResources (+0xaf, the UI's): displacement swapped ('ui') */
+#define X4_RVA_CONTAINER_GET_NUM_SUPPLY_ORDER_RESOURCES_WANTED_SITE_1E836F 0x1e836fu
+static const x4_site x4_site_container_get_num_supply_order_resources_wanted_site_1e836f = {0x1e836fu, 0u, NULL, NULL, 0x429ad0u, X4_SITE_CALL, 0x00};
+/* unverified: call rel32 to 0x430cc0 inside Container::Import -> call our near stub (4 bytes rel32 by CAS) */
+#define X4_RVA_CONTAINER_IMPORT_SCHEDULE_ECONOMY_CALL_3F0D95 0x3f0d95u
+static const x4_site x4_site_container_import_schedule_economy_call_3f0d95 = {0x3f0d95u, 0u, NULL, &x4_fn_container_import, 0x430cc0u, X4_SITE_CALL, 0x00};
+/* unverified: 6 bytes ff 90 20 16 00 00 (call [rax+0x1620]) -> call our owner answer */
+#define X4_RVA_CONTAINER_OWNER_UPDATE_OWNER_CALL 0x3f646au
+static const x4_site x4_site_container_owner_update_owner_call = {0x3f646au, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+/* checked: 7 bytes 48 8b 15 <rel32 g_PlayerFaction> (mov rdx,[g]) -> call stub loading the destination cell; bytes differ per build */
+#define X4_RVA_CONTAINER_OWNER_UPDATE_DESTINATION 0x3f64a3u
+static const x4_site x4_site_container_owner_update_destination = {0x3f64a3u, 0u, NULL, NULL, 0x38f4bd0u, X4_SITE_LOAD, 0x15};
+/* unverified: the handler's call of 0x445bf0, re-pointed at the carry wrapper (near-page stub) */
+#define X4_RVA_CONTAINER_TRANSPORTER_CARRY_CALL 0x3f6822u
+static const x4_site x4_site_container_transporter_carry_call = {0x3f6822u, 0u, NULL, &x4_fn_container_handle_transporter_transition, 0x445bf0u, X4_SITE_CALL, 0x00};
+/* unverified: 6 bytes ff 92 20 16 00 00 (call [rdx+0x1620]) -> call our real-owner answer; crosses a 16-byte block: whole write before the first tick */
+#define X4_RVA_CONTAINER_SURPLUS_HANDOVER_OWNER_CALL 0x4123cfu
+static const x4_site x4_site_container_surplus_handover_owner_call = {0x4123cfu, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+/* checked: 7 bytes 48 8b 0d <rel32 g> (mov rcx,[g]) -> call stub loading the destination cell; bytes differ per build */
+#define X4_RVA_CONTAINER_SURPLUS_HANDOVER_DESTINATION 0x4123d5u
+static const x4_site x4_site_container_surplus_handover_destination = {0x4123d5u, 0u, NULL, NULL, 0x38f4bd0u, X4_SITE_LOAD, 0x0d};
+/* unverified: 6 bytes ff 90 20 16 00 00 -> call our owner answer */
+#define X4_RVA_CONTAINER_ACCOUNT_HANDOVER_OWNER_CALL 0x412464u
+static const x4_site x4_site_container_account_handover_owner_call = {0x412464u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: 8 bytes 48 0f 44 1d <rel32 g> (cmove rbx,[g]) -> call stub (jne; mov rbx,cell); bytes differ per build */
+#define X4_RVA_CONTAINER_ACCOUNT_HANDOVER_DESTINATION 0x412474u
+static const x4_site x4_site_container_account_handover_destination = {0x412474u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: the search for a pad, every bay of the container */
+#define X4_RVA_CONTAINER_FIND_PAD_ALL_BAYS_CALL_MAY 0x416407u
+static const x4_site x4_site_container_find_pad_all_bays_call_may = {0x416407u, 0u, NULL, NULL, 0x418250u, X4_SITE_CALL, 0x00};
+/* unverified: the search for a pad, the bays of one module */
+#define X4_RVA_CONTAINER_FIND_PAD_MODULE_BAYS_CALL_MAY 0x416674u
+static const x4_site x4_site_container_find_pad_module_bays_call_may = {0x416674u, 0u, NULL, NULL, 0x418250u, X4_SITE_CALL, 0x00};
+#define X4_RVA_CONTAINER_WAITED_PAD_CALL_MAY 0x418ca4u /* unverified: a pad that other ships wait for */
+static const x4_site x4_site_container_waited_pad_call_may = {0x418ca4u, 0u, NULL, NULL, 0x418250u, X4_SITE_CALL, 0x00};
+/* unverified: call rel32 to 0x4154f0 in Container::Move (second site 0x3f7c04 in vfunc701) */
+#define X4_RVA_CONTAINER_MOVE_DOCK_DOOR_CHECK_CALL_SITE 0x41a62eu
+static const x4_site x4_site_container_move_dock_door_check_call_site = {0x41a62eu, 0u, NULL, NULL, 0x4154f0u, X4_SITE_CALL, 0x00};
+/* audited: the random draw in the container's scheduling of its next build update */
+#define X4_RVA_CONTAINER_SCHEDULE_BUILD_UPDATE_DRAW_CALL 0x42892eu
+static const x4_site x4_site_container_schedule_build_update_draw_call = {0x42892eu, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+/* checked: call PostEvent (e8 rel32): its displacement is swapped for a stub's */
+#define X4_RVA_CONTAINER_POST_SUPPLY_ADDED_POST_SITE 0x428a41u
+static const x4_site x4_site_container_post_supply_added_post_site = {0x428a41u, 0u, NULL, &x4_fn_container_post_supply_added, 0x99a3f0u, X4_SITE_CALL, 0x00};
+/* checked: call PostEvent (e8 rel32): its displacement is swapped */
+#define X4_RVA_CONTAINER_POST_SUPPLY_ADDED_SECOND_POST_SITE 0x428c2au
+static const x4_site x4_site_container_post_supply_added_second_post_site = {0x428c2au, 0u, NULL, &x4_fn_container_post_supply_added_second, 0x99a3f0u, X4_SITE_CALL, 0x00};
+/* checked: call PostEvent (e8 rel32): its displacement is swapped */
+#define X4_RVA_CONTAINER_POST_SUPPLY_REMOVED_POST_SITE 0x428e1cu
+static const x4_site x4_site_container_post_supply_removed_post_site = {0x428e1cu, 0u, NULL, &x4_fn_container_post_supply_removed, 0x99a3f0u, X4_SITE_CALL, 0x00};
+/* checked: call PostEvent (e8 rel32): its displacement is swapped */
+#define X4_RVA_CONTAINER_POST_SUPPLY_REMOVED_SECOND_POST_SITE 0x428fdau
+static const x4_site x4_site_container_post_supply_removed_second_post_site = {0x428fdau, 0u, NULL, &x4_fn_container_post_supply_removed_second, 0x99a3f0u, X4_SITE_CALL, 0x00};
+/* unverified: call of the wares step; rel32 CAS to a jmp [rip] stub; 32 bytes around it fingerprinted */
+#define X4_RVA_CONTAINER_GET_WANTED_SUPPLY_ORDERS_WARE_LIST_CALL 0x429c64u
+static const x4_site x4_site_container_get_wanted_supply_orders_ware_list_call = {0x429c64u, 0u, NULL, &x4_fn_container_get_wanted_supply_orders, 0x316f60u, X4_SITE_CALL, 0x00};
+/* unverified: call of the ammo step; rel32 CAS to a jmp [rip] stub; 32 bytes around it fingerprinted */
+#define X4_RVA_CONTAINER_GET_WANTED_SUPPLY_ORDERS_AMMO_CALL 0x42a40eu
+static const x4_site x4_site_container_get_wanted_supply_orders_ammo_call = {0x42a40eu, 0u, NULL, &x4_fn_container_get_wanted_supply_orders, 0x505730u, X4_SITE_CALL, 0x00};
+/* unverified: call of the deployable step; rel32 CAS to a jmp [rip] stub; 32 bytes around it fingerprinted */
+#define X4_RVA_CONTAINER_GET_WANTED_SUPPLY_ORDERS_DEPLOYABLE_CALL 0x42a6eeu
+static const x4_site x4_site_container_get_wanted_supply_orders_deployable_call = {0x42a6eeu, 0u, NULL, &x4_fn_container_get_wanted_supply_orders, 0x5046b0u, X4_SITE_CALL, 0x00};
+/* unverified: call of the unit step; rel32 CAS to a jmp [rip] stub; 32 bytes around it fingerprinted */
+#define X4_RVA_CONTAINER_GET_WANTED_SUPPLY_ORDERS_UNIT_CALL 0x42a9a8u
+static const x4_site x4_site_container_get_wanted_supply_orders_unit_call = {0x42a9a8u, 0u, NULL, &x4_fn_container_get_wanted_supply_orders, 0x503c40u, X4_SITE_CALL, 0x00};
+/* checked: call in the list builder 0x42ae40 (+0x47) inside UpdateTradeOffers ('trade') */
+#define X4_RVA_CONTAINER_SUPPLY_ORDER_LIST_WANTED_SITE_42AE87 0x42ae87u
+static const x4_site x4_site_container_supply_order_list_wanted_site_42ae87 = {0x42ae87u, 0u, NULL, NULL, 0x429ad0u, X4_SITE_CALL, 0x00};
+/* checked: first call in the supply listener 0x42b900 (+0x8a) ('listener') */
+#define X4_RVA_CONTAINER_ON_SUPPLY_WARES_ADDED_WANTED_SITE_42B98A 0x42b98au
+static const x4_site x4_site_container_on_supply_wares_added_wanted_site_42b98a = {0x42b98au, 0u, NULL, &x4_fn_container_on_supply_wares_added, 0x429ad0u, X4_SITE_CALL, 0x00};
+/* checked: second call in the supply listener (+0x49a) ('listener2') */
+#define X4_RVA_CONTAINER_ON_SUPPLY_WARES_ADDED_WANTED_SECOND_SITE_42BD9A 0x42bd9au
+static const x4_site x4_site_container_on_supply_wares_added_wanted_second_site_42bd9a = {0x42bd9au, 0u, NULL, &x4_fn_container_on_supply_wares_added, 0x429ad0u, X4_SITE_CALL, 0x00};
+/* unverified: call the stop in a container's routine 0x4426b0 */
+#define X4_RVA_CONTAINER_STOP_TRAVEL_CALL 0x442b8eu
+static const x4_site x4_site_container_stop_travel_call = {0x442b8eu, 0u, NULL, NULL, 0x6d9190u, X4_SITE_CALL, 0x00};
+/* audited: the call of the NavOctreeCache lookup 0x1092300 with kind 1 in 0x446a70 */
+#define X4_RVA_CONTAINER_NAV_OCTREE_LOOKUP_WITH_TRIGGER_PARTS_CALL_CACHE_GET 0x446a8bu
+static const x4_site x4_site_container_nav_octree_lookup_with_trigger_parts_call_cache_get = {0x446a8bu, 0u, NULL, &x4_fn_container_nav_octree_lookup_with_trigger_parts, 0x0u, X4_SITE_OTHER, 0x00};
+static inline x4_container x4_container_none(void) {
+    x4_container none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_container x4_container_from_raw(uintptr_t raw) {
+    x4_container handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_container x4_container_from_pointer(const void *pointer) {
+    x4_container handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_container_pointer(x4_container container) {
+    return (void *)container.raw;
+}
+static inline int x4_container_is_handle(x4_container handle) {
+    return handle.raw != 0;
+}
+#define x4_container_read_room(handle, out, size) ((void)sizeof(x4_container_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CONTAINER_ROOM), (out), (size)))
+#define x4_container_read_room_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CONTAINER_ROOM, (out), (size))
+#define x4_container_read_shield_groups(handle, out, size) ((void)sizeof(x4_container_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CONTAINER_SHIELD_GROUPS), (out), (size)))
+#define x4_container_read_shield_groups_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CONTAINER_SHIELD_GROUPS, (out), (size))
+#define x4_container_read_account(handle, out, size) ((void)sizeof(x4_container_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CONTAINER_ACCOUNT), (out), (size)))
+#define x4_container_read_account_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CONTAINER_ACCOUNT, (out), (size))
+#define x4_container_read_owns_account(handle, out, size) ((void)sizeof(x4_container_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CONTAINER_OWNS_ACCOUNT), (out), (size)))
+#define x4_container_read_owns_account_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CONTAINER_OWNS_ACCOUNT, (out), (size))
+#define x4_container_read_override_prices(handle, out, size) ((void)sizeof(x4_container_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CONTAINER_OVERRIDE_PRICES), (out), (size)))
+#define x4_container_read_override_prices_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CONTAINER_OVERRIDE_PRICES, (out), (size))
+#define x4_container_read_reference_prices(handle, out, size) ((void)sizeof(x4_container_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CONTAINER_REFERENCE_PRICES), (out), (size)))
+#define x4_container_read_reference_prices_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CONTAINER_REFERENCE_PRICES, (out), (size))
+#define x4_container_read_next_trade_update(handle, out, size) ((void)sizeof(x4_container_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CONTAINER_NEXT_TRADE_UPDATE), (out), (size)))
+#define x4_container_read_next_trade_update_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CONTAINER_NEXT_TRADE_UPDATE, (out), (size))
+#define x4_container_read_needs_current(handle, out, size) ((void)sizeof(x4_container_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CONTAINER_NEEDS_CURRENT), (out), (size)))
+#define x4_container_read_needs_current_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CONTAINER_NEEDS_CURRENT, (out), (size))
+#define x4_container_read_needs(handle, out, size) ((void)sizeof(x4_container_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CONTAINER_NEEDS), (out), (size)))
+#define x4_container_read_needs_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CONTAINER_NEEDS, (out), (size))
+#define x4_container_read_needs_second(handle, out, size) ((void)sizeof(x4_container_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CONTAINER_NEEDS_SECOND), (out), (size)))
+#define x4_container_read_needs_second_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CONTAINER_NEEDS_SECOND, (out), (size))
+#define x4_container_read_dock_doors_ready(handle, out, size) ((void)sizeof(x4_container_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CONTAINER_DOCK_DOORS_READY), (out), (size)))
+#define x4_container_read_dock_doors_ready_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CONTAINER_DOCK_DOORS_READY, (out), (size))
+#define x4_container_read_dock_doors(handle, out, size) ((void)sizeof(x4_container_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CONTAINER_DOCK_DOORS), (out), (size)))
+#define x4_container_read_dock_doors_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CONTAINER_DOCK_DOORS, (out), (size))
+#define x4_container_read_last_update_time(handle, out, size) ((void)sizeof(x4_container_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CONTAINER_LAST_UPDATE_TIME), (out), (size)))
+#define x4_container_read_last_update_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CONTAINER_LAST_UPDATE_TIME, (out), (size))
+#define x4_container_read_next_economy_run(handle, out, size) ((void)sizeof(x4_container_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CONTAINER_NEXT_ECONOMY_RUN), (out), (size)))
+#define x4_container_read_next_economy_run_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CONTAINER_NEXT_ECONOMY_RUN, (out), (size))
+#define x4_container_read_last_economy_run(handle, out, size) ((void)sizeof(x4_container_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CONTAINER_LAST_ECONOMY_RUN), (out), (size)))
+#define x4_container_read_last_economy_run_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CONTAINER_LAST_ECONOMY_RUN, (out), (size))
+#define x4_container_read_builds_updated_time(handle, out, size) ((void)sizeof(x4_container_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CONTAINER_BUILDS_UPDATED_TIME), (out), (size)))
+#define x4_container_read_builds_updated_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CONTAINER_BUILDS_UPDATED_TIME, (out), (size))
+
+/* ---- weapon: sites, tables and accessors ---- */
+
+/* unverified: rsqrtss->sqrtss + rcpss chain end in U::Weapon::Fire +0x3a6 */
+#define X4_RVA_WEAPON_EXACT_RECIPROCAL_WINDOW_8180C6_SITE 0x8180c6u
+static const x4_site x4_site_weapon_exact_reciprocal_window_8180c6_site = {0x8180c6u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: Weapon::vfunc1041 0x81bb50: its call of the floating-view test 0x9fbf50, re-pointed */
+#define X4_RVA_WEAPON_MANUAL_CONTROL_FLOATING_CALL 0x81bba3u
+static const x4_site x4_site_weapon_manual_control_floating_call = {0x81bba3u, 0u, NULL, &x4_fn_weapon_aim_indicator_wanted, 0x9fbf50u, X4_SITE_CALL, 0x00};
+/* unverified: the aim dot's draw 0x81bbc0: its call of the dot's place 0x81d700 (rel32 CAS) */
+#define X4_RVA_WEAPON_AIM_DOT_DRAW_PLACE_CALL 0x81bc2eu
+static const x4_site x4_site_weapon_aim_dot_draw_place_call = {0x81bc2eu, 0u, NULL, &x4_fn_weapon_aim_dot_draw, 0x81d700u, X4_SITE_CALL, 0x00};
+#define X4_RVA_WEAPON_VTABLE_MOVE_SLOT 0x2b69788u /* unverified: U::Weapon vtable slot 674 entry (Move) */
+static const x4_site x4_site_weapon_vtable_move_slot = {0x2b69788u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+#define X4_RVA_WEAPON_VTABLE_MAKE_SHOT_SLOT 0x2b6a1a8u /* unverified: U::Weapon vtable slot 998 entry */
+static const x4_site x4_site_weapon_vtable_make_shot_slot = {0x2b6a1a8u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+static inline x4_weapon x4_weapon_none(void) {
+    x4_weapon none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_weapon x4_weapon_from_raw(uintptr_t raw) {
+    x4_weapon handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_weapon x4_weapon_from_pointer(const void *pointer) {
+    x4_weapon handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_weapon_pointer(x4_weapon weapon) {
+    return (void *)weapon.raw;
+}
+static inline int x4_weapon_is_handle(x4_weapon handle) {
+    return handle.raw != 0;
+}
+#define x4_weapon_read_flags(handle, out, size) ((void)sizeof(x4_weapon_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_WEAPON_FLAGS), (out), (size)))
+#define x4_weapon_read_flags_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_WEAPON_FLAGS, (out), (size))
+#define x4_weapon_read_is_firing(handle, out, size) ((void)sizeof(x4_weapon_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_WEAPON_IS_FIRING), (out), (size)))
+#define x4_weapon_read_is_firing_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_WEAPON_IS_FIRING, (out), (size))
+#define x4_weapon_read_last_shot_time(handle, out, size) ((void)sizeof(x4_weapon_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_WEAPON_LAST_SHOT_TIME), (out), (size)))
+#define x4_weapon_read_last_shot_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_WEAPON_LAST_SHOT_TIME, (out), (size))
+#define x4_weapon_read_shoot_controller(handle, out, size) ((void)sizeof(x4_weapon_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_WEAPON_SHOOT_CONTROLLER), (out), (size)))
+#define x4_weapon_read_shoot_controller_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_WEAPON_SHOOT_CONTROLLER, (out), (size))
+#define x4_weapon_read_magazine(handle, out, size) ((void)sizeof(x4_weapon_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_WEAPON_MAGAZINE), (out), (size)))
+#define x4_weapon_read_magazine_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_WEAPON_MAGAZINE, (out), (size))
+#define x4_weapon_read_next_mode_update(handle, out, size) ((void)sizeof(x4_weapon_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_WEAPON_NEXT_MODE_UPDATE), (out), (size)))
+#define x4_weapon_read_next_mode_update_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_WEAPON_NEXT_MODE_UPDATE, (out), (size))
+
+/* ---- zone: sites, tables and accessors ---- */
+
+/* audited: name audit (blind slots S-44): the call of 0x83e960 (a pass over pending physics bodies, among other work) inside the static teardown 0x841b70 */
+#define X4_RVA_ZONE_STATIC_TEARDOWN_CALL_PENDING_BODY_PASS 0x842030u
+static const x4_site x4_site_zone_static_teardown_call_pending_body_pass = {0x842030u, 0u, NULL, NULL, 0x83e960u, X4_SITE_CALL, 0x00};
+/* unverified: U::Zone::Move: call [TryEnterCriticalSection] (g_MassTrafficLock) */
+#define X4_RVA_ZONE_MOVE_TRAFFIC_TRY_ENTER_CALL 0x834c6eu
+static const x4_site x4_site_zone_move_traffic_try_enter_call = {0x834c6eu, 0u, NULL, &x4_fn_zone_move, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: call 44: e8 call of x4_mass_traffic_zone_update_a (0x82d680), group traffic_rows */
+#define X4_RVA_ZONE_MOVE_TRAFFIC_UPDATE_A_SITE 0x834c95u
+static const x4_site x4_site_zone_move_traffic_update_a_site = {0x834c95u, 0u, NULL, &x4_fn_zone_move, 0x82d680u, X4_SITE_CALL, 0x00};
+/* unverified: call 45: e8 call of x4_mass_traffic_zone_update_b (0x831390), group traffic_rows (stub moves 0x4c,0x89,0xf2 first) */
+#define X4_RVA_ZONE_MOVE_TRAFFIC_UPDATE_B_SITE 0x834ca9u
+static const x4_site x4_site_zone_move_traffic_update_b_site = {0x834ca9u, 0u, NULL, &x4_fn_zone_move, 0x831390u, X4_SITE_CALL, 0x00};
+/* unverified: rsqrtss->sqrtss + rcpss chain end in Zone::GetSafePos +0x2b5 */
+#define X4_RVA_ZONE_EXACT_RECIPROCAL_WINDOW_835E35_SITE 0x835e35u
+static const x4_site x4_site_zone_exact_reciprocal_window_835e35_site = {0x835e35u, 0u, NULL, &x4_fn_zone_get_safe_pos, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: rsqrtss->sqrtss + rcpss chain end in Zone::GetSafePos +0xeda */
+#define X4_RVA_ZONE_EXACT_RECIPROCAL_WINDOW_836A5A_SITE 0x836a5au
+static const x4_site x4_site_zone_exact_reciprocal_window_836a5a_site = {0x836a5au, 0u, NULL, &x4_fn_zone_get_safe_pos, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: rsqrtss->sqrtss + rcpss chain end in U::Zone::vfunc940 +0x37 */
+#define X4_RVA_ZONE_EXACT_RECIPROCAL_WINDOW_83CD07_SITE 0x83cd07u
+static const x4_site x4_site_zone_exact_reciprocal_window_83cd07_site = {0x83cd07u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: first half's call [rip+disp32] TryEnterCriticalSection (lock MT_LOCK 0x3949b28); 5 of 6 bytes swapped */
+#define X4_RVA_ZONE_PENDING_PHYSICS_PASS_TRY_LOCK_FIRST 0x83e97bu
+static const x4_site x4_site_zone_pending_physics_pass_try_lock_first = {0x83e97bu, 0u, NULL, &x4_fn_zone_pending_physics_pass, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: second half's call [rip+disp32] TryEnterCriticalSection (lock BORDER_LOCK 0x3949b98) */
+#define X4_RVA_ZONE_PENDING_PHYSICS_PASS_TRY_LOCK_SECOND 0x83ec3au
+static const x4_site x4_site_zone_pending_physics_pass_try_lock_second = {0x83ec3au, 0u, NULL, &x4_fn_zone_pending_physics_pass, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: the walk's call that drops an object's current bodies */
+#define X4_RVA_ZONE_PENDING_PHYSICS_PASS_DROP_CALL 0x83ed63u
+static const x4_site x4_site_zone_pending_physics_pass_drop_call = {0x83ed63u, 0u, NULL, &x4_fn_zone_pending_physics_pass, 0x841110u, X4_SITE_CALL, 0x00};
+/* unverified: the walk's call that creates an object's bodies */
+#define X4_RVA_ZONE_PENDING_PHYSICS_PASS_CREATE_CALL 0x83ed85u
+static const x4_site x4_site_zone_pending_physics_pass_create_call = {0x83ed85u, 0u, NULL, &x4_fn_zone_pending_physics_pass, 0x840fd0u, X4_SITE_CALL, 0x00};
+/* checked: mov r64,[rip+d32] load of the cutscene manager 0x3d19900 (read as the second stand-in manager) (group scenes) */
+#define X4_RVA_ZONE_GET_PHYSICS_SCENE_CUTSCENE_LOAD_SITE 0x83ff38u
+static const x4_site x4_site_zone_get_physics_scene_cutscene_load_site = {0x83ff38u, 0u, NULL, &x4_fn_zone_get_physics_scene, 0x3d19900u, X4_SITE_LOAD, 0x0d};
+/* unverified: call 6: e8 call of x4_camera_get_sector (0x9fca10), group scenes */
+#define X4_RVA_ZONE_GET_PHYSICS_SCENE_CAMERA_SECTOR_SITE 0x83ff84u
+static const x4_site x4_site_zone_get_physics_scene_camera_sector_site = {0x83ff84u, 0u, NULL, &x4_fn_zone_get_physics_scene, 0x9fca10u, X4_SITE_CALL, 0x00};
+/* unverified: call 34: e8 call of x4_camera_get_offset (0x97a300), group probe */
+#define X4_RVA_ZONE_LINE_OF_SIGHT_CAMERA_OFFSET_SITE 0x8408a0u
+static const x4_site x4_site_zone_line_of_sight_camera_offset_site = {0x8408a0u, 0u, NULL, NULL, 0x97a300u, X4_SITE_CALL, 0x00};
+/* unverified: rsqrtss->sqrtss + rcpss chain end in Zone::vfunc693 +0x731 */
+#define X4_RVA_ZONE_EXACT_RECIPROCAL_WINDOW_8430D1_SITE 0x8430d1u
+static const x4_site x4_site_zone_exact_reciprocal_window_8430d1_site = {0x8430d1u, 0u, NULL, &x4_fn_zone_draw, 0x0u, X4_SITE_OTHER, 0x00};
+/* checked: call 55: e8 call of x4_component_transform_relative_to (0x3db8a0), group traffic_rows */
+#define X4_RVA_ZONE_UPDATE_TEMP_COMPONENTS_TRANSFORM_SITE 0x8be72au
+static const x4_site x4_site_zone_update_temp_components_transform_site = {0x8be72au, 0u, NULL, &x4_fn_zone_update_temp_components, 0x3db8a0u, X4_SITE_CALL, 0x00};
+/* unverified: mov r64,[rip+d32] load of g_Universe 0x3d198f8 (group traffic) */
+#define X4_RVA_ZONE_UPDATE_TEMP_COMPONENTS_UNIVERSE_LOAD_SITE 0x8be7aeu
+static const x4_site x4_site_zone_update_temp_components_universe_load_site = {0x8be7aeu, 0u, NULL, &x4_fn_zone_update_temp_components, 0x3d198f8u, X4_SITE_LOAD, 0x05};
+/* unverified: mov r64,[rip+d32] load of g_Universe 0x3d198f8 (group traffic) */
+#define X4_RVA_ZONE_UPDATE_TEMP_COMPONENTS_UNIVERSE_LOAD2_SITE 0x8be7dfu
+static const x4_site x4_site_zone_update_temp_components_universe_load2_site = {0x8be7dfu, 0u, NULL, &x4_fn_zone_update_temp_components, 0x3d198f8u, X4_SITE_LOAD, 0x05};
+/* checked: mov r64,[rip+d32] load of the cutscene manager 0x3d19900 (group traffic) */
+#define X4_RVA_ZONE_UPDATE_TEMP_COMPONENTS_CUTSCENE_LOAD_SITE 0x8be85bu
+static const x4_site x4_site_zone_update_temp_components_cutscene_load_site = {0x8be85bu, 0u, NULL, &x4_fn_zone_update_temp_components, 0x3d19900u, X4_SITE_LOAD, 0x15};
+#define X4_RVA_ZONE_VTABLE_CREATE_BULLET_SLOT 0x2b67d90u /* unverified: U::Zone vtable slot 930 entry */
+static const x4_site x4_site_zone_vtable_create_bullet_slot = {0x2b67d90u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: U::Zone vtable entry of slot 943, swapped by a data compare-and-swap (VSC_ZONE_SLOT) */
+#define X4_RVA_ZONE_GET_PHYSICS_SCENE_SLOT_SITE 0x2b67df8u
+static const x4_site x4_site_zone_get_physics_scene_slot_site = {0x2b67df8u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+static inline x4_zone x4_zone_none(void) {
+    x4_zone none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_zone x4_zone_from_raw(uintptr_t raw) {
+    x4_zone handle = {raw};
+    return handle;
+}
+static inline x4_component x4_zone_as_component(x4_zone zone) {
+    x4_component handle = {zone.raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_zone x4_zone_from_pointer(const void *pointer) {
+    x4_zone handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_zone_pointer(x4_zone zone) {
+    return (void *)zone.raw;
+}
+static inline int x4_zone_is_handle(x4_zone handle) {
+    return handle.raw != 0;
+}
+#define x4_zone_read_reservations(handle, out, size) ((void)sizeof(x4_zone_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ZONE_RESERVATIONS), (out), (size)))
+#define x4_zone_read_reservations_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ZONE_RESERVATIONS, (out), (size))
+#define x4_zone_read_reservations_leftmost(handle, out, size) ((void)sizeof(x4_zone_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ZONE_RESERVATIONS_LEFTMOST), (out), (size)))
+#define x4_zone_read_reservations_leftmost_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ZONE_RESERVATIONS_LEFTMOST, (out), (size))
+#define x4_zone_read_reservations_count(handle, out, size) ((void)sizeof(x4_zone_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ZONE_RESERVATIONS_COUNT), (out), (size)))
+#define x4_zone_read_reservations_count_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ZONE_RESERVATIONS_COUNT, (out), (size))
+
 /* ---- equipment_candidate: sites, tables and accessors ---- */
 
 static inline x4_equipment_candidate x4_equipment_candidate_none(void) {
@@ -20252,98 +20532,6 @@ static inline void *x4_cluster_pointer(x4_cluster cluster) {
 static inline int x4_cluster_is_handle(x4_cluster handle) {
     return handle.raw != 0;
 }
-
-/* ---- zone: sites, tables and accessors ---- */
-
-/* unverified: U::Zone::Move: call [TryEnterCriticalSection] (g_MassTrafficLock) */
-#define X4_RVA_ZONE_MOVE_TRAFFIC_TRY_ENTER_CALL 0x834c6eu
-static const x4_site x4_site_zone_move_traffic_try_enter_call = {0x834c6eu, 0u, NULL, &x4_fn_zone_move, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: call 44: e8 call of x4_mass_traffic_zone_update_a (0x82d680), group traffic_rows */
-#define X4_RVA_ZONE_MOVE_TRAFFIC_UPDATE_A_SITE 0x834c95u
-static const x4_site x4_site_zone_move_traffic_update_a_site = {0x834c95u, 0u, NULL, &x4_fn_zone_move, 0x82d680u, X4_SITE_CALL, 0x00};
-/* unverified: call 45: e8 call of x4_mass_traffic_zone_update_b (0x831390), group traffic_rows (stub moves 0x4c,0x89,0xf2 first) */
-#define X4_RVA_ZONE_MOVE_TRAFFIC_UPDATE_B_SITE 0x834ca9u
-static const x4_site x4_site_zone_move_traffic_update_b_site = {0x834ca9u, 0u, NULL, &x4_fn_zone_move, 0x831390u, X4_SITE_CALL, 0x00};
-/* unverified: rsqrtss->sqrtss + rcpss chain end in Zone::GetSafePos +0x2b5 */
-#define X4_RVA_ZONE_EXACT_RECIPROCAL_WINDOW_835E35_SITE 0x835e35u
-static const x4_site x4_site_zone_exact_reciprocal_window_835e35_site = {0x835e35u, 0u, NULL, &x4_fn_zone_get_safe_pos, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: rsqrtss->sqrtss + rcpss chain end in Zone::GetSafePos +0xeda */
-#define X4_RVA_ZONE_EXACT_RECIPROCAL_WINDOW_836A5A_SITE 0x836a5au
-static const x4_site x4_site_zone_exact_reciprocal_window_836a5a_site = {0x836a5au, 0u, NULL, &x4_fn_zone_get_safe_pos, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: rsqrtss->sqrtss + rcpss chain end in U::Zone::vfunc940 +0x37 */
-#define X4_RVA_ZONE_EXACT_RECIPROCAL_WINDOW_83CD07_SITE 0x83cd07u
-static const x4_site x4_site_zone_exact_reciprocal_window_83cd07_site = {0x83cd07u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: first half's call [rip+disp32] TryEnterCriticalSection (lock MT_LOCK 0x3949b28); 5 of 6 bytes swapped */
-#define X4_RVA_ZONE_PENDING_PHYSICS_PASS_TRY_LOCK_FIRST 0x83e97bu
-static const x4_site x4_site_zone_pending_physics_pass_try_lock_first = {0x83e97bu, 0u, NULL, &x4_fn_zone_pending_physics_pass, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: second half's call [rip+disp32] TryEnterCriticalSection (lock BORDER_LOCK 0x3949b98) */
-#define X4_RVA_ZONE_PENDING_PHYSICS_PASS_TRY_LOCK_SECOND 0x83ec3au
-static const x4_site x4_site_zone_pending_physics_pass_try_lock_second = {0x83ec3au, 0u, NULL, &x4_fn_zone_pending_physics_pass, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: the walk's call that drops an object's current bodies */
-#define X4_RVA_ZONE_PENDING_PHYSICS_PASS_DROP_CALL 0x83ed63u
-static const x4_site x4_site_zone_pending_physics_pass_drop_call = {0x83ed63u, 0u, NULL, &x4_fn_zone_pending_physics_pass, 0x841110u, X4_SITE_CALL, 0x00};
-/* unverified: the walk's call that creates an object's bodies */
-#define X4_RVA_ZONE_PENDING_PHYSICS_PASS_CREATE_CALL 0x83ed85u
-static const x4_site x4_site_zone_pending_physics_pass_create_call = {0x83ed85u, 0u, NULL, &x4_fn_zone_pending_physics_pass, 0x840fd0u, X4_SITE_CALL, 0x00};
-/* checked: mov r64,[rip+d32] load of the cutscene manager 0x3d19900 (read as the second stand-in manager) (group scenes) */
-#define X4_RVA_ZONE_GET_PHYSICS_SCENE_CUTSCENE_LOAD_SITE 0x83ff38u
-static const x4_site x4_site_zone_get_physics_scene_cutscene_load_site = {0x83ff38u, 0u, NULL, &x4_fn_zone_get_physics_scene, 0x3d19900u, X4_SITE_LOAD, 0x0d};
-/* unverified: call 6: e8 call of x4_camera_get_sector (0x9fca10), group scenes */
-#define X4_RVA_ZONE_GET_PHYSICS_SCENE_CAMERA_SECTOR_SITE 0x83ff84u
-static const x4_site x4_site_zone_get_physics_scene_camera_sector_site = {0x83ff84u, 0u, NULL, &x4_fn_zone_get_physics_scene, 0x9fca10u, X4_SITE_CALL, 0x00};
-/* unverified: call 34: e8 call of x4_camera_get_offset (0x97a300), group probe */
-#define X4_RVA_ZONE_LINE_OF_SIGHT_CAMERA_OFFSET_SITE 0x8408a0u
-static const x4_site x4_site_zone_line_of_sight_camera_offset_site = {0x8408a0u, 0u, NULL, NULL, 0x97a300u, X4_SITE_CALL, 0x00};
-/* unverified: rsqrtss->sqrtss + rcpss chain end in Zone::vfunc693 +0x731 */
-#define X4_RVA_ZONE_EXACT_RECIPROCAL_WINDOW_8430D1_SITE 0x8430d1u
-static const x4_site x4_site_zone_exact_reciprocal_window_8430d1_site = {0x8430d1u, 0u, NULL, &x4_fn_zone_draw, 0x0u, X4_SITE_OTHER, 0x00};
-/* checked: call 55: e8 call of x4_component_transform_relative_to (0x3db8a0), group traffic_rows */
-#define X4_RVA_ZONE_UPDATE_TEMP_COMPONENTS_TRANSFORM_SITE 0x8be72au
-static const x4_site x4_site_zone_update_temp_components_transform_site = {0x8be72au, 0u, NULL, &x4_fn_zone_update_temp_components, 0x3db8a0u, X4_SITE_CALL, 0x00};
-/* unverified: mov r64,[rip+d32] load of g_Universe 0x3d198f8 (group traffic) */
-#define X4_RVA_ZONE_UPDATE_TEMP_COMPONENTS_UNIVERSE_LOAD_SITE 0x8be7aeu
-static const x4_site x4_site_zone_update_temp_components_universe_load_site = {0x8be7aeu, 0u, NULL, &x4_fn_zone_update_temp_components, 0x3d198f8u, X4_SITE_LOAD, 0x05};
-/* unverified: mov r64,[rip+d32] load of g_Universe 0x3d198f8 (group traffic) */
-#define X4_RVA_ZONE_UPDATE_TEMP_COMPONENTS_UNIVERSE_LOAD2_SITE 0x8be7dfu
-static const x4_site x4_site_zone_update_temp_components_universe_load2_site = {0x8be7dfu, 0u, NULL, &x4_fn_zone_update_temp_components, 0x3d198f8u, X4_SITE_LOAD, 0x05};
-/* checked: mov r64,[rip+d32] load of the cutscene manager 0x3d19900 (group traffic) */
-#define X4_RVA_ZONE_UPDATE_TEMP_COMPONENTS_CUTSCENE_LOAD_SITE 0x8be85bu
-static const x4_site x4_site_zone_update_temp_components_cutscene_load_site = {0x8be85bu, 0u, NULL, &x4_fn_zone_update_temp_components, 0x3d19900u, X4_SITE_LOAD, 0x15};
-#define X4_RVA_ZONE_VTABLE_CREATE_BULLET_SLOT 0x2b67d90u /* unverified: U::Zone vtable slot 930 entry */
-static const x4_site x4_site_zone_vtable_create_bullet_slot = {0x2b67d90u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: U::Zone vtable entry of slot 943, swapped by a data compare-and-swap (VSC_ZONE_SLOT) */
-#define X4_RVA_ZONE_GET_PHYSICS_SCENE_SLOT_SITE 0x2b67df8u
-static const x4_site x4_site_zone_get_physics_scene_slot_site = {0x2b67df8u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-static inline x4_zone x4_zone_none(void) {
-    x4_zone none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_zone x4_zone_from_raw(uintptr_t raw) {
-    x4_zone handle = {raw};
-    return handle;
-}
-static inline x4_component x4_zone_as_component(x4_zone zone) {
-    x4_component handle = {zone.raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_zone x4_zone_from_pointer(const void *pointer) {
-    x4_zone handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_zone_pointer(x4_zone zone) {
-    return (void *)zone.raw;
-}
-static inline int x4_zone_is_handle(x4_zone handle) {
-    return handle.raw != 0;
-}
-#define x4_zone_read_reservations(handle, out, size) ((void)sizeof(x4_zone_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ZONE_RESERVATIONS), (out), (size)))
-#define x4_zone_read_reservations_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ZONE_RESERVATIONS, (out), (size))
-#define x4_zone_read_reservations_leftmost(handle, out, size) ((void)sizeof(x4_zone_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ZONE_RESERVATIONS_LEFTMOST), (out), (size)))
-#define x4_zone_read_reservations_leftmost_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ZONE_RESERVATIONS_LEFTMOST, (out), (size))
-#define x4_zone_read_reservations_count(handle, out, size) ((void)sizeof(x4_zone_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ZONE_RESERVATIONS_COUNT), (out), (size)))
-#define x4_zone_read_reservations_count_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ZONE_RESERVATIONS_COUNT, (out), (size))
 
 /* ---- component_checker: sites, tables and accessors ---- */
 
@@ -20643,144 +20831,6 @@ static inline int x4_component_view_cache_is_handle(x4_component_view_cache hand
 #define x4_component_view_cache_read_children_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_COMPONENT_VIEW_CACHE_CHILDREN, (out), (size))
 #define x4_component_view_cache_read_pose_block(handle, out, size) ((void)sizeof(x4_component_view_cache_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_COMPONENT_VIEW_CACHE_POSE_BLOCK), (out), (size)))
 #define x4_component_view_cache_read_pose_block_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_COMPONENT_VIEW_CACHE_POSE_BLOCK, (out), (size))
-
-/* ---- container: sites, tables and accessors ---- */
-
-/* audited: CanPutShipIntoStorage (the interact menu): call of the rule */
-#define X4_RVA_CONTAINER_CAN_PUT_SHIP_INTO_STORAGE_CALL_MAY 0x1def5au
-static const x4_site x4_site_container_can_put_ship_into_storage_call_may = {0x1def5au, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-/* checked: call GetWantedSupplyOrders in GetNumSupplyOrderResources (+0xaf, the UI's): displacement swapped ('ui') */
-#define X4_RVA_CONTAINER_GET_NUM_SUPPLY_ORDER_RESOURCES_WANTED_SITE_1E836F 0x1e836fu
-static const x4_site x4_site_container_get_num_supply_order_resources_wanted_site_1e836f = {0x1e836fu, 0u, NULL, NULL, 0x429ad0u, X4_SITE_CALL, 0x00};
-/* unverified: call rel32 to 0x430cc0 inside Container::Import -> call our near stub (4 bytes rel32 by CAS) */
-#define X4_RVA_CONTAINER_IMPORT_SCHEDULE_ECONOMY_CALL_3F0D95 0x3f0d95u
-static const x4_site x4_site_container_import_schedule_economy_call_3f0d95 = {0x3f0d95u, 0u, NULL, &x4_fn_container_import, 0x430cc0u, X4_SITE_CALL, 0x00};
-/* unverified: 6 bytes ff 90 20 16 00 00 (call [rax+0x1620]) -> call our owner answer */
-#define X4_RVA_CONTAINER_OWNER_UPDATE_OWNER_CALL 0x3f646au
-static const x4_site x4_site_container_owner_update_owner_call = {0x3f646au, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-/* checked: 7 bytes 48 8b 15 <rel32 g_PlayerFaction> (mov rdx,[g]) -> call stub loading the destination cell; bytes differ per build */
-#define X4_RVA_CONTAINER_OWNER_UPDATE_DESTINATION 0x3f64a3u
-static const x4_site x4_site_container_owner_update_destination = {0x3f64a3u, 0u, NULL, NULL, 0x38f4bd0u, X4_SITE_LOAD, 0x15};
-/* unverified: the handler's call of 0x445bf0, re-pointed at the carry wrapper (near-page stub) */
-#define X4_RVA_CONTAINER_TRANSPORTER_CARRY_CALL 0x3f6822u
-static const x4_site x4_site_container_transporter_carry_call = {0x3f6822u, 0u, NULL, &x4_fn_container_handle_transporter_transition, 0x445bf0u, X4_SITE_CALL, 0x00};
-/* unverified: 6 bytes ff 92 20 16 00 00 (call [rdx+0x1620]) -> call our real-owner answer; crosses a 16-byte block: whole write before the first tick */
-#define X4_RVA_CONTAINER_SURPLUS_HANDOVER_OWNER_CALL 0x4123cfu
-static const x4_site x4_site_container_surplus_handover_owner_call = {0x4123cfu, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-/* checked: 7 bytes 48 8b 0d <rel32 g> (mov rcx,[g]) -> call stub loading the destination cell; bytes differ per build */
-#define X4_RVA_CONTAINER_SURPLUS_HANDOVER_DESTINATION 0x4123d5u
-static const x4_site x4_site_container_surplus_handover_destination = {0x4123d5u, 0u, NULL, NULL, 0x38f4bd0u, X4_SITE_LOAD, 0x0d};
-/* unverified: 6 bytes ff 90 20 16 00 00 -> call our owner answer */
-#define X4_RVA_CONTAINER_ACCOUNT_HANDOVER_OWNER_CALL 0x412464u
-static const x4_site x4_site_container_account_handover_owner_call = {0x412464u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: 8 bytes 48 0f 44 1d <rel32 g> (cmove rbx,[g]) -> call stub (jne; mov rbx,cell); bytes differ per build */
-#define X4_RVA_CONTAINER_ACCOUNT_HANDOVER_DESTINATION 0x412474u
-static const x4_site x4_site_container_account_handover_destination = {0x412474u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: the search for a pad, every bay of the container */
-#define X4_RVA_CONTAINER_FIND_PAD_ALL_BAYS_CALL_MAY 0x416407u
-static const x4_site x4_site_container_find_pad_all_bays_call_may = {0x416407u, 0u, NULL, NULL, 0x418250u, X4_SITE_CALL, 0x00};
-/* unverified: the search for a pad, the bays of one module */
-#define X4_RVA_CONTAINER_FIND_PAD_MODULE_BAYS_CALL_MAY 0x416674u
-static const x4_site x4_site_container_find_pad_module_bays_call_may = {0x416674u, 0u, NULL, NULL, 0x418250u, X4_SITE_CALL, 0x00};
-#define X4_RVA_CONTAINER_WAITED_PAD_CALL_MAY 0x418ca4u /* unverified: a pad that other ships wait for */
-static const x4_site x4_site_container_waited_pad_call_may = {0x418ca4u, 0u, NULL, NULL, 0x418250u, X4_SITE_CALL, 0x00};
-/* unverified: call rel32 to 0x4154f0 in Container::Move (second site 0x3f7c04 in vfunc701) */
-#define X4_RVA_CONTAINER_MOVE_DOCK_DOOR_CHECK_CALL_SITE 0x41a62eu
-static const x4_site x4_site_container_move_dock_door_check_call_site = {0x41a62eu, 0u, NULL, NULL, 0x4154f0u, X4_SITE_CALL, 0x00};
-/* audited: the random draw in the container's scheduling of its next build update */
-#define X4_RVA_CONTAINER_SCHEDULE_BUILD_UPDATE_DRAW_CALL 0x42892eu
-static const x4_site x4_site_container_schedule_build_update_draw_call = {0x42892eu, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-/* checked: call PostEvent (e8 rel32): its displacement is swapped for a stub's */
-#define X4_RVA_CONTAINER_POST_SUPPLY_ADDED_POST_SITE 0x428a41u
-static const x4_site x4_site_container_post_supply_added_post_site = {0x428a41u, 0u, NULL, &x4_fn_container_post_supply_added, 0x99a3f0u, X4_SITE_CALL, 0x00};
-/* checked: call PostEvent (e8 rel32): its displacement is swapped */
-#define X4_RVA_CONTAINER_POST_SUPPLY_ADDED_SECOND_POST_SITE 0x428c2au
-static const x4_site x4_site_container_post_supply_added_second_post_site = {0x428c2au, 0u, NULL, &x4_fn_container_post_supply_added_second, 0x99a3f0u, X4_SITE_CALL, 0x00};
-/* checked: call PostEvent (e8 rel32): its displacement is swapped */
-#define X4_RVA_CONTAINER_POST_SUPPLY_REMOVED_POST_SITE 0x428e1cu
-static const x4_site x4_site_container_post_supply_removed_post_site = {0x428e1cu, 0u, NULL, &x4_fn_container_post_supply_removed, 0x99a3f0u, X4_SITE_CALL, 0x00};
-/* checked: call PostEvent (e8 rel32): its displacement is swapped */
-#define X4_RVA_CONTAINER_POST_SUPPLY_REMOVED_SECOND_POST_SITE 0x428fdau
-static const x4_site x4_site_container_post_supply_removed_second_post_site = {0x428fdau, 0u, NULL, &x4_fn_container_post_supply_removed_second, 0x99a3f0u, X4_SITE_CALL, 0x00};
-/* unverified: call of the wares step; rel32 CAS to a jmp [rip] stub; 32 bytes around it fingerprinted */
-#define X4_RVA_CONTAINER_GET_WANTED_SUPPLY_ORDERS_WARE_LIST_CALL 0x429c64u
-static const x4_site x4_site_container_get_wanted_supply_orders_ware_list_call = {0x429c64u, 0u, NULL, &x4_fn_container_get_wanted_supply_orders, 0x316f60u, X4_SITE_CALL, 0x00};
-/* unverified: call of the ammo step; rel32 CAS to a jmp [rip] stub; 32 bytes around it fingerprinted */
-#define X4_RVA_CONTAINER_GET_WANTED_SUPPLY_ORDERS_AMMO_CALL 0x42a40eu
-static const x4_site x4_site_container_get_wanted_supply_orders_ammo_call = {0x42a40eu, 0u, NULL, &x4_fn_container_get_wanted_supply_orders, 0x505730u, X4_SITE_CALL, 0x00};
-/* unverified: call of the deployable step; rel32 CAS to a jmp [rip] stub; 32 bytes around it fingerprinted */
-#define X4_RVA_CONTAINER_GET_WANTED_SUPPLY_ORDERS_DEPLOYABLE_CALL 0x42a6eeu
-static const x4_site x4_site_container_get_wanted_supply_orders_deployable_call = {0x42a6eeu, 0u, NULL, &x4_fn_container_get_wanted_supply_orders, 0x5046b0u, X4_SITE_CALL, 0x00};
-/* unverified: call of the unit step; rel32 CAS to a jmp [rip] stub; 32 bytes around it fingerprinted */
-#define X4_RVA_CONTAINER_GET_WANTED_SUPPLY_ORDERS_UNIT_CALL 0x42a9a8u
-static const x4_site x4_site_container_get_wanted_supply_orders_unit_call = {0x42a9a8u, 0u, NULL, &x4_fn_container_get_wanted_supply_orders, 0x503c40u, X4_SITE_CALL, 0x00};
-/* checked: call in the list builder 0x42ae40 (+0x47) inside UpdateTradeOffers ('trade') */
-#define X4_RVA_CONTAINER_SUPPLY_ORDER_LIST_WANTED_SITE_42AE87 0x42ae87u
-static const x4_site x4_site_container_supply_order_list_wanted_site_42ae87 = {0x42ae87u, 0u, NULL, NULL, 0x429ad0u, X4_SITE_CALL, 0x00};
-/* checked: first call in the supply listener 0x42b900 (+0x8a) ('listener') */
-#define X4_RVA_CONTAINER_ON_SUPPLY_WARES_ADDED_WANTED_SITE_42B98A 0x42b98au
-static const x4_site x4_site_container_on_supply_wares_added_wanted_site_42b98a = {0x42b98au, 0u, NULL, &x4_fn_container_on_supply_wares_added, 0x429ad0u, X4_SITE_CALL, 0x00};
-/* checked: second call in the supply listener (+0x49a) ('listener2') */
-#define X4_RVA_CONTAINER_ON_SUPPLY_WARES_ADDED_WANTED_SECOND_SITE_42BD9A 0x42bd9au
-static const x4_site x4_site_container_on_supply_wares_added_wanted_second_site_42bd9a = {0x42bd9au, 0u, NULL, &x4_fn_container_on_supply_wares_added, 0x429ad0u, X4_SITE_CALL, 0x00};
-/* unverified: call the stop in a container's routine 0x4426b0 */
-#define X4_RVA_CONTAINER_STOP_TRAVEL_CALL 0x442b8eu
-static const x4_site x4_site_container_stop_travel_call = {0x442b8eu, 0u, NULL, NULL, 0x6d9190u, X4_SITE_CALL, 0x00};
-/* unverified: nav octree lookup second set call cache get: slot 892 of Container; Shows the call. */
-#define X4_RVA_CONTAINER_NAV_OCTREE_LOOKUP_SECOND_SET_CALL_CACHE_GET 0x446a8bu
-static const x4_site x4_site_container_nav_octree_lookup_second_set_call_cache_get = {0x446a8bu, 0u, NULL, &x4_fn_container_nav_octree_lookup_second_set, 0x1092300u, X4_SITE_CALL, 0x00};
-static inline x4_container x4_container_none(void) {
-    x4_container none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_container x4_container_from_raw(uintptr_t raw) {
-    x4_container handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_container x4_container_from_pointer(const void *pointer) {
-    x4_container handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_container_pointer(x4_container container) {
-    return (void *)container.raw;
-}
-static inline int x4_container_is_handle(x4_container handle) {
-    return handle.raw != 0;
-}
-#define x4_container_read_room(handle, out, size) ((void)sizeof(x4_container_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CONTAINER_ROOM), (out), (size)))
-#define x4_container_read_room_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CONTAINER_ROOM, (out), (size))
-#define x4_container_read_shield_groups(handle, out, size) ((void)sizeof(x4_container_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CONTAINER_SHIELD_GROUPS), (out), (size)))
-#define x4_container_read_shield_groups_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CONTAINER_SHIELD_GROUPS, (out), (size))
-#define x4_container_read_account(handle, out, size) ((void)sizeof(x4_container_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CONTAINER_ACCOUNT), (out), (size)))
-#define x4_container_read_account_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CONTAINER_ACCOUNT, (out), (size))
-#define x4_container_read_owns_account(handle, out, size) ((void)sizeof(x4_container_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CONTAINER_OWNS_ACCOUNT), (out), (size)))
-#define x4_container_read_owns_account_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CONTAINER_OWNS_ACCOUNT, (out), (size))
-#define x4_container_read_override_prices(handle, out, size) ((void)sizeof(x4_container_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CONTAINER_OVERRIDE_PRICES), (out), (size)))
-#define x4_container_read_override_prices_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CONTAINER_OVERRIDE_PRICES, (out), (size))
-#define x4_container_read_reference_prices(handle, out, size) ((void)sizeof(x4_container_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CONTAINER_REFERENCE_PRICES), (out), (size)))
-#define x4_container_read_reference_prices_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CONTAINER_REFERENCE_PRICES, (out), (size))
-#define x4_container_read_next_trade_update(handle, out, size) ((void)sizeof(x4_container_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CONTAINER_NEXT_TRADE_UPDATE), (out), (size)))
-#define x4_container_read_next_trade_update_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CONTAINER_NEXT_TRADE_UPDATE, (out), (size))
-#define x4_container_read_needs_current(handle, out, size) ((void)sizeof(x4_container_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CONTAINER_NEEDS_CURRENT), (out), (size)))
-#define x4_container_read_needs_current_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CONTAINER_NEEDS_CURRENT, (out), (size))
-#define x4_container_read_needs(handle, out, size) ((void)sizeof(x4_container_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CONTAINER_NEEDS), (out), (size)))
-#define x4_container_read_needs_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CONTAINER_NEEDS, (out), (size))
-#define x4_container_read_needs_second(handle, out, size) ((void)sizeof(x4_container_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CONTAINER_NEEDS_SECOND), (out), (size)))
-#define x4_container_read_needs_second_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CONTAINER_NEEDS_SECOND, (out), (size))
-#define x4_container_read_dock_doors_ready(handle, out, size) ((void)sizeof(x4_container_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CONTAINER_DOCK_DOORS_READY), (out), (size)))
-#define x4_container_read_dock_doors_ready_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CONTAINER_DOCK_DOORS_READY, (out), (size))
-#define x4_container_read_dock_doors(handle, out, size) ((void)sizeof(x4_container_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CONTAINER_DOCK_DOORS), (out), (size)))
-#define x4_container_read_dock_doors_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CONTAINER_DOCK_DOORS, (out), (size))
-#define x4_container_read_last_update_time(handle, out, size) ((void)sizeof(x4_container_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CONTAINER_LAST_UPDATE_TIME), (out), (size)))
-#define x4_container_read_last_update_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CONTAINER_LAST_UPDATE_TIME, (out), (size))
-#define x4_container_read_next_economy_run(handle, out, size) ((void)sizeof(x4_container_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CONTAINER_NEXT_ECONOMY_RUN), (out), (size)))
-#define x4_container_read_next_economy_run_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CONTAINER_NEXT_ECONOMY_RUN, (out), (size))
-#define x4_container_read_last_economy_run(handle, out, size) ((void)sizeof(x4_container_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CONTAINER_LAST_ECONOMY_RUN), (out), (size)))
-#define x4_container_read_last_economy_run_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CONTAINER_LAST_ECONOMY_RUN, (out), (size))
-#define x4_container_read_builds_updated_time(handle, out, size) ((void)sizeof(x4_container_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CONTAINER_BUILDS_UPDATED_TIME), (out), (size)))
-#define x4_container_read_builds_updated_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CONTAINER_BUILDS_UPDATED_TIME, (out), (size))
 
 /* ---- controllable_defaults: sites, tables and accessors ---- */
 
@@ -42517,7 +42567,7 @@ static inline int x4_missile_is_handle(x4_missile handle) {
 
 /* unverified: MissileLauncher::vfunc1041 0x6093e0: its call of 0x9fbf50, re-pointed */
 #define X4_RVA_MISSILE_LAUNCHER_MANUAL_CONTROL_FLOATING_CALL 0x609440u
-static const x4_site x4_site_missile_launcher_manual_control_floating_call = {0x609440u, 0u, NULL, &x4_fn_missile_launcher_aim_dot_wanted, 0x9fbf50u, X4_SITE_CALL, 0x00};
+static const x4_site x4_site_missile_launcher_manual_control_floating_call = {0x609440u, 0u, NULL, &x4_fn_missile_launcher_aim_indicator_wanted, 0x9fbf50u, X4_SITE_CALL, 0x00};
 /* unverified: U::MissileLauncher vtable slot 674 entry (Move) */
 #define X4_RVA_MISSILE_LAUNCHER_VTABLE_MOVE_SLOT 0x2b03e98u
 static const x4_site x4_site_missile_launcher_vtable_move_slot = {0x2b03e98u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
@@ -42938,54 +42988,6 @@ static inline void *x4_turret_manager_pointer(x4_turret_manager turret_manager) 
 static inline int x4_turret_manager_is_handle(x4_turret_manager handle) {
     return handle.raw != 0;
 }
-
-/* ---- weapon: sites, tables and accessors ---- */
-
-/* unverified: rsqrtss->sqrtss + rcpss chain end in U::Weapon::Fire +0x3a6 */
-#define X4_RVA_WEAPON_EXACT_RECIPROCAL_WINDOW_8180C6_SITE 0x8180c6u
-static const x4_site x4_site_weapon_exact_reciprocal_window_8180c6_site = {0x8180c6u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: Weapon::vfunc1041 0x81bb50: its call of the floating-view test 0x9fbf50, re-pointed */
-#define X4_RVA_WEAPON_MANUAL_CONTROL_FLOATING_CALL 0x81bba3u
-static const x4_site x4_site_weapon_manual_control_floating_call = {0x81bba3u, 0u, NULL, &x4_fn_weapon_aim_dot_wanted, 0x9fbf50u, X4_SITE_CALL, 0x00};
-/* unverified: the aim dot's draw 0x81bbc0: its call of the dot's place 0x81d700 (rel32 CAS) */
-#define X4_RVA_WEAPON_AIM_DOT_DRAW_PLACE_CALL 0x81bc2eu
-static const x4_site x4_site_weapon_aim_dot_draw_place_call = {0x81bc2eu, 0u, NULL, &x4_fn_weapon_aim_dot_draw, 0x81d700u, X4_SITE_CALL, 0x00};
-#define X4_RVA_WEAPON_VTABLE_MOVE_SLOT 0x2b69788u /* unverified: U::Weapon vtable slot 674 entry (Move) */
-static const x4_site x4_site_weapon_vtable_move_slot = {0x2b69788u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-#define X4_RVA_WEAPON_VTABLE_MAKE_SHOT_SLOT 0x2b6a1a8u /* unverified: U::Weapon vtable slot 998 entry */
-static const x4_site x4_site_weapon_vtable_make_shot_slot = {0x2b6a1a8u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-static inline x4_weapon x4_weapon_none(void) {
-    x4_weapon none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_weapon x4_weapon_from_raw(uintptr_t raw) {
-    x4_weapon handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_weapon x4_weapon_from_pointer(const void *pointer) {
-    x4_weapon handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_weapon_pointer(x4_weapon weapon) {
-    return (void *)weapon.raw;
-}
-static inline int x4_weapon_is_handle(x4_weapon handle) {
-    return handle.raw != 0;
-}
-#define x4_weapon_read_flags(handle, out, size) ((void)sizeof(x4_weapon_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_WEAPON_FLAGS), (out), (size)))
-#define x4_weapon_read_flags_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_WEAPON_FLAGS, (out), (size))
-#define x4_weapon_read_is_firing(handle, out, size) ((void)sizeof(x4_weapon_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_WEAPON_IS_FIRING), (out), (size)))
-#define x4_weapon_read_is_firing_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_WEAPON_IS_FIRING, (out), (size))
-#define x4_weapon_read_last_shot_time(handle, out, size) ((void)sizeof(x4_weapon_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_WEAPON_LAST_SHOT_TIME), (out), (size)))
-#define x4_weapon_read_last_shot_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_WEAPON_LAST_SHOT_TIME, (out), (size))
-#define x4_weapon_read_shoot_controller(handle, out, size) ((void)sizeof(x4_weapon_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_WEAPON_SHOOT_CONTROLLER), (out), (size)))
-#define x4_weapon_read_shoot_controller_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_WEAPON_SHOOT_CONTROLLER, (out), (size))
-#define x4_weapon_read_magazine(handle, out, size) ((void)sizeof(x4_weapon_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_WEAPON_MAGAZINE), (out), (size)))
-#define x4_weapon_read_magazine_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_WEAPON_MAGAZINE, (out), (size))
-#define x4_weapon_read_next_mode_update(handle, out, size) ((void)sizeof(x4_weapon_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_WEAPON_NEXT_MODE_UPDATE), (out), (size)))
-#define x4_weapon_read_next_mode_update_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_WEAPON_NEXT_MODE_UPDATE, (out), (size))
 
 /* ---- animation: sites, tables and accessors ---- */
 
@@ -48859,7 +48861,7 @@ static const x4_site x4_site_highway_ship_entered_call_get_player_ship = {0x5ff9
 static const x4_site x4_site_highway_ship_left_call_get_player_ship = {0x5ffa49u, 0u, NULL, &x4_fn_highway_ship_left_remove_from_scene, 0x9f7780u, X4_SITE_CALL, 0x00};
 /* checked: attention change call get player ship: slot 701 of Highway; Shows the call. */
 #define X4_RVA_HIGHWAY_ATTENTION_CHANGE_CALL_GET_PLAYER_SHIP 0x5ffc70u
-static const x4_site x4_site_highway_attention_change_call_get_player_ship = {0x5ffc70u, 0u, NULL, &x4_fn_highway_attention_change_create_or_drop_scene, 0x9f7780u, X4_SITE_CALL, 0x00};
+static const x4_site x4_site_highway_attention_change_call_get_player_ship = {0x5ffc70u, 0u, NULL, &x4_fn_highway_attention_change_tube_setup_and_scene, 0x9f7780u, X4_SITE_CALL, 0x00};
 /* unverified: U::Highway vtable 0x2b091e0 +0x1520 entry, swapped for st_hw_transform */
 #define X4_RVA_HIGHWAY_VTABLE_POINT_MAP_ENTRY 0x2b0a700u
 static const x4_site x4_site_highway_vtable_point_map_entry = {0x2b0a700u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
@@ -49117,9 +49119,9 @@ static inline int x4_highway_scene_is_handle(x4_highway_scene handle) {
 /* unverified: pose at time call camera anchor ship: slot 6 of HighwaySceneController; Shows the call. */
 #define X4_RVA_HIGHWAY_SCENE_CONTROLLER_POSE_AT_TIME_CALL_CAMERA_ANCHOR_SHIP 0xda0a6du
 static const x4_site x4_site_highway_scene_controller_pose_at_time_call_camera_anchor_ship = {0xda0a6du, 0u, NULL, NULL, 0x9f9da0u, X4_SITE_CALL, 0x00};
-/* unverified: pose relative call camera anchor ship: slot 7 of HighwaySceneController; Shows the call. */
-#define X4_RVA_HIGHWAY_SCENE_CONTROLLER_POSE_RELATIVE_CALL_CAMERA_ANCHOR_SHIP 0xda0cf6u
-static const x4_site x4_site_highway_scene_controller_pose_relative_call_camera_anchor_ship = {0xda0cf6u, 0u, NULL, NULL, 0x9f9da0u, X4_SITE_CALL, 0x00};
+/* audited: in HighwaySceneController slot 7 (velocity at time): the call of 0x9f9da0 (the camera anchor ship) */
+#define X4_RVA_HIGHWAY_SCENE_CONTROLLER_VELOCITY_AT_TIME_CALL_CAMERA_ANCHOR_SHIP 0xda0cf6u
+static const x4_site x4_site_highway_scene_controller_velocity_at_time_call_camera_anchor_ship = {0xda0cf6u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
 static inline x4_highway_scene_controller x4_highway_scene_controller_none(void) {
     x4_highway_scene_controller none = {0};
     return none;
@@ -49149,9 +49151,9 @@ static const x4_site x4_site_highway_ship_controller_ship_pose_at_time_call_came
 /* unverified: rsqrtss->sqrtss + rcpss chain end in U::HighwayShipController::vfunc6 +0x2c9 */
 #define X4_RVA_HIGHWAY_SHIP_CONTROLLER_EXACT_RECIPROCAL_WINDOW_DA1279_SITE 0xda1279u
 static const x4_site x4_site_highway_ship_controller_exact_reciprocal_window_da1279_site = {0xda1279u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: ship pose relative call camera anchor ship: slot 7 of HighwayShipController; Shows the call. */
-#define X4_RVA_HIGHWAY_SHIP_CONTROLLER_SHIP_POSE_RELATIVE_CALL_CAMERA_ANCHOR_SHIP 0xda161bu
-static const x4_site x4_site_highway_ship_controller_ship_pose_relative_call_camera_anchor_ship = {0xda161bu, 0u, NULL, NULL, 0x9f9da0u, X4_SITE_CALL, 0x00};
+/* audited: in HighwayShipController slot 7 (velocity at time): the call of 0x9f9da0 (the camera anchor ship) */
+#define X4_RVA_HIGHWAY_SHIP_CONTROLLER_SHIP_VELOCITY_AT_TIME_CALL_CAMERA_ANCHOR_SHIP 0xda161bu
+static const x4_site x4_site_highway_ship_controller_ship_velocity_at_time_call_camera_anchor_ship = {0xda161bu, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
 static inline x4_highway_ship_controller x4_highway_ship_controller_none(void) {
     x4_highway_ship_controller none = {0};
     return none;

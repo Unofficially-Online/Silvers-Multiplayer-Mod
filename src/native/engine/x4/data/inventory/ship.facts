@@ -52,8 +52,8 @@ field entry_vector_capacity  0x48  status=proposed  -- that vector's capacity; 4
 const entry_size  0x70  status=proposed  -- map entry, in blocks {count, next, entries}
 
 class dock_door_state_listener
-pin set_door_entry_state_by_flag  0x116ea70  len=0x14d  status=proposed  -- set door entry state by flag: slot 570 of DockDoorStateListener; Shows a state field write chosen by a flag. What states 1 and 3 mean is not shown.
-function set_door_entry_state_by_flag_116ea70  0x116ea70  pin=0  status=proposed  -- set door entry state by flag: slot 570 of DockDoorStateListener; Shows a state field write chosen by a flag. What states 1 and 3 mean is not shown.
+pin on_animation_started_mark_door_moving_whole  0x116ea70  len=0x14d  status=audited  -- the whole of 0x116ea70 over its .pdata chunks; slot 570 of DockDoorStateListener, called when a door animation starts (0x1169a90, call at 0x1169c50): sets the door entry +0x60 to 1 or 3 by the listener's direction (+0x28, set by Container::Move 0x41a430)
+function on_animation_started_mark_door_moving  0x116ea70  pin=0  status=audited  -- slot 570 of DockDoorStateListener, called when a door animation starts (0x1169a90, call at 0x1169c50): sets the door entry +0x60 to 1 or 3 by the listener's direction (+0x28, set by Container::Move 0x41a430)
 function finished  0x116eb10  pin=0  status=proposed  -- slot 569; entry swapped
 const started_size  0x14d  status=proposed  -- pinned length
 global vtable  0x2c7ca08  status=verified  -- vtable of U::Animation::DockDoorStateListener
@@ -222,7 +222,7 @@ function on_touch  0x7ce490  pin=0  status=proposed  -- U::Ship vtable slot 539 
 function dock  0x7ced40  pin=0  status=proposed  -- comment only here (code uses PVEHK_DOCKED): the dock a ship is connected to
 function cockpit  0x7cf7c0  pin=0  status=proposed  -- a ship's cockpit (ship +0x410; ship, out); pinned 0x75 bytes
 function dock_arrived  0x7d1c70  pin=0  status=proposed  -- the ship has arrived at its dock (ship); pinned 0x84
-function query_player_ship_flag  0x7d4d40  pin=0  status=proposed  -- query player ship flag: slot 836 of Ship; Shows a player-ship identity test combined with a bit test. Does not show what the bit means or why the shape filter asks it.
+function is_player_ship_and_controller_bit32_set  0x7d4d40  pin=0  status=proposed  -- slot 836 of Ship: true when the ship is the player's ship and bit 32 of the controller word (+0xe8 of the class-0x16 ancestor's +0x398) is set; what the bit means is not shown
 function action_container  0x7d84d0  pin=0  status=proposed  -- U::Ship's slot 615 (comment only)
 function sound_transmission_from  0x7dca80  pin=0  status=proposed  -- U::Ship vfunc 790 (sound transmission); pinned, 0x3b bytes
 function sound_transmission_to  0x7dcac0  pin=0  status=proposed  -- U::Ship vfunc 791 (sound transmission); pinned, 0x3b bytes
@@ -273,13 +273,13 @@ site stop_travel_post_stopped_call  0x6d9473  kind=call  target=0x99a3f0  status
 const undock_player_ship_raise_undock_chunk  0x72ffdc  status=proposed  -- UndockPlayerShip's core: lea 'playerUndock' ... call raise (pinned 0x33)
 const undock_player_ship_raise_site  0x73000a  status=proposed  -- (comment)
 const undock_player_ship_return_raise  0x73000f  status=proposed  -- return address of that raise call
-site on_state_change_call_container_may_take_ship_first  0x7cd805  kind=call  target=0x418250  status=proposed  -- on state change call container may take ship first: slot 9 of Ship; Callee role as for the walkable module site.
-site on_state_change_call_container_may_take_ship_second  0x7cd8c5  kind=call  target=0x418250  status=proposed  -- on state change call container may take ship second: slot 9 of Ship; As above.
-site stop_travel_mode_for_self_event_call_stop_travel_mode  0x7cdf9a  kind=call  target=0x6d9190  status=proposed  -- stop travel mode for self event call stop travel mode: slot 94 of Ship; Shows the call; callee role from its callers' strings.
+site on_killed_call_container_may_take_ship_for_kill_method_12  0x7cd805  status=audited  -- in Ship slot 9, the KilledEvent handler (KilledEvent::Dispatch 0x9a2a40 calls listener +0x48): the call of 0x418250 on the branch for kill method 12
+site on_killed_call_container_may_take_ship_for_other_kill_methods  0x7cd8c5  status=audited  -- in Ship slot 9, the KilledEvent handler: the call of 0x418250 on the branch for the other kill methods
+site on_docking_started_call_stop_travel_mode  0x7cdf9a  status=audited  -- in Ship slot 94, the DockingStartedEvent handler (Dispatch 0x9b30d0 calls +0x2f0): the call that stops travel mode
 site slot93_call_may  0x7ce1cf  status=audited  -- Ship slot 93
 site on_touch_sound_call  0x7ce9d0  in=on_touch  kind=call  target=0x14e8ec0  status=proposed  -- its "collect_drop" call
 site request_store_call_may  0x7d2d43  kind=call  target=0x418250  status=proposed  -- the scripts' request_store_ship of one ship
-site shape_filter_camera_site  0x7d4d7a  in=query_player_ship_flag  status=proposed  -- Ship::vfunc836 (XShapeFilter 0x7d4d40): the player camera's ship is excluded only in cockpit mode
+site shape_filter_camera_site  0x7d4d7a  in=is_player_ship_and_controller_bit32_set  status=proposed  -- Ship::vfunc836 (XShapeFilter 0x7d4d40): the player camera's ship is excluded only in cockpit mode
 const shape_filter_continue  0x7d4d93  status=proposed  -- continuation in cockpit mode
 const shape_filter_return_false  0x7d4eb5  status=proposed  -- continuation for an external camera: return false
 site wants_bodies_answer_no  0x7d8081  in=wants_bodies  status=proposed  -- xor al, al: slot 876's answer no, a jump target of the stubs (SBODY_FALSE)

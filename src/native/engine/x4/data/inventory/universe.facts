@@ -47,7 +47,7 @@ function nearest_junction  0x5fb040  pin=0  status=proposed  -- the route planne
 function draw  0x5fe110  pin=0  status=proposed  -- U::Highway slot 693 (comment only)
 function ship_entered_add_to_scene  0x5ff910  pin=0  status=proposed  -- ship entered add to scene: slot 129 of Highway; Shows entry handling. 0x5f0320's details only by its caller context.
 function ship_left_remove_from_scene  0x5ff9b0  pin=0  status=proposed  -- ship left remove from scene: slot 130 of Highway; Same limits as slot 129.
-function attention_change_create_or_drop_scene  0x5ffb60  pin=0  status=proposed  -- attention change create or drop scene: slot 701 of Highway; Shows create or drop on attention change. 400 lines, only the main branches read.
+function attention_change_tube_setup_and_scene  0x5ffb60  pin=0  status=audited  -- attention change (slot 701 of Highway): at level 5 loads or releases the tube configuration and ad signs (0x5ff8b0 / 0x5fdfb0), at level 8 creates or destroys the HighwayScene
 const class_highway  0x33  status=proposed  -- class id the stock lookup skips: a highway
 const append_junction_size  0xac  status=proposed  -- pinned length
 const nearest_junction_size  0x146  status=proposed  -- pinned length
@@ -80,7 +80,7 @@ site get_physics_scene_cutscene_load2_site  0x5f98d8  in=get_physics_scene  kind
 site get_physics_scene_camera_sector2_site  0x5f9923  in=get_physics_scene  kind=call  target=0x9fca10  status=proposed  -- call 10: e8 call of x4_camera_get_sector (0x9fca10), group scenes
 site ship_entered_call_get_player_ship  0x5ff984  in=ship_entered_add_to_scene  kind=call  target=0x9f7780  status=verified  -- ship entered call get player ship: slot 129 of Highway; Shows the call.
 site ship_left_call_get_player_ship  0x5ffa49  in=ship_left_remove_from_scene  kind=call  target=0x9f7780  status=verified  -- ship left call get player ship: slot 130 of Highway; Shows the call.
-site attention_change_call_get_player_ship  0x5ffc70  in=attention_change_create_or_drop_scene  kind=call  target=0x9f7780  status=verified  -- attention change call get player ship: slot 701 of Highway; Shows the call.
+site attention_change_call_get_player_ship  0x5ffc70  in=attention_change_tube_setup_and_scene  kind=call  target=0x9f7780  status=verified  -- attention change call get player ship: slot 701 of Highway; Shows the call.
 global vtable  0x2b091e0  status=audited  -- U::Highway's virtual table
 site vtable_point_map_entry  0x2b0a700  status=proposed  -- U::Highway vtable 0x2b091e0 +0x1520 entry, swapped for st_hw_transform
 site get_physics_scene_slot_site  0x2b0af58  status=proposed  -- U::Highway vtable entry of slot 943 (VSC_HIGHWAY_SLOT)
@@ -125,10 +125,6 @@ pin update_anchor_block  0x5edf37  len=0x20  status=proposed  -- pin 0x20 bytes 
 pin camera_ship_is_in_highway_anchor_block_bytes  0x5ee8be  len=0x20  status=proposed  -- camera ship is in highway anchor block bytes: slot 684 of HighwayScene; Pin of bytes only.
 pin speed_scale_anchor_block  0x5ef30d  len=0x20  status=proposed  -- pin 0x20 bytes from 0x5ef30d (group probe)
 pin boosters_anchor_block  0x5f154f  len=0x20  status=proposed  -- pin 0x20 bytes from 0x5f154f (group probe)
-pin pose_at_time_camera_ship_anchor_block_bytes  0xda0a5d  len=0x20  status=proposed  -- pose at time camera ship anchor block bytes: slot 6 of HighwaySceneController; Pin of bytes only.
-pin pose_relative_camera_ship_anchor_block_bytes  0xda0ce6  len=0x20  status=proposed  -- pose relative camera ship anchor block bytes: slot 7 of HighwaySceneController; Pin of bytes only.
-pin ship_pose_at_time_camera_ship_anchor_block_bytes  0xda0fe1  len=0x20  status=proposed  -- ship pose at time camera ship anchor block bytes: slot 6 of HighwayShipController; Pin of bytes only.
-pin ship_pose_relative_camera_ship_anchor_block_bytes  0xda160b  len=0x20  status=proposed  -- ship pose relative camera ship anchor block bytes: slot 7 of HighwayShipController; Pin of bytes only.
 function update  0x5edf00  pin=0  status=proposed  -- HighwayScene slot 674 (comment)
 function speed_scale  0x5ef2c0  pin=0  status=proposed  -- (comment)
 function add_player  0x5f0240  pin=0  status=proposed  -- hands a ship to the scene as its player (comment)
@@ -145,14 +141,18 @@ site exact_reciprocal_window_5f22ce_site  0x5f22ce  status=proposed  -- rsqrtss-
 global vtable  0x2b0b398  status=verified  -- U::HighwayScene's virtual table (comment)
 
 class highway_scene_controller
+pin pose_at_time_camera_ship_anchor_block_bytes  0xda0a5d  len=0x20  status=audited  -- the camera ship anchor block in HighwaySceneController slot 6 (pose at time)
+pin velocity_at_time_camera_ship_anchor_block_bytes  0xda0ce6  len=0x20  status=audited  -- the camera ship anchor block in HighwaySceneController slot 7, which returns the velocity (linear and angular; the base 0x47ff80 takes (pose(t+0.25) - pose(t)) * 4)
 site pose_at_time_call_camera_anchor_ship  0xda0a6d  kind=call  target=0x9f9da0  status=proposed  -- pose at time call camera anchor ship: slot 6 of HighwaySceneController; Shows the call.
-site pose_relative_call_camera_anchor_ship  0xda0cf6  kind=call  target=0x9f9da0  status=proposed  -- pose relative call camera anchor ship: slot 7 of HighwaySceneController; Shows the call.
+site velocity_at_time_call_camera_anchor_ship  0xda0cf6  status=audited  -- in HighwaySceneController slot 7 (velocity at time): the call of 0x9f9da0 (the camera anchor ship)
 
 class highway_ship_controller
+pin pose_at_time_camera_ship_anchor_block_bytes  0xda0fe1  len=0x20  status=audited  -- the camera ship anchor block in HighwayShipController slot 6 (pose at time)
+pin velocity_at_time_camera_ship_anchor_block_bytes  0xda160b  len=0x20  status=audited  -- the camera ship anchor block in HighwayShipController slot 7 (velocity at time)
 global vtable  0xda0f20  status=verified  -- HighwayShipController (comment)
 site ship_pose_at_time_call_camera_anchor_ship  0xda0ff1  kind=call  target=0x9f9da0  status=proposed  -- ship pose at time call camera anchor ship: slot 6 of HighwayShipController; Shows the call.
 site exact_reciprocal_window_da1279_site  0xda1279  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in U::HighwayShipController::vfunc6 +0x2c9
-site ship_pose_relative_call_camera_anchor_ship  0xda161b  kind=call  target=0x9f9da0  status=proposed  -- ship pose relative call camera anchor ship: slot 7 of HighwayShipController; Shows the call.
+site ship_velocity_at_time_call_camera_anchor_ship  0xda161b  status=audited  -- in HighwayShipController slot 7 (velocity at time): the call of 0x9f9da0 (the camera anchor ship)
 global vtable_2c3f090  0x2c3f090  status=verified  -- U::HighwayShipController vtable: a ship riding a highway as traffic
 
 class highway_trigger
@@ -498,7 +498,7 @@ function cinematic_live_stream  0x9fb870  pin=0  status=proposed  -- UI replay h
 function cinematic_target  0x9fba60  pin=0  status=proposed  -- UI replay hook CinematicTarget (family flight); entry prefix 5 bytes hooked; pinned, 368 bytes
 function cinematic_location  0x9fbbd0  pin=0  status=proposed  -- UI replay hook CinematicLocation (family flight); entry prefix 5 bytes hooked; pinned, 368 bytes
 function icon_colour  0xdb6770  pin=0  status=proposed  -- an object's icon colour on the map and the HUD radar; pinned, 0x140 bytes
-function update_map_layers_and_order_paths  0xdb8580  pin=0  status=proposed  -- update map layers and order paths: slot 11 of UniverseMapBehavior; Shows it builds or refreshes map layers. Details not decoded.
+function render_map_layers_for_camera  0xdb8580  pin=0  status=audited  -- the map's render pass (HoloMap render slot 915 0xe197f0 calls it with the camera): one render queue per 'Universe Map - *' layer filled with gate links, highways, order and defence paths, objects, icons
 function add_shown_object_to_map  0xdc3a00  pin=0  status=proposed  -- add shown object to map: slot 144 of UniverseMapBehavior; Shows per object map output. Rest not decoded.
 function refresh_shown  0xdc8dd0  pin=0  status=proposed  -- the other map caller of 0xdcaa00 (comment only)
 function refresh_ship  0xdcaa00  pin=0  status=proposed  -- map refresh of a shown ship's engine parameters (behavior, ship); detoured; pinned, 0x8a bytes; 5 stolen bytes
@@ -581,7 +581,6 @@ site pending_physics_pass_create_call  0x83ed85  in=pending_physics_pass  kind=c
 site get_physics_scene_cutscene_load_site  0x83ff38  in=get_physics_scene  kind=load  modrm=0x0d  target=0x3d19900  status=verified  -- mov r64,[rip+d32] load of the cutscene manager 0x3d19900 (read as the second stand-in manager) (group scenes)
 site get_physics_scene_camera_sector_site  0x83ff84  in=get_physics_scene  kind=call  target=0x9fca10  status=proposed  -- call 6: e8 call of x4_camera_get_sector (0x9fca10), group scenes
 site line_of_sight_camera_offset_site  0x8408a0  kind=call  target=0x97a300  status=proposed  -- call 34: e8 call of x4_camera_get_offset (0x97a300), group probe
-const call_process_pending_physics_bodies  0x842030  status=proposed  -- call process pending physics bodies; Our old name says Zone slot 921; the decompiler places the address in 0x841b70 (called only from 0x8d4ad0). Parent should check.
 site exact_reciprocal_window_8430d1_site  0x8430d1  in=draw  status=proposed  -- rsqrtss->sqrtss + rcpss chain end in Zone::vfunc693 +0x731
 const add_step_specification_site  0x844063  status=proposed  -- zone's every-step cache specification (kind 3) in U::Zone vfunc 701 (comment only)
 site update_temp_components_transform_site  0x8be72a  in=update_temp_components  kind=call  target=0x3db8a0  status=verified  -- call 55: e8 call of x4_component_transform_relative_to (0x3db8a0), group traffic_rows

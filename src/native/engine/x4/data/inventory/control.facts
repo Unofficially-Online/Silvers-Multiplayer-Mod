@@ -79,13 +79,13 @@ pin update_vspeed_write  0xd811b7  len=0x1a  in=update  status=proposed  -- pin 
 function step  0xd81340  pin=0x40  status=proposed  -- pin of its first 0x40 bytes sha 8bff03d7d9524cb6...
 function rebase  0xd81b00  status=proposed  -- pin 0x1db bytes sha 36dc0103859be5aa...
 pin withdraw_input_contexts  0xd81ce0  len=0x1de  status=proposed  -- pin 0x1de bytes over withdraw d81ce0 and refresh d81d20 (sha af55f30ec7fe5322...)
-pin pose_at_time_stored_or_computed  0xd81ec0  len=0x46f  status=proposed  -- pose at time stored or computed: slot 6 of FirstPersonController; Shows the pose output at a time. The computed branch (+0x2e0 set) was not decoded.
+pin pose_at_time_on_camera_base_or_walking_with_bob_and_floor_whole  0xd81ec0  len=0x46f  status=audited  -- the whole of 0xd81ec0 over its .pdata chunks; pose at time (slot 6 of FirstPersonController): the local transform (+0x20) on a copy of the camera pose (+0x2a0, from 0xd83220), or, walking, head bob (0xd7f5b0) and the floor pose (0xd7e230)
 pin copy_camera_base  0xd83220  len=0xfd  status=proposed  -- pin 0xfd bytes sha 53a8b16b72bb867d...
 rva input_range_d7d5c0  0xd7d5c0  status=proposed  -- FP range handler (FP_YAW, FP_PITCH, FP_WALK, FP_STRAFE, MOUSELOOK 7/8)
 rva input_action_d7d690  0xd7d690  status=proposed  -- FP_RUN action handler
 function look  0xd7f0c0  pin=0  status=proposed  -- comment only: the look step
 function refresh_input_contexts  0xd81d20  pin=0  status=proposed  -- (char): request or withdraw FIRST_PERSON and FIRST_PERSON_INTERACTION
-function pose_at_time_stored_or_computed_d81ec0  0xd81ec0  pin=0  status=proposed  -- pose at time stored or computed: slot 6 of FirstPersonController; Shows the pose output at a time. The computed branch (+0x2e0 set) was not decoded.
+function pose_at_time_on_camera_base_or_walking_with_bob_and_floor  0xd81ec0  pin=0  status=audited  -- pose at time (slot 6 of FirstPersonController): the local transform (+0x20) on a copy of the camera pose (+0x2a0, from 0xd83220), or, walking, head bob (0xd7f5b0) and the floor pose (0xd7e230)
 function copy_camera_base_d83220  0xd83220  pin=0  status=proposed  -- copies the universe camera's pose into the FPC's base pose; entry hooked (5 bytes 48 83 ec 28 48 -> jmp)
 const class_first_person_controller  0x16  status=proposed  -- comment only: movement controller class ID
 const floor_size  0x20  status=proposed  -- bytes of the floor words
@@ -745,7 +745,6 @@ slot is_player  16  status=proposed  -- slot 16 (byte 0x80): a player's controll
 slot target  17  status=proposed  -- slot 17 (byte 0x88): the controller's target
 slot target_via  18  status=proposed  -- slot 18 (byte 0x90): the target for the gimbal's turn
 slot aim  21  status=proposed  -- ShootController vtable slot 21 (byte 0xa8): the aim, asked by Weapon::Move at 0x8141c2
-slot forward_weapon_ready_query  28  status=proposed  -- forward weapon ready query: slot 28 of PlayerShootController (value is the slot index, byte offset 0xe0); Shows the forwarding and the non-null test. What field +0x2e0 holds is not known.
 slot set_trigger  31  status=proposed  -- byte offset 0xf8 = slot 31: set the trigger
 slot locked  34  status=proposed  -- slot 34 (byte 0x110): locked? (PlayerShootController 0x7e5c00: +0xb8)
 const words  0x28  status=proposed  -- qwords +0x28, +0x40, +0x48, +0x50, +0x58

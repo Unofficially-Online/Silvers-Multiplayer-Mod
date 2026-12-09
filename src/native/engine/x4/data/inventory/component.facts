@@ -38,7 +38,7 @@ rva constructor_second_assign_return  0x3d1dd1  status=proposed  -- return addre
 function construct  0x3d2400  pin=0  status=verified  -- Component::Component (AssignNewID); pinned 352
 rva constructor_assign_return  0x3d2431  status=proposed  -- return address: AssignNewID returns here in U::Component::Component (route key)
 function add_cache_specification  0x3d5180  pin=0  status=verified  -- MSPEC_FN: AddCacheSpecification(component, kind, &flags, truncation class, interval); pinned, 0x2be bytes
-function propagate_attention_to_children  0x3d5880  pin=0  status=proposed  -- propagate attention to children: slot 701 of Component; Shows the level push to both child lists. Does not show why the slot-0x15f0 children are special.
+function attention_change_toggle_sound_and_propagate_to_children  0x3d5880  pin=0  status=audited  -- attention change (slot 701 of Component, called by SetAttention 0x3d5660): on a change of the attention flag starts (slot 785) or stops (slot 786) the component's sound loop, and propagates the level to its children
 function connect_by_filter_3d8420  0x3d8420  pin=0  status=proposed  -- (component, filter, target, 0): ConnectTo at the target's connection the filter picks; no target = off its parent
 function get_or_make_connection  0x3d87e0  pin=0  status=proposed  -- the connection's get-or-make, called from the import
 function set_in_universe_3d9460  0x3d9460  pin=0  status=proposed  -- (component, flag): sets the in-universe byte down its children
@@ -178,7 +178,6 @@ site add_cache_specification_entry_site  0x3d5180  in=add_cache_specification  s
 const add_cache_specification_resume_site  0x3d5185  status=proposed  -- entry + 5: where the trampoline jumps back (comment only; computed in code)
 const set_attention_keeps_test_site  0x3d5671  status=proposed  -- where SetAttention tests +0xd1 (comment only)
 const set_attention_store_site  0x3d56eb  status=proposed  -- SetAttention's store of the new level (comment only)
-const set_attention_call_attention_change_handler  0x3d5740  status=proposed  -- set attention call attention change handler: slot 701 of Component; Shows only the call of slot 701; address taken from our note, not re-disassembled.
 const set_attention_handler_return  0x3d5747  status=proposed  -- SetAttention+0xe7: its handler call's return
 site set_attention_post_event_call_site_1  0x3d57d5  kind=call  target=0x99a3f0  status=verified  -- SetAttention calls PostEvent (ATTN set swaps it)
 site set_attention_post_event_call_site_2  0x3d584b  kind=call  target=0x99a3f0  status=verified  -- the second PostEvent call in SetAttention
@@ -332,7 +331,7 @@ function on_supply_wares_added  0x42b900  pin=0  status=proposed  -- SupplyWares
 function update_economy  0x431f90  pin=0  status=proposed  -- comment only: the economy update
 function carry_transporter_entities  0x445bf0  pin=0  status=proposed  -- (container, out, from, from_conn, to, to_conn, entity, time): carries who stands on the source
 function carry_entity_between_transporters  0x445fc0  pin=0  status=proposed  -- comment only: the re-expression of each carried entity's place
-function nav_octree_lookup_second_set  0x446a70  pin=0  status=proposed  -- nav octree lookup second set: slot 892 of Container; Shows the second-set lookup (selector 1); Positional's slot 891 uses selector 0. Does not show what the two sets are.
+function nav_octree_lookup_with_trigger_parts  0x446a70  pin=0  status=audited  -- nav octree lookup with trigger parts (slot 892 of Container): the NavOctreeCache lookup 0x1092300 of kind 1, the octree built with 'triggerpart' parts (the 4-tag skip set 0x6d24478)
 function fn_f28360  0xf28360  pin=0  status=proposed  -- runs on the container, not the new node (comment)
 const state_changed_dock_doors_site_size  0x18  status=proposed  -- pinned bytes of container_state_changed_dock_doors_site
 const setup_dock_doors_size  0x1c  status=proposed  -- pinned bytes of container_setup_dock_doors
@@ -401,8 +400,7 @@ site supply_order_list_wanted_site_42ae87  0x42ae87  kind=call  target=0x429ad0 
 site on_supply_wares_added_wanted_site_42b98a  0x42b98a  in=on_supply_wares_added  kind=call  target=0x429ad0  status=verified  -- first call in the supply listener 0x42b900 (+0x8a) ('listener')
 site on_supply_wares_added_wanted_second_site_42bd9a  0x42bd9a  in=on_supply_wares_added  kind=call  target=0x429ad0  status=verified  -- second call in the supply listener (+0x49a) ('listener2')
 site stop_travel_call  0x442b8e  kind=call  target=0x6d9190  status=proposed  -- call the stop in a container's routine 0x4426b0
-site nav_octree_lookup_second_set_call_cache_get  0x446a8b  in=nav_octree_lookup_second_set  kind=call  target=0x1092300  status=proposed  -- nav octree lookup second set call cache get: slot 892 of Container; Shows the call.
-const nav_octree_lookup_second_set_call_cache_get_return  0x446a90  status=proposed  -- nav octree lookup second set call cache get return: slot 892 of Container; Arithmetic only.
+site nav_octree_lookup_with_trigger_parts_call_cache_get  0x446a8b  in=nav_octree_lookup_with_trigger_parts  status=audited  -- the call of the NavOctreeCache lookup 0x1092300 with kind 1 in 0x446a70
 global vtable  0x2a8f1f0  status=verified  -- vtable of U::Container
 
 class controllable
@@ -590,8 +588,8 @@ function dispatch  0x9cb930  pin=0  status=audited  -- ObjectSignalledEvent::Dis
 global vtable  0x2ba7018  status=verified  -- U::ObjectSignalledEvent vtable
 
 class positional
-pin detach_registries_nav_octree_invalidate_block_bytes  0x7450c3  len=0x15  status=proposed  -- detach registries nav octree invalidate block bytes: slot 586 of Positional; Pin of bytes only.
-pin detach_all_nav_octree_invalidate_block_bytes  0x745245  len=0x15  status=proposed  -- detach all nav octree invalidate block bytes: slot 587 of Positional; Pin of bytes only.
+pin destroy_nav_octree_invalidate_block_bytes  0x7450c3  len=0x15  status=audited  -- the nav octree invalidate block in Positional slot 586, the destroy step that takes a kill method (callers pass 0x15, 0xd)
+pin teardown_for_deletion_nav_octree_invalidate_block_bytes  0x745245  len=0x15  status=audited  -- the nav octree invalidate block in Positional slot 587, which tears the object down before deletion (children's 587, frees blocks, queues it in the universe's lists)
 function reset_movement  0x745700  status=proposed  -- SHA-256 pin of its 533 bytes (c9f9f2b4...)
 function set_local_transform  0x746980  status=proposed  -- SHA-256 pin of its 766 bytes (c0e3af96...)
 pin attention_change_nav_octree_invalidate_block_bytes  0x753500  len=0x15  status=proposed  -- attention change nav octree invalidate block bytes: slot 701 of Positional; Pin of bytes only.
@@ -605,7 +603,7 @@ function draw  0x751770  pin=0  status=proposed  -- U::Positional slot 693, a sh
 function attention_change_nav_octrees_and_physics  0x753480  pin=0  status=proposed  -- attention change nav octrees and physics: slot 701 of Positional; Shows octree request or invalidate, physics event, child propagation. The exact level thresholds (1, 7, 8) are read from comparisons; their game meaning is not named in X4 code.
 function generate_props  0x753de0  pin=0  status=proposed  -- Positional vfunc 521: GeneratePropsEvent handler that asks for the interior helper (comment)
 function init_part_animations  0x755110  pin=0  status=verified  -- Positional::InitPartAnimations; pinned, 0x23b bytes
-function nav_octree_lookup_first_set  0x75b090  pin=0  status=proposed  -- nav octree lookup first set: slot 891 of Positional; Shows: returns the object's cached nav octree handle, selector 0. Does not show what the two sets (selector 0 and 1) mean.
+function nav_octree_lookup_without_trigger_parts  0x75b090  pin=0  status=audited  -- nav octree lookup without trigger parts (slot 891 of Positional): the NavOctreeCache 0x6cf19f8 lookup 0x1092300 of kind 0, the octree whose builder 0x1095830 also skips 'triggerpart'-tagged parts
 const world_position_radius_registers  0x0  status=proposed  -- registers r9=rax; position radius stub: the X4 resolver's output pointer is in RAX at the site
 field movement_controller  0x200  status=audited  -- a component's movement controller (the player's FPC)
 field animations  0x208  status=verified  -- a component's animations: -> its sequences {begin, end}
@@ -615,24 +613,19 @@ slot init_animations  672  status=verified  -- Positional slot 672: initialises 
 slot draw  693  status=verified  -- the draw slot of positional objects (comment only)
 const set_local_transform_size  0x2fe  status=proposed  -- pinned length, 766 bytes
 field slot_draw_offset  0x15a8  status=proposed  -- RSHOT_RENDER_SLOT: vtable +0x15a8 = slot 693, Positional's draw (checked in U::Bullet's vtable)
-site detach_registries_call_nav_octree_invalidate  0x7450d3  kind=call  target=0x75b130  status=proposed  -- detach registries call nav octree invalidate: slot 586 of Positional; Shows the call; callee behaviour read from its decompile.
-const detach_registries_call_nav_octree_invalidate_return  0x7450d8  status=proposed  -- detach registries call nav octree invalidate return: slot 586 of Positional; Arithmetic only.
-site detach_all_call_nav_octree_invalidate  0x745255  kind=call  target=0x75b130  status=proposed  -- detach all call nav octree invalidate: slot 587 of Positional; As above.
-const detach_all_call_nav_octree_invalidate_return  0x74525a  status=proposed  -- detach all call nav octree invalidate return: slot 587 of Positional; Arithmetic only.
+site destroy_call_nav_octree_invalidate  0x7450d3  status=audited  -- the call of the nav octree invalidate 0x75b130 in Positional slot 586 (destroy)
+site teardown_for_deletion_call_nav_octree_invalidate  0x745255  status=audited  -- the call of the nav octree invalidate 0x75b130 in Positional slot 587 (teardown before deletion)
 site reset_movement_setter_call_site  0x7458c5  in=reset_movement  status=proposed  -- original bytes of the call rbp: the creation setter (2 bytes; return address 0x7458c7), rechecked per call
 site set_local_transform_setter_call_site  0x746bb6  in=set_local_transform  status=proposed  -- original bytes of the call rbp: the creation setter (2 bytes; return address 0x746bb8), rechecked per call
 const render_lookup_return_site  0x751d69  status=proposed  -- a render-scope lookup's stack (comment only)
 site attention_change_call_nav_octree_invalidate  0x753510  in=attention_change_nav_octrees_and_physics  kind=call  target=0x75b130  status=proposed  -- attention change call nav octree invalidate: slot 701 of Positional; As above.
-const attention_change_call_nav_octree_invalidate_return  0x753515  status=proposed  -- attention change call nav octree invalidate return: slot 701 of Positional; Arithmetic only.
-const attention_change_call_request_nav_octrees  0x75356e  status=proposed  -- attention change call request nav octrees: slot 701 of Positional; Shows the request call.
 const attention_changed_activate_call_site  0x753981  status=proposed  -- its call of slot 619 (comment only)
 site init_part_animations_part_set_call_site  0x755145  kind=call  target=0x880d10  status=proposed  -- InitPartAnimations' call of 0x880d10 (rcx the template part); re-pointed
-site nav_octree_lookup_first_set_call_cache_get  0x75b0db  in=nav_octree_lookup_first_set  kind=call  target=0x1092300  status=proposed  -- nav octree lookup first set call cache get: slot 891 of Positional; Shows the call.
-const slot891_call_octree_lookup_return  0x75b0e0  status=proposed  -- return address of 0x75b0db
+site nav_octree_lookup_without_trigger_parts_call_cache_get  0x75b0db  in=nav_octree_lookup_without_trigger_parts  status=audited  -- the call of the NavOctreeCache lookup 0x1092300 with kind 0 in 0x75b090
 site world_position_outer_c6f7b0  0xc6f7b0  in=world_position_outer  status=proposed  -- bytes=48 8b c4 48 89 58 10; WP_OUTER (0xc6f7b0) prologue, thunk 3776
 site world_position_outer_transform_return  0xc6fb4d  in=world_position_outer  status=proposed  -- return address of the transform call at 0xc6fb48
 global vtable  0x2b30a08  status=verified  -- vtable of U::Positional
 
 class walkable_module
-site handle_docking_bays_call_container_may_take_ship  0x8104e4  kind=call  target=0x418250  status=proposed  -- handle docking bays call container may take ship: slot 982 of WalkableModule; Callee role from its callers and our note of its bay-state test. The 982 function's own purpose is only that it iterates docking bays (class 0x28).
+site vacate_docking_bays_call_container_may_take_ship  0x8104e4  status=audited  -- in slot 982 of WalkableModule (vacates the module's docking bays: stores docked ships or force-undocks them): the call of 0x418250, the core of X4's CanPutShipIntoStorage export
 global vtable  0x2b6a740  status=verified  -- vtable of U::WalkableModule
