@@ -288,6 +288,26 @@ int64_t x4aall_const_AA_FIELDS(void);
 uint64_t x4aall_layout_actor_all_shard(uint32_t index);
 uint64_t x4aall_layout_actor_all_slot(uint32_t index);
 uint64_t x4aall_layout_actor_all_row_t(uint32_t index);
+int64_t x4pjoin_const_PILOT_SLOTS(void);
+int64_t x4pjoin_const_PSTK_RING(void);
+int64_t x4pjoin_const_PILOT_RING(void);
+int64_t x4pjoin_const_VPL_BLOCK_MAX(void);
+int64_t x4pjoin_const_PJOIN_STEPS(void);
+int64_t x4pjoin_const_PJOIN_CONSTRUCT(void);
+int64_t x4pjoin_const_PJOIN_SEAT(void);
+int64_t x4pjoin_const_PFOOT_POST(void);
+int64_t x4pjoin_const_PFOOT_WALKING(void);
+int64_t x4pjoin_const_PSTK_BYTES_MAX(void);
+int64_t x4pjoin_const_PILOT_RECORD_BYTES(void);
+int64_t x4pjoin_const_PJOIN_IDS_MAX(void);
+int64_t x4pjoin_const_PJOIN_PCTL_WORDS(void);
+int64_t x4pjoin_const_CREATED_BIT(void);
+int64_t x4pjoin_const_RID_SET(void);
+int64_t x4pjoin_const_VPL_UNIVERSE(void);
+int64_t x4pjoin_const_VPS_SINGLETON(void);
+uint64_t x4pjoin_layout_pjoin_slot_rx(uint32_t index);
+uint64_t x4pjoin_layout_pstk_staged(uint32_t index);
+uint64_t x4pjoin_layout_pilot_staged(uint32_t index);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
     if (x4reg_const_ACTOR_FIXTURE_COUNT() != X4_RUST_CONST_BITS(ACTOR_FIXTURE_COUNT)) {
@@ -3247,6 +3267,171 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4aall_layout_actor_all_row_t(4u) != (uint64_t)(offsetof(actor_all_row_t, draws))) {
         printf("rust shells: determinism/random/actor_all: actor_all_row_t: offsetof(actor_all_row_t, draws) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pjoin_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
+        printf("rust shells: players/slots/pilot_join: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pjoin_const_PSTK_RING() != X4_RUST_CONST_BITS(PSTK_RING)) {
+        printf("rust shells: players/slots/pilot_join: PSTK_RING differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pjoin_const_PILOT_RING() != X4_RUST_CONST_BITS(PILOT_RING)) {
+        printf("rust shells: players/slots/pilot_join: PILOT_RING differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pjoin_const_VPL_BLOCK_MAX() != X4_RUST_CONST_BITS(VPL_BLOCK_MAX)) {
+        printf("rust shells: players/slots/pilot_join: VPL_BLOCK_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pjoin_const_PJOIN_STEPS() != X4_RUST_CONST_BITS(PJOIN_STEPS)) {
+        printf("rust shells: players/slots/pilot_join: PJOIN_STEPS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pjoin_const_PJOIN_CONSTRUCT() != X4_RUST_CONST_BITS(PJOIN_CONSTRUCT)) {
+        printf("rust shells: players/slots/pilot_join: PJOIN_CONSTRUCT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pjoin_const_PJOIN_SEAT() != X4_RUST_CONST_BITS(PJOIN_SEAT)) {
+        printf("rust shells: players/slots/pilot_join: PJOIN_SEAT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pjoin_const_PFOOT_POST() != X4_RUST_CONST_BITS(PFOOT_POST)) {
+        printf("rust shells: players/slots/pilot_join: PFOOT_POST differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pjoin_const_PFOOT_WALKING() != X4_RUST_CONST_BITS(PFOOT_WALKING)) {
+        printf("rust shells: players/slots/pilot_join: PFOOT_WALKING differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pjoin_const_PSTK_BYTES_MAX() != X4_RUST_CONST_BITS(PSTK_BYTES_MAX)) {
+        printf("rust shells: players/slots/pilot_join: PSTK_BYTES_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pjoin_const_PILOT_RECORD_BYTES() != X4_RUST_CONST_BITS(PILOT_RECORD_BYTES)) {
+        printf("rust shells: players/slots/pilot_join: PILOT_RECORD_BYTES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pjoin_const_PJOIN_IDS_MAX() != X4_RUST_CONST_BITS(PJOIN_IDS_MAX)) {
+        printf("rust shells: players/slots/pilot_join: PJOIN_IDS_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pjoin_const_PJOIN_PCTL_WORDS() != X4_RUST_CONST_BITS(PJOIN_PCTL_WORDS)) {
+        printf("rust shells: players/slots/pilot_join: PJOIN_PCTL_WORDS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pjoin_const_CREATED_BIT() != X4_RUST_CONST_BITS(CREATED_BIT)) {
+        printf("rust shells: players/slots/pilot_join: CREATED_BIT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pjoin_const_RID_SET() != X4_RUST_CONST_BITS(RID_SET)) {
+        printf("rust shells: players/slots/pilot_join: RID_SET differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pjoin_const_VPL_UNIVERSE() != X4_RUST_CONST_BITS(VPL_UNIVERSE)) {
+        printf("rust shells: players/slots/pilot_join: VPL_UNIVERSE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pjoin_const_VPS_SINGLETON() != X4_RUST_CONST_BITS(VPS_SINGLETON)) {
+        printf("rust shells: players/slots/pilot_join: VPS_SINGLETON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pjoin_layout_pjoin_slot_rx(0u) != (uint64_t)(sizeof(pjoin_slot_rx))) {
+        printf("rust shells: players/slots/pilot_join: pjoin_slot_rx: sizeof(pjoin_slot_rx) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pjoin_layout_pjoin_slot_rx(1u) != (uint64_t)(offsetof(pjoin_slot_rx, n))) {
+        printf("rust shells: players/slots/pilot_join: pjoin_slot_rx: offsetof(pjoin_slot_rx, n) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pjoin_layout_pjoin_slot_rx(2u) != (uint64_t)(offsetof(pjoin_slot_rx, listed))) {
+        printf("rust shells: players/slots/pilot_join: pjoin_slot_rx: offsetof(pjoin_slot_rx, listed) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pjoin_layout_pjoin_slot_rx(3u) != (uint64_t)(offsetof(pjoin_slot_rx, range))) {
+        printf("rust shells: players/slots/pilot_join: pjoin_slot_rx: offsetof(pjoin_slot_rx, range) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pjoin_layout_pjoin_slot_rx(4u) != (uint64_t)(offsetof(pjoin_slot_rx, ids))) {
+        printf("rust shells: players/slots/pilot_join: pjoin_slot_rx: offsetof(pjoin_slot_rx, ids) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pjoin_layout_pjoin_slot_rx(5u) != (uint64_t)(offsetof(pjoin_slot_rx, created))) {
+        printf("rust shells: players/slots/pilot_join: pjoin_slot_rx: offsetof(pjoin_slot_rx, created) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pjoin_layout_pjoin_slot_rx(6u) != (uint64_t)(offsetof(pjoin_slot_rx, tick))) {
+        printf("rust shells: players/slots/pilot_join: pjoin_slot_rx: offsetof(pjoin_slot_rx, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pjoin_layout_pstk_staged(0u) != (uint64_t)(sizeof(pstk_staged))) {
+        printf("rust shells: players/slots/pilot_join: pstk_staged: sizeof(pstk_staged) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pjoin_layout_pstk_staged(1u) != (uint64_t)(offsetof(pstk_staged, tick))) {
+        printf("rust shells: players/slots/pilot_join: pstk_staged: offsetof(pstk_staged, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pjoin_layout_pstk_staged(2u) != (uint64_t)(offsetof(pstk_staged, length))) {
+        printf("rust shells: players/slots/pilot_join: pstk_staged: offsetof(pstk_staged, length) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pjoin_layout_pstk_staged(3u) != (uint64_t)(offsetof(pstk_staged, present))) {
+        printf("rust shells: players/slots/pilot_join: pstk_staged: offsetof(pstk_staged, present) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pjoin_layout_pstk_staged(4u) != (uint64_t)(offsetof(pstk_staged, bytes))) {
+        printf("rust shells: players/slots/pilot_join: pstk_staged: offsetof(pstk_staged, bytes) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pjoin_layout_pilot_staged(0u) != (uint64_t)(sizeof(pilot_staged))) {
+        printf("rust shells: players/slots/pilot_join: pilot_staged: sizeof(pilot_staged) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pjoin_layout_pilot_staged(1u) != (uint64_t)(offsetof(pilot_staged, tick))) {
+        printf("rust shells: players/slots/pilot_join: pilot_staged: offsetof(pilot_staged, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pjoin_layout_pilot_staged(2u) != (uint64_t)(offsetof(pilot_staged, present))) {
+        printf("rust shells: players/slots/pilot_join: pilot_staged: offsetof(pilot_staged, present) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pjoin_layout_pilot_staged(3u) != (uint64_t)(offsetof(pilot_staged, bytes))) {
+        printf("rust shells: players/slots/pilot_join: pilot_staged: offsetof(pilot_staged, bytes) differs\n");
         abort();
     }
     ++checked;

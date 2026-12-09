@@ -4,6 +4,7 @@
  * Turn on: native_gate_join_in_window on the joiner (the play launcher sets it in games with open slots).
  * History: docs/native/history/pilot_join.md */
 
+#ifndef X4MP_RUST_PILOT_JOIN /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Joining inside the window ---- */
 
 /* gate.pilot_join_park_at(T): from the join core's save_at, on every client; 1 armed. */
@@ -127,3 +128,9 @@ static int lua_pilot_join_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/slots/pilot_join/rust_check.h"
+#endif
+#else
+#include "players/slots/pilot_join/rust_lua.h"
+#endif

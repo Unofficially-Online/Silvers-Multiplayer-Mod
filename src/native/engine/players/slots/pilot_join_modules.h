@@ -74,7 +74,7 @@ static int pjoin_m5_refuse(const char *why) {
     return 0;
 }
 static unsigned pjoin_ship_adopt; /* bit i: slot i+1's ship on the session is not the one resolved here */
-static unsigned pjoin_ships_adopted; /* status adopted_ships= */
+/* pjoin_ships_adopted (status adopted_ships=) is players/slots/pilot_join.h's (session.h). */
 
 /* ---- The saver ---- */
 

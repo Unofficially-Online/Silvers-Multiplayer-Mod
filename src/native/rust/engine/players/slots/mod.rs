@@ -3,4 +3,5 @@
 
 // Modules (one line each, sorted).
 pub mod pilot_helm;
+pub mod pilot_join;
 pub mod pilot_start;

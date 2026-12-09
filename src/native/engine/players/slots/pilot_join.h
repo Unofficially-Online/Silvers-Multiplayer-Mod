@@ -6,6 +6,7 @@
  * Limits: one park pending at a time; a rebuild that cannot match refuses and says why.
  * History: docs/native/history/pilot_join.md */
 
+#ifndef X4MP_RUST_PILOT_JOIN /* the C module; Rust: src/native/rust/engine */
 /* Entry points (Lua calls in players/slots/pilot_join/pilot_join_lua.h).
  *   pjoin_park_arm(T)            gate.pilot_join_park_at(T): every client that applies SAVE_AT, T ahead
  *   pjoin_state(out, size)       gate.pilot_players_state: the pilot_players line of the package (a saver)
@@ -19,14 +20,19 @@
  * k */
 
 /* Parts, in include order (each needs only the ones above it):
+ *   players/slots/pilot_join/types.h     the types and tables tests and neighbours use
  *   players/slots/pilot_join/session.h   the session's side
  *   players/slots/pilot_join/players.h   R1, R2: players and seats rebuilt
  *   players/slots/pilot_join/words.h     seat flags; the players' and controllers' own words
  *   players/slots/pilot_join/tables.h    R3, R4: scalars, rings, stores, pilot_state
  *   players/slots/pilot_join/resume.h    the resume at T+1 */
 
+#include "players/slots/pilot_join/types.h"
 #include "players/slots/pilot_join/session.h"
 #include "players/slots/pilot_join/players.h"
 #include "players/slots/pilot_join/words.h"
 #include "players/slots/pilot_join/tables.h"
 #include "players/slots/pilot_join/resume.h"
+#else
+#include "players/slots/pilot_join/rust.h"
+#endif

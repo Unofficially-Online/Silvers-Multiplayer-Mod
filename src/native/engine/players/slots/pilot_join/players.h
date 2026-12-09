@@ -10,13 +10,6 @@ static uint64_t pjoin_replay_got(unsigned i); /* core/gate.c: join_ids_replay_go
 static int join_ids_replay_end(void);
 static int join_package_line(const char *name, char *out,
                              size_t capacity); /* core/gate.c: a line of the package's LUA section */
-#define PJOIN_IDS_MAX 32u
-typedef struct {
-    unsigned n, listed;
-    uint32_t range[PJOIN_STEPS][2];
-    uint64_t ids[PJOIN_IDS_MAX], created[PJOIN_IDS_MAX];
-    uint32_t tick[PJOIN_IDS_MAX];
-} pjoin_slot_rx;
 static pjoin_slot_rx pjoin_rx[PILOT_SLOTS + 1];
 static unsigned pjoin_rx_mask, pjoin_rx_slots; /* slots with a player to rebuild; the session's slot mask */
 static int pjoin_resumed;

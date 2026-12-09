@@ -19,3 +19,4 @@ players/slots/pilot_start c
 presentation/ui/replay/ui_keys c
 determinism/random/event_rng c
 determinism/random/actor_all c
+players/slots/pilot_join c
