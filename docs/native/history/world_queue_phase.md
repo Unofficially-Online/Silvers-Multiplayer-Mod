@@ -25,3 +25,4 @@ replacement.
 ## 2026-12-02: one gate for both X4 builds
 
 Every address goes through the build table, so the hotfix build reads the same fields.
+Removed in cut group 4 (8 Dec 2026): the load-time world trace chain, dead in play.

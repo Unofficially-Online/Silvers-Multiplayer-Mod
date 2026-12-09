@@ -5,6 +5,5 @@
 pub mod census;
 pub mod traces;
 pub mod watches;
-pub mod world_trace;
 
 // Modules (one line each, sorted).

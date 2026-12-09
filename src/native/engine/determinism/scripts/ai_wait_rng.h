@@ -6,7 +6,7 @@
  * History: docs/native/history/ai_wait_rng.md */
 
 /* How it works.
- * It rides on the world wait trace's hook on WaitAction::Reattach (installed here when the trace is not).
+ * It rides on the world wait hook on WaitAction::Reattach (world_wait.h), installed here.
  * Each call from the load importer runs with the thread's word set to
  *   lockstep_seed(AI_WAIT_DOMAIN, tick, owner, stream, ordinal, start)
  *   owner    the saved ID of the context's entity
@@ -298,15 +298,14 @@ static int ai_wait_install(void) {
     ReleaseSRWLockExclusive(&world_wait_lock);
     return ok;
 }
-/* Once at boot, before the load (a reload arms again). A trace configured first keeps its own installation;
+/* Once at boot, before the load (a reload arms again). An entry already installed must be ours (shared);
  * else the importer, Wait, range and RNG pins are checked here first. */
 static int ai_wait_arm(void) {
     if (ai_wait_armed) {
         return stats.active && InterlockedCompareExchange(&ai_wait_active, 0, 0) && ai_wait_entry_owned();
     }
     if (!stats.active || !boot_mode || boot_phase || stats.issued || GetCurrentThreadId() != ui_thread ||
-        !thunk || !world_identity_installed || InterlockedCompareExchange(&world_wait_rng_started, 0, 0) ||
-        world_wait_restoring || !world_wait_thunk_matches()) {
+        !thunk || !world_identity_installed || world_wait_restoring || !world_wait_thunk_matches()) {
         return 0;
     }
     if (world_wait_installed) {

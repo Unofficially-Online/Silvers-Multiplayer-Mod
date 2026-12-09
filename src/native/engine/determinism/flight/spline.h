@@ -245,9 +245,7 @@ static void spline_other(flight_fn original, void *self, void *slot, float dt, d
     if (watched) {
         motion_spline_seen(self, &w);
     }
-    world_trace_event *event = world_trace_begin(WT_SPLINE, self, slot, dt, time, cheap, player);
     original(self, slot, dt, time, cheap, player);
-    world_trace_end(event);
     if (watched) {
         motion_spline_end(self, &w);
     }

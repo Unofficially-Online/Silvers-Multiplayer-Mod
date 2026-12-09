@@ -352,14 +352,11 @@ X4LAN_CONFIG.native_gate_world_hash_spread=%d
         _, text = self.session(extra=self.PILOT % (T+6, 600))
         self.refused(self.joiner(text, extra=self.PILOT % (T+7, 600)), f'session pilot window v1\\|{T+6},600 is not this client window')
 
-    def test_adapters_without_a_provider_and_the_tick_1_world_trace_are_refused(self):
+    def test_adapters_without_a_provider_are_refused(self):
         stub = 'X4LAN_NATIVE_PLAYER_ORDERS={bind=function() end,apply=function() end,proposal=function() end};'
         for key in ('native_gate_hybrid', 'native_gate_player_orders'):
             with self.assertRaisesRegex(LuaError, 'hot join: '+key+' keeps Lua state across ticks'):
                 self.runtime('p1', "{save='report'}", 100, extra=stub+f'X4LAN_CONFIG.{key}=true')
-        with self.assertRaisesRegex(LuaError, 'arms at the session tick 1 only'):
-            self.runtime('p3', "{joiner={package='p',sha=string.rep('d',64),mode='report'}}", 200,
-                         extra='X4LAN_CONFIG.native_gate_world_trace_ticks=10')
 
 
 def _lua_string(text):

@@ -17,11 +17,8 @@
 #include "players/on_foot/tests/test_pilot_foot_agent.h"
 #include "diagnostics/tests/test_mem_count.h"
 #include "x4/tests/test_code_protect.h"
-#include "diagnostics/world_trace/tests/test_world_queue.h"
 #include "determinism/scripts/tests/test_world_wait.h"
 #include "determinism/scripts/tests/test_ai_wait_rng.h"
-#include "diagnostics/world_trace/tests/test_world_action.h"
-#include "diagnostics/world_trace/tests/test_world_trace.h"
 #include "determinism/scripts/npc/tests/test_npc_deadline.h"
 #include "determinism/navigation/tests/test_path_determinism.h"
 #include "determinism/navigation/tests/test_travel_determinism.h"
@@ -2225,11 +2222,9 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     test_world_reader_equivalence();
     test_snapshot_fixture();
     test_dynamic_registry();
-    test_world_trace();
     test_registry_md();
     test_world_wait();
     test_ai_wait();
-    test_world_action();
     test_path_determinism();
     test_path_det_restamp();
     test_path_det_player_orders();

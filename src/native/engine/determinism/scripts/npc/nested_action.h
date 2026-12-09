@@ -12,7 +12,6 @@
  *   nested_action_run(node, exec, frame)   called by X4: ExecState_Run's action call (thunk slot 1024)
  *   nested_action_install(), _restore()    determinism/scripts/interrupt.h, with the interrupt hooks
  *   nested_action_read(), nested_program_hash()   npc_action, npc_rng, npc_trigger, npc_provenance
- *   world_action_callback                  diagnostics/world_trace/world_action.h: wraps the chain when armed
  *   lua_nested_action, _clear              the NESTED_ACTION rows */
 
 /* Parts, in include order (each needs only the ones above it):
@@ -169,9 +168,6 @@ static void nested_action_observe(nested_action_fn original, void *node, void *e
 
 /* ---- Dispatch chain ---- */
 
-/* An optional observer, published once by its own switch; it calls the chain below exactly once. */
-typedef void (*world_action_callback_fn)(nested_action_fn, void *, void *, void *);
-static PVOID volatile world_action_callback;
 static void nested_action_chain(void *node, void *exec, void *frame) {
     nested_action_fn original = *(nested_action_fn *)(*(unsigned char **)node + 0x18);
     if (stats.active && boot_phase == 3 && GetCurrentThreadId() == ui_thread &&
@@ -185,13 +181,7 @@ static void nested_action_chain(void *node, void *exec, void *frame) {
     }
 }
 static void nested_action_run(void *node, void *exec, void *frame) {
-    world_action_callback_fn observer =
-            (world_action_callback_fn)InterlockedCompareExchangePointer(&world_action_callback, NULL, NULL);
-    if (observer) {
-        observer(nested_action_chain, node, exec, frame);
-    } else {
-        nested_action_chain(node, exec, frame);
-    }
+    nested_action_chain(node, exec, frame);
 }
 
 /* ---- Patch ---- */

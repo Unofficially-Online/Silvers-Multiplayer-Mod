@@ -59,3 +59,4 @@ pointers and padding: they are for reading by eye, never for a hash compared acr
 the records: the state hashes do not change.
 
 Status schema 3 (`WORLD_TRACE_STOP`) added the early fields.
+Removed in cut group 4 (8 Dec 2026): the load-time world trace chain, dead in play.

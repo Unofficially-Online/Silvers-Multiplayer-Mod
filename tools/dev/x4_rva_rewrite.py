@@ -315,8 +315,7 @@ def rewrite_reverse(text, name, review):
     count = 0
     for alias in ALIASES:
         if alias == 'base' and name in ('session/join/join_world.h', 'diagnostics/traces/ik_diag.h', 'x4/tls.h', 'determinism/physics/contact.h',
-                                        'determinism/physics/shape_order.h', 'determinism/float/rotation_win.h', 'diagnostics/world_trace/world_position/world_position.h',
-                                        'determinism/creation/world_unknown_identity.h'):
+                                        'determinism/physics/shape_order.h', 'determinism/float/rotation_win.h'):
             continue
         pat = re.compile(r'-\s*(?:\(\s*(?:uintptr_t|const unsigned char\s*\*|unsigned char\s*\*|uint64_t|size_t|intptr_t)\s*\)\s*)?' +
                          alias + r'\b(?!\s*[\[(+]|->|\.)')

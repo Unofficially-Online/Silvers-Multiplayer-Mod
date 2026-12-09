@@ -13,8 +13,8 @@
  *                                     wrapper
  *   tsnap_take(manager), tsnap_swap8  session/join/join_passes.h: a joiner's snapshot at its admission
  *   tsnap_owned() / tsnap_restore()   core/gate.c: patch check every tick; restore at the stop
- *   tsnap_unpatched_hash(...)         diagnostics/traces/request.h, session/world_hash.h,
- *                                     diagnostics/world_trace/world_trace.h: pins over the unpatched bytes
+ *   tsnap_unpatched_hash(...)         diagnostics/traces/request.h, session/world_hash.h: pins over the
+ *                                     unpatched bytes
  *   tsnap_status(out, size)           gate.travel_snapshot_status(): the status row
  * The gate.* methods are in determinism/navigation/lua/travel_snapshot_lua.h. */
 

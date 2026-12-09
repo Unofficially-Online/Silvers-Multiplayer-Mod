@@ -15,9 +15,7 @@ static BOOL WINAPI test_thunk_flush(HANDLE process, LPCVOID page, SIZE_T size) {
 }
 static BOOL WINAPI test_thunk_free(LPVOID page, SIZE_T size, DWORD mode) {
     ++test_thunk_free_calls;
-    assert(!size && mode == MEM_RELEASE && !world_queue_forward_base);
-    DWORD64 base = 0;
-    assert(!RtlLookupFunctionEntry((DWORD64)(uintptr_t)page + 2689, &base, NULL));
+    assert(!size && mode == MEM_RELEASE);
     return VirtualFree(page, size, mode);
 }
 static volatile LONG test_thunk_stop, test_thunk_calls;
@@ -37,7 +35,7 @@ static DWORD WINAPI test_thunk_worker(LPVOID unused) {
 static void test_thunk_native_image(void) {
     unsigned char *previous_thunk = thunk;
     uint64_t main_word = *(uint64_t *)(X4P(WORD_RVA));
-    assert(!stats.active && !ai_installed && !world_queue_forward_base && !portable_wire_enabled);
+    assert(!stats.active && !ai_installed && !portable_wire_enabled);
     for (unsigned failure = 1; failure <= 3; failure++) {
         test_thunk_failure = failure;
         test_thunk_protect_calls = test_thunk_flush_calls = test_thunk_free_calls = 0;
@@ -74,7 +72,7 @@ static void test_thunk_native_image(void) {
     invalid.kind = 999;
     assert(!thunk_emit_slot(bounded, &invalid));
     assert(!memcmp(bounded, untouched, sizeof(bounded)));
-    assert(sizeof(thunk_recipes) / sizeof(*thunk_recipes) == 67);
+    assert(sizeof(thunk_recipes) / sizeof(*thunk_recipes) == 58);
     for (unsigned i = 0; i < sizeof(thunk_recipes) / sizeof(*thunk_recipes); i++) {
         const thunk_recipe *r = &thunk_recipes[i];
         assert(r->offset >= end && r->offset + r->size <= 4096 && thunk_slot_ready(r->offset));
@@ -126,12 +124,6 @@ static void test_thunk_native_image(void) {
     memset(expected, 0, sizeof(expected));
     assert(registry_md_emit(expected, expected + 32, X4P(REGISTRY_MD_RVA), (void *)registry_md_record));
     assert(!memcmp(expected, thunk + 2432, 64));
-    void *targets[] = {(void *)world_queue_enqueue, (void *)world_queue_append, (void *)world_queue_dispatch};
-    for (unsigned i = 0; i < 3; i++) {
-        memset(expected, 0, sizeof(expected));
-        assert(world_queue_emit(expected, expected + 32, X4P(world_queue_entries[i]), targets[i], i));
-        assert(!memcmp(expected, thunk + 2560 + i * 64, 64));
-    }
     /* Native-entry CAS failure cannot revoke or free the already sealed page. */
     assert(!swap_word(main_word ^ 1, main_word ^ 2) && *(uint64_t *)(X4P(WORD_RVA)) == main_word &&
            thunk_page_rx(thunk));

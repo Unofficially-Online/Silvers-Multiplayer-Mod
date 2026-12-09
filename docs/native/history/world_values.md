@@ -46,3 +46,4 @@ the status states. `tools/dev/native_world_unknown_identity.py` reads them.
 
 A loading-UI reload starts the probe's Lua state again, while the native trace keeps its records. The probe asks
 for the three export cursors once (`world_values_cursors`) and goes on from there, so no row is exported twice.
+Removed in cut group 4 (8 Dec 2026): the load-time world trace chain, dead in play.

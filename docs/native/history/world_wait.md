@@ -45,3 +45,4 @@ Load-time calls are keyed only within the boot bound. Each load-time keying modu
 world_action, world_position) had its own fixed 120 s, shorter than the portable wire's 600 s startup bound, so a
 load between the two would have left calls unkeyed without a stop. `boot_limit_ms()` is now the one bound for the
 gate and these modules; a call past it is followed by stop 26 at the next boot frame.
+Cut group 4 (8 Dec 2026): the trace half removed; the Reattach hook, its thunk and pins stay for the AI wait RNG.

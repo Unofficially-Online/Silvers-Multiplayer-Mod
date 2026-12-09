@@ -147,13 +147,11 @@ static void agent_update_body(void *self, void *commands, float dt, double time,
         }
     }
     if (!s) {
-        world_trace_event *event = world_trace_begin(WT_AGENT, self, NULL, dt, time, cheap, 0);
         if (stats.active && boot_phase == 3 && actor_all_on()) {
             actor_all_agent_execute(original, self, commands, dt, time, cheap, actor_all_tls_rng());
         } else {
             original(self, commands, dt, time, cheap);
         }
-        world_trace_end(event);
         return;
     }
     if (s->tick != stats.issued) {

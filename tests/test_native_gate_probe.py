@@ -179,24 +179,6 @@ class SnapshotProbeTests(unittest.TestCase):
                 self.assertEqual(self.lua.globals().state.active,0)
             self.assertEqual(self.lua.globals().legacy_calls,0);self.assertEqual(self.lua.globals().reports,0)
 
-    def test_early_trace_manifest_precedes_load_and_retries_identically_after_ui_reload(self):
-        self.lua.execute('''
-          X4LAN_CONFIG.native_gate_world_trace_early=true
-          X4LAN_CONFIG.native_gate_world_trace_ticks=12
-          X4LAN_CONFIG.native_gate_world_hash_watch={'0000000000000063'}
-          local gate=package.loadlib('gate')();manifest_calls=0
-          gate.world_trace_config=function(ids,last)
-            assert(ids=='0000000000000063' and last==12);manifest_calls=manifest_calls+1;return 1
-          end
-          local load=LoadGame;LoadGame=function(slot) assert(manifest_calls==1);load(slot) end
-        ''')
-        self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
-        self.assertEqual(self.lua.globals().manifest_calls,1);self.assertEqual(self.lua.globals().loads,1)
-        self.lua.execute('state.boot_phase=3;state.issued=1;is_menu=false')
-        self.lua.execute(SOURCE);self.lua.execute('update()')
-        self.assertEqual(self.lua.globals().manifest_calls,2);self.assertEqual(self.lua.globals().loads,1)
-        self.assertFalse(any('ERROR' in line for line in self.lua.globals().logs.values()))
-
     def test_path_determinism_arms_before_loading_and_logs_every_admitted_tick(self):
         self.lua.execute('''
           X4LAN_CONFIG.native_gate_serial_pathing=true
@@ -4821,23 +4803,21 @@ class SnapshotProbeTests(unittest.TestCase):
             case=(value,result,rows)
             self.assertEqual(self.lua.globals().loads,int(accepted),case);self.assertEqual(refused,not accepted,case)
 
-    def test_ai_wait_rng_requires_exact_flag_identities_and_no_selected_wait_experiment(self):
-        for value,result,rows,identities,selected,accepted in (
-                ('true','1',True,True,False,True),('1','1',True,True,False,False),("'on'",'1',True,True,False,False),
-                ('true','0',True,True,False,False),('true','1',False,True,False,False),('true','1',True,False,False,False),
-                ('true','1',True,True,True,False)):
+    def test_ai_wait_rng_requires_exact_flag_identities(self):
+        for value,result,rows,identities,accepted in (
+                ('true','1',True,True,True),('1','1',True,True,False),("'on'",'1',True,True,False),
+                ('true','0',True,True,False),('true','1',False,True,False),('true','1',True,False,False)):
             self.setUp()
             self.lua.execute('''
               X4LAN_CONFIG.native_gate_ai_wait_rng=%s
               X4LAN_CONFIG.native_gate_world_identities=%s
-              if %s then X4LAN_CONFIG.native_gate_world_wait_rng_manifest='WAIT_POLICY_2;x' end
               local gate=package.loadlib('gate')()
               gate.ai_wait_rng=function() arm_calls=(arm_calls or 0)+1;return %s end
               if %s then gate.ai_wait_rng_row=function() end end
-            ''' % (value,'true' if identities else 'nil','true' if selected else 'false',result,'true' if rows else 'false'))
+            ''' % (value,'true' if identities else 'nil',result,'true' if rows else 'false'))
             self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
             refused=any('AI wait RNG refused' in line for line in self.lua.globals().logs.values())
-            case=(value,result,rows,identities,selected)
+            case=(value,result,rows,identities)
             self.assertEqual(self.lua.globals().loads,int(accepted),case);self.assertEqual(refused,not accepted,case)
 
     def test_find_order_arms_before_loading_and_logs_ticks_rows_and_stop(self):
@@ -5456,57 +5436,6 @@ class SnapshotProbeTests(unittest.TestCase):
             self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
             self.assertIsNone(self.lua.globals().row_arms);self.assertEqual(self.lua.globals().loads,0)
             self.assertTrue(any('event rows refused' in line for line in self.lua.globals().logs.values()))
-
-    def test_queue_config_follows_early_manifest_before_loading_and_retries(self):
-        self.lua.execute('''
-          X4LAN_CONFIG.native_gate_world_trace_early=true
-          X4LAN_CONFIG.native_gate_world_queue_trace=true
-          X4LAN_CONFIG.native_gate_world_trace_ticks=12
-          X4LAN_CONFIG.native_gate_world_hash_watch={'0000000000000063'}
-          local gate=package.loadlib('gate')();manifest_calls=0;queue_config_calls=0
-          gate.world_trace_config=function(ids,last) manifest_calls=manifest_calls+1;return 1 end
-          gate.world_queue_trace_config=function() assert(manifest_calls==queue_config_calls+1);queue_config_calls=queue_config_calls+1;return 1 end
-          local load=LoadGame;LoadGame=function(slot) assert(queue_config_calls==1);load(slot) end
-        ''')
-        self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
-        self.assertEqual(self.lua.globals().queue_config_calls,1)
-        self.lua.execute('state.boot_phase=3;state.issued=1;is_menu=false')
-        self.lua.execute(SOURCE);self.lua.execute('update()')
-        self.assertEqual(self.lua.globals().queue_config_calls,2)
-        self.assertEqual(self.lua.globals().loads,1)
-        self.assertFalse(any('ERROR' in line for line in self.lua.globals().logs.values()))
-
-    def test_world_trace_arms_after_capture_and_drains_append_only(self):
-        self.lua.execute('''
-          X4LAN_CONFIG.native_gate_world_hash_stride=1
-          X4LAN_CONFIG.native_gate_world_hash_watch={'0000000000000063'}
-          X4LAN_CONFIG.native_gate_world_trace_ticks=12
-          X4LAN_CONFIG.native_gate_world_queue_trace=true
-          local gate=package.loadlib('gate')();trace_available=0;trace_reads=0;queue_reads=0
-          gate.world_watch=function(saved) assert(saved=='0000000000000063');watch=true;return 1 end
-          gate.world_capture=function(tick) assert(watch);captured=tick;return 'tick='..tick..' state=WORLD_IMPORTED_1:'..tick end
-          gate.world_banks=function() return 'test' end
-          gate.world_page=function(n) assert(n==0);return 0 end
-          gate.world_detail=function(n) assert(n==0);return 0 end
-          gate.world_trace=function(last) assert(captured==1 and last==12);trace_available=2;return 1 end
-          gate.world_trace_row=function(row)
-            if row==0 then return trace_available end
-            assert(row==trace_reads+1);trace_reads=row;return 'WORLD_TRACE_TEST row='..row
-          end
-          gate.world_queue_trace_row=function(row)
-            if row==0 then return trace_available end
-            assert(row==queue_reads+1);queue_reads=row;return 'WORLD_QUEUE_TEST row='..row
-          end
-        ''')
-        self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
-        self.lua.execute('state.boot_phase=3;state.issued=1;is_menu=false')
-        self.lua.execute(SOURCE);self.lua.execute('update();update()')
-        self.assertEqual(self.lua.globals().trace_reads,2)
-        self.assertEqual(self.lua.globals().queue_reads,2)
-        self.lua.execute('state.issued=2;trace_available=3;update();update()')
-        self.assertEqual(self.lua.globals().trace_reads,3)
-        self.assertEqual(self.lua.globals().queue_reads,3)
-        self.assertFalse(any('ERROR' in line for line in self.lua.globals().logs.values()))
 
     def test_speech_observer_is_independent_and_both_npc_masks_are_exact(self):
         for scoped,deadline in ((False,False),(True,False),(False,True),(True,True)):

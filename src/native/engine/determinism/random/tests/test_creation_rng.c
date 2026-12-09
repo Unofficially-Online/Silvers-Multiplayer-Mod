@@ -583,27 +583,6 @@ static void configuration_guards(void) {
         CHECK(!creation_rng_configure(manifest, sizeof(manifest) - 1, preimage, sizeof(preimage) - 1));
         CHECK(!creation_rng_count && *(uint64_t *)(tls + 0x318) == caller_word);
     }
-    for (unsigned which = 0; which < 5; which++) {
-        reset();
-        if (which == 0) {
-            world_wait_started = 1;
-        }
-        if (which == 1) {
-            world_wait_rng_started = 1;
-        }
-        if (which == 2) {
-            world_find_started = 1;
-        }
-        if (which == 3) {
-            world_action_started = 1;
-        }
-        if (which == 4) {
-            world_values_started = 1;
-        }
-        CHECK(!creation_rng_configure(manifest, sizeof(manifest) - 1, preimage, sizeof(preimage) - 1));
-        world_wait_started = world_wait_rng_started = world_find_started = world_action_started =
-                world_values_started = 0;
-    }
     reset();
     rotation_configured = 1;
     CHECK(!creation_rng_configure(manifest, sizeof(manifest) - 1, preimage, sizeof(preimage) - 1));

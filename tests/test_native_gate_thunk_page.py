@@ -30,8 +30,6 @@ class ThunkPageSourceTests(unittest.TestCase):
             with self.subTest(stem=stem):
                 self.assertIn(code(f'if(!thunk_slot_ready({offset})) return 0;'), text)
         self.assertIn(code('if(!thunk_slot_ready(32)) return 0;'), code((ROOT/'core/gate.c').read_text()))
-        self.assertIn(code('if(!thunk_slot_ready(2560+i*64)) return 0;'),
-                      code(module(ROOT/'diagnostics/world_trace/world_queue.h')))
         # The request entry's trampoline (slot 2496) is written by the pilot inputs' install only.
         self.assertIn(code('!thunk_slot_ready(REQUEST_TRAMPOLINE)'), code((ROOT/'players/input/pilot_inputs/pass.h').read_text()))
 

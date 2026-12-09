@@ -309,42 +309,15 @@ static void test_ai_wait(void) {
     assert(ai_wait_ordinal(9, 0x80000, 0x1234, 0) == 2);
     test_aw_reset();
 
-    /* Inside the Wait observer (disabled or selected): one original call, keyed,
-     * and the observer sees the caller's word unchanged across the call. */
+    /* The hook's call (world_wait_restore_call): one original call, keyed, and the caller's word unchanged
+     * across the call. */
     test_aw_reset();
     uint64_t *(*saved_word)(void) = ai_wait_word;
     ai_wait_word = test_aw_word_source;
     test_aw_word = (uint64_t *)(test_aw_tls + 0x318);
     *test_aw_word = 0x4242;
-    world_wait_enabled = 0;
-    assert(world_wait_observe(test_aw_original, test_aw_self, test_aw_exec, test_aw_exec + 0x38, importer,
-                              test_aw_tls) == 1);
+    assert(ai_wait_call(test_aw_original, test_aw_self, test_aw_exec, test_aw_exec + 0x38, importer) == 1);
     assert(test_aw_calls == 1 && test_aw_seen == k1 && *test_aw_word == 0x4242 && ai_wait_keyed == 1);
-    const char *manifest =
-            "0000000000080d54,4,5,401baaab8a5ce5b5,3fb999999999999a,3fe0000000000000,move.idle";
-    unsigned count = 0;
-    assert(world_wait_parse(manifest, strlen(manifest), world_wait_selected, &count) && count == 1);
-    world_wait_selected_count = 1;
-    unsigned char table[0x134] = {0};
-    *(void **)(X4P(TABLE_RVA)) = table;
-    *(unsigned *)(test_aw_tls + 0x314) = 1;
-    boot_started = GetTickCount64();
-    world_wait_enabled = 1;
-    world_wait_restoring = 0;
-    test_aw_reset();
-    *test_aw_word = 0x4343;
-    assert(world_wait_observe(test_aw_original, test_aw_self, test_aw_exec, test_aw_exec + 0x38, importer,
-                              test_aw_tls) == 1);
-    assert(world_wait_ready() == 1 && !world_wait_events[0].errors &&
-           world_wait_events[0].rng_before == 0x4343 && world_wait_events[0].rng_after == 0x4343);
-    assert(world_wait_events[0].due_after == due1 && test_aw_seen == k1 && ai_wait_keyed == 1);
-    world_wait_enabled = 0;
-    world_wait_selected_count = 0;
-    memset(world_wait_selected, 0, sizeof(world_wait_selected));
-    memset(world_wait_events, 0, sizeof(world_wait_events));
-    world_wait_count = world_wait_calls = world_wait_import_calls = world_wait_foreign_calls = 0;
-    world_wait_unknown = world_wait_failures = world_wait_sequence = world_wait_peak = 0;
-    *(void **)(X4P(TABLE_RVA)) = NULL;
     ai_wait_word = saved_word;
 
     /* Rows: format, name, eviction marker, end, worst width. */
@@ -411,9 +384,6 @@ static void test_ai_wait(void) {
     stats.issued = 1;
     assert(!ai_wait_arm());
     stats.issued = 0;
-    InterlockedExchange(&world_wait_rng_started, 1);
-    assert(!ai_wait_arm());
-    InterlockedExchange(&world_wait_rng_started, 0);
     world_identity_installed = 0;
     assert(!ai_wait_arm());
     world_identity_installed = 1;
@@ -424,9 +394,7 @@ static void test_ai_wait(void) {
     memcpy(&rel, entry + 1, 4);
     assert(entry + 5 + rel == thunk + 2784 && ai_wait_entry_owned());
     assert(!ai_wait_install()); /* never twice */
-    /* The observer cannot re-read a patched entry as original; the selected experiment stays exclusive. */
-    assert(!world_wait_configure(manifest, strlen(manifest)) && !world_wait_started);
-    /* Adopt: arming over an installed entry (observer first) keeps it. */
+    /* Adopt: arming over an installed entry that is ours keeps it. */
     assert(ai_wait_arm() && ai_wait_armed && ai_wait_shared && ai_wait_active && ai_wait_owned());
     assert(ai_wait_arm()); /* idempotent on a loading-UI reload */
     entry[2] ^= 1;

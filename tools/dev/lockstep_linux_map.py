@@ -180,18 +180,18 @@ def extract_sites(files):
 
 
 FAMILIES = (
-    ('infrastructure', r'thunk|wire$|^shield_state$|^params_trace$|getup_diagnostic|world_hash|world_trace'),
+    ('infrastructure', r'thunk|wire$|^shield_state$|^params_trace$|getup_diagnostic|world_hash'),
     ('frame_gate', r'^gate$|boot_hold|timer_resolution|^seed$'),
     ('tls_rng', r'thread_rng|boot_rng_anchor|job_rng|render_rng|player_rng|npc_rng|camera_perturb'),
     ('gravidar', r'gravidar|radar|ai_schedule'),
     ('pathing', r'path_determinism|travel_|agent|actor_all|solver|spline|flight'),
     ('events', r'event_order|find_order|interrupt'),
     ('md', r'md_resume_rng|registry_md|script_rng_md'),
-    ('script_rng', r'script_rng|ai_wait_rng|region_rng|world_find_rng|world_position_rng|world_wait_rng|ai$'),
+    ('script_rng', r'script_rng|ai_wait_rng|region_rng|ai$'),
     ('bullets_physics', r'bullet|weapon|damage|death|contact|shape|body|mass|ship$|dock'),
-    ('nav', r'nav|velocity|world_safe_position|world_position'),
+    ('nav', r'nav|velocity'),
     ('attention', r'attention|view_points'),
-    ('created_ids', r'creat|world_identity|world_unknown|registry'),
+    ('created_ids', r'creat|world_identity|registry'),
     ('pilot_player', r'pilot|player|request|transition'),
     ('npc', r'npc_|nested_action'),
     ('world_queue', r'world_'),

@@ -96,7 +96,7 @@ static const world_nav_pin world_nav_pins[] = {
         {0xe8f250u, 10613u, "ae0d8b729a39a75f83b1c3d783585f587de1cc2e5eff846620f2f0c482504f52"},
         {0xeac170u, 123u, "8487d9a8922f92b790f68759933ac3011a10746f828a634ffc5fcb68ab24bd36"}};
 /* The travel snapshot rewrites one displacement byte inside Agent_UpdatePathing;
- * pin the native layout with the original byte substituted, as world trace does. */
+ * pin the native layout with the original byte substituted. */
 static int tsnap_unpatched_hash(unsigned rva, ULONG length, const char *expected);
 static int world_nav_layout_pins(void) {
     if (!world_nav_live_prefixes()) {

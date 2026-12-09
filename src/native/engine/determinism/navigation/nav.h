@@ -110,13 +110,11 @@ static void nav_move(void *self, double time) {
         nav_cadence_enter(self, time, &cadence);
     }
     if (!s) {
-        world_trace_event *event = world_trace_begin(WT_NAV, self, NULL, 0, time, 0, 0);
         if (stats.active && boot_phase == 3 && GetCurrentThreadId() == ui_thread && actor_all_on()) {
             actor_all_nav_execute(original, self, time, actor_all_tls_rng());
         } else {
             original(self, time);
         }
-        world_trace_end(event);
         nav_cadence_leave(self, &cadence, 1, 0);
         return;
     }

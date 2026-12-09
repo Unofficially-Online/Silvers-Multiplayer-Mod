@@ -146,10 +146,6 @@ static int join_import(uint64_t saved, uint64_t runtime, uint64_t *portable) {
  * when every client has enrolled them. Boot binds that only the snapshot's tick 0 can satisfy refuse. 1 with
  * why set. */
 static int join_config_refused(const join_tables *t, char *why, size_t cap) {
-    if (InterlockedCompareExchange(&world_trace_early, 0, 0)) {
-        snprintf(why, cap, "boot_bind:world_trace");
-        return 1;
-    }
     if (!snapshot_configured) {
         return 0;
     }

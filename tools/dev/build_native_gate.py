@@ -207,14 +207,6 @@ def build(args, p):
         compile_(common+[str(source/'core/net/tests/test_wire_crypto.c'), '-o', str(out/'test_wire_crypto.exe')], check=True)
         compile_(common+[str(source/'determinism/float/tests/test_rotation_xml_scope.c'),
                               '-o', str(out/'test_rotation_scope.exe')], check=True)
-        compile_(common+[str(source/'determinism/random/world/tests/test_world_find_rng.c'), '-lbcrypt', '-lws2_32',
-                              '-o', str(out/'test_world_find_rng.exe')], check=True)
-        compile_(common+[str(source/'diagnostics/world_trace/world_position/tests/test_world_position.c'),str(source/'diagnostics/world_trace/world_position/tests/test_world_position_frame.S'), '-lbcrypt', '-lws2_32',
-                              '-o', str(out/'test_world_position.exe')], check=True)
-        compile_(common+['-DNDEBUG',str(source/'determinism/random/world/tests/test_world_position_rng.c'),str(source/'diagnostics/world_trace/world_position/tests/test_world_position_frame.S'),
-                              str(source/'determinism/random/world/tests/test_world_position_rng_frame.S'),'-lbcrypt','-lws2_32','-o',str(out/'test_world_position_rng.exe')],check=True)
-        compile_(common+['-DNDEBUG',str(source/'diagnostics/world_trace/world_position/tests/test_world_safe_position.c'),str(source/'diagnostics/world_trace/world_position/tests/test_world_position_frame.S'),
-                              str(source/'diagnostics/world_trace/world_position/tests/test_world_safe_position_frame.S'),'-lbcrypt','-lws2_32','-o',str(out/'test_world_safe_position.exe')],check=True)
         compile_(common+[str(source/'determinism/random/tests/test_creation_forward.c'),
                               '-o', str(out/'test_creation_forward.exe')], check=True)
         compile_(common+['-shared', str(source/'determinism/random/tests/test_creation_rng.c'), '-lbcrypt', '-lws2_32',
@@ -265,19 +257,6 @@ def build(args, p):
             else:
                 run([sys.executable,str(ROOT/'tools/dev/check_exact_reciprocal.py'),'--windows',str(args.native_image.resolve()),
                                 '--export',str(out/'xrcp-export.bin')],check=True)
-        run([str(out/'test_world_find_rng.exe')]+([str(args.native_image.resolve())] if args.native_image else []), check=True)
-        if args.native_image:
-            export=out/'position-owned-export.log'
-            run([str(out/'test_world_position.exe'),str(args.native_image.resolve()),str(export)], check=True)
-            run([sys.executable,str(ROOT/'tools/dev/check_native_world_position.py'),str(export)],check=True)
-        if args.native_image:
-            export=out/'position-rng-owned-export.log'
-            run([str(out/'test_world_position_rng.exe'),str(args.native_image.resolve()),str(export)],check=True)
-            run([sys.executable,str(ROOT/'tools/dev/check_native_world_position_rng.py'),str(export)],check=True)
-        if args.native_image:
-            export=out/'safe-position-owned-export.log'
-            run([str(out/'test_world_safe_position.exe'),str(args.native_image.resolve()),str(export)],check=True)
-            run([sys.executable,str(ROOT/'tools/dev/check_native_world_safe_position.py'),str(export)],check=True)
         run([str(out/'test_creation_forward.exe')], check=True)
         if args.native_image:
             run([sys.executable, '-c', 'import ctypes,sys; d=ctypes.CDLL(sys.argv[1]); '

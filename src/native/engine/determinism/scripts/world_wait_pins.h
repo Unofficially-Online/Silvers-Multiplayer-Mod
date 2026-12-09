@@ -1,11 +1,11 @@
 /* World wait pins: the X4 code the saved-Wait hook depends on, checked byte for byte before it is installed.
  * The importer, the Wait's constructor and restore, the timed wake, the range draw, the saved-time reader
  * with its decimal parser and four constants, and the Wait's vtable entries.
- * Used by world_wait and ai_wait_rng when they arm; no switch.
+ * Used by ai_wait_rng when it arms; no switch.
  * History: docs/native/history/world_wait_pins.md */
 
-/* Entry point: world_wait_pins(), 1 when every pin holds. Callers: world_wait.h (world_wait_configure) and
- * ai_wait_rng.h (ai_wait_arm), on the UI thread before the load. None of the pinned functions is called. */
+/* Entry point: world_wait_pins(), 1 when every pin holds. Caller: ai_wait_rng.h (ai_wait_arm), on the UI
+ * thread before the load. None of the pinned functions is called. */
 
 /* ---- The pinned code: rva, size, SHA-256 of the 9.00 bytes ---- */
 
@@ -47,8 +47,31 @@ static const world_wait_pin world_wait_pin_list[] = {
         /* ---- The check ---- */
 
         {0x106d5b1, 40, "98cec6c522690356d88f9c9b8be8ef9e0cd59054dc9c2ea9db26b123bcd5b154"}};
+/* FrameTick, the loading-mode switches, GameClass::Load and the game clock setters (the load's frame). */
+static int world_wait_load_pins(void) {
+    /* FrameTick holds only our fixed-step branch patch: hash it with X4's word put back, refuse any other. */
+    unsigned char tick[2127];
+    unsigned short branch;
+    if (!read_local(X4P(TICK_RVA), tick, sizeof(tick))) {
+        return 0;
+    }
+    memcpy(&branch, tick + 0xfa3302 - TICK_RVA, 2);
+    if (dt_installed) {
+        if (branch != 0x9066) {
+            return 0;
+        }
+        branch = 0x0874;
+        memcpy(tick + 0xfa3302 - TICK_RVA, &branch, 2);
+    }
+    return hash_ok(tick, sizeof(tick), "5a966bc940eec10249ced85daf2751984ee5f1a2bfd28889d812831b221519be") &&
+           hash_ok(X4P(0xac2a50), 522, "2202cc0f6f274b684ad3535ea62549911d5f751778bf014b9120ba9aaa66746b") &&
+           hash_ok(X4P(0xac2c70), 446, "a2c4f27ac6dacdce5a58800b74dc3708db0cf10bdf03f1dabbed4760f99813a7") &&
+           hash_ok(X4P(0x9ee7a0), 9772, "38df90e5d9385e30279abbccfdb9f12f4789fe61cc2bed4632dc007cc2f54f9c") &&
+           hash_ok(X4P(0x14b8dc0), 89, "4d33bf40118fbb8789b8d3d92695100f42b704fd820bc0891148dc6d1a969347") &&
+           hash_ok(X4P(0x14b8e20), 101, "e416f11fb3a8d1f3d6c4e40995a2f57582064bd6e68539f636f96c2f3b6c3020");
+}
 static int world_wait_pins(void) {
-    if (!world_queue_phase_pins()) {
+    if (!world_wait_load_pins()) {
         return 0;
     }
     for (unsigned i = 0; i < sizeof(world_wait_pin_list) / sizeof(world_wait_pin_list[0]); i++) {

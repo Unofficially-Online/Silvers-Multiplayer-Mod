@@ -51,3 +51,4 @@ The values came next (world_values, 28 Oct).
 
 The phase check's limit on the time since the boot started follows the boot's own limit (`boot_limit_ms`) instead
 of a fixed 120 s, after busy saves needed a longer load.
+Removed in cut group 4 (8 Dec 2026): the load-time world trace chain, dead in play.

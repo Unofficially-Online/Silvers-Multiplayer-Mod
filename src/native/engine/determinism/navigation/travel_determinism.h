@@ -137,12 +137,12 @@ static void travel_join_timing(uint64_t entered, uint64_t released, uint64_t joi
         travel_sum_pass_us += travel_last_us;
     }
 }
-/* The pre-release work by part (sums, per tick as rates): the snapshot and trace boundaries, the AI
+/* The pre-release work by part (sums, per tick as rates): the snapshot boundary, the AI
  * schedule, the Gravidar publish, the zone/AI settles, the pilot/firing/cutscene/command-order modules, the
  * tempzone slot, the route drain. */
 #define TRAVEL_PRE_PARTS 7u
-/* ...and the post work's parts (path_release after the wait): the travel snapshot's splices, the world trace,
- * the tempzone grant, the path stamping, the command order's events, the spline routes (sum_post_*_us). */
+/* ...and the post work's parts (path_release after the wait): the travel snapshot's splices, an empty part
+ * (the removed world trace's boundary), the tempzone grant, the path stamping, the command order's events, the spline routes (sum_post_*_us). */
 #define TRAVEL_POST_PARTS 6u
 static uint64_t travel_sum_post_part_us[TRAVEL_POST_PARTS], travel_last_post_part_us[TRAVEL_POST_PARTS];
 static void travel_post_timing(const LARGE_INTEGER at[TRAVEL_POST_PARTS + 1]) {

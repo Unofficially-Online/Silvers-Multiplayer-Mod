@@ -425,13 +425,11 @@ static void flight_update_body(void *self, void *slot, float dt, double time, un
         sample = flight_sample_for(self, &actor);
     }
     if (!sample) {
-        world_trace_event *event = world_trace_begin(WT_STEERING, self, slot, dt, time, cheap, player);
         if (stats.active && boot_phase == 3 && actor_all_on()) {
             actor_all_flight_execute(original, self, slot, dt, time, cheap, player, actor_all_tls_rng());
         } else {
             original(self, slot, dt, time, cheap, player);
         }
-        world_trace_end(event);
         return;
     }
     if (sample->tick != stats.issued) {

@@ -73,3 +73,4 @@ Vtables and callers are compared as 9.00 RVAs after mapping from the running bui
 
 The early context's time bound is the gate's boot limit (`boot_limit_ms()`), which is the portable wire's startup
 bound when that is on.
+Removed in cut group 4 (8 Dec 2026): the load-time world trace chain, dead in play.

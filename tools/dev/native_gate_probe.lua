@@ -236,7 +236,7 @@ if rolling_slices ~= nil then
  assert(world_hash_schema=='WORLD_IMPORTED_2' and cfg.native_gate_world_hash_stride and
   cfg.native_gate_world_detail_rows==false, 'rolling census requires schema 2 and hashes-only output')
  for _,key in ipairs({'native_gate_join', 'native_gate_world_hash_join', 'native_gate_world_pages_window',
-  'native_gate_world_trace_ticks', 'native_gate_world_health_ticks', 'native_gate_world_nav_stride',
+  'native_gate_world_health_ticks', 'native_gate_world_nav_stride',
   'native_gate_nav_cadence_watch', 'native_gate_motion_watch_zones'}) do
   assert(not cfg[key], 'rolling census does not support '..key)
  end
@@ -372,7 +372,6 @@ if cfg.native_gate_join then
  for _,key in ipairs({'native_gate_hybrid','native_gate_player_orders'}) do
   assert(not cfg[key],'hot join: '..key..' keeps Lua state across ticks that the join package does not carry')
  end
- assert(not (join_joiner and cfg.native_gate_world_trace_ticks),'hot join: the world trace (native_gate_world_trace_ticks) arms at the session tick 1 only')
  if cfg.native_gate_join_evq_dump then assert(gate.join_evq_dump and gate.join_evq_dump(1)==1,'join evq dump refused') end
  if cfg.native_gate_join_precise then   -- savers write the join save at full precision, a version 13 joiner reads it exactly
   assert(gate.join_precise and gate.join_precise(1)==1,'join precise save refused')
@@ -2125,7 +2124,7 @@ do
   assert(type(k)=='number' and k%1==0 and k>=2 and k<=18000 and cfg.native_gate_world_hash_stride,
    'native_gate_world_hash_spread must be a tick count 2..18000, with native_gate_world_hash_stride')
   for _,key in ipairs({'native_gate_world_rolling_slices','native_gate_world_nav_stride','native_gate_world_pages_window',
-   'native_gate_world_trace_ticks','native_gate_motion_watch_zones','native_gate_hybrid','native_gate_world_static'}) do
+   'native_gate_motion_watch_zones','native_gate_hybrid','native_gate_world_static'}) do
    assert(cfg[key]==nil or cfg[key]==false,'native_gate_world_hash_spread does not combine with '..key..' (it needs captures of one tick)')
   end
   assert(type(gate.world_capture_spread)=='function','native_gate_world_hash_spread: this gate has no spread census (gate.world_capture_spread)')
@@ -2815,13 +2814,6 @@ row_cursors.stop_navmesh_post = function(can_resolve, aborted)
     installed == 0 and inflight == 0 and restored == 1 and cleanup == 0,
     'navmesh post evidence incomplete')
 end
-local world_trace_rows,world_queue_rows,world_wait_rows,world_wait_rng_rows=0,0,0,0
-local world_action_rows,world_values_rows,world_values_unknown_rows,world_unknown_identity_rows=0,0,0,0
-local world_values_cursors_loaded=false
-local world_safe_position_rows
-local world_position_rows
-local world_position_rng_rows
-local world_find_rows=0
 -- Event census rows: one bounded C row per log line, absolute cursor.
 local event_row_cursor=0
 local function drain_event_rows(limit)
@@ -3254,83 +3246,6 @@ local function drain_created_rows()
   local row=gate.created_row(created_row_cursor)
   if not row then break end
   log('CREATED_ROW '..row);created_row_cursor=created_row_cursor+1;emitted=emitted+1
- end
-end
-local function drain_world_trace()
- if not cfg.native_gate_world_trace_ticks then return end
- local count=assert(gate.world_trace_row(0),'world trace unavailable')
- for row=world_trace_rows+1,count do log(assert(gate.world_trace_row(row),'world trace row unavailable')) end
- world_trace_rows=count
- if cfg.native_gate_world_action_manifest then
-  local count=assert(gate.world_action_trace_row(0),'world action trace unavailable')
-  for row=world_action_rows+1,count do log(assert(gate.world_action_trace_row(row),'world action row unavailable')) end
-  world_action_rows=count
- end
- if cfg.native_gate_world_values then
-  if not world_values_cursors_loaded then
-   world_values_rows,world_values_unknown_rows,world_unknown_identity_rows=gate.world_values_cursors()
-   for _,cursor in ipairs({world_values_rows,world_values_unknown_rows,world_unknown_identity_rows}) do
-    assert(type(cursor)=='number' and cursor>=0 and cursor%1==0,'world retained cursor invalid')
-   end
-   assert(world_values_rows and world_values_unknown_rows and world_unknown_identity_rows,'world retained cursors unavailable')
-   world_values_cursors_loaded=true
-  end
-  local count=assert(gate.world_values_row(0),'world typed output trace unavailable')
-  assert(count>=world_values_rows,'world retained output cursor regressed')
-  for row=world_values_rows+1,count do log(assert(gate.world_values_row(row),'world typed output row unavailable')) end
-  world_values_rows=count
-  local unknown=assert(gate.world_values_unknown_row(0),'world unknown-owner trace unavailable')
-  assert(unknown>=world_values_unknown_rows,'world retained unknown cursor regressed')
-  for row=world_values_unknown_rows+1,unknown do log(assert(gate.world_values_unknown_row(row),'world unknown-owner row unavailable')) end
-  world_values_unknown_rows=unknown
-  local details=assert(gate.world_values_unknown_identity_row(0),'world unknown identity trace unavailable')
-  assert(details>=world_unknown_identity_rows,'world retained identity cursor regressed')
-  for row=world_unknown_identity_rows+1,details do log(assert(gate.world_values_unknown_identity_row(row),'world unknown identity row unavailable')) end
-  world_unknown_identity_rows=details
- end
- if cfg.native_gate_world_position then
-  if world_position_rows==nil then world_position_rows=gate.world_position_cursor() end
-  assert(type(world_position_rows)=='number' and world_position_rows>=0 and world_position_rows%1==0 and world_position_rows<=1344,'world position retained cursor invalid')
-  local count=assert(gate.world_position_row(0),'world position trace unavailable')
-  assert(type(count)=='number' and count%1==0 and count>=world_position_rows and count<=1344,'world position row count invalid')
-  for row=world_position_rows+1,count do log(assert(gate.world_position_row(row),'world position row unavailable')) end
-  world_position_rows=count
- end
- if cfg.native_gate_world_safe_position then
-  if world_safe_position_rows==nil then world_safe_position_rows=gate.world_safe_position_cursor() end
-  assert(type(world_safe_position_rows)=='number' and world_safe_position_rows>=0 and world_safe_position_rows%1==0 and world_safe_position_rows<=100,'world safe position retained cursor invalid')
-  local count=assert(gate.world_safe_position_row(0),'world safe position trace unavailable')
-  assert(type(count)=='number' and count%1==0 and count>=world_safe_position_rows and count<=100,'world safe position row count invalid')
-  for row=world_safe_position_rows+1,count do log(assert(gate.world_safe_position_row(row),'world safe position row unavailable')) end
-  world_safe_position_rows=count
- end
- if cfg.native_gate_world_position_rng_manifest then
-  if world_position_rng_rows==nil then world_position_rng_rows=gate.world_position_rng_cursor() end
-  assert(type(world_position_rng_rows)=='number' and world_position_rng_rows>=0 and world_position_rng_rows%1==0 and world_position_rng_rows<=24,'world position RNG retained cursor invalid')
-  local count=assert(gate.world_position_rng_row(0),'world position RNG receipts unavailable')
-  assert(type(count)=='number' and count%1==0 and count>=world_position_rng_rows and count<=24,'world position RNG row count invalid')
-  for row=world_position_rng_rows+1,count do log(assert(gate.world_position_rng_row(row),'world position RNG row unavailable')) end
-  world_position_rng_rows=count
- end
- if cfg.native_gate_world_find_rng_manifest then
-  local count=assert(gate.world_find_rng_row(0),'world FindComponent RNG trace unavailable')
-  for row=world_find_rows+1,count do log(assert(gate.world_find_rng_row(row),'world FindComponent RNG row unavailable')) end
-  world_find_rows=count
- end
- if cfg.native_gate_world_queue_trace then
-  local queued=assert(gate.world_queue_trace_row(0),'world queue trace unavailable')
-  for row=world_queue_rows+1,queued do log(assert(gate.world_queue_trace_row(row),'world queue row unavailable')) end
-  world_queue_rows=queued
- end
- if cfg.native_gate_world_wait_manifest then
-  local waited=assert(gate.world_wait_trace_row(0),'world wait trace unavailable')
-  for row=world_wait_rows+1,waited do log(assert(gate.world_wait_trace_row(row),'world wait row unavailable')) end
-  world_wait_rows=waited
-  if cfg.native_gate_world_wait_rng_manifest then
-   local count=assert(gate.world_wait_rng_row(0),'world Wait RNG trace unavailable')
-   for row=world_wait_rng_rows+1,count do log(assert(gate.world_wait_rng_row(row),'world Wait RNG row unavailable')) end
-   world_wait_rng_rows=count
-  end
  end
 end
 local function trace_radar_objects(raw,tick)
@@ -10164,25 +10079,13 @@ local function frame()
    assert(snapshot and #cfg.native_gate_snapshot_fixture==12,'invalid snapshot fixture manifest')
    assert(gate.snapshot_fixture(table.concat(cfg.native_gate_snapshot_fixture,','))==1,'snapshot fixture manifest refused')
   end
-  if cfg.native_gate_world_trace_early then
-   assert(snapshot and gate.world_trace_config(table.concat(cfg.native_gate_world_hash_watch,','),cfg.native_gate_world_trace_ticks)==1,'early world trace manifest refused')
-   if cfg.native_gate_world_queue_trace then assert(gate.world_queue_trace_config()==1,'world queue trace configuration refused') end
-   if cfg.native_gate_world_wait_manifest then assert(gate.world_wait_trace_config(cfg.native_gate_world_wait_manifest)==1,'world wait trace configuration refused') end
-   if cfg.native_gate_world_wait_rng_manifest then assert(gate.world_wait_rng_config(cfg.native_gate_world_wait_rng_manifest)==1,'world Wait RNG experiment configuration refused') end
-   if cfg.native_gate_world_action_manifest then assert(gate.world_action_trace_config(cfg.native_gate_world_action_manifest)==1,'world action trace configuration refused') end
-   if cfg.native_gate_world_values then assert(cfg.native_gate_world_action_manifest and gate.world_values_config()==1,'world typed output configuration refused') end
-   if cfg.native_gate_world_position then assert(cfg.native_gate_world_position==true and cfg.native_gate_world_values and cfg.native_gate_world_action_manifest and gate.world_position_config()==1,'world position configuration refused') end
-   if cfg.native_gate_world_safe_position then assert(cfg.native_gate_world_safe_position==true and cfg.native_gate_world_position and gate.world_safe_position_config()==1,'world safe position configuration refused') end
-   if cfg.native_gate_world_find_rng_manifest then assert(cfg.native_gate_world_values and cfg.native_gate_world_wait_rng_manifest and gate.world_find_rng_config(cfg.native_gate_world_find_rng_manifest)==1,'world FindComponent RNG configuration refused') end
-   if cfg.native_gate_world_position_rng_manifest then assert(cfg.native_gate_world_position and cfg.native_gate_world_find_rng_manifest and gate.world_position_rng_config(cfg.native_gate_world_position_rng_manifest)==1,'world position RNG configuration refused') end
-  end
   -- Load-time AI Wait durations: the snapshot load re-draws the duration of
   -- every saved blocking <wait>; key that draw by saved owner, script position
   -- and saved start time instead of the natural load-time word. Shares the
   -- Wait observer's entry hook, so it arms after the observer. Default off.
   if cfg.native_gate_ai_wait_rng then
    assert(snapshot and cfg.native_gate_ai_wait_rng==true and cfg.native_gate_world_identities and
-    not cfg.native_gate_world_wait_rng_manifest and gate.ai_wait_rng and gate.ai_wait_rng_row and
+    gate.ai_wait_rng and gate.ai_wait_rng_row and
     gate.ai_wait_rng()==1,'AI wait RNG refused')
    log('AI_WAIT_RNG_ARMED')
   end
@@ -11232,18 +11135,6 @@ local function frame()
   elseif cfg.native_gate_world_hash_stride then
    log('WORLD_HASH_STOP scans='..s.world_hash_scans..' failures='..s.world_hash_failures..(ticklog.spread and gate.world_spread_status and ' spread='..ticklog.spread..' '..tostring(gate.world_spread_status()) or ''))
   end
-  if cfg.native_gate_world_trace_ticks then
-   drain_world_trace();log('WORLD_TRACE_STOP '..assert(gate.world_trace_status(),'world trace status unavailable'))
-   if cfg.native_gate_world_queue_trace then log('WORLD_QUEUE_STOP '..assert(gate.world_queue_trace_status(),'world queue status unavailable')) end
-   if cfg.native_gate_world_wait_manifest then log('WORLD_WAIT_STOP '..assert(gate.world_wait_trace_status(),'world wait status unavailable')) end
-   if cfg.native_gate_world_wait_rng_manifest then log('WORLD_WAIT_RNG_STOP '..assert(gate.world_wait_rng_status(),'world Wait RNG status unavailable')) end
-   if cfg.native_gate_world_action_manifest then log('WORLD_ACTION_STOP '..assert(gate.world_action_trace_status(),'world action status unavailable')) end
-   if cfg.native_gate_world_values then log('WORLD_UNKNOWN_IDENTITY_STOP '..assert(gate.world_values_unknown_identity_status()));log('WORLD_VALUES_STOP '..assert(gate.world_values_status(),'world typed output status unavailable')) end
-   if cfg.native_gate_world_position then log('WORLD_POSITION_STOP '..assert(gate.world_position_status(),'world position status unavailable')) end
-   if cfg.native_gate_world_safe_position then log('WORLD_SAFE_POSITION_STOP '..assert(gate.world_safe_position_status(),'world safe position status unavailable')) end
-   if cfg.native_gate_world_position_rng_manifest then log('WORLD_POSITION_RNG_STOP '..assert(gate.world_position_rng_status(),'world position RNG status unavailable')) end
-   if cfg.native_gate_world_find_rng_manifest then log('WORLD_FIND_STOP '..assert(gate.world_find_rng_status(),'world FindComponent RNG status unavailable')) end
-  end
   if cfg.native_gate_damage_diag then log('DAMAGE_STOP calls='..s.damage_calls..' restored='..s.damage_restored..' failures='..s.damage_failures) end
   if cfg.native_gate_contact_diag then log('CONTACT_STOP calls='..s.contact_calls..' restored='..s.contact_restored..' failures='..s.contact_failures) end
   if cfg.native_gate_constraint_diag and gate.constraint_status then log('CONSTRAINT_STOP '..tostring(gate.constraint_status())..' '..tostring(gate.island_order_status and gate.island_order_status())) end
@@ -12091,9 +11982,7 @@ local function frame()
    if X4LAN_NATIVE_HYBRID then world_hash_state=X4LAN_NATIVE_HYBRID.census(tick,world_hash_state) end
    if cfg.native_gate_world_hash_shields then log('WORLD_HASH_SHIELDS tick='..tick..' '..gate.world_hash_shields_status()) end
    if cfg.native_gate_area_jobs and gate.area_jobs_status then log('AREA_JOBS tick='..tick..' '..gate.area_jobs_status()) end
-   if tick==1 and cfg.native_gate_world_trace_ticks then assert(gate.world_trace(cfg.native_gate_world_trace_ticks)==1,'world trace arm refused') end
   end
-  drain_world_trace()
   ticklog.ui_guard(tick)
   local health=cfg.native_gate_world_health_ticks
   if health and health[1]<=tick and tick<=health[2] then
@@ -13474,20 +13363,6 @@ SetScript('onUpdate',function()
    if pilot_view.own_throttle then ticklog.try(function() log('OWN_THROTTLE_STOP '..tostring(gate.own_throttle_status())) end) end
    if pilot_view.hits then ticklog.try(function() log('HIT_CLAIMS_STOP '..tostring(gate.hit_claims_status())) end) end
    if pilot_view.fire then ticklog.try(function() log('PILOT_FIRE_STOP '..tostring(gate.pilot_fire_status())) end) end
-   if cfg.native_gate_world_trace_ticks then
-    ticklog.try(function()
-     drain_world_trace();log('WORLD_TRACE_STOP '..assert(gate.world_trace_status()))
-     if cfg.native_gate_world_queue_trace then log('WORLD_QUEUE_STOP '..assert(gate.world_queue_trace_status())) end
-     if cfg.native_gate_world_wait_manifest then log('WORLD_WAIT_STOP '..assert(gate.world_wait_trace_status())) end
-     if cfg.native_gate_world_wait_rng_manifest then log('WORLD_WAIT_RNG_STOP '..assert(gate.world_wait_rng_status())) end
-     if cfg.native_gate_world_action_manifest then log('WORLD_ACTION_STOP '..assert(gate.world_action_trace_status())) end
-     if cfg.native_gate_world_values then log('WORLD_UNKNOWN_IDENTITY_STOP '..assert(gate.world_values_unknown_identity_status()));log('WORLD_VALUES_STOP '..assert(gate.world_values_status())) end
-     if cfg.native_gate_world_position then log('WORLD_POSITION_STOP '..assert(gate.world_position_status())) end
-     if cfg.native_gate_world_safe_position then log('WORLD_SAFE_POSITION_STOP '..assert(gate.world_safe_position_status())) end
-     if cfg.native_gate_world_position_rng_manifest then log('WORLD_POSITION_RNG_STOP '..assert(gate.world_position_rng_status())) end
-     if cfg.native_gate_world_find_rng_manifest then log('WORLD_FIND_STOP '..assert(gate.world_find_rng_status())) end
-    end)
-   end
   end
   done=true
  end

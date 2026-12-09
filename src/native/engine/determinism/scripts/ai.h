@@ -184,60 +184,6 @@ static uint64_t ai_script(void *context, char text[96]) {
     return ai_script_with(read_local, context, text);
 }
 
-/* ---- World trace (diagnostics/world_trace/) ---- */
-
-static void *world_trace_ai_owner(void *context) {
-    if (!world_trace_early || !world_trace_enabled) {
-        return NULL;
-    }
-    unsigned char *entity;
-    if (!x4_ai_script_context_read_entity_at((unsigned char *)context, &entity, 8)) {
-        return NULL;
-    }
-    for (unsigned depth = 0; entity && depth < 16; depth++) {
-        uint64_t id;
-        if (!x4_component_read_runtime_id_at(entity, &id, 8)) {
-            return NULL;
-        }
-        for (unsigned i = 0; i < world_trace_watch_count; i++) {
-            if (entity == world_trace_watches[i].object && id == world_trace_watches[i].runtime) {
-                return entity;
-            }
-        }
-        unsigned char *next;
-        if (!x4_component_read_parent_at(entity, &next, 8) || next == entity) {
-            return NULL;
-        }
-        entity = next;
-    }
-    return NULL;
-}
-static void world_trace_ai_execute(ai_run_fn original, world_trace_event *event, void *owner, void *exec,
-                                   void *context, uintptr_t caller) {
-    if (event) {
-        if (caller != (uintptr_t)(X4P(X4_AI_DIRECTOR_MOVE_EXEC_STATE_RUN_RETURN)) ||
-            !ai_script(context, event->script) ||
-            !x4_exec_state_read_program_counter_at((unsigned char *)exec, &event->pc_before, 8)) {
-            event->errors |= 32;
-        } else {
-            event->caller = (unsigned)(X4R(caller));
-        }
-    }
-    original(exec);
-    if (event) {
-        if (!x4_exec_state_read_program_counter_at((unsigned char *)exec, &event->pc_after, 8) ||
-            world_trace_ai_owner(context) != owner) {
-            event->errors |= 64;
-        }
-        world_trace_end(event);
-    }
-}
-static void world_trace_ai_observe(ai_run_fn original, void *exec, void *context, uintptr_t caller) {
-    void *owner = world_trace_ai_owner(context);
-    world_trace_event *event = owner ? world_trace_begin(WT_AI, owner, NULL, 0, 0, 0, 0) : NULL;
-    world_trace_ai_execute(original, event, owner, exec, context, caller);
-}
-
 /* ---- The run ---- */
 
 static void ai_execute(ai_run_fn original, ai_sample *s, unsigned actor, uint64_t *rng, void *exec) {
@@ -297,7 +243,7 @@ static __attribute__((noinline)) void ai_run(void *exec) {
             registry_observe_ai(exec, context, (void *)caller);
         }
         if (!actor) {
-            world_trace_ai_observe(original, exec, context, caller);
+            original(exec);
             goto done;
         }
         ai_sample *s = &ai_samples[actor - 1];

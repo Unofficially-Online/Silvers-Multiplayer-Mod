@@ -63,13 +63,13 @@ class Sources(unittest.TestCase):
             self.assertIsNone(m.evaluate(bad, macros), bad)
 
     def test_families(self):
-        cases = {'core/gate.c': 'frame_gate', 'determinism/random/world/world_position_rng_pins.h': 'script_rng',
+        cases = {'core/gate.c': 'frame_gate', 'determinism/scripts/ai_wait_rng.h': 'script_rng',
                  'session/world_nav.h': 'nav', 'x4/thunk_emit.h': 'infrastructure',
                  'determinism/creation/registry_md.h': 'md', 'determinism/scripts/radar/gravidar.h': 'gravidar',
                  'determinism/random/thread_rng.h': 'tls_rng', 'determinism/physics/bullet_cadence.h': 'bullets_physics',
                  'determinism/creation/world_created.h': 'created_ids', 'players/input/pilot_inputs.h': 'pilot_player',
                  'determinism/scripts/event_order.h': 'events', 'determinism/navigation/path_determinism.h': 'pathing',
-                 'determinism/attention/view_points/view_points.h': 'attention', 'diagnostics/world_trace/world_queue.h': 'world_queue'}
+                 'determinism/attention/view_points/view_points.h': 'attention', 'determinism/scripts/world_wait.h': 'world_queue'}
         for name, family in cases.items(): self.assertEqual(m.family(name), family, name)
 
 

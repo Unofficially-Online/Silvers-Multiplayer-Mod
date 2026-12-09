@@ -27,3 +27,4 @@ the world position hooks and the FindComponent RNG experiment.
 ## Both X4 builds (2 Dec 2026)
 
 The RVAs are the 9.00 image's; on the hotfix build of 2 Dec they map through the build table like every other pin.
+Removed in cut group 4 (8 Dec 2026): the load-time world trace chain, dead in play.

@@ -52,3 +52,4 @@ replaced by the module's own test before it includes the gate.
 ## 2 Dec
 
 Moved onto the build table (X4P) with the rest of the gate for the X4 hotfix of 2 Dec.
+Removed in cut group 4 (8 Dec 2026): the load-time world trace chain, dead in play.

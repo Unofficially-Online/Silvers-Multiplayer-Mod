@@ -55,3 +55,4 @@ The 9.00 addresses map through the build table to the hotfix build like every ot
 
 ## 2026-12-04: load-time bound
 The guard accepts the load phase only within the boot time limit (`boot_limit_ms`).
+Removed in cut group 4 (8 Dec 2026): the load-time world trace chain, dead in play.

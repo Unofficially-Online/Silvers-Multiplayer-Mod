@@ -7542,123 +7542,163 @@ static const x4_function x4_fn_math_sincos_sse2 = {0x1750830u, 0x938u, "64cac5f6
 static const x4_function x4_fn_math_sincos_fma3 = {0x1751170u, 0x771u, "b96d3ace3cc0115f6e32af2d03c529ff24253628090f71a3346fb4ea33f4aee5", "math.sincos_fma3"};
 #define X4_RVA_MATH_ACOSF 0x1a19250u /* unverified: pin of CRT acosf (our replacement is the watch wrapper) */
 static const x4_function x4_fn_math_acosf = {0x1a19250u, 0x22cu, "69ed9abac17653ec3b63050e5f968c54a39be0da57ad07b292010ccfa38444d5", "math.acosf"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 16 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_50 0x1c68570u
 static const x4_function x4_pin_math_constant_50 = {0x1c68570u, 0x10u, "3688c49936449c44a64678bd3f71b8fe183b2bd327cc73022674ab97d303339e", "math.constant_50"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 4 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_54 0x1c68580u
 static const x4_function x4_pin_math_constant_54 = {0x1c68580u, 0x4u, "e00e5eb9444182f352323374ef4e08ebcb784725fdd4fd612d7730540b3e0c8c", "math.constant_54"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 16 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_53 0x1c68590u
 static const x4_function x4_pin_math_constant_53 = {0x1c68590u, 0x10u, "5ac9fec76485699e0febf9d73c56ce0dff0ad05c1c04e6824741d599fa988b9f", "math.constant_53"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 4 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_51 0x1c685a0u
 static const x4_function x4_pin_math_constant_51 = {0x1c685a0u, 0x4u, "75ce1f4e6c052ea6fec089042a96928fda84ea969c99b35f6894a1819226ac5e", "math.constant_51"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 4 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_52 0x1c685b0u
 static const x4_function x4_pin_math_constant_52 = {0x1c685b0u, 0x4u, "ffe8a9dbe92ed9fa0338c87ae9707c16511c68059475793054e2d246bddead75", "math.constant_52"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 4 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_9 0x2287928u
 static const x4_function x4_pin_math_constant_9 = {0x2287928u, 0x4u, "d0a82c1f8e04943e4aeb372ea0ada34a0935fc9b82fb013a0fdf426c7e684a33", "math.constant_9"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 8 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_14 0x2287930u
 static const x4_function x4_pin_math_constant_14 = {0x2287930u, 0x8u, "7446ff0c35e2f9748a80c7ffe68d309b4516dcf7acc78a144843ea18296929c9", "math.constant_14"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 4 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_11 0x2287938u
 static const x4_function x4_pin_math_constant_11 = {0x2287938u, 0x4u, "e3f9964f7087fae8f8c7747347a16008329d56cfcf34a2ba351998785dbc016b", "math.constant_11"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 4 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_12 0x228793cu
 static const x4_function x4_pin_math_constant_12 = {0x228793cu, 0x4u, "b0d7f085a54cf52db5788964a6a0b0b96fbafd573aba5e0606fe387f434c719f", "math.constant_12"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 4 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_13 0x2287940u
 static const x4_function x4_pin_math_constant_13 = {0x2287940u, 0x4u, "3e26786172abe61022657d72103142efa8974fb9a018dce5d5a4a54d90ff2436", "math.constant_13"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 4 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_10 0x2287944u
 static const x4_function x4_pin_math_constant_10 = {0x2287944u, 0x4u, "52eb41e88b57e123947aa7ea18534cee36cbcd89db32f8219566fb5db040197d", "math.constant_10"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 4 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_8 0x2287948u
 static const x4_function x4_pin_math_constant_8 = {0x2287948u, 0x4u, "3147c96cdbe7e65cf3de67bcbc918f869624a7a3ee5d1aaa89789ac58864032b", "math.constant_8"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 16 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_49 0x2287950u
 static const x4_function x4_pin_math_constant_49 = {0x2287950u, 0x10u, "8a5f16f43d7be9d5da1bb71656fa69fcc035482b234cfd571954d046f0ca954a", "math.constant_49"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 16 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_43 0x2287960u
 static const x4_function x4_pin_math_constant_43 = {0x2287960u, 0x10u, "6db4845ea3835187f15ebd6bdf52f0c51684d803eb0d4ac481f48faf042421f1", "math.constant_43"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 16 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_45 0x2287980u
 static const x4_function x4_pin_math_constant_45 = {0x2287980u, 0x10u, "0fec49e5cb80c80f848a00237963650b3d777cd7a75e6fadc16db41e7b6b92e1", "math.constant_45"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 8 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_27 0x2287990u
 static const x4_function x4_pin_math_constant_27 = {0x2287990u, 0x8u, "4cfa5b42ca669328764e67cd9a34bb8f90b16ed7ca8d85e8443783d7ccce15ed", "math.constant_27"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 8 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_28 0x22879b0u
 static const x4_function x4_pin_math_constant_28 = {0x22879b0u, 0x8u, "4538ea218d59664abcfbb1c020ee9c0f99a82a170bf6f9573bfeb1c7d6b75aa1", "math.constant_28"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 8 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_20 0x22879c0u
 static const x4_function x4_pin_math_constant_20 = {0x22879c0u, 0x8u, "81b6e2a4b36d6e3769d1dbdc98c6acd12183f4009025b003ccd2c203b16c365b", "math.constant_20"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 8 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_29 0x22879d0u
 static const x4_function x4_pin_math_constant_29 = {0x22879d0u, 0x8u, "ab21db2057bd0ec4762c3b57798236b757f62e9bf602e6c56d5345cda3503f11", "math.constant_29"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 8 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_30 0x22879e0u
 static const x4_function x4_pin_math_constant_30 = {0x22879e0u, 0x8u, "6dadf23375d04ec64bb17809c41c5443c69f358205504bb30687377e5bd63cba", "math.constant_30"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 8 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_31 0x22879f0u
 static const x4_function x4_pin_math_constant_31 = {0x22879f0u, 0x8u, "5e48a2b5e3633a2333915cf9f5b3a8145c5df796ecf83a2251cd3bcce8005003", "math.constant_31"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 4 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_38 0x2287a00u
 static const x4_function x4_pin_math_constant_38 = {0x2287a00u, 0x4u, "d7173dd8a9e81deded3f2e4719ef149effbd21afd81da9d10ed50b5dff69a708", "math.constant_38"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 16 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_48 0x2287a10u
 static const x4_function x4_pin_math_constant_48 = {0x2287a10u, 0x10u, "fa7c63f601691b958793c6d5ebe2ec4456e1a35b2b448b4f3e55cd1f86787673", "math.constant_48"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 8 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_46 0x2287a20u
 static const x4_function x4_pin_math_constant_46 = {0x2287a20u, 0x8u, "c3f113d6cbe802411220c98356d28b3c4ce2b9b769df839bd479276aff85c18e", "math.constant_46"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 8 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_39 0x2287a30u
 static const x4_function x4_pin_math_constant_39 = {0x2287a30u, 0x8u, "1cf9ca200cb3f4f7b948574c3557d764b59b879ec592daa2cdf3ad69c1371275", "math.constant_39"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 8 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_41 0x2287a40u
 static const x4_function x4_pin_math_constant_41 = {0x2287a40u, 0x8u, "5de7613f0e40b84bb878640d7a5317be915830a141c5560838f2b7f15a7471aa", "math.constant_41"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 8 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_40 0x2287a50u
 static const x4_function x4_pin_math_constant_40 = {0x2287a50u, 0x8u, "22b6f43bd8d27738d3213f29e96b62d01d9d6c0ab4f9732aaae803186f51eab7", "math.constant_40"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 8 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_42 0x2287a60u
 static const x4_function x4_pin_math_constant_42 = {0x2287a60u, 0x8u, "b470cfa4a422ec54f12df1c42260892dd78d806709947eb3847c29b40ec8c232", "math.constant_42"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 8 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_25 0x2287a68u
 static const x4_function x4_pin_math_constant_25 = {0x2287a68u, 0x8u, "5145337da8a23292799ace2d932e68186e5fb42e57461b43e1bb5788546d2825", "math.constant_25"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 4 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_18 0x2287a70u
 static const x4_function x4_pin_math_constant_18 = {0x2287a70u, 0x4u, "ea0eb021dc2ad082eb7325b55ba9a512899156fc727e9c318c8ee581965fd5b0", "math.constant_18"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 4 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_19 0x2287a78u
 static const x4_function x4_pin_math_constant_19 = {0x2287a78u, 0x4u, "9d459b445179d46efc315fd7ef9a5c8185bd7f3e2860dc6d325ab1b85acf6a96", "math.constant_19"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 8 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_35 0x228ded0u
 static const x4_function x4_pin_math_constant_35 = {0x228ded0u, 0x8u, "e1c54f41b449d2997ce426b22b0e24103c258a4e35632dcce8da80d964140bd8", "math.constant_35"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 8 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_37 0x228ded8u
 static const x4_function x4_pin_math_constant_37 = {0x228ded8u, 0x8u, "6bdbb0f0f2e942854f964027875a065a0dad7068784f68a51fd17171d923b663", "math.constant_37"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 8 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_34 0x228dee0u
 static const x4_function x4_pin_math_constant_34 = {0x228dee0u, 0x8u, "3793a99a77a45312b2821b1e22a212ab21943c46def4fea9d73cc86904d3a21d", "math.constant_34"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 8 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_36 0x228dee8u
 static const x4_function x4_pin_math_constant_36 = {0x228dee8u, 0x8u, "086121e816f7c725ef4577388697457cbce810ee756b7ebcab90cbd0489cee27", "math.constant_36"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 8 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_33 0x228def0u
 static const x4_function x4_pin_math_constant_33 = {0x228def0u, 0x8u, "0e7bdbf8b02478924d7fab37dbd5e837486d55cbdfac0312eb3be9d100c9048e", "math.constant_33"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 8 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_24 0x228df00u
 static const x4_function x4_pin_math_constant_24 = {0x228df00u, 0x8u, "423248feca0ce5368564875ec2da0644d5c1e77fe1effafb850f8ce4bd0b2c44", "math.constant_24"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 8 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_22 0x228df08u
 static const x4_function x4_pin_math_constant_22 = {0x228df08u, 0x8u, "c3db71f2a0d1a6669c64c3469dc3059eb3058ff1d5fd66ce1ec4847112e09127", "math.constant_22"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 8 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_23 0x228df10u
 static const x4_function x4_pin_math_constant_23 = {0x228df10u, 0x8u, "f938ae6088baee6e7c0acd907021bf058056de53fca12f0a6bfd76bd57272230", "math.constant_23"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 8 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_21 0x228df18u
 static const x4_function x4_pin_math_constant_21 = {0x228df18u, 0x8u, "d61db370e5bb971e5183eff656eceb633fb0516fdd435bedd56b738b3456337f", "math.constant_21"};
@@ -7668,81 +7708,104 @@ static const x4_function x4_pin_math_constant_7 = {0x2cbe430u, 0x4u, "d99e584352
 /* unverified: pin 4 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_3 0x2cbe5d4u
 static const x4_function x4_pin_math_constant_3 = {0x2cbe5d4u, 0x4u, "e00e5eb9444182f352323374ef4e08ebcb784725fdd4fd612d7730540b3e0c8c", "math.constant_3"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 4 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_2 0x2cbe748u
 static const x4_function x4_pin_math_constant_2 = {0x2cbe748u, 0x4u, "ffe8a9dbe92ed9fa0338c87ae9707c16511c68059475793054e2d246bddead75", "math.constant_2"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 8 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_17 0x2cbe8e0u
 static const x4_function x4_pin_math_constant_17 = {0x2cbe8e0u, 0x8u, "c3f113d6cbe802411220c98356d28b3c4ce2b9b769df839bd479276aff85c18e", "math.constant_17"};
 /* unverified: pin 4 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_16 0x2cbe918u
 static const x4_function x4_pin_math_constant_16 = {0x2cbe918u, 0x4u, "d88c86f15bbea365d658ad95a81d45367c465f7af6f7264fb077f01747ddc77d", "math.constant_16"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 8 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_15 0x2cbe960u
 static const x4_function x4_pin_math_constant_15 = {0x2cbe960u, 0x8u, "8b5319c77d1df2dcfcc3c1d94ab549a29d2b8b9f61372dc803146cbb1d2800b9", "math.constant_15"};
 /* unverified: pin 4 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_5 0x2cbeab4u
 static const x4_function x4_pin_math_constant_5 = {0x2cbeab4u, 0x4u, "3a1d8964b4fe305b5d25d90b8ba168d95e559961da4a9b22df4558cc257e7e11", "math.constant_5"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 4 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_73 0x2cbebdcu
 static const x4_function x4_pin_math_constant_73 = {0x2cbebdcu, 0x4u, "12d85026b5109a3119231704608d5991a63d8d397d2867a9fc522305810ddb76", "math.constant_73"};
 /* unverified: pin 4 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_4 0x2cbf01cu
 static const x4_function x4_pin_math_constant_4 = {0x2cbf01cu, 0x4u, "c68830a25204a09f8e77aada6bc5807f607cccaaa0ebb2a7122d317584478a8b", "math.constant_4"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 16 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_6 0x2cc2a70u
 static const x4_function x4_pin_math_constant_6 = {0x2cc2a70u, 0x10u, "df141773470ba96aff5d6e9264a0bd638c9c6f3bb7ad30881cf4db943b5dd021", "math.constant_6"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 16 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_68 0x6e19000u
 static const x4_function x4_pin_math_constant_68 = {0x6e19000u, 0x10u, "3b11da84f00f0bd394c3f0bb8f50e0f6b173fd88e048d0894fe181366059c4ae", "math.constant_68"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 16 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_55 0x6e1ad00u
 static const x4_function x4_pin_math_constant_55 = {0x6e1ad00u, 0x10u, "c66856d3622ef1af1acca8762554ca873b9ea946fc38967d2d42caba297dc8d7", "math.constant_55"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 16 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_63 0x6e1ad40u
 static const x4_function x4_pin_math_constant_63 = {0x6e1ad40u, 0x10u, "0abd883a5e700ee8e16d3540bf9d2cdbbfcd0030eb2fe2d1ae57d54f42aaa9c1", "math.constant_63"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 16 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_67 0x6e1ad80u
 static const x4_function x4_pin_math_constant_67 = {0x6e1ad80u, 0x10u, "c9f0c78bc4c861589e022d37d8cffbbdc88d92826e40a9c2ba1c17bd96af8297", "math.constant_67"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 16 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_72 0x6e1adc0u
 static const x4_function x4_pin_math_constant_72 = {0x6e1adc0u, 0x10u, "60e580a765330d90ba6653aca2cf23e595d831090dca1e5d8752849d42ffec61", "math.constant_72"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 16 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_71 0x6e1ae00u
 static const x4_function x4_pin_math_constant_71 = {0x6e1ae00u, 0x10u, "82af00d95985975576731b6be57bbdc3c3654deec5a07e2d6567fede00dd4a99", "math.constant_71"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 16 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_70 0x6e1ae40u
 static const x4_function x4_pin_math_constant_70 = {0x6e1ae40u, 0x10u, "a6ce1aacec14bbe7ab00b829096288ff9e1d6580fe8be2e13e765224c1b325db", "math.constant_70"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 16 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_69 0x6e1ae80u
 static const x4_function x4_pin_math_constant_69 = {0x6e1ae80u, 0x10u, "82029e7c59263bf08edb49531faac28b52547e3297e1ca560b1495fed5239d4a", "math.constant_69"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 16 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_58 0x6e1aec0u
 static const x4_function x4_pin_math_constant_58 = {0x6e1aec0u, 0x10u, "fec9bcd3e1ec19bd3c05058dcadf6d66af6d5bf4941e674f710f9f6b93801735", "math.constant_58"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 16 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_59 0x6e1af00u
 static const x4_function x4_pin_math_constant_59 = {0x6e1af00u, 0x10u, "d4ccbd217bb61c2e46e2369f05fc868aa3f1bff4051c4c2feb2733d5da269a27", "math.constant_59"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 16 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_60 0x6e1af40u
 static const x4_function x4_pin_math_constant_60 = {0x6e1af40u, 0x10u, "4d75a4a2148cbbaed63801c21f78e0c1a5ca60a179615778566ef8bfa30bac33", "math.constant_60"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 16 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_61 0x6e1af80u
 static const x4_function x4_pin_math_constant_61 = {0x6e1af80u, 0x10u, "12661575ca0413c4e5f2aafa5e567a43b3dcf7a959ed7d63a219d5601bdd8a4b", "math.constant_61"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 16 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_66 0x6e1b080u
 static const x4_function x4_pin_math_constant_66 = {0x6e1b080u, 0x10u, "ebc5c33a9d3ddcde0e0f62597796788ca3a3700f465ba3982777d071df29ae14", "math.constant_66"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 16 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_65 0x6e1b0c0u
 static const x4_function x4_pin_math_constant_65 = {0x6e1b0c0u, 0x10u, "182c32d5f81c2629c190822b481fea4e6fca739819d8f28550b26b2f75c4c0f6", "math.constant_65"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 16 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_64 0x6e1b100u
 static const x4_function x4_pin_math_constant_64 = {0x6e1b100u, 0x10u, "a8da0a7b85bf400c27f5e65183aca98fd3c63e4a7cffefae49b9eeb4626f2f6d", "math.constant_64"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 16 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_62 0x6e1b140u
 static const x4_function x4_pin_math_constant_62 = {0x6e1b140u, 0x10u, "e435d957f7f26eb365e740ebe19bd5e692b079efc44ecfcba513311d46fc665c", "math.constant_62"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 16 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_56 0x6e1b180u
 static const x4_function x4_pin_math_constant_56 = {0x6e1b180u, 0x10u, "44d99acfae3ce59a571c1b4d099516abd0e6ae9e9cf8b7ef5d5846b8f0be7601", "math.constant_56"};
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: pin 16 bytes: read-only math constant or table entry the sampler or sinf reads */
 #define X4_RVA_MATH_CONSTANT_57 0x6e1b1c0u
 static const x4_function x4_pin_math_constant_57 = {0x6e1b1c0u, 0x10u, "16b3b909ec445d5b5102a5dcea2ef3ac2f987c7b999bd9ebbeeeef1039dc582e", "math.constant_57"};
@@ -7779,6 +7842,7 @@ static const x4_function x4_fn_save_import_component_id = {0x79f720u, 0xa0u, "e4
 #define X4_OFF_SAVE_IMPORT_MAP_NODE_LEFT 0x8u /* unverified: map node child taken when key > wanted */
 #define X4_OFF_SAVE_IMPORT_MAP_NODE_RIGHT 0x10u /* unverified: map node child taken otherwise */
 #define X4_OFF_SAVE_IMPORT_MAP_NODE_KEY 0x20u /* unverified: map node key (saved order ID), value at +0x28 */
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* checked: root of the load's saved-order-ID map (std::map); written by 0x3add40 and 0x56c8a0 */
 #define X4_RVA_SAVE_IMPORT_ORDER_MAP 0x31c2de8u
 
@@ -9387,6 +9451,7 @@ static const x4_function x4_fn_crt_logf = {0x1b44940u, 0x3f6u, "282d0f9e91ce5380
 static const x4_function x4_fn_crt_isdigit = {0x1a05280u, 0x0u, "", "crt.isdigit"};
 /* unverified: an RVA among the CRT math entries: where the search for the stub page within +-2 GB starts */
 #define X4_CRT_MATH_CODE_ANCHOR 0x1a00000u
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 #define X4_RVA_CRT_CPU_LEVEL 0x2f3f220u /* checked: CRT math dispatch level (0..6) */
 /* audited: __use_fma3_lib: 1 = the CRT runs its FMA3 math bodies (set from CPUID by 0x1a310b0); read for the status row */
 #define X4_RVA_CRT_USE_FMA3 0x38edec0u
@@ -13772,6 +13837,7 @@ static const x4_function x4_fn_ai_order_destructor = {0x1075cb0u, 0x0u, "", "ai_
 #define X4_OFF_AI_ORDER_STATE 0x20u /* checked: order state (1, 5..7 seen) */
 #define X4_OFF_AI_ORDER_CONTEXT 0x50u /* checked: back link to its script context */
 #define X4_RVA_AI_ORDER_VTABLE 0x2c69060u /* audited: AI::AIOrder vftable */
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 #define X4_RVA_AI_ORDER_RTTI_AI_ORDER_NAME 0x31fc850u /* unverified: RTTI name .?AVAIOrder@AI@@ */
 
 /* ---- ai_order_ready_event ---- */
@@ -14096,6 +14162,7 @@ static const x4_function x4_fn_order_definition_location = {0x1083990u, 0x0u, ""
 
 /* ---- order_id_base ---- */
 
+/* Not in the build table yet: on a later build reach it from the neighbour the sources name. */
 /* unverified: RTTI name .?AVOrderIDBase@U@@ */
 #define X4_RVA_ORDER_ID_BASE_RTTI_ORDER_ID_BASE_NAME 0x31fc828u
 

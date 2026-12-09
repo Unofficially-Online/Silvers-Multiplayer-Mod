@@ -17,7 +17,6 @@
  *   pdec_owned()                  gate_sites_owned: both entries and stubs still ours
  *   pdec_restore()                finish, at the stop: X4's bytes back
  *   pdec_unpatch_copy(src, c, n)  the gate's patch view (fp_patch_view), on every read of X4 code, any thread
- *   pdec_active()                 the world wait's arm: the two refuse each other
  *   pdec_read64, pdec_read32      called by X4 through the stubs, on whichever thread parses a value list
  *   pdec_status(out, size)        lua_decimal_status: the DECIMAL status row */
 
@@ -255,10 +254,6 @@ static int pdec_pins(void) {
 
 /* ---- Arm, check, restore ---- */
 
-/* 1 while an entry may hold our jump. */
-static int pdec_active(void) {
-    return pdec_installed || InterlockedCompareExchange(&pdec_any, 0, 0);
-}
 /* UI thread, before the first admitted frame. */
 static int pdec_arm(void) {
     if (pdec_installed) {
@@ -266,10 +261,6 @@ static int pdec_arm(void) {
     }
     if (!stats.active || stats.issued || (boot_mode && boot_phase) || GetCurrentThreadId() != ui_thread) {
         pdec_stage = "state";
-        return 0;
-    }
-    if (world_wait_started) {
-        pdec_stage = "world_wait_manifest";
         return 0;
     }
     if (!pdec_pins()) {

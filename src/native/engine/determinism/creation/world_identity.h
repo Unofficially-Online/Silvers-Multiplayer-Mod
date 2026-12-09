@@ -482,7 +482,6 @@ static unsigned char world_identity_observe(world_identity_fn original, void *ob
         InterlockedIncrement64(&world_identity_failures);
     } else {
         snapshot_import_capture(object, runtime, saved);
-        world_trace_import_capture(object, runtime, saved);
         portable_import_capture(object, runtime, saved);
     }
     return result;

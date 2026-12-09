@@ -14,3 +14,4 @@ before, inside and after the scope. Schema 2 adds the policy and the natural wor
 
 ## 2026-12-02: both X4 builds
 The caller is printed image-relative.
+Removed in cut group 4 (8 Dec 2026): the load-time world trace chain, dead in play.

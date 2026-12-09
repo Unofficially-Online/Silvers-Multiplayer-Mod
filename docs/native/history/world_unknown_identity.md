@@ -44,3 +44,4 @@ Encoding for rows is explicit little-endian: native struct padding is never emit
 ## 2026-12-02: one gate for both X4 builds
 
 The two vtable compares go through `x4_rva`, so the reader works on the 9.00 and the hotfix image.
+Removed in cut group 4 (8 Dec 2026): the load-time world trace chain, dead in play.

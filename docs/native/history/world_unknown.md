@@ -29,3 +29,4 @@ script frame must still name the guard's context, lifetime, entity and runtime I
 
 The read of the current exec state goes through the build table (`X4P`), so the same gate reads it on the 9.00 and
 the hotfix image.
+Removed in cut group 4 (8 Dec 2026): the load-time world trace chain, dead in play.

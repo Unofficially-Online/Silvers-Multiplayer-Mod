@@ -3,19 +3,19 @@
  * current-ExecState global. So the owner of a cue execution (an AI script or another cue) is named when it
  * ran under our bracket.
  * Event values are decoded only for known event and value types; others stay opaque.
- * Turn on: native_gate_npc_diag; rows with native_gate_npc_provenance (both diagnostic). The world action and
- * queue observers use its frames. Limits: pinned to this X4 build; tokens and names are observations only.
+ * Turn on: native_gate_npc_diag; rows with native_gate_npc_provenance (both diagnostic).
+ * Limits: pinned to this X4 build; tokens and names are observations only.
  * History: docs/native/history/npc_provenance.md */
 
 /* Entry points (callers in core/gate.c unless named).
  * The gate.* methods are in determinism/scripts/npc/lua/npc_provenance_lua.h.
  *   npc_provenance_enter(), _leave()      npc/npc_rng.h npc_exec_entry: around each interpreter run
  *   npc_provenance_capture(...)           npc/npc_trigger.h: per traced execution
- *   npc_provenance_current_matches(...)   npc_pilot.h, diagnostics/world_trace/: is X4's current run ours
- *   npc_provenance_guard_read(...)        npc_pilot.h, diagnostics/world_trace/world_action.h
+ *   npc_provenance_current_matches(...)   npc_pilot.h: is X4's current run ours
+ *   npc_provenance_guard_read(...)        npc_pilot.h
  *   npc_provenance_pinned()               npc/npc_rng.h npc_exec_install, with native_gate_npc_diag
- *   npc_provenance_early_eligible         diagnostics/world_trace/world_queue/world_queue_lua.h: frames
- *                                         before admission
+ *   npc_provenance_early_eligible         frames before admission: set by no module since the world queue
+ *                                         trace was removed (cut group 4); only tests set it
  *   lua_npc_provenance                    the NPC_PROVENANCE rows */
 
 /* ---- Samples, frames, guards ---- */
@@ -64,7 +64,7 @@ static unsigned npc_provenance_count, npc_provenance_cue_count;
 static uint64_t npc_provenance_calls, npc_provenance_unresolved, npc_provenance_unowned,
         npc_provenance_failures, npc_provenance_overflows;
 static int npc_provenance_enabled;
-/* The world queue observer's predicate for frames before admission; NULL: boot phase 3 only. */
+/* A predicate for frames before admission (the removed world queue trace's); NULL: boot phase 3 only. */
 static int (*npc_provenance_early_eligible)(void);
 static _Thread_local npc_provenance_frame *npc_provenance_current;
 static _Thread_local unsigned npc_provenance_overflow_depth, npc_provenance_denied_depth;

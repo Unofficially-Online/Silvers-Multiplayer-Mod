@@ -1,6 +1,16 @@
+/* The image arguments' path and build (core/tests/test_gate.c main sets them): the image tests read that file with
+ * that image's build; the synthetic tests around them keep 9.00's layout (main sets x4_build back to 0 after the
+ * native block). Also used by test_ai_wait_rng.h. */
+static const char *test_wq_image_path;
+static unsigned test_wq_image_build;
+static unsigned test_wq_build_enter(void) {
+    const unsigned was = x4_build;
+    x4_build = test_wq_image_build;
+    return was;
+}
 static unsigned test_ww_calls, test_ww_mode;
 static void *test_ww_self, *test_ww_exec, *test_ww_value, *test_ww_tls;
-static HANDLE test_ww_entered, test_ww_release;
+static HANDLE test_ww_entered;
 static unsigned char test_ww_original(void *self, void *exec, void *value) {
     assert(self == test_ww_self && exec == test_ww_exec && value == test_ww_value);
     ++test_ww_calls;
@@ -8,24 +18,10 @@ static unsigned char test_ww_original(void *self, void *exec, void *value) {
     *(uint64_t *)((unsigned char *)test_ww_tls + 0x318) += 7;
     *(double *)(context + 0x190) = 7.1;
     *(unsigned *)(context + 0x18c) = 2;
-    if (test_ww_mode == 1) {
-        ++*(uint64_t *)(context + 8);
-    }
     if (test_ww_mode == 2) {
         world_wait_restore();
-        assert(world_wait_restore_open && !world_wait_admit());
-    }
-    if (test_ww_mode == 3) {
-        assert(SetEvent(test_ww_entered));
-        assert(WaitForSingleObject(test_ww_release, 2000) == WAIT_OBJECT_0);
     }
     return test_ww_mode == 4 ? 0xa5 : 1;
-}
-static DWORD WINAPI test_ww_worker(void *unused) {
-    (void)unused;
-    assert(world_wait_observe(test_ww_original, test_ww_self, test_ww_exec, test_ww_value,
-                              (uintptr_t)(X4P(WORLD_WAIT_CALLER)), test_ww_tls) == 1);
-    return 0;
 }
 static void test_ww_copy_rva(unsigned char *bytes, size_t size, unsigned rva, void *out, size_t count) {
     IMAGE_DOS_HEADER *dos = (void *)bytes;
@@ -113,53 +109,6 @@ static unsigned test_ww_nonvolatiles(unsigned char *code, world_wait_fn target) 
     return ((check_fn)code)(test_ww_self, test_ww_exec, test_ww_value, target);
 }
 static volatile LONG test_ww_frozen_done;
-static void test_ww_saved_decimal(void) {
-    /* Original arithmetic harness, not engine code execution. These explicit
-     * SSE2 operations mirror the audited scalar path and prohibit FMA or
-     * compiler reassociation. Python manifest tests use the same goldens. */
-    const struct {
-        const char *text;
-        uint64_t bits;
-    } vectors[] = {{"0", 0x0000000000000000ULL},
-                   {"1", 0x3ff0000000000000ULL},
-                   {"6.91667", 0x401baaab8a5ce5b5ULL},
-                   {"6.31667", 0x4019444523f67f4eULL},
-                   {"7.083", 0x401c54fdf3b645a2ULL},
-                   {"0.001", 0x3f50624dd2f1a9fdULL},
-                   {"0.123456789012345", 0x3fbf9add3746f62eULL},
-                   {"999999999999999.999999999999999", 0x430c6bf526340000ULL},
-                   {"42.000000000000001", 0x4045000000000000ULL},
-                   {"100000000000000.1", 0x42d6bcc41e900006ULL},
-                   {"0.000000000000001", 0x3cd203af9ee7561aULL}};
-    unsigned mxcsr;
-    __asm__ volatile("stmxcsr %0" : "=m"(mxcsr));
-    assert(!(mxcsr & 0x6000));
-    for (unsigned i = 0; i < sizeof(vectors) / sizeof(vectors[0]); i++) {
-        double sum = 0, scale = 0, ten = 10, ascii_zero = 48, tenth = 0.1;
-        for (const char *p = vectors[i].text; *p; p++) {
-            if (*p == '.') {
-                scale = 1;
-                continue;
-            }
-            if (!scale) {
-                double ascii = (unsigned char)*p;
-                __asm__ volatile("mulsd %1,%0\n\taddsd %2,%0\n\tsubsd %3,%0"
-                                 : "+&x"(sum)
-                                 : "x"(ten), "x"(ascii), "x"(ascii_zero));
-            } else {
-                double digit = *p - '0';
-                __asm__ volatile("mulsd %1,%0" : "+x"(scale) : "x"(tenth));
-                __asm__ volatile("mulsd %1,%0" : "+x"(digit) : "x"(scale));
-                __asm__ volatile("addsd %1,%0" : "+x"(sum) : "x"(digit));
-            }
-        }
-        uint64_t actual, parsed;
-        memcpy(&actual, &sum, 8);
-        assert(actual == vectors[i].bits);
-        assert(world_wait_rng_time(vectors[i].text, &parsed) && parsed == actual);
-    }
-    puts("world Wait saved decimal: Windows SSE2 exact arithmetic goldens PASS");
-}
 static DWORD WINAPI test_ww_frozen_worker(void *unused) {
     (void)unused;
     world_wait_fn original = (world_wait_fn)(thunk + 2752);
@@ -170,150 +119,18 @@ static DWORD WINAPI test_ww_frozen_worker(void *unused) {
     }
     return 0;
 }
-#include "determinism/scripts/tests/test_world_wait_rng.h"
 static void test_world_wait(void) {
-    test_ww_saved_decimal();
-    assert(!world_wait_started && !world_wait_enabled);
-    const char *manifest =
-            "0000000000000099,4,5,401baaab8a5ce5b4,3fb999999999999a,3fe0000000000000,move.idle";
-    world_wait_selection parsed[WORLD_WAIT_SELECTED];
-    unsigned count = 0;
-    assert(world_wait_parse(manifest, strlen(manifest), parsed, &count) && count == 1 &&
-           parsed[0].index == 5);
-    assert(world_wait_parse(manifest, strlen(manifest) - 1, parsed,
-                            &count)); /* shorter valid name is still syntactically valid */
-    assert(!world_wait_parse("", 0, parsed, &count));
-    assert(!world_wait_parse(manifest, strlen(manifest) + 1, parsed, &count));
-    assert(!world_wait_parse(
-            "-000000000000099,4,5,401baaab8a5ce5b4,3fb999999999999a,3fe0000000000000,move.idle",
-            strlen(manifest), parsed, &count));
-    assert(world_wait_parse(manifest, strlen(manifest), parsed, &count));
-    unsigned char self[0xe0] = {0}, exec[0xc0] = {0}, context[0x210] = {0}, entity[0x10] = {0},
-                  script[0x60] = {0}, tls[0x320] = {0}, table[0x134] = {0};
-    uintptr_t nodes[2] = {(uintptr_t)self, 0}, program[2] = {(uintptr_t)nodes, (uintptr_t)(nodes + 1)};
-    *(void **)self = X4P(WORLD_WAIT_VTABLE);
-    *(unsigned *)(self + 0x80) = 2;
-    *(unsigned *)(self + 0x84) = 1;
-    *(unsigned *)(self + 0x88) = 1;
-    *(unsigned *)(self + 0x90) = 8;
-    *(double *)(self + 0x98) = 0.1;
-    *(unsigned *)(self + 0xa0) = 8;
-    *(double *)(self + 0xa8) = 0.5;
-    *(void **)(exec + 0x10) = program;
-    *(uint64_t *)(exec + 0x18) = 17;
-    *(uint64_t *)(exec + 0x28) = parsed[0].time;
-    exec[0x30] = 1;
-    *(unsigned *)(exec + 0x38) = 0x66;
+    assert(!world_wait_installed && !world_wait_restoring);
+    unsigned char self[0xe0] = {0}, exec[0xc0] = {0}, context[0x210] = {0}, tls[0x320] = {0};
     *(void **)(exec + 0x40) = context + 0xa8;
-    *(void **)context = X4P(0x2c6a270);
-    *(uint64_t *)(context + 8) = 7;
-    *(void **)(context + 0x120) = entity;
-    *(void **)(context + 0xd8) = script;
-    *(uint64_t *)(entity + 8) = 0x9999;
-    memcpy(script + 0x10, "move.idle", 9);
-    *(uint64_t *)(script + 0x20) = 9;
-    *(uint64_t *)(script + 0x28) = 15;
-    *(unsigned *)(script + 0x58) = 4;
-    *(void **)(X4P(TABLE_RVA)) = table;
-    *(unsigned *)(tls + 0x314) = 1;
-    world_identities = VirtualAlloc(NULL, sizeof(*world_identities) * WORLD_IDENTITY_CAPACITY,
-                                    MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-    assert(world_identities);
-    assert(world_identity_record(0x9999, 0x99));
-    world_wait_selected[0] = parsed[0];
-    world_wait_selected_count = 1;
     test_ww_self = self;
     test_ww_exec = exec;
     test_ww_value = exec + 0x38;
     test_ww_tls = tls;
     test_ww_calls = 0;
     test_ww_mode = 0;
-    assert(world_wait_observe(test_ww_original, self, exec, exec + 0x38, 0, tls) == 1 && test_ww_calls == 1 &&
-           !world_wait_count);
-    stats.active = 1;
-    stats.issued = 0;
-    boot_mode = 1;
-    boot_phase = 2;
-    boot_started = GetTickCount64();
-    ui_thread = GetCurrentThreadId();
-    world_wait_enabled = 1;
-    world_wait_restoring = 0;
-    assert(world_wait_observe(test_ww_original, self, exec, exec + 0x38, 0, tls) == 1 && test_ww_calls == 2 &&
-           world_wait_foreign_calls == 1 && !world_wait_count);
-    uintptr_t caller = (uintptr_t)(X4P(WORLD_WAIT_CALLER));
-    assert(world_wait_observe(test_ww_original, self, exec, exec + 0x38, caller, tls) == 1 &&
-           test_ww_calls == 3);
-    assert(world_wait_ready() == 1 && !world_wait_events[0].errors &&
-           world_wait_events[0].rng_after == world_wait_events[0].rng_before + 7);
-    assert(world_wait_events[0].due_after == *(uint64_t *)(context + 0x190) &&
-           world_wait_events[0].before.slot == 0 && !world_wait_events[0].index_status);
-    world_wait_event maximum;
-    memset(&maximum, 0xff, sizeof(maximum));
-    maximum.before.name[95] = maximum.after.name[95] = 0;
-    memset(maximum.before.name, 'a', 95);
-    memset(maximum.after.name, 'a', 95);
-    for (unsigned part = 0; part < WORLD_WAIT_ROWS; part++) {
-        char row[WORLD_WAIT_ROW_CAP], short_row[32];
-        int n = world_wait_format(&maximum, UINT32_MAX, part, row, sizeof(row));
-        assert(n > 0 && n + sizeof("[X4LAN] NATIVE_GATE ") + 1 < 2048);
-        assert(world_wait_format(&maximum, 1, part, short_row, sizeof(short_row)) == -1);
-    }
-    /* Selected script mismatch is unselected, but selected version/expression
-     * mismatches and unavailable saved mapping cannot be silently accepted. */
-    script[0x10] = 'x';
-    LONG64 before = world_wait_count;
-    world_wait_observe(test_ww_original, self, exec, exec + 0x38, caller, tls);
-    assert(world_wait_count == before);
-    script[0x10] = 'm';
-    ++*(unsigned *)(script + 0x58);
-    world_wait_observe(test_ww_original, self, exec, exec + 0x38, caller, tls);
-    assert(world_wait_events[before].errors & 8);
-    --*(unsigned *)(script + 0x58);
-    *(unsigned *)(self + 0xb0) = 8;
-    world_wait_observe(test_ww_original, self, exec, exec + 0x38, caller, tls);
-    assert(world_wait_events[before + 1].errors & 16);
-    *(unsigned *)(self + 0xb0) = 0;
-    *(uint64_t *)(entity + 8) = 0x9998;
-    world_wait_observe(test_ww_original, self, exec, exec + 0x38, caller, tls);
-    assert(world_wait_events[before + 2].errors & 2 && world_wait_unknown == 1);
-    *(uint64_t *)(entity + 8) = 0x9999;
-    test_ww_mode = 1;
-    world_wait_observe(test_ww_original, self, exec, exec + 0x38, caller, tls);
-    assert(world_wait_events[before + 3].errors & 32);
-    test_ww_mode = 0;
-    *(uint64_t *)(exec + 0x20) = 2;
-    world_wait_observe(test_ww_original, self, exec, exec + 0x38, caller, tls);
-    assert(world_wait_events[before + 4].errors & 1);
-    *(uint64_t *)(exec + 0x20) = 0;
-    test_ww_mode = 4;
-    assert(world_wait_observe(test_ww_original, self, exec, exec + 0x38, caller, tls) == 0xa5);
-    assert(world_wait_events[before + 5].errors & 64);
-    test_ww_mode = 0;
-    /* Worker has already entered original when STOP closes admission. The
-     * completed event retains overlap, even when published after STOP. */
-    test_ww_mode = 3;
-    test_ww_entered = CreateEventW(NULL, TRUE, FALSE, NULL);
-    test_ww_release = CreateEventW(NULL, TRUE, FALSE, NULL);
-    HANDLE worker = CreateThread(NULL, 0, test_ww_worker, NULL, 0, NULL);
-    assert(worker && WaitForSingleObject(test_ww_entered, 2000) == WAIT_OBJECT_0);
-    LONG64 ready = world_wait_ready();
-    world_wait_restore();
-    assert(world_wait_open == 1 && world_wait_restore_open == 1 && !world_wait_admit());
-    assert(world_wait_ready() == (unsigned)ready && SetEvent(test_ww_release) &&
-           WaitForSingleObject(worker, 2000) == WAIT_OBJECT_0);
-    assert(world_wait_events[ready].errors & 128 && !world_wait_open);
-    CloseHandle(worker);
-    CloseHandle(test_ww_entered);
-    CloseHandle(test_ww_release);
-    test_ww_mode = 0;
-    world_wait_restoring = 0;
-    world_wait_enabled = 1;
-    world_wait_count = WORLD_WAIT_MAX;
-    unsigned calls = test_ww_calls;
-    world_wait_observe(test_ww_original, self, exec, exec + 0x38, caller, tls);
-    assert(test_ww_calls == calls + 1 && world_wait_dropped == 1);
-    world_wait_count = 0;
-    memset(world_wait_events, 0, sizeof(world_wait_events));
+    unsigned calls;
+    HANDLE worker;
     /* Actual-image prefix replay, three arguments, AL return and resident
      * original continuation remain valid while restoration runs inside it. */
     unsigned char prefix[8] = {0x48, 0x89, 0x5c, 0x24, 0x08, 0x48, 0x89, 0x74};
@@ -325,8 +142,8 @@ static void test_world_wait(void) {
     unsigned char *prepared = thunk;
     thunk = VirtualAlloc(NULL, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     assert(thunk);
-    /* Own private unpublished test page: no transition-region test code or
-     * other observer bytes are placed in the production thunk allocation. */
+    /* Own private unpublished test page: no other observer bytes are placed in the production thunk
+     * allocation. */
     memset(thunk, 0xa5, 4096);
     world_wait_prepare_thunk(thunk);
     for (unsigned i = 0; i < 4096; i++) {
@@ -396,7 +213,7 @@ static void test_world_wait(void) {
     test_ww_mode = 2;
     calls = test_ww_calls;
     assert(((world_wait_fn)entry)(self, exec, exec + 0x38) == 1 && test_ww_calls == calls + 1 &&
-           !world_wait_installed && !world_wait_open);
+           !world_wait_installed);
     test_ww_mode = 0;
     calls = test_ww_calls;
     assert(((world_wait_fn)(thunk + 2752))(self, exec, exec + 0x38) == 1 &&
@@ -409,33 +226,10 @@ static void test_world_wait(void) {
     memcpy(entry, &world_wait_patched, 8);
     world_wait_restore();
     assert(!world_wait_installed);
-    world_wait_started = 1;
-    world_wait_enabled = 1;
-    world_wait_installed = 1;
-    strcpy(world_wait_manifest, manifest);
-    memcpy(entry, &world_wait_patched, 8);
-    assert(world_wait_configure(manifest, strlen(manifest)) &&
-           !world_wait_configure(manifest, strlen(manifest) - 1));
-    world_wait_installed = 0;
-    assert(!world_wait_configure(manifest, strlen(manifest)));
-    test_world_wait_rng();
     memcpy(entry, &world_wait_original, 8);
     VirtualFree(thunk, 0, MEM_RELEASE);
     VirtualFree(abi, 0, MEM_RELEASE);
     thunk = saved_thunk;
-    VirtualFree(world_identities, 0, MEM_RELEASE);
-    world_identities = NULL;
-    world_identity_count = 0;
-    memset(world_wait_events, 0, sizeof(world_wait_events));
-    world_wait_count = world_wait_calls = world_wait_import_calls = world_wait_foreign_calls = 0;
-    world_wait_unknown = world_wait_failures = world_wait_dropped = world_wait_sequence = world_wait_open =
-            world_wait_peak = world_wait_restore_open = 0;
-    world_wait_enabled = world_wait_restoring = 0;
-    world_wait_started = world_wait_selected_count = 0;
-    world_wait_manifest[0] = 0;
-    stats.active = 0;
-    stats.issued = 0;
-    boot_phase = 0;
-    ui_thread = 0;
-    puts("world Wait read-only guards, original-once, overflow and restoration tests passed");
+    world_wait_restoring = 0;
+    puts("world Wait hook: image pins, thunk, entry patch, original-once and restoration tests passed");
 }

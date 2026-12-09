@@ -8,7 +8,8 @@
  *   thunk_prepare_page(page)         core/gate.c make_thunk_using: once at the gate's start, before RX
  *   thunk_slot_ready(offset)         every hook's installer, at arm: the slot holds its recipe's bytes
  *   thunk_emit_slot, thunk_recipe_at tests (x4/tests/test_thunk_page.h and the modules' own tests)
- * No switches. Slots 2752..2815 are written by the world wait; 2816..2975 belonged to removed modules. */
+ * No switches. Slots 2752..2815 are written by the world wait; 2560..2751, 2816..2975, 3584..3711 and
+ * 3776..3967 belonged to removed modules. */
 
 /* ---- Recipe table ---- */
 
@@ -21,11 +22,9 @@ enum thunk_kind {
     THUNK_NESTED,            /* rcx = rdi, then a jump to our code */
     THUNK_DEADLINE,          /* the NPC deadline stub (determinism/scripts/npc/npc_deadline.h) */
     THUNK_READY,             /* the NPC ready stub (determinism/scripts/npc/npc_ready.h) */
-    THUNK_WORLD_FORWARD,     /* calls the object's virtual slot 1 (with unwind info); our address at 32 */
     THUNK_UNWIND_TRAMPOLINE, /* TRAMPOLINE with an r11 jump back and unwind info (x4/thunk_unwind.h) */
     THUNK_UNWIND_PAIR,       /* PAIR, likewise */
-    THUNK_ROTATION_FORWARD,  /* r8 = rdi, r9 = r13, then a jump to our code */
-    THUNK_POSITION_RADIUS    /* r9 = rax, then a jump to our code */
+    THUNK_ROTATION_FORWARD   /* r8 = rdi, r9 = r13, then a jump to our code */
 };
 /* A slot: where and how big, its kind, X4's entry (a 9.00 RVA) and its copied prologue, where the jump to our
  * code sits (dispatch), and our code. */
@@ -85,9 +84,6 @@ static const thunk_recipe thunk_recipes[] = {
     {2048,256,THUNK_PAIR,CONTACT_PROPERTIES_ENTRY,5,32,(void*)contact_properties_update,{0x48,0x89,0x5c,0x24,0x08}},
     {2432,64,THUNK_PAIR,REGISTRY_MD_RVA,5,32,(void*)registry_md_record,{0x48,0x89,0x5c,0x24,0x08}},
     {2496,64,THUNK_PAIR,REQUEST_RVA,5,32,(void*)request_dispatch,{0x48,0x89,0x5c,0x24,0x08}},
-    {2560,64,THUNK_PAIR,0xeacd40,5,32,(void*)world_queue_enqueue,{0x48,0x89,0x5c,0x24,0x10}},
-    {2624,64,THUNK_PAIR,0xe89e40,5,32,(void*)world_queue_append,{0x48,0x89,0x5c,0x24,0x08}},
-    {2688,64,THUNK_WORLD_FORWARD,0,0,0,(void*)world_queue_dispatch,{0}},
     /* 2976..3071 was unowned (after the separately owned 2752..2975); census-zone attribution and order. */
     {2976,48,THUNK_PAIR,WR_CTOR,5,32,(void*)wr_construct,{0x48,0x89,0x5c,0x24,0x18}},
     {3024,48,THUNK_PAIR,TZ_FIND,5,32,(void*)tz_find,{0x48,0x89,0x5c,0x24,0x08}},
@@ -100,14 +96,8 @@ static const thunk_recipe thunk_recipes[] = {
     {3456,64,THUNK_UNWIND_PAIR,0x14ddc90,9,32,(void*)creation_random,{0x48,0x83,0xec,0x38,0x0f,0x29,0x74,0x24,0x20}},
     {3520,32,THUNK_JUMP,0,0,0,(void*)creation_event_query,{0}},
     {3552,32,THUNK_JUMP,0,0,0,(void*)creation_post,{0}},
-    {3584,64,THUNK_PAIR,WORLD_VALUES_ASSIGN,5,32,(void*)world_values_assign,{0x48,0x89,0x5c,0x24,0x10}},
-    {3648,64,THUNK_PAIR,WORLD_VALUES_CANDIDATE,5,32,(void*)world_values_candidate,{0x48,0x89,0x5c,0x24,0x10}},
     {3712,32,THUNK_JUMP,0,0,0,(void*)rotation_load_run,{0}},
     {3744,32,THUNK_ROTATION_FORWARD,0,0,0,(void*)rotation_tail_run,{0}},
-    {3776,64,THUNK_PAIR,WP_OUTER,7,32,(void*)world_position_outer,{0x48,0x8b,0xc4,0x48,0x89,0x58,0x10}},
-    {3840,32,THUNK_JUMP,0,0,0,(void*)world_position_transform,{0}},
-    {3872,32,THUNK_POSITION_RADIUS,0,0,0,(void*)world_position_radius,{0}},
-    {3904,64,THUNK_PAIR,WP_SAMPLER,5,32,(void*)world_position_sampler,{0x48,0x89,0x6c,0x24,0x10}},
         // clang-format on
         {4032, 16, THUNK_JUMP, 0, 0, 0, (void *)md_resume_delay, {0}},
         {4048, 16, THUNK_JUMP, 0, 0, 0, (void *)travel_queue, {0}},
@@ -164,13 +154,9 @@ static int thunk_recipe_valid(const thunk_recipe *r) {
             return r->size >= 17;
         case THUNK_ROTATION_FORWARD:
             return r->size >= 20;
-        case THUNK_POSITION_RADIUS:
-            return r->size >= 17;
         case THUNK_DEADLINE:
         case THUNK_READY:
             return r->size == 320;
-        case THUNK_WORLD_FORWARD:
-            return r->size >= 40;
         default:
             return 0;
     }
@@ -221,26 +207,11 @@ static int thunk_emit_slot_at(unsigned char *out, const thunk_recipe *r, unsigne
             out[5] = 0xcd; /* R9 = movement XML R13. */
             thunk_absolute_jump(out + 6, r->target);
             break;
-        case THUNK_POSITION_RADIUS:
-            out[0] = 0x49;
-            out[1] = 0x89;
-            out[2] = 0xc1; /* R9 = native resolver output pointer in RAX. */
-            thunk_absolute_jump(out + 3, r->target);
-            break;
         case THUNK_DEADLINE:
             return npc_deadline_stub(out, r->size, r->target, X4P(0x563e93), X4P(0x563f71), X4P(0x563f58)) ==
                    247;
         case THUNK_READY:
             return npc_ready_stub(out, r->size, r->target, X4P(0x563fbc)) == 144;
-        case THUNK_WORLD_FORWARD: {
-            const unsigned char forward[15] = {0x48, 0x83, 0xec, 0x28, 0x48, 0x8b, 0x01, 0xff,
-                                               0x50, 0x08, 0x48, 0x83, 0xc4, 0x28, 0xc3};
-            const unsigned char unwind[8] = {1, 4, 1, 0, 4, 0x42, 0, 0};
-            memcpy(out, forward, sizeof(forward));
-            memcpy(out + 16, unwind, sizeof(unwind));
-            memcpy(out + 32, &r->target, 8);
-            break;
-        }
         default:
             return 0;
     }

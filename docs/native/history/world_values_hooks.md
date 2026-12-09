@@ -29,3 +29,4 @@ secret and the initial state digest. A loading-UI reload repeats the configure; 
 the trace's health, both patched words and the trampolines, and never clears captures, counters, the stop, failures
 or pending clean-up. It also installs the capture of unresolved action owners (world_unknown) as the action trace's
 callback.
+Removed in cut group 4 (8 Dec 2026): the load-time world trace chain, dead in play.

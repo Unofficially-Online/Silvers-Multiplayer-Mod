@@ -43,14 +43,6 @@ static void test_decimal(void) {
     stats.issued = 1;
     assert(!pdec_arm() && !strcmp(pdec_stage, "state"));
     stats.issued = 0;
-    /* A selected-Wait manifest (stock reader bits) and this module refuse each other. */
-    unsigned saved_started = world_wait_started;
-    world_wait_started = 1;
-    assert(!pdec_arm() && !strcmp(pdec_stage, "world_wait_manifest") && !pdec_active());
-    world_wait_started = saved_started;
-    InterlockedExchange(&pdec_any, 1);
-    assert(pdec_active());
-    InterlockedExchange(&pdec_any, 0);
     /* The adapters: separator ';', fallback from the fifth argument, correctly rounded. */
     assert(pdec_read64("0.1;2", NULL, NULL, NULL, 7.0) == 0.1 &&
            pdec_read64("x", NULL, NULL, NULL, 7.0) == 7.0 && pdec_read64("#", NULL, NULL, NULL, 7.0) == 0.0);
@@ -101,7 +93,6 @@ static void test_decimal_ai_wait_order(const char *path) {
         InterlockedExchange(&ai_wait_active, 0);
         world_wait_installed = 0;
         world_wait_restoring = 0;
-        world_wait_enabled = 0;
         if (!order) {
             assert(pdec_arm() && pdec_installed);
             assert(world_wait_pins() && ai_wait_arm());

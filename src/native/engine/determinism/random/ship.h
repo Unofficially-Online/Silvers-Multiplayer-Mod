@@ -81,13 +81,11 @@ static void ship_move(void *self) {
         }
     }
     if (!s) {
-        world_trace_event *event = world_trace_begin(WT_SHIP, self, NULL, 0, 0, 0, 0);
         if (gated && actor_all_on()) {
             actor_all_ship_execute(original, self, actor_all_tls_rng());
         } else {
             original(self);
         }
-        world_trace_end(event);
         return;
     }
     if (s->tick != stats.issued) {
@@ -195,9 +193,7 @@ static void ship_ml_move(void *self) {
         if (ship_ml_scope_test) {
             ship_ml_scope_test(original, self);
         } else {
-            world_trace_event *event = world_trace_begin(WT_SHIP, self, NULL, 0, 0, 0, 0);
             actor_all_ship_execute(original, self, actor_all_tls_rng());
-            world_trace_end(event);
         }
         return;
     }

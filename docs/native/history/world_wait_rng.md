@@ -30,3 +30,4 @@ foreign-active check: a Wait restored while that experiment's scope is open is r
 ## 2026-10-29: superseded
 The load-time AI Wait RNG (ai_wait_rng.h) keys every restore by owner, script position and saved time, not only
 chosen ones. It refuses to arm while this experiment is configured.
+Removed in cut group 4 (8 Dec 2026): the load-time world trace chain, dead in play.

@@ -2840,9 +2840,6 @@ static void test_join_config_refused(void) {
     t.gate.tick = 3;
     assert(join_config_refused(&t, why, sizeof(why)) && !strcmp(why, "fixture_early:3"));
     t.gate.tick = 633;
-    InterlockedExchange(&world_trace_early, 1);
-    assert(join_config_refused(&t, why, sizeof(why)) && !strcmp(why, "boot_bind:world_trace"));
-    InterlockedExchange(&world_trace_early, 0);
     snapshot_configured = 0;
     memset(snapshot_actors, 0, sizeof(snapshot_actors));
     puts("hot join configuration: the fixture's saved IDs against the package (unmapped, a created identity, a session before tick 4), "
@@ -3102,7 +3099,7 @@ static void test_join_native_image(const char *path) {
      * save on these): determinism/scripts/ai.h's call at 106e3f6, determinism/scripts/md/script_rng_md.h's at
      * 112208b, determinism/scripts/md/md_resume_rng.h's at 1115bad (a new displacement of X4's own E8), an
      * entry jump (E9) and an entry call through a pointer of ours (FF15,
-     * diagnostics/world_trace/world_queue.h's form). Then: refused when anything else differs. */
+     * the removed world queue trace's form). Then: refused when anything else differs. */
     unsigned char *page = tj_near_page();
     assert(page);
     memset(page, 0xc3, 0x1000);

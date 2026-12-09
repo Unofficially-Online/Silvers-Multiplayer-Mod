@@ -633,7 +633,6 @@ static int accept_ui(void) {
 #include "determinism/creation/registry.h"
 #include "determinism/creation/registry_fixture.h"
 static void snapshot_import_capture(void *, uint64_t, uint64_t);
-static void world_trace_import_capture(void *, uint64_t, uint64_t);
 static void portable_import_capture(void *, uint64_t, uint64_t);
 /* Hot join (session/join/join.h): the joiner's import maps the save's IDs to the session's portable keys. */
 static int join_import_active(void);
@@ -655,7 +654,6 @@ static int hex_words(char *, size_t, const uint32_t *, unsigned);
 #include "core/seed.h"
 #include "determinism/creation/world_identity.h"
 #include "determinism/random/actor_all.h"
-#include "diagnostics/world_trace/world_trace.h"
 #include "determinism/flight/flight.h"
 #include "determinism/scripts/ai.h"
 #include "determinism/scripts/interrupt.h"
@@ -706,20 +704,7 @@ static int pslot_vtable_is_copy(uintptr_t vtable);
 #include "session/world_hash.h"
 #include "determinism/creation/world_created.h"
 #include "determinism/creation/runtime_ids.h"
-#include "diagnostics/world_trace/world_trace_early.h"
-#include "diagnostics/world_trace/world_queue.h"
 #include "determinism/scripts/world_wait.h"
-#include "diagnostics/world_trace/world_action.h"
-#include "diagnostics/world_trace/world_values.h"
-#include "diagnostics/world_trace/world_unknown.h"
-#include "diagnostics/world_trace/world_values_hooks.h"
-#include "determinism/random/world/world_find_rng.h"
-#include "diagnostics/world_trace/world_position/world_position.h"
-#include "diagnostics/world_trace/world_position/world_position_hooks.h"
-#include "determinism/random/world/world_position_rng.h"
-#include "determinism/random/world/world_position_rng_pins.h"
-#include "determinism/random/world/world_position_rng_config.h"
-#include "diagnostics/world_trace/world_position/world_safe_position.h"
 #include "session/snapshot_fixture.h"
 #include "diagnostics/traces/request.h"
 #include "determinism/creation/registry_native.h"
@@ -1706,7 +1691,6 @@ static void finish(unsigned reason) {
     registry_creation_stop(); /* Additive evidence admission closes before native active clears. */
     created_stop(); /* No created identity is recorded once STOP has begun. */
     creation_rng_stop(); /* Close admission under the same lock as the first RNG write. */
-    world_position_rng_restore(); /* Seed admission closes before active clears. */
     InterlockedExchange((volatile LONG *)&stats.active, 0);
     rf_restore(); /* render-only frames: the slot table, the pass holds and the dt word before all else */
     rmid_restore(); /* midstep frames: no new one; the main loop's wait site back */
@@ -1781,21 +1765,14 @@ static void finish(unsigned reason) {
     noct_restore();
     nmesh_restore(); /* opens the builds first: a build waiting in a stub runs as natively */
     ReleaseSRWLockExclusive(&portable_wire_lock);
-    InterlockedExchange(&world_trace_enabled, 0);
     rotation_native_restore();
     hitn_restore(); /* the call site goes back before the claims' slot ships are released */
     pfire_restore(); /* triggers still ours are cleared */
     patk_restore(); /* the attacked-event decision back to X4's */
     fnot_restore(); /* the faction notices' questions and posts back to X4's */
     pilot_restore();
-    world_safe_position_stop();
-    world_position_restore();
-    world_find_restore();
-    world_values_restore();
-    world_action_restore();
     world_wait_restore();
     ai_wait_restore(); /* after world_wait_restore: the entry is shared */
-    world_queue_restore();
     creation_restore();
     spawn_rng_restore(); /* the Generate entry word; the creation trace never owns it at the same time */
     registry_origin_close();
@@ -2212,11 +2189,6 @@ static BOOL WINAPI path_release(HANDLE semaphore, LONG count, LPLONG previous) {
         finish(74);
         return ReleaseSemaphore(semaphore, count, previous);
     }
-    if (valid && !world_trace_boundary(WT_PATH_BEFORE)) {
-        InterlockedIncrement64(&world_trace_early_failures);
-        finish(74);
-        return ReleaseSemaphore(semaphore, count, previous);
-    }
     QueryPerformanceCounter(&pre_at[1]);
     if (valid && ai_sched_armed && !ai_sched_frame()) {
         InterlockedIncrement64(&ai_sched_failures);
@@ -2389,10 +2361,6 @@ static BOOL WINAPI path_release(HANDLE semaphore, LONG count, LPLONG previous) {
         finish(89);
     }
     QueryPerformanceCounter(&post_at[1]);
-    if (!world_trace_boundary(WT_PATH_AFTER)) {
-        InterlockedIncrement64(&world_trace_early_failures);
-        finish(74);
-    }
     QueryPerformanceCounter(&post_at[2]);
     /* Late splices drained: the parked slot back and at most one tempzone grant, before the stamping. */
     if (stats.active && !tz_after_join()) {
@@ -3387,12 +3355,6 @@ static void gate_tick_body(void *frame, unsigned char loading) {
     if (snapshot_configured && !snapshot_bound &&
         !snapshot_bind((snapshot_find_fn)(X4P(0xced70)), *(void **)(X4P(0x6cf1500)))) {
         InterlockedIncrement64(&snapshot_failures);
-        finish(74);
-        gate_original_once(original, frame, loading);
-        return;
-    }
-    if (!world_trace_bind()) {
-        InterlockedIncrement64(&world_trace_early_failures);
         finish(74);
         gate_original_once(original, frame, loading);
         return;
@@ -5140,15 +5102,6 @@ static int lua_observer_status(lua_State *L) {
     return 1;
 }
 #include "determinism/scripts/lua/interrupt_lua.h"
-#include "diagnostics/world_trace/world_trace_lua.h"
-#include "diagnostics/world_trace/world_queue/world_queue_lua.h"
-#include "determinism/scripts/lua/world_wait_lua.h"
-#include "diagnostics/world_trace/lua/world_action_lua.h"
-#include "diagnostics/world_trace/lua/world_values_lua.h"
-#include "determinism/random/world/lua/world_find_rng_lua.h"
-#include "diagnostics/world_trace/world_position/world_position_lua.h"
-#include "diagnostics/world_trace/world_position/lua/world_safe_position_lua.h"
-#include "determinism/random/world/lua/world_position_rng_lua.h"
 #include "players/input/pilot_inputs/pilot_inputs_lua.h"
 #include "players/slots/pilot_slots/pilot_slots_lua.h"
 #include "players/slots/lua/pilot_room_attention_lua.h"
@@ -5986,44 +5939,6 @@ GATE_EXPORT int luaopen_x4lan_gate(lua_State *L) {
     METHOD(world_health);
     METHOD(world_controller);
     METHOD(world_banks);
-    METHOD(world_trace);
-    METHOD(world_trace_status);
-    METHOD(world_trace_row);
-    METHOD(world_trace_config);
-    METHOD(world_queue_trace_config);
-    METHOD(world_queue_trace_status);
-    METHOD(world_queue_trace_row);
-    METHOD(world_wait_trace_config);
-    METHOD(world_wait_trace_status);
-    METHOD(world_wait_trace_row);
-    METHOD(world_wait_rng_config);
-    METHOD(world_wait_rng_status);
-    METHOD(world_wait_rng_row);
-    METHOD(world_action_trace_config);
-    METHOD(world_action_trace_status);
-    METHOD(world_action_trace_row);
-    METHOD(world_values_config);
-    METHOD(world_values_cursors);
-    METHOD(world_values_status);
-    METHOD(world_values_row);
-    METHOD(world_values_unknown_row);
-    METHOD(world_values_unknown_identity_row);
-    METHOD(world_values_unknown_identity_status);
-    METHOD(world_find_rng_config);
-    METHOD(world_find_rng_status);
-    METHOD(world_find_rng_row);
-    METHOD(world_safe_position_config);
-    METHOD(world_safe_position_cursor);
-    METHOD(world_safe_position_status);
-    METHOD(world_safe_position_row);
-    METHOD(world_position_config);
-    METHOD(world_position_cursor);
-    METHOD(world_position_status);
-    METHOD(world_position_row);
-    METHOD(world_position_rng_config);
-    METHOD(world_position_rng_cursor);
-    METHOD(world_position_rng_status);
-    METHOD(world_position_rng_row);
     METHOD(portable_config);
     METHOD(portable_ready);
     METHOD(portable_status);

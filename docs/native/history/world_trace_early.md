@@ -21,3 +21,4 @@ session that has it (`boot_bind:world_trace`).
 
 It became the base of the other load-time traces of the same days: the world queue trace, the world wait trace,
 the world action trace, and the get-up transition observers all require it.
+Removed in cut group 4 (8 Dec 2026): the load-time world trace chain, dead in play.
