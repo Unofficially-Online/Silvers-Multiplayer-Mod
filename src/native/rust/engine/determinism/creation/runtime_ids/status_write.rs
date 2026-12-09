@@ -1,0 +1,266 @@
+//! The status rows: RUNTIME_IDS, RUNTIME_IDS_MAP, RUNTIME_IDS_CALLER, RUNTIME_IDS_ROW, RUNTIME_IDS_REMOVE.
+use x4::{Ordering, Row};
+
+use super::c_api;
+use super::state::STATE;
+use super::types::{
+    BUCKETS, Caller, FRAMES, MODE_OBSERVE, MODE_SET, REMOVE_RING, ROUTE_UI, ROUTE_VIEW, ROW_ENDS, ROW_RING,
+};
+
+/// The RUNTIME_IDS row (C's rid_status).
+pub fn status(row: &mut Row<'_>) {
+    let mode = STATE.mode.get();
+    row.text(
+        "mode",
+        if mode == MODE_SET {
+            "set"
+        } else if mode == MODE_OBSERVE {
+            "observe"
+        } else {
+            "off"
+        },
+    );
+    row.uint("base", STATE.base.get());
+    row.int("installed", STATE.installed.get());
+    row.int("restored", STATE.restored.get());
+    row.ctext("stage", STATE.stage.get());
+    row.i64("failures", STATE.failures.load(Ordering::SeqCst));
+    row.u64("frame", STATE.frames_done.get());
+    row.uint("head_before", STATE.head_before.get());
+    row.uint("cut", STATE.cut.get());
+    row.uint("skipped", STATE.skipped.get());
+    row.hex64("next", STATE.next_id.get());
+    let ui = &STATE.local_now[ROUTE_UI as usize];
+    let view = &STATE.local_now[ROUTE_VIEW as usize];
+    let now = STATE.now.get();
+    let allocs = if mode != 0 {
+        now.inserts
+            .wrapping_sub(STATE.before.get().inserts)
+            .wrapping_sub(ui.allocs.get())
+            .wrapping_sub(view.allocs.get())
+            .wrapping_sub(c_api::join_list().allocs.get())
+    } else {
+        0
+    };
+    row.u64("allocs", allocs);
+    row.uint("head", now.head);
+    row.uint("tail", now.tail);
+    row.uint("free", now.free);
+    row.uint("live", now.live);
+    row.u64("inserts", now.inserts);
+    row.uint("generation", now.generation);
+    row.i64("dropped", STATE.dropped.load(Ordering::SeqCst));
+    row.hex64("digest", STATE.digest.get());
+    row.key("map");
+    row.append_uint(STATE.map_count.get());
+    row.append_text(",");
+    row.append_hex64(STATE.map_sum.get());
+    row.append_text(",");
+    row.append_hex_u64(if STATE.map_count.get() != 0 { STATE.map_min.get() } else { 0 });
+    row.append_text(",");
+    row.append_hex_u64(STATE.map_max.get());
+    row.append_text(",gen:");
+    row.append_uint(STATE.map_generations.get());
+    row.key("load");
+    row.append_uint(STATE.load_count.get());
+    row.append_text(",");
+    row.append_hex64(STATE.load_sum.get());
+    row.uint("below_base", STATE.below_base.get());
+    row.uint("callers", STATE.caller_count.get());
+    row.i64("caller_overflow", STATE.caller_overflow.load(Ordering::SeqCst));
+    row.key("local");
+    row.append_int(STATE.local_on.load(Ordering::SeqCst));
+    row.append_text(",ui:");
+    row.append_u64(ui.allocs.get());
+    row.append_text("/");
+    row.append_u64(ui.frees.get());
+    row.append_text("/");
+    row.append_uint(ui.free.get());
+    row.append_text(",view:");
+    row.append_u64(view.allocs.get());
+    row.append_text("/");
+    row.append_u64(view.frees.get());
+    row.append_text("/");
+    row.append_uint(view.free.get());
+}
+
+/// The RUNTIME_IDS_MAP row; the caller begins it only once sealed (C's rid_map_row).
+pub fn map_row(row: &mut Row<'_>) {
+    row.uint("count", STATE.map_count.get());
+    row.hex64("sum", STATE.map_sum.get());
+    row.key("buckets");
+    let mut i = 0;
+    while row.fits() && i < BUCKETS {
+        row.append_text(if i != 0 { "," } else { "" });
+        row.append_hex_digits(STATE.buckets.at(i), 8);
+        i += 1;
+    }
+}
+
+/// The index-th used caller entry: row 0 copies the table under one shared lock and the pass's later rows come
+/// from the copy; any other order reads the live table (C's rid_caller_row's lookup).
+pub fn caller_find(index: u32) -> Option<Caller> {
+    if index == 0 {
+        let n = STATE.callers_lock.with_shared(|| {
+            let mut n = 0;
+            for entry in &STATE.callers {
+                if entry.count.get() != 0 {
+                    STATE.caller_snap[n].copy_from(entry);
+                    n += 1;
+                }
+            }
+            n
+        });
+        STATE.caller_snap_count.set(n as u32);
+        STATE.caller_snap_next.set(0);
+    }
+    if index == STATE.caller_snap_next.get() {
+        if index < STATE.caller_snap_count.get() {
+            let copy = Caller::new();
+            copy.copy_from(&STATE.caller_snap[index as usize]);
+            STATE.caller_snap_next.set(index + 1);
+            return Some(copy);
+        }
+        STATE.caller_snap_next.set(u32::MAX);
+        return None;
+    }
+    STATE.caller_snap_next.set(u32::MAX);
+    STATE.callers_lock.with_shared(|| {
+        let mut seen = 0u32;
+        for entry in &STATE.callers {
+            if entry.count.get() != 0 {
+                let this = seen;
+                seen += 1;
+                if this == index {
+                    let copy = Caller::new();
+                    copy.copy_from(entry);
+                    return Some(copy);
+                }
+            }
+        }
+        None
+    })
+}
+
+/// A caller's fields: phase, thread, route and count, frames, cue and key (C's rid_caller_fields).
+pub fn caller_fields(row: &mut Row<'_>, found: &Caller) {
+    const THREADS: [&str; 3] = ["moveworker", "main", "other"];
+    const PHASES: [&str; 2] = ["load", "play"];
+    const ROUTES: [&str; 3] = ["shared", "ui", "view"];
+    row.text("phase", PHASES[(found.phase.get() & 1) as usize]);
+    let thread = found.thread.get() as usize;
+    row.text("thread", if thread < 3 { THREADS[thread] } else { "?" });
+    let route = found.route.get() as usize;
+    row.text("route", if route < ROUTES.len() { ROUTES[route] } else { "?" });
+    row.u64("count", found.count.get());
+    row.key("frames");
+    let frames = found.frames.get();
+    let mut i = 0;
+    while row.fits() && i < FRAMES {
+        if i != 0 {
+            row.append_text(",");
+        }
+        row.append_hex(frames[i]);
+        i += 1;
+    }
+    let cue = found.cue.get();
+    if row.fits() && cue[0] != 0 {
+        let length = cue.iter().position(|&c| c == 0).unwrap_or(cue.len());
+        let name = cue.map(|c| c as u8);
+        row.chars("cue", &name[..length]);
+    }
+    if row.fits() && STATE.rows_on.get() != 0 {
+        row.hex_digits("key", found.hash.get() as u32, 8);
+    }
+}
+
+/// The RUNTIME_IDS_ROW row of `index` on a row already begun (C's rid_row: the row is begun before the index
+/// check, then 0).
+pub fn tick_row(index: u64, row: &mut Row<'_>) -> i32 {
+    let count = STATE.rows.load(Ordering::SeqCst);
+    if index as i64 >= count {
+        return 0;
+    }
+    if count > ROW_RING as i64 && index < (count - ROW_RING as i64) as u64 {
+        row.u64("index", index);
+        row.text("evicted", "1");
+        return row.end();
+    }
+    let r = &STATE.row_ring[(index % ROW_RING as u64) as usize];
+    row.u64("index", index);
+    row.u64("tick", r.tick.get());
+    row.hex64("next", r.next.get());
+    row.uint("count", r.count.get());
+    row.hex("first", r.first.get());
+    row.hex("last", r.last.get());
+    row.key("threads");
+    row.append_uint(r.threads.at(0));
+    row.append_text("/");
+    row.append_uint(r.threads.at(1));
+    row.append_text("/");
+    row.append_uint(r.threads.at(2));
+    row.hex64("seq", r.seq.get());
+    row.hex64("sum", r.sum.get());
+    row.key("keys");
+    let mut i = 0;
+    while row.fits() && i < r.keys.get() as usize {
+        row.append_text(if i != 0 { "," } else { "" });
+        row.append_hex_digits(r.key.at(i), 8);
+        row.append_text(":");
+        row.append_uint(r.key_count.at(i));
+        i += 1;
+    }
+    if row.fits() && r.other.get() != 0 {
+        let count = r.count.get();
+        let ends = count.min(ROW_ENDS as u32);
+        row.uint("keys_other", r.other.get());
+        row.key("head");
+        let mut i = 0;
+        while row.fits() && i < ends {
+            row.append_text(if i != 0 { "," } else { "" });
+            row.append_hex_digits(r.head.at(i as usize), 8);
+            i += 1;
+        }
+        row.key("tail");
+        let mut i = 0;
+        while row.fits() && i < ends {
+            row.append_text(if i != 0 { "," } else { "" });
+            row.append_hex_digits(
+                r.tail.at((count.wrapping_sub(ends).wrapping_add(i) as usize) % ROW_ENDS),
+                8,
+            );
+            i += 1;
+        }
+    }
+    row.end()
+}
+
+/// The RUNTIME_IDS_REMOVE row of `index` on a row already begun (C's rid_remove_row, begun before the index check).
+pub fn remove_row(index: u64, row: &mut Row<'_>) -> i32 {
+    const THREADS: [&str; 3] = ["ui", "main", "other"];
+    let count = STATE.remove_rows.load(Ordering::SeqCst);
+    if index as i64 >= count {
+        return 0;
+    }
+    if count > REMOVE_RING as i64 && index < (count - REMOVE_RING as i64) as u64 {
+        row.u64("index", index);
+        row.text("evicted", "1");
+        return row.end();
+    }
+    let r = &STATE.remove_ring[(index % REMOVE_RING as u64) as usize];
+    row.u64("index", index);
+    row.u64("tick", r.tick.get());
+    row.hex64("saved", r.saved.get());
+    row.uint("seq", r.seq.get());
+    let thread = r.thread.get() as usize;
+    row.text("thread", THREADS[if thread < 3 { thread } else { 2 }]);
+    row.key("frames");
+    let frames = r.frames.get();
+    let mut i = 0;
+    while row.fits() && i < FRAMES {
+        row.append_text(if i != 0 { "," } else { "" });
+        row.append_hex(frames[i]);
+        i += 1;
+    }
+    row.end()
+}

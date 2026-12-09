@@ -6,12 +6,7 @@ static void bclk_note_for(uint64_t npc, unsigned which, uint64_t motion, uint64_
 static double bclk_x4(unsigned which, void *self, uint64_t character, uint64_t motion);
 /* The character a Move asks about names the body: asks inside an NPC's or a player's Move record
  * (character, that body's portable ID). A character asked about by two bodies is left out (ambiguous). */
-#define BCLK_CHARS 4096u
-#define BCLK_AMBIGUOUS UINT64_MAX
-static struct {
-    uint32_t character, used;
-    uint64_t npc;
-} bclk_chars[BCLK_CHARS];
+static bclk_char_t bclk_chars[BCLK_CHARS];
 static volatile LONG64 bclk_outside, bclk_ambiguous;
 /* The character key as the motion's: the 24-bit index and the type byte (the rest is not the key's). */
 static uint32_t bclk_char_key(uint64_t character) {
@@ -79,13 +74,6 @@ __attribute__((unused)) static uint64_t bclk_play_npc(uint64_t character, int si
  * at that moment. The first ask about that character and motion inside a body's Move (the same Move on
  * every client: the simulation's order) takes it as that body's play. A play waits at most
  * BCLK_PENDING_TICKS steps. Not in the join package: a joiner that loads in between observes instead. */
-#define BCLK_PENDING 64u
-#define BCLK_PENDING_TICKS 30u
-typedef struct {
-    uint32_t character, motion, used;
-    uint64_t tick;
-    double start, whole;
-} bclk_pending_t;
 static bclk_pending_t bclk_pending[BCLK_PENDING];
 static volatile LONG64 bclk_pending_taken, bclk_pending_expired;
 static void bclk_pending_add(uint64_t character, uint64_t motion, double start, double whole) {

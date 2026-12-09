@@ -131,31 +131,6 @@ static int rid_ai_pins(void) {
     }
     return rid_ai_pins_checked == 1;
 }
-/* From inside the allocation: unwind to the frame that returns to want; 1 with that frame's registers in
- * *c. */
-static int rid_frame_at(DWORD64 want, CONTEXT *c) {
-    RtlCaptureContext(c);
-    for (unsigned depth = 0; depth < RID_STACK && c->Rip; depth++) {
-        if (c->Rip == want) {
-            return 1;
-        }
-        DWORD64 base = 0;
-        PRUNTIME_FUNCTION fn = RtlLookupFunctionEntry(c->Rip, &base, NULL);
-        if (fn) {
-            PVOID handler = NULL;
-            DWORD64 frame = 0;
-            RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, c->Rip, fn, c, &handler, &frame, NULL);
-        } else {
-            DWORD64 back = 0;
-            if (!read_local((const void *)(uintptr_t)c->Rsp, &back, 8)) {
-                return 0;
-            }
-            c->Rip = back;
-            c->Rsp += 8;
-        }
-    }
-    return 0;
-}
 /* Cue_CreateInstance's frame: its rdi. */
 static void rid_cue_name(char out[RID_CUE]) {
     CONTEXT c;

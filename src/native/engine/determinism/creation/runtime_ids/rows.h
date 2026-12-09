@@ -7,15 +7,6 @@
  *   RUNTIME_IDS_ROW index= tick= next= count= first= last= threads= seq= sum= keys= [keys_other= head= tail=]
  * A tick without a shared allocation has no row. Two clients' rows part at the tick and name the key;
  * RUNTIME_IDS_CALLER key= is its stack. */
-#define RID_ROW_KEYS 32u
-#define RID_ROW_RING 1024u
-#define RID_ROW_ENDS 4u
-typedef struct {
-    uint64_t tick, next, seq, sum;
-    uint32_t count, first, last, keys, other, threads[3];
-    uint32_t key[RID_ROW_KEYS], key_count[RID_ROW_KEYS];
-    uint32_t head[RID_ROW_ENDS], tail[RID_ROW_ENDS];
-} rid_row_t;
 static int rid_rows_on;
 static rid_row_t rid_row_open, rid_row_ring[RID_ROW_RING];
 static volatile LONG64 rid_rows;

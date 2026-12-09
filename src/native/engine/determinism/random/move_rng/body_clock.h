@@ -6,12 +6,6 @@
  * animation. Its three questions to the character animation system (still active, remaining time, elapsed
  * time) go through wrappers that pass through and row each answer while an NPC's Move runs on the
  * simulation thread. Two clients' rows of one person and tick tell whether the answers part. */
-#define BCLK_VTABLE X4_RVA_CHARACTER_BASE_CLASS_VTABLE
-#define BCLK_ROWS 262144u
-typedef struct {
-    uint64_t tick, id, value;
-    uint32_t motion, which;
-} bclk_row_t;
 static bclk_row_t *bclk_ring;
 static volatile LONG64 bclk_cursor;
 static volatile LONG bclk_on;
@@ -29,14 +23,6 @@ static const char *const bclk_shas[3] = {/* the first 0x20 bytes of each */
  * body's Move the three answers then come from the simulation's time: elapsed = now - start, remaining =
  * whole - elapsed (not below 0), active = elapsed < whole. From the tick after the animation is over by this
  * clock the note is spent and X4 answers again. Without a noted play X4's answers pass through. */
-#define BCLK_ENTRIES 4096u
-typedef struct {
-    uint64_t id, over_tick;
-    uint32_t motion, used;
-    double start, whole;
-    uint32_t observed;
-    double seen;
-} bclk_entry_t; /* over_tick: 0 running */
 static bclk_entry_t bclk_entries[BCLK_ENTRIES];
 static volatile LONG bclk_clock_on;
 static volatile LONG64 bclk_plays, bclk_noted, bclk_answers;

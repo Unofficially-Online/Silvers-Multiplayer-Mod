@@ -2,6 +2,7 @@
  * Module: determinism/creation/runtime_ids.h. core/gate.c includes this file where they stood.
  * History: docs/native/history/runtime_ids.md */
 
+#ifndef X4MP_RUST_RUNTIME_IDS /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Saved IDs ---- */
 
 /* saved_identity(runtime ID, decimal): the saved ID as 16 hex, zeros when none (world_identity_lookup). */
@@ -152,3 +153,9 @@ static int lua_runtime_ids_remove_row(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/creation/runtime_ids/rust_check.h"
+#endif
+#else
+#include "determinism/creation/runtime_ids/rust_lua.h"
+#endif

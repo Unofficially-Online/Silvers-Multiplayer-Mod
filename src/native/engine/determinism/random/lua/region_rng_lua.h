@@ -3,6 +3,7 @@
  * core/gate.c includes this file at the place these functions had in the unit.
  * History: docs/native/history/region_rng.md */
 
+#ifndef X4MP_RUST_REGION_RNG /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming ---- */
 
 /* mode: 1 keys every Region::Move, 0 observes (the same keys and rows, no write). */
@@ -42,3 +43,9 @@ static int lua_region_rng_row(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/random/region_rng/rust_check.h"
+#endif
+#else
+#include "determinism/random/region_rng/rust_lua.h"
+#endif

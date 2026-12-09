@@ -3,6 +3,7 @@
  * core/gate.c includes this file at the place these functions had in the unit.
  * History: docs/native/history/move_rng.md */
 
+#ifndef X4MP_RUST_MOVE_RNG /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Move RNG ---- */
 
 /* gate.move_rng(1): the station people's and the signal leaks' Moves on their own word. */
@@ -81,3 +82,9 @@ static int lua_move_rng_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/random/move_rng/rust_check.h"
+#endif
+#else
+#include "determinism/random/move_rng/rust_lua.h"
+#endif

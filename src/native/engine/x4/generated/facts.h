@@ -71,6 +71,14 @@ typedef struct { uintptr_t raw; } x4_container; /*  */
 typedef struct { uintptr_t raw; } x4_weapon; /*  */
 typedef struct { uintptr_t raw; } x4_zone; /*  */
 typedef struct { uintptr_t raw; } x4_input; /*  */
+typedef struct { uintptr_t raw; } x4_scene; /*  */
+typedef struct { uintptr_t raw; } x4_x_phys; /*  */
+typedef struct { uintptr_t raw; } x4_npc; /*  */
+typedef struct { uintptr_t raw; } x4_signal_leak; /*  */
+typedef struct { uintptr_t raw; } x4_character_class; /*  */
+typedef struct { uintptr_t raw; } x4_s_character_base_class; /*  */
+typedef struct { uintptr_t raw; } x4_randomized_formation_shape; /*  */
+typedef struct { uintptr_t raw; } x4_msvc_string; /*  */
 typedef struct { uintptr_t raw; } x4_notification_manager; /*  */
 /* a 0x28-byte loadout candidate (GenerateLoadout 0x505fb0) */
 typedef struct { uintptr_t raw; } x4_equipment_candidate;
@@ -229,7 +237,6 @@ typedef struct { uintptr_t raw; } x4_lock; /*  */
 typedef struct { uintptr_t raw; } x4_lockbox; /*  */
 typedef struct { uintptr_t raw; } x4_math; /*  */
 typedef struct { uintptr_t raw; } x4_memory; /*  */
-typedef struct { uintptr_t raw; } x4_randomized_formation_shape; /*  */
 typedef struct { uintptr_t raw; } x4_save_import; /*  */
 typedef struct { uintptr_t raw; } x4_save_info; /*  */
 typedef struct { uintptr_t raw; } x4_string; /*  */
@@ -254,7 +261,6 @@ typedef struct { uintptr_t raw; } x4_xml_reader; /*  */
 typedef struct { uintptr_t raw; } x4_character; /*  */
 typedef struct { uintptr_t raw; } x4_character_animation; /*  */
 typedef struct { uintptr_t raw; } x4_character_base_class; /*  */
-typedef struct { uintptr_t raw; } x4_character_class; /*  */
 typedef struct { uintptr_t raw; } x4_character_instance_data; /*  */
 typedef struct { uintptr_t raw; } x4_character_library; /*  */
 typedef struct { uintptr_t raw; } x4_character_virtual; /*  */
@@ -266,7 +272,6 @@ typedef struct { uintptr_t raw; } x4_conversation_returned_to_section_event; /* 
 typedef struct { uintptr_t raw; } x4_conversation_started_event; /*  */
 typedef struct { uintptr_t raw; } x4_crew_transfer_info2; /*  */
 typedef struct { uintptr_t raw; } x4_entity_speak_data; /*  */
-typedef struct { uintptr_t raw; } x4_npc; /*  */
 typedef struct { uintptr_t raw; } x4_npc_animation_state; /*  */
 typedef struct { uintptr_t raw; } x4_npc_created_event; /*  */
 typedef struct { uintptr_t raw; } x4_npc_generator; /*  */
@@ -516,7 +521,6 @@ typedef struct { uintptr_t raw; } x4_motion3; /*  */
 typedef struct { uintptr_t raw; } x4_motion_asset; /*  */
 typedef struct { uintptr_t raw; } x4_motion_solver; /*  */
 typedef struct { uintptr_t raw; } x4_mouse; /*  */
-typedef struct { uintptr_t raw; } x4_msvc_string; /*  */
 typedef struct { uintptr_t raw; } x4_multi_action_container; /*  */
 typedef struct { uintptr_t raw; } x4_music; /*  */
 typedef struct { uintptr_t raw; } x4_music_action; /*  */
@@ -573,7 +577,6 @@ typedef struct { uintptr_t raw; } x4_rule_manager; /*  */
 typedef struct { uintptr_t raw; } x4_rule_tree_node; /*  */
 typedef struct { uintptr_t raw; } x4_runtime_id_map; /*  */
 typedef struct { uintptr_t raw; } x4_rw_lock; /*  */
-typedef struct { uintptr_t raw; } x4_s_character_base_class; /*  */
 typedef struct { uintptr_t raw; } x4_s_character_instance; /*  */
 typedef struct { uintptr_t raw; } x4_s_mem; /*  */
 typedef struct { uintptr_t raw; } x4_safe_pos; /*  */
@@ -601,7 +604,6 @@ typedef struct { uintptr_t raw; } x4_show_help_overlay_action; /*  */
 typedef struct { uintptr_t raw; } x4_show_notification_action; /*  */
 typedef struct { uintptr_t raw; } x4_shuffle_list_action; /*  */
 typedef struct { uintptr_t raw; } x4_signal_cue_action; /*  */
-typedef struct { uintptr_t raw; } x4_signal_leak; /*  */
 typedef struct { uintptr_t raw; } x4_signal_leak_repaired_event; /*  */
 typedef struct { uintptr_t raw; } x4_single_action_container; /*  */
 typedef struct { uintptr_t raw; } x4_skeleton; /*  */
@@ -691,7 +693,6 @@ typedef struct { uintptr_t raw; } x4_x_anark_text_render_object; /*  */
 typedef struct { uintptr_t raw; } x4_x_job_system; /*  */
 typedef struct { uintptr_t raw; } x4_x_lib; /*  */
 typedef struct { uintptr_t raw; } x4_x_lib_object; /*  */
-typedef struct { uintptr_t raw; } x4_x_phys; /*  */
 typedef struct { uintptr_t raw; } x4_x_phys_body; /*  */
 typedef struct { uintptr_t raw; } x4_x_phys_child_shape; /*  */
 typedef struct { uintptr_t raw; } x4_x_sfx; /*  */
@@ -791,7 +792,6 @@ typedef struct { uintptr_t raw; } x4_physics_record; /*  */
 typedef struct { uintptr_t raw; } x4_physics_scene; /*  */
 typedef struct { uintptr_t raw; } x4_physics_shape_holder; /*  */
 typedef struct { uintptr_t raw; } x4_physics_system; /*  */
-typedef struct { uintptr_t raw; } x4_scene; /*  */
 typedef struct { uintptr_t raw; } x4_scene_manager; /*  */
 typedef struct { uintptr_t raw; } x4_shape; /*  */
 typedef struct { uintptr_t raw; } x4_shape_holder; /*  */
@@ -1445,6 +1445,12 @@ static const x4_function x4_fn_positional_compute_attention = {0x753350u, 0x127u
 #define X4_RVA_POSITIONAL_ATTENTION_CHANGE_CALL_NAV_OCTREE_INVALIDATE_RETURN 0x753515u
 /* audited: name audit (blind slots S-38): return address of the call at 0x75b0db of the NavOctreeCache lookup 0x1092300 (kind 0) in 0x75b090 */
 #define X4_RVA_POSITIONAL_NAV_OCTREE_LOOKUP_WITHOUT_TRIGGER_PARTS_CALL_CACHE_GET_RETURN 0x75b0e0u
+/* unverified: U::Positional's constructor (RTTI name): the Component constructor, then the Positional vtables; UIElement's first constructor calls it */
+#define X4_RVA_POSITIONAL_CONSTRUCT 0x7429c0u
+static const x4_function x4_fn_positional_construct = {0x7429c0u, 0x0u, "", "positional.construct"};
+/* unverified: the second U::Positional constructor: writes the Positional vtables; UIElement's second constructor and the effect, fog, lens flare and stardust objects call it */
+#define X4_RVA_POSITIONAL_CONSTRUCT_SECOND 0x7426d0u
+static const x4_function x4_fn_positional_construct_second = {0x7426d0u, 0x0u, "", "positional.construct_second"};
 /* audited: the nav octree invalidate block in Positional slot 586, the destroy step that takes a kill method (callers pass 0x15, 0xd) */
 #define X4_RVA_POSITIONAL_DESTROY_NAV_OCTREE_INVALIDATE_BLOCK_BYTES 0x7450c3u
 static const x4_function x4_pin_positional_destroy_nav_octree_invalidate_block_bytes = {0x7450c3u, 0x15u, "319e20feccdc1a56fe75ff1b431e674e595f60f608ba439b391237901515a7de", "positional.destroy_nav_octree_invalidate_block_bytes"};
@@ -5188,6 +5194,165 @@ static const x4_function x4_fn_input_feedback = {0x1257a20u, 0x0u, "", "input.fe
 /* checked: the input feedback manager (the notice's owner) */
 #define X4_RVA_INPUT_FEEDBACK_MANAGER 0x6cf1890u
 
+/* ---- scene ---- */
+
+/* unverified: U::Scene's constructor over the first Positional constructor 0x7429c0, then the Scene vtables */
+#define X4_RVA_SCENE_CONSTRUCT 0x7792f0u
+static const x4_function x4_fn_scene_construct = {0x7792f0u, 0x0u, "", "scene.construct"};
+/* unverified: U::Scene's constructor over the second Positional constructor 0x7426d0, then the Scene vtables */
+#define X4_RVA_SCENE_CONSTRUCT_SECOND 0x7791c0u
+static const x4_function x4_fn_scene_construct_second = {0x7791c0u, 0x0u, "", "scene.construct_second"};
+/* unverified: scene render helper per rendered zone, draws RNG (comment only) */
+#define X4_RVA_SCENE_RENDER_ZONE 0x77b890u
+static const x4_function x4_fn_scene_render_zone = {0x77b890u, 0x0u, "", "scene.render_zone"};
+#define X4_RVA_SCENE_VTABLE 0x2b20990u /* checked: vtable of U::Scene */
+#define X4_RVA_SCENE_STATE 0x38f0720u /* checked: 4 bytes used by Scene::vfunc915: a neighbour */
+
+/* ---- x_phys ---- */
+
+/* unverified: SMem::Allocate of a 0xe0-byte record and a JPH::SphereShape for it (what the record is: not read) */
+#define X4_RVA_X_PHYS_CREATE_SPHERE_SHAPE_RECORD 0xb82d0u
+static const x4_function x4_fn_x_phys_create_sphere_shape_record = {0xb82d0u, 0x0u, "", "x_phys.create_sphere_shape_record"};
+#define X4_RVA_X_PHYS_CREATE_BOX_SHAPE_RECORD 0xb83b0u /* unverified: the same with a JPH::BoxShape */
+static const x4_function x4_fn_x_phys_create_box_shape_record = {0xb83b0u, 0x0u, "", "x_phys.create_box_shape_record"};
+
+/* ---- npc ---- */
+
+/* unverified: the first 0x40 bytes of U::NPC::Move (vtable slot 674 of 0x2b38a48): move_rng swaps that entry only while they are the 9.00 bytes */
+#define X4_RVA_NPC_MOVE_HEAD 0x6bc420u
+static const x4_function x4_pin_npc_move_head = {0x6bc420u, 0x40u, "89c1807783be566ad3b158bf48a3e73b4a630a4609b54cb5b4ad0aaf2333637a", "npc.move_head"};
+/* unverified: pin 0x2e bytes over cmp [rcx+0x6ab8],eax; sete; test; je; the attention test's jl (sha 66cf43bd1a4ca94d...) */
+#define X4_RVA_NPC_MOVE_PLAYER_ON_FOOT_TEST 0x6bc494u
+static const x4_function x4_pin_npc_move_player_on_foot_test = {0x6bc494u, 0x2eu, "66cf43bd1a4ca94d5e53c851796ffd2b5617c6f8b2038120f450f408023595d7", "npc.move_player_on_foot_test"};
+/* unverified: SHA-256 pin of its 256 bytes (37a40a4e...) */
+#define X4_RVA_NPC_STAMP_ANIMATION_TIMES 0x6bd830u
+static const x4_function x4_fn_npc_stamp_animation_times = {0x6bd830u, 0x100u, "37a40a4e25d23a4cb6e93767836171e396e4cee1c2224df8c596f0564ed57e80", "npc.stamp_animation_times"};
+#define X4_RVA_NPC_DRAW 0x6bec90u /* unverified: pin first 0x40 bytes sha 81786975fb288cff... */
+static const x4_function x4_fn_npc_draw = {0x6bec90u, 0x40u, "81786975fb288cff97eaf4bdf0ea0795867bf0d5bf4e2d0d664c5c6a6c470e82", "npc.draw"};
+#define X4_RVA_NPC_DRAW_BODY_LEA 0x6bee87u /* unverified: pin lea r14,[r15+0x4e0], sha 1732964622081cdf... */
+static const x4_function x4_pin_npc_draw_body_lea = {0x6bee87u, 0x7u, "1732964622081cdfe0e8815904d6508cc90600be4b03e700de49d07d384dc6af", "npc.draw_body_lea"};
+/* unverified: pin window 0x20 bytes around the call */
+#define X4_RVA_NPC_GREETING_TEST_PLAYER_TRANSFORM_CALL 0x6c5793u
+static const x4_function x4_pin_npc_greeting_test_player_transform_call = {0x6c5793u, 0x20u, "31f26726a773b9b8fb655babed9dc49091cc2915d7756f3d7f1d543415dc5b96", "npc.greeting_test_player_transform_call"};
+#define X4_RVA_NPC_SETUP_ENTITY 0x6c65c0u /* unverified: SHA-256 pin of its 2880 bytes (5a2f095f...) */
+static const x4_function x4_fn_npc_setup_entity = {0x6c65c0u, 0xb40u, "5a2f095fea01699a535cdc9b9dfcb51767661815b09c784b47808dc30a086e09", "npc.setup_entity"};
+#define X4_RVA_NPC_SPEAK 0x55c750u /* unverified: Speak (comment only) */
+static const x4_function x4_fn_npc_speak = {0x55c750u, 0x0u, "", "npc.speak"};
+#define X4_RVA_NPC_MOVE 0x6bc420u /* unverified: comment only: NPC::Move (vtable slot 674) */
+static const x4_function x4_fn_npc_move = {0x6bc420u, 0x0u, "", "npc.move"};
+#define X4_RVA_NPC_START_ANIMATION 0x6bd160u /* unverified: animation state from its character */
+static const x4_function x4_fn_npc_start_animation = {0x6bd160u, 0x0u, "", "npc.start_animation"};
+/* unverified: U::NPC slot 619: builds the person's body when its object turns active; pinned, 0x40 bytes (also line 113) */
+#define X4_RVA_NPC_ACTIVATE 0x6bf470u
+static const x4_function x4_fn_npc_activate = {0x6bf470u, 0x0u, "", "npc.activate"};
+/* unverified: clothing theme of (NPC, faction) (PSS_CLOTHING_FN); pinned, 0x155 bytes; continued */
+#define X4_RVA_NPC_CLOTHING_THEME_FOR_FACTION 0x6bf530u
+static const x4_function x4_fn_npc_clothing_theme_for_faction = {0x6bf530u, 0x0u, "", "npc.clothing_theme_for_faction"};
+/* unverified: an NPC's greeting test (from NPC::Move at 0x6bc6f9) */
+#define X4_RVA_NPC_GREETING_TEST 0x6c5690u
+static const x4_function x4_fn_npc_greeting_test = {0x6c5690u, 0x0u, "", "npc.greeting_test"};
+/* unverified: comment only: crew-at-a-post flag; NPCs without it open no door */
+#define X4_NPC_FLAG_AT_POST 0x40u
+#define X4_NPC_CLASS_NPC 0x48u /* unverified: class id of an NPC entity */
+#define X4_SLOT_NPC_CLOTHING_THEME 179u /* checked: NPC vfunc 179 calls the clothing reader (comment only) */
+#define X4_NPC_STAMP_ANIMATION_TIMES_SIZE 0x100u /* unverified: pinned length, 256 bytes */
+#define X4_SLOT_NPC_ACTIVATE 619u /* checked: slot 619 of U::NPC's vtable (also comment line 107) */
+#define X4_OFF_NPC_REFERENCE_SLOTS 0x308u /* checked: reference slot vector */
+#define X4_OFF_NPC_ACTIVE 0x370u /* unverified: active flag */
+#define X4_SLOT_NPC_CONTROLLED 906u /* checked: controlled test 0x6c71f0 (watch) */
+#define X4_OFF_NPC_SKILL_PACKED 0x3d6u /* checked: packed skill byte (piloting in the high nibble) */
+/* checked: the BodyClass inside a U::NPC (the draw's lea r14,[r15+0x4e0] at 0x6bee87) */
+#define X4_OFF_NPC_BODY 0x4e0u
+#define X4_OFF_NPC_ANIMATION_STATE 0x5a0u /* checked: animation state */
+#define X4_OFF_NPC_STAMPS 0x5b0u /* checked: behaviour stamps +0x5b0..+0x5e0 */
+#define X4_OFF_NPC_NEXT_GREETING_TIME 0x5d8u /* unverified: the next greeting test's time (comment only) */
+/* checked: comment only: the person's physics body (click/pick target) */
+#define X4_OFF_NPC_PHYSICS_BODY 0x5f0u
+#define X4_NPC_SETUP_ENTITY_SIZE 0xb40u /* unverified: pinned length, 2880 bytes */
+/* unverified: comment only: the je after the patched bytes that reads the flags */
+#define X4_NPC_MOVE_PLAYER_ON_FOOT_BRANCH 0x6bc49fu
+/* unverified: NPC::Move's draw of the next greeting test's time (comment only) */
+#define X4_NPC_MOVE_GREETING_DRAW_SITE 0x6bc6d7u
+/* unverified: a render-scope lookup's stack (comment only) */
+#define X4_NPC_RENDER_LOOKUP_RETURN_SITE 0x6bf40au
+#define X4_RVA_NPC_VTABLE 0x2b38a48u /* checked: U::NPC virtual table */
+
+/* ---- signal_leak ---- */
+
+/* unverified: the first 0x40 bytes of U::SignalLeak::Move (vtable slot 674 of 0x2af7fa8): the same check for the SignalLeak's entry */
+#define X4_RVA_SIGNAL_LEAK_MOVE_HEAD 0x651310u
+static const x4_function x4_pin_signal_leak_move_head = {0x651310u, 0x40u, "001145f8c3df92dcd20d3a14111ba79cb6fec339d8657aaaaf85d22f404d3361", "signal_leak.move_head"};
+#define X4_RVA_SIGNAL_LEAK_MOVE 0x651310u /* unverified: SignalLeak::Move (pin 0x40) */
+static const x4_function x4_fn_signal_leak_move = {0x651310u, 0x0u, "", "signal_leak.move"};
+#define X4_RVA_SIGNAL_LEAK_VTABLE 0x2af7fa8u /* checked: U::SignalLeak vftable (Move entry at +0x1510) */
+
+/* ---- character_class ---- */
+
+/* unverified: XGfx::SCharacterBaseClass slot 27 (0x129fff0): the running animation's remaining time */
+#define X4_SLOT_CHARACTER_CLASS_ANIMATION_REMAINING 27u
+/* unverified: XGfx::SCharacterBaseClass slot 28 (0x12a0060): the running animation's elapsed time */
+#define X4_SLOT_CHARACTER_CLASS_ANIMATION_ELAPSED 28u
+/* unverified: the first 0x20 bytes of slot 26's function (is the animation still active) */
+#define X4_RVA_CHARACTER_CLASS_ANIMATION_ACTIVE_HEAD 0x129ff00u
+static const x4_function x4_pin_character_class_animation_active_head = {0x129ff00u, 0x20u, "797e08026fa3c0168f909f5fb9d9b39c927f6c401a3f48974278decc9577490f", "character_class.animation_active_head"};
+/* unverified: the first 0x20 bytes of slot 27's function (remaining time) */
+#define X4_RVA_CHARACTER_CLASS_ANIMATION_REMAINING_HEAD 0x129fff0u
+static const x4_function x4_pin_character_class_animation_remaining_head = {0x129fff0u, 0x20u, "75989b5e2a01efea0bffc4c3597feb3b5dff4d56795488b27fedabe135e21e9e", "character_class.animation_remaining_head"};
+/* unverified: vfunc 26: is the animation still active */
+#define X4_RVA_CHARACTER_CLASS_ANIMATION_ACTIVE 0x129ff00u
+static const x4_function x4_fn_character_class_animation_active = {0x129ff00u, 0x0u, "", "character_class.animation_active"};
+/* unverified: vfunc 27: remaining time (control +0x54) */
+#define X4_RVA_CHARACTER_CLASS_ANIMATION_REMAINING 0x129fff0u
+static const x4_function x4_fn_character_class_animation_remaining = {0x129fff0u, 0x0u, "", "character_class.animation_remaining"};
+/* unverified: first of the three answer slots (26, 27, 28) */
+#define X4_SLOT_CHARACTER_CLASS_ANIMATION_ACTIVE 26u
+
+/* ---- s_character_base_class ---- */
+
+/* unverified: the first 0x20 bytes of slot 28's function (elapsed time); the same bytes as slot 27's head */
+#define X4_RVA_S_CHARACTER_BASE_CLASS_ELAPSED_HEAD 0x12a0060u
+static const x4_function x4_pin_s_character_base_class_elapsed_head = {0x12a0060u, 0x20u, "75989b5e2a01efea0bffc4c3597feb3b5dff4d56795488b27fedabe135e21e9e", "s_character_base_class.elapsed_head"};
+/* unverified: pin XGfx::SCharacterBaseClass vfunc 28 (elapsed getter), sha d763c2c6c5e996ed... */
+#define X4_RVA_S_CHARACTER_BASE_CLASS_ELAPSED 0x12a0060u
+static const x4_function x4_fn_s_character_base_class_elapsed = {0x12a0060u, 0x6au, "d763c2c6c5e996ed764b3bfb6e2a9a95e80187e98a10c52352d392672778d0c6", "s_character_base_class.elapsed"};
+/* unverified: pin the elapsed getter's control lookup, sha c4a022ea842525bb... */
+#define X4_RVA_S_CHARACTER_BASE_CLASS_FIND_CONTROL 0x12a5420u
+static const x4_function x4_fn_s_character_base_class_find_control = {0x12a5420u, 0x150u, "c4a022ea842525bb7aaae81399594e1a54dee5f7523a6f37aac2107159c24814", "s_character_base_class.find_control"};
+/* unverified: vfunc15: the character instance via GetAssetIntern; pinned, 0x50 bytes (line 67) */
+#define X4_RVA_S_CHARACTER_BASE_CLASS_MANAGER_LOOKUP_INSTANCE 0xe68970u
+static const x4_function x4_fn_s_character_base_class_manager_lookup_instance = {0xe68970u, 0x0u, "", "s_character_base_class.manager_lookup_instance"};
+/* unverified: vfunc17, the play; pinned, 0xe4 bytes (line 66) */
+#define X4_RVA_S_CHARACTER_BASE_CLASS_MANAGER_PLAY 0x129fc80u
+static const x4_function x4_fn_s_character_base_class_manager_play = {0x129fc80u, 0x0u, "", "s_character_base_class.manager_play"};
+/* unverified: vfunc18: an animation beside the body's own, also a speaker's lipsync; pinned, 0xb6 bytes (line 514) */
+#define X4_RVA_S_CHARACTER_BASE_CLASS_MANAGER_START_OVERLAY 0x12a0290u
+static const x4_function x4_fn_s_character_base_class_manager_start_overlay = {0x12a0290u, 0x0u, "", "s_character_base_class.manager_start_overlay"};
+/* checked: slot 15 of the manager's vtable: the instance lookup */
+#define X4_SLOT_S_CHARACTER_BASE_CLASS_MANAGER_SLOT_LOOKUP_INSTANCE 15u
+/* checked: slot 17 (entry 0x2c90b50): start a body's animation (character, motion, nine more) */
+#define X4_SLOT_S_CHARACTER_BASE_CLASS_MANAGER_SLOT_PLAY 17u
+/* checked: slot 18 of the manager's vtable */
+#define X4_SLOT_S_CHARACTER_BASE_CLASS_MANAGER_SLOT_START_OVERLAY 18u
+/* unverified: the static initializer that sets the manager's vtable (comment only) */
+#define X4_S_CHARACTER_BASE_CLASS_MANAGER_STATIC_INIT_SITE 0x8f090u
+/* checked: the static character manager object (vtable SCharacterBaseClass) */
+#define X4_RVA_S_CHARACTER_BASE_CLASS_MANAGER 0x31bf8d0u
+
+/* ---- randomized_formation_shape ---- */
+
+/* unverified: U::Path::RandomizedFormationShape slot 6 (a member's offset) over its 0x14d bytes as X4 ships them: swarm_seed swaps the REX prefix at 0xe9d689 (imul r9, rcx -> imul r9, r9) only while they hold */
+#define X4_RVA_RANDOMIZED_FORMATION_SHAPE_MEMBER_OFFSET_WHOLE 0xe9d680u
+static const x4_function x4_pin_randomized_formation_shape_member_offset_whole = {0xe9d680u, 0x14du, "7fbc82c9fbe274e20f47491cc4e1492f7629aed7fe546f51ee10f20f14f7679e", "randomized_formation_shape.member_offset_whole"};
+/* unverified: U::Path::RandomizedFormationShape slot 6: a member's offset */
+#define X4_RVA_RANDOMIZED_FORMATION_SHAPE_MEMBER_OFFSET 0xe9d680u
+
+/* ---- msvc_string ---- */
+
+/* unverified: MSVC std::string's capacity (+24): the text sits inline while it is below 16, else a pointer at +0 (macro_arena's id hash reads both) */
+#define X4_MSVC_STRING_CAPACITY 0x18u
+/* unverified: MSVC std::string: length +16, capacity +24, inline buffer when capacity < 16 */
+#define X4_MSVC_STRING_LENGTH 0x10u
+
 /* ---- notification_manager ---- */
 
 /* unverified: the ID of the notification the UI says it displays: NotifyDisplayNotification writes it, CheckCanActivateSeta's reason 6 reads it */
@@ -7856,11 +8021,6 @@ static const x4_function x4_pin_memory_allocate_161 = {0x14b7140u, 0x161u, "3c6b
 #define X4_MEMORY_OPERATOR_DELETE_SIZED_SIZE 0x5u /* unverified: the sized delete's pinned head (a jump) */
 #define X4_MEMORY_ALLOCATE_ALIGNMENT 0x10u /* unverified: the alignment the macro site passes */
 
-/* ---- randomized_formation_shape ---- */
-
-/* unverified: U::Path::RandomizedFormationShape slot 6: a member's offset */
-#define X4_RVA_RANDOMIZED_FORMATION_SHAPE_MEMBER_OFFSET 0xe9d680u
-
 /* ---- save_import ---- */
 
 /* unverified: pin 107 bytes; small helper of 38 Import functions */
@@ -8104,17 +8264,6 @@ static const x4_function x4_fn_character_properties = {0x5a3e40u, 0xc1u, "079531
 
 #define X4_RVA_CHARACTER_BASE_CLASS_VTABLE 0x2c90ac8u /* audited: vtable of XGfx::SCharacterBaseClass */
 
-/* ---- character_class ---- */
-
-/* unverified: vfunc 26: is the animation still active */
-#define X4_RVA_CHARACTER_CLASS_ANIMATION_ACTIVE 0x129ff00u
-static const x4_function x4_fn_character_class_animation_active = {0x129ff00u, 0x0u, "", "character_class.animation_active"};
-/* unverified: vfunc 27: remaining time (control +0x54) */
-#define X4_RVA_CHARACTER_CLASS_ANIMATION_REMAINING 0x129fff0u
-static const x4_function x4_fn_character_class_animation_remaining = {0x129fff0u, 0x0u, "", "character_class.animation_remaining"};
-/* unverified: first of the three answer slots (26, 27, 28) */
-#define X4_SLOT_CHARACTER_CLASS_ANIMATION_ACTIVE 26u
-
 /* ---- character_instance_data ---- */
 
 /* unverified: a float only the body's drawing writes; idle starts only below 8.0 (comment only) */
@@ -8301,64 +8450,6 @@ static const x4_function x4_fn_entity_speak_data_set_insert = {0x5b65f0u, 0x0u, 
 #define X4_RVA_ENTITY_SPEAK_DATA_SET 0x2f57660u
 /* checked: pointer to the speak data set's first node */
 #define X4_RVA_ENTITY_SPEAK_DATA_SET_FIRST 0x2f57680u
-
-/* ---- npc ---- */
-
-/* unverified: pin 0x2e bytes over cmp [rcx+0x6ab8],eax; sete; test; je; the attention test's jl (sha 66cf43bd1a4ca94d...) */
-#define X4_RVA_NPC_MOVE_PLAYER_ON_FOOT_TEST 0x6bc494u
-static const x4_function x4_pin_npc_move_player_on_foot_test = {0x6bc494u, 0x2eu, "66cf43bd1a4ca94d5e53c851796ffd2b5617c6f8b2038120f450f408023595d7", "npc.move_player_on_foot_test"};
-/* unverified: SHA-256 pin of its 256 bytes (37a40a4e...) */
-#define X4_RVA_NPC_STAMP_ANIMATION_TIMES 0x6bd830u
-static const x4_function x4_fn_npc_stamp_animation_times = {0x6bd830u, 0x100u, "37a40a4e25d23a4cb6e93767836171e396e4cee1c2224df8c596f0564ed57e80", "npc.stamp_animation_times"};
-#define X4_RVA_NPC_DRAW 0x6bec90u /* unverified: pin first 0x40 bytes sha 81786975fb288cff... */
-static const x4_function x4_fn_npc_draw = {0x6bec90u, 0x40u, "81786975fb288cff97eaf4bdf0ea0795867bf0d5bf4e2d0d664c5c6a6c470e82", "npc.draw"};
-#define X4_RVA_NPC_DRAW_BODY_LEA 0x6bee87u /* unverified: pin lea r14,[r15+0x4e0], sha 1732964622081cdf... */
-static const x4_function x4_pin_npc_draw_body_lea = {0x6bee87u, 0x7u, "1732964622081cdfe0e8815904d6508cc90600be4b03e700de49d07d384dc6af", "npc.draw_body_lea"};
-/* unverified: pin window 0x20 bytes around the call */
-#define X4_RVA_NPC_GREETING_TEST_PLAYER_TRANSFORM_CALL 0x6c5793u
-static const x4_function x4_pin_npc_greeting_test_player_transform_call = {0x6c5793u, 0x20u, "31f26726a773b9b8fb655babed9dc49091cc2915d7756f3d7f1d543415dc5b96", "npc.greeting_test_player_transform_call"};
-#define X4_RVA_NPC_SETUP_ENTITY 0x6c65c0u /* unverified: SHA-256 pin of its 2880 bytes (5a2f095f...) */
-static const x4_function x4_fn_npc_setup_entity = {0x6c65c0u, 0xb40u, "5a2f095fea01699a535cdc9b9dfcb51767661815b09c784b47808dc30a086e09", "npc.setup_entity"};
-#define X4_RVA_NPC_SPEAK 0x55c750u /* unverified: Speak (comment only) */
-static const x4_function x4_fn_npc_speak = {0x55c750u, 0x0u, "", "npc.speak"};
-#define X4_RVA_NPC_MOVE 0x6bc420u /* unverified: comment only: NPC::Move (vtable slot 674) */
-static const x4_function x4_fn_npc_move = {0x6bc420u, 0x0u, "", "npc.move"};
-#define X4_RVA_NPC_START_ANIMATION 0x6bd160u /* unverified: animation state from its character */
-static const x4_function x4_fn_npc_start_animation = {0x6bd160u, 0x0u, "", "npc.start_animation"};
-/* unverified: U::NPC slot 619: builds the person's body when its object turns active; pinned, 0x40 bytes (also line 113) */
-#define X4_RVA_NPC_ACTIVATE 0x6bf470u
-static const x4_function x4_fn_npc_activate = {0x6bf470u, 0x0u, "", "npc.activate"};
-/* unverified: clothing theme of (NPC, faction) (PSS_CLOTHING_FN); pinned, 0x155 bytes; continued */
-#define X4_RVA_NPC_CLOTHING_THEME_FOR_FACTION 0x6bf530u
-static const x4_function x4_fn_npc_clothing_theme_for_faction = {0x6bf530u, 0x0u, "", "npc.clothing_theme_for_faction"};
-/* unverified: an NPC's greeting test (from NPC::Move at 0x6bc6f9) */
-#define X4_RVA_NPC_GREETING_TEST 0x6c5690u
-static const x4_function x4_fn_npc_greeting_test = {0x6c5690u, 0x0u, "", "npc.greeting_test"};
-/* unverified: comment only: crew-at-a-post flag; NPCs without it open no door */
-#define X4_NPC_FLAG_AT_POST 0x40u
-#define X4_NPC_CLASS_NPC 0x48u /* unverified: class id of an NPC entity */
-#define X4_SLOT_NPC_CLOTHING_THEME 179u /* checked: NPC vfunc 179 calls the clothing reader (comment only) */
-#define X4_NPC_STAMP_ANIMATION_TIMES_SIZE 0x100u /* unverified: pinned length, 256 bytes */
-#define X4_SLOT_NPC_ACTIVATE 619u /* checked: slot 619 of U::NPC's vtable (also comment line 107) */
-#define X4_OFF_NPC_REFERENCE_SLOTS 0x308u /* checked: reference slot vector */
-#define X4_OFF_NPC_ACTIVE 0x370u /* unverified: active flag */
-#define X4_SLOT_NPC_CONTROLLED 906u /* checked: controlled test 0x6c71f0 (watch) */
-#define X4_OFF_NPC_SKILL_PACKED 0x3d6u /* checked: packed skill byte (piloting in the high nibble) */
-/* checked: the BodyClass inside a U::NPC (the draw's lea r14,[r15+0x4e0] at 0x6bee87) */
-#define X4_OFF_NPC_BODY 0x4e0u
-#define X4_OFF_NPC_ANIMATION_STATE 0x5a0u /* checked: animation state */
-#define X4_OFF_NPC_STAMPS 0x5b0u /* checked: behaviour stamps +0x5b0..+0x5e0 */
-#define X4_OFF_NPC_NEXT_GREETING_TIME 0x5d8u /* unverified: the next greeting test's time (comment only) */
-/* checked: comment only: the person's physics body (click/pick target) */
-#define X4_OFF_NPC_PHYSICS_BODY 0x5f0u
-#define X4_NPC_SETUP_ENTITY_SIZE 0xb40u /* unverified: pinned length, 2880 bytes */
-/* unverified: comment only: the je after the patched bytes that reads the flags */
-#define X4_NPC_MOVE_PLAYER_ON_FOOT_BRANCH 0x6bc49fu
-/* unverified: NPC::Move's draw of the next greeting test's time (comment only) */
-#define X4_NPC_MOVE_GREETING_DRAW_SITE 0x6bc6d7u
-/* unverified: a render-scope lookup's stack (comment only) */
-#define X4_NPC_RENDER_LOOKUP_RETURN_SITE 0x6bf40au
-#define X4_RVA_NPC_VTABLE 0x2b38a48u /* checked: U::NPC virtual table */
 
 /* ---- npc_animation_state ---- */
 
@@ -10559,11 +10650,6 @@ static const x4_function x4_fn_motion_solver_fn_11980c0 = {0x11980c0u, 0x0u, "",
 #define X4_OFF_MOUSE_X 0x248u /* checked: (comment only) */
 #define X4_OFF_MOUSE_Y 0x24cu /* checked: (comment only) */
 
-/* ---- msvc_string ---- */
-
-/* unverified: MSVC std::string: length +16, capacity +24, inline buffer when capacity < 16 */
-#define X4_MSVC_STRING_LENGTH 0x10u
-
 /* ---- multi_action_container ---- */
 
 /* unverified: perform(index) of U::MultiActionContainer (UICS_MULTI_PERFORM); hooked through the replay table */
@@ -10943,34 +11029,6 @@ static const x4_function x4_fn_resource_probe_scan_job_thunk = {0x7bb5d0u, 0x0u,
 
 #define X4_OFF_RW_LOCK_EVENT 0x30u /* audited: the lock's event */
 
-/* ---- s_character_base_class ---- */
-
-/* unverified: pin XGfx::SCharacterBaseClass vfunc 28 (elapsed getter), sha d763c2c6c5e996ed... */
-#define X4_RVA_S_CHARACTER_BASE_CLASS_ELAPSED 0x12a0060u
-static const x4_function x4_fn_s_character_base_class_elapsed = {0x12a0060u, 0x6au, "d763c2c6c5e996ed764b3bfb6e2a9a95e80187e98a10c52352d392672778d0c6", "s_character_base_class.elapsed"};
-/* unverified: pin the elapsed getter's control lookup, sha c4a022ea842525bb... */
-#define X4_RVA_S_CHARACTER_BASE_CLASS_FIND_CONTROL 0x12a5420u
-static const x4_function x4_fn_s_character_base_class_find_control = {0x12a5420u, 0x150u, "c4a022ea842525bb7aaae81399594e1a54dee5f7523a6f37aac2107159c24814", "s_character_base_class.find_control"};
-/* unverified: vfunc15: the character instance via GetAssetIntern; pinned, 0x50 bytes (line 67) */
-#define X4_RVA_S_CHARACTER_BASE_CLASS_MANAGER_LOOKUP_INSTANCE 0xe68970u
-static const x4_function x4_fn_s_character_base_class_manager_lookup_instance = {0xe68970u, 0x0u, "", "s_character_base_class.manager_lookup_instance"};
-/* unverified: vfunc17, the play; pinned, 0xe4 bytes (line 66) */
-#define X4_RVA_S_CHARACTER_BASE_CLASS_MANAGER_PLAY 0x129fc80u
-static const x4_function x4_fn_s_character_base_class_manager_play = {0x129fc80u, 0x0u, "", "s_character_base_class.manager_play"};
-/* unverified: vfunc18: an animation beside the body's own, also a speaker's lipsync; pinned, 0xb6 bytes (line 514) */
-#define X4_RVA_S_CHARACTER_BASE_CLASS_MANAGER_START_OVERLAY 0x12a0290u
-static const x4_function x4_fn_s_character_base_class_manager_start_overlay = {0x12a0290u, 0x0u, "", "s_character_base_class.manager_start_overlay"};
-/* checked: slot 15 of the manager's vtable: the instance lookup */
-#define X4_SLOT_S_CHARACTER_BASE_CLASS_MANAGER_SLOT_LOOKUP_INSTANCE 15u
-/* checked: slot 17 (entry 0x2c90b50): start a body's animation (character, motion, nine more) */
-#define X4_SLOT_S_CHARACTER_BASE_CLASS_MANAGER_SLOT_PLAY 17u
-/* checked: slot 18 of the manager's vtable */
-#define X4_SLOT_S_CHARACTER_BASE_CLASS_MANAGER_SLOT_START_OVERLAY 18u
-/* unverified: the static initializer that sets the manager's vtable (comment only) */
-#define X4_S_CHARACTER_BASE_CLASS_MANAGER_STATIC_INIT_SITE 0x8f090u
-/* checked: the static character manager object (vtable SCharacterBaseClass) */
-#define X4_RVA_S_CHARACTER_BASE_CLASS_MANAGER 0x31bf8d0u
-
 /* ---- s_character_instance ---- */
 
 /* unverified: SCharacterInstance play: draws the start offset from the thread word; pinned, 0x268 bytes (line 68) */
@@ -11188,12 +11246,6 @@ static const x4_function x4_fn_shuffle_list_action_execute = {0xbe63d0u, 0x0u, "
 
 #define X4_RVA_SIGNAL_CUE_ACTION_EXECUTE 0x1123610u /* audited: MD::SignalCueAction::Execute */
 static const x4_function x4_fn_signal_cue_action_execute = {0x1123610u, 0x0u, "", "signal_cue_action.execute"};
-
-/* ---- signal_leak ---- */
-
-#define X4_RVA_SIGNAL_LEAK_MOVE 0x651310u /* unverified: SignalLeak::Move (pin 0x40) */
-static const x4_function x4_fn_signal_leak_move = {0x651310u, 0x0u, "", "signal_leak.move"};
-#define X4_RVA_SIGNAL_LEAK_VTABLE 0x2af7fa8u /* checked: U::SignalLeak vftable (Move entry at +0x1510) */
 
 /* ---- signal_leak_repaired_event ---- */
 
@@ -11893,9 +11945,6 @@ static const x4_function x4_pin_x_job_system_xjob_system_get_max_concurrency = {
 #define X4_OFF_X_LIB_OBJECT_XLIB_REFERENCE_COUNT 0x40u
 /* unverified: reference state (CAS 1->2, 2->3) at line 434/439 */
 #define X4_OFF_X_LIB_OBJECT_XLIB_REFERENCE_STATE 0x44u
-
-/* ---- x_phys ---- */
-
 
 /* ---- x_phys_body ---- */
 
@@ -13235,14 +13284,6 @@ static const x4_function x4_fn_physics_system_update = {0x13d3460u, 0x0u, "", "p
 /* unverified: request map of mesh files (map at +0x700, root +8) */
 #define X4_OFF_PHYSICS_SYSTEM_MESH_REQUESTS_ROOT 0x708u
 #define X4_OFF_PHYSICS_SYSTEM_MESH_REQUESTS_COUNT 0x728u /* unverified: count (+0x28 of the map) */
-
-/* ---- scene ---- */
-
-/* unverified: scene render helper per rendered zone, draws RNG (comment only) */
-#define X4_RVA_SCENE_RENDER_ZONE 0x77b890u
-static const x4_function x4_fn_scene_render_zone = {0x77b890u, 0x0u, "", "scene.render_zone"};
-#define X4_RVA_SCENE_VTABLE 0x2b20990u /* checked: vtable of U::Scene */
-#define X4_RVA_SCENE_STATE 0x38f0720u /* checked: 4 bytes used by Scene::vfunc915: a neighbour */
 
 /* ---- scene_manager ---- */
 
@@ -20408,6 +20449,269 @@ static inline int x4_input_is_handle(x4_input handle) {
 #define x4_input_read_yaw_into_roll(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_YAW_INTO_ROLL), (out), (size)))
 #define x4_input_read_yaw_into_roll_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_YAW_INTO_ROLL, (out), (size))
 
+/* ---- scene: sites, tables and accessors ---- */
+
+/* unverified: rsqrtss->sqrtss + rcpss chain end in XPhys::Scene::Step +0x440 */
+#define X4_RVA_SCENE_EXACT_RECIPROCAL_WINDOW_BAA40_SITE 0xbaa40u
+static const x4_site x4_site_scene_exact_reciprocal_window_baa40_site = {0xbaa40u, 0u, NULL, &x4_fn_physics_scene_step, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: rsqrtss->sqrtss + rcpss chain end in XPhys::Scene::Step +0x46d */
+#define X4_RVA_SCENE_EXACT_RECIPROCAL_WINDOW_BAA6D_SITE 0xbaa6du
+static const x4_site x4_site_scene_exact_reciprocal_window_baa6d_site = {0xbaa6du, 0u, NULL, &x4_fn_physics_scene_step, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: rsqrtss->sqrtss in XPhys::Scene::Step +0x4c2 */
+#define X4_RVA_SCENE_EXACT_RECIPROCAL_WINDOW_BAAC2_SITE 0xbaac2u
+static const x4_site x4_site_scene_exact_reciprocal_window_baac2_site = {0xbaac2u, 0u, NULL, &x4_fn_physics_scene_step, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: rcpss chain end in XPhys::Scene::Step +0x4c7 */
+#define X4_RVA_SCENE_EXACT_RECIPROCAL_WINDOW_BAAC7_SITE 0xbaac7u
+static const x4_site x4_site_scene_exact_reciprocal_window_baac7_site = {0xbaac7u, 0u, NULL, &x4_fn_physics_scene_step, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: rsqrtss->sqrtss in XPhys::Scene::Step +0x4f9 */
+#define X4_RVA_SCENE_EXACT_RECIPROCAL_WINDOW_BAAF9_SITE 0xbaaf9u
+static const x4_site x4_site_scene_exact_reciprocal_window_baaf9_site = {0xbaaf9u, 0u, NULL, &x4_fn_physics_scene_step, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: rcpss chain end in XPhys::Scene::Step +0x4fe */
+#define X4_RVA_SCENE_EXACT_RECIPROCAL_WINDOW_BAAFE_SITE 0xbaafeu
+static const x4_site x4_site_scene_exact_reciprocal_window_baafe_site = {0xbaafeu, 0u, NULL, &x4_fn_physics_scene_step, 0x0u, X4_SITE_OTHER, 0x00};
+static inline x4_scene x4_scene_none(void) {
+    x4_scene none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_scene x4_scene_from_raw(uintptr_t raw) {
+    x4_scene handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_scene x4_scene_from_pointer(const void *pointer) {
+    x4_scene handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_scene_pointer(x4_scene scene) {
+    return (void *)scene.raw;
+}
+static inline int x4_scene_is_handle(x4_scene handle) {
+    return handle.raw != 0;
+}
+
+/* ---- x_phys: sites, tables and accessors ---- */
+
+/* unverified: rsqrtss + copy in XPhys::XCastRayCollectorClosestHit_StoreHit +0x2e8 */
+#define X4_RVA_X_PHYS_EXACT_RECIPROCAL_WINDOW_B68A8_SITE 0xb68a8u
+static const x4_site x4_site_x_phys_exact_reciprocal_window_b68a8_site = {0xb68a8u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+static inline x4_x_phys x4_x_phys_none(void) {
+    x4_x_phys none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_x_phys x4_x_phys_from_raw(uintptr_t raw) {
+    x4_x_phys handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_x_phys x4_x_phys_from_pointer(const void *pointer) {
+    x4_x_phys handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_x_phys_pointer(x4_x_phys x_phys) {
+    return (void *)x_phys.raw;
+}
+static inline int x4_x_phys_is_handle(x4_x_phys handle) {
+    return handle.raw != 0;
+}
+
+/* ---- npc: sites, tables and accessors ---- */
+
+/* unverified: 5 bytes 0f 94 c0 84 c0 (sete al; test al,al) -> call stub that ORs the any-player-walks cell */
+#define X4_RVA_NPC_MOVE_PLAYER_ON_FOOT_TEST_6BC49A 0x6bc49au
+static const x4_site x4_site_npc_move_player_on_foot_test_6bc49a = {0x6bc49au, 0u, NULL, &x4_fn_npc_move, 0x0u, X4_SITE_OTHER, 0x00};
+/* checked: original bytes of the call of FloatState (5 bytes; return address 0x6bd8fd), rechecked per call */
+#define X4_RVA_NPC_STAMP_ANIMATION_TIMES_RANDOM_CALL_SITE 0x6bd8f8u
+static const x4_site x4_site_npc_stamp_animation_times_random_call_site = {0x6bd8f8u, 0u, NULL, &x4_fn_npc_stamp_animation_times, 0x14ddc90u, X4_SITE_CALL, 0x00};
+/* checked: the NPC draw's call of QueueRenderObjects, redirected to a wrapper (near-page stub at 0xf60) */
+#define X4_RVA_NPC_DRAW_QUEUE_BODY_CALL 0x6bf405u
+static const x4_site x4_site_npc_draw_queue_body_call = {0x6bf405u, 0u, NULL, &x4_fn_npc_draw, 0x382a70u, X4_SITE_CALL, 0x00};
+/* unverified: original bytes (5) mov [rsp+8],rbx (pss_mov_rbx; also the illegal reader's entry) */
+#define X4_RVA_NPC_CLOTHING_THEME_FOR_FACTION_ENTRY 0x6bf530u
+static const x4_site x4_site_npc_clothing_theme_for_faction_entry = {0x6bf530u, 0u, NULL, &x4_fn_npc_clothing_theme_for_faction, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: behind the first instruction (PSS_CLOTHING_STOCK) */
+#define X4_RVA_NPC_CLOTHING_THEME_FOR_FACTION_AFTER_ENTRY 0x6bf535u
+static const x4_site x4_site_npc_clothing_theme_for_faction_after_entry = {0x6bf535u, 0u, NULL, &x4_fn_npc_clothing_theme_for_faction, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: the NPC macro's default theme path (PSS_CLOTHING_DEFAULT) */
+#define X4_RVA_NPC_CLOTHING_THEME_FOR_FACTION_DEFAULT_PATH 0x6bf59du
+static const x4_site x4_site_npc_clothing_theme_for_faction_default_path = {0x6bf59du, 0u, NULL, &x4_fn_npc_clothing_theme_for_faction, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: r9 = the theme, rbx the faction, rdi the NPC, frame set up (PSS_CLOTHING_GO) */
+#define X4_RVA_NPC_CLOTHING_THEME_FOR_FACTION_THEME_PATH 0x6bf5adu
+static const x4_site x4_site_npc_clothing_theme_for_faction_theme_path = {0x6bf5adu, 0u, NULL, &x4_fn_npc_clothing_theme_for_faction, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: call GetWorldTransform(player, m, npc, 0) */
+#define X4_RVA_NPC_GREETING_TEST_PLAYER_TRANSFORM_CALL_6C579D 0x6c579du
+static const x4_site x4_site_npc_greeting_test_player_transform_call_6c579d = {0x6c579du, 0u, NULL, &x4_fn_npc_greeting_test, 0x3dde10u, X4_SITE_CALL, 0x00};
+/* unverified: the 10 bytes after the test opcode (0xf7 at 0x6c5c3f): published bit -> live byte */
+#define X4_RVA_NPC_GREETING_TEST_VIEW_WORD_TEST 0x6c5c40u
+static const x4_site x4_site_npc_greeting_test_view_word_test = {0x6c5c40u, 0u, NULL, &x4_fn_npc_greeting_test, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: call GetWorldTransform(other, m, npc, 0) */
+#define X4_RVA_NPC_GREETING_TEST_NPC_TRANSFORM_CALL 0x6c5c90u
+static const x4_site x4_site_npc_greeting_test_npc_transform_call = {0x6c5c90u, 0u, NULL, &x4_fn_npc_greeting_test, 0x3dde10u, X4_SITE_CALL, 0x00};
+/* unverified: original bytes of the virtual call of slot 829 (call [rax+0x19e8]) (6 bytes; return address 0x6c6e5a), rechecked per call */
+#define X4_RVA_NPC_SETUP_ENTITY_SET_MOVEMENT_CALL_SITE 0x6c6e54u
+static const x4_site x4_site_npc_setup_entity_set_movement_call_site = {0x6c6e54u, 0u, NULL, &x4_fn_npc_setup_entity, 0x0u, X4_SITE_OTHER, 0x00};
+static inline x4_npc x4_npc_none(void) {
+    x4_npc none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_npc x4_npc_from_raw(uintptr_t raw) {
+    x4_npc handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_npc x4_npc_from_pointer(const void *pointer) {
+    x4_npc handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_npc_pointer(x4_npc npc) {
+    return (void *)npc.raw;
+}
+static inline int x4_npc_is_handle(x4_npc handle) {
+    return handle.raw != 0;
+}
+#define x4_npc_read_reference_slots(handle, out, size) ((void)sizeof(x4_npc_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NPC_REFERENCE_SLOTS), (out), (size)))
+#define x4_npc_read_reference_slots_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NPC_REFERENCE_SLOTS, (out), (size))
+#define x4_npc_read_active(handle, out, size) ((void)sizeof(x4_npc_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NPC_ACTIVE), (out), (size)))
+#define x4_npc_read_active_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NPC_ACTIVE, (out), (size))
+#define x4_npc_read_skill_packed(handle, out, size) ((void)sizeof(x4_npc_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NPC_SKILL_PACKED), (out), (size)))
+#define x4_npc_read_skill_packed_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NPC_SKILL_PACKED, (out), (size))
+#define x4_npc_read_body(handle, out, size) ((void)sizeof(x4_npc_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NPC_BODY), (out), (size)))
+#define x4_npc_read_body_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NPC_BODY, (out), (size))
+#define x4_npc_read_animation_state(handle, out, size) ((void)sizeof(x4_npc_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NPC_ANIMATION_STATE), (out), (size)))
+#define x4_npc_read_animation_state_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NPC_ANIMATION_STATE, (out), (size))
+#define x4_npc_read_stamps(handle, out, size) ((void)sizeof(x4_npc_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NPC_STAMPS), (out), (size)))
+#define x4_npc_read_stamps_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NPC_STAMPS, (out), (size))
+#define x4_npc_read_next_greeting_time(handle, out, size) ((void)sizeof(x4_npc_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NPC_NEXT_GREETING_TIME), (out), (size)))
+#define x4_npc_read_next_greeting_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NPC_NEXT_GREETING_TIME, (out), (size))
+#define x4_npc_read_physics_body(handle, out, size) ((void)sizeof(x4_npc_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NPC_PHYSICS_BODY), (out), (size)))
+#define x4_npc_read_physics_body_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NPC_PHYSICS_BODY, (out), (size))
+
+/* ---- signal_leak: sites, tables and accessors ---- */
+
+/* checked: U::SignalLeak::vfunc31: the repairer's post (e8 rel32) */
+#define X4_RVA_SIGNAL_LEAK_REPAIRED_NOTICE_POST_CALL 0x651249u
+static const x4_site x4_site_signal_leak_repaired_notice_post_call = {0x651249u, 0u, NULL, NULL, 0x99a3f0u, X4_SITE_CALL, 0x00};
+static inline x4_signal_leak x4_signal_leak_none(void) {
+    x4_signal_leak none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_signal_leak x4_signal_leak_from_raw(uintptr_t raw) {
+    x4_signal_leak handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_signal_leak x4_signal_leak_from_pointer(const void *pointer) {
+    x4_signal_leak handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_signal_leak_pointer(x4_signal_leak signal_leak) {
+    return (void *)signal_leak.raw;
+}
+static inline int x4_signal_leak_is_handle(x4_signal_leak handle) {
+    return handle.raw != 0;
+}
+
+/* ---- character_class: sites, tables and accessors ---- */
+
+static inline x4_character_class x4_character_class_none(void) {
+    x4_character_class none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_character_class x4_character_class_from_raw(uintptr_t raw) {
+    x4_character_class handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_character_class x4_character_class_from_pointer(const void *pointer) {
+    x4_character_class handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_character_class_pointer(x4_character_class character_class) {
+    return (void *)character_class.raw;
+}
+static inline int x4_character_class_is_handle(x4_character_class handle) {
+    return handle.raw != 0;
+}
+
+/* ---- s_character_base_class: sites, tables and accessors ---- */
+
+static inline x4_s_character_base_class x4_s_character_base_class_none(void) {
+    x4_s_character_base_class none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_s_character_base_class x4_s_character_base_class_from_raw(uintptr_t raw) {
+    x4_s_character_base_class handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_s_character_base_class x4_s_character_base_class_from_pointer(const void *pointer) {
+    x4_s_character_base_class handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_s_character_base_class_pointer(x4_s_character_base_class s_character_base_class) {
+    return (void *)s_character_base_class.raw;
+}
+static inline int x4_s_character_base_class_is_handle(x4_s_character_base_class handle) {
+    return handle.raw != 0;
+}
+
+/* ---- randomized_formation_shape: sites, tables and accessors ---- */
+
+/* unverified: rsqrtss->sqrtss + rcpss chain end in U::Path::RandomizedFormationShape::vfunc7 +0x1d */
+#define X4_RVA_RANDOMIZED_FORMATION_SHAPE_EXACT_RECIPROCAL_WINDOW_E9771D_SITE 0xe9771du
+static const x4_site x4_site_randomized_formation_shape_exact_reciprocal_window_e9771d_site = {0xe9771du, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: REX prefix of imul r9, rcx (seed = (index + 1) * this) */
+#define X4_RVA_RANDOMIZED_FORMATION_SHAPE_SEED_IMUL_E9D689 0xe9d689u
+static const x4_site x4_site_randomized_formation_shape_seed_imul_e9d689 = {0xe9d689u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+static inline x4_randomized_formation_shape x4_randomized_formation_shape_none(void) {
+    x4_randomized_formation_shape none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_randomized_formation_shape x4_randomized_formation_shape_from_raw(uintptr_t raw) {
+    x4_randomized_formation_shape handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_randomized_formation_shape x4_randomized_formation_shape_from_pointer(const void *pointer) {
+    x4_randomized_formation_shape handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_randomized_formation_shape_pointer(x4_randomized_formation_shape randomized_formation_shape) {
+    return (void *)randomized_formation_shape.raw;
+}
+static inline int x4_randomized_formation_shape_is_handle(x4_randomized_formation_shape handle) {
+    return handle.raw != 0;
+}
+
+/* ---- msvc_string: sites, tables and accessors ---- */
+
+static inline x4_msvc_string x4_msvc_string_none(void) {
+    x4_msvc_string none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_msvc_string x4_msvc_string_from_raw(uintptr_t raw) {
+    x4_msvc_string handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_msvc_string x4_msvc_string_from_pointer(const void *pointer) {
+    x4_msvc_string handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_msvc_string_pointer(x4_msvc_string msvc_string) {
+    return (void *)msvc_string.raw;
+}
+static inline int x4_msvc_string_is_handle(x4_msvc_string handle) {
+    return handle.raw != 0;
+}
+
 /* ---- notification_manager: sites, tables and accessors ---- */
 
 static inline x4_notification_manager x4_notification_manager_none(void) {
@@ -24973,35 +25277,6 @@ static inline int x4_memory_is_handle(x4_memory handle) {
     return handle.raw != 0;
 }
 
-/* ---- randomized_formation_shape: sites, tables and accessors ---- */
-
-/* unverified: rsqrtss->sqrtss + rcpss chain end in U::Path::RandomizedFormationShape::vfunc7 +0x1d */
-#define X4_RVA_RANDOMIZED_FORMATION_SHAPE_EXACT_RECIPROCAL_WINDOW_E9771D_SITE 0xe9771du
-static const x4_site x4_site_randomized_formation_shape_exact_reciprocal_window_e9771d_site = {0xe9771du, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: REX prefix of imul r9, rcx (seed = (index + 1) * this) */
-#define X4_RVA_RANDOMIZED_FORMATION_SHAPE_SEED_IMUL_E9D689 0xe9d689u
-static const x4_site x4_site_randomized_formation_shape_seed_imul_e9d689 = {0xe9d689u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-static inline x4_randomized_formation_shape x4_randomized_formation_shape_none(void) {
-    x4_randomized_formation_shape none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_randomized_formation_shape x4_randomized_formation_shape_from_raw(uintptr_t raw) {
-    x4_randomized_formation_shape handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_randomized_formation_shape x4_randomized_formation_shape_from_pointer(const void *pointer) {
-    x4_randomized_formation_shape handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_randomized_formation_shape_pointer(x4_randomized_formation_shape randomized_formation_shape) {
-    return (void *)randomized_formation_shape.raw;
-}
-static inline int x4_randomized_formation_shape_is_handle(x4_randomized_formation_shape handle) {
-    return handle.raw != 0;
-}
-
 /* ---- save_import: sites, tables and accessors ---- */
 
 /* unverified: entry word swapped to E9 rel32 to thunk 976 */
@@ -26133,29 +26408,6 @@ static inline int x4_character_base_class_is_handle(x4_character_base_class hand
     return handle.raw != 0;
 }
 
-/* ---- character_class: sites, tables and accessors ---- */
-
-static inline x4_character_class x4_character_class_none(void) {
-    x4_character_class none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_character_class x4_character_class_from_raw(uintptr_t raw) {
-    x4_character_class handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_character_class x4_character_class_from_pointer(const void *pointer) {
-    x4_character_class handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_character_class_pointer(x4_character_class character_class) {
-    return (void *)character_class.raw;
-}
-static inline int x4_character_class_is_handle(x4_character_class handle) {
-    return handle.raw != 0;
-}
-
 /* ---- character_instance_data: sites, tables and accessors ---- */
 
 static inline x4_character_instance_data x4_character_instance_data_none(void) {
@@ -26506,78 +26758,6 @@ static inline int x4_entity_speak_data_is_handle(x4_entity_speak_data handle) {
 #define x4_entity_speak_data_read_subtitle_hidden_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_SUBTITLE_HIDDEN, (out), (size))
 #define x4_entity_speak_data_read_flags(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_FLAGS), (out), (size)))
 #define x4_entity_speak_data_read_flags_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_FLAGS, (out), (size))
-
-/* ---- npc: sites, tables and accessors ---- */
-
-/* unverified: 5 bytes 0f 94 c0 84 c0 (sete al; test al,al) -> call stub that ORs the any-player-walks cell */
-#define X4_RVA_NPC_MOVE_PLAYER_ON_FOOT_TEST_6BC49A 0x6bc49au
-static const x4_site x4_site_npc_move_player_on_foot_test_6bc49a = {0x6bc49au, 0u, NULL, &x4_fn_npc_move, 0x0u, X4_SITE_OTHER, 0x00};
-/* checked: original bytes of the call of FloatState (5 bytes; return address 0x6bd8fd), rechecked per call */
-#define X4_RVA_NPC_STAMP_ANIMATION_TIMES_RANDOM_CALL_SITE 0x6bd8f8u
-static const x4_site x4_site_npc_stamp_animation_times_random_call_site = {0x6bd8f8u, 0u, NULL, &x4_fn_npc_stamp_animation_times, 0x14ddc90u, X4_SITE_CALL, 0x00};
-/* checked: the NPC draw's call of QueueRenderObjects, redirected to a wrapper (near-page stub at 0xf60) */
-#define X4_RVA_NPC_DRAW_QUEUE_BODY_CALL 0x6bf405u
-static const x4_site x4_site_npc_draw_queue_body_call = {0x6bf405u, 0u, NULL, &x4_fn_npc_draw, 0x382a70u, X4_SITE_CALL, 0x00};
-/* unverified: original bytes (5) mov [rsp+8],rbx (pss_mov_rbx; also the illegal reader's entry) */
-#define X4_RVA_NPC_CLOTHING_THEME_FOR_FACTION_ENTRY 0x6bf530u
-static const x4_site x4_site_npc_clothing_theme_for_faction_entry = {0x6bf530u, 0u, NULL, &x4_fn_npc_clothing_theme_for_faction, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: behind the first instruction (PSS_CLOTHING_STOCK) */
-#define X4_RVA_NPC_CLOTHING_THEME_FOR_FACTION_AFTER_ENTRY 0x6bf535u
-static const x4_site x4_site_npc_clothing_theme_for_faction_after_entry = {0x6bf535u, 0u, NULL, &x4_fn_npc_clothing_theme_for_faction, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: the NPC macro's default theme path (PSS_CLOTHING_DEFAULT) */
-#define X4_RVA_NPC_CLOTHING_THEME_FOR_FACTION_DEFAULT_PATH 0x6bf59du
-static const x4_site x4_site_npc_clothing_theme_for_faction_default_path = {0x6bf59du, 0u, NULL, &x4_fn_npc_clothing_theme_for_faction, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: r9 = the theme, rbx the faction, rdi the NPC, frame set up (PSS_CLOTHING_GO) */
-#define X4_RVA_NPC_CLOTHING_THEME_FOR_FACTION_THEME_PATH 0x6bf5adu
-static const x4_site x4_site_npc_clothing_theme_for_faction_theme_path = {0x6bf5adu, 0u, NULL, &x4_fn_npc_clothing_theme_for_faction, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: call GetWorldTransform(player, m, npc, 0) */
-#define X4_RVA_NPC_GREETING_TEST_PLAYER_TRANSFORM_CALL_6C579D 0x6c579du
-static const x4_site x4_site_npc_greeting_test_player_transform_call_6c579d = {0x6c579du, 0u, NULL, &x4_fn_npc_greeting_test, 0x3dde10u, X4_SITE_CALL, 0x00};
-/* unverified: the 10 bytes after the test opcode (0xf7 at 0x6c5c3f): published bit -> live byte */
-#define X4_RVA_NPC_GREETING_TEST_VIEW_WORD_TEST 0x6c5c40u
-static const x4_site x4_site_npc_greeting_test_view_word_test = {0x6c5c40u, 0u, NULL, &x4_fn_npc_greeting_test, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: call GetWorldTransform(other, m, npc, 0) */
-#define X4_RVA_NPC_GREETING_TEST_NPC_TRANSFORM_CALL 0x6c5c90u
-static const x4_site x4_site_npc_greeting_test_npc_transform_call = {0x6c5c90u, 0u, NULL, &x4_fn_npc_greeting_test, 0x3dde10u, X4_SITE_CALL, 0x00};
-/* unverified: original bytes of the virtual call of slot 829 (call [rax+0x19e8]) (6 bytes; return address 0x6c6e5a), rechecked per call */
-#define X4_RVA_NPC_SETUP_ENTITY_SET_MOVEMENT_CALL_SITE 0x6c6e54u
-static const x4_site x4_site_npc_setup_entity_set_movement_call_site = {0x6c6e54u, 0u, NULL, &x4_fn_npc_setup_entity, 0x0u, X4_SITE_OTHER, 0x00};
-static inline x4_npc x4_npc_none(void) {
-    x4_npc none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_npc x4_npc_from_raw(uintptr_t raw) {
-    x4_npc handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_npc x4_npc_from_pointer(const void *pointer) {
-    x4_npc handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_npc_pointer(x4_npc npc) {
-    return (void *)npc.raw;
-}
-static inline int x4_npc_is_handle(x4_npc handle) {
-    return handle.raw != 0;
-}
-#define x4_npc_read_reference_slots(handle, out, size) ((void)sizeof(x4_npc_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NPC_REFERENCE_SLOTS), (out), (size)))
-#define x4_npc_read_reference_slots_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NPC_REFERENCE_SLOTS, (out), (size))
-#define x4_npc_read_active(handle, out, size) ((void)sizeof(x4_npc_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NPC_ACTIVE), (out), (size)))
-#define x4_npc_read_active_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NPC_ACTIVE, (out), (size))
-#define x4_npc_read_skill_packed(handle, out, size) ((void)sizeof(x4_npc_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NPC_SKILL_PACKED), (out), (size)))
-#define x4_npc_read_skill_packed_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NPC_SKILL_PACKED, (out), (size))
-#define x4_npc_read_body(handle, out, size) ((void)sizeof(x4_npc_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NPC_BODY), (out), (size)))
-#define x4_npc_read_body_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NPC_BODY, (out), (size))
-#define x4_npc_read_animation_state(handle, out, size) ((void)sizeof(x4_npc_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NPC_ANIMATION_STATE), (out), (size)))
-#define x4_npc_read_animation_state_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NPC_ANIMATION_STATE, (out), (size))
-#define x4_npc_read_stamps(handle, out, size) ((void)sizeof(x4_npc_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NPC_STAMPS), (out), (size)))
-#define x4_npc_read_stamps_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NPC_STAMPS, (out), (size))
-#define x4_npc_read_next_greeting_time(handle, out, size) ((void)sizeof(x4_npc_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NPC_NEXT_GREETING_TIME), (out), (size)))
-#define x4_npc_read_next_greeting_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NPC_NEXT_GREETING_TIME, (out), (size))
-#define x4_npc_read_physics_body(handle, out, size) ((void)sizeof(x4_npc_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NPC_PHYSICS_BODY), (out), (size)))
-#define x4_npc_read_physics_body_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NPC_PHYSICS_BODY, (out), (size))
 
 /* ---- npc_animation_state: sites, tables and accessors ---- */
 
@@ -35168,29 +35348,6 @@ static inline int x4_mouse_is_handle(x4_mouse handle) {
 #define x4_mouse_read_y(handle, out, size) ((void)sizeof(x4_mouse_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOUSE_Y), (out), (size)))
 #define x4_mouse_read_y_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOUSE_Y, (out), (size))
 
-/* ---- msvc_string: sites, tables and accessors ---- */
-
-static inline x4_msvc_string x4_msvc_string_none(void) {
-    x4_msvc_string none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_msvc_string x4_msvc_string_from_raw(uintptr_t raw) {
-    x4_msvc_string handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_msvc_string x4_msvc_string_from_pointer(const void *pointer) {
-    x4_msvc_string handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_msvc_string_pointer(x4_msvc_string msvc_string) {
-    return (void *)msvc_string.raw;
-}
-static inline int x4_msvc_string_is_handle(x4_msvc_string handle) {
-    return handle.raw != 0;
-}
-
 /* ---- multi_action_container: sites, tables and accessors ---- */
 
 static inline x4_multi_action_container x4_multi_action_container_none(void) {
@@ -36648,29 +36805,6 @@ static inline int x4_rw_lock_is_handle(x4_rw_lock handle) {
 #define x4_rw_lock_read_event(handle, out, size) ((void)sizeof(x4_rw_lock_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_RW_LOCK_EVENT), (out), (size)))
 #define x4_rw_lock_read_event_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_RW_LOCK_EVENT, (out), (size))
 
-/* ---- s_character_base_class: sites, tables and accessors ---- */
-
-static inline x4_s_character_base_class x4_s_character_base_class_none(void) {
-    x4_s_character_base_class none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_s_character_base_class x4_s_character_base_class_from_raw(uintptr_t raw) {
-    x4_s_character_base_class handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_s_character_base_class x4_s_character_base_class_from_pointer(const void *pointer) {
-    x4_s_character_base_class handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_s_character_base_class_pointer(x4_s_character_base_class s_character_base_class) {
-    return (void *)s_character_base_class.raw;
-}
-static inline int x4_s_character_base_class_is_handle(x4_s_character_base_class handle) {
-    return handle.raw != 0;
-}
-
 /* ---- s_character_instance: sites, tables and accessors ---- */
 
 static inline x4_s_character_instance x4_s_character_instance_none(void) {
@@ -37351,32 +37485,6 @@ static inline void *x4_signal_cue_action_pointer(x4_signal_cue_action signal_cue
     return (void *)signal_cue_action.raw;
 }
 static inline int x4_signal_cue_action_is_handle(x4_signal_cue_action handle) {
-    return handle.raw != 0;
-}
-
-/* ---- signal_leak: sites, tables and accessors ---- */
-
-/* checked: U::SignalLeak::vfunc31: the repairer's post (e8 rel32) */
-#define X4_RVA_SIGNAL_LEAK_REPAIRED_NOTICE_POST_CALL 0x651249u
-static const x4_site x4_site_signal_leak_repaired_notice_post_call = {0x651249u, 0u, NULL, NULL, 0x99a3f0u, X4_SITE_CALL, 0x00};
-static inline x4_signal_leak x4_signal_leak_none(void) {
-    x4_signal_leak none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_signal_leak x4_signal_leak_from_raw(uintptr_t raw) {
-    x4_signal_leak handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_signal_leak x4_signal_leak_from_pointer(const void *pointer) {
-    x4_signal_leak handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_signal_leak_pointer(x4_signal_leak signal_leak) {
-    return (void *)signal_leak.raw;
-}
-static inline int x4_signal_leak_is_handle(x4_signal_leak handle) {
     return handle.raw != 0;
 }
 
@@ -39804,32 +39912,6 @@ static inline int x4_x_lib_object_is_handle(x4_x_lib_object handle) {
 #define x4_x_lib_object_read_xlib_reference_count_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_X_LIB_OBJECT_XLIB_REFERENCE_COUNT, (out), (size))
 #define x4_x_lib_object_read_xlib_reference_state(handle, out, size) ((void)sizeof(x4_x_lib_object_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_X_LIB_OBJECT_XLIB_REFERENCE_STATE), (out), (size)))
 #define x4_x_lib_object_read_xlib_reference_state_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_X_LIB_OBJECT_XLIB_REFERENCE_STATE, (out), (size))
-
-/* ---- x_phys: sites, tables and accessors ---- */
-
-/* unverified: rsqrtss + copy in XPhys::XCastRayCollectorClosestHit_StoreHit +0x2e8 */
-#define X4_RVA_X_PHYS_EXACT_RECIPROCAL_WINDOW_B68A8_SITE 0xb68a8u
-static const x4_site x4_site_x_phys_exact_reciprocal_window_b68a8_site = {0xb68a8u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-static inline x4_x_phys x4_x_phys_none(void) {
-    x4_x_phys none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_x_phys x4_x_phys_from_raw(uintptr_t raw) {
-    x4_x_phys handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_x_phys x4_x_phys_from_pointer(const void *pointer) {
-    x4_x_phys handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_x_phys_pointer(x4_x_phys x_phys) {
-    return (void *)x_phys.raw;
-}
-static inline int x4_x_phys_is_handle(x4_x_phys handle) {
-    return handle.raw != 0;
-}
 
 /* ---- x_phys_body: sites, tables and accessors ---- */
 
@@ -42929,47 +43011,6 @@ static inline int x4_physics_system_is_handle(x4_physics_system handle) {
 #define x4_physics_system_read_mesh_requests_root_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_PHYSICS_SYSTEM_MESH_REQUESTS_ROOT, (out), (size))
 #define x4_physics_system_read_mesh_requests_count(handle, out, size) ((void)sizeof(x4_physics_system_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_PHYSICS_SYSTEM_MESH_REQUESTS_COUNT), (out), (size)))
 #define x4_physics_system_read_mesh_requests_count_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_PHYSICS_SYSTEM_MESH_REQUESTS_COUNT, (out), (size))
-
-/* ---- scene: sites, tables and accessors ---- */
-
-/* unverified: rsqrtss->sqrtss + rcpss chain end in XPhys::Scene::Step +0x440 */
-#define X4_RVA_SCENE_EXACT_RECIPROCAL_WINDOW_BAA40_SITE 0xbaa40u
-static const x4_site x4_site_scene_exact_reciprocal_window_baa40_site = {0xbaa40u, 0u, NULL, &x4_fn_physics_scene_step, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: rsqrtss->sqrtss + rcpss chain end in XPhys::Scene::Step +0x46d */
-#define X4_RVA_SCENE_EXACT_RECIPROCAL_WINDOW_BAA6D_SITE 0xbaa6du
-static const x4_site x4_site_scene_exact_reciprocal_window_baa6d_site = {0xbaa6du, 0u, NULL, &x4_fn_physics_scene_step, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: rsqrtss->sqrtss in XPhys::Scene::Step +0x4c2 */
-#define X4_RVA_SCENE_EXACT_RECIPROCAL_WINDOW_BAAC2_SITE 0xbaac2u
-static const x4_site x4_site_scene_exact_reciprocal_window_baac2_site = {0xbaac2u, 0u, NULL, &x4_fn_physics_scene_step, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: rcpss chain end in XPhys::Scene::Step +0x4c7 */
-#define X4_RVA_SCENE_EXACT_RECIPROCAL_WINDOW_BAAC7_SITE 0xbaac7u
-static const x4_site x4_site_scene_exact_reciprocal_window_baac7_site = {0xbaac7u, 0u, NULL, &x4_fn_physics_scene_step, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: rsqrtss->sqrtss in XPhys::Scene::Step +0x4f9 */
-#define X4_RVA_SCENE_EXACT_RECIPROCAL_WINDOW_BAAF9_SITE 0xbaaf9u
-static const x4_site x4_site_scene_exact_reciprocal_window_baaf9_site = {0xbaaf9u, 0u, NULL, &x4_fn_physics_scene_step, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: rcpss chain end in XPhys::Scene::Step +0x4fe */
-#define X4_RVA_SCENE_EXACT_RECIPROCAL_WINDOW_BAAFE_SITE 0xbaafeu
-static const x4_site x4_site_scene_exact_reciprocal_window_baafe_site = {0xbaafeu, 0u, NULL, &x4_fn_physics_scene_step, 0x0u, X4_SITE_OTHER, 0x00};
-static inline x4_scene x4_scene_none(void) {
-    x4_scene none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_scene x4_scene_from_raw(uintptr_t raw) {
-    x4_scene handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_scene x4_scene_from_pointer(const void *pointer) {
-    x4_scene handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_scene_pointer(x4_scene scene) {
-    return (void *)scene.raw;
-}
-static inline int x4_scene_is_handle(x4_scene handle) {
-    return handle.raw != 0;
-}
 
 /* ---- scene_manager: sites, tables and accessors ---- */
 

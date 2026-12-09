@@ -5,6 +5,7 @@
  * Limits: the MD state of the guidance stays on one client; an unnamed MD frame is counted, never guessed.
  * History: docs/native/history/guidance_local.md */
 
+#ifndef X4MP_RUST_GUIDANCE_LOCAL /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * SetGuidance stays local (presentation/ui/replay/ui_replay.h), and so does what it runs in the simulation.
  * Two rules, read only for a stack the runtime IDs' site table calls shared:
@@ -24,14 +25,10 @@
  *                               with its MD bit and native_gate_md_timed_rng, else the arm refuses
  * A failure stops with the runtime IDs' reason 130 (stages guidance_*). */
 
-/* ---- X4's code (9.00 addresses; the build table maps later builds) ---- */
+#include "determinism/creation/guidance_local/types.h"
 
-#define GLOCAL_ROUTE_FN 0xa32f80u      /* the map's and the mission manager's guidance route */
-#define GLOCAL_ROUTE_SIZE 0x68u
-#define GLOCAL_ROUTE_CALL 0xa32fdeu    /* E8 -> the galaxy route search */
-#define GLOCAL_ROUTE_RET 0xa32fe3u     /* its return address: what the route rule looks for in a stack */
-#define GLOCAL_ROUTE_SEARCH 0x5c97e0u
-#define GLOCAL_ROUTE_SHA "7ef4f74e074b8fe9fb28f891c48ef7c7bdb1f02628109bd2adada0d72920288b"
+/* ---- X4's code: the route's callers ---- */
+
 #define GLOCAL_CALLERS 5u
 static const uint32_t glocal_callers[GLOCAL_CALLERS] = {0xde4834u, 0xde486fu, 0xde48b1u, 0x1148cbau,
                                                         0x1148d21u};
@@ -39,12 +36,6 @@ static const char glocal_module[] = "Guidance.";  /* the encoded "module." prefi
 
 /* ---- State ---- */
 
-/* What the rules answer. */
-enum {
-    GLOCAL_NONE = 0,
-    GLOCAL_MD = 1,
-    GLOCAL_ROUTE = 2
-};
 /* on: set by the arm (UI thread), cleared at a failed boundary (main thread).
  * The counters: any allocating thread. */
 static volatile LONG glocal_on;
@@ -167,3 +158,6 @@ static int glocal_status(char *out, size_t capacity) {
     status_append_format(&row, "%.*s", (int)(sizeof(glocal_module) - 2u), glocal_module);
     return status_end(&row);
 }
+#else
+#include "determinism/creation/guidance_local/rust.h"
+#endif

@@ -6,6 +6,7 @@
  * On in every session: native_gate_region_rng = 'key' (needs native_gate_world_identities).
  * Limits: a region without a saved ID keeps X4's word. History: docs/native/history/region_rng.md */
 
+#ifndef X4MP_RUST_REGION_RNG /* the C module; Rust: src/native/rust/engine */
 /* Entry points.
  *   region_rng_arm(mode)          Lua gate.region_rng(mode): before the load, UI thread
  *   region_rng_move(self)         called by X4: U::Region's Move slot, from the simulation thread's walk
@@ -22,60 +23,7 @@
  * Stop: 93, a failed scope (no thread word, an unreadable region or field vector, a full ordinal table, an
  * exception). */
 
-/* ---- Constants ---- */
-
-#define REGION_RNG_DOMAIN 0x58344c524547494eULL /* "X4LREGIN" */
-/* The Linux gate (linux/gate_region.h) defines these for its executable, and its own pins. */
-#ifndef REGION_RNG_SLOT
-#define REGION_RNG_SLOT 0x2b2c270u          /* U::Region's Move slot */
-#define REGION_RNG_MOVE X4_RVA_REGION_MOVE           /* U::Region::Move */
-#define REGION_RNG_MOVE_LENGTH 477u
-#define REGION_RNG_FIELD_VTABLE X4_RVA_DAMAGE_FIELD_VTABLE  /* U::Regions::DamageField::vftable */
-#define REGION_RNG_FIELD_SLOT 0x2c4b330u    /* its per-frame update slot */
-#define REGION_RNG_FIELD_UPDATE 0xee16a0u
-#define REGION_RNG_FIELD_UPDATE_LENGTH 940u
-#define REGION_RNG_FIELDS X4_OFF_REGION_FIELDS            /* Region field vector begin/end */
-#endif
-#define REGION_RNG_LAST X4_OFF_DAMAGE_FIELD_LAST_PASS_TIME             /* DamageField last pass time */
-#define REGION_RNG_DUE X4_OFF_DAMAGE_FIELD_NEXT_PASS_TIME              /* DamageField next pass time */
-#define REGION_RNG_FIELD_CAP 8u
-#define REGION_RNG_FIELD_MAX 256u
-#define REGION_RNG_TABLE 1024u
-#define REGION_RNG_PROBES 128u
-#define REGION_RNG_RING 4096u
-enum {
-    REGION_RNG_OBSERVE = 0,
-    REGION_RNG_KEY = 1
-};
-typedef void (*region_rng_fn)(void *);
-
-/* ---- Records and state ---- */
-
-/* One region's Moves in the current tick (the ordinal table). */
-typedef struct {
-    uint64_t saved;
-    uint32_t count, epoch;
-} region_rng_slot_t;
-
-/* A DamageField of a region: its place in the vector and its last and due times as double bits. */
-typedef struct {
-    uintptr_t field;
-    uint64_t last, due;
-    unsigned index;
-} region_rng_field_t;
-
-/* One row per DamageField pass. */
-typedef struct {
-    uint64_t tick, region, ordinal, key, word, exit, last, due, prior;
-    uint32_t draws, field;
-    uint8_t seeded, mapped;
-} region_rng_row_t;
-
-/* The sums of one tick, compared between clients in the status row. */
-typedef struct {
-    uint64_t tick, calls, keyed, passes, draws, keyset, dueset;
-    uint32_t open;
-} region_rng_tally;
+#include "determinism/random/region_rng/types.h"
 
 /* Arming and the scope: UI thread; the counters are atomic. */
 static volatile LONG region_rng_active;
@@ -123,14 +71,6 @@ static uint64_t region_rng_ordinal(uint64_t tick, uint64_t saved) {
 /* The walk of a region's field vector, remembered per region: a vector with the same place, length and
  * pointers holds the same fields, whose vtables are checked again. Two ways a set, by the region's address.
  * Rows and status only: nothing the walk finds reaches the simulation. */
-#define REGION_RNG_MEMO 4096u
-typedef struct {
-    const unsigned char *self;
-    uintptr_t begin;
-    uint64_t hash;
-    uint32_t n, found, overflow;
-    uint16_t index[REGION_RNG_FIELD_CAP];
-} region_rng_memo_t;
 static region_rng_memo_t region_rng_memo[REGION_RNG_MEMO];
 static volatile LONG64 region_rng_walks, region_rng_memo_hits;
 static void region_rng_memo_flush(void) {
@@ -386,28 +326,7 @@ static void region_rng_run(region_rng_fn original, uint64_t *rng, void *self) {
     SetLastError(error);
 }
 
-/* noinline keeps the TEB read out of the SEH funclet of the scope. */
-static __attribute__((noinline)) void region_rng_move(void *self) {
-    region_rng_run((region_rng_fn)(X4P(REGION_RNG_MOVE)), interrupt_rng(), self);
-}
-
-/* ---- The site ---- */
-
-/* Pins: X4's Move and the DamageField update, and both vtable slots. */
-#ifndef REGION_RNG_OWN_PLATFORM
-static int region_rng_pinned(void) {
-    return hash_ok(X4P(REGION_RNG_MOVE), REGION_RNG_MOVE_LENGTH,
-                   "2881619c10d25c81e817fb6a142740b71fe32c99d4ec22ebd43c0a838a9a4ef7") &&
-           hash_ok(X4P(REGION_RNG_FIELD_UPDATE), REGION_RNG_FIELD_UPDATE_LENGTH,
-                   "9717109c4eaf193fe03575f6cf27297cca1600a766d94820327ead9bd275fc79") &&
-           *(void **)(X4P(REGION_RNG_SLOT)) == (void *)(X4P(REGION_RNG_MOVE)) &&
-           *(void **)(X4P(REGION_RNG_FIELD_SLOT)) == (void *)(X4P(REGION_RNG_FIELD_UPDATE));
-}
-#endif
-
-static int region_rng_owned(void) {
-    return !region_rng_installed || *(void **)(X4P(REGION_RNG_SLOT)) == (void *)region_rng_move;
-}
+#include "determinism/random/region_rng/c_kept.h"
 
 /* Armed once at boot, before load (idempotent on a loading-UI reload with the
  * same mode). Keys need the world identity map. */
@@ -520,3 +439,6 @@ static int region_rng_row(uint64_t index, char *out, size_t cap) {
     }
     return status_end(&row);
 }
+#else
+#include "determinism/random/region_rng/rust.h"
+#endif

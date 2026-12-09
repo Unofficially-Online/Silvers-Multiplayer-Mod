@@ -2,6 +2,7 @@
  * Module: determinism/creation/macro_arena.h. core/gate.c includes this file where they stood.
  * History: docs/native/history/macro_arena.md */
 
+#ifndef X4MP_RUST_MACRO_ARENA /* the C Lua methods; Rust: rust_lua.h */
 /* From the probe, before the load: macros in id hash order. */
 static int lua_macro_arena(lua_State *L) {
     p_lua_pushnumber(L, ma_arm());
@@ -36,3 +37,9 @@ static int lua_macro_arena_row(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/creation/macro_arena/rust_check.h"
+#endif
+#else
+#include "determinism/creation/macro_arena/rust_lua.h"
+#endif

@@ -6,13 +6,6 @@
  * RUNTIME_IDS_REMOVE row per Remove of an object with a saved ID after the seal: index, tick, saved, seq (its
  * place among the tick's removals), thread, frames (X4 return addresses, innermost first). Read on the UI
  * thread from a ring; writers take one slot each. */
-#define RID_REMOVE_RING 1024u
-typedef struct {
-    uint64_t tick, saved;
-    uint32_t seq, count;
-    uint32_t frames[RID_FRAMES];
-    unsigned char thread;
-} rid_remove_row_t;
 static rid_remove_row_t rid_remove_ring[RID_REMOVE_RING];
 static volatile LONG64 rid_remove_rows;
 static volatile LONG rid_removes_on;

@@ -5,6 +5,7 @@
  * On in every session: native_gate_move_rng, native_gate_body_clock, native_gate_body_clock_observe.
  * History: docs/native/history/move_rng.md */
 
+#ifndef X4MP_RUST_MOVE_RNG /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * The Move of U::NPC and U::SignalLeak (two vtable entries) and a Player's Move (players/player_timer.h)
  * run with the thread's word set from tick, portable ID and class, and the caller's word put back after.
@@ -43,23 +44,10 @@
 
 /* ---- Shared state ---- */
 
-#define MRNG_ROWS 65536u
-typedef struct {
-    uint64_t tick, id, parent;
-    uint32_t draws, site;
-} mrng_row_t;
+#include "determinism/random/move_rng/types.h"
 static mrng_row_t *mrng_ring;
 static volatile LONG64 mrng_row_cursor;
 static volatile LONG mrng_rows_on;
-#define MRNG_SLOT 0x1510u /* vfunc 674: Move */
-#define MRNG_DOMAIN 0x58344c4d4f564552ULL /* "X4LMOVER" */
-#define MRNG_HEAD 0x40u
-#define MRNG_SITES 2u
-typedef void (*mrng_fn)(void *);
-typedef struct {
-    unsigned vtable, target;
-    const char *sha, *name;
-} mrng_site_t;
 static const mrng_site_t mrng_sites[MRNG_SITES] = {
         {0x2b38a48u, 0x6bc420u, "89c1807783be566ad3b158bf48a3e73b4a630a4609b54cb5b4ad0aaf2333637a", "npc"},
         {0x2af7fa8u, 0x651310u, "001145f8c3df92dcd20d3a14111ba79cb6fec339d8657aaaaf85d22f404d3361", "leak"},
@@ -68,10 +56,6 @@ static const mrng_site_t mrng_sites[MRNG_SITES] = {
 static int mrng_installed, mrng_restored;
 static unsigned char mrng_swapped[MRNG_SITES];
 static volatile LONG mrng_active;
-/* A third kind without an entry of its own: a Player's Move (players/player_timer.h holds that entry and
- * calls mrng_player). A player's body picks its animations as an NPC's does. */
-#define MRNG_KINDS 3u
-#define MRNG_PLAYER 2u
 static volatile LONG64 mrng_calls[MRNG_KINDS], mrng_drew[MRNG_KINDS], mrng_draws[MRNG_KINDS], mrng_unkeyed,
         mrng_foreign, mrng_unknown, mrng_failures;
 static uint64_t mrng_tick = UINT64_MAX;
@@ -79,14 +63,7 @@ static uint32_t mrng_ordinal[MRNG_KINDS];
 static __thread uint64_t
         mrng_fallback; /* the ID of an object without a portable one, when its caller has one for it */
 static mrng_fn mrng_original_override; /* tests only */
-static __thread uint64_t bclk_npc; /* body clock rows (below): the NPC whose Move runs on this thread */
-static __thread uint64_t bclk_alt; /* that body's runtime key (BCLK_RUNTIME_TAG, below); 0: none */
-#define BCLK_RUNTIME_TAG 0x5254000000000000ULL /* "RT": a body keyed by its runtime ID (no portable ID yet) */
-#define BCLK_RUNTIME_MASK 0x0000ffffffffffffULL
-static __thread int bclk_inside;
-static __thread void
-        *bclk_self; /* presentation/render/character_play.h's near rule: that NPC (or player) object */
-static __thread unsigned bclk_site; /* its kind: 0 an NPC, MRNG_PLAYER a player */
+#include "determinism/random/move_rng/c_shared.h"
 static const char *mrng_stage = "idle";
 
 /* ---- Parts ---- */
@@ -96,3 +73,6 @@ static const char *mrng_stage = "idle";
 #include "determinism/random/move_rng/plays.h"
 #include "determinism/random/move_rng/answers.h"
 #include "determinism/random/move_rng/status.h"
+#else
+#include "determinism/random/move_rng/rust.h"
+#endif

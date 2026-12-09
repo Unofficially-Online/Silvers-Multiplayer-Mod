@@ -3,7 +3,9 @@
 # builds the "rust" ones from Rust; --rust-modules / --c-modules override. tools/dev/rust_shell.py writes their
 # C shells from src/native/rust/engine/<module>/c_api.rs.
 determinism/attention/view_points c
+determinism/creation/guidance_local c
 determinism/creation/registry c
+determinism/creation/runtime_ids c
 determinism/flight/dock c
 players/input/pilot_fresh c
 determinism/scripts/interrupt_origin c
@@ -33,3 +35,7 @@ core/net/lookahead c
 determinism/attention/view_events c
 determinism/scripts/ai_wait_rng c
 determinism/random/present_rng c
+determinism/random/move_rng c
+determinism/random/swarm_seed c
+determinism/creation/macro_arena c
+determinism/random/region_rng c

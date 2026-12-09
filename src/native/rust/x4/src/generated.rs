@@ -198,6 +198,30 @@ crate::handle!(
     Input
 );
 crate::handle!(
+    Scene
+);
+crate::handle!(
+    XPhys
+);
+crate::handle!(
+    Npc
+);
+crate::handle!(
+    SignalLeak
+);
+crate::handle!(
+    CharacterClass
+);
+crate::handle!(
+    SCharacterBaseClass
+);
+crate::handle!(
+    RandomizedFormationShape
+);
+crate::handle!(
+    MsvcString
+);
+crate::handle!(
     NotificationManager
 );
 crate::handle!(
@@ -669,9 +693,6 @@ crate::handle!(
     Memory
 );
 crate::handle!(
-    RandomizedFormationShape
-);
-crate::handle!(
     SaveImport
 );
 crate::handle!(
@@ -744,9 +765,6 @@ crate::handle!(
     CharacterBaseClass
 );
 crate::handle!(
-    CharacterClass
-);
-crate::handle!(
     CharacterInstanceData
 );
 crate::handle!(
@@ -778,9 +796,6 @@ crate::handle!(
 );
 crate::handle!(
     EntitySpeakData
-);
-crate::handle!(
-    Npc
 );
 crate::handle!(
     NpcAnimationState
@@ -1530,9 +1545,6 @@ crate::handle!(
     Mouse
 );
 crate::handle!(
-    MsvcString
-);
-crate::handle!(
     MultiActionContainer
 );
 crate::handle!(
@@ -1701,9 +1713,6 @@ crate::handle!(
     RwLock
 );
 crate::handle!(
-    SCharacterBaseClass
-);
-crate::handle!(
     SCharacterInstance
 );
 crate::handle!(
@@ -1783,9 +1792,6 @@ crate::handle!(
 );
 crate::handle!(
     SignalCueAction
-);
-crate::handle!(
-    SignalLeak
 );
 crate::handle!(
     SignalLeakRepairedEvent
@@ -2053,9 +2059,6 @@ crate::handle!(
 );
 crate::handle!(
     XLibObject
-);
-crate::handle!(
-    XPhys
 );
 crate::handle!(
     XPhysBody
@@ -2353,9 +2356,6 @@ crate::handle!(
 );
 crate::handle!(
     PhysicsSystem
-);
-crate::handle!(
-    Scene
 );
 crate::handle!(
     SceneManager
@@ -3923,6 +3923,12 @@ pub mod positional {
         pub const ATTENTION_CHANGED_ACTIVATE_CALL_SITE: u32 = 0x753981;
         pub mod function {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: U::Positional's constructor (RTTI name): the Component constructor, then the Positional vtables; UIElement's first constructor calls it
+            pub const CONSTRUCT: Function =
+                Function::new(0x7429c0, 0x0, c"", c"positional.construct");
+            /// unverified: the second U::Positional constructor: writes the Positional vtables; UIElement's second constructor and the effect, fog, lens flare and stardust objects call it
+            pub const CONSTRUCT_SECOND: Function =
+                Function::new(0x7426d0, 0x0, c"", c"positional.construct_second");
             /// unverified: SHA-256 pin of its 533 bytes (c9f9f2b4...)
             pub const RESET_MOVEMENT: Function =
                 Function::new(0x745700, 0x215, c"c9f9f2b472bd1073b8aba6d14ae9bc5d3c47b30192ba35a2ceaefff9343788e8", c"positional.reset_movement");
@@ -12023,6 +12029,509 @@ pub mod input {
     }
 }
 
+pub mod scene {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: vtable of U::Scene
+        pub const VTABLE: Global = Global { rva: 0x2b20990 };
+        /// checked: 4 bytes used by Scene::vfunc915: a neighbour
+        pub const STATE: Global = Global { rva: 0x38f0720 };
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: U::Scene's constructor over the first Positional constructor 0x7429c0, then the Scene vtables
+            pub const CONSTRUCT: Function =
+                Function::new(0x7792f0, 0x0, c"", c"scene.construct");
+            /// unverified: U::Scene's constructor over the second Positional constructor 0x7426d0, then the Scene vtables
+            pub const CONSTRUCT_SECOND: Function =
+                Function::new(0x7791c0, 0x0, c"", c"scene.construct_second");
+            /// unverified: scene render helper per rendered zone, draws RNG (comment only)
+            pub const RENDER_ZONE: Function =
+                Function::new(0x77b890, 0x0, c"", c"scene.render_zone");
+        }
+        pub mod site {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: rsqrtss->sqrtss + rcpss chain end in XPhys::Scene::Step +0x440
+            pub const EXACT_RECIPROCAL_WINDOW_BAA40_SITE: Site = Site::new(
+                0xbaa40,
+                &[],
+                Some(&crate::generated::physics_scene::function::STEP),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: rsqrtss->sqrtss + rcpss chain end in XPhys::Scene::Step +0x46d
+            pub const EXACT_RECIPROCAL_WINDOW_BAA6D_SITE: Site = Site::new(
+                0xbaa6d,
+                &[],
+                Some(&crate::generated::physics_scene::function::STEP),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: rsqrtss->sqrtss in XPhys::Scene::Step +0x4c2
+            pub const EXACT_RECIPROCAL_WINDOW_BAAC2_SITE: Site = Site::new(
+                0xbaac2,
+                &[],
+                Some(&crate::generated::physics_scene::function::STEP),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: rcpss chain end in XPhys::Scene::Step +0x4c7
+            pub const EXACT_RECIPROCAL_WINDOW_BAAC7_SITE: Site = Site::new(
+                0xbaac7,
+                &[],
+                Some(&crate::generated::physics_scene::function::STEP),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: rsqrtss->sqrtss in XPhys::Scene::Step +0x4f9
+            pub const EXACT_RECIPROCAL_WINDOW_BAAF9_SITE: Site = Site::new(
+                0xbaaf9,
+                &[],
+                Some(&crate::generated::physics_scene::function::STEP),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: rcpss chain end in XPhys::Scene::Step +0x4fe
+            pub const EXACT_RECIPROCAL_WINDOW_BAAFE_SITE: Site = Site::new(
+                0xbaafe,
+                &[],
+                Some(&crate::generated::physics_scene::function::STEP),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+        }
+    }
+}
+
+pub mod x_phys {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: SMem::Allocate of a 0xe0-byte record and a JPH::SphereShape for it (what the record is: not read)
+            pub const CREATE_SPHERE_SHAPE_RECORD: Function =
+                Function::new(0xb82d0, 0x0, c"", c"x_phys.create_sphere_shape_record");
+            /// unverified: the same with a JPH::BoxShape
+            pub const CREATE_BOX_SHAPE_RECORD: Function =
+                Function::new(0xb83b0, 0x0, c"", c"x_phys.create_box_shape_record");
+        }
+        pub mod site {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: rsqrtss + copy in XPhys::XCastRayCollectorClosestHit_StoreHit +0x2e8
+            pub const EXACT_RECIPROCAL_WINDOW_B68A8_SITE: Site = Site::new(
+                0xb68a8,
+                &[],
+                None,
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+        }
+    }
+}
+
+pub mod npc {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// checked: reference slot vector
+    pub const REFERENCE_SLOTS: usize = 0x308;
+    /// checked: packed skill byte (piloting in the high nibble)
+    pub const SKILL_PACKED: usize = 0x3d6;
+    /// checked: the BodyClass inside a U::NPC (the draw's lea r14,[r15+0x4e0] at 0x6bee87)
+    pub const BODY: usize = 0x4e0;
+    /// checked: animation state
+    pub const ANIMATION_STATE: usize = 0x5a0;
+    /// checked: behaviour stamps +0x5b0..+0x5e0
+    pub const STAMPS: usize = 0x5b0;
+    /// checked: comment only: the person's physics body (click/pick target)
+    pub const PHYSICS_BODY: usize = 0x5f0;
+    pub mod slot {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: NPC vfunc 179 calls the clothing reader (comment only)
+        pub const CLOTHING_THEME: Slot = Slot(179);
+        /// checked: slot 619 of U::NPC's vtable (also comment line 107)
+        pub const ACTIVATE: Slot = Slot(619);
+        /// checked: controlled test 0x6c71f0 (watch)
+        pub const CONTROLLED: Slot = Slot(906);
+    }
+    pub mod site {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: original bytes of the call of FloatState (5 bytes; return address 0x6bd8fd), rechecked per call
+        pub const STAMP_ANIMATION_TIMES_RANDOM_CALL_SITE: Site = Site::new(
+            0x6bd8f8,
+            &[],
+            Some(&crate::generated::npc::proposed::function::STAMP_ANIMATION_TIMES),
+            0x14ddc90,
+            SiteKind::Call,
+            0x00,
+        );
+        /// checked: the NPC draw's call of QueueRenderObjects, redirected to a wrapper (near-page stub at 0xf60)
+        pub const DRAW_QUEUE_BODY_CALL: Site = Site::new(
+            0x6bf405,
+            &[],
+            Some(&crate::generated::npc::proposed::function::DRAW),
+            0x382a70,
+            SiteKind::Call,
+            0x00,
+        );
+    }
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: U::NPC virtual table
+        pub const VTABLE: Global = Global { rva: 0x2b38a48 };
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: comment only: crew-at-a-post flag; NPCs without it open no door
+        pub const FLAG_AT_POST: u32 = 0x40;
+        /// unverified: class id of an NPC entity
+        pub const CLASS_NPC: u32 = 0x48;
+        /// unverified: pinned length, 256 bytes
+        pub const STAMP_ANIMATION_TIMES_SIZE: u32 = 0x100;
+        /// unverified: active flag
+        pub const ACTIVE: usize = 0x370;
+        /// unverified: the next greeting test's time (comment only)
+        pub const NEXT_GREETING_TIME: usize = 0x5d8;
+        /// unverified: pinned length, 2880 bytes
+        pub const SETUP_ENTITY_SIZE: u32 = 0xb40;
+        /// unverified: comment only: the je after the patched bytes that reads the flags
+        pub const MOVE_PLAYER_ON_FOOT_BRANCH: u32 = 0x6bc49f;
+        /// unverified: NPC::Move's draw of the next greeting test's time (comment only)
+        pub const MOVE_GREETING_DRAW_SITE: u32 = 0x6bc6d7;
+        /// unverified: a render-scope lookup's stack (comment only)
+        pub const RENDER_LOOKUP_RETURN_SITE: u32 = 0x6bf40a;
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: SHA-256 pin of its 256 bytes (37a40a4e...)
+            pub const STAMP_ANIMATION_TIMES: Function =
+                Function::new(0x6bd830, 0x100, c"37a40a4e25d23a4cb6e93767836171e396e4cee1c2224df8c596f0564ed57e80", c"npc.stamp_animation_times");
+            /// unverified: pin first 0x40 bytes sha 81786975fb288cff...
+            pub const DRAW: Function =
+                Function::new(0x6bec90, 0x40, c"81786975fb288cff97eaf4bdf0ea0795867bf0d5bf4e2d0d664c5c6a6c470e82", c"npc.draw");
+            /// unverified: SHA-256 pin of its 2880 bytes (5a2f095f...)
+            pub const SETUP_ENTITY: Function =
+                Function::new(0x6c65c0, 0xb40, c"5a2f095fea01699a535cdc9b9dfcb51767661815b09c784b47808dc30a086e09", c"npc.setup_entity");
+            /// unverified: Speak (comment only)
+            pub const SPEAK: Function =
+                Function::new(0x55c750, 0x0, c"", c"npc.speak");
+            /// unverified: comment only: NPC::Move (vtable slot 674)
+            pub const MOVE: Function =
+                Function::new(0x6bc420, 0x0, c"", c"npc.move");
+            /// unverified: animation state from its character
+            pub const START_ANIMATION: Function =
+                Function::new(0x6bd160, 0x0, c"", c"npc.start_animation");
+            /// unverified: U::NPC slot 619: builds the person's body when its object turns active; pinned, 0x40 bytes (also line 113)
+            pub const ACTIVATE: Function =
+                Function::new(0x6bf470, 0x0, c"", c"npc.activate");
+            /// unverified: clothing theme of (NPC, faction) (PSS_CLOTHING_FN); pinned, 0x155 bytes; continued
+            pub const CLOTHING_THEME_FOR_FACTION: Function =
+                Function::new(0x6bf530, 0x0, c"", c"npc.clothing_theme_for_faction");
+            /// unverified: an NPC's greeting test (from NPC::Move at 0x6bc6f9)
+            pub const GREETING_TEST: Function =
+                Function::new(0x6c5690, 0x0, c"", c"npc.greeting_test");
+        }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the first 0x40 bytes of U::NPC::Move (vtable slot 674 of 0x2b38a48): move_rng swaps that entry only while they are the 9.00 bytes
+            pub const MOVE_HEAD: Function =
+                Function::new(0x6bc420, 0x40, c"89c1807783be566ad3b158bf48a3e73b4a630a4609b54cb5b4ad0aaf2333637a", c"npc.move_head");
+            /// unverified: pin 0x2e bytes over cmp [rcx+0x6ab8],eax; sete; test; je; the attention test's jl (sha 66cf43bd1a4ca94d...)
+            pub const MOVE_PLAYER_ON_FOOT_TEST: Function =
+                Function::new(0x6bc494, 0x2e, c"66cf43bd1a4ca94d5e53c851796ffd2b5617c6f8b2038120f450f408023595d7", c"npc.move_player_on_foot_test");
+            /// unverified: pin lea r14,[r15+0x4e0], sha 1732964622081cdf...
+            pub const DRAW_BODY_LEA: Function =
+                Function::new(0x6bee87, 0x7, c"1732964622081cdfe0e8815904d6508cc90600be4b03e700de49d07d384dc6af", c"npc.draw_body_lea");
+            /// unverified: pin window 0x20 bytes around the call
+            pub const GREETING_TEST_PLAYER_TRANSFORM_CALL: Function =
+                Function::new(0x6c5793, 0x20, c"31f26726a773b9b8fb655babed9dc49091cc2915d7756f3d7f1d543415dc5b96", c"npc.greeting_test_player_transform_call");
+        }
+        pub mod site {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: 5 bytes 0f 94 c0 84 c0 (sete al; test al,al) -> call stub that ORs the any-player-walks cell
+            pub const MOVE_PLAYER_ON_FOOT_TEST_6BC49A: Site = Site::new(
+                0x6bc49a,
+                &[],
+                Some(&crate::generated::npc::proposed::function::MOVE),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: original bytes (5) mov [rsp+8],rbx (pss_mov_rbx; also the illegal reader's entry)
+            pub const CLOTHING_THEME_FOR_FACTION_ENTRY: Site = Site::new(
+                0x6bf530,
+                &[],
+                Some(&crate::generated::npc::proposed::function::CLOTHING_THEME_FOR_FACTION),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: behind the first instruction (PSS_CLOTHING_STOCK)
+            pub const CLOTHING_THEME_FOR_FACTION_AFTER_ENTRY: Site = Site::new(
+                0x6bf535,
+                &[],
+                Some(&crate::generated::npc::proposed::function::CLOTHING_THEME_FOR_FACTION),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: the NPC macro's default theme path (PSS_CLOTHING_DEFAULT)
+            pub const CLOTHING_THEME_FOR_FACTION_DEFAULT_PATH: Site = Site::new(
+                0x6bf59d,
+                &[],
+                Some(&crate::generated::npc::proposed::function::CLOTHING_THEME_FOR_FACTION),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: r9 = the theme, rbx the faction, rdi the NPC, frame set up (PSS_CLOTHING_GO)
+            pub const CLOTHING_THEME_FOR_FACTION_THEME_PATH: Site = Site::new(
+                0x6bf5ad,
+                &[],
+                Some(&crate::generated::npc::proposed::function::CLOTHING_THEME_FOR_FACTION),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: call GetWorldTransform(player, m, npc, 0)
+            pub const GREETING_TEST_PLAYER_TRANSFORM_CALL_6C579D: Site = Site::new(
+                0x6c579d,
+                &[],
+                Some(&crate::generated::npc::proposed::function::GREETING_TEST),
+                0x3dde10,
+                SiteKind::Call,
+                0x00,
+            );
+            /// unverified: the 10 bytes after the test opcode (0xf7 at 0x6c5c3f): published bit -> live byte
+            pub const GREETING_TEST_VIEW_WORD_TEST: Site = Site::new(
+                0x6c5c40,
+                &[],
+                Some(&crate::generated::npc::proposed::function::GREETING_TEST),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: call GetWorldTransform(other, m, npc, 0)
+            pub const GREETING_TEST_NPC_TRANSFORM_CALL: Site = Site::new(
+                0x6c5c90,
+                &[],
+                Some(&crate::generated::npc::proposed::function::GREETING_TEST),
+                0x3dde10,
+                SiteKind::Call,
+                0x00,
+            );
+            /// unverified: original bytes of the virtual call of slot 829 (call [rax+0x19e8]) (6 bytes; return address 0x6c6e5a), rechecked per call
+            pub const SETUP_ENTITY_SET_MOVEMENT_CALL_SITE: Site = Site::new(
+                0x6c6e54,
+                &[],
+                Some(&crate::generated::npc::proposed::function::SETUP_ENTITY),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+        }
+    }
+}
+
+pub mod signal_leak {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    pub mod site {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: U::SignalLeak::vfunc31: the repairer's post (e8 rel32)
+        pub const REPAIRED_NOTICE_POST_CALL: Site = Site::new(
+            0x651249,
+            &[],
+            None,
+            0x99a3f0,
+            SiteKind::Call,
+            0x00,
+        );
+    }
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: U::SignalLeak vftable (Move entry at +0x1510)
+        pub const VTABLE: Global = Global { rva: 0x2af7fa8 };
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: SignalLeak::Move (pin 0x40)
+            pub const MOVE: Function =
+                Function::new(0x651310, 0x0, c"", c"signal_leak.move");
+        }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the first 0x40 bytes of U::SignalLeak::Move (vtable slot 674 of 0x2af7fa8): the same check for the SignalLeak's entry
+            pub const MOVE_HEAD: Function =
+                Function::new(0x651310, 0x40, c"001145f8c3df92dcd20d3a14111ba79cb6fec339d8657aaaaf85d22f404d3361", c"signal_leak.move_head");
+        }
+    }
+}
+
+pub mod character_class {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        pub mod slot {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: XGfx::SCharacterBaseClass slot 27 (0x129fff0): the running animation's remaining time
+            pub const ANIMATION_REMAINING: Slot = Slot(27);
+            /// unverified: XGfx::SCharacterBaseClass slot 28 (0x12a0060): the running animation's elapsed time
+            pub const ANIMATION_ELAPSED: Slot = Slot(28);
+            /// unverified: first of the three answer slots (26, 27, 28)
+            pub const ANIMATION_ACTIVE: Slot = Slot(26);
+        }
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: vfunc 26: is the animation still active
+            pub const ANIMATION_ACTIVE: Function =
+                Function::new(0x129ff00, 0x0, c"", c"character_class.animation_active");
+            /// unverified: vfunc 27: remaining time (control +0x54)
+            pub const ANIMATION_REMAINING: Function =
+                Function::new(0x129fff0, 0x0, c"", c"character_class.animation_remaining");
+        }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the first 0x20 bytes of slot 26's function (is the animation still active)
+            pub const ANIMATION_ACTIVE_HEAD: Function =
+                Function::new(0x129ff00, 0x20, c"797e08026fa3c0168f909f5fb9d9b39c927f6c401a3f48974278decc9577490f", c"character_class.animation_active_head");
+            /// unverified: the first 0x20 bytes of slot 27's function (remaining time)
+            pub const ANIMATION_REMAINING_HEAD: Function =
+                Function::new(0x129fff0, 0x20, c"75989b5e2a01efea0bffc4c3597feb3b5dff4d56795488b27fedabe135e21e9e", c"character_class.animation_remaining_head");
+        }
+    }
+}
+
+pub mod s_character_base_class {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    pub mod slot {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: slot 15 of the manager's vtable: the instance lookup
+        pub const MANAGER_SLOT_LOOKUP_INSTANCE: Slot = Slot(15);
+        /// checked: slot 17 (entry 0x2c90b50): start a body's animation (character, motion, nine more)
+        pub const MANAGER_SLOT_PLAY: Slot = Slot(17);
+        /// checked: slot 18 of the manager's vtable
+        pub const MANAGER_SLOT_START_OVERLAY: Slot = Slot(18);
+    }
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: the static character manager object (vtable SCharacterBaseClass)
+        pub const MANAGER: Global = Global { rva: 0x31bf8d0 };
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: the static initializer that sets the manager's vtable (comment only)
+        pub const MANAGER_STATIC_INIT_SITE: u32 = 0x8f090;
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: pin XGfx::SCharacterBaseClass vfunc 28 (elapsed getter), sha d763c2c6c5e996ed...
+            pub const ELAPSED: Function =
+                Function::new(0x12a0060, 0x6a, c"d763c2c6c5e996ed764b3bfb6e2a9a95e80187e98a10c52352d392672778d0c6", c"s_character_base_class.elapsed");
+            /// unverified: pin the elapsed getter's control lookup, sha c4a022ea842525bb...
+            pub const FIND_CONTROL: Function =
+                Function::new(0x12a5420, 0x150, c"c4a022ea842525bb7aaae81399594e1a54dee5f7523a6f37aac2107159c24814", c"s_character_base_class.find_control");
+            /// unverified: vfunc15: the character instance via GetAssetIntern; pinned, 0x50 bytes (line 67)
+            pub const MANAGER_LOOKUP_INSTANCE: Function =
+                Function::new(0xe68970, 0x0, c"", c"s_character_base_class.manager_lookup_instance");
+            /// unverified: vfunc17, the play; pinned, 0xe4 bytes (line 66)
+            pub const MANAGER_PLAY: Function =
+                Function::new(0x129fc80, 0x0, c"", c"s_character_base_class.manager_play");
+            /// unverified: vfunc18: an animation beside the body's own, also a speaker's lipsync; pinned, 0xb6 bytes (line 514)
+            pub const MANAGER_START_OVERLAY: Function =
+                Function::new(0x12a0290, 0x0, c"", c"s_character_base_class.manager_start_overlay");
+        }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the first 0x20 bytes of slot 28's function (elapsed time); the same bytes as slot 27's head
+            pub const ELAPSED_HEAD: Function =
+                Function::new(0x12a0060, 0x20, c"75989b5e2a01efea0bffc4c3597feb3b5dff4d56795488b27fedabe135e21e9e", c"s_character_base_class.elapsed_head");
+        }
+    }
+}
+
+pub mod randomized_formation_shape {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: U::Path::RandomizedFormationShape slot 6 (a member's offset) over its 0x14d bytes as X4 ships them: swarm_seed swaps the REX prefix at 0xe9d689 (imul r9, rcx -> imul r9, r9) only while they hold
+            pub const MEMBER_OFFSET_WHOLE: Function =
+                Function::new(0xe9d680, 0x14d, c"7fbc82c9fbe274e20f47491cc4e1492f7629aed7fe546f51ee10f20f14f7679e", c"randomized_formation_shape.member_offset_whole");
+        }
+        pub mod site {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: rsqrtss->sqrtss + rcpss chain end in U::Path::RandomizedFormationShape::vfunc7 +0x1d
+            pub const EXACT_RECIPROCAL_WINDOW_E9771D_SITE: Site = Site::new(
+                0xe9771d,
+                &[],
+                None,
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: REX prefix of imul r9, rcx (seed = (index + 1) * this)
+            pub const SEED_IMUL_E9D689: Site = Site::new(
+                0xe9d689,
+                &[],
+                None,
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+        }
+        pub mod rva {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: U::Path::RandomizedFormationShape slot 6: a member's offset
+            pub const MEMBER_OFFSET: u32 = 0xe9d680;
+        }
+    }
+}
+
+pub mod msvc_string {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: MSVC std::string's capacity (+24): the text sits inline while it is below 16, else a pointer at +0 (macro_arena's id hash reads both)
+        pub const CAPACITY: u32 = 0x18;
+        /// unverified: MSVC std::string: length +16, capacity +24, inline buffer when capacity < 16
+        pub const LENGTH: u32 = 0x10;
+    }
+}
+
 pub mod notification_manager {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -18105,42 +18614,6 @@ pub mod memory {
     }
 }
 
-pub mod randomized_formation_shape {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        pub mod site {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: rsqrtss->sqrtss + rcpss chain end in U::Path::RandomizedFormationShape::vfunc7 +0x1d
-            pub const EXACT_RECIPROCAL_WINDOW_E9771D_SITE: Site = Site::new(
-                0xe9771d,
-                &[],
-                None,
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: REX prefix of imul r9, rcx (seed = (index + 1) * this)
-            pub const SEED_IMUL_E9D689: Site = Site::new(
-                0xe9d689,
-                &[],
-                None,
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-        }
-        pub mod rva {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: U::Path::RandomizedFormationShape slot 6: a member's offset
-            pub const MEMBER_OFFSET: u32 = 0xe9d680;
-        }
-    }
-}
-
 pub mod save_import {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -20103,30 +20576,6 @@ pub mod character_base_class {
     }
 }
 
-pub mod character_class {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        pub mod slot {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: first of the three answer slots (26, 27, 28)
-            pub const ANIMATION_ACTIVE: Slot = Slot(26);
-        }
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: vfunc 26: is the animation still active
-            pub const ANIMATION_ACTIVE: Function =
-                Function::new(0x129ff00, 0x0, c"", c"character_class.animation_active");
-            /// unverified: vfunc 27: remaining time (control +0x54)
-            pub const ANIMATION_REMAINING: Function =
-                Function::new(0x129fff0, 0x0, c"", c"character_class.animation_remaining");
-        }
-    }
-}
-
 pub mod character_instance_data {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -20624,207 +21073,6 @@ pub mod entity_speak_data {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
             /// unverified: picks the HUD's subtitle line from the set of text lines; replaced whole; pinned, 0xb0 bytes (also comment line 179)
             pub const PICK_SUBTITLE: u32 = 0x563bb0;
-        }
-    }
-}
-
-pub mod npc {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// checked: reference slot vector
-    pub const REFERENCE_SLOTS: usize = 0x308;
-    /// checked: packed skill byte (piloting in the high nibble)
-    pub const SKILL_PACKED: usize = 0x3d6;
-    /// checked: the BodyClass inside a U::NPC (the draw's lea r14,[r15+0x4e0] at 0x6bee87)
-    pub const BODY: usize = 0x4e0;
-    /// checked: animation state
-    pub const ANIMATION_STATE: usize = 0x5a0;
-    /// checked: behaviour stamps +0x5b0..+0x5e0
-    pub const STAMPS: usize = 0x5b0;
-    /// checked: comment only: the person's physics body (click/pick target)
-    pub const PHYSICS_BODY: usize = 0x5f0;
-    pub mod slot {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: NPC vfunc 179 calls the clothing reader (comment only)
-        pub const CLOTHING_THEME: Slot = Slot(179);
-        /// checked: slot 619 of U::NPC's vtable (also comment line 107)
-        pub const ACTIVATE: Slot = Slot(619);
-        /// checked: controlled test 0x6c71f0 (watch)
-        pub const CONTROLLED: Slot = Slot(906);
-    }
-    pub mod site {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: original bytes of the call of FloatState (5 bytes; return address 0x6bd8fd), rechecked per call
-        pub const STAMP_ANIMATION_TIMES_RANDOM_CALL_SITE: Site = Site::new(
-            0x6bd8f8,
-            &[],
-            Some(&crate::generated::npc::proposed::function::STAMP_ANIMATION_TIMES),
-            0x14ddc90,
-            SiteKind::Call,
-            0x00,
-        );
-        /// checked: the NPC draw's call of QueueRenderObjects, redirected to a wrapper (near-page stub at 0xf60)
-        pub const DRAW_QUEUE_BODY_CALL: Site = Site::new(
-            0x6bf405,
-            &[],
-            Some(&crate::generated::npc::proposed::function::DRAW),
-            0x382a70,
-            SiteKind::Call,
-            0x00,
-        );
-    }
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: U::NPC virtual table
-        pub const VTABLE: Global = Global { rva: 0x2b38a48 };
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: comment only: crew-at-a-post flag; NPCs without it open no door
-        pub const FLAG_AT_POST: u32 = 0x40;
-        /// unverified: class id of an NPC entity
-        pub const CLASS_NPC: u32 = 0x48;
-        /// unverified: pinned length, 256 bytes
-        pub const STAMP_ANIMATION_TIMES_SIZE: u32 = 0x100;
-        /// unverified: active flag
-        pub const ACTIVE: usize = 0x370;
-        /// unverified: the next greeting test's time (comment only)
-        pub const NEXT_GREETING_TIME: usize = 0x5d8;
-        /// unverified: pinned length, 2880 bytes
-        pub const SETUP_ENTITY_SIZE: u32 = 0xb40;
-        /// unverified: comment only: the je after the patched bytes that reads the flags
-        pub const MOVE_PLAYER_ON_FOOT_BRANCH: u32 = 0x6bc49f;
-        /// unverified: NPC::Move's draw of the next greeting test's time (comment only)
-        pub const MOVE_GREETING_DRAW_SITE: u32 = 0x6bc6d7;
-        /// unverified: a render-scope lookup's stack (comment only)
-        pub const RENDER_LOOKUP_RETURN_SITE: u32 = 0x6bf40a;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: SHA-256 pin of its 256 bytes (37a40a4e...)
-            pub const STAMP_ANIMATION_TIMES: Function =
-                Function::new(0x6bd830, 0x100, c"37a40a4e25d23a4cb6e93767836171e396e4cee1c2224df8c596f0564ed57e80", c"npc.stamp_animation_times");
-            /// unverified: pin first 0x40 bytes sha 81786975fb288cff...
-            pub const DRAW: Function =
-                Function::new(0x6bec90, 0x40, c"81786975fb288cff97eaf4bdf0ea0795867bf0d5bf4e2d0d664c5c6a6c470e82", c"npc.draw");
-            /// unverified: SHA-256 pin of its 2880 bytes (5a2f095f...)
-            pub const SETUP_ENTITY: Function =
-                Function::new(0x6c65c0, 0xb40, c"5a2f095fea01699a535cdc9b9dfcb51767661815b09c784b47808dc30a086e09", c"npc.setup_entity");
-            /// unverified: Speak (comment only)
-            pub const SPEAK: Function =
-                Function::new(0x55c750, 0x0, c"", c"npc.speak");
-            /// unverified: comment only: NPC::Move (vtable slot 674)
-            pub const MOVE: Function =
-                Function::new(0x6bc420, 0x0, c"", c"npc.move");
-            /// unverified: animation state from its character
-            pub const START_ANIMATION: Function =
-                Function::new(0x6bd160, 0x0, c"", c"npc.start_animation");
-            /// unverified: U::NPC slot 619: builds the person's body when its object turns active; pinned, 0x40 bytes (also line 113)
-            pub const ACTIVATE: Function =
-                Function::new(0x6bf470, 0x0, c"", c"npc.activate");
-            /// unverified: clothing theme of (NPC, faction) (PSS_CLOTHING_FN); pinned, 0x155 bytes; continued
-            pub const CLOTHING_THEME_FOR_FACTION: Function =
-                Function::new(0x6bf530, 0x0, c"", c"npc.clothing_theme_for_faction");
-            /// unverified: an NPC's greeting test (from NPC::Move at 0x6bc6f9)
-            pub const GREETING_TEST: Function =
-                Function::new(0x6c5690, 0x0, c"", c"npc.greeting_test");
-        }
-        pub mod pin {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: pin 0x2e bytes over cmp [rcx+0x6ab8],eax; sete; test; je; the attention test's jl (sha 66cf43bd1a4ca94d...)
-            pub const MOVE_PLAYER_ON_FOOT_TEST: Function =
-                Function::new(0x6bc494, 0x2e, c"66cf43bd1a4ca94d5e53c851796ffd2b5617c6f8b2038120f450f408023595d7", c"npc.move_player_on_foot_test");
-            /// unverified: pin lea r14,[r15+0x4e0], sha 1732964622081cdf...
-            pub const DRAW_BODY_LEA: Function =
-                Function::new(0x6bee87, 0x7, c"1732964622081cdfe0e8815904d6508cc90600be4b03e700de49d07d384dc6af", c"npc.draw_body_lea");
-            /// unverified: pin window 0x20 bytes around the call
-            pub const GREETING_TEST_PLAYER_TRANSFORM_CALL: Function =
-                Function::new(0x6c5793, 0x20, c"31f26726a773b9b8fb655babed9dc49091cc2915d7756f3d7f1d543415dc5b96", c"npc.greeting_test_player_transform_call");
-        }
-        pub mod site {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: 5 bytes 0f 94 c0 84 c0 (sete al; test al,al) -> call stub that ORs the any-player-walks cell
-            pub const MOVE_PLAYER_ON_FOOT_TEST_6BC49A: Site = Site::new(
-                0x6bc49a,
-                &[],
-                Some(&crate::generated::npc::proposed::function::MOVE),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: original bytes (5) mov [rsp+8],rbx (pss_mov_rbx; also the illegal reader's entry)
-            pub const CLOTHING_THEME_FOR_FACTION_ENTRY: Site = Site::new(
-                0x6bf530,
-                &[],
-                Some(&crate::generated::npc::proposed::function::CLOTHING_THEME_FOR_FACTION),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: behind the first instruction (PSS_CLOTHING_STOCK)
-            pub const CLOTHING_THEME_FOR_FACTION_AFTER_ENTRY: Site = Site::new(
-                0x6bf535,
-                &[],
-                Some(&crate::generated::npc::proposed::function::CLOTHING_THEME_FOR_FACTION),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: the NPC macro's default theme path (PSS_CLOTHING_DEFAULT)
-            pub const CLOTHING_THEME_FOR_FACTION_DEFAULT_PATH: Site = Site::new(
-                0x6bf59d,
-                &[],
-                Some(&crate::generated::npc::proposed::function::CLOTHING_THEME_FOR_FACTION),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: r9 = the theme, rbx the faction, rdi the NPC, frame set up (PSS_CLOTHING_GO)
-            pub const CLOTHING_THEME_FOR_FACTION_THEME_PATH: Site = Site::new(
-                0x6bf5ad,
-                &[],
-                Some(&crate::generated::npc::proposed::function::CLOTHING_THEME_FOR_FACTION),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: call GetWorldTransform(player, m, npc, 0)
-            pub const GREETING_TEST_PLAYER_TRANSFORM_CALL_6C579D: Site = Site::new(
-                0x6c579d,
-                &[],
-                Some(&crate::generated::npc::proposed::function::GREETING_TEST),
-                0x3dde10,
-                SiteKind::Call,
-                0x00,
-            );
-            /// unverified: the 10 bytes after the test opcode (0xf7 at 0x6c5c3f): published bit -> live byte
-            pub const GREETING_TEST_VIEW_WORD_TEST: Site = Site::new(
-                0x6c5c40,
-                &[],
-                Some(&crate::generated::npc::proposed::function::GREETING_TEST),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: call GetWorldTransform(other, m, npc, 0)
-            pub const GREETING_TEST_NPC_TRANSFORM_CALL: Site = Site::new(
-                0x6c5c90,
-                &[],
-                Some(&crate::generated::npc::proposed::function::GREETING_TEST),
-                0x3dde10,
-                SiteKind::Call,
-                0x00,
-            );
-            /// unverified: original bytes of the virtual call of slot 829 (call [rax+0x19e8]) (6 bytes; return address 0x6c6e5a), rechecked per call
-            pub const SETUP_ENTITY_SET_MOVEMENT_CALL_SITE: Site = Site::new(
-                0x6c6e54,
-                &[],
-                Some(&crate::generated::npc::proposed::function::SETUP_ENTITY),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
         }
     }
 }
@@ -33268,18 +33516,6 @@ pub mod mouse {
     pub const Y: usize = 0x24c;
 }
 
-pub mod msvc_string {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: MSVC std::string: length +16, capacity +24, inline buffer when capacity < 16
-        pub const LENGTH: u32 = 0x10;
-    }
-}
-
 pub mod multi_action_container {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -34466,50 +34702,6 @@ pub mod rw_lock {
     pub const EVENT: usize = 0x30;
 }
 
-pub mod s_character_base_class {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    pub mod slot {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: slot 15 of the manager's vtable: the instance lookup
-        pub const MANAGER_SLOT_LOOKUP_INSTANCE: Slot = Slot(15);
-        /// checked: slot 17 (entry 0x2c90b50): start a body's animation (character, motion, nine more)
-        pub const MANAGER_SLOT_PLAY: Slot = Slot(17);
-        /// checked: slot 18 of the manager's vtable
-        pub const MANAGER_SLOT_START_OVERLAY: Slot = Slot(18);
-    }
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: the static character manager object (vtable SCharacterBaseClass)
-        pub const MANAGER: Global = Global { rva: 0x31bf8d0 };
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: the static initializer that sets the manager's vtable (comment only)
-        pub const MANAGER_STATIC_INIT_SITE: u32 = 0x8f090;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: pin XGfx::SCharacterBaseClass vfunc 28 (elapsed getter), sha d763c2c6c5e996ed...
-            pub const ELAPSED: Function =
-                Function::new(0x12a0060, 0x6a, c"d763c2c6c5e996ed764b3bfb6e2a9a95e80187e98a10c52352d392672778d0c6", c"s_character_base_class.elapsed");
-            /// unverified: pin the elapsed getter's control lookup, sha c4a022ea842525bb...
-            pub const FIND_CONTROL: Function =
-                Function::new(0x12a5420, 0x150, c"c4a022ea842525bb7aaae81399594e1a54dee5f7523a6f37aac2107159c24814", c"s_character_base_class.find_control");
-            /// unverified: vfunc15: the character instance via GetAssetIntern; pinned, 0x50 bytes (line 67)
-            pub const MANAGER_LOOKUP_INSTANCE: Function =
-                Function::new(0xe68970, 0x0, c"", c"s_character_base_class.manager_lookup_instance");
-            /// unverified: vfunc17, the play; pinned, 0xe4 bytes (line 66)
-            pub const MANAGER_PLAY: Function =
-                Function::new(0x129fc80, 0x0, c"", c"s_character_base_class.manager_play");
-            /// unverified: vfunc18: an animation beside the body's own, also a speaker's lipsync; pinned, 0xb6 bytes (line 514)
-            pub const MANAGER_START_OVERLAY: Function =
-                Function::new(0x12a0290, 0x0, c"", c"s_character_base_class.manager_start_overlay");
-        }
-    }
-}
-
 pub mod s_character_instance {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -35104,39 +35296,6 @@ pub mod signal_cue_action {
         /// audited: MD::SignalCueAction::Execute
         pub const EXECUTE: Function =
             Function::new(0x1123610, 0x0, c"", c"signal_cue_action.execute");
-    }
-}
-
-pub mod signal_leak {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    pub mod site {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: U::SignalLeak::vfunc31: the repairer's post (e8 rel32)
-        pub const REPAIRED_NOTICE_POST_CALL: Site = Site::new(
-            0x651249,
-            &[],
-            None,
-            0x99a3f0,
-            SiteKind::Call,
-            0x00,
-        );
-    }
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: U::SignalLeak vftable (Move entry at +0x1510)
-        pub const VTABLE: Global = Global { rva: 0x2af7fa8 };
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: SignalLeak::Move (pin 0x40)
-            pub const MOVE: Function =
-                Function::new(0x651310, 0x0, c"", c"signal_leak.move");
-        }
     }
 }
 
@@ -37592,28 +37751,6 @@ pub mod x_lib_object {
         pub const XLIB_REFERENCE_COUNT: usize = 0x40;
         /// unverified: reference state (CAS 1->2, 2->3) at line 434/439
         pub const XLIB_REFERENCE_STATE: usize = 0x44;
-    }
-}
-
-pub mod x_phys {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        pub mod site {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: rsqrtss + copy in XPhys::XCastRayCollectorClosestHit_StoreHit +0x2e8
-            pub const EXACT_RECIPROCAL_WINDOW_B68A8_SITE: Site = Site::new(
-                0xb68a8,
-                &[],
-                None,
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-        }
     }
 }
 
@@ -41346,86 +41483,6 @@ pub mod physics_system {
             /// unverified: SHA-256 pin of its 285 bytes (62b40610...)
             pub const GET_BODIES: Function =
                 Function::new(0xb4540, 0x11d, c"62b4061061c083446c817b3e986821a9a1d5f432688913dc6d58b56b772515bb", c"physics_system.get_bodies");
-        }
-    }
-}
-
-pub mod scene {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: vtable of U::Scene
-        pub const VTABLE: Global = Global { rva: 0x2b20990 };
-        /// checked: 4 bytes used by Scene::vfunc915: a neighbour
-        pub const STATE: Global = Global { rva: 0x38f0720 };
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: scene render helper per rendered zone, draws RNG (comment only)
-            pub const RENDER_ZONE: Function =
-                Function::new(0x77b890, 0x0, c"", c"scene.render_zone");
-        }
-        pub mod site {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: rsqrtss->sqrtss + rcpss chain end in XPhys::Scene::Step +0x440
-            pub const EXACT_RECIPROCAL_WINDOW_BAA40_SITE: Site = Site::new(
-                0xbaa40,
-                &[],
-                Some(&crate::generated::physics_scene::function::STEP),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: rsqrtss->sqrtss + rcpss chain end in XPhys::Scene::Step +0x46d
-            pub const EXACT_RECIPROCAL_WINDOW_BAA6D_SITE: Site = Site::new(
-                0xbaa6d,
-                &[],
-                Some(&crate::generated::physics_scene::function::STEP),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: rsqrtss->sqrtss in XPhys::Scene::Step +0x4c2
-            pub const EXACT_RECIPROCAL_WINDOW_BAAC2_SITE: Site = Site::new(
-                0xbaac2,
-                &[],
-                Some(&crate::generated::physics_scene::function::STEP),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: rcpss chain end in XPhys::Scene::Step +0x4c7
-            pub const EXACT_RECIPROCAL_WINDOW_BAAC7_SITE: Site = Site::new(
-                0xbaac7,
-                &[],
-                Some(&crate::generated::physics_scene::function::STEP),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: rsqrtss->sqrtss in XPhys::Scene::Step +0x4f9
-            pub const EXACT_RECIPROCAL_WINDOW_BAAF9_SITE: Site = Site::new(
-                0xbaaf9,
-                &[],
-                Some(&crate::generated::physics_scene::function::STEP),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: rcpss chain end in XPhys::Scene::Step +0x4fe
-            pub const EXACT_RECIPROCAL_WINDOW_BAAFE_SITE: Site = Site::new(
-                0xbaafe,
-                &[],
-                Some(&crate::generated::physics_scene::function::STEP),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
         }
     }
 }

@@ -72,7 +72,7 @@ static struct {
     volatile LONG64 imported, mapped_saved, mapped_created, unmapped, created_failures, record_failures;
     uint64_t ctx_missing, ctx_extra, ctx_ambiguous, wake_applied, wake_missing, wake_erased, vec_applied,
             vec_missing, mask_cleared, md_applied, md_missing, md_extra, md_dropped, md_ambiguous,
-            md_activation_fixed, md_activation_far, md_diff[4], clock_fixed, rid_skipped;
+            md_activation_fixed, md_activation_far, md_diff[4], clock_fixed, ids_skipped;
     double clock_delta;
     unsigned why;
     char detail[320];

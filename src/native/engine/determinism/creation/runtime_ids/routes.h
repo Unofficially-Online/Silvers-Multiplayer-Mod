@@ -14,42 +14,9 @@ static void rid_scope(int open) {
  * site table cannot tell the element, the object can: an allocation whose stack holds SetAttention's handler
  * return is unwound to that frame, whose rsi is SetAttention's object (pinned), and a U::UIElement there
  * routes it to the ui list. Status ui_elements=on:allocations:unwind_failures. */
-#define RID_SETATT_HANDLER_RET 0x3d5747u
-#define RID_UI_ELEMENT_VT X4_RVA_UI_ELEMENT_VTABLE
 static int rid_ui_elements_on;
 static volatile LONG64 rid_ui_element_allocs, rid_ui_element_misses;
-static void *rid_frame_register(uint32_t return_rva, int which) {
-    CONTEXT c;
-    RtlCaptureContext(&c);
-    const DWORD64 want = (DWORD64)(uintptr_t)(X4P(return_rva));
-    __try {
-        for (unsigned depth = 0; depth < RID_STACK; depth++) {
-            DWORD64 base = 0;
-            PRUNTIME_FUNCTION f = RtlLookupFunctionEntry(c.Rip, &base, NULL);
-            if (f) {
-                PVOID data = NULL;
-                DWORD64 establisher = 0;
-                RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, c.Rip, f, &c, &data, &establisher, NULL);
-            } else {
-                DWORD64 next = 0;
-                if (!read_local((const void *)(uintptr_t)c.Rsp, &next, 8)) {
-                    return NULL;
-                }
-                c.Rip = next;
-                c.Rsp += 8;
-            } /* a leaf */
-            if (!c.Rip) {
-                return NULL;
-            }
-            if (c.Rip == want) {
-                return (void *)(uintptr_t)(which == 2 ? c.Rdi : which ? c.R15 : c.Rsi);
-            }
-        }
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return NULL;
-    }
-    return NULL;
-}
+#include "determinism/creation/runtime_ids/c_kept.h"
 static void *rid_setatt_object_native(void) {
     return rid_frame_register(RID_SETATT_HANDLER_RET, 0);
 }
@@ -89,9 +56,6 @@ static int rid_ui_element_route(const uint32_t *frames, unsigned count) {
  * after the admission were the session's already, so they take its view list. The admission names the
  * objects; an allocation whose stack holds one of the maker's two returns is unwound for its object (rdi).
  * Status body_make=on:objects:routed:misses. */
-#define RID_BODY_RET_A 0x51bc31u
-#define RID_BODY_RET_B 0x51bc65u
-#define RID_BODY_PENDING 64u
 static void *volatile rid_body_pending[RID_BODY_PENDING];
 static volatile LONG rid_body_mask[RID_BODY_PENDING], rid_body_pending_n;
 static volatile LONG64 rid_body_routed, rid_body_misses;

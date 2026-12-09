@@ -62,11 +62,8 @@ static const rid_site_t rid_sites[] = {
         RID_CALL(0x711ab6u, 0xb82d0u, RID_ROUTE_VIEW), RID_CALL(0x711bf9u, 0xb82d0u, RID_ROUTE_VIEW),
         /* The player camera's collision sphere: made when this client's own camera leaves the cockpit. */
         RID_CALL(0x706261u, 0xb82d0u, RID_ROUTE_VIEW), RID_CALL(0x70608eu, 0xb82d0u, RID_ROUTE_VIEW)};
-#define RID_SITES (sizeof(rid_sites) / sizeof(*rid_sites))
-static const struct {
-    unsigned rva, size;
-    const char *sha;
-} rid_local_bodies[] = {
+_Static_assert(sizeof(rid_sites) / sizeof(*rid_sites) == RID_SITES, "RID_SITES (types.h) counts rid_sites");
+static const rid_body_t rid_local_bodies[] = {
         {0xaf0ec0u, 0x1e0u, "ae79899a9a827afd1c6fe4f3e073e52cb9afb281834e1f6fdebbfb8b79d33678"},
         {0xe186c0u, 0x242u, "cde2f87692a83176598cf57485e827c792d09e80bb73847a835620e7a5d39198"},
         {0xe189d0u, 0x242u, "d90d3e7d011e4eb2f6e97fc1a34f793d9dbea88a610ede13909650902f40e32c"},
@@ -79,5 +76,6 @@ static const struct {
         {0xb3bad0u, 0xceu, "87a23ed23ef4be0fdf493a983342282860054eb3eb14f2388e134abc88762261"},
         {0x121c1f0u, 0x6au, "5d20ad384ae9ce74bb15625b923fd33638ad20d3f9e553c5d9cb7d264b20ed6f"},
         {RID_ALLOCATE, 0x161u, "3c6bc6a1e9200a38f67b8fb5b258ed984750257f9f8cd54996491b7e04defea1"}};
-#define RID_LOCAL_BODIES (sizeof(rid_local_bodies) / sizeof(*rid_local_bodies))
+_Static_assert(sizeof(rid_local_bodies) / sizeof(*rid_local_bodies) == RID_LOCAL_BODIES,
+               "RID_LOCAL_BODIES (types.h) counts rid_local_bodies");
 #endif

@@ -2,6 +2,7 @@
  * Module: determinism/creation/guidance_local.h. core/gate.c includes this file where they stood.
  * History: docs/native/history/guidance_local.md */
 
+#ifndef X4MP_RUST_GUIDANCE_LOCAL /* the C Lua methods; Rust: rust_lua.h */
 /* From the probe, right after gate.runtime_ids_local. */
 static int lua_guidance_local(lua_State *L) {
     p_lua_pushnumber(L, accept_ui() && glocal_arm());
@@ -19,3 +20,9 @@ static int lua_guidance_local_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/creation/guidance_local/rust_check.h"
+#endif
+#else
+#include "determinism/creation/guidance_local/rust_lua.h"
+#endif

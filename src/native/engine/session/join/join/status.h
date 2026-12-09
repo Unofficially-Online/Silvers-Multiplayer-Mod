@@ -83,7 +83,7 @@ static int join_status(char *out, size_t cap) {
             (unsigned long long)join_rx.md_diff[0], (unsigned long long)join_rx.md_diff[1],
             (unsigned long long)join_rx.md_diff[2], (unsigned long long)join_rx.md_diff[3], join_rx.nrows,
             (unsigned long long)join_rx.clock_fixed, join_rx.clock_delta,
-            (unsigned long long)join_rx.rid_skipped, (unsigned long long)join_rx.t.gate.tick,
+            (unsigned long long)join_rx.ids_skipped, (unsigned long long)join_rx.t.gate.tick,
             join_rx.loaded ? rx_save : "-", join_rx.why, join_rx.detail[0] ? join_rx.detail : "-",
             (long long)join_failures,
             join_pins_state > 0   ? "ok"

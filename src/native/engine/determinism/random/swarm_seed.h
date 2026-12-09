@@ -4,6 +4,7 @@
  * On in every session (Windows gate): native_gate_swarm_seed = true (needs native_gate_pilot_stock_slots).
  * Limits: two swarms in the air at once now weave alike. History: docs/native/history/swarm_seed.md */
 
+#ifndef X4MP_RUST_SWARM_SEED /* the C module; Rust: src/native/rust/engine */
 /* Entry points.
  *   swseed_arm()                   Lua gate.swarm_seed(1), UI thread, at start
  *   swseed_restore()               players/input/pilot_native.h's restore, at the stop
@@ -14,12 +15,7 @@
 
 /* ---- The site ---- */
 
-#define SWSEED_FN 0xe9d680u
-#define SWSEED_FN_SIZE 0x14du
-#define SWSEED_FN_SHA "7fbc82c9fbe274e20f47491cc4e1492f7629aed7fe546f51ee10f20f14f7679e"
-#define SWSEED_SITE 0xe9d689u       /* 4c 0f af c9  imul r9, rcx */
-#define SWSEED_ORIGINAL 0x4cu
-#define SWSEED_PATCHED 0x4du        /* 4d 0f af c9  imul r9, r9 */
+#include "determinism/random/swarm_seed/types.h"
 static int swseed_installed;
 static const char *swseed_why = "-";
 
@@ -43,18 +39,7 @@ static int swseed_pin(void) {
     *site = SWSEED_ORIGINAL;
     return hash_ok(copy, sizeof(copy), SWSEED_FN_SHA);
 }
-/* One interlocked byte write. */
-static int swseed_swap(unsigned char expected, unsigned char value) {
-    DWORD old, ignored;
-    if (!VirtualProtect(X4P(SWSEED_SITE), 1, PAGE_EXECUTE_READWRITE, &old)) {
-        return 0;
-    }
-    const unsigned char actual = (unsigned char)_InterlockedCompareExchange8(
-            (volatile char *)(X4P(SWSEED_SITE)), (char)value, (char)expected);
-    VirtualProtect(X4P(SWSEED_SITE), 1, old, &ignored);
-    FlushInstructionCache(GetCurrentProcess(), X4P(SWSEED_SITE), 1);
-    return actual == expected;
-}
+#include "determinism/random/swarm_seed/c_kept.h"
 /* gate.swarm_seed(1). 1: the site holds our prefix (now or already). */
 static int swseed_arm(void) {
     if (swseed_installed) {
@@ -95,3 +80,6 @@ static int swseed_status(char *out, size_t capacity) {
     status_hex_digits(&row, "site", image ? swseed_site() : 0u, 2);
     return status_length(&row);
 }
+#else
+#include "determinism/random/swarm_seed/rust.h"
+#endif

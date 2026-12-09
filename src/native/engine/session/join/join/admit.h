@@ -294,7 +294,7 @@ static int join_admit_rid(void) {
     } else if (ids) { /* the saved objects hold their slots below the session's next one */
         ok = join_ids_skip(map, want, &why);
         if (ok) {
-            join_rx.rid_skipped = (uint64_t)join_ids_skipped;
+            join_rx.ids_skipped = (uint64_t)join_ids_skipped;
             rid_next_id = rid_next(map);
         }
     } else if (!c.head || c.head > want) {
@@ -317,7 +317,7 @@ static int join_admit_rid(void) {
             *first &= 0xffffffff00000000ULL;
             *(volatile uint32_t *)(map + RID_F_HEAD) = want;
             *(volatile uint32_t *)(map + RID_F_FREE) = c.free - (want - c.head);
-            join_rx.rid_skipped = want - c.head;
+            join_rx.ids_skipped = want - c.head;
             rid_next_id = rid_next(map);
         }
     }
