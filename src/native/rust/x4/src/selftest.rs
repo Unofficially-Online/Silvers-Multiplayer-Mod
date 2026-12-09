@@ -299,6 +299,9 @@ mod threads;
 /// Batch R2 part 2's calls (return-address entries, vtable entries, wide C calls, exports, near_in).
 mod calls;
 
+/// Batch R3's Windows calls (wait_any, heap, reserve/commit, UTF-16, files, SHA-256, status text).
+mod os;
+
 mod b3i {
     use crate::facts::Function;
     use crate::module::Needs;

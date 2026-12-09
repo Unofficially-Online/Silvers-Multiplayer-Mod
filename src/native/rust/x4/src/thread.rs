@@ -53,6 +53,44 @@ unsafe extern "system" {
     -> *mut c_void;
     fn ReleaseSemaphore(handle: *mut c_void, count: i32, previous: *mut i32) -> i32;
     fn Sleep(milliseconds: u32);
+    fn OpenThread(access: u32, inherit: i32, id: u32) -> *mut c_void;
+    fn GetThreadTimes(
+        thread: *mut c_void,
+        created: *mut u64,
+        exited: *mut u64,
+        kernel: *mut u64,
+        user: *mut u64,
+    ) -> i32;
+    fn WaitForMultipleObjects(count: u32, handles: *const Handle, all: i32, milliseconds: u32) -> u32;
+}
+
+/// OpenThread's right to suspend and resume (THREAD_SUSPEND_RESUME).
+pub const OPEN_SUSPEND_RESUME: u32 = 0x0002;
+/// OpenThread's right to read the registers (THREAD_GET_CONTEXT).
+pub const OPEN_GET_CONTEXT: u32 = 0x0008;
+/// OpenThread's right to query (THREAD_QUERY_INFORMATION).
+pub const OPEN_QUERY: u32 = 0x0040;
+/// OpenThread's right to the limited queries (THREAD_QUERY_LIMITED_INFORMATION).
+pub const OPEN_QUERY_LIMITED: u32 = 0x0800;
+
+/// C's `OpenThread(access, FALSE, id)`: the thread's handle, None when it failed. Close it with `close`.
+pub fn open(id: u32, access: u32) -> Option<Handle> {
+    // SAFETY: a plain Windows call with value arguments.
+    handle_of(unsafe { OpenThread(access, 0, id) })
+}
+
+/// A wait's answer when it failed (WAIT_FAILED).
+pub const WAIT_FAILED: u32 = u32::MAX;
+
+/// C's `WaitForMultipleObjects(n, handles, FALSE, milliseconds)`: WAIT_SIGNALLED + i for the first signalled
+/// handle i, WAIT_TIMED_OUT, or Windows' other answers (WAIT_FAILED for an empty list or more than 64 handles,
+/// as Windows refuses them).
+pub fn wait_any(handles: &[Handle], milliseconds: u32) -> u32 {
+    let Ok(count) = u32::try_from(handles.len()) else {
+        return WAIT_FAILED;
+    };
+    // SAFETY: Handle is a transparent HANDLE; Windows reads `count` of them and checks the count itself.
+    unsafe { WaitForMultipleObjects(count, handles.as_ptr(), 0, milliseconds) }
 }
 
 /// A Windows handle (a thread, an event, a semaphore) as C holds its HANDLE; `Option<Handle>` is C's HANDLE with
@@ -141,6 +179,14 @@ impl Handle {
     pub fn set_priority(self, priority: i32) -> bool {
         // SAFETY: as wait.
         unsafe { SetThreadPriority(self.raw(), priority) != 0 }
+    }
+
+    /// C's `GetThreadTimes(handle, ..)`: the thread's (kernel, user) time in 100 ns, None when it failed.
+    pub fn times(self) -> Option<(u64, u64)> {
+        let (mut created, mut exited, mut kernel, mut user) = (0u64, 0u64, 0u64, 0u64);
+        // SAFETY: as wait; four FILETIMEs (read as counts of 100 ns) on the stack.
+        let ok = unsafe { GetThreadTimes(self.raw(), &mut created, &mut exited, &mut kernel, &mut user) };
+        (ok != 0).then_some((kernel, user))
     }
 
     /// C's `SetEvent(handle)`: true when Windows set it.

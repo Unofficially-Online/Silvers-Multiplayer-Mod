@@ -6,7 +6,7 @@
  * base  X4.exe size 55412768 sha256 19750a6563889a970f434b5566eb396c6b2dc29ff814bd3e336f838176ad6891
  * build X4.exe size 55413280 sha256 747d79777ff60cea1b426be565d139acb1483a6e8ae0f2b1b28d9f3b47bda5cd
  * What it took from the sources (tests/test_x4_build_table_sources.py fails when they change: run --write):
- * sources 0x1bc1000-0x2f3b280,0x2f3c000-0x6d26140,0x6e19000-0x6e2c310 sha256 1d70302d5bb689797cf4da3eaaa00c8f15a62d187d34a30580bc06f7c43c7629
+ * sources 0x1bc1000-0x2f3b280,0x2f3c000-0x6d26140,0x6e19000-0x6e2c310 sha256 3515cff40b2705155b4c9a90c1c412e15d5ae2dcde5c1c7f1a3999c1a24ebfe2
  * placed in the base sha256 e0b6ab917a3c03b283e4e0b7790797a4ee3541e893e1750d054e6ee838e7573d */
 #pragma once
 #define X4B1_ROWS 8962u
@@ -8398,13 +8398,13 @@ static const x4_bytes x4b1_bytes[X4B1_BYTES]={
     {0x50ee67u,5u,"\xe8\x24\xee\xfc\x00","\xe8\x74\xee\xfc\x00"},   /* diagnostics/traces/creation_trace_contract.h:112 */
     {0x50f2edu,5u,"\xe8\x9e\xe9\xfc\x00","\xe8\xee\xe9\xfc\x00"},   /* diagnostics/traces/creation_trace_contract.h:113 */
     {0x54efb5u,7u,"\x48\x8b\x05\x3c\xa9\x7c\x03","\x48\x8b\x05\x1c\xa8\x7c\x03"},   /* players/input/pilot_stock_view.h:56 */
-    {0x563bb0u,5u,"\x48\x8b\x05\xc9\x3a","\x48\x8b\x05\xa9\x39"},   /* presentation/ui/speech_local/subtitles.h:14 */
+    {0x563bb0u,5u,"\x48\x8b\x05\xc9\x3a","\x48\x8b\x05\xa9\x39"},   /* presentation/ui/speech_local/types.h:44 */
     {0x6bd8f8u,5u,"\xe8\x93\x03\xe2\x00","\xe8\xe3\x03\xe2\x00"},   /* diagnostics/traces/creation_trace_contract.h:115 */
     {0x706cc0u,57u,"\x48\x3b\xd1\x75\x33\x53\x48\x83\xec\x20\x48\x8b\xd9\xe8\xae\x00\x01\x00\x84\xc0\x74\x1d\x48\x8b\x05\x53\x75\x1e\x03\x83\xb8\xa0\x01\x00\x00\x01\x75\x0d\x45\x33\xc0\xb2\x01\x48\x8b\xcb\xe8\x2d\x01\x01\x00\x48\x83\xc4\x20\x5b\xc3","\x48\x3b\xd1\x75\x33\x53\x48\x83\xec\x20\x48\x8b\xd9\xe8\xae\x00\x01\x00\x84\xc0\x74\x1d\x48\x8b\x05\x33\x74\x1e\x03\x83\xb8\xa0\x01\x00\x00\x01\x75\x0d\x45\x33\xc0\xb2\x01\x48\x8b\xcb\xe8\x2d\x01\x01\x00\x48\x83\xc4\x20\x5b\xc3"},   /* players/on_foot/pilot_foot_slots/pins.h:43 */
     {0x78854au,7u,"\x48\x8b\x05\xa7\x13\x59\x03","\x48\x8b\x05\x87\x12\x59\x03"},   /* determinism/attention/region_camera/sites.h:194 */
     {0x81f7dcu,5u,"\xf3\x0f\x10\x05\xf0","\xf3\x0f\x10\x05\x50"},   /* determinism/float/fp_redirect_win.h:166 */
     {0x8491dcu,5u,"\xf3\x0f\x10\x05\xf0","\xf3\x0f\x10\x05\x50"},   /* determinism/float/fp_redirect_win.h:166 */
-    {0x8cd710u,5u,"\x48\x8b\x05\xc9\x3a","\x48\x8b\x05\xa9\x39"},   /* presentation/ui/speech_local/subtitles.h:14 */
+    {0x8cd710u,5u,"\x48\x8b\x05\xc9\x3a","\x48\x8b\x05\xa9\x39"},   /* presentation/ui/speech_local/types.h:44 */
     {0xd0042eu,5u,"\xe8\xed\x30\x3b\xff","\xe8\xcd\x2f\x3b\xff"},   /* determinism/float/fp_redirect_win.h:230 */
     {0xd4fc60u,16u,"\xc8\xe8\x6a\xc8\x36\xff\xf3\x0f\x10\x45\x40\xbf\x10\x00\x00\x00","\xc8\xe8\x4a\xc7\x36\xff\xf3\x0f\x10\x45\x40\xbf\x10\x00\x00\x00"},   /* determinism/physics/hit_native.h:65 */
     {0xd7241fu,12u,"\xff\x05\x03\xd9\xd6\x05\xff\x05\x01\xd9\xd6\x05","\xff\x05\xe3\xd7\xd6\x05\xff\x05\xe1\xd7\xd6\x05"},   /* determinism/attention/tests/test_region_camera.h:5373 */

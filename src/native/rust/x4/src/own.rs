@@ -158,3 +158,74 @@ impl<T: CellStruct, const N: usize> OwnCells<T, N> {
 
 // SAFETY: OwnCells is a transparent non-null pointer, so Option<OwnCells> is C's nullable `T *`.
 unsafe impl<T: CellStruct, const N: usize> crate::c::SameLayout<*mut T> for Option<OwnCells<T, N>> {}
+
+/// A table of our own records whose length is known only at run time (C's `VirtualAlloc(NULL, count * sizeof(T),
+/// MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE)` of world_hash's items, step_watch's system buffer): zeroed, NULL
+/// until allocated. A State field `Cell<Option<RunTable<T>>>` is C's `T *`. The room is the allocation's own (its
+/// committed pages, asked of Windows), so no length the module keeps can reach past it; the module keeps its
+/// count as C does.
+#[repr(transparent)]
+pub struct RunTable<T: Plain>(NonNull<T>);
+
+impl<T: Plain> Clone for RunTable<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<T: Plain> Copy for RunTable<T> {}
+
+// SAFETY: as OwnTable.
+unsafe impl<T: Plain> Sync for RunTable<T> {}
+// SAFETY: as above.
+unsafe impl<T: Plain> Send for RunTable<T> {}
+
+impl<T: Plain> RunTable<T> {
+    /// C's `VirtualAlloc(NULL, count * sizeof(T), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE)`: zeroed; None when
+    /// Windows refuses or the size overflows (C's NULL).
+    pub fn allocate(count: usize) -> Option<Self> {
+        let bytes = count.checked_mul(size_of::<T>())?;
+        os::alloc(bytes).and_then(|a| NonNull::new(a.value() as *mut T)).map(Self)
+    }
+
+    /// How many records the allocation holds (its committed pages / sizeof(T); at least the count allocated).
+    pub fn room(self) -> usize {
+        os::committed_bytes(crate::Address::new(self.0.as_ptr() as usize)) / size_of::<T>().max(1)
+    }
+
+    /// Record `i` (an index past the room ends the process, where C would read past the table).
+    pub fn at(self, i: usize) -> T {
+        self.with(|all| all[i])
+    }
+
+    /// Store record `i`.
+    pub fn set_at(self, i: usize, value: T) {
+        self.with_mut(|all| all[i] = value)
+    }
+
+    /// The whole room as a slice for `body` (one user at a time by the module's thread rule; never nested).
+    pub fn with<R>(self, body: impl FnOnce(&[T]) -> R) -> R {
+        let room = self.room();
+        // SAFETY: our own live allocation of `room` records, zeroed or written as plain data.
+        body(unsafe { core::slice::from_raw_parts(self.0.as_ptr(), room) })
+    }
+
+    /// The whole room as a mutable slice for `body` (as with).
+    pub fn with_mut<R>(self, body: impl FnOnce(&mut [T]) -> R) -> R {
+        let room = self.room();
+        // SAFETY: as with; the module's thread rule makes this the only reference for the call.
+        body(unsafe { core::slice::from_raw_parts_mut(self.0.as_ptr(), room) })
+    }
+
+    /// The address C sees (`T *`).
+    pub fn as_ptr(self) -> *mut T {
+        self.0.as_ptr()
+    }
+
+    /// C's `VirtualFree(table, 0, MEM_RELEASE)`: the table is gone (the caller drops every copy of the handle).
+    pub fn release(self) -> bool {
+        os::release(self.0.as_ptr().cast())
+    }
+}
+
+// SAFETY: RunTable is a transparent non-null pointer, so Option<RunTable> is C's nullable `T *`.
+unsafe impl<T: Plain> crate::c::SameLayout<*mut T> for Option<RunTable<T>> {}

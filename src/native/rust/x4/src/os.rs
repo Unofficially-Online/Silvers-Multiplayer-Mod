@@ -190,3 +190,417 @@ pub fn map_virtual_key(code: u32, map: u32) -> u32 {
     // SAFETY: value arguments.
     unsafe { MapVirtualKeyW(code, map) }
 }
+
+const PAGE_NOACCESS: u32 = 0x01;
+const PF_COMPARE_EXCHANGE128: u32 = 14;
+const CP_UTF8: u32 = 65001;
+const MB_ERR_INVALID_CHARS: u32 = 0x08;
+const GENERIC_WRITE: u32 = 0x4000_0000;
+const FILE_SHARE_READ: u32 = 0x01;
+const FILE_SHARE_DELETE: u32 = 0x04;
+const CREATE_ALWAYS: u32 = 2;
+const FILE_ATTRIBUTE_NORMAL: u32 = 0x80;
+
+unsafe extern "system" {
+    fn IsProcessorFeaturePresent(feature: u32) -> i32;
+    fn GetProcessHeap() -> *mut c_void;
+    fn HeapAlloc(heap: *mut c_void, flags: u32, bytes: usize) -> *mut c_void;
+    fn HeapFree(heap: *mut c_void, flags: u32, memory: *mut c_void) -> i32;
+    fn MultiByteToWideChar(
+        page: u32,
+        flags: u32,
+        text: *const u8,
+        length: i32,
+        wide: *mut u16,
+        capacity: i32,
+    ) -> i32;
+    fn CreateFileW(
+        path: *const u16,
+        access: u32,
+        share: u32,
+        security: *mut c_void,
+        disposition: u32,
+        attributes: u32,
+        template: *mut c_void,
+    ) -> *mut c_void;
+    fn WriteFile(
+        file: *mut c_void,
+        data: *const u8,
+        length: u32,
+        done: *mut u32,
+        overlapped: *mut c_void,
+    ) -> i32;
+    fn CloseHandle(handle: *mut c_void) -> i32;
+}
+
+/// The CPU has a 16-byte compare-exchange (C's `IsProcessorFeaturePresent(PF_COMPARE_EXCHANGE128)`).
+pub fn cpu_has_cmpxchg16b() -> bool {
+    // SAFETY: a value argument.
+    unsafe { IsProcessorFeaturePresent(PF_COMPARE_EXCHANGE128) != 0 }
+}
+
+/// C's `HeapAlloc(GetProcessHeap(), 0, bytes)`: a block of the process heap (contents undefined), None when it
+/// failed. Give it back with `heap_free`.
+pub fn heap_alloc(bytes: usize) -> Option<crate::Address> {
+    // SAFETY: the process heap and a size; HeapAlloc answers NULL on failure.
+    let block = unsafe { HeapAlloc(GetProcessHeap(), 0, bytes) };
+    (!block.is_null()).then(|| crate::Address::new(block as usize))
+}
+
+/// C's `HeapFree(GetProcessHeap(), 0, block)`: true when the heap took it back. The block must come from
+/// `heap_alloc` (or C's HeapAlloc on the process heap) and must not be used afterwards.
+pub fn heap_free(block: crate::Address) -> bool {
+    // SAFETY: the caller's block of the process heap (HeapFree checks and fails on a foreign pointer in debug heaps).
+    unsafe { HeapFree(GetProcessHeap(), 0, block.value() as *mut c_void) != 0 }
+}
+
+/// C's `VirtualAlloc(NULL, bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE)`: zeroed read-write pages (a table
+/// whose length is known only at run time, C-visible as `T *`), None when it failed. Give them back with `release`.
+pub fn alloc(bytes: usize) -> Option<crate::Address> {
+    // SAFETY: a fresh allocation; VirtualAlloc answers NULL on failure.
+    let pages =
+        unsafe { VirtualAlloc(core::ptr::null_mut(), bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE) };
+    (!pages.is_null()).then(|| crate::Address::new(pages as usize))
+}
+
+/// C's `VirtualAlloc(at, bytes, MEM_RESERVE, PAGE_NOACCESS)`: an address range reserved at `at` (Windows rounds
+/// it down to 64 KiB; NULL = anywhere), None when it failed. Commit parts of it with `commit`.
+pub fn reserve(at: crate::Address, bytes: usize) -> Option<crate::Address> {
+    // SAFETY: a reservation only; no memory becomes reachable.
+    let region = unsafe { VirtualAlloc(at.value() as *mut c_void, bytes, MEM_RESERVE, PAGE_NOACCESS) };
+    (!region.is_null()).then(|| crate::Address::new(region as usize))
+}
+
+/// C's `VirtualAlloc(at, bytes, MEM_COMMIT, PAGE_READWRITE)` inside a range `reserve` gave: true when the pages
+/// are committed (read-write; fresh pages are zero, pages committed before keep their bytes).
+pub fn commit(at: crate::Address, bytes: usize) -> bool {
+    // SAFETY: a commit inside the caller's reservation; Windows refuses one outside it.
+    unsafe { !VirtualAlloc(at.value() as *mut c_void, bytes, MEM_COMMIT, PAGE_READWRITE).is_null() }
+}
+
+/// C's `MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, wide, capacity)` for `text` WITHOUT its 0:
+/// the UTF-16 units written into `wide` including the terminating 0, None when the text is not UTF-8, holds a 0
+/// byte or does not fit with its 0 (C's answer 0).
+pub fn utf8_to_utf16(text: &[u8], wide: &mut [u16]) -> Option<usize> {
+    if text.contains(&0) || wide.is_empty() {
+        return None;
+    }
+    if text.is_empty() {
+        wide[0] = 0;
+        return Some(1);
+    }
+    let length = i32::try_from(text.len()).ok()?;
+    // room for one unit is too little for any text with its 0 (and a capacity of 0 would ask Windows the size)
+    let capacity = i32::try_from(wide.len() - 1).unwrap_or(i32::MAX);
+    if capacity == 0 {
+        return None;
+    }
+    // SAFETY: `length` bytes of text and room for `capacity` units, both live for the call.
+    let n = unsafe {
+        MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.as_ptr(), length, wide.as_mut_ptr(), capacity)
+    };
+    let n = usize::try_from(n).ok().filter(|&n| n > 0 && n < wide.len())?;
+    wide[n] = 0;
+    Some(n + 1)
+}
+
+/// A file opened for writing by `File::create`; closed when dropped (C's CloseHandle).
+pub struct File(*mut c_void);
+
+impl File {
+    /// C's `CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, CREATE_ALWAYS,
+    /// FILE_ATTRIBUTE_NORMAL, NULL)`: the file made new or emptied; None when it failed or `path` (UTF-16) has no
+    /// terminating 0.
+    pub fn create(path: &[u16]) -> Option<File> {
+        if !path.contains(&0) {
+            return None;
+        }
+        // SAFETY: a NUL-terminated wide path that lives for the call.
+        let file = unsafe {
+            CreateFileW(
+                path.as_ptr(),
+                GENERIC_WRITE,
+                FILE_SHARE_READ | FILE_SHARE_DELETE,
+                core::ptr::null_mut(),
+                CREATE_ALWAYS,
+                FILE_ATTRIBUTE_NORMAL,
+                core::ptr::null_mut(),
+            )
+        };
+        // INVALID_HANDLE_VALUE is -1
+        (file as isize != -1 && !file.is_null()).then_some(File(file))
+    }
+
+    /// C's `WriteFile(file, data, length, &done, NULL) && done == length`: every byte written (false for more than
+    /// 4 GiB - 1 at once, which C's DWORD cannot say).
+    pub fn write(&mut self, data: &[u8]) -> bool {
+        let Ok(length) = u32::try_from(data.len()) else {
+            return false;
+        };
+        let mut done = 0u32;
+        // SAFETY: an open handle and a live buffer of `length` bytes.
+        let ok = unsafe { WriteFile(self.0, data.as_ptr(), length, &mut done, core::ptr::null_mut()) };
+        ok != 0 && done == length
+    }
+}
+
+impl Drop for File {
+    /// CloseHandle
+    fn drop(&mut self) {
+        // SAFETY: the handle CreateFileW gave; closed once.
+        unsafe { CloseHandle(self.0) };
+    }
+}
+
+#[repr(C)]
+struct MemoryBasicInformation {
+    base: usize,
+    allocation_base: usize,
+    allocation_protect: u32,
+    partition: u16,
+    region: usize,
+    state: u32,
+    protect: u32,
+    kind: u32,
+}
+
+unsafe extern "system" {
+    fn VirtualQuery(address: *const c_void, info: *mut MemoryBasicInformation, length: usize) -> usize;
+}
+
+/// The committed bytes from `at` on (VirtualQuery's RegionSize when the region at `at` is committed; 0 otherwise).
+pub fn committed_bytes(at: crate::Address) -> usize {
+    let mut info = MemoryBasicInformation {
+        base: 0,
+        allocation_base: 0,
+        allocation_protect: 0,
+        partition: 0,
+        region: 0,
+        state: 0,
+        protect: 0,
+        kind: 0,
+    };
+    // SAFETY: a query of an address; Windows writes the record on the stack.
+    let n =
+        unsafe { VirtualQuery(at.value() as *const c_void, &mut info, size_of::<MemoryBasicInformation>()) };
+    if n == 0 || info.state != MEM_COMMIT {
+        return 0;
+    }
+    (info.base + info.region).saturating_sub(at.value())
+}
+
+/// The process's memory (PROCESS_MEMORY_COUNTERS: step_watch's figures).
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct ProcessMemory {
+    /// WorkingSetSize
+    pub working_set: u64,
+    /// PeakWorkingSetSize
+    pub peak_working_set: u64,
+    /// PagefileUsage (the commit charge)
+    pub pagefile: u64,
+    /// PageFaultCount
+    pub faults: u32,
+}
+
+/// The machine's memory (MEMORYSTATUSEX's ullAvailPhys and dwMemoryLoad).
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct MemoryStatus {
+    /// ullAvailPhys
+    pub available_physical: u64,
+    /// dwMemoryLoad (percent)
+    pub load: u32,
+}
+
+/// The process's I/O (IO_COUNTERS, its layout).
+#[repr(C)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct IoCounters {
+    /// ReadOperationCount
+    pub reads: u64,
+    /// WriteOperationCount
+    pub writes: u64,
+    /// OtherOperationCount
+    pub others: u64,
+    /// ReadTransferCount
+    pub read_bytes: u64,
+    /// WriteTransferCount
+    pub write_bytes: u64,
+    /// OtherTransferCount
+    pub other_bytes: u64,
+}
+
+/// A UTC time (SYSTEMTIME without the weekday).
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct UtcTime {
+    /// wYear
+    pub year: u16,
+    /// wMonth
+    pub month: u16,
+    /// wDay
+    pub day: u16,
+    /// wHour
+    pub hour: u16,
+    /// wMinute
+    pub minute: u16,
+    /// wSecond
+    pub second: u16,
+    /// wMilliseconds
+    pub milliseconds: u16,
+}
+
+unsafe extern "system" {
+    fn K32GetProcessMemoryInfo(process: *mut c_void, counters: *mut u8, size: u32) -> i32;
+    fn GlobalMemoryStatusEx(status: *mut u8) -> i32;
+    fn GetProcessIoCounters(process: *mut c_void, counters: *mut IoCounters) -> i32;
+    fn GetProcessTimes(
+        process: *mut c_void,
+        created: *mut u64,
+        exited: *mut u64,
+        kernel: *mut u64,
+        user: *mut u64,
+    ) -> i32;
+    fn GetSystemTimeAsFileTime(time: *mut u64);
+    fn FileTimeToSystemTime(time: *const u64, system: *mut [u16; 8]) -> i32;
+    fn K32EnumProcessModules(process: *mut c_void, modules: *mut usize, bytes: u32, needed: *mut u32) -> i32;
+    fn K32GetModuleBaseNameA(process: *mut c_void, module: usize, name: *mut u8, size: u32) -> u32;
+}
+
+/// A little-endian u64 of a Windows record.
+fn u64_at(bytes: &[u8], at: usize) -> u64 {
+    u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap_or([0; 8]))
+}
+
+/// A little-endian u32 of a Windows record.
+fn u32_at(bytes: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap_or([0; 4]))
+}
+
+/// C's `K32GetProcessMemoryInfo(GetCurrentProcess(), &m, sizeof(m))` with `m.cb = sizeof(m)`: None when it failed.
+pub fn process_memory() -> Option<ProcessMemory> {
+    let mut m = [0u8; 72]; // PROCESS_MEMORY_COUNTERS
+    m[..4].copy_from_slice(&72u32.to_le_bytes());
+    // SAFETY: a 72-byte record on the stack with its size set.
+    let ok = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), m.as_mut_ptr(), 72) };
+    (ok != 0).then(|| ProcessMemory {
+        faults: u32_at(&m, 4),
+        peak_working_set: u64_at(&m, 8),
+        working_set: u64_at(&m, 16),
+        pagefile: u64_at(&m, 56),
+    })
+}
+
+/// C's `GlobalMemoryStatusEx(&s)` with `s.dwLength = sizeof(s)`: None when it failed.
+pub fn memory_status() -> Option<MemoryStatus> {
+    let mut s = [0u8; 64]; // MEMORYSTATUSEX
+    s[..4].copy_from_slice(&64u32.to_le_bytes());
+    // SAFETY: a 64-byte record on the stack with its length set.
+    let ok = unsafe { GlobalMemoryStatusEx(s.as_mut_ptr()) };
+    (ok != 0).then(|| MemoryStatus { load: u32_at(&s, 4), available_physical: u64_at(&s, 16) })
+}
+
+/// C's `GetProcessIoCounters(GetCurrentProcess(), &io)`: None when it failed.
+pub fn io_counters() -> Option<IoCounters> {
+    let mut io = IoCounters::default();
+    // SAFETY: IoCounters is IO_COUNTERS' layout (six ULONGLONGs), on the stack.
+    let ok = unsafe { GetProcessIoCounters(GetCurrentProcess(), &mut io) };
+    (ok != 0).then_some(io)
+}
+
+/// C's `GetProcessTimes(GetCurrentProcess(), ..)`: (kernel, user) in 100 ns, None when it failed.
+pub fn process_times() -> Option<(u64, u64)> {
+    let (mut created, mut exited, mut kernel, mut user) = (0u64, 0u64, 0u64, 0u64);
+    // SAFETY: four FILETIMEs (8 bytes each, read as counts of 100 ns) on the stack.
+    let ok =
+        unsafe { GetProcessTimes(GetCurrentProcess(), &mut created, &mut exited, &mut kernel, &mut user) };
+    (ok != 0).then_some((kernel, user))
+}
+
+/// C's `GetSystemTimeAsFileTime(&f); FileTimeToSystemTime(&f, &s)`: now in UTC, None when the conversion failed.
+pub fn utc_now() -> Option<UtcTime> {
+    let mut file_time = 0u64;
+    let mut s = [0u16; 8];
+    // SAFETY: a FILETIME and a SYSTEMTIME on the stack.
+    let ok = unsafe {
+        GetSystemTimeAsFileTime(&mut file_time);
+        FileTimeToSystemTime(&file_time, &mut s)
+    };
+    (ok != 0).then_some(UtcTime {
+        year: s[0],
+        month: s[1],
+        day: s[3],
+        hour: s[4],
+        minute: s[5],
+        second: s[6],
+        milliseconds: s[7],
+    })
+}
+
+/// C's `K32EnumProcessModules(GetCurrentProcess(), handles, sizeof(handles), &bytes)`: the modules' bases in
+/// `out` (as many as fit) and how many the process has; None when it failed.
+pub fn process_modules(out: &mut [crate::Address]) -> Option<usize> {
+    let bytes = u32::try_from(out.len() * size_of::<usize>()).unwrap_or(!7);
+    let mut needed = 0u32;
+    // SAFETY: Address is a transparent usize (an HMODULE); Windows writes at most `bytes`.
+    let ok =
+        unsafe { K32EnumProcessModules(GetCurrentProcess(), out.as_mut_ptr().cast(), bytes, &mut needed) };
+    (ok != 0).then_some(needed as usize / size_of::<usize>())
+}
+
+/// C's `K32GetModuleBaseNameA(GetCurrentProcess(), module, name, sizeof(name))`: the name's length in `out`
+/// (0-terminated, cut to fit), 0 when it failed.
+pub fn module_base_name(module: crate::Address, out: &mut [u8]) -> usize {
+    let size = u32::try_from(out.len()).unwrap_or(u32::MAX);
+    // SAFETY: a buffer of `size` bytes; Windows writes within it.
+    unsafe { K32GetModuleBaseNameA(GetCurrentProcess(), module.value(), out.as_mut_ptr(), size) as usize }
+}
+
+/// C's call of NtQuerySystemInformation (resolved by `export` from ntdll.dll) as step_watch makes it:
+/// `function(class, buffer, sizeof buffer, &need)`: (the NTSTATUS, the bytes it wanted). (-1, 0) when `function`
+/// is not a function.
+pub fn nt_query_system(function: crate::Address, class: u32, buffer: &mut [u8]) -> (i32, u32) {
+    type Query = extern "C" fn(u32, *mut u8, u32, *mut u32) -> i32;
+    let Some(query) = function.as_c_fn::<Query>() else {
+        return (-1, 0);
+    };
+    let mut need = 0u32;
+    let length = u32::try_from(buffer.len()).unwrap_or(u32::MAX);
+    (query(class, buffer.as_mut_ptr(), length, &mut need), need)
+}
+
+/// C's call of NtQueryInformationThread (resolved by `export`): `function(thread, class, buffer, sizeof buffer,
+/// &got)`: (the NTSTATUS, the bytes written). (-1, 0) when `function` is not a function.
+pub fn nt_query_thread(
+    function: crate::Address,
+    thread: crate::thread::Handle,
+    class: u32,
+    buffer: &mut [u8],
+) -> (i32, u32) {
+    type Query = extern "C" fn(*mut c_void, u32, *mut u8, u32, *mut u32) -> i32;
+    let Some(query) = function.as_c_fn::<Query>() else {
+        return (-1, 0);
+    };
+    let mut got = 0u32;
+    let length = u32::try_from(buffer.len()).unwrap_or(u32::MAX);
+    (query(thread.raw(), class, buffer.as_mut_ptr(), length, &mut got), got)
+}
+
+/// The UNICODE_STRING at the start of `buffer` (an NT query's answer: Length at 0, Buffer at 8) when its text lies
+/// inside `buffer` (step_watch's thread name check): its UTF-16 units copied into `out` (as many as fit); None
+/// otherwise.
+pub fn unicode_string_in(buffer: &[u8], out: &mut [u16]) -> Option<usize> {
+    if buffer.len() < 16 {
+        return None;
+    }
+    let bytes = u16::from_le_bytes([buffer[0], buffer[1]]) as usize;
+    let text = u64_at(buffer, 8) as usize;
+    let start = buffer.as_ptr() as usize;
+    if text == 0 || text < start || text + bytes > start + buffer.len() {
+        return None;
+    }
+    let at = text - start;
+    let n = (bytes / 2).min(out.len());
+    for (i, unit) in out.iter_mut().take(n).enumerate() {
+        *unit = u16::from_le_bytes([buffer[at + 2 * i], buffer[at + 2 * i + 1]]);
+    }
+    Some(n)
+}

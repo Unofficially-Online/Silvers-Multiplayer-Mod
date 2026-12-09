@@ -1352,6 +1352,8 @@ static void test_rs_hot(void) {
            (double)(t3.QuadPart - t2.QuadPart) * ns);
 }
 
+#include "x4/tests/test_x4_rust_os.h"
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     test_rs_guard();
@@ -1372,6 +1374,7 @@ int main(void) {
     test_rs_b3i();
     test_rs_hot();
     test_rs_threads();
+    test_rs_os();
     test_rs_bench();
     return 0;
 }

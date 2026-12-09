@@ -46,6 +46,18 @@ class EntryTests(unittest.TestCase):
         self.assertEqual(api.layouts[1][:3], ('acen_sector', 'struct acen_sector', 'SectorCount'))
         self.assertEqual(api.layouts[1][3], [('runtime', 'runtime')])
 
+    def test_an_opaque_record_is_named_not_mirrored(self):
+        api = self.api()
+        rust_shell.parse_entry(api, 'opaque', 'type pslot_slot = PslotSlot', 'c_api.rs')
+        rust_shell.parse_entry(api, 'opaque', 'struct vpl_block = Block', 'c_api.rs')
+        self.assertEqual(api.opaques, [('pslot_slot', 'PslotSlot'), ('struct vpl_block', 'Block')])
+        self.assertEqual(api.layouts, [])
+        structs = {rust_type: c_name for c_name, rust_type in api.opaques}
+        self.assertEqual(rust_shell.declare('*const PslotSlot', 'slot', structs), 'const pslot_slot *slot')
+        self.assertEqual(rust_shell.declare('*mut Block', 'b', structs), 'struct vpl_block *b')
+        with self.assertRaises(SystemExit):
+            rust_shell.parse_entry(api, 'opaque', 'type pslot_slot', 'c_api.rs')
+
 
 class DeclareTests(unittest.TestCase):
     structs = {'Staged': 'hit_staged', 'SectorCount': 'struct acen_sector'}

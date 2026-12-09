@@ -62,6 +62,12 @@ impl Context {
         self.get32(MXCSR)
     }
 
+    /// A stack walk from these registers (step_watch's `CONTEXT` handed to its unwind loop; the thread's own
+    /// stack, read while it may run again: the walk's reads are guarded).
+    pub fn frames(&self) -> crate::guard::FrameWalk {
+        crate::guard::FrameWalk::from_context(&self.bytes)
+    }
+
     /// C's `c.MxCsr = value; c.FltSave.MxCsr = c.MxCsr;` before SetThreadContext.
     pub fn set_mxcsr(&mut self, value: u32) {
         self.bytes[MXCSR..MXCSR + 4].copy_from_slice(&value.to_le_bytes());

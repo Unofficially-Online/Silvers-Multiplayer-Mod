@@ -161,6 +161,7 @@ class Api:
         self.own_threads = []  # c_vars marked #[thread_own]: thread-locals the shell defines while the module is Rust
         self.constants = []  # C name
         self.layouts = []    # (C struct tag, Rust type, [(C field, Rust field)])
+        self.opaques = []    # (C type, Rust type): a neighbour's record passed by pointer only (no layout mirror)
 
 
 def name_in_c(name):
@@ -195,7 +196,7 @@ def parse_api(module):
         raise SystemExit(f'{source}: module "{head.group(1)}" is not "{module}" (modules.txt)')
     api.prefix = head.group(2)
     rest = body[head.end():]
-    for match in re.finditer(r'\b(state|hubs|functions|lua|imports|c_vars|constants|layouts|c_includes)\s*\{', rest):
+    for match in re.finditer(r'\b(state|hubs|functions|lua|imports|c_vars|constants|layouts|c_includes|opaque)\s*\{', rest):
         if split_top(rest[:match.start()], '{') and rest[:match.start()].count('{') != rest[:match.start()].count('}'):
             continue
         section = match.group(1)
@@ -272,6 +273,11 @@ def parse_entry(api, section, entry, source):
             fields.append((name_in_c(c_field), (rust_field or c_field).strip()))
         c_name = f'struct {m.group(2)}' if m.group(1) == 'struct' else m.group(2)
         api.layouts.append((m.group(2), c_name, m.group(3), fields))
+    elif section == 'opaque':   # `type pslot_slot = PslotSlot`: C's record by pointer only, checked by name
+        m = re.fullmatch(r'(struct|type)\s+(\w+)\s*=\s*(\w+)', entry)
+        if not m:
+            fail()
+        api.opaques.append((f'struct {m.group(2)}' if m.group(1) == 'struct' else m.group(2), m.group(3)))
 
 
 # ---- Rust types as C declarations ----
@@ -647,6 +653,7 @@ def all_apis():
     for module, _ in read_modules():
         api = parse_api(module)
         api.structs = {rust_type.split('::')[-1].strip(): c_name for _, c_name, rust_type, _ in api.layouts}
+        api.structs.update({rust_type: c_name for c_name, rust_type in api.opaques})
         apis.append(api)
     found = [problem for api in apis for problem in problems(api)]
     if found:

@@ -159,19 +159,38 @@ impl Lua {
             self.push_nil();
             return;
         }
+        let n = Self::status_done(name, out, build);
+        if n != 0 {
+            self.push_text(&out[..n as usize]);
+        } else {
+            self.push_nil();
+        }
+    }
+
+    /// As push_status_row, but the C status methods that push text always: `lua_pushlstring(L, out, n > 0 ? n :
+    /// 0)` (an empty string where push_status_row pushes nil).
+    pub fn push_status_text(
+        &mut self,
+        name: &CStr,
+        out: &mut [u8],
+        build: impl FnOnce(&mut Row<'_>) -> c_int,
+    ) {
+        if out.is_empty() {
+            self.push_text(&[]);
+            return;
+        }
+        let n = Self::status_done(name, out, build).max(0) as usize;
+        self.push_text(&out[..n.min(out.len())]);
+    }
+
+    /// `out[0] = 0`, the row built, then srow_done's answer (the row's length or 0).
+    fn status_done(name: &CStr, out: &mut [u8], build: impl FnOnce(&mut Row<'_>) -> c_int) -> c_int {
         out[0] = 0;
         let answer = {
             let mut row = Row::begin(out);
             build(&mut row)
         };
         // SAFETY: the C function reads the name and reads/writes `out` within its capacity.
-        let n = unsafe {
-            bridge::x4c_srow_done(name.as_ptr(), out.as_mut_ptr().cast::<c_char>(), out.len(), answer)
-        };
-        if n != 0 {
-            self.push_text(&out[..n as usize]);
-        } else {
-            self.push_nil();
-        }
+        unsafe { bridge::x4c_srow_done(name.as_ptr(), out.as_mut_ptr().cast::<c_char>(), out.len(), answer) }
     }
 }

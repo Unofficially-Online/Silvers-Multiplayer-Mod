@@ -324,6 +324,11 @@ impl FrameWalk {
         self.get(context_register(register))
     }
 
+    /// A walk from a CONTEXT another thread's registers filled (thread::Context::frames).
+    pub(crate) fn from_context(context: &[u8; CONTEXT_SIZE]) -> FrameWalk {
+        FrameWalk { context: *context }
+    }
+
     /// Go on from another place (C's `c.Rip = resume` before walking on).
     #[inline]
     pub fn set_rip(&mut self, rip: u64) {
@@ -333,10 +338,17 @@ impl FrameWalk {
     /// One frame up, by the unwind table at Rip; false (the walk unchanged) when Rip has none (C's `break` of the
     /// table-only walks).
     pub fn step_by_table(&mut self) -> bool {
+        self.step_by_table_at(self.rip())
+    }
+
+    /// As step_by_table, but the unwind table looked up at `lookup` (a return address's call: C's
+    /// `RtlLookupFunctionEntry(pc - 1, ..)` for every frame above the first) while the unwind runs at Rip.
+    pub fn step_by_table_at(&mut self, lookup: u64) -> bool {
         let mut module = 0u64;
         let rip = self.rip();
         // SAFETY: Windows' own lookup of a code address; null when there is no table.
-        let function = unsafe { crate::os::RtlLookupFunctionEntry(rip, &mut module, core::ptr::null_mut()) };
+        let function =
+            unsafe { crate::os::RtlLookupFunctionEntry(lookup, &mut module, core::ptr::null_mut()) };
         if function.is_null() {
             return false;
         }
@@ -360,7 +372,13 @@ impl FrameWalk {
     /// One frame up as pres_fault_describe and rid_frame_at walk: by the unwind table at Rip, else a leaf (the
     /// return address read at Rsp through the gate's guarded read, Rsp + 8); false when that read fails.
     pub fn step(&mut self) -> bool {
-        if self.step_by_table() {
+        self.step_at(self.rip())
+    }
+
+    /// As step, with the unwind table looked up at `lookup` (step_by_table_at): step_watch's walk of another
+    /// thread, which looks a return address up at `pc - 1`.
+    pub fn step_at(&mut self, lookup: u64) -> bool {
+        if self.step_by_table_at(lookup) {
             return true;
         }
         let rsp = self.rsp();

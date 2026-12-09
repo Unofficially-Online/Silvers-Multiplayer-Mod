@@ -1,0 +1,355 @@
+/* Batch R3 against C's own Windows calls (x4/src/selftest/os.rs): thread::wait_any =
+ * WaitForMultipleObjects(.., FALSE, ..); os::cpu_has_cmpxchg16b = IsProcessorFeaturePresent;
+ * the process heap; reserve + commit at a chosen address; run-time-sized pages; utf8_to_utf16 =
+ * MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, .., -1, ..); File = CreateFileW(CREATE_ALWAYS)
+ * + WriteFile; the BCrypt SHA-256 stream; Lua::push_status_text = pushlstring(out, n > 0 ? n : 0);
+ * another thread's stack walk; the process figures and NT queries of step_watch.
+ * Included after the Lua stand-in of test_x4_rust.c. */
+
+uint32_t x4_test_wait_any(void *const *handles, size_t count, uint32_t milliseconds);
+int x4_test_cmpxchg16b(void);
+unsigned char *x4_test_heap_alloc(size_t bytes);
+int x4_test_heap_free(unsigned char *block);
+unsigned char *x4_test_reserve(uintptr_t at, size_t bytes, size_t offset, size_t commit);
+unsigned char *x4_test_alloc(size_t bytes);
+int x4_test_utf16(const unsigned char *text, size_t length, uint16_t *wide, size_t capacity);
+int x4_test_file(const uint16_t *path, size_t units, const unsigned char *data, const size_t *parts,
+                 size_t n);
+int x4_test_sha256(const unsigned char *data, size_t length, size_t split, unsigned char *out);
+int x4_test_lua_text(lua_State *L, size_t capacity, const unsigned char *text, size_t length);
+uint64_t *x4_test_run_table(size_t count, size_t *room);
+size_t x4_test_walk_thread(uint32_t id, uint64_t lo, uint64_t hi, uint64_t *pcs, size_t capacity);
+
+static void test_ro_wait_any(void) {
+    HANDLE events[3];
+    for (int i = 0; i < 3; i++) {
+        events[i] = CreateEventW(NULL, TRUE, FALSE, NULL);
+        assert(events[i]);
+    }
+    assert(x4_test_wait_any(events, 3, 0) == WaitForMultipleObjects(3, events, FALSE, 0));
+    assert(x4_test_wait_any(events, 3, 0) == WAIT_TIMEOUT);
+    SetEvent(events[2]);
+    assert(x4_test_wait_any(events, 3, 0) == WAIT_OBJECT_0 + 2);
+    SetEvent(events[1]);
+    assert(x4_test_wait_any(events, 3, 5) == WaitForMultipleObjects(3, events, FALSE, 5));
+    assert(x4_test_wait_any(events, 3, 5) == WAIT_OBJECT_0 + 1);
+    assert(x4_test_wait_any(events, 0, 0) == WaitForMultipleObjects(0, events, FALSE, 0));
+    for (int i = 0; i < 3; i++) {
+        CloseHandle(events[i]);
+    }
+}
+
+static void test_ro_heap_and_pages(void) {
+    assert(x4_test_cmpxchg16b() == (IsProcessorFeaturePresent(PF_COMPARE_EXCHANGE128) != 0));
+    unsigned char *block = x4_test_heap_alloc(104 * 256);
+    assert(block && HeapSize(GetProcessHeap(), 0, block) >= 104 * 256);
+    memset(block, 0x5a, 104 * 256);
+    assert(x4_test_heap_free(block) == 1);
+    unsigned char *c_block = HeapAlloc(GetProcessHeap(), 0, 64);
+    assert(c_block && x4_test_heap_free(c_block) == 1);
+    unsigned char *probe = VirtualAlloc(NULL, 1u << 24, MEM_RESERVE, PAGE_NOACCESS);
+    assert(probe && VirtualFree(probe, 0, MEM_RELEASE));
+    unsigned char *region = x4_test_reserve((uintptr_t)probe, 1u << 24, 0x10000, 0x200);
+    assert(region == probe);
+    MEMORY_BASIC_INFORMATION info;
+    assert(VirtualQuery(region + 0x10000, &info, sizeof(info)) && info.State == MEM_COMMIT &&
+           info.Protect == PAGE_READWRITE && region[0x10000] == 0 && region[0x101ff] == 0);
+    assert(VirtualQuery(region, &info, sizeof(info)) && info.State == MEM_RESERVE);
+    region[0x10010] = 7;
+    assert(VirtualFree(region, 0, MEM_RELEASE));
+    unsigned char *pages = x4_test_alloc(3 * 4096 + 5);
+    assert(pages && VirtualQuery(pages, &info, sizeof(info)) && info.State == MEM_COMMIT &&
+           info.Protect == PAGE_READWRITE && info.RegionSize >= 4 * 4096 && pages[4 * 4096 - 1] == 0);
+    assert(VirtualFree(pages, 0, MEM_RELEASE));
+    size_t room = 0;
+    uint64_t *table = x4_test_run_table(1000, &room);
+    assert(table && room == 8192 / sizeof(*table) && table[999] == 0xabc && table[0] == 0 &&
+           table[1023] == 0);
+    assert(VirtualFree(table, 0, MEM_RELEASE));
+}
+
+static void test_ro_utf16(void) {
+    static const char *texts[] = {"abc", "", "Gr\xc3\xbc\xc3\x9f\x65", "\xff", "abcd", "\xe2\x82\xac x"};
+    static const size_t capacities[] = {1, 3, 4, 5, 6, 64};
+    unsigned cases = 0;
+    for (size_t t = 0; t < sizeof(texts) / sizeof(*texts); t++) {
+        for (size_t k = 0; k < sizeof(capacities) / sizeof(*capacities); k++) {
+            uint16_t c_wide[64], rust_wide[64];
+            memset(c_wide, 0xee, sizeof(c_wide));
+            memset(rust_wide, 0xee, sizeof(rust_wide));
+            const int c = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, texts[t], -1, (wchar_t *)c_wide,
+                                              (int)capacities[k]);
+            const int rust = x4_test_utf16((const unsigned char *)texts[t], strlen(texts[t]), rust_wide,
+                                           capacities[k]);
+            assert(c == rust);
+            assert(!c || !memcmp(c_wide, rust_wide, (size_t)c * sizeof(*c_wide)));
+            ++cases;
+        }
+    }
+    printf("rust os: utf8_to_utf16 answers as MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, -1) on %u "
+           "cases (whole, empty, invalid, too small) PASS\n",
+           cases);
+}
+
+static size_t test_ro_read_back(const wchar_t *path, unsigned char *out, size_t capacity) {
+    HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    assert(file != INVALID_HANDLE_VALUE);
+    DWORD done = 0;
+    assert(ReadFile(file, out, (DWORD)capacity, &done, NULL));
+    CloseHandle(file);
+    return done;
+}
+
+static void test_ro_file(void) {
+    wchar_t path[MAX_PATH];
+    const DWORD n = GetTempPathW(MAX_PATH - 32, path);
+    assert(n && n < MAX_PATH - 32);
+    wcscpy(path + n, L"x4_test_rust_os.bin");
+    const size_t units = wcslen(path) + 1;
+    static const unsigned char data[] = "abcdefghij";
+    const size_t parts[] = {3, 0, 5};
+    unsigned char back[32];
+    assert(x4_test_file((const uint16_t *)path, units, data, parts, 3) == 1);
+    assert(test_ro_read_back(path, back, sizeof(back)) == 8 && !memcmp(back, "abcdefgh", 8));
+    assert(x4_test_file((const uint16_t *)path, units, data + 4, parts, 1) == 1); /* CREATE_ALWAYS empties */
+    assert(test_ro_read_back(path, back, sizeof(back)) == 3 && !memcmp(back, "efg", 3));
+    assert(x4_test_file((const uint16_t *)path, units - 1, data, parts, 1) == 0); /* no terminating 0 */
+    assert(DeleteFileW(path));
+    printf("rust os: File writes what CreateFileW(CREATE_ALWAYS) + WriteFile write (parts, empty part, "
+           "overwrite); wait_any, the process heap, reserve + commit, alloc as Windows answers C PASS\n");
+}
+
+static void test_ro_sha256_c(const unsigned char *data, size_t length, unsigned char out[32]) {
+    BCRYPT_ALG_HANDLE algorithm = NULL;
+    BCRYPT_HASH_HANDLE hash = NULL;
+    assert(BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, NULL, 0) >= 0);
+    assert(BCryptCreateHash(algorithm, &hash, NULL, 0, NULL, 0, BCRYPT_HASH_REUSABLE_FLAG) >= 0);
+    assert(BCryptHashData(hash, (PUCHAR)data, (ULONG)length, 0) >= 0);
+    assert(BCryptFinishHash(hash, out, 32, 0) >= 0);
+    BCryptDestroyHash(hash);
+    BCryptCloseAlgorithmProvider(algorithm, 0);
+}
+
+static void test_ro_sha256(void) {
+    static const unsigned char abc_digest[32] = {
+            0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea, 0x41, 0x41, 0x40, 0xde, 0x5d, 0xae, 0x22, 0x23,
+            0xb0, 0x03, 0x61, 0xa3, 0x96, 0x17, 0x7a, 0x9c, 0xb4, 0x10, 0xff, 0x61, 0xf2, 0x00, 0x15, 0xad};
+    unsigned char out[64], c[32];
+    assert(x4_test_sha256((const unsigned char *)"abc", 3, 1, out) == 1);
+    assert(!memcmp(out, abc_digest, 32) && !memcmp(out + 32, abc_digest, 32));
+    unsigned char data[1000];
+    for (size_t i = 0; i < sizeof(data); i++) {
+        data[i] = (unsigned char)(i * 7 + 3);
+    }
+    static const size_t lengths[] = {0, 1, 63, 64, 65, 1000};
+    for (size_t l = 0; l < sizeof(lengths) / sizeof(*lengths); l++) {
+        test_ro_sha256_c(data, lengths[l], c);
+        assert(x4_test_sha256(data, lengths[l], lengths[l] / 3, out) == 1);
+        assert(!memcmp(out, c, 32) && !memcmp(out + 32, c, 32));
+    }
+    printf("rust os: the BCrypt SHA-256 stream hashes as C's (\"abc\", 6 lengths in two parts, the object "
+           "reused) PASS\n");
+}
+
+/* The C twin of x4_test_lua_text: a status method that always pushes text. */
+static int test_ro_c_lua_text(lua_State *L, size_t capacity, const char *text) {
+    char out[256];
+    capacity = capacity < sizeof(out) ? capacity : sizeof(out);
+    out[0] = 0;
+    status_row row = status_begin(out, capacity);
+    if (*text) {
+        status_key(&row, "text");
+        status_append_format(&row, "%s", text);
+    }
+    const int n = srow_done("lua_test_text", out, capacity, status_end(&row));
+    p_lua_pushlstring(L, out, (size_t)(n > 0 ? n : 0));
+    return 1;
+}
+
+static void test_ro_lua_text(void) {
+    static const char *texts[] = {"", "abc", "a longer text of thirty-one by"};
+    static const size_t capacities[] = {1, 8, 12, 40, 256};
+    char c_log[sizeof(test_rs_lua_log)];
+    unsigned calls = 0;
+    for (size_t t = 0; t < sizeof(texts) / sizeof(*texts); t++) {
+        for (size_t k = 0; k < sizeof(capacities) / sizeof(*capacities); k++) {
+            test_rs_lua_at = 0;
+            test_rs_lua_log[0] = 0;
+            assert(test_ro_c_lua_text(NULL, capacities[k], texts[t]) == 1);
+            memcpy(c_log, test_rs_lua_log, sizeof(c_log));
+            test_rs_lua_at = 0;
+            test_rs_lua_log[0] = 0;
+            assert(x4_test_lua_text(NULL, capacities[k], (const unsigned char *)texts[t], strlen(texts[t])) ==
+                   1);
+            if (strcmp(c_log, test_rs_lua_log)) {
+                printf("rust lua text: C %s\nrust lua text: Rust %s\n", c_log, test_rs_lua_log);
+                assert(0);
+            }
+            ++calls;
+        }
+    }
+    printf("rust lua: push_status_text pushes what C's pushlstring(out, n > 0 ? n : 0) pushes "
+           "on %u calls PASS\n",
+           calls);
+}
+
+/* ---- another thread's stack: thread::open + Context::frames + step_at = step_watch's swatch_walk ---- */
+
+static HANDLE test_ro_walk_go;
+static volatile LONG test_ro_walk_ready;
+static uint64_t test_ro_walk_lo, test_ro_walk_hi;
+__attribute__((noinline)) static DWORD test_ro_walk_wait(int depth) {
+    if (depth > 0) {
+        const DWORD r = test_ro_walk_wait(depth - 1);
+        __asm__ volatile("" ::: "memory");
+        return r + 1;
+    }
+    NT_TIB *tib = (NT_TIB *)NtCurrentTeb();
+    test_ro_walk_lo = (uint64_t)(uintptr_t)tib->StackLimit;
+    test_ro_walk_hi = (uint64_t)(uintptr_t)tib->StackBase;
+    InterlockedExchange(&test_ro_walk_ready, 1);
+    return WaitForSingleObject(test_ro_walk_go, INFINITE);
+}
+static DWORD WINAPI test_ro_walk_thread(LPVOID unused) {
+    (void)unused;
+    return test_ro_walk_wait(4);
+}
+/* The C walk of a context, as swatch_walk does it. */
+static size_t test_ro_c_walk(CONTEXT *c, uint64_t lo, uint64_t hi, uint64_t *pcs, size_t capacity) {
+    size_t n = 0;
+    while (n < capacity && c->Rip) {
+        const DWORD64 pc = c->Rip;
+        pcs[n++] = pc;
+        if (!lo || c->Rsp < lo || c->Rsp + 8 > hi) {
+            break;
+        }
+        DWORD64 module = 0;
+        PRUNTIME_FUNCTION fn = RtlLookupFunctionEntry(n > 1 ? pc - 1 : pc, &module, NULL);
+        if (fn) {
+            PVOID handler = NULL;
+            DWORD64 frame = 0;
+            RtlVirtualUnwind(UNW_FLAG_NHANDLER, module, pc, fn, c, &handler, &frame, NULL);
+        } else {
+            DWORD64 back = 0;
+            if (!read_local((const void *)(uintptr_t)c->Rsp, &back, 8)) {
+                break;
+            }
+            c->Rip = back;
+            c->Rsp += 8;
+        }
+        if (c->Rip && (c->Rsp < lo || c->Rsp > hi)) {
+            break;
+        }
+    }
+    return n;
+}
+static void test_ro_walk(void) {
+    test_ro_walk_go = CreateEventW(NULL, TRUE, FALSE, NULL);
+    DWORD id = 0;
+    HANDLE thread = CreateThread(NULL, 0, test_ro_walk_thread, NULL, 0, &id);
+    assert(test_ro_walk_go && thread);
+    while (!InterlockedCompareExchange(&test_ro_walk_ready, 0, 0)) {
+        Sleep(1);
+    }
+    Sleep(20); /* in WaitForSingleObject by now */
+    uint64_t c_pcs[32], rust_pcs[32];
+    CONTEXT c;
+    memset(&c, 0, sizeof(c));
+    c.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
+    assert(SuspendThread(thread) != (DWORD)-1 && GetThreadContext(thread, &c));
+    ResumeThread(thread);
+    const size_t c_n = test_ro_c_walk(&c, test_ro_walk_lo, test_ro_walk_hi, c_pcs, 32);
+    const size_t rust_n = x4_test_walk_thread(id, test_ro_walk_lo, test_ro_walk_hi, rust_pcs, 32);
+    assert(c_n >= 6 && c_n == rust_n && !memcmp(c_pcs, rust_pcs, c_n * sizeof(*c_pcs)));
+    assert(x4_test_walk_thread(0, 0, 0, rust_pcs, 32) == 0); /* no such thread */
+    SetEvent(test_ro_walk_go);
+    WaitForSingleObject(thread, INFINITE);
+    CloseHandle(thread);
+    CloseHandle(test_ro_walk_go);
+    printf("rust os: another thread's stack walked from its registers (open, suspend, context, "
+           "step at pc - 1 within its stack bounds) as step_watch's C walks it: %zu frames PASS\n",
+           c_n);
+}
+
+/* ---- step_watch's process figures and NT queries ---- */
+
+uint32_t x4_test_figures(void *thread, uint64_t *out, char *name, size_t capacity);
+int32_t x4_test_nt_thread(const void *function, void *thread, uint32_t class_, void *buffer, size_t length,
+                          uint32_t *got);
+int32_t x4_test_nt_system(const void *function, uint32_t class_, void *buffer, size_t length, uint32_t *need);
+int64_t x4_test_unicode_in(const void *buffer, size_t length, uint16_t *out, size_t capacity);
+
+static void test_ro_figures(void) {
+    uint64_t out[16];
+    char name[64], c_name[64];
+    memset(out, 0, sizeof(out));
+    HANDLE self = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, GetCurrentThreadId());
+    assert(self && x4_test_figures(self, out, name, sizeof(name)) == 127);
+    PROCESS_MEMORY_COUNTERS m = {.cb = sizeof(m)};
+    assert(K32GetProcessMemoryInfo(GetCurrentProcess(), &m, sizeof(m)));
+    assert(out[0] && out[0] <= m.PageFaultCount && out[1] == m.PeakWorkingSetSize && out[2] && out[3]);
+    MEMORYSTATUSEX s = {.dwLength = sizeof(s)};
+    assert(GlobalMemoryStatusEx(&s) && out[5] <= 100 && out[4]);
+    FILETIME c, e, k, u;
+    assert(GetProcessTimes(GetCurrentProcess(), &c, &e, &k, &u) && out[8] + out[9] > 0);
+    assert(GetThreadTimes(self, &c, &e, &k, &u));
+    SYSTEMTIME t;
+    GetSystemTime(&t);
+    assert(out[11] == t.wYear && out[12] == t.wMonth);
+    HMODULE handles[256];
+    DWORD bytes = 0;
+    assert(K32EnumProcessModules(GetCurrentProcess(), handles, sizeof(handles), &bytes));
+    assert(out[13] == bytes / sizeof(HMODULE) && out[14] == (uint64_t)(uintptr_t)handles[0]);
+    const DWORD n = K32GetModuleBaseNameA(GetCurrentProcess(), handles[0], c_name, sizeof(c_name));
+    assert(n && out[15] == n && !strcmp(name, c_name));
+    CloseHandle(self);
+}
+
+static void test_ro_nt(void) {
+    const void *thread_query =
+            (const void *)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationThread");
+    const void *system_query =
+            (const void *)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQuerySystemInformation");
+    assert(thread_query && system_query);
+    HANDLE self = OpenThread(THREAD_QUERY_INFORMATION, FALSE, GetCurrentThreadId());
+    unsigned char info[48];
+    uint32_t got = 0;
+    memset(info, 0, sizeof(info));
+    assert(x4_test_nt_thread(thread_query, self, 0, info, sizeof(info), &got) >= 0 && got == sizeof(info));
+    void *teb = NULL;
+    memcpy(&teb, info + 8, 8);
+    assert(teb == (void *)NtCurrentTeb());
+    uint32_t need = 0;
+    unsigned char small[64];
+    assert(x4_test_nt_system(system_query, 5, small, sizeof(small), &need) == (int32_t)0xC0000004L &&
+           need > 64);
+    assert(x4_test_nt_system(NULL, 5, small, sizeof(small), &need) == -1);
+    CloseHandle(self);
+    unsigned char buffer[64];
+    memset(buffer, 0, sizeof(buffer));
+    const uint16_t text[3] = {'A', 's', 0};
+    memcpy(buffer + 16, text, sizeof(text));
+    const uint16_t length = 4;
+    const unsigned char *at = buffer + 16;
+    memcpy(buffer, &length, 2);
+    memcpy(buffer + 8, &at, 8);
+    uint16_t units[8];
+    assert(x4_test_unicode_in(buffer, sizeof(buffer), units, 8) == 2);
+    assert(units[0] == 'A' && units[1] == 's');
+    assert(x4_test_unicode_in(buffer, 17, units, 8) == -1); /* the text lies outside the buffer */
+    printf("rust os: the process figures (memory, machine memory, I/O, times, UTC, modules and their "
+           "names) and the NT queries (a thread's TEB, a short system buffer, a UNICODE_STRING inside "
+           "its buffer) as C's PASS\n");
+}
+
+static void test_rs_os(void) {
+    test_ro_wait_any();
+    test_ro_heap_and_pages();
+    test_ro_utf16();
+    test_ro_file();
+    test_ro_sha256();
+    test_ro_lua_text();
+    test_ro_walk();
+    test_ro_figures();
+    test_ro_nt();
+}

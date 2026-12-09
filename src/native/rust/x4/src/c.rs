@@ -448,6 +448,7 @@ macro_rules! hub {
 ///     constants { ACEN_LEVELS = LEVELS; }
 ///     layouts { struct acen_sector = SectorCount { runtime: runtime }; type hit_staged = Staged { tick: tick }; }
 ///     c_includes { "diagnostics/census/attention_census/sites.h"; }
+///     opaque { type pslot_slot = PslotSlot; }
 /// }
 /// ```
 /// `c_vars { stats_active: c_long = "stats.active"; }`: a C-owned variable Rust reads and writes in place
@@ -460,6 +461,10 @@ macro_rules! hub {
 /// `hubs`: statics made with `x4::hub!` under the C name (C reads them without a getter call); `#[hook]`: a
 /// function X4 calls through a patch, so the C name is the Rust export itself (`(void *)name` is its address);
 /// `c_includes`: C headers the shell includes at its end, in order.
+/// `opaque { type pslot_slot = PslotSlot; }`: a neighbour's C record the module only passes by pointer (a c_api
+/// function's or an import's `*const PslotSlot` is C's `const pslot_slot *`, so C's exact prototype is kept); the
+/// macro declares `PslotSlot` as a type without layout or value (no mirror of C's fields). `struct tag = Name` for
+/// a struct tag.
 #[macro_export]
 macro_rules! c_api {
     (
@@ -473,7 +478,17 @@ macro_rules! c_api {
         $( constants { $( $constant:ident = $constant_value:expr ; )* } )?
         $( layouts { $( $c_kind:ident $c_struct:ident = $layout_type:ty { $( $c_field:ident : $rust_field:ident ),* $(,)? } ; )* } )?
         $( c_includes { $( $c_include:literal ; )* } )?
+        $( opaque { $( $opaque_kind:ident $opaque_c:ident = $opaque:ident ; )* } )?
     ) => {
+        $( $(
+            #[doc = concat!("C's `", stringify!($opaque_c), "` (a neighbour's record), by pointer only.")]
+            #[repr(C)]
+            pub struct $opaque {
+                _no_value: [u8; 0],
+                _not_send: ::core::marker::PhantomData<*mut u8>,
+            }
+        )* )?
+
         /// The module's state as C sees it: one getter of each field's address per C name.
         #[allow(non_snake_case, dead_code)]
         pub mod c_state {

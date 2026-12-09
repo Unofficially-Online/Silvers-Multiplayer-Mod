@@ -2,9 +2,13 @@
 //! safe wrappers over slices and fixed arrays. Every primitive is Monocypher's own; nothing here re-implements one.
 //! Written by the net lane (RESHAPE\CORE-REQUESTS.md "net: x4::crypto and x4::net").
 //! Sizes are checked where Monocypher reads or writes a length the caller gives: a mismatch panics (abort).
+//! SHA-256 streams (world_hash) are Windows' BCrypt: `sha256`.
 use core::ffi::c_int;
 
 mod selftest;
+mod sha256;
+
+pub use sha256::{Sha256Algorithm, Sha256Hash};
 
 /// BLAKE2b's streaming state (Monocypher's `crypto_blake2b_ctx`, C's layout: C callers hold one and pass it in;
 /// the fields are public only for c_api layout checks: Monocypher alone writes them).

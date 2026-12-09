@@ -61,7 +61,7 @@ pub use generated as data;
 pub use generated::Component;
 pub use global::{Cell, Global};
 pub use module::Needs;
-pub use own::{OwnCells, OwnTable};
+pub use own::{OwnCells, OwnTable, RunTable};
 pub use register::Register;
 pub use require::{PinBuffer, pin_ok, require};
 pub use row::Row;
