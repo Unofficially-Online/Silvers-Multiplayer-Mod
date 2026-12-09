@@ -5,6 +5,7 @@
  * On in every session: native_gate_view_points = 'players'. 'observe' computes both and keeps X4's own level.
  * History: docs/native/history/view_points.md */
 
+#ifndef X4MP_RUST_VIEW_POINTS /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * X4 computes a level in one virtual function (vtable slot 703), called from SetAttention. Its
  * implementations read the player and the cameras from the global universe record. While we evaluate, those
@@ -82,7 +83,11 @@ static unsigned char *view_page;
 static struct view_points_sites view_points_sites = {.connect_on = 1};
 
 #include "determinism/attention/view_points/sites.h"
+#else
+#include "determinism/attention/view_points/rust.h"
+#endif
 #include "determinism/attention/view_cameras.h"
+#ifndef X4MP_RUST_VIEW_POINTS
 #include "determinism/attention/view_points/rows.h"
 #include "determinism/attention/view_points/filters.h"
 #include "determinism/attention/view_points/evaluate.h"
@@ -92,3 +97,4 @@ static struct view_points_sites view_points_sites = {.connect_on = 1};
 #include "determinism/attention/view_points/phantoms.h"
 #include "determinism/attention/view_points/latch.h"
 #include "determinism/attention/view_points/status.h"
+#endif

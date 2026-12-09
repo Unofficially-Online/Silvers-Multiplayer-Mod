@@ -5,6 +5,190 @@
 #ifndef X4_RUST_IMPORTS_H
 #define X4_RUST_IMPORTS_H
 
+/* ---- determinism/attention/view_points ---- */
+
+X4_API int x4view_c_hybrid_point_counts(unsigned index, x4_component object);
+X4_API int x4view_c_hybrid_point_counts(unsigned index, x4_component object) {
+    (void)index;
+    (void)object;
+    return hyb_point_counts(index, x4_component_pointer(object));
+}
+X4_API int x4view_c_hybrid_latch_skip(unsigned slot_index);
+X4_API int x4view_c_hybrid_latch_skip(unsigned slot_index) {
+    (void)slot_index;
+    return hyb_latch_skip(slot_index);
+}
+X4_API int x4view_c_hybrid_latch_own(unsigned slot_index);
+X4_API int x4view_c_hybrid_latch_own(unsigned slot_index) {
+    (void)slot_index;
+    return hyb_latch_own(slot_index);
+}
+X4_API int x4view_c_hybrid_latch_begin(uint64_t tick);
+X4_API int x4view_c_hybrid_latch_begin(uint64_t tick) {
+    (void)tick;
+    return hyb_latch_begin(tick);
+}
+X4_API void x4view_c_hybrid_latch_verify(void);
+X4_API void x4view_c_hybrid_latch_verify(void) {
+    hyb_latch_check();
+}
+X4_API void x4view_c_hybrid_view_index_set(int index);
+X4_API void x4view_c_hybrid_view_index_set(int index) {
+    (void)index;
+    hyb_view_index_set(index);
+}
+X4_API unsigned x4view_c_cutscene_cameras_shown(void);
+X4_API unsigned x4view_c_cutscene_cameras_shown(void) {
+    return vcam_shown;
+}
+X4_API void x4view_c_cutscene_anchors_place(void);
+X4_API void x4view_c_cutscene_anchors_place(void) {
+    vcam_anchors();
+}
+X4_API void x4view_c_cutscene_shot_note(uint32_t site);
+X4_API void x4view_c_cutscene_shot_note(uint32_t site) {
+    (void)site;
+    vcam_note(site);
+}
+X4_API void x4view_c_cutscene_cameras_stop(void);
+X4_API void x4view_c_cutscene_cameras_stop(void) {
+    vcam_stop();
+}
+X4_API void x4view_c_cutscene_cameras_latch(void);
+X4_API void x4view_c_cutscene_cameras_latch(void) {
+    vcam_latch();
+}
+X4_API unsigned x4view_c_scope_flags_quick(void);
+X4_API unsigned x4view_c_scope_flags_quick(void) {
+    return scf_quick(SCF_Q_VIEW);
+}
+X4_API void x4view_c_scope_flags_compare(unsigned walk, unsigned flags);
+X4_API void x4view_c_scope_flags_compare(unsigned walk, unsigned flags) {
+    (void)walk;
+    (void)flags;
+    scf_compare(SCF_Q_VIEW, walk, flags);
+}
+X4_API long x4view_c_probe_frame(void);
+X4_API long x4view_c_probe_frame(void) {
+    return InterlockedCompareExchange(&rid_probe_frame, 0, 0);
+}
+X4_API long x4view_c_ui_move_depth(void);
+X4_API long x4view_c_ui_move_depth(void) {
+    return InterlockedCompareExchange(&uirep_ui_depth, 0, 0);
+}
+X4_API long x4view_c_presentation_open(void);
+X4_API long x4view_c_presentation_open(void) {
+    return InterlockedCompareExchange(&pres_open, 0, 0);
+}
+X4_API uint32_t x4view_c_view_scope_thread(void);
+X4_API uint32_t x4view_c_view_scope_thread(void) {
+    return rid_scope_thread;
+}
+X4_API long x4view_c_dispatch_depth(void);
+X4_API long x4view_c_dispatch_depth(void) {
+    return InterlockedCompareExchange(&uirep_dispatch_depth, 0, 0);
+}
+X4_API long x4view_c_render_in_slot(void);
+X4_API long x4view_c_render_in_slot(void) {
+    return InterlockedCompareExchange(&render_rng_in_slot, 0, 0);
+}
+X4_API long x4view_c_unwind_compare_on(void);
+X4_API long x4view_c_unwind_compare_on(void) {
+    return InterlockedCompareExchange(&unwind_compare_on, 0, 0);
+}
+X4_API void x4view_c_unwind_compare_note(int longer, unsigned old_scope, unsigned new_scope, uint64_t tick);
+X4_API void x4view_c_unwind_compare_note(int longer, unsigned old_scope, unsigned new_scope, uint64_t tick) {
+    (void)longer;
+    (void)old_scope;
+    (void)new_scope;
+    (void)tick;
+    unwind_compare_note(UNWIND_TEST_VIEW_UI, longer, old_scope, new_scope, tick);
+}
+X4_API int x4view_c_local_runtime_slot(uint32_t slot);
+X4_API int x4view_c_local_runtime_slot(uint32_t slot) {
+    (void)slot;
+    return rid_local_of(slot) != NULL;
+}
+X4_API uint64_t x4view_c_world_identity_key(uint64_t runtime, unsigned *klass);
+X4_API uint64_t x4view_c_world_identity_key(uint64_t runtime, unsigned *klass) {
+    (void)runtime;
+    (void)klass;
+    return world_identity_key(runtime, klass);
+}
+X4_API unsigned x4view_c_world_key_none(void);
+X4_API unsigned x4view_c_world_key_none(void) {
+    return WORLD_KEY_NONE;
+}
+X4_API unsigned x4view_c_pilot_slot_count(void);
+X4_API unsigned x4view_c_pilot_slot_count(void) {
+    return pilot_slot_count;
+}
+X4_API uint64_t x4view_c_slot_runtime(unsigned index);
+X4_API uint64_t x4view_c_slot_runtime(unsigned index) {
+    (void)index;
+    return pilot_slots[index].runtime;
+}
+X4_API x4_component x4view_c_slot_object(unsigned index);
+X4_API x4_component x4view_c_slot_object(unsigned index) {
+    (void)index;
+    return pilot_slots[index].resolved ? x4_component_from_pointer(pilot_slots[index].object) : x4_component_none();
+}
+X4_API int x4view_c_slot_someone(unsigned slot, uint64_t tick);
+X4_API int x4view_c_slot_someone(unsigned slot, uint64_t tick) {
+    (void)slot;
+    (void)tick;
+    return pilot_slot_someone(slot, tick);
+}
+X4_API int x4view_c_death_armed(void);
+X4_API int x4view_c_death_armed(void) {
+    return pdeath_armed;
+}
+X4_API int x4view_c_dead_in_suit(unsigned slot);
+X4_API int x4view_c_dead_in_suit(unsigned slot) {
+    (void)slot;
+    return pdeath_slots[slot - 1].state == PDEATH_DEAD && pdeath_slots[slot - 1].in_suit;
+}
+X4_API x4_component x4view_c_seat_ship(unsigned slot);
+X4_API x4_component x4view_c_seat_ship(unsigned slot) {
+    (void)slot;
+    return pslots[slot].seated && pslots[slot].ship ? x4_component_from_pointer(pslots[slot].ship) : x4_component_none();
+}
+X4_API uint64_t x4view_c_seat_runtime(unsigned slot);
+X4_API uint64_t x4view_c_seat_runtime(unsigned slot) {
+    (void)slot;
+    return pslots[slot].runtime;
+}
+X4_API int x4view_c_view_present(void);
+X4_API int x4view_c_view_present(void) {
+    return pilot_view_present;
+}
+X4_API void x4view_c_view_present_set(int mode);
+X4_API void x4view_c_view_present_set(int mode) {
+    (void)mode;
+    (pilot_view_present = mode);
+}
+X4_API uint64_t x4view_c_runtime_of_saved(uint64_t saved);
+X4_API uint64_t x4view_c_runtime_of_saved(uint64_t saved) {
+    (void)saved;
+    return pilot_reverse(saved);
+}
+X4_API int x4view_c_accept_ui(void);
+X4_API int x4view_c_accept_ui(void) {
+    return accept_ui();
+}
+X4_API int x4view_c_camera_post_events_found(void);
+X4_API int x4view_c_camera_post_events_found(void) {
+    return x4_camera_post_events_found();
+}
+X4_API int x4view_c_original_read(const uint8_t *base, unsigned rva, unsigned size, uint8_t *copy);
+X4_API int x4view_c_original_read(const uint8_t *base, unsigned rva, unsigned size, uint8_t *copy) {
+    (void)base;
+    (void)rva;
+    (void)size;
+    (void)copy;
+    return x4_patch_read_original(base, rva, size, copy);
+}
+
 /* ---- determinism/creation/registry ---- */
 
 X4_API uint64_t x4reg_c_dynamic_ship_handle(unsigned index);
@@ -1836,173 +2020,4 @@ X4_API int x4hzc_c_pt_hazard_remove(void);
 X4_API int x4hzc_c_pt_hazard_remove(void) {
     return (pt_hazard_before = NULL, pt_hazard_after = NULL, 1);
 }
-
-/* ---- the view points pilot, while its C module is selected: never called ---- */
-
-#ifndef X4MP_RUST_VIEW_POINTS
-X4_API void x4vp_c_attention_entry(void);
-X4_API void x4vp_c_attention_entry(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_call_state(void);
-X4_API void x4vp_c_call_state(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_connect_entry(void);
-X4_API void x4vp_c_connect_entry(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_connect_installed(void);
-X4_API void x4vp_c_connect_installed(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_connect_state(void);
-X4_API void x4vp_c_connect_state(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_dead_suit(void);
-X4_API void x4vp_c_dead_suit(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_dispatch_depth(void);
-X4_API void x4vp_c_dispatch_depth(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_hyb_latch_begin(void);
-X4_API void x4vp_c_hyb_latch_begin(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_hyb_latch_check(void);
-X4_API void x4vp_c_hyb_latch_check(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_hyb_latch_own(void);
-X4_API void x4vp_c_hyb_latch_own(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_hyb_latch_skip(void);
-X4_API void x4vp_c_hyb_latch_skip(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_hyb_point_counts(void);
-X4_API void x4vp_c_hyb_point_counts(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_hyb_view_index_set(void);
-X4_API void x4vp_c_hyb_view_index_set(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_identity_key(void);
-X4_API void x4vp_c_identity_key(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_install_patches(void);
-X4_API void x4vp_c_install_patches(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_key_none(void);
-X4_API void x4vp_c_key_none(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_page_near(void);
-X4_API void x4vp_c_page_near(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_pins(void);
-X4_API void x4vp_c_pins(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_pres_open(void);
-X4_API void x4vp_c_pres_open(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_probe_frame(void);
-X4_API void x4vp_c_probe_frame(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_remove_patches(void);
-X4_API void x4vp_c_remove_patches(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_render_in_slot(void);
-X4_API void x4vp_c_render_in_slot(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_reverse(void);
-X4_API void x4vp_c_reverse(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_rid_local(void);
-X4_API void x4vp_c_rid_local(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_scf_compare(void);
-X4_API void x4vp_c_scf_compare(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_scf_quick(void);
-X4_API void x4vp_c_scf_quick(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_scope_thread(void);
-X4_API void x4vp_c_scope_thread(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_site_state(void);
-X4_API void x4vp_c_site_state(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_slot(void);
-X4_API void x4vp_c_slot(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_slot_count(void);
-X4_API void x4vp_c_slot_count(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_slot_someone(void);
-X4_API void x4vp_c_slot_someone(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_ui_depth(void);
-X4_API void x4vp_c_ui_depth(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_unwind_compare_note(void);
-X4_API void x4vp_c_unwind_compare_note(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_unwind_compare_on(void);
-X4_API void x4vp_c_unwind_compare_on(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_vcam_anchors(void);
-X4_API void x4vp_c_vcam_anchors(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_vcam_latch(void);
-X4_API void x4vp_c_vcam_latch(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_vcam_note(void);
-X4_API void x4vp_c_vcam_note(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_vcam_shown(void);
-X4_API void x4vp_c_vcam_shown(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_vcam_stop(void);
-X4_API void x4vp_c_vcam_stop(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_view_present(void);
-X4_API void x4vp_c_view_present(void) {
-    __builtin_trap();
-}
-X4_API void x4vp_c_view_present_set(void);
-X4_API void x4vp_c_view_present_set(void) {
-    __builtin_trap();
-}
-#endif
 #endif

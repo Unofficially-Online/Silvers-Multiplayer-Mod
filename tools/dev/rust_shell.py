@@ -443,18 +443,6 @@ def imports(apis):
                 lines.append(f'    (void){arg};')
             lines.append(f'    return {expression};' if result else f'    {expression};')
             lines.append('}')
-    # The pilot crate (src/native/rust/determinism/attention/view_points, hand-written shell until JOB C) asks for
-    # its neighbours from its own rust.h: when its Rust is not selected, the library still names them.
-    pilot = sorted(n for n in rust_symbols() if n.startswith('x4vp_c_'))
-    if pilot:
-        lines += ['', '/* ---- the view points pilot, while its C module is selected: never called ---- */', '',
-                  '#ifndef X4MP_RUST_VIEW_POINTS']
-        for name in pilot:
-            lines.append(f'X4_API void {name}(void);')
-            lines.append(f'X4_API void {name}(void) {{')
-            lines.append('    __builtin_trap();')
-            lines.append('}')
-        lines.append('#endif')
     lines.append('#endif')
     return '\n'.join(lines) + '\n'
 

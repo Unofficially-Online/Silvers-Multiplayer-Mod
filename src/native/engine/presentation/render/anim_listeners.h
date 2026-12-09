@@ -307,6 +307,10 @@ static int animw_row_text(uint64_t index, char *out, size_t cap) {
 
 /* ---- Who is asking: local context ---- */
 
+/* core/scope_flags.h (included later in core/gate.c) */
+static unsigned scf_quick(unsigned query);
+static void scf_compare(unsigned query, unsigned walk, unsigned flags);
+
 /* Whether a sequence with waiting listeners is sampled by what a client draws: the render pass, a camera
  * event, or a cache build on the stack. 0 otherwise: the simulation's, or the rule is not armed.
  * A player's own code is not held: a presentation scope, the UI's Move, a view call and the dispatch of a

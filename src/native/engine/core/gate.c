@@ -807,11 +807,7 @@ static int world_nav_live_prefixes(void) {
 #include "session/seta.h" /* SETA for every player: the speed when everybody asks (native_gate_seta) */
 #include "presentation/render/parked.h" /* a parked host draws nothing (native_gate_parked) */
 #include "players/slots/pilot_join_modules.h" /* the join inside the window: the per-slot modules at T */
-#ifdef X4MP_RUST_VIEW_POINTS
-#include "determinism/attention/view_points/rust.h" /* the Rust port (--rust-view-points) */
-#else
 #include "determinism/attention/view_points/view_points.h"
-#endif
 #include "presentation/ui/input_feedback.h" /* X4's input feedback for the player whose input it is */
 #include "determinism/navigation/highway_players.h" /* every player's own superhighway */
 #include "determinism/flight/dock_store.h" /* a docked ship with any player aboard stays on its pad */

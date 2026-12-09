@@ -1,5 +1,6 @@
 /* Lua functions (gate.*) of determinism/attention/view_points/view_points.h.
  * Moved out of core/gate.c unchanged; core/gate.c includes this file at their place in the unit. */
+#ifndef X4MP_RUST_VIEW_POINTS /* the C Lua methods; Rust: rust_lua.h */
 static int lua_view_points(lua_State *L) {
     size_t length = 0;
     const char *mode = p_lua_tolstring(L, 1, &length);
@@ -127,3 +128,9 @@ static int lua_view_points_max(lua_State *L) {
     p_lua_pushnumber(L, VIEW_MAX);
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/attention/view_points/rust_check.h"
+#endif
+#else
+#include "determinism/attention/view_points/rust_lua.h"
+#endif

@@ -14,14 +14,6 @@ name = "gate"
 version = "0.1.0"
 dependencies = [
  "engine",
- "view_points",
- "x4",
-]
-
-[[package]]
-name = "view_points"
-version = "0.1.0"
-dependencies = [
  "x4",
 ]
 

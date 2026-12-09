@@ -128,3 +128,10 @@ until the scenes' zone slot is ours.
 Bytes that span two aligned blocks are written by two compare-and-swaps, and another thread can run the code in
 between. A call's displacement was once torn this way at the nav mesh module's restore; `nmesh_split_cas` in
 `determinism/navigation/nav_mesh.h` writes such a call safely.
+
+## In Rust (8 Dec)
+
+The module was ported line for line first (the pilot: its own crate, a hand-written shell), proven by the C-versus-
+Rust status text dump and four live games. It then moved into the engine crate in readable Rust: one state of cell
+structs in C's field order, files named for what they do, the patch sites, our page and the ConnectTo stub through
+the core's patch library (core B4). The C module stays the default until a mixed live game on both game images.

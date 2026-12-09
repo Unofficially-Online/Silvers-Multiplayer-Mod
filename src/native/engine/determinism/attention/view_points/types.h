@@ -109,7 +109,8 @@ typedef struct {
 
 /* ---- The module's state, by concern (each part named declares its variable, view_points_<concern>) ---- */
 
-/* Arming (view_points.h). Written on the gate's thread by view_arm and view_restore; foreign by any thread. */
+/* Arming (view_points.h). Written on the gate's thread by view_arm and view_restore; foreign by any
+ * thread. */
 struct view_points_arming {
     int patched;             /* our sites are in */
     int restored;            /* the stop put X4's bytes back */
@@ -193,3 +194,16 @@ struct view_points_source {
     uint64_t nobody; /* native_gate_view_present: slots left out, summed over latches */
     unsigned nobody_mask; /* the slots left out at the last latch */
 };
+
+/* The concern structs by a second name: each state variable carries its struct's tag, so the Rust shell's layout
+ * checks name the type through these. */
+typedef struct view_points_arming view_points_arming_t;
+typedef struct view_points_latched view_points_latched_t;
+typedef struct view_points_phantom_set view_points_phantom_set_t;
+typedef struct view_points_counts view_points_counts_t;
+typedef struct view_points_sites view_points_sites_t;
+typedef struct view_points_rows view_points_rows_t;
+typedef struct view_points_filter_counts view_points_filter_counts_t;
+typedef struct view_points_refresh view_points_refresh_t;
+typedef struct view_points_phantoms view_points_phantoms_t;
+typedef struct view_points_source view_points_source_t;

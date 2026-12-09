@@ -19,6 +19,63 @@ static inline int64_t x4_rust_const_f32(float v) {
 }
 #define X4_RUST_CONST_BITS(v) _Generic((v), double: x4_rust_const_f64, float: x4_rust_const_f32, \
                                     default: x4_rust_const_int)(v)
+int64_t x4view_const_VIEW_MAX(void);
+int64_t x4view_const_VIEW_LEVELS(void);
+int64_t x4view_const_VIEW_SITES(void);
+int64_t x4view_const_PILOT_SLOTS(void);
+int64_t x4view_const_VIEW_NEEDS(void);
+int64_t x4view_const_VIEW_PAGE_SIZE(void);
+int64_t x4view_const_VIEW_PAGE_CALL(void);
+int64_t x4view_const_VIEW_PAGE_UNIVERSE(void);
+int64_t x4view_const_VIEW_PAGE_SHADOW(void);
+int64_t x4view_const_VIEW_SHADOW_SIZE(void);
+int64_t x4view_const_VIEW_STUB_SIZE(void);
+int64_t x4view_const_VIEW_ROW_RING(void);
+int64_t x4view_const_VIEW_ROW_CHAIN(void);
+int64_t x4view_const_VIEW_ROW_SEEN(void);
+int64_t x4view_const_VIEW_CALLERS(void);
+int64_t x4view_const_VIEW_TRIGGERS(void);
+int64_t x4view_const_VIEW_TRIGGER_CAMERA(void);
+int64_t x4view_const_VIEW_UI_STACK(void);
+int64_t x4view_const_VIEW_UI_SCOPES(void);
+int64_t x4view_const_VIEW_POINT_FLOOR(void);
+int64_t x4view_const_VIEW_CLASS_SEARCH_DEPTH(void);
+int64_t x4view_const_VIEW_CHAIN_DEPTH(void);
+int64_t x4view_const_VIEW_EXTRA_MAX(void);
+int64_t x4view_const_VIEW_EXTRA_STOPS(void);
+int64_t x4view_const_VIEW_MASK_ALL(void);
+int64_t x4view_const_VIEW_OFF(void);
+int64_t x4view_const_VIEW_PLAYERS(void);
+int64_t x4view_const_VIEW_OBSERVE(void);
+int64_t x4view_const_VIEW_TRIGGER_OFF(void);
+int64_t x4view_const_VIEW_TRIGGER_BLOCK(void);
+int64_t x4view_const_VIEW_TRIGGER_OBSERVE(void);
+int64_t x4view_const_VIEW_UI_OFF(void);
+int64_t x4view_const_VIEW_UI_BLOCK(void);
+int64_t x4view_const_VIEW_UI_OBSERVE(void);
+int64_t x4view_const_VIEW_UI_NONE(void);
+int64_t x4view_const_VIEW_UI_PRESENT(void);
+int64_t x4view_const_VIEW_UI_VIEW(void);
+int64_t x4view_const_VIEW_UI_DISPATCH(void);
+int64_t x4view_const_VIEW_UI_RENDER(void);
+int64_t x4view_const_VIEW_UI_SLOT6(void);
+int64_t x4view_const_VIEW_UI_CAMERA(void);
+int64_t x4view_const_VIEW_SOURCE_PLAYER(void);
+int64_t x4view_const_VIEW_SOURCE_SHIP(void);
+uint64_t x4view_layout_view_points_arming_t(uint32_t index);
+uint64_t x4view_layout_view_points_latched_t(uint32_t index);
+uint64_t x4view_layout_view_points_phantom_set_t(uint32_t index);
+uint64_t x4view_layout_view_points_counts_t(uint32_t index);
+uint64_t x4view_layout_view_points_sites_t(uint32_t index);
+uint64_t x4view_layout_view_points_rows_t(uint32_t index);
+uint64_t x4view_layout_view_points_filter_counts_t(uint32_t index);
+uint64_t x4view_layout_view_points_refresh_t(uint32_t index);
+uint64_t x4view_layout_view_points_phantoms_t(uint32_t index);
+uint64_t x4view_layout_view_points_source_t(uint32_t index);
+uint64_t x4view_layout_view_row_t(uint32_t index);
+uint64_t x4view_layout_view_row_seen_t(uint32_t index);
+uint64_t x4view_layout_view_caller_t(uint32_t index);
+uint64_t x4view_layout_view_extra_route_t(uint32_t index);
 int64_t x4reg_const_ACTOR_FIXTURE_COUNT(void);
 int64_t x4reg_const_ACTOR_DOCK_FIRST(void);
 int64_t x4reg_const_ACTOR_DOCK_LAST(void);
@@ -333,6 +390,676 @@ int64_t x4wire_const_GATE_LOOKAHEAD_MAX(void);
 int64_t x4wire_const_GATE_FORWARD_MAX(void);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
+    if (x4view_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_LEVELS() != X4_RUST_CONST_BITS(VIEW_LEVELS)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_LEVELS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_SITES() != X4_RUST_CONST_BITS(VIEW_SITES)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_SITES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
+        printf("rust shells: determinism/attention/view_points: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_NEEDS() != X4_RUST_CONST_BITS(VIEW_NEEDS)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_NEEDS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_PAGE_SIZE() != X4_RUST_CONST_BITS(VIEW_PAGE_SIZE)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_PAGE_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_PAGE_CALL() != X4_RUST_CONST_BITS(VIEW_PAGE_CALL)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_PAGE_CALL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_PAGE_UNIVERSE() != X4_RUST_CONST_BITS(VIEW_PAGE_UNIVERSE)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_PAGE_UNIVERSE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_PAGE_SHADOW() != X4_RUST_CONST_BITS(VIEW_PAGE_SHADOW)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_PAGE_SHADOW differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_SHADOW_SIZE() != X4_RUST_CONST_BITS(VIEW_SHADOW_SIZE)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_SHADOW_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_STUB_SIZE() != X4_RUST_CONST_BITS(VIEW_STUB_SIZE)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_STUB_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_ROW_RING() != X4_RUST_CONST_BITS(VIEW_ROW_RING)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_ROW_RING differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_ROW_CHAIN() != X4_RUST_CONST_BITS(VIEW_ROW_CHAIN)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_ROW_CHAIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_ROW_SEEN() != X4_RUST_CONST_BITS(VIEW_ROW_SEEN)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_ROW_SEEN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_CALLERS() != X4_RUST_CONST_BITS(VIEW_CALLERS)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_CALLERS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_TRIGGERS() != X4_RUST_CONST_BITS(VIEW_TRIGGERS)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_TRIGGERS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_TRIGGER_CAMERA() != X4_RUST_CONST_BITS(VIEW_TRIGGER_CAMERA)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_TRIGGER_CAMERA differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_UI_STACK() != X4_RUST_CONST_BITS(VIEW_UI_STACK)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_UI_STACK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_UI_SCOPES() != X4_RUST_CONST_BITS(VIEW_UI_SCOPES)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_UI_SCOPES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_POINT_FLOOR() != X4_RUST_CONST_BITS(VIEW_POINT_FLOOR)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_POINT_FLOOR differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_CLASS_SEARCH_DEPTH() != X4_RUST_CONST_BITS(VIEW_CLASS_SEARCH_DEPTH)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_CLASS_SEARCH_DEPTH differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_CHAIN_DEPTH() != X4_RUST_CONST_BITS(VIEW_CHAIN_DEPTH)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_CHAIN_DEPTH differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_EXTRA_MAX() != X4_RUST_CONST_BITS(VIEW_EXTRA_MAX)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_EXTRA_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_EXTRA_STOPS() != X4_RUST_CONST_BITS(VIEW_EXTRA_STOPS)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_EXTRA_STOPS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_MASK_ALL() != X4_RUST_CONST_BITS(VIEW_MASK_ALL)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_MASK_ALL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_OFF() != X4_RUST_CONST_BITS(VIEW_OFF)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_OFF differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_PLAYERS() != X4_RUST_CONST_BITS(VIEW_PLAYERS)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_PLAYERS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_OBSERVE() != X4_RUST_CONST_BITS(VIEW_OBSERVE)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_OBSERVE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_TRIGGER_OFF() != X4_RUST_CONST_BITS(VIEW_TRIGGER_OFF)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_TRIGGER_OFF differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_TRIGGER_BLOCK() != X4_RUST_CONST_BITS(VIEW_TRIGGER_BLOCK)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_TRIGGER_BLOCK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_TRIGGER_OBSERVE() != X4_RUST_CONST_BITS(VIEW_TRIGGER_OBSERVE)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_TRIGGER_OBSERVE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_UI_OFF() != X4_RUST_CONST_BITS(VIEW_UI_OFF)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_UI_OFF differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_UI_BLOCK() != X4_RUST_CONST_BITS(VIEW_UI_BLOCK)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_UI_BLOCK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_UI_OBSERVE() != X4_RUST_CONST_BITS(VIEW_UI_OBSERVE)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_UI_OBSERVE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_UI_NONE() != X4_RUST_CONST_BITS(VIEW_UI_NONE)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_UI_NONE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_UI_PRESENT() != X4_RUST_CONST_BITS(VIEW_UI_PRESENT)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_UI_PRESENT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_UI_VIEW() != X4_RUST_CONST_BITS(VIEW_UI_VIEW)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_UI_VIEW differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_UI_DISPATCH() != X4_RUST_CONST_BITS(VIEW_UI_DISPATCH)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_UI_DISPATCH differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_UI_RENDER() != X4_RUST_CONST_BITS(VIEW_UI_RENDER)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_UI_RENDER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_UI_SLOT6() != X4_RUST_CONST_BITS(VIEW_UI_SLOT6)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_UI_SLOT6 differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_UI_CAMERA() != X4_RUST_CONST_BITS(VIEW_UI_CAMERA)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_UI_CAMERA differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_SOURCE_PLAYER() != X4_RUST_CONST_BITS(VIEW_SOURCE_PLAYER)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_SOURCE_PLAYER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_const_VIEW_SOURCE_SHIP() != X4_RUST_CONST_BITS(VIEW_SOURCE_SHIP)) {
+        printf("rust shells: determinism/attention/view_points: VIEW_SOURCE_SHIP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_arming_t(0u) != (uint64_t)(sizeof(view_points_arming_t))) {
+        printf("rust shells: determinism/attention/view_points: view_points_arming_t: sizeof(view_points_arming_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_arming_t(1u) != (uint64_t)(offsetof(view_points_arming_t, patched))) {
+        printf("rust shells: determinism/attention/view_points: view_points_arming_t: offsetof(view_points_arming_t, patched) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_arming_t(2u) != (uint64_t)(offsetof(view_points_arming_t, restored))) {
+        printf("rust shells: determinism/attention/view_points: view_points_arming_t: offsetof(view_points_arming_t, restored) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_arming_t(3u) != (uint64_t)(offsetof(view_points_arming_t, stage))) {
+        printf("rust shells: determinism/attention/view_points: view_points_arming_t: offsetof(view_points_arming_t, stage) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_arming_t(4u) != (uint64_t)(offsetof(view_points_arming_t, foreign))) {
+        printf("rust shells: determinism/attention/view_points: view_points_arming_t: offsetof(view_points_arming_t, foreign) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_latched_t(0u) != (uint64_t)(sizeof(view_points_latched_t))) {
+        printf("rust shells: determinism/attention/view_points: view_points_latched_t: sizeof(view_points_latched_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_latched_t(1u) != (uint64_t)(offsetof(view_points_latched_t, previous))) {
+        printf("rust shells: determinism/attention/view_points: view_points_latched_t: offsetof(view_points_latched_t, previous) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_latched_t(2u) != (uint64_t)(offsetof(view_points_latched_t, previous_zone))) {
+        printf("rust shells: determinism/attention/view_points: view_points_latched_t: offsetof(view_points_latched_t, previous_zone) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_latched_t(3u) != (uint64_t)(offsetof(view_points_latched_t, previous_zone_id))) {
+        printf("rust shells: determinism/attention/view_points: view_points_latched_t: offsetof(view_points_latched_t, previous_zone_id) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_latched_t(4u) != (uint64_t)(offsetof(view_points_latched_t, previous_count))) {
+        printf("rust shells: determinism/attention/view_points: view_points_latched_t: offsetof(view_points_latched_t, previous_count) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_latched_t(5u) != (uint64_t)(offsetof(view_points_latched_t, source))) {
+        printf("rust shells: determinism/attention/view_points: view_points_latched_t: offsetof(view_points_latched_t, source) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_latched_t(6u) != (uint64_t)(offsetof(view_points_latched_t, suits))) {
+        printf("rust shells: determinism/attention/view_points: view_points_latched_t: offsetof(view_points_latched_t, suits) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_latched_t(7u) != (uint64_t)(offsetof(view_points_latched_t, previous_ids))) {
+        printf("rust shells: determinism/attention/view_points: view_points_latched_t: offsetof(view_points_latched_t, previous_ids) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_phantom_set_t(0u) != (uint64_t)(sizeof(view_points_phantom_set_t))) {
+        printf("rust shells: determinism/attention/view_points: view_points_phantom_set_t: sizeof(view_points_phantom_set_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_phantom_set_t(1u) != (uint64_t)(offsetof(view_points_phantom_set_t, points))) {
+        printf("rust shells: determinism/attention/view_points: view_points_phantom_set_t: offsetof(view_points_phantom_set_t, points) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_phantom_set_t(2u) != (uint64_t)(offsetof(view_points_phantom_set_t, ids))) {
+        printf("rust shells: determinism/attention/view_points: view_points_phantom_set_t: offsetof(view_points_phantom_set_t, ids) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_phantom_set_t(3u) != (uint64_t)(offsetof(view_points_phantom_set_t, count))) {
+        printf("rust shells: determinism/attention/view_points: view_points_phantom_set_t: offsetof(view_points_phantom_set_t, count) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_counts_t(0u) != (uint64_t)(sizeof(view_points_counts_t))) {
+        printf("rust shells: determinism/attention/view_points: view_points_counts_t: sizeof(view_points_counts_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_counts_t(1u) != (uint64_t)(offsetof(view_points_counts_t, frame_calls))) {
+        printf("rust shells: determinism/attention/view_points: view_points_counts_t: offsetof(view_points_counts_t, frame_calls) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_counts_t(2u) != (uint64_t)(offsetof(view_points_counts_t, frame_evaluations))) {
+        printf("rust shells: determinism/attention/view_points: view_points_counts_t: offsetof(view_points_counts_t, frame_evaluations) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_counts_t(3u) != (uint64_t)(offsetof(view_points_counts_t, frame_differ))) {
+        printf("rust shells: determinism/attention/view_points: view_points_counts_t: offsetof(view_points_counts_t, frame_differ) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_counts_t(4u) != (uint64_t)(offsetof(view_points_counts_t, frame_levels))) {
+        printf("rust shells: determinism/attention/view_points: view_points_counts_t: offsetof(view_points_counts_t, frame_levels) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_counts_t(5u) != (uint64_t)(offsetof(view_points_counts_t, calls))) {
+        printf("rust shells: determinism/attention/view_points: view_points_counts_t: offsetof(view_points_counts_t, calls) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_counts_t(6u) != (uint64_t)(offsetof(view_points_counts_t, evaluations))) {
+        printf("rust shells: determinism/attention/view_points: view_points_counts_t: offsetof(view_points_counts_t, evaluations) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_counts_t(7u) != (uint64_t)(offsetof(view_points_counts_t, differ))) {
+        printf("rust shells: determinism/attention/view_points: view_points_counts_t: offsetof(view_points_counts_t, differ) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_counts_t(8u) != (uint64_t)(offsetof(view_points_counts_t, first_differ))) {
+        printf("rust shells: determinism/attention/view_points: view_points_counts_t: offsetof(view_points_counts_t, first_differ) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_counts_t(9u) != (uint64_t)(offsetof(view_points_counts_t, refreshes))) {
+        printf("rust shells: determinism/attention/view_points: view_points_counts_t: offsetof(view_points_counts_t, refreshes) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_counts_t(10u) != (uint64_t)(offsetof(view_points_counts_t, latches))) {
+        printf("rust shells: determinism/attention/view_points: view_points_counts_t: offsetof(view_points_counts_t, latches) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_counts_t(11u) != (uint64_t)(offsetof(view_points_counts_t, unreadable))) {
+        printf("rust shells: determinism/attention/view_points: view_points_counts_t: offsetof(view_points_counts_t, unreadable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_counts_t(12u) != (uint64_t)(offsetof(view_points_counts_t, refreshing))) {
+        printf("rust shells: determinism/attention/view_points: view_points_counts_t: offsetof(view_points_counts_t, refreshing) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_sites_t(0u) != (uint64_t)(sizeof(view_points_sites_t))) {
+        printf("rust shells: determinism/attention/view_points: view_points_sites_t: sizeof(view_points_sites_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_sites_t(1u) != (uint64_t)(offsetof(view_points_sites_t, stub_page))) {
+        printf("rust shells: determinism/attention/view_points: view_points_sites_t: offsetof(view_points_sites_t, stub_page) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_sites_t(2u) != (uint64_t)(offsetof(view_points_sites_t, connect_on))) {
+        printf("rust shells: determinism/attention/view_points: view_points_sites_t: offsetof(view_points_sites_t, connect_on) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_sites_t(3u) != (uint64_t)(offsetof(view_points_sites_t, connect_calls))) {
+        printf("rust shells: determinism/attention/view_points: view_points_sites_t: offsetof(view_points_sites_t, connect_calls) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_sites_t(4u) != (uint64_t)(offsetof(view_points_sites_t, connect_raises))) {
+        printf("rust shells: determinism/attention/view_points: view_points_sites_t: offsetof(view_points_sites_t, connect_raises) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_sites_t(5u) != (uint64_t)(offsetof(view_points_sites_t, pin_copy))) {
+        printf("rust shells: determinism/attention/view_points: view_points_sites_t: offsetof(view_points_sites_t, pin_copy) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_rows_t(0u) != (uint64_t)(sizeof(view_points_rows_t))) {
+        printf("rust shells: determinism/attention/view_points: view_points_rows_t: sizeof(view_points_rows_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_rows_t(1u) != (uint64_t)(offsetof(view_points_rows_t, ring))) {
+        printf("rust shells: determinism/attention/view_points: view_points_rows_t: offsetof(view_points_rows_t, ring) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_rows_t(2u) != (uint64_t)(offsetof(view_points_rows_t, seen))) {
+        printf("rust shells: determinism/attention/view_points: view_points_rows_t: offsetof(view_points_rows_t, seen) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_rows_t(3u) != (uint64_t)(offsetof(view_points_rows_t, count))) {
+        printf("rust shells: determinism/attention/view_points: view_points_rows_t: offsetof(view_points_rows_t, count) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_rows_t(4u) != (uint64_t)(offsetof(view_points_rows_t, started))) {
+        printf("rust shells: determinism/attention/view_points: view_points_rows_t: offsetof(view_points_rows_t, started) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_rows_t(5u) != (uint64_t)(offsetof(view_points_rows_t, full))) {
+        printf("rust shells: determinism/attention/view_points: view_points_rows_t: offsetof(view_points_rows_t, full) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_rows_t(6u) != (uint64_t)(offsetof(view_points_rows_t, callers))) {
+        printf("rust shells: determinism/attention/view_points: view_points_rows_t: offsetof(view_points_rows_t, callers) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_rows_t(7u) != (uint64_t)(offsetof(view_points_rows_t, caller_count))) {
+        printf("rust shells: determinism/attention/view_points: view_points_rows_t: offsetof(view_points_rows_t, caller_count) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_rows_t(8u) != (uint64_t)(offsetof(view_points_rows_t, caller_other))) {
+        printf("rust shells: determinism/attention/view_points: view_points_rows_t: offsetof(view_points_rows_t, caller_other) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_filter_counts_t(0u) != (uint64_t)(sizeof(view_points_filter_counts_t))) {
+        printf("rust shells: determinism/attention/view_points: view_points_filter_counts_t: sizeof(view_points_filter_counts_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_filter_counts_t(1u) != (uint64_t)(offsetof(view_points_filter_counts_t, trigger_counts))) {
+        printf("rust shells: determinism/attention/view_points: view_points_filter_counts_t: offsetof(view_points_filter_counts_t, trigger_counts) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_filter_counts_t(2u) != (uint64_t)(offsetof(view_points_filter_counts_t, ui_counts))) {
+        printf("rust shells: determinism/attention/view_points: view_points_filter_counts_t: offsetof(view_points_filter_counts_t, ui_counts) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_filter_counts_t(3u) != (uint64_t)(offsetof(view_points_filter_counts_t, ui_blocked))) {
+        printf("rust shells: determinism/attention/view_points: view_points_filter_counts_t: offsetof(view_points_filter_counts_t, ui_blocked) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_filter_counts_t(4u) != (uint64_t)(offsetof(view_points_filter_counts_t, ui_local))) {
+        printf("rust shells: determinism/attention/view_points: view_points_filter_counts_t: offsetof(view_points_filter_counts_t, ui_local) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_refresh_t(0u) != (uint64_t)(sizeof(view_points_refresh_t))) {
+        printf("rust shells: determinism/attention/view_points: view_points_refresh_t: sizeof(view_points_refresh_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_refresh_t(1u) != (uint64_t)(offsetof(view_points_refresh_t, owed))) {
+        printf("rust shells: determinism/attention/view_points: view_points_refresh_t: offsetof(view_points_refresh_t, owed) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_refresh_t(2u) != (uint64_t)(offsetof(view_points_refresh_t, sector_moves))) {
+        printf("rust shells: determinism/attention/view_points: view_points_refresh_t: offsetof(view_points_refresh_t, sector_moves) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_phantoms_t(0u) != (uint64_t)(sizeof(view_points_phantoms_t))) {
+        printf("rust shells: determinism/attention/view_points: view_points_phantoms_t: sizeof(view_points_phantoms_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_phantoms_t(1u) != (uint64_t)(offsetof(view_points_phantoms_t, routes))) {
+        printf("rust shells: determinism/attention/view_points: view_points_phantoms_t: offsetof(view_points_phantoms_t, routes) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_phantoms_t(2u) != (uint64_t)(offsetof(view_points_phantoms_t, players))) {
+        printf("rust shells: determinism/attention/view_points: view_points_phantoms_t: offsetof(view_points_phantoms_t, players) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_phantoms_t(3u) != (uint64_t)(offsetof(view_points_phantoms_t, hop))) {
+        printf("rust shells: determinism/attention/view_points: view_points_phantoms_t: offsetof(view_points_phantoms_t, hop) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_phantoms_t(4u) != (uint64_t)(offsetof(view_points_phantoms_t, stagger))) {
+        printf("rust shells: determinism/attention/view_points: view_points_phantoms_t: offsetof(view_points_phantoms_t, stagger) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_phantoms_t(5u) != (uint64_t)(offsetof(view_points_phantoms_t, zone))) {
+        printf("rust shells: determinism/attention/view_points: view_points_phantoms_t: offsetof(view_points_phantoms_t, zone) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_phantoms_t(6u) != (uint64_t)(offsetof(view_points_phantoms_t, moves))) {
+        printf("rust shells: determinism/attention/view_points: view_points_phantoms_t: offsetof(view_points_phantoms_t, moves) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_phantoms_t(7u) != (uint64_t)(offsetof(view_points_phantoms_t, gone))) {
+        printf("rust shells: determinism/attention/view_points: view_points_phantoms_t: offsetof(view_points_phantoms_t, gone) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_phantoms_t(8u) != (uint64_t)(offsetof(view_points_phantoms_t, lookup))) {
+        printf("rust shells: determinism/attention/view_points: view_points_phantoms_t: offsetof(view_points_phantoms_t, lookup) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_source_t(0u) != (uint64_t)(sizeof(view_points_source_t))) {
+        printf("rust shells: determinism/attention/view_points: view_points_source_t: sizeof(view_points_source_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_source_t(1u) != (uint64_t)(offsetof(view_points_source_t, mode))) {
+        printf("rust shells: determinism/attention/view_points: view_points_source_t: offsetof(view_points_source_t, mode) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_source_t(2u) != (uint64_t)(offsetof(view_points_source_t, armed))) {
+        printf("rust shells: determinism/attention/view_points: view_points_source_t: offsetof(view_points_source_t, armed) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_source_t(3u) != (uint64_t)(offsetof(view_points_source_t, ship_misses))) {
+        printf("rust shells: determinism/attention/view_points: view_points_source_t: offsetof(view_points_source_t, ship_misses) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_source_t(4u) != (uint64_t)(offsetof(view_points_source_t, slot_mask))) {
+        printf("rust shells: determinism/attention/view_points: view_points_source_t: offsetof(view_points_source_t, slot_mask) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_source_t(5u) != (uint64_t)(offsetof(view_points_source_t, masked))) {
+        printf("rust shells: determinism/attention/view_points: view_points_source_t: offsetof(view_points_source_t, masked) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_source_t(6u) != (uint64_t)(offsetof(view_points_source_t, nobody))) {
+        printf("rust shells: determinism/attention/view_points: view_points_source_t: offsetof(view_points_source_t, nobody) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_points_source_t(7u) != (uint64_t)(offsetof(view_points_source_t, nobody_mask))) {
+        printf("rust shells: determinism/attention/view_points: view_points_source_t: offsetof(view_points_source_t, nobody_mask) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_row_t(0u) != (uint64_t)(sizeof(view_row_t))) {
+        printf("rust shells: determinism/attention/view_points: view_row_t: sizeof(view_row_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_row_t(1u) != (uint64_t)(offsetof(view_row_t, tick))) {
+        printf("rust shells: determinism/attention/view_points: view_row_t: offsetof(view_row_t, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_row_t(2u) != (uint64_t)(offsetof(view_row_t, key))) {
+        printf("rust shells: determinism/attention/view_points: view_row_t: offsetof(view_row_t, key) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_row_t(3u) != (uint64_t)(offsetof(view_row_t, vtable))) {
+        printf("rust shells: determinism/attention/view_points: view_row_t: offsetof(view_row_t, vtable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_row_t(4u) != (uint64_t)(offsetof(view_row_t, trigger))) {
+        printf("rust shells: determinism/attention/view_points: view_row_t: offsetof(view_row_t, trigger) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_row_t(5u) != (uint64_t)(offsetof(view_row_t, chain))) {
+        printf("rust shells: determinism/attention/view_points: view_row_t: offsetof(view_row_t, chain) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_row_t(6u) != (uint64_t)(offsetof(view_row_t, level))) {
+        printf("rust shells: determinism/attention/view_points: view_row_t: offsetof(view_row_t, level) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_row_t(7u) != (uint64_t)(offsetof(view_row_t, camera))) {
+        printf("rust shells: determinism/attention/view_points: view_row_t: offsetof(view_row_t, camera) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_row_t(8u) != (uint64_t)(offsetof(view_row_t, klass))) {
+        printf("rust shells: determinism/attention/view_points: view_row_t: offsetof(view_row_t, klass) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_row_seen_t(0u) != (uint64_t)(sizeof(view_row_seen_t))) {
+        printf("rust shells: determinism/attention/view_points: view_row_seen_t: sizeof(view_row_seen_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_row_seen_t(1u) != (uint64_t)(offsetof(view_row_seen_t, object))) {
+        printf("rust shells: determinism/attention/view_points: view_row_seen_t: offsetof(view_row_seen_t, object) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_row_seen_t(2u) != (uint64_t)(offsetof(view_row_seen_t, level))) {
+        printf("rust shells: determinism/attention/view_points: view_row_seen_t: offsetof(view_row_seen_t, level) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_row_seen_t(3u) != (uint64_t)(offsetof(view_row_seen_t, camera))) {
+        printf("rust shells: determinism/attention/view_points: view_row_seen_t: offsetof(view_row_seen_t, camera) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_caller_t(0u) != (uint64_t)(sizeof(view_caller_t))) {
+        printf("rust shells: determinism/attention/view_points: view_caller_t: sizeof(view_caller_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_caller_t(1u) != (uint64_t)(offsetof(view_caller_t, trigger))) {
+        printf("rust shells: determinism/attention/view_points: view_caller_t: offsetof(view_caller_t, trigger) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_caller_t(2u) != (uint64_t)(offsetof(view_caller_t, caller))) {
+        printf("rust shells: determinism/attention/view_points: view_caller_t: offsetof(view_caller_t, caller) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_caller_t(3u) != (uint64_t)(offsetof(view_caller_t, count))) {
+        printf("rust shells: determinism/attention/view_points: view_caller_t: offsetof(view_caller_t, count) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_extra_route_t(0u) != (uint64_t)(sizeof(view_extra_route_t))) {
+        printf("rust shells: determinism/attention/view_points: view_extra_route_t: sizeof(view_extra_route_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_extra_route_t(1u) != (uint64_t)(offsetof(view_extra_route_t, saved))) {
+        printf("rust shells: determinism/attention/view_points: view_extra_route_t: offsetof(view_extra_route_t, saved) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_extra_route_t(2u) != (uint64_t)(offsetof(view_extra_route_t, runtime))) {
+        printf("rust shells: determinism/attention/view_points: view_extra_route_t: offsetof(view_extra_route_t, runtime) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4view_layout_view_extra_route_t(3u) != (uint64_t)(offsetof(view_extra_route_t, stops))) {
+        printf("rust shells: determinism/attention/view_points: view_extra_route_t: offsetof(view_extra_route_t, stops) differs\n");
+        abort();
+    }
+    ++checked;
     if (x4reg_const_ACTOR_FIXTURE_COUNT() != X4_RUST_CONST_BITS(ACTOR_FIXTURE_COUNT)) {
         printf("rust shells: determinism/creation/registry: ACTOR_FIXTURE_COUNT differs from C's\n");
         abort();

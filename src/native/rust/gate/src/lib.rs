@@ -3,7 +3,6 @@
 #![no_std]
 
 extern crate engine;
-extern crate view_points;
 extern crate x4;
 
 /// A panic ends the process at once, as a failed C assert does: no unwinding into X4's frames. __fastfail

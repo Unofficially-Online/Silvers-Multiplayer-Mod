@@ -16,7 +16,6 @@ doctest = false
 [dependencies]
 x4 = { path = "../x4" }
 engine = { path = "../engine" }
-view_points = { path = "../determinism/attention/view_points" }
 
 [lints]
 workspace = true

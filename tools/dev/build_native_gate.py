@@ -143,7 +143,7 @@ def main():
     p.add_argument('--rust', action='store_true',
                    help="link the gate's Rust (src/native/rust, docs/NATIVE-RUST.md) into the DLL and every test program")
     p.add_argument('--rust-view-points', action='store_true',
-                   help='view points from the Rust port (src/native/rust/view_points) instead of the C module (implies --rust)')
+                   help='the same as --rust-modules view_points (the view points port; kept for older recipes)')
     p.add_argument('--rust-modules', default='',
                    help='comma-separated modules of src/native/rust/modules.txt to build from Rust (names or paths), '
                         'beside those whose default is rust; implies --rust')
@@ -178,8 +178,11 @@ def build(args, p):
                str(ROOT/'src/native/portable_math/portable_decimal.c')]
     common += MONOCYPHER_INCLUDES+MONOCYPHER_SOURCES
     common_c = list(common)   # the C module's flags, for the comparisons with a Rust module
+    if args.rust_view_points:   # an alias of --rust-modules view_points
+        args.rust_modules = ','.join(n for n in (args.rust_modules, 'view_points') if n)
     selected, ported = rust_modules(args)
-    args.rust = args.rust or args.rust_view_points or bool(selected)
+    view_points_rust = any(Path(m).name == 'view_points' for m in selected)   # its C vs Rust text dump runs
+    args.rust = args.rust or bool(selected)
     if args.rust:
         common += ['-DX4_RUST_BRIDGE', str(build_rust())]
         if ported:   # every ported module's C names have the C module's types (tools/dev/rust_shell.py)
@@ -189,8 +192,6 @@ def build(args, p):
             subprocess.run(flags + ['-O0', '-DX4_RUST_BRIDGE', '-DX4MP_RUST_SHELL_CHECK', '-c', str(source/'core/gate.c'),
                                     '-o', str(check)], check=True)
             check.unlink(missing_ok=True)
-    if args.rust_view_points:
-        common += ['-DX4MP_RUST_VIEW_POINTS']
     common += ['-DX4MP_RUST_' + Path(m).name.upper() for m in selected]
     if selected:
         print('rust modules:', ' '.join(selected), flush=True)
@@ -246,7 +247,7 @@ def build(args, p):
                      check=True)
             compile_(common+[str(source/'x4/tests/test_x4_net.c'), '-lbcrypt', '-lws2_32', '-o', str(out/'test_x4_net.exe')],
                      check=True)
-        if args.rust_view_points:   # the view points' text from both languages
+        if view_points_rust:   # the view points' text from both languages
             dump = source/'determinism/attention/view_points/tests/test_view_points_dump.c'
             compile_(common+[str(dump), '-lbcrypt', '-lws2_32', '-o', str(out/'test_view_points_dump_rs.exe')], check=True)
             compile_(common_c+[str(dump), '-lbcrypt', '-lws2_32', '-o', str(out/'test_view_points_dump_c.exe')], check=True)
@@ -315,7 +316,7 @@ def build(args, p):
             run([str(out/'test_x4_near.exe')], check=True)
             run([str(out/'test_x4_crypto.exe')], check=True)
             run([str(out/'test_x4_net.exe')], check=True)
-        if args.rust_view_points:
+        if view_points_rust:
             texts = []
             for variant in ('c', 'rs'):
                 result = run([str(out/f'test_view_points_dump_{variant}.exe')], capture_output=True)

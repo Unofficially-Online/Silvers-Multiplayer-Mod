@@ -186,12 +186,18 @@ static void dump_rows(void) {
 }
 
 #ifdef X4MP_RUST_VIEW_POINTS
-/* The Rust state's layouts are the C declarations' (rust.h); prints nothing, so both outputs agree. */
+/* The Rust state's layouts are the C declarations' (the generated layout getters, x4/rust_checks.h; index 0:
+ * the size; the lock's type is checked by the shell); prints nothing, so both outputs agree. */
+uint64_t x4view_layout_view_row_t(uint32_t index);
+uint64_t x4view_layout_view_row_seen_t(uint32_t index);
+uint64_t x4view_layout_view_caller_t(uint32_t index);
+uint64_t x4view_layout_view_extra_route_t(uint32_t index);
 static void dump_layouts(void) {
-    assert(x4vp_layout[0] == sizeof(view_row_t) && x4vp_layout[1] == sizeof(view_row_seen_t));
-    assert(x4vp_layout[2] == sizeof(view_caller_t) && x4vp_layout[3] == sizeof(view_extra_route_t));
-    assert(x4vp_layout[6] == sizeof(CRITICAL_SECTION) && x4vp_layout[7] == VIEW_MAX &&
-           VIEW_MAX == PILOT_SLOTS);
+    assert(x4view_layout_view_row_t(0u) == sizeof(view_row_t) &&
+           x4view_layout_view_row_seen_t(0u) == sizeof(view_row_seen_t));
+    assert(x4view_layout_view_caller_t(0u) == sizeof(view_caller_t) &&
+           x4view_layout_view_extra_route_t(0u) == sizeof(view_extra_route_t));
+    assert(VIEW_MAX == PILOT_SLOTS);
     assert(sizeof(x4_component) == sizeof(uintptr_t));
 }
 #else
