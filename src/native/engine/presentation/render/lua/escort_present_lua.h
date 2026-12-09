@@ -3,6 +3,7 @@
  * Turn on: native_gate_escort_present (on in every session).
  * History: docs/native/history/escort_present.md */
 
+#ifndef X4MP_RUST_ESCORT_PRESENT /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (UI thread).
  *   lua_escort_present(1)          the probe, at arming: the two colour hooks; 1 armed
  *   lua_escort_present_set(text)   tools/dev/native_gate_ui_replay_core.lua: 'id,id,...', the protectors of
@@ -46,3 +47,9 @@ static int lua_escort_present_status(lua_State *L) {
     p_lua_pushlstring(L, out, (size_t)(n > 0 ? n : 0));
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/render/escort_present/rust_check.h"
+#endif
+#else
+#include "presentation/render/escort_present/rust_lua.h"
+#endif

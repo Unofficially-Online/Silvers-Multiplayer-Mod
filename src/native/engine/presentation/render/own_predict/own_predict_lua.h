@@ -4,6 +4,7 @@
  * Turn on: native_gate_own_predict = 'present' (on in every session); native_gate_own_predict_hud (on).
  * History: docs/native/history/own_predict.md */
 
+#ifndef X4MP_RUST_OWN_PREDICT /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (tools/dev/native_gate_probe.lua, UI thread).
  *   gate.own_predict(mode, others, tau_ms, horizon_cap)   at arming, before the first admitted tick
  *   gate.own_predict_feel(stop, turns, zones, smooth)    just before gate.own_predict
@@ -134,3 +135,9 @@ static int lua_own_predict_hud_status(lua_State *L) {
     p_lua_pushlstring(L, out, (size_t)(n > 0 ? n : 0));
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/render/own_predict/rust_check.h"
+#endif
+#else
+#include "presentation/render/own_predict/rust_lua.h"
+#endif

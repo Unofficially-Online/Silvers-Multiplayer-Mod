@@ -31,11 +31,7 @@ static double othr_slope[4];
 static unsigned char othr_slope_known[4]; /* fraction per m/s: reverse, 0..1, 1..2, 2..3 */
 /* The response to an own throttle change: opened at a tick whose pending input moves the predicted setpoint,
  * it lasts while the simulated ship goes to the target's speed. The speed number leads only inside it. */
-static struct {
-    uint64_t last;
-    double target;
-    int active;
-} othr_resp;
+static othr_response othr_resp;
 static uint64_t othr_resp_opened, othr_resp_led;
 static double othr_smooth_err, othr_motion_err;
 static uint64_t othr_smooth_samples, othr_motion_samples;

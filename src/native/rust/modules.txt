@@ -57,3 +57,12 @@ determinism/navigation/nav_cadence c
 determinism/scripts/loadout_order c
 determinism/navigation/highway_players c
 determinism/scripts/order_canon c
+players/camera/pilot_hud_zone c
+players/camera/pilot_walk_camera c
+presentation/render/escort_present c
+presentation/render/own_throttle c
+presentation/render/pilot_aim_present c
+players/player_colours c
+players/camera/fpc_base c
+presentation/render/head_own c
+presentation/render/own_predict c

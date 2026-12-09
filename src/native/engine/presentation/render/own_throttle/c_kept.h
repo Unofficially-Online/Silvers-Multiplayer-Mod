@@ -1,4 +1,5 @@
-/* Own throttle, part: GetPlayerSpeed's entry. The hook, its page, install and uninstall. */
+/* Own throttle, part (kept in C: X4's Lua API by name): GetPlayerSpeed's entry; the hook, its page,
+ * install. */
 
 /* ---- GetPlayerSpeed's entry: the HUD's own call ---- */
 

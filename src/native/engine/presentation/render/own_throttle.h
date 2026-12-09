@@ -6,6 +6,7 @@
  * Limits: the own slot only; boost energy, activity colours, sounds and shake follow the simulation.
  * History: docs/native/history/own_throttle.md */
 
+#ifndef X4MP_RUST_OWN_THROTTLE /* the C module; Rust: src/native/rust/engine */
 /* Entry points (the Lua surface is presentation/render/own_throttle/own_throttle_lua.h).
  *   othr_arm(rows, motion, why)         gate.own_throttle_arm: UI thread, at arming
  *   othr_hook_install(why)              gate.own_throttle_arm, right after othr_arm
@@ -24,14 +25,14 @@
 /* Parts, in include order (each needs only the ones above it):
  *   presentation/render/own_throttle/types.h     the constants and types of every part
  *   presentation/render/own_throttle/state.h     the names in the rows and the state every part shares
- *   presentation/render/own_throttle/sites.h     the X4 facts it reads, the hook's site, the pins
+ *   presentation/render/own_throttle/sites.h     the hook's state, the counters, the pins
  *   presentation/render/own_throttle/fits.h      small helpers, the fits of the step sizes
  *   presentation/render/own_throttle/setpoint.h  the bank, the records, X4's throttle rules through them
  *   presentation/render/own_throttle/learn.h     learning once per tick: the fits, the slope, the levels
  *   presentation/render/own_throttle/channels.h  boost and travel: the simulation's level, the intents
  *   presentation/render/own_throttle/speed.h     own_predict's command path, the answers of the HUD's call
  *   presentation/render/own_throttle/frame.h     the probe's frame and the OWN_THROTTLE row
- *   presentation/render/own_throttle/hook.h      GetPlayerSpeed's entry: the hook, install, uninstall
+ *   presentation/render/own_throttle/c_kept.h    GetPlayerSpeed's entry: the hook, install, uninstall
  *   presentation/render/own_throttle/control.h   arming, the stop, the status row */
 
 #include "presentation/render/own_throttle/types.h"
@@ -43,5 +44,8 @@
 #include "presentation/render/own_throttle/channels.h"
 #include "presentation/render/own_throttle/speed.h"
 #include "presentation/render/own_throttle/frame.h"
-#include "presentation/render/own_throttle/hook.h"
+#include "presentation/render/own_throttle/c_kept.h"
 #include "presentation/render/own_throttle/control.h"
+#else
+#include "presentation/render/own_throttle/rust.h"
+#endif

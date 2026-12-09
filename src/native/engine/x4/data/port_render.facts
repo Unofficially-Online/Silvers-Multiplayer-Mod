@@ -1,0 +1,26 @@
+# Facts of the render lane (presentation/render, players/camera, players/player_colours), entered by the lane's
+# owner (RESHAPE\FACTS-SELF-SERVICE.md). Names are X4's own where its name tables have them; proposed until a blind
+# reading finds them right at a use. Names here must be finished (tools/dev/x4_facts.py unfinished_name).
+
+class camera_movement_controller
+field next  0x80  status=proposed  -- the next link of a camera's controller chain: the unlink 0x9828a0 walks +0x80 from the camera's +0x20
+slot pose  6  status=proposed  -- the link's pose (vtable +0x30): 0x986a10 in the UI anchor, cockpit head and shaking classes
+
+class component
+pin is_own_property_for_ui_whole  0x8c71e0  len=0x100  in=is_own_property_for_ui  status=proposed  -- the UI's own-property test's first 0x100 bytes (past its .pdata start chunk): entry, owner test, the call of is_player_property
+
+class universe_map_behavior
+pin icon_colour_whole  0xdb6770  len=0x140  in=icon_colour  status=proposed  -- the icon colour's first 0x140 bytes (past its .pdata start chunk): both calls of component is_player_property
+pin icon_colour_relation_colours  0xdb6909  len=0xf4  status=proposed  -- the icon colour's choice among the palette's relation colours (+0x40..+0x88), to its last ret
+
+class ik_value
+slot value  5  status=proposed  -- the IKValue's value (vtable +0x28): the thunk 0xe83818 (this - 0x678) to XLib::ValueSource<float>::Get 0x474600 (movss xmm0,[rcx-0x18])
+
+class ffi
+pin get_relation_status4_start  0xb06640  len=0x70  status=proposed  -- GetRelationStatus4's first 0x70 bytes: its entry (6 bytes moved to a trampoline) and the answer record's start
+
+class anark
+pin get_elapsed_time_start  0x13a28d0  len=0x40  status=proposed  -- the Anark scripts' getElapsedTime's first 0x40 bytes: its entry (5 bytes moved to a trampoline) and its read of the time
+
+class player_controller
+pin make_cockpit_head_start  0xd895a0  len=0x40  in=make_cockpit_head  status=proposed  -- the cockpit head maker's first 0x40 bytes: its entry (5 bytes moved to a trampoline) and the camera's chain test before the allocation

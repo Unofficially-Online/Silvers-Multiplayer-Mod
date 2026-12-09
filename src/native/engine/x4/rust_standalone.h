@@ -428,6 +428,30 @@ void x4c_unwind_stub_add_in(void);
 void x4c_unwind_stub_add_in(void) {
     __builtin_trap();
 }
+void x4esc_c_accept_ui(void);
+void x4esc_c_accept_ui(void) {
+    __builtin_trap();
+}
+void x4esc_c_alloc_page(void);
+void x4esc_c_alloc_page(void) {
+    __builtin_trap();
+}
+void x4esc_c_decimal_parse(void);
+void x4esc_c_decimal_parse(void) {
+    __builtin_trap();
+}
+void x4esc_c_pnat_base(void);
+void x4esc_c_pnat_base(void) {
+    __builtin_trap();
+}
+void x4esc_c_rel_head_byte(void);
+void x4esc_c_rel_head_byte(void) {
+    __builtin_trap();
+}
+void x4esc_c_srow_done(void);
+void x4esc_c_srow_done(void) {
+    __builtin_trap();
+}
 void x4evrng_c_accept_ui_c(void);
 void x4evrng_c_accept_ui_c(void) {
     __builtin_trap();
@@ -546,6 +570,130 @@ void x4ford_c_swap_c(void) {
 }
 void x4ford_c_world_identity_installed_c(void);
 void x4ford_c_world_identity_installed_c(void) {
+    __builtin_trap();
+}
+void x4fpcb_c_accept_ui(void);
+void x4fpcb_c_accept_ui(void) {
+    __builtin_trap();
+}
+void x4fpcb_c_alloc_page(void);
+void x4fpcb_c_alloc_page(void) {
+    __builtin_trap();
+}
+void x4fpcb_c_at_seat_set(void);
+void x4fpcb_c_at_seat_set(void) {
+    __builtin_trap();
+}
+void x4fpcb_c_canonical_player(void);
+void x4fpcb_c_canonical_player(void) {
+    __builtin_trap();
+}
+void x4fpcb_c_canonical_ship(void);
+void x4fpcb_c_canonical_ship(void) {
+    __builtin_trap();
+}
+void x4fpcb_c_foot_fpc(void);
+void x4fpcb_c_foot_fpc(void) {
+    __builtin_trap();
+}
+void x4fpcb_c_hash_bytes(void);
+void x4fpcb_c_hash_bytes(void) {
+    __builtin_trap();
+}
+void x4fpcb_c_hash_text(void);
+void x4fpcb_c_hash_text(void) {
+    __builtin_trap();
+}
+void x4fpcb_c_head_byte(void);
+void x4fpcb_c_head_byte(void) {
+    __builtin_trap();
+}
+void x4fpcb_c_own_pin_view(void);
+void x4fpcb_c_own_pin_view(void) {
+    __builtin_trap();
+}
+void x4fpcb_c_pnat_base(void);
+void x4fpcb_c_pnat_base(void) {
+    __builtin_trap();
+}
+void x4fpcb_c_present_open(void);
+void x4fpcb_c_present_open(void) {
+    __builtin_trap();
+}
+void x4fpcb_c_present_parent_saved(void);
+void x4fpcb_c_present_parent_saved(void) {
+    __builtin_trap();
+}
+void x4fpcb_c_present_position_saved(void);
+void x4fpcb_c_present_position_saved(void) {
+    __builtin_trap();
+}
+void x4fpcb_c_rng_back(void);
+void x4fpcb_c_rng_back(void) {
+    __builtin_trap();
+}
+void x4fpcb_c_rng_hold(void);
+void x4fpcb_c_rng_hold(void) {
+    __builtin_trap();
+}
+void x4fpcb_c_seat_target_call(void);
+void x4fpcb_c_seat_target_call(void) {
+    __builtin_trap();
+}
+void x4fpcb_c_seat_target_set(void);
+void x4fpcb_c_seat_target_set(void) {
+    __builtin_trap();
+}
+void x4fpcb_c_slot_player(void);
+void x4fpcb_c_slot_player(void) {
+    __builtin_trap();
+}
+void x4fpcb_c_slot_room(void);
+void x4fpcb_c_slot_room(void) {
+    __builtin_trap();
+}
+void x4fpcb_c_slot_seated(void);
+void x4fpcb_c_slot_seated(void) {
+    __builtin_trap();
+}
+void x4fpcb_c_slot_ship(void);
+void x4fpcb_c_slot_ship(void) {
+    __builtin_trap();
+}
+void x4fpcb_c_slot_walking(void);
+void x4fpcb_c_slot_walking(void) {
+    __builtin_trap();
+}
+void x4fpcb_c_srow_done(void);
+void x4fpcb_c_srow_done(void) {
+    __builtin_trap();
+}
+void x4fpcb_c_stats_issued(void);
+void x4fpcb_c_stats_issued(void) {
+    __builtin_trap();
+}
+void x4fpcb_c_ui_arm(void);
+void x4fpcb_c_ui_arm(void) {
+    __builtin_trap();
+}
+void x4fpcb_c_ui_installed(void);
+void x4fpcb_c_ui_installed(void) {
+    __builtin_trap();
+}
+void x4fpcb_c_ui_kept(void);
+void x4fpcb_c_ui_kept(void) {
+    __builtin_trap();
+}
+void x4fpcb_c_ui_max(void);
+void x4fpcb_c_ui_max(void) {
+    __builtin_trap();
+}
+void x4fpcb_c_ui_now(void);
+void x4fpcb_c_ui_now(void) {
+    __builtin_trap();
+}
+void x4fpcb_c_ui_restore(void);
+void x4fpcb_c_ui_restore(void) {
     __builtin_trap();
 }
 void x4fpred_c_accept_ui(void);
@@ -1044,6 +1192,86 @@ void x4hitc_c_lockstep_seed(void);
 void x4hitc_c_lockstep_seed(void) {
     __builtin_trap();
 }
+void x4hown_c_accept_ui(void);
+void x4hown_c_accept_ui(void) {
+    __builtin_trap();
+}
+void x4hown_c_alloc_page(void);
+void x4hown_c_alloc_page(void) {
+    __builtin_trap();
+}
+void x4hown_c_canonical_ship(void);
+void x4hown_c_canonical_ship(void) {
+    __builtin_trap();
+}
+void x4hown_c_capture_slot(void);
+void x4hown_c_capture_slot(void) {
+    __builtin_trap();
+}
+void x4hown_c_drop_head_byte(void);
+void x4hown_c_drop_head_byte(void) {
+    __builtin_trap();
+}
+void x4hown_c_ending_controller(void);
+void x4hown_c_ending_controller(void) {
+    __builtin_trap();
+}
+void x4hown_c_ending_thread(void);
+void x4hown_c_ending_thread(void) {
+    __builtin_trap();
+}
+void x4hown_c_hash_bytes(void);
+void x4hown_c_hash_bytes(void) {
+    __builtin_trap();
+}
+void x4hown_c_make_head_byte(void);
+void x4hown_c_make_head_byte(void) {
+    __builtin_trap();
+}
+void x4hown_c_pnat_base(void);
+void x4hown_c_pnat_base(void) {
+    __builtin_trap();
+}
+void x4hown_c_present_open(void);
+void x4hown_c_present_open(void) {
+    __builtin_trap();
+}
+void x4hown_c_scope_slot(void);
+void x4hown_c_scope_slot(void) {
+    __builtin_trap();
+}
+void x4hown_c_slot_count(void);
+void x4hown_c_slot_count(void) {
+    __builtin_trap();
+}
+void x4hown_c_slot_of_controller(void);
+void x4hown_c_slot_of_controller(void) {
+    __builtin_trap();
+}
+void x4hown_c_srow_done(void);
+void x4hown_c_srow_done(void) {
+    __builtin_trap();
+}
+void x4hown_c_stats_issued(void);
+void x4hown_c_stats_issued(void) {
+    __builtin_trap();
+}
+void x4hown_c_ui_thread(void);
+void x4hown_c_ui_thread(void) {
+    __builtin_trap();
+}
+void x4hown_c_universe_read(void);
+void x4hown_c_universe_read(void) {
+    __builtin_trap();
+}
+void x4hown_c_universe_set(void);
+void x4hown_c_universe_set(void) {
+    __builtin_trap();
+}
+void x4hown_c_walk_camera_open(void);
+void x4hown_c_walk_camera_open(void) {
+    __builtin_trap();
+}
 void x4hwp_c_accept_ui_c(void);
 void x4hwp_c_accept_ui_c(void) {
     __builtin_trap();
@@ -1538,6 +1766,554 @@ void x4oc_c_row_name_c(void) {
 }
 void x4oc_c_sort_candidates_c(void);
 void x4oc_c_sort_candidates_c(void) {
+    __builtin_trap();
+}
+void x4opred_c_accept_ui(void);
+void x4opred_c_accept_ui(void) {
+    __builtin_trap();
+}
+void x4opred_c_arm_joined(void);
+void x4opred_c_arm_joined(void) {
+    __builtin_trap();
+}
+void x4opred_c_armed(void);
+void x4opred_c_armed(void) {
+    __builtin_trap();
+}
+void x4opred_c_boot_phase(void);
+void x4opred_c_boot_phase(void) {
+    __builtin_trap();
+}
+void x4opred_c_frame(void);
+void x4opred_c_frame(void) {
+    __builtin_trap();
+}
+void x4opred_c_hud_arm(void);
+void x4opred_c_hud_arm(void) {
+    __builtin_trap();
+}
+void x4opred_c_hud_enter_as(void);
+void x4opred_c_hud_enter_as(void) {
+    __builtin_trap();
+}
+void x4opred_c_hud_leave(void);
+void x4opred_c_hud_leave(void) {
+    __builtin_trap();
+}
+void x4opred_c_hud_open(void);
+void x4opred_c_hud_open(void) {
+    __builtin_trap();
+}
+void x4opred_c_hud_status(void);
+void x4opred_c_hud_status(void) {
+    __builtin_trap();
+}
+void x4opred_c_hud_unbalanced_count(void);
+void x4opred_c_hud_unbalanced_count(void) {
+    __builtin_trap();
+}
+void x4opred_c_hud_why(void);
+void x4opred_c_hud_why(void) {
+    __builtin_trap();
+}
+void x4opred_c_row_into(void);
+void x4opred_c_row_into(void) {
+    __builtin_trap();
+}
+void x4opred_c_srow_done(void);
+void x4opred_c_srow_done(void) {
+    __builtin_trap();
+}
+void x4opred_c_stats_active(void);
+void x4opred_c_stats_active(void) {
+    __builtin_trap();
+}
+void x4opred_c_status_into(void);
+void x4opred_c_status_into(void) {
+    __builtin_trap();
+}
+void x4othr_c_accept_ui(void);
+void x4othr_c_accept_ui(void) {
+    __builtin_trap();
+}
+void x4othr_c_bank_read(void);
+void x4othr_c_bank_read(void) {
+    __builtin_trap();
+}
+void x4othr_c_boot_phase(void);
+void x4othr_c_boot_phase(void) {
+    __builtin_trap();
+}
+void x4othr_c_build_copy(void);
+void x4othr_c_build_copy(void) {
+    __builtin_trap();
+}
+void x4othr_c_build_count(void);
+void x4othr_c_build_count(void) {
+    __builtin_trap();
+}
+void x4othr_c_entry_forward_rate(void);
+void x4othr_c_entry_forward_rate(void) {
+    __builtin_trap();
+}
+void x4othr_c_entry_rates_valid(void);
+void x4othr_c_entry_rates_valid(void) {
+    __builtin_trap();
+}
+void x4othr_c_entry_tick(void);
+void x4othr_c_entry_tick(void) {
+    __builtin_trap();
+}
+void x4othr_c_entry_valid(void);
+void x4othr_c_entry_valid(void) {
+    __builtin_trap();
+}
+void x4othr_c_held_fold(void);
+void x4othr_c_held_fold(void) {
+    __builtin_trap();
+}
+void x4othr_c_hook_calls(void);
+void x4othr_c_hook_calls(void) {
+    __builtin_trap();
+}
+void x4othr_c_hook_counts_clear(void);
+void x4othr_c_hook_counts_clear(void) {
+    __builtin_trap();
+}
+void x4othr_c_hook_install(void);
+void x4othr_c_hook_install(void) {
+    __builtin_trap();
+}
+void x4othr_c_hook_restored(void);
+void x4othr_c_hook_restored(void) {
+    __builtin_trap();
+}
+void x4othr_c_hook_short(void);
+void x4othr_c_hook_short(void) {
+    __builtin_trap();
+}
+void x4othr_c_hook_thread(void);
+void x4othr_c_hook_thread(void) {
+    __builtin_trap();
+}
+void x4othr_c_hook_uninstall(void);
+void x4othr_c_hook_uninstall(void) {
+    __builtin_trap();
+}
+void x4othr_c_hooked(void);
+void x4othr_c_hooked(void) {
+    __builtin_trap();
+}
+void x4othr_c_join_catching_up(void);
+void x4othr_c_join_catching_up(void) {
+    __builtin_trap();
+}
+void x4othr_c_motion_path_hook(void);
+void x4othr_c_motion_path_hook(void) {
+    __builtin_trap();
+}
+void x4othr_c_motion_path_is_ours(void);
+void x4othr_c_motion_path_is_ours(void) {
+    __builtin_trap();
+}
+void x4othr_c_nearbyint(void);
+void x4othr_c_nearbyint(void) {
+    __builtin_trap();
+}
+void x4othr_c_opred_armed(void);
+void x4othr_c_opred_armed(void) {
+    __builtin_trap();
+}
+void x4othr_c_opred_command_error(void);
+void x4othr_c_opred_command_error(void) {
+    __builtin_trap();
+}
+void x4othr_c_opred_command_ready(void);
+void x4othr_c_opred_command_ready(void) {
+    __builtin_trap();
+}
+void x4othr_c_opred_display_tick(void);
+void x4othr_c_opred_display_tick(void) {
+    __builtin_trap();
+}
+void x4othr_c_opred_dot(void);
+void x4othr_c_opred_dot(void) {
+    __builtin_trap();
+}
+void x4othr_c_opred_enabled(void);
+void x4othr_c_opred_enabled(void) {
+    __builtin_trap();
+}
+void x4othr_c_opred_end_forward_rate(void);
+void x4othr_c_opred_end_forward_rate(void) {
+    __builtin_trap();
+}
+void x4othr_c_opred_have_end(void);
+void x4othr_c_opred_have_end(void) {
+    __builtin_trap();
+}
+void x4othr_c_opred_own(void);
+void x4othr_c_opred_own(void) {
+    __builtin_trap();
+}
+void x4othr_c_opred_presents(void);
+void x4othr_c_opred_presents(void) {
+    __builtin_trap();
+}
+void x4othr_c_opred_ready(void);
+void x4othr_c_opred_ready(void) {
+    __builtin_trap();
+}
+void x4othr_c_pilot_delay(void);
+void x4othr_c_pilot_delay(void) {
+    __builtin_trap();
+}
+void x4othr_c_pilot_slot_count(void);
+void x4othr_c_pilot_slot_count(void) {
+    __builtin_trap();
+}
+void x4othr_c_pilot_slot_present(void);
+void x4othr_c_pilot_slot_present(void) {
+    __builtin_trap();
+}
+void x4othr_c_pin_row_holds(void);
+void x4othr_c_pin_row_holds(void) {
+    __builtin_trap();
+}
+void x4othr_c_pnat_base(void);
+void x4othr_c_pnat_base(void) {
+    __builtin_trap();
+}
+void x4othr_c_predict_dt(void);
+void x4othr_c_predict_dt(void) {
+    __builtin_trap();
+}
+void x4othr_c_pres_open(void);
+void x4othr_c_pres_open(void) {
+    __builtin_trap();
+}
+void x4othr_c_pres_slot(void);
+void x4othr_c_pres_slot(void) {
+    __builtin_trap();
+}
+void x4othr_c_pstk_capture_slot(void);
+void x4othr_c_pstk_capture_slot(void) {
+    __builtin_trap();
+}
+void x4othr_c_pstk_capturing(void);
+void x4othr_c_pstk_capturing(void) {
+    __builtin_trap();
+}
+void x4othr_c_pstk_frame_tick(void);
+void x4othr_c_pstk_frame_tick(void) {
+    __builtin_trap();
+}
+void x4othr_c_pstk_scope_slot(void);
+void x4othr_c_pstk_scope_slot(void) {
+    __builtin_trap();
+}
+void x4othr_c_record_applied(void);
+void x4othr_c_record_applied(void) {
+    __builtin_trap();
+}
+void x4othr_c_record_pending(void);
+void x4othr_c_record_pending(void) {
+    __builtin_trap();
+}
+void x4othr_c_replay_state_index(void);
+void x4othr_c_replay_state_index(void) {
+    __builtin_trap();
+}
+void x4othr_c_srow_done(void);
+void x4othr_c_srow_done(void) {
+    __builtin_trap();
+}
+void x4othr_c_stats_active(void);
+void x4othr_c_stats_active(void) {
+    __builtin_trap();
+}
+void x4othr_c_stats_issued(void);
+void x4othr_c_stats_issued(void) {
+    __builtin_trap();
+}
+void x4othr_c_stats_slot(void);
+void x4othr_c_stats_slot(void) {
+    __builtin_trap();
+}
+void x4paimp_c_accept_ui(void);
+void x4paimp_c_accept_ui(void) {
+    __builtin_trap();
+}
+void x4paimp_c_dot_installed(void);
+void x4paimp_c_dot_installed(void) {
+    __builtin_trap();
+}
+void x4paimp_c_dot_site_c(void);
+void x4paimp_c_dot_site_c(void) {
+    __builtin_trap();
+}
+void x4paimp_c_fire_count(void);
+void x4paimp_c_fire_count(void) {
+    __builtin_trap();
+}
+void x4paimp_c_fire_gun_foreign(void);
+void x4paimp_c_fire_gun_foreign(void) {
+    __builtin_trap();
+}
+void x4paimp_c_fire_gun_object(void);
+void x4paimp_c_fire_gun_object(void) {
+    __builtin_trap();
+}
+void x4paimp_c_fire_leased(void);
+void x4paimp_c_fire_leased(void) {
+    __builtin_trap();
+}
+void x4paimp_c_fire_now_into(void);
+void x4paimp_c_fire_now_into(void) {
+    __builtin_trap();
+}
+void x4paimp_c_gtr_pin_row_holds(void);
+void x4paimp_c_gtr_pin_row_holds(void) {
+    __builtin_trap();
+}
+void x4paimp_c_identity(void);
+void x4paimp_c_identity(void) {
+    __builtin_trap();
+}
+void x4paimp_c_ikv_walk(void);
+void x4paimp_c_ikv_walk(void) {
+    __builtin_trap();
+}
+void x4paimp_c_own_gun(void);
+void x4paimp_c_own_gun(void) {
+    __builtin_trap();
+}
+void x4paimp_c_paim_armed(void);
+void x4paimp_c_paim_armed(void) {
+    __builtin_trap();
+}
+void x4paimp_c_paim_assist_target(void);
+void x4paimp_c_paim_assist_target(void) {
+    __builtin_trap();
+}
+void x4paimp_c_paim_cone(void);
+void x4paimp_c_paim_cone(void) {
+    __builtin_trap();
+}
+void x4paimp_c_paim_config(void);
+void x4paimp_c_paim_config(void) {
+    __builtin_trap();
+}
+void x4paimp_c_paim_dot(void);
+void x4paimp_c_paim_dot(void) {
+    __builtin_trap();
+}
+void x4paimp_c_paim_lock_ok(void);
+void x4paimp_c_paim_lock_ok(void) {
+    __builtin_trap();
+}
+void x4paimp_c_paim_own_slot(void);
+void x4paimp_c_paim_own_slot(void) {
+    __builtin_trap();
+}
+void x4paimp_c_paim_script_on(void);
+void x4paimp_c_paim_script_on(void) {
+    __builtin_trap();
+}
+void x4paimp_c_pin_row_holds(void);
+void x4paimp_c_pin_row_holds(void) {
+    __builtin_trap();
+}
+void x4paimp_c_player_zone(void);
+void x4paimp_c_player_zone(void) {
+    __builtin_trap();
+}
+void x4paimp_c_pnat_base(void);
+void x4paimp_c_pnat_base(void) {
+    __builtin_trap();
+}
+void x4paimp_c_pstk_focused(void);
+void x4paimp_c_pstk_focused(void) {
+    __builtin_trap();
+}
+void x4paimp_c_render_in_slot(void);
+void x4paimp_c_render_in_slot(void) {
+    __builtin_trap();
+}
+void x4paimp_c_set_paim_quiet(void);
+void x4paimp_c_set_paim_quiet(void) {
+    __builtin_trap();
+}
+void x4paimp_c_slot_player(void);
+void x4paimp_c_slot_player(void) {
+    __builtin_trap();
+}
+void x4paimp_c_slot_ship(void);
+void x4paimp_c_slot_ship(void) {
+    __builtin_trap();
+}
+void x4paimp_c_srow_done(void);
+void x4paimp_c_srow_done(void) {
+    __builtin_trap();
+}
+void x4paimp_c_stats_issued(void);
+void x4paimp_c_stats_issued(void) {
+    __builtin_trap();
+}
+void x4paimp_c_stock_apply(void);
+void x4paimp_c_stock_apply(void) {
+    __builtin_trap();
+}
+void x4paimp_c_stock_ray_into(void);
+void x4paimp_c_stock_ray_into(void) {
+    __builtin_trap();
+}
+void x4paimp_c_stock_ray_set(void);
+void x4paimp_c_stock_ray_set(void) {
+    __builtin_trap();
+}
+void x4paimp_c_stock_transform(void);
+void x4paimp_c_stock_transform(void) {
+    __builtin_trap();
+}
+void x4paimp_c_stock_transform_set(void);
+void x4paimp_c_stock_transform_set(void) {
+    __builtin_trap();
+}
+void x4paimp_c_stock_zone_set(void);
+void x4paimp_c_stock_zone_set(void) {
+    __builtin_trap();
+}
+void x4paimp_c_swap8_value_slot(void);
+void x4paimp_c_swap8_value_slot(void) {
+    __builtin_trap();
+}
+void x4paimp_c_ui_thread(void);
+void x4paimp_c_ui_thread(void) {
+    __builtin_trap();
+}
+void x4pcol_c_accept_ui(void);
+void x4pcol_c_accept_ui(void) {
+    __builtin_trap();
+}
+void x4pcol_c_alloc_page(void);
+void x4pcol_c_alloc_page(void) {
+    __builtin_trap();
+}
+void x4pcol_c_decimal_parse(void);
+void x4pcol_c_decimal_parse(void) {
+    __builtin_trap();
+}
+void x4pcol_c_elapsed_head_byte(void);
+void x4pcol_c_elapsed_head_byte(void) {
+    __builtin_trap();
+}
+void x4pcol_c_hex_parse(void);
+void x4pcol_c_hex_parse(void) {
+    __builtin_trap();
+}
+void x4pcol_c_hud_boxes_note(void);
+void x4pcol_c_hud_boxes_note(void) {
+    __builtin_trap();
+}
+void x4pcol_c_hud_boxes_restore(void);
+void x4pcol_c_hud_boxes_restore(void) {
+    __builtin_trap();
+}
+void x4pcol_c_icon_head_byte(void);
+void x4pcol_c_icon_head_byte(void) {
+    __builtin_trap();
+}
+void x4pcol_c_lua_api_ready(void);
+void x4pcol_c_lua_api_ready(void) {
+    __builtin_trap();
+}
+void x4pcol_c_lua_api_resolve(void);
+void x4pcol_c_lua_api_resolve(void) {
+    __builtin_trap();
+}
+void x4pcol_c_lua_getfenv(void);
+void x4pcol_c_lua_getfenv(void) {
+    __builtin_trap();
+}
+void x4pcol_c_lua_getfield(void);
+void x4pcol_c_lua_getfield(void) {
+    __builtin_trap();
+}
+void x4pcol_c_lua_getinfo(void);
+void x4pcol_c_lua_getinfo(void) {
+    __builtin_trap();
+}
+void x4pcol_c_lua_getstack(void);
+void x4pcol_c_lua_getstack(void) {
+    __builtin_trap();
+}
+void x4pcol_c_lua_gettop(void);
+void x4pcol_c_lua_gettop(void) {
+    __builtin_trap();
+}
+void x4pcol_c_lua_loadbuffer(void);
+void x4pcol_c_lua_loadbuffer(void) {
+    __builtin_trap();
+}
+void x4pcol_c_lua_pcall(void);
+void x4pcol_c_lua_pcall(void) {
+    __builtin_trap();
+}
+void x4pcol_c_lua_pushvalue(void);
+void x4pcol_c_lua_pushvalue(void) {
+    __builtin_trap();
+}
+void x4pcol_c_lua_rawgeti(void);
+void x4pcol_c_lua_rawgeti(void) {
+    __builtin_trap();
+}
+void x4pcol_c_lua_setfenv(void);
+void x4pcol_c_lua_setfenv(void) {
+    __builtin_trap();
+}
+void x4pcol_c_lua_settop(void);
+void x4pcol_c_lua_settop(void) {
+    __builtin_trap();
+}
+void x4pcol_c_lua_tolstring(void);
+void x4pcol_c_lua_tolstring(void) {
+    __builtin_trap();
+}
+void x4pcol_c_lua_tolstring_ready(void);
+void x4pcol_c_lua_tolstring_ready(void) {
+    __builtin_trap();
+}
+void x4pcol_c_lua_type(void);
+void x4pcol_c_lua_type(void) {
+    __builtin_trap();
+}
+void x4pcol_c_marker_text(void);
+void x4pcol_c_marker_text(void) {
+    __builtin_trap();
+}
+void x4pcol_c_page_c(void);
+void x4pcol_c_page_c(void) {
+    __builtin_trap();
+}
+void x4pcol_c_page_c_set(void);
+void x4pcol_c_page_c_set(void) {
+    __builtin_trap();
+}
+void x4pcol_c_pnat_base(void);
+void x4pcol_c_pnat_base(void) {
+    __builtin_trap();
+}
+void x4pcol_c_relation_head_byte(void);
+void x4pcol_c_relation_head_byte(void) {
+    __builtin_trap();
+}
+void x4pcol_c_srow_done(void);
+void x4pcol_c_srow_done(void) {
+    __builtin_trap();
+}
+void x4pcol_c_ui_thread(void);
+void x4pcol_c_ui_thread(void) {
     __builtin_trap();
 }
 void x4pdet_c_accept_ui(void);
@@ -2374,6 +3150,126 @@ void x4phelm_c_time_now(void) {
 }
 void x4phelm_c_ui_thread(void);
 void x4phelm_c_ui_thread(void) {
+    __builtin_trap();
+}
+void x4phz_c_accept_ui(void);
+void x4phz_c_accept_ui(void) {
+    __builtin_trap();
+}
+void x4phz_c_count_forced(void);
+void x4phz_c_count_forced(void) {
+    __builtin_trap();
+}
+void x4phz_c_deferred_clear(void);
+void x4phz_c_deferred_clear(void) {
+    __builtin_trap();
+}
+void x4phz_c_deferred_keep_section(void);
+void x4phz_c_deferred_keep_section(void) {
+    __builtin_trap();
+}
+void x4phz_c_deferred_take(void);
+void x4phz_c_deferred_take(void) {
+    __builtin_trap();
+}
+void x4phz_c_ev_deferred(void);
+void x4phz_c_ev_deferred(void) {
+    __builtin_trap();
+}
+void x4phz_c_ev_forced(void);
+void x4phz_c_ev_forced(void) {
+    __builtin_trap();
+}
+void x4phz_c_ev_rng(void);
+void x4phz_c_ev_rng(void) {
+    __builtin_trap();
+}
+void x4phz_c_ev_section(void);
+void x4phz_c_ev_section(void) {
+    __builtin_trap();
+}
+void x4phz_c_ev_skipped(void);
+void x4phz_c_ev_skipped(void) {
+    __builtin_trap();
+}
+void x4phz_c_ev_zone(void);
+void x4phz_c_ev_zone(void) {
+    __builtin_trap();
+}
+void x4phz_c_event_counts_clear(void);
+void x4phz_c_event_counts_clear(void) {
+    __builtin_trap();
+}
+void x4phz_c_events_install(void);
+void x4phz_c_events_install(void) {
+    __builtin_trap();
+}
+void x4phz_c_events_installed(void);
+void x4phz_c_events_installed(void) {
+    __builtin_trap();
+}
+void x4phz_c_events_intact(void);
+void x4phz_c_events_intact(void) {
+    __builtin_trap();
+}
+void x4phz_c_events_uninstall(void);
+void x4phz_c_events_uninstall(void) {
+    __builtin_trap();
+}
+void x4phz_c_forced_pass(void);
+void x4phz_c_forced_pass(void) {
+    __builtin_trap();
+}
+void x4phz_c_manager_at(void);
+void x4phz_c_manager_at(void) {
+    __builtin_trap();
+}
+void x4phz_c_pres_armed(void);
+void x4phz_c_pres_armed(void) {
+    __builtin_trap();
+}
+void x4phz_c_pres_open(void);
+void x4phz_c_pres_open(void) {
+    __builtin_trap();
+}
+void x4phz_c_pslot_p1(void);
+void x4phz_c_pslot_p1(void) {
+    __builtin_trap();
+}
+void x4phz_c_rng_back(void);
+void x4phz_c_rng_back(void) {
+    __builtin_trap();
+}
+void x4phz_c_rng_hold(void);
+void x4phz_c_rng_hold(void) {
+    __builtin_trap();
+}
+void x4phz_c_set_event_originals(void);
+void x4phz_c_set_event_originals(void) {
+    __builtin_trap();
+}
+void x4phz_c_set_event_vtable(void);
+void x4phz_c_set_event_vtable(void) {
+    __builtin_trap();
+}
+void x4phz_c_set_forced_pass(void);
+void x4phz_c_set_forced_pass(void) {
+    __builtin_trap();
+}
+void x4phz_c_set_manager_at(void);
+void x4phz_c_set_manager_at(void) {
+    __builtin_trap();
+}
+void x4phz_c_set_pin_failed_rva(void);
+void x4phz_c_set_pin_failed_rva(void) {
+    __builtin_trap();
+}
+void x4phz_c_set_rng_word_source(void);
+void x4phz_c_set_rng_word_source(void) {
+    __builtin_trap();
+}
+void x4phz_c_stats_slot(void);
+void x4phz_c_stats_slot(void) {
     __builtin_trap();
 }
 void x4pjoin_c_accept_ui(void);
@@ -3334,6 +4230,30 @@ void x4ptf_c_world_identity_key_c(void) {
 }
 void x4ptf_c_world_key_none_c(void);
 void x4ptf_c_world_key_none_c(void) {
+    __builtin_trap();
+}
+void x4pwcam_c_eye_published(void);
+void x4pwcam_c_eye_published(void) {
+    __builtin_trap();
+}
+void x4pwcam_c_eye_seat_mode(void);
+void x4pwcam_c_eye_seat_mode(void) {
+    __builtin_trap();
+}
+void x4pwcam_c_eye_walk_fpc(void);
+void x4pwcam_c_eye_walk_fpc(void) {
+    __builtin_trap();
+}
+void x4pwcam_c_fpcb_pin_hash(void);
+void x4pwcam_c_fpcb_pin_hash(void) {
+    __builtin_trap();
+}
+void x4pwcam_c_set_pin_failed_rva(void);
+void x4pwcam_c_set_pin_failed_rva(void) {
+    __builtin_trap();
+}
+void x4pwcam_c_slot_walking(void);
+void x4pwcam_c_slot_walking(void) {
     __builtin_trap();
 }
 void x4qc_c_accept_ui(void);

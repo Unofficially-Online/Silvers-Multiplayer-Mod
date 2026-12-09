@@ -11,3 +11,4 @@ pub mod on_foot;
 pub mod slots;
 
 // Modules (one line each, sorted).
+pub mod player_colours;

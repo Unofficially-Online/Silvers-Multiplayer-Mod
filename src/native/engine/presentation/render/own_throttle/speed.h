@@ -2,7 +2,6 @@
 
 /* ---- The motion: own_predict's command path for the smoothed throttle ---- */
 
-#define OTHR_MOTION_READY 30u
 /* Why the path was not given (status motion_why=): not armed or another slot, too few samples, abstained,
  * partial, non-finite. */
 static uint64_t othr_motion_why[5];

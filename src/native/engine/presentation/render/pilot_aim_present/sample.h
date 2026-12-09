@@ -5,7 +5,6 @@ static unsigned paimp_own(void) {
     return paimp_own_override ? paimp_own_override() : paim_own_slot();
 }
 /* X4's ray through the cursor, PAIMP_RAY long, in the slot's ship's frame. */
-#define PAIMP_RAY 100000.0f
 static int paimp_ray(unsigned slot, float out[3]) {
     unsigned char *ship = slot >= 1 && slot <= PILOT_SLOTS ? pilot_slots[slot - 1].object : NULL,
                   *player = ship ? (unsigned char *)uirep_slot_player(slot) : NULL;

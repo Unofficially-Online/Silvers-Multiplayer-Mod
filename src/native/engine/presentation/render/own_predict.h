@@ -6,6 +6,7 @@
  * Limits: no lead at highway speeds, after a reset or while the model is lost. Stop 184 if a swap fails.
  * History: docs/native/history/own_predict.md */
 
+#ifndef X4MP_RUST_OWN_PREDICT /* the C module; Rust: src/native/rust/engine */
 /* Entry points (the Lua surface is presentation/render/own_predict/own_predict_lua.h).
  *   opred_arm(...)                   presentation/render/render_display.h opred_arm_joined (gate.own_predict)
  *   opred_feel(stop, turns, ...)     gate.own_predict_feel, before the arming
@@ -33,7 +34,8 @@
  * Stop reason OPRED_STOP_REASON: a pose block swap failed in slot 10. */
 
 /* Parts, in include order (each needs only the ones above it):
- *   presentation/render/own_predict/state.h    the constants, types and state every part shares
+ *   presentation/render/own_predict/types.h    the constants and types every part shares
+ *   presentation/render/own_predict/c_shared.h the state every part shares (C-owned for now)
  *   presentation/render/own_predict/command.h  the held controls, least squares, the command model
  *   presentation/render/own_predict/axis.h     the response model of each axis
  *   presentation/render/own_predict/rate.h     the rate model, feel rules, runs, scores, the mouse sums
@@ -44,7 +46,8 @@
  *   presentation/render/own_predict/control.h  arming, the delay, the per-tick frame
  *   presentation/render/own_predict/rows.h     OWN_PREDICT, OWN_PREDICT_STATUS, the step-rate switch */
 
-#include "presentation/render/own_predict/state.h"
+#include "presentation/render/own_predict/types.h"
+#include "presentation/render/own_predict/c_shared.h"
 #include "presentation/render/own_predict/command.h"
 #include "presentation/render/own_predict/axis.h"
 #include "presentation/render/own_predict/rate.h"
@@ -54,3 +57,6 @@
 #include "presentation/render/own_predict/present.h"
 #include "presentation/render/own_predict/control.h"
 #include "presentation/render/own_predict/rows.h"
+#else
+#include "presentation/render/own_predict/rust.h"
+#endif

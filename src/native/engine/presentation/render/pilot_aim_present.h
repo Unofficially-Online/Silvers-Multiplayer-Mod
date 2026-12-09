@@ -5,6 +5,7 @@
  * Limits: no turn-rate limit is shown; odd joint shapes are drawn as simulated.
  * History: docs/native/history/pilot_aim_present.md */
 
+#ifndef X4MP_RUST_PILOT_AIM_PRESENT /* the C module; Rust: src/native/rust/engine */
 /* Entry points.
  *   gate.pilot_aim_present(1|0)               tools/dev/native_gate_probe.lua: arming, after pilot_aim
  *   gate.pilot_aim_present_status()           the probe: the pilot_aim_present_status row
@@ -18,7 +19,8 @@
  *   native_gate_pilot_aim_present   default on; needs native_gate_pilot_aim */
 
 /* Parts, in include order (each needs only the ones above it):
- *   presentation/render/pilot_aim_present/state.h     X4's code and fields, constants, pins, the gun table
+ *   presentation/render/pilot_aim_present/types.h     X4's code and fields, constants, pins, the records
+ *   presentation/render/pilot_aim_present/state.h     the state and the pins check
  *   presentation/render/pilot_aim_present/sample.h    the latest aim, turned by the cursor in every frame
  *   presentation/render/pilot_aim_present/aim.h       X4's aim and lock rules on the sample now
  *   presentation/render/pilot_aim_present/joints.h    the value slot and a gun's joints with their limits
@@ -26,6 +28,7 @@
  *   presentation/render/pilot_aim_present/frame.h     slot 10 and the dot
  *   presentation/render/pilot_aim_present/install.h   arm, restore, status, Lua */
 
+#include "presentation/render/pilot_aim_present/types.h"
 #include "presentation/render/pilot_aim_present/state.h"
 #include "presentation/render/pilot_aim_present/sample.h"
 #include "presentation/render/pilot_aim_present/aim.h"
@@ -33,3 +36,9 @@
 #include "presentation/render/pilot_aim_present/solve.h"
 #include "presentation/render/pilot_aim_present/frame.h"
 #include "presentation/render/pilot_aim_present/install.h"
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/render/pilot_aim_present/rust_check.h"
+#endif
+#else
+#include "presentation/render/pilot_aim_present/rust.h"
+#endif

@@ -3,6 +3,7 @@
  * Turn on: native_gate_head_own (on in every session; 'observe' only counts).
  * History: docs/native/history/head_own.md */
 
+#ifndef X4MP_RUST_HEAD_OWN /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (all from tools/dev/native_gate_probe.lua, UI thread).
  *   lua_head_own(1|2)        1 on, 2 'observe'; 1 armed
  *   lua_head_own_status()    the HEAD_OWN row */
@@ -25,3 +26,9 @@ static int lua_head_own_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/render/head_own/rust_check.h"
+#endif
+#else
+#include "presentation/render/head_own/rust_lua.h"
+#endif

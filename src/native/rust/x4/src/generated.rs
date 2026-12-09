@@ -231,6 +231,21 @@ crate::handle!(
     MsvcString
 );
 crate::handle!(
+    CameraMovementController
+);
+crate::handle!(
+    UniverseMapBehavior
+);
+crate::handle!(
+    IkValue
+);
+crate::handle!(
+    Ffi
+);
+crate::handle!(
+    Anark
+);
+crate::handle!(
     SteeringFlightControlModel
 );
 crate::handle!(
@@ -359,9 +374,6 @@ crate::handle!(
 );
 crate::handle!(
     CameraController
-);
-crate::handle!(
-    CameraMovementController
 );
 crate::handle!(
     Controller
@@ -928,9 +940,6 @@ crate::handle!(
     AffineSpline
 );
 crate::handle!(
-    Anark
-);
-crate::handle!(
     AnarkElement
 );
 crate::handle!(
@@ -1445,9 +1454,6 @@ crate::handle!(
 );
 crate::handle!(
     IkSkeleton
-);
-crate::handle!(
-    IkValue
 );
 crate::handle!(
     Implementation
@@ -2797,9 +2803,6 @@ crate::handle!(
     StorageModule
 );
 crate::handle!(
-    Ffi
-);
-crate::handle!(
     Frame
 );
 crate::handle!(
@@ -3077,9 +3080,6 @@ crate::handle!(
 );
 crate::handle!(
     UniverseMacroMapBehavior
-);
-crate::handle!(
-    UniverseMapBehavior
 );
 crate::handle!(
     ZoneReferenceNode
@@ -3663,6 +3663,9 @@ pub mod component {
         }
         pub mod pin {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the UI's own-property test's first 0x100 bytes (past its .pdata start chunk): entry, owner test, the call of is_player_property
+            pub const IS_OWN_PROPERTY_FOR_UI_WHOLE: Function =
+                Function::new(0x8c71e0, 0x100, c"66467379c0487224c5fe4a1973e1478d83ced9741010cc13b5e71e243fecfed6", c"component.is_own_property_for_ui_whole");
             /// unverified: SHA-256 of the 36-byte body every pure IsRealClass stub shares (its rel32 at +6 zeroed; it points at the bitmap)
             pub const IS_REAL_CLASS_STUB: Function =
                 Function::new(0x11e0, 0x24, c"00db8eccbc42775a4ec480b71df17f84d80a52c81bbcc70ae0df4abe858ebfda", c"component.is_real_class_stub");
@@ -9173,6 +9176,9 @@ pub mod player_controller {
             /// unverified: the whole of get_transform (slot 6 of U::PlayerController) 0xd8a680 over its .pdata chunks: 0xd58 bytes
             pub const GET_TRANSFORM_WHOLE: Function =
                 Function::new(0xd8a680, 0xd58, c"b0b97f49d47dc07a8093fce44c74184f39020b66a00b67ea8c26953db9a32f6d", c"player_controller.get_transform_whole");
+            /// unverified: the cockpit head maker's first 0x40 bytes: its entry (5 bytes moved to a trampoline) and the camera's chain test before the allocation
+            pub const MAKE_COCKPIT_HEAD_START: Function =
+                Function::new(0xd895a0, 0x40, c"0b59be90a0c73c5ec6bcd16ab2a59764159136aebb00c2b8b4f9bb8eca581509", c"player_controller.make_cockpit_head_start");
             /// unverified: pin, whole
             pub const SPACE_CONTEXT_CALLBACK: Function =
                 Function::new(0xd88710, 0x2f7, c"e9600674841db99135a2509e27eca8147552ad5b6b9b383508e43c4c21613890", c"player_controller.space_context_callback");
@@ -12725,6 +12731,416 @@ pub mod msvc_string {
     }
 }
 
+pub mod camera_movement_controller {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    pub mod slot {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: IsOfClass (vtable +0x18)
+        pub const IS_OF_CLASS: Slot = Slot(3);
+        /// checked: (link, out PosRot, time, replace): the link's own pose onto out (vtable +0x188)
+        pub const APPLY_POSE: Slot = Slot(49);
+        /// checked: over at the frame's time (vtable +0x1b0); the render's test at 0x983186
+        pub const FINISHED: Slot = Slot(54);
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: the next link of a camera's controller chain: the unlink 0x9828a0 walks +0x80 from the camera's +0x20
+        pub const NEXT: usize = 0x80;
+        pub mod slot {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the link's pose (vtable +0x30): 0x986a10 in the UI anchor, cockpit head and shaking classes
+            pub const POSE: Slot = Slot(6);
+        }
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: a link off (its owner told), freed with free=1; returns its next
+            pub const DETACH_675F50: Function =
+                Function::new(0x675f50, 0x0, c"", c"camera_movement_controller.detach_675f50");
+            /// unverified: CameraMovementController pose, shared by the three classes' slot 6
+            pub const POSE: Function =
+                Function::new(0x986a10, 0x0, c"", c"camera_movement_controller.pose");
+        }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: pin, sha 2b59b63ab1e14d48...
+            pub const DETACH: Function =
+                Function::new(0x675f50, 0x40, c"2b59b63ab1e14d481156a4b77b64e4dfc3a5168e2a1fa91e553393fa31f2e39a", c"camera_movement_controller.detach");
+        }
+    }
+}
+
+pub mod universe_map_behavior {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    pub mod function {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// audited: the map's render pass (HoloMap render slot 915 0xe197f0 calls it with the camera): one render queue per 'Universe Map - *' layer filled with gate links, highways, order and defence paths, objects, icons
+        pub const RENDER_MAP_LAYERS_FOR_CAMERA: Function =
+            Function::new(0xdb8580, 0x0, c"", c"universe_map_behavior.render_map_layers_for_camera");
+    }
+    pub mod site {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: cockpit view switch (0x9f9fe0): its PostEvent call, re-pointed at the wrapper
+        pub const ACTIVATE_COCKPIT_VIEW_POST_EVENT_SITE: Site = Site::new(
+            0x9fa361,
+            &[],
+            None,
+            0x99a3f0,
+            SiteKind::Call,
+            0x00,
+        );
+        /// checked: external view switch (0x9fa3f0): its PostEvent call
+        pub const ACTIVATE_EXTERNAL_VIEW_POST_EVENT_SITE: Site = Site::new(
+            0x9fa8d8,
+            &[],
+            None,
+            0x99a3f0,
+            SiteKind::Call,
+            0x00,
+        );
+        /// checked: external target view switch (0x9faad0): its PostEvent call
+        pub const ACTIVATE_EXTERNAL_TARGET_VIEW_POST_EVENT_SITE: Site = Site::new(
+            0x9fafc1,
+            &[],
+            Some(&crate::generated::player_camera::proposed::function::SWITCH_TARGET_VIEW),
+            0x99a3f0,
+            SiteKind::Call,
+            0x00,
+        );
+        /// checked: floating view switch (0x9fb120): its PostEvent call
+        pub const ACTIVATE_FLOATING_VIEW_POST_EVENT_SITE: Site = Site::new(
+            0x9fb636,
+            &[],
+            None,
+            0x99a3f0,
+            SiteKind::Call,
+            0x00,
+        );
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: each call site's pinned window starts this far before the call (VEV_PIN_BEFORE)
+        pub const VIEW_SWITCH_POST_EVENT_PIN_BEFORE: u32 = 0x70;
+        /// unverified: length of each call site's pinned window (VEV_PIN_SIZE)
+        pub const VIEW_SWITCH_POST_EVENT_PIN_SIZE: u32 = 0x80;
+        /// unverified: call site on the map's request chain (comment only)
+        pub const REQUEST_CHAIN_SITE_1: u32 = 0x983382;
+        /// unverified: call site on the map's request chain (comment only)
+        pub const REQUEST_CHAIN_SITE_3: u32 = 0xdbc8c7;
+        /// unverified: call in the map focus on an order (UniverseMapBehavior vfunc19)
+        pub const FOCUS_ORDER_LOCATION_CALL: u32 = 0xdbf08f;
+        /// unverified: comment only: third caller (in UniverseMapBehavior slot 144, through 0x114f150)
+        pub const OFFER_LIST_CALL: u32 = 0xdc7903;
+        /// unverified: the sector's own kind 8 request, flags 9 (comment only; the test checks the call)
+        pub const SECTOR_REQUEST_SITE: u32 = 0xdc8d5d;
+        /// unverified: call site on the map's request chain (comment only)
+        pub const REQUEST_CHAIN_SITE_4: u32 = 0xdc8d62;
+        /// unverified: the map's cache request per highway (comment only)
+        pub const REQUEST_HIGHWAY_SITE: u32 = 0xdc99da;
+        /// unverified: call site on the map's request chain (comment only)
+        pub const REQUEST_CHAIN_SITE_5: u32 = 0xdcaaf7;
+        /// unverified: call site of 0x3f9760 in the map's draw routine (comment only)
+        pub const DRAW_STORAGE_QUERY_CALL: u32 = 0xdd081a;
+        /// unverified: return address after the call at 0xdd081a (0x3f9760) in the map's draw routine 0xdcc0d0
+        pub const DRAW_STORAGE_QUERY_RETURN: u32 = 0xdd081f;
+        /// unverified: call site of 0x4254a0 (comment only)
+        pub const DRAW_STATION_QUERY_CALL: u32 = 0xdd131d;
+        /// unverified: return address after the call at 0xdd131d (0x4254a0) in the map's draw routine
+        pub const DRAW_STATION_QUERY_RETURN: u32 = 0xdd1322;
+        /// unverified: call in the map drawing of an order and its line (0xded080)
+        pub const DRAW_ORDER_LOCATION_CALL: u32 = 0xded1ae;
+        /// unverified: call site on the map's request chain (comment only)
+        pub const REQUEST_CHAIN_SITE_2: u32 = 0xe19901;
+        pub mod slot {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: U::UniverseMapBehavior::vfunc144 (comment only)
+            pub const UPDATE: Slot = Slot(1804096);
+        }
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: UI replay hook CinematicActivate (family flight); entry prefix 5 bytes hooked; pinned, 398 bytes
+            pub const CINEMATIC_ACTIVATE: Function =
+                Function::new(0x9fb6e0, 0x0, c"", c"universe_map_behavior.cinematic_activate");
+            /// unverified: UI replay hook CinematicLiveStream (family flight); entry prefix 5 bytes hooked; pinned, 486 bytes
+            pub const CINEMATIC_LIVE_STREAM: Function =
+                Function::new(0x9fb870, 0x0, c"", c"universe_map_behavior.cinematic_live_stream");
+            /// unverified: UI replay hook CinematicTarget (family flight); entry prefix 5 bytes hooked; pinned, 368 bytes
+            pub const CINEMATIC_TARGET: Function =
+                Function::new(0x9fba60, 0x0, c"", c"universe_map_behavior.cinematic_target");
+            /// unverified: UI replay hook CinematicLocation (family flight); entry prefix 5 bytes hooked; pinned, 368 bytes
+            pub const CINEMATIC_LOCATION: Function =
+                Function::new(0x9fbbd0, 0x0, c"", c"universe_map_behavior.cinematic_location");
+            /// unverified: an object's icon colour on the map and the HUD radar; pinned, 0x140 bytes
+            pub const ICON_COLOUR: Function =
+                Function::new(0xdb6770, 0x0, c"", c"universe_map_behavior.icon_colour");
+            /// unverified: add shown object to map: slot 144 of UniverseMapBehavior; Shows per object map output. Rest not decoded.
+            pub const ADD_SHOWN_OBJECT_TO_MAP: Function =
+                Function::new(0xdc3a00, 0x0, c"", c"universe_map_behavior.add_shown_object_to_map");
+            /// unverified: the other map caller of 0xdcaa00 (comment only)
+            pub const REFRESH_SHOWN: Function =
+                Function::new(0xdc8dd0, 0x0, c"", c"universe_map_behavior.refresh_shown");
+            /// unverified: map refresh of a shown ship's engine parameters (behavior, ship); detoured; pinned, 0x8a bytes; 5 stolen bytes
+            pub const REFRESH_SHIP: Function =
+                Function::new(0xdcaa00, 0x0, c"", c"universe_map_behavior.refresh_ship");
+            /// unverified: two cache requests for a docked ship (bay and its parents) (comment only)
+            pub const REQUEST_DOCKED_SHIP: Function =
+                Function::new(0xdcaa90, 0x0, c"", c"universe_map_behavior.request_docked_ship");
+            /// unverified: the map's draw routine (comment only)
+            pub const DRAW: Function =
+                Function::new(0xdcc0d0, 0x0, c"", c"universe_map_behavior.draw");
+        }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the icon colour's first 0x140 bytes (past its .pdata start chunk): both calls of component is_player_property
+            pub const ICON_COLOUR_WHOLE: Function =
+                Function::new(0xdb6770, 0x140, c"406a035b7327c53516608ea71652af39a04acbaafb32260649c82372fc101150", c"universe_map_behavior.icon_colour_whole");
+            /// unverified: the icon colour's choice among the palette's relation colours (+0x40..+0x88), to its last ret
+            pub const ICON_COLOUR_RELATION_COLOURS: Function =
+                Function::new(0xdb6909, 0xf4, c"f08094dd13b488a7bcd6c4dbcd8c1dbd298c16080e701558b7379a3dc03f610f", c"universe_map_behavior.icon_colour_relation_colours");
+            /// unverified: pin of the cockpit site's window (site - 0x70, 0x80 bytes)
+            pub const ACTIVATE_COCKPIT_VIEW: Function =
+                Function::new(0x9fa2f1, 0x80, c"f38c6f23589c3e27a1759e08233775f0eec27e6db40ab6760f78b1ac3dcabe16", c"universe_map_behavior.activate_cockpit_view");
+            /// unverified: pin of the external site's window (site - 0x70, 0x80 bytes)
+            pub const ACTIVATE_EXTERNAL_VIEW: Function =
+                Function::new(0x9fa868, 0x80, c"3d0d2e9a398971dcbfeaa2e80fb8ec73b25d305a23ae9005388c14c44d2e233c", c"universe_map_behavior.activate_external_view");
+            /// unverified: pin of the external target site's window (site - 0x70, 0x80 bytes)
+            pub const ACTIVATE_EXTERNAL_TARGET_VIEW: Function =
+                Function::new(0x9faf51, 0x80, c"5d1abfb14d091b387e74cbb25d2a08e2178ed46b65ff57b16a85274ab5c20c6f", c"universe_map_behavior.activate_external_target_view");
+            /// unverified: pin of the floating site's window (site - 0x70, 0x80 bytes)
+            pub const ACTIVATE_FLOATING_VIEW: Function =
+                Function::new(0x9fb5c6, 0x80, c"ab21b35a48344086cb549844cb2245d516f234d65a7516d10332ec65fc540b27", c"universe_map_behavior.activate_floating_view");
+        }
+        pub mod site {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: U::UniverseMapBehavior's icon colour (the map and the HUD radar): its entry jumps to our hook
+            pub const ICON_COLOUR_DB6770: Site = Site::new(
+                0xdb6770,
+                &[],
+                Some(&crate::generated::universe_map_behavior::proposed::function::ICON_COLOUR),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: call 0x3e88d0 (rcx = the object) in the icon colour; rewritten to call our stub
+            pub const ICON_COLOUR_OWNED_CALL_SITE_1: Site = Site::new(
+                0xdb6823,
+                &[],
+                Some(&crate::generated::universe_map_behavior::proposed::function::ICON_COLOUR),
+                0x3e88d0,
+                SiteKind::Call,
+                0x00,
+            );
+            /// unverified: second call 0x3e88d0 in the icon colour; rewritten to call our stub
+            pub const ICON_COLOUR_OWNED_CALL_SITE_2: Site = Site::new(
+                0xdb6865,
+                &[],
+                Some(&crate::generated::universe_map_behavior::proposed::function::ICON_COLOUR),
+                0x3e88d0,
+                SiteKind::Call,
+                0x00,
+            );
+        }
+    }
+}
+
+pub mod ik_value {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: IKValue vbtable +4: the IKValue's offset in a joint (must be 0x678)
+        pub const VBTABLE_OFFSET: Global = Global { rva: 0x2c450c4 };
+        /// checked: U::IKValue virtual table (at +0x678 of each 0x680-byte joint)
+        pub const VTABLE: Global = Global { rva: 0x2c450d0 };
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        pub mod slot {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the IKValue's value (vtable +0x28): the thunk 0xe83818 (this - 0x678) to XLib::ValueSource<float>::Get 0x474600 (movss xmm0,[rcx-0x18])
+            pub const VALUE: Slot = Slot(5);
+        }
+        pub mod rva {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the value slot's thunk (this adjusted by -0x678) to XLib::ValueSource<float>::Get; pinned 19 bytes
+            pub const GET_THUNK: u32 = 0xe83818;
+        }
+    }
+}
+
+pub mod ffi {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: relationStatus 6 (unknown): the highest X4 answers; 6 + code are ours
+        pub const RELATION_STATUS_UNKNOWN: u32 = 0x6;
+        /// unverified: GetAimAssistState's return address after its slot 34 call at 0xb02552 (the HUD's aim assist icon)
+        pub const GET_AIM_ASSIST_STATE_LOCK_RETURN: u32 = 0xb02558;
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: Lua FFI CanPlayerActivateCoverAbility; pinned 0x86 bytes; head 11 bytes with a RIP-relative load at +7
+            pub const CAN_PLAYER_ACTIVATE_COVER_ABILITY: Function =
+                Function::new(0x177680, 0x0, c"", c"ffi.can_player_activate_cover_ability");
+            /// unverified: Lua FFI GetCompSlotPlayerActions; pinned 0x40d bytes
+            pub const GET_COMP_SLOT_PLAYER_ACTIONS: Function =
+                Function::new(0x18a150, 0x0, c"", c"ffi.get_comp_slot_player_actions");
+            /// unverified: Lua FFI GetNumCompSlotPlayerActions; pinned 0x24a bytes
+            pub const GET_NUM_COMP_SLOT_PLAYER_ACTIONS: Function =
+                Function::new(0x199db0, 0x0, c"", c"ffi.get_num_comp_slot_player_actions");
+            /// unverified: Lua FFI GetObjectCoverAbilityFaction (entry jumped to our reader); pinned 0xb9 bytes
+            pub const GET_OBJECT_COVER_ABILITY_FACTION: Function =
+                Function::new(0x1a2370, 0x0, c"", c"ffi.get_object_cover_ability_faction");
+            /// unverified: Lua FFI IsPlayerCoverable; pinned 0x7b bytes
+            pub const IS_PLAYER_COVERABLE: Function =
+                Function::new(0x1b3560, 0x0, c"", c"ffi.is_player_coverable");
+            /// unverified: Lua FFI PerformCompSlotPlayerAction; pinned 0x2ad bytes
+            pub const PERFORM_COMP_SLOT_PLAYER_ACTION: Function =
+                Function::new(0x1b5450, 0x0, c"", c"ffi.perform_comp_slot_player_action");
+            /// unverified: Lua FFI SetSofttarget(id, connection)
+            pub const SET_SOFTTARGET: Function =
+                Function::new(0xb01790, 0x0, c"", c"ffi.set_softtarget");
+            /// unverified: Lua FFI GetAimAssistState: slot 34's one caller through a gun (the HUD icon); pinned 312 bytes
+            pub const GET_AIM_ASSIST_STATE: Function =
+                Function::new(0xb02450, 0x0, c"", c"ffi.get_aim_assist_state");
+            /// unverified: Lua FFI GetPlayerCoverFaction; pinned 0x69 bytes
+            pub const GET_PLAYER_COVER_FACTION: Function =
+                Function::new(0xb05dc0, 0x0, c"", c"ffi.get_player_cover_faction");
+        }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: GetRelationStatus4's first 0x70 bytes: its entry (6 bytes moved to a trampoline) and the answer record's start
+            pub const GET_RELATION_STATUS4_START: Function =
+                Function::new(0xb06640, 0x70, c"c2f7cdff9a5b7a345c481a530e9047c10bc10f485003d76f96d82d9e2e4056ae", c"ffi.get_relation_status4_start");
+        }
+        pub mod site {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: call 0x41a910 in AreWaresWithinContainerProductionLimits -> stub (rel32 CAS); window pin sha 157c41973f527c8e...
+            pub const ARE_WARES_WITHIN_PRODUCTION_LIMITS_UPDATE_CALL: Site = Site::new(
+                0x1de7f0,
+                &[],
+                None,
+                0x41a910,
+                SiteKind::Call,
+                0x00,
+            );
+            /// unverified: call 0x41a910 in GetCargo -> stub; window pin sha 83c44abd79eda8ce...
+            pub const GET_CARGO_UPDATE_CALL: Site = Site::new(
+                0x1e074d,
+                &[],
+                None,
+                0x41a910,
+                SiteKind::Call,
+                0x00,
+            );
+            /// unverified: call 0x41a910 in GetMissileCargo -> stub; window pin sha c1982d05e0e5aec0...
+            pub const GET_MISSILE_CARGO_UPDATE_CALL: Site = Site::new(
+                0x1e515d,
+                &[],
+                None,
+                0x41a910,
+                SiteKind::Call,
+                0x00,
+            );
+            /// unverified: call 0x41a910 in GetNumCargo -> stub; window pin sha f10850ffa2a54e03...
+            pub const GET_NUM_CARGO_UPDATE_CALL: Site = Site::new(
+                0x1e5bb4,
+                &[],
+                None,
+                0x41a910,
+                SiteKind::Call,
+                0x00,
+            );
+            /// unverified: call 0x41a910 in GetNumMissileCargo -> stub; window pin sha 48d1137b3d3d7700...
+            pub const GET_NUM_MISSILE_CARGO_UPDATE_CALL: Site = Site::new(
+                0x1e6eb9,
+                &[],
+                None,
+                0x41a910,
+                SiteKind::Call,
+                0x00,
+            );
+            /// unverified: call 0x41a910 in GetNumUnitCargo -> stub; window pin sha 56b0684148f84cb5...
+            pub const GET_NUM_UNIT_CARGO_UPDATE_CALL: Site = Site::new(
+                0x1e906f,
+                &[],
+                None,
+                0x41a910,
+                SiteKind::Call,
+                0x00,
+            );
+            /// unverified: call 0x41a910 in GetUnitCargo -> stub; window pin sha d0bfd1c78b2616d5...
+            pub const GET_UNIT_CARGO_UPDATE_CALL: Site = Site::new(
+                0x1ec135,
+                &[],
+                None,
+                0x41a910,
+                SiteKind::Call,
+                0x00,
+            );
+            /// unverified: call 0x41a910 in PushVentureLogbookInfo -> stub; window pin sha 0895d454843b69ca...
+            pub const PUSH_VENTURE_LOGBOOK_INFO_UPDATE_CALL: Site = Site::new(
+                0x2e93a0,
+                &[],
+                None,
+                0x41a910,
+                SiteKind::Call,
+                0x00,
+            );
+            /// unverified: Lua FFI GetRelationStatus4 (out RelationDetails2, component, connection): its entry jumps to our hook; 0x70 bytes pinned
+            pub const GET_RELATION_STATUS4: Site = Site::new(
+                0xb06640,
+                &[],
+                None,
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+        }
+    }
+}
+
+pub mod anark {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: lea rdx,[getElapsedTime] of its registration (checked to point at 0x13a28d0)
+        pub const GET_ELAPSED_TIME_REGISTRATION: u32 = 0x13a2e9a;
+        /// unverified: lea r8,["getElapsedTime"] of the same registration
+        pub const GET_ELAPSED_TIME_NAME_REGISTRATION: u32 = 0x13a2eae;
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the Anark scripts' getElapsedTime's first 0x40 bytes: its entry (5 bytes moved to a trampoline) and its read of the time
+            pub const GET_ELAPSED_TIME_START: Function =
+                Function::new(0x13a28d0, 0x40, c"56f21c5c3f4e83d27cfb26b1c4e2a6b2132b234018ea1e3dc96d251e58a33d89", c"anark.get_elapsed_time_start");
+        }
+        pub mod site {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the Anark scripts' getElapsedTime (a lua_CFunction): its entry jumps to our hook; 0x40 bytes pinned
+            pub const GET_ELAPSED_TIME: Site = Site::new(
+                0x13a28d0,
+                &[],
+                None,
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+        }
+    }
+}
+
 pub mod steering_flight_control_model {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -14664,40 +15080,6 @@ pub mod camera_controller {
             pub const IS_OF_CLASS: Slot = Slot(3);
             /// unverified: HOWN_NEXT_SLOT: the next link, vtable +0xa0 (0xd89840's walk)
             pub const NEXT: Slot = Slot(20);
-        }
-    }
-}
-
-pub mod camera_movement_controller {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    pub mod slot {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: IsOfClass (vtable +0x18)
-        pub const IS_OF_CLASS: Slot = Slot(3);
-        /// checked: (link, out PosRot, time, replace): the link's own pose onto out (vtable +0x188)
-        pub const APPLY_POSE: Slot = Slot(49);
-        /// checked: over at the frame's time (vtable +0x1b0); the render's test at 0x983186
-        pub const FINISHED: Slot = Slot(54);
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: a link off (its owner told), freed with free=1; returns its next
-            pub const DETACH_675F50: Function =
-                Function::new(0x675f50, 0x0, c"", c"camera_movement_controller.detach_675f50");
-            /// unverified: CameraMovementController pose, shared by the three classes' slot 6
-            pub const POSE: Function =
-                Function::new(0x986a10, 0x0, c"", c"camera_movement_controller.pose");
-        }
-        pub mod pin {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: pin, sha 2b59b63ab1e14d48...
-            pub const DETACH: Function =
-                Function::new(0x675f50, 0x40, c"2b59b63ab1e14d481156a4b77b64e4dfc3a5168e2a1fa91e553393fa31f2e39a", c"camera_movement_controller.detach");
         }
     }
 }
@@ -22273,32 +22655,6 @@ pub mod affine_spline {
             /// unverified: the knot weight: divss xmm2,xmm1 becomes jmp to the affine stub
             pub const CONSTRUCT_WEIGHT_SITE: Site = Site::new(
                 0x65a66e,
-                &[],
-                None,
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-        }
-    }
-}
-
-pub mod anark {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: lea rdx,[getElapsedTime] of its registration (checked to point at 0x13a28d0)
-        pub const GET_ELAPSED_TIME_REGISTRATION: u32 = 0x13a2e9a;
-        /// unverified: lea r8,["getElapsedTime"] of the same registration
-        pub const GET_ELAPSED_TIME_NAME_REGISTRATION: u32 = 0x13a2eae;
-        pub mod site {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: the Anark scripts' getElapsedTime (a lua_CFunction): its entry jumps to our hook; 0x40 bytes pinned
-            pub const GET_ELAPSED_TIME: Site = Site::new(
-                0x13a28d0,
                 &[],
                 None,
                 0x0,
@@ -32597,28 +32953,6 @@ pub mod ik_skeleton {
             /// unverified: a bone's frame; pinned 1364 bytes
             pub const BONE_FRAME: Function =
                 Function::new(0xe22b70, 0x0, c"", c"ik_skeleton.bone_frame");
-        }
-    }
-}
-
-pub mod ik_value {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: IKValue vbtable +4: the IKValue's offset in a joint (must be 0x678)
-        pub const VBTABLE_OFFSET: Global = Global { rva: 0x2c450c4 };
-        /// checked: U::IKValue virtual table (at +0x678 of each 0x680-byte joint)
-        pub const VTABLE: Global = Global { rva: 0x2c450d0 };
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        pub mod rva {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: the value slot's thunk (this adjusted by -0x678) to XLib::ValueSource<float>::Get; pinned 19 bytes
-            pub const GET_THUNK: u32 = 0xe83818;
         }
     }
 }
@@ -46388,134 +46722,6 @@ pub mod storage_module {
     }
 }
 
-pub mod ffi {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: relationStatus 6 (unknown): the highest X4 answers; 6 + code are ours
-        pub const RELATION_STATUS_UNKNOWN: u32 = 0x6;
-        /// unverified: GetAimAssistState's return address after its slot 34 call at 0xb02552 (the HUD's aim assist icon)
-        pub const GET_AIM_ASSIST_STATE_LOCK_RETURN: u32 = 0xb02558;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: Lua FFI CanPlayerActivateCoverAbility; pinned 0x86 bytes; head 11 bytes with a RIP-relative load at +7
-            pub const CAN_PLAYER_ACTIVATE_COVER_ABILITY: Function =
-                Function::new(0x177680, 0x0, c"", c"ffi.can_player_activate_cover_ability");
-            /// unverified: Lua FFI GetCompSlotPlayerActions; pinned 0x40d bytes
-            pub const GET_COMP_SLOT_PLAYER_ACTIONS: Function =
-                Function::new(0x18a150, 0x0, c"", c"ffi.get_comp_slot_player_actions");
-            /// unverified: Lua FFI GetNumCompSlotPlayerActions; pinned 0x24a bytes
-            pub const GET_NUM_COMP_SLOT_PLAYER_ACTIONS: Function =
-                Function::new(0x199db0, 0x0, c"", c"ffi.get_num_comp_slot_player_actions");
-            /// unverified: Lua FFI GetObjectCoverAbilityFaction (entry jumped to our reader); pinned 0xb9 bytes
-            pub const GET_OBJECT_COVER_ABILITY_FACTION: Function =
-                Function::new(0x1a2370, 0x0, c"", c"ffi.get_object_cover_ability_faction");
-            /// unverified: Lua FFI IsPlayerCoverable; pinned 0x7b bytes
-            pub const IS_PLAYER_COVERABLE: Function =
-                Function::new(0x1b3560, 0x0, c"", c"ffi.is_player_coverable");
-            /// unverified: Lua FFI PerformCompSlotPlayerAction; pinned 0x2ad bytes
-            pub const PERFORM_COMP_SLOT_PLAYER_ACTION: Function =
-                Function::new(0x1b5450, 0x0, c"", c"ffi.perform_comp_slot_player_action");
-            /// unverified: Lua FFI SetSofttarget(id, connection)
-            pub const SET_SOFTTARGET: Function =
-                Function::new(0xb01790, 0x0, c"", c"ffi.set_softtarget");
-            /// unverified: Lua FFI GetAimAssistState: slot 34's one caller through a gun (the HUD icon); pinned 312 bytes
-            pub const GET_AIM_ASSIST_STATE: Function =
-                Function::new(0xb02450, 0x0, c"", c"ffi.get_aim_assist_state");
-            /// unverified: Lua FFI GetPlayerCoverFaction; pinned 0x69 bytes
-            pub const GET_PLAYER_COVER_FACTION: Function =
-                Function::new(0xb05dc0, 0x0, c"", c"ffi.get_player_cover_faction");
-        }
-        pub mod site {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: call 0x41a910 in AreWaresWithinContainerProductionLimits -> stub (rel32 CAS); window pin sha 157c41973f527c8e...
-            pub const ARE_WARES_WITHIN_PRODUCTION_LIMITS_UPDATE_CALL: Site = Site::new(
-                0x1de7f0,
-                &[],
-                None,
-                0x41a910,
-                SiteKind::Call,
-                0x00,
-            );
-            /// unverified: call 0x41a910 in GetCargo -> stub; window pin sha 83c44abd79eda8ce...
-            pub const GET_CARGO_UPDATE_CALL: Site = Site::new(
-                0x1e074d,
-                &[],
-                None,
-                0x41a910,
-                SiteKind::Call,
-                0x00,
-            );
-            /// unverified: call 0x41a910 in GetMissileCargo -> stub; window pin sha c1982d05e0e5aec0...
-            pub const GET_MISSILE_CARGO_UPDATE_CALL: Site = Site::new(
-                0x1e515d,
-                &[],
-                None,
-                0x41a910,
-                SiteKind::Call,
-                0x00,
-            );
-            /// unverified: call 0x41a910 in GetNumCargo -> stub; window pin sha f10850ffa2a54e03...
-            pub const GET_NUM_CARGO_UPDATE_CALL: Site = Site::new(
-                0x1e5bb4,
-                &[],
-                None,
-                0x41a910,
-                SiteKind::Call,
-                0x00,
-            );
-            /// unverified: call 0x41a910 in GetNumMissileCargo -> stub; window pin sha 48d1137b3d3d7700...
-            pub const GET_NUM_MISSILE_CARGO_UPDATE_CALL: Site = Site::new(
-                0x1e6eb9,
-                &[],
-                None,
-                0x41a910,
-                SiteKind::Call,
-                0x00,
-            );
-            /// unverified: call 0x41a910 in GetNumUnitCargo -> stub; window pin sha 56b0684148f84cb5...
-            pub const GET_NUM_UNIT_CARGO_UPDATE_CALL: Site = Site::new(
-                0x1e906f,
-                &[],
-                None,
-                0x41a910,
-                SiteKind::Call,
-                0x00,
-            );
-            /// unverified: call 0x41a910 in GetUnitCargo -> stub; window pin sha d0bfd1c78b2616d5...
-            pub const GET_UNIT_CARGO_UPDATE_CALL: Site = Site::new(
-                0x1ec135,
-                &[],
-                None,
-                0x41a910,
-                SiteKind::Call,
-                0x00,
-            );
-            /// unverified: call 0x41a910 in PushVentureLogbookInfo -> stub; window pin sha 0895d454843b69ca...
-            pub const PUSH_VENTURE_LOGBOOK_INFO_UPDATE_CALL: Site = Site::new(
-                0x2e93a0,
-                &[],
-                None,
-                0x41a910,
-                SiteKind::Call,
-                0x00,
-            );
-            /// unverified: Lua FFI GetRelationStatus4 (out RelationDetails2, component, connection): its entry jumps to our hook; 0x70 bytes pinned
-            pub const GET_RELATION_STATUS4: Site = Site::new(
-                0xb06640,
-                &[],
-                None,
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-        }
-    }
-}
-
 pub mod frame {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -50916,176 +51122,6 @@ pub mod universe_macro_map_behavior {
                 None,
                 0x0,
                 SiteKind::Other,
-                0x00,
-            );
-        }
-    }
-}
-
-pub mod universe_map_behavior {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    pub mod function {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// audited: the map's render pass (HoloMap render slot 915 0xe197f0 calls it with the camera): one render queue per 'Universe Map - *' layer filled with gate links, highways, order and defence paths, objects, icons
-        pub const RENDER_MAP_LAYERS_FOR_CAMERA: Function =
-            Function::new(0xdb8580, 0x0, c"", c"universe_map_behavior.render_map_layers_for_camera");
-    }
-    pub mod site {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: cockpit view switch (0x9f9fe0): its PostEvent call, re-pointed at the wrapper
-        pub const ACTIVATE_COCKPIT_VIEW_POST_EVENT_SITE: Site = Site::new(
-            0x9fa361,
-            &[],
-            None,
-            0x99a3f0,
-            SiteKind::Call,
-            0x00,
-        );
-        /// checked: external view switch (0x9fa3f0): its PostEvent call
-        pub const ACTIVATE_EXTERNAL_VIEW_POST_EVENT_SITE: Site = Site::new(
-            0x9fa8d8,
-            &[],
-            None,
-            0x99a3f0,
-            SiteKind::Call,
-            0x00,
-        );
-        /// checked: external target view switch (0x9faad0): its PostEvent call
-        pub const ACTIVATE_EXTERNAL_TARGET_VIEW_POST_EVENT_SITE: Site = Site::new(
-            0x9fafc1,
-            &[],
-            Some(&crate::generated::player_camera::proposed::function::SWITCH_TARGET_VIEW),
-            0x99a3f0,
-            SiteKind::Call,
-            0x00,
-        );
-        /// checked: floating view switch (0x9fb120): its PostEvent call
-        pub const ACTIVATE_FLOATING_VIEW_POST_EVENT_SITE: Site = Site::new(
-            0x9fb636,
-            &[],
-            None,
-            0x99a3f0,
-            SiteKind::Call,
-            0x00,
-        );
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: each call site's pinned window starts this far before the call (VEV_PIN_BEFORE)
-        pub const VIEW_SWITCH_POST_EVENT_PIN_BEFORE: u32 = 0x70;
-        /// unverified: length of each call site's pinned window (VEV_PIN_SIZE)
-        pub const VIEW_SWITCH_POST_EVENT_PIN_SIZE: u32 = 0x80;
-        /// unverified: call site on the map's request chain (comment only)
-        pub const REQUEST_CHAIN_SITE_1: u32 = 0x983382;
-        /// unverified: call site on the map's request chain (comment only)
-        pub const REQUEST_CHAIN_SITE_3: u32 = 0xdbc8c7;
-        /// unverified: call in the map focus on an order (UniverseMapBehavior vfunc19)
-        pub const FOCUS_ORDER_LOCATION_CALL: u32 = 0xdbf08f;
-        /// unverified: comment only: third caller (in UniverseMapBehavior slot 144, through 0x114f150)
-        pub const OFFER_LIST_CALL: u32 = 0xdc7903;
-        /// unverified: the sector's own kind 8 request, flags 9 (comment only; the test checks the call)
-        pub const SECTOR_REQUEST_SITE: u32 = 0xdc8d5d;
-        /// unverified: call site on the map's request chain (comment only)
-        pub const REQUEST_CHAIN_SITE_4: u32 = 0xdc8d62;
-        /// unverified: the map's cache request per highway (comment only)
-        pub const REQUEST_HIGHWAY_SITE: u32 = 0xdc99da;
-        /// unverified: call site on the map's request chain (comment only)
-        pub const REQUEST_CHAIN_SITE_5: u32 = 0xdcaaf7;
-        /// unverified: call site of 0x3f9760 in the map's draw routine (comment only)
-        pub const DRAW_STORAGE_QUERY_CALL: u32 = 0xdd081a;
-        /// unverified: return address after the call at 0xdd081a (0x3f9760) in the map's draw routine 0xdcc0d0
-        pub const DRAW_STORAGE_QUERY_RETURN: u32 = 0xdd081f;
-        /// unverified: call site of 0x4254a0 (comment only)
-        pub const DRAW_STATION_QUERY_CALL: u32 = 0xdd131d;
-        /// unverified: return address after the call at 0xdd131d (0x4254a0) in the map's draw routine
-        pub const DRAW_STATION_QUERY_RETURN: u32 = 0xdd1322;
-        /// unverified: call in the map drawing of an order and its line (0xded080)
-        pub const DRAW_ORDER_LOCATION_CALL: u32 = 0xded1ae;
-        /// unverified: call site on the map's request chain (comment only)
-        pub const REQUEST_CHAIN_SITE_2: u32 = 0xe19901;
-        pub mod slot {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: U::UniverseMapBehavior::vfunc144 (comment only)
-            pub const UPDATE: Slot = Slot(1804096);
-        }
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: UI replay hook CinematicActivate (family flight); entry prefix 5 bytes hooked; pinned, 398 bytes
-            pub const CINEMATIC_ACTIVATE: Function =
-                Function::new(0x9fb6e0, 0x0, c"", c"universe_map_behavior.cinematic_activate");
-            /// unverified: UI replay hook CinematicLiveStream (family flight); entry prefix 5 bytes hooked; pinned, 486 bytes
-            pub const CINEMATIC_LIVE_STREAM: Function =
-                Function::new(0x9fb870, 0x0, c"", c"universe_map_behavior.cinematic_live_stream");
-            /// unverified: UI replay hook CinematicTarget (family flight); entry prefix 5 bytes hooked; pinned, 368 bytes
-            pub const CINEMATIC_TARGET: Function =
-                Function::new(0x9fba60, 0x0, c"", c"universe_map_behavior.cinematic_target");
-            /// unverified: UI replay hook CinematicLocation (family flight); entry prefix 5 bytes hooked; pinned, 368 bytes
-            pub const CINEMATIC_LOCATION: Function =
-                Function::new(0x9fbbd0, 0x0, c"", c"universe_map_behavior.cinematic_location");
-            /// unverified: an object's icon colour on the map and the HUD radar; pinned, 0x140 bytes
-            pub const ICON_COLOUR: Function =
-                Function::new(0xdb6770, 0x0, c"", c"universe_map_behavior.icon_colour");
-            /// unverified: add shown object to map: slot 144 of UniverseMapBehavior; Shows per object map output. Rest not decoded.
-            pub const ADD_SHOWN_OBJECT_TO_MAP: Function =
-                Function::new(0xdc3a00, 0x0, c"", c"universe_map_behavior.add_shown_object_to_map");
-            /// unverified: the other map caller of 0xdcaa00 (comment only)
-            pub const REFRESH_SHOWN: Function =
-                Function::new(0xdc8dd0, 0x0, c"", c"universe_map_behavior.refresh_shown");
-            /// unverified: map refresh of a shown ship's engine parameters (behavior, ship); detoured; pinned, 0x8a bytes; 5 stolen bytes
-            pub const REFRESH_SHIP: Function =
-                Function::new(0xdcaa00, 0x0, c"", c"universe_map_behavior.refresh_ship");
-            /// unverified: two cache requests for a docked ship (bay and its parents) (comment only)
-            pub const REQUEST_DOCKED_SHIP: Function =
-                Function::new(0xdcaa90, 0x0, c"", c"universe_map_behavior.request_docked_ship");
-            /// unverified: the map's draw routine (comment only)
-            pub const DRAW: Function =
-                Function::new(0xdcc0d0, 0x0, c"", c"universe_map_behavior.draw");
-        }
-        pub mod pin {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: pin of the cockpit site's window (site - 0x70, 0x80 bytes)
-            pub const ACTIVATE_COCKPIT_VIEW: Function =
-                Function::new(0x9fa2f1, 0x80, c"f38c6f23589c3e27a1759e08233775f0eec27e6db40ab6760f78b1ac3dcabe16", c"universe_map_behavior.activate_cockpit_view");
-            /// unverified: pin of the external site's window (site - 0x70, 0x80 bytes)
-            pub const ACTIVATE_EXTERNAL_VIEW: Function =
-                Function::new(0x9fa868, 0x80, c"3d0d2e9a398971dcbfeaa2e80fb8ec73b25d305a23ae9005388c14c44d2e233c", c"universe_map_behavior.activate_external_view");
-            /// unverified: pin of the external target site's window (site - 0x70, 0x80 bytes)
-            pub const ACTIVATE_EXTERNAL_TARGET_VIEW: Function =
-                Function::new(0x9faf51, 0x80, c"5d1abfb14d091b387e74cbb25d2a08e2178ed46b65ff57b16a85274ab5c20c6f", c"universe_map_behavior.activate_external_target_view");
-            /// unverified: pin of the floating site's window (site - 0x70, 0x80 bytes)
-            pub const ACTIVATE_FLOATING_VIEW: Function =
-                Function::new(0x9fb5c6, 0x80, c"ab21b35a48344086cb549844cb2245d516f234d65a7516d10332ec65fc540b27", c"universe_map_behavior.activate_floating_view");
-        }
-        pub mod site {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: U::UniverseMapBehavior's icon colour (the map and the HUD radar): its entry jumps to our hook
-            pub const ICON_COLOUR_DB6770: Site = Site::new(
-                0xdb6770,
-                &[],
-                Some(&crate::generated::universe_map_behavior::proposed::function::ICON_COLOUR),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: call 0x3e88d0 (rcx = the object) in the icon colour; rewritten to call our stub
-            pub const ICON_COLOUR_OWNED_CALL_SITE_1: Site = Site::new(
-                0xdb6823,
-                &[],
-                Some(&crate::generated::universe_map_behavior::proposed::function::ICON_COLOUR),
-                0x3e88d0,
-                SiteKind::Call,
-                0x00,
-            );
-            /// unverified: second call 0x3e88d0 in the icon colour; rewritten to call our stub
-            pub const ICON_COLOUR_OWNED_CALL_SITE_2: Site = Site::new(
-                0xdb6865,
-                &[],
-                Some(&crate::generated::universe_map_behavior::proposed::function::ICON_COLOUR),
-                0x3e88d0,
-                SiteKind::Call,
                 0x00,
             );
         }

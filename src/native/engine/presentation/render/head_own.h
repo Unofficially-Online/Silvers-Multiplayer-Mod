@@ -6,6 +6,7 @@
  * Turn on: native_gate_head_own (on in every session; 'observe' only counts). Stop 263 when a hook is lost.
  * History: docs/native/history/head_own.md */
 
+#ifndef X4MP_RUST_HEAD_OWN /* the C module; Rust: src/native/rust/engine */
 /* Entry points (the Lua surface is presentation/render/lua/head_own_lua.h).
  *   hown_arm(mode)                gate.head_own(1|2): before the first tick, frame thread
  *   hown_intact()                 core/gate.c, every gate tick: both hooks ours, else stop HOWN_STOP_REASON
@@ -21,42 +22,7 @@
  *   native_gate_head_own   true (default) | 'observe': counts what it would skip or keep, X4 does as it does.
  * Stop reason HOWN_STOP_REASON: a hook was lost. */
 
-/* ---- X4 sites and the near page ---- */
-
-#define HOWN_STOP_REASON 263u
-#define HOWN_MAKE 0xd895a0u /* (controller): a cockpit head on the camera for it, when the camera has none */
-#define HOWN_MAKE_PIN 0x40u /* its first bytes (0x40 of 0x29a; a pinned allocation site lies further in) */
-#define HOWN_MAKE_SHA "0b59be90a0c73c5ec6bcd16ab2a59764159136aebb00c2b8b4f9bb8eca581509"
-#define HOWN_DROP 0xd89840u /* (): the camera's first class 7 link off (a PlayerController's end, 0xd849e3) */
-#define HOWN_DROP_SIZE 0x7fu
-#define HOWN_DROP_SHA "468d2289030d02b2d7eab8859fc95d1da1540840de540623458f6eee266d4f07"
-#define HOWN_UNLINK 0x9828a0u /* (camera, link): a link off the chain and freed (0x675f50) */
-#define HOWN_UNLINK_SIZE 0x70u
-#define HOWN_UNLINK_SHA "651d156fc90ec1c2f7ca9880b980ef0f3406571dc7f4de6a023d20c9d0632272"
-#define HOWN_CAMERA 0x3d0u /* Universe: this client's player camera */
-#define HOWN_CHAIN 0x20u /* Camera: the chain's first link */
-#define HOWN_OWNER 0x90u /* a CockpitHead link: the PlayerController it sways with */
-#define HOWN_ISA_SLOT 3u /* vtable +0x18: IsOfClass(link, class) */
-#define HOWN_NEXT_SLOT 20u /* vtable +0xa0: the next link (0xd89840's walk) */
-#define HOWN_HEAD_CLASS 7
-#define HOWN_LINKS 64u /* the walks' bound: a loop guard */
-/* Component: its movement controller (a seated player's ship: its PlayerController) */
-#define HOWN_SHIP_CONTROLLER 0x200u
-#define HOWN_MAKE_STUB 0x00u /* on this module's own near page */
-#define HOWN_MAKE_TRAMPOLINE 0x20u /* d895a0's first instruction, then on at +5 */
-#define HOWN_DROP_STUB 0x40u
-enum {
-    HOWN_OFF = 0,
-    HOWN_ON = 1,
-    HOWN_OBSERVE = 2
-};
-typedef void (*hown_make_fn)(void *controller);
-typedef void *(*hown_unlink_fn)(void *camera, void *link);
-typedef unsigned char (*hown_isa_fn)(void *link, int cls);
-typedef void *(*hown_next_fn)(void *link);
-static const unsigned char hown_make_head[5] = {0x48, 0x89, 0x5c, 0x24, 0x08}; /* mov [rsp+8],rbx */
-static const unsigned char hown_drop_head[5] = {0x48, 0x83, 0xec, 0x28,
-                                                0x48}; /* sub rsp,0x28; the first byte of the load */
+#include "presentation/render/head_own/types.h"
 
 /* ---- State ---- */
 
@@ -71,7 +37,7 @@ static volatile LONG64 hown_asked, hown_made, hown_skipped, hown_dropped, hown_k
 /* X4's functions and globals, set at arming; tests set their own. */
 static hown_make_fn hown_make_original; /* the trampoline (tests: theirs) */
 static hown_unlink_fn hown_unlink; /* X4's 0x9828a0 (tests: theirs) */
-static unsigned char *const volatile *hown_universe; /* X4's universe pointer (tests: theirs) */
+#include "presentation/render/head_own/c_shared.h"
 static uintptr_t hown_head_vtable; /* the CockpitHead class's vtable (status rows; tests: theirs) */
 static unsigned hown_own_test; /* tests: this client's own slot */
 
@@ -359,3 +325,6 @@ static int hown_status(char *out, size_t capacity) {
     status_text(&row, "why", hown_why);
     return status_end(&row);
 }
+#else
+#include "presentation/render/head_own/rust.h"
+#endif

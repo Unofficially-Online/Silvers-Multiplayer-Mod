@@ -3,6 +3,7 @@
  * Turn on: native_gate_fpc_base = true (on by default) | 'observe'.
  * History: docs/native/history/fpc_base.md */
 
+#ifndef X4MP_RUST_FPC_BASE /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming and status ---- */
 
 /* gate.fpc_base(1) on, (2) observe: a seated player's eye base is its seat on every client. */
@@ -22,3 +23,9 @@ static int lua_fpc_base_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/camera/fpc_base/rust_check.h"
+#endif
+#else
+#include "players/camera/fpc_base/rust_lua.h"
+#endif

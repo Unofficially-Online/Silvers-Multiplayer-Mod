@@ -82,6 +82,11 @@ typedef struct { uintptr_t raw; } x4_character_class; /*  */
 typedef struct { uintptr_t raw; } x4_s_character_base_class; /*  */
 typedef struct { uintptr_t raw; } x4_randomized_formation_shape; /*  */
 typedef struct { uintptr_t raw; } x4_msvc_string; /*  */
+typedef struct { uintptr_t raw; } x4_camera_movement_controller; /*  */
+typedef struct { uintptr_t raw; } x4_universe_map_behavior; /*  */
+typedef struct { uintptr_t raw; } x4_ik_value; /*  */
+typedef struct { uintptr_t raw; } x4_ffi; /*  */
+typedef struct { uintptr_t raw; } x4_anark; /*  */
 typedef struct { uintptr_t raw; } x4_steering_flight_control_model; /*  */
 typedef struct { uintptr_t raw; } x4_find_space_in_range_action; /*  */
 typedef struct { uintptr_t raw; } x4_std_vector; /*  */
@@ -126,7 +131,6 @@ typedef struct { uintptr_t raw; } x4_animation_controller; /*  */
 typedef struct { uintptr_t raw; } x4_basic_shoot_controller; /*  */
 typedef struct { uintptr_t raw; } x4_bullet_movement_controller; /*  */
 typedef struct { uintptr_t raw; } x4_camera_controller; /*  */
-typedef struct { uintptr_t raw; } x4_camera_movement_controller; /*  */
 typedef struct { uintptr_t raw; } x4_controller; /*  */
 typedef struct { uintptr_t raw; } x4_crowd_agent_controller; /*  */
 typedef struct { uintptr_t raw; } x4_first_person_action; /*  */
@@ -315,7 +319,6 @@ typedef struct { uintptr_t raw; } x4_add_target_point_to_path_order; /*  */
 typedef struct { uintptr_t raw; } x4_addon_manager; /*  */
 typedef struct { uintptr_t raw; } x4_adjacent_zone_scanner; /*  */
 typedef struct { uintptr_t raw; } x4_affine_spline; /*  */
-typedef struct { uintptr_t raw; } x4_anark; /*  */
 typedef struct { uintptr_t raw; } x4_anark_element; /*  */
 typedef struct { uintptr_t raw; } x4_anark_lua; /*  */
 typedef struct { uintptr_t raw; } x4_anark_node; /*  */
@@ -488,7 +491,6 @@ typedef struct { uintptr_t raw; } x4_ignore_collision_map; /*  */
 typedef struct { uintptr_t raw; } x4_ik_joint; /*  */
 typedef struct { uintptr_t raw; } x4_ik_joint_definition; /*  */
 typedef struct { uintptr_t raw; } x4_ik_skeleton; /*  */
-typedef struct { uintptr_t raw; } x4_ik_value; /*  */
 typedef struct { uintptr_t raw; } x4_implementation; /*  */
 typedef struct { uintptr_t raw; } x4_import; /*  */
 typedef struct { uintptr_t raw; } x4_influence_list; /*  */
@@ -938,7 +940,6 @@ typedef struct { uintptr_t raw; } x4_production_module; /*  */
 typedef struct { uintptr_t raw; } x4_production_started_event; /*  */
 typedef struct { uintptr_t raw; } x4_station; /*  */
 typedef struct { uintptr_t raw; } x4_storage_module; /*  */
-typedef struct { uintptr_t raw; } x4_ffi; /*  */
 typedef struct { uintptr_t raw; } x4_frame; /*  */
 typedef struct { uintptr_t raw; } x4_frame_generation; /*  */
 typedef struct { uintptr_t raw; } x4_frame_tick; /*  */
@@ -1032,7 +1033,6 @@ typedef struct { uintptr_t raw; } x4_space; /*  */
 typedef struct { uintptr_t raw; } x4_space_suit; /*  */
 typedef struct { uintptr_t raw; } x4_universe_frame_update; /*  */
 typedef struct { uintptr_t raw; } x4_universe_macro_map_behavior; /*  */
-typedef struct { uintptr_t raw; } x4_universe_map_behavior; /*  */
 typedef struct { uintptr_t raw; } x4_zone_reference_node; /*  */
 typedef struct { uintptr_t raw; } x4_zone_registry; /*  */
 typedef struct { uintptr_t raw; } x4_zone_reservation; /*  */
@@ -1061,6 +1061,9 @@ static const x4_function x4_fn_component_has_camera_anchor = {0x3e50e0u, 0xceu, 
 #define X4_COMPONENT_IS_REAL_CLASS_STUB_LEA_END 0xau
 /* audited: name audit (blind slots S-26): the call [r10+0x15e8] of slot 701 (the attention change handler) inside SetAttention 0x3d5660 */
 #define X4_RVA_COMPONENT_SET_ATTENTION_CALL_ATTENTION_CHANGE_HANDLER 0x3d5740u
+/* unverified: the UI's own-property test's first 0x100 bytes (past its .pdata start chunk): entry, owner test, the call of is_player_property */
+#define X4_RVA_COMPONENT_IS_OWN_PROPERTY_FOR_UI_WHOLE 0x8c71e0u
+static const x4_function x4_pin_component_is_own_property_for_ui_whole = {0x8c71e0u, 0x100u, "66467379c0487224c5fe4a1973e1478d83ced9741010cc13b5e71e243fecfed6", "component.is_own_property_for_ui_whole"};
 /* unverified: bytes of the pure IsRealClass stub body the census pins (with its rel32 zeroed) */
 #define X4_COMPONENT_IS_REAL_CLASS_STUB_SIZE 0x24u
 /* unverified: class 36: objects with hull and shields; the census hashes their health */
@@ -3619,6 +3622,9 @@ static const x4_function x4_pin_player_controller_get_transform_whole = {0xd8a68
 #define X4_RVA_PLAYER_CONTROLLER_MOVE_STRAFE_LEFT_SOUND_START 0xd98622u
 /* unverified: the ship the PlayerController flies: X4's take (ship vtable slot 1074) sets it to the ship that made it */
 #define X4_OFF_PLAYER_CONTROLLER_CONTROLLED 0x28u
+/* unverified: the cockpit head maker's first 0x40 bytes: its entry (5 bytes moved to a trampoline) and the camera's chain test before the allocation */
+#define X4_RVA_PLAYER_CONTROLLER_MAKE_COCKPIT_HEAD_START 0xd895a0u
+static const x4_function x4_pin_player_controller_make_cockpit_head_start = {0xd895a0u, 0x40u, "0b59be90a0c73c5ec6bcd16ab2a59764159136aebb00c2b8b4f9bb8eca581509", "player_controller.make_cockpit_head_start"};
 /* unverified: PlayerController constructor from a former navigation controller (runs the transfer constructor 0xea4c00, then stores its own vtable); pin, whole */
 #define X4_RVA_PLAYER_CONTROLLER_CONSTRUCT_FROM 0xd83ae0u
 static const x4_function x4_fn_player_controller_construct_from = {0xd83ae0u, 0x2f9u, "8dc02f6d8f93ead6ba5f019efcebfcc668721cfb63bf05de76f6c1b44616cd93", "player_controller.construct_from"};
@@ -5461,6 +5467,170 @@ static const x4_function x4_pin_randomized_formation_shape_member_offset_whole =
 /* unverified: MSVC std::string: length +16, capacity +24, inline buffer when capacity < 16 */
 #define X4_MSVC_STRING_LENGTH 0x10u
 
+/* ---- camera_movement_controller ---- */
+
+/* unverified: the next link of a camera's controller chain: the unlink 0x9828a0 walks +0x80 from the camera's +0x20 */
+#define X4_OFF_CAMERA_MOVEMENT_CONTROLLER_NEXT 0x80u
+/* unverified: the link's pose (vtable +0x30): 0x986a10 in the UI anchor, cockpit head and shaking classes */
+#define X4_SLOT_CAMERA_MOVEMENT_CONTROLLER_POSE 6u
+#define X4_RVA_CAMERA_MOVEMENT_CONTROLLER_DETACH 0x675f50u /* unverified: pin, sha 2b59b63ab1e14d48... */
+static const x4_function x4_pin_camera_movement_controller_detach = {0x675f50u, 0x40u, "2b59b63ab1e14d481156a4b77b64e4dfc3a5168e2a1fa91e553393fa31f2e39a", "camera_movement_controller.detach"};
+/* unverified: a link off (its owner told), freed with free=1; returns its next */
+#define X4_RVA_CAMERA_MOVEMENT_CONTROLLER_DETACH_675F50 0x675f50u
+static const x4_function x4_fn_camera_movement_controller_detach_675f50 = {0x675f50u, 0x0u, "", "camera_movement_controller.detach_675f50"};
+/* unverified: CameraMovementController pose, shared by the three classes' slot 6 */
+#define X4_RVA_CAMERA_MOVEMENT_CONTROLLER_POSE 0x986a10u
+static const x4_function x4_fn_camera_movement_controller_pose = {0x986a10u, 0x0u, "", "camera_movement_controller.pose"};
+#define X4_SLOT_CAMERA_MOVEMENT_CONTROLLER_IS_OF_CLASS 3u /* checked: IsOfClass (vtable +0x18) */
+/* checked: (link, out PosRot, time, replace): the link's own pose onto out (vtable +0x188) */
+#define X4_SLOT_CAMERA_MOVEMENT_CONTROLLER_APPLY_POSE 49u
+/* checked: over at the frame's time (vtable +0x1b0); the render's test at 0x983186 */
+#define X4_SLOT_CAMERA_MOVEMENT_CONTROLLER_FINISHED 54u
+
+/* ---- universe_map_behavior ---- */
+
+/* unverified: the icon colour's first 0x140 bytes (past its .pdata start chunk): both calls of component is_player_property */
+#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_ICON_COLOUR_WHOLE 0xdb6770u
+static const x4_function x4_pin_universe_map_behavior_icon_colour_whole = {0xdb6770u, 0x140u, "406a035b7327c53516608ea71652af39a04acbaafb32260649c82372fc101150", "universe_map_behavior.icon_colour_whole"};
+/* unverified: the icon colour's choice among the palette's relation colours (+0x40..+0x88), to its last ret */
+#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_ICON_COLOUR_RELATION_COLOURS 0xdb6909u
+static const x4_function x4_pin_universe_map_behavior_icon_colour_relation_colours = {0xdb6909u, 0xf4u, "f08094dd13b488a7bcd6c4dbcd8c1dbd298c16080e701558b7379a3dc03f610f", "universe_map_behavior.icon_colour_relation_colours"};
+/* unverified: pin of the cockpit site's window (site - 0x70, 0x80 bytes) */
+#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_ACTIVATE_COCKPIT_VIEW 0x9fa2f1u
+static const x4_function x4_pin_universe_map_behavior_activate_cockpit_view = {0x9fa2f1u, 0x80u, "f38c6f23589c3e27a1759e08233775f0eec27e6db40ab6760f78b1ac3dcabe16", "universe_map_behavior.activate_cockpit_view"};
+/* unverified: pin of the external site's window (site - 0x70, 0x80 bytes) */
+#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_ACTIVATE_EXTERNAL_VIEW 0x9fa868u
+static const x4_function x4_pin_universe_map_behavior_activate_external_view = {0x9fa868u, 0x80u, "3d0d2e9a398971dcbfeaa2e80fb8ec73b25d305a23ae9005388c14c44d2e233c", "universe_map_behavior.activate_external_view"};
+/* unverified: pin of the external target site's window (site - 0x70, 0x80 bytes) */
+#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_ACTIVATE_EXTERNAL_TARGET_VIEW 0x9faf51u
+static const x4_function x4_pin_universe_map_behavior_activate_external_target_view = {0x9faf51u, 0x80u, "5d1abfb14d091b387e74cbb25d2a08e2178ed46b65ff57b16a85274ab5c20c6f", "universe_map_behavior.activate_external_target_view"};
+/* unverified: pin of the floating site's window (site - 0x70, 0x80 bytes) */
+#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_ACTIVATE_FLOATING_VIEW 0x9fb5c6u
+static const x4_function x4_pin_universe_map_behavior_activate_floating_view = {0x9fb5c6u, 0x80u, "ab21b35a48344086cb549844cb2245d516f234d65a7516d10332ec65fc540b27", "universe_map_behavior.activate_floating_view"};
+/* unverified: UI replay hook CinematicActivate (family flight); entry prefix 5 bytes hooked; pinned, 398 bytes */
+#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_CINEMATIC_ACTIVATE 0x9fb6e0u
+static const x4_function x4_fn_universe_map_behavior_cinematic_activate = {0x9fb6e0u, 0x0u, "", "universe_map_behavior.cinematic_activate"};
+/* unverified: UI replay hook CinematicLiveStream (family flight); entry prefix 5 bytes hooked; pinned, 486 bytes */
+#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_CINEMATIC_LIVE_STREAM 0x9fb870u
+static const x4_function x4_fn_universe_map_behavior_cinematic_live_stream = {0x9fb870u, 0x0u, "", "universe_map_behavior.cinematic_live_stream"};
+/* unverified: UI replay hook CinematicTarget (family flight); entry prefix 5 bytes hooked; pinned, 368 bytes */
+#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_CINEMATIC_TARGET 0x9fba60u
+static const x4_function x4_fn_universe_map_behavior_cinematic_target = {0x9fba60u, 0x0u, "", "universe_map_behavior.cinematic_target"};
+/* unverified: UI replay hook CinematicLocation (family flight); entry prefix 5 bytes hooked; pinned, 368 bytes */
+#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_CINEMATIC_LOCATION 0x9fbbd0u
+static const x4_function x4_fn_universe_map_behavior_cinematic_location = {0x9fbbd0u, 0x0u, "", "universe_map_behavior.cinematic_location"};
+/* unverified: an object's icon colour on the map and the HUD radar; pinned, 0x140 bytes */
+#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_ICON_COLOUR 0xdb6770u
+static const x4_function x4_fn_universe_map_behavior_icon_colour = {0xdb6770u, 0x0u, "", "universe_map_behavior.icon_colour"};
+/* audited: the map's render pass (HoloMap render slot 915 0xe197f0 calls it with the camera): one render queue per 'Universe Map - *' layer filled with gate links, highways, order and defence paths, objects, icons */
+#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_RENDER_MAP_LAYERS_FOR_CAMERA 0xdb8580u
+static const x4_function x4_fn_universe_map_behavior_render_map_layers_for_camera = {0xdb8580u, 0x0u, "", "universe_map_behavior.render_map_layers_for_camera"};
+/* unverified: add shown object to map: slot 144 of UniverseMapBehavior; Shows per object map output. Rest not decoded. */
+#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_ADD_SHOWN_OBJECT_TO_MAP 0xdc3a00u
+static const x4_function x4_fn_universe_map_behavior_add_shown_object_to_map = {0xdc3a00u, 0x0u, "", "universe_map_behavior.add_shown_object_to_map"};
+/* unverified: the other map caller of 0xdcaa00 (comment only) */
+#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_REFRESH_SHOWN 0xdc8dd0u
+static const x4_function x4_fn_universe_map_behavior_refresh_shown = {0xdc8dd0u, 0x0u, "", "universe_map_behavior.refresh_shown"};
+/* unverified: map refresh of a shown ship's engine parameters (behavior, ship); detoured; pinned, 0x8a bytes; 5 stolen bytes */
+#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_REFRESH_SHIP 0xdcaa00u
+static const x4_function x4_fn_universe_map_behavior_refresh_ship = {0xdcaa00u, 0x0u, "", "universe_map_behavior.refresh_ship"};
+/* unverified: two cache requests for a docked ship (bay and its parents) (comment only) */
+#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_REQUEST_DOCKED_SHIP 0xdcaa90u
+static const x4_function x4_fn_universe_map_behavior_request_docked_ship = {0xdcaa90u, 0x0u, "", "universe_map_behavior.request_docked_ship"};
+#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_DRAW 0xdcc0d0u /* unverified: the map's draw routine (comment only) */
+static const x4_function x4_fn_universe_map_behavior_draw = {0xdcc0d0u, 0x0u, "", "universe_map_behavior.draw"};
+/* unverified: each call site's pinned window starts this far before the call (VEV_PIN_BEFORE) */
+#define X4_UNIVERSE_MAP_BEHAVIOR_VIEW_SWITCH_POST_EVENT_PIN_BEFORE 0x70u
+/* unverified: length of each call site's pinned window (VEV_PIN_SIZE) */
+#define X4_UNIVERSE_MAP_BEHAVIOR_VIEW_SWITCH_POST_EVENT_PIN_SIZE 0x80u
+/* unverified: U::UniverseMapBehavior::vfunc144 (comment only) */
+#define X4_SLOT_UNIVERSE_MAP_BEHAVIOR_UPDATE 1804096u
+/* unverified: call site on the map's request chain (comment only) */
+#define X4_UNIVERSE_MAP_BEHAVIOR_REQUEST_CHAIN_SITE_1 0x983382u
+/* unverified: call site on the map's request chain (comment only) */
+#define X4_UNIVERSE_MAP_BEHAVIOR_REQUEST_CHAIN_SITE_3 0xdbc8c7u
+/* unverified: call in the map focus on an order (UniverseMapBehavior vfunc19) */
+#define X4_UNIVERSE_MAP_BEHAVIOR_FOCUS_ORDER_LOCATION_CALL 0xdbf08fu
+/* unverified: comment only: third caller (in UniverseMapBehavior slot 144, through 0x114f150) */
+#define X4_UNIVERSE_MAP_BEHAVIOR_OFFER_LIST_CALL 0xdc7903u
+/* unverified: the sector's own kind 8 request, flags 9 (comment only; the test checks the call) */
+#define X4_UNIVERSE_MAP_BEHAVIOR_SECTOR_REQUEST_SITE 0xdc8d5du
+/* unverified: call site on the map's request chain (comment only) */
+#define X4_UNIVERSE_MAP_BEHAVIOR_REQUEST_CHAIN_SITE_4 0xdc8d62u
+/* unverified: the map's cache request per highway (comment only) */
+#define X4_UNIVERSE_MAP_BEHAVIOR_REQUEST_HIGHWAY_SITE 0xdc99dau
+/* unverified: call site on the map's request chain (comment only) */
+#define X4_UNIVERSE_MAP_BEHAVIOR_REQUEST_CHAIN_SITE_5 0xdcaaf7u
+/* unverified: call site of 0x3f9760 in the map's draw routine (comment only) */
+#define X4_UNIVERSE_MAP_BEHAVIOR_DRAW_STORAGE_QUERY_CALL 0xdd081au
+/* unverified: return address after the call at 0xdd081a (0x3f9760) in the map's draw routine 0xdcc0d0 */
+#define X4_UNIVERSE_MAP_BEHAVIOR_DRAW_STORAGE_QUERY_RETURN 0xdd081fu
+/* unverified: call site of 0x4254a0 (comment only) */
+#define X4_UNIVERSE_MAP_BEHAVIOR_DRAW_STATION_QUERY_CALL 0xdd131du
+/* unverified: return address after the call at 0xdd131d (0x4254a0) in the map's draw routine */
+#define X4_UNIVERSE_MAP_BEHAVIOR_DRAW_STATION_QUERY_RETURN 0xdd1322u
+/* unverified: call in the map drawing of an order and its line (0xded080) */
+#define X4_UNIVERSE_MAP_BEHAVIOR_DRAW_ORDER_LOCATION_CALL 0xded1aeu
+/* unverified: call site on the map's request chain (comment only) */
+#define X4_UNIVERSE_MAP_BEHAVIOR_REQUEST_CHAIN_SITE_2 0xe19901u
+
+/* ---- ik_value ---- */
+
+/* unverified: the IKValue's value (vtable +0x28): the thunk 0xe83818 (this - 0x678) to XLib::ValueSource<float>::Get 0x474600 (movss xmm0,[rcx-0x18]) */
+#define X4_SLOT_IK_VALUE_VALUE 5u
+/* unverified: the value slot's thunk (this adjusted by -0x678) to XLib::ValueSource<float>::Get; pinned 19 bytes */
+#define X4_RVA_IK_VALUE_GET_THUNK 0xe83818u
+/* checked: IKValue vbtable +4: the IKValue's offset in a joint (must be 0x678) */
+#define X4_RVA_IK_VALUE_VBTABLE_OFFSET 0x2c450c4u
+/* checked: U::IKValue virtual table (at +0x678 of each 0x680-byte joint) */
+#define X4_RVA_IK_VALUE_VTABLE 0x2c450d0u
+
+/* ---- ffi ---- */
+
+/* unverified: GetRelationStatus4's first 0x70 bytes: its entry (6 bytes moved to a trampoline) and the answer record's start */
+#define X4_RVA_FFI_GET_RELATION_STATUS4_START 0xb06640u
+static const x4_function x4_pin_ffi_get_relation_status4_start = {0xb06640u, 0x70u, "c2f7cdff9a5b7a345c481a530e9047c10bc10f485003d76f96d82d9e2e4056ae", "ffi.get_relation_status4_start"};
+/* unverified: Lua FFI CanPlayerActivateCoverAbility; pinned 0x86 bytes; head 11 bytes with a RIP-relative load at +7 */
+#define X4_RVA_FFI_CAN_PLAYER_ACTIVATE_COVER_ABILITY 0x177680u
+static const x4_function x4_fn_ffi_can_player_activate_cover_ability = {0x177680u, 0x0u, "", "ffi.can_player_activate_cover_ability"};
+/* unverified: Lua FFI GetCompSlotPlayerActions; pinned 0x40d bytes */
+#define X4_RVA_FFI_GET_COMP_SLOT_PLAYER_ACTIONS 0x18a150u
+static const x4_function x4_fn_ffi_get_comp_slot_player_actions = {0x18a150u, 0x0u, "", "ffi.get_comp_slot_player_actions"};
+/* unverified: Lua FFI GetNumCompSlotPlayerActions; pinned 0x24a bytes */
+#define X4_RVA_FFI_GET_NUM_COMP_SLOT_PLAYER_ACTIONS 0x199db0u
+static const x4_function x4_fn_ffi_get_num_comp_slot_player_actions = {0x199db0u, 0x0u, "", "ffi.get_num_comp_slot_player_actions"};
+/* unverified: Lua FFI GetObjectCoverAbilityFaction (entry jumped to our reader); pinned 0xb9 bytes */
+#define X4_RVA_FFI_GET_OBJECT_COVER_ABILITY_FACTION 0x1a2370u
+static const x4_function x4_fn_ffi_get_object_cover_ability_faction = {0x1a2370u, 0x0u, "", "ffi.get_object_cover_ability_faction"};
+/* unverified: Lua FFI IsPlayerCoverable; pinned 0x7b bytes */
+#define X4_RVA_FFI_IS_PLAYER_COVERABLE 0x1b3560u
+static const x4_function x4_fn_ffi_is_player_coverable = {0x1b3560u, 0x0u, "", "ffi.is_player_coverable"};
+/* unverified: Lua FFI PerformCompSlotPlayerAction; pinned 0x2ad bytes */
+#define X4_RVA_FFI_PERFORM_COMP_SLOT_PLAYER_ACTION 0x1b5450u
+static const x4_function x4_fn_ffi_perform_comp_slot_player_action = {0x1b5450u, 0x0u, "", "ffi.perform_comp_slot_player_action"};
+#define X4_RVA_FFI_SET_SOFTTARGET 0xb01790u /* unverified: Lua FFI SetSofttarget(id, connection) */
+static const x4_function x4_fn_ffi_set_softtarget = {0xb01790u, 0x0u, "", "ffi.set_softtarget"};
+/* unverified: Lua FFI GetAimAssistState: slot 34's one caller through a gun (the HUD icon); pinned 312 bytes */
+#define X4_RVA_FFI_GET_AIM_ASSIST_STATE 0xb02450u
+static const x4_function x4_fn_ffi_get_aim_assist_state = {0xb02450u, 0x0u, "", "ffi.get_aim_assist_state"};
+/* unverified: Lua FFI GetPlayerCoverFaction; pinned 0x69 bytes */
+#define X4_RVA_FFI_GET_PLAYER_COVER_FACTION 0xb05dc0u
+static const x4_function x4_fn_ffi_get_player_cover_faction = {0xb05dc0u, 0x0u, "", "ffi.get_player_cover_faction"};
+/* unverified: relationStatus 6 (unknown): the highest X4 answers; 6 + code are ours */
+#define X4_FFI_RELATION_STATUS_UNKNOWN 0x6u
+/* unverified: GetAimAssistState's return address after its slot 34 call at 0xb02552 (the HUD's aim assist icon) */
+#define X4_FFI_GET_AIM_ASSIST_STATE_LOCK_RETURN 0xb02558u
+
+/* ---- anark ---- */
+
+/* unverified: the Anark scripts' getElapsedTime's first 0x40 bytes: its entry (5 bytes moved to a trampoline) and its read of the time */
+#define X4_RVA_ANARK_GET_ELAPSED_TIME_START 0x13a28d0u
+static const x4_function x4_pin_anark_get_elapsed_time_start = {0x13a28d0u, 0x40u, "56f21c5c3f4e83d27cfb26b1c4e2a6b2132b234018ea1e3dc96d251e58a33d89", "anark.get_elapsed_time_start"};
+/* unverified: lea rdx,[getElapsedTime] of its registration (checked to point at 0x13a28d0) */
+#define X4_ANARK_GET_ELAPSED_TIME_REGISTRATION 0x13a2e9au
+/* unverified: lea r8,["getElapsedTime"] of the same registration */
+#define X4_ANARK_GET_ELAPSED_TIME_NAME_REGISTRATION 0x13a2eaeu
+
 /* ---- steering_flight_control_model ---- */
 
 /* unverified: int set by the constructor 0xec40c0; the Steering step 0xec7200 clears +0x6e while it is 0, takes its dock branch only when it is not 0 and copies it to +0x318 */
@@ -6204,22 +6374,6 @@ static const x4_function x4_fn_basic_shoot_controller_aim = {0x7e72b0u, 0x0u, ""
 #define X4_CAMERA_CONTROLLER_CLASS_COCKPIT_HEAD 0x7u
 /* unverified: HOWN_NEXT_SLOT: the next link, vtable +0xa0 (0xd89840's walk) */
 #define X4_SLOT_CAMERA_CONTROLLER_NEXT 20u
-
-/* ---- camera_movement_controller ---- */
-
-#define X4_RVA_CAMERA_MOVEMENT_CONTROLLER_DETACH 0x675f50u /* unverified: pin, sha 2b59b63ab1e14d48... */
-static const x4_function x4_pin_camera_movement_controller_detach = {0x675f50u, 0x40u, "2b59b63ab1e14d481156a4b77b64e4dfc3a5168e2a1fa91e553393fa31f2e39a", "camera_movement_controller.detach"};
-/* unverified: a link off (its owner told), freed with free=1; returns its next */
-#define X4_RVA_CAMERA_MOVEMENT_CONTROLLER_DETACH_675F50 0x675f50u
-static const x4_function x4_fn_camera_movement_controller_detach_675f50 = {0x675f50u, 0x0u, "", "camera_movement_controller.detach_675f50"};
-/* unverified: CameraMovementController pose, shared by the three classes' slot 6 */
-#define X4_RVA_CAMERA_MOVEMENT_CONTROLLER_POSE 0x986a10u
-static const x4_function x4_fn_camera_movement_controller_pose = {0x986a10u, 0x0u, "", "camera_movement_controller.pose"};
-#define X4_SLOT_CAMERA_MOVEMENT_CONTROLLER_IS_OF_CLASS 3u /* checked: IsOfClass (vtable +0x18) */
-/* checked: (link, out PosRot, time, replace): the link's own pose onto out (vtable +0x188) */
-#define X4_SLOT_CAMERA_MOVEMENT_CONTROLLER_APPLY_POSE 49u
-/* checked: over at the frame's time (vtable +0x1b0); the render's test at 0x983186 */
-#define X4_SLOT_CAMERA_MOVEMENT_CONTROLLER_FINISHED 54u
 
 /* ---- controller ---- */
 
@@ -8925,13 +9079,6 @@ static const x4_function x4_fn_affine_spline_construct = {0x65a580u, 0x0u, "", "
 /* unverified: the stub returns to movaps xmm0,xmm2 */
 #define X4_AFFINE_SPLINE_CONSTRUCT_WEIGHT_BACK 0x65a676u
 
-/* ---- anark ---- */
-
-/* unverified: lea rdx,[getElapsedTime] of its registration (checked to point at 0x13a28d0) */
-#define X4_ANARK_GET_ELAPSED_TIME_REGISTRATION 0x13a2e9au
-/* unverified: lea r8,["getElapsedTime"] of the same registration */
-#define X4_ANARK_GET_ELAPSED_TIME_NAME_REGISTRATION 0x13a2eaeu
-
 /* ---- anark_element ---- */
 
 #define X4_OFF_ANARK_ELEMENT_NODE 0x8u /* unverified: an element's scene node */
@@ -10290,15 +10437,6 @@ static const x4_function x4_fn_i_com_icom_message_start = {0xada7a0u, 0x248u, "c
 static const x4_function x4_fn_ik_skeleton_bone_transform = {0xe20370u, 0x0u, "", "ik_skeleton.bone_transform"};
 #define X4_RVA_IK_SKELETON_BONE_FRAME 0xe22b70u /* unverified: a bone's frame; pinned 1364 bytes */
 static const x4_function x4_fn_ik_skeleton_bone_frame = {0xe22b70u, 0x0u, "", "ik_skeleton.bone_frame"};
-
-/* ---- ik_value ---- */
-
-/* unverified: the value slot's thunk (this adjusted by -0x678) to XLib::ValueSource<float>::Get; pinned 19 bytes */
-#define X4_RVA_IK_VALUE_GET_THUNK 0xe83818u
-/* checked: IKValue vbtable +4: the IKValue's offset in a joint (must be 0x678) */
-#define X4_RVA_IK_VALUE_VBTABLE_OFFSET 0x2c450c4u
-/* checked: U::IKValue virtual table (at +0x678 of each 0x680-byte joint) */
-#define X4_RVA_IK_VALUE_VTABLE 0x2c450d0u
 
 /* ---- implementation ---- */
 
@@ -15052,39 +15190,6 @@ static const x4_function x4_fn_station_hack_module = {0x443850u, 0x0u, "", "stat
 
 #define X4_RVA_STORAGE_MODULE_VTABLE 0x2b74548u /* checked: vtable of U::StorageModule */
 
-/* ---- ffi ---- */
-
-/* unverified: Lua FFI CanPlayerActivateCoverAbility; pinned 0x86 bytes; head 11 bytes with a RIP-relative load at +7 */
-#define X4_RVA_FFI_CAN_PLAYER_ACTIVATE_COVER_ABILITY 0x177680u
-static const x4_function x4_fn_ffi_can_player_activate_cover_ability = {0x177680u, 0x0u, "", "ffi.can_player_activate_cover_ability"};
-/* unverified: Lua FFI GetCompSlotPlayerActions; pinned 0x40d bytes */
-#define X4_RVA_FFI_GET_COMP_SLOT_PLAYER_ACTIONS 0x18a150u
-static const x4_function x4_fn_ffi_get_comp_slot_player_actions = {0x18a150u, 0x0u, "", "ffi.get_comp_slot_player_actions"};
-/* unverified: Lua FFI GetNumCompSlotPlayerActions; pinned 0x24a bytes */
-#define X4_RVA_FFI_GET_NUM_COMP_SLOT_PLAYER_ACTIONS 0x199db0u
-static const x4_function x4_fn_ffi_get_num_comp_slot_player_actions = {0x199db0u, 0x0u, "", "ffi.get_num_comp_slot_player_actions"};
-/* unverified: Lua FFI GetObjectCoverAbilityFaction (entry jumped to our reader); pinned 0xb9 bytes */
-#define X4_RVA_FFI_GET_OBJECT_COVER_ABILITY_FACTION 0x1a2370u
-static const x4_function x4_fn_ffi_get_object_cover_ability_faction = {0x1a2370u, 0x0u, "", "ffi.get_object_cover_ability_faction"};
-/* unverified: Lua FFI IsPlayerCoverable; pinned 0x7b bytes */
-#define X4_RVA_FFI_IS_PLAYER_COVERABLE 0x1b3560u
-static const x4_function x4_fn_ffi_is_player_coverable = {0x1b3560u, 0x0u, "", "ffi.is_player_coverable"};
-/* unverified: Lua FFI PerformCompSlotPlayerAction; pinned 0x2ad bytes */
-#define X4_RVA_FFI_PERFORM_COMP_SLOT_PLAYER_ACTION 0x1b5450u
-static const x4_function x4_fn_ffi_perform_comp_slot_player_action = {0x1b5450u, 0x0u, "", "ffi.perform_comp_slot_player_action"};
-#define X4_RVA_FFI_SET_SOFTTARGET 0xb01790u /* unverified: Lua FFI SetSofttarget(id, connection) */
-static const x4_function x4_fn_ffi_set_softtarget = {0xb01790u, 0x0u, "", "ffi.set_softtarget"};
-/* unverified: Lua FFI GetAimAssistState: slot 34's one caller through a gun (the HUD icon); pinned 312 bytes */
-#define X4_RVA_FFI_GET_AIM_ASSIST_STATE 0xb02450u
-static const x4_function x4_fn_ffi_get_aim_assist_state = {0xb02450u, 0x0u, "", "ffi.get_aim_assist_state"};
-/* unverified: Lua FFI GetPlayerCoverFaction; pinned 0x69 bytes */
-#define X4_RVA_FFI_GET_PLAYER_COVER_FACTION 0xb05dc0u
-static const x4_function x4_fn_ffi_get_player_cover_faction = {0xb05dc0u, 0x0u, "", "ffi.get_player_cover_faction"};
-/* unverified: relationStatus 6 (unknown): the highest X4 answers; 6 + code are ours */
-#define X4_FFI_RELATION_STATUS_UNKNOWN 0x6u
-/* unverified: GetAimAssistState's return address after its slot 34 call at 0xb02552 (the HUD's aim assist icon) */
-#define X4_FFI_GET_AIM_ASSIST_STATE_LOCK_RETURN 0xb02558u
-
 /* ---- frame ---- */
 
 /* unverified: X4::RenderPreviousFrame, the main thread's draw (comment only) */
@@ -17188,87 +17293,6 @@ static const x4_function x4_pin_universe_frame_update_save_call_site = {0x9fe7a7
 
 /* ---- universe_macro_map_behavior ---- */
 
-
-/* ---- universe_map_behavior ---- */
-
-/* unverified: pin of the cockpit site's window (site - 0x70, 0x80 bytes) */
-#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_ACTIVATE_COCKPIT_VIEW 0x9fa2f1u
-static const x4_function x4_pin_universe_map_behavior_activate_cockpit_view = {0x9fa2f1u, 0x80u, "f38c6f23589c3e27a1759e08233775f0eec27e6db40ab6760f78b1ac3dcabe16", "universe_map_behavior.activate_cockpit_view"};
-/* unverified: pin of the external site's window (site - 0x70, 0x80 bytes) */
-#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_ACTIVATE_EXTERNAL_VIEW 0x9fa868u
-static const x4_function x4_pin_universe_map_behavior_activate_external_view = {0x9fa868u, 0x80u, "3d0d2e9a398971dcbfeaa2e80fb8ec73b25d305a23ae9005388c14c44d2e233c", "universe_map_behavior.activate_external_view"};
-/* unverified: pin of the external target site's window (site - 0x70, 0x80 bytes) */
-#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_ACTIVATE_EXTERNAL_TARGET_VIEW 0x9faf51u
-static const x4_function x4_pin_universe_map_behavior_activate_external_target_view = {0x9faf51u, 0x80u, "5d1abfb14d091b387e74cbb25d2a08e2178ed46b65ff57b16a85274ab5c20c6f", "universe_map_behavior.activate_external_target_view"};
-/* unverified: pin of the floating site's window (site - 0x70, 0x80 bytes) */
-#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_ACTIVATE_FLOATING_VIEW 0x9fb5c6u
-static const x4_function x4_pin_universe_map_behavior_activate_floating_view = {0x9fb5c6u, 0x80u, "ab21b35a48344086cb549844cb2245d516f234d65a7516d10332ec65fc540b27", "universe_map_behavior.activate_floating_view"};
-/* unverified: UI replay hook CinematicActivate (family flight); entry prefix 5 bytes hooked; pinned, 398 bytes */
-#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_CINEMATIC_ACTIVATE 0x9fb6e0u
-static const x4_function x4_fn_universe_map_behavior_cinematic_activate = {0x9fb6e0u, 0x0u, "", "universe_map_behavior.cinematic_activate"};
-/* unverified: UI replay hook CinematicLiveStream (family flight); entry prefix 5 bytes hooked; pinned, 486 bytes */
-#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_CINEMATIC_LIVE_STREAM 0x9fb870u
-static const x4_function x4_fn_universe_map_behavior_cinematic_live_stream = {0x9fb870u, 0x0u, "", "universe_map_behavior.cinematic_live_stream"};
-/* unverified: UI replay hook CinematicTarget (family flight); entry prefix 5 bytes hooked; pinned, 368 bytes */
-#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_CINEMATIC_TARGET 0x9fba60u
-static const x4_function x4_fn_universe_map_behavior_cinematic_target = {0x9fba60u, 0x0u, "", "universe_map_behavior.cinematic_target"};
-/* unverified: UI replay hook CinematicLocation (family flight); entry prefix 5 bytes hooked; pinned, 368 bytes */
-#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_CINEMATIC_LOCATION 0x9fbbd0u
-static const x4_function x4_fn_universe_map_behavior_cinematic_location = {0x9fbbd0u, 0x0u, "", "universe_map_behavior.cinematic_location"};
-/* unverified: an object's icon colour on the map and the HUD radar; pinned, 0x140 bytes */
-#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_ICON_COLOUR 0xdb6770u
-static const x4_function x4_fn_universe_map_behavior_icon_colour = {0xdb6770u, 0x0u, "", "universe_map_behavior.icon_colour"};
-/* audited: the map's render pass (HoloMap render slot 915 0xe197f0 calls it with the camera): one render queue per 'Universe Map - *' layer filled with gate links, highways, order and defence paths, objects, icons */
-#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_RENDER_MAP_LAYERS_FOR_CAMERA 0xdb8580u
-static const x4_function x4_fn_universe_map_behavior_render_map_layers_for_camera = {0xdb8580u, 0x0u, "", "universe_map_behavior.render_map_layers_for_camera"};
-/* unverified: add shown object to map: slot 144 of UniverseMapBehavior; Shows per object map output. Rest not decoded. */
-#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_ADD_SHOWN_OBJECT_TO_MAP 0xdc3a00u
-static const x4_function x4_fn_universe_map_behavior_add_shown_object_to_map = {0xdc3a00u, 0x0u, "", "universe_map_behavior.add_shown_object_to_map"};
-/* unverified: the other map caller of 0xdcaa00 (comment only) */
-#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_REFRESH_SHOWN 0xdc8dd0u
-static const x4_function x4_fn_universe_map_behavior_refresh_shown = {0xdc8dd0u, 0x0u, "", "universe_map_behavior.refresh_shown"};
-/* unverified: map refresh of a shown ship's engine parameters (behavior, ship); detoured; pinned, 0x8a bytes; 5 stolen bytes */
-#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_REFRESH_SHIP 0xdcaa00u
-static const x4_function x4_fn_universe_map_behavior_refresh_ship = {0xdcaa00u, 0x0u, "", "universe_map_behavior.refresh_ship"};
-/* unverified: two cache requests for a docked ship (bay and its parents) (comment only) */
-#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_REQUEST_DOCKED_SHIP 0xdcaa90u
-static const x4_function x4_fn_universe_map_behavior_request_docked_ship = {0xdcaa90u, 0x0u, "", "universe_map_behavior.request_docked_ship"};
-#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_DRAW 0xdcc0d0u /* unverified: the map's draw routine (comment only) */
-static const x4_function x4_fn_universe_map_behavior_draw = {0xdcc0d0u, 0x0u, "", "universe_map_behavior.draw"};
-/* unverified: each call site's pinned window starts this far before the call (VEV_PIN_BEFORE) */
-#define X4_UNIVERSE_MAP_BEHAVIOR_VIEW_SWITCH_POST_EVENT_PIN_BEFORE 0x70u
-/* unverified: length of each call site's pinned window (VEV_PIN_SIZE) */
-#define X4_UNIVERSE_MAP_BEHAVIOR_VIEW_SWITCH_POST_EVENT_PIN_SIZE 0x80u
-/* unverified: U::UniverseMapBehavior::vfunc144 (comment only) */
-#define X4_SLOT_UNIVERSE_MAP_BEHAVIOR_UPDATE 1804096u
-/* unverified: call site on the map's request chain (comment only) */
-#define X4_UNIVERSE_MAP_BEHAVIOR_REQUEST_CHAIN_SITE_1 0x983382u
-/* unverified: call site on the map's request chain (comment only) */
-#define X4_UNIVERSE_MAP_BEHAVIOR_REQUEST_CHAIN_SITE_3 0xdbc8c7u
-/* unverified: call in the map focus on an order (UniverseMapBehavior vfunc19) */
-#define X4_UNIVERSE_MAP_BEHAVIOR_FOCUS_ORDER_LOCATION_CALL 0xdbf08fu
-/* unverified: comment only: third caller (in UniverseMapBehavior slot 144, through 0x114f150) */
-#define X4_UNIVERSE_MAP_BEHAVIOR_OFFER_LIST_CALL 0xdc7903u
-/* unverified: the sector's own kind 8 request, flags 9 (comment only; the test checks the call) */
-#define X4_UNIVERSE_MAP_BEHAVIOR_SECTOR_REQUEST_SITE 0xdc8d5du
-/* unverified: call site on the map's request chain (comment only) */
-#define X4_UNIVERSE_MAP_BEHAVIOR_REQUEST_CHAIN_SITE_4 0xdc8d62u
-/* unverified: the map's cache request per highway (comment only) */
-#define X4_UNIVERSE_MAP_BEHAVIOR_REQUEST_HIGHWAY_SITE 0xdc99dau
-/* unverified: call site on the map's request chain (comment only) */
-#define X4_UNIVERSE_MAP_BEHAVIOR_REQUEST_CHAIN_SITE_5 0xdcaaf7u
-/* unverified: call site of 0x3f9760 in the map's draw routine (comment only) */
-#define X4_UNIVERSE_MAP_BEHAVIOR_DRAW_STORAGE_QUERY_CALL 0xdd081au
-/* unverified: return address after the call at 0xdd081a (0x3f9760) in the map's draw routine 0xdcc0d0 */
-#define X4_UNIVERSE_MAP_BEHAVIOR_DRAW_STORAGE_QUERY_RETURN 0xdd081fu
-/* unverified: call site of 0x4254a0 (comment only) */
-#define X4_UNIVERSE_MAP_BEHAVIOR_DRAW_STATION_QUERY_CALL 0xdd131du
-/* unverified: return address after the call at 0xdd131d (0x4254a0) in the map's draw routine */
-#define X4_UNIVERSE_MAP_BEHAVIOR_DRAW_STATION_QUERY_RETURN 0xdd1322u
-/* unverified: call in the map drawing of an order and its line (0xded080) */
-#define X4_UNIVERSE_MAP_BEHAVIOR_DRAW_ORDER_LOCATION_CALL 0xded1aeu
-/* unverified: call site on the map's request chain (comment only) */
-#define X4_UNIVERSE_MAP_BEHAVIOR_REQUEST_CHAIN_SITE_2 0xe19901u
 
 /* ---- zone_reference_node ---- */
 
@@ -20900,6 +20924,174 @@ static inline int x4_msvc_string_is_handle(x4_msvc_string handle) {
     return handle.raw != 0;
 }
 
+/* ---- camera_movement_controller: sites, tables and accessors ---- */
+
+static inline x4_camera_movement_controller x4_camera_movement_controller_none(void) {
+    x4_camera_movement_controller none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_camera_movement_controller x4_camera_movement_controller_from_raw(uintptr_t raw) {
+    x4_camera_movement_controller handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_camera_movement_controller x4_camera_movement_controller_from_pointer(const void *pointer) {
+    x4_camera_movement_controller handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_camera_movement_controller_pointer(x4_camera_movement_controller camera_movement_controller) {
+    return (void *)camera_movement_controller.raw;
+}
+static inline int x4_camera_movement_controller_is_handle(x4_camera_movement_controller handle) {
+    return handle.raw != 0;
+}
+#define x4_camera_movement_controller_read_next(handle, out, size) ((void)sizeof(x4_camera_movement_controller_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CAMERA_MOVEMENT_CONTROLLER_NEXT), (out), (size)))
+#define x4_camera_movement_controller_read_next_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CAMERA_MOVEMENT_CONTROLLER_NEXT, (out), (size))
+
+/* ---- universe_map_behavior: sites, tables and accessors ---- */
+
+/* checked: cockpit view switch (0x9f9fe0): its PostEvent call, re-pointed at the wrapper */
+#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_ACTIVATE_COCKPIT_VIEW_POST_EVENT_SITE 0x9fa361u
+static const x4_site x4_site_universe_map_behavior_activate_cockpit_view_post_event_site = {0x9fa361u, 0u, NULL, NULL, 0x99a3f0u, X4_SITE_CALL, 0x00};
+/* checked: external view switch (0x9fa3f0): its PostEvent call */
+#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_ACTIVATE_EXTERNAL_VIEW_POST_EVENT_SITE 0x9fa8d8u
+static const x4_site x4_site_universe_map_behavior_activate_external_view_post_event_site = {0x9fa8d8u, 0u, NULL, NULL, 0x99a3f0u, X4_SITE_CALL, 0x00};
+/* checked: external target view switch (0x9faad0): its PostEvent call */
+#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_ACTIVATE_EXTERNAL_TARGET_VIEW_POST_EVENT_SITE 0x9fafc1u
+static const x4_site x4_site_universe_map_behavior_activate_external_target_view_post_event_site = {0x9fafc1u, 0u, NULL, &x4_fn_player_camera_switch_target_view, 0x99a3f0u, X4_SITE_CALL, 0x00};
+/* checked: floating view switch (0x9fb120): its PostEvent call */
+#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_ACTIVATE_FLOATING_VIEW_POST_EVENT_SITE 0x9fb636u
+static const x4_site x4_site_universe_map_behavior_activate_floating_view_post_event_site = {0x9fb636u, 0u, NULL, NULL, 0x99a3f0u, X4_SITE_CALL, 0x00};
+/* unverified: U::UniverseMapBehavior's icon colour (the map and the HUD radar): its entry jumps to our hook */
+#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_ICON_COLOUR_DB6770 0xdb6770u
+static const x4_site x4_site_universe_map_behavior_icon_colour_db6770 = {0xdb6770u, 0u, NULL, &x4_fn_universe_map_behavior_icon_colour, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: call 0x3e88d0 (rcx = the object) in the icon colour; rewritten to call our stub */
+#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_ICON_COLOUR_OWNED_CALL_SITE_1 0xdb6823u
+static const x4_site x4_site_universe_map_behavior_icon_colour_owned_call_site_1 = {0xdb6823u, 0u, NULL, &x4_fn_universe_map_behavior_icon_colour, 0x3e88d0u, X4_SITE_CALL, 0x00};
+/* unverified: second call 0x3e88d0 in the icon colour; rewritten to call our stub */
+#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_ICON_COLOUR_OWNED_CALL_SITE_2 0xdb6865u
+static const x4_site x4_site_universe_map_behavior_icon_colour_owned_call_site_2 = {0xdb6865u, 0u, NULL, &x4_fn_universe_map_behavior_icon_colour, 0x3e88d0u, X4_SITE_CALL, 0x00};
+static inline x4_universe_map_behavior x4_universe_map_behavior_none(void) {
+    x4_universe_map_behavior none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_universe_map_behavior x4_universe_map_behavior_from_raw(uintptr_t raw) {
+    x4_universe_map_behavior handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_universe_map_behavior x4_universe_map_behavior_from_pointer(const void *pointer) {
+    x4_universe_map_behavior handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_universe_map_behavior_pointer(x4_universe_map_behavior universe_map_behavior) {
+    return (void *)universe_map_behavior.raw;
+}
+static inline int x4_universe_map_behavior_is_handle(x4_universe_map_behavior handle) {
+    return handle.raw != 0;
+}
+
+/* ---- ik_value: sites, tables and accessors ---- */
+
+static inline x4_ik_value x4_ik_value_none(void) {
+    x4_ik_value none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_ik_value x4_ik_value_from_raw(uintptr_t raw) {
+    x4_ik_value handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_ik_value x4_ik_value_from_pointer(const void *pointer) {
+    x4_ik_value handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_ik_value_pointer(x4_ik_value ik_value) {
+    return (void *)ik_value.raw;
+}
+static inline int x4_ik_value_is_handle(x4_ik_value handle) {
+    return handle.raw != 0;
+}
+
+/* ---- ffi: sites, tables and accessors ---- */
+
+/* unverified: call 0x41a910 in AreWaresWithinContainerProductionLimits -> stub (rel32 CAS); window pin sha 157c41973f527c8e... */
+#define X4_RVA_FFI_ARE_WARES_WITHIN_PRODUCTION_LIMITS_UPDATE_CALL 0x1de7f0u
+static const x4_site x4_site_ffi_are_wares_within_production_limits_update_call = {0x1de7f0u, 0u, NULL, NULL, 0x41a910u, X4_SITE_CALL, 0x00};
+/* unverified: call 0x41a910 in GetCargo -> stub; window pin sha 83c44abd79eda8ce... */
+#define X4_RVA_FFI_GET_CARGO_UPDATE_CALL 0x1e074du
+static const x4_site x4_site_ffi_get_cargo_update_call = {0x1e074du, 0u, NULL, NULL, 0x41a910u, X4_SITE_CALL, 0x00};
+/* unverified: call 0x41a910 in GetMissileCargo -> stub; window pin sha c1982d05e0e5aec0... */
+#define X4_RVA_FFI_GET_MISSILE_CARGO_UPDATE_CALL 0x1e515du
+static const x4_site x4_site_ffi_get_missile_cargo_update_call = {0x1e515du, 0u, NULL, NULL, 0x41a910u, X4_SITE_CALL, 0x00};
+/* unverified: call 0x41a910 in GetNumCargo -> stub; window pin sha f10850ffa2a54e03... */
+#define X4_RVA_FFI_GET_NUM_CARGO_UPDATE_CALL 0x1e5bb4u
+static const x4_site x4_site_ffi_get_num_cargo_update_call = {0x1e5bb4u, 0u, NULL, NULL, 0x41a910u, X4_SITE_CALL, 0x00};
+/* unverified: call 0x41a910 in GetNumMissileCargo -> stub; window pin sha 48d1137b3d3d7700... */
+#define X4_RVA_FFI_GET_NUM_MISSILE_CARGO_UPDATE_CALL 0x1e6eb9u
+static const x4_site x4_site_ffi_get_num_missile_cargo_update_call = {0x1e6eb9u, 0u, NULL, NULL, 0x41a910u, X4_SITE_CALL, 0x00};
+/* unverified: call 0x41a910 in GetNumUnitCargo -> stub; window pin sha 56b0684148f84cb5... */
+#define X4_RVA_FFI_GET_NUM_UNIT_CARGO_UPDATE_CALL 0x1e906fu
+static const x4_site x4_site_ffi_get_num_unit_cargo_update_call = {0x1e906fu, 0u, NULL, NULL, 0x41a910u, X4_SITE_CALL, 0x00};
+/* unverified: call 0x41a910 in GetUnitCargo -> stub; window pin sha d0bfd1c78b2616d5... */
+#define X4_RVA_FFI_GET_UNIT_CARGO_UPDATE_CALL 0x1ec135u
+static const x4_site x4_site_ffi_get_unit_cargo_update_call = {0x1ec135u, 0u, NULL, NULL, 0x41a910u, X4_SITE_CALL, 0x00};
+/* unverified: call 0x41a910 in PushVentureLogbookInfo -> stub; window pin sha 0895d454843b69ca... */
+#define X4_RVA_FFI_PUSH_VENTURE_LOGBOOK_INFO_UPDATE_CALL 0x2e93a0u
+static const x4_site x4_site_ffi_push_venture_logbook_info_update_call = {0x2e93a0u, 0u, NULL, NULL, 0x41a910u, X4_SITE_CALL, 0x00};
+/* unverified: Lua FFI GetRelationStatus4 (out RelationDetails2, component, connection): its entry jumps to our hook; 0x70 bytes pinned */
+#define X4_RVA_FFI_GET_RELATION_STATUS4 0xb06640u
+static const x4_site x4_site_ffi_get_relation_status4 = {0xb06640u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+static inline x4_ffi x4_ffi_none(void) {
+    x4_ffi none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_ffi x4_ffi_from_raw(uintptr_t raw) {
+    x4_ffi handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_ffi x4_ffi_from_pointer(const void *pointer) {
+    x4_ffi handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_ffi_pointer(x4_ffi ffi) {
+    return (void *)ffi.raw;
+}
+static inline int x4_ffi_is_handle(x4_ffi handle) {
+    return handle.raw != 0;
+}
+
+/* ---- anark: sites, tables and accessors ---- */
+
+/* unverified: the Anark scripts' getElapsedTime (a lua_CFunction): its entry jumps to our hook; 0x40 bytes pinned */
+#define X4_RVA_ANARK_GET_ELAPSED_TIME 0x13a28d0u
+static const x4_site x4_site_anark_get_elapsed_time = {0x13a28d0u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+static inline x4_anark x4_anark_none(void) {
+    x4_anark none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_anark x4_anark_from_raw(uintptr_t raw) {
+    x4_anark handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_anark x4_anark_from_pointer(const void *pointer) {
+    x4_anark handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_anark_pointer(x4_anark anark) {
+    return (void *)anark.raw;
+}
+static inline int x4_anark_is_handle(x4_anark handle) {
+    return handle.raw != 0;
+}
+
 /* ---- steering_flight_control_model: sites, tables and accessors ---- */
 
 /* unverified: the model's constructor (pinned 1532): first 5 bytes become a jump to the thunk */
@@ -22232,29 +22424,6 @@ static inline void *x4_camera_controller_pointer(x4_camera_controller camera_con
     return (void *)camera_controller.raw;
 }
 static inline int x4_camera_controller_is_handle(x4_camera_controller handle) {
-    return handle.raw != 0;
-}
-
-/* ---- camera_movement_controller: sites, tables and accessors ---- */
-
-static inline x4_camera_movement_controller x4_camera_movement_controller_none(void) {
-    x4_camera_movement_controller none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_camera_movement_controller x4_camera_movement_controller_from_raw(uintptr_t raw) {
-    x4_camera_movement_controller handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_camera_movement_controller x4_camera_movement_controller_from_pointer(const void *pointer) {
-    x4_camera_movement_controller handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_camera_movement_controller_pointer(x4_camera_movement_controller camera_movement_controller) {
-    return (void *)camera_movement_controller.raw;
-}
-static inline int x4_camera_movement_controller_is_handle(x4_camera_movement_controller handle) {
     return handle.raw != 0;
 }
 
@@ -27993,32 +28162,6 @@ static inline int x4_affine_spline_is_handle(x4_affine_spline handle) {
 #define x4_affine_spline_read_composite_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_AFFINE_SPLINE_COMPOSITE, (out), (size))
 #define x4_affine_spline_read_knots(handle, out, size) ((void)sizeof(x4_affine_spline_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_AFFINE_SPLINE_KNOTS), (out), (size)))
 #define x4_affine_spline_read_knots_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_AFFINE_SPLINE_KNOTS, (out), (size))
-
-/* ---- anark: sites, tables and accessors ---- */
-
-/* unverified: the Anark scripts' getElapsedTime (a lua_CFunction): its entry jumps to our hook; 0x40 bytes pinned */
-#define X4_RVA_ANARK_GET_ELAPSED_TIME 0x13a28d0u
-static const x4_site x4_site_anark_get_elapsed_time = {0x13a28d0u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-static inline x4_anark x4_anark_none(void) {
-    x4_anark none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_anark x4_anark_from_raw(uintptr_t raw) {
-    x4_anark handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_anark x4_anark_from_pointer(const void *pointer) {
-    x4_anark handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_anark_pointer(x4_anark anark) {
-    return (void *)anark.raw;
-}
-static inline int x4_anark_is_handle(x4_anark handle) {
-    return handle.raw != 0;
-}
 
 /* ---- anark_element: sites, tables and accessors ---- */
 
@@ -34551,29 +34694,6 @@ static inline void *x4_ik_skeleton_pointer(x4_ik_skeleton ik_skeleton) {
     return (void *)ik_skeleton.raw;
 }
 static inline int x4_ik_skeleton_is_handle(x4_ik_skeleton handle) {
-    return handle.raw != 0;
-}
-
-/* ---- ik_value: sites, tables and accessors ---- */
-
-static inline x4_ik_value x4_ik_value_none(void) {
-    x4_ik_value none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_ik_value x4_ik_value_from_raw(uintptr_t raw) {
-    x4_ik_value handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_ik_value x4_ik_value_from_pointer(const void *pointer) {
-    x4_ik_value handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_ik_value_pointer(x4_ik_value ik_value) {
-    return (void *)ik_value.raw;
-}
-static inline int x4_ik_value_is_handle(x4_ik_value handle) {
     return handle.raw != 0;
 }
 
@@ -47415,56 +47535,6 @@ static inline int x4_storage_module_is_handle(x4_storage_module handle) {
     return handle.raw != 0;
 }
 
-/* ---- ffi: sites, tables and accessors ---- */
-
-/* unverified: call 0x41a910 in AreWaresWithinContainerProductionLimits -> stub (rel32 CAS); window pin sha 157c41973f527c8e... */
-#define X4_RVA_FFI_ARE_WARES_WITHIN_PRODUCTION_LIMITS_UPDATE_CALL 0x1de7f0u
-static const x4_site x4_site_ffi_are_wares_within_production_limits_update_call = {0x1de7f0u, 0u, NULL, NULL, 0x41a910u, X4_SITE_CALL, 0x00};
-/* unverified: call 0x41a910 in GetCargo -> stub; window pin sha 83c44abd79eda8ce... */
-#define X4_RVA_FFI_GET_CARGO_UPDATE_CALL 0x1e074du
-static const x4_site x4_site_ffi_get_cargo_update_call = {0x1e074du, 0u, NULL, NULL, 0x41a910u, X4_SITE_CALL, 0x00};
-/* unverified: call 0x41a910 in GetMissileCargo -> stub; window pin sha c1982d05e0e5aec0... */
-#define X4_RVA_FFI_GET_MISSILE_CARGO_UPDATE_CALL 0x1e515du
-static const x4_site x4_site_ffi_get_missile_cargo_update_call = {0x1e515du, 0u, NULL, NULL, 0x41a910u, X4_SITE_CALL, 0x00};
-/* unverified: call 0x41a910 in GetNumCargo -> stub; window pin sha f10850ffa2a54e03... */
-#define X4_RVA_FFI_GET_NUM_CARGO_UPDATE_CALL 0x1e5bb4u
-static const x4_site x4_site_ffi_get_num_cargo_update_call = {0x1e5bb4u, 0u, NULL, NULL, 0x41a910u, X4_SITE_CALL, 0x00};
-/* unverified: call 0x41a910 in GetNumMissileCargo -> stub; window pin sha 48d1137b3d3d7700... */
-#define X4_RVA_FFI_GET_NUM_MISSILE_CARGO_UPDATE_CALL 0x1e6eb9u
-static const x4_site x4_site_ffi_get_num_missile_cargo_update_call = {0x1e6eb9u, 0u, NULL, NULL, 0x41a910u, X4_SITE_CALL, 0x00};
-/* unverified: call 0x41a910 in GetNumUnitCargo -> stub; window pin sha 56b0684148f84cb5... */
-#define X4_RVA_FFI_GET_NUM_UNIT_CARGO_UPDATE_CALL 0x1e906fu
-static const x4_site x4_site_ffi_get_num_unit_cargo_update_call = {0x1e906fu, 0u, NULL, NULL, 0x41a910u, X4_SITE_CALL, 0x00};
-/* unverified: call 0x41a910 in GetUnitCargo -> stub; window pin sha d0bfd1c78b2616d5... */
-#define X4_RVA_FFI_GET_UNIT_CARGO_UPDATE_CALL 0x1ec135u
-static const x4_site x4_site_ffi_get_unit_cargo_update_call = {0x1ec135u, 0u, NULL, NULL, 0x41a910u, X4_SITE_CALL, 0x00};
-/* unverified: call 0x41a910 in PushVentureLogbookInfo -> stub; window pin sha 0895d454843b69ca... */
-#define X4_RVA_FFI_PUSH_VENTURE_LOGBOOK_INFO_UPDATE_CALL 0x2e93a0u
-static const x4_site x4_site_ffi_push_venture_logbook_info_update_call = {0x2e93a0u, 0u, NULL, NULL, 0x41a910u, X4_SITE_CALL, 0x00};
-/* unverified: Lua FFI GetRelationStatus4 (out RelationDetails2, component, connection): its entry jumps to our hook; 0x70 bytes pinned */
-#define X4_RVA_FFI_GET_RELATION_STATUS4 0xb06640u
-static const x4_site x4_site_ffi_get_relation_status4 = {0xb06640u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-static inline x4_ffi x4_ffi_none(void) {
-    x4_ffi none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_ffi x4_ffi_from_raw(uintptr_t raw) {
-    x4_ffi handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_ffi x4_ffi_from_pointer(const void *pointer) {
-    x4_ffi handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_ffi_pointer(x4_ffi ffi) {
-    return (void *)ffi.raw;
-}
-static inline int x4_ffi_is_handle(x4_ffi handle) {
-    return handle.raw != 0;
-}
-
 /* ---- frame: sites, tables and accessors ---- */
 
 /* checked: DCLK_SYNC_SITE: call SyncThreadGameTime (e8 rel32, 5 bytes) rewritten to our stub */
@@ -50205,50 +50275,6 @@ static inline void *x4_universe_macro_map_behavior_pointer(x4_universe_macro_map
     return (void *)universe_macro_map_behavior.raw;
 }
 static inline int x4_universe_macro_map_behavior_is_handle(x4_universe_macro_map_behavior handle) {
-    return handle.raw != 0;
-}
-
-/* ---- universe_map_behavior: sites, tables and accessors ---- */
-
-/* checked: cockpit view switch (0x9f9fe0): its PostEvent call, re-pointed at the wrapper */
-#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_ACTIVATE_COCKPIT_VIEW_POST_EVENT_SITE 0x9fa361u
-static const x4_site x4_site_universe_map_behavior_activate_cockpit_view_post_event_site = {0x9fa361u, 0u, NULL, NULL, 0x99a3f0u, X4_SITE_CALL, 0x00};
-/* checked: external view switch (0x9fa3f0): its PostEvent call */
-#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_ACTIVATE_EXTERNAL_VIEW_POST_EVENT_SITE 0x9fa8d8u
-static const x4_site x4_site_universe_map_behavior_activate_external_view_post_event_site = {0x9fa8d8u, 0u, NULL, NULL, 0x99a3f0u, X4_SITE_CALL, 0x00};
-/* checked: external target view switch (0x9faad0): its PostEvent call */
-#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_ACTIVATE_EXTERNAL_TARGET_VIEW_POST_EVENT_SITE 0x9fafc1u
-static const x4_site x4_site_universe_map_behavior_activate_external_target_view_post_event_site = {0x9fafc1u, 0u, NULL, &x4_fn_player_camera_switch_target_view, 0x99a3f0u, X4_SITE_CALL, 0x00};
-/* checked: floating view switch (0x9fb120): its PostEvent call */
-#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_ACTIVATE_FLOATING_VIEW_POST_EVENT_SITE 0x9fb636u
-static const x4_site x4_site_universe_map_behavior_activate_floating_view_post_event_site = {0x9fb636u, 0u, NULL, NULL, 0x99a3f0u, X4_SITE_CALL, 0x00};
-/* unverified: U::UniverseMapBehavior's icon colour (the map and the HUD radar): its entry jumps to our hook */
-#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_ICON_COLOUR_DB6770 0xdb6770u
-static const x4_site x4_site_universe_map_behavior_icon_colour_db6770 = {0xdb6770u, 0u, NULL, &x4_fn_universe_map_behavior_icon_colour, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: call 0x3e88d0 (rcx = the object) in the icon colour; rewritten to call our stub */
-#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_ICON_COLOUR_OWNED_CALL_SITE_1 0xdb6823u
-static const x4_site x4_site_universe_map_behavior_icon_colour_owned_call_site_1 = {0xdb6823u, 0u, NULL, &x4_fn_universe_map_behavior_icon_colour, 0x3e88d0u, X4_SITE_CALL, 0x00};
-/* unverified: second call 0x3e88d0 in the icon colour; rewritten to call our stub */
-#define X4_RVA_UNIVERSE_MAP_BEHAVIOR_ICON_COLOUR_OWNED_CALL_SITE_2 0xdb6865u
-static const x4_site x4_site_universe_map_behavior_icon_colour_owned_call_site_2 = {0xdb6865u, 0u, NULL, &x4_fn_universe_map_behavior_icon_colour, 0x3e88d0u, X4_SITE_CALL, 0x00};
-static inline x4_universe_map_behavior x4_universe_map_behavior_none(void) {
-    x4_universe_map_behavior none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_universe_map_behavior x4_universe_map_behavior_from_raw(uintptr_t raw) {
-    x4_universe_map_behavior handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_universe_map_behavior x4_universe_map_behavior_from_pointer(const void *pointer) {
-    x4_universe_map_behavior handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_universe_map_behavior_pointer(x4_universe_map_behavior universe_map_behavior) {
-    return (void *)universe_map_behavior.raw;
-}
-static inline int x4_universe_map_behavior_is_handle(x4_universe_map_behavior handle) {
     return handle.raw != 0;
 }
 

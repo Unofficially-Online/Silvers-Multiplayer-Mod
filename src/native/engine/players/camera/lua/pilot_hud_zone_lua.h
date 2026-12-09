@@ -5,6 +5,7 @@
  * Turn on: native_gate_pilot_present_hud_zone (on by default).
  * History: docs/native/history/pilot_hud_zone.md */
 
+#ifndef X4MP_RUST_PILOT_HUD_ZONE /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming ---- */
 
 static int lua_pilot_present_hud_zone(lua_State *L) {
@@ -29,3 +30,9 @@ static int lua_pilot_present_hud_zone(lua_State *L) {
     p_lua_pushnumber(L, ok);
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/camera/pilot_hud_zone/rust_check.h"
+#endif
+#else
+#include "players/camera/pilot_hud_zone/rust_lua.h"
+#endif

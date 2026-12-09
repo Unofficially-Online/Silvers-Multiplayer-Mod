@@ -3,6 +3,7 @@
  * Turn on: native_gate_own_throttle (on in every session; needs native_gate_own_predict = 'present').
  * History: docs/native/history/own_throttle.md */
 
+#ifndef X4MP_RUST_OWN_THROTTLE /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (tools/dev/native_gate_probe.lua, UI thread).
  *   gate.own_throttle_arm(rows, motion)   at arming, after gate.own_predict('present', ...)
  *   gate.own_throttle_frame(tick)         once per admitted tick, after gate.own_predict_frame
@@ -81,3 +82,9 @@ static int lua_own_throttle_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/render/own_throttle/rust_check.h"
+#endif
+#else
+#include "presentation/render/own_throttle/rust_lua.h"
+#endif
