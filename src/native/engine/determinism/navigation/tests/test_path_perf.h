@@ -238,7 +238,7 @@ static int ref_tsnap_snapshot(unsigned char *manager, uint64_t *agents, uint64_t
  * padding copies. */
 #define TPP_SHIPS 12
 typedef struct {
-    test_pd_ship ships[TPP_SHIPS];
+    _Alignas(16) test_pd_ship ships[TPP_SHIPS]; /* X4's objects are aligned: so are both worlds */
     unsigned char manager[0x220], batches[3][0x20], sentinels[4][0x18], tls[0x400];
     int list[TPP_SHIPS];
     unsigned calls[64], ncalls;

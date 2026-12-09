@@ -1,0 +1,268 @@
+//! The walk over the pathing manager's batches: every member, admitted when it is an exact NavigationController
+//! (or a player's) with the world_nav link shape, keyed by portable ID (C: path_det_admits, path_det_walk).
+use x4::Address;
+use x4::data::{
+    component, navigation_agent, navigation_controller, pathing_manager, player_controller, positional,
+};
+use x4::guard::{Filter, Scope, catch_scope};
+
+use super::c_api;
+use super::hashes_compute::{WALK_SEED, walk_member, walk_step};
+use super::keys_resolve::{id_epoch, saved};
+use super::state::{STATE, TABLES};
+use super::types::{CAPACITY, Member};
+use x4::data::{pathing_batch, pathing_batch_node};
+
+/// How far ahead of the walk the previous walk's addresses are prefetched.
+const PREFETCH_AHEAD: u32 = 8;
+
+/// The batch vectors RunPass walks, each (begin, end): the first, then the flight-model-kind-3 one.
+const VECTORS: [(usize, usize); 2] = [
+    (pathing_manager::BATCHES, pathing_manager::BATCHES_END),
+    (pathing_manager::BATCHES_SECOND, pathing_manager::proposed::BATCHES_SECOND_END),
+];
+
+/// Whether a controller's vtable is the NavigationController's, or a player's controller's (a slot's private
+/// copy reads as the PlayerController's).
+pub fn admits(vtable: Address, nav_vtable: Address) -> bool {
+    if vtable == nav_vtable {
+        return true;
+    }
+    let player = nav_vtable
+        .value()
+        .wrapping_sub(x4::image::rva(navigation_controller::global::VTABLE.rva))
+        .wrapping_add(x4::image::rva(player_controller::global::VTABLE.rva));
+    !vtable.is_null() && c_api::pslot_canonical_vtable(vtable.value()) == player
+}
+
+/// What a walk found beyond the members.
+#[derive(Default)]
+pub struct Walked {
+    /// Members not admitted.
+    pub skipped: u64,
+    /// Admitted members without a key.
+    pub unmapped: u64,
+    /// Admitted members with a created key.
+    pub created: u64,
+    /// Every member, link and key equals the previous walk's.
+    pub same: bool,
+}
+
+/// The walk's running values; they keep what they held when a fault ends the walk (C's locals after __except).
+struct Running {
+    /// Members walked.
+    k: u32,
+    /// Players' controllers admitted.
+    players: u32,
+    /// Members skipped.
+    skip: u64,
+    /// Admitted members without a key.
+    missing: u64,
+    /// Admitted members with a created key.
+    made: u64,
+    /// The walk went through.
+    ok: bool,
+    /// Nothing differs from the previous walk so far.
+    unchanged: bool,
+    /// The walk hash.
+    walk: u64,
+}
+
+/// Prefetch the previous walk's member `k + 8`, a good guess of this walk's.
+fn prefetch_ahead(k: u32, previous: u32) {
+    if k + PREFETCH_AHEAD >= previous {
+        return;
+    }
+    let ahead = TABLES.seq.at((k + PREFETCH_AHEAD) as usize);
+    x4::mem::prefetch(ahead.node);
+    if !ahead.agent.is_null() {
+        x4::mem::prefetch(ahead.agent.offset(navigation_agent::COMPONENT));
+    }
+    if !ahead.object.is_null() {
+        x4::mem::prefetch(ahead.object);
+        x4::mem::prefetch(ahead.object.offset(positional::MOVEMENT_CONTROLLER));
+    }
+    if !ahead.controller.is_null() {
+        x4::mem::prefetch(ahead.controller);
+        x4::mem::prefetch(ahead.controller.offset(navigation_controller::AGENT));
+    }
+}
+
+/// One member: admit it, key it, compare it with the previous walk's and record it (C's loop body).
+fn member_record(
+    scope: &Scope,
+    r: &mut Running,
+    node: Address,
+    cursor: Address,
+    nav_vtable: Address,
+    previous: u32,
+) {
+    let agent = scope.read::<Address>(node.offset(pathing_batch_node::proposed::AGENT.offset));
+    let mut object = Address::NULL;
+    let mut controller = Address::NULL;
+    let mut id = 0u64;
+    let mut admitted = 0u32;
+    if !agent.is_null()
+        && {
+            object = scope.read::<Address>(agent.offset(navigation_agent::COMPONENT));
+            !object.is_null()
+        }
+        && {
+            controller = scope.read::<Address>(object.offset(positional::MOVEMENT_CONTROLLER));
+            !controller.is_null()
+        }
+        && admits(scope.read::<Address>(controller), nav_vtable)
+        && scope.read::<Address>(controller.offset(navigation_controller::OWNER)) == object
+        && scope.read::<Address>(controller.offset(navigation_controller::AGENT)) == agent
+        && scope.read::<Address>(controller.offset(navigation_controller::STATE_SLOTS))
+            == agent.offset(navigation_agent::STATE_BANKS)
+        && {
+            id = scope.read::<u64>(object.offset(component::RUNTIME_ID.offset));
+            id != 0
+        }
+    {
+        admitted = 1;
+        if scope.read::<Address>(controller) != nav_vtable {
+            r.players += 1;
+        }
+    }
+    let e = TABLES.seq.at(r.k as usize);
+    let mut key = 0u64;
+    let mut klass = c_api::KEY_NONE;
+    let mut sealed_miss = 0u8;
+    if admitted != 0 {
+        key = saved(
+            &e,
+            STATE.keys.generation.get(),
+            agent,
+            object,
+            id,
+            &mut klass,
+            &STATE.keys.lookups,
+            &STATE.keys.hits,
+            &mut sealed_miss,
+        );
+        if key == 0 {
+            r.missing += 1;
+        } else if klass == c_api::KEY_CREATED {
+            r.made += 1;
+        }
+    } else {
+        r.skip += 1;
+    }
+    // The same member with the same key as in the previous walk (a generation change alone keeps the list).
+    if r.unchanged
+        && (r.k >= previous
+            || e.node != node
+            || e.agent != agent
+            || e.object != object
+            || e.controller != controller
+            || e.runtime != id
+            || u32::from(e.admitted) != admitted
+            || e.saved != key
+            || u32::from(e.klass) != klass)
+    {
+        r.unchanged = false;
+    }
+    TABLES.seq.set_at(
+        r.k as usize,
+        Member {
+            node,
+            agent,
+            object,
+            controller,
+            runtime: id,
+            saved: key,
+            admitted: admitted as u16,
+            klass: klass as u16,
+            generation: STATE.keys.generation.get(),
+            sealed_miss,
+            pad: [0; 7],
+        },
+    );
+    r.walk = walk_member(r.walk, key ^ u64::from(node == cursor));
+    r.k += 1;
+}
+
+/// The two batch vectors, every batch's ring of members (C's __try body).
+fn batches_walk(scope: &Scope, r: &mut Running, manager: Address, nav_vtable: Address, previous: u32) {
+    for (begin_at, end_at) in VECTORS {
+        if !r.ok {
+            break;
+        }
+        let begin = scope.read::<Address>(manager.offset(begin_at));
+        let end = scope.read::<Address>(manager.offset(end_at));
+        if end < begin
+            || !end.value().wrapping_sub(begin.value()).is_multiple_of(pathing_batch::proposed::SIZE as usize)
+        {
+            r.ok = false;
+            break;
+        }
+        let mut batch = begin;
+        while batch < end && r.ok {
+            let members = scope.read::<u64>(batch.offset(pathing_batch::proposed::MEMBER_COUNT));
+            let sentinel = scope.read::<Address>(batch.offset(pathing_batch::proposed::SENTINEL));
+            let mut cursor = scope.read::<Address>(batch.offset(pathing_batch::RESUME_NODE));
+            let after = match STATE.walk.cursor_after.get() {
+                Some(cursor_after) => c_api::cursor_after(cursor_after, batch),
+                None => Address::NULL,
+            };
+            if !after.is_null() {
+                cursor = after;
+            }
+            if sentinel.is_null() || members > CAPACITY as u64 {
+                r.ok = false;
+                break;
+            }
+            let mut node = scope.read::<Address>(sentinel.offset(pathing_batch_node::proposed::NEXT.offset));
+            r.walk = walk_step(r.walk, members);
+            let mut i = 0u64;
+            while i < members {
+                if node == sentinel || r.k as usize >= CAPACITY {
+                    r.ok = false;
+                    break;
+                }
+                prefetch_ahead(r.k, previous);
+                member_record(scope, r, node, cursor, nav_vtable, previous);
+                i += 1;
+                node = scope.read::<Address>(node.offset(pathing_batch_node::proposed::NEXT.offset));
+            }
+            if r.ok && node != sentinel {
+                r.ok = false; // The member count must close the ring.
+            }
+            batch = batch.offset(pathing_batch::proposed::SIZE as usize);
+        }
+    }
+}
+
+/// Walk the batches into the member table; false when the layout did not hold or a read faulted.
+pub fn walk(manager: Address, nav_vtable: Address, out: &mut Walked) -> bool {
+    let previous = if STATE.walk.valid.is_set() { STATE.walk.members.get() } else { 0 };
+    let mut r = Running {
+        k: 0,
+        players: 0,
+        skip: 0,
+        missing: 0,
+        made: 0,
+        ok: true,
+        unchanged: STATE.walk.valid.is_set() && manager == STATE.walk.manager.get(),
+        walk: WALK_SEED,
+    };
+    id_epoch(&STATE.keys.id_table, &STATE.keys.id_count, &STATE.keys.id_created, &STATE.keys.generation);
+    if catch_scope(Filter::Any, |scope| batches_walk(scope, &mut r, manager, nav_vtable, previous)).is_err() {
+        r.ok = false;
+    }
+    if r.k != previous {
+        r.unchanged = false;
+    }
+    STATE.walk.members.set(if r.ok { r.k } else { 0 });
+    STATE.walk.valid.set(r.ok);
+    STATE.walk.manager.set(manager);
+    STATE.walk.hash.set(r.walk);
+    STATE.walk.players.set(if r.ok { r.players } else { 0 });
+    out.skipped = r.skip;
+    out.unmapped = r.missing;
+    out.created = r.made;
+    out.same = r.ok && r.unchanged;
+    r.ok
+}

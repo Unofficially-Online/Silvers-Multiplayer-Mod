@@ -1225,6 +1225,12 @@ input.walking_bank_jump	0x38f4e7b	0x0	-	0x38f4e7b	-
 input.manager	0x6cf1560	0x0	-	0x6cf1560	-
 input.look_holder	0x6cf1568	0x0	-	0x6cf1568	-
 input.feedback_manager	0x6cf1890	0x0	-	0x6cf1860	-
+notification_manager.interaction_find	0x151d10	0x0	-	0x151d10	-
+notification_manager.find	0x151dc0	0x0	-	0x151dc0	-
+notification_manager.add	0x156f30	0x0	-	0x156f30	-
+notification_manager.remove	0x157860	0x0	-	0x157860	-
+notification_manager.raise_interaction	0x157950	0x0	-	0x157950	-
+notification_manager.instance	0x6cf1798	0x0	-	0x6cf17d0	-
 event_source.destruct_batch_scan	0x998f83	0x37	6a3f4d8e6edf314e86efc269ee3745a5549ae4ad5b506ab86b1c69f20bb79c75	0x9990a3	19fba0f07e6af52228dbef11245a799639f4ccb104210c3637d6e0e789311085
 event_source.add_listener_to_entry	0x999120	0x11b	c4f267c8a2081d152d2742cc150477fdcf04a2e72aa46d46fcaf13f3dcb76b4c	0x999240	62d08d32d538185621f2d978f1d21c753691dbf3751339caa52fe86280c9359c
 event_source.get_listeners_for_type	0x999ae0	0x265	084258cbc58aec67bc26725e55bf8b8af8e2a3294900f6dda6cda4df102e6954	0x999c00	860ff1f0df511bbd868a257d4fdc859f5731f0cbacb0159efccee5b0daacb203
@@ -4572,12 +4578,6 @@ menu_handler.open_by_name_helper	0x8c8550	0x0	-	0x8c8670	-
 menu_handler.open_by_name	0x8c85f0	0x0	-	0x8c8710	-
 notification.construct	0x156980	0x0	-	0x156980	-
 notification.destroy	0x156c50	0x0	-	0x156c50	-
-notification_manager.interaction_find	0x151d10	0x0	-	0x151d10	-
-notification_manager.find	0x151dc0	0x0	-	0x151dc0	-
-notification_manager.add	0x156f30	0x0	-	0x156f30	-
-notification_manager.remove	0x157860	0x0	-	0x157860	-
-notification_manager.raise_interaction	0x157950	0x0	-	0x157950	-
-notification_manager.instance	0x6cf1798	0x0	-	0x6cf17d0	-
 options.get_bool	0x1265960	0x0	-	0x1265ad0	-
 options.string_persistent_mouse_steering	0x2a6c098	0x0	-	0x2a6c0c0	-
 options.option_autoroll	0x2f4b9be	0x0	-	0x2f4b9cc	-

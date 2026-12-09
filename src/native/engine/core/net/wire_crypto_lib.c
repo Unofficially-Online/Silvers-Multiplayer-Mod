@@ -10,6 +10,8 @@
 
 /* Switches: none. */
 
+/* The relay library stays C: build_native_gate.py passes every -DX4MP_RUST_* to this unit too. */
+#undef X4MP_RUST_WIRE_CRYPTO
 #include "core/net/wire_crypto.h"
 #ifdef _WIN32
 #define X4C_EXPORT __declspec(dllexport)

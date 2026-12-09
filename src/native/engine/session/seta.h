@@ -5,6 +5,7 @@
  * replay's travel family. Limits: Windows gate only; a join waits until the speed is at rest. Stop 243.
  * History: docs/native/history/seta.md (the reading of X4 and the design: docs/SETA.md) */
 
+#ifndef X4MP_RUST_SETA /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * At every step boundary the gate reads every present player's activity and decides the speed by the rule.
  * The speed ramps up in 2.5 s and down in 0.5 s of ticks, as X4's own ramps, by smoothstep in double.
@@ -36,65 +37,16 @@
 
 /* ---- X4's code ---- */
 
-#define SETA_STOP_REASON 243u
-#define SETA_ACTIVITY 0x6ab4u /* U::Player: the activity (4 SETA) */
-#define SETA_ACT 4
-#define SETA_FACTOR 6.0 /* X4 9.00's own SETA speed (the ramp's target written at 0x72d45b) */
-#define SETA_UP_S 2.5 /* X4's ramp up (0x72d43b) */
-#define SETA_DOWN_S 0.5 /* X4's ramp down (0x72d7fd) */
-#define SETA_REDUCED_ON 0x6b60e58u /* TimerBase: reduced speed mode on (then "normal" is not 1) */
-#define SETA_COND 0x72ced0u /* (player, unused, check) -> reason, 0 = may run */
-#define SETA_COND_SIZE 0x368u
-#define SETA_COND_SHA "2698e016ce86a0f7f82c29bac0bc95e0579898445544c94b3f2cf8ff8f13b130"
-/* (player, reason, unused, flag): speed to normal, TimeWarpCancelledEvent, the stop */
-#define SETA_CANCEL 0x72d870u
-#define SETA_CANCEL_SIZE 0x246u
-#define SETA_CANCEL_SHA "be7af8ed45c41757b6e01c7b498c2cd6307f6ee3976349f654750bc6b10ccc41"
-#define SETA_ADVANCE 0xfa332au /* FrameTick: game += dt * speed */
-#define SETA_ADVANCE_SIZE 0x1fu
-#define SETA_ADVANCE_SHA "635df6f09e6dc159a21265666adfacc1dde7a891bde989bdd181040651c552bb"
-/* (unused, activity): 'activitycharged' to player.entity when its activity is that one */
-#define SETA_CHARGED 0x9fd530u
-#define SETA_CHARGED_SIZE 0x18du
-#define SETA_CHARGED_SHA "1a55e8df7619b0e055287eee72b20f1f465d898dfc2d55da7f130d874ea4d819"
-/* the notification manager: +0x50 the ID the UI says it shows (reason 6 reads it) */
-#define SETA_NOTES 0x6cf1798u
-#define SETA_NOTES_SHOWN 0x50u
-#define SETA_SITES 6u
-#define SETA_STUB 0x20u /* one stub per site on the page: mov rax,fn; jmp rax */
-enum {
-    SETA_SITE_FRAME,
-    SETA_SITE_ENTER,
-    SETA_SITE_LEAVE,
-    SETA_SITE_GAME_OVER,
-    SETA_SITE_STOP_KEY,
-    SETA_SITE_MD
-};
-static const struct {
-    unsigned call, target;
-    const char *name;
-} seta_sites[SETA_SITES] = {
-        {0x711445u, 0x72dac0u, "frame"}, /* U::Player Move: the step */
-        {0x7111d1u, 0x72d240u, "enter"}, /* the activity setter, entering SETA: the start */
-        {0x710f48u, 0x72d5f0u, "leave"}, /* the activity setter, leaving SETA: the ramp down */
-        {0x5c36bcu, 0x72d870u, "game_over"}, /* the game over: cancel, reason 2 */
-        {0xd86fb4u, 0x72d870u, "stop_key"}, /* the stock handler's STOP (0x7b): cancel, reason 9 */
-        {0xcdb132u, 0x72ced0u,
-         "md_available"}}; /* MD's player.timewarp.available: the conditions (check=1) == 0 */
+#include "session/seta/types.h"
 
 /* ---- Test seams and state ---- */
 
-typedef int (*seta_cond_fn)(void *player, void *unused, unsigned char check);
-typedef void (*seta_cancel_fn)(void *player, int reason, void *unused, unsigned char flag);
 static seta_cond_fn seta_cond_test; /* tests: in place of X4's conditions */
 static seta_cancel_fn seta_cancel_test; /* tests: in place of X4's cancel */
 static void (*seta_stop_test)(unsigned k, void *player); /* tests: in place of ending a player's activity */
-typedef void (*seta_charged_fn)(void *unused, int activity);
 static seta_charged_fn seta_charged_test; /* tests: in place of X4's 'activitycharged' */
 static int seta_charged; /* the simulation's: slot 1 told md/modes.xml that SETA runs at full speed */
-static unsigned char *seta_page;
-static unsigned char seta_was[SETA_SITES][5], seta_now[SETA_SITES][5];
-static int seta_patched[SETA_SITES], seta_pins_checked, seta_restored;
+static int seta_restored;
 static const char *seta_why = "off";
 static volatile LONG64 seta_failures;
 /* The boundary's state (main thread) and what the simulation notes for it (the MoveWorker; read at the boundary). */
@@ -106,27 +58,12 @@ static volatile LONG seta_cancel_mask; /* bit k-1: slot k interrupted in the las
 static volatile LONG seta_last_slot, seta_last_reason;
 static volatile LONG64 seta_last_tick;
 /* The session's rule (native_gate_seta, the host's choice, the same on every client): who has to ask. */
-enum {
-    SETA_RULE_ALL = 1,
-    SETA_RULE_MAJORITY = 2,
-    SETA_RULE_HOST = 3,
-    SETA_RULE_OFF = 4
-};
 static const char *const seta_rule_names[5] = {"-", "all", "majority", "host", "off"};
 static int seta_rule = SETA_RULE_ALL;
 /* Slots present that never vote (bit k-1): a parked host (an X4 nobody plays) and a server slot, the same on
  * every client. They count for no rule; the host that decides is the lowest present slot not among them. */
 static unsigned seta_skip;
 /* Why the last cancel ended every vote (the HUD's line). */
-enum {
-    SETA_CAUSE_NONE,
-    SETA_CAUSE_INTERRUPT,
-    SETA_CAUSE_WITHDREW,
-    SETA_CAUSE_JOINED,
-    SETA_CAUSE_LEFT,
-    SETA_CAUSE_STALL,
-    SETA_CAUSE_START
-};
 static int seta_clear; /* decided at the boundary: every SETA activity ends in this step's frame */
 static int seta_cause;
 static unsigned seta_cause_mask;
@@ -373,20 +310,6 @@ __attribute__((noinline)) static void seta_cancel(void *player, int reason, void
         seta_note(k ? k : 1u, reason);
     }
 }
-static void *seta_site_fn(unsigned i) {
-    switch (i) {
-        case SETA_SITE_FRAME:
-            return (void *)seta_frame;
-        case SETA_SITE_ENTER:
-            return (void *)seta_enter;
-        case SETA_SITE_LEAVE:
-            return (void *)seta_leave;
-        case SETA_SITE_MD:
-            return (void *)seta_md_available;
-        default:
-            return (void *)seta_cancel;
-    }
-}
 
 /* ---- The speed at the step boundary ---- */
 
@@ -553,135 +476,7 @@ static int seta_speed_ok(void) {
     return w == seta_written || (w == 1.0 && InterlockedCompareExchange(&seta_cancel_mask, 0, 0) != 0);
 }
 
-/* ---- The sites ---- */
-
-static int seta_site_ok(unsigned i) {
-    const unsigned char *at = X4P(seta_sites[i].call);
-    int32_t rel = 0;
-    if (at[0] != 0xe8) {
-        return 0;
-    }
-    memcpy(&rel, at + 1, 4);
-    return X4REL(seta_sites[i].call + 5u, rel) == seta_sites[i].target;
-}
-static int seta_pins(void) {
-    if (!seta_pins_checked) {
-        int ok = hash_ok(X4P(SETA_COND), SETA_COND_SIZE, SETA_COND_SHA) &&
-                 hash_ok(X4P(SETA_CANCEL), SETA_CANCEL_SIZE, SETA_CANCEL_SHA) &&
-                 hash_ok(X4P(SETA_ADVANCE), SETA_ADVANCE_SIZE, SETA_ADVANCE_SHA) &&
-                 hash_ok(X4P(SETA_CHARGED), SETA_CHARGED_SIZE, SETA_CHARGED_SHA);
-        for (unsigned i = 0; ok && i < SETA_SITES; i++) {
-            ok = seta_site_ok(i);
-        }
-        seta_pins_checked = ok ? 1 : -1;
-    }
-    return seta_pins_checked == 1;
-}
-static unsigned char *seta_alloc_page(void) {
-    uintptr_t at = (uintptr_t)(X4P(SETA_COND)) & ~(uintptr_t)65535;
-    for (uintptr_t distance = 65536; distance < 0x70000000; distance += 65536) {
-        for (int sign = -1; sign <= 1; sign += 2) {
-            uintptr_t candidate = sign < 0 ? at - distance : at + distance;
-            unsigned char *p =
-                    VirtualAlloc((void *)candidate, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-            if (!p) {
-                continue;
-            }
-            int reachable = 1;
-            for (unsigned i = 0; i < SETA_SITES; i++) {
-                const intptr_t d = (intptr_t)p - (intptr_t)(X4P(seta_sites[i].call) + 5);
-                if (d <= INT32_MIN / 2 || d >= INT32_MAX / 2) {
-                    reachable = 0;
-                }
-            }
-            if (reachable) {
-                return p;
-            }
-            VirtualFree(p, 0, MEM_RELEASE);
-        }
-    }
-    return NULL;
-}
-static void seta_abs_jump(unsigned char *p, const void *target) {
-    p[0] = 0x48;
-    p[1] = 0xb8;
-    memcpy(p + 2, &target, 8);
-    p[10] = 0xff;
-    p[11] = 0xe0;
-}
-static int view_cas_bytes(unsigned rva, const unsigned char *expected, const unsigned char *value,
-                          unsigned n); /* determinism/attention/view_points/view_points.h */
-static void seta_unpatch(void) {
-    for (unsigned i = 0; i < SETA_SITES; i++) {
-        if (seta_patched[i] && view_cas_bytes(seta_sites[i].call, seta_now[i], seta_was[i], 5)) {
-            seta_patched[i] = 0;
-        }
-    }
-}
-static int seta_install(void) {
-    if (!seta_page && !(seta_page = seta_alloc_page())) {
-        return seta_fail("page");
-    }
-    DWORD old, ignored;
-    if (!VirtualProtect(seta_page, 0x1000, PAGE_READWRITE, &old)) {
-        return seta_fail("page");
-    }
-    memset(seta_page, 0xcc, 0x1000);
-    for (unsigned i = 0; i < SETA_SITES; i++) {
-        seta_abs_jump(seta_page + i * SETA_STUB, seta_site_fn(i));
-    }
-    if (!VirtualProtect(seta_page, 0x1000, PAGE_EXECUTE_READ, &ignored)) {
-        return seta_fail("page");
-    }
-    FlushInstructionCache(GetCurrentProcess(), seta_page, 0x1000);
-    for (unsigned i = 0; i < SETA_SITES; i++) {
-        const unsigned char *at = X4P(seta_sites[i].call);
-        const int32_t rel = (int32_t)((intptr_t)(seta_page + i * SETA_STUB) - (intptr_t)(at + 5));
-        memcpy(seta_was[i], at, 5);
-        seta_now[i][0] = 0xe8;
-        memcpy(seta_now[i] + 1, &rel, 4);
-        if (!view_cas_bytes(seta_sites[i].call, seta_was[i], seta_now[i], 5)) {
-            seta_unpatch();
-            return seta_fail("site");
-        }
-        seta_patched[i] = 1;
-    }
-    return 1;
-}
-/* While a site is ours, another module's pin over it reads X4's own bytes (fp_patch_view in core/gate.c). */
-static int seta_overlaps(const void *source, size_t bytes) {
-    const unsigned char *s = source;
-    if (!image || s + bytes <= image || s >= X4P(0x6fa9000u)) {
-        return 0;
-    }
-    for (unsigned i = 0; i < SETA_SITES; i++) {
-        if (!seta_patched[i]) {
-            continue;
-        }
-        const unsigned char *p = X4P(seta_sites[i].call);
-        if (p < s + bytes && p + 5 > s) {
-            return 1;
-        }
-    }
-    return 0;
-}
-static void seta_unpatch_copy(const void *source, void *copy, size_t bytes) {
-    if (!seta_overlaps(source, bytes)) {
-        return;
-    }
-    const unsigned char *s = source;
-    for (unsigned i = 0; i < SETA_SITES; i++) {
-        if (!seta_patched[i]) {
-            continue;
-        }
-        for (unsigned j = 0; j < 5; j++) {
-            const unsigned char *p = X4P(seta_sites[i].call) + j;
-            if (p >= s && p < s + bytes) {
-                ((unsigned char *)copy)[p - s] = seta_was[i][j];
-            }
-        }
-    }
-}
+#include "session/seta/c_kept.h"
 
 /* ---- Arm, check, restore ---- */
 
@@ -816,3 +611,6 @@ static int seta_status(char *out, size_t capacity) {
             (unsigned long long)seta_cause_tick, seta_restored, seta_why, (long long)seta_failures);
     return n > 0 && (size_t)n < capacity ? n : 0;
 }
+#else
+#include "session/seta/rust.h"
+#endif

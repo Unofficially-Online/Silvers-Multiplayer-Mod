@@ -71,6 +71,7 @@ typedef struct { uintptr_t raw; } x4_container; /*  */
 typedef struct { uintptr_t raw; } x4_weapon; /*  */
 typedef struct { uintptr_t raw; } x4_zone; /*  */
 typedef struct { uintptr_t raw; } x4_input; /*  */
+typedef struct { uintptr_t raw; } x4_notification_manager; /*  */
 /* a 0x28-byte loadout candidate (GenerateLoadout 0x505fb0) */
 typedef struct { uintptr_t raw; } x4_equipment_candidate;
 typedef struct { uintptr_t raw; } x4_std_list; /* MSVC std::list header */
@@ -963,7 +964,6 @@ typedef struct { uintptr_t raw; } x4_map_node; /*  */
 typedef struct { uintptr_t raw; } x4_map_palette; /*  */
 typedef struct { uintptr_t raw; } x4_menu_handler; /*  */
 typedef struct { uintptr_t raw; } x4_notification; /*  */
-typedef struct { uintptr_t raw; } x4_notification_manager; /*  */
 typedef struct { uintptr_t raw; } x4_options; /*  */
 typedef struct { uintptr_t raw; } x4_radar; /*  */
 typedef struct { uintptr_t raw; } x4_radar_behavior; /*  */
@@ -2632,6 +2632,10 @@ static const x4_function x4_fn_event_component_cancel_events = {0x99aa90u, 0x0u,
 /* unverified: (object, flag, flag): builds the parameter name 'signal_pilotreturntochair' and signals with it; called from Controllable slot 719 and Player slot 76; pinned whole (0x5c9 bytes) */
 #define X4_RVA_PLAYER_SIGNAL_PILOT_RETURN_TO_CHAIR 0x716e20u
 static const x4_function x4_fn_player_signal_pilot_return_to_chair = {0x716e20u, 0x5c9u, "010ba9e22844f7a03046316572ee102ea8e689ec94e42ec048be93428f1d0852", "player.signal_pilot_return_to_chair"};
+/* unverified: CheckCanActivateSeta's reason 7: the player's flag +0x8a550, or hit within the last real second (+0x8a558, scaled by the speed) */
+#define X4_PLAYER_SETA_BLOCKED_HIT 0x7u
+/* unverified: CheckCanActivateSeta's reason 10: the occupied ship's hostile check (under fire) */
+#define X4_PLAYER_SETA_BLOCKED_UNDER_FIRE 0xau
 #define X4_RVA_PLAYER_ADD_RESEARCH 0x154840u /* unverified: pin 105 bytes sha 95e840fa226e9185... */
 static const x4_function x4_fn_player_add_research = {0x154840u, 0x69u, "95e840fa226e9185718ab74929238ce4730f16f86cd3aa0a200e45448e32cef3", "player.add_research"};
 #define X4_RVA_PLAYER_GET_UP 0x1aba30u /* unverified: pin 0xee bytes over GetUp (sha 660225ab26c7338f...) */
@@ -5183,6 +5187,26 @@ static const x4_function x4_fn_input_feedback = {0x1257a20u, 0x0u, "", "input.fe
 #define X4_RVA_INPUT_LOOK_HOLDER 0x6cf1568u /* checked: [*+8]+0x197 must be clear for mouse look */
 /* checked: the input feedback manager (the notice's owner) */
 #define X4_RVA_INPUT_FEEDBACK_MANAGER 0x6cf1890u
+
+/* ---- notification_manager ---- */
+
+/* unverified: the ID of the notification the UI says it displays: NotifyDisplayNotification writes it, CheckCanActivateSeta's reason 6 reads it */
+#define X4_OFF_NOTIFICATION_MANAGER_DISPLAYED_ID 0x50u
+/* unverified: an interaction descriptor by its ID, own handle table (MDV_INTERACTION); pinned, 0xa8 bytes */
+#define X4_RVA_NOTIFICATION_MANAGER_INTERACTION_FIND 0x151d10u
+/* unverified: a notification by its ID (MDV_FIND); pinned, 0xa8 bytes */
+#define X4_RVA_NOTIFICATION_MANAGER_FIND 0x151dc0u
+/* unverified: the notification's add: to the manager, the UI told (MDV_ADD); the action's and Move's */
+#define X4_RVA_NOTIFICATION_MANAGER_ADD 0x156f30u
+static const x4_function x4_fn_notification_manager_add = {0x156f30u, 0x0u, "", "notification_manager.add"};
+/* unverified: (manager, &ID): the notification goes, its event is posted (MDV_REMOVE); pinned, 0xe7 bytes */
+#define X4_RVA_NOTIFICATION_MANAGER_REMOVE 0x157860u
+static const x4_function x4_fn_notification_manager_remove = {0x157860u, 0x0u, "", "notification_manager.remove"};
+/* unverified: (manager, std::string *error, interaction ID): the player's answer (MDV_RAISE); pinned, 0x1e7 bytes */
+#define X4_RVA_NOTIFICATION_MANAGER_RAISE_INTERACTION 0x157950u
+static const x4_function x4_fn_notification_manager_raise_interaction = {0x157950u, 0x0u, "", "notification_manager.raise_interaction"};
+/* checked: the notification manager singleton pointer (MDV_NOTES) */
+#define X4_RVA_NOTIFICATION_MANAGER_INSTANCE 0x6cf1798u
 
 /* ---- equipment_candidate ---- */
 
@@ -15569,24 +15593,6 @@ static const x4_function x4_fn_notification_destroy = {0x156c50u, 0x0u, "", "not
 #define X4_OFF_NOTIFICATION_INTERACTION 0x80u
 #define X4_NOTIFICATION_SIZE 0x688u /* unverified: size of a Notification object (comment only) */
 
-/* ---- notification_manager ---- */
-
-/* unverified: an interaction descriptor by its ID, own handle table (MDV_INTERACTION); pinned, 0xa8 bytes */
-#define X4_RVA_NOTIFICATION_MANAGER_INTERACTION_FIND 0x151d10u
-/* unverified: a notification by its ID (MDV_FIND); pinned, 0xa8 bytes */
-#define X4_RVA_NOTIFICATION_MANAGER_FIND 0x151dc0u
-/* unverified: the notification's add: to the manager, the UI told (MDV_ADD); the action's and Move's */
-#define X4_RVA_NOTIFICATION_MANAGER_ADD 0x156f30u
-static const x4_function x4_fn_notification_manager_add = {0x156f30u, 0x0u, "", "notification_manager.add"};
-/* unverified: (manager, &ID): the notification goes, its event is posted (MDV_REMOVE); pinned, 0xe7 bytes */
-#define X4_RVA_NOTIFICATION_MANAGER_REMOVE 0x157860u
-static const x4_function x4_fn_notification_manager_remove = {0x157860u, 0x0u, "", "notification_manager.remove"};
-/* unverified: (manager, std::string *error, interaction ID): the player's answer (MDV_RAISE); pinned, 0x1e7 bytes */
-#define X4_RVA_NOTIFICATION_MANAGER_RAISE_INTERACTION 0x157950u
-static const x4_function x4_fn_notification_manager_raise_interaction = {0x157950u, 0x0u, "", "notification_manager.raise_interaction"};
-/* checked: the notification manager singleton pointer (MDV_NOTES) */
-#define X4_RVA_NOTIFICATION_MANAGER_INSTANCE 0x6cf1798u
-
 /* ---- options ---- */
 
 #define X4_RVA_OPTIONS_GET_BOOL 0x1265960u /* unverified: an option by name (table, name, default) */
@@ -20401,6 +20407,35 @@ static inline int x4_input_is_handle(x4_input handle) {
 #define x4_input_read_adaptive_steering_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_ADAPTIVE_STEERING, (out), (size))
 #define x4_input_read_yaw_into_roll(handle, out, size) ((void)sizeof(x4_input_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_YAW_INTO_ROLL), (out), (size)))
 #define x4_input_read_yaw_into_roll_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_YAW_INTO_ROLL, (out), (size))
+
+/* ---- notification_manager: sites, tables and accessors ---- */
+
+static inline x4_notification_manager x4_notification_manager_none(void) {
+    x4_notification_manager none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_notification_manager x4_notification_manager_from_raw(uintptr_t raw) {
+    x4_notification_manager handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_notification_manager x4_notification_manager_from_pointer(const void *pointer) {
+    x4_notification_manager handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_notification_manager_pointer(x4_notification_manager notification_manager) {
+    return (void *)notification_manager.raw;
+}
+static inline int x4_notification_manager_is_handle(x4_notification_manager handle) {
+    return handle.raw != 0;
+}
+#define x4_notification_manager_read_displayed_id(handle, out) ((void)sizeof(x4_notification_manager_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NOTIFICATION_MANAGER_DISPLAYED_ID), (out), sizeof *(out)))
+#define x4_notification_manager_read_displayed_id_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NOTIFICATION_MANAGER_DISPLAYED_ID, (out), (size))
+/* unverified: the ID of the notification the UI says it displays: NotifyDisplayNotification writes it, CheckCanActivateSeta's reason 6 reads it */
+static inline x4_i32 x4_notification_manager_displayed_id(x4_notification_manager notification_manager) {
+    return x4_read_i32(notification_manager.raw + X4_OFF_NOTIFICATION_MANAGER_DISPLAYED_ID);
+}
 
 /* ---- equipment_candidate: sites, tables and accessors ---- */
 
@@ -48013,29 +48048,6 @@ static inline int x4_notification_is_handle(x4_notification handle) {
 #define x4_notification_read_descriptor_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NOTIFICATION_DESCRIPTOR, (out), (size))
 #define x4_notification_read_interaction(handle, out, size) ((void)sizeof(x4_notification_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NOTIFICATION_INTERACTION), (out), (size)))
 #define x4_notification_read_interaction_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NOTIFICATION_INTERACTION, (out), (size))
-
-/* ---- notification_manager: sites, tables and accessors ---- */
-
-static inline x4_notification_manager x4_notification_manager_none(void) {
-    x4_notification_manager none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_notification_manager x4_notification_manager_from_raw(uintptr_t raw) {
-    x4_notification_manager handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_notification_manager x4_notification_manager_from_pointer(const void *pointer) {
-    x4_notification_manager handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_notification_manager_pointer(x4_notification_manager notification_manager) {
-    return (void *)notification_manager.raw;
-}
-static inline int x4_notification_manager_is_handle(x4_notification_manager handle) {
-    return handle.raw != 0;
-}
 
 /* ---- options: sites, tables and accessors ---- */
 

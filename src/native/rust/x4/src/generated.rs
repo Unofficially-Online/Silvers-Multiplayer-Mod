@@ -198,6 +198,9 @@ crate::handle!(
     Input
 );
 crate::handle!(
+    NotificationManager
+);
+crate::handle!(
     /// a 0x28-byte loadout candidate (GenerateLoadout 0x505fb0)
     EquipmentCandidate
 );
@@ -2869,9 +2872,6 @@ crate::handle!(
 );
 crate::handle!(
     Notification
-);
-crate::handle!(
-    NotificationManager
 );
 crate::handle!(
     Options
@@ -7213,6 +7213,10 @@ pub mod player {
     /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
     pub mod proposed {
         use super::*;
+        /// unverified: CheckCanActivateSeta's reason 7: the player's flag +0x8a550, or hit within the last real second (+0x8a558, scaled by the speed)
+        pub const SETA_BLOCKED_HIT: u32 = 0x7;
+        /// unverified: CheckCanActivateSeta's reason 10: the occupied ship's hostile check (under fire)
+        pub const SETA_BLOCKED_UNDER_FIRE: u32 = 0xa;
         /// unverified: SCL_SCAN: activity 2, the long-range scan mode
         pub const ACTIVITY_LONG_RANGE_SCAN: u32 = 0x2;
         /// unverified: SCM_SCAN: activity 3, the scan mode
@@ -12015,6 +12019,42 @@ pub mod input {
             /// unverified: the input feedback: ticker and voice for an input (manager, id, state, kind, unused, value)
             pub const FEEDBACK: Function =
                 Function::new(0x1257a20, 0x0, c"", c"input.feedback");
+        }
+    }
+}
+
+pub mod notification_manager {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: the notification manager singleton pointer (MDV_NOTES)
+        pub const INSTANCE: Global = Global { rva: 0x6cf1798 };
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: the ID of the notification the UI says it displays: NotifyDisplayNotification writes it, CheckCanActivateSeta's reason 6 reads it
+        pub const DISPLAYED_ID: Field<i32> = Field::at(0x50);
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the notification's add: to the manager, the UI told (MDV_ADD); the action's and Move's
+            pub const ADD: Function =
+                Function::new(0x156f30, 0x0, c"", c"notification_manager.add");
+            /// unverified: (manager, &ID): the notification goes, its event is posted (MDV_REMOVE); pinned, 0xe7 bytes
+            pub const REMOVE: Function =
+                Function::new(0x157860, 0x0, c"", c"notification_manager.remove");
+            /// unverified: (manager, std::string *error, interaction ID): the player's answer (MDV_RAISE); pinned, 0x1e7 bytes
+            pub const RAISE_INTERACTION: Function =
+                Function::new(0x157950, 0x0, c"", c"notification_manager.raise_interaction");
+        }
+        pub mod rva {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: an interaction descriptor by its ID, own handle table (MDV_INTERACTION); pinned, 0xa8 bytes
+            pub const INTERACTION_FIND: u32 = 0x151d10;
+            /// unverified: a notification by its ID (MDV_FIND); pinned, 0xa8 bytes
+            pub const FIND: u32 = 0x151dc0;
         }
     }
 }
@@ -47540,40 +47580,6 @@ pub mod notification {
             /// unverified: the Notification's destructor: stops its descriptor's cutscene (MDV_NOTE_END); pinned, 0x90 bytes
             pub const DESTROY: Function =
                 Function::new(0x156c50, 0x0, c"", c"notification.destroy");
-        }
-    }
-}
-
-pub mod notification_manager {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: the notification manager singleton pointer (MDV_NOTES)
-        pub const INSTANCE: Global = Global { rva: 0x6cf1798 };
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: the notification's add: to the manager, the UI told (MDV_ADD); the action's and Move's
-            pub const ADD: Function =
-                Function::new(0x156f30, 0x0, c"", c"notification_manager.add");
-            /// unverified: (manager, &ID): the notification goes, its event is posted (MDV_REMOVE); pinned, 0xe7 bytes
-            pub const REMOVE: Function =
-                Function::new(0x157860, 0x0, c"", c"notification_manager.remove");
-            /// unverified: (manager, std::string *error, interaction ID): the player's answer (MDV_RAISE); pinned, 0x1e7 bytes
-            pub const RAISE_INTERACTION: Function =
-                Function::new(0x157950, 0x0, c"", c"notification_manager.raise_interaction");
-        }
-        pub mod rva {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: an interaction descriptor by its ID, own handle table (MDV_INTERACTION); pinned, 0xa8 bytes
-            pub const INTERACTION_FIND: u32 = 0x151d10;
-            /// unverified: a notification by its ID (MDV_FIND); pinned, 0xa8 bytes
-            pub const FIND: u32 = 0x151dc0;
         }
     }
 }

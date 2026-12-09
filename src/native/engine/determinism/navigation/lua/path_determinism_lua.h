@@ -4,6 +4,7 @@
  * core/gate.c includes this file where these functions stood in the unit.
  * History: docs/native/history/path_determinism.md */
 
+#ifndef X4MP_RUST_PATH_DETERMINISM /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming ---- */
 
 /* gate.path_determinism(mask): bit 1 the walk, bit 2 the pass's clock budget lifted; 1 armed. */
@@ -48,3 +49,9 @@ static int lua_path_determinism_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/navigation/path_determinism/rust_check.h"
+#endif
+#else
+#include "determinism/navigation/path_determinism/rust_lua.h"
+#endif

@@ -6,6 +6,7 @@
  * Limits: an effect made in a client-local scope keeps the word it found.
  * History: docs/native/history/present_rng.md */
 
+#ifndef X4MP_RUST_PRESENT_RNG /* the C module; Rust: src/native/rust/engine */
 /* Entry points.
  *   prng_arm_mode(swap)           Lua gate.present_rng(mode): before the snapshot load, UI thread
  *   prng_check()                  core/gate.c, every gate tick: 0 stops with 251
@@ -26,18 +27,9 @@
 
 /* ---- Sites ---- */
 
-#define PRNG_STOP_REASON 251u
-#define PRNG_ENTRIES 2u
-#define PRNG_PAGE 0x1000u
-#define PRNG_DOMAIN 0x58344c5052455345ULL /* "X4LPRESE" */
-// clang-format off: tools/dev/x4_build_table.py reads the numbers near these bytes by line
-typedef uint64_t (*prng_effect_fn)(void *,void *,void *,void *,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
-typedef void (*prng_combat_fn)(void *);
-static const struct {unsigned rva,head;const char *name,*sha;unsigned char bytes[8];} prng_entries[PRNG_ENTRIES]={
-    {0xd73e00u,7u,"effect","07d1024abc993fdf578f3bd51d40105535a398f85a8c88abc790cafd0d78fc4c",{0x48,0x8b,0xc4,0x4c,0x89,0x48,0x20}},  /* mov rax,rsp; mov [rax+0x20],r9 */
-    {0x70d280u,5u,"combat","11ca55fd0e0c360e29df6fce3dd25ef0b3ea67b412d8aaaad851b73847f46473",{0x48,0x89,0x4c,0x24,0x08}}};       /* mov [rsp+8],rcx */
+#include "determinism/random/present_rng/types.h"
+#include "determinism/random/present_rng/c_kept_entries.h"
 static int prng_installed;
-// clang-format on
 
 /* ---- State ---- */
 
@@ -151,14 +143,7 @@ static void prng_leave(unsigned which, uint64_t *word, uint64_t saved, uint64_t 
 
 /* ---- Rows ---- */
 
-/* A ring. Kind 0: a swapped effect call that took runtime IDs, counted by route (shared: the session's list;
- * local: a client's own), with the first shared ID. Kind 1 (diagnostic, the trace window): every effect
- * call, swapped or not, with its scope, the low half of the word it found, and its draws. */
-#define PRNG_ROWS 8192u
-typedef struct {
-    uint64_t tick, owner, first_shared;
-    uint32_t site, ordinal, shared, local, kind, scope, swapped, found, draws;
-} prng_row_t;
+/* The ring of prng_row_t (types.h). */
 static prng_row_t prng_rows_ring[PRNG_ROWS];
 static volatile LONG64 prng_rows;
 static uint64_t prng_trace_first = 1, prng_trace_last = 0;
@@ -173,11 +158,7 @@ static int prng_traced(void) {
 
 /* The runtime IDs taken inside the current effect call (simulation thread). */
 static uint64_t prng_ids_shared, prng_ids_local;
-static struct {
-    int depth;
-    uint32_t shared, local;
-    uint64_t first;
-} prng_effect_ids;
+static prng_effect_ids_t prng_effect_ids;
 
 static void prng_assign_seen(unsigned route, uint64_t id) {
     if (!prng_effect_ids.depth || GetCurrentThreadId() != ui_thread) {
@@ -285,11 +266,7 @@ static uint64_t prng_effect_with(uintptr_t back, void *a1, void *a2, void *a3, v
     return result;
 }
 
-static __attribute__((noinline)) uint64_t prng_effect(void *a1, void *a2, void *a3, void *a4, uint64_t a5,
-                                                      uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9,
-                                                      uint64_t a10) {
-    return prng_effect_with((uintptr_t)__builtin_return_address(0), a1, a2, a3, a4, a5, a6, a7, a8, a9, a10);
-}
+#include "determinism/random/present_rng/c_kept_shim.h"
 
 /* In music mode 4 or 5 the combat check reads the player's last pick without a check, and a player
  * 2..N the gate made has none until its first pick. Such a check is left out (unpicked=): it is this
@@ -344,176 +321,7 @@ static void prng_combat(void *player) {
 
 /* ---- Page and install ---- */
 
-static const void *prng_handler(unsigned i) {
-    return i == 0 ? (const void *)prng_effect : (const void *)prng_combat;
-}
-
-/* Both heads as expected, the first 0x40 bytes pinned, the five-byte jump in one 16-byte block. */
-static int prng_pins(void) {
-    for (unsigned i = 0; i < PRNG_ENTRIES; i++) {
-        if (memcmp(X4P(prng_entries[i].rva), prng_entries[i].bytes, prng_entries[i].head) ||
-            !hash_ok(X4P(prng_entries[i].rva), 0x40, prng_entries[i].sha)) {
-            pin_failed_rva = prng_entries[i].rva;
-            return 0;
-        }
-        if (((prng_entries[i].rva + 4u) & ~15u) != (prng_entries[i].rva & ~15u)) {
-            pin_failed_rva = prng_entries[i].rva;
-            return 0;
-        }
-    }
-    return 1;
-}
-
-/* A page within a near jump's reach of both entries. */
-static unsigned char *prng_alloc_page(void) {
-    const uintptr_t at = (uintptr_t)(X4P(prng_entries[0].rva)) & ~(uintptr_t)65535;
-    for (uintptr_t distance = 65536; distance < 0x70000000; distance += 65536) {
-        for (int sign = -1; sign <= 1; sign += 2) {
-            unsigned char *p = VirtualAlloc((void *)(sign < 0 ? at - distance : at + distance), PRNG_PAGE,
-                                            MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-            if (!p) {
-                continue;
-            }
-            int fits = 1;
-            for (unsigned i = 0; i < PRNG_ENTRIES; i++) {
-                const intptr_t d = (intptr_t)p - (intptr_t)(X4P(prng_entries[i].rva) + 5);
-                if (!(d > INT32_MIN + 0x10000 && d < INT32_MAX - 0x10000)) {
-                    fits = 0;
-                }
-            }
-            if (fits) {
-                return p;
-            }
-            VirtualFree(p, 0, MEM_RELEASE);
-        }
-    }
-    return NULL;
-}
-
-/* An absolute jump through rax (12 bytes). */
-static void prng_abs_jump(unsigned char *p, const void *target) {
-    p[0] = 0x48;
-    p[1] = 0xb8;
-    memcpy(p + 2, &target, 8);
-    p[10] = 0xff;
-    p[11] = 0xe0;
-}
-
-/* The page: per entry a stub that jumps to the handler, and a trampoline with the entry's first bytes and
- * a jump back to the entry after them. */
-static void prng_write_page(void) {
-    memset(prng_page, 0xcc, 0x100);
-    for (unsigned i = 0; i < PRNG_ENTRIES; i++) {
-        prng_abs_jump(prng_page + 0x20u * i, prng_handler(i));
-        unsigned char *t = prng_page + 0x40u + 0x40u * i;
-        const void *back = X4P(prng_entries[i].rva) + prng_entries[i].head;
-        memcpy(t, prng_entries[i].bytes, prng_entries[i].head);
-        t += prng_entries[i].head;
-        t[0] = 0xff;
-        t[1] = 0x25;
-        memset(t + 2, 0, 4);
-        memcpy(t + 6, &back, 8);
-    }
-}
-
-static void prng_uninstall(void) {
-    if (rid_assign_observer == prng_assign_seen) {
-        rid_assign_observer = NULL;
-    }
-    for (unsigned i = 0; i < PRNG_ENTRIES; i++) {
-        if ((prng_on & (1u << i)) &&
-            view_cas_bytes(prng_entries[i].rva, prng_patched[i], prng_entries[i].bytes, 5)) {
-            prng_on &= ~(1u << i);
-        }
-    }
-    if (!prng_on) {
-        prng_installed = 0;
-    } else {
-        prng_why = "restore"; /* the page stays: a thread inside a trampoline finishes there */
-    }
-}
-
-/* gate.present_rng(): before the snapshot load and the first admitted frame, on the UI thread; 1 armed. */
-static int prng_arm_mode(unsigned swap);
-__attribute__((unused)) static int prng_arm(void) {
-    return prng_arm_mode(3u);
-} /* both entries (tests) */
-static int prng_arm_mode(unsigned swap) {
-    if (prng_installed) {
-        return stats.active != 0;
-    }
-    if (!stats.active || !boot_mode || boot_phase || stats.issued || GetCurrentThreadId() != ui_thread) {
-        prng_why = "late";
-        return 0;
-    }
-    if (!prng_pins()) {
-        prng_why = "pins";
-        return 0;
-    }
-    if (!prng_page) {
-        prng_page = prng_alloc_page();
-    }
-    if (!prng_page) {
-        prng_why = "page";
-        return 0;
-    }
-    DWORD old, ignored;
-    if (!VirtualProtect(prng_page, PRNG_PAGE, PAGE_READWRITE, &old)) {
-        prng_why = "page";
-        return 0;
-    }
-    prng_write_page();
-    if (!VirtualProtect(prng_page, PRNG_PAGE, PAGE_EXECUTE_READ, &ignored)) {
-        prng_why = "page";
-        return 0;
-    }
-    FlushInstructionCache(GetCurrentProcess(), prng_page, PRNG_PAGE);
-    memset(prng_calls, 0, sizeof(prng_calls));
-    memset(prng_drew, 0, sizeof(prng_drew));
-    memset(prng_draws, 0, sizeof(prng_draws));
-    prng_failures = prng_foreign = prng_unpicked = 0;
-    prng_check_why = "-";
-    prng_swap = swap & 3u;
-    prng_installed = 1; /* before the entries: a call that reaches a stub already takes its word */
-    rid_assign_observer = prng_assign_seen;
-    prng_rows = 0;
-    prng_ids_shared = prng_ids_local = 0;
-    memset(&prng_effect_ids, 0, sizeof(prng_effect_ids));
-    for (unsigned i = 0; i < PRNG_ENTRIES; i++) {
-        const int32_t rel =
-                (int32_t)((intptr_t)(prng_page + 0x20u * i) - (intptr_t)(X4P(prng_entries[i].rva) + 5));
-        prng_patched[i][0] = 0xe9;
-        memcpy(prng_patched[i] + 1, &rel, 4);
-        if (!view_cas_bytes(prng_entries[i].rva, prng_entries[i].bytes, prng_patched[i], 5)) {
-            prng_uninstall();
-            prng_installed = 0;
-            prng_why = "entry";
-            return 0;
-        }
-        prng_on |= 1u << i;
-    }
-    return 1;
-}
-
-/* Every gate tick (core/gate.c, stop 251). */
-static int prng_check(void) {
-    if (!prng_installed) {
-        return 1;
-    }
-    if (InterlockedCompareExchange64(&prng_failures, 0, 0)) {
-        prng_check_why = "exception";
-        return 0;
-    }
-    for (unsigned i = 0; i < PRNG_ENTRIES; i++) {
-        unsigned char now[5];
-        if ((prng_on & (1u << i)) &&
-            (!read_local(X4P(prng_entries[i].rva), now, 5) || memcmp(now, prng_patched[i], 5))) {
-            prng_check_why = "entry_lost";
-            return 0;
-        }
-    }
-    return 1;
-}
+#include "determinism/random/present_rng/c_kept.h"
 
 /* ---- Status and row text ---- */
 
@@ -575,3 +383,6 @@ static int prng_status(char *out, size_t capacity) {
     status_i64(&row, "unpicked", prng_unpicked);
     return status_end(&row);
 }
+#else
+#include "determinism/random/present_rng/rust.h"
+#endif

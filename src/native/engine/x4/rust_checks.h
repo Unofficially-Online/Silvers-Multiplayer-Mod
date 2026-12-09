@@ -137,6 +137,20 @@ uint64_t x4fpred_layout_fpred_check(uint32_t index);
 uint64_t x4fpred_layout_fpred_err(uint32_t index);
 uint64_t x4fpred_layout_fpred_row(uint32_t index);
 uint64_t x4fpred_layout_fpred_slot(uint32_t index);
+int64_t x4pdet_const_PATH_DET_CAPACITY(void);
+int64_t x4pdet_const_PATH_DET_REFRESH_BIT(void);
+int64_t x4pdet_const_PATH_DET_BUDGET_BIT(void);
+int64_t x4pdet_const_PATH_DET_BUDGET_LIFTED(void);
+int64_t x4pdet_const_PATH_DET_BUDGET_NATIVE(void);
+int64_t x4pdet_const_PATH_DET_HASH_V(void);
+int64_t x4pdet_const_PATH_DET_SAVED(void);
+int64_t x4pdet_const_PATH_DET_CREATED(void);
+int64_t x4pdet_const_PATH_DET_LOCAL(void);
+int64_t x4pdet_const_WORLD_KEY_NONE(void);
+int64_t x4pdet_const_WORLD_KEY_SAVED(void);
+int64_t x4pdet_const_WORLD_KEY_CREATED(void);
+uint64_t x4pdet_layout_path_det_item(uint32_t index);
+uint64_t x4pdet_layout_path_det_member(uint32_t index);
 int64_t x4wnav_const_WORLD_NAV_BANK_BYTES(void);
 int64_t x4wnav_const_WORLD_NAV_RAW_BYTES(void);
 int64_t x4wnav_const_WORLD_NAV_TIMING_BYTES(void);
@@ -146,6 +160,33 @@ int64_t x4wnav_const_WORLD_NAV_SAVED(void);
 int64_t x4wnav_const_WORLD_NAV_UNKNOWN(void);
 uint64_t x4wnav_layout_world_nav_links(uint32_t index);
 uint64_t x4wnav_layout_world_nav_snapshot(uint32_t index);
+int64_t x4seta_const_PILOT_SLOTS(void);
+int64_t x4seta_const_SETA_STOP_REASON(void);
+int64_t x4seta_const_SETA_SITES(void);
+int64_t x4seta_const_SETA_FACTOR(void);
+int64_t x4seta_const_SETA_UP_S(void);
+int64_t x4seta_const_SETA_DOWN_S(void);
+int64_t x4seta_const_SETA_ACTIVITY(void);
+int64_t x4seta_const_SETA_ACT(void);
+int64_t x4seta_const_SETA_REDUCED_ON(void);
+int64_t x4seta_const_SPEED_RVA(void);
+int64_t x4seta_const_GAME_RVA(void);
+int64_t x4seta_const_SETA_COND(void);
+int64_t x4seta_const_SETA_CANCEL(void);
+int64_t x4seta_const_SETA_CHARGED(void);
+int64_t x4seta_const_SETA_NOTES(void);
+int64_t x4seta_const_SETA_NOTES_SHOWN(void);
+int64_t x4seta_const_SETA_RULE_ALL(void);
+int64_t x4seta_const_SETA_RULE_MAJORITY(void);
+int64_t x4seta_const_SETA_RULE_HOST(void);
+int64_t x4seta_const_SETA_RULE_OFF(void);
+int64_t x4seta_const_SETA_CAUSE_NONE(void);
+int64_t x4seta_const_SETA_CAUSE_INTERRUPT(void);
+int64_t x4seta_const_SETA_CAUSE_WITHDREW(void);
+int64_t x4seta_const_SETA_CAUSE_JOINED(void);
+int64_t x4seta_const_SETA_CAUSE_LEFT(void);
+int64_t x4seta_const_SETA_CAUSE_STALL(void);
+int64_t x4seta_const_SETA_CAUSE_START(void);
 int64_t x4hitc_const_INPUT_MUX_TAG(void);
 int64_t x4hitc_const_INPUT_MUX_VERSION(void);
 int64_t x4hitc_const_INPUT_MUX_MAX(void);
@@ -382,12 +423,76 @@ int64_t x4hzc_const_HZC_CLICK_DUE(void);
 int64_t x4hzc_const_HZC_INTERVAL(void);
 int64_t x4hzc_const_HZC_HOLD(void);
 int64_t x4hzc_const_HZC_INDEXES(void);
+int64_t x4sv_const_SYNC_VIEW_TEXT_MAX(void);
 int64_t x4wire_const_GATE_CLIENTS_MAX(void);
 int64_t x4wire_const_GATE_BLOB_HEX_MAX(void);
 int64_t x4wire_const_GATE_STATE_MAX(void);
 int64_t x4wire_const_GATE_PERMIT_MAX(void);
 int64_t x4wire_const_GATE_LOOKAHEAD_MAX(void);
 int64_t x4wire_const_GATE_FORWARD_MAX(void);
+int64_t x4wc_const_WC_KEY(void);
+int64_t x4wc_const_WC_SID(void);
+int64_t x4wc_const_WC_SIG(void);
+int64_t x4wc_const_WC_HEADER(void);
+int64_t x4wc_const_WC_TAG(void);
+int64_t x4wc_const_WC_OVERHEAD(void);
+int64_t x4wc_const_WC_PLAIN_MAX(void);
+int64_t x4wc_const_WC_SLOTS_MAX(void);
+int64_t x4wc_const_WC_LOOKAHEAD_MAX(void);
+int64_t x4wc_const_WC_BLOB_MAX(void);
+int64_t x4wc_const_WC_WINDOW(void);
+int64_t x4wc_const_WC_EPOCH_SHIFT(void);
+int64_t x4wc_const_WC_HELLO(void);
+int64_t x4wc_const_WC_WELCOME(void);
+int64_t x4wc_const_WC_RECORD_HEAD(void);
+int64_t x4wc_const_WC_RECORD_MAX(void);
+int64_t x4wc_const_WC_PERMIT_MESSAGE(void);
+int64_t x4wc_const_WC_PEER_HEAD(void);
+int64_t x4wc_const_WC_PEER_MAX(void);
+int64_t x4wc_const_WC_NO_SOURCE(void);
+int64_t x4wc_const_WC_RELAY(void);
+int64_t x4wc_const_WC_EVERYONE(void);
+int64_t x4wc_const_WC_CREDENTIAL_LENGTH(void);
+int64_t x4wc_const_WC_C2R(void);
+int64_t x4wc_const_WC_R2C(void);
+int64_t x4wc_const_WC_PEER(void);
+uint64_t x4wc_layout_wc_key(uint32_t index);
+uint64_t x4wc_layout_wc_tx(uint32_t index);
+uint64_t x4wc_layout_wc_rx(uint32_t index);
+uint64_t x4wc_layout_wc_client(uint32_t index);
+uint64_t x4wc_layout_crypto_blake2b_ctx(uint32_t index);
+int64_t x4la_const_LOOKAHEAD_RING(void);
+int64_t x4la_const_LOOKAHEAD_STOP_AHEAD(void);
+int64_t x4la_const_LOOKAHEAD_STOP_CONFLICT(void);
+int64_t x4la_const_LOOKAHEAD_RESEND_MS(void);
+int64_t x4la_const_LOOKAHEAD_STOP_DROPPED(void);
+int64_t x4la_const_LOOKAHEAD_REDUNDANT(void);
+int64_t x4la_const_PEER_STOP_MISMATCH(void);
+int64_t x4la_const_TRATE_STOP_REASON(void);
+uint64_t x4la_layout_lookahead_report(uint32_t index);
+uint64_t x4la_layout_lookahead_permit(uint32_t index);
+uint64_t x4la_layout_trate_entry(uint32_t index);
+int64_t x4vev_const_VEV_KINDS(void);
+int64_t x4vev_const_VEV_PIN_BEFORE(void);
+int64_t x4vev_const_VEV_PIN_SIZE(void);
+int64_t x4vev_const_VEV_STUB(void);
+int64_t x4vev_const_VEV_POST(void);
+int64_t x4vev_const_VEV_POST_SIZE(void);
+int64_t x4vev_const_VEV_DTOR(void);
+int64_t x4await_const_AI_WAIT_DOMAIN(void);
+int64_t x4await_const_AI_WAIT_TABLE(void);
+int64_t x4await_const_AI_WAIT_PROBES(void);
+int64_t x4await_const_AI_WAIT_RING(void);
+int64_t x4await_const_AI_WAIT_NAMES(void);
+uint64_t x4await_layout_ai_wait_slot_t(uint32_t index);
+uint64_t x4await_layout_ai_wait_name_t(uint32_t index);
+uint64_t x4await_layout_ai_wait_row_t(uint32_t index);
+uint64_t x4await_layout_world_wait_guard(uint32_t index);
+int64_t x4prng_const_PRNG_ROWS(void);
+int64_t x4prng_const_PRNG_ENTRIES(void);
+int64_t x4prng_const_PRNG_DOMAIN(void);
+uint64_t x4prng_layout_prng_row_t(uint32_t index);
+uint64_t x4prng_layout_prng_effect_ids_t(uint32_t index);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
     if (x4view_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
@@ -2125,6 +2230,141 @@ static unsigned x4_rust_shell_checks(void) {
         abort();
     }
     ++checked;
+    if (x4pdet_const_PATH_DET_CAPACITY() != X4_RUST_CONST_BITS(PATH_DET_CAPACITY)) {
+        printf("rust shells: determinism/navigation/path_determinism: PATH_DET_CAPACITY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pdet_const_PATH_DET_REFRESH_BIT() != X4_RUST_CONST_BITS(PATH_DET_REFRESH_BIT)) {
+        printf("rust shells: determinism/navigation/path_determinism: PATH_DET_REFRESH_BIT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pdet_const_PATH_DET_BUDGET_BIT() != X4_RUST_CONST_BITS(PATH_DET_BUDGET_BIT)) {
+        printf("rust shells: determinism/navigation/path_determinism: PATH_DET_BUDGET_BIT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pdet_const_PATH_DET_BUDGET_LIFTED() != X4_RUST_CONST_BITS(PATH_DET_BUDGET_LIFTED)) {
+        printf("rust shells: determinism/navigation/path_determinism: PATH_DET_BUDGET_LIFTED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pdet_const_PATH_DET_BUDGET_NATIVE() != X4_RUST_CONST_BITS(PATH_DET_BUDGET_NATIVE)) {
+        printf("rust shells: determinism/navigation/path_determinism: PATH_DET_BUDGET_NATIVE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pdet_const_PATH_DET_HASH_V() != X4_RUST_CONST_BITS(PATH_DET_HASH_V)) {
+        printf("rust shells: determinism/navigation/path_determinism: PATH_DET_HASH_V differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pdet_const_PATH_DET_SAVED() != X4_RUST_CONST_BITS(PATH_DET_SAVED)) {
+        printf("rust shells: determinism/navigation/path_determinism: PATH_DET_SAVED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pdet_const_PATH_DET_CREATED() != X4_RUST_CONST_BITS(PATH_DET_CREATED)) {
+        printf("rust shells: determinism/navigation/path_determinism: PATH_DET_CREATED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pdet_const_PATH_DET_LOCAL() != X4_RUST_CONST_BITS(PATH_DET_LOCAL)) {
+        printf("rust shells: determinism/navigation/path_determinism: PATH_DET_LOCAL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pdet_const_WORLD_KEY_NONE() != X4_RUST_CONST_BITS(WORLD_KEY_NONE)) {
+        printf("rust shells: determinism/navigation/path_determinism: WORLD_KEY_NONE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pdet_const_WORLD_KEY_SAVED() != X4_RUST_CONST_BITS(WORLD_KEY_SAVED)) {
+        printf("rust shells: determinism/navigation/path_determinism: WORLD_KEY_SAVED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pdet_const_WORLD_KEY_CREATED() != X4_RUST_CONST_BITS(WORLD_KEY_CREATED)) {
+        printf("rust shells: determinism/navigation/path_determinism: WORLD_KEY_CREATED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pdet_layout_path_det_item(0u) != (uint64_t)(sizeof(path_det_item))) {
+        printf("rust shells: determinism/navigation/path_determinism: path_det_item: sizeof(path_det_item) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pdet_layout_path_det_item(1u) != (uint64_t)(offsetof(path_det_item, id))) {
+        printf("rust shells: determinism/navigation/path_determinism: path_det_item: offsetof(path_det_item, id) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pdet_layout_path_det_item(2u) != (uint64_t)(offsetof(path_det_item, controller))) {
+        printf("rust shells: determinism/navigation/path_determinism: path_det_item: offsetof(path_det_item, controller) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pdet_layout_path_det_item(3u) != (uint64_t)(offsetof(path_det_item, klass))) {
+        printf("rust shells: determinism/navigation/path_determinism: path_det_item: offsetof(path_det_item, klass) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pdet_layout_path_det_member(0u) != (uint64_t)(sizeof(path_det_member))) {
+        printf("rust shells: determinism/navigation/path_determinism: path_det_member: sizeof(path_det_member) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pdet_layout_path_det_member(1u) != (uint64_t)(offsetof(path_det_member, node))) {
+        printf("rust shells: determinism/navigation/path_determinism: path_det_member: offsetof(path_det_member, node) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pdet_layout_path_det_member(2u) != (uint64_t)(offsetof(path_det_member, agent))) {
+        printf("rust shells: determinism/navigation/path_determinism: path_det_member: offsetof(path_det_member, agent) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pdet_layout_path_det_member(3u) != (uint64_t)(offsetof(path_det_member, object))) {
+        printf("rust shells: determinism/navigation/path_determinism: path_det_member: offsetof(path_det_member, object) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pdet_layout_path_det_member(4u) != (uint64_t)(offsetof(path_det_member, controller))) {
+        printf("rust shells: determinism/navigation/path_determinism: path_det_member: offsetof(path_det_member, controller) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pdet_layout_path_det_member(5u) != (uint64_t)(offsetof(path_det_member, runtime))) {
+        printf("rust shells: determinism/navigation/path_determinism: path_det_member: offsetof(path_det_member, runtime) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pdet_layout_path_det_member(6u) != (uint64_t)(offsetof(path_det_member, saved))) {
+        printf("rust shells: determinism/navigation/path_determinism: path_det_member: offsetof(path_det_member, saved) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pdet_layout_path_det_member(7u) != (uint64_t)(offsetof(path_det_member, admitted))) {
+        printf("rust shells: determinism/navigation/path_determinism: path_det_member: offsetof(path_det_member, admitted) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pdet_layout_path_det_member(8u) != (uint64_t)(offsetof(path_det_member, klass))) {
+        printf("rust shells: determinism/navigation/path_determinism: path_det_member: offsetof(path_det_member, klass) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pdet_layout_path_det_member(9u) != (uint64_t)(offsetof(path_det_member, gen))) {
+        printf("rust shells: determinism/navigation/path_determinism: path_det_member: offsetof(path_det_member, gen) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pdet_layout_path_det_member(10u) != (uint64_t)(offsetof(path_det_member, sealed_miss))) {
+        printf("rust shells: determinism/navigation/path_determinism: path_det_member: offsetof(path_det_member, sealed_miss) differs\n");
+        abort();
+    }
+    ++checked;
     if (x4wnav_const_WORLD_NAV_BANK_BYTES() != X4_RUST_CONST_BITS(WORLD_NAV_BANK_BYTES)) {
         printf("rust shells: session/world_nav: WORLD_NAV_BANK_BYTES differs from C's\n");
         abort();
@@ -2277,6 +2517,141 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4wnav_layout_world_nav_snapshot(7u) != (uint64_t)(offsetof(world_nav_snapshot, states))) {
         printf("rust shells: session/world_nav: world_nav_snapshot: offsetof(world_nav_snapshot, states) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4seta_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
+        printf("rust shells: session/seta: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4seta_const_SETA_STOP_REASON() != X4_RUST_CONST_BITS(SETA_STOP_REASON)) {
+        printf("rust shells: session/seta: SETA_STOP_REASON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4seta_const_SETA_SITES() != X4_RUST_CONST_BITS(SETA_SITES)) {
+        printf("rust shells: session/seta: SETA_SITES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4seta_const_SETA_FACTOR() != X4_RUST_CONST_BITS(SETA_FACTOR)) {
+        printf("rust shells: session/seta: SETA_FACTOR differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4seta_const_SETA_UP_S() != X4_RUST_CONST_BITS(SETA_UP_S)) {
+        printf("rust shells: session/seta: SETA_UP_S differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4seta_const_SETA_DOWN_S() != X4_RUST_CONST_BITS(SETA_DOWN_S)) {
+        printf("rust shells: session/seta: SETA_DOWN_S differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4seta_const_SETA_ACTIVITY() != X4_RUST_CONST_BITS(SETA_ACTIVITY)) {
+        printf("rust shells: session/seta: SETA_ACTIVITY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4seta_const_SETA_ACT() != X4_RUST_CONST_BITS(SETA_ACT)) {
+        printf("rust shells: session/seta: SETA_ACT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4seta_const_SETA_REDUCED_ON() != X4_RUST_CONST_BITS(SETA_REDUCED_ON)) {
+        printf("rust shells: session/seta: SETA_REDUCED_ON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4seta_const_SPEED_RVA() != X4_RUST_CONST_BITS(SPEED_RVA)) {
+        printf("rust shells: session/seta: SPEED_RVA differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4seta_const_GAME_RVA() != X4_RUST_CONST_BITS(GAME_RVA)) {
+        printf("rust shells: session/seta: GAME_RVA differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4seta_const_SETA_COND() != X4_RUST_CONST_BITS(SETA_COND)) {
+        printf("rust shells: session/seta: SETA_COND differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4seta_const_SETA_CANCEL() != X4_RUST_CONST_BITS(SETA_CANCEL)) {
+        printf("rust shells: session/seta: SETA_CANCEL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4seta_const_SETA_CHARGED() != X4_RUST_CONST_BITS(SETA_CHARGED)) {
+        printf("rust shells: session/seta: SETA_CHARGED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4seta_const_SETA_NOTES() != X4_RUST_CONST_BITS(SETA_NOTES)) {
+        printf("rust shells: session/seta: SETA_NOTES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4seta_const_SETA_NOTES_SHOWN() != X4_RUST_CONST_BITS(SETA_NOTES_SHOWN)) {
+        printf("rust shells: session/seta: SETA_NOTES_SHOWN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4seta_const_SETA_RULE_ALL() != X4_RUST_CONST_BITS(SETA_RULE_ALL)) {
+        printf("rust shells: session/seta: SETA_RULE_ALL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4seta_const_SETA_RULE_MAJORITY() != X4_RUST_CONST_BITS(SETA_RULE_MAJORITY)) {
+        printf("rust shells: session/seta: SETA_RULE_MAJORITY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4seta_const_SETA_RULE_HOST() != X4_RUST_CONST_BITS(SETA_RULE_HOST)) {
+        printf("rust shells: session/seta: SETA_RULE_HOST differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4seta_const_SETA_RULE_OFF() != X4_RUST_CONST_BITS(SETA_RULE_OFF)) {
+        printf("rust shells: session/seta: SETA_RULE_OFF differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4seta_const_SETA_CAUSE_NONE() != X4_RUST_CONST_BITS(SETA_CAUSE_NONE)) {
+        printf("rust shells: session/seta: SETA_CAUSE_NONE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4seta_const_SETA_CAUSE_INTERRUPT() != X4_RUST_CONST_BITS(SETA_CAUSE_INTERRUPT)) {
+        printf("rust shells: session/seta: SETA_CAUSE_INTERRUPT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4seta_const_SETA_CAUSE_WITHDREW() != X4_RUST_CONST_BITS(SETA_CAUSE_WITHDREW)) {
+        printf("rust shells: session/seta: SETA_CAUSE_WITHDREW differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4seta_const_SETA_CAUSE_JOINED() != X4_RUST_CONST_BITS(SETA_CAUSE_JOINED)) {
+        printf("rust shells: session/seta: SETA_CAUSE_JOINED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4seta_const_SETA_CAUSE_LEFT() != X4_RUST_CONST_BITS(SETA_CAUSE_LEFT)) {
+        printf("rust shells: session/seta: SETA_CAUSE_LEFT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4seta_const_SETA_CAUSE_STALL() != X4_RUST_CONST_BITS(SETA_CAUSE_STALL)) {
+        printf("rust shells: session/seta: SETA_CAUSE_STALL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4seta_const_SETA_CAUSE_START() != X4_RUST_CONST_BITS(SETA_CAUSE_START)) {
+        printf("rust shells: session/seta: SETA_CAUSE_START differs from C's\n");
         abort();
     }
     ++checked;
@@ -4270,6 +4645,11 @@ static unsigned x4_rust_shell_checks(void) {
         abort();
     }
     ++checked;
+    if (x4sv_const_SYNC_VIEW_TEXT_MAX() != X4_RUST_CONST_BITS(SYNC_VIEW_TEXT_MAX)) {
+        printf("rust shells: core/net/sync_view: SYNC_VIEW_TEXT_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
     if (x4wire_const_GATE_CLIENTS_MAX() != X4_RUST_CONST_BITS(GATE_CLIENTS_MAX)) {
         printf("rust shells: core/net/wire: GATE_CLIENTS_MAX differs from C's\n");
         abort();
@@ -4297,6 +4677,856 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4wire_const_GATE_FORWARD_MAX() != X4_RUST_CONST_BITS(GATE_FORWARD_MAX)) {
         printf("rust shells: core/net/wire: GATE_FORWARD_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_const_WC_KEY() != X4_RUST_CONST_BITS(WC_KEY)) {
+        printf("rust shells: core/net/wire_crypto: WC_KEY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_const_WC_SID() != X4_RUST_CONST_BITS(WC_SID)) {
+        printf("rust shells: core/net/wire_crypto: WC_SID differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_const_WC_SIG() != X4_RUST_CONST_BITS(WC_SIG)) {
+        printf("rust shells: core/net/wire_crypto: WC_SIG differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_const_WC_HEADER() != X4_RUST_CONST_BITS(WC_HEADER)) {
+        printf("rust shells: core/net/wire_crypto: WC_HEADER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_const_WC_TAG() != X4_RUST_CONST_BITS(WC_TAG)) {
+        printf("rust shells: core/net/wire_crypto: WC_TAG differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_const_WC_OVERHEAD() != X4_RUST_CONST_BITS(WC_OVERHEAD)) {
+        printf("rust shells: core/net/wire_crypto: WC_OVERHEAD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_const_WC_PLAIN_MAX() != X4_RUST_CONST_BITS(WC_PLAIN_MAX)) {
+        printf("rust shells: core/net/wire_crypto: WC_PLAIN_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_const_WC_SLOTS_MAX() != X4_RUST_CONST_BITS(WC_SLOTS_MAX)) {
+        printf("rust shells: core/net/wire_crypto: WC_SLOTS_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_const_WC_LOOKAHEAD_MAX() != X4_RUST_CONST_BITS(WC_LOOKAHEAD_MAX)) {
+        printf("rust shells: core/net/wire_crypto: WC_LOOKAHEAD_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_const_WC_BLOB_MAX() != X4_RUST_CONST_BITS(WC_BLOB_MAX)) {
+        printf("rust shells: core/net/wire_crypto: WC_BLOB_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_const_WC_WINDOW() != X4_RUST_CONST_BITS(WC_WINDOW)) {
+        printf("rust shells: core/net/wire_crypto: WC_WINDOW differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_const_WC_EPOCH_SHIFT() != X4_RUST_CONST_BITS(WC_EPOCH_SHIFT)) {
+        printf("rust shells: core/net/wire_crypto: WC_EPOCH_SHIFT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_const_WC_HELLO() != X4_RUST_CONST_BITS(WC_HELLO)) {
+        printf("rust shells: core/net/wire_crypto: WC_HELLO differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_const_WC_WELCOME() != X4_RUST_CONST_BITS(WC_WELCOME)) {
+        printf("rust shells: core/net/wire_crypto: WC_WELCOME differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_const_WC_RECORD_HEAD() != X4_RUST_CONST_BITS(WC_RECORD_HEAD)) {
+        printf("rust shells: core/net/wire_crypto: WC_RECORD_HEAD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_const_WC_RECORD_MAX() != X4_RUST_CONST_BITS(WC_RECORD_MAX)) {
+        printf("rust shells: core/net/wire_crypto: WC_RECORD_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_const_WC_PERMIT_MESSAGE() != X4_RUST_CONST_BITS(WC_PERMIT_MESSAGE)) {
+        printf("rust shells: core/net/wire_crypto: WC_PERMIT_MESSAGE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_const_WC_PEER_HEAD() != X4_RUST_CONST_BITS(WC_PEER_HEAD)) {
+        printf("rust shells: core/net/wire_crypto: WC_PEER_HEAD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_const_WC_PEER_MAX() != X4_RUST_CONST_BITS(WC_PEER_MAX)) {
+        printf("rust shells: core/net/wire_crypto: WC_PEER_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_const_WC_NO_SOURCE() != X4_RUST_CONST_BITS(WC_NO_SOURCE)) {
+        printf("rust shells: core/net/wire_crypto: WC_NO_SOURCE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_const_WC_RELAY() != X4_RUST_CONST_BITS(WC_RELAY)) {
+        printf("rust shells: core/net/wire_crypto: WC_RELAY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_const_WC_EVERYONE() != X4_RUST_CONST_BITS(WC_EVERYONE)) {
+        printf("rust shells: core/net/wire_crypto: WC_EVERYONE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_const_WC_CREDENTIAL_LENGTH() != X4_RUST_CONST_BITS(WC_CREDENTIAL_LENGTH)) {
+        printf("rust shells: core/net/wire_crypto: WC_CREDENTIAL_LENGTH differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_const_WC_C2R() != X4_RUST_CONST_BITS(WC_C2R)) {
+        printf("rust shells: core/net/wire_crypto: WC_C2R differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_const_WC_R2C() != X4_RUST_CONST_BITS(WC_R2C)) {
+        printf("rust shells: core/net/wire_crypto: WC_R2C differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_const_WC_PEER() != X4_RUST_CONST_BITS(WC_PEER)) {
+        printf("rust shells: core/net/wire_crypto: WC_PEER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_wc_key(0u) != (uint64_t)(sizeof(wc_key))) {
+        printf("rust shells: core/net/wire_crypto: wc_key: sizeof(wc_key) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_wc_key(1u) != (uint64_t)(offsetof(wc_key, base))) {
+        printf("rust shells: core/net/wire_crypto: wc_key: offsetof(wc_key, base) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_wc_key(2u) != (uint64_t)(offsetof(wc_key, channel))) {
+        printf("rust shells: core/net/wire_crypto: wc_key: offsetof(wc_key, channel) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_wc_key(3u) != (uint64_t)(offsetof(wc_key, sender))) {
+        printf("rust shells: core/net/wire_crypto: wc_key: offsetof(wc_key, sender) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_wc_key(4u) != (uint64_t)(offsetof(wc_key, receiver))) {
+        printf("rust shells: core/net/wire_crypto: wc_key: offsetof(wc_key, receiver) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_wc_key(5u) != (uint64_t)(offsetof(wc_key, generation))) {
+        printf("rust shells: core/net/wire_crypto: wc_key: offsetof(wc_key, generation) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_wc_key(6u) != (uint64_t)(offsetof(wc_key, epoch_shift))) {
+        printf("rust shells: core/net/wire_crypto: wc_key: offsetof(wc_key, epoch_shift) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_wc_tx(0u) != (uint64_t)(sizeof(wc_tx))) {
+        printf("rust shells: core/net/wire_crypto: wc_tx: sizeof(wc_tx) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_wc_tx(1u) != (uint64_t)(offsetof(wc_tx, k))) {
+        printf("rust shells: core/net/wire_crypto: wc_tx: offsetof(wc_tx, k) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_wc_tx(2u) != (uint64_t)(offsetof(wc_tx, next))) {
+        printf("rust shells: core/net/wire_crypto: wc_tx: offsetof(wc_tx, next) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_wc_rx(0u) != (uint64_t)(sizeof(wc_rx))) {
+        printf("rust shells: core/net/wire_crypto: wc_rx: sizeof(wc_rx) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_wc_rx(1u) != (uint64_t)(offsetof(wc_rx, k))) {
+        printf("rust shells: core/net/wire_crypto: wc_rx: offsetof(wc_rx, k) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_wc_rx(2u) != (uint64_t)(offsetof(wc_rx, top))) {
+        printf("rust shells: core/net/wire_crypto: wc_rx: offsetof(wc_rx, top) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_wc_rx(3u) != (uint64_t)(offsetof(wc_rx, any))) {
+        printf("rust shells: core/net/wire_crypto: wc_rx: offsetof(wc_rx, any) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_wc_rx(4u) != (uint64_t)(offsetof(wc_rx, bits))) {
+        printf("rust shells: core/net/wire_crypto: wc_rx: offsetof(wc_rx, bits) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_wc_rx(5u) != (uint64_t)(offsetof(wc_rx, opened))) {
+        printf("rust shells: core/net/wire_crypto: wc_rx: offsetof(wc_rx, opened) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_wc_rx(6u) != (uint64_t)(offsetof(wc_rx, forged))) {
+        printf("rust shells: core/net/wire_crypto: wc_rx: offsetof(wc_rx, forged) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_wc_rx(7u) != (uint64_t)(offsetof(wc_rx, replayed))) {
+        printf("rust shells: core/net/wire_crypto: wc_rx: offsetof(wc_rx, replayed) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_wc_client(0u) != (uint64_t)(sizeof(wc_client))) {
+        printf("rust shells: core/net/wire_crypto: wc_client: sizeof(wc_client) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_wc_client(1u) != (uint64_t)(offsetof(wc_client, sid))) {
+        printf("rust shells: core/net/wire_crypto: wc_client: offsetof(wc_client, sid) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_wc_client(2u) != (uint64_t)(offsetof(wc_client, psk))) {
+        printf("rust shells: core/net/wire_crypto: wc_client: offsetof(wc_client, psk) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_wc_client(3u) != (uint64_t)(offsetof(wc_client, relay_pk))) {
+        printf("rust shells: core/net/wire_crypto: wc_client: offsetof(wc_client, relay_pk) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_wc_client(4u) != (uint64_t)(offsetof(wc_client, x_secret))) {
+        printf("rust shells: core/net/wire_crypto: wc_client: offsetof(wc_client, x_secret) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_wc_client(5u) != (uint64_t)(offsetof(wc_client, sign_sk))) {
+        printf("rust shells: core/net/wire_crypto: wc_client: offsetof(wc_client, sign_sk) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_wc_client(6u) != (uint64_t)(offsetof(wc_client, sign_pk))) {
+        printf("rust shells: core/net/wire_crypto: wc_client: offsetof(wc_client, sign_pk) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_wc_client(7u) != (uint64_t)(offsetof(wc_client, hello))) {
+        printf("rust shells: core/net/wire_crypto: wc_client: offsetof(wc_client, hello) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_wc_client(8u) != (uint64_t)(offsetof(wc_client, slot))) {
+        printf("rust shells: core/net/wire_crypto: wc_client: offsetof(wc_client, slot) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_wc_client(9u) != (uint64_t)(offsetof(wc_client, clients))) {
+        printf("rust shells: core/net/wire_crypto: wc_client: offsetof(wc_client, clients) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_wc_client(10u) != (uint64_t)(offsetof(wc_client, lookahead))) {
+        printf("rust shells: core/net/wire_crypto: wc_client: offsetof(wc_client, lookahead) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_wc_client(11u) != (uint64_t)(offsetof(wc_client, state))) {
+        printf("rust shells: core/net/wire_crypto: wc_client: offsetof(wc_client, state) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_crypto_blake2b_ctx(0u) != (uint64_t)(sizeof(crypto_blake2b_ctx))) {
+        printf("rust shells: core/net/wire_crypto: crypto_blake2b_ctx: sizeof(crypto_blake2b_ctx) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_crypto_blake2b_ctx(1u) != (uint64_t)(offsetof(crypto_blake2b_ctx, hash))) {
+        printf("rust shells: core/net/wire_crypto: crypto_blake2b_ctx: offsetof(crypto_blake2b_ctx, hash) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_crypto_blake2b_ctx(2u) != (uint64_t)(offsetof(crypto_blake2b_ctx, input_offset))) {
+        printf("rust shells: core/net/wire_crypto: crypto_blake2b_ctx: offsetof(crypto_blake2b_ctx, input_offset) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_crypto_blake2b_ctx(3u) != (uint64_t)(offsetof(crypto_blake2b_ctx, input))) {
+        printf("rust shells: core/net/wire_crypto: crypto_blake2b_ctx: offsetof(crypto_blake2b_ctx, input) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_crypto_blake2b_ctx(4u) != (uint64_t)(offsetof(crypto_blake2b_ctx, input_idx))) {
+        printf("rust shells: core/net/wire_crypto: crypto_blake2b_ctx: offsetof(crypto_blake2b_ctx, input_idx) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wc_layout_crypto_blake2b_ctx(5u) != (uint64_t)(offsetof(crypto_blake2b_ctx, hash_size))) {
+        printf("rust shells: core/net/wire_crypto: crypto_blake2b_ctx: offsetof(crypto_blake2b_ctx, hash_size) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4la_const_LOOKAHEAD_RING() != X4_RUST_CONST_BITS(LOOKAHEAD_RING)) {
+        printf("rust shells: core/net/lookahead: LOOKAHEAD_RING differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4la_const_LOOKAHEAD_STOP_AHEAD() != X4_RUST_CONST_BITS(LOOKAHEAD_STOP_AHEAD)) {
+        printf("rust shells: core/net/lookahead: LOOKAHEAD_STOP_AHEAD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4la_const_LOOKAHEAD_STOP_CONFLICT() != X4_RUST_CONST_BITS(LOOKAHEAD_STOP_CONFLICT)) {
+        printf("rust shells: core/net/lookahead: LOOKAHEAD_STOP_CONFLICT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4la_const_LOOKAHEAD_RESEND_MS() != X4_RUST_CONST_BITS(LOOKAHEAD_RESEND_MS)) {
+        printf("rust shells: core/net/lookahead: LOOKAHEAD_RESEND_MS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4la_const_LOOKAHEAD_STOP_DROPPED() != X4_RUST_CONST_BITS(LOOKAHEAD_STOP_DROPPED)) {
+        printf("rust shells: core/net/lookahead: LOOKAHEAD_STOP_DROPPED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4la_const_LOOKAHEAD_REDUNDANT() != X4_RUST_CONST_BITS(LOOKAHEAD_REDUNDANT)) {
+        printf("rust shells: core/net/lookahead: LOOKAHEAD_REDUNDANT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4la_const_PEER_STOP_MISMATCH() != X4_RUST_CONST_BITS(PEER_STOP_MISMATCH)) {
+        printf("rust shells: core/net/lookahead: PEER_STOP_MISMATCH differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4la_const_TRATE_STOP_REASON() != X4_RUST_CONST_BITS(TRATE_STOP_REASON)) {
+        printf("rust shells: core/net/lookahead: TRATE_STOP_REASON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4la_layout_lookahead_report(0u) != (uint64_t)(sizeof(lookahead_report))) {
+        printf("rust shells: core/net/lookahead: lookahead_report: sizeof(lookahead_report) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4la_layout_lookahead_report(1u) != (uint64_t)(offsetof(lookahead_report, tick))) {
+        printf("rust shells: core/net/lookahead: lookahead_report: offsetof(lookahead_report, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4la_layout_lookahead_report(2u) != (uint64_t)(offsetof(lookahead_report, sent))) {
+        printf("rust shells: core/net/lookahead: lookahead_report: offsetof(lookahead_report, sent) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4la_layout_lookahead_report(3u) != (uint64_t)(offsetof(lookahead_report, length))) {
+        printf("rust shells: core/net/lookahead: lookahead_report: offsetof(lookahead_report, length) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4la_layout_lookahead_report(4u) != (uint64_t)(offsetof(lookahead_report, used))) {
+        printf("rust shells: core/net/lookahead: lookahead_report: offsetof(lookahead_report, used) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4la_layout_lookahead_report(5u) != (uint64_t)(offsetof(lookahead_report, packet))) {
+        printf("rust shells: core/net/lookahead: lookahead_report: offsetof(lookahead_report, packet) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4la_layout_lookahead_report(6u) != (uint64_t)(offsetof(lookahead_report, blob))) {
+        printf("rust shells: core/net/lookahead: lookahead_report: offsetof(lookahead_report, blob) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4la_layout_lookahead_permit(0u) != (uint64_t)(sizeof(lookahead_permit))) {
+        printf("rust shells: core/net/lookahead: lookahead_permit: sizeof(lookahead_permit) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4la_layout_lookahead_permit(1u) != (uint64_t)(offsetof(lookahead_permit, tick))) {
+        printf("rust shells: core/net/lookahead: lookahead_permit: offsetof(lookahead_permit, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4la_layout_lookahead_permit(2u) != (uint64_t)(offsetof(lookahead_permit, used))) {
+        printf("rust shells: core/net/lookahead: lookahead_permit: offsetof(lookahead_permit, used) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4la_layout_lookahead_permit(3u) != (uint64_t)(offsetof(lookahead_permit, mask))) {
+        printf("rust shells: core/net/lookahead: lookahead_permit: offsetof(lookahead_permit, mask) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4la_layout_lookahead_permit(4u) != (uint64_t)(offsetof(lookahead_permit, blobs))) {
+        printf("rust shells: core/net/lookahead: lookahead_permit: offsetof(lookahead_permit, blobs) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4la_layout_trate_entry(0u) != (uint64_t)(sizeof(trate_entry))) {
+        printf("rust shells: core/net/lookahead: trate_entry: sizeof(trate_entry) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4la_layout_trate_entry(1u) != (uint64_t)(offsetof(trate_entry, epoch))) {
+        printf("rust shells: core/net/lookahead: trate_entry: offsetof(trate_entry, epoch) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4la_layout_trate_entry(2u) != (uint64_t)(offsetof(trate_entry, start))) {
+        printf("rust shells: core/net/lookahead: trate_entry: offsetof(trate_entry, start) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4la_layout_trate_entry(3u) != (uint64_t)(offsetof(trate_entry, hz))) {
+        printf("rust shells: core/net/lookahead: trate_entry: offsetof(trate_entry, hz) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vev_const_VEV_KINDS() != X4_RUST_CONST_BITS(VEV_KINDS)) {
+        printf("rust shells: determinism/attention/view_events: VEV_KINDS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vev_const_VEV_PIN_BEFORE() != X4_RUST_CONST_BITS(VEV_PIN_BEFORE)) {
+        printf("rust shells: determinism/attention/view_events: VEV_PIN_BEFORE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vev_const_VEV_PIN_SIZE() != X4_RUST_CONST_BITS(VEV_PIN_SIZE)) {
+        printf("rust shells: determinism/attention/view_events: VEV_PIN_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vev_const_VEV_STUB() != X4_RUST_CONST_BITS(VEV_STUB)) {
+        printf("rust shells: determinism/attention/view_events: VEV_STUB differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vev_const_VEV_POST() != X4_RUST_CONST_BITS(VEV_POST)) {
+        printf("rust shells: determinism/attention/view_events: VEV_POST differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vev_const_VEV_POST_SIZE() != X4_RUST_CONST_BITS(VEV_POST_SIZE)) {
+        printf("rust shells: determinism/attention/view_events: VEV_POST_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vev_const_VEV_DTOR() != X4_RUST_CONST_BITS(VEV_DTOR)) {
+        printf("rust shells: determinism/attention/view_events: VEV_DTOR differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_const_AI_WAIT_DOMAIN() != X4_RUST_CONST_BITS(AI_WAIT_DOMAIN)) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: AI_WAIT_DOMAIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_const_AI_WAIT_TABLE() != X4_RUST_CONST_BITS(AI_WAIT_TABLE)) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: AI_WAIT_TABLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_const_AI_WAIT_PROBES() != X4_RUST_CONST_BITS(AI_WAIT_PROBES)) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: AI_WAIT_PROBES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_const_AI_WAIT_RING() != X4_RUST_CONST_BITS(AI_WAIT_RING)) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: AI_WAIT_RING differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_const_AI_WAIT_NAMES() != X4_RUST_CONST_BITS(AI_WAIT_NAMES)) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: AI_WAIT_NAMES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_ai_wait_slot_t(0u) != (uint64_t)(sizeof(ai_wait_slot_t))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: ai_wait_slot_t: sizeof(ai_wait_slot_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_ai_wait_slot_t(1u) != (uint64_t)(offsetof(ai_wait_slot_t, tick))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: ai_wait_slot_t: offsetof(ai_wait_slot_t, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_ai_wait_slot_t(2u) != (uint64_t)(offsetof(ai_wait_slot_t, owner))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: ai_wait_slot_t: offsetof(ai_wait_slot_t, owner) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_ai_wait_slot_t(3u) != (uint64_t)(offsetof(ai_wait_slot_t, stream))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: ai_wait_slot_t: offsetof(ai_wait_slot_t, stream) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_ai_wait_slot_t(4u) != (uint64_t)(offsetof(ai_wait_slot_t, start))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: ai_wait_slot_t: offsetof(ai_wait_slot_t, start) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_ai_wait_slot_t(5u) != (uint64_t)(offsetof(ai_wait_slot_t, count))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: ai_wait_slot_t: offsetof(ai_wait_slot_t, count) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_ai_wait_slot_t(6u) != (uint64_t)(offsetof(ai_wait_slot_t, used))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: ai_wait_slot_t: offsetof(ai_wait_slot_t, used) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_ai_wait_name_t(0u) != (uint64_t)(sizeof(ai_wait_name_t))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: ai_wait_name_t: sizeof(ai_wait_name_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_ai_wait_name_t(1u) != (uint64_t)(offsetof(ai_wait_name_t, hash))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: ai_wait_name_t: offsetof(ai_wait_name_t, hash) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_ai_wait_name_t(2u) != (uint64_t)(offsetof(ai_wait_name_t, name))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: ai_wait_name_t: offsetof(ai_wait_name_t, name) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_ai_wait_row_t(0u) != (uint64_t)(sizeof(ai_wait_row_t))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: ai_wait_row_t: sizeof(ai_wait_row_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_ai_wait_row_t(1u) != (uint64_t)(offsetof(ai_wait_row_t, tick))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: ai_wait_row_t: offsetof(ai_wait_row_t, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_ai_wait_row_t(2u) != (uint64_t)(offsetof(ai_wait_row_t, owner))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: ai_wait_row_t: offsetof(ai_wait_row_t, owner) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_ai_wait_row_t(3u) != (uint64_t)(offsetof(ai_wait_row_t, script))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: ai_wait_row_t: offsetof(ai_wait_row_t, script) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_ai_wait_row_t(4u) != (uint64_t)(offsetof(ai_wait_row_t, slot))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: ai_wait_row_t: offsetof(ai_wait_row_t, slot) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_ai_wait_row_t(5u) != (uint64_t)(offsetof(ai_wait_row_t, pc))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: ai_wait_row_t: offsetof(ai_wait_row_t, pc) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_ai_wait_row_t(6u) != (uint64_t)(offsetof(ai_wait_row_t, start))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: ai_wait_row_t: offsetof(ai_wait_row_t, start) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_ai_wait_row_t(7u) != (uint64_t)(offsetof(ai_wait_row_t, ordinal))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: ai_wait_row_t: offsetof(ai_wait_row_t, ordinal) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_ai_wait_row_t(8u) != (uint64_t)(offsetof(ai_wait_row_t, key))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: ai_wait_row_t: offsetof(ai_wait_row_t, key) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_ai_wait_row_t(9u) != (uint64_t)(offsetof(ai_wait_row_t, natural))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: ai_wait_row_t: offsetof(ai_wait_row_t, natural) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_ai_wait_row_t(10u) != (uint64_t)(offsetof(ai_wait_row_t, exit))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: ai_wait_row_t: offsetof(ai_wait_row_t, exit) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_ai_wait_row_t(11u) != (uint64_t)(offsetof(ai_wait_row_t, due))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: ai_wait_row_t: offsetof(ai_wait_row_t, due) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_ai_wait_row_t(12u) != (uint64_t)(offsetof(ai_wait_row_t, version))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: ai_wait_row_t: offsetof(ai_wait_row_t, version) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_ai_wait_row_t(13u) != (uint64_t)(offsetof(ai_wait_row_t, draws))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: ai_wait_row_t: offsetof(ai_wait_row_t, draws) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_ai_wait_row_t(14u) != (uint64_t)(offsetof(ai_wait_row_t, pre))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: ai_wait_row_t: offsetof(ai_wait_row_t, pre) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_ai_wait_row_t(15u) != (uint64_t)(offsetof(ai_wait_row_t, thread))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: ai_wait_row_t: offsetof(ai_wait_row_t, thread) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_world_wait_guard(0u) != (uint64_t)(sizeof(world_wait_guard))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: world_wait_guard: sizeof(world_wait_guard) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_world_wait_guard(1u) != (uint64_t)(offsetof(world_wait_guard, exec))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: world_wait_guard: offsetof(world_wait_guard, exec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_world_wait_guard(2u) != (uint64_t)(offsetof(world_wait_guard, value))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: world_wait_guard: offsetof(world_wait_guard, value) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_world_wait_guard(3u) != (uint64_t)(offsetof(world_wait_guard, context))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: world_wait_guard: offsetof(world_wait_guard, context) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_world_wait_guard(4u) != (uint64_t)(offsetof(world_wait_guard, context_vtable))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: world_wait_guard: offsetof(world_wait_guard, context_vtable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_world_wait_guard(5u) != (uint64_t)(offsetof(world_wait_guard, entity))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: world_wait_guard: offsetof(world_wait_guard, entity) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_world_wait_guard(6u) != (uint64_t)(offsetof(world_wait_guard, script))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: world_wait_guard: offsetof(world_wait_guard, script) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_world_wait_guard(7u) != (uint64_t)(offsetof(world_wait_guard, program))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: world_wait_guard: offsetof(world_wait_guard, program) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_world_wait_guard(8u) != (uint64_t)(offsetof(world_wait_guard, begin))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: world_wait_guard: offsetof(world_wait_guard, begin) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_world_wait_guard(9u) != (uint64_t)(offsetof(world_wait_guard, end))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: world_wait_guard: offsetof(world_wait_guard, end) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_world_wait_guard(10u) != (uint64_t)(offsetof(world_wait_guard, vtable))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: world_wait_guard: offsetof(world_wait_guard, vtable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_world_wait_guard(11u) != (uint64_t)(offsetof(world_wait_guard, lifetime))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: world_wait_guard: offsetof(world_wait_guard, lifetime) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_world_wait_guard(12u) != (uint64_t)(offsetof(world_wait_guard, runtime))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: world_wait_guard: offsetof(world_wait_guard, runtime) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_world_wait_guard(13u) != (uint64_t)(offsetof(world_wait_guard, saved))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: world_wait_guard: offsetof(world_wait_guard, saved) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_world_wait_guard(14u) != (uint64_t)(offsetof(world_wait_guard, pc))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: world_wait_guard: offsetof(world_wait_guard, pc) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_world_wait_guard(15u) != (uint64_t)(offsetof(world_wait_guard, slot))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: world_wait_guard: offsetof(world_wait_guard, slot) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_world_wait_guard(16u) != (uint64_t)(offsetof(world_wait_guard, time))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: world_wait_guard: offsetof(world_wait_guard, time) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_world_wait_guard(17u) != (uint64_t)(offsetof(world_wait_guard, version))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: world_wait_guard: offsetof(world_wait_guard, version) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_world_wait_guard(18u) != (uint64_t)(offsetof(world_wait_guard, since))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: world_wait_guard: offsetof(world_wait_guard, since) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_world_wait_guard(19u) != (uint64_t)(offsetof(world_wait_guard, tag))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: world_wait_guard: offsetof(world_wait_guard, tag) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_world_wait_guard(20u) != (uint64_t)(offsetof(world_wait_guard, blocking))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: world_wait_guard: offsetof(world_wait_guard, blocking) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_world_wait_guard(21u) != (uint64_t)(offsetof(world_wait_guard, listeners))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: world_wait_guard: offsetof(world_wait_guard, listeners) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_world_wait_guard(22u) != (uint64_t)(offsetof(world_wait_guard, timeout))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: world_wait_guard: offsetof(world_wait_guard, timeout) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_world_wait_guard(23u) != (uint64_t)(offsetof(world_wait_guard, expression))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: world_wait_guard: offsetof(world_wait_guard, expression) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4await_layout_world_wait_guard(24u) != (uint64_t)(offsetof(world_wait_guard, name))) {
+        printf("rust shells: determinism/scripts/ai_wait_rng: world_wait_guard: offsetof(world_wait_guard, name) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4prng_const_PRNG_ROWS() != X4_RUST_CONST_BITS(PRNG_ROWS)) {
+        printf("rust shells: determinism/random/present_rng: PRNG_ROWS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4prng_const_PRNG_ENTRIES() != X4_RUST_CONST_BITS(PRNG_ENTRIES)) {
+        printf("rust shells: determinism/random/present_rng: PRNG_ENTRIES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4prng_const_PRNG_DOMAIN() != X4_RUST_CONST_BITS(PRNG_DOMAIN)) {
+        printf("rust shells: determinism/random/present_rng: PRNG_DOMAIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4prng_layout_prng_row_t(0u) != (uint64_t)(sizeof(prng_row_t))) {
+        printf("rust shells: determinism/random/present_rng: prng_row_t: sizeof(prng_row_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4prng_layout_prng_row_t(1u) != (uint64_t)(offsetof(prng_row_t, tick))) {
+        printf("rust shells: determinism/random/present_rng: prng_row_t: offsetof(prng_row_t, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4prng_layout_prng_row_t(2u) != (uint64_t)(offsetof(prng_row_t, owner))) {
+        printf("rust shells: determinism/random/present_rng: prng_row_t: offsetof(prng_row_t, owner) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4prng_layout_prng_row_t(3u) != (uint64_t)(offsetof(prng_row_t, first_shared))) {
+        printf("rust shells: determinism/random/present_rng: prng_row_t: offsetof(prng_row_t, first_shared) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4prng_layout_prng_row_t(4u) != (uint64_t)(offsetof(prng_row_t, site))) {
+        printf("rust shells: determinism/random/present_rng: prng_row_t: offsetof(prng_row_t, site) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4prng_layout_prng_row_t(5u) != (uint64_t)(offsetof(prng_row_t, ordinal))) {
+        printf("rust shells: determinism/random/present_rng: prng_row_t: offsetof(prng_row_t, ordinal) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4prng_layout_prng_row_t(6u) != (uint64_t)(offsetof(prng_row_t, shared))) {
+        printf("rust shells: determinism/random/present_rng: prng_row_t: offsetof(prng_row_t, shared) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4prng_layout_prng_row_t(7u) != (uint64_t)(offsetof(prng_row_t, local))) {
+        printf("rust shells: determinism/random/present_rng: prng_row_t: offsetof(prng_row_t, local) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4prng_layout_prng_row_t(8u) != (uint64_t)(offsetof(prng_row_t, kind))) {
+        printf("rust shells: determinism/random/present_rng: prng_row_t: offsetof(prng_row_t, kind) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4prng_layout_prng_row_t(9u) != (uint64_t)(offsetof(prng_row_t, scope))) {
+        printf("rust shells: determinism/random/present_rng: prng_row_t: offsetof(prng_row_t, scope) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4prng_layout_prng_row_t(10u) != (uint64_t)(offsetof(prng_row_t, swapped))) {
+        printf("rust shells: determinism/random/present_rng: prng_row_t: offsetof(prng_row_t, swapped) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4prng_layout_prng_row_t(11u) != (uint64_t)(offsetof(prng_row_t, found))) {
+        printf("rust shells: determinism/random/present_rng: prng_row_t: offsetof(prng_row_t, found) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4prng_layout_prng_row_t(12u) != (uint64_t)(offsetof(prng_row_t, draws))) {
+        printf("rust shells: determinism/random/present_rng: prng_row_t: offsetof(prng_row_t, draws) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4prng_layout_prng_effect_ids_t(0u) != (uint64_t)(sizeof(prng_effect_ids_t))) {
+        printf("rust shells: determinism/random/present_rng: prng_effect_ids_t: sizeof(prng_effect_ids_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4prng_layout_prng_effect_ids_t(1u) != (uint64_t)(offsetof(prng_effect_ids_t, depth))) {
+        printf("rust shells: determinism/random/present_rng: prng_effect_ids_t: offsetof(prng_effect_ids_t, depth) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4prng_layout_prng_effect_ids_t(2u) != (uint64_t)(offsetof(prng_effect_ids_t, shared))) {
+        printf("rust shells: determinism/random/present_rng: prng_effect_ids_t: offsetof(prng_effect_ids_t, shared) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4prng_layout_prng_effect_ids_t(3u) != (uint64_t)(offsetof(prng_effect_ids_t, local))) {
+        printf("rust shells: determinism/random/present_rng: prng_effect_ids_t: offsetof(prng_effect_ids_t, local) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4prng_layout_prng_effect_ids_t(4u) != (uint64_t)(offsetof(prng_effect_ids_t, first))) {
+        printf("rust shells: determinism/random/present_rng: prng_effect_ids_t: offsetof(prng_effect_ids_t, first) differs\n");
         abort();
     }
     ++checked;

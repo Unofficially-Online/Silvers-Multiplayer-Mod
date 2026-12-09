@@ -1,6 +1,7 @@
 /* AI wait RNG, Lua functions: gate.ai_wait_rng() arms it before the load; _status() and _row(index) read it.
  * Module: determinism/scripts/ai_wait_rng.h. */
 
+#ifndef X4MP_RUST_AI_WAIT_RNG /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Turn on ---- */
 
 static int lua_ai_wait_rng(lua_State *L) {
@@ -36,3 +37,9 @@ static int lua_ai_wait_rng_row(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/scripts/ai_wait_rng/rust_check.h"
+#endif
+#else
+#include "determinism/scripts/ai_wait_rng/rust_lua.h"
+#endif

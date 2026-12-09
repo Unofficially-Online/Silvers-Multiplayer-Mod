@@ -5,6 +5,7 @@
  * Limits: fail closed: a permit past the window, two permits for one tick or a changed own proposal stop.
  * History: docs/native/history/lookahead.md */
 
+#ifndef X4MP_RUST_LOOKAHEAD /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * The client keeps the sealed reports of ticks completed-k..completed, sent once and resent while it waits,
  * and the permits that came for ticks completed+1..completed+1+k. It reads the socket without blocking every
@@ -24,28 +25,10 @@
  *   own proposal), PEER_STOP_MISMATCH 104, TRATE_STOP_REASON 232, the wire crypto's (wcg.stop), and the
  *   gate's 1 (relay stop), 5 (clock drift), 6 (window closed), 7 (relay timeout), 8 (socket error). */
 
-/* ---- Window and stop reasons ---- */
+#include "core/net/lookahead/types.h"
 
-/* the reports and permits of a window: k, with forwarding k+m */
-#define LOOKAHEAD_RING (GATE_FORWARD_MAX + 1u)
-#define LOOKAHEAD_STOP_AHEAD 102u    /* a permit beyond the window, or for a tick without proposals */
-#define LOOKAHEAD_STOP_CONFLICT 103u /* two different permits for one tick */
-#define LOOKAHEAD_RESEND_MS 100u
-#define LOOKAHEAD_STOP_DROPPED 193u /* this client was dropped (the protocol 5 number, ADAPT_STOP_DROPPED) */
-typedef struct {
-    uint64_t tick;
-    ULONGLONG sent;
-    size_t length;
-    int used;
-    char packet[GATE_STATE_MAX];
-    char blob[GATE_BLOB_HEX_MAX + 1];
-} lookahead_report;
-typedef struct {
-    uint64_t tick;
-    int used;
-    unsigned mask;
-    char blobs[GATE_CLIENTS_MAX][GATE_BLOB_HEX_MAX + 1];
-} lookahead_permit;
+/* ---- Window state ---- */
+
 static lookahead_report lookahead_reports[LOOKAHEAD_RING];
 static lookahead_permit lookahead_permits[LOOKAHEAD_RING];
 static char lookahead_scratch[GATE_CLIENTS_MAX][GATE_BLOB_HEX_MAX + 1];
@@ -69,14 +52,8 @@ static size_t lookahead_decimal(const char *s, size_t n, uint64_t *out) {
     return i;
 }
 
-/* ---- Hooks: peer links, hot join, sync view ---- */
+#include "core/net/lookahead/neighbours.h" /* peer links, hot join, sync view */
 
-#include "core/net/peer.h"
-/* A hot joiner's unsealed reports and early stand-in blob (session/join/join.h); other gates: never. */
-#ifndef JOIN_UNSEALED_OK
-#define JOIN_UNSEALED_OK(source) 0
-#endif
-#include "core/net/sync_view.h" /* NGSYNC: the relay's sync view, presentation only */
 static void lookahead_reset(void) {
     memset(lookahead_reports, 0, sizeof(lookahead_reports));
     memset(lookahead_permits, 0, sizeof(lookahead_permits));
@@ -111,9 +88,7 @@ static void lookahead_send(lookahead_report *r, ULONGLONG now) {
     r->sent = now;
     ++stats.waits;
 }
-/* A new report goes out with the LOOKAHEAD_REDUNDANT reports before it: a lost datagram costs no resend wait.
- * The copies leave the resend timer alone; the relay keeps the first copy and checks the others equal. */
-#define LOOKAHEAD_REDUNDANT 1u
+/* the copies of older reports a new report takes along (LOOKAHEAD_REDUNDANT, lookahead/types.h) */
 static unsigned lookahead_redundant = LOOKAHEAD_REDUNDANT; /* the tests of exact datagram counts set 0 */
 static uint64_t lookahead_copies;
 static void lookahead_send_new(uint64_t tick, ULONGLONG now) {
@@ -482,3 +457,9 @@ static int lookahead_status(char *out, size_t capacity) {
     }
     return n > 0 && (size_t)n < capacity ? n : 0;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "core/net/lookahead/rust_check.h"
+#endif
+#else
+#include "core/net/lookahead/rust.h"
+#endif

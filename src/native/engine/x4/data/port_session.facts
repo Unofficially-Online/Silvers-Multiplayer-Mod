@@ -1,0 +1,10 @@
+# Facts of the session lane (session/, diagnostics/), entered by the lane's owner (RESHAPE\FACTS-SELF-SERVICE.md).
+# Names say what X4's code does with the thing; proposed until a blind reading finds them right at a use.
+# Names here must be finished (tools/dev/x4_facts.py unfinished_name).
+
+class notification_manager
+field displayed_id  0x50  type=i32  status=proposed  -- the ID of the notification the UI says it displays: NotifyDisplayNotification writes it, CheckCanActivateSeta's reason 6 reads it
+
+class player
+const seta_blocked_hit  0x7  status=proposed  -- CheckCanActivateSeta's reason 7: the player's flag +0x8a550, or hit within the last real second (+0x8a558, scaled by the speed)
+const seta_blocked_under_fire  0xa  status=proposed  -- CheckCanActivateSeta's reason 10: the occupied ship's hostile check (under fire)

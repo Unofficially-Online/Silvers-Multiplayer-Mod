@@ -2,6 +2,7 @@
  * Turn on: native_gate_seta = 'all' (default) | 'majority' | 'host' | false.
  * Module: session/seta.h. History: docs/native/history/seta.md */
 
+#ifndef X4MP_RUST_SETA /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming ---- */
 
 /* gate.seta(rule[, skip]): rule 1 all, 2 majority, 3 host, 4 off (docs/SETA.md).
@@ -58,3 +59,9 @@ static int lua_seta_state(lua_State *L) {
     p_lua_pushnumber(L, seta_skip);
     return 16;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "session/seta/rust_check.h"
+#endif
+#else
+#include "session/seta/rust_lua.h"
+#endif

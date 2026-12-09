@@ -5,6 +5,7 @@
  * Limits: protocols 3 and 4 only; callers pass fresh random seeds and keep the state structs.
  * History: docs/native/history/wire_crypto.md */
 
+#ifndef X4MP_RUST_WIRE_CRYPTO /* the C module; Rust: src/native/rust/engine */
 /* How it works (docs/LOCKSTEP-NSLOT-WIRE.txt, WIRE CRYPTO).
  *   1. Handshake: ephemeral X25519 with the relay, whose signing key is pinned; a slot key proves the slot.
  *   2. Sealed datagrams: a 16-byte header, ChaCha20-Poly1305, a replay window per sender.
@@ -26,41 +27,8 @@
 
 #ifndef LOCKSTEP_WIRE_CRYPTO_H
 #define LOCKSTEP_WIRE_CRYPTO_H
-#include <stddef.h>
-#include <stdint.h>
-#include <string.h>
-#include "monocypher.h"
-#include "monocypher-ed25519.h"
 
-/* ---- Sizes and channels ---- */
-
-#define WC_KEY 32u
-#define WC_SID 16u            /* session id: the 16 bytes of the session token */
-#define WC_SIG 64u
-#define WC_HEADER 16u
-#define WC_TAG 16u
-#define WC_OVERHEAD (WC_HEADER + WC_TAG) /* bytes a sealed datagram adds */
-#define WC_PLAIN_MAX 8192u
-#define WC_SLOTS_MAX 8u
-#define WC_LOOKAHEAD_MAX 8u
-#define WC_BLOB_MAX 240u      /* GATE_BLOB_HEX_MAX/2 */
-#define WC_WINDOW 1024u       /* replay window, in counters */
-#define WC_EPOCH_SHIFT 16u    /* subkey epoch = counter >> 16 */
-#define WC_HELLO 88u
-#define WC_WELCOME 104u
-#define WC_RECORD_HEAD 46u
-#define WC_RECORD_MAX (WC_RECORD_HEAD + WC_BLOB_MAX)
-#define WC_PERMIT_MESSAGE 84u
-#define WC_PEER_HEAD 14u      /* slot clients lookahead 0 tick(8) length(2) */
-#define WC_PEER_MAX (WC_OVERHEAD + WC_PEER_HEAD + WC_BLOB_MAX + WC_SIG)
-#define WC_NO_SOURCE UINT64_MAX
-#define WC_RELAY 0u
-#define WC_EVERYONE 0xffu
-enum {
-    WC_C2R = 1,
-    WC_R2C = 2,
-    WC_PEER = 3
-};
+#include "core/net/wire_crypto/types.h" /* sizes, channels and the key, stream and client records */
 
 /* ---- Bytes ---- */
 
@@ -106,22 +74,6 @@ static inline int wc_unhex(uint8_t *out, const char *hex, size_t n) {
 
 /* ---- Keys and sealed datagrams ---- */
 
-typedef struct {
-    uint8_t base[WC_KEY];
-    uint8_t channel, sender, receiver, generation;
-    unsigned epoch_shift;
-} wc_key;
-typedef struct {
-    wc_key k;
-    uint64_t next;
-} wc_tx;
-typedef struct {
-    wc_key k;
-    uint64_t top;
-    int any;
-    uint64_t bits[WC_WINDOW / 64];
-    uint64_t opened, forged, replayed;
-} wc_rx;
 static inline void wc_key_init(wc_key *k, const uint8_t base[WC_KEY], unsigned channel, unsigned sender,
                                unsigned receiver, unsigned generation) {
     memset(k, 0, sizeof(*k));
@@ -419,12 +371,6 @@ static inline void wc_session_keys(uint8_t c2r[WC_KEY], uint8_t r2c[WC_KEY], con
     crypto_wipe(m, sizeof(m));
     crypto_wipe(okm, sizeof(okm));
 }
-typedef struct {
-    uint8_t sid[WC_SID], psk[WC_KEY], relay_pk[WC_KEY];
-    uint8_t x_secret[32], sign_sk[64], sign_pk[WC_KEY];
-    uint8_t hello[WC_HELLO];
-    uint8_t slot, clients, lookahead, state; /* state 1: HELLO made, 2: established */
-} wc_client;
 /* HELLO = "X4H1" 1 slot clients lookahead | ephemeral X25519 public | the
  * player's Ed25519 public key | BLAKE2b-128 MAC under the slot psk. Both seeds
  * are consumed (wiped). 1 on success. */
@@ -664,7 +610,6 @@ static inline int wc_peer_open(const wc_key *keys, const uint8_t (*roster)[WC_KE
 /* ---- Relay credentials in a player's configuration ---- */
 
 /* "x4c1:<relay Ed25519 public key, 64 hex>:<slot psk, 64 hex>" (lowercase). */
-#define WC_CREDENTIAL_LENGTH 134u
 static inline int wc_credential_parse(const char *s, size_t n, uint8_t relay_pk[WC_KEY],
                                       uint8_t psk[WC_KEY]) {
     return s && n == WC_CREDENTIAL_LENGTH && !memcmp(s, "x4c1:", 5) && s[69] == ':' &&
@@ -769,4 +714,10 @@ static inline int wc_selftest(void) {
     }
     return 0;
 }
+#endif
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "core/net/wire_crypto/rust_check.h"
+#endif
+#else
+#include "core/net/wire_crypto/rust.h"
 #endif

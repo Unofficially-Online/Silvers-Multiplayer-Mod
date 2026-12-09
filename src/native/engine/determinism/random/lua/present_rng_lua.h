@@ -3,6 +3,7 @@
  * core/gate.c includes this file at the place these functions had in the unit.
  * History: docs/native/history/present_rng.md */
 
+#ifndef X4MP_RUST_PRESENT_RNG /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming ---- */
 
 /* mode: none or true (both entries), 'effect', 'combat' or 'hooks'; before the load, 1 armed. */
@@ -59,3 +60,9 @@ static int lua_present_rng_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/random/present_rng/rust_check.h"
+#endif
+#else
+#include "determinism/random/present_rng/rust_lua.h"
+#endif

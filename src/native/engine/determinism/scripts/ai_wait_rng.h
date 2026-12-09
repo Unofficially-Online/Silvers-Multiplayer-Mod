@@ -5,6 +5,7 @@
  * Limits: owners without a saved ID keep the natural word; any failure stops the session (stop 88).
  * History: docs/native/history/ai_wait_rng.md */
 
+#ifndef X4MP_RUST_AI_WAIT_RNG /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * It rides on the world wait hook on WaitAction::Reattach (world_wait.h), installed here.
  * Each call from the load importer runs with the thread's word set to
@@ -26,25 +27,7 @@
 
 /* ---- Records and state ---- */
 
-#define AI_WAIT_DOMAIN 0x58344c4149574149ULL /* "X4LAIWAI" */
-/* A busy save restores about 28,000 Waits in its load tick. A new tick clears only the last one's slots. */
-#define AI_WAIT_TABLE 262144u
-#define AI_WAIT_PROBES 256u
-#define AI_WAIT_RING 32768u
-#define AI_WAIT_NAMES 1024u
-typedef struct {
-    uint64_t tick, owner, stream, start;
-    uint32_t count, used;
-} ai_wait_slot_t;
-typedef struct {
-    uint64_t hash;
-    char name[64];
-} ai_wait_name_t;
-typedef struct {
-    uint64_t tick, owner, script, slot, pc, start, ordinal, key, natural, exit, due;
-    uint32_t version, draws, pre;
-    uint8_t thread;
-} ai_wait_row_t;
+#include "determinism/scripts/ai_wait_rng/types.h"
 static volatile LONG ai_wait_active;
 static int ai_wait_armed, ai_wait_restored, ai_wait_shared;
 static ai_wait_slot_t ai_wait_slots[AI_WAIT_TABLE];
@@ -263,8 +246,7 @@ static unsigned char ai_wait_call(world_wait_fn original, void *self, void *exec
 
 /* ---- Arming and restore ---- */
 
-/* The entry patch helpers follow in determinism/scripts/world_wait.h. */
-static int world_wait_swap(uint64_t expected, uint64_t value);
+/* The entry patch helpers follow in determinism/scripts/world_wait.h (world_wait_swap: c_kept.h). */
 static int world_wait_thunk_matches(void);
 static int world_wait_pins(void);
 static int ai_wait_entry_owned(void) {
@@ -275,29 +257,7 @@ static int ai_wait_entry_owned(void) {
 static int ai_wait_owned(void) {
     return !ai_wait_armed || !world_wait_installed || ai_wait_entry_owned();
 }
-/* The observer's own entry patch (aligned 8-byte CAS, E9 to thunk+2784), under its lock. */
-static int ai_wait_install(void) {
-    intptr_t distance = (intptr_t)(thunk + 2784) - (intptr_t)(X4P(WORLD_WAIT_ENTRY) + 5);
-    if (distance < INT32_MIN || distance > INT32_MAX) {
-        return 0;
-    }
-    uint64_t original, patched;
-    memcpy(&original, X4P(WORLD_WAIT_ENTRY), 8);
-    patched = original;
-    int32_t relative = (int32_t)distance;
-    ((unsigned char *)&patched)[0] = 0xe9;
-    memcpy((unsigned char *)&patched + 1, &relative, 4);
-    AcquireSRWLockExclusive(&world_wait_lock);
-    int ok = stats.active && !world_wait_restoring && !world_wait_installed &&
-             world_wait_swap(original, patched);
-    if (ok) {
-        world_wait_original = original;
-        world_wait_patched = patched;
-        world_wait_installed = 1;
-    }
-    ReleaseSRWLockExclusive(&world_wait_lock);
-    return ok;
-}
+#include "determinism/scripts/ai_wait_rng/c_kept.h"
 /* Once at boot, before the load (a reload arms again). An entry already installed must be ours (shared);
  * else the importer, Wait, range and RNG pins are checked here first. */
 static int ai_wait_arm(void) {
@@ -403,3 +363,6 @@ static int ai_wait_row(uint64_t index, char *out, size_t cap) {
     }
     return status_end(&row);
 }
+#else
+#include "determinism/scripts/ai_wait_rng/rust.h"
+#endif

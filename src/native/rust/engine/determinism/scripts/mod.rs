@@ -7,6 +7,7 @@ pub mod npc;
 pub mod radar;
 
 // Modules (one line each, sorted).
+pub mod ai_wait_rng;
 pub mod hazard_check;
 pub mod interrupt_faults;
 pub mod interrupt_origin;

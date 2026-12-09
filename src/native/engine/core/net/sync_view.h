@@ -5,6 +5,7 @@
  * Limits: a missing or malformed datagram changes nothing; older gates ignore it as an unknown datagram.
  * History: docs/native/history/sync_view.md */
 
+#ifndef X4MP_RUST_SYNC_VIEW /* the C module; Rust: src/native/rust/engine */
 /* Entry points (main thread unless named).
  *   sync_view_receive(reply, length)   the receive loops of lookahead.h and adaptive.h: 1 when the
  *                                      datagram was this client's NGSYNC, taken or refused
@@ -14,9 +15,10 @@
 /* Switches: none in the gate. native_gate_sync_view (on with the protocol 3 wire) is the Lua page.
  * Needs: secret and stats.slot (core/gate.c). */
 
+#include "core/net/sync_view/types.h"
+
 /* ---- Datagram ---- */
 
-#define SYNC_VIEW_TEXT_MAX 400u
 static char sync_view_text[SYNC_VIEW_TEXT_MAX]; /* the fields after <slot>, as the relay sent them */
 static uint64_t sync_view_count; /* NGSYNC datagrams taken */
 static uint64_t sync_view_refused; /* ours, but too long or with other characters */
@@ -68,3 +70,9 @@ static void sync_view_reset(void) {
     sync_view_count = sync_view_refused = 0;
     sync_view_at = 0;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "core/net/sync_view/rust_check.h"
+#endif
+#else
+#include "core/net/sync_view/rust.h"
+#endif

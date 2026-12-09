@@ -8,7 +8,9 @@ determinism/flight/dock c
 players/input/pilot_fresh c
 determinism/scripts/interrupt_origin c
 players/on_foot/foot_predict c
+determinism/navigation/path_determinism c
 session/world_nav c
+session/seta c
 determinism/physics/hit_claims c
 determinism/scripts/interrupt_faults c
 determinism/scripts/radar/gravidar_digest c
@@ -24,4 +26,10 @@ players/slots/pilot_join c
 determinism/physics/body c
 presentation/ui/speech_clock c
 determinism/scripts/hazard_check c
+core/net/sync_view c
 core/net/wire c
+core/net/wire_crypto c
+core/net/lookahead c
+determinism/attention/view_events c
+determinism/scripts/ai_wait_rng c
+determinism/random/present_rng c
