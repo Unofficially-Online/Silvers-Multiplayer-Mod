@@ -40,6 +40,19 @@ impl Address {
         self.0 == 0
     }
 
+    /// The code here as a typed C function pointer, C's `((F)p)` for an entry found at run time (the image base plus
+    /// a table's RVA, or a C test's stub there); None for NULL. `F` is the `extern "C" fn` type of that code.
+    #[inline]
+    pub fn as_c_fn<F: crate::facts::CFn>(self) -> Option<F> {
+        const { assert!(size_of::<F>() == size_of::<usize>()) };
+        if self.0 == 0 {
+            return None;
+        }
+        // SAFETY: F is an `extern "C" fn` pointer type (CFn is sealed to those, size checked) and the value is not
+        // NULL; that the code here has F's prototype is the caller's contract, as for C's cast.
+        Some(unsafe { core::mem::transmute_copy(&self.0) })
+    }
+
     /// `bytes` further on (C's `p + bytes`, wrapping as C's pointer arithmetic does on this target).
     #[inline(always)]
     pub const fn offset(self, bytes: usize) -> Self {

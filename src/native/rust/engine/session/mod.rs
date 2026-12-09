@@ -5,3 +5,4 @@
 pub mod join;
 
 // Modules (one line each, sorted).
+pub mod world_nav;

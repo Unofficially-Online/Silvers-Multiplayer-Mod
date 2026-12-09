@@ -5,6 +5,7 @@
  * Limits: 30 slots; a slot number is storage, not a portable identity.
  * History: docs/native/history/registry.md */
 
+#ifndef X4MP_RUST_REGISTRY /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * Slots 1..12 hold the battle fixture's ships, 13 and 14 its dock anchors, 15 on the dynamic ships the
  * construction fixture reserves (determinism/creation/registry_fixture.h, its state in
@@ -18,24 +19,10 @@
  *   registry_is_observing()          every observer hook, any thread
  * Switch: native_gate_path_lean (on in every session) makes registry_is_observing a plain read. */
 
-/* ---- Actor slots ---- */
+/* ---- Actor slots, and the construction fixture's dynamic ships ---- */
 
-#define ACTOR_FIXTURE_COUNT 12u
-#define ACTOR_DOCK_FIRST 13u
-#define ACTOR_DOCK_LAST 14u
-#define ACTOR_DYNAMIC_FIRST 15u
-#define ACTOR_DYNAMIC_COUNT 16u
-#define ACTOR_CAPACITY (ACTOR_DYNAMIC_FIRST + ACTOR_DYNAMIC_COUNT - 1u)
-enum actor_role {
-    ACTOR_NONE,
-    ACTOR_FIXTURE_SHIP,
-    ACTOR_DOCK_ANCHOR,
-    ACTOR_DYNAMIC_SHIP
-};
-
-/* ---- Dynamic ships (the construction fixture's) ---- */
-
-#include "determinism/creation/registry_fixture/state.h"
+#include "determinism/creation/registry/types.h"
+#include "determinism/creation/registry/c_shared.h"
 
 /* ---- Observing ---- */
 
@@ -88,7 +75,9 @@ static uint64_t actor_rng_identity(unsigned actor) {
     }
     return actor;
 }
-
-/* ---- The construction fixture: observer prototypes, type headers, reservation ---- */
-
-#include "determinism/creation/registry_fixture.h"
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/creation/registry/rust_check.h"
+#endif
+#else
+#include "determinism/creation/registry/rust.h"
+#endif

@@ -5,6 +5,7 @@
  * Limits: two equal reads lock nothing; a change and change back between them is not seen.
  * History: docs/native/history/world_nav.md */
 
+#ifndef X4MP_RUST_WORLD_NAV /* the C module; Rust: src/native/rust/engine */
 /* Entry points.
  *   world_nav_capture(reader, resolve, image, object, controller, id, snapshot, why)
  *                         session/world_hash.h: the census's motion part and the nav-only hash, per ship
@@ -23,29 +24,7 @@
 
 /* ---- Snapshot ---- */
 
-#define WORLD_NAV_BANK_BYTES 0x1a0u
-#define WORLD_NAV_RAW_BYTES 99u
-#define WORLD_NAV_TIMING_BYTES 79u
-#define WORLD_NAV_MOTION_BYTES 190u
-enum {
-    WORLD_NAV_NULL,
-    WORLD_NAV_SAVED,
-    WORLD_NAV_UNKNOWN
-};
-typedef int (*world_nav_reader)(const void *, void *, size_t);
-typedef uint64_t (*world_nav_resolver)(uint64_t);
-typedef struct {
-    uintptr_t object, object_vtable, controller, vtable, owner, slots, params, agent, commands, pending,
-            agent_owner;
-    uint64_t runtime;
-    uint32_t attention, read, write;
-} world_nav_links;
-typedef struct {
-    world_nav_links links;
-    unsigned char nav[21], banks[2][WORLD_NAV_BANK_BYTES];
-    uint64_t pending[2][2], saved[2], bank_saved[2][2];
-    unsigned char states[2];
-} world_nav_snapshot;
+#include "session/world_nav/types.h"
 
 /* ---- Reading ---- */
 
@@ -213,4 +192,10 @@ static void world_nav_encode(const world_nav_snapshot *s, unsigned char timing[W
         memcpy(raw + 87 + p * 10, s->banks[p] + 0x159, 2);
     }
 }
+#endif
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "session/world_nav/rust_check.h"
+#endif
+#else
+#include "session/world_nav/rust.h"
 #endif

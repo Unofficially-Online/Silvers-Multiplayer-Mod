@@ -289,3 +289,104 @@ X4_API uint32_t x4c_gate_ui_thread(void) {
 }
 
 #endif
+
+/* ---- Patch sites (B4) ---- */
+/* x4::patch and x4::thunk (src/native/rust/x4/src/patch.rs, thunk.rs) on the C library itself: x4/patch.h's
+ * functions on a Rust site's record (C's x4_patch_site, layout compared by x4/tests/test_x4_patch.c), the one
+ * code_protect, and the thunk page's checks. So C and Rust aim, write, check and list patch sites one way. */
+#ifndef X4_RUST_BRIDGE_PATCH_H
+#define X4_RUST_BRIDGE_PATCH_H
+
+X4_API void x4c_patch_aim_load(x4_patch_site *site, const x4_site *fact, const char *owner,
+                               const unsigned char *slot);
+X4_API void x4c_patch_aim_load(x4_patch_site *site, const x4_site *fact, const char *owner,
+                               const unsigned char *slot) {
+    x4_patch_aim_load(site, fact, owner, slot);
+}
+
+X4_API void x4c_patch_aim_call(x4_patch_site *site, const x4_site *fact, const char *owner,
+                               const unsigned char *code);
+X4_API void x4c_patch_aim_call(x4_patch_site *site, const x4_site *fact, const char *owner,
+                               const unsigned char *code) {
+    x4_patch_aim_call(site, fact, owner, code);
+}
+
+X4_API void x4c_patch_aim_call_through(x4_patch_site *site, const x4_site *fact, const char *owner,
+                                       const unsigned char *slot);
+X4_API void x4c_patch_aim_call_through(x4_patch_site *site, const x4_site *fact, const char *owner,
+                                       const unsigned char *slot) {
+    x4_patch_aim_call_through(site, fact, owner, slot);
+}
+
+X4_API int x4c_patch_reaches(const x4_patch_site *site, const unsigned char *target);
+X4_API int x4c_patch_reaches(const x4_patch_site *site, const unsigned char *target) {
+    return x4_patch_reaches(site, target);
+}
+
+X4_API int x4c_patch_install(x4_patch_site *site);
+X4_API int x4c_patch_install(x4_patch_site *site) {
+    return x4_patch_install(site);
+}
+
+X4_API int x4c_patch_state(const x4_patch_site *site);
+X4_API int x4c_patch_state(const x4_patch_site *site) {
+    return x4_patch_state(site);
+}
+
+X4_API int x4c_patch_owned(const x4_patch_site *site);
+X4_API int x4c_patch_owned(const x4_patch_site *site) {
+    return x4_patch_owned(site);
+}
+
+X4_API int x4c_patch_restore(x4_patch_site *site);
+X4_API int x4c_patch_restore(x4_patch_site *site) {
+    return x4_patch_restore(site);
+}
+
+/* A rewrite's write (x4::patch::Site::rewrite_*): an installed site from ours to new bytes,
+ * install's own way. */
+X4_API int x4c_patch_swap(const x4_patch_site *site, const unsigned char *expected,
+                          const unsigned char *value);
+X4_API int x4c_patch_swap(const x4_patch_site *site, const unsigned char *expected,
+                          const unsigned char *value) {
+    return x4_patch_swap(site, expected, value);
+}
+
+X4_API BOOL x4c_code_protect(LPVOID address, SIZE_T size, DWORD protect, PDWORD old);
+X4_API BOOL x4c_code_protect(LPVOID address, SIZE_T size, DWORD protect, PDWORD old) {
+    return code_protect(address, size, protect, old);
+}
+
+/* The thunk page (x4::thunk::Slot). */
+
+X4_API unsigned char *x4c_thunk_page(void);
+X4_API unsigned char *x4c_thunk_page(void) {
+    return thunk;
+}
+
+X4_API int x4c_thunk_slot_ready(unsigned offset);
+X4_API int x4c_thunk_slot_ready(unsigned offset) {
+    return thunk_slot_ready(offset);
+}
+
+X4_API int x4c_thunk_unwind_prepare(unsigned offset);
+X4_API int x4c_thunk_unwind_prepare(unsigned offset) {
+    return thunk_unwind_prepare(offset);
+}
+
+/* A pair's dispatch offset in its slot; 0 for any other kind or no recipe. */
+X4_API unsigned x4c_thunk_dispatch(unsigned offset);
+X4_API unsigned x4c_thunk_dispatch(unsigned offset) {
+    const thunk_recipe *r = thunk_recipe_at(offset);
+    return r && (r->kind == THUNK_PAIR || r->kind == THUNK_UNWIND_PAIR) ? r->dispatch : 0u;
+}
+
+/* 1 when the slot starts with X4's copied prologue and a jump back (a trampoline or a pair). */
+X4_API int x4c_thunk_trampoline(unsigned offset);
+X4_API int x4c_thunk_trampoline(unsigned offset) {
+    const thunk_recipe *r = thunk_recipe_at(offset);
+    return r && (r->kind == THUNK_TRAMPOLINE || r->kind == THUNK_PAIR || r->kind == THUNK_UNWIND_TRAMPOLINE ||
+                 r->kind == THUNK_UNWIND_PAIR);
+}
+
+#endif

@@ -7,7 +7,8 @@
 
 /* How it works.
  * Its state (the reserved ships and the registry lock) is the part registry_fixture/state.h, included by
- * determinism/creation/registry.h before the actor slots; this file is included at the end of registry.h.
+ * registry.h (through registry/c_shared.h) before the actor slots; core/gate.c includes this file right after
+ * registry.h.
  * It holds the observer prototypes every per-ship hook calls (bodies in registry_native.h and registry_md.h,
  * after the hooks), the registry's type headers, and the reservation itself. The registry's other fixture
  * files (native, raw, origin identity, origin, md, creation) are included later by core/gate.c. */

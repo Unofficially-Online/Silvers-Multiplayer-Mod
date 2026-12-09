@@ -631,6 +631,7 @@ static int accept_ui(void) {
 
 /* Shared guarded native identities; pointer reuse alone is never identity. */
 #include "determinism/creation/registry.h"
+#include "determinism/creation/registry_fixture.h"
 static void snapshot_import_capture(void *, uint64_t, uint64_t);
 static void world_trace_import_capture(void *, uint64_t, uint64_t);
 static void transition_import_capture(void *, uint64_t, uint64_t);

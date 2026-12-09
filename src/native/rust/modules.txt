@@ -2,3 +2,5 @@
 # One line each: <module path as in src/native/engine, without .h> c|rust. tools/dev/build_native_gate.py
 # builds the "rust" ones from Rust; --rust-modules / --c-modules override. tools/dev/rust_shell.py writes their
 # C shells from src/native/rust/engine/<module>/c_api.rs.
+determinism/creation/registry c
+session/world_nav c

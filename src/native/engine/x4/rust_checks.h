@@ -4,8 +4,232 @@
  * start (core/tests/test_gate.c). */
 #ifndef X4_RUST_CHECKS_H
 #define X4_RUST_CHECKS_H
+int64_t x4reg_const_ACTOR_FIXTURE_COUNT(void);
+int64_t x4reg_const_ACTOR_DOCK_FIRST(void);
+int64_t x4reg_const_ACTOR_DOCK_LAST(void);
+int64_t x4reg_const_ACTOR_DYNAMIC_FIRST(void);
+int64_t x4reg_const_ACTOR_DYNAMIC_COUNT(void);
+int64_t x4reg_const_ACTOR_CAPACITY(void);
+int64_t x4reg_const_ACTOR_NONE(void);
+int64_t x4reg_const_ACTOR_FIXTURE_SHIP(void);
+int64_t x4reg_const_ACTOR_DOCK_ANCHOR(void);
+int64_t x4reg_const_ACTOR_DYNAMIC_SHIP(void);
+int64_t x4wnav_const_WORLD_NAV_BANK_BYTES(void);
+int64_t x4wnav_const_WORLD_NAV_RAW_BYTES(void);
+int64_t x4wnav_const_WORLD_NAV_TIMING_BYTES(void);
+int64_t x4wnav_const_WORLD_NAV_MOTION_BYTES(void);
+int64_t x4wnav_const_WORLD_NAV_NULL(void);
+int64_t x4wnav_const_WORLD_NAV_SAVED(void);
+int64_t x4wnav_const_WORLD_NAV_UNKNOWN(void);
+uint64_t x4wnav_layout_world_nav_links(uint32_t index);
+uint64_t x4wnav_layout_world_nav_snapshot(uint32_t index);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
+    if (x4reg_const_ACTOR_FIXTURE_COUNT() != (int64_t)(ACTOR_FIXTURE_COUNT)) {
+        printf("rust shells: determinism/creation/registry: ACTOR_FIXTURE_COUNT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4reg_const_ACTOR_DOCK_FIRST() != (int64_t)(ACTOR_DOCK_FIRST)) {
+        printf("rust shells: determinism/creation/registry: ACTOR_DOCK_FIRST differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4reg_const_ACTOR_DOCK_LAST() != (int64_t)(ACTOR_DOCK_LAST)) {
+        printf("rust shells: determinism/creation/registry: ACTOR_DOCK_LAST differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4reg_const_ACTOR_DYNAMIC_FIRST() != (int64_t)(ACTOR_DYNAMIC_FIRST)) {
+        printf("rust shells: determinism/creation/registry: ACTOR_DYNAMIC_FIRST differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4reg_const_ACTOR_DYNAMIC_COUNT() != (int64_t)(ACTOR_DYNAMIC_COUNT)) {
+        printf("rust shells: determinism/creation/registry: ACTOR_DYNAMIC_COUNT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4reg_const_ACTOR_CAPACITY() != (int64_t)(ACTOR_CAPACITY)) {
+        printf("rust shells: determinism/creation/registry: ACTOR_CAPACITY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4reg_const_ACTOR_NONE() != (int64_t)(ACTOR_NONE)) {
+        printf("rust shells: determinism/creation/registry: ACTOR_NONE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4reg_const_ACTOR_FIXTURE_SHIP() != (int64_t)(ACTOR_FIXTURE_SHIP)) {
+        printf("rust shells: determinism/creation/registry: ACTOR_FIXTURE_SHIP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4reg_const_ACTOR_DOCK_ANCHOR() != (int64_t)(ACTOR_DOCK_ANCHOR)) {
+        printf("rust shells: determinism/creation/registry: ACTOR_DOCK_ANCHOR differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4reg_const_ACTOR_DYNAMIC_SHIP() != (int64_t)(ACTOR_DYNAMIC_SHIP)) {
+        printf("rust shells: determinism/creation/registry: ACTOR_DYNAMIC_SHIP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wnav_const_WORLD_NAV_BANK_BYTES() != (int64_t)(WORLD_NAV_BANK_BYTES)) {
+        printf("rust shells: session/world_nav: WORLD_NAV_BANK_BYTES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wnav_const_WORLD_NAV_RAW_BYTES() != (int64_t)(WORLD_NAV_RAW_BYTES)) {
+        printf("rust shells: session/world_nav: WORLD_NAV_RAW_BYTES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wnav_const_WORLD_NAV_TIMING_BYTES() != (int64_t)(WORLD_NAV_TIMING_BYTES)) {
+        printf("rust shells: session/world_nav: WORLD_NAV_TIMING_BYTES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wnav_const_WORLD_NAV_MOTION_BYTES() != (int64_t)(WORLD_NAV_MOTION_BYTES)) {
+        printf("rust shells: session/world_nav: WORLD_NAV_MOTION_BYTES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wnav_const_WORLD_NAV_NULL() != (int64_t)(WORLD_NAV_NULL)) {
+        printf("rust shells: session/world_nav: WORLD_NAV_NULL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wnav_const_WORLD_NAV_SAVED() != (int64_t)(WORLD_NAV_SAVED)) {
+        printf("rust shells: session/world_nav: WORLD_NAV_SAVED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wnav_const_WORLD_NAV_UNKNOWN() != (int64_t)(WORLD_NAV_UNKNOWN)) {
+        printf("rust shells: session/world_nav: WORLD_NAV_UNKNOWN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wnav_layout_world_nav_links(0u) != (uint64_t)(sizeof(world_nav_links))) {
+        printf("rust shells: session/world_nav: world_nav_links: sizeof(world_nav_links) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wnav_layout_world_nav_links(1u) != (uint64_t)(offsetof(world_nav_links, object))) {
+        printf("rust shells: session/world_nav: world_nav_links: offsetof(world_nav_links, object) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wnav_layout_world_nav_links(2u) != (uint64_t)(offsetof(world_nav_links, object_vtable))) {
+        printf("rust shells: session/world_nav: world_nav_links: offsetof(world_nav_links, object_vtable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wnav_layout_world_nav_links(3u) != (uint64_t)(offsetof(world_nav_links, controller))) {
+        printf("rust shells: session/world_nav: world_nav_links: offsetof(world_nav_links, controller) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wnav_layout_world_nav_links(4u) != (uint64_t)(offsetof(world_nav_links, vtable))) {
+        printf("rust shells: session/world_nav: world_nav_links: offsetof(world_nav_links, vtable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wnav_layout_world_nav_links(5u) != (uint64_t)(offsetof(world_nav_links, owner))) {
+        printf("rust shells: session/world_nav: world_nav_links: offsetof(world_nav_links, owner) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wnav_layout_world_nav_links(6u) != (uint64_t)(offsetof(world_nav_links, slots))) {
+        printf("rust shells: session/world_nav: world_nav_links: offsetof(world_nav_links, slots) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wnav_layout_world_nav_links(7u) != (uint64_t)(offsetof(world_nav_links, params))) {
+        printf("rust shells: session/world_nav: world_nav_links: offsetof(world_nav_links, params) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wnav_layout_world_nav_links(8u) != (uint64_t)(offsetof(world_nav_links, agent))) {
+        printf("rust shells: session/world_nav: world_nav_links: offsetof(world_nav_links, agent) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wnav_layout_world_nav_links(9u) != (uint64_t)(offsetof(world_nav_links, commands))) {
+        printf("rust shells: session/world_nav: world_nav_links: offsetof(world_nav_links, commands) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wnav_layout_world_nav_links(10u) != (uint64_t)(offsetof(world_nav_links, pending))) {
+        printf("rust shells: session/world_nav: world_nav_links: offsetof(world_nav_links, pending) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wnav_layout_world_nav_links(11u) != (uint64_t)(offsetof(world_nav_links, agent_owner))) {
+        printf("rust shells: session/world_nav: world_nav_links: offsetof(world_nav_links, agent_owner) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wnav_layout_world_nav_links(12u) != (uint64_t)(offsetof(world_nav_links, runtime))) {
+        printf("rust shells: session/world_nav: world_nav_links: offsetof(world_nav_links, runtime) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wnav_layout_world_nav_links(13u) != (uint64_t)(offsetof(world_nav_links, attention))) {
+        printf("rust shells: session/world_nav: world_nav_links: offsetof(world_nav_links, attention) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wnav_layout_world_nav_links(14u) != (uint64_t)(offsetof(world_nav_links, read))) {
+        printf("rust shells: session/world_nav: world_nav_links: offsetof(world_nav_links, read) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wnav_layout_world_nav_links(15u) != (uint64_t)(offsetof(world_nav_links, write))) {
+        printf("rust shells: session/world_nav: world_nav_links: offsetof(world_nav_links, write) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wnav_layout_world_nav_snapshot(0u) != (uint64_t)(sizeof(world_nav_snapshot))) {
+        printf("rust shells: session/world_nav: world_nav_snapshot: sizeof(world_nav_snapshot) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wnav_layout_world_nav_snapshot(1u) != (uint64_t)(offsetof(world_nav_snapshot, links))) {
+        printf("rust shells: session/world_nav: world_nav_snapshot: offsetof(world_nav_snapshot, links) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wnav_layout_world_nav_snapshot(2u) != (uint64_t)(offsetof(world_nav_snapshot, nav))) {
+        printf("rust shells: session/world_nav: world_nav_snapshot: offsetof(world_nav_snapshot, nav) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wnav_layout_world_nav_snapshot(3u) != (uint64_t)(offsetof(world_nav_snapshot, banks))) {
+        printf("rust shells: session/world_nav: world_nav_snapshot: offsetof(world_nav_snapshot, banks) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wnav_layout_world_nav_snapshot(4u) != (uint64_t)(offsetof(world_nav_snapshot, pending))) {
+        printf("rust shells: session/world_nav: world_nav_snapshot: offsetof(world_nav_snapshot, pending) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wnav_layout_world_nav_snapshot(5u) != (uint64_t)(offsetof(world_nav_snapshot, saved))) {
+        printf("rust shells: session/world_nav: world_nav_snapshot: offsetof(world_nav_snapshot, saved) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wnav_layout_world_nav_snapshot(6u) != (uint64_t)(offsetof(world_nav_snapshot, bank_saved))) {
+        printf("rust shells: session/world_nav: world_nav_snapshot: offsetof(world_nav_snapshot, bank_saved) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wnav_layout_world_nav_snapshot(7u) != (uint64_t)(offsetof(world_nav_snapshot, states))) {
+        printf("rust shells: session/world_nav: world_nav_snapshot: offsetof(world_nav_snapshot, states) differs\n");
+        abort();
+    }
+    ++checked;
     return checked;
 }
 #endif

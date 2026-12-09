@@ -8,6 +8,10 @@ void x4c_call_locked(void);
 void x4c_call_locked(void) {
     __builtin_trap();
 }
+void x4c_code_protect(void);
+void x4c_code_protect(void) {
+    __builtin_trap();
+}
 void x4c_format_f64(void);
 void x4c_format_f64(void) {
     __builtin_trap();
@@ -112,6 +116,42 @@ void x4c_lua_touserdata(void);
 void x4c_lua_touserdata(void) {
     __builtin_trap();
 }
+void x4c_patch_aim_call(void);
+void x4c_patch_aim_call(void) {
+    __builtin_trap();
+}
+void x4c_patch_aim_call_through(void);
+void x4c_patch_aim_call_through(void) {
+    __builtin_trap();
+}
+void x4c_patch_aim_load(void);
+void x4c_patch_aim_load(void) {
+    __builtin_trap();
+}
+void x4c_patch_install(void);
+void x4c_patch_install(void) {
+    __builtin_trap();
+}
+void x4c_patch_owned(void);
+void x4c_patch_owned(void) {
+    __builtin_trap();
+}
+void x4c_patch_reaches(void);
+void x4c_patch_reaches(void) {
+    __builtin_trap();
+}
+void x4c_patch_restore(void);
+void x4c_patch_restore(void) {
+    __builtin_trap();
+}
+void x4c_patch_state(void);
+void x4c_patch_state(void) {
+    __builtin_trap();
+}
+void x4c_patch_swap(void);
+void x4c_patch_swap(void) {
+    __builtin_trap();
+}
 void x4c_read(void);
 void x4c_read(void) {
     __builtin_trap();
@@ -136,6 +176,26 @@ void x4c_srow_done(void);
 void x4c_srow_done(void) {
     __builtin_trap();
 }
+void x4c_thunk_dispatch(void);
+void x4c_thunk_dispatch(void) {
+    __builtin_trap();
+}
+void x4c_thunk_page(void);
+void x4c_thunk_page(void) {
+    __builtin_trap();
+}
+void x4c_thunk_slot_ready(void);
+void x4c_thunk_slot_ready(void) {
+    __builtin_trap();
+}
+void x4c_thunk_trampoline(void);
+void x4c_thunk_trampoline(void) {
+    __builtin_trap();
+}
+void x4c_thunk_unwind_prepare(void);
+void x4c_thunk_unwind_prepare(void) {
+    __builtin_trap();
+}
 void x4c_try(void);
 void x4c_try(void) {
     __builtin_trap();
@@ -150,6 +210,10 @@ void x4c_try_finally_flow(void) {
 }
 void x4c_unwind_capture(void);
 void x4c_unwind_capture(void) {
+    __builtin_trap();
+}
+void x4reg_c_dynamic_ship_handle(void);
+void x4reg_c_dynamic_ship_handle(void) {
     __builtin_trap();
 }
 void x4vp_c_attention_entry(void);

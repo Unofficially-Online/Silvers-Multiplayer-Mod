@@ -135,8 +135,10 @@ modules). Then Rust becomes the default; after the next live check the C is dele
 | Need | Use | Never |
 |---|---|---|
 | read X4 memory | `component.get(field)`, generated getters, `x4::Address::read`, `x4::image::read_global` | dereference an X4 address |
-| call X4 | a typed core method (`object.set_attention(level)`), `x4::registry::find` | call an address |
-| be called by X4 | an `extern "C" fn` hook target (patch sites: the core, B4) | unwind out of it |
+| call X4 | a typed core method (`object.set_attention(level)`), `x4::registry::find`, a thunk slot's `original::<F>()` | call an address |
+| be called by X4 | an `extern "C" fn` hook with the X4 call's prototype, `Code::of::<Signature>(hook)`; `x4::register_thunk!` mid-function | a Rust-ABI function, unwinding out of it |
+| change X4's code | `x4::patch::Site` aimed from its fact, then `install`, `state`, `owned`, `restore`; `x4::patch::Set` | any other write, a byte of X4's in the module |
+| a page near X4's code | `x4::patch::OwnPage<SIZE>` and its `Word`s, `x4::patch::Stub<SIZE>`, `x4::thunk::Slot` | VirtualAlloc or VirtualProtect of your own |
 | guard a fault | `x4::guard` (catch / finally, over a C `__try` shell) | rely on `Drop` |
 | state | `x4::Cell` fields of one `State`, atomics, `x4::cell_struct!` rows | `static mut`, `&mut` to shared state |
 | C structs, callbacks | `#[repr(C)]` mirrors in `layouts`, `x4::c::refer`, `refer_slice`, `x4::c::Reader`, `x4::c::Opaque` | raw pointers outside c_api.rs |
@@ -156,11 +158,45 @@ Why the main ones:
 - **Text.** Rows are byte-identical by construction: integers as C prints them, floats through the C unit's own
   snprintf (UCRT's `__stdio_common_vsprintf` with mingw's options).
 
+## Patch sites, hooks, thunks and own pages (core B4)
+
+- A place we write in X4's code is an `x4::patch::Site` in the module's `State` (`[const { Site::new() }; N]` for
+  a run). It is C's `x4_patch_site` (x4/patch.h), and every operation is the C library's own function through the
+  bridge: the bytes written, their order, the checks and the refusals are C's, and a Rust site is in the one list
+  of installed sites that `x4_require`, `x4_patch_read_original` and every fingerprint read.
+- Aim from the fact on every use, as the C modules do (the page may be new): `site.aim_call(&component::site::X,
+  OWNER, Some(code))`, `aim_load(fact, OWNER, Some(word))`, `aim_call_through(fact, OWNER, Some(word))`. `None`
+  builds X4's bytes only (the state checks before arming). A fact of another kind leaves the site empty: every
+  later call refuses.
+- Then `install()`, `state()` (`SiteState::{X4, Ours, Foreign}`), `owned()` (the per-tick check), `restore()`,
+  `installed()`, and `rewrite_call` / `rewrite_load` / `rewrite_call_through` (an installed site to a new target).
+  `Set::in_order(&sites)` keeps what went in before a failure, `Set::all_or_none(&sites)` takes it back; both have
+  `install`, `owned`, `owned_slice` and `restore` (every installed site, on past a failure).
+- Not offered until a module needs one, so the compiler refuses it: the kinds entry, jump, slot and bytes, write
+  ways other than the block compare-and-swap, a site in a test's own image. The lead adds one to x4/patch.h and
+  here together.
+- A hook is an `extern "C" fn` of the module with the C prototype of X4's call. Its code is
+  `Code::of::<Signature>(hook)`, `Signature` a named `extern "C" fn(...)` type of what X4 passes; another signature
+  or a Rust-ABI function does not compile. A hook never unwinds and never relies on `Drop`. A site in the middle of
+  X4's code reaches `x4::register_thunk!(name, hook)` through a stub: `Code::of::<unsafe extern "C" fn()>(name)`.
+- Our pages within rel32 of X4's code: `OwnPage::<SIZE>::near(&fact, |page| every site reaches its word)`;
+  `page.word::<OFFSET>()` is a pointer slot a rewritten load or call-through reads (`store_code`, `store_address`).
+  `Stub::<SIZE>::near(&fact, code, |start| site.reaches(start))` writes one jump to our code and makes its page
+  execute-read through the gate's code_protect. Offsets and sizes are checked at compile time; pages are never
+  freed; `Option<OwnPage<N>>` is C's `unsigned char *` in the state.
+- The gate's thunk page: `thunk::Slot::at(offset)` (one `const` per slot): `ready()` before X4 is aimed at it,
+  `prepare_unwind()` for a slot whose copied prologue moves the stack, `dispatch()` or `code()` as the target,
+  `original::<F>()` to call X4's function through the copied prologue. The recipe table stays C
+  (x4/thunk_emit.h) and names a Rust hook by its c_api export's C name.
+- `test_x4_patch.exe` (`--rust --test`) drives each of these against the C library on a stand-in image of our own
+  code: the same records as C twins, the same bytes, the one list, the same refusals, and the code calling Rust.
+
 ## The boundary with the C unit
 
 - `rust_bridge.h` exports the C gate's own implementations to Rust: `x4c_read` (read_local), the build map, the pin
   check, the image, the SEH lock shell, the stack walk, the row formatting, the Lua runtime calls, `srow_done`,
-  `x4_require`, and the gate's tick, boot state and frame thread. Rust never re-implements them while C has them;
+  `x4_require`, the patch library, code_protect and the thunk page's checks (section "Patch sites (B4)"), and the
+  gate's tick, boot state and frame thread. Rust never re-implements them while C has them;
   after the first module becomes Rust by default, the core's C is ported into `x4` and C calls Rust by the same
   names (one implementation at every moment).
 - The pilot (view points) still has its hand-written `rust.h` and its own crate; it moves into `engine` on the

@@ -156,12 +156,18 @@ pub enum SiteKind {
 
 /// A patch site: an instruction of X4's at a 9.00 RVA, its original bytes (empty when they hold a displacement the
 /// running build computes), the pinned function that holds it, and what it is.
+///
+/// The layout of the C `x4_site` (x4/core.h), as `Function` has `x4_function`'s: the C patch library aims a
+/// `x4::patch::Site` from this fact and keeps a pointer to it (asserted against C by x4/tests/test_x4_patch.c).
+#[repr(C)]
 #[derive(Debug)]
 pub struct Site {
     /// 9.00 RVA of the instruction.
     pub rva: u32,
-    /// Its bytes in 9.00 (empty for a displacement computed per build).
-    pub original: &'static [u8],
+    /// The number of original bytes (0: not compared; a displacement computed per build).
+    pub(crate) length: u32,
+    /// The original bytes in 9.00; null when there are none (C's NULL).
+    pub(crate) original: *const u8,
     /// The pinned function holding it, when there is one.
     pub within: Option<&'static Function>,
     /// The 9.00 RVA it refers to (a call's callee, a load's global); 0 none.
@@ -170,6 +176,33 @@ pub struct Site {
     pub kind: SiteKind,
     /// A load's ModRM byte (the register); 0 otherwise.
     pub modrm: u8,
+}
+
+// SAFETY: a Site is immutable data; its byte pointer points into a 'static slice (`new`).
+unsafe impl Sync for Site {}
+
+impl Site {
+    /// A fact (generated code only).
+    pub const fn new(
+        rva: u32,
+        original: &'static [u8],
+        within: Option<&'static Function>,
+        target: u32,
+        kind: SiteKind,
+        modrm: u8,
+    ) -> Self {
+        let bytes = if original.is_empty() { core::ptr::null() } else { original.as_ptr() };
+        Self { rva, length: original.len() as u32, original: bytes, within, target, kind, modrm }
+    }
+
+    /// Its bytes in 9.00 (empty for a displacement computed per build).
+    pub const fn original(&self) -> &'static [u8] {
+        if self.original.is_null() {
+            return &[];
+        }
+        // SAFETY: built by `new` from a 'static slice of `length` bytes.
+        unsafe { core::slice::from_raw_parts(self.original, self.length as usize) }
+    }
 }
 /// A code range [lo, hi) at 9.00 RVAs (a function's body for a stack-walk test).
 #[derive(Clone, Copy, Debug)]

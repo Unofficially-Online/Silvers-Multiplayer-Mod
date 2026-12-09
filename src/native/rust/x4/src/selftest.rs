@@ -198,3 +198,47 @@ pub extern "C" fn x4_test_words(word: *mut u64) -> u64 {
     let last = at.load_seqcst_u64();
     (first << 32) | (stored << 24) | (swapped << 16) | (refused << 8) | last
 }
+
+/// Component::is_class_live on a stand-in object inside an access-violation guard: 1 or 0 its answer, 2 None (no
+/// object, unreadable or NULL vtable), 3 the guard took an access violation, 4 another exception.
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_test_is_class_live(object: usize, class_id: c_int) -> c_int {
+    let answer = crate::guard::catch(crate::guard::Filter::AccessViolation, || {
+        crate::Address::new(object).component().and_then(|component| component.is_class_live(class_id))
+    });
+    match answer {
+        Ok(Some(is)) => c_int::from(is),
+        Ok(None) => 2,
+        Err(fault) if fault.code == 0xc000_0005 => 3,
+        Err(_) => 4,
+    }
+}
+
+/// image::text_is (base 0) or image::text_is_in(base) of a C string at a 9.00 RVA: 1 the bytes are there, else 0.
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_test_text_is(base: usize, rva900: u32, text: *const c_char) -> c_int {
+    // SAFETY: the C test passes a NUL-terminated string literal.
+    let text = unsafe { core::ffi::CStr::from_ptr(text) };
+    let is = if base == 0 {
+        crate::image::text_is(rva900, text)
+    } else {
+        crate::image::text_is_in(crate::Address::new(base), rva900, text)
+    };
+    c_int::from(is)
+}
+
+/// The function at `entry` called through Address::as_c_fn with six arguments of UI guard shapes (an integer, two
+/// strings, two f32, an f64: the last two on the stack); u64::MAX for a NULL entry.
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_test_call_at(
+    entry: usize,
+    id: u64,
+    first: *const c_char,
+    second: *const c_char,
+    x: f32,
+    y: f32,
+    z: f64,
+) -> u64 {
+    type Shape = extern "C" fn(u64, *const c_char, *const c_char, f32, f32, f64) -> u64;
+    crate::Address::new(entry).as_c_fn::<Shape>().map_or(u64::MAX, |call| call(id, first, second, x, y, z))
+}

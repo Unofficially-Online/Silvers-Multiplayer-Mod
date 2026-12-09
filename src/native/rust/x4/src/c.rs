@@ -200,6 +200,10 @@ unsafe impl<const N: usize> SameLayout<[*const c_char; N]> for [CText; N] {}
 unsafe impl<const N: usize> SameLayout<[*mut u8; N]> for [Address; N] {}
 // SAFETY: as above.
 unsafe impl<const N: usize> SameLayout<[*mut c_void; N]> for [Opaque; N] {}
+// SAFETY: a Component is a transparent NonNull pointer, so Option<Component> is the pointer with None as NULL.
+unsafe impl SameLayout<*mut c_void> for Option<crate::generated::Component> {}
+// SAFETY: as above, element by element.
+unsafe impl<const N: usize> SameLayout<[*mut c_void; N]> for [Option<crate::generated::Component>; N] {}
 
 /// A state field C reads and writes as a `C` (the getter c_api's `state` section exports).
 ///

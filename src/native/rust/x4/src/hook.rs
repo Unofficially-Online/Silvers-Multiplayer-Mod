@@ -1,1 +1,139 @@
-//! Hooks: X4's code calling ours (B4, agent rustcore-b4; see RESHAPE\PORT.md 3.7). Placeholder until it lands.
+//! Hooks: X4's code calling ours. A hook is a plain `extern "C" fn` of the module, with the C prototype of the call
+//! X4 makes; a patch site is aimed at it (`x4::patch`), so X4's own instruction calls it with X4's registers.
+//!
+//! `Code` is the address X4's code reaches: a hook function, a stub on a page of ours (`patch::Stub`), a slot of
+//! the gate's thunk page (`thunk::Slot`). A module never sees the number: it names a function and gets a `Code`.
+//! The function's type is the X4 call's signature, written once as a named type at the place the site is aimed:
+//! ```ignore
+//! /// What X4's ConnectTo passes to SetAttention: the object and its level.
+//! type SetAttention = extern "C" fn(Option<Component>, CInt);
+//!
+//! pub extern "C" fn connect_attention(object: Option<Component>, level: CInt) { ... }
+//!
+//! sites.connect_call.aim_call(
+//!     &component::site::CONNECT_TO_SET_ATTENTION_CALL,
+//!     OWNER,
+//!     Some(Code::of::<SetAttention>(connect_attention)),
+//! );
+//! ```
+//! The compiler refuses a hook of another signature, and a Rust-ABI function (X4 calls with the C ABI). Writing
+//! `Code::of(connect_attention as extern "C" fn(_, _))` also works; a bare `Code::of(connect_attention)` does
+//! not compile (Rust turns a function into a pointer only where the pointer's type is spelled out).
+//! Rules: a hook never unwinds (the library aborts on panic) and never relies on Drop; what C's hook did with its
+//! arguments, the Rust hook does in the same order. A register-level site in the middle of X4's code uses a
+//! thunk instead (`x4::register_thunk!`), whose name is `Code::of::<unsafe extern "C" fn()>(name)`.
+use core::ffi::c_void;
+use core::ptr::NonNull;
+
+/// An address of our code that X4's code reaches (a patched call or jump, a pointer X4 calls through).
+/// Pointer-sized: `Option<Code>` is C's `void *` (null: no code yet).
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Code(NonNull<c_void>);
+
+impl Code {
+    /// The code of a hook function. `F` is the X4 call's signature (an `extern "C" fn` type); see the module doc.
+    #[inline]
+    pub fn of<F: Target>(function: F) -> Code {
+        Code(function.code())
+    }
+
+    /// Code at an address C hands over: a C function the C tests compare with, a stub's start (c_api.rs and
+    /// the core only). None for null.
+    #[inline]
+    pub fn from_c(address: *const c_void) -> Option<Code> {
+        NonNull::new(address.cast_mut()).map(Code)
+    }
+
+    /// Code at an address the core knows is code of ours (a stub page's start, a thunk slot).
+    #[inline]
+    pub(crate) const fn at(address: NonNull<c_void>) -> Code {
+        Code(address)
+    }
+
+    /// The address as C sees it (`void *`): c_api.rs and the core only.
+    #[inline]
+    pub const fn as_c(self) -> *const c_void {
+        self.0.as_ptr().cast_const()
+    }
+
+    /// The address as a byte pointer (the core's rel32 arithmetic).
+    #[inline]
+    pub(crate) const fn as_bytes(self) -> *const u8 {
+        self.0.as_ptr().cast_const().cast()
+    }
+
+    /// The code `bytes` further on (a stub or slot part inside our own page).
+    #[inline]
+    pub(crate) fn offset(self, bytes: usize) -> Code {
+        // SAFETY: the address of our own code plus an offset inside the same page is never null.
+        Code(unsafe { NonNull::new_unchecked(self.0.as_ptr().cast::<u8>().wrapping_add(bytes).cast()) })
+    }
+}
+
+mod sealed {
+    pub trait Sealed {}
+}
+
+/// A function X4's code can call: an `extern "C" fn` (or `unsafe extern "C" fn`) pointer type of up to twelve
+/// arguments. Sealed: only those types.
+pub trait Target: Copy + sealed::Sealed {
+    /// The function's address (a function pointer is never null).
+    #[doc(hidden)]
+    fn code(self) -> NonNull<c_void>;
+
+    /// The function at `code`, as this type.
+    ///
+    /// # Safety
+    /// The code at that address must be a function of exactly this C signature (a pinned X4 function, a
+    /// trampoline of one, or one of ours).
+    #[doc(hidden)]
+    unsafe fn at(code: Code) -> Self;
+}
+
+macro_rules! targets {
+    ($($argument:ident),*) => {
+        impl<R, $($argument),*> sealed::Sealed for extern "C" fn($($argument),*) -> R {}
+        impl<R, $($argument),*> Target for extern "C" fn($($argument),*) -> R {
+            #[inline]
+            fn code(self) -> NonNull<c_void> {
+                // SAFETY: a function pointer is never null.
+                unsafe { NonNull::new_unchecked(self as *mut c_void) }
+            }
+
+            #[inline]
+            unsafe fn at(code: Code) -> Self {
+                // SAFETY: the caller's contract: a function of this signature lives there; both are one pointer.
+                unsafe { core::mem::transmute::<*const c_void, Self>(code.as_c()) }
+            }
+        }
+        impl<R, $($argument),*> sealed::Sealed for unsafe extern "C" fn($($argument),*) -> R {}
+        impl<R, $($argument),*> Target for unsafe extern "C" fn($($argument),*) -> R {
+            #[inline]
+            fn code(self) -> NonNull<c_void> {
+                // SAFETY: a function pointer is never null.
+                unsafe { NonNull::new_unchecked(self as *mut c_void) }
+            }
+
+            #[inline]
+            unsafe fn at(code: Code) -> Self {
+                // SAFETY: as above.
+                unsafe { core::mem::transmute::<*const c_void, Self>(code.as_c()) }
+            }
+        }
+    };
+}
+
+targets!();
+targets!(A);
+targets!(A, B);
+targets!(A, B, C);
+targets!(A, B, C, D);
+targets!(A, B, C, D, E);
+targets!(A, B, C, D, E, F);
+targets!(A, B, C, D, E, F, G);
+targets!(A, B, C, D, E, F, G, H);
+targets!(A, B, C, D, E, F, G, H, I);
+targets!(A, B, C, D, E, F, G, H, I, J);
+targets!(A, B, C, D, E, F, G, H, I, J, K);
+targets!(A, B, C, D, E, F, G, H, I, J, K, L);

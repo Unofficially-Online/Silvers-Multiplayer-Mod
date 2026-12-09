@@ -7,14 +7,12 @@ pub(crate) const MEM_RESERVE: u32 = 0x2000;
 pub(crate) const MEM_RELEASE: u32 = 0x8000;
 pub(crate) const PAGE_READWRITE: u32 = 0x04;
 pub(crate) const PAGE_EXECUTE_READ: u32 = 0x20;
-pub(crate) const PAGE_EXECUTE_READWRITE: u32 = 0x40;
 
 unsafe extern "system" {
     fn GetCurrentThreadId() -> u32;
     fn GetModuleHandleW(name: *const u16) -> *mut c_void;
     pub(crate) fn VirtualAlloc(address: *mut c_void, size: usize, kind: u32, protect: u32) -> *mut c_void;
     pub(crate) fn VirtualFree(address: *mut c_void, size: usize, kind: u32) -> i32;
-    pub(crate) fn VirtualProtect(address: *mut c_void, size: usize, protect: u32, old: *mut u32) -> i32;
     pub(crate) fn FlushInstructionCache(process: *mut c_void, address: *const c_void, size: usize) -> i32;
     pub(crate) fn GetCurrentProcess() -> *mut c_void;
     pub(crate) fn RtlCaptureStackBackTrace(

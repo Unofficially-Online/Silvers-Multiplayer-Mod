@@ -1004,9 +1004,9 @@ def rust_site(sections, s, rva, attrs, indent):
         within = f'Some(&crate::generated::{rust_ident(fn.section.name)}::{where}::{fn.name.upper()})'
     kind = camel(attrs.get('kind', 'other'))
     pad = ' ' * (indent + 4)
-    return (f'Site {{\n{pad}rva: {rva:#x},\n{pad}original: &[{", ".join(f"{b:#04x}" for b in data)}],\n'
-            f'{pad}within: {within},\n{pad}target: {target_of(sections, s, attrs):#x},\n'
-            f'{pad}kind: SiteKind::{kind},\n{pad}modrm: {int(attrs.get("modrm", "0"), 0):#04x},\n{" " * indent}}}')
+    return (f'Site::new(\n{pad}{rva:#x},\n{pad}&[{", ".join(f"{b:#04x}" for b in data)}],\n'
+            f'{pad}{within},\n{pad}{target_of(sections, s, attrs):#x},\n'
+            f'{pad}SiteKind::{kind},\n{pad}{int(attrs.get("modrm", "0"), 0):#04x},\n{" " * indent})')
 
 
 def doc(p, text, indent):

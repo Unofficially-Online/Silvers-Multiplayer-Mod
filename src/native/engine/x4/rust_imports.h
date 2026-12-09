@@ -5,6 +5,14 @@
 #ifndef X4_RUST_IMPORTS_H
 #define X4_RUST_IMPORTS_H
 
+/* ---- determinism/creation/registry ---- */
+
+X4_API uint64_t x4reg_c_dynamic_ship_handle(unsigned index);
+X4_API uint64_t x4reg_c_dynamic_ship_handle(unsigned index) {
+    (void)index;
+    return dynamic_ships[index].handle;
+}
+
 /* ---- the view points pilot, while its C module is selected: never called ---- */
 
 #ifndef X4MP_RUST_VIEW_POINTS

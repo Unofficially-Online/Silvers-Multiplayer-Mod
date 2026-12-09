@@ -1,5 +1,6 @@
 /* Registry fixture, part: the construction fixture's reserved dynamic ships and the registry lock.
- * Included by determinism/creation/registry.h before its actor slots, which read a dynamic slot's handle. */
+ * Included through determinism/creation/registry/c_shared.h before the actor slots, which read a dynamic
+ * slot's handle. */
 
 /* ---- Dynamic ships and the registry lock ---- */
 

@@ -297,11 +297,11 @@ def declare(kind, declarator, structs, const=False, volatile=False):
         pointee_const = m.group(1) in ('const', None) and not kind.startswith('*mut')
         if kind.startswith('&'):
             pointee_const = not m.group(1)
-        inner = f'*{declarator}'
+        inner = f'*volatile {declarator}'.rstrip() if volatile else f'*{declarator}'   # a volatile pointer
         pointee = m.group(2).strip()
         bare = re.sub(r'^Volatile<\s*(.*?)\s*>$', r'\1', pointee)
         if bare.startswith('[') or re.match(r'Option<\s*extern', bare):
-            inner = f'(*{declarator})'
+            inner = f'({inner})'
         return declare(pointee, inner, structs, const=pointee_const)
     m = re.fullmatch(r'\[(.+);\s*(\w+)\]', kind)
     if m:

@@ -16,6 +16,8 @@ pub type ComputeAttention = extern "C" fn(*mut c_void) -> c_int;
 pub type SetAttention = extern "C" fn(*mut c_void, c_int);
 /// IsA(object, class id).
 pub type IsA = extern "C" fn(*mut c_void, c_int) -> c_int;
+/// IsClass(object, class id) as the plain-load C modules call it: X4's bool answer, its low byte only (AL).
+pub type IsClassByte = extern "C" fn(*mut c_void, c_int) -> u8;
 /// The component registry's lookup: (map, runtime ID, 4) -> component or null.
 pub type RegistryFind = extern "C" fn(*mut c_void, u64, u32) -> *mut c_void;
 
@@ -67,4 +69,31 @@ impl Component {
         let is_class = vtable_entry::<IsA>(self, crate::generated::component::slot::IS_CLASS)?;
         Some(is_class(self.ptr().cast(), class_id) != 0)
     }
+
+    /// X4's IsClass(class id) as the C modules call it on a live object (pilot_helm's phelm_is): a guarded read of
+    /// the vtable pointer (None when unreadable or NULL), a plain load of the entry, its byte answer.
+    ///
+    /// A NULL entry raises the access violation C's call through NULL raises, for the caller's guard to take.
+    pub fn is_class_live(self, class_id: c_int) -> Option<bool> {
+        let vtable = mem::read::<*const usize>(self.ptr())?;
+        if vtable.is_null() {
+            return None;
+        }
+        let slot = crate::generated::component::slot::IS_CLASS;
+        // SAFETY: the vtable pointer was read (guarded) from the object and is not NULL; C loads this entry with a
+        // plain load at the same moment, so a fault here is C's fault, taken by the caller's guard as in C.
+        let entry = unsafe { vtable.add(slot.0 as usize).read_volatile() };
+        if entry == 0 {
+            crate::guard::raise_with(EXCEPTION_ACCESS_VIOLATION, 0, &[EXECUTE_FAULT, 0]);
+            return None;
+        }
+        // SAFETY: a non-null entry of the object's vtable at the IsClass slot is X4's IsClass (the slot fact).
+        let is_class = unsafe { core::mem::transmute::<usize, IsClassByte>(entry) };
+        Some(is_class(self.ptr().cast(), class_id) != 0)
+    }
 }
+
+/// The code of an access violation (Windows' EXCEPTION_ACCESS_VIOLATION).
+const EXCEPTION_ACCESS_VIOLATION: u32 = 0xc000_0005;
+/// An access violation's first parameter for an instruction fetch (a call through NULL).
+const EXECUTE_FAULT: usize = 8;

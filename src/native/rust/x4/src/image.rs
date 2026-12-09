@@ -2,6 +2,8 @@
 //!
 //! The map itself is the C gate's (x4/builds.h with the generated build table): one implementation, reached
 //! through the bridge. These are the Rust spellings of X4P, X4B, X4R, X4RB and X4REL.
+use core::ffi::CStr;
+
 use crate::address::Address;
 use crate::bridge;
 use crate::facts::Global;
@@ -122,6 +124,28 @@ pub fn address(rva900: u32) -> Address {
 #[inline]
 pub fn rva900_of(address: Address) -> usize {
     rva900((address.value() as isize).wrapping_sub(base() as isize) as usize)
+}
+
+/// C's `!memcmp(X4P(rva900), text, strlen(text) + 1)`: whether the running image holds `text` and its NUL at a 9.00
+/// RVA (plain reads of the image, no guard and no patch-aware view; a fault there faults as C's).
+#[inline]
+pub fn text_is(rva900: u32, text: &CStr) -> bool {
+    bytes_are(address(rva900), text.to_bytes_with_nul())
+}
+
+/// C's `!memcmp(X4B(base, rva900), text, strlen(text) + 1)`: `text_is` in the image or a C test's stand-in at `base`.
+#[inline]
+pub fn text_is_in(base: Address, rva900: u32, text: &CStr) -> bool {
+    bytes_are(address_in(base, rva900), text.to_bytes_with_nul())
+}
+
+/// Whether the bytes at `at` are `bytes` (C's memcmp answering 0; plain reads).
+#[inline]
+fn bytes_are(at: Address, bytes: &[u8]) -> bool {
+    // SAFETY: C's contract for its memcmp of the image: `at` is in the image (or a C test's stand-in mapped over the
+    // RVA) with bytes.len() readable bytes there, which nobody writes; a fault there faults as C's memcmp.
+    let image_bytes = unsafe { core::slice::from_raw_parts(at.as_c().cast_const(), bytes.len()) };
+    image_bytes == bytes
 }
 
 /// The bytes of `call rel32` (an x86 instruction, not an X4 number).

@@ -180,7 +180,9 @@ class Standing(unittest.TestCase):
         self.assertNotIn('pub fn guess(self)', text)
 
     def test_a_site_in_a_proposed_function_names_its_path(self):
-        self.assertIn('within: Some(&crate::generated::component::proposed::function::CONNECT)', self.rust())
+        # Site::new(rva, original, within, ...): the third argument is the function that holds the site.
+        self.assertIn('Site::new(\n            0x3d7010,\n            &[],\n'
+                      '            Some(&crate::generated::component::proposed::function::CONNECT),\n', self.rust())
 
     def test_the_c_header_does_not_change(self):
         sections = sections_of(self.TEXT)

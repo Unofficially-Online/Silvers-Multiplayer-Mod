@@ -180,7 +180,7 @@ pub fn ui_apply(object: *mut c_void, result: &mut c_int) -> bool {
 pub fn ui_camera_ok() -> bool {
     let range = camera::range::POST_EVENTS;
     match mem::read::<[u8; 10]>(image::p(range.lo)) {
-        Some(head) if head == camera::site::POST_EVENTS_ENTRY.original => {}
+        Some(head) if head == camera::site::POST_EVENTS_ENTRY.original() => {}
         _ => return false,
     }
     match mem::read::<u8>(image::p(range.hi).wrapping_sub(1)) {

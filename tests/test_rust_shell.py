@@ -187,6 +187,11 @@ class SectionTests(WrapTests):
         rust_shell.parse_entry(api, 'state', 'h_count: u32 = STATE.count', 'c_api.rs')
         self.assertIn('_Generic(&(h_count), volatile uint32_t *: 1, default: 0) == 0', rust_shell.check(api, {}))
 
+    def test_plain_pointer_array_asserts_no_volatile(self):
+        api = self.api()
+        rust_shell.parse_entry(api, 'state', 'h_objects: [*mut c_void; 30] = STATE.objects', 'c_api.rs')
+        self.assertIn('_Generic(&(h_objects), void *volatile (*)[30]: 1, default: 0) == 0', rust_shell.check(api, {}))
+
     def test_raw_identifiers_are_c_names(self):
         api = self.api()
         rust_shell.parse_entry(api, 'layouts', 'type gpost_item_t = Item { r#type: class_rva, slot: slot }',
@@ -222,6 +227,13 @@ class SpellingTests(unittest.TestCase):
         self.assertEqual(rust_shell.declare('Volatile<c_long>', 'x', {}), 'volatile long x')
         self.assertEqual(rust_shell.declare('*mut Volatile<[i64; 4]>', 'get(void)', {}),
                          'volatile int64_t (*get(void))[4]')
+
+    def test_volatile_pointers(self):
+        # a volatile pointer, an array of them, a pointer to that array (registry's actor_components, void *[30])
+        self.assertEqual(rust_shell.declare('Volatile<*mut c_void>', 'p', {}), 'void *volatile p')
+        self.assertEqual(rust_shell.declare('[Volatile<*mut c_void>; 30]', 'a', {}), 'void *volatile a[30]')
+        self.assertEqual(rust_shell.type_name('*mut [Volatile<*mut c_void>; 30]', {}), 'void *volatile (*)[30]')
+        self.assertEqual(rust_shell.type_name('*mut [*mut c_void; 30]', {}), 'void *(*)[30]')
 
 
 class CheckTests(unittest.TestCase):

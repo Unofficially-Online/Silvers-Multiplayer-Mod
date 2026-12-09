@@ -33,6 +33,10 @@ uint64_t x4_test_catch_scope(uintptr_t source);
 int x4_test_finally_flow(unsigned raise_code, int leave, int *abnormal);
 uintptr_t x4_test_occupied(uintptr_t entity);
 uint64_t x4_test_words(uint64_t *word);
+int x4_test_is_class_live(uintptr_t object, int class_id);
+int x4_test_text_is(uintptr_t base, uint32_t rva900, const char *text);
+uint64_t x4_test_call_at(uintptr_t entry, uint64_t id, const char *first, const char *second, float x,
+                         float y, double z);
 
 static double test_rs_seconds(LARGE_INTEGER a, LARGE_INTEGER b) {
     LARGE_INTEGER f;
@@ -837,6 +841,113 @@ static void test_rs_occupied(void) {
            "interlocked words as C's PASS\n");
 }
 
+/* ---- B3f: IsClass on a live object, text pins ---- */
+
+static void *test_rs_isa_vtable[X4_SLOT_COMPONENT_IS_CLASS + 1];
+static unsigned char test_rs_isa_object[16];
+/* A stand-in IsClass: bit 8 always set, the low byte the answer (X4's bool is AL only). */
+static int test_rs_isa(void *component, int class_id) {
+    return component == test_rs_isa_object && class_id == 7 ? 0x101 : 0x100;
+}
+/* C's IsClass call as the plain-load modules write it (players/slots/pilot_helm.h phelm_is) inside their
+ * guard: 1 or 0 its answer, 2 no object or an unreadable or NULL vtable, 3 the guard took a fault. */
+static int test_rs_is_class_c(void *component, int class_id) {
+    void **vtable = NULL;
+    if (!component || !read_local(component, &vtable, 8) || !vtable) {
+        return 2;
+    }
+    __try {
+        return ((unsigned char (*)(void *, int))vtable[X4_SLOT_COMPONENT_IS_CLASS])(component, class_id) != 0;
+    } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
+                                                                 : EXCEPTION_CONTINUE_SEARCH) {
+        return 3;
+    }
+}
+
+static void test_rs_is_class_live(void) {
+    void *const vtable = test_rs_isa_vtable;
+    memcpy(test_rs_isa_object, &vtable, sizeof(vtable));
+    static const struct {
+        int entry, zero_vtable, class_id, want;
+    } cases[] = {{1, 0, 7, 1}, {1, 0, 8, 0}, {0, 0, 7, 3}, {1, 1, 7, 2}};
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        test_rs_isa_vtable[X4_SLOT_COMPONENT_IS_CLASS] = cases[i].entry ? (void *)test_rs_isa : NULL;
+        void *const v = cases[i].zero_vtable ? NULL : vtable;
+        memcpy(test_rs_isa_object, &v, sizeof(v));
+        const int c = test_rs_is_class_c(test_rs_isa_object, cases[i].class_id);
+        assert(c == cases[i].want &&
+               x4_test_is_class_live((uintptr_t)test_rs_isa_object, cases[i].class_id) == c);
+    }
+    /* no object, an unreadable one */
+    assert(test_rs_is_class_c(NULL, 7) == 2 && x4_test_is_class_live(0, 7) == 2);
+    assert(test_rs_is_class_c((void *)16, 7) == 2 && x4_test_is_class_live(16, 7) == 2);
+    /* x4/component.h's int form reads all of EAX: 0x100 is "of the class" there, not in the byte form */
+    memcpy(test_rs_isa_object, &vtable, sizeof(vtable));
+    test_rs_isa_vtable[X4_SLOT_COMPONENT_IS_CLASS] = (void *)test_rs_isa;
+    assert(x4_component_is_class(x4_component_from_pointer(test_rs_isa_object), 8).value == 0x100);
+}
+
+static unsigned char test_rs_text_image[0x2000], test_rs_text_other[0x2000];
+#define TEST_RS_TEXT_AT 0x1100u /* a 9.00 RVA of the stand-in (no build selected: X4P/X4B add it unmapped) */
+
+static void test_rs_text_is(void) {
+    static const char *const texts[] = {"npcstatemachine", "npcstate", "npcstatemachines", "npcstatemachinE",
+                                        ""};
+    memcpy(test_rs_text_image + TEST_RS_TEXT_AT, "npcstatemachine", 16);
+    memcpy(test_rs_text_other + TEST_RS_TEXT_AT, "npcstate\0", 9);
+    unsigned char *const saved = image;
+    unsigned n = 0;
+    for (int which = 0; which < 2; which++) {
+        image = which ? test_rs_text_other : test_rs_text_image;
+        for (unsigned i = 0; i < sizeof(texts) / sizeof(*texts); i++) {
+            for (uint32_t at = TEST_RS_TEXT_AT; at <= TEST_RS_TEXT_AT + 16u; at += 8u) {
+                const size_t size = strlen(texts[i]) + 1;
+                const int c_image = !memcmp(X4P(at), texts[i], size);
+                const int c_base = !memcmp(X4B(test_rs_text_image, at), texts[i], size);
+                assert(x4_test_text_is(0, at, texts[i]) == c_image);
+                assert(x4_test_text_is((uintptr_t)test_rs_text_image, at, texts[i]) == c_base);
+                n += 2;
+            }
+        }
+    }
+    image = saved;
+    /* the cases hold both answers */
+    assert(x4_test_text_is((uintptr_t)test_rs_text_image, TEST_RS_TEXT_AT, "npcstatemachine") == 1 &&
+           x4_test_text_is((uintptr_t)test_rs_text_image, TEST_RS_TEXT_AT, "npcstate") == 0);
+    printf("rust core B3f: is_class_live answers as C's plain IsClass call on 6 object shapes, a NULL entry "
+           "faulting into the caller's guard; text_is and text_is_in equal C's memcmp on %u cases PASS\n",
+           n);
+}
+
+/* A stand-in for an X4 entry the UI guard calls at a runtime address: every argument reaches it, so the
+ * answer shows each one (the two floats after the fourth argument travel on the stack). */
+static uint64_t test_rs_entry(uint64_t id, const char *first, const char *second, float x, float y,
+                              double z) {
+    return id * 1000003u + strlen(first) * 1009u + strlen(second) * 101u + (uint64_t)(x * 4.0f) +
+           ((uint64_t)(y * 8.0f) << 20) + ((uint64_t)(z * 16.0) << 40);
+}
+
+static void test_rs_call_at(void) {
+    const uintptr_t entry = (uintptr_t)test_rs_entry;
+    static const struct {
+        uint64_t id;
+        const char *first, *second;
+        float x, y;
+        double z;
+    } cases[] = {{1, "a", "", 0.25f, 0.5f, 1.0},
+                 {77, "npcstatemachine", "pilot", 3.5f, -0.0f, 2.25},
+                 {0xffffffffffull, "", "x", 1e3f, 7.75f, 1e3}};
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        const uint64_t c = test_rs_entry(cases[i].id, cases[i].first, cases[i].second, cases[i].x, cases[i].y,
+                                         cases[i].z);
+        assert(x4_test_call_at(entry, cases[i].id, cases[i].first, cases[i].second, cases[i].x, cases[i].y,
+                               cases[i].z) == c);
+    }
+    assert(x4_test_call_at(0, 1, "a", "b", 1.0f, 1.0f, 1.0) == UINT64_MAX);
+    printf("rust core B3g: Address::as_c_fn calls a runtime entry with C's arguments (integer, strings, f32, "
+           "f64 on the stack) on 3 cases; NULL answers None PASS\n");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     test_rs_guard();
@@ -850,6 +961,9 @@ int main(void) {
     test_rs_guards();
     test_rs_guard_forms();
     test_rs_occupied();
+    test_rs_is_class_live();
+    test_rs_text_is();
+    test_rs_call_at();
     test_rs_bench();
     return 0;
 }
