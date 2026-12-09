@@ -5,6 +5,7 @@
  * Limits: protocols 3 and 4; forged or replayed datagrams are dropped; an authentic bad one stops.
  * History: docs/native/history/wire_crypto.md */
 
+#ifndef X4MP_RUST_WIRE_CRYPTO_GATE /* the C module; Rust: src/native/rust/engine */
 /* Entry points (main thread, the gate's waits, unless named). Shared by the Windows and Linux gates.
  *   wcg_configure(credential, n)       gate.wire_crypto (core/gate_lua_wire.h, UI thread), before the start
  *   gate_wire_send, gate_wire_recv     every relay datagram: core/gate.c, lookahead.h, adaptive.h, peer.h,
@@ -24,10 +25,7 @@
  *   Stops: WCG_STOP_INVALID 106 (an authentic datagram with invalid content), WCG_STOP_HANDSHAKE 107
  *   (no handshake within the gate timeout); 6 and 8 as the gate's (window closed, socket error). */
 
-#include "core/net/wire_crypto.h"
-#define WCG_STOP_INVALID 106u
-#define WCG_STOP_HANDSHAKE 107u
-#define WCG_RING (GATE_LOOKAHEAD_MAX + 1u)
+#include "core/net/wire_crypto_gate/types.h"
 
 /* ---- Randomness ---- */
 
@@ -58,19 +56,7 @@ static int gate_crypto_random(void *out, size_t n) {
 
 /* ---- State ---- */
 
-static struct {
-    int armed, established, keyed;
-    unsigned stop;
-    uint8_t sid[WC_SID], relay_pk[WC_KEY], psk[WC_KEY], credential[32], group[WC_KEY],
-            roster[WC_SLOTS_MAX][WC_KEY], fingerprint[16];
-    wc_client hs;
-    wc_tx tx;
-    wc_rx rx;
-    uint64_t verified_tick[WCG_RING];
-    int verified_used[WCG_RING];
-    uint8_t verified_hash[WCG_RING][32];
-    uint64_t hellos, keyreqs, reports, permits, cached, records, dropped, sign_us, verify_us, establish_ms;
-} wcg;
+static wcg_state wcg;
 static uint8_t wcg_in[GATE_PERMIT_MAX + WC_OVERHEAD];
 static uint8_t wcg_out[GATE_STATE_MAX + WC_OVERHEAD];
 
@@ -456,3 +442,9 @@ static int wcg_status(char *out, size_t capacity) {
             (unsigned long long)wcg.tx.next, wcg.stop, key, roster);
     return n > 0 && (size_t)n < capacity ? n : 0;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "core/net/wire_crypto_gate/rust_check.h"
+#endif
+#else
+#include "core/net/wire_crypto_gate/rust.h"
+#endif

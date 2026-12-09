@@ -1,0 +1,147 @@
+//! One object's census row: what reads as absent, then topology, health, motion and the common tail of every
+//! domain (C: world_dead_zone, world_hash_record).
+use x4::data::{component, positional, zone};
+use x4::{Address, image};
+
+use super::buffers_write::{add, read};
+use super::c_api::{reader, shield_state_at, static_now, static_row, static_space};
+use super::classes_read::{flags as class_flags, image_start};
+use super::motion_read::{motion, reference};
+use super::state::{STATE, stage};
+use super::types::{
+    CLASS_DESTRUCTIBLE, CLASS_OBJECT, CLASS_POSITIONAL, CLASS_UNKNOWN, DOMAINS, Data, FLAG_CLASS_UNKNOWN,
+    FLAG_HEALTH, FLAG_MOTION, FLAG_MOTION_UNKNOWN, FLAG_PRESENT, FLAG_REFERENCE_UNKNOWN, Item,
+};
+
+/// A runtime-made temp zone (created key, bit 63) without a parent: X4 has detached it and deletes it later, so
+/// it counts as gone; a saved zone without a parent is the census fixtures' top level (C: world_dead_zone).
+pub fn dead_zone(kind: u32, parent_is_null: bool, saved: u64) -> bool {
+    kind == zone::global::VTABLE.rva && parent_is_null && (saved >> 63) != 0
+}
+
+/// Whether `vtable` lies inside the image.
+fn in_image(vtable: usize) -> bool {
+    vtable >= image_start() && vtable < image::address(x4::data::image::rva::END).value()
+}
+
+/// Fill `item`'s row and the four domains' inputs from `object` (NULL: absent); false fails the capture
+/// (C: world_hash_record).
+pub fn record(item: &mut Item, data: &mut [Data; DOMAINS], object: Address) -> bool {
+    let reader = reader();
+    stage(c"topology");
+    item.r#type = 0;
+    item.flags = 0;
+    item.ctl = 0;
+    item.parent = 0;
+    item.nav_raw_length = 0;
+    let mut object = object;
+    if !object.is_null()
+        && let Some(vt) = reader.read::<usize>(object)
+        && in_image(vt)
+        && let Some(up) = reader.read::<usize>(object.offset(component::PARENT.offset))
+        && dead_zone(image::rva900_of(Address::new(vt)) as u32, up == 0, item.saved)
+    {
+        STATE.census.dead_zones.set(STATE.census.dead_zones.get() + 1);
+        object = Address::NULL;
+    }
+    if !object.is_null() && !present(item, data, object) {
+        return false;
+    }
+    // Absence, class and reference coverage are part of every domain.
+    for domain in data.iter_mut() {
+        if !add(domain, &item.r#type.to_le_bytes())
+            || !add(domain, &item.flags.to_le_bytes())
+            || !add(domain, &item.parent.to_le_bytes())
+        {
+            return false;
+        }
+    }
+    true
+}
+
+/// A present object's topology, health and motion, its identity checked before and after.
+fn present(item: &mut Item, data: &mut [Data; DOMAINS], object: Address) -> bool {
+    let reader = reader();
+    let Some(vtable) = reader.read::<usize>(object) else {
+        return false;
+    };
+    if !in_image(vtable) {
+        return false;
+    }
+    if reader.read::<u64>(object.offset(component::RUNTIME_ID.offset)) != Some(item.runtime) {
+        return false;
+    }
+    let Some(parent) = reader.read::<usize>(object.offset(component::PARENT.offset)) else {
+        return false;
+    };
+    let Some(mode) = reader.read::<u32>(object.offset(component::CREATION_MODE)) else {
+        return false;
+    };
+    item.r#type = image::rva900_of(Address::new(vtable)) as u32;
+    item.flags = FLAG_PRESENT;
+    let classes = class_flags(vtable);
+    if classes & CLASS_UNKNOWN != 0 {
+        item.flags |= FLAG_CLASS_UNKNOWN;
+        STATE.census.class_unknown.set(STATE.census.class_unknown.get() + 1);
+    }
+    if parent != 0 {
+        let Some(parent_id) = reader.read::<u64>(Address::new(parent).offset(component::RUNTIME_ID.offset))
+        else {
+            return false;
+        };
+        let mut flags = item.flags;
+        item.parent = reference(parent_id, &mut flags);
+        item.flags = flags;
+    }
+    let [topology, health, motion_data, timing] = data;
+    if !add(topology, &mode.to_le_bytes())
+        || !read(topology, reader, object.offset(component::LIFECYCLE), 1)
+        || !read(timing, reader, object.offset(component::ATTENTION.offset), 4)
+    {
+        return false;
+    }
+    if classes & CLASS_DESTRUCTIBLE != 0 {
+        stage(c"health");
+        item.flags |= FLAG_HEALTH;
+        let mut shield = [0u8; 192];
+        if !read(health, reader, object.offset(component::proposed::HULL), 8)
+            || !shield_state_at(object, &mut shield)
+        {
+            return false;
+        }
+        let length = shield.iter().position(|&b| b == 0).unwrap_or(shield.len());
+        if !add(health, &shield[..length]) {
+            return false;
+        }
+    }
+    if classes & CLASS_POSITIONAL != 0 {
+        item.flags |= FLAG_MOTION;
+        let Some(controller) = reader.read::<usize>(object.offset(positional::MOVEMENT_CONTROLLER)) else {
+            return false;
+        };
+        let mut flags = item.flags;
+        let ok = motion(object, Address::new(controller), motion_data, timing, &mut flags, Some(&mut *item));
+        item.flags = flags;
+        if !ok {
+            return false;
+        }
+    }
+    stage(c"identity_recheck");
+    if reader.read::<u64>(object.offset(component::RUNTIME_ID.offset)) != Some(item.runtime) {
+        return false;
+    }
+    STATE.census.alive.set(STATE.census.alive.get() + 1);
+    if item.flags & FLAG_MOTION_UNKNOWN != 0 {
+        STATE.census.motion_unknown.set(STATE.census.motion_unknown.get() + 1);
+    }
+    // CLASS_OBJECT: class 73, the controllables.
+    if static_now()
+        && (item.flags & FLAG_MOTION_UNKNOWN != 0 || classes & CLASS_OBJECT != 0 || static_space(item.r#type))
+    {
+        static_row(item, object);
+    }
+    if item.flags & FLAG_REFERENCE_UNKNOWN != 0 {
+        STATE.census.parent_unknown.set(STATE.census.parent_unknown.get() + 1);
+    }
+    true
+}

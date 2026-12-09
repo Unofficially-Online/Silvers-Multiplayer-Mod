@@ -4,6 +4,7 @@
  * Turn on: native_gate_world_hash_stride = 1800, schema 'WORLD_IMPORTED_2', spread 900, record 8 (all on).
  * Module: session/world_hash.h. History: docs/native/history/world_hash.md */
 
+#ifndef X4MP_RUST_WORLD_HASH /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Watched objects ---- */
 
 static int lua_world_watch(lua_State *L) {
@@ -325,3 +326,9 @@ static int lua_world_page(lua_State *L) {
     p_lua_pushlstring(L, out, (size_t)n);
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "session/world_hash/rust_check.h"
+#endif
+#else
+#include "session/world_hash/rust_lua.h"
+#endif

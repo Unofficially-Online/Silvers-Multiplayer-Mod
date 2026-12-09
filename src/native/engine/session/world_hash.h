@@ -5,6 +5,7 @@
  * Limits: read-only; what it cannot read is counted and flagged (class, motion, reference), never hashed raw.
  * History: docs/native/history/world_hash.md */
 
+#ifndef X4MP_RUST_WORLD_HASH /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * The table holds one row per saved ID, sorted, then the created objects' rows (key bit 63).
  * A row's four domain hashes come from the object's fields; its key and hashes feed the four roots.
@@ -43,27 +44,39 @@
  *   native_gate_world_static            diagnostic: WORLD_STATIC rows at up to eight capture ticks
  * A failed capture is counted (failures) and stops further captures; it is no stop reason of its own. */
 
-/* Parts, in include order (each needs only the ones above it); folder session/world_hash/.
- *   session/world_nav.h   the navigation controller's fields (own module)
- *   items.h               the item table, its state, the navigation pins, the watches, the hash helpers
+/* Parts, in include order (each needs only the ones above it); folder session/world_hash/. The "kept" parts
+ * stay C when the module is switched to Rust (session/world_hash/c_kept.h includes them, in this order).
+ *   types.h               the types and constants tests and neighbours use; first session/world_nav.h (the
+ *                         navigation controller's fields, own module)
+ *   tables.h     (kept)   the item tables, the SHA-256 handles, the reader, the neighbours' calls
+ *   items.h               the census state, the navigation pins, the watches, the hash helpers
  *   reads.h               one object's class bitmap, references, vectors and motion
- *   static.h              WORLD_STATIC rows (diagnostic)
+ *   static.h     (kept)   WORLD_STATIC rows (diagnostic)
  *   row.h                 what reads as absent, and one object's row
- *   table.h               the table: saved rows, a joiner's gone rows, created rows
- *   capture.h             open, run, close; full and spread captures; the dead and camera anchor finds
- *   record.h              the census record files and their writer thread
- *   nav.h                 the nav-only hash between captures
+ *   table.h      (kept)   the table: saved rows, a joiner's gone rows, created rows
+ *   nav_index.h  (kept)   the navigation index buffers, the item lookup
+ *   capture.h             the finds, open, full and spread captures; the dead and camera anchor finds
+ *   roots.h      (kept)   a capture's rows into the four roots, the roots' end
+ *   record.h     (kept)   the census record files and their writer thread
+ *   nav.h        (kept)   the nav-only hash between captures
+ *   nav_rows.h            the nav-only hash's text and status
  *   rows.h                WORLD_HEALTH and WORLD_CONTROLLER rows (diagnostic) */
 
 #include <stdlib.h>
-#include "session/world_nav.h"
-
+#include "session/world_hash/types.h"
+#include "session/world_hash/tables.h"
 #include "session/world_hash/items.h"
 #include "session/world_hash/reads.h"
 #include "session/world_hash/static.h"
 #include "session/world_hash/row.h"
 #include "session/world_hash/table.h"
+#include "session/world_hash/nav_index.h"
 #include "session/world_hash/capture.h"
+#include "session/world_hash/roots.h"
 #include "session/world_hash/record.h"
 #include "session/world_hash/nav.h"
+#include "session/world_hash/nav_rows.h"
 #include "session/world_hash/rows.h"
+#else
+#include "session/world_hash/rust.h"
+#endif

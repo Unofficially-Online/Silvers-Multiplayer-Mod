@@ -6,4 +6,5 @@ pub mod join;
 
 // Modules (one line each, sorted).
 pub mod seta;
+pub mod world_hash;
 pub mod world_nav;

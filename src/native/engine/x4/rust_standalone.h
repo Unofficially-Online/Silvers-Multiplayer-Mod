@@ -3588,4 +3588,264 @@ void x4view_c_world_key_none(void);
 void x4view_c_world_key_none(void) {
     __builtin_trap();
 }
+void x4wcg_c_blob_proposal_c(void);
+void x4wcg_c_blob_proposal_c(void) {
+    __builtin_trap();
+}
+void x4wcg_c_blob_span_c(void);
+void x4wcg_c_blob_span_c(void) {
+    __builtin_trap();
+}
+void x4wcg_c_clients(void);
+void x4wcg_c_clients(void) {
+    __builtin_trap();
+}
+void x4wcg_c_closed_window_c(void);
+void x4wcg_c_closed_window_c(void) {
+    __builtin_trap();
+}
+void x4wcg_c_completed_tick(void);
+void x4wcg_c_completed_tick(void) {
+    __builtin_trap();
+}
+void x4wcg_c_elapsed_us_c(void);
+void x4wcg_c_elapsed_us_c(void) {
+    __builtin_trap();
+}
+void x4wcg_c_gate_started(void);
+void x4wcg_c_gate_started(void) {
+    __builtin_trap();
+}
+void x4wcg_c_own_slot(void);
+void x4wcg_c_own_slot(void) {
+    __builtin_trap();
+}
+void x4wcg_c_relay_socket(void);
+void x4wcg_c_relay_socket(void) {
+    __builtin_trap();
+}
+void x4wcg_c_session_timeout_ms(void);
+void x4wcg_c_session_timeout_ms(void) {
+    __builtin_trap();
+}
+void x4wcg_c_session_token(void);
+void x4wcg_c_session_token(void) {
+    __builtin_trap();
+}
+void x4wcg_c_window_k(void);
+void x4wcg_c_window_k(void) {
+    __builtin_trap();
+}
+void x4wcg_c_wire_version(void);
+void x4wcg_c_wire_version(void) {
+    __builtin_trap();
+}
+void x4whash_c_accept_ui_c(void);
+void x4whash_c_accept_ui_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_boot_ready_c(void);
+void x4whash_c_boot_ready_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_canonical_vtable_c(void);
+void x4whash_c_canonical_vtable_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_changed_at_c(void);
+void x4whash_c_changed_at_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_close_c(void);
+void x4whash_c_close_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_created_ready_c(void);
+void x4whash_c_created_ready_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_created_rows_c(void);
+void x4whash_c_created_rows_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_discard_c(void);
+void x4whash_c_discard_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_dock_state_c(void);
+void x4whash_c_dock_state_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_find_live_select_c(void);
+void x4whash_c_find_live_select_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_hash_init_c(void);
+void x4whash_c_hash_init_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_issued_c(void);
+void x4whash_c_issued_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_item_at_c(void);
+void x4whash_c_item_at_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_items_ready_c(void);
+void x4whash_c_items_ready_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_nav_build_open_c(void);
+void x4whash_c_nav_build_open_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_nav_capture_c(void);
+void x4whash_c_nav_capture_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_nav_encode_c(void);
+void x4whash_c_nav_encode_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_nav_gone_c(void);
+void x4whash_c_nav_gone_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_nav_hash_core_c(void);
+void x4whash_c_nav_hash_core_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_nav_hashes_c(void);
+void x4whash_c_nav_hashes_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_nav_index_count_c(void);
+void x4whash_c_nav_index_count_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_nav_last_us_c(void);
+void x4whash_c_nav_last_us_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_nav_layout_pins_c(void);
+void x4whash_c_nav_layout_pins_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_nav_max_us_c(void);
+void x4whash_c_nav_max_us_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_nav_moved_c(void);
+void x4whash_c_nav_moved_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_nav_stage_c(void);
+void x4whash_c_nav_stage_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_nav_stage_set_c(void);
+void x4whash_c_nav_stage_set_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_nav_time_note_c(void);
+void x4whash_c_nav_time_note_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_portable_c(void);
+void x4whash_c_portable_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_reader_c(void);
+void x4whash_c_reader_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_record_arm_c(void);
+void x4whash_c_record_arm_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_record_join_c(void);
+void x4whash_c_record_join_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_record_stage_c(void);
+void x4whash_c_record_stage_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_record_status_c(void);
+void x4whash_c_record_status_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_record_write_c(void);
+void x4whash_c_record_write_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_run_c(void);
+void x4whash_c_run_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_shield_at_c(void);
+void x4whash_c_shield_at_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_shield_canonical_c(void);
+void x4whash_c_shield_canonical_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_shield_now_c(void);
+void x4whash_c_shield_now_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_shield_time_set_c(void);
+void x4whash_c_shield_time_set_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_static_add_c(void);
+void x4whash_c_static_add_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_static_now_c(void);
+void x4whash_c_static_now_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_static_now_set_c(void);
+void x4whash_c_static_now_set_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_static_reset_c(void);
+void x4whash_c_static_reset_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_static_row_c(void);
+void x4whash_c_static_row_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_static_sink_set_c(void);
+void x4whash_c_static_sink_set_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_static_space_c(void);
+void x4whash_c_static_space_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_static_tick_at_c(void);
+void x4whash_c_static_tick_at_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_static_tick_count_c(void);
+void x4whash_c_static_tick_count_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_status_done_c(void);
+void x4whash_c_status_done_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_summary_c(void);
+void x4whash_c_summary_c(void) {
+    __builtin_trap();
+}
+void x4whash_c_ui_thread_c(void);
+void x4whash_c_ui_thread_c(void) {
+    __builtin_trap();
+}
 #endif

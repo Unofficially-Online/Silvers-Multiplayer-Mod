@@ -1,8 +1,5 @@
 /* World census part: what reads as absent, and one object's row. Included by session/world_hash.h only. */
 
-/* A temp zone without a parent counts as gone: X4 has detached it and deletes it later, and it is in no save,
- * so a hot joiner has none. Every client counts it as gone, Windows and Linux alike. */
-#define WORLD_DEAD_ZONE_TYPE 0x2b66080u
 static uint64_t world_hash_dead_zones;
 /* Only a zone made at runtime (a created key, bit 63): a saved zone without a parent is the census fixtures'
  * top level, not a dead one. */

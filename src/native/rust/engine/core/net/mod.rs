@@ -6,3 +6,4 @@ pub mod lookahead;
 pub mod sync_view;
 pub mod wire;
 pub mod wire_crypto;
+pub mod wire_crypto_gate;

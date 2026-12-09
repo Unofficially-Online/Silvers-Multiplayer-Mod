@@ -166,6 +166,5 @@ static int world_hash_init(void) {
     }
     return 1;
 }
-typedef void *(*world_hash_find_fn)(void *, uint64_t, unsigned);
 static int created_capture_rows(world_hash_find_fn, void *, world_hash_item *, unsigned *, unsigned);
 /* Saved rows first, then created rows; both runs are sorted by ID. */

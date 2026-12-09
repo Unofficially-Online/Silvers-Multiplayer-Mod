@@ -13,6 +13,7 @@ players/on_foot/foot_predict c
 determinism/navigation/path_determinism c
 session/world_nav c
 session/seta c
+session/world_hash c
 determinism/physics/hit_claims c
 determinism/scripts/interrupt_faults c
 determinism/scripts/radar/gravidar_digest c
@@ -47,3 +48,4 @@ players/on_foot/pilot_foot_people c
 players/factions/faction_present c
 determinism/attention/quiet_cells c
 determinism/attention/mining_near c
+core/net/wire_crypto_gate c

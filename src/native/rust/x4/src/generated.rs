@@ -234,6 +234,10 @@ crate::handle!(
     NotificationManager
 );
 crate::handle!(
+    /// X4's per-thread block (TEB +0x58, slot 0)
+    ThreadBlock
+);
+crate::handle!(
     /// a 0x28-byte loadout candidate (GenerateLoadout 0x505fb0)
     EquipmentCandidate
 );
@@ -3378,6 +3382,14 @@ pub mod component {
         use super::*;
         /// unverified: IsRealClass's stub 0x34e4e0: movsxd (3 bytes), then lea rdx,[rip+rel32] with its rel32 at +6, ending at +10: the class bitmap is at stub + 10 + rel32
         pub const IS_REAL_CLASS_STUB_LEA_END: u32 = 0xa;
+        /// unverified: bytes of the pure IsRealClass stub body the census pins (with its rel32 zeroed)
+        pub const IS_REAL_CLASS_STUB_SIZE: u32 = 0x24;
+        /// unverified: class 36: objects with hull and shields; the census hashes their health
+        pub const CLASS_DESTRUCTIBLE: u32 = 0x24;
+        /// unverified: class 77: objects with a movement controller (+0x200); the census hashes their motion
+        pub const CLASS_POSITIONAL: u32 = 0x4d;
+        /// unverified: the stored hull value the census and WORLD_HEALTH read (8 bytes)
+        pub const HULL: usize = 0x280;
         /// unverified: the view cache index is 0 or 1 (two banks)
         pub const VIEW_CACHE_BANKS: u32 = 0x1;
         /// unverified: Kill reason after a non-ricochet hit
@@ -6022,6 +6034,13 @@ pub mod navigation_controller {
                 SiteKind::Other,
                 0x00,
             );
+        }
+        pub mod global {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the pathing-state bank (0 or 1) the navigation controllers read; the census reads it before and after its rows (session/world_hash)
+            pub const BANK_READ: Global = Global { rva: 0x38f4ee4 };
+            /// unverified: the pathing-state bank (0 or 1) the update writes, always the other one (session/world_hash's bank phase check)
+            pub const BANK_WRITE: Global = Global { rva: 0x2f4b6f4 };
         }
         pub mod rva {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
@@ -10127,6 +10146,8 @@ pub mod movement_controller {
     /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
     pub mod proposed {
         use super::*;
+        /// unverified: four 16-byte rows the pose getter 0x10ba20 returns from its controller (+0x10..+0x4f)
+        pub const STORED_POSE: u32 = 0x10;
         /// unverified: pinned bytes of transform_controller_pose_at_10
         pub const TRANSFORM_CONTROLLER_POSE_AT_10_SIZE: u32 = 0x25;
         /// unverified: pinned bytes of transform_controller_pose_at_20
@@ -12716,6 +12737,19 @@ pub mod notification_manager {
             /// unverified: a notification by its ID (MDV_FIND); pinned, 0xa8 bytes
             pub const FIND: u32 = 0x151dc0;
         }
+    }
+}
+
+/// X4's per-thread block (TEB +0x58, slot 0)
+pub mod thread_block {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: this thread's game time copy; the canonical shields read it as their clock
+        pub const GAME_TIME: usize = 0x300;
     }
 }
 

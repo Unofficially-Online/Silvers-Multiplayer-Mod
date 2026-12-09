@@ -83,6 +83,7 @@ typedef struct { uintptr_t raw; } x4_s_character_base_class; /*  */
 typedef struct { uintptr_t raw; } x4_randomized_formation_shape; /*  */
 typedef struct { uintptr_t raw; } x4_msvc_string; /*  */
 typedef struct { uintptr_t raw; } x4_notification_manager; /*  */
+typedef struct { uintptr_t raw; } x4_thread_block; /* X4's per-thread block (TEB +0x58, slot 0) */
 /* a 0x28-byte loadout candidate (GenerateLoadout 0x505fb0) */
 typedef struct { uintptr_t raw; } x4_equipment_candidate;
 typedef struct { uintptr_t raw; } x4_std_list; /* MSVC std::list header */
@@ -1060,6 +1061,14 @@ static const x4_function x4_fn_component_has_camera_anchor = {0x3e50e0u, 0xceu, 
 #define X4_COMPONENT_IS_REAL_CLASS_STUB_LEA_END 0xau
 /* audited: name audit (blind slots S-26): the call [r10+0x15e8] of slot 701 (the attention change handler) inside SetAttention 0x3d5660 */
 #define X4_RVA_COMPONENT_SET_ATTENTION_CALL_ATTENTION_CHANGE_HANDLER 0x3d5740u
+/* unverified: bytes of the pure IsRealClass stub body the census pins (with its rel32 zeroed) */
+#define X4_COMPONENT_IS_REAL_CLASS_STUB_SIZE 0x24u
+/* unverified: class 36: objects with hull and shields; the census hashes their health */
+#define X4_COMPONENT_CLASS_DESTRUCTIBLE 0x24u
+/* unverified: class 77: objects with a movement controller (+0x200); the census hashes their motion */
+#define X4_COMPONENT_CLASS_POSITIONAL 0x4du
+/* unverified: the stored hull value the census and WORLD_HEALTH read (8 bytes) */
+#define X4_OFF_COMPONENT_HULL 0x280u
 /* unverified: SHA-256 of the 36-byte body every pure IsRealClass stub shares (its rel32 at +6 zeroed; it points at the bitmap) */
 #define X4_RVA_COMPONENT_IS_REAL_CLASS_STUB 0x11e0u
 static const x4_function x4_pin_component_is_real_class_stub = {0x11e0u, 0x24u, "00db8eccbc42775a4ec480b71df17f84d80a52c81bbcc70ae0df4abe858ebfda", "component.is_real_class_stub"};
@@ -2216,6 +2225,10 @@ static const x4_function x4_fn_blocking_action_set_timed_wake = {0x109a490u, 0x0
 #define X4_NAVIGATION_CONTROLLER_REFRESHED_BANK_NONE 0x2u
 /* unverified: bytes of one bank's transition entry: RefreshFromPathingState 0xea2a20 indexes [+0x50] by bank (shl 4 at 0xea2a9e, add at 0xea2aa2) */
 #define X4_NAVIGATION_CONTROLLER_TRANSITION_ENTRY_SIZE 0x10u
+/* unverified: the pathing-state bank (0 or 1) the navigation controllers read; the census reads it before and after its rows (session/world_hash) */
+#define X4_RVA_NAVIGATION_CONTROLLER_BANK_READ 0x38f4ee4u
+/* unverified: the pathing-state bank (0 or 1) the update writes, always the other one (session/world_hash's bank phase check) */
+#define X4_RVA_NAVIGATION_CONTROLLER_BANK_WRITE 0x2f4b6f4u
 /* unverified: the whole of RefreshFromPathingState 0xea2a20 over its .pdata chunks (0x219 bytes) */
 #define X4_RVA_NAVIGATION_CONTROLLER_REFRESH_FROM_PATHING_STATE_WHOLE 0xea2a20u
 static const x4_function x4_pin_navigation_controller_refresh_from_pathing_state_whole = {0xea2a20u, 0x219u, "d301bea94b279ddce92ced403bafdd17a90ed2eb83c5cc5944cf2ae600fc4a4f", "navigation_controller.refresh_from_pathing_state_whole"};
@@ -4354,6 +4367,8 @@ static const x4_function x4_fn_undock_movement_controller_get_transform = {0xd6f
 
 /* unverified: get_transform (slot 6): the transform at a given time; the dock (0xd6e810), undock (0xd6fdf0) and base (0x46ff70) controllers override it */
 #define X4_SLOT_MOVEMENT_CONTROLLER_GET_TRANSFORM 6u
+/* unverified: four 16-byte rows the pose getter 0x10ba20 returns from its controller (+0x10..+0x4f) */
+#define X4_MOVEMENT_CONTROLLER_STORED_POSE 0x10u
 /* unverified: SHA-256 pin of its first 0x25 bytes on 9.00 */
 #define X4_RVA_MOVEMENT_CONTROLLER_TRANSFORM_CONTROLLER_POSE_AT_10 0x10ba20u
 static const x4_function x4_pin_movement_controller_transform_controller_pose_at_10 = {0x10ba20u, 0x25u, "59916bde73b664f995fc0abd6ec35bd3a27996e03eed8b116f8575cde9c1df04", "movement_controller.transform_controller_pose_at_10"};
@@ -5447,6 +5462,12 @@ static const x4_function x4_fn_notification_manager_remove = {0x157860u, 0x0u, "
 static const x4_function x4_fn_notification_manager_raise_interaction = {0x157950u, 0x0u, "", "notification_manager.raise_interaction"};
 /* checked: the notification manager singleton pointer (MDV_NOTES) */
 #define X4_RVA_NOTIFICATION_MANAGER_INSTANCE 0x6cf1798u
+
+/* ---- thread_block ---- */
+
+/* X4's per-thread block (TEB +0x58, slot 0) */
+/* unverified: this thread's game time copy; the canonical shields read it as their clock */
+#define X4_OFF_THREAD_BLOCK_GAME_TIME 0x300u
 
 /* ---- equipment_candidate ---- */
 
@@ -17334,6 +17355,8 @@ static inline int x4_component_is_handle(x4_component handle) {
 #define x4_component_read_in_universe_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_COMPONENT_IN_UNIVERSE, (out), (size))
 #define x4_component_read_attention(handle, out) ((void)sizeof(x4_component_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_COMPONENT_ATTENTION), (out), sizeof *(out)))
 #define x4_component_read_attention_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_COMPONENT_ATTENTION, (out), (size))
+#define x4_component_read_hull(handle, out, size) ((void)sizeof(x4_component_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_COMPONENT_HULL), (out), (size)))
+#define x4_component_read_hull_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_COMPONENT_HULL, (out), (size))
 #define x4_component_read_is_real_class_stub_displacement(handle, out, size) ((void)sizeof(x4_component_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_COMPONENT_IS_REAL_CLASS_STUB_DISPLACEMENT), (out), (size)))
 #define x4_component_read_is_real_class_stub_displacement_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_COMPONENT_IS_REAL_CLASS_STUB_DISPLACEMENT, (out), (size))
 #define x4_component_read_sound_emitter(handle, out, size) ((void)sizeof(x4_component_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_COMPONENT_SOUND_EMITTER), (out), (size)))
@@ -20868,6 +20891,31 @@ static inline int x4_notification_manager_is_handle(x4_notification_manager hand
 static inline x4_i32 x4_notification_manager_displayed_id(x4_notification_manager notification_manager) {
     return x4_read_i32(notification_manager.raw + X4_OFF_NOTIFICATION_MANAGER_DISPLAYED_ID);
 }
+
+/* ---- thread_block: sites, tables and accessors ---- */
+
+static inline x4_thread_block x4_thread_block_none(void) {
+    x4_thread_block none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_thread_block x4_thread_block_from_raw(uintptr_t raw) {
+    x4_thread_block handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_thread_block x4_thread_block_from_pointer(const void *pointer) {
+    x4_thread_block handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_thread_block_pointer(x4_thread_block thread_block) {
+    return (void *)thread_block.raw;
+}
+static inline int x4_thread_block_is_handle(x4_thread_block handle) {
+    return handle.raw != 0;
+}
+#define x4_thread_block_read_game_time(handle, out, size) ((void)sizeof(x4_thread_block_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_THREAD_BLOCK_GAME_TIME), (out), (size)))
+#define x4_thread_block_read_game_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_THREAD_BLOCK_GAME_TIME, (out), (size))
 
 /* ---- equipment_candidate: sites, tables and accessors ---- */
 

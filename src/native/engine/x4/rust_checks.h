@@ -259,6 +259,23 @@ int64_t x4seta_const_SETA_CAUSE_JOINED(void);
 int64_t x4seta_const_SETA_CAUSE_LEFT(void);
 int64_t x4seta_const_SETA_CAUSE_STALL(void);
 int64_t x4seta_const_SETA_CAUSE_START(void);
+int64_t x4whash_const_WORLD_HASH_CREATED_MAX(void);
+int64_t x4whash_const_WORLD_HASH_DOMAINS(void);
+int64_t x4whash_const_WORLD_HASH_PAGE(void);
+int64_t x4whash_const_WORLD_TIMING_BYTES(void);
+int64_t x4whash_const_WORLD_HASH_WATCH_MAX(void);
+int64_t x4whash_const_WORLD_RECORD_KEEP_MAX(void);
+int64_t x4whash_const_WORLD_VIEW_DEPTH(void);
+int64_t x4whash_const_WORLD_DEAD_ZONE_TYPE(void);
+int64_t x4whash_const_WORLD_UNIVERSE(void);
+int64_t x4whash_const_WORLD_CAMERA_ANCHOR(void);
+int64_t x4whash_const_DOCK_CONTROLLER_VTABLE(void);
+int64_t x4whash_const_MAX_PATH(void);
+uint64_t x4whash_layout_world_hash_item(uint32_t index);
+uint64_t x4whash_layout_world_hash_data(uint32_t index);
+uint64_t x4whash_layout_world_hash_watch(uint32_t index);
+uint64_t x4whash_layout_world_class_cache(uint32_t index);
+uint64_t x4whash_layout_world_bank_phase(uint32_t index);
 int64_t x4hitc_const_INPUT_MUX_TAG(void);
 int64_t x4hitc_const_INPUT_MUX_VERSION(void);
 int64_t x4hitc_const_INPUT_MUX_MAX(void);
@@ -769,6 +786,10 @@ uint64_t x4qc_layout_qc_cache_t(uint32_t index);
 uint64_t x4qc_layout_qc_level_t(uint32_t index);
 uint64_t x4qc_layout_qc_state_t(uint32_t index);
 int64_t x4mnear_const_RC_MINING_NEAR_SQ(void);
+int64_t x4wcg_const_WCG_STOP_INVALID(void);
+int64_t x4wcg_const_WCG_STOP_HANDSHAKE(void);
+int64_t x4wcg_const_WCG_RING(void);
+uint64_t x4wcg_layout_wcg_state(uint32_t index);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
     if (x4view_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
@@ -3503,6 +3524,196 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4seta_const_SETA_CAUSE_START() != X4_RUST_CONST_BITS(SETA_CAUSE_START)) {
         printf("rust shells: session/seta: SETA_CAUSE_START differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_const_WORLD_HASH_CREATED_MAX() != X4_RUST_CONST_BITS(WORLD_HASH_CREATED_MAX)) {
+        printf("rust shells: session/world_hash: WORLD_HASH_CREATED_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_const_WORLD_HASH_DOMAINS() != X4_RUST_CONST_BITS(WORLD_HASH_DOMAINS)) {
+        printf("rust shells: session/world_hash: WORLD_HASH_DOMAINS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_const_WORLD_HASH_PAGE() != X4_RUST_CONST_BITS(WORLD_HASH_PAGE)) {
+        printf("rust shells: session/world_hash: WORLD_HASH_PAGE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_const_WORLD_TIMING_BYTES() != X4_RUST_CONST_BITS(WORLD_TIMING_BYTES)) {
+        printf("rust shells: session/world_hash: WORLD_TIMING_BYTES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_const_WORLD_HASH_WATCH_MAX() != X4_RUST_CONST_BITS(WORLD_HASH_WATCH_MAX)) {
+        printf("rust shells: session/world_hash: WORLD_HASH_WATCH_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_const_WORLD_RECORD_KEEP_MAX() != X4_RUST_CONST_BITS(WORLD_RECORD_KEEP_MAX)) {
+        printf("rust shells: session/world_hash: WORLD_RECORD_KEEP_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_const_WORLD_VIEW_DEPTH() != X4_RUST_CONST_BITS(WORLD_VIEW_DEPTH)) {
+        printf("rust shells: session/world_hash: WORLD_VIEW_DEPTH differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_const_WORLD_DEAD_ZONE_TYPE() != X4_RUST_CONST_BITS(WORLD_DEAD_ZONE_TYPE)) {
+        printf("rust shells: session/world_hash: WORLD_DEAD_ZONE_TYPE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_const_WORLD_UNIVERSE() != X4_RUST_CONST_BITS(WORLD_UNIVERSE)) {
+        printf("rust shells: session/world_hash: WORLD_UNIVERSE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_const_WORLD_CAMERA_ANCHOR() != X4_RUST_CONST_BITS(WORLD_CAMERA_ANCHOR)) {
+        printf("rust shells: session/world_hash: WORLD_CAMERA_ANCHOR differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_const_DOCK_CONTROLLER_VTABLE() != X4_RUST_CONST_BITS(DOCK_CONTROLLER_VTABLE)) {
+        printf("rust shells: session/world_hash: DOCK_CONTROLLER_VTABLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_const_MAX_PATH() != X4_RUST_CONST_BITS(MAX_PATH)) {
+        printf("rust shells: session/world_hash: MAX_PATH differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_hash_item(0u) != (uint64_t)(sizeof(world_hash_item))) {
+        printf("rust shells: session/world_hash: world_hash_item: sizeof(world_hash_item) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_hash_item(1u) != (uint64_t)(offsetof(world_hash_item, runtime))) {
+        printf("rust shells: session/world_hash: world_hash_item: offsetof(world_hash_item, runtime) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_hash_item(2u) != (uint64_t)(offsetof(world_hash_item, saved))) {
+        printf("rust shells: session/world_hash: world_hash_item: offsetof(world_hash_item, saved) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_hash_item(3u) != (uint64_t)(offsetof(world_hash_item, parent))) {
+        printf("rust shells: session/world_hash: world_hash_item: offsetof(world_hash_item, parent) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_hash_item(4u) != (uint64_t)(offsetof(world_hash_item, type))) {
+        printf("rust shells: session/world_hash: world_hash_item: offsetof(world_hash_item, type) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_hash_item(5u) != (uint64_t)(offsetof(world_hash_item, flags))) {
+        printf("rust shells: session/world_hash: world_hash_item: offsetof(world_hash_item, flags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_hash_item(6u) != (uint64_t)(offsetof(world_hash_item, ctl))) {
+        printf("rust shells: session/world_hash: world_hash_item: offsetof(world_hash_item, ctl) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_hash_item(7u) != (uint64_t)(offsetof(world_hash_item, hash))) {
+        printf("rust shells: session/world_hash: world_hash_item: offsetof(world_hash_item, hash) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_hash_item(8u) != (uint64_t)(offsetof(world_hash_item, timing))) {
+        printf("rust shells: session/world_hash: world_hash_item: offsetof(world_hash_item, timing) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_hash_item(9u) != (uint64_t)(offsetof(world_hash_item, timing_length))) {
+        printf("rust shells: session/world_hash: world_hash_item: offsetof(world_hash_item, timing_length) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_hash_item(10u) != (uint64_t)(offsetof(world_hash_item, nav_raw))) {
+        printf("rust shells: session/world_hash: world_hash_item: offsetof(world_hash_item, nav_raw) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_hash_item(11u) != (uint64_t)(offsetof(world_hash_item, nav_raw_length))) {
+        printf("rust shells: session/world_hash: world_hash_item: offsetof(world_hash_item, nav_raw_length) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_hash_data(0u) != (uint64_t)(sizeof(world_hash_data))) {
+        printf("rust shells: session/world_hash: world_hash_data: sizeof(world_hash_data) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_hash_data(1u) != (uint64_t)(offsetof(world_hash_data, data))) {
+        printf("rust shells: session/world_hash: world_hash_data: offsetof(world_hash_data, data) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_hash_data(2u) != (uint64_t)(offsetof(world_hash_data, length))) {
+        printf("rust shells: session/world_hash: world_hash_data: offsetof(world_hash_data, length) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_hash_watch(0u) != (uint64_t)(sizeof(world_hash_watch))) {
+        printf("rust shells: session/world_hash: world_hash_watch: sizeof(world_hash_watch) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_hash_watch(1u) != (uint64_t)(offsetof(world_hash_watch, saved))) {
+        printf("rust shells: session/world_hash: world_hash_watch: offsetof(world_hash_watch, saved) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_hash_watch(2u) != (uint64_t)(offsetof(world_hash_watch, runtime))) {
+        printf("rust shells: session/world_hash: world_hash_watch: offsetof(world_hash_watch, runtime) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_hash_watch(3u) != (uint64_t)(offsetof(world_hash_watch, object))) {
+        printf("rust shells: session/world_hash: world_hash_watch: offsetof(world_hash_watch, object) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_hash_watch(4u) != (uint64_t)(offsetof(world_hash_watch, data))) {
+        printf("rust shells: session/world_hash: world_hash_watch: offsetof(world_hash_watch, data) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_class_cache(0u) != (uint64_t)(sizeof(world_class_cache))) {
+        printf("rust shells: session/world_hash: world_class_cache: sizeof(world_class_cache) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_class_cache(1u) != (uint64_t)(offsetof(world_class_cache, vtable))) {
+        printf("rust shells: session/world_hash: world_class_cache: offsetof(world_class_cache, vtable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_class_cache(2u) != (uint64_t)(offsetof(world_class_cache, flags))) {
+        printf("rust shells: session/world_hash: world_class_cache: offsetof(world_class_cache, flags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_bank_phase(0u) != (uint64_t)(sizeof(world_bank_phase))) {
+        printf("rust shells: session/world_hash: world_bank_phase: sizeof(world_bank_phase) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_bank_phase(1u) != (uint64_t)(offsetof(world_bank_phase, read))) {
+        printf("rust shells: session/world_hash: world_bank_phase: offsetof(world_bank_phase, read) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_bank_phase(2u) != (uint64_t)(offsetof(world_bank_phase, write))) {
+        printf("rust shells: session/world_hash: world_bank_phase: offsetof(world_bank_phase, write) differs\n");
         abort();
     }
     ++checked;
@@ -8043,6 +8254,161 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4mnear_const_RC_MINING_NEAR_SQ() != X4_RUST_CONST_BITS(RC_MINING_NEAR_SQ)) {
         printf("rust shells: determinism/attention/mining_near: RC_MINING_NEAR_SQ differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wcg_const_WCG_STOP_INVALID() != X4_RUST_CONST_BITS(WCG_STOP_INVALID)) {
+        printf("rust shells: core/net/wire_crypto_gate: WCG_STOP_INVALID differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wcg_const_WCG_STOP_HANDSHAKE() != X4_RUST_CONST_BITS(WCG_STOP_HANDSHAKE)) {
+        printf("rust shells: core/net/wire_crypto_gate: WCG_STOP_HANDSHAKE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wcg_const_WCG_RING() != X4_RUST_CONST_BITS(WCG_RING)) {
+        printf("rust shells: core/net/wire_crypto_gate: WCG_RING differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wcg_layout_wcg_state(0u) != (uint64_t)(sizeof(wcg_state))) {
+        printf("rust shells: core/net/wire_crypto_gate: wcg_state: sizeof(wcg_state) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wcg_layout_wcg_state(1u) != (uint64_t)(offsetof(wcg_state, armed))) {
+        printf("rust shells: core/net/wire_crypto_gate: wcg_state: offsetof(wcg_state, armed) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wcg_layout_wcg_state(2u) != (uint64_t)(offsetof(wcg_state, established))) {
+        printf("rust shells: core/net/wire_crypto_gate: wcg_state: offsetof(wcg_state, established) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wcg_layout_wcg_state(3u) != (uint64_t)(offsetof(wcg_state, keyed))) {
+        printf("rust shells: core/net/wire_crypto_gate: wcg_state: offsetof(wcg_state, keyed) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wcg_layout_wcg_state(4u) != (uint64_t)(offsetof(wcg_state, stop))) {
+        printf("rust shells: core/net/wire_crypto_gate: wcg_state: offsetof(wcg_state, stop) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wcg_layout_wcg_state(5u) != (uint64_t)(offsetof(wcg_state, sid))) {
+        printf("rust shells: core/net/wire_crypto_gate: wcg_state: offsetof(wcg_state, sid) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wcg_layout_wcg_state(6u) != (uint64_t)(offsetof(wcg_state, relay_pk))) {
+        printf("rust shells: core/net/wire_crypto_gate: wcg_state: offsetof(wcg_state, relay_pk) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wcg_layout_wcg_state(7u) != (uint64_t)(offsetof(wcg_state, psk))) {
+        printf("rust shells: core/net/wire_crypto_gate: wcg_state: offsetof(wcg_state, psk) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wcg_layout_wcg_state(8u) != (uint64_t)(offsetof(wcg_state, credential))) {
+        printf("rust shells: core/net/wire_crypto_gate: wcg_state: offsetof(wcg_state, credential) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wcg_layout_wcg_state(9u) != (uint64_t)(offsetof(wcg_state, group))) {
+        printf("rust shells: core/net/wire_crypto_gate: wcg_state: offsetof(wcg_state, group) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wcg_layout_wcg_state(10u) != (uint64_t)(offsetof(wcg_state, roster))) {
+        printf("rust shells: core/net/wire_crypto_gate: wcg_state: offsetof(wcg_state, roster) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wcg_layout_wcg_state(11u) != (uint64_t)(offsetof(wcg_state, fingerprint))) {
+        printf("rust shells: core/net/wire_crypto_gate: wcg_state: offsetof(wcg_state, fingerprint) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wcg_layout_wcg_state(12u) != (uint64_t)(offsetof(wcg_state, hs))) {
+        printf("rust shells: core/net/wire_crypto_gate: wcg_state: offsetof(wcg_state, hs) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wcg_layout_wcg_state(13u) != (uint64_t)(offsetof(wcg_state, tx))) {
+        printf("rust shells: core/net/wire_crypto_gate: wcg_state: offsetof(wcg_state, tx) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wcg_layout_wcg_state(14u) != (uint64_t)(offsetof(wcg_state, rx))) {
+        printf("rust shells: core/net/wire_crypto_gate: wcg_state: offsetof(wcg_state, rx) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wcg_layout_wcg_state(15u) != (uint64_t)(offsetof(wcg_state, verified_tick))) {
+        printf("rust shells: core/net/wire_crypto_gate: wcg_state: offsetof(wcg_state, verified_tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wcg_layout_wcg_state(16u) != (uint64_t)(offsetof(wcg_state, verified_used))) {
+        printf("rust shells: core/net/wire_crypto_gate: wcg_state: offsetof(wcg_state, verified_used) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wcg_layout_wcg_state(17u) != (uint64_t)(offsetof(wcg_state, verified_hash))) {
+        printf("rust shells: core/net/wire_crypto_gate: wcg_state: offsetof(wcg_state, verified_hash) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wcg_layout_wcg_state(18u) != (uint64_t)(offsetof(wcg_state, hellos))) {
+        printf("rust shells: core/net/wire_crypto_gate: wcg_state: offsetof(wcg_state, hellos) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wcg_layout_wcg_state(19u) != (uint64_t)(offsetof(wcg_state, keyreqs))) {
+        printf("rust shells: core/net/wire_crypto_gate: wcg_state: offsetof(wcg_state, keyreqs) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wcg_layout_wcg_state(20u) != (uint64_t)(offsetof(wcg_state, reports))) {
+        printf("rust shells: core/net/wire_crypto_gate: wcg_state: offsetof(wcg_state, reports) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wcg_layout_wcg_state(21u) != (uint64_t)(offsetof(wcg_state, permits))) {
+        printf("rust shells: core/net/wire_crypto_gate: wcg_state: offsetof(wcg_state, permits) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wcg_layout_wcg_state(22u) != (uint64_t)(offsetof(wcg_state, cached))) {
+        printf("rust shells: core/net/wire_crypto_gate: wcg_state: offsetof(wcg_state, cached) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wcg_layout_wcg_state(23u) != (uint64_t)(offsetof(wcg_state, records))) {
+        printf("rust shells: core/net/wire_crypto_gate: wcg_state: offsetof(wcg_state, records) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wcg_layout_wcg_state(24u) != (uint64_t)(offsetof(wcg_state, dropped))) {
+        printf("rust shells: core/net/wire_crypto_gate: wcg_state: offsetof(wcg_state, dropped) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wcg_layout_wcg_state(25u) != (uint64_t)(offsetof(wcg_state, sign_us))) {
+        printf("rust shells: core/net/wire_crypto_gate: wcg_state: offsetof(wcg_state, sign_us) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wcg_layout_wcg_state(26u) != (uint64_t)(offsetof(wcg_state, verify_us))) {
+        printf("rust shells: core/net/wire_crypto_gate: wcg_state: offsetof(wcg_state, verify_us) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wcg_layout_wcg_state(27u) != (uint64_t)(offsetof(wcg_state, establish_ms))) {
+        printf("rust shells: core/net/wire_crypto_gate: wcg_state: offsetof(wcg_state, establish_ms) differs\n");
         abort();
     }
     ++checked;

@@ -1,0 +1,99 @@
+//! A vtable's class bitmap, read from its pure IsRealClass stub without calling it (C: world_class_words,
+//! world_class_has, world_class_flags).
+use x4::data::{component, image as image_facts};
+use x4::{Address, image, mem};
+
+use super::c_api::reader;
+use super::state::STATE;
+use super::types::{
+    CLASS_CACHE, CLASS_DESTRUCTIBLE, CLASS_OBJECT, CLASS_POSITIONAL, CLASS_UNKNOWN, ClassCache,
+};
+
+/// Bytes of the stub body the pin covers.
+const STUB_BYTES: usize = component::proposed::IS_REAL_CLASS_STUB_SIZE as usize;
+/// The normalized stub body every verified pure IsRealClass stub shares (its rel32 zeroed).
+const STUB_SHA: &core::ffi::CStr = c"95552e650460a140f624748f17306613061330a17be9794f9e1e1d21abfb2fa0";
+
+/// One past the image's last byte, as an address value.
+fn image_end() -> usize {
+    image::address(image_facts::rva::END).value()
+}
+
+/// The image's first byte, as an address value (C: `image`).
+pub fn image_start() -> usize {
+    image::address(0).value()
+}
+
+/// Read the class bitmap (eight words, two bits per class ID) of `vtable`; false unless its IsRealClass entry
+/// is a verified pure stub and every read succeeds.
+pub fn words(vtable: usize, words: &mut [u32; 8]) -> bool {
+    let reader = reader();
+    let slot = component::slot::IS_REAL_CLASS.offset();
+    if !(vtable >= image_start() && vtable <= image_end().wrapping_sub(slot + 8)) {
+        return false;
+    }
+    let Some(function) = reader.read::<usize>(Address::new(vtable + slot)) else {
+        return false;
+    };
+    let mut code = [0u8; STUB_BYTES];
+    if !(function >= image_start()
+        && function <= image_end().wrapping_sub(STUB_BYTES)
+        && reader.read_into(Address::new(function), &mut code))
+    {
+        return false;
+    }
+    let at = component::proposed::IS_REAL_CLASS_STUB_DISPLACEMENT;
+    let relative = i32::from_le_bytes([code[at], code[at + 1], code[at + 2], code[at + 3]]);
+    code[at..at + 4].fill(0);
+    let bitmap = function
+        .wrapping_add(component::proposed::IS_REAL_CLASS_STUB_LEA_END as usize)
+        .wrapping_add(relative as isize as usize);
+    if mem::hash_ok(&code, STUB_SHA) && bitmap >= image_start() && bitmap <= image_end().wrapping_sub(32) {
+        let mut bytes = [0u8; 32];
+        if !reader.read_into(Address::new(bitmap), &mut bytes) {
+            return false;
+        }
+        for (i, word) in words.iter_mut().enumerate() {
+            *word = u32::from_le_bytes([bytes[4 * i], bytes[4 * i + 1], bytes[4 * i + 2], bytes[4 * i + 3]]);
+        }
+        return true;
+    }
+    false
+}
+
+/// Whether the bitmap marks class `klass` (C: world_class_has).
+pub fn has(words: &[u32; 8], klass: u32) -> bool {
+    klass < 128 && ((words[(klass / 16) as usize] >> (2 * (klass % 16))) & 3) != 0
+}
+
+/// The census's class flags of `vtable` (destructible, positional, object; CLASS_UNKNOWN when the bitmap does
+/// not read), cached per vtable.
+pub fn flags(vtable: usize) -> u32 {
+    let count = STATE.classes.count.get() as usize;
+    for i in 0..count {
+        let cached = STATE.classes.cache.at(i);
+        if cached.vtable == vtable {
+            return cached.flags;
+        }
+    }
+    let mut flags = CLASS_UNKNOWN;
+    let mut bitmap = [0u32; 8];
+    if words(vtable, &mut bitmap) {
+        let classes = [
+            (component::proposed::CLASS_DESTRUCTIBLE, CLASS_DESTRUCTIBLE),
+            (component::proposed::CLASS_POSITIONAL, CLASS_POSITIONAL),
+            (component::proposed::CLASS_OBJECT, CLASS_OBJECT),
+        ];
+        flags = 0;
+        for (klass, flag) in classes {
+            if has(&bitmap, klass) {
+                flags |= flag;
+            }
+        }
+    }
+    if count < CLASS_CACHE {
+        STATE.classes.cache.set_at(count, ClassCache { vtable, flags });
+        STATE.classes.count.set(count as u32 + 1);
+    }
+    flags
+}

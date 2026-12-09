@@ -8,3 +8,19 @@ field displayed_id  0x50  type=i32  status=proposed  -- the ID of the notificati
 class player
 const seta_blocked_hit  0x7  status=proposed  -- CheckCanActivateSeta's reason 7: the player's flag +0x8a550, or hit within the last real second (+0x8a558, scaled by the speed)
 const seta_blocked_under_fire  0xa  status=proposed  -- CheckCanActivateSeta's reason 10: the occupied ship's hostile check (under fire)
+
+class navigation_controller
+global bank_read  0x38f4ee4  status=proposed  -- the pathing-state bank (0 or 1) the navigation controllers read; the census reads it before and after its rows (session/world_hash)
+global bank_write  0x2f4b6f4  status=proposed  -- the pathing-state bank (0 or 1) the update writes, always the other one (session/world_hash's bank phase check)
+
+class component
+const is_real_class_stub_size  0x24  status=proposed  -- bytes of the pure IsRealClass stub body the census pins (with its rel32 zeroed)
+const class_destructible  0x24  status=proposed  -- class 36: objects with hull and shields; the census hashes their health
+const class_positional  0x4d  status=proposed  -- class 77: objects with a movement controller (+0x200); the census hashes their motion
+field hull  0x280  status=proposed  -- the stored hull value the census and WORLD_HEALTH read (8 bytes)
+
+class movement_controller
+const stored_pose  0x10  status=proposed  -- four 16-byte rows the pose getter 0x10ba20 returns from its controller (+0x10..+0x4f)
+
+class thread_block -- X4's per-thread block (TEB +0x58, slot 0)
+field game_time  0x300  status=proposed  -- this thread's game time copy; the canonical shields read it as their clock

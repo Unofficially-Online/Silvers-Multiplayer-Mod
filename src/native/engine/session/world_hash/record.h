@@ -6,10 +6,6 @@
  * N: a WORLD_RECORD_1 header, then one fixed-width row per object (saved key, type, flags, parent, the first
  * 8 bytes of each domain hash). tools/dev/census_record_diff.py names the objects two clients disagree on.
  * Read-only, on a writer thread; a failure is counted and logged, never a stop. */
-#define WORLD_RECORD_KEEP_MAX 16u
-#define WORLD_RECORD_ROW 120u /* 16+1+8+1+8+1+16+4*(1+16)+1 */
-/* a capture with more changed objects (tick 1: all of them) keeps the first rows */
-#define WORLD_RECORD_ROWS_MAX 131072u
 static WCHAR world_record_prefix[MAX_PATH];
 static unsigned world_record_keep, world_record_prefix_length;
 static uint64_t world_record_writes, world_record_failures, world_record_last_rows, world_record_last_bytes,
