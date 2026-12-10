@@ -2348,6 +2348,30 @@ void x4jbd_c_runtime_of_c(void);
 void x4jbd_c_runtime_of_c(void) {
     __builtin_trap();
 }
+void x4jids_c_counts_raw(void);
+void x4jids_c_counts_raw(void) {
+    __builtin_trap();
+}
+void x4jids_c_load_list_allocs_raw(void);
+void x4jids_c_load_list_allocs_raw(void) {
+    __builtin_trap();
+}
+void x4jids_c_load_list_free_raw(void);
+void x4jids_c_load_list_free_raw(void) {
+    __builtin_trap();
+}
+void x4jids_c_slot_generation_raw(void);
+void x4jids_c_slot_generation_raw(void) {
+    __builtin_trap();
+}
+void x4jids_c_slot_used_raw(void);
+void x4jids_c_slot_used_raw(void) {
+    __builtin_trap();
+}
+void x4jids_c_slot_word_raw(void);
+void x4jids_c_slot_word_raw(void) {
+    __builtin_trap();
+}
 void x4jpc_c_accept_ui(void);
 void x4jpc_c_accept_ui(void) {
     __builtin_trap();
@@ -8614,6 +8638,54 @@ void x4td_c_saved_id_c(void) {
 }
 void x4td_c_seed_c(void);
 void x4td_c_seed_c(void) {
+    __builtin_trap();
+}
+void x4tsw_c_accept_ui(void);
+void x4tsw_c_accept_ui(void) {
+    __builtin_trap();
+}
+void x4tsw_c_animl_local_context(void);
+void x4tsw_c_animl_local_context(void) {
+    __builtin_trap();
+}
+void x4tsw_c_arm(void);
+void x4tsw_c_arm(void) {
+    __builtin_trap();
+}
+void x4tsw_c_intact(void);
+void x4tsw_c_intact(void) {
+    __builtin_trap();
+}
+void x4tsw_c_main_thread(void);
+void x4tsw_c_main_thread(void) {
+    __builtin_trap();
+}
+void x4tsw_c_now_c(void);
+void x4tsw_c_now_c(void) {
+    __builtin_trap();
+}
+void x4tsw_c_ring_at(void);
+void x4tsw_c_ring_at(void) {
+    __builtin_trap();
+}
+void x4tsw_c_row_write(void);
+void x4tsw_c_row_write(void) {
+    __builtin_trap();
+}
+void x4tsw_c_stats_issued(void);
+void x4tsw_c_stats_issued(void) {
+    __builtin_trap();
+}
+void x4tsw_c_trampoline(void);
+void x4tsw_c_trampoline(void) {
+    __builtin_trap();
+}
+void x4tsw_c_ui_thread(void);
+void x4tsw_c_ui_thread(void) {
+    __builtin_trap();
+}
+void x4tsw_c_view_ui_scope(void);
+void x4tsw_c_view_ui_scope(void) {
     __builtin_trap();
 }
 void x4udscr_c_accept_ui(void);

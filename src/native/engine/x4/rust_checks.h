@@ -2026,6 +2026,25 @@ int64_t x4pfoot_const_PFOOT_UNDOCK_CONTEXT(void);
 int64_t x4pfoot_const_PFOOT_UNDOCK_SET(void);
 int64_t x4pfoot_const_PFOOT_UNDOCK_SET_SIZE(void);
 int64_t x4pfoot_const_PFOOT_FPC_VTABLE(void);
+int64_t x4tsw_const_TSW_OFF(void);
+int64_t x4tsw_const_TSW_ON(void);
+int64_t x4tsw_const_TSW_OBSERVE(void);
+int64_t x4tsw_const_TSW_BY_RENDER(void);
+int64_t x4tsw_const_TSW_BY_CAMERA(void);
+int64_t x4tsw_const_TSW_BY_UI(void);
+int64_t x4tsw_const_TSW_BY_PRESENT(void);
+int64_t x4tsw_const_TSW_BY_VIEW(void);
+int64_t x4tsw_const_TSW_BY_CACHE(void);
+int64_t x4tsw_const_TSW_BY_MAIN(void);
+int64_t x4tsw_const_TSW_BY_N(void);
+int64_t x4tsw_const_TSW_ROWS(void);
+int64_t x4tsw_const_VIEW_UI_NONE(void);
+int64_t x4tsw_const_VIEW_UI_PRESENT(void);
+int64_t x4tsw_const_VIEW_UI_VIEW(void);
+int64_t x4tsw_const_VIEW_UI_RENDER(void);
+int64_t x4tsw_const_VIEW_UI_SLOT6(void);
+int64_t x4tsw_const_VIEW_UI_CAMERA(void);
+uint64_t x4tsw_layout_tsw_row_t(uint32_t index);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
     if (x4view_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
@@ -19035,6 +19054,131 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4pfoot_const_PFOOT_FPC_VTABLE() != X4_RUST_CONST_BITS(PFOOT_FPC_VTABLE)) {
         printf("rust shells: players/on_foot/pilot_foot: PFOOT_FPC_VTABLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tsw_const_TSW_OFF() != X4_RUST_CONST_BITS(TSW_OFF)) {
+        printf("rust shells: determinism/scripts/timed_sweep: TSW_OFF differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tsw_const_TSW_ON() != X4_RUST_CONST_BITS(TSW_ON)) {
+        printf("rust shells: determinism/scripts/timed_sweep: TSW_ON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tsw_const_TSW_OBSERVE() != X4_RUST_CONST_BITS(TSW_OBSERVE)) {
+        printf("rust shells: determinism/scripts/timed_sweep: TSW_OBSERVE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tsw_const_TSW_BY_RENDER() != X4_RUST_CONST_BITS(TSW_BY_RENDER)) {
+        printf("rust shells: determinism/scripts/timed_sweep: TSW_BY_RENDER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tsw_const_TSW_BY_CAMERA() != X4_RUST_CONST_BITS(TSW_BY_CAMERA)) {
+        printf("rust shells: determinism/scripts/timed_sweep: TSW_BY_CAMERA differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tsw_const_TSW_BY_UI() != X4_RUST_CONST_BITS(TSW_BY_UI)) {
+        printf("rust shells: determinism/scripts/timed_sweep: TSW_BY_UI differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tsw_const_TSW_BY_PRESENT() != X4_RUST_CONST_BITS(TSW_BY_PRESENT)) {
+        printf("rust shells: determinism/scripts/timed_sweep: TSW_BY_PRESENT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tsw_const_TSW_BY_VIEW() != X4_RUST_CONST_BITS(TSW_BY_VIEW)) {
+        printf("rust shells: determinism/scripts/timed_sweep: TSW_BY_VIEW differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tsw_const_TSW_BY_CACHE() != X4_RUST_CONST_BITS(TSW_BY_CACHE)) {
+        printf("rust shells: determinism/scripts/timed_sweep: TSW_BY_CACHE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tsw_const_TSW_BY_MAIN() != X4_RUST_CONST_BITS(TSW_BY_MAIN)) {
+        printf("rust shells: determinism/scripts/timed_sweep: TSW_BY_MAIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tsw_const_TSW_BY_N() != X4_RUST_CONST_BITS(TSW_BY_N)) {
+        printf("rust shells: determinism/scripts/timed_sweep: TSW_BY_N differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tsw_const_TSW_ROWS() != X4_RUST_CONST_BITS(TSW_ROWS)) {
+        printf("rust shells: determinism/scripts/timed_sweep: TSW_ROWS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tsw_const_VIEW_UI_NONE() != X4_RUST_CONST_BITS(VIEW_UI_NONE)) {
+        printf("rust shells: determinism/scripts/timed_sweep: VIEW_UI_NONE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tsw_const_VIEW_UI_PRESENT() != X4_RUST_CONST_BITS(VIEW_UI_PRESENT)) {
+        printf("rust shells: determinism/scripts/timed_sweep: VIEW_UI_PRESENT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tsw_const_VIEW_UI_VIEW() != X4_RUST_CONST_BITS(VIEW_UI_VIEW)) {
+        printf("rust shells: determinism/scripts/timed_sweep: VIEW_UI_VIEW differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tsw_const_VIEW_UI_RENDER() != X4_RUST_CONST_BITS(VIEW_UI_RENDER)) {
+        printf("rust shells: determinism/scripts/timed_sweep: VIEW_UI_RENDER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tsw_const_VIEW_UI_SLOT6() != X4_RUST_CONST_BITS(VIEW_UI_SLOT6)) {
+        printf("rust shells: determinism/scripts/timed_sweep: VIEW_UI_SLOT6 differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tsw_const_VIEW_UI_CAMERA() != X4_RUST_CONST_BITS(VIEW_UI_CAMERA)) {
+        printf("rust shells: determinism/scripts/timed_sweep: VIEW_UI_CAMERA differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tsw_layout_tsw_row_t(0u) != (uint64_t)(sizeof(tsw_row_t))) {
+        printf("rust shells: determinism/scripts/timed_sweep: tsw_row_t: sizeof(tsw_row_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4tsw_layout_tsw_row_t(1u) != (uint64_t)(offsetof(tsw_row_t, tick))) {
+        printf("rust shells: determinism/scripts/timed_sweep: tsw_row_t: offsetof(tsw_row_t, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4tsw_layout_tsw_row_t(2u) != (uint64_t)(offsetof(tsw_row_t, next))) {
+        printf("rust shells: determinism/scripts/timed_sweep: tsw_row_t: offsetof(tsw_row_t, next) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4tsw_layout_tsw_row_t(3u) != (uint64_t)(offsetof(tsw_row_t, now))) {
+        printf("rust shells: determinism/scripts/timed_sweep: tsw_row_t: offsetof(tsw_row_t, now) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4tsw_layout_tsw_row_t(4u) != (uint64_t)(offsetof(tsw_row_t, after))) {
+        printf("rust shells: determinism/scripts/timed_sweep: tsw_row_t: offsetof(tsw_row_t, after) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4tsw_layout_tsw_row_t(5u) != (uint64_t)(offsetof(tsw_row_t, by))) {
+        printf("rust shells: determinism/scripts/timed_sweep: tsw_row_t: offsetof(tsw_row_t, by) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4tsw_layout_tsw_row_t(6u) != (uint64_t)(offsetof(tsw_row_t, swept))) {
+        printf("rust shells: determinism/scripts/timed_sweep: tsw_row_t: offsetof(tsw_row_t, swept) differs\n");
         abort();
     }
     ++checked;

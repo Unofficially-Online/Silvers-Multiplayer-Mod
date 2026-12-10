@@ -1,0 +1,303 @@
+/* Join IDs, kept C part: the hooks' test stand-ins, the stage setter, placing a saved object, the load list,
+ * the replay, the saved MD cues, the routing of a shared allocation and the load's three hooks (TLS state,
+ * X4's calls, the map's lock). Included by session/join/join_ids.h at this spot, and by join_ids/rust.h. */
+
+static join_ids_insert_fn join_ids_insert_native; /* tests: replace the engine's */
+static join_ids_ensure_fn join_ids_ensure_native;
+static join_ids_attribute_fn join_ids_attribute_native;
+static int join_ids_fail(const char *why) {
+    join_ids_stage = why;
+    return 0;
+}
+
+/* ---- Placing a saved object ---- */
+
+/* Under the map's critical section: the object into its saved slot, if that slot is free for it;
+ * 0 leaves the map as it was. */
+static uint64_t join_ids_place(unsigned char *map, void *object, uint64_t saved) {
+    const uint32_t slot = (uint32_t)saved & 0x1ffffffu, generation = (uint32_t)(saved >> 25);
+    if (!slot || saved >> 41 || slot < rid_base || slot >= join_ids_want) {
+        return 0;
+    }
+    unsigned entry;
+    unsigned char *bucket = rid_bucket(map, slot, &entry);
+    if (!bucket || rid_slot_used(map, slot) || rid_slot_generation(map, slot) != generation) {
+        return 0;
+    }
+    const uint64_t word = *rid_slot(map, slot);
+    const uint32_t prev = (uint32_t)word, next = (uint32_t)(word >> 32);
+    const volatile uint64_t *p = prev ? rid_slot(map, prev) : NULL, *q = next ? rid_slot(map, next) : NULL;
+    if (prev ? (!p || rid_slot_used(map, prev) || (uint32_t)(*p >> 32) != slot)
+             : *(volatile uint32_t *)(map + RID_F_HEAD) != slot) {
+        return 0;
+    }
+    if (next ? (!q || rid_slot_used(map, next) || (uint32_t)*q != slot)
+             : *(volatile uint32_t *)(map + RID_F_TAIL) != slot) {
+        return 0;
+    }
+    struct {
+        unsigned char *bucket;
+        uint32_t entry, pad;
+    } ref = {bucket, entry, 0};
+    const uint64_t id =
+            join_ids_insert_native
+                    ? join_ids_insert_native(map, object, slot, &ref)
+                    : ((join_ids_insert_fn)(void *)(X4P(JOIN_IDS_INSERT)))(map, object, slot, &ref);
+    memcpy((unsigned char *)object + 8, &id, 8); /* as AssignNewID */
+    return id;
+}
+static uint64_t join_ids_assign_load(void *object) {
+    return rid_local_assign(&join_ids_list, object);
+}
+static uint64_t join_ids_assign_pinned(void *object) {
+    unsigned char *map = rid_map();
+    const uint64_t saved = join_ids_placing;
+    join_ids_placing = 0;
+    if (map) {
+        CRITICAL_SECTION *lock = (CRITICAL_SECTION *)(map + 0x10);
+        EnterCriticalSection(lock);
+        const uint64_t id = join_ids_place(map, object, saved);
+        LeaveCriticalSection(lock);
+        if (id) {
+            InterlockedIncrement64(&join_ids_placed);
+            join_rw_load_hit(object, id); /* the join's reference watch follows it in the load */
+            return id;
+        }
+    }
+    InterlockedIncrement64(&join_ids_refused);
+    return join_ids_assign_load(object);
+}
+/* ---- Replay for objects rebuilt after the admission ---- */
+
+/* Objects the join save leaves out (the slots' virtual players) are rebuilt after the admission with the
+ * session's IDs. The calling thread's next n shared allocations take those slots in order, from a private
+ * list. */
+#define JOIN_IDS_REPLAY_MAX 256u
+static rid_local_t join_ids_replay_list;
+static volatile LONG join_ids_replay_on;
+static DWORD join_ids_replay_thread;
+static uint64_t join_ids_replay_ids[JOIN_IDS_REPLAY_MAX],
+        join_ids_replay_got[JOIN_IDS_REPLAY_MAX]; /* named; taken */
+static unsigned join_ids_replay_n, join_ids_replay_done, join_ids_replay_other, join_ids_replay_wrong;
+static volatile LONG64 join_ids_replays, join_ids_replay_failures;
+static uint64_t join_ids_assign_replay(void *object) {
+    unsigned char *map = rid_map();
+    const created_assign_fn original = rid_assign_original();
+    if (!map) {
+        return original(object);
+    }
+    CRITICAL_SECTION *lock = (CRITICAL_SECTION *)(map + 0x10);
+    EnterCriticalSection(lock);
+    uint64_t result;
+    if (join_ids_replay_list.free && join_ids_replay_list.head) {
+        rid_fields_t shared;
+        rid_local_in(map, &join_ids_replay_list, &shared);
+        result = original(object);
+        rid_local_out(map, &join_ids_replay_list, &shared);
+        /* The ID is the one AssignNewID stored at +8: the native returns no ID in rax. */
+        uint64_t id = 0;
+        (void)read_local((unsigned char *)object + 8, &id, 8);
+        if (join_ids_replay_done < JOIN_IDS_REPLAY_MAX) {
+            join_ids_replay_got[join_ids_replay_done] = id;
+        }
+        if (join_ids_replay_done < join_ids_replay_n && id != join_ids_replay_ids[join_ids_replay_done]) {
+            ++join_ids_replay_wrong;
+        }
+        ++join_ids_replay_done;
+    } else {
+        result = original(object);
+        ++join_ids_replay_other;
+    } /* past the n: the shared head, counted against the replay */
+    LeaveCriticalSection(lock);
+    return result;
+}
+__attribute__((unused)) static int join_ids_replay(const uint64_t *ids, unsigned n) {
+    if (InterlockedCompareExchange(&join_ids_replay_on, 0, 0) || !ids || !n || n > JOIN_IDS_REPLAY_MAX ||
+        rid_mode != RID_SET) {
+        return 0;
+    }
+    unsigned char *map = rid_map();
+    if (!map) {
+        return 0;
+    }
+    CRITICAL_SECTION *lock = (CRITICAL_SECTION *)(map + 0x10);
+    EnterCriticalSection(lock);
+    const uint32_t head = *(volatile uint32_t *)(map + RID_F_HEAD);
+    int ok = head != 0;
+    for (unsigned i = 0; i < n && ok; i++) {
+        const uint32_t slot = (uint32_t)ids[i] & 0x1ffffffu;
+        ok = slot && !(ids[i] >> 41) && slot < head && rid_slot(map, slot) && !rid_slot_used(map, slot) &&
+             rid_slot_generation(map, slot) == (uint32_t)(ids[i] >> 25);
+        for (unsigned j = 0; j < i && ok; j++) {
+            ok = ((uint32_t)ids[j] & 0x1ffffffu) != slot;
+        }
+    }
+    if (ok) {
+        for (unsigned i = 0; i < n; i++) {
+            const uint32_t prev = i ? (uint32_t)ids[i - 1] & 0x1ffffffu : 0u,
+                           next = i + 1 < n ? (uint32_t)ids[i + 1] & 0x1ffffffu : 0u;
+            *rid_slot(map, (uint32_t)ids[i] & 0x1ffffffu) = (uint64_t)prev | ((uint64_t)next << 32);
+            join_ids_replay_ids[i] = ids[i];
+        }
+        memset(&join_ids_replay_list, 0, sizeof(join_ids_replay_list));
+        join_ids_replay_list.head = (uint32_t)ids[0] & 0x1ffffffu;
+        join_ids_replay_list.tail = (uint32_t)ids[n - 1] & 0x1ffffffu;
+        join_ids_replay_list.free = n;
+        join_ids_replay_n = n;
+        join_ids_replay_done = join_ids_replay_other = join_ids_replay_wrong = 0;
+        join_ids_replay_thread = GetCurrentThreadId();
+        InterlockedExchange(&join_ids_replay_on, 1);
+        InterlockedIncrement64(&join_ids_replays);
+    } else {
+        InterlockedIncrement64(&join_ids_replay_failures);
+    }
+    LeaveCriticalSection(lock);
+    return ok;
+}
+__attribute__((unused)) static int join_ids_replay_end(void) {
+    if (!InterlockedExchange(&join_ids_replay_on, 0)) {
+        return 0;
+    }
+    const int ok =
+            join_ids_replay_done == join_ids_replay_n && !join_ids_replay_other && !join_ids_replay_wrong;
+    if (!ok) {
+        InterlockedIncrement64(&join_ids_replay_failures);
+    }
+    memset(&join_ids_replay_list, 0, sizeof(join_ids_replay_list));
+    join_ids_replay_thread = 0;
+    return ok;
+}
+/* ---- Saved MD cues ---- */
+
+/* A loaded cue's handler takes its ID before the import reads the cue's id, and that id is a save ordinal:
+ * the package's CUEI maps it to the session's runtime ID, read from the import's frame by unwinding. */
+#define JOIN_IDS_CUE_HANDLER 0xcaab18u /* AssignNewID returns here: the ScriptEventHandler constructor */
+#define JOIN_IDS_CUE_IMPORT 0x11121d0u /* MD::Cue's import constructor */
+#define JOIN_IDS_CUE_IMPORT_RET 0x1112253u /* its call of the handler constructor returns here */
+#define JOIN_IDS_INT_ATTRIBUTE 0x125360u /* (node, key, fallback) -> the attribute as an integer */
+static int join_cue_ids_on;
+/* session/join/join.h: CUEI, the session's runtime ID of a save ordinal */
+static uint64_t join_cuei_runtime(uint32_t ordinal);
+static volatile LONG64 join_cue_ids_placed, join_cue_ids_refused, join_cue_ids_noid;
+typedef uint32_t (*join_ids_int_fn)(void *node, uint32_t key, uint64_t fallback);
+#ifndef RID_OWN_PLATFORM
+static uint64_t join_cue_saved_native(void) {
+    void *node = rid_frame_register(JOIN_IDS_CUE_IMPORT_RET, 1);
+    return node ? ((join_ids_int_fn)(void *)(X4P(JOIN_IDS_INT_ATTRIBUTE)))(node, (uint32_t)JOIN_IDS_KEY, 0)
+                : 0;
+}
+#else
+static uint64_t join_cue_saved_native(void) {
+    return 0;
+}   /* the Linux gate: its own sites (not yet) */
+#endif
+static uint64_t (*join_cue_saved)(void) = join_cue_saved_native; /* tests replace it */
+static int join_cue_ids_pins(void) {
+    return hash_ok(X4P(JOIN_IDS_CUE_IMPORT), 131,
+                   "84c25647e0e24d45d501acbbaee9422b070de8bed50e0b09be0147912f36baf0") &&
+           hash_ok(X4P(JOIN_IDS_INT_ATTRIBUTE), 118,
+                   "9d4f0736b1ef1a4c1e70683284d9ff0c8158080c25f3a2c9048e0ae19e3fbdb5");
+}
+static uint64_t join_cue_assign(void *object) {
+    unsigned char *map = rid_map();
+    const uint64_t saved = join_ids_placing;
+    join_ids_placing = 0;
+    if (map && saved) {
+        CRITICAL_SECTION *lock = (CRITICAL_SECTION *)(map + 0x10);
+        EnterCriticalSection(lock);
+        const uint64_t id = join_ids_place(map, object, saved);
+        LeaveCriticalSection(lock);
+        if (id) {
+            InterlockedIncrement64(&join_cue_ids_placed);
+            return id;
+        }
+    }
+    InterlockedIncrement64(saved ? &join_cue_ids_refused : &join_cue_ids_noid);
+    return join_ids_assign_load(object);
+}
+
+/* ---- Routing a shared allocation ---- */
+
+/* rid_assign, a shared allocation: as before, while the joiner loads its saved slot or the load list, or a replay's slot. */
+static created_assign_fn join_ids_route(created_assign_fn shared, uint32_t caller) {
+    if (InterlockedCompareExchange(&join_ids_replay_on, 0, 0) &&
+        GetCurrentThreadId() == join_ids_replay_thread) {
+        return join_ids_assign_replay;
+    }
+    if (join_ids_admit_load && join_ids_built) {
+        return join_ids_assign_load; /* ATTN states at the admission (session/join/join_world.h) */
+    }
+    if (!InterlockedCompareExchange(&join_ids_active, 0, 0)) {
+        return shared;
+    }
+    if (join_cue_ids_on && caller == JOIN_IDS_CUE_HANDLER) {
+        join_ids_placing = join_cuei_runtime((uint32_t)join_cue_saved());
+        return join_cue_assign;
+    }
+    const unsigned kind = caller == JOIN_IDS_COMPONENT_A || caller == JOIN_IDS_COMPONENT_B
+                                  ? JOIN_IDS_COMPONENT
+                          : caller == JOIN_IDS_CONNECTION ? JOIN_IDS_CONN
+                                                          : JOIN_IDS_NONE;
+    if (kind && join_ids_pending.kind == kind) {
+        join_ids_placing = join_ids_pending.saved;
+        join_ids_pending.kind = JOIN_IDS_NONE;
+        return join_ids_assign_pinned;
+    }
+    return join_ids_assign_load;
+}
+
+/* ---- The load's hooks ---- */
+
+/* A node about to be made into a saved object: its id attribute is this thread's pending ID. */
+static void join_ids_note(void *node, unsigned kind) {
+    InterlockedIncrement64(kind == JOIN_IDS_COMPONENT ? &join_ids_nodes : &join_ids_conns);
+    const void *fallback = X4P(JOIN_IDS_EMPTY);
+    const void *text = join_ids_attribute_native ? join_ids_attribute_native(node, JOIN_IDS_KEY, fallback)
+                                                 : ((join_ids_attribute_fn)(void *)(X4P(JOIN_IDS_ATTRIBUTE)))(
+                                                           node, JOIN_IDS_KEY, fallback);
+    uint64_t saved = 0;
+    if (text && world_identity_parse((void *)text, &saved)) {
+        join_ids_pending.saved = saved;
+        join_ids_pending.kind = kind;
+    } else {
+        join_ids_pending.kind = JOIN_IDS_NONE;
+        InterlockedIncrement64(&join_ids_noid);
+    }
+}
+static __attribute__((noinline)) uint64_t join_ids_node_hook(void *node, uint64_t key, uint64_t a,
+                                                             uint64_t b) {
+    const uint64_t result = ((join_ids_node_fn)(void *)(X4P(JOIN_IDS_NODE_ENTRY)))(node, key, a, b);
+    if (InterlockedCompareExchange(&join_ids_active, 0, 0)) {
+        const DWORD error = GetLastError();
+        join_ids_note(node, JOIN_IDS_COMPONENT);
+        SetLastError(error);
+    }
+    return result;
+}
+static __attribute__((noinline)) const void *join_ids_conn_hook(void *node, uint64_t key,
+                                                                const void *fallback) {
+    const void *result = ((join_ids_attribute_fn)(void *)(X4P(JOIN_IDS_ATTRIBUTE)))(node, key, fallback);
+    if (InterlockedCompareExchange(&join_ids_active, 0, 0)) {
+        const DWORD error = GetLastError();
+        join_ids_note(node, JOIN_IDS_CONN);
+        SetLastError(error);
+    }
+    return result;
+}
+static __attribute__((noinline)) void *join_ids_made_hook(void *a, void *b, void *c, void *d) {
+    void *result = ((join_ids_made_fn)(void *)(X4P(JOIN_IDS_MADE_ENTRY)))(a, b, c, d);
+    join_ids_pending.kind = JOIN_IDS_NONE;
+    return result;
+}
+/* The ID import of a saved object (world_identity_observe): its ID against the save's; whatever is still
+ * pending is dropped. */
+static void join_ids_imported(void *object, uint64_t saved) {
+    if (!InterlockedCompareExchange(&join_ids_active, 0, 0)) {
+        return;
+    }
+    join_ids_pending.kind = JOIN_IDS_NONE;
+    uint64_t runtime = 0;
+    InterlockedIncrement64(read_local((unsigned char *)object + 8, &runtime, 8) && runtime == saved
+                                   ? &join_ids_equal
+                                   : &join_ids_other);
+}

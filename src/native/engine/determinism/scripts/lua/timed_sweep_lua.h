@@ -2,6 +2,7 @@
  * thread; _status() and _row(index) read it.
  * Module: determinism/scripts/timed_sweep.h. */
 
+#ifndef X4MP_RUST_TIMED_SWEEP /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Turn on ---- */
 
 static int lua_timed_sweep(lua_State *L) {
@@ -34,3 +35,9 @@ static int lua_timed_sweep_row(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/scripts/timed_sweep/rust_check.h"
+#endif
+#else
+#include "determinism/scripts/timed_sweep/rust_lua.h"
+#endif

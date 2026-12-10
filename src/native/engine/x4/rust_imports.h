@@ -12432,4 +12432,99 @@ X4_API void x4pfoot_c_set_look_site(void);
 X4_API void x4pfoot_c_set_look_site(void) {
     (void)(pfoot_look_site = X4P(PFOOT_LOOK_SITE));
 }
+
+/* ---- session/join/join_ids ---- */
+
+X4_API void x4jids_c_counts_raw(unsigned char *map, uint32_t *head, uint32_t *free);
+X4_API void x4jids_c_counts_raw(unsigned char *map, uint32_t *head, uint32_t *free) {
+    (void)map;
+    (void)head;
+    (void)free;
+    ({ const rid_counts_t c_ = rid_counts(map); *head = c_.head; *free = c_.free; });
+}
+X4_API unsigned char *x4jids_c_slot_word_raw(unsigned char *map, uint32_t slot);
+X4_API unsigned char *x4jids_c_slot_word_raw(unsigned char *map, uint32_t slot) {
+    (void)map;
+    (void)slot;
+    return (unsigned char *)rid_slot(map, slot);
+}
+X4_API int x4jids_c_slot_used_raw(unsigned char *map, uint32_t slot);
+X4_API int x4jids_c_slot_used_raw(unsigned char *map, uint32_t slot) {
+    (void)map;
+    (void)slot;
+    return rid_slot_used(map, slot);
+}
+X4_API uint32_t x4jids_c_slot_generation_raw(unsigned char *map, uint32_t slot);
+X4_API uint32_t x4jids_c_slot_generation_raw(unsigned char *map, uint32_t slot) {
+    (void)map;
+    (void)slot;
+    return rid_slot_generation(map, slot);
+}
+X4_API uint64_t x4jids_c_load_list_allocs_raw(void);
+X4_API uint64_t x4jids_c_load_list_allocs_raw(void) {
+    return join_ids_list.allocs;
+}
+X4_API uint32_t x4jids_c_load_list_free_raw(void);
+X4_API uint32_t x4jids_c_load_list_free_raw(void) {
+    return join_ids_list.free;
+}
+
+/* ---- determinism/scripts/timed_sweep ---- */
+
+X4_API int x4tsw_c_accept_ui(void);
+X4_API int x4tsw_c_accept_ui(void) {
+    return accept_ui();
+}
+X4_API uint64_t x4tsw_c_stats_issued(void);
+X4_API uint64_t x4tsw_c_stats_issued(void) {
+    return stats.issued;
+}
+X4_API unsigned long x4tsw_c_main_thread(void);
+X4_API unsigned long x4tsw_c_main_thread(void) {
+    return main_thread;
+}
+X4_API unsigned long x4tsw_c_ui_thread(void);
+X4_API unsigned long x4tsw_c_ui_thread(void) {
+    return ui_thread;
+}
+X4_API unsigned x4tsw_c_view_ui_scope(void);
+X4_API unsigned x4tsw_c_view_ui_scope(void) {
+    return view_ui_scope();
+}
+X4_API unsigned x4tsw_c_animl_local_context(void);
+X4_API unsigned x4tsw_c_animl_local_context(void) {
+    return animl_local_context();
+}
+X4_API const double *x4tsw_c_now_c(void);
+X4_API const double *x4tsw_c_now_c(void) {
+    return animc_now();
+}
+X4_API void (*x4tsw_c_trampoline(void))(void *);
+X4_API void (*x4tsw_c_trampoline(void))(void *) {
+    return (tsw_fn)(void *)(tsw_page + TSW_TRAMPOLINE);
+}
+X4_API void x4tsw_c_row_write(unsigned by, double next, double now, double after, unsigned swept);
+X4_API void x4tsw_c_row_write(unsigned by, double next, double now, double after, unsigned swept) {
+    (void)by;
+    (void)next;
+    (void)now;
+    (void)after;
+    (void)swept;
+    tsw_row(by, next, now, after, swept);
+}
+X4_API void x4tsw_c_ring_at(uint64_t index, tsw_row_t *out);
+X4_API void x4tsw_c_ring_at(uint64_t index, tsw_row_t *out) {
+    (void)index;
+    (void)out;
+    (EnterCriticalSection(&tsw_lock), *out = tsw_ring[index % TSW_ROWS], LeaveCriticalSection(&tsw_lock));
+}
+X4_API int x4tsw_c_intact(void);
+X4_API int x4tsw_c_intact(void) {
+    return tsw_intact();
+}
+X4_API int x4tsw_c_arm(int mode);
+X4_API int x4tsw_c_arm(int mode) {
+    (void)mode;
+    return tsw_arm(mode);
+}
 #endif

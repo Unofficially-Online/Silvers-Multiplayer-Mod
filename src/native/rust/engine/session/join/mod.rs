@@ -4,6 +4,7 @@
 // Modules (one line each, sorted).
 pub mod deflate;
 pub mod join_body;
+pub mod join_ids;
 pub mod join_passes;
 pub mod join_pctl;
 pub mod join_precise;

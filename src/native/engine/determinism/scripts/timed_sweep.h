@@ -5,6 +5,7 @@
  * Limits: a read in a client's own scope may still see an expired entry (a glow, a weapon's look).
  * History: docs/native/history/timed_sweep.md */
 
+#ifndef X4MP_RUST_TIMED_SWEEP /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * Every read of an object's influence list first calls X4's sweep (TSW_ENTRY), whose entry is hooked here.
  * Not due (most calls): X4's own path at once. Due in a client's own scope (render, camera, UI, presentation,
@@ -23,61 +24,15 @@
 
 /* ---- X4 facts ---- */
 
-#define TSW_ENTRY 0xa213a0u
-#define TSW_HEAD 6u /* push rbp; push r12; push r14 */
-#define TSW_PIN_A 0x28u /* entry .. the TLS init test */
-#define TSW_PIN_B_AT 0x2du
-#define TSW_PIN_B 0x1bu /* the compare of the next sweep time with TLS+0x300 and its ja */
-#define TSW_NEXT X4_OFF_INFLUENCE_LIST_NEXT_SWEEP /* double: the list's next sweep time */
-#define TSW_STUB 0x00u
-#define TSW_TRAMPOLINE 0x20u
-#define TSW_ROWS 4096u
-static const unsigned char tsw_pin_a[TSW_PIN_A] = {
-        0x40, 0x55, 0x41, 0x54, 0x41, 0x56, 0x41, 0x57, 0x48, 0x83, 0xec, 0x28, 0x65, 0x48,
-        0x8b, 0x04, 0x25, 0x58, 0x00, 0x00, 0x00, 0x48, 0x8b, 0xe9, 0x41, 0xbf, 0x10, 0x00,
-        0x00, 0x00, 0x4c, 0x8b, 0x30, 0x43, 0x80, 0x3c, 0x37, 0x00, 0x75, 0x05};
-static const unsigned char tsw_pin_b[TSW_PIN_B] = {0xf2, 0x0f, 0x10, 0x45, 0x40, 0x41, 0xbc, 0x00, 0x03,
-                                                   0x00, 0x00, 0x66, 0x43, 0x0f, 0x2f, 0x04, 0x34, 0x0f,
-                                                   0x87, 0x77, 0x01, 0x00, 0x00, 0x48, 0x89, 0x5c, 0x24};
-
-/* ---- State ---- */
-
-enum {
-    TSW_OFF,
-    TSW_ON,
-    TSW_OBSERVE
-};
-enum {
-    TSW_BY_RENDER,
-    TSW_BY_CAMERA,
-    TSW_BY_UI,
-    TSW_BY_PRESENT,
-    TSW_BY_VIEW,
-    TSW_BY_CACHE,
-    TSW_BY_MAIN,
-    TSW_BY_N
-};
-static const char *const tsw_by_names[TSW_BY_N] = {"render", "camera", "ui",  "present",
-                                                   "view",   "cache",  "main"};
-typedef void (*tsw_fn)(void *list);
-typedef struct {
-    uint64_t tick;
-    double next, now, after;
-    unsigned by, swept;
-} tsw_row_t;
+#include "determinism/scripts/timed_sweep/types.h"
 static int tsw_mode, tsw_installed;
 static const char *tsw_why = "off";
-static unsigned char *tsw_page;
-static unsigned char tsw_patched[5];
+#include "determinism/scripts/timed_sweep/c_shared_page.h"
 static volatile LONG64 tsw_sim, tsw_local, tsw_passed, tsw_by[TSW_BY_N], tsw_rows;
 static volatile LONG64 tsw_hash;
-static tsw_row_t tsw_ring[TSW_ROWS];
-static CRITICAL_SECTION tsw_lock;
-static volatile LONG tsw_lock_ready;
+#include "determinism/scripts/timed_sweep/c_shared_ring.h"
 static tsw_fn tsw_original_test; /* tests: in place of the trampoline */
 static int (*tsw_scope_test)(void); /* tests: the caller's scope (-1 the simulation) */
-static int view_cas_bytes(unsigned rva, const unsigned char *expected, const unsigned char *value,
-                          unsigned n); /* determinism/attention/view_points/view_points.h */
 
 /* ---- Whose read ---- */
 
@@ -113,22 +68,7 @@ static uint64_t tsw_mix(uint64_t h, uint64_t v) {
     h ^= v + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
     return h;
 }
-static void tsw_row(unsigned by, double next, double now, double after, unsigned swept) {
-    if (!InterlockedCompareExchange(&tsw_lock_ready, 0, 0)) {
-        return;
-    }
-    EnterCriticalSection(&tsw_lock);
-    const LONG64 i = tsw_rows;
-    tsw_row_t *r = &tsw_ring[(uint64_t)i % TSW_ROWS];
-    r->tick = stats.issued;
-    r->next = next;
-    r->now = now;
-    r->after = after;
-    r->by = by;
-    r->swept = swept;
-    InterlockedExchange64(&tsw_rows, i + 1);
-    LeaveCriticalSection(&tsw_lock);
-}
+#include "determinism/scripts/timed_sweep/c_kept_row.h"
 static void tsw_dispatch(void *list) {
     tsw_fn original = tsw_original_test ? tsw_original_test : (tsw_fn)(void *)(tsw_page + TSW_TRAMPOLINE);
     const double *now = animc_now();
@@ -168,105 +108,7 @@ static void tsw_dispatch(void *list) {
         }
     }
 }
-__attribute__((noinline)) static void tsw_entry(void *list) {
-    tsw_dispatch(list);
-}
-
-/* ---- Install ---- */
-
-static int tsw_pins(void) {
-    return image && !memcmp(X4P(TSW_ENTRY), tsw_pin_a, TSW_PIN_A) &&
-           !memcmp(X4P(TSW_ENTRY) + TSW_PIN_B_AT, tsw_pin_b, TSW_PIN_B);
-}
-static unsigned char *tsw_alloc_page(void) {
-    uintptr_t at = (uintptr_t)(X4P(TSW_ENTRY)) & ~(uintptr_t)65535;
-    for (uintptr_t distance = 65536; distance < 0x70000000; distance += 65536) {
-        for (int sign = -1; sign <= 1; sign += 2) {
-            uintptr_t candidate = sign < 0 ? at - distance : at + distance;
-            unsigned char *p =
-                    VirtualAlloc((void *)candidate, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-            if (!p) {
-                continue;
-            }
-            intptr_t d = (intptr_t)p - (intptr_t)(X4P(TSW_ENTRY));
-            if (d > INT32_MIN / 2 && d < INT32_MAX / 2) {
-                return p;
-            }
-            VirtualFree(p, 0, MEM_RELEASE);
-        }
-    }
-    return NULL;
-}
-static void tsw_abs_jump(unsigned char *p, const void *target) {
-    p[0] = 0x48;
-    p[1] = 0xb8;
-    memcpy(p + 2, &target, 8);
-    p[10] = 0xff;
-    p[11] = 0xe0;
-}
-/* gate.timed_sweep(mode): 1 on, 2 observe, 0 off. Before the first tick, on the frame thread. 1: as asked. */
-static int tsw_arm(int mode) {
-    if (!InterlockedCompareExchange(&tsw_lock_ready, 0, 0)) {
-        InitializeCriticalSection(&tsw_lock);
-        InterlockedExchange(&tsw_lock_ready, 1);
-    }
-    if (mode == TSW_OFF) {
-        if (tsw_installed && view_cas_bytes(TSW_ENTRY, tsw_patched, tsw_pin_a, 5)) {
-            tsw_installed = 0;
-            tsw_why = "off";
-        } else if (tsw_installed) {
-            tsw_why = "restore";
-            return 0;
-        }
-        tsw_mode = TSW_OFF;
-        return 1;
-    }
-    tsw_mode = mode == TSW_OBSERVE ? TSW_OBSERVE : TSW_ON;
-    if (tsw_installed) {
-        return 1;
-    }
-    if (!tsw_pins()) {
-        tsw_why = "pins";
-        tsw_mode = TSW_OFF;
-        return 0;
-    }
-    if (!tsw_page && !(tsw_page = tsw_alloc_page())) {
-        tsw_why = "page";
-        tsw_mode = TSW_OFF;
-        return 0;
-    }
-    DWORD old, ignored;
-    if (!VirtualProtect(tsw_page, 0x1000, PAGE_READWRITE, &old)) {
-        tsw_why = "page";
-        tsw_mode = TSW_OFF;
-        return 0;
-    }
-    memset(tsw_page, 0xcc, 0x1000);
-    tsw_abs_jump(tsw_page + TSW_STUB, (const void *)tsw_entry);
-    memcpy(tsw_page + TSW_TRAMPOLINE, tsw_pin_a, TSW_HEAD);
-    tsw_abs_jump(tsw_page + TSW_TRAMPOLINE + TSW_HEAD, X4P(TSW_ENTRY) + TSW_HEAD);
-    if (!VirtualProtect(tsw_page, 0x1000, PAGE_EXECUTE_READ, &ignored)) {
-        tsw_why = "page";
-        tsw_mode = TSW_OFF;
-        return 0;
-    }
-    FlushInstructionCache(GetCurrentProcess(), tsw_page, 0x1000);
-    const int32_t rel = (int32_t)((intptr_t)(tsw_page + TSW_STUB) - (intptr_t)(X4P(TSW_ENTRY) + 5));
-    tsw_patched[0] = 0xe9;
-    memcpy(tsw_patched + 1, &rel, 4);
-    if (!view_cas_bytes(TSW_ENTRY, tsw_pin_a, tsw_patched, 5)) {
-        tsw_why = "entry";
-        tsw_mode = TSW_OFF;
-        return 0;
-    }
-    tsw_installed = 1;
-    tsw_why = "-";
-    return 1;
-}
-/* 1 while the entry is ours (or the hook is off). */
-static int tsw_intact(void) {
-    return !tsw_installed || !memcmp(X4P(TSW_ENTRY), tsw_patched, 5);
-}
+#include "determinism/scripts/timed_sweep/c_kept.h"
 
 /* ---- Status and rows ---- */
 
@@ -325,3 +167,6 @@ static int tsw_row_text(uint64_t index, char *out, size_t capacity) {
     status_fixed(&row, "after", r.after, 6);
     return status_end(&row);
 }
+#else
+#include "determinism/scripts/timed_sweep/rust.h"
+#endif
